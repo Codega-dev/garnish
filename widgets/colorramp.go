@@ -180,6 +180,7 @@ func NewColorRamp(id string) *ColorRamp {
 	r.SetMinSize(r.w, r.h)
 	r.Build()
 	r.frame = core.FindByID(r, r.ID()+".frame").(*inputs.Container)
+	r.frame.SetVisible(true) // declared hidden in Build (empty chrome container)
 	r.familyName = core.FindByID(r, r.ID()+"-family").(*inputs.Label)
 	r.familyKind = core.FindByID(r, r.ID()+"-familykind").(*inputs.Label)
 	r.previewSwitch = core.FindByID(r, r.ID()+"-dispreview").(*inputs.ButtonGroup)
@@ -264,7 +265,9 @@ func (r *ColorRamp) SetStops(stops []ColorRampStop) {
 		r.previewSwitch.SetVisible(false)
 	}
 
-	// Stamp one swatch per stop, in order, through the declared host.
+	// Stamp one swatch per stop, in order, through the declared host
+	// (declared hidden in Build until stops exist to show).
+	r.stopsHost.SetVisible(true)
 	rows := make([]string, len(r.stops))
 	for i := range r.stops {
 		rows[i] = strconv.Itoa(i)
