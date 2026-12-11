@@ -23,6 +23,7 @@ const ruleWireConfig = "wire-config"
 // construction-time Go code instead of declared in Build(). Scope is
 // Consumer-tier files in a directory that holds at least one .glimmer.go
 // (excluding .glimmer.go, *_shot.go and _test.go files themselves).
+// Files under cards/refscreens/ (untracked scratch work) are excluded.
 //
 // Per such directory it reads the Build() receiver type and the declared
 // widget ids from each .glimmer.go, finds the construction-time functions in
@@ -39,7 +40,7 @@ func CheckWireConfig(cfg Config) []Finding {
 	// per directory.
 	byDir := map[string][]parsedFile{}
 	walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
-		if f.Tier != Consumer || cfg.exempt(ruleWireConfig, f.Key) {
+		if f.Tier != Consumer || cfg.exempt(ruleWireConfig, f.Key) || isRefscreenKey(f.Key) {
 			return nil
 		}
 		dir := filepath.Dir(f.Abs)
