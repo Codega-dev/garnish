@@ -152,3 +152,29 @@ func TestRulesDocLinksResolve(t *testing.T) {
 		}
 	}
 }
+
+// TestRuleIndexBacklog checks one direction of the Backlog column in
+// docs/kb/conformance/rules.md: a non-page rule that this package's
+// RuleBacklog lists entries for must say `listed` in the index.
+func TestRuleIndexBacklog(t *testing.T) {
+	raw, err := os.ReadFile(rulesDocPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := ParseRuleIndex(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := map[string]bool{}
+	for _, name := range PageRuleNames() {
+		page[name] = true
+	}
+	for _, row := range rows {
+		if page[row.Rule] {
+			continue
+		}
+		if m := RuleBacklog(row.Rule); m > 0 && row.Backlog != "listed" {
+			t.Errorf("rule %s: index says %s, backlogs list %d entries; write listed", row.Rule, row.Backlog, m)
+		}
+	}
+}
