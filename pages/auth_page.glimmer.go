@@ -1,7 +1,7 @@
 package pages
 
 import (
-	"example.com/garnish/app/server/authconn"
+	"example.com/garnish/app/models"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -57,45 +57,16 @@ func (authPage *AuthPage) Build() {
 	authPage.bindData()
 }
 
-// syncExtraSignInButtons reconciles the runtime sign-in buttons that follow
-// the primary one: one per OIDC connection beyond the first, carrying the
-// connection's own id (auth-signin-<name>) and display label. Connection
-// names arrive from /auth/connections at run time, so no static declaration
-// can name them — this strip is data-driven by construction and stays a
-// code-owned path beside the Build wires above.
-//
-// hand-compose: dynamic one button per OIDC connection beyond the first, IDs
-// from server data 2026-11-03
-//
-// Every subscription it creates lives in this file, so pages/auth.go carries
-// no signal plumbing; the buttons land before the static email note,
-// preserving the order SetConnections has always produced.
-func (authPage *AuthPage) syncExtraSignInButtons(oidc []authconn.Connection) {
-	for _, b := range authPage.extraBtns {
-		authPage.card.RemoveChild(b)
-	}
-	authPage.extraBtns = nil
-	for i, c := range oidc {
-		if i == 0 {
-			continue
-		}
-		b := inputs.NewButton("auth-signin-"+c.Name, "Sign in with "+c.Display())
-		catalog.ApplyVariant(b, "Button", "Outlined")
-		b.SetFullWidth(true)
-		name := c.Name
-		b.SubscribeClicked(func() { authPage.startSignInFor(name) })
-		if note := authPage.emailNote; note != nil {
-			at := len(authPage.card.Children())
-			for j, ch := range authPage.card.Children() {
-				if ch == note {
-					at = j
-					break
-				}
-			}
-			authPage.card.InsertChild(b, at)
-		} else {
-			authPage.card.AddChild(b)
-		}
-		authPage.extraBtns = append(authPage.extraBtns, b)
-	}
+// Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a
+// widget (its Target) to a source; the binding runtime reads these to wire it.
+var AuthPageExtraSignInDataset = models.Dataset{
+	Name:       "extraSignIn",
+	Target:     "auth-extra-signin",
+	SourceFunc: &models.FuncSource{Recv: "AuthPage", Name: "ExtraSignInSource"},
+	ItemBindings: []models.RecordFieldBinding{
+		{Target: "auth-extra-signin-button", Column: "label", Field: "Text"},
+	},
+	ItemWires: []models.ItemWire{
+		{Sender: "auth-extra-signin-button", Signal: "Clicked", Method: "startSignInFor", PassKey: true},
+	},
 }
