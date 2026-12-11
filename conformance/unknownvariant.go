@@ -23,10 +23,14 @@ const ruleUnknownVariant = "unknown-variant"
 // call with any other argument shape may resolve at run time and is skipped,
 // never guessed. Only the glimmer catalog import counts (resolved to its local
 // name with importsPkg); a same-named call from another package is not this
-// rule's business. The check reads the init-time registry only.
+// rule's business. The check reads the init-time registry only. Files under
+// cards/refscreens/ (untracked owner scratch) are out of scope and never read.
 func CheckUnknownVariant(cfg Config) []Finding {
 	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
 		if cfg.exempt(ruleUnknownVariant, f.Key) {
+			return nil
+		}
+		if isRefscreenKey(f.Key) {
 			return nil
 		}
 		catalogLocal, ok := importsPkg(f, catalogImport)
