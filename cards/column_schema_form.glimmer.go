@@ -1,10 +1,12 @@
 package cards
 
 import (
+	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/models"
-
+	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
@@ -86,8 +88,13 @@ func (columnSchemaForm *ColumnSchemaForm) Build() {
 	StatusLabel := inputs.NewLabel("StatusLabel", "")
 	SchemaCard.AddChild(StatusLabel)
 	columnSchemaForm.AddChild(SchemaCard)
+
+	// Data
+	columnSchemaForm.bindData()
 }
 
+// Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a
+// widget (its Target) to a query; the binding runtime reads these to wire it.
 var ColumnSchemaFormEnumValuesDataset = models.Dataset{
 	Name:       "enumValues",
 	Target:     "EnumBox",
@@ -99,7 +106,33 @@ var ColumnSchemaFormEnumValuesDataset = models.Dataset{
 		{Sender: "EnumValueRemove", Signal: "Clicked", Method: "removeEnumRow", Args: []string{"value"}},
 	},
 	SampleRows: []map[string]any{
-		{"value": "draft"},
-		{"value": "final"},
+		map[string]any{"value": "draft"},
+		map[string]any{"value": "final"},
 	},
+}
+
+// bindData wires this page's datasets to their widgets — generated from
+// the Configure data wizard; re-generated on every save.
+func (columnSchemaForm *ColumnSchemaForm) bindData() {
+	EnumBox, _ := core.FindByID(columnSchemaForm, "EnumBox").(*inputs.Container)
+
+	// EnumBox ← ColumnSchemaFormEnumValuesDataset
+	EnumBox.SetSource(columnSchemaForm.EnumSource(), func() (core.Widget, func(data.Row)) {
+		EnumValueRow := inputs.NewContainer("EnumValueRow")
+		catalog.ApplyVariant(EnumValueRow, "Container", "Plain")
+		EnumValueRow.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+		EnumValueName := inputs.NewLabel("EnumValueName", "draft")
+		EnumValueRow.AddChild(EnumValueName)
+		EnumValueRemove := inputs.NewButton("EnumValueRemove", "")
+		catalog.ApplyVariant(EnumValueRemove, "Button", "Close")
+		EnumValueRemove.SetIconName("close")
+		EnumValueRemove.SetTooltip("Remove")
+		EnumValueRow.AddChild(EnumValueRemove)
+		var rowData data.Row
+		EnumValueRemove.SubscribeClicked(func() { columnSchemaForm.removeEnumRow(gqlsource.RecordValue(rowData.Record, "value")) })
+		innerUpdate := func(r data.Row) {
+			databinding.SetWidgetField(EnumValueName, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "value")))
+		}
+		return EnumValueRow, func(r data.Row) { rowData = r; innerUpdate(r) }
+	})
 }
