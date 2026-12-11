@@ -10,6 +10,8 @@ host-registered provider — are invisible to this static rule; the live page
 rule `icon-unresolved` ([live icons and glyphs](live-icons-and-glyphs.md))
 catches those on the built page.
 
+Rule names: `unknown-icon`.
+
 The rule flags a non-empty string literal that is not in `material.Names()`
 when it appears as:
 

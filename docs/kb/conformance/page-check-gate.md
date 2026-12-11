@@ -10,6 +10,8 @@ judged at that size) and
 `CheckWidget` (live tier: judge an already-built widget). Before this gate,
 they ran from exactly three places, and none of them gated anything:
 
+Rule names: `chip-contrast`, `ragged-width`, `redundant-nesting`, `text-contrast`, `touching-buttons`.
+
 - `TestCheckGlimmerFile_ScanPages` and `TestButtonRulesOverPages` globbed
   `../../pages/*.glimmer.go` and `../../cards/*.glimmer.go`: one directory
   level, so a nested `cards/<name>/*.glimmer.go` was never reached. Both

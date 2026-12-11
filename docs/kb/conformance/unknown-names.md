@@ -7,6 +7,8 @@ without a single finding anywhere. Both are registered Blocking (RLWeight
 `*.glimmer.go`; `unknown-variant` covers the same but leaves out
 `cards/refscreens/` (untracked owner scratch), which no rule reads.
 
+Rule names: `unknown-color-token`, `unknown-variant`.
+
 ## unknown-color-token
 
 `theme.ColorValue{Token: "Tertiary"}` is legal Go — `Token` is a plain string

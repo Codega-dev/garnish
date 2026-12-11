@@ -6,6 +6,8 @@ tier (`dialogs`, `dock`, `editors`, `files`, `graphs`, `inputs`, `menus`,
 `uml`, `datetime`, `charts`) and garnish code at Consumer tier. The garnish
 side is `widgets/`, `cards/`, `pages/` plus eight `app/` UI packages:
 
+Rule names: `scan`.
+
 - `app/omniblocks`, `app/pagedesign`, `app/discussion`,
   `app/server/gqlsource`, `app/runsfeed`, `app/ticketchat`, `app/chatloop`,
   `app/savedfilters` (`garnishAppUIPkgs`).
