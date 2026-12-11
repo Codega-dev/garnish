@@ -40,16 +40,18 @@ func TestMainPage_ChatDrawerLinkOpensTicket(t *testing.T) {
 		panel.Tickets().SetTickets(chattickets.Set{Roots: []chattickets.Ticket{
 			{ID: ticketID, Kind: "tasks", Title: "Composer focus ring", State: "open", Category: chattickets.CategoryOpen},
 		}})
-		rows := linkRows(panel)
-		if len(rows) == 0 {
-			t.Fatalf("%s: strip has no rows", panelID)
+		var link *inputs.Link
+		for _, n := range linkRows(panel) {
+			for _, c := range n.Cells {
+				if l, ok := c.(*inputs.Link); ok {
+					link = l
+				}
+			}
 		}
-		tree, _ := core.FindByID(panel.Tickets(), panel.Tickets().ID()+".list").(*inputs.Tree)
-		if tree == nil {
-			t.Fatalf("%s: strip tree not found", panelID)
+		if link == nil {
+			t.Fatalf("%s: strip row has no title link", panelID)
 		}
-		// Column 1 is the title link; its RowAction opens the ticket.
-		tree.FireRowAction(1, rows[0])
+		link.OnClick(&core.MouseEvent{})
 
 		if got := s.shell.Active(); got != want {
 			t.Errorf("%s: active page = %d, want the Tickets page %d", panelID, got, want)
