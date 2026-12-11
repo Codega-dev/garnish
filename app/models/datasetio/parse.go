@@ -336,6 +336,8 @@ func decodeItemWires(e ast.Expr) ([]models.ItemWire, error) {
 				w.Args = decodeStringSlice(kv.Value)
 			case "PassKey":
 				w.PassKey = decodeBool(kv.Value)
+			case "PassPayload":
+				w.PassPayload = decodeBool(kv.Value)
 			}
 		}
 		out = append(out, w)

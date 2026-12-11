@@ -118,6 +118,9 @@ func EmitVar(ds models.Dataset, prefix string) string {
 			if w.PassKey {
 				parts = append(parts, "PassKey: true")
 			}
+			if w.PassPayload {
+				parts = append(parts, "PassPayload: true")
+			}
 			fmt.Fprintf(&b, "\t\t{%s},\n", strings.Join(parts, ", "))
 		}
 		b.WriteString("\t},\n")

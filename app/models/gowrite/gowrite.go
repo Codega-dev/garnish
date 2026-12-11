@@ -202,10 +202,11 @@ func itemTemplateEmitter(doc *models.Document, reg *catalog.Registry, packageNam
 // the same document — the allocator is deterministic, so a node carries
 // the same identifier here as in the template emitter and in Build().
 //
-// Signal payloads are discarded (the row is the payload): the closure
-// wildcards each catalog-declared payload type. Handlers read the
-// instance's captured row — string(rowData.Key) plus RecordValue column
-// args — so one wire serves every stamped row.
+// Signal payloads are discarded unless PassPayload is set: the closure
+// wildcards each catalog-declared payload type, or names them v0, v1, …
+// when passed through. Handlers read the instance's captured row —
+// string(rowData.Key) plus RecordValue column args and any payload — so
+// one wire serves every stamped row.
 func itemWireEmitter(doc *models.Document, reg *catalog.Registry, recvVar string) func(models.Dataset) (string, error) {
 	return func(ds models.Dataset) (string, error) {
 		if len(ds.ItemWires) == 0 {
@@ -232,22 +233,31 @@ func itemWireEmitter(doc *models.Document, reg *catalog.Registry, recvVar string
 		vn := models.NewVarNamer(doc, recvVar)
 		var b strings.Builder
 		for _, w := range ds.ItemWires {
-			params := itemSignalParams(reg, nodeType(w.Sender), w.Signal)
-			closure := "func()"
-			if len(params) > 0 {
-				wild := make([]string, len(params))
-				for i, pt := range params {
-					wild[i] = "_ " + pt
+		params := itemSignalParams(reg, nodeType(w.Sender), w.Signal)
+		closure := "func()"
+		if len(params) > 0 {
+			names := make([]string, len(params))
+			for i, pt := range params {
+				if w.PassPayload {
+					names[i] = fmt.Sprintf("v%d %s", i, pt)
+				} else {
+					names[i] = "_ " + pt
 				}
-				closure = "func(" + strings.Join(wild, ", ") + ")"
 			}
-			var args []string
-			if w.PassKey {
-				args = append(args, "string(rowData.Key)")
+			closure = "func(" + strings.Join(names, ", ") + ")"
+		}
+		var args []string
+		if w.PassKey {
+			args = append(args, "string(rowData.Key)")
+		}
+		for _, col := range w.Args {
+			args = append(args, fmt.Sprintf("gqlsource.RecordValue(rowData.Record, %s)", strconv.Quote(col)))
+		}
+		if w.PassPayload {
+			for i := range params {
+				args = append(args, fmt.Sprintf("v%d", i))
 			}
-			for _, col := range w.Args {
-				args = append(args, fmt.Sprintf("gqlsource.RecordValue(rowData.Record, %s)", strconv.Quote(col)))
-			}
+		}
 			fmt.Fprintf(&b, "\t\t%s.Subscribe%s(%s { %s.%s(%s) })\n",
 				vn.Name(w.Sender), w.Signal, closure, recvVar, w.Method, strings.Join(args, ", "))
 		}
