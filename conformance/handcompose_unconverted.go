@@ -67,5 +67,4 @@ var handComposeUnconverted = map[string]int{
 	"pages/workflow.go":                     2,
 	"pages/workflow_edgegroups.go":          1,
 	"widgets/canvas_binding.go":             2,
-	"widgets/colorramp.go":                  8,
 }
