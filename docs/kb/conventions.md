@@ -341,6 +341,8 @@ that must fail to compile.
 both this repository and glimmer's styling rules, since glimmer cannot
 import a consumer to check itself.
 
+Every rule has a row in [the rule index](conformance/rules.md) with its scope, check, backlog state (`listed` or `empty`) and page; mci reads that page to keep one Conformance ticket per rule, so a change that adds a rule, empties a rule's backlog or gives an empty rule a backlog entry updates its row.
+
 ### Two test tiers
 
 - **`-short`** is the everyday tier: `go test -short ./...` is garnish's own
