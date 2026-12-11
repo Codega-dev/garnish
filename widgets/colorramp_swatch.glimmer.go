@@ -22,23 +22,23 @@ func (colorRampSwatch *ColorRampSwatch) Build() {
 	colorRampSwatch.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	colorRampSwatch.SetLayoutCrossAlign(core.AlignCenter)
 	colorRampSwatch.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(1), Right: theme.Active().Tokens.Space(1)}})
-	swatch_label := inputs.NewLabel(colorRampSwatch.ID()+"-label", "")
-	swatch_label.Typography = theme.UITextStyleButton
-	swatch_label.Inert = true
-	swatch_label.SetStretch(1, 0)
-	colorRampSwatch.AddChild(swatch_label)
-	swatch_badge := inputs.NewLabel(colorRampSwatch.ID()+"-seedbadge", "Base")
-	swatch_badge.Typography = theme.UITextStyleButton
-	swatch_badge.Inert = true
-	swatch_badge.Align = inputs.TextAlignRight
-	swatch_badge.SetVisible(false)
-	colorRampSwatch.AddChild(swatch_badge)
-	swatch_edit := inputs.NewButton(colorRampSwatch.ID()+"-edit", "")
-	catalog.ApplyVariant(swatch_edit, "Button", "Icon")
-	swatch_edit.SetIconName("edit")
-	swatch_edit.SetTooltip("Edit")
-	swatch_edit.SetVisible(false)
-	colorRampSwatch.AddChild(swatch_edit)
-	swatch_tip := inputs.NewToolTip(colorRampSwatch.ID()+"-tip", "")
-	colorRampSwatch.AddChild(swatch_tip)
+	label := inputs.NewLabel(colorRampSwatch.ID()+"-label", "")
+	label.Inert = true
+	label.Typography = theme.UITextStyleButton
+	label.SetStretch(1, 0)
+	colorRampSwatch.AddChild(label)
+	seedbadge := inputs.NewLabel(colorRampSwatch.ID()+"-seedbadge", "Base")
+	seedbadge.SetVisible(false)
+	seedbadge.Inert = true
+	seedbadge.Typography = theme.UITextStyleButton
+	seedbadge.Align = inputs.TextAlignRight
+	colorRampSwatch.AddChild(seedbadge)
+	edit := inputs.NewButton(colorRampSwatch.ID()+"-edit", "")
+	catalog.ApplyVariant(edit, "Button", "Icon")
+	edit.SetVisible(false)
+	edit.SetIconName("edit")
+	edit.SetTooltip("Edit")
+	colorRampSwatch.AddChild(edit)
+	tip := inputs.NewToolTip(colorRampSwatch.ID()+"-tip", "")
+	colorRampSwatch.AddChild(tip)
 }

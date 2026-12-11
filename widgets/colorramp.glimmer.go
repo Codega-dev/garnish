@@ -14,27 +14,32 @@ import (
 // disabled-preview switch start hidden (SetFamily / SetStops show them as
 // the stops require); the stops host carries no layout of its own — the
 // ramp lays out each stamped swatch itself. Swatches stamp through the
-// host's SetSource over the stop indices (see SetStops).
+// host's SetSource over the stop indices (see SetStops). The switch's
+// Off/On options are added by the constructor: the designer reader cannot
+// model NewSwitchGroup or AddButton on a receiver-derived group id (the
+// shell nav groups declare the same way).
 func (colorRamp *ColorRamp) Build() {
-	ramp_frame := inputs.NewContainer(colorRamp.ID() + ".frame")
-	catalog.ApplyVariant(ramp_frame, "Container", "Outlined")
-	colorRamp.AddChild(ramp_frame)
-	ramp_family := inputs.NewLabel(colorRamp.ID()+"-family", "")
-	ramp_family.Typography = theme.UITextStyleSubtitle
-	ramp_family.Inert = true
-	ramp_family.SetVisible(false)
-	colorRamp.AddChild(ramp_family)
-	ramp_familykind := inputs.NewLabel(colorRamp.ID()+"-familykind", "")
-	ramp_familykind.Typography = theme.UITextStyleOverline
-	ramp_familykind.Inert = true
-	ramp_familykind.Align = inputs.TextAlignRight
-	ramp_familykind.SetVisible(false)
-	colorRamp.AddChild(ramp_familykind)
-	ramp_dispreview := inputs.NewSwitchGroup(colorRamp.ID()+"-dispreview", "Off", "On")
-	ramp_dispreview.SetVisible(false)
-	colorRamp.AddChild(ramp_dispreview)
-	ramp_stops := inputs.NewContainer(colorRamp.ID() + "-stops")
-	colorRamp.AddChild(ramp_stops)
-	ramp_dispreview_tip := inputs.NewToolTip(colorRamp.ID()+"-dispreview-tip", "Preview the disabled state")
-	colorRamp.AddChild(ramp_dispreview_tip)
+	_frame := inputs.NewContainer(colorRamp.ID() + ".frame")
+	catalog.ApplyVariant(_frame, "Container", "Outlined")
+	colorRamp.AddChild(_frame)
+	family := inputs.NewLabel(colorRamp.ID()+"-family", "")
+	family.SetVisible(false)
+	family.Inert = true
+	family.Typography = theme.UITextStyleSubtitle
+	colorRamp.AddChild(family)
+	familykind := inputs.NewLabel(colorRamp.ID()+"-familykind", "")
+	familykind.SetVisible(false)
+	familykind.Inert = true
+	familykind.Typography = theme.UITextStyleOverline
+	familykind.Align = inputs.TextAlignRight
+	colorRamp.AddChild(familykind)
+	dispreview := inputs.NewButtonGroup(colorRamp.ID()+"-dispreview", 0)
+	catalog.ApplyVariant(dispreview, "ButtonGroup", "Switch")
+	dispreview.SetVisible(false)
+	colorRamp.AddChild(dispreview)
+	stops := inputs.NewContainer(colorRamp.ID() + "-stops")
+	colorRamp.AddChild(stops)
+	dispreview_tip := inputs.NewToolTip(colorRamp.ID()+"-dispreview-tip", "")
+	dispreview_tip.Text = "Preview the disabled state"
+	colorRamp.AddChild(dispreview_tip)
 }
