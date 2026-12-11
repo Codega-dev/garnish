@@ -14,9 +14,9 @@ import (
 func (editorTabPane *EditorTabPane) Build() {
 	editorTabPane.SetLayout(layout.NewVerticalLayout(0))
 	editorTabPane.SetStretch(1, 1)
-	tb := editors.NewUnboundEditorToolbar(editorTabPane.ID() + "-toolbar")
-	ed := editors.NewEditor(editorTabPane.ID()+"-doc", nil)
-	ed.SetStretch(1, 1)
-	editorTabPane.AddChild(tb)
-	editorTabPane.AddChild(ed)
+	toolbar := editors.NewUnboundEditorToolbar(editorTabPane.ID() + "-toolbar")
+	editorTabPane.AddChild(toolbar)
+	doc := editors.NewEditor(editorTabPane.ID()+"-doc", nil)
+	doc.SetStretch(1, 1)
+	editorTabPane.AddChild(doc)
 }
