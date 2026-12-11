@@ -21,7 +21,6 @@ import (
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -655,40 +654,38 @@ func (t *Training) loadGPU() {
 // GPURows is the function source behind the GPU strip's stamped cards (TrainingGpuCardsDataset).
 func (t *Training) GPURows() data.PagedSource[data.Row] { return t.gpuSrc }
 
-// renderGPU stamps one card per GPU into the strip, or says the probe could
+// renderGPU hands the GPUs to the stamped strip, or says the probe could
 // not answer.
 func (t *Training) renderGPU(view gpuqueue.View, err error) {
 	if t.gpuCards == nil {
 		return
 	}
-	var kids []core.Widget
+	none, _ := core.FindByID(t, "gpu-none").(*inputs.Label)
 	if err != nil || len(view.GPUs) == 0 {
 		text := "GPU probe unavailable"
 		if err != nil {
 			text += ": " + err.Error()
 		}
-		lbl := inputs.NewLabel("gpu-none", text)
-		lbl.SetSelectable(true)
-		t.gpuCards.SetChildren([]core.Widget{lbl})
+		none.SetText(text)
+		none.SetVisible(true)
+		t.gpuCards.SetVisible(false)
+		t.gpuSrc.Items = nil
+		t.gpuSrc.Reload()
 		return
 	}
+	none.SetVisible(false)
+	t.gpuCards.SetVisible(true)
+	items := make([]trainingGPU, 0, len(view.GPUs))
 	for _, g := range view.GPUs {
-		card := inputs.NewContainer(fmt.Sprintf("gpu-card-%d", g.Index))
-		card.SetVariant(theme.ContainerPlain)
-		card.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1)))
-		name := inputs.NewLabel(fmt.Sprintf("gpu-name-%d", g.Index), fmt.Sprintf("GPU %d · %s", g.Index, g.Name))
-		name.SetSelectable(true)
-		skill := inputs.NewLabel(fmt.Sprintf("gpu-skill-%d", g.Index), residentSkills(view, g.Index))
-		skill.Typography = theme.UITextStyleCaption
-		skill.SetSelectable(true)
-		bar := inputs.NewProgressBar(fmt.Sprintf("gpu-util-%d", g.Index))
-		bar.SetValue(float64(g.UtilPct) / 100)
-		card.AddChild(name)
-		card.AddChild(skill)
-		card.AddChild(bar)
-		kids = append(kids, card)
+		items = append(items, trainingGPU{
+			Index: g.Index,
+			Title: fmt.Sprintf("GPU %d · %s", g.Index, g.Name),
+			Skill: residentSkills(view, g.Index),
+			Util:  float64(g.UtilPct) / 100,
+		})
 	}
-	t.gpuCards.SetChildren(kids)
+	t.gpuSrc.Items = items
+	t.gpuSrc.Reload()
 }
 
 // residentSkills names the skills the queue keeps loaded on one card.
