@@ -17,7 +17,9 @@ import (
 // with tight gaps between 1-unit side padding, centred on the row. The
 // badge and button start hidden — the ramp shows them only for the seed /
 // editable stops it binds. The tooltip carries no text until the ramp
-// binds the stop's usage note.
+// binds the stop's usage note; it sits right after the caption so its
+// zero width and the row spacing around it are absorbed by the caption's
+// stretch, leaving the trailing badge/button at the box edge.
 func (colorRampSwatch *ColorRampSwatch) Build() {
 	colorRampSwatch.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	colorRampSwatch.SetLayoutCrossAlign(core.AlignCenter)
@@ -27,6 +29,8 @@ func (colorRampSwatch *ColorRampSwatch) Build() {
 	label.Typography = theme.UITextStyleButton
 	label.SetStretch(1, 0)
 	colorRampSwatch.AddChild(label)
+	tip := inputs.NewToolTip(colorRampSwatch.ID()+"-tip", "")
+	colorRampSwatch.AddChild(tip)
 	seedbadge := inputs.NewLabel(colorRampSwatch.ID()+"-seedbadge", "Base")
 	seedbadge.SetVisible(false)
 	seedbadge.Inert = true
@@ -39,6 +43,4 @@ func (colorRampSwatch *ColorRampSwatch) Build() {
 	edit.SetIconName("edit")
 	edit.SetTooltip("Edit")
 	colorRampSwatch.AddChild(edit)
-	tip := inputs.NewToolTip(colorRampSwatch.ID()+"-tip", "")
-	colorRampSwatch.AddChild(tip)
 }
