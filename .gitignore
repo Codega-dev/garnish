@@ -1,0 +1,57 @@
+# Compiled binaries (matches names of Go entry-point packages at the root).
+/garnish
+
+# Generic Go build artifacts.
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.wasm
+
+# Packaging build outputs — nfpm-staged binaries and the RPM, produced by
+# app/codegen/build-rpm.sh. Artifacts, not source.
+/app/codegen/build/
+/app/codegen/dist/
+
+# Workspace / dependency files we don't want to track yet.
+go.work
+go.work.sum
+vendor/
+
+# IDE + editor cruft.
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Secrets / local environment (Backblaze keys, DSNs, etc.). Never commit.
+.env
+.env.*
+!.env.example
+
+# Local-only project notes / drafts.
+local/
+tmp/
+.claude/
+
+# In-progress saved documents from running the app.
+*.garnish
+
+# Generated Claude Design bundle (cmd/design-bundle output) — regenerate, don't track.
+/design-bundle/
+
+# Generated pre-fix widget packages (app/fixshadow) — rewritten every sync.
+internal/fixshadow/gen/fix_*/
+internal/fixshadow/gen/registry_gen.go
+
+# Review debris: patch files kept beside the tree and crash dumps. Never track.
+*.patch
+*.stackdump
+
+# mci's state spool written beside whatever checkout it runs from (MCI_STATE_DIR moves it).
+metrics.jsonl
+.mci-executor.pid

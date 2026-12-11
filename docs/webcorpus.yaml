@@ -1,0 +1,166 @@
+# webcorpus — curated crawl seeds for the search index.
+#
+# This is the allowlist the "where may the model look" question resolves to:
+# explicit content pages — not index/listing pages, not open websearch.
+# webcorpus-sync downloads each page, converts it to markdown, and pushes
+# the whole document to search.index. Chunking happens exactly once,
+# server-side, in omni's pipeline.Chunkify (1500-char sentence-aware chunks,
+# breadcrumb prefixes) — garnish never chunks, so there is no second
+# implementation to drift.
+#
+# Two tiers:
+#   content — a specific article/guide whose body is the value (NNG articles,
+#     Baymard guides). Prefer these: one URL, stable text, citable section.
+#   catalog — a component catalog whose per-component summaries are the value
+#     (M3, MUI, HIG, MDN ARIA). Index pages are tolerated here only because
+#     each entry carries its own summary; the moment a catalog needs depth,
+#     promote its component pages to content entries.
+#
+# Freshness: webcorpus-sync records etag, last_modified and content_sha256
+# per URL in docs/webcorpus-state.json and sends conditional GETs. The server
+# additionally dedupes by content hash at index time, so re-pushes of
+# unchanged bytes are no-ops on both ends.
+# CI runs webcorpus-sync -check-fresh: manifest edits without a refreshed
+# state file fail the gate, mirroring the pagetemplates TextHash drift check.
+#
+# Coverage gate: cmd/moeeval's 20 probes must resolve against this list or
+# the local KB. Add long-tail seeds (LIS, MES, fund accounting) only when a
+# probe misses — do not pre-crawl the world.
+#
+# Fields per entry:
+#   url:     the exact page to fetch (one page per entry, no link-following)
+#   tier:    content | catalog
+#   context: one-line context_description for the index (who/why this doc)
+#   license: redistribution note for the cached excerpt
+#   probes:  moeeval probe names this seed covers
+
+- url: https://www.nngroup.com/articles/ux-user-stories/
+  tier: content
+  context: NNG on making UX work visible as kanban stages; the kanban feature checklist
+  license: excerpt with attribution; Nielsen Norman Group terms
+  probes: kanban
+
+- url: https://www.nngroup.com/articles/data-tables/
+  tier: content
+  context: NNG four core data-table tasks (find, compare, edit row, act) and guidelines
+  license: excerpt with attribution; Nielsen Norman Group terms
+  probes: datagrid
+
+- url: https://www.nngroup.com/articles/comparison-tables/
+  tier: content
+  context: NNG comparison-table patterns; static vs dynamic, 5-item limit
+  license: excerpt with attribution; Nielsen Norman Group terms
+  probes: datagrid
+
+- url: https://www.nngroup.com/articles/mobile-tables/
+  tier: content
+  context: NNG large tables on small screens; sticky headers, column selection
+  license: excerpt with attribution; Nielsen Norman Group terms
+  probes: datagrid
+
+- url: https://www.nngroup.com/articles/dashboards-preattentive/
+  tier: content
+  context: NNG dashboard visualization guidelines; preattentive encoding, avoid pie/3D
+  license: excerpt with attribution; Nielsen Norman Group terms
+  probes: survival, observability
+
+- url: https://baymard.com/learn/checkout-flow-ux-optimization
+  tier: content
+  context: Baymard checkout flow optimization guide from large-scale usability testing
+  license: excerpt with attribution; Baymard Institute terms
+  probes: checkout, quote-cash
+
+- url: https://baymard.com/blog/current-state-of-checkout-ux
+  tier: content
+  context: Baymard 2024 state of checkout UX; top pitfalls across leading sites
+  license: excerpt with attribution; Baymard Institute terms
+  probes: checkout
+
+- url: https://baymard.com/blog/ecommerce-checkout-usability-report-and-benchmark
+  tier: content
+  context: Baymard cart-abandonment causes and 35% conversion uplift from design fixes
+  license: excerpt with attribution; Baymard Institute terms
+  probes: checkout
+
+- url: https://mui.com/material-ui/react-button/
+  tier: content
+  context: MUI button variants, sizes, and usage with implementation notes
+  license: MIT docs; excerpt with attribution
+  probes: auth
+
+- url: https://mui.com/material-ui/react-dialog/
+  tier: content
+  context: MUI dialog patterns; modal structure, focus, and actions
+  license: MIT docs; excerpt with attribution
+  probes: auth, checkout
+
+- url: https://mui.com/material-ui/react-table/
+  tier: content
+  context: MUI table patterns; sorting, selection, pagination
+  license: MIT docs; excerpt with attribution
+  probes: datagrid
+
+- url: https://mui.com/material-ui/react-tabs/
+  tier: content
+  context: MUI tabs variants and accessibility patterns
+  license: MIT docs; excerpt with attribution
+  probes: datagrid
+
+- url: https://mui.com/material-ui/react-text-field/
+  tier: content
+  context: MUI text field variants, validation, and form layout
+  license: MIT docs; excerpt with attribution
+  probes: auth, checkout
+
+- url: https://mui.com/material-ui/react-autocomplete/
+  tier: content
+  context: MUI autocomplete/combobox patterns; filtering and free solo
+  license: MIT docs; excerpt with attribution
+  probes: datagrid, auth
+
+- url: https://mui.com/material-ui/react-card/
+  tier: content
+  context: MUI card anatomy; content blocks and actions for kanban-style cards
+  license: MIT docs; excerpt with attribution
+  probes: kanban
+
+- url: https://mui.com/material-ui/react-menu/
+  tier: content
+  context: MUI menu patterns; positioning and selection
+  license: MIT docs; excerpt with attribution
+  probes: datagrid
+
+- url: https://mui.com/x/react-data-grid/
+  tier: content
+  context: MUI X data grid; sorting, filtering, pagination, editing at scale
+  license: MIT docs; excerpt with attribution
+  probes: datagrid
+
+- url: https://mui.com/x/react-date-pickers/
+  tier: content
+  context: MUI date/time picker patterns for calendar views and forms
+  license: MIT docs; excerpt with attribution
+  probes: calendar
+
+- url: https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA
+  tier: catalog
+  context: MDN ARIA roles and patterns; accessibility contract for interactive widgets
+  license: CC-BY-SA 2.5; Mozilla MDN
+  probes: datagrid, auth
+
+# Dropped: Atlassian Trello support index (support.atlassian.com/trello/docs)
+# — verified to be app-help navigation (billing, SSO, Power-Ups), not kanban
+# pattern guidance. The NNG kanban article above covers the feature checklist;
+# add a Trello concepts page only if a probe misses for lack of it.
+#
+# Dropped 2026-09-04 after live probing (see webcorpus-sync scratch probes):
+# M3 components index and Apple HIG (index and topic pages) serve JS app
+# shells to plain HTTP (53 and ~900 chars of body text) — no converter can
+# extract what the server never sends. Revisit only with headless rendering.
+# MUI component coverage replaces M3's variant vocabulary (same design
+# language, SSR pages verified 2.5K-16K markdown chars each); Apple HIG has
+# no static equivalent found and stays a known gap.
+#
+# Long-tail seeds land here only after a moeeval miss. Current long-tail
+# probes (gl-close, lis-accession, mes-order, spc, grant-ledger, …) resolve
+# against the local KB and expert nomination until then.

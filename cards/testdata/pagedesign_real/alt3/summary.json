@@ -1,0 +1,22 @@
+{
+  "base_page": "web/shopery/main__order-history",
+  "base_kind": "detail",
+  "pool": "web",
+  "retrieval_score": 0.5458623664719717,
+  "kept": 107,
+  "deleted": 18,
+  "replaced": 0,
+  "inserted": 12,
+  "reused": 1,
+  "pruned": 1,
+  "items": 14,
+  "items_served": 14,
+  "coverage": 1,
+  "serving_nodes": 14,
+  "precision": 1,
+  "relabelled": 12,
+  "rebound": 1,
+  "bindings_dropped": 0,
+  "placeholders": 43,
+  "output_nodes": 118
+}

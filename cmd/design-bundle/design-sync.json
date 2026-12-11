@@ -1,0 +1,6 @@
+{
+  "comment": "Claude Design (claude.ai/design) design-system project this repo's bundle syncs to. Regenerate with `go run ./cmd/design-bundle`, then sync the exporter-owned paths (foundations/**, components/**, patterns/**, specs/**) via the DesignSync tool in a Claude Code session. Never sync proposals/** — those are authored in the design project itself.",
+  "projectName": "glimmer",
+  "projectId": "528673fd-6fd0-441d-9aeb-51740dee93d2",
+  "bundleDir": "design-bundle"
+}

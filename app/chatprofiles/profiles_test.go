@@ -1,0 +1,136 @@
+package chatprofiles
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"example.com/garnish/app/chatloop"
+)
+
+// listSource is a fixed tool list; it records nothing.
+type listSource []string
+
+func (s listSource) Tools(context.Context) []chatloop.Tool {
+	out := make([]chatloop.Tool, 0, len(s))
+	for _, n := range s {
+		out = append(out, chatloop.Tool{Name: n})
+	}
+	return out
+}
+
+func (s listSource) Call(context.Context, string, json.RawMessage) (string, bool, error) {
+	return "ok", false, nil
+}
+
+// omniFixture stands in for omni's /mcp: tools a profile keeps and
+// tools it must drop.
+var omniFixture = listSource{
+	"search_find", "search_read", "schema_get", "schema_guide", "schema_apply",
+	"query", "mutate", "mci_code_read", "mci_code_grep", "mci_go_test",
+	"mci_apply_fix", "mci_program_file", "mci_design_file_ticket", "mci_context_get",
+}
+
+// actionFixture stands in for the application's actions.
+var actionFixture = listSource{"view_open", "file_save"}
+
+func names(src chatloop.ToolSource) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range src.Tools(context.Background()) {
+		out[t.Name] = true
+	}
+	return out
+}
+
+func TestGetEmptyIsAssistant(t *testing.T) {
+	empty, ok1 := Get("")
+	named, ok2 := Get("assistant")
+	if !ok1 || !ok2 || !reflect.DeepEqual(empty, named) {
+		t.Fatalf("Get(\"\") = %+v %v, Get(assistant) = %+v %v", empty, ok1, named, ok2)
+	}
+	if named.Tier != "" || named.System != "" || named.ToolPatterns != nil || !named.Actions || named.MaxSteps != 0 || named.Label != "Assistant" {
+		t.Fatalf("assistant = %+v, want today's behaviour", named)
+	}
+	if _, ok := Get("nope"); ok {
+		t.Fatal("unknown name reported true")
+	}
+}
+
+func TestAllInOrder(t *testing.T) {
+	var got []string
+	for _, p := range All() {
+		got = append(got, p.Name+"="+p.Label+"/"+p.Tier)
+	}
+	want := "assistant=Assistant/,planning=Planning/strong,design-intake=Design intake/strong"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("All = %v, want %s", got, want)
+	}
+	planning, _ := Get("planning")
+	intake, _ := Get("design-intake")
+	if !planning.Actions || planning.MaxSteps != 40 || !strings.HasPrefix(planning.System, "You are helping the person design a change") {
+		t.Fatalf("planning = %+v", planning)
+	}
+	if intake.Actions || intake.MaxSteps != 20 || !strings.HasPrefix(intake.System, "You are helping the person describe a new UI design") {
+		t.Fatalf("design-intake = %+v", intake)
+	}
+}
+
+// Get and All hand out copies: editing one never reaches the table.
+func TestCopies(t *testing.T) {
+	p, _ := Get("planning")
+	want := append([]string(nil), p.ToolPatterns...)
+	p.ToolPatterns[0] = "mutate"
+	p.ToolPatterns = append(p.ToolPatterns, "schema_apply")
+	all := All()
+	all[1].ToolPatterns[1] = "mci_go_test"
+	all[1].Tier = ""
+	again, _ := Get("planning")
+	if !reflect.DeepEqual(again.ToolPatterns, want) || again.Tier != "strong" {
+		t.Fatalf("table changed: %+v", again)
+	}
+}
+
+func TestPlanningTools(t *testing.T) {
+	p, _ := Get("planning")
+	got := names(p.Tools(omniFixture, actionFixture))
+	for _, keep := range []string{"mci_code_read", "mci_program_file", "search_find", "query", "view_open", "file_save"} {
+		if !got[keep] {
+			t.Errorf("planning dropped %s", keep)
+		}
+	}
+	for _, drop := range []string{"mutate", "schema_apply", "mci_apply_fix", "mci_go_test"} {
+		if got[drop] {
+			t.Errorf("planning kept %s", drop)
+		}
+	}
+}
+
+func TestDesignIntakeTools(t *testing.T) {
+	p, _ := Get("design-intake")
+	got := names(p.Tools(omniFixture, actionFixture))
+	for _, keep := range []string{"mutate", "mci_design_file_ticket", "search_read"} {
+		if !got[keep] {
+			t.Errorf("design-intake dropped %s", keep)
+		}
+	}
+	for _, drop := range []string{"view_open", "file_save", "mci_code_read", "schema_apply"} {
+		if got[drop] {
+			t.Errorf("design-intake kept %s", drop)
+		}
+	}
+}
+
+func TestAssistantTools(t *testing.T) {
+	p, _ := Get("")
+	got := names(p.Tools(omniFixture, actionFixture))
+	if len(got) != len(omniFixture)+len(actionFixture) {
+		t.Fatalf("assistant tools = %d, want %d", len(got), len(omniFixture)+len(actionFixture))
+	}
+	for _, n := range append(append([]string{}, omniFixture...), actionFixture...) {
+		if !got[n] {
+			t.Errorf("assistant dropped %s", n)
+		}
+	}
+}

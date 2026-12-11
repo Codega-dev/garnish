@@ -1,0 +1,485 @@
+{
+  "version": 1,
+  "kind": "page",
+  "rows": [
+    {
+      "n": 1,
+      "id": "gpu-page",
+      "widget": "inputs.Container",
+      "variant": "Plain",
+      "fields": "",
+      "content": "none",
+      "parent": "",
+      "layout": {
+        "dir": "vertical",
+        "gap": 3
+      },
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 2,
+      "id": "gpu-header",
+      "widget": "inputs.Container",
+      "variant": "Plain",
+      "fields": "",
+      "content": "none",
+      "parent": "gpu-page",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 3
+      },
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 3,
+      "id": "gpu-title",
+      "widget": "inputs.Label",
+      "variant": "",
+      "fields": "",
+      "content": "static",
+      "text": "GPU queue",
+      "parent": "gpu-header",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 4,
+      "id": "gpu-paused-chip",
+      "widget": "inputs.Chip",
+      "variant": "Filled",
+      "fields": "hidden when 0",
+      "content": "bound",
+      "source": "gpuQueue.pausedCount",
+      "cardinality": "one",
+      "parent": "gpu-header",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 5,
+      "id": "gpu-new-rule",
+      "widget": "inputs.Button",
+      "variant": "Outlined",
+      "fields": "",
+      "content": "static",
+      "text": "New rule",
+      "command": "click → open-rule-form()",
+      "parent": "gpu-header",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 6,
+      "id": "gpu-reload",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "fields": "",
+      "content": "static",
+      "text": "Reload",
+      "command": "click → reload-gpu-queue()",
+      "parent": "gpu-header",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 7,
+      "id": "gpu-banner",
+      "widget": "inputs.Alert",
+      "variant": "Error",
+      "fields": "shown only on fetch failure",
+      "content": "static",
+      "text": "mci is not answering. The GPU queue cannot be read.",
+      "parent": "gpu-page",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 8,
+      "id": "gpu-charts",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "fields": "height 160px",
+      "content": "none",
+      "parent": "gpu-page",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 9,
+      "id": "gpu-chart-util",
+      "widget": "inputs.Chart",
+      "variant": "TimeSeries",
+      "fields": "series per card",
+      "content": "bound",
+      "source": "gpuQueue.samples",
+      "cardinality": "list",
+      "stamps": "series-per-card",
+      "parent": "gpu-charts",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 10,
+      "id": "gpu-chart-mem",
+      "widget": "inputs.Chart",
+      "variant": "TimeSeries",
+      "fields": "series per card",
+      "content": "bound",
+      "source": "gpuQueue.samples",
+      "cardinality": "list",
+      "stamps": "series-per-card",
+      "parent": "gpu-charts",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 11,
+      "id": "gpu-chart-spill",
+      "widget": "inputs.Chart",
+      "variant": "TimeSeries",
+      "fields": "series per card",
+      "content": "bound",
+      "source": "gpuQueue.samples",
+      "cardinality": "list",
+      "stamps": "series-per-card",
+      "parent": "gpu-charts",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 12,
+      "id": "gpu-split",
+      "widget": "inputs.Splitter",
+      "variant": "",
+      "fields": "70/30 horizontal",
+      "content": "none",
+      "parent": "gpu-page",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 13,
+      "id": "gpu-tree",
+      "widget": "inputs.Tree",
+      "variant": "Table",
+      "fields": "row drag, kebab",
+      "content": "bound",
+      "source": "gpuQueue.queued.label",
+      "cardinality": "list",
+      "stamps": "tree-row",
+      "columns": [
+        "Job",
+        "Kind",
+        "Tier",
+        "Skill",
+        "Wait/Elapsed",
+        "Fits"
+      ],
+      "command": "select → show-detail(key); drop → reorder-job / pin-job / set-tier",
+      "parent": "gpu-split",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 14,
+      "id": "gpu-detail",
+      "widget": "inputs.StackedWidget",
+      "variant": "",
+      "fields": "pages job/card/rule",
+      "content": "none",
+      "parent": "gpu-split",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 15,
+      "id": "gpu-job-detail",
+      "widget": "inputs.Container",
+      "variant": "Plain",
+      "fields": "",
+      "content": "bound",
+      "source": "gpuQueue.queued.script",
+      "cardinality": "one",
+      "parent": "gpu-detail",
+      "layout": {
+        "dir": "vertical",
+        "gap": 2
+      },
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 16,
+      "id": "gpu-fits-table",
+      "widget": "inputs.Tree",
+      "variant": "Table",
+      "fields": "",
+      "content": "bound",
+      "source": "gpuQueue.fits.why",
+      "cardinality": "list",
+      "stamps": "fits-row",
+      "columns": [
+        "Resource",
+        "Fits",
+        "Why"
+      ],
+      "parent": "gpu-job-detail",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 17,
+      "id": "gpu-ticket-link",
+      "widget": "inputs.Link",
+      "variant": "",
+      "fields": "hidden if no ticket",
+      "content": "bound",
+      "source": "gpuQueue.queued.ticketId",
+      "cardinality": "one",
+      "command": "click → open-ticket(ticketId)",
+      "parent": "gpu-job-detail",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 18,
+      "id": "gpu-card-detail",
+      "widget": "inputs.Container",
+      "variant": "Plain",
+      "fields": "",
+      "content": "bound",
+      "source": "gpuQueue.resources.name",
+      "cardinality": "one",
+      "parent": "gpu-detail",
+      "layout": {
+        "dir": "vertical",
+        "gap": 2
+      },
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 19,
+      "id": "gpu-card-spark",
+      "widget": "inputs.Chart",
+      "variant": "Sparkline",
+      "fields": "x3",
+      "content": "bound",
+      "source": "gpuQueue.samples",
+      "cardinality": "list",
+      "stamps": "sparkline",
+      "parent": "gpu-card-detail",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 20,
+      "id": "gpu-rule-form",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "fields": "",
+      "content": "none",
+      "parent": "gpu-detail",
+      "layout": {
+        "dir": "vertical",
+        "gap": 2
+      },
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 21,
+      "id": "gpu-rule-kind",
+      "widget": "inputs.ComboBox",
+      "variant": "Outlined",
+      "fields": "",
+      "content": "static",
+      "label": "Kind",
+      "options": [
+        "training",
+        "eval",
+        "inference"
+      ],
+      "parent": "gpu-rule-form",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 22,
+      "id": "gpu-rule-pattern",
+      "widget": "inputs.TextInput",
+      "variant": "Outlined",
+      "fields": "",
+      "content": "static",
+      "label": "Skill pattern",
+      "helper": "glob, e.g. code-*",
+      "parent": "gpu-rule-form",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 23,
+      "id": "gpu-rule-target",
+      "widget": "inputs.ComboBox",
+      "variant": "Outlined",
+      "fields": "",
+      "content": "bound",
+      "label": "Target resource",
+      "source": "gpuQueue.resources.name",
+      "cardinality": "list",
+      "stamps": "option",
+      "parent": "gpu-rule-form",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 24,
+      "id": "gpu-rule-tier",
+      "widget": "inputs.ComboBox",
+      "variant": "Outlined",
+      "fields": "",
+      "content": "static",
+      "label": "Tier",
+      "options": [
+        "bugs",
+        "coverage",
+        "conformance",
+        "backburner"
+      ],
+      "parent": "gpu-rule-form",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 25,
+      "id": "gpu-rule-save",
+      "widget": "inputs.Button",
+      "variant": "Filled",
+      "fields": "",
+      "content": "static",
+      "text": "Save",
+      "command": "click → save-rule(form)",
+      "parent": "gpu-rule-form",
+      "board": "Anatomy.dc.html"
+    },
+    {
+      "n": 26,
+      "id": "gpu-rule-delete",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "fields": "hidden on new rule",
+      "content": "static",
+      "text": "Delete",
+      "command": "click → delete-rule(id)",
+      "parent": "gpu-rule-form",
+      "board": "Anatomy.dc.html"
+    }
+  ],
+  "datasets": [
+    {
+      "name": "gpuQueue",
+      "from": "mci's gpu.queue handler: resources, resident skills, rules, running, queued (with fits), parked, samples",
+      "fields": [
+        {
+          "name": "resourceName",
+          "type": "text"
+        },
+        {
+          "name": "index",
+          "type": "integer"
+        },
+        {
+          "name": "uuid",
+          "type": "uuid"
+        },
+        {
+          "name": "memUsedMB",
+          "type": "integer"
+        },
+        {
+          "name": "memTotalMB",
+          "type": "integer"
+        },
+        {
+          "name": "utilization",
+          "type": "number"
+        },
+        {
+          "name": "temperature",
+          "type": "number"
+        },
+        {
+          "name": "residentSkill",
+          "type": "text"
+        },
+        {
+          "name": "spillMB",
+          "type": "integer"
+        },
+        {
+          "name": "cloudSpent",
+          "type": "number"
+        },
+        {
+          "name": "cloudLeft",
+          "type": "number"
+        },
+        {
+          "name": "cloudRefused",
+          "type": "integer"
+        },
+        {
+          "name": "ruleKind",
+          "type": "enum(training,eval,inference)"
+        },
+        {
+          "name": "rulePattern",
+          "type": "text"
+        },
+        {
+          "name": "ruleTarget",
+          "type": "text"
+        },
+        {
+          "name": "ruleTier",
+          "type": "enum(bugs,coverage,conformance,backburner)"
+        },
+        {
+          "name": "jobKey",
+          "type": "text"
+        },
+        {
+          "name": "label",
+          "type": "text"
+        },
+        {
+          "name": "state",
+          "type": "enum(running,queued,parked)"
+        },
+        {
+          "name": "skill",
+          "type": "text"
+        },
+        {
+          "name": "pinnedCard",
+          "type": "text"
+        },
+        {
+          "name": "elapsedOrWait",
+          "type": "integer"
+        },
+        {
+          "name": "parkReason",
+          "type": "text"
+        },
+        {
+          "name": "ticketId",
+          "type": "text"
+        },
+        {
+          "name": "fitsResource",
+          "type": "text"
+        },
+        {
+          "name": "fitsYes",
+          "type": "boolean"
+        },
+        {
+          "name": "fitsWhy",
+          "type": "text"
+        },
+        {
+          "name": "pausedCount",
+          "type": "integer"
+        },
+        {
+          "name": "sampleTime",
+          "type": "timestamp"
+        }
+      ],
+      "cardinality": "list"
+    }
+  ]
+}

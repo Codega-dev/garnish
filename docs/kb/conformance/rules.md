@@ -1,0 +1,159 @@
+# Every rule, what enforces it, what it misses
+
+The documented rules and the checks that enforce them drifted apart, and
+nothing listed the gaps in one place. This page is that list: one row per
+rule name in `AllRuleNames()` (`conformance/score.go`), then the
+documented-rule-versus-enforcement table with each known gap and where it
+stands after this program's rule-page passes.
+
+`TestRulesDocListsEveryRule` (`conformance/rulesdoc_test.go`) keeps this
+page true: a registered rule missing from the Rule index fails, and so does
+a hyphenated lower-case token in the index's first column that names no
+registered rule. `TestRulesDocLinksResolve` checks that every relative link
+below pointing at a file under `docs/kb/` resolves.
+
+Severity values: **Blocking** fails CI; **Advisory** is printed and counted
+but gates nothing; **Advisory + ceiling** is Advisory up to a shrink-only
+per-file count and Blocking past it (new code has no entry to hide under).
+
+Where-it-runs values: **static** runs in the source walk (`RunAll` over the
+repo roots); **runtime** constructs widgets and drives them
+(`conformance/runtime`); **page check** judges a materialized page
+(`conformance/pagecheck` over `CheckGlimmerFile` / `CheckWidget`).
+
+## Adding a rule
+
+Add the rule's `Rule{…}` literal to `ruleTable` in
+`conformance/rules_table.go` (the order there is the order `RunAll` runs and
+`Rules()` reports), then a row to the index below. Do not register a rule from
+an `init`: the browser build links this package through `conformance/pagecheck`
+for `Finding` and the rule-name constants, an `init` always runs, and a rule
+registered from one keeps its check, and everything the check calls, linked into
+the browser binary. `TestNoInitRegistersRules` fails on such an `init`.
+
+Checks only get stronger. When a check raises false alarms, make it more
+exact and fix what it then finds; do not remove it, loosen it, or lower its
+severity. Offer to remove a check only with evidence that it never caught
+anything.
+
+## Rule index
+
+| Rule | Severity | Where it runs | Page |
+|---|---|---|---|
+| `action-run` | Advisory | page check | [buttons.md](buttons.md) |
+| `button-area-budget` | Advisory | page check | [buttons.md](buttons.md) |
+| `catalog-drift` | Advisory | runtime | [runtime/catalog.go](../../../conformance/runtime/catalog.go) |
+| `child-host-contract` | Blocking | static | [childhost.go](../../../conformance/childhost.go) |
+| `children-draw-pairing` | Blocking | static | [overrides.go](../../../conformance/overrides.go) |
+| `chip-contrast` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `claims-offered-height` | Blocking | runtime | [runtime/claimsheight.go](../../../conformance/runtime/claimsheight.go) |
+| `clipping` | Advisory | runtime | [runtime/clipping.go](../../../conformance/runtime/clipping.go) |
+| `compose-not-repaint` | Advisory | static | [compose.go](../../../conformance/compose.go) |
+| `composed-cell` | Advisory | static | [cellcompose.go](../../../conformance/cellcompose.go) |
+| `custom-spacing` | Blocking | static | [spacing.go](../../../conformance/spacing.go) |
+| `dead-record-scope` | Advisory | static | [wiring.go](../../../conformance/wiring.go) |
+| `dnd-contract` | Blocking | static | [dnd.md](dnd.md) |
+| `dnd-dead-target` | Advisory | static | [dnd.md](dnd.md) |
+| `doc-invariant` | Blocking | static | [package-docs.md](package-docs.md) |
+| `dual-wiring` | Advisory | static | [hand-wiring.md](hand-wiring.md) |
+| `empty-container` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `field-fuzz` | Blocking | runtime | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
+| `go-built-cells` | Advisory + ceiling | static | [go-built-cells.md](go-built-cells.md) |
+| `gofmt` | Advisory | static | [gofmt.go](../../../conformance/gofmt.go) |
+| `hand-compose` | Blocking | static | [hand-compose.md](hand-compose.md) |
+| `hand-drawing` | Blocking | static | [hand-drawing.md](hand-drawing.md) |
+| `hand-wiring` | Advisory + ceiling | static | [hand-wiring.md](hand-wiring.md) |
+| `icon-button-content` | Advisory | static | [iconbutton.go](../../../conformance/iconbutton.go) |
+| `icon-button-tooltip` | Blocking | page check | [buttons.md](buttons.md) |
+| `icon-first-action` | Advisory | page check | [buttons.md](buttons.md) |
+| `icon-needs-label` | Advisory | page check | [buttons.md](buttons.md) |
+| `icon-unresolved` | Blocking | page check | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
+| `leaky-import` | Blocking | static | [framework-discipline.md](framework-discipline.md) |
+| `literal-shape-role` | Advisory | static | [shaperole.go](../../../conformance/shaperole.go) |
+| `magic-geometry` | Blocking | static | [geometry.go](../../../conformance/geometry.go) |
+| `make-constructor` | Blocking | static | [framework-discipline.md](framework-discipline.md) |
+| `min-size-floor` | Advisory | runtime | [runtime/sizehints.go](../../../conformance/runtime/sizehints.go) |
+| `named-spacing` | Advisory + ceiling | static | [spacing.md](spacing.md) |
+| `no-reflect-method-lookup` | Blocking | static | [nomethodlookup.go](../../../conformance/nomethodlookup.go) |
+| `no-runtime-reflect` | Blocking | static | [framework-discipline.md](framework-discipline.md) |
+| `off-grid-spacing` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `preview-parity` | Advisory | page check | [preview-parity.md](preview-parity.md) |
+| `purity` | Blocking | runtime | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
+| `ragged-width` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `raw-color` | Blocking | static | [colors.go](../../../conformance/colors.go) |
+| `raw-type` | Advisory + ceiling | static | [raw-type.md](raw-type.md) |
+| `redundant-chrome` | Blocking | static | [redundant_chrome.go](../../../conformance/redundant_chrome.go) |
+| `redundant-nesting` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `scan` | Blocking | static | [scan-roots.md](scan-roots.md) |
+| `single-active-signal` | Blocking | static | [single_active.go](../../../conformance/single_active.go) |
+| `single-primary` | Blocking | page check | [buttons.md](buttons.md) |
+| `state-layer-opacity` | Blocking | static | [statelayer.go](../../../conformance/statelayer.go) |
+| `tab-reinvent` | Advisory | static | [tabreinvent.go](../../../conformance/tabreinvent.go) |
+| `text-contrast` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `text-truncation` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `touching-buttons` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `unbound-view` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `undrawable-text` | Blocking | page check | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
+| `unknown-color-token` | Blocking | static | [unknown-names.md](unknown-names.md) |
+| `unknown-icon` | Blocking | static | [unknown-icon.md](unknown-icon.md) |
+| `unknown-variant` | Blocking | static | [unknown-names.md](unknown-names.md) |
+| `variant-style-field` | Advisory | static | [variants.go](../../../conformance/variants.go) |
+| `widget-overlap` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
+| `wire-config` | Advisory + ceiling | static | [wire-config.md](wire-config.md) |
+
+## Repository-hygiene tests
+
+These tests keep the repository's shape true. They are not conformance
+rules: they are not in `AllRuleNames()`, carry no weight, and have no row
+in the Rule index.
+
+- `TestClaudeMdIsAPointer` (`conformance/claudemd_test.go`) keeps
+  `CLAUDE.md` a pointer to `docs/kb/index.md`, the only source of rules.
+  The file may have at most 15 non-blank lines, no list items and at most
+  one `# ` and one `## ` heading, and every path it names in backticks must
+  exist. Why: a rule list in `CLAUDE.md` drifts from the kb and goes stale;
+  the old file pointed at a path that no longer existed.
+
+## Narrowings of the advisory heuristics
+
+- `tab-reinvent`: in a file that also builds a `Drawer`, `Icon`-variant
+  buttons are not counted. They are the drawer shell's app-bar chrome, not a
+  tab strip. Without a drawer, icon buttons count like any others.
+- `variant-style-field`: a struct with a `Variant string` field and a
+  `Set map[string]string` field (glimmer's `CellTemplate` shape) is plain data
+  naming another widget's variant and is not flagged.
+
+## What is documented and what is checked
+
+Status after this program names the rule page that now records the
+position, or says open where no fixing plan has landed.
+
+| Documented rule (source) | Enforcing check | Severity | Gap | Status after this program |
+|---|---|---|---|---|
+| Every package has `doc.go` with an `**invariant:**` line; exported stateful types too (glimmer contributing; garnish conventions say it applies unchanged) | glimmer `TestDocConformance`; garnish `doc-invariant` | Blocking | `doc-invariant` runs on glimmer packages only; 60 of 108 garnish non-`cmd` packages have no `doc.go` | `package-docs.md` landed, with shrink-only backlogs for packages and binaries; the garnish-side gap is closed (the exported-stateful-type half is deliberately not extended to garnish) |
+| No raw colours (glimmer contributing calls it `no-raw-colors`) | `raw-color` | Blocking | wrong name in two glimmer pages; scans only packages under the roots; a hex string passed to a string-colour API is not read | open: no garnish rule page; the glimmer page rename and the string-colour read are unfiled |
+| Geometry is a `Space` multiple | `magic-geometry`, `custom-spacing` | Blocking | `custom-spacing` skips `*.glimmer.go`; `off-grid-spacing` (page check) is Advisory | [spacing.md](spacing.md) landed: `custom-spacing` also flags named spacing constants (a `Mult`/`Units` suffix speaks in Space multiples and is carved out), and Advisory `named-spacing` ratchets bare unit counts in gaps and insets toward the named roles |
+| State layers from `render` constants | `state-layer-opacity` | Blocking | none found | No gap found; no page needed |
+| One active signal per state | `single-active-signal` | Blocking | none found | No gap found; no page needed |
+| Anti-alias curved edges | `hand-drawing` (per-pixel `Set`/`SetRGBA`, both tiers) | Blocking | only the per-pixel form is detected | Partial: `hand-drawing.md` landed, and the rule now also covers the import-gated painting shapes (`render.Draw*`, `vector.*`, ebiten paint, `canvas.Surface`); the curve-form gap the page names remains |
+| Compose, don't repaint | `hand-drawing` (garnish: no direct drawing), `compose-not-repaint`, `tab-reinvent`, `composed-cell` | Blocking / Advisory | `hand-drawing` did not see `canvas.Surface` painting; the other three are Advisory heuristics | Partial: `hand-drawing.md` covers the garnish Blocking direction including `canvas.Surface`; `compose-not-repaint`, `tab-reinvent` and `composed-cell` stay Advisory heuristics by design |
+| Elevation is semi-flat; responsive is fit or swap | none | n/a | no rule found; judgement | open: no rule; judgement |
+| A container routes every child method | `child-host-contract` | Blocking | none found | No gap found; no page needed |
+| Constructors are `New*`, never `Make*` | none | n/a | `Make*` was unchecked (a production `Make*` is invisible to the catalog and runtime rules) | `framework-discipline.md` landed: `make-constructor` is Blocking |
+| Package init order must not depend on file-name order | none | n/a | no rule found; would need a cross-file `init` analysis | open: no rule; would need a cross-file `init` analysis |
+| Widgets own their size hints | `min-size-floor` (runtime) | Advisory | 52 findings, no ratchet | Partial: `advisory-ratchet.md` counts it in the baseline so it cannot grow silently; no per-rule ratchet; the clipping check lays each widget out at or above its declared minimum, so a finding names a missing or too-small minimum; claims-offered-height fails a widget whose Measure reports the height it is offered |
+| Buttons: one primary, icons where the glyph is known | six button page rules | Advisory | run by per-page tests only; no sweep gated; the icon vocabulary is a short list | `buttons.md` landed with two of the six rules Blocking, plus `page-check-gate.md` (gate and full sweep); the icon vocabulary stays short by owner choice |
+| No dead controls | `dnd-dead-target`, `dead-record-scope` | Advisory | covers two narrow shapes only; judgement otherwise | Partial: `dnd.md` landed; wider dead-control detection stays judgement (open) |
+| Collections expose `SetSource` | `unbound-view` (page), glimmer `TestTreeBindingsConformance` | Advisory / Blocking | on a built widget none; in the document tier, for a file with no live builder, the `FindByID` excuse remains | `page-check-live.md`: built widgets are judged by source, visibility and content |
+| Never filter, search or sort a partial set | none | n/a | judgement | open: judgement |
+| No leaky abstractions; no runtime reflection (glimmer) | `leaky-import`, `no-runtime-reflect` | Blocking | scanned only the ten widget packages | `framework-discipline.md` landed: both rules now run over every glimmer package via `FrameworkWideConfig`; the ten-package gap is closed |
+| garnish concepts never move into glimmer | `leaky-import` (the other direction) | Blocking | one direction only by design | By design one direction only; `framework-discipline.md` records the boundary |
+| Hand-drawing is a hard gate (garnish) | `hand-drawing` | Blocking | see "Compose, don't repaint" | `hand-drawing.md` landed (hard gate, Blocking) |
+| Hand-compose is a hard gate | `hand-compose` | Blocking above the ceiling | scope was `widgets/ cards/ pages/`; `Row.Cells` built in Go and `StartAdornment = inputs.New...` were invisible | `hand-compose.md` landed with scope over every consumer file; the `Row.Cells` / `StartAdornment` shapes moved to `go-built-cells.md` |
+| Wires belong in the file | `hand-wiring`, `dual-wiring`, `dead-record-scope` | Advisory | `pages/` only; no ceiling; constant configuration in `wire()` was invisible | `hand-wiring.md` landed (scope now `pages/` and `cards/`, per-file ceiling) and `wire-config.md` landed (constant configuration in `wire()`); gap closed |
+| A designer save loses nothing | `TestDesignerSaveLosesNothing`, `TestEveryGlimmerFileRoundTripsByteIdentically` | Blocking, full tier only | carried drops were free; `-short` ran six fixed files; `glimmer-roundtrip -w` bypassed the gate | `designer/roundtrip-write.md` and `designer/roundtrip-gates.md` landed: refusal instead of a lossy rewrite, a drop budget, and a changed-files stand-in for `-short`; gap closed |
+| Page composition (clipping, truncation, contrast, nesting, ...) | the page rules in `conformance/pagecheck` | Advisory | judged a designer preview only, first tab only, own parts exempt, no gate | `page-check-live.md`, `page-check-gate.md` and `preview-parity.md` landed: a live tier, every tab and state walked, a sweep with a backlog; still Advisory by design (no gate); preview-parity compares each registered card's file with its constructor and its backlog is empty; pages are also judged as built, by the sweep in package pages |
+
+## See also
+
+- [Garnish conventions](../conventions.md) — the repository rules this page's second table is checked against.

@@ -1,0 +1,614 @@
+package pages
+
+import (
+	"encoding/json"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/models"
+	"example.com/garnish/app/models/garnishemit"
+	"example.com/garnish/app/models/goread"
+	"example.com/garnish/app/models/gowrite"
+	"example.com/garnish/app/projectwidgets"
+	"example.com/garnish/app/supervise"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dispatch"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
+)
+
+// --- MainPage layout: slots, edit round-trip --------------------------------
+
+// expectedSlotIDs are the named widgets the shell constructor looks up in the shell
+// layout (pages/main_page.glimmer.go): the nav rail (a vertical TabView that
+// owns its own content stack) and the sub-pages (each carrying the seed ID
+// its New<Page>() constructor assigns; the sub-pages are the rail's tab
+// contents).
+// The workflow page was removed; the shell constructor no longer looks it up.
+var expectedSlotIDs = []string{
+	"main-rail",
+	"designer",
+	"uml",
+	"files",
+	"settings",
+}
+
+// TestMainPage_BuildHasSlots confirms a freshly-built MainPage exposes
+// every slot id the shell constructor expects. First line of defence against a
+// layout edit that drops a structural slot.
+func TestMainPage_BuildHasSlots(t *testing.T) {
+	mp := &MainPage{BaseWidget: core.NewBaseWidget("mainPage")}
+	mp.Build()
+	for _, id := range expectedSlotIDs {
+		if w := core.FindByID(mp, id); w == nil {
+			t.Errorf("Build: missing slot widget with id %q", id)
+		}
+	}
+}
+
+// TestMainPage_LayoutEditRoundTrip simulates the dogfood flow end-to-end:
+// parse the layout file, mutate a prop (as the inspector would), write to
+// a temp file, re-parse, and confirm the edit landed.
+func TestMainPage_LayoutEditRoundTrip(t *testing.T) {
+	src := "main_page.glimmer.go"
+	reg := catalog.New()
+	projectwidgets.RegisterAll(reg)
+	doc, err := goread.Parse(src, reg)
+	if err != nil {
+		t.Fatalf("initial parse: %v", err)
+	}
+	body := findNodeByID(&doc.Root, "main-rail")
+	if body == nil {
+		t.Fatal("main-rail missing from parsed doc")
+	}
+	// Edit a TabView prop the way the inspector would; it must survive the
+	// gowrite → goread round-trip (bare field assignments are captured
+	// generically, so the rail's nav config round-trips).
+	body.Props["RailWidth"] = 96
+
+	tmp := filepath.Join(t.TempDir(), "main_page.glimmer.go")
+	if data, err := os.ReadFile(src); err == nil {
+		os.WriteFile(tmp, data, 0o644)
+	}
+	out, err := gowrite.Build(tmp, doc, reg, "pages")
+	if err != nil {
+		t.Fatalf("gowrite.Build: %v", err)
+	}
+	if err := os.WriteFile(tmp, out, 0o644); err != nil {
+		t.Fatalf("write tmp: %v", err)
+	}
+
+	doc2, err := goread.Parse(tmp, reg)
+	if err != nil {
+		t.Fatalf("re-parse: %v", err)
+	}
+	body2 := findNodeByID(&doc2.Root, "main-rail")
+	if body2 == nil {
+		t.Fatal("main-rail missing from re-parsed doc")
+	}
+	got, _ := body2.Props["RailWidth"].(int)
+	if got != 96 {
+		t.Errorf("RailWidth after round-trip: got %v, want 96", got)
+	}
+}
+
+func findNodeByID(n *models.NodeJSON, id string) *models.NodeJSON {
+	if n.ID == id {
+		return n
+	}
+	for i := range n.Children {
+		if r := findNodeByID(&n.Children[i], id); r != nil {
+			return r
+		}
+	}
+	return nil
+}
+
+// TestMainPage_StatusSlotPresent pins the shell status line: Build
+// installs a main-status label the HostEnv Status hook resolves live.
+func TestMainPage_StatusSlotPresent(t *testing.T) {
+	mp := &MainPage{BaseWidget: core.NewBaseWidget("mainPage")}
+	mp.Build()
+	lbl, ok := core.FindByID(mp, "main-status").(*inputs.Label)
+	if !ok || lbl == nil {
+		t.Fatal("Build: missing status label with id main-status")
+	}
+	mp.setStatus("hello")
+	if lbl.Text != "hello" {
+		t.Errorf("status text = %q, want hello", lbl.Text)
+	}
+	// A layout without the slot degrades gracefully instead of panicking.
+	bare := &MainPage{BaseWidget: core.NewBaseWidget("mainPage")}
+	bare.setStatus("nowhere")
+}
+
+// TestWindowTitleForDir pins the OS window title rule: the project's
+// display name verbatim (its garnish.json name, else the folder base),
+// plain product name with no project. No suffix, no display-time
+// casing — capitalization happens at the source (project creation).
+func TestWindowTitleForDir(t *testing.T) {
+	if got := windowTitleForDir(""); got != "Garnish" {
+		t.Errorf("empty dir title = %q, want Garnish", got)
+	}
+	dir := t.TempDir()
+	if got := windowTitleForDir(dir); got != filepath.Base(dir) {
+		t.Errorf("markerless title = %q, want folder base", got)
+	}
+	markerDir := t.TempDir()
+	raw, _ := json.Marshal(map[string]any{"version": 1, "name": "Codega", "entry": "pages/main_widget.glimmer.go"})
+	if err := os.WriteFile(filepath.Join(markerDir, "garnish.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := windowTitleForDir(markerDir); got != "Codega" {
+		t.Errorf("marker title = %q, want Codega", got)
+	}
+}
+
+// TestRefreshWindowTitle_FollowsOpenProject pins the MainPage half:
+// no project keeps the product name; an open project retitles through
+// the launcher-owned hook (nil hook is a silent no-op for embeds).
+func TestRefreshWindowTitle_FollowsOpenProject(t *testing.T) {
+	s := newTestShell(t)
+	var got []string
+	s.ApplyWindowTitle = func(title string) { got = append(got, title) }
+	s.RefreshWindowTitle()
+	if len(got) != 1 || got[0] != "Garnish" {
+		t.Fatalf("titles = %v, want [Garnish] with no project open", got)
+	}
+	d := designerOf(t, s)
+	d.SetProjectRoot(filepath.Join(t.TempDir(), "codega"))
+	s.RefreshWindowTitle()
+	if len(got) != 2 || got[1] != "codega" {
+		t.Fatalf("titles = %v, want codega after open", got)
+	}
+
+	s.ApplyWindowTitle = nil
+	s.RefreshWindowTitle() // must not panic without the hook
+}
+
+// TestRefreshWindowTitle_LauncherSequence pins the boot ordering bug:
+// the constructor runs before the launcher can assign ApplyWindowTitle,
+// so the boot-time refresh inside the shell constructor always sees a nil hook and
+// the launcher must refresh explicitly after installing it. Without that
+// explicit refresh the window keeps the default title forever.
+func TestRefreshWindowTitle_LauncherSequence(t *testing.T) {
+	s := newTestShell(t)
+	d := designerOf(t, s)
+	d.SetProjectRoot(filepath.Join(t.TempDir(), "codega"))
+
+	// Boot state: hook not yet installed (constructor already ran).
+	var got []string
+	if s.ApplyWindowTitle != nil {
+		t.Fatal("setup: hook should start nil so this test mirrors boot")
+	}
+	s.RefreshWindowTitle()
+	if len(got) != 0 {
+		t.Fatalf("titles = %v, want none without the hook", got)
+	}
+	// Launcher installs the hook, then refreshes: title appears.
+	s.ApplyWindowTitle = func(title string) { got = append(got, title) }
+	s.RefreshWindowTitle()
+	if len(got) != 1 || got[0] != "codega" {
+		t.Fatalf("titles = %v, want [codega] after hook install", got)
+	}
+}
+
+// --- MainPage boot + cross-page command routing -----------------------------
+
+// TestMainPage_BuildReportAlert: a supervised graft build with skipped
+// fixes raises the main-page alert at launch; a downgraded checkout build
+// raises it with the preview-degraded wording and no compiler text; a
+// plain checkout build — or no report at all — leaves it closed.
+func TestMainPage_BuildReportAlert(t *testing.T) {
+	alertOf := func(s *MainPage) *inputs.NotificationList {
+		t.Helper()
+		a, ok := core.FindByID(s, "Alert1").(*inputs.NotificationList)
+		if !ok || a == nil {
+			t.Fatalf("Alert1 not found in shell")
+		}
+		return a
+	}
+
+	t.Setenv(supervise.ReportEnv, supervise.BuildReport{From: "graft", Fixes: 2, Notices: []string{"1 fix skipped (no commit recorded)."}}.Encode())
+	s := newTestShell(t)
+	a := alertOf(s)
+	if !a.Open {
+		t.Fatal("graft build with skipped fixes should raise the launch alert")
+	}
+	if !strings.Contains(a.BodyText(), "grafted onto your checkout") {
+		t.Errorf("alert body = %q", a.BodyText())
+	}
+
+	t.Setenv(supervise.ReportEnv, supervise.BuildReport{From: "checkout", Downgrade: "pages/tickets.go:1:1: boom"}.Encode())
+	s = newTestShell(t)
+	a = alertOf(s)
+	if !a.Open {
+		t.Fatal("downgraded checkout build should raise the launch alert")
+	}
+	if !strings.Contains(a.BodyText(), "Some widget previews have build errors") {
+		t.Errorf("downgrade alert body = %q", a.BodyText())
+	}
+	if strings.Contains(a.BodyText(), "boom") {
+		t.Errorf("downgrade alert leaks the build error: %q", a.BodyText())
+	}
+
+	t.Setenv(supervise.ReportEnv, "")
+	s = newTestShell(t)
+	if a := alertOf(s); a.Open {
+		t.Error("plain launch should leave the alert closed")
+	}
+}
+
+// TestMainPage_BootFindsAllSubPagesAndNavRail is the boot-time canary:
+// the shell constructor must locate every sub-page widget it needs to wire and the
+// nav-rail TabView. Without these, the MainPage's cross-page routing
+// (uml.SetDocument, rail.Select, designer hooks) silently no-ops.
+func TestMainPage_BootFindsAllSubPagesAndNavRail(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("the shell constructor panicked: %v", r)
+		}
+	}()
+	s := bootedShell(t)
+	d := designerOf(t, s)
+	if d.canvas == nil {
+		t.Error("designer.canvas was not constructed")
+	}
+	if d.inspectorBody == nil {
+		t.Error("designer.inspectorBody was not constructed")
+	}
+	if mainRailOf(t, s) == nil {
+		t.Error("main-rail nav rail not found in layout")
+	}
+}
+
+// TestMainPage_CtrlS_SavesActiveCanvas covers the Ctrl+S shortcut: with
+// the canvas focused, a Ctrl+S keydown through the dispatcher must save
+// the active canvas document to its path. The chord is bound on the action
+// registry (dispatch.SetActions); a widget that handles the key first still
+// wins, repeats never fire.
+func TestMainPage_CtrlS_SavesActiveCanvas(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "page.glimmer.go")
+
+	s := newTestShell(t)
+	c := designerOf(t, s).ActiveCanvas()
+	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+	c.Path = path
+	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
+		t.Fatalf("OnDrop should have accepted the Button payload")
+	}
+
+	script := dispatch.NewScriptInput()
+	prevInput := dispatch.SetInputSource(script)
+	defer dispatch.SetInputSource(prevInput)
+	d := dispatch.NewDispatcher()
+	prevDispatcher := dispatch.SetActiveDispatcher(d)
+	defer dispatch.SetActiveDispatcher(prevDispatcher)
+
+	d.SetFocus(c)
+	script.SetKey(core.KeyControl, true)
+	script.SetKey(core.KeyS, true)
+	d.DispatchFrame(s)
+
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("Ctrl+S should have written %s, got %v", path, err)
+	}
+}
+
+// TestMainPage_CtrlS_SavesWithCanvasEditorFocused is the regression for a
+// save that silently did nothing. Canvas nodes are live widgets, and the
+// dispatcher focuses the deepest focusable widget under a click — so clicking
+// an Editor node on the design canvas puts keyboard focus inside that editor.
+// Key events bubble from the focused widget, and the editor's Ctrl+S binding
+// used to report the key handled even with no OnSave wired, so the shortcut
+// died at the editor and the registry binding never ran: no write, no error,
+// no status line.
+//
+// Goes through a real Dispatcher because the defect lives entirely in the
+// routing — the binding itself was never at fault.
+func TestMainPage_CtrlS_SavesWithCanvasEditorFocused(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "page.glimmer.go")
+
+	s := newTestShell(t)
+	c := designerOf(t, s).ActiveCanvas()
+	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+	c.Path = path
+	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Editor"}) {
+		t.Fatalf("OnDrop should have accepted the Editor payload")
+	}
+	nodeID := c.Doc().Root.Children[0].ID
+	ed, _ := core.FindByID(c, nodeID).(*editors.Editor)
+	if ed == nil {
+		t.Fatalf("dropped node %q did not resolve to a live *editors.Editor", nodeID)
+	}
+	// The bubble only reaches the registry binding if the canvas node is really
+	// parented into the shell; assert that separately so a broken parent chain
+	// can't masquerade as the swallow this test is about.
+	// Compare against s.Base(): the shell's children are parented to the
+	// embedded BaseWidget, so that pointer is the real end of the bubble.
+	reachesRoot := false
+	for w := core.Widget(ed); w != nil; w = w.Parent() {
+		if w.Base() == s.Base() {
+			reachesRoot = true
+			break
+		}
+	}
+	if !reachesRoot {
+		t.Fatalf("canvas Editor is not parented under the shell; key events could never bubble to the root")
+	}
+
+	script := dispatch.NewScriptInput()
+	prevInput := dispatch.SetInputSource(script)
+	defer dispatch.SetInputSource(prevInput)
+	d := dispatch.NewDispatcher()
+	prevDispatcher := dispatch.SetActiveDispatcher(d)
+	defer dispatch.SetActiveDispatcher(prevDispatcher)
+
+	d.SetFocus(ed) // what clicking the node on the canvas does
+	script.SetKey(core.KeyControl, true)
+	script.SetKey(core.KeyS, true)
+	d.DispatchFrame(s)
+
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("Ctrl+S with a canvas Editor focused should have written %s: %v", path, err)
+	}
+}
+
+// TestMainPage_DragDropExportFlow runs the M9 acceptance scenario without
+// a game loop: synthesize a drop on the canvas, mutate the resulting
+// node's props, save, export Go, and validate the output parses.
+func TestMainPage_DragDropExportFlow(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GARNISH_SAVEAS", filepath.Join(dir, "doc.garnish"))
+	t.Setenv("GARNISH_EXPORT", filepath.Join(dir, "exported.go"))
+
+	s := newTestShell(t)
+	c := designerOf(t, s).ActiveCanvas()
+	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+
+	if !c.OnDrop(&core.DropEvent{
+		PayloadType: PaletteMime,
+		Payload:     "Button",
+	}) {
+		t.Fatalf("OnDrop should have accepted the Button payload")
+	}
+	if got := len(c.Doc().Root.Children); got != 1 {
+		t.Fatalf("expected 1 child after drop, got %d", got)
+	}
+	node := &c.Doc().Root.Children[0]
+	if node.Type != "Button" {
+		t.Fatalf("expected Button, got %s", node.Type)
+	}
+
+	node.Props["text"] = "Mutated"
+
+	mustRunAction(t, s, "file.saveAs")
+	if _, err := os.Stat(filepath.Join(dir, "doc.garnish")); err != nil {
+		t.Fatalf("expected saved file, got %v", err)
+	}
+
+	loaded, err := garnishemit.LoadFile(filepath.Join(dir, "doc.garnish"))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := loaded.Root.Children[0].Props["text"]; got != "Mutated" {
+		t.Fatalf("expected Mutated to survive round-trip, got %v", got)
+	}
+
+	mustRunAction(t, s, "file.exportGo")
+	exportedBytes, err := os.ReadFile(filepath.Join(dir, "exported.go"))
+	if err != nil {
+		t.Fatalf("expected exported file, got %v", err)
+	}
+	exported := string(exportedBytes)
+	if !strings.Contains(exported, `"Mutated"`) {
+		t.Errorf("expected Mutated to appear in exported source, got:\n%s", exported)
+	}
+	if _, err := parser.ParseFile(token.NewFileSet(), "exported.go", exportedBytes, 0); err != nil {
+		t.Fatalf("exported source did not parse: %v\n--- src ---\n%s", err, exported)
+	}
+}
+
+// TestMainPage_GoFormatRoundTrip exercises the .glimmer.go path through
+// the command registry: drop a widget, edit its props, save (which goes
+// through gowrite because of the suffix), open in a fresh shell, and
+// verify the doc came back intact.
+func TestMainPage_GoFormatRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "doc.glimmer.go")
+	t.Setenv("GARNISH_SAVEAS", path)
+	t.Setenv("GARNISH_OPEN", path)
+
+	s := newTestShell(t)
+	c := designerOf(t, s).ActiveCanvas()
+	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
+		t.Fatalf("OnDrop should accept Button")
+	}
+	node := &c.Doc().Root.Children[0]
+	node.Props["text"] = "Mutated"
+
+	mustRunAction(t, s, "file.saveAs")
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("expected saved file at %s, got %v", path, err)
+	}
+	if !strings.Contains(string(saved), "func (doc *Doc) Build()") {
+		t.Fatalf("saved file should contain the Doc.Build method:\n%s", saved)
+	}
+	if !strings.Contains(string(saved), `"Mutated"`) {
+		t.Fatalf("saved file should reference Mutated text:\n%s", saved)
+	}
+
+	s2 := newTestShell(t)
+	mustRunAction(t, s2, "file.open")
+	doc2 := designerOf(t, s2).ActiveCanvas().Doc()
+	if len(doc2.Root.Children) != 1 {
+		t.Fatalf("expected one child after reopen, got %d", len(doc2.Root.Children))
+	}
+	loaded := doc2.Root.Children[0]
+	if loaded.Type != "Button" || loaded.Props["text"] != "Mutated" {
+		t.Errorf("reopened node mismatch: %+v", loaded)
+	}
+}
+
+// TestMainPage_GoFormatPreservesUserHelpers seeds a hand-edited file with
+// a helper next to Build(), then a save cycle from garnish must keep the
+// helper and any user-added comments/imports intact.
+func TestMainPage_GoFormatPreservesUserHelpers(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "page.glimmer.go")
+	original := `package main
+
+import (
+	"fmt"
+
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/layout"
+)
+
+// Page is the receiver type for this layout.
+type Page struct{ *core.BaseWidget }
+
+// PageHelper is the user's own utility — it must survive saves.
+func PageHelper() string { return fmt.Sprintf("helper") }
+
+func (page *Page) Build() {
+	page.SetLayout(layout.NewVerticalLayout(0))
+}
+`
+	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	t.Setenv("GARNISH_OPEN", path)
+	t.Setenv("GARNISH_SAVEAS", path)
+
+	s := newTestShell(t)
+	d := designerOf(t, s)
+	d.ActiveCanvas().Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
+	mustRunAction(t, s, "file.open")
+	if !d.ActiveCanvas().OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Label"}) {
+		t.Fatalf("OnDrop should accept Label")
+	}
+	mustRunAction(t, s, "file.saveAs")
+	out, _ := os.ReadFile(path)
+	got := string(out)
+	if !strings.Contains(got, "PageHelper") {
+		t.Errorf("PageHelper was lost:\n%s", got)
+	}
+	if !strings.Contains(got, "user's own utility") {
+		t.Errorf("user comment was lost:\n%s", got)
+	}
+	if !strings.Contains(got, `"fmt"`) {
+		t.Errorf("user fmt import was lost:\n%s", got)
+	}
+	if !strings.Contains(got, "inputs.NewLabel") {
+		t.Errorf("dropped Label is missing from rewritten Build:\n%s", got)
+	}
+}
+
+// TestMainPage_NewClearsCanvas exercises the file.new command via the
+// command registry — a genuine cross-page path (Designer's file.new
+// handler spawns a fresh untitled tab via OpenCanvasTab).
+func TestMainPage_NewClearsCanvas(t *testing.T) {
+	s := newTestShell(t)
+	d := designerOf(t, s)
+	c := d.ActiveCanvas()
+	c.Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
+	c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Label"})
+	if len(c.Doc().Root.Children) != 1 {
+		t.Fatalf("setup: expected 1 child, got %d", len(c.Doc().Root.Children))
+	}
+	mustRunAction(t, s, "file.new")
+	newC := d.ActiveCanvas()
+	if len(newC.Doc().Root.Children) != 0 {
+		t.Fatalf("file.new should give a fresh document, got %d children", len(newC.Doc().Root.Children))
+	}
+}
+
+// TestMainPage_ModelsTabHostsTraining pins the Training page (the run table
+// over the run ticket's Stepper) on the Models destination, with the review
+// UI on its own Review destination. Matched by page type, not index, so a
+// shell reorder keeps routing to them and a layout edit that drops a tab
+// fails loudly.
+func TestMainPage_ModelsTabHostsTraining(t *testing.T) {
+	mp := unmountAtEnd(t, &MainPage{BaseWidget: core.NewBaseWidget("mainPage")})
+	mp.Build()
+	rail, ok := core.FindByID(mp, "main-rail").(*inputs.TabView)
+	if !ok || rail == nil {
+		t.Fatal("main-rail nav rail not found in layout")
+	}
+	shell := WrapTabViewShell(rail, ShellRail)
+	if i := ShellPageIndex(shell, func(w core.Widget) bool {
+		_, ok := w.(*Training)
+		return ok
+	}); i < 0 {
+		t.Fatal("Training page missing from main rail")
+	}
+	if i := ShellPageIndex(shell, func(w core.Widget) bool {
+		_, ok := w.(*Models)
+		return ok
+	}); i < 0 {
+		t.Fatal("Review page missing from main rail")
+	}
+}
+
+// TestMainPage_CanvasResetRebuildsFromDoc covers the bug where
+// Canvas.Reset cleared the live tree but never reconstructed it from the
+// loaded document. Drives the issue through file.saveAs + file.open
+// because that's how it originally surfaced.
+func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
+	s := newTestShell(t)
+	c := designerOf(t, s).ActiveCanvas()
+	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+
+	tmp := filepath.Join(t.TempDir(), "doc.glimmer.go")
+	t.Setenv("GARNISH_SAVEAS", tmp)
+	t.Setenv("GARNISH_OPEN", tmp)
+
+	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
+		t.Fatalf("seed drop failed")
+	}
+	mustRunAction(t, s, "file.saveAs")
+
+	s2 := newTestShell(t)
+	mustRunAction(t, s2, "file.open")
+	c2 := designerOf(t, s2).ActiveCanvas()
+	// 2 nodes: the root and the one Button child.
+	if got := c2.NodeCount(); got != 2 {
+		t.Errorf("canvas nodes after open: got %d, want 2", got)
+	}
+	if got := len(c2.BaseWidget.Children()); got != 1 {
+		t.Errorf("canvas live children after open: got %d, want 1", got)
+	}
+}
+
+// The GPU page's link for a training job raises the Training page: the shell
+// routes the sfttrainings kind there, and gives no route for kinds it has no
+// surface to open by id.
+func TestMainPage_GPUTrainingJobOpensItsRun(t *testing.T) {
+	s := newTestShell(t)
+	gq, tr := shellPageOf[*GpuQueue](s.shell), shellPageOf[*Training](s.shell)
+	if gq == nil || tr == nil || s.shell == nil {
+		t.Fatal("the shell has no GPU page, Training page or rail")
+	}
+	open := gq.TicketRoutes["sfttrainings"]
+	if open == nil {
+		t.Fatal("no route from a training job to its run")
+	}
+	if gq.TicketRoutes["bugs"] != nil {
+		t.Error("a bug route exists though no page opens a bug by id")
+	}
+	open("r1")
+	if p := s.shell.PageAt(s.shell.Active()); p != core.Widget(tr) {
+		t.Errorf("active page = %T, want the Training page", p)
+	}
+}

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Garnish</title>
+  <!-- Empty data icon: suppresses the browser's automatic /favicon.ico request. -->
+  <link rel="icon" href="data:,">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #fffbfe; }
+    body { display: flex; align-items: center; justify-content: center;
+           font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    canvas { display: block; }
+
+    /* Loader: one smooth rolling transition — a soft light rolls across while
+       the field brightens dark -> light, then it cross-fades into the app. The
+       @property declarations let the gradient's colours + focus interpolate
+       continuously (Chromium/Edge; degrades to keyframe steps elsewhere). */
+    @property --p  { syntax: '<percentage>'; inherits: false; initial-value: -25%; }
+    @property --lo { syntax: '<color>';      inherits: false; initial-value: #1f2023; }
+    @property --hi { syntax: '<color>';      inherits: false; initial-value: #d9dbde; }
+
+    #loader {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+      background: radial-gradient(85% 120% at var(--p) 50%, var(--hi) 0%, var(--lo) 58%);
+      animation: roll 2.6s cubic-bezier(.45, 0, .2, 1) forwards;
+      transition: opacity .55s ease;
+    }
+    #loader.reveal { opacity: 0; pointer-events: none; }
+    @keyframes roll {
+      0%   { --p: -25%; --lo: #1f2023; --hi: #c9ccd0; }
+      100% { --p: 125%; --lo: #eceef0; --hi: #fcfdfe; }
+    }
+    #mark { mix-blend-mode: difference; color: #fff;
+            font-size: 26px; font-weight: 600; letter-spacing: 1.5px; }
+
+    /* Sign-in error / retry state: stop the animation, settle on the light bg. */
+    #loader.halt { animation: none; background: #fffbfe; }
+    #loader.halt #mark { mix-blend-mode: normal; color: #6750a4; }
+    #emsg { font-size: 14px; color: #5f5b62; }
+    #retry { margin-top: 4px; font: 14px system-ui; padding: 9px 20px; border: 0;
+             border-radius: 20px; background: #6750a4; color: #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div id="loader"><div id="mark">Garnish</div></div>
+
+  <script src="wasm_exec.js"></script>
+  <script>
+    "use strict";
+    // localStorage key garnish itself reads (app/appsettings/appsettings_js.go).
+    const KEY = "garnish_apikey";
+    // Per-tab guard so a sign-in that returns without a token can't loop forever.
+    const ATTEMPT = "garnish_sso_attempt";
+    const PROVIDER = "google";
+    const loader = document.getElementById("loader");
+
+    // 1. The omni OAuth callback delivers the credential in the URL *fragment*
+    //    (#token=…) — fragments aren't sent to the server, so it stays out of
+    //    access logs. Capture it, persist it, and scrub it from the URL.
+    if (location.hash) {
+      const t = new URLSearchParams(location.hash.slice(1)).get("token");
+      if (t) {
+        localStorage.setItem(KEY, t);
+        sessionStorage.removeItem(ATTEMPT);
+        history.replaceState(null, "", location.pathname);
+      }
+    }
+
+    // 2. Gate. Only signed-in users download the (multi-MB) wasm.
+    const token = localStorage.getItem(KEY);
+    if (token) {
+      startApp();
+    } else if (sessionStorage.getItem(ATTEMPT)) {
+      signInError();                       // came back without a token — don't loop
+    } else {
+      sessionStorage.setItem(ATTEMPT, "1");
+      const back = encodeURIComponent(location.origin + "/");
+      // SSO runs on the apex: the OAuth callback (OAUTH_REDIRECT_BASE) and its
+      // host-only state cookie live there, so login must start there too — app.
+      // is only where we return to. Derive the apex by dropping a leading "app.".
+      // token_type=apikey mints a durable key (the default JWT lasts 15 min).
+      const apex = location.protocol + "//" + location.host.replace(/^app\./, "");
+      location.replace(apex + "/auth/" + PROVIDER +
+                       "/login?redirect=" + back + "&token_type=apikey");
+    }
+
+    function startApp() {
+      const go = new Go();
+      WebAssembly.instantiateStreaming(fetch("garnish.wasm"), go.importObject)
+        .then(result => { go.run(result.instance); revealWhenReady(); })
+        .catch(err => { fail("Failed to load: " + err); console.error(err); });
+    }
+
+    // Ebiten creates the <canvas> around its first frame; once it has size, give
+    // it two animation frames to paint, then cross-fade the loader away.
+    function revealWhenReady() {
+      const poll = setInterval(() => {
+        const c = document.querySelector("canvas");
+        if (c && c.width > 0) {
+          clearInterval(poll);
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            loader.classList.add("reveal");
+            setTimeout(() => loader.remove(), 600);
+          }));
+        }
+      }, 50);
+    }
+
+    function signInError() {
+      loader.classList.add("halt");
+      loader.innerHTML =
+        '<div id="mark">Garnish</div>' +
+        '<div id="emsg">Sign-in didn’t complete.</div>' +
+        '<button id="retry">Try again</button>';
+      document.getElementById("retry").onclick = () => {
+        sessionStorage.removeItem(ATTEMPT);
+        location.replace(location.origin + "/");
+      };
+    }
+
+    function fail(text) {
+      loader.classList.add("halt");
+      loader.innerHTML = '<div id="mark">Garnish</div><div id="emsg">' + text + "</div>";
+    }
+  </script>
+</body>
+</html>

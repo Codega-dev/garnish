@@ -1,0 +1,22 @@
+// Package collab syncs open file editors across garnish instances over
+// omni's ephemeral pub/sub: each open document gets a Session bound to a
+// `doc.<path>` channel. Local ops publish through the relay; remote ops
+// arrive on the subscription and apply into the editor's MergeOpLog on the
+// UI thread (via Editor.PostRemote — the doc is never touched
+// off-thread). Epoch announcements ride the same channel (epoch-on-save
+// compaction); hellos carry (epoch, version vector) for catch-up; presence
+// tracks live peers.
+//
+// The relay stays dumb by construction: it fans opaque payloads, stamps
+// actorUserID from the verified identity, and persists nothing. Identity
+// verification compares the op's author against the server-stamped actor;
+// file saves remain the durability story.
+//
+// **invariant:** all MergeOpLog and Editor mutation runs on the UI thread
+// (pump callbacks only decode and enqueue); a Session never publishes an
+// op it did not observe through its own log's OnRemote fan-out, so each
+// op enters the channel exactly once per authoring replica. The session
+// stays live while the subscription is up and stands down only after the
+// transport reports a drop that is not repaired within the window, or
+// after never connecting.
+package collab

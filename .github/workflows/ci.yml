@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # garnish and glimmer are checked out as siblings so the
+      # `replace github.com/ricochet2200/glimmer => ../glimmer` directive in go.mod
+      # resolves, and so the conformance suite finds glimmer source at its
+      # default GLIMMER_SRC (../glimmer).
+      - name: Check out garnish
+        uses: actions/checkout@v4
+        with:
+          path: garnish
+
+      - name: Check out glimmer (sibling)
+        uses: actions/checkout@v4
+        with:
+          # Same owner as this repo by default. If glimmer lives elsewhere,
+          # set `repository:` explicitly; if it is private, add a `token:`
+          # with read access (the default GITHUB_TOKEN only covers this repo).
+          repository: ${{ github.repository_owner }}/glimmer
+          path: glimmer
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      # Ebiten needs these system libraries to build/run on Linux.
+      - name: Install Ebiten system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev libasound2-dev
+
+      - name: Build
+        working-directory: garnish
+        run: go build ./...
+
+      - name: Build (shots harness)
+        working-directory: garnish
+        run: go build -tags shots ./...
+
+      # xvfb provides a virtual display for the Ebiten-backed tests. The
+      # conformance suite itself is headless-safe (it recovers GPU panics),
+      # but other garnish tests construct real widgets.
+      - name: Test
+        working-directory: garnish
+        run: xvfb-run -a go test ./...
+
+      - name: Test (shots harness)
+        working-directory: garnish
+        run: xvfb-run -a go test -short -tags shots ./cmd/widget-shots/
+
+      - name: Vet
+        working-directory: garnish
+        run: go vet ./...
+
+      - name: Vet (shots harness)
+        working-directory: garnish
+        run: go vet -tags shots ./...
+
+      # Surface advisory conformance findings (catalog drift, missing size
+      # hints, gofmt, …) in the log without failing the build. Blocking
+      # findings already fail the Test step above via TestConformance.
+      - name: Conformance (advisory log)
+        working-directory: garnish
+        run: go test -run TestConformance -v ./conformance/ || true

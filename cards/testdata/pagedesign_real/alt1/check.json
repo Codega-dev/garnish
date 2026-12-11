@@ -1,0 +1,18 @@
+{
+  "rows": 38,
+  "datasets": 1,
+  "pages": [
+    "alt1.glimmer.go"
+  ],
+  "cards": [],
+  "tables": 1,
+  "gaps": 4,
+  "gaps_by_kind": {
+    "dropped": 1,
+    "pagecheck": 2,
+    "unbound-field": 1
+  },
+  "source_parses": true,
+  "ids_in_rows": 38,
+  "ids_in_source": 38
+}

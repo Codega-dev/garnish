@@ -1,0 +1,92 @@
+{
+  "brief_origin": "summariser",
+  "data": [
+    {
+      "columns": [
+        "ID",
+        "Subject",
+        "Customer",
+        "Status",
+        "Updated"
+      ],
+      "kind": "other",
+      "name": "most recent tickets"
+    }
+  ],
+  "domain": "curated",
+  "kind": "dashboard",
+  "nav": {
+    "entries": [
+      "Overview",
+      "Tickets",
+      "Customers",
+      "Reports",
+      "Settings"
+    ],
+    "placement": "left"
+  },
+  "purpose": "Support overview",
+  "regions": [
+    {
+      "items": {
+        "actions": [
+          "View all tickets"
+        ],
+        "fields": [
+          {
+            "caption": "Search",
+            "type": "search"
+          }
+        ],
+        "headings": [
+          "Support overview"
+        ],
+        "links": 0,
+        "lists": [],
+        "media": {},
+        "more": {
+          "fields": 0,
+          "lists": 0
+        }
+      },
+      "name": "Support overview",
+      "role": "header"
+    },
+    {
+      "items": {
+        "actions": [
+          "View all tickets"
+        ],
+        "fields": [],
+        "headings": [
+          "Open tickets",
+          "Average response time",
+          "Customer satisfaction"
+        ],
+        "links": 0,
+        "lists": [
+          {
+            "kind": "table",
+            "columns": [
+              "ID",
+              "Subject",
+              "Customer",
+              "Status",
+              "Updated"
+            ],
+            "count": 10
+          }
+        ],
+        "media": {
+          "charts": 1
+        },
+        "more": {
+          "fields": 0,
+          "lists": 0
+        }
+      },
+      "name": "Main area",
+      "role": "main"
+    }
+  ]
+}

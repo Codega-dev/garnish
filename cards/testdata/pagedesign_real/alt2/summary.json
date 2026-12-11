@@ -1,0 +1,22 @@
+{
+  "base_page": "web/shopery/main__user-dashboard",
+  "base_kind": "dashboard",
+  "pool": "web",
+  "retrieval_score": 0.5460501999690615,
+  "kept": 91,
+  "deleted": 42,
+  "replaced": 0,
+  "inserted": 11,
+  "reused": 2,
+  "pruned": 1,
+  "items": 14,
+  "items_served": 14,
+  "coverage": 1,
+  "serving_nodes": 14,
+  "precision": 1,
+  "relabelled": 12,
+  "rebound": 1,
+  "bindings_dropped": 0,
+  "placeholders": 35,
+  "output_nodes": 101
+}

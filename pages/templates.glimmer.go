@@ -1,0 +1,120 @@
+// Edit this file visually:
+//
+//	GARNISH_OPEN=pages/templates.glimmer.go go run ./cmd/garnish
+package pages
+
+import (
+	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// Build lays out this widget's initial child tree. Garnish reads and
+// rewrites this method in place — anything else in the file (the struct
+// definition, helpers, comments, imports you've added) is preserved.
+func (templates *Templates) Build() {
+	templates.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	templates.SetStretch(1, 1)
+	templates_alert := inputs.NewNotificationList("templates-alert")
+	catalog.ApplyVariant(templates_alert, "NotificationList", "Stack")
+	templates_alert.MaxVisible = 1
+	templates_alert.Open = false
+	templates.AddChild(templates_alert)
+	templates_toolbar := core.NewBaseWidget("templates-toolbar")
+	templates_toolbar.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	templates_picker := inputs.NewComboBox("templates-picker", []string{})
+	templates_picker.SetLabel("Template")
+	templates_picker.SetStretch(1, 0)
+	templates_toolbar.AddChild(templates_picker)
+	templates_new_name := inputs.NewTextInput("templates-new-name")
+	templates_new_name.SetLabel("New template name")
+	templates_new_name.SetStretch(1, 0)
+	templates_toolbar.AddChild(templates_new_name)
+	templates_group := inputs.NewTextInput("templates-group")
+	templates_group.SetLabel("Group ID (instantiate)")
+	templates_group.SetStretch(1, 0)
+	templates_toolbar.AddChild(templates_group)
+	templates_new := inputs.NewButton("templates-new", "New")
+	catalog.ApplyVariant(templates_new, "Button", "Filled")
+	templates_toolbar.AddChild(templates_new)
+	templates_duplicate := inputs.NewButton("templates-duplicate", "")
+	catalog.ApplyVariant(templates_duplicate, "Button", "Icon")
+	templates_duplicate.SetIconName("file_copy")
+	templates_duplicate.SetTooltip("Duplicate")
+	templates_toolbar.AddChild(templates_duplicate)
+	templates_instantiate := inputs.NewButton("templates-instantiate", "Instantiate")
+	catalog.ApplyVariant(templates_instantiate, "Button", "Text")
+	templates_toolbar.AddChild(templates_instantiate)
+	templates_refresh := inputs.NewButton("templates-refresh", "")
+	catalog.ApplyVariant(templates_refresh, "Button", "Icon")
+	templates_refresh.SetIconName("refresh")
+	templates_refresh.SetTooltip("Refresh")
+	templates_toolbar.AddChild(templates_refresh)
+	templates.AddChild(templates_toolbar)
+	templates_splitter := inputs.NewSplitter("templates-splitter", inputs.SplitterHorizontal)
+	templates_splitter.Ratio = 0.4
+	templates_splitter.SetStretch(1, 1)
+	templates_tree := inputs.NewTree("templates-tree")
+	templates_tree.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Title", Resizable: true, Sortable: true}, inputs.TreeColumn{Title: "Owner", Sortable: true}, inputs.TreeColumn{Title: "KB", Sortable: true}})
+	templates_tree.SetVisible(false)
+	templates_tree.OverflowY = inputs.OverflowAuto
+	templates_tree.SetStretch(1, 1)
+	templates_splitter.AddChild(templates_tree)
+	templates_detail := core.NewBaseWidget("templates-detail")
+	templates_detail.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	templates_detail.SetStretch(1, 1)
+	templates_cap_title := inputs.NewLabel("templates-cap-title", "Title")
+	templates_detail.AddChild(templates_cap_title)
+	templates_in_title := inputs.NewTextInput("templates-in-title")
+	templates_in_title.SetLabel("In Title")
+	templates_in_title.SetStretch(1, 0)
+	templates_detail.AddChild(templates_in_title)
+	templates_cap_owner := inputs.NewLabel("templates-cap-owner", "Owner")
+	templates_detail.AddChild(templates_cap_owner)
+	templates_in_owner := inputs.NewTextInput("templates-in-owner")
+	templates_in_owner.SetLabel("In Owner")
+	templates_in_owner.SetStretch(1, 0)
+	templates_detail.AddChild(templates_in_owner)
+	templates_cap_kb := inputs.NewLabel("templates-cap-kb", "Knowledge base")
+	templates_detail.AddChild(templates_cap_kb)
+	templates_in_kb := inputs.NewTextInput("templates-in-kb")
+	templates_in_kb.SetLabel("In Kb")
+	templates_in_kb.SetStretch(1, 0)
+	templates_detail.AddChild(templates_in_kb)
+	templates_cap_question := inputs.NewLabel("templates-cap-question", "Question")
+	templates_detail.AddChild(templates_cap_question)
+	templates_in_question := inputs.NewTextInput("templates-in-question")
+	templates_in_question.SetLabel("In Question")
+	templates_in_question.SetStretch(1, 0)
+	templates_detail.AddChild(templates_in_question)
+	templates_actions := core.NewBaseWidget("templates-actions")
+	templates_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	templates_add := inputs.NewButton("templates-add", "Add task")
+	catalog.ApplyVariant(templates_add, "Button", "Text")
+	templates_actions.AddChild(templates_add)
+	templates_delete := inputs.NewButton("templates-delete", "")
+	catalog.ApplyVariant(templates_delete, "Button", "Icon")
+	templates_delete.SetIconName("delete")
+	templates_delete.SetTooltip("Delete")
+	templates_actions.AddChild(templates_delete)
+	templates_save := inputs.NewButton("templates-save", "Save")
+	catalog.ApplyVariant(templates_save, "Button", "Filled")
+	templates_actions.AddChild(templates_save)
+	templates_detail.AddChild(templates_actions)
+	templates_splitter.AddChild(templates_detail)
+	templates.AddChild(templates_splitter)
+
+	// Wires
+	templates_picker.SubscribeChanged(func(v inputs.ComboChangeEvent) { templates.selectTemplate(v) })
+	templates_tree.SubscribeRowClicked(func(v inputs.RowActivated) { templates.selectSeedRow(v) })
+	templates_tree.SubscribeActivated(func(v inputs.RowActivated) { templates.selectSeedRow(v) })
+	templates_new.SubscribeClicked(func() { templates.runCommand("template.new") })
+	templates_duplicate.SubscribeClicked(func() { templates.runCommand("template.duplicate") })
+	templates_instantiate.SubscribeClicked(func() { templates.runCommand("template.instantiate") })
+	templates_refresh.SubscribeClicked(func() { templates.refreshPicker() })
+	templates_add.SubscribeClicked(func() { templates.addTask() })
+	templates_delete.SubscribeClicked(func() { templates.deleteSelected() })
+	templates_save.SubscribeClicked(func() { templates.saveDetail() })
+}

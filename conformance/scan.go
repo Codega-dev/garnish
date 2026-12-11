@@ -1,0 +1,199 @@
+package conformance
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// RuleScan is the pseudo-rule the walk reports a file it could not read or
+// parse under. It belongs to no Check — every rule's findings ride on the same
+// walk, so a file that will not parse denies every rule its evidence at once.
+const RuleScan = "scan"
+
+// parsedFile is one widget source file, parsed once and shared across the
+// per-file check logic. Src is the raw bytes (for the line-oriented ports);
+// AST + Fset are for the structural checks.
+type parsedFile struct {
+	Abs  string // absolute path
+	Key  string // repo-relative slash path (exemption key), e.g. "inputs/chip.go"
+	Repo string // "glimmer" | "garnish"
+	Tier Tier
+	Src  []byte
+	Fset *token.FileSet
+	AST  *ast.File
+}
+
+// line returns the 1-based line number for a token.Pos in this file.
+func (f parsedFile) line(pos token.Pos) int { return f.Fset.Position(pos).Line }
+
+// repoRel computes the exemption key for path under root.
+func repoRel(root Root, path string) string {
+	rel, err := filepath.Rel(root.RepoRoot, path)
+	if err != nil {
+		return filepath.ToSlash(path)
+	}
+	return filepath.ToSlash(rel)
+}
+
+// isMutantFile reports whether name is a review-mutant file:
+// <widget>_mut.go or <widget>_mut_<operator>.go.
+func isMutantFile(name string) bool {
+	base := strings.TrimSuffix(name, ".go")
+	return strings.HasSuffix(base, "_mut") || strings.Contains(base, "_mut_")
+}
+
+// walkFiles parses every non-test, non-testdata, non-mutant .go file under
+// cfg.Roots and calls fn for each. fn returns findings; walkFiles aggregates
+// them. Parse and read errors surface as Blocking findings (a file the suite
+// cannot read is a problem, not a silent skip).
+//
+// fn is responsible for exemption filtering (it has cfg + f.Key), so a rule can
+// decide whether an exemption suppresses the whole file or just one line.
+func walkFiles(cfg Config, fn func(cfg Config, f parsedFile) []Finding) []Finding {
+	var out []Finding
+	for _, root := range cfg.Roots {
+		root := root
+		_ = filepath.WalkDir(root.Dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				out = append(out, Finding{File: path, Rule: RuleScan, Severity: Blocking,
+					Message: fmt.Sprintf("walk error: %v", err)})
+				return nil
+			}
+			if d.IsDir() {
+				if d.Name() == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			name := d.Name()
+			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				return nil
+			}
+			// Review mutants (*_mut.go, *_mut_<op>.go) are temporary, uncommitted
+			// defect carriers for live adjudication — never cataloged, never
+			// shipped. Their literals are the defect under review, so no rule
+			// reads them; same rationale as the _test.go skip above.
+			if isMutantFile(name) {
+				return nil
+			}
+			src, err := os.ReadFile(path)
+			if err != nil {
+				out = append(out, Finding{File: path, Rule: RuleScan, Severity: Blocking,
+					Message: fmt.Sprintf("read error: %v", err)})
+				return nil
+			}
+			fset := token.NewFileSet()
+			af, err := parser.ParseFile(fset, path, src, parser.ParseComments)
+			if err != nil {
+				out = append(out, Finding{File: path, Rule: RuleScan, Severity: Blocking,
+					Message: fmt.Sprintf("parse error: %v", err)})
+				return nil
+			}
+			out = append(out, fn(cfg, parsedFile{
+				Abs: path, Key: repoRel(root, path), Repo: root.Repo,
+				Tier: root.Tier, Src: src, Fset: fset, AST: af,
+			})...)
+			return nil
+		})
+	}
+	return out
+}
+
+// lineCheck scans each file line-by-line, calling match per line. It is the
+// shared engine for the ported regex rules (B1/B2). A file in the rule's
+// exemption set is skipped wholesale (matching glimmer's current behavior).
+func lineCheck(cfg Config, rule string, sev Severity, match func(line string) (msg string, hit bool)) []Finding {
+	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
+		if cfg.exempt(rule, f.Key) {
+			return nil
+		}
+		var out []Finding
+		for i, line := range strings.Split(string(f.Src), "\n") {
+			if msg, hit := match(line); hit {
+				out = append(out, Finding{File: f.Abs, Line: i + 1, Rule: rule, Severity: sev, Message: msg})
+			}
+		}
+		return out
+	})
+}
+
+// importsPkg reports whether f imports importPath, returning the local name it
+// is bound to (the package's default name, or the explicit alias).
+func importsPkg(f parsedFile, importPath string) (local string, ok bool) {
+	for _, imp := range f.AST.Imports {
+		p := strings.Trim(imp.Path.Value, `"`)
+		if p != importPath {
+			continue
+		}
+		if imp.Name != nil {
+			return imp.Name.Name, true
+		}
+		// default name = last path element
+		seg := p
+		if i := strings.LastIndex(seg, "/"); i >= 0 {
+			seg = seg[i+1:]
+		}
+		return seg, true
+	}
+	return "", false
+}
+
+// ignoreDirective is the canonical line-level override a rule finding honors:
+//
+//	// conformance:ignore <rule>[, <rule>...] [reason...]
+//	// conformance:ignore all [reason...]
+//
+// A trailing comment suppresses findings on its own line; a standalone comment
+// suppresses findings on the next line. File-level exemptions (Config.Exemptions)
+// stay the mechanism for pre-existing backlogs; this is the escape hatch for an
+// intentionally off-spec line, and the reason travels with the code.
+const ignoreDirective = "conformance:ignore"
+
+// ignoredOnLine reports whether f carries an ignore directive for rule that
+// covers line: a trailing directive on line itself, or a standalone directive
+// on the line immediately above.
+func ignoredOnLine(f parsedFile, line int, rule string) bool {
+	if f.AST == nil || line <= 0 {
+		return false
+	}
+	for _, cg := range f.AST.Comments {
+		for _, c := range cg.List {
+			if !mentionsRule(c.Text, rule) {
+				continue
+			}
+			start := f.Fset.Position(c.Pos()).Line
+			end := f.Fset.Position(c.End()).Line
+			if start <= line && line <= end {
+				return true // trailing comment on the finding's own line
+			}
+			if end == line-1 {
+				return true // standalone comment on the line above
+			}
+		}
+	}
+	return false
+}
+
+// mentionsRule reports whether a raw comment text holds an ignore directive
+// naming rule (or "all").
+func mentionsRule(text, rule string) bool {
+	idx := strings.Index(text, ignoreDirective)
+	if idx < 0 {
+		return false
+	}
+	rest := text[idx+len(ignoreDirective):]
+	for _, tok := range strings.FieldsFunc(rest, func(r rune) bool {
+		return r == ',' || r == ':' || r == ' ' || r == '\t'
+	}) {
+		if tok == rule || tok == "all" {
+			return true
+		}
+	}
+	return false
+}

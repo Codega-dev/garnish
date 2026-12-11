@@ -1,0 +1,298 @@
+package pages
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode"
+
+	"example.com/garnish/app/appsettings"
+	"example.com/garnish/widgets"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// projectMarkerName is the v1 project marker from docs/kb/pages/project.md:
+// {version: 1, name, entry}. Legacy folders without it still open via the
+// pages/ + .glimmer.go fallback in isProjectDir.
+const projectMarkerName = "garnish.json"
+
+// projectMarker is the parsed garnish.json content. Entry is project-
+// relative (e.g. pages/main_widget.glimmer.go) and names the page opened
+// on project open. EntriesByRole optionally subdivides the project per
+// actor role (e.g. {"nurse": "pages/nurse_widget.glimmer.go"}): each GUI
+// hardcodes its own page list against the same server, so roles get
+// visualizable separate shells with zero new machinery.
+type projectMarker struct {
+	Version       int               `json:"version"`
+	Name          string            `json:"name"`
+	Entry         string            `json:"entry"`
+	EntriesByRole map[string]string `json:"entriesByRole,omitempty"`
+}
+
+// isProjectDir reports whether dir looks like a garnish project: it holds
+// the v1 marker, or (legacy) a pages/ tree or the dir itself with at least
+// one .glimmer.go file.
+func isProjectDir(dir string) bool {
+	if st, err := os.Stat(filepath.Join(dir, projectMarkerName)); err == nil && !st.IsDir() {
+		return true
+	}
+	for _, root := range []string{filepath.Join(dir, "pages"), dir} {
+		ents, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, e := range ents {
+			if !e.IsDir() && filepath.Ext(e.Name()) == ".go" && hasGoExt(e.Name()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// resolveProjectEntry picks the page OpenProject opens: the marker entry
+// when it names an existing file, else pages/main_widget.glimmer.go, else
+// the first pages/*.glimmer.go, else the first dir-level .glimmer.go,
+// else legacy project.go. Empty when the dir holds no openable page.
+func resolveProjectEntry(dir string) string {
+	if raw, err := os.ReadFile(filepath.Join(dir, projectMarkerName)); err == nil {
+		var m projectMarker
+		if err := json.Unmarshal(raw, &m); err == nil && m.Entry != "" {
+			if cand := filepath.Join(dir, filepath.FromSlash(m.Entry)); isFile(cand) {
+				return cand
+			}
+		}
+	}
+	if cand := filepath.Join(dir, "pages", "main_widget.glimmer.go"); isFile(cand) {
+		return cand
+	}
+	for _, root := range []string{filepath.Join(dir, "pages"), dir} {
+		ents, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		var names []string
+		for _, e := range ents {
+			if !e.IsDir() && hasGoExt(e.Name()) {
+				names = append(names, e.Name())
+			}
+		}
+		if len(names) > 0 {
+			sort.Strings(names)
+			return filepath.Join(root, names[0])
+		}
+	}
+	if cand := filepath.Join(dir, "project.go"); isFile(cand) {
+		return cand
+	}
+	return ""
+}
+
+// resolveProjectEntryForRole picks the page a role opens: the marker's
+// entriesByRole entry when it names an existing file, else the default
+// resolveProjectEntry. Unknown roles, missing maps, and missing files
+// all fall back silently — roles subdivide one project, they never gate
+// it, and hand-editing the map cannot brick project open.
+func resolveProjectEntryForRole(dir, role string) string {
+	if role != "" {
+		if raw, err := os.ReadFile(filepath.Join(dir, projectMarkerName)); err == nil {
+			var m projectMarker
+			if err := json.Unmarshal(raw, &m); err == nil {
+				if rel, ok := m.EntriesByRole[role]; ok && rel != "" {
+					if cand := filepath.Join(dir, filepath.FromSlash(rel)); isFile(cand) {
+						return cand
+					}
+				}
+			}
+		}
+	}
+	return resolveProjectEntry(dir)
+}
+
+// WriteProjectMarker writes dir's garnish.json marker naming name with
+// entry page entryRel (project-relative, slash form). The scaffold calls
+// it at creation; OpenProject calls it to adopt legacy folders.
+func WriteProjectMarker(dir, name, entryRel string) error {
+	raw, err := json.MarshalIndent(projectMarker{Version: 1, Name: name, Entry: filepath.ToSlash(entryRel)}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, projectMarkerName), append(raw, '\n'), 0644)
+}
+
+// displayNameForBase renders a directory base as a display-ready project
+// name (first rune upper: "codega" → "Codega"). Creation paths store
+// this in garnish.json so the name is capitalized at the source —
+// display surfaces (window title, startup hints) read it verbatim and
+// never title-case. Idempotent for already-capitalized bases.
+func displayNameForBase(base string) string {
+	if base == "" {
+		return base
+	}
+	r := []rune(base)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
+}
+
+// ensureProjectMarker adopts a legacy project (no marker) by writing one
+// for the resolved entry. True when it wrote. Existing markers are never
+// touched, and entries outside dir are refused.
+func ensureProjectMarker(dir, entry string) bool {
+	if isFile(filepath.Join(dir, projectMarkerName)) {
+		return false
+	}
+	rel, err := filepath.Rel(dir, entry)
+	if err != nil || rel == "" || rel == "." || strings.HasPrefix(rel, "..") {
+		return false
+	}
+	if err := WriteProjectMarker(dir, displayNameForBase(filepath.Base(dir)), rel); err != nil {
+		return false
+	}
+	return true
+}
+
+// ProjectRoot reports the open project's directory ("" when none is open).
+func (d *Designer) ProjectRoot() string {
+	return d.projectRoot
+}
+
+// projectExplorerRoots returns the explorer roots for an opened project:
+// the full workspace (project plus shared plugin views plus the dev
+// glimmer checkout) when dir is the launch checkout, exactly the project
+// otherwise. The launch checkout is the dev loop — views and glimmer
+// sources stay browsable there — while any other project opens clean.
+func projectExplorerRoots(dir, homeRoot string, viewDirs map[string]string) []files.Root {
+	if homeRoot != "" && filepath.Clean(dir) == filepath.Clean(homeRoot) {
+		return explorerRoots(dir, viewDirs)
+	}
+	return []files.Root{{Path: dir, Label: filepath.Base(dir)}}
+}
+
+// SetProjectRoot re-roots the designer's file explorer at dir so the tree
+// shows the newly opened project instead of the previous one. The launch
+// checkout keeps its workspace roots (plugin views, dev glimmer); any
+// other project shows exactly itself. Missing explorer (headless tests)
+// is a no-op; the canvas tab still opens.
+func (d *Designer) SetProjectRoot(dir string) {
+	d.projectRoot = dir
+	fe, ok := core.FindByID(d, "file-explorer").(*files.FileExplorer)
+	if !ok || fe == nil {
+		return
+	}
+	fe.SetRoots(projectExplorerRoots(dir, d.homeRoot, appsettings.Load().ViewDirs))
+	fe.RefreshDir(dir)
+}
+
+// OpenProject switches the designer to the project rooted at dir: stale
+// canvas tabs close first (one Save / Discard / Cancel prompt when any is
+// dirty), the explorer re-roots there, and the entry page opens in a fresh
+// canvas tab. Unknown dirs and page-less dirs surface through status,
+// never a panic.
+func (d *Designer) OpenProject(dir string, status func(string)) {
+	if dir == "" {
+		return
+	}
+	st, err := os.Stat(dir)
+	if err != nil || !st.IsDir() {
+		status("Open project failed: not a directory: " + dir)
+		return
+	}
+	if !isProjectDir(dir) {
+		status("Open project failed: no garnish project at " + dir)
+		return
+	}
+	doSwitch := func() {
+		d.closeAllCanvases()
+		d.SetProjectRoot(dir)
+		// The binding and server-bound pages retarget off this; it fires
+		// before the entry tab opens so rewired state is in place first.
+		d.projectChanged.Publish(dir)
+		d.rescopeChat(dir)
+		entry := resolveProjectEntry(dir)
+		if entry == "" {
+			status("Opened project " + filepath.Base(dir) + " (no pages yet).")
+			return
+		}
+		migrated := ensureProjectMarker(dir, entry)
+		d.OpenCanvasTab(entry)
+		if migrated {
+			status("Opened project " + filepath.Base(dir) + " (wrote garnish.json).")
+		} else {
+			status("Opened project " + filepath.Base(dir) + ".")
+		}
+	}
+	if d.HasUnsavedChanges() {
+		d.confirmSwitchProject(doSwitch)
+		return
+	}
+	doSwitch()
+}
+
+// closeAllCanvases drops every canvas tab, restoring the placeholder when
+// the last one goes. Callers prompt first when anything is dirty.
+func (d *Designer) closeAllCanvases() {
+	if d.canvasTabs == nil {
+		return
+	}
+	for d.canvasTabs.Stack().Count() > 0 {
+		d.removeCanvasTab(d.canvasTabs.Stack().Count() - 1)
+	}
+}
+
+// confirmSwitchProject prompts for the dirty canvas tabs a project switch
+// would abandon: Save all & switch writes every tab then switches,
+// Discard & switch abandons them, Cancel stays on the current project.
+// It mirrors confirmCloseCanvasTab's Save / Discard / Cancel shape.
+func (d *Designer) confirmSwitchProject(doSwitch func()) {
+	b := d.Bounds()
+	dlg := dialogs.NewDialog("project-switch-confirm")
+	dlg.Title = "Switch project without saving?"
+	dlg.SetParent(d)
+	body := inputs.NewLabel("project-switch-confirm-body",
+		"\""+strings.Join(d.DirtyCanvasLabels(), "\", \"")+"\" has unsaved changes. Save before switching?")
+	dlg.SetContent(body)
+
+	cancel := inputs.NewButton("project-switch-cancel", "Cancel")
+	cancel.SetVariant(theme.ButtonText)
+	cancel.SubscribeClicked(func() { dlg.Close() })
+
+	discard := inputs.NewButton("project-switch-discard", "Discard & switch")
+	discard.SetVariant(theme.ButtonText)
+	discard.SubscribeClicked(func() {
+		dlg.Close()
+		doSwitch()
+	})
+
+	save := inputs.NewButton("project-switch-save", "Save all & switch")
+	save.SetVariant(theme.ButtonFilled)
+	save.SubscribeClicked(func() {
+		if d.canvasTabs == nil {
+			dlg.Close()
+			doSwitch()
+			return
+		}
+		for i := d.canvasTabs.Stack().Count() - 1; i >= 0; i-- {
+			if c, _ := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); c == nil || !c.IsDirty() {
+				continue
+			}
+			if err := d.saveCanvasAt(i); err != nil {
+				body.SetText("Save failed: " + err.Error())
+				d.statusChanged.Publish("Save failed: " + err.Error())
+				return
+			}
+		}
+		dlg.Close()
+		doSwitch()
+	})
+
+	dlg.AddAction(cancel)
+	dlg.AddAction(discard)
+	dlg.AddAction(save)
+	dlg.Show(b.W, b.H)
+}

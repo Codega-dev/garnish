@@ -1,0 +1,11 @@
+# Normalize line endings to LF for all text files. The .glimmer.go files
+# are emitted with LF by gowrite; without this, git's autocrlf can leave
+# CRLF in the working tree and the gowrite no-op round-trip tests fail.
+* text=auto eol=lf
+
+# Git LFS: screenshots, doc images, test goldens and the built browser bundle.
+# Never put files that go:embed reads (app/fonts/*.ttf, app/pagetemplates/shots/*)
+# in LFS: Go module downloads do not fetch LFS objects.
+docs/**/*.png filter=lfs diff=lfs merge=lfs -text
+**/testdata/**/*.png filter=lfs diff=lfs merge=lfs -text
+web/dist/*.wasm.br filter=lfs diff=lfs merge=lfs -text

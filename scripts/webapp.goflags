@@ -1,0 +1,28 @@
+# webapp.goflags — the one list of `go build` arguments for the browser build.
+# One argument per line; blank lines and lines starting with # are ignored;
+# each line is passed as exactly one argument (no shell splitting).
+# Read by scripts/build-webapp.sh and by conformance/browser_link_test.go.
+
+# A build path that does not depend on the builder's directories.
+-trimpath
+
+# In a browser net/http sends through Fetch and the browser negotiates HTTP/2
+# itself; Go's bundled HTTP/2 client is reachable only from the fallback
+# transport, which cannot open a socket there (about 0.76 MB).
+-tags=nethttpomithttp2
+
+# Inlining off for garnish and glimmer: it duplicates code and costs far more
+# bytes than it saves cycles (about 4.5 MB). The standard library and Ebiten
+# keep inlining (turning it off there is larger). The last matching -gcflags
+# wins, so the empty entries below give glimmer's paint and layout hot paths
+# their default flags (inlining on) back.
+-gcflags=example.com/garnish/...=-l
+-gcflags=github.com/ricochet2200/glimmer/...=-l
+-gcflags=github.com/ricochet2200/glimmer/canvas/...=
+-gcflags=github.com/ricochet2200/glimmer/core/...=
+-gcflags=github.com/ricochet2200/glimmer/layout/...=
+-gcflags=github.com/ricochet2200/glimmer/render/...=
+-gcflags=github.com/ricochet2200/glimmer/theme/...=
+
+# Strip the symbol table and DWARF.
+-ldflags=-s -w

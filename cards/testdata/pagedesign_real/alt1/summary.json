@@ -1,0 +1,22 @@
+{
+  "base_page": "web/purple-admin/index",
+  "base_kind": "dashboard",
+  "pool": "web",
+  "retrieval_score": 0.5622431170239167,
+  "kept": 34,
+  "deleted": 79,
+  "replaced": 0,
+  "inserted": 12,
+  "reused": 2,
+  "pruned": 8,
+  "items": 14,
+  "items_served": 14,
+  "coverage": 1,
+  "serving_nodes": 14,
+  "precision": 1,
+  "relabelled": 12,
+  "rebound": 1,
+  "bindings_dropped": 0,
+  "placeholders": 4,
+  "output_nodes": 38
+}

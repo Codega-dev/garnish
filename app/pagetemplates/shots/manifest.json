@@ -1,0 +1,62 @@
+[
+  {
+    "id": "dashboard",
+    "specHash": "f0ea43bb292e234ac5d0f480dc8fd02e6aefc417f20ebbd505d8ad4dac0575cb",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "data-table",
+    "specHash": "0a9ce45bb1fe5cda3843f2bc1d8593e16201ee11ac8287792f588057ccb5d134",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "filtered-list",
+    "specHash": "f10abf4a2f2ba6525e8200c03ba01a0d324e90de908ebef9b553de825aa0ae44",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "list-detail",
+    "specHash": "f96a9cd3731525fb84c65917e3446e44c2b65d8816d41d61eb8ed3c4325e0702",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "list-form",
+    "specHash": "1a3050d81b76eedd90d452982a2cc65440c9ede3d7ed605443f15919c98ad637",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "nav-shell",
+    "specHash": "a00beca8731771917b79673c07adfc75b3876ba00e4689cf2f51444e48dd8d62",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "record-form",
+    "specHash": "8f476b6b2e0779ee2e9bf2649d966e85b7e13a4398029f01969c24c787a444bd",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "report",
+    "specHash": "62d18dfdead8eccc944c802d33917f49d82a0fb1feed4bfa1906d83d0a37caee",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "settings",
+    "specHash": "48457cfd505dca6030ccceedc1c18fd03229a2ebb2308866a8c4a03b78e8b758",
+    "width": 480,
+    "height": 300
+  },
+  {
+    "id": "tabbed",
+    "specHash": "6ce1128814ebec1adb98cb7dba9dd24693d944c00b853d979f1f9292a21f11e7",
+    "width": 480,
+    "height": 300
+  }
+]

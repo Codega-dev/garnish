@@ -1,0 +1,77 @@
+// Edit this file visually:
+//
+//	GARNISH_OPEN=pages/designer.glimmer.go go run ./cmd/garnish
+package pages
+
+import (
+	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
+
+	"example.com/garnish/cards"
+)
+
+// Build lays out this widget's initial child tree. Garnish reads and
+// rewrites this method in place — anything else in the file (the struct
+// definition, helpers, comments, imports you've added) is preserved.
+func (designer *Designer) Build() {
+	designer.SetLayout(layout.NewVerticalLayout(0))
+	designer.SetStretch(1, 1)
+	Alert2 := inputs.NewNotificationList("Alert2")
+	catalog.ApplyVariant(Alert2, "NotificationList", "Stack")
+	Alert2.MaxVisible = 1
+	designer.AddChild(Alert2)
+	Alert1 := inputs.NewNotificationList("Alert1")
+	catalog.ApplyVariant(Alert1, "NotificationList", "Stack")
+	Alert1.MaxVisible = 1
+	designer.AddChild(Alert1)
+	canvas_page_outer := inputs.NewSplitter("canvas-page-outer", inputs.SplitterVertical)
+	canvas_page_outer.Ratio = 0.18
+	canvas_page_outer.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(1), Top: theme.Active().Tokens.Space(1), Right: theme.Active().Tokens.Space(1), Bottom: theme.Active().Tokens.Space(1)}})
+	canvas_page_outer.SetStretch(1, 1)
+	explorer_slot := core.NewBaseWidget("explorer-slot")
+	explorer_slot.SetLayout(layout.NewVerticalLayout(0))
+	explorer_slot.SetStretch(0, 1)
+	explorer_title := inputs.NewLabel("explorer-title", "Files")
+	explorer_slot.AddChild(explorer_title)
+	file_explorer := files.NewFileExplorer("file-explorer")
+	file_explorer.Resizable = false
+	file_explorer.SetStretch(1, 1)
+	explorer_slot.AddChild(file_explorer)
+	canvas_page_outer.AddChild(explorer_slot)
+	canvas_page_center := inputs.NewSplitter("canvas-page-center", inputs.SplitterVertical)
+	canvas_page_center.Ratio = 0.7
+	canvas_page_center.SetStretch(1, 1)
+	canvas_slot := core.NewBaseWidget("canvas-slot")
+	canvas_slot.SetLayout(layout.NewVerticalLayout(0))
+	designer_canvas_tabs := inputs.NewTabView("designer-canvas-tabs")
+	designer_canvas_tabs.Closable = true
+	canvas_slot.AddChild(designer_canvas_tabs)
+	canvas_page_center.AddChild(canvas_slot)
+	canvas_page_side_tabs := inputs.NewTabView("canvas-page-side-tabs")
+	inspector_slot := core.NewBaseWidget("inspector-slot")
+	inspector_slot.SetLayout(layout.NewVerticalLayout(0))
+	canvas_page_side_tabs.AddTab("Inspector", inspector_slot)
+	palette_slot := core.NewBaseWidget("palette-slot")
+	palette_slot.SetLayout(layout.NewVerticalLayout(0))
+	canvas_page_side_tabs.AddTab("Widgets", palette_slot)
+	connector_slot := core.NewBaseWidget("connector-slot")
+	connector_slot.SetLayout(layout.NewVerticalLayout(0))
+	canvas_page_side_tabs.AddTab("Connect", connector_slot)
+	variants_slot := core.NewBaseWidget("variants-slot")
+	variants_slot.SetLayout(layout.NewVerticalLayout(0))
+	canvas_page_side_tabs.AddTab("Variants", variants_slot)
+	Container1 := inputs.NewContainer("Container1")
+	Container1.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	Chat1 := cards.NewChatTabsPanel("Chat1")
+	catalog.ApplyVariant(Chat1, "ChatTabsPanel", "Planning")
+	Container1.AddChild(Chat1)
+	canvas_page_side_tabs.AddTab("Chat", Container1)
+	canvas_page_center.AddChild(canvas_page_side_tabs)
+	canvas_page_outer.AddChild(canvas_page_center)
+	designer.AddChild(canvas_page_outer)
+}

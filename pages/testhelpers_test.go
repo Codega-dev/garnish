@@ -1,0 +1,190 @@
+package pages
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+
+	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/models"
+	"example.com/garnish/app/projectwidgets"
+	"example.com/garnish/widgets"
+	"github.com/ricochet2200/glimmer/action"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dispatch"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/mainwindow"
+)
+
+// newTestShell builds the full top-level garnish UI. Use this only for
+// tests that genuinely exercise cross-page routing or the MainPage shell
+// (Ctrl+S keymap, file.saveAll fan-out across canvases+editors, layout
+// slot wiring). Tests that only care about Canvas or Designer behaviour
+// should use newTestCanvas / newTestDesigner instead.
+//
+// The shell is unmounted when the test ends. A shell starts goroutines (the
+// presence probe, a file watcher, one validator per editor) and they hold it:
+// before this cleanup every shell a test built stayed in memory until the
+// test binary exited, and the package's live heap reached 3 GB.
+func newTestShell(t testing.TB) *MainPage {
+	t.Helper()
+	return newTestShellWithProject(t, "")
+}
+
+// shellBuilds counts every full shell a test builds. It is read by the -short
+// shell-build budget (shell_budget_test.go), which is why every test-side
+// construction of a shell goes through newTestShell or newTestShellWithProject.
+var shellBuilds atomic.Int64
+
+// newTestShellWithProject is newTestShell for a shell that opens
+// startupProject ("" is the default, which newTestShell uses). It is the one
+// place a test constructs a MainPage, so the build counter sees every shell.
+func newTestShellWithProject(t testing.TB, startupProject string) *MainPage {
+	t.Helper()
+	shellBuilds.Add(1)
+	var s *MainPage
+	inFixtureDir(nil, func() {
+		if startupProject == "" {
+			s = NewMainPage()
+		} else {
+			s = NewMainPageWithProject(startupProject)
+		}
+	})
+	t.Cleanup(func() { core.FireUnmount(s) })
+	return s
+}
+
+// unmountAtEnd unmounts w when the test ends, and returns w. Every page or
+// widget tree a test builds goes through it (the helpers below do it for
+// their callers): a widget that is never unmounted keeps its theme-change
+// hooks, and a hook keeps the widget, its whole tree, and every surface the
+// tree painted reachable until the test binary exits.
+func unmountAtEnd[W core.Widget](t testing.TB, w W) W {
+	t.Helper()
+	t.Cleanup(func() { core.FireUnmount(w) })
+	return w
+}
+
+// newTestWindow builds a MainWindow for root and closes it when the test
+// ends. Use it instead of mainwindow.NewMainWindow in tests: a window that is
+// never closed keeps its theme-change hook, and the hook keeps the window and
+// everything under root reachable for the life of the test binary.
+func newTestWindow(t testing.TB, root core.Widget) *mainwindow.MainWindow {
+	t.Helper()
+	mw := mainwindow.NewMainWindow(root)
+	t.Cleanup(mw.Close)
+	return mw
+}
+
+// designerOf walks the shell's widget tree to find the Designer sub-page.
+// MainPage doesn't hold sub-pages as fields; production code captures
+// them in closures at boot. Tests that need to inspect Designer state
+// (active canvas, inspector body, etc.) walk the tree the same way.
+func designerOf(t *testing.T, s *MainPage) *Designer {
+	t.Helper()
+	d, ok := core.FindByID(s, "designer").(*Designer)
+	if !ok || d == nil {
+		t.Fatalf("designer page not found in shell")
+	}
+	return d
+}
+
+// mainRailOf returns the top-level nav rail — a vertical TabView in NavRail
+// mode (the app's primary nav, rail + content stack in one widget).
+func mainRailOf(t *testing.T, s *MainPage) *inputs.TabView {
+	t.Helper()
+	rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView)
+	if !ok || rail == nil {
+		t.Fatalf("main-rail not found in shell")
+	}
+	return rail
+}
+
+// mustRunAction runs id through the shell's action registry from the
+// focused widget (or the shell when nothing is focused). It fails the test
+// when the action does not resolve, so callers assert registration
+// implicitly.
+func mustRunAction(t *testing.T, s *MainPage, id string) {
+	t.Helper()
+	from := core.Widget(s)
+	if f := dispatch.Focused(); f != nil {
+		from = f
+	}
+	if _, err := s.commands.Run(context.Background(), from, id, action.EmptyArgs()); err != nil {
+		t.Fatalf("%s did not run: %v", id, err)
+	}
+}
+
+// mustRunActionFrom runs id through the shell's registry from a specific
+// widget, so focus-scoped routing is explicit (Files vs designer).
+func mustRunActionFrom(t *testing.T, s *MainPage, from core.Widget, id string) {
+	t.Helper()
+	if from == nil {
+		from = core.Widget(s)
+	}
+	if _, err := s.commands.Run(context.Background(), from, id, action.EmptyArgs()); err != nil {
+		t.Fatalf("%s did not run from %T: %v", id, from, err)
+	}
+}
+
+// newTestCanvas builds a single Canvas backed by a fresh registry and an
+// empty models.Document. No SidebarTabs, no commands, no sub-pages —
+// the minimum a Canvas-level test needs. onSelect / onMutate are wired
+// to no-ops; tests that care about either can install their own hooks
+// directly on the returned Canvas.
+func newTestCanvas(t *testing.T) *widgets.Canvas {
+	t.Helper()
+	reg := catalog.New()
+	projectwidgets.RegisterAll(reg)
+	return unmountAtEnd(t, widgets.NewCanvas(reg, models.New(), func(string) {}, func() {}))
+}
+
+// newTestDesigner builds a Designer page (with its canvas, inspector,
+// palette, connector subtree) without the surrounding MainPage. Use it
+// for tests that need Designer-level state (inspectorBaseline,
+// signalConnector, canvas tabs) but don't exercise cross-page routing.
+//
+// The Designer's publishers have no subscribers attached; the registry is
+// fresh and project widgets are registered. NewDesigner() runs Build()
+// to install the layout, so all slot widgets exist by the time this
+// returns.
+func newTestDesigner(t *testing.T) *Designer {
+	t.Helper()
+	reg := catalog.New()
+	projectwidgets.RegisterAll(reg)
+	d := unmountAtEnd(t, NewDesigner())
+	inFixtureDir(t, func() { d.Wire(reg) })
+	return d
+}
+
+// inFixtureDir runs build with the working directory pointing at a small
+// temporary project rather than pages/ itself. The explorer roots at the
+// working directory and scans its sibling checkouts, so a fixture that holds
+// one design file and sits under the temp dir keeps those scans small; the
+// explorer code that runs is exactly what a user's launch runs. The previous
+// directory is restored before returning. The fixture is left for the OS temp
+// cleaner because the built explorer keeps reading it lazily.
+func inFixtureDir(t *testing.T, build func()) {
+	prev, err := os.Getwd()
+	if err != nil {
+		panic(err)
+	}
+	dir, err := os.MkdirTemp("", "garnish-fixture-")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fixture.glimmer.go"), []byte("package fixture\n"), 0o644); err != nil {
+		panic(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		panic(err)
+	}
+	defer func() {
+		if err := os.Chdir(prev); err != nil {
+			panic(err)
+		}
+	}()
+	build()
+}

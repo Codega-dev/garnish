@@ -1,0 +1,62 @@
+package pages
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"example.com/garnish/app/chatloop"
+	"example.com/garnish/cards"
+	"github.com/ricochet2200/glimmer/core"
+)
+
+// chatTabFakeStore is the in-memory chatloop.SessionStore a ChatTabsPanel
+// test sets before Start so the tab restore runs synchronously on an empty
+// scope: exactly one unkeyed New chat tab, no server.
+type chatTabFakeStore struct{}
+
+func (chatTabFakeStore) ListSessions(context.Context) ([]chatloop.Session, error) {
+	return nil, nil
+}
+
+func (chatTabFakeStore) ListOpenSessions(context.Context, string) ([]chatloop.Session, error) {
+	return nil, nil
+}
+
+func (chatTabFakeStore) SetSessionOpen(context.Context, string, string, int) error {
+	return nil
+}
+
+func (chatTabFakeStore) RenameSession(context.Context, string, string) error {
+	return nil
+}
+
+func (chatTabFakeStore) DeleteSession(context.Context, string) error {
+	return nil
+}
+
+// waitChatTabsReady pumps the app frame until both chat tab panels (the
+// designer's Chat1 and the Designs page's designs-chat) host their first
+// tab panel, failing on timeout. The shell boot starts both panels over the
+// live session store, so the restore lands off the UI thread.
+func waitChatTabsReady(t *testing.T, s *MainPage) {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		s.Update()
+		c1, ok1 := core.FindByID(s, "Chat1").(*cards.ChatTabsPanel)
+		dc, ok2 := core.FindByID(s, "designs-chat").(*cards.ChatTabsPanel)
+		// The panel owns its pending-UI queue; the app frame drains it.
+		if ok1 && c1 != nil {
+			c1.Update()
+		}
+		if ok2 && dc != nil {
+			dc.Update()
+		}
+		if ok1 && c1 != nil && len(c1.Panels()) > 0 &&
+			ok2 && dc != nil && len(dc.Panels()) > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for the chat panels to host their first tab")
+}

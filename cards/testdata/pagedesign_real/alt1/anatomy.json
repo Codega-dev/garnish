@@ -1,0 +1,402 @@
+{
+  "version": 1,
+  "kind": "page",
+  "rows": [
+    {
+      "n": 1,
+      "id": "page",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": ""
+    },
+    {
+      "n": 2,
+      "id": "page-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Support overview",
+      "parent": "page"
+    },
+    {
+      "n": 3,
+      "id": "page-2",
+      "widget": "inputs.TextInput",
+      "variant": "Outlined",
+      "content": "static",
+      "text": "Search",
+      "parent": "page"
+    },
+    {
+      "n": 4,
+      "id": "page-3",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Overview",
+      "parent": "page"
+    },
+    {
+      "n": 5,
+      "id": "page-4",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Tickets",
+      "parent": "page"
+    },
+    {
+      "n": 6,
+      "id": "page-5",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Customers",
+      "parent": "page"
+    },
+    {
+      "n": 7,
+      "id": "page-6",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Reports",
+      "parent": "page"
+    },
+    {
+      "n": 8,
+      "id": "page-7",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Settings",
+      "parent": "page"
+    },
+    {
+      "n": 9,
+      "id": "page-8",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Open tickets",
+      "parent": "page"
+    },
+    {
+      "n": 10,
+      "id": "page-9",
+      "widget": "charts.Chart",
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 11,
+      "id": "page-10",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Average response time",
+      "parent": "page"
+    },
+    {
+      "n": 12,
+      "id": "page-11",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Customer satisfaction",
+      "parent": "page"
+    },
+    {
+      "n": 13,
+      "id": "page-12",
+      "widget": "inputs.Button",
+      "variant": "Filled",
+      "content": "static",
+      "text": "View all tickets",
+      "parent": "page"
+    },
+    {
+      "n": 14,
+      "id": "page-13",
+      "widget": "inputs.Container",
+      "variant": "Filled",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 15,
+      "id": "page-13-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-13"
+    },
+    {
+      "n": 16,
+      "id": "page-13-1-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-13-1"
+    },
+    {
+      "n": 17,
+      "id": "page-13-1-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Free 24/7 customer support, updates, and more with this template!",
+      "parent": "page-13-1-1"
+    },
+    {
+      "n": 18,
+      "id": "page-13-1-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-13-1"
+    },
+    {
+      "n": 19,
+      "id": "page-13-1-2-1",
+      "widget": "inputs.Label",
+      "content": "none",
+      "parent": "page-13-1-2"
+    },
+    {
+      "n": 20,
+      "id": "page-13-1-2-2",
+      "widget": "inputs.Button",
+      "variant": "Icon",
+      "content": "static",
+      "text": "View all tickets",
+      "parent": "page-13-1-2"
+    },
+    {
+      "n": 21,
+      "id": "page-14",
+      "widget": "inputs.Toolbar",
+      "variant": "Docked",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 22,
+      "id": "page-14-1",
+      "widget": "inputs.Label",
+      "content": "none",
+      "parent": "page-14"
+    },
+    {
+      "n": 23,
+      "id": "page-14-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-14"
+    },
+    {
+      "n": 24,
+      "id": "page-14-2-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-14-2"
+    },
+    {
+      "n": 25,
+      "id": "page-14-2-1-1",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "none",
+      "parent": "page-14-2-1"
+    },
+    {
+      "n": 26,
+      "id": "page-14-2-1-2",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "none",
+      "parent": "page-14-2-1"
+    },
+    {
+      "n": 27,
+      "id": "page-15",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 28,
+      "id": "page-15-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-15"
+    },
+    {
+      "n": 29,
+      "id": "page-15-1-1",
+      "widget": "inputs.Container",
+      "variant": "Filled",
+      "layout": {
+        "dir": "vertical",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-15-1"
+    },
+    {
+      "n": 30,
+      "id": "page-15-1-1-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-15-1-1"
+    },
+    {
+      "n": 31,
+      "id": "page-15-1-1-1-1",
+      "widget": "inputs.Card",
+      "variant": "Filled",
+      "layout": {
+        "dir": "vertical",
+        "gap": 3
+      },
+      "content": "none",
+      "parent": "page-15-1-1-1"
+    },
+    {
+      "n": 32,
+      "id": "page-15-1-1-1-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Project Status",
+      "parent": "page-15-1-1-1-1"
+    },
+    {
+      "n": 33,
+      "id": "page-15-1-1-1-1-2",
+      "widget": "inputs.Tree",
+      "variant": "Table",
+      "content": "bound",
+      "source": "mostRecentTickets.id",
+      "cardinality": "list",
+      "columns": [
+        "ID",
+        "Subject",
+        "Customer",
+        "Status",
+        "Updated"
+      ],
+      "parent": "page-15-1-1-1-1"
+    },
+    {
+      "n": 34,
+      "id": "page-15-1-1-1-2",
+      "widget": "inputs.Card",
+      "variant": "Filled",
+      "layout": {
+        "dir": "vertical",
+        "gap": 3
+      },
+      "content": "none",
+      "parent": "page-15-1-1-1"
+    },
+    {
+      "n": 35,
+      "id": "page-15-1-1-1-2-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 2
+      },
+      "content": "none",
+      "parent": "page-15-1-1-1-2"
+    },
+    {
+      "n": 36,
+      "id": "page-15-1-1-1-2-1-1",
+      "widget": "inputs.TextInput",
+      "variant": "Outlined",
+      "content": "static",
+      "text": "What do you need to do today?",
+      "parent": "page-15-1-1-1-2-1"
+    },
+    {
+      "n": 37,
+      "id": "page-15-1-1-1-2-1-2",
+      "widget": "inputs.Button",
+      "variant": "Filled",
+      "content": "static",
+      "text": "Add",
+      "parent": "page-15-1-1-1-2-1"
+    },
+    {
+      "n": 38,
+      "id": "page-15-1-1-1-2-2",
+      "widget": "inputs.SelectableList",
+      "variant": "Checklist",
+      "content": "none",
+      "parent": "page-15-1-1-1-2"
+    }
+  ],
+  "datasets": [
+    {
+      "name": "mostRecentTickets",
+      "from": "most recent tickets",
+      "fields": [
+        {
+          "name": "subject",
+          "type": "text"
+        },
+        {
+          "name": "customer",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "updated",
+          "type": "text"
+        }
+      ],
+      "cardinality": "list",
+      "kind": "table"
+    }
+  ]
+}

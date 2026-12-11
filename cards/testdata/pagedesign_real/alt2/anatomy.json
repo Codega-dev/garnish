@@ -1,0 +1,996 @@
+{
+  "version": 1,
+  "kind": "page",
+  "rows": [
+    {
+      "n": 1,
+      "id": "page",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "props": {
+        "layout_kind": "wrap"
+      },
+      "content": "none",
+      "parent": ""
+    },
+    {
+      "n": 2,
+      "id": "page-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 3,
+      "id": "page-1-1",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-1"
+    },
+    {
+      "n": 4,
+      "id": "page-1-1-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-1-1"
+    },
+    {
+      "n": 5,
+      "id": "page-1-1-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Store Location: Lincoln- 344, Illinois, Chicago, USA",
+      "parent": "page-1-1-1"
+    },
+    {
+      "n": 6,
+      "id": "page-1-1-1-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-1-1-1"
+    },
+    {
+      "n": 7,
+      "id": "page-1-1-1-2-1",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-1-1-1-2"
+    },
+    {
+      "n": 8,
+      "id": "page-1-1-1-2-1-1",
+      "widget": "inputs.ComboBox",
+      "variant": "Bare",
+      "content": "none",
+      "parent": "page-1-1-1-2-1"
+    },
+    {
+      "n": 9,
+      "id": "page-1-1-1-2-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Sign in / Sign up",
+      "parent": "page-1-1-1-2"
+    },
+    {
+      "n": 10,
+      "id": "page-1-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-1"
+    },
+    {
+      "n": 11,
+      "id": "page-1-2-1",
+      "widget": "inputs.Image",
+      "variant": "Cover",
+      "content": "none",
+      "parent": "page-1-2"
+    },
+    {
+      "n": 12,
+      "id": "page-1-2-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "props": {
+        "layout_kind": "wrap"
+      },
+      "content": "none",
+      "parent": "page-1-2"
+    },
+    {
+      "n": 13,
+      "id": "page-1-2-2-1",
+      "widget": "inputs.TextInput",
+      "variant": "Outlined",
+      "content": "static",
+      "text": "Search",
+      "parent": "page-1-2-2"
+    },
+    {
+      "n": 14,
+      "id": "page-1-2-2-2",
+      "widget": "inputs.Label",
+      "content": "none",
+      "parent": "page-1-2-2"
+    },
+    {
+      "n": 15,
+      "id": "page-1-2-2-3",
+      "widget": "inputs.Button",
+      "variant": "Filled",
+      "content": "static",
+      "text": "Search",
+      "parent": "page-1-2-2"
+    },
+    {
+      "n": 16,
+      "id": "page-1-2-3",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-1-2"
+    },
+    {
+      "n": 17,
+      "id": "page-1-2-3-1",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-1-2-3"
+    },
+    {
+      "n": 18,
+      "id": "page-1-2-3-1-1",
+      "widget": "inputs.Label",
+      "content": "none",
+      "parent": "page-1-2-3-1"
+    },
+    {
+      "n": 19,
+      "id": "page-1-2-3-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-1-2-3"
+    },
+    {
+      "n": 20,
+      "id": "page-1-2-3-2-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 1
+      },
+      "content": "none",
+      "parent": "page-1-2-3-2"
+    },
+    {
+      "n": 21,
+      "id": "page-1-2-3-2-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Shopping cart",
+      "parent": "page-1-2-3-2-1"
+    },
+    {
+      "n": 22,
+      "id": "page-1-2-3-2-1-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "$57.00",
+      "parent": "page-1-2-3-2-1"
+    },
+    {
+      "n": 23,
+      "id": "page-1-3",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-1"
+    },
+    {
+      "n": 24,
+      "id": "page-1-3-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-1-3"
+    },
+    {
+      "n": 25,
+      "id": "page-1-3-1-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-1-3-1"
+    },
+    {
+      "n": 26,
+      "id": "page-1-3-1-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Blog Blog List Single Blog",
+      "parent": "page-1-3-1-1"
+    },
+    {
+      "n": 27,
+      "id": "page-1-3-1-1-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "About Us",
+      "parent": "page-1-3-1-1"
+    },
+    {
+      "n": 28,
+      "id": "page-1-3-1-1-3",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Contact Us",
+      "parent": "page-1-3-1-1"
+    },
+    {
+      "n": 29,
+      "id": "page-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 3
+      },
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 30,
+      "id": "page-2-1",
+      "widget": "inputs.Drawer",
+      "variant": "Permanent",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-2"
+    },
+    {
+      "n": 31,
+      "id": "page-2-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Support overview",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 32,
+      "id": "page-2-1-2",
+      "widget": "charts.Chart",
+      "content": "none",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 33,
+      "id": "page-2-1-3",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Overview",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 34,
+      "id": "page-2-1-4",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Tickets",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 35,
+      "id": "page-2-1-5",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Customers",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 36,
+      "id": "page-2-1-6",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Reports",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 37,
+      "id": "page-2-1-7",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Open tickets",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 38,
+      "id": "page-2-1-8",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Average response time",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 39,
+      "id": "page-2-1-9",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Customer satisfaction",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 40,
+      "id": "page-2-1-10",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 41,
+      "id": "page-2-1-10-1",
+      "widget": "inputs.Button",
+      "variant": "Filled",
+      "content": "static",
+      "text": "View all tickets",
+      "parent": "page-2-1-10"
+    },
+    {
+      "n": 42,
+      "id": "page-2-1-10-2",
+      "widget": "inputs.Button",
+      "variant": "Filled",
+      "content": "static",
+      "text": "View all tickets",
+      "parent": "page-2-1-10"
+    },
+    {
+      "n": 43,
+      "id": "page-2-1-10-3",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Settings",
+      "parent": "page-2-1-10"
+    },
+    {
+      "n": 44,
+      "id": "page-2-1-11",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-2-1"
+    },
+    {
+      "n": 45,
+      "id": "page-2-1-11-1",
+      "widget": "inputs.Button",
+      "variant": "Text",
+      "content": "static",
+      "text": "Log out",
+      "parent": "page-2-1-11"
+    },
+    {
+      "n": 46,
+      "id": "page-2-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-2"
+    },
+    {
+      "n": 47,
+      "id": "page-2-2-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-2-2"
+    },
+    {
+      "n": 48,
+      "id": "page-2-2-1-1",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "vertical",
+        "gap": 2
+      },
+      "content": "none",
+      "parent": "page-2-2-1"
+    },
+    {
+      "n": 49,
+      "id": "page-2-2-1-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Dianne Russell",
+      "parent": "page-2-2-1-1"
+    },
+    {
+      "n": 50,
+      "id": "page-2-2-1-1-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Customer",
+      "parent": "page-2-2-1-1"
+    },
+    {
+      "n": 51,
+      "id": "page-2-2-1-1-3",
+      "widget": "inputs.Link",
+      "variant": "Standalone",
+      "content": "static",
+      "text": "Edit Profile",
+      "parent": "page-2-2-1-1"
+    },
+    {
+      "n": 52,
+      "id": "page-2-2-1-2",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "vertical",
+        "gap": 2
+      },
+      "content": "none",
+      "parent": "page-2-2-1"
+    },
+    {
+      "n": 53,
+      "id": "page-2-2-1-2-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "4140 Parker Rd. Allentown, New Mexico 31134",
+      "parent": "page-2-2-1-2"
+    },
+    {
+      "n": 54,
+      "id": "page-2-2-1-2-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "dainne.ressell@gmail.com",
+      "parent": "page-2-2-1-2"
+    },
+    {
+      "n": 55,
+      "id": "page-2-2-1-2-3",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "671) 555-0110",
+      "parent": "page-2-2-1-2"
+    },
+    {
+      "n": 56,
+      "id": "page-2-2-2",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-2-2"
+    },
+    {
+      "n": 57,
+      "id": "page-2-2-2-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-2-2-2"
+    },
+    {
+      "n": 58,
+      "id": "page-2-2-2-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Recent Order History",
+      "parent": "page-2-2-2-1"
+    },
+    {
+      "n": 59,
+      "id": "page-2-2-2-1-2",
+      "widget": "inputs.Link",
+      "variant": "Standalone",
+      "content": "static",
+      "text": "View All",
+      "parent": "page-2-2-2-1"
+    },
+    {
+      "n": 60,
+      "id": "page-2-2-2-2",
+      "widget": "inputs.Tree",
+      "variant": "Table",
+      "content": "bound",
+      "source": "mostRecentTickets.id",
+      "cardinality": "list",
+      "columns": [
+        "ID",
+        "Subject",
+        "Customer",
+        "Status",
+        "Updated"
+      ],
+      "parent": "page-2-2-2"
+    },
+    {
+      "n": 61,
+      "id": "page-3",
+      "widget": "inputs.Container",
+      "variant": "Filled",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 62,
+      "id": "page-3-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-3"
+    },
+    {
+      "n": 63,
+      "id": "page-3-1-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-3-1"
+    },
+    {
+      "n": 64,
+      "id": "page-3-1-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Subscribe Our Newsletter",
+      "parent": "page-3-1-1"
+    },
+    {
+      "n": 65,
+      "id": "page-3-1-1-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Pellentesque eu nibh eget mauris congue mattis mattis nec tellus. Phasellus impe",
+      "parent": "page-3-1-1"
+    },
+    {
+      "n": 66,
+      "id": "page-3-1-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-3-1"
+    },
+    {
+      "n": 67,
+      "id": "page-3-1-2-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page-3-1-2"
+    },
+    {
+      "n": 68,
+      "id": "page-3-1-2-1-1",
+      "widget": "inputs.TextInput",
+      "variant": "Outlined",
+      "content": "static",
+      "text": "Your Email Address",
+      "parent": "page-3-1-2-1"
+    },
+    {
+      "n": 69,
+      "id": "page-3-1-2-1-2",
+      "widget": "inputs.Button",
+      "variant": "Filled",
+      "content": "static",
+      "text": "Subscribe",
+      "parent": "page-3-1-2-1"
+    },
+    {
+      "n": 70,
+      "id": "page-3-1-2-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-3-1-2"
+    },
+    {
+      "n": 71,
+      "id": "page-3-1-2-2-1",
+      "widget": "inputs.Label",
+      "content": "none",
+      "parent": "page-3-1-2-2"
+    },
+    {
+      "n": 72,
+      "id": "page-3-1-2-2-2",
+      "widget": "inputs.Label",
+      "content": "none",
+      "parent": "page-3-1-2-2"
+    },
+    {
+      "n": 73,
+      "id": "page-3-1-2-2-3",
+      "widget": "inputs.Label",
+      "content": "none",
+      "parent": "page-3-1-2-2"
+    },
+    {
+      "n": 74,
+      "id": "page-4",
+      "widget": "inputs.Container",
+      "variant": "Filled",
+      "layout": {
+        "dir": "vertical",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 75,
+      "id": "page-4-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-4"
+    },
+    {
+      "n": 76,
+      "id": "page-4-1-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-4-1"
+    },
+    {
+      "n": 77,
+      "id": "page-4-1-1-1",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 3
+      },
+      "content": "none",
+      "parent": "page-4-1-1"
+    },
+    {
+      "n": 78,
+      "id": "page-4-1-1-1-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Contact",
+      "parent": "page-4-1-1-1"
+    },
+    {
+      "n": 79,
+      "id": "page-4-1-1-1-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Faq",
+      "parent": "page-4-1-1-1"
+    },
+    {
+      "n": 80,
+      "id": "page-4-1-1-1-3",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Terms \u0026 Condition",
+      "parent": "page-4-1-1-1"
+    },
+    {
+      "n": 81,
+      "id": "page-4-1-1-1-4",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Privacy Policy",
+      "parent": "page-4-1-1-1"
+    },
+    {
+      "n": 82,
+      "id": "page-4-1-1-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 3
+      },
+      "content": "none",
+      "parent": "page-4-1-1"
+    },
+    {
+      "n": 83,
+      "id": "page-4-1-1-2-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "About",
+      "parent": "page-4-1-1-2"
+    },
+    {
+      "n": 84,
+      "id": "page-4-1-1-2-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Shop",
+      "parent": "page-4-1-1-2"
+    },
+    {
+      "n": 85,
+      "id": "page-4-1-1-2-3",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Product",
+      "parent": "page-4-1-1-2"
+    },
+    {
+      "n": 86,
+      "id": "page-4-1-1-2-4",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Track Order",
+      "parent": "page-4-1-1-2"
+    },
+    {
+      "n": 87,
+      "id": "page-4-1-1-3",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "vertical",
+        "gap": 3
+      },
+      "content": "none",
+      "parent": "page-4-1-1"
+    },
+    {
+      "n": 88,
+      "id": "page-4-1-1-3-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Fruit \u0026 Vegetables",
+      "parent": "page-4-1-1-3"
+    },
+    {
+      "n": 89,
+      "id": "page-4-1-1-3-2",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Meat \u0026 Fish",
+      "parent": "page-4-1-1-3"
+    },
+    {
+      "n": 90,
+      "id": "page-4-1-1-3-3",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Bread \u0026 Bakery",
+      "parent": "page-4-1-1-3"
+    },
+    {
+      "n": 91,
+      "id": "page-4-1-1-3-4",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Beauty \u0026 Health",
+      "parent": "page-4-1-1-3"
+    },
+    {
+      "n": 92,
+      "id": "page-4-1-2",
+      "widget": "inputs.Container",
+      "variant": "Outlined",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 4
+      },
+      "content": "none",
+      "parent": "page-4-1"
+    },
+    {
+      "n": 93,
+      "id": "page-4-1-2-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Shopery eCommerce © 2021. All Rights Reserved",
+      "parent": "page-4-1-2"
+    },
+    {
+      "n": 94,
+      "id": "page-4-1-2-2",
+      "widget": "inputs.Container",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 2
+      },
+      "content": "none",
+      "parent": "page-4-1-2"
+    },
+    {
+      "n": 95,
+      "id": "page-4-1-2-2-1",
+      "widget": "inputs.Image",
+      "variant": "Cover",
+      "content": "none",
+      "parent": "page-4-1-2-2"
+    },
+    {
+      "n": 96,
+      "id": "page-4-1-2-2-2",
+      "widget": "inputs.Image",
+      "variant": "Cover",
+      "content": "none",
+      "parent": "page-4-1-2-2"
+    },
+    {
+      "n": 97,
+      "id": "page-4-1-2-2-3",
+      "widget": "inputs.Image",
+      "variant": "Cover",
+      "content": "none",
+      "parent": "page-4-1-2-2"
+    },
+    {
+      "n": 98,
+      "id": "page-4-1-2-2-4",
+      "widget": "inputs.Image",
+      "variant": "Cover",
+      "content": "none",
+      "parent": "page-4-1-2-2"
+    },
+    {
+      "n": 99,
+      "id": "page-5",
+      "widget": "inputs.Container",
+      "variant": "Filled",
+      "layout": {
+        "dir": "horizontal",
+        "gap": 0
+      },
+      "content": "none",
+      "parent": "page"
+    },
+    {
+      "n": 100,
+      "id": "page-5-1",
+      "widget": "inputs.Label",
+      "content": "static",
+      "text": "Purchase Now",
+      "parent": "page-5"
+    },
+    {
+      "n": 101,
+      "id": "page-5-2",
+      "widget": "inputs.Label",
+      "content": "none",
+      "parent": "page-5"
+    }
+  ],
+  "datasets": [
+    {
+      "name": "mostRecentTickets",
+      "from": "most recent tickets",
+      "fields": [
+        {
+          "name": "subject",
+          "type": "text"
+        },
+        {
+          "name": "customer",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "updated",
+          "type": "text"
+        }
+      ],
+      "cardinality": "list",
+      "kind": "table"
+    }
+  ]
+}

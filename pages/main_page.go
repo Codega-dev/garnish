@@ -1,0 +1,941 @@
+package pages
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"path/filepath"
+
+	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/fontstore"
+	"example.com/garnish/app/models"
+	"example.com/garnish/app/omniblocks"
+	"example.com/garnish/app/omnifs"
+	"example.com/garnish/app/projectwidgets"
+	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/session"
+	"example.com/garnish/app/supervise"
+	"example.com/garnish/app/themestate"
+	"example.com/garnish/app/voice"
+	"example.com/garnish/cards"
+	"github.com/ricochet2200/glimmer/action"
+	"github.com/ricochet2200/glimmer/command"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dispatch"
+	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/menus"
+	"github.com/ricochet2200/glimmer/nav"
+	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// MainPage is the root widget. It owns the action registry and the
+// project-wide widget catalog, runs Build() to install the shell (today
+// a vertical TabView nav rail; any AppShell chrome), and wires the
+// sub-pages together at boot. Each
+// sub-page declares its verbs once and binds handlers onto the registry;
+// MainPage itself owns no save / open / undo bodies. App-level services
+// live in env (HostEnv), threaded into pages at Wire time; all navigation
+// goes through the AppShell interface so a re-skinned Build boots.
+//
+// **invariant:** the embedded *core.BaseWidget gives MainPage the Widget
+// contract; Build() (main_page.glimmer.go) populates its subtree.
+type MainPage struct {
+	*core.BaseWidget
+	commands *action.Registry
+	registry *catalog.Registry
+	// Fonts may be nil when no Google Fonts API key is configured.
+	Fonts     *fontstore.Env
+	filesPage *Files
+	// designer backs the window-close unsaved-changes aggregate
+	// (HasUnsavedChanges / SaveAllForClose); captured at boot alongside
+	// the other page wirings.
+	designer *Designer
+	// shell is the top-level navigation container (nav rail + content
+	// stack). All routing goes through the AppShell interface — page
+	// indices, never rail indices — so the chrome can be swapped
+	// (rail / top-tabs / drawer) without touching the pages.
+	shell AppShell
+	// hotkey is the global voice hotkey, held while mci is present so its
+	// message-loop goroutine stays registered. Nil while mci is absent —
+	// the hotkey files a Task that only mci acts on, so it registers only
+	// while mci is attached (see wirePresence).
+	hotkey voiceHotkey
+	// newVoiceHotkey builds the hotkey updateVoiceHotkey registers. Nil
+	// means defaultVoiceHotkey (voice.Supported gates the platform, so
+	// non-Windows builds never register); tests substitute a fake.
+	newVoiceHotkey func() (voiceHotkey, bool)
+	// presence tracks whether mci is attached. While absent the dev-only
+	// tabs stay hidden and the voice hotkey stays unregistered, per the
+	// no-dead-controls rule; both follow the watcher without a restart.
+	presence *PresenceWatcher
+	// voiceUI carries the hotkey goroutine's status-line writes back to the
+	// UI thread; Update drains it.
+	voiceUI chan func()
+	// env groups the app-level services built once here and threaded into
+	// pages at Wire time: commands, shell status line, shell alert strip,
+	// ambient ticket selection, and fonts. One struct so the next service
+	// joins the struct, not every Wire signature.
+	env HostEnv
+	// ApplyWindowTitle presents the computed window title on the OS
+	// window. Set by the launcher (cmd/garnish owns the ebiten driver;
+	// pages must not import it); nil disables title updates, so tests
+	// and embeds boot without a window.
+	ApplyWindowTitle func(string)
+	// startupProject is the --project override (name or path) parsed in
+	// cmd/garnish. Empty means "restore the session".
+	startupProject string
+	// gateSignedIn mirrors appsettings at the last gate refresh: true while
+	// a per-user API key is stored (rail visible), false while the sign-in
+	// gate owns the window. Update polls for external changes (SSO save,
+	// Settings sign-out) and reflips on drift.
+	gateSignedIn bool
+}
+
+// NewMainPage builds the top-level Garnish widget: it seeds the base
+// widget, runs Build() (in main_page.glimmer.go) to install the vertical
+// TabView nav rail (rail + content stack), then wires runtime behaviour into
+// each sub-page. The caller (cmd/garnish) just renders the result.
+func NewMainPage() *MainPage {
+	return newMainPage("")
+}
+
+// NewMainPageWithProject builds the shell opening startupProject (a
+// --project name or path) instead of the session's last project. Empty
+// restores the session.
+func NewMainPageWithProject(startupProject string) *MainPage {
+	return newMainPage(startupProject)
+}
+
+func newMainPage(startupProject string) *MainPage {
+	s := &MainPage{
+		BaseWidget:     core.NewBaseWidget("mainPage"),
+		commands:       action.New(),
+		registry:       catalog.New(),
+		startupProject: startupProject,
+	}
+	s.Build()
+
+	// Register project widgets in the catalog before any goread.Parse
+	// runs — saved pages reference <pkg>.New<Name>() calls that the
+	// parser resolves through the catalog. The Builders map is generated
+	// (cmd/genprojectwidgets), so registration doesn't need to walk the
+	// filesystem.
+	projectwidgets.RegisterAll(s.registry)
+
+	// Register the omni-table fence embed before any page loads a document —
+	// documents parsed earlier would keep their blocks as plain code fences.
+	// The table blocks' gear opens the Configure-data wizard; the hook must be
+	// installed before any embed builds, or those embeds render gearless.
+	omniblocks.Register()
+	installFenceTableWizard()
+
+	// Same ordering rule: chat rows built before this keep glimmer's
+	// default message view, whose links go nowhere.
+	registerChatMessageView()
+
+	// setStatus feeds the shell status line threaded into Designer,
+	// Files, and the command handlers. It resolves the main-status slot
+	// live (nil-guarded) so a layout edit that drops the slot degrades
+	// gracefully instead of panicking.
+	setStatus := s.setStatus
+
+	// env groups the app-level services: the registry everything
+	// registers onto, the status line above, the Alert1 strip bound as
+	// the shell alerter, a fresh ticket-selection provider the Bugs
+	// queue feeds, and fonts (nil until SetFonts lands the async load).
+	s.env = NewHostEnv(s.commands)
+	s.env.Status = setStatus
+	if alert, _ := core.FindByID(s, "Alert1").(*inputs.NotificationList); alert != nil {
+		s.env.Alert = AlertBannerFor(alert)
+	}
+
+	// The shell's post queue carries presence deliveries (and the voice
+	// recording cue) back to the UI thread; Update drains it. Created here
+	// so the presence watcher, built below before any page loads, can post
+	// through it from its probe goroutine. Non-blocking: a stalled UI
+	// drops advisory posts rather than wedging the probe.
+	s.voiceUI = make(chan func(), 64)
+
+	// Find the sub-pages Build() constructed. Each ID matches the root ID
+	// its New<Page>() constructor assigns. We hold none of these as
+	// fields: the closures below capture what they need.
+	designer := core.FindByID(s, "designer").(*Designer)
+	uml := core.FindByID(s, "uml").(*Uml)
+	filesPage := core.FindByID(s, "files").(*Files)
+	// The shell is whatever Build() installed as "main-rail" — today a
+	// vertical TabView nav rail. Wrap it so every use below goes through
+	// page indices; swapping the chrome later changes Build(), not this.
+	// A layout edit that drops the rail degrades gracefully (nil shell:
+	// routing no-ops, the menu and session hooks skip) instead of
+	// panicking, so a re-skinned Build boots.
+	if railView, ok := core.FindByID(s, "main-rail").(*inputs.TabView); ok && railView != nil {
+		s.shell = WrapTabViewShell(railView, ShellRail)
+	} else {
+		log.Printf("main-page: no main-rail TabView in Build; shell routing disabled")
+	}
+
+	// The presence watcher exists before any page can load, so the guarded
+	// pages (Training, Review, GPU) see it from their first Update. It does
+	// not probe until wirePresence starts it near the end of boot.
+	s.presence = NewPresenceWatcher(shellPresenceCheck, s.postUI)
+	s.attachPresence(s.presence)
+
+	// selectDesignerTab raises the Designer destination. Matched by page
+	// type, not index, so a shell reorder or re-skin doesn't silently
+	// break the routing.
+	selectDesignerTab := func() {
+		ShellSelectWhere(s.shell, func(w core.Widget) bool {
+			_, ok := w.(*Designer)
+			return ok
+		})
+	}
+
+	// The GPU page links a training job to its run: the route raises the
+	// Training page and shows the run. Both pages are found by type among
+	// the shell's pages, like selectDesignerTab: an id lookup would also
+	// match the Training page's own "gpu-queue" link.
+	if gq, tr := shellPageOf[*GpuQueue](s.shell), shellPageOf[*Training](s.shell); gq != nil && tr != nil {
+		gq.TicketRoutes = map[string]func(string){
+			"sfttrainings": func(id string) {
+				ShellSelectWhere(s.shell, func(w core.Widget) bool { return w == core.Widget(tr) })
+				tr.SetRunID(id)
+			},
+		}
+	}
+
+	command.SetCommandResolver(func(id string) func() {
+		return func() {
+			from := dispatch.Focused()
+			if from == nil {
+				from = core.Widget(s)
+			}
+			_, _ = s.commands.Run(context.Background(), from, id, action.EmptyArgs())
+		}
+	})
+	dispatch.SetActions(s.commands)
+	s.applyMainPageStyling()
+
+	// Wire runtime behaviour into each page. Designer's cross-page hooks
+	// are publishers — MainPage subscribes so the active doc feeds the UML
+	// binder, save requests route through the action registry, and
+	// raise-me requests select Designer's nav-rail entry.
+	designer.Wire(s.registry)
+	designer.SubscribeActiveDocChanged(func(doc *models.Document, _ string) {
+		uml.SetDocument(doc)
+	})
+	designer.SubscribeRaiseRequested(selectDesignerTab)
+	designer.SubscribeStatusChanged(setStatus)
+	s.designer = designer
+	s.filesPage = filesPage
+	filesPage.Wire(setStatus)
+	templatesPage := core.FindByID(s, "templates").(*Templates)
+	templatesPage.Wire(designer.ProjectRoot, setStatus)
+	templatesPage.RegisterTemplateCommands(s.commands)
+	// Wire with the document Designer already has open, if any. Handing the page
+	// a throwaway document here and letting SetDocument correct it later meant
+	// the boot fetch was tagged with a document that was never active, so its
+	// result arrived stale and was discarded.
+	uml.Wire(designer.ActiveDoc(), func() {
+		from := dispatch.Focused()
+		if from == nil {
+			from = core.Widget(s)
+		}
+		_, _ = s.commands.Run(context.Background(), from, "file.save", action.EmptyArgs())
+	})
+	uml.SubscribeSchemaApplied(designer.InvalidateSchemaCache)
+	core.FindByID(s, "wiki").(*Wiki).Wire(gql.ClientFromAppSettings())
+	core.FindByID(s, "review").(*Models).Wire()
+
+	// Pages declare their verbs once and bind handlers at their own roots
+	// (plus application-wide fallbacks so shell chrome and unfocused runs
+	// still resolve). Nearest scope wins, so construction order never
+	// matters: focus inside Files resolves to Files' handlers, focus
+	// elsewhere to the designer's.
+	designer.RegisterCommands(s.commands, setStatus)
+	filesPage.RegisterCommands(s.commands, designer, setStatus)
+	// Project switch owns project.open alone (one owner, no override) and
+	// the retarget subscribes before any switch can publish.
+	s.wireProjectSwitch(setStatus)
+	s.wireTicketPalette(s.env.Tickets, setStatus)
+	// A ticket link in a chat's drawer (the tickets that conversation
+	// created) raises the Tickets page with that ticket open, like the
+	// palette's open. Every chat host in the tree is wired once, here: the
+	// designer's Chat1 and the Designs page's designs-chat, both
+	// ChatTabsPanels (each tab is a whole TicketChatPanel, and the panel
+	// forwards its tabs' ticket-open signals). A panel mounted later is not
+	// wired (none is today). The Tickets page sits inside its rail tab's
+	// container, so it is found by id and the rail page holding it is the
+	// one raised.
+	if tp, _ := core.FindByID(s, "tickets").(*Tickets); tp != nil {
+		openInTickets := func(id, kind string) {
+			ShellSelectWhere(s.shell, func(w core.Widget) bool {
+				return core.FindByID(w, "tickets") == core.Widget(tp)
+			})
+			tp.openTicket(id, kind)
+		}
+		var wireChats func(w core.Widget)
+		wireChats = func(w core.Widget) {
+			if w == nil {
+				return
+			}
+			if panel, ok := w.(*cards.ChatTabsPanel); ok {
+				panel.SubscribeTicketOpenRequested(openInTickets)
+				return
+			}
+			children := w.Children()
+			if owner, ok := w.(core.AllChildrenOwner); ok {
+				children = owner.AllChildren()
+			}
+			for _, ch := range children {
+				wireChats(ch)
+			}
+		}
+		wireChats(s)
+		if chat, ok := core.FindByID(s, "designs-chat").(*cards.ChatTabsPanel); ok && chat != nil {
+			chat.SetFilePicker(func(title string, filters []files.FileFilter, onPick func(path string)) {
+				openFilePickerWithFilters(s, title, "", "", filters, onPick)
+			})
+			chat.SetScope("designs")
+			chat.Start()
+		}
+	}
+	// A card activated on the Board page raises the Tickets page with that
+	// ticket open, through the same path the chat's tickets drawer uses.
+	// The Board page sits inside its rail tab's container, so it is found
+	// by id and the rail page holding it is the one raised.
+	if tp, _ := core.FindByID(s, "tickets").(*Tickets); tp != nil {
+		if board, _ := core.FindByID(s, "board").(*Board); board != nil {
+			board.OnOpen = func(id, kind string) {
+				ShellSelectWhere(s.shell, func(w core.Widget) bool {
+					return core.FindByID(w, "tickets") == core.Widget(tp)
+				})
+				tp.openTicket(id, kind)
+			}
+		}
+	}
+	s.bindThemeUndoRedo()
+
+	// The shell's trailing action carries the project menu. The shell owns
+	// the chrome shape (rail action cell, top-bar button, …); Attach hands
+	// it the items so a re-skin keeps the menu.
+	s.wireProjectMenu()
+
+	s.wireSessionRestore(s.shell, designer, setStatus)
+	s.wireAuthGate()
+	s.wirePresence()
+	s.RefreshWindowTitle()
+	s.wireBuildReport()
+	s.installShortcuts()
+	return s
+}
+
+// windowTitleForDir computes the OS window title: the project's display
+// name (its garnish.json name, else the folder base), or plain "Garnish"
+// with no project. The marker is the source — never directory casing,
+// never display-time title-casing.
+func windowTitleForDir(dir string) string {
+	if dir == "" {
+		return "Garnish"
+	}
+	if name := startupMarkerName(dir); name != "" {
+		return name
+	}
+	return filepath.Base(dir)
+}
+
+// RefreshWindowTitle pushes the title for the open project (if any)
+// through ApplyWindowTitle. No-op without the hook. Exported so the
+// launcher refreshes after installing the hook — the constructor runs
+// before the launcher can assign it, so a boot-time refresh inside
+// newMainPage alone would always see a nil hook.
+func (s *MainPage) RefreshWindowTitle() {
+	if s.ApplyWindowTitle == nil {
+		return
+	}
+	dir := ""
+	if s.designer != nil {
+		dir = s.designer.ProjectRoot()
+	}
+	s.ApplyWindowTitle(windowTitleForDir(dir))
+}
+
+// wireBuildReport surfaces the supervisor's build report in the main-page
+// alert at launch: which roots the window was built from and anything
+// about that assembly that could mislead (fixes skipped from the graft, a
+// fallback after a failed review build). Silent when there is nothing to
+// say — a plain checkout build, or a GUI launched any way but supervised,
+// never raises the alert.
+func (s *MainPage) wireBuildReport() {
+	alert := s.env.Alert
+	if alert == nil {
+		return
+	}
+	rep, ok := supervise.DecodeReport()
+	if !ok {
+		return
+	}
+	level, body := rep.AlertContent()
+	switch level {
+	case "error":
+		alert.ShowError(body)
+	case "warning":
+		alert.ShowWarning(body)
+	case "info":
+		alert.ShowInfo(body)
+	}
+}
+
+// setStatus writes the shell status line: the main-status slot Build()
+// installed, resolved live and nil-guarded so a layout edit that drops
+// the slot degrades gracefully instead of panicking.
+func (s *MainPage) setStatus(msg string) {
+	lbl, _ := core.FindByID(s, "main-status").(*inputs.Label)
+	if lbl == nil {
+		return
+	}
+	lbl.SetText(msg)
+}
+
+// OpenURL opens an app URL: a ticket-comment deep link (a mention
+// notification's action_url) raises the Tickets page on that ticket and
+// targets the comment; anything else goes to the shell's router.
+func (s *MainPage) OpenURL(url string) error {
+	if ticketID, commentID, ok := ParseTicketCommentLink(url); ok {
+		tp := shellPageOf[*Tickets](s.shell)
+		if tp == nil {
+			return errors.New("no Tickets page")
+		}
+		ShellSelectWhere(s.shell, func(w core.Widget) bool { return w == core.Widget(tp) })
+		tp.openTicketComment(ticketID, commentID)
+		return nil
+	}
+	return nav.New(s.shell).Go(url)
+}
+
+// wireSessionRestore keeps the developer's place across a restart: it records
+// the open project, destination, and document as they change, and puts them
+// back at boot.
+//
+// This matters more than ordinary convenience because the fix-review loop
+// restarts the app to compile a proposed fix in or out (see cmd/garnish-dev). A
+// restart that dumped you at the front door would make comparing before and
+// after a chore instead of a glance.
+//
+// Saving on change rather than on exit means there is no shutdown hook to miss,
+// and a crash restores the same as a clean quit.
+// saveSession persists where the developer is — per-project destination
+// and document — so a relaunch restores each project separately. Fire on
+// every change; a write failure costs a restored tab, nothing more.
+func (s *MainPage) saveSession() {
+	if s.shell == nil || s.designer == nil {
+		return
+	}
+	// Page index, not rail index: stable across shell kinds, so a
+	// re-skin restores the same destination.
+	if err := session.SaveProject(s.designer.ProjectRoot(), s.shell.Active(), s.designer.ActivePath()); err != nil {
+		log.Printf("session: %v", err)
+	}
+}
+
+func (s *MainPage) wireSessionRestore(shell AppShell, designer *Designer, status func(string)) {
+	if shell == nil || designer == nil {
+		return
+	}
+	// Read before subscribing: the restore below, and any change the app makes
+	// while booting, must not overwrite what we are about to restore from.
+	saved := session.Load()
+
+	shell.SubscribePageChanged(func(int) { s.saveSession() })
+	designer.SubscribeActiveDocChanged(func(*models.Document, string) { s.saveSession() })
+
+	// The --project override wins over the session so two windows can sit
+	// on two projects. It resolves against the session's known roots, so a
+	// remembered project opens by name without a full path.
+	project := saved.Project
+	if s.startupProject != "" {
+		if resolved, err := ResolveStartupProject(s.startupProject, saved); err == nil {
+			project = resolved
+		} else {
+			log.Printf("garnish: %v", err)
+			status(err.Error())
+		}
+	}
+
+	// Project first: it re-roots the explorer, binds the server, and opens
+	// the entry tab. The saved document reopens after it (unless it is the
+	// entry itself), so the active tab is exactly where the developer was.
+	// Tab and document come from the project's own entry: rail indices
+	// differ per project. A project that is gone — or was never a
+	// project — restores as project-less; the document fallback below
+	// still applies.
+	// Document second: opening one raises the Designer destination, which
+	// would otherwise win over the destination we are restoring.
+	ps := saved.ForProject(project)
+	if projectRestorableDir(project) && isProjectDir(project) {
+		designer.OpenProject(project, status)
+	}
+	if ps.Restorable() && ps.Document != resolveProjectEntry(project) {
+		designer.OpenCanvasTab(ps.Document)
+	}
+	if ps.Tab >= 0 && ps.Tab < shell.PageCount() {
+		shell.Select(ps.Tab)
+	}
+}
+
+// wireAuthGate wires the sign-in gate that Build declares in the auth-gate
+// slot: while no per-user API key is stored the gate shows and the
+// data-bearing rail hides, per the no-dead-controls rule; a completed
+// sign-in flips both back. The gate is the existing AuthPage (Google SSO
+// loopback); this binds its completion hook and its stretch.
+func (s *MainPage) wireAuthGate() {
+	host, ok := core.FindByID(s, "auth-gate").(*inputs.Container)
+	if !ok || host == nil {
+		return
+	}
+	if gate, ok := core.FindByID(host, "auth").(*AuthPage); ok && gate != nil {
+		gate.onAuthed = func() { s.refreshAuthGate() }
+		gate.SetStretch(1, 1)
+	}
+	s.refreshAuthGate()
+}
+
+// refreshAuthGate applies the signed-in state to the gate slot and the rail.
+// A saved APIKey shows the panels; without one the sign-in control owns the
+// window and no data panel stays live to issue an empty-token request.
+func (s *MainPage) refreshAuthGate() {
+	has := appsettings.Load().HasDataToken()
+	flipped := has != s.gateSignedIn
+	s.gateSignedIn = has
+	if host, ok := core.FindByID(s, "auth-gate").(*inputs.Container); ok && host != nil {
+		host.SetVisible(!has)
+	}
+	if rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView); ok && rail != nil {
+		rail.SetVisible(has)
+	}
+	if flipped && s.presence != nil {
+		// Signed-in state decides presence (not signed in counts as
+		// absent), so re-probe at once instead of waiting out the
+		// 30-second ticker: the dev tabs should follow the sign-in
+		// without a restart and without a wait.
+		s.presence.Refresh()
+	}
+}
+
+// Update polls the stored credential so a sign-in or sign-out performed
+// outside this page (the SSO callback, the Settings page's sign-out) flips
+// the gate without a restart. The embedded gate's own Update still drains
+// the loopback result — the tree walk calls every child's Update.
+func (s *MainPage) Update() {
+	s.BaseWidget.Update()
+	s.drainVoiceUI()
+	if appsettings.Load().HasDataToken() != s.gateSignedIn {
+		s.refreshAuthGate()
+	}
+}
+
+// recordingCueSink is the slice of voice.TaskSink the status-line cue needs,
+// so tests drive the cue without a real hotkey or microphone.
+type recordingCueSink interface {
+	SetRecordingCue(started, stopped func())
+}
+
+// voiceRecordingCue is the shell status text shown while the voice hotkey
+// is capturing.
+const voiceRecordingCue = "● recording — release the voice hotkey to file a task"
+
+// wireRecordingCue shows voiceRecordingCue on the shell status line while
+// sink records and clears it when the recording ends. The sink calls from a
+// background goroutine, so the writes are posted to the UI thread (Update).
+func (s *MainPage) wireRecordingCue(sink recordingCueSink) {
+	if s.voiceUI == nil {
+		s.voiceUI = make(chan func(), 8)
+	}
+	post := func(fn func()) {
+		select {
+		case s.voiceUI <- fn:
+		default: // UI stalled; the cue is advisory, never block the hotkey
+		}
+	}
+	sink.SetRecordingCue(
+		func() { post(func() { s.setStatus(voiceRecordingCue) }) },
+		func() { post(func() { s.setStatus("") }) },
+	)
+}
+
+// drainVoiceUI runs the queued voice status writes on the UI thread.
+func (s *MainPage) drainVoiceUI() {
+	for {
+		select {
+		case fn := <-s.voiceUI:
+			fn()
+		default:
+			return
+		}
+	}
+}
+
+// wireProjectMenu attaches the project dropdown to the shell's chrome (the
+// rail's trailing action cell today; whatever the shell owns after a
+// re-skin). Build() adds the action with a no-op click (a MenuItem's OnClick
+// is a func, so it can't live in Build()'s round-trip); the items attach
+// here against the freshly-registered command registry.
+// voiceHotkey is the start/stop surface the shell drives for the global
+// voice hotkey; *voice.Hotkey satisfies it, tests substitute a fake.
+// The sink behind the callbacks files a Task ticket that only mci picks
+// up, so the hotkey registers only while mci is present.
+type voiceHotkey interface {
+	Start(onDown, onUp func()) error
+	Stop()
+	ActiveCombo() string
+}
+
+// defaultVoiceHotkey builds the real hotkey when the platform can carry
+// one. voice.Supported gates microphone capture, so non-Windows and wasm
+// builds report false and never register (no dead affordance).
+func defaultVoiceHotkey() (voiceHotkey, bool) {
+	if !voice.Supported() {
+		return nil, false
+	}
+	return &voice.Hotkey{}, true
+}
+
+// postUI marshals fn back to the UI thread (run by Update via
+// drainVoiceUI). Non-blocking: a stalled UI drops an advisory post rather
+// than wedging the poster (the presence probe, the hotkey goroutine).
+func (s *MainPage) postUI(fn func()) {
+	select {
+	case s.voiceUI <- fn:
+	default:
+	}
+}
+
+// attachPresence hands the watcher to the pages whose load paths it gates.
+// Runs before any page wires its loads, so the first Update already sees
+// the gate; the watcher itself starts probing in wirePresence.
+func (s *MainPage) attachPresence(w *PresenceWatcher) {
+	if tr := shellPageOf[*Training](s.shell); tr != nil {
+		tr.SetPresenceWatcher(w)
+	}
+	if rv := shellPageOf[*Models](s.shell); rv != nil {
+		rv.SetPresenceWatcher(w)
+	}
+	if gq := shellPageOf[*GpuQueue](s.shell); gq != nil {
+		gq.SetPresenceWatcher(w)
+	}
+	// Objectives loads nothing (wireCards(nil) with no server call), so it
+	// needs no gate: hiding its tab is the whole of its absence behavior.
+}
+
+// wirePresence subscribes the dev-only surfaces to mci's presence and
+// starts the probe. Runs after session restore so the initial application
+// can move the selection off a restored dev tab while mci is absent.
+func (s *MainPage) wirePresence() {
+	if s.presence == nil {
+		s.presence = NewPresenceWatcher(shellPresenceCheck, s.postUI)
+		s.attachPresence(s.presence)
+	}
+	s.presence.Subscribe(func(present bool) { s.applyPresence(present) })
+	s.applyPresence(s.presence.Present())
+	s.presence.Start()
+	// The probe loop and the hotkey run off the UI goroutine and both hold
+	// the shell, so a shell that is unmounted has to end them or it stays
+	// reachable for the life of the process.
+	s.AddUnmountCancel(s.stopBackground)
+}
+
+// stopBackground ends what the shell runs off the UI goroutine: the presence
+// probe and the voice hotkey. Unmounting the shell calls it; it is safe to
+// call twice and safe before either was started.
+//
+// **invariant:** an unmounted shell has no goroutine of its own left. A new
+// background loop the shell starts is stopped here, or the shell (and every
+// page under it) can never be freed.
+func (s *MainPage) stopBackground() {
+	if s.presence != nil {
+		s.presence.Stop()
+	}
+	if s.hotkey != nil {
+		s.hotkey.Stop()
+		s.hotkey = nil
+	}
+}
+
+// applyPresence shows or hides the dev-only surfaces for mci's presence.
+// Runs on the UI goroutine (boot and the watcher's deliveries), so it
+// mutates widgets directly.
+func (s *MainPage) applyPresence(present bool) {
+	s.updateDevTabs(present)
+	s.updateVoiceHotkey(present)
+	if present {
+		s.presenceGained()
+	}
+}
+
+// presenceGained reloads the guarded pages once mci is attached, so a tab
+// first shown after mci appears paints data instead of an empty page. The
+// guards make each of these a no-op while absent.
+func (s *MainPage) presenceGained() {
+	if tr := shellPageOf[*Training](s.shell); tr != nil {
+		tr.PresenceGained()
+	}
+	if rv := shellPageOf[*Models](s.shell); rv != nil {
+		rv.PresenceGained()
+	}
+}
+
+// devTabIndices returns the page indices of the four mci-only tabs —
+// Objectives, Models (the Training page), GPU and Review — matched by page
+// type, never rail position, so a shell reorder stays correct.
+func (s *MainPage) devTabIndices() []int {
+	if s.shell == nil {
+		return nil
+	}
+	var out []int
+	for _, match := range []func(core.Widget) bool{
+		func(w core.Widget) bool { _, ok := w.(*Objectives); return ok },
+		func(w core.Widget) bool { _, ok := w.(*Training); return ok },
+		func(w core.Widget) bool { _, ok := w.(*GpuQueue); return ok },
+		func(w core.Widget) bool { _, ok := w.(*Models); return ok },
+	} {
+		if i := ShellPageIndex(s.shell, match); i >= 0 {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// railTabView returns the underlying TabView when the shell is rail-backed
+// (the MainPage chrome), or nil after a re-skin to another chrome.
+func (s *MainPage) railTabView() *inputs.TabView {
+	tw, ok := s.shell.(interface{ TabView() *inputs.TabView })
+	if !ok {
+		return nil
+	}
+	return tw.TabView()
+}
+
+// updateDevTabs hides the four dev tabs while mci is absent and shows them
+// when it attaches. Build() keeps declaring all four (the glimmer rule:
+// what is conditional is hidden, never left out of Build()): hiding is the
+// rail header button's own visibility, which the ButtonGroup layout and
+// paint already skip. If the selected tab becomes hidden, the selection
+// moves to the first visible tab.
+func (s *MainPage) updateDevTabs(present bool) {
+	tv := s.railTabView()
+	if tv == nil {
+		return
+	}
+	hidden := map[int]bool{}
+	for _, i := range s.devTabIndices() {
+		if btn := tv.HeaderButton(i); btn != nil {
+			btn.SetVisible(present)
+		}
+		if !present {
+			hidden[i] = true
+		}
+	}
+	if !present && s.shell != nil && hidden[s.shell.Active()] {
+		for i := 0; i < s.shell.PageCount(); i++ {
+			if hidden[i] {
+				continue
+			}
+			if btn := tv.HeaderButton(i); btn != nil && !btn.IsVisible() {
+				continue
+			}
+			s.shell.Select(i)
+			break
+		}
+	}
+}
+
+// updateVoiceHotkey registers the global press-and-hold voice hotkey
+// (Win+H, or Ctrl+Win+H when the OS reserves it) only while mci is
+// present, and unregisters it when mci goes away. The sink files the Task
+// ticket with the WAV attached, queueing it for the tasks plugin — without
+// mci nothing picks the task up, so an unregistered hotkey is a dead
+// control. The recording cue is wired with the registration, so no cue
+// and no status-line text appears while the hotkey is unregistered.
+func (s *MainPage) updateVoiceHotkey(present bool) {
+	if !present {
+		if s.hotkey == nil {
+			return
+		}
+		s.hotkey.Stop()
+		s.hotkey = nil
+		// A hold in flight when mci went away never fires its release
+		// callback; clear a stuck cue, and only the cue — any other
+		// status text belongs to someone else.
+		if lbl, ok := core.FindByID(s, "main-status").(*inputs.Label); ok && lbl != nil {
+			if lbl.Text == voiceRecordingCue {
+				lbl.SetText("")
+			}
+		}
+		return
+	}
+	if s.hotkey != nil {
+		return
+	}
+	newHK := s.newVoiceHotkey
+	if newHK == nil {
+		newHK = defaultVoiceHotkey
+	}
+	hk, ok := newHK()
+	if !ok || hk == nil {
+		return
+	}
+	// Resolving adapters, not a pinned client: the sink follows the open
+	// project's server across switches with no rewire.
+	exec := voice.ExecutorFunc(func(ctx context.Context, document string, vars map[string]any) (json.RawMessage, error) {
+		return gql.ClientFromAppSettings().Execute(ctx, document, vars)
+	})
+	up := voice.UploaderFunc(func(ctx context.Context, folder, filename, mimeType string, data []byte) (string, error) {
+		return omnifs.NewFilesFS(gql.ClientFromAppSettings()).UploadBytes(ctx, folder, filename, mimeType, data)
+	})
+	sink := voice.NewTaskSink(exec, up)
+	s.wireRecordingCue(sink)
+	if err := hk.Start(sink.OnDown, sink.OnUp); err != nil {
+		log.Printf("voice hotkey unavailable: %v", err)
+		return
+	}
+	s.hotkey = hk
+	log.Printf("voice hotkey active: hold %s to record a task", hk.ActiveCombo())
+}
+
+// wireProjectMenu hands the "New Page…" / "Open Project…" / "New Project"
+// items to the shell, which installs them into its own chrome. Items name
+// their actions by ActionID and the menu is given the registry, so rows
+// resolve labels, icons and chords from it at open time and run through it
+// when picked. No-op when the shell is nil, so a layout edit that drops
+// the chrome degrades gracefully.
+func (s *MainPage) wireProjectMenu() {
+	if s.shell == nil {
+		return
+	}
+	s.shell.AttachProjectMenu([]menus.MenuItem{
+		{ActionID: "page.new"},
+		{ActionID: "project.open"},
+		{ActionID: "project.new"},
+	})
+	s.giveProjectMenuActions()
+	s.pinRailMenuGlyph()
+}
+
+// giveProjectMenuActions forwards the action registry to the shell chrome's
+// project-menu buttons, so ActionID rows resolve at open time. The rail
+// shell keeps its menu on the trailing action button; drawer/search/sidebar
+// shells keep it on their project button. Walked from the live tree so a
+// re-skinned Build still resolves.
+func (s *MainPage) giveProjectMenuActions() {
+	if tvProvider, ok := s.shell.(interface{ TabView() *inputs.TabView }); ok && tvProvider.TabView() != nil {
+		tv := tvProvider.TabView()
+		for i := 0; i < tv.RailLen(); i++ {
+			if !tv.IsAction(i) {
+				continue
+			}
+			if btn := tv.HeaderButton(i); btn != nil && len(btn.Menu) > 0 {
+				btn.SetActions(s.commands)
+			}
+		}
+	}
+	var walk func(w core.Widget)
+	walk = func(w core.Widget) {
+		if w == nil {
+			return
+		}
+		if b, ok := w.(*inputs.Button); ok && len(b.Menu) > 0 {
+			for _, it := range b.Menu {
+				if it.ActionID != "" {
+					b.SetActions(s.commands)
+					break
+				}
+			}
+		}
+		for _, ch := range w.Children() {
+			walk(ch)
+		}
+	}
+	walk(s)
+}
+
+// pinRailMenuGlyph pins the menu glyph on the rail's trailing action entry,
+// found by kind rather than rail index. Absolute indices go stale whenever
+// a tab is inserted ahead of the spacer — SetTabIconByName(14) silently
+// landed on the spacer after Helpdesk was added and the glyph vanished —
+// but the trailing action is always findable. Only an empty slot is
+// filled, so a designer-customized glyph is never stomped. Build()'s
+// SetTabIconByName literal stays as the canvas source of truth; this is
+// the runtime safety net beneath it. No-op on non-rail shells.
+func (s *MainPage) pinRailMenuGlyph() {
+	tw, ok := s.shell.(interface{ TabView() *inputs.TabView })
+	if !ok || tw.TabView() == nil {
+		return
+	}
+	tv := tw.TabView()
+	for i := tv.RailLen() - 1; i >= 0; i-- {
+		if !tv.IsAction(i) {
+			continue
+		}
+		if btn := tv.HeaderButton(i); btn != nil && btn.Text == "" && btn.IconName == "" {
+			tv.SetTabIcon(i, "menu")
+		}
+		break
+	}
+}
+
+func (s *MainPage) applyMainPageStyling() {
+	bg := theme.Active().Tokens.SurfaceDim
+	s.SetStyle(&render.Style{BackgroundColor: &bg})
+}
+
+// bindThemeUndoRedo scopes the Theme editor's own (non-document) history
+// over the shared edit.undo/edit.redo verbs: focus inside the Theme page
+// resolves to themestate, focus elsewhere to the canvas/document handlers.
+func (s *MainPage) bindThemeUndoRedo() {
+	tp, ok := core.FindByID(s, "theme-page").(*ThemePage)
+	if !ok || tp == nil {
+		return
+	}
+	_, _ = s.commands.Handle(tp, "edit.undo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
+		themestate.Undo()
+		return action.Result{}, nil
+	}})
+	_, _ = s.commands.Handle(tp, "edit.redo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
+		themestate.Redo()
+		return action.Result{}, nil
+	}})
+}
+
+// installShortcuts binds the seven root chords to their action ids. The
+// dispatcher offers unhandled key-downs to the registry from the focused
+// widget (or the root when nothing is focused); a widget that handles the
+// key first still wins, repeats never fire.
+func (s *MainPage) installShortcuts() {
+	_ = s.commands.Bind(action.Chord{Key: core.KeyF5}, "view.preview")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModCtrl}, "file.save")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModCtrl | core.ModShift}, "file.saveAll")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyZ, Mods: core.ModCtrl}, "edit.undo")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyZ, Mods: core.ModCtrl | core.ModShift}, "edit.redo")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyY, Mods: core.ModCtrl}, "edit.redo")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyK, Mods: core.ModCtrl}, "palette.open")
+}
+
+// SetFonts wires the font environment into the page tree after the async
+// catalog load completes. Installs render.CustomFaceResolver so richtext
+// editors can paint custom typefaces.
+func (s *MainPage) SetFonts(env *fontstore.Env) {
+	s.Fonts = env
+	s.env.Fonts = env
+	if s.filesPage != nil {
+		s.filesPage.SetFonts(env)
+	}
+	// The Theme page's font cards need the store too, or a non-bundled family
+	// pick saves its token but never loads the face (looks unsaved).
+	if tp, ok := core.FindByID(s, "theme-page").(*ThemePage); ok {
+		tp.SetFonts(env)
+	}
+	render.CustomFaceResolver = env.Registry.Face
+}

@@ -1,0 +1,22 @@
+[
+  {
+    "node": "page-13-1-1-1",
+    "text": "Free 24/7 customer support, updates, and more with this template!",
+    "base_node": "label1"
+  },
+  {
+    "node": "page-15-1-1-1-1-1",
+    "text": "Project Status",
+    "base_node": "label31"
+  },
+  {
+    "node": "page-15-1-1-1-2-1-1",
+    "text": "What do you need to do today?",
+    "base_node": "textInput2"
+  },
+  {
+    "node": "page-15-1-1-1-2-1-2",
+    "text": "Add",
+    "base_node": "add_task"
+  }
+]

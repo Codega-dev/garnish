@@ -1,0 +1,177 @@
+[
+  {
+    "node": "page-1-1-1-1",
+    "text": "Store Location: Lincoln- 344, Illinois, Chicago, USA",
+    "base_node": "label1"
+  },
+  {
+    "node": "page-1-1-1-2-2",
+    "text": "Sign in / Sign up",
+    "base_node": "label2"
+  },
+  {
+    "node": "page-1-2-2-3",
+    "text": "Search",
+    "base_node": "button1"
+  },
+  {
+    "node": "page-1-2-3-2-1-1",
+    "text": "Shopping cart",
+    "base_node": "label5"
+  },
+  {
+    "node": "page-1-2-3-2-1-2",
+    "text": "$57.00",
+    "base_node": "label6"
+  },
+  {
+    "node": "page-1-3-1-1-1",
+    "text": "Blog Blog List Single Blog",
+    "base_node": "label10"
+  },
+  {
+    "node": "page-1-3-1-1-2",
+    "text": "About Us",
+    "base_node": "label11"
+  },
+  {
+    "node": "page-1-3-1-1-3",
+    "text": "Contact Us",
+    "base_node": "label12"
+  },
+  {
+    "node": "page-2-1-11-1",
+    "text": "Log out",
+    "base_node": "button8"
+  },
+  {
+    "node": "page-2-2-1-1-1",
+    "text": "Dianne Russell",
+    "base_node": "label18"
+  },
+  {
+    "node": "page-2-2-1-1-2",
+    "text": "Customer",
+    "base_node": "label19"
+  },
+  {
+    "node": "page-2-2-1-1-3",
+    "text": "Edit Profile",
+    "base_node": "link3"
+  },
+  {
+    "node": "page-2-2-1-2-1",
+    "text": "4140 Parker Rd. Allentown, New Mexico 31134",
+    "base_node": "label22"
+  },
+  {
+    "node": "page-2-2-1-2-2",
+    "text": "dainne.ressell@gmail.com",
+    "base_node": "label23"
+  },
+  {
+    "node": "page-2-2-1-2-3",
+    "text": "671) 555-0110",
+    "base_node": "label24"
+  },
+  {
+    "node": "page-2-2-2-1-1",
+    "text": "Recent Order History",
+    "base_node": "label25"
+  },
+  {
+    "node": "page-2-2-2-1-2",
+    "text": "View All",
+    "base_node": "link5"
+  },
+  {
+    "node": "page-3-1-1-1",
+    "text": "Subscribe Our Newsletter",
+    "base_node": "label26"
+  },
+  {
+    "node": "page-3-1-1-2",
+    "text": "Pellentesque eu nibh eget mauris congue mattis mattis nec tellus. Phasellus impe",
+    "base_node": "label27"
+  },
+  {
+    "node": "page-3-1-2-1-1",
+    "text": "Your Email Address",
+    "base_node": "textInput2"
+  },
+  {
+    "node": "page-3-1-2-1-2",
+    "text": "Subscribe",
+    "base_node": "button9"
+  },
+  {
+    "node": "page-4-1-1-1-1",
+    "text": "Contact",
+    "base_node": "label40"
+  },
+  {
+    "node": "page-4-1-1-1-2",
+    "text": "Faq",
+    "base_node": "label41"
+  },
+  {
+    "node": "page-4-1-1-1-3",
+    "text": "Terms \u0026 Condition",
+    "base_node": "label42"
+  },
+  {
+    "node": "page-4-1-1-1-4",
+    "text": "Privacy Policy",
+    "base_node": "label43"
+  },
+  {
+    "node": "page-4-1-1-2-1",
+    "text": "About",
+    "base_node": "label45"
+  },
+  {
+    "node": "page-4-1-1-2-2",
+    "text": "Shop",
+    "base_node": "label46"
+  },
+  {
+    "node": "page-4-1-1-2-3",
+    "text": "Product",
+    "base_node": "label47"
+  },
+  {
+    "node": "page-4-1-1-2-4",
+    "text": "Track Order",
+    "base_node": "label48"
+  },
+  {
+    "node": "page-4-1-1-3-1",
+    "text": "Fruit \u0026 Vegetables",
+    "base_node": "label50"
+  },
+  {
+    "node": "page-4-1-1-3-2",
+    "text": "Meat \u0026 Fish",
+    "base_node": "label51"
+  },
+  {
+    "node": "page-4-1-1-3-3",
+    "text": "Bread \u0026 Bakery",
+    "base_node": "label52"
+  },
+  {
+    "node": "page-4-1-1-3-4",
+    "text": "Beauty \u0026 Health",
+    "base_node": "label53"
+  },
+  {
+    "node": "page-4-1-2-1",
+    "text": "Shopery eCommerce © 2021. All Rights Reserved",
+    "base_node": "label54"
+  },
+  {
+    "node": "page-5-1",
+    "text": "Purchase Now",
+    "base_node": "label56"
+  }
+]

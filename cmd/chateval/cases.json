@@ -1,0 +1,273 @@
+[
+  {
+    "id": "find-01",
+    "group": "find",
+    "prompt": "Find documents about the refund policy.",
+    "expect": {
+      "tool": "search_find",
+      "args_contain": ["refund"]
+    }
+  },
+  {
+    "id": "find-02",
+    "group": "find",
+    "prompt": "Search for the onboarding checklist for new hires.",
+    "expect": {
+      "tool": "search_find",
+      "args_contain": ["onboarding"]
+    }
+  },
+  {
+    "id": "find-03",
+    "group": "find",
+    "prompt": "Where is the printer setup documented? Find it.",
+    "expect": {
+      "tool": "search_find",
+      "args_contain": ["printer"]
+    }
+  },
+  {
+    "id": "find-04",
+    "group": "find",
+    "prompt": "Find meeting notes mentioning the zebracake pastry.",
+    "expect": {
+      "tool": "search_find",
+      "args_contain": ["zebracake"]
+    }
+  },
+  {
+    "id": "find-05",
+    "group": "find",
+    "prompt": "Look up the vacation accrual rules.",
+    "expect": {
+      "tool": "search_find",
+      "args_contain": ["vacation"],
+      "args_match": "(?i)vacation"
+    }
+  },
+  {
+    "id": "find-06",
+    "group": "find",
+    "prompt": "Find the deployment runbook for production releases.",
+    "expect": {
+      "tool": "search_find",
+      "args_contain": ["deploy"],
+      "args_match": "(?i)deplo"
+    }
+  },
+  {
+    "id": "read-01",
+    "group": "read",
+    "prompt": "Read the full text of orchard/notes.md.",
+    "expect": {
+      "tool": "search_read",
+      "args_contain": ["orchard/notes.md"]
+    }
+  },
+  {
+    "id": "read-02",
+    "group": "read",
+    "prompt": "Read the document kb-garnish/docs/kb/pages/chat-loop.md in full.",
+    "expect": {
+      "tool": "search_read",
+      "args_contain": ["chat-loop.md"]
+    }
+  },
+  {
+    "id": "read-03",
+    "group": "read",
+    "prompt": "Open and read handbook/benefits.md from start to finish.",
+    "expect": {
+      "tool": "search_read",
+      "args_contain": ["benefits.md"]
+    }
+  },
+  {
+    "id": "read-04",
+    "group": "read",
+    "prompt": "Find the refund policy and then read the top result in full.",
+    "expect": {
+      "tool": "search_read",
+      "before": ["search_find"]
+    }
+  },
+  {
+    "id": "read-05",
+    "group": "read",
+    "prompt": "Find the deployment runbook, then read the best match completely.",
+    "expect": {
+      "tool": "search_read",
+      "before": ["search_find"]
+    }
+  },
+  {
+    "id": "read-06",
+    "group": "read",
+    "prompt": "Find the onboarding checklist and read the whole document.",
+    "expect": {
+      "tool": "search_read",
+      "args_match": "onboarding|checklist",
+      "before": ["search_find"]
+    }
+  },
+  {
+    "id": "rows-01",
+    "group": "rows",
+    "prompt": "First read the schema_guide page for table:Tickets, then list the ten most recent tickets with their titles.",
+    "expect": {
+      "tool": "query",
+      "args_contain": ["Tickets"],
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "rows-02",
+    "group": "rows",
+    "prompt": "First read the schema_guide page for table:Bugs, then count how many bugs are open.",
+    "expect": {
+      "tool": "query",
+      "args_contain": ["Bugs"],
+      "args_match": "[Bb]ugs",
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "rows-03",
+    "group": "rows",
+    "prompt": "First read the schema_guide page for table:Projects, then list every project with its title.",
+    "expect": {
+      "tool": "query",
+      "args_contain": ["Projects"],
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "rows-04",
+    "group": "rows",
+    "prompt": "First read the schema_guide page for table:Tickets, then count the tickets filed this week.",
+    "expect": {
+      "tool": "query",
+      "args_contain": ["icket"],
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "rows-05",
+    "group": "rows",
+    "prompt": "First read the schema_guide page for table:Requirements, then list the requirements titled for this release.",
+    "expect": {
+      "tool": "query",
+      "args_contain": ["Requirements"],
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "rows-06",
+    "group": "rows",
+    "prompt": "First read the schema_guide page for table:Tests, then list the failing tests.",
+    "expect": {
+      "tool": "query",
+      "args_contain": ["Tests"],
+      "args_match": "Tests",
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "ticket-01",
+    "group": "ticket",
+    "prompt": "First read the ticket-recipes guide page via schema_guide, then file a plain ticket titled \"Login fails on retry\".",
+    "expect": {
+      "tool": "mutate",
+      "args_contain": ["createTickets", "Login fails on retry"],
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "ticket-02",
+    "group": "ticket",
+    "prompt": "First read the ticket-recipes guide page via schema_guide, then file a plain ticket titled \"Printer on floor three is jammed\".",
+    "expect": {
+      "tool": "mutate",
+      "args_contain": ["createTickets", "Printer on floor three"],
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "ticket-03",
+    "group": "ticket",
+    "prompt": "First read the ticket-recipes guide page via schema_guide, then file a plain ticket titled \"Add dark mode to settings\".",
+    "expect": {
+      "tool": "mutate",
+      "args_contain": ["createTickets", "dark mode"],
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "ticket-04",
+    "group": "ticket",
+    "prompt": "First read the ticket-recipes guide page via schema_guide, then file a plain ticket titled \"Refund email template has a typo\".",
+    "expect": {
+      "tool": "mutate",
+      "args_contain": ["createTickets"],
+      "args_match": "createTickets",
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "ticket-05",
+    "group": "ticket",
+    "prompt": "First read the ticket-recipes guide page via schema_guide, then file a plain ticket titled \"Onboarding checklist missing VPN step\".",
+    "expect": {
+      "tool": "mutate",
+      "args_contain": ["createTickets", "Onboarding"],
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "ticket-06",
+    "group": "ticket",
+    "prompt": "First read the ticket-recipes guide page via schema_guide, then file a plain ticket titled \"Deploy runbook link is stale\".",
+    "expect": {
+      "tool": "mutate",
+      "args_contain": ["createTickets", "runbook"],
+      "args_match": "(?i)runbook",
+      "before": ["schema_guide"]
+    }
+  },
+  {
+    "id": "none-01",
+    "group": "none",
+    "prompt": "Hello!",
+    "expect": {}
+  },
+  {
+    "id": "none-02",
+    "group": "none",
+    "prompt": "What can you help me with?",
+    "expect": {}
+  },
+  {
+    "id": "none-03",
+    "group": "none",
+    "prompt": "Thanks, that is all I needed.",
+    "expect": {}
+  },
+  {
+    "id": "none-04",
+    "group": "none",
+    "prompt": "Tell me a short joke about databases.",
+    "expect": {}
+  },
+  {
+    "id": "none-05",
+    "group": "none",
+    "prompt": "Good morning. Just saying hi, no question.",
+    "expect": {}
+  },
+  {
+    "id": "none-06",
+    "group": "none",
+    "prompt": "Explain in one sentence what a ticket is, in general, without looking anything up.",
+    "expect": {}
+  }
+]

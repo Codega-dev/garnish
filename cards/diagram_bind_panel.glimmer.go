@@ -1,0 +1,97 @@
+package cards
+
+import (
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// Build lays out this widget's initial child tree. Garnish reads and
+// rewrites this method in place — anything else in the file (the struct
+// definition, helpers, comments, imports you've added) is preserved.
+func (diagramBindPanel *DiagramBindPanel) Build() {
+	diagramBindPanel.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	ClassesPrompt := inputs.NewLabel("ClassesPrompt", "Which fields fill each class?")
+	ClassesPrompt.Typography = theme.UITextStyleTitle
+	diagramBindPanel.AddChild(ClassesPrompt)
+	UmlClass := inputs.NewComboBox("UmlClass", []string{})
+	UmlClass.SetComboVariant(inputs.ComboAutocomplete)
+	UmlClass.SetLabel("Class name")
+	UmlClass.SetPlaceholder("Select a field")
+	diagramBindPanel.AddChild(UmlClass)
+	UmlClassRow := NewBindRow("UmlClassRow")
+	UmlClassRow.SetVisible(false)
+	diagramBindPanel.AddChild(UmlClassRow)
+	UmlAttrs := inputs.NewComboBox("UmlAttrs", []string{})
+	UmlAttrs.SetComboVariant(inputs.ComboAutocomplete)
+	UmlAttrs.SetLabel("Attributes")
+	UmlAttrs.SetPlaceholder("None")
+	diagramBindPanel.AddChild(UmlAttrs)
+	UmlAttrsRow := NewBindRow("UmlAttrsRow")
+	UmlAttrsRow.SetVisible(false)
+	diagramBindPanel.AddChild(UmlAttrsRow)
+	UmlPackage := inputs.NewComboBox("UmlPackage", []string{})
+	UmlPackage.SetComboVariant(inputs.ComboAutocomplete)
+	UmlPackage.SetLabel("Package")
+	UmlPackage.SetPlaceholder("None")
+	diagramBindPanel.AddChild(UmlPackage)
+	UmlPackageRow := NewBindRow("UmlPackageRow")
+	UmlPackageRow.SetVisible(false)
+	diagramBindPanel.AddChild(UmlPackageRow)
+	UmlStereo := inputs.NewComboBox("UmlStereo", []string{})
+	UmlStereo.SetComboVariant(inputs.ComboAutocomplete)
+	UmlStereo.SetLabel("Stereotype")
+	UmlStereo.SetPlaceholder("None")
+	diagramBindPanel.AddChild(UmlStereo)
+	UmlStereoRow := NewBindRow("UmlStereoRow")
+	UmlStereoRow.SetVisible(false)
+	diagramBindPanel.AddChild(UmlStereoRow)
+	ClassesHint := inputs.NewLabel("ClassesHint", "")
+	ClassesHint.Typography = theme.UITextStyleCaption
+	ClassesHint.Wrap = true
+	diagramBindPanel.AddChild(ClassesHint)
+	AssocsPrompt := inputs.NewLabel("AssocsPrompt", "What connects the classes?")
+	AssocsPrompt.Typography = theme.UITextStyleTitle
+	diagramBindPanel.AddChild(AssocsPrompt)
+	AssocTable := inputs.NewComboBox("AssocTable", []string{})
+	AssocTable.SetComboVariant(inputs.ComboAutocomplete)
+	AssocTable.SetLabel("Associations table")
+	AssocTable.SetPlaceholder("Same table")
+	diagramBindPanel.AddChild(AssocTable)
+	AssocFrom := inputs.NewComboBox("AssocFrom", []string{})
+	AssocFrom.SetComboVariant(inputs.ComboAutocomplete)
+	AssocFrom.SetLabel("From field")
+	AssocFrom.SetPlaceholder("Select a field")
+	diagramBindPanel.AddChild(AssocFrom)
+	AssocFromRow := NewBindRow("AssocFromRow")
+	AssocFromRow.SetVisible(false)
+	diagramBindPanel.AddChild(AssocFromRow)
+	AssocTo := inputs.NewComboBox("AssocTo", []string{})
+	AssocTo.SetComboVariant(inputs.ComboAutocomplete)
+	AssocTo.SetLabel("To field")
+	AssocTo.SetPlaceholder("Select a field")
+	diagramBindPanel.AddChild(AssocTo)
+	AssocToRow := NewBindRow("AssocToRow")
+	AssocToRow.SetVisible(false)
+	diagramBindPanel.AddChild(AssocToRow)
+	AssocKind := inputs.NewComboBox("AssocKind", []string{})
+	AssocKind.SetComboVariant(inputs.ComboAutocomplete)
+	AssocKind.SetLabel("Kind field")
+	AssocKind.SetPlaceholder("Association")
+	diagramBindPanel.AddChild(AssocKind)
+	AssocKindRow := NewBindRow("AssocKindRow")
+	AssocKindRow.SetVisible(false)
+	diagramBindPanel.AddChild(AssocKindRow)
+	AssocLabel := inputs.NewComboBox("AssocLabel", []string{})
+	AssocLabel.SetComboVariant(inputs.ComboAutocomplete)
+	AssocLabel.SetLabel("Edge label")
+	AssocLabel.SetPlaceholder("None")
+	diagramBindPanel.AddChild(AssocLabel)
+	AssocLabelRow := NewBindRow("AssocLabelRow")
+	AssocLabelRow.SetVisible(false)
+	diagramBindPanel.AddChild(AssocLabelRow)
+	AssocsHint := inputs.NewLabel("AssocsHint", "")
+	AssocsHint.Typography = theme.UITextStyleCaption
+	AssocsHint.Wrap = true
+	diagramBindPanel.AddChild(AssocsHint)
+}

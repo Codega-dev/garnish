@@ -1,0 +1,258 @@
+[
+  {
+    "node": "page",
+    "widget": "Container",
+    "base": "purpleAdminHome",
+    "base_uid": 0
+  },
+  {
+    "node": "page-1",
+    "widget": "Label",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "regions[0].items.headings[0]",
+    "item_text": "Support overview"
+  },
+  {
+    "node": "page-2",
+    "widget": "TextInput",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "regions[0].items.fields[0]",
+    "item_text": "Search"
+  },
+  {
+    "node": "page-3",
+    "widget": "Button",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "nav.entries[0]",
+    "item_text": "Overview"
+  },
+  {
+    "node": "page-4",
+    "widget": "Button",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "nav.entries[1]",
+    "item_text": "Tickets"
+  },
+  {
+    "node": "page-5",
+    "widget": "Button",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "nav.entries[2]",
+    "item_text": "Customers"
+  },
+  {
+    "node": "page-6",
+    "widget": "Button",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "nav.entries[3]",
+    "item_text": "Reports"
+  },
+  {
+    "node": "page-7",
+    "widget": "Button",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "nav.entries[4]",
+    "item_text": "Settings"
+  },
+  {
+    "node": "page-8",
+    "widget": "Label",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "regions[1].items.headings[0]",
+    "item_text": "Open tickets"
+  },
+  {
+    "node": "page-9",
+    "widget": "Chart",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "regions[1].items.media.charts",
+    "item_text": "chart"
+  },
+  {
+    "node": "page-10",
+    "widget": "Label",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "regions[1].items.headings[1]",
+    "item_text": "Average response time"
+  },
+  {
+    "node": "page-11",
+    "widget": "Label",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "regions[1].items.headings[2]",
+    "item_text": "Customer satisfaction"
+  },
+  {
+    "node": "page-12",
+    "widget": "Button",
+    "base_uid": -1,
+    "inserted": true,
+    "item": "regions[1].items.actions[0]",
+    "item_text": "View all tickets"
+  },
+  {
+    "node": "page-13",
+    "widget": "Container",
+    "base": "proBanner",
+    "base_uid": 1
+  },
+  {
+    "node": "page-13-1",
+    "widget": "Container",
+    "base": "container3",
+    "base_uid": 2
+  },
+  {
+    "node": "page-13-1-1",
+    "widget": "Container",
+    "base": "container1",
+    "base_uid": 3
+  },
+  {
+    "node": "page-13-1-1-1",
+    "widget": "Label",
+    "base": "label1",
+    "base_uid": 4
+  },
+  {
+    "node": "page-13-1-2",
+    "widget": "Container",
+    "base": "container2",
+    "base_uid": 6
+  },
+  {
+    "node": "page-13-1-2-1",
+    "widget": "Label",
+    "base": "label2",
+    "base_uid": 7
+  },
+  {
+    "node": "page-13-1-2-2",
+    "widget": "Button",
+    "base": "bannerClose",
+    "base_uid": 8,
+    "item": "regions[0].items.actions[0]",
+    "item_text": "View all tickets"
+  },
+  {
+    "node": "page-14",
+    "widget": "Toolbar",
+    "base": "toolbar1",
+    "base_uid": 9
+  },
+  {
+    "node": "page-14-1",
+    "widget": "Label",
+    "base": "label3",
+    "base_uid": 10
+  },
+  {
+    "node": "page-14-2",
+    "widget": "Container",
+    "base": "container6",
+    "base_uid": 11
+  },
+  {
+    "node": "page-14-2-1",
+    "widget": "Container",
+    "base": "container5",
+    "base_uid": 16
+  },
+  {
+    "node": "page-14-2-1-1",
+    "widget": "Button",
+    "base": "button4",
+    "base_uid": 21
+  },
+  {
+    "node": "page-14-2-1-2",
+    "widget": "Button",
+    "base": "button5",
+    "base_uid": 22
+  },
+  {
+    "node": "page-15",
+    "widget": "Container",
+    "base": "container39",
+    "base_uid": 23
+  },
+  {
+    "node": "page-15-1",
+    "widget": "Container",
+    "base": "container38",
+    "base_uid": 34
+  },
+  {
+    "node": "page-15-1-1",
+    "widget": "Container",
+    "base": "container35",
+    "base_uid": 35
+  },
+  {
+    "node": "page-15-1-1-1",
+    "widget": "Container",
+    "base": "container34",
+    "base_uid": 99
+  },
+  {
+    "node": "page-15-1-1-1-1",
+    "widget": "Card",
+    "base": "card8",
+    "base_uid": 100
+  },
+  {
+    "node": "page-15-1-1-1-1-1",
+    "widget": "Label",
+    "base": "label31",
+    "base_uid": 101
+  },
+  {
+    "node": "page-15-1-1-1-1-2",
+    "widget": "Tree",
+    "base": "tree2",
+    "base_uid": 102,
+    "item": "regions[1].items.lists[0]",
+    "item_text": "ID, Subject, Customer, Status, Updated"
+  },
+  {
+    "node": "page-15-1-1-1-2",
+    "widget": "Card",
+    "base": "card9",
+    "base_uid": 103
+  },
+  {
+    "node": "page-15-1-1-1-2-1",
+    "widget": "Container",
+    "base": "container32",
+    "base_uid": 105
+  },
+  {
+    "node": "page-15-1-1-1-2-1-1",
+    "widget": "TextInput",
+    "base": "textInput2",
+    "base_uid": 106
+  },
+  {
+    "node": "page-15-1-1-1-2-1-2",
+    "widget": "Button",
+    "base": "add_task",
+    "base_uid": 107
+  },
+  {
+    "node": "page-15-1-1-1-2-2",
+    "widget": "SelectableList",
+    "base": "selectableList1",
+    "base_uid": 108
+  }
+]

@@ -1,0 +1,51 @@
+# scan-roots: which directories the conformance walk covers
+
+`TestConformance` runs every static rule over `DefaultConfig`
+(`conformance/config_default.go`): ten glimmer widget packages at Framework
+tier (`dialogs`, `dock`, `editors`, `files`, `graphs`, `inputs`, `menus`,
+`uml`, `datetime`, `charts`) and garnish code at Consumer tier. The garnish
+side is `widgets/`, `cards/`, `pages/` plus eight `app/` UI packages:
+
+- `app/omniblocks`, `app/pagedesign`, `app/discussion`,
+  `app/server/gqlsource`, `app/runsfeed`, `app/ticketchat`, `app/chatloop`,
+  `app/savedfilters` (`garnishAppUIPkgs`).
+
+These hold widget-building or widget-adapting UI code that lives under
+`app/` by layering. Every other `app/` package is designer plumbing or data
+and is named, with a reason, in `conformance/scan_complete_backlog.go`.
+
+## What the walk skips
+
+`walkFiles` (`conformance/scan.go`) is recursive: nested directories are
+covered, and **build tags do not matter** — every non-skipped `.go` file is
+parsed whatever its build tags, including `shots`-tagged files and
+`*_generated.go` output. Only three populations are skipped: `testdata/`
+directories, `_test.go` files, and review-mutant files (`*_mut.go`,
+`*_mut_<op>.go` — temporary defect carriers, never shipped).
+
+The hand-compose rule additionally ignores `*.glimmer.go` files (the
+sanctioned home for composition), `*_shot.go` scaffolding, and
+`widgets/canvas.go` (the designer canvas, the legitimate compositor).
+
+## The completeness test
+
+Widening the roots only helps if a new package that builds widgets cannot
+escape the scan. `TestEveryWidgetBuilderIsScanned`
+(`conformance/scan_complete_test.go`) walks the garnish repo root, skipping
+`.git`, `testdata`, `docs`, `cmd`, `conformance`, `design-bundle`,
+`research_notes`, `reports`, `web`, colon-named directories, and every
+directory under a `DefaultConfig` root, and parses each remaining non-test
+`.go` file. A file builds widgets when it contains a call
+`<pkg>.New<Upper>...(` whose qualifier resolves (via the file's imports, or
+the widget package's own base name, which covers the binding emitters whose
+generated code carries the import) to a glimmer widget package, or any
+`.AddChild(` site.
+
+Each such file must be listed in `unscannedWidgetBuilders`
+(`conformance/scan_complete_backlog.go`) with a one-line reason, else the
+test fails naming the file. A listed file that no longer builds widgets, or
+is gone, fails shrink-only ("remove it"). The extracted pure function
+`widgetBuilders(root, skip)` has fixture tests: a constructor call is found,
+`AddChild` alone is found, a composite literal without a constructor
+(`inputs.Row{...}`) is not, and `_test.go` and `testdata/` files are never
+reported.

@@ -1,0 +1,318 @@
+package gqlsource
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"sync"
+
+	"github.com/ricochet2200/glimmer/core"
+)
+
+// RecordConfig configures a RecordSource. Endpoint and Query are required.
+// Query is the list query field on the GraphQL Query type (e.g. "tickets");
+// the single-row field is derived as "<Query>ByID", the engine's by-id shape.
+type RecordConfig struct {
+	Endpoint string
+	APIKey   string
+	Query    string   // list query field, e.g. "tickets"
+	Fields   []string // column paths to select; "id" is always included
+	HTTP     *http.Client
+}
+
+// RecordSource fetches one row of a table by id and exposes its column values —
+// the data context a record-bound container and its field widgets read. It is
+// the single-entity counterpart to Source: where Source answers "the rows
+// matching this filter", RecordSource answers "this one row, by id". Fetches
+// run on a background goroutine and land on Poll (the UI goroutine), matching
+// the rest of gqlsource; Changes fires after each successful load so bound
+// fields refresh.
+//
+// **invariant:** Row returns the most recently fetched row for the current id,
+// or nil before the first successful fetch and after SetID("") clears it.
+// **invariant:** ID is the id last passed to SetID — the id a write-back
+// Update targets — regardless of whether a fetch has completed.
+type RecordSource struct {
+	endpoint string
+	apiKey   string
+	apiKeyFn func() string
+	query    string
+	fields   []string
+	http     *http.Client
+
+	mu          sync.Mutex
+	id          string
+	row         map[string]any
+	pending     []recordResult
+	pendingOpts []func()
+	watched     []*TransitionOptions
+	changes     core.Publisher[struct{}]
+}
+
+// recordResult is one queued fetch outcome awaiting Poll. A zero value (empty
+// id, nil row, nil err, nil done) is the "record cleared" signal SetID("")
+// queues.
+//
+// id is the record the outcome is FOR, not necessarily the one the source is on
+// now: fetches run concurrently and land in completion order, so a slow answer
+// for a row the user has already moved off can arrive last. Poll compares.
+type recordResult struct {
+	id   string
+	row  map[string]any
+	err  error
+	done func(error)
+}
+
+// NewRecord builds a RecordSource from cfg. HTTP falls back to a 30s client.
+func NewRecord(cfg RecordConfig) *RecordSource {
+	httpc := cfg.HTTP
+	if httpc == nil {
+		httpc = &http.Client{Timeout: defaultTimeout}
+	}
+	return &RecordSource{
+		endpoint: cfg.Endpoint,
+		apiKey:   cfg.APIKey,
+		query:    cfg.Query,
+		fields:   append([]string(nil), cfg.Fields...),
+		http:     httpc,
+	}
+}
+
+// SetAPIKeyFn installs a per-request key resolver (auth refresh), mirroring
+// Source.SetAPIKeyFn.
+func (s *RecordSource) SetAPIKeyFn(fn func() string) { s.apiKeyFn = fn }
+
+func (s *RecordSource) resolveKey() string {
+	if s.apiKeyFn != nil {
+		return s.apiKeyFn()
+	}
+	return s.apiKey
+}
+
+// Changes publishes after each successful fetch (and on clear) so a bound
+// container re-applies the record to its fields.
+func (s *RecordSource) Changes() *core.Publisher[struct{}] { return &s.changes }
+
+// ID returns the id the source is currently pointed at (the write-back target).
+func (s *RecordSource) ID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.id
+}
+
+// SetID points the source at a record id and fetches it. An empty id clears the
+// current row — the container is then in create / no-record mode — and queues a
+// change so bound fields blank out. A no-op when id is unchanged.
+func (s *RecordSource) SetID(id string) {
+	s.mu.Lock()
+	if id == s.id {
+		s.mu.Unlock()
+		return
+	}
+	s.id = id
+	if id == "" {
+		s.row = nil
+		s.pending = append(s.pending, recordResult{})
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	s.Fetch(nil)
+}
+
+// Row returns a copy of the current record's fields, or nil before the first
+// successful fetch.
+func (s *RecordSource) Row() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.row == nil {
+		return nil
+	}
+	out := make(map[string]any, len(s.row))
+	for k, v := range s.row {
+		out[k] = v
+	}
+	return out
+}
+
+// Reload re-fetches the current id — used after a write to pick up server-
+// computed fields (a done-state rollup, a resolved_at timestamp).
+func (s *RecordSource) Reload() { s.Fetch(nil) }
+
+// Fetch asynchronously loads the current id; done (optional) fires on Poll with
+// the fetch error (nil on success). A no-op — done invoked immediately — when
+// no id is set.
+func (s *RecordSource) Fetch(done func(error)) {
+	s.mu.Lock()
+	id := s.id
+	key := s.resolveKey()
+	query := buildRecordQuery(s.query, s.fields)
+	s.mu.Unlock()
+	if id == "" {
+		if done != nil {
+			done(nil)
+		}
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
+		defer cancel()
+		row, err := fetchRecord(ctx, s.http, s.endpoint, key, query, s.query, id)
+		s.mu.Lock()
+		s.pending = append(s.pending, recordResult{id: id, row: row, err: err, done: done})
+		s.mu.Unlock()
+	}()
+}
+
+// Poll drains fetch results on the UI goroutine: updates the row, fires
+// Changes, and invokes done callbacks. Call it from the bound container's
+// Update, as Tree does for its Source.
+//
+// An outcome for an id the source has since moved off is discarded rather than
+// applied. Selecting rows faster than the server answers otherwise leaves the
+// form on whichever response happened to land last — which is usually the row
+// BEFORE the one selected, and reads as an off-by-one in the master widget
+// rather than as a race down here. done still fires: the caller asked about a
+// specific fetch and is owed its outcome either way.
+func (s *RecordSource) Poll() {
+	s.mu.Lock()
+	pending := s.pending
+	s.pending = nil
+	opts := s.pendingOpts
+	s.pendingOpts = nil
+	watched := s.watched
+	current := s.id
+	s.mu.Unlock()
+	// A transitions cache answers per current-state id, so its first answer for
+	// a row always arrives after that row did. Draining it here folds it into
+	// the same "re-apply the row" step the option lists use — the scope has one
+	// pump, and everything asynchronous it depends on lands through this.
+	for _, t := range watched {
+		if t.Drain() {
+			opts = append(opts, func() {})
+		}
+	}
+	// Options first, then the row: a field that picks its value out of an
+	// option list can only resolve it once the list is there.
+	for _, fn := range opts {
+		fn()
+	}
+	if len(opts) > 0 {
+		// Re-apply the current row against the options that just arrived. A
+		// combo's SetValue resolves against the list it holds AT THE TIME, and
+		// the row almost always lands first — so without this the field keeps
+		// the empty selection it made when the list was still empty.
+		s.changes.Publish(struct{}{})
+	}
+	for _, r := range pending {
+		if r.err != nil {
+			// A failed fetch used to vanish here, leaving a form that simply
+			// never filled in and no way to tell a broken query from a row the
+			// person hasn't picked yet. The list Source logs its fetches; so
+			// does this one.
+			log.Printf("gqlsource: fetch %sByID %s: %v", s.query, r.id, r.err)
+		}
+		if r.err == nil && r.id == current {
+			s.mu.Lock()
+			s.row = r.row
+			s.mu.Unlock()
+			s.changes.Publish(struct{}{})
+		}
+		if r.done != nil {
+			r.done(r.err)
+		}
+	}
+}
+
+// LoadOptions fetches an option list for one of the record's foreign-key fields
+// and hands it to apply on the next Poll — the UI goroutine — then republishes
+// Changes so the row re-applies against the list that just arrived.
+//
+// It rides on the record source rather than standing alone because the scope
+// already has exactly one pump (the container's OnUpdate calls Poll), and a
+// second async producer with its own delivery would need a second one. A field
+// bound to an FK column holds an id; without the list it can only ever render
+// that id, or nothing.
+//
+// Best-effort: a failed fetch leaves the field with no options, which is the
+// state it was already in. There is nothing useful to do with the error here —
+// the field still shows whatever the row gave it.
+func (s *RecordSource) LoadOptions(q ValueQuery, apply func([]Option)) {
+	if apply == nil || q.Table == "" {
+		return
+	}
+	if q.Limit <= 0 {
+		q.Limit = optionListCap
+	}
+	key := s.resolveKey()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
+		defer cancel()
+		opts, err := FetchValues(ctx, s.http, s.endpoint, key, q)
+		if err != nil {
+			return
+		}
+		s.mu.Lock()
+		s.pendingOpts = append(s.pendingOpts, func() { apply(opts) })
+		s.mu.Unlock()
+	}()
+}
+
+// WatchTransitions folds a per-row transition cache into this source's pump.
+// When the cache reports new results, Poll republishes Changes so the record's
+// Apply re-runs and the field picks up the moves that just landed.
+//
+// TransitionOptions.For is deliberately non-blocking — a miss starts a fetch and
+// returns nil — so a field asking it during Apply gets nothing the first time
+// and must be asked again. In a Tree the host does that by invalidating cells;
+// a record scope has no cells, so it re-applies the whole row instead.
+func (s *RecordSource) WatchTransitions(t *TransitionOptions) {
+	if t == nil {
+		return
+	}
+	s.mu.Lock()
+	s.watched = append(s.watched, t)
+	s.mu.Unlock()
+}
+
+// ConstLabel adapts a fixed string to ComboBox.RenderValue, which paints the
+// trigger regardless of what is selected. It is how a transition picker shows
+// the state a row IS IN while offering only the states it can move to — the
+// current state is never one of its own legal transitions, so there is nothing
+// selected to render.
+func ConstLabel(s string) func([]int) string {
+	return func([]int) string { return s }
+}
+
+// buildRecordQuery assembles the single-row query in the engine's by-id shape:
+// <query>ByID(id: $id) { id …fields }. id is always selected (buildSelection
+// prepends it), since it is the record's key.
+func buildRecordQuery(queryField string, fields []string) string {
+	return fmt.Sprintf("query($id: ID!) { %sByID(id: $id) { %s } }",
+		queryField, buildSelection(fields))
+}
+
+// fetchRecord runs the by-id query and returns the row's fields. A nil row (no
+// error) means the id resolved to null — the record does not exist.
+func fetchRecord(ctx context.Context, client *http.Client, endpoint, apiKey, queryText, queryField, id string) (map[string]any, error) {
+	data, err := doGraphQL(ctx, client, endpoint, apiKey, queryText, map[string]any{"id": id})
+	if err != nil {
+		return nil, err
+	}
+	var byField map[string]json.RawMessage
+	if err := json.Unmarshal(data, &byField); err != nil {
+		return nil, fmt.Errorf("gqlsource: decoding response data: %w", err)
+	}
+	field := queryField + "ByID"
+	raw, ok := byField[field]
+	if !ok {
+		return nil, fmt.Errorf("gqlsource: response has no %q field", field)
+	}
+	var row map[string]any
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return nil, fmt.Errorf("gqlsource: decoding %s: %w", field, err)
+	}
+	return row, nil
+}

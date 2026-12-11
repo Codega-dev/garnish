@@ -1,0 +1,312 @@
+//go:build shots
+
+package main
+
+import (
+	"log"
+	"strings"
+
+	garnishcards "example.com/garnish/cards"
+	"example.com/garnish/pages"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
+// shotTable returns every widget shot the tool can render. Hoisted from
+// main so tests can enumerate the table: each committed PNG needs a producer
+// and no two entries may claim one name.
+func shotTable() []shot {
+	shots := []shot{
+		{name: "garnish-palette-item", w: 240, h: 60, make: buildPaletteItem},
+		{name: "garnish-palette", w: 280, h: 480, make: buildPalette},
+		{name: "garnish-palette-accordion", w: 260, h: 340, make: func() core.Widget {
+			grp := pages.BuildPaletteGroup("Inputs", []pages.PaletteEntry{
+				{Type: "Button", Label: "Button"},
+				{Type: "Checkbox", Label: "Checkbox"},
+				{Type: "ButtonGroup", Label: "ButtonGroup"},
+				{Type: "TextInput", Label: "TextInput"},
+			}, nil)
+			if acc, ok := grp.(*inputs.Accordion); ok {
+				acc.SetExpanded(true)
+			}
+			return grp
+		}},
+		{name: "garnish-inspector", w: 320, h: 800, make: buildInspector},
+		{name: "garnish-inspector-conditions", w: 360, h: 900, make: garnishcards.InspectorConditionsShot},
+		{name: "garnish-inspector-descendants", w: 360, h: 1700, make: garnishcards.InspectorDescendantsShot},
+		{name: "garnish-plugin-config", w: 1000, h: 900, make: garnishcards.PluginConfigShot},
+		{name: "garnish-color-ramps", w: 1000, h: 700, make: pages.ColorRampShot},
+		{name: "garnish-review-popover", w: 380, h: 260, make: pages.ReviewPopoverShot},
+		{name: "garnish-review-question", w: 380, h: 220, make: pages.ReviewQuestionShot},
+		{name: "garnish-review-popover-before", w: 380, h: 260, make: pages.ReviewPopoverBeforeShot},
+		{name: "garnish-review-panel", w: 900, h: 700, make: pages.ReviewPanelShot},
+		{name: "garnish-review-panel-text", w: 900, h: 700, make: pages.ReviewPanelTextShot},
+		{name: "garnish-sankey", w: 760, h: 560, make: pages.SankeyChartShot},
+		{name: "garnish-sankey-small", w: 760, h: 420, make: pages.SankeyChartShotSmall},
+		{name: "garnish-sankey-live", w: 760, h: 560, make: pages.SankeyLiveShot},
+		{name: "garnish-sankey-quiet", w: 760, h: 560, make: pages.SankeyQuietShot},
+		{name: "garnish-review-strata", w: 980, h: 560, make: pages.ReviewStrataShot},
+		{name: "garnish-typography-ui-cards", w: 1000, h: 1500, make: pages.TypographyUICardsShot},
+		{name: "garnish-typography-editor-cards", w: 1000, h: 2000, make: pages.TypographyEditorCardsShot},
+		{name: "garnish-fontcard", w: 320, h: 560, make: func() core.Widget {
+			c := garnishcards.NewFontCard()
+			c.SetRoleName("Body")
+			if s := c.SampleTop(); s != nil {
+				s.SetText("The main content of dialogs and side panels, sized for comfortable reading.")
+			}
+			c.SetSizeBadge(0.94)
+			return c
+		}},
+		{name: "garnish-fontcard-button", w: 320, h: 420, make: func() core.Widget {
+			c := garnishcards.NewFontCard()
+			c.SetRoleName("Button")
+			c.SetArchetype(garnishcards.FontArchetypeButton)
+			if s := c.SampleTop(); s != nil {
+				s.SetText("Button and action labels — short, emphasized calls to action.")
+			}
+			c.SetSizeBadge(0.88)
+			return c
+		}},
+		{name: "garnish-fontcard-tooltip", w: 320, h: 420, make: func() core.Widget {
+			c := garnishcards.NewFontCard()
+			c.SetRoleName("Caption")
+			c.SetArchetype(garnishcards.FontArchetypeTooltip)
+			if s := c.SampleTop(); s != nil {
+				s.SetText("Helper text, timestamps, and small secondary info. Previews as a tooltip.")
+			}
+			c.SetSizeBadge(0.69)
+			return c
+		}},
+		{name: "garnish-fontcard-overline", w: 320, h: 420, make: func() core.Widget {
+			c := garnishcards.NewFontCard()
+			c.SetRoleName("Overline")
+			c.SetArchetype(garnishcards.FontArchetypeOverline)
+			if s := c.SampleTop(); s != nil {
+				s.SetText("A tiny uppercase label that sits above a block of content.")
+			}
+			c.SetSizeBadge(0.62)
+			return c
+		}},
+		{name: "garnish-fontcard-placeholder", w: 320, h: 420, make: func() core.Widget {
+			c := garnishcards.NewFontCard()
+			c.SetRoleName("Placeholder")
+			c.SetArchetype(garnishcards.FontArchetypePlaceholder)
+			if s := c.SampleTop(); s != nil {
+				s.SetText("The muted prompt text shown inside an empty input.")
+			}
+			c.SetSizeBadge(0.94)
+			return c
+		}},
+		{name: "garnish-fontcard-variant-tooltip", w: 320, h: 420, make: func() core.Widget {
+			// Proves the catalog variant path end-to-end: the archetype is applied
+			// declaratively (not via SetArchetype), reshaping the card the same way.
+			c := garnishcards.NewFontCard()
+			c.SetRoleName("Caption")
+			if err := glimcat.ApplyVariant(c, "FontCard", "Tooltip"); err != nil {
+				log.Printf("ApplyVariant: %v", err)
+			}
+			if s := c.SampleTop(); s != nil {
+				s.SetText("Applied via catalog.ApplyVariant(card, \"FontCard\", \"Tooltip\").")
+			}
+			c.SetSizeBadge(0.69)
+			return c
+		}},
+		{name: "garnish-fontcard-code", w: 320, h: 520, make: func() core.Widget {
+			// The Code role previews through a read-only editor showing one inline
+			// span and one fenced block, both painted from the Code role.
+			c := garnishcards.NewFontCard()
+			c.SetRoleName("Code")
+			if err := glimcat.ApplyVariant(c, "FontCard", "Code"); err != nil {
+				log.Printf("ApplyVariant: %v", err)
+			}
+			if s := c.SampleTop(); s != nil {
+				s.SetText("Use for code, inline and in blocks.")
+			}
+			c.SetSizeBadge(0.88)
+			return c
+		}},
+		{name: "garnish-uml-card-table", w: 320, h: 280, make: buildUMLTableCard},
+		{name: "garnish-uml-card-file", w: 280, h: 160, make: buildUMLFileCard},
+		{name: "garnish-confirm-dialog", w: 360, h: 200, make: buildConfirmBody},
+		{name: "garnish-board", w: 1400, h: 900, make: pages.BoardShot},
+		{name: "garnish-board-drag", w: 1400, h: 900, make: pages.BoardDragShot},
+		{name: "garnish-board-dark", w: 1400, h: 900, make: pages.BoardShot, dark: true},
+		{name: "garnish-configure-board", w: 960, h: 900, make: pages.ConfigureBoardShot},
+		{name: "garnish-configure-board-cards", w: 960, h: 900, make: pages.ConfigureBoardShotCards},
+		{name: "garnish-configure-board-moves", w: 960, h: 900, make: pages.ConfigureBoardShotMoves},
+		{name: "garnish-configure-graph", w: 960, h: 900, make: pages.ConfigureGraphShot},
+		{name: "garnish-configure-graph-widget", w: 960, h: 900, make: pages.ConfigureGraphShotWidget},
+		{name: "garnish-configure-graph-edges", w: 960, h: 900, make: pages.ConfigureGraphShotEdges},
+		{name: "garnish-configure-uml", w: 960, h: 900, make: pages.ConfigureUmlShot},
+		{name: "garnish-configure-uml-classes", w: 960, h: 900, make: pages.ConfigureUmlShotClasses},
+		{name: "garnish-configure-uml-associations", w: 960, h: 900, make: pages.ConfigureUmlShotAssociations},
+		{name: "garnish-configure-condition", w: 960, h: 900, make: pages.ConfigureConditionShot},
+		{name: "garnish-configure-condition-fields", w: 960, h: 900, make: pages.ConfigureConditionShotFields},
+		{name: "garnish-configure-data", w: 960, h: 900, make: pages.ConfigureDataShot},
+		{name: "garnish-configure-data-columns", w: 960, h: 900, make: pages.ConfigureDataShotColumns},
+		{name: "garnish-configure-data-func-columns", w: 960, h: 900, make: pages.ConfigureDataShotFunctionColumns},
+		{name: "garnish-configure-data-func-columns-drop", w: 960, h: 900, make: pages.ConfigureDataShotFunctionColumnsDropHover},
+		// The drag-ghost shot reuses the Columns fixture through the
+		// ConfigureDataColumnsTree seam (the generated Tree8 id is not
+		// stable): row 1 is a used field inside the included run, and the
+		// fixture's four authored columns keep RowReorderFlat on (RowReorderOff
+		// only covers the empty/single-column states), so RowDragGhost paints.
+		{name: "garnish-configure-data-drag-ghost", w: 960, h: 900, make: pages.ConfigureDataShotColumns, overlay: drawRowDragGhost(pages.ConfigureDataColumnsTree, 1)},
+		{name: "garnish-configure-data-behavior", w: 960, h: 900, make: pages.ConfigureDataShotBehavior},
+		{name: "garnish-configure-data-filter", w: 960, h: 900, make: pages.ConfigureDataShotFilter},
+		{name: "garnish-configure-container-data", w: 960, h: 900, make: pages.ConfigureContainerDataShot},
+		{name: "garnish-configure-container-widget", w: 960, h: 900, make: pages.ConfigureContainerDataShotWidget},
+		{name: "garnish-data-source-picker", w: 960, h: 700, make: pages.DataSourcePickerShot},
+		{name: "garnish-configure-series", w: 960, h: 900, make: pages.ConfigureSeriesShot},
+		{name: "garnish-configure-series-window", w: 960, h: 900, make: pages.ConfigureSeriesShotWindow},
+		{name: "garnish-configure-series-filter", w: 960, h: 900, make: pages.ConfigureSeriesShotFilter},
+		{name: "garnish-configure-series-plot", w: 960, h: 900, make: pages.ConfigureSeriesShotPlot},
+		{name: "garnish-funnel", w: 760, h: 700, make: pages.FunnelChartShot},
+		{name: "garnish-funnel-small", w: 760, h: 420, make: pages.FunnelChartShotSmall},
+		{name: "garnish-goal-rule", w: 760, h: 420, make: pages.GoalRuleShot},
+		{name: "garnish-column-display-popover", w: 460, h: 380, make: pages.ColumnDisplayFormShot},
+		{name: "garnish-column-display-icon-popover", w: 460, h: 600, make: pages.ColumnDisplayFormIconShot},
+		{name: "garnish-column-display-status-chip-popover", w: 460, h: 760, make: pages.ColumnDisplayFormStatusChipShot},
+		{name: "garnish-column-display-suggest-popover", w: 460, h: 700, make: pages.ColumnDisplayFormSuggestShot},
+		{name: "garnish-column-display-parts-popover", w: 460, h: 700, make: pages.ColumnDisplayFormPartsShot},
+		{name: "garnish-configure-data-row-behavior", w: 820, h: 460, make: pages.ConfigureDataRowBehaviorShot},
+		{name: "garnish-handler-picker", w: 560, h: 520, make: garnishcards.HandlerPickerShot, overlay: drawOpenDropdown},
+		{name: "garnish-bugs-table", w: 1040, h: 220, make: pages.BugsTableShot},
+		{name: "garnish-bugs-table-narrow", w: 330, h: 200, make: pages.BugsTableEmptyShot},
+		{name: "garnish-workflow", w: 960, h: 700, make: pages.WorkflowShot},
+		{name: "garnish-workflow-groups", w: 960, h: 700, make: pages.WorkflowGroupsShot},
+		{name: "garnish-workflow-state-panel", w: 420, h: 760, make: garnishcards.WorkflowStatePanelShot},
+		{name: "garnish-ticket-runs-panel", w: 900, h: 200, make: garnishcards.TicketRunsPanelShot},
+		{name: "garnish-tickets-detail", w: 1400, h: 2000, make: pages.TicketsDetailShot},
+		{name: "garnish-tree-strata", w: 900, h: 340, make: pages.TreeStrataShot},
+		{name: "garnish-variants", w: 440, h: 760, make: func() core.Widget { return garnishcards.NewVariants() }},
+		{name: "garnish-variants-editable", w: 440, h: 760, make: garnishcards.NewVariantsEditableShot},
+		{name: "garnish-variants-descendants", w: 560, h: 900, make: garnishcards.NewVariantsDescendantsShot},
+
+		// ── Resize variants ─────────────────────────────────────────────
+		// Each pane in the designer is user-resizable via splitters, so we
+		// snapshot the narrow / medium / wide states to catch layouts that
+		// collapse, overflow, or fail to grow.
+		{name: "garnish-palette-narrow", w: 180, h: 480, make: buildPalette},
+		{name: "garnish-palette-wide", w: 380, h: 480, make: buildPalette},
+		{name: "garnish-palette-tight", w: 130, h: 480, make: buildPalette},
+		{name: "garnish-inspector-narrow", w: 220, h: 600, make: buildInspector},
+		{name: "garnish-inspector-wide", w: 440, h: 600, make: buildInspector},
+		{name: "garnish-inspector-tight", w: 170, h: 600, make: buildInspector},
+		{name: "garnish-uml-card-narrow", w: 220, h: 280, make: buildUMLTableCard},
+		{name: "garnish-uml-card-wide", w: 480, h: 280, make: buildUMLTableCard},
+		{name: "garnish-file-explorer", w: 240, h: 240, make: buildFileExplorer},
+		{name: "garnish-file-dialog", w: 900, h: 700, make: buildFileDialog},
+		{name: "garnish-palette-long-names", w: 200, h: 220, make: func() core.Widget {
+			grp := pages.BuildPaletteGroup("Containers", []pages.PaletteEntry{
+				{Type: "ButtonGroup", Label: "ButtonGroupSegmentedLongName"},
+				{Type: "AccordionGroup", Label: "AccordionGroup"},
+			}, nil)
+			if acc, ok := grp.(*inputs.Accordion); ok {
+				acc.SetExpanded(true)
+			}
+			return grp
+		}},
+
+		// ── DnD scenes ────────────────────────────────────────────────────
+		// Each scene stages a populated Canvas and primes a fake drag-over
+		// at a fixed cursor position so the inline preview lands in a
+		// deterministic place. Use these to iterate on the drag visual
+		// without driving the live designer by hand.
+		//
+		// Vertical (the canvas default):
+		{name: "garnish-hidden-alert", w: 540, h: 220, make: buildHiddenAlertScene},
+		{name: "garnish-hspacer-in-row", w: 600, h: 120, make: buildHSpacerInRowScene},
+		{name: "garnish-dnd-alert-between-inputs", w: 540, h: 200, make: buildDndAlertBetweenInputs},
+		{name: "garnish-dnd-alert-after-inputs", w: 540, h: 200, make: buildDndAlertAfterInputs},
+		{name: "garnish-dnd-button-empty", w: 540, h: 200, make: buildDndButtonOverEmpty},
+		// Horizontal — sized roomier so widgets render at full natural width
+		// without their content butting up against the next neighbour:
+		{name: "garnish-dnd-horizontal-number-between-buttons", w: 660, h: 140, make: buildDndHorizontalNumberBetweenButtons},
+		{name: "garnish-dnd-horizontal-card-after-row", w: 720, h: 160, make: buildDndHorizontalCardAfterRow},
+		// Wrap (wrap) — textinput-between is roomy enough to show the
+		// preview inline; button-wrap is narrow on purpose so the third
+		// widget forces a wrap to row 2; many-wrap exercises a multi-
+		// row wrap with eight existing widgets plus a preview:
+		{name: "garnish-dnd-wrap-textinput-between", w: 600, h: 220, make: buildDndWrapTextInputBetween},
+		{name: "garnish-dnd-wrap-button-wrap", w: 360, h: 220, make: buildDndWrapButtonWrap},
+		{name: "garnish-dnd-wrap-many-wrap", w: 520, h: 260, make: buildDndWrapManyWrap},
+		// Spacers — both as existing siblings and as the dropped preview.
+		// Both VSpacer-as-preview and HSpacer-as-preview now paint a
+		// visible dashed-border placeholder thanks to the dragGhost
+		// skipping the solid drop-target ring when the preview is a
+		// Spacer (the ring previously hid the dashed pattern at the
+		// rect edges):
+		{name: "garnish-dnd-horizontal-drop-around-hspacer", w: 660, h: 140, make: buildDndHorizontalDropAroundHSpacer},
+		{name: "garnish-dnd-vertical-spacer-as-preview", w: 540, h: 240, make: buildDndVerticalSpacerAsPreview},
+		{name: "garnish-dnd-horizontal-hspacer-as-preview", w: 660, h: 140, make: buildDndHorizontalHSpacerAsPreview},
+		// Nested-container scenes — drop above-vs-into a row that
+		// itself sits inside an outer Vertical container. Demonstrates
+		// the edge-escape rule in Canvas.escalateForEdgeDrop:
+		{name: "garnish-dnd-alert-above-nested-row", w: 720, h: 200, make: buildDndAlertAboveNestedRow},
+		{name: "garnish-dnd-alert-into-nested-row", w: 720, h: 200, make: buildDndAlertIntoNestedRow},
+		{name: "garnish-dnd-alert-above-fileexplorer", w: 540, h: 360, make: buildDndAlertAboveFileExplorer},
+		{name: "garnish-dnd-alert-above-splitter-page", w: 720, h: 320, make: buildDndAlertAboveSplitterPage},
+		{name: "garnish-dnd-stepper-into-container", w: 620, h: 220, make: buildDndStepperIntoContainer},
+		{name: "garnish-dnd-into-stepper-step", w: 620, h: 260, make: buildDndButtonIntoStepperStep},
+		{name: "garnish-dnd-stepper-into-dialog", w: 620, h: 380, make: buildDndStepperIntoDialog},
+		// Cursor-following ghost — the rendered widget trails under
+		// the user's hand whenever the cursor leaves a container that
+		// would paint an inline preview. Swap with the inline preview
+		// is governed by DragEvent.PreviewPainted.
+		{name: "garnish-dnd-cursor-ghost-over-empty", w: 540, h: 280, make: buildDndCursorGhostOverEmptyCanvas},
+		// Canvas-MOVE commit (not a palette preview): drag an existing sibling
+		// container B up into container A and render the AFTER-commit state.
+		// B must end nested inside A. Exercises the full DragController + mouse
+		// capture + drop path the preview scenes skip.
+		{name: "garnish-dnd-move-container-into-container", w: 540, h: 320, make: buildDndMoveContainerIntoContainer},
+		// Mid-drag preview of a node-move: the moved widget renders at the drop
+		// slot (dashed border), with no stale selection ring at the source.
+		{name: "garnish-dnd-move-label-preview", w: 540, h: 260, make: buildDndMoveLabelPreview},
+		// ── Connect tab (SignalConnector) ────────────────────────────────
+		// Inline arg inputs render inside the method-call signature; each
+		// state stages a different param-type combination.
+		{name: "garnish-connect-empty", w: 460, h: 160, make: buildConnect("empty")},
+		{name: "garnish-connect-noargs", w: 460, h: 200, make: buildConnect("noargs")},
+		{name: "garnish-connect-color", w: 460, h: 200, make: buildConnect("color")},
+		{name: "garnish-connect-int", w: 460, h: 200, make: buildConnect("int")},
+		{name: "garnish-connect-twoargs", w: 460, h: 200, make: buildConnect("twoargs")},
+		{name: "garnish-connect-mixed", w: 460, h: 320, make: buildConnect("mixed")},
+		{name: "garnish-connect-mixed-hover", w: 460, h: 320, make: buildConnect("mixed-hover")},
+		{name: "garnish-connect-multisig", w: 460, h: 320, make: buildConnect("multisig")},
+		// 2-arg handler cases: signal payload threaded into one of two
+		// slots, plus the all-constant case for comparison.
+		{name: "garnish-connect-2arg-int-into-int-bool", w: 540, h: 220, make: buildConnect("2arg-int-into-int-bool")},
+		{name: "garnish-connect-2arg-pick-slot0", w: 540, h: 220, make: buildConnect("2arg-pick-slot0")},
+		{name: "garnish-connect-2arg-pick-slot1", w: 540, h: 220, make: buildConnect("2arg-pick-slot1")},
+		{name: "garnish-connect-2arg-allconst", w: 540, h: 220, make: buildConnect("2arg-allconst")},
+		// 2-payload signal cases: a DataGrid.CellEdited(row int, col int)
+		// signal routes each payload into a different method slot.
+		{name: "garnish-connect-2sig-into-3arg", w: 620, h: 220, make: buildConnect("2sig-into-3arg")},
+		{name: "garnish-connect-2sig-swapped", w: 620, h: 220, make: buildConnect("2sig-swapped")},
+
+		// ── Grid layout ───────────────────────────────────────────────────
+		// GridLayout fills cells row-major across `cols` columns. The canvas's
+		// computeDropIndex treats Grid as vertical, so the drop slot follows
+		// the cursor's Y only — its X (which column) is ignored. These scenes
+		// capture each combination and the X-ignored limitation (a drop can
+		// hit a row start or append, but not an interior column within a row).
+		{name: "garnish-dnd-grid-into-empty", w: 660, h: 200, make: buildDndGridIntoEmpty},
+		{name: "garnish-dnd-grid-row-start", w: 660, h: 200, make: buildDndGridDropAtRowStart},
+		{name: "garnish-dnd-grid-append", w: 660, h: 200, make: buildDndGridAppend},
+		{name: "garnish-dnd-grid-second-row", w: 520, h: 240, make: buildDndGridSecondRow},
+		{name: "garnish-dnd-grid-into-column", w: 660, h: 200, make: buildDndGridIntoColumn},
+	}
+
+	// Route the drag-and-drop scenes into the DnD wiki section's asset folder
+	// (relative to outDir=docs/shots) so the wiki copy is the single source of
+	// truth and kbupload pushes them — same idea as cmd/dnd-region-shots.
+	const dndAssetsRel = "../kb/designer/drag-and-drop/index.assets"
+	for i := range shots {
+		if strings.HasPrefix(shots[i].name, "garnish-dnd-") {
+			shots[i].dir = dndAssetsRel
+		}
+	}
+	return shots
+}

@@ -1,0 +1,217 @@
+[
+  {
+    "node": "page-1-1-1-1",
+    "text": "Store Location: Lincoln- 344, Illinois, Chicago, USA",
+    "base_node": "label1"
+  },
+  {
+    "node": "page-1-1-1-2-2",
+    "text": "Sign in / Sign up",
+    "base_node": "label2"
+  },
+  {
+    "node": "page-1-2-2-3",
+    "text": "Search",
+    "base_node": "button1"
+  },
+  {
+    "node": "page-1-2-3-2-1-1",
+    "text": "Shopping cart",
+    "base_node": "label5"
+  },
+  {
+    "node": "page-1-2-3-2-1-2",
+    "text": "$57.00",
+    "base_node": "label6"
+  },
+  {
+    "node": "page-1-3-1-1-1",
+    "text": "Blog Blog List Single Blog",
+    "base_node": "label10"
+  },
+  {
+    "node": "page-1-3-1-1-2",
+    "text": "About Us",
+    "base_node": "label11"
+  },
+  {
+    "node": "page-1-3-1-1-3",
+    "text": "Contact Us",
+    "base_node": "label12"
+  },
+  {
+    "node": "page-2-2-1-2",
+    "text": "\u003e",
+    "base_node": "label14"
+  },
+  {
+    "node": "page-2-2-2-1",
+    "text": "Account",
+    "base_node": "label16"
+  },
+  {
+    "node": "page-2-2-2-2",
+    "text": "\u003e",
+    "base_node": "label15"
+  },
+  {
+    "node": "page-2-2-3",
+    "text": "Order History",
+    "base_node": "link2"
+  },
+  {
+    "node": "page-3-1-3",
+    "text": "Navigation",
+    "base_node": "label17"
+  },
+  {
+    "node": "page-3-1-4-1",
+    "text": "Dashboard",
+    "base_node": "button3"
+  },
+  {
+    "node": "page-3-1-5-1",
+    "text": "Order History",
+    "base_node": "button4"
+  },
+  {
+    "node": "page-3-1-6-1",
+    "text": "Wishlist",
+    "base_node": "button5"
+  },
+  {
+    "node": "page-3-1-7-1",
+    "text": "Shopping Cart",
+    "base_node": "button6"
+  },
+  {
+    "node": "page-3-1-9-1",
+    "text": "Log out",
+    "base_node": "button8"
+  },
+  {
+    "node": "page-3-2-1",
+    "text": "Order History",
+    "base_node": "label18"
+  },
+  {
+    "node": "page-3-2-8-1",
+    "text": "2",
+    "base_node": "link4"
+  },
+  {
+    "node": "page-3-2-8-2",
+    "text": "3",
+    "base_node": "link5"
+  },
+  {
+    "node": "page-4-1-1-1",
+    "text": "Subscribe Our Newsletter",
+    "base_node": "label21"
+  },
+  {
+    "node": "page-4-1-1-2",
+    "text": "Pellentesque eu nibh eget mauris congue mattis mattis nec tellus. Phasellus impe",
+    "base_node": "label22"
+  },
+  {
+    "node": "page-4-1-2-1-1",
+    "text": "Your Email Address",
+    "base_node": "textInput2"
+  },
+  {
+    "node": "page-4-1-2-1-2",
+    "text": "Subscribe",
+    "base_node": "button9"
+  },
+  {
+    "node": "page-5-1-1-1-1",
+    "text": "My Account",
+    "base_node": "label30"
+  },
+  {
+    "node": "page-5-1-1-1-2",
+    "text": "Order History",
+    "base_node": "label31"
+  },
+  {
+    "node": "page-5-1-1-1-3",
+    "text": "Shoping Cart",
+    "base_node": "label32"
+  },
+  {
+    "node": "page-5-1-1-1-4",
+    "text": "Wishlist",
+    "base_node": "label33"
+  },
+  {
+    "node": "page-5-1-1-2-1",
+    "text": "Contact",
+    "base_node": "label35"
+  },
+  {
+    "node": "page-5-1-1-2-2",
+    "text": "Faq",
+    "base_node": "label36"
+  },
+  {
+    "node": "page-5-1-1-2-3",
+    "text": "Terms \u0026 Condition",
+    "base_node": "label37"
+  },
+  {
+    "node": "page-5-1-1-2-4",
+    "text": "Privacy Policy",
+    "base_node": "label38"
+  },
+  {
+    "node": "page-5-1-1-3-1",
+    "text": "About",
+    "base_node": "label40"
+  },
+  {
+    "node": "page-5-1-1-3-2",
+    "text": "Shop",
+    "base_node": "label41"
+  },
+  {
+    "node": "page-5-1-1-3-3",
+    "text": "Product",
+    "base_node": "label42"
+  },
+  {
+    "node": "page-5-1-1-3-4",
+    "text": "Track Order",
+    "base_node": "label43"
+  },
+  {
+    "node": "page-5-1-1-4-1",
+    "text": "Fruit \u0026 Vegetables",
+    "base_node": "label45"
+  },
+  {
+    "node": "page-5-1-1-4-2",
+    "text": "Meat \u0026 Fish",
+    "base_node": "label46"
+  },
+  {
+    "node": "page-5-1-1-4-3",
+    "text": "Bread \u0026 Bakery",
+    "base_node": "label47"
+  },
+  {
+    "node": "page-5-1-1-4-4",
+    "text": "Beauty \u0026 Health",
+    "base_node": "label48"
+  },
+  {
+    "node": "page-5-1-2-1",
+    "text": "Shopery eCommerce © 2021. All Rights Reserved",
+    "base_node": "label49"
+  },
+  {
+    "node": "page-6-1",
+    "text": "Purchase Now",
+    "base_node": "label51"
+  }
+]
