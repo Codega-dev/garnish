@@ -1,8 +1,12 @@
 package pages
 
 import (
+	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
@@ -58,7 +62,7 @@ func (authPage *AuthPage) Build() {
 }
 
 // Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a
-// widget (its Target) to a source; the binding runtime reads these to wire it.
+// widget (its Target) to a query; the binding runtime reads these to wire it.
 var AuthPageExtraSignInDataset = models.Dataset{
 	Name:       "extraSignIn",
 	Target:     "auth-extra-signin",
@@ -69,4 +73,23 @@ var AuthPageExtraSignInDataset = models.Dataset{
 	ItemWires: []models.ItemWire{
 		{Sender: "auth-extra-signin-button", Signal: "Clicked", Method: "startSignInFor", PassKey: true},
 	},
+}
+
+// bindData wires this page's datasets to their widgets — generated from
+// the Configure data wizard; re-generated on every save.
+func (authPage *AuthPage) bindData() {
+	auth_extra_signin, _ := core.FindByID(authPage, "auth-extra-signin").(*inputs.Container)
+
+	// auth-extra-signin ← AuthPageExtraSignInDataset
+	auth_extra_signin.SetSource(authPage.ExtraSignInSource(), func() (core.Widget, func(data.Row)) {
+		auth_extra_signin_button := inputs.NewButton("auth-extra-signin-button", "Sign in with …")
+		catalog.ApplyVariant(auth_extra_signin_button, "Button", "Outlined")
+		auth_extra_signin_button.SetFullWidth(true)
+		var rowData data.Row
+		auth_extra_signin_button.SubscribeClicked(func() { authPage.startSignInFor(string(rowData.Key)) })
+		innerUpdate := func(r data.Row) {
+			databinding.SetWidgetField(auth_extra_signin_button, "Button", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "label")))
+		}
+		return auth_extra_signin_button, func(r data.Row) { rowData = r; innerUpdate(r) }
+	})
 }
