@@ -158,7 +158,7 @@ func TestEmitFieldBinding_Refusals(t *testing.T) {
 		{"unknown field", models.RecordFieldBinding{Target: "acc", Column: "c", Field: "Nope"}, "no property"},
 		{"feature addressed", models.RecordFieldBinding{Target: "acc", Column: "c", Field: "Expanded"}, "data"},
 		{"style addressed", models.RecordFieldBinding{Target: "acc", Column: "c", Field: "Fill"}, "data"},
-		{"list-valued data", models.RecordFieldBinding{Target: "combo", Column: "c", Field: "Options"}, "holds a list"},
+		{"list-valued func", models.RecordFieldBinding{Target: "combo", Field: "Options", Func: &models.FuncCall{Func: "greet", Args: []string{"c"}}}, "holds a list of strings"},
 		{"func and column", models.RecordFieldBinding{Target: "acc", Column: "c", Field: "Title", Func: &models.FuncCall{Func: "greet", Args: []string{"c"}}}, "mutually exclusive"},
 		{"options with field", models.RecordFieldBinding{Target: "acc", Column: "c", Field: "Title", Options: &models.ColumnFilterSource{Kind: "relation", Table: "t"}}, "option lists"},
 	} {
@@ -172,6 +172,28 @@ func TestEmitFieldBinding_Refusals(t *testing.T) {
 				t.Errorf("refusal = %q, want it to name %q", err.Error(), tc.want)
 			}
 		})
+	}
+}
+
+// TestEmitFieldBinding_StringListItemPath covers a list-of-strings property
+// (a picker's Options) fed from a column holding a list.
+func TestEmitFieldBinding_StringListItemPath(t *testing.T) {
+	ds := models.Dataset{
+		ItemBindings: []models.RecordFieldBinding{
+			{Target: "pick", Column: "fields", Field: "Options"},
+			{Target: "pick", Column: "field", Field: "Value"},
+		},
+	}
+	got, err := emitItemUpdater(ds, bindContext(map[string]string{"pick": "ComboBox"}))
+	if err != nil {
+		t.Fatalf("emitItemUpdater: %v", err)
+	}
+	want := `databinding.SetWidgetField(pick, "ComboBox", "Options", databinding.AsStrings(gqlsource.RecordValue(r.Record, "fields")))`
+	if !strings.Contains(got, want) {
+		t.Errorf("missing property-addressed updater %q:\n%s", want, got)
+	}
+	if i := strings.Index(got, `"Options"`); i < 0 || strings.Index(got, `"Value"`) < i {
+		t.Errorf("Options must be emitted before Value:\n%s", got)
 	}
 }
 
