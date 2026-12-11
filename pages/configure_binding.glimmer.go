@@ -82,6 +82,10 @@ func (configureBinding *ConfigureBinding) Build() {
 	AddActionCol := inputs.NewButton("AddActionCol", "Add action column")
 	catalog.ApplyVariant(AddActionCol, "Button", "Text")
 	ColumnsBody.AddChild(AddActionCol)
+	AddComputedCol := inputs.NewButton("AddComputedCol", "Add computed column")
+	catalog.ApplyVariant(AddComputedCol, "Button", "Text")
+	AddComputedCol.SetVisible(false)
+	ColumnsBody.AddChild(AddComputedCol)
 	ColumnsHelp := inputs.NewLabel("ColumnsHelp", "Each column reads its cell from a field. The cell renders itself from the value's type — a bool is a checkbox, everything else a label. Row content lives here; the Tree's own look stays in the inspector.")
 	ColumnsHelp.Typography = theme.UITextStyleCaption
 	ColumnsHelp.Wrap = true
