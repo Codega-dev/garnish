@@ -21,7 +21,9 @@ func TestFiles_CommentMarginIsDiscussionOverTheStore(t *testing.T) {
 	defer ed.Close()
 	f := &Files{}
 
-	w := f.mountComments("editor-a.md-comments", ed)
+	p := NewProseTabPane("editor-a.md")
+	f.bindComments(p.Comments(), ed)
+	w := core.Widget(p.Comments())
 	d, ok := w.(*inputs.Discussion)
 	if !ok {
 		t.Fatalf("margin is %T, want *inputs.Discussion", w)
