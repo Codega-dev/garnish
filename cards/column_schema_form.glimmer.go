@@ -1,11 +1,10 @@
 package cards
 
 import (
-	"fmt"
+	"example.com/garnish/app/models"
 
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
@@ -89,44 +88,18 @@ func (columnSchemaForm *ColumnSchemaForm) Build() {
 	columnSchemaForm.AddChild(SchemaCard)
 }
 
-// enumRowSeq mints per-instance row shell ids; never reused, so a
-// restamped row cannot collide with a live one.
-var enumRowSeq int
-
-// enumRowTemplate is the EnumBox item template: one stamped row per enum
-// value — the value label plus its remove button. Rows reseed wholesale
-// (a Reload rebuilds every row around the current values), so the updater
-// binds once around the row it arrives with. Label ids stay
-// position-based (EnumValueName0, …) so seeded rows read like the list
-// they replace; shell ids are sequence-based so coexisting instances
-// never collide.
-func enumRowTemplate(src *data.Strings, onRemove func(value string)) inputs.ItemTemplate {
-	return func() (core.Widget, func(data.Row)) {
-		enumRowSeq++
-		seq := enumRowSeq
-		row := inputs.NewContainer(fmt.Sprintf("EnumValueRow%d", seq))
-		catalog.ApplyVariant(row, "Container", "Plain")
-		row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
-		var bound bool
-		update := func(r data.Row) {
-			if bound {
-				return
-			}
-			bound = true
-			i := src.IndexOfKey(r.Key)
-			if i < 0 {
-				i = 0
-			}
-			v := r.Label
-			lbl := inputs.NewLabel(fmt.Sprintf("EnumValueName%d", i), v)
-			row.AddChild(lbl)
-			remove := inputs.NewButton(fmt.Sprintf("EnumValueRemove%d", i), "")
-			catalog.ApplyVariant(remove, "Button", "Close")
-			remove.SetStartIcon(theme.IconClose)
-			remove.Tooltip = "Remove"
-			row.AddChild(remove)
-			remove.SubscribeClicked(func() { onRemove(v) })
-		}
-		return row, update
-	}
+var ColumnSchemaFormEnumValuesDataset = models.Dataset{
+	Name:       "enumValues",
+	Target:     "EnumBox",
+	SourceFunc: &models.FuncSource{Recv: "ColumnSchemaForm", Name: "EnumSource"},
+	ItemBindings: []models.RecordFieldBinding{
+		{Target: "EnumValueName", Column: "value", Field: "Text"},
+	},
+	ItemWires: []models.ItemWire{
+		{Sender: "EnumValueRemove", Signal: "Clicked", Method: "removeEnumRow", Args: []string{"value"}},
+	},
+	SampleRows: []map[string]any{
+		{"value": "draft"},
+		{"value": "final"},
+	},
 }
