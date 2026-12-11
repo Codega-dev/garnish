@@ -34,6 +34,15 @@ func (authPage *AuthPage) Build() {
 	catalog.ApplyVariant(auth_status, "NotificationList", "Stack")
 	auth_status.MaxVisible = 1
 	auth_card.AddChild(auth_status)
+	auth_extra_signin := inputs.NewContainer("auth-extra-signin")
+	catalog.ApplyVariant(auth_extra_signin, "Container", "Plain")
+	auth_extra_signin.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitLoose)))
+	auth_extra_signin.SetVisible(false)
+	auth_extra_signin_button := inputs.NewButton("auth-extra-signin-button", "Sign in with …")
+	catalog.ApplyVariant(auth_extra_signin_button, "Button", "Outlined")
+	auth_extra_signin_button.SetFullWidth(true)
+	auth_extra_signin.AddChild(auth_extra_signin_button)
+	auth_card.AddChild(auth_extra_signin)
 	auth_email_note := inputs.NewLabel("auth-email-note", "You can also sign in with an email passcode.")
 	auth_email_note.SetVisible(false)
 	auth_email_note.Typography = theme.UITextStyleLabel
@@ -43,6 +52,9 @@ func (authPage *AuthPage) Build() {
 	// Wires
 	auth_signin.SubscribeClicked(func() { authPage.onPrimarySignIn() })
 	auth_offline.SubscribeClicked(func() { authPage.useOffline() })
+
+	// Data
+	authPage.bindData()
 }
 
 // syncExtraSignInButtons reconciles the runtime sign-in buttons that follow
