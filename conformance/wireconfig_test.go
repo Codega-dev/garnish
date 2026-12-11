@@ -205,6 +205,57 @@ func drive(p *P) {
 	}
 }
 
+// TestCheckWireConfig_skipsRefscreens pins the scratch-tree exclusion: the
+// identical constant configuration under cards/refscreens/ (untracked
+// scratch work, never listed in the backlog) is not scanned at all, while
+// the same code under cards/p/ still flags blocking.
+func TestCheckWireConfig_skipsRefscreens(t *testing.T) {
+	saved := wireConfigBacklog
+	t.Cleanup(func() { wireConfigBacklog = saved })
+	wireConfigBacklog = map[string]int{}
+
+	code := `package p
+
+import (
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
+type P struct{}
+
+func NewP() *P {
+	p := &P{}
+	p.Build()
+	p.wire()
+	return p
+}
+
+func (p *P) wire() {
+	cb, _ := core.FindByID(p, "cb").(*inputs.ComboBox)
+	cb.SetValue("member")
+}
+`
+	got := wireConfigFindings(t, map[string]string{
+		"cards/refscreens/adminsettings/p.glimmer.go": wireConfigGlimmer,
+		"cards/refscreens/adminsettings/p.go":         code,
+		"cards/p/p.glimmer.go":                        wireConfigGlimmer,
+		"cards/p/p.go":                                code,
+	})
+	foundBlocking := false
+	for _, f := range got {
+		path := filepath.ToSlash(f.File)
+		if strings.Contains(path, "cards/refscreens/") {
+			t.Errorf("refscreens scratch work must not be scanned, got finding %+v", f)
+		}
+		if strings.Contains(path, "cards/p/p.go") && f.Severity == Blocking {
+			foundBlocking = true
+		}
+	}
+	if !foundBlocking {
+		t.Errorf("cards/p/p.go site must still be reported blocking, got %+v", got)
+	}
+}
+
 // TestCheckWireConfig_severityFollowsBacklog pins the escalation: constant
 // configuration blocks in a file absent from wireConfigBacklog (new code
 // declares in Build() from the start) and in a listed file whose count rose
