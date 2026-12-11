@@ -101,6 +101,27 @@ func TestCheckGoBuiltCells_flagsBoundWidgets(t *testing.T) {
 	}
 }
 
+// TestCheckGoBuiltCells_skipsRefscreens pins that the cards/refscreens/ scratch
+// tree is out of scope: a file there carrying the flagged trio yields zero
+// findings, while the same file outside that tree still yields 3.
+func TestCheckGoBuiltCells_skipsRefscreens(t *testing.T) {
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"cards/refscreens/tasklist/tasklist.glimmer.go": "package p\n",
+		"cards/refscreens/tasklist/tasklist.go":          goBuiltCellsFlagged,
+		"cards/p/p.glimmer.go":                          "package p\n",
+		"cards/p/p.go":                                  goBuiltCellsFlagged,
+	})
+
+	got := byRule(CheckGoBuiltCells(cfg), ruleGoBuiltCells)
+
+	if n := len(findingsIn(got, "tasklist.go")); n != 0 {
+		t.Errorf("tasklist.go (refscreens): want 0 findings, got %d: %+v", n, findingsIn(got, "tasklist.go"))
+	}
+	if n := len(findingsIn(got, "p.go")); n != 3 {
+		t.Errorf("p.go (control): want 3 findings, got %d: %+v", n, findingsIn(got, "p.go"))
+	}
+}
+
 // TestCheckGoBuiltCells_severityFollowsBacklog pins the escalation: a listed
 // file at its count stays advisory; an unlisted file, or a count risen past
 // its entry, blocks.

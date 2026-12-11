@@ -17,7 +17,9 @@ Scope: Consumer-tier files (`cards/`, `pages/`, `widgets/`) that are not
 `*.glimmer.go`, `*_shot.go` or `_test.go`, and whose directory contains at
 least one `*.glimmer.go`. Only then is the plain `.go` file a companion
 the scope reads; directories with no `.glimmer.go` stage programmatic UI by
-design and stay out of scope.
+design and stay out of scope. The `cards/refscreens/` scratch tree is out of
+scope and is not scanned (skipped via `isRefscreenKey`, like the spacing
+rules).
 
 Three shapes are flagged, all in such a companion file:
 
@@ -85,18 +87,18 @@ backlog` prefix — new code declares its cells up front. Never add an
 entry. A file leaves the map by moving its cells into a `CellTemplate`.
 
 `cards/refscreens/` (untracked scratch present only in the owner's
-checkout) is out of scope for the backlog: it is not listed, edited, or
-counted. The rule still scans such directories like any other, so a
-checkout carrying those scratch pages will see them flagged; that is
-expected.
+checkout) is out of scope for the backlog and for the rule: it is not
+listed, edited, or counted, and `CheckGoBuiltCells` does not scan it (the
+same skip the spacing rules use, through `isRefscreenKey`).
 
 ## Gate
 
-`go test ./conformance/ -run 'TestCheckGoBuiltCells|TestGoBuiltCellsBacklogShrinkOnly'`
+`go test ./conformance/ -run 'TestCheckGoBuiltCells|TestCheckGoBuiltCells_skipsRefscreens|TestGoBuiltCellsBacklogShrinkOnly'`
 covers the flagged forms, the not-flagged forms (nil `Cells`, directory
 without a `.glimmer.go`, the `.glimmer.go` itself, `_shot.go`, `_test.go`,
-local variable), the ignore directive, and the escalation with and without
-a backlog entry. `TestGoBuiltCellsBacklogShrinkOnly` logs entries whose
+local variable), the `cards/refscreens/` skip
+(`TestCheckGoBuiltCells_skipsRefscreens`), the ignore directive, and the
+escalation with and without a backlog entry. `TestGoBuiltCellsBacklogShrinkOnly` logs entries whose
 count fell (prune them) and fails on an entry whose file is gone. The
 full-tier `go test ./conformance/...` run proves the live tree has no
 finding outside the backlog.
