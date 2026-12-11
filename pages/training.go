@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"example.com/garnish/app/trainingdata"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -66,6 +68,14 @@ type TrainingHooks struct {
 	OpenLabelsQueue func()
 }
 
+// trainingGPU is one stamped card of the GPU strip: the probe's picture of
+// a single GPU, shaped for the strip's function source.
+type trainingGPU struct {
+	Index        int
+	Title, Skill string
+	Util         float64
+}
+
 // Training is the Training page. The subject is the run ticket: a run table
 // sits over a vertical Stepper whose rail is the run kind's workflow and
 // whose steps are separate cards (cards/training_<state>.glimmer.go), all
@@ -103,6 +113,7 @@ type Training struct {
 	openLink  *inputs.Link
 	gpuCards  *inputs.Container
 	gpuLink   *inputs.Link
+	gpuSrc    *inputs.SliceSource[trainingGPU]
 	newRun    *cards.TrainingNewRun
 	withdraw  *cards.TrainingWithdraw
 	rec       *gqlsource.RecordSource
@@ -148,6 +159,9 @@ func NewTraining() *Training {
 		openLabels: -1,
 		grid:       runsfeed.NewCorpusSource(),
 	}
+	t.gpuSrc = &inputs.SliceSource[trainingGPU]{Key: func(g trainingGPU) inputs.RowKey { return inputs.RowKey(strconv.Itoa(g.Index)) }, Row: func(g trainingGPU) inputs.Row {
+		return inputs.Row{Key: inputs.RowKey(strconv.Itoa(g.Index)), Label: g.Title, Record: map[string]any{"title": g.Title, "skill": g.Skill, "util": g.Util}}
+	}}
 	t.Build()
 	t.wire()
 	return t
@@ -637,6 +651,9 @@ func (t *Training) loadGPU() {
 		})
 	}()
 }
+
+// GPURows is the function source behind the GPU strip's stamped cards (TrainingGpuCardsDataset).
+func (t *Training) GPURows() data.PagedSource[data.Row] { return t.gpuSrc }
 
 // renderGPU stamps one card per GPU into the strip, or says the probe could
 // not answer.
