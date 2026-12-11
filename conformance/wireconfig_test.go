@@ -238,8 +238,8 @@ func (p *P) wire() {
 	got := wireConfigFindings(t, map[string]string{
 		"cards/refscreens/adminsettings/p.glimmer.go": wireConfigGlimmer,
 		"cards/refscreens/adminsettings/p.go":         code,
-		"cards/p/p.glimmer.go":                         wireConfigGlimmer,
-		"cards/p/p.go":                                 code,
+		"cards/p/p.glimmer.go":                        wireConfigGlimmer,
+		"cards/p/p.go":                                code,
 	})
 	foundBlocking := false
 	for _, f := range got {
