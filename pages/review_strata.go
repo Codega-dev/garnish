@@ -9,7 +9,6 @@ import (
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -21,40 +20,21 @@ import (
 // judgment here is "which side of a threshold is this cell on", and the
 // rows/cols selectors transpose the axes without a refetch.
 
-// buildStrataPane installs the scrollable pane: legend, controls, grid,
-// balance figures. Hidden until its tab shows. Idempotent.
+// buildStrataPane wires the strata pane declared in models.glimmer.go;
+// idempotent.
 func (r *Models) buildStrataPane() {
-	if core.FindByID(r, "review-strata") != nil {
+	if r.strataWired {
 		return
 	}
-	sp := theme.Active().Tokens.Space(2)
-	pane := inputs.NewContainer("review-strata")
-	pane.SetLayout(layout.NewVerticalLayout(sp))
-	pane.OverflowY = inputs.OverflowAuto
-	pane.SetStretch(1, 1)
-	pane.SetVisible(false)
-	// Near-white ground: the grid is frameless, so the page shows straight
-	// through it — this keeps the matrix on white instead of the app
-	// ground. SurfaceHighest is the ramp's near-white top (not a hardcoded
-	// #FFF), so dark themes still resolve sanely.
-	pane.Fill = theme.TokenColor(theme.ColorSurfaceHighest)
+	r.strataWired = true
 
-	// The legend is a one-row Strata table, not a text label: it renders
-	// each band state as a live chip through the same variant + chrome as
-	// the grid below, so the key can never drift from the encoding. No
-	// header, no selection, no label gutter — one chip per band.
-	legend := inputs.NewTree("review-strata-legend")
-	if err := catalog.ApplyVariant(legend, "Tree", "Strata"); err != nil {
-		legend.SetVariant(inputs.TreeTable)
-		legend.FlatHeader = true
-		legend.SuppressHeaderRule = true
-		legend.Frameless = true
-		legend.RowSeparator = inputs.RowNone
-		legend.CellBorder = inputs.CellBorderDashed
-	}
-	legend.SuppressHeader = true
-	legend.Selection = inputs.SelectionNone
-	legend.SetStretch(1, 0)
+	legend := core.FindByID(r, "review-strata-legend").(*inputs.Tree)
+	grid := core.FindByID(r, "review-strata-grid").(*inputs.Tree)
+	rows := core.FindByID(r, "review-strata-rows").(*inputs.ComboBox)
+	cols := core.FindByID(r, "review-strata-cols").(*inputs.ComboBox)
+	floor := core.FindByID(r, "review-strata-floor").(*inputs.NumberInput)
+	ceiling := core.FindByID(r, "review-strata-ceiling").(*inputs.NumberInput)
+
 	legend.CellStyleFor = func(n *inputs.TreeNode, col int) inputs.TreeCellStyle {
 		switch col {
 		case 1:
@@ -65,65 +45,21 @@ func (r *Models) buildStrataPane() {
 			return inputs.TreeCellStyle{}
 		}
 	}
-	pane.AddChild(legend)
+	grid.CellStyleFor = r.strataCellStyle
 
-	controls := inputs.NewContainer("review-strata-controls")
-	controls.SetLayout(layout.NewHorizontalLayout(sp))
-	// Same near-white ground as the pane (keeps the Filled padding; Plain
-	// would drop it and pin the controls to the pane edges).
-	controls.Fill = theme.TokenColor(theme.ColorSurfaceHighest)
-	controls.AddChild(inputs.NewLabel("review-strata-rows-label", "Rows:"))
-	rows := inputs.NewComboBox("review-strata-rows", []string{"operator", "lens"})
 	rows.SetSelected(0, true)
 	rows.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 		r.strataRowsAxis = ev.Value
 		r.renderLastStrata()
 	})
-	controls.AddChild(rows)
-	controls.AddChild(inputs.NewLabel("review-strata-cols-label", "Cols:"))
-	cols := inputs.NewComboBox("review-strata-cols", []string{"lens", "operator"})
 	cols.SetSelected(0, true)
 	cols.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 		r.strataColsAxis = ev.Value
 		r.renderLastStrata()
 	})
-	controls.AddChild(cols)
-	controls.AddChild(inputs.NewLabel("review-strata-floor-label", "Floor:"))
-	floor := inputs.NewNumberInput("review-strata-floor")
-	floor.SetValue(30)
 	floor.SubscribeChanged(func(float64) { r.loadStrata() })
-	controls.AddChild(floor)
-	controls.AddChild(inputs.NewLabel("review-strata-ceiling-label", "Ceiling:"))
-	ceiling := inputs.NewNumberInput("review-strata-ceiling")
-	ceiling.SetValue(300)
 	ceiling.SubscribeChanged(func(float64) { r.loadStrata() })
-	controls.AddChild(ceiling)
-	pane.AddChild(controls)
 
-	balance := inputs.NewLabel("review-strata-balance", "")
-	balance.Wrap = true
-	pane.AddChild(balance)
-	grid := inputs.NewTree("review-strata-grid")
-	grid.OverflowY = inputs.OverflowAuto
-	// The strata-matrix chrome lives in the garnish-owned Tree "Strata"
-	// variant (dashed chips, no frame, no header rule); the per-cell band
-	// fills ride CellStyleFor below. A variant apply failure falls back to
-	// the explicit setters so the pane never renders half-dressed.
-	if err := catalog.ApplyVariant(grid, "Tree", "Strata"); err != nil {
-		grid.SetVariant(inputs.TreeTable)
-		grid.StickyHeader = true
-		grid.FlatHeader = true
-		grid.SuppressHeaderRule = true
-		grid.Frameless = true
-		grid.RowSeparator = inputs.RowNone
-		grid.CellBorder = inputs.CellBorderDashed
-	}
-	grid.CellStyleFor = r.strataCellStyle
-	pane.AddChild(grid)
-	summary := inputs.NewLabel("review-strata-summary", "")
-	summary.Wrap = true
-	pane.AddChild(summary)
-	r.AddChild(pane)
 	if r.strataRowsAxis == "" {
 		r.strataRowsAxis = "operator"
 	}
