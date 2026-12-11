@@ -47,12 +47,10 @@ func (r *Models) buildStrataPane() {
 	}
 	grid.CellStyleFor = r.strataCellStyle
 
-	rows.SetSelected(0, true)
 	rows.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 		r.strataRowsAxis = ev.Value
 		r.renderLastStrata()
 	})
-	cols.SetSelected(0, true)
 	cols.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 		r.strataColsAxis = ev.Value
 		r.renderLastStrata()
