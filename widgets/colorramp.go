@@ -6,6 +6,7 @@ import (
 
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -100,6 +101,12 @@ type StopEdit struct {
 // primitive. The swatches and caption are token-styled glimmer widgets — there
 // is no bespoke colour painting here.
 //
+// The child tree is declared in colorramp.glimmer.go: the frame, the family
+// header and the disabled-preview switch, plus a stops host the ramp feeds
+// through SetSource. Each stop stamps as a ColorRampSwatch card
+// (colorramp_swatch.glimmer.go) bound by SetStops; the ramp keeps only its
+// hand-written Layout (swatch placement is the widget's own geometry).
+//
 // **invariant:** at most one stop is the Seed; only it publishes via
 // SubscribeBaseChanged and only its edit cascades to the derived tones.
 // **invariant:** every Editable stop opens the picker on click; a Seed edit
@@ -136,15 +143,25 @@ type ColorRamp struct {
 	// per-state card.
 	activeIdx       int // index of the last-clicked reactive stop, or -1
 	disabledPreview bool
-	disabledSwitch  *inputs.ButtonGroup
+	// disabledSwitch aliases previewSwitch while a reacting stop shows it
+	// (nil otherwise, as hosts/tests expect); previewSwitch is the switch
+	// Build declares, resolved once by the constructor.
+	disabledSwitch *inputs.ButtonGroup
+	previewSwitch  *inputs.ButtonGroup
+
+	// stopsHost is the declared container swatches stamp into through
+	// SetSource; swatchSeq counts stamps within one SetStops pass (reset
+	// there) so ids read <ramp id>-stop-<i> in stamp order.
+	stopsHost *inputs.Container
+	swatchSeq int
 
 	// frame is the card behind the stops: a plain glimmer Container so the
 	// elevated, outlined surface is composed, not hand-painted (garnish
-	// must not draw). First child, so it paints behind every swatch;
-	// re-added first on every SetStops rebuild. Synced from live tokens
-	// in Layout, so a theme edit cascades without a re-seed. Its id is
-	// <ramp id>.frame, the glimmer own-part form, so page rules read it
-	// as the ramp's chrome, not as an empty container on the page.
+	// must not draw). Declared first in colorramp.glimmer.go, so it paints
+	// behind every swatch. Synced from live tokens in Layout, so a theme
+	// edit cascades without a re-seed. Its id is <ramp id>.frame, the
+	// glimmer own-part form, so page rules read it as the ramp's chrome,
+	// not as an empty container on the page.
 	frame *inputs.Container
 }
 
@@ -161,9 +178,23 @@ func NewColorRamp(id string) *ColorRamp {
 	}
 	r.SetSelf(r)
 	r.SetMinSize(r.w, r.h)
-	r.frame = inputs.NewContainer(id + ".frame")
-	r.frame.SetVariant(theme.ContainerOutlined)
-	r.AddChild(r.frame)
+	r.Build()
+	r.frame = core.FindByID(r, r.ID()+".frame").(*inputs.Container)
+	r.familyName = core.FindByID(r, r.ID()+"-family").(*inputs.Label)
+	r.familyKind = core.FindByID(r, r.ID()+"-familykind").(*inputs.Label)
+	r.previewSwitch = core.FindByID(r, r.ID()+"-dispreview").(*inputs.ButtonGroup)
+	// The reader cannot model AddButton on a receiver-derived group id, so
+	// the Off/On options are added here (the shell nav groups do the same);
+	// the group itself is declared in Build.
+	r.previewSwitch.AddButton(r.ID()+"-dispreview_btn_0", "Off")
+	r.previewSwitch.AddButton(r.ID()+"-dispreview_btn_1", "On")
+	r.previewSwitch.SetActive(0)
+	core.FindByID(r, r.ID()+"-dispreview-tip").(*inputs.ToolTip).AttachTo(r.previewSwitch)
+	r.previewSwitch.SubscribeChanged(func(idx int) {
+		r.disabledPreview = idx == 1
+		r.repaintReactive()
+	})
+	r.stopsHost = core.FindByID(r, r.ID()+"-stops").(*inputs.Container)
 	// A press that lands on the ramp's own ground (the card, not a swatch) clears
 	// the active selection. A swatch's own down handler marks the event Handled, so
 	// this fires only for clicks outside every swatch — "click elsewhere to rest".
@@ -177,27 +208,35 @@ func NewColorRamp(id string) *ColorRamp {
 // existing hosts keep their current look.
 func (r *ColorRamp) SetFamily(label string, seeded bool) {
 	r.familyLabel, r.familySeeded = label, seeded
+	if label == "" {
+		r.familyName.SetVisible(false)
+		r.familyKind.SetVisible(false)
+	} else {
+		kind := "PEERS"
+		if seeded {
+			kind = "SEEDED"
+		}
+		r.familyName.Text = label
+		r.familyKind.Text = kind
+		r.familyName.SetVisible(true)
+		r.familyKind.SetVisible(true)
+	}
 	if len(r.stops) > 0 {
-		r.SetStops(r.stops) // rebuild so the header appears
+		// The header chrome changed height; keep the size budget current
+		// without rebuilding the (declared) children.
+		r.h = r.intrinsicHeight()
+		r.SetMinSize(r.w, r.h)
 	}
 }
 
-// SetStops replaces the ramp's swatches, rebuilding them as child widgets, so
-// SetStops is safe to call repeatedly (the designer re-seeds on each structural
-// mutation). Stops render in the order given. The Base (Editable) stop gets a
-// click-to-edit picker and its label caption; every stop with a Usage note gets
-// a hover tooltip.
+// SetStops replaces the ramp's swatches, restamping them through the stops
+// host, so SetStops is safe to call repeatedly (the designer re-seeds on each
+// structural mutation). Stops render in the order given. The Base (Editable)
+// stop gets a click-to-edit picker and its label caption; every stop with a
+// Usage note gets a hover tooltip.
 func (r *ColorRamp) SetStops(stops []ColorRampStop) {
 	r.stops = append([]ColorRampStop(nil), stops...)
 
-	r.ClearChildren()
-	// The frame survives rebuilds as the bottom layer; everything the
-	// rebuild adds stacks above it.
-	if r.frame == nil {
-		r.frame = inputs.NewContainer(r.ID() + ".frame")
-		r.frame.SetVariant(theme.ContainerOutlined)
-	}
-	r.AddChild(r.frame)
 	r.stopBoxes = make([]*core.BaseWidget, len(r.stops))
 	r.stopLabels = make([]*inputs.Label, len(r.stops))
 	r.editBtns = make([]*inputs.Button, len(r.stops))
@@ -206,7 +245,6 @@ func (r *ColorRamp) SetStops(stops []ColorRampStop) {
 	r.disabledPreview = false
 	r.disabledSwitch = nil
 	r.seedBadge = nil
-	r.familyName, r.familyKind = nil, nil
 
 	// Whether any swatch reacts — drives the disabled-preview Switch.
 	hasReactive := false
@@ -215,155 +253,151 @@ func (r *ColorRamp) SetStops(stops []ColorRampStop) {
 			hasReactive = true
 		}
 	}
-
-	if r.familyLabel != "" {
-		r.familyName = inputs.NewLabel(r.ID()+"-family", r.familyLabel)
-		r.familyName.Inert = true
-		r.familyName.Typography = theme.UITextStyleSubtitle
-		r.AddChild(r.familyName)
-
-		kind := "PEERS"
-		if r.familySeeded {
-			kind = "SEEDED"
-		}
-		r.familyKind = inputs.NewLabel(r.ID()+"-familykind", kind)
-		r.familyKind.Inert = true
-		r.familyKind.Typography = theme.UITextStyleOverline
-		r.familyKind.Align = inputs.TextAlignRight
-		r.AddChild(r.familyKind)
-	}
-
-	// The edit glyph matches the caption's (button) font size rather than the
-	// 24dp icon default.
-	iconPx := theme.Active().Tokens.UITextStyles[theme.UITextStyleButton].FontSize
-	if iconPx <= 0 {
-		iconPx = 14
-	}
-
-	var captions, extras, tips []core.Widget
-	for i, s := range r.stops {
-		i, s := i, s
-		box := core.NewBaseWidget(r.ID() + "-stop-" + strconv.Itoa(i))
-		if s.Editable && s.Seed {
-			r.editableAt = i
-		}
-		// No stop is Inert: an Inert box is hit-transparent and would never receive
-		// OnHover, so its usage tooltip could never fire. Editing happens through
-		// the icon button below, not a click on the swatch body.
-		r.AddChild(box)
-		r.stopBoxes[i] = box
-
-		// A real interactive fill reacts through the full press cycle: hover shows the
-		// hover tint, holding shows the pressed tint, releasing makes it the active
-		// (selected) tone, and clicking a different swatch (or the ramp's own ground)
-		// returns it to rest. Set before the tooltip attaches (AttachToolTip chains
-		// OnHover), so both run. The down handler marks the event Handled so it does
-		// not bubble to the ramp-level clear that resets the active swatch.
-		if s.Reactive {
-			box.OnHover = func(ev *core.HoverEvent) {
-				if r.disabledPreview || i == r.activeIdx {
-					return
-				}
-				if ev.Entered {
-					r.setBoxFill(i, render.HoverColor(r.stops[i].Color))
-				} else {
-					r.setBoxFill(i, r.reactiveFill(i))
-				}
-			}
-			box.OnMouseDown = func(ev *core.MouseEvent) {
-				ev.Handled = true // don't bubble to the ramp's clear-on-click
-				if r.disabledPreview {
-					return
-				}
-				r.setBoxFill(i, render.PressedColor(r.stops[i].Color))
-			}
-			box.OnMouseUp = func(*core.MouseEvent) {
-				if r.disabledPreview {
-					return
-				}
-				r.setActive(i)
-			}
-		}
-
-		// The role name, drawn over the fill in its own on-colour, in the Button
-		// type-scale style (UITextStyles[Button]).
-		if s.Label != "" {
-			lbl := inputs.NewLabel(r.ID()+"-label-"+strconv.Itoa(i), s.Label)
-			lbl.Inert = true // clicks fall through to the stop / edit button
-			lbl.Typography = theme.UITextStyleButton
-			r.stopLabels[i] = lbl
-			captions = append(captions, lbl)
-		}
-
-		// Editable stops get a real M3 icon button (ButtonIcon variant): it carries
-		// the token state layer + ripple on hover/press, plumbed to the live theme.
-		// The pencil is drawn in the stop's on-colour — the same tone as the caption
-		// font — so the edit affordance always matches the label it sits beside.
-		if s.Editable {
-			btn := inputs.NewButton(r.ID()+"-edit-"+strconv.Itoa(i), "")
-			on := s.On
-			btn.NormalStyle = &render.Style{TextColor: &on}
-			btn.HoverStyle = &render.Style{TextColor: &on}
-			btn.PressStyle = &render.Style{TextColor: &on}
-			btn.SetIconName(theme.IconEdit)
-			btn.SetIconSize(iconPx)
-			btn.SetVariant(theme.ButtonIcon)
-			btn.SetTooltip("Edit")
-			btn.SubscribeClicked(func() { r.openPickerFor(i) })
-			r.editBtns[i] = btn
-			extras = append(extras, btn)
-		}
-
-		// The seed also carries a right-aligned "Base" badge so the tier reads at
-		// a glance, not just from the border weight.
-		if s.Seed {
-			badge := inputs.NewLabel(r.ID()+"-seedbadge", "Base")
-			badge.Inert = true
-			badge.Typography = theme.UITextStyleButton
-			badge.Align = inputs.TextAlignRight
-			r.seedBadge = badge
-			extras = append(extras, badge)
-		}
-
-		if s.Usage != "" {
-			text := s.Usage
-			if s.Label != "" {
-				text = s.Label + " — " + s.Usage
-			}
-			tips = append(tips, inputs.AttachToolTip(box, text))
-		}
-	}
-
-	// Disabled-preview switch: flips every reacting swatch to its disabled fill so
-	// the inert look is inspectable without a per-state card. Only shown when the
-	// ramp has a reacting fill; laid out in the header, trailing the kind pill.
+	// Disabled-preview switch: flips every reacting swatch to its disabled
+	// fill so the inert look is inspectable without a per-state card. Only
+	// shown when the ramp has a reacting fill; laid out in the header.
 	if hasReactive {
-		sw := inputs.NewSwitchGroup(r.ID()+"-dispreview", "Off", "On")
-		sw.SetSwitchOn(r.disabledPreview)
-		sw.SubscribeChanged(func(idx int) {
-			r.disabledPreview = idx == 1
-			r.repaintReactive()
-		})
-		r.disabledSwitch = sw
-		extras = append(extras, sw)
-		tips = append(tips, inputs.AttachToolTip(sw, "Preview the disabled state"))
+		r.previewSwitch.SetVisible(true)
+		r.previewSwitch.SetActive(0) // reset to Off
+		r.disabledSwitch = r.previewSwitch
+	} else {
+		r.previewSwitch.SetVisible(false)
 	}
 
-	for _, c := range captions {
-		r.AddChild(c)
+	// Stamp one swatch per stop, in order, through the declared host.
+	rows := make([]string, len(r.stops))
+	for i := range r.stops {
+		rows[i] = strconv.Itoa(i)
 	}
-	for _, e := range extras {
-		r.AddChild(e)
-	}
-	for _, t := range tips {
-		r.AddChild(t)
-	}
+	r.swatchSeq = 0
+	r.stopsHost.SetSource(data.NewStringsRows(data.NewStrings(rows...)), r.swatchTemplate)
 
 	r.w = colorRampW
 	r.h = r.intrinsicHeight()
 	r.SetMinSize(r.w, r.h)
 	r.applyStyles()
 	r.Repaint()
+}
+
+// swatchTemplate stamps the next stop's swatch: ids are assigned in stamp
+// order from a counter SetStops resets, and the bind func applies stop i
+// when the source row lands.
+func (r *ColorRamp) swatchTemplate() (core.Widget, func(data.Row)) {
+	if r.swatchSeq >= len(r.stops) {
+		return nil, nil
+	}
+	i := r.swatchSeq
+	r.swatchSeq++
+	sw := NewColorRampSwatch(r.ID() + "-stop-" + strconv.Itoa(i))
+	done := false
+	return sw, func(data.Row) {
+		if done {
+			return
+		}
+		done = true
+		r.bindSwatch(sw, i)
+	}
+}
+
+// bindSwatch applies stop i to its stamped swatch: caption, edit button,
+// seed badge, usage tooltip and the reactive handlers.
+func (r *ColorRamp) bindSwatch(sw *ColorRampSwatch, i int) {
+	s := r.stops[i]
+	if s.Editable && s.Seed {
+		r.editableAt = i
+	}
+	// No stop is Inert: an Inert box is hit-transparent and would never
+	// receive OnHover, so its usage tooltip could never fire. Editing
+	// happens through the icon button, not a click on the swatch body.
+	r.stopBoxes[i] = sw.BaseWidget
+
+	// A real interactive fill reacts through the full press cycle: hover
+	// shows the hover tint, holding shows the pressed tint, releasing makes
+	// it the active (selected) tone, and clicking a different swatch (or
+	// the ramp's own ground) returns it to rest. The tooltip attached at
+	// construction chains OnHover, so the previous handler runs first. The
+	// down handler marks the event Handled so it does not bubble to the
+	// ramp-level clear that resets the active swatch.
+	if s.Reactive {
+		prevHover := sw.OnHover
+		sw.OnHover = func(ev *core.HoverEvent) {
+			if prevHover != nil {
+				prevHover(ev)
+			}
+			if r.disabledPreview || i == r.activeIdx {
+				return
+			}
+			if ev.Entered {
+				r.setBoxFill(i, render.HoverColor(r.stops[i].Color))
+			} else {
+				r.setBoxFill(i, r.reactiveFill(i))
+			}
+		}
+		sw.OnMouseDown = func(ev *core.MouseEvent) {
+			ev.Handled = true // don't bubble to the ramp's clear-on-click
+			if r.disabledPreview {
+				return
+			}
+			r.setBoxFill(i, render.PressedColor(r.stops[i].Color))
+		}
+		sw.OnMouseUp = func(*core.MouseEvent) {
+			if r.disabledPreview {
+				return
+			}
+			r.setActive(i)
+		}
+	}
+
+	// The role name, drawn over the fill in its own on-colour, in the Button
+	// type-scale style (declared in the swatch's Build).
+	caption := sw.Caption()
+	if s.Label != "" {
+		caption.Text = s.Label
+		caption.SetVisible(true)
+		r.stopLabels[i] = caption
+	} else {
+		caption.SetVisible(false)
+	}
+
+	// Editable stops get a real M3 icon button (ButtonIcon variant): it
+	// carries the token state layer + ripple on hover/press, plumbed to the
+	// live theme. The pencil is drawn in the stop's on-colour — the same
+	// tone as the caption font — so the edit affordance always matches the
+	// label it sits beside. The glyph matches the caption's (button) font
+	// size rather than the 24dp icon default.
+	if s.Editable {
+		iconPx := theme.Active().Tokens.UITextStyles[theme.UITextStyleButton].FontSize
+		if iconPx <= 0 {
+			iconPx = 14
+		}
+		btn := sw.Edit()
+		btn.SetVisible(true)
+		on := s.On
+		btn.NormalStyle = &render.Style{TextColor: &on}
+		btn.HoverStyle = &render.Style{TextColor: &on}
+		btn.PressStyle = &render.Style{TextColor: &on}
+		btn.SetIconName(theme.IconEdit)
+		btn.SetIconSize(iconPx)
+		btn.SubscribeClicked(func() { r.openPickerFor(i) })
+		r.editBtns[i] = btn
+	}
+
+	// The seed also carries a right-aligned "Base" badge so the tier reads
+	// at a glance, not just from the border weight.
+	if s.Seed {
+		badge := sw.Badge()
+		badge.SetVisible(true)
+		r.seedBadge = badge
+	}
+
+	text := ""
+	if s.Usage != "" {
+		text = s.Usage
+		if s.Label != "" {
+			text = s.Label + " — " + s.Usage
+		}
+	}
+	sw.Tip().Text = text
 }
 
 // sub reports whether stop i is a nested sub-row — a paired-colour child (e.g.
@@ -387,7 +421,7 @@ func (r *ColorRamp) headerGap() int {
 // the disabled-preview Switch's height when one is present so the toggle sits on
 // the header without overlapping the first swatch.
 func (r *ColorRamp) headerRowH() int {
-	if r.familyName == nil {
+	if r.familyLabel == "" {
 		return 0
 	}
 	h := r.captionH(r.familyName)
@@ -450,7 +484,7 @@ func (r *ColorRamp) groupBreaks() int {
 // everything that is not a stop row.
 func (r *ColorRamp) chromeH() int {
 	h := (r.rowGaps() + r.groupBreaks()) * r.rowGap()
-	if r.familyName != nil {
+	if r.familyLabel != "" {
 		h += r.headerRowH() + r.headerGap()
 	}
 	return h
@@ -553,7 +587,10 @@ func (r *ColorRamp) applyStyles() {
 	for i, box := range r.stopBoxes {
 		s := r.stops[i]
 		fill := s.Color
-		st := &render.Style{BackgroundColor: &fill, BorderRadius: radius}
+		// The 1-unit side padding the swatch's layout insets its caption /
+		// badge / button by (re-asserted here: SetStyle replaces the style
+		// Build set).
+		st := &render.Style{BackgroundColor: &fill, BorderRadius: radius, Padding: render.Box{Left: r.pad(), Right: r.pad()}}
 		switch {
 		case s.Seed:
 			acc := tk.Primary
@@ -752,10 +789,9 @@ func (r *ColorRamp) Layout(rect render.Rect) {
 		return
 	}
 	// Stack stops top→bottom in one flat column, inset by pad() so the framed
-	// surface + outline (drawn in Draw) read as a card behind them. Each stop's
-	// caption sits inset on the left in the fill's on-colour; the seed's "Base"
-	// badge and the edit button trail. A child sub-row is indented under the tone
-	// above it.
+	// surface + outline (drawn in Draw) read as a card behind them. Each
+	// stamped swatch lays out its own caption / badge / button inside its
+	// rect. A child sub-row is indented under the tone above it.
 	tk := theme.Active().Tokens
 	pad := r.pad()                // 1× — the standard gap/padding unit
 	indent := tk.Space(2)         // 2× — one level of nesting (a child sub-row)
@@ -776,7 +812,7 @@ func (r *ColorRamp) Layout(rect render.Rect) {
 	// Family header: name on the leading edge; the disabled-preview switch and the
 	// kind pill trail, laid out right-to-left. Each trailing item is centred on the
 	// header row rather than stretched to it.
-	if r.familyName != nil {
+	if r.familyLabel != "" {
 		hh := r.headerRowH()
 		rightX := inX + inW
 		if r.disabledSwitch != nil {
@@ -792,6 +828,14 @@ func (r *ColorRamp) Layout(rect render.Rect) {
 		nh := r.captionH(r.familyName)
 		r.familyName.Layout(render.Rect{X: inX, Y: y + (hh-nh)/2, W: rightX - inX, H: nh})
 		y += hh + r.headerGap()
+	}
+
+	// The stops host spans the inner column below the header; each stamped
+	// swatch is then placed at its row rect (the host has no layout of its
+	// own — the ramp owns this geometry).
+	if r.stopsHost != nil {
+		innerBottom := rect.Y + rect.H - inset
+		r.stopsHost.Layout(render.Rect{X: inX, Y: y, W: inW, H: innerBottom - y})
 	}
 
 	for i, box := range r.stopBoxes {
@@ -812,28 +856,6 @@ func (r *ColorRamp) Layout(rect render.Rect) {
 		}
 		h := heights[i]
 		box.Layout(render.Rect{X: rowX, Y: y, W: rowW, H: h})
-
-		// Lay the trailing elements right-to-left: edit button, then (seed) badge.
-		// The caption fills whatever space is left on the leading edge.
-		capLeft := rowX + pad
-		capRight := rowX + rowW - pad
-		if btn := r.editBtns[i]; btn != nil {
-			sz := btn.Measure(render.Constraints{MaxW: rect.W, MaxH: h})
-			bx := capRight - sz.W
-			by := y + (h-sz.H)/2
-			btn.Layout(render.Rect{X: bx, Y: by, W: sz.W, H: sz.H})
-			capRight = bx - tk.Space(1)
-		}
-		if r.stops[i].Seed && r.seedBadge != nil {
-			sz := r.seedBadge.Measure(render.Constraints{MaxW: capRight - capLeft, MaxH: h})
-			bx := capRight - sz.W
-			by := y + (h-sz.H)/2
-			r.seedBadge.Layout(render.Rect{X: bx, Y: by, W: sz.W, H: sz.H})
-			capRight = bx - tk.Space(1)
-		}
-		if lbl := r.stopLabels[i]; lbl != nil {
-			lbl.Layout(render.Rect{X: capLeft, Y: y, W: capRight - capLeft, H: h})
-		}
 		y += h
 	}
 }
