@@ -21,11 +21,28 @@ repo roots); **runtime** constructs widgets and drives them
 (`conformance/runtime`); **page check** judges a materialized page
 (`conformance/pagecheck` over `CheckGlimmerFile` / `CheckWidget`).
 
+The Rule index also has three further columns:
+
+- **Scope**: per tier, where the rule applies, as path patterns like
+  `glimmer/...` (for example `` `glimmer/...`, `garnish/...` `` for a rule
+  that runs in both tiers, or `` `garnish/pages/...`, `garnish/cards/...` ``
+  for a page rule).
+- **Check**: the format `` `<dir>:<Function>` ``, where `<dir>` is the
+  directory relative to the repository root that declares the function
+  (`.` for the root). The function is the rule's Check for static rules,
+  the runtime or page-check function for the others, and
+  `conformance:RunAll` for `scan`.
+- **Backlog**: exactly `listed` when any backlog or exemption lists an
+  entry for the rule and `empty` when none does, never a count. It
+  changes only when the last entry goes or an empty rule gains one.
+
 ## Adding a rule
 
 Add the rule's `Rule{…}` literal to `ruleTable` in
 `conformance/rules_table.go` (the order there is the order `RunAll` runs and
-`Rules()` reports), then a row to the index below. Do not register a rule from
+`Rules()` reports), then a row to the index below. A new rule's row needs
+Scope, Check, Backlog and a Page under `docs/kb/conformance/` that names
+the rule in backticks (for example `` `my-rule` ``). Do not register a rule from
 an `init`: the browser build links this package through `conformance/pagecheck`
 for `Finding` and the rule-name constants, an `init` always runs, and a rule
 registered from one keeps its check, and everything the check calls, linked into
