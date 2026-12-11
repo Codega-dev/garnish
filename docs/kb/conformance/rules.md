@@ -38,68 +38,68 @@ anything.
 
 ## Rule index
 
-| Rule | Severity | Where it runs | Page |
-|---|---|---|---|
-| `action-run` | Advisory | page check | [buttons.md](buttons.md) |
-| `button-area-budget` | Advisory | page check | [buttons.md](buttons.md) |
-| `catalog-drift` | Advisory | runtime | [runtime/catalog.go](../../../conformance/runtime/catalog.go) |
-| `child-host-contract` | Blocking | static | [childhost.go](../../../conformance/childhost.go) |
-| `children-draw-pairing` | Blocking | static | [overrides.go](../../../conformance/overrides.go) |
-| `chip-contrast` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `claims-offered-height` | Blocking | runtime | [runtime/claimsheight.go](../../../conformance/runtime/claimsheight.go) |
-| `clipping` | Advisory | runtime | [runtime/clipping.go](../../../conformance/runtime/clipping.go) |
-| `compose-not-repaint` | Advisory | static | [compose.go](../../../conformance/compose.go) |
-| `composed-cell` | Advisory | static | [cellcompose.go](../../../conformance/cellcompose.go) |
-| `custom-spacing` | Blocking | static | [spacing.go](../../../conformance/spacing.go) |
-| `dead-record-scope` | Advisory | static | [wiring.go](../../../conformance/wiring.go) |
-| `dnd-contract` | Blocking | static | [dnd.md](dnd.md) |
-| `dnd-dead-target` | Advisory | static | [dnd.md](dnd.md) |
-| `doc-invariant` | Blocking | static | [package-docs.md](package-docs.md) |
-| `dual-wiring` | Advisory | static | [hand-wiring.md](hand-wiring.md) |
-| `empty-container` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `field-fuzz` | Blocking | runtime | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
-| `go-built-cells` | Advisory + ceiling | static | [go-built-cells.md](go-built-cells.md) |
-| `gofmt` | Advisory | static | [gofmt.go](../../../conformance/gofmt.go) |
-| `hand-compose` | Blocking | static | [hand-compose.md](hand-compose.md) |
-| `hand-drawing` | Blocking | static | [hand-drawing.md](hand-drawing.md) |
-| `hand-wiring` | Advisory + ceiling | static | [hand-wiring.md](hand-wiring.md) |
-| `icon-button-content` | Advisory | static | [iconbutton.go](../../../conformance/iconbutton.go) |
-| `icon-button-tooltip` | Blocking | page check | [buttons.md](buttons.md) |
-| `icon-first-action` | Advisory | page check | [buttons.md](buttons.md) |
-| `icon-needs-label` | Advisory | page check | [buttons.md](buttons.md) |
-| `icon-unresolved` | Blocking | page check | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
-| `leaky-import` | Blocking | static | [framework-discipline.md](framework-discipline.md) |
-| `literal-shape-role` | Advisory | static | [shaperole.go](../../../conformance/shaperole.go) |
-| `magic-geometry` | Blocking | static | [geometry.go](../../../conformance/geometry.go) |
-| `make-constructor` | Blocking | static | [framework-discipline.md](framework-discipline.md) |
-| `min-size-floor` | Advisory | runtime | [runtime/sizehints.go](../../../conformance/runtime/sizehints.go) |
-| `named-spacing` | Advisory + ceiling | static | [spacing.md](spacing.md) |
-| `no-reflect-method-lookup` | Blocking | static | [nomethodlookup.go](../../../conformance/nomethodlookup.go) |
-| `no-runtime-reflect` | Blocking | static | [framework-discipline.md](framework-discipline.md) |
-| `off-grid-spacing` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `preview-parity` | Advisory | page check | [preview-parity.md](preview-parity.md) |
-| `purity` | Blocking | runtime | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
-| `ragged-width` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `raw-color` | Blocking | static | [colors.go](../../../conformance/colors.go) |
-| `raw-type` | Advisory + ceiling | static | [raw-type.md](raw-type.md) |
-| `redundant-chrome` | Blocking | static | [redundant_chrome.go](../../../conformance/redundant_chrome.go) |
-| `redundant-nesting` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `scan` | Blocking | static | [scan-roots.md](scan-roots.md) |
-| `single-active-signal` | Blocking | static | [single_active.go](../../../conformance/single_active.go) |
-| `single-primary` | Blocking | page check | [buttons.md](buttons.md) |
-| `state-layer-opacity` | Blocking | static | [statelayer.go](../../../conformance/statelayer.go) |
-| `tab-reinvent` | Advisory | static | [tabreinvent.go](../../../conformance/tabreinvent.go) |
-| `text-contrast` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `text-truncation` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `touching-buttons` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `unbound-view` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `undrawable-text` | Blocking | page check | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
-| `unknown-color-token` | Blocking | static | [unknown-names.md](unknown-names.md) |
-| `unknown-icon` | Blocking | static | [unknown-icon.md](unknown-icon.md) |
-| `unknown-variant` | Blocking | static | [unknown-names.md](unknown-names.md) |
-| `variant-style-field` | Advisory | static | [variants.go](../../../conformance/variants.go) |
-| `widget-overlap` | Advisory | page check | [page-check-gate.md](page-check-gate.md) |
-| `wire-config` | Advisory + ceiling | static | [wire-config.md](wire-config.md) |
+| Rule | Severity | Where it runs | Scope | Check | Backlog | Page |
+|---|---|---|---|---|---|---|
+| `action-run` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckActionRun` | empty | [buttons.md](buttons.md) |
+| `button-area-budget` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckButtonAreaBudget` | empty | [buttons.md](buttons.md) |
+| `catalog-drift` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckCatalogCompleteness` | empty | [runtime/catalog.go](../../../conformance/runtime/catalog.go) |
+| `child-host-contract` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckChildHostContract` | empty | [childhost.go](../../../conformance/childhost.go) |
+| `children-draw-pairing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckChildrenDrawPairing` | empty | [overrides.go](../../../conformance/overrides.go) |
+| `chip-contrast` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckChipContrast` | empty | [page-check-gate.md](page-check-gate.md) |
+| `claims-offered-height` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckClaimsOfferedHeight` | empty | [runtime/claimsheight.go](../../../conformance/runtime/claimsheight.go) |
+| `clipping` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckClippingAll` | empty | [runtime/clipping.go](../../../conformance/runtime/clipping.go) |
+| `compose-not-repaint` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposeDontRepaint` | empty | [compose.go](../../../conformance/compose.go) |
+| `composed-cell` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposedCell` | empty | [cellcompose.go](../../../conformance/cellcompose.go) |
+| `custom-spacing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckCustomSpacing` | empty | [spacing.md](spacing.md) |
+| `dead-record-scope` | Advisory | static | `garnish/...` | `conformance:CheckDeadRecordScope` | empty | [wiring.go](../../../conformance/wiring.go) |
+| `dnd-contract` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndContract` | empty | [dnd.md](dnd.md) |
+| `dnd-dead-target` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndDeadTarget` | empty | [dnd.md](dnd.md) |
+| `doc-invariant` | Blocking | static | `glimmer/...` | `conformance:CheckDocInvariants` | empty | [package-docs.md](package-docs.md) |
+| `dual-wiring` | Advisory | static | `garnish/pages/...`, `garnish/cards/...` | `conformance:CheckDualWiring` | empty | [hand-wiring.md](hand-wiring.md) |
+| `empty-container` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckEmptyContainer` | empty | [page-check-gate.md](page-check-gate.md) |
+| `field-fuzz` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckFieldFuzzAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
+| `go-built-cells` | Advisory + ceiling | static | `garnish/...` | `conformance:CheckGoBuiltCells` | empty | [go-built-cells.md](go-built-cells.md) |
+| `gofmt` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | empty | [gofmt.go](../../../conformance/gofmt.go) |
+| `hand-compose` | Blocking | static | `garnish/...` | `conformance:CheckHandCompose` | empty | [hand-compose.md](hand-compose.md) |
+| `hand-drawing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckHandDrawing` | empty | [hand-drawing.md](hand-drawing.md) |
+| `hand-wiring` | Advisory + ceiling | static | `garnish/pages/...`, `garnish/cards/...` | `conformance:CheckHandWiring` | empty | [hand-wiring.md](hand-wiring.md) |
+| `icon-button-content` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckIconButtonContent` | empty | [iconbutton.go](../../../conformance/iconbutton.go) |
+| `icon-button-tooltip` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconButtonTooltip` | empty | [buttons.md](buttons.md) |
+| `icon-first-action` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconFirstAction` | empty | [buttons.md](buttons.md) |
+| `icon-needs-label` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconNeedsLabel` | empty | [buttons.md](buttons.md) |
+| `icon-unresolved` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconUnresolved` | empty | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
+| `leaky-import` | Blocking | static | `glimmer/...` | `conformance:CheckLeakyImports` | empty | [framework-discipline.md](framework-discipline.md) |
+| `literal-shape-role` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckLiteralShapeRole` | empty | [shaperole.go](../../../conformance/shaperole.go) |
+| `magic-geometry` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMagicGeometry` | empty | [geometry.go](../../../conformance/geometry.go) |
+| `make-constructor` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMakeConstructor` | empty | [framework-discipline.md](framework-discipline.md) |
+| `min-size-floor` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckMinSizeFloor` | empty | [runtime/sizehints.go](../../../conformance/runtime/sizehints.go) |
+| `named-spacing` | Advisory + ceiling | static | `glimmer/...`, `garnish/...` | `conformance:CheckNamedSpacing` | empty | [spacing.md](spacing.md) |
+| `no-reflect-method-lookup` | Blocking | static | `garnish/...` | `conformance:CheckNoReflectMethodLookup` | empty | [nomethodlookup.go](../../../conformance/nomethodlookup.go) |
+| `no-runtime-reflect` | Blocking | static | `glimmer/...` | `conformance:CheckNoRuntimeReflect` | empty | [framework-discipline.md](framework-discipline.md) |
+| `off-grid-spacing` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckOffGridSpacing` | empty | [page-check-gate.md](page-check-gate.md) |
+| `preview-parity` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckPreviewParity` | empty | [preview-parity.md](preview-parity.md) |
+| `purity` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckPurityAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
+| `ragged-width` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckRaggedWidth` | empty | [page-check-gate.md](page-check-gate.md) |
+| `raw-color` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckRawColors` | empty | [colors.go](../../../conformance/colors.go) |
+| `raw-type` | Advisory + ceiling | static | `glimmer/...`, `garnish/...` | `conformance:CheckRawType` | empty | [raw-type.md](raw-type.md) |
+| `redundant-chrome` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckRedundantChrome` | empty | [redundant_chrome.go](../../../conformance/redundant_chrome.go) |
+| `redundant-nesting` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckRedundantNesting` | empty | [page-check-gate.md](page-check-gate.md) |
+| `scan` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:RunAll` | empty | [scan-roots.md](scan-roots.md) |
+| `single-active-signal` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckSingleActiveSignal` | empty | [single_active.go](../../../conformance/single_active.go) |
+| `single-primary` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckSinglePrimary` | empty | [buttons.md](buttons.md) |
+| `state-layer-opacity` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckStateLayerOpacity` | empty | [statelayer.go](../../../conformance/statelayer.go) |
+| `tab-reinvent` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckTabReinvent` | empty | [tabreinvent.go](../../../conformance/tabreinvent.go) |
+| `text-contrast` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTextContrast` | empty | [page-check-gate.md](page-check-gate.md) |
+| `text-truncation` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTextTruncation` | empty | [page-check-gate.md](page-check-gate.md) |
+| `touching-buttons` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTouchingButtons` | empty | [page-check-gate.md](page-check-gate.md) |
+| `unbound-view` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckUnboundView` | empty | [page-check-gate.md](page-check-gate.md) |
+| `undrawable-text` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckUndrawableText` | empty | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
+| `unknown-color-token` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckUnknownColorToken` | empty | [unknown-names.md](unknown-names.md) |
+| `unknown-icon` | Blocking | static | `garnish/...` | `conformance:CheckUnknownIcon` | empty | [unknown-icon.md](unknown-icon.md) |
+| `unknown-variant` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckUnknownVariant` | empty | [unknown-names.md](unknown-names.md) |
+| `variant-style-field` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckVariantStyleField` | empty | [variants.go](../../../conformance/variants.go) |
+| `widget-overlap` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckWidgetOverlap` | empty | [page-check-gate.md](page-check-gate.md) |
+| `wire-config` | Advisory + ceiling | static | `garnish/...` | `conformance:CheckWireConfig` | empty | [wire-config.md](wire-config.md) |
 
 ## Repository-hygiene tests
 
