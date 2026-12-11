@@ -164,7 +164,7 @@ func (r *Models) strataFrame(rep adjudication.Strata, floor, ceiling int, text f
 }
 
 // renderStrata paints the Holdout grid, legend, balance figures, and band
-// summary.
+// summary. The legend and grid show once they hold figures.
 func (r *Models) renderStrata(rep adjudication.Strata, floor, ceiling int) {
 	grid, ok := core.FindByID(r, "review-strata-grid").(*inputs.Tree)
 	if !ok {
@@ -173,6 +173,7 @@ func (r *Models) renderStrata(rep adjudication.Strata, floor, ceiling int) {
 	cols, root := r.strataFrame(rep, floor, ceiling, holdoutCellText)
 	grid.SetColumns(cols)
 	grid.SetRoot(root)
+	grid.SetVisible(true)
 
 	rowVals, colVals := rep.Ops, rep.Lenses
 	if r.strataRowsAxis == "lens" {
@@ -200,6 +201,7 @@ func (r *Models) renderStrata(rep adjudication.Strata, floor, ceiling int) {
 				fmt.Sprintf("▲ %d over ceiling", rep.Over),
 			}},
 		}})
+		legend.SetVisible(true)
 	}
 	if lbl, ok := core.FindByID(r, "review-strata-balance").(*inputs.Label); ok {
 		gap := fmt.Sprintf("%+.1fpt", 100*rep.Gap)
