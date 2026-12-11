@@ -20,7 +20,7 @@ func (columnTextPartRow *ColumnTextPartRow) Build() {
 	styleCombo.SetLabel("Style")
 	styleCombo.SetSize(theme.TextInputSizeSmall)
 	columnTextPartRow.AddChild(styleCombo)
-	separator := inputs.NewTextInput(columnTextPartRow.ID()+"-separator")
+	separator := inputs.NewTextInput(columnTextPartRow.ID() + "-separator")
 	separator.SetLabel("Separator")
 	separator.SetSize(theme.TextInputSizeSmall)
 	separator.SetPlaceholder("gap")
