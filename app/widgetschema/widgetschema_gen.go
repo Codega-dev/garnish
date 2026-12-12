@@ -5510,6 +5510,19 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*inputs.Image).Loading },
 				Set: func(w core.Widget, v any) { w.(*inputs.Image).Loading = v.(bool) },
 			},
+			{Name: "CornerRadii", GoType: "render.Corners",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(render.Corners)
+					if !ok {
+						return false
+					}
+					w.(*inputs.Image).SetCornerRadii(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.Image).CornerRadii() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.Image).SetCornerRadii(v.(render.Corners)) },
+				MethodBacked: true,
+			},
 			{Name: "Path", GoType: "string",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.(string)
