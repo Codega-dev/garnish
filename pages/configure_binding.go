@@ -551,18 +551,19 @@ func (ct *ConfigureBinding) resolveExtraStepPage(name string) *extraStepPage {
 	return &extraStepPage{page: page, back: back, next: next, done: done}
 }
 
-// mountBody makes body the first child of step's page, replacing whatever
-// body the page showed before. No-op when it already shows body.
+// mountBody makes body the content of step's page's declared <page>Panel
+// Container: it replaces the empty state or the previous body, whose unmount
+// handlers run as before. No-op when the page already shows body.
 func (ct *ConfigureBinding) mountBody(step string, body core.Widget) {
-	page, _ := ct.stepPage(step).(*inputs.Container)
+	page := ct.stepPage(step)
 	if page == nil || body == nil || ct.mounted[step] == body {
 		return
 	}
-	if old := ct.mounted[step]; old != nil {
-		page.RemoveChild(old)
+	panel, _ := core.FindByID(page, page.ID()+"Panel").(*inputs.Container)
+	if panel == nil {
+		return
 	}
-	// hand-compose: dynamic the step body is the target's panel, mounted by the shell 2026-10-15
-	page.InsertChild(body, 0)
+	panel.SetContent(body)
 	ct.mounted[step] = body
 }
 
