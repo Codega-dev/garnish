@@ -42,6 +42,10 @@ func (columnEditorForm *ColumnEditorForm) Build() {
 	catalog.ApplyVariant(OptionsFromBox, "Container", "Plain")
 	OptionsFromBox.SetLayout(layout.NewWrapLayout(theme.Active().Tokens.Space(theme.GapUnitTight), theme.Active().Tokens.Space(theme.GapUnitTight)))
 	OptionsFromBox.SetVisible(false)
+	OptionsFromChip := inputs.NewChip("OptionsFromChip", "")
+	catalog.ApplyVariant(OptionsFromChip, "Chip", "Soft")
+	OptionsFromChip.ChipSize = inputs.ChipSizeSmall
+	OptionsFromBox.AddChild(OptionsFromChip)
 	OptionsCard.AddChild(OptionsFromBox)
 	columnEditorForm.AddChild(OptionsCard)
 	NumberCard := inputs.NewContainer("NumberCard")
