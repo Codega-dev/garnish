@@ -44,6 +44,33 @@ func (w *W) SkipMe() data.PagedSource[data.Row] { return nil }
 	}
 }
 
+// TestScanPropertySources covers the PropertyGrid function-source contract:
+// only nullary functions/methods whose sole result is inputs.PropertySource are
+// collected (keyed by receiver; package funcs under ""), while a row source is
+// left to ScanRowSources.
+func TestScanPropertySources(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "inspector.go"), `package widgets
+import "github.com/ricochet2200/glimmer/inputs"
+type Inspector struct{}
+func (in *Inspector) PropsSource() inputs.PropertySource { return nil }
+func (in *Inspector) Rows() inputs.DataSource { return nil }
+func Plain() inputs.PropertySource { return nil }
+`)
+
+	got := ScanPropertySources(dir)
+	want := map[string][]string{
+		"Inspector": {"PropsSource"},
+		"":          {"Plain"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ScanPropertySources:\n got %#v\nwant %#v", got, want)
+	}
+	if got := ScanRowSources(dir); !reflect.DeepEqual(got, map[string][]string{"Inspector": {"Rows"}}) {
+		t.Errorf("ScanRowSources:\n got %#v\nwant %#v", got, map[string][]string{"Inspector": {"Rows"}})
+	}
+}
+
 // TestScanRowSourceColumns_ReadsLiterals covers the design-time schema scan:
 // a `<Source>Columns` method/func returning a `[]inputs.TreeColumn` literal is
 // read into FuncColumns (Title→Name, CellType carried); a computed Columns()
