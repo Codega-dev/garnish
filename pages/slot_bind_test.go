@@ -12,32 +12,61 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// slotTestHost builds a container holding one combo, the shape the binder
-// upgrades in place.
+// slotTestHost builds a container holding one combo plus its declared row,
+// the shape the panels declare: the combo stays and the row starts hidden.
 func slotTestHost() (*inputs.Container, *inputs.ComboBox) {
 	host := inputs.NewContainer("slot-host")
 	host.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1)))
 	combo := inputs.NewComboBox("SlotCombo", []string{"a", "b"})
 	catalog.ApplyVariant(combo, "ComboBox", "Outlined")
 	host.AddChild(combo)
+	row := cards.NewBindRow("SlotComboRow")
+	row.SetVisible(false)
+	host.AddChild(row)
 	return host, combo
 }
 
-// The binder swaps the combo for a BindRow in place and drives it.
+// The binder shows the panel's declared row, hides the combo, and drives it.
 func TestSlotBinder_SwapsComboForRow(t *testing.T) {
 	host, _ := slotTestHost()
 	s := newSlotBinder(host, "SlotCombo", "Card title", true)
 	if s == nil || s.row == nil {
 		t.Fatal("binder did not build a row")
 	}
-	if _, ok := core.FindByID(host, "SlotCombo").(*inputs.ComboBox); ok {
-		t.Error("combo should be swapped out")
+	combo, ok := core.FindByID(host, "SlotCombo").(*inputs.ComboBox)
+	if !ok {
+		t.Fatal("combo should stay in the tree")
+	}
+	if combo.IsVisible() {
+		t.Error("combo should be hidden once its row shows")
+	}
+	declared, _ := core.FindByID(host, "SlotComboRow").(*cards.BindRow)
+	if s.row != declared {
+		t.Error("binder should show the declared row, not build its own")
+	}
+	if !s.row.IsVisible() {
+		t.Error("the declared row should be visible")
 	}
 	if s.row.Selected() != "" {
 		t.Errorf("fresh row selected = %q, want empty", s.row.Selected())
 	}
 	if s.row.Required() != true {
 		t.Error("required slot should mark its row required")
+	}
+}
+
+// A panel that declares no row keeps its plain combo: the binder reports
+// nil and leaves the combo visible.
+func TestSlotBinder_UndeclaredRowLeavesComboAlone(t *testing.T) {
+	host := inputs.NewContainer("slot-undeclared")
+	combo := inputs.NewComboBox("SlotCombo", []string{"a", "b"})
+	catalog.ApplyVariant(combo, "ComboBox", "Outlined")
+	host.AddChild(combo)
+	if s := newSlotBinder(host, "SlotCombo", "Card title", false); s != nil {
+		t.Error("an undeclared row should yield a nil binder")
+	}
+	if !combo.IsVisible() {
+		t.Error("the combo should stay visible when no row is declared")
 	}
 }
 
