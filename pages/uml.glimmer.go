@@ -32,6 +32,11 @@ func (uml_ *Uml) Build() {
 	uml_dsl_status := inputs.NewLabel("uml-dsl-status", "")
 	uml_toolbar.AddChild(uml_dsl_status)
 	uml_.AddChild(uml_toolbar)
+	uml_groups := inputs.NewContainer("uml-groups")
+	catalog.ApplyVariant(uml_groups, "Container", "Plain")
+	uml_groups.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	uml_groups.SetVisible(false)
+	uml_.AddChild(uml_groups)
 	uml_canvas := uml.NewDiagram("uml-canvas")
 	uml_canvas.ShowGrid = true
 	uml_canvas.SetStretch(1, 1)

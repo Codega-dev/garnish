@@ -43,30 +43,6 @@ func colorRoles() []colorRole {
 	return nil
 }
 
-// sectionHelp maps each section header id to a plain-language explanation of
-// what that group of tokens is for and how it differs from the others — the
-// teaching text shown by the header's help icon. This page is meant to teach the
-// M3 system, not just configure it.
-func sectionHelp() map[string]string {
-	return map[string]string{
-		"theme-section-accent-hdr": "Accent colors carry your brand and signal interactivity — buttons, links, " +
-			"selected and active states. Primary is the single accent seed: it pairs a base color with an \"on\" " +
-			"color and derives an Inverse Primary of the same hue for dark surfaces. There is no tonal container fill — " +
-			"neutral chrome (selected rows, chips, cards) uses a Surface state layer. The status colors — " +
-			"Error, Warning, Success, Info — sit alongside on their own Status ramp, each independently editable.",
-		"theme-section-surfaces-hdr": "Surfaces are the neutral backgrounds your content sits on. The Surface ramp runs " +
-			"from the base Surface Dim — the canvas everything rests on — up through elevation levels that grow " +
-			"lighter as they rise, as if lit from above: Surface Low, Surface, Surface High, Surface Highest, plus Surface Variant " +
-			"and the high-contrast Inverse Surface used by snackbars and tooltips. Their on-colors (On Surface) are your " +
-			"default text and icon colors.",
-		"theme-section-utility-hdr": "Utility roles cover everything outside the core palette: Outline and dividers, " +
-			"and effects like Scrim and Shadow.",
-		"theme-section-shape-hdr":     "App-wide sizing: the corner-shape family every general surface follows, the base type size (1 rem, the anchor the whole type scale rescales from), and the spacing base — the grid unit every spacing value is a multiple of.",
-		"theme-section-motion-hdr":    "Animation durations, in frames at 60fps, for transitions — plus interaction timings like the undo-coalesce window.",
-		"theme-section-textstyle-hdr": "The type scale: each role's font family, size (in rem, relative to the base body size), and weight. Editing the base size rescales the whole scale.",
-	}
-}
-
 // colorPair is a base color and its paired "on" color, rendered as one ColorPair
 // tile under id "theme-cp-<key>" that carries both: the base fills the tile and
 // the on-color is its swatch + caption tint. Both are editable. key is the base

@@ -15,7 +15,7 @@ import (
 // reused across archetype switches (SetSource, not a rebuild), and the card has no
 // decoration control.
 func TestFontCardCodeArchetypeReusesEditor(t *testing.T) {
-	c := NewFontCard()
+	c := NewFontCard("fontCard")
 	if c.CodePreview() != nil {
 		t.Fatal("a Text card built a code editor")
 	}
@@ -37,7 +37,7 @@ func TestFontCardCodeArchetypeReusesEditor(t *testing.T) {
 // A moved type control marks the Code preview stale; the next Layout re-lays it
 // out against the active theme's Code role.
 func TestFontCardCodePreviewFollowsControls(t *testing.T) {
-	c := NewFontCard()
+	c := NewFontCard("fontCard")
 	c.SetArchetype(FontArchetypeCode)
 	c.Layout(render.Rect{W: 225, H: 600})
 	if c.codeStale {
@@ -57,7 +57,7 @@ func TestFontCardCodePreviewFollowsControls(t *testing.T) {
 // switching archetypes shows exactly one stage child id, hides the rest, and
 // shows the block-text controls only for Text.
 func TestFontCardArchetypeSpecimenIDs(t *testing.T) {
-	c := NewFontCard()
+	c := NewFontCard("fontCard")
 
 	// Root order is designer-declared: header, usage, stage, controls.
 	var rootIDs []string
@@ -208,7 +208,7 @@ func TestFontCardBuildDeclaresConstantConfiguration(t *testing.T) {
 // A fresh card previews Build's default sentence; a host's specimen text
 // replaces it and survives an archetype round trip.
 func TestFontCardTextSpecimenDefaultAndOverride(t *testing.T) {
-	c := NewFontCard()
+	c := NewFontCard("fontCard")
 	const wantDefault = "Body text carries the main content of a panel, sized to stay comfortable at reading distance."
 	if got := c.PreviewLabel().Text; got != wantDefault {
 		t.Errorf("fresh card preview = %q, want %q", got, wantDefault)
@@ -224,7 +224,7 @@ func TestFontCardTextSpecimenDefaultAndOverride(t *testing.T) {
 // An archetype switch after a stamped custom preview hides the custom host and
 // shows the archetype's specimen alone.
 func TestFontCardSetArchetypeDropsCustomPreview(t *testing.T) {
-	c := NewFontCard()
+	c := NewFontCard("fontCard")
 	c.SetPreview(inputs.NewLabel("custom-specimen", "custom"))
 	c.SetArchetype(FontArchetypeButton)
 

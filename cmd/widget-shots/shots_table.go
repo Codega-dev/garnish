@@ -50,7 +50,7 @@ func shotTable() []shot {
 		{name: "garnish-typography-ui-cards", w: 1000, h: 1500, make: pages.TypographyUICardsShot},
 		{name: "garnish-typography-editor-cards", w: 1000, h: 2000, make: pages.TypographyEditorCardsShot},
 		{name: "garnish-fontcard", w: 320, h: 560, make: func() core.Widget {
-			c := garnishcards.NewFontCard()
+			c := garnishcards.NewFontCard("fontCard")
 			c.SetRoleName("Body")
 			if s := c.SampleTop(); s != nil {
 				s.SetText("The main content of dialogs and side panels, sized for comfortable reading.")
@@ -59,7 +59,7 @@ func shotTable() []shot {
 			return c
 		}},
 		{name: "garnish-fontcard-button", w: 320, h: 420, make: func() core.Widget {
-			c := garnishcards.NewFontCard()
+			c := garnishcards.NewFontCard("fontCard")
 			c.SetRoleName("Button")
 			c.SetArchetype(garnishcards.FontArchetypeButton)
 			if s := c.SampleTop(); s != nil {
@@ -69,7 +69,7 @@ func shotTable() []shot {
 			return c
 		}},
 		{name: "garnish-fontcard-tooltip", w: 320, h: 420, make: func() core.Widget {
-			c := garnishcards.NewFontCard()
+			c := garnishcards.NewFontCard("fontCard")
 			c.SetRoleName("Caption")
 			c.SetArchetype(garnishcards.FontArchetypeTooltip)
 			if s := c.SampleTop(); s != nil {
@@ -79,7 +79,7 @@ func shotTable() []shot {
 			return c
 		}},
 		{name: "garnish-fontcard-overline", w: 320, h: 420, make: func() core.Widget {
-			c := garnishcards.NewFontCard()
+			c := garnishcards.NewFontCard("fontCard")
 			c.SetRoleName("Overline")
 			c.SetArchetype(garnishcards.FontArchetypeOverline)
 			if s := c.SampleTop(); s != nil {
@@ -89,7 +89,7 @@ func shotTable() []shot {
 			return c
 		}},
 		{name: "garnish-fontcard-placeholder", w: 320, h: 420, make: func() core.Widget {
-			c := garnishcards.NewFontCard()
+			c := garnishcards.NewFontCard("fontCard")
 			c.SetRoleName("Placeholder")
 			c.SetArchetype(garnishcards.FontArchetypePlaceholder)
 			if s := c.SampleTop(); s != nil {
@@ -101,7 +101,7 @@ func shotTable() []shot {
 		{name: "garnish-fontcard-variant-tooltip", w: 320, h: 420, make: func() core.Widget {
 			// Proves the catalog variant path end-to-end: the archetype is applied
 			// declaratively (not via SetArchetype), reshaping the card the same way.
-			c := garnishcards.NewFontCard()
+			c := garnishcards.NewFontCard("fontCard")
 			c.SetRoleName("Caption")
 			if err := glimcat.ApplyVariant(c, "FontCard", "Tooltip"); err != nil {
 				log.Printf("ApplyVariant: %v", err)
@@ -115,7 +115,7 @@ func shotTable() []shot {
 		{name: "garnish-fontcard-code", w: 320, h: 520, make: func() core.Widget {
 			// The Code role previews through a read-only editor showing one inline
 			// span and one fenced block, both painted from the Code role.
-			c := garnishcards.NewFontCard()
+			c := garnishcards.NewFontCard("fontCard")
 			c.SetRoleName("Code")
 			if err := glimcat.ApplyVariant(c, "FontCard", "Code"); err != nil {
 				log.Printf("ApplyVariant: %v", err)
