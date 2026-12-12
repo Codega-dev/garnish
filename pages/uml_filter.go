@@ -9,10 +9,9 @@ import (
 
 	"github.com/ricochet2200/ariadne/layered"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // Group filter for the UML page: a chip row toggles table groups derived per
@@ -21,30 +20,44 @@ import (
 // are preserved, so toggling is O(1) plus a repaint and edges into hidden
 // tables render as ghost stubs (see glimmer/graphs/ghost.go).
 
-// buildGroupRow creates the chip row beneath the toolbar. Done post-Build
-// (like padToolbar) so the designer-owned widget tree is untouched: the row
-// is layout-engine chrome that survives a designer round-trip.
+// buildGroupRow caches the chip row Build declares beneath the toolbar. The
+// row itself is designer-owned — uml.glimmer.go declares it hidden until the
+// first import derives groups — so there is nothing to create here; the
+// method only remembers the lookup for rebuildGroupChips.
 func (u *Uml) buildGroupRow() {
-	row := core.NewBaseWidget("uml-groups")
-	row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(1.5)))
-	u.InsertChild(row, 1)
+	u.groupRow, _ = core.FindByID(u, "uml-groups").(*inputs.Container)
 }
 
-// rebuildGroupChips recreates one chip per group. Filled reads as visible,
-// outlined as filtered out (MUI filter-chip selected idiom). Called after
-// every successful import, when group membership is recomputed.
+// rebuildGroupChips stamps one chip per group through the declared row's
+// SetSource: one row per group in u.groups order, the item template handing
+// out the next group's chip. Filled reads as visible, outlined as filtered
+// out (MUI filter-chip selected idiom). Called after every successful
+// import, when group membership is recomputed.
 func (u *Uml) rebuildGroupChips() {
-	row := core.FindByID(u, "uml-groups")
+	row := u.groupRow
+	if row == nil {
+		row, _ = core.FindByID(u, "uml-groups").(*inputs.Container)
+		u.groupRow = row
+	}
 	if row == nil {
 		return
 	}
-	base, ok := row.(*core.BaseWidget)
-	if !ok {
+	if len(u.groups) == 0 {
+		row.SetSource(nil, nil)
+		row.SetVisible(false)
 		return
 	}
-	base.ClearChildren()
+	ids := make([]string, 0, len(u.groups))
 	for _, g := range u.groups {
-		g := g
+		ids = append(ids, g.id)
+	}
+	next := 0
+	row.SetSource(data.NewStringsRows(data.NewStrings(ids...)), func() (core.Widget, func(data.Row)) {
+		if next >= len(u.groups) {
+			return nil, nil
+		}
+		g := u.groups[next]
+		next++
 		chip := inputs.NewChip("uml-group-"+g.id, chipLabel(g))
 		chip.Clickable = true
 		if u.hiddenGroups[g.id] {
@@ -53,15 +66,17 @@ func (u *Uml) rebuildGroupChips() {
 			chip.ChipVariant = inputs.ChipFilled
 		}
 		chip.SubscribeClicked(func() { u.setGroupHidden(g.id, !u.hiddenGroups[g.id]) })
-		base.AddChild(chip)
-	}
+		return chip, nil
+	})
+	row.SetVisible(true)
 }
 
-// rebuildGroupPanel rebuilds the floating filter panel: a header plus one
-// checkbox per group, checked exactly for the visible ones. The panel lives
-// in the diagram's top-left corner slot (see uml.Diagram.SetPanel), above
-// the canvas, so the filter stays reachable while panning. Empty groups
-// clear the panel.
+// rebuildGroupPanel fills the floating filter card — a header plus one
+// checkbox per group, checked exactly for the visible ones — and installs
+// it in the diagram's top-left corner slot (see uml.Diagram.SetPanel),
+// above the canvas, so the filter stays reachable while panning. The card's
+// widget tree is declared in uml_filter_panel.glimmer.go; this only fills
+// it and hands the selection back. Empty groups clear the panel.
 func (u *Uml) rebuildGroupPanel() {
 	if u.binder == nil {
 		return
@@ -71,9 +86,7 @@ func (u *Uml) rebuildGroupPanel() {
 		d.SetPanel(nil)
 		return
 	}
-	box := inputs.NewContainer("uml-filter-panel")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1)))
-	box.AddChild(inputs.NewLabel("uml-filter-title", "Groups"))
+	card := NewUmlFilterPanel()
 	opts := make([]string, 0, len(u.groups))
 	sel := map[int]bool{}
 	for i, g := range u.groups {
@@ -82,11 +95,9 @@ func (u *Uml) rebuildGroupPanel() {
 			sel[i] = true
 		}
 	}
-	checks := inputs.NewCheckbox("uml-filter-checks", opts)
-	checks.Selected = sel
-	checks.SubscribeChanged(func(s []int) { u.setGroupsHiddenFromPanel(s) })
-	box.AddChild(checks)
-	d.SetPanel(box)
+	card.SetGroups(opts, sel)
+	card.OnSelection = u.setGroupsHiddenFromPanel
+	d.SetPanel(card)
 }
 
 // chipLabel renders "name (n)" so a chip advertises how many tables it
