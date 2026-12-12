@@ -102,12 +102,23 @@ func TestWorkflow_ToolbarRhythm(t *testing.T) {
 	if refresh.Label.IconName != theme.IconRefresh {
 		t.Errorf("refresh icon = %q, want %q", refresh.Label.IconName, theme.IconRefresh)
 	}
+	if refresh.Tooltip != "Refresh" {
+		t.Errorf("refresh Tooltip field = %q, want Refresh (declared in Build)", refresh.Tooltip)
+	}
 	tip, _ := core.FindByID(w, "workflow-refresh_tooltip").(*inputs.ToolTip)
 	if tip == nil {
 		t.Fatal("refresh tooltip missing")
 	}
 	if tip.Text != "Refresh" {
 		t.Errorf("refresh tooltip = %q, want Refresh", tip.Text)
+	}
+	if p := tip.Parent(); p == nil || p.ID() != "workflow-refresh" {
+		t.Errorf("refresh tooltip parent = %v, want the workflow-refresh button hosting it", p)
+	}
+	for _, c := range bar.Children() {
+		if _, ok := c.(*inputs.ToolTip); ok {
+			t.Error("workflow-toolbar must not carry a tooltip child; the declared tooltip belongs to the button")
+		}
 	}
 	status, _ := core.FindByID(w, "workflow-status").(*inputs.Label)
 	if status == nil {
