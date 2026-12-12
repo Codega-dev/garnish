@@ -20,8 +20,6 @@ var handComposeBacklog = map[string]int{
 	"cards/fieldeditors.go": 2,
 	// Programmatic pager widget with no .glimmer.go by design.
 	"cards/print_preview.go": 5,
-	// The step body is the target's panel, mounted by the shell.
-	"pages/configure_binding.go": 1,
 	// Pure-Go help page with no .glimmer.go by design.
 	"pages/printing.go": 5,
 	// Programmatic toolbar buttons, installed once by whoever arrives first.
