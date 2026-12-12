@@ -22,6 +22,7 @@ import (
 func ApplyTabsInOrder(tc TabContainer, node *models.NodeJSON, contentByID map[string]core.Widget, resolveAction func(name string) func()) {
 	labels := GetTabLabels(node)
 	icons := GetTabIcons(node)
+	badges := GetTabBadges(node)
 	kinds := GetTabKinds(node)
 	actions := GetTabActions(node)
 	childIdx := 0
@@ -84,6 +85,9 @@ func ApplyTabsInOrder(tc TabContainer, node *models.NodeJSON, contentByID map[st
 		}
 		if railIdx < len(icons) && icons[railIdx] != "" {
 			tc.SetTabIconByName(railIdx, icons[railIdx])
+		}
+		if kind == TabKindTab && railIdx < len(badges) && badges[railIdx] > 0 {
+			tc.SetTabBadgeCount(railIdx, badges[railIdx])
 		}
 	}
 }

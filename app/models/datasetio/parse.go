@@ -276,6 +276,14 @@ func decodeItemBindings(e ast.Expr) ([]models.RecordFieldBinding, error) {
 				b.Func = decodeFuncCall(kv.Value)
 				continue
 			}
+			if id.Name == "TabIndex" {
+				n, err := decodeInt(kv.Value)
+				if err != nil {
+					return nil, fmt.Errorf("datasetio: ItemBindings.TabIndex: %w", err)
+				}
+				b.TabIndex = n
+				continue
+			}
 			s, err := decodeString(kv.Value)
 			if err != nil {
 				return nil, fmt.Errorf("datasetio: ItemBindings.%s: %w", id.Name, err)

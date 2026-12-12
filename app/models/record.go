@@ -46,6 +46,12 @@ type RecordFieldBinding struct {
 	// legacy: the primary input, exactly today's behavior.
 	Field string
 
+	// TabIndex is the rail index of the tab whose badge this binding
+	// feeds. It is read only when Field is "TabBadgeCount" (the target is
+	// a TabView and the value feeds SetTabBadgeCount(TabIndex, n)); every
+	// other binding leaves it 0 and ignores it.
+	TabIndex int
+
 	// Func, when non-nil, replaces Column as the value source: the named
 	// registry function is applied to its arg columns and the result
 	// populates the widget. Column must then be empty — a field has one

@@ -97,6 +97,9 @@ func EmitVar(ds models.Dataset, prefix string) string {
 			if ib.Field != "" {
 				field += ", Field: " + strconv.Quote(ib.Field)
 			}
+			if ib.Field == "TabBadgeCount" {
+				field += fmt.Sprintf(", TabIndex: %d", ib.TabIndex)
+			}
 			if ib.Func != nil {
 				field += ", Func: " + emitFuncCallValue(ib.Func)
 			}
