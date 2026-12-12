@@ -1396,12 +1396,7 @@ func (d *Designer) populateInspector(slot core.Widget) {
 		if n == nil || !propBindable(n.Type, field) {
 			return nil
 		}
-		bindType := "string"
-		if e, ok := glimcat.Get(n.Type); ok {
-			if spec, ok := e.LookupField(field); ok && spec.Type == glimcat.FieldBool {
-				bindType = "bool"
-			}
-		}
+		bindType := bindTypeFor(n.Type, field)
 		cols := d.schemaColumnsFor(scope.QueryField())
 		options, _ := propertyBindOptionsFor(bindType, cols, d.schemaColumnsFor)
 		return options

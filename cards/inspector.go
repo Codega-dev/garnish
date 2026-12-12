@@ -1250,21 +1250,23 @@ func (in *Inspector) boundLabel(field string) (string, bool) {
 	return in.onFieldBound(in.node.ID, field)
 }
 
-// bindCell renders a string/icon/bool property's value cell when the host
-// offers bind options for it. String/icon properties keep the free-solo
-// bind combo: columns and ƒ functions grouped under Record/Function
-// headers, typing sets the static value, clearing the field unbinds.
-// Bool properties (a Checkbox's Checked) keep their static checkbox beside
-// a column picker: the checkbox writes the static bool, picking a column
-// binds (and hides conditions), clearing unbinds. Otherwise a bound
-// property renders a readonly provenance row — a word chip plus the value,
-// with a tooltip pointing at the owning scope — so a child never reads as
-// holding a literal it doesn't. Clicking the row swaps it for the combo.
+// bindCell renders a string/icon/bool/int property's value cell when the
+// host offers bind options for it. String/icon properties keep the
+// free-solo bind combo: columns and ƒ functions grouped under
+// Record/Function headers, typing sets the static value, clearing the
+// field unbinds. Bool properties (a Checkbox's Checked) keep their static
+// checkbox beside a column picker; whole-number properties (a Stepper's
+// CompletedThrough) keep their static number editor beside a column
+// picker: the static editor writes the literal, picking a column binds
+// (and hides conditions), clearing unbinds. Otherwise a bound property
+// renders a readonly provenance row — a word chip plus the value, with a
+// tooltip pointing at the owning scope — so a child never reads as holding
+// a literal it doesn't. Clicking the row swaps it for the combo.
 func (in *Inspector) bindCell(id string, f InspectorField) (core.Widget, bool) {
 	if in.onBindOptions == nil || in.onCommitField == nil || in.node == nil {
 		return nil, false
 	}
-	if f.Type != catalog.FieldString && f.Type != catalog.FieldIcon && f.Type != catalog.FieldBool {
+	if f.Type != catalog.FieldString && f.Type != catalog.FieldIcon && f.Type != catalog.FieldBool && f.Type != catalog.FieldInt {
 		return nil, false
 	}
 	opts := in.onBindOptions(in.node.ID, f.Name)
@@ -1277,6 +1279,9 @@ func (in *Inspector) bindCell(id string, f InspectorField) (core.Widget, bool) {
 	}
 	if f.Type == catalog.FieldBool {
 		return in.bindBoolCell(id, f, opts, display, bound), true
+	}
+	if f.Type == catalog.FieldInt {
+		return in.bindIntCell(id, f, opts, display, bound), true
 	}
 	current := ""
 	if s, ok := in.fieldCurrent(f).(string); ok {
@@ -1323,6 +1328,55 @@ func (in *Inspector) bindBoolCell(id string, f InspectorField, opts []string, di
 	cell := NewInspectorBindBoolCell(id)
 	cell.SetChecked(current)
 	cell.SubscribeCheck(func(on bool) { in.setProp(field, on) })
+	cell.SetOptions(options)
+	cell.SetPickValue(pickCurrent)
+	cell.SubscribePick(func(value string) {
+		in.setBindEditing(nodeID, field, false)
+		in.onCommitField(nodeID, field, value)
+	})
+	return cell.Inner()
+}
+
+// bindIntCell renders a whole-number property's value cell when the host
+// offers bind options for it: the static number editor beside a column
+// picker, so one row owns both the literal and the binding (the
+// bindBoolCell shape with a number editor in the checkbox's place). Typing
+// a number writes the static int through setProp (no source reload, so it
+// never steals focus); blank deletes the prop (0 is the absent default);
+// picking an int column or ƒ binds through onCommitField; clearing the
+// picker unbinds. A bound value the offered set no longer holds rides at
+// the end, ungrouped — never silently dropped.
+//
+// The row skeleton (number editor + picker) is the InspectorBindIntCell
+// card (declared in inspector_bind_int_cell.glimmer.go); per-row
+// variability rides the setters below. The card is a Build owner only —
+// the row keeps its plain *core.BaseWidget runtime type and historical ids
+// (existing row and pages tests assert both), so the inner wrap is
+// unwrapped before returning.
+func (in *Inspector) bindIntCell(id string, f InspectorField, opts []string, display string, bound bool) core.Widget {
+	nodeID, field := in.node.ID, f.Name
+	options := append([]string{}, opts...)
+	if bound && display != "" && !slices.Contains(options, display) {
+		options = append(options, display)
+	}
+	pickCurrent := ""
+	if bound {
+		pickCurrent = display
+	}
+	cell := NewInspectorBindIntCell(id)
+	// Seed before subscribing: TextInput publishes on SetText, so this
+	// order keeps the seed from firing a spurious static write.
+	cell.SetStaticText(numberText(in.fieldCurrent(f)))
+	cell.SubscribeStatic(func(text string) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			in.deleteProp(field)
+			return
+		}
+		if n, err := strconv.Atoi(text); err == nil {
+			in.setProp(field, n)
+		}
+	})
 	cell.SetOptions(options)
 	cell.SetPickValue(pickCurrent)
 	cell.SubscribePick(func(value string) {
