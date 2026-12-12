@@ -112,14 +112,16 @@ type FontCard struct {
 // Theme page's editor-colours group, take the same width so the column stays even.
 const FontCardMaxW = 225
 
-// NewFontCard constructs a FontCard: runs Build() to install the designer-defined
-// controls, then applies the mock's token styling — a token-styled surface, a
-// header row, a preview stage, and the compact control block — and establishes
-// the default Text archetype. Build declares the full tree in final order
+// NewFontCard constructs a FontCard with the host-given root id: runs Build()
+// to install the designer-defined controls, then applies the mock's token
+// styling — a token-styled surface, a header row, a preview stage, and the
+// compact control block — and establishes the default Text archetype. The host
+// (a page, a shot table) gives each card its own id; ids inside the card stay
+// card-scoped. Build declares the full tree in final order
 // (header, usage, stage with every specimen, controls), so this wires and styles
 // without child-list mutations.
-func NewFontCard() *FontCard {
-	fontCard := &FontCard{BaseWidget: core.NewBaseWidget("fontCard")}
+func NewFontCard(id string) *FontCard {
+	fontCard := &FontCard{BaseWidget: core.NewBaseWidget(id)}
 	fontCard.Build()
 	tk := theme.Active().Tokens
 
@@ -279,6 +281,9 @@ func (fc *FontCard) styleSpecimens(tk theme.Tokens) {
 		lbl.Hints.StretchH = 1
 	}
 }
+
+// Archetype reports the archetype the card currently previews.
+func (fc *FontCard) Archetype() FontArchetype { return fc.archetype }
 
 // SetArchetype reshapes a card at runtime to archetype a. A custom stamped
 // preview (SetPreview) never survives it: the custom host's binding is dropped

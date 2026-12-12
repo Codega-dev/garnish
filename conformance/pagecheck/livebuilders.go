@@ -32,6 +32,13 @@ var panelBuilders = map[string]func() core.Widget{
 	"ToolbarSectionsPanel": func() core.Widget { return cards.NewToolbarSectionsPanel(cards.BindEnv{}) },
 }
 
+// idCardBuilders maps card Build receivers whose constructor takes an id (so
+// the generated projectwidgets dispatch cannot call it) to a builder that
+// instantiates one with the conformance fixture id.
+var idCardBuilders = map[string]func() core.Widget{
+	"FontCard": func() core.Widget { return cards.NewFontCard("fontCard") },
+}
+
 // liveBuilderForFile maps a cards .glimmer.go file to its registered project
 // widget constructor: the file's sole Build receiver type
 // (models.OwnBuildReceiver) must be a key of projectwidgets.Builders. A file
@@ -51,6 +58,10 @@ func liveBuilderForFile(path string) (string, func() core.Widget, bool) {
 		return "", nil, false
 	}
 	build, ok := projectwidgets.Builders[recv]
+	if ok {
+		return recv, build, ok
+	}
+	build, ok = idCardBuilders[recv]
 	if ok {
 		return recv, build, ok
 	}

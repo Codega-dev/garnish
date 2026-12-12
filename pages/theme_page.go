@@ -3,18 +3,14 @@ package pages
 import (
 	"context"
 	"image/color"
-	"log"
-	"strings"
 
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/themestate"
 	garnishcards "example.com/garnish/cards"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/canvas"
-	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/themes"
@@ -137,8 +133,8 @@ func wireFontPickerStore(fp *inputs.FontPicker, env *fontstore.Env) {
 // styling), then the runtime-only behavior: edit subscriptions and a scroll
 // wrapper.
 func (p *ThemePage) populate() {
-	// Swap the UI text-style rows for FontCards first; the row-based seed/wire
-	// passes below then no-op for those roles (their row ids are gone).
+	// Seed and wire the Build-declared FontCards first, then the editor chrome
+	// groups, then the visual pass and the remaining edit subscriptions.
 	installTypoCards(p)
 	installEditorTypoCards(p)
 	installEditorChrome(p)
@@ -147,12 +143,12 @@ func (p *ThemePage) populate() {
 	wireAdvancedEdits(p)
 }
 
-// installTypoCards replaces the UI text-style rows under
-// theme-section-textstyle with a responsive flow of FontCards — one per role,
-// in uiTextStyleCatalog order. Each card's family / rem / weight controls are
+// installTypoCards builds the specs for the UI text-style FontCards Build
+// declares under theme-section-textstyle — one per role, in
+// uiTextStyleCatalog order. Each card's family / rem / weight controls are
 // seeded from the role's TextStyle and write edits back through themestate; the
 // card's remaining controls (padding, colour, sample text) drive its own live
-// preview. The editor text-style rows are left untouched.
+// preview. The editor text-style cards are left to installEditorTypoCards.
 func installTypoCards(root core.Widget) {
 	lg := themestate.Logical()
 	factory := themes.Build(themes.LightTokens()).Tokens // shipped defaults, for clear→revert
@@ -160,6 +156,7 @@ func installTypoCards(root core.Widget) {
 	for _, v := range uiTextStyleCatalog() {
 		variant := v.variant
 		spec := fontCardSpec{
+			id:           "theme-font-" + v.name,
 			name:         v.name,
 			usage:        uiTextStyleUsage(variant),
 			specimen:     uiTextStyleSample(variant),
@@ -212,14 +209,13 @@ func installTypoCards(root core.Widget) {
 		}
 		specs = append(specs, spec)
 	}
-	installFontCards(root, "theme-section-textstyle", specs)
+	installFontCards(root, specs)
 }
 
 // installEditorTypoCards is the editor-scale counterpart to installTypoCards:
-// it replaces the rows under theme-section-editor-textstyle with one FontCard
-// per editorTextStyleCatalog role, seeded from and wired to the EditorTextStyles
-// token array. The Build-declared editor rows are dropped (ClearChildren), so
-// the row-based seed/wire passes for editor roles below then no-op.
+// it builds the specs for the FontCards Build declares under
+// theme-section-editor-textstyle — one per editorTextStyleCatalog role, seeded
+// from and wired to the EditorTextStyles token array.
 func installEditorTypoCards(root core.Widget) {
 	lg := themestate.Logical()
 	factory := themes.Build(themes.LightTokens()).Tokens // shipped defaults, for clear→revert
@@ -227,6 +223,7 @@ func installEditorTypoCards(root core.Widget) {
 	for _, v := range editorTextStyleCatalog() {
 		variant := v.variant
 		spec := fontCardSpec{
+			id:           "theme-font-editor-" + v.name,
 			name:         v.name,
 			usage:        editorTextStyleUsage(variant),
 			specimen:     editorTextStyleSample(variant),
@@ -281,83 +278,79 @@ func installEditorTypoCards(root core.Widget) {
 		}
 		specs = append(specs, spec)
 	}
-	installFontCards(root, "theme-section-editor-textstyle", specs)
+	installFontCards(root, specs)
 }
 
-// installEditorChrome appends the editor-colours group and the code-block
-// spacing group after the editor font cards in theme-section-editor-textstyle.
-// Link colour is a Tokens field; the strike, code fill / edge and blockquote bar
-// live in EditorStyles, which themestate keeps as EditorChrome so the edit is
-// undoable and persisted with the Tokens. Every control therefore writes through
-// themestate (an undo step plus a save) and survives a restart.
+// installEditorChrome seeds and wires the editor-colours group and the
+// code-block spacing group Build declares after the editor font cards in
+// theme-section-editor-textstyle. Link colour is a Tokens field; the strike,
+// code fill / edge and blockquote bar live in EditorStyles, which themestate
+// keeps as EditorChrome so the edit is undoable and persisted with the Tokens.
+// Every control therefore writes through themestate (an undo step plus a save)
+// and survives a restart.
 func installEditorChrome(root core.Widget) {
-	section, ok := core.FindByID(root, "theme-section-editor-textstyle").(*core.BaseWidget)
-	if !ok {
-		return
-	}
-	lg, ch := themestate.Logical(), themestate.LogicalEditorChrome()
+	lg := themestate.Logical()
+	ch := themestate.LogicalEditorChrome()
 	pick := func(set, fallback color.RGBA) color.RGBA {
 		if set.A != 0 {
 			return set
 		}
 		return fallback
 	}
-	group := func(id, title string) *inputs.Container {
-		g := inputs.NewContainer(id)
-		g.SetVariant(theme.ContainerPlain)
-		g.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(2)))
-		g.Hints.Max.W = garnishcards.FontCardMaxW
-		hdr := inputs.NewLabel(id+"-hdr", title)
-		hdr.SetFontWeight(600)
-		g.AddChild(hdr)
-		return g
+	// The groups keep the cards' width and the headers their weight, as the
+	// old composition helper set them.
+	group := func(id string) {
+		if g, ok := core.FindByID(root, id).(*inputs.Container); ok {
+			g.Hints.Max.W = garnishcards.FontCardMaxW
+		}
+		if hdr, ok := core.FindByID(root, id+"-hdr").(*inputs.Label); ok {
+			hdr.SetFontWeight(600)
+		}
 	}
-	colours := group("theme-editor-colours", "Editor colours")
+	group("theme-editor-colours")
+	group("theme-editor-blockspacing")
 	// write applies one edit through the themestate entry point that owns the
 	// field: EditTokens for a Tokens colour, EditEditorChrome for an EditorStyles one.
-	colourField := func(id, label string, seed color.RGBA, write func(color.RGBA)) {
-		cf := inputs.NewColorField(id)
-		cf.SetLabel(label)
+	colourField := func(id string, seed color.RGBA, write func(color.RGBA)) {
+		cf, ok := core.FindByID(root, id).(*inputs.ColorField)
+		if !ok {
+			return
+		}
 		cf.SetColor(seed)
 		cf.SubscribeChanged(write)
-		colours.AddChild(cf)
 	}
 	chrome := func(set func(*themestate.EditorChrome, color.RGBA)) func(color.RGBA) {
 		return func(c color.RGBA) {
 			themestate.EditEditorChrome("", func(e *themestate.EditorChrome) { set(e, c) })
 		}
 	}
-	colourField("theme-editor-colour-link", "Link", lg.LinkText, func(c color.RGBA) {
+	colourField("theme-editor-colour-link", lg.LinkText, func(c color.RGBA) {
 		themestate.EditTokens(func(tk *theme.Tokens) { tk.LinkText = c })
 	})
-	colourField("theme-editor-colour-strike", "Strikethrough", ch.StrikethroughText,
+	colourField("theme-editor-colour-strike", ch.StrikethroughText,
 		chrome(func(e *themestate.EditorChrome, c color.RGBA) { e.StrikethroughText = c }))
-	colourField("theme-editor-colour-codebg", "Code background", pick(ch.CodeBackground, lg.SurfaceHighest),
+	colourField("theme-editor-colour-codebg", pick(ch.CodeBackground, lg.SurfaceHighest),
 		chrome(func(e *themestate.EditorChrome, c color.RGBA) { e.CodeBackground = c }))
-	colourField("theme-editor-colour-codeborder", "Code border", pick(ch.CodeBorder, lg.OutlineVariant),
+	colourField("theme-editor-colour-codeborder", pick(ch.CodeBorder, lg.OutlineVariant),
 		chrome(func(e *themestate.EditorChrome, c color.RGBA) { e.CodeBorder = c }))
-	colourField("theme-editor-colour-quotebar", "Blockquote bar", ch.BlockquoteBar,
+	colourField("theme-editor-colour-quotebar", ch.BlockquoteBar,
 		chrome(func(e *themestate.EditorChrome, c color.RGBA) { e.BlockquoteBar = c }))
-	section.AddChild(colours)
 
-	spacing := group("theme-editor-blockspacing", "Code block spacing")
-	numField := func(id, label string, v, max int, set func(*themestate.EditorChrome, int)) {
-		in := inputs.NewNumberInput(id)
-		in.SetSize(theme.TextInputSizeSmall)
-		in.SetLabel(label)
-		in.Min, in.Max, in.Step = 1, float64(max), 1
+	numField := func(id string, v int, set func(*themestate.EditorChrome, int)) {
+		in, ok := core.FindByID(root, id).(*inputs.NumberInput)
+		if !ok {
+			return
+		}
 		in.SetValue(float64(v))
 		in.SubscribeChanged(func(val float64) {
 			themestate.EditEditorChrome(id, func(e *themestate.EditorChrome) { set(e, int(val)) })
 		})
 		persistOnBlur(in)
-		spacing.AddChild(in)
 	}
-	numField("theme-editor-code-padding", "Padding", ch.CodeBlockPadding, 48,
+	numField("theme-editor-code-padding", ch.CodeBlockPadding,
 		func(e *themestate.EditorChrome, n int) { e.CodeBlockPadding = n })
-	numField("theme-editor-code-radius", "Radius", ch.CodeBlockRadius, 32,
+	numField("theme-editor-code-radius", ch.CodeBlockRadius,
 		func(e *themestate.EditorChrome, n int) { e.CodeBlockRadius = n })
-	section.AddChild(spacing)
 }
 
 // editorRoleSpacingCaps reports which per-role spacing controls apply to an
@@ -375,10 +368,13 @@ func editorRoleSpacingCaps(v theme.EditorTextStyleVariant) (blockSpacing, lineSp
 	return false, false
 }
 
-// fontCardSpec describes one role's FontCard: its display name, the "when to use
-// this role" sample text, the style to seed its controls from, and the four
-// token setters its controls write through. Shared by the UI and editor scales.
+// fontCardSpec describes one role's FontCard: the card's id in Build, its
+// display name, the "when to use this role" sample text, the style to seed its
+// controls from, and the four token setters its controls write through. Shared
+// by the UI and editor scales.
 type fontCardSpec struct {
+	// id is the card's id in Build: theme-font-<Role> / theme-font-editor-<Role>.
+	id    string
 	name  string
 	usage string
 	// specimen is the sample text a Text-archetype card previews (role-specific,
@@ -424,18 +420,11 @@ type onColorBinding struct {
 	set func(*theme.Tokens, color.RGBA)
 }
 
-// installFontCards replaces the children of the section under sectionID with a
-// responsive flow of FontCards, one per spec, each seeded from its style and
-// subscribed so its controls write edits back through themestate.
-func installFontCards(root core.Widget, sectionID string, specs []fontCardSpec) {
-	section, ok := core.FindByID(root, sectionID).(*core.BaseWidget)
-	if !ok {
-		return
-	}
-	section.ClearChildren()
-	// Cards flow left-to-right and wrap, instead of the prior vertical stack.
-	section.SetLayout(layout.NewWrapLayout(theme.Active().Tokens.Space(2), theme.Active().Tokens.Space(2)))
-
+// installFontCards seeds and wires the FontCards Build declares — one per
+// spec, resolved by id. Build owns the cards, their order, their archetypes
+// and the wrap layout; this seeds each card from its style and subscribes its
+// controls so edits write back through themestate.
+func installFontCards(root core.Widget, specs []fontCardSpec) {
 	lg := themestate.Logical()
 	fopts := fontOptions()
 	famLabels := make([]string, len(fopts))
@@ -444,7 +433,10 @@ func installFontCards(root core.Widget, sectionID string, specs []fontCardSpec) 
 	}
 
 	for _, s := range specs {
-		card := garnishcards.NewFontCard()
+		card, ok := core.FindByID(root, s.id).(*garnishcards.FontCard)
+		if !ok {
+			continue
+		}
 		card.SetRoleName(s.name)
 		seedFontCard(card, s.seed, lg, fopts, famLabels)
 		if top := card.SampleTop(); top != nil {
@@ -463,16 +455,13 @@ func installFontCards(root core.Widget, sectionID string, specs []fontCardSpec) 
 		wireFontCard(card, s.key, fopts, defaultIdx, s.setFamily, s.setRem, s.setWeight, setColor, func() { seedThemePageVisuals(root) })
 		wireBlockSpacing(card, s)
 		if s.setLineSpacing != nil {
-			addLineSpacingControl(card, s.seed, s.key, s.setLineSpacing)
+			showLineSpacingControl(card, s.seed, s.key, s.setLineSpacing)
 		}
-		// Reshape the card to its archetype (Button / Tooltip / Overline /
-		// Placeholder / Code / Text) via the registered FontCard variant. The card
-		// owns the preview swap + live control-tracking, so the host no longer pokes
-		// at the preview label directly.
-		if err := glimcat.ApplyVariant(card, "FontCard", s.archetype.String()); err != nil {
-			// The catalog was reset (a test, or a host that clears it): the typed
-			// call reaches the same state, so the card still takes its archetype.
-			log.Printf("theme page: FontCard %q variant: %v", s.name, err)
+		// Build applied the archetype as the matching FontCard catalog variant;
+		// a reset catalog (a test, or a host that clears it) never got it, so a
+		// card whose archetype differs takes the typed call. This never re-wires
+		// a card Build already reshaped.
+		if card.Archetype() != s.archetype {
 			card.SetArchetype(s.archetype)
 		}
 		card.SetSpecimenText(s.specimen)
@@ -481,12 +470,11 @@ func installFontCards(root core.Widget, sectionID string, specs []fontCardSpec) 
 			card.SetSizeBadge(rem.Value())
 			rem.SubscribeChanged(func(v float64) { card.SetSizeBadge(v) })
 		}
-		section.AddChild(card)
 	}
 }
 
-// seedFontCard fills one card's family / rem / weight controls from ts, mirroring
-// seedTypoRow's clamp ranges so a card edits a role exactly as the old row did.
+// seedFontCard fills one card's family / rem / weight controls from ts, clamping
+// each control's range so a card edits a role exactly as the page always did.
 func seedFontCard(card *garnishcards.FontCard, ts theme.TextStyle, lg theme.Tokens, fopts []fontOption, famLabels []string) {
 	if fp := card.FamilyPicker(); fp != nil {
 		fp.SetOptions(famLabels)
@@ -551,29 +539,27 @@ func wireBlockSpacing(card *garnishcards.FontCard, s fontCardSpec) {
 	}
 }
 
-// addLineSpacingControl appends a "Line Spacing" input to the card's control
-// grid, seeded from the role's line-height multiple and persisted on blur. The
+// showLineSpacingControl reveals the card's Build-declared "Line Spacing"
+// input, seeded from the role's line-height multiple and persisted on blur. The
 // value is a multiple of the natural line height (1.0 = natural, 1.5 = roomy);
-// the editor reads it per role. Added only for editor roles — the editor is the
-// only renderer of per-role line spacing — so UI cards never get a dead control.
-func addLineSpacingControl(card *garnishcards.FontCard, seed theme.TextStyle, key string, set func(*theme.Tokens, float64)) {
-	grid, ok := core.FindByID(card, "Container5").(*inputs.Container)
+// the editor reads it per role. Shown only for editor roles — the editor is the
+// only renderer of per-role line spacing — so UI cards never show a dead
+// control.
+func showLineSpacingControl(card *garnishcards.FontCard, seed theme.TextStyle, key string, set func(*theme.Tokens, float64)) {
+	in, ok := core.FindByID(card, "line-spacing").(*inputs.NumberInput)
 	if !ok {
 		return
 	}
-	in := inputs.NewNumberInput("line-spacing")
-	in.Min, in.Max, in.Step, in.Decimals = 0.8, 3, 0.05, 2
-	in.SetLabel("Line Spacing")
 	v := seed.LineSpacing
 	if v <= 0 {
 		v = 1.0
 	}
 	in.SetValue(v)
+	in.SetVisible(true)
 	in.SubscribeChanged(func(val float64) {
 		themestate.EditTokensCoalesced("linespacing:"+key, func(tk *theme.Tokens) { set(tk, val) })
 	})
 	persistOnBlur(in)
-	grid.AddChild(in)
 }
 
 // wireFontCard subscribes one card's family / rem / weight controls to
@@ -684,7 +670,6 @@ func seedThemePageVisuals(root core.Widget) {
 		fg := tok.OnSurfaceVariant
 		subtitle.SetStyle(&render.Style{TextColor: &fg})
 	}
-	help := sectionHelp()
 	for _, id := range []string{
 		"theme-section-accent-hdr",
 		"theme-section-surfaces-hdr", "theme-section-utility-hdr",
@@ -704,17 +689,26 @@ func seedThemePageVisuals(root core.Widget) {
 			TextColor: &fg,
 			Padding:   render.Box{Top: tok.Space(4), Bottom: tok.Space(1)},
 		})
-		// A visible help icon after the title, with a tooltip explaining what
-		// this section is for and how it differs from the others. Idempotent:
-		// seedThemePageVisuals re-runs on every theme-page mutation (the designer
-		// re-seeds after a structural edit), so only attach the icon + tooltip
-		// when this label doesn't already carry one — otherwise a fresh tooltip
-		// child piles up on each edit.
-		if h := help[id]; h != "" && lbl.EndIconName != "help" {
+		// A visible help icon after the title, with the tooltip Build declares
+		// beside the header. AttachTo wires hover and focus on the anchor and
+		// is a no-op on a second attach to the same anchor, so re-seeding is
+		// safe.
+		if tip, ok := core.FindByID(root, id+"-tip").(*inputs.ToolTip); ok {
 			lbl.EndIconName = "help"
-			tip := inputs.AttachToolTip(lbl, h)
 			tip.MaxWidth = 360
-			lbl.AddChild(tip)
+			tip.AttachTo(lbl)
+		}
+	}
+	// The designer canvas (PreviewThemePage) shows each Build-declared card's
+	// role name; the runtime passes seed it through the specs instead.
+	for _, v := range uiTextStyleCatalog() {
+		if c, ok := core.FindByID(root, "theme-font-"+v.name).(*garnishcards.FontCard); ok {
+			c.SetRoleName(v.name)
+		}
+	}
+	for _, v := range editorTextStyleCatalog() {
+		if c, ok := core.FindByID(root, "theme-font-editor-"+v.name).(*garnishcards.FontCard); ok {
+			c.SetRoleName(v.name)
 		}
 	}
 
@@ -911,25 +905,14 @@ func rampStops(f colorFamily, lg theme.Tokens) []widgets.ColorRampStop {
 	return stops
 }
 
-// seedAdvancedVisuals seeds the spacing / sizing / motion NumberInputs,
-// the base-font row, and the text style rows from the logical tokens.
+// seedAdvancedVisuals seeds the spacing / sizing / motion NumberInputs and
+// the base-font row from the logical tokens. The type-scale cards are seeded
+// by installFontCards instead.
 func seedAdvancedVisuals(root core.Widget, lg theme.Tokens) {
 	for _, f := range advancedIntFields() {
 		seedIntRow(root, f, "theme-dim-"+f.name, lg)
 	}
 	seedIntRow(root, baseFontField(), "theme-base-font", lg)
-	for _, v := range uiTextStyleCatalog() {
-		ts := lg.UITextStyles[v.variant]
-		seedTypoRow(root, "theme-typo-"+strings.ReplaceAll(v.name, " ", ""), ts, lg, func(l *inputs.Label) {
-			l.TextAttr = attrFromStyle(ts)
-		})
-	}
-	for _, v := range editorTextStyleCatalog() {
-		ts := lg.EditorTextStyles[v.variant]
-		seedTypoRow(root, "theme-editor-typo-"+strings.ReplaceAll(v.name, " ", ""), ts, lg, func(l *inputs.Label) {
-			l.TextAttr = attrFromStyle(ts)
-		})
-	}
 }
 
 // seedIntRow seeds the numeric input found under prefix: its size, clamp
@@ -941,88 +924,6 @@ func seedIntRow(root core.Widget, f intField, prefix string, lg theme.Tokens) {
 			in.SetRange(float64(f.min), float64(f.max))
 		}
 		in.SetValue(float64(f.get(lg)))
-	}
-}
-
-// seedTypoRow seeds one type-scale row found under base: the row background, the
-// live preview (styled via applyPreview — a UI variant or an editor TextAttr),
-// the font ComboBox, and the rem / weight inputs from the given style ts.
-func seedTypoRow(root core.Widget, base string, ts theme.TextStyle, lg theme.Tokens, applyPreview func(*inputs.Label)) {
-	tok := theme.Active().Tokens
-	if row, ok := core.FindByID(root, base).(*core.BaseWidget); ok {
-		bg := tok.SurfaceDim
-		row.SetStyle(&render.Style{BackgroundColor: &bg})
-	}
-	if prev, ok := core.FindByID(root, base+"-preview").(*inputs.Label); ok {
-		applyPreview(prev)
-	}
-
-	fopts := fontOptions()
-	famLabels := make([]string, len(fopts))
-	for i, o := range fopts {
-		famLabels[i] = o.label
-	}
-	if combo, ok := core.FindByID(root, base+"-fam").(*inputs.ComboBox); ok {
-		combo.SetOptions(famLabels)
-		combo.SetSelected(selectedFontIndex(fopts, ts), true)
-		combo.RenderRow = fontPreviewRenderRow(fopts)
-	}
-
-	seedCaption(root, base+"-rem-cap")
-	if rem, ok := core.FindByID(root, base+"-rem").(*inputs.NumberInput); ok {
-		rem.SetSize(theme.TextInputSizeSmall)
-		rem.Decimals = 2
-		rem.Step = 0.05
-		rem.SetRange(0.1, 10)
-		r0 := ts.Rem
-		if r0 == 0 && lg.BaseFontSize > 0 {
-			r0 = float64(ts.FontSize) / float64(lg.BaseFontSize) // legacy absolute size
-		}
-		rem.SetValue(r0)
-	}
-
-	seedCaption(root, base+"-wght-cap")
-	if wt, ok := core.FindByID(root, base+"-weight").(*inputs.NumberInput); ok {
-		wt.SetSize(theme.TextInputSizeSmall)
-		wt.Step = 100
-		wt.SetRange(100, 900)
-		w0 := ts.Weight
-		if w0 == 0 {
-			if ts.Bold {
-				w0 = 700
-			} else {
-				w0 = 400
-			}
-		}
-		wt.SetValue(float64(w0))
-	}
-}
-
-// attrFromStyle builds a render.TextAttr from a text style style so a preview
-// Label can render an editor variant directly — Label.Variant is a UI variant
-// enum and can't express the editor type scale, but TextAttr takes precedence.
-func attrFromStyle(ts theme.TextStyle) *render.TextAttr {
-	if ts.FontSize == 0 {
-		return nil
-	}
-	return &render.TextAttr{
-		FontSize:     ts.FontSize,
-		Bold:         ts.Bold,
-		Italic:       ts.Italic,
-		Underline:    ts.Underline,
-		Proportional: ts.Family != render.FamilyMono,
-		Family:       ts.Family,
-		Weight:       ts.Weight,
-		FontFamily:   ts.FontFamily,
-	}
-}
-
-// seedCaption styles a small inline caption label (the "rem"/"wght" markers).
-func seedCaption(root core.Widget, id string) {
-	if lbl, ok := core.FindByID(root, id).(*inputs.Label); ok {
-		lbl.Typography = theme.UITextStyleCaption
-		fg := theme.Active().Tokens.OnSurfaceVariant
-		lbl.SetStyle(&render.Style{TextColor: &fg})
 	}
 }
 
@@ -1134,45 +1035,6 @@ func wireAdvancedEdits(root core.Widget) {
 		persistOnBlur(in)
 	}
 
-	for _, v := range uiTextStyleCatalog() {
-		variant := v.variant
-		wireTypoRow(root, "theme-typo-"+strings.ReplaceAll(v.name, " ", ""), "ui:"+v.name, v.desc,
-			func(tk *theme.Tokens, o fontOption) {
-				st := tk.UITextStyles[variant]
-				st.Family, st.FontFamily = o.family, o.custom
-				tk.UITextStyles[variant] = st
-			},
-			func(tk *theme.Tokens, val float64) {
-				st := tk.UITextStyles[variant]
-				st.Rem = val
-				tk.UITextStyles[variant] = st
-			},
-			func(tk *theme.Tokens, n int) {
-				st := tk.UITextStyles[variant]
-				st.Weight = n
-				tk.UITextStyles[variant] = st
-			})
-	}
-	for _, v := range editorTextStyleCatalog() {
-		variant := v.variant
-		wireTypoRow(root, "theme-editor-typo-"+strings.ReplaceAll(v.name, " ", ""), "ed:"+v.name, v.desc,
-			func(tk *theme.Tokens, o fontOption) {
-				st := tk.EditorTextStyles[variant]
-				st.Family, st.FontFamily = o.family, o.custom
-				tk.EditorTextStyles[variant] = st
-			},
-			func(tk *theme.Tokens, val float64) {
-				st := tk.EditorTextStyles[variant]
-				st.Rem = val
-				tk.EditorTextStyles[variant] = st
-			},
-			func(tk *theme.Tokens, n int) {
-				st := tk.EditorTextStyles[variant]
-				st.Weight = n
-				tk.EditorTextStyles[variant] = st
-			})
-	}
-
 	// Corner-shape dropdown sets the app-wide Tokens.Shape; general widgets that
 	// don't pin their own shape follow it automatically.
 	if combo, ok := core.FindByID(root, "theme-shape-combo").(*inputs.ComboBox); ok {
@@ -1183,45 +1045,5 @@ func wireAdvancedEdits(root core.Widget) {
 			}
 			themestate.EditTokens(func(tk *theme.Tokens) { tk.Shape = roles[e.Index] })
 		})
-	}
-}
-
-// wireTypoRow subscribes the family / rem / weight controls under base to
-// themestate, routing each edit through the supplied setters so the same row
-// shape drives either the UITextStyles or EditorTextStyles token array. key
-// scopes undo coalescing; desc (when set) becomes a hover tooltip on the row.
-func wireTypoRow(root core.Widget, base, key, desc string,
-	setFamily func(*theme.Tokens, fontOption),
-	setRem func(*theme.Tokens, float64),
-	setWeight func(*theme.Tokens, int),
-) {
-	fopts := fontOptions()
-	if combo, ok := core.FindByID(root, base+"-fam").(*inputs.ComboBox); ok {
-		combo.SubscribeChanged(func(e inputs.ComboChangeEvent) {
-			if e.Index < 0 || e.Index >= len(fopts) {
-				return
-			}
-			o := fopts[e.Index]
-			themestate.EditTokens(func(tk *theme.Tokens) { setFamily(tk, o) })
-		})
-	}
-	if rem, ok := core.FindByID(root, base+"-rem").(*inputs.NumberInput); ok {
-		rem.SubscribeChanged(func(val float64) {
-			themestate.EditTokensCoalesced("typo-rem:"+key, func(tk *theme.Tokens) { setRem(tk, val) })
-		})
-		persistOnBlur(rem)
-	}
-	if wt, ok := core.FindByID(root, base+"-weight").(*inputs.NumberInput); ok {
-		wt.SubscribeChanged(func(val float64) {
-			themestate.EditTokensCoalesced("typo-weight:"+key, func(tk *theme.Tokens) { setWeight(tk, int(val)) })
-		})
-		persistOnBlur(wt)
-	}
-	// The role description no longer occupies a line; keep it reachable as a
-	// hover tooltip on the live page.
-	if desc != "" {
-		if row, ok := core.FindByID(root, base).(*core.BaseWidget); ok {
-			row.AddChild(inputs.AttachToolTip(row, desc))
-		}
 	}
 }

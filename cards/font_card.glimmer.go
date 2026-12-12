@@ -103,11 +103,20 @@ func (fontCard *FontCard) Build() {
 	NumberInput10.Digits = 2
 	NumberInput10.SetLabel("Bottom")
 	Container5.AddChild(NumberInput10)
+	line_spacing := inputs.NewNumberInput("line-spacing")
+	line_spacing.SetVisible(false)
+	line_spacing.Min = 0.8
+	line_spacing.Max = 3
+	line_spacing.Step = 0.05
+	line_spacing.Decimals = 2
+	line_spacing.SetLabel("Line Spacing")
+	Container5.AddChild(line_spacing)
 	fontCard.AddChild(Container5)
 	Container6 := inputs.NewContainer("Container6")
 	catalog.ApplyVariant(Container6, "Container", "Plain")
 	Container6.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	FontPicker11 := inputs.NewFontPicker("FontPicker11")
+	FontPicker11.SetOptions([]string{"Geist", "Roboto Serif", "Geist Mono", "Roboto Flex", "Montserrat", "Roboto Slab", "Roboto Mono", "Oswald", "Playfair Display", "Crimson Pro", "Dancing Script", "Caveat"})
 	Container6.AddChild(FontPicker11)
 	fontCard.AddChild(Container6)
 	ColorField12 := inputs.NewColorField("ColorField12")
