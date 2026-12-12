@@ -152,7 +152,7 @@ func (f *ColumnSchemaForm) wire() {
 		f.referenceCombo.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 			f.referenceTable = ev.Value
 			f.emit("ReferenceTable", ev.Value)
-			f.refreshPreview()
+			f.refreshIdentLine()
 		})
 	}
 	f.requiredRow, _ = core.FindByID(f, "RequiredRow").(hideableWidget)
@@ -161,21 +161,21 @@ func (f *ColumnSchemaForm) wire() {
 		f.requiredSwitch.SubscribeChanged(func(idx int) {
 			f.required = idx == 1
 			f.emit("Required", f.required)
-			f.refreshPreview()
+			f.refreshIdentLine()
 		})
 	}
 	f.defaultInput, _ = core.FindByID(f, "DefaultInput").(*inputs.TextInput)
 	if f.defaultInput != nil {
 		f.defaultInput.SubscribeChanged(func(s string) {
 			f.emit("Default", s)
-			f.refreshPreview()
+			f.refreshIdentLine()
 		})
 	}
 	f.statusLabel, _ = core.FindByID(f, "StatusLabel").(*inputs.Label)
 	if f.nameInput != nil {
 		f.nameInput.SubscribeChanged(func(string) {
 			f.emit("Name", f.nameInput.Text())
-			f.refreshPreview()
+			f.refreshIdentLine()
 		})
 	}
 }
@@ -231,7 +231,7 @@ func (f *ColumnSchemaForm) SetValues(v ColumnSchemaValues) {
 	f.rebuildEnumRows()
 	f.applyModeVisibility()
 	f.applyTypeVisibility()
-	f.refreshPreview()
+	f.refreshIdentLine()
 }
 
 // applyModeVisibility shows the full definition for a new column and the
@@ -261,7 +261,7 @@ func (f *ColumnSchemaForm) applyType(value string) {
 	if f.mode == SchemaModeColumn {
 		f.applyTypeVisibility()
 	}
-	f.refreshPreview()
+	f.refreshIdentLine()
 }
 
 // applyTypeVisibility hides the enum values list and the reference picker
@@ -399,10 +399,10 @@ func (f *ColumnSchemaForm) defaultText() string {
 	return f.defaultInput.Text()
 }
 
-// refreshPreview updates the identifier line and the validation note: the
+// refreshIdentLine updates the identifier line and the validation note: the
 // identifier the normaliser derives, the GraphQL field it will become, and
 // — in column mode — the full DSL line.
-func (f *ColumnSchemaForm) refreshPreview() {
+func (f *ColumnSchemaForm) refreshIdentLine() {
 	if f.identLabel == nil {
 		return
 	}
@@ -454,7 +454,7 @@ func (f *ColumnSchemaForm) addEnumValue() {
 	f.enumValueInput.SetText("")
 	f.rebuildEnumRows()
 	f.emit("EnumValues", append([]string(nil), f.enumValues...))
-	f.refreshPreview()
+	f.refreshIdentLine()
 }
 
 // removeEnumValue drops one value from the list.
@@ -468,7 +468,7 @@ func (f *ColumnSchemaForm) removeEnumValue(v string) {
 	f.enumValues = kept
 	f.rebuildEnumRows()
 	f.emit("EnumValues", append([]string(nil), f.enumValues...))
-	f.refreshPreview()
+	f.refreshIdentLine()
 }
 
 // normalizedEnumValues returns the list's usable values in order, deduped.
