@@ -162,17 +162,22 @@ func TestAuthGate_MultipleConnectionsOneButtonEach(t *testing.T) {
 	p := newTestAuthPage(t)
 	p.SetConnections([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault")})
 
-	var labels []string
-	for _, id := range []string{"auth-signin", "auth-signin-vault"} {
-		b, ok := core.FindByID(p, id).(*inputs.Button)
-		if !ok || b == nil {
-			t.Fatalf("%s: button missing", id)
-		}
-		if !b.IsVisible() {
-			t.Errorf("%s: button should be visible", id)
-		}
-		labels = append(labels, b.Label.Text)
+	primary, ok := core.FindByID(p, "auth-signin").(*inputs.Button)
+	if !ok || primary == nil {
+		t.Fatal("auth-signin: button missing")
 	}
+	if !primary.IsVisible() {
+		t.Error("auth-signin: button should be visible")
+	}
+	extraBox, ok := core.FindByID(p, "auth-extra-signin").(*inputs.Container)
+	if !ok || extraBox == nil || len(extraBox.Children()) == 0 {
+		t.Fatal("auth-extra-signin: button missing")
+	}
+	second := extraBox.Children()[0].(*inputs.Button)
+	if !second.IsVisible() {
+		t.Error("auth-extra-signin-button: button should be visible")
+	}
+	labels := []string{primary.Label.Text, second.Label.Text}
 	if len(labels) != 2 || labels[0] != "Sign in with Google" || labels[1] != "Sign in with Vault" {
 		t.Errorf("button labels = %q", labels)
 	}
@@ -194,6 +199,58 @@ func TestAuthGate_EmailRendersNoteOnly(t *testing.T) {
 	if _, ok := core.FindByID(p, "auth-signin-email").(*inputs.Button); ok {
 		t.Error("email connection: no sign-in button of its own")
 	}
+}
+
+// TestAuthGate_ExtraSignInRowsFollowConnections: the stamped extra
+// sign-in buttons follow the connection list — two extras for three
+// connections, one for two, none for one — each stamped from the
+// template button with its connection's label, and the container
+// shows only while it has rows.
+func TestAuthGate_ExtraSignInRowsFollowConnections(t *testing.T) {
+	p := newTestAuthPage(t)
+
+	check := func(stage string, wantLabels []string, wantVisible bool) {
+		t.Helper()
+		box, ok := core.FindByID(p, "auth-extra-signin").(*inputs.Container)
+		if !ok || box == nil {
+			t.Fatalf("%s: auth-extra-signin container missing", stage)
+		}
+		if box.IsVisible() != wantVisible {
+			t.Errorf("%s: auth-extra-signin visible = %v, want %v", stage, box.IsVisible(), wantVisible)
+		}
+		children := box.Children()
+		if len(children) != len(wantLabels) {
+			t.Fatalf("%s: extra buttons = %d, want %d", stage, len(children), len(wantLabels))
+		}
+		for i, ch := range children {
+			if got := ch.ID(); got != "auth-extra-signin-button" {
+				t.Errorf("%s: extra button %d id = %q, want %q", stage, i, got, "auth-extra-signin-button")
+			}
+			b, ok := ch.(*inputs.Button)
+			if !ok || b == nil {
+				t.Fatalf("%s: extra child %d is not a *inputs.Button", stage, i)
+			}
+			if got := b.Label.Text; got != wantLabels[i] {
+				t.Errorf("%s: extra button %d label = %q, want %q", stage, i, got, wantLabels[i])
+			}
+		}
+		primary, ok := core.FindByID(p, "auth-signin").(*inputs.Button)
+		if !ok || primary == nil {
+			t.Fatal("auth-signin button missing")
+		}
+		if !primary.IsVisible() {
+			t.Errorf("%s: auth-signin should stay visible", stage)
+		}
+	}
+
+	p.SetConnections([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault"), oidcConn("okta", "Okta")})
+	check("several connections", []string{"Sign in with Vault", "Sign in with Okta"}, true)
+
+	p.SetConnections([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault")})
+	check("fewer connections", []string{"Sign in with Vault"}, true)
+
+	p.SetConnections([]authconn.Connection{oidcConn("google", "Google")})
+	check("one connection", nil, false)
 }
 
 // lockedWriter serializes log output into buf, so a test can read the log

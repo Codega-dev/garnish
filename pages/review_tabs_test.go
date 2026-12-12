@@ -418,3 +418,146 @@ func TestDatasetOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestCoveragePaneIsDeclared(t *testing.T) {
+	r := NewModels()
+	slot := core.FindByID(r, "models-coverage-slot")
+	if slot == nil {
+		t.Fatal("models-coverage-slot missing")
+	}
+	if core.FindByID(slot, "review-coverage") == nil {
+		t.Fatal("review-coverage is not inside models-coverage-slot")
+	}
+	op, ok := core.FindByID(r, "review-coverage-op").(*inputs.Tree)
+	if !ok {
+		t.Fatal("review-coverage-op missing")
+	}
+	widget, ok := core.FindByID(r, "review-coverage-widget").(*inputs.Tree)
+	if !ok {
+		t.Fatal("review-coverage-widget missing")
+	}
+	if op.IsVisible() {
+		t.Error("review-coverage-op starts visible before its rows are loaded")
+	}
+	if widget.IsVisible() {
+		t.Error("review-coverage-widget starts visible before its rows are loaded")
+	}
+
+	r.renderCoverageTable("review-coverage-op", []adjudication.Bucket{
+		{Name: "a", N: 3}, {Name: "b", N: 1}, {Name: "c", N: 0},
+	}, 4)
+	if !op.IsVisible() {
+		t.Error("review-coverage-op stays hidden after its rows are loaded")
+	}
+	var labels []string
+	for _, ch := range op.Root().Children {
+		labels = append(labels, ch.Label)
+	}
+	if len(labels) != 3 || labels[0] != "a" || labels[1] != "b" || labels[2] != "c" {
+		t.Errorf("rows = %v, want [a b c]", labels)
+	}
+
+	r.renderCoverageTable("review-coverage-op", []adjudication.Bucket{{Name: "a", N: 3}}, 3)
+	if got := len(op.Root().Children); got != 1 {
+		t.Errorf("one bucket rows = %d, want 1", got)
+	}
+	r.renderCoverageTable("review-coverage-op", nil, 0)
+	if got := len(op.Root().Children); got != 0 {
+		t.Errorf("no bucket rows = %d, want 0", got)
+	}
+	if !op.IsVisible() {
+		t.Error("review-coverage-op hides its honest empty state")
+	}
+}
+
+func TestStrataPaneIsDeclared(t *testing.T) {
+	r := NewModels()
+	holdout := core.FindByID(r, "models-holdout")
+	if holdout == nil {
+		t.Fatal("models-holdout missing")
+	}
+	if core.FindByID(holdout, "review-strata") == nil {
+		t.Fatal("review-strata is not inside models-holdout")
+	}
+	legend, ok := core.FindByID(r, "review-strata-legend").(*inputs.Tree)
+	if !ok {
+		t.Fatal("review-strata-legend missing")
+	}
+	grid, ok := core.FindByID(r, "review-strata-grid").(*inputs.Tree)
+	if !ok {
+		t.Fatal("review-strata-grid missing")
+	}
+	if legend.IsVisible() {
+		t.Error("review-strata-legend starts visible before its figures are loaded")
+	}
+	if grid.IsVisible() {
+		t.Error("review-strata-grid starts visible before its figures are loaded")
+	}
+	floor, ok := core.FindByID(r, "review-strata-floor").(*inputs.NumberInput)
+	if !ok {
+		t.Fatal("review-strata-floor missing")
+	}
+	if got := floor.Value(); got != 30 {
+		t.Errorf("floor = %v, want 30", got)
+	}
+	ceiling, ok := core.FindByID(r, "review-strata-ceiling").(*inputs.NumberInput)
+	if !ok {
+		t.Fatal("review-strata-ceiling missing")
+	}
+	if got := ceiling.Value(); got != 300 {
+		t.Errorf("ceiling = %v, want 300", got)
+	}
+
+	r.buildStrataPane()
+	r.buildStrataPane()
+	rep := strataFixture()
+	r.renderStrata(rep, 30, 300)
+	if !legend.IsVisible() {
+		t.Error("review-strata-legend stays hidden after its figures are loaded")
+	}
+	if !grid.IsVisible() {
+		t.Error("review-strata-grid stays hidden after its figures are loaded")
+	}
+	var labels []string
+	for _, ch := range grid.Root().Children {
+		labels = append(labels, ch.Label)
+	}
+	if len(labels) != 2 || labels[0] != "b" || labels[1] != "a" {
+		t.Errorf("rows = %v, want [b a]", labels)
+	}
+
+	oneOp := strataFixture()
+	oneOp.Ops = oneOp.Ops[:1]
+	r.renderStrata(oneOp, 30, 300)
+	if got := len(grid.Root().Children); got != 1 {
+		t.Errorf("one op rows = %d, want 1", got)
+	}
+	noOps := strataFixture()
+	noOps.Ops = nil
+	r.renderStrata(noOps, 30, 300)
+	if got := len(grid.Root().Children); got != 0 {
+		t.Errorf("no op rows = %d, want 0", got)
+	}
+}
+
+func TestWireTabsKeepsPanesInTheirSlots(t *testing.T) {
+	r := NewModels()
+	r.wireTabs()
+	r.wireTabs()
+	coverageSlot := core.FindByID(r, "models-coverage-slot")
+	if coverageSlot == nil || core.FindByID(coverageSlot, "review-coverage") == nil {
+		t.Error("review-coverage is not under models-coverage-slot")
+	}
+	holdout := core.FindByID(r, "models-holdout")
+	if holdout == nil || core.FindByID(holdout, "review-strata") == nil {
+		t.Error("review-strata is not under models-holdout")
+	}
+	for _, ch := range r.Children() {
+		if ch.ID() == "review-coverage" {
+			t.Error("review-coverage is a direct child of r")
+		}
+		if ch.ID() == "review-strata" {
+			t.Error("review-strata is a direct child of r")
+		}
+	}
+}
