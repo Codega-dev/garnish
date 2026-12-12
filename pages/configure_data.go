@@ -698,6 +698,8 @@ func (ct *ConfigureBinding) applySourceModes() {
 	}
 	if modes.Workflow {
 		ct.picker.AddWorkflowOption(ct.stepperTables(), ct.stepperCurrentTable(), ct.applyStepperWorkflowTable)
+	} else {
+		ct.picker.RemoveKind(DataSourceWorkflow)
 	}
 	if ct.bindTarget == TargetNotifications {
 		// A feed reads one known table: lock the picker to it (the card
