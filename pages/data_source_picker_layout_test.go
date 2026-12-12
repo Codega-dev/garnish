@@ -116,14 +116,16 @@ func TestDataSourcePicker_SourceKindScrollsInsideSourceScroll(t *testing.T) {
 	if kind.Parent() != core.Widget(scroll) {
 		t.Errorf("SourceKind's parent is %v, want SourceScroll", kind.Parent())
 	}
-	if scroll.Parent() != core.Widget(p) {
+	// The picker never calls SetSelf, so the root's children parent to the
+	// embedded BaseWidget — the picker's own widget, id "data-source-picker".
+	if sp := scroll.Parent(); sp == nil || sp.ID() != "data-source-picker" {
 		t.Errorf("SourceScroll's parent must be the picker, got %v", scroll.Parent())
 	}
 	hint, _ := core.FindByID(p, "SourceHint").(*inputs.Label)
 	if hint == nil {
 		t.Fatal("SourceHint must resolve")
 	}
-	if hint.Parent() != core.Widget(p) {
+	if hp := hint.Parent(); hp == nil || hp.ID() != "data-source-picker" {
 		t.Errorf("SourceHint's parent must be the picker, got %v", hint.Parent())
 	}
 }
