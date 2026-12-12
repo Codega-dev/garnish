@@ -558,7 +558,11 @@ func (ct *ConfigureBinding) resolveExtraStepPage(name string) *extraStepPage {
 
 // mountBody makes body the content of step's page's declared <page>Panel
 // Container: it replaces the empty state or the previous body, whose unmount
-// handlers run as before. No-op when the page already shows body.
+// handlers run as before. The rows family's own bodies are declared on the
+// page beside the panel instead (declaredBody): mounting one shows it and
+// parks the panel, mounting any other body shows the panel with it and hides
+// the declared body, so the page renders exactly one body either way. No-op
+// when the page already shows body.
 func (ct *ConfigureBinding) mountBody(step string, body core.Widget) {
 	page := ct.stepPage(step)
 	if page == nil || body == nil || ct.mounted[step] == body {
@@ -568,8 +572,31 @@ func (ct *ConfigureBinding) mountBody(step string, body core.Widget) {
 	if panel == nil {
 		return
 	}
-	panel.SetContent(body)
+	declared := ct.declaredBody(step)
+	if declared != nil && declared == body {
+		declared.Base().SetVisible(true)
+		panel.SetVisible(false)
+	} else {
+		if declared != nil {
+			declared.Base().SetVisible(false)
+		}
+		panel.SetContent(body)
+		panel.SetVisible(true)
+	}
 	ct.mounted[step] = body
+}
+
+// declaredBody is the body Build declares on the step page itself rather than
+// mounting through its panel: the rows family's Bind field list (ColumnsBody)
+// and Actions connector body (BehaviorBody). Nil for every other step.
+func (ct *ConfigureBinding) declaredBody(step string) core.Widget {
+	switch step {
+	case StepBind:
+		return ct.columnsBody
+	case StepActions:
+		return ct.behaviorBody
+	}
+	return nil
 }
 
 // stepPresent reports whether the stepper currently shows the step labelled
