@@ -54,9 +54,9 @@ func (bindFilterPanel *BindFilterPanel) Build() {
 	ClausesHost.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	bindFilterPanel.AddChild(ClausesHost)
 	ClausesCaption := inputs.NewLabel("ClausesCaption", "")
+	ClausesCaption.SetVisible(false)
 	ClausesCaption.Typography = theme.UITextStyleCaption
 	ClausesCaption.Wrap = true
-	ClausesCaption.SetVisible(false)
 	bindFilterPanel.AddChild(ClausesCaption)
 	AddCond := inputs.NewButton("AddCond", "Add condition")
 	catalog.ApplyVariant(AddCond, "Button", "Text")

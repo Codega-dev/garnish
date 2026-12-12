@@ -160,14 +160,14 @@ func (configureBinding *ConfigureBinding) Build() {
 	RowBehaviorHost.AddChild(RowBehaviorEmpty)
 	BehaviorBody.AddChild(RowBehaviorHost)
 	tb_behavior_empty := inputs.NewLabel("tb-behavior-empty", "Select a section in Sections to wire its actions.")
+	tb_behavior_empty.SetVisible(false)
 	tb_behavior_empty.Typography = theme.UITextStyleCaption
 	tb_behavior_empty.Wrap = true
-	tb_behavior_empty.SetVisible(false)
 	BehaviorBody.AddChild(tb_behavior_empty)
 	tb_behavior_none := inputs.NewLabel("tb-behavior-none", "Wiring is unavailable in this host.")
+	tb_behavior_none.SetVisible(false)
 	tb_behavior_none.Typography = theme.UITextStyleCaption
 	tb_behavior_none.Wrap = true
-	tb_behavior_none.SetVisible(false)
 	BehaviorBody.AddChild(tb_behavior_none)
 	BehaviorHelp := inputs.NewLabel("BehaviorHelp", "A click, a double-click, or an action button press calls a handler on the page or opens a dialog. This is the same wiring the Connect tab shows, narrowed to the row signals.")
 	BehaviorHelp.Typography = theme.UITextStyleCaption
