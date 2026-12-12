@@ -27,7 +27,6 @@ var handComposeUnconverted = map[string]int{
 	"pages/configure_data_fence.go":         1,
 	"pages/configure_data_filter_clause.go": 7,
 	"pages/configure_data_hierarchy.go":     19,
-	"pages/data_source_picker.go":           3,
 	"pages/designer_wiring.go":              15,
 	"pages/designs.go":                      1,
 	"pages/evidence.go":                     2,
