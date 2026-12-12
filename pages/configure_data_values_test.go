@@ -102,8 +102,13 @@ func (r *valuesRig) colMap() map[string]interface{} {
 	return m
 }
 
+func rowPartID(part string, i int) string { return fmt.Sprintf("ValueIconRow%d-%s", i, part) }
+
 func (r *valuesRig) button(id string) *inputs.Button {
 	b, _ := core.FindByID(r.ct.displayPopover, id).(*inputs.Button)
+	if b != nil && strings.HasPrefix(id, "ValueIconRow") && !b.Base().IsVisible() {
+		return nil
+	}
 	return b
 }
 
@@ -124,6 +129,9 @@ func (r *valuesRig) readout() string {
 func (r *valuesRig) label(id string) string {
 	l, _ := core.FindByID(r.ct.displayPopover, id).(*inputs.Label)
 	if l == nil {
+		return ""
+	}
+	if strings.HasPrefix(id, "ValueIconRow") && !l.Base().IsVisible() {
 		return ""
 	}
 	return l.Text
@@ -226,7 +234,7 @@ func TestSuggestWritesNothingUntilConfirm(t *testing.T) {
 	r.wait()
 
 	for i := 0; i < 3; i++ {
-		if got := r.label(fmt.Sprintf("ValueFrom%d", i)); got != "suggested" {
+		if got := r.label(rowPartID("from", i)); got != "suggested" {
 			t.Errorf("row %d From = %q, want suggested", i, got)
 		}
 	}
@@ -301,7 +309,7 @@ func TestDiscardDropsSuggestions(t *testing.T) {
 	if r.snap() != before {
 		t.Error("the document changed")
 	}
-	if core.FindByID(r.ct.displayPopover, "ValueFrom0") != nil {
+	if r.shown(rowPartID("from", 0)) {
 		t.Error("suggested rows survived Discard")
 	}
 }
@@ -328,18 +336,18 @@ func TestRescanAddsUnmappedSeenInData(t *testing.T) {
 	if !r.shown("ValuesRescan") {
 		t.Fatal("no Re-scan on a confirmed list")
 	}
-	if core.FindByID(r.ct.displayPopover, "ValueMap3") != nil {
+	if core.FindByID(r.ct.displayPopover, "ValueIconRow3") != nil {
 		t.Fatal("an unmapped row before the new value exists")
 	}
 	r.fetch = func() ([]string, error) { return []string{"low", "normal", "high", "urgent"}, nil }
 	before, commits := r.snap(), r.committed
 	r.button("ValuesRescan").TriggerClick()
 	r.wait()
-	add := r.button("ValueMap3")
+	add := r.button(rowPartID("map", 3))
 	if add == nil || add.Text != "Add to list" {
 		t.Fatalf("row 3 button = %+v, want Add to list", add)
 	}
-	if got := r.label("ValueFrom3"); got != "seen in data" {
+	if got := r.label(rowPartID("from", 3)); got != "seen in data" {
 		t.Errorf("From = %q", got)
 	}
 	if r.snap() != before || r.committed != commits {
@@ -372,22 +380,22 @@ func TestUnmappedRowsOnOpen(t *testing.T) {
 	if r.snap() != before || r.committed != commits {
 		t.Fatal("opening wrote the document")
 	}
-	if got := r.label("ValueIconValue4"); got != "escalated" {
+	if got := r.label(rowPartID("value", 4)); got != "escalated" {
 		t.Fatalf("row 4 = %q, want escalated", got)
 	}
-	if b := r.button("ValueMap4"); b == nil || b.Text != "Map" {
+	if b := r.button(rowPartID("map", 4)); b == nil || b.Text != "Map" {
 		t.Errorf("escalated button = %+v, want Map", b)
 	}
-	if got := r.label("ValueFrom4"); got != "schema, new" {
+	if got := r.label(rowPartID("from", 4)); got != "schema, new" {
 		t.Errorf("escalated From = %q", got)
 	}
-	if got := r.label("ValueIconValue5"); got != "archived" || r.label("ValueFrom5") != "not in schema" {
-		t.Errorf("row 5 = %q / %q, want archived / not in schema", got, r.label("ValueFrom5"))
+	if got := r.label(rowPartID("value", 5)); got != "archived" || r.label(rowPartID("from", 5)) != "not in schema" {
+		t.Errorf("row 5 = %q / %q, want archived / not in schema", got, r.label(rowPartID("from", 5)))
 	}
-	if r.button("ValueRemove5") == nil {
+	if r.button(rowPartID("remove", 5)) == nil {
 		t.Error("the stale entry has no Remove from list")
 	}
-	pv, _ := core.FindByID(r.ct.displayPopover, "ValuePreview4").(*inputs.Chip)
+	pv, _ := core.FindByID(r.ct.displayPopover, rowPartID("preview", 4)).(*inputs.Chip)
 	if pv == nil || pv.Color != inputs.ToneNeutral.WidgetColor() {
 		t.Errorf("unmapped preview = %+v, want a neutral chip", pv)
 	}
@@ -411,7 +419,7 @@ func TestOpenScansTextListForNewValues(t *testing.T) {
 	if r.fetches != 1 {
 		t.Errorf("open ran %d fetches, want 1", r.fetches)
 	}
-	if b := r.button("ValueMap3"); b == nil || b.Text != "Add to list" {
+	if b := r.button(rowPartID("map", 3)); b == nil || b.Text != "Add to list" {
 		t.Errorf("no Unmapped urgent row: %+v", b)
 	}
 	if r.snap() != before {
@@ -425,7 +433,7 @@ func TestOpenScansTextListForNewValues(t *testing.T) {
 	if got := r.label("ValuesNotice"); got != "Couldn't check the data for new values" || !r.shown("ValuesNotice") {
 		t.Errorf("notice = %q", got)
 	}
-	if core.FindByID(r.ct.displayPopover, "ValueIconValue3") != nil {
+	if core.FindByID(r.ct.displayPopover, "ValueIconRow3") != nil {
 		t.Error("a failed check added rows")
 	}
 }
@@ -440,7 +448,7 @@ func TestLabelSurvivesDialog(t *testing.T) {
 	}}
 	r := newValuesRig(t, meta, "status", col, nil)
 	r.open()
-	if tb, _ := core.FindByID(r.ct.displayPopover, "ValueLabel1").(*inputs.TextInput); tb == nil || tb.Text() != "Finished" {
+	if tb, _ := core.FindByID(r.ct.displayPopover, rowPartID("label", 1)).(*inputs.TextInput); tb == nil || tb.Text() != "Finished" {
 		t.Errorf("Label box = %+v, want Finished", tb)
 	}
 	list := r.panel().rows()
@@ -485,7 +493,7 @@ func TestChoiceEditorFollowsValues(t *testing.T) {
 	if chips := core.FindByID(card, "OptionsChips"); chips != nil && chips.Base().IsVisible() {
 		t.Error("the static ChipInput is editable beside a value list")
 	}
-	r.button("ValueRemove0").TriggerClick()
+	r.button(rowPartID("remove", 0)).TriggerClick()
 	if got := options(r.colMap()); strings.Join(got, ",") != "normal,high" {
 		t.Errorf("Options after Remove = %v", got)
 	}
@@ -498,7 +506,7 @@ func TestChoiceEditorFollowsValues(t *testing.T) {
 	}
 	e := newValuesRig(t, meta, "status", col, &models.ColumnValues{Source: "schema"})
 	e.open()
-	e.button("ValueMap2").TriggerClick()
+	e.button(rowPartID("map", 2)).TriggerClick()
 	if got := options(e.colMap()); strings.Join(got, ",") != "open,done,escalated" {
 		t.Errorf("Options after Map = %v", got)
 	}

@@ -69,9 +69,9 @@ func TestColumnDisplayForm_ReseedingRestampsMappingRowIDs(t *testing.T) {
 		return ids
 	}
 	propAt := func(i int) string {
-		c, _ := core.FindByID(f, fmt.Sprintf("CellPropName%d", i)).(*inputs.ComboBox)
+		c, _ := core.FindByID(f, fmt.Sprintf("CellPropRow%d-name", i)).(*inputs.ComboBox)
 		if c == nil {
-			t.Fatalf("CellPropName%d absent", i)
+			t.Fatalf("CellPropRow%d-name absent", i)
 		}
 		return c.Options()[c.Selected]
 	}
@@ -113,8 +113,8 @@ func TestColumnDisplayForm_SeedingTemplateStampsMappingRows(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("mapping rows = %d, want 1", len(rows))
 	}
-	propCombo, _ := core.FindByID(f, "CellPropName0").(*inputs.ComboBox)
-	fieldCombo, _ := core.FindByID(f, "CellPropField0").(*inputs.ComboBox)
+	propCombo, _ := core.FindByID(f, "CellPropRow0-name").(*inputs.ComboBox)
+	fieldCombo, _ := core.FindByID(f, "CellPropRow0-field").(*inputs.ComboBox)
 	if propCombo == nil || fieldCombo == nil {
 		t.Fatal("mapping row combos absent")
 	}
@@ -340,15 +340,15 @@ func TestColumnDisplayForm_SeedingValueIconsStampsOneRowPerValue(t *testing.T) {
 		t.Fatalf("value-icon rows = %d, want 2", len(rows))
 	}
 	for i, want := range []string{"true", "false"} {
-		lbl, _ := core.FindByID(f, fmt.Sprintf("ValueIconValue%d", i)).(*inputs.Label)
+		lbl, _ := core.FindByID(f, fmt.Sprintf("ValueIconRow%d-value", i)).(*inputs.Label)
 		if lbl == nil {
-			t.Fatalf("ValueIconValue%d absent", i)
+			t.Fatalf("ValueIconRow%d-value absent", i)
 		}
 		if lbl.Text != want {
 			t.Errorf("row %d value = %q, want %q", i, lbl.Text, want)
 		}
-		if _, ok := core.FindByID(f, fmt.Sprintf("ValueIconPicker%d", i)).(*inputs.ComboBox); !ok {
-			t.Errorf("ValueIconPicker%d absent", i)
+		if _, ok := core.FindByID(f, fmt.Sprintf("ValueIconRow%d-picker", i)).(*inputs.ComboBox); !ok {
+			t.Errorf("ValueIconRow%d-picker absent", i)
 		}
 	}
 }
@@ -391,7 +391,7 @@ func TestColumnDisplayForm_UnknownStoredValueKeepsRow(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("value-icon rows = %d, want 2 (known + stored-unknown)", len(rows))
 	}
-	lbl, _ := core.FindByID(f, "ValueIconValue1").(*inputs.Label)
+	lbl, _ := core.FindByID(f, "ValueIconRow1-value").(*inputs.Label)
 	if lbl == nil || lbl.Text != "zzz" {
 		t.Errorf("second row value = %+v, want zzz", lbl)
 	}
@@ -496,8 +496,8 @@ func TestColumnDisplayForm_FlippingShowHeaderEmits(t *testing.T) {
 func TestColumnDisplayForm_EachValueRowHasColorField(t *testing.T) {
 	f, _ := iconForm(t)
 	for i := 0; i < 2; i++ {
-		if _, ok := core.FindByID(f, fmt.Sprintf("ValueIconColor%d", i)).(*inputs.ColorField); !ok {
-			t.Errorf("ValueIconColor%d absent", i)
+		if _, ok := core.FindByID(f, fmt.Sprintf("ValueIconRow%d-color", i)).(*inputs.ColorField); !ok {
+			t.Errorf("ValueIconRow%d-color absent", i)
 		}
 	}
 }
@@ -506,7 +506,7 @@ func TestColumnDisplayForm_EachValueRowHasColorField(t *testing.T) {
 // colourless; picking a colour emits the full list with that entry's Color.
 func TestColumnDisplayForm_PickingValueColorEmitsEntryColor(t *testing.T) {
 	f, _ := iconForm(t)
-	field := core.FindByID(f, "ValueIconColor0").(*inputs.ColorField)
+	field := core.FindByID(f, "ValueIconRow0-color").(*inputs.ColorField)
 	if got := field.ColorValue(); got != theme.TokenColor(theme.ColorOnSurface) {
 		t.Errorf("uncoloured field shows %v, want the OnSurface token", got)
 	}
@@ -538,7 +538,7 @@ func TestColumnDisplayForm_ReseedShowsStoredColor(t *testing.T) {
 		CellType: "Icon", CellTypes: []string{"Label", "Icon"}, IconValues: []string{"true"},
 		ValueIcons: []ColumnValueIcon{{Value: "true", Icon: "check_circle", Color: success}},
 	})
-	field := core.FindByID(f, "ValueIconColor0").(*inputs.ColorField)
+	field := core.FindByID(f, "ValueIconRow0-color").(*inputs.ColorField)
 	if field.ColorValue() != success {
 		t.Errorf("rebuilt row shows %v, want %v", field.ColorValue(), success)
 	}
@@ -651,24 +651,24 @@ func TestColumnDisplayForm_PartsCardShowsOnlyForRichText(t *testing.T) {
 func TestColumnDisplayForm_SeedingPartsStampsRows(t *testing.T) {
 	f, _ := partsForm(t, nil)
 	for _, id := range []string{"TextPartRow0", "TextPartRow1"} {
-		partWidget[*inputs.Container](t, f, id)
+		partWidget[*ColumnTextPartRow](t, f, id)
 	}
 	if core.FindByID(f, "TextPartRow2") != nil {
 		t.Error("third row stamped")
 	}
-	if partWidget[*inputs.TextInput](t, f, "TextPartSeparator0").Base().IsVisible() {
+	if partWidget[*inputs.TextInput](t, f, "TextPartRow0-separator").Base().IsVisible() {
 		t.Error("first separator visible")
 	}
-	if partWidget[*inputs.Button](t, f, "TextPartUp0").Base().IsVisible() {
+	if partWidget[*inputs.Button](t, f, "TextPartRow0-up").Base().IsVisible() {
 		t.Error("first Move up visible")
 	}
-	if !partWidget[*inputs.Button](t, f, "TextPartDown0").Base().IsVisible() {
+	if !partWidget[*inputs.Button](t, f, "TextPartRow0-down").Base().IsVisible() {
 		t.Error("first Move down hidden")
 	}
-	if partWidget[*inputs.Button](t, f, "TextPartDown1").Base().IsVisible() {
+	if partWidget[*inputs.Button](t, f, "TextPartRow1-down").Base().IsVisible() {
 		t.Error("last Move down visible")
 	}
-	if !partWidget[*inputs.Button](t, f, "TextPartUp1").Base().IsVisible() {
+	if !partWidget[*inputs.Button](t, f, "TextPartRow1-up").Base().IsVisible() {
 		t.Error("last Move up hidden")
 	}
 }
@@ -680,12 +680,12 @@ func TestColumnDisplayForm_AddPartEmitsFullList(t *testing.T) {
 	if len(*got) != 1 || (*got)[0].Field != "TextParts" || !reflect.DeepEqual((*got)[0].Value, want) {
 		t.Fatalf("got %+v", *got)
 	}
-	partWidget[*inputs.Container](t, f, "TextPartRow2")
+	partWidget[*ColumnTextPartRow](t, f, "TextPartRow2")
 }
 
 func TestColumnDisplayForm_MovePartReorders(t *testing.T) {
 	f, got := partsForm(t, nil)
-	partWidget[*inputs.Button](t, f, "TextPartDown0").OnClick(&core.MouseEvent{})
+	partWidget[*inputs.Button](t, f, "TextPartRow0-down").OnClick(&core.MouseEvent{})
 	want := []ColumnTextPart{{Field: "snippet", Style: "Muted"}, {Field: "subject", Style: "Strong"}}
 	if len(*got) != 1 || !reflect.DeepEqual((*got)[0].Value, want) {
 		t.Fatalf("got %+v", *got)
@@ -694,11 +694,11 @@ func TestColumnDisplayForm_MovePartReorders(t *testing.T) {
 
 func TestColumnDisplayForm_RemoveHiddenOnLastPart(t *testing.T) {
 	f, got := partsForm(t, nil)
-	partWidget[*inputs.Button](t, f, "TextPartRemove1").OnClick(&core.MouseEvent{})
+	partWidget[*inputs.Button](t, f, "TextPartRow1-remove").OnClick(&core.MouseEvent{})
 	if len(*got) != 1 {
 		t.Fatalf("got %+v", *got)
 	}
-	if partWidget[*inputs.Button](t, f, "TextPartRemove0").Base().IsVisible() {
+	if partWidget[*inputs.Button](t, f, "TextPartRow0-remove").Base().IsVisible() {
 		t.Error("Remove visible on the only part")
 	}
 }
@@ -808,31 +808,31 @@ func chipForm(t *testing.T, cellType string) (*ColumnDisplayForm, *[]ColumnDispl
 // chip; an Unmapped row has no editors, only Map.
 func TestValuesRowFields(t *testing.T) {
 	f, _ := chipForm(t, "Status chip")
-	for _, id := range []string{"ValueLabel0", "ValueIconPicker0", "ValueTone0", "ValueFrom0", "ValuePreview0"} {
-		if core.FindByID(f, id) == nil {
+	for _, id := range []string{"ValueIconRow0-label", "ValueIconRow0-picker", "ValueIconRow0-tone", "ValueIconRow0-from", "ValueIconRow0-preview"} {
+		if w := core.FindByID(f, id); w == nil || !w.Base().IsVisible() {
 			t.Errorf("row 0 lacks %s", id)
 		}
 	}
-	if tb, _ := core.FindByID(f, "ValueLabel0").(*inputs.TextInput); tb == nil || tb.Text() != "Open" || tb.Placeholder() != "open" {
+	if tb, _ := core.FindByID(f, "ValueIconRow0-label").(*inputs.TextInput); tb == nil || tb.Text() != "Open" || tb.Placeholder() != "open" {
 		t.Errorf("Label box = %+v", tb)
 	}
-	if got := core.FindByID(f, "ValueFrom0").(*inputs.Label).Text; got != "schema" {
+	if got := core.FindByID(f, "ValueIconRow0-from").(*inputs.Label).Text; got != "schema" {
 		t.Errorf("From = %q", got)
 	}
-	if core.FindByID(f, "ValueIconColor0") != nil {
+	if w := core.FindByID(f, "ValueIconRow0-color"); w == nil || w.Base().IsVisible() {
 		t.Error("Color shown for Status chip")
 	}
-	for _, id := range []string{"ValueLabel1", "ValueIconPicker1", "ValueTone1"} {
-		if core.FindByID(f, id) != nil {
+	for _, id := range []string{"ValueIconRow1-label", "ValueIconRow1-picker", "ValueIconRow1-tone"} {
+		if w := core.FindByID(f, id); w != nil && w.Base().IsVisible() {
 			t.Errorf("Unmapped row has %s", id)
 		}
 	}
-	if b, _ := core.FindByID(f, "ValueMap1").(*inputs.Button); b == nil || b.Text != "Map" {
+	if b, _ := core.FindByID(f, "ValueIconRow1-map").(*inputs.Button); b == nil || !b.Base().IsVisible() || b.Text != "Map" {
 		t.Errorf("Unmapped row button = %+v", b)
 	}
 
 	g, _ := chipForm(t, "Icon")
-	if core.FindByID(g, "ValueIconColor0") == nil {
+	if w := core.FindByID(g, "ValueIconRow0-color"); w == nil || !w.Base().IsVisible() {
 		t.Error("Color hidden for the Icon type")
 	}
 }
@@ -850,7 +850,7 @@ func TestToneComboShowsChips(t *testing.T) {
 		}
 	}
 	f, _ := chipForm(t, "Status chip")
-	combo, _ := core.FindByID(f, "ValueTone0").(*inputs.ComboBox)
+	combo, _ := core.FindByID(f, "ValueIconRow0-tone").(*inputs.ComboBox)
 	if combo == nil || len(combo.Options()) != len(opts) || combo.Selected != int(inputs.ToneInfo) {
 		t.Fatalf("Tone combo = %+v", combo)
 	}
@@ -860,7 +860,7 @@ func TestToneComboShowsChips(t *testing.T) {
 // and a Tone pick re-colours it and emits the full list.
 func TestPreviewChipFollowsRow(t *testing.T) {
 	f, got := chipForm(t, "Status chip")
-	pv, _ := core.FindByID(f, "ValuePreview0").(*inputs.Chip)
+	pv, _ := core.FindByID(f, "ValueIconRow0-preview").(*inputs.Chip)
 	if pv == nil || pv.Text != "Open" || pv.Icon != "circle" || pv.Color != inputs.WidgetColorInfo {
 		t.Fatalf("preview = %+v", pv)
 	}

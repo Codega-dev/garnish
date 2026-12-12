@@ -3157,9 +3157,9 @@ func TestConfigureBindingShowHeader_WritesHideTitle(t *testing.T) {
 // preview Tree's icon cell, and an uncoloured entry writes no colour.
 func TestConfigureBindingValueColor_WritesEntryColor(t *testing.T) {
 	ct, doc := openIconColumnPopover(t)
-	field, _ := core.FindByID(ct.displayPopover, "ValueIconColor0").(*inputs.ColorField)
+	field, _ := core.FindByID(ct.displayPopover, "ValueIconRow0-color").(*inputs.ColorField)
 	if field == nil {
-		t.Fatal("ValueIconColor0 absent")
+		t.Fatal("ValueIconRow0-color absent")
 	}
 	primary := theme.TokenColor(theme.ColorPrimary)
 	field.SetColorValue(primary)
