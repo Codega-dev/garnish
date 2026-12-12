@@ -19,6 +19,7 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/datasetio"
 	"example.com/garnish/app/models/gowrite"
+	"example.com/garnish/app/nodeops"
 	"example.com/garnish/app/projectfuncs"
 	"example.com/garnish/app/projectmethods"
 	"example.com/garnish/app/projectwidgets"
@@ -1422,6 +1423,23 @@ func (d *Designer) populateInspector(slot core.Widget) {
 		},
 		func(nodeID, field string, perRow bool) predicate.Schema { return d.conditionSchema(nodeID, perRow) },
 	)
+	// Tab rail edits from the options editor move tabBadges inside the
+	// node; the TabBadgeCount bindings indexed by rail live in the doc, so
+	// retarget them here where the document is in hand.
+	chrome.SetOnTabRailEdit(func(nodeID, op string, from, to int) {
+		if d.canvas == nil {
+			return
+		}
+		doc := d.canvas.Doc()
+		switch op {
+		case "insert":
+			nodeops.RetargetTabBadgeBindingsInsert(doc, nodeID, from)
+		case "delete":
+			nodeops.RetargetTabBadgeBindingsDelete(doc, nodeID, from)
+		case "move":
+			nodeops.RetargetTabBadgeBindingsMove(doc, nodeID, from, to)
+		}
+	})
 	chrome.SetOnCommitField(func(nodeID, field, value string) {
 		if d.canvas == nil {
 			return

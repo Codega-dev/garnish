@@ -105,6 +105,11 @@ type Inspector struct {
 	// value (unbinding first), and "" unbinds. Nil means bind cells
 	// never render (onBindOptions is ignored without it).
 	onCommitField func(nodeID, field, value string)
+	// onTabRailEdit observes a tab host's rail edits from the options
+	// editor (insert/delete/move at rail indices) so the host can retarget
+	// rail-indexed bindings (TabBadgeCount TabIndex) that live outside the
+	// node. Nil leaves binding retargeting to the editing call's own path.
+	onTabRailEdit func(nodeID, op string, from, to int)
 
 	// effValues caches the selected node'selectAWidget variant'selectAWidget effective field values,
 	// recomputed once per selection/variant change (SetSelection, changeVariant) —
@@ -418,6 +423,13 @@ func (in *Inspector) SetOnBindOptions(fn func(nodeID, field string) []string) {
 // "" unbinds). Optional — without it bind cells never render.
 func (in *Inspector) SetOnCommitField(fn func(nodeID, field, value string)) {
 	in.onCommitField = fn
+}
+
+// SetOnTabRailEdit registers the host hook observing tab rail edits from
+// the options editor (op "insert"/"delete"/"move" at rail indices from/to),
+// so rail-indexed bindings can follow their tabs. Optional.
+func (in *Inspector) SetOnTabRailEdit(fn func(nodeID, op string, from, to int)) {
+	in.onTabRailEdit = fn
 }
 
 // FieldsSourceColumns / StyleSourceColumns are the column layouts the two sources
@@ -813,6 +825,9 @@ func (in *Inspector) openOptionsEditor() {
 		if m, ok := coll.(Mintable); ok {
 			m.SetMint(in.newChildNode)
 		}
+		if re, ok := coll.(TabRailEditable); ok && in.onTabRailEdit != nil {
+			re.SetTabRailEditHook(in.onTabRailEdit)
+		}
 		in.openOptionsPopover(coll)
 		return
 	}
@@ -824,6 +839,9 @@ func (in *Inspector) openOptionsEditor() {
 	// Add; hand it the host allocator so those adds aren't silent no-ops.
 	if m, ok := coll.(Mintable); ok {
 		m.SetMint(in.newChildNode)
+	}
+	if re, ok := coll.(TabRailEditable); ok && in.onTabRailEdit != nil {
+		re.SetTabRailEditHook(in.onTabRailEdit)
 	}
 	in.openOptionsPopover(coll)
 }
