@@ -136,7 +136,7 @@ var handWiringBacklog = map[string]int{
 	"pages/tickets_detail.go":               2,
 	"pages/training.go":                     11,
 	"pages/uml.go":                          7,
-	"pages/uml_filter.go":                   2,
+	"pages/uml_filter.go":                   1,
 	"pages/uml_palette.go":                  5,
 	"pages/uml_pins.go":                     1,
 	"pages/unsaved.go":                      11,

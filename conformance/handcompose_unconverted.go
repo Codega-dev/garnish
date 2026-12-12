@@ -63,7 +63,6 @@ var handComposeUnconverted = map[string]int{
 	"pages/tickets.go":                      5,
 	"pages/tickets_detail.go":               1,
 	"pages/training.go":                     3,
-	"pages/uml_filter.go":                   4,
 	"pages/workflow.go":                     2,
 	"pages/workflow_edgegroups.go":          1,
 	"widgets/canvas_binding.go":             2,
