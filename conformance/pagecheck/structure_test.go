@@ -687,3 +687,40 @@ func wire(root core.Widget) {
 		t.Errorf("live mode flagged a combo with static options, want none")
 	}
 }
+
+func TestThemePageFontCardColorFieldsLabeled(t *testing.T) {
+	reg := catalog.New()
+	projectwidgets.RegisterAll(reg)
+	doc, err := goread.ParseLenient("../../pages/theme_page.glimmer.go", reg)
+	if err != nil {
+		t.Fatalf("ParseLenient(theme_page): %v", err)
+	}
+	var root core.Widget
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("Materialize(theme_page) panicked: %v", r)
+			}
+		}()
+		root = cards.Materialize(reg, doc)
+	}()
+	if root == nil {
+		t.Fatal("Materialize(theme_page) returned nil")
+	}
+	var found []*inputs.ColorField
+	walk(root, func(w core.Widget) {
+		if cf, ok := w.(*inputs.ColorField); ok && w.ID() == "ColorField12" {
+			found = append(found, cf)
+		}
+	})
+	if len(found) == 0 {
+		t.Fatal("no *inputs.ColorField with id ColorField12 found on the materialized ThemePage")
+	}
+	for _, cf := range found {
+		if strings.TrimSpace(cf.Label()) == "" {
+			t.Errorf("ColorField12 has no label")
+		}
+	}
+}
+
+
