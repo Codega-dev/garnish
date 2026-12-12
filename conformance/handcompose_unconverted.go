@@ -59,7 +59,6 @@ var handComposeUnconverted = map[string]int{
 	"pages/shell_sidebar.go":                5,
 	"pages/shell_topbar.go":                 3,
 	"pages/slot_bind.go":                    2,
-	"pages/theme_page.go":                   9,
 	"pages/tickets.go":                      5,
 	"pages/tickets_detail.go":               1,
 	"pages/training.go":                     3,

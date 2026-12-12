@@ -131,7 +131,7 @@ var handWiringBacklog = map[string]int{
 	"pages/slot_bind.go":                    1,
 	"pages/table_browser.go":                2,
 	"pages/template_picker.go":              1,
-	"pages/theme_page.go":                   25,
+	"pages/theme_page.go":                   22,
 	"pages/tickets.go":                      1,
 	"pages/tickets_detail.go":               2,
 	"pages/training.go":                     11,
