@@ -30,9 +30,11 @@ func TestWeightFieldEditsThroughRealCard(t *testing.T) {
 	render.SetUIScale(1.0)
 	themestate.Init()
 
-	root := core.NewBaseWidget("root")
-	section := core.NewBaseWidget("theme-section-textstyle")
-	root.AddChild(section)
+	root := declaredThemeRoot()
+	section, ok := core.FindByID(root, "theme-section-textstyle").(*core.BaseWidget)
+	if !ok {
+		t.Fatal("Build declares no theme-section-textstyle")
+	}
 
 	installTypoCards(root)
 
@@ -88,14 +90,23 @@ func TestWeightFieldAllCardKinds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root := core.NewBaseWidget("root")
-			root.AddChild(core.NewBaseWidget(tc.sectionID))
+			root := declaredThemeRoot()
 			tc.install(root)
 			section, _ := core.FindByID(root, tc.sectionID).(*core.BaseWidget)
 			if section == nil || len(section.Children()) == 0 {
 				t.Fatalf("%s: no cards installed", tc.name)
 			}
-			card := section.Children()[0].(*garnishcards.FontCard)
+			// The editor section leads with its header label; the cards follow.
+			var card *garnishcards.FontCard
+			for _, child := range section.Children() {
+				if fc, ok := child.(*garnishcards.FontCard); ok {
+					card = fc
+					break
+				}
+			}
+			if card == nil {
+				t.Fatalf("%s: no cards installed", tc.name)
+			}
 			wt := card.WeightInput()
 			if wt == nil {
 				t.Fatalf("%s: WeightInput nil", tc.name)

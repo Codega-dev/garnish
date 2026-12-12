@@ -206,7 +206,7 @@ func TestThemePageColorRowsMatchRoles(t *testing.T) {
 // TestThemePageAdvancedControlsMatchFields guards against drift between the
 // advanced token controls declared in Build and the field tables that seed/wire
 // them by id: every advanced int field, the base font, and every text style
-// variant must have its matching NumberInput / ComboBox in Build, and every
+// role must have its matching NumberInput / FontCard in Build, and every
 // "theme-dim-*" NumberInput must trace back to a field (else it's never wired).
 func TestThemePageAdvancedControlsMatchFields(t *testing.T) {
 	reg := catalog.New()
@@ -236,19 +236,13 @@ func TestThemePageAdvancedControlsMatchFields(t *testing.T) {
 		t.Error("Build has no NumberInput \"theme-base-font-in\" for the base size")
 	}
 	for _, v := range uiTextStyleCatalog() {
-		s := strings.ReplaceAll(v.name, " ", "")
-		for _, id := range []string{"theme-typo-" + s + "-fam", "theme-typo-" + s + "-rem", "theme-typo-" + s + "-weight"} {
-			if !ids[id] {
-				t.Errorf("uiTextStyleCatalog() has %q but Build has no control %q", v.name, id)
-			}
+		if id := "theme-font-" + v.name; !ids[id] {
+			t.Errorf("uiTextStyleCatalog() has %q but Build has no FontCard %q", v.name, id)
 		}
 	}
 	for _, v := range editorTextStyleCatalog() {
-		s := strings.ReplaceAll(v.name, " ", "")
-		for _, id := range []string{"theme-editor-typo-" + s + "-fam", "theme-editor-typo-" + s + "-rem", "theme-editor-typo-" + s + "-weight"} {
-			if !ids[id] {
-				t.Errorf("editorTextStyleCatalog() has %q but Build has no control %q", v.name, id)
-			}
+		if id := "theme-font-editor-" + v.name; !ids[id] {
+			t.Errorf("editorTextStyleCatalog() has %q but Build has no FontCard %q", v.name, id)
 		}
 	}
 
@@ -264,16 +258,18 @@ func TestThemePageAdvancedControlsMatchFields(t *testing.T) {
 	}
 }
 
-// installedEditorCards builds the editor section through the real install path
-// and returns its FontCards in order.
+// installedEditorCards seeds and wires the Build-declared editor section
+// through the real install path and returns its FontCards in order.
 func installedEditorCards(t *testing.T) []*garnishcards.FontCard {
 	t.Helper()
 	t.Cleanup(func() { render.SetUIScale(1.0); themestate.Init() })
 	render.SetUIScale(1.0)
 	themestate.Init()
-	root := core.NewBaseWidget("root")
-	section := core.NewBaseWidget("theme-section-editor-textstyle")
-	root.AddChild(section)
+	root := declaredThemeRoot()
+	section, ok := core.FindByID(root, "theme-section-editor-textstyle").(*core.BaseWidget)
+	if !ok {
+		t.Fatal("Build declares no theme-section-editor-textstyle")
+	}
 	installEditorTypoCards(root)
 	var cards []*garnishcards.FontCard
 	for _, c := range section.Children() {
@@ -349,8 +345,7 @@ func TestEditorChromeControlsWrite(t *testing.T) {
 	t.Cleanup(func() { render.SetUIScale(1.0); themestate.Init() })
 	render.SetUIScale(1.0)
 	themestate.Init()
-	root := core.NewBaseWidget("root")
-	root.AddChild(core.NewBaseWidget("theme-section-editor-textstyle"))
+	root := declaredThemeRoot()
 	installEditorChrome(root)
 
 	c := color.RGBA{R: 11, G: 22, B: 33, A: 255}

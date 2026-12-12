@@ -58,7 +58,7 @@ func TestFontCardChromeReadsRoles(t *testing.T) {
 	defer restoreTheme(prev)
 	useLightTheme()
 
-	assertChromeRows(t, NewFontCard())
+	assertChromeRows(t, NewFontCard("fontCard"))
 }
 
 // After a theme change to a new base, the card's theme-change path re-applies
@@ -69,7 +69,7 @@ func TestFontCardChromeFollowsBase(t *testing.T) {
 	defer restoreTheme(prev)
 	useLightTheme()
 
-	c := NewFontCard()
+	c := NewFontCard("fontCard")
 	assertChromeRows(t, c)
 
 	tok := theme.Active().Tokens
@@ -89,7 +89,7 @@ func TestFontCardOverlineSpecimenKeepsUserTypeOnThemeChange(t *testing.T) {
 	defer restoreTheme(prev)
 	useLightTheme()
 
-	c := NewFontCard()
+	c := NewFontCard("fontCard")
 	c.SetArchetype(FontArchetypeOverline)
 	c.SizeRemInput().SetValue(2.0)
 	c.WeightInput().SetValue(300)
@@ -141,7 +141,7 @@ func TestFontCardHeaderRowFitsChrome(t *testing.T) {
 	defer restoreTheme(prev)
 	useLightTheme()
 
-	c := NewFontCard()
+	c := NewFontCard("fontCard")
 	c.Layout(render.Rect{W: 225, H: 600})
 
 	head, _ := core.FindByID(c, "fc-head").(*inputs.Container)
