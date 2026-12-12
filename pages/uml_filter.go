@@ -11,9 +11,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // Group filter for the UML page: a chip row toggles table groups derived per
@@ -73,11 +71,12 @@ func (u *Uml) rebuildGroupChips() {
 	row.SetVisible(true)
 }
 
-// rebuildGroupPanel rebuilds the floating filter panel: a header plus one
-// checkbox per group, checked exactly for the visible ones. The panel lives
-// in the diagram's top-left corner slot (see uml.Diagram.SetPanel), above
-// the canvas, so the filter stays reachable while panning. Empty groups
-// clear the panel.
+// rebuildGroupPanel fills the floating filter card — a header plus one
+// checkbox per group, checked exactly for the visible ones — and installs
+// it in the diagram's top-left corner slot (see uml.Diagram.SetPanel),
+// above the canvas, so the filter stays reachable while panning. The card's
+// widget tree is declared in uml_filter_panel.glimmer.go; this only fills
+// it and hands the selection back. Empty groups clear the panel.
 func (u *Uml) rebuildGroupPanel() {
 	if u.binder == nil {
 		return
@@ -87,9 +86,7 @@ func (u *Uml) rebuildGroupPanel() {
 		d.SetPanel(nil)
 		return
 	}
-	box := inputs.NewContainer("uml-filter-panel")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1)))
-	box.AddChild(inputs.NewLabel("uml-filter-title", "Groups"))
+	card := NewUmlFilterPanel()
 	opts := make([]string, 0, len(u.groups))
 	sel := map[int]bool{}
 	for i, g := range u.groups {
@@ -98,11 +95,9 @@ func (u *Uml) rebuildGroupPanel() {
 			sel[i] = true
 		}
 	}
-	checks := inputs.NewCheckbox("uml-filter-checks", opts)
-	checks.Selected = sel
-	checks.SubscribeChanged(func(s []int) { u.setGroupsHiddenFromPanel(s) })
-	box.AddChild(checks)
-	d.SetPanel(box)
+	card.SetGroups(opts, sel)
+	card.OnSelection = u.setGroupsHiddenFromPanel
+	d.SetPanel(card)
 }
 
 // chipLabel renders "name (n)" so a chip advertises how many tables it
