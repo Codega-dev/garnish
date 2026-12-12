@@ -32,6 +32,31 @@ const dataSourcePkg = "inputs"
 // Like Scan this is shallow (one directory) and one-shot; the binding dialog
 // re-runs it when it opens on a container. Test files are skipped.
 func ScanRowSources(dir string) map[string][]string {
+	return scanNullaryResults(dir, isPagedRowSource)
+}
+
+// ScanPropertySources reads every non-test .go file directly under dir and
+// collects the names of nullary functions and methods whose sole result is an
+// inputs.PropertySource — the sources a PropertyGrid offers as its "Function
+// Call" binding. The result is keyed by the unqualified receiver type name
+// (e.g. "Inspector"); package-level functions are stored under the
+// empty-string key "". Names are sorted and de-duplicated. An empty/missing dir
+// yields an empty map.
+//
+// Like Scan this is shallow (one directory) and one-shot; the binding dialog
+// re-runs it when it opens on a PropertyGrid. Test files are skipped.
+func ScanPropertySources(dir string) map[string][]string {
+	return scanNullaryResults(dir, func(expr ast.Expr) bool {
+		return isSelector(expr, dataSourcePkg, "PropertySource")
+	})
+}
+
+// scanNullaryResults reads every non-test .go file directly under dir and
+// collects the names of nullary functions and methods whose sole result
+// satisfies match. The result is keyed by the unqualified receiver type name;
+// package-level functions are stored under the empty-string key "". Names are
+// sorted and de-duplicated. An empty/missing dir yields an empty map.
+func scanNullaryResults(dir string, match func(ast.Expr) bool) map[string][]string {
 	if dir == "" {
 		return map[string][]string{}
 	}
@@ -70,7 +95,7 @@ func ScanRowSources(dir string) map[string][]string {
 					continue
 				}
 			}
-			if !isRowSourceSignature(fn.Type) {
+			if !isNullaryResult(fn.Type, match) {
 				continue
 			}
 			if out[recv] == nil {
@@ -89,6 +114,21 @@ func ScanRowSources(dir string) map[string][]string {
 		res[recv] = list
 	}
 	return res
+}
+
+// isNullaryResult reports whether ft takes no parameters and has exactly one
+// result whose type satisfies match.
+func isNullaryResult(ft *ast.FuncType, match func(ast.Expr) bool) bool {
+	if ft == nil {
+		return false
+	}
+	if ft.Params != nil && ft.Params.NumFields() != 0 {
+		return false
+	}
+	if ft.Results == nil || ft.Results.NumFields() != 1 {
+		return false
+	}
+	return match(ft.Results.List[0].Type)
 }
 
 // FuncColumn is one column a function row-source declares statically, as read
@@ -240,22 +280,6 @@ func stringLit(expr ast.Expr) string {
 		return ""
 	}
 	return s
-}
-
-// isRowSourceSignature reports whether ft is `func() data.PagedSource[data.Row]`:
-// no parameters and exactly one result whose type is the paged-row-source
-// generic instantiation. Matched syntactically, mirroring isSubscribeSignature.
-func isRowSourceSignature(ft *ast.FuncType) bool {
-	if ft == nil {
-		return false
-	}
-	if ft.Params != nil && ft.Params.NumFields() != 0 {
-		return false
-	}
-	if ft.Results == nil || ft.Results.NumFields() != 1 {
-		return false
-	}
-	return isPagedRowSource(ft.Results.List[0].Type)
 }
 
 // isPagedRowSource reports whether expr is a row-source result type — either
