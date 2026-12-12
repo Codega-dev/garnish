@@ -1,7 +1,6 @@
 package cards
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -99,7 +98,7 @@ func TestColumnSchemaForm_AddingEnumValueStampsRow(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("enum rows = %d, want 1", len(rows))
 	}
-	lbl, _ := core.FindByID(f, "EnumValueName0").(*inputs.Label)
+	lbl, _ := core.FindByID(f, "EnumValueName").(*inputs.Label)
 	if lbl == nil {
 		t.Fatal("enum value label absent")
 	}
@@ -123,14 +122,14 @@ func TestColumnSchemaForm_EnumRowsFollowSeededValues(t *testing.T) {
 			t.Fatalf("enum rows = %d, want %d (%q)", len(rows), len(want), want)
 		}
 		for i, v := range want {
-			lbl, _ := core.FindByID(f, fmt.Sprintf("EnumValueName%d", i)).(*inputs.Label)
+			lbl, _ := core.FindByID(rows[i], "EnumValueName").(*inputs.Label)
 			if lbl == nil {
 				t.Fatalf("EnumValueName%d absent for %q", i, want)
 			}
 			if lbl.Text != v {
 				t.Errorf("EnumValueName%d = %q, want %q", i, lbl.Text, v)
 			}
-			if btn, _ := core.FindByID(f, fmt.Sprintf("EnumValueRemove%d", i)).(*inputs.Button); btn == nil {
+			if btn, _ := core.FindByID(rows[i], "EnumValueRemove").(*inputs.Button); btn == nil {
 				t.Errorf("EnumValueRemove%d absent for %q", i, v)
 			}
 		}
@@ -140,13 +139,13 @@ func TestColumnSchemaForm_EnumRowsFollowSeededValues(t *testing.T) {
 
 	f.SetValues(ColumnSchemaValues{Name: "kind", Type: "enum", EnumValues: []string{"final"}})
 	assertRows([]string{"final"})
-	if _, ok := core.FindByID(f, "EnumValueName1").(*inputs.Label); ok {
+	if len(f.enumBox.Children()) != 1 {
 		t.Error("EnumValueName1 still present after shrinking to one row")
 	}
 
 	f.SetValues(ColumnSchemaValues{Name: "kind", Type: "enum"})
 	assertRows(nil)
-	if _, ok := core.FindByID(f, "EnumValueName0").(*inputs.Label); ok {
+	if len(f.enumBox.Children()) != 0 {
 		t.Error("EnumValueName0 still present after clearing all rows")
 	}
 }

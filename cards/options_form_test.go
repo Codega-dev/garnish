@@ -165,3 +165,111 @@ func TestOptionsForm_CommitFiresOnStructuralEdit(t *testing.T) {
 	}
 	_ = f
 }
+
+// TestOptionsForm_EmptySkeleton pins the declared-skeleton half of the
+// rebind contract: NewEmptyOptionsForm builds the same static skeleton a
+// bound form declares — tree + footer host, no rows — and every mutation
+// path is inert until a collection is bound, so a host can declare the form
+// once in its Build() and mount collections onto it later.
+func TestOptionsForm_EmptySkeleton(t *testing.T) {
+	f := NewEmptyOptionsForm()
+	if f.Collection() != nil {
+		t.Fatalf("empty form reports collection %v, want nil", f.Collection())
+	}
+	if f.Rows() != 0 {
+		t.Fatalf("empty form shows %d rows, want 0", f.Rows())
+	}
+	if got := len(f.tree.Root().Children); got != 0 {
+		t.Fatalf("empty form tree holds %d nodes, want 0", got)
+	}
+	// The skeleton is the declared one: same children a bound form builds.
+	var ids []string
+	for _, ch := range f.Children() {
+		ids = append(ids, ch.ID())
+	}
+	if len(ids) != 2 || ids[0] != "options-tree" || ids[1] != "options-footer-host" {
+		t.Fatalf("empty form children = %v, want [options-tree options-footer-host]", ids)
+	}
+
+	// Add and Rebuild are no-ops without a collection — the guards keep a
+	// declared-but-unmounted form from panicking or inventing rows.
+	f.Add()
+	f.Rebuild()
+	if f.Rows() != 0 || f.Collection() != nil {
+		t.Fatalf("after Add+Rebuild on empty form: rows=%d collection=%v, want 0/nil",
+			f.Rows(), f.Collection())
+	}
+}
+
+// TestOptionsForm_SetCollectionBindsAndUnbinds pins the mounting half: one
+// declared widget binds a collection (rows follow it, structural edits fire
+// commit/reflow), unbinds back to the declared skeleton, and rebinds onto a
+// different collection — the form itself never swaps out from under the host.
+func TestOptionsForm_SetCollectionBindsAndUnbinds(t *testing.T) {
+	f := NewEmptyOptionsForm()
+	commits := 0
+	reflows := 0
+	commit := func() { commits++ }
+	reflow := func() { reflows++ }
+
+	c := &fakeColl{items: []string{"a", "b", "c"}}
+	f.SetCollection(c, commit, reflow)
+	if f.Collection() == nil {
+		t.Fatal("bound form must report its collection")
+	}
+	if f.Rows() != 3 {
+		t.Fatalf("bound form shows %d rows, want 3", f.Rows())
+	}
+	if commits != 0 || reflows != 0 {
+		t.Fatalf("binding fired commit=%d reflow=%d, want 0/0 (seeding is not an edit)", commits, reflows)
+	}
+
+	// A structural edit on the bound form drives the collection and fires
+	// both callbacks — the same flow the drag test pins, now through a bind.
+	var dragged *inputs.TreeNode
+	for node, idx := range f.rowIndex {
+		if idx == 0 {
+			dragged = node
+		}
+	}
+	if dragged == nil {
+		t.Fatal("no row node indexed for option 0")
+	}
+	f.tree.MoveNode(dragged, f.tree.Root(), 2) // drag option a past b
+	if commits != 1 || reflows != 1 {
+		t.Fatalf("row move fired commit=%d reflow=%d, want 1/1", commits, reflows)
+	}
+	if f.Rows() != 3 || len(c.items) != 3 || c.items[0] != "b" {
+		t.Fatalf("after move: rows=%d items=%v, want 3 rows with b first", f.Rows(), c.items)
+	}
+
+	// Unbind: back to the declared skeleton — no rows, no collection, the
+	// skeleton children untouched.
+	f.SetCollection(nil, nil, nil)
+	if f.Collection() != nil {
+		t.Fatalf("unbound form reports collection %v, want nil", f.Collection())
+	}
+	if f.Rows() != 0 || len(f.tree.Root().Children) != 0 {
+		t.Fatalf("unbound form: rows=%d nodes=%d, want 0/0", f.Rows(), len(f.tree.Root().Children))
+	}
+	f.Add() // inert again
+	if f.Rows() != 0 {
+		t.Fatalf("Add on unbound form grew %d rows, want 0", f.Rows())
+	}
+
+	// Rebind onto a different collection: the same declared widget follows
+	// the new source — rows, collection, and callbacks all swap cleanly.
+	c2 := &fakeColl{items: []string{"x"}}
+	commits, reflows = 0, 0
+	f.SetCollection(c2, commit, reflow)
+	if f.Rows() != 1 || c2.Count() != 1 {
+		t.Fatalf("rebound form: rows=%d, want 1", f.Rows())
+	}
+	if f.Collection() == nil {
+		t.Fatal("rebound form must report the new collection")
+	}
+	f.Add()
+	if commits != 1 || reflows != 1 || c2.Count() != 2 {
+		t.Fatalf("Add after rebind: commit=%d reflow=%d items=%d, want 1/1/2", commits, reflows, c2.Count())
+	}
+}

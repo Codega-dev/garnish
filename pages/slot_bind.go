@@ -8,9 +8,10 @@ import (
 
 // slot_bind upgrades fixed slot combos to BindRows: one role bound to one
 // field, with a type chip, provenance dot, and kept-but-marked unresolvable
-// picks. The designer-authored combo stays in the .glimmer.go as a
-// placeholder (it keeps the step layout editable and the round-trip tests
-// honest); wire-time the binder swaps it for a row in place.
+// picks. The panel declares both the combo and its <combo>Row BindRow in
+// the .glimmer.go (the row starts hidden, which keeps the step layout
+// editable and the round-trip tests honest); wire-time the binder shows the
+// row and hides the combo.
 //
 // Provenance is honest without extra wizard state: each slot snapshots its
 // value at Configure time (before any seeding), so reopening a configured
@@ -27,33 +28,20 @@ type slotBinder struct {
 	types    func() map[string]string
 }
 
-// newSlotBinder swaps the designer-authored combo comboID for a BindRow
-// labelled role, in place. Nil when the combo is absent (a test or a host
-// that never built it) — callers must nil-check before rebuilding.
+// newSlotBinder shows the BindRow comboIDRow a panel declares for the combo
+// comboID — labelled role — and hides the combo. Nil when the combo or its
+// declared row is absent (a test or a host that never built them; a panel
+// that did not declare the row keeps its plain combo) — callers must
+// nil-check before rebuilding.
 func newSlotBinder(host core.Widget, comboID, role string, required bool) *slotBinder {
-	found := core.FindByID(host, comboID)
-	if found == nil {
+	combo := core.FindByID(host, comboID)
+	if combo == nil {
 		return nil
 	}
-	parent := found.Parent()
-	if parent == nil {
+	row, _ := core.FindByID(host, comboID+"Row").(*cards.BindRow)
+	if row == nil {
 		return nil
 	}
-	idx := -1
-	for i, ch := range parent.Children() {
-		if ch.ID() == comboID {
-			idx = i
-			break
-		}
-	}
-	holder, ok := parent.(interface {
-		InsertChild(core.Widget, int)
-		RemoveChild(core.Widget)
-	})
-	if !ok || idx < 0 {
-		return nil
-	}
-	row := cards.NewBindRow(comboID + "Row")
 	row.SetRole(role)
 	if required {
 		row.SetVariant(cards.BindRowOutlined)
@@ -61,13 +49,10 @@ func newSlotBinder(host core.Widget, comboID, role string, required bool) *slotB
 	} else {
 		row.SetVariant(cards.BindRowBare)
 	}
-	holder.InsertChild(row, idx)
-	for _, ch := range parent.Children() {
-		if ch.ID() == comboID {
-			holder.RemoveChild(ch)
-			break
-		}
+	if c, ok := combo.(interface{ SetVisible(bool) }); ok {
+		c.SetVisible(false)
 	}
+	row.SetVisible(true)
 	s := &slotBinder{row: row, required: required}
 	row.SubscribeChanged(func(v string) {
 		s.touched = true
