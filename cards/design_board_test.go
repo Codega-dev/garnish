@@ -268,6 +268,20 @@ func TestDesignBoardView_NonReviewHasNoActions(t *testing.T) {
 	}
 }
 
+// shownNoteCards returns the ids of the notes host's children that are
+// currently shown. The cards are declared hidden in Build, so "shown"
+// is what the old child list meant: a stamped card existed only when it
+// had content.
+func shownNoteCards(notes core.Widget) []string {
+	var got []string
+	for _, c := range notes.Children() {
+		if c.Base().IsVisible() {
+			got = append(got, c.ID())
+		}
+	}
+	return got
+}
+
 // The notes host under the brief shows Change request, Questions,
 // Decisions and Gaps, in that order and each only when it has content.
 // There is no Description card: the brief editor shows the description.
@@ -279,10 +293,7 @@ func TestDesignBoardView_ShowsNotes(t *testing.T) {
 	if notes == nil {
 		t.Fatal("missing db-notes host")
 	}
-	var got []string
-	for _, c := range notes.Children() {
-		got = append(got, c.ID())
-	}
+	got := shownNoteCards(notes)
 	if want := []string{"db-change-card", "db-questions", "db-decisions", "db-gaps"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("notes cards = %v, want %v", got, want)
 	}
@@ -295,12 +306,99 @@ func TestDesignBoardView_ShowsNotes(t *testing.T) {
 
 	b.ChangeRequest, b.Questions, b.Gaps = "", nil, nil
 	v.SetBundle(b.TicketID, b)
-	got = got[:0]
-	for _, c := range notes.Children() {
-		got = append(got, c.ID())
-	}
+	got = shownNoteCards(notes)
 	if strings.Join(got, ",") != "db-decisions" {
 		t.Fatalf("notes cards = %v, want only db-decisions", got)
+	}
+}
+
+// The note cards' lines stamp one label per line through the declared
+// templates, and the cards (and db-notes) show only while they have
+// lines.
+func TestDesignBoardView_NoteLinesStamp(t *testing.T) {
+	b := widgetBundle()
+	b.ChangeRequest = ""
+	b.Questions = []string{"q1", "q2", "q3"}
+	b.Decisions = []string{"d1", "d2"}
+	b.Gaps = nil
+	v, _, _ := testBoardView(t, b)
+
+	lineTexts := func(hostID string) []string {
+		t.Helper()
+		host := findWidgetByID(v, hostID)
+		if host == nil {
+			t.Fatalf("missing %s host", hostID)
+		}
+		if c, ok := host.(*inputs.Container); ok {
+			c.Update()
+		}
+		var texts []string
+		for _, ch := range host.Children() {
+			if lbl, ok := ch.(*inputs.Label); ok {
+				texts = append(texts, lbl.Text)
+			}
+		}
+		return texts
+	}
+	visible := func(id string) bool {
+		w := findWidgetByID(v, id)
+		if w == nil {
+			t.Fatalf("missing %s", id)
+		}
+		return w.Base().IsVisible()
+	}
+
+	if got := strings.Join(lineTexts("db-questions-lines"), ","); got != "q1,q2,q3" {
+		t.Fatalf("questions lines = %q, want q1,q2,q3", got)
+	}
+	if got := strings.Join(lineTexts("db-decisions-lines"), ","); got != "d1,d2" {
+		t.Fatalf("decisions lines = %q, want d1,d2", got)
+	}
+	if visible("db-gaps") {
+		t.Error("db-gaps must be hidden with no gaps")
+	}
+	if visible("db-change-card") {
+		t.Error("db-change-card must be hidden with no change request")
+	}
+	if !visible("db-notes") {
+		t.Error("db-notes must be visible while any card shows")
+	}
+
+	b.Questions = []string{"only"}
+	b.Decisions = nil
+	v.SetBundle(b.TicketID, b)
+	if got := lineTexts("db-questions-lines"); len(got) != 1 || got[0] != "only" {
+		t.Fatalf("questions lines = %v, want [only]", got)
+	}
+	if visible("db-decisions") {
+		t.Error("db-decisions must be hidden once decisions clear")
+	}
+	if host := findWidgetByID(v, "db-decisions-lines"); host == nil || len(host.Children()) != 0 {
+		t.Errorf("db-decisions-lines must hold no children once decisions clear, got %v", host)
+	}
+
+	b.Questions, b.Decisions, b.Gaps = nil, nil, nil
+	b.ChangeRequest = ""
+	v.SetBundle(b.TicketID, b)
+	for _, id := range []string{"db-change-card", "db-questions", "db-decisions", "db-gaps"} {
+		if visible(id) {
+			t.Errorf("%s must be hidden with no lines", id)
+		}
+	}
+	for _, hostID := range []string{"db-change-card-lines", "db-questions-lines", "db-decisions-lines", "db-gaps-lines"} {
+		host := findWidgetByID(v, hostID)
+		if host == nil {
+			t.Fatalf("missing %s host", hostID)
+		}
+		if c, ok := host.(*inputs.Container); ok {
+			c.Update()
+		}
+		if len(host.Children()) != 0 {
+			t.Errorf("%s must hold no children with no lines, got %d", hostID, len(host.Children()))
+		}
+	}
+	if visible("db-notes") {
+		t.Error("db-notes must be hidden with no notes at all")
 	}
 }
 
