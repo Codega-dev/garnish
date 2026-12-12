@@ -84,6 +84,7 @@ type ColumnSchemaForm struct {
 	enumAdd        *inputs.Button
 	enumBox        *inputs.Container
 	enumSrc        *data.Strings
+	enumRows       *data.StringsRows
 	enumValues     []string
 	referenceCard  hideableWidget
 	referenceCombo *inputs.ComboBox
@@ -485,21 +486,31 @@ func normalizedEnumValues(vals []string) []string {
 	return out
 }
 
-// rebuildEnumRows re-stamps the values list from the working copy, one row
+// rebuildEnumRows reloads the values list from the working copy, one row
 // per value in order: the value plus a remove button.
 //
-// The host is stamped: the values live in a data.Strings source and the
-// binding stamps one row per value through the EnumBox template, so this
-// owns no composition.
+// The rows are stamped from the template declared in
+// column_schema_form.glimmer.go (the enumValues dataset); this only reloads
+// the source, so it owns no composition.
 func (f *ColumnSchemaForm) rebuildEnumRows() {
-	if f.enumBox == nil {
-		return
+	f.EnumSource()
+	f.enumSrc.SetAll(normalizedEnumValues(f.enumValues))
+}
+
+// EnumSource serves the enum values list's rows: one per normalised value. The
+// source is created on first use (Build's bindData asks for it before wire runs)
+// and then only reloaded, so the rows follow the values.
+func (f *ColumnSchemaForm) EnumSource() data.PagedSource[data.Row] {
+	if f.enumRows == nil {
+		f.enumSrc = data.NewStrings()
+		f.enumRows = data.NewStringsRows(f.enumSrc)
 	}
-	vals := normalizedEnumValues(f.enumValues)
-	if f.enumSrc == nil {
-		f.enumSrc = data.NewStrings(vals...)
-		f.enumBox.SetSource(data.NewStringsRows(f.enumSrc), enumRowTemplate(f.enumSrc, f.removeEnumValue))
-		return
+	return f.enumRows
+}
+
+// removeEnumRow is the remove button's wire: the row's value column arrives as an any.
+func (f *ColumnSchemaForm) removeEnumRow(value any) {
+	if v, ok := value.(string); ok {
+		f.removeEnumValue(v)
 	}
-	f.enumSrc.SetAll(vals)
 }

@@ -49,7 +49,6 @@ var namedSpacingBacklog = map[string]int{
 	"inputs/tree_layout.go":           1,
 	"pages/bugs_shot.go":              1,
 	"pages/color_ramp_shot.go":        2,
-	"pages/configure_data.go":         4,
 	"pages/data_source_picker.go":     1,
 	"pages/designer_wiring.go":        21,
 	"pages/inspector.go":              1,
