@@ -4189,8 +4189,8 @@ func (ct *ConfigureBinding) rebuildFilter(ds *models.Dataset) {
 			derived = append(derived, newEmptyDerivedCategoryRow("fl", "stateId", ct.setDerivedClause))
 		}
 	}
-	rebuildFilterClauseHost(ct.clausesHost, ct.filterPanel.AddButton(), rows, derived, ds == nil, len(fields) == 0,
-		ct.setFilterCount, "Pick a data source first.", "This source declares no filterable fields.", "fl-none",
+	rebuildFilterClauseHost(ct.clausesHost, ct.filterPanel.ClausesCaption(), ct.filterPanel.AddButton(), rows, derived, ds == nil, len(fields) == 0,
+		ct.setFilterCount, "Pick a data source first.", "This source declares no filterable fields.",
 		readOnlyFilterRows("fl", ro)...)
 	if ds != nil && len(fields) > 0 {
 		ct.refreshFilterCount(ds)
