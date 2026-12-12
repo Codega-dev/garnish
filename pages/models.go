@@ -88,8 +88,9 @@ type Models struct {
 	// tabsWired guards the TabView subscription in wireTabs; runsWired
 	// guards the Runs catalog subscriptions in wireRuns. Both run once —
 	// a second run would stack duplicate subscriptions.
-	tabsWired bool
-	runsWired bool
+	tabsWired   bool
+	strataWired bool
+	runsWired   bool
 	// claimsWired guards wireClaims' subscriptions.
 	claimsWired bool
 	// annotOn toggles region marks (on by default: when a row carries a
