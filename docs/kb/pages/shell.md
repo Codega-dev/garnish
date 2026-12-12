@@ -28,7 +28,11 @@ implementation built by `NewAppShell`, in two families:
 - **Tab-backed** (`rail`, `top-tabs`, and the tab strip inside
   `search-header`): a glimmer `TabView` (rail vs top strip differ only in
   constructor flags). Page titles/icons live on the rail
-  (`tabLabels` / `tabIcons`).
+  (`tabLabels` / `tabIcons`), as does each tab's **Badge count**
+  (`tabBadges`, rail-indexed; blank or 0 is no badge). The Tab header
+  inspector edits Label, Icon and Badge count for a tab entry — spacers
+  and actions have no badge row — and inside a record scope the Badge
+  count binds to an integer column or `ƒ` per rail slot.
 - **Stack-backed** (`drawer`, `sidebar`, `top-bar`): a `StackedWidget`
   holding the pages plus nav `Button`s in an `inputs.ButtonGroup` that
   paints the selected destination (drawer overlay / permanent sidebar /
