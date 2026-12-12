@@ -426,7 +426,9 @@ func validDatasets(doc *models.Document, reg *catalog.Registry) []models.Dataset
 			// child), so it needs an authored template child like a query rows
 			// dataset; otherwise it builds its own rows (Cells) and needs none.
 			// Valid for a stamping Container or a Tree/Table/List (which
-			// additionally reads the source's Columns()).
+			// additionally reads the source's Columns()). A PropertyGrid takes
+			// its function source directly (SetSource(fn()), a PropertySource),
+			// with no template and no columns.
 			switch nt := nodeType(ds.Target); {
 			case datasetio.IsContainerRowsTarget(ds, reg, nodeType):
 				if len(ds.ItemBindings) > 0 || len(ds.ItemWires) > 0 {
@@ -436,7 +438,7 @@ func validDatasets(doc *models.Document, reg *catalog.Registry) []models.Dataset
 				} else {
 					out = append(out, ds)
 				}
-			case nt == "Tree" || nt == "Table" || nt == "List":
+			case nt == "Tree" || nt == "Table" || nt == "List" || nt == "PropertyGrid":
 				out = append(out, ds)
 			}
 			continue
