@@ -98,6 +98,9 @@ func init() {
 	projectwidgets.Builders["Uml"] = func() core.Widget { return NewUml() }
 	projectwidgets.BuilderQualifiers["Uml"] = "pages"
 	projectwidgets.BuilderSourcePaths["Uml"] = "pages/uml.glimmer.go"
+	projectwidgets.Builders["UmlFilterPanel"] = func() core.Widget { return NewUmlFilterPanel() }
+	projectwidgets.BuilderQualifiers["UmlFilterPanel"] = "pages"
+	projectwidgets.BuilderSourcePaths["UmlFilterPanel"] = "pages/uml_filter_panel.glimmer.go"
 	projectwidgets.Builders["VariantsMock"] = func() core.Widget { return NewVariantsMock() }
 	projectwidgets.BuilderQualifiers["VariantsMock"] = "pages"
 	projectwidgets.BuilderSourcePaths["VariantsMock"] = "pages/variants_mock.glimmer.go"
