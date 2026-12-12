@@ -1,8 +1,9 @@
 package cards
 
 import (
-	"fmt"
-
+	"example.com/garnish/app/databinding"
+	"example.com/garnish/app/models"
+	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -44,7 +45,7 @@ func (columnEditorForm *ColumnEditorForm) Build() {
 	OptionsFromBox.SetVisible(false)
 	OptionsFromChip := inputs.NewChip("OptionsFromChip", "")
 	catalog.ApplyVariant(OptionsFromChip, "Chip", "Soft")
-	OptionsFromChip.ChipSize = inputs.ChipSizeSmall
+	OptionsFromChip.SetChipSize(inputs.ChipSizeSmall)
 	OptionsFromBox.AddChild(OptionsFromChip)
 	OptionsCard.AddChild(OptionsFromBox)
 	columnEditorForm.AddChild(OptionsCard)
@@ -82,25 +83,38 @@ func (columnEditorForm *ColumnEditorForm) Build() {
 	StepInput.SubscribeChanged(func(v string) { columnEditorForm.onStepTyped(v) })
 	MessageInput.SubscribeChanged(func(v string) { columnEditorForm.onMessageTyped(v) })
 	RequiredBox.SubscribeChanged(func(_ []int) { columnEditorForm.onRequiredToggled() })
+
+	// Data
+	columnEditorForm.bindData()
 }
 
-// optionChipTemplate is the OptionsFromBox item template: one stamped neutral
-// chip per option of the column's value list, in order (the source carries the
-// option indexes, so construction order is the option order).
-func (columnEditorForm *ColumnEditorForm) optionChipTemplate() inputs.ItemTemplate {
-	seq := 0
-	return func() (core.Widget, func(data.Row)) {
-		idx := seq
-		seq++
-		host := inputs.NewContainer(fmt.Sprintf("OptionsFromItem%d", idx))
-		host.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-		done := false
-		return host, func(data.Row) {
-			if done || idx >= len(columnEditorForm.cur.Options) {
-				return
-			}
-			done = true
-			host.AddChild(inputs.NewStatusChip(fmt.Sprintf("OptionsFromChip%d", idx), columnEditorForm.cur.Options[idx], "", inputs.ToneNeutral))
+// Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a
+// widget (its Target) to a query; the binding runtime reads these to wire it.
+var ColumnEditorFormOptionsFromDataset = models.Dataset{
+	Name:       "optionsFrom",
+	Target:     "OptionsFromBox",
+	SourceFunc: &models.FuncSource{Recv: "ColumnEditorForm", Name: "OptionsFromSource"},
+	ItemBindings: []models.RecordFieldBinding{
+		{Target: "OptionsFromChip", Column: "value", Field: "Label"},
+	},
+	SampleRows: []map[string]any{
+		{"value": "open"},
+		{"value": "done"},
+	},
+}
+
+// bindData wires this page's datasets to their widgets — generated from
+// the Configure data wizard; re-generated on every save.
+func (columnEditorForm *ColumnEditorForm) bindData() {
+	OptionsFromBox, _ := core.FindByID(columnEditorForm, "OptionsFromBox").(*inputs.Container)
+
+	// OptionsFromBox ← ColumnEditorFormOptionsFromDataset
+	OptionsFromBox.SetSource(columnEditorForm.OptionsFromSource(), func() (core.Widget, func(data.Row)) {
+		OptionsFromChip := inputs.NewChip("OptionsFromChip", "")
+		catalog.ApplyVariant(OptionsFromChip, "Chip", "Soft")
+		OptionsFromChip.SetChipSize(inputs.ChipSizeSmall)
+		return OptionsFromChip, func(r data.Row) {
+			databinding.SetWidgetField(OptionsFromChip, "Chip", "Label", databinding.AsString(gqlsource.RecordValue(r.Record, "value")))
 		}
-	}
+	})
 }

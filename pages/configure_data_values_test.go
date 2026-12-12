@@ -487,7 +487,7 @@ func TestChoiceEditorFollowsValues(t *testing.T) {
 		t.Fatalf("Options after confirm = %v", got)
 	}
 	card, _ := core.FindByID(r.ct.displayPopover, "column-editor-form").(*cards.ColumnEditorForm)
-	if core.FindByID(card, "OptionsFromChip2") == nil {
+	if box := core.FindByID(card, "OptionsFromBox"); box == nil || len(box.Children()) != 3 {
 		t.Error("the Editing card does not show the options as chips")
 	}
 	if chips := core.FindByID(card, "OptionsChips"); chips != nil && chips.Base().IsVisible() {
