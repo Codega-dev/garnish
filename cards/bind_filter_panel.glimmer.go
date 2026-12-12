@@ -53,6 +53,11 @@ func (bindFilterPanel *BindFilterPanel) Build() {
 	ClausesHost := inputs.NewContainer("ClausesHost")
 	ClausesHost.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	bindFilterPanel.AddChild(ClausesHost)
+	ClausesCaption := inputs.NewLabel("ClausesCaption", "")
+	ClausesCaption.SetVisible(false)
+	ClausesCaption.Typography = theme.UITextStyleCaption
+	ClausesCaption.Wrap = true
+	bindFilterPanel.AddChild(ClausesCaption)
 	AddCond := inputs.NewButton("AddCond", "Add condition")
 	catalog.ApplyVariant(AddCond, "Button", "Text")
 	bindFilterPanel.AddChild(AddCond)

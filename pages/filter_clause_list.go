@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
 	"time"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -247,43 +249,61 @@ func (c *filterValueCache) drain(rows []*filterClauseRow) {
 	}
 }
 
-// rebuildFilterClauseHost refreshes the step chrome around synced rows: it
-// clears the host, shows a caption when there is nothing to filter, toggles
-// the Add button, appends one row per clause, and refreshes the match count.
-// derived carries the editable Derived-category rows, which mount after the
-// editable rows and before the read-only labels; trailing carries the
-// read-only labels (derived, record-scope entries), through the same single
-// composition site.
-func rebuildFilterClauseHost(host *inputs.Container, addBtn *inputs.Button, rows []*filterClauseRow, derived []core.Widget, dsNil, noFields bool, setCount func(int), noneCap, emptyCap, noneID string, trailing ...*inputs.Label) {
+// rebuildFilterClauseHost refreshes the step chrome around synced rows: the
+// host's children stamp through one SetSource over the built widgets in
+// order — the clause rows, then the editable Derived-category rows, then the
+// read-only labels (derived, record-scope entries). A caption declared
+// beside the host stands in when there is nothing to filter: the source's
+// noneCap, or the emptyCap of a source with no filterable fields. The Add
+// button toggles with the same rule, and the match count refreshes.
+func rebuildFilterClauseHost(host *inputs.Container, caption *inputs.Label, addBtn *inputs.Button, rows []*filterClauseRow, derived []core.Widget, dsNil, noFields bool, setCount func(int), noneCap, emptyCap string, trailing ...*inputs.Label) {
 	if host == nil {
 		return
 	}
-	host.ClearChildren()
 	if addBtn != nil {
 		addBtn.SetVisible(!dsNil && !noFields)
 	}
-	var children []core.Widget
-	switch {
-	case dsNil:
-		children = append(children, bindCaption(noneID, noneCap))
+	if caption != nil {
+		switch {
+		case dsNil:
+			caption.SetText(noneCap)
+			caption.SetVisible(true)
+		case noFields:
+			caption.SetText(emptyCap)
+			caption.SetVisible(true)
+		default:
+			caption.SetVisible(false)
+		}
+	}
+	if dsNil {
 		setCount(-1)
-	case noFields:
-		children = append(children, bindCaption(noneID, emptyCap))
+		host.SetSource(nil, nil)
+		return
+	}
+	if noFields {
 		setCount(-1)
-	default:
+	}
+	widgets := make([]core.Widget, 0, len(rows)+len(derived)+len(trailing))
+	if !noFields {
 		for _, row := range rows {
-			children = append(children, row)
+			widgets = append(widgets, row)
 		}
 	}
-	if !dsNil {
-		for _, d := range derived {
-			children = append(children, d)
-		}
-		for _, l := range trailing {
-			children = append(children, l)
-		}
+	widgets = append(widgets, derived...)
+	for _, l := range trailing {
+		widgets = append(widgets, l)
 	}
-	for _, child := range children {
-		host.AddChild(child)
+	keys := make([]string, 0, len(widgets))
+	for i := range widgets {
+		keys = append(keys, strconv.Itoa(i))
 	}
+	idx := 0
+	host.SetSource(data.NewStringsRows(data.NewStrings(keys...)), func() (core.Widget, func(data.Row)) {
+		if idx >= len(widgets) {
+			return nil, nil
+		}
+		w := widgets[idx]
+		idx++
+		return w, nil
+	})
 }

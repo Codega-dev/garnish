@@ -123,6 +123,9 @@ const FontCardMaxW = 225
 func NewFontCard(id string) *FontCard {
 	fontCard := &FontCard{BaseWidget: core.NewBaseWidget(id)}
 	fontCard.Build()
+	// The family list lives here because the designer cannot model FontPicker
+	// options in Build() — a SetOptions call there would not round-trip.
+	fontCard.FamilyPicker().SetOptions([]string{"Geist", "Roboto Serif", "Geist Mono", "Roboto Flex", "Montserrat", "Roboto Slab", "Roboto Mono", "Oswald", "Playfair Display", "Crimson Pro", "Dancing Script", "Caveat"})
 	tk := theme.Active().Tokens
 
 	// The card is a Soft-cornered SurfaceLow panel with a hairline

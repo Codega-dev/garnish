@@ -1713,15 +1713,19 @@ func TestConfigureBinding_BoardRail(t *testing.T) {
 	if got := railOf(ct); !reflect.DeepEqual(got, want) {
 		t.Fatalf("board rail = %v, want %v", got, want)
 	}
-	if core.FindByID(ct.stepPage(StepBind), "BoardLanes") == nil || core.FindByID(ct.stepPage(StepBind), "Tree8") != nil {
+	if core.FindByID(ct.stepPage(StepBind), "BoardLanes") == nil || ct.columnsBody.Base().IsVisible() {
 		t.Error("the Bind step must show the board's Cards & Lanes panel, not the rows field list")
 	}
 	if core.FindByID(ct.stepPage(StepActions), "BoardMoves") == nil {
 		t.Error("the Actions step must show the board's Moves panel")
 	}
-	// The designer upgrades each slot combo to a BindRow in place.
-	if core.FindByID(ct, "BoardTitleRow") == nil || core.FindByID(ct, "BoardTitle") != nil {
+	// The panel declares each slot's BindRow; the binder shows the row and
+	// hides the combo in place.
+	if row, _ := core.FindByID(ct, "BoardTitleRow").(*cards.BindRow); row == nil || !row.IsVisible() {
 		t.Error("the board's slot combos must be BindRows in the dialog")
+	}
+	if combo, _ := core.FindByID(ct, "BoardTitle").(*inputs.ComboBox); combo == nil || combo.IsVisible() {
+		t.Error("the board's slot combo must stay hidden behind its BindRow")
 	}
 	if lbl, _ := core.FindByID(ct, "FilterPrompt").(*inputs.Label); lbl == nil || lbl.Text != "Which cards show?" {
 		t.Errorf("filter prompt = %v, want the board's question", lbl)
@@ -2464,7 +2468,7 @@ func TestConfigureBinding_ContainerRail(t *testing.T) {
 	if core.FindByID(ct.stepPage(StepBind), "ContainerWidgetCombo") == nil {
 		t.Error("the Bind step must show the template picker")
 	}
-	if core.FindByID(ct.stepPage(StepBind), "Tree8") != nil {
+	if ct.columnsBody.Base().IsVisible() {
 		t.Error("the Bind step must not show the rows field list")
 	}
 	if !shellServes(TargetContainer) {
@@ -3157,9 +3161,9 @@ func TestConfigureBindingShowHeader_WritesHideTitle(t *testing.T) {
 // preview Tree's icon cell, and an uncoloured entry writes no colour.
 func TestConfigureBindingValueColor_WritesEntryColor(t *testing.T) {
 	ct, doc := openIconColumnPopover(t)
-	field, _ := core.FindByID(ct.displayPopover, "ValueIconColor0").(*inputs.ColorField)
+	field, _ := core.FindByID(ct.displayPopover, "ValueIconRow0-colorField").(*inputs.ColorField)
 	if field == nil {
-		t.Fatal("ValueIconColor0 absent")
+		t.Fatal("ValueIconRow0-colorField absent")
 	}
 	primary := theme.TokenColor(theme.ColorPrimary)
 	field.SetColorValue(primary)

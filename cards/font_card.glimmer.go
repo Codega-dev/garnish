@@ -116,7 +116,6 @@ func (fontCard *FontCard) Build() {
 	catalog.ApplyVariant(Container6, "Container", "Plain")
 	Container6.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	FontPicker11 := inputs.NewFontPicker("FontPicker11")
-	FontPicker11.SetOptions([]string{"Geist", "Roboto Serif", "Geist Mono", "Roboto Flex", "Montserrat", "Roboto Slab", "Roboto Mono", "Oswald", "Playfair Display", "Crimson Pro", "Dancing Script", "Caveat"})
 	Container6.AddChild(FontPicker11)
 	fontCard.AddChild(Container6)
 	ColorField12 := inputs.NewColorField("ColorField12")

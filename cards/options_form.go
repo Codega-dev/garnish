@@ -63,6 +63,30 @@ func (f *OptionsForm) Collection() OptionCollection { return f.coll }
 // NewOptionsForm builds the editor over coll. commit runs after each edit;
 // reflow runs after add/remove/reorder. Either may be nil (e.g. in tests).
 func NewOptionsForm(coll OptionCollection, commit, reflow func()) *OptionsForm {
+	return newOptionsForm(coll, commit, reflow)
+}
+
+// NewEmptyOptionsForm builds the editor bound to no collection — the declared
+// skeleton with empty rows. Hosts that declare the form once in their Build()
+// and rebind it per collection use this, then mount one with SetCollection.
+// A nil collection shows no rows: Rebuild, Add, and the tree's edit
+// subscriptions are no-ops until a collection is bound.
+func NewEmptyOptionsForm() *OptionsForm {
+	return newOptionsForm(nil, nil, nil)
+}
+
+// SetCollection binds coll (replacing any previous collection) and rebuilds
+// the rows; commit runs after each edit, reflow after a structural one
+// (add/remove/reorder). Either may be nil. A nil coll empties the form back
+// to the declared skeleton — the same rows as NewEmptyOptionsForm.
+func (f *OptionsForm) SetCollection(coll OptionCollection, commit, reflow func()) {
+	f.coll = coll
+	f.commit = commit
+	f.reflow = reflow
+	f.Rebuild()
+}
+
+func newOptionsForm(coll OptionCollection, commit, reflow func()) *OptionsForm {
 	// glimmerize: composition removed; control flow preserved — review (e.g. hide, don't skip, when a feature is unavailable).
 	f := &OptionsForm{
 		BaseWidget: core.NewBaseWidget("options-form"),
@@ -91,12 +115,18 @@ func NewOptionsForm(coll OptionCollection, commit, reflow func()) *OptionsForm {
 	// Same combination the configure-data columns list uses.
 	f.tree.RowDragAlways = true
 	f.tree.SubscribeDesignerCellEdited(func(ev inputs.DesignerCellEditedEvent) {
+		if f.coll == nil {
+			return
+		}
 		if i, ok := f.rowIndex[ev.Node]; ok {
 			f.coll.SetLabel(i, ev.Text)
 			f.fire()
 		}
 	})
 	f.tree.SubscribeRowsChanged(func(ev inputs.RowsChanged) {
+		if f.coll == nil {
+			return
+		}
 		if ev.Kind != inputs.RowsDeleted {
 			return
 		}
@@ -108,6 +138,9 @@ func NewOptionsForm(coll OptionCollection, commit, reflow func()) *OptionsForm {
 		}
 	})
 	f.tree.SubscribeDesignerRowMoved(func(ev inputs.DesignerRowMovedEvent) {
+		if f.coll == nil {
+			return
+		}
 		if from, ok := f.rowIndex[ev.Node]; ok {
 			f.coll.Move(from, ev.Index)
 			f.fire()
@@ -125,6 +158,9 @@ func NewOptionsForm(coll OptionCollection, commit, reflow func()) *OptionsForm {
 // defaultLabeler), then commit, rebuild, and reflow. Hosts call it to
 // drive adds without reaching into the tree.
 func (f *OptionsForm) Add() {
+	if f.coll == nil {
+		return
+	}
 	n := f.coll.Count() + 1
 	label := "Option " + strconv.Itoa(n)
 	if dl, ok := f.coll.(defaultLabeler); ok {
@@ -173,14 +209,18 @@ func (f *OptionsForm) reflowNow() {
 
 // Rebuild repopulates the list with one node per option and refreshes the
 // node→index map so every affordance resolves to the current option. Called on
-// construction and after every structural edit.
+// construction and after every structural edit. A form bound to no collection
+// (NewEmptyOptionsForm, or SetCollection(nil)) rebuilds to empty rows.
 func (f *OptionsForm) Rebuild() {
 	f.rowIndex = map[*inputs.TreeNode]int{}
-	kids := make([]*inputs.TreeNode, 0, f.coll.Count())
-	for i := 0; i < f.coll.Count(); i++ {
-		node := &inputs.TreeNode{Label: f.coll.Label(i)}
-		f.rowIndex[node] = i
-		kids = append(kids, node)
+	var kids []*inputs.TreeNode
+	if f.coll != nil {
+		kids = make([]*inputs.TreeNode, 0, f.coll.Count())
+		for i := 0; i < f.coll.Count(); i++ {
+			node := &inputs.TreeNode{Label: f.coll.Label(i)}
+			f.rowIndex[node] = i
+			kids = append(kids, node)
+		}
 	}
 	f.tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: kids})
 }

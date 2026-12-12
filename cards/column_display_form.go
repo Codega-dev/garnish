@@ -767,6 +767,30 @@ func (f *ColumnDisplayForm) rebuildValueIconRows() {
 	f.valueIconsBox.SetSource(data.NewStringsRows(data.NewStrings(vals...)), f.valueIconRowTemplate())
 }
 
+// valueIconRowTemplate is the ValueIconBox item template: one stamped instance
+// per value in display order (the source carries the ordered values, so
+// construction order is the row order). A mapped row has two lines: the raw
+// value, its Label box, Icon picker, Tone combo (every tone as its own chip)
+// and, for an Icon column, a Colour swatch; then the live preview chip, the
+// From marker and the row's buttons. An Unmapped row has no editors: the value,
+// a neutral preview, its From marker and Map / Add to list.
+func (f *ColumnDisplayForm) valueIconRowTemplate() inputs.ItemTemplate {
+	seq := 0
+	return func() (core.Widget, func(data.Row)) {
+		idx := seq
+		seq++
+		row := NewColumnValueRow(fmt.Sprintf("ValueIconRow%d", idx))
+		done := false
+		return row, func(r data.Row) {
+			if done {
+				return
+			}
+			done = true
+			row.Bind(f, r.Label)
+		}
+	}
+}
+
 // valueIconFor returns the working icon for value, or "" when it has none.
 func (f *ColumnDisplayForm) valueIconFor(value string) string {
 	for _, e := range f.valueIcons {
@@ -1007,7 +1031,7 @@ func (f *ColumnDisplayForm) addCellPropRow() {
 //
 // The host is stamped: rows arrive through SetSource over the sorted prop
 // names, one template instance per prop (see cellPropRowTemplate in
-// column_display_form.glimmer.go), so this owns no composition. Each row
+// column_cell_prop_row.glimmer.go), so this owns no composition. Each row
 // offers the still-unmapped props beside its own (a prop maps at most
 // one field) and the row fields beside its own mapped one — a stored field
 // the table no longer offers stays selectable so it is never silently
@@ -1024,6 +1048,30 @@ func (f *ColumnDisplayForm) rebuildCellPropRows() {
 	f.cellPropsBox.SetSource(data.NewStringsRows(data.NewStrings(props...)), f.cellPropRowTemplate())
 	if f.cellPropsAdd != nil {
 		f.cellPropsAdd.SetEnabled(len(props) < len(f.cellPropNames))
+	}
+}
+
+// cellPropRowTemplate is the CellPropsBox item template: one stamped instance
+// per mapped prop, in name order (the source carries the sorted prop names,
+// so construction order is the row order). The row offers the still-unmapped
+// props beside its own (a prop maps at most one field) and the row fields
+// beside its own mapped one — a stored field the table no longer offers stays
+// selectable so it is never silently dropped. Instances rebuild on every
+// reseed, so the updater binds once around the row the source delivers.
+func (f *ColumnDisplayForm) cellPropRowTemplate() inputs.ItemTemplate {
+	seq := 0
+	return func() (core.Widget, func(data.Row)) {
+		idx := seq
+		seq++
+		row := NewColumnCellPropRow(fmt.Sprintf("CellPropRow%d", idx))
+		done := false
+		return row, func(r data.Row) {
+			if done {
+				return
+			}
+			done = true
+			row.Bind(f, r.Label)
+		}
 	}
 }
 
@@ -1168,6 +1216,31 @@ func (f *ColumnDisplayForm) rebuildTextPartRows() {
 		f.textPartsAdd.SetVisible(len(f.partFields) > 0)
 	}
 	f.rebuildPartsPreview()
+}
+
+// textPartRowTemplate is the TextPartsBox item template: one stamped instance
+// per part, in order (the source carries the part indexes, so construction
+// order is the row order). Each row offers the table's row fields (a stored
+// field the table no longer offers stays selectable), the four text styles, a
+// separator, and Move up / Move down / Remove buttons — each hidden where it
+// cannot act (no Move up on the first row, no Move down on the last, no Remove
+// on the only part, no Separator on the first row, which never draws).
+// Instances rebuild on every structural edit, so the updater binds once.
+func (f *ColumnDisplayForm) textPartRowTemplate() inputs.ItemTemplate {
+	seq := 0
+	return func() (core.Widget, func(data.Row)) {
+		idx := seq
+		seq++
+		row := NewColumnTextPartRow(fmt.Sprintf("TextPartRow%d", idx))
+		done := false
+		return row, func(r data.Row) {
+			if done {
+				return
+			}
+			done = true
+			row.Bind(f, idx)
+		}
+	}
 }
 
 // rebuildPartsPreview re-seeds the live preview: one column carrying the

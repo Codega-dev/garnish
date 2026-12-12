@@ -29,19 +29,21 @@ var columnEditorKinds = []string{"None (read-only)", "Text", "Number", "Choice",
 type ColumnEditorForm struct {
 	*core.BaseWidget
 
-	kind     *inputs.ComboBox
-	noEditor hideableWidget
-	optCard  hideableWidget
-	options  *inputs.ChipInput
-	fromCap  hideableWidget
-	fromBox  *inputs.Container
-	hasList  bool // the column carries a value list: Choice options are read-only
-	numCard  hideableWidget
-	minIn    *inputs.TextInput
-	maxIn    *inputs.TextInput
-	stepIn   *inputs.TextInput
-	message  *inputs.TextInput
-	required *inputs.Checkbox
+	kind       *inputs.ComboBox
+	noEditor   hideableWidget
+	optCard    hideableWidget
+	options    *inputs.ChipInput
+	fromCap    hideableWidget
+	fromBox    *inputs.Container
+	optionStrs *data.Strings
+	optionRows *data.StringsRows
+	hasList    bool // the column carries a value list: Choice options are read-only
+	numCard    hideableWidget
+	minIn      *inputs.TextInput
+	maxIn      *inputs.TextInput
+	stepIn     *inputs.TextInput
+	message    *inputs.TextInput
+	required   *inputs.Checkbox
 
 	cur      inputs.CellEditor
 	loading  bool
@@ -83,8 +85,8 @@ func (f *ColumnEditorForm) SetValueList(has bool) {
 	f.syncOptions()
 }
 
-// syncOptions shows the read-only chips or the ChipInput and re-stamps the
-// chips from the current options.
+// syncOptions shows the read-only chips or the ChipInput; the chips follow the
+// source, reloaded from the current options.
 func (f *ColumnEditorForm) syncOptions() {
 	if f.options != nil {
 		f.options.SetVisible(!f.hasList)
@@ -99,15 +101,23 @@ func (f *ColumnEditorForm) syncOptions() {
 		return
 	}
 	f.fromBox.SetVisible(f.hasList)
-	f.fromBox.ClearChildren()
-	if !f.hasList {
-		return
+	f.OptionsFromSource()
+	if f.hasList {
+		f.optionStrs.SetAll(f.cur.Options)
+	} else {
+		f.optionStrs.SetAll(nil)
 	}
-	idx := make([]string, len(f.cur.Options))
-	for i := range idx {
-		idx[i] = strconv.Itoa(i)
+}
+
+// OptionsFromSource serves the read-only option chips: one row per option of the
+// column's value list. The source is created on first use (Build's bindData asks
+// for it before wire runs) and then only reloaded, so the chips follow the options.
+func (f *ColumnEditorForm) OptionsFromSource() data.PagedSource[data.Row] {
+	if f.optionRows == nil {
+		f.optionStrs = data.NewStrings()
+		f.optionRows = data.NewStringsRows(f.optionStrs)
 	}
-	f.fromBox.SetSource(data.NewStringsRows(data.NewStrings(idx...)), f.optionChipTemplate())
+	return f.optionRows
 }
 
 // Editor is the card's current value.
