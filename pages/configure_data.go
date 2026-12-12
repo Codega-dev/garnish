@@ -203,6 +203,7 @@ func (ct *ConfigureBinding) wire() {
 	ct.behaviorStep, _ = core.FindByID(ct, "BehaviorStep").(*inputs.Container)
 	ct.columnsBody, _ = core.FindByID(ct, "ColumnsBody").(*inputs.Container)
 	ct.behaviorBody, _ = core.FindByID(ct, "BehaviorBody").(*inputs.Container)
+	ct.behaviorEmpty, _ = core.FindByID(ct.behaviorBody, "RowBehaviorEmpty").(*inputs.EmptyState)
 	ct.mounted = map[string]core.Widget{StepBind: ct.columnsBody, StepActions: ct.behaviorBody}
 	ct.subtitles = map[string]string{}
 	ct.mountSharedPanels()
@@ -550,8 +551,9 @@ type bindRowSlot struct {
 	chips map[string]string
 }
 
-// bindRowSlotFactory swaps a panel's authored slot combo for a BindRow in
-// place. Nil when the combo is absent.
+// bindRowSlotFactory shows the BindRow a panel declares for a slot combo
+// (<combo>Row, hidden in Build) and hides the combo. Nil when the combo or
+// its declared row is absent.
 func bindRowSlotFactory(host core.Widget, comboID, role string, required bool) cards.SlotPicker {
 	b := newSlotBinder(host, comboID, role, required)
 	if b == nil {
@@ -612,7 +614,7 @@ func (ct *ConfigureBinding) Configure(target string, cx bindingContext) {
 			ct.rowBehavior = cx.rowBehavior(target)
 		}
 		if ct.rowBehavior != nil {
-			host.AddChild(ct.rowBehavior)
+			host.SetContent(ct.rowBehavior)
 		}
 	}
 
@@ -779,24 +781,39 @@ func (ct *ConfigureBinding) onToolbarSelect(id string) {
 }
 
 // rescopeToolbarBehavior points the shared Actions body at the selected
-// section: per-member Clicked plus the section widget's signals. With no
-// selection (or no host factory) the body holds a prompt instead.
+// section: per-member Clicked plus the section widget's signals. The
+// connector is the content of the declared RowBehaviorHost; the two
+// captions are declared in Build, and shown here when no connector fits.
 func (ct *ConfigureBinding) rescopeToolbarBehavior() {
 	host, _ := core.FindByID(ct.behaviorBody, "RowBehaviorHost").(*inputs.Container)
 	if host == nil {
 		return
 	}
-	host.ClearChildren()
+	emptyCap, _ := core.FindByID(ct.behaviorBody, "tb-behavior-empty").(*inputs.Label)
+	noneCap, _ := core.FindByID(ct.behaviorBody, "tb-behavior-none").(*inputs.Label)
+	if emptyCap != nil {
+		emptyCap.SetVisible(false)
+	}
+	if noneCap != nil {
+		noneCap.SetVisible(false)
+	}
+	host.SetContent(ct.behaviorEmpty)
 	ct.rowBehavior = nil
 	if ct.bindTarget != TargetToolbar {
 		return
 	}
 	if ct.toolbarSelected == "" {
-		host.AddChild(bindCaption("tb-behavior-empty", "Select a section in Sections to wire its actions."))
+		host.SetContent(nil)
+		if emptyCap != nil {
+			emptyCap.SetVisible(true)
+		}
 		return
 	}
 	if ct.cx.toolbarBehavior == nil {
-		host.AddChild(bindCaption("tb-behavior-none", "Wiring is unavailable in this host."))
+		host.SetContent(nil)
+		if noneCap != nil {
+			noneCap.SetVisible(true)
+		}
 		return
 	}
 	sc := ct.cx.toolbarBehavior(ct.toolbarSelected)
@@ -819,7 +836,7 @@ func (ct *ConfigureBinding) rescopeToolbarBehavior() {
 	}
 	sc.SetSource(ct.toolbarSelected, typ)
 	ct.rowBehavior = sc
-	host.AddChild(sc)
+	host.SetContent(sc)
 }
 
 // ---- Stepper and Condition targets (Plan 9 step 3) -------------------------

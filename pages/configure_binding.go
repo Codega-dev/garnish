@@ -54,7 +54,12 @@ type ConfigureBinding struct {
 	// Build; mounted holds whichever body each step page currently shows.
 	columnsBody  core.Widget
 	behaviorBody core.Widget
-	mounted      map[string]core.Widget
+
+	// behaviorEmpty is the Actions host's declared empty state, put back
+	// whenever no connector is shown.
+	behaviorEmpty *inputs.EmptyState
+
+	mounted map[string]core.Widget
 
 	// behaviorStep is the Actions step page, retained across prune/restore
 	// like the Filter and Bind pages.
