@@ -156,6 +156,12 @@ func conditionCountText(n int) string {
 	return fmt.Sprintf("%d conditions", n)
 }
 
+// conditionReading is the one-line text a condition's "when" row shows: its
+// summary without the leading "when ", ellipsized to the value column.
+func conditionReading(when string) string {
+	return ellipsize(strings.TrimPrefix(when, "when "), valueColW-theme.Active().Tokens.Space(6))
+}
+
 // childRows renders field's conditions then the otherwise row. valueCell
 // builds the field's editor over a value in the stored encoding; otherwise is
 // the field's plain editor.
@@ -175,7 +181,7 @@ func (fc *fieldConditions) childRows(field string, parent data.Key, valueCell fu
 		when := conditionSummary(rows[i].When, schema)
 		// A long reading ends in an ellipsis (a Button does not truncate its
 		// own text); the full condition is one click away in the editor.
-		reading := ellipsize(strings.TrimPrefix(when, "when "), valueColW-theme.Active().Tokens.Space(6))
+		reading := conditionReading(when)
 		summary := inputs.NewButton(id+"-when", reading)
 		summary.SetVariant(theme.ButtonText)
 		summary.SetSize(theme.ButtonSizeSmall)
