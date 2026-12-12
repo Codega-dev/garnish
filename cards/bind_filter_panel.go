@@ -153,10 +153,11 @@ type BindFilterPanel struct {
 	env BindEnv
 	ds  *models.Dataset
 
-	prompt      *inputs.Label
-	clausesHost *inputs.Container
-	addBtn      *inputs.Button
-	count       *inputs.Label
+	prompt         *inputs.Label
+	clausesHost    *inputs.Container
+	clausesCaption *inputs.Label
+	addBtn         *inputs.Button
+	count          *inputs.Label
 
 	// fields is the clause vocabulary the shell set: the source's filterable
 	// field names.
@@ -208,6 +209,7 @@ func NewBindFilterPanel(env BindEnv) *BindFilterPanel {
 	p.Build()
 	p.prompt, _ = core.FindByID(p, "FilterPrompt").(*inputs.Label)
 	p.clausesHost, _ = core.FindByID(p, "ClausesHost").(*inputs.Container)
+	p.clausesCaption, _ = core.FindByID(p, "ClausesCaption").(*inputs.Label)
 	p.addBtn, _ = core.FindByID(p, "AddCond").(*inputs.Button)
 	p.count, _ = core.FindByID(p, "FilterCount").(*inputs.Label)
 	if p.addBtn != nil {
@@ -287,6 +289,9 @@ func (p *BindFilterPanel) SetPrompt(text string) { setLabel(p.prompt, text) }
 
 // ClausesHost is the container the shell stamps clause rows into.
 func (p *BindFilterPanel) ClausesHost() *inputs.Container { return p.clausesHost }
+
+// ClausesCaption is the caption shown instead of clause rows when there is nothing to filter.
+func (p *BindFilterPanel) ClausesCaption() *inputs.Label { return p.clausesCaption }
 
 // AddButton is the Add condition affordance; the shell hides it while there is
 // nothing to filter on.
