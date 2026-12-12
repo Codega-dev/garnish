@@ -37,6 +37,8 @@ Read the project README first for what garnish is; then:
 - **[Designer undo](designer/undo.md)** — the canvas undo contract: one
   snapshot per mutation, the push-after-success funnel, and the
   saved-baseline dirty rule.
+- **[Typed edits](designer/typed-edits.md)** — the `Edit` type, the three
+  ladder rules, the all-or-nothing and one-undo-step contract, and `NodeAt`.
 - **[Grid layout](designer/grid-layout.md)** — a Grid container's two modes
   (fit to width, fixed), its inspector rows, a child's Span, and the file form.
 - **[Field conditions](designer/field-conditions.md)** — every inspector field
