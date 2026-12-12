@@ -319,6 +319,83 @@ func setFieldFuncFor(doc *models.Document, scopeTarget, target, prop string, cal
 	return true
 }
 
+// tabBadgeBindingFor reports the TabBadgeCount binding feeding rail tab
+// rail of target, if any. Unlike fieldBindingFor it keys on TabIndex too:
+// a TabView carries one badge binding per rail slot, all coexisting.
+func tabBadgeBindingFor(rb *models.RecordBinding, target string, rail int) (col string, fn *models.FuncCall, ok bool) {
+	if rb == nil {
+		return "", nil, false
+	}
+	for _, f := range rb.Fields {
+		if f.Target == target && f.Field == "TabBadgeCount" && f.TabIndex == rail {
+			return f.Column, f.Func, true
+		}
+	}
+	return "", nil, false
+}
+
+// setTabBadgeBinding writes the TabBadgeCount binding for one rail slot:
+// a column (call nil) or a function, mutually exclusive; both empty
+// removes the entry. Only that slot's entry is touched — the other tabs'
+// badge bindings on the same TabView stay. Reports whether anything
+// changed.
+func setTabBadgeBinding(doc *models.Document, scopeTarget, target string, rail int, column string, call *models.FuncCall) bool {
+	rb := recordForTarget(doc, scopeTarget)
+	if rb == nil {
+		return false
+	}
+	for i := range rb.Fields {
+		f := &rb.Fields[i]
+		if f.Target != target || f.Field != "TabBadgeCount" || f.TabIndex != rail {
+			continue
+		}
+		if column == "" && call == nil {
+			rb.Fields = append(rb.Fields[:i], rb.Fields[i+1:]...)
+			return true
+		}
+		if f.Column == column && funcCallEqual(f.Func, call) {
+			return false
+		}
+		f.Column = column
+		f.Func = call
+		return true
+	}
+	if column == "" && call == nil {
+		return false
+	}
+	rb.Fields = append(rb.Fields, models.RecordFieldBinding{
+		Target: target, Field: "TabBadgeCount", TabIndex: rail, Column: column, Func: call,
+	})
+	return true
+}
+
+// commitTabBadgeValue routes one picker commit for a tab's Badge count row
+// inside a record scope: a ƒ label authors a function binding for that
+// rail slot, an offered (or currently-held) int column authors a column
+// binding, and "" clears it. Anything else is dropped — the static number
+// editor beside the picker owns literals. Reports whether the document
+// changed.
+func commitTabBadgeValue(doc *models.Document, scope *models.RecordBinding, tabViewID string, rail int, value string, columns []schemaColumn, columnsFor func(table string) []schemaColumn) bool {
+	if doc == nil || scope == nil {
+		return false
+	}
+	options, funcs := propertyBindOptionsFor("int", columns, columnsFor)
+	if call, isFunc := funcs[value]; isFunc {
+		changed := setTabBadgeBinding(doc, scope.Target, tabViewID, rail, "", &call)
+		return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
+	}
+	curCol, _, wasBound := tabBadgeBindingFor(scope, tabViewID, rail)
+	if value != "" && (indexOfString(options, value) >= 0 || value == curCol) {
+		changed := setTabBadgeBinding(doc, scope.Target, tabViewID, rail, value, nil)
+		return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
+	}
+	if value == "" && wasBound {
+		changed := setTabBadgeBinding(doc, scope.Target, tabViewID, rail, "", nil)
+		return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
+	}
+	return false
+}
+
 // funcCallEqual reports whether two calls name the same function over the
 // same arg columns in order. Nil equals nil only.
 func funcCallEqual(a, b *models.FuncCall) bool {

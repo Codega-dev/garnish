@@ -1758,7 +1758,13 @@ func (d *Designer) refreshInspector() {
 		if cn := d.canvas.FindCanvasNode(tabParent.ID); cn != nil {
 			liveTabParent = cn.Widget
 		}
-		d.showSpecialInspectorBody(RenderTabHeaderInspectorBody(tabParent, idx, liveTabParent, editFn, d.clickFuncNames, func(id string) {
+		var tabDoc *models.Document
+		var tabCols func(table string) []schemaColumn
+		if d.canvas != nil {
+			tabDoc = d.canvas.Doc()
+			tabCols = d.schemaColumnsFor
+		}
+		d.showSpecialInspectorBody(renderTabHeaderInspectorBodyCtx(tabDoc, tabCols, tabParent, idx, liveTabParent, editFn, d.clickFuncNames, func(id string) {
 			if d.canvas != nil {
 				d.canvas.SelectNode(id)
 			}
@@ -1834,7 +1840,13 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 	}
 	d.inspectorChromeUnsub = bindCommonChrome(root, d.registry, node, live, onRename, onConvert, editFn)
 
-	fields := customFieldsFor(d.registry, node, parent, live, liveParent, editFn, d.paletteTypes, d.clickFuncNames)
+	var fieldsDoc *models.Document
+	var fieldsCols func(table string) []schemaColumn
+	if d.canvas != nil {
+		fieldsDoc = d.canvas.Doc()
+		fieldsCols = d.schemaColumnsFor
+	}
+	fields := customFieldsForCtx(fieldsDoc, fieldsCols, d.registry, node, parent, live, liveParent, editFn, d.paletteTypes, d.clickFuncNames)
 	if cf, ok := core.FindByID(root, "custom-fields").(*inputs.Container); ok {
 		cf.ClearChildren()
 		for _, w := range fields {
