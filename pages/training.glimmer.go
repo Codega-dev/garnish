@@ -13,6 +13,7 @@ import (
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
@@ -170,7 +171,24 @@ func (training *Training) Build() {
 	gpu_cards := inputs.NewContainer("gpu-cards")
 	catalog.ApplyVariant(gpu_cards, "Container", "Plain")
 	gpu_cards.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitLoose)))
+	gpu_cards.SetVisible(false)
+	training_gpu_card := inputs.NewContainer("training-gpu-card")
+	catalog.ApplyVariant(training_gpu_card, "Container", "Plain")
+	training_gpu_card.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	training_gpu_name := inputs.NewLabel("training-gpu-name", "")
+	training_gpu_name.SetSelectable(true)
+	training_gpu_card.AddChild(training_gpu_name)
+	training_gpu_skill := inputs.NewLabel("training-gpu-skill", "")
+	training_gpu_skill.SetSelectable(true)
+	training_gpu_skill.Typography = theme.UITextStyleCaption
+	training_gpu_card.AddChild(training_gpu_skill)
+	training_gpu_util := inputs.NewProgressBar("training-gpu-util")
+	training_gpu_card.AddChild(training_gpu_util)
+	gpu_cards.AddChild(training_gpu_card)
 	gpu_strip.AddChild(gpu_cards)
+	gpu_none := inputs.NewLabel("gpu-none", "Reading GPUs…")
+	gpu_none.SetSelectable(true)
+	gpu_strip.AddChild(gpu_none)
 	gpu_queue := inputs.NewLink("gpu-queue", "GPU queue")
 	gpu_strip.AddChild(gpu_queue)
 	page.AddChild(gpu_strip)
@@ -192,12 +210,27 @@ var TrainingRunsTableDataset = models.Dataset{
 	Columns: []models.ColumnBinding{{Field: "title"}, {Field: "dataset"}, {Field: "base"}, {Field: "state.name"}, {Field: "", Func: &models.FuncCall{Func: "runScoreSpan", Args: []string{"baselineScore", "tunedScore"}}}, {Field: "", Func: &models.FuncCall{Func: "runDash", Args: []string{"worstClass"}}}, {Field: "", Func: &models.FuncCall{Func: "runDash", Args: []string{"misfitsOpen"}}}, {Field: "createdAt"}},
 }
 
+// TrainingGpuCardsDataset stamps the GPU strip: one plain card per GPU row
+// of Training.GPURows(), binding the row's title, resident skill and
+// utilization to the card's designed name label, skill label and bar.
+var TrainingGpuCardsDataset = models.Dataset{
+	Name:       "gpu_cards",
+	Target:     "gpu-cards",
+	SourceFunc: &models.FuncSource{Recv: "Training", Name: "GPURows"},
+	ItemBindings: []models.RecordFieldBinding{
+		{Target: "training-gpu-name", Column: "title", Field: "Text"},
+		{Target: "training-gpu-skill", Column: "skill", Field: "Text"},
+		{Target: "training-gpu-util", Column: "util", Field: "Value"},
+	},
+}
+
 // bindData wires this page's datasets to their widgets — generated from
 // the Configure data wizard; re-generated on every save.
 func (training *Training) bindData() {
 	cfg := appsettings.Load()
 	ctx := context.Background()
 
+	gpu_cards, _ := core.FindByID(training, "gpu-cards").(*inputs.Container)
 	runs_table, _ := core.FindByID(training, "runs-table").(*inputs.Tree)
 
 	// runs-table ← TrainingRunsTableDataset
@@ -242,4 +275,25 @@ func (training *Training) bindData() {
 	}
 	runs_table.OnAppear = func() { runsTableSrc.Activate() }
 	go runsTableSrc.Watch(ctx)
+
+	// gpu-cards ← TrainingGpuCardsDataset
+	gpu_cards.SetSource(training.GPURows(), func() (core.Widget, func(data.Row)) {
+		training_gpu_card := inputs.NewContainer("training-gpu-card")
+		catalog.ApplyVariant(training_gpu_card, "Container", "Plain")
+		training_gpu_card.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+		training_gpu_name := inputs.NewLabel("training-gpu-name", "")
+		training_gpu_name.SetSelectable(true)
+		training_gpu_card.AddChild(training_gpu_name)
+		training_gpu_skill := inputs.NewLabel("training-gpu-skill", "")
+		training_gpu_skill.SetSelectable(true)
+		training_gpu_skill.Typography = theme.UITextStyleCaption
+		training_gpu_card.AddChild(training_gpu_skill)
+		training_gpu_util := inputs.NewProgressBar("training-gpu-util")
+		training_gpu_card.AddChild(training_gpu_util)
+		return training_gpu_card, func(r data.Row) {
+			databinding.SetWidgetField(training_gpu_name, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "title")))
+			databinding.SetWidgetField(training_gpu_skill, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "skill")))
+			databinding.SetWidgetField(training_gpu_util, "ProgressBar", "Value", databinding.AsFloat(gqlsource.RecordValue(r.Record, "util")))
+		}
+	})
 }
