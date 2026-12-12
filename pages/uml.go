@@ -91,6 +91,7 @@ type Uml struct {
 	deferEdges    bool                      // hide edges until next Update; see the invariant above
 	groups        []tableGroup              // filter groups derived on import; chip row mirrors these
 	hiddenGroups  map[string]bool           // filtered-out group IDs; persisted in doc.HiddenGroups
+	groupRow      *inputs.Container         // the uml-groups row Build declares; rebuildGroupChips stamps it
 	onSave        func()                    // project save for filter toggles; set by Wire
 	arrangeTimer  *time.Timer               // pending debounced visible reflow; see requestFilteredArrange
 	saveTimer     *time.Timer               // pending debounced filter save; see requestFilterSave

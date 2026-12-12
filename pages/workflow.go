@@ -154,13 +154,6 @@ func NewWorkflow() *Workflow {
 func (w *Workflow) wire() {
 	if btn, ok := core.FindByID(w, "workflow-refresh").(*inputs.Button); ok && btn != nil {
 		btn.SubscribeClicked(func() { w.Refresh() })
-		// The icon-only Refresh carries its name as a plain hover
-		// tooltip. Tooltips anchor in code (AttachToolTip has no
-		// catalog constructor, so Build cannot declare it) — the same
-		// one-liner the theme page uses for its row tips.
-		if bar, ok := core.FindByID(w, "workflow-toolbar").(*core.BaseWidget); ok && bar != nil {
-			bar.AddChild(inputs.AttachToolTip(btn, "Refresh"))
-		}
 	}
 	if kind, ok := core.FindByID(w, "workflow-kind").(*inputs.ComboBox); ok && kind != nil {
 		// The designer seeds ["bugs"]; the registry owns the offline
