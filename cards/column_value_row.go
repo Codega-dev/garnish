@@ -47,7 +47,7 @@ func NewColumnValueRow(id string) *ColumnValueRow {
 	r.labelBox, _ = core.FindByID(r, id+"-label").(*inputs.TextInput)
 	r.picker, _ = core.FindByID(r, id+"-picker").(*inputs.ComboBox)
 	r.tone, _ = core.FindByID(r, id+"-tone").(*inputs.ComboBox)
-	r.swatch, _ = core.FindByID(r, id+"-color").(*inputs.ColorField)
+	r.swatch, _ = core.FindByID(r, id+"-colorField").(*inputs.ColorField)
 	r.preview, _ = core.FindByID(r, id+"-preview").(*inputs.Chip)
 	r.from, _ = core.FindByID(r, id+"-from").(*inputs.Label)
 	r.mapButton, _ = core.FindByID(r, id+"-map").(*inputs.Button)

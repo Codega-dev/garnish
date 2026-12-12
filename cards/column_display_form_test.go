@@ -496,8 +496,8 @@ func TestColumnDisplayForm_FlippingShowHeaderEmits(t *testing.T) {
 func TestColumnDisplayForm_EachValueRowHasColorField(t *testing.T) {
 	f, _ := iconForm(t)
 	for i := 0; i < 2; i++ {
-		if _, ok := core.FindByID(f, fmt.Sprintf("ValueIconRow%d-color", i)).(*inputs.ColorField); !ok {
-			t.Errorf("ValueIconRow%d-color absent", i)
+		if _, ok := core.FindByID(f, fmt.Sprintf("ValueIconRow%d-colorField", i)).(*inputs.ColorField); !ok {
+			t.Errorf("ValueIconRow%d-colorField absent", i)
 		}
 	}
 }
@@ -506,7 +506,7 @@ func TestColumnDisplayForm_EachValueRowHasColorField(t *testing.T) {
 // colourless; picking a colour emits the full list with that entry's Color.
 func TestColumnDisplayForm_PickingValueColorEmitsEntryColor(t *testing.T) {
 	f, _ := iconForm(t)
-	field := core.FindByID(f, "ValueIconRow0-color").(*inputs.ColorField)
+	field := core.FindByID(f, "ValueIconRow0-colorField").(*inputs.ColorField)
 	if got := field.ColorValue(); got != theme.TokenColor(theme.ColorOnSurface) {
 		t.Errorf("uncoloured field shows %v, want the OnSurface token", got)
 	}
@@ -538,7 +538,7 @@ func TestColumnDisplayForm_ReseedShowsStoredColor(t *testing.T) {
 		CellType: "Icon", CellTypes: []string{"Label", "Icon"}, IconValues: []string{"true"},
 		ValueIcons: []ColumnValueIcon{{Value: "true", Icon: "check_circle", Color: success}},
 	})
-	field := core.FindByID(f, "ValueIconRow0-color").(*inputs.ColorField)
+	field := core.FindByID(f, "ValueIconRow0-colorField").(*inputs.ColorField)
 	if field.ColorValue() != success {
 		t.Errorf("rebuilt row shows %v, want %v", field.ColorValue(), success)
 	}
@@ -819,7 +819,7 @@ func TestValuesRowFields(t *testing.T) {
 	if got := core.FindByID(f, "ValueIconRow0-from").(*inputs.Label).Text; got != "schema" {
 		t.Errorf("From = %q", got)
 	}
-	if w := core.FindByID(f, "ValueIconRow0-color"); w == nil || w.Base().IsVisible() {
+	if w := core.FindByID(f, "ValueIconRow0-colorField"); w == nil || w.Base().IsVisible() {
 		t.Error("Color shown for Status chip")
 	}
 	for _, id := range []string{"ValueIconRow1-label", "ValueIconRow1-picker", "ValueIconRow1-tone"} {
@@ -832,7 +832,7 @@ func TestValuesRowFields(t *testing.T) {
 	}
 
 	g, _ := chipForm(t, "Icon")
-	if w := core.FindByID(g, "ValueIconRow0-color"); w == nil || !w.Base().IsVisible() {
+	if w := core.FindByID(g, "ValueIconRow0-colorField"); w == nil || !w.Base().IsVisible() {
 		t.Error("Color hidden for the Icon type")
 	}
 }

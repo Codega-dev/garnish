@@ -153,14 +153,14 @@ func TestColumnDisplayFormValueRowsAreDeclaredCards(t *testing.T) {
 			t.Errorf("mapped row lacks visible -%s", part)
 		}
 	}
-	for _, part := range []string{"color", "map", "remove"} {
+	for _, part := range []string{"colorField", "map", "remove"} {
 		if w := core.FindByID(f, "ValueIconRow0-"+part); w == nil || w.Base().IsVisible() {
 			t.Errorf("mapped row shows -%s", part)
 		}
 	}
 	// The Unmapped row has no editors, only its Map button, reading Map for a
 	// schema-sourced value.
-	for _, part := range []string{"label", "picker", "tone", "color", "remove"} {
+	for _, part := range []string{"label", "picker", "tone", "colorField", "remove"} {
 		if w := core.FindByID(f, "ValueIconRow1-"+part); w == nil || w.Base().IsVisible() {
 			t.Errorf("Unmapped row shows -%s", part)
 		}
@@ -171,7 +171,7 @@ func TestColumnDisplayFormValueRowsAreDeclaredCards(t *testing.T) {
 
 	// The Icon type shows the colour swatch on its mapped row.
 	g, _ := chipForm(t, "Icon")
-	if w := core.FindByID(g, "ValueIconRow0-color"); w == nil || !w.Base().IsVisible() {
+	if w := core.FindByID(g, "ValueIconRow0-colorField"); w == nil || !w.Base().IsVisible() {
 		t.Error("Icon type hides the colour swatch")
 	}
 

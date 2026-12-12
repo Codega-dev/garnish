@@ -12,14 +12,14 @@ import (
 // definition, helpers, comments, imports you've added) is preserved.
 func (columnCellPropRow *ColumnCellPropRow) Build() {
 	columnCellPropRow.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
-	propCombo := inputs.NewComboBox(columnCellPropRow.ID()+"-name", []string{"Value"})
-	propCombo.SetLabel("Prop")
-	propCombo.SetSize(theme.TextInputSizeSmall)
-	columnCellPropRow.AddChild(propCombo)
-	fieldCombo := inputs.NewComboBox(columnCellPropRow.ID()+"-field", []string{"pct"})
-	fieldCombo.SetLabel("Field")
-	fieldCombo.SetSize(theme.TextInputSizeSmall)
-	columnCellPropRow.AddChild(fieldCombo)
+	name := inputs.NewComboBox(columnCellPropRow.ID()+"-name", []string{"Value"})
+	name.SetLabel("Prop")
+	name.SetSize(theme.TextInputSizeSmall)
+	columnCellPropRow.AddChild(name)
+	field := inputs.NewComboBox(columnCellPropRow.ID()+"-field", []string{"pct"})
+	field.SetLabel("Field")
+	field.SetSize(theme.TextInputSizeSmall)
+	columnCellPropRow.AddChild(field)
 	remove := inputs.NewButton(columnCellPropRow.ID()+"-remove", "")
 	catalog.ApplyVariant(remove, "Button", "Close")
 	remove.SetIconName("close")
@@ -27,7 +27,7 @@ func (columnCellPropRow *ColumnCellPropRow) Build() {
 	columnCellPropRow.AddChild(remove)
 
 	// Wires
-	propCombo.SubscribeChanged(func(v inputs.ComboChangeEvent) { columnCellPropRow.onPropPicked(v) })
-	fieldCombo.SubscribeChanged(func(v inputs.ComboChangeEvent) { columnCellPropRow.onFieldPicked(v) })
+	name.SubscribeChanged(func(v inputs.ComboChangeEvent) { columnCellPropRow.onPropPicked(v) })
+	field.SubscribeChanged(func(v inputs.ComboChangeEvent) { columnCellPropRow.onFieldPicked(v) })
 	remove.SubscribeClicked(func() { columnCellPropRow.onRemove() })
 }
