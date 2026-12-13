@@ -150,3 +150,52 @@ func TestTimelineBindPanel_MarksTonesOnly(t *testing.T) {
 		t.Errorf("marks after clearing = %+v, want the entry's icon cleared in place", ds.Timeline.Marks)
 	}
 }
+
+// The mark list offers the schema's enum values plus any further values the
+// author confirmed from a data scan (the entries authored in the node's
+// column props), each value once and in enum-then-confirmed order.
+func TestTimelineBindPanel_MarksOfferConfirmedValues(t *testing.T) {
+	ds := panelDataset("tickets")
+	ds.Columns = []models.ColumnBinding{
+		{Field: "title"},
+		{Field: "priority"},
+		{Field: "state"},
+	}
+	ds.Timeline = &models.TimelineSpec{TitleField: "title", MarkField: "state"}
+	dsp := &ds
+	env := timelineEnv(dsp)
+	// The author confirmed a data scan on the state column: "backlog" is a
+	// real value the enum does not declare.
+	env.Node = func() *models.NodeJSON {
+		return &models.NodeJSON{
+			Type: "Timeline",
+			ID:   "feed",
+			Props: map[string]interface{}{
+				"Columns": []interface{}{
+					map[string]interface{}{"Title": "Title"},
+					map[string]interface{}{"Title": "Priority"},
+					map[string]interface{}{
+						"Title": "State",
+						"ValueIcons": []interface{}{
+							map[string]interface{}{"Value": "backlog"},
+							map[string]interface{}{"Value": "done", "Icon": "check"},
+						},
+					},
+				},
+			},
+		}
+	}
+	p := NewTimelineBindPanel(env)
+	p.SetDataset(ds)
+
+	values := p.markValues()
+	want := []string{"todo", "doing", "done", "backlog"}
+	if len(values) != len(want) {
+		t.Fatalf("markValues = %v, want %v", values, want)
+	}
+	for i, v := range want {
+		if values[i] != v {
+			t.Errorf("markValues[%d] = %q, want %q", i, values[i], v)
+		}
+	}
+}

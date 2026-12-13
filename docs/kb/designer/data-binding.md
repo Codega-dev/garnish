@@ -129,3 +129,24 @@ Count and Sum, are offered while an arc is chosen; a primary of any other
 reduction switches to Count with a note saying why. A donut's centre shows
 the total of its slices; a pie has none. The uncertainty and level pickers
 are hidden, since an arc has no band.
+
+## Event feed
+
+A Timeline binds one event per row through a Timeline dataset
+(`Dataset.Timeline`, a `models.TimelineSpec`), never through column rows.
+The spec maps the event's slots to the table's fields — `ActorField`,
+`ActionField`, `TargetField`, `TitleField`, `BodyField`, `TimeField`, and
+the `MarkField` whose value routes the event's mark — and `Marks` is the
+value list: one `inputs.ValueIcon` per mark value, carrying the value, its
+icon, and its tone. A mark's colour is its tone: a hand-written `Color` on
+a mark entry is a validation error, not a silent drop.
+
+The binding emits a rows source projecting the spec's fields plus a
+`gqlsource.TimelineAdapter` over the spec; the adapter turns each row's
+Record into a `inputs.TimelineEvent`. The projection is pure: an event with
+no actor is a system event, one with an actor a comment; the time field
+reads as unix seconds from an RFC 3339 string or a number of seconds, and
+anything else leaves the event without a time; a mark value matches an
+entry case-insensitively, whitespace ignored, and an entry with no icon
+draws nothing. The feed reads a table source only — a function-backed feed
+is refused — and its Bind step maps the event fields, not columns.

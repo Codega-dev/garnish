@@ -2,8 +2,10 @@ package cards
 
 import (
 	"fmt"
+	"strings"
 
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/nodeops"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -283,20 +285,80 @@ func (p *TimelineBindPanel) applySlot(slot, field string) {
 	p.structural()
 }
 
-// markValues lists the values the mark rows offer: the mark field's column
-// value list. Empty when the mark field is unmapped or its column carries no
-// list — the rows section then says so instead of offering dead pickers.
+// markValues lists the values the mark rows offer: the mark field's known
+// vocabulary — the schema column's enum values, then any further values the
+// author confirmed from a data scan (the entries authored in the node's
+// column props), in stored order, each value once. Empty when the mark field
+// is unmapped or nothing is known — the rows section then says so instead of
+// offering dead pickers.
 func (p *TimelineBindPanel) markValues() []string {
 	ds := p.dataset()
 	if ds == nil || ds.Timeline == nil || ds.Timeline.MarkField == "" {
 		return nil
 	}
+	var values []string
+	seen := map[string]bool{}
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		values = append(values, v)
+	}
 	for _, c := range p.env.schema(p.env.table()) {
 		if c.Name == ds.Timeline.MarkField {
-			return c.EnumValues
+			for _, v := range c.EnumValues {
+				add(v)
+			}
 		}
 	}
-	return nil
+	for _, v := range p.confirmedValues(ds.Timeline.MarkField) {
+		add(v)
+	}
+	return values
+}
+
+// confirmedValues lists the values confirmed for field from a data scan: the
+// entries authored in the target node's column props (ValueIcons) for the
+// column bound to field, in stored order. Empty when the node, the column, or
+// its list is absent — a scan the author never confirmed authors nothing.
+func (p *TimelineBindPanel) confirmedValues(field string) []string {
+	ds := p.dataset()
+	node := p.env.node()
+	if ds == nil || node == nil || node.Props == nil {
+		return nil
+	}
+	col := -1
+	for i := range ds.Columns {
+		if ds.Columns[i].Field == field {
+			col = i
+			break
+		}
+	}
+	if col < 0 {
+		return nil
+	}
+	maps := nodeops.AsInterfaceSlice(node.Props["Columns"])
+	if col >= len(maps) {
+		return nil
+	}
+	m, _ := maps[col].(map[string]interface{})
+	if m == nil {
+		return nil
+	}
+	entries := nodeops.AsInterfaceSlice(m["ValueIcons"])
+	var out []string
+	for _, e := range entries {
+		em, _ := e.(map[string]interface{})
+		if em == nil {
+			continue
+		}
+		if v, _ := em["Value"].(string); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // rebuildMarks re-stamps the mark rows from the mark field's value list, one
