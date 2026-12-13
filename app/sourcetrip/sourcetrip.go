@@ -923,6 +923,9 @@ func applyTreeColumns(tt *inputs.Tree, props map[string]interface{}) {
 		if b, ok := m["HideTitle"].(bool); ok {
 			c.HideTitle = b
 		}
+		if b, ok := m["RowIcon"].(bool); ok {
+			c.RowIcon = b
+		}
 		if b, ok := m["Sortable"].(bool); ok {
 			c.Sortable = b
 		}
@@ -5454,6 +5457,9 @@ func emitSetColumnsLine(varName string, cols []interface{}) string {
 		if v, ok := m["HideTitle"].(bool); ok && v {
 			fields = append(fields, "HideTitle: true")
 		}
+		if v, ok := m["RowIcon"].(bool); ok && v {
+			fields = append(fields, "RowIcon: true")
+		}
 		if v, ok := m["Sortable"].(bool); ok && v {
 			fields = append(fields, "Sortable: true")
 		}
@@ -5834,7 +5840,7 @@ func decodeTreeColumnsLit(e ast.Expr) ([]interface{}, bool) {
 					return nil, false
 				}
 				m[key.Name] = v
-			case "Resizable", "Sortable", "NoFilter", "HideTitle":
+			case "Resizable", "Sortable", "NoFilter", "HideTitle", "RowIcon":
 				v, e := boolLit(kvExpr.Value)
 				if e != nil {
 					return nil, false
