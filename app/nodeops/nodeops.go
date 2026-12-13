@@ -22,6 +22,7 @@ type TabContainer interface {
 	Select(idx int)
 	SetTabLabel(idx int, label string)
 	SetTabIconByName(idx int, semanticName string)
+	SetTabBadgeCount(idx, n int)
 	IsSpacer(idx int) bool
 	IsAction(idx int) bool
 }
@@ -98,6 +99,201 @@ func GetTabIcons(node *models.NodeJSON) []string {
 		return out
 	}
 	return nil
+}
+
+// GetTabBadges returns the `tabBadges` Props slice as []int (parallel to
+// tabLabels — entry i is tab i's badge count, 0 for none; the slice is
+// shorter than the rail when trailing counts are 0, and absent when every
+// count is 0). Tolerates every shape the prop arrives in: []int from a
+// live edit, []interface{} of ints from the source parser, and
+// float64s from a JSON round-trip.
+func GetTabBadges(node *models.NodeJSON) []int {
+	if node == nil {
+		return nil
+	}
+	switch v := node.Props["tabBadges"].(type) {
+	case []int:
+		return append([]int(nil), v...)
+	case []interface{}:
+		out := make([]int, 0, len(v))
+		for _, x := range v {
+			out = append(out, badgeCountOf(x))
+		}
+		return out
+	case []float64:
+		out := make([]int, 0, len(v))
+		for _, x := range v {
+			out = append(out, int(x))
+		}
+		return out
+	}
+	return nil
+}
+
+// badgeCountOf coerces one stored tabBadges entry to its int count.
+func badgeCountOf(x any) int {
+	switch n := x.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case float32:
+		return int(n)
+	}
+	return 0
+}
+
+// SetTabBadges writes badges back as the `tabBadges` prop (rail-indexed
+// ints), trimming trailing zeros and deleting the prop when every count
+// is 0 — the compact shape goread/gowrite round-trip.
+func SetTabBadges(node *models.NodeJSON, badges []int) {
+	if node == nil {
+		return
+	}
+	for len(badges) > 0 && badges[len(badges)-1] == 0 {
+		badges = badges[:len(badges)-1]
+	}
+	if len(badges) == 0 {
+		delete(node.Props, "tabBadges")
+		return
+	}
+	if node.Props == nil {
+		node.Props = map[string]interface{}{}
+	}
+	out := make([]interface{}, len(badges))
+	for i, n := range badges {
+		out[i] = n
+	}
+	node.Props["tabBadges"] = out
+}
+
+// TabBadgeAt returns tab idx's badge count (0 when unset).
+func TabBadgeAt(node *models.NodeJSON, idx int) int {
+	badges := GetTabBadges(node)
+	if idx < 0 || idx >= len(badges) {
+		return 0
+	}
+	return badges[idx]
+}
+
+// InsertIntAt returns s with v spliced in at index i (clamped to [0,len]).
+func InsertIntAt(s []int, i int, v int) []int {
+	if i < 0 || i > len(s) {
+		i = len(s)
+	}
+	out := make([]int, 0, len(s)+1)
+	out = append(out, s[:i]...)
+	out = append(out, v)
+	out = append(out, s[i:]...)
+	return out
+}
+
+// RemoveIntAt returns s without index i (no-op out of range).
+func RemoveIntAt(s []int, i int) []int {
+	if i < 0 || i >= len(s) {
+		return s
+	}
+	return append(s[:i:i], s[i+1:]...)
+}
+
+// MoveInt reorders s[from] to final-space index to (remove then insert),
+// matching MoveNode's semantics.
+func MoveInt(s []int, from, to int) []int {
+	if from < 0 || from >= len(s) || to < 0 || to >= len(s) || from == to {
+		return s
+	}
+	v := s[from]
+	s = append(s[:from], s[from+1:]...)
+	return InsertIntAt(s, to, v)
+}
+
+// RetargetTabBadgeBindingsInsert shifts every TabBadgeCount binding on
+// target at rail >= insertRail up by one, following the tab that moved
+// down when a new rail slot was inserted there.
+func RetargetTabBadgeBindingsInsert(doc *models.Document, target string, insertRail int) {
+	if doc == nil {
+		return
+	}
+	for i := range doc.RecordBindings {
+		for j := range doc.RecordBindings[i].Fields {
+			f := &doc.RecordBindings[i].Fields[j]
+			if f.Target == target && f.Field == "TabBadgeCount" && f.TabIndex >= insertRail {
+				f.TabIndex++
+			}
+		}
+	}
+}
+
+// RetargetTabBadgeBindingsDelete drops target's TabBadgeCount binding at
+// rail and shifts every later one down by one, following the tabs that
+// closed ranks when a tab was deleted.
+func RetargetTabBadgeBindingsDelete(doc *models.Document, target string, rail int) {
+	if doc == nil {
+		return
+	}
+	for i := range doc.RecordBindings {
+		fields := doc.RecordBindings[i].Fields[:0]
+		for _, f := range doc.RecordBindings[i].Fields {
+			if f.Target == target && f.Field == "TabBadgeCount" {
+				if f.TabIndex == rail {
+					continue
+				}
+				if f.TabIndex > rail {
+					f.TabIndex--
+				}
+			}
+			fields = append(fields, f)
+		}
+		doc.RecordBindings[i].Fields = fields
+	}
+}
+
+// RetargetTabBadgeBindingsMove re-indexes target's TabBadgeCount bindings
+// for a tab moved from rail from to rail to (remove-then-insert, matching
+// MoveInt): the binding follows its tab, and the tabs it jumped shift the
+// other way.
+func RetargetTabBadgeBindingsMove(doc *models.Document, target string, from, to int) {
+	if doc == nil || from == to {
+		return
+	}
+	for i := range doc.RecordBindings {
+		for j := range doc.RecordBindings[i].Fields {
+			f := &doc.RecordBindings[i].Fields[j]
+			if f.Target != target || f.Field != "TabBadgeCount" {
+				continue
+			}
+			switch {
+			case f.TabIndex == from:
+				f.TabIndex = to
+			case from < to && f.TabIndex > from && f.TabIndex <= to:
+				f.TabIndex--
+			case to < from && f.TabIndex >= to && f.TabIndex < from:
+				f.TabIndex++
+			}
+		}
+	}
+}
+
+// DropTabBadgeBindingAt drops target's TabBadgeCount binding at rail
+// without shifting the others — a tab that stopped being a tab (kind
+// change to spacer/action) loses its badge but keeps its neighbours'
+// indices.
+func DropTabBadgeBindingAt(doc *models.Document, target string, rail int) {
+	if doc == nil {
+		return
+	}
+	for i := range doc.RecordBindings {
+		fields := doc.RecordBindings[i].Fields[:0]
+		for _, f := range doc.RecordBindings[i].Fields {
+			if f.Target == target && f.Field == "TabBadgeCount" && f.TabIndex == rail {
+				continue
+			}
+			fields = append(fields, f)
+		}
+		doc.RecordBindings[i].Fields = fields
+	}
 }
 
 // GetTabKinds returns node.Props["tabKinds"] as []string, tolerating the

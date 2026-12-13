@@ -119,6 +119,7 @@ func (fontCard *FontCard) Build() {
 	Container6.AddChild(FontPicker11)
 	fontCard.AddChild(Container6)
 	ColorField12 := inputs.NewColorField("ColorField12")
+	ColorField12.SetLabel("Color")
 	fontCard.AddChild(ColorField12)
 
 	// Wires

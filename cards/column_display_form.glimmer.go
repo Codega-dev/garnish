@@ -66,6 +66,17 @@ func (columnDisplayForm *ColumnDisplayForm) Build() {
 	ValuesRescan.SetVisible(false)
 	ValuesButtons.AddChild(ValuesRescan)
 	ValueIconCard.AddChild(ValuesButtons)
+	RowIconCard := inputs.NewContainer("RowIconCard")
+	catalog.ApplyVariant(RowIconCard, "Container", "Plain")
+	RowIconCard.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	RowIconCard.SetVisible(false)
+	RowIconCheck := inputs.NewCheckbox("RowIconCheck", []string{"Row icon"})
+	RowIconCard.AddChild(RowIconCheck)
+	RowIconHelp := inputs.NewLabel("RowIconHelp", "Show this column's value icon at the start of each row")
+	RowIconHelp.Typography = theme.UITextStyleCaption
+	RowIconHelp.Wrap = true
+	RowIconCard.AddChild(RowIconHelp)
+	ValueIconCard.AddChild(RowIconCard)
 	ValueIconBox := inputs.NewContainer("ValueIconBox")
 	catalog.ApplyVariant(ValueIconBox, "Container", "Plain")
 	ValueIconBox.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
@@ -208,6 +219,7 @@ func (columnDisplayForm *ColumnDisplayForm) Build() {
 	// Wires
 	ResizableSwitch.SubscribeChanged(func(v int) { columnDisplayForm.onResizable(v) })
 	ShowHeaderSwitch.SubscribeChanged(func(v int) { columnDisplayForm.onShowHeader(v) })
+	RowIconCheck.SubscribeChanged(func(v []int) { columnDisplayForm.onRowIconChanged(v) })
 	ValuesSuggest.SubscribeClicked(func() { columnDisplayForm.onValuesSuggest() })
 	ValuesConfirm.SubscribeClicked(func() { columnDisplayForm.onValuesConfirm() })
 	ValuesDiscard.SubscribeClicked(func() { columnDisplayForm.onValuesDiscard() })

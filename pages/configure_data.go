@@ -1454,18 +1454,24 @@ func (ct *ConfigureBinding) refreshNav() {
 			}
 		}
 	}
-	// A notification feed needs its title mapping before Done: the panel
-	// owns the reason, the shell owns the buttons.
-	ct.refreshNotificationsDone()
+	// A feed needs its line before Done: the panel owns the reason, the
+	// shell owns the buttons.
+	ct.refreshFeedDone()
 }
 
-// refreshNotificationsDone disables every Done while the feed's Bind panel
-// reports its required mapping missing, so Done can't close over a feed
-// with no headline. Every other target leaves Done enabled.
-func (ct *ConfigureBinding) refreshNotificationsDone() {
+// refreshFeedDone disables every Done while a feed's Bind panel reports its
+// required mapping missing — a notification feed without a title, an event
+// feed without a line — so Done can't close over a feed with no headline.
+// Every other target leaves Done enabled.
+func (ct *ConfigureBinding) refreshFeedDone() {
 	enabled := true
-	if ct.bindTarget == TargetNotifications {
+	switch ct.bindTarget {
+	case TargetNotifications:
 		if p, ok := ct.panels[panelKey{StepBind, TargetNotifications}].(*cards.NotificationsBindPanel); ok && p != nil {
+			enabled = p.DoneReason() == ""
+		}
+	case TargetTimeline:
+		if p, ok := ct.panels[panelKey{StepBind, TargetTimeline}].(*cards.TimelineBindPanel); ok && p != nil {
 			enabled = p.DoneReason() == ""
 		}
 	}
@@ -3522,6 +3528,7 @@ func (ct *ConfigureBinding) displayColumns(ds *models.Dataset) []inputs.TreeColu
 			Sortable:   mapBool(maps, i, "Sortable"),
 			Resizable:  mapBool(maps, i, "Resizable"),
 			HideTitle:  mapBool(maps, i, "HideTitle"),
+			RowIcon:    mapBool(maps, i, "RowIcon"),
 			Sizing:     inputs.ColumnContent,
 			ValueIcons: valueIconsFromMap(maps, i),
 			ValueStyle: valueStyleFromMap(maps, i),
@@ -3708,6 +3715,7 @@ func (ct *ConfigureBinding) openColumnDisplay(col int, field string, anchor core
 		Sortable:       mapBool(maps, col, "Sortable"),
 		Resizable:      mapBool(maps, col, "Resizable"),
 		ShowHeader:     !mapBool(maps, col, "HideTitle"),
+		RowIcon:        mapBool(maps, col, "RowIcon"),
 		Editor:         widgets.ColumnEditorFromProps(mapEntry(maps, col)),
 	})
 	form.SubscribeChanged(func(ch cards.ColumnDisplayChange) {
@@ -3753,7 +3761,7 @@ func (ct *ConfigureBinding) openColumnDisplay(col int, field string, anchor core
 			// Re-offer the values: a new classifying field has its own.
 			f, v, cf, cv := ct.optionScopeFor(ct.dataset(), col, field)
 			form.SetOptionScope(f, v, cf, cv)
-		default: // Sizing / Width / Flex / MinWidth / MaxWidth / Sortable / Resizable
+		default: // Sizing / Width / Flex / MinWidth / MaxWidth / Sortable / Resizable / RowIcon
 			ct.setColumnDisplayVal(col, ch.Field, ch.Value)
 		}
 	})
@@ -3839,7 +3847,7 @@ func (ct *ConfigureBinding) setColumnDisplayVal(col int, key string, val any) {
 		m = map[string]interface{}{}
 		maps[col] = m
 	}
-	if hide, isBool := val.(bool); key == "HideTitle" && isBool && !hide {
+	if off, isBool := val.(bool); isBool && !off && (key == "HideTitle" || key == "RowIcon") {
 		delete(m, key)
 	} else if em, isMap := val.(map[string]interface{}); key == "Editor" && (!isMap || em == nil) {
 		delete(m, key)

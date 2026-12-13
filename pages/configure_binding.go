@@ -323,12 +323,12 @@ func (ct *ConfigureBinding) bindPanelFor(step BindStep, target BindTarget) core.
 	switch step.Name {
 	case StepSource:
 		switch target {
-		case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetStepper, TargetCondition, TargetNotifications:
+		case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetStepper, TargetCondition, TargetNotifications, TargetTimeline:
 			return ct.sourcePanel
 		}
 	case StepFilter:
 		switch target {
-		case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetNotifications:
+		case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetNotifications, TargetTimeline:
 			return ct.filterPanel
 		}
 	case StepBind:
@@ -349,6 +349,8 @@ func (ct *ConfigureBinding) bindPanelFor(step BindStep, target BindTarget) core.
 			return ct.targetPanel(step.Name, target, func(env cards.BindEnv) cards.BindPanel { return cards.NewChartBindPanel(env) })
 		case TargetNotifications:
 			return ct.targetPanel(step.Name, target, func(env cards.BindEnv) cards.BindPanel { return cards.NewNotificationsBindPanel(env) })
+		case TargetTimeline:
+			return ct.targetPanel(step.Name, target, func(env cards.BindEnv) cards.BindPanel { return cards.NewTimelineBindPanel(env) })
 		}
 	case StepActions:
 		switch target {
@@ -381,7 +383,7 @@ func (ct *ConfigureBinding) bindPanelFor(step BindStep, target BindTarget) core.
 // tab target still binds per-tab through its own flow.
 func shellServes(target BindTarget) bool {
 	switch target {
-	case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetToolbar, TargetStepper, TargetCondition, TargetNotifications:
+	case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetToolbar, TargetStepper, TargetCondition, TargetNotifications, TargetTimeline:
 		return true
 	}
 	return false

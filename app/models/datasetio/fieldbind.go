@@ -98,25 +98,37 @@ func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, ro
 		return "", nil, fmt.Errorf(what+" %q: "+format, append([]any{f.Target}, args...)...)
 	}
 	typ := bc.NodeType(f.Target)
+	// TabBadgeCount is not a catalog property: it addresses one rail slot
+	// of a TabView (f.TabIndex) and emits SetTabBadgeCount directly, so it
+	// is handled before the catalog lookup — on any other type it refuses,
+	// naming the type, rather than emitting a call that cannot compile.
+	tabBadge := f.Field == "TabBadgeCount"
+	if tabBadge && typ != "TabView" {
+		return fail("TabBadgeCount feeds a TabView's tab badge — target type is %q, not a TabView", typ)
+	}
 	e, ok := glimcat.Get(typ)
-	if !ok {
+	if !ok && !tabBadge {
 		return fail("type %q has no catalog property list — register the widget's properties to address them", typ)
 	}
-	spec, ok := e.LookupField(f.Field)
-	common := false
-	if !ok {
-		spec, ok = lookupCommonField(f.Field)
-		common = ok
-	}
-	if !ok {
-		return fail("type %q declares no property %q", typ, f.Field)
-	}
-	if !common && e.Group(f.Field) != "Fields" {
-		return fail("property %q is a %s property — bindings feed Fields (data) only", f.Field, e.Group(f.Field))
-	}
-	kind, ok := coerceKind(spec.Type)
-	if !ok {
-		return fail("property %q is %v — enum properties need per-option validation", f.Field, spec.Type)
+	var spec glimcat.FieldSpec
+	kind := "int"
+	if !tabBadge {
+		spec, ok = e.LookupField(f.Field)
+		common := false
+		if !ok {
+			spec, ok = lookupCommonField(f.Field)
+			common = ok
+		}
+		if !ok {
+			return fail("type %q declares no property %q", typ, f.Field)
+		}
+		if !common && e.Group(f.Field) != "Fields" {
+			return fail("property %q is a %s property — bindings feed Fields (data) only", f.Field, e.Group(f.Field))
+		}
+		kind, ok = coerceKind(spec.Type)
+		if !ok {
+			return fail("property %q is %v — enum properties need per-option validation", f.Field, spec.Type)
+		}
 	}
 	coerce, err := recordCoercer(kind)
 	if err != nil {
@@ -168,6 +180,9 @@ func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, ro
 		}
 		value = fmt.Sprintf("%s(gqlsource.RecordValue(%s, %s))", coerce, rowExpr, strconv.Quote(f.Column))
 		cols = append(cols, f.Column)
+	}
+	if tabBadge {
+		return fmt.Sprintf("%s.SetTabBadgeCount(%d, %s)", widgetVar, f.TabIndex, value), cols, nil
 	}
 	stmt := fmt.Sprintf("databinding.SetWidgetField(%s, %s, %s, %s)",
 		widgetVar, strconv.Quote(typ), strconv.Quote(f.Field), value)

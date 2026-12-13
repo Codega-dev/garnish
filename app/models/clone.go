@@ -1,6 +1,9 @@
 package models
 
-import "github.com/ricochet2200/glimmer/catalog"
+import (
+	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/inputs"
+)
 
 // Clone returns a deep copy of d. Used by the designer's undo/redo
 // history to snapshot the document before each mutation; the snapshot
@@ -186,6 +189,11 @@ func cloneDatasets(in []Dataset) []Dataset {
 		if ds.Board != nil {
 			spec := *ds.Board
 			out[i].Board = &spec
+		}
+		if ds.Timeline != nil {
+			spec := *ds.Timeline
+			spec.Marks = append([]inputs.ValueIcon(nil), ds.Timeline.Marks...)
+			out[i].Timeline = &spec
 		}
 		if ds.Schema != nil {
 			out[i].Schema = ds.Schema.clone()

@@ -3156,6 +3156,53 @@ func TestConfigureBindingShowHeader_WritesHideTitle(t *testing.T) {
 	}
 }
 
+// clickRowIcon toggles the Row icon checkbox with a real click, the way a
+// user would.
+func clickRowIcon(t *testing.T, cb *inputs.Checkbox) {
+	t.Helper()
+	cb.Layout(render.Rect{X: 0, Y: 0, W: 200, H: 40})
+	r, ok := cb.OptionRect(0)
+	if !ok {
+		t.Fatal("Row icon checkbox has no laid-out option")
+	}
+	cb.OnMouseDown(&core.MouseEvent{Button: core.MouseButtonLeft, Pos: render.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}})
+}
+
+// TestColumnRowIcon_DisplayStepWrites: checking Row icon writes RowIcon on
+// the column map and the preview Tree's column carries it; unchecking removes
+// the key, and a column authored with RowIcon reopens checked.
+func TestColumnRowIcon_DisplayStepWrites(t *testing.T) {
+	ct, doc := openIconColumnPopover(t)
+	cb, _ := core.FindByID(ct.displayPopover, "RowIconCheck").(*inputs.Checkbox)
+	if cb == nil {
+		t.Fatal("no Row icon checkbox for an Icon column with values")
+	}
+	clickRowIcon(t, cb)
+	m, _ := colMaps(doc.FindByID("grid"))[0].(map[string]interface{})
+	if m["RowIcon"] != true {
+		t.Errorf("RowIcon = %v after checking, want true", m["RowIcon"])
+	}
+	if cols := ct.displayColumns(ct.dataset()); len(cols) != 1 || !cols[0].RowIcon {
+		t.Errorf("preview column RowIcon not set: %+v", cols)
+	}
+	clickRowIcon(t, cb)
+	m, _ = colMaps(doc.FindByID("grid"))[0].(map[string]interface{})
+	if _, has := m["RowIcon"]; has {
+		t.Errorf("RowIcon key still present after unchecking: %v", m)
+	}
+	if cols := ct.displayColumns(ct.dataset()); len(cols) != 1 || cols[0].RowIcon {
+		t.Errorf("preview column still carries RowIcon: %+v", cols)
+	}
+
+	// Reopening an authored column shows the checkbox On.
+	ct.setColumnDisplayVal(0, "RowIcon", true)
+	ct.openColumnDisplay(0, "", core.NewBaseWidget("rowicon-test-anchor2"))
+	cb, _ = core.FindByID(ct.displayPopover, "RowIconCheck").(*inputs.Checkbox)
+	if cb == nil || !cb.Checked() {
+		t.Error("authored RowIcon column did not reopen with Row icon On")
+	}
+}
+
 // TestConfigureBindingValueColor_WritesEntryColor: a colour picked for a value
 // lands in the column's ValueIcons as the canonical string, reaches the
 // preview Tree's icon cell, and an uncoloured entry writes no colour.
