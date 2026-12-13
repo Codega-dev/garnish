@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -43,7 +44,7 @@ func goodWAV(frames int) []byte {
 	return wavFile(SampleRate, BitsPerSample, Channels, make([]byte, frames*2))
 }
 
-// TestTranscribe_PostsInlineAudioToThePlugin pins the chat path: a short
+// TestTranscribe_PostsInlineAudioToThePlugin pins the path: a short
 // utterance that was never uploaded travels inline, to the plugin route.
 func TestTranscribe_PostsInlineAudioToThePlugin(t *testing.T) {
 	var got map[string]any
@@ -57,8 +58,8 @@ func TestTranscribe_PostsInlineAudioToThePlugin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Transcribe: %v", err)
 	}
-	if transcript != "make the button red" {
-		t.Errorf("transcript = %q", transcript)
+	if transcript.Text != "make the button red" {
+		t.Errorf("transcript = %q", transcript.Text)
 	}
 	if *path != "/plugin/transcribe" {
 		t.Errorf("called %s, want /plugin/transcribe", *path)
@@ -70,6 +71,58 @@ func TestTranscribe_PostsInlineAudioToThePlugin(t *testing.T) {
 	}
 	if len(decoded) != len(wav) {
 		t.Errorf("request carried %d bytes, want the %d-byte recording", len(decoded), len(wav))
+	}
+}
+
+// TestTranscribeReturnsWords pins the pointer-mark contract: word timings
+// travel with the text, so a spoken "here" can be matched against the
+// pointer samples taken while it was said.
+func TestTranscribeReturnsWords(t *testing.T) {
+	srv, _ := fakeOmni(t, func(w http.ResponseWriter, _ map[string]any) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"text": "put a button here",
+			"words": []map[string]any{
+				{"text": "put", "start_ms": 0, "end_ms": 120},
+				{"text": "a", "start_ms": 130, "end_ms": 180},
+				{"text": "button", "start_ms": 200, "end_ms": 480},
+				{"text": "here", "start_ms": 500, "end_ms": 700},
+			},
+		})
+	})
+	got, err := newTestTranscriber(t, srv.URL).Transcribe(context.Background(), goodWAV(1600))
+	if err != nil {
+		t.Fatalf("Transcribe: %v", err)
+	}
+	if got.Text != "put a button here" {
+		t.Errorf("text = %q", got.Text)
+	}
+	want := []Word{
+		{Text: "put", StartMS: 0, EndMS: 120},
+		{Text: "a", StartMS: 130, EndMS: 180},
+		{Text: "button", StartMS: 200, EndMS: 480},
+		{Text: "here", StartMS: 500, EndMS: 700},
+	}
+	if !reflect.DeepEqual(got.Words, want) {
+		t.Errorf("words = %+v, want %+v", got.Words, want)
+	}
+}
+
+// TestTranscribeAcceptsReplyWithoutWords pins that a server which does not
+// report timings still yields a usable transcript — the words are simply
+// absent, and the command then resolves pointers against the selection.
+func TestTranscribeAcceptsReplyWithoutWords(t *testing.T) {
+	srv, _ := fakeOmni(t, func(w http.ResponseWriter, _ map[string]any) {
+		json.NewEncoder(w).Encode(map[string]any{"text": "make that bold"})
+	})
+	got, err := newTestTranscriber(t, srv.URL).Transcribe(context.Background(), goodWAV(1600))
+	if err != nil {
+		t.Fatalf("Transcribe: %v", err)
+	}
+	if got.Text != "make that bold" {
+		t.Errorf("text = %q", got.Text)
+	}
+	if len(got.Words) != 0 {
+		t.Errorf("words = %+v, want none", got.Words)
 	}
 }
 
@@ -92,14 +145,14 @@ func TestTranscribe_RejectsUnconvertedAudioBeforeSending(t *testing.T) {
 
 func TestTranscribe_TrimsWhitespace(t *testing.T) {
 	srv, _ := fakeOmni(t, func(w http.ResponseWriter, _ map[string]any) {
-		json.NewEncoder(w).Encode(map[string]any{"text": "  file a bug\n"})
+		json.NewEncoder(w).Encode(map[string]any{"text": "  make that bold\n"})
 	})
 	got, err := newTestTranscriber(t, srv.URL).Transcribe(context.Background(), goodWAV(1600))
 	if err != nil {
 		t.Fatalf("Transcribe: %v", err)
 	}
-	if got != "file a bug" {
-		t.Errorf("transcript = %q, want trimmed", got)
+	if got.Text != "make that bold" {
+		t.Errorf("transcript = %q, want trimmed", got.Text)
 	}
 }
 
@@ -138,7 +191,7 @@ func TestTranscribe_ExplainsAMissingPlugin(t *testing.T) {
 	if err == nil {
 		t.Fatal("Transcribe accepted a 404")
 	}
-	if !strings.Contains(err.Error(), "ears plugin") {
+	if !strings.Contains(err.Error(), "transcription plugin") {
 		t.Errorf("error %q does not explain that speech-to-text is unavailable", err)
 	}
 }
@@ -149,39 +202,82 @@ func TestNewTranscriber_RejectsAMalformedEndpoint(t *testing.T) {
 	}
 }
 
-// fakeExecutor answers the availability query with a canned registration row.
-type fakeAvailExec struct {
-	body string
-	err  error
+// fakeCaller records the handler and body it was called with and answers
+// from canned JSON, mirroring what *gql.Client does over the wire.
+type fakeCaller struct {
+	handler string
+	body    any
+	reply   string
+	err     error
 }
 
-func (f fakeAvailExec) Execute(context.Context, string, map[string]any) (json.RawMessage, error) {
+func (f *fakeCaller) PluginCall(_ context.Context, handler string, body any) (json.RawMessage, error) {
+	f.handler = handler
+	f.body = body
 	if f.err != nil {
 		return nil, f.err
 	}
-	return json.RawMessage(f.body), nil
+	return json.RawMessage(f.reply), nil
 }
 
-// TestAvailable pins the gate the mic button hangs off: only a connected,
-// ready ears plugin counts. Every other state means the button would be a
-// dead control.
-func TestAvailable(t *testing.T) {
+// TestAvailableReadsVoiceFromChatModels pins the gate the voice hotkey hangs
+// off: the server's chat.models reply says whether voice works, and the
+// message explains the answer. Every other state means the affordance would
+// be a dead control.
+func TestAvailableReadsVoiceFromChatModels(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		exec fakeAvailExec
-		want bool
+		name        string
+		call        fakeCaller
+		wantOK      bool
+		wantMessage string
 	}{
-		{"connected and ready", fakeAvailExec{body: `{"plugins":[{"connected":true,"status":"ready"}]}`}, true},
-		{"connected, empty status is ready on the wire", fakeAvailExec{body: `{"plugins":[{"connected":true,"status":""}]}`}, true},
-		{"registered but disconnected", fakeAvailExec{body: `{"plugins":[{"connected":false,"status":"ready"}]}`}, false},
-		{"connected but has no model", fakeAvailExec{body: `{"plugins":[{"connected":true,"status":"needs-configuration"}]}`}, false},
-		{"never registered", fakeAvailExec{body: `{"plugins":[]}`}, false},
-		{"server unreachable", fakeAvailExec{err: context.DeadlineExceeded}, false},
-		{"malformed reply", fakeAvailExec{body: `not json`}, false},
+		{
+			name:        "voice on carries its message",
+			call:        fakeCaller{reply: `{"voice":true,"voice_message":"voice is ready"}`},
+			wantOK:      true,
+			wantMessage: "voice is ready",
+		},
+		{
+			name:        "voice off explains itself",
+			call:        fakeCaller{reply: `{"voice":false,"voice_message":"no transcription is configured"}`},
+			wantOK:      false,
+			wantMessage: "no transcription is configured",
+		},
+		{
+			name:        "voice off without a message still explains",
+			call:        fakeCaller{reply: `{"voice":false}`},
+			wantOK:      false,
+			wantMessage: "voice is turned off on the server",
+		},
+		{
+			name:   "reply without a voice capability",
+			call:   fakeCaller{reply: `{"models":[{"executor":"agentloop"}]}`},
+			wantOK: false,
+		},
+		{
+			name:   "server unreachable",
+			call:   fakeCaller{err: context.DeadlineExceeded},
+			wantOK: false,
+		},
+		{
+			name:   "malformed reply",
+			call:   fakeCaller{reply: `not json`},
+			wantOK: false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Available(context.Background(), tc.exec); got != tc.want {
-				t.Errorf("Available = %v, want %v", got, tc.want)
+			ok, message := Available(context.Background(), &tc.call)
+			if ok != tc.wantOK {
+				t.Errorf("Available ok = %v, want %v", ok, tc.wantOK)
+			}
+			if message == "" {
+				t.Error("Available returned no message; a false gate must say why")
+			}
+			if tc.wantMessage != "" && message != tc.wantMessage {
+				t.Errorf("message = %q, want %q", message, tc.wantMessage)
+			}
+			if tc.call.handler != "chat.models" {
+				t.Errorf("handler = %q, want chat.models", tc.call.handler)
 			}
 		})
 	}
