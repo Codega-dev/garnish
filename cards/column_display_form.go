@@ -447,6 +447,12 @@ func (f *ColumnDisplayForm) onRowIcon(on bool) {
 	f.rebuildValueIconRows()
 }
 
+// onRowIconChanged is the Row icon checkbox's change wire: the checkbox emits
+// its ticked indices, and the tick's presence is the pick.
+func (f *ColumnDisplayForm) onRowIconChanged(v []int) {
+	f.onRowIcon(len(v) > 0)
+}
+
 // SetValues loads a column's current settings into the controls without
 // emitting changes (the loading guard suppresses the change events setters fire).
 func (f *ColumnDisplayForm) SetValues(v ColumnDisplayValues) {
