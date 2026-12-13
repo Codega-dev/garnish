@@ -28,6 +28,7 @@ var panelBuilders = map[string]func() core.Widget{
 		return cards.NewNotificationsBindPanel(cards.BindEnv{})
 	},
 	"StepperStepsPanel":    func() core.Widget { return cards.NewStepperStepsPanel(cards.BindEnv{}) },
+	"TimelineBindPanel":    func() core.Widget { return cards.NewTimelineBindPanel(cards.BindEnv{}) },
 	"ToolbarContentPanel":  func() core.Widget { return cards.NewToolbarContentPanel(cards.BindEnv{}) },
 	"ToolbarSectionsPanel": func() core.Widget { return cards.NewToolbarSectionsPanel(cards.BindEnv{}) },
 }
