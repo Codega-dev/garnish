@@ -173,3 +173,72 @@ func TestErrorsCarryRefusalVerbatim(t *testing.T) {
 		t.Errorf("stop err = %v, want refusal %q", err, msg)
 	}
 }
+
+// TestAskFormCallsHandler pins the handler name and the four body keys the
+// question engine takes, and that the reply's ladder fields land on the
+// FormAnswer.
+func TestAskFormCallsHandler(t *testing.T) {
+	f := &fakeCall{reply: `{"form":{"kind":"edits","say":"done"},"model":"m-7","rung":2,"attempts":1,"escalated":true}`}
+	c := New(f)
+	ans, err := c.AskForm(context.Background(), "voice.command", "sys text", "prompt text",
+		map[string]any{"type": "object", "required": []string{"kind"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.handler != "mci.ask.form" {
+		t.Errorf("handler = %q, want mci.ask.form", f.handler)
+	}
+	for _, key := range []string{"tool", "system", "prompt", "schema"} {
+		if _, ok := f.body[key]; !ok {
+			t.Errorf("body missing %q: %v", key, f.body)
+		}
+	}
+	if f.body["tool"] != "voice.command" || f.body["system"] != "sys text" || f.body["prompt"] != "prompt text" {
+		t.Errorf("body = %v", f.body)
+	}
+	if ans.Model != "m-7" || ans.Rung != 2 || ans.Attempts != 1 || !ans.Escalated {
+		t.Errorf("answer = %+v", ans)
+	}
+	var form map[string]any
+	if err := json.Unmarshal(ans.Form, &form); err != nil {
+		t.Fatalf("form is not an object: %v (%s)", err, ans.Form)
+	}
+	if form["kind"] != "edits" {
+		t.Errorf("form = %v", form)
+	}
+}
+
+// TestNoteCallsHandler pins the handler name, the ticket id and the rows
+// wire shape (lowercase role and text), and the turn number back.
+func TestNoteCallsHandler(t *testing.T) {
+	f := &fakeCall{reply: `{"turn":4}`}
+	c := New(f)
+	turn, err := c.Note(context.Background(), "t-1", []NoteRow{
+		{Role: "user", Text: "put a button here"},
+		{Role: "assistant", Text: "Added a button."},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn != 4 {
+		t.Errorf("turn = %d, want 4", turn)
+	}
+	if f.handler != "mci.chat.note" {
+		t.Errorf("handler = %q, want mci.chat.note", f.handler)
+	}
+	if f.body["ticketId"] != "t-1" {
+		t.Errorf("body = %v", f.body)
+	}
+	rows, _ := f.body["rows"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %v, want 2", f.body["rows"])
+	}
+	first, _ := rows[0].(map[string]any)
+	if first["role"] != "user" || first["text"] != "put a button here" {
+		t.Errorf("row 0 = %v", first)
+	}
+	second, _ := rows[1].(map[string]any)
+	if second["role"] != "assistant" || second["text"] != "Added a button." {
+		t.Errorf("row 1 = %v", second)
+	}
+}
