@@ -157,6 +157,9 @@ Read the project README first for what garnish is; then:
   tab: the four seams, one turn step by step, approvals, the step
   limit, the model tier and narrowed tool lists, and the three chat
   profiles declared in `app/chatprofiles`.
+- **[Voice commands](pages/voice-commands.md)** — the hold-to-speak
+  hotkey: transcribe, the pointer-mark rule, the four answer kinds,
+  the designer's surface seam, and the project's chat session.
 - **[Access requests](pages/access-requests.md)** — one list and one
   approve/deny card for human and plugin access: requesting a role or
   grants, approving with a blast-radius line, denying with a reason,

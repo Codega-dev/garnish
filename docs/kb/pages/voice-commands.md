@@ -1,0 +1,139 @@
+# garnish / pages / voice commands
+
+Hold the global voice hotkey, speak one command about the page you are
+looking at, release: garnish transcribes the hold, resolves what you
+pointed at, asks the model one structured question, and applies the
+answer to the designer canvas. The pipeline is `app/voicecmd` — a
+controller that holds the recording state and nothing else, every
+collaborator a seam, every surface call on the UI goroutine, everything
+it has to tell the person an `Event`. It is dev-only like the rest of
+the mci surfaces: the hotkey registers only while mci is present,
+because only mci answers the command. The transcriber is
+`app/voice` (a recording in, a timed transcript out); the question goes
+through `chatclient.AskForm` under the tool `voice.command`.
+
+## The flow, step by step
+
+1. **Hold (KeyDown).** The start cue sounds, the recorder starts, and a
+   `Listening` event puts `● listening — release the voice hotkey to
+   send` on the shell status line. From this moment every shell frame
+   feeds the controller one pointer sample — `Update` calls
+   `AddPointer(core.CursorPosition())` — timed from the recording's
+   start.
+2. **Release (KeyUp).** The stop cue sounds, the recorder stops. A
+   recording shorter than 300 ms is a tap of the hotkey: dropped, with
+   no event at all. A real hold publishes `Thinking` and runs the
+   command off the UI goroutine.
+3. **Transcribe.** The WAV goes to the transcriber, which answers with
+   the text and one `voice.Word` per word, each with its start and end
+   in milliseconds from the recording's start. Nothing transcribed ends
+   the command on `I could not understand that.`
+4. **Resolve, on the UI goroutine.** Through the `RunOnUI` seam the
+   controller takes the surface (the designer's, only while the
+   designer is the shell's active page), marks the pointing words
+   against the stored pointer samples, reads the pointer at release and
+   the current selection, and pulls the page outline and the catalog.
+5. **Ask.** One structured question: the stable system text verbatim,
+   and the changing prompt — the command with its marks, what each mark
+   points at, the release pointer, the selection, the outline, and the
+   catalog with full fields for every marked, released and selected
+   target's type. The answer is one JSON object: `kind`, `say`,
+   `edits`, and the `node` a no-fit concerns.
+6. **Act** — one of the four kinds below.
+7. **Keep the history.** An edits, no-fit or unclear answer is noted to
+   the project's chat session (a `user` row carrying the command with
+   its marks, an `assistant` row carrying the one sentence); a chat
+   answer sends its command text to the session instead.
+8. **Finish.** The final `Event` ends on the status line: the sentence
+   the model said — for edits followed by ` — Ctrl+Z undoes it` — or
+   `Voice: <error>` when the command failed.
+
+## The pointer-mark rule
+
+`this`, `that`, `these`, `those`, `here` and `there` (compared in lower
+case, punctuation stripped) are pointing words. For each one, the
+stored pointer sample nearest in time to the middle of the word marks
+it — when that sample sits within 500 ms of the word and resolves to a
+target on the surface. Marks are numbered `[1]`, `[2]`, … in word
+order; a word pointing at the same target as an earlier mark reuses its
+number, so "move that there to here" carries one mark, not three. The
+marked word carries `[n]` in the command line the prompt shows. With no
+mark, the model reads through in order: the selected widget, then the
+pointer at release.
+
+## The four answer kinds
+
+- **edits** — the command changes this page's widgets and the catalog
+  can do it. The edits apply in order through the canvas's own edit
+  application (`canvasedit`): `insert`, `set_variant`, `set_field`,
+  `move`, `delete`, under the undo label `Voice: <transcript>`. An
+  apply error earns exactly one more ask, its prompt ending with
+  `Your last answer could not be applied: ` and the error; a second
+  failure ends the command on `Err`. An `ErrNeedsVariant` from the
+  canvas is a no-fit in disguise and takes the no-fit path.
+- **no_fit** — the command asks for a look or behaviour no listed
+  widget, variant or field gives (a colour or border no variant has).
+  The surface offers the variant: the node is selected, the side
+  panel's Variants tab is raised, and the panel points at the node's
+  widget and current variant. Nothing is created — making the variant
+  is the person's move from there — and the said sentence carries the
+  hint to duplicate one.
+- **chat** — the command is a question, asks to change code, data, or
+  anything that is not this page's widgets, or is too large for a few
+  edits. The command text is sent to the project's chat session and
+  the status line says `Sent to the chat.`
+- **unclear** — the model cannot tell what is meant or what is
+  pointed at. It says what it needs to know; nothing changes.
+
+## What the system text says
+
+The system text travels verbatim with every question — a stable prefix
+the question engine can cache — and its rules are: use the nearest
+thing that exists, a catalog widget first, then one of its variants,
+then a listed field; never invent a widget, variant or field name, and
+never use several edits to imitate a look; `say` is one short sentence
+per kind (past tense for edits, what is missing for no-fit, what you
+need to know for unclear, empty for chat); a marked word's mark beats
+the selection, and the selection beats the release pointer; and the
+command comes from speech recognition — ignore filler words and
+repeated starts, and read through small mis-hearings.
+
+## The Surface seam
+
+`voicecmd.Surface` is the controller's whole view of a page:
+`TargetAt` (what a point resolves to, and where an insert there would
+go), `Selected`, `Outline`, `Catalog`, `Apply` and `OfferVariant`.
+Every call runs on the UI goroutine through `RunOnUI`, and the surface
+is taken once per command — the designer's implementation accumulates
+the targets a command resolves so the outline can narrow around them.
+
+Today the designer canvas implements it (`pages/designer_voice.go`):
+`TargetAt` converts the window point into canvas space and reads the
+widget under it (`NodeAt`) plus the insert position (`ProbeDrop`); the
+outline is one line per document node, the whole document up to 400
+nodes and past that the ancestors, siblings and two levels of
+descendants of each target and the selection; the catalog lists every
+insertable palette type and, for the requested types, every declared
+field with its kind, options and current value — never the Style
+group, because a spoken command reaches a look through a variant,
+never through raw style. A live page is meant to be a second
+implementation of the same seam. With no surface — the designer is not
+the active page — the command goes to the chat session instead.
+
+## The chat session
+
+One session per project keeps what voice commands said and did. Its
+ticket id lives in the session state (`session.ProjectState.VoiceChat`)
+so it survives restarts; the session is opened on first need, and a
+refusal (`no_such_session`) reopens it once. History rows are noted
+with `chatclient.Note`; a chat answer is posted with
+`chatclient.Send`.
+
+## Not built yet
+
+- An on-screen voice control with the command history — the status
+  line is the whole interface today.
+- Microphone capture in the browser: the recorder is a desktop
+  capture, so the wasm build has no voice.
+- A screenshot sent when a reference cannot be resolved — a no-fit
+  opens the Variants tab and nothing more.

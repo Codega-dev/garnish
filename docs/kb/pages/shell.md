@@ -3,7 +3,7 @@
 The MainWidget root is the GUI entry point: it owns the main window
 (`mainwindow.MainWindow` wraps it in `cmd/<name>/main.go`), initiates the
 app constructs (action + catalog registries, fonts, ticket provider,
-session restore, voice sink, project menu), and hosts the app's list of
+session restore, voice commands, project menu), and hosts the app's list of
 pages inside one of six navigation shells. The page set is identical
 across shells — swapping the shell re-skins the app without touching
 page code.
@@ -147,9 +147,10 @@ enumerates which capabilities each layout exposes.
   (`main-status` slot); scaffold templates carry the strip only — a
   status label with no driver would be dead chrome, so template status
   waits for the first scaffolded app that needs one. The voice hotkey's
-  "● recording — release the voice hotkey to file a task" cue shows on
-  this status line while capture runs and clears when it ends (the sink
-  calls from its own goroutine; `MainPage.Update` applies the write).
+  `● listening — release the voice hotkey to send` status shows on this
+  status line while the hotkey records, and the command's outcome
+  replaces it when the command ends (the controller publishes through
+  the shell's UI bridge; see the voice-commands page).
 - **Unsaved-changes aggregate on close** — behavior, all shells.
   Shipped (scaffolded) apps still need the close-interception half:
   that hook belongs in glimmer's `MainWindow`, which today offers only
@@ -193,9 +194,10 @@ mci is a development tool and does not run in production, so the four
 shell tabs that work only against mci — Objectives, Models (the Training
 page), GPU and Review — hide while mci is not attached and appear when it
 is, without a restart. The global voice hotkey follows the same rule: it
-files a Task ticket that only mci picks up, so it registers only while
-mci is present. A deployment without mci shows neither the tabs nor the
-hotkey — no error banners, no empty tabs (the no-dead-controls rule).
+speaks each command to the designer through mci's question engine, so it
+registers only while mci is present. A deployment without mci shows
+neither the tabs nor the hotkey — no error banners, no empty tabs (the
+no-dead-controls rule).
 
 - The shell owns one presence watcher (`pages/shell_presence.go`): it
   probes `mcipresence.Available` at start and every 30 seconds, off the

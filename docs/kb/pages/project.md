@@ -140,10 +140,10 @@ bearer always comes from app settings: one SSO identity across servers.
 On switch the host retargets the boot-wired backends (wiki page, file
 explorer store) and closes or warns on stale editor tabs; everything
 constructed per call (workflow, ticket verbs, feeds) follows
-the binding with no rewire, and the voice sink resolves its client per
-press for the same reason. Each developer runs omni locally per project
-in dev; the team shares one public omni server per project that the
-project's `server.json` points at.
+the binding with no rewire, and the voice command controller resolves
+its clients per command for the same reason. Each developer runs omni
+locally per project in dev; the team shares one public omni server per
+project that the project's `server.json` points at.
 
 A Bootstrap project's dev server is provisioned, not hand-built:
 creating the project runs `omni project-server init <dir>`, which
