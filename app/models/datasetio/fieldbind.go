@@ -89,7 +89,10 @@ func lookupCommonField(name string) (glimcat.FieldSpec, bool) {
 // style: unknown type or property, a non-Fields property, a non-scalar
 // property, and the list-bound auxiliaries (Options/Display/Format), which
 // belong to primary-input controls with option lists, never to a named
-// property. A common field (Visible) is bindable on every widget.
+// property. A common field (Visible) is bindable on every widget. A property
+// whose catalog default is a []string (a picker's Options) binds from a
+// column holding a list, through the AsStrings coercer; any other list is
+// refused.
 func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, rowExpr, what string) (string, []string, error) {
 	fail := func(format string, args ...any) (string, []string, error) {
 		return "", nil, fmt.Errorf(what+" %q: "+format, append([]any{f.Target}, args...)...)
@@ -131,9 +134,16 @@ func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, ro
 	if err != nil {
 		return fail("%w", err)
 	}
-	if spec.Default != nil {
+	_, stringList := spec.Default.([]string)
+	if spec.Default != nil && !stringList {
 		if k := reflect.TypeOf(spec.Default).Kind(); k == reflect.Slice || k == reflect.Array {
 			return fail("property %q holds a list — bind its items, not a scalar column", f.Field)
+		}
+	}
+	if stringList {
+		coerce = "databinding.AsStrings"
+		if f.Func != nil {
+			return fail("property %q holds a list of strings — feed it from a column holding a list, not a function value", f.Field)
 		}
 	}
 	if f.Options != nil && !takesOptions(bc, f.Target) {

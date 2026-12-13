@@ -249,3 +249,14 @@ func TestFontCardSetArchetypeDropsCustomPreview(t *testing.T) {
 		t.Errorf("visible stage children = %v, want [fc-preview-btn]", visible)
 	}
 }
+
+func TestFontCardColorFieldLabeled(t *testing.T) {
+	c := NewFontCard("fc")
+	cf := c.ColorField()
+	if cf == nil {
+		t.Fatal("ColorField() is nil")
+	}
+	if got := cf.Label(); got != "Color" {
+		t.Errorf("ColorField().Label() = %q, want %q", got, "Color")
+	}
+}

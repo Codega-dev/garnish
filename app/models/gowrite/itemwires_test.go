@@ -140,7 +140,39 @@ func TestRoundTrip_FuncsAndItemWires(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-EmitFile: %v", err)
 	}
-	if string(again) != string(src) {
+		if string(again) != string(src) {
 		t.Errorf("second emit differs from first:\n--- first ---\n%s\n--- second ---\n%s", src, again)
+	}
+}
+
+// TestItemWirePassesPayload covers an editable cell whose new value reaches
+// the page method through the signal payload.
+func TestItemWirePassesPayload(t *testing.T) {
+	doc := models.New()
+	doc.AddChild("root", models.NodeJSON{
+		Type: "Container", ID: "cards",
+		Children: []models.NodeJSON{{
+			Type: "Accordion", ID: "card",
+			Children: []models.NodeJSON{
+				{Type: "TextInput", ID: "title"},
+			},
+		}},
+	})
+	doc.Datasets = []models.Dataset{{
+		Name:   "cards",
+		Target: "cards",
+		Op:     ops.TableQuery{Field: "pluginRegistrations"},
+		ItemWires: []models.ItemWire{
+			{Sender: "title", Signal: "Changed", Method: "SetLaneTitle", PassKey: true, PassPayload: true},
+		},
+	}}
+	src, err := EmitFile(catalog.New(), doc, "main", "Page")
+	if err != nil {
+		t.Fatalf("EmitFile: %v", err)
+	}
+	got := string(src)
+	want := `title.SubscribeChanged(func(v0 string) { page.SetLaneTitle(string(rowData.Key), v0) })`
+	if !strings.Contains(got, want) {
+		t.Errorf("missing %q:\n%s", want, got)
 	}
 }

@@ -4454,6 +4454,19 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set:          func(w core.Widget, v any) { w.(*inputs.ComboBox).SetLabel(v.(string)) },
 				MethodBacked: true,
 			},
+			{Name: "OptionValues", GoType: "[]string",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.([]string)
+					if !ok {
+						return false
+					}
+					w.(*inputs.ComboBox).SetOptionValues(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.ComboBox).OptionValues() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.ComboBox).SetOptionValues(v.([]string)) },
+				MethodBacked: true,
+			},
 			{Name: "Options", GoType: "[]string",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.([]string)
@@ -6696,6 +6709,19 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*inputs.RadioButton).ContentInsetX },
 				Set: func(w core.Widget, v any) { w.(*inputs.RadioButton).ContentInsetX = v.(int) },
 			},
+			{Name: "Value", GoType: "string",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(string)
+					if !ok {
+						return false
+					}
+					w.(*inputs.RadioButton).SetValue(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.RadioButton).Value() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.RadioButton).SetValue(v.(string)) },
+				MethodBacked: true,
+			},
 			{Name: "Variant", GoType: "inputs.RadioVariant",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.(inputs.RadioVariant)
@@ -7014,6 +7040,32 @@ var WidgetRegistry = map[string]TypeSchema{
 				},
 				Get:          func(w core.Widget) any { return w.(*inputs.RuleEditor).Node() },
 				Set:          func(w core.Widget, v any) { w.(*inputs.RuleEditor).SetNode(v.(predicate.Node)) },
+				MethodBacked: true,
+			},
+			{Name: "PredicateText", GoType: "string",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(string)
+					if !ok {
+						return false
+					}
+					w.(*inputs.RuleEditor).SetPredicateText(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.RuleEditor).PredicateText() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.RuleEditor).SetPredicateText(v.(string)) },
+				MethodBacked: true,
+			},
+			{Name: "SchemaName", GoType: "string",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(string)
+					if !ok {
+						return false
+					}
+					w.(*inputs.RuleEditor).SetSchemaName(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.RuleEditor).SchemaName() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.RuleEditor).SetSchemaName(v.(string)) },
 				MethodBacked: true,
 			},
 		},

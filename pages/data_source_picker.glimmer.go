@@ -18,6 +18,11 @@ func (dataSourcePicker *DataSourcePicker) Build() {
 	dataSourcePicker.AddChild(SourcePrompt)
 	Separator6 := inputs.NewSeparator("Separator6")
 	dataSourcePicker.AddChild(Separator6)
+	SourceScroll := inputs.NewContainer("SourceScroll")
+	catalog.ApplyVariant(SourceScroll, "Container", "Plain")
+	SourceScroll.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	SourceScroll.OverflowY = inputs.OverflowAuto
+	SourceScroll.SetStretch(1, 1)
 	SourceKind := inputs.NewRadioButton("SourceKind", []string{"Server table", "Standalone", "Function Call", "Ticket workflow"})
 	catalog.ApplyVariant(SourceKind, "RadioButton", "Card")
 	SourceKind.Descriptions = []string{"Pull data from a table on the server", "Manual rows stored in the doc.", "Use the results of a function for data", "Sync steps to a ticket type's workflow; each step binds the ticket."}
@@ -46,7 +51,8 @@ func (dataSourcePicker *DataSourcePicker) Build() {
 	WorkflowTable.SetPlaceholder("Select a ticket table")
 	WorkflowCard.AddChild(WorkflowTable)
 	SourceKind.AddCardChild(3, WorkflowCard)
-	dataSourcePicker.AddChild(SourceKind)
+	SourceScroll.AddChild(SourceKind)
+	dataSourcePicker.AddChild(SourceScroll)
 	SourceHint := inputs.NewLabel("SourceHint", "")
 	SourceHint.Typography = theme.UITextStyleCaption
 	SourceHint.Wrap = true

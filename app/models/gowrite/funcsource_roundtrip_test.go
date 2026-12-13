@@ -60,6 +60,53 @@ func TestFuncSourceDataset_RoundTripsThroughSave(t *testing.T) {
 	}
 }
 
+// TestFuncSourcePropertyGrid_RoundTripsThroughSave: a PropertyGrid's function
+// source is a PropertySource handed straight to SetSource, with no template and
+// no columns. A document carrying that dataset plus an Edited wire must emit
+// the binding and the subscription, and goread must parse both back.
+func TestFuncSourcePropertyGrid_RoundTripsThroughSave(t *testing.T) {
+	doc := models.New()
+	if !doc.AddChild("root", models.NodeJSON{Type: "PropertyGrid", ID: "props"}) {
+		t.Fatal("add props")
+	}
+	doc.Datasets = []models.Dataset{{
+		Name:       "props",
+		Target:     "props",
+		SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "PropsSource"},
+	}}
+	doc.Wires = []models.Wire{{
+		SenderID: "props", SenderType: "PropertyGrid", SignalName: "Edited",
+		ReceiverID: "inspector", ReceiverType: "Inspector", Method: "OnPropertyEdited",
+	}}
+
+	src, err := EmitFile(catalog.New(), doc, "widgets", "Inspector")
+	if err != nil {
+		t.Fatalf("EmitFile: %v", err)
+	}
+	got := string(src)
+	for _, want := range []string{"props.SetSource(", "PropsSource()", "SubscribeEdited("} {
+		if !strings.Contains(got, want) {
+			t.Errorf("emitted file missing %q:\n%s", want, got)
+		}
+	}
+
+	back, err := goread.ParseSource("inspector.glimmer.go", src, catalog.New())
+	if err != nil {
+		t.Fatalf("ParseSource: %v", err)
+	}
+	if len(back.Datasets) != 1 || back.Datasets[0].SourceFunc == nil ||
+		back.Datasets[0].SourceFunc.Name != "PropsSource" {
+		t.Fatalf("function-source dataset did not survive the round-trip: %+v", back.Datasets)
+	}
+	if len(back.Wires) != 1 {
+		t.Fatalf("wire did not survive the round-trip: %+v", back.Wires)
+	}
+	w := back.Wires[0]
+	if w.SenderID != "props" || w.SignalName != "Edited" || w.Method != "OnPropertyEdited" {
+		t.Errorf("wire = %+v, want props.Edited -> Inspector.OnPropertyEdited", w)
+	}
+}
+
 // TestFuncSourceContainerTemplate_RoundTripsThroughSave: a document whose
 // Container lanes has one template child (a Container holding a TextInput
 // title and a Button rm), a dataset with SourceFunc plus one ItemBinding and

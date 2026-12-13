@@ -1138,9 +1138,13 @@ func (d *Designer) rowSourcesInScope(nodeID string) []models.FuncSource {
 	if doc == nil {
 		return nil
 	}
-	byRecv := projectmethods.ScanRowSources(filepath.Dir(d.canvas.Path))
+	dir := filepath.Dir(d.canvas.Path)
+	byRecv := projectmethods.ScanRowSources(dir)
 	scope := map[string]bool{"": true} // package-level functions are always in scope
 	if n := doc.FindByID(nodeID); n != nil {
+		if n.Type == "PropertyGrid" {
+			byRecv = projectmethods.ScanPropertySources(dir)
+		}
 		scope[n.Type] = true
 	}
 	for _, id := range nodeAncestors(doc, nodeID) {
