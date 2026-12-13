@@ -82,6 +82,7 @@ func TestBindSteps_OneBindPerTarget(t *testing.T) {
 		TargetChart:         true,
 		TargetButtonGroup:   true,
 		TargetNotifications: true,
+		TargetTimeline:      true,
 	}
 	for _, target := range AllBindTargets() {
 		n := 0
@@ -141,12 +142,45 @@ func TestBindTargetFor_Routing(t *testing.T) {
 		{&catalog.Entry{Type: "Graph", Qualifier: "graphs"}, "Graph", TargetGraph},
 		{&catalog.Entry{Type: "ButtonGroup", Qualifier: "inputs"}, "ButtonGroup", TargetButtonGroup},
 		{&catalog.Entry{Type: "Toolbar", Qualifier: "inputs"}, "Toolbar", TargetToolbar},
+		{&catalog.Entry{Type: "Timeline", Qualifier: "inputs"}, "Timeline", TargetTimeline},
 		{nil, "Tree", TargetRows},
 		{nil, "Table", TargetRows},
 	} {
 		if got := bindTargetFor(c.entry, c.node); got != c.want {
 			t.Errorf("route(%v, %q) = %d, want %d", c.entry, c.node, got, c.want)
 		}
+	}
+}
+
+// TestBindTargetFor_Timeline routes the event feed and pins its rail: the
+// Timeline entry carries no DataShape, so the registry key resolves it, and
+// the feed's rail is Source · Filter · Bind — table-only, no Actions step.
+func TestBindTargetFor_Timeline(t *testing.T) {
+	t.Parallel()
+	entry := &catalog.Entry{Type: "Timeline", Qualifier: "inputs"}
+	if got := bindTargetFor(entry, "Timeline"); got != TargetTimeline {
+		t.Fatalf("route(Timeline) = %d, want TargetTimeline", got)
+	}
+	steps := BindSteps(TargetTimeline)
+	want := []BindStep{
+		{Name: StepSource, Subtitle: "Omni table"},
+		{Name: StepFilter, Subtitle: "Conditions"},
+		{Name: StepBind, Subtitle: "Event fields"},
+	}
+	if len(steps) != len(want) {
+		t.Fatalf("Timeline rail has %d steps, want %d: %+v", len(steps), len(want), steps)
+	}
+	for i, w := range want {
+		if steps[i] != w {
+			t.Errorf("Timeline step %d = %+v, want %+v", i, steps[i], w)
+		}
+	}
+	if NeedsActions(TargetTimeline) {
+		t.Error("Timeline must not carry an Actions step — an event is not acted on")
+	}
+	modes := SourceModesFor(TargetTimeline)
+	if !modes.Table || modes.Function || modes.Notifications || modes.Workflow {
+		t.Errorf("Timeline source modes = %+v, want a table-only origin", modes)
 	}
 }
 

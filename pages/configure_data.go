@@ -1454,18 +1454,24 @@ func (ct *ConfigureBinding) refreshNav() {
 			}
 		}
 	}
-	// A notification feed needs its title mapping before Done: the panel
-	// owns the reason, the shell owns the buttons.
-	ct.refreshNotificationsDone()
+	// A feed needs its line before Done: the panel owns the reason, the
+	// shell owns the buttons.
+	ct.refreshFeedDone()
 }
 
-// refreshNotificationsDone disables every Done while the feed's Bind panel
-// reports its required mapping missing, so Done can't close over a feed
-// with no headline. Every other target leaves Done enabled.
-func (ct *ConfigureBinding) refreshNotificationsDone() {
+// refreshFeedDone disables every Done while a feed's Bind panel reports its
+// required mapping missing — a notification feed without a title, an event
+// feed without a line — so Done can't close over a feed with no headline.
+// Every other target leaves Done enabled.
+func (ct *ConfigureBinding) refreshFeedDone() {
 	enabled := true
-	if ct.bindTarget == TargetNotifications {
+	switch ct.bindTarget {
+	case TargetNotifications:
 		if p, ok := ct.panels[panelKey{StepBind, TargetNotifications}].(*cards.NotificationsBindPanel); ok && p != nil {
+			enabled = p.DoneReason() == ""
+		}
+	case TargetTimeline:
+		if p, ok := ct.panels[panelKey{StepBind, TargetTimeline}].(*cards.TimelineBindPanel); ok && p != nil {
 			enabled = p.DoneReason() == ""
 		}
 	}
