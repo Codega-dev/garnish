@@ -3522,6 +3522,7 @@ func (ct *ConfigureBinding) displayColumns(ds *models.Dataset) []inputs.TreeColu
 			Sortable:   mapBool(maps, i, "Sortable"),
 			Resizable:  mapBool(maps, i, "Resizable"),
 			HideTitle:  mapBool(maps, i, "HideTitle"),
+			RowIcon:    mapBool(maps, i, "RowIcon"),
 			Sizing:     inputs.ColumnContent,
 			ValueIcons: valueIconsFromMap(maps, i),
 			ValueStyle: valueStyleFromMap(maps, i),
@@ -3708,6 +3709,7 @@ func (ct *ConfigureBinding) openColumnDisplay(col int, field string, anchor core
 		Sortable:       mapBool(maps, col, "Sortable"),
 		Resizable:      mapBool(maps, col, "Resizable"),
 		ShowHeader:     !mapBool(maps, col, "HideTitle"),
+		RowIcon:        mapBool(maps, col, "RowIcon"),
 		Editor:         widgets.ColumnEditorFromProps(mapEntry(maps, col)),
 	})
 	form.SubscribeChanged(func(ch cards.ColumnDisplayChange) {
@@ -3753,7 +3755,7 @@ func (ct *ConfigureBinding) openColumnDisplay(col int, field string, anchor core
 			// Re-offer the values: a new classifying field has its own.
 			f, v, cf, cv := ct.optionScopeFor(ct.dataset(), col, field)
 			form.SetOptionScope(f, v, cf, cv)
-		default: // Sizing / Width / Flex / MinWidth / MaxWidth / Sortable / Resizable
+		default: // Sizing / Width / Flex / MinWidth / MaxWidth / Sortable / Resizable / RowIcon
 			ct.setColumnDisplayVal(col, ch.Field, ch.Value)
 		}
 	})
@@ -3839,7 +3841,7 @@ func (ct *ConfigureBinding) setColumnDisplayVal(col int, key string, val any) {
 		m = map[string]interface{}{}
 		maps[col] = m
 	}
-	if hide, isBool := val.(bool); key == "HideTitle" && isBool && !hide {
+	if off, isBool := val.(bool); isBool && !off && (key == "HideTitle" || key == "RowIcon") {
 		delete(m, key)
 	} else if em, isMap := val.(map[string]interface{}); key == "Editor" && (!isMap || em == nil) {
 		delete(m, key)
