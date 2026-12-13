@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,8 +21,11 @@ import (
 //
 // The mark row is a pure projection: a row whose MarkField value matches a
 // Marks entry (case-insensitively, whitespace ignored) draws that entry's
-// icon and tone; a row with no match draws the ordinary event. A row whose
-// time field is empty or unparsable carries no time (Timestamp 0).
+// icon and tone — an entry with no icon draws nothing — and a row with no
+// match draws the ordinary event. A row with no actor is a system event;
+// one with an actor is a comment. A row whose time field is empty, an RFC
+// 3339 text, or a number of seconds carries that unix time; anything else
+// carries no time (Timestamp 0).
 //
 // The source is the interface, not *Source, so a Go function source
 // (data.PagedSource[data.Row]) binds a timeline exactly like a table query.
@@ -194,11 +198,13 @@ func (a *TimelineAdapter) startWalk() {
 // ProjectTimelineEvent reads one row's Record through spec into the event
 // the feed renders. Event identity is the row key — the same identity the
 // query addressed. Each slot reads its mapped field; empty reads leave the
-// slot empty. The time field reads as the server's timestamp text (RFC
-// 3339); empty or unparsable leaves the event without a time. The mark
-// reads as the first Marks entry whose value matches the MarkField value
-// case-insensitively, whitespace ignored — that entry's icon and tone are
-// the event's, and no match leaves the event without a mark.
+// slot empty. An event with no actor is a system event (TimelineSystem);
+// one with an actor is a comment (TimelineComment). The time field reads
+// as unix seconds from an RFC 3339 string or a number of seconds; empty or
+// unparsable leaves the event without a time. The mark reads as the first
+// Marks entry whose value matches the MarkField value case-insensitively,
+// whitespace ignored — that entry's icon and tone are the event's, and no
+// match, no mark field, or an entry with no icon leaves both zero.
 func ProjectTimelineEvent(key data.Key, record map[string]any, spec models.TimelineSpec) inputs.TimelineEvent {
 	ev := inputs.TimelineEvent{
 		ID:     string(key),
@@ -208,8 +214,15 @@ func ProjectTimelineEvent(key data.Key, record map[string]any, spec models.Timel
 		Title:  FormatRecordValue(record, spec.TitleField),
 		Body:   FormatRecordValue(record, spec.BodyField),
 	}
+	if ev.Actor == "" {
+		ev.Kind = inputs.TimelineSystem
+	} else {
+		ev.Kind = inputs.TimelineComment
+	}
 	if raw := FormatRecordValue(record, spec.TimeField); raw != "" {
-		if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+		if secs, err := strconv.ParseFloat(raw, 64); err == nil {
+			ev.Timestamp = int64(secs)
+		} else if ts, err := time.Parse(time.RFC3339, raw); err == nil {
 			ev.Timestamp = ts.Unix()
 		}
 	}
@@ -217,8 +230,10 @@ func ProjectTimelineEvent(key data.Key, record map[string]any, spec models.Timel
 		mark := strings.TrimSpace(FormatRecordValue(record, spec.MarkField))
 		for _, m := range spec.Marks {
 			if strings.EqualFold(mark, strings.TrimSpace(m.Value)) {
-				ev.Icon = m.Icon
-				ev.Tone = m.Tone
+				if m.Icon != "" {
+					ev.Icon = m.Icon
+					ev.Tone = m.Tone
+				}
 				break
 			}
 		}
