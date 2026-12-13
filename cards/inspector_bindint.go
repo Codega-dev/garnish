@@ -12,11 +12,12 @@ import (
 // writes the static int through its commit; picking an int column or ƒ
 // binds, clearing unbinds.
 //
-// The row skeleton (number editor + picker) is declared in
-// inspector_bind_int_cell.glimmer.go; this keeps only behaviour. The caller
-// binds the row's widgets (static text, options, current pick, commits)
-// through the setters below — per-row variability rides those arguments, so
-// the inspector carries no composition exemption for its rows.
+// The row skeleton (number editor + picker) and its signal wires are
+// declared in inspector_bind_int_cell.glimmer.go; this keeps only
+// behaviour. The caller hands the row its seeds and commits (static text,
+// options, current pick, callbacks) through the setters below — per-row
+// variability rides those arguments, so the inspector carries no
+// composition exemption for its rows.
 //
 // The card is a Build owner only: Build declares an inner wrap carrying the
 // historical ids (id+"-intbind" with id+"-static" + id+"-bind"), and Inner
@@ -25,9 +26,11 @@ import (
 type InspectorBindIntCell struct {
 	*core.BaseWidget
 
-	inner  *core.BaseWidget
-	static *inputs.TextInput
-	pick   *inputs.ComboBox
+	inner      *core.BaseWidget
+	static     *inputs.TextInput
+	pick       *inputs.ComboBox
+	onStaticFn func(text string)
+	onPickFn   func(value string)
 }
 
 // NewInspectorBindIntCell builds the cell over id: the number editor plus
@@ -61,21 +64,20 @@ func (c *InspectorBindIntCell) Inner() *core.BaseWidget {
 }
 
 // SetStaticText loads the static number editor's text. Call it before
-// SubscribeStatic: TextInput publishes on SetText, so seeding after
-// subscribing would fire a spurious static write.
+// SetOnStatic: the editor's wire (declared in Build) fires on every
+// SetText, so a seed loaded after the commit is registered would fire a
+// spurious static write. A seed loaded while the commit is nil never
+// reaches it.
 func (c *InspectorBindIntCell) SetStaticText(text string) {
 	if c.static != nil {
 		c.static.SetText(text)
 	}
 }
 
-// SubscribeStatic registers fn for static number edits (raw text; the
-// caller parses, so a blank or half-typed value never writes a bogus int).
-func (c *InspectorBindIntCell) SubscribeStatic(fn func(text string)) func() {
-	if c.static == nil {
-		return func() {}
-	}
-	return c.static.SubscribeChanged(fn)
+// SetOnStatic registers fn for static number edits (raw text; the caller
+// parses, so a blank or half-typed value never writes a bogus int).
+func (c *InspectorBindIntCell) SetOnStatic(fn func(text string)) {
+	c.onStaticFn = fn
 }
 
 // SetOptions loads the picker's column/ƒ options.
@@ -92,10 +94,30 @@ func (c *InspectorBindIntCell) SetPickValue(v string) {
 	}
 }
 
-// SubscribePick registers fn for picker commits.
-func (c *InspectorBindIntCell) SubscribePick(fn func(value string)) func() {
-	if c.pick == nil {
-		return func() {}
+// SetOnPick registers fn for picker commits (the picked option's value;
+// "" when the picker is cleared).
+func (c *InspectorBindIntCell) SetOnPick(fn func(value string)) {
+	c.onPickFn = fn
+}
+
+// SetPickerVisible shows or hides the column picker; the static number
+// editor always shows.
+func (c *InspectorBindIntCell) SetPickerVisible(on bool) {
+	if c.pick != nil {
+		c.pick.SetVisible(on)
 	}
-	return c.pick.SubscribeChanged(func(ev inputs.ComboChangeEvent) { fn(ev.Value) })
+}
+
+// The handlers below are connected as wires in Build(); each is inert
+// until the caller registers its commit through the setters above.
+func (c *InspectorBindIntCell) onStatic(text string) {
+	if c.onStaticFn != nil {
+		c.onStaticFn(text)
+	}
+}
+
+func (c *InspectorBindIntCell) onPick(ev inputs.ComboChangeEvent) {
+	if c.onPickFn != nil {
+		c.onPickFn(ev.Value)
+	}
 }

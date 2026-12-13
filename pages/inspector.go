@@ -969,7 +969,7 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 					staticText = strconv.Itoa(n)
 				}
 				cell.SetStaticText(staticText)
-				cell.SubscribeStatic(func(text string) {
+				cell.SetOnStatic(func(text string) {
 					text = strings.TrimSpace(text)
 					if text == "" {
 						writeStatic(0)
@@ -983,7 +983,7 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 				if bound {
 					cell.SetPickValue(display)
 				}
-				cell.SubscribePick(func(value string) {
+				cell.SetOnPick(func(value string) {
 					if commitTabBadgeValue(doc, scope, parent.ID, idx, value, cols, columnsFor) && onChange != nil {
 						onChange()
 					}

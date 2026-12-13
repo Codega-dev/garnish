@@ -1382,10 +1382,10 @@ func (in *Inspector) bindIntCell(id string, f InspectorField, opts []string, dis
 		pickCurrent = display
 	}
 	cell := NewInspectorBindIntCell(id)
-	// Seed before subscribing: TextInput publishes on SetText, so this
-	// order keeps the seed from firing a spurious static write.
+	// Seed before registering the commit: the editor's wire fires on every
+	// SetText, so this order keeps the seed from firing a spurious write.
 	cell.SetStaticText(numberText(in.fieldCurrent(f)))
-	cell.SubscribeStatic(func(text string) {
+	cell.SetOnStatic(func(text string) {
 		text = strings.TrimSpace(text)
 		if text == "" {
 			in.deleteProp(field)
@@ -1397,7 +1397,7 @@ func (in *Inspector) bindIntCell(id string, f InspectorField, opts []string, dis
 	})
 	cell.SetOptions(options)
 	cell.SetPickValue(pickCurrent)
-	cell.SubscribePick(func(value string) {
+	cell.SetOnPick(func(value string) {
 		in.setBindEditing(nodeID, field, false)
 		in.onCommitField(nodeID, field, value)
 	})

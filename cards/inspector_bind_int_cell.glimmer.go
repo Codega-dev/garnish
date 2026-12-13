@@ -23,4 +23,8 @@ func (inspectorBindIntCell *InspectorBindIntCell) Build() {
 	bind.SetFixedSize(valueColW-60, 0)
 	intbind.AddChild(bind)
 	inspectorBindIntCell.AddChild(intbind)
+
+	// Wires
+	static.SubscribeChanged(func(v string) { inspectorBindIntCell.onStatic(v) })
+	bind.SubscribeChanged(func(v inputs.ComboChangeEvent) { inspectorBindIntCell.onPick(v) })
 }
