@@ -55,7 +55,9 @@ only the drawn cell changes. An entry may also carry a `Color`
 literal colour — written only when set), and the column may set
 `TreeColumn.HideTitle` (written only when true) to blank its header cell while
 `Title` keeps naming it in the filter bar. Both round-trip through the glimmer
-file with the other column fields.
+file with the other column fields. `TreeColumn.RowIcon` (written only when
+true) makes the column's value icons lead each row in their tone. Color is not
+used there.
 
 A column bound to a field can instead show a **Rich text** cell: several row
 fields on one line, each with a text style (Body, Strong, Muted, Caption) and an
