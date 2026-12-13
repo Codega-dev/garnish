@@ -1,29 +1,70 @@
 # garnish / pages / voice commands
 
-Hold the global voice hotkey, speak one command about the page you are
-looking at, release: garnish transcribes the hold, resolves what you
-pointed at, asks the model one structured question, and applies the
-answer to the designer canvas. The pipeline is `app/voicecmd` — a
-controller that holds the recording state and nothing else, every
-collaborator a seam, every surface call on the UI goroutine, everything
-it has to tell the person an `Event`. It is dev-only like the rest of
-the mci surfaces: the hotkey registers only while mci is present,
-because only mci answers the command. The transcriber is
-`app/voice` (a recording in, a timed transcript out); the question goes
-through `chatclient.AskForm` under the tool `voice.command`.
+Hold the voice key, speak one command about the page you are looking
+at, release: garnish transcribes the hold, resolves what you pointed
+at, asks the model one structured question, and applies the answer to
+the designer canvas. The voice key is the system-wide hotkey where the
+platform has one, and the in-app `F8` hold key everywhere else — see
+*The voice key* below. The pipeline is `app/voicecmd` — a controller
+that holds the recording state and nothing else, every collaborator a
+seam, every surface call on the UI goroutine, everything it has to
+tell the person an `Event`. It is dev-only like the rest of the mci
+surfaces: the controller is built only while mci is present, because
+only mci answers the command. The transcriber is `app/voice` (a
+recording in, a timed transcript out); the question goes through
+`chatclient.AskForm` under the tool `voice.command`.
+
+## The voice key
+
+Two keys drive the same controller. The **system-wide hotkey**
+(`voice.Hotkey`: Win+H, or Ctrl+Win+H when the OS reserves it)
+registers only on a platform that has one — Windows — and only while
+mci is present. The **in-app hold key** is `F8`: a key-down that is
+not a repeat and carries no modifiers starts the recording, the
+key-up ends it — on every platform, whenever a controller exists. The
+browser has no system hotkey and that is not an error: F8 is the
+voice key there, and the listening status names the key the person
+actually releases.
+
+The F8 handlers sit on the shell root, so the key works wherever focus
+is; a widget that handled F8 itself would win, and none does. Key
+events arrive on the UI goroutine, but the controller's `KeyDown` and
+`KeyUp` block until their publishes reach the UI thread — so the
+handlers hand the calls to a worker that keeps their order, the same
+rendezvous the hotkey's message-loop goroutine waits on.
+
+## Microphone capture in the browser
+
+The wasm build captures through `getUserMedia` and an
+`AudioWorkletNode` (`app/voice/capture_js.go`; the worklet module
+rides a Blob URL, so no new file is served). The audio context hands
+over 32-bit float samples at its own rate — commonly 48 kHz stereo —
+and `wavMono16kFloat32` converts them to the transport format: the
+16 kHz mono PCM WAV the transcriber expects. When the capture ends
+the track stops and everything the page allocated is released.
+
+The page must be a secure context. Without https (localhost excepted)
+there is no `navigator.mediaDevices`, and the command ends on
+`voice: microphone capture needs https (or localhost) …`. The first
+capture raises the browser's microphone prompt; a refusal ends it on
+`voice: microphone permission was denied … — allow microphone access
+for this page, then hold the voice key again`, and any other failure
+of the request says so with `voice: microphone request failed …`.
 
 ## The flow, step by step
 
-1. **Hold (KeyDown).** The start cue sounds, the recorder starts, and a
-   `Listening` event puts `● listening — release the voice hotkey to
-   send` on the shell status line. From this moment every shell frame
-   feeds the controller one pointer sample — `Update` calls
+1. **Hold (KeyDown).** The start cue sounds, the recorder starts, and
+   a `Listening` event puts the listening text on the shell status
+   line — `● listening — release the voice hotkey to send`, or
+   `● listening — release F8 to send` when no system hotkey is
+   registered. From this moment every shell frame feeds the controller
+   one pointer sample — `Update` calls
    `AddPointer(core.CursorPosition())` — timed from the recording's
    start.
 2. **Release (KeyUp).** The stop cue sounds, the recorder stops. A
-   recording shorter than 300 ms is a tap of the hotkey: dropped, with
-   no event at all. A real hold publishes `Thinking` and runs the
-   command off the UI goroutine.
+   recording shorter than 300 ms is a tap of the voice key: dropped,
+   with no event at all. A real hold publishes `Thinking` and runs
+   the command off the UI goroutine.
 3. **Transcribe.** The WAV goes to the transcriber, which answers with
    the text and one `voice.Word` per word, each with its start and end
    in milliseconds from the recording's start. Nothing transcribed ends
@@ -133,7 +174,5 @@ with `chatclient.Note`; a chat answer is posted with
 
 - An on-screen voice control with the command history — the status
   line is the whole interface today.
-- Microphone capture in the browser: the recorder is a desktop
-  capture, so the wasm build has no voice.
 - A screenshot sent when a reference cannot be resolved — a no-fit
   opens the Variants tab and nothing more.

@@ -146,11 +146,13 @@ enumerates which capabilities each layout exposes.
   `Alerter` presenter. The shell status line is implemented on `MainPage`
   (`main-status` slot); scaffold templates carry the strip only — a
   status label with no driver would be dead chrome, so template status
-  waits for the first scaffolded app that needs one. The voice hotkey's
-  `● listening — release the voice hotkey to send` status shows on this
-  status line while the hotkey records, and the command's outcome
-  replaces it when the command ends (the controller publishes through
-  the shell's UI bridge; see the voice-commands page).
+   waits for the first scaffolded app that needs one. The voice key's
+   listening status — `● listening — release the voice hotkey to send`,
+   or `● listening — release F8 to send` when no system hotkey is
+   registered — shows on this status line while a recording runs, and
+   the command's outcome replaces it when the command ends (the
+   controller publishes through the shell's UI bridge; see the
+   voice-commands page).
 - **Unsaved-changes aggregate on close** — behavior, all shells.
   Shipped (scaffolded) apps still need the close-interception half:
   that hook belongs in glimmer's `MainWindow`, which today offers only
@@ -193,10 +195,13 @@ carries a token.
 mci is a development tool and does not run in production, so the four
 shell tabs that work only against mci — Objectives, Models (the Training
 page), GPU and Review — hide while mci is not attached and appear when it
-is, without a restart. The global voice hotkey follows the same rule: it
-speaks each command to the designer through mci's question engine, so it
-registers only while mci is present. A deployment without mci shows
-neither the tabs nor the hotkey — no error banners, no empty tabs (the
+is, without a restart. Voice follows the same rule, one layer deeper:
+the controller — and with it the in-app F8 hold key — is built only
+while mci is present and the platform can capture a microphone,
+because every command is spoken to the designer through mci's question
+engine. The system-wide hotkey registers on top of that only where the
+platform has one. A deployment without mci shows neither the tabs nor
+any voice affordance — no error banners, no empty tabs (the
 no-dead-controls rule).
 
 - The shell owns one presence watcher (`pages/shell_presence.go`): it
