@@ -219,6 +219,7 @@ func (columnDisplayForm *ColumnDisplayForm) Build() {
 	// Wires
 	ResizableSwitch.SubscribeChanged(func(v int) { columnDisplayForm.onResizable(v) })
 	ShowHeaderSwitch.SubscribeChanged(func(v int) { columnDisplayForm.onShowHeader(v) })
+	RowIconCheck.SubscribeChanged(func(v []int) { columnDisplayForm.onRowIconChanged(v) })
 	ValuesSuggest.SubscribeClicked(func() { columnDisplayForm.onValuesSuggest() })
 	ValuesConfirm.SubscribeClicked(func() { columnDisplayForm.onValuesConfirm() })
 	ValuesDiscard.SubscribeClicked(func() { columnDisplayForm.onValuesDiscard() })

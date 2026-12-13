@@ -417,9 +417,6 @@ func (f *ColumnDisplayForm) wire() {
 	if f.maxWidth != nil {
 		f.maxWidth.SubscribeChanged(func(v float64) { f.emit("MaxWidth", int(v)) })
 	}
-	if f.rowIconCheck != nil {
-		f.rowIconCheck.SubscribeChanged(func(v []int) { f.onRowIcon(len(v) > 0) })
-	}
 	if f.sortable != nil {
 		f.sortable.SubscribeChanged(func(idx int) { f.emit("Sortable", idx == 1) })
 	}
