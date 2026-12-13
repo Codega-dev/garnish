@@ -20,12 +20,6 @@ func init() {
 	projectwidgets.Builders["Board"] = func() core.Widget { return NewBoard() }
 	projectwidgets.BuilderQualifiers["Board"] = "pages"
 	projectwidgets.BuilderSourcePaths["Board"] = "pages/board.glimmer.go"
-	projectwidgets.Builders["ColumnActionForm"] = func() core.Widget { return NewColumnActionForm() }
-	projectwidgets.BuilderQualifiers["ColumnActionForm"] = "pages"
-	projectwidgets.BuilderSourcePaths["ColumnActionForm"] = "pages/column_action_form.glimmer.go"
-	projectwidgets.Builders["ColumnFuncForm"] = func() core.Widget { return NewColumnFuncForm() }
-	projectwidgets.BuilderQualifiers["ColumnFuncForm"] = "pages"
-	projectwidgets.BuilderSourcePaths["ColumnFuncForm"] = "pages/column_func_form.glimmer.go"
 	projectwidgets.Builders["ConfigureBinding"] = func() core.Widget { return NewConfigureBinding() }
 	projectwidgets.BuilderQualifiers["ConfigureBinding"] = "pages"
 	projectwidgets.BuilderSourcePaths["ConfigureBinding"] = "pages/configure_binding.glimmer.go"
