@@ -168,7 +168,13 @@ func TestHoldKeyWithoutSystemHotkey(t *testing.T) {
 	}
 
 	press, release := holdKeyStages(t, s)
-	holdVoice(t, s, press, release)
+
+	// With no system hotkey, the listening text names the key the person
+	// actually releases.
+	press(false)
+	pumpUntil(t, s, func() bool { return statusText(t, s) == voiceHoldKeyStatus })
+	time.Sleep(350 * time.Millisecond)
+	release(false)
 	pumpUntil(t, s, func() bool { return statusText(t, s) == "Sent to the chat." })
 
 	if starts := rec.starts.Load(); starts != 1 {

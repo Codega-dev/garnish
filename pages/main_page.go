@@ -582,13 +582,22 @@ func (s *MainPage) Update() {
 // hotkey records.
 const voiceListeningStatus = "● listening — release the voice hotkey to send"
 
+// voiceHoldKeyStatus is the same text when no system hotkey is registered —
+// the browser, and every platform without one: the key the person releases
+// is F8, so the text names F8.
+const voiceHoldKeyStatus = "● listening — release F8 to send"
+
 // voiceStatusEvent maps one controller event to the shell status line. The
 // controller publishes through RunOnUI, so this runs on the UI goroutine and
 // may touch widgets directly.
 func (s *MainPage) voiceStatusEvent(ev voicecmd.Event) {
 	switch ev.State {
 	case voicecmd.Listening:
-		s.setStatus(voiceListeningStatus)
+		if s.hotkey != nil {
+			s.setStatus(voiceListeningStatus)
+		} else {
+			s.setStatus(voiceHoldKeyStatus)
+		}
 		return
 	case voicecmd.Thinking:
 		// The transcript is not known until the recording is transcribed;
