@@ -1634,13 +1634,31 @@ func decodeValueIcons(e ast.Expr) ([]inputs.ValueIcon, error) {
 	return out, nil
 }
 
-// decodeTone reads a mark's tone: `inputs.ParseTone("success")`, the shape
-// emitValueIconValue writes. A word no tone answers to is refused rather
-// than silently dropped to neutral.
+// decodeTone reads a mark's tone in either authored form: the declared
+// constant `inputs.ToneSuccess`, the shape emitValueIconValue writes, or an
+// inputs.ParseTone("success") call. A word no tone answers to is refused
+// rather than silently dropped to neutral.
 func decodeTone(e ast.Expr) (inputs.Tone, error) {
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		pkg, ok := sel.X.(*ast.Ident)
+		if !ok || pkg.Name != "inputs" {
+			return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.Tone… constant or inputs.ParseTone call")
+		}
+		name := sel.Sel.Name
+		if !strings.HasPrefix(name, "Tone") {
+			return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.Tone… constant or inputs.ParseTone call")
+		}
+		word := strings.ToLower(strings.TrimPrefix(name, "Tone"))
+		for _, t := range inputs.Tones() {
+			if t != inputs.ToneNeutral && t.String() == word {
+				return t, nil
+			}
+		}
+		return inputs.ToneNeutral, fmt.Errorf("unknown tone %q", word)
+	}
 	call, ok := e.(*ast.CallExpr)
 	if !ok || len(call.Args) != 1 {
-		return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.ParseTone call")
+		return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.Tone… constant or inputs.ParseTone call")
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {

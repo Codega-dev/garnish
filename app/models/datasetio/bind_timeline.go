@@ -30,25 +30,15 @@ func IsTimelineTarget(ds models.Dataset, reg *catalog.Registry, nodeType func(st
 // TimelineAdapter turns each row's Record into a TimelineEvent — the mark
 // row picking each event's icon and tone from the spec's value list — and
 // SetSource binds it. The feed pumps the adapter off its own Update each
-// frame, the way a board pumps its card adapter.
+// frame, the way a board pumps its card adapter. A Timeline binds a table
+// source only: a function-backed feed is out of scope, so a function
+// source is refused rather than projected.
 func emitTimelineBinding(ds models.Dataset, bc BindContext, srcVar, targetVar, dsVar, appear, watch string) (string, error) {
 	if !ds.Timeline.HasLine() {
 		return "", fmt.Errorf("databinding bind: timeline %q has neither an action nor a title field — pick one in the Bind step", ds.Target)
 	}
 	if ds.SourceFunc != nil {
-		// A function-backed timeline projects the function's rows through the
-		// same spec. There is no query source, so no Watch and no appear
-		// wiring — the function owns its own state and the feed pumps the
-		// adapter's Poll each frame from its Update.
-		fn := ds.SourceFunc.Name + "()"
-		if ds.SourceFunc.Recv != "" {
-			recv := bc.RecvVar
-			if recv == "" {
-				recv = "recv"
-			}
-			fn = recv + "." + fn
-		}
-		return emitTimelineFuncBinding(ds, targetVar, fn), nil
+		return "", fmt.Errorf("databinding bind: timeline %q binds a table source only — a function-backed feed is out of scope", ds.Target)
 	}
 	fields := ds.Timeline.TimelineFields()
 	quoted := make([]string, len(fields))
@@ -67,21 +57,6 @@ func emitTimelineBinding(ds models.Dataset, bc BindContext, srcVar, targetVar, d
 	b.WriteString(appear)
 	b.WriteString(watch)
 	return b.String(), nil
-}
-
-// emitTimelineFuncBinding renders a function-backed timeline: the target's
-// events come from calling the chosen Go function (recv.Name() for a page
-// method, Name() for a package function), projected through the same spec as
-// a table timeline. There is no query source, so no Watch and no appear
-// wiring.
-func emitTimelineFuncBinding(ds models.Dataset, targetVar, fn string) string {
-	base := catalog.VarName(ds.Target)
-	adapterVar := base + "Events"
-	var b strings.Builder
-	fmt.Fprintf(&b, "\t%s := gqlsource.NewTimelineAdapter(%s, %s)\n", adapterVar, fn, timelineSpecLiteral(*ds.Timeline))
-	fmt.Fprintf(&b, "\t%s.SetSource(%s)\n", targetVar, adapterVar)
-	fmt.Fprintf(&b, "\t%s.OnUpdate = %s.Poll\n", targetVar, adapterVar)
-	return b.String()
 }
 
 // timelineSpecLiteral renders a `models.TimelineSpec{…}` value — the shape
@@ -113,8 +88,9 @@ func timelineSpecLiteral(s models.TimelineSpec) string {
 }
 
 // emitValueIconValue renders one `inputs.ValueIcon{…}` mark literal: the
-// value, the icon and the tone. A neutral tone is omitted — it is the zero
-// value; Color is never rendered, a mark's colour is its tone.
+// value, the icon and the tone as its declared constant — `Tone:
+// inputs.ToneSuccess`, the plan's literal form. A neutral tone is omitted —
+// it is the zero value; Color is never rendered, a mark's colour is its tone.
 func emitValueIconValue(v inputs.ValueIcon) string {
 	var f []string
 	f = append(f, "Value: "+strconv.Quote(v.Value))
@@ -122,7 +98,19 @@ func emitValueIconValue(v inputs.ValueIcon) string {
 		f = append(f, "Icon: "+strconv.Quote(v.Icon))
 	}
 	if v.Tone != inputs.ToneNeutral {
-		f = append(f, "Tone: inputs.ParseTone("+strconv.Quote(v.Tone.String())+")")
+		f = append(f, "Tone: inputs."+toneIdent(v.Tone))
 	}
 	return "{" + strings.Join(f, ", ") + "}"
+}
+
+// toneIdent names a tone's declared constant: inputs.ToneSuccess for
+// ToneSuccess, inputs.ToneInfo for ToneInfo — the identifier the parser
+// reads back.
+func toneIdent(t inputs.Tone) string {
+	for _, cand := range inputs.Tones() {
+		if cand == t {
+			return "Tone" + strings.ToUpper(cand.String()[:1]) + cand.String()[1:]
+		}
+	}
+	return "ToneNeutral"
 }
