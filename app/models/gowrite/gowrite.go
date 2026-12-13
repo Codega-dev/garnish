@@ -462,6 +462,15 @@ func validDatasets(doc *models.Document, reg *catalog.Registry) []models.Dataset
 			}
 			continue
 		}
+		if ds.IsTimeline() {
+			// A timeline dataset projects rows onto TimelineEvents through
+			// a TimelineAdapter. Kept only when the target is a Timeline;
+			// anything else would emit a SetSource the target cannot take.
+			if datasetio.IsTimelineTarget(ds, reg, nodeType) {
+				out = append(out, ds)
+			}
+			continue
+		}
 		if ds.Aggregate != nil {
 			if len(e.Inputs) > 0 {
 				out = append(out, ds)

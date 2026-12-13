@@ -158,6 +158,9 @@ func EmitVar(ds models.Dataset, prefix string) string {
 		}
 		b.WriteString("\t},\n")
 	}
+	if ds.Timeline != nil {
+		b.WriteString("\tTimeline: &" + timelineSpecLiteral(*ds.Timeline) + ",\n")
+	}
 	if ds.Edge != nil {
 		b.WriteString("\tEdge: &" + edgeSourceLiteral(*ds.Edge) + ",\n")
 	}
