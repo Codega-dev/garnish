@@ -93,3 +93,39 @@ func TestDataSourcePicker_FunctionComboHasNoWrapperContainer(t *testing.T) {
 		t.Error("FunctionCallDropdown must sit directly in the Function card's option container")
 	}
 }
+
+// TestDataSourcePicker_SourceKindScrollsInsideSourceScroll: the four SourceKind
+// cards are taller than the room left under the title at the default page size,
+// so the picker hosts them in SourceScroll — a vertically scrolling container
+// filling the leftover height of the vertical root layout — instead of letting
+// them escape the root. SourceKind sits inside SourceScroll; SourceScroll and
+// SourceHint stay direct children of the picker.
+func TestDataSourcePicker_SourceKindScrollsInsideSourceScroll(t *testing.T) {
+	p := NewDataSourcePicker()
+	scroll, _ := core.FindByID(p, "SourceScroll").(*inputs.Container)
+	if scroll == nil {
+		t.Fatal("SourceScroll must resolve")
+	}
+	if !scroll.ScrollsY() {
+		t.Error("SourceScroll must scroll vertically")
+	}
+	kind, _ := core.FindByID(p, "SourceKind").(*inputs.RadioButton)
+	if kind == nil {
+		t.Fatal("SourceKind must resolve")
+	}
+	if kind.Parent() != core.Widget(scroll) {
+		t.Errorf("SourceKind's parent is %v, want SourceScroll", kind.Parent())
+	}
+	// The picker never calls SetSelf, so the root's children parent to the
+	// embedded BaseWidget — the picker's own widget, id "data-source-picker".
+	if sp := scroll.Parent(); sp == nil || sp.ID() != "data-source-picker" {
+		t.Errorf("SourceScroll's parent must be the picker, got %v", scroll.Parent())
+	}
+	hint, _ := core.FindByID(p, "SourceHint").(*inputs.Label)
+	if hint == nil {
+		t.Fatal("SourceHint must resolve")
+	}
+	if hp := hint.Parent(); hp == nil || hp.ID() != "data-source-picker" {
+		t.Errorf("SourceHint's parent must be the picker, got %v", hint.Parent())
+	}
+}

@@ -257,3 +257,20 @@ func TestCheckGlimmerFile_PluginsHeaderRailDoesNotClip(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckGlimmerFile_DataSourcePickerDoesNotClip pins the DataSourcePicker:
+// at 1000x700 the four SourceKind cards are taller than the room left under
+// the title, and the picker hosts them in SourceScroll — a vertically
+// scrolling container filling the leftover height of the vertical root layout
+// — so the overflow is reachable by scrolling, not clipped.
+func TestCheckGlimmerFile_DataSourcePickerDoesNotClip(t *testing.T) {
+	findings, err := CheckGlimmerFile("../../pages/data_source_picker.glimmer.go", DefaultPageW, DefaultPageH)
+	if err != nil {
+		t.Fatalf("CheckGlimmerFile: %v", err)
+	}
+	for _, f := range findings {
+		if f.Rule == conformance.RuleClipping {
+			t.Errorf("clipping finding on the data-source picker: %s", f.Message)
+		}
+	}
+}
