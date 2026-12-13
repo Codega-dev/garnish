@@ -602,6 +602,18 @@ type Dataset struct {
 	// query, because lanes are states, not rows.
 	BoardLanes []BoardLane
 
+	// Timeline, when non-nil, makes this an event-feed query: rows
+	// projected onto inputs.TimelineEvent through the spec's field
+	// mapping, with the mark row picking each event's icon and tone from
+	// the spec's value list. Timeline targets bind to it.
+	// Columns/ItemBindings are unused for a timeline dataset — a timeline
+	// maps fixed event slots, not caller-authored columns.
+	//
+	// It lives on Dataset rather than in a parallel model so a timeline
+	// binding inherits the wizard, the filter refs, the refresh policy and
+	// the serialization that already exist.
+	Timeline *TimelineSpec
+
 	// Edge, when non-nil, makes this a graph dataset: the Op's rows stamp
 	// one node each (through ItemBindings, exactly like a container's rows),
 	// and the edge source connects them. Graph targets bind to it.
@@ -654,6 +666,9 @@ func (d Dataset) IsGraph() bool { return d.Edge != nil }
 
 // IsBoard reports whether ds is a lane-grouped board query.
 func (d Dataset) IsBoard() bool { return d.Board != nil }
+
+// IsTimeline reports whether ds is an event-feed query.
+func (d Dataset) IsTimeline() bool { return d.Timeline != nil }
 
 // IsSeries reports whether ds is a bucketed time-series query.
 func (d Dataset) IsSeries() bool { return d.Series != nil }
