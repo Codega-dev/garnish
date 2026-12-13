@@ -66,9 +66,9 @@ type MainPage struct {
 	// mci produces, so it registers only while mci is attached (see
 	// wirePresence).
 	hotkey voiceHotkey
-	// newVoiceHotkey builds the hotkey updateVoiceHotkey registers. Nil
-	// means defaultVoiceHotkey (voice.Supported gates the platform, so
-	// non-Windows builds never register); tests substitute a fake.
+	// newVoiceHotkey builds the system-wide hotkey updateVoiceHotkey
+	// registers. Nil means defaultVoiceHotkey (voice.HotkeySupported gates
+	// the platform, so only Windows registers); tests substitute a fake.
 	newVoiceHotkey func() (voiceHotkey, bool)
 	// presence tracks whether mci is attached. While absent the dev-only
 	// tabs stay hidden and the voice hotkey stays unregistered, per the
@@ -77,11 +77,16 @@ type MainPage struct {
 	// voiceUI carries the presence probe's advisory deliveries back to the
 	// UI thread; Update drains it.
 	voiceUI chan func()
-	// voiceCtrl is the voice-command controller the registered hotkey
-	// drives; nil while the hotkey is unregistered.
+	// voiceCtrl is the voice-command controller the hotkey and the in-app
+	// F8 hold key drive; nil while mci is absent or capture is
+	// unsupported.
 	voiceCtrl *voicecmd.Controller
 	// voiceUnsub removes voiceCtrl's status-line subscriber.
 	voiceUnsub func()
+	// voiceHeld records an F8 hold in flight: the key-down that started a
+	// recording, ended by its key-up. The handlers sit on the shell root
+	// (wireVoiceHoldKey), so the key works wherever focus is.
+	voiceHeld bool
 	// voiceReqs carries the controller's RunOnUI requests (its goroutines
 	// wait for each to run) to the UI thread; Update drains it. Unbuffered
 	// on purpose: a request runs the moment the UI picks it up.
@@ -183,6 +188,10 @@ func newMainPage(startupProject string) *MainPage {
 	// unmounted.
 	s.voiceReqs = make(chan func())
 	s.voiceStopped = make(chan struct{})
+	// The in-app hold key: F8 frames a spoken command wherever focus is,
+	// on every platform — the browser build has no system hotkey to
+	// register, and F8 is the hold key there.
+	s.wireVoiceHoldKey()
 
 	// Find the sub-pages Build() constructed. Each ID matches the root ID
 	// its New<Page>() constructor assigns. We hold none of these as
@@ -648,6 +657,7 @@ func (s *MainPage) stopVoiceController() {
 		s.voiceUnsub()
 		s.voiceUnsub = nil
 	}
+	s.voiceHeld = false
 	s.voiceCtrl = nil
 }
 
@@ -675,15 +685,19 @@ func (s *MainPage) stopVoiceBridge() {
 	}
 }
 
-// voiceCmdSeams substitutes the controller's collaborators in tests. Every
-// nil field falls back to the real one, resolved per call so a project
-// switch is followed.
+// voiceCmdSeams substitutes the controller's collaborators in tests, and
+// the capture-support gate the controller is built behind. Every nil field
+// falls back to the real one, resolved per call so a project switch is
+// followed.
 type voiceCmdSeams struct {
 	Recorder   voicecmd.Recorder
 	Transcribe voicecmd.TranscribeFunc
 	Ask        voicecmd.AskFunc
 	Chat       voicecmd.ChatLog
 	Surface    func() voicecmd.Surface
+	// Supported substitutes voice.Supported: whether this build can
+	// capture a microphone at all.
+	Supported func() bool
 }
 
 // newVoiceController builds the controller the hotkey drives: the recorder,
@@ -835,11 +849,13 @@ type voiceHotkey interface {
 	ActiveCombo() string
 }
 
-// defaultVoiceHotkey builds the real hotkey when the platform can carry
-// one. voice.Supported gates microphone capture, so non-Windows and wasm
-// builds report false and never register (no dead affordance).
+// defaultVoiceHotkey builds the real system-wide hotkey when this platform
+// has one to register. System-wide hotkeys exist on Windows only; the
+// browser build (and every other platform) has none, and that is not an
+// error — the in-app F8 hold key drives the controller there. Microphone
+// capture is gated separately, by voice.Supported.
 func defaultVoiceHotkey() (voiceHotkey, bool) {
-	if !voice.Supported() {
+	if !voice.HotkeySupported() {
 		return nil, false
 	}
 	return &voice.Hotkey{}, true
@@ -996,44 +1012,110 @@ func (s *MainPage) updateDevTabs(present bool) {
 	}
 }
 
-// updateVoiceHotkey registers the global press-and-hold voice hotkey
-// (Win+H, or Ctrl+Win+H when the OS reserves it) only while mci is
-// present, and unregisters it when mci goes away. The hotkey drives one
-// voicecmd.Controller: the hold records, the release transcribes and speaks
-// the command to the designer — without mci nothing answers it, so an
-// unregistered hotkey is a dead control.
+// updateVoiceHotkey brings the voice-command surface up and down with
+// mci's presence. While mci is present and the platform can capture a
+// microphone, one voicecmd.Controller exists: the hold records, the
+// release transcribes and speaks the command to the designer. The
+// system-wide hotkey (Win+H, or Ctrl+Win+H when the OS reserves it)
+// registers only where the platform has one; the browser has none and
+// that is not an error — the in-app F8 hold key drives the same
+// controller there. Without mci nothing answers a command, so the
+// controller goes away with the presence.
 func (s *MainPage) updateVoiceHotkey(present bool) {
 	if !present {
-		if s.hotkey == nil {
+		if s.hotkey == nil && s.voiceCtrl == nil {
 			return
 		}
-		s.hotkey.Stop()
-		s.hotkey = nil
+		if s.hotkey != nil {
+			s.hotkey.Stop()
+			s.hotkey = nil
+		}
 		s.stopVoiceController()
 		return
 	}
-	if s.hotkey != nil {
+	if s.voiceCtrl != nil {
 		return
 	}
-	newHK := s.newVoiceHotkey
-	if newHK == nil {
-		newHK = defaultVoiceHotkey
+	supported := voice.Supported
+	if s.voiceSeams.Supported != nil {
+		supported = s.voiceSeams.Supported
 	}
-	hk, ok := newHK()
-	if !ok || hk == nil {
+	if !supported() {
 		return
 	}
 	ctrl := s.newVoiceController()
 	unsub := ctrl.Subscribe(s.voiceStatusEvent)
-	if err := hk.Start(ctrl.KeyDown, ctrl.KeyUp); err != nil {
-		unsub()
-		log.Printf("voice hotkey unavailable: %v", err)
-		return
-	}
-	s.hotkey = hk
 	s.voiceCtrl = ctrl
 	s.voiceUnsub = unsub
-	log.Printf("voice hotkey active: hold %s to speak a command", hk.ActiveCombo())
+	newHK := s.newVoiceHotkey
+	if newHK == nil {
+		newHK = defaultVoiceHotkey
+	}
+	if hk, ok := newHK(); ok && hk != nil {
+		if err := hk.Start(ctrl.KeyDown, ctrl.KeyUp); err != nil {
+			log.Printf("voice hotkey unavailable: %v", err)
+		} else {
+			s.hotkey = hk
+			log.Printf("voice hotkey active: hold %s to speak a command", hk.ActiveCombo())
+			return
+		}
+	}
+	log.Printf("voice: hold F8 to speak a command")
+}
+
+// wireVoiceHoldKey installs the in-app press-and-hold voice key: F8, with
+// no modifiers, starts a recording on key-down and ends it on key-up — on
+// every platform, whenever a controller exists. Key events bubble from
+// the focused widget to the root and the handlers sit on the shell root,
+// so the key works wherever focus is; a widget that handled F8 itself
+// would win, and none does.
+//
+// The handlers run on the UI goroutine, but the controller's KeyDown and
+// KeyUp block until their status publishes reach the UI thread — the same
+// rendezvous the system hotkey's message-loop goroutine waits on — so the
+// key events hand off to a worker that keeps their order: the UI thread
+// never waits on the controller, and one hold's down always precedes its
+// up. The worker ends with the shell.
+func (s *MainPage) wireVoiceHoldKey() {
+	hold := make(chan func(), 8)
+	go func() {
+		for {
+			select {
+			case fn := <-hold:
+				fn()
+			case <-s.voiceStopped:
+				return
+			}
+		}
+	}()
+	s.OnKeyDown = func(ev *core.KeyEvent) {
+		if ev.Key != core.KeyF8 || ev.Repeat || ev.Modifiers != 0 {
+			return
+		}
+		ctrl := s.voiceCtrl
+		if ctrl == nil {
+			return
+		}
+		ev.Handled = true
+		s.voiceHeld = true
+		select {
+		case hold <- func() { ctrl.KeyDown() }:
+		default:
+		}
+	}
+	s.OnKeyUp = func(ev *core.KeyEvent) {
+		if ev.Key != core.KeyF8 || !s.voiceHeld {
+			return
+		}
+		ev.Handled = true
+		s.voiceHeld = false
+		if ctrl := s.voiceCtrl; ctrl != nil {
+			select {
+			case hold <- func() { ctrl.KeyUp() }:
+			default:
+			}
+		}
+	}
 }
 
 // wireProjectMenu hands the "New Page…" / "Open Project…" / "New Project"

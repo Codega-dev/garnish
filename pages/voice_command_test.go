@@ -76,10 +76,13 @@ func pressVoiceHotkey(t *testing.T, s *MainPage, hk *fakeHotkey, hold time.Durat
 	})
 }
 
-// fakeRecorder hands the controller canned WAV bytes.
-type fakeRecorder struct{ wav []byte }
+// fakeRecorder hands the controller canned WAV bytes and counts its starts.
+type fakeRecorder struct {
+	wav    []byte
+	starts atomic.Int32
+}
 
-func (f *fakeRecorder) Start() error          { return nil }
+func (f *fakeRecorder) Start() error { f.starts.Add(1); return nil }
 func (f *fakeRecorder) Stop() ([]byte, error) { return f.wav, nil }
 
 // fakeTranscriber transcribes every recording to one fixed text.
@@ -205,6 +208,7 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 		Ask:        ask.fn,
 		Chat:       chat,
 		Surface:    func() voicecmd.Surface { return surf },
+		Supported:  func() bool { return true },
 	}
 	applyPresence(s)
 	if starts, _ := hk.counts(); starts != 1 {
@@ -270,6 +274,7 @@ func TestVoiceStatusLineFollowsEvents(t *testing.T) {
 		Ask:        ask.fn,
 		Chat:       chat,
 		Surface:    func() voicecmd.Surface { return surf },
+		Supported:  func() bool { return true },
 	}
 	applyPresence(s)
 	onDown, onUp := voiceHotkeyCallbacks(t, hk)
