@@ -74,6 +74,40 @@ func wavMono16k(pcm []byte, sampleRate, bitsPerSample, channels int) ([]byte, er
 	return wavFile(SampleRate, BitsPerSample, Channels, encodePCM16(resample(mono, sampleRate, SampleRate))), nil
 }
 
+// wavMono16kFloat32 is wavMono16k's float-input sibling: the browser
+// capture's AudioWorklet hands 32-bit float samples at the audio context's
+// rate (typically 48 kHz) instead of encoded bytes, so the same downmix,
+// resample, and PCM16 encode run from floats that are already in [-1, 1].
+func wavMono16kFloat32(samples []float32, sampleRate, channels int) ([]byte, error) {
+	mono, err := floatMonoSamples(samples, channels)
+	if err != nil {
+		return nil, err
+	}
+	if sampleRate <= 0 {
+		return nil, fmt.Errorf("voice: device reported sample rate %d", sampleRate)
+	}
+	return wavFile(SampleRate, BitsPerSample, Channels, encodePCM16(resample(mono, sampleRate, SampleRate))), nil
+}
+
+// floatMonoSamples averages interleaved 32-bit float channels down to mono,
+// the float-input sibling of monoSamples.
+func floatMonoSamples(samples []float32, channels int) ([]float32, error) {
+	if channels <= 0 {
+		return nil, fmt.Errorf("voice: device reported %d channels", channels)
+	}
+	frames := len(samples) / channels
+	out := make([]float32, frames)
+	for i := range out {
+		base := i * channels
+		var sum float64
+		for c := 0; c < channels; c++ {
+			sum += float64(samples[base+c])
+		}
+		out[i] = float32(sum / float64(channels))
+	}
+	return out, nil
+}
+
 // monoSamples decodes interleaved signed-integer PCM to mono float samples in
 // [-1, 1), averaging the channels. It accepts the depths a WASAPI mix format
 // realistically yields (the capture forces integer PCM, but the device picks
