@@ -45,6 +45,7 @@ func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 		"NewBindRow(\"UmlStereoRow\")":                                                 func(recvID string) core.Widget { return NewBindRow("UmlStereoRow") },
 		"NewColumnEditorForm(\"column-editor-form\")":                                  func(recvID string) core.Widget { return NewColumnEditorForm("column-editor-form") },
 		"NewDesignBoardView()":                                                         func(recvID string) core.Widget { return NewDesignBoardView() },
+		"NewInspectorBindIntCell(inspectorTabBadgeRow.ID() + \"-cell\")":               func(recvID string) core.Widget { return NewInspectorBindIntCell(recvID + "-cell") },
 		"NewPageDesignView()":                                                          func(recvID string) core.Widget { return NewPageDesignView() },
 		"domainHeaderIcon(domainNodesBlob.ID()+\"_hdr_icon\", theme.IconGrain)":        func(recvID string) core.Widget { return domainHeaderIcon(recvID+"_hdr_icon", theme.IconGrain) },
 		"domainHeaderIcon(domainNodesFile.ID()+\"_hdr_icon\", theme.IconFile)":         func(recvID string) core.Widget { return domainHeaderIcon(recvID+"_hdr_icon", theme.IconFile) },

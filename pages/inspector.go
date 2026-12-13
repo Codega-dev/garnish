@@ -926,13 +926,13 @@ func setTabBadgeCount(parent *models.NodeJSON, idx, n int) {
 	nodeops.SetTabBadges(parent, badges)
 }
 
-// buildTabBadgeRowCtx renders the "Badge count" row for tab rail idx: a
-// number editor (blank or 0 shows blank and means no badge) writing
-// parent.Props["tabBadges"][idx] and calling SetTabBadgeCount on the live
-// TabView. When the TabView sits inside a record scope (doc given) the row
-// is the number bind cell — the static editor beside a column picker of
-// int columns and int ƒ functions — and picking binds the slot's
-// TabBadgeCount binding.
+// buildTabBadgeRowCtx renders the "Badge count" row for tab rail idx: the
+// InspectorTabBadgeRow card — the number editor (blank or 0 shows blank and
+// means no badge) writing parent.Props["tabBadges"][idx] and calling
+// SetTabBadgeCount on the live TabView. When the TabView sits inside a
+// record scope (doc given) the row's picker offers the int columns and int
+// ƒ functions — and picking binds the slot's TabBadgeCount binding;
+// outside one the picker hides and the row is the plain number editor.
 func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) core.Widget {
 	writeStatic := func(n int) {
 		setTabBadgeCount(parent, idx, n)
@@ -943,6 +943,24 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 			onChange()
 		}
 	}
+	row := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
+	// Seed before registering the commit: the editor's wire fires on every
+	// SetText, so this order keeps the seed from firing a spurious write.
+	staticText := ""
+	if n := nodeops.TabBadgeAt(parent, idx); n != 0 {
+		staticText = strconv.Itoa(n)
+	}
+	row.SetStaticText(staticText)
+	row.SetOnStatic(func(text string) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			writeStatic(0)
+			return
+		}
+		if n, err := strconv.Atoi(text); err == nil {
+			writeStatic(n)
+		}
+	})
 	if doc != nil {
 		if scope := enclosingRecordScope(doc, parent.ID); scope != nil {
 			var cols []schemaColumn
@@ -960,55 +978,21 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 				if bound && display != "" && !slices.Contains(opts, display) {
 					opts = append(opts, display)
 				}
-				box := plainBox("ed_tabhdr_badge")
-				box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-				box.AddChild(inputs.NewLabel("ed_tabhdr_badge-label", "Badge count"))
-				cell := cards.NewInspectorBindIntCell("ed_tabhdr_badge-cell")
-				staticText := ""
-				if n := nodeops.TabBadgeAt(parent, idx); n != 0 {
-					staticText = strconv.Itoa(n)
-				}
-				cell.SetStaticText(staticText)
-				cell.SetOnStatic(func(text string) {
-					text = strings.TrimSpace(text)
-					if text == "" {
-						writeStatic(0)
-						return
-					}
-					if n, err := strconv.Atoi(text); err == nil {
-						writeStatic(n)
-					}
-				})
-				cell.SetOptions(opts)
+				row.SetOptions(opts)
 				if bound {
-					cell.SetPickValue(display)
+					row.SetPickValue(display)
 				}
-				cell.SetOnPick(func(value string) {
+				row.SetOnPick(func(value string) {
 					if commitTabBadgeValue(doc, scope, parent.ID, idx, value, cols, columnsFor) && onChange != nil {
 						onChange()
 					}
 				})
-				box.AddChild(cell.Inner())
-				return box
+				return row
 			}
 		}
 	}
-	ti := labelledTextInput("ed_tabhdr_badge", "Badge count")
-	ti.Align = inputs.TextAlignRight
-	if n := nodeops.TabBadgeAt(parent, idx); n != 0 {
-		ti.SetText(strconv.Itoa(n))
-	}
-	ti.SubscribeChanged(func(v string) {
-		text := strings.TrimSpace(v)
-		if text == "" {
-			writeStatic(0)
-			return
-		}
-		if n, err := strconv.Atoi(text); err == nil {
-			writeStatic(n)
-		}
-	})
-	return ti
+	row.SetPickerVisible(false)
+	return row
 }
 
 // tabIconStrings returns the parent's tabIcons prop as []string,

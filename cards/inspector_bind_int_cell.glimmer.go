@@ -19,7 +19,7 @@ func (inspectorBindIntCell *InspectorBindIntCell) Build() {
 	static := inputs.NewTextInput(inspectorBindIntCell.ID() + "-static")
 	static.SetFixedSize(52, 0)
 	intbind.AddChild(static)
-	bind := inputs.NewComboBox(inspectorBindIntCell.ID()+"-bind", []string{})
+	bind := inputs.NewComboBox(inspectorBindIntCell.ID()+"-bind", []string{"stage"})
 	bind.SetFixedSize(valueColW-60, 0)
 	intbind.AddChild(bind)
 	inspectorBindIntCell.AddChild(intbind)

@@ -28,9 +28,9 @@ func TestTabHeaderSection_BadgeCountRow(t *testing.T) {
 	if sec == nil {
 		t.Fatal("expected a tab-header section for the tab page")
 	}
-	ti, ok := core.FindByID(sec, "ed_tabhdr_badge").(*inputs.TextInput)
+	ti, ok := core.FindByID(sec, "ed_tabhdr_badge-cell-static").(*inputs.TextInput)
 	if !ok {
-		t.Fatalf("section missing the Badge count editor (ed_tabhdr_badge): %T", core.FindByID(sec, "ed_tabhdr_badge"))
+		t.Fatalf("section missing the Badge count editor (ed_tabhdr_badge-cell-static): %T", core.FindByID(sec, "ed_tabhdr_badge-cell-static"))
 	}
 	if ti.Text() != "" {
 		t.Errorf("badge prefill = %q, want blank (0 means no badge)", ti.Text())
