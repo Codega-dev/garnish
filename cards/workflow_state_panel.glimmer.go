@@ -150,7 +150,7 @@ var WorkflowStatePanelRoutesDataset = models.Dataset{
 	Target:     "panel-routes-host",
 	SourceFunc: &models.FuncSource{Recv: "WorkflowStatePanel", Name: "RoutesSource"},
 	ItemBindings: []models.RecordFieldBinding{
-		{Target: "panel-route-ed", Column: "when", Field: "Predicate"},
+		{Target: "panel-route-ed", Column: "when", Field: "PredicateText"},
 		{Target: "panel-route-dest", Column: "destLabels", Field: "Options"},
 		{Target: "panel-route-dest", Column: "destValues", Field: "OptionValues"},
 		{Target: "panel-route-dest", Column: "to", Field: "Value"},
@@ -213,7 +213,7 @@ func (workflowStatePanel *WorkflowStatePanel) bindData() {
 		panel_route_down.SubscribeClicked(func() { workflowStatePanel.moveRouteDown(string(rowData.Key)) })
 		panel_route_del.SubscribeClicked(func() { workflowStatePanel.deleteRouteRow(string(rowData.Key)) })
 		innerUpdate := func(r data.Row) {
-			databinding.SetWidgetField(panel_route_ed, "RuleEditor", "Predicate", databinding.AsString(gqlsource.RecordValue(r.Record, "when")))
+			databinding.SetWidgetField(panel_route_ed, "RuleEditor", "PredicateText", databinding.AsString(gqlsource.RecordValue(r.Record, "when")))
 			databinding.SetWidgetField(panel_route_dest, "ComboBox", "Options", databinding.AsStrings(gqlsource.RecordValue(r.Record, "destLabels")))
 			databinding.SetWidgetField(panel_route_dest, "ComboBox", "OptionValues", databinding.AsStrings(gqlsource.RecordValue(r.Record, "destValues")))
 			databinding.SetWidgetField(panel_route_dest, "ComboBox", "Value", databinding.AsString(gqlsource.RecordValue(r.Record, "to")))
