@@ -16,7 +16,7 @@ import (
 // rewrites this method in place — anything else in the file (the struct
 // definition, helpers, comments, imports you've added) is preserved.
 func (tabHeaderInspector *TabHeaderInspector) Build() {
-	tabHeaderInspector.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1.5)))
+	tabHeaderInspector.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	th_empty := inputs.NewLabel("th-empty", "No tab selected.")
 	th_empty.SetVisible(false)
 	tabHeaderInspector.AddChild(th_empty)
