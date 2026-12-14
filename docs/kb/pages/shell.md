@@ -40,9 +40,10 @@ implementation built by `NewAppShell`, in two families:
   `text` / `IconName` props; navigation is `Clicked→Select(i)` wires.
 
 `AppShell` addresses pages by **page index, never rail index**: TabView
-rails carry trailing spacer/action entries and the drawer has no rail at
-all. Match pages by type (`ShellPageIndex`), not position, so a reorder
-stays correct.
+rails carry trailing spacer/action entries — `MainPage`'s rail ends with
+a spacer, then the Voice action entry, then the menu — and the drawer
+has no rail at all. Match pages by type (`ShellPageIndex`), not
+position, so a reorder stays correct.
 
 ## Designer: a shell behaves like the widget its variant instantiates
 
@@ -146,13 +147,11 @@ enumerates which capabilities each layout exposes.
   `Alerter` presenter. The shell status line is implemented on `MainPage`
   (`main-status` slot); scaffold templates carry the strip only — a
   status label with no driver would be dead chrome, so template status
-   waits for the first scaffolded app that needs one. The voice key's
-   listening status — `● listening — release the voice hotkey to send`,
-   or `● listening — release F8 to send` when no system hotkey is
-   registered — shows on this status line while a recording runs, and
-   the command's outcome replaces it when the command ends (the
-   controller publishes through the shell's UI bridge; see the
-   voice-commands page).
+  waits for the first scaffolded app that needs one. Voice uses
+  neither slot: on `MainPage` the rail's Voice entry lights while a
+  recording runs and each outcome arrives as a caption toast on the
+  page's `voice-toasts` list (the controller publishes through the
+  shell's UI bridge; see the voice-commands page).
 - **Unsaved-changes aggregate on close** — behavior, all shells.
   Shipped (scaffolded) apps still need the close-interception half:
   that hook belongs in glimmer's `MainWindow`, which today offers only
@@ -200,9 +199,11 @@ the controller — and with it the in-app F8 hold key — is built only
 while mci is present and the platform can capture a microphone,
 because every command is spoken to the designer through mci's question
 engine. The system-wide hotkey registers on top of that only where the
-platform has one. A deployment without mci shows neither the tabs nor
-any voice affordance — no error banners, no empty tabs (the
-no-dead-controls rule).
+platform has one. The rail's Voice entry is the voice affordance, and
+it hides and shows with the controller through the same header-button
+visibility the four tabs use. A deployment without mci shows neither
+the tabs nor any voice affordance — no error banners, no empty tabs
+(the no-dead-controls rule).
 
 - The shell owns one presence watcher (`pages/shell_presence.go`): it
   probes `mcipresence.Available` at start and every 30 seconds, off the
