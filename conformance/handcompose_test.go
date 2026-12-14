@@ -392,14 +392,11 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 			t.Errorf("models.Document edit at %s:%d reported: %+v", inspector, f.Line, f)
 		}
 	}
-	widgetSites := 0
-	for _, f := range got {
-		if f.File == inspector {
-			widgetSites++
-		}
-	}
-	if widgetSites == 0 {
-		t.Errorf("%s: want its widget sites still reported, got none", inspector)
+	// Neither file keeps a widget site (Plan 1013.2 declared inspector_record's
+	// Record section), so the half that proves the receiver check skips only
+	// models.Document edits asks for widget sites anywhere in the scan.
+	if len(got) == 0 {
+		t.Error("no widget composition sites reported at all — the receiver check skips too much")
 	}
 }
 
