@@ -96,6 +96,9 @@ Read the project README first for what garnish is; then:
   page's write-error alert. Designs tickets with a page-model bundle
   render the [page design view](pages/page-design.md) in the detail
   column.
+- **[Wiki](pages/wiki.md)** — the wiki page tree and viewer: how each
+  link kind resolves, and `#/tickets/<ticket id>` (and its comment form)
+  opening a ticket from a page.
 - **[Board](pages/board.md)** — the kanban board over running tickets:
   the person's own lanes, the filter bar with saved filters, drag moves
   along the workflow's legal edges, and opening a ticket from a card.

@@ -1,0 +1,32 @@
+# garnish / pages / wiki
+
+The Wiki page is a sidebar tree of wiki pages beside a read-only markdown
+viewer. Selecting a node loads that page; following a link in the page is
+resolved by its kind.
+
+<!-- Repo-side source for the server page garnish/pages/wiki.md.
+     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
+     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+
+## Links in a page
+
+- **External** (`http(s)://`, `mailto:`) opens in the system browser.
+- **Internal** (a slug or relative path, `wiki://…`) opens that wiki page and
+  selects its sidebar node.
+- **Anchors** (`#heading`) scroll the viewer to the heading.
+- **App URLs** (`#/…`) open a place in garnish. The editor hands them to the
+  router garnish installs at startup (`nav.SetDefault` in `newMainPage`);
+  the Wiki page's own handler ignores them, so they are never read as a wiki
+  page or a browser link. The file browser's editor tabs do the same.
+
+### Linking to a ticket
+
+- `#/tickets/<ticket id>` in a page opens that ticket: the rail page holding
+  the Tickets page comes forward with the ticket open in its detail column.
+- `#/tickets/<ticket id>/comments/<comment id>` opens the ticket and targets
+  that comment in its thread. This is also the button URL a mention
+  notification carries.
+
+Any other shape under `#/tickets` opens nothing. The route is
+`MainPage.ticketsRoute`; it opens through `MainPage.openInTickets`, the same
+path the chat drawers and the Board use.
