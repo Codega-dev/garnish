@@ -301,13 +301,15 @@ func TestVoiceHistoryPopover(t *testing.T) {
 	if s.voiceHistory.Placement != inputs.PopoverEnd {
 		t.Errorf("placement = %v, want PopoverEnd", s.voiceHistory.Placement)
 	}
-	kids := s.voiceHistoryContent.Children()
-	if len(kids) != 1 {
-		t.Fatalf("the popover content holds %d children, want 1", len(kids))
+	if !s.voiceHistory.Fixed {
+		t.Error("the popover is not Fixed")
 	}
-	lbl, ok := kids[0].(*inputs.Label)
+	lbl, ok := s.voiceHistory.Content().(*inputs.Label)
 	if !ok {
-		t.Fatalf("the popover content holds %T, want the empty-state label", kids[0])
+		t.Fatalf("the popover content is %T, want the empty-state label", s.voiceHistory.Content())
+	}
+	if lbl != s.voiceEmptyLabel {
+		t.Error("the popover content is not the empty-state label")
 	}
 	if lbl.Text != voiceEmptyHistory {
 		t.Errorf("empty state = %q, want %q", lbl.Text, voiceEmptyHistory)
@@ -329,9 +331,11 @@ func TestVoiceHistoryPopover(t *testing.T) {
 	if got := s.voiceHistoryPanel.TicketID(); got != "t-voice" {
 		t.Errorf("panel TicketID = %q, want t-voice", got)
 	}
-	kids = s.voiceHistoryContent.Children()
-	if len(kids) != 1 || kids[0] != core.Widget(s.voiceHistoryPanel) {
-		t.Errorf("the popover content does not hold the chat panel: %+v", kids)
+	if s.voiceHistory.Placement != inputs.PopoverEnd {
+		t.Errorf("session placement = %v, want PopoverEnd", s.voiceHistory.Placement)
+	}
+	if got := s.voiceHistory.Content(); got != core.Widget(s.voiceHistoryPanel) {
+		t.Errorf("the popover content is %T, want the chat panel", got)
 	}
 
 	btn.TriggerClick()
