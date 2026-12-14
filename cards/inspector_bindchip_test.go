@@ -210,9 +210,13 @@ func TestInspector_BoundRowClickOpensEditor(t *testing.T) {
 // columns under Record and functions under Function — machine values stay
 // bare so commits parse unchanged, while labels carry the symbols.
 func TestInspector_BindOptionsGroupedByProvenance(t *testing.T) {
-	cb := bindStringCell("x", "", "", false,
-		[]string{"name", "ƒ shout(name)", "title", "ƒ flagLabel(active, name)"},
-		func(string) {})
+	card := NewInspectorBindPopover()
+	card.ShowText("", "", false,
+		[]string{"name", "ƒ shout(name)", "title", "ƒ flagLabel(active, name)"})
+	cb, _ := core.FindByID(card, "ip-bind-text").(*inputs.ComboBox)
+	if cb == nil {
+		t.Fatal("the bind editor holds no ip-bind-text combo")
+	}
 	for _, tc := range []struct{ opt, group string }{
 		{"name", "Record"},
 		{"title", "Record"},

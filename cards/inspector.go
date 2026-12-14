@@ -2,7 +2,6 @@ package cards
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -1369,91 +1368,6 @@ func (in *Inspector) dismissBindPopover() {
 	}
 }
 
-// bindBoolCell renders a bool property's value cell when the host offers
-// bind options for it: the static checkbox beside a column picker, so one
-// row owns both the literal and the binding. The checkbox writes the
-// static bool through setProp (no source reload, so it never steals focus);
-// picking a bool column or ƒ binds through onCommitField; clearing the
-// picker unbinds. A bound value the offered set no longer holds rides at
-// the end, ungrouped — never silently dropped.
-//
-// The row skeleton (checkbox + picker) is the InspectorBindBoolCell card
-// (declared in inspector_bind_bool_cell.glimmer.go); per-row variability rides
-// the setters below. The card is a Build owner only — the row keeps its
-// plain *core.BaseWidget runtime type and historical ids (existing row and
-// pages tests assert both), so the inner wrap is unwrapped before returning.
-func (in *Inspector) bindBoolCell(id string, f InspectorField, opts []string, display string, bound bool) core.Widget {
-	current, _ := in.fieldCurrent(f).(bool)
-	nodeID, field := in.node.ID, f.Name
-	options := append([]string{}, opts...)
-	if bound && display != "" && !slices.Contains(options, display) {
-		options = append(options, display)
-	}
-	pickCurrent := ""
-	if bound {
-		pickCurrent = display
-	}
-	cell := NewInspectorBindBoolCell(id)
-	cell.SetChecked(current)
-	cell.SubscribeCheck(func(on bool) { in.setProp(field, on) })
-	cell.SetOptions(options)
-	cell.SetPickValue(pickCurrent)
-	cell.SubscribePick(func(value string) {
-		in.dismissBindPopover()
-		in.onCommitField(nodeID, field, value)
-	})
-	return cell.Inner()
-}
-
-// bindIntCell renders a whole-number property's value cell when the host
-// offers bind options for it: the static number editor beside a column
-// picker, so one row owns both the literal and the binding (the
-// bindBoolCell shape with a number editor in the checkbox's place). Typing
-// a number writes the static int through setProp (no source reload, so it
-// never steals focus); blank deletes the prop (0 is the absent default);
-// picking an int column or ƒ binds through onCommitField; clearing the
-// picker unbinds. A bound value the offered set no longer holds rides at
-// the end, ungrouped — never silently dropped.
-//
-// The row skeleton (number editor + picker) is the InspectorBindIntCell
-// card (declared in inspector_bind_int_cell.glimmer.go); per-row
-// variability rides the setters below. The card is a Build owner only —
-// the row keeps its plain *core.BaseWidget runtime type and historical ids
-// (existing row and pages tests assert both), so the inner wrap is
-// unwrapped before returning.
-func (in *Inspector) bindIntCell(id string, f InspectorField, opts []string, display string, bound bool) core.Widget {
-	nodeID, field := in.node.ID, f.Name
-	options := append([]string{}, opts...)
-	if bound && display != "" && !slices.Contains(options, display) {
-		options = append(options, display)
-	}
-	pickCurrent := ""
-	if bound {
-		pickCurrent = display
-	}
-	cell := NewInspectorBindIntCell(id)
-	// Seed before registering the commit: the editor's wire fires on every
-	// SetText, so this order keeps the seed from firing a spurious write.
-	cell.SetStaticText(numberText(in.fieldCurrent(f)))
-	cell.SetOnStatic(func(text string) {
-		text = strings.TrimSpace(text)
-		if text == "" {
-			in.deleteProp(field)
-			return
-		}
-		if n, err := strconv.Atoi(text); err == nil {
-			in.setProp(field, n)
-		}
-	})
-	cell.SetOptions(options)
-	cell.SetPickValue(pickCurrent)
-	cell.SetOnPick(func(value string) {
-		in.dismissBindPopover()
-		in.onCommitField(nodeID, field, value)
-	})
-	return cell.Inner()
-}
-
 // boundTooltip explains a bound cell: what feeds it and which scope owns
 // the binding, so a child points at where it is configured.
 func (in *Inspector) boundTooltip(nodeID, display string) string {
@@ -1473,33 +1387,6 @@ func (in *Inspector) boundTooltip(nodeID, display string) string {
 	return fmt.Sprintf("Bound to %s by the enclosing record scope — click to change it, or clear the field to unbind.", what)
 }
 
-// bindStringCell is the free-solo combo for a bindable string property:
-// the host's columns and ƒ functions as options grouped under Record and
-// Function headers, the bound display (or the static text) as the value.
-// Typing a literal sets the static value; picking an option binds (an
-// exact match with a column name binds — there is no other way to read
-// it). A binding the offered set no longer holds rides at the end,
-// ungrouped — never silently dropped. Clearing fires Changed with "".
-//
-// Provenance in the list rides on the group headers: option strings
-// cannot carry per-span faces, so there is no per-option mark to match
-// the field's italic r. The ƒ prefix on function labels is the values
-// themselves, unchanged.
-func bindStringCell(id, current, stale string, bound bool, opts []string, commit func(string)) *inputs.ComboBox {
-	options := append([]string{}, opts...)
-	if bound && stale != "" && !slices.Contains(options, stale) {
-		options = append(options, stale)
-	}
-	cb := inputs.NewComboBox(id, options)
-	cb.SetComboVariant(inputs.ComboFreeSolo)
-	cb.GroupBy = bindOptionGroup
-	cb.Trigger().SetSize(theme.TextInputSizeSmall)
-	cb.SetValue(current)
-	cb.SetFixedSize(valueColW, 0)
-	cb.SubscribeChanged(func(ev inputs.ComboChangeEvent) { commit(ev.Value) })
-	return cb
-}
-
 // bindOptionGroup files a bind-combo option under its provenance header:
 // ƒ functions under Function, columns under Record. Stale values
 // classify by the same rule, so a dropped function never reads as a
@@ -1512,45 +1399,6 @@ func bindOptionGroup(_ int, value string) string {
 		return "Record"
 	}
 	return ""
-}
-
-// bindIconCell is the bind combo for a bindable icon property: the icon
-// picker's own vocabulary (static icons stay settable) plus the host's
-// columns/ƒ under a "Record" subheader. Committing a column/ƒ binds; an
-// icon name sets the static icon; "(none)" commits "" (unbinds when bound,
-// clears the static icon otherwise).
-func bindIconCell(id, current, stale string, bound bool, opts []string, commit func(string)) *inputs.ComboBox {
-	options := append([]string{iconNone}, opts...)
-	if bound && stale != "" && !slices.Contains(options, stale) {
-		options = append(options, stale)
-	}
-	inOpts := make(map[string]bool, len(options))
-	for _, o := range options {
-		inOpts[o] = true
-	}
-	options = append(options, iconNameOptions()[1:]...)
-	cb := inputs.NewComboBox(id, options)
-	cb.SetComboVariant(inputs.ComboAutocomplete)
-	cb.GroupBy = func(_ int, value string) string {
-		if inOpts[value] && value != iconNone {
-			return "Record"
-		}
-		if value != iconNone {
-			return "Icons"
-		}
-		return ""
-	}
-	cb.Trigger().SetSize(theme.TextInputSizeSmall)
-	cb.SetValue(current)
-	cb.SetFixedSize(valueColW, 0)
-	cb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-		name := ev.Value
-		if name == iconNone {
-			name = ""
-		}
-		commit(name)
-	})
-	return cb
 }
 
 // featuresRows enumerates the capability toggles the selected variant
