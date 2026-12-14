@@ -101,7 +101,7 @@ var handWiringBacklog = map[string]int{
 	"pages/inspector.go":                    14,
 	"pages/inspector_datasource.go":         1,
 	"pages/inspector_record.go":             5,
-	"pages/inspector_tab_header.go":         5,
+	"pages/inspector_tab_header.go":         2,
 	"pages/inspector_treeshape.go":          1,
 	"pages/main_page.go":                    7,
 	"pages/models_runs.go":                  4,
