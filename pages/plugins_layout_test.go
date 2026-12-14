@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -47,15 +48,20 @@ func TestDetailFormBuildsThirtyFields(t *testing.T) {
 	if p.selected != "mci" {
 		t.Fatalf("selected = %q, want the delivery auto-selected", p.selected)
 	}
-	// The form stamps one row per field into its rows host (title+cell
-	// per read-only row): the roster list itself is designer-owned now,
-	// and the rows host owns the stamped rows.
-	host, _ := core.FindByID(p.detForm, p.detForm.ID()+"-rows").(*inputs.Container)
-	if host == nil {
-		t.Fatal("stamped rows host missing")
+	// The form pages one row per field from the property grid's source:
+	// the roster list itself is designer-owned now, and the grid owns the rows.
+	grid, _ := core.FindByID(p.detForm, p.detForm.ID()+"-grid").(*inputs.PropertyGrid)
+	if grid == nil {
+		t.Fatal("property grid missing")
 	}
-	if n := len(host.Children()); n != 30 {
-		t.Errorf("form stamped %d rows for 30 fields, want one row per field", n)
+	var n int
+	grid.Source().Page("", 0, 0, func(page data.Page[inputs.PropertyRow], err error) {
+		if err == nil {
+			n = len(page.Items)
+		}
+	})
+	if n != 30 {
+		t.Errorf("form paged %d rows for 30 fields, want one row per field", n)
 	}
 }
 

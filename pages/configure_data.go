@@ -210,14 +210,42 @@ func (ct *ConfigureBinding) wire() {
 	// Columns step: Tree8 is the single field list. rebuildColumns stamps its
 	// rows; a double-click anywhere on a row toggles whether the field is used,
 	// the same edit the row's tick makes. Subscribed once here (not per rebuild)
-	// so the closures don't stack.
+	// so the closures don't stack. The tick and header edits arrive here too,
+	// once, through SubscribeDesignerCellEdited; gear clicks are NOT subscribed
+	// here — they are the Tree's catalog RowAction signal, wired in Build().
 	ct.colsTree, _ = core.FindByID(ct, "Tree8").(*inputs.Tree)
 	if ct.colsTree != nil {
+		// A rapid second click on a row's tick lands within the dispatcher's
+		// double-click window at the same spot, so it reaches SubscribeActivated
+		// as a row activation too — but the tick already toggled the field through
+		// the cell edit, and activating again would undo that edit. These two
+		// vars are captured by the closures below; wire runs once per page, so
+		// they are per-instance state without a struct field. The activation
+		// handler stands down for the field a tick last toggled inside the window,
+		// so a genuine row double-click still toggles.
+		const tickDoubleClickGuard = 400 * time.Millisecond
+		var lastTickField string
+		var lastTickAt time.Time
 		ct.colsTree.SubscribeDesignerRowMoved(func(ev inputs.DesignerRowMovedEvent) { ct.onColumnRowMoved(ev.Node, ev.NewParent, ev.Index) })
 		ct.colsTree.SubscribeActivated(func(ev inputs.RowActivated) {
 			if f := ct.rowField(ev.Node, ev.Label); f != "" {
+				if f == lastTickField && time.Since(lastTickAt) < tickDoubleClickGuard {
+					return
+				}
 				ct.toggleField(f, !ct.fieldIncluded(f))
 			}
+		})
+		ct.colsTree.SubscribeDesignerCellEdited(func(ev inputs.DesignerCellEditedEvent) {
+			// Record the tick before the edit runs: onColumnCellEdited commits and
+			// rebuilds the rows, so the node and its rowFieldByNode entry are only
+			// guaranteed current until then.
+			if cols := ct.colsTree.Columns(); ev.Col >= 0 && ev.Col < len(cols) && cols[ev.Col].Field == "used" {
+				if f := ct.rowField(ev.Node, ev.Node.Label); f != "" {
+					lastTickField = f
+					lastTickAt = time.Now()
+				}
+			}
+			ct.onColumnCellEdited(ev)
 		})
 	}
 	ct.aggColumn = ct.sourcePanel.AggColumn()
@@ -2197,15 +2225,6 @@ func (ct *ConfigureBinding) removeColumnAt(idx int) {
 	ct.commit()
 }
 
-// actionGearButton opens an action column's handler form, anchored on itself.
-func (ct *ConfigureBinding) actionGearButton(id string, col int) *inputs.Button {
-	g := inputs.NewButton(id, "")
-	g.SetVariant(theme.ButtonIcon)
-	g.SetStartIcon(theme.IconSettings)
-	g.SubscribeClicked(func() { ct.openColumnAction(col, g) })
-	return g
-}
-
 // openColumnAction opens the popover that configures an action column's
 // button — its label and icon, the presentation half. What the click DOES is a
 // cased RowAction wire, authored on the Behaviour step alongside the
@@ -2248,15 +2267,6 @@ func (ct *ConfigureBinding) openColumnAction(col int, anchor core.Widget) {
 	ct.displayPopover = pop
 	pop.Show()
 	pop.Layout(render.Rect{})
-}
-
-// funcGearButton opens a computed column's function form, anchored on itself.
-func (ct *ConfigureBinding) funcGearButton(id string, col int) *inputs.Button {
-	g := inputs.NewButton(id, "")
-	g.SetVariant(theme.ButtonIcon)
-	g.SetStartIcon(theme.IconSettings)
-	g.SubscribeClicked(func() { ct.openColumnFunc(col, g) })
-	return g
 }
 
 // openColumnFunc opens the popover that configures a computed column —
@@ -2599,51 +2609,23 @@ func (ct *ConfigureBinding) refreshAddComputedColumn() {
 	btn.Base().SetVisible(seedable)
 }
 
-// columnGearButton is a Columns row's styling affordance: it opens the
-// per-column display popover anchored on itself.
-func (ct *ConfigureBinding) columnGearButton(id string, col int, field string) *inputs.Button {
-	g := inputs.NewButton(id, "")
-	g.SetVariant(theme.ButtonIcon)
-	g.SetStartIcon(theme.IconSettings)
-	g.SubscribeClicked(func() { ct.openColumnDisplay(col, field, g) })
-	return g
-}
-
 // badgeGap is the breathing room around a type badge: the chip's own
 // border-to-text inset, so the space outside the pill reads the same as the
 // space inside it.
 func badgeGap() int { return theme.Active().Tokens.Space(2) }
 
 // setBadgeRowMetrics gives every row the same margin on every side that a type
-// badge has inside itself. A Tree row holding a control hugs that control's
-// height on purpose — a TextInput cell should fill its row — but a small
-// decorative chip then touches the row's top and bottom edges, which reads as
-// cramped rather than as a badge sitting in a row. Both axes come from the one
-// spacing token, so the pill is inset from its row exactly as its text is inset
-// from its own border.
+// badge has inside itself. Both axes come from the one spacing token, so the
+// pill is inset from its row exactly as its text is inset from its own border.
 //
-// The height is measured across ALL rows, not per row: only the used fields
-// carry a header editor and a gear, so a per-row height made them a dozen
-// pixels taller than the unused ones and the list lost its rhythm.
-func (ct *ConfigureBinding) setBadgeRowMetrics(tree *inputs.Tree, rows []*inputs.TreeNode) {
+// The rows carry no widgets to measure any more — the tick, the badge and the
+// header editor are declared column forms, not built cells — so there is no
+// per-row height to unify: every row takes the Tree's one row height, the
+// rhythm the measuring used to produce.
+func (ct *ConfigureBinding) setBadgeRowMetrics(tree *inputs.Tree) {
 	pad := badgeGap()
 	tree.CellPad = pad
-	tallest := 0
-	for _, n := range rows {
-		for _, cell := range n.Cells {
-			if cell == nil {
-				continue
-			}
-			if h := cell.Measure(render.Constraints{}).H; h > tallest {
-				tallest = h
-			}
-		}
-	}
-	if tallest == 0 {
-		tree.RowHeightFn = nil // no cells to measure: the Tree's own row height stands
-		return
-	}
-	tree.RowHeightFn = func(*inputs.TreeNode) int { return tallest + 2*pad }
+	tree.RowHeightFn = nil
 }
 
 // captureRelExpansion records which relation groups are open before the rows
@@ -2680,6 +2662,9 @@ func (ct *ConfigureBinding) populateColumns(ds *models.Dataset) {
 	ct.colRowIndex = map[*inputs.TreeNode]int{}
 	ct.rowFieldByNode = map[*inputs.TreeNode]string{}
 	ct.relNodeName = map[*inputs.TreeNode]string{}
+	ct.colGear = map[*inputs.TreeNode]func(anchor core.Widget){}
+	ct.colRemovable = map[*inputs.TreeNode]bool{}
+	ct.colGearCol = -1
 	ct.includedRows = 0
 	ct.colsTree.HideRoot = true
 
@@ -2697,7 +2682,7 @@ func (ct *ConfigureBinding) populateColumns(ds *models.Dataset) {
 		ct.colsTree.SuppressHierarchy = true
 		ct.colsTree.RowReorder = inputs.RowReorderOff
 		ct.colsTree.RowDragAlways = false
-		ct.colsTree.SetColumns([]inputs.TreeColumn{{Title: "Field", Sizing: inputs.ColumnContent}})
+		ct.colsTree.SetColumns([]inputs.TreeColumn{{Title: "Field", Sizing: inputs.ColumnContent, Field: "label"}})
 		ct.colsTree.SetRoot(&inputs.TreeNode{Expanded: true})
 		return
 	}
@@ -2741,93 +2726,67 @@ func (ct *ConfigureBinding) populateColumns(ds *models.Dataset) {
 	// caret and one indent step per level are the Tree's own reservation, and it
 	// now folds them into the column's width itself.
 	cols := []inputs.TreeColumn{
-		{Title: "", Sizing: inputs.ColumnContent, Align: inputs.ColumnAlignCenter},
-		{Title: "Field", MinWidth: tk.Space(24)},
+		{Title: "", Sizing: inputs.ColumnContent, Align: inputs.ColumnAlignCenter, Field: "used", Editor: inputs.CellEditor{Kind: inputs.EditBool}},
+		{Title: "Field", MinWidth: tk.Space(24), Field: "label"},
 	}
 	if showType {
 		// ColumnContent shrink-wraps the widest chip, which is narrower than the
 		// column's own heading plus the caret slot the header band reserves —
 		// floor it wide enough that "Type" isn't clipped.
-		cols = append(cols, inputs.TreeColumn{Title: "Type", Sizing: inputs.ColumnContent, MinWidth: tk.Space(18), Align: inputs.ColumnAlignCenter})
+		cols = append(cols, inputs.TreeColumn{Title: "Type", Sizing: inputs.ColumnContent, MinWidth: tk.Space(18), Align: inputs.ColumnAlignCenter, Field: "badge", ValueStyle: inputs.ValueStyleChip})
 	}
 	if showHeader {
-		cols = append(cols, inputs.TreeColumn{Title: "Header"})
+		cols = append(cols, inputs.TreeColumn{Title: "Header", Field: "title", Editor: inputs.CellEditor{Kind: inputs.EditText}})
 	}
 	if showGear {
-		cols = append(cols, inputs.TreeColumn{Title: "", Sizing: inputs.ColumnContent, MinWidth: tk.Space(10), Align: inputs.ColumnAlignCenter})
+		ct.colGearCol = len(cols)
+		cols = append(cols, inputs.TreeColumn{Title: "", Sizing: inputs.ColumnContent, MinWidth: tk.Space(10), Align: inputs.ColumnAlignCenter, CellTemplate: &inputs.CellTemplate{
+			Widget:  "Button",
+			Variant: "Icon",
+			Set:     map[string]string{"IconName": theme.IconSettings, "Tooltip": "Column settings"},
+			Props:   map[string]string{"Visible": "hasGear"},
+		}})
 	}
 	ct.colsTree.SetColumns(cols)
 
 	rowNode := func(r columnRow) *inputs.TreeNode {
 		field, idx := r.Field, r.ColIdx
-		key := field
-		switch {
-		case r.Action:
-			key = fmt.Sprintf("action-%d", idx)
-		case r.Computed:
-			key = fmt.Sprintf("computed-%d", idx)
-		case r.Rel:
-			key = "rel-" + r.Label
-		}
-
-		var cells []core.Widget
-		if r.Rel {
+		// The row is a record, not a bundle of built cells: the tick, the type
+		// badge and the header editor are the column's declared form (Field,
+		// Editor, ValueStyle), and the gear is the gear column's CellTemplate.
+		rec := map[string]any{"label": r.Label}
+		if !r.Rel {
 			// A relation group binds nothing — it is the caret onto the joined
 			// table's fields — so it carries no tick to leave inert.
-			cells = append(cells, nil)
-		} else {
-			tick := inputs.NewCheckbox("colpick-"+key, []string{""})
-			tick.SetChecked(idx >= 0)
-			if r.Action || r.Computed {
-				// Neither is a schema field, so there is nothing to
-				// re-tick it from — unticking drops the column outright.
-				tick.SubscribeChanged(func(sel []int) {
-					if len(sel) == 0 {
-						ct.removeColumnAt(idx)
-					}
-				})
-			} else {
-				tick.SubscribeChanged(func(sel []int) { ct.toggleField(field, len(sel) > 0) })
-			}
-			cells = append(cells, tick)
+			rec["used"] = idx >= 0
 		}
-
-		cells = append(cells, inputs.NewLabel("colf-"+key, r.Label))
-		if showType {
-			var chip core.Widget // nil for a field whose type the schema doesn't give
-			if r.Badge != "" {
-				c := inputs.NewChip("colt-"+key, r.Badge)
-				c.ChipSize = inputs.ChipSizeSmall
-				c.ChipVariant = inputs.ChipOutlined
-				chip = c
-			}
-			cells = append(cells, chip)
+		if showType && r.Badge != "" {
+			rec["badge"] = r.Badge
 		}
-		if showHeader {
-			var hdr core.Widget // unused fields have no column to title
-			if idx >= 0 {
-				in := inputs.NewTextInput(fmt.Sprintf("col-h-%d", idx))
-				in.SetSize(theme.TextInputSizeSmall)
-				in.SetText(entryString(maps, idx, "Title"))
-				in.SubscribeChanged(func(text string) { ct.setColumnProp(idx, "Title", text) })
-				hdr = in
-			}
-			cells = append(cells, hdr)
+		if showHeader && idx >= 0 {
+			rec["title"] = entryString(maps, idx, "Title")
 		}
+		var hasGear bool
 		if showGear {
-			var gear core.Widget // nothing to configure until the column exists
+			hasGear = r.Action || r.Computed || idx >= 0
+			rec["hasGear"] = hasGear
+		}
+		n := &inputs.TreeNode{Label: r.Label, Record: rec}
+		if hasGear {
 			switch {
 			case r.Action:
-				gear = ct.actionGearButton(fmt.Sprintf("col-g-%d", idx), idx)
+				ct.colGear[n] = func(a core.Widget) { ct.openColumnAction(idx, a) }
 			case r.Computed:
-				gear = ct.funcGearButton(fmt.Sprintf("col-g-%d", idx), idx)
+				ct.colGear[n] = func(a core.Widget) { ct.openColumnFunc(idx, a) }
 			case idx >= 0:
-				gear = ct.columnGearButton(fmt.Sprintf("col-g-%d", idx), idx, field)
+				ct.colGear[n] = func(a core.Widget) { ct.openColumnDisplay(idx, field, a) }
 			}
-			cells = append(cells, gear)
 		}
-
-		n := &inputs.TreeNode{Label: r.Label, Cells: cells}
+		if r.Action || r.Computed {
+			// Neither is a schema field, so there is nothing to
+			// re-tick it from — unticking drops the column outright.
+			ct.colRemovable[n] = true
+		}
 		if r.Rel {
 			// The Tree renders node.Label itself for a row whose column-0 cell is
 			// nil, which would print the relation's name a second time outside the
@@ -2844,21 +2803,18 @@ func (ct *ConfigureBinding) populateColumns(ds *models.Dataset) {
 		return n
 	}
 
-	var kids, measured []*inputs.TreeNode
+	var kids []*inputs.TreeNode
 	for _, r := range rows {
 		n := rowNode(r)
 		if r.Rel {
 			n.Expanded = ct.relExpanded[r.Label]
 			for _, c := range r.Children {
-				cn := rowNode(c)
-				n.Children = append(n.Children, cn)
-				measured = append(measured, cn)
+				n.Children = append(n.Children, rowNode(c))
 			}
 		}
 		kids = append(kids, n)
-		measured = append(measured, n)
 	}
-	ct.setBadgeRowMetrics(ct.colsTree, measured)
+	ct.setBadgeRowMetrics(ct.colsTree)
 	ct.colsTree.SetRoot(&inputs.TreeNode{Expanded: true, Children: kids})
 
 	// Only a run of two or more used fields has an order to change; below that
@@ -2874,6 +2830,52 @@ func (ct *ConfigureBinding) populateColumns(ds *models.Dataset) {
 		ct.setColumnsChrome(colsHintOptions, ct.columnsHelp(ds))
 	} else {
 		ct.setColumnsChrome(colsHintDefault, ct.columnsHelp(ds))
+	}
+}
+
+// onColumnCellEdited applies the Columns list's in-cell edits: the tick
+// (field "used") includes a field or drops an action/computed column, and the
+// header editor (field "title") renames its column. Both arrive once here —
+// the Tree publishes DesignerCellEdited when an editor commits.
+func (ct *ConfigureBinding) onColumnCellEdited(ev inputs.DesignerCellEditedEvent) {
+	if ct.colsTree == nil {
+		return
+	}
+	cols := ct.colsTree.Columns()
+	if ev.Col < 0 || ev.Col >= len(cols) {
+		return
+	}
+	switch cols[ev.Col].Field {
+	case "used":
+		on := ev.Text == "true"
+		if ct.colRemovable[ev.Node] {
+			if idx, ok := ct.colRowIndex[ev.Node]; ok && !on {
+				ct.removeColumnAt(idx)
+			}
+		} else if f := ct.rowField(ev.Node, ev.Node.Label); f != "" {
+			ct.toggleField(f, on)
+		}
+	case "title":
+		if idx, ok := ct.colRowIndex[ev.Node]; ok {
+			ct.setColumnProp(idx, "Title", ev.Text)
+		} else {
+			// A header on an unused field has no column to write: put the
+			// empty value back.
+			delete(ev.Node.Record, "title")
+			ct.colsTree.Refresh()
+		}
+	}
+}
+
+// onColumnRowAction routes a gear click to its row's opener. The Tree
+// publishes RowAction when the gear column's CellTemplate button fires,
+// carrying the clicked button as Cell — the popover's anchor.
+func (ct *ConfigureBinding) onColumnRowAction(ev inputs.RowActionEvent) {
+	if ev.Col != ct.colGearCol || ev.Cell == nil {
+		return
+	}
+	if open := ct.colGear[ev.Row.Node]; open != nil {
+		open(ev.Cell)
 	}
 }
 

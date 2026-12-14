@@ -6,8 +6,11 @@ import (
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/workflowgraph"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -154,6 +157,10 @@ func TestSignalBinder_SectionGroupsHeaderAndIndentedRows(t *testing.T) {
 	if st := rows.Style(); st == nil || st.Padding.Left <= 0 {
 		t.Error("rows container has no left padding, want the handlers indented under the signal")
 	}
+	// Grid cells build lazily from Measure/Layout, so the binder must be
+	// laid out before the descendant walk can see a row's cells.
+	b.Measure(render.Constraints{MaxW: 400, MaxH: 300})
+	b.Layout(render.Rect{W: 400, H: 300})
 	found := false
 	for _, id := range descendantIDs(rows) {
 		if strings.Contains(id, "-row-") {
@@ -208,46 +215,46 @@ func TestSignalBinder_SetBoundHandlerSeedsAndClears(t *testing.T) {
 	}
 }
 
-// TestSignalBinder_StampedRowsFollowBindings pins the stamped-rows
-// contract: the rows host stamps one row per binding, in attach order,
-// each row's children spelling its call (label or open/args/close) plus
-// its remove button, with the add picker trailing. Several bindings show
-// several rows, fewer show fewer, and none shows only the add picker.
+// TestSignalBinder_StampedRowsFollowBindings pins the grid-rows contract:
+// the rows grid pages one handler row per binding, in attach order — a
+// note per call, argument-slot rows under it — with the add picker after
+// the grid. Several bindings show several rows, fewer show fewer, and
+// none shows no rows at all.
 func TestSignalBinder_StampedRowsFollowBindings(t *testing.T) {
 	b := NewSignalBinder("tb-stamped", TicketEnterSignal())
 	b.SetCandidates(StubHandlerCandidates())
-	// shown lists the rows host's children: each row as its child ids
-	// relative to the row shell (whose id must sit under the binder
-	// prefix), then the trailing add picker's id.
+	// page returns the rows the grid source serves under parent.
+	page := func(parent data.Key) []inputs.PropertyRow {
+		var out []inputs.PropertyRow
+		b.rowsSrc.Page(parent, 0, 0, func(p data.Page[inputs.PropertyRow], _ error) { out = p.Items })
+		return out
+	}
+	// shown lists every row the grid would page: each top-level key, the
+	// kids of a row with them indented under it.
 	shown := func() []string {
 		var out []string
-		for _, row := range b.rowsHost.Children() {
-			id := row.ID()
-			if id == b.prefix+"-add" {
-				out = append(out, "add")
-				continue
+		var walk func(parent data.Key, depth int)
+		walk = func(parent data.Key, depth int) {
+			for _, r := range page(parent) {
+				out = append(out, strings.Repeat("  ", depth)+string(r.Key))
+				if r.HasKids {
+					walk(r.Key, depth+1)
+				}
 			}
-			if !strings.HasPrefix(id, b.prefix+"-row-") {
-				t.Fatalf("rows host child %q not under %q", id, b.prefix+"-row-")
-			}
-			var kids []string
-			for _, ch := range row.Children() {
-				kids = append(kids, strings.TrimPrefix(ch.ID(), id+"-"))
-			}
-			out = append(out, strings.Join(kids, " "))
 		}
+		walk("", 0)
 		return out
 	}
 	check := func(label string, want []string) {
 		t.Helper()
 		got := shown()
 		if strings.Join(got, " | ") != strings.Join(want, " | ") {
-			t.Fatalf("%s: rows host shows\n  %q\nwant\n  %q", label, got, want)
+			t.Fatalf("%s: grid rows\n  %q\nwant\n  %q", label, got, want)
 		}
 	}
 
-	// RunChecks(string) passes through, AutoAssign(string, int) spells its
-	// call with a signal select and an int editor, Dismiss() is nullary.
+	// RunChecks(string) passes through, AutoAssign(string, int) carries a
+	// source select and an int value row, Dismiss() is nullary.
 	b.bindings = []binderBinding{
 		b.buildBinding(b.candidates[0]),
 		b.buildBinding(b.candidates[1]),
@@ -255,20 +262,98 @@ func TestSignalBinder_StampedRowsFollowBindings(t *testing.T) {
 	}
 	b.refresh()
 	check("several", []string{
-		"lbl rm",
-		"open arg-0-sel sep-1 arg-1 close rm",
-		"lbl rm",
-		"add",
+		"row-0",
+		"row-1",
+		"  row-1/a0",
+		"  row-1/a1/v",
+		"row-2",
 	})
+	top := page("")
+	if len(top) != 3 || top[0].Label != "RunChecks(string)" || top[1].Label != "AutoAssign(string, int)" || top[2].Label != "Dismiss()" {
+		t.Fatalf("handler rows = %+v, want RunChecks(string), AutoAssign(string, int), Dismiss()", top)
+	}
+	kids := page("row-1")
+	if len(kids) != 2 || kids[0].Key != "row-1/a0" || kids[0].Field.Type != glimcat.FieldEnum || kids[0].Value != "arg0" {
+		t.Errorf("row-1 slot 1 = %+v, want the FieldEnum source row valued arg0", kids)
+	}
+	if len(kids) != 2 || kids[1].Key != "row-1/a1/v" || kids[1].Field.Type != glimcat.FieldInt {
+		t.Errorf("row-1 slot 2 = %+v, want the FieldInt value row", kids)
+	}
+	b.Measure(render.Constraints{MaxW: 400, MaxH: 300})
+	b.Layout(render.Rect{W: 400, H: 300})
+	found := false
+	for _, id := range descendantIDs(b) {
+		if id == b.prefix+"-grid-row-0-act-remove" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no remove action cell " + b.prefix + "-grid-row-0-act-remove after layout")
+	}
+	hostKids := b.rowsHost.Children()
+	if len(hostKids) == 0 || hostKids[len(hostKids)-1].ID() != b.prefix+"-add" {
+		t.Error("the add picker is not the last child of the rows container")
+	}
 
 	b.bindings = b.bindings[1:2]
 	b.refresh()
 	check("fewer", []string{
-		"open arg-0-sel sep-1 arg-1 close rm",
-		"add",
+		"row-0",
+		"  row-0/a0",
+		"  row-0/a1/v",
 	})
+	if top := page(""); len(top) != 1 || top[0].Label != "AutoAssign(string, int)" {
+		t.Errorf("handler rows = %+v, want the single AutoAssign(string, int) row", top)
+	}
 
 	b.bindings = nil
 	b.refresh()
-	check("none", []string{"add"})
+	check("none", nil)
+	if !b.addPicker.IsVisible() {
+		t.Error("the add picker should still show with no bindings")
+	}
+}
+
+// TestSignalBinder_GridEditsWriteArgs pins the grid's write paths: a value
+// row writes its constant through without a rebuild (the editor keeps
+// focus), a source row's switch to Constant rebinds the slot and rebuilds
+// (the value row appears), and the remove action detaches the binding.
+func TestSignalBinder_GridEditsWriteArgs(t *testing.T) {
+	b := NewSignalBinder("tb-edits", TicketEnterSignal())
+	b.SetCandidates(StubHandlerCandidates())
+	b.bindings = []binderBinding{b.buildBinding(b.candidates[1])}
+	b.refresh()
+	fired := 0
+	b.OnChanged = func() { fired++ }
+
+	rowsBefore := b.rows
+	b.OnRowsEdited(inputs.PropertyEdited{Key: "row-0/a1/v", Value: 3})
+	if got := b.bindings[0].args[1].Value; got != 3 {
+		t.Errorf("int arg after the value edit = %v, want 3", got)
+	}
+	if fired != 1 {
+		t.Errorf("OnChanged fired %d times after the value edit, want 1", fired)
+	}
+	if len(b.rows) != len(rowsBefore) || (len(rowsBefore) > 0 && &b.rows[0] != &rowsBefore[0]) {
+		t.Error("the value edit rebuilt the row snapshot; it should write through without a refresh")
+	}
+
+	b.OnRowsEdited(inputs.PropertyEdited{Key: "row-0/a0", Value: binderOther})
+	if b.bindings[0].args[0].FromSignal {
+		t.Error("picking Constant should rebind slot 1 to a constant")
+	}
+	var valueRow bool
+	for _, k := range b.kids["row-0"] {
+		if k.Key == "row-0/a0/v" {
+			valueRow = true
+		}
+	}
+	if !valueRow {
+		t.Error("no row-0/a0/v value row after the slot became a constant")
+	}
+
+	b.OnRowsAction(inputs.PropertyActionEvent{Key: "row-0", Action: "remove"})
+	if got := b.BindingCount(); got != 0 {
+		t.Errorf("bindings after remove = %d, want 0", got)
+	}
 }
