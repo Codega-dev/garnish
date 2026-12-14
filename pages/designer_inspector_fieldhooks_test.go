@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/models"
+	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -66,6 +67,7 @@ func TestDesignerInspector_FieldHooksResolveBindings(t *testing.T) {
 	setFieldBindingFor(doc, "acc1", "acc1", "Title", "name")
 
 	slot := core.NewBaseWidget("slot")
+	slot.AddChild(cards.NewInspector()) // the card designer.glimmer.go declares in its slot
 	d.populateInspector(slot)
 	node := doc.FindByID("acc1")
 

@@ -44,7 +44,7 @@ func (designer *Designer) Build() {
 	explorer_slot.AddChild(file_explorer)
 	canvas_page_outer.AddChild(explorer_slot)
 	canvas_page_center := inputs.NewSplitter("canvas-page-center", inputs.SplitterVertical)
-	canvas_page_center.Ratio = 0.7
+	canvas_page_center.Ratio = 0.6
 	canvas_page_center.SetStretch(1, 1)
 	canvas_slot := core.NewBaseWidget("canvas-slot")
 	canvas_slot.SetLayout(layout.NewVerticalLayout(0))

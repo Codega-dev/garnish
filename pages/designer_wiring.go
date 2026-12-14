@@ -832,9 +832,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	d.canvasTabs.SetTabBadge(idx, dot)
 	d.canvasTabs.Select(idx)
 	d.activateCanvasTab(idx)
-	if d.canvasPlaceholder != nil {
-		d.canvasPlaceholder.SetVisible(false)
-	}
+	d.syncCanvasPlaceholder()
 	if path != "" {
 		d.statusChanged.Publish("Opened " + path)
 	}
@@ -1111,10 +1109,17 @@ func (d *Designer) removeCanvasTab(idx int) {
 	if d.canvasTabs.Stack().Count() == 0 {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
-		if d.canvasPlaceholder != nil {
-			d.canvasPlaceholder.SetVisible(true)
-		}
 	}
+	d.syncCanvasPlaceholder()
+}
+
+// syncCanvasPlaceholder shows the declared empty-canvas label exactly while
+// no canvas tab is open.
+func (d *Designer) syncCanvasPlaceholder() {
+	if d.canvasPlaceholder == nil || d.canvasTabs == nil {
+		return
+	}
+	d.canvasPlaceholder.SetVisible(d.canvasTabs.Stack().Count() == 0)
 }
 
 // refreshCanvasDirtyTab toggles the dirty Badge on tab idx. The badge

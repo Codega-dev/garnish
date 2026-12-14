@@ -51,8 +51,8 @@ type Designer struct {
 
 	registry *catalog.Registry
 
-	canvas                *widgets.Canvas // active canvas — reassigned on tab change
-	canvasTabs            *inputs.TabView
+	canvas     *widgets.Canvas // active canvas — reassigned on tab change
+	canvasTabs *inputs.TabView
 	// canvasPlaceholder is the declared empty-canvas label: visible only
 	// while no tab is open.
 	canvasPlaceholder *inputs.Label

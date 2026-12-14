@@ -36,6 +36,9 @@ func NewPalette() *Palette {
 	if t := core.FindByID(w, "palette-tree"); t != nil {
 		if tr, ok := t.(*inputs.Tree); ok {
 			w.tree = tr
+			// No rows until the host binds the source (pages' bindPalette):
+			// an empty root, so the unbound tree renders empty, not absent.
+			tr.SetRoot(&inputs.TreeNode{})
 		}
 	}
 	w.types = data.NewStrings()

@@ -18,21 +18,33 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// init registers SignalConnector in glimmer's catalog so a .glimmer.go
-// file can declare the connector with literal arguments (id, nil, nil);
-// the wiring supplies the registry and document through SetRegistry and
-// UpdateDocument. Schema, source and signals stay runtime state the host
-// sets — the entry carries no fields.
+// init registers SignalConnector so a .glimmer.go file can declare the
+// connector with literal arguments (id, nil, nil): the catalog entry lets
+// the reader resolve the constructor, and the sourcetrip registration
+// writes the call back with its two nil arguments (the generic catalog
+// emit would write the id alone, which does not compile). The wiring
+// supplies the registry and document through SetRegistry and
+// UpdateDocument; the entry carries no fields.
 func init() {
 	glimcat.Register(glimcat.Widget{
 		Name:        "SignalConnector",
-		Summary:     "Signal wiring panel for the selected widget — rows reflect the source's signals; reg and doc arrive via SetRegistry / UpdateDocument.",
+		Summary:     "Signal wiring panel for the selected widget; its registry and document arrive through SetRegistry and UpdateDocument.",
 		Category:    "",
 		Constructor: "NewSignalConnector",
 		Qualifier:   "cards",
 		ImportPath:  "example.com/garnish/cards",
 		New:         func(id string) core.Widget { return NewSignalConnector(id, nil, nil) },
-		Fields:      []glimcat.FieldSpec{},
+	})
+	sourcetrip.RegisterProjectWidget("SignalConnector", sourcetrip.ProjectWidget{
+		Qualifier: "cards",
+		Build:     func(id string) core.Widget { return NewSignalConnector(id, nil, nil) },
+		EmitGoCall: func(varName, id, targetPkg string) string {
+			call := "NewSignalConnector(" + strconv.Quote(id) + ", nil, nil)"
+			if targetPkg != "cards" {
+				call = "cards." + call
+			}
+			return varName + " := " + call
+		},
 	})
 }
 
@@ -124,6 +136,13 @@ type connectorSource struct {
 	Label string // optional human prefix for the signal heading
 }
 
+// signalConnectorMinW and signalConnectorMinH are the connector's minimum
+// size in pixels: room for a signal heading and one handler row.
+const (
+	signalConnectorMinW = 240
+	signalConnectorMinH = 200
+)
+
 // NewSignalConnector creates an empty connector. reg and doc may be
 // nil (a card declared in a glimmer file); the connector shows no rows
 // until SetRegistry and UpdateDocument supply them. The widget stretches
@@ -136,6 +155,9 @@ func NewSignalConnector(id string, reg *catalog.Registry, doc *models.Document) 
 		wireKeyByNode: map[*inputs.TreeNode]wireKey{},
 	}
 	sc.Build()
+	// The rows tree needs room for a heading and a handler row: keep the
+	// panel from being crushed below that by a shrinking slot.
+	sc.SetMinSize(signalConnectorMinW, signalConnectorMinH)
 	if t := sc.tree(); t != nil {
 		t.SubscribeRowsChanged(func(ev inputs.RowsChanged) {
 			if ev.Kind == inputs.RowsDeleted {
