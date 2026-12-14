@@ -336,9 +336,6 @@ func (p *Plugins) wireShell() {
 	// Absent while the tree is mid-redesign.
 	p.actionRail, _ = core.FindByID(p, "ButtonGroup1").(*inputs.ButtonGroup)
 	p.enabledBox, _ = core.FindByID(p, "Checkbox1").(*inputs.Checkbox)
-	if p.enabledBox != nil {
-		p.enabledBox.SetStretch(0, 0)
-	}
 
 	p.aboutMsg, _ = core.FindByID(p, "pluginAboutMsg").(*inputs.Label)
 	if p.aboutMsg == nil {
