@@ -76,11 +76,14 @@ type Inspector struct {
 	liveFor         func(nodeID string) core.Widget             // host hook: the live widget built for a node, or nil
 	gridParentFor   func(nodeID string) (*models.NodeJSON, int) // host hook: a node's parent and the parent's live grid column count
 
-	fieldsSrc      *propertyFuncSource // ip-fields ← FieldsSource: one row per surfaced data field
-	layoutSrc      *propertyFuncSource // ip-layout ← LayoutSource: the Grid / Size / Window rows
-	featuresSrc    *propertyFuncSource // ip-features ← FeaturesSource: one row per surfaced feature
-	styleSrc       *propertyFuncSource // ip-style ← StyleSource: one row per style slot
-	descendantsSrc *propertyFuncSource // ip-descendants ← DescendantsSource: one row per descendant-addressed field
+	fieldsSrc      *propertyFuncSource         // ip-fields ← FieldsSource: one row per surfaced data field
+	layoutSrc      *propertyFuncSource         // ip-layout ← LayoutSource: the Grid / Size / Window rows
+	featuresSrc    *propertyFuncSource         // ip-features ← FeaturesSource: one row per surfaced feature
+	styleSrc       *propertyFuncSource         // ip-style ← StyleSource: one row per style slot
+	descendantsSrc *propertyFuncSource         // ip-descendants ← DescendantsSource: one row per descendant-addressed field
+	synthSrc       *propertyFuncSource         // ip-synthetic ← SyntheticSource: one row per per-widget property without a struct field
+	synthRows      []inputs.PropertyRow        // the rows the host last handed SetSyntheticProps
+	synthEdit      func(inputs.PropertyEdited) // the host handler the last SetSyntheticProps installed
 
 	// onFieldBound asks the host whether the bound node's property is
 	// record-bound, returning the display text (column name or ƒ label).
@@ -273,6 +276,7 @@ func NewInspector() *Inspector {
 	w.featuresSrc = newPropertyFuncSource(w.featuresRows, w.conditionKids)
 	w.styleSrc = newPropertyFuncSource(w.styleRows, w.conditionKids)
 	w.descendantsSrc = newPropertyFuncSource(w.descendantsRows, w.conditionKids)
+	w.synthSrc = newPropertyFuncSource(func() []inputs.PropertyRow { return w.synthRows }, nil)
 	w.Build() // bindData() (once bound in the designer) pages the sources here
 	w.OverflowY = inputs.OverflowAuto
 	w.wire()

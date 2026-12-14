@@ -46,6 +46,90 @@ func (inspector *Inspector) Build() {
 	catalog.ApplyVariant(custom_fields, "Container", "Plain")
 	custom_fields.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	custom_fields.SetVisible(false)
+	ip_sec_tabhdr := inputs.NewContainer("ip-sec-tabhdr")
+	catalog.ApplyVariant(ip_sec_tabhdr, "Container", "Plain")
+	ip_sec_tabhdr.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_tabhdr.SetVisible(false)
+	ip_sec_tabhdr_empty := inputs.NewEmptyState("ip-sec-tabhdr-empty")
+	ip_sec_tabhdr_empty.SetTitle("Tab header")
+	ip_sec_tabhdr_empty.SetHint("Shown when a tab of a tab view is selected.")
+	ip_sec_tabhdr.AddChild(ip_sec_tabhdr_empty)
+	custom_fields.AddChild(ip_sec_tabhdr)
+	ip_sec_stephdr := inputs.NewContainer("ip-sec-stephdr")
+	catalog.ApplyVariant(ip_sec_stephdr, "Container", "Plain")
+	ip_sec_stephdr.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_stephdr.SetVisible(false)
+	ip_sec_stephdr_empty := inputs.NewEmptyState("ip-sec-stephdr-empty")
+	ip_sec_stephdr_empty.SetTitle("Step")
+	ip_sec_stephdr_empty.SetHint("Shown when a step of a stepper is selected.")
+	ip_sec_stephdr.AddChild(ip_sec_stephdr_empty)
+	custom_fields.AddChild(ip_sec_stephdr)
+	ip_sec_print := inputs.NewContainer("ip-sec-print")
+	catalog.ApplyVariant(ip_sec_print, "Container", "Plain")
+	ip_sec_print.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_print.SetVisible(false)
+	ip_sec_print_empty := inputs.NewEmptyState("ip-sec-print-empty")
+	ip_sec_print_empty.SetTitle("Print")
+	ip_sec_print_empty.SetHint("Shown for the selection: sheet breaks before and after it.")
+	ip_sec_print.AddChild(ip_sec_print_empty)
+	custom_fields.AddChild(ip_sec_print)
+	ip_sec_onclick := inputs.NewContainer("ip-sec-onclick")
+	catalog.ApplyVariant(ip_sec_onclick, "Container", "Plain")
+	ip_sec_onclick.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_onclick.SetVisible(false)
+	ip_sec_onclick_empty := inputs.NewEmptyState("ip-sec-onclick-empty")
+	ip_sec_onclick_empty.SetTitle("On click")
+	ip_sec_onclick_empty.SetHint("Shown for a Button: the functions its click calls.")
+	ip_sec_onclick.AddChild(ip_sec_onclick_empty)
+	custom_fields.AddChild(ip_sec_onclick)
+	ip_synthetic := inputs.NewPropertyGrid("ip-synthetic")
+	ip_synthetic.SetVisible(false)
+	custom_fields.AddChild(ip_synthetic)
+	ip_sec_content := inputs.NewContainer("ip-sec-content")
+	catalog.ApplyVariant(ip_sec_content, "Container", "Plain")
+	ip_sec_content.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_content.SetVisible(false)
+	ip_sec_content_empty := inputs.NewEmptyState("ip-sec-content-empty")
+	ip_sec_content_empty.SetTitle("Content")
+	ip_sec_content_empty.SetHint("Shown for an editor: its document content.")
+	ip_sec_content.AddChild(ip_sec_content_empty)
+	custom_fields.AddChild(ip_sec_content)
+	ip_sec_data := inputs.NewContainer("ip-sec-data")
+	catalog.ApplyVariant(ip_sec_data, "Container", "Plain")
+	ip_sec_data.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_data.SetVisible(false)
+	ip_sec_data_empty := inputs.NewEmptyState("ip-sec-data-empty")
+	ip_sec_data_empty.SetTitle("Data")
+	ip_sec_data_empty.SetHint("Shown for a data-bound widget: its data source.")
+	ip_sec_data.AddChild(ip_sec_data_empty)
+	custom_fields.AddChild(ip_sec_data)
+	ip_sec_record := inputs.NewContainer("ip-sec-record")
+	catalog.ApplyVariant(ip_sec_record, "Container", "Plain")
+	ip_sec_record.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_record.SetVisible(false)
+	ip_sec_record_empty := inputs.NewEmptyState("ip-sec-record-empty")
+	ip_sec_record_empty.SetTitle("Record")
+	ip_sec_record_empty.SetHint("Shown for a container that can bind a record row.")
+	ip_sec_record.AddChild(ip_sec_record_empty)
+	custom_fields.AddChild(ip_sec_record)
+	ip_sec_fieldbind := inputs.NewContainer("ip-sec-fieldbind")
+	catalog.ApplyVariant(ip_sec_fieldbind, "Container", "Plain")
+	ip_sec_fieldbind.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_fieldbind.SetVisible(false)
+	ip_sec_fieldbind_empty := inputs.NewEmptyState("ip-sec-fieldbind-empty")
+	ip_sec_fieldbind_empty.SetTitle("Field binding")
+	ip_sec_fieldbind_empty.SetHint("Shown for a widget inside a record scope: the field it binds.")
+	ip_sec_fieldbind.AddChild(ip_sec_fieldbind_empty)
+	custom_fields.AddChild(ip_sec_fieldbind)
+	ip_sec_special := inputs.NewContainer("ip-sec-special")
+	catalog.ApplyVariant(ip_sec_special, "Container", "Plain")
+	ip_sec_special.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ip_sec_special.SetVisible(false)
+	ip_sec_special_empty := inputs.NewEmptyState("ip-sec-special-empty")
+	ip_sec_special_empty.SetTitle("Tab rail entry")
+	ip_sec_special_empty.SetHint("Shown when a tab rail entry is selected.")
+	ip_sec_special.AddChild(ip_sec_special_empty)
+	custom_fields.AddChild(ip_sec_special)
 	inspector_body.AddChild(custom_fields)
 	ip_header_convert := inputs.NewComboBox("ip-header-convert", []string{})
 	ip_header_convert.SetVisible(false)
@@ -87,6 +171,7 @@ func (inspector *Inspector) Build() {
 	ip_descendants.SubscribeEdited(func(v inputs.PropertyEdited) { inspector.OnPropertyEdited(v) })
 	ip_descendants.SubscribeAction(func(v inputs.PropertyActionEvent) { inspector.OnPropertyAction(v) })
 	ip_descendants.SubscribeActivated(func(v inputs.PropertyActivated) { inspector.OnPropertyActivated(v) })
+	ip_synthetic.SubscribeEdited(func(v inputs.PropertyEdited) { inspector.OnSyntheticEdited(v) })
 
 	// Data
 	inspector.bindData()
@@ -124,6 +209,12 @@ var InspectorIpDescendantsDataset = models.Dataset{
 	SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "DescendantsSource"},
 }
 
+var InspectorIpSyntheticDataset = models.Dataset{
+	Name:       "ipSynthetic",
+	Target:     "ip-synthetic",
+	SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "SyntheticSource"},
+}
+
 // bindData wires this page's datasets to their widgets — generated from
 // the Configure data wizard; re-generated on every save.
 func (inspector *Inspector) bindData() {
@@ -132,6 +223,7 @@ func (inspector *Inspector) bindData() {
 	ip_features, _ := core.FindByID(inspector, "ip-features").(*inputs.PropertyGrid)
 	ip_style, _ := core.FindByID(inspector, "ip-style").(*inputs.PropertyGrid)
 	ip_descendants, _ := core.FindByID(inspector, "ip-descendants").(*inputs.PropertyGrid)
+	ip_synthetic, _ := core.FindByID(inspector, "ip-synthetic").(*inputs.PropertyGrid)
 
 	// ip-fields ← InspectorIpFieldsDataset
 	ip_fields.SetSource(inspector.FieldsSource())
@@ -147,4 +239,7 @@ func (inspector *Inspector) bindData() {
 
 	// ip-descendants ← InspectorIpDescendantsDataset
 	ip_descendants.SetSource(inspector.DescendantsSource())
+
+	// ip-synthetic ← InspectorIpSyntheticDataset
+	ip_synthetic.SetSource(inspector.SyntheticSource())
 }
