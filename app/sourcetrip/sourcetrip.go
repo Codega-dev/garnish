@@ -943,6 +943,8 @@ func applyTreeColumns(tt *inputs.Tree, props map[string]interface{}) {
 		}
 		if s, ok := m["Align"].(string); ok {
 			switch s {
+			case "Left", "ColumnAlignLeft":
+				c.Align = inputs.ColumnAlignLeft
 			case "Center", "ColumnAlignCenter":
 				c.Align = inputs.ColumnAlignCenter
 			case "Right", "ColumnAlignRight":
@@ -6166,10 +6168,12 @@ func decodeTextPartsLit(e ast.Expr) ([]interface{}, bool) {
 
 // columnFilterKindNames and columnAlignNames are the TreeColumn enum members a
 // column literal may spell, by the bare name the props store ("Text" for
-// inputs.FilterKindText). Auto / Left are the zero values and stay implicit.
+// inputs.FilterKindText). Auto is the zero value and stays implicit: the
+// emitter omits it and a hand-written inputs.ColumnAlignAuto normalises to
+// omitted, the way FilterKindAuto does.
 var (
 	columnFilterKindNames = []string{"Auto", "Text", "Number", "Enum", "Date", "Flag"}
-	columnAlignNames      = []string{"Left", "Center", "Right"}
+	columnAlignNames      = []string{"Auto", "Left", "Center", "Right"}
 	columnAggregateNames  = []string{"None", "Sum", "Count", "Average", "Min", "Max"}
 	// columnValueStyleNames are the inputs.ValueStyle members by bare name, in
 	// value order ("Icon" is the zero value and stays implicit in a literal).

@@ -145,7 +145,19 @@ func (b Binder) BindPage(page *Page) []Gap {
 type boundColumn struct {
 	spec     string
 	gql      string
+	// base is the DSL base type the column carries ("int", "decimal",
+	// "text", …); the applied schema wins over the generated mapping when
+	// both are present.
+	base     string
 	sortable bool
+}
+
+// numericBase reports whether a DSL base type carries numbers, so a bound
+// column gets ValueKind "number" and the table right-aligns it by default.
+// The spellings are the DSL's own: "int" and "decimal" (the same strings
+// dslBaseToGoType and typeBadge switch on).
+func numericBase(base string) bool {
+	return base == "int" || base == "decimal"
 }
 
 // resolveColumns walks a bindable's fields to GraphQL names, dropping the ones
@@ -179,7 +191,7 @@ func (b Binder) resolveColumns(bind Bindable, where string) (TableMapping, []bou
 			})
 			continue
 		}
-		col := boundColumn{spec: specField, gql: FieldGQLName(cm.Name)}
+		col := boundColumn{spec: specField, gql: FieldGQLName(cm.Name), base: cm.Type}
 		if hasLive {
 			lf, ok := live.field(cm.Name)
 			if !ok {
@@ -198,6 +210,7 @@ func (b Binder) resolveColumns(bind Bindable, where string) (TableMapping, []bou
 				continue
 			}
 			col.sortable = lf.Sortable
+			col.base = lf.Type
 		}
 		cols = append(cols, col)
 	}
@@ -227,11 +240,15 @@ func (b Binder) bindRows(page *Page, bind Bindable) []Gap {
 	widgetCols := make([]any, 0, len(cols))
 	dsCols := make([]models.ColumnBinding, 0, len(cols))
 	for _, c := range cols {
-		widgetCols = append(widgetCols, map[string]any{
+		col := map[string]any{
 			"Title":     humanize(c.spec),
 			"Resizable": true,
 			"Sortable":  true,
-		})
+		}
+		if numericBase(c.base) {
+			col["ValueKind"] = "number"
+		}
+		widgetCols = append(widgetCols, col)
 		dsCols = append(dsCols, models.ColumnBinding{Field: c.gql})
 	}
 	node.Props["Columns"] = widgetCols
