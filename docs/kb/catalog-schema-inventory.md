@@ -99,6 +99,131 @@ from `inputs.Tree`; declaring them once on Tree and reusing the specs in files i
 
 Style (35), base (9) and the 10 schema-only types are separate decisions, not in G1–G7.
 
+## Catalog Set forms
+
+The gap above is about *which* fields the catalog lists. A second precondition is about *how*
+it lists them: the generator can only read the catalog if every FieldSpec's `Set` closure says,
+in source, which exported setter or field it writes. glimmer's `catalog/catalogscan` package
+reads the `catalog.Register` calls statically (go/packages + go/parser, never running glimmer)
+and classifies each Field's `Set` as `SetMethod`, `SetField` or `SetUnrecognized`; an
+unrecognized one always carries a `Reason`. The `catalog-set-form` rule
+(`TestCatalogSetFormConformance` in glimmer's `catalog_setform_conformance_test.go`) fails on
+every `SetUnrecognized` field not listed in the shrink-only `catalogSetFormBacklog`, keyed
+`<Widget>.<List>.<Name>` with catalogscan's reason as the value;
+`TestCatalogSetFormBacklogIsLive` fails on any entry that is no longer unrecognized.
+
+Source of every number in this section: `catalogSetFormBacklog` on the Plan 1009 glimmer branch
+(1009.2 landed), cross-checked with a throwaway program calling `catalogscan.Load(glimmer,
+"./...")` and listing every `SetUnrecognized` field with its `Widget.Package`. The live scan and
+the backlog agree key for key and reason for reason.
+
+**260** backlog entries; **260** `SetUnrecognized` fields in the live scan.
+
+### Unrecognized Sets per glimmer package
+
+The package is catalogscan's `Widget.Package` (the registering package), which for every widget
+that also has gap rows is the same package the gap table gives.
+
+| Package | several statements | if not a type-assertion guard | helper-built FieldSpec | non-literal FieldSpec (no helper) | list not statically resolvable | unexported target | conversion | other | total |
+|---|---|---|---|---|---|---|---|---|---|
+| charts | 0 | 19 | 21 | 0 | 0 | 0 | 0 | 0 | 40 |
+| core | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| datetime | 9 | 0 | 1 | 0 | 9 | 0 | 0 | 0 | 19 |
+| dialogs | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| dock | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| editors | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
+| editors/golang | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
+| files | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| graphs | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
+| inputs | 125 | 1 | 0 | 33 | 10 | 1 | 0 | 12 | 182 |
+| uml | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| **total** | **153** | **20** | **22** | **33** | **19** | **1** | **0** | **12** | **260** |
+
+Per widget: charts — Chart 40. datetime — Calendar 3, DigitalClock 3, DateField 2,
+DateRangePicker 2, DateTimeField 2, MultiSectionDigitalClock 2, TimeField 2, AnalogClock 1,
+DateTimeRangePicker 1, TimeRangePicker 1. dialogs — Dialog 3. editors — Editor 4.
+editors/golang — GoEditor 4. files — FileExplorer 2. graphs — Graph 4. inputs — TextInput 17,
+NumberInput 15, Tree 14, ComboBox 12, Notice 11, GanttBar 10, SelectableList 9, ButtonGroup 7,
+Chip 7, TabView 7, Card 5, Container 5, Slider 5, Accordion 4, Avatar 4, Label 4, Timeline 4,
+Badge 3, NotificationList 3, Skeleton 3, BadgeOverlay 2, Chat 2, ChipInput 2, ColorField 2,
+Drawer 2, DrawOverlay 2, EmptyState 2, Link 2, ProgressBar 2, Separator 2, SpaceField 2,
+Toolbar 2, ToolTip 2, Backdrop 1, Button 1, Discussion 1, FontPicker 1, Kanban 1, RuleEditor 1,
+Splitter 1. uml — Diagram 2.
+
+### Unrecognized Sets per reason class
+
+| Reason class | catalogscan reason(s) | Entries |
+|---|---|---|
+| several statements | `several statements` | 153 |
+| if is not a type-assertion guard | `unrecognized statement shape: if is not a type-assertion guard` (Chart 19, FontPicker 1) | 20 |
+| helper-built FieldSpec | `non-literal FieldSpec: built by helper boolField` 11, `spacingField` 7, `enumField` 2, `variantField` 1 (all Chart), `dateRangeModeFeature` 1 (DateRangePicker) | 22 |
+| non-literal FieldSpec, no helper call | `non-literal FieldSpec` (ComboBox 11, NumberInput 11, TextInput 11) | 33 |
+| list not statically resolvable | `list not statically resolvable` | 19 |
+| unexported target | `unexported target setDensityName` (RuleEditor.Fields.Density) | 1 |
+| conversion | `conversion or computation on v` | 0 |
+| other | `Set is not a function literal` 4 (Timeline Empty*), `unrecognized statement shape: method call does not take one argument` 4 (EmptyState ActionText/ActionIcon, NumberInput Min/Max), `receiver is not w asserted to a type` 3 (Chip.Fields.Label, ComboBox.Fields.Placeholder, TabView.Features.NonLinear), `unrecognized statement shape` 1 (NotificationList.Features.Open) | 12 |
+| **total** | | **260** |
+
+### Reconciliation with the backlog
+
+The per-package totals above sum to **260**, the number of keys in `catalogSetFormBacklog`;
+there is no difference to account for. Entries that do not read as one field each, and packages
+that do not line up with the gap tables, are named here:
+
+- **Positional keys (21).** When catalogscan cannot name a FieldSpec it keys it by position,
+  `<file>:<line>`. One is a helper-built FieldSpec whose helper takes no literal name:
+  `Chart.Features.catalog_register.go:178` (`variantField`). One is a helper-built feature:
+  `DateRangePicker.Features.catalog_register.go:236` (`dateRangeModeFeature`). The other 19 are
+  whole lists catalogscan cannot resolve (`list not statically resolvable`), each counted as
+  **one** entry however many FieldSpecs the list holds at run time, so they understate the field
+  count: `ChipInput.Fields.chipinput_catalog.go:43`, `ChipInput.Features.chipinput_catalog.go:56`,
+  `ColorField.Fields.colorfield_catalog.go:28`, `ColorField.Features.colorfield_catalog.go:29`,
+  `DateField|DateTimeField|TimeField.Fields.catalog_register.go:313`,
+  `DateField|DateTimeField|TimeField.Features.catalog_register.go:314`,
+  `DateRangePicker|DateTimeRangePicker|TimeRangePicker.Features.catalog_register.go:347`,
+  `Discussion.Fields.discussion_catalog.go:65`, `Kanban.Fields.kanban_catalog.go:28`,
+  `NotificationList.Fields.notificationlist_catalog.go:209`,
+  `SpaceField.Fields.spacefield_catalog.go:39`, `SpaceField.Features.spacefield_catalog.go:40`,
+  `Tree.Fields.lists_catalog_register.go:235`. The datetime field and range-picker keys are one
+  shared source list each, keyed once per widget that registers it (3 widgets × 3 lists = 9).
+- **Packages with set-form entries but no row in the gap package table:** `editors` (Editor 4)
+  and `editors/golang` (GoEditor 4). `editors` is curated-only in the schema (see the summary)
+  and `GoEditor` has no gap rows, so neither appears above that table.
+- **Packages in the gap package table with no set-form entries:** `core` (BaseWidget) and `dock`.
+- **Widgets with set-form entries but no gap rows at all (38 entries):** Avatar 4, Backdrop 1,
+  Badge 3, ChipInput 2, Drawer 2, EmptyState 2, Notice 11, Skeleton 3, Toolbar 2 (inputs), Editor
+  4, GoEditor 4.
+- **Widgets with gap rows but no catalog-it row (29 entries):** Chat 2, Discussion 1,
+  DrawOverlay 2, GanttBar 10, Kanban 1, TabView 7, Timeline 4 (inputs), Diagram 2 (uml).
+
+### Set-form entries on the catalog-it split
+
+Every widget in a G-row that has set-form entries — the glimmer plan that declares its missing
+specs should also convert these closures, since it is editing the same registration:
+
+| Plan | Widgets with set-form entries | Entries |
+|---|---|---|
+| G1 | Chip 7, Label 4, Link 2, Button 1 | 14 |
+| G2 | ComboBox 12, SelectableList 9, ButtonGroup 7, FontPicker 1 | 29 |
+| G3 | Tree 14, FileExplorer 2 | 16 |
+| G4 | Dialog 3 | 3 |
+| G5 | Calendar 3, DigitalClock 3, DateField 2, DateRangePicker 2, DateTimeField 2, MultiSectionDigitalClock 2, TimeField 2, AnalogClock 1, DateTimeRangePicker 1, TimeRangePicker 1 | 19 |
+| G6 | TextInput 17, NumberInput 15, Card 5, Container 5, Slider 5, Accordion 4, NotificationList 3, BadgeOverlay 2, ColorField 2, ProgressBar 2, Separator 2, SpaceField 2, ToolTip 2, RuleEditor 1, Splitter 1 | 68 |
+| G7 | Chart 40, Graph 4 | 44 |
+| outside G1–G7 | the 67 entries of the last two reconciliation bullets | 67 |
+| **total** | | **260** |
+
+### Effect on the later stages
+
+Generator-readable Set forms are a prerequisite for the generator reading the catalog: until a
+widget's backlog entries are gone, `cmd/genwidgetschema` cannot derive that widget's saved
+fields and their access (`X()/SetX()`, `field X`) from catalogscan and must keep its own
+reflection for it. Clearing the gap (G1–G7) without clearing the set forms leaves fields the
+catalog lists but the generator cannot read; so each G plan carries its widgets' set-form
+entries (table above), and the 67 entries outside G1–G7 need their own glimmer plan (or plans,
+by package: inputs 57, editors 4, editors/golang 4, uml 2) before the generator switches over. The 19 unresolvable lists and the 22 helper-built specs are the structural ones:
+converting them means restructuring how the widget builds its lists, not rewriting one closure.
+
 ## `skipConfigFields` and `curatedFields`
 
 Every entry in `cmd/genwidgetschema/main.go`, and what it becomes in the end state.
