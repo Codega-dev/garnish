@@ -2,6 +2,8 @@ package cards
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"example.com/garnish/app/server/pluginadmin"
 	"github.com/ricochet2200/glimmer/catalog"
@@ -43,13 +45,8 @@ type PluginConfig struct {
 	editable bool
 	live     bool
 
-	// rows is the stamped rows-host source: one item per schema field,
-	// in schema order. Structural edits never happen mid-schema — every
-	// SetSchema/SetEditable/MarkSaved reseeds it wholesale (a Reload, so
-	// editors rebuild around the new snapshot, exactly like the old
-	// ClearChildren rebuild).
-	rows   *data.Strings
-	rowSeq int
+	src  *inputs.PropertySliceSource
+	grid *inputs.PropertyGrid
 
 	onSave func(map[string]any)
 
@@ -57,7 +54,6 @@ type PluginConfig struct {
 	// toggled per schema. The form never owns row composition.
 	empty   *inputs.Label
 	offline *inputs.Label
-	host    *inputs.Container
 	status  *inputs.Label
 	actions *inputs.Container
 	saveBtn *inputs.Button
@@ -66,9 +62,9 @@ type PluginConfig struct {
 // NewPluginConfig builds an empty config form. Call SetSchema before it
 // shows anything; SetOnSave before the save button can commit.
 //
-// The chrome (empty hint, offline banner, rows host, status, save) is
-// declared in pluginconfig.glimmer.go Build(); rebuild only binds the
-// rows host through SetSource and toggles chrome visibility.
+// The chrome (empty hint, offline banner, grid, status, save) is
+// declared in pluginconfig.glimmer.go Build(); rebuild only reloads the
+// grid source and toggles chrome visibility.
 func NewPluginConfig(id string) *PluginConfig {
 	c := &PluginConfig{
 		Container: inputs.NewContainer(id),
@@ -87,10 +83,14 @@ func NewPluginConfig(id string) *PluginConfig {
 	catalog.ApplyVariant(c.Container, "Container", "Plain")
 	c.empty, _ = core.FindByID(c, c.ID()+"-empty").(*inputs.Label)
 	c.offline, _ = core.FindByID(c, c.ID()+"-offline").(*inputs.Label)
-	c.host, _ = core.FindByID(c, c.ID()+"-rows").(*inputs.Container)
+	c.grid, _ = core.FindByID(c, c.ID()+"-grid").(*inputs.PropertyGrid)
 	c.status, _ = core.FindByID(c, c.ID()+"-status").(*inputs.Label)
 	c.actions, _ = core.FindByID(c, c.ID()+"-actions").(*inputs.Container)
 	c.saveBtn, _ = core.FindByID(c, c.ID()+"-save").(*inputs.Button)
+	c.src = inputs.NewPropertySliceSource()
+	if c.grid != nil {
+		c.grid.SetSource(c.src)
+	}
 	if c.saveBtn != nil {
 		c.saveBtn.SubscribeClicked(func() {
 			if c.onSave == nil {
@@ -183,15 +183,18 @@ func (c *PluginConfig) MarkSaved(res pluginadmin.PluginConfigResult) {
 }
 
 func (c *PluginConfig) rebuild() {
-	names := make([]string, 0, len(c.fields))
-	for _, f := range c.fields {
-		names = append(names, f.Name)
+	if c.src != nil {
+		c.src.SetRows(c.propertyRows())
 	}
-	c.rows = data.NewStrings(names...)
-	c.host.SetSource(data.NewStringsRows(c.rows), c.rowItem)
-	c.empty.SetVisible(len(c.fields) == 0)
-	c.offline.SetVisible(len(c.fields) > 0 && !c.live)
-	c.host.SetVisible(len(c.fields) > 0)
+	if c.empty != nil {
+		c.empty.SetVisible(len(c.fields) == 0)
+	}
+	if c.offline != nil {
+		c.offline.SetVisible(len(c.fields) > 0 && !c.live)
+	}
+	if c.grid != nil {
+		c.grid.SetVisible(len(c.fields) > 0)
+	}
 	// No dead controls: an offline (or otherwise read-only) form hides
 	// its save instead of offering one that cannot commit. The whole
 	// actions row hides, not just the button: a visible but empty row
@@ -199,71 +202,159 @@ func (c *PluginConfig) rebuild() {
 	if c.actions != nil {
 		c.actions.SetVisible(c.editable)
 	}
-	c.saveBtn.SetVisible(c.editable)
-}
-
-// rowItem is the rows-host item template: one stamped row shell per
-// schema field, bound on arrival (schemas reseed wholesale, so the
-// updater runs once per instance around the current snapshot).
-func (c *PluginConfig) rowItem() (core.Widget, func(data.Row)) {
-	c.rowSeq++
-	box := NewPluginFieldRow(fmt.Sprintf("%s-field-%d", c.Container.ID(), c.rowSeq))
-	done := false
-	update := func(r data.Row) {
-		if done {
-			return
-		}
-		done = true
-		f, ok := c.fieldByName(r.Label)
-		if !ok {
-			return
-		}
-		title, cell, doc := c.rowWidgets(f)
-		BindPluginFieldRow(box, title, cell, doc)
+	if c.saveBtn != nil {
+		c.saveBtn.SetVisible(c.editable)
 	}
-	return box, update
 }
 
-// fieldByName resolves the schema field behind a stamped row (rows are
-// keyed by field name, in schema order).
-func (c *PluginConfig) fieldByName(name string) (pluginadmin.PluginConfigField, bool) {
+func (c *PluginConfig) propertyRows() []inputs.PropertyRow {
+	rows := make([]inputs.PropertyRow, 0, len(c.fields))
 	for _, f := range c.fields {
-		if f.Name == name {
-			return f, true
+		rows = append(rows, c.propertyRow(f))
+	}
+	return rows
+}
+
+func (c *PluginConfig) propertyRow(f pluginadmin.PluginConfigField) inputs.PropertyRow {
+	row := inputs.PropertyRow{
+		Key:      data.Key(f.Name),
+		Label:    c.fieldTitleText(f),
+		Field:    c.fieldSpec(f),
+		ReadOnly: !c.editable,
+	}
+	kind, ok := pluginScalarKind(f.Type)
+	if !ok {
+		row.Kind = inputs.PropertyNote
+		row.Note = fmt.Sprintf("%v", c.current(f.Name))
+		return row
+	}
+	if kind == ScalarSecret {
+		row.Secret = true
+		row.Value = ""
+		if c.editable {
+			row.Note = "(unset)"
+			if c.secretSet(f.Name) {
+				row.Note = "configured — blank keeps current"
+			}
+		} else {
+			row.Kind = inputs.PropertyNote
+			row.Note = c.readOnlyText(f)
+		}
+		return row
+	}
+	row.Value = c.fieldValue(f, kind)
+	return row
+}
+
+func (c *PluginConfig) fieldSpec(f pluginadmin.PluginConfigField) catalog.FieldSpec {
+	spec := catalog.FieldSpec{
+		Name:  f.Name,
+		Label: f.Label,
+		Doc:   helperText(f),
+	}
+	kind, ok := pluginScalarKind(f.Type)
+	if !ok {
+		spec.Type = catalog.FieldString
+		return spec
+	}
+	switch kind {
+	case ScalarBool:
+		spec.Type = catalog.FieldBool
+	case ScalarInt:
+		spec.Type = catalog.FieldInt
+	case ScalarFloat:
+		spec.Type = catalog.FieldFloat
+	case ScalarEnum:
+		spec.Type = catalog.FieldEnum
+		for _, s := range f.Options {
+			spec.Options = append(spec.Options, catalog.FieldOption{Value: s, Label: s})
+		}
+	default:
+		spec.Type = catalog.FieldString
+		if f.Format == "csv" {
+			spec.Default = []string{}
+		} else {
+			spec.Default = f.Default
 		}
 	}
-	return pluginadmin.PluginConfigField{}, false
+	return spec
 }
 
-// rowWidgets builds one field's widgets: the title caption, the value
-// cell, and the doc caption — each nil when the field needs none.
-// Native inputs (string/int/float/secret/enum) carry their own label,
-// helper, and asterisk, so editable rows need no caption rows.
-// Everything else keeps them: read-only labels have no such slots; csv
-// lists are composite blocks that need naming; bool boxes name
-// themselves but have no helper slot, so they keep the doc row only;
-// unknown kinds fall back to bare values.
-func (c *PluginConfig) rowWidgets(f pluginadmin.PluginConfigField) (title, cell, doc core.Widget) {
-	// Native inputs (string/int/float/secret/enum) carry their own
-	// label, helper, and asterisk, so editable rows need no caption
-	// rows. Everything else keeps them: read-only labels have no
-	// such slots; csv lists are composite blocks that need naming;
-	// bool boxes name themselves but have no helper slot, so they
-	// keep the doc row only; unknown kinds fall back to bare values.
-	kind, ok := pluginScalarKind(f.Type)
-	if !c.editable || !ok || f.Format == "csv" {
-		title = c.fieldTitle(f)
+func (c *PluginConfig) fieldValue(f pluginadmin.PluginConfigField, kind ScalarKind) any {
+	cur := c.current(f.Name)
+	if v, touched := c.pending[f.Name]; touched {
+		cur = v
 	}
-	cell = c.fieldCell(f)
-	if f.Doc != "" && (!c.editable || !ok || kind == ScalarBool || f.Format == "csv") {
-		blurb := inputs.NewLabel(c.Container.ID()+"-doc-"+f.Name, f.Doc)
-		blurb.Typography = theme.UITextStyleCaption
-		doc = blurb
+	if f.Format == "csv" {
+		text, _ := cur.(string)
+		if cur != nil && text == "" {
+			text = fmt.Sprintf("%v", cur)
+		}
+		return splitList(text)
 	}
-	return title, cell, doc
+	switch kind {
+	case ScalarBool:
+		v, _ := cur.(bool)
+		return v
+	case ScalarInt:
+		switch v := cur.(type) {
+		case int:
+			return v
+		case int64:
+			return int(v)
+		case float64:
+			return int(v)
+		default:
+			i, _ := strconv.Atoi(strings.TrimSpace(numberText(cur)))
+			return i
+		}
+	case ScalarFloat:
+		switch v := cur.(type) {
+		case float64:
+			return v
+		case float32:
+			return float64(v)
+		case int:
+			return float64(v)
+		case int64:
+			return float64(v)
+		default:
+			fv, _ := strconv.ParseFloat(strings.TrimSpace(numberText(cur)), 64)
+			return fv
+		}
+	case ScalarEnum:
+		if cur == nil {
+			return ""
+		}
+		s, _ := cur.(string)
+		if cur != nil && s == "" {
+			s = fmt.Sprintf("%v", cur)
+		}
+		return s
+	default:
+		if cur == nil {
+			return ""
+		}
+		s, _ := cur.(string)
+		if cur != nil && s == "" {
+			s = fmt.Sprintf("%v", cur)
+		}
+		return s
+	}
 }
 
-func (c *PluginConfig) fieldTitle(f pluginadmin.PluginConfigField) core.Widget {
+func (c *PluginConfig) secretSet(name string) bool {
+	if c.secretsSet[name] {
+		return true
+	}
+	if v, touched := c.pending[name]; touched {
+		s, _ := v.(string)
+		return s != ""
+	}
+	return false
+}
+
+func (c *PluginConfig) fieldTitleText(f pluginadmin.PluginConfigField) string {
 	title := f.Label
 	if title == "" {
 		title = f.Name
@@ -274,49 +365,17 @@ func (c *PluginConfig) fieldTitle(f pluginadmin.PluginConfigField) core.Widget {
 	if f.RestartRequired {
 		title += " (restart to apply)"
 	}
-	l := inputs.NewLabel(c.Container.ID()+"-title-"+f.Name, title)
-	l.Typography = theme.UITextStyleCaption
-	return l
+	return title
 }
 
-// fieldCell builds one field's value widget: an editor when editable,
-// else a read-only rendering. Secrets never seed an editor. A csv-format
-// string renders as an inline item list committing the joined string.
-func (c *PluginConfig) fieldCell(f pluginadmin.PluginConfigField) core.Widget {
-	id := c.Container.ID() + "-val-" + f.Name
-	if !c.editable {
-		return valueLabel(id, c.readOnlyText(f))
+// onFieldEdited records an edit in pending; the grid never reloads on an
+// edit, so the editor under the caret keeps focus.
+func (c *PluginConfig) onFieldEdited(e inputs.PropertyEdited) {
+	if list, ok := e.Value.([]string); ok {
+		c.pending[e.Field] = strings.Join(list, ",")
+		return
 	}
-	if f.Format == "csv" {
-		return c.listCell(f)
-	}
-	kind, ok := pluginScalarKind(f.Type)
-	if !ok {
-		return valueLabel(id, fmt.Sprintf("%v", c.current(f.Name)))
-	}
-	if kind == ScalarSecret {
-		set := c.secretsSet[f.Name]
-		if v, touched := c.pending[f.Name]; touched {
-			if s, _ := v.(string); s != "" {
-				set = true
-			}
-		}
-		return scalarEditor(id, ScalarField{
-			Name: f.Name, Label: f.Label, Kind: ScalarSecret,
-			Placeholder: "secret", Hint: helperText(f), Required: f.Required, SecretSet: set,
-		}, "", 0, func(v any) { c.pending[f.Name] = v })
-	}
-	cur := c.current(f.Name)
-	if v, touched := c.pending[f.Name]; touched {
-		cur = v
-	}
-	// The input carries its own label, helper, asterisk, and ghost text:
-	// the schema default where one exists, else the field doc. The
-	// restart marker rides the helper (editable inputs render no title
-	// row); read-only rows keep the title/value/hint captions instead.
-	sf := ScalarField{Name: f.Name, Label: f.Label, Kind: kind, Options: f.Options,
-		Placeholder: defaultText(f), Hint: helperText(f), Required: f.Required}
-	return scalarEditor(id, sf, cur, 0, func(v any) { c.pending[f.Name] = v })
+	c.pending[e.Field] = e.Value
 }
 
 // helperText composes the persistent hint: the field doc, with the
@@ -332,32 +391,6 @@ func helperText(f pluginadmin.PluginConfigField) string {
 		return f.Doc + " (restart to apply)"
 	}
 	return f.Doc
-}
-
-// defaultText renders a schema default as input ghost text: "" when the
-// field declares none, so the hint (doc) applies instead.
-func defaultText(f pluginadmin.PluginConfigField) string {
-	if f.Default == nil {
-		return ""
-	}
-	return fmt.Sprintf("%v", f.Default)
-}
-
-// listCell builds the inline item editor for a csv-format string,
-// seeding rows from the current value and reporting the joined string.
-// Unknown or binary current values seed no rows (an empty list), never
-// an error — the form must render whatever the plugin announces.
-func (c *PluginConfig) listCell(f pluginadmin.PluginConfigField) core.Widget {
-	id := c.Container.ID() + "-val-" + f.Name
-	cur := c.current(f.Name)
-	if v, touched := c.pending[f.Name]; touched {
-		cur = v
-	}
-	text, _ := cur.(string)
-	if cur != nil && text == "" {
-		text = fmt.Sprintf("%v", cur)
-	}
-	return listEditor(id, splitList(text), func(joined string) { c.pending[f.Name] = joined })
 }
 
 // current returns the live-or-cached value for name, falling back to the

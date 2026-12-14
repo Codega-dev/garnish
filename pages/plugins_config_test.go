@@ -52,7 +52,7 @@ func TestApplyRosterRow_PinsRowContent(t *testing.T) {
 	if p.selected != "ears" {
 		t.Fatalf("selected = %q, want the first delivery auto-selected", p.selected)
 	}
-	if _, ok := core.FindByID(p.detForm, p.detForm.ID()+"-val-EARS_MODEL_DIR").(*inputs.Label); !ok {
+	if _, ok := core.FindByID(p.detForm, p.detForm.ID()+"-grid-EARS_MODEL_DIR-val").(*inputs.Label); !ok {
 		t.Error("cached form should render read-only values")
 	}
 	if !p.cfgTabPresent {
