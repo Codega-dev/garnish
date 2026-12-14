@@ -567,24 +567,16 @@ func (v *Variants) fireChange() {
 // rowFuncSource is a synchronous, reloadable inputs.DataSource (a
 // data.PagedSource[data.Row] plus Columns()) backed by a rows func. Reload()
 // broadcasts a ChangeReload so a bound container/tree re-pages — the seam the
-// variant editor uses to refresh on selection change. It serves one hierarchy
-// level per Page call (flat when kids is nil): parents advertise HasKids and
-// the Tree pages each parent's children on expand.
+// variant editor uses to refresh on selection change. It is flat: a
+// non-root parent pages no rows.
 type rowFuncSource struct {
 	changes core.Publisher[data.Change[data.Row]]
 	cols    []inputs.TreeColumn
 	rows    func() []data.Row
-	kids    func(parent data.Key) []data.Row
 }
 
 func newRowFuncSource(cols []inputs.TreeColumn, rows func() []data.Row) *rowFuncSource {
 	return &rowFuncSource{cols: cols, rows: rows}
-}
-
-// newHierRowFuncSource adds a children func: Page(parent) serves
-// kids(parent) for non-root parents, so a bound Tree renders nesting.
-func newHierRowFuncSource(cols []inputs.TreeColumn, rows func() []data.Row, kids func(parent data.Key) []data.Row) *rowFuncSource {
-	return &rowFuncSource{cols: cols, rows: rows, kids: kids}
 }
 
 // Columns advertises the row layout to a Tree; a Container ignores it.
@@ -595,10 +587,7 @@ func (s *rowFuncSource) Changes() *core.Publisher[data.Change[data.Row]] { retur
 func (s *rowFuncSource) Page(parent data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
 	all := s.rows()
 	if parent != "" {
-		all = nil
-		if s.kids != nil {
-			all = s.kids(parent)
-		}
+		all = nil // flat: no row has children
 	}
 	if offset < 0 {
 		offset = 0

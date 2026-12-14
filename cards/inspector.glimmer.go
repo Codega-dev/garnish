@@ -57,21 +57,36 @@ func (inspector *Inspector) Build() {
 	ed_fld_Variant := inputs.NewComboBox("ed_fld_Variant", []string{})
 	ed_fld_Variant.SetLabel("Variant")
 	inspector_body.AddChild(ed_fld_Variant)
-	Tree1 := inputs.NewTree("Tree1")
-	Tree1.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Field", Field: "Field"}, inputs.TreeColumn{Title: "Value", Field: "Value"}})
-	inspector_body.AddChild(Tree1)
-	Tree8 := inputs.NewTree("Tree8")
-	Tree8.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Feature", Field: "Field"}, inputs.TreeColumn{Title: "Value", Field: "Value"}})
-	inspector_body.AddChild(Tree8)
-	Tree7 := inputs.NewTree("Tree7")
-	Tree7.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Style", Field: "Field"}, inputs.TreeColumn{Title: "Value", Field: "Value"}})
-	inspector_body.AddChild(Tree7)
-	Tree9 := inputs.NewTree("Tree9")
-	Tree9.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Descendant", Field: "Descendant"}, inputs.TreeColumn{Title: "Value", Field: "Value"}})
-	inspector_body.AddChild(Tree9)
+	ip_fields := inputs.NewPropertyGrid("ip-fields")
+	inspector_body.AddChild(ip_fields)
+	ip_layout := inputs.NewPropertyGrid("ip-layout")
+	inspector_body.AddChild(ip_layout)
+	ip_features := inputs.NewPropertyGrid("ip-features")
+	inspector_body.AddChild(ip_features)
+	ip_style := inputs.NewPropertyGrid("ip-style")
+	inspector_body.AddChild(ip_style)
+	ip_descendants := inputs.NewPropertyGrid("ip-descendants")
+	inspector_body.AddChild(ip_descendants)
 	Spacer1 := inputs.NewSpacer("Spacer1")
 	inspector_body.AddChild(Spacer1)
 	inspector.AddChild(inspector_body)
+
+	// Wires
+	ip_fields.SubscribeEdited(func(v inputs.PropertyEdited) { inspector.OnPropertyEdited(v) })
+	ip_fields.SubscribeAction(func(v inputs.PropertyActionEvent) { inspector.OnPropertyAction(v) })
+	ip_fields.SubscribeActivated(func(v inputs.PropertyActivated) { inspector.OnPropertyActivated(v) })
+	ip_layout.SubscribeEdited(func(v inputs.PropertyEdited) { inspector.OnPropertyEdited(v) })
+	ip_layout.SubscribeAction(func(v inputs.PropertyActionEvent) { inspector.OnPropertyAction(v) })
+	ip_layout.SubscribeActivated(func(v inputs.PropertyActivated) { inspector.OnPropertyActivated(v) })
+	ip_features.SubscribeEdited(func(v inputs.PropertyEdited) { inspector.OnPropertyEdited(v) })
+	ip_features.SubscribeAction(func(v inputs.PropertyActionEvent) { inspector.OnPropertyAction(v) })
+	ip_features.SubscribeActivated(func(v inputs.PropertyActivated) { inspector.OnPropertyActivated(v) })
+	ip_style.SubscribeEdited(func(v inputs.PropertyEdited) { inspector.OnPropertyEdited(v) })
+	ip_style.SubscribeAction(func(v inputs.PropertyActionEvent) { inspector.OnPropertyAction(v) })
+	ip_style.SubscribeActivated(func(v inputs.PropertyActivated) { inspector.OnPropertyActivated(v) })
+	ip_descendants.SubscribeEdited(func(v inputs.PropertyEdited) { inspector.OnPropertyEdited(v) })
+	ip_descendants.SubscribeAction(func(v inputs.PropertyActionEvent) { inspector.OnPropertyAction(v) })
+	ip_descendants.SubscribeActivated(func(v inputs.PropertyActivated) { inspector.OnPropertyActivated(v) })
 
 	// Data
 	inspector.bindData()
@@ -79,47 +94,57 @@ func (inspector *Inspector) Build() {
 
 // Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a
 // widget (its Target) to a query; the binding runtime reads these to wire it.
-var InspectorTree1Dataset = models.Dataset{
-	Name:       "tree1",
-	Target:     "Tree1",
+var InspectorIpFieldsDataset = models.Dataset{
+	Name:       "ipFields",
+	Target:     "ip-fields",
 	SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "FieldsSource"},
 }
 
-var InspectorTree7Dataset = models.Dataset{
-	Name:       "tree7",
-	Target:     "Tree7",
-	SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "StyleSource"},
+var InspectorIpLayoutDataset = models.Dataset{
+	Name:       "ipLayout",
+	Target:     "ip-layout",
+	SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "LayoutSource"},
 }
 
-var InspectorTree8Dataset = models.Dataset{
-	Name:       "tree8",
-	Target:     "Tree8",
+var InspectorIpFeaturesDataset = models.Dataset{
+	Name:       "ipFeatures",
+	Target:     "ip-features",
 	SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "FeaturesSource"},
 }
 
-var InspectorTree9Dataset = models.Dataset{
-	Name:       "tree9",
-	Target:     "Tree9",
+var InspectorIpStyleDataset = models.Dataset{
+	Name:       "ipStyle",
+	Target:     "ip-style",
+	SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "StyleSource"},
+}
+
+var InspectorIpDescendantsDataset = models.Dataset{
+	Name:       "ipDescendants",
+	Target:     "ip-descendants",
 	SourceFunc: &models.FuncSource{Recv: "Inspector", Name: "DescendantsSource"},
 }
 
 // bindData wires this page's datasets to their widgets — generated from
 // the Configure data wizard; re-generated on every save.
 func (inspector *Inspector) bindData() {
-	Tree1, _ := core.FindByID(inspector, "Tree1").(*inputs.Tree)
-	Tree7, _ := core.FindByID(inspector, "Tree7").(*inputs.Tree)
-	Tree8, _ := core.FindByID(inspector, "Tree8").(*inputs.Tree)
-	Tree9, _ := core.FindByID(inspector, "Tree9").(*inputs.Tree)
+	ip_fields, _ := core.FindByID(inspector, "ip-fields").(*inputs.PropertyGrid)
+	ip_layout, _ := core.FindByID(inspector, "ip-layout").(*inputs.PropertyGrid)
+	ip_features, _ := core.FindByID(inspector, "ip-features").(*inputs.PropertyGrid)
+	ip_style, _ := core.FindByID(inspector, "ip-style").(*inputs.PropertyGrid)
+	ip_descendants, _ := core.FindByID(inspector, "ip-descendants").(*inputs.PropertyGrid)
 
-	// Tree1 ← InspectorTree1Dataset
-	Tree1.SetSource(inspector.FieldsSource())
+	// ip-fields ← InspectorIpFieldsDataset
+	ip_fields.SetSource(inspector.FieldsSource())
 
-	// Tree7 ← InspectorTree7Dataset
-	Tree7.SetSource(inspector.StyleSource())
+	// ip-layout ← InspectorIpLayoutDataset
+	ip_layout.SetSource(inspector.LayoutSource())
 
-	// Tree8 ← InspectorTree8Dataset
-	Tree8.SetSource(inspector.FeaturesSource())
+	// ip-features ← InspectorIpFeaturesDataset
+	ip_features.SetSource(inspector.FeaturesSource())
 
-	// Tree9 ← InspectorTree9Dataset
-	Tree9.SetSource(inspector.DescendantsSource())
+	// ip-style ← InspectorIpStyleDataset
+	ip_style.SetSource(inspector.StyleSource())
+
+	// ip-descendants ← InspectorIpDescendantsDataset
+	ip_descendants.SetSource(inspector.DescendantsSource())
 }
