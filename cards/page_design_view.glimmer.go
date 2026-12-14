@@ -4,16 +4,16 @@
 package cards
 
 import (
-	"strconv"
 	"strings"
 
-	"example.com/garnish/app/pagedesign"
+	"example.com/garnish/app/databinding"
+	"example.com/garnish/app/models"
+	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -133,6 +133,19 @@ func (pageDesignView *PageDesignView) Build() {
 	pd_brief.AddChild(pd_kind_seen)
 	pd_regions := inputs.NewContainer("pd-regions")
 	pd_regions.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	pd_region := inputs.NewContainer("pd-region")
+	catalog.ApplyVariant(pd_region, "Container", "Plain")
+	pd_region.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	pd_region_indent := inputs.NewLabel("pd-region-indent", "")
+	pd_region.AddChild(pd_region_indent)
+	pd_region_body := inputs.NewContainer("pd-region-body")
+	pd_region_body.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	pd_region_name := inputs.NewLabel("pd-region-name", "")
+	pd_region_body.AddChild(pd_region_name)
+	pd_region_items := inputs.NewChipInput("pd-region-items")
+	pd_region_body.AddChild(pd_region_items)
+	pd_region.AddChild(pd_region_body)
+	pd_regions.AddChild(pd_region)
 	pd_brief.AddChild(pd_regions)
 	pd_add_item_row := inputs.NewContainer("pd-add-item-row")
 	pd_add_item_row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
@@ -174,6 +187,13 @@ func (pageDesignView *PageDesignView) Build() {
 	pd_questions := inputs.NewContainer("pd-questions")
 	pd_questions.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	pd_questions.SetVisible(false)
+	pd_question := inputs.NewContainer("pd-question")
+	pd_question.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	pd_question_text := inputs.NewLabel("pd-question-text", "")
+	pd_question.AddChild(pd_question_text)
+	pd_question_answer := inputs.NewRadioButton("pd-question-answer", []string{})
+	pd_question.AddChild(pd_question_answer)
+	pd_questions.AddChild(pd_question)
 	pageDesignView.AddChild(pd_questions)
 	pd_revise_text := inputs.NewTextInput("pd-revise-text")
 	pageDesignView.AddChild(pd_revise_text)
@@ -205,134 +225,9 @@ func (pageDesignView *PageDesignView) Build() {
 	pd_alt_1_pick.SubscribeClicked(func() { pageDesignView.pickAlt1() })
 	pd_alt_2_pick.SubscribeClicked(func() { pageDesignView.pickAlt2() })
 	pd_alt_3_pick.SubscribeClicked(func() { pageDesignView.pickAlt3() })
-}
 
-// regionRowTemplate is the brief regions host's item template: one stamped
-// instance per region, with its section boxes nested inside exactly as the
-// brief card always built them. Ids carry the region key (fixed at
-// construction from the source's page-order queue). Instances rebuild on
-// every reseed; update is a no-op.
-func (v *PageDesignView) regionRowTemplate() inputs.ItemTemplate {
-	return func() (core.Widget, func(data.Row)) {
-		key := "region-orphan"
-		if v.regionsSrc != nil {
-			key = v.regionsSrc.popName(key)
-		}
-		region, ri := v.regionsSrc.lookup(key)
-		return v.stampedRegionBox(key, region, ri), func(data.Row) {}
-	}
-}
-
-// stampedRegionBox builds one stamped region box: its name, one removable
-// chip per item in a wrapping row, its section boxes, and the add-item
-// entry. Sections build through the same shape without further nesting.
-func (v *PageDesignView) stampedRegionBox(key string, region pagedesign.BriefRegion, ri int) *inputs.Container {
-	sp := theme.Active().Tokens.Space(theme.GapUnitTight)
-	box := inputs.NewContainer(v.ID() + "-region-" + key)
-	box.SetLayout(layout.NewVerticalLayout(sp))
-	name := strings.TrimSpace(region.Name)
-	if name == "" {
-		name = strings.TrimSpace(region.Role)
-	}
-	box.AddChild(inputs.NewLabel(v.ID()+"-region-name-"+key, name))
-	chips := inputs.NewContainer(v.ID() + "-chips-" + key)
-	chips.SetLayout(layout.NewWrapLayout(sp, sp))
-	it := region.Items
-	add := func(kind itemKind, idx int, label string) {
-		chip := inputs.NewChip(v.ID()+"-item-"+key+"-"+string(kind)+"-"+strconv.Itoa(idx), label)
-		chip.Deletable = true
-		chip.SubscribeDeleted(func() { v.removeItemAt(ri, -1, kind, idx) })
-		chips.AddChild(chip)
-	}
-	for i, h := range it.Headings {
-		add(itemHeading, i, h)
-	}
-	for i, f := range it.Fields {
-		add(itemField, i, strings.TrimSpace(f.Caption)+" · "+strings.TrimSpace(f.Type))
-	}
-	for i, a := range it.Actions {
-		add(itemAction, i, a)
-	}
-	for i, l := range it.Lists {
-		add(itemList, i, listChipLabel(l))
-	}
-	if n := it.Media.Images; n > 0 {
-		add(itemImages, 0, countOf(n, "image"))
-	}
-	if n := it.Media.Charts; n > 0 {
-		add(itemCharts, 0, countOf(n, "chart"))
-	}
-	if len(chips.Children()) > 0 {
-		box.AddChild(chips)
-	}
-	for si, sec := range region.Sections {
-		secKey := key + "-s" + strconv.Itoa(si)
-		secBox := v.stampedSectionBox(secKey, sec, ri, si)
-		box.AddChild(secBox)
-	}
-	itemRow := inputs.NewContainer(v.ID() + "-itemrow-" + key)
-	itemRow.SetLayout(layout.NewHorizontalLayout(sp))
-	entry := inputs.NewTextInput(v.ID() + "-itementry-" + key)
-	itemRow.AddChild(entry)
-	addBtn := inputs.NewButton(v.ID()+"-itemadd-"+key, "Add")
-	catalog.ApplyVariant(addBtn, "Button", "Text")
-	addBtn.SubscribeClicked(func() { v.addItemAt(ri, -1, strings.TrimSpace(entry.Text())) })
-	itemRow.AddChild(addBtn)
-	box.AddChild(itemRow)
-	return box
-}
-
-// stampedSectionBox builds one stamped section box inside its region.
-func (v *PageDesignView) stampedSectionBox(key string, sec pagedesign.BriefRegion, ri, si int) *inputs.Container {
-	sp := theme.Active().Tokens.Space(theme.GapUnitTight)
-	box := inputs.NewContainer(v.ID() + "-region-" + key)
-	box.SetLayout(layout.NewVerticalLayout(sp))
-	box.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitMd)}})
-	name := strings.TrimSpace(sec.Name)
-	if name == "" {
-		name = strings.TrimSpace(sec.Role)
-	}
-	box.AddChild(inputs.NewLabel(v.ID()+"-region-name-"+key, name))
-	chips := inputs.NewContainer(v.ID() + "-chips-" + key)
-	chips.SetLayout(layout.NewWrapLayout(sp, sp))
-	it := sec.Items
-	add := func(kind itemKind, idx int, label string) {
-		chip := inputs.NewChip(v.ID()+"-item-"+key+"-"+string(kind)+"-"+strconv.Itoa(idx), label)
-		chip.Deletable = true
-		chip.SubscribeDeleted(func() { v.removeItemAt(ri, si, kind, idx) })
-		chips.AddChild(chip)
-	}
-	for i, h := range it.Headings {
-		add(itemHeading, i, h)
-	}
-	for i, f := range it.Fields {
-		add(itemField, i, strings.TrimSpace(f.Caption)+" · "+strings.TrimSpace(f.Type))
-	}
-	for i, a := range it.Actions {
-		add(itemAction, i, a)
-	}
-	for i, l := range it.Lists {
-		add(itemList, i, listChipLabel(l))
-	}
-	if n := it.Media.Images; n > 0 {
-		add(itemImages, 0, countOf(n, "image"))
-	}
-	if n := it.Media.Charts; n > 0 {
-		add(itemCharts, 0, countOf(n, "chart"))
-	}
-	if len(chips.Children()) > 0 {
-		box.AddChild(chips)
-	}
-	itemRow := inputs.NewContainer(v.ID() + "-itemrow-" + key)
-	itemRow.SetLayout(layout.NewHorizontalLayout(sp))
-	entry := inputs.NewTextInput(v.ID() + "-itementry-" + key)
-	itemRow.AddChild(entry)
-	addBtn := inputs.NewButton(v.ID()+"-itemadd-"+key, "Add")
-	catalog.ApplyVariant(addBtn, "Button", "Text")
-	addBtn.SubscribeClicked(func() { v.addItemAt(ri, si, strings.TrimSpace(entry.Text())) })
-	itemRow.AddChild(addBtn)
-	box.AddChild(itemRow)
-	return box
+	// Data
+	pageDesignView.bindData()
 }
 
 // pinRowTemplate is the pins host's item template: one stamped chip per
@@ -356,51 +251,81 @@ func (v *PageDesignView) pinRowTemplate() inputs.ItemTemplate {
 	}
 }
 
-// buildQuestionRows rebuilds the questions host's flat label plus
-// single-select rows. A question is one label with its radio as siblings
-// (no per-question wrapper — the host's own gaps set the rhythm), and a
-// question with no options builds nothing. It lives here beside Build
-// because the designer cannot lift the flat alternating pattern into a
-// single-widget stamped row.
-func (v *PageDesignView) buildQuestionRows(questions []pagedesign.Question) {
-	if v.questBox == nil {
-		return
-	}
-	for _, kid := range append([]core.Widget(nil), v.questBox.Children()...) {
-		v.questBox.RemoveChild(kid)
-	}
-	v.quests = map[string]*inputs.RadioButton{}
-	for _, q := range questions {
-		q := q
-		opts := make([]string, 0, len(q.Options))
-		for _, o := range q.Options {
-			label := strings.TrimSpace(o.Label)
-			if label == "" {
-				label = strings.TrimSpace(o.Value)
-			}
-			opts = append(opts, label)
+// Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a
+// widget (its Target) to a query; the binding runtime reads these to wire it.
+var PageDesignViewRegionsDataset = models.Dataset{
+	Name:       "regions",
+	Target:     "pd-regions",
+	SourceFunc: &models.FuncSource{Recv: "PageDesignView", Name: "RegionsSource"},
+	ItemBindings: []models.RecordFieldBinding{
+		{Target: "pd-region-indent", Column: "section", Field: "Visible"},
+		{Target: "pd-region-name", Column: "name", Field: "Text"},
+		{Target: "pd-region-items", Column: "items", Field: "Values"},
+	},
+	ItemWires: []models.ItemWire{
+		{Sender: "pd-region-items", Signal: "Changed", Method: "setRegionItems", PassKey: true, PassPayload: true},
+	},
+}
+
+var PageDesignViewQuestionsDataset = models.Dataset{
+	Name:       "questions",
+	Target:     "pd-questions",
+	SourceFunc: &models.FuncSource{Recv: "PageDesignView", Name: "QuestionsSource"},
+	ItemBindings: []models.RecordFieldBinding{
+		{Target: "pd-question-text", Column: "text", Field: "Text"},
+		{Target: "pd-question-answer", Column: "options", Field: "Options"},
+		{Target: "pd-question-answer", Column: "answer", Field: "Value"},
+	},
+	ItemWires: []models.ItemWire{
+		{Sender: "pd-question-answer", Signal: "Changed", Method: "answerQuestion", PassKey: true, PassPayload: true},
+	},
+}
+
+// bindData wires this page's datasets to their widgets — generated from
+// the Configure data wizard; re-generated on every save.
+func (pageDesignView *PageDesignView) bindData() {
+	pd_regions, _ := core.FindByID(pageDesignView, "pd-regions").(*inputs.Container)
+	pd_questions, _ := core.FindByID(pageDesignView, "pd-questions").(*inputs.Container)
+
+	// pd-regions ← PageDesignViewRegionsDataset
+	pd_regions.SetSource(pageDesignView.RegionsSource(), func() (core.Widget, func(data.Row)) {
+		pd_region := inputs.NewContainer("pd-region")
+		catalog.ApplyVariant(pd_region, "Container", "Plain")
+		pd_region.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+		pd_region_indent := inputs.NewLabel("pd-region-indent", "")
+		pd_region.AddChild(pd_region_indent)
+		pd_region_body := inputs.NewContainer("pd-region-body")
+		pd_region_body.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+		pd_region_name := inputs.NewLabel("pd-region-name", "")
+		pd_region_body.AddChild(pd_region_name)
+		pd_region_items := inputs.NewChipInput("pd-region-items")
+		pd_region_body.AddChild(pd_region_items)
+		pd_region.AddChild(pd_region_body)
+		var rowData data.Row
+		pd_region_items.SubscribeChanged(func(v0 []string) { pageDesignView.setRegionItems(string(rowData.Key), v0) })
+		innerUpdate := func(r data.Row) {
+			databinding.SetWidgetField(pd_region_indent, "Label", "Visible", databinding.AsBool(gqlsource.RecordValue(r.Record, "section")))
+			databinding.SetWidgetField(pd_region_name, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "name")))
+			databinding.SetWidgetField(pd_region_items, "ChipInput", "Values", databinding.AsStrings(gqlsource.RecordValue(r.Record, "items")))
 		}
-		if len(opts) == 0 {
-			continue
+		return pd_region, func(r data.Row) { rowData = r; innerUpdate(r) }
+	})
+
+	// pd-questions ← PageDesignViewQuestionsDataset
+	pd_questions.SetSource(pageDesignView.QuestionsSource(), func() (core.Widget, func(data.Row)) {
+		pd_question := inputs.NewContainer("pd-question")
+		pd_question.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+		pd_question_text := inputs.NewLabel("pd-question-text", "")
+		pd_question.AddChild(pd_question_text)
+		pd_question_answer := inputs.NewRadioButton("pd-question-answer", []string{})
+		pd_question.AddChild(pd_question_answer)
+		var rowData data.Row
+		pd_question_answer.SubscribeChanged(func(v0 RadioChangeEvent) { pageDesignView.answerQuestion(string(rowData.Key), v0) })
+		innerUpdate := func(r data.Row) {
+			databinding.SetWidgetField(pd_question_text, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "text")))
+			databinding.SetWidgetField(pd_question_answer, "RadioButton", "Options", databinding.AsStrings(gqlsource.RecordValue(r.Record, "options")))
+			databinding.SetWidgetField(pd_question_answer, "RadioButton", "Value", databinding.AsString(gqlsource.RecordValue(r.Record, "answer")))
 		}
-		v.questBox.AddChild(inputs.NewLabel(v.ID()+"-q-"+q.ID, strings.TrimSpace(q.Text)))
-		radio := inputs.NewRadioButton(v.ID()+"-qa-"+q.ID, opts)
-		for i, o := range q.Options {
-			if o.Value == v.answers[q.ID] {
-				radio.SelectedIndex = i
-			}
-		}
-		radio.SubscribeChanged(func(ev inputs.RadioChangeEvent) {
-			v.mu.Lock()
-			defer v.mu.Unlock()
-			if ev.Index >= 0 && ev.Index < len(q.Options) {
-				if v.answers == nil {
-					v.answers = map[string]string{}
-				}
-				v.answers[q.ID] = q.Options[ev.Index].Value
-			}
-		})
-		v.quests[q.ID] = radio
-		v.questBox.AddChild(radio)
-	}
+		return pd_question, func(r data.Row) { rowData = r; innerUpdate(r) }
+	})
 }
