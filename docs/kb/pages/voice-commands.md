@@ -5,7 +5,10 @@ at, release: garnish transcribes the hold, resolves what you pointed
 at, asks the model one structured question, and applies the answer to
 the designer canvas. The voice key is the system-wide hotkey where the
 platform has one, and the in-app `F8` hold key everywhere else — see
-*The voice key* below. The pipeline is `app/voicecmd` — a controller
+*The voice key* below. The on-screen surface is the rail's Voice entry —
+it lights while the command records, the outcome arrives as a caption
+toast, and a click opens the command history; see *The rail surface*
+below. The pipeline is `app/voicecmd` — a controller
 that holds the recording state and nothing else, every collaborator a
 seam, every surface call on the UI goroutine, everything it has to
 tell the person an `Event`. It is dev-only like the rest of the mci
@@ -23,7 +26,7 @@ mci is present. The **in-app hold key** is `F8`: a key-down that is
 not a repeat and carries no modifiers starts the recording, the
 key-up ends it — on every platform, whenever a controller exists. The
 browser has no system hotkey and that is not an error: F8 is the
-voice key there, and the listening status names the key the person
+voice key there, and the entry's tooltip names the key the person
 actually releases.
 
 The F8 handlers sit on the shell root, so the key works wherever focus
@@ -32,6 +35,58 @@ events arrive on the UI goroutine, but the controller's `KeyDown` and
 `KeyUp` block until their publishes reach the UI thread — so the
 handlers hand the calls to a worker that keeps their order, the same
 rendezvous the hotkey's message-loop goroutine waits on.
+
+## The rail surface
+
+The Voice entry is a mic **action entry** on the main rail — an
+`AddActionTab` between the spacer and the menu — found by the id that
+`AddActionTab` synthesises from its label, `main-rail_action_Voice`, so
+never by rail position. It lives and dies with the controller: hidden
+at boot, shown by the first presence delivery that finds mci present,
+hidden again when mci goes. The hide is the rail header button's own
+visibility — `SetTabHidden`, the same mechanism the four mci tabs use —
+so a hidden entry takes no space, gets no input and is skipped by
+keyboard navigation, and the hide clears the listening light. Its
+tooltip names the keys that talk and what a click opens — `Voice
+commands: hold F8 to talk, click for history` — with the system
+hotkey joining the text where the platform has one (`F8 or Win+H`).
+
+The entry's **selected treatment is the listening indicator**: a
+`Listening` or `Thinking` event lights the mic, any other event puts
+the light out. The status line carries no voice text.
+
+Each outcome arrives as one **caption toast** on the page's voice toast
+list (`voice-toasts`, a `NotificationList` in the Toasts variant — one
+item at a time, bottom centre): title `Voice`, the sentence the
+controller said, dismissible — and at error severity carrying the
+controller's error words when the command failed. A new caption
+retires the showing one first, the list's own one-at-a-time
+discipline. The edits kind carries the **Undo** action; tapping it
+runs the `edit.undo` verb through the same command path Ctrl+Z uses —
+the focused widget as the caller, so a focus-aware handler resolves it
+the same way — and the undo's own canvas mutation retires the toast
+through a watch registered after the edit landed, so the watch only
+ever sees later changes: a document moved by any hand has ended the
+offer.
+
+A click on the entry toggles the **history popover**: built once,
+beside the entry (the rail's submenu placement) on fixed paper — 80×88
+theme grid units, wide enough for a transcript and tall enough for a
+few turns — whose content is the project's voice-session chat panel, a
+self-contained card so the popover composes nothing by hand. The panel
+binds to the session's ticket id through `OpenHarnessSession`, and the
+bind is retried while the popover is open: the panel's presence probe
+lands asynchronously, and a refused bind re-offers the moment the
+harness is offered. With no voice session the entry toasts the empty
+caption instead (`No voice commands yet. Hold F8 and speak.`) — the
+popover only ever opens on a session's chat.
+
+Wiring follows the wire model where it reaches: the toast list's
+action tap is a wire in `Build()` like any other. The entry's click
+keeps no wire form — the wire model's member form addresses ButtonGroup
+buttons only, and TabView exposes no click signal — and the undo watch
+targets the active canvas as selected at runtime, which no designer
+wire can name; both hand-wirings carry conformance ignore directives.
 
 ## Microphone capture in the browser
 
@@ -54,11 +109,10 @@ of the request says so with `voice: microphone request failed …`.
 ## The flow, step by step
 
 1. **Hold (KeyDown).** The start cue sounds, the recorder starts, and
-   a `Listening` event puts the listening text on the shell status
-   line — `● listening — release the voice hotkey to send`, or
-   `● listening — release F8 to send` when no system hotkey is
-   registered. From this moment every shell frame feeds the controller
-   one pointer sample — `Update` calls
+   a `Listening` event lights the rail's Voice entry — the selected
+   treatment on the mic is the listening indicator. From this moment
+   every shell frame feeds the controller one pointer sample —
+   `Update` calls
    `AddPointer(core.CursorPosition())` — timed from the recording's
    start.
 2. **Release (KeyUp).** The stop cue sounds, the recorder stops. A
@@ -85,9 +139,10 @@ of the request says so with `voice: microphone request failed …`.
    the project's chat session (a `user` row carrying the command with
    its marks, an `assistant` row carrying the one sentence); a chat
    answer sends its command text to the session instead.
-8. **Finish.** The final `Event` ends on the status line: the sentence
-   the model said — for edits followed by ` — Ctrl+Z undoes it` — or
-   `Voice: <error>` when the command failed.
+8. **Finish.** The final `Event` puts the entry's light out and ends on
+   a caption toast: the sentence the model said — for edits the toast
+   carries the Undo action — or the controller's error words at error
+   severity when the command failed.
 
 ## The pointer-mark rule
 
@@ -121,8 +176,8 @@ pointer at release.
   hint to duplicate one.
 - **chat** — the command is a question, asks to change code, data, or
   anything that is not this page's widgets, or is too large for a few
-  edits. The command text is sent to the project's chat session and
-  the status line says `Sent to the chat.`
+  edits. The command text is sent to the project's chat session and a
+  caption toast says `Sent to the chat.`
 - **unclear** — the model cannot tell what is meant or what is
   pointed at. It says what it needs to know; nothing changes.
 
@@ -168,11 +223,10 @@ ticket id lives in the session state (`session.ProjectState.VoiceChat`)
 so it survives restarts; the session is opened on first need, and a
 refusal (`no_such_session`) reopens it once. History rows are noted
 with `chatclient.Note`; a chat answer is posted with
-`chatclient.Send`.
+`chatclient.Send`. Its on-screen face is the history popover on the
+rail's Voice entry — *The rail surface* above.
 
 ## Not built yet
 
-- An on-screen voice control with the command history — the status
-  line is the whole interface today.
 - A screenshot sent when a reference cannot be resolved — a no-fit
   opens the Variants tab and nothing more.
