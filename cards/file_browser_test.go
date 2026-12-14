@@ -23,17 +23,17 @@ func TestFileBrowser_OpenFileAddsTabAndDedups(t *testing.T) {
 	m.Seed(map[string]string{"/a.txt": "hello"})
 	fb.SetFS(m)
 
-	fb.openFile(files.FileEntry{Path: "/a.txt", Name: "a.txt"})
+	fb.openFile(files.FileEntry{Path: "/a.txt", Name: "a.txt"}, "")
 	if len(fb.tabPaths) != 1 || fb.tabPaths[0] != "/a.txt" {
 		t.Fatalf("open should add one tab for /a.txt; tabPaths = %v", fb.tabPaths)
 	}
 	// Re-opening the same file focuses the existing tab, not a duplicate.
-	fb.openFile(files.FileEntry{Path: "/a.txt", Name: "a.txt"})
+	fb.openFile(files.FileEntry{Path: "/a.txt", Name: "a.txt"}, "")
 	if len(fb.tabPaths) != 1 {
 		t.Fatalf("re-open should not duplicate the tab; tabPaths = %v", fb.tabPaths)
 	}
 	// Directories never open as editors.
-	fb.openFile(files.FileEntry{Path: "/sub", Name: "sub", IsDir: true})
+	fb.openFile(files.FileEntry{Path: "/sub", Name: "sub", IsDir: true}, "")
 	if len(fb.tabPaths) != 1 {
 		t.Fatalf("opening a dir should be a no-op; tabPaths = %v", fb.tabPaths)
 	}
@@ -44,7 +44,7 @@ func TestFileBrowser_SaveWritesThroughFS(t *testing.T) {
 	m := files.NewMemFS()
 	m.Seed(map[string]string{"/a.txt": "hello"})
 	fb.SetFS(m)
-	fb.openFile(files.FileEntry{Path: "/a.txt", Name: "a.txt"})
+	fb.openFile(files.FileEntry{Path: "/a.txt", Name: "a.txt"}, "")
 
 	ed, ok := firstDescendant[*editors.Editor](fb.tabs)
 	if !ok {
