@@ -280,10 +280,10 @@ func TestWorkflowStatePanel_RoutesDeleteAndMove(t *testing.T) {
 		t.Fatalf("after delete: %+v", p.routes)
 	}
 	p.addRoute()
-	// Edits land in the draft through the row's wires — what the stamped
-	// widgets publish on a user edit.
-	p.setRouteWhen(string(p.routes[1].key), outcomeLeaf("failure"))
-	p.setRouteDest(string(p.routes[1].key), ComboChangeEvent{Value: "st-dead"})
+	// The operator fills the added row through its editor and picker;
+	// the row's wires land each edit in its draft.
+	typeRouteWhen(t, p.routeEd(1), "Result outcome", "failure")
+	pickRouteDest(t, p.routeDest(1), "Dead Letter")
 	p.moveRouteUp(string(p.routes[1].key))
 	// Order reads live: the moved row re-stamps from its draft, the edit
 	// kept.
@@ -603,9 +603,9 @@ func TestWorkflowStatePanel_RoutesStampOneRowPerDraft(t *testing.T) {
 	if got := p.routeDest(0).Value(); got != "st-dead" {
 		t.Errorf("first row destination = %q, want st-dead", got)
 	}
-	// Moving re-stamps the row from its draft: an edit landed through
-	// the row's wire survives the move into last position.
-	p.setRouteDest(string(p.routes[0].key), ComboChangeEvent{Value: "st-changes"})
+	// Moving re-stamps the row from its draft: a pick typed into the
+	// row's picker survives the move into last position.
+	pickRouteDest(t, p.routeDest(0), "Changes Requested")
 	p.moveRouteDown(string(p.routes[0].key))
 	if n := len(host.Children()); n != 2 {
 		t.Fatalf("stamped rows after move = %d, want 2", n)
@@ -632,36 +632,144 @@ func TestWorkflowStatePanel_RoutesStampOneRowPerDraft(t *testing.T) {
 	}
 }
 
+// typeRouteWhen edits a stamped row's when-editor the way an operator
+// does: type a field label into the condition's field picker and commit
+// it, then type the operand into its value field. The editor publishes
+// Changed, which the row's wire lands in the draft.
+func typeRouteWhen(t *testing.T, ed *inputs.RuleEditor, field, value string) {
+	t.Helper()
+	if ed == nil {
+		t.Fatal("row has no when-editor")
+	}
+	if field != "" {
+		f := findDescendant[*inputs.ComboBox](ed, "-field-")
+		if f == nil {
+			t.Fatal("when-editor has no field picker")
+		}
+		f.Trigger().SetText(field)
+		f.CommitPendingText()
+	}
+	v := findDescendant[*inputs.TextInput](ed, "-value-")
+	if v == nil {
+		t.Fatal("when-editor has no value field")
+	}
+	v.SetText(value)
+}
+
+// pickRouteDest types a destination label into a stamped row's picker and
+// commits it, as an operator does; the picker publishes Changed, which the
+// row's wire lands in the draft.
+func pickRouteDest(t *testing.T, cb *inputs.ComboBox, label string) {
+	t.Helper()
+	if cb == nil {
+		t.Fatal("row has no destination picker")
+	}
+	cb.Trigger().SetText(label)
+	cb.CommitPendingText()
+}
+
+// findDescendant returns the first widget of type T under w whose id
+// contains part.
+func findDescendant[T core.Widget](w core.Widget, part string) T {
+	if x, ok := w.(T); ok && strings.Contains(w.ID(), part) {
+		return x
+	}
+	for _, c := range w.Children() {
+		if x := findDescendant[T](c, part); any(x) != any(*new(T)) {
+			return x
+		}
+	}
+	return *new(T)
+}
+
 // TestWorkflowStatePanel_RouteRowsFollowDrafts pins the row-draft
-// contract: a stamped row is the draft made visible — its widgets carry
-// the draft's data, and an edit landed in a draft (through the row's
-// wires) shows in the row once the row re-stamps on a move or reseed.
+// contract: a stamped row is the draft made visible. The host stamps one
+// row per draft in order; an edit through a row's editor or picker lands
+// in its draft; add, delete and move keep the other rows' edits; and a
+// moved row shows its draft's when and to.
 func TestWorkflowStatePanel_RouteRowsFollowDrafts(t *testing.T) {
 	p := NewWorkflowStatePanel()
 	st, outgoing, states := routedPanelState()
 	p.SetWorkflowState(st, outgoing, states)
-	// The stamped row carries the stored draft: predicate and
-	// destination.
-	if got := p.routeEd(0).Node().Canonical(); got != outcomeLeaf("failure").Canonical() {
-		t.Errorf("first row predicate = %q, want the stored leaf", got)
+	host, _ := core.FindByID(p, "panel-routes-host").(*inputs.Container)
+	if host == nil {
+		t.Fatal("routes host missing")
 	}
+	// One row per draft, in order: each row carries its draft's when
+	// and to.
+	checkRows := func(stage string) {
+		t.Helper()
+		if n := len(host.Children()); n != len(p.routes) {
+			t.Fatalf("%s: stamped rows = %d, want one per draft (%d)", stage, n, len(p.routes))
+		}
+		for i, d := range p.routes {
+			if got, want := p.routeEd(i).Node().Canonical(), d.when.Canonical(); got != want {
+				t.Errorf("%s: row %d when = %q, want its draft's %q", stage, i, got, want)
+			}
+			if got := p.routeDest(i).Value(); got != d.to {
+				t.Errorf("%s: row %d to = %q, want its draft's %q", stage, i, got, d.to)
+			}
+		}
+	}
+	checkRows("load")
 	if got := p.routeDest(0).Value(); got != "st-dead" {
 		t.Errorf("first row destination = %q, want st-dead", got)
 	}
-	// An edit landed in the draft shows in the row after the move
-	// re-stamps it from the draft.
-	p.setRouteWhen(string(p.routes[0].key), outcomeLeaf("success"))
-	p.setRouteDest(string(p.routes[0].key), ComboChangeEvent{Value: "st-applied"})
-	p.moveRouteDown(string(p.routes[0].key))
-	if got := p.routeEd(1).Node().Canonical(); got != outcomeLeaf("success").Canonical() {
-		t.Errorf("re-stamped row predicate = %q, want the draft's leaf kept", got)
+
+	// An edit through a row's editor and picker lands in its draft.
+	first, second := p.routes[0], p.routes[1]
+	typeRouteWhen(t, p.routeEd(0), "", "timeout")
+	if got, want := first.when.Canonical(), outcomeLeaf("timeout").Canonical(); got != want {
+		t.Errorf("editor edit: draft when = %q, want %q", got, want)
 	}
-	if got := p.routeDest(1).Value(); got != "st-applied" {
-		t.Errorf("re-stamped row destination = %q, want the draft's st-applied kept", got)
+	pickRouteDest(t, p.routeDest(0), "Changes Requested")
+	if first.to != "st-changes" {
+		t.Errorf("picker edit: draft to = %q, want st-changes", first.to)
 	}
+	pickRouteDest(t, p.routeDest(1), "Dead Letter")
+	if second.to != "st-dead" {
+		t.Errorf("picker edit: second draft to = %q, want st-dead", second.to)
+	}
+
+	// Add keeps the other rows' edits and stamps one blank row last.
+	p.addRoute()
+	checkRows("add")
+	if first.to != "st-changes" || second.to != "st-dead" {
+		t.Errorf("add lost edits: %q %q", first.to, second.to)
+	}
+	added := p.routes[2]
+	typeRouteWhen(t, p.routeEd(2), "Result outcome", "failure")
+	pickRouteDest(t, p.routeDest(2), "Applied")
+	if added.when.Canonical() != outcomeLeaf("failure").Canonical() || added.to != "st-applied" {
+		t.Errorf("added row edit: draft = %q → %q", added.when.Canonical(), added.to)
+	}
+
+	// Move: the first row moves last and shows its draft's when and to;
+	// the others keep their edits.
+	p.moveRouteDown(string(first.key))
+	p.moveRouteDown(string(first.key))
+	if p.routes[0] != second || p.routes[1] != added || p.routes[2] != first {
+		t.Fatal("move did not reorder the drafts")
+	}
+	checkRows("move")
+	if got, want := p.routeEd(2).Node().Canonical(), outcomeLeaf("timeout").Canonical(); got != want {
+		t.Errorf("moved row when = %q, want the edited %q", got, want)
+	}
+	if got := p.routeDest(2).Value(); got != "st-changes" {
+		t.Errorf("moved row to = %q, want the picked st-changes", got)
+	}
+
+	// Delete keeps the other rows' edits.
+	p.deleteRouteRow(string(second.key))
+	checkRows("delete")
+	if p.routeDest(0).Value() != "st-applied" || p.routeDest(1).Value() != "st-changes" {
+		t.Errorf("after delete: %q %q, want [applied changes]", p.routeDest(0).Value(), p.routeDest(1).Value())
+	}
+
 	// A cancel reseed follows the stored table, not the draft edits.
 	cancel, _ := core.FindByID(p, "panel-routes-cancel").(*inputs.Button)
 	cancel.TriggerClick()
+	checkRows("cancel")
 	if len(p.routes) != 2 || p.routeDest(0).Value() != "st-dead" {
 		t.Errorf("after cancel: rows must follow the stored table")
 	}
