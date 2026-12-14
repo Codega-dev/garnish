@@ -2,7 +2,10 @@ package widgets
 
 import (
 	"image/color"
+	"strconv"
 	"testing"
+
+	"github.com/ricochet2200/glimmer/render"
 )
 
 // rampTestStops is a Base, a derived container, and a state-layer sliver — the
@@ -122,5 +125,59 @@ func TestColorRamp_DisabledSwitchStartsOnOff(t *testing.T) {
 	}
 	if r.disabledSwitch.SwitchOn() {
 		t.Error("disabled switch starts on, want Off")
+	}
+}
+
+// rampTestBg returns a swatch box's current background fill, failing the test
+// when the box has no style or no fill.
+func rampTestBg(t *testing.T, r *ColorRamp, i int) color.RGBA {
+	t.Helper()
+	st := r.stopBoxes[i].Style()
+	if st == nil || st.BackgroundColor == nil {
+		t.Fatalf("stop %d: no background colour", i)
+	}
+	return *st.BackgroundColor
+}
+
+// TestColorRamp_RestampWithoutSetStopsKeepsEachSwatchOnItsStop pins that a
+// re-layout or restyle without SetStops keeps swatch i bound to stops[i] — the
+// row index is the swatch's key, never a per-pass call counter.
+func TestColorRamp_RestampWithoutSetStopsKeepsEachSwatchOnItsStop(t *testing.T) {
+	stops := []ColorRampStop{
+		{Color: color.RGBA{R: 0x20, G: 0x10, B: 0x40, A: 0xff}, Label: "Primary", Reactive: true},
+		{Color: color.RGBA{R: 0x33, G: 0x24, B: 0x52, A: 0xff}, Label: "Container"},
+		{Color: color.RGBA{R: 0xe8, G: 0xde, B: 0xf8, A: 0xff}, Label: "Surface"},
+		{Color: color.RGBA{R: 0x10, G: 0x80, B: 0x30, A: 0xff}, Label: "Outline"},
+	}
+	r := NewColorRamp("ramp-restamp")
+	r.SetStops(stops)
+
+	first := render.Rect{X: 0, Y: 0, W: colorRampW, H: 400}
+	r.Layout(first)
+	r.Layout(first)
+	r.Layout(render.Rect{X: 10, Y: 20, W: colorRampW + 40, H: 600})
+	r.applyStyles()
+	r.applyStyles()
+
+	if got := r.StopCount(); got != len(stops) {
+		t.Fatalf("StopCount: got %d want %d", got, len(stops))
+	}
+	for i, s := range stops {
+		box := r.stopBoxes[i]
+		if box == nil {
+			t.Fatalf("stop %d: nil box", i)
+		}
+		if got, want := box.ID(), r.ID()+"-stop-"+strconv.Itoa(i); got != want {
+			t.Errorf("stop %d: id %q want %q", i, got, want)
+		}
+		if got := rampTestBg(t, r, i); got != s.Color {
+			t.Errorf("stop %d: background %v want %v", i, got, s.Color)
+		}
+		lbl := r.stopLabels[i]
+		if lbl == nil {
+			t.Errorf("stop %d: no label, want %q", i, s.Label)
+		} else if lbl.Text != s.Label {
+			t.Errorf("stop %d: label %q want %q", i, lbl.Text, s.Label)
+		}
 	}
 }
