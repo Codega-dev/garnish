@@ -229,7 +229,9 @@ func (v *Variants) childStyleRows() []inputs.PropertyRow {
 		if r.Tag == "" {
 			continue
 		}
-		rows = append(rows, v.ruleParentRow(i, ruleWhenSummary(r), false))
+		row := v.ruleParentRow(i, ruleWhenSummary(r), false)
+		row.ToggleLocked, row.ReadOnly = true, true
+		rows = append(rows, row)
 	}
 	return rows
 }
