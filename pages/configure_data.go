@@ -3162,6 +3162,17 @@ func colMaps(node *models.NodeJSON) []interface{} {
 	return nodeops.AsInterfaceSlice(node.Props["Columns"])
 }
 
+// seedNumericValueKind marks a freshly authored column map with ValueKind
+// "number" when the bound field's DSL base carries numbers ("int" or
+// "decimal"), so the table right-aligns it by default. It only ever writes the
+// new map's ValueKind — the author's Align, Title, and every other choice stay
+// exactly as authored, and a map that already exists is never rewritten.
+func seedNumericValueKind(entry map[string]interface{}, base string) {
+	if base == "int" || base == "decimal" {
+		entry["ValueKind"] = "number"
+	}
+}
+
 // alignColMaps grows the target widget's authored Columns prop so there is one
 // map per bound column, seeding a humanised header for each new column. It never
 // truncates — extra authored columns (Width, Align, …) beyond the current field
@@ -3169,7 +3180,11 @@ func colMaps(node *models.NodeJSON) []interface{} {
 func (ct *ConfigureBinding) alignColMaps(ds *models.Dataset, node *models.NodeJSON) {
 	maps := colMaps(node)
 	for i := len(maps); i < len(ds.Columns); i++ {
-		maps = append(maps, map[string]interface{}{"Title": humanizeField(ds.Columns[i].Field)})
+		entry := map[string]interface{}{"Title": humanizeField(ds.Columns[i].Field)}
+		if sc, ok := ct.schemaColumnFor(ds.Columns[i].Field); ok {
+			seedNumericValueKind(entry, sc.Base)
+		}
+		maps = append(maps, entry)
 	}
 	if node.Props == nil {
 		node.Props = map[string]interface{}{}
@@ -3401,15 +3416,18 @@ func (ct *ConfigureBinding) cellTypesForColumn(ds *models.Dataset, col int) []st
 }
 
 // alignNames index-aligns the segmented Alignment control with the string form
-// sourcetrip round-trips ("Left" is the default and maps to ColumnAlignLeft).
-var alignNames = []string{"Left", "Center", "Right"}
+// sourcetrip round-trips ("Auto" is the default: it maps to ColumnAlignAuto,
+// which right-aligns number columns, and stays implicit in saved source).
+var alignNames = []string{"Auto", "Left", "Center", "Right"}
 
 func alignIndex(name string) int {
 	switch name {
-	case "Center", "ColumnAlignCenter":
+	case "Left", "ColumnAlignLeft":
 		return 1
-	case "Right", "ColumnAlignRight":
+	case "Center", "ColumnAlignCenter":
 		return 2
+	case "Right", "ColumnAlignRight":
+		return 3
 	}
 	return 0
 }
@@ -3417,11 +3435,13 @@ func alignIndex(name string) int {
 func alignFromName(name string) inputs.ColumnAlign {
 	switch alignIndex(name) {
 	case 1:
-		return inputs.ColumnAlignCenter
+		return inputs.ColumnAlignLeft
 	case 2:
+		return inputs.ColumnAlignCenter
+	case 3:
 		return inputs.ColumnAlignRight
 	}
-	return inputs.ColumnAlignLeft
+	return inputs.ColumnAlignAuto
 }
 
 // mapEntry returns column i's authored map, or nil.
@@ -3525,6 +3545,8 @@ func (ct *ConfigureBinding) displayColumns(ds *models.Dataset) []inputs.TreeColu
 			Title:      title,
 			CellType:   entryString(maps, i, "CellType"),
 			Align:      alignFromName(entryString(maps, i, "Align")),
+			ValueKind:  entryString(maps, i, "ValueKind"),
+			Editor:     widgets.ColumnEditorFromProps(mapEntry(maps, i)),
 			Width:      mapInt(maps, i, "Width"),
 			MinWidth:   mapInt(maps, i, "MinWidth"),
 			Sortable:   mapBool(maps, i, "Sortable"),

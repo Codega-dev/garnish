@@ -636,8 +636,9 @@ func TestColumnDisplayForm_HasInnerPadding(t *testing.T) {
 }
 
 // TestAlignmentIsSegmentedButtonGroup pins the alignment picker: FindByID
-// reports a Segmented ButtonGroup, clicking member 2 emits
-// ("AlignmentRadio", 2) once, and SetValues restores member 1 silently.
+// reports a Segmented ButtonGroup with the four labels Auto / Left / Center /
+// Right, clicking member 3 emits ("AlignmentRadio", 3) once, and SetValues
+// restores member 1 (Left) silently.
 func TestAlignmentIsSegmentedButtonGroup(t *testing.T) {
 	f := NewColumnDisplayForm()
 	g, ok := core.FindByID(f, "AlignmentRadio").(*inputs.ButtonGroup)
@@ -647,7 +648,7 @@ func TestAlignmentIsSegmentedButtonGroup(t *testing.T) {
 	if g.Look != inputs.ButtonGroupSegmented {
 		t.Errorf("alignment picker Look = %v, want Segmented", g.Look)
 	}
-	wantLabels := []string{"Left", "Center", "Right"}
+	wantLabels := []string{"Auto", "Left", "Center", "Right"}
 	if g.Len() != len(wantLabels) {
 		t.Fatalf("alignment members = %d, want %d", g.Len(), len(wantLabels))
 	}
@@ -661,15 +662,18 @@ func TestAlignmentIsSegmentedButtonGroup(t *testing.T) {
 	f.SubscribeChanged(func(c ColumnDisplayChange) { got = append(got, c) })
 	// Select is the user-click path (it notifies); SetActive is the silent
 	// programmatic restore SetValues uses below.
-	g.Select(2)
-	if len(got) != 1 || got[0].Field != "AlignmentRadio" || got[0].Value != 2 {
-		t.Fatalf("clicking member 2 emitted %+v, want one (AlignmentRadio 2)", got)
+	g.Select(3)
+	if len(got) != 1 || got[0].Field != "AlignmentRadio" || got[0].Value != 3 {
+		t.Fatalf("clicking member 3 emitted %+v, want one (AlignmentRadio 3)", got)
 	}
 
 	got = nil
 	f.SetValues(ColumnDisplayValues{AlignmentRadio: 1})
 	if g.Active() != 1 {
 		t.Errorf("Active() = %d after SetValues(1), want 1", g.Active())
+	}
+	if b := g.Button(1); b == nil || b.Text != "Left" {
+		t.Errorf("member 1 = %+v, want Text=%q", b, "Left")
 	}
 	if len(got) != 0 {
 		t.Errorf("SetValues emitted %+v, want nothing", got)
