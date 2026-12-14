@@ -24,7 +24,6 @@ var goBuiltCellsBacklog = map[string]int{
 	"cards/chat_tickets.go":           1,
 	"cards/field_conditions.go":       3,
 	"cards/inspector.go":              10,
-	"cards/signal_connector.go":       1,
 	"cards/table_card.go":             2,
 	"cards/variants.go":               3,
 	"cards/variants_conditions.go":    1,

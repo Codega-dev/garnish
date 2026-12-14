@@ -65,7 +65,6 @@ var handWiringBacklog = map[string]int{
 	"cards/review_panel.go":                3,
 	"cards/rule_action_cell.go":            1,
 	"cards/signal_binder.go":               6,
-	"cards/signal_connector.go":            7,
 	"cards/stepper_steps_panel.go":         1,
 	"cards/table_card.go":                  3,
 	"cards/ticket_chat_panel.go":           6,
