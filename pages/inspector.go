@@ -701,6 +701,11 @@ func buildTabHeaderSectionCtx(doc *models.Document, columnsFor func(table string
 	if childIdx < 0 {
 		return nil
 	}
+	// parent.Children is dense (destinations + action menu hosts) while the
+	// rail is sparse (spacers own a slot but no child). tabLabels / tabIcons
+	// and SetTabLabel / SetTabIconByName are all rail-indexed, so a raw child
+	// position would edit the wrong entry (the trailing menu action, or a
+	// spacer) once the rail carries a spacer/action. Convert to the rail index.
 	idx := railIndexForChild(nodeops.GetTabKinds(parent), childIdx)
 	tc, _ := liveParent.(nodeops.TabContainer)
 
@@ -801,6 +806,8 @@ func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, 
 	return ac
 }
 
+// bindTabIconPicker wires the tab-icon autocomplete (options, current value
+// and change subscription) for tab idx of a TabView/SidebarTabs parent.
 func bindTabIconPicker(ac *inputs.ComboBox, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) {
 	const iconNone = "(none)"
 	options := append([]string{iconNone}, allIconNames()...)
@@ -822,6 +829,7 @@ func bindTabIconPicker(ac *inputs.ComboBox, parent *models.NodeJSON, idx int, tc
 			cur = append(cur, "")
 		}
 		cur[idx] = name
+		// Drop a trailing run of empties so the prop stays tidy.
 		for len(cur) > 0 && cur[len(cur)-1] == "" {
 			cur = cur[:len(cur)-1]
 		}
@@ -839,6 +847,8 @@ func bindTabIconPicker(ac *inputs.ComboBox, parent *models.NodeJSON, idx int, tc
 	})
 }
 
+// tabKindAt returns rail entry idx's kind, defaulting to tab past the
+// recorded kinds (the trailing-default-tab rule the rail helpers share).
 func tabKindAt(parent *models.NodeJSON, idx int) string {
 	if kinds := nodeops.GetTabKinds(parent); idx >= 0 && idx < len(kinds) {
 		return kinds[idx]
@@ -873,6 +883,8 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 	return row
 }
 
+// bindTabBadgeRow seeds and binds the badge-count row for tab idx of a
+// TabView/SidebarTabs parent (static label + combo + picker).
 func bindTabBadgeRow(row *cards.InspectorTabBadgeRow, doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) {
 	writeStatic := func(n int) {
 		setTabBadgeCount(parent, idx, n)
@@ -933,6 +945,8 @@ func bindTabBadgeRow(row *cards.InspectorTabBadgeRow, doc *models.Document, colu
 	row.SetPickerVisible(false)
 }
 
+// tabIconStrings returns the parent's tabIcons prop as []string,
+// tolerating the []interface{} shape a goread round-trip produces.
 func tabIconStrings(parent *models.NodeJSON) []string {
 	switch v := parent.Props["tabIcons"].(type) {
 	case []string:

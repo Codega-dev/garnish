@@ -20,6 +20,11 @@ func inspectorDeleteButton(id string, onClick func()) *inputs.Button {
 	return del
 }
 
+// plainBox returns a bare BaseWidget with no chrome (no background, no
+// border) — used for the invisible layout wrappers the inspector stacks, so
+// nesting doesn't paint a stack of views. (inputs.Container would draw
+// themed chrome; that's what made the Columns editor look like nested
+// rounded cards.)
 func plainBox(id string) *core.BaseWidget {
 	return core.NewBaseWidget(id)
 }

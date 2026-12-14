@@ -61,7 +61,7 @@ func TestOnClickSectionStampsChosenHandlers(t *testing.T) {
 	if !slices.Equal(labelTexts(), []string{"a", "c"}) {
 		t.Fatalf("after delete rows = %v", labelTexts())
 	}
-	if got, ok := node.Props["onClick"].([]interface{}); !ok || len(got) != 2 {
+	if got, ok := node.Props["onClick"].([]interface{}); !ok || !slices.Equal(got, []interface{}{"a", "c"}) {
 		t.Fatalf("prop after delete = %v", node.Props["onClick"])
 	}
 
@@ -72,7 +72,7 @@ func TestOnClickSectionStampsChosenHandlers(t *testing.T) {
 	if !slices.Equal(labelTexts(), []string{"a", "c", "d"}) {
 		t.Fatalf("after pick rows = %v", labelTexts())
 	}
-	if got, ok := node.Props["onClick"].([]interface{}); !ok || len(got) != 3 {
+	if got, ok := node.Props["onClick"].([]interface{}); !ok || !slices.Equal(got, []interface{}{"a", "c", "d"}) {
 		t.Fatalf("prop after pick = %v", node.Props["onClick"])
 	}
 

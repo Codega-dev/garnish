@@ -20,8 +20,9 @@ import (
 
 // --- shared tree-walking helpers --------------------------------------------
 
-// allWidgets recursively flattens a widget tree into a slice. Used by the
-// renderer tests to find a control deep inside the nested layout boxes
+// underlyingTreeForTest unwraps Tree/Table/List into their backing
+// *inputs.Tree so the test can introspect Root.Children. Duplicates the
+// sourcetrip helper to avoid importing the internal package from a test.
 func underlyingTreeForTest(w core.Widget) *inputs.Tree {
 	if t, ok := w.(*inputs.Tree); ok {
 		return t
@@ -428,8 +429,9 @@ func TestStyleSurvivesSaveLoad(t *testing.T) {
 
 // --- inspector fields: enum / string / unsupported / skip rule --------------
 
-// buttonVariantField pulls the Variant field schema off the generated
-// Button registry entry, skipping the test if the registry is out of date.
+// TestApplySchemaProps_EnumRoundTrip verifies a stored enum name applies
+// back onto a freshly-built widget as the right typed constant, and that
+// an unknown name is a no-op.
 func TestApplySchemaProps_EnumRoundTrip(t *testing.T) {
 	if _, ok := widgetschema.WidgetRegistry["*inputs.Button"]; !ok {
 		t.Skip("WidgetRegistry has no *inputs.Button entry")
@@ -448,8 +450,8 @@ func TestApplySchemaProps_EnumRoundTrip(t *testing.T) {
 	}
 }
 
-// TestRenderFlatField_StringPrefill covers the string editor pre-fill
-// from a stored prop.
+// TestShouldSkipInspectorField spot-checks which field shapes the
+// inspector renders (renderable → not skipped) vs. skips (opaque types).
 func TestShouldSkipInspectorField(t *testing.T) {
 	cases := []struct {
 		f        widgetschema.Field
@@ -533,9 +535,8 @@ func TestInspector_TypeHeader_ConvertDropdown(t *testing.T) {
 
 // --- inspector string-list editor -------------------------------------------
 
-// optionsField returns a Field describing a []string property on
-// inputs.ComboBox (Options), wired with real Get/Set so the seed-from-live
-// and sourcetrip.ApplyProps paths exercise reflection on a concrete type.
+// TestApplySchemaProps_StringSliceRoundTrip verifies a stored []interface{}
+// of strings applies back onto a freshly-built widget as a []string.
 func TestApplySchemaProps_StringSliceRoundTrip(t *testing.T) {
 	if _, ok := widgetschema.WidgetRegistry["*inputs.ComboBox"]; !ok {
 		t.Skip("WidgetRegistry has no *inputs.ComboBox entry")
@@ -554,8 +555,6 @@ func TestApplySchemaProps_StringSliceRoundTrip(t *testing.T) {
 	}
 }
 
-// TestRenderField_RoutesStringSliceToListEditor verifies the dispatcher
-// sends a []string field to the list editor (a control with an add
 // --- inspector tab-header section -------------------------------------------
 
 // TestBuildTabHeaderSection_NilWhenNotATab covers the negative cases:
@@ -884,9 +883,9 @@ func TestCanvas_TreeAddRowRefreshesCanvas(t *testing.T) {
 	}
 }
 
-// TestRenderTreeShape_SeedsFromLiveWidget verifies that opening a node
-// whose Props lack the field key seeds the editor from the live widget's
-// current slice (so a freshly-dropped widget shows its real values).
+// TestApplySchemaProps_TreeShapeRoundTrip verifies that a tree-shape edit
+// stored in node.Props as []map round-trips back onto a freshly-built
+// live widget via sourcetrip.ApplyProps + mapsToTypedSlice.
 func TestApplySchemaProps_TreeShapeRoundTrip(t *testing.T) {
 	// sourcetrip.ApplyProps keys off the live widget's actual type, so we need a
 	// real registered widget. Slider is in the generated registry and has a
@@ -912,6 +911,3 @@ func TestApplySchemaProps_TreeShapeRoundTrip(t *testing.T) {
 // (The reflective []map → typed-struct-slice conversion, including the
 // nested-slice case, is now in internal/sourcetrip; tested there.)
 
-// TestNewElementEntry_ZeroValuesByKind verifies a fresh "Add" entry has
-// the right zero value per field kind, including an empty slice for a
-// nested tree-shape field.

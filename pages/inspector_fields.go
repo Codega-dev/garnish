@@ -11,6 +11,13 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
+// inspectorTextInput builds the bare, label-less TextInput used for the
+// rows of a repeating-list editor (menu items, string-slice values) where a
+// section header already names the field, so a per-row floating label would
+// just repeat it. The Bare variant — no outline at idle, a focus border only
+// — keeps those dense list rows quiet. A single labelled field should use
+// labelledTextInput instead (its name rides in the border as a floating
+// label, so it needs no separate label row).
 func inspectorTextInput(id string) *inputs.TextInput {
 	ti := inputs.NewTextInput(id)
 	ti.SetVariant(theme.TextInputBare)
@@ -51,6 +58,9 @@ func labelledAutocomplete(id string, options []string, label string) *inputs.Com
 	return cmb
 }
 
+// enumSelectedIndex returns the index into f.EnumOptions to pre-select:
+// the option whose Name matches a stored prop, else the option whose
+// Value matches the live widget's current field value, else 0.
 func enumSelectedIndex(f widgetschema.Field, node *models.NodeJSON, live core.Widget) int {
 	if name, ok := node.Props[f.Name].(string); ok {
 		for i, opt := range f.EnumOptions {
@@ -116,6 +126,14 @@ func readNumberProp(node *models.NodeJSON, key string, fallback float64) float64
 	return fallback
 }
 
+// Default digit capacities for inspector number fields. Picking these per
+// column instead of pixel widths keeps every same-purpose field in the
+// inspector at exactly the same width.
+const (
+	inspectorIntDigits   = 4 // widget int props (Spacing, Columns, …)
+	inspectorFloatDigits = 6 // widget float props (extra room for a decimal point)
+)
+
 // labelledNumberField builds a NumberInput with a floating border label
 // — the M3 outlined-with-label treatment ("the label writes into the
 // border when the field has a value") the inspector uses for every
@@ -123,11 +141,6 @@ func readNumberProp(node *models.NodeJSON, key string, fallback float64) float64
 // width so the floated label has room to land in the notch; without
 // the recalculation the cap from numberField would clip long labels
 // over the +/- adornment column.
-const (
-	inspectorIntDigits   = 4 // widget int props (Spacing, Columns, …)
-	inspectorFloatDigits = 6 // widget float props (extra room for a decimal point)
-)
-
 func labelledNumberField(id string, digits int, label string) *inputs.NumberInput {
 	n := inputs.NewNumberInput(id)
 	n.SetSize(theme.TextInputSizeSmall)
