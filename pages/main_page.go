@@ -108,6 +108,10 @@ type MainPage struct {
 	// voiceToastKey is the posted item currently showing, "" when the list
 	// holds no voice toast.
 	voiceToastKey string
+	// voiceToastAction is the showing toast's action label ("Undo",
+	// "Open"), "" when it carries none. The row's own label carries the
+	// notice's title, so the tap dispatches on this.
+	voiceToastAction string
 	// voiceUndoUnsub tears down the canvas watch that retires the Undo
 	// toast once the document moves; nil while no Undo toast is up.
 	voiceUndoUnsub func()
@@ -116,9 +120,17 @@ type MainPage struct {
 	// dismiss path.
 	voiceHistory     *inputs.Popover
 	voiceHistoryOpen bool
-	// voiceHistoryPanel is the popover's content: the project's
+	// voiceHistoryPanel is the popover's session content: the project's
 	// voice-session chat panel, built on the entry's first click.
 	voiceHistoryPanel *cards.TicketChatPanel
+	// voiceHistoryContent is the popover's content container: it swaps
+	// between voiceEmptyLabel and voiceHistoryPanel. voiceEmptyLabel is
+	// the empty-state caption, built with the container.
+	voiceHistoryContent *inputs.Container
+	voiceEmptyLabel     *inputs.Label
+	// voiceSessionProbe substitutes the voice-session id read in tests;
+	// nil reads the session state.
+	voiceSessionProbe func() string
 	// env groups the app-level services built once here and threaded into
 	// pages at Wire time: commands, shell status line, shell alert strip,
 	// ambient ticket selection, and fonts. One struct so the next service
@@ -1059,7 +1071,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 		} else {
 			s.hotkey = hk
 			log.Printf("voice hotkey active: hold %s to speak a command", hk.ActiveCombo())
-			s.setVoiceTooltip()
+			s.setVoiceTooltip(false)
 			return
 		}
 	}

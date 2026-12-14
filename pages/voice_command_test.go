@@ -351,7 +351,7 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	}
 
 	// A recording that cannot be transcribed ends on the failure toast:
-	// the words the controller spoke, at error severity. Let the previous
+	// the error's own text, prefixed, at error severity. Let the previous
 	// command's goroutine return to Idle first.
 	for i := 0; i < 10; i++ {
 		s.Update()
@@ -361,6 +361,6 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	go func() { onDown(); time.Sleep(350 * time.Millisecond); onUp() }()
 	pumpUntil(t, s, func() bool {
 		n := voiceToast(t, s)
-		return n != nil && n.Body == "I could not understand that." && n.Severity == inputs.NoticeError
+		return n != nil && n.Body == "Voice: ears down" && n.Severity == inputs.NoticeError
 	})
 }
