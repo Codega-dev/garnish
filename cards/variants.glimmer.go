@@ -45,19 +45,17 @@ func (variants *Variants) Build() {
 	vm_fields_hdr := inputs.NewLabel("vm-fields-hdr", "Fields")
 	vm_fields_hdr.Typography = theme.UITextStyleSubtitle
 	vm_panel.AddChild(vm_fields_hdr)
-	Tree1 := inputs.NewTree("Tree1")
-	Tree1.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Show", Field: "Show"}, inputs.TreeColumn{Title: "Field", Field: "Field"}, inputs.TreeColumn{Title: "Value", Field: "Value"}})
-	Tree1.OverflowY = inputs.OverflowAuto
-	vm_panel.AddChild(Tree1)
+	FieldsGrid := inputs.NewPropertyGrid("FieldsGrid")
+	FieldsGrid.SetToggleTitle("Show")
+	vm_panel.AddChild(FieldsGrid)
 	vm_sep_3 := inputs.NewSeparator("vm-sep-3")
 	vm_panel.AddChild(vm_sep_3)
 	vm_style_hdr := inputs.NewLabel("vm-style-hdr", "Style")
 	vm_style_hdr.Typography = theme.UITextStyleSubtitle
 	vm_panel.AddChild(vm_style_hdr)
-	Tree2 := inputs.NewTree("Tree2")
-	Tree2.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Show", Field: "Set"}, inputs.TreeColumn{Title: "Style", Field: "Style"}, inputs.TreeColumn{Title: "Value", Field: "Value"}})
-	Tree2.OverflowY = inputs.OverflowAuto
-	vm_panel.AddChild(Tree2)
+	StyleGrid := inputs.NewPropertyGrid("StyleGrid")
+	StyleGrid.SetToggleTitle("Show")
+	vm_panel.AddChild(StyleGrid)
 	vm_sep_4 := inputs.NewSeparator("vm-sep-4")
 	vm_panel.AddChild(vm_sep_4)
 	vm_rules_hdr_row := inputs.NewContainer("vm-rules-hdr-row")
@@ -124,21 +122,31 @@ func (variants *Variants) Build() {
 	vm_stub.Wrap = true
 	variants.AddChild(vm_stub)
 
+	// Wires
+	FieldsGrid.SubscribeEdited(func(v inputs.PropertyEdited) { variants.OnFieldsGridEdited(v) })
+	FieldsGrid.SubscribeToggled(func(v inputs.PropertyToggled) { variants.OnFieldsGridToggled(v) })
+	FieldsGrid.SubscribeAction(func(v inputs.PropertyActionEvent) { variants.OnFieldsGridAction(v) })
+	FieldsGrid.SubscribeActivated(func(v inputs.PropertyActivated) { variants.OnFieldsGridActivated(v) })
+	StyleGrid.SubscribeEdited(func(v inputs.PropertyEdited) { variants.OnStyleGridEdited(v) })
+	StyleGrid.SubscribeToggled(func(v inputs.PropertyToggled) { variants.OnStyleGridToggled(v) })
+	StyleGrid.SubscribeAction(func(v inputs.PropertyActionEvent) { variants.OnStyleGridAction(v) })
+	StyleGrid.SubscribeActivated(func(v inputs.PropertyActivated) { variants.OnStyleGridActivated(v) })
+
 	// Data
 	variants.bindData()
 }
 
 // Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a
 // widget (its Target) to a query; the binding runtime reads these to wire it.
-var VariantsTree1Dataset = models.Dataset{
-	Name:       "tree1",
-	Target:     "Tree1",
+var VariantsFieldsGridDataset = models.Dataset{
+	Name:       "fieldsGrid",
+	Target:     "FieldsGrid",
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "FieldsSource"},
 }
 
-var VariantsTree2Dataset = models.Dataset{
-	Name:       "tree2",
-	Target:     "Tree2",
+var VariantsStyleGridDataset = models.Dataset{
+	Name:       "styleGrid",
+	Target:     "StyleGrid",
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "StyleSource"},
 }
 
@@ -163,17 +171,17 @@ var VariantsTree5Dataset = models.Dataset{
 // bindData wires this page's datasets to their widgets — generated from
 // the Configure data wizard; re-generated on every save.
 func (variants *Variants) bindData() {
-	Tree1, _ := core.FindByID(variants, "Tree1").(*inputs.Tree)
-	Tree2, _ := core.FindByID(variants, "Tree2").(*inputs.Tree)
+	FieldsGrid, _ := core.FindByID(variants, "FieldsGrid").(*inputs.PropertyGrid)
+	StyleGrid, _ := core.FindByID(variants, "StyleGrid").(*inputs.PropertyGrid)
 	Tree3, _ := core.FindByID(variants, "Tree3").(*inputs.Tree)
 	Tree4, _ := core.FindByID(variants, "Tree4").(*inputs.Tree)
 	Tree5, _ := core.FindByID(variants, "Tree5").(*inputs.Tree)
 
-	// Tree1 ← VariantsTree1Dataset
-	Tree1.SetSource(variants.FieldsSource())
+	// FieldsGrid ← VariantsFieldsGridDataset
+	FieldsGrid.SetSource(variants.FieldsSource())
 
-	// Tree2 ← VariantsTree2Dataset
-	Tree2.SetSource(variants.StyleSource())
+	// StyleGrid ← VariantsStyleGridDataset
+	StyleGrid.SetSource(variants.StyleSource())
 
 	// Tree3 ← VariantsTree3Dataset
 	Tree3.SetSource(variants.RulesSource())

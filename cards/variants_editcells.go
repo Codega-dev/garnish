@@ -248,15 +248,6 @@ func toggleVariantStyleShow(v *catalog.Variant, field string, on bool) {
 	v.InspectorFields = out
 }
 
-// styleShowCell is the Style table's Show checkbox: whether the style field is
-// surfaced in an instance's inspector (opt-in). Commits through
-// toggleVariantStyleShow.
-func (v *Variants) styleShowCell(id, field string, shown, owned bool) core.Widget {
-	return checkboxCell(id, shown, owned, showColW, func(on bool) {
-		v.editVariant(func(vr *catalog.Variant) { toggleVariantStyleShow(vr, field, on) })
-	})
-}
-
 // renderOverrideValue formats a FieldOverride value as the Go expression a
 // glimmer source literal needs. Scalars render directly; an enum-typed value
 // resolves to its package-qualified const name via the field's schema. ok is
@@ -343,21 +334,6 @@ func checkboxCell(id string, checked, editable bool, w int, onToggle func(bool))
 		cb.SubscribeChanged(func(sel []int) { onToggle(len(sel) > 0 && sel[0] == 0) })
 	}
 	return cb
-}
-
-// fieldShowCell is the Fields table's Show checkbox: whether the field is
-// surfaced in the inspector for instances using this variant.
-//
-// shownNow is the ONE map every row in this table shares, and each toggle writes
-// its own row back into it. An edit deliberately does not reload the source (that
-// would rebuild the row under the cursor), so without this the second checkbox
-// clicked would re-apply the state captured before the first click and silently
-// revert it.
-func (v *Variants) fieldShowCell(id, field string, shown, owned bool, contentFields []string, shownNow map[string]bool) core.Widget {
-	return checkboxCell(id, shown, owned, showColW, func(on bool) {
-		shownNow[field] = on
-		v.editVariant(func(vr *catalog.Variant) { toggleVariantShow(vr, field, on, contentFields, shownNow) })
-	})
 }
 
 // fieldValueEditor returns the value editor for one field: a typed, write-back

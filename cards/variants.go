@@ -28,8 +28,8 @@ type Variants struct {
 	base        string // catalog widget Name whose variants are edited
 	variantName string // the selected variant's Name
 
-	fieldsSrc *rowFuncSource
-	styleSrc  *rowFuncSource
+	fieldsSrc *propertyFuncSource
+	styleSrc  *propertyFuncSource
 	matrixSrc *rowFuncSource
 	rulesSrc  *rowFuncSource
 	// childStylesSrc serves the Child styles list: the variant's tagged
@@ -44,6 +44,18 @@ type Variants struct {
 	// (hidden for a built-in variant — no dead control).
 	picker *inputs.ComboBox
 	delBtn *inputs.Button
+
+	// fieldsGrid and styleGrid are the Fields and Style PropertyGrids declared
+	// by Build(); resolved in wire() so a handler can expand a row by key.
+	fieldsGrid *inputs.PropertyGrid
+	styleGrid  *inputs.PropertyGrid
+
+	// shownNow and contentFields are the Show state and content field names the
+	// last fieldsRows call rendered; every Fields-grid toggle edits this one map
+	// (an edit does not reload, so re-deriving it per toggle would revert the
+	// previous toggle).
+	shownNow      map[string]bool
+	contentFields []string
 
 	// Rules chrome: the add-rule button (hidden when the current variant is
 	// not rules-editable) and the empty-state labels for the Rules and
@@ -151,8 +163,8 @@ func NewVariants() *Variants {
 		base:        "Button",
 		variantName: "Filled",
 	}
-	v.fieldsSrc = newHierRowFuncSource(v.FieldsSourceColumns(), v.fieldsRows, v.conditionKids)
-	v.styleSrc = newHierRowFuncSource(v.StyleSourceColumns(), v.styleRows, v.conditionKids)
+	v.fieldsSrc = newPropertyFuncSource(v.fieldsRows, v.conditionKids)
+	v.styleSrc = newPropertyFuncSource(v.styleRows, v.conditionKids)
 	// The matrix source advertises NO columns (nil) so a bound Tree keeps the
 	// columns the designer authors — each binds a Field read from the row's
 	// Record. See VariantMatrixSource.
@@ -188,17 +200,105 @@ func (v *Variants) SetVariant(base, name string) {
 	v.refreshPicker()
 }
 
-// FieldsSource is the row source for the Fields table: one row per FieldSpec on
-// the selected variant's base widget — [Show ☑ | field name | value control].
-// It returns inputs.DataSource (a data.PagedSource[data.Row] plus a Columns()
-// bundle), so it drives BOTH a stamping Container (Container.SetSource) and a
-// Tree (Tree.SetSource) — the binding dialog discovers it by the func()
-// inputs.DataSource signature and emits the right call for the target.
-func (v *Variants) FieldsSource() inputs.DataSource { return v.fieldsSrc }
+// FieldsSource is the row source for the Fields grid: one PropertyRow per
+// content field on the selected variant's base widget (Show toggle, name, and
+// the value editor picked from the field's type). It returns
+// inputs.PropertySource, so a PropertyGrid renders it; the binding dialog
+// discovers it by signature (projectmethods.ScanPropertySources) and offers it
+// for a PropertyGrid target.
+func (v *Variants) FieldsSource() inputs.PropertySource { return v.fieldsSrc }
 
-// StyleSource is the row source for the Style table: one row per style slot the
-// variant's StyleLayer can set — [Set ☑ | slot name | value].
-func (v *Variants) StyleSource() inputs.DataSource { return v.styleSrc }
+// StyleSource is the row source for the Style grid: one PropertyRow per style
+// field the variant's base widget declares (Show toggle, name, value editor
+// picked from the field's type). A PropertyGrid renders it; the binding dialog
+// offers it for a PropertyGrid target by signature.
+func (v *Variants) StyleSource() inputs.PropertySource { return v.styleSrc }
+
+// OnFieldsGridEdited commits a Fields grid value edit (the FieldsGrid wires it
+// in Build()).
+func (v *Variants) OnFieldsGridEdited(ev inputs.PropertyEdited) { v.onFieldEdited(ev) }
+
+// OnStyleGridEdited commits a Style grid value edit (the StyleGrid wires it in
+// Build()).
+func (v *Variants) OnStyleGridEdited(ev inputs.PropertyEdited) { v.onFieldEdited(ev) }
+
+// OnFieldsGridAction routes a Fields grid row action, the ⊕ that adds a
+// condition (the FieldsGrid wires it in Build()).
+func (v *Variants) OnFieldsGridAction(ev inputs.PropertyActionEvent) {
+	v.variantConds().handleAction(ev, v.conditionSeed)
+}
+
+// OnStyleGridAction routes a Style grid row action, the ⊕ that adds a
+// condition (the StyleGrid wires it in Build()).
+func (v *Variants) OnStyleGridAction(ev inputs.PropertyActionEvent) {
+	v.variantConds().handleAction(ev, v.conditionSeed)
+}
+
+// OnFieldsGridActivated opens the condition editor behind a Fields grid row
+// (the FieldsGrid wires it in Build()).
+func (v *Variants) OnFieldsGridActivated(ev inputs.PropertyActivated) {
+	v.variantConds().handleActivated(ev)
+}
+
+// OnStyleGridActivated opens the condition editor behind a Style grid row (the
+// StyleGrid wires it in Build()).
+func (v *Variants) OnStyleGridActivated(ev inputs.PropertyActivated) {
+	v.variantConds().handleActivated(ev)
+}
+
+// onFieldEdited commits one grid value edit: a condition's use value when the
+// row is one, else the field's plain override. Neither reloads the source (the
+// grid never reloads on an edit either).
+func (v *Variants) onFieldEdited(ev inputs.PropertyEdited) {
+	spec, ok := catalog.FieldSpecFor(v.base, ev.Field)
+	if ok {
+		sf := widgetschemaFieldsFor(v.base)[ev.Field]
+		if v.variantConds().handleEdit(ev, func(val any) string { return encodeConditionValue(spec, sf, val) }) {
+			return
+		}
+	}
+	v.editVariant(func(vr *catalog.Variant) { setVariantFieldOverride(vr, ev.Field, ev.Value) })
+}
+
+// OnFieldsGridToggled commits a Fields grid Show toggle (the FieldsGrid wires
+// it in Build()). The toggle edits the one shownNow map the last fieldsRows
+// call rendered, so two toggles with no reload between both stick.
+func (v *Variants) OnFieldsGridToggled(ev inputs.PropertyToggled) {
+	if v.shownNow == nil || !strings.HasPrefix(string(ev.Key), "f:") {
+		return
+	}
+	field := strings.TrimPrefix(string(ev.Key), "f:")
+	v.shownNow[field] = ev.On
+	v.editVariant(func(vr *catalog.Variant) { toggleVariantShow(vr, field, ev.On, v.contentFields, v.shownNow) })
+}
+
+// OnStyleGridToggled commits a Style grid Show toggle (the StyleGrid wires it
+// in Build()).
+func (v *Variants) OnStyleGridToggled(ev inputs.PropertyToggled) {
+	if !strings.HasPrefix(string(ev.Key), "sf:") {
+		return
+	}
+	field := strings.TrimPrefix(string(ev.Key), "sf:")
+	v.editVariant(func(vr *catalog.Variant) { toggleVariantStyleShow(vr, field, ev.On) })
+}
+
+// conditionSeed is the field's current value in the stored encoding, the seed
+// of a new condition: the effective value when known, else the variant's
+// declared override, else the default (the order fieldsRows uses).
+func (v *Variants) conditionSeed(field string) string {
+	spec, _ := catalog.FieldSpecFor(v.base, field)
+	cur := spec.Default
+	vr, _ := catalog.LookupVariant(v.base, v.variantName)
+	for _, fo := range vr.FieldOverrides {
+		if fo.Field == field {
+			cur = fo.Value
+		}
+	}
+	if e, ok := v.effValues[field]; ok {
+		cur = e
+	}
+	return encodeConditionValue(spec, widgetschemaFieldsFor(v.base)[field], cur)
+}
 
 // VariantMatrixSource is the row source for a variant-comparison Tree: one row
 // per variant of the selected base widget, each row's Record carrying every
@@ -266,45 +366,26 @@ func (v *Variants) matrixRows() []data.Row {
 	return rows
 }
 
-// FieldsSourceColumns / StyleSourceColumns are the Tree column layouts the two
-// sources advertise via Columns(): a Container ignores them (it stamps each
-// Row's Cells through its item template), a Tree uses them to lay the same cells
-// out in aligned columns. They are also the sources' *design-time* schema — the
-// binding wizard reads these literals by name convention (a `<Source>Columns`
-// method returning a `[]inputs.TreeColumn` literal) to show, in the Columns
-// step, which columns a function source renders. Keep the bodies plain
-// composite literals so the AST scan (projectmethods.ScanRowSourceColumns) can
-// extract each column's Title, Field, and CellType without running the code.
-// Field names the data.Row.Record key each column reads — the rows carry the
-// same keys, so a wizard-authored column resolves its value field-keyed.
-func (v *Variants) FieldsSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		// No CellType: the cell renders from the value's type — a bool Show is a
-		// checkbox, a mixed-typed Value is a checkbox on its bool rows and a
-		// label elsewhere.
-		{Title: "Show", Field: "Show", ValueKind: "bool", Width: showColW, Align: inputs.ColumnAlignCenter},
-		{Title: "Field", Field: "Field", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 90},
-		{Title: "Value", Field: "Value", Width: valueColW},
-	}
-}
-
-func (v *Variants) StyleSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		{Title: "Show", Field: "Set", ValueKind: "bool", Width: showColW, Align: inputs.ColumnAlignCenter},
-		{Title: "Style", Field: "Style", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 90},
-		{Title: "Value", Field: "Value", ValueKind: "string", Width: valueColW},
-	}
-}
-
-// wire connects the designer-authored controls to behavior. The three Trees are
+// wire connects the designer-authored controls to behavior. The grids are
 // bound to their sources by bindData() (generated); wire() owns the parts a
 // .glimmer.go can't express: the variant picker, the Copy / Delete actions,
 // and the Rules section's add button plus empty-state label.
 // IDs match variants.glimmer.go.
 func (v *Variants) wire() {
-	// Tree4 (child styles) self-scrolls (OverflowY set in Build()), like the
-	// tables above: palette entries stay inspectable no matter how the panel
-	// squeezes.
+	// FieldsGrid and StyleGrid are the declared grids a condition handler
+	// expands by key. Their row actions are declared here rather than in
+	// Build(): goread's shared SetActions case only accepts bare widget
+	// identifiers, so a []inputs.PropertyAction literal in Build() cannot
+	// round-trip through a designer save. Everything else about the grids is
+	// declared in Build().
+	v.fieldsGrid, _ = core.FindByID(v, "FieldsGrid").(*inputs.PropertyGrid)
+	v.styleGrid, _ = core.FindByID(v, "StyleGrid").(*inputs.PropertyGrid)
+	if v.fieldsGrid != nil {
+		v.fieldsGrid.SetActions([]inputs.PropertyAction{condAction})
+	}
+	if v.styleGrid != nil {
+		v.styleGrid.SetActions([]inputs.PropertyAction{condAction})
+	}
 	if picker, ok := core.FindByID(v, "vm-picker").(*inputs.ComboBox); ok {
 		v.picker = picker
 		// Outlined labeled selector: the label notches the top border rather than
@@ -556,12 +637,13 @@ func (s *rowFuncSource) Reload() {
 // allow-list; with none declared, a field the variant does not control is shown
 // and one it does (effective ≠ default) is hidden — the variant owns it, so it
 // isn't offered for per-instance editing.
-func (v *Variants) fieldsRows() []data.Row {
+func (v *Variants) fieldsRows() []inputs.PropertyRow {
 	w, ok := catalog.Get(v.base)
 	if !ok || len(w.AllFields()) == 0 {
 		// A project custom widget the catalog can't describe: scan its struct
 		// fields from source and show them read-only (parity with the designer's
 		// VariantsPanel). nil when there's no project root / no match.
+		v.shownNow, v.contentFields = nil, nil
 		return v.customFieldRows()
 	}
 	vr, _ := catalog.LookupVariant(v.base, v.variantName)
@@ -578,8 +660,7 @@ func (v *Variants) fieldsRows() []data.Row {
 	for _, fo := range vr.FieldOverrides {
 		over[fo.Field] = fo.Value
 	}
-	eff := v.effValues                      // computed once per selection (SetBase/SetVariant), never here
-	schema := widgetschemaFieldsFor(v.base) // enum option vocabulary, by field name
+	eff := v.effValues // computed once per selection (SetBase/SetVariant), never here
 	// The editable content fields: the set a Show toggle rewrites. Style fields
 	// are the separate opt-in half (styleFieldRows / toggleVariantStyleShow), and
 	// Variant / VariantName are the variant selection itself — neither has a row
@@ -637,8 +718,10 @@ func (v *Variants) fieldsRows() []data.Row {
 		}
 		shownNow[f.Name] = isShown
 	}
+	v.shownNow = shownNow
+	v.contentFields = allFields
 
-	rows := make([]data.Row, 0, len(w.Fields)+len(w.Features)+len(w.Style))
+	rows := make([]inputs.PropertyRow, 0, len(w.Fields)+len(w.Features)+len(w.Style))
 	for _, f := range w.AllFields() {
 		// The Variant / VariantName field IS the variant selection — echoing it as
 		// an editable field row is circular (matches inspector_variant.VariantFields).
@@ -656,26 +739,16 @@ func (v *Variants) fieldsRows() []data.Row {
 		// Data fields render Show-only: a variant cannot pin them
 		// (registration refuses), but the Show list still surfaces them.
 		editable := owned && w.Group(f.Name) != "Fields"
-		nameCell, valueCell, hasKids := v.conditionCells(f, data.Key("f:"+f.Name), cur,
-			nameLabel("vf-name-"+f.Name, f.Name),
-			v.fieldValueEditor("vf-val-"+f.Name, f, schema[f.Name], cur, editable, func(val any) {
-				v.editVariant(func(vr *catalog.Variant) { setVariantFieldOverride(vr, f.Name, val) })
-			}), editable)
-		rows = append(rows, data.Row{
-			Key:     data.Key("f:" + f.Name),
-			Label:   f.Name,
-			HasKids: hasKids,
-			Cells: []core.Widget{
-				v.fieldShowCell("vf-show-"+f.Name, f.Name, isShown, owned, allFields, shownNow),
-				nameCell,
-				valueCell,
-			},
-			Record: map[string]any{
-				"Show":  isShown,
-				"Field": f.Name,
-				"Value": cur,
-			},
-		})
+		row := inputs.PropertyRow{
+			Key:          data.Key("f:" + f.Name),
+			Label:        f.Name,
+			Field:        f,
+			Value:        cur,
+			ReadOnly:     !editable,
+			Toggle:       propertyToggle(isShown),
+			ToggleLocked: !owned,
+		}
+		rows = append(rows, v.conditionRow(row, f, owned))
 	}
 	return rows
 }
@@ -726,7 +799,7 @@ func valuesEqual(a, b any) bool {
 // returns them as read-only rows — the fallback for a project custom widget the
 // catalog can't construct. Empty when no project root is wired or nothing
 // matches. Mirrors the designer VariantsPanel's customFieldNodes.
-func (v *Variants) customFieldRows() []data.Row {
+func (v *Variants) customFieldRows() []inputs.PropertyRow {
 	if v.projectRoot == nil {
 		return nil
 	}
@@ -734,21 +807,17 @@ func (v *Variants) customFieldRows() []data.Row {
 	if root == "" {
 		return nil
 	}
-	var rows []data.Row
+	var rows []inputs.PropertyRow
 	for _, ps := range projectstructs.Scan(root) {
 		if ps.Name != v.base {
 			continue
 		}
 		for _, f := range ps.Fields {
-			rows = append(rows, data.Row{
+			rows = append(rows, inputs.PropertyRow{
 				Key:   data.Key("cf:" + f.Name),
+				Kind:  inputs.PropertyNote,
 				Label: f.Name,
-				Cells: []core.Widget{
-					valueLabel("cf-show-"+f.Name, ""),
-					nameLabel("cf-name-"+f.Name, f.Name),
-					valueLabel("cf-val-"+f.Name, f.Type),
-				},
-				Record: map[string]any{"Show": false, "Field": f.Name, "Value": f.Type},
+				Note:  f.Type,
 			})
 		}
 		break
@@ -759,7 +828,7 @@ func (v *Variants) customFieldRows() []data.Row {
 // styleRows enumerates the variant's style-typed fields (FieldColor / FieldDim)
 // as Style-table rows via styleFieldRows. Every widget carries its style as
 // ColorValue / DimValue fields now, so this is always the field-override editor.
-func (v *Variants) styleRows() []data.Row {
+func (v *Variants) styleRows() []inputs.PropertyRow {
 	vr, _ := catalog.LookupVariant(v.base, v.variantName)
 	// Style is editable for a custom variant always, and for a BUILT-IN only under
 	// dev mode.
@@ -778,7 +847,7 @@ func (v *Variants) styleRows() []data.Row {
 // on the variant — exactly the fieldsRows editing path, just filtered to the
 // style-typed fields. There is no inherit toggle: the field model has no nil
 // slot, so the Set column is left blank.
-func (v *Variants) styleFieldRows(owned bool) []data.Row {
+func (v *Variants) styleFieldRows(owned bool) []inputs.PropertyRow {
 	w, ok := catalog.Get(v.base)
 	if !ok {
 		return nil
@@ -794,8 +863,7 @@ func (v *Variants) styleFieldRows(owned bool) []data.Row {
 		shown[name] = true
 	}
 	eff := v.effValues
-	schema := widgetschemaFieldsFor(v.base)
-	var rows []data.Row
+	var rows []inputs.PropertyRow
 	for _, f := range w.Style {
 		cur := f.Default
 		if e, ok := eff[f.Name]; ok {
@@ -805,47 +873,23 @@ func (v *Variants) styleFieldRows(owned bool) []data.Row {
 		if name == "" {
 			name = f.Name
 		}
-		nameCell, valueCell, hasKids := v.conditionCells(f, data.Key("sf:"+f.Name), cur,
-			nameLabel("vs-name-"+f.Name, name),
-			v.fieldValueEditor("vs-val-"+f.Name, f, schema[f.Name], cur, owned, func(val any) {
-				v.editVariant(func(vr *catalog.Variant) { setVariantFieldOverride(vr, f.Name, val) })
-			}), owned)
-		rows = append(rows, data.Row{
-			Key:     data.Key("sf:" + f.Name),
-			Label:   name,
-			HasKids: hasKids,
-			Cells: []core.Widget{
-				v.styleShowCell("vs-show-"+f.Name, f.Name, shown[f.Name], owned),
-				nameCell,
-				valueCell,
-			},
-			Record: map[string]any{"Set": shown[f.Name], "Style": name, "Value": styleFieldValueStr(cur)},
-		})
+		row := inputs.PropertyRow{Key: data.Key("sf:" + f.Name), Label: name, Field: f, Value: cur, ReadOnly: !owned, Toggle: propertyToggle(shown[f.Name]), ToggleLocked: !owned}
+		rows = append(rows, v.conditionRow(row, f, owned))
 	}
 	return rows
 }
 
-// styleFieldValueStr renders a style field's effective value for the Record
-// (the field-keyed Value column a bound Tree reads); the interactive editor
-// lives in the row's Cells.
-func styleFieldValueStr(cur any) string {
-	switch cv := cur.(type) {
-	case theme.ColorValue:
-		return cv.String()
-	case theme.DimValue:
-		return fmt.Sprintf("%d", cv.Literal)
-	case theme.SpaceValue:
-		return cv.String()
-	}
-	return fmt.Sprintf("%v", cur)
-}
+// valueColW is the value column width shared by the row cells and the panel's
+// header (variants.glimmer.go).
+const valueColW = 130
 
-// Column widths shared by the row cells and the panel's header (variants.glimmer.go),
-// so a bound Fields/Style table lines up under its header.
-const (
-	showColW  = 44  // the show/set checkbox column
-	valueColW = 130 // the value column
-)
+// propertyToggle maps a checkbox state onto a grid toggle cell.
+func propertyToggle(on bool) inputs.PropertyToggle {
+	if on {
+		return inputs.ToggleOn
+	}
+	return inputs.ToggleOff
+}
 
 func nameLabel(id, text string) core.Widget {
 	l := inputs.NewLabel(id, text)
