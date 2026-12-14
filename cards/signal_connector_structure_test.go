@@ -5,6 +5,7 @@ import (
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
 // structureDoc is a Button with one handler wire carrying a string arg —
@@ -59,10 +60,10 @@ func TestStructureChanged_FiresOnDelete(t *testing.T) {
 	fired := 0
 	sc := structureConnector(t, doc, &fired)
 	sec := findHeading(sc, "Clicked")
-	if sec == nil || len(sec.Children) == 0 {
+	if sec == nil || len(sec.kids) == 0 {
 		t.Fatal("setup: no handler row to delete")
 	}
-	sc.onTreeNodeDeleted(sec.Children[0])
+	sc.OnConnectionsAction(inputs.PropertyActionEvent{Key: sec.kids[0].Key, Action: "delete"})
 	if fired != 1 {
 		t.Fatalf("delete fired %d times, want 1", fired)
 	}

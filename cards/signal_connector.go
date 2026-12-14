@@ -92,8 +92,9 @@ type SignalConnector struct {
 	// connSrc is the Connections grid's row source over rows and kids.
 	connSrc *propertyFuncSource
 
-	// expanded records keys expandNew has opened once; pendingExpand holds
-	// handler keys with slots not yet opened (not showing yet).
+	// expanded records keys expandNew has opened since the last reload;
+	// pendingExpand holds handler keys with slots not yet opened (not
+	// showing yet).
 	expanded      map[data.Key]bool
 	pendingExpand []data.Key
 
@@ -238,6 +239,9 @@ func (sc *SignalConnector) refresh() {
 	sc.slotByKey = map[data.Key]argSlot{}
 	sc.addByKey = map[data.Key]addTarget{}
 	sc.pendingExpand = nil
+	// A whole-source Reload rebuilds every grid row collapsed, so what was
+	// opened before it is open no longer: expansion restarts per reload.
+	sc.expanded = map[data.Key]bool{}
 	if sc.connSrc == nil {
 		return
 	}
@@ -544,9 +548,10 @@ func (sc *SignalConnector) addRow(sigKey data.Key, sig, declared catalog.SignalE
 }
 
 // expandNew expands each signal heading, then each handler with slots, the
-// first time it shows: a key expands once, so a heading the user collapses
-// stays collapsed across refreshes. A key whose row is not showing yet (the
-// grid has not paged it) stays pending for the next layout.
+// first time it shows after a reload: a key expands once per reload, so a
+// heading the user collapses stays collapsed until the rows rebuild (the
+// grid's Reload rebuilds every row collapsed). A key whose row is not
+// showing yet (the grid has not paged it) stays pending for the next layout.
 func (sc *SignalConnector) expandNew() bool {
 	g := sc.grid()
 	if g == nil {
