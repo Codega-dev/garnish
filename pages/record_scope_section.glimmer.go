@@ -17,7 +17,7 @@ import (
 // definition, helpers, comments, imports you've added) is preserved.
 func (recordScopeSection *RecordScopeSection) Build() {
 	recordScopeSection.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1.5)))
-	ed_recordSource := inputs.NewComboBox("ed_recordSource", []string{})
+	ed_recordSource := inputs.NewComboBox("ed_recordSource", []string{"(none)"})
 	ed_recordSource.SetComboVariant(inputs.ComboAutocomplete)
 	ed_recordSource.SetLabel("Record")
 	ed_recordSource.SetSize(theme.TextInputSizeSmall)
