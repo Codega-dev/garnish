@@ -108,7 +108,6 @@ func (designBoardView *DesignBoardView) Build() {
 	db_notes.SetVisible(false)
 	db_change_card := inputs.NewCard("db-change-card")
 	db_change_card.SetVisible(false)
-	db_change_card.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	db_change_card_title := inputs.NewLabel("db-change-card-title", "Change request")
 	db_change_card_title.Typography = theme.UITextStyleSubtitle
 	db_change_card.AddChild(db_change_card_title)
@@ -122,7 +121,6 @@ func (designBoardView *DesignBoardView) Build() {
 	db_notes.AddChild(db_change_card)
 	db_questions := inputs.NewCard("db-questions")
 	db_questions.SetVisible(false)
-	db_questions.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	db_questions_title := inputs.NewLabel("db-questions-title", "Questions")
 	db_questions_title.Typography = theme.UITextStyleSubtitle
 	db_questions.AddChild(db_questions_title)
@@ -136,7 +134,6 @@ func (designBoardView *DesignBoardView) Build() {
 	db_notes.AddChild(db_questions)
 	db_decisions := inputs.NewCard("db-decisions")
 	db_decisions.SetVisible(false)
-	db_decisions.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	db_decisions_title := inputs.NewLabel("db-decisions-title", "Decisions")
 	db_decisions_title.Typography = theme.UITextStyleSubtitle
 	db_decisions.AddChild(db_decisions_title)
@@ -150,7 +147,6 @@ func (designBoardView *DesignBoardView) Build() {
 	db_notes.AddChild(db_decisions)
 	db_gaps := inputs.NewCard("db-gaps")
 	db_gaps.SetVisible(false)
-	db_gaps.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	db_gaps_title := inputs.NewLabel("db-gaps-title", "Gaps")
 	db_gaps_title.Typography = theme.UITextStyleSubtitle
 	db_gaps.AddChild(db_gaps_title)
