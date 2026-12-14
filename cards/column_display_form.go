@@ -75,8 +75,8 @@ type ColumnTextPart struct {
 }
 
 // ColumnDisplayValues seeds a ColumnDisplayForm with a column's current display
-// settings. AlignmentRadio is 0=Left / 1=Center / 2=Right. Sizing is one of
-// "Auto" / "Content" / "Fixed" / "Stretch" (empty reads as "Auto").
+// settings. AlignmentRadio is 0=Auto / 1=Left / 2=Center / 3=Right. Sizing is
+// one of "Auto" / "Content" / "Fixed" / "Stretch" (empty reads as "Auto").
 type ColumnDisplayValues struct {
 	Binding        string // read-only "feeds from" field name; "" = unbound
 	Header         string
@@ -153,7 +153,7 @@ const widgetCellType = "Widget"
 // ColumnDisplayChange is one field edit the form emits. Field is the semantic
 // name ("Header" / "CellType" / "AlignmentRadio" / "Sizing" / "Aggregate" /
 // "Width" / "Flex" / "MinWidth" / "MaxWidth" / "Sortable" / "Resizable" / "ShowHeader" / "RowIcon" /
-// "CellWidget" / "CellProps" / "ValueIcons" / "TextParts" / "Editor" (an inputs.CellEditor, the whole value)); Value is a string, an int (AlignmentRadio 0..2,
+// "CellWidget" / "CellProps" / "ValueIcons" / "TextParts" / "Editor" (an inputs.CellEditor, the whole value)); Value is a string, an int (AlignmentRadio 0..3,
 // Width, Flex, MinWidth, MaxWidth), a bool, or (for CellProps) the full
 // prop → field map, or (for ValueIcons) the full []ColumnValueIcon list, or (for TextParts) the full []ColumnTextPart list.
 // The host maps these onto its own persistence.
