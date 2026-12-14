@@ -108,10 +108,8 @@ func (variants *Variants) Build() {
 	vm_desc_add.SetTooltip("Add descendant")
 	vm_desc_hdr_row.AddChild(vm_desc_add)
 	vm_panel.AddChild(vm_desc_hdr_row)
-	Tree5 := inputs.NewTree("Tree5")
-	Tree5.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Descendant", Field: "Descendant"}, inputs.TreeColumn{Title: "Value", Field: "Value"}, inputs.TreeColumn{Field: "Actions"}})
-	Tree5.OverflowY = inputs.OverflowAuto
-	vm_panel.AddChild(Tree5)
+	DescendantsGrid := inputs.NewPropertyGrid("DescendantsGrid")
+	vm_panel.AddChild(DescendantsGrid)
 	vm_desc_empty := inputs.NewLabel("vm-desc-empty", "No descendant styles — children wear their code defaults.")
 	vm_panel.AddChild(vm_desc_empty)
 	Spacer1 := inputs.NewSpacer("Spacer1")
@@ -131,6 +129,8 @@ func (variants *Variants) Build() {
 	StyleGrid.SubscribeToggled(func(v inputs.PropertyToggled) { variants.OnStyleGridToggled(v) })
 	StyleGrid.SubscribeAction(func(v inputs.PropertyActionEvent) { variants.OnStyleGridAction(v) })
 	StyleGrid.SubscribeActivated(func(v inputs.PropertyActivated) { variants.OnStyleGridActivated(v) })
+	DescendantsGrid.SubscribeEdited(func(v inputs.PropertyEdited) { variants.OnDescendantsGridEdited(v) })
+	DescendantsGrid.SubscribeAction(func(v inputs.PropertyActionEvent) { variants.OnDescendantsGridAction(v) })
 
 	// Data
 	variants.bindData()
@@ -162,9 +162,9 @@ var VariantsTree4Dataset = models.Dataset{
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "ChildStylesSource"},
 }
 
-var VariantsTree5Dataset = models.Dataset{
-	Name:       "tree5",
-	Target:     "Tree5",
+var VariantsDescendantsGridDataset = models.Dataset{
+	Name:       "descendantsGrid",
+	Target:     "DescendantsGrid",
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "DescendantsSource"},
 }
 
@@ -175,7 +175,7 @@ func (variants *Variants) bindData() {
 	StyleGrid, _ := core.FindByID(variants, "StyleGrid").(*inputs.PropertyGrid)
 	Tree3, _ := core.FindByID(variants, "Tree3").(*inputs.Tree)
 	Tree4, _ := core.FindByID(variants, "Tree4").(*inputs.Tree)
-	Tree5, _ := core.FindByID(variants, "Tree5").(*inputs.Tree)
+	DescendantsGrid, _ := core.FindByID(variants, "DescendantsGrid").(*inputs.PropertyGrid)
 
 	// FieldsGrid ← VariantsFieldsGridDataset
 	FieldsGrid.SetSource(variants.FieldsSource())
@@ -189,6 +189,6 @@ func (variants *Variants) bindData() {
 	// Tree4 ← VariantsTree4Dataset
 	Tree4.SetSource(variants.ChildStylesSource())
 
-	// Tree5 ← VariantsTree5Dataset
-	Tree5.SetSource(variants.DescendantsSource())
+	// DescendantsGrid ← VariantsDescendantsGridDataset
+	DescendantsGrid.SetSource(variants.DescendantsSource())
 }

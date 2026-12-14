@@ -38,7 +38,7 @@ type Variants struct {
 	childStylesSrc *rowFuncSource
 	// descSrc serves the Descendants list: the variant's descendant-style
 	// rules (role → child base → overrides), below Child styles.
-	descSrc *rowFuncSource
+	descSrc *propertyFuncSource
 
 	// Resolved from Build() in wire(): the variant picker and the Delete button
 	// (hidden for a built-in variant — no dead control).
@@ -49,6 +49,7 @@ type Variants struct {
 	// by Build(); resolved in wire() so a handler can expand a row by key.
 	fieldsGrid *inputs.PropertyGrid
 	styleGrid  *inputs.PropertyGrid
+	descGrid   *inputs.PropertyGrid
 
 	// shownNow and contentFields are the Show state and content field names the
 	// last fieldsRows call rendered; every Fields-grid toggle edits this one map
@@ -171,7 +172,7 @@ func NewVariants() *Variants {
 	v.matrixSrc = newRowFuncSource(nil, v.matrixRows)
 	v.rulesSrc = newHierRowFuncSource(v.RulesSourceColumns(), v.rulesRows, v.ruleKids)
 	v.childStylesSrc = newHierRowFuncSource(v.ChildStylesSourceColumns(), v.childStyleRows, v.ruleKids)
-	v.descSrc = newHierRowFuncSource(v.DescendantsSourceColumns(), v.descRows, v.descKids)
+	v.descSrc = newPropertyFuncSource(v.descRows, v.descKids)
 	v.Build()
 	v.wire()
 	v.effValues = effectiveVariantValues(v.base, v.variantName)
@@ -386,6 +387,7 @@ func (v *Variants) wire() {
 	if v.styleGrid != nil {
 		v.styleGrid.SetActions([]inputs.PropertyAction{condAction})
 	}
+	v.descGrid, _ = core.FindByID(v, "DescendantsGrid").(*inputs.PropertyGrid)
 	if picker, ok := core.FindByID(v, "vm-picker").(*inputs.ComboBox); ok {
 		v.picker = picker
 		// Outlined labeled selector: the label notches the top border rather than
@@ -882,6 +884,15 @@ func (v *Variants) styleFieldRows(owned bool) []inputs.PropertyRow {
 // valueColW is the value column width shared by the row cells and the panel's
 // header (variants.glimmer.go).
 const valueColW = 130
+
+// The grid action names Build() declares on the Rules and Descendants grids:
+// a parent row lists the ones that apply to it.
+const (
+	gridActionUp     = "up"
+	gridActionDown   = "down"
+	gridActionAdd    = "add"
+	gridActionDelete = "delete"
+)
 
 // propertyToggle maps a checkbox state onto a grid toggle cell.
 func propertyToggle(on bool) inputs.PropertyToggle {
