@@ -3160,6 +3160,17 @@ func colMaps(node *models.NodeJSON) []interface{} {
 	return nodeops.AsInterfaceSlice(node.Props["Columns"])
 }
 
+// seedNumericValueKind marks a freshly authored column map with ValueKind
+// "number" when the bound field's DSL base carries numbers ("int" or
+// "decimal"), so the table right-aligns it by default. It only ever writes the
+// new map's ValueKind — the author's Align, Title, and every other choice stay
+// exactly as authored, and a map that already exists is never rewritten.
+func seedNumericValueKind(entry map[string]interface{}, base string) {
+	if base == "int" || base == "decimal" {
+		entry["ValueKind"] = "number"
+	}
+}
+
 // alignColMaps grows the target widget's authored Columns prop so there is one
 // map per bound column, seeding a humanised header for each new column. It never
 // truncates — extra authored columns (Width, Align, …) beyond the current field
@@ -3167,7 +3178,11 @@ func colMaps(node *models.NodeJSON) []interface{} {
 func (ct *ConfigureBinding) alignColMaps(ds *models.Dataset, node *models.NodeJSON) {
 	maps := colMaps(node)
 	for i := len(maps); i < len(ds.Columns); i++ {
-		maps = append(maps, map[string]interface{}{"Title": humanizeField(ds.Columns[i].Field)})
+		entry := map[string]interface{}{"Title": humanizeField(ds.Columns[i].Field)}
+		if sc, ok := ct.schemaColumnFor(ds.Columns[i].Field); ok {
+			seedNumericValueKind(entry, sc.Base)
+		}
+		maps = append(maps, entry)
 	}
 	if node.Props == nil {
 		node.Props = map[string]interface{}{}
