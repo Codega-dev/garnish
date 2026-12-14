@@ -16,7 +16,7 @@ import (
 // rewrites this method in place — anything else in the file (the struct
 // definition, helpers, comments, imports you've added) is preserved.
 func (graphBindPanel *GraphBindPanel) Build() {
-	graphBindPanel.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	graphBindPanel.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	BindPrompt := inputs.NewLabel("BindPrompt", "What becomes nodes, and what connects them?")
 	BindPrompt.Typography = theme.UITextStyleTitle
 	graphBindPanel.AddChild(BindPrompt)
