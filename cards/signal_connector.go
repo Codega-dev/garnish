@@ -11,11 +11,30 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/nodeops"
 	"example.com/garnish/app/sourcetrip"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
+
+// init registers SignalConnector in glimmer's catalog so a .glimmer.go
+// file can declare the connector with literal arguments (id, nil, nil);
+// the wiring supplies the registry and document through SetRegistry and
+// UpdateDocument. Schema, source and signals stay runtime state the host
+// sets — the entry carries no fields.
+func init() {
+	glimcat.Register(glimcat.Widget{
+		Name:        "SignalConnector",
+		Summary:     "Signal wiring panel for the selected widget — rows reflect the source's signals; reg and doc arrive via SetRegistry / UpdateDocument.",
+		Category:    "",
+		Constructor: "NewSignalConnector",
+		Qualifier:   "cards",
+		ImportPath:  "example.com/garnish/cards",
+		New:         func(id string) core.Widget { return NewSignalConnector(id, nil, nil) },
+		Fields:      []glimcat.FieldSpec{},
+	})
+}
 
 // SignalConnector is a garnish design-time panel that lets the user wire
 // signals from the selected widget to handlers elsewhere in the page. The
@@ -105,8 +124,10 @@ type connectorSource struct {
 	Label string // optional human prefix for the signal heading
 }
 
-// NewSignalConnector creates an empty connector. reg and doc must be
-// non-nil. The widget stretches to fill its slot.
+// NewSignalConnector creates an empty connector. reg and doc may be
+// nil (a card declared in a glimmer file); the connector shows no rows
+// until SetRegistry and UpdateDocument supply them. The widget stretches
+// to fill its slot.
 func NewSignalConnector(id string, reg *catalog.Registry, doc *models.Document) *SignalConnector {
 	sc := &SignalConnector{
 		BaseWidget:    core.NewBaseWidget(id),
@@ -167,6 +188,16 @@ func (sc *SignalConnector) tree() *inputs.Tree {
 	return t
 }
 
+// SetRegistry supplies the widget catalog the connector reads signals
+// from; a connector declared in a glimmer file is built without one.
+func (sc *SignalConnector) SetRegistry(reg *catalog.Registry) {
+	if sc.reg == reg {
+		return
+	}
+	sc.reg = reg
+	sc.refresh()
+}
+
 // SetSource replaces the source node shown in the connector. Pass
 // ("", "") to clear.
 func (sc *SignalConnector) SetSource(nodeID, widgetType string) {
@@ -221,7 +252,7 @@ func (sc *SignalConnector) refresh() {
 	// Clear the node→wire map: stale entries from prior refreshes are no
 	// longer addressable through the (rebuilt) tree.
 	sc.wireKeyByNode = map[*inputs.TreeNode]wireKey{}
-	if sc.sourceID == "" {
+	if sc.sourceID == "" || sc.reg == nil || sc.doc == nil {
 		tree.SetRoot(&inputs.TreeNode{})
 		return
 	}
