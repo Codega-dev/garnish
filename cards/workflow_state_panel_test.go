@@ -187,8 +187,8 @@ func TestWorkflowStatePanel_RoutesRenderFromState(t *testing.T) {
 	if len(p.routes) != 2 {
 		t.Fatalf("routes = %d, want 2 rows from stored table", len(p.routes))
 	}
-	if p.routes[0].dest.Value() != "st-dead" || p.routes[1].dest.Value() != "st-applied" {
-		t.Errorf("order wrong: %q %q", p.routes[0].dest.Value(), p.routes[1].dest.Value())
+	if p.routeDest(0).Value() != "st-dead" || p.routeDest(1).Value() != "st-applied" {
+		t.Errorf("order wrong: %q %q", p.routeDest(0).Value(), p.routeDest(1).Value())
 	}
 	if p.fallbackEd == nil || p.fallbackEd.Value() != "st-changes" {
 		t.Error("otherwise must show the stored fallback")
@@ -210,10 +210,10 @@ func TestWorkflowStatePanel_RoutesSaveFiresPayload(t *testing.T) {
 	if len(p.routes) != 2 {
 		t.Fatalf("routes = %d, want 2 added rows", len(p.routes))
 	}
-	p.routes[0].ed.SetNode(outcomeLeaf("failure"))
-	p.routes[0].dest.SetValue("st-dead")
-	p.routes[1].ed.SetNode(outcomeLeaf("success"))
-	p.routes[1].dest.SetValue("st-applied")
+	p.routeEd(0).SetNode(outcomeLeaf("failure"))
+	p.routeDest(0).SetValue("st-dead")
+	p.routeEd(1).SetNode(outcomeLeaf("success"))
+	p.routeDest(1).SetValue("st-applied")
 	p.fallbackEd.SetValue("st-changes")
 	var gotID string
 	var gotRoutes []workflowgraph.Route
@@ -275,21 +275,24 @@ func TestWorkflowStatePanel_RoutesDeleteAndMove(t *testing.T) {
 	p := NewWorkflowStatePanel()
 	st, outgoing, states := routedPanelState()
 	p.SetWorkflowState(st, outgoing, states)
-	p.deleteRoute(p.routes[0])
+	p.deleteRouteRow(string(p.routes[0].key))
 	if len(p.routes) != 1 || p.routes[0].to != "st-applied" {
 		t.Fatalf("after delete: %+v", p.routes)
 	}
 	p.addRoute()
-	p.routes[1].ed.SetNode(outcomeLeaf("failure"))
-	p.routes[1].dest.SetValue("st-dead")
-	p.moveRoute(p.routes[1], -1)
-	// Order reads live: the draft seeds rows at build; edits live in widgets.
-	if p.routes[0].dest.Value() != "st-dead" || p.routes[1].dest.Value() != "st-applied" {
-		t.Fatalf("after move: %q %q, want [dead applied]", p.routes[0].dest.Value(), p.routes[1].dest.Value())
+	// Edits land in the draft through the row's wires — what the stamped
+	// widgets publish on a user edit.
+	p.setRouteWhen(string(p.routes[1].key), outcomeLeaf("failure"))
+	p.setRouteDest(string(p.routes[1].key), ComboChangeEvent{Value: "st-dead"})
+	p.moveRouteUp(string(p.routes[1].key))
+	// Order reads live: the moved row re-stamps from its draft, the edit
+	// kept.
+	if p.routeDest(0).Value() != "st-dead" || p.routeDest(1).Value() != "st-applied" {
+		t.Fatalf("after move: %q %q, want [dead applied]", p.routeDest(0).Value(), p.routeDest(1).Value())
 	}
 	cancel, _ := core.FindByID(p, "panel-routes-cancel").(*inputs.Button)
 	cancel.TriggerClick()
-	if len(p.routes) != 2 || p.routes[0].dest.Value() != "st-dead" {
+	if len(p.routes) != 2 || p.routeDest(0).Value() != "st-dead" {
 		t.Errorf("after cancel: want stored [dead applied]")
 	}
 }
@@ -485,9 +488,10 @@ func stampedChildIDs(x core.Widget) map[string]bool {
 
 // TestWorkflowStatePanel_StampedChildIDs pins the stamped child ids for
 // representative data: two route rows plus the open guard editor, then
-// fewer (one row deleted), then none (empty table, guard collapsed). Row
-// tags carry a per-instance sequence, so the test derives each row's tag
-// from its box id and asserts the full relative structure under it.
+// fewer (one row deleted), then none (empty table, guard collapsed).
+// Every row stamps from the one declared template, so rows share the
+// template's constant ids; the test asserts the full relative structure
+// under each row.
 func TestWorkflowStatePanel_StampedChildIDs(t *testing.T) {
 	p := NewWorkflowStatePanel()
 	st, outgoing, states := routedPanelState()
@@ -504,6 +508,8 @@ func TestWorkflowStatePanel_StampedChildIDs(t *testing.T) {
 		"panel-status", "panel-scroll", "panel-routes-section",
 		"panel-guard-box", "panel-guard-ed",
 		"panel-guard-cancel", "panel-guard-confirm",
+		"panel-route", "panel-route-ed", "panel-route-line", "panel-route-arrow",
+		"panel-route-dest", "panel-route-up", "panel-route-down", "panel-route-del",
 	} {
 		if !ids[want] {
 			t.Errorf("child id %q missing with 2 routes + open guard", want)
@@ -523,51 +529,40 @@ func TestWorkflowStatePanel_StampedChildIDs(t *testing.T) {
 	if n := len(routesHost.Children()); n != 2 {
 		t.Fatalf("stamped route rows = %d, want 2", n)
 	}
-	var tags []string
 	for _, ch := range routesHost.Children() {
-		tag, ok := strings.CutSuffix(ch.ID(), "-box")
-		if !ok {
-			t.Fatalf("route row box id %q has no -box suffix", ch.ID())
+		if ch.ID() != "panel-route" {
+			t.Fatalf("route row id %q, want the template's constant id", ch.ID())
 		}
-		tags = append(tags, tag)
 		row := stampedChildIDs(ch)
-		for _, want := range []string{tag + "-ed", tag + "-line", tag + "-arrow", tag + "-dest", tag + "-up", tag + "-down", tag + "-del"} {
+		for _, want := range []string{"panel-route-ed", "panel-route-line", "panel-route-arrow", "panel-route-dest", "panel-route-up", "panel-route-down", "panel-route-del"} {
 			if !row[want] {
-				t.Errorf("route row %q missing child id %q", tag, want)
+				t.Errorf("route row missing child id %q", want)
 			}
 		}
 	}
 	// Order reads live: the first stamped row carries the dead-letter
 	// destination.
-	if got := p.routes[0].dest.Value(); got != "st-dead" {
+	if got := p.routeDest(0).Value(); got != "st-dead" {
 		t.Errorf("first row destination = %q, want st-dead", got)
 	}
 
-	// Fewer: deleting drops exactly that row's ids; the survivor keeps
-	// its tag and editors.
-	loserTag := tags[0]
-	keepBox := p.routes[1].box.ID()
-	p.deleteRoute(p.routes[0])
+	// Fewer: deleting drops exactly that row; the survivor keeps the
+	// template structure and its editors.
+	p.deleteRouteRow(string(p.routes[0].key))
 	if n := len(routesHost.Children()); n != 1 {
 		t.Fatalf("stamped route rows after delete = %d, want 1", n)
 	}
-	ids = stampedChildIDs(p)
-	for _, gone := range []string{loserTag + "-ed", loserTag + "-dest", loserTag + "-box"} {
-		if ids[gone] {
-			t.Errorf("deleted row id %q still present", gone)
-		}
-	}
-	if p.routes[0].box.ID() != keepBox {
-		t.Errorf("survivor box = %q, want it kept %q", p.routes[0].box.ID(), keepBox)
-	}
-	if !ids[keepBox] || !ids[p.routes[0].ed.ID()] {
+	if p.routeEd(0) == nil || p.routeDest(0) == nil {
 		t.Error("survivor row lost its editors")
+	}
+	if got := p.routeDest(0).Value(); got != "st-applied" {
+		t.Errorf("survivor destination = %q, want st-applied", got)
 	}
 
 	// None: the last delete empties the host (hidden until the first
 	// route exists) while otherwise keeps the stored fallback and the
 	// collapsed guard drops its editor.
-	p.deleteRoute(p.routes[0])
+	p.deleteRouteRow(string(p.routes[0].key))
 	if n := len(routesHost.Children()); n != 0 {
 		t.Fatalf("stamped route rows after last delete = %d, want 0", n)
 	}
@@ -590,8 +585,8 @@ func TestWorkflowStatePanel_StampedChildIDs(t *testing.T) {
 
 // TestWorkflowStatePanel_RoutesStampOneRowPerDraft pins the stamped
 // routes host: one stamped row per draft in priority order, with
-// add/delete/move riding source deltas while surviving editors keep
-// their live widgets.
+// add/delete/move riding source deltas. Every row stamps from the one
+// declared template under constant ids.
 func TestWorkflowStatePanel_RoutesStampOneRowPerDraft(t *testing.T) {
 	p := NewWorkflowStatePanel()
 	st, outgoing, states := routedPanelState()
@@ -605,43 +600,69 @@ func TestWorkflowStatePanel_RoutesStampOneRowPerDraft(t *testing.T) {
 	}
 	// Order reads live: the first stamped row carries the dead-letter
 	// destination.
-	first := p.routes[0].box
-	if first == nil || host.Children()[0] != core.Widget(first) {
-		t.Error("first stamped row is not the first draft's row")
+	if got := p.routeDest(0).Value(); got != "st-dead" {
+		t.Errorf("first row destination = %q, want st-dead", got)
 	}
-	// Typing into the doomed row, then moving it last, keeps its live
-	// editor (the move reattaches the row; it must not rebuild it).
-	p.routes[0].dest.SetValue("st-dead")
-	ed := p.routes[0].ed
-	p.moveRoute(p.routes[0], 1)
+	// Moving re-stamps the row from its draft: an edit landed through
+	// the row's wire survives the move into last position.
+	p.setRouteDest(string(p.routes[0].key), ComboChangeEvent{Value: "st-changes"})
+	p.moveRouteDown(string(p.routes[0].key))
 	if n := len(host.Children()); n != 2 {
 		t.Fatalf("stamped rows after move = %d, want 2", n)
 	}
-	if p.routes[1].ed != ed {
-		t.Error("moved row lost its live editor")
+	if got := p.routeDest(1).Value(); got != "st-changes" {
+		t.Errorf("moved row destination = %q, want the draft's st-changes kept", got)
 	}
-	if p.routes[1].dest.Value() != "st-dead" {
-		t.Errorf("moved row destination = %q, want the typed value kept", p.routes[1].dest.Value())
-	}
-	if host.Children()[1] != core.Widget(p.routes[1].box) {
-		t.Error("moved row is not stamped last")
-	}
-	// Deleting drops exactly that row; the survivor keeps its widgets.
+	// Deleting drops exactly that row; the survivor keeps its editors.
 	loser := p.routes[0]
-	keepED := p.routes[1].ed
-	p.deleteRoute(loser)
+	p.deleteRouteRow(string(loser.key))
 	if n := len(host.Children()); n != 1 {
 		t.Fatalf("stamped rows after delete = %d, want 1", n)
 	}
-	if p.routes[0].ed != keepED {
-		t.Error("surviving row lost its live editor")
+	if p.routeEd(0) == nil || p.routeDest(0) == nil {
+		t.Error("surviving row lost its editors")
 	}
 	// Adding stamps exactly one row for the blank draft.
 	p.addRoute()
 	if n := len(host.Children()); n != 2 {
 		t.Fatalf("stamped rows after add = %d, want 2", n)
 	}
-	if p.routes[1].ed == nil || p.routes[1].dest == nil {
+	if p.routeEd(1) == nil || p.routeDest(1) == nil {
 		t.Error("added row built no editors")
+	}
+}
+
+// TestWorkflowStatePanel_RouteRowsFollowDrafts pins the row-draft
+// contract: a stamped row is the draft made visible — its widgets carry
+// the draft's data, and an edit landed in a draft (through the row's
+// wires) shows in the row once the row re-stamps on a move or reseed.
+func TestWorkflowStatePanel_RouteRowsFollowDrafts(t *testing.T) {
+	p := NewWorkflowStatePanel()
+	st, outgoing, states := routedPanelState()
+	p.SetWorkflowState(st, outgoing, states)
+	// The stamped row carries the stored draft: predicate and
+	// destination.
+	if got := p.routeEd(0).Node().Canonical(); got != outcomeLeaf("failure").Canonical() {
+		t.Errorf("first row predicate = %q, want the stored leaf", got)
+	}
+	if got := p.routeDest(0).Value(); got != "st-dead" {
+		t.Errorf("first row destination = %q, want st-dead", got)
+	}
+	// An edit landed in the draft shows in the row after the move
+	// re-stamps it from the draft.
+	p.setRouteWhen(string(p.routes[0].key), outcomeLeaf("success"))
+	p.setRouteDest(string(p.routes[0].key), ComboChangeEvent{Value: "st-applied"})
+	p.moveRouteDown(string(p.routes[0].key))
+	if got := p.routeEd(1).Node().Canonical(); got != outcomeLeaf("success").Canonical() {
+		t.Errorf("re-stamped row predicate = %q, want the draft's leaf kept", got)
+	}
+	if got := p.routeDest(1).Value(); got != "st-applied" {
+		t.Errorf("re-stamped row destination = %q, want the draft's st-applied kept", got)
+	}
+	// A cancel reseed follows the stored table, not the draft edits.
+	cancel, _ := core.FindByID(p, "panel-routes-cancel").(*inputs.Button)
+	cancel.TriggerClick()
+	if len(p.routes) != 2 || p.routeDest(0).Value() != "st-dead" {
+		t.Errorf("after cancel: rows must follow the stored table")
 	}
 }
