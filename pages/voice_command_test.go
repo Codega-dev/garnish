@@ -326,8 +326,12 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	go func() { onDown(); time.Sleep(350 * time.Millisecond); onUp() }()
 	pumpUntil(t, s, func() bool { return voiceEntryLit(t, s) })
 
-	// Release: the recording is transcribed while the entry stays lit.
-	pumpFrames(t, s, 20)
+	// Release: the recording is transcribed and the heard caption lands on
+	// the voice toast list while the answer is still held at the gate.
+	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Heard: make the button big" })
+	if !voiceEntryLit(t, s) {
+		t.Error("the entry is not lit while the command is thinking")
+	}
 
 	// The answer lands: the edits apply under a Voice undo label, the
 	// history is noted, and the caption toast offers the undo.
