@@ -303,6 +303,9 @@ func TestShellPresence_FlipToPresentShowsTabsAndRegistersHotkey(t *testing.T) {
 	installFakeHotkey(s, hk)
 	applyPresence(s)
 
+	// Presence is gained once the hotkey seam is in place: the watcher
+	// delivers only on change, and a boot probe can record the value
+	// before the seam exists — then no delivery ever reaches the shell.
 	fake.present.Store(true)
 	applyPresence(s)
 
@@ -329,7 +332,6 @@ func TestShellPresence_FlipToPresentShowsTabsAndRegistersHotkey(t *testing.T) {
 // hotkey unregisters — with no mci handler call after the flip.
 func TestShellPresence_FlipBackHidesMovesSelectionAndUnregisters(t *testing.T) {
 	fake := &fakePresenceCheck{}
-	fake.present.Store(true)
 	installFakePresence(t, fake)
 	omni := newFakeOmni(t, "")
 	signedInSettings(t, omni)
@@ -337,6 +339,9 @@ func TestShellPresence_FlipBackHidesMovesSelectionAndUnregisters(t *testing.T) {
 
 	s := newTestShell(t)
 	installFakeHotkey(s, hk)
+	// Presence is gained once the hotkey seam is in place — see
+	// TestShellPresence_FlipToPresentShowsTabsAndRegistersHotkey.
+	fake.present.Store(true)
 	applyPresence(s)
 
 	training := ShellPageIndex(s.shell, func(w core.Widget) bool {

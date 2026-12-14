@@ -42,6 +42,43 @@ func pumpUntil(t *testing.T, s *MainPage, pred func() bool) {
 	}
 }
 
+// voiceToast returns the shell's showing voice toast, or nil when the
+// toast list holds none. The Toasts list keeps at most one active slot
+// (MaxVisible 1), hosted as a Notice child of its stack container.
+func voiceToast(t *testing.T, s *MainPage) *inputs.Notice {
+	t.Helper()
+	host, ok := core.FindByID(s, "voice-toasts.stack").(*inputs.Container)
+	if !ok || host == nil {
+		t.Fatal("voice-toasts stack host not found")
+	}
+	for _, ch := range host.Children() {
+		if n, ok := ch.(*inputs.Notice); ok {
+			return n
+		}
+	}
+	return nil
+}
+
+// voiceToastBody reads the showing toast's body text, "" when none shows.
+func voiceToastBody(t *testing.T, s *MainPage) string {
+	t.Helper()
+	if n := voiceToast(t, s); n != nil {
+		return n.Body
+	}
+	return ""
+}
+
+// voiceEntryLit reports whether the rail's Voice entry wears the selected
+// (listening) treatment.
+func voiceEntryLit(t *testing.T, s *MainPage) bool {
+	t.Helper()
+	tv := s.railTabView()
+	if tv == nil || s.voiceEntryIdx < 0 {
+		return false
+	}
+	return tv.ActionOn(s.voiceEntryIdx)
+}
+
 // voiceHotkeyCallbacks returns the fake hotkey's registered callbacks.
 func voiceHotkeyCallbacks(t *testing.T, hk *fakeHotkey) (onDown, onUp func()) {
 	t.Helper()
@@ -189,7 +226,6 @@ func (f *fakeSurface) last() (edits []canvasedit.Edit, label string) {
 // fake server sees no new request.
 func TestVoiceHotkeyDrivesController(t *testing.T) {
 	fake := &fakePresenceCheck{}
-	fake.present.Store(true)
 	installFakePresence(t, fake)
 	omni := newFakeOmni(t, "")
 	signedInSettings(t, omni)
@@ -210,6 +246,10 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 		Surface:    func() voicecmd.Surface { return surf },
 		Supported:  func() bool { return true },
 	}
+	// Presence is gained once the seams are in place: the watcher delivers
+	// only on change, and a boot probe can record the value before the
+	// seams exist — then no delivery ever reaches the shell.
+	fake.present.Store(true)
 	applyPresence(s)
 	if starts, _ := hk.counts(); starts != 1 {
 		t.Fatalf("hotkey started %d times, want 1", starts)
@@ -221,7 +261,7 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	queryBefore := omni.hits("/query")
 
 	pressVoiceHotkey(t, s, hk, 350*time.Millisecond)
-	pumpUntil(t, s, func() bool { return statusText(t, s) == "Sent to the chat." })
+	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Sent to the chat." })
 
 	if tools, prompts := ask.counts(); tools != 1 || prompts != 1 {
 		t.Errorf("ask called %d times with %d prompts, want 1 and 1", tools, prompts)
@@ -240,12 +280,12 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	}
 }
 
-// The status line follows the controller's events: listening while held,
-// the transcript once heard, the outcome with its undo hint once the edits
-// land, and the failure when the recording cannot be transcribed.
-func TestVoiceStatusLineFollowsEvents(t *testing.T) {
+// The rail surface follows the controller's events: the entry lights
+// while the command records, the outcome arrives as a caption toast — the
+// edits kind carrying its Undo action — and the failure when the
+// recording cannot be transcribed.
+func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	fake := &fakePresenceCheck{}
-	fake.present.Store(true)
 	installFakePresence(t, fake)
 	omni := newFakeOmni(t, "")
 	signedInSettings(t, omni)
@@ -276,22 +316,26 @@ func TestVoiceStatusLineFollowsEvents(t *testing.T) {
 		Surface:    func() voicecmd.Surface { return surf },
 		Supported:  func() bool { return true },
 	}
+	// Presence is gained once the seams are in place — see
+	// TestVoiceHotkeyDrivesController for why the flip cannot happen at boot.
+	fake.present.Store(true)
 	applyPresence(s)
 	onDown, onUp := voiceHotkeyCallbacks(t, hk)
 
-	// Hold: the status line says listening.
+	// Hold: the rail entry wears the listening treatment.
 	go func() { onDown(); time.Sleep(350 * time.Millisecond); onUp() }()
-	pumpUntil(t, s, func() bool { return statusText(t, s) == voiceListeningStatus })
+	pumpUntil(t, s, func() bool { return voiceEntryLit(t, s) })
 
-	// Release: once transcribed, the status line carries the transcript.
-	pumpUntil(t, s, func() bool { return statusText(t, s) == "Heard: make the button big" })
+	// Release: the recording is transcribed while the entry stays lit.
+	pumpFrames(t, s, 20)
 
 	// The answer lands: the edits apply under a Voice undo label, the
-	// history is noted, and the status line offers the undo.
+	// history is noted, and the caption toast offers the undo.
 	close(gate)
-	pumpUntil(t, s, func() bool {
-		return statusText(t, s) == "Made the button big. — Ctrl+Z undoes it"
-	})
+	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Made the button big." })
+	if n := voiceToast(t, s); n != nil && n.ActionLabel != "Undo" {
+		t.Errorf("edits toast action label = %q, want Undo", n.ActionLabel)
+	}
 	edits, label := surf.last()
 	if len(edits) != 1 || edits[0].Op != canvasedit.OpInsert {
 		t.Fatalf("applied edits = %+v, want one insert", edits)
@@ -306,13 +350,17 @@ func TestVoiceStatusLineFollowsEvents(t *testing.T) {
 		t.Fatalf("noted history = %d rows in %d calls, want 2 rows in 1 call", len(noted), len(noted))
 	}
 
-	// A recording that cannot be transcribed ends on the failure. Let the
-	// previous command's goroutine return to Idle first.
+	// A recording that cannot be transcribed ends on the failure toast:
+	// the words the controller spoke, at error severity. Let the previous
+	// command's goroutine return to Idle first.
 	for i := 0; i < 10; i++ {
 		s.Update()
 		time.Sleep(10 * time.Millisecond)
 	}
 	failed.Store(true)
 	go func() { onDown(); time.Sleep(350 * time.Millisecond); onUp() }()
-	pumpUntil(t, s, func() bool { return statusText(t, s) == "Voice: ears down" })
+	pumpUntil(t, s, func() bool {
+		n := voiceToast(t, s)
+		return n != nil && n.Body == "I could not understand that." && n.Severity == inputs.NoticeError
+	})
 }

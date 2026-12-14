@@ -116,4 +116,7 @@ func (mainPage *MainPage) Build() {
 	catalog.ApplyVariant(voice_toasts, "NotificationList", "Toasts")
 	voice_toasts.MaxVisible = 1
 	mainPage.AddChild(voice_toasts)
+
+	// Wires
+	voice_toasts.SubscribeActionTapped(func(v inputs.RowActivated) { mainPage.voiceToastTapped(v) })
 }

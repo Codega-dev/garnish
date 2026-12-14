@@ -81,7 +81,7 @@ type MainPage struct {
 	// F8 hold key drive; nil while mci is absent or capture is
 	// unsupported.
 	voiceCtrl *voicecmd.Controller
-	// voiceUnsub removes voiceCtrl's status-line subscriber.
+	// voiceUnsub removes voiceCtrl's event subscriber.
 	voiceUnsub func()
 	// voiceHeld records an F8 hold in flight: the key-down that started a
 	// recording, ended by its key-up. The handlers sit on the shell root
@@ -99,6 +99,26 @@ type MainPage struct {
 	// voiceSeams substitutes the controller's collaborators in tests; nil
 	// fields mean the real ones (see newVoiceController).
 	voiceSeams voiceCmdSeams
+	// voiceEntryIdx is the rail index of the Voice action entry, resolved
+	// at boot by button id; -1 while the layout holds no such entry.
+	voiceEntryIdx int
+	// voiceToasts is the shell's toast list the voice captions post to;
+	// nil while the layout holds no such list.
+	voiceToasts *inputs.NotificationList
+	// voiceToastKey is the posted item currently showing, "" when the list
+	// holds no voice toast.
+	voiceToastKey string
+	// voiceUndoUnsub tears down the canvas watch that retires the Undo
+	// toast once the document moves; nil while no Undo toast is up.
+	voiceUndoUnsub func()
+	// voiceHistory is the history popover, built on the entry's first
+	// click; voiceHistoryOpen tracks Show against the popover's own
+	// dismiss path.
+	voiceHistory     *inputs.Popover
+	voiceHistoryOpen bool
+	// voiceHistoryPanel is the popover's content: the project's
+	// voice-session chat panel, built on the entry's first click.
+	voiceHistoryPanel *cards.TicketChatPanel
 	// env groups the app-level services built once here and threaded into
 	// pages at Wire time: commands, shell status line, shell alert strip,
 	// ambient ticket selection, and fonts. One struct so the next service
@@ -359,6 +379,10 @@ func newMainPage(startupProject string) *MainPage {
 
 	s.wireSessionRestore(s.shell, designer, setStatus)
 	s.wireAuthGate()
+	// The rail's Voice entry, its caption toasts and the history popover
+	// wire before presence: the first applyPresence delivery is what shows
+	// or hides the entry with the controller's lifetime.
+	s.wireVoiceControl()
 	s.wirePresence()
 	s.RefreshWindowTitle()
 	s.wireBuildReport()
@@ -566,6 +590,12 @@ func (s *MainPage) Update() {
 	s.BaseWidget.Update()
 	s.drainVoiceUI()
 	s.drainVoiceReqs()
+	// The history popover retries its session bind while open: the panel's
+	// presence probe lands asynchronously, and a refused bind re-offers
+	// the moment the harness is offered.
+	if s.voiceHistoryOpen {
+		s.refreshVoiceHistory()
+	}
 	// Feed the controller the pointer's window position every frame while a
 	// command may be recording, so a pointing word can be marked against
 	// what the cursor was over as it was spoken.
@@ -576,46 +606,6 @@ func (s *MainPage) Update() {
 	if appsettings.Load().HasDataToken() != s.gateSignedIn {
 		s.refreshAuthGate()
 	}
-}
-
-// voiceListeningStatus is the shell status text shown while the voice
-// hotkey records.
-const voiceListeningStatus = "● listening — release the voice hotkey to send"
-
-// voiceHoldKeyStatus is the same text when no system hotkey is registered —
-// the browser, and every platform without one: the key the person releases
-// is F8, so the text names F8.
-const voiceHoldKeyStatus = "● listening — release F8 to send"
-
-// voiceStatusEvent maps one controller event to the shell status line. The
-// controller publishes through RunOnUI, so this runs on the UI goroutine and
-// may touch widgets directly.
-func (s *MainPage) voiceStatusEvent(ev voicecmd.Event) {
-	switch ev.State {
-	case voicecmd.Listening:
-		if s.hotkey != nil {
-			s.setStatus(voiceListeningStatus)
-		} else {
-			s.setStatus(voiceHoldKeyStatus)
-		}
-		return
-	case voicecmd.Thinking:
-		// The transcript is not known until the recording is transcribed;
-		// until then the listening text stays.
-		if ev.Heard != "" {
-			s.setStatus("Heard: " + ev.Heard)
-		}
-		return
-	}
-	if ev.Err != nil {
-		s.setStatus("Voice: " + ev.Err.Error())
-		return
-	}
-	said := ev.Said
-	if ev.Kind == "edits" && said != "" {
-		said += " — Ctrl+Z undoes it"
-	}
-	s.setStatus(said)
 }
 
 // runVoiceUI runs fn on the UI goroutine and returns once it has run — the
@@ -1024,7 +1014,8 @@ func (s *MainPage) updateDevTabs(present bool) {
 // updateVoiceHotkey brings the voice-command surface up and down with
 // mci's presence. While mci is present and the platform can capture a
 // microphone, one voicecmd.Controller exists: the hold records, the
-// release transcribes and speaks the command to the designer. The
+// release transcribes and speaks the command to the designer. The rail's
+// Voice entry lives and dies with that controller. The
 // system-wide hotkey (Win+H, or Ctrl+Win+H when the OS reserves it)
 // registers only where the platform has one; the browser has none and
 // that is not an error — the in-app F8 hold key drives the same
@@ -1040,6 +1031,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 			s.hotkey = nil
 		}
 		s.stopVoiceController()
+		s.setVoiceEntryShown(false)
 		return
 	}
 	if s.voiceCtrl != nil {
@@ -1053,9 +1045,10 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 		return
 	}
 	ctrl := s.newVoiceController()
-	unsub := ctrl.Subscribe(s.voiceStatusEvent)
+	unsub := ctrl.Subscribe(s.voiceEvent)
 	s.voiceCtrl = ctrl
 	s.voiceUnsub = unsub
+	s.setVoiceEntryShown(true)
 	newHK := s.newVoiceHotkey
 	if newHK == nil {
 		newHK = defaultVoiceHotkey
@@ -1066,6 +1059,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 		} else {
 			s.hotkey = hk
 			log.Printf("voice hotkey active: hold %s to speak a command", hk.ActiveCombo())
+			s.setVoiceTooltip()
 			return
 		}
 	}
