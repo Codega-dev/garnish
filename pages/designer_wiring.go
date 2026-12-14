@@ -596,6 +596,17 @@ func bindPalette(chrome *cards.Palette, reg *catalog.Registry) []string {
 	}
 	customSection, hasCustom := CustomPaletteSection(widgetSecs, cardSecs, pageSecs)
 	rows := &paletteRows{sections: allSections, custom: customSection, hasCustom: hasCustom}
+	types := PaletteWidgetTypeNames(reg, widgetSecs, cardSecs, pageSecs)
+	chrome.SetWidgetTypes(types)
+	bindPaletteRows(chrome, reg, rows)
+	return types
+}
+
+// bindPaletteRows binds rows as the palette Tree's source, gives each
+// widget row its drag payload, and wires the search to filter rows. It
+// returns the filter the search applies. bindPalette calls it with the
+// catalog's sections; tests call it with fixture sections.
+func bindPaletteRows(chrome *cards.Palette, reg *catalog.Registry, rows *paletteRows) func(query string) {
 	tree := chrome.Tree()
 	tree.SetSource(rows)
 	tree.RowPayload = func(nodes []*inputs.TreeNode) *dnd.Payload {
@@ -609,14 +620,21 @@ func bindPalette(chrome *cards.Palette, reg *catalog.Registry) []string {
 		return &dnd.Payload{Type: PaletteMime, Data: typ, Ghost: renderWidgetGhost(reg, typ)}
 	}
 	applyFilter := func(query string) {
-		for _, k := range rows.SetQuery(query) {
+		matched := rows.SetQuery(query)
+		if len(matched) == 0 {
+			// A cleared search restores the collapsed palette.
+			for _, n := range append([]*inputs.TreeNode(nil), tree.VisibleNodes()...) {
+				if n != nil && n.Expanded {
+					tree.ToggleExpand(n)
+				}
+			}
+		}
+		for _, k := range matched {
 			tree.ExpandKey(k)
 		}
 		chrome.Repaint()
 	}
-	types := PaletteWidgetTypeNames(reg, widgetSecs, cardSecs, pageSecs)
 	if search, ok := core.FindByID(chrome, "palette-search").(*inputs.ComboBox); ok {
-		chrome.SetWidgetTypes(types)
 		// Live text narrows the palette as the user types; picking an
 		// autocomplete option filters to that widget. Clearing (the × or
 		// programmatic ClearSelection) publishes Changed with an empty
@@ -637,7 +655,7 @@ func bindPalette(chrome *cards.Palette, reg *catalog.Registry) []string {
 			applyFilter(q)
 		})
 	}
-	return types
+	return applyFilter
 }
 
 // renderWidgetGhost constructs a default instance of typ, measures it,
