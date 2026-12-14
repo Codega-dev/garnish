@@ -40,9 +40,10 @@ implementation built by `NewAppShell`, in two families:
   `text` / `IconName` props; navigation is `Clicked→Select(i)` wires.
 
 `AppShell` addresses pages by **page index, never rail index**: TabView
-rails carry trailing spacer/action entries and the drawer has no rail at
-all. Match pages by type (`ShellPageIndex`), not position, so a reorder
-stays correct.
+rails carry trailing spacer/action entries — `MainPage`'s rail ends with
+a spacer, then the Voice action entry, then the menu — and the drawer
+has no rail at all. Match pages by type (`ShellPageIndex`), not
+position, so a reorder stays correct.
 
 ## Designer: a shell behaves like the widget its variant instantiates
 

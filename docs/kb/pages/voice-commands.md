@@ -52,34 +52,39 @@ commands: hold F8 to talk, click for history` — with the system
 hotkey joining the text where the platform has one (`F8 or Win+H`).
 
 The entry's **selected treatment is the listening indicator**: a
-`Listening` or `Thinking` event lights the mic, any other event puts
-the light out. The status line carries no voice text.
+`Listening` event lights the mic and swaps the tooltip to `Listening:
+release F8 to send`; a `Thinking` event keeps the light on, swaps the
+glyph for the theme's registered sync icon — a progress glyph, not the
+mic — and posts the heard sentence as an info caption (`Heard: <Heard>`)
+when the event carries one. Any other event puts the light and the mic
+glyph back. The status line carries no voice text.
 
 Each outcome arrives as one **caption toast** on the page's voice toast
 list (`voice-toasts`, a `NotificationList` in the Toasts variant — one
 item at a time, bottom centre): title `Voice`, the sentence the
-controller said, dismissible — and at error severity carrying the
-controller's error words when the command failed. A new caption
-retires the showing one first, the list's own one-at-a-time
-discipline. The edits kind carries the **Undo** action; tapping it
+controller said, dismissible — and a failed command's caption reads
+`Voice: <error>`, the controller's own error words, at error severity.
+A new caption retires the showing one first, the list's own
+one-at-a-time discipline. The edits kind carries the **Undo** action; tapping it
 runs the `edit.undo` verb through the same command path Ctrl+Z uses —
 the focused widget as the caller, so a focus-aware handler resolves it
 the same way — and the undo's own canvas mutation retires the toast
 through a watch registered after the edit landed, so the watch only
 ever sees later changes: a document moved by any hand has ended the
-offer.
+offer. The chat kind carries **Open**, which opens the history
+popover on the session's thread.
 
 A click on the entry toggles the **history popover**: built once,
 beside the entry (the rail's submenu placement) on fixed paper — 80×88
 theme grid units, wide enough for a transcript and tall enough for a
-few turns — whose content is the project's voice-session chat panel, a
-self-contained card so the popover composes nothing by hand. The panel
-binds to the session's ticket id through `OpenHarnessSession`, and the
-bind is retried while the popover is open: the panel's presence probe
-lands asynchronously, and a refused bind re-offers the moment the
-harness is offered. With no voice session the entry toasts the empty
-caption instead (`No voice commands yet. Hold F8 and speak.`) — the
-popover only ever opens on a session's chat.
+few turns — whose content swaps between two states. With a voice
+session the content is the project's chat panel, a self-contained card
+so the popover composes nothing by hand; the panel binds to the
+session's ticket id through `OpenHarnessSession`, and the bind is
+retried while the popover is open: the panel's presence probe lands
+asynchronously, and a refused bind re-offers the moment the harness is
+offered. With no session yet the content is the empty state — the
+caption `No voice commands yet. Hold F8 and speak.`, no sample rows.
 
 Wiring follows the wire model where it reaches: the toast list's
 action tap is a wire in `Build()` like any other. The entry's click
@@ -87,6 +92,12 @@ keeps no wire form — the wire model's member form addresses ButtonGroup
 buttons only, and TabView exposes no click signal — and the undo watch
 targets the active canvas as selected at runtime, which no designer
 wire can name; both hand-wirings carry conformance ignore directives.
+
+![Voice control placement sheet](voice-control-sheet.png)
+
+The sheet records the placement the owner chose: the left column — the
+rail entry — is what was built, and the top-bar column is the planned
+next step, a separate held plan building on this one.
 
 ## Microphone capture in the browser
 
@@ -141,8 +152,8 @@ of the request says so with `voice: microphone request failed …`.
    answer sends its command text to the session instead.
 8. **Finish.** The final `Event` puts the entry's light out and ends on
    a caption toast: the sentence the model said — for edits the toast
-   carries the Undo action — or the controller's error words at error
-   severity when the command failed.
+   carries the Undo action, for chat the Open — or `Voice: <error>` at
+   error severity when the command failed.
 
 ## The pointer-mark rule
 
@@ -177,7 +188,8 @@ pointer at release.
 - **chat** — the command is a question, asks to change code, data, or
   anything that is not this page's widgets, or is too large for a few
   edits. The command text is sent to the project's chat session and a
-  caption toast says `Sent to the chat.`
+  caption toast says `Sent to the chat.`, carrying the **Open** action
+  that opens the history popover.
 - **unclear** — the model cannot tell what is meant or what is
   pointed at. It says what it needs to know; nothing changes.
 
