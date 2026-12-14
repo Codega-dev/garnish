@@ -156,6 +156,162 @@ func conditionCountText(n int) string {
 	return fmt.Sprintf("%d conditions", n)
 }
 
+// conditionReading is the one-line text a condition's "when" row shows: its
+// summary without the leading "when ", ellipsized to the value column.
+func conditionReading(when string) string {
+	return ellipsize(strings.TrimPrefix(when, "when "), valueColW-theme.Active().Tokens.Space(6))
+}
+
+// condActionAdd names the ⊕ grid action on a field row that may take
+// conditions; a grid that shows conditions declares condAction.
+const condActionAdd = "add-condition"
+
+var condAction = inputs.PropertyAction{Name: condActionAdd, Icon: theme.IconAdd, Tooltip: "Add condition"}
+
+// decorate dresses a field's grid row for conditions: it returns row
+// unchanged when !conditionable(spec); when fc.hasRefs(field) it appends
+// condActionAdd to row.Actions (copying the slice first);
+// with n := len(fc.get(field)) ≥ 1 it sets row.Kind = inputs.PropertyNote,
+// row.Note = conditionCountText(n) and row.HasKids = true (Label, Field,
+// Toggle are kept).
+//
+// **invariant:** the ⊕ shows exactly when the field has refs to compare, at any condition count.
+func (fc *fieldConditions) decorate(row inputs.PropertyRow, field string, spec catalog.FieldSpec) inputs.PropertyRow {
+	if !conditionable(spec) {
+		return row
+	}
+	if fc.hasRefs(field) {
+		row.Actions = append(append([]string(nil), row.Actions...), condActionAdd)
+	}
+	if n := len(fc.get(field)); n >= 1 {
+		row.Kind = inputs.PropertyNote
+		row.Note = conditionCountText(n)
+		row.HasKids = true
+	}
+	return row
+}
+
+// kidRows renders field's condition rows — a "when" summary per condition,
+// then each condition's "use" value row — followed by the otherwise row,
+// for the grid's children of parent. decode maps a stored value to the
+// typed value the row's editor is seeded with; otherwise is the field's
+// plain row the otherwise row is dressed from.
+func (fc *fieldConditions) kidRows(field string, parent data.Key, spec catalog.FieldSpec, decode func(string) any,
+	otherwise inputs.PropertyRow) []inputs.PropertyRow {
+	rows := fc.get(field)
+	var schema predicate.Schema
+	if fc.schema != nil {
+		schema = fc.schema(field)
+	}
+	out := make([]inputs.PropertyRow, 0, 2*len(rows)+1)
+	for i := range rows {
+		when := conditionSummary(rows[i].When, schema)
+		out = append(out,
+			inputs.PropertyRow{
+				Key:   data.Key(fmt.Sprintf("%s/c%d", parent, i)),
+				Kind:  inputs.PropertyCommand,
+				Label: "when",
+				Note:  conditionReading(when),
+				Muted: true,
+			},
+			inputs.PropertyRow{
+				Key:      data.Key(fmt.Sprintf("%s/c%d/use", parent, i)),
+				Kind:     inputs.PropertyValue,
+				Label:    "use",
+				Field:    spec,
+				Value:    decode(rows[i].Value),
+				ReadOnly: otherwise.ReadOnly,
+				Muted:    true,
+			})
+	}
+	ow := otherwise
+	ow.Key = data.Key(string(parent) + "/otherwise")
+	ow.Kind = inputs.PropertyValue
+	ow.Label = "otherwise"
+	ow.Muted = true
+	ow.Toggle = inputs.ToggleNone
+	ow.Actions = nil
+	ow.HasKids = false
+	out = append(out, ow)
+	return out
+}
+
+// conditionKey parses a row key of the form "field", "field/c<n>" or
+// "field/c<n>/use": it strips the text up to and including the first ":",
+// then splits the remainder on "/". field is the first part; with a second
+// part c<n> (strconv.Atoi of what follows c), cond is n, else cond is -1;
+// rest is the third part ("use") or "". ok is false when there is no ":"
+// or the second part is present but not c<n>.
+func conditionKey(key data.Key) (field string, cond int, rest string, ok bool) {
+	s := string(key)
+	i := strings.Index(s, ":")
+	if i < 0 {
+		return "", -1, "", false
+	}
+	parts := strings.Split(s[i+1:], "/")
+	if len(parts) == 0 {
+		return "", -1, "", false
+	}
+	field = parts[0]
+	cond = -1
+	if len(parts) >= 2 {
+		name := parts[1]
+		if !strings.HasPrefix(name, "c") {
+			return "", -1, "", false
+		}
+		n, err := strconv.Atoi(name[1:])
+		if err != nil || n < 0 {
+			return "", -1, "", false
+		}
+		cond = n
+		if len(parts) >= 3 {
+			rest = parts[2]
+		}
+	}
+	return field, cond, rest, true
+}
+
+// handleEdit writes one condition's use value through, without a reload;
+// anything else is not an edit this host owns (the host commits otherwise
+// rows and plain rows itself).
+func (fc *fieldConditions) handleEdit(ev inputs.PropertyEdited, encode func(any) string) bool {
+	field, cond, rest, ok := conditionKey(ev.Key)
+	if !ok || cond < 0 || rest != "use" {
+		return false
+	}
+	fc.setValue(field, cond, encode(ev.Value))
+	return true
+}
+
+// handleActivated opens the condition editor for a condition's "when" row,
+// anchored on the clicked control.
+func (fc *fieldConditions) handleActivated(ev inputs.PropertyActivated) bool {
+	field, cond, rest, ok := conditionKey(ev.Key)
+	if !ok || cond < 0 || rest != "" {
+		return false
+	}
+	var schema predicate.Schema
+	if fc.schema != nil {
+		schema = fc.schema(field)
+	}
+	fc.openEditor(ev.Anchor, field, cond, schema)
+	return true
+}
+
+// handleAction routes a row action: condActionAdd on a plain field key
+// appends a condition seeded with the field's current value.
+func (fc *fieldConditions) handleAction(ev inputs.PropertyActionEvent, seed func(field string) string) bool {
+	if ev.Action != condActionAdd {
+		return false
+	}
+	field, cond, _, ok := conditionKey(ev.Key)
+	if !ok || cond != -1 {
+		return false
+	}
+	fc.add(field, ev.Key, seed(field))
+	return true
+}
+
 // childRows renders field's conditions then the otherwise row. valueCell
 // builds the field's editor over a value in the stored encoding; otherwise is
 // the field's plain editor.
@@ -175,7 +331,7 @@ func (fc *fieldConditions) childRows(field string, parent data.Key, valueCell fu
 		when := conditionSummary(rows[i].When, schema)
 		// A long reading ends in an ellipsis (a Button does not truncate its
 		// own text); the full condition is one click away in the editor.
-		reading := ellipsize(strings.TrimPrefix(when, "when "), valueColW-theme.Active().Tokens.Space(6))
+		reading := conditionReading(when)
 		summary := inputs.NewButton(id+"-when", reading)
 		summary.SetVariant(theme.ButtonText)
 		summary.SetSize(theme.ButtonSizeSmall)

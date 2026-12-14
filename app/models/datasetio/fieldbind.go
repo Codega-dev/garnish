@@ -89,39 +89,61 @@ func lookupCommonField(name string) (glimcat.FieldSpec, bool) {
 // style: unknown type or property, a non-Fields property, a non-scalar
 // property, and the list-bound auxiliaries (Options/Display/Format), which
 // belong to primary-input controls with option lists, never to a named
-// property. A common field (Visible) is bindable on every widget.
+// property. A common field (Visible) is bindable on every widget. A property
+// whose catalog default is a []string (a picker's Options) binds from a
+// column holding a list, through the AsStrings coercer; any other list is
+// refused.
 func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, rowExpr, what string) (string, []string, error) {
 	fail := func(format string, args ...any) (string, []string, error) {
 		return "", nil, fmt.Errorf(what+" %q: "+format, append([]any{f.Target}, args...)...)
 	}
 	typ := bc.NodeType(f.Target)
+	// TabBadgeCount is not a catalog property: it addresses one rail slot
+	// of a TabView (f.TabIndex) and emits SetTabBadgeCount directly, so it
+	// is handled before the catalog lookup — on any other type it refuses,
+	// naming the type, rather than emitting a call that cannot compile.
+	tabBadge := f.Field == "TabBadgeCount"
+	if tabBadge && typ != "TabView" {
+		return fail("TabBadgeCount feeds a TabView's tab badge — target type is %q, not a TabView", typ)
+	}
 	e, ok := glimcat.Get(typ)
-	if !ok {
+	if !ok && !tabBadge {
 		return fail("type %q has no catalog property list — register the widget's properties to address them", typ)
 	}
-	spec, ok := e.LookupField(f.Field)
-	common := false
-	if !ok {
-		spec, ok = lookupCommonField(f.Field)
-		common = ok
-	}
-	if !ok {
-		return fail("type %q declares no property %q", typ, f.Field)
-	}
-	if !common && e.Group(f.Field) != "Fields" {
-		return fail("property %q is a %s property — bindings feed Fields (data) only", f.Field, e.Group(f.Field))
-	}
-	kind, ok := coerceKind(spec.Type)
-	if !ok {
-		return fail("property %q is %v — enum properties need per-option validation", f.Field, spec.Type)
+	var spec glimcat.FieldSpec
+	kind := "int"
+	if !tabBadge {
+		spec, ok = e.LookupField(f.Field)
+		common := false
+		if !ok {
+			spec, ok = lookupCommonField(f.Field)
+			common = ok
+		}
+		if !ok {
+			return fail("type %q declares no property %q", typ, f.Field)
+		}
+		if !common && e.Group(f.Field) != "Fields" {
+			return fail("property %q is a %s property — bindings feed Fields (data) only", f.Field, e.Group(f.Field))
+		}
+		kind, ok = coerceKind(spec.Type)
+		if !ok {
+			return fail("property %q is %v — enum properties need per-option validation", f.Field, spec.Type)
+		}
 	}
 	coerce, err := recordCoercer(kind)
 	if err != nil {
 		return fail("%w", err)
 	}
-	if spec.Default != nil {
+	_, stringList := spec.Default.([]string)
+	if spec.Default != nil && !stringList {
 		if k := reflect.TypeOf(spec.Default).Kind(); k == reflect.Slice || k == reflect.Array {
 			return fail("property %q holds a list — bind its items, not a scalar column", f.Field)
+		}
+	}
+	if stringList {
+		coerce = "databinding.AsStrings"
+		if f.Func != nil {
+			return fail("property %q holds a list of strings — feed it from a column holding a list, not a function value", f.Field)
 		}
 	}
 	if f.Options != nil && !takesOptions(bc, f.Target) {
@@ -158,6 +180,9 @@ func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, ro
 		}
 		value = fmt.Sprintf("%s(gqlsource.RecordValue(%s, %s))", coerce, rowExpr, strconv.Quote(f.Column))
 		cols = append(cols, f.Column)
+	}
+	if tabBadge {
+		return fmt.Sprintf("%s.SetTabBadgeCount(%d, %s)", widgetVar, f.TabIndex, value), cols, nil
 	}
 	stmt := fmt.Sprintf("databinding.SetWidgetField(%s, %s, %s, %s)",
 		widgetVar, strconv.Quote(typ), strconv.Quote(f.Field), value)

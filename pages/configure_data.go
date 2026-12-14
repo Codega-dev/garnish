@@ -22,8 +22,8 @@ import (
 	"example.com/garnish/cards"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/predicate"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -203,6 +203,7 @@ func (ct *ConfigureBinding) wire() {
 	ct.behaviorStep, _ = core.FindByID(ct, "BehaviorStep").(*inputs.Container)
 	ct.columnsBody, _ = core.FindByID(ct, "ColumnsBody").(*inputs.Container)
 	ct.behaviorBody, _ = core.FindByID(ct, "BehaviorBody").(*inputs.Container)
+	ct.behaviorEmpty, _ = core.FindByID(ct.behaviorBody, "RowBehaviorEmpty").(*inputs.EmptyState)
 	ct.mounted = map[string]core.Widget{StepBind: ct.columnsBody, StepActions: ct.behaviorBody}
 	ct.subtitles = map[string]string{}
 	ct.mountSharedPanels()
@@ -226,8 +227,8 @@ func (ct *ConfigureBinding) wire() {
 	// construct once here so its subscriptions never stack, then insert or
 	// prune per target in Configure.
 	ct.buildHierarchyStep()
-	// The rail steps no designed Build() authors (toolbar Sections/Content,
-	// stepper Steps, condition Fields, tabs Pages) get code-built pages too.
+	// The rail steps are declared in Build and resolved by id
+	// (buildExtraStepPages).
 	ct.buildExtraStepPages()
 	ct.sourceNext, _ = core.FindByID(ct, "SourceNext").(*inputs.Button)
 	ct.filterNext, _ = core.FindByID(ct, "FilterNext").(*inputs.Button)
@@ -550,8 +551,9 @@ type bindRowSlot struct {
 	chips map[string]string
 }
 
-// bindRowSlotFactory swaps a panel's authored slot combo for a BindRow in
-// place. Nil when the combo is absent.
+// bindRowSlotFactory shows the BindRow a panel declares for a slot combo
+// (<combo>Row, hidden in Build) and hides the combo. Nil when the combo or
+// its declared row is absent.
 func bindRowSlotFactory(host core.Widget, comboID, role string, required bool) cards.SlotPicker {
 	b := newSlotBinder(host, comboID, role, required)
 	if b == nil {
@@ -612,7 +614,7 @@ func (ct *ConfigureBinding) Configure(target string, cx bindingContext) {
 			ct.rowBehavior = cx.rowBehavior(target)
 		}
 		if ct.rowBehavior != nil {
-			host.AddChild(ct.rowBehavior)
+			host.SetContent(ct.rowBehavior)
 		}
 	}
 
@@ -696,6 +698,8 @@ func (ct *ConfigureBinding) applySourceModes() {
 	}
 	if modes.Workflow {
 		ct.picker.AddWorkflowOption(ct.stepperTables(), ct.stepperCurrentTable(), ct.applyStepperWorkflowTable)
+	} else {
+		ct.picker.RemoveKind(DataSourceWorkflow)
 	}
 	if ct.bindTarget == TargetNotifications {
 		// A feed reads one known table: lock the picker to it (the card
@@ -779,24 +783,39 @@ func (ct *ConfigureBinding) onToolbarSelect(id string) {
 }
 
 // rescopeToolbarBehavior points the shared Actions body at the selected
-// section: per-member Clicked plus the section widget's signals. With no
-// selection (or no host factory) the body holds a prompt instead.
+// section: per-member Clicked plus the section widget's signals. The
+// connector is the content of the declared RowBehaviorHost; the two
+// captions are declared in Build, and shown here when no connector fits.
 func (ct *ConfigureBinding) rescopeToolbarBehavior() {
 	host, _ := core.FindByID(ct.behaviorBody, "RowBehaviorHost").(*inputs.Container)
 	if host == nil {
 		return
 	}
-	host.ClearChildren()
+	emptyCap, _ := core.FindByID(ct.behaviorBody, "tb-behavior-empty").(*inputs.Label)
+	noneCap, _ := core.FindByID(ct.behaviorBody, "tb-behavior-none").(*inputs.Label)
+	if emptyCap != nil {
+		emptyCap.SetVisible(false)
+	}
+	if noneCap != nil {
+		noneCap.SetVisible(false)
+	}
+	host.SetContent(ct.behaviorEmpty)
 	ct.rowBehavior = nil
 	if ct.bindTarget != TargetToolbar {
 		return
 	}
 	if ct.toolbarSelected == "" {
-		host.AddChild(bindCaption("tb-behavior-empty", "Select a section in Sections to wire its actions."))
+		host.SetContent(nil)
+		if emptyCap != nil {
+			emptyCap.SetVisible(true)
+		}
 		return
 	}
 	if ct.cx.toolbarBehavior == nil {
-		host.AddChild(bindCaption("tb-behavior-none", "Wiring is unavailable in this host."))
+		host.SetContent(nil)
+		if noneCap != nil {
+			noneCap.SetVisible(true)
+		}
 		return
 	}
 	sc := ct.cx.toolbarBehavior(ct.toolbarSelected)
@@ -819,7 +838,7 @@ func (ct *ConfigureBinding) rescopeToolbarBehavior() {
 	}
 	sc.SetSource(ct.toolbarSelected, typ)
 	ct.rowBehavior = sc
-	host.AddChild(sc)
+	host.SetContent(sc)
 }
 
 // ---- Stepper and Condition targets (Plan 9 step 3) -------------------------
@@ -1425,7 +1444,7 @@ func (ct *ConfigureBinding) refreshNav() {
 	setDone(stepIndex("Bind"), ct.columnsDone)
 	setDone(stepIndex("Actions"), ct.behaviorDone)
 	setDone(stepIndex("Hierarchy"), ct.hierarchyDone)
-	// Code-built steps join the same last-step rule through their own nav.
+	// Declared steps join the same last-step rule through their own nav.
 	for _, name := range []string{StepSections, StepContent, StepSteps, StepFields, StepPages} {
 		if ep, ok := ct.extraPages[name]; ok && ep != nil {
 			setLast(stepIndex(name), ep.next)
@@ -1435,18 +1454,24 @@ func (ct *ConfigureBinding) refreshNav() {
 			}
 		}
 	}
-	// A notification feed needs its title mapping before Done: the panel
-	// owns the reason, the shell owns the buttons.
-	ct.refreshNotificationsDone()
+	// A feed needs its line before Done: the panel owns the reason, the
+	// shell owns the buttons.
+	ct.refreshFeedDone()
 }
 
-// refreshNotificationsDone disables every Done while the feed's Bind panel
-// reports its required mapping missing, so Done can't close over a feed
-// with no headline. Every other target leaves Done enabled.
-func (ct *ConfigureBinding) refreshNotificationsDone() {
+// refreshFeedDone disables every Done while a feed's Bind panel reports its
+// required mapping missing — a notification feed without a title, an event
+// feed without a line — so Done can't close over a feed with no headline.
+// Every other target leaves Done enabled.
+func (ct *ConfigureBinding) refreshFeedDone() {
 	enabled := true
-	if ct.bindTarget == TargetNotifications {
+	switch ct.bindTarget {
+	case TargetNotifications:
 		if p, ok := ct.panels[panelKey{StepBind, TargetNotifications}].(*cards.NotificationsBindPanel); ok && p != nil {
+			enabled = p.DoneReason() == ""
+		}
+	case TargetTimeline:
+		if p, ok := ct.panels[panelKey{StepBind, TargetTimeline}].(*cards.TimelineBindPanel); ok && p != nil {
 			enabled = p.DoneReason() == ""
 		}
 	}
@@ -2200,20 +2225,17 @@ func (ct *ConfigureBinding) openColumnAction(col int, anchor core.Widget) {
 	act := ds.Columns[col].Action
 	tk := theme.Active().Tokens
 
-	form := inputs.NewContainer("colaction-form")
-	form.SetLayout(layout.NewVerticalLayout(tk.Space(2)))
+	form := NewColumnActionForm()
 
-	label := inputs.NewTextInput("colaction-label")
+	label := core.FindByID(form, "colaction-label").(*inputs.TextInput)
 	label.SetLabel("Button label")
 	label.SetText(act.Label)
 	label.SubscribeChanged(func(s string) { act.Label = s; ct.commitDataOnly() })
-	form.AddChild(label)
 
-	icon := inputs.NewTextInput("colaction-icon")
+	icon := core.FindByID(form, "colaction-icon").(*inputs.TextInput)
 	icon.SetLabel("Icon")
 	icon.SetText(act.Icon)
 	icon.SubscribeChanged(func(s string) { act.Icon = s; ct.commitDataOnly() })
-	form.AddChild(icon)
 
 	pop := inputs.NewPopover("colaction-pop", anchor, form)
 	pop.Fixed = true
@@ -2253,8 +2275,7 @@ func (ct *ConfigureBinding) openColumnFunc(col int, anchor core.Widget) {
 	}
 	tk := theme.Active().Tokens
 
-	form := inputs.NewContainer("colfunc-form")
-	form.SetLayout(layout.NewVerticalLayout(tk.Space(2)))
+	form := NewColumnFuncForm()
 
 	defs := datasetio.MatchingFuncs("string")
 	labels := make([]string, len(defs))
@@ -2271,19 +2292,16 @@ func (ct *ConfigureBinding) openColumnFunc(col int, anchor core.Widget) {
 		labels = append(labels, ds.Columns[col].Func.Func)
 		selected = len(labels) - 1
 	}
-	fnCombo := inputs.NewComboBox("colfunc-fn", labels)
+	fnCombo := core.FindByID(form, "colfunc-fn").(*inputs.ComboBox)
+	fnCombo.SetOptions(labels)
 	fnCombo.Selected = selected
-	form.AddChild(fnCombo)
 
-	argsBox := inputs.NewContainer("colfunc-args")
-	argsBox.SetLayout(layout.NewVerticalLayout(tk.Space(1)))
-	form.AddChild(argsBox)
+	argsBox := core.FindByID(form, "colfunc-args").(*inputs.Container)
 
-	note := inputs.NewLabel("colfunc-note", "")
-	form.AddChild(note)
+	note := core.FindByID(form, "colfunc-note").(*inputs.Label)
 
 	rebuildArgs := func() {
-		argsBox.ClearChildren()
+		argsBox.SetSource(nil, nil)
 		name := ""
 		if fnCombo.Selected >= 0 && fnCombo.Selected < len(defs) {
 			name = defs[fnCombo.Selected].Name
@@ -2303,34 +2321,40 @@ func (ct *ConfigureBinding) openColumnFunc(col int, anchor core.Widget) {
 		}
 		call := ct.columnFuncCall(ds, col)
 		tableCols := ct.tableColumns()
-		for i, at := range def.Args {
+		args := data.NewStrings(def.Args...)
+		next := 0
+		argsBox.SetSource(data.NewStringsRows(args), func() (core.Widget, func(data.Row)) {
+			i := next
+			next++
+			if i >= len(def.Args) {
+				return nil, nil
+			}
+			at := def.Args[i]
+			row := NewColumnFuncArgRow(fmt.Sprintf("colfunc-argrow%d", i))
+			row.Name().SetText(at)
 			opts := []string{}
 			for _, sc := range tableCols {
 				if sc.Name != "" && columnMatchesInput(sc.Base, at) {
 					opts = append(opts, sc.Name)
 				}
 			}
-			row := inputs.NewContainer(fmt.Sprintf("colfunc-argrow%d", i))
-			row.SetLayout(layout.NewHorizontalLayout(tk.Space(1)))
-			row.AddChild(inputs.NewLabel(fmt.Sprintf("colfunc-arglbl%d", i), at))
-			pick := inputs.NewComboBox(fmt.Sprintf("colfunc-arg%d", i), opts)
+			row.Pick().SetOptions(opts)
 			current := ""
 			if call != nil && i < len(call.Args) {
 				current = call.Args[i]
 			}
 			for j, o := range opts {
 				if o == current {
-					pick.Selected = j
+					row.Pick().Selected = j
 					break
 				}
 			}
 			ai := i
-			pick.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
+			row.Pick().SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 				ct.setColumnFuncArg(col, ai, ev.Value)
 			})
-			row.AddChild(pick)
-			argsBox.AddChild(row)
-		}
+			return row, func(data.Row) {}
+		})
 		note.SetText("")
 	}
 	fnCombo.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
@@ -2525,18 +2549,8 @@ func (ct *ConfigureBinding) wireAddComputedColumn() {
 	if step == nil {
 		return
 	}
-	if _, ok := core.FindByID(ct, "AddComputedCol").(*inputs.Button); !ok {
-		btn := inputs.NewButton("AddComputedCol", "Add computed column")
-		btn.SetVariant(theme.ButtonText)
+	if btn, ok := core.FindByID(ct, "AddComputedCol").(*inputs.Button); ok {
 		btn.SubscribeClicked(func() { ct.addComputedColumn() })
-		idx := len(step.Children())
-		for i, ch := range step.Children() {
-			if ch.ID() == "AddActionCol" {
-				idx = i + 1
-				break
-			}
-		}
-		step.InsertChild(btn, idx)
 	}
 	ct.refreshAddComputedColumn()
 }
@@ -3514,6 +3528,7 @@ func (ct *ConfigureBinding) displayColumns(ds *models.Dataset) []inputs.TreeColu
 			Sortable:   mapBool(maps, i, "Sortable"),
 			Resizable:  mapBool(maps, i, "Resizable"),
 			HideTitle:  mapBool(maps, i, "HideTitle"),
+			RowIcon:    mapBool(maps, i, "RowIcon"),
 			Sizing:     inputs.ColumnContent,
 			ValueIcons: valueIconsFromMap(maps, i),
 			ValueStyle: valueStyleFromMap(maps, i),
@@ -3700,6 +3715,7 @@ func (ct *ConfigureBinding) openColumnDisplay(col int, field string, anchor core
 		Sortable:       mapBool(maps, col, "Sortable"),
 		Resizable:      mapBool(maps, col, "Resizable"),
 		ShowHeader:     !mapBool(maps, col, "HideTitle"),
+		RowIcon:        mapBool(maps, col, "RowIcon"),
 		Editor:         widgets.ColumnEditorFromProps(mapEntry(maps, col)),
 	})
 	form.SubscribeChanged(func(ch cards.ColumnDisplayChange) {
@@ -3745,7 +3761,7 @@ func (ct *ConfigureBinding) openColumnDisplay(col int, field string, anchor core
 			// Re-offer the values: a new classifying field has its own.
 			f, v, cf, cv := ct.optionScopeFor(ct.dataset(), col, field)
 			form.SetOptionScope(f, v, cf, cv)
-		default: // Sizing / Width / Flex / MinWidth / MaxWidth / Sortable / Resizable
+		default: // Sizing / Width / Flex / MinWidth / MaxWidth / Sortable / Resizable / RowIcon
 			ct.setColumnDisplayVal(col, ch.Field, ch.Value)
 		}
 	})
@@ -3831,7 +3847,7 @@ func (ct *ConfigureBinding) setColumnDisplayVal(col int, key string, val any) {
 		m = map[string]interface{}{}
 		maps[col] = m
 	}
-	if hide, isBool := val.(bool); key == "HideTitle" && isBool && !hide {
+	if off, isBool := val.(bool); isBool && !off && (key == "HideTitle" || key == "RowIcon") {
 		delete(m, key)
 	} else if em, isMap := val.(map[string]interface{}); key == "Editor" && (!isMap || em == nil) {
 		delete(m, key)
@@ -4183,8 +4199,8 @@ func (ct *ConfigureBinding) rebuildFilter(ds *models.Dataset) {
 			derived = append(derived, newEmptyDerivedCategoryRow("fl", "stateId", ct.setDerivedClause))
 		}
 	}
-	rebuildFilterClauseHost(ct.clausesHost, ct.filterPanel.AddButton(), rows, derived, ds == nil, len(fields) == 0,
-		ct.setFilterCount, "Pick a data source first.", "This source declares no filterable fields.", "fl-none",
+	rebuildFilterClauseHost(ct.clausesHost, ct.filterPanel.ClausesCaption(), ct.filterPanel.AddButton(), rows, derived, ds == nil, len(fields) == 0,
+		ct.setFilterCount, "Pick a data source first.", "This source declares no filterable fields.",
 		readOnlyFilterRows("fl", ro)...)
 	if ds != nil && len(fields) > 0 {
 		ct.refreshFilterCount(ds)

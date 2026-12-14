@@ -9,16 +9,17 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/chatclient"
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/omniblocks"
-	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/supervise"
 	"example.com/garnish/app/themestate"
 	"example.com/garnish/app/voice"
+	"example.com/garnish/app/voicecmd"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/command"
@@ -61,20 +62,43 @@ type MainPage struct {
 	shell AppShell
 	// hotkey is the global voice hotkey, held while mci is present so its
 	// message-loop goroutine stays registered. Nil while mci is absent —
-	// the hotkey files a Task that only mci acts on, so it registers only
-	// while mci is attached (see wirePresence).
+	// the hotkey drives the voice-command controller, whose answers only
+	// mci produces, so it registers only while mci is attached (see
+	// wirePresence).
 	hotkey voiceHotkey
-	// newVoiceHotkey builds the hotkey updateVoiceHotkey registers. Nil
-	// means defaultVoiceHotkey (voice.Supported gates the platform, so
-	// non-Windows builds never register); tests substitute a fake.
+	// newVoiceHotkey builds the system-wide hotkey updateVoiceHotkey
+	// registers. Nil means defaultVoiceHotkey (voice.HotkeySupported gates
+	// the platform, so only Windows registers); tests substitute a fake.
 	newVoiceHotkey func() (voiceHotkey, bool)
 	// presence tracks whether mci is attached. While absent the dev-only
 	// tabs stay hidden and the voice hotkey stays unregistered, per the
 	// no-dead-controls rule; both follow the watcher without a restart.
 	presence *PresenceWatcher
-	// voiceUI carries the hotkey goroutine's status-line writes back to the
+	// voiceUI carries the presence probe's advisory deliveries back to the
 	// UI thread; Update drains it.
 	voiceUI chan func()
+	// voiceCtrl is the voice-command controller the hotkey and the in-app
+	// F8 hold key drive; nil while mci is absent or capture is
+	// unsupported.
+	voiceCtrl *voicecmd.Controller
+	// voiceUnsub removes voiceCtrl's status-line subscriber.
+	voiceUnsub func()
+	// voiceHeld records an F8 hold in flight: the key-down that started a
+	// recording, ended by its key-up. The handlers sit on the shell root
+	// (wireVoiceHoldKey), so the key works wherever focus is.
+	voiceHeld bool
+	// voiceReqs carries the controller's RunOnUI requests (its goroutines
+	// wait for each to run) to the UI thread; Update drains it. Unbuffered
+	// on purpose: a request runs the moment the UI picks it up.
+	voiceReqs chan func()
+	// voiceStopped is closed when the shell goes away, so a controller
+	// goroutine still waiting on RunOnUI runs its closure inline instead of
+	// hanging on a dead UI loop. voiceBridgeDone guards the one close.
+	voiceStopped    chan struct{}
+	voiceBridgeDone bool
+	// voiceSeams substitutes the controller's collaborators in tests; nil
+	// fields mean the real ones (see newVoiceController).
+	voiceSeams voiceCmdSeams
 	// env groups the app-level services built once here and threaded into
 	// pages at Wire time: commands, shell status line, shell alert strip,
 	// ambient ticket selection, and fonts. One struct so the next service
@@ -153,12 +177,21 @@ func newMainPage(startupProject string) *MainPage {
 		s.env.Alert = AlertBannerFor(alert)
 	}
 
-	// The shell's post queue carries presence deliveries (and the voice
-	// recording cue) back to the UI thread; Update drains it. Created here
-	// so the presence watcher, built below before any page loads, can post
-	// through it from its probe goroutine. Non-blocking: a stalled UI
-	// drops advisory posts rather than wedging the probe.
+	// The shell's post queue carries presence deliveries back to the UI
+	// thread; Update drains it. Created here so the presence watcher, built
+	// below before any page loads, can post through it from its probe
+	// goroutine. Non-blocking: a stalled UI drops advisory posts rather
+	// than wedging the probe.
 	s.voiceUI = make(chan func(), 64)
+	// The controller bridge: RunOnUI requests rendezvous here with Update's
+	// drain, and voiceStopped releases anyone waiting once the shell is
+	// unmounted.
+	s.voiceReqs = make(chan func())
+	s.voiceStopped = make(chan struct{})
+	// The in-app hold key: F8 frames a spoken command wherever focus is,
+	// on every platform — the browser build has no system hotkey to
+	// register, and F8 is the hold key there.
+	s.wireVoiceHoldKey()
 
 	// Find the sub-pages Build() constructed. Each ID matches the root ID
 	// its New<Page>() constructor assigns. We hold none of these as
@@ -532,41 +565,273 @@ func (s *MainPage) refreshAuthGate() {
 func (s *MainPage) Update() {
 	s.BaseWidget.Update()
 	s.drainVoiceUI()
+	s.drainVoiceReqs()
+	// Feed the controller the pointer's window position every frame while a
+	// command may be recording, so a pointing word can be marked against
+	// what the cursor was over as it was spoken.
+	if s.voiceCtrl != nil {
+		x, y := core.CursorPosition()
+		s.voiceCtrl.AddPointer(x, y)
+	}
 	if appsettings.Load().HasDataToken() != s.gateSignedIn {
 		s.refreshAuthGate()
 	}
 }
 
-// recordingCueSink is the slice of voice.TaskSink the status-line cue needs,
-// so tests drive the cue without a real hotkey or microphone.
-type recordingCueSink interface {
-	SetRecordingCue(started, stopped func())
+// voiceListeningStatus is the shell status text shown while the voice
+// hotkey records.
+const voiceListeningStatus = "● listening — release the voice hotkey to send"
+
+// voiceHoldKeyStatus is the same text when no system hotkey is registered —
+// the browser, and every platform without one: the key the person releases
+// is F8, so the text names F8.
+const voiceHoldKeyStatus = "● listening — release F8 to send"
+
+// voiceStatusEvent maps one controller event to the shell status line. The
+// controller publishes through RunOnUI, so this runs on the UI goroutine and
+// may touch widgets directly.
+func (s *MainPage) voiceStatusEvent(ev voicecmd.Event) {
+	switch ev.State {
+	case voicecmd.Listening:
+		if s.hotkey != nil {
+			s.setStatus(voiceListeningStatus)
+		} else {
+			s.setStatus(voiceHoldKeyStatus)
+		}
+		return
+	case voicecmd.Thinking:
+		// The transcript is not known until the recording is transcribed;
+		// until then the listening text stays.
+		if ev.Heard != "" {
+			s.setStatus("Heard: " + ev.Heard)
+		}
+		return
+	}
+	if ev.Err != nil {
+		s.setStatus("Voice: " + ev.Err.Error())
+		return
+	}
+	said := ev.Said
+	if ev.Kind == "edits" && said != "" {
+		said += " — Ctrl+Z undoes it"
+	}
+	s.setStatus(said)
 }
 
-// voiceRecordingCue is the shell status text shown while the voice hotkey
-// is capturing.
-const voiceRecordingCue = "● recording — release the voice hotkey to file a task"
-
-// wireRecordingCue shows voiceRecordingCue on the shell status line while
-// sink records and clears it when the recording ends. The sink calls from a
-// background goroutine, so the writes are posted to the UI thread (Update).
-func (s *MainPage) wireRecordingCue(sink recordingCueSink) {
-	if s.voiceUI == nil {
-		s.voiceUI = make(chan func(), 8)
+// runVoiceUI runs fn on the UI goroutine and returns once it has run — the
+// controller's whole surface contract. A request rendezvouses with Update's
+// drain; once the shell is unmounted (voiceStopped closed) the closure runs
+// inline instead, so no controller goroutine is ever left waiting on a dead
+// UI loop.
+func (s *MainPage) runVoiceUI(fn func()) {
+	if s.voiceReqs == nil {
+		fn()
+		return
 	}
-	post := func(fn func()) {
+	done := make(chan struct{})
+	wrapped := func() { defer close(done); fn() }
+	select {
+	case <-s.voiceStopped:
+		wrapped()
+		return
+	default:
+	}
+	select {
+	case s.voiceReqs <- wrapped:
+		<-done
+	case <-s.voiceStopped:
+		wrapped()
+		return
+	}
+}
+
+// drainVoiceReqs runs the queued RunOnUI requests on the UI thread.
+func (s *MainPage) drainVoiceReqs() {
+	for {
 		select {
-		case s.voiceUI <- fn:
-		default: // UI stalled; the cue is advisory, never block the hotkey
+		case fn := <-s.voiceReqs:
+			fn()
+		default:
+			return
 		}
 	}
-	sink.SetRecordingCue(
-		func() { post(func() { s.setStatus(voiceRecordingCue) }) },
-		func() { post(func() { s.setStatus("") }) },
-	)
 }
 
-// drainVoiceUI runs the queued voice status writes on the UI thread.
+// stopVoiceController ends the registered controller: its events no longer
+// reach the status line and a hold in flight dies with the hotkey. The UI
+// bridge stays up until the shell itself is unmounted, so a command still
+// finishing finds a home for its surface calls.
+func (s *MainPage) stopVoiceController() {
+	if s.voiceUnsub != nil {
+		s.voiceUnsub()
+		s.voiceUnsub = nil
+	}
+	s.voiceHeld = false
+	s.voiceCtrl = nil
+}
+
+// stopVoiceBridge closes the bridge for good (shell unmount): RunOnUI runs
+// inline from now on, and anything already queued or in flight completes so
+// no caller hangs. Safe to call twice.
+func (s *MainPage) stopVoiceBridge() {
+	if s.voiceBridgeDone {
+		return
+	}
+	s.voiceBridgeDone = true
+	if s.voiceStopped != nil {
+		close(s.voiceStopped)
+	}
+	if s.voiceReqs == nil {
+		return
+	}
+	for {
+		select {
+		case fn := <-s.voiceReqs:
+			fn()
+		default:
+			return
+		}
+	}
+}
+
+// voiceCmdSeams substitutes the controller's collaborators in tests, and
+// the capture-support gate the controller is built behind. Every nil field
+// falls back to the real one, resolved per call so a project switch is
+// followed.
+type voiceCmdSeams struct {
+	Recorder   voicecmd.Recorder
+	Transcribe voicecmd.TranscribeFunc
+	Ask        voicecmd.AskFunc
+	Chat       voicecmd.ChatLog
+	Surface    func() voicecmd.Surface
+	// Supported substitutes voice.Supported: whether this build can
+	// capture a microphone at all.
+	Supported func() bool
+}
+
+// newVoiceController builds the controller the hotkey drives: the recorder,
+// the transcriber and the chat client over the app's current endpoint and
+// credential (resolved per call), the designer's surface while the designer
+// is the shell's active page, and the shell's UI bridge for every surface
+// call and event.
+func (s *MainPage) newVoiceController() *voicecmd.Controller {
+	seams := s.voiceSeams
+	cfg := voicecmd.Config{
+		Recorder:   seams.Recorder,
+		Transcribe: seams.Transcribe,
+		Ask:        seams.Ask,
+		Chat:       seams.Chat,
+		Surface:    seams.Surface,
+		RunOnUI:    s.runVoiceUI,
+		StartCue:   voice.StartCue,
+		StopCue:    voice.StopCue,
+		Logf:       func(format string, args ...any) { log.Printf(format, args...) },
+	}
+	if cfg.Recorder == nil {
+		cfg.Recorder = voice.NewRecorder()
+	}
+	if cfg.Transcribe == nil {
+		cfg.Transcribe = s.voiceTranscribe
+	}
+	if cfg.Ask == nil {
+		cfg.Ask = s.voiceAsk
+	}
+	if cfg.Chat == nil {
+		cfg.Chat = &voiceChatLog{s: s}
+	}
+	if cfg.Surface == nil {
+		cfg.Surface = s.voiceSurface
+	}
+	return voicecmd.NewController(cfg)
+}
+
+// voiceTranscribe is one recording through the real transcriber, over the
+// endpoint and credential the open project resolves to right now.
+func (s *MainPage) voiceTranscribe(ctx context.Context, wav []byte) (voice.Transcript, error) {
+	g := gql.ClientFromAppSettings()
+	tr, err := voice.NewTranscriber(g.Endpoint, g.APIKey)
+	if err != nil {
+		return voice.Transcript{}, err
+	}
+	return tr.Transcribe(ctx, wav)
+}
+
+// voiceAsk is one structured question through the real question engine; the
+// answer object is what the controller decodes.
+func (s *MainPage) voiceAsk(ctx context.Context, tool, system, prompt string, schema map[string]any) (json.RawMessage, error) {
+	ans, err := chatclient.New(gql.ClientFromAppSettings()).AskForm(ctx, tool, system, prompt, schema)
+	if err != nil {
+		return nil, err
+	}
+	return ans.Form, nil
+}
+
+// voiceSurface offers the designer's surface only while the designer is the
+// shell's active page; anywhere else a command has no surface and goes to
+// the chat session.
+func (s *MainPage) voiceSurface() voicecmd.Surface {
+	if s.designer == nil || s.shell == nil {
+		return nil
+	}
+	idx := ShellPageIndex(s.shell, func(w core.Widget) bool { return w == core.Widget(s.designer) })
+	if idx < 0 || idx != s.shell.Active() {
+		return nil
+	}
+	return s.designer.VoiceSurface()
+}
+
+// voiceChatLog is the mci chat session that keeps what voice commands said
+// and did: one session per project, its ticket id remembered in the session
+// state. The client is resolved per call, so a project switch is followed.
+type voiceChatLog struct {
+	s        *MainPage
+	ticketID string
+}
+
+func (v *voiceChatLog) project() string { return v.s.designer.ProjectRoot() }
+
+// TicketID is the project's session, opened on first need.
+func (v *voiceChatLog) TicketID(ctx context.Context) (string, error) {
+	if v.ticketID != "" {
+		return v.ticketID, nil
+	}
+	if id := session.Load().ForProject(v.project()).VoiceChat; id != "" {
+		v.ticketID = id
+		return id, nil
+	}
+	return v.open(ctx)
+}
+
+// Reopen opens a new session after the current one was refused.
+func (v *voiceChatLog) Reopen(ctx context.Context) (string, error) {
+	return v.open(ctx)
+}
+
+func (v *voiceChatLog) open(ctx context.Context) (string, error) {
+	id, err := chatclient.New(gql.ClientFromAppSettings()).Open(ctx, "Voice commands", "", "")
+	if err != nil {
+		return "", err
+	}
+	v.ticketID = id
+	if err := session.SetVoiceChat(v.project(), id); err != nil {
+		log.Printf("voice: the chat session could not be saved: %v", err)
+	}
+	return id, nil
+}
+
+// Note appends history rows without running a turn.
+func (v *voiceChatLog) Note(ctx context.Context, ticketID string, rows []chatclient.NoteRow) error {
+	_, err := chatclient.New(gql.ClientFromAppSettings()).Note(ctx, ticketID, rows)
+	return err
+}
+
+// Send posts one message to the session.
+func (v *voiceChatLog) Send(ctx context.Context, ticketID, text string) error {
+	_, err := chatclient.New(gql.ClientFromAppSettings()).Send(ctx, ticketID, text, nil, "", "")
+	return err
+}
+
+// drainVoiceUI runs the queued presence deliveries on the UI thread.
 func (s *MainPage) drainVoiceUI() {
 	for {
 		select {
@@ -585,19 +850,21 @@ func (s *MainPage) drainVoiceUI() {
 // here against the freshly-registered command registry.
 // voiceHotkey is the start/stop surface the shell drives for the global
 // voice hotkey; *voice.Hotkey satisfies it, tests substitute a fake.
-// The sink behind the callbacks files a Task ticket that only mci picks
-// up, so the hotkey registers only while mci is present.
+// The controller behind the callbacks turns speech into commands mci
+// answers, so the hotkey registers only while mci is present.
 type voiceHotkey interface {
 	Start(onDown, onUp func()) error
 	Stop()
 	ActiveCombo() string
 }
 
-// defaultVoiceHotkey builds the real hotkey when the platform can carry
-// one. voice.Supported gates microphone capture, so non-Windows and wasm
-// builds report false and never register (no dead affordance).
+// defaultVoiceHotkey builds the real system-wide hotkey when this platform
+// has one to register. System-wide hotkeys exist on Windows only; the
+// browser build (and every other platform) has none, and that is not an
+// error — the in-app F8 hold key drives the controller there. Microphone
+// capture is gated separately, by voice.Supported.
 func defaultVoiceHotkey() (voiceHotkey, bool) {
-	if !voice.Supported() {
+	if !voice.HotkeySupported() {
 		return nil, false
 	}
 	return &voice.Hotkey{}, true
@@ -662,6 +929,8 @@ func (s *MainPage) stopBackground() {
 		s.hotkey.Stop()
 		s.hotkey = nil
 	}
+	s.stopVoiceController()
+	s.stopVoiceBridge()
 }
 
 // applyPresence shows or hides the dev-only surfaces for mci's presence.
@@ -752,57 +1021,110 @@ func (s *MainPage) updateDevTabs(present bool) {
 	}
 }
 
-// updateVoiceHotkey registers the global press-and-hold voice hotkey
-// (Win+H, or Ctrl+Win+H when the OS reserves it) only while mci is
-// present, and unregisters it when mci goes away. The sink files the Task
-// ticket with the WAV attached, queueing it for the tasks plugin — without
-// mci nothing picks the task up, so an unregistered hotkey is a dead
-// control. The recording cue is wired with the registration, so no cue
-// and no status-line text appears while the hotkey is unregistered.
+// updateVoiceHotkey brings the voice-command surface up and down with
+// mci's presence. While mci is present and the platform can capture a
+// microphone, one voicecmd.Controller exists: the hold records, the
+// release transcribes and speaks the command to the designer. The
+// system-wide hotkey (Win+H, or Ctrl+Win+H when the OS reserves it)
+// registers only where the platform has one; the browser has none and
+// that is not an error — the in-app F8 hold key drives the same
+// controller there. Without mci nothing answers a command, so the
+// controller goes away with the presence.
 func (s *MainPage) updateVoiceHotkey(present bool) {
 	if !present {
-		if s.hotkey == nil {
+		if s.hotkey == nil && s.voiceCtrl == nil {
 			return
 		}
-		s.hotkey.Stop()
-		s.hotkey = nil
-		// A hold in flight when mci went away never fires its release
-		// callback; clear a stuck cue, and only the cue — any other
-		// status text belongs to someone else.
-		if lbl, ok := core.FindByID(s, "main-status").(*inputs.Label); ok && lbl != nil {
-			if lbl.Text == voiceRecordingCue {
-				lbl.SetText("")
-			}
+		if s.hotkey != nil {
+			s.hotkey.Stop()
+			s.hotkey = nil
 		}
+		s.stopVoiceController()
 		return
 	}
-	if s.hotkey != nil {
+	if s.voiceCtrl != nil {
 		return
 	}
+	supported := voice.Supported
+	if s.voiceSeams.Supported != nil {
+		supported = s.voiceSeams.Supported
+	}
+	if !supported() {
+		return
+	}
+	ctrl := s.newVoiceController()
+	unsub := ctrl.Subscribe(s.voiceStatusEvent)
+	s.voiceCtrl = ctrl
+	s.voiceUnsub = unsub
 	newHK := s.newVoiceHotkey
 	if newHK == nil {
 		newHK = defaultVoiceHotkey
 	}
-	hk, ok := newHK()
-	if !ok || hk == nil {
-		return
+	if hk, ok := newHK(); ok && hk != nil {
+		if err := hk.Start(ctrl.KeyDown, ctrl.KeyUp); err != nil {
+			log.Printf("voice hotkey unavailable: %v", err)
+		} else {
+			s.hotkey = hk
+			log.Printf("voice hotkey active: hold %s to speak a command", hk.ActiveCombo())
+			return
+		}
 	}
-	// Resolving adapters, not a pinned client: the sink follows the open
-	// project's server across switches with no rewire.
-	exec := voice.ExecutorFunc(func(ctx context.Context, document string, vars map[string]any) (json.RawMessage, error) {
-		return gql.ClientFromAppSettings().Execute(ctx, document, vars)
-	})
-	up := voice.UploaderFunc(func(ctx context.Context, folder, filename, mimeType string, data []byte) (string, error) {
-		return omnifs.NewFilesFS(gql.ClientFromAppSettings()).UploadBytes(ctx, folder, filename, mimeType, data)
-	})
-	sink := voice.NewTaskSink(exec, up)
-	s.wireRecordingCue(sink)
-	if err := hk.Start(sink.OnDown, sink.OnUp); err != nil {
-		log.Printf("voice hotkey unavailable: %v", err)
-		return
+	log.Printf("voice: hold F8 to speak a command")
+}
+
+// wireVoiceHoldKey installs the in-app press-and-hold voice key: F8, with
+// no modifiers, starts a recording on key-down and ends it on key-up — on
+// every platform, whenever a controller exists. Key events bubble from
+// the focused widget to the root and the handlers sit on the shell root,
+// so the key works wherever focus is; a widget that handled F8 itself
+// would win, and none does.
+//
+// The handlers run on the UI goroutine, but the controller's KeyDown and
+// KeyUp block until their status publishes reach the UI thread — the same
+// rendezvous the system hotkey's message-loop goroutine waits on — so the
+// key events hand off to a worker that keeps their order: the UI thread
+// never waits on the controller, and one hold's down always precedes its
+// up. The worker ends with the shell.
+func (s *MainPage) wireVoiceHoldKey() {
+	hold := make(chan func(), 8)
+	go func() {
+		for {
+			select {
+			case fn := <-hold:
+				fn()
+			case <-s.voiceStopped:
+				return
+			}
+		}
+	}()
+	s.OnKeyDown = func(ev *core.KeyEvent) {
+		if ev.Key != core.KeyF8 || ev.Repeat || ev.Modifiers != 0 {
+			return
+		}
+		ctrl := s.voiceCtrl
+		if ctrl == nil {
+			return
+		}
+		ev.Handled = true
+		s.voiceHeld = true
+		select {
+		case hold <- func() { ctrl.KeyDown() }:
+		default:
+		}
 	}
-	s.hotkey = hk
-	log.Printf("voice hotkey active: hold %s to record a task", hk.ActiveCombo())
+	s.OnKeyUp = func(ev *core.KeyEvent) {
+		if ev.Key != core.KeyF8 || !s.voiceHeld {
+			return
+		}
+		ev.Handled = true
+		s.voiceHeld = false
+		if ctrl := s.voiceCtrl; ctrl != nil {
+			select {
+			case hold <- func() { ctrl.KeyUp() }:
+			default:
+			}
+		}
+	}
 }
 
 // wireProjectMenu hands the "New Page…" / "Open Project…" / "New Project"

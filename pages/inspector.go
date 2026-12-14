@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 
 	"example.com/garnish/app/catalog"
@@ -71,10 +72,18 @@ const (
 // LayoutKind variant field surfaced by the composite inspector's field path, so
 // it no longer appears here.
 func customFieldsFor(reg *catalog.Registry, node, parent *models.NodeJSON, live, liveParent core.Widget, onChange func(), paletteTypes, clickFuncs []string) (fields []core.Widget) {
+	return customFieldsForCtx(nil, nil, reg, node, parent, live, liveParent, onChange, paletteTypes, clickFuncs)
+}
+
+// customFieldsForCtx is customFieldsFor with the document and schema
+// column resolver the tab header's Badge count row needs to offer record
+// bindings (a nil doc renders the static row only). The designer wiring
+// passes both; other callers keep the binding-free shape.
+func customFieldsForCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, reg *catalog.Registry, node, parent *models.NodeJSON, live, liveParent core.Widget, onChange func(), paletteTypes, clickFuncs []string) (fields []core.Widget) {
 	if node.Props == nil {
 		node.Props = map[string]interface{}{}
 	}
-	if hdr := buildTabHeaderSection(node, parent, liveParent, onChange); hdr != nil {
+	if hdr := buildTabHeaderSectionCtx(doc, columnsFor, node, parent, liveParent, onChange); hdr != nil {
 		fields = append(fields, hdr)
 	}
 	if hdr := buildStepHeaderSection(node, parent, liveParent, onChange); hdr != nil {
@@ -731,6 +740,13 @@ func buildClickFuncEditor(node *models.NodeJSON, onChange func(), clickFuncs []s
 // matches the rest of the inspector's text editors) — it records undo
 // bookkeeping; the editor isn't itself rebuilt, so focus is kept.
 func buildTabHeaderSection(node, parent *models.NodeJSON, liveParent core.Widget, onChange func()) core.Widget {
+	return buildTabHeaderSectionCtx(nil, nil, node, parent, liveParent, onChange)
+}
+
+// buildTabHeaderSectionCtx is buildTabHeaderSection with the document and
+// schema resolver the Badge count row needs to bind inside a record scope
+// (a nil doc renders the static badge row only).
+func buildTabHeaderSectionCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, node, parent *models.NodeJSON, liveParent core.Widget, onChange func()) core.Widget {
 	if parent == nil || node == nil {
 		return nil
 	}
@@ -783,6 +799,12 @@ func buildTabHeaderSection(node, parent *models.NodeJSON, liveParent core.Widget
 
 	// Icon.
 	box.AddChild(buildTabIconRow(parent, idx, tc, onChange))
+
+	// Badge count (tab rail entries only — a spacer or action has no
+	// badge, so no row).
+	if tabKindAt(parent, idx) == nodeops.TabKindTab {
+		box.AddChild(buildTabBadgeRowCtx(doc, columnsFor, parent, idx, tc, onChange))
+	}
 	return box
 }
 
@@ -879,6 +901,98 @@ func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, 
 	})
 
 	return ac
+}
+
+// tabKindAt returns rail entry idx's kind, defaulting to tab past the
+// recorded kinds (the trailing-default-tab rule the rail helpers share).
+func tabKindAt(parent *models.NodeJSON, idx int) string {
+	if kinds := nodeops.GetTabKinds(parent); idx >= 0 && idx < len(kinds) {
+		return kinds[idx]
+	}
+	return nodeops.TabKindTab
+}
+
+// setTabBadgeCount writes parent's tabBadges[idx] = n (negative clamps to
+// 0), trimmed/deleted by nodeops.SetTabBadges.
+func setTabBadgeCount(parent *models.NodeJSON, idx, n int) {
+	if n < 0 {
+		n = 0
+	}
+	badges := nodeops.GetTabBadges(parent)
+	for len(badges) <= idx {
+		badges = append(badges, 0)
+	}
+	badges[idx] = n
+	nodeops.SetTabBadges(parent, badges)
+}
+
+// buildTabBadgeRowCtx renders the "Badge count" row for tab rail idx: the
+// InspectorTabBadgeRow card — the number editor (blank or 0 shows blank and
+// means no badge) writing parent.Props["tabBadges"][idx] and calling
+// SetTabBadgeCount on the live TabView. When the TabView sits inside a
+// record scope (doc given) the row's picker offers the int columns and int
+// ƒ functions — and picking binds the slot's TabBadgeCount binding;
+// outside one the picker hides and the row is the plain number editor.
+func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) core.Widget {
+	writeStatic := func(n int) {
+		setTabBadgeCount(parent, idx, n)
+		if tc != nil {
+			tc.SetTabBadgeCount(idx, n)
+		}
+		if onChange != nil {
+			onChange()
+		}
+	}
+	row := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
+	// Seed before registering the commit: the editor's wire fires on every
+	// SetText, so this order keeps the seed from firing a spurious write.
+	staticText := ""
+	if n := nodeops.TabBadgeAt(parent, idx); n != 0 {
+		staticText = strconv.Itoa(n)
+	}
+	row.SetStaticText(staticText)
+	row.SetOnStatic(func(text string) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			writeStatic(0)
+			return
+		}
+		if n, err := strconv.Atoi(text); err == nil {
+			writeStatic(n)
+		}
+	})
+	if doc != nil {
+		if scope := enclosingRecordScope(doc, parent.ID); scope != nil {
+			var cols []schemaColumn
+			if columnsFor != nil {
+				cols = columnsFor(scope.QueryField())
+			}
+			options, _ := propertyBindOptionsFor("int", cols, columnsFor)
+			if len(options) > 0 {
+				col, fn, bound := tabBadgeBindingFor(scope, parent.ID, idx)
+				display := col
+				if fn != nil {
+					display = funcCallLabel(*fn)
+				}
+				opts := append([]string{}, options...)
+				if bound && display != "" && !slices.Contains(opts, display) {
+					opts = append(opts, display)
+				}
+				row.SetOptions(opts)
+				if bound {
+					row.SetPickValue(display)
+				}
+				row.SetOnPick(func(value string) {
+					if commitTabBadgeValue(doc, scope, parent.ID, idx, value, cols, columnsFor) && onChange != nil {
+						onChange()
+					}
+				})
+				return row
+			}
+		}
+	}
+	row.SetPickerVisible(false)
+	return row
 }
 
 // tabIconStrings returns the parent's tabIcons prop as []string,

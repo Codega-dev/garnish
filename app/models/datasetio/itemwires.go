@@ -42,6 +42,20 @@ func ValidateItemWires(ds models.Dataset, reg *catalog.Registry, nodeType func(s
 		if !known {
 			return fmt.Errorf("%s: %s publishes no %q signal", where, typ, w.Signal)
 		}
+		if w.PassPayload {
+			hasPayload := false
+			for _, sig := range e.Signals {
+				if sig.Name == w.Signal {
+					if len(sig.Params()) > 0 {
+						hasPayload = true
+					}
+					break
+				}
+			}
+			if !hasPayload {
+				return fmt.Errorf("%s: PassPayload on a signal with no payload", where)
+			}
+		}
 		if strings.TrimSpace(w.Method) == "" {
 			return fmt.Errorf("%s: no method", where)
 		}

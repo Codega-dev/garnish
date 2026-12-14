@@ -54,7 +54,12 @@ type ConfigureBinding struct {
 	// Build; mounted holds whichever body each step page currently shows.
 	columnsBody  core.Widget
 	behaviorBody core.Widget
-	mounted      map[string]core.Widget
+
+	// behaviorEmpty is the Actions host's declared empty state, put back
+	// whenever no connector is shown.
+	behaviorEmpty *inputs.EmptyState
+
+	mounted map[string]core.Widget
 
 	// behaviorStep is the Actions step page, retained across prune/restore
 	// like the Filter and Bind pages.
@@ -318,12 +323,12 @@ func (ct *ConfigureBinding) bindPanelFor(step BindStep, target BindTarget) core.
 	switch step.Name {
 	case StepSource:
 		switch target {
-		case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetStepper, TargetCondition, TargetNotifications:
+		case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetStepper, TargetCondition, TargetNotifications, TargetTimeline:
 			return ct.sourcePanel
 		}
 	case StepFilter:
 		switch target {
-		case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetNotifications:
+		case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetNotifications, TargetTimeline:
 			return ct.filterPanel
 		}
 	case StepBind:
@@ -344,6 +349,8 @@ func (ct *ConfigureBinding) bindPanelFor(step BindStep, target BindTarget) core.
 			return ct.targetPanel(step.Name, target, func(env cards.BindEnv) cards.BindPanel { return cards.NewChartBindPanel(env) })
 		case TargetNotifications:
 			return ct.targetPanel(step.Name, target, func(env cards.BindEnv) cards.BindPanel { return cards.NewNotificationsBindPanel(env) })
+		case TargetTimeline:
+			return ct.targetPanel(step.Name, target, func(env cards.BindEnv) cards.BindPanel { return cards.NewTimelineBindPanel(env) })
 		}
 	case StepActions:
 		switch target {
@@ -376,7 +383,7 @@ func (ct *ConfigureBinding) bindPanelFor(step BindStep, target BindTarget) core.
 // tab target still binds per-tab through its own flow.
 func shellServes(target BindTarget) bool {
 	switch target {
-	case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetToolbar, TargetStepper, TargetCondition, TargetNotifications:
+	case TargetRows, TargetOptions, TargetValue, TargetContainer, TargetBoard, TargetGraph, TargetDiagram, TargetChart, TargetButtonGroup, TargetToolbar, TargetStepper, TargetCondition, TargetNotifications, TargetTimeline:
 		return true
 	}
 	return false
@@ -551,19 +558,47 @@ func (ct *ConfigureBinding) resolveExtraStepPage(name string) *extraStepPage {
 	return &extraStepPage{page: page, back: back, next: next, done: done}
 }
 
-// mountBody makes body the first child of step's page, replacing whatever
-// body the page showed before. No-op when it already shows body.
+// mountBody makes body the content of step's page's declared <page>Panel
+// Container: it replaces the empty state or the previous body, whose unmount
+// handlers run as before. The rows family's own bodies are declared on the
+// page beside the panel instead (declaredBody): mounting one shows it and
+// parks the panel, mounting any other body shows the panel with it and hides
+// the declared body, so the page renders exactly one body either way. No-op
+// when the page already shows body.
 func (ct *ConfigureBinding) mountBody(step string, body core.Widget) {
-	page, _ := ct.stepPage(step).(*inputs.Container)
+	page := ct.stepPage(step)
 	if page == nil || body == nil || ct.mounted[step] == body {
 		return
 	}
-	if old := ct.mounted[step]; old != nil {
-		page.RemoveChild(old)
+	panel, _ := core.FindByID(page, page.ID()+"Panel").(*inputs.Container)
+	if panel == nil {
+		return
 	}
-	// hand-compose: dynamic the step body is the target's panel, mounted by the shell 2026-10-15
-	page.InsertChild(body, 0)
+	declared := ct.declaredBody(step)
+	if declared != nil && declared == body {
+		declared.Base().SetVisible(true)
+		panel.SetVisible(false)
+	} else {
+		if declared != nil {
+			declared.Base().SetVisible(false)
+		}
+		panel.SetContent(body)
+		panel.SetVisible(true)
+	}
 	ct.mounted[step] = body
+}
+
+// declaredBody is the body Build declares on the step page itself rather than
+// mounting through its panel: the rows family's Bind field list (ColumnsBody)
+// and Actions connector body (BehaviorBody). Nil for every other step.
+func (ct *ConfigureBinding) declaredBody(step string) core.Widget {
+	switch step {
+	case StepBind:
+		return ct.columnsBody
+	case StepActions:
+		return ct.behaviorBody
+	}
+	return nil
 }
 
 // stepPresent reports whether the stepper currently shows the step labelled

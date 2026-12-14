@@ -150,6 +150,12 @@ func decodeDataset(cl *ast.CompositeLit) (models.Dataset, error) {
 				return ds, err
 			}
 			ds.BoardLanes = lanes
+		case "Timeline":
+			spec, err := decodeTimelineSpec(kv.Value)
+			if err != nil {
+				return ds, err
+			}
+			ds.Timeline = spec
 		case "Edge":
 			edge, err := decodeEdgeSource(kv.Value)
 			if err != nil {
@@ -276,6 +282,14 @@ func decodeItemBindings(e ast.Expr) ([]models.RecordFieldBinding, error) {
 				b.Func = decodeFuncCall(kv.Value)
 				continue
 			}
+			if id.Name == "TabIndex" {
+				n, err := decodeInt(kv.Value)
+				if err != nil {
+					return nil, fmt.Errorf("datasetio: ItemBindings.TabIndex: %w", err)
+				}
+				b.TabIndex = n
+				continue
+			}
 			s, err := decodeString(kv.Value)
 			if err != nil {
 				return nil, fmt.Errorf("datasetio: ItemBindings.%s: %w", id.Name, err)
@@ -336,6 +350,8 @@ func decodeItemWires(e ast.Expr) ([]models.ItemWire, error) {
 				w.Args = decodeStringSlice(kv.Value)
 			case "PassKey":
 				w.PassKey = decodeBool(kv.Value)
+			case "PassPayload":
+				w.PassPayload = decodeBool(kv.Value)
 			}
 		}
 		out = append(out, w)
@@ -1506,6 +1522,162 @@ func decodeBoardLanes(e ast.Expr) ([]models.BoardLane, error) {
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// decodeTimelineSpec reads a `&models.TimelineSpec{…}` literal — the shape
+// timelineSpecLiteral writes. Absent slots stay empty. A mark's Color is
+// refused wherever it appears: a mark's colour is its tone, and a
+// hand-authored colour would silently diverge from what the Bind panel
+// writes back.
+func decodeTimelineSpec(e ast.Expr) (*models.TimelineSpec, error) {
+	if u, ok := e.(*ast.UnaryExpr); ok {
+		e = u.X
+	}
+	cl, ok := e.(*ast.CompositeLit)
+	if !ok || !isQualifiedType(cl.Type, "models", "TimelineSpec") {
+		return nil, fmt.Errorf("datasetio: Timeline is not a models.TimelineSpec literal")
+	}
+	spec := &models.TimelineSpec{}
+	for _, el := range cl.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		id, ok := kv.Key.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		switch id.Name {
+		case "ActorField", "ActionField", "TargetField", "TitleField", "BodyField", "TimeField", "MarkField":
+			v, err := decodeString(kv.Value)
+			if err != nil {
+				return nil, fmt.Errorf("datasetio: Timeline.%s: %w", id.Name, err)
+			}
+			switch id.Name {
+			case "ActorField":
+				spec.ActorField = v
+			case "ActionField":
+				spec.ActionField = v
+			case "TargetField":
+				spec.TargetField = v
+			case "TitleField":
+				spec.TitleField = v
+			case "BodyField":
+				spec.BodyField = v
+			case "TimeField":
+				spec.TimeField = v
+			case "MarkField":
+				spec.MarkField = v
+			}
+		case "Marks":
+			marks, err := decodeValueIcons(kv.Value)
+			if err != nil {
+				return nil, fmt.Errorf("datasetio: Timeline.Marks: %w", err)
+			}
+			spec.Marks = marks
+		default:
+			return nil, fmt.Errorf("datasetio: TimelineSpec has no field %s — a mark's colour is its tone", id.Name)
+		}
+	}
+	return spec, nil
+}
+
+// decodeValueIcons reads a `[]inputs.ValueIcon{…}` mark list — each entry a
+// value, an icon and a tone. A Color entry is refused: marks carry no
+// colour of their own.
+func decodeValueIcons(e ast.Expr) ([]inputs.ValueIcon, error) {
+	cl, ok := e.(*ast.CompositeLit)
+	if !ok {
+		return nil, fmt.Errorf("Marks is not a slice literal")
+	}
+	var out []inputs.ValueIcon
+	for _, el := range cl.Elts {
+		ecl, ok := el.(*ast.CompositeLit)
+		if !ok {
+			continue
+		}
+		var v inputs.ValueIcon
+		for _, f := range ecl.Elts {
+			kv, ok := f.(*ast.KeyValueExpr)
+			if !ok {
+				continue
+			}
+			id, ok := kv.Key.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			switch id.Name {
+			case "Value", "Icon":
+				s, err := decodeString(kv.Value)
+				if err != nil {
+					return nil, fmt.Errorf("ValueIcon.%s: %w", id.Name, err)
+				}
+				if id.Name == "Value" {
+					v.Value = s
+				} else {
+					v.Icon = s
+				}
+			case "Tone":
+				tone, err := decodeTone(kv.Value)
+				if err != nil {
+					return nil, fmt.Errorf("ValueIcon.Tone: %w", err)
+				}
+				v.Tone = tone
+			case "Color":
+				return nil, fmt.Errorf("ValueIcon.Color: a mark's colour is its tone — drop the colour")
+			default:
+				return nil, fmt.Errorf("ValueIcon has no field %s", id.Name)
+			}
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// decodeTone reads a mark's tone in either authored form: the declared
+// constant `inputs.ToneSuccess`, the shape emitValueIconValue writes, or an
+// inputs.ParseTone("success") call. A word no tone answers to is refused
+// rather than silently dropped to neutral.
+func decodeTone(e ast.Expr) (inputs.Tone, error) {
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		pkg, ok := sel.X.(*ast.Ident)
+		if !ok || pkg.Name != "inputs" {
+			return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.Tone… constant or inputs.ParseTone call")
+		}
+		name := sel.Sel.Name
+		if !strings.HasPrefix(name, "Tone") {
+			return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.Tone… constant or inputs.ParseTone call")
+		}
+		word := strings.ToLower(strings.TrimPrefix(name, "Tone"))
+		for _, t := range inputs.Tones() {
+			if t != inputs.ToneNeutral && t.String() == word {
+				return t, nil
+			}
+		}
+		return inputs.ToneNeutral, fmt.Errorf("unknown tone %q", word)
+	}
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.Tone… constant or inputs.ParseTone call")
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.ParseTone call")
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok || pkg.Name != "inputs" || sel.Sel.Name != "ParseTone" {
+		return inputs.ToneNeutral, fmt.Errorf("tone is not an inputs.ParseTone call")
+	}
+	word, err := decodeString(call.Args[0])
+	if err != nil {
+		return inputs.ToneNeutral, err
+	}
+	for _, t := range inputs.Tones() {
+		if strings.EqualFold(strings.TrimSpace(word), t.String()) {
+			return t, nil
+		}
+	}
+	return inputs.ToneNeutral, fmt.Errorf("unknown tone %q", word)
 }
 
 // decodeEdgeSource reads a `&models.EdgeSource{…}` literal — the shape

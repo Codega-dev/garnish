@@ -1,6 +1,7 @@
 package datasetio
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -40,6 +41,7 @@ func TestValidateItemWires(t *testing.T) {
 		{"unknown signal", models.ItemWire{Sender: "kill", Signal: "Exploded", Method: "M"}, nodeType, inTemplate},
 		{"no method", models.ItemWire{Sender: "kill", Signal: "Clicked"}, nodeType, inTemplate},
 		{"empty arg", models.ItemWire{Sender: "kill", Signal: "Clicked", Method: "M", Args: []string{""}}, nodeType, inTemplate},
+		{"payload on a payload-less signal", models.ItemWire{Sender: "kill", Signal: "Clicked", Method: "M", PassPayload: true}, nodeType, inTemplate},
 	} {
 		ds := models.Dataset{ItemWires: []models.ItemWire{tc.wire}}
 		if err := ValidateItemWires(ds, reg, tc.nt, tc.it); err == nil {
@@ -81,6 +83,27 @@ func TestEmitBindData_ContainerItemWiresWrapUpdater(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q:\n%s", got, got)
 		}
+	}
+}
+
+// TestItemWirePassPayloadRoundTrips pins parse/emit parity for PassPayload.
+func TestItemWirePassPayloadRoundTrips(t *testing.T) {
+	want := models.Dataset{
+		Name:   "cards",
+		Target: "cards",
+		ItemWires: []models.ItemWire{
+			{Sender: "kill", Signal: "Clicked", Method: "M", PassKey: true, PassPayload: true},
+		},
+	}
+	got, err := Parse("roundtrip.go", []byte("package p\n\n"+Emit(want)))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("parsed %d datasets, want 1", len(got))
+	}
+	if !reflect.DeepEqual(got[0].ItemWires, want.ItemWires) {
+		t.Errorf("ItemWires = %#v, want %#v", got[0].ItemWires, want.ItemWires)
 	}
 }
 

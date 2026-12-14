@@ -19,6 +19,7 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/datasetio"
 	"example.com/garnish/app/models/gowrite"
+	"example.com/garnish/app/nodeops"
 	"example.com/garnish/app/projectfuncs"
 	"example.com/garnish/app/projectmethods"
 	"example.com/garnish/app/projectwidgets"
@@ -1137,9 +1138,13 @@ func (d *Designer) rowSourcesInScope(nodeID string) []models.FuncSource {
 	if doc == nil {
 		return nil
 	}
-	byRecv := projectmethods.ScanRowSources(filepath.Dir(d.canvas.Path))
+	dir := filepath.Dir(d.canvas.Path)
+	byRecv := projectmethods.ScanRowSources(dir)
 	scope := map[string]bool{"": true} // package-level functions are always in scope
 	if n := doc.FindByID(nodeID); n != nil {
+		if n.Type == "PropertyGrid" {
+			byRecv = projectmethods.ScanPropertySources(dir)
+		}
 		scope[n.Type] = true
 	}
 	for _, id := range nodeAncestors(doc, nodeID) {
@@ -1396,12 +1401,7 @@ func (d *Designer) populateInspector(slot core.Widget) {
 		if n == nil || !propBindable(n.Type, field) {
 			return nil
 		}
-		bindType := "string"
-		if e, ok := glimcat.Get(n.Type); ok {
-			if spec, ok := e.LookupField(field); ok && spec.Type == glimcat.FieldBool {
-				bindType = "bool"
-			}
-		}
+		bindType := bindTypeFor(n.Type, field)
 		cols := d.schemaColumnsFor(scope.QueryField())
 		options, _ := propertyBindOptionsFor(bindType, cols, d.schemaColumnsFor)
 		return options
@@ -1427,6 +1427,23 @@ func (d *Designer) populateInspector(slot core.Widget) {
 		},
 		func(nodeID, field string, perRow bool) predicate.Schema { return d.conditionSchema(nodeID, perRow) },
 	)
+	// Tab rail edits from the options editor move tabBadges inside the
+	// node; the TabBadgeCount bindings indexed by rail live in the doc, so
+	// retarget them here where the document is in hand.
+	chrome.SetOnTabRailEdit(func(nodeID, op string, from, to int) {
+		if d.canvas == nil {
+			return
+		}
+		doc := d.canvas.Doc()
+		switch op {
+		case "insert":
+			nodeops.RetargetTabBadgeBindingsInsert(doc, nodeID, from)
+		case "delete":
+			nodeops.RetargetTabBadgeBindingsDelete(doc, nodeID, from)
+		case "move":
+			nodeops.RetargetTabBadgeBindingsMove(doc, nodeID, from, to)
+		}
+	})
 	chrome.SetOnCommitField(func(nodeID, field, value string) {
 		if d.canvas == nil {
 			return
@@ -1763,7 +1780,13 @@ func (d *Designer) refreshInspector() {
 		if cn := d.canvas.FindCanvasNode(tabParent.ID); cn != nil {
 			liveTabParent = cn.Widget
 		}
-		d.showSpecialInspectorBody(RenderTabHeaderInspectorBody(tabParent, idx, liveTabParent, editFn, d.clickFuncNames, func(id string) {
+		var tabDoc *models.Document
+		var tabCols func(table string) []schemaColumn
+		if d.canvas != nil {
+			tabDoc = d.canvas.Doc()
+			tabCols = d.schemaColumnsFor
+		}
+		d.showSpecialInspectorBody(renderTabHeaderInspectorBodyCtx(tabDoc, tabCols, tabParent, idx, liveTabParent, editFn, d.clickFuncNames, func(id string) {
 			if d.canvas != nil {
 				d.canvas.SelectNode(id)
 			}
@@ -1839,7 +1862,13 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 	}
 	d.inspectorChromeUnsub = bindCommonChrome(root, d.registry, node, live, onRename, onConvert, editFn)
 
-	fields := customFieldsFor(d.registry, node, parent, live, liveParent, editFn, d.paletteTypes, d.clickFuncNames)
+	var fieldsDoc *models.Document
+	var fieldsCols func(table string) []schemaColumn
+	if d.canvas != nil {
+		fieldsDoc = d.canvas.Doc()
+		fieldsCols = d.schemaColumnsFor
+	}
+	fields := customFieldsForCtx(fieldsDoc, fieldsCols, d.registry, node, parent, live, liveParent, editFn, d.paletteTypes, d.clickFuncNames)
 	if cf, ok := core.FindByID(root, "custom-fields").(*inputs.Container); ok {
 		cf.ClearChildren()
 		for _, w := range fields {

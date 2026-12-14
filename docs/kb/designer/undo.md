@@ -30,7 +30,8 @@ from, `Restore` the canvas callback that reseats the document and
 rebuilds the tree. Coarse by design — snapshots are cheap (the
 `.glimmer.go` round-trip is already the save path), and per-mutation Ops
 buy nothing until real-time collab. The fine-grained ops in the same
-file serve the voice-intent path, not the canvas.
+file are unused; spoken edits go through `Canvas.ApplyEdits`, which records
+one snapshot per list.
 
 ## Rules that have bitten before
 

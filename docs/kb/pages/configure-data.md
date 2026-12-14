@@ -59,6 +59,7 @@ so the page cannot drift from the table:
 | Button rail | ButtonGroup (each row labels one button) | Source (Omni · function · manual) · Filter (Conditions) · Bind (Button label) · Actions (Button actions) |
 | Toolbar bar | Toolbar (sections managed, edited inline, wired per section) | Sections (Bar sections) · Content (Section content) · Actions (Section actions) |
 | Notification feed | NotificationList | Source (Notifications table) · Filter (Audience & conditions) · Bind (Notice fields) · Actions (Notice actions) |
+| Event feed | Timeline (one event per row) | Source (Omni table) · Filter (Conditions) · Bind (Event fields) |
 <!-- bind-matrix:end -->
 
 ## The flow

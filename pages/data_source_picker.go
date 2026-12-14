@@ -6,7 +6,6 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -25,9 +24,10 @@ const (
 	// DataSourceFunction binds a func() data.PagedSource[data.Row].
 	DataSourceFunction
 	// DataSourceWorkflow syncs a stepper's steps to a ticket type's workflow
-	// states; the stepper scope itself binds the ticket record. Only offered
-	// by hosts that add it (steppers, via AddWorkflowOption) — the stock
-	// three-option picker never emits it, and dataset hosts ignore it.
+	// states; the stepper scope itself binds the ticket record. The option is
+	// declared in Build like the stock three; hosts that do not offer it
+	// remove it with RemoveKind(DataSourceWorkflow), and steppers seed the
+	// card through AddWorkflowOption.
 	DataSourceWorkflow
 )
 
@@ -66,25 +66,27 @@ type DataSourcePicker struct {
 	fn    *inputs.ComboBox
 	hint  *inputs.Label
 
-	// workflow is the Ticket-workflow card's table combo, built by
-	// AddWorkflowOption (not by Build — only stepper hosts offer the kind).
-	// Nil on the stock three-option picker.
+	// workflow is the Ticket-workflow card's table combo, declared in Build
+	// like the stock three cards; hosts that do not offer the kind remove the
+	// card with RemoveKind(DataSourceWorkflow).
 	workflow *inputs.ComboBox
 
 	// standaloneHost is the Standalone card's content container (Container3 in
 	// data_source_picker.glimmer.go); standaloneForm is the manual-options
-	// editor hosted there when a host supplies a collection. Nil form reads
-	// as the legacy empty card — rows targets keep it, since Standalone for
-	// them is just "unbind".
-	standaloneHost *inputs.Container
-	standaloneForm *garnishcards.OptionsForm
+	// editor declared there too (options-form) and rebound per collection by
+	// SetStandaloneCollection. An unbound form shows no rows — rows targets
+	// keep the card, since Standalone for them is just "unbind".
+	standaloneHost  *inputs.Container
+	standaloneForm  *garnishcards.OptionsForm
+	standaloneBound bool // standaloneForm currently hosts a collection
 
-	// tableOpts and fnOpts own the table and function combos' option lists as
-	// data sources, bound in wire so the live pages sweep sees each combo
-	// bound from construction; the setters replace the lists, the combos
-	// follow.
+	// tableOpts, fnOpts and wfOpts own the table, function and ticket-table
+	// combos' option lists as data sources, bound in wire so the live pages
+	// sweep sees each combo bound from construction; the setters replace the
+	// lists, the combos follow.
 	tableOpts *data.Strings
 	fnOpts    *data.Strings
+	wfOpts    *data.Strings
 
 	// tables is the table combo's current option list; funcs is the Function
 	// Call combo's, so a kind switch resolves the same pick the combos show.
@@ -92,12 +94,15 @@ type DataSourcePicker struct {
 	funcs  []models.FuncSource
 	// wftables is the Ticket-workflow card's table list (AddWorkflowOption).
 	wftables []string
+	// onWorkflowPick reports the ticket-table combo's picks; seeded by
+	// AddWorkflowOption, nil while no host has asked for them.
+	onWorkflowPick func(string)
 
 	// kinds maps the kind radio's option index to its DataSourceKind. It
-	// starts as the stock three in glimmer order and grows only through
-	// AddWorkflowOption (or shrinks through RemoveKind) — never by raw slice
-	// assignment — so the radio and the mapping can't drift apart the way the
-	// old index-cast coupling did.
+	// starts as the four options declared in Build, in that order, and
+	// shrinks only through RemoveKind — never by raw slice assignment — so
+	// the radio and the mapping can't drift apart the way the old
+	// index-cast coupling did.
 	kinds []DataSourceKind
 
 	loading bool
@@ -110,7 +115,7 @@ type DataSourcePicker struct {
 // setters before it is shown.
 func NewDataSourcePicker() *DataSourcePicker {
 	p := &DataSourcePicker{BaseWidget: core.NewBaseWidget("data-source-picker")}
-	p.kinds = []DataSourceKind{DataSourceTable, DataSourceStandalone, DataSourceFunction}
+	p.kinds = []DataSourceKind{DataSourceTable, DataSourceStandalone, DataSourceFunction, DataSourceWorkflow}
 	p.Build()
 	p.wire()
 	return p
@@ -139,6 +144,7 @@ func (p *DataSourcePicker) wire() {
 	p.fn, _ = core.FindByID(p, "FunctionCallDropdown").(*inputs.ComboBox)
 	p.tableOpts = data.NewStrings()
 	p.fnOpts = data.NewStrings()
+	p.wfOpts = data.NewStrings()
 	if p.table != nil {
 		p.table.SetSource(p.tableOpts)
 	}
@@ -147,6 +153,11 @@ func (p *DataSourcePicker) wire() {
 	}
 	p.hint, _ = core.FindByID(p, "SourceHint").(*inputs.Label)
 	p.standaloneHost, _ = core.FindByID(p, "Container3").(*inputs.Container)
+	p.standaloneForm, _ = core.FindByID(p, "options-form").(*garnishcards.OptionsForm)
+	p.workflow, _ = core.FindByID(p, "WorkflowTable").(*inputs.ComboBox)
+	if p.workflow != nil {
+		p.workflow.SetSource(p.wfOpts)
+	}
 
 	if p.table != nil {
 		p.table.Trigger().SetSize(theme.TextInputSizeSmall)
@@ -160,6 +171,14 @@ func (p *DataSourcePicker) wire() {
 		p.fn.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 			p.setKind(DataSourceFunction)
 			p.emit(DataSourceChoice{Kind: DataSourceFunction, Func: p.funcAt(ev.Index)})
+		})
+	}
+	if p.workflow != nil {
+		p.workflow.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
+			p.setKind(DataSourceWorkflow)
+			if p.onWorkflowPick != nil {
+				p.onWorkflowPick(ev.Value)
+			}
 		})
 	}
 	if p.kind != nil {
@@ -267,42 +286,23 @@ func (p *DataSourcePicker) RemoveKind(kind DataSourceKind) {
 	p.kinds = append(p.kinds[:idx], p.kinds[idx+1:]...)
 }
 
-// AddWorkflowOption appends the "Ticket workflow" card — a ticket-table combo
-// — for hosts whose target syncs steps to a workflow (steppers). Only such
-// hosts call it, so dataset wizards keep the stock three origins. A combo
-// pick implies the kind (like the table combo) and reports through onPick;
-// the host seeds tables (verbatim option list) and the current pick.
+// AddWorkflowOption seeds the "Ticket workflow" card — a ticket-table combo —
+// declared in Build for hosts whose target syncs steps to a workflow
+// (steppers). The kind is declared for every picker; hosts that do not offer
+// it remove the card with RemoveKind(DataSourceWorkflow). A combo pick
+// implies the kind (like the table combo) and reports through onPick; the
+// host seeds tables (verbatim option list) and the current pick.
 func (p *DataSourcePicker) AddWorkflowOption(tables []string, selected string, onPick func(table string)) *inputs.ComboBox {
 	p.loading = true
 	defer func() { p.loading = false }()
 	p.wftables = tables
-	if p.kind == nil {
+	p.onWorkflowPick = onPick
+	if p.workflow == nil {
 		return nil
 	}
-	idx := len(p.kinds)
-	p.kind.AddOption("Ticket workflow")
-	p.kind.Descriptions = append(p.kind.Descriptions, "Sync steps to a ticket type's workflow; each step binds the ticket.")
-	p.kinds = append(p.kinds, DataSourceWorkflow)
-
-	host := inputs.NewContainer("WorkflowCard")
-	host.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(2)))
-	combo := inputs.NewComboBox("WorkflowTable", []string{})
-	combo.Clearable = true
-	combo.SetComboVariant(inputs.ComboAutocomplete)
-	combo.SetLabel("Ticket table")
-	combo.SetPlaceholder("Select a ticket table")
-	combo.SetOptions(tables)
-	combo.SetValue(selected)
-	host.AddChild(combo)
-	p.kind.AddCardChild(idx, host)
-	p.workflow = combo
-	if onPick != nil {
-		combo.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-			p.setKind(DataSourceWorkflow)
-			onPick(ev.Value)
-		})
-	}
-	return combo
+	p.wfOpts.SetAll(tables)
+	p.workflow.SetValue(selected)
+	return p.workflow
 }
 
 // SetTables replaces the table options (verbatim — the host passes the
@@ -329,7 +329,7 @@ func (p *DataSourcePicker) SetWorkflowTables(tables []string, selected string) {
 	if p.workflow == nil {
 		return
 	}
-	p.workflow.SetOptions(tables)
+	p.wfOpts.SetAll(tables)
 	p.workflow.SetValue(selected)
 }
 
@@ -393,16 +393,11 @@ func (p *DataSourcePicker) SetStandaloneCollection(coll garnishcards.OptionColle
 		return
 	}
 	p.standaloneHost.SetVisible(coll != nil)
-	if p.standaloneForm != nil {
-		p.standaloneHost.RemoveChild(p.standaloneForm)
-		p.standaloneForm = nil
-	}
 	p.setStandaloneOptionsMode(coll != nil)
-	if coll == nil {
-		return
+	p.standaloneBound = coll != nil
+	if p.standaloneForm != nil {
+		p.standaloneForm.SetCollection(coll, commit, reflow)
 	}
-	p.standaloneForm = garnishcards.NewOptionsForm(coll, commit, reflow)
-	p.standaloneHost.AddChild(p.standaloneForm)
 }
 
 // RefreshStandalone rebuilds the Standalone editor's rows from its collection
@@ -411,7 +406,7 @@ func (p *DataSourcePicker) SetStandaloneCollection(coll garnishcards.OptionColle
 // rebuilding mid-rename steals focus, the same reason bindingContext splits
 // commit from resize.
 func (p *DataSourcePicker) RefreshStandalone() {
-	if p.standaloneForm != nil {
+	if p.standaloneBound && p.standaloneForm != nil {
 		p.standaloneForm.Rebuild()
 	}
 }
@@ -420,7 +415,7 @@ func (p *DataSourcePicker) RefreshStandalone() {
 // manual-options editor — for hosts and tests that assert the picker's visible
 // state.
 func (p *DataSourcePicker) HasStandaloneEditor() bool {
-	return p.standaloneForm != nil
+	return p.standaloneBound
 }
 
 // KindIndex reports the kind radio's current index, for hosts and tests that

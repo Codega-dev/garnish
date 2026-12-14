@@ -94,6 +94,7 @@ type ColumnDisplayValues struct {
 	Sortable       bool
 	Resizable      bool
 	ShowHeader     bool // false hides the column's header cell (TreeColumn.HideTitle)
+	RowIcon        bool // true paints the value icons as each row's leading icon (TreeColumn.RowIcon)
 
 	// OptionScopeFields are the fields this column's option list can be narrowed
 	// by; empty means the column has no narrowable option list (it isn't a
@@ -151,7 +152,7 @@ const widgetCellType = "Widget"
 
 // ColumnDisplayChange is one field edit the form emits. Field is the semantic
 // name ("Header" / "CellType" / "AlignmentRadio" / "Sizing" / "Aggregate" /
-// "Width" / "Flex" / "MinWidth" / "MaxWidth" / "Sortable" / "Resizable" / "ShowHeader" /
+// "Width" / "Flex" / "MinWidth" / "MaxWidth" / "Sortable" / "Resizable" / "ShowHeader" / "RowIcon" /
 // "CellWidget" / "CellProps" / "ValueIcons" / "TextParts" / "Editor" (an inputs.CellEditor, the whole value)); Value is a string, an int (AlignmentRadio 0..2,
 // Width, Flex, MinWidth, MaxWidth), a bool, or (for CellProps) the full
 // prop → field map, or (for ValueIcons) the full []ColumnValueIcon list, or (for TextParts) the full []ColumnTextPart list.
@@ -202,6 +203,8 @@ type ColumnDisplayForm struct {
 	cellFields     []string          // row fields a prop can map to
 	cellProps      map[string]string // prop → field, the working copy
 	valueIconCard  hideableWidget
+	rowIconCard    hideableWidget
+	rowIconCheck   *inputs.Checkbox
 	valueIconsBox  *inputs.Container
 	valuesFrom     []core.Widget // the read-out's title, line and notice
 	valuesLine     *inputs.Label
@@ -214,6 +217,7 @@ type ColumnDisplayForm struct {
 	readout        *ColumnValuesReadout
 	cellTypeName   string                  // the cell type the card last followed
 	chipStyle      bool                    // the rows draw a Status chip (no colour swatch)
+	rowIcon        bool                    // the value icons lead each row (no colour swatch)
 	previews       map[string]*inputs.Chip // each row's preview chip, by value
 	iconValues     []string                // known values, in the order the wizard gives them
 	valueIcons     []ColumnValueIcon       // working copy, known first then stored-unknown
@@ -281,6 +285,8 @@ func (f *ColumnDisplayForm) wire() {
 	f.cellPropsBox, _ = core.FindByID(f, "CellPropsBox").(*inputs.Container)
 	f.cellPropsAdd, _ = core.FindByID(f, "CellPropsAdd").(*inputs.Button)
 	f.valueIconCard, _ = core.FindByID(f, "ValueIconCard").(hideableWidget)
+	f.rowIconCard, _ = core.FindByID(f, "RowIconCard").(hideableWidget)
+	f.rowIconCheck, _ = core.FindByID(f, "RowIconCheck").(*inputs.Checkbox)
 	f.valueIconsBox, _ = core.FindByID(f, "ValueIconBox").(*inputs.Container)
 	f.wireValues()
 	f.textPartsCard, _ = core.FindByID(f, "TextPartsCard").(hideableWidget)
@@ -429,6 +435,21 @@ func (f *ColumnDisplayForm) onShowHeader(idx int) {
 	f.applyHeaderHelper(idx == 1)
 }
 
+// onRowIcon is the Row icon checkbox's change: the tick emits RowIcon and the
+// value rows re-stamp, so each row's Colour swatch hides while the icons lead
+// the rows (the entry's Tone paints them instead of the swatch).
+func (f *ColumnDisplayForm) onRowIcon(on bool) {
+	f.rowIcon = on
+	f.emit("RowIcon", on)
+	f.rebuildValueIconRows()
+}
+
+// onRowIconChanged is the Row icon checkbox's change wire: the checkbox emits
+// its ticked indices, and the tick's presence is the pick.
+func (f *ColumnDisplayForm) onRowIconChanged(v []int) {
+	f.onRowIcon(len(v) > 0)
+}
+
 // SetValues loads a column's current settings into the controls without
 // emitting changes (the loading guard suppresses the change events setters fire).
 func (f *ColumnDisplayForm) SetValues(v ColumnDisplayValues) {
@@ -448,6 +469,7 @@ func (f *ColumnDisplayForm) SetValues(v ColumnDisplayValues) {
 	}
 	f.setCellTemplate(v.CellWidgets, v.CellWidget, v.CellPropNames, v.CellFields, v.CellProps)
 	f.readout = v.Readout
+	f.rowIcon = v.RowIcon
 	f.setValueIcons(v.IconValues, v.ValueIcons)
 	f.setTextParts(v.Binding, v.PartFields, v.PartSample, v.TextParts)
 	if f.editor != nil {
@@ -515,6 +537,9 @@ func (f *ColumnDisplayForm) SetValues(v ColumnDisplayValues) {
 	}
 	if f.showHdr != nil {
 		f.showHdr.SetSwitchOn(v.ShowHeader)
+	}
+	if f.rowIconCheck != nil {
+		f.rowIconCheck.SetChecked(v.RowIcon)
 	}
 	f.applyHeaderHelper(v.ShowHeader)
 }
@@ -619,6 +644,9 @@ func (f *ColumnDisplayForm) applyValueIconVisibility(cellType string) {
 	}
 	if f.valueIconCard != nil {
 		f.valueIconCard.SetVisible(show)
+	}
+	if f.rowIconCard != nil {
+		f.rowIconCard.SetVisible(show && rows)
 	}
 	if f.valueIconsBox != nil {
 		f.valueIconsBox.SetVisible(rows)
@@ -765,6 +793,35 @@ func (f *ColumnDisplayForm) rebuildValueIconRows() {
 		vals = append(vals, e.Value)
 	}
 	f.valueIconsBox.SetSource(data.NewStringsRows(data.NewStrings(vals...)), f.valueIconRowTemplate())
+}
+
+// valueIconRowTemplate is the ValueIconBox item template: one stamped instance
+// per value in display order (the source carries the ordered values, so
+// construction order is the row order). A mapped row has two lines: the raw
+// value, its Label box, Icon picker, Tone combo (every tone as its own chip)
+// and, for an Icon column, a Colour swatch — hidden while the Row icon checkbox
+// is on, since the entry's Tone paints the row's leading icon instead; then the
+// live preview chip, the From marker and the row's buttons. An Unmapped row has
+// no editors: the value, a neutral preview, its From marker and Map / Add to
+// list.
+func (f *ColumnDisplayForm) valueIconRowTemplate() inputs.ItemTemplate {
+	seq := 0
+	return func() (core.Widget, func(data.Row)) {
+		idx := seq
+		seq++
+		row := NewColumnValueRow(fmt.Sprintf("ValueIconRow%d", idx))
+		done := false
+		return row, func(r data.Row) {
+			if done {
+				return
+			}
+			done = true
+			row.Bind(f, r.Label)
+			if f.rowIcon {
+				row.swatch.SetVisible(false)
+			}
+		}
+	}
 }
 
 // valueIconFor returns the working icon for value, or "" when it has none.
@@ -1007,7 +1064,7 @@ func (f *ColumnDisplayForm) addCellPropRow() {
 //
 // The host is stamped: rows arrive through SetSource over the sorted prop
 // names, one template instance per prop (see cellPropRowTemplate in
-// column_display_form.glimmer.go), so this owns no composition. Each row
+// column_cell_prop_row.glimmer.go), so this owns no composition. Each row
 // offers the still-unmapped props beside its own (a prop maps at most
 // one field) and the row fields beside its own mapped one — a stored field
 // the table no longer offers stays selectable so it is never silently
@@ -1024,6 +1081,30 @@ func (f *ColumnDisplayForm) rebuildCellPropRows() {
 	f.cellPropsBox.SetSource(data.NewStringsRows(data.NewStrings(props...)), f.cellPropRowTemplate())
 	if f.cellPropsAdd != nil {
 		f.cellPropsAdd.SetEnabled(len(props) < len(f.cellPropNames))
+	}
+}
+
+// cellPropRowTemplate is the CellPropsBox item template: one stamped instance
+// per mapped prop, in name order (the source carries the sorted prop names,
+// so construction order is the row order). The row offers the still-unmapped
+// props beside its own (a prop maps at most one field) and the row fields
+// beside its own mapped one — a stored field the table no longer offers stays
+// selectable so it is never silently dropped. Instances rebuild on every
+// reseed, so the updater binds once around the row the source delivers.
+func (f *ColumnDisplayForm) cellPropRowTemplate() inputs.ItemTemplate {
+	seq := 0
+	return func() (core.Widget, func(data.Row)) {
+		idx := seq
+		seq++
+		row := NewColumnCellPropRow(fmt.Sprintf("CellPropRow%d", idx))
+		done := false
+		return row, func(r data.Row) {
+			if done {
+				return
+			}
+			done = true
+			row.Bind(f, r.Label)
+		}
 	}
 }
 
@@ -1168,6 +1249,31 @@ func (f *ColumnDisplayForm) rebuildTextPartRows() {
 		f.textPartsAdd.SetVisible(len(f.partFields) > 0)
 	}
 	f.rebuildPartsPreview()
+}
+
+// textPartRowTemplate is the TextPartsBox item template: one stamped instance
+// per part, in order (the source carries the part indexes, so construction
+// order is the row order). Each row offers the table's row fields (a stored
+// field the table no longer offers stays selectable), the four text styles, a
+// separator, and Move up / Move down / Remove buttons — each hidden where it
+// cannot act (no Move up on the first row, no Move down on the last, no Remove
+// on the only part, no Separator on the first row, which never draws).
+// Instances rebuild on every structural edit, so the updater binds once.
+func (f *ColumnDisplayForm) textPartRowTemplate() inputs.ItemTemplate {
+	seq := 0
+	return func() (core.Widget, func(data.Row)) {
+		idx := seq
+		seq++
+		row := NewColumnTextPartRow(fmt.Sprintf("TextPartRow%d", idx))
+		done := false
+		return row, func(r data.Row) {
+			if done {
+				return
+			}
+			done = true
+			row.Bind(f, idx)
+		}
+	}
 }
 
 // rebuildPartsPreview re-seeds the live preview: one column carrying the

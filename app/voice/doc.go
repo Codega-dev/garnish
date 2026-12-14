@@ -1,8 +1,10 @@
 // Package voice is the assistant's ears: microphone capture (Recorder, a
-// WASAPI shared-mode event-driven recorder on Windows) and speech-to-text
-// (Transcriber, a client for omni's `ears` plugin). The package only hears —
-// what to do with a transcript is the caller's concern, and the "brain" LLM
-// stays whatever app/agent is configured with.
+// WASAPI shared-mode event-driven recorder on Windows), speech-to-text
+// (Transcriber, a client for the server's transcription plugin), and the
+// push-to-talk hotkey that frames a spoken command. The package only hears —
+// what to do with a transcript is the caller's concern (app/voicecmd turns
+// one into canvas edits or a chat message), and the "brain" LLM stays
+// wherever mci's lanes put it.
 //
 // # The client owns the audio format
 //
@@ -23,8 +25,8 @@
 // Transcription is reached through the omni server the app already talks to
 // (POST /plugin/transcribe), with the key it already holds. There is nothing
 // to configure and no second address to keep in step — and Available asks the
-// server whether that plugin is actually connected, so the mic button is shown
-// only when it can work.
+// server's chat.models handler whether voice actually works right now, so a
+// voice affordance is shown only when it can work.
 //
 // **invariant:** every WAV this package emits satisfies ValidateWAV, and every
 // WAV it sends is checked against it first.

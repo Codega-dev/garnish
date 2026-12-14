@@ -37,6 +37,8 @@ Read the project README first for what garnish is; then:
 - **[Designer undo](designer/undo.md)** — the canvas undo contract: one
   snapshot per mutation, the push-after-success funnel, and the
   saved-baseline dirty rule.
+- **[Typed edits](designer/typed-edits.md)** — the `Edit` type, the three
+  ladder rules, the all-or-nothing and one-undo-step contract, and `NodeAt`.
 - **[Grid layout](designer/grid-layout.md)** — a Grid container's two modes
   (fit to width, fixed), its inspector rows, a child's Span, and the file form.
 - **[Field conditions](designer/field-conditions.md)** — every inspector field
@@ -155,6 +157,9 @@ Read the project README first for what garnish is; then:
   tab: the four seams, one turn step by step, approvals, the step
   limit, the model tier and narrowed tool lists, and the three chat
   profiles declared in `app/chatprofiles`.
+- **[Voice commands](pages/voice-commands.md)** — the hold-to-speak
+  hotkey: transcribe, the pointer-mark rule, the four answer kinds,
+  the designer's surface seam, and the project's chat session.
 - **[Access requests](pages/access-requests.md)** — one list and one
   approve/deny card for human and plugin access: requesting a role or
   grants, approving with a blast-radius line, denying with a reason,

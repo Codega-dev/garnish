@@ -202,10 +202,11 @@ func itemTemplateEmitter(doc *models.Document, reg *catalog.Registry, packageNam
 // the same document — the allocator is deterministic, so a node carries
 // the same identifier here as in the template emitter and in Build().
 //
-// Signal payloads are discarded (the row is the payload): the closure
-// wildcards each catalog-declared payload type. Handlers read the
-// instance's captured row — string(rowData.Key) plus RecordValue column
-// args — so one wire serves every stamped row.
+// Signal payloads are discarded unless PassPayload is set: the closure
+// wildcards each catalog-declared payload type, or names them v0, v1, …
+// when passed through. Handlers read the instance's captured row —
+// string(rowData.Key) plus RecordValue column args and any payload — so
+// one wire serves every stamped row.
 func itemWireEmitter(doc *models.Document, reg *catalog.Registry, recvVar string) func(models.Dataset) (string, error) {
 	return func(ds models.Dataset) (string, error) {
 		if len(ds.ItemWires) == 0 {
@@ -232,22 +233,31 @@ func itemWireEmitter(doc *models.Document, reg *catalog.Registry, recvVar string
 		vn := models.NewVarNamer(doc, recvVar)
 		var b strings.Builder
 		for _, w := range ds.ItemWires {
-			params := itemSignalParams(reg, nodeType(w.Sender), w.Signal)
-			closure := "func()"
-			if len(params) > 0 {
-				wild := make([]string, len(params))
-				for i, pt := range params {
-					wild[i] = "_ " + pt
+		params := itemSignalParams(reg, nodeType(w.Sender), w.Signal)
+		closure := "func()"
+		if len(params) > 0 {
+			names := make([]string, len(params))
+			for i, pt := range params {
+				if w.PassPayload {
+					names[i] = fmt.Sprintf("v%d %s", i, pt)
+				} else {
+					names[i] = "_ " + pt
 				}
-				closure = "func(" + strings.Join(wild, ", ") + ")"
 			}
-			var args []string
-			if w.PassKey {
-				args = append(args, "string(rowData.Key)")
+			closure = "func(" + strings.Join(names, ", ") + ")"
+		}
+		var args []string
+		if w.PassKey {
+			args = append(args, "string(rowData.Key)")
+		}
+		for _, col := range w.Args {
+			args = append(args, fmt.Sprintf("gqlsource.RecordValue(rowData.Record, %s)", strconv.Quote(col)))
+		}
+		if w.PassPayload {
+			for i := range params {
+				args = append(args, fmt.Sprintf("v%d", i))
 			}
-			for _, col := range w.Args {
-				args = append(args, fmt.Sprintf("gqlsource.RecordValue(rowData.Record, %s)", strconv.Quote(col)))
-			}
+		}
 			fmt.Fprintf(&b, "\t\t%s.Subscribe%s(%s { %s.%s(%s) })\n",
 				vn.Name(w.Sender), w.Signal, closure, recvVar, w.Method, strings.Join(args, ", "))
 		}
@@ -416,7 +426,9 @@ func validDatasets(doc *models.Document, reg *catalog.Registry) []models.Dataset
 			// child), so it needs an authored template child like a query rows
 			// dataset; otherwise it builds its own rows (Cells) and needs none.
 			// Valid for a stamping Container or a Tree/Table/List (which
-			// additionally reads the source's Columns()).
+			// additionally reads the source's Columns()). A PropertyGrid takes
+			// its function source directly (SetSource(fn()), a PropertySource),
+			// with no template and no columns.
 			switch nt := nodeType(ds.Target); {
 			case datasetio.IsContainerRowsTarget(ds, reg, nodeType):
 				if len(ds.ItemBindings) > 0 || len(ds.ItemWires) > 0 {
@@ -426,7 +438,7 @@ func validDatasets(doc *models.Document, reg *catalog.Registry) []models.Dataset
 				} else {
 					out = append(out, ds)
 				}
-			case nt == "Tree" || nt == "Table" || nt == "List":
+			case nt == "Tree" || nt == "Table" || nt == "List" || nt == "PropertyGrid":
 				out = append(out, ds)
 			}
 			continue
@@ -446,6 +458,15 @@ func validDatasets(doc *models.Document, reg *catalog.Registry) []models.Dataset
 			// KanbanAdapter. Kept only when the target is a Kanban;
 			// anything else would emit a SetSource the target cannot take.
 			if datasetio.IsBoardTarget(ds, reg, nodeType) {
+				out = append(out, ds)
+			}
+			continue
+		}
+		if ds.IsTimeline() {
+			// A timeline dataset projects rows onto TimelineEvents through
+			// a TimelineAdapter. Kept only when the target is a Timeline;
+			// anything else would emit a SetSource the target cannot take.
+			if datasetio.IsTimelineTarget(ds, reg, nodeType) {
 				out = append(out, ds)
 			}
 			continue
@@ -2111,11 +2132,13 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 	// "name") after.
 	isTabHost := nodeType == "TabView"
 	var tabLabels, tabIcons, tabKinds, tabActions []string
+	var tabBadges []int
 	if isTabHost {
 		tabLabels = stringSliceProp(nodeProps["tabLabels"])
 		tabIcons = stringSliceProp(nodeProps["tabIcons"])
 		tabKinds = stringSliceProp(nodeProps["tabKinds"])
 		tabActions = stringSliceProp(nodeProps["tabActions"])
+		tabBadges = intSliceProp(nodeProps["tabBadges"])
 	}
 	// Stepper is a labeled-child host like TabView, but the step label travels
 	// with each child node (Props["stepLabel"]) the way MenuBar carries
@@ -2184,6 +2207,9 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 			if railIdx < len(tabIcons) && tabIcons[railIdx] != "" {
 				fmt.Fprintf(body, "\t%s.SetTabIconByName(%d, %s)\n", thisVar, railIdx, strconv.Quote(tabIcons[railIdx]))
 			}
+			if kind != "spacer" && kind != "action" && railIdx < len(tabBadges) && tabBadges[railIdx] > 0 {
+				fmt.Fprintf(body, "\t%s.SetTabBadgeCount(%d, %d)\n", thisVar, railIdx, tabBadges[railIdx])
+			}
 		}
 		// Any trailing children (no kinds slot reserved for them) fall
 		// through to plain AddTab calls so the doc round-trips even when
@@ -2203,6 +2229,9 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 			fmt.Fprintf(body, "\t%s.AddTab(%s, %s)\n", thisVar, strconv.Quote(label), childVar)
 			if railIdx < len(tabIcons) && tabIcons[railIdx] != "" {
 				fmt.Fprintf(body, "\t%s.SetTabIconByName(%d, %s)\n", thisVar, railIdx, strconv.Quote(tabIcons[railIdx]))
+			}
+			if railIdx < len(tabBadges) && tabBadges[railIdx] > 0 {
+				fmt.Fprintf(body, "\t%s.SetTabBadgeCount(%d, %d)\n", thisVar, railIdx, tabBadges[railIdx])
 			}
 		}
 		_ = parentVar
@@ -2249,6 +2278,9 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 			fmt.Fprintf(body, "\t%s.AddTab(%s, %s)\n", thisVar, strconv.Quote(tabLabels[i]), childVar)
 			if i < len(tabIcons) && tabIcons[i] != "" {
 				fmt.Fprintf(body, "\t%s.SetTabIconByName(%d, %s)\n", thisVar, i, strconv.Quote(tabIcons[i]))
+			}
+			if i < len(tabBadges) && tabBadges[i] > 0 {
+				fmt.Fprintf(body, "\t%s.SetTabBadgeCount(%d, %d)\n", thisVar, i, tabBadges[i])
 			}
 			continue
 		case isStepHost:
@@ -2455,6 +2487,40 @@ func tailDestinationCount(kinds []string, childIdx int) int {
 // either a []string or the []interface{} shape a JSON / goread round-trip
 // produces. Non-string entries are dropped; a missing/other value yields
 // nil.
+// intSliceProp reads an int-slice prop (tabBadges), tolerating the
+// []interface{} shape a JSON/source round-trip produces — entries arrive
+// as ints from the parser and float64s from JSON.
+func intSliceProp(v interface{}) []int {
+	switch s := v.(type) {
+	case []int:
+		return s
+	case []interface{}:
+		out := make([]int, 0, len(s))
+		for _, x := range s {
+			switch n := x.(type) {
+			case int:
+				out = append(out, n)
+			case int64:
+				out = append(out, int(n))
+			case float64:
+				out = append(out, int(n))
+			case float32:
+				out = append(out, int(n))
+			default:
+				out = append(out, 0)
+			}
+		}
+		return out
+	case []float64:
+		out := make([]int, 0, len(s))
+		for _, x := range s {
+			out = append(out, int(x))
+		}
+		return out
+	}
+	return nil
+}
+
 func stringSliceProp(v interface{}) []string {
 	switch s := v.(type) {
 	case []string:

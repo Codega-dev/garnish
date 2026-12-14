@@ -45,6 +45,9 @@ func EmitRecord(rb models.RecordBinding) string {
 			if f.Field != "" {
 				fmt.Fprintf(&b, ", Field: %s", strconv.Quote(f.Field))
 			}
+			if f.Field == "TabBadgeCount" {
+				fmt.Fprintf(&b, ", TabIndex: %d", f.TabIndex)
+			}
 			if f.Display != "" {
 				fmt.Fprintf(&b, ", Display: %s", strconv.Quote(f.Display))
 			}
@@ -181,6 +184,14 @@ func decodeRecordFields(e ast.Expr) []models.RecordFieldBinding {
 			// to empty columns on the next save.
 			if id.Name == "Func" {
 				f.Func = decodeFuncCall(kv.Value)
+				continue
+			}
+			// TabIndex is an int, not a string — decoded before the string
+			// gate or a tab-badge binding silently re-points at tab 0.
+			if id.Name == "TabIndex" {
+				if n, err := decodeInt(kv.Value); err == nil {
+					f.TabIndex = n
+				}
 				continue
 			}
 			s, err := decodeString(kv.Value)
