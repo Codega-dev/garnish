@@ -835,10 +835,14 @@ func (r *ColorRamp) Layout(rect render.Rect) {
 
 	// The stops host spans the inner column below the header; each stamped
 	// swatch is then placed at its row rect (the host has no layout of its
-	// own — the ramp owns this geometry).
+	// own — the ramp owns this geometry). The host only takes its bounds:
+	// laying it out would let its stacked fallback place every swatch at its
+	// natural width before the loop below places it at the row width, and that
+	// per-frame flip re-derives each edit button's sized style, so the page
+	// never goes idle.
 	if r.stopsHost != nil {
 		innerBottom := rect.Y + rect.H - inset
-		r.stopsHost.Layout(render.Rect{X: inX, Y: y, W: inW, H: innerBottom - y})
+		r.stopsHost.SetBounds(render.Rect{X: inX, Y: y, W: inW, H: innerBottom - y})
 	}
 
 	for i, box := range r.stopBoxes {
