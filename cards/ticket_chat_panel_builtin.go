@@ -508,6 +508,34 @@ func (p *TicketChatPanel) OpenBuiltinSession(id string) {
 	p.loadBuiltinSession(loop)
 }
 
+// OpenHarnessSession continues the harness (mci) session whose thread is
+// ticketID: the panel clears, the backend selection moves to harness, and
+// bindSession attaches the thread, so the transcript renders and the next
+// send continues that session. A no-op for an empty id, while a profile
+// with a tier is in force (that profile runs built in), or when the
+// harness is not offered — the panel keeps whatever it was showing.
+// Must run on the UI goroutine; the thread's Watch runs off it.
+func (p *TicketChatPanel) OpenHarnessSession(ticketID string) {
+	ticketID = strings.TrimSpace(ticketID)
+	if ticketID == "" {
+		return
+	}
+	if p.effectiveProfile().Tier != "" || !p.harnessOffered() {
+		return
+	}
+	p.backendSel = backendHarness
+	p.teardown()
+	// teardown leaves the previous thread's id in place; rewireForBackend
+	// reads it to protect thread mode, so a rebind clears it first — the
+	// bind below sets the new one.
+	p.ticketID = ""
+	p.chat.Clear()
+	p.chat.SetSource(nil)
+	p.clearTickets()
+	p.rewireForBackend()
+	p.bindSession(ticketID)
+}
+
 // loadBuiltinSession renders the loop's stored transcript into the panel,
 // then fills the ticket strip from the rows' filed ids. The load runs off
 // the UI goroutine; rendering posts back. A failure is one transcript
