@@ -2,6 +2,7 @@ package cards
 
 import (
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/ricochet2200/glimmer/catalog"
@@ -18,22 +19,29 @@ func pageAll(src data.PagedSource[data.Row]) data.Page[data.Row] {
 	return got
 }
 
-// valueCellOf returns the value (third) cell of the Fields row named field.
-func valueCellOf(v *Variants, field string) core.Widget {
-	for _, r := range pageAll(v.FieldsSource()).Items {
-		if r.Label == field && len(r.Cells) == 3 {
-			return r.Cells[2]
+// pageProps drains one level of a property source synchronously.
+func pageProps(src inputs.PropertySource, parent data.Key) data.Page[inputs.PropertyRow] {
+	var got data.Page[inputs.PropertyRow]
+	src.Page(parent, 0, 0, func(p data.Page[inputs.PropertyRow], _ error) { got = p })
+	return got
+}
+
+// fieldRowOf returns the Fields row labelled field.
+func fieldRowOf(v *Variants, field string) (inputs.PropertyRow, bool) {
+	for _, r := range pageProps(v.FieldsSource(), "").Items {
+		if r.Label == field {
+			return r, true
 		}
 	}
-	return nil
+	return inputs.PropertyRow{}, false
 }
 
 // TestVariants_FieldsSourceEnumeratesFields: FieldsSource yields one row per
-// FieldSpec of the selected base widget, each with three cells
-// (show / name / value).
+// FieldSpec of the selected base widget, each with a label, a toggle and a
+// value-or-note kind.
 func TestVariants_FieldsSourceEnumeratesFields(t *testing.T) {
 	v := NewVariants()
-	got := pageAll(v.FieldsSource())
+	got := pageProps(v.FieldsSource(), "")
 	if got.Total == 0 || len(got.Items) == 0 {
 		t.Fatalf("FieldsSource returned no rows for %s/%s: %+v", v.base, v.variantName, got)
 	}
@@ -41,23 +49,35 @@ func TestVariants_FieldsSourceEnumeratesFields(t *testing.T) {
 		t.Errorf("Total %d != len(Items) %d for a flat source", got.Total, len(got.Items))
 	}
 	for _, r := range got.Items {
-		if len(r.Cells) != 3 {
-			t.Fatalf("field row %q has %d cells, want 3 (show/name/value)", r.Label, len(r.Cells))
+		if r.Label == "" {
+			t.Errorf("field row %q has an empty Label", r.Key)
+		}
+		if r.Toggle == inputs.ToggleNone {
+			t.Errorf("field row %q has no toggle", r.Label)
+		}
+		if r.Kind != inputs.PropertyValue && r.Kind != inputs.PropertyNote {
+			t.Errorf("field row %q has kind %v, want PropertyValue or PropertyNote", r.Label, r.Kind)
 		}
 	}
 }
 
 // TestVariants_StyleSourceEnumeratesSlots: StyleSource yields the fixed style
-// slots, each a three-cell row.
+// slots, each with a label, a toggle and a value-or-note kind.
 func TestVariants_StyleSourceEnumeratesSlots(t *testing.T) {
 	v := NewVariants()
-	got := pageAll(v.StyleSource())
+	got := pageProps(v.StyleSource(), "")
 	if len(got.Items) == 0 {
 		t.Fatalf("StyleSource returned no slots")
 	}
 	for _, r := range got.Items {
-		if len(r.Cells) != 3 {
-			t.Fatalf("style row %q has %d cells, want 3", r.Label, len(r.Cells))
+		if r.Label == "" {
+			t.Errorf("style row %q has an empty Label", r.Key)
+		}
+		if r.Toggle == inputs.ToggleNone {
+			t.Errorf("style row %q has no toggle", r.Label)
+		}
+		if r.Kind != inputs.PropertyValue && r.Kind != inputs.PropertyNote {
+			t.Errorf("style row %q has kind %v, want PropertyValue or PropertyNote", r.Label, r.Kind)
 		}
 	}
 }
@@ -67,13 +87,13 @@ func TestVariants_StyleSourceEnumeratesSlots(t *testing.T) {
 func TestVariants_SetVariantReloads(t *testing.T) {
 	v := NewVariants()
 	fieldsReloaded, styleReloaded := false, false
-	uf := v.FieldsSource().Changes().Subscribe(func(c data.Change[data.Row]) {
+	uf := v.FieldsSource().Changes().Subscribe(func(c data.Change[inputs.PropertyRow]) {
 		if c.Kind == data.ChangeReload {
 			fieldsReloaded = true
 		}
 	})
 	defer uf()
-	us := v.StyleSource().Changes().Subscribe(func(c data.Change[data.Row]) {
+	us := v.StyleSource().Changes().Subscribe(func(c data.Change[inputs.PropertyRow]) {
 		if c.Kind == data.ChangeReload {
 			styleReloaded = true
 		}
@@ -196,27 +216,27 @@ func TestVariants_BuiltinReadOnly_CustomEditable(t *testing.T) {
 	withDevFlag(t, false) // this test asserts the normal (non-dev) read-only rule
 	v := NewVariants()    // built-in Filled
 
-	// Text (string) is a read-only Label on the built-in.
-	if _, ok := valueCellOf(v, "Text").(*inputs.Label); !ok {
-		t.Errorf("built-in string value cell should be a read-only Label, got %T", valueCellOf(v, "Text"))
+	// Text (string) is a read-only row on the built-in.
+	if row, _ := fieldRowOf(v, "Text"); !row.ReadOnly {
+		t.Errorf("built-in string value row should be read-only, got %+v", row)
 	}
-	if _, ok := valueCellOf(v, "IconName").(*inputs.Label); !ok {
-		t.Errorf("built-in icon value cell should be a read-only Label, got %T", valueCellOf(v, "IconName"))
+	if row, _ := fieldRowOf(v, "IconName"); !row.ReadOnly {
+		t.Errorf("built-in icon value row should be read-only, got %+v", row)
 	}
 
 	v.duplicateCurrent()
 	t.Cleanup(func() { catalog.UnregisterVariant("Button", v.variantName) })
 
 	// Data stays read-only on the custom variant too: no pin, no editor.
-	if _, ok := valueCellOf(v, "Text").(*inputs.Label); !ok {
-		t.Errorf("custom data value cell should stay a read-only Label, got %T", valueCellOf(v, "Text"))
+	if row, _ := fieldRowOf(v, "Text"); !row.ReadOnly {
+		t.Errorf("custom data value row should stay read-only, got %+v", row)
 	}
-	if _, ok := valueCellOf(v, "IconName").(*inputs.Label); !ok {
-		t.Errorf("custom icon value cell should stay a read-only Label, got %T", valueCellOf(v, "IconName"))
+	if row, _ := fieldRowOf(v, "IconName"); !row.ReadOnly {
+		t.Errorf("custom icon value row should stay read-only, got %+v", row)
 	}
 	// Size (enum feature) becomes an editable dropdown on the custom variant.
-	if _, ok := valueCellOf(v, "Size").(*inputs.ComboBox); !ok {
-		t.Errorf("custom enum value cell should be a ComboBox, got %T", valueCellOf(v, "Size"))
+	if row, _ := fieldRowOf(v, "Size"); row.ReadOnly || row.Field.Type != catalog.FieldEnum || len(row.Field.Options) == 0 {
+		t.Errorf("custom enum row should be an editable enum with options, got %+v", row)
 	}
 }
 
@@ -257,10 +277,10 @@ func TestVariants_EditWritesOverride(t *testing.T) {
 // no Rules or Child-styles rows (uniform chrome decides).
 func TestVariants_RulesSourceEmptyByDefault(t *testing.T) {
 	v := NewVariants() // Button / Filled, no ChildRules
-	if got := pageAll(v.RulesSource()); got.Total != 0 {
+	if got := pageProps(v.RulesSource(), ""); got.Total != 0 {
 		t.Fatalf("RulesSource = %d rows for a rule-less variant, want 0", got.Total)
 	}
-	if got := pageAll(v.ChildStylesSource()); got.Total != 0 {
+	if got := pageProps(v.ChildStylesSource(), ""); got.Total != 0 {
 		t.Fatalf("ChildStylesSource = %d rows for a rule-less variant, want 0", got.Total)
 	}
 	// Conditional formatting is a field's own conditions now; the Rules
@@ -269,7 +289,7 @@ func TestVariants_RulesSourceEmptyByDefault(t *testing.T) {
 	if v.rulesEmpty == nil || v.rulesEmpty.Base().IsVisible() {
 		t.Errorf("a rule-less variant must not show the legacy Rules empty state")
 	}
-	if tbl := core.FindByID(v, "Tree3"); tbl == nil || tbl.Base().IsVisible() {
+	if tbl := core.FindByID(v, "RulesGrid"); tbl == nil || tbl.Base().IsVisible() {
 		t.Errorf("a rule-less variant must not show the legacy Rules table")
 	}
 	if v.childStylesEmpty == nil || !v.childStylesEmpty.Base().IsVisible() {
@@ -289,13 +309,6 @@ func seedRulesVariant(t *testing.T, name string, rules []catalog.CondRule) {
 
 var rulesTestFill = theme.TokenColor(theme.ColorError)
 
-// pageKids drains one parent level of a hierarchical source.
-func pageKids(src data.PagedSource[data.Row], parent data.Key) data.Page[data.Row] {
-	var got data.Page[data.Row]
-	src.Page(parent, 0, 0, func(p data.Page[data.Row], _ error) { got = p })
-	return got
-}
-
 // TestVariants_RulesRowsEditableAndLocked: editable rules expand to
 // property→value children with editors (operator combo, value field,
 // state toggles, token colours, move/delete cluster).
@@ -307,36 +320,36 @@ func TestVariants_RulesRowsEditableAndLocked(t *testing.T) {
 	v := NewVariants()
 	v.SetVariant("Button", "RulesCase")
 
-	parents := pageAll(v.RulesSource())
+	parents := pageProps(v.RulesSource(), "")
 	if len(parents.Items) != 1 {
 		t.Fatalf("RulesSource = %d parents, want 1 (palette lives below)", len(parents.Items))
 	}
 	ed := parents.Items[0]
-	if len(ed.Cells) != 3 {
-		t.Fatalf("editable parent has %d cells, want 3 (Rule/Value/actions)", len(ed.Cells))
+	if ed.Kind != inputs.PropertyNote {
+		t.Errorf("editable parent should be a summary note, got kind %v", ed.Kind)
 	}
-	if _, ok := ed.Cells[2].(*inputs.Container); !ok {
-		t.Errorf("editable action cell should be a button cluster, got %T", ed.Cells[2])
+	if got := strings.Join(ed.Actions, ","); got != "up,down,delete" {
+		t.Errorf("editable parent actions = %v, want up/down/delete", ed.Actions)
 	}
-	kids := pageKids(v.RulesSource(), ed.Key)
+	kids := pageProps(v.RulesSource(), ed.Key)
 	if len(kids.Items) != 9 {
 		t.Fatalf("editable rule expands to %d children, want 9 slots", len(kids.Items))
 	}
-	byLabel := map[string]data.Row{}
+	byLabel := map[string]inputs.PropertyRow{}
 	for _, k := range kids.Items {
 		byLabel[k.Label] = k
-		if len(k.Cells) != 3 {
-			t.Errorf("child %q has %d cells, want 3", k.Label, len(k.Cells))
+		if k.Kind != inputs.PropertyValue {
+			t.Errorf("child %q has kind %v, want PropertyValue", k.Label, k.Kind)
 		}
 	}
-	if _, ok := byLabel["Operator"].Cells[1].(*inputs.ComboBox); !ok {
-		t.Errorf("Operator child should carry a ComboBox, got %T", byLabel["Operator"].Cells[1])
+	if op := byLabel["Operator"]; op.Field.Type != catalog.FieldEnum || len(op.Field.Options) != len(condRuleOps) {
+		t.Errorf("Operator child should be an enum over condRuleOps, got %+v", op.Field)
 	}
-	if _, ok := byLabel["Fill"].Cells[1].(*inputs.ColorField); !ok {
-		t.Errorf("Fill child should carry a ColorField, got %T", byLabel["Fill"].Cells[1])
+	if fill := byLabel["Fill"]; fill.Field.Type != catalog.FieldColor {
+		t.Errorf("Fill child should be a color field, got %v", fill.Field.Type)
 	}
-	if _, ok := byLabel["Selected"].Cells[1].(*inputs.Checkbox); !ok {
-		t.Errorf("Selected child should carry a Checkbox, got %T", byLabel["Selected"].Cells[1])
+	if sel := byLabel["Selected"]; sel.Field.Type != catalog.FieldBool {
+		t.Errorf("Selected child should be a bool field, got %v", sel.Field.Type)
 	}
 	if v.rulesEmpty != nil && v.rulesEmpty.Base().IsVisible() {
 		t.Errorf("Rules empty state should hide when rules exist")
@@ -354,24 +367,27 @@ func TestVariants_ChildStylesListsPalette(t *testing.T) {
 	v := NewVariants()
 	v.SetVariant("Button", "RulesPalette")
 
-	if got := pageAll(v.RulesSource()); len(got.Items) != 1 {
+	if got := pageProps(v.RulesSource(), ""); len(got.Items) != 1 {
 		t.Fatalf("RulesSource = %d parents, want 1 (untagged only)", len(got.Items))
 	}
-	parents := pageAll(v.ChildStylesSource())
+	parents := pageProps(v.ChildStylesSource(), "")
 	if len(parents.Items) != 1 {
 		t.Fatalf("ChildStylesSource = %d parents, want 1 (tagged only)", len(parents.Items))
 	}
 	locked := parents.Items[0]
-	if lbl, ok := locked.Cells[0].(*inputs.Label); !ok || lbl.Text != "tag: under" {
-		t.Errorf("palette parent should read %q, got %T", "tag: under", locked.Cells[0])
+	if locked.Label != "tag: under" {
+		t.Errorf("palette parent should read %q, got %q", "tag: under", locked.Label)
 	}
-	lkids := pageKids(v.ChildStylesSource(), locked.Key)
+	if len(locked.Actions) != 0 {
+		t.Errorf("palette parent should carry no actions, got %v", locked.Actions)
+	}
+	lkids := pageProps(v.ChildStylesSource(), locked.Key)
 	if len(lkids.Items) != 9 {
 		t.Fatalf("palette rule expands to %d children, want 9 readings", len(lkids.Items))
 	}
 	for _, k := range lkids.Items {
-		if _, ok := k.Cells[1].(*inputs.Label); !ok {
-			t.Errorf("palette child %q should be a read-only Label, got %T", k.Label, k.Cells[1])
+		if k.Kind != inputs.PropertyNote {
+			t.Errorf("palette child %q should be a note, got kind %v", k.Label, k.Kind)
 		}
 	}
 	if v.childStylesEmpty != nil && v.childStylesEmpty.Base().IsVisible() {
@@ -403,7 +419,7 @@ func TestVariants_RulesAddDeleteMove(t *testing.T) {
 	if len(vr.ChildRules) != 1 || vr.ChildRules[0].Value != "a" {
 		t.Fatalf("after delete: %+v, want the original rule back", vr.ChildRules)
 	}
-	if got := pageAll(v.RulesSource()); len(got.Items) != 1 {
+	if got := pageProps(v.RulesSource(), ""); len(got.Items) != 1 {
 		t.Errorf("RulesSource = %d rows after mutations, want 1", len(got.Items))
 	}
 }
@@ -422,17 +438,17 @@ func TestVariants_RulesLockedForForeignOwner(t *testing.T) {
 	t.Cleanup(func() { catalog.UnregisterVariant("Button", "RulesForeign") })
 	v.SetVariant("Button", "RulesForeign")
 
-	rows := pageAll(v.RulesSource())
+	rows := pageProps(v.RulesSource(), "")
 	if len(rows.Items) != 1 {
 		t.Fatalf("RulesSource = %d rows, want 1", len(rows.Items))
 	}
-	kids := pageKids(v.RulesSource(), rows.Items[0].Key)
+	kids := pageProps(v.RulesSource(), rows.Items[0].Key)
 	if len(kids.Items) == 0 {
 		t.Fatalf("foreign rule should still expand for inspection")
 	}
 	for _, k := range kids.Items {
-		if _, ok := k.Cells[1].(*inputs.Label); !ok {
-			t.Errorf("foreign child %q should be a read-only Label, got %T", k.Label, k.Cells[1])
+		if k.Kind != inputs.PropertyNote {
+			t.Errorf("foreign child %q should be a note, got kind %v", k.Label, k.Kind)
 		}
 	}
 	if v.ruleAddBtn != nil && v.ruleAddBtn.Base().IsVisible() {

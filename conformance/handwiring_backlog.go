@@ -63,7 +63,6 @@ var handWiringBacklog = map[string]int{
 	"cards/print_section.go":               1,
 	"cards/review_card.go":                 3,
 	"cards/review_panel.go":                3,
-	"cards/rule_action_cell.go":            1,
 	"cards/signal_binder.go":               6,
 	"cards/signal_connector.go":            7,
 	"cards/stepper_steps_panel.go":         1,
@@ -79,9 +78,7 @@ var handWiringBacklog = map[string]int{
 	"cards/training_spec.go":               2,
 	"cards/training_training.go":           1,
 	"cards/variants.go":                    5,
-	"cards/variants_descendants.go":        5,
-	"cards/variants_editcells.go":          5,
-	"cards/variants_rules.go":              3,
+	"cards/variants_editcells.go":          1,
 	"cards/workflow_state_card.go":         3,
 	// pages/ - the rule's original scope (64 files).
 	"pages/board.go":                        3,

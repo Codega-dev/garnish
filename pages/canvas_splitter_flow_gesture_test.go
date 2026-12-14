@@ -5,8 +5,10 @@ import (
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
+	"example.com/garnish/cards"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dnd"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
@@ -14,11 +16,11 @@ import (
 )
 
 // splitterFlowStage builds the designer as the user sees it for this flow: a
-// real PaletteItem beside the canvas, so a palette drop travels the same
+// real palette Tree beside the canvas, so a palette drop travels the same
 // DragController path the app uses — press, threshold, OnDragEnter on the
 // canvas, OnDragOver per frame, OnDrop — rather than the three synthetic calls
 // a headless helper makes.
-func splitterFlowStage(t *testing.T) (*widgets.Canvas, *inputs.Container, *PaletteItem) {
+func splitterFlowStage(t *testing.T) (*widgets.Canvas, *inputs.Container, *inputs.Tree) {
 	t.Helper()
 	reg := catalog.New()
 	// The page root as the real app registers it: a hand-written page type that
@@ -48,12 +50,35 @@ func splitterFlowStage(t *testing.T) (*widgets.Canvas, *inputs.Container, *Palet
 	c.Reset(doc)
 	c.SetStretch(1, 1)
 
-	item := NewPaletteItem("Splitter", "Splitter", nil)
+	// The palette as the designer binds it: a Tree over one expanded section
+	// whose Splitter row drags PaletteMime with the widget type.
+	chrome := cards.NewPalette()
+	rows := &paletteRows{sections: []PaletteSection{
+		{Title: "Layout", Entries: []PaletteEntry{{Type: "Splitter", Label: "Splitter"}}},
+	}}
+	tree := chrome.Tree()
+	tree.SetSource(rows)
+	tree.ExpandKey("sec:Layout")
+	tree.RowPayload = func(nodes []*inputs.TreeNode) *dnd.Payload {
+		typ, _ := nodes[0].Record["type"].(string)
+		if typ == "" {
+			return nil
+		}
+		return &dnd.Payload{Type: PaletteMime, Data: typ}
+	}
 	root := inputs.NewContainer("stage")
 	root.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(0)))
-	root.AddChild(item)
+	root.AddChild(chrome)
 	root.AddChild(c)
-	return c, root, item
+	return c, root, tree
+}
+
+// splitterRowPoint is the centre of the palette Tree's second visible row
+// (the Splitter row under the expanded Layout section).
+func splitterRowPoint(tree *inputs.Tree) render.Point {
+	b := tree.Bounds()
+	h := tree.RowHeightPx()
+	return render.Point{X: b.X + b.W/2, Y: b.Y + h + h/2}
 }
 
 // dragTo scripts press → travel → hold → release, recomputing the destination
@@ -108,14 +133,13 @@ func dragTo(t *testing.T, g *gestureHarness, from render.Point, dest func() rend
 //     preview that moves the pane out from under a travelling cursor can still
 //     be caught on the right side of the boundary by luck.
 func TestCanvasGesture_SplitterOntoAFullRowThenBothWidgetsIntoItsPanes(t *testing.T) {
-	c, root, item := splitterFlowStage(t)
+	c, root, tree := splitterFlowStage(t)
 	g := newGestureHarness(t, root, 1200, 900)
 	g.frame()
 
 	// Step 1 — the Splitter lands beside the two widgets, in the page's
 	// trailing drag frame (inside the page, past the last child).
-	ib := item.Bounds()
-	dragTo(t, g, render.Point{X: ib.X + ib.W/2, Y: ib.Y + ib.H/2}, func() render.Point {
+	dragTo(t, g, splitterRowPoint(tree), func() render.Point {
 		rb := c.FindCanvasNode(c.Doc().Root.ID).Bounds()
 		last := c.FindCanvasNode("Container1").Bounds()
 		return render.Point{X: (last.Right() + rb.Right()) / 2, Y: rb.Y + rb.H/2}

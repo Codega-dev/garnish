@@ -1,9 +1,11 @@
 package cards
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/predicate"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -24,13 +26,13 @@ func TestVariantsPerRowFieldsTakeConditions(t *testing.T) {
 	v.SetVariant("Tree", "CondRows")
 
 	fill, _ := catalog.FieldSpecFor("Tree", "RowFill")
-	_, _, kids := v.conditionCells(fill, "sf:RowFill", theme.ColorValue{}, nameLabel("n", "Row fill"), valueLabel("v", ""), true)
-	if kids {
+	row := v.conditionRow(inputs.PropertyRow{Key: "sf:RowFill", Field: fill, Value: theme.ColorValue{}}, fill, true)
+	if row.HasKids {
 		t.Fatal("a field without conditions does not expand")
 	}
 	showFilter, _ := catalog.FieldSpecFor("Tree", "ShowFilter")
-	name, _, _ := v.conditionCells(showFilter, "f:ShowFilter", false, nameLabel("n2", "Show filter"), valueLabel("v2", ""), true)
-	if name.Base().ID() != "n2" {
+	showRow := v.conditionRow(inputs.PropertyRow{Key: "f:ShowFilter", Field: showFilter}, showFilter, true)
+	if slices.Contains(showRow.Actions, condActionAdd) {
 		t.Error("a widget-level field must not take conditions on a variant")
 	}
 
@@ -45,13 +47,18 @@ func TestVariantsPerRowFieldsTakeConditions(t *testing.T) {
 	if len(rows) != 1 || rows[0].When != overdue {
 		t.Fatalf("variant RowFill conditions = %+v", rows)
 	}
-	_, _, kids = v.conditionCells(fill, "sf:RowFill", theme.ColorValue{}, nameLabel("n3", "Row fill"), valueLabel("v3", ""), true)
-	if !kids {
-		t.Error("a field with conditions expands")
+	row = v.conditionRow(inputs.PropertyRow{Key: "sf:RowFill", Field: fill, Value: theme.ColorValue{}}, fill, true)
+	if !row.HasKids || row.Kind != inputs.PropertyNote {
+		t.Errorf("a field with conditions expands as a note, got %+v", row)
 	}
 	children := v.conditionKids("sf:RowFill")
-	if len(children) != 3 || len(children[0].Cells) != 3 {
-		t.Fatalf("children = %d (cells %d), want when / use / otherwise padded to three columns", len(children), len(children[0].Cells))
+	if len(children) != 3 {
+		t.Fatalf("children = %d, want when / use / otherwise", len(children))
+	}
+	for _, c := range children {
+		if c.Toggle != inputs.ToggleNone {
+			t.Errorf("condition child %q carries a toggle, want none", c.Key)
+		}
 	}
 
 	fc.remove("RowFill", 0)
@@ -68,8 +75,8 @@ func TestVariantsBuiltInTakesNoConditions(t *testing.T) {
 	v := NewVariants()
 	v.SetBase("Tree")
 	fill, _ := catalog.FieldSpecFor("Tree", "RowFill")
-	name, _, _ := v.conditionCells(fill, "sf:RowFill", theme.ColorValue{}, nameLabel("plain", "Row fill"), valueLabel("v", ""), false)
-	if name.Base().ID() != "plain" {
+	row := v.conditionRow(inputs.PropertyRow{Key: "sf:RowFill", Field: fill, Value: theme.ColorValue{}}, fill, false)
+	if len(row.Actions) != 0 {
 		t.Error("a read-only variant must not offer conditions")
 	}
 }

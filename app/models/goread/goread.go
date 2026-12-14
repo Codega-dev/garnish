@@ -2239,6 +2239,19 @@ func handleCallStmt(fset *token.FileSet, call *ast.CallExpr, builders map[string
 		if len(call.Args) == 0 {
 			return fmt.Errorf("SetActions: want at least 1 arg (widget, ...), got 0")
 		}
+		// A PropertyGrid's actions: one non-identifier argument (a
+		// []inputs.PropertyAction{...} literal) is kept verbatim as an
+		// opaque call, re-emitted on the node exactly as read.
+		if len(call.Args) == 1 {
+			if _, isIdent := call.Args[0].(*ast.Ident); !isIdent {
+				text, err := rn.render(fset, call.Args[0], false)
+				if err != nil {
+					return fmt.Errorf("SetActions: cannot render argument: %v", err)
+				}
+				b.opaqueCalls = append(b.opaqueCalls, "SetActions("+text+")")
+				return nil
+			}
+		}
 		for _, arg := range call.Args {
 			childIdent, ok := arg.(*ast.Ident)
 			if !ok {

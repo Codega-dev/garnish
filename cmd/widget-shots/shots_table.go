@@ -10,28 +10,33 @@ import (
 	"example.com/garnish/pages"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/inputs"
 )
+
+// paletteShot builds a palette bound to the given sections, expanding the
+// named ones.
+func paletteShot(sections []pages.PaletteSection, expand []string) func() core.Widget {
+	return func() core.Widget {
+		p := garnishcards.NewPalette()
+		pages.FillPaletteForShot(p, sections, expand)
+		return p
+	}
+}
 
 // shotTable returns every widget shot the tool can render. Hoisted from
 // main so tests can enumerate the table: each committed PNG needs a producer
 // and no two entries may claim one name.
 func shotTable() []shot {
 	shots := []shot{
-		{name: "garnish-palette-item", w: 240, h: 60, make: buildPaletteItem},
 		{name: "garnish-palette", w: 280, h: 480, make: buildPalette},
-		{name: "garnish-palette-accordion", w: 260, h: 340, make: func() core.Widget {
-			grp := pages.BuildPaletteGroup("Inputs", []pages.PaletteEntry{
+		{name: "garnish-palette-accordion", w: 260, h: 340, make: paletteShot([]pages.PaletteSection{{
+			Title: "Inputs",
+			Entries: []pages.PaletteEntry{
 				{Type: "Button", Label: "Button"},
 				{Type: "Checkbox", Label: "Checkbox"},
 				{Type: "ButtonGroup", Label: "ButtonGroup"},
 				{Type: "TextInput", Label: "TextInput"},
-			}, nil)
-			if acc, ok := grp.(*inputs.Accordion); ok {
-				acc.SetExpanded(true)
-			}
-			return grp
-		}},
+			},
+		}}, []string{"Inputs"})},
 		{name: "garnish-inspector", w: 320, h: 800, make: buildInspector},
 		{name: "garnish-inspector-conditions", w: 360, h: 900, make: garnishcards.InspectorConditionsShot},
 		{name: "garnish-inspector-descendants", w: 360, h: 1700, make: garnishcards.InspectorDescendantsShot},
@@ -198,16 +203,13 @@ func shotTable() []shot {
 		{name: "garnish-uml-card-wide", w: 480, h: 280, make: buildUMLTableCard},
 		{name: "garnish-file-explorer", w: 240, h: 240, make: buildFileExplorer},
 		{name: "garnish-file-dialog", w: 900, h: 700, make: buildFileDialog},
-		{name: "garnish-palette-long-names", w: 200, h: 220, make: func() core.Widget {
-			grp := pages.BuildPaletteGroup("Containers", []pages.PaletteEntry{
+		{name: "garnish-palette-long-names", w: 200, h: 220, make: paletteShot([]pages.PaletteSection{{
+			Title: "Containers",
+			Entries: []pages.PaletteEntry{
 				{Type: "ButtonGroup", Label: "ButtonGroupSegmentedLongName"},
 				{Type: "AccordionGroup", Label: "AccordionGroup"},
-			}, nil)
-			if acc, ok := grp.(*inputs.Accordion); ok {
-				acc.SetExpanded(true)
-			}
-			return grp
-		}},
+			},
+		}}, []string{"Containers"})},
 
 		// ── DnD scenes ────────────────────────────────────────────────────
 		// Each scene stages a populated Canvas and primes a fake drag-over
