@@ -18,7 +18,6 @@ import (
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -255,7 +254,7 @@ func currentVariantName(node *models.NodeJSON, infos []catalog.VariantInfo) stri
 // bindEnumCombo points an existing ComboBox at an enum field: sets its options,
 // pre-selects the current value, and wires the change handler, returning the
 // unsubscribe handle. Used to bind the scaffold's persistent Variant combo in
-// place rather than recreating it (cf. renderEnumRow, which builds a fresh one).
+// place rather than recreating it.
 // Callers drain the handle before re-binding (see bindCommonChrome).
 func bindEnumCombo(cmb *inputs.ComboBox, f widgetschema.Field, node *models.NodeJSON, live core.Widget, onChange func()) func() {
 	names := make([]string, len(f.EnumOptions))
@@ -666,68 +665,7 @@ func axisFixedInHints(node *models.NodeJSON, key string) bool {
 // free-text field — useful for tests and for naming a function you're
 // about to write.
 func buildClickFuncEditor(node *models.NodeJSON, onChange func(), clickFuncs []string) core.Widget {
-	box := plainBox("ip_onclick")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-
-	get := func() []interface{} {
-		return nodeops.AsInterfaceSlice(node.Props["onClick"])
-	}
-	set := func(v []interface{}) {
-		if len(v) == 0 {
-			delete(node.Props, "onClick")
-		} else {
-			node.Props["onClick"] = v
-		}
-		if onChange != nil {
-			onChange()
-		}
-	}
-
-	var rebuild func()
-	rebuild = func() {
-		box.ClearChildren()
-		box.AddChild(sectionHeader("ip_onclick_hdr", "On click"))
-
-		ac := inputs.NewComboBox("ed_fld_onClick", clickFuncs)
-		ac.SetComboVariant(inputs.ComboFreeSolo)
-		ac.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-			name := strings.TrimSpace(ev.Value)
-			if name == "" {
-				return
-			}
-			cur := get()
-			for _, v := range cur {
-				if s, _ := v.(string); s == name {
-					return // already chosen
-				}
-			}
-			set(append(append([]interface{}{}, cur...), name))
-			rebuild()
-		})
-		box.AddChild(ac)
-
-		for i, v := range get() {
-			idx := i
-			name, _ := v.(string)
-			row := plainBox(fmt.Sprintf("ip_onclick_row_%d", idx))
-			row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-			lbl := inputs.NewLabel(fmt.Sprintf("ip_onclick_v_%d", idx), name)
-			lbl.SetStretch(1, 0)
-			row.AddChild(lbl)
-			del := inspectorDeleteButton(fmt.Sprintf("ip_onclick_del_%d", idx), func() {
-				cur := get()
-				if idx < 0 || idx >= len(cur) {
-					return
-				}
-				set(append(append([]interface{}{}, cur[:idx]...), cur[idx+1:]...))
-				rebuild()
-			})
-			row.AddChild(del)
-			box.AddChild(row)
-		}
-	}
-	rebuild()
-	return box
+	return NewOnClickSection(node, onChange, clickFuncs)
 }
 
 // buildTabHeaderSection returns a "Tab header" editor when node is a tab
@@ -763,21 +701,14 @@ func buildTabHeaderSectionCtx(doc *models.Document, columnsFor func(table string
 	if childIdx < 0 {
 		return nil
 	}
-	// parent.Children is dense (destinations + action menu hosts) while the
-	// rail is sparse (spacers own a slot but no child). tabLabels / tabIcons
-	// and SetTabLabel / SetTabIconByName are all rail-indexed, so a raw child
-	// position would edit the wrong entry (the trailing menu action, or a
-	// spacer) once the rail carries a spacer/action. Convert to the rail index.
 	idx := railIndexForChild(nodeops.GetTabKinds(parent), childIdx)
 	tc, _ := liveParent.(nodeops.TabContainer)
 
-	box := plainBox("ip-tabhdr")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	box.AddChild(sectionHeader("ip-tabhdr-hdr", "Tab header"))
+	section := NewTabHeaderSection()
 
 	// Label.
 	labels := tabLabelStrings(parent)
-	ti := labelledTextInput("ed_tabhdr_label", "Label")
+	ti := core.FindByID(section, "ed_tabhdr_label").(*inputs.TextInput)
 	if idx < len(labels) {
 		ti.SetText(labels[idx])
 	}
@@ -795,17 +726,22 @@ func buildTabHeaderSectionCtx(doc *models.Document, columnsFor func(table string
 			onChange()
 		}
 	})
-	box.AddChild(ti)
 
 	// Icon.
-	box.AddChild(buildTabIconRow(parent, idx, tc, onChange))
+	iconAc := core.FindByID(section, "ed_tabhdr_icon").(*inputs.ComboBox)
+	bindTabIconPicker(iconAc, parent, idx, tc, onChange)
 
 	// Badge count (tab rail entries only — a spacer or action has no
 	// badge, so no row).
 	if tabKindAt(parent, idx) == nodeops.TabKindTab {
-		box.AddChild(buildTabBadgeRowCtx(doc, columnsFor, parent, idx, tc, onChange))
+		badgeRow := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
+		bindTabBadgeRow(badgeRow, doc, columnsFor, parent, idx, tc, onChange)
+		badgeRow.SetVisible(true)
+		host := core.FindByID(section, "ed_tabhdr_badge-host").(*inputs.Container)
+		host.SetVisible(true)
+		host.SetContent(badgeRow)
 	}
-	return box
+	return section
 }
 
 // buildStepHeaderSection returns a "Step" editor when node is a step of a
@@ -833,11 +769,9 @@ func buildStepHeaderSection(node, parent *models.NodeJSON, liveParent core.Widge
 	}
 	sc, _ := liveParent.(nodeops.StepContainer)
 
-	box := plainBox("ip-stephdr")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	box.AddChild(sectionHeader("ip-stephdr-hdr", "Step"))
+	section := NewStepHeaderSection()
 
-	ti := labelledTextInput("ed_stephdr_label", "Label")
+	ti := core.FindByID(section, "ed_stephdr_label").(*inputs.TextInput)
 	if s, ok := node.Props["stepLabel"].(string); ok {
 		ti.SetText(s)
 	}
@@ -853,8 +787,7 @@ func buildStepHeaderSection(node, parent *models.NodeJSON, liveParent core.Widge
 			onChange()
 		}
 	})
-	box.AddChild(ti)
-	return box
+	return section
 }
 
 // buildTabIconRow renders the tab-icon picker for tab idx of a
@@ -863,6 +796,12 @@ func buildStepHeaderSection(node, parent *models.NodeJSON, liveParent core.Widge
 // parent.Props["tabIcons"][idx] (sized to fit, gaps as "") and calls
 // SetTabIconByName on the live host; "(none)" clears it.
 func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) core.Widget {
+	ac := labelledAutocomplete("ed_tabhdr_icon", []string{}, "Icon")
+	bindTabIconPicker(ac, parent, idx, tc, onChange)
+	return ac
+}
+
+func bindTabIconPicker(ac *inputs.ComboBox, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) {
 	const iconNone = "(none)"
 	options := append([]string{iconNone}, allIconNames()...)
 
@@ -871,7 +810,7 @@ func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, 
 	if idx < len(tabIcons) {
 		current = tabIcons[idx]
 	}
-	ac := labelledAutocomplete("ed_tabhdr_icon", options, "Icon")
+	ac.SetOptions(options)
 	ac.SetValue(current)
 	ac.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 		name := ev.Value
@@ -883,7 +822,6 @@ func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, 
 			cur = append(cur, "")
 		}
 		cur[idx] = name
-		// Drop a trailing run of empties so the prop stays tidy.
 		for len(cur) > 0 && cur[len(cur)-1] == "" {
 			cur = cur[:len(cur)-1]
 		}
@@ -899,12 +837,8 @@ func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, 
 			onChange()
 		}
 	})
-
-	return ac
 }
 
-// tabKindAt returns rail entry idx's kind, defaulting to tab past the
-// recorded kinds (the trailing-default-tab rule the rail helpers share).
 func tabKindAt(parent *models.NodeJSON, idx int) string {
 	if kinds := nodeops.GetTabKinds(parent); idx >= 0 && idx < len(kinds) {
 		return kinds[idx]
@@ -934,6 +868,12 @@ func setTabBadgeCount(parent *models.NodeJSON, idx, n int) {
 // ƒ functions — and picking binds the slot's TabBadgeCount binding;
 // outside one the picker hides and the row is the plain number editor.
 func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) core.Widget {
+	row := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
+	bindTabBadgeRow(row, doc, columnsFor, parent, idx, tc, onChange)
+	return row
+}
+
+func bindTabBadgeRow(row *cards.InspectorTabBadgeRow, doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) {
 	writeStatic := func(n int) {
 		setTabBadgeCount(parent, idx, n)
 		if tc != nil {
@@ -943,7 +883,6 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 			onChange()
 		}
 	}
-	row := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
 	// Seed before registering the commit: the editor's wire fires on every
 	// SetText, so this order keeps the seed from firing a spurious write.
 	staticText := ""
@@ -987,16 +926,13 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 						onChange()
 					}
 				})
-				return row
+				return
 			}
 		}
 	}
 	row.SetPickerVisible(false)
-	return row
 }
 
-// tabIconStrings returns the parent's tabIcons prop as []string,
-// tolerating the []interface{} shape a goread round-trip produces.
 func tabIconStrings(parent *models.NodeJSON) []string {
 	switch v := parent.Props["tabIcons"].(type) {
 	case []string:
@@ -1039,32 +975,6 @@ func toIfaceStrings(in []string) []interface{} {
 		out[i] = s
 	}
 	return out
-}
-
-// buildIconPicker renders an Autocomplete over every available icon name
-// plus a sentinel "(none)" entry. Selecting an entry writes the snake_case
-// name into node.Props[key]; selecting "(none)" clears it. This is the editor
-// for a catalog.FieldIcon field (Label.IconName, Button.EndIcon, Chip.Icon, …)
-// — an icon name is an ordinary field, not a special section.
-func buildIconPicker(key, label string, node *models.NodeJSON, onChange func()) core.Widget {
-	const iconNone = "(none)"
-	options := append([]string{iconNone}, allIconNames()...)
-
-	current := readString(node.Props, key, "")
-	ac := labelledAutocomplete("ed_fld_"+key, options, label)
-	ac.SetValue(current)
-	ac.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-		if ev.Value == iconNone || ev.Value == iconDivider || ev.Value == "" {
-			delete(node.Props, key)
-		} else {
-			node.Props[key] = ev.Value
-		}
-		if onChange != nil {
-			onChange()
-		}
-	})
-
-	return ac
 }
 
 // semanticIconEntries is the ordered list of glimmer theme icon constants
@@ -1127,15 +1037,19 @@ var semanticIconEntries = []struct{ name, label string }{
 // distinct from a field's floating label: bold overline-style caps in the
 // Primary tone with a top gap, so sections read as headings rather than as
 // another property row.
-func sectionHeader(id, text string) core.Widget {
+func styleSectionHeader(l *inputs.Label) {
 	tok := theme.Active().Tokens
-	lbl := inputs.NewLabel(id, text)
-	lbl.Typography = theme.UITextStyleOverline // small, uppercase, letter-spaced
+	l.Typography = theme.UITextStyleOverline
 	fg := tok.Primary
-	lbl.SetStyle(&render.Style{
+	l.SetStyle(&render.Style{
 		TextColor: &fg,
 		Padding:   render.Box{Top: tok.Space(2), Bottom: tok.Space(1)},
 	})
+}
+
+func sectionHeader(id, text string) core.Widget {
+	lbl := inputs.NewLabel(id, text)
+	styleSectionHeader(lbl)
 	return lbl
 }
 
