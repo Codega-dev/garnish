@@ -42,6 +42,31 @@ func TestTruncationJudgesButtonRuns(t *testing.T) {
 	}
 }
 
+// TestTruncationIgnoresHiddenSubtree pins the visibility exemption: a hidden
+// widget, or one under a hidden ancestor, paints nothing, so its runs are not
+// judged at the box no parent ever laid out for it. The same Button that
+// flags at 40px under a visible Container gives no finding under a hidden one.
+func TestTruncationIgnoresHiddenSubtree(t *testing.T) {
+	withLightTheme(t)
+
+	hidden := inputs.NewContainer("hidden")
+	hidden.SetVisible(false)
+	hbtn := inputs.NewButton("hbtn", "Configure")
+	hidden.AddChild(hbtn)
+	hbtn.Layout(render.Rect{X: 0, Y: 0, W: 40, H: 24})
+	if n := countRule(CheckTextTruncation(hidden, "test"), conformance.RuleTextTruncation); n != 0 {
+		t.Errorf("a button under a hidden container paints nothing and must not flag, got %d", n)
+	}
+
+	visible := inputs.NewContainer("visible")
+	vbtn := inputs.NewButton("vbtn", "Configure")
+	visible.AddChild(vbtn)
+	vbtn.Layout(render.Rect{X: 0, Y: 0, W: 40, H: 24})
+	if n := countRule(CheckTextTruncation(visible, "test"), conformance.RuleTextTruncation); n != 1 {
+		t.Errorf("the same button under a visible container must still flag, got %d", n)
+	}
+}
+
 // TestTruncationIgnoresInputValue pins the TextInput exemption: an input
 // scrolls its value, so a 200-character value in a 120px field is normal and
 // its run is exempt from truncation. The exemption is positional — the value

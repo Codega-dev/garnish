@@ -240,7 +240,9 @@ func skipEmptyStateParts(skip map[core.Widget]bool, e *inputs.EmptyState) {
 // declares its text. The finding names the first missing rune in string order
 // and the text's first 40 runes. Fields are read by concrete type, no
 // reflection; a Button and its own Label part are not double-counted
-// (visitManaged already marks own parts).
+// (visitManaged already marks own parts). A hidden widget, or one under a
+// hidden ancestor, is skipped with everything else in its subtree: a hidden
+// subtree paints nothing (see hiddenInTree in structure.go).
 func CheckUndrawableText(root core.Widget, name string) []conformance.Finding {
 	var out []conformance.Finding
 	flag := func(id, kind, text string) {
@@ -256,6 +258,15 @@ func CheckUndrawableText(root core.Widget, name string) []conformance.Finding {
 	}
 	visitManaged(root, nil, false, func(w core.Widget, ownChrome bool) {
 		if ownChrome {
+			return
+		}
+		// A hidden widget, or one under a hidden ancestor, paints
+		// nothing — its runs and the text it declares both stay off
+		// screen — so nothing in its subtree is judged, runs or
+		// concrete cases alike. Same exemption the truncation check
+		// takes (structure.go) and CheckTextContrast gets by walking
+		// core.VisibleChildren.
+		if hiddenInTree(w) {
 			return
 		}
 		// Text no run covers: Notice paints no core.TextRun, so its fields

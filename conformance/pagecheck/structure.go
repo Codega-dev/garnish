@@ -325,7 +325,8 @@ func CheckOffGridSpacing(root core.Widget, name string) []conformance.Finding {
 // than a single line) is left alone. A TextInput's value run is exempt —
 // an input scrolls its value — while its placeholder run is judged.
 // Document mode keeps the historical meaning: only a widget's own parts are
-// skipped (see ownPart).
+// skipped (see ownPart). A hidden widget, or one under a hidden ancestor,
+// is skipped too: a hidden subtree paints nothing (see hiddenInTree).
 func CheckTextTruncation(root core.Widget, name string) []conformance.Finding {
 	return checkTextTruncation(root, name, false)
 }
@@ -341,6 +342,17 @@ func checkTextTruncation(root core.Widget, name string, live bool) []conformance
 	// label the sibling .go manages still paints, so it is still judged.
 	visitManagedOpt(root, nil, false, !live, func(w core.Widget, ownChrome bool) {
 		if ownChrome {
+			return
+		}
+		// A hidden widget, or one under a hidden ancestor, paints
+		// nothing, and its runs report the box no parent ever laid out
+		// for it — a hidden TabView's stack pages are the live case:
+		// main_page's rail stays hidden signed-out, and the tab pages
+		// under it still carry their declared text. Nothing in the
+		// subtree reaches the screen, so nothing in it is judged; this
+		// matches CheckTextContrast, which walks core.VisibleChildren,
+		// and CheckEmptyContainer's hidden exemption.
+		if hiddenInTree(w) {
 			return
 		}
 		tp, ok := w.(core.TextPainter)
