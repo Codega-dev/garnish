@@ -348,14 +348,20 @@ func checkTextTruncation(root core.Widget, name string, live bool) []conformance
 			return
 		}
 		in, isInput := w.(*inputs.TextInput)
-		for _, run := range tp.PaintedText() {
+		runs := tp.PaintedText()
+		for i, run := range runs {
 			if strings.TrimSpace(run.Text) == "" || run.Box.IsEmpty() {
 				continue
 			}
 			// An input scrolls its value: a value wider than its field is
-			// normal, so the value run is exempt. The placeholder only shows
-			// while the value is empty, so it is never the exempt run.
-			if isInput && in.Text() != "" && run.Text == in.Text() {
+			// normal, so the value run is exempt. The value run is the
+			// first run, present exactly when the field holds text (see
+			// glimmer inputs/textinput_painted_text.go); Text() reports the
+			// held text even for a masked field, whose first run paints the
+			// mask characters, so a masked value is exempt too. The
+			// placeholder only shows while the value is empty, so it is
+			// never the exempt run and is always judged.
+			if isInput && i == 0 && in.Text() != "" {
 				continue
 			}
 			// run.NaturalW is the single-line natural size. A box narrower
