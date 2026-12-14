@@ -33,7 +33,6 @@ var handComposeUnconverted = map[string]int{
 	"pages/files.go":                        15,
 	"pages/files_editor.go":                 3,
 	"pages/inspector.go":                    10,
-	"pages/inspector_record.go":             7,
 	"pages/inspector_tab_header.go":         15,
 	"pages/inspector_treeshape.go":          14,
 	"pages/main_page.go":                    1,
