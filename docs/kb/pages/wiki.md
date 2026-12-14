@@ -13,7 +13,12 @@ resolved by its kind.
 - **External** (`http(s)://`, `mailto:`) opens in the system browser.
 - **Internal** (a slug or relative path, `wiki://…`) opens that wiki page and
   selects its sidebar node.
-- **Anchors** (`#heading`) scroll the viewer to the heading.
+- **Anchors** (`#heading`) scroll the viewer to the heading. An internal href
+  carrying a fragment (`page#section`, `page.md#section`) opens that page and
+  lands on the heading the fragment names — matched by the slug the editor
+  gives the heading (lowercased, spaces as hyphens); one that names no heading
+  leaves the page open at the top. A link to a section of the page already
+  showing scrolls straight to it.
 - **App URLs** (`#/…`) open a place in garnish. The editor hands them to the
   router garnish installs at startup (`nav.SetDefault` in `newMainPage`);
   the Wiki page's own handler ignores them, so they are never read as a wiki
