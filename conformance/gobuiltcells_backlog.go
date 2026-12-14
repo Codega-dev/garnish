@@ -13,7 +13,7 @@ package conformance
 // parallel need not all edit this file; prune fallen entries in one pass.
 //
 // Keys are repo-relative with forward slashes (RepoRoot="../garnish" yields
-// "cards/inspector.go").
+// "cards/table_card.go").
 //
 // inspector-style stamped editor rows: programmatic by design, convert to
 // CellTemplate when the designer reads it.
@@ -22,8 +22,6 @@ var goBuiltCellsBacklog = map[string]int{
 	"cards/buttongroup_bind_panel.go": 1,
 	"cards/chart_bind_panel.go":       1,
 	"cards/chat_tickets.go":           1,
-	"cards/field_conditions.go":       3,
-	"cards/inspector.go":              10,
 	"cards/signal_connector.go":       1,
 	"cards/table_card.go":             2,
 	"pages/configure_data.go":         1,
