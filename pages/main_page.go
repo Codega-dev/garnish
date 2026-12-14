@@ -505,22 +505,6 @@ func (s *MainPage) ticketsRoute(rest []string) error {
 	return fmt.Errorf("no ticket at %q", "#/tickets/"+strings.Join(rest, "/"))
 }
 
-// OpenURL opens an app URL: a ticket-comment deep link (a mention
-// notification's action_url) raises the Tickets page on that ticket and
-// targets the comment; anything else goes to the shell's router.
-func (s *MainPage) OpenURL(url string) error {
-	if ticketID, commentID, ok := ParseTicketCommentLink(url); ok {
-		tp := shellPageOf[*Tickets](s.shell)
-		if tp == nil {
-			return errors.New("no Tickets page")
-		}
-		ShellSelectWhere(s.shell, func(w core.Widget) bool { return w == core.Widget(tp) })
-		tp.openTicketComment(ticketID, commentID)
-		return nil
-	}
-	return nav.New(s.shell).Go(url)
-}
-
 // wireSessionRestore keeps the developer's place across a restart: it records
 // the open project, destination, and document as they change, and puts them
 // back at boot.
