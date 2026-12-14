@@ -318,11 +318,14 @@ func CheckOffGridSpacing(root core.Widget, name string) []conformance.Finding {
 	return out
 }
 
-// CheckTextTruncation flags a Label whose text needs more width than its laid-out
-// box provides and whose box is too short to wrap — so the text clips or
-// ellipsizes rather than wrapping. A label with room to wrap (a box taller than a
-// single line) is left alone. Document mode keeps the historical meaning: only
-// a widget's own parts are skipped (see ownPart).
+// CheckTextTruncation flags text a widget paints itself — every run its
+// core.TextPainter reports — that needs more width than its laid-out box
+// provides and whose box is too short to wrap, so the text clips or
+// ellipsizes rather than wrapping. A run with room to wrap (a box taller
+// than a single line) is left alone. A TextInput's value run is exempt —
+// an input scrolls its value — while its placeholder run is judged.
+// Document mode keeps the historical meaning: only a widget's own parts are
+// skipped (see ownPart).
 func CheckTextTruncation(root core.Widget, name string) []conformance.Finding {
 	return checkTextTruncation(root, name, false)
 }
@@ -340,22 +343,37 @@ func checkTextTruncation(root core.Widget, name string, live bool) []conformance
 		if ownChrome {
 			return
 		}
-		l, ok := w.(*inputs.Label)
-		if !ok || strings.TrimSpace(l.Text) == "" {
+		tp, ok := w.(core.TextPainter)
+		if !ok {
 			return
 		}
-		box := l.Bounds()
-		if box.IsEmpty() {
-			return
-		}
-		nat := l.Measure(render.Constraints{MaxW: 1 << 20, MaxH: 1 << 20})
-		// nat is the single-line natural size. A box narrower than the text that
-		// also can't fit a second line will clip rather than wrap.
-		if nat.W > box.W && box.H < nat.H*2 {
-			out = append(out, conformance.Finding{
-				File: name, Rule: conformance.RuleTextTruncation, Severity: conformance.Advisory,
-				Message: fmt.Sprintf("label %s needs %dpx for %q but its box is only %dpx wide on a single line — the text clips/ellipsizes; widen it, let it stretch, or allow wrapping", l.ID(), nat.W, truncateText(l.Text, 40), box.W),
-			})
+		in, isInput := w.(*inputs.TextInput)
+		for _, run := range tp.PaintedText() {
+			if strings.TrimSpace(run.Text) == "" || run.Box.IsEmpty() {
+				continue
+			}
+			// An input scrolls its value: a value wider than its field is
+			// normal, so the value run is exempt. The placeholder only shows
+			// while the value is empty, so it is never the exempt run.
+			if isInput && in.Text() != "" && run.Text == in.Text() {
+				continue
+			}
+			// run.NaturalW is the single-line natural size. A box narrower
+			// than the text that also can't fit a second line will clip
+			// rather than wrap.
+			if run.NaturalW > run.Box.W && run.Box.H < run.NaturalH*2 {
+				if _, ok := w.(*inputs.Label); ok {
+					out = append(out, conformance.Finding{
+						File: name, Rule: conformance.RuleTextTruncation, Severity: conformance.Advisory,
+						Message: fmt.Sprintf("label %s needs %dpx for %q but its box is only %dpx wide on a single line — the text clips/ellipsizes; widen it, let it stretch, or allow wrapping", w.ID(), run.NaturalW, truncateText(run.Text, 40), run.Box.W),
+					})
+					continue
+				}
+				out = append(out, conformance.Finding{
+					File: name, Rule: conformance.RuleTextTruncation, Severity: conformance.Advisory,
+					Message: fmt.Sprintf("%s %s paints %q in %dpx but needs %dpx on one line — the text clips/ellipsizes; widen it, let it stretch, or shorten it", widgetKind(w), w.ID(), truncateText(run.Text, 40), run.Box.W, run.NaturalW),
+				})
+			}
 		}
 	})
 	return out
@@ -700,6 +718,17 @@ func linearize(v uint8) float64 {
 		return s / 12.92
 	}
 	return math.Pow((s+0.055)/1.055, 2.4)
+}
+
+// widgetKind is the widget's type name in lower case ("button", "chip",
+// "tree"), for messages that name the kind of widget a finding is about.
+func widgetKind(w core.Widget) string {
+	t := fmt.Sprintf("%T", w)
+	t = strings.TrimPrefix(t, "*")
+	if i := strings.LastIndexByte(t, '.'); i >= 0 {
+		t = t[i+1:]
+	}
+	return strings.ToLower(t)
 }
 
 // truncateText shortens s to n runes with an ellipsis, for messages.
