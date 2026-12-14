@@ -277,7 +277,7 @@ func itemSignalParams(reg *catalog.Registry, senderType, signal string) []string
 	}
 	for _, sig := range e.Signals {
 		if sig.Name == signal {
-			return sig.Params()
+			return qualifySignalParams(reg, senderType, sig.Params())
 		}
 	}
 	return nil
