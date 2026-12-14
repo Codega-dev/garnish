@@ -1,8 +1,12 @@
 package cards
 
 import (
+	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
@@ -108,6 +112,9 @@ func (graphBindPanel *GraphBindPanel) Build() {
 	EdgeAddCond := inputs.NewButton("EdgeAddCond", "Add condition")
 	catalog.ApplyVariant(EdgeAddCond, "Button", "Text")
 	graphBindPanel.AddChild(EdgeAddCond)
+
+	// Data
+	graphBindPanel.bindData()
 }
 
 // Data bindings: one row per authored edge clause. The row template is the
@@ -126,4 +133,35 @@ var GraphBindPanelEdgeClausesDataset = models.Dataset{
 		{Sender: "EdgeClauseValue", Signal: "Changed", Method: "setEdgeClauseValue", PassKey: true, PassPayload: true},
 		{Sender: "EdgeClauseRemove", Signal: "Clicked", Method: "removeEdgeClause", PassKey: true},
 	},
+}
+
+// bindData wires this page's datasets to their widgets — generated from
+// the Configure data wizard; re-generated on every save.
+func (graphBindPanel *GraphBindPanel) bindData() {
+	EdgeClausesHost, _ := core.FindByID(graphBindPanel, "EdgeClausesHost").(*inputs.Container)
+
+	// EdgeClausesHost ← GraphBindPanelEdgeClausesDataset
+	EdgeClausesHost.SetSource(graphBindPanel.EdgeClausesSource(), func() (core.Widget, func(data.Row)) {
+		EdgeClauseRow := inputs.NewContainer("EdgeClauseRow")
+		EdgeClauseRow.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+		EdgeClauseField := inputs.NewComboBox("EdgeClauseField", []string{})
+		EdgeClauseRow.AddChild(EdgeClauseField)
+		EdgeClauseValue := inputs.NewTextInput("EdgeClauseValue")
+		EdgeClauseRow.AddChild(EdgeClauseValue)
+		EdgeClauseRemove := inputs.NewButton("EdgeClauseRemove", "")
+		catalog.ApplyVariant(EdgeClauseRemove, "Button", "Close")
+		EdgeClauseRemove.SetIconName("close")
+		EdgeClauseRemove.SetTooltip("Remove")
+		EdgeClauseRow.AddChild(EdgeClauseRemove)
+		var rowData data.Row
+		EdgeClauseField.SubscribeChanged(func(v0 inputs.ComboChangeEvent) { graphBindPanel.pickEdgeClauseField(string(rowData.Key), v0) })
+		EdgeClauseValue.SubscribeChanged(func(v0 string) { graphBindPanel.setEdgeClauseValue(string(rowData.Key), v0) })
+		EdgeClauseRemove.SubscribeClicked(func() { graphBindPanel.removeEdgeClause(string(rowData.Key)) })
+		innerUpdate := func(r data.Row) {
+			databinding.SetWidgetField(EdgeClauseField, "ComboBox", "Options", databinding.AsStrings(gqlsource.RecordValue(r.Record, "fields")))
+			databinding.SetWidgetField(EdgeClauseField, "ComboBox", "Value", databinding.AsString(gqlsource.RecordValue(r.Record, "field")))
+			databinding.SetWidgetField(EdgeClauseValue, "TextInput", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "value")))
+		}
+		return EdgeClauseRow, func(r data.Row) { rowData = r; innerUpdate(r) }
+	})
 }
