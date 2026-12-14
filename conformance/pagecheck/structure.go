@@ -379,13 +379,28 @@ func checkTextTruncation(root core.Widget, name string, live bool) []conformance
 	return out
 }
 
-// CheckTextContrast flags a Label whose resolved text color falls below the WCAG
-// AA contrast ratio (4.5:1) against the nearest opaque background behind it. The
-// background is threaded down the tree: each opaque container fill replaces it
-// for that subtree, starting from the theme surface. Semi-transparent fills are
-// skipped — compositing them is out of scope.
+// CheckTextContrast flags text whose resolved color falls below the WCAG
+// AA contrast ratio (4.5:1) against the background it is painted on. Every
+// run a widget reports through core.TextPainter is judged: the background
+// is the run's own opaque fill when it paints one under its text, else the
+// background threaded down the tree — each opaque container fill replaces
+// it for that subtree, starting from the theme surface. Semi-transparent
+// fills are skipped — compositing them is out of scope. A label the layout
+// has not measured reports no run yet but still declares the colour it
+// will paint; it is judged on the threaded background, as always.
 func CheckTextContrast(root core.Widget, name string) []conformance.Finding {
 	var out []conformance.Finding
+	flag := func(kind, id string, fg, under color.RGBA) {
+		if fg.A != 0xff || under.A != 0xff {
+			return
+		}
+		if r := contrastRatio(fg, under); r < 4.5 {
+			out = append(out, conformance.Finding{
+				File: name, Rule: conformance.RuleTextContrast, Severity: conformance.Advisory,
+				Message: fmt.Sprintf("%s %s has a text/background contrast of %.1f:1 — below the WCAG AA minimum of 4.5:1 for body text; use a stronger On* token or shift the surface", kind, id, r),
+			})
+		}
+	}
 	var recur func(w core.Widget, bg color.RGBA)
 	recur = func(w core.Widget, bg color.RGBA) {
 		if c, ok := w.(*inputs.Container); ok {
@@ -393,16 +408,23 @@ func CheckTextContrast(root core.Widget, name string) []conformance.Finding {
 				bg = f
 			}
 		}
-		if l, ok := w.(*inputs.Label); ok && strings.TrimSpace(l.Text) != "" {
-			fg := l.ResolvedTextColor()
-			if fg.A == 0xff && bg.A == 0xff {
-				if r := contrastRatio(fg, bg); r < 4.5 {
-					out = append(out, conformance.Finding{
-						File: name, Rule: conformance.RuleTextContrast, Severity: conformance.Advisory,
-						Message: fmt.Sprintf("label %s has a text/background contrast of %.1f:1 — below the WCAG AA minimum of 4.5:1 for body text; use a stronger On* token or shift the surface", l.ID(), r),
-					})
+		var runs []core.TextRun
+		if tp, ok := w.(core.TextPainter); ok {
+			runs = tp.PaintedText()
+		}
+		if len(runs) > 0 {
+			for _, run := range runs {
+				if strings.TrimSpace(run.Text) == "" {
+					continue
 				}
+				under := bg
+				if run.Fill.A == 0xff {
+					under = run.Fill
+				}
+				flag(widgetKind(w), w.ID(), run.Color, under)
 			}
+		} else if l, ok := w.(*inputs.Label); ok && strings.TrimSpace(l.Text) != "" {
+			flag("label", l.ID(), l.ResolvedTextColor(), bg)
 		}
 		for _, ch := range core.VisibleChildren(w.Children()) {
 			recur(ch, bg)
