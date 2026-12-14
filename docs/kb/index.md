@@ -75,6 +75,13 @@ Read the project README first for what garnish is; then:
   [framework-discipline](conformance/framework-discipline.md); and under
   the designer entries [roundtrip-write](designer/roundtrip-write.md) and
   [roundtrip-gates](designer/roundtrip-gates.md).
+- **[Catalog–schema inventory](catalog-schema-inventory.md)** — the saved
+  schema fields glimmer's catalog does not list (the reverse of the parity
+  gate), each sorted into catalog it / style / base / dedicated path / not a
+  property with its glimmer package; the fate of every `skipConfigFields` and
+  `curatedFields` entry; tree-shape element structs against glimmer child
+  kinds; every place a field name is persisted as data and whether a rename
+  needs a migration; and the proposed split into glimmer plans.
 
 ## Pages
 

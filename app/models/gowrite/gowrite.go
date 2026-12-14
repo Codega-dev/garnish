@@ -2173,9 +2173,15 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 				// Container itself is NOT emitted as a separate node —
 				// at runtime it has no widget of its own; AddMenuAction
 				// builds the Menu from the items slice.
+				//
+				// The child at childIdx is this slot's menu only when it
+				// carries the id goread gives that slot's menu
+				// (`<rail>_action_menu_<label>`, synthesizeMenuContainer).
+				// A plain action ahead of a menu action owns no child, so
+				// the next slot's menu must stay where it is.
 				if childIdx < len(node.Children) {
 					menuChild := node.Children[childIdx]
-					if menuChild.Type == "Container" {
+					if menuChild.Type == "Container" && strings.HasSuffix(menuChild.ID, "_action_menu_"+label) {
 						emitMenuActionItems(body, thisVar, label, menuChild)
 						childIdx++
 						// Icon (if any) still belongs to the rail entry.

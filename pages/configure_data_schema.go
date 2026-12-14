@@ -355,6 +355,19 @@ func (d *Designer) confirmSchemaDialog(title, message, confirmLabel string, onCo
 
 // ---- the three column actions --------------------------------------------
 
+// dslBaseFromFieldLine reads the type token off a ColumnSchemaForm field line
+// ("  priority  int  default(3)" → "int"). The line is the DSL the form
+// authors, so its second whitespace-separated token is the column's base type;
+// an enum's "enum(...)" or a reference's "uuid" simply never matches "int" or
+// "decimal" downstream.
+func dslBaseFromFieldLine(line string) string {
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return ""
+	}
+	return fields[1]
+}
+
 // addSchemaColumn validates the column form and patches the fragment, then
 // appends the ColumnBinding and the widget column in one undoable commit:
 // the display widget follows the Display step's default for the type.
@@ -381,13 +394,14 @@ func (d *Designer) addSchemaColumn(nodeID string, form *cards.ColumnSchemaForm) 
 		return
 	}
 	gql := form.GraphQLField()
+	base := dslBaseFromFieldLine(line)
 	d.applySchemaPatch(schemaPatchOp{
 		fragment: ft.fragment,
 		query:    table,
 		table:    ft.dslName,
 		patch:    func(dsl string) (string, error) { return schemapatch.AddField(dsl, ft.dslName, line) },
 		afterApply: func(doc *models.Document) bool {
-			return appendSchemaColumn(doc, nodeID, table, gql, d.schemaFilterSource(table, gql))
+			return appendSchemaColumn(doc, nodeID, table, gql, base, d.schemaFilterSource(table, gql))
 		},
 		undoLabel: "Add column",
 	})
@@ -396,8 +410,10 @@ func (d *Designer) addSchemaColumn(nodeID string, form *cards.ColumnSchemaForm) 
 // appendSchemaColumn appends a ColumnBinding and grows the authored Columns
 // prop to cover it, seeding the humanised header and — for an enum or
 // foreign key — the value source plus the Display step's default cell
-// (Dropdown), exactly like the wizard's add path.
-func appendSchemaColumn(doc *models.Document, nodeID, table, gql string, fs *models.ColumnFilterSource) bool {
+// (Dropdown), exactly like the wizard's add path. base is the new column's DSL
+// base type; an "int" or "decimal" column is also seeded with ValueKind
+// "number" so the table right-aligns it.
+func appendSchemaColumn(doc *models.Document, nodeID, table, gql, base string, fs *models.ColumnFilterSource) bool {
 	ds := datasetForTarget(doc, nodeID)
 	node := doc.FindByID(nodeID)
 	if ds == nil || node == nil || gql == "" {
@@ -418,6 +434,7 @@ func appendSchemaColumn(doc *models.Document, nodeID, table, gql string, fs *mod
 	if binding.Dropdown != "" {
 		entry["CellType"] = "Dropdown"
 	}
+	seedNumericValueKind(entry, base)
 	maps = append(maps, entry)
 	if node.Props == nil {
 		node.Props = map[string]interface{}{}
