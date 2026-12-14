@@ -5,6 +5,7 @@ import (
 
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/widgetschema"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -57,7 +58,7 @@ func TestContainerLayoutField_SurfacedAsDropdown(t *testing.T) {
 func TestRootLayoutField_SurfacedForProjectRoot(t *testing.T) {
 	hasLayoutRow := func(in *Inspector) bool {
 		for _, r := range in.featuresRows() {
-			if s, _ := r.Record["Field"].(string); s == "LayoutKind" {
+			if r.Field.Name == "LayoutKind" {
 				return true
 			}
 		}
@@ -85,7 +86,7 @@ func TestRootLayoutField_SurfacedForProjectRoot(t *testing.T) {
 	box.SetRootSelected(true)
 	count := 0
 	for _, r := range box.featuresRows() {
-		if s, _ := r.Record["Field"].(string); s == "LayoutKind" {
+		if r.Field.Name == "LayoutKind" {
 			count++
 		}
 	}
@@ -101,20 +102,15 @@ func TestRootLayoutField_SurfacedForProjectRoot(t *testing.T) {
 	if got, _ := in.node.Props["layout"].(string); got != "Vertical" {
 		t.Errorf("root Layout edit persisted as Props[%q] = %v, want layout=Vertical", storagePropKey("LayoutKind"), in.node.Props)
 	}
-	var layoutField InspectorField
+	var row inputs.PropertyRow
 	for _, r := range in.featuresRows() {
-		if s, _ := r.Record["Field"].(string); s == "LayoutKind" {
-			for _, f := range VariantFields("Container", "", nil) {
-				if f.Name == "LayoutKind" {
-					layoutField = f
-				}
-			}
+		if r.Field.Name == "LayoutKind" {
+			row = r
 		}
 	}
-	schema := widgetschemaFieldsFor("Container")
-	cell := in.fieldValueCell("ip-test-root-layout", layoutField, schema["LayoutKind"])
-	if _, ok := cell.(*inputs.ComboBox); !ok {
-		t.Errorf("root Layout cell = %T, want *inputs.ComboBox (a dropdown, not a read-only label)", cell)
+	if row.Field.Type != catalog.FieldEnum || len(row.Field.Options) == 0 || row.ReadOnly {
+		t.Errorf("root Layout row = %v with %d options (read-only %v), want a dropdown, not a read-only label",
+			row.Field.Type, len(row.Field.Options), row.ReadOnly)
 	}
 }
 

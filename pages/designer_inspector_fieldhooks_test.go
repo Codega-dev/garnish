@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"slices"
 	"testing"
 
 	"example.com/garnish/app/models"
@@ -11,15 +12,15 @@ import (
 )
 
 // inspectorFieldRows pages the chrome inspector's Fields source for node.
-func inspectorFieldRows(t *testing.T, d *Designer, node *models.NodeJSON) []data.Row {
+func inspectorFieldRows(t *testing.T, d *Designer, node *models.NodeJSON) []inputs.PropertyRow {
 	t.Helper()
 	chrome := d.inspectorChrome
 	if chrome == nil {
 		t.Fatal("populateInspector installed no inspector chrome")
 	}
 	chrome.SetSelection(node)
-	var out []data.Row
-	chrome.FieldsSource().Page(data.Key(""), 0, 0, func(p data.Page[data.Row], err error) {
+	var out []inputs.PropertyRow
+	chrome.FieldsSource().Page(data.Key(""), 0, 0, func(p data.Page[inputs.PropertyRow], err error) {
 		if err != nil {
 			t.Fatalf("FieldsSource page: %v", err)
 		}
@@ -28,19 +29,13 @@ func inspectorFieldRows(t *testing.T, d *Designer, node *models.NodeJSON) []data
 	return out
 }
 
-func findRowCell(t *testing.T, rows []data.Row, key, cellID string) core.Widget {
-	t.Helper()
+func rowByKey(rows []inputs.PropertyRow, key string) (inputs.PropertyRow, bool) {
 	for _, r := range rows {
-		if string(r.Key) != key {
-			continue
-		}
-		for _, c := range r.Cells {
-			if c != nil && c.Base().ID() == cellID {
-				return c
-			}
+		if string(r.Key) == key {
+			return r, true
 		}
 	}
-	return nil
+	return inputs.PropertyRow{}, false
 }
 
 // TestDesignerInspector_FieldHooksResolveBindings drives the inspector host
@@ -72,16 +67,14 @@ func TestDesignerInspector_FieldHooksResolveBindings(t *testing.T) {
 	node := doc.FindByID("acc1")
 
 	rows := inspectorFieldRows(t, d, node)
-	// A bound field renders the provenance row (column chip + value), not
-	// the combo directly — clicking swaps it for the combo. Assert the
-	// provenance names the bound column.
-	cell := findRowCell(t, rows, "f:Title", "ip-f-bind-Title-bound")
-	if cell == nil {
-		t.Fatalf("bound Title row missing provenance cell")
+	// A bound field is a command row reading its binding (a click opens the
+	// bind editor). Assert it names the bound column.
+	row, ok := rowByKey(rows, "f:Title")
+	if !ok {
+		t.Fatal("no Title row")
 	}
-	val, _ := core.FindByID(cell, "ip-f-bind-Title-val").(*inputs.Label)
-	if val == nil || val.Text != "name" {
-		t.Fatalf("provenance shows %v, want the bound column name", val)
+	if row.Kind != inputs.PropertyCommand || row.Note != "name" {
+		t.Fatalf("bound Title row = %v %q, want a command row reading the bound column name", row.Kind, row.Note)
 	}
 
 	// The combo commits through the host hook's route: clearing unbinds in
@@ -94,15 +87,21 @@ func TestDesignerInspector_FieldHooksResolveBindings(t *testing.T) {
 	if _, _, bound := fieldBindingFor(recordForTarget(doc, "acc1"), "acc1", "Title", "Title"); bound {
 		t.Error("unbind did not clear the document binding")
 	}
-	// ...and the re-paged cell is the same combo, now showing the static
-	// text (the Accordion Title default) instead of the old column.
+	// ...and the re-paged row is a plain value row again, showing the static
+	// text (the Accordion Title default) instead of the old column, with its
+	// bind action.
 	rows = inspectorFieldRows(t, d, node)
-	cell = findRowCell(t, rows, "f:Title", "ip-f-bind-Title")
-	cb, ok := cell.(*inputs.ComboBox)
+	row, ok = rowByKey(rows, "f:Title")
 	if !ok {
-		t.Fatalf("unbound Title should stay a bind combo, got %T", cell)
+		t.Fatal("no Title row after the unbind")
 	}
-	if cb.Value() == "name" {
-		t.Error("unbound Title combo still shows the old column")
+	if row.Kind != inputs.PropertyValue {
+		t.Fatalf("unbound Title kind = %v, want a value row", row.Kind)
+	}
+	if row.Value == "name" {
+		t.Error("unbound Title still shows the old column")
+	}
+	if !slices.Contains(row.Actions, "bind") {
+		t.Errorf("unbound Title actions = %v, want bind", row.Actions)
 	}
 }

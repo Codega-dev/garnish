@@ -152,6 +152,15 @@ func propValue(spec catalog.FieldSpec, sf widgetschema.Field, v any) (any, bool)
 		if stringOptions(spec) {
 			return v, true
 		}
+		// A row whose options were relabeled with the prop form (ValidateOn)
+		// publishes the schema option's name itself.
+		if name, ok := v.(string); ok {
+			for _, o := range sf.EnumOptions {
+				if o.Name == name {
+					return name, true
+				}
+			}
+		}
 		ord, ok := ordinalOf(sf.GoType, v)
 		if !ok {
 			return nil, false
@@ -229,10 +238,25 @@ func (in *Inspector) fieldProperty(prefix string, f InspectorField, sf widgetsch
 			row.Value = row.Field.Options[j].Value
 		}
 	}
-	if fc := in.fieldConds(); fc != nil && conditionable(spec) {
-		return fc.decorate(row, f.Name, spec)
+	// Conditionability reads the catalog's own spec: the row's spec drops
+	// Get/Set, which catalog.Conditionable requires.
+	if fc := in.fieldConds(); fc != nil {
+		if cs := in.condSpec(f); conditionable(cs) {
+			return fc.decorate(row, f.Name, cs)
+		}
 	}
 	return row
+}
+
+// condSpec is the spec a field's conditions encode their values with: the
+// catalog's spec for the selection's type, else rowSpec(f).
+func (in *Inspector) condSpec(f InspectorField) catalog.FieldSpec {
+	if in.node != nil {
+		if cs, ok := catalog.FieldSpecFor(in.node.Type, f.Name); ok {
+			return cs
+		}
+	}
+	return in.rowSpec(f)
 }
 
 // overflowDefaultIndex is the schema index of the OverflowDefault option, or -1.

@@ -216,13 +216,14 @@ func (in *Inspector) conditionKids(parent data.Key) []inputs.PropertyRow {
 	if !found {
 		return nil
 	}
-	if _, ok := catalog.FieldSpecFor(in.node.Type, name); !ok {
+	cs, ok := catalog.FieldSpecFor(in.node.Type, name)
+	if !ok {
 		return nil
 	}
 	spec := in.rowSpec(f)
 	sf := widgetschemaFieldsFor(in.node.Type)[name]
 	return fc.kidRows(name, parent, spec, func(s string) any {
-		return gridValue(spec, sf, decodeConditionValue(spec, s))
+		return gridValue(spec, sf, decodeConditionValue(cs, s))
 	}, in.fieldProperty(prefix, f, sf))
 }
 
@@ -1210,7 +1211,8 @@ func (in *Inspector) OnPropertyEdited(ev inputs.PropertyEdited) {
 	if !ok {
 		return
 	}
-	if fc := in.fieldConds(); fc != nil && fc.handleEdit(ev, func(v any) string { return encodeConditionValue(spec, sf, v) }) {
+	cs := in.condSpec(f)
+	if fc := in.fieldConds(); fc != nil && fc.handleEdit(ev, func(v any) string { return encodeConditionValue(cs, sf, v) }) {
 		return
 	}
 	if (f.Name == "OverflowX" || f.Name == "OverflowY") && in.node.Type == "Container" {
@@ -1238,8 +1240,8 @@ func (in *Inspector) OnPropertyAction(ev inputs.PropertyActionEvent) {
 	}
 	if fc := in.fieldConds(); fc != nil {
 		fc.handleAction(ev, func(field string) string {
-			f, spec, sf, _ := in.fieldFor(data.Key("f:" + field))
-			return encodeConditionValue(spec, sf, in.fieldCurrent(f))
+			f, _, sf, _ := in.fieldFor(data.Key("f:" + field))
+			return encodeConditionValue(in.condSpec(f), sf, in.fieldCurrent(f))
 		})
 	}
 }

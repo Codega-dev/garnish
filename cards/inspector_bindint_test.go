@@ -1,11 +1,12 @@
 package cards
 
 import (
+	"slices"
 	"testing"
 
 	"example.com/garnish/app/models"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -24,15 +25,13 @@ func intFieldTestHost(in *Inspector, commits *[][3]string) {
 	})
 }
 
-func completedThroughRow(t *testing.T, in *Inspector) data.Row {
+func completedThroughRow(t *testing.T, in *Inspector) inputs.PropertyRow {
 	t.Helper()
-	for _, r := range in.fieldsRows() {
-		if string(r.Key) == "f:CompletedThrough" {
-			return r
-		}
+	r, ok := propRowByKey(in.fieldsRows(), "f:CompletedThrough")
+	if !ok {
+		t.Fatal("Fields grid has no CompletedThrough row for the Stepper")
 	}
-	t.Fatal("Fields tree has no CompletedThrough row for the Stepper")
-	return data.Row{}
+	return r
 }
 
 // TestInspector_IntFieldBindCell: a Stepper's CompletedThrough int property
@@ -48,23 +47,30 @@ func TestInspector_IntFieldBindCell(t *testing.T) {
 	intFieldTestHost(in, &commits)
 
 	row := completedThroughRow(t, in)
-	if len(row.Cells) != 2 {
-		t.Fatalf("CompletedThrough row should carry name + value cells, got %d", len(row.Cells))
+	if row.Kind != inputs.PropertyValue || row.Field.Type != catalog.FieldInt {
+		t.Fatalf("CompletedThrough row = %v %v, want an int value row", row.Kind, row.Field.Type)
 	}
-	wrap, ok := row.Cells[1].(*core.BaseWidget)
-	if !ok {
-		t.Fatalf("CompletedThrough cell = %T, want the number-plus-picker row", row.Cells[1])
+	if !slices.Contains(row.Actions, inspectorBindAction) {
+		t.Fatalf("CompletedThrough actions = %v, want bind", row.Actions)
+	}
+	in.OnPropertyAction(inputs.PropertyActionEvent{Key: "f:CompletedThrough", Action: inspectorBindAction, Anchor: laidOutAnchor()})
+	if in.bindPopover == nil {
+		t.Fatal("the bind action opened no editor")
 	}
 	var ti *inputs.TextInput
 	var pick *inputs.ComboBox
-	for _, ch := range wrap.Children() {
-		switch w := ch.(type) {
+	walkWidgets(in.bindPopover, func(w core.Widget) {
+		switch w := w.(type) {
 		case *inputs.TextInput:
-			ti = w
+			if ti == nil {
+				ti = w
+			}
 		case *inputs.ComboBox:
-			pick = w
+			if pick == nil {
+				pick = w
+			}
 		}
-	}
+	})
 	if ti == nil || pick == nil {
 		t.Fatalf("CompletedThrough cell holds text=%v picker=%v, want both in one row", ti != nil, pick != nil)
 	}
