@@ -31,11 +31,11 @@ type Variants struct {
 	fieldsSrc *propertyFuncSource
 	styleSrc  *propertyFuncSource
 	matrixSrc *rowFuncSource
-	rulesSrc  *rowFuncSource
+	rulesSrc  *propertyFuncSource
 	// childStylesSrc serves the Child styles list: the variant's tagged
 	// palette entries (named reusable looks hosts read by tag), below the
 	// Rules list. Same rows, locked display.
-	childStylesSrc *rowFuncSource
+	childStylesSrc *propertyFuncSource
 	// descSrc serves the Descendants list: the variant's descendant-style
 	// rules (role → child base → overrides), below Child styles.
 	descSrc *propertyFuncSource
@@ -170,8 +170,8 @@ func NewVariants() *Variants {
 	// columns the designer authors — each binds a Field read from the row's
 	// Record. See VariantMatrixSource.
 	v.matrixSrc = newRowFuncSource(nil, v.matrixRows)
-	v.rulesSrc = newHierRowFuncSource(v.RulesSourceColumns(), v.rulesRows, v.ruleKids)
-	v.childStylesSrc = newHierRowFuncSource(v.ChildStylesSourceColumns(), v.childStyleRows, v.ruleKids)
+	v.rulesSrc = newPropertyFuncSource(v.rulesRows, v.ruleKids)
+	v.childStylesSrc = newPropertyFuncSource(v.childStyleRows, v.ruleKids)
 	v.descSrc = newPropertyFuncSource(v.descRows, v.descKids)
 	v.Build()
 	v.wire()
@@ -388,6 +388,21 @@ func (v *Variants) wire() {
 		v.styleGrid.SetActions([]inputs.PropertyAction{condAction})
 	}
 	v.descGrid, _ = core.FindByID(v, "DescendantsGrid").(*inputs.PropertyGrid)
+	if v.descGrid != nil {
+		v.descGrid.SetActions([]inputs.PropertyAction{
+			{Name: gridActionUp, Icon: theme.IconArrowUp, Tooltip: "Move up"},
+			{Name: gridActionDown, Icon: theme.IconArrowDown, Tooltip: "Move down"},
+			{Name: gridActionAdd, Icon: theme.IconAdd, Tooltip: "Add"},
+			{Name: gridActionDelete, Icon: theme.IconDelete, Tooltip: "Delete"},
+		})
+	}
+	if rulesGrid, ok := core.FindByID(v, "RulesGrid").(*inputs.PropertyGrid); ok {
+		rulesGrid.SetActions([]inputs.PropertyAction{
+			{Name: gridActionUp, Icon: theme.IconArrowUp, Tooltip: "Move up"},
+			{Name: gridActionDown, Icon: theme.IconArrowDown, Tooltip: "Move down"},
+			{Name: gridActionDelete, Icon: theme.IconDelete, Tooltip: "Delete"},
+		})
+	}
 	if picker, ok := core.FindByID(v, "vm-picker").(*inputs.ComboBox); ok {
 		v.picker = picker
 		// Outlined labeled selector: the label notches the top border rather than

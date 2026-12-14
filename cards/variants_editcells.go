@@ -15,18 +15,17 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// This file gives the Variants panel's Fields / Style tables real inline
-// editing with write-back to the live catalog registry (the single source of
-// truth). It mirrors the designer's VariantsPanel editors (pages/variants_edit.go)
-// but is built on the glimmer FieldSpec set the widget already enumerates, plus
-// widgetschema/enumcodec for the enum option vocabulary.
+// This file holds the Variants panel's write-back: the Fields / Style /
+// Descendants / Rules grids edit through glimmer's PropertyGrid, and this file
+// applies what they publish to the live catalog registry (the single source of
+// truth) and renders override values back to glimmer source.
 //
-// Editing rule: built-in variants are read-only (their cells render disabled /
-// as labels); a project (custom) variant is editable. An edit re-registers the
-// variant and fires OnChange, but does NOT reload the source — reloading would
-// rebuild the row under the cursor and steal a TextInput's focus mid-edit. The
-// tables rebuild only on a variant switch (SetVariant), so a cell already shows
-// the value the user just typed.
+// Editing rule: built-in variants are read-only; a project (custom) variant is
+// editable. An edit re-registers the variant and fires OnChange, but does NOT
+// reload the source — reloading would rebuild the row under the cursor and
+// steal a text editor's focus mid-edit. The grids rebuild only on a variant
+// switch (SetVariant) or a structural edit, so a row already shows the value
+// the user just typed.
 
 // writeStructuralFn is the glimmer-source-writer seam. It defaults to the real
 // on-disk writer; tests override it so exercising a built-in edit never mutates
@@ -334,19 +333,6 @@ func checkboxCell(id string, checked, editable bool, w int, onToggle func(bool))
 		cb.SubscribeChanged(func(sel []int) { onToggle(len(sel) > 0 && sel[0] == 0) })
 	}
 	return cb
-}
-
-// numberEditor is a small text input seeded from a numeric value, committing on
-// change through commit.
-func (v *Variants) numberEditor(id string, cur any, commit func(string)) core.Widget {
-	ti := inputs.NewTextInput(id)
-	ti.SetSize(theme.TextInputSizeSmall)
-	// Flush Bare cell — the Tree grid is the chrome (see fieldValueEditor).
-	ti.SetVariant(theme.TextInputBare)
-	ti.SetText(fmt.Sprintf("%v", cur))
-	ti.SetFixedSize(valueColW, 0)
-	ti.SubscribeChanged(commit)
-	return ti
 }
 
 // enumOptionShort strips the enum type-name prefix from a Go const so the
