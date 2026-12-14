@@ -1,7 +1,6 @@
 package pagecheck
 
 import (
-	"image/color"
 	"strings"
 	"testing"
 
@@ -11,7 +10,7 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// These tests pin the painted-text seam (plan 1011.2): the truncation,
+// These tests pin the painted-text seam (plan 1011.5): the truncation,
 // contrast and undrawable-text checks judge every run a widget reports
 // through core.TextPainter, not just the concrete *inputs.Label cases they
 // grew from. A widget that paints its own text — a Button, Chip, TextInput
@@ -19,16 +18,19 @@ import (
 // paints it.
 
 // TestTruncationJudgesButtonRuns pins that the truncation check reaches a
-// Button's label run: text wider than the button's box, with no room to wrap,
-// flags and names the button kind. Only *inputs.Label keeps the historical
-// "label …" message; every other painter gets a kind-named one.
+// Button's label run: "Configure" laid out 40px wide in a Container needs
+// more than the box gives and the box is too short to wrap, so it flags and
+// names the button kind. Only *inputs.Label keeps the historical "label …"
+// message; every other painter gets a kind-named one.
 func TestTruncationJudgesButtonRuns(t *testing.T) {
 	withLightTheme(t)
 
+	cont := inputs.NewContainer("cont")
 	btn := inputs.NewButton("btn", "Configure")
-	btn.Layout(render.Rect{X: 0, Y: 0, W: 20, H: 10})
+	cont.AddChild(btn)
+	btn.Layout(render.Rect{X: 0, Y: 0, W: 40, H: 24})
 
-	fs := CheckTextTruncation(btn, "test")
+	fs := CheckTextTruncation(cont, "test")
 	if n := countRule(fs, conformance.RuleTextTruncation); n != 1 {
 		t.Fatalf("a button painting text wider than its box must flag, got %d: %v", n, fs)
 	}
@@ -41,24 +43,39 @@ func TestTruncationJudgesButtonRuns(t *testing.T) {
 }
 
 // TestTruncationIgnoresInputValue pins the TextInput exemption: an input
-// scrolls its value, so a value wider than its field is normal and its run is
-// exempt from truncation. The placeholder — which only shows while the value
-// is empty — occupies the same box and is judged like any other text.
+// scrolls its value, so a 200-character value in a 120px field is normal and
+// its run is exempt from truncation. The exemption is positional — the value
+// run is the first run whenever the field holds text — so a masked value is
+// exempt too: the first run paints the mask characters, never the secret.
+// The placeholder — which only shows while the value is empty — occupies the
+// same box and is judged like any other text.
 func TestTruncationIgnoresInputValue(t *testing.T) {
 	withLightTheme(t)
 
-	const long = "A value far longer than this narrow field can show"
+	// "word " × 40 — exactly 200 characters.
+	long := strings.Repeat("word ", 40)
+	if n := len([]rune(long)); n != 200 {
+		t.Fatalf("fixture drift: the value is %d runes, want 200", n)
+	}
 
 	value := inputs.NewTextInput("val")
 	value.SetText(long)
-	value.Layout(render.Rect{X: 0, Y: 0, W: 60, H: 28})
+	value.Layout(render.Rect{X: 0, Y: 0, W: 120, H: 28})
 	if n := countRule(CheckTextTruncation(value, "test"), conformance.RuleTextTruncation); n != 0 {
 		t.Errorf("an input's overflowing value must not flag, got %d", n)
 	}
 
+	masked := inputs.NewTextInput("masked")
+	masked.SetType(theme.TextInputTypePassword)
+	masked.SetText(long)
+	masked.Layout(render.Rect{X: 0, Y: 0, W: 120, H: 28})
+	if n := countRule(CheckTextTruncation(masked, "test"), conformance.RuleTextTruncation); n != 0 {
+		t.Errorf("a masked input's overflowing value must not flag, got %d", n)
+	}
+
 	ph := inputs.NewTextInput("ph")
 	ph.SetPlaceholder(long)
-	ph.Layout(render.Rect{X: 0, Y: 0, W: 60, H: 28})
+	ph.Layout(render.Rect{X: 0, Y: 0, W: 120, H: 28})
 	if n := countRule(CheckTextTruncation(ph, "test"), conformance.RuleTextTruncation); n != 1 {
 		t.Errorf("an overflowing placeholder must flag, got %d", n)
 	}
@@ -66,44 +83,47 @@ func TestTruncationIgnoresInputValue(t *testing.T) {
 
 // TestContrastUsesRunFill pins that the contrast check judges a run against
 // the run's own opaque fill when it names one, not the surface threaded behind
-// it. A dark-filled button with near-white text sits on a white card: against
-// its own fill the contrast is high, against the card it would be ~1:1, so the
-// button not flagging is the proof the run's fill won. A second button with
-// near-identical grey text on a grey fill flags against its own fill.
+// it. A Filled Button whose text colour is set to its own fill paints text on
+// that fill at 1:1 — below the WCAG AA minimum — so it flags. A default Filled
+// Button keeps the variant's on-colour text on the variant fill, which clears
+// 4.5:1 and gives no finding.
 func TestContrastUsesRunFill(t *testing.T) {
 	withLightTheme(t)
 
-	card := inputs.NewContainer("card")
-	card.Fill = opaque(0xff, 0xff, 0xff)
-
-	good := inputs.NewButton("good", "Save")
-	good.Fill = theme.LiteralColor(color.RGBA{R: 0x1a, G: 0x1a, B: 0x2e, A: 0xff})
-	good.TextColor = theme.LiteralColor(color.RGBA{R: 0xf5, G: 0xf5, B: 0xf5, A: 0xff})
-	good.Layout(render.Rect{X: 0, Y: 0, W: 120, H: 40})
-	card.AddChild(good)
-
-	poor := inputs.NewButton("poor", "Save")
-	poor.Fill = theme.LiteralColor(color.RGBA{R: 0x7a, G: 0x7a, B: 0x7a, A: 0xff})
-	poor.TextColor = theme.LiteralColor(color.RGBA{R: 0x7c, G: 0x7c, B: 0x7c, A: 0xff})
-	poor.Layout(render.Rect{X: 0, Y: 0, W: 120, H: 40})
-	card.AddChild(poor)
-
-	fs := CheckTextContrast(card, "test")
-	if n := countRule(fs, conformance.RuleTextContrast); n != 1 {
-		t.Fatalf("want exactly 1 finding (the poor-contrast button), got %d: %v", n, fs)
+	bad := inputs.NewButton("bad", "Save")
+	bad.SetVariant(theme.ButtonFilled)
+	bad.Layout(render.Rect{X: 0, Y: 0, W: 120, H: 40})
+	runs := bad.PaintedText()
+	if len(runs) != 1 || runs[0].Fill.A != 0xff {
+		t.Fatalf("the filled button must paint one run on an opaque fill, got %+v", runs)
 	}
-	if !strings.Contains(fs[0].Message, "poor") {
-		t.Errorf("the finding must name the poor-contrast button, got %q", fs[0].Message)
+	bad.TextColor = theme.LiteralColor(runs[0].Fill)
+
+	ok := inputs.NewButton("ok", "Save")
+	ok.SetVariant(theme.ButtonFilled)
+	ok.Layout(render.Rect{X: 0, Y: 0, W: 120, H: 40})
+
+	cont := inputs.NewContainer("cont")
+	cont.AddChild(bad)
+	cont.AddChild(ok)
+
+	fs := CheckTextContrast(cont, "test")
+	if n := countRule(fs, conformance.RuleTextContrast); n != 1 {
+		t.Fatalf("want exactly 1 finding (the button whose text colour equals its fill), got %d: %v", n, fs)
+	}
+	if !strings.Contains(fs[0].Message, "bad") {
+		t.Errorf("the finding must name the low-contrast button, got %q", fs[0].Message)
 	}
 }
 
 // TestUndrawableJudgesChipRuns pins that the undrawable-text check reaches a
 // widget beyond the old Label/Button/Avatar/Tree cases: a Chip paints its own
-// text run, and a rune the UI font cannot draw in it flags under the chip kind.
+// text run, and U+2713 — a rune the UI font cannot draw — in it flags under
+// the chip kind.
 func TestUndrawableJudgesChipRuns(t *testing.T) {
 	withLightTheme(t)
 
-	chip := inputs.NewChip("chip", "✉ hi")
+	chip := inputs.NewChip("chip", "\u2713 hi")
 	chip.Layout(render.Rect{X: 0, Y: 0, W: 80, H: 32})
 
 	fs := CheckUndrawableText(chip, "test")
@@ -113,32 +133,32 @@ func TestUndrawableJudgesChipRuns(t *testing.T) {
 	if !strings.Contains(fs[0].Message, "chip") {
 		t.Errorf("the finding must name the chip kind, got %q", fs[0].Message)
 	}
-	if !strings.Contains(fs[0].Message, "✉") || !strings.Contains(fs[0].Message, "U+") {
+	if !strings.Contains(fs[0].Message, "\u2713") || !strings.Contains(fs[0].Message, "U+") {
 		t.Errorf("the finding must name the missing rune, got %q", fs[0].Message)
 	}
 }
 
 // TestTreeHeaderTitleTruncation pins that a Tree's header column titles — runs
 // the Tree paints itself while the header shows — are judged by the
-// truncation check: a title wider than its column, with no room to wrap, flags
-// under the tree kind. Row padding is tightened so the header strip stands
-// shorter than two title lines, putting an overflowing title in clip territory.
+// truncation check: a "Status" column pinned at 40px, with the tree laid out
+// 40px wide, gives the title a 40px box while the header face needs 47px, and
+// the strip is too short to wrap, so it flags under the tree kind. Glimmer
+// floors a pinned column at its header's own minimum (68px for "Status"), so
+// the 40px clip comes from the tree's bounds; RowPadV keeps the header strip
+// shorter than two title lines, putting the overflow in clip territory.
 func TestTreeHeaderTitleTruncation(t *testing.T) {
 	withLightTheme(t)
 
 	tr := inputs.NewTree("tree")
 	tr.RowPadV = 2
-	tr.SetColumns([]inputs.TreeColumn{{Title: "A column title far too wide to fit here"}})
-	tr.HideRoot = true
-	tr.SuppressHierarchy = true
-	tr.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{{Label: "row"}}})
-	tr.Layout(render.Rect{X: 0, Y: 0, W: 100, H: 160})
+	tr.SetColumns([]inputs.TreeColumn{{Title: "Status", Sizing: inputs.ColumnFixed, Width: 40}})
+	tr.Layout(render.Rect{X: 0, Y: 0, W: 40, H: 160})
 
 	fs := CheckTextTruncation(tr, "test")
 	if n := countRule(fs, conformance.RuleTextTruncation); n != 1 {
 		t.Fatalf("want exactly 1 truncation finding for the tree header title, got %d: %v", n, fs)
 	}
-	if !strings.Contains(fs[0].Message, "A column title far too wide") {
+	if !strings.Contains(fs[0].Message, "Status") {
 		t.Errorf("the finding must name the clipped column title, got %q", fs[0].Message)
 	}
 }
