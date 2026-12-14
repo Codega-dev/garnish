@@ -115,19 +115,22 @@ type MainPage struct {
 	// voiceUndoUnsub tears down the canvas watch that retires the Undo
 	// toast once the document moves; nil while no Undo toast is up.
 	voiceUndoUnsub func()
-	// voiceHistory is the history popover, built on the entry's first
-	// click; voiceHistoryOpen tracks Show against the popover's own
+	// voiceHistory is the history popover last shown (one of
+	// voiceEmptyPopover and voicePanelPopover, built on the entry's first
+	// click); voiceHistoryOpen tracks Show against the popover's own
 	// dismiss path.
 	voiceHistory     *inputs.Popover
 	voiceHistoryOpen bool
 	// voiceHistoryPanel is the popover's session content: the project's
 	// voice-session chat panel, built on the entry's first click.
 	voiceHistoryPanel *cards.TicketChatPanel
-	// voiceHistoryContent is the popover's content container: it swaps
-	// between voiceEmptyLabel and voiceHistoryPanel. voiceEmptyLabel is
-	// the empty-state caption, built with the container.
-	voiceHistoryContent *inputs.Container
-	voiceEmptyLabel     *inputs.Label
+	// voiceEmptyPopover and voicePanelPopover are the two history
+	// popovers, one per content: the empty-state caption (voiceEmptyLabel)
+	// and the session's chat panel. voiceHistory points at whichever is
+	// shown.
+	voiceEmptyPopover *inputs.Popover
+	voicePanelPopover *inputs.Popover
+	voiceEmptyLabel   *inputs.Label
 	// voiceSessionProbe substitutes the voice-session id read in tests;
 	// nil reads the session state.
 	voiceSessionProbe func() string

@@ -293,9 +293,9 @@ func (s *MainPage) toggleVoiceHistory() {
 }
 
 // openVoiceHistory shows the history popover beside the entry: the
-// empty state while the project has no voice session, otherwise the
-// session's chat panel. Opening an already-open popover changes nothing —
-// the close half belongs to the toggle.
+// empty-state popover while the project has no voice session, otherwise
+// the popover holding the session's chat panel. Opening an already-open
+// popover changes nothing — the close half belongs to the toggle.
 func (s *MainPage) openVoiceHistory() {
 	btn := s.voiceEntryButton()
 	if btn == nil {
@@ -305,58 +305,56 @@ func (s *MainPage) openVoiceHistory() {
 		return
 	}
 	s.ensureVoiceHistory(btn)
-	if s.voiceSessionID() == "" {
-		s.setVoiceHistoryContent(s.voiceEmptyLabel)
-	} else {
+	next := s.voiceEmptyPopover
+	if s.voiceSessionID() != "" {
 		s.refreshVoiceHistory()
-		s.setVoiceHistoryContent(s.voiceHistoryPanel)
+		next = s.voicePanelPopover
 	}
+	// A popover of the other kind still showing goes first, so only one
+	// history paper is ever up.
+	if s.voiceHistory != nil && s.voiceHistory != next {
+		s.voiceHistory.Dismiss()
+	}
+	s.voiceHistory = next
 	s.voiceHistoryOpen = true
 	s.voiceHistory.Show()
 	s.voiceHistory.Layout(render.Rect{})
 }
 
-// ensureVoiceHistory builds the popover once: its content is a container
-// that swaps between the empty-state caption and the session's chat panel
-// — a self-contained card, so the paper composes nothing by hand — opened
-// beside the entry (the rail's submenu placement). The container and the
-// panel take the popover's fixed size.
+// ensureVoiceHistory builds the two history popovers once, one per
+// content — the empty-state caption and the session's chat panel, a
+// self-contained card — so the paper composes nothing by hand and
+// nothing swaps children at runtime. Both open beside the entry (the
+// rail's submenu placement) at the history's fixed size.
 func (s *MainPage) ensureVoiceHistory(anchor core.Widget) {
-	if s.voiceHistory != nil {
+	if s.voiceEmptyPopover != nil && s.voicePanelPopover != nil {
 		return
 	}
 	tk := theme.Active().Tokens
-	if s.voiceHistoryContent == nil {
-		s.voiceHistoryContent = inputs.NewContainer("voice-history-content")
-		s.voiceHistoryContent.SetFixedSize(tk.Space(voiceHistoryWidth), tk.Space(voiceHistoryHeight))
+	w, h := tk.Space(voiceHistoryWidth), tk.Space(voiceHistoryHeight)
+	if s.voiceEmptyLabel == nil {
 		s.voiceEmptyLabel = inputs.NewLabel("voice-empty-history", voiceEmptyHistory)
+		s.voiceEmptyLabel.SetFixedSize(w, h)
 	}
 	if s.voiceHistoryPanel == nil {
 		s.voiceHistoryPanel = cards.NewTicketChatPanel("voice-history-panel")
-		s.voiceHistoryPanel.SetFixedSize(tk.Space(voiceHistoryWidth), tk.Space(voiceHistoryHeight))
+		s.voiceHistoryPanel.SetFixedSize(w, h)
 	}
-	pop := inputs.NewPopover("voice-history", anchor, s.voiceHistoryContent)
-	pop.Placement = inputs.PopoverEnd
-	pop.Fixed = true
-	pop.SetOnDismiss(func() { s.voiceHistoryOpen = false })
-	s.voiceHistory = pop
+	s.voiceEmptyPopover = s.newVoiceHistoryPopover("voice-history-empty", anchor, s.voiceEmptyLabel)
+	s.voicePanelPopover = s.newVoiceHistoryPopover("voice-history", anchor, s.voiceHistoryPanel)
 }
 
-// setVoiceHistoryContent swaps the popover's content child between the
-// empty state and the session's chat. A no-op when the child is already
-// in place, so repeated opens do not churn the tree.
-func (s *MainPage) setVoiceHistoryContent(child core.Widget) {
-	if s.voiceHistoryContent == nil || child == nil {
-		return
-	}
-	kids := s.voiceHistoryContent.Children()
-	if len(kids) == 1 && kids[0] == child {
-		return
-	}
-	for _, k := range kids {
-		s.voiceHistoryContent.RemoveChild(k)
-	}
-	s.voiceHistoryContent.AddChild(child)
+// newVoiceHistoryPopover builds one history popover around content:
+// beside the anchor, pinned to the content's fixed size, its dismissal
+// clearing the open state.
+func (s *MainPage) newVoiceHistoryPopover(id string, anchor, content core.Widget) *inputs.Popover {
+	pop := inputs.NewPopover(id, anchor, content)
+	pop.Placement = inputs.PopoverEnd
+	pop.Fixed = true
+	tk := theme.Active().Tokens
+	pop.SetFixedSize(tk.Space(voiceHistoryWidth), tk.Space(voiceHistoryHeight))
+	pop.SetOnDismiss(func() { s.voiceHistoryOpen = false })
+	return pop
 }
 
 // refreshVoiceHistory binds the popover's panel to the project's voice
