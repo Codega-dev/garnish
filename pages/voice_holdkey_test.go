@@ -68,7 +68,6 @@ func holdVoice(t *testing.T, s *MainPage, press, release func(bool)) {
 // with a modifier does nothing at all.
 func TestHoldKeyDrivesController(t *testing.T) {
 	fake := &fakePresenceCheck{}
-	fake.present.Store(true)
 	installFakePresence(t, fake)
 	omni := newFakeOmni(t, "")
 	signedInSettings(t, omni)
@@ -89,6 +88,10 @@ func TestHoldKeyDrivesController(t *testing.T) {
 		Surface:    func() voicecmd.Surface { return surf },
 		Supported:  func() bool { return true },
 	}
+	// Presence is gained once the seams are in place: the watcher delivers
+	// only on change, and a boot probe can record the value before the
+	// seams exist — then no delivery ever reaches the shell.
+	fake.present.Store(true)
 	applyPresence(s)
 	if s.voiceCtrl == nil {
 		t.Fatal("no controller built although mci is present and capture is supported")
@@ -96,7 +99,7 @@ func TestHoldKeyDrivesController(t *testing.T) {
 	press, release := holdKeyStages(t, s)
 
 	holdVoice(t, s, press, release)
-	pumpUntil(t, s, func() bool { return statusText(t, s) == "Sent to the chat." })
+	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Sent to the chat." })
 
 	if tools, prompts := ask.counts(); tools != 1 || prompts != 1 {
 		t.Errorf("ask called %d times with %d prompts, want 1 and 1", tools, prompts)
@@ -118,8 +121,8 @@ func TestHoldKeyDrivesController(t *testing.T) {
 	if starts := rec.starts.Load(); starts != 1 {
 		t.Errorf("a repeat key-down started a recording (recorder starts = %d, want 1)", starts)
 	}
-	if statusText(t, s) == voiceListeningStatus {
-		t.Error("a repeat key-down put the status line in listening state")
+	if voiceEntryLit(t, s) {
+		t.Error("a repeat key-down put the rail entry in listening state")
 	}
 
 	// F8 with a modifier does nothing: not a recording, not a hold.
@@ -139,7 +142,6 @@ func TestHoldKeyDrivesController(t *testing.T) {
 // error, and the hold key works wherever focus is.
 func TestHoldKeyWithoutSystemHotkey(t *testing.T) {
 	fake := &fakePresenceCheck{}
-	fake.present.Store(true)
 	installFakePresence(t, fake)
 	omni := newFakeOmni(t, "")
 	signedInSettings(t, omni)
@@ -158,6 +160,9 @@ func TestHoldKeyWithoutSystemHotkey(t *testing.T) {
 		Surface:    func() voicecmd.Surface { return &fakeSurface{} },
 		Supported:  func() bool { return true },
 	}
+	// Presence is gained once the seams are in place — see
+	// TestHoldKeyDrivesController for why the flip cannot happen at boot.
+	fake.present.Store(true)
 	applyPresence(s)
 
 	if s.hotkey != nil {
@@ -169,13 +174,13 @@ func TestHoldKeyWithoutSystemHotkey(t *testing.T) {
 
 	press, release := holdKeyStages(t, s)
 
-	// With no system hotkey, the listening text names the key the person
-	// actually releases.
+	// With no system hotkey the hold still lights the entry: the key the
+	// person releases is the in-app F8.
 	press(false)
-	pumpUntil(t, s, func() bool { return statusText(t, s) == voiceHoldKeyStatus })
+	pumpUntil(t, s, func() bool { return voiceEntryLit(t, s) })
 	time.Sleep(350 * time.Millisecond)
 	release(false)
-	pumpUntil(t, s, func() bool { return statusText(t, s) == "Sent to the chat." })
+	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Sent to the chat." })
 
 	if starts := rec.starts.Load(); starts != 1 {
 		t.Errorf("recorder started %d times, want 1", starts)
