@@ -20,7 +20,11 @@ up `%T` in `WidgetRegistry`) it logs each `ConfigFields` name absent from the wi
 `AllFields()`, and logs `BaseWidgetSchema.ConfigFields` against the catalog's bare `BaseWidget`
 entry plus `catalog.CommonFields()`. `AllFields()` is Fields + Features + Style; it does **not**
 include `ChildKinds[].Specs`, so a field declared only in a child kind (Tree's `TreeCell`) still
-shows as a gap. Snapshot: 2026-12-14, glimmer `../glimmer` at this plan's base.
+shows as a gap. Snapshot: 2026-12-14, glimmer `../glimmer` on the Plan 1009 branch with 1009.2
+landed (the tree that has `catalog/catalogscan` and `catalog_setform_conformance_test.go`);
+re-run against it, the log is unchanged — 491 rows across 69 widgets, every row as tabled below —
+and every package a catalog-it row names (charts, datetime, dialogs, files, graphs, inputs)
+exists in that tree.
 
 ## Summary of the log
 
