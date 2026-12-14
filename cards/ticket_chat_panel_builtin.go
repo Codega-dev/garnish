@@ -508,6 +508,36 @@ func (p *TicketChatPanel) OpenBuiltinSession(id string) {
 	p.loadBuiltinSession(loop)
 }
 
+// OpenHarnessSession shows the mci chat session ticketID in this panel: it selects the harness backend
+// without starting a new session and binds the session's thread. It does nothing while the harness is not
+// offered or a profile with a tier is in force. Must run on the UI goroutine.
+func (p *TicketChatPanel) OpenHarnessSession(ticketID string) {
+	ticketID = strings.TrimSpace(ticketID)
+	if ticketID == "" {
+		return
+	}
+	if p.effectiveProfile().Tier != "" || !p.harnessOffered() {
+		return
+	}
+	p.backendSel = backendHarness
+	p.teardown()
+	// teardown leaves the previous thread's id in place; rewireForBackend
+	// reads it to protect thread mode, so a rebind clears it first — the
+	// bind below sets the new one.
+	p.ticketID = ""
+	p.chat.Clear()
+	p.chat.SetSource(nil)
+	p.clearTickets()
+	p.rewireForBackend()
+	p.bindSession(ticketID)
+}
+
+// SetPresenceOverride substitutes the harness-offered answer: nil (the
+// default) probes presence as usual, true reports the harness offered,
+// false reports it not. Pages-package tests use it to drive
+// OpenHarnessSession; cards tests set presenceOverride directly.
+func (p *TicketChatPanel) SetPresenceOverride(v *bool) { p.presenceOverride = v }
+
 // loadBuiltinSession renders the loop's stored transcript into the panel,
 // then fills the ticket strip from the rows' filed ids. The load runs off
 // the UI goroutine; rendering posts back. A failure is one transcript
