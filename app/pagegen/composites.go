@@ -539,11 +539,15 @@ func (p *pageBuilder) treeComposite(b Block, where, variant, hint string) []mode
 	columns := make([]any, 0, len(fields))
 	bind := Bindable{NodeID: node.ID, Scope: BindRows, Entity: entity.Name}
 	for _, f := range fields {
-		columns = append(columns, map[string]any{
+		col := map[string]any{
 			"Title":     humanize(f.Name),
 			"Resizable": true,
 			"Sortable":  true,
-		})
+		}
+		if numericBase(MapSQLType(f.SQLType).Base) {
+			col["ValueKind"] = "number"
+		}
+		columns = append(columns, col)
 		bind.Fields = append(bind.Fields, f.Name)
 	}
 	node.Props["Columns"] = columns

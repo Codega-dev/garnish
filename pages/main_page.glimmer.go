@@ -105,9 +105,18 @@ func (mainPage *MainPage) Build() {
 	main_rail.AddTab("Data", data_browser)
 	main_rail.SetTabIconByName(16, "dashboard")
 	main_rail.AddSpacer()
+	main_rail.AddActionTab("Voice", nil)
+	main_rail.SetTabIconByName(18, "mic")
 	main_rail.AddMenuAction("", nil)
-	main_rail.SetTabIconByName(18, "menu")
+	main_rail.SetTabIconByName(19, "menu")
 	mainPage.AddChild(main_rail)
 	main_status := inputs.NewLabel("main-status", "")
 	mainPage.AddChild(main_status)
+	voice_toasts := inputs.NewNotificationList("voice-toasts")
+	catalog.ApplyVariant(voice_toasts, "NotificationList", "Toasts")
+	voice_toasts.MaxVisible = 1
+	mainPage.AddChild(voice_toasts)
+
+	// Wires
+	voice_toasts.SubscribeActionTapped(func(v inputs.RowActivated) { mainPage.voiceToastTapped(v) })
 }

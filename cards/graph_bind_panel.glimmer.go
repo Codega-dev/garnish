@@ -1,8 +1,9 @@
 package cards
 
 import (
-	"strconv"
-
+	"example.com/garnish/app/databinding"
+	"example.com/garnish/app/models"
+	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -15,7 +16,7 @@ import (
 // rewrites this method in place — anything else in the file (the struct
 // definition, helpers, comments, imports you've added) is preserved.
 func (graphBindPanel *GraphBindPanel) Build() {
-	graphBindPanel.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	graphBindPanel.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	BindPrompt := inputs.NewLabel("BindPrompt", "What becomes nodes, and what connects them?")
 	BindPrompt.Typography = theme.UITextStyleTitle
 	graphBindPanel.AddChild(BindPrompt)
@@ -95,62 +96,72 @@ func (graphBindPanel *GraphBindPanel) Build() {
 	graphBindPanel.AddChild(EdgesHint)
 	EdgeClausesHost := inputs.NewContainer("EdgeClausesHost")
 	EdgeClausesHost.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	EdgeClauseRow := inputs.NewContainer("EdgeClauseRow")
+	EdgeClauseRow.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	EdgeClauseField := inputs.NewComboBox("EdgeClauseField", []string{})
+	EdgeClauseRow.AddChild(EdgeClauseField)
+	EdgeClauseValue := inputs.NewTextInput("EdgeClauseValue")
+	EdgeClauseRow.AddChild(EdgeClauseValue)
+	EdgeClauseRemove := inputs.NewButton("EdgeClauseRemove", "")
+	catalog.ApplyVariant(EdgeClauseRemove, "Button", "Close")
+	EdgeClauseRemove.SetIconName("close")
+	EdgeClauseRemove.SetTooltip("Remove")
+	EdgeClauseRow.AddChild(EdgeClauseRemove)
+	EdgeClausesHost.AddChild(EdgeClauseRow)
 	graphBindPanel.AddChild(EdgeClausesHost)
 	EdgeAddCond := inputs.NewButton("EdgeAddCond", "Add condition")
 	catalog.ApplyVariant(EdgeAddCond, "Button", "Text")
 	graphBindPanel.AddChild(EdgeAddCond)
+
+	// Data
+	graphBindPanel.bindData()
 }
 
-// Row template (stamped, one instance per authored edge clause).
-//
-// Build declares the stamped host (EdgeClausesHost); the per-clause
-// template below stamps into it through Container.SetSource over
-// data.StringsRows. The template lives here, declared once beside the
-// tree — it cannot live in Build itself: one instance stamps per clause
-// and ids derive from the per-instance shell (computed ids), which Build
-// has no row argument to name. The plain .go keeps only behaviour.
+// Data bindings: one row per authored edge clause. The row template is the
+// first child of EdgeClausesHost, declared in Build.
+var GraphBindPanelEdgeClausesDataset = models.Dataset{
+	Name:       "edgeClauses",
+	Target:     "EdgeClausesHost",
+	SourceFunc: &models.FuncSource{Recv: "GraphBindPanel", Name: "EdgeClausesSource"},
+	ItemBindings: []models.RecordFieldBinding{
+		{Target: "EdgeClauseField", Column: "fields", Field: "Options"},
+		{Target: "EdgeClauseField", Column: "field", Field: "Value"},
+		{Target: "EdgeClauseValue", Column: "value", Field: "Text"},
+	},
+	ItemWires: []models.ItemWire{
+		{Sender: "EdgeClauseField", Signal: "Changed", Method: "pickEdgeClauseField", PassKey: true, PassPayload: true},
+		{Sender: "EdgeClauseValue", Signal: "Changed", Method: "setEdgeClauseValue", PassKey: true, PassPayload: true},
+		{Sender: "EdgeClauseRemove", Signal: "Clicked", Method: "removeEdgeClause", PassKey: true},
+	},
+}
 
-// edgeClauseItem is the edge-clauses-host item template: one stamped row
-// shell per authored clause field, bound once from the row's label (the
-// field name). Reseeds rebuild wholesale, so the updater runs once per
-// instance around the current filter snapshot.
-func (p *GraphBindPanel) edgeClauseItem() (core.Widget, func(data.Row)) {
-	p.clauseSeq++
-	row := inputs.NewContainer("edge-clause-row-" + strconv.Itoa(p.clauseSeq))
-	row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	done := false
-	update := func(r data.Row) {
-		if done {
-			return
+// bindData wires this page's datasets to their widgets — generated from
+// the Configure data wizard; re-generated on every save.
+func (graphBindPanel *GraphBindPanel) bindData() {
+	EdgeClausesHost, _ := core.FindByID(graphBindPanel, "EdgeClausesHost").(*inputs.Container)
+
+	// EdgeClausesHost ← GraphBindPanelEdgeClausesDataset
+	EdgeClausesHost.SetSource(graphBindPanel.EdgeClausesSource(), func() (core.Widget, func(data.Row)) {
+		EdgeClauseRow := inputs.NewContainer("EdgeClauseRow")
+		EdgeClauseRow.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+		EdgeClauseField := inputs.NewComboBox("EdgeClauseField", []string{})
+		EdgeClauseRow.AddChild(EdgeClauseField)
+		EdgeClauseValue := inputs.NewTextInput("EdgeClauseValue")
+		EdgeClauseRow.AddChild(EdgeClauseValue)
+		EdgeClauseRemove := inputs.NewButton("EdgeClauseRemove", "")
+		catalog.ApplyVariant(EdgeClauseRemove, "Button", "Close")
+		EdgeClauseRemove.SetIconName("close")
+		EdgeClauseRemove.SetTooltip("Remove")
+		EdgeClauseRow.AddChild(EdgeClauseRemove)
+		var rowData data.Row
+		EdgeClauseField.SubscribeChanged(func(v0 inputs.ComboChangeEvent) { graphBindPanel.pickEdgeClauseField(string(rowData.Key), v0) })
+		EdgeClauseValue.SubscribeChanged(func(v0 string) { graphBindPanel.setEdgeClauseValue(string(rowData.Key), v0) })
+		EdgeClauseRemove.SubscribeClicked(func() { graphBindPanel.removeEdgeClause(string(rowData.Key)) })
+		innerUpdate := func(r data.Row) {
+			databinding.SetWidgetField(EdgeClauseField, "ComboBox", "Options", databinding.AsStrings(gqlsource.RecordValue(r.Record, "fields")))
+			databinding.SetWidgetField(EdgeClauseField, "ComboBox", "Value", databinding.AsString(gqlsource.RecordValue(r.Record, "field")))
+			databinding.SetWidgetField(EdgeClauseValue, "TextInput", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "value")))
 		}
-		done = true
-		p.buildEdgeClauseRow(row, r.Label)
-	}
-	return row, update
-}
-
-// buildEdgeClauseRow fills one stamped clause row: the field picker, the
-// pinned value editor, and the remove button. Per-clause variability
-// (which field, which value) rides the arguments.
-func (p *GraphBindPanel) buildEdgeClauseRow(row *inputs.Container, field string) {
-	fields := p.edgeFields()
-	var source string
-	if edge := graphEdge(p.dataset()); edge != nil {
-		source = edge.Filter[field].Source
-	}
-	pick := inputs.NewComboBox(row.ID()+"-field", fields)
-	pick.Selected = indexOf(fields, field)
-	f := field
-	pick.SubscribeChanged(func(ev inputs.ComboChangeEvent) { p.moveEdgeClause(f, ev.Value) })
-	row.AddChild(pick)
-	val := inputs.NewTextInput(row.ID() + "-value")
-	val.SetText(source)
-	val.SubscribeChanged(func(text string) { p.setEdgeClauseValue(f, text) })
-	row.AddChild(val)
-	rm := inputs.NewButton(row.ID()+"-remove", "")
-	catalog.ApplyVariant(rm, "Button", "Close")
-	rm.SetStartIcon(theme.IconClose)
-	rm.Tooltip = "Remove"
-	rm.SubscribeClicked(func() { p.removeEdgeClause(f) })
-	row.AddChild(rm)
+		return EdgeClauseRow, func(r data.Row) { rowData = r; innerUpdate(r) }
+	})
 }

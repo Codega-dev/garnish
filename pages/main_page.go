@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"path/filepath"
+	"strings"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/catalog"
@@ -81,7 +83,7 @@ type MainPage struct {
 	// F8 hold key drive; nil while mci is absent or capture is
 	// unsupported.
 	voiceCtrl *voicecmd.Controller
-	// voiceUnsub removes voiceCtrl's status-line subscriber.
+	// voiceUnsub removes voiceCtrl's event subscriber.
 	voiceUnsub func()
 	// voiceHeld records an F8 hold in flight: the key-down that started a
 	// recording, ended by its key-up. The handlers sit on the shell root
@@ -99,6 +101,41 @@ type MainPage struct {
 	// voiceSeams substitutes the controller's collaborators in tests; nil
 	// fields mean the real ones (see newVoiceController).
 	voiceSeams voiceCmdSeams
+	// voiceEntryIdx is the rail index of the Voice action entry, resolved
+	// at boot by button id; -1 while the layout holds no such entry.
+	voiceEntryIdx int
+	// voiceToasts is the shell's toast list the voice captions post to;
+	// nil while the layout holds no such list.
+	voiceToasts *inputs.NotificationList
+	// voiceToastKey is the posted item currently showing, "" when the list
+	// holds no voice toast.
+	voiceToastKey string
+	// voiceToastAction is the showing toast's action label ("Undo",
+	// "Open"), "" when it carries none. The row's own label carries the
+	// notice's title, so the tap dispatches on this.
+	voiceToastAction string
+	// voiceUndoUnsub tears down the canvas watch that retires the Undo
+	// toast once the document moves; nil while no Undo toast is up.
+	voiceUndoUnsub func()
+	// voiceHistory is the history popover last shown (one of
+	// voiceEmptyPopover and voicePanelPopover, built on the entry's first
+	// click); voiceHistoryOpen tracks Show against the popover's own
+	// dismiss path.
+	voiceHistory     *inputs.Popover
+	voiceHistoryOpen bool
+	// voiceHistoryPanel is the popover's session content: the project's
+	// voice-session chat panel, built on the entry's first click.
+	voiceHistoryPanel *cards.TicketChatPanel
+	// voiceEmptyPopover and voicePanelPopover are the two history
+	// popovers, one per content: the empty-state caption (voiceEmptyLabel)
+	// and the session's chat panel. voiceHistory points at whichever is
+	// shown.
+	voiceEmptyPopover *inputs.Popover
+	voicePanelPopover *inputs.Popover
+	voiceEmptyLabel   *inputs.Label
+	// voiceSessionProbe substitutes the voice-session id read in tests;
+	// nil reads the session state.
+	voiceSessionProbe func() string
 	// env groups the app-level services built once here and threaded into
 	// pages at Wire time: commands, shell status line, shell alert strip,
 	// ambient ticket selection, and fonts. One struct so the next service
@@ -304,12 +341,7 @@ func newMainPage(startupProject string) *MainPage {
 	// container, so it is found by id and the rail page holding it is the
 	// one raised.
 	if tp, _ := core.FindByID(s, "tickets").(*Tickets); tp != nil {
-		openInTickets := func(id, kind string) {
-			ShellSelectWhere(s.shell, func(w core.Widget) bool {
-				return core.FindByID(w, "tickets") == core.Widget(tp)
-			})
-			tp.openTicket(id, kind)
-		}
+		openInTickets := func(id, kind string) { s.openInTickets(id, kind, "") }
 		var wireChats func(w core.Widget)
 		wireChats = func(w core.Widget) {
 			if w == nil {
@@ -342,14 +374,16 @@ func newMainPage(startupProject string) *MainPage {
 	// by id and the rail page holding it is the one raised.
 	if tp, _ := core.FindByID(s, "tickets").(*Tickets); tp != nil {
 		if board, _ := core.FindByID(s, "board").(*Board); board != nil {
-			board.OnOpen = func(id, kind string) {
-				ShellSelectWhere(s.shell, func(w core.Widget) bool {
-					return core.FindByID(w, "tickets") == core.Widget(tp)
-				})
-				tp.openTicket(id, kind)
-			}
+			board.OnOpen = func(id, kind string) { s.openInTickets(id, kind, "") }
 		}
 	}
+	// One router over the shell answers app URLs ("#/…"): a notification's
+	// button and a document's app link both call nav.Open, which needs an
+	// installed router. Restore is not called: the session restore below
+	// already puts the person back where they were.
+	router := nav.New(s.shell)
+	nav.SetDefault(router)
+	router.HandleRoute("tickets", s.ticketsRoute)
 	s.bindThemeUndoRedo()
 
 	// The shell's trailing action carries the project menu. The shell owns
@@ -359,6 +393,10 @@ func newMainPage(startupProject string) *MainPage {
 
 	s.wireSessionRestore(s.shell, designer, setStatus)
 	s.wireAuthGate()
+	// The rail's Voice entry, its caption toasts and the history popover
+	// wire before presence: the first applyPresence delivery is what shows
+	// or hides the entry with the controller's lifetime.
+	s.wireVoiceControl()
 	s.wirePresence()
 	s.RefreshWindowTitle()
 	s.wireBuildReport()
@@ -433,20 +471,38 @@ func (s *MainPage) setStatus(msg string) {
 	lbl.SetText(msg)
 }
 
-// OpenURL opens an app URL: a ticket-comment deep link (a mention
-// notification's action_url) raises the Tickets page on that ticket and
-// targets the comment; anything else goes to the shell's router.
-func (s *MainPage) OpenURL(url string) error {
-	if ticketID, commentID, ok := ParseTicketCommentLink(url); ok {
-		tp := shellPageOf[*Tickets](s.shell)
-		if tp == nil {
-			return errors.New("no Tickets page")
-		}
-		ShellSelectWhere(s.shell, func(w core.Widget) bool { return w == core.Widget(tp) })
-		tp.openTicketComment(ticketID, commentID)
+// openInTickets raises the rail page holding the Tickets page and opens
+// ticket id there (kind as openTicket takes it); a non-empty commentID also
+// targets that comment in the ticket's thread. The chat drawers, the Board
+// and the tickets route all open a ticket through here. It reports an error
+// when the shell holds no Tickets page.
+func (s *MainPage) openInTickets(id, kind, commentID string) error {
+	tp, _ := core.FindByID(s, "tickets").(*Tickets)
+	if tp == nil {
+		return errors.New("no Tickets page")
+	}
+	ShellSelectWhere(s.shell, func(w core.Widget) bool {
+		return core.FindByID(w, "tickets") == core.Widget(tp)
+	})
+	if commentID != "" {
+		tp.openTicketComment(id, commentID)
 		return nil
 	}
-	return nav.New(s.shell).Go(url)
+	tp.openTicket(id, kind)
+	return nil
+}
+
+// ticketsRoute answers app URLs under #/tickets: [<id>] opens that ticket,
+// [<id>, "comments", <comment id>] opens it and targets the comment (a
+// mention notification's button URL). Any other shape opens nothing.
+func (s *MainPage) ticketsRoute(rest []string) error {
+	switch {
+	case len(rest) == 1 && rest[0] != "":
+		return s.openInTickets(rest[0], "", "")
+	case len(rest) == 3 && rest[0] != "" && rest[1] == "comments" && rest[2] != "":
+		return s.openInTickets(rest[0], "", rest[2])
+	}
+	return fmt.Errorf("no ticket at %q", "#/tickets/"+strings.Join(rest, "/"))
 }
 
 // wireSessionRestore keeps the developer's place across a restart: it records
@@ -566,6 +622,12 @@ func (s *MainPage) Update() {
 	s.BaseWidget.Update()
 	s.drainVoiceUI()
 	s.drainVoiceReqs()
+	// The history popover retries its session bind while open: the panel's
+	// presence probe lands asynchronously, and a refused bind re-offers
+	// the moment the harness is offered.
+	if s.voiceHistoryOpen {
+		s.refreshVoiceHistory()
+	}
 	// Feed the controller the pointer's window position every frame while a
 	// command may be recording, so a pointing word can be marked against
 	// what the cursor was over as it was spoken.
@@ -576,46 +638,6 @@ func (s *MainPage) Update() {
 	if appsettings.Load().HasDataToken() != s.gateSignedIn {
 		s.refreshAuthGate()
 	}
-}
-
-// voiceListeningStatus is the shell status text shown while the voice
-// hotkey records.
-const voiceListeningStatus = "● listening — release the voice hotkey to send"
-
-// voiceHoldKeyStatus is the same text when no system hotkey is registered —
-// the browser, and every platform without one: the key the person releases
-// is F8, so the text names F8.
-const voiceHoldKeyStatus = "● listening — release F8 to send"
-
-// voiceStatusEvent maps one controller event to the shell status line. The
-// controller publishes through RunOnUI, so this runs on the UI goroutine and
-// may touch widgets directly.
-func (s *MainPage) voiceStatusEvent(ev voicecmd.Event) {
-	switch ev.State {
-	case voicecmd.Listening:
-		if s.hotkey != nil {
-			s.setStatus(voiceListeningStatus)
-		} else {
-			s.setStatus(voiceHoldKeyStatus)
-		}
-		return
-	case voicecmd.Thinking:
-		// The transcript is not known until the recording is transcribed;
-		// until then the listening text stays.
-		if ev.Heard != "" {
-			s.setStatus("Heard: " + ev.Heard)
-		}
-		return
-	}
-	if ev.Err != nil {
-		s.setStatus("Voice: " + ev.Err.Error())
-		return
-	}
-	said := ev.Said
-	if ev.Kind == "edits" && said != "" {
-		said += " — Ctrl+Z undoes it"
-	}
-	s.setStatus(said)
 }
 
 // runVoiceUI runs fn on the UI goroutine and returns once it has run — the
@@ -1024,7 +1046,8 @@ func (s *MainPage) updateDevTabs(present bool) {
 // updateVoiceHotkey brings the voice-command surface up and down with
 // mci's presence. While mci is present and the platform can capture a
 // microphone, one voicecmd.Controller exists: the hold records, the
-// release transcribes and speaks the command to the designer. The
+// release transcribes and speaks the command to the designer. The rail's
+// Voice entry lives and dies with that controller. The
 // system-wide hotkey (Win+H, or Ctrl+Win+H when the OS reserves it)
 // registers only where the platform has one; the browser has none and
 // that is not an error — the in-app F8 hold key drives the same
@@ -1040,6 +1063,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 			s.hotkey = nil
 		}
 		s.stopVoiceController()
+		s.setVoiceEntryShown(false)
 		return
 	}
 	if s.voiceCtrl != nil {
@@ -1053,9 +1077,10 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 		return
 	}
 	ctrl := s.newVoiceController()
-	unsub := ctrl.Subscribe(s.voiceStatusEvent)
+	unsub := ctrl.Subscribe(s.voiceEvent)
 	s.voiceCtrl = ctrl
 	s.voiceUnsub = unsub
+	s.setVoiceEntryShown(true)
 	newHK := s.newVoiceHotkey
 	if newHK == nil {
 		newHK = defaultVoiceHotkey
@@ -1066,6 +1091,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 		} else {
 			s.hotkey = hk
 			log.Printf("voice hotkey active: hold %s to speak a command", hk.ActiveCombo())
+			s.setVoiceTooltip(false)
 			return
 		}
 	}

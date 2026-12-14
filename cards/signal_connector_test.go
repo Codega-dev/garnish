@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"example.com/garnish/app/catalog"
@@ -11,6 +12,8 @@ import (
 	"example.com/garnish/app/models/goread"
 	"example.com/garnish/app/projectmethods"
 	"github.com/ricochet2200/glimmer/canvas"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 )
@@ -449,13 +452,41 @@ func TestStringArgSlot_OffersWidgetIDsAsCompletions(t *testing.T) {
 		{Type: "Label", ID: "lbl1"},
 	}
 	sc := NewSignalConnector("c", reg, doc)
-	w := &models.Wire{
-		SenderID: "Tree1", SignalName: "RowClicked",
-		ReceiverID: "page", Method: "mergedCardDocs",
-		Args: []models.Arg{{Value: ""}, {Value: ""}},
+
+	f, ok := sc.slotField("string")
+	if !ok || f.Type != glimcat.FieldString {
+		t.Fatalf("string slot field = %+v, want FieldString", f)
+	}
+	for _, want := range []string{"Tree1", "card1", "lbl1", "page"} {
+		found := false
+		for _, opt := range f.Options {
+			if opt.Value == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("completions %v miss node id %q", f.Options, want)
+		}
 	}
 
-	ed := sc.makeArgInput("row-hr", 0, "string", "RowClicked", "page", "mergedCardDocs", w, "Tree1")
+	// Rendered: a wire holding card1 in its first string slot shows a
+	// free-solo combo seeded with what the wire holds.
+	sc.SetPageHandlers([]catalog.MethodEntry{
+		{Name: "mergedCardDocs", ParamTypes: []string{"string", "string"}},
+	})
+	doc.Wires = []models.Wire{{
+		SenderID: "Tree1", SenderType: "Tree", SignalName: "RowClicked",
+		ReceiverID: "page", Method: "mergedCardDocs",
+		Args: []models.Arg{{Value: "card1"}, {Value: ""}},
+	}}
+	sc.SetSource("Tree1", "Tree")
+	layoutConnector(sc)
+	row := findConnRow(sc, "/a0/v")
+	if row == nil {
+		t.Fatal("no value row for the first string slot")
+	}
+	ed := findCell(sc, "Connections-"+string(row.Key)+"-val")
 	cb, ok := ed.(*inputs.ComboBox)
 	if !ok {
 		t.Fatalf("string slot editor = %T, want *inputs.ComboBox with widget-id completions", ed)
@@ -463,27 +494,30 @@ func TestStringArgSlot_OffersWidgetIDsAsCompletions(t *testing.T) {
 	if cb.ComboVariant() != inputs.ComboFreeSolo {
 		t.Errorf("combo variant = %v, want FreeSolo so off-list strings still commit", cb.ComboVariant())
 	}
-	for _, want := range []string{"Tree1", "card1", "lbl1", "page"} {
-		found := false
-		for _, opt := range cb.Options() {
-			if opt == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("completions %v miss node id %q", cb.Options(), want)
-		}
-	}
-
-	// A stored constant seeds the combo so the row shows what the wire holds.
-	w.Args[0] = models.Arg{Value: "card1"}
-	ed = sc.makeArgInput("row-hr", 0, "string", "RowClicked", "page", "mergedCardDocs", w, "Tree1")
-	if cb, ok := ed.(*inputs.ComboBox); !ok {
-		t.Fatalf("seeded string slot editor = %T, want *inputs.ComboBox", ed)
-	} else if got := cb.Value(); got != "card1" {
+	if got := cb.Value(); got != "card1" {
 		t.Errorf("seeded combo value = %q, want card1", got)
 	}
+}
+
+// findConnRow finds the first row, at any level of the connector's grid
+// source, whose key ends in suffix.
+func findConnRow(sc *SignalConnector, suffix string) *inputs.PropertyRow {
+	var walk func(parent data.Key) *inputs.PropertyRow
+	walk = func(parent data.Key) *inputs.PropertyRow {
+		for _, r := range connRows(sc, parent) {
+			if strings.HasSuffix(string(r.Key), suffix) {
+				r := r
+				return &r
+			}
+			if r.HasKids {
+				if found := walk(r.Key); found != nil {
+					return found
+				}
+			}
+		}
+		return nil
+	}
+	return walk("")
 }
 
 // With no document there are no ids to complete, so the slot keeps its
@@ -491,13 +525,18 @@ func TestStringArgSlot_OffersWidgetIDsAsCompletions(t *testing.T) {
 func TestStringArgSlot_WithoutDocKeepsTextEditor(t *testing.T) {
 	reg := catalog.New()
 	sc := NewSignalConnector("c", reg, nil)
-	w := &models.Wire{
-		SenderID: "Tree1", SignalName: "RowClicked",
-		ReceiverID: "page", Method: "mergedCardDocs",
-		Args: []models.Arg{{Value: "card1"}},
+	f, ok := sc.slotField("string")
+	if !ok || f.Type != glimcat.FieldString || len(f.Options) != 0 {
+		t.Fatalf("doc-less string slot field = %+v, want FieldString with no options", f)
 	}
-	ed := sc.makeArgInput("row-hr", 0, "string", "RowClicked", "page", "mergedCardDocs", w, "Tree1")
-	if _, ok := ed.(*inputs.TextInput); !ok {
+	row := sc.valueRow("h/a0/v", "Slot 1: string", "string", models.Arg{Value: "card1"})
+	g := inputs.NewPropertyGrid("g")
+	g.SetSource(newPropertyFuncSource(func() []inputs.PropertyRow { return []inputs.PropertyRow{row} }, nil))
+	g.Measure(render.Constraints{MaxW: 640, MaxH: 480})
+	g.Layout(render.Rect{W: 640, H: 480})
+	if ed := findCell(g, "g-h/a0/v-val"); ed == nil {
+		t.Fatal("doc-less string slot has no value cell")
+	} else if _, ok := ed.(*inputs.TextInput); !ok {
 		t.Fatalf("doc-less string slot editor = %T, want *inputs.TextInput", ed)
 	}
 }
@@ -622,26 +661,19 @@ func TestConnectorRepro_RowsStayLabelledAfterPick(t *testing.T) {
 	}
 	sc.Refresh()
 
-	var assertLabelled func(n *inputs.TreeNode)
-	assertLabelled = func(n *inputs.TreeNode) {
-		if n.Label == "" && len(n.Cells) == 0 {
-			t.Errorf("blank tree node (no label, no cells)")
-		}
-		for _, ch := range n.Children {
-			assertLabelled(ch)
+	var assertLabelled func(parent data.Key)
+	assertLabelled = func(parent data.Key) {
+		for _, r := range connRows(sc, parent) {
+			if r.Label == "" && r.Note == "" {
+				t.Errorf("blank grid row %q (no label, no note)", r.Key)
+			}
+			if r.HasKids {
+				assertLabelled(r.Key)
+			}
 		}
 	}
-	tree := sc.tree()
-	if tree == nil {
-		t.Fatal("no tree in connector")
-	} else if root := tree.Root(); root == nil {
-		t.Fatal("connector tree has no root")
-	} else {
-		for _, ch := range root.Children {
-			assertLabelled(ch)
-		}
-		if len(root.Children) == 0 {
-			t.Error("connector tree has no signal sections")
-		}
+	assertLabelled("")
+	if len(connRows(sc, "")) == 0 {
+		t.Error("connector grid has no signal sections")
 	}
 }
