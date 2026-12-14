@@ -896,12 +896,12 @@ func (v *Variants) styleFieldRows(owned bool) []inputs.PropertyRow {
 	return rows
 }
 
-// valueColW is the value column width shared by the row cells and the panel's
-// header (variants.glimmer.go).
+// valueColW is the value column width shared by the row cells that pin a value
+// editor (the Inspector, field conditions).
 const valueColW = 130
 
-// The grid action names Build() declares on the Rules and Descendants grids:
-// a parent row lists the ones that apply to it.
+// The grid action names the Rules and Descendants grids declare: a parent row
+// lists the ones that apply to it.
 const (
 	gridActionUp     = "up"
 	gridActionDown   = "down"
