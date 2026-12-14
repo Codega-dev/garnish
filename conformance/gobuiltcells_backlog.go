@@ -30,5 +30,4 @@ var goBuiltCellsBacklog = map[string]int{
 	"cards/variants_conditions.go":    1,
 	"cards/variants_descendants.go":   3,
 	"cards/variants_rules.go":         2,
-	"pages/configure_data.go":         1,
 }

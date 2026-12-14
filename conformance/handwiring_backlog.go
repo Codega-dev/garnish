@@ -88,7 +88,7 @@ var handWiringBacklog = map[string]int{
 	"pages/chat_factory.go":                 1,
 	"pages/command_palette.go":              3,
 	"pages/configure_binding.go":            3,
-	"pages/configure_data.go":               19,
+	"pages/configure_data.go":               14,
 	"pages/configure_data_fence.go":         3,
 	"pages/configure_data_filter_clause.go": 9,
 	"pages/configure_data_hierarchy.go":     11,
