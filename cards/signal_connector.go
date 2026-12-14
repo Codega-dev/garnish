@@ -751,18 +751,6 @@ func stringSliceProp(v interface{}) []string {
 	return nil
 }
 
-// rigidLabel builds a Label whose minimum width equals its natural text width,
-// so the horizontal layout never shrinks it under overflow. Used for the
-// method-call scaffolding ("recv.Method(", ",", ")") in a handler row — the
-// call signature must stay fully legible even when the arg editors are too
-// wide for the cell; the editors absorb the shrink instead.
-func rigidLabel(id, text string) *inputs.Label {
-	lbl := inputs.NewLabel(id, text)
-	sz := lbl.Measure(render.Constraints{})
-	lbl.SetMinSize(sz.W, 0)
-	return lbl
-}
-
 // addWire appends a handler wire built for a signal→candidate pair, then
 // refreshes the tree and reports the structural change (a host showing the
 // connector in a dialog re-measures there). The Add-row picker calls it with
