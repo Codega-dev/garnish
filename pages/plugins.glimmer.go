@@ -48,6 +48,7 @@ func (plugins *Plugins) Build() {
 	PluginDetail := inputs.NewContainer("PluginDetail")
 	PluginDetail.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitLoose)))
 	PluginDetail.SetStretch(1, 1)
+	PluginDetail.SetMinSize(380, 0)
 	pluginDetailHead := inputs.NewContainer("pluginDetailHead")
 	catalog.ApplyVariant(pluginDetailHead, "Container", "Plain")
 	pluginDetailHead.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
@@ -65,6 +66,7 @@ func (plugins *Plugins) Build() {
 	pluginDetailHead.AddChild(Spacer5)
 	Checkbox1 := inputs.NewCheckbox("Checkbox1", []string{})
 	catalog.ApplyVariant(Checkbox1, "Checkbox", "Checkbox")
+	Checkbox1.SetMinSize(72, 0)
 	pluginDetailHead.AddChild(Checkbox1)
 	pluginApprovedLabel := inputs.NewLabel("pluginApprovedLabel", "")
 	pluginApprovedLabel.Typography = theme.UITextStyleCaption
