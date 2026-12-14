@@ -48,6 +48,7 @@ func (models *Models) Build() {
 	review_reload.SetTooltip("Reload")
 	review_header.AddChild(review_reload)
 	review_source := inputs.NewComboBox("review-source", []string{"visual", "claims"})
+	review_source.SetLabel("Review Source")
 	review_header.AddChild(review_source)
 	review_claim_set := inputs.NewComboBox("review-claim-set", []string{""})
 	review_claim_set.SetVisible(false)
