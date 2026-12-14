@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"path/filepath"
+	"strings"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/catalog"
@@ -339,12 +341,7 @@ func newMainPage(startupProject string) *MainPage {
 	// container, so it is found by id and the rail page holding it is the
 	// one raised.
 	if tp, _ := core.FindByID(s, "tickets").(*Tickets); tp != nil {
-		openInTickets := func(id, kind string) {
-			ShellSelectWhere(s.shell, func(w core.Widget) bool {
-				return core.FindByID(w, "tickets") == core.Widget(tp)
-			})
-			tp.openTicket(id, kind)
-		}
+		openInTickets := func(id, kind string) { s.openInTickets(id, kind, "") }
 		var wireChats func(w core.Widget)
 		wireChats = func(w core.Widget) {
 			if w == nil {
@@ -377,12 +374,7 @@ func newMainPage(startupProject string) *MainPage {
 	// by id and the rail page holding it is the one raised.
 	if tp, _ := core.FindByID(s, "tickets").(*Tickets); tp != nil {
 		if board, _ := core.FindByID(s, "board").(*Board); board != nil {
-			board.OnOpen = func(id, kind string) {
-				ShellSelectWhere(s.shell, func(w core.Widget) bool {
-					return core.FindByID(w, "tickets") == core.Widget(tp)
-				})
-				tp.openTicket(id, kind)
-			}
+			board.OnOpen = func(id, kind string) { s.openInTickets(id, kind, "") }
 		}
 	}
 	// One router over the shell answers app URLs ("#/…"): a notification's
@@ -391,6 +383,7 @@ func newMainPage(startupProject string) *MainPage {
 	// already puts the person back where they were.
 	router := nav.New(s.shell)
 	nav.SetDefault(router)
+	router.HandleRoute("tickets", s.ticketsRoute)
 	s.bindThemeUndoRedo()
 
 	// The shell's trailing action carries the project menu. The shell owns
@@ -476,6 +469,40 @@ func (s *MainPage) setStatus(msg string) {
 		return
 	}
 	lbl.SetText(msg)
+}
+
+// openInTickets raises the rail page holding the Tickets page and opens
+// ticket id there (kind as openTicket takes it); a non-empty commentID also
+// targets that comment in the ticket's thread. The chat drawers, the Board
+// and the tickets route all open a ticket through here. It reports an error
+// when the shell holds no Tickets page.
+func (s *MainPage) openInTickets(id, kind, commentID string) error {
+	tp, _ := core.FindByID(s, "tickets").(*Tickets)
+	if tp == nil {
+		return errors.New("no Tickets page")
+	}
+	ShellSelectWhere(s.shell, func(w core.Widget) bool {
+		return core.FindByID(w, "tickets") == core.Widget(tp)
+	})
+	if commentID != "" {
+		tp.openTicketComment(id, commentID)
+		return nil
+	}
+	tp.openTicket(id, kind)
+	return nil
+}
+
+// ticketsRoute answers app URLs under #/tickets: [<id>] opens that ticket,
+// [<id>, "comments", <comment id>] opens it and targets the comment (a
+// mention notification's button URL). Any other shape opens nothing.
+func (s *MainPage) ticketsRoute(rest []string) error {
+	switch {
+	case len(rest) == 1 && rest[0] != "":
+		return s.openInTickets(rest[0], "", "")
+	case len(rest) == 3 && rest[0] != "" && rest[1] == "comments" && rest[2] != "":
+		return s.openInTickets(rest[0], "", rest[2])
+	}
+	return fmt.Errorf("no ticket at %q", "#/tickets/"+strings.Join(rest, "/"))
 }
 
 // OpenURL opens an app URL: a ticket-comment deep link (a mention
