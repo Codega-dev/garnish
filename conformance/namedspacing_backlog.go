@@ -33,7 +33,6 @@ var namedSpacingBacklog = map[string]int{
 	"cards/print_section.go":          1,
 	"cards/review_panel.go":           1,
 	"cards/staged.go":                 1,
-	"cards/toolbar_sections_panel.go": 1,
 	"datetime/date_time_picker.go":    1,
 	"datetime/duration.go":            2,
 	"editors/flavor_markdown.go":      1,
