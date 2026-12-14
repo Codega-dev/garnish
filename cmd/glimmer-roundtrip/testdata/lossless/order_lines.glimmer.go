@@ -38,7 +38,7 @@ func (orderLines *OrderLines) Build() {
 	lines_head := inputs.NewLabel("lines-head", "Order lines")
 	root.AddChild(lines_head)
 	lines := inputs.NewTree("lines")
-	lines.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Product", Sizing: inputs.ColumnStretch, MinWidth: 150, Editor: inputs.CellEditor{Kind: inputs.EditChoice, Options: []string{"Widget A", "Widget B", "Gadget Pro", "Service hr"}}}, inputs.TreeColumn{Title: "Qty", Sizing: inputs.ColumnFixed, Width: 64, Align: inputs.ColumnAlignRight, Editor: inputs.CellEditor{Kind: inputs.EditNumber, Min: 1, HasMin: true, Step: 1}}, inputs.TreeColumn{Title: "Price", Sizing: inputs.ColumnFixed, Width: 90, Align: inputs.ColumnAlignRight}, inputs.TreeColumn{Title: "Total", Sizing: inputs.ColumnFixed, Width: 96, Align: inputs.ColumnAlignRight}})
+	lines.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Product", Sizing: inputs.ColumnStretch, MinWidth: 150, Editor: inputs.CellEditor{Kind: inputs.EditChoice, Options: []string{"Widget A", "Widget B", "Gadget Pro", "Service hr"}}}, inputs.TreeColumn{Title: "Qty", Sizing: inputs.ColumnFixed, Width: 64, Align: inputs.ColumnAlignRight, Editor: inputs.CellEditor{Kind: inputs.EditNumber, Min: 1, HasMin: true, Step: 1}}, inputs.TreeColumn{Title: "Price", Sizing: inputs.ColumnFixed, Width: 90, Align: inputs.ColumnAlignRight}, inputs.TreeColumn{Title: "Total", Sizing: inputs.ColumnFixed, Width: 96, Align: inputs.ColumnAlignRight}, inputs.TreeColumn{Title: "Note", Sizing: inputs.ColumnStretch, Align: inputs.ColumnAlignLeft}})
 	lines.HideRoot = true
 	lines.ColumnDividers = true
 	lines.SetStretch(1, 1)
