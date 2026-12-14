@@ -61,6 +61,14 @@ func tabKindToLabel(kind string) string {
 // onSelectNode(itemButtonID) to surface the Button's Clicked signal in
 // Connect.
 func RenderTabHeaderInspectorBody(parent *models.NodeJSON, idx int, liveParent core.Widget, onChange func(), clickFuncs []string, onSelectNode func(id string)) core.Widget {
+	return renderTabHeaderInspectorBodyCtx(nil, nil, parent, idx, liveParent, onChange, clickFuncs, onSelectNode)
+}
+
+// renderTabHeaderInspectorBodyCtx is RenderTabHeaderInspectorBody with the
+// document and schema resolver the Badge count row needs to bind inside a
+// record scope (a nil doc renders the static badge row only). The designer
+// wiring passes both.
+func renderTabHeaderInspectorBodyCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, liveParent core.Widget, onChange func(), clickFuncs []string, onSelectNode func(id string)) core.Widget {
 	wrap := core.NewBaseWidget("tab-header-inspector-content")
 	wrap.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1.5)))
 	if parent == nil || idx < 0 {
@@ -90,7 +98,7 @@ func RenderTabHeaderInspectorBody(parent *models.NodeJSON, idx int, liveParent c
 	}
 	kindCB.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 		newKind := tabKindFromLabel(ev.Value)
-		applyTabKindChange(parent, idx, newKind, tc)
+		applyTabKindChangeDoc(doc, parent, idx, newKind, tc)
 		if onChange != nil {
 			onChange()
 		}
@@ -101,6 +109,10 @@ func RenderTabHeaderInspectorBody(parent *models.NodeJSON, idx int, liveParent c
 	if currentKind != nodeops.TabKindSpacer {
 		wrap.AddChild(buildTabHeaderLabelRow(parent, idx, tc, onChange))
 		wrap.AddChild(buildTabIconRow(parent, idx, tc, onChange))
+	}
+	// --- Badge count (Tab only) -------------------------------------------
+	if currentKind == nodeops.TabKindTab {
+		wrap.AddChild(buildTabBadgeRowCtx(doc, columnsFor, parent, idx, tc, onChange))
 	}
 
 	// All signal binding lives in the Connect tab (per project convention) —
@@ -326,6 +338,13 @@ func buildTabHeaderLabelRow(parent *models.NodeJSON, idx int, tc nodeops.TabCont
 // designer onChange path — so the canvas reflects the change in one
 // repaint without flickering through an interim state here.
 func applyTabKindChange(parent *models.NodeJSON, idx int, newKind string, tc nodeops.TabContainer) {
+	applyTabKindChangeDoc(nil, parent, idx, newKind, tc)
+}
+
+// applyTabKindChangeDoc is applyTabKindChange with the document, so a tab
+// leaving kind "tab" also drops its badge count and its TabBadgeCount
+// binding (a spacer/action has no badge).
+func applyTabKindChangeDoc(doc *models.Document, parent *models.NodeJSON, idx int, newKind string, tc nodeops.TabContainer) {
 	existing := nodeops.GetTabKinds(parent)
 	oldKind := nodeops.TabKindTab
 	if idx < len(existing) {
@@ -344,6 +363,11 @@ func applyTabKindChange(parent *models.NodeJSON, idx int, newKind string, tc nod
 
 	kinds[idx] = newKind
 	parent.Props["tabKinds"] = kinds
+
+	if oldKind == nodeops.TabKindTab && newKind != nodeops.TabKindTab {
+		setTabBadgeCount(parent, idx, 0)
+		nodeops.DropTabBadgeBindingAt(doc, parent.ID, idx)
+	}
 
 	oldNonSpacer := oldKind != nodeops.TabKindSpacer
 	newNonSpacer := newKind != nodeops.TabKindSpacer

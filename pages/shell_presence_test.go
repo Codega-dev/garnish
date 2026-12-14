@@ -65,9 +65,13 @@ func (f *fakeHotkey) counts() (starts, stops int) {
 	return f.starts, f.stops
 }
 
-// installFakeHotkey makes s register f on the next presence gain.
+// installFakeHotkey makes s register f on the next presence gain. A
+// platform with a system hotkey also captures audio, so the fake reports
+// capture support too: the controller the hotkey drives is built behind
+// the voice.Supported gate.
 func installFakeHotkey(s *MainPage, f *fakeHotkey) {
 	s.newVoiceHotkey = func() (voiceHotkey, bool) { return f, true }
+	s.voiceSeams.Supported = func() bool { return true }
 }
 
 // devTabButtons returns the rail header buttons of the four mci-only tabs

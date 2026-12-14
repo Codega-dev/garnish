@@ -7749,6 +7749,19 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set:          func(w core.Widget, v any) { w.(*inputs.Stepper).SetActiveStep(v.(int)) },
 				MethodBacked: true,
 			},
+			{Name: "CompletedThrough", GoType: "int",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(int)
+					if !ok {
+						return false
+					}
+					w.(*inputs.Stepper).SetCompletedThrough(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.Stepper).CompletedThrough() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.Stepper).SetCompletedThrough(v.(int)) },
+				MethodBacked: true,
+			},
 			{Name: "Variant", GoType: "inputs.StepperOrientation",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.(inputs.StepperOrientation)

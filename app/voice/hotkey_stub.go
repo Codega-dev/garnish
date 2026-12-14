@@ -4,8 +4,13 @@ package voice
 
 import "errors"
 
+// HotkeySupported reports whether this platform has a system-wide hotkey
+// to register. Only Windows does; the browser build (and every other
+// platform) has none, and the app's in-app hold key covers it there.
+func HotkeySupported() bool { return false }
+
 // Hotkey is the non-Windows stub: Start always errors, so consumers (which
-// already gate on Supported()) never wire callbacks on this platform.
+// gate on HotkeySupported()) never wire callbacks on this platform.
 //
 // **invariant:** none — the stub holds no state.
 type Hotkey struct{}

@@ -461,6 +461,45 @@ func TestLabelSurvivesDialog(t *testing.T) {
 	}
 }
 
+// TestValuesPanel_RowIconHidesColor: with Row icon on, the value rows keep
+// their Icon picker and Tone combo and lose the Colour swatch; the column map
+// gains RowIcon while it is on and loses it again when the toggle goes off.
+func TestValuesPanel_RowIconHidesColor(t *testing.T) {
+	meta := []schemaColumn{{Name: "status", Base: "enum", EnumValues: []string{"open", "done"}}}
+	col := map[string]interface{}{"ValueIcons": []interface{}{
+		map[string]interface{}{"Value": "open", "Icon": "circle", "Tone": "info"},
+		map[string]interface{}{"Value": "done", "Icon": "check", "Tone": "success"},
+	}}
+	r := newValuesRig(t, meta, "status", col, nil)
+	r.open()
+	cb, _ := core.FindByID(r.ct.displayPopover, "RowIconCheck").(*inputs.Checkbox)
+	if cb == nil {
+		t.Fatal("no Row icon checkbox for a column with a value list")
+	}
+	for _, part := range []string{"picker", "tone", "colorField"} {
+		if !r.shown(rowPartID(part, 0)) {
+			t.Errorf("row 0 %s hidden before Row icon", part)
+		}
+	}
+	clickRowIcon(t, cb)
+	if r.colMap()["RowIcon"] != true {
+		t.Errorf("RowIcon = %v after checking, want true", r.colMap()["RowIcon"])
+	}
+	if !r.shown(rowPartID("picker", 0)) || !r.shown(rowPartID("tone", 0)) {
+		t.Error("Row icon on removed the Icon picker or the Tone combo")
+	}
+	if r.shown(rowPartID("colorField", 0)) {
+		t.Error("Colour swatch offered while Row icon is on")
+	}
+	clickRowIcon(t, cb)
+	if _, has := r.colMap()["RowIcon"]; has {
+		t.Errorf("RowIcon key still present after unchecking: %v", r.colMap())
+	}
+	if !r.shown(rowPartID("colorField", 0)) {
+		t.Error("Colour swatch not restored after Row icon went off")
+	}
+}
+
 func options(m map[string]interface{}) []string {
 	em, _ := m["Editor"].(map[string]interface{})
 	var out []string

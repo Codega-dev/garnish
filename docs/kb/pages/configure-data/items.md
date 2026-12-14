@@ -40,8 +40,11 @@ offered; widgets that cannot pair with any column are not. The pick is
 stamped as the container's row template (its first child). Which field
 feeds which template widget is mapped in the inspector afterwards, not
 here: a column feeds a named property (a Fields list: Accordion Title,
-Label Text) through that row's own free-solo cell — pick a column or `ƒ`,
-or type the literal; types without bindable
+Label Text) through that row's own bind cell — pick a column or `ƒ`,
+or type the literal. Whole-number properties bind too (a Stepper's
+Completed through): the bind cell is a number editor beside a picker of
+integer columns and int-returning `ƒ` functions, and typing a number
+writes the static value. Types without bindable
 properties keep the primary input. One slot takes one binding;
 the binding wins on every refresh and the static value is the fallback.
 

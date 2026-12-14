@@ -97,6 +97,9 @@ func EmitVar(ds models.Dataset, prefix string) string {
 			if ib.Field != "" {
 				field += ", Field: " + strconv.Quote(ib.Field)
 			}
+			if ib.Field == "TabBadgeCount" {
+				field += fmt.Sprintf(", TabIndex: %d", ib.TabIndex)
+			}
 			if ib.Func != nil {
 				field += ", Func: " + emitFuncCallValue(ib.Func)
 			}
@@ -154,6 +157,9 @@ func EmitVar(ds models.Dataset, prefix string) string {
 			fmt.Fprintf(&b, "\t\t%s,\n", emitBoardLaneValue(l))
 		}
 		b.WriteString("\t},\n")
+	}
+	if ds.Timeline != nil {
+		b.WriteString("\tTimeline: &" + timelineSpecLiteral(*ds.Timeline) + ",\n")
 	}
 	if ds.Edge != nil {
 		b.WriteString("\tEdge: &" + edgeSourceLiteral(*ds.Edge) + ",\n")
