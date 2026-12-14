@@ -16,15 +16,6 @@ func shownByID(w core.Widget, id string) bool {
 	return ok && v.IsVisible()
 }
 
-// sectionChildIDs lists the section's direct children by id.
-func sectionChildIDs(w core.Widget) []string {
-	var ids []string
-	for _, c := range w.Children() {
-		ids = append(ids, c.ID())
-	}
-	return ids
-}
-
 // stampedNoteTexts reads the labels stamped under ed_recordSeedNotes, in order.
 func stampedNoteTexts(t *testing.T, w core.Widget) []string {
 	t.Helper()
