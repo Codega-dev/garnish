@@ -100,14 +100,19 @@ func (p *InspectorBindPopover) ShowIcon(current, stale string, bound bool, opts 
 // ShowBool offers the bool form: the static checkbox beside a column picker,
 // so one row owns both the literal and the binding. The checkbox writes the
 // static bool through its commit; picking a bool column or ƒ binds, clearing
-// unbinds.
+// unbinds. A bound display the offered set no longer holds rides at the end —
+// never silently dropped.
 func (p *InspectorBindPopover) ShowBool(checked bool, opts []string, pick string) {
 	if box, ok := core.FindByID(p, "ip-bind-bool-static").(*inputs.Checkbox); ok && box != nil {
 		box.SetChecked(checked)
 	}
 	if cb, ok := core.FindByID(p, "ip-bind-bool-pick").(*inputs.ComboBox); ok && cb != nil {
+		options := append([]string{}, opts...)
+		if pick != "" && !slices.Contains(options, pick) {
+			options = append(options, pick)
+		}
 		cb.GroupBy = bindOptionGroup
-		cb.SetOptions(opts)
+		cb.SetOptions(options)
 		cb.SetValue(pick)
 	}
 	p.showOnlyForm("ip-bind-bool")
@@ -117,7 +122,8 @@ func (p *InspectorBindPopover) ShowBool(checked bool, opts []string, pick string
 // picker. Typing a number writes the static int through its commit; blank
 // deletes the prop; picking an int column or ƒ binds, clearing unbinds. The
 // text is seeded with seeding set so the declared wire's fire on SetText
-// publishes nothing.
+// publishes nothing. A bound display the offered set no longer holds rides at
+// the end — never silently dropped.
 func (p *InspectorBindPopover) ShowInt(text string, opts []string, pick string) {
 	if ti, ok := core.FindByID(p, "ip-bind-int-static").(*inputs.TextInput); ok && ti != nil {
 		p.seeding = true
@@ -125,8 +131,12 @@ func (p *InspectorBindPopover) ShowInt(text string, opts []string, pick string) 
 		p.seeding = false
 	}
 	if cb, ok := core.FindByID(p, "ip-bind-int-pick").(*inputs.ComboBox); ok && cb != nil {
+		options := append([]string{}, opts...)
+		if pick != "" && !slices.Contains(options, pick) {
+			options = append(options, pick)
+		}
 		cb.GroupBy = bindOptionGroup
-		cb.SetOptions(opts)
+		cb.SetOptions(options)
 		cb.SetValue(pick)
 	}
 	p.showOnlyForm("ip-bind-int")

@@ -1304,14 +1304,37 @@ func (in *Inspector) openBindPopover(anchor core.Widget, field string) {
 	if len(opts) == 0 {
 		return
 	}
-	id := "ip-f-bind-" + f.Name
 	display, bound := in.boundLabel(f.Name)
-	var content core.Widget
+	nodeID := in.node.ID
+	body := NewInspectorBindPopover()
+	if bound {
+		body.SetHint(in.boundTooltip(nodeID, display))
+	}
 	switch f.Type {
 	case catalog.FieldBool:
-		content = in.bindBoolCell(id, f, opts, display, bound)
+		checked, _ := in.fieldCurrent(f).(bool)
+		pickCurrent := ""
+		if bound {
+			pickCurrent = display
+		}
+		body.ShowBool(checked, opts, pickCurrent)
+		body.SubscribeStatic(func(on bool) { in.setProp(field, on) })
 	case catalog.FieldInt:
-		content = in.bindIntCell(id, f, opts, display, bound)
+		pickCurrent := ""
+		if bound {
+			pickCurrent = display
+		}
+		body.ShowInt(numberText(in.fieldCurrent(f)), opts, pickCurrent)
+		body.SubscribeStaticInt(func(text string) {
+			text = strings.TrimSpace(text)
+			if text == "" {
+				in.deleteProp(field)
+				return
+			}
+			if n, err := strconv.Atoi(text); err == nil {
+				in.setProp(field, n)
+			}
+		})
 	default:
 		current := ""
 		if s, ok := in.fieldCurrent(f).(string); ok {
@@ -1320,18 +1343,17 @@ func (in *Inspector) openBindPopover(anchor core.Widget, field string) {
 		if bound {
 			current = display
 		}
-		nodeID := in.node.ID
-		commit := func(value string) {
-			in.dismissBindPopover()
-			in.onCommitField(nodeID, field, value)
-		}
 		if f.Type == catalog.FieldIcon {
-			content = bindIconCell(id, current, display, bound, opts, commit)
+			body.ShowIcon(current, display, bound, opts)
 		} else {
-			content = bindStringCell(id, current, display, bound, opts, commit)
+			body.ShowText(current, display, bound, opts)
 		}
 	}
-	pop := inputs.NewPopover("ip-bind-pop", anchor, content)
+	body.SubscribeCommitted(func(value string) {
+		in.dismissBindPopover()
+		in.onCommitField(nodeID, field, value)
+	})
+	pop := inputs.NewPopover("ip-bind-pop", anchor, body)
 	pop.MinWidth = theme.Active().Tokens.Space(65)
 	pop.SetOnDismiss(func() { in.bindPopover = nil })
 	in.bindPopover = pop

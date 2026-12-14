@@ -59,7 +59,11 @@ func TestInspector_IntFieldBindCell(t *testing.T) {
 	}
 	var ti *inputs.TextInput
 	var pick *inputs.ComboBox
-	walkWidgets(in.bindPopover, func(w core.Widget) {
+	intRow, _ := core.FindByID(in.bindPopover, "ip-bind-int").(*inputs.Container)
+	if intRow == nil {
+		t.Fatal("the bind editor has no ip-bind-int row")
+	}
+	walkWidgets(intRow, func(w core.Widget) {
 		switch w := w.(type) {
 		case *inputs.TextInput:
 			if ti == nil {
