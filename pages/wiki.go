@@ -131,20 +131,8 @@ func (w *Wiki) Wire(client *gql.Client) {
 		}
 	})
 
-	// Following an inline link in the page. External URLs (http(s)/mailto)
-	// open in the system browser; internal hrefs resolve to another wiki page,
-	// selecting its sidebar node when present so the nav follows. Anchors are
-	// resolved inside the editor itself (scroll to heading), so they never
-	// reach here.
 	editor.SubscribeLinkActivated(func(target core.LinkTarget) {
-		switch target.Kind {
-		case core.LinkExternal:
-			if err := browser.OpenURL(target.Href); err != nil {
-				editor.Reload("# Couldn't open link\n\n" + err.Error())
-			}
-		case core.LinkInternal:
-			w.openWikiHref(tree, editor, target.Href)
-		}
+		w.followLink(tree, editor, target)
 	})
 
 	// Paper toolbar lives above the viewer; programmatic (no .glimmer.go)
@@ -154,6 +142,26 @@ func (w *Wiki) Wire(client *gql.Client) {
 	w.wireWikiSave(editor)
 	w.ensureDraftsButton()
 	w.ensureHistoryButton()
+}
+
+// followLink follows an inline link in the page. External URLs
+// (http(s)/mailto) open in the system browser; internal hrefs resolve to
+// another wiki page, selecting its sidebar node when present so the nav
+// follows. An app URL ("#/tickets/…", core.LinkApp) is opened by the editor
+// itself through the installed router, so it is neither a wiki page nor a
+// browser link here. Anchors are resolved inside the editor itself (scroll
+// to heading), so they never reach here.
+func (w *Wiki) followLink(tree *inputs.Tree, editor *editors.Editor, target core.LinkTarget) {
+	switch target.Kind {
+	case core.LinkExternal:
+		if err := browser.OpenURL(target.Href); err != nil {
+			editor.Reload("# Couldn't open link\n\n" + err.Error())
+		}
+	case core.LinkInternal:
+		w.openWikiHref(tree, editor, target.Href)
+	case core.LinkApp:
+		// The editor already handed it to nav.Open.
+	}
 }
 
 // loadPage fetches a wiki page by slug and renders it in the viewer. Shared by

@@ -283,7 +283,10 @@ func (fb *FileBrowser) openDocxFile(e files.FileEntry, data []byte) {
 // within whatever backend the doc came from (local, omni, git), with no path
 // scheme baked into the markdown. Internal links carrying a custom scheme
 // (e.g. omni://) are left for a dedicated cross-backend resolver and ignored
-// here. Anchors never reach this — the editor scrolls to those itself.
+// here. An app URL ("#/tickets/…", core.LinkApp) is opened by the editor
+// itself through the installed router, so it is neither a file nor a
+// browser link here. Anchors never reach this — the editor scrolls to those
+// itself.
 func (fb *FileBrowser) followLink(fromPath string, t core.LinkTarget) {
 	switch t.Kind {
 	case core.LinkExternal:
@@ -294,6 +297,8 @@ func (fb *FileBrowser) followLink(fromPath string, t core.LinkTarget) {
 			return
 		}
 		fb.openFile(files.FileEntry{Path: target, Name: path.Base(target)})
+	case core.LinkApp:
+		// The editor already handed it to nav.Open.
 	}
 }
 
