@@ -66,6 +66,7 @@ func (plugins *Plugins) Build() {
 	pluginDetailHead.AddChild(Spacer5)
 	Checkbox1 := inputs.NewCheckbox("Checkbox1", []string{})
 	catalog.ApplyVariant(Checkbox1, "Checkbox", "Checkbox")
+	Checkbox1.SetStretch(0, 0)
 	pluginDetailHead.AddChild(Checkbox1)
 	pluginApprovedLabel := inputs.NewLabel("pluginApprovedLabel", "")
 	pluginApprovedLabel.Typography = theme.UITextStyleCaption
