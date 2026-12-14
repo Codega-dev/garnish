@@ -333,7 +333,10 @@ func (s *briefRowsSource) Reseed(regions []pagedesign.BriefRegion) {
 	for ri := range regions {
 		r := regions[ri]
 		key := fmt.Sprintf("%s-%d", r.Name, ri)
-		s.items = append(s.items, briefRow{key: key, ri: ri, name: regionName(r), items: briefChips(r.Items)})
+		// si stays -1 for a region row: regionAt reads si<0 as the region
+		// itself and si>=0 as one of its sections, so a chip edit on a region
+		// row mutates the region, never its (possibly absent) sections.
+		s.items = append(s.items, briefRow{key: key, ri: ri, si: -1, name: regionName(r), items: briefChips(r.Items)})
 		for si := range r.Sections {
 			sec := r.Sections[si]
 			s.items = append(s.items, briefRow{
