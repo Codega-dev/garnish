@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -178,6 +179,44 @@ func TestColorRamp_RestampWithoutSetStopsKeepsEachSwatchOnItsStop(t *testing.T) 
 			t.Errorf("stop %d: no label, want %q", i, s.Label)
 		} else if lbl.Text != s.Label {
 			t.Errorf("stop %d: label %q want %q", i, lbl.Text, s.Label)
+		}
+	}
+}
+
+// TestColorRamp_OutOfOrderStampKeepsEachSwatchOnItsStop presses and releases
+// reactive swatches out of index order and checks each press marks only its own
+// stop active, with every other swatch at rest on its own colour.
+func TestColorRamp_OutOfOrderStampKeepsEachSwatchOnItsStop(t *testing.T) {
+	stops := []ColorRampStop{
+		{Color: color.RGBA{R: 0x20, G: 0x10, B: 0x40, A: 0xff}, Reactive: true},
+		{Color: color.RGBA{R: 0x33, G: 0x24, B: 0x52, A: 0xff}, Reactive: true},
+		{Color: color.RGBA{R: 0xe8, G: 0xde, B: 0xf8, A: 0xff}, Reactive: true},
+		{Color: color.RGBA{R: 0x10, G: 0x80, B: 0x30, A: 0xff}, Reactive: true},
+	}
+	r := NewColorRamp("ramp-order")
+	r.SetStops(stops)
+	r.Layout(render.Rect{X: 0, Y: 0, W: colorRampW, H: 400})
+
+	// Highest index first, then a middle one.
+	for _, k := range []int{len(stops) - 1, 1} {
+		box := r.stopBoxes[k]
+		box.OnMouseDown(&core.MouseEvent{})
+		box.OnMouseUp(&core.MouseEvent{})
+		for j, s := range stops {
+			want := s.Color
+			if j == k {
+				want = render.SelectedColor(s.Color)
+			}
+			if got := rampTestBg(t, r, j); got != want {
+				t.Errorf("after press %d: stop %d background %v want %v", k, j, got, want)
+			}
+		}
+	}
+
+	r.clearActive()
+	for i, s := range stops {
+		if got := rampTestBg(t, r, i); got != s.Color {
+			t.Errorf("after clearActive: stop %d background %v want %v", i, got, s.Color)
 		}
 	}
 }
