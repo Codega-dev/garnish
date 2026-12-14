@@ -1782,7 +1782,7 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 		fieldsDoc = d.canvas.Doc()
 		fieldsCols = d.schemaColumnsFor
 	}
-	sec := inspectorSectionsFor(fieldsDoc, fieldsCols, node, parent, live, liveParent, editFn, d.clickFuncNames)
+	secs := inspectorSectionsFor(fieldsDoc, fieldsCols, d.registry, node, parent, live, liveParent, editFn, d.clickFuncNames)
 	// The data/record sections reveal follow-up combos on change (Record →
 	// master → trigger), which needs the inspector rebuild editFn's
 	// re-entrancy guard suppresses. These are click-driven combos, not
@@ -1793,7 +1793,7 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 	// so it lives here rather than in inspectorSectionsFor).
 	if d.canvas != nil && dataReadyNodeType(node.Type) {
 		if s := buildDataSourceSection(d.canvas.Doc(), node, d.queryTableNames(), structEdit); s != nil {
-			sec.Data = s
+			secs.Data = s
 		}
 	}
 	// Record scope: a container can bind to one row; a value-sink widget
@@ -1804,16 +1804,23 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 	if d.canvas != nil {
 		doc := d.canvas.Doc()
 		if s := buildRecordSection(doc, node, d.registry, d.queryTableNames(), d.schemaColumnsFor, structEdit); s != nil {
-			sec.Record = s
+			secs.Record = s
 		}
 		if scope := enclosingRecordScope(doc, node.ID); scope != nil {
 			cols := d.schemaColumnsFor(scope.QueryField())
 			if s := buildFieldBindSection(doc, node, d.registry, scope, cols, d.schemaColumnsFor, structEdit); s != nil {
-				sec.FieldBind = s
+				secs.FieldBind = s
 			}
 		}
 	}
-	d.inspectorChrome.SetSections(sec)
+	if d.inspectorChrome != nil {
+		d.inspectorChrome.SetSections(secs)
+		d.inspectorChrome.SetSyntheticProps(syntheticPropRows(node, live), func(ev inputs.PropertyEdited) {
+			if applySyntheticEdit(node, ev) {
+				editFn()
+			}
+		})
+	}
 	// Sizing and Style are NOT filled here: both are rows in the Inspector's own
 	// Fields / Style trees, paged from FieldsSource / StyleSource against the
 	// selection this function's caller hands over. The scaffold used to carry an

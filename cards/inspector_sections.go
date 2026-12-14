@@ -5,110 +5,84 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// InspectorSections is the per-selection inspector body a host hands the
-// composite: one built widget per declared section slot, the rows of the
-// synthetic-property grid, and that grid's edit handler. The sections are
-// declared in inspector.glimmer.go (each a plain Container carrying an
-// EmptyState placeholder); the host fills the slots that apply to the
-// selection and leaves the rest empty — an empty section collapses, so a
-// selection never reads as a column of placeholders.
-//
-// Synthetic carries the per-widget properties that have no exported struct
-// field (a stepper's active page, an explorer's root, a container's scroll
-// axes, a splitter's split and handle) as grid rows; SyntheticEdit applies
-// one of their edits to the bound node. Both may be empty.
+// InspectorSections is the per-selection sections a host hands the
+// inspector; a nil field hides its container. Each field fills the declared
+// section Container of the same position in inspectorSectionIDs
+// (inspector.glimmer.go declares each with an EmptyState until filled).
 type InspectorSections struct {
-	// TabHeader fills ip-sec-tabhdr: the selected tab's label / icon / badge.
-	TabHeader core.Widget
-	// StepHeader fills ip-sec-stephdr: the selected step's label.
-	StepHeader core.Widget
-	// Print fills ip-sec-print: the sheet-break hints (every selection).
-	Print core.Widget
-	// OnClick fills ip-sec-onclick: a Button's click functions.
-	OnClick core.Widget
-	// Content fills ip-sec-content: an editor's document content.
-	Content core.Widget
-	// Data fills ip-sec-data: the data source picker.
-	Data core.Widget
-	// Record fills ip-sec-record: the record-scope binding.
-	Record core.Widget
-	// FieldBind fills ip-sec-fieldbind: the field → column binding.
-	FieldBind core.Widget
-	// Special fills ip-sec-special: the standalone tab-rail-entry body.
-	Special core.Widget
-	// Synthetic are the ip-synthetic grid's rows for the selection.
-	Synthetic []inputs.PropertyRow
-	// SyntheticEdit applies one ip-synthetic edit (a row's Key and the
-	// editor's decoded Value) to the bound node.
-	SyntheticEdit func(inputs.PropertyEdited)
+	TabHeader, StepHeader, Print, OnClick, Content, Data, Record, FieldBind core.Widget
 }
 
-// inspectorSectionIDs are the inspector's declared per-selection sections in
-// display order, ip-synthetic (the PropertyGrid) included: the slot custom-fields
-// shows or collapses as a unit.
-var inspectorSectionIDs = []string{
-	"ip-sec-tabhdr",
-	"ip-sec-stephdr",
-	"ip-sec-print",
-	"ip-sec-onclick",
-	"ip-synthetic",
-	"ip-sec-content",
-	"ip-sec-data",
-	"ip-sec-record",
-	"ip-sec-fieldbind",
-	"ip-sec-special",
-}
+// inspectorSectionIDs are the declared section Containers, in the order of
+// InspectorSections' fields.
+var inspectorSectionIDs = []string{"ip-sec-tabhdr", "ip-sec-stephdr", "ip-sec-print", "ip-sec-onclick", "ip-sec-content", "ip-sec-data", "ip-sec-record", "ip-sec-fieldbind"}
 
-// SetSections fills the declared sections for one selection: each slot hands
-// its section container the built body (nil empties and collapses the
-// section), Synthetic and SyntheticEdit serve the ip-synthetic grid. The
-// custom-fields slot then shows only while a section remains visible.
+// inspectorSpecialSectionID is the Container the tab-rail-entry body fills;
+// it stands alone (ShowSpecialSection).
+const inspectorSpecialSectionID = "ip-sec-special"
+
+// SetSections fills the declared section Containers for one selection: each
+// gets its widget with SetContent and shows, or is emptied and hidden when
+// the field is nil. The special section is emptied and hidden; the header
+// chrome's visibility is untouched.
 //
-// **invariant:** a section's child is exactly its body or nothing — the
-// declared EmptyState placeholder is replaced on the first fill and dropped
-// on the next emptying; hidden sections hold no live subscriptions.
+// **invariant:** a section container is visible iff it holds host content; custom-fields is visible iff one of its children is.
 func (in *Inspector) SetSections(s InspectorSections) {
-	in.setSectionContent("ip-sec-tabhdr", s.TabHeader)
-	in.setSectionContent("ip-sec-stephdr", s.StepHeader)
-	in.setSectionContent("ip-sec-print", s.Print)
-	in.setSectionContent("ip-sec-onclick", s.OnClick)
-	in.setSectionContent("ip-sec-content", s.Content)
-	in.setSectionContent("ip-sec-data", s.Data)
-	in.setSectionContent("ip-sec-record", s.Record)
-	in.setSectionContent("ip-sec-fieldbind", s.FieldBind)
-	in.setSectionContent("ip-sec-special", s.Special)
-	in.SetSyntheticProps(s.Synthetic, s.SyntheticEdit)
+	ws := []core.Widget{s.TabHeader, s.StepHeader, s.Print, s.OnClick, s.Content, s.Data, s.Record, s.FieldBind}
+	for i, id := range inspectorSectionIDs {
+		in.setSectionContent(id, ws[i])
+	}
+	in.setSectionContent(inspectorSpecialSectionID, nil)
 	in.syncCustomFields()
 }
 
-// ShowSpecialSection fills the special section (ip-sec-special) with body and
-// empties every other section: a tab-rail-entry body stands alone — the
-// per-widget sections and the scaffold chrome do not apply to a rail entry.
+// ShowSpecialSection empties and hides every section and the synthetic rows,
+// and fills ip-sec-special with body: a tab-rail-entry body stands alone.
 func (in *Inspector) ShowSpecialSection(body core.Widget) {
-	in.SetSections(InspectorSections{Special: body})
-}
-
-// ClearSections empties and collapses every section and the synthetic grid:
-// the no-selection state, where custom-fields collapses to nothing and the
-// panel shows only its own empty-state hint.
-func (in *Inspector) ClearSections() {
-	in.SetSections(InspectorSections{})
-}
-
-// SetSyntheticProps serves the ip-synthetic grid: rows are the selection's
-// synthetic-property rows (empty hides the grid), edit applies one of their
-// edits. The grid re-pages on the reload; an edit itself never reloads, so
-// the editor under the caret keeps focus.
-func (in *Inspector) SetSyntheticProps(rows []inputs.PropertyRow, edit func(inputs.PropertyEdited)) {
-	in.synthRows = rows
-	in.synthEdit = edit
-	if g, ok := core.FindByID(in, "ip-synthetic").(*inputs.PropertyGrid); ok {
-		g.Base().SetVisible(len(rows) > 0)
+	for _, id := range inspectorSectionIDs {
+		in.setSectionContent(id, nil)
 	}
+	in.clearSynthetic()
+	in.setSectionContent(inspectorSpecialSectionID, body)
+	in.syncCustomFields()
+}
+
+// ClearSections empties and hides every section (the special one included)
+// and the synthetic rows: the no-selection state.
+func (in *Inspector) ClearSections() {
+	for _, id := range inspectorSectionIDs {
+		in.setSectionContent(id, nil)
+	}
+	in.setSectionContent(inspectorSpecialSectionID, nil)
+	in.clearSynthetic()
+	in.syncCustomFields()
+}
+
+// SetSyntheticProps serves the ip-synthetic grid: rows (copied) are the
+// selection's synthetic-property rows, edit applies one of their edits. The
+// grid is visible iff there is a row.
+func (in *Inspector) SetSyntheticProps(rows []inputs.PropertyRow, edit func(inputs.PropertyEdited)) {
+	in.synthRows = append([]inputs.PropertyRow(nil), rows...)
+	in.synthEdit = edit
 	if in.synthSrc != nil {
 		in.synthSrc.Reload()
 	}
+	if g := core.FindByID(in, "ip-synthetic"); g != nil {
+		g.Base().SetVisible(len(rows) > 0)
+	}
 	in.syncCustomFields()
+}
+
+// clearSynthetic drops the synthetic rows and hides the grid.
+func (in *Inspector) clearSynthetic() {
+	in.synthRows = nil
+	in.synthEdit = nil
+	if in.synthSrc != nil {
+		in.synthSrc.Reload()
+	}
+	if g := core.FindByID(in, "ip-synthetic"); g != nil {
+		g.Base().SetVisible(false)
+	}
 }
 
 // SyntheticSource is the property source for the synthetic grid
@@ -117,44 +91,37 @@ func (in *Inspector) SetSyntheticProps(rows []inputs.PropertyRow, edit func(inpu
 func (in *Inspector) SyntheticSource() inputs.PropertySource { return in.synthSrc }
 
 // OnSyntheticEdited routes one ip-synthetic edit to the host handler the last
-// SetSyntheticProps installed. Without a handler the edit is dropped — the
-// grid publishes it, the node is untouched.
-func (in *Inspector) OnSyntheticEdited(v inputs.PropertyEdited) {
+// SetSyntheticProps installed; without one the edit is dropped.
+func (in *Inspector) OnSyntheticEdited(ev inputs.PropertyEdited) {
 	if in.synthEdit != nil {
-		in.synthEdit(v)
+		in.synthEdit(ev)
 	}
 }
 
-// setSectionContent places body in the section container id: a nil body
-// empties the section and collapses it, a body replaces the section's child
-// (dropping the previous one, placeholder included) and shows the section.
-func (in *Inspector) setSectionContent(id string, body core.Widget) {
+// setSectionContent makes w the section Container id's only child and shows
+// it, or (nil w) leaves it with no children and hides it.
+func (in *Inspector) setSectionContent(id string, w core.Widget) {
 	c, _ := core.FindByID(in, id).(*inputs.Container)
 	if c == nil {
 		return
 	}
-	if body == nil {
-		c.SetContent(nil)
-		c.SetVisible(false)
-		return
-	}
-	c.SetContent(body)
-	c.SetVisible(true)
+	c.SetContent(w)
+	c.SetVisible(w != nil)
 }
 
-// syncCustomFields shows the custom-fields slot only while one of its
-// sections (ip-synthetic included) is visible: an empty slot is wasted space
-// and reads as a stray box.
+// syncCustomFields shows custom-fields iff a section Container or
+// ip-synthetic is visible.
 func (in *Inspector) syncCustomFields() {
-	cf, _ := core.FindByID(in, "custom-fields").(*inputs.Container)
+	cf := core.FindByID(in, "custom-fields")
 	if cf == nil {
 		return
 	}
-	for _, id := range inspectorSectionIDs {
+	ids := append(append([]string{}, inspectorSectionIDs...), inspectorSpecialSectionID, "ip-synthetic")
+	for _, id := range ids {
 		if w := core.FindByID(in, id); w != nil && w.Base().IsVisible() {
-			cf.SetVisible(true)
+			cf.Base().SetVisible(true)
 			return
 		}
 	}
-	cf.SetVisible(false)
+	cf.Base().SetVisible(false)
 }

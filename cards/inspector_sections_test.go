@@ -14,38 +14,53 @@ import (
 // and custom-fields starts collapsed so a bare NewInspector shows nothing.
 func TestInspectorSectionsDeclaredWithEmptyStates(t *testing.T) {
 	in := NewInspector()
-	for _, id := range inspectorSectionIDs {
-		w := core.FindByID(in, id)
-		if w == nil {
-			t.Fatalf("section %q not declared", id)
-		}
-		if id == "ip-synthetic" {
-			if _, ok := w.(*inputs.PropertyGrid); !ok {
-				t.Errorf("ip-synthetic = %T, want *inputs.PropertyGrid", w)
-			}
-			continue
-		}
-		c, ok := w.(*inputs.Container)
+	cf, _ := core.FindByID(in, "custom-fields").(*inputs.Container)
+	if cf == nil {
+		t.Fatal("custom-fields not declared")
+	}
+	ids := append(append([]string{}, inspectorSectionIDs...), inspectorSpecialSectionID)
+	if len(ids) != 9 {
+		t.Fatalf("%d section ids, want 9", len(ids))
+	}
+	for _, id := range ids {
+		c, ok := core.FindByID(cf, id).(*inputs.Container)
 		if !ok {
-			t.Fatalf("section %q = %T, want *inputs.Container", id, w)
+			t.Fatalf("section %q not a Container under custom-fields", id)
 		}
 		kids := c.Children()
 		if len(kids) != 1 {
-			t.Fatalf("section %q has %d children, want exactly 1 (the EmptyState placeholder)", id, len(kids))
+			t.Fatalf("section %q has %d children, want exactly 1 (the EmptyState)", id, len(kids))
 		}
 		es, ok := kids[0].(*inputs.EmptyState)
-		if !ok {
-			t.Fatalf("section %q child = %T, want *inputs.EmptyState", id, kids[0])
+		if !ok || es.Base().ID() != id+"-empty" {
+			t.Fatalf("section %q child = %T, want *inputs.EmptyState %q", id, kids[0], id+"-empty")
 		}
 		if es.Title == "" || es.Hint == "" {
 			t.Errorf("section %q placeholder needs a title and a hint, got %q / %q", id, es.Title, es.Hint)
 		}
 		if c.Base().IsVisible() {
-			t.Errorf("section %q should start collapsed", id)
+			t.Errorf("section %q should start hidden", id)
 		}
 	}
-	if cf, _ := core.FindByID(in, "custom-fields").(*inputs.Container); cf == nil || cf.Base().IsVisible() {
-		t.Error("custom-fields should start collapsed with no section filled")
+	if _, ok := core.FindByID(cf, "ip-synthetic").(*inputs.PropertyGrid); !ok {
+		t.Error("ip-synthetic PropertyGrid not declared under custom-fields")
+	}
+	if cf.Base().IsVisible() {
+		t.Error("custom-fields should start hidden with no section filled")
+	}
+
+	w := inputs.NewLabel("print-body", "print")
+	in.SetSections(InspectorSections{Print: w})
+	pr := core.FindByID(in, "ip-sec-print").(*inputs.Container)
+	if kids := pr.Children(); len(kids) != 1 || kids[0] != core.Widget(w) {
+		t.Fatalf("ip-sec-print children = %v, want exactly w", kids)
+	}
+	if !pr.Base().IsVisible() || !cf.Base().IsVisible() {
+		t.Error("ip-sec-print and custom-fields should be visible after SetSections(Print: w)")
+	}
+	in.ClearSections()
+	if pr.Base().IsVisible() || cf.Base().IsVisible() {
+		t.Error("ClearSections should hide ip-sec-print and custom-fields")
 	}
 }
 

@@ -63,22 +63,23 @@ const (
 	hintsKey = "hints"
 )
 
-// inspectorSectionsFor builds the per-selection inspector sections — the
-// declared slot bodies the composite inspector shows for the selection: the
-// tab-header and step-header sections, the sheet-break print section, a
-// Button's click functions, an editor's document content, and the
-// synthetic-property rows (the per-widget properties with no exported struct
-// field). The layout-engine kind is a first-class LayoutKind variant field
-// surfaced by the composite inspector's field path, so it no longer appears
-// here. The Data / Record / Field-bind sections need Designer state, so the
-// caller (Designer.fillInspectorScaffold) appends them.
-func inspectorSectionsFor(doc *models.Document, columnsFor func(table string) []schemaColumn, node, parent *models.NodeJSON, live, liveParent core.Widget, onChange func(), clickFuncs []string) cards.InspectorSections {
+// inspectorSectionsFor builds the per-selection inspector sections the
+// composite inspector's declared section Containers take: the tab-header and
+// step-header sections, the sheet-break print section, a Button's click
+// functions and an editor's document content. The Data / Record / Field-bind
+// sections need Designer state, so the caller (Designer.fillInspectorScaffold)
+// adds them; the synthetic props are rows (syntheticPropRows).
+func inspectorSectionsFor(doc *models.Document, columnsFor func(table string) []schemaColumn, reg *catalog.Registry, node, parent *models.NodeJSON, live, liveParent core.Widget, onChange func(), clickFuncs []string) cards.InspectorSections {
 	if node.Props == nil {
 		node.Props = map[string]interface{}{}
 	}
 	var sec cards.InspectorSections
-	sec.TabHeader = buildTabHeaderSectionCtx(doc, columnsFor, node, parent, liveParent, onChange)
-	sec.StepHeader = buildStepHeaderSection(node, parent, liveParent, onChange)
+	if hdr := buildTabHeaderSectionCtx(doc, columnsFor, node, parent, liveParent, onChange); hdr != nil {
+		sec.TabHeader = hdr
+	}
+	if hdr := buildStepHeaderSection(node, parent, liveParent, onChange); hdr != nil {
+		sec.StepHeader = hdr
+	}
 	sec.Print = buildPrintSection(node, onChange)
 	switch node.Type {
 	case "Button":
@@ -86,8 +87,6 @@ func inspectorSectionsFor(doc *models.Document, columnsFor func(table string) []
 	case "Editor", "GoEditor":
 		sec.Content = buildEditorContentEditor(node, live, onChange)
 	}
-	sec.Synthetic = syntheticPropRows(node.Type, node, live)
-	sec.SyntheticEdit = func(v inputs.PropertyEdited) { applySyntheticEdit(node, v, onChange) }
 	return sec
 }
 
@@ -371,38 +370,34 @@ func fieldVisibleInInspector(f widgetschema.Field, variantAllow map[string]bool,
 }
 
 // syntheticPropRows returns the ip-synthetic grid rows for the per-widget
-// properties that have no exported struct field — mirroring sourcetrip's
-// special-prop hooks so an edit here round-trips through Construct/Emit: a
+// properties that have no exported struct field, mirroring sourcetrip's
+// special-prop hooks so an edit round-trips through Construct/Emit: a
 // StackedWidget's active page, a FileExplorer's root, a Container's scroll
-// axes (the friendly Scroll view over the OverflowX / OverflowY pair), and a
-// Splitter's split and handle. The rows are pure data — the grid never reads
-// or writes them; applySyntheticEdit writes an edit back to the node.
-func syntheticPropRows(typ string, node *models.NodeJSON, live core.Widget) []inputs.PropertyRow {
+// axes and a Splitter's split and handle. The rows are pure data;
+// applySyntheticEdit writes an edit back to the node.
+func syntheticPropRows(node *models.NodeJSON, live core.Widget) []inputs.PropertyRow {
 	var rows []inputs.PropertyRow
-	switch typ {
+	switch node.Type {
 	case "StackedWidget":
 		rows = append(rows, inputs.PropertyRow{
 			Key:   "syn:active",
-			Kind:  inputs.PropertyValue,
 			Label: "Active",
-			Field: glimcat.FieldSpec{Name: "active", Label: "Active", Type: glimcat.FieldInt, Default: 0},
+			Field: glimcat.FieldSpec{Name: "active", Label: "Active", Type: glimcat.FieldInt},
 			Value: int(readNumberProp(node, "active", 0)),
 		})
 	case "FileExplorer":
 		rootStr, _ := node.Props["root"].(string)
 		rows = append(rows, inputs.PropertyRow{
 			Key:   "syn:root",
-			Kind:  inputs.PropertyValue,
 			Label: "Root",
-			Field: glimcat.FieldSpec{Name: "root", Label: "Root", Type: glimcat.FieldString, Default: ""},
+			Field: glimcat.FieldSpec{Name: "root", Label: "Root", Type: glimcat.FieldString},
 			Value: rootStr,
 		})
 	case "Container":
 		rows = append(rows, inputs.PropertyRow{
 			Key:   "syn:scroll",
-			Kind:  inputs.PropertyValue,
 			Label: "Scroll",
-			Field: glimcat.FieldSpec{Name: "Scroll", Label: "Scroll", Type: glimcat.FieldEnum, Options: scrollFieldOptions(), Default: scrollOptions[0]},
+			Field: glimcat.FieldSpec{Name: "Scroll", Label: "Scroll", Type: glimcat.FieldEnum, Options: scrollFieldOptions()},
 			Value: scrollOptions[scrollChoiceFor(node, live)],
 		})
 	case "Splitter":
@@ -411,12 +406,10 @@ func syntheticPropRows(typ string, node *models.NodeJSON, live core.Widget) []in
 	return rows
 }
 
-// splitterRows are the Splitter's pane-sizing rows. When a pane is pinned to
-// a Fixed size, that fixed extent drives the split, so the split row would be
-// inert — a note pointing at the pane's own Fixed-size control replaces it.
-// The handle row is always shown. Ratio and HandleMult live in the
-// widgetschema and round-trip through Emit; the fixed extent rides on the
-// pane's own size hints.
+// splitterRows are the Splitter's pane-sizing rows, read as the former
+// splitter controls did. When a pane is pinned to a Fixed size, that fixed
+// extent drives the split, so a note replaces the split row. The handle row
+// is always shown.
 func splitterRows(node *models.NodeJSON, live core.Widget) []inputs.PropertyRow {
 	ratio, handle := 0.5, 1.5
 	fixedPane := false
@@ -431,26 +424,26 @@ func splitterRows(node *models.NodeJSON, live core.Widget) []inputs.PropertyRow 
 
 	var rows []inputs.PropertyRow
 	if fixedPane {
+		const note = "A pane is set to a Fixed size, which drives the split. Drag the handle to resize it, or clear that pane's Fixed width to split by ratio."
 		rows = append(rows, inputs.PropertyRow{
-			Key:   "syn:fixed",
+			Key:   "syn:split",
 			Kind:  inputs.PropertyNote,
 			Label: "Split",
-			Note:  "A pane is set to a Fixed size, which drives the split. Drag the handle to resize it, or clear that pane's Fixed width to split by ratio.",
+			Note:  "Set by a pane's Fixed size",
+			Field: glimcat.FieldSpec{Name: "split", Doc: note},
 		})
 	} else {
 		rows = append(rows, inputs.PropertyRow{
 			Key:   "syn:split",
-			Kind:  inputs.PropertyValue,
-			Label: "Split",
-			Field: glimcat.FieldSpec{Name: "Ratio", Label: "Split", Type: glimcat.FieldFloat, Default: 0.0, Doc: "The fraction given to the first pane — left for a vertical split, top for a horizontal one."},
-			Value: ratio,
+			Label: "First pane %",
+			Field: glimcat.FieldSpec{Name: "split", Label: "First pane %", Type: glimcat.FieldInt, Doc: splitterSplitLabel(ratio)},
+			Value: int(ratio*100 + 0.5),
 		})
 	}
 	rows = append(rows, inputs.PropertyRow{
 		Key:   "syn:handle",
-		Kind:  inputs.PropertyValue,
 		Label: "Handle size (x grid)",
-		Field: glimcat.FieldSpec{Name: "HandleMult", Label: "Handle size (x grid)", Type: glimcat.FieldFloat, Default: 0.0},
+		Field: glimcat.FieldSpec{Name: "handle", Label: "Handle size (x grid)", Type: glimcat.FieldFloat},
 		Value: handle,
 	})
 	return rows
@@ -460,67 +453,67 @@ func splitterRows(node *models.NodeJSON, live core.Widget) []inputs.PropertyRow 
 // themselves, valued by their labels (the row's Value is the picked name).
 func scrollFieldOptions() []glimcat.FieldOption {
 	opts := make([]glimcat.FieldOption, len(scrollOptions))
-	for i, s := range scrollOptions {
-		opts[i] = glimcat.FieldOption{Value: s, Label: s}
+	for i, o := range scrollOptions {
+		opts[i] = glimcat.FieldOption{Label: o, Value: o}
 	}
 	return opts
 }
 
-// applySyntheticEdit writes one ip-synthetic row edit back to the node: the
-// row key picks the property, the editor's decoded value writes it. An empty
-// root clears the prop the way the old field editor did; the Scroll row maps
-// its picked name back to the OverflowX / OverflowY pair via
-// applyScrollChoice. An edit whose key is unknown or whose value does not
-// decode writes nothing and fires nothing.
-func applySyntheticEdit(node *models.NodeJSON, v inputs.PropertyEdited, onChange func()) {
+// applySyntheticEdit writes one ip-synthetic row edit back to the node and
+// reports whether it changed node.Props. The row key picks the property; an
+// edit whose key is unknown, whose value does not decode, or whose value is
+// out of range (a negative active page, a split outside 0..100, a handle
+// <= 0) is refused.
+func applySyntheticEdit(node *models.NodeJSON, ev inputs.PropertyEdited) bool {
 	if node.Props == nil {
 		node.Props = map[string]interface{}{}
 	}
-	switch v.Key {
+	switch ev.Key {
 	case "syn:active":
-		n, ok := v.Value.(int)
-		if !ok {
-			return
+		n, ok := ev.Value.(int)
+		if !ok || n < 0 {
+			return false
 		}
 		node.Props["active"] = n
 	case "syn:root":
-		s, ok := v.Value.(string)
+		s, ok := ev.Value.(string)
 		if !ok {
-			return
+			return false
 		}
 		if s == "" {
+			if _, had := node.Props["root"]; !had {
+				return false
+			}
 			delete(node.Props, "root")
 		} else {
 			node.Props["root"] = s
 		}
 	case "syn:scroll":
-		s, ok := v.Value.(string)
+		s, ok := ev.Value.(string)
 		if !ok {
-			return
+			return false
 		}
-		idx := slices.Index(scrollOptions, s)
-		if idx < 0 {
-			return
+		i := slices.Index(scrollOptions, s)
+		if i < 0 {
+			return false
 		}
-		applyScrollChoice(node, idx)
+		applyScrollChoice(node, i)
 	case "syn:split":
-		f, ok := v.Value.(float64)
-		if !ok {
-			return
+		n, ok := ev.Value.(int)
+		if !ok || n < 0 || n > 100 {
+			return false
 		}
-		node.Props["Ratio"] = f
+		node.Props["Ratio"] = float64(n) / 100
 	case "syn:handle":
-		f, ok := v.Value.(float64)
-		if !ok {
-			return
+		f, ok := ev.Value.(float64)
+		if !ok || f <= 0 {
+			return false
 		}
 		node.Props["HandleMult"] = f
 	default:
-		return
+		return false
 	}
-	if onChange != nil {
-		onChange()
-	}
+	return true
 }
 
 // buildEditorContentEditor renders the Editor's document-content editor:

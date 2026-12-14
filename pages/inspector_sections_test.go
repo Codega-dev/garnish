@@ -1,13 +1,13 @@
 package pages
 
 import (
-	"slices"
+	"strings"
 	"testing"
 
 	"example.com/garnish/app/models"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/theme"
-	"github.com/ricochet2200/glimmer/themes"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 // rowKeys lists the rows' keys as strings, for key assertions.
@@ -19,144 +19,183 @@ func rowKeys(rows []inputs.PropertyRow) []string {
 	return out
 }
 
-// TestInspectorSectionsFollowSelection confirms inspectorSectionsFor fills
-// only the sections the selection calls for: a Button gets its click functions,
-// a tab entry the tab header, a stepper step the step header, an editor its
-// content — and every selection gets the print section and the synthetic-edit
-// hook, while widget types with synthetic props serve their rows.
+// sectionIDs are the inspector's declared per-selection section Containers.
+var sectionIDs = []string{"ip-sec-tabhdr", "ip-sec-stephdr", "ip-sec-print", "ip-sec-onclick", "ip-sec-content", "ip-sec-data", "ip-sec-record", "ip-sec-fieldbind", "ip-sec-special"}
+
+// synIDs lists the ids under root that start with "ip-synthetic-syn:" and
+// end in "-name": one per synthetic row the grid laid out.
+func synIDs(root core.Widget) []string {
+	var out []string
+	var walk func(w core.Widget)
+	walk = func(w core.Widget) {
+		id := w.Base().ID()
+		if strings.HasPrefix(id, "ip-synthetic-syn:") && strings.HasSuffix(id, "-name") {
+			out = append(out, id)
+		}
+		for _, ch := range w.Children() {
+			walk(ch)
+		}
+	}
+	walk(root)
+	return out
+}
+
+func visibleByID(t *testing.T, root core.Widget, id string) bool {
+	t.Helper()
+	w := core.FindByID(root, id)
+	if w == nil {
+		t.Fatalf("%q not found in the inspector", id)
+	}
+	return w.Base().IsVisible()
+}
+
+// TestInspectorSectionsFollowSelection selects a Splitter, a StackedWidget, a
+// Button and a tab rail entry on the designer's canvas (then nothing), and
+// checks the declared sections and synthetic rows the inspector lays out:
+// several rows, fewer, none; the special section alone for a rail entry;
+// everything hidden with no selection.
 func TestInspectorSectionsFollowSelection(t *testing.T) {
-	prev := theme.Active()
-	theme.SetTheme(themes.Light())
-	t.Cleanup(func() { theme.SetTheme(prev) })
-
-	onChange := func() {}
-
-	// A Button: click functions + print, no header/content/synthetic sections.
-	button := &models.NodeJSON{Type: "Button", ID: "b", Props: map[string]interface{}{"onClick": []interface{}{"save"}}}
-	sec := inspectorSectionsFor(nil, nil, button, nil, nil, nil, onChange, nil)
-	if sec.OnClick == nil {
-		t.Error("Button selection should fill the OnClick section")
+	d := newTestDesigner(t)
+	c := d.ActiveCanvas()
+	if c == nil || d.inspectorChrome == nil {
+		t.Fatal("setup: designer has no canvas or inspector chrome")
 	}
-	if sec.Print == nil {
-		t.Error("Print section should fill for every selection")
+	in := d.inspectorChrome
+	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+	ids := map[string]string{}
+	for _, typ := range []string{"Splitter", "StackedWidget", "Button", "TabView"} {
+		if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: typ}) {
+			t.Fatalf("setup: OnDrop refused %s", typ)
+		}
+		for _, ch := range c.Doc().Root.Children {
+			if ch.Type == typ {
+				ids[typ] = ch.ID
+			}
+		}
+		if ids[typ] == "" {
+			t.Fatalf("setup: no %s child after the drop", typ)
+		}
 	}
-	if sec.TabHeader != nil || sec.StepHeader != nil || sec.Content != nil || len(sec.Synthetic) != 0 {
-		t.Error("Button selection should leave the header/content/synthetic sections empty")
-	}
-	if sec.SyntheticEdit == nil {
-		t.Error("SyntheticEdit should always be installed")
-	}
-
-	// A tab entry of a TabView: the tab-header section fills.
-	parent := &models.NodeJSON{
-		Type:     "TabView",
-		ID:       "tv",
-		Children: []models.NodeJSON{{Type: "Container", ID: "tab0"}},
-	}
-	tab := &models.NodeJSON{Type: "Container", ID: "tab0"}
-	sec = inspectorSectionsFor(nil, nil, tab, parent, nil, nil, onChange, nil)
-	if sec.TabHeader == nil {
-		t.Error("tab entry should fill the TabHeader section")
-	}
-	if sec.OnClick != nil {
-		t.Error("tab entry should not fill OnClick")
+	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+	sel := func(id string) {
+		t.Helper()
+		c.SelectNode(id)
+		d.refreshInspector()
+		in.Layout(render.Rect{X: 0, Y: 0, W: 320, H: 900})
 	}
 
-	// A stepper step: the step-header section fills.
-	sparent := &models.NodeJSON{
-		Type:     "Stepper",
-		ID:       "st",
-		Children: []models.NodeJSON{{Type: "Container", ID: "s0", Props: map[string]interface{}{"stepLabel": "Account"}}},
+	// Splitter: several synthetic rows.
+	sel(ids["Splitter"])
+	for _, id := range []string{"ip-synthetic-syn:split-name", "ip-synthetic-syn:handle-name"} {
+		if core.FindByID(in, id) == nil {
+			t.Errorf("Splitter: %q missing (rows %v)", id, synIDs(in))
+		}
 	}
-	step := &models.NodeJSON{Type: "Container", ID: "s0", Props: map[string]interface{}{"stepLabel": "Account"}}
-	sec = inspectorSectionsFor(nil, nil, step, sparent, nil, nil, onChange, nil)
-	if sec.StepHeader == nil {
-		t.Error("stepper step should fill the StepHeader section")
+	if !visibleByID(t, in, "ip-sec-print") {
+		t.Error("Splitter: ip-sec-print should be visible")
 	}
-
-	// An editor: the content section fills.
-	ed := &models.NodeJSON{Type: "Editor", ID: "e", Props: map[string]interface{}{"Source": "package main"}}
-	sec = inspectorSectionsFor(nil, nil, ed, nil, nil, nil, onChange, nil)
-	if sec.Content == nil {
-		t.Error("Editor selection should fill the Content section")
+	if visibleByID(t, in, "ip-sec-onclick") {
+		t.Error("Splitter: ip-sec-onclick should be hidden")
 	}
 
-	// Widget types with synthetic props serve their rows.
-	stack := &models.NodeJSON{Type: "StackedWidget", ID: "sw", Props: map[string]interface{}{"active": 2}}
-	sec = inspectorSectionsFor(nil, nil, stack, nil, nil, nil, onChange, nil)
-	if keys := rowKeys(sec.Synthetic); !slices.Contains(keys, "syn:active") {
-		t.Errorf("StackedWidget rows = %v, want syn:active", keys)
+	// StackedWidget: fewer — only the active row.
+	sel(ids["StackedWidget"])
+	if got := synIDs(in); len(got) != 1 || got[0] != "ip-synthetic-syn:active-name" {
+		t.Errorf("StackedWidget: synthetic row ids = %v, want only ip-synthetic-syn:active-name", got)
 	}
-	explorer := &models.NodeJSON{Type: "FileExplorer", ID: "fe"}
-	sec = inspectorSectionsFor(nil, nil, explorer, nil, nil, nil, onChange, nil)
-	if keys := rowKeys(sec.Synthetic); !slices.Contains(keys, "syn:root") {
-		t.Errorf("FileExplorer rows = %v, want syn:root", keys)
+
+	// Button: none; the on-click section holds its card.
+	sel(ids["Button"])
+	if got := synIDs(in); len(got) != 0 {
+		t.Errorf("Button: synthetic row ids = %v, want none", got)
 	}
-	container := &models.NodeJSON{Type: "Container", ID: "c"}
-	sec = inspectorSectionsFor(nil, nil, container, nil, nil, nil, onChange, nil)
-	if keys := rowKeys(sec.Synthetic); !slices.Contains(keys, "syn:scroll") {
-		t.Errorf("Container rows = %v, want syn:scroll", keys)
+	if visibleByID(t, in, "ip-synthetic") {
+		t.Error("Button: ip-synthetic should be hidden")
+	}
+	if !visibleByID(t, in, "ip-sec-onclick") {
+		t.Error("Button: ip-sec-onclick should be visible")
+	}
+	oc := core.FindByID(in, "ip-sec-onclick")
+	if core.FindByID(oc, "ip_onclick") == nil {
+		t.Error("Button: ip-sec-onclick should hold ip_onclick")
+	}
+	if core.FindByID(oc, "ip-sec-onclick-empty") != nil {
+		t.Error("Button: ip-sec-onclick still holds its EmptyState")
+	}
+
+	// No selection: everything hidden.
+	c.SelectNode("")
+	d.refreshInspector()
+	in.Layout(render.Rect{X: 0, Y: 0, W: 320, H: 900})
+	for _, id := range append(append([]string{}, sectionIDs...), "ip-synthetic", "custom-fields") {
+		if visibleByID(t, in, id) {
+			t.Errorf("no selection: %q should be hidden", id)
+		}
+	}
+
+	// A tab rail entry: only the special section.
+	cn := c.FindCanvasNode(ids["TabView"])
+	if cn == nil {
+		t.Fatal("setup: no canvas node for the TabView")
+	}
+	tv, ok := cn.Widget.(*inputs.TabView)
+	if !ok {
+		t.Fatalf("setup: TabView node is %T", cn.Widget)
+	}
+	btn := tv.HeaderButton(0)
+	if btn == nil || btn.Bounds().IsEmpty() {
+		t.Fatal("setup: tab 0 header button has no bounds")
+	}
+	mid := render.Point{X: btn.Bounds().X + btn.Bounds().W/2, Y: btn.Bounds().Y + btn.Bounds().H/2}
+	cn.OnMouseDown(&core.MouseEvent{Button: core.MouseButtonLeft, Pos: mid})
+	if _, _, ok := c.SelectedTabHeader(); !ok {
+		t.Fatalf("setup: header click did not arm a rail selection (selected=%q)", c.Selected())
+	}
+	d.refreshInspector()
+	in.Layout(render.Rect{X: 0, Y: 0, W: 320, H: 900})
+	for _, id := range sectionIDs {
+		want := id == "ip-sec-special"
+		if got := visibleByID(t, in, id); got != want {
+			t.Errorf("rail entry: %q visible = %v, want %v", id, got, want)
+		}
+	}
+	if visibleByID(t, in, "ip-synthetic") {
+		t.Error("rail entry: ip-synthetic should be hidden")
 	}
 }
 
-// TestSyntheticEditsWriteProps confirms applySyntheticEdit writes each
-// synthetic row's edit back to the node the way the old hand-composed controls
-// did: an int prop, a text prop (cleared when emptied), the scroll name mapped
-// onto the OverflowX / OverflowY pair, and the splitter's float props — with
-// onChange firing only for edits that actually write.
+// TestSyntheticEditsWriteProps pins applySyntheticEdit per row: the active
+// page, the explorer root and the container scroll axes.
 func TestSyntheticEditsWriteProps(t *testing.T) {
-	prev := theme.Active()
-	theme.SetTheme(themes.Light())
-	t.Cleanup(func() { theme.SetTheme(prev) })
-
-	// StackedWidget: the active row writes the int prop.
-	stack := &models.NodeJSON{Type: "StackedWidget", Props: map[string]interface{}{}}
-	changed := 0
-	applySyntheticEdit(stack, inputs.PropertyEdited{Key: "syn:active", Field: "active", Value: 3}, func() { changed++ })
-	if got, _ := stack.Props["active"].(int); got != 3 {
-		t.Errorf("active prop = %v, want 3", stack.Props["active"])
+	stack := &models.NodeJSON{Type: "StackedWidget", Props: map[string]any{}}
+	if !applySyntheticEdit(stack, inputs.PropertyEdited{Key: "syn:active", Value: 2}) {
+		t.Error("syn:active 2 should apply")
+	}
+	if got, _ := stack.Props["active"].(int); got != 2 {
+		t.Errorf("active = %v, want 2", stack.Props["active"])
+	}
+	if applySyntheticEdit(stack, inputs.PropertyEdited{Key: "syn:active", Value: -1}) {
+		t.Error("syn:active -1 should be refused")
+	}
+	if got, _ := stack.Props["active"].(int); got != 2 {
+		t.Errorf("active = %v after a refused -1, want 2", stack.Props["active"])
 	}
 
-	// FileExplorer: a set root writes the prop, an empty root clears it.
-	fe := &models.NodeJSON{Type: "FileExplorer", Props: map[string]interface{}{"root": "src"}}
-	applySyntheticEdit(fe, inputs.PropertyEdited{Key: "syn:root", Field: "root", Value: "lib"}, func() { changed++ })
-	if got, _ := fe.Props["root"].(string); got != "lib" {
-		t.Errorf("root prop = %v, want lib", fe.Props["root"])
+	fe := &models.NodeJSON{Type: "FileExplorer", Props: map[string]any{"root": "lib"}}
+	if !applySyntheticEdit(fe, inputs.PropertyEdited{Key: "syn:root", Value: ""}) {
+		t.Error("syn:root \"\" should apply")
 	}
-	applySyntheticEdit(fe, inputs.PropertyEdited{Key: "syn:root", Field: "root", Value: ""}, func() { changed++ })
-	if _, ok := fe.Props["root"]; ok {
-		t.Errorf("empty root should clear the prop, got %v", fe.Props["root"])
+	if _, has := fe.Props["root"]; has {
+		t.Errorf("root = %v, want deleted", fe.Props["root"])
 	}
 
-	// Container: the scroll row maps its picked name to the overflow pair.
-	c := &models.NodeJSON{Type: "Container", Props: map[string]interface{}{}}
-	applySyntheticEdit(c, inputs.PropertyEdited{Key: "syn:scroll", Field: "Scroll", Value: "Vertical"}, func() { changed++ })
-	if got, _ := c.Props["OverflowY"].(string); got != "OverflowAuto" {
-		t.Errorf("OverflowY = %v, want OverflowAuto", c.Props["OverflowY"])
+	ct := &models.NodeJSON{Type: "Container", Props: map[string]any{}}
+	if !applySyntheticEdit(ct, inputs.PropertyEdited{Key: "syn:scroll", Value: "Both"}) {
+		t.Error("syn:scroll Both should apply")
 	}
-	if _, ok := c.Props["OverflowX"]; ok {
-		t.Errorf("OverflowX should stay unset for Vertical, got %v", c.Props["OverflowX"])
-	}
-
-	// Splitter: the split and handle rows write their float props.
-	sp := &models.NodeJSON{Type: "Splitter", Props: map[string]interface{}{}}
-	applySyntheticEdit(sp, inputs.PropertyEdited{Key: "syn:split", Field: "Ratio", Value: 0.7}, func() { changed++ })
-	applySyntheticEdit(sp, inputs.PropertyEdited{Key: "syn:handle", Field: "HandleMult", Value: 3.0}, func() { changed++ })
-	if got, _ := sp.Props["Ratio"].(float64); got != 0.7 {
-		t.Errorf("Ratio = %v, want 0.7", sp.Props["Ratio"])
-	}
-	if got, _ := sp.Props["HandleMult"].(float64); got != 3.0 {
-		t.Errorf("HandleMult = %v, want 3", sp.Props["HandleMult"])
-	}
-	if changed != 6 {
-		t.Errorf("onChange fired %d times, want 6 (one per successful write)", changed)
-	}
-
-	// An unknown key or an undecodable value writes nothing and fires nothing.
-	before := len(sp.Props)
-	applySyntheticEdit(sp, inputs.PropertyEdited{Key: "syn:nope", Value: 1}, func() { t.Error("unknown key should not fire") })
-	applySyntheticEdit(sp, inputs.PropertyEdited{Key: "syn:split", Value: "not a float"}, func() { t.Error("undecodable value should not fire") })
-	if len(sp.Props) != before {
-		t.Error("invalid edits should write nothing")
+	for _, k := range []string{"OverflowX", "OverflowY"} {
+		if ct.Props[k] != "OverflowAuto" {
+			t.Errorf("%s = %v, want OverflowAuto", k, ct.Props[k])
+		}
 	}
 }

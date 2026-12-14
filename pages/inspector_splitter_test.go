@@ -1,11 +1,11 @@
 package pages
 
 import (
-	"slices"
 	"testing"
 
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/widgetschema"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -25,16 +25,18 @@ func TestSplitterControls_HidesRawRatioField(t *testing.T) {
 }
 
 // TestSplitterControls_RenderAllControls confirms the synthetic Splitter rows
-// surface both pane-sizing controls the widget needs: the split row and the
-// handle-size row.
+// surface both pane-sizing controls the widget needs: the split row (an int
+// percent) and the handle-size row (a float).
 func TestSplitterControls_RenderAllControls(t *testing.T) {
 	node := &models.NodeJSON{Type: "Splitter", Props: map[string]any{}}
-	keys := rowKeys(syntheticPropRows(node.Type, node, nil))
-	if !slices.Contains(keys, "syn:split") {
-		t.Errorf("Splitter rows = %v, want syn:split", keys)
+	rows := syntheticPropRows(node, nil)
+	split, ok := rowByKey(rows, "syn:split")
+	if !ok || split.Field.Type != glimcat.FieldInt {
+		t.Errorf("Splitter rows = %v, want syn:split FieldInt", rowKeys(rows))
 	}
-	if !slices.Contains(keys, "syn:handle") {
-		t.Errorf("Splitter rows = %v, want syn:handle", keys)
+	handle, ok := rowByKey(rows, "syn:handle")
+	if !ok || handle.Field.Type != glimcat.FieldFloat {
+		t.Errorf("Splitter rows = %v, want syn:handle FieldFloat", rowKeys(rows))
 	}
 }
 
@@ -44,11 +46,16 @@ func TestSplitterControls_RenderAllControls(t *testing.T) {
 func TestSplitterControls_WriteProps(t *testing.T) {
 	node := &models.NodeJSON{Type: "Splitter", Props: map[string]any{}}
 	changed := 0
-	applySyntheticEdit(node, inputs.PropertyEdited{Key: "syn:split", Field: "Ratio", Value: 0.7}, func() { changed++ })
-	if got, _ := node.Props["Ratio"].(float64); got < 0.69 || got > 0.71 {
-		t.Errorf("Ratio prop = %v, want ~0.7 (the Split row must write the split)", node.Props["Ratio"])
+	onChange := func() { changed++ }
+	if applySyntheticEdit(node, inputs.PropertyEdited{Key: "syn:split", Value: 70}) {
+		onChange()
 	}
-	applySyntheticEdit(node, inputs.PropertyEdited{Key: "syn:handle", Field: "HandleMult", Value: 3.0}, func() { changed++ })
+	if got, _ := node.Props["Ratio"].(float64); got < 0.69 || got > 0.71 {
+		t.Errorf("Ratio prop = %v, want ~0.7 (the split row must write the split)", node.Props["Ratio"])
+	}
+	if applySyntheticEdit(node, inputs.PropertyEdited{Key: "syn:handle", Value: 3.0}) {
+		onChange()
+	}
 	if got, _ := node.Props["HandleMult"].(float64); got < 2.99 || got > 3.01 {
 		t.Errorf("HandleMult prop = %v, want 3", node.Props["HandleMult"])
 	}
@@ -62,13 +69,13 @@ func TestSplitterControls_WriteProps(t *testing.T) {
 // the 50/50 default).
 func TestSplitterControls_PrefillsFromProps(t *testing.T) {
 	node := &models.NodeJSON{Type: "Splitter", Props: map[string]any{"Ratio": 0.25, "HandleMult": 2.5}}
-	rows := syntheticPropRows(node.Type, node, nil)
+	rows := syntheticPropRows(node, nil)
 	split, ok := rowByKey(rows, "syn:split")
 	if !ok {
 		t.Fatal("no split row")
 	}
-	if got, _ := split.Value.(float64); got != 0.25 {
-		t.Errorf("split row seeded at %v, want 0.25 (must reflect the stored Ratio)", split.Value)
+	if got, _ := split.Value.(int); got != 25 {
+		t.Errorf("split row seeded at %v, want 25 (must reflect the stored Ratio)", split.Value)
 	}
 	handle, ok := rowByKey(rows, "syn:handle")
 	if !ok {
