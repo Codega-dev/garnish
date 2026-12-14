@@ -385,6 +385,12 @@ func newMainPage(startupProject string) *MainPage {
 			}
 		}
 	}
+	// One router over the shell answers app URLs ("#/…"): a notification's
+	// button and a document's app link both call nav.Open, which needs an
+	// installed router. Restore is not called: the session restore below
+	// already puts the person back where they were.
+	router := nav.New(s.shell)
+	nav.SetDefault(router)
 	s.bindThemeUndoRedo()
 
 	// The shell's trailing action carries the project menu. The shell owns
