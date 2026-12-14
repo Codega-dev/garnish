@@ -3399,15 +3399,18 @@ func (ct *ConfigureBinding) cellTypesForColumn(ds *models.Dataset, col int) []st
 }
 
 // alignNames index-aligns the segmented Alignment control with the string form
-// sourcetrip round-trips ("Left" is the default and maps to ColumnAlignLeft).
-var alignNames = []string{"Left", "Center", "Right"}
+// sourcetrip round-trips ("Auto" is the default: it maps to ColumnAlignAuto,
+// which right-aligns number columns, and stays implicit in saved source).
+var alignNames = []string{"Auto", "Left", "Center", "Right"}
 
 func alignIndex(name string) int {
 	switch name {
-	case "Center", "ColumnAlignCenter":
+	case "Left", "ColumnAlignLeft":
 		return 1
-	case "Right", "ColumnAlignRight":
+	case "Center", "ColumnAlignCenter":
 		return 2
+	case "Right", "ColumnAlignRight":
+		return 3
 	}
 	return 0
 }
@@ -3415,11 +3418,13 @@ func alignIndex(name string) int {
 func alignFromName(name string) inputs.ColumnAlign {
 	switch alignIndex(name) {
 	case 1:
-		return inputs.ColumnAlignCenter
+		return inputs.ColumnAlignLeft
 	case 2:
+		return inputs.ColumnAlignCenter
+	case 3:
 		return inputs.ColumnAlignRight
 	}
-	return inputs.ColumnAlignLeft
+	return inputs.ColumnAlignAuto
 }
 
 // mapEntry returns column i's authored map, or nil.
@@ -3523,6 +3528,8 @@ func (ct *ConfigureBinding) displayColumns(ds *models.Dataset) []inputs.TreeColu
 			Title:      title,
 			CellType:   entryString(maps, i, "CellType"),
 			Align:      alignFromName(entryString(maps, i, "Align")),
+			ValueKind:  entryString(maps, i, "ValueKind"),
+			Editor:     widgets.ColumnEditorFromProps(mapEntry(maps, i)),
 			Width:      mapInt(maps, i, "Width"),
 			MinWidth:   mapInt(maps, i, "MinWidth"),
 			Sortable:   mapBool(maps, i, "Sortable"),
