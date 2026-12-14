@@ -373,36 +373,11 @@ func (v *Variants) matrixRows() []data.Row {
 // and the Rules section's add button plus empty-state label.
 // IDs match variants.glimmer.go.
 func (v *Variants) wire() {
-	// FieldsGrid and StyleGrid are the declared grids a condition handler
-	// expands by key. Their row actions are declared here rather than in
-	// Build(): goread's shared SetActions case only accepts bare widget
-	// identifiers, so a []inputs.PropertyAction literal in Build() cannot
-	// round-trip through a designer save. Everything else about the grids is
-	// declared in Build().
+	// The declared grids (actions and toggle titles in Build()); the
+	// condition and descendant handlers reload and expand them by key.
 	v.fieldsGrid, _ = core.FindByID(v, "FieldsGrid").(*inputs.PropertyGrid)
 	v.styleGrid, _ = core.FindByID(v, "StyleGrid").(*inputs.PropertyGrid)
-	if v.fieldsGrid != nil {
-		v.fieldsGrid.SetActions([]inputs.PropertyAction{condAction})
-	}
-	if v.styleGrid != nil {
-		v.styleGrid.SetActions([]inputs.PropertyAction{condAction})
-	}
 	v.descGrid, _ = core.FindByID(v, "DescendantsGrid").(*inputs.PropertyGrid)
-	if v.descGrid != nil {
-		v.descGrid.SetActions([]inputs.PropertyAction{
-			{Name: gridActionUp, Icon: theme.IconArrowUp, Tooltip: "Move up"},
-			{Name: gridActionDown, Icon: theme.IconArrowDown, Tooltip: "Move down"},
-			{Name: gridActionAdd, Icon: theme.IconAdd, Tooltip: "Add"},
-			{Name: gridActionDelete, Icon: theme.IconDelete, Tooltip: "Delete"},
-		})
-	}
-	if rulesGrid, ok := core.FindByID(v, "RulesGrid").(*inputs.PropertyGrid); ok {
-		rulesGrid.SetActions([]inputs.PropertyAction{
-			{Name: gridActionUp, Icon: theme.IconArrowUp, Tooltip: "Move up"},
-			{Name: gridActionDown, Icon: theme.IconArrowDown, Tooltip: "Move down"},
-			{Name: gridActionDelete, Icon: theme.IconDelete, Tooltip: "Delete"},
-		})
-	}
 	if picker, ok := core.FindByID(v, "vm-picker").(*inputs.ComboBox); ok {
 		v.picker = picker
 		// Outlined labeled selector: the label notches the top border rather than

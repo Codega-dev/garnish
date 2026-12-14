@@ -46,6 +46,7 @@ func (variants *Variants) Build() {
 	vm_fields_hdr.Typography = theme.UITextStyleSubtitle
 	vm_panel.AddChild(vm_fields_hdr)
 	FieldsGrid := inputs.NewPropertyGrid("FieldsGrid")
+	FieldsGrid.SetActions([]inputs.PropertyAction{{Name: condActionAdd, Icon: theme.IconAdd, Tooltip: "Add condition"}})
 	FieldsGrid.SetToggleTitle("Show")
 	vm_panel.AddChild(FieldsGrid)
 	vm_sep_3 := inputs.NewSeparator("vm-sep-3")
@@ -54,6 +55,7 @@ func (variants *Variants) Build() {
 	vm_style_hdr.Typography = theme.UITextStyleSubtitle
 	vm_panel.AddChild(vm_style_hdr)
 	StyleGrid := inputs.NewPropertyGrid("StyleGrid")
+	StyleGrid.SetActions([]inputs.PropertyAction{{Name: condActionAdd, Icon: theme.IconAdd, Tooltip: "Add condition"}})
 	StyleGrid.SetToggleTitle("Show")
 	vm_panel.AddChild(StyleGrid)
 	vm_sep_4 := inputs.NewSeparator("vm-sep-4")
@@ -75,6 +77,7 @@ func (variants *Variants) Build() {
 	vm_panel.AddChild(vm_rules_hdr_row)
 	RulesGrid := inputs.NewPropertyGrid("RulesGrid")
 	RulesGrid.SetVisible(false)
+	RulesGrid.SetActions([]inputs.PropertyAction{{Name: gridActionUp, Icon: theme.IconArrowUp, Tooltip: "Move up"}, {Name: gridActionDown, Icon: theme.IconArrowDown, Tooltip: "Move down"}, {Name: gridActionDelete, Icon: theme.IconDelete, Tooltip: "Delete"}})
 	vm_panel.AddChild(RulesGrid)
 	vm_rules_empty := inputs.NewLabel("vm-rules-empty", "No conditional rules — uniform chrome decides.")
 	vm_rules_empty.SetVisible(false)
@@ -105,6 +108,7 @@ func (variants *Variants) Build() {
 	vm_desc_hdr_row.AddChild(vm_desc_add)
 	vm_panel.AddChild(vm_desc_hdr_row)
 	DescendantsGrid := inputs.NewPropertyGrid("DescendantsGrid")
+	DescendantsGrid.SetActions([]inputs.PropertyAction{{Name: gridActionUp, Icon: theme.IconArrowUp, Tooltip: "Move up"}, {Name: gridActionDown, Icon: theme.IconArrowDown, Tooltip: "Move down"}, {Name: gridActionAdd, Icon: theme.IconAdd, Tooltip: "Add"}, {Name: gridActionDelete, Icon: theme.IconDelete, Tooltip: "Delete"}})
 	vm_panel.AddChild(DescendantsGrid)
 	vm_desc_empty := inputs.NewLabel("vm-desc-empty", "No descendant styles — children wear their code defaults.")
 	vm_panel.AddChild(vm_desc_empty)
