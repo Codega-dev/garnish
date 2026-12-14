@@ -118,21 +118,15 @@ func TestPluginConfig_RowsCarryDocAndTitle(t *testing.T) {
 	if name.Text != wantName {
 		t.Errorf("name = %q, want %q", name.Text, wantName)
 	}
-	// Doc rides the name cell tooltip (declared by the grid). Verify the row spec carries it.
-	var modelRow inputs.PropertyRow
-	c.grid.Source().Page("", 0, 0, func(page data.Page[inputs.PropertyRow], err error) {
-		if err != nil {
-			return
+	// Doc rides the name cell tooltip (declared by the grid).
+	var tipText string
+	for _, child := range name.Children() {
+		if tip, ok := child.(*inputs.ToolTip); ok {
+			tipText = tip.Text
 		}
-		for _, r := range page.Items {
-			if string(r.Key) == "MODEL_DIR" {
-				modelRow = r
-				break
-			}
-		}
-	})
-	if modelRow.Field.Doc != "Where the weights live. (restart to apply)" {
-		t.Errorf("doc = %q, want helper text", modelRow.Field.Doc)
+	}
+	if tipText != "Where the weights live. (restart to apply)" {
+		t.Errorf("tooltip = %q, want helper text", tipText)
 	}
 
 	str, _ := core.FindByID(c, "cfg-hint-grid-MODEL_DIR-val").(*inputs.TextInput)
@@ -294,21 +288,14 @@ func TestPluginConfig_BoolKeepsDocCaption(t *testing.T) {
 	if name == nil {
 		t.Fatal("bool name cell missing")
 	}
-	_ = name
-	var verboseRow inputs.PropertyRow
-	c.grid.Source().Page("", 0, 0, func(page data.Page[inputs.PropertyRow], err error) {
-		if err != nil {
-			return
+	var tipText string
+	for _, child := range name.Children() {
+		if tip, ok := child.(*inputs.ToolTip); ok {
+			tipText = tip.Text
 		}
-		for _, r := range page.Items {
-			if string(r.Key) == "VERBOSE" {
-				verboseRow = r
-				break
-			}
-		}
-	})
-	if verboseRow.Field.Doc != "Chatty logging." {
-		t.Errorf("doc = %q, want doc", verboseRow.Field.Doc)
+	}
+	if tipText != "Chatty logging." {
+		t.Errorf("tooltip = %q, want doc", tipText)
 	}
 }
 
