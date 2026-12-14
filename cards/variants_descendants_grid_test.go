@@ -106,7 +106,7 @@ func TestVariants_DescendantsGridEdits(t *testing.T) {
 		t.Errorf("a child pick reloaded %d times, want 1", reloads)
 	}
 
-	v.OnDescendantsGridAction(inputs.PropertyActionEvent{Key: "dr:0", Action: gridActionAdd})
+	clickGridAction(t, v, "DescendantsGrid-dr:0-act-"+gridActionAdd)
 	vr, _ = catalog.LookupVariant("Button", "DescEdits")
 	ovs := vr.Descendants[0].Overrides
 	if len(ovs) != 2 {

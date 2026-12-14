@@ -128,7 +128,7 @@ func TestVariants_RulesGridEdits(t *testing.T) {
 	}
 
 	v.addCondRule()
-	v.OnRulesGridAction(inputs.PropertyActionEvent{Key: "cr:0", Action: gridActionDown})
+	clickGridAction(t, v, "RulesGrid-cr:0-act-"+gridActionDown)
 	vr, _ := catalog.LookupVariant("Button", "RulesGridEdits")
 	if vr.ChildRules[0].Value != "0" || vr.ChildRules[1].Value != "9" {
 		t.Errorf("after down: %+v, want the added rule first", vr.ChildRules)
@@ -166,4 +166,16 @@ func TestVariants_ChildStylesGridIsLocked(t *testing.T) {
 			t.Errorf("locked Child styles grid built an action %q", id)
 		}
 	}
+}
+
+// clickGridAction lays the Variants tab out and clicks one declared grid
+// action cell (<grid>-<key>-act-<action>), the way an author does.
+func clickGridAction(t *testing.T, v *Variants, id string) {
+	t.Helper()
+	v.Layout(render.Rect{W: 560, H: 4000})
+	b, ok := core.FindByID(v, id).(*inputs.Button)
+	if !ok {
+		t.Fatalf("no action cell %q", id)
+	}
+	b.TriggerClick()
 }
