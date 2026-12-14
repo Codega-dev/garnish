@@ -98,7 +98,7 @@ var handWiringBacklog = map[string]int{
 	"pages/files_editor.go":                 5,
 	"pages/gpu_queue.go":                    8,
 	"pages/groups.go":                       2,
-	"pages/inspector.go":                    14,
+	"pages/inspector.go":                    9,
 	"pages/inspector_datasource.go":         1,
 	"pages/inspector_record.go":             5,
 	"pages/inspector_tab_header.go":         2,

@@ -1722,9 +1722,7 @@ func (d *Designer) refreshInspector() {
 		}
 	} else if node == nil {
 		// Drain the last selection's chrome subscriptions, then let the inspector
-		// render its own empty state (a hint + collapsed body). The old
-		// showSpecialInspectorBody targeted a "custom-fields" slot the new layout
-		// no longer has, so it left the header hidden and the tables orphaned.
+		// render its own empty state (a hint + collapsed body).
 		for _, u := range d.inspectorChromeUnsub {
 			if u != nil {
 				u()
@@ -1733,14 +1731,12 @@ func (d *Designer) refreshInspector() {
 		d.inspectorChromeUnsub = nil
 		if d.inspectorChrome != nil {
 			d.inspectorChrome.SetSelection(nil)
-		}
-		// Empty the dynamic slot too. The scaffold persists across selections,
-		// so a Data / Record / Bind-field combo built for the last selection
-		// otherwise stays on screen under the "select a widget" hint — a live
-		// control still wired to a node the user is no longer looking at.
-		if cf, ok := core.FindByID(d.inspectorBody, "custom-fields").(*inputs.Container); ok {
-			cf.ClearChildren()
-			cf.SetVisible(false)
+			// Empty the declared sections too. The scaffold persists across
+			// selections, so a section body built for the last selection
+			// otherwise stays on screen under the "select a widget" hint — a
+			// live control still wired to a node the user is no longer looking
+			// at.
+			d.inspectorChrome.ClearSections()
 		}
 	} else {
 		d.fillInspectorScaffold(node, parent, live, liveParent, editFn, onRename, onConvert)
@@ -1766,11 +1762,11 @@ func (d *Designer) refreshInspector() {
 }
 
 // fillInspectorScaffold binds the persistent glimmer scaffold to a selected
-// widget node: the common chrome (type / ID / Variant) is bound in place, the
-// dynamic middle fills the custom-fields slot, and the Sizing / Style accordion
-// bodies are replaced with the live controls. The chrome's prior subscriptions
-// are drained first — the widgets persist, so re-subscribing without draining
-// would stack stale closures (see bindCommonChrome).
+// widget node: the common chrome (type / ID / Variant) is bound in place and
+// the declared sections take the selection's bodies via SetSections. The
+// chrome's prior subscriptions are drained first — the widgets persist, so
+// re-subscribing without draining would stack stale closures (see
+// bindCommonChrome).
 func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, liveParent core.Widget, editFn func(), onRename func(oldID, newID string) bool, onConvert func(id, newType string)) {
 	root := d.inspectorBody
 	for _, u := range d.inspectorChromeUnsub {
@@ -1786,46 +1782,38 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 		fieldsDoc = d.canvas.Doc()
 		fieldsCols = d.schemaColumnsFor
 	}
-	fields := customFieldsForCtx(fieldsDoc, fieldsCols, d.registry, node, parent, live, liveParent, editFn, d.paletteTypes, d.clickFuncNames)
-	if cf, ok := core.FindByID(root, "custom-fields").(*inputs.Container); ok {
-		cf.ClearChildren()
-		for _, w := range fields {
-			cf.AddChild(w)
+	sec := inspectorSectionsFor(fieldsDoc, fieldsCols, node, parent, live, liveParent, editFn, d.clickFuncNames)
+	// The data/record sections reveal follow-up combos on change (Record →
+	// master → trigger), which needs the inspector rebuild editFn's
+	// re-entrancy guard suppresses. These are click-driven combos, not
+	// mid-keystroke text fields, so rebuilding after the guard clears is
+	// safe — refresh explicitly once editFn returns.
+	structEdit := func() { editFn(); d.refreshInspector() }
+	// Inline Data source picker for a Tree/Table/List (needs Designer state,
+	// so it lives here rather than in inspectorSectionsFor).
+	if d.canvas != nil && dataReadyNodeType(node.Type) {
+		if s := buildDataSourceSection(d.canvas.Doc(), node, d.queryTableNames(), structEdit); s != nil {
+			sec.Data = s
 		}
-		// The data/record sections reveal follow-up combos on change (Record →
-		// master → trigger), which needs the inspector rebuild editFn's
-		// re-entrancy guard suppresses. These are click-driven combos, not
-		// mid-keystroke text fields, so rebuilding after the guard clears is
-		// safe — refresh explicitly once editFn returns.
-		structEdit := func() { editFn(); d.refreshInspector() }
-		// Inline Data source picker for a Tree/Table/List (needs Designer state,
-		// so it lives here rather than in customFieldsFor).
-		if d.canvas != nil && dataReadyNodeType(node.Type) {
-			if sec := buildDataSourceSection(d.canvas.Doc(), node, d.queryTableNames(), structEdit); sec != nil {
-				cf.AddChild(sec)
-			}
-		}
-		// Record scope: a container can bind to one row; a value-sink widget
-		// inside a record scope binds a field to a column. Per-property
-		// binds live in the Fields tree's free-solo cells (wired above),
-		// not here. Both need Designer schema state, so they live here
-		// alongside the Data source picker.
-		if d.canvas != nil {
-			doc := d.canvas.Doc()
-			if sec := buildRecordSection(doc, node, d.registry, d.queryTableNames(), d.schemaColumnsFor, structEdit); sec != nil {
-				cf.AddChild(sec)
-			}
-			if scope := enclosingRecordScope(doc, node.ID); scope != nil {
-				cols := d.schemaColumnsFor(scope.QueryField())
-				if sec := buildFieldBindSection(doc, node, d.registry, scope, cols, d.schemaColumnsFor, structEdit); sec != nil {
-					cf.AddChild(sec)
-				}
-			}
-		}
-		// Hide the slot when the widget has no custom fields — an empty
-		// container is just wasted space (and reads as a stray box).
-		cf.SetVisible(len(cf.Children()) > 0)
 	}
+	// Record scope: a container can bind to one row; a value-sink widget
+	// inside a record scope binds a field to a column. Per-property
+	// binds live in the Fields tree's free-solo cells (wired above),
+	// not here. Both need Designer schema state, so they live here
+	// alongside the Data source picker.
+	if d.canvas != nil {
+		doc := d.canvas.Doc()
+		if s := buildRecordSection(doc, node, d.registry, d.queryTableNames(), d.schemaColumnsFor, structEdit); s != nil {
+			sec.Record = s
+		}
+		if scope := enclosingRecordScope(doc, node.ID); scope != nil {
+			cols := d.schemaColumnsFor(scope.QueryField())
+			if s := buildFieldBindSection(doc, node, d.registry, scope, cols, d.schemaColumnsFor, structEdit); s != nil {
+				sec.FieldBind = s
+			}
+		}
+	}
+	d.inspectorChrome.SetSections(sec)
 	// Sizing and Style are NOT filled here: both are rows in the Inspector's own
 	// Fields / Style trees, paged from FieldsSource / StyleSource against the
 	// selection this function's caller hands over. The scaffold used to carry an
@@ -1836,8 +1824,9 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 }
 
 // showSpecialInspectorBody hides the scaffold's fixed chrome (type / ID /
-// Variant / Sizing / Style) — which doesn't apply to a column, tab-header, or
-// empty selection — and renders a standalone body into the custom-fields slot.
+// Variant) — which doesn't apply to a special (non-widget) selection like a
+// tab header — empties the per-widget sections, and renders the standalone
+// body into the declared special section.
 func (d *Designer) showSpecialInspectorBody(body core.Widget) {
 	root := d.inspectorBody
 	for _, u := range d.inspectorChromeUnsub {
@@ -1849,10 +1838,8 @@ func (d *Designer) showSpecialInspectorBody(body core.Widget) {
 	for _, id := range []string{"ip-header", "ip-header-convert", "ip-id-input", "ed_fld_Variant"} {
 		setVisibleByID(root, id, false)
 	}
-	if cf, ok := core.FindByID(root, "custom-fields").(*inputs.Container); ok {
-		cf.ClearChildren()
-		cf.AddChild(body)
-		cf.SetVisible(true) // a special body always has content
+	if d.inspectorChrome != nil {
+		d.inspectorChrome.ShowSpecialSection(body)
 	}
 }
 
