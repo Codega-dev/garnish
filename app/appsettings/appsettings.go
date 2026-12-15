@@ -124,30 +124,6 @@ func Save(s Settings) error {
 	return saveTo(browserStore(), s)
 }
 
-// underTempDir reports whether dir lies inside the OS temp directory, or
-// inside $GOTMPDIR: since Go 1.26 t.TempDir() roots there when it is set, so
-// a test-redirected config dir lives under it rather than os.TempDir().
-func underTempDir(dir string) bool {
-	d, err := filepath.Abs(dir)
-	if err != nil {
-		return false
-	}
-	for _, root := range []string{os.TempDir(), os.Getenv("GOTMPDIR")} {
-		if root == "" {
-			continue
-		}
-		tmp, err := filepath.Abs(root)
-		if err != nil {
-			continue
-		}
-		rel, err := filepath.Rel(tmp, d)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return true
-		}
-	}
-	return false
-}
-
 // testDir is this test process's own, new settings directory. It is never
 // named by the process id: ids are reused (they restart at a reboot and in
 // every PID namespace) and the directory outlives the process, so a test then
@@ -174,7 +150,7 @@ var startConfigDir, _ = os.UserConfigDir()
 // defaults (it did: the WSL copy lost its server URL and keys on 2026-10-16).
 func Path() string {
 	dir, err := os.UserConfigDir()
-	if testing.Testing() && (err != nil || dir == startConfigDir || !underTempDir(dir)) {
+	if testing.Testing() && (err != nil || dir == startConfigDir) {
 		// A test that redirected the config dir into a temp dir (t.Setenv of
 		// APPDATA / XDG_CONFIG_HOME / HOME, as the fake-omni helper does)
 		// keeps its seeded file; anything else gets a per-process temp file.
