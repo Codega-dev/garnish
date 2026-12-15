@@ -148,12 +148,16 @@ var startConfigDir, _ = os.UserConfigDir()
 // page saves on every toggle and auth saves on sign-in, so a test that drives
 // either would otherwise overwrite the developer's real settings with
 // defaults (it did: the WSL copy lost its server URL and keys on 2026-10-16).
+// The one exception: a config dir redirected away from the one the process
+// started with is honoured, wherever it lies, so a test that seeds its own
+// config dir reads and writes there.
 func Path() string {
 	dir, err := os.UserConfigDir()
 	if testing.Testing() && (err != nil || dir == startConfigDir) {
-		// A test that redirected the config dir into a temp dir (t.Setenv of
-		// APPDATA / XDG_CONFIG_HOME / HOME, as the fake-omni helper does)
-		// keeps its seeded file; anything else gets a per-process temp file.
+		// A test that redirected the config dir away from the one the
+		// process started with (t.Setenv of APPDATA / XDG_CONFIG_HOME /
+		// HOME, as the fake-omni helper does) keeps its seeded file; an
+		// unresolvable or unchanged config dir gets a per-process temp file.
 		return filepath.Join(testDir(), "settings.json")
 	}
 	if err != nil {
