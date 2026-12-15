@@ -386,6 +386,11 @@ func newMainPage(startupProject string) *MainPage {
 	router.HandleRoute("tickets", s.ticketsRoute)
 	s.bindThemeUndoRedo()
 
+	// The top bar's chrome (project menu, search, voice, avatar) wires
+	// before the project menu: the bar's project button is what the menu
+	// hangs off once the rail stops carrying it.
+	s.wireTopBar()
+
 	// The shell's trailing action carries the project menu. The shell owns
 	// the chrome shape (rail action cell, top-bar button, …); Attach hands
 	// it the items so a re-skin keeps the menu.
@@ -592,15 +597,19 @@ func (s *MainPage) wireAuthGate() {
 	s.refreshAuthGate()
 }
 
-// refreshAuthGate applies the signed-in state to the gate slot and the rail.
-// A saved APIKey shows the panels; without one the sign-in control owns the
-// window and no data panel stays live to issue an empty-token request.
+// refreshAuthGate applies the signed-in state to the gate slot, the top bar
+// and the rail. A saved APIKey shows the panels; without one the sign-in
+// control owns the window and no data panel stays live to issue an
+// empty-token request.
 func (s *MainPage) refreshAuthGate() {
 	has := appsettings.Load().HasDataToken()
 	flipped := has != s.gateSignedIn
 	s.gateSignedIn = has
 	if host, ok := core.FindByID(s, "auth-gate").(*inputs.Container); ok && host != nil {
 		host.SetVisible(!has)
+	}
+	if bar, ok := core.FindByID(s, topBarID).(*inputs.Container); ok && bar != nil {
+		bar.SetVisible(has)
 	}
 	if rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView); ok && rail != nil {
 		rail.SetVisible(has)
