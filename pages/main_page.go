@@ -387,13 +387,12 @@ func newMainPage(startupProject string) *MainPage {
 	s.bindThemeUndoRedo()
 
 	// The top bar's chrome (project menu, search, voice, avatar) wires
-	// before the project menu: the bar's project button is what the menu
-	// hangs off once the rail stops carrying it.
+	// before the project menu: the bar's project button carries the menu.
 	s.wireTopBar()
 
-	// The shell's trailing action carries the project menu. The shell owns
-	// the chrome shape (rail action cell, top-bar button, …); Attach hands
-	// it the items so a re-skin keeps the menu.
+	// The bar's project button owns the project menu; a shell with its own
+	// project chrome (drawer, sidebar, search, top-bar) keeps it there, and
+	// the bar's button stands down so the menu is never duplicated.
 	s.wireProjectMenu()
 
 	s.wireSessionRestore(s.shell, designer, setStatus)
@@ -423,18 +422,20 @@ func windowTitleForDir(dir string) string {
 	return filepath.Base(dir)
 }
 
-// RefreshWindowTitle pushes the title for the open project (if any)
-// through ApplyWindowTitle. No-op without the hook. Exported so the
-// launcher refreshes after installing the hook — the constructor runs
+// RefreshWindowTitle refreshes the open project's identity on both of its
+// surfaces: the top bar's project button and, through ApplyWindowTitle, the
+// OS window title. The title half is a no-op without the hook. Exported so
+// the launcher refreshes after installing the hook — the constructor runs
 // before the launcher can assign it, so a boot-time refresh inside
 // newMainPage alone would always see a nil hook.
 func (s *MainPage) RefreshWindowTitle() {
-	if s.ApplyWindowTitle == nil {
-		return
-	}
 	dir := ""
 	if s.designer != nil {
 		dir = s.designer.ProjectRoot()
+	}
+	s.refreshTopBarProject(dir)
+	if s.ApplyWindowTitle == nil {
+		return
 	}
 	s.ApplyWindowTitle(windowTitleForDir(dir))
 }
@@ -1163,41 +1164,56 @@ func (s *MainPage) wireVoiceHoldKey() {
 }
 
 // wireProjectMenu hands the "New Page…" / "Open Project…" / "New Project"
-// items to the shell, which installs them into its own chrome. Items name
-// their actions by ActionID and the menu is given the registry, so rows
-// resolve labels, icons and chords from it at open time and run through it
-// when picked. No-op when the shell is nil, so a layout edit that drops
-// the chrome degrades gracefully.
+// items to the top bar's project button, which owns the menu from here on:
+// the rail no longer ships a trailing menu action. Items name their actions
+// by ActionID and the menu is given the registry, so rows resolve labels,
+// icons and chords from it at open time and run through it when picked.
+//
+// A shell with its own project chrome (drawer, sidebar, search, top-bar)
+// keeps the menu there — Attach installs it — and the bar's button stands
+// down so the menu is never duplicated. Rail and top-tabs shells have no
+// project chrome of their own; the bar's button carries the menu alone. A
+// nil shell (a layout edit that dropped the rail) degrades to the bar
+// owning it, so the menu survives the edit.
 func (s *MainPage) wireProjectMenu() {
-	if s.shell == nil {
-		return
-	}
-	s.shell.AttachProjectMenu([]menus.MenuItem{
+	items := []menus.MenuItem{
 		{ActionID: "page.new"},
 		{ActionID: "project.open"},
 		{ActionID: "project.new"},
-	})
-	s.giveProjectMenuActions()
-	s.pinRailMenuGlyph()
-}
-
-// giveProjectMenuActions forwards the action registry to the shell chrome's
-// project-menu buttons, so ActionID rows resolve at open time. The rail
-// shell keeps its menu on the trailing action button; drawer/search/sidebar
-// shells keep it on their project button. Walked from the live tree so a
-// re-skinned Build still resolves.
-func (s *MainPage) giveProjectMenuActions() {
-	if tvProvider, ok := s.shell.(interface{ TabView() *inputs.TabView }); ok && tvProvider.TabView() != nil {
-		tv := tvProvider.TabView()
-		for i := 0; i < tv.RailLen(); i++ {
-			if !tv.IsAction(i) {
-				continue
-			}
-			if btn := tv.HeaderButton(i); btn != nil && len(btn.Menu) > 0 {
-				btn.SetActions(s.commands)
-			}
+	}
+	standDown := false
+	if s.shell != nil {
+		switch s.shell.Kind() {
+		case ShellRail, ShellTopTabs:
+			// No project chrome of its own — the bar owns the menu.
+		default:
+			s.shell.AttachProjectMenu(items)
+			standDown = true
 		}
 	}
+	if btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button); ok && btn != nil {
+		if standDown {
+			btn.Menu = nil
+			btn.SetVisible(false)
+		} else {
+			btn.Menu = items
+			btn.SetTooltip("Project menu")
+			btn.SetVisible(true)
+		}
+	}
+	s.giveProjectMenuActions()
+	dir := ""
+	if s.designer != nil {
+		dir = s.designer.ProjectRoot()
+	}
+	s.refreshTopBarProject(dir)
+}
+
+// giveProjectMenuActions forwards the action registry to the live tree's
+// project-menu buttons, so ActionID rows resolve at open time. The bar's
+// project button and a re-skinned shell's project button are both regular
+// tree children, so one walk covers them.
+func (s *MainPage) giveProjectMenuActions() {
 	var walk func(w core.Widget)
 	walk = func(w core.Widget) {
 		if w == nil {
@@ -1216,31 +1232,6 @@ func (s *MainPage) giveProjectMenuActions() {
 		}
 	}
 	walk(s)
-}
-
-// pinRailMenuGlyph pins the menu glyph on the rail's trailing action entry,
-// found by kind rather than rail index. Absolute indices go stale whenever
-// a tab is inserted ahead of the spacer — SetTabIconByName(14) silently
-// landed on the spacer after Helpdesk was added and the glyph vanished —
-// but the trailing action is always findable. Only an empty slot is
-// filled, so a designer-customized glyph is never stomped. Build()'s
-// SetTabIconByName literal stays as the canvas source of truth; this is
-// the runtime safety net beneath it. No-op on non-rail shells.
-func (s *MainPage) pinRailMenuGlyph() {
-	tw, ok := s.shell.(interface{ TabView() *inputs.TabView })
-	if !ok || tw.TabView() == nil {
-		return
-	}
-	tv := tw.TabView()
-	for i := tv.RailLen() - 1; i >= 0; i-- {
-		if !tv.IsAction(i) {
-			continue
-		}
-		if btn := tv.HeaderButton(i); btn != nil && btn.Text == "" && btn.IconName == "" {
-			tv.SetTabIcon(i, "menu")
-		}
-		break
-	}
 }
 
 func (s *MainPage) applyMainPageStyling() {

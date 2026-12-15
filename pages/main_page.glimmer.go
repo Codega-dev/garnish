@@ -143,8 +143,6 @@ func (mainPage *MainPage) Build() {
 	main_rail.AddSpacer()
 	main_rail.AddActionTab("Voice", nil)
 	main_rail.SetTabIconByName(18, "mic")
-	main_rail.AddMenuAction("", nil)
-	main_rail.SetTabIconByName(19, "menu")
 	mainPage.AddChild(main_rail)
 	main_status := inputs.NewLabel("main-status", "")
 	mainPage.AddChild(main_status)

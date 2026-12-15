@@ -57,3 +57,26 @@ func (s *MainPage) wireTopBar() {
 		in.SetStretch(0, 0)
 	}
 }
+
+// refreshTopBarProject renders the bar's project button: the open project's
+// display name with a trailing chevron, or the bare menu glyph with no
+// project open. The name comes from the same source as the OS window title
+// (windowTitleForDir: the garnish.json name, else the folder base), so the
+// bar and the window never disagree about which project is open. Build
+// declares the glyph state; this is the runtime half, called at boot and on
+// every project switch through RefreshWindowTitle.
+func (s *MainPage) refreshTopBarProject(dir string) {
+	btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button)
+	if !ok || btn == nil {
+		return
+	}
+	if dir == "" {
+		btn.SetText("")
+		btn.SetStartIcon("menu")
+		btn.SetEndIcon("")
+		return
+	}
+	btn.SetText(windowTitleForDir(dir))
+	btn.SetStartIcon("")
+	btn.SetEndIcon("expand_more")
+}
