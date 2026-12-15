@@ -166,6 +166,14 @@ type MainPage struct {
 	// barIdentityProbe substitutes the signed-in user's name lookup in
 	// tests; nil resolves it against the omni server.
 	barIdentityProbe func() string
+	// topBar is the top bar container, resolved at boot by wireTopBar;
+	// nil while the layout holds no such container. The per-frame
+	// compact watch reads the bar's granted width from here.
+	topBar *inputs.Container
+	// barCompact tracks the bar's compact-breakpoint shape: true while
+	// the bar's granted width is below the compact tier — the search
+	// field collapsed to its icon button, the caption stood down.
+	barCompact bool
 }
 
 // NewMainPage builds the top-level Garnish widget: it seeds the base
@@ -649,6 +657,7 @@ func (s *MainPage) Update() {
 	s.BaseWidget.Update()
 	s.drainVoiceUI()
 	s.drainVoiceReqs()
+	s.refreshBarBreakpoint()
 	// The history popover retries its session bind while open: the panel's
 	// presence probe lands asynchronously, and a refused bind re-offers
 	// the moment the harness is offered.

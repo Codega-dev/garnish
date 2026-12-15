@@ -174,7 +174,9 @@ func (s *MainPage) showVoiceCaption(body string, undo bool) {
 	}
 	s.dismissVoiceCaption()
 	s.voiceCaption.SetText(body)
-	s.voiceCaption.SetVisible(true)
+	// The caption stands down below the compact breakpoint (the bar's
+	// compact watch hides it); the text stays, so the wide shape shows it.
+	s.voiceCaption.SetVisible(!s.barCompact)
 	if s.voiceUndo != nil {
 		s.voiceUndo.SetVisible(undo)
 	}

@@ -41,8 +41,9 @@ const (
 func topBarHeight() int { return theme.Active().Tokens.Space(14) }
 
 // wireTopBar applies the bar's chrome: the horizontal inset that keeps the
-// children off the window edge (InsetUnitLg sides, InsetUnitSm top/bottom)
-// and the search field's stretch reset. The field's constructor installs
+// children off the window edge (InsetUnitLg sides, InsetUnitSm top/bottom),
+// the search field's stretch reset, and the field's focus wire that opens
+// the palette. The field's constructor installs
 // stretch(1,0) so a stretched field grows in a form; here it would share the
 // bar's leftover with the gap, so it goes back to content-sized. The reset
 // is a layout knob, not tree data — post-Build like the padding, where a
@@ -53,6 +54,7 @@ func (s *MainPage) wireTopBar() {
 	if !ok || bar == nil {
 		return
 	}
+	s.topBar = bar
 	if hl, ok := bar.LayoutEngine().(*layout.HorizontalLayout); ok && hl != nil {
 		pad := theme.Active().Tokens
 		hl.InnerPadding = render.Box{
@@ -64,6 +66,56 @@ func (s *MainPage) wireTopBar() {
 	}
 	if in, ok := core.FindByID(s, topBarInputID).(*inputs.TextInput); ok && in != nil {
 		in.SetStretch(0, 0)
+		// The field opens the palette on focus or click: the dispatcher
+		// grants focus on a click, so one focus-gain wire carries both,
+		// and the query already on screen seeds the palette. The chain
+		// keeps the field's own focus handler (caret, ring) first.
+		prevFocus := in.Base().OnFocus
+		in.Base().OnFocus = func(ev *core.FocusEvent) {
+			if prevFocus != nil {
+				prevFocus(ev)
+			}
+			if ev.Gained {
+				s.openPaletteFromSearch()
+			}
+		}
+	}
+}
+
+// refreshBarBreakpoint applies the bar's compact-breakpoint shape from the
+// bar's granted width: below the compact tier (BpSm) the search field
+// collapses to its icon button and the caption stands down. The bounds
+// width is the granted width; zero (not laid out yet) reads as wide, so the
+// bar boots in its full shape. Called every frame from Update.
+func (s *MainPage) refreshBarBreakpoint() {
+	if s.topBar == nil {
+		return
+	}
+	w := s.topBar.Bounds().W
+	compact := w > 0 && w < core.BreakpointSm
+	if compact != s.barCompact {
+		s.applyBarCompact(compact)
+	}
+}
+
+// applyBarCompact reshapes the bar for the compact tier: below it the
+// search field collapses to its icon button and the caption stands down
+// (its text stays, so the wide shape restores it); at or above it the
+// field returns and the caption follows the voice surface.
+func (s *MainPage) applyBarCompact(compact bool) {
+	s.barCompact = compact
+	if in, ok := core.FindByID(s, topBarInputID).(*inputs.TextInput); ok && in != nil {
+		in.SetVisible(!compact)
+	}
+	if icon, ok := core.FindByID(s, topBarIconID).(*inputs.Button); ok && icon != nil {
+		icon.SetVisible(compact)
+	}
+	if lbl, ok := core.FindByID(s, topBarCaptionID).(*inputs.Label); ok && lbl != nil {
+		if compact {
+			lbl.SetVisible(false)
+		} else if lbl.Text != "" {
+			lbl.SetVisible(true)
+		}
 	}
 }
 
@@ -91,9 +143,10 @@ func (s *MainPage) refreshTopBarProject(dir string) {
 }
 
 // applyBarIdentity renders the bar's avatar button for the signed-in user:
-// the account glyph with a menu holding the user's name (as a quiet initials
-// row) and the sign-out action. An empty name is no identity: the avatar
-// stands down rather than offer a menu about no one.
+// the initials of the name on the button itself, with a menu holding the
+// user's name (as a quiet initials row), Settings and the sign-out action.
+// An empty name is no identity: the avatar stands down rather than offer a
+// menu about no one.
 func (s *MainPage) applyBarIdentity(name string) {
 	btn, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
 	if !ok || btn == nil {
@@ -104,12 +157,31 @@ func (s *MainPage) applyBarIdentity(name string) {
 		btn.SetVisible(false)
 		return
 	}
+	initials := discussion.Initials(name)
 	btn.Menu = []menus.MenuItem{
-		{Label: name, Initials: discussion.Initials(name), Disabled: true},
+		{Label: name, Initials: initials, Disabled: true},
+		{Label: "Settings", OnClick: s.openSettingsFromBar},
 		{Label: "Sign out", OnClick: s.signOutFromBar},
 	}
+	// The initials are the avatar: the glyph gives way to the name's
+	// initials on the button itself.
+	btn.SetText(initials)
+	btn.SetIconName("")
 	btn.SetTooltip("Signed in as " + name)
 	btn.SetVisible(true)
+}
+
+// openSettingsFromBar raises the Settings page from the avatar's menu: the
+// same destination the rail's Settings tab opens, matched by page type so a
+// shell reorder or re-skin cannot break the route.
+func (s *MainPage) openSettingsFromBar() {
+	if s.shell == nil {
+		return
+	}
+	ShellSelectWhere(s.shell, func(w core.Widget) bool {
+		_, ok := w.(*Settings)
+		return ok
+	})
 }
 
 // resolveBarIdentityAsync resolves the signed-in user's name off the UI

@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/canvasedit"
+	"example.com/garnish/app/voicecmd"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -111,26 +114,53 @@ func paletteFilterText(t *testing.T, pal *inputs.CommandPalette) string {
 	return in.Text()
 }
 
-// TestTopBarSearchOpensPaletteWithText pins the search field's ask: Enter
-// on the field opens the palette seeded with the text on screen, and the
-// field keeps its text — refining the query is the palette's job now.
-func TestTopBarSearchOpensPaletteWithText(t *testing.T) {
+// TestTopBarSearchOpensPalette pins the search field's ask: the field
+// opens the palette on focus or click carrying the text on screen (the
+// dispatcher grants focus on a click, so one focus-gain wire carries both),
+// Enter submits it the same way, and a dismissed palette does not block the
+// next ask. The field keeps its text — refining the query is the palette's
+// job now.
+func TestTopBarSearchOpensPalette(t *testing.T) {
 	s := bareShell(t)
 	t.Cleanup(func() {
 		if s.paletteDialog != nil {
 			s.paletteDialog.Close()
 		}
 	})
+	s.wireTopBar()
 	in := searchField(t, s)
 	in.SetText("save")
-	in.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
-
-	pal := shownPalette(t, s)
-	if got := paletteFilterText(t, pal); got != "save" {
+	// Focus opens the palette seeded with the text on screen.
+	in.Base().OnFocus(&core.FocusEvent{Gained: true})
+	first := shownPalette(t, s)
+	if got := paletteFilterText(t, first); got != "save" {
 		t.Errorf("palette filter = %q, want %q", got, "save")
 	}
 	if got := in.Text(); got != "save" {
 		t.Errorf("search field text = %q after the ask, want it kept", got)
+	}
+	// A dismissed palette does not block the next ask: dismissing closes
+	// the shown paper, and the next focus opens a fresh palette carrying
+	// the field's new text.
+	first.Dismiss()
+	if s.paletteDialog.IsOpen() {
+		t.Fatal("the palette dialog survived its dismissal")
+	}
+	in.SetText("file")
+	in.Base().OnFocus(&core.FocusEvent{Gained: true})
+	second := shownPalette(t, s)
+	if second == first {
+		t.Fatal("the second ask reused the dismissed palette")
+	}
+	if got := paletteFilterText(t, second); got != "file" {
+		t.Errorf("palette filter = %q, want %q", got, "file")
+	}
+	// Enter on the field submits it into the palette the same way.
+	second.Dismiss()
+	in.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+	third := shownPalette(t, s)
+	if got := paletteFilterText(t, third); got != "file" {
+		t.Errorf("palette filter after Enter = %q, want %q", got, "file")
 	}
 }
 
@@ -222,17 +252,45 @@ func barOf(t *testing.T, s *MainPage) *inputs.Container {
 	return bar
 }
 
-// TestTopBarChildOrder pins the bar's declared order: project button, search
-// field, search icon, gap, mic, caption, Undo, avatar. The gap is the sole
-// stretcher, sitting between the query side and the voice/account side.
-func TestTopBarChildOrder(t *testing.T) {
+// TestTopBarOrder pins the bar's place and its declared order: the bar
+// spans the window's full width above the rail and the page content (it
+// sits between the auth gate and the rail in the page's vertical stack, its
+// height fixed at the sheet's 56 and its width free to span), and inside it
+// the leading-to-trailing order runs project button, search field, search
+// icon, gap, mic, caption, Undo, avatar. The gap is the sole stretcher,
+// sitting between the query side and the voice/account side.
+func TestTopBarOrder(t *testing.T) {
 	s := bareShell(t)
+	// The page's children, in order: the bar above the rail and content.
+	wantPage := []string{"Alert1", "auth-gate", topBarID, "main-rail", "main-status"}
+	kids := s.Children()
+	if len(kids) != len(wantPage) {
+		t.Fatalf("page has %d children, want %d", len(kids), len(wantPage))
+	}
+	for i, w := range kids {
+		if w.ID() != wantPage[i] {
+			t.Errorf("page child %d = %q, want %q", i, w.ID(), wantPage[i])
+		}
+	}
 	bar := barOf(t, s)
+	if bar.Parent() != core.Widget(s.BaseWidget) {
+		t.Fatal("the bar does not sit in the page's stack")
+	}
+	// Full width: the height is fixed at the sheet's bar height, the width
+	// is free — a vertical stack stretches it across the window.
+	h := topBarHeight()
+	if bar.Base().Hints.Min.H != h || bar.Base().Hints.Max.H != h {
+		t.Errorf("bar height hints = %d/%d, want the fixed %d", bar.Base().Hints.Min.H, bar.Base().Hints.Max.H, h)
+	}
+	if bar.Base().Hints.Max.W != 0 {
+		t.Errorf("bar width max = %d, want the unfixed 0 (full width)", bar.Base().Hints.Max.W)
+	}
+	// Leading-to-trailing order inside the bar.
 	want := []string{
 		topBarProjectID, topBarInputID, topBarIconID, topBarGapID,
 		topBarMicID, topBarCaptionID, topBarUndoID, topBarAvatarID,
 	}
-	kids := bar.Children()
+	kids = bar.Children()
 	if len(kids) != len(want) {
 		t.Fatalf("bar has %d children, want %d", len(kids), len(want))
 	}
@@ -243,24 +301,91 @@ func TestTopBarChildOrder(t *testing.T) {
 	}
 }
 
-// TestTopBarCompact pins the bar's chrome: the fixed height, the wiring's
-// inset that keeps the children off the window edge, and content-sized
-// children with the single gap absorbing the slack. The search field's
-// constructor installs a form stretch; the wiring's reset returns it to
-// content size.
+// TestTopBarCompact pins the bar's compact-breakpoint shape: below the
+// compact tier the caption collapses and the search field becomes its icon
+// button (which opens the palette); at or above it the field returns and
+// the caption follows the voice surface. The per-frame watch classifies the
+// bar's granted width: below the compact tier collapses, zero bounds (not
+// laid out yet) reads wide.
 func TestTopBarCompact(t *testing.T) {
 	s := bareShell(t)
-	bar := barOf(t, s)
-	in := core.FindByID(s, topBarInputID)
-	gap := core.FindByID(s, topBarGapID)
-	if in == nil || gap == nil {
-		t.Fatal("bar search field or gap not found")
+	t.Cleanup(func() {
+		if s.paletteDialog != nil {
+			s.paletteDialog.Close()
+		}
+	})
+	s.wireVoiceControl()
+	in := searchField(t, s)
+	icon, ok := core.FindByID(s, topBarIconID).(*inputs.Button)
+	if !ok || icon == nil {
+		t.Fatal("top-bar search icon button not found")
 	}
-	// The constructor's form stretch waits for the wiring's reset.
-	if in.Base().Hints.StretchH != 1 {
-		t.Errorf("search field stretch before wiring = %d, want the constructor's 1", in.Base().Hints.StretchH)
+	lbl, ok := core.FindByID(s, topBarCaptionID).(*inputs.Label)
+	if !ok || lbl == nil {
+		t.Fatal("top-bar caption label not found")
 	}
+	// Wide: the field shows, the icon button stands down, and a posted
+	// caption shows.
+	s.applyBarCompact(false)
+	if !in.IsVisible() {
+		t.Fatal("search field hidden at the wide shape")
+	}
+	if icon.IsVisible() {
+		t.Error("search icon shows at the wide shape")
+	}
+	in.SetText("save")
+	s.showVoiceCaption("Heard: make the button big", false)
+	if !lbl.IsVisible() {
+		t.Fatal("caption hidden at the wide shape")
+	}
+	// Below the compact breakpoint the caption collapses and the search
+	// field becomes an icon button.
+	s.applyBarCompact(true)
+	if in.IsVisible() {
+		t.Error("search field stayed visible below the compact breakpoint")
+	}
+	if !icon.IsVisible() {
+		t.Error("search did not become an icon button below the compact breakpoint")
+	}
+	if lbl.IsVisible() {
+		t.Error("caption stayed visible below the compact breakpoint")
+	}
+	// The icon button opens the palette carrying the typed text.
+	icon.TriggerClick()
+	pal := shownPalette(t, s)
+	if got := paletteFilterText(t, pal); got != "save" {
+		t.Errorf("palette filter = %q, want %q", got, "save")
+	}
+	// Back at width the field returns and the caption follows the voice
+	// surface (its text stayed while it stood down).
+	s.applyBarCompact(false)
+	if !in.IsVisible() {
+		t.Error("search field did not return at the wide shape")
+	}
+	if !lbl.IsVisible() {
+		t.Error("caption did not return with the wide shape")
+	}
+	// The per-frame watch: the bar's granted width decides the shape.
+	s.topBar = barOf(t, s)
+	s.topBar.SetBounds(render.Rect{W: core.BreakpointSm - 1})
+	s.refreshBarBreakpoint()
+	if !s.barCompact {
+		t.Error("the bar did not collapse below the compact tier")
+	}
+	s.topBar.SetBounds(render.Rect{W: 0})
+	s.refreshBarBreakpoint()
+	if s.barCompact {
+		t.Error("the bar read compact before it was laid out")
+	}
+	// The bar's chrome: the wiring's inset keeps the children off the
+	// window edge, the height stays the sheet's 56, and the content-sized
+	// children leave the slack to the single gap.
 	s.wireTopBar()
+	bar := barOf(t, s)
+	gap := core.FindByID(s, topBarGapID)
+	if gap == nil {
+		t.Fatal("bar gap not found")
+	}
 	if in.Base().Hints.StretchH != 0 {
 		t.Errorf("search field stretch after wiring = %d, want content-sized 0", in.Base().Hints.StretchH)
 	}
@@ -286,10 +411,145 @@ func TestTopBarCompact(t *testing.T) {
 	}
 }
 
-// TestTopBarAvatarMenu pins the signed-in avatar: a resolved name raises the
-// account glyph with a menu holding a quiet identity row (the name with its
-// initials) and Sign out, and the sign-out row clears the stored credential
-// so the gate's poll brings the bar down.
+// TestTopBarVoiceReplacesRailEntry pins the voice surface's move from the
+// rail to the bar: the rail carries no Voice entry and no voice-toasts list
+// survives, the bar's mic is hidden while voice cannot run, and the checked
+// treatment is the on state while a command records and thinks.
+func TestTopBarVoiceReplacesRailEntry(t *testing.T) {
+	s := bareShell(t)
+	s.wireVoiceControl()
+	// No rail entry named Voice.
+	rail := mainRailOf(t, s)
+	for i := 0; i < rail.RailLen(); i++ {
+		if b := rail.HeaderButton(i); b != nil && b.Text == "Voice" {
+			t.Fatalf("rail entry %d is still the Voice entry", i)
+		}
+	}
+	// No voice-toasts list anywhere in the tree.
+	if w := core.FindByID(s, "voice-toasts"); w != nil {
+		t.Fatalf("a voice-toasts list survived the move: %T", w)
+	}
+	// Hidden while voice cannot run: no controller, no mic.
+	if s.voiceCtrl != nil {
+		t.Fatal("a voice controller exists without presence")
+	}
+	mic := voiceMic(t, s)
+	if mic.IsVisible() {
+		t.Fatal("the mic is visible while voice cannot run")
+	}
+	// The on state while listening and thinking: the checked treatment.
+	s.setVoiceMicShown(true)
+	if !mic.IsVisible() {
+		t.Fatal("the mic did not rise with the controller")
+	}
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Listening})
+	if !voiceMicLit(t, s) {
+		t.Fatal("the mic is not lit while listening")
+	}
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Thinking, Heard: "make the button big"})
+	if !voiceMicLit(t, s) {
+		t.Fatal("the mic is not lit while thinking")
+	}
+}
+
+// TestTopBarCaption pins the bar's caption lifecycle: the heard caption
+// lands while the command thinks, the outcome caption carries its Undo
+// after an edit, a document moved by any hand retires the offer, and the
+// caption clears after the ten-second expiry or when the next command
+// replaces it. The mic opens the voice-history popover below it.
+func TestTopBarCaption(t *testing.T) {
+	fake := &fakePresenceCheck{}
+	installFakePresence(t, fake)
+	s := newTestShell(t)
+	t.Cleanup(func() {
+		if s.voiceHistoryPanel != nil {
+			s.voiceHistoryPanel.Close()
+		}
+	})
+	// The caption waits ten seconds before it retires on its own.
+	if voiceCaptionExpiry != 10*time.Second {
+		t.Errorf("caption expiry = %v, want 10s", voiceCaptionExpiry)
+	}
+	s.voiceCaptionTTL = time.Hour
+
+	// Heard while the command thinks, then Said with its Undo button.
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Thinking, Heard: "make the button big"})
+	if got := voiceCaptionBody(t, s); got != "Heard: make the button big" {
+		t.Fatalf("heard caption = %q, want %q", got, "Heard: make the button big")
+	}
+	if voiceUndoShown(t, s) {
+		t.Error("the heard caption carries an Undo button")
+	}
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Kind: "edits", Said: "Made the button big."})
+	if got := voiceCaptionBody(t, s); got != "Made the button big." {
+		t.Fatalf("outcome caption = %q, want %q", got, "Made the button big.")
+	}
+	if !voiceUndoShown(t, s) {
+		t.Fatal("the outcome caption carries no Undo button")
+	}
+
+	// A document moved by any hand has ended the offer: the caption and
+	// its Undo button retire on the next canvas change.
+	d := designerOf(t, s)
+	canvas := d.ActiveCanvas()
+	if canvas == nil {
+		t.Fatal("the booted shell holds no canvas")
+	}
+	if _, err := canvas.ApplyEdits([]canvasedit.Edit{
+		{Op: canvasedit.OpInsert, Widget: "Label", Parent: "root", Index: 0},
+	}, "hand"); err != nil {
+		t.Fatalf("applying the hand edit: %v", err)
+	}
+	if got := voiceCaptionBody(t, s); got != "" {
+		t.Errorf("the caption survived a later canvas edit: %q", got)
+	}
+	if voiceUndoShown(t, s) {
+		t.Error("the Undo button survived a later canvas edit")
+	}
+
+	// The next command replaces the caption: one caption at a time.
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Kind: "no_fit", Said: "That look will not fit here."})
+	if got := voiceCaptionBody(t, s); got != "That look will not fit here." {
+		t.Fatalf("caption = %q, want the next command's sentence", got)
+	}
+
+	// Cleared after the expiry: a short TTL stands in for the ten seconds.
+	s.voiceCaptionTTL = 20 * time.Millisecond
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Kind: "chat", Said: "hello"})
+	if got := voiceCaptionBody(t, s); got != "Sent to the chat." {
+		t.Fatalf("caption = %q, want the chat sentence", got)
+	}
+	time.Sleep(40 * time.Millisecond)
+	pumpFrames(t, s, 5)
+	if got := voiceCaptionBody(t, s); got != "" {
+		t.Errorf("the caption survived its expiry: %q", got)
+	}
+	if voiceUndoShown(t, s) {
+		t.Error("the Undo button survived the caption's expiry")
+	}
+
+	// The mic opens the voice-history popover below it.
+	s.setVoiceMicShown(true)
+	btn := voiceMic(t, s)
+	btn.TriggerClick()
+	if !s.voiceHistoryOpen || s.voiceHistory == nil {
+		t.Fatal("the click opened no history popover")
+	}
+	if s.voiceHistory.Placement != inputs.PopoverBelow {
+		t.Errorf("placement = %v, want PopoverBelow", s.voiceHistory.Placement)
+	}
+	btn.TriggerClick()
+	if s.voiceHistoryOpen {
+		t.Error("the second click did not close the popover")
+	}
+}
+
+// TestTopBarAvatarMenu pins the signed-in avatar: no avatar until the
+// lookup answers, then the name's initials ride on the button itself and
+// the menu holds the person's name (quiet), the Settings row that selects
+// the Settings page, and Sign out that clears the stored credential so the
+// gate's poll brings the bar down. A lookup that fails leaves no avatar —
+// the bar never offers a menu about no one.
 func TestTopBarAvatarMenu(t *testing.T) {
 	s := bareShell(t)
 	btn := avatarButtonOf(t, s)
@@ -302,22 +562,56 @@ func TestTopBarAvatarMenu(t *testing.T) {
 	if !btn.IsVisible() {
 		t.Fatal("avatar did not rise with the resolved identity")
 	}
-	if len(btn.Menu) != 2 {
-		t.Fatalf("avatar menu has %d rows, want 2 (identity, Sign out)", len(btn.Menu))
+	// The initials are the avatar: the glyph gives way to the name's
+	// initials on the button itself.
+	if got := btn.Text; got != "AL" {
+		t.Errorf("avatar text = %q, want the initials AL", got)
 	}
-	who, out := btn.Menu[0], btn.Menu[1]
+	if btn.IconName != "" {
+		t.Errorf("avatar glyph = %q, want none beside the initials", btn.IconName)
+	}
+	// The menu: the person's name (quiet, with its initials), Settings and
+	// Sign out.
+	if len(btn.Menu) != 3 {
+		t.Fatalf("avatar menu has %d rows, want 3 (name, Settings, Sign out)", len(btn.Menu))
+	}
+	who, settings, out := btn.Menu[0], btn.Menu[1], btn.Menu[2]
 	if who.Label != "Ada Lovelace" || who.Initials != "AL" || !who.Disabled {
 		t.Errorf("identity row = %+v, want the name with initials AL, quiet", who)
+	}
+	if settings.Label != "Settings" || settings.OnClick == nil {
+		t.Errorf("settings row = %+v, want a live Settings", settings)
 	}
 	if out.Label != "Sign out" || out.OnClick == nil {
 		t.Errorf("sign-out row = %+v, want a live Sign out", out)
 	}
-	// Sign-out clears the stored credential; the gate's poll brings the bar
+	// Settings selects the Settings page: a real shell carrying one, with
+	// another page before it so the selection is observable.
+	sh := NewAppShell(ShellRail, "avatar-test-shell")
+	unmountAtEnd(t, sh.Widget())
+	sh.AddPage("Home", "", inputs.NewLabel("avatar-test-home", "Home"))
+	sh.AddPage("Settings", "", NewSettings())
+	s.shell = sh
+	settings.OnClick()
+	if sh.Active() != 1 {
+		t.Errorf("active page = %d after the Settings row, want 1", sh.Active())
+	}
+	// Sign out clears the stored credential; the gate's poll brings the bar
 	// down on the next flip.
 	seedTestSettings(t, appsettings.Settings{APIKey: "test-key"})
 	out.OnClick()
 	if appsettings.Load().HasDataToken() {
 		t.Fatal("sign-out from the bar left the credential stored")
+	}
+	// A lookup that fails leaves no avatar: the bar never offers a menu
+	// about no one.
+	s.barIdentityProbe = func() string { return "" }
+	s.resolveBarIdentityAsync()
+	if btn.IsVisible() {
+		t.Fatal("avatar rose without a resolved identity")
+	}
+	if len(btn.Menu) != 0 {
+		t.Fatalf("avatar kept %d menu rows without an identity", len(btn.Menu))
 	}
 }
 
