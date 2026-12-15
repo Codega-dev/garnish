@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"example.com/garnish/app/appsettings"
 )
 
 // The client speaks claimlet's wire shapes: sets list, items envelope,
@@ -36,7 +38,7 @@ func TestSetsAndItems(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	t.Setenv("CLAIMLET_URL", srv.URL)
+	useClaimlet(t, srv.URL)
 
 	sets, err := Sets(context.Background(), 0.9)
 	if err != nil {
@@ -63,7 +65,7 @@ func TestSetsAndItems(t *testing.T) {
 // A silent claimlet reads as an error, never an empty queue: an empty
 // queue is a judgment ("nothing to review"), unreachable is a failure.
 func TestSilentServerIsError(t *testing.T) {
-	t.Setenv("CLAIMLET_URL", "http://127.0.0.1:1")
+	useClaimlet(t, "http://127.0.0.1:1")
 	if _, err := Sets(context.Background(), 0); err == nil {
 		t.Error("silent server should error")
 	}
@@ -78,5 +80,35 @@ func TestNewWords(t *testing.T) {
 	}
 	if got := NewWords("same words here", "here same words"); len(got) != 0 {
 		t.Errorf("identical vocab should yield nothing, got %v", got)
+	}
+}
+
+// useClaimlet points the client at url through the settings file and
+// restores the previous settings when the test ends.
+func useClaimlet(t *testing.T, url string) {
+	t.Helper()
+	prev := appsettings.Load()
+	t.Cleanup(func() {
+		if err := appsettings.Save(prev); err != nil {
+			t.Errorf("restore settings: %v", err)
+		}
+	})
+	s := prev
+	s.ClaimletURL = url
+	if err := appsettings.Save(s); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+}
+
+// The address comes from the settings file: empty falls back to the local
+// default, and a trailing '/' is trimmed.
+func TestBaseFromSettings(t *testing.T) {
+	useClaimlet(t, "")
+	if got := base(); got != "http://127.0.0.1:8420" {
+		t.Errorf("empty ClaimletURL base = %q, want http://127.0.0.1:8420", got)
+	}
+	useClaimlet(t, "http://claimlet.example:9000/")
+	if got := base(); got != "http://claimlet.example:9000" {
+		t.Errorf("trailing-slash base = %q, want http://claimlet.example:9000", got)
 	}
 }

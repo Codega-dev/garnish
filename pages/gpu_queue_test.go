@@ -1128,11 +1128,14 @@ func TestMainRailMountsGPUAheadOfReview(t *testing.T) {
 	if btn := rail.HeaderButton(gpu); btn == nil || btn.IconName != "dashboard" {
 		t.Errorf("GPU tab icon = %v, want dashboard", btn)
 	}
-	// The trailing menu glyph still lands on the trailing action, whatever
-	// the tabs ahead of it number.
-	last := rail.RailLen() - 1
-	if btn := rail.HeaderButton(last); btn == nil || btn.IconName != "menu" {
-		t.Errorf("trailing rail entry icon = %v, want menu", btn)
+	// The menu glyph lives on the bar's project button now, not on a rail
+	// action: Build's literal lands on the button whatever the rail's tabs
+	// number.
+	btn, ok := core.FindByID(mp, topBarProjectID).(*inputs.Button)
+	if !ok || btn == nil {
+		t.Fatal("bar project button missing from layout")
+	} else if btn.IconName != "menu" {
+		t.Errorf("bar project button icon = %q, want menu", btn.IconName)
 	}
 }
 

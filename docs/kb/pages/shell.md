@@ -40,10 +40,10 @@ implementation built by `NewAppShell`, in two families:
   `text` / `IconName` props; navigation is `Clicked→Select(i)` wires.
 
 `AppShell` addresses pages by **page index, never rail index**: TabView
-rails carry trailing spacer/action entries — `MainPage`'s rail ends with
-a spacer, then the Voice action entry, then the menu — and the drawer
-has no rail at all. Match pages by type (`ShellPageIndex`), not
-position, so a reorder stays correct.
+rails can carry trailing spacer/action entries, and the drawer has no
+rail at all. `MainPage`'s rail carries none — its chrome lives on the
+top bar above it, and its rail ends with its last page tab. Match pages
+by type (`ShellPageIndex`), not position, so a reorder stays correct.
 
 ## Designer: a shell behaves like the widget its variant instantiates
 
@@ -131,7 +131,9 @@ enumerates which capabilities each layout exposes.
   the first launch.
 - **Global search and actions** — mandatory is the `Ctrl+K` command
   palette (root-level, every shell). A shell search *field* stays a
-  search-shell capability filtering page content, not a requirement.
+  search-shell capability filtering page content, not a requirement;
+  garnish's `MainPage` puts one on its top bar that opens the palette
+  seeded with the field's text rather than filtering content.
 - **Settings** — a default-present *destination* (scaffold and garnish
   both ship one), user-removable and re-addable through the gear,
   linked from the project menu. Settings content varies per app, so it
@@ -147,11 +149,14 @@ enumerates which capabilities each layout exposes.
   `Alerter` presenter. The shell status line is implemented on `MainPage`
   (`main-status` slot); scaffold templates carry the strip only — a
   status label with no driver would be dead chrome, so template status
-  waits for the first scaffolded app that needs one. Voice uses
-  neither slot: on `MainPage` the rail's Voice entry lights while a
-  recording runs and each outcome arrives as a caption toast on the
-  page's `voice-toasts` list (the controller publishes through the
-  shell's UI bridge; see the voice-commands page).
+  waits for the first scaffolded app that needs one. Above the rail sits
+  garnish's top bar (`top-bar`): the project menu button, the palette
+  search field, the voice control and the signed-in account — hidden
+  until sign-in, raised with the rail by the auth gate (pages/top_bar.go).
+  Voice uses neither notification slot: on `MainPage` the top bar's mic
+  lights while a recording runs and each outcome arrives as a caption
+  beside it on the bar (the controller publishes through the shell's UI
+  bridge; see the voice-commands page).
 - **Unsaved-changes aggregate on close** — behavior, all shells.
   Shipped (scaffolded) apps still need the close-interception half:
   that hook belongs in glimmer's `MainWindow`, which today offers only
@@ -199,11 +204,10 @@ the controller — and with it the in-app F8 hold key — is built only
 while mci is present and the platform can capture a microphone,
 because every command is spoken to the designer through mci's question
 engine. The system-wide hotkey registers on top of that only where the
-platform has one. The rail's Voice entry is the voice affordance, and
-it hides and shows with the controller through the same header-button
-visibility the four tabs use. A deployment without mci shows neither
-the tabs nor any voice affordance — no error banners, no empty tabs
-(the no-dead-controls rule).
+platform has one. The bar's mic is the voice affordance, and it hides
+and shows with the controller through its own visibility. A deployment
+without mci shows neither the tabs nor any voice affordance — no error
+banners, no empty tabs (the no-dead-controls rule).
 
 - The shell owns one presence watcher (`pages/shell_presence.go`): it
   probes `mcipresence.Available` at start and every 30 seconds, off the
