@@ -56,9 +56,10 @@ func missingFromCatalog(widget, pkg string, fields []Field, names map[string]boo
 
 // TestSchemaFieldsAreCatalogFields is the mirror of liveParityEntries: for
 // each catalog widget with a schema entry it lists every schema ConfigFields
-// name with no same-named field in the catalog widget's AllFields(), and the
-// same for BaseWidgetSchema against the catalog's bare BaseWidget entry plus
-// CommonFields(). It also lists catalog widgets with no schema entry and
+// name with no same-named field on the catalog side — the widget's
+// AllFields() plus every ChildKinds[].Specs name — and the same for
+// BaseWidgetSchema against the catalog's bare BaseWidget entry's AllFields()
+// plus CommonFields(). It also lists catalog widgets with no schema entry and
 // schema types with no catalog widget.
 //
 // It is an inventory, not a gate: it never fails on a gap. The log is the
@@ -103,6 +104,11 @@ func TestSchemaFieldsAreCatalogFields(t *testing.T) {
 		names := map[string]bool{}
 		for _, f := range w.AllFields() {
 			names[f.Name] = true
+		}
+		for _, kk := range w.ChildKinds {
+			for _, f := range kk.Specs {
+				names[f.Name] = true
+			}
 		}
 		gaps = append(gaps, missingFromCatalog(w.Name, schemaPkg(schema.TypeName), schema.ConfigFields, names)...)
 	}
