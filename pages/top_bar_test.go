@@ -62,6 +62,105 @@ func TestTopBarProjectMenu(t *testing.T) {
 	}
 }
 
+// bareShell builds the MainPage tree without booting the shell's services:
+// the search field's ask is wiring installed by Build, so the bare tree
+// carries it, and the -short shell-build budget stays reserved for tests
+// that genuinely need a booted shell.
+func bareShell(t *testing.T) *MainPage {
+	t.Helper()
+	mp := unmountAtEnd(t, &MainPage{BaseWidget: core.NewBaseWidget("mainPage")})
+	mp.Build()
+	return mp
+}
+
+// searchField finds the bar's search field.
+func searchField(t *testing.T, s *MainPage) *inputs.TextInput {
+	t.Helper()
+	in, ok := core.FindByID(s, topBarInputID).(*inputs.TextInput)
+	if !ok || in == nil {
+		t.Fatal("top-bar search field not found")
+	}
+	return in
+}
+
+// shownPalette reads the palette inside the dialog the shell last opened,
+// failing when no palette dialog is open.
+func shownPalette(t *testing.T, s *MainPage) *inputs.CommandPalette {
+	t.Helper()
+	if s.paletteDialog == nil || !s.paletteDialog.IsOpen() {
+		t.Fatal("no palette dialog is open")
+	}
+	pal, ok := s.paletteDialog.Content.(*inputs.CommandPalette)
+	if !ok || pal == nil {
+		t.Fatalf("palette dialog content is %T, want the command palette", s.paletteDialog.Content)
+	}
+	return pal
+}
+
+// paletteFilterText reads the palette's filter field's text.
+func paletteFilterText(t *testing.T, pal *inputs.CommandPalette) string {
+	t.Helper()
+	in, ok := core.FindByID(pal, "palette.filter").(*inputs.TextInput)
+	if !ok || in == nil {
+		t.Fatal("the palette's filter field not found")
+	}
+	return in.Text()
+}
+
+// TestTopBarSearchOpensPaletteWithText pins the search field's ask: Enter
+// on the field opens the palette seeded with the text on screen, and the
+// field keeps its text — refining the query is the palette's job now.
+func TestTopBarSearchOpensPaletteWithText(t *testing.T) {
+	s := bareShell(t)
+	t.Cleanup(func() {
+		if s.paletteDialog != nil {
+			s.paletteDialog.Close()
+		}
+	})
+	in := searchField(t, s)
+	in.SetText("save")
+	in.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+
+	pal := shownPalette(t, s)
+	if got := paletteFilterText(t, pal); got != "save" {
+		t.Errorf("palette filter = %q, want %q", got, "save")
+	}
+	if got := in.Text(); got != "save" {
+		t.Errorf("search field text = %q after the ask, want it kept", got)
+	}
+}
+
+// TestTopBarSearchReopensAfterDismiss pins that a dismissed palette does
+// not block the next ask: dismissing closes the shown paper, and the next
+// Enter opens a fresh palette seeded with the field's new text.
+func TestTopBarSearchReopensAfterDismiss(t *testing.T) {
+	s := bareShell(t)
+	t.Cleanup(func() {
+		if s.paletteDialog != nil {
+			s.paletteDialog.Close()
+		}
+	})
+	in := searchField(t, s)
+	in.SetText("save")
+	in.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+	first := shownPalette(t, s)
+
+	first.Dismiss()
+	if s.paletteDialog.IsOpen() {
+		t.Fatal("the palette dialog survived its dismissal")
+	}
+
+	in.SetText("file")
+	in.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+	second := shownPalette(t, s)
+	if second == first {
+		t.Fatal("the second ask reused the dismissed palette")
+	}
+	if got := paletteFilterText(t, second); got != "file" {
+		t.Errorf("palette filter = %q, want %q", got, "file")
+	}
+}
+
 // TestTopBarWithTopBarShell pins the stand-down rule: a shell with its own
 // project chrome receives the project menu, and the bar's project button
 // steps aside so the menu is never duplicated.

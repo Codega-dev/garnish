@@ -145,6 +145,7 @@ func (mainPage *MainPage) Build() {
 	mainPage.AddChild(main_status)
 
 	// Wires
+	topbar_search_input.SubscribeSubmitted(func() { mainPage.openPaletteFromSearch() })
 	topbar_voice_mic.SubscribeClicked(func() { mainPage.toggleVoiceHistory() })
 	topbar_voice_undo.SubscribeClicked(func() { mainPage.voiceUndoTapped() })
 }

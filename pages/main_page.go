@@ -27,6 +27,7 @@ import (
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/command"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -140,6 +141,10 @@ type MainPage struct {
 	// voiceSessionProbe substitutes the voice-session id read in tests;
 	// nil reads the session state.
 	voiceSessionProbe func() string
+	// paletteDialog is the dialog the command palette last opened into —
+	// Show detaches the dialog from the tree, so the pointer is how the
+	// tests reach the shown paper. nil until the first open.
+	paletteDialog *dialogs.Dialog
 	// env groups the app-level services built once here and threaded into
 	// pages at Wire time: commands, shell status line, shell alert strip,
 	// ambient ticket selection, and fonts. One struct so the next service
