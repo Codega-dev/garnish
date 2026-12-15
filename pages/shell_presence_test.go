@@ -111,13 +111,20 @@ func applyPresence(s *MainPage) {
 func settlePluginCalls(s *MainPage, omni *fakeOmni) int {
 	same := 0
 	last := -1
-	for i := 0; i < 40 && same < 3; i++ {
+	qsame := 0
+	qlast := -1
+	for i := 0; i < 40 && (same < 3 || qsame < 3); i++ {
 		s.Update()
 		time.Sleep(50 * time.Millisecond)
 		if n := pluginCalls(omni); n == last {
 			same++
 		} else {
 			same, last = 0, n
+		}
+		if q := omni.hits("/query"); q == qlast {
+			qsame++
+		} else {
+			qsame, qlast = 0, q
 		}
 	}
 	return pluginCalls(omni)
