@@ -74,10 +74,15 @@ like `TestShell_IsFreedWhenItsTestEnds`, they build a real shell either way.
 garnish allocates heavily at start-up (parsing the project's Go files, reading
 files, style resolution), so the heap is sized by that burst and the Go
 runtime then holds far more than is live. To collect sooner, the GUI path in
-`cmd/garnish/main.go` calls `debug.SetGCPercent(50)` at start-up — but only
-when the `GOGC` environment variable is not set. A person who sets `GOGC`
-keeps their value; to override, set `GOGC` to anything (e.g. `GOGC=100` for
-the default) before launching. Measured on the ticket board, same build,
+`cmd/garnish/main.go` calls `debug.SetGCPercent(50)` at start-up and looks at
+the previous percent it returns — the percent the Go runtime already derived
+from `GOGC`. garnish does not read the environment itself. The runtime
+default 100 is lowered to 50; any other value (including `GOGC=off`, which is
+-1) is kept. An explicit `GOGC=100` cannot be told apart from unset and also
+gets 50, so to keep the runtime default set `GOGC` to anything other than
+100 (e.g. `GOGC=101`) before launching. The decision is the pure function
+`startupGCPercent` (`cmd/garnish/gcpercent.go`), covered by
+`TestStartupGCPercent`. Measured on the ticket board, same build,
 thirty seconds after start, `GOGC=50` plus one `debug.FreeOSMemory()` twelve
 seconds in cut Go memory held from 388 MB to 304 MB (private memory 572 MB
 to 481 MB, working set 475 MB to 380 MB) at the cost of more collections

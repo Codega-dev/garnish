@@ -7,13 +7,15 @@ import (
 	"strings"
 )
 
-// ReportEnv carries a compact JSON build report from the supervisor into
-// the child GUI, so launch-time problems surface in the main-page alert
-// instead of living only in the terminal the window quickly covers. Set
-// alongside the supervised marker in runGUI; absent when the GUI runs
-// directly (plain build, debugger) — and then there is nothing to report
-// unless the in-process report below says otherwise.
-const ReportEnv = "GARNISH_BUILD_REPORT"
+// ReportFlag prefixes the one child argument that carries a compact JSON
+// build report from the supervisor into the child GUI, so launch-time
+// problems surface in the main-page alert instead of living only in the
+// terminal the window quickly covers. runGUI passes it as the single
+// argument ReportFlag + Encode() — an argument, not an environment
+// variable. Absent when the GUI runs directly (plain build, debugger) —
+// and then there is nothing to report unless the in-process report below
+// says otherwise.
+const ReportFlag = "--garnish-build-report="
 
 // BuildReport says what the running GUI was built from, in one screen of
 // alert text or less. From names the roots: "checkout" (the developer's
@@ -45,9 +47,9 @@ const downgradeBody = "Some widget previews have build errors so some things may
 // the window carries the shape of it.
 const maxAlertNotices = 2
 
-// Encode marshals the report for the child environment. Empty string when
-// there is nothing worth saying (a plain checkout build), so runGUI skips
-// setting the variable entirely.
+// Encode marshals the report for the child's ReportFlag argument. Empty
+// string when there is nothing worth saying (a plain checkout build), so
+// runGUI skips the argument entirely.
 func (r BuildReport) Encode() string {
 	r.Notices = truncateNotices(r.Notices)
 	if r.From == "" || r.From == "checkout" {
@@ -68,22 +70,38 @@ func DecodeReport() (BuildReport, bool) {
 	if currentReport != nil {
 		return *currentReport, true
 	}
+	return ReportFromArgs(os.Args[1:])
+}
+
+// ReportFromArgs finds the build report in argv: the first argument with
+// the ReportFlag prefix, scanning stops at a literal "--". False when no
+// such argument exists, or its value is empty or malformed.
+func ReportFromArgs(args []string) (BuildReport, bool) {
 	var r BuildReport
-	raw := os.Getenv(ReportEnv)
-	if raw == "" {
-		return r, false
+	for _, a := range args {
+		if a == "--" {
+			return r, false
+		}
+		if !strings.HasPrefix(a, ReportFlag) {
+			continue
+		}
+		raw := strings.TrimPrefix(a, ReportFlag)
+		if raw == "" {
+			return r, false
+		}
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			return BuildReport{}, false
+		}
+		return r, true
 	}
-	if err := json.Unmarshal([]byte(raw), &r); err != nil {
-		return r, false
-	}
-	return r, true
+	return r, false
 }
 
 // currentReport carries the build report inside one process: the
 // supervisor sets it when it decides to run the GUI in-process (plain
 // checkout build — the binary already embodies the tree, so no child is
-// built). DecodeReport prefers it over the environment, which only ever
-// arrives from a parent process.
+// built). DecodeReport prefers it over the command-line argument, which
+// only ever arrives from a parent process.
 var currentReport *BuildReport
 
 // AlertContent renders the report for the main-page alert, returning the
