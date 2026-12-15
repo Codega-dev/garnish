@@ -8,6 +8,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/selection"
 	"github.com/ricochet2200/glimmer/theme"
 
 	"example.com/garnish/cards"
@@ -68,6 +69,28 @@ func (models *Models) Build() {
 	models_coverage_slot := core.NewBaseWidget("models-coverage-slot")
 	models_coverage_slot.SetLayout(layout.NewVerticalLayout(0))
 	models_coverage_slot.SetFixedSize(0, 200)
+	review_coverage := inputs.NewContainer("review-coverage")
+	review_coverage.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	review_coverage.OverflowY = inputs.OverflowAuto
+	review_coverage.SetStretch(1, 1)
+	review_coverage_legend := inputs.NewLabel("review-coverage-legend", "What the columns mean — rows: labelled pairs from this bucket · share: that count as a percentage of the set, the coverage number · real / false-positive: pairs carrying each stored label; a bucket missing a class cannot exercise it · oracle agrees: share where the oracle verdict matches the stored label; low means the labels here are wrong or the oracle cannot handle this material — the queue is where you find out which.")
+	review_coverage_legend.Wrap = true
+	review_coverage.AddChild(review_coverage_legend)
+	review_coverage_op_title := inputs.NewLabel("review-coverage-op-title", "By operator")
+	review_coverage.AddChild(review_coverage_op_title)
+	review_coverage_op := inputs.NewTree("review-coverage-op")
+	review_coverage_op.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Bucket"}, inputs.TreeColumn{Title: "Rows"}, inputs.TreeColumn{Title: "Share"}, inputs.TreeColumn{Title: "Real"}, inputs.TreeColumn{Title: "False-positive"}, inputs.TreeColumn{Title: "Oracle agrees"}})
+	review_coverage_op.SetVisible(false)
+	review_coverage_op.OverflowY = inputs.OverflowAuto
+	review_coverage.AddChild(review_coverage_op)
+	review_coverage_widget_title := inputs.NewLabel("review-coverage-widget-title", "By widget")
+	review_coverage.AddChild(review_coverage_widget_title)
+	review_coverage_widget := inputs.NewTree("review-coverage-widget")
+	review_coverage_widget.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Bucket"}, inputs.TreeColumn{Title: "Rows"}, inputs.TreeColumn{Title: "Share"}, inputs.TreeColumn{Title: "Real"}, inputs.TreeColumn{Title: "False-positive"}, inputs.TreeColumn{Title: "Oracle agrees"}})
+	review_coverage_widget.SetVisible(false)
+	review_coverage_widget.OverflowY = inputs.OverflowAuto
+	review_coverage.AddChild(review_coverage_widget)
+	models_coverage_slot.AddChild(review_coverage)
 	models_labels.AddChild(models_coverage_slot)
 	models_labels_strata_title := inputs.NewLabel("models-labels-strata-title", "Labels per strata — counts with the misfit share (rows the oracle disagrees with)")
 	models_labels_strata_title.Wrap = true
@@ -112,6 +135,57 @@ func (models *Models) Build() {
 	models_holdout := core.NewBaseWidget("models-holdout")
 	models_holdout.SetLayout(layout.NewVerticalLayout(0))
 	models_holdout.SetStretch(1, 1)
+	// Near-white ground: the grid is frameless, so the page shows straight
+	// through it — this keeps the matrix on white instead of the app
+	// ground. SurfaceHighest is the ramp's near-white top (not a hardcoded
+	// #FFF), so dark themes still resolve sanely.
+	review_strata := inputs.NewContainer("review-strata")
+	review_strata.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	review_strata.Fill = theme.ColorValue{Token: "SurfaceHighest"}
+	review_strata.OverflowY = inputs.OverflowAuto
+	review_strata.SetStretch(1, 1)
+	review_strata_legend := inputs.NewTree("review-strata-legend")
+	catalog.ApplyVariant(review_strata_legend, "Tree", "Strata")
+	review_strata_legend.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{}, inputs.TreeColumn{}, inputs.TreeColumn{}, inputs.TreeColumn{}})
+	review_strata_legend.SetVisible(false)
+	review_strata_legend.SuppressHeader = true
+	review_strata_legend.Selection = selection.None
+	review_strata_legend.SetStretch(1, 0)
+	review_strata.AddChild(review_strata_legend)
+	review_strata_controls := inputs.NewContainer("review-strata-controls")
+	review_strata_controls.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	review_strata_controls.Fill = theme.ColorValue{Token: "SurfaceHighest"}
+	review_strata_rows_label := inputs.NewLabel("review-strata-rows-label", "Rows:")
+	review_strata_controls.AddChild(review_strata_rows_label)
+	review_strata_rows := inputs.NewComboBox("review-strata-rows", []string{"operator", "lens"})
+	review_strata_controls.AddChild(review_strata_rows)
+	review_strata_cols_label := inputs.NewLabel("review-strata-cols-label", "Cols:")
+	review_strata_controls.AddChild(review_strata_cols_label)
+	review_strata_cols := inputs.NewComboBox("review-strata-cols", []string{"lens", "operator"})
+	review_strata_controls.AddChild(review_strata_cols)
+	review_strata_floor_label := inputs.NewLabel("review-strata-floor-label", "Floor:")
+	review_strata_controls.AddChild(review_strata_floor_label)
+	review_strata_floor := inputs.NewNumberInput("review-strata-floor")
+	review_strata_floor.SetValue(30)
+	review_strata_controls.AddChild(review_strata_floor)
+	review_strata_ceiling_label := inputs.NewLabel("review-strata-ceiling-label", "Ceiling:")
+	review_strata_controls.AddChild(review_strata_ceiling_label)
+	review_strata_ceiling := inputs.NewNumberInput("review-strata-ceiling")
+	review_strata_ceiling.SetValue(300)
+	review_strata_controls.AddChild(review_strata_ceiling)
+	review_strata.AddChild(review_strata_controls)
+	review_strata_balance := inputs.NewLabel("review-strata-balance", "")
+	review_strata_balance.Wrap = true
+	review_strata.AddChild(review_strata_balance)
+	review_strata_grid := inputs.NewTree("review-strata-grid")
+	catalog.ApplyVariant(review_strata_grid, "Tree", "Strata")
+	review_strata_grid.SetVisible(false)
+	review_strata_grid.OverflowY = inputs.OverflowAuto
+	review_strata.AddChild(review_strata_grid)
+	review_strata_summary := inputs.NewLabel("review-strata-summary", "")
+	review_strata_summary.Wrap = true
+	review_strata.AddChild(review_strata_summary)
+	models_holdout.AddChild(review_strata)
 	review_tabs.AddTab("Holdout", models_holdout)
 	Container1 := inputs.NewContainer("Container1")
 	Container1.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))

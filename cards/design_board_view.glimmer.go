@@ -4,8 +4,9 @@
 package cards
 
 import (
-	"fmt"
-
+	"example.com/garnish/app/databinding"
+	"example.com/garnish/app/models"
+	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -22,9 +23,10 @@ import (
 // The Brief tab and the boards are tabs fed through SetSource (the empty
 // db-tabs host below owns no pages of its own); the brief area (db-brief)
 // shows while Brief is open and the board area while a board is. The
-// notes cards under the brief editor are a stamped host (empty here):
-// their rows arrive through SetSource with the template below, so data
-// rebuilds never hand-compose. The
+// notes cards under the brief editor are four declared cards, hidden
+// until the bundle has lines for them; each card's lines are a stamped
+// host fed through the Data section below, so data rebuilds never
+// hand-compose. The
 // annotation subtree (tools, live host with the overlay, revise/approve
 // bar) is the shared annotator, declared here inline with db- ids the
 // way PageDesignView declares it with pd- ids; a note is written in the
@@ -103,6 +105,59 @@ func (designBoardView *DesignBoardView) Build() {
 	db_brief.AddChild(db_brief_save_row)
 	db_notes := inputs.NewContainer("db-notes")
 	db_notes.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	db_notes.SetVisible(false)
+	db_change_card := inputs.NewCard("db-change-card")
+	db_change_card.SetVisible(false)
+	db_change_card_title := inputs.NewLabel("db-change-card-title", "Change request")
+	db_change_card_title.Typography = theme.UITextStyleSubtitle
+	db_change_card.AddChild(db_change_card_title)
+	db_change_card_lines := inputs.NewContainer("db-change-card-lines")
+	catalog.ApplyVariant(db_change_card_lines, "Container", "Plain")
+	db_change_card_lines.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	db_change_card_line := inputs.NewLabel("db-change-card-line", "")
+	db_change_card_line.Wrap = true
+	db_change_card_lines.AddChild(db_change_card_line)
+	db_change_card.AddChild(db_change_card_lines)
+	db_notes.AddChild(db_change_card)
+	db_questions := inputs.NewCard("db-questions")
+	db_questions.SetVisible(false)
+	db_questions_title := inputs.NewLabel("db-questions-title", "Questions")
+	db_questions_title.Typography = theme.UITextStyleSubtitle
+	db_questions.AddChild(db_questions_title)
+	db_questions_lines := inputs.NewContainer("db-questions-lines")
+	catalog.ApplyVariant(db_questions_lines, "Container", "Plain")
+	db_questions_lines.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	db_questions_line := inputs.NewLabel("db-questions-line", "")
+	db_questions_line.Wrap = true
+	db_questions_lines.AddChild(db_questions_line)
+	db_questions.AddChild(db_questions_lines)
+	db_notes.AddChild(db_questions)
+	db_decisions := inputs.NewCard("db-decisions")
+	db_decisions.SetVisible(false)
+	db_decisions_title := inputs.NewLabel("db-decisions-title", "Decisions")
+	db_decisions_title.Typography = theme.UITextStyleSubtitle
+	db_decisions.AddChild(db_decisions_title)
+	db_decisions_lines := inputs.NewContainer("db-decisions-lines")
+	catalog.ApplyVariant(db_decisions_lines, "Container", "Plain")
+	db_decisions_lines.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	db_decisions_line := inputs.NewLabel("db-decisions-line", "")
+	db_decisions_line.Wrap = true
+	db_decisions_lines.AddChild(db_decisions_line)
+	db_decisions.AddChild(db_decisions_lines)
+	db_notes.AddChild(db_decisions)
+	db_gaps := inputs.NewCard("db-gaps")
+	db_gaps.SetVisible(false)
+	db_gaps_title := inputs.NewLabel("db-gaps-title", "Gaps")
+	db_gaps_title.Typography = theme.UITextStyleSubtitle
+	db_gaps.AddChild(db_gaps_title)
+	db_gaps_lines := inputs.NewContainer("db-gaps-lines")
+	catalog.ApplyVariant(db_gaps_lines, "Container", "Plain")
+	db_gaps_lines.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	db_gaps_line := inputs.NewLabel("db-gaps-line", "")
+	db_gaps_line.Wrap = true
+	db_gaps_lines.AddChild(db_gaps_line)
+	db_gaps.AddChild(db_gaps_lines)
+	db_notes.AddChild(db_gaps)
 	db_brief.AddChild(db_notes)
 	designBoardView.AddChild(db_brief)
 	db_revise_text := inputs.NewTextInput("db-revise-text")
@@ -123,39 +178,81 @@ func (designBoardView *DesignBoardView) Build() {
 	db_status := inputs.NewNotificationList("db-status")
 	db_status.SetVisible(false)
 	designBoardView.AddChild(db_status)
+
+	// Data
+	designBoardView.bindData()
 }
 
-// boardSectionTemplate is the item template behind the notes host: one stamped read-only card per section — its title plus one
-// wrapped label per line. Ids carry the section's card id (fixed at
-// construction from the source's page-order queue), so sections keep the
-// ids the hand-built cards always had. Instances rebuild on every reseed;
-// update is a no-op.
-func (v *DesignBoardView) boardSectionTemplate(src *boardSectionSource) inputs.ItemTemplate {
-	return func() (core.Widget, func(data.Row)) {
-		key := "db-section-orphan"
-		if src != nil {
-			key = src.popName(key)
+// Data bindings: the lines of each note card, one template label per line.
+var DesignBoardViewChangeLinesDataset = models.Dataset{
+	Name:         "changeLines",
+	Target:       "db-change-card-lines",
+	SourceFunc:   &models.FuncSource{Recv: "DesignBoardView", Name: "ChangeLinesSource"},
+	ItemBindings: []models.RecordFieldBinding{{Target: "db-change-card-line", Column: "value", Field: "Text"}},
+}
+
+var DesignBoardViewQuestionLinesDataset = models.Dataset{
+	Name:         "questionLines",
+	Target:       "db-questions-lines",
+	SourceFunc:   &models.FuncSource{Recv: "DesignBoardView", Name: "QuestionLinesSource"},
+	ItemBindings: []models.RecordFieldBinding{{Target: "db-questions-line", Column: "value", Field: "Text"}},
+}
+
+var DesignBoardViewDecisionLinesDataset = models.Dataset{
+	Name:         "decisionLines",
+	Target:       "db-decisions-lines",
+	SourceFunc:   &models.FuncSource{Recv: "DesignBoardView", Name: "DecisionLinesSource"},
+	ItemBindings: []models.RecordFieldBinding{{Target: "db-decisions-line", Column: "value", Field: "Text"}},
+}
+
+var DesignBoardViewGapLinesDataset = models.Dataset{
+	Name:         "gapLines",
+	Target:       "db-gaps-lines",
+	SourceFunc:   &models.FuncSource{Recv: "DesignBoardView", Name: "GapLinesSource"},
+	ItemBindings: []models.RecordFieldBinding{{Target: "db-gaps-line", Column: "value", Field: "Text"}},
+}
+
+// bindData wires this page's datasets to their widgets — generated from
+// the Configure data wizard; re-generated on every save.
+func (designBoardView *DesignBoardView) bindData() {
+	db_change_card_lines, _ := core.FindByID(designBoardView, "db-change-card-lines").(*inputs.Container)
+	db_decisions_lines, _ := core.FindByID(designBoardView, "db-decisions-lines").(*inputs.Container)
+	db_gaps_lines, _ := core.FindByID(designBoardView, "db-gaps-lines").(*inputs.Container)
+	db_questions_lines, _ := core.FindByID(designBoardView, "db-questions-lines").(*inputs.Container)
+
+	// db-change-card-lines ← DesignBoardViewChangeLinesDataset
+	db_change_card_lines.SetSource(designBoardView.ChangeLinesSource(), func() (core.Widget, func(data.Row)) {
+		db_change_card_line := inputs.NewLabel("db-change-card-line", "")
+		db_change_card_line.Wrap = true
+		return db_change_card_line, func(r data.Row) {
+			databinding.SetWidgetField(db_change_card_line, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "value")))
 		}
-		sec := boardSection{}
-		if src != nil {
-			if found := src.lookup(key); found != nil {
-				sec = *found
-			}
+	})
+
+	// db-questions-lines ← DesignBoardViewQuestionLinesDataset
+	db_questions_lines.SetSource(designBoardView.QuestionLinesSource(), func() (core.Widget, func(data.Row)) {
+		db_questions_line := inputs.NewLabel("db-questions-line", "")
+		db_questions_line.Wrap = true
+		return db_questions_line, func(r data.Row) {
+			databinding.SetWidgetField(db_questions_line, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "value")))
 		}
-		cardID := sec.card
-		if cardID == "" {
-			cardID = "db-section-orphan"
+	})
+
+	// db-decisions-lines ← DesignBoardViewDecisionLinesDataset
+	db_decisions_lines.SetSource(designBoardView.DecisionLinesSource(), func() (core.Widget, func(data.Row)) {
+		db_decisions_line := inputs.NewLabel("db-decisions-line", "")
+		db_decisions_line.Wrap = true
+		return db_decisions_line, func(r data.Row) {
+			databinding.SetWidgetField(db_decisions_line, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "value")))
 		}
-		card := inputs.NewCard(cardID)
-		card.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-		title := inputs.NewLabel(cardID+"-title", sec.title)
-		title.Typography = theme.UITextStyleSubtitle
-		card.AddChild(title)
-		for i, l := range sec.lines {
-			lbl := inputs.NewLabel(fmt.Sprintf("%s-%d", cardID, i), l)
-			lbl.Wrap = true
-			card.AddChild(lbl)
+	})
+
+	// db-gaps-lines ← DesignBoardViewGapLinesDataset
+	db_gaps_lines.SetSource(designBoardView.GapLinesSource(), func() (core.Widget, func(data.Row)) {
+		db_gaps_line := inputs.NewLabel("db-gaps-line", "")
+		db_gaps_line.Wrap = true
+		return db_gaps_line, func(r data.Row) {
+			databinding.SetWidgetField(db_gaps_line, "Label", "Text", databinding.AsString(gqlsource.RecordValue(r.Record, "value")))
 		}
-		return card, func(data.Row) {}
-	}
+	})
 }

@@ -255,12 +255,19 @@ the card stays where it was.
 
 ## Opening a ticket
 
-Activating a card (double-click, or Enter while selected) opens that
-ticket on the Tickets page through the same path the chat's tickets
-drawer uses — including a ticket in an in-progress state, which the
-Tickets queue does not list. The detail (state line, runs, comments)
-shows without adding a row to the queue. Selecting a card (single
-click) changes nothing outside the board.
+A click on a card, or Enter while it is selected, opens that ticket in a
+dialog over the board (`pages/board_ticket.go`). The dialog holds the
+Tickets page's detail column (`TicketColumn`, driven by the same
+`ticketDetail`): the state line, what the ticket waits for, its runs, the
+view for its kind and its comments. It works for a ticket in an in-progress
+state too, which the Tickets queue does not list.
+
+A click outside the dialog closes it, and so do Esc and Close. Closing lets
+the ticket go and leaves the board as it was. The second click of a
+double-click on a card does not close the dialog the first one opened.
+**Open in Tickets** closes the dialog and opens the ticket on the Tickets
+page, through the same path the chat's tickets drawer uses. Dragging a card
+and moving the selection with the arrow keys open nothing.
 
 Shots: `garnish-board`, `garnish-board-dark` and `garnish-board-drag`
 are `cmd/widget-shots` table entries at 1400×900 (`pages.BoardShot`,
