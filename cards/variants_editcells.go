@@ -3,6 +3,7 @@ package cards
 import (
 	"fmt"
 	"log"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -365,7 +366,14 @@ func (v *Variants) fieldShowCell(id, field string, shown, owned bool, contentFie
 // widgetschema entry (for enum options), zero when the field isn't in the
 // schema. Commits flow through commit (normally a setVariantFieldOverride
 // edit); descendant-override editors pass their own nested commit.
+//
+// A field whose Default is not the Go type its FieldType's editor writes gets
+// no committing editor at any ownership — the control would hand the field's
+// Set a value of another type — and renders its value read-only instead.
 func (v *Variants) fieldValueEditor(id string, f catalog.FieldSpec, sf widgetschema.Field, cur any, owned bool, commit func(val any)) core.Widget {
+	if !editorTypeMatchesDefault(f) {
+		return valueLabel(id, fmt.Sprintf("%v", cur))
+	}
 	switch f.Type {
 	case catalog.FieldBool:
 		b, _ := cur.(bool)
@@ -476,11 +484,13 @@ func (v *Variants) numberEditor(id string, cur any, commit func(string)) core.Wi
 
 // enumEditor builds a dropdown over an enum field's options, storing the
 // override as the field's typed value (via enumcodec) so ApplyVariant applies
-// it. Falls back to a read-only label when the variant is a built-in or the
-// enum has no registered codec / options. Commits flow through commit so
-// descendant-override editors can nest values.
+// it. Falls back to a read-only label when the variant is a built-in, the enum
+// has no registered codec / options, or the catalog field's enum is not the one
+// the schema names (a name collision resolved to another field's schema, e.g.
+// Chart.Shape). Commits flow through commit so descendant-override editors can
+// nest values.
 func (v *Variants) enumEditor(id string, f catalog.FieldSpec, sf widgetschema.Field, cur any, owned bool, commit func(val any)) core.Widget {
-	if !owned || len(sf.EnumOptions) == 0 || !enumcodec.Registered(sf.GoType) {
+	if !owned || len(sf.EnumOptions) == 0 || !enumcodec.Registered(sf.GoType) || !enumOptionsMatchSchema(f, sf) {
 		return valueLabel(id, enumDisplay(sf, cur))
 	}
 	labels := make([]string, len(sf.EnumOptions))
@@ -491,7 +501,7 @@ func (v *Variants) enumEditor(id string, f catalog.FieldSpec, sf widgetschema.Fi
 	// Flush Bare trigger so the dropdown reads as a table cell, not a form field.
 	cb.Trigger().SetVariant(theme.TextInputBare)
 	cb.SetFixedSize(valueColW, 0)
-	if ord, ok := enumcodec.Ordinal(sf.GoType, cur); ok {
+	if ord, ok := enumOrdinalSafe(sf.GoType, cur); ok {
 		for i, o := range sf.EnumOptions {
 			if int(o.Value) == ord {
 				cb.SetSelected(i, true)
@@ -515,7 +525,7 @@ func (v *Variants) enumEditor(id string, f catalog.FieldSpec, sf widgetschema.Fi
 // enumDisplay renders an enum value as its short option label for a read-only
 // cell, falling back to the raw value.
 func enumDisplay(sf widgetschema.Field, cur any) string {
-	if ord, ok := enumcodec.Ordinal(sf.GoType, cur); ok {
+	if ord, ok := enumOrdinalSafe(sf.GoType, cur); ok {
 		for _, o := range sf.EnumOptions {
 			if int(o.Value) == ord {
 				return enumOptionShort(sf.GoType, o.Name)
@@ -539,6 +549,92 @@ func enumOptionShort(goType, name string) string {
 		return name[len(typeName):]
 	}
 	return name
+}
+
+// editorTypeMatchesDefault reports whether f.Default carries the Go type the
+// editor for f.Type writes, so that offering the editor cannot hand the field's
+// Set a value of another type. glimmer declares the Go types no FieldType
+// carries — a list, a struct, a time.Time — as FieldString with a typed Default
+// (its catalog-save-access rule); a text editor over such a field commits a
+// plain string where the field expects the typed value, so those fields get a
+// read-only cell instead. A nil Default carries no type to disagree with;
+// FieldFunc has no determinate committed type. An enum's committed type is
+// taken from its first option's value.
+func editorTypeMatchesDefault(f catalog.FieldSpec) bool {
+	if f.Default == nil {
+		return true
+	}
+	if f.Type == catalog.FieldEnum {
+		if len(f.Options) == 0 || f.Options[0].Value == nil {
+			return true
+		}
+		return reflect.TypeOf(f.Default) == reflect.TypeOf(f.Options[0].Value)
+	}
+	return defaultMatchesEditorType(f.Type, f.Default)
+}
+
+// defaultMatchesEditorType reports whether def carries the Go type the editor
+// for ft writes. It is the type half of the cell-build rule, for callers that
+// hold a field's type and default but not its options: an enum's committed type
+// comes from its options, so enums are left to the enum editor's own schema
+// check (defaultMatchesEditorType treats one as having nothing to compare).
+func defaultMatchesEditorType(ft catalog.FieldType, def any) bool {
+	if def == nil {
+		return true
+	}
+	dt := reflect.TypeOf(def)
+	switch ft {
+	case catalog.FieldString, catalog.FieldIcon:
+		return dt == reflect.TypeOf("")
+	case catalog.FieldBool:
+		return dt == reflect.TypeOf(false)
+	case catalog.FieldInt:
+		return dt == reflect.TypeOf(0)
+	case catalog.FieldFloat:
+		return dt == reflect.TypeOf(float64(0))
+	case catalog.FieldColor:
+		return dt == reflect.TypeOf(theme.ColorValue{})
+	case catalog.FieldDim:
+		return dt == reflect.TypeOf(theme.DimValue{})
+	default: // FieldEnum (options not carried here), FieldFunc, unknown
+		return true
+	}
+}
+
+// enumOrdinalSafe returns the ordinal of v under the enum named by goType, or
+// ok=false when v is not that enum's concrete type. enumcodec.Ordinal asserts
+// the value to the type it registered and panics on a mismatch; a catalog enum
+// that resolves to a schema field of a different concrete type (a name
+// collision, e.g. Chart.Shape's charts.FlowShape against the BaseWidget's
+// render.ShapeRole) must not panic the cell build. The value's package-
+// qualified type name is the form enumcodec registers enums under.
+func enumOrdinalSafe(goType string, v any) (ord int, ok bool) {
+	if v == nil || goType == "" || reflect.TypeOf(v).String() != goType {
+		return 0, false
+	}
+	return enumcodec.Ordinal(goType, v)
+}
+
+// enumTypeMatchesSchema reports whether the schema enum named by goType is the
+// enum sample's concrete type belongs to, by package-qualified type name. An
+// empty goType or a nil sample has nothing to compare.
+func enumTypeMatchesSchema(goType string, sample any) bool {
+	if goType == "" || sample == nil {
+		return true
+	}
+	return reflect.TypeOf(sample).String() == goType
+}
+
+// enumOptionsMatchSchema reports whether the catalog field's enum is the one
+// the schema names: the first option's concrete type must equal sf.GoType. A
+// catalog enum whose type differs from the schema's GoType (a name collision
+// resolved to another field's schema) must not be edited through that schema's
+// options or codec.
+func enumOptionsMatchSchema(f catalog.FieldSpec, sf widgetschema.Field) bool {
+	if len(f.Options) == 0 {
+		return true
+	}
+	return enumTypeMatchesSchema(sf.GoType, f.Options[0].Value)
 }
 
 // widgetschemaFieldsFor returns the base widget's widgetschema fields keyed by

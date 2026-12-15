@@ -1999,6 +1999,14 @@ func (in *Inspector) fieldValueCell(id string, f InspectorField, sf widgetschema
 // condition row edits its own value with the very same editor. cur may be the
 // prop form (a ColorValue string, an enum option name) or the typed value.
 func (in *Inspector) valueEditorCell(id string, f InspectorField, sf widgetschema.Field, cur any, commit func(any)) core.Widget {
+	// A field whose Default is not the Go type its FieldType's editor writes
+	// gets no committing editor — the control would hand the field's Set a
+	// value of another type — and renders its value read-only instead. An
+	// enum's committed type comes from its options, which an InspectorField
+	// does not carry, so the enum case below checks it against the schema.
+	if !defaultMatchesEditorType(f.Type, f.Default) {
+		return valueLabel(id, fmt.Sprintf("%v", cur))
+	}
 	switch f.Type {
 	case catalog.FieldBool:
 		return scalarEditor(id, ScalarField{Name: f.Name, Kind: ScalarBool}, cur, valueColW, commit)
@@ -2017,6 +2025,12 @@ func (in *Inspector) valueEditorCell(id string, f InspectorField, sf widgetschem
 		return iconPickerCell(id, name, valueColW, func(n string) { commit(n) })
 
 	case catalog.FieldEnum:
+		// A catalog enum whose concrete type differs from the schema's GoType
+		// (a name collision resolved to another field's schema, e.g. Chart.Shape)
+		// cannot be edited through that schema's options or codec: read-only.
+		if !enumTypeMatchesSchema(sf.GoType, f.Default) {
+			return valueLabel(id, fmt.Sprintf("%v", cur))
+		}
 		return in.enumEditorCell(id, f, sf, cur, commit)
 
 	case catalog.FieldColor:
@@ -2184,7 +2198,7 @@ func enumIndexOf(sf widgetschema.Field, v any) int {
 			}
 		}
 	}
-	if ord, ok := enumcodec.Ordinal(sf.GoType, v); ok {
+	if ord, ok := enumOrdinalSafe(sf.GoType, v); ok {
 		for i, o := range sf.EnumOptions {
 			if int(o.Value) == ord {
 				return i
