@@ -76,7 +76,7 @@ fix list to the terminal, which nobody reads once the window opens.
 ```powershell
 go test ./app/supervise/ ./app/fixgraft/ ./app/fixshadow/
 go test ./pages/ -run 'TestMainPage_BuildReportAlert|TestTicketPanel_KeepingApprovesTheTicketAndLandsTheCommit'
-GARNISH_SUPERVISE_CHECK=1 go run ./cmd/garnish # sync+build only, no window
+go run ./cmd/garnish --supervise-check # sync+build only, no window
 ```
 
 ## Pitfalls (lived)

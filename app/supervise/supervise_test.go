@@ -92,6 +92,25 @@ func TestShouldRun_NeverInsideTheSupervisedChild(t *testing.T) {
 	}
 }
 
+// The headless check is requested by an exact argument; a value-carrying
+// form is not the flag and must not trigger a build-only run.
+func TestCheckFlagRequested(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"--supervise-check"}, true},
+		{[]string{"--project", "x", "--supervise-check"}, true},
+		{nil, false},
+		{[]string{"--perf"}, false},
+		{[]string{"--supervise-check=1"}, false},
+	} {
+		if got := checkFlagRequested(tc.args); got != tc.want {
+			t.Errorf("checkFlagRequested(%q) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
 func writeMod(t *testing.T, dir, module string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+module+"\n\ngo 1.22\n"), 0o644); err != nil {
