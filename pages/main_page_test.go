@@ -215,7 +215,10 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		return a
 	}
 
-	t.Setenv(supervise.ReportEnv, supervise.BuildReport{From: "graft", Fixes: 2, Notices: []string{"1 fix skipped (no commit recorded)."}}.Encode())
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+
+	os.Args = []string{"garnish", supervise.ReportFlag + supervise.BuildReport{From: "graft", Fixes: 2, Notices: []string{"1 fix skipped (no commit recorded)."}}.Encode()}
 	s := newTestShell(t)
 	a := alertOf(s)
 	if !a.Open {
@@ -225,7 +228,7 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		t.Errorf("alert body = %q", a.BodyText())
 	}
 
-	t.Setenv(supervise.ReportEnv, supervise.BuildReport{From: "checkout", Downgrade: "pages/tickets.go:1:1: boom"}.Encode())
+	os.Args = []string{"garnish", supervise.ReportFlag + supervise.BuildReport{From: "checkout", Downgrade: "pages/tickets.go:1:1: boom"}.Encode()}
 	s = newTestShell(t)
 	a = alertOf(s)
 	if !a.Open {
@@ -238,7 +241,7 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		t.Errorf("downgrade alert leaks the build error: %q", a.BodyText())
 	}
 
-	t.Setenv(supervise.ReportEnv, "")
+	os.Args = []string{"garnish"}
 	s = newTestShell(t)
 	if a := alertOf(s); a.Open {
 		t.Error("plain launch should leave the alert closed")
