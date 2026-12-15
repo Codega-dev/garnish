@@ -53,7 +53,7 @@ const CheckEnv = "GARNISH_SUPERVISE_CHECK"
 //
 // Call it first thing in main, before any window or state is touched.
 func Maybe(args []string) (int, bool) {
-	if !shouldRun() {
+	if !shouldRun(args) {
 		return 0, false
 	}
 	roots, err := resolveRoots("", "")
@@ -83,8 +83,8 @@ func Roots() (map[string]string, error) { return resolveRoots("", "") }
 // opt-out: with nothing queued the loop runs the GUI in-process (see cycle),
 // so profiling, debugging, and plain launches already get exactly one
 // process with nothing to configure.
-func shouldRun() bool {
-	if fixset.Supervised() {
+func shouldRun(args []string) bool {
+	if fixset.Supervised(args) {
 		return false
 	}
 	_, err := exec.LookPath("go")
@@ -494,11 +494,14 @@ func goBuild(root, bin string, shadowed bool, overlay string) error {
 }
 
 func runGUI(bin string, args []string, report string) (int, error) {
-	cmd := exec.Command(bin, args...)
+	// Tell the GUI something is listening for RelaunchExitCode by passing
+	// fixset.SupervisorFlag after the forwarded args. A build launched any
+	// other way must not offer the actions that raise it — see
+	// fixset.Supervised.
+	childArgs := append(append([]string(nil), args...), fixset.SupervisorFlag)
+	cmd := exec.Command(bin, childArgs...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	// Tell the GUI something is listening for RelaunchExitCode. A build launched
-	// any other way must not offer the actions that raise it — see fixset.Supervised.
-	env := append(os.Environ(), fixset.SupervisorEnv+"=1")
+	env := os.Environ()
 	// Tell it what it was built from, so launch-time problems surface in the
 	// main-page alert instead of living only in the terminal. Empty carries
 	// nothing — a plain checkout build stays silent.

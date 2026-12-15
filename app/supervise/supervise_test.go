@@ -77,17 +77,15 @@ func TestModuleDecl_ReadsTheModuleLine(t *testing.T) {
 }
 
 // The supervisor must never supervise itself: the child is launched with the
-// marker set, and re-entering the loop there would fork processes forever.
-// There is no opt-out to test — with nothing queued the loop runs in-process
-// by construction (see TestShouldRunSelf), so profilers and debuggers get
-// one process with nothing to configure.
+// marker flag on its command line, and re-entering the loop there would fork
+// processes forever. There is no opt-out to test — with nothing queued the
+// loop runs in-process by construction (see TestShouldRunSelf), so profilers
+// and debuggers get one process with nothing to configure.
 func TestShouldRun_NeverInsideTheSupervisedChild(t *testing.T) {
-	t.Setenv(fixset.SupervisorEnv, "1")
-	if shouldRun() {
+	if shouldRun([]string{fixset.SupervisorFlag}) {
 		t.Error("the supervised child tried to become a supervisor — that forks forever")
 	}
-	t.Setenv(fixset.SupervisorEnv, "")
-	if !shouldRun() {
+	if !shouldRun(nil) {
 		t.Skip("no Go toolchain on PATH, so supervision is correctly declined here")
 	}
 }
