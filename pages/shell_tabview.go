@@ -90,9 +90,10 @@ func (s *tabViewShell) SubscribePageChanged(fn func(int)) func() {
 	})
 }
 
-// AttachProjectMenu installs items on the rail's trailing action entry,
-// adding the spacer + action when Build() didn't (fresh shells). Reuses the
-// existing entry otherwise so designer-saved layouts keep their structure.
+// AttachProjectMenu refreshes a trailing action entry a saved layout
+// already ships. The project menu lives on the page's top bar now
+// (MainPage.wireProjectMenu); the rail never grows chrome for it, so a
+// fresh rail shell accepts the call and keeps its shape.
 func (s *tabViewShell) AttachProjectMenu(items []menus.MenuItem) {
 	tv := s.inner
 	for i := tv.RailLen() - 1; i >= 0; i-- {
@@ -104,8 +105,6 @@ func (s *tabViewShell) AttachProjectMenu(items []menus.MenuItem) {
 		}
 		return
 	}
-	tv.AddSpacer()
-	tv.AddMenuAction("", items)
 }
 
 // NewAppShell builds an empty shell of the given kind. Unknown kinds fall

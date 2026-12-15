@@ -3,6 +3,7 @@ package cards
 import (
 	"testing"
 
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -27,19 +28,15 @@ func TestVariants_FieldStyledWidgetStyleTableEditsFields(t *testing.T) {
 		if _, ok := wantRows[string(r.Key)]; ok {
 			wantRows[string(r.Key)] = true
 		}
-		if len(r.Cells) != 3 {
-			continue
-		}
-		// Cell 0 is the Show checkbox (inspector allow-list toggle).
-		if _, ok := r.Cells[0].(*inputs.Checkbox); ok {
+		if r.Toggle != inputs.ToggleNone {
 			showCheckboxes++
 		}
-		if _, ok := r.Cells[2].(*inputs.ColorField); ok {
+		if r.Field.Type == catalog.FieldColor && !r.ReadOnly {
 			colorFieldCells++
 			// Fill/TextColor are explicitly opted into every FAB variant's
 			// InspectorFields, so they read Show checked here — opt-in means
 			// surfaced, not default-hidden.
-			if set, _ := r.Record["Set"].(bool); !set && (r.Key == "sf:Fill" || r.Key == "sf:TextColor") {
+			if r.Toggle != inputs.ToggleOn && (r.Key == "sf:Fill" || r.Key == "sf:TextColor") {
 				t.Errorf("colour field %q: opted into the variant's InspectorFields, want Show checked", r.Key)
 			}
 		}

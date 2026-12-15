@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"example.com/garnish/app/catalog"
+	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 )
@@ -93,9 +95,9 @@ func displaySectionIndex(sections []PaletteSection) int {
 
 // TestPalette_FilterKeepsDraggableEntries is the regression for "if I search
 // for a widget, I should be able to drag that search result onto the design
-// panel": the palette search narrows the section list to matching entries,
-// and every surviving entry still builds a PaletteItem (a DragSource shipping
-// the widget Type), so a search hit drags exactly like an unfiltered row.
+// panel": the palette search narrows the source rows to matching entries,
+// and every surviving entry still drags its widget Type, so a search hit
+// drags exactly like an unfiltered row.
 func TestPalette_FilterKeepsDraggableEntries(t *testing.T) {
 	sections := []PaletteSection{
 		{Title: "Containers", Entries: []PaletteEntry{{Type: "Container", Label: "Container"}}},
@@ -112,12 +114,20 @@ func TestPalette_FilterKeepsDraggableEntries(t *testing.T) {
 	if len(filtered[0].Entries) != 2 {
 		t.Fatalf("filter(chat) entries = %+v, want Chat + ChatTabs", filtered[0].Entries)
 	}
-	for _, e := range filtered[0].Entries {
-		item := NewPaletteItem(e.Type, e.Label, nil)
-		payload := item.StartDrag(render.Point{})
-		if payload == nil || payload.Type != PaletteMime || payload.Data != e.Type {
-			t.Errorf("filtered entry %q does not drag its type (payload=%+v)", e.Type, payload)
-		}
+	// A palette bound over the fixture's sections: after SetQuery("chat")
+	// and a 280x480 layout, every visible widget row's payload ships
+	// PaletteMime and the row's type.
+	chrome := cards.NewPalette()
+	rows := &paletteRows{sections: sections}
+	bindPaletteRows(chrome, catalog.New(), rows)
+	tree := chrome.Tree()
+	for _, k := range rows.SetQuery("chat") {
+		tree.ExpandKey(k)
+	}
+	layoutPalette(chrome, 280, 480)
+	got := visibleWidgetTypes(t, tree)
+	if len(got) != 2 || got[0] != "Chat" || got[1] != "ChatTabs" {
+		t.Fatalf("visible widget rows after SetQuery(chat) = %v, want [Chat ChatTabs]", got)
 	}
 
 	if got := FilterPaletteSections(sections, "  "); len(got) != len(sections) {
@@ -131,9 +141,8 @@ func TestPalette_FilterKeepsDraggableEntries(t *testing.T) {
 	}
 }
 
-// TestPalette_FilteredGroupBuildsDraggableRows covers the group-building half:
-// a filtered section still materializes one PaletteItem per entry, so the
-// search-narrowed palette the user sees is made of drag sources.
+// TestPalette_FilteredGroupBuildsDraggableRows covers the source half:
+// a filtered section pages one row whose Record carries the widget type.
 func TestPalette_FilteredGroupBuildsDraggableRows(t *testing.T) {
 	filtered := FilterPaletteSections([]PaletteSection{
 		{Title: "Inputs", Entries: []PaletteEntry{{Type: "Chat", Label: "Chat"}}},
@@ -141,148 +150,215 @@ func TestPalette_FilteredGroupBuildsDraggableRows(t *testing.T) {
 	if len(filtered) != 1 {
 		t.Fatalf("filter(chat) = %+v, want one section", filtered)
 	}
-	group := BuildPaletteGroup(filtered[0].Title, filtered[0].Entries, nil)
-	acc, ok := group.(*inputs.Accordion)
-	if !ok {
-		t.Fatalf("BuildPaletteGroup returned %T, want *inputs.Accordion", group)
-	}
-	acc.SetExpanded(true)
-	body := core.FindByID(acc, "palette-group-body-Inputs")
-	if body == nil {
-		t.Fatal("filtered group has no body container")
-	}
-	found := false
-	for _, k := range body.Children() {
-		if item, ok := k.(*PaletteItem); ok && item.Type == "Chat" {
-			found = true
+	rows := &paletteRows{sections: filtered}
+	var root []inputs.Row
+	rows.Page("", 0, 10, func(p data.Page[inputs.Row], err error) {
+		if err != nil {
+			t.Fatal(err)
 		}
+		root = p.Items
+	})
+	if len(root) != 1 || root[0].Key != "sec:Inputs" {
+		t.Fatalf("root rows = %+v, want the Inputs section row", root)
 	}
-	if !found {
-		t.Error("filtered Inputs group holds no draggable Chat PaletteItem")
+	var kids []inputs.Row
+	rows.Page(inputs.RowKey("sec:Inputs"), 0, 10, func(p data.Page[inputs.Row], err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		kids = p.Items
+	})
+	if len(kids) != 1 {
+		t.Fatalf("section page rows = %+v, want one row", kids)
+	}
+	if kids[0].Record["type"] != "Chat" {
+		t.Errorf("Chat row Record = %v, want type Chat", kids[0].Record)
 	}
 }
 
-// TestPalette_SearchFiltersToDraggableRows is the end-to-end half: typing in
-// the palette search narrows palette-body to matching draggable rows, so the
-// "Chat" search hit the user drags is a PaletteItem shipping Chat, and
-// clearing the search restores the full palette.
-//
-// Filtering toggles visibility on the mounted rows — it never rebuilds — so
-// the test also pins the drag-source stability a rebuild would break: the
-// Chat row is the same widget pointer before, during, and after the filter.
+// TestPalette_SearchFiltersToDraggableRows is the end-to-end half: the
+// search trigger re-queries the Tree's source, and every visible widget
+// row still drags its type (the drag payload), while the Tree widget
+// stays mounted (the drag source is never unmounted mid-gesture).
 func TestPalette_SearchFiltersToDraggableRows(t *testing.T) {
-	slot := core.NewBaseWidget("palette-slot-test")
-	buildPaletteInto(slot, catalog.New())
-
-	chrome := core.FindByID(slot, "palette-search")
-	search, ok := chrome.(*inputs.ComboBox)
+	chrome := cards.NewPalette()
+	bindPalette(chrome, catalog.New())
+	tree := chrome.Tree()
+	if tree == nil {
+		t.Fatal("bound palette has no tree")
+	}
+	search := core.FindByID(chrome, "palette-search")
+	cb, ok := search.(*inputs.ComboBox)
 	if !ok {
-		t.Fatalf("palette-search is %T, want *inputs.ComboBox", chrome)
+		t.Fatalf("palette-search is %T, want *inputs.ComboBox", search)
 	}
-	body := core.FindByID(slot, "palette-body")
-	if body == nil {
-		t.Fatal("palette has no palette-body")
-	}
-	visibleItems := func() []*PaletteItem {
-		var out []*PaletteItem
-		var walk func(w core.Widget)
-		walk = func(w core.Widget) {
-			if item, ok := w.(*PaletteItem); ok {
-				if item.IsVisible() {
-					out = append(out, item)
-				}
-				return
-			}
-			for _, k := range w.Children() {
-				walk(k)
-			}
-		}
-		walk(body)
-		return out
-	}
-	visibleGroups := func() int {
-		n := 0
-		for _, k := range body.Children() {
-			if b, ok := k.(interface{ IsVisible() bool }); ok && b.IsVisible() {
-				n++
-			}
-		}
-		return n
-	}
-	findItem := func(typ string) *PaletteItem {
-		var found *PaletteItem
-		var walk func(w core.Widget)
-		walk = func(w core.Widget) {
-			if found != nil {
-				return
-			}
-			if item, ok := w.(*PaletteItem); ok && item.Type == typ {
-				found = item
-				return
-			}
-			for _, k := range w.Children() {
-				walk(k)
-			}
-		}
-		walk(body)
-		return found
-	}
-	fullItems := len(visibleItems())
-	fullGroups := visibleGroups()
-	if fullItems == 0 || fullGroups == 0 {
-		t.Fatal("unfiltered palette built no visible rows")
-	}
-	chatBefore := findItem("Chat")
-	if chatBefore == nil {
-		t.Fatal("unfiltered palette has no Chat row")
-	}
-
-	trigger := search.Trigger()
+	trigger := cb.Trigger()
 	if trigger == nil {
 		t.Fatal("palette search has no trigger input")
 	}
-	trigger.SetText("Chat")
+	layoutPalette(chrome, 280, 480)
 
-	matched := visibleItems()
-	if len(matched) == 0 {
-		t.Fatal("search(Chat) left no visible palette rows — the result is not draggable")
+	// Unfiltered: only collapsed section rows.
+	sections := tree.VisibleNodes()
+	if len(sections) == 0 {
+		t.Fatal("unfiltered palette shows no section rows")
 	}
-	for _, item := range matched {
-		if !strings.Contains(strings.ToLower(item.Type), "chat") {
-			t.Errorf("filtered palette shows non-match %q for query Chat", item.Type)
+	for _, n := range sections {
+		if _, isWidget := n.Record["type"]; isWidget || n.Expanded {
+			t.Fatalf("unfiltered row %q (expanded=%v, record=%v), want a collapsed section row", n.Label, n.Expanded, n.Record)
+		}
+		if p := tree.RowPayload([]*inputs.TreeNode{n}); p != nil {
+			t.Errorf("section row %q payload = %+v, want nil (sections do not drag)", n.Label, p)
 		}
 	}
-	chatDuring := findItem("Chat")
-	if chatDuring == nil || !chatDuring.IsVisible() {
-		t.Fatal("search(Chat) hides the Chat row")
+	sectionCount := len(sections)
+	treeBefore := tree
+
+	// Typing Chat: only rows whose type contains chat, plus their
+	// (expanded) sections; the Chat row drags PaletteMime / Chat.
+	trigger.SetText("Chat")
+	layoutPalette(chrome, 280, 480)
+	if chrome.Tree() != treeBefore {
+		t.Error("searching remounted the palette tree (the drag source)")
 	}
-	if chatDuring != chatBefore {
-		t.Error("filtering remounted the Chat row — a pressed drag source must stay mounted")
+	widgets, sawChat := 0, false
+	for _, n := range tree.VisibleNodes() {
+		typ, isWidget := n.Record["type"].(string)
+		if !isWidget {
+			if !n.Expanded {
+				t.Errorf("section %q stays collapsed under a matching search", n.Label)
+			}
+			continue
+		}
+		widgets++
+		if !strings.Contains(strings.ToLower(typ), "chat") {
+			t.Errorf("row %q survived the Chat search", typ)
+		}
+		p := tree.RowPayload([]*inputs.TreeNode{n})
+		if p == nil || p.Type != PaletteMime || p.Data != typ {
+			t.Errorf("row %q payload = %+v, want PaletteMime / %s", typ, p, typ)
+		}
+		if typ == "Chat" {
+			sawChat = true
+		}
 	}
-	if p := chatDuring.StartDrag(render.Point{}); p == nil || p.Type != PaletteMime || p.Data != "Chat" {
-		t.Errorf("filtered Chat row does not drag its type (payload=%+v)", p)
-	}
-	if button := findItem("Button"); button != nil && button.IsVisible() {
-		t.Error("search(Chat) leaves the Button row visible")
-	}
-	if acc, ok := core.FindByID(slot, "palette-group-Inputs").(*inputs.Accordion); ok && !acc.Expanded {
-		t.Error("search(Chat) leaves the matched Inputs group collapsed")
+	if widgets == 0 || !sawChat {
+		t.Fatalf("Chat search shows %d widget rows (Chat present=%v), want the Chat row", widgets, sawChat)
 	}
 
-	// Clearing via the trailing × publishes Changed with an empty Value while
-	// blanking the trigger silently — the empty event must restore the full
-	// palette, not leave the stale filter up. ClearSelection is a no-op
-	// without a selection, so route through a committed pick first, exactly
-	// as the live × requires a selection to show.
-	search.SetSelected(0, true)
-	search.ClearSelection()
-	if got := len(visibleItems()); got != fullItems {
-		t.Errorf("clearing search restored %d visible rows, want %d (full palette)", got, fullItems)
+	// Clearing through SetSelected + ClearSelection restores the section
+	// count and collapses them.
+	cb.SetSelected(0, true)
+	cb.ClearSelection()
+	layoutPalette(chrome, 280, 480)
+	if chrome.Tree() != treeBefore {
+		t.Error("clearing remounted the palette tree")
 	}
-	if got := visibleGroups(); got != fullGroups {
-		t.Errorf("clearing search restored %d visible groups, want %d (full palette)", got, fullGroups)
+	after := tree.VisibleNodes()
+	if len(after) != sectionCount {
+		t.Fatalf("after clearing, %d rows, want %d collapsed sections", len(after), sectionCount)
 	}
-	if chatAfter := findItem("Chat"); chatAfter != chatBefore {
-		t.Error("clearing the search remounted the Chat row")
+	for _, n := range after {
+		if _, isWidget := n.Record["type"]; isWidget || n.Expanded {
+			t.Errorf("after clearing, row %q (expanded=%v) is not a collapsed section", n.Label, n.Expanded)
+		}
+	}
+}
+
+// layoutPalette lays a palette out at w x h so its Tree flattens rows.
+func layoutPalette(p *cards.Palette, w, h int) {
+	p.Measure(render.Constraints{MaxW: w, MaxH: h})
+	p.Layout(render.Rect{W: w, H: h})
+}
+
+// visibleWidgetTypes returns the types of the tree's visible widget rows,
+// failing when a widget row's payload is not PaletteMime and its type.
+func visibleWidgetTypes(t *testing.T, tree *inputs.Tree) []string {
+	t.Helper()
+	var out []string
+	for _, n := range tree.VisibleNodes() {
+		typ, ok := n.Record["type"].(string)
+		if !ok {
+			continue
+		}
+		p := tree.RowPayload([]*inputs.TreeNode{n})
+		if p == nil || p.Type != PaletteMime || p.Data != typ {
+			t.Errorf("visible row %q payload = %+v, want PaletteMime / %s", typ, p, typ)
+		}
+		out = append(out, typ)
+	}
+	return out
+}
+
+// TestPalette_TreeRowsFollowQuery covers the source's query behaviour:
+// root rows are sections, a section's rows are its widgets, and a query
+// keeps only the matching sections and entries.
+func TestPalette_TreeRowsFollowQuery(t *testing.T) {
+	sections := []PaletteSection{
+		{Title: "A", Entries: []PaletteEntry{{Type: "Alpha", Label: "Alpha"}, {Type: "Apple", Label: "Apple"}}},
+		{Title: "B", Entries: []PaletteEntry{{Type: "Beta", Label: "Beta"}}},
+	}
+	rows := &paletteRows{sections: sections}
+	page := func(r *paletteRows, parent inputs.RowKey) []inputs.Row {
+		var out []inputs.Row
+		r.Page(parent, 0, 10, func(p data.Page[inputs.Row], err error) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = p.Items
+		})
+		return out
+	}
+	if got := page(rows, ""); len(got) != 2 {
+		t.Fatalf("root rows = %+v, want two sections", got)
+	}
+	// "a" matches every widget: both sections, Alpha, Apple and Beta.
+	matched := rows.SetQuery("a")
+	if len(matched) != 2 {
+		t.Fatalf("SetQuery(a) matched = %v, want both sections", matched)
+	}
+	if got := page(rows, "sec:A"); len(got) != 2 {
+		t.Fatalf("section A rows after a = %+v, want Alpha and Apple", got)
+	}
+	if got := page(rows, "sec:B"); len(got) != 1 || got[0].Record["type"] != "Beta" {
+		t.Fatalf("section B rows after a = %+v, want Beta", got)
+	}
+	matched = rows.SetQuery("ap")
+	if len(matched) != 1 || matched[0] != "sec:A" {
+		t.Fatalf("SetQuery(ap) matched = %v, want [sec:A]", matched)
+	}
+	if got := page(rows, ""); len(got) != 1 {
+		t.Fatalf("root rows after query = %+v, want one section", got)
+	}
+	if got := page(rows, "sec:A"); len(got) != 1 || got[0].Record["type"] != "Apple" {
+		t.Fatalf("section A rows after query = %+v, want the Apple row only", got)
+	}
+	matched = rows.SetQuery("zzz")
+	if len(matched) != 0 {
+		t.Fatalf("SetQuery(zzz) matched = %v, want none", matched)
+	}
+	if got := page(rows, ""); len(got) != 0 {
+		t.Fatalf("root rows after zzz = %+v, want none", got)
+	}
+
+	// The Custom section shows only for a query it matches.
+	custom := &paletteRows{sections: sections, hasCustom: true,
+		custom: PaletteSection{Title: CustomSectionTitle, Entries: []PaletteEntry{{Type: "MyCard", Label: "MyCard"}}}}
+	for _, r := range page(custom, "") {
+		if r.Key == "sec:"+CustomSectionTitle {
+			t.Fatal("Custom section shows for a blank query")
+		}
+	}
+	custom.SetQuery("e")
+	for _, r := range page(custom, "") {
+		if r.Key == "sec:"+CustomSectionTitle {
+			t.Fatal("Custom section shows for a query it does not match")
+		}
+	}
+	if m := custom.SetQuery("mycard"); len(m) != 1 || m[0] != "sec:"+CustomSectionTitle {
+		t.Fatalf("SetQuery(mycard) matched = %v, want the Custom section", m)
+	}
+	if got := page(custom, "sec:"+CustomSectionTitle); len(got) != 1 || got[0].Record["type"] != "MyCard" {
+		t.Fatalf("Custom rows = %+v, want MyCard", got)
 	}
 }

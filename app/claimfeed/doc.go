@@ -9,6 +9,9 @@
 // format conversion, no import step, so the Claude training loop sees
 // garnish judgments live.
 //
+// The claimlet address comes from garnish's settings file (the claimletURL
+// key, default http://127.0.0.1:8420), never from the environment.
+//
 // **invariant:** this package never invents claim state — queue rows,
 // verdicts, and stats come from claimlet's API; decisions go back through
 // it. A silent server reads as an error, never an empty queue.

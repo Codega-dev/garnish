@@ -33,8 +33,12 @@ func recordSectionFor(t *testing.T, doc *models.Document, nodeID string) core.Wi
 	return w
 }
 
+// comboByID returns the combo the section shows.
 func comboByID(w core.Widget, id string) *inputs.ComboBox {
 	cmb, _ := core.FindByID(w, id).(*inputs.ComboBox)
+	if cmb == nil || !cmb.IsVisible() {
+		return nil
+	}
 	return cmb
 }
 
