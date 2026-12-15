@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/ricochet2200/glimmer/graphs"
@@ -112,9 +113,168 @@ func (u *Uml) nodeDisplayName(nodeID string) string {
 	return nodeID
 }
 
-// wireNodePins attaches the right-click Pin/Unpin menu to diagram cards.
-// Set once in Wire beside the SubscribeNodeActivated reveal — the diagram (and so its graph)
-// survives SetDocument, which only re-seeds it.
+// isTableNode reports whether nodeID names a document table (the only
+// cards the view actions below operate on — blobs/files/series/tenants
+// are always visible and have no group membership).
+func (u *Uml) isTableNode(nodeID string) bool {
+	if u.doc == nil {
+		return false
+	}
+	for i := range u.doc.Tables {
+		if u.doc.Tables[i].NodeID == nodeID {
+			return true
+		}
+	}
+	return false
+}
+
+// claimedByShownGroup reports whether a shown group claims nodeID.
+func (u *Uml) claimedByShownGroup(nodeID string) bool {
+	for _, g := range u.groups {
+		if u.shownGroups[g.id] && g.members[nodeID] {
+			return true
+		}
+	}
+	return false
+}
+
+// tableIsVisible reports whether a table card is in the view: claimed by
+// a shown group or individually shown.
+func (u *Uml) tableIsVisible(nodeID string) bool {
+	return u.shownTables[nodeID] || u.claimedByShownGroup(nodeID)
+}
+
+// neighbourTables returns the sorted NodeIDs of the tables one reference
+// away from nodeID, in either direction. Sources are unioned — the live
+// graph edges (seeded from table fields and persisted references), the
+// document's References, and table-field references — so a neighbour
+// counts however it was recorded.
+func (u *Uml) neighbourTables(nodeID string) []string {
+	set := map[string]bool{}
+	add := func(other string) {
+		if other != "" && other != nodeID && u.isTableNode(other) {
+			set[other] = true
+		}
+	}
+	if u.binder != nil {
+		for _, e := range u.binder.diagram.Graph().Edges() {
+			if e.FromID == nodeID {
+				add(e.ToID)
+			}
+			if e.ToID == nodeID {
+				add(e.FromID)
+			}
+		}
+	}
+	if u.doc != nil {
+		for _, r := range u.doc.References {
+			if r.FromNodeID == nodeID {
+				add(r.ToNodeID)
+			}
+			if r.ToNodeID == nodeID {
+				add(r.FromNodeID)
+			}
+		}
+		byName := make(map[string]string, len(u.doc.Tables))
+		for i := range u.doc.Tables {
+			byName[u.doc.Tables[i].Name] = u.doc.Tables[i].NodeID
+		}
+		for i := range u.doc.Tables {
+			for _, f := range u.doc.Tables[i].Fields {
+				if f.Reference == "" {
+					continue
+				}
+				target := byName[f.Reference]
+				if u.doc.Tables[i].NodeID == nodeID {
+					add(target)
+				}
+				if target == nodeID {
+					add(u.doc.Tables[i].NodeID)
+				}
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// showLinkedTables adds every table one reference away from nodeID to
+// the individually shown set. Shown groups are untouched.
+func (u *Uml) showLinkedTables(nodeID string) {
+	if u.shownTables == nil {
+		u.shownTables = map[string]bool{}
+	}
+	linked := u.neighbourTables(nodeID)
+	for _, id := range linked {
+		u.shownTables[id] = true
+	}
+	u.applyShownSets(true)
+	u.setDSLStatus(fmt.Sprintf("Showed %d linked table(s) for %s.", len(linked), u.nodeDisplayName(nodeID)))
+}
+
+// focusTable replaces the view with nodeID and the tables one reference
+// away: shown groups become empty (non-nil) and the shown tables are
+// exactly that neighbourhood.
+func (u *Uml) focusTable(nodeID string) {
+	next := map[string]bool{nodeID: true}
+	for _, id := range u.neighbourTables(nodeID) {
+		next[id] = true
+	}
+	u.shownGroups = map[string]bool{}
+	u.shownTables = next
+	u.applyShownSets(true)
+	u.setDSLStatus("Focused on " + u.nodeDisplayName(nodeID) + ".")
+}
+
+// removeFromView drops nodeID from the individually shown set. Only
+// offered when no shown group claims the table — otherwise removing it
+// would change nothing.
+func (u *Uml) removeFromView(nodeID string) {
+	delete(u.shownTables, nodeID)
+	u.applyShownSets(true)
+	u.setDSLStatus("Removed " + u.nodeDisplayName(nodeID) + " from view.")
+}
+
+// nodeMenuItems builds the card right-click menu: Pin/Unpin always, and
+// for table cards the view actions that would do something. Items that
+// would do nothing are omitted, not disabled: "Show linked tables" only
+// when a neighbour is out of view, "Remove from view" only when this
+// table is individually shown and no shown group claims it.
+func (u *Uml) nodeMenuItems(nodeID string) []menus.MenuItem {
+	label := "Pin position"
+	if u.isPinned(nodeID) {
+		label = "Unpin position"
+	}
+	items := []menus.MenuItem{
+		{Label: label, OnClick: func() { u.togglePin(nodeID) }},
+	}
+	if !u.isTableNode(nodeID) {
+		return items
+	}
+	hadHiddenNeighbour := false
+	for _, id := range u.neighbourTables(nodeID) {
+		if !u.tableIsVisible(id) {
+			hadHiddenNeighbour = true
+			break
+		}
+	}
+	if hadHiddenNeighbour {
+		items = append(items, menus.MenuItem{Label: "Show linked tables", OnClick: func() { u.showLinkedTables(nodeID) }})
+	}
+	items = append(items, menus.MenuItem{Label: "Focus on this table", OnClick: func() { u.focusTable(nodeID) }})
+	if u.shownTables[nodeID] && !u.claimedByShownGroup(nodeID) {
+		items = append(items, menus.MenuItem{Label: "Remove from view", OnClick: func() { u.removeFromView(nodeID) }})
+	}
+	return items
+}
+
+// wireNodePins attaches the right-click card menu to diagram cards.
+// Set once in Wire beside the SubscribeNodeActivated handler — the diagram
+// (and so its graph) survives SetDocument, which only re-seeds it.
 func (u *Uml) wireNodePins() {
 	if u.binder == nil {
 		return
@@ -124,13 +284,7 @@ func (u *Uml) wireNodePins() {
 		if u.doc == nil {
 			return
 		}
-		label := "Pin position"
-		if u.isPinned(nodeID) {
-			label = "Unpin position"
-		}
-		m := inputs.NewMenu("uml-node-menu", []menus.MenuItem{
-			{Label: label, OnClick: func() { u.togglePin(nodeID) }},
-		})
+		m := inputs.NewMenu("uml-node-menu", u.nodeMenuItems(nodeID))
 		if ev != nil {
 			m.Show(ev.Pos)
 			return

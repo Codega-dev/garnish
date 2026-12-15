@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/models"
+	"github.com/ricochet2200/glimmer/menus"
 )
 
 // umlViewFixture builds a Uml page without preset shown sets — the caller
@@ -137,6 +138,141 @@ func TestUmlNewGroupStartsHidden(t *testing.T) {
 	}
 	if !nodeHidden(t, u, "B") || !nodeHidden(t, u, "C") {
 		t.Error("new frag:g2 tables visible; a later group must start hidden")
+	}
+}
+
+// menuFixtureTables builds A <- B <- C plus isolated D, with frag:g1=[A]
+// and frag:g2=[B,C,D]. B references A and C references B, so B's
+// neighbourhood is {A, C} and A's is {B}.
+func menuFixtureTables() []models.Table {
+	return []models.Table{
+		{NodeID: "A", Name: "A"},
+		{NodeID: "B", Name: "B", Fields: []models.TableField{{Name: "a_id", Type: "uuid", Reference: "A"}}},
+		{NodeID: "C", Name: "C", Fields: []models.TableField{{Name: "b_id", Type: "uuid", Reference: "B"}}},
+		{NodeID: "D", Name: "D"},
+	}
+}
+
+const menuBase = "# --- g1.dsl ---\ntable A {\n}\n\n# --- g2.dsl ---\ntable B {\n}\ntable C {\n}\ntable D {\n}\n"
+
+func menuItem(t *testing.T, u *Uml, nodeID, label string) *menus.MenuItem {
+	t.Helper()
+	for i, item := range u.nodeMenuItems(nodeID) {
+		if item.Label == label {
+			return &u.nodeMenuItems(nodeID)[i]
+		}
+	}
+	t.Fatalf("menu for %s has no %q item (has %v)", nodeID, label, umlMenuLabels(u.nodeMenuItems(nodeID)))
+	return nil
+}
+
+func umlMenuLabels(items []menus.MenuItem) []string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = item.Label
+	}
+	return out
+}
+
+func hasMenuLabel(u *Uml, nodeID, label string) bool {
+	for _, item := range u.nodeMenuItems(nodeID) {
+		if item.Label == label {
+			return true
+		}
+	}
+	return false
+}
+
+// TestUmlShowLinkedTables: "Show linked tables" adds every one-reference
+// neighbour to the shown tables and leaves the shown groups alone.
+func TestUmlShowLinkedTables(t *testing.T) {
+	doc := models.New()
+	doc.ShownGroups = []string{"frag:g1"}
+	u := umlViewFixture(t, doc)
+	importFixture(u, doc, menuBase, nil, menuFixtureTables())
+
+	item := menuItem(t, u, "A", "Show linked tables")
+	item.OnClick()
+
+	if nodeHidden(t, u, "B") {
+		t.Error("B (A's neighbour) still hidden after Show linked tables")
+	}
+	if !nodeHidden(t, u, "C") || !nodeHidden(t, u, "D") {
+		t.Error("C/D appeared; only A's direct neighbours may be added")
+	}
+	if !reflect.DeepEqual(doc.ShownTables, []string{"B"}) {
+		t.Errorf("doc.ShownTables = %v, want [B]", doc.ShownTables)
+	}
+	if !reflect.DeepEqual(doc.ShownGroups, []string{"frag:g1"}) {
+		t.Errorf("doc.ShownGroups = %v, want unchanged [frag:g1]", doc.ShownGroups)
+	}
+}
+
+// TestUmlFocusTable: "Focus on this table" replaces the view with the
+// table and its one-reference neighbours — shown groups empty (non-nil),
+// shown tables exactly the neighbourhood.
+func TestUmlFocusTable(t *testing.T) {
+	doc := models.New()
+	doc.ShownGroups = []string{"frag:g1", "frag:g2"}
+	u := umlViewFixture(t, doc)
+	importFixture(u, doc, menuBase, nil, menuFixtureTables())
+
+	item := menuItem(t, u, "B", "Focus on this table")
+	item.OnClick()
+
+	for _, id := range []string{"A", "B", "C"} {
+		if nodeHidden(t, u, id) {
+			t.Errorf("%s hidden after focusing B", id)
+		}
+	}
+	if !nodeHidden(t, u, "D") {
+		t.Error("D visible after focusing B; it is no neighbour of B")
+	}
+	if doc.ShownGroups == nil || len(doc.ShownGroups) != 0 {
+		t.Errorf("doc.ShownGroups = %v, want non-nil empty after focus", doc.ShownGroups)
+	}
+	if !reflect.DeepEqual(doc.ShownTables, []string{"A", "B", "C"}) {
+		t.Errorf("doc.ShownTables = %v, want [A B C]", doc.ShownTables)
+	}
+}
+
+// TestUmlNodeMenuOmitsDeadItems: items that would do nothing are omitted
+// — "Show linked tables" when every neighbour is visible, and "Remove
+// from view" for a table a shown group claims.
+func TestUmlNodeMenuOmitsDeadItems(t *testing.T) {
+	doc := models.New()
+	doc.ShownGroups = []string{"frag:g1", "frag:g2"}
+	doc.ShownTables = []string{"A"}
+	u := umlViewFixture(t, doc)
+	importFixture(u, doc, menuBase, nil, menuFixtureTables())
+
+	// Every neighbour of A (just B) is visible.
+	if hasMenuLabel(u, "A", "Show linked tables") {
+		t.Error("A's menu offers Show linked tables though B is visible")
+	}
+	// A is individually shown but frag:g1 also claims it.
+	if hasMenuLabel(u, "A", "Remove from view") {
+		t.Error("A's menu offers Remove from view though a shown group claims A")
+	}
+	// B is claimed by shown frag:g2, not individually shown: no Remove.
+	if hasMenuLabel(u, "B", "Remove from view") {
+		t.Error("B's menu offers Remove from view though B is not individually shown")
+	}
+
+	// Narrow the view so B is only individually shown: Remove appears,
+	// and exercising it hides B again.
+	doc2 := models.New()
+	doc2.ShownGroups = []string{"frag:g1"}
+	u2 := umlViewFixture(t, doc2)
+	importFixture(u2, doc2, menuBase, nil, menuFixtureTables())
+	u2.showTable("B")
+	item := menuItem(t, u2, "B", "Remove from view")
+	item.OnClick()
+	if !nodeHidden(t, u2, "B") {
+		t.Error("B still visible after Remove from view")
+	}
+	if len(doc2.ShownTables) != 0 {
+		t.Errorf("doc2.ShownTables = %v after remove, want empty", doc2.ShownTables)
 	}
 }
 
