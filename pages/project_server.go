@@ -37,7 +37,7 @@ var lookupOmniBin = func() (string, error) { return exec.LookPath("omni") }
 func defaultProjectServerInit(dir string) (string, error) {
 	bin, err := lookupOmniBin()
 	if err != nil {
-		return "", fmt.Errorf("omni not on PATH (set OMNI_BIN): %w", err)
+		return "", fmt.Errorf("omni not on PATH: run `omni project-server init` once it is installed: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), projectServerInitTimeout)
 	defer cancel()
