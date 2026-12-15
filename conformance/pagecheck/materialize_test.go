@@ -26,7 +26,7 @@ func TestMaterialize_ProjectWidgetSubtreeIsSingle(t *testing.T) {
 		file string
 		once []string
 	}{
-		{"../../cards/variants.glimmer.go", []string{"vm-panel", "Tree1", "Tree2"}},
+		{"../../cards/variants.glimmer.go", []string{"vm-panel", "FieldsGrid", "StyleGrid"}},
 		{"../../pages/tickets.glimmer.go", []string{"Splitter2", "Tree1"}},
 	} {
 		doc, err := goread.ParseLenient(tc.file, reg)

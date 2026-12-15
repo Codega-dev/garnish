@@ -229,9 +229,11 @@ func TestDesigner_NonDropMutationsDirtyTheTab(t *testing.T) {
 // designer page never renders an empty void.
 func TestDesigner_CloseLastRestoresPlaceholder(t *testing.T) {
 	d := newTestDesigner(t)
-	host := d.canvasPlaceholderHost
-	if host == nil {
-		t.Fatalf("placeholder host should be set after populateCanvasTabs")
+	if d.canvasPlaceholder == nil {
+		t.Fatalf("placeholder label should be declared in Build")
+	}
+	if d.canvasPlaceholder.IsVisible() {
+		t.Errorf("placeholder should be hidden while a tab is open")
 	}
 
 	for d.canvasTabs.Stack().Count() > 0 {
@@ -245,17 +247,29 @@ func TestDesigner_CloseLastRestoresPlaceholder(t *testing.T) {
 		t.Errorf("d.canvas should be nil with no open tabs")
 	}
 	if d.canvasPlaceholder == nil {
-		t.Fatalf("placeholder label should be re-attached when last tab closes")
+		t.Fatalf("placeholder label should still be declared")
 	}
+	if !d.canvasPlaceholder.IsVisible() {
+		t.Errorf("placeholder should be visible with no open tabs")
+	}
+	slot := core.FindByID(d, "canvas-slot")
 	found := false
-	for _, ch := range host.Children() {
+	for _, ch := range slot.Children() {
 		if ch == d.canvasPlaceholder {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Errorf("placeholder should appear among placeholder host's children")
+		t.Errorf("placeholder should be a child of canvas-slot")
+	}
+	if d.canvasPlaceholder.ID() != "designer-placeholder" {
+		t.Errorf("placeholder id = %q, want designer-placeholder", d.canvasPlaceholder.ID())
+	}
+	// Opening a tab hides the placeholder again.
+	d.OpenCanvasTab("")
+	if d.canvasPlaceholder.IsVisible() {
+		t.Errorf("placeholder should be hidden again once a tab is open")
 	}
 }
 

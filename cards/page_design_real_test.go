@@ -3,6 +3,7 @@ package cards
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -171,36 +172,41 @@ func TestReal_ThumbnailsAreWholePages(t *testing.T) {
 	}
 }
 
-// chipsOf returns the chip labels of every region box (sections apart).
-func regionChips(v *PageDesignView) map[string][]*inputs.Chip {
-	out := map[string][]*inputs.Chip{}
-	for _, box := range v.regions.Children() {
-		for _, c := range box.Children() {
-			if cc, ok := c.(*inputs.Container); ok && strings.Contains(cc.ID(), "-chips-") {
-				for _, k := range cc.Children() {
-					out[box.ID()] = append(out[box.ID()], k.(*inputs.Chip))
-				}
-			}
+// rowChips returns the chip widgets of a stamped regions row, in value
+// order. The chips live inside the row's chip input, named by their index
+// in the row's values.
+func rowChips(row core.Widget) []*inputs.Chip {
+	in, _ := core.FindByID(row, "pd-region-items").(*inputs.ChipInput)
+	if in == nil {
+		return nil
+	}
+	var out []*inputs.Chip
+	for i := range in.Values() {
+		ch, _ := core.FindByID(in, fmt.Sprintf("pd-region-items-chip-%d", i)).(*inputs.Chip)
+		if ch == nil {
+			break
 		}
+		out = append(out, ch)
 	}
 	return out
 }
 
 func TestReal_BriefCardChipsPerItem(t *testing.T) {
 	v, _ := realView(t)
-	boxes := v.regions.Children()
-	if len(boxes) != 2 {
-		t.Fatalf("regions = %d, want 2", len(boxes))
+	rows := v.regions.Children()
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rows))
 	}
-	chips := regionChips(v)
-	if n := len(chips[boxes[0].ID()]); n != 3 {
-		t.Errorf("header region chips = %d, want 1+1+1", n)
+	first := rowChips(rows[0])
+	if n := len(first); n != 3 {
+		t.Errorf("header row chips = %d, want 1+1+1", n)
 	}
-	if n := len(chips[boxes[1].ID()]); n != 6 {
-		t.Errorf("main region chips = %d, want 3+1+1+1", n)
+	second := rowChips(rows[1])
+	if n := len(second); n != 6 {
+		t.Errorf("main row chips = %d, want 3+1+1+1", n)
 	}
 	var labels []string
-	for _, c := range chips[boxes[1].ID()] {
+	for _, c := range second {
 		labels = append(labels, c.Text)
 		if !c.Deletable || strings.Contains(c.Text, "✕") {
 			t.Errorf("chip %q: Deletable=%v, want a deletable chip without ✕ text", c.Text, c.Deletable)
@@ -215,9 +221,8 @@ func TestReal_BriefCardChipsPerItem(t *testing.T) {
 			t.Errorf("main chips %v lack %q", labels, want)
 		}
 	}
-	hc := chips[boxes[0].ID()]
-	if hc[1].Text != "Search · search" {
-		t.Errorf("field chip = %q, want caption · type", hc[1].Text)
+	if first[1].Text != "Search · search" {
+		t.Errorf("field chip = %q, want caption · type", first[1].Text)
 	}
 }
 
@@ -247,9 +252,8 @@ func TestReal_RegenerateUneditedSendsReceivedBrief(t *testing.T) {
 // Removing the list chip removes exactly that list.
 func TestReal_RemovingListChipSendsBriefMinusList(t *testing.T) {
 	v, fake := realView(t)
-	boxes := v.regions.Children()
 	var list *inputs.Chip
-	for _, c := range regionChips(v)[boxes[1].ID()] {
+	for _, c := range rowChips(v.regions.Children()[1]) {
 		if strings.HasPrefix(c.Text, "table") {
 			list = c
 		}

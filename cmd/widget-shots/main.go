@@ -219,13 +219,6 @@ func drawRowDragGhost(find func(core.Widget) *inputs.Tree, row int) func(core.Wi
 // the screenshot captures the row chrome.
 func buildPalette() core.Widget {
 	p := garnishcards.NewPalette()
-	body := core.FindByID(p, "palette-body")
-	if body == nil {
-		return p
-	}
-	// Two representative groups with a handful of entries each. Mirrors
-	// what populatePalette generates from GlimmerSections — using
-	// hand-picked names keeps the snapshot deterministic.
 	inputsSec := pages.PaletteSection{
 		Title: "Inputs",
 		Entries: []pages.PaletteEntry{
@@ -251,24 +244,11 @@ func buildPalette() core.Widget {
 			{Type: "TabView", Label: "TabView"},
 		},
 	}
-	for i, sec := range []pages.PaletteSection{inputsSec, displaySec, containersSec} {
-		grp := pages.BuildPaletteGroup(sec.Title, sec.Entries, nil)
-		// Expand the first two so the screenshot shows item rows in addition
-		// to section headers.
-		if i < 2 {
-			if acc, ok := grp.(*inputs.Accordion); ok {
-				acc.SetExpanded(true)
-			}
-		}
-		body.AddChild(grp)
-	}
+	// Two representative groups with a handful of entries each. Mirrors
+	// what populatePalette generates from GlimmerSections — using
+	// hand-picked names keeps the snapshot deterministic.
+	pages.FillPaletteForShot(p, []pages.PaletteSection{inputsSec, displaySec, containersSec}, []string{"Inputs", "Display"})
 	return p
-}
-
-// buildPaletteItem renders a single draggable row at the size the
-// palette uses. Useful for a tight visual diff against MUI list-items.
-func buildPaletteItem() core.Widget {
-	return pages.NewPaletteItem("Button", "Button", nil)
 }
 
 // buildInspector renders the inspector chrome populated with a handful

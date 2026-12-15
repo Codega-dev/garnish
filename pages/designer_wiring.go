@@ -30,6 +30,7 @@ import (
 	"github.com/ricochet2200/glimmer/canvas"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dnd"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -40,6 +41,8 @@ import (
 
 // Wire fills the designer page's slots and wires runtime behaviour:
 // file explorer, canvas tabs, palette, inspector, signal connector.
+// The slots' cards are declared in designer.glimmer.go; Wire finds and
+// configures them.
 //
 // Cross-page events (active-doc change, status messages,
 // raise-me-in-the-nav-rail) are exposed as publishers — callers subscribe
@@ -549,54 +552,35 @@ func columnFilterSource(col schemaColumn, related []schemaColumn) *models.Column
 }
 
 func (d *Designer) populatePalette(slot core.Widget) {
-	d.paletteTypes = buildPaletteInto(slot, d.registry)
-}
-
-// paletteFilterGroup is one built palette section, so the search can narrow
-// the palette by toggling visibility — never by rebuilding. Rebuilding on
-// every keystroke destroyed and recreated the very PaletteItem under the
-// cursor; a drag pressed from a search hit must keep its source widget
-// mounted for the whole gesture, so filtering only hides rows (hidden
-// children collapse out of layouts and skip hit-testing per the framework
-// contract) and expands matched groups.
-type paletteFilterGroup struct {
-	title string
-	acc   *inputs.Accordion
-	items []*PaletteItem
-	// searchOnly groups (project Custom widgets) stay hidden until a query
-	// matches them — they are not part of the boot palette.
-	searchOnly bool
-}
-
-// buildPaletteInto fills slot with the widget palette (glimmer sections
-// only) and returns the flat list of palette-eligible type names for the
-// inspector's per-widget pickers. Project widgets/cards/pages are not
-// shown as a palette section — users drag their .glimmer.go files from
-// the file explorer onto the canvas instead — but they stay in the
-// returned type list so search and pickers still resolve them. Shared by
-// the Designer and the workflow page's in-place editor so both surfaces
-// offer the same widgets.
-//
-// The search box live-filters the section list: typing narrows palette-body
-// to the matching entries (glimmer sections plus project Custom matches),
-// each still the same mounted draggable PaletteItem, so a search hit drags
-// onto the canvas exactly like an unfiltered row. Clearing the search
-// restores the full collapsed palette.
-func buildPaletteInto(slot core.Widget, reg *catalog.Registry) []string {
 	tok := theme.Active().Tokens
 	bg := tok.SurfaceDim
 	slot.SetStyle(&render.Style{
 		BackgroundColor: &bg,
 		Padding:         render.Box{Left: tok.Space(2), Top: tok.Space(2), Right: tok.Space(2), Bottom: tok.Space(2)},
 	})
-
-	chrome := cards.NewPalette()
-	body := core.FindByID(chrome, "palette-body")
-	if body == nil {
-		slot.AddChild(chrome)
-		return nil
+	chrome, ok := core.FindByID(slot, "palette").(*cards.Palette)
+	if !ok || chrome == nil {
+		panic("designer page missing the declared palette card")
 	}
-	ghostFn := func(typ string) canvas.Surface { return renderWidgetGhost(reg, typ) }
+	d.paletteTypes = bindPalette(chrome, d.registry)
+}
+
+// bindPalette binds the declared palette chrome card to the widget rows
+// through the palette Tree's source and drag payload, and returns the
+// flat list of palette-eligible type names for the inspector's
+// per-widget pickers. Project widgets/cards/pages are not shown as a
+// palette section — users drag their .glimmer.go files from the file
+// explorer onto the canvas instead — but they stay in the returned
+// type list so search and pickers still resolve them. Shared by the
+// Designer and the workflow page's in-place editor so both surfaces
+// offer the same widgets.
+//
+// The search box live-filters the Tree's source: typing narrows the
+// source rows (sections plus their matching widget rows) to the
+// matching entries, so a search hit drags onto the canvas exactly like
+// an unfiltered row. Clearing the search restores the full collapsed
+// palette.
+func bindPalette(chrome *cards.Palette, reg *catalog.Registry) []string {
 	allSections := GlimmerSections(reg)
 	var widgetSecs, cardSecs, pageSecs []projectwidgets.ProjectSection
 	if root, err := os.Getwd(); err == nil {
@@ -610,95 +594,47 @@ func buildPaletteInto(slot core.Widget, reg *catalog.Registry) []string {
 			pageSecs = secs
 		}
 	}
-	sections := allSections
 	customSection, hasCustom := CustomPaletteSection(widgetSecs, cardSecs, pageSecs)
-	// Build every group once, collapsed; filtering only toggles visibility
-	// below, so a pressed drag source is never unmounted mid-gesture. The
-	// project Custom section builds hidden — it only appears for matching
-	// queries, as before.
-	var groups []paletteFilterGroup
-	addSection := func(sec PaletteSection, searchOnly bool) {
-		group := BuildPaletteGroup(sec.Title, sec.Entries, ghostFn)
-		acc, ok := group.(*inputs.Accordion)
-		if !ok {
-			body.AddChild(group)
-			return
+	rows := &paletteRows{sections: allSections, custom: customSection, hasCustom: hasCustom}
+	types := PaletteWidgetTypeNames(reg, widgetSecs, cardSecs, pageSecs)
+	chrome.SetWidgetTypes(types)
+	bindPaletteRows(chrome, reg, rows)
+	return types
+}
+
+// bindPaletteRows binds rows as the palette Tree's source, gives each
+// widget row its drag payload, and wires the search to filter rows. It
+// returns the filter the search applies. bindPalette calls it with the
+// catalog's sections; tests call it with fixture sections.
+func bindPaletteRows(chrome *cards.Palette, reg *catalog.Registry, rows *paletteRows) func(query string) {
+	tree := chrome.Tree()
+	tree.SetSource(rows)
+	tree.RowPayload = func(nodes []*inputs.TreeNode) *dnd.Payload {
+		if len(nodes) == 0 {
+			return nil
 		}
-		body.AddChild(acc)
-		fg := paletteFilterGroup{title: sec.Title, acc: acc, searchOnly: searchOnly}
-		// Items were added in entries order; the body container holds them
-		// in that same order.
-		if groupBody := core.FindByID(acc, "palette-group-body-"+sec.Title); groupBody != nil {
-			for _, k := range groupBody.Children() {
-				if item, ok := k.(*PaletteItem); ok {
-					fg.items = append(fg.items, item)
-				}
-			}
+		typ, _ := nodes[0].Record["type"].(string)
+		if typ == "" {
+			return nil
 		}
-		// A section whose live row count disagrees with its entries (a body
-		// that filtered or merged rows) can't be filtered per-row — leave
-		// it always visible rather than hiding the wrong rows.
-		if len(fg.items) != len(sec.Entries) {
-			fg.items = nil
-		}
-		if searchOnly {
-			acc.SetVisible(false)
-		}
-		groups = append(groups, fg)
-	}
-	for _, sec := range sections {
-		addSection(sec, false)
-	}
-	if hasCustom {
-		addSection(customSection, true)
+		return &dnd.Payload{Type: PaletteMime, Data: typ, Ghost: renderWidgetGhost(reg, typ)}
 	}
 	applyFilter := func(query string) {
-		q := strings.TrimSpace(query)
-		// FilterPaletteSections is the single matching rule (case-insensitive
-		// substring on Type or Label); the walk below only maps its verdict
-		// onto the mounted rows.
-		matchSet := map[string]map[string]bool{}
-		if q != "" {
-			matchSections := append([]PaletteSection(nil), allSections...)
-			if hasCustom {
-				matchSections = append(matchSections, customSection)
-			}
-			for _, sec := range FilterPaletteSections(matchSections, q) {
-				set := matchSet[sec.Title]
-				if set == nil {
-					set = map[string]bool{}
-					matchSet[sec.Title] = set
-				}
-				for _, e := range sec.Entries {
-					set[e.Type] = true
+		matched := rows.SetQuery(query)
+		if len(matched) == 0 {
+			// A cleared search restores the collapsed palette.
+			for _, n := range append([]*inputs.TreeNode(nil), tree.VisibleNodes()...) {
+				if n != nil && n.Expanded {
+					tree.ToggleExpand(n)
 				}
 			}
 		}
-		for _, g := range groups {
-			// Sections that opted out above (no per-row items) stay visible
-			// in every state — filtering must never strand a row.
-			if g.items == nil {
-				g.acc.SetVisible(true)
-				continue
-			}
-			shown := 0
-			for _, item := range g.items {
-				match := q == "" && !g.searchOnly || matchSet[g.title][item.Type]
-				item.SetVisible(match)
-				if match {
-					shown++
-				}
-			}
-			g.acc.SetVisible(q == "" && !g.searchOnly || shown > 0)
-			// Matched groups open so the hits are visible; clearing the
-			// search returns every group to the boot collapsed state.
-			g.acc.SetExpanded(q != "" && shown > 0)
+		for _, k := range matched {
+			tree.ExpandKey(k)
 		}
-		slot.Repaint()
+		chrome.Repaint()
 	}
-	types := PaletteWidgetTypeNames(reg, widgetSecs, cardSecs, pageSecs)
 	if search, ok := core.FindByID(chrome, "palette-search").(*inputs.ComboBox); ok {
-		chrome.SetWidgetTypes(types)
 		// Live text narrows the palette as the user types; picking an
 		// autocomplete option filters to that widget. Clearing (the × or
 		// programmatic ClearSelection) publishes Changed with an empty
@@ -719,34 +655,7 @@ func buildPaletteInto(slot core.Widget, reg *catalog.Registry) []string {
 			applyFilter(q)
 		})
 	}
-	slot.AddChild(chrome)
-	return types
-}
-
-// BuildPaletteGroup wraps a list of palette entries in an Accordion.
-// Sections start collapsed so the palette opens compact; the user expands
-// the section they want to drag from.
-// BuildPaletteGroup wraps a list of palette entries in an Accordion.
-// Sections start collapsed so the palette opens compact; the user
-// expands the section they want to drag from. ghostFn, when non-nil,
-// is called per entry to produce the cursor-following drag ghost (a
-// rendered widget image); nil passes nil through to NewPaletteItem and
-// the source falls back to its label CacheImage.
-func BuildPaletteGroup(title string, entries []PaletteEntry, ghostFn func(typ string) canvas.Surface) core.Widget {
-	col := inputs.NewAccordion("palette-group-"+title, title)
-	body := core.NewBaseWidget("palette-group-body-" + title)
-	body.SetLayout(layout.NewVerticalLayout(0))
-	for _, e := range entries {
-		var itemGhost func() canvas.Surface
-		if ghostFn != nil {
-			typ := e.Type
-			itemGhost = func() canvas.Surface { return ghostFn(typ) }
-		}
-		body.AddChild(NewPaletteItem(e.Type, e.Label, itemGhost))
-	}
-	col.SetBody(body)
-	col.SetExpanded(false)
-	return col
+	return applyFilter
 }
 
 // renderWidgetGhost constructs a default instance of typ, measures it,
@@ -800,8 +709,7 @@ func (d *Designer) populateCanvasTabs(slot core.Widget) {
 		panic("designer-canvas-tabs is not a *TabView")
 	}
 	d.canvasTabs = tabs
-	d.canvasPlaceholder = core.FindByID(slot, "designer-placeholder")
-	d.canvasPlaceholderHost = slot
+	d.canvasPlaceholder, _ = core.FindByID(slot, "designer-placeholder").(*inputs.Label)
 	tabs.SubscribeTabChanged(d.activateCanvasTab)
 	// Open files keep stacking tabs onto this strip and there's no
 	// upper bound — once seven or eight files are open the rightmost
@@ -942,10 +850,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	d.canvasTabs.SetTabBadge(idx, dot)
 	d.canvasTabs.Select(idx)
 	d.activateCanvasTab(idx)
-	if d.canvasPlaceholder != nil && d.canvasPlaceholderHost != nil {
-		d.canvasPlaceholderHost.RemoveChild(d.canvasPlaceholder)
-		d.canvasPlaceholder = nil
-	}
+	d.syncCanvasPlaceholder()
 	if path != "" {
 		d.statusChanged.Publish("Opened " + path)
 	}
@@ -1222,13 +1127,17 @@ func (d *Designer) removeCanvasTab(idx int) {
 	if d.canvasTabs.Stack().Count() == 0 {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
-		if d.canvasPlaceholder == nil && d.canvasPlaceholderHost != nil {
-			lbl := inputs.NewLabel("designer-placeholder",
-				"Open a .glimmer.go file to start editing")
-			d.canvasPlaceholder = lbl
-			d.canvasPlaceholderHost.AddChild(lbl)
-		}
 	}
+	d.syncCanvasPlaceholder()
+}
+
+// syncCanvasPlaceholder shows the declared empty-canvas label exactly while
+// no canvas tab is open.
+func (d *Designer) syncCanvasPlaceholder() {
+	if d.canvasPlaceholder == nil || d.canvasTabs == nil {
+		return
+	}
+	d.canvasPlaceholder.SetVisible(d.canvasTabs.Stack().Count() == 0)
 }
 
 // refreshCanvasDirtyTab toggles the dirty Badge on tab idx. The badge
@@ -1255,7 +1164,10 @@ func (d *Designer) populateInspector(slot core.Widget) {
 		BackgroundColor: &inspectorBg,
 	})
 
-	chrome := cards.NewInspector()
+	chrome, ok := core.FindByID(slot, "inspector").(*cards.Inspector)
+	if !ok || chrome == nil {
+		panic("designer page missing the declared inspector card")
+	}
 	d.inspectorChrome = chrome
 	// The header gear routes data-bound selections (Tree/ComboBox) to the same
 	// configure-data wizard as the canvas right-click, and mints doc-unique IDs
@@ -1484,7 +1396,6 @@ func (d *Designer) populateInspector(slot core.Widget) {
 	}
 	d.inspectorBody = body
 	d.refreshInspector()
-	slot.AddChild(chrome)
 }
 
 // populateVariants fills the Variants tab: the canvasRoot closure supplies
@@ -1495,7 +1406,10 @@ func (d *Designer) populateVariants(slot core.Widget) {
 	bg := tok.SurfaceDim
 	slot.SetStyle(&render.Style{BackgroundColor: &bg})
 
-	panel := cards.NewVariants()
+	panel, ok := core.FindByID(slot, "variants").(*cards.Variants)
+	if !ok || panel == nil {
+		panic("designer page missing the declared variants card")
+	}
 	panel.SetProjectRoot(func() string {
 		// Project root for the custom-widget field scanner.
 		if d.canvas == nil {
@@ -1538,7 +1452,6 @@ func (d *Designer) populateVariants(slot core.Widget) {
 		return nil
 	}
 	d.variantsPanel = panel
-	slot.AddChild(panel)
 	d.refreshVariants(d.currentSelectedNode())
 }
 
@@ -1597,7 +1510,14 @@ func (d *Designer) populateConnector(slot core.Widget) {
 	if d.canvas != nil {
 		initialDoc = d.canvas.Doc()
 	}
-	sc := cards.NewSignalConnector("signal-connector", d.registry, initialDoc)
+	sc, ok := core.FindByID(slot, "signal-connector").(*cards.SignalConnector)
+	if !ok || sc == nil {
+		panic("designer page missing the declared signal-connector card")
+	}
+	sc.SetRegistry(d.registry)
+	if initialDoc != nil {
+		sc.UpdateDocument(initialDoc)
+	}
 	// Wire changes mark the tab dirty (and record an undo step) exactly like
 	// inspector / data edits — they persist on the next save (Ctrl+S), not
 	// immediately. Auto-saving here would clear the dirty bit the instant it was
@@ -1639,8 +1559,6 @@ func (d *Designer) populateConnector(slot core.Widget) {
 	if d.canvas != nil {
 		d.refreshPageHandlers(d.canvas.Path, d.canvas.Doc().Root.Type)
 	}
-
-	slot.AddChild(sc)
 }
 
 func (d *Designer) onCanvasSelect(id string) {
@@ -1804,9 +1722,7 @@ func (d *Designer) refreshInspector() {
 		}
 	} else if node == nil {
 		// Drain the last selection's chrome subscriptions, then let the inspector
-		// render its own empty state (a hint + collapsed body). The old
-		// showSpecialInspectorBody targeted a "custom-fields" slot the new layout
-		// no longer has, so it left the header hidden and the tables orphaned.
+		// render its own empty state (a hint + collapsed body).
 		for _, u := range d.inspectorChromeUnsub {
 			if u != nil {
 				u()
@@ -1815,14 +1731,12 @@ func (d *Designer) refreshInspector() {
 		d.inspectorChromeUnsub = nil
 		if d.inspectorChrome != nil {
 			d.inspectorChrome.SetSelection(nil)
-		}
-		// Empty the dynamic slot too. The scaffold persists across selections,
-		// so a Data / Record / Bind-field combo built for the last selection
-		// otherwise stays on screen under the "select a widget" hint — a live
-		// control still wired to a node the user is no longer looking at.
-		if cf, ok := core.FindByID(d.inspectorBody, "custom-fields").(*inputs.Container); ok {
-			cf.ClearChildren()
-			cf.SetVisible(false)
+			// Empty the declared sections too. The scaffold persists across
+			// selections, so a section body built for the last selection
+			// otherwise stays on screen under the "select a widget" hint — a
+			// live control still wired to a node the user is no longer looking
+			// at.
+			d.inspectorChrome.ClearSections()
 		}
 	} else {
 		d.fillInspectorScaffold(node, parent, live, liveParent, editFn, onRename, onConvert)
@@ -1848,11 +1762,11 @@ func (d *Designer) refreshInspector() {
 }
 
 // fillInspectorScaffold binds the persistent glimmer scaffold to a selected
-// widget node: the common chrome (type / ID / Variant) is bound in place, the
-// dynamic middle fills the custom-fields slot, and the Sizing / Style accordion
-// bodies are replaced with the live controls. The chrome's prior subscriptions
-// are drained first — the widgets persist, so re-subscribing without draining
-// would stack stale closures (see bindCommonChrome).
+// widget node: the common chrome (type / ID / Variant) is bound in place and
+// the declared sections take the selection's bodies via SetSections. The
+// chrome's prior subscriptions are drained first — the widgets persist, so
+// re-subscribing without draining would stack stale closures (see
+// bindCommonChrome).
 func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, liveParent core.Widget, editFn func(), onRename func(oldID, newID string) bool, onConvert func(id, newType string)) {
 	root := d.inspectorBody
 	for _, u := range d.inspectorChromeUnsub {
@@ -1868,45 +1782,44 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 		fieldsDoc = d.canvas.Doc()
 		fieldsCols = d.schemaColumnsFor
 	}
-	fields := customFieldsForCtx(fieldsDoc, fieldsCols, d.registry, node, parent, live, liveParent, editFn, d.paletteTypes, d.clickFuncNames)
-	if cf, ok := core.FindByID(root, "custom-fields").(*inputs.Container); ok {
-		cf.ClearChildren()
-		for _, w := range fields {
-			cf.AddChild(w)
+	secs := inspectorSectionsFor(fieldsDoc, fieldsCols, d.registry, node, parent, live, liveParent, editFn, d.clickFuncNames)
+	// The data/record sections reveal follow-up combos on change (Record →
+	// master → trigger), which needs the inspector rebuild editFn's
+	// re-entrancy guard suppresses. These are click-driven combos, not
+	// mid-keystroke text fields, so rebuilding after the guard clears is
+	// safe — refresh explicitly once editFn returns.
+	structEdit := func() { editFn(); d.refreshInspector() }
+	// Inline Data source picker for a Tree/Table/List (needs Designer state,
+	// so it lives here rather than in inspectorSectionsFor).
+	if d.canvas != nil && dataReadyNodeType(node.Type) {
+		if s := buildDataSourceSection(d.canvas.Doc(), node, d.queryTableNames(), structEdit); s != nil {
+			secs.Data = s
 		}
-		// The data/record sections reveal follow-up combos on change (Record →
-		// master → trigger), which needs the inspector rebuild editFn's
-		// re-entrancy guard suppresses. These are click-driven combos, not
-		// mid-keystroke text fields, so rebuilding after the guard clears is
-		// safe — refresh explicitly once editFn returns.
-		structEdit := func() { editFn(); d.refreshInspector() }
-		// Inline Data source picker for a Tree/Table/List (needs Designer state,
-		// so it lives here rather than in customFieldsFor).
-		if d.canvas != nil && dataReadyNodeType(node.Type) {
-			if sec := buildDataSourceSection(d.canvas.Doc(), node, d.queryTableNames(), structEdit); sec != nil {
-				cf.AddChild(sec)
+	}
+	// Record scope: a container can bind to one row; a value-sink widget
+	// inside a record scope binds a field to a column. Per-property
+	// binds live in the Fields tree's free-solo cells (wired above),
+	// not here. Both need Designer schema state, so they live here
+	// alongside the Data source picker.
+	if d.canvas != nil {
+		doc := d.canvas.Doc()
+		if s := buildRecordSection(doc, node, d.registry, d.queryTableNames(), d.schemaColumnsFor, structEdit); s != nil {
+			secs.Record = s
+		}
+		if scope := enclosingRecordScope(doc, node.ID); scope != nil {
+			cols := d.schemaColumnsFor(scope.QueryField())
+			if s := buildFieldBindSection(doc, node, d.registry, scope, cols, d.schemaColumnsFor, structEdit); s != nil {
+				secs.FieldBind = s
 			}
 		}
-		// Record scope: a container can bind to one row; a value-sink widget
-		// inside a record scope binds a field to a column. Per-property
-		// binds live in the Fields tree's free-solo cells (wired above),
-		// not here. Both need Designer schema state, so they live here
-		// alongside the Data source picker.
-		if d.canvas != nil {
-			doc := d.canvas.Doc()
-			if sec := buildRecordSection(doc, node, d.registry, d.queryTableNames(), d.schemaColumnsFor, structEdit); sec != nil {
-				cf.AddChild(sec)
+	}
+	if d.inspectorChrome != nil {
+		d.inspectorChrome.SetSections(secs)
+		d.inspectorChrome.SetSyntheticProps(syntheticPropRows(node, live), func(ev inputs.PropertyEdited) {
+			if applySyntheticEdit(node, ev) {
+				editFn()
 			}
-			if scope := enclosingRecordScope(doc, node.ID); scope != nil {
-				cols := d.schemaColumnsFor(scope.QueryField())
-				if sec := buildFieldBindSection(doc, node, d.registry, scope, cols, d.schemaColumnsFor, structEdit); sec != nil {
-					cf.AddChild(sec)
-				}
-			}
-		}
-		// Hide the slot when the widget has no custom fields — an empty
-		// container is just wasted space (and reads as a stray box).
-		cf.SetVisible(len(cf.Children()) > 0)
+		})
 	}
 	// Sizing and Style are NOT filled here: both are rows in the Inspector's own
 	// Fields / Style trees, paged from FieldsSource / StyleSource against the
@@ -1918,8 +1831,9 @@ func (d *Designer) fillInspectorScaffold(node, parent *models.NodeJSON, live, li
 }
 
 // showSpecialInspectorBody hides the scaffold's fixed chrome (type / ID /
-// Variant / Sizing / Style) — which doesn't apply to a column, tab-header, or
-// empty selection — and renders a standalone body into the custom-fields slot.
+// Variant) — which doesn't apply to a special (non-widget) selection like a
+// tab header — empties the per-widget sections, and renders the standalone
+// body into the declared special section.
 func (d *Designer) showSpecialInspectorBody(body core.Widget) {
 	root := d.inspectorBody
 	for _, u := range d.inspectorChromeUnsub {
@@ -1931,10 +1845,8 @@ func (d *Designer) showSpecialInspectorBody(body core.Widget) {
 	for _, id := range []string{"ip-header", "ip-header-convert", "ip-id-input", "ed_fld_Variant"} {
 		setVisibleByID(root, id, false)
 	}
-	if cf, ok := core.FindByID(root, "custom-fields").(*inputs.Container); ok {
-		cf.ClearChildren()
-		cf.AddChild(body)
-		cf.SetVisible(true) // a special body always has content
+	if d.inspectorChrome != nil {
+		d.inspectorChrome.ShowSpecialSection(body)
 	}
 }
 

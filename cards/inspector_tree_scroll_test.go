@@ -13,9 +13,9 @@ func treeNode(variant string) *models.NodeJSON {
 
 func fieldRowLabels(in *Inspector) []string {
 	var out []string
-	for _, r := range pageAll(in.FeaturesSource()).Items {
-		if s, ok := r.Record["Field"].(string); ok {
-			out = append(out, s)
+	for _, r := range pageProps(in.FeaturesSource(), "").Items {
+		if r.Field.Name != "" {
+			out = append(out, r.Field.Name)
 		}
 	}
 	return out
@@ -42,10 +42,10 @@ func TestInspector_TreeOffersOverflowFields(t *testing.T) {
 func TestInspector_TreeVariantShowsStyleSection(t *testing.T) {
 	in := NewInspector()
 	in.SetSelection(treeNode("Tree"))
-	if rows := pageAll(in.StyleSource()).Items; len(rows) == 0 {
+	if rows := pageProps(in.StyleSource(), "").Items; len(rows) == 0 {
 		t.Error("Tree on its hierarchical variant should surface style rows")
 	}
-	if w := core.FindByID(in, "Tree7"); w == nil || !w.Base().IsVisible() {
+	if w := core.FindByID(in, "ip-style"); w == nil || !w.Base().IsVisible() {
 		t.Error("the Style section should be visible when the variant opts style fields in")
 	}
 }

@@ -49,6 +49,10 @@ type Settings struct {
 	// renders nothing served — every kind resolves to the compiled
 	// views and base.
 	ViewDirs map[string]string `json:"viewDirs,omitempty"`
+
+	// ClaimletURL is claimlet's base URL; empty means
+	// http://127.0.0.1:8420.
+	ClaimletURL string `json:"claimletURL,omitempty"`
 }
 
 // DataToken is the bearer for all omni calls (/query, /subscriptions,

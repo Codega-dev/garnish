@@ -244,7 +244,7 @@ func TestConfigureDataWizardJourney_SourceReclickThenTick(t *testing.T) {
 // variants.glimmer.go with a bound function-source Tree, the REAL
 // openBindingWizard entry (the gear path — modal, relayout hooks, OnUpdate
 // pump, funcColumns scanned from the actual garnish/widgets sources), then
-// scripted mouse frames: Continue to the Columns step and tick the "Show"
+// scripted mouse frames: Continue to the Columns step and tick the "Variant"
 // field. Every layer between the user's mouse and the doc is the production
 // one.
 func TestConfigureDataDesignerJourney_GearToTick(t *testing.T) {
@@ -256,7 +256,7 @@ func TestConfigureDataDesignerJourney_GearToTick(t *testing.T) {
 	doc0.Datasets = []models.Dataset{{
 		Name:       "Tree1",
 		Target:     "Tree1",
-		SourceFunc: &models.FuncSource{Recv: "Variants", Name: "FieldsSource"},
+		SourceFunc: &models.FuncSource{Recv: "Variants", Name: "VariantMatrixSource"},
 	}}
 	src, err := gowrite.EmitFile(d.registry, doc0, "cards", "Variants")
 	if err != nil {
@@ -268,7 +268,7 @@ func TestConfigureDataDesignerJourney_GearToTick(t *testing.T) {
 	}
 	d.canvas = widgets.NewCanvas(d.registry, doc, func(string) {}, func() {})
 	// Point the canvas at the real cards dir so funcSourceColumns scans the
-	// actual Variants.FieldsSourceColumns declaration.
+	// actual Variants.VariantMatrixSourceColumns declaration.
 	d.canvas.Path = filepath.Join("..", "cards", "variants.glimmer.go")
 
 	d.openBindingWizard("Tree1")
@@ -294,14 +294,14 @@ func TestConfigureDataDesignerJourney_GearToTick(t *testing.T) {
 	fb := fnext.Bounds()
 	g.click(render.Point{X: fb.X + fb.W/2, Y: fb.Y + fb.H/2})
 
-	if cols.RowIndexByLabel("Show") < 0 {
-		t.Fatalf("Columns list missing 'Show' — funcColumns scan of ../cards failed? visible=%d",
+	if cols.RowIndexByLabel("Variant") < 0 {
+		t.Fatalf("Columns list missing 'Variant' — funcColumns scan of ../cards failed? visible=%d",
 			len(cols.VisibleNodes()))
 	}
-	g.tickField(t, wiz, "Show")
+	g.tickField(t, wiz, "Variant")
 
 	got := columnFields(doc, "Tree1")
-	want := []string{"Show"}
+	want := []string{"Variant"}
 	if !equalStrs(got, want) {
 		t.Errorf("full Designer journey tick: columns = %v, want %v\ndnd trace:\n  %s",
 			got, want, strings.Join(g.trace, "\n  "))

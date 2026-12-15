@@ -1,6 +1,11 @@
 package cards
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/ricochet2200/glimmer/inputs"
+)
 
 // TestVariants_AllTreeVariantsPopulate guards the empty-Fields regression: the
 // effective values are computed ONCE per selection and cached (never from the
@@ -31,10 +36,9 @@ func TestVariants_TreeTableEffectiveValues(t *testing.T) {
 	v := NewVariants()
 	v.SetVariant("Tree", "Table")
 
-	rec := map[string]map[string]any{}
+	rec := map[string]inputs.PropertyRow{}
 	for _, r := range v.fieldsRows() {
-		field, _ := r.Record["Field"].(string)
-		rec[field] = r.Record
+		rec[strings.TrimPrefix(string(r.Key), "f:")] = r
 	}
 
 	if _, echoed := rec["Variant"]; echoed {
@@ -44,14 +48,14 @@ func TestVariants_TreeTableEffectiveValues(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a SuppressHierarchy row")
 	}
-	if sh["Value"] != true {
-		t.Errorf("SuppressHierarchy value = %v, want true (effective, via SetVariant)", sh["Value"])
+	if sh.Value != true {
+		t.Errorf("SuppressHierarchy value = %v, want true (effective, via SetVariant)", sh.Value)
 	}
-	if sh["Show"] != false {
-		t.Errorf("SuppressHierarchy Show = %v, want false (variant-controlled)", sh["Show"])
+	if sh.Toggle == inputs.ToggleOn {
+		t.Errorf("SuppressHierarchy Show = true, want false (variant-controlled)")
 	}
-	if hr := rec["HideRoot"]; hr["Value"] != true || hr["Show"] != false {
-		t.Errorf("HideRoot: got value=%v show=%v, want true/false", hr["Value"], hr["Show"])
+	if hr := rec["HideRoot"]; hr.Value != true || hr.Toggle == inputs.ToggleOn {
+		t.Errorf("HideRoot: got value=%v show=%v, want true/false", hr.Value, hr.Toggle == inputs.ToggleOn)
 	}
 	// RowPadV is a Space-multiple STYLE slot the Table variant opts in → it lives
 	// in the Style table, never the content Fields table.
@@ -60,9 +64,7 @@ func TestVariants_TreeTableEffectiveValues(t *testing.T) {
 	}
 	styled := map[string]bool{}
 	for _, r := range v.styleFieldRows(true) {
-		if s, ok := r.Record["Style"].(string); ok {
-			styled[s] = true
-		}
+		styled[r.Label] = true
 	}
 	if !styled["Cell padding"] {
 		t.Errorf("RowPadV (Cell padding) should be a surfaced Style row for the Table variant, got %v", styled)

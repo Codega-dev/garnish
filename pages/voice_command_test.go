@@ -42,41 +42,46 @@ func pumpUntil(t *testing.T, s *MainPage, pred func() bool) {
 	}
 }
 
-// voiceToast returns the shell's showing voice toast, or nil when the
-// toast list holds none. The Toasts list keeps at most one active slot
-// (MaxVisible 1), hosted as a Notice child of its stack container.
-func voiceToast(t *testing.T, s *MainPage) *inputs.Notice {
+// voiceMic returns the top bar's mic button.
+func voiceMic(t *testing.T, s *MainPage) *inputs.Button {
 	t.Helper()
-	host, ok := core.FindByID(s, "voice-toasts.stack").(*inputs.Container)
-	if !ok || host == nil {
-		t.Fatal("voice-toasts stack host not found")
+	btn, ok := core.FindByID(s, topBarMicID).(*inputs.Button)
+	if !ok || btn == nil {
+		t.Fatal("topbar-voice-mic button not found")
 	}
-	for _, ch := range host.Children() {
-		if n, ok := ch.(*inputs.Notice); ok {
-			return n
-		}
-	}
-	return nil
+	return btn
 }
 
-// voiceToastBody reads the showing toast's body text, "" when none shows.
-func voiceToastBody(t *testing.T, s *MainPage) string {
-	t.Helper()
-	if n := voiceToast(t, s); n != nil {
-		return n.Body
-	}
-	return ""
-}
-
-// voiceEntryLit reports whether the rail's Voice entry wears the selected
+// voiceMicLit reports whether the top bar's mic wears the checked
 // (listening) treatment.
-func voiceEntryLit(t *testing.T, s *MainPage) bool {
+func voiceMicLit(t *testing.T, s *MainPage) bool {
 	t.Helper()
-	tv := s.railTabView()
-	if tv == nil || s.voiceEntryIdx < 0 {
-		return false
+	return voiceMic(t, s).Checked()
+}
+
+// voiceCaptionBody reads the bar caption's showing text, "" when no
+// caption shows — a retired caption hides and clears its text.
+func voiceCaptionBody(t *testing.T, s *MainPage) string {
+	t.Helper()
+	lbl, ok := core.FindByID(s, topBarCaptionID).(*inputs.Label)
+	if !ok || lbl == nil {
+		t.Fatal("topbar-voice-caption label not found")
 	}
-	return tv.ActionOn(s.voiceEntryIdx)
+	if !lbl.IsVisible() {
+		return ""
+	}
+	return lbl.Text
+}
+
+// voiceUndoShown reports whether the bar's Undo button shows — only an
+// outcome caption carrying a voice edit wears one.
+func voiceUndoShown(t *testing.T, s *MainPage) bool {
+	t.Helper()
+	btn, ok := core.FindByID(s, topBarUndoID).(*inputs.Button)
+	if !ok || btn == nil {
+		t.Fatal("topbar-voice-undo button not found")
+	}
+	return btn.IsVisible()
 }
 
 // voiceHotkeyCallbacks returns the fake hotkey's registered callbacks.
@@ -119,7 +124,7 @@ type fakeRecorder struct {
 	starts atomic.Int32
 }
 
-func (f *fakeRecorder) Start() error { f.starts.Add(1); return nil }
+func (f *fakeRecorder) Start() error          { f.starts.Add(1); return nil }
 func (f *fakeRecorder) Stop() ([]byte, error) { return f.wav, nil }
 
 // fakeTranscriber transcribes every recording to one fixed text.
@@ -261,7 +266,7 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	queryBefore := omni.hits("/query")
 
 	pressVoiceHotkey(t, s, hk, 350*time.Millisecond)
-	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Sent to the chat." })
+	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Sent to the chat." })
 
 	if tools, prompts := ask.counts(); tools != 1 || prompts != 1 {
 		t.Errorf("ask called %d times with %d prompts, want 1 and 1", tools, prompts)
@@ -280,10 +285,10 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	}
 }
 
-// The rail surface follows the controller's events: the entry lights
-// while the command records, the outcome arrives as a caption toast — the
-// edits kind carrying its Undo action — and the failure when the
-// recording cannot be transcribed.
+// The bar surface follows the controller's events: the mic lights while
+// the command records, the outcome arrives as a caption — the edits kind
+// carrying its Undo button — and the failure when the recording cannot be
+// transcribed.
 func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
@@ -322,23 +327,26 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	applyPresence(s)
 	onDown, onUp := voiceHotkeyCallbacks(t, hk)
 
-	// Hold: the rail entry wears the listening treatment.
+	// Hold: the mic wears the listening treatment.
 	go func() { onDown(); time.Sleep(350 * time.Millisecond); onUp() }()
-	pumpUntil(t, s, func() bool { return voiceEntryLit(t, s) })
+	pumpUntil(t, s, func() bool { return voiceMicLit(t, s) })
 
 	// Release: the recording is transcribed and the heard caption lands on
-	// the voice toast list while the answer is still held at the gate.
-	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Heard: make the button big" })
-	if !voiceEntryLit(t, s) {
-		t.Error("the entry is not lit while the command is thinking")
+	// the bar while the answer is still held at the gate.
+	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Heard: make the button big" })
+	if voiceUndoShown(t, s) {
+		t.Error("the heard caption carries an Undo button")
+	}
+	if !voiceMicLit(t, s) {
+		t.Error("the mic is not lit while the command is thinking")
 	}
 
 	// The answer lands: the edits apply under a Voice undo label, the
-	// history is noted, and the caption toast offers the undo.
+	// history is noted, and the caption carries its Undo button.
 	close(gate)
-	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Made the button big." })
-	if n := voiceToast(t, s); n != nil && n.ActionLabel != "Undo" {
-		t.Errorf("edits toast action label = %q, want Undo", n.ActionLabel)
+	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Made the button big." })
+	if !voiceUndoShown(t, s) {
+		t.Error("the edits caption carries no Undo button")
 	}
 	edits, label := surf.last()
 	if len(edits) != 1 || edits[0].Op != canvasedit.OpInsert {
@@ -354,17 +362,14 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 		t.Fatalf("noted history = %d rows in %d calls, want 2 rows in 1 call", len(noted), len(noted))
 	}
 
-	// A recording that cannot be transcribed ends on the failure toast:
-	// the error's own text, prefixed, at error severity. Let the previous
-	// command's goroutine return to Idle first.
+	// A recording that cannot be transcribed ends on the failure caption:
+	// the error's own text, prefixed. Let the previous command's goroutine
+	// return to Idle first.
 	for i := 0; i < 10; i++ {
 		s.Update()
 		time.Sleep(10 * time.Millisecond)
 	}
 	failed.Store(true)
 	go func() { onDown(); time.Sleep(350 * time.Millisecond); onUp() }()
-	pumpUntil(t, s, func() bool {
-		n := voiceToast(t, s)
-		return n != nil && n.Body == "Voice: ears down" && n.Severity == inputs.NoticeError
-	})
+	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Voice: ears down" })
 }

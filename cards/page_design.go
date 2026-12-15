@@ -101,15 +101,15 @@ type PageDesignView struct {
 	removeBtn  *inputs.Button
 	changeBtn  *inputs.Button
 	questBox   *inputs.Container
-	quests     map[string]*inputs.RadioButton
 	openBtn    *inputs.Button
 	pinsTitle  *inputs.Label
 	questTitle *inputs.Label
 
 	// altSlots are indexed by position in the round, pd-alt-1..3; altID is guarded by mu.
-	altSlots   [3]altSlot
-	regionsSrc *regionRowsSource
-	pinsSrc    *pinRowsSource
+	altSlots     [3]altSlot
+	regionsSrc   *briefRowsSource
+	questionsSrc *questionRowsSource
+	pinsSrc      *pinRowsSource
 }
 
 // NewPageDesignView constructs the empty view.
@@ -123,7 +123,6 @@ func NewPageDesignView() *PageDesignView {
 		BaseWidget: core.NewBaseWidget("page-design"),
 		answers:    map[string]string{},
 		thumbs:     pagedesign.NewThumbCache(),
-		quests:     map[string]*inputs.RadioButton{},
 	}
 	v.Build()
 	v.wire()
@@ -230,38 +229,69 @@ func (v *PageDesignView) wire() {
 	v.summary.Wrap = true
 	v.holds.Wrap = true
 
-	v.regionsSrc = &regionRowsSource{}
-	v.regions.SetSource(v.regionsSrc, v.regionRowTemplate())
 	v.pinsSrc = &pinRowsSource{}
 	v.pinBox.SetSource(v.pinsSrc, v.pinRowTemplate())
 }
 
-// regionRowsSource is the synchronous in-memory source behind the stamped
+// briefRowsSource is the synchronous in-memory source behind the stamped
 // brief regions host: every render reseeds it wholesale with the regions
-// and publishes Reload, so the binding stamps one box per region during
+// and their sections flattened into one list in brief order, and publishes
+// Reload, so the binding stamps one row per region and section during
 // layout with no pump.
-type regionRowsSource struct {
-	items   []regionRowItem
-	byKey   map[string]*regionRowItem
-	pending []string
+type briefRowsSource struct {
+	items   []briefRow
+	byKey   map[string]*briefRow
 	changes core.Publisher[data.Change[data.Row]]
 }
 
-// regionRowItem is one stamped regions-host row: a region with its index.
-type regionRowItem struct {
-	key    string
-	region pagedesign.BriefRegion
-	ri     int
+// briefRow is one stamped regions-host row: a region, or one of its
+// sections (section says which), with its chip labels and the items they
+// name.
+type briefRow struct {
+	key     string
+	ri, si  int
+	section bool
+	name    string
+	items   []briefChip
+}
+
+// briefChip is one chip label in a row, tied to the item it names: the
+// label is unique within the row — a later repeat of a label carries
+// " (2)", " (3)" and so on — because ChipInput values never repeat.
+type briefChip struct {
+	label string
+	kind  itemKind
+	idx   int
+}
+
+// hasLabel reports whether the row already carries the chip label.
+func (r *briefRow) hasLabel(label string) bool {
+	for _, c := range r.items {
+		if c.label == label {
+			return true
+		}
+	}
+	return false
+}
+
+// RegionsSource is the rows the regions host stamps from its declared
+// template: one row per region, then one row per section in brief order.
+func (v *PageDesignView) RegionsSource() data.PagedSource[data.Row] {
+	if v.regionsSrc == nil {
+		v.regionsSrc = &briefRowsSource{}
+	}
+	return v.regionsSrc
 }
 
 // Changes is the broadcast point the binding subscribes to.
-func (s *regionRowsSource) Changes() *core.Publisher[data.Change[data.Row]] {
+func (s *briefRowsSource) Changes() *core.Publisher[data.Change[data.Row]] {
 	return &s.changes
 }
 
-// Page windows the region list and invokes done synchronously, so a bound
-// host populates during layout. Total is the full row count.
-func (s *regionRowsSource) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
+// Page windows the row list and invokes done synchronously, so a bound host
+// populates during layout. Total is the full row count. Each row carries the
+// section flag, the display name and the row's unique chip labels.
+func (s *briefRowsSource) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
 	if done == nil {
 		return
 	}
@@ -278,21 +308,42 @@ func (s *regionRowsSource) Page(_ data.Key, offset, limit int, done func(data.Pa
 	}
 	rows := make([]data.Row, 0, end-offset)
 	for _, it := range s.items[offset:end] {
-		rows = append(rows, data.Row{Key: data.Key(it.key), Label: it.region.Name})
+		labels := make([]string, 0, len(it.items))
+		for _, c := range it.items {
+			labels = append(labels, c.label)
+		}
+		rows = append(rows, data.Row{
+			Key:   data.Key(it.key),
+			Label: it.name,
+			Record: map[string]any{
+				"section": it.section,
+				"name":    it.name,
+				"items":   labels,
+			},
+		})
 	}
 	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
 }
 
-// Reseed replaces the regions and reloads the binding. Keys are queued in
-// page order so template instances take their region's key at construction.
-func (s *regionRowsSource) Reseed(regions []pagedesign.BriefRegion) {
+// Reseed replaces the regions and reloads the binding: one row per region,
+// then one row per section of that region, in brief order.
+func (s *briefRowsSource) Reseed(regions []pagedesign.BriefRegion) {
 	s.items = s.items[:0]
-	s.byKey = make(map[string]*regionRowItem, len(regions))
-	s.pending = s.pending[:0]
+	s.byKey = make(map[string]*briefRow, len(regions))
 	for ri := range regions {
-		key := fmt.Sprintf("%s-%d", regions[ri].Name, ri)
-		s.items = append(s.items, regionRowItem{key: key, region: regions[ri], ri: ri})
-		s.pending = append(s.pending, key)
+		r := regions[ri]
+		key := fmt.Sprintf("%s-%d", r.Name, ri)
+		// si stays -1 for a region row: regionAt reads si<0 as the region
+		// itself and si>=0 as one of its sections, so a chip edit on a region
+		// row mutates the region, never its (possibly absent) sections.
+		s.items = append(s.items, briefRow{key: key, ri: ri, si: -1, name: regionName(r), items: briefChips(r.Items)})
+		for si := range r.Sections {
+			sec := r.Sections[si]
+			s.items = append(s.items, briefRow{
+				key: key + "-s" + strconv.Itoa(si), ri: ri, si: si, section: true,
+				name: regionName(sec), items: briefChips(sec.Items),
+			})
+		}
 	}
 	for i := range s.items {
 		s.byKey[s.items[i].key] = &s.items[i]
@@ -300,26 +351,161 @@ func (s *regionRowsSource) Reseed(regions []pagedesign.BriefRegion) {
 	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeReload})
 }
 
-// popName takes the next row key in page order for a template instance
-// being stamped; the fallback only serves a binding anomaly.
-func (s *regionRowsSource) popName(fallback string) string {
-	if s == nil || len(s.pending) == 0 {
-		return fallback
+// lookupRow resolves the row a chip edit belongs to; nil when the key is
+// stale.
+func (s *briefRowsSource) lookupRow(key string) *briefRow {
+	if s == nil || s.byKey == nil {
+		return nil
 	}
-	key := s.pending[0]
-	s.pending = s.pending[1:]
-	return key
+	return s.byKey[key]
 }
 
-// lookup resolves the region a template instance was named for.
-func (s *regionRowsSource) lookup(key string) (pagedesign.BriefRegion, int) {
-	if s == nil || s.byKey == nil {
-		return pagedesign.BriefRegion{}, -1
+// regionName is a row's display name: the region's name, or its role when
+// the name is blank.
+func regionName(r pagedesign.BriefRegion) string {
+	if name := strings.TrimSpace(r.Name); name != "" {
+		return name
 	}
-	if it := s.byKey[key]; it != nil {
-		return it.region, it.ri
+	return strings.TrimSpace(r.Role)
+}
+
+// briefChips lists a region's items as chip labels in chip order —
+// headings, fields, actions, lists, then the image and chart counts — each
+// tied to the item it names. Blank labels drop (a chip cannot show one),
+// and a label repeated within the region carries " (2)", " (3)" and so on,
+// because ChipInput values never repeat.
+func briefChips(it pagedesign.BriefItems) []briefChip {
+	var out []briefChip
+	seen := map[string]int{}
+	add := func(kind itemKind, idx int, raw string) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return
+		}
+		seen[raw]++
+		label := raw
+		if seen[raw] > 1 {
+			label = fmt.Sprintf("%s (%d)", raw, seen[raw])
+		}
+		out = append(out, briefChip{label: label, kind: kind, idx: idx})
 	}
-	return pagedesign.BriefRegion{}, -1
+	for i, h := range it.Headings {
+		add(itemHeading, i, h)
+	}
+	for i, f := range it.Fields {
+		add(itemField, i, strings.TrimSpace(f.Caption)+" · "+strings.TrimSpace(f.Type))
+	}
+	for i, a := range it.Actions {
+		add(itemAction, i, a)
+	}
+	for i, l := range it.Lists {
+		add(itemList, i, listChipLabel(l))
+	}
+	if n := it.Media.Images; n > 0 {
+		add(itemImages, 0, countOf(n, "image"))
+	}
+	if n := it.Media.Charts; n > 0 {
+		add(itemCharts, 0, countOf(n, "chart"))
+	}
+	return out
+}
+
+// questionRowsSource is the synchronous in-memory source behind the stamped
+// questions host: every render reseeds it wholesale with the questions that
+// have options and publishes Reload, so the binding stamps one row per
+// question during layout with no pump.
+type questionRowsSource struct {
+	items   []questionRow
+	changes core.Publisher[data.Change[data.Row]]
+}
+
+// questionRow is one stamped questions-host row: a question's text, its
+// option labels, and the option label its stored answer picks.
+type questionRow struct {
+	id      string
+	text    string
+	options []string
+	answer  string
+}
+
+// QuestionsSource is the rows the questions host stamps from its declared
+// template: one row per question that has options.
+func (v *PageDesignView) QuestionsSource() data.PagedSource[data.Row] {
+	if v.questionsSrc == nil {
+		v.questionsSrc = &questionRowsSource{}
+	}
+	return v.questionsSrc
+}
+
+// Changes is the broadcast point the binding subscribes to.
+func (s *questionRowsSource) Changes() *core.Publisher[data.Change[data.Row]] {
+	return &s.changes
+}
+
+// Page windows the row list and invokes done synchronously, so a bound host
+// populates during layout. Total is the full row count.
+func (s *questionRowsSource) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
+	if done == nil {
+		return
+	}
+	total := len(s.items)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	rows := make([]data.Row, 0, end-offset)
+	for _, it := range s.items[offset:end] {
+		rows = append(rows, data.Row{
+			Key:   data.Key(it.id),
+			Label: it.text,
+			Record: map[string]any{
+				"text":    it.text,
+				"options": it.options,
+				"answer":  it.answer,
+			},
+		})
+	}
+	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
+}
+
+// Reseed replaces the questions and reloads the binding. A question with no
+// options builds no row. The answer column maps the stored answer — an
+// option value — to the option's label, because the radio selects by text.
+func (s *questionRowsSource) Reseed(questions []pagedesign.Question, answers map[string]string) {
+	s.items = s.items[:0]
+	for _, q := range questions {
+		if len(q.Options) == 0 {
+			continue
+		}
+		row := questionRow{
+			id:      q.ID,
+			text:    strings.TrimSpace(q.Text),
+			options: make([]string, 0, len(q.Options)),
+		}
+		for _, o := range q.Options {
+			label := strings.TrimSpace(o.Label)
+			if label == "" {
+				label = strings.TrimSpace(o.Value)
+			}
+			row.options = append(row.options, label)
+		}
+		if ans := answers[q.ID]; ans != "" {
+			for i, o := range q.Options {
+				if o.Value == ans {
+					row.answer = row.options[i]
+					break
+				}
+			}
+		}
+		s.items = append(s.items, row)
+	}
+	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeReload})
 }
 
 // pinRowsSource is the synchronous in-memory source behind the stamped pins
@@ -618,6 +804,31 @@ func (v *PageDesignView) Answers() map[string]string {
 	return out
 }
 
+// RadioChangeEvent is the questions-host radio payload the generated item
+// wire names bare, as the catalog declares it.
+type RadioChangeEvent = inputs.RadioChangeEvent
+
+// answerQuestion records a questions-host radio edit. The payload carries
+// the index and the option text; the brief stores the option's value — the
+// answer SetAnswer records for the same choice.
+func (v *PageDesignView) answerQuestion(key string, ev RadioChangeEvent) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, q := range v.bundle.Questions {
+		if q.ID != key {
+			continue
+		}
+		if ev.Index < 0 || ev.Index >= len(q.Options) {
+			return
+		}
+		if v.answers == nil {
+			v.answers = map[string]string{}
+		}
+		v.answers[q.ID] = q.Options[ev.Index].Value
+		return
+	}
+}
+
 // ReviseText returns the composer text riding the next Revise.
 func (v *PageDesignView) ReviseText() string {
 	if v.reviseIn == nil {
@@ -880,8 +1091,9 @@ func (v *PageDesignView) clearLocked() {
 	if v.pinsSrc != nil {
 		v.pinsSrc.Reseed(nil)
 	}
-	v.buildQuestionRows(nil)
-	v.quests = map[string]*inputs.RadioButton{}
+	if v.questionsSrc != nil {
+		v.questionsSrc.Reseed(nil, nil)
+	}
 	v.pageHost = nil
 	v.sayLocked("")
 	for _, w := range []*inputs.Label{v.pinsTitle, v.questTitle} {
@@ -1102,8 +1314,8 @@ func (v *PageDesignView) renderBriefLocked() {
 		return
 	}
 	// The regions host is stamped: the reseed publishes Reload and the
-	// binding stamps one region box per region (sections nested inside)
-	// through regionRowTemplate, so this owns no composition.
+	// binding stamps one row per region and section through the declared
+	// template, so this owns no composition.
 	v.regionsSrc.Reseed(v.bundle.Brief.Regions)
 }
 
@@ -1274,6 +1486,47 @@ func without[T any](s []T, idx int) []T {
 	return append(out, s[idx+1:]...)
 }
 
+// setRegionItems applies a regions-host chip edit. The ChipInput publishes
+// its full value list, so the diff against the row's current labels names
+// the item the edit added or removed, and the brief mutates by that item.
+// Removals apply in reverse row order so one removal never shifts the index
+// of another.
+func (v *PageDesignView) setRegionItems(key string, values []string) {
+	v.mu.Lock()
+	row := v.regionsSrc.lookupRow(key)
+	var removed []briefChip
+	var added []string
+	ri, si := -1, -1
+	if row != nil {
+		ri, si = row.ri, row.si
+		for i := len(row.items) - 1; i >= 0; i-- {
+			c := row.items[i]
+			drop := true
+			for _, value := range values {
+				if value == c.label {
+					drop = false
+					break
+				}
+			}
+			if drop {
+				removed = append(removed, c)
+			}
+		}
+		for _, label := range values {
+			if !row.hasLabel(label) {
+				added = append(added, label)
+			}
+		}
+	}
+	v.mu.Unlock()
+	for _, c := range removed {
+		v.removeItemAt(ri, si, c.kind, c.idx)
+	}
+	for _, label := range added {
+		v.addItemAt(ri, si, label)
+	}
+}
+
 func (v *PageDesignView) renderPinsLocked() {
 	if v.selLine != nil {
 		if strings.TrimSpace(v.pending) == "" {
@@ -1315,12 +1568,19 @@ func (v *PageDesignView) renderQuestionsLocked() {
 	if v.questBox == nil {
 		return
 	}
-	// The questions host keeps the flat label plus single-select pattern
-	// (no per-question wrapper — the host's own gaps set the rhythm), built
-	// beside Build where the computed ids live, so this owns no
-	// composition. Visibility follows the built children.
-	v.buildQuestionRows(v.bundle.Questions)
-	shown := len(v.questBox.Children()) > 0
+	// The questions host is stamped: the reseed publishes Reload and the
+	// binding stamps one row per question with options through the declared
+	// template, so this owns no composition. Visibility follows the rows.
+	if v.questionsSrc != nil {
+		v.questionsSrc.Reseed(v.bundle.Questions, v.answers)
+	}
+	shown := false
+	for _, q := range v.bundle.Questions {
+		if len(q.Options) > 0 {
+			shown = true
+			break
+		}
+	}
 	v.questBox.Base().SetVisible(shown)
 	if v.questTitle != nil {
 		v.questTitle.Base().SetVisible(shown)

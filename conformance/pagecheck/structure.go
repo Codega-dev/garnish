@@ -318,11 +318,15 @@ func CheckOffGridSpacing(root core.Widget, name string) []conformance.Finding {
 	return out
 }
 
-// CheckTextTruncation flags a Label whose text needs more width than its laid-out
-// box provides and whose box is too short to wrap — so the text clips or
-// ellipsizes rather than wrapping. A label with room to wrap (a box taller than a
-// single line) is left alone. Document mode keeps the historical meaning: only
-// a widget's own parts are skipped (see ownPart).
+// CheckTextTruncation flags text a widget paints itself — every run its
+// core.TextPainter reports — that needs more width than its laid-out box
+// provides and whose box is too short to wrap, so the text clips or
+// ellipsizes rather than wrapping. A run with room to wrap (a box taller
+// than a single line) is left alone. A TextInput's value run is exempt —
+// an input scrolls its value — while its placeholder run is judged.
+// Document mode keeps the historical meaning: only a widget's own parts are
+// skipped (see ownPart). A hidden widget, or one under a hidden ancestor,
+// is skipped too: a hidden subtree paints nothing (see hiddenInTree).
 func CheckTextTruncation(root core.Widget, name string) []conformance.Finding {
 	return checkTextTruncation(root, name, false)
 }
@@ -340,34 +344,81 @@ func checkTextTruncation(root core.Widget, name string, live bool) []conformance
 		if ownChrome {
 			return
 		}
-		l, ok := w.(*inputs.Label)
-		if !ok || strings.TrimSpace(l.Text) == "" {
+		// A hidden widget, or one under a hidden ancestor, paints
+		// nothing, and its runs report the box no parent ever laid out
+		// for it — a hidden TabView's stack pages are the live case:
+		// main_page's rail stays hidden signed-out, and the tab pages
+		// under it still carry their declared text. Nothing in the
+		// subtree reaches the screen, so nothing in it is judged; this
+		// matches CheckTextContrast, which walks core.VisibleChildren,
+		// and CheckEmptyContainer's hidden exemption.
+		if hiddenInTree(w) {
 			return
 		}
-		box := l.Bounds()
-		if box.IsEmpty() {
+		tp, ok := w.(core.TextPainter)
+		if !ok {
 			return
 		}
-		nat := l.Measure(render.Constraints{MaxW: 1 << 20, MaxH: 1 << 20})
-		// nat is the single-line natural size. A box narrower than the text that
-		// also can't fit a second line will clip rather than wrap.
-		if nat.W > box.W && box.H < nat.H*2 {
-			out = append(out, conformance.Finding{
-				File: name, Rule: conformance.RuleTextTruncation, Severity: conformance.Advisory,
-				Message: fmt.Sprintf("label %s needs %dpx for %q but its box is only %dpx wide on a single line — the text clips/ellipsizes; widen it, let it stretch, or allow wrapping", l.ID(), nat.W, truncateText(l.Text, 40), box.W),
-			})
+		in, isInput := w.(*inputs.TextInput)
+		runs := tp.PaintedText()
+		for i, run := range runs {
+			if strings.TrimSpace(run.Text) == "" || run.Box.IsEmpty() {
+				continue
+			}
+			// An input scrolls its value: a value wider than its field is
+			// normal, so the value run is exempt. The value run is the
+			// first run, present exactly when the field holds text (see
+			// glimmer inputs/textinput_painted_text.go); Text() reports the
+			// held text even for a masked field, whose first run paints the
+			// mask characters, so a masked value is exempt too. The
+			// placeholder only shows while the value is empty, so it is
+			// never the exempt run and is always judged.
+			if isInput && i == 0 && in.Text() != "" {
+				continue
+			}
+			// run.NaturalW is the single-line natural size. A box narrower
+			// than the text that also can't fit a second line will clip
+			// rather than wrap.
+			if run.NaturalW > run.Box.W && run.Box.H < run.NaturalH*2 {
+				if _, ok := w.(*inputs.Label); ok {
+					out = append(out, conformance.Finding{
+						File: name, Rule: conformance.RuleTextTruncation, Severity: conformance.Advisory,
+						Message: fmt.Sprintf("label %s needs %dpx for %q but its box is only %dpx wide on a single line — the text clips/ellipsizes; widen it, let it stretch, or allow wrapping", w.ID(), run.NaturalW, truncateText(run.Text, 40), run.Box.W),
+					})
+					continue
+				}
+				out = append(out, conformance.Finding{
+					File: name, Rule: conformance.RuleTextTruncation, Severity: conformance.Advisory,
+					Message: fmt.Sprintf("%s %s paints %q in %dpx but needs %dpx on one line — the text clips/ellipsizes; widen it, let it stretch, or shorten it", widgetKind(w), w.ID(), truncateText(run.Text, 40), run.Box.W, run.NaturalW),
+				})
+			}
 		}
 	})
 	return out
 }
 
-// CheckTextContrast flags a Label whose resolved text color falls below the WCAG
-// AA contrast ratio (4.5:1) against the nearest opaque background behind it. The
-// background is threaded down the tree: each opaque container fill replaces it
-// for that subtree, starting from the theme surface. Semi-transparent fills are
-// skipped — compositing them is out of scope.
+// CheckTextContrast flags text whose resolved color falls below the WCAG
+// AA contrast ratio (4.5:1) against the background it is painted on. Every
+// run a widget reports through core.TextPainter is judged: the background
+// is the run's own opaque fill when it paints one under its text, else the
+// background threaded down the tree — each opaque container fill replaces
+// it for that subtree, starting from the theme surface. Semi-transparent
+// fills are skipped — compositing them is out of scope. A label the layout
+// has not measured reports no run yet but still declares the colour it
+// will paint; it is judged on the threaded background, as always.
 func CheckTextContrast(root core.Widget, name string) []conformance.Finding {
 	var out []conformance.Finding
+	flag := func(kind, id string, fg, under color.RGBA) {
+		if fg.A != 0xff || under.A != 0xff {
+			return
+		}
+		if r := contrastRatio(fg, under); r < 4.5 {
+			out = append(out, conformance.Finding{
+				File: name, Rule: conformance.RuleTextContrast, Severity: conformance.Advisory,
+				Message: fmt.Sprintf("%s %s has a text/background contrast of %.1f:1 — below the WCAG AA minimum of 4.5:1 for body text; use a stronger On* token or shift the surface", kind, id, r),
+			})
+		}
+	}
 	var recur func(w core.Widget, bg color.RGBA)
 	recur = func(w core.Widget, bg color.RGBA) {
 		if c, ok := w.(*inputs.Container); ok {
@@ -375,16 +426,23 @@ func CheckTextContrast(root core.Widget, name string) []conformance.Finding {
 				bg = f
 			}
 		}
-		if l, ok := w.(*inputs.Label); ok && strings.TrimSpace(l.Text) != "" {
-			fg := l.ResolvedTextColor()
-			if fg.A == 0xff && bg.A == 0xff {
-				if r := contrastRatio(fg, bg); r < 4.5 {
-					out = append(out, conformance.Finding{
-						File: name, Rule: conformance.RuleTextContrast, Severity: conformance.Advisory,
-						Message: fmt.Sprintf("label %s has a text/background contrast of %.1f:1 — below the WCAG AA minimum of 4.5:1 for body text; use a stronger On* token or shift the surface", l.ID(), r),
-					})
+		var runs []core.TextRun
+		if tp, ok := w.(core.TextPainter); ok {
+			runs = tp.PaintedText()
+		}
+		if len(runs) > 0 {
+			for _, run := range runs {
+				if strings.TrimSpace(run.Text) == "" {
+					continue
 				}
+				under := bg
+				if run.Fill.A == 0xff {
+					under = run.Fill
+				}
+				flag(widgetKind(w), w.ID(), run.Color, under)
 			}
+		} else if l, ok := w.(*inputs.Label); ok && strings.TrimSpace(l.Text) != "" {
+			flag("label", l.ID(), l.ResolvedTextColor(), bg)
 		}
 		for _, ch := range core.VisibleChildren(w.Children()) {
 			recur(ch, bg)
@@ -700,6 +758,17 @@ func linearize(v uint8) float64 {
 		return s / 12.92
 	}
 	return math.Pow((s+0.055)/1.055, 2.4)
+}
+
+// widgetKind is the widget's type name in lower case ("button", "chip",
+// "tree"), for messages that name the kind of widget a finding is about.
+func widgetKind(w core.Widget) string {
+	t := fmt.Sprintf("%T", w)
+	t = strings.TrimPrefix(t, "*")
+	if i := strings.LastIndexByte(t, '.'); i >= 0 {
+		t = t[i+1:]
+	}
+	return strings.ToLower(t)
 }
 
 // truncateText shortens s to n runes with an ellipsis, for messages.
