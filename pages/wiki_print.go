@@ -94,13 +94,8 @@ func (w *Wiki) ensureWikiPDFToolbar() {
 	w.wikiStatusLabel(bar)
 }
 
-// saveWikiPDF writes the current page to a PDF via the picker, or to the
-// scripted-override path when the env var is set.
+// saveWikiPDF writes the current page to a PDF via the file picker.
 func (w *Wiki) saveWikiPDF() {
-	if path := strings.TrimSpace(os.Getenv(wikiPDFSaveEnv)); path != "" {
-		w.setWikiPDFStatus(w.writeWikiPDFResult(path))
-		return
-	}
 	openFilePickerWithFilters(w, "Save wiki page as PDF",
 		wikiPDFFilename(w.curSlug), "", pdfFileFilters(), func(path string) {
 			if path == "" {
