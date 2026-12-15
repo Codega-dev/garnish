@@ -19,8 +19,8 @@ import (
 // file write or a clean plugin reply); a failed save keeps the editor
 // dirty, so no edit is ever silently dropped.
 
-// wikiSaveEnv names the scripted-override path for the wiki save, mirroring
-// the designer's GARNISH_SAVEAS convention.
+// wikiSaveEnv names the wiki save flow's own scripted override: when set,
+// the page body is written to that path instead of through the plugin.
 const wikiSaveEnv = "GARNISH_WIKI_SAVE"
 
 // wireWikiSave connects the viewer's dirty tracking to persistence. Call
