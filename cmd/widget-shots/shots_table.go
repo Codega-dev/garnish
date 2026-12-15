@@ -132,6 +132,7 @@ func shotTable() []shot {
 		{name: "garnish-board", w: 1400, h: 900, make: pages.BoardShot},
 		{name: "garnish-board-drag", w: 1400, h: 900, make: pages.BoardDragShot},
 		{name: "garnish-board-dark", w: 1400, h: 900, make: pages.BoardShot, dark: true},
+		{name: "garnish-board-ticket", w: 1400, h: 900, make: pages.BoardShot, overlay: pages.DrawBoardTicket},
 		{name: "garnish-configure-board", w: 960, h: 900, make: pages.ConfigureBoardShot},
 		{name: "garnish-configure-board-cards", w: 960, h: 900, make: pages.ConfigureBoardShotCards},
 		{name: "garnish-configure-board-moves", w: 960, h: 900, make: pages.ConfigureBoardShotMoves},
