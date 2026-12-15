@@ -8,7 +8,7 @@ import (
 )
 
 func TestDataToken(t *testing.T) {
-	// The per-user API key is the only credential: no operator fallback.
+	// The per-user API key is the only credential sent to omni: no operator fallback.
 	if got := (Settings{APIKey: "user-key"}).DataToken(); got != "user-key" {
 		t.Errorf("DataToken with APIKey = %q, want user-key", got)
 	}
@@ -75,6 +75,24 @@ func TestClaimletURLRoundTrip(t *testing.T) {
 	}
 	if got := Defaults().ClaimletURL; got != "" {
 		t.Errorf("Defaults ClaimletURL = %q, want empty", got)
+	}
+}
+
+// TestGoogleFontsAPIKeyRoundTrip: a saved Google Fonts key survives Load,
+// and a fresh install has none.
+func TestGoogleFontsAPIKeyRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	if err := Save(Settings{GoogleFontsAPIKey: "fonts-key"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().GoogleFontsAPIKey; got != "fonts-key" {
+		t.Errorf("Load GoogleFontsAPIKey = %q, want fonts-key", got)
+	}
+	if got := Defaults().GoogleFontsAPIKey; got != "" {
+		t.Errorf("Defaults GoogleFontsAPIKey = %q, want empty", got)
 	}
 }
 

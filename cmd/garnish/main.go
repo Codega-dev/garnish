@@ -368,9 +368,10 @@ func main() {
 		// the boot-time refresh inside newMainPage always sees a nil hook.
 		shell.ApplyWindowTitle = ebiten.SetWindowTitle
 		shell.RefreshWindowTitle()
-		// If a Google Fonts API key is configured, upgrade to the full catalog in
-		// the background, preserving the bundled registry.
-		if key := os.Getenv("GOOGLE_FONTS_API_KEY"); key != "" {
+		// If a Google Fonts API key is configured in settings.json
+		// (googleFontsAPIKey), upgrade to the full catalog in the
+		// background, preserving the bundled registry.
+		if key := appsettings.Load().GoogleFontsAPIKey; key != "" {
 			fontstore.InitAsync(key, fontstore.DefaultCacheDir(), func(env *fontstore.Env) {
 				if env != nil {
 					env.Registry.RegisterBundled(fonts.Files)

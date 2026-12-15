@@ -1,6 +1,7 @@
 // Package appsettings is garnish's app-global settings store: the data
-// server URL and admin token the running designer talks to, and the codegen
-// schema file the UML page writes. It persists as one small JSON file
+// server URL the running designer talks to and the per-user SSO key, the
+// only credential it sends to omni; the optional Google Fonts API key that
+// sits beside it; and the codegen schema file the UML page writes. It persists as one small JSON file
 // under the user's config directory, separate from per-project files.
 //
 // **invariant:** load never fails — a missing, unreadable, or partial
@@ -28,7 +29,13 @@ import (
 type Settings struct {
 	ServerURL  string `json:"serverURL"`  // GraphQL data server, e.g. https://codega.io/query
 	SchemaPath string `json:"schemaPath"` // codegen schema.dsl the UML page overwrites
-	APIKey     string `json:"apiKey"`     // per-user bearer minted by Google SSO; the only credential garnish holds
+	APIKey     string `json:"apiKey"`     // per-user bearer minted by Google SSO; the only credential garnish sends to omni
+
+	// GoogleFontsAPIKey is the optional Google Fonts API key, kept in
+	// settings.json beside APIKey. When it is set, the desktop designer
+	// upgrades the bundled fonts to the full Google Fonts catalog at
+	// startup. It is native-only: the browser build does not persist it.
+	GoogleFontsAPIKey string `json:"googleFontsAPIKey,omitempty"`
 
 	// ExpertAskFirst spends no request until the user asks: the first
 	// clarify turn offers suggestions instead of fetching them. False
@@ -59,7 +66,8 @@ type Settings struct {
 // every gqlsource binding, and the operator routes for schema apply and
 // plugin approval): the per-user APIKey minted by SSO, or "" when the
 // user has not signed in. The per-user key is the only credential garnish
-// holds; there is no operator token. A "" token means the caller must not
+// sends to omni; there is no operator token (the optional Google Fonts key
+// sits beside it in settings.json and never goes to omni). A "" token means the caller must not
 // issue an authenticated request: live sources 401 into an empty page
 // (and authstate.Fail is a no-op with no key), and one-shot callers
 // surface the auth error instead of sending anything unauthenticated.
