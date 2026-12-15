@@ -493,19 +493,28 @@ func goBuild(root, bin string, shadowed bool, overlay string) error {
 	return nil
 }
 
+// guiArgs prepends the build report argument (ReportFlag+report) to the
+// user's argv for the child GUI. An empty report returns args unchanged;
+// otherwise the result is a new slice and args is never modified.
+func guiArgs(args []string, report string) []string {
+	if report == "" {
+		return args
+	}
+	out := make([]string, 0, len(args)+1)
+	out = append(out, ReportFlag+report)
+	return append(out, args...)
+}
+
 func runGUI(bin string, args []string, report string) (int, error) {
-	cmd := exec.Command(bin, args...)
+	// Tell the GUI what it was built from, as one ReportFlag argument, so
+	// launch-time problems surface in the main-page alert instead of living
+	// only in the terminal. Empty carries nothing — a plain checkout build
+	// stays silent.
+	cmd := exec.Command(bin, guiArgs(args, report)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	// Tell the GUI something is listening for RelaunchExitCode. A build launched
 	// any other way must not offer the actions that raise it — see fixset.Supervised.
-	env := append(os.Environ(), fixset.SupervisorEnv+"=1")
-	// Tell it what it was built from, so launch-time problems surface in the
-	// main-page alert instead of living only in the terminal. Empty carries
-	// nothing — a plain checkout build stays silent.
-	if report != "" {
-		env = append(env, ReportEnv+"="+report)
-	}
-	cmd.Env = env
+	cmd.Env = append(os.Environ(), fixset.SupervisorEnv+"=1")
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
