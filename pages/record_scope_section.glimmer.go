@@ -41,6 +41,7 @@ func (recordScopeSection *RecordScopeSection) Build() {
 	ed_recordSeed.AddChild(ed_recordSeedBtn)
 	ed_recordSeedNotes := inputs.NewContainer("ed_recordSeedNotes")
 	ed_recordSeedNotes.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(0.5)))
+	ed_recordSeedNotes.SetVisible(false)
 	ed_recordSeedNote := inputs.NewLabel("ed_recordSeedNote", "")
 	ed_recordSeedNote.Wrap = true
 	ed_recordSeedNotes.AddChild(ed_recordSeedNote)

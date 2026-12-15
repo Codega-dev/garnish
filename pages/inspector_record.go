@@ -1288,6 +1288,8 @@ func fillRecordSeed(s *RecordScopeSection, doc *models.Document, reg *catalog.Re
 		texts = append(texts, note.text)
 	}
 	s.notes.SetAll(texts)
+	notesBox, _ := core.FindByID(s, "ed_recordSeedNotes").(*inputs.Container)
+	notesBox.SetVisible(len(notes) > 0)
 }
 
 // seedNote is one line of a scope's standing report.
