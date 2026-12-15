@@ -8,6 +8,7 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/catalog"
@@ -101,21 +102,24 @@ type MainPage struct {
 	// voiceSeams substitutes the controller's collaborators in tests; nil
 	// fields mean the real ones (see newVoiceController).
 	voiceSeams voiceCmdSeams
-	// voiceEntryIdx is the rail index of the Voice action entry, resolved
-	// at boot by button id; -1 while the layout holds no such entry.
-	voiceEntryIdx int
-	// voiceToasts is the shell's toast list the voice captions post to;
-	// nil while the layout holds no such list.
-	voiceToasts *inputs.NotificationList
-	// voiceToastKey is the posted item currently showing, "" when the list
-	// holds no voice toast.
-	voiceToastKey string
-	// voiceToastAction is the showing toast's action label ("Undo",
-	// "Open"), "" when it carries none. The row's own label carries the
-	// notice's title, so the tap dispatches on this.
-	voiceToastAction string
-	// voiceUndoUnsub tears down the canvas watch that retires the Undo
-	// toast once the document moves; nil while no Undo toast is up.
+	// voiceMic is the top bar's mic button, resolved at boot by id; nil
+	// while the layout holds no such button.
+	voiceMic *inputs.Button
+	// voiceCaption is the top bar's caption label the voice events write
+	// their heard and outcome text to; nil while the layout holds no such
+	// label.
+	voiceCaption *inputs.Label
+	// voiceUndo is the top bar's Undo button, visible only while a posted
+	// caption carries a voice edit to undo; nil while the layout holds no
+	// such button.
+	voiceUndo *inputs.Button
+	// voiceCaptionTimer arms the caption's expiry; nil while no caption is
+	// up. voiceCaptionTTL substitutes the expiry in tests; zero waits the
+	// default.
+	voiceCaptionTimer *time.Timer
+	voiceCaptionTTL   time.Duration
+	// voiceUndoUnsub tears down the canvas watch that retires the caption
+	// once the document moves; nil while no undoable caption is up.
 	voiceUndoUnsub func()
 	// voiceHistory is the history popover last shown (one of
 	// voiceEmptyPopover and voicePanelPopover, built on the entry's first
@@ -397,9 +401,9 @@ func newMainPage(startupProject string) *MainPage {
 
 	s.wireSessionRestore(s.shell, designer, setStatus)
 	s.wireAuthGate()
-	// The rail's Voice entry, its caption toasts and the history popover
-	// wire before presence: the first applyPresence delivery is what shows
-	// or hides the entry with the controller's lifetime.
+	// The bar's mic, its caption and the history popover wire before
+	// presence: the first applyPresence delivery is what shows or hides the
+	// surface with the controller's lifetime.
 	s.wireVoiceControl()
 	s.wirePresence()
 	s.RefreshWindowTitle()
@@ -1056,8 +1060,8 @@ func (s *MainPage) updateDevTabs(present bool) {
 // updateVoiceHotkey brings the voice-command surface up and down with
 // mci's presence. While mci is present and the platform can capture a
 // microphone, one voicecmd.Controller exists: the hold records, the
-// release transcribes and speaks the command to the designer. The rail's
-// Voice entry lives and dies with that controller. The
+// release transcribes and speaks the command to the designer. The bar's
+// mic lives and dies with that controller. The
 // system-wide hotkey (Win+H, or Ctrl+Win+H when the OS reserves it)
 // registers only where the platform has one; the browser has none and
 // that is not an error — the in-app F8 hold key drives the same
@@ -1073,7 +1077,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 			s.hotkey = nil
 		}
 		s.stopVoiceController()
-		s.setVoiceEntryShown(false)
+		s.setVoiceMicShown(false)
 		return
 	}
 	if s.voiceCtrl != nil {
@@ -1090,7 +1094,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 	unsub := ctrl.Subscribe(s.voiceEvent)
 	s.voiceCtrl = ctrl
 	s.voiceUnsub = unsub
-	s.setVoiceEntryShown(true)
+	s.setVoiceMicShown(true)
 	newHK := s.newVoiceHotkey
 	if newHK == nil {
 		newHK = defaultVoiceHotkey

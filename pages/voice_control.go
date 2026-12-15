@@ -1,14 +1,15 @@
 package pages
 
-// Voice control lives on the rail: a mic action entry that records while
-// the hold key is down, a caption toast for what each command said, and a
-// history popover opened from the entry. The status line carries no voice
-// text — the entry's selected treatment is the listening indicator and
-// the toast is the outcome.
+// Voice control lives on the top bar: a mic button that records while the
+// hold key is down, a caption beside it for what each command said, and a
+// history popover opened from the mic. The status line carries no voice
+// text — the mic's checked treatment is the listening indicator and the
+// caption is the outcome.
 
 import (
 	"context"
 	"log"
+	"time"
 
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/voicecmd"
@@ -22,10 +23,9 @@ import (
 )
 
 const (
-	// voiceEntryButtonID is the rail action button's id — the id
-	// AddActionTab synthesises from the entry's label — so the Voice entry
-	// is found by identity, never by rail position.
-	voiceEntryButtonID = "main-rail_action_Voice"
+	// voiceCaptionExpiry is how long a posted caption stays up before it
+	// retires on its own: a caption is news, not chrome.
+	voiceCaptionExpiry = 10 * time.Second
 	// voiceHistoryWidth and voiceHistoryHeight are the history popover's
 	// paper in theme grid units: wide enough for a chat transcript, tall
 	// enough for a few turns.
@@ -34,95 +34,81 @@ const (
 	// voiceEmptyHistory is the history popover's empty state: the caption
 	// the popover shows while the project has no voice session.
 	voiceEmptyHistory = "No voice commands yet. Hold F8 and speak."
-	// voiceEntryIcon is the entry's resting glyph. Thinking swaps in a
+	// voiceMicIcon is the mic button's resting glyph. Thinking swaps in a
 	// progress glyph for the duration of the command.
-	voiceEntryIcon = "mic"
+	voiceMicIcon = "mic"
 )
 
-// wireVoiceControl binds the rail's Voice entry and the caption toast
-// list. The entry is resolved by button id at boot and hidden until a
-// controller exists (updateVoiceHotkey shows it with the controller's
-// lifetime); the toast list's action tap is a wire in Build(), while the
-// entry's click keeps no wire form — TabView members are outside the
-// wire model's ButtonGroup-member path.
+// wireVoiceControl binds the top bar's voice surface: the mic button, the
+// caption label and the Undo button, resolved by id at boot. The mic and
+// the Undo button's clicks are wires in Build(); the surface is hidden
+// until a controller exists (updateVoiceHotkey shows it with the
+// controller's lifetime).
 func (s *MainPage) wireVoiceControl() {
-	s.voiceEntryIdx = -1
-	if rail := s.railTabView(); rail != nil {
-		for i := 0; i < rail.RailLen(); i++ {
-			if !rail.IsAction(i) {
-				continue
-			}
-			if btn := rail.HeaderButton(i); btn != nil && btn.ID() == voiceEntryButtonID {
-				s.voiceEntryIdx = i
-				break
-			}
-		}
+	if mic, ok := core.FindByID(s, topBarMicID).(*inputs.Button); ok {
+		s.voiceMic = mic
+		// The checked treatment is the listening indicator; Checkable is
+		// what lets the button carry one.
+		mic.Checkable = true
 	}
-	if nl, ok := core.FindByID(s, "voice-toasts").(*inputs.NotificationList); ok && nl != nil {
-		s.voiceToasts = nl
+	if lbl, ok := core.FindByID(s, topBarCaptionID).(*inputs.Label); ok {
+		s.voiceCaption = lbl
 	}
-	if s.voiceEntryIdx < 0 {
-		return
+	if btn, ok := core.FindByID(s, topBarUndoID).(*inputs.Button); ok {
+		s.voiceUndo = btn
 	}
-	// Hidden at boot: the entry lives and dies with the controller, and
-	// the first applyPresence delivery (wirePresence, right after this)
-	// is what shows it.
-	s.setVoiceEntryShown(false)
-	if btn := s.railTabView().HeaderButton(s.voiceEntryIdx); btn != nil {
-		// conformance:ignore hand-wiring the rail's Voice entry is a TabView member; the wire model's member form addresses ButtonGroup buttons only and TabView exposes no click signal
-		btn.SubscribeClicked(s.toggleVoiceHistory)
-	}
+	// Hidden at boot: the surface lives and dies with the controller, and
+	// the first applyPresence delivery (wirePresence, right after this) is
+	// what shows it.
+	s.setVoiceMicShown(false)
 }
 
-// setVoiceEntryShown shows or hides the rail's Voice entry with the
-// controller's lifetime, clearing the listening treatment, the progress
-// glyph and the tooltip on the way down. A hidden entry takes no space,
-// gets no input and is skipped by keyboard navigation.
-func (s *MainPage) setVoiceEntryShown(shown bool) {
-	rail := s.railTabView()
-	if rail == nil || s.voiceEntryIdx < 0 {
+// setVoiceMicShown shows or hides the top bar's voice surface with the
+// controller's lifetime: the mic, and with it the caption, the Undo button
+// and the listening treatment. A hidden mic takes no space, gets no input
+// and is skipped by keyboard navigation.
+func (s *MainPage) setVoiceMicShown(shown bool) {
+	if s.voiceMic == nil {
 		return
 	}
-	rail.SetTabHidden(s.voiceEntryIdx, !shown)
+	s.voiceMic.SetVisible(shown)
 	if !shown {
-		rail.SetActionOn(s.voiceEntryIdx, false)
-		s.setVoiceEntryIcon(voiceEntryIcon)
+		s.setVoiceListening(false)
+		s.setVoiceMicIcon(voiceMicIcon)
+		s.dismissVoiceCaption()
 	}
 	s.setVoiceTooltip(false)
 }
 
-// setVoiceListening lights the entry while a recording is in flight —
-// the rail's selected treatment on the mic is the surface's "listening"
-// answer now that the status line carries no voice text.
+// setVoiceListening checks the mic while a recording is in flight — the
+// button's checked treatment is the surface's "listening" answer now that
+// the status line carries no voice text.
 func (s *MainPage) setVoiceListening(on bool) {
-	rail := s.railTabView()
-	if rail == nil || s.voiceEntryIdx < 0 {
+	if s.voiceMic == nil {
 		return
 	}
-	rail.SetActionOn(s.voiceEntryIdx, on)
+	s.voiceMic.SetChecked(on)
 }
 
-// setVoiceEntryIcon swaps the entry's glyph: the mic while idle or
-// recording, the sync glyph while the command thinks.
-func (s *MainPage) setVoiceEntryIcon(name string) {
-	rail := s.railTabView()
-	if rail == nil || s.voiceEntryIdx < 0 {
+// setVoiceMicIcon swaps the mic's glyph: the mic while idle or recording,
+// the sync glyph while the command thinks.
+func (s *MainPage) setVoiceMicIcon(name string) {
+	if s.voiceMic == nil {
 		return
 	}
-	rail.SetTabIconByName(s.voiceEntryIdx, name)
+	s.voiceMic.SetIconName(name)
 }
 
 // setVoiceTooltip names the keys that talk and what a click opens while
-// the entry rests; while a recording is in flight it names the release
-// that sends. The system hotkey joins the resting text where the
-// platform has one.
+// the mic rests; while a recording is in flight it names the release that
+// sends. The system hotkey joins the resting text where the platform has
+// one.
 func (s *MainPage) setVoiceTooltip(listening bool) {
-	rail := s.railTabView()
-	if rail == nil || s.voiceEntryIdx < 0 {
+	if s.voiceMic == nil {
 		return
 	}
 	if listening {
-		rail.SetTabTooltip(s.voiceEntryIdx, "Listening: release F8 to send")
+		s.voiceMic.SetTooltip("Listening: release F8 to send")
 		return
 	}
 	keys := "F8"
@@ -131,90 +117,110 @@ func (s *MainPage) setVoiceTooltip(listening bool) {
 			keys = "F8 or " + combo
 		}
 	}
-	rail.SetTabTooltip(s.voiceEntryIdx, "Voice commands: hold "+keys+" to talk, click for history")
+	s.voiceMic.SetTooltip("Voice commands: hold " + keys + " to talk, click for history")
 }
 
-// voiceEvent maps one controller event onto the rail surface per the
-// state table: the entry lights while the command records and thinks —
-// the mic glyph while it records, a progress glyph while it thinks, a
-// Heard caption with it — and the ended event posts the outcome toast:
-// the edits kind carrying Undo, chat carrying Open, an error carrying
-// its own text. The controller publishes through RunOnUI, so this runs
-// on the UI goroutine and may touch widgets directly.
+// voiceEvent maps one controller event onto the bar surface per the state
+// table: the mic lights while the command records and thinks — the mic
+// glyph while it records, a progress glyph while it thinks, a Heard
+// caption with it — and the ended event posts the outcome caption: the
+// edits kind carrying its Undo button, chat the sentence sent, an error
+// its own text. The controller publishes through RunOnUI, so this runs on
+// the UI goroutine and may touch widgets directly.
 func (s *MainPage) voiceEvent(ev voicecmd.Event) {
 	switch ev.State {
 	case voicecmd.Listening:
 		s.setVoiceListening(true)
-		s.setVoiceEntryIcon(voiceEntryIcon)
+		s.setVoiceMicIcon(voiceMicIcon)
 		s.setVoiceTooltip(true)
 		return
 	case voicecmd.Thinking:
 		s.setVoiceListening(true)
-		s.setVoiceEntryIcon(theme.IconSync)
+		s.setVoiceMicIcon(theme.IconSync)
 		s.setVoiceTooltip(false)
 		if ev.Heard != "" {
-			s.postVoiceNotice(inputs.NoticeData{Title: "Voice", Body: "Heard: " + ev.Heard})
+			s.showVoiceCaption("Heard: "+ev.Heard, false)
 		}
 		return
 	}
 	s.setVoiceListening(false)
-	s.setVoiceEntryIcon(voiceEntryIcon)
+	s.setVoiceMicIcon(voiceMicIcon)
 	s.setVoiceTooltip(false)
 	if ev.Err != nil {
-		s.postVoiceNotice(inputs.NoticeData{
-			Title:    "Voice",
-			Body:     "Voice: " + ev.Err.Error(),
-			Severity: inputs.NoticeError,
-		})
+		s.showVoiceCaption("Voice: "+ev.Err.Error(), false)
 		return
 	}
 	if ev.Said == "" {
 		return
 	}
-	nd := inputs.NoticeData{Title: "Voice", Body: ev.Said}
+	body := ev.Said
+	undo := false
 	switch ev.Kind {
 	case "edits":
-		nd.ActionLabel = "Undo"
+		undo = true
 	case "chat":
-		nd.Body = "Sent to the chat."
-		nd.ActionLabel = "Open"
+		body = "Sent to the chat."
 	}
-	s.postVoiceNotice(nd)
-	if ev.Kind == "edits" {
-		s.watchVoiceUndoToast()
-	}
+	s.showVoiceCaption(body, undo)
 }
 
-// postVoiceNotice shows one caption on the toast list, retiring whatever
-// toast is showing first — one caption at a time, the list's own
-// discipline — and remembers its action label for the tap.
-func (s *MainPage) postVoiceNotice(nd inputs.NoticeData) {
-	if s.voiceToasts == nil {
+// showVoiceCaption posts one caption on the bar: the text replaces
+// whatever was showing, the Undo button appears only for a caption that
+// carries a voice edit, and the expiry timer starts over. One caption at
+// a time is the surface's discipline.
+func (s *MainPage) showVoiceCaption(body string, undo bool) {
+	if s.voiceCaption == nil {
 		return
 	}
-	nd.Dismissible = true
-	s.dismissVoiceToast()
-	s.voiceToastKey = s.voiceToasts.Post(nd)
-	s.voiceToastAction = nd.ActionLabel
-}
-
-// dismissVoiceToast retires the showing toast: the undo watch goes first
-// (the dismissal itself must not re-trigger it), then the posted item
-// leaves the list.
-func (s *MainPage) dismissVoiceToast() {
-	s.unwatchVoiceUndoToast()
-	if s.voiceToastKey != "" && s.voiceToasts != nil {
-		s.voiceToasts.Remove(s.voiceToastKey)
+	s.dismissVoiceCaption()
+	s.voiceCaption.SetText(body)
+	s.voiceCaption.SetVisible(true)
+	if s.voiceUndo != nil {
+		s.voiceUndo.SetVisible(undo)
 	}
-	s.voiceToastKey = ""
-	s.voiceToastAction = ""
+	if undo {
+		s.watchVoiceUndo()
+	}
+	s.armVoiceCaptionExpiry()
 }
 
-// watchVoiceUndoToast retires the Undo toast on the next canvas change:
-// the undo running is the change, and a document moved by any hand has
-// ended the offer.
-func (s *MainPage) watchVoiceUndoToast() {
-	s.unwatchVoiceUndoToast()
+// dismissVoiceCaption retires the showing caption: the undo watch goes
+// first (the dismissal itself must not re-trigger it), the expiry timer is
+// stopped, and the caption and its Undo button leave the bar.
+func (s *MainPage) dismissVoiceCaption() {
+	s.unwatchVoiceUndo()
+	if s.voiceCaptionTimer != nil {
+		s.voiceCaptionTimer.Stop()
+		s.voiceCaptionTimer = nil
+	}
+	if s.voiceCaption != nil {
+		s.voiceCaption.SetText("")
+		s.voiceCaption.SetVisible(false)
+	}
+	if s.voiceUndo != nil {
+		s.voiceUndo.SetVisible(false)
+	}
+}
+
+// armVoiceCaptionExpiry retires the caption on its own after the expiry.
+// The timer's closure crosses to the UI goroutine through runVoiceUI,
+// which runs it inline once the shell is unmounted, so a pending timer
+// never touches a dead UI loop.
+func (s *MainPage) armVoiceCaptionExpiry() {
+	ttl := s.voiceCaptionTTL
+	if ttl <= 0 {
+		ttl = voiceCaptionExpiry
+	}
+	s.voiceCaptionTimer = time.AfterFunc(ttl, func() {
+		s.runVoiceUI(s.dismissVoiceCaption)
+	})
+}
+
+// watchVoiceUndo retires the caption on the next canvas change: the undo
+// running is the change, and a document moved by any hand has ended the
+// offer.
+func (s *MainPage) watchVoiceUndo() {
+	s.unwatchVoiceUndo()
 	if s.designer == nil {
 		return
 	}
@@ -223,62 +229,49 @@ func (s *MainPage) watchVoiceUndoToast() {
 		return
 	}
 	// conformance:ignore hand-wiring the active canvas is a runtime selection; no designer wire can target it
-	s.voiceUndoUnsub = canvas.SubscribeMutated(func() { s.dismissVoiceToast() })
+	s.voiceUndoUnsub = canvas.SubscribeMutated(func() { s.dismissVoiceCaption() })
 }
 
-func (s *MainPage) unwatchVoiceUndoToast() {
+func (s *MainPage) unwatchVoiceUndo() {
 	if s.voiceUndoUnsub != nil {
 		s.voiceUndoUnsub()
 		s.voiceUndoUnsub = nil
 	}
 }
 
-// voiceToastTapped runs the toast's action — Undo or Open, the two a
-// voice toast carries. The row's own label carries the notice's title,
-// not the action, so the tap dispatches on the label remembered when the
-// toast posted. Undo runs through the same edit.undo verb Ctrl+Z uses,
-// so a focus-aware handler resolves it the same way; the canvas mutation
-// the undo lands retires the toast through its watch. Open shows the
-// history popover.
-func (s *MainPage) voiceToastTapped(ev inputs.RowActivated) {
-	if s.voiceToastKey == "" || string(ev.Key) != s.voiceToastKey {
+// voiceUndoTapped runs the caption's Undo: the voice edit back through the
+// same edit.undo verb Ctrl+Z uses, so a focus-aware handler resolves it
+// the same way; the canvas mutation the undo lands retires the caption
+// through its watch. The button is only visible while an undoable caption
+// is up, and that visibility is the guard.
+func (s *MainPage) voiceUndoTapped() {
+	if s.voiceUndo == nil || !s.voiceUndo.IsVisible() {
 		return
 	}
-	switch s.voiceToastAction {
-	case "Undo":
-		from := dispatch.Focused()
-		if from == nil {
-			from = core.Widget(s)
-		}
-		if _, err := s.commands.Run(context.Background(), from, "edit.undo", action.EmptyArgs()); err != nil {
-			log.Printf("voice: undo failed: %v", err)
-		}
-	case "Open":
-		s.openVoiceHistory()
+	from := dispatch.Focused()
+	if from == nil {
+		from = core.Widget(s)
+	}
+	if _, err := s.commands.Run(context.Background(), from, "edit.undo", action.EmptyArgs()); err != nil {
+		log.Printf("voice: undo failed: %v", err)
 	}
 }
 
-// voiceEntryButton is the rail's Voice entry button, or nil when the
-// entry is not there or is hidden — a hidden entry takes no input, and
-// the guard keeps a programmatic TriggerClick from acting on a
-// controller that is not there.
-func (s *MainPage) voiceEntryButton() *inputs.Button {
-	rail := s.railTabView()
-	if rail == nil || s.voiceEntryIdx < 0 {
+// voiceMicButton is the top bar's mic button, or nil when the mic is not
+// there or is hidden — a hidden mic takes no input, and the guard keeps a
+// programmatic TriggerClick from acting on a controller that is not there.
+func (s *MainPage) voiceMicButton() *inputs.Button {
+	if s.voiceMic == nil || !s.voiceMic.IsVisible() {
 		return nil
 	}
-	btn := rail.HeaderButton(s.voiceEntryIdx)
-	if btn == nil || !btn.IsVisible() {
-		return nil
-	}
-	return btn
+	return s.voiceMic
 }
 
 // toggleVoiceHistory closes the history popover when it is open and
 // opens it otherwise. Clicking outside closes it through the popover's
 // own dismiss path.
 func (s *MainPage) toggleVoiceHistory() {
-	if s.voiceEntryButton() == nil {
+	if s.voiceMicButton() == nil {
 		return
 	}
 	if s.voiceHistoryOpen && s.voiceHistory != nil {
@@ -292,12 +285,12 @@ func (s *MainPage) toggleVoiceHistory() {
 	s.openVoiceHistory()
 }
 
-// openVoiceHistory shows the history popover beside the entry: the
+// openVoiceHistory shows the history popover below the mic: the
 // empty-state popover while the project has no voice session, otherwise
 // the popover holding the session's chat panel. Opening an already-open
 // popover changes nothing — the close half belongs to the toggle.
 func (s *MainPage) openVoiceHistory() {
-	btn := s.voiceEntryButton()
+	btn := s.voiceMicButton()
 	if btn == nil {
 		return
 	}
@@ -324,8 +317,8 @@ func (s *MainPage) openVoiceHistory() {
 // ensureVoiceHistory builds the two history popovers once, one per
 // content — the empty-state caption and the session's chat panel, a
 // self-contained card — so the paper composes nothing by hand and
-// nothing swaps children at runtime. Both open beside the entry (the
-// rail's submenu placement) at the history's fixed size.
+// nothing swaps children at runtime. Both open below the mic at the
+// history's fixed size.
 func (s *MainPage) ensureVoiceHistory(anchor core.Widget) {
 	if s.voiceEmptyPopover != nil && s.voicePanelPopover != nil {
 		return
@@ -345,11 +338,11 @@ func (s *MainPage) ensureVoiceHistory(anchor core.Widget) {
 }
 
 // newVoiceHistoryPopover builds one history popover around content:
-// beside the anchor, pinned to the content's fixed size, its dismissal
+// below the anchor, pinned to the content's fixed size, its dismissal
 // clearing the open state.
 func (s *MainPage) newVoiceHistoryPopover(id string, anchor, content core.Widget) *inputs.Popover {
 	pop := inputs.NewPopover(id, anchor, content)
-	pop.Placement = inputs.PopoverEnd
+	pop.Placement = inputs.PopoverBelow
 	pop.Fixed = true
 	tk := theme.Active().Tokens
 	pop.SetFixedSize(tk.Space(voiceHistoryWidth), tk.Space(voiceHistoryHeight))
@@ -361,8 +354,8 @@ func (s *MainPage) newVoiceHistoryPopover(id string, anchor, content core.Widget
 // session: the panel opens the session when its id changed (or a previous
 // bind was refused — the panel's presence probe lands asynchronously, and
 // an unoffered harness keeps TicketID empty until the next open retries).
-// Runs on the UI goroutine, from the entry's click and while the popover
-// is open.
+// Runs on the UI goroutine, from the mic's click and while the popover is
+// open.
 func (s *MainPage) refreshVoiceHistory() {
 	if s.voiceHistoryPanel == nil {
 		return
