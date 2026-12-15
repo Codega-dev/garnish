@@ -163,6 +163,9 @@ type MainPage struct {
 	// gate owns the window. Update polls for external changes (SSO save,
 	// Settings sign-out) and reflips on drift.
 	gateSignedIn bool
+	// barIdentityProbe substitutes the signed-in user's name lookup in
+	// tests; nil resolves it against the omni server.
+	barIdentityProbe func() string
 }
 
 // NewMainPage builds the top-level Garnish widget: it seeds the base
@@ -623,6 +626,11 @@ func (s *MainPage) refreshAuthGate() {
 	}
 	if rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView); ok && rail != nil {
 		rail.SetVisible(has)
+	}
+	if has && flipped {
+		// Signed in just now: resolve the avatar's identity — the name the
+		// bar's avatar menu shows — off the UI thread.
+		go s.resolveBarIdentityAsync()
 	}
 	if flipped && s.presence != nil {
 		// Signed-in state decides presence (not signed in counts as

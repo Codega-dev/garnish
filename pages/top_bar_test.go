@@ -5,8 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"example.com/garnish/app/appsettings"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // TestTopBarProjectMenu pins the bar half of the project menu: the bar's
@@ -195,5 +199,164 @@ func TestTopBarWithTopBarShell(t *testing.T) {
 	walk(tb.Widget())
 	if rows != 3 {
 		t.Fatalf("shell project button received %d menu rows, want 3", rows)
+	}
+}
+
+// avatarButtonOf finds the bar's avatar button.
+func avatarButtonOf(t *testing.T, s *MainPage) *inputs.Button {
+	t.Helper()
+	btn, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
+	if !ok || btn == nil {
+		t.Fatal("top-bar avatar button not found")
+	}
+	return btn
+}
+
+// barOf finds the bar's container.
+func barOf(t *testing.T, s *MainPage) *inputs.Container {
+	t.Helper()
+	bar, ok := core.FindByID(s, topBarID).(*inputs.Container)
+	if !ok || bar == nil {
+		t.Fatal("top bar not found")
+	}
+	return bar
+}
+
+// TestTopBarChildOrder pins the bar's declared order: project button, search
+// field, search icon, gap, mic, caption, Undo, avatar. The gap is the sole
+// stretcher, sitting between the query side and the voice/account side.
+func TestTopBarChildOrder(t *testing.T) {
+	s := bareShell(t)
+	bar := barOf(t, s)
+	want := []string{
+		topBarProjectID, topBarInputID, topBarIconID, topBarGapID,
+		topBarMicID, topBarCaptionID, topBarUndoID, topBarAvatarID,
+	}
+	kids := bar.Children()
+	if len(kids) != len(want) {
+		t.Fatalf("bar has %d children, want %d", len(kids), len(want))
+	}
+	for i, w := range kids {
+		if w.ID() != want[i] {
+			t.Errorf("bar child %d = %q, want %q", i, w.ID(), want[i])
+		}
+	}
+}
+
+// TestTopBarCompact pins the bar's chrome: the fixed height, the wiring's
+// inset that keeps the children off the window edge, and content-sized
+// children with the single gap absorbing the slack. The search field's
+// constructor installs a form stretch; the wiring's reset returns it to
+// content size.
+func TestTopBarCompact(t *testing.T) {
+	s := bareShell(t)
+	bar := barOf(t, s)
+	in := core.FindByID(s, topBarInputID)
+	gap := core.FindByID(s, topBarGapID)
+	if in == nil || gap == nil {
+		t.Fatal("bar search field or gap not found")
+	}
+	// The constructor's form stretch waits for the wiring's reset.
+	if in.Base().Hints.StretchH != 1 {
+		t.Errorf("search field stretch before wiring = %d, want the constructor's 1", in.Base().Hints.StretchH)
+	}
+	s.wireTopBar()
+	if in.Base().Hints.StretchH != 0 {
+		t.Errorf("search field stretch after wiring = %d, want content-sized 0", in.Base().Hints.StretchH)
+	}
+	if gap.Base().Hints.StretchH != 1 {
+		t.Errorf("gap stretch = %d, want the sole stretcher's 1", gap.Base().Hints.StretchH)
+	}
+	hl, ok := bar.LayoutEngine().(*layout.HorizontalLayout)
+	if !ok || hl == nil {
+		t.Fatal("bar layout engine is not horizontal")
+	}
+	pad := theme.Active().Tokens
+	want := render.Box{
+		Left:   pad.Space(theme.InsetUnitLg),
+		Top:    pad.Space(theme.InsetUnitSm),
+		Right:  pad.Space(theme.InsetUnitLg),
+		Bottom: pad.Space(theme.InsetUnitSm),
+	}
+	if hl.InnerPadding != want {
+		t.Errorf("bar inset = %+v, want %+v", hl.InnerPadding, want)
+	}
+	if got := topBarHeight(); got != pad.Space(14) {
+		t.Errorf("bar height = %d, want Space(14) = %d", got, pad.Space(14))
+	}
+}
+
+// TestTopBarAvatarMenu pins the signed-in avatar: a resolved name raises the
+// account glyph with a menu holding a quiet identity row (the name with its
+// initials) and Sign out, and the sign-out row clears the stored credential
+// so the gate's poll brings the bar down.
+func TestTopBarAvatarMenu(t *testing.T) {
+	s := bareShell(t)
+	btn := avatarButtonOf(t, s)
+	if btn.IsVisible() {
+		t.Fatal("avatar visible before an identity resolved")
+	}
+	s.barIdentityProbe = func() string { return "Ada Lovelace" }
+	// The bare shell's rendezvous runs inline: no UI loop to wait on.
+	s.resolveBarIdentityAsync()
+	if !btn.IsVisible() {
+		t.Fatal("avatar did not rise with the resolved identity")
+	}
+	if len(btn.Menu) != 2 {
+		t.Fatalf("avatar menu has %d rows, want 2 (identity, Sign out)", len(btn.Menu))
+	}
+	who, out := btn.Menu[0], btn.Menu[1]
+	if who.Label != "Ada Lovelace" || who.Initials != "AL" || !who.Disabled {
+		t.Errorf("identity row = %+v, want the name with initials AL, quiet", who)
+	}
+	if out.Label != "Sign out" || out.OnClick == nil {
+		t.Errorf("sign-out row = %+v, want a live Sign out", out)
+	}
+	// Sign-out clears the stored credential; the gate's poll brings the bar
+	// down on the next flip.
+	seedTestSettings(t, appsettings.Settings{APIKey: "test-key"})
+	out.OnClick()
+	if appsettings.Load().HasDataToken() {
+		t.Fatal("sign-out from the bar left the credential stored")
+	}
+}
+
+// TestTopBarAvatarIdentityFailure pins the stand-down rule: a name that does
+// not resolve (unreachable server, no human user, empty name) leaves the
+// avatar hidden — the bar never offers a menu about no one — and a later
+// resolution raises it.
+func TestTopBarAvatarIdentityFailure(t *testing.T) {
+	s := bareShell(t)
+	btn := avatarButtonOf(t, s)
+	s.barIdentityProbe = func() string { return "" }
+	s.resolveBarIdentityAsync()
+	if btn.IsVisible() {
+		t.Fatal("avatar rose without a resolved identity")
+	}
+	if len(btn.Menu) != 0 {
+		t.Fatalf("avatar kept %d menu rows without an identity", len(btn.Menu))
+	}
+	s.barIdentityProbe = func() string { return "Ada Lovelace" }
+	s.resolveBarIdentityAsync()
+	if !btn.IsVisible() {
+		t.Fatal("avatar did not rise after the identity resolved")
+	}
+}
+
+// TestTopBarHiddenUntilSignedIn pins the gate's half on the bar: unsigned
+// in, the bar stands down with the rail and the sign-in control owns the
+// window; a stored credential raises the bar at the next refresh.
+func TestTopBarHiddenUntilSignedIn(t *testing.T) {
+	s := bareShell(t)
+	s.barIdentityProbe = func() string { return "" }
+	bar := barOf(t, s)
+	s.refreshAuthGate()
+	if bar.IsVisible() {
+		t.Fatal("bar visible while unsigned in")
+	}
+	seedTestSettings(t, appsettings.Settings{APIKey: "test-key"})
+	s.refreshAuthGate()
+	if !bar.IsVisible() {
+		t.Fatal("bar did not rise with the stored credential")
 	}
 }

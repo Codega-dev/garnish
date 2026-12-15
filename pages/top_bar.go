@@ -1,9 +1,18 @@
 package pages
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/discussion"
+	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/menus"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -79,4 +88,79 @@ func (s *MainPage) refreshTopBarProject(dir string) {
 	btn.SetText(windowTitleForDir(dir))
 	btn.SetStartIcon("")
 	btn.SetEndIcon("expand_more")
+}
+
+// applyBarIdentity renders the bar's avatar button for the signed-in user:
+// the account glyph with a menu holding the user's name (as a quiet initials
+// row) and the sign-out action. An empty name is no identity: the avatar
+// stands down rather than offer a menu about no one.
+func (s *MainPage) applyBarIdentity(name string) {
+	btn, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
+	if !ok || btn == nil {
+		return
+	}
+	if name == "" {
+		btn.Menu = nil
+		btn.SetVisible(false)
+		return
+	}
+	btn.Menu = []menus.MenuItem{
+		{Label: name, Initials: discussion.Initials(name), Disabled: true},
+		{Label: "Sign out", OnClick: s.signOutFromBar},
+	}
+	btn.SetTooltip("Signed in as " + name)
+	btn.SetVisible(true)
+}
+
+// resolveBarIdentityAsync resolves the signed-in user's name off the UI
+// thread and applies it: barIdentityProbe substitutes the lookup in tests,
+// and the result lands through the shell's UI rendezvous, so an unmounted
+// shell applies nothing and no controller ever waits on a dead UI loop.
+func (s *MainPage) resolveBarIdentityAsync() {
+	name := ""
+	if s.barIdentityProbe != nil {
+		name = s.barIdentityProbe()
+	} else {
+		cfg := appsettings.Load()
+		name = resolveBarName(cfg.ServerURL, cfg.DataToken())
+	}
+	s.runVoiceUI(func() { s.applyBarIdentity(name) })
+}
+
+// resolveBarName returns the signed-in user's display name: the first HUMAN
+// user the key can see (the same rule intake uses for attribution), whose
+// name may be empty — an empty name leaves the avatar unresolved. Bounded:
+// an unreachable server degrades to no avatar, never to a stalled shell.
+func resolveBarName(endpoint, token string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	raw, err := gql.New(endpoint, token).Execute(ctx, `{ users { id name kind } }`, nil)
+	if err != nil {
+		return ""
+	}
+	var resp struct {
+		Users []struct {
+			Name string `json:"name"`
+			Kind string `json:"kind"`
+		} `json:"users"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return ""
+	}
+	for _, u := range resp.Users {
+		if strings.EqualFold(u.Kind, "human") {
+			return u.Name
+		}
+	}
+	return ""
+}
+
+// signOutFromBar clears the stored credential — the Settings page's sign-out,
+// offered from the bar. The main page's per-frame poll picks the lost token
+// up and raises the sign-in gate; the bar and rail come down with it. No key
+// material is ever shown — the menu says who, the bar says nothing else.
+func (s *MainPage) signOutFromBar() {
+	cfg := appsettings.Load()
+	cfg.APIKey = ""
+	_ = appsettings.Save(cfg)
 }
