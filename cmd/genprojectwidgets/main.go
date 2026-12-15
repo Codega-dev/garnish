@@ -215,6 +215,11 @@ func scanDir(dir, importPath, sourceRel string, walkSub bool) ([]builderEntry, e
 		return nil, err
 	}
 	var out []builderEntry
+	// Build receiver type → the .glimmer.go file declaring it and the
+	// file's package name, so a variant constructor can point at the
+	// type's real Build source.
+	type buildInfo struct{ file, pkg string }
+	byType := map[string]buildInfo{}
 	for _, f := range files {
 		if f.IsDir() {
 			if !walkSub {
@@ -241,6 +246,7 @@ func scanDir(dir, importPath, sourceRel string, walkSub bool) ([]builderEntry, e
 		if typeName == "" {
 			continue
 		}
+		byType[typeName] = buildInfo{file: f.Name(), pkg: pkgName}
 		out = append(out, builderEntry{
 			Name:       typeName,
 			ImportPath: importPath,
@@ -270,7 +276,94 @@ func scanDir(dir, importPath, sourceRel string, walkSub bool) ([]builderEntry, e
 	for i := range kept {
 		kept[i].Dialog = dialogTypes[kept[i].Name]
 	}
+	// Variant constructors: a no-argument, non-method `func New<X>() *<Y>`
+	// with X != Y still builds a droppable Y (e.g.
+	// cards.NewEmptyOptionsForm() *OptionsForm). The entry is keyed X and
+	// carries Y's package, Y's .glimmer.go source path and Y's dialog
+	// flag. Only Y types with a Build() receiver in this directory count.
+	variants, err := findVariantConstructors(dir)
+	if err != nil {
+		return nil, err
+	}
+	have := map[string]bool{}
+	for _, e := range kept {
+		have[e.Name] = true
+	}
+	for _, v := range variants {
+		info, ok := byType[v.TypeName]
+		if !ok || have[v.Name] {
+			continue
+		}
+		have[v.Name] = true
+		kept = append(kept, builderEntry{
+			Name:       v.Name,
+			ImportPath: importPath,
+			PkgName:    info.pkg,
+			SourcePath: sourceRel + "/" + info.file,
+			Dialog:     dialogTypes[v.TypeName],
+		})
+	}
 	return kept, nil
+}
+
+// variantCtor is one no-argument variant constructor found by
+// findVariantConstructors: func New<Name>() *<TypeName>.
+type variantCtor struct {
+	Name     string // the constructor's suffix — the entry key
+	TypeName string // the result type the constructor builds
+}
+
+// findVariantConstructors scans dir's .go files (not _test.go, not the
+// .glimmer.go scaffolds) for no-argument, non-method `func New<X>() *<Y>`
+// declarations whose X differs from Y — constructors that build a type
+// other than their own namesake. Declarations taking parameters or
+// returning anything but a single pointer are excluded, as in
+// findNullaryConstructors.
+func findVariantConstructors(dir string) ([]variantCtor, error) {
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []variantCtor
+	fset := token.NewFileSet()
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".go") {
+			continue
+		}
+		if strings.HasSuffix(f.Name(), glimmerExt) || strings.HasSuffix(f.Name(), "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, filepath.Join(dir, f.Name()), nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Name(), err)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name == nil || !strings.HasPrefix(fn.Name.Name, "New") {
+				continue
+			}
+			if fn.Type.Params != nil && len(fn.Type.Params.List) > 0 {
+				continue
+			}
+			if fn.Type.Results == nil || len(fn.Type.Results.List) != 1 {
+				continue
+			}
+			star, ok := fn.Type.Results.List[0].Type.(*ast.StarExpr)
+			if !ok {
+				continue
+			}
+			id, ok := star.X.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			name := strings.TrimPrefix(fn.Name.Name, "New")
+			if name == id.Name {
+				continue // the plain New<Y>() *<Y> case, handled above
+			}
+			out = append(out, variantCtor{Name: name, TypeName: id.Name})
+		}
+	}
+	return out, nil
 }
 
 // findDialogRootedTypes scans dir's .go files for `type <Name> struct { ... }`
