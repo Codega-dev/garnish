@@ -156,6 +156,10 @@ type Designer struct {
 	// other project opens with exactly itself. See projectExplorerRoots.
 	homeRoot string
 
+	// saveAsPath, when non-empty, makes file.saveAs save to this path
+	// without opening the picker. Only tests set it.
+	saveAsPath string
+
 	activeDocChanged core.Publisher[ActiveDocEvent]
 	statusChanged    core.Publisher[string]
 	raiseRequested   core.Publisher[struct{}]
@@ -324,7 +328,7 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 			status("Nothing to save.")
 			return
 		}
-		if path := os.Getenv("GARNISH_SAVEAS"); path != "" {
+		if path := d.saveAsPath; path != "" {
 			d.SaveAs(path, status)
 			return
 		}
