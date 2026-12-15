@@ -393,3 +393,107 @@ typed `CallSetter`), `field X` (bare assignment), or tree-shape element rows.
 | Tree.RowOffset | `int` | field RowOffset | not a property | inputs | scroll position; transient UI state, reset on load |
 | Tree.ScrollX | `int` | field ScrollX | not a property | inputs | scroll position; transient UI state, reset on load |
 | Tree.ScrollY | `int` | field ScrollY | not a property | inputs | scroll position; transient UI state, reset on load |
+
+## Saved uses per remaining gap row
+
+The gap table above rows every schema field the catalog does not list. This section counts, for
+each row, how many `*.glimmer.go` files in garnish save-use that field: assign it (`recv.Field =`,
+`recv.Field +=` and the like) or call its setter (`recv.SetField(...)`) on a variable bound to that
+widget's glimmer type. Binding is by constructor call (`inputs.NewTree(…)`), type assertion
+(`.(*inputs.Tree)`), single-line `var` or composite literal, so a write through a receiver bound to
+a different type does not count: `ComboBox.Selected` is not `Checkbox.Selected`, and
+`modelled_shapes.glimmer.go:22`'s `table.SetColumns` (a `Table`) is not `Tree.Columns`. Produced by
+`TestGapFieldSavedUses` in the same file:
+
+    go test ./app/widgetschema -run TestGapFieldSavedUses -v
+
+It scanned **169** `*.glimmer.go` files; **7** of the 150 rows have a saved use:
+
+| Row | Kind | Files | Where |
+|---|---|---|---|
+| Button.Menu | dedicated path | 1 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:35` — `btn.Menu = []menus.MenuItem{…}` |
+| ButtonGroup.SwitchOn | alias | 2 | `pages/variants_mock.glimmer.go:110,144` and `cards/review_panel.glimmer.go:37` — `SetSwitchOn(true)` |
+| Checkbox.Selected | not a property | 1 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:45` — `check.Selected = map[int]bool{0: true}` |
+| Dialog.Content | dedicated path | 2 | `pages/tickets.glimmer.go:123` and `pages/groups.glimmer.go:271,487` — `SetContent(…)` |
+| Tree.Columns | dedicated path | 35 | `SetColumns` on Tree-bound receivers in 35 files |
+| Tree.Mutator | not a property | 2 | `pages/tickets.glimmer.go:273` and `pages/groups.glimmer.go:166` — `.Mutator = …Mutator{}` |
+| Tree.Root | not a property | 1 | `pages/groups.glimmer.go:390` — `list.SetRoot(root)` |
+
+The other **143** rows are written in no `*.glimmer.go` file: alias 9, style 35, base 1,
+dedicated path 39, not a property 59.
+
+## Schema types with no catalog widget
+
+`TestSchemaFieldsAreCatalogFields` logs **10** schema types with no catalog widget (summary
+above). Their fields are not in the gap table — there is no catalog widget to compare against — so
+in the end state each either gains a catalog entry (and its fields join the gap) or leaves the
+schema. `TestGapFieldSavedUses` logs each type's schema fields with their Go types and counts the
+`*.glimmer.go` files that construct it (a `New<Type>` call, a composite literal or a `var` of it).
+**None is constructed in any `*.glimmer.go` file** (0 of 10):
+
+| Type | Schema fields (Go types) | Files constructing it |
+|---|---|---|
+| `*charts.TimeSpanPicker` | Variant `theme.ButtonVariant`, Vertical bool, Gap int, Fill `theme.ColorValue`, TextColor `theme.ColorValue`, Elevation `theme.DimValue`, MemberVariant string, Designer `inputs.DesignerHooks`, MultiToggle bool, AllowNone bool, Look `inputs.ButtonGroupLook`, CollapseToMenu bool, PinnedCount int, Span `time.Duration` | 0 |
+| `*inputs.AccordionGroup` | Sections `[]*inputs.Accordion`, Exclusive bool, Spacing int | 0 |
+| `*inputs.BadgeLayer` | Anchor `inputs.BadgeAnchor`, Overlap int, OutlineMult float64, HitMult float64 | 0 |
+| `*inputs.ColorPickerDialog` | ShowAlpha bool, AllowLink bool | 0 |
+| `*inputs.DragHandle` | Index int, RowHeight int, IconName string, IconSize int | 0 |
+| `*inputs.Popover` | Placement `inputs.PopoverPlacement`, MatchAnchorWidth bool, PreferAbove bool, MinWidth int, Fixed bool | 0 |
+| `*inputs.SegmentedRow` | Fill `theme.ColorValue`, BorderColor `theme.ColorValue`, DividerColor `theme.ColorValue`, Dashed bool, Borderless bool, HeightMult float64, PadMult float64 | 0 |
+| `*inputs.Stage` | Zoom `inputs.ZoomMode`, MarkStrokeMult float64, MarkRadiusMult float64, MarginMult float64, LabelPadMult float64, LabelOpacity float64, Content `core.Widget` | 0 |
+| `*inputs.SwatchPicker` | Palettes `[]theme.Palette`, SelectedRef string, ShowNames bool | 0 |
+| `*uml.EditableLabel` | Variant `theme.TextInputVariant`, Size `theme.TextInputSize`, Text string | 0 |
+
+A zero does not mean the type is unused: several are built by hand-written garnish code outside the
+saved page files — `inputs.NewPopover` (e.g. `cards/inspector.go:917`, `widgets/canvas_hooks.go:1470`),
+`inputs.NewColorPickerDialog` (`cards/colorpair.go:241`), `inputs.NewStage` (`pages/bugs_shot.go:671`),
+`uml.NewEditableLabel` and `inputs.NewDragHandle` (`cards/domain_nodes.go:341,353`) — which the
+census, counting only `*.glimmer.go` files, does not see.
+
+## glimmer's save-access backlog, beside the parity backlog
+
+Two shrink-only backlogs track catalog fields garnish has not resolved. glimmer's
+`catalogSaveAccessBacklog` (`../glimmer/catalog_saveaccess_backlog_test.go`) lists the catalog
+fields that fail the `catalog-save-access` rule — no exported `Set<Name>` method and no exported
+`<Name>` field whose Go type `Default` is assignable to. garnish's `catalogParityBacklog`
+(`app/widgetschema/catalog_parity_test.go`) lists the catalog fields with no same-named schema
+field. The save-access rule is checked against every registered catalog field, so a key absent from
+the save-access backlog has save access. Setting the two backlogs side by side: **21** keys are in
+both, **10** only in the parity backlog, **1** (`Chart.Shape`) only in the save-access backlog. The
+21 in both have no schema field and fail save access; the 10 parity-only have no schema field but
+pass save access; `Chart.Shape` is the exception, below.
+
+| Key | Parity | Save-access | Why |
+|---|---|---|---|
+| ButtonGroup.Checked | ✓ | ✓ | no schema field; save access fails |
+| Chart.BandMinMult | ✓ | ✓ | no schema field; save access fails |
+| Chart.Branches | ✓ | ✓ | no schema field; save access fails |
+| Chart.DwellStat | ✓ | ✓ | no schema field; save access fails |
+| Chart.InsideLabelOver | ✓ | ✓ | no schema field; save access fails |
+| Chart.NodeGapMult | ✓ | ✓ | no schema field; save access fails |
+| Chart.NodeWidthFrac | ✓ | ✓ | no schema field; save access fails |
+| Chart.NodeWidthMult | ✓ | ✓ | no schema field; save access fails |
+| Chart.ShowColumnLines | ✓ | ✓ | no schema field; save access fails |
+| Chart.ShowDwell | ✓ | ✓ | no schema field; save access fails |
+| Chart.SquareNodes | ✓ | ✓ | no schema field; save access fails |
+| Chart.Variant | ✓ | ✓ | no schema field; save access fails |
+| Chip.Label | ✓ | ✓ | no schema field; save access fails |
+| Diagram.EdgeLabelsOnHover | ✓ | ✓ | no schema field; save access fails |
+| Diagram.GridSpacing | ✓ | ✓ | no schema field; save access fails |
+| DigitalClock.StepMinutes | ✓ | ✓ | no schema field; save access fails |
+| FontPicker.FreeSolo | ✓ | ✓ | no schema field; save access fails |
+| IconDropdown.Selected | ✓ | ✓ | no schema field; save access fails |
+| RuleEditor.Density | ✓ | ✓ | no schema field; save access fails |
+| Slider.ValueLabel | ✓ | ✓ | no schema field; save access fails |
+| TabView.NonLinear | ✓ | ✓ | no schema field; save access fails |
+| Card.Selectable | ✓ | — | no schema field; save access passes |
+| CommandPalette.Filter | ✓ | — | no schema field; save access passes |
+| Discussion.Target | ✓ | — | no schema field; save access passes |
+| Editor.Author | ✓ | — | no schema field; save access passes |
+| Editor.FlavorKind | ✓ | — | no schema field; save access passes |
+| Editor.Source | ✓ | — | no schema field; save access passes |
+| FAB.Label | ✓ | — | no schema field; save access passes |
+| FontPicker.Label | ✓ | — | no schema field; save access passes |
+| FontPicker.Placeholder | ✓ | — | no schema field; save access passes |
+| NotificationList.Layout | ✓ | — | no schema field; save access passes |
+| Chart.Shape | — | ✓ | name matches the base `Shape` property (`render.ShapeRole`, `../glimmer/core/widget.go:298`), so the name-only parity gate sees no gap; the Chart catalog types it `charts.FlowShape` (`../glimmer/charts/catalog_register.go:230`, `../glimmer/charts/layer.go:515`), for which `*charts.Chart` has no save access |

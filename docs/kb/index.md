@@ -81,7 +81,8 @@ Read the project README first for what garnish is; then:
   property with its glimmer package; the fate of every `skipConfigFields` and
   `curatedFields` entry; tree-shape element structs against glimmer child
   kinds; every place a field name is persisted as data and whether a rename
-  needs a migration.
+  needs a migration; and the saved uses, schema-only types and glimmer's
+  save-access backlog the next stage needs.
 
 ## Pages
 
