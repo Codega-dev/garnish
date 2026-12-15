@@ -23,10 +23,12 @@ func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 		"NewSettings()":       func(recvID string) core.Widget { return NewSettings() },
 		"NewTableBrowser()":   func(recvID string) core.Widget { return NewTableBrowser() },
 		"NewThemePage()":      func(recvID string) core.Widget { return NewThemePage() },
-		"NewTickets()":        func(recvID string) core.Widget { return NewTickets() },
-		"NewTraining()":       func(recvID string) core.Widget { return NewTraining() },
-		"NewUml()":            func(recvID string) core.Widget { return NewUml() },
-		"NewWiki()":           func(recvID string) core.Widget { return NewWiki() },
-		"NewWorkflow()":       func(recvID string) core.Widget { return NewWorkflow() },
+		"NewTicketColumn(\"board-ticket-column\")": func(recvID string) core.Widget { return NewTicketColumn("board-ticket-column") },
+		"NewTicketColumn(\"ticket-column\")":       func(recvID string) core.Widget { return NewTicketColumn("ticket-column") },
+		"NewTickets()":                             func(recvID string) core.Widget { return NewTickets() },
+		"NewTraining()":                            func(recvID string) core.Widget { return NewTraining() },
+		"NewUml()":                                 func(recvID string) core.Widget { return NewUml() },
+		"NewWiki()":                                func(recvID string) core.Widget { return NewWiki() },
+		"NewWorkflow()":                            func(recvID string) core.Widget { return NewWorkflow() },
 	}
 }

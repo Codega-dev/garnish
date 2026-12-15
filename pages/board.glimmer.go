@@ -22,4 +22,8 @@ func (board *Board) Build() {
 	Board1.SetLaneLimit(20)
 	Board1.SetStretch(1, 1)
 	board.AddChild(Board1)
+
+	// Wires
+	Board1.SubscribeCardClicked(func(v string) { board.openTicket(v) })
+	Board1.SubscribeCardActivated(func(v string) { board.openTicket(v) })
 }
