@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/session"
+	"example.com/garnish/app/supervise"
 )
 
 // seedStartupProject creates a minimal project dir with a garnish.json
@@ -111,5 +112,14 @@ func TestResolveStartupProject_Unknown(t *testing.T) {
 	saved := session.State{Project: dir}
 	if _, err := ResolveStartupProject("nope", saved); err == nil {
 		t.Fatal("unknown name should fail")
+	}
+}
+
+// TestParseStartupProject_IgnoresBuildReport confirms the supervisor's
+// build report argument never reads as the startup project.
+func TestParseStartupProject_IgnoresBuildReport(t *testing.T) {
+	args := []string{supervise.ReportFlag + "{\"from\":\"graft\"}", "myproj"}
+	if got := ParseStartupProject(args); got != "myproj" {
+		t.Errorf("got %q want %q", got, "myproj")
 	}
 }

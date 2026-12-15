@@ -39,6 +39,7 @@ import (
 
 	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/review"
+	"example.com/omni/platform"
 )
 
 // Dir is where generated shadows live, relative to the garnish checkout root.
@@ -390,7 +391,7 @@ func goBuildDir(root, pattern string) error {
 // fixture has its own module. When the child directory holds the modfile
 // (the real checkout under the gate) the flags pass through untouched.
 func childGoEnv(dir string) []string {
-	env := os.Environ()
+	env := platform.Environ()
 	goflagsIdx := -1
 	var flags string
 	for i, kv := range env {

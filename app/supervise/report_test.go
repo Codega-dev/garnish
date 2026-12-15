@@ -2,6 +2,8 @@ package supervise
 
 import (
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,10 +16,7 @@ func TestBuildReport_RoundTrip(t *testing.T) {
 	if enc == "" {
 		t.Fatal("report should encode")
 	}
-	got, ok := func() (BuildReport, bool) {
-		t.Setenv(ReportEnv, enc)
-		return DecodeReport()
-	}()
+	got, ok := ReportFromArgs([]string{ReportFlag + enc})
 	if !ok {
 		t.Fatal("report should decode")
 	}
@@ -30,8 +29,7 @@ func TestBuildReport_QuietCheckout(t *testing.T) {
 	if enc := (BuildReport{From: "checkout"}).Encode(); enc != "" {
 		t.Errorf("plain checkout should encode empty, got %q", enc)
 	}
-	t.Setenv(ReportEnv, "not-json{{{")
-	if _, ok := DecodeReport(); ok {
+	if _, ok := ReportFromArgs([]string{ReportFlag + "not-json{{{"}); ok {
 		t.Error("malformed report should not decode")
 	}
 }
@@ -108,14 +106,15 @@ func TestShouldRunSelf_PlainCheckoutPlansStayInProcess(t *testing.T) {
 	}
 }
 
-// DecodeReport prefers the in-process report over the environment: the
-// variable is set when supervision decides to run in-process, the env var
-// only ever arrives from a parent.
+// DecodeReport prefers the in-process report over the argument: the
+// variable is set when supervision decides to run in-process, the
+// argument only ever arrives from a parent.
 func TestDecodeReport_PrefersInProcess(t *testing.T) {
 	old := currentReport
-	t.Cleanup(func() { currentReport = old })
+	oldArgs := os.Args
+	t.Cleanup(func() { currentReport = old; os.Args = oldArgs })
 	currentReport = &BuildReport{From: "checkout", Notices: []string{"in-process note"}}
-	t.Setenv(ReportEnv, BuildReport{From: "graft", Fixes: 9}.Encode())
+	os.Args = []string{"garnish", ReportFlag + BuildReport{From: "graft", Fixes: 9}.Encode()}
 	got, ok := DecodeReport()
 	if !ok {
 		t.Fatal("report should decode")
@@ -126,7 +125,38 @@ func TestDecodeReport_PrefersInProcess(t *testing.T) {
 	currentReport = nil
 	got, ok = DecodeReport()
 	if !ok || got.From != "graft" || got.Fixes != 9 {
-		t.Errorf("env report should decode when no in-process one is set, got %+v", got)
+		t.Errorf("argument report should decode when no in-process one is set, got %+v", got)
+	}
+}
+
+func TestReportFromArgs_Absent(t *testing.T) {
+	enc := BuildReport{From: "graft", Fixes: 1, Notices: []string{"n"}}.Encode()
+	if enc == "" {
+		t.Fatal("report should encode")
+	}
+	for _, args := range [][]string{nil, {"--perf", "proj"}, {"--", ReportFlag + enc}} {
+		if _, ok := ReportFromArgs(args); ok {
+			t.Errorf("ReportFromArgs(%q) = true, want false", args)
+		}
+	}
+	if _, ok := ReportFromArgs([]string{ReportFlag}); ok {
+		t.Error("empty report value should not decode")
+	}
+}
+
+func TestGuiArgs(t *testing.T) {
+	enc := BuildReport{From: "graft", Fixes: 1, Notices: []string{"n"}}.Encode()
+	in := []string{"--project", "p"}
+	got := guiArgs(in, enc)
+	want := []string{ReportFlag + enc, "--project", "p"}
+	if !slices.Equal(got, want) {
+		t.Errorf("guiArgs = %q, want %q", got, want)
+	}
+	if !slices.Equal(in, []string{"--project", "p"}) {
+		t.Errorf("guiArgs modified the caller's slice: %q", in)
+	}
+	if got := guiArgs([]string{"x"}, ""); !slices.Equal(got, []string{"x"}) {
+		t.Errorf("guiArgs with no report = %q, want [x]", got)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,6 +88,33 @@ func TestShouldRun_NeverInsideTheSupervisedChild(t *testing.T) {
 	}
 	if !shouldRun(nil) {
 		t.Skip("no Go toolchain on PATH, so supervision is correctly declined here")
+	}
+}
+
+// The child's environment is exactly the inherited one — nothing else. The
+// supervisor marker never travels through it: it is the fixset.SupervisorFlag
+// argument runGUI appends to the child's command line. Neither does the
+// build report: it arrives only as the ReportFlag argument, and only when
+// there is one.
+func TestChildEnv(t *testing.T) {
+	t.Setenv("GARNISH_TEST_CHILDENV_SENTINEL", "present")
+	env := childEnv()
+	if !slices.Contains(env, "GARNISH_TEST_CHILDENV_SENTINEL=present") {
+		t.Error("childEnv lost the inherited environment")
+	}
+	for _, e := range env {
+		if strings.Contains(e, ReportFlag) {
+			t.Errorf("the build report leaked into the child's environment: %q", e)
+		}
+		if strings.HasPrefix(e, fixset.SupervisorFlag) {
+			t.Errorf("the supervisor marker leaked into the child's environment: %q", e)
+		}
+	}
+	if got := guiArgs(nil, "x"); len(got) != 1 || got[0] != ReportFlag+"x" {
+		t.Errorf("guiArgs(nil, \"x\") = %v, want [%q]", got, ReportFlag+"x")
+	}
+	if got := guiArgs(nil, ""); len(got) != 0 {
+		t.Errorf("guiArgs(nil, \"\") = %v, want no element", got)
 	}
 }
 

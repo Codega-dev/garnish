@@ -215,7 +215,10 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		return a
 	}
 
-	t.Setenv(supervise.ReportEnv, supervise.BuildReport{From: "graft", Fixes: 2, Notices: []string{"1 fix skipped (no commit recorded)."}}.Encode())
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+
+	os.Args = []string{"garnish", supervise.ReportFlag + supervise.BuildReport{From: "graft", Fixes: 2, Notices: []string{"1 fix skipped (no commit recorded)."}}.Encode()}
 	s := newTestShell(t)
 	a := alertOf(s)
 	if !a.Open {
@@ -225,7 +228,7 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		t.Errorf("alert body = %q", a.BodyText())
 	}
 
-	t.Setenv(supervise.ReportEnv, supervise.BuildReport{From: "checkout", Downgrade: "pages/tickets.go:1:1: boom"}.Encode())
+	os.Args = []string{"garnish", supervise.ReportFlag + supervise.BuildReport{From: "checkout", Downgrade: "pages/tickets.go:1:1: boom"}.Encode()}
 	s = newTestShell(t)
 	a = alertOf(s)
 	if !a.Open {
@@ -238,7 +241,7 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		t.Errorf("downgrade alert leaks the build error: %q", a.BodyText())
 	}
 
-	t.Setenv(supervise.ReportEnv, "")
+	os.Args = []string{"garnish"}
 	s = newTestShell(t)
 	if a := alertOf(s); a.Open {
 		t.Error("plain launch should leave the alert closed")
@@ -367,10 +370,10 @@ func TestMainPage_CtrlS_SavesWithCanvasEditorFocused(t *testing.T) {
 // node's props, save, export Go, and validate the output parses.
 func TestMainPage_DragDropExportFlow(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("GARNISH_SAVEAS", filepath.Join(dir, "doc.garnish"))
 	t.Setenv("GARNISH_EXPORT", filepath.Join(dir, "exported.go"))
 
 	s := newTestShell(t)
+	designerOf(t, s).saveAsPath = filepath.Join(dir, "doc.garnish")
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
@@ -424,10 +427,10 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.glimmer.go")
-	t.Setenv("GARNISH_SAVEAS", path)
 	t.Setenv("GARNISH_OPEN", path)
 
 	s := newTestShell(t)
+	designerOf(t, s).saveAsPath = path
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
@@ -489,10 +492,10 @@ func (page *Page) Build() {
 		t.Fatalf("seed: %v", err)
 	}
 	t.Setenv("GARNISH_OPEN", path)
-	t.Setenv("GARNISH_SAVEAS", path)
 
 	s := newTestShell(t)
 	d := designerOf(t, s)
+	d.saveAsPath = path
 	d.ActiveCanvas().Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
 	mustRunAction(t, s, "file.open")
 	if !d.ActiveCanvas().OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Label"}) {
@@ -571,7 +574,7 @@ func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
 	tmp := filepath.Join(t.TempDir(), "doc.glimmer.go")
-	t.Setenv("GARNISH_SAVEAS", tmp)
+	designerOf(t, s).saveAsPath = tmp
 	t.Setenv("GARNISH_OPEN", tmp)
 
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {

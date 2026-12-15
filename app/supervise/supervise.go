@@ -35,6 +35,7 @@ import (
 	"example.com/garnish/app/fixgraft"
 	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/fixshadow"
+	"example.com/omni/platform"
 )
 
 // CheckEnv makes garnish sync and build the queue, report, and exit without
@@ -493,22 +494,40 @@ func goBuild(root, bin string, shadowed bool, overlay string) error {
 	return nil
 }
 
+// guiArgs prepends the build report argument (ReportFlag+report) to the
+// user's argv for the child GUI. An empty report returns args unchanged;
+// otherwise the result is a new slice and args is never modified.
+func guiArgs(args []string, report string) []string {
+	if report == "" {
+		return args
+	}
+	out := make([]string, 0, len(args)+1)
+	out = append(out, ReportFlag+report)
+	return append(out, args...)
+}
+
+// childEnv is the supervised GUI child's environment: everything inherited
+// from the parent, via platform.Environ, and nothing else. The marker saying
+// something is listening for RelaunchExitCode is NOT in it — it travels as
+// the fixset.SupervisorFlag argument runGUI appends to the child's command
+// line, an argument rather than an environment variable; neither is the
+// build report, which guiArgs carries as a ReportFlag argument.
+func childEnv() []string {
+	return platform.Environ()
+}
+
 func runGUI(bin string, args []string, report string) (int, error) {
-	// Tell the GUI something is listening for RelaunchExitCode by passing
-	// fixset.SupervisorFlag after the forwarded args. A build launched any
-	// other way must not offer the actions that raise it — see
+	// Tell the GUI what it was built from, as one ReportFlag argument, so
+	// launch-time problems surface in the main-page alert instead of living
+	// only in the terminal. Empty carries nothing — a plain checkout build
+	// stays silent. SupervisorFlag rides after the forwarded args the same
+	// way: the marker that says something is listening for
+	// RelaunchExitCode is an argument, never an environment entry — see
 	// fixset.Supervised.
-	childArgs := append(append([]string(nil), args...), fixset.SupervisorFlag)
+	childArgs := append(append([]string(nil), guiArgs(args, report)...), fixset.SupervisorFlag)
 	cmd := exec.Command(bin, childArgs...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	env := os.Environ()
-	// Tell it what it was built from, so launch-time problems surface in the
-	// main-page alert instead of living only in the terminal. Empty carries
-	// nothing — a plain checkout build stays silent.
-	if report != "" {
-		env = append(env, ReportEnv+"="+report)
-	}
-	cmd.Env = env
+	cmd.Env = childEnv()
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
