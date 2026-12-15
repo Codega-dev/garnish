@@ -52,7 +52,7 @@ func queryURLForOrigin(origin string) string {
 // browserPrefs is the subset of Settings persisted in the browser build,
 // stored as one JSON value under the garnish_prefs localStorage key.
 type browserPrefs struct {
-	ExpertAskFirst  bool `json:"expertAskFirst,omitempty"`
+	ExpertAskFirst    bool `json:"expertAskFirst,omitempty"`
 	SearchHideSources bool `json:"searchHideSources,omitempty"`
 }
 
@@ -64,7 +64,7 @@ func encodeBrowserPrefs(s Settings) string {
 		return ""
 	}
 	data, err := json.Marshal(browserPrefs{
-		ExpertAskFirst:  s.ExpertAskFirst,
+		ExpertAskFirst:    s.ExpertAskFirst,
 		SearchHideSources: s.SearchHideSources,
 	})
 	if err != nil {
@@ -123,6 +123,9 @@ func loadFrom(st kvStore, origin string) Settings {
 			s.ExpertAskFirst = stored.ExpertAskFirst
 			s.SearchHideSources = stored.SearchHideSources
 			s.ViewDirs = stored.ViewDirs
+			if stored.ClaimletURL != "" {
+				s.ClaimletURL = stored.ClaimletURL
+			}
 		}
 	}
 	return s
