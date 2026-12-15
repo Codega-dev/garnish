@@ -1,10 +1,10 @@
 package pages
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ricochet2200/ariadne/layered"
@@ -12,13 +12,16 @@ import (
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // Group filter for the UML page: a chip row toggles table groups derived per
-// import (fragments + FK anchors, see uml_groups.go). Filtering hides cards
-// through the graph's Hidden flag — positions, widget state, and edge routes
-// are preserved, so toggling is O(1) plus a repaint and edges into hidden
-// tables render as ghost stubs (see glimmer/graphs/ghost.go).
+// import (one per fragment plus "other", see uml_groups.go). The document
+// persists what is SHOWN — shown groups plus individually shown tables —
+// so the page starts closed and grows by deliberate steps. Filtering hides
+// cards through the graph's Hidden flag — positions, widget state, and edge
+// routes are preserved, so toggling is O(1) plus a repaint and edges into
+// hidden tables render as ghost stubs (see glimmer/graphs/ghost.go).
 
 // buildGroupRow caches the chip row Build declares beneath the toolbar. The
 // row itself is designer-owned — uml.glimmer.go declares it hidden until the
@@ -26,6 +29,7 @@ import (
 // method only remembers the lookup for rebuildGroupChips.
 func (u *Uml) buildGroupRow() {
 	u.groupRow, _ = core.FindByID(u, "uml-groups").(*inputs.Container)
+	u.ensureEmptyLabel()
 }
 
 // rebuildGroupChips stamps one chip per group through the declared row's
@@ -60,12 +64,12 @@ func (u *Uml) rebuildGroupChips() {
 		next++
 		chip := inputs.NewChip("uml-group-"+g.id, chipLabel(g))
 		chip.Clickable = true
-		if u.hiddenGroups[g.id] {
-			chip.ChipVariant = inputs.ChipOutlined
-		} else {
+		if u.shownGroups[g.id] {
 			chip.ChipVariant = inputs.ChipFilled
+		} else {
+			chip.ChipVariant = inputs.ChipOutlined
 		}
-		chip.SubscribeClicked(func() { u.setGroupHidden(g.id, !u.hiddenGroups[g.id]) })
+		chip.SubscribeClicked(func() { u.setGroupShown(g.id, !u.shownGroups[g.id]) })
 		return chip, nil
 	})
 	row.SetVisible(true)
@@ -91,12 +95,12 @@ func (u *Uml) rebuildGroupPanel() {
 	sel := map[int]bool{}
 	for i, g := range u.groups {
 		opts = append(opts, chipLabel(g))
-		if !u.hiddenGroups[g.id] {
+		if u.shownGroups[g.id] {
 			sel[i] = true
 		}
 	}
 	card.SetGroups(opts, sel)
-	card.OnSelection = u.setGroupsHiddenFromPanel
+	card.OnSelection = u.setShownFromPanel
 	d.SetPanel(card)
 }
 
@@ -106,40 +110,52 @@ func chipLabel(g tableGroup) string {
 	return g.label + " (" + strconv.Itoa(len(g.members)) + ")"
 }
 
-// setGroupHidden flips one group's filter, persists it to the document,
-// and applies it. Invoked from chip clicks and ghost-pill reveals.
-func (u *Uml) setGroupHidden(id string, hidden bool) {
-	next := make(map[string]bool, len(u.hiddenGroups)+1)
-	for k, v := range u.hiddenGroups {
-		next[k] = v
-	}
-	if hidden {
-		next[id] = true
-	} else {
-		delete(next, id)
-	}
-	if next[id] == u.hiddenGroups[id] && len(next) == len(u.hiddenGroups) {
+// setGroupShown flips one group's shown state, persists it to the
+// document, and applies it. Invoked from chip clicks.
+func (u *Uml) setGroupShown(id string, shown bool) {
+	if u.shownGroups[id] == shown {
 		return
 	}
-	u.applyHiddenMap(next, true)
+	if u.shownGroups == nil {
+		u.shownGroups = map[string]bool{}
+	}
+	if shown {
+		u.shownGroups[id] = true
+	} else {
+		delete(u.shownGroups, id)
+	}
+	u.applyShownSets(true)
 }
 
-// setGroupsHiddenFromPanel applies the checkbox panel's selection: selected
-// indices stay visible, everything else hides. One apply + one save for the
+// setGroupHidden is the pre-shown-sets spelling of a group toggle, kept
+// for callers written against the hidden-set model.
+func (u *Uml) setGroupHidden(id string, hidden bool) {
+	u.setGroupShown(id, !hidden)
+}
+
+// setShownFromPanel applies the checkbox panel's selection: selected
+// indices are shown, everything else is not. One apply + one save for the
 // whole gesture. The panel itself is not rebuilt — it already reflects the
-// click that got us here.
-func (u *Uml) setGroupsHiddenFromPanel(selected []int) {
+// click that got us here. Individually shown tables are untouched.
+func (u *Uml) setShownFromPanel(selected []int) {
 	sel := make(map[int]bool, len(selected))
 	for _, i := range selected {
 		sel[i] = true
 	}
 	next := map[string]bool{}
 	for i, g := range u.groups {
-		if !sel[i] {
+		if sel[i] {
 			next[g.id] = true
 		}
 	}
-	u.applyHiddenMap(next, false)
+	u.shownGroups = next
+	u.applyShownSets(false)
+}
+
+// setGroupsHiddenFromPanel is the pre-shown-sets spelling of the panel
+// selection handler, kept for callers written against the hidden-set model.
+func (u *Uml) setGroupsHiddenFromPanel(selected []int) {
+	u.setShownFromPanel(selected)
 }
 
 // filterArrangeDebounce is how long the page waits after the last filter
@@ -158,12 +174,12 @@ var filterArrangeDebounce = 500 * time.Millisecond
 // window loses view state, never schema. Same test-shortening var pattern.
 var filterSaveDebounce = time.Second
 
-// applyHiddenMap is the one funnel for every filter change: persist to the
-// document, refresh the chip row (and the panel unless it drove the change),
-// apply, and re-arm the debounced reflow and save.
-func (u *Uml) applyHiddenMap(hidden map[string]bool, rebuildPanel bool) {
-	u.hiddenGroups = hidden
-	u.syncDocHiddenGroups()
+// applyShownSets is the one funnel for every filter change: persist to
+// the document, refresh the chip row (and the panel unless it drove the
+// change), apply, and re-arm the debounced reflow and save. Callers
+// mutate u.shownGroups/u.shownTables first, then funnel.
+func (u *Uml) applyShownSets(rebuildPanel bool) {
+	u.syncDocShownSets()
 	u.rebuildGroupChips()
 	if rebuildPanel {
 		u.rebuildGroupPanel()
@@ -234,7 +250,8 @@ func (u *Uml) arrangeVisible() {
 		}
 	}
 	if visible == 0 {
-		u.setDSLStatus("All groups filtered out — nothing to arrange.")
+		u.setDSLStatus(emptyStateText)
+		u.refreshEmptyState()
 		return
 	}
 	// Quiet: arranging moves every visible node, and each move would
@@ -270,7 +287,7 @@ func (u *Uml) arrangeVisible() {
 func (u *Uml) visibleClusters() [][]string {
 	var out [][]string
 	for _, grp := range u.groups {
-		if u.hiddenGroups[grp.id] {
+		if !u.shownGroups[grp.id] {
 			continue
 		}
 		var members []string
@@ -285,42 +302,47 @@ func (u *Uml) visibleClusters() [][]string {
 	return out
 }
 
-// revealGroups unhides every hidden group containing nodeID — the ghost
-// pill's promise that the filtered-out table is one click away. Reports
-// through the status line so a reveal with no visible change (all groups
-// already shown) still answers the click.
-func (u *Uml) revealGroups(nodeID string) {
-	var shown []string
-	for _, g := range u.groups {
-		if g.members[nodeID] && u.hiddenGroups[g.id] {
-			delete(u.hiddenGroups, g.id)
-			shown = append(shown, g.label)
-		}
+// showTable adds one table to the individually shown set — the ghost
+// pill's click. It never shows the table's groups: exactly that table
+// appears, whatever else stays filtered out.
+func (u *Uml) showTable(nodeID string) {
+	if u.shownTables == nil {
+		u.shownTables = map[string]bool{}
 	}
-	if len(shown) == 0 {
-		return
+	if !u.shownTables[nodeID] {
+		u.shownTables[nodeID] = true
+		u.applyShownSets(true)
 	}
-	u.applyHiddenMap(u.hiddenGroups, true)
-	u.setDSLStatus("Revealed " + strings.Join(shown, ", ") + ".")
+	u.setDSLStatus("Added " + u.nodeDisplayName(nodeID) + ".")
 }
 
-// syncDocHiddenGroups writes the hidden set back to the document as a sorted
-// slice, so the project file stays deterministic across saves.
-func (u *Uml) syncDocHiddenGroups() {
+// syncDocShownSets writes the shown sets back to the document as sorted
+// slices, so the project file stays deterministic across saves.
+// ShownGroups is always non-nil here — the funnel only runs once the
+// filter is set — while ShownTables stays nil when nothing is shown
+// individually. It never writes HiddenGroups: that field is legacy
+// input, converted on import and cleared there.
+func (u *Uml) syncDocShownSets() {
 	if u.doc == nil {
 		return
 	}
-	var out []string
-	for id := range u.hiddenGroups {
-		out = append(out, id)
+	groups := []string{}
+	for id := range u.shownGroups {
+		groups = append(groups, id)
 	}
-	sort.Strings(out)
-	u.doc.HiddenGroups = out
+	sort.Strings(groups)
+	u.doc.ShownGroups = groups
+	var tables []string
+	for id := range u.shownTables {
+		tables = append(tables, id)
+	}
+	sort.Strings(tables)
+	u.doc.ShownTables = tables
 }
 
-// applyGroupFilter hides every node no visible group claims. Tables the
-// groups don't model (palette blobs/files/series/tenants, which never cross
-// the schema import) always stay visible.
+// applyGroupFilter hides every table no shown group claims and that is
+// not individually shown. Non-table nodes (palette blobs/files/series/
+// tenants, which never cross the schema import) always stay visible.
 func (u *Uml) applyGroupFilter() {
 	if u.binder == nil {
 		return
@@ -330,7 +352,7 @@ func (u *Uml) applyGroupFilter() {
 	for i := range u.doc.Tables {
 		tableIDs[u.doc.Tables[i].NodeID] = true
 	}
-	vis := visibleNodes(u.groups, u.hiddenGroups)
+	vis := visibleNodes(u.groups, u.shownGroups, u.shownTables)
 	for _, n := range g.Nodes() {
 		if !tableIDs[n.NodeID] {
 			g.SetNodeHidden(n.NodeID, false)
@@ -338,25 +360,214 @@ func (u *Uml) applyGroupFilter() {
 		}
 		g.SetNodeHidden(n.NodeID, !vis[n.NodeID])
 	}
+	u.refreshEmptyState()
 }
 
-// pruneHiddenGroups drops persisted hidden IDs no current group owns (a
-// schema change retired the group). Without this a renamed fragment would
-// hide nothing yet linger in the project file forever.
-func (u *Uml) pruneHiddenGroups() {
+// pruneShownSets drops shown group IDs no current group owns and shown
+// table IDs no current table has (a schema change retired them). Without
+// this a renamed fragment would linger in the project file forever.
+func (u *Uml) pruneShownSets() {
 	known := make(map[string]bool, len(u.groups))
 	for _, g := range u.groups {
 		known[g.id] = true
 	}
-	for id := range u.hiddenGroups {
+	for id := range u.shownGroups {
 		if !known[id] {
-			delete(u.hiddenGroups, id)
+			delete(u.shownGroups, id)
+		}
+	}
+	tables := make(map[string]bool, len(u.doc.Tables))
+	for i := range u.doc.Tables {
+		tables[u.doc.Tables[i].NodeID] = true
+	}
+	for id := range u.shownTables {
+		if !tables[id] {
+			delete(u.shownTables, id)
 		}
 	}
 }
 
-// hiddenSet builds the hidden map from a persisted slice.
-func hiddenSet(ids []string) map[string]bool {
+// resolveShownOnImport settles what is shown for a fresh import, once
+// groups are derived:
+//   - legacy HiddenGroups (ShownGroups unset): shown = every current
+//     group except the hidden ones; HiddenGroups is cleared and the
+//     debounced save requested, so the conversion is written once.
+//   - filter never set: shown = the fragments the caller may alter,
+//     from the import's off-thread listing (empty on any failure).
+//   - otherwise: the persisted shown sets stand.
+//
+// In every case stale IDs are pruned and the document's shown slices are
+// rewritten sorted. A group that did not exist when the filter was last
+// set starts hidden, because only listed IDs are shown.
+func (u *Uml) resolveShownOnImport(res schemaImport) {
+	doc := u.doc
+	if doc == nil {
+		return
+	}
+	u.shownGroups = idSet(doc.ShownGroups)
+	u.shownTables = idSet(doc.ShownTables)
+	switch {
+	case doc.ShownGroups == nil && doc.HiddenGroups != nil:
+		hidden := idSet(doc.HiddenGroups)
+		shown := map[string]bool{}
+		for _, g := range u.groups {
+			if !hidden[g.id] {
+				shown[g.id] = true
+			}
+		}
+		u.shownGroups = shown
+		doc.HiddenGroups = nil
+		u.pruneShownSets()
+		u.syncDocShownSets()
+		u.requestFilterSave()
+	case doc.ShownGroups == nil && doc.ShownTables == nil:
+		u.shownGroups = u.firstOpenGroups(res)
+		u.pruneShownSets()
+		u.syncDocShownSets()
+	default:
+		u.pruneShownSets()
+		u.syncDocShownSets()
+	}
+}
+
+// firstOpenGroups computes the never-set filter's shown groups: the
+// caller's alterable fragments. The production import fetches the
+// listing off the UI thread and flags it on the result; a result built
+// without that fetch (tests driving pollImport directly) consults the
+// fragmentLister seam synchronously when one is set, and otherwise
+// shows every group — those fixtures predate the first-open default
+// and set their shown sets explicitly when they mean to.
+func (u *Uml) firstOpenGroups(res schemaImport) map[string]bool {
+	alterable := func(names []string) map[string]bool {
+		out := map[string]bool{}
+		for _, name := range names {
+			out["frag:"+name] = true
+		}
+		return out
+	}
+	if res.fragmentsFetched {
+		return alterable(res.alterable)
+	}
+	if fragmentLister != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		names, err := fragmentLister(ctx)
+		if err != nil {
+			return map[string]bool{}
+		}
+		return alterable(names)
+	}
+	out := make(map[string]bool, len(u.groups))
+	for _, g := range u.groups {
+		out[g.id] = true
+	}
+	return out
+}
+
+// emptyStateText is the pointer shown over an empty diagram and in the
+// status line when a reflow has nothing to arrange.
+const emptyStateText = "Nothing shown yet. Pick a group above, or right-click a table to bring in what links to it."
+
+// ensureEmptyLabel creates the uml-empty-state label once, as a child of
+// the diagram so it overlays the canvas. Hidden until refreshEmptyState
+// says the view is empty.
+func (u *Uml) ensureEmptyLabel() {
+	if u.emptyState != nil {
+		return
+	}
+	if w := core.FindByID(u, "uml-empty-state"); w != nil {
+		if l, ok := w.(*inputs.Label); ok {
+			u.emptyState = l
+			return
+		}
+	}
+	if u.binder != nil && u.binder.diagram != nil {
+		if w := core.FindByID(u.binder.diagram, "uml-empty-state"); w != nil {
+			if l, ok := w.(*inputs.Label); ok {
+				u.emptyState = l
+				return
+			}
+		}
+	}
+	l := inputs.NewLabel("uml-empty-state", emptyStateText)
+	l.Wrap = true
+	l.SetVisible(false)
+	u.emptyState = l
+	switch {
+	case u.binder != nil && u.binder.diagram != nil:
+		u.binder.diagram.AddChild(l)
+	default:
+		if d := core.FindByID(u, "uml-canvas"); d != nil {
+			d.AddChild(l)
+		} else {
+			u.AddChild(l)
+		}
+	}
+}
+
+// refreshEmptyState shows the empty-state label exactly when groups
+// exist but no table card is visible, and hides it as soon as any table
+// card shows.
+func (u *Uml) refreshEmptyState() {
+	u.ensureEmptyLabel()
+	if u.emptyState == nil {
+		return
+	}
+	show := len(u.groups) > 0 && !u.anyTableVisible()
+	u.emptyState.SetVisible(show)
+	if !show {
+		return
+	}
+	host := u.diagramWidget()
+	if host == nil {
+		return
+	}
+	b := host.Bounds()
+	if b.IsEmpty() {
+		return
+	}
+	pad := theme.Active().Tokens.Space(3)
+	sz := u.emptyState.Measure(render.Constraints{MaxW: b.W, MaxH: b.H})
+	w, h := sz.W, sz.H
+	if w <= 0 {
+		w = b.W / 2
+	}
+	if h <= 0 {
+		h = pad * 2
+	}
+	u.emptyState.SetBounds(render.Rect{
+		X: b.X + (b.W-w)/2,
+		Y: b.Y + pad*2,
+		W: w,
+		H: h,
+	})
+	u.emptyState.Repaint()
+}
+
+// anyTableVisible reports whether at least one table card is shown.
+func (u *Uml) anyTableVisible() bool {
+	if u.doc == nil {
+		return false
+	}
+	vis := visibleNodes(u.groups, u.shownGroups, u.shownTables)
+	for i := range u.doc.Tables {
+		if vis[u.doc.Tables[i].NodeID] {
+			return true
+		}
+	}
+	return false
+}
+
+// diagramWidget returns the canvas widget hosting the empty-state label.
+func (u *Uml) diagramWidget() core.Widget {
+	if u.binder != nil && u.binder.diagram != nil {
+		return u.binder.diagram
+	}
+	return core.FindByID(u, "uml-canvas")
+}
+
+// idSet builds a set map from a persisted slice.
+func idSet(ids []string) map[string]bool {
 	out := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		out[id] = true

@@ -121,17 +121,20 @@ func deriveGroups(tables []models.Table, refs []models.Reference, fragments map[
 	return out
 }
 
-// visibleNodes resolves the union show semantics: a node draws iff at least
-// one of its groups is not hidden.
-func visibleNodes(groups []tableGroup, hidden map[string]bool) map[string]bool {
+// visibleNodes resolves the show semantics: a node draws iff a shown
+// group claims it OR its NodeID is in the individually shown tables.
+func visibleNodes(groups []tableGroup, shown map[string]bool, shownTables map[string]bool) map[string]bool {
 	out := map[string]bool{}
 	for _, g := range groups {
-		if hidden[g.id] {
+		if !shown[g.id] {
 			continue
 		}
 		for id := range g.members {
 			out[id] = true
 		}
+	}
+	for id := range shownTables {
+		out[id] = true
 	}
 	return out
 }

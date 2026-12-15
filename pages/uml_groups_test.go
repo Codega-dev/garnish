@@ -125,22 +125,25 @@ func TestDeriveGroups_FragmentGroupAndCatchAll(t *testing.T) {
 	}
 }
 
-// TestVisibleNodes_UnionSemantics: a table in two groups draws while either
-// is visible, and vanishes only when both hide.
+// TestVisibleNodes_UnionSemantics: a table draws iff a shown group claims
+// it or it is individually shown — shown tables draw whatever their groups.
 func TestVisibleNodes_UnionSemantics(t *testing.T) {
 	groups := []tableGroup{
 		{id: "a", members: map[string]bool{"X": true, "Y": true}},
 		{id: "b", members: map[string]bool{"Y": true, "Z": true}},
 	}
-	vis := visibleNodes(groups, map[string]bool{"a": true})
-	if vis["X"] || !vis["Y"] || !vis["Z"] {
-		t.Errorf("hide-a visible = %v, want only Y,Z", visibleKeys(vis))
+	vis := visibleNodes(groups, map[string]bool{"a": true}, nil)
+	if !vis["X"] || !vis["Y"] || vis["Z"] {
+		t.Errorf("show-a visible = %v, want X,Y", visibleKeys(vis))
 	}
-	if vis := visibleNodes(groups, map[string]bool{"a": true, "b": true}); len(vis) != 0 {
-		t.Errorf("hide-all visible = %v, want empty", visibleKeys(vis))
+	if vis := visibleNodes(groups, nil, nil); len(vis) != 0 {
+		t.Errorf("show-none visible = %v, want empty", visibleKeys(vis))
 	}
-	if vis := visibleNodes(groups, nil); !(vis["X"] && vis["Y"] && vis["Z"]) {
-		t.Errorf("hide-none visible = %v, want X,Y,Z", visibleKeys(vis))
+	if vis := visibleNodes(groups, nil, map[string]bool{"Z": true}); len(vis) != 1 || !vis["Z"] {
+		t.Errorf("shown-table visible = %v, want only Z", visibleKeys(vis))
+	}
+	if vis := visibleNodes(groups, map[string]bool{"a": true, "b": true}, nil); !(vis["X"] && vis["Y"] && vis["Z"]) {
+		t.Errorf("show-all visible = %v, want X,Y,Z", visibleKeys(vis))
 	}
 }
 
