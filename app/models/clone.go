@@ -33,6 +33,12 @@ func (d *Document) Clone() *Document {
 	out.Series = append(out.Series, cloneSeries(d.Series)...)
 	out.Tenants = append(out.Tenants, d.Tenants...)
 	out.References = append(out.References, d.References...)
+	if d.ShownGroups != nil {
+		out.ShownGroups = append([]string{}, d.ShownGroups...)
+	}
+	if d.ShownTables != nil {
+		out.ShownTables = append([]string{}, d.ShownTables...)
+	}
 	if d.ThemeIconOverrides != nil {
 		out.ThemeIconOverrides = make(map[string]string, len(d.ThemeIconOverrides))
 		for k, v := range d.ThemeIconOverrides {
