@@ -109,6 +109,16 @@ type DataSourcePicker struct {
 	changed core.Publisher[DataSourceChoice]
 }
 
+// newEmptyOptionsForm is the same-package, nullary preview builder for the
+// Standalone card's options form: a bare call in Build() is collected by
+// genglimmerbuilders into the pages GlimmerFileBuilders table, whereas a
+// package-qualified cards.NewEmptyOptionsForm() call is not (and its
+// project-widget entry is gone). It returns the real form, bound to no
+// collection — a placeholder would hide the form from the designer preview.
+func newEmptyOptionsForm() *garnishcards.OptionsForm {
+	return garnishcards.NewEmptyOptionsForm()
+}
+
 // NewDataSourcePicker builds the picker and resolves its controls. Nullary
 // so the project-widget builder can preview it and .glimmer.go files can
 // embed it (picker := NewDataSourcePicker()); the host seeds it via the

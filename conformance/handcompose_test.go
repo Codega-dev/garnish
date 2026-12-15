@@ -419,3 +419,53 @@ func composeCallLine(t *testing.T, path, want string) int {
 	t.Fatalf("%s: no line contains %q", path, want)
 	return 0
 }
+
+// TestHandComposeSetContentIsTheSanctionedSwap pins the sanctioned runtime
+// swap: host.SetContent(w) — including host.SetContent(nil) — is never a
+// finding, while a hand-written RemoveChild + AddChild pair in one function
+// still reports exactly twice, blocking in a file absent from
+// handComposeUnconverted.
+func TestHandComposeSetContentIsTheSanctionedSwap(t *testing.T) {
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"pages/swap_ok.go": "package pages\n\n" +
+			"func (p *P) show(host Host, w Widget) {\n" +
+			"\thost.SetContent(w)\n" +
+			"}\n\n" +
+			"func (p *P) clear(host Host) {\n" +
+			"\thost.SetContent(nil)\n" +
+			"}\n",
+		"pages/swap_bad.go": "package pages\n\n" +
+			"func (p *P) swap(host Host, old Widget, w Widget) {\n" +
+			"\thost.RemoveChild(old)\n" +
+			"\thost.AddChild(w)\n" +
+			"}\n",
+	})
+
+	got := CheckHandCompose(cfg)
+	if n := len(findingsIn(got, "swap_ok.go")); n != 0 {
+		t.Errorf("swap_ok.go: want 0 findings, got %d: %+v", n, findingsIn(got, "swap_ok.go"))
+	}
+	bad := findingsIn(got, "swap_bad.go")
+	if len(bad) != 2 {
+		t.Fatalf("swap_bad.go: want 2 findings, got %d: %+v", len(bad), bad)
+	}
+	for _, f := range bad {
+		if f.Severity != Blocking {
+			t.Errorf("swap_bad.go: severity = %v, want blocking (file not in handComposeUnconverted)", f.Severity)
+		}
+	}
+}
+
+// TestHandComposeCallsExcludeSetContent pins the flagged-name map: the
+// three child-list mutations are in it, SetContent — the sanctioned runtime
+// swap — is not.
+func TestHandComposeCallsExcludeSetContent(t *testing.T) {
+	for _, name := range []string{"AddChild", "InsertChild", "RemoveChild"} {
+		if !handComposeCalls[name] {
+			t.Errorf("handComposeCalls must flag %s", name)
+		}
+	}
+	if handComposeCalls["SetContent"] {
+		t.Error("handComposeCalls must not flag SetContent — it is the sanctioned runtime swap")
+	}
+}

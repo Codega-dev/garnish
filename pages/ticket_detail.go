@@ -33,17 +33,19 @@ type ticketDetail struct {
 	// (title, kind, state), or nil when it holds none.
 	rowOf func(id string) map[string]any
 
-	views    map[string]tickets.View
+	// view is the column's current kind view; switching kinds builds the
+	// next kind's view afresh, and repeat selections reuse the held one.
+	view     tickets.View
 	viewKind string
 
 	// ticketReg builds plugin-served docs into the same widget types the
-	// compiled views use; ticketScopes seals one command scope per
+	// compiled views use; viewScope seals the one command scope of the
 	// descriptor view, resolving descriptor wire commands to host
-	// behavior. descDocs remembers which doc each descriptor
-	// view mounted, so a changed doc remounts instead of going stale.
-	ticketReg    *catalog.Registry
-	ticketScopes map[string]*views.Scope
-	descDocs     map[string]*views.Doc
+	// behavior. viewDoc remembers which doc the descriptor view
+	// mounted, so a changed doc remounts instead of going stale.
+	ticketReg *catalog.Registry
+	viewScope *views.Scope
+	viewDoc   *views.Doc
 
 	// pending carries load completions onto the UI goroutine; currentID
 	// is the last selection, so a late-arriving view file re-drives it.

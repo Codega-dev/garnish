@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -31,11 +30,12 @@ func (dataSourcePicker *DataSourcePicker) Build() {
 	SourceTable.SetComboVariant(inputs.ComboAutocomplete)
 	SourceTable.SetLabel("Server Table")
 	SourceTable.SetPlaceholder("Select a table")
+	SourceTable.SetSize(theme.TextInputSizeSmall)
 	SourceKind.AddCardChild(0, SourceTable)
 	Container3 := inputs.NewContainer("Container3")
 	Container3.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	Container3.SetVisible(false)
-	options_form := cards.NewEmptyOptionsForm()
+	options_form := newEmptyOptionsForm()
 	Container3.AddChild(options_form)
 	SourceKind.AddCardChild(1, Container3)
 	FunctionCallDropdown := inputs.NewComboBox("FunctionCallDropdown", []string{})

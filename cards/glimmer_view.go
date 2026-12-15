@@ -23,7 +23,7 @@ import (
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -98,6 +98,12 @@ type GlimmerView struct {
 	// through. It survives SetViewDoc — teardown clears content, never
 	// the notice.
 	notice *inputs.Label
+	// noteState is the honest empty state Build declares: it shows when
+	// no doc is mounted, and a mounted doc replaces it with content.
+	noteState *inputs.EmptyState
+	// content is the Container Build declares for the materialized doc:
+	// mount fills it with SetContent, teardown empties it.
+	content *inputs.Container
 }
 
 var _ tickets.View = (*GlimmerView)(nil)
@@ -113,16 +119,30 @@ func NewGlimmerView(id string) *GlimmerView {
 	// parent to the outer widget so registry walks from a wire sender
 	// reach the bound handlers and the seal.
 	v.SetSelf(v)
-	v.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1)))
 	v.Hints.StretchH, v.Hints.StretchV = 1, 1
-	v.notice = inputs.NewLabel(id+"-notice", "")
-	v.notice.SetSelectable(true)
-	v.notice.Base().SetVisible(false)
-	v.AddChild(v.notice)
+	v.Build()
+	v.notice, _ = core.FindByID(v, id+"-notice").(*inputs.Label)
+	v.noteState, _ = core.FindByID(v, id+"-note").(*inputs.EmptyState)
+	v.content, _ = core.FindByID(v, id+".content").(*inputs.Container)
 	// An empty host renders its placeholder note (same as mount(nil)), so a
 	// freshly-dropped GlimmerView measures non-zero: its palette ghost,
 	// inline preview, and dropped node all render instead of blank.
 	v.note("No view.")
+	// The placeholder note is also the view's size floor. Measure it once so
+	// the EmptyState publishes its intrinsic minimum, then declare that as the
+	// view's own minimum on both axes: the note's icon and title need that
+	// much room, and a host laying the view out smaller would squeeze them
+	// past the view's bounds. The clipping conformance rule raises a hostile
+	// rect to a widget's declared minimum, so this is what keeps the empty
+	// state inside the view at every size.
+	v.noteState.Measure(render.Constraints{})
+	nm := v.noteState.Base().Hints.Min
+	if nm.H > v.Hints.Min.H {
+		v.Hints.Min.H = nm.H
+	}
+	if nm.W > v.Hints.Min.W {
+		v.Hints.Min.W = nm.W
+	}
 	v.OnUpdate = v.poll
 	return v
 }
@@ -139,7 +159,7 @@ func (v *GlimmerView) SetNotice(msg string) {
 
 // SetViewDoc replaces the view's content with doc rendered through reg and
 // bound under scope. A nil doc clears to the placeholder. Previous sources
-// are unwatched and previous children dropped.
+// are unwatched and the content Container's content is replaced.
 func (v *GlimmerView) SetViewDoc(doc *views.Doc, reg *catalog.Registry, scope *views.Scope) {
 	v.variants = nil
 	v.defDoc = nil
@@ -157,8 +177,8 @@ func (v *GlimmerView) SetViewSpec(spec tickets.Spec, reg *catalog.Registry, scop
 }
 
 // mount replaces the view's content with doc, rebound from scratch.
-// Previous sources are unwatched and previous children dropped, except
-// the persistent notice.
+// Previous sources are unwatched and the content Container's content is
+// replaced, except the persistent notice.
 func (v *GlimmerView) mount(doc *views.Doc, reg *catalog.Registry, scope *views.Scope) {
 	v.teardown()
 	v.doc, v.reg, v.scope = doc, reg, scope
@@ -172,7 +192,9 @@ func (v *GlimmerView) mount(doc *views.Doc, reg *catalog.Registry, scope *views.
 		v.note("This view names no known widget.")
 		return
 	}
-	v.AddChild(root)
+	v.noteState.Base().SetVisible(false)
+	v.content.Base().SetVisible(true)
+	v.content.SetContent(root)
 	cfg := appsettings.Load()
 	ctx, cancel := context.WithCancel(context.Background())
 	v.cancel = cancel
@@ -298,16 +320,13 @@ func (v *GlimmerView) teardown() {
 	v.seriesFlat = nil
 	v.live = nil
 	v.evidence = nil
-	for _, ch := range v.Children() {
-		if ch == v.notice {
-			continue
-		}
-		v.RemoveChild(ch)
-	}
+	v.content.SetContent(nil)
 }
 
 func (v *GlimmerView) note(msg string) {
-	v.AddChild(inputs.NewLabel(v.ID()+"-note", msg))
+	v.noteState.SetTitle(msg)
+	v.noteState.Base().SetVisible(true)
+	v.content.Base().SetVisible(false)
 }
 
 // bindDataset drives the doc's target Tree from a table query, mirroring
@@ -510,9 +529,7 @@ func (v *GlimmerView) updateLive(scope string, row map[string]any) {
 			continue
 		}
 		if row == nil {
-			for _, ch := range v.live[i].host.Children() {
-				v.live[i].host.RemoveChild(ch)
-			}
+			v.live[i].host.SetContent(nil)
 			v.live[i].staged = ""
 			continue
 		}
@@ -529,25 +546,22 @@ func (v *GlimmerView) stageLive(bound *boundLive, row map[string]any) {
 	if component == bound.staged {
 		return
 	}
-	for _, ch := range bound.host.Children() {
-		bound.host.RemoveChild(ch)
-	}
 	bound.staged = ""
 	if strings.TrimSpace(component) == "" {
-		bound.host.AddChild(liveNote(bound.host.ID()+"-note", "No component — nothing to stage."))
+		bound.host.SetContent(liveNote(bound.host.ID()+"-note", "No component — nothing to stage."))
 		return
 	}
 	name, ok := resolveLiveComponent(component)
 	if !ok {
-		bound.host.AddChild(liveNote(bound.host.ID()+"-note", component+" names no widget — a package path or a typo stages no preview."))
+		bound.host.SetContent(liveNote(bound.host.ID()+"-note", component+" names no widget — a package path or a typo stages no preview."))
 		return
 	}
 	w, ok := constructLiveWidget(v.reg, bound.host.ID()+"-live", name)
 	if !ok {
-		bound.host.AddChild(liveNote(bound.host.ID()+"-note", name+" could not be built here."))
+		bound.host.SetContent(liveNote(bound.host.ID()+"-note", name+" could not be built here."))
 		return
 	}
-	bound.host.AddChild(w)
+	bound.host.SetContent(w)
 	bound.staged = component
 }
 

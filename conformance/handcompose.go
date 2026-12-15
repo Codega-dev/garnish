@@ -35,7 +35,9 @@ var handComposeCalls = map[string]bool{"AddChild": true, "InsertChild": true, "R
 // move the child into Build() in the .glimmer.go. A genuinely dynamic add
 // (late-arriving panels, programmatic mounts) carries
 // `// hand-compose: dynamic <reason> YYYY-MM-DD` on its own line or the line
-// above; a marker without a date does not silence the rule.
+// above; a marker without a date does not silence the rule. A runtime content
+// swap through `SetContent` (`Container.SetContent`, `Card.SetContent` for a
+// card body) is the one sanctioned form and is never reported.
 //
 // A call whose receiver type-checks as something other than a core.Widget
 // (a models.Document edit) is not composition and is not reported; a

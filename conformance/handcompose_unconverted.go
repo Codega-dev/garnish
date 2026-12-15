@@ -17,19 +17,13 @@ package conformance
 // "cards/design_board.go").
 var handComposeUnconverted = map[string]int{
 	// snapshotted 2026-11-27 when the scan widened to app/ UI packages.
-	"app/omniblocks/embed.go":               6,
 	"app/pagedesign/thumb.go":               1,
-	"cards/glimmer_view.go":                 10,
-	"cards/materialize.go":                  2,
 	"cards/opaque_placeholder.go":           1,
-	"cards/staged.go":                       2,
-	"pages/beforeafter.go":                  9,
 	"pages/configure_data_fence.go":         1,
 	"pages/configure_data_filter_clause.go": 7,
 	"pages/configure_data_hierarchy.go":     19,
 	"pages/designer_wiring.go":              15,
 	"pages/designs.go":                      1,
-	"pages/evidence.go":                     2,
 	"pages/files_editor.go":                 3,
 	"pages/inspector.go":                    10,
 	"pages/inspector_record.go":             7,
@@ -50,8 +44,6 @@ var handComposeUnconverted = map[string]int{
 	"pages/shell_search.go":                 2,
 	"pages/shell_sidebar.go":                5,
 	"pages/shell_topbar.go":                 3,
-	"pages/tickets.go":                      5,
 	"pages/tickets_detail.go":               1,
-	"pages/workflow_edgegroups.go":          1,
 	"widgets/canvas_binding.go":             2,
 }

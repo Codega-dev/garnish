@@ -354,3 +354,44 @@ func TestWorkflow_BadgeTonesPaint(t *testing.T) {
 		t.Errorf("lone crash badge painted %d red pixels — crash must read amber, red is reserved for failure", soloRedN)
 	}
 }
+
+// TestDropHaloDeclaresContent pins the halo's declared content shape:
+// Build declares exactly one content Container (holding an honest
+// EmptyState default), newDropHalo fills it with the badge group through
+// SetContent (the EmptyState is gone), and Layout centers the group at
+// its natural size exactly as the pre-Container halo did.
+func TestDropHaloDeclaresContent(t *testing.T) {
+	grp := inputs.NewToolbarGroup("g", false)
+	h := newDropHalo("h", grp, 12, nil, nil)
+
+	kids := h.Children()
+	if len(kids) != 1 || kids[0] != core.Widget(h.content) {
+		t.Fatalf("halo children = %v, want exactly the content Container", kids)
+	}
+	if h.content == nil {
+		t.Fatal("halo content Container not resolved from Build")
+	}
+	ck := h.content.Children()
+	if len(ck) != 1 || ck[0] != core.Widget(grp) {
+		t.Fatalf("content children = %v, want exactly the badge group (declared EmptyState replaced)", ck)
+	}
+	if core.FindByID(h, "h.content.empty") != nil {
+		t.Error("declared EmptyState still findable after SetContent replaced it")
+	}
+
+	sz := grp.Measure(render.Constraints{})
+	r := render.Rect{W: 200, H: 100}
+	x := (r.W - sz.W) / 2
+	if x < 0 {
+		x = 0
+	}
+	y := (r.H - sz.H) / 2
+	if y < 0 {
+		y = 0
+	}
+	want := render.Rect{X: x, Y: y, W: sz.W, H: sz.H}
+	h.Layout(r)
+	if got := grp.Bounds(); got != want {
+		t.Errorf("group bounds after halo Layout = %+v, want centered natural rect %+v", got, want)
+	}
+}
