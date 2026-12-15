@@ -70,6 +70,17 @@ type Designer struct {
 	// Wire from the designer.glimmer.go "Alert1"; nil when no alert is present.
 	openAlert *inputs.NotificationList
 
+	// pickFile opens the file picker for the Open, Save As and Export Go
+	// flows. title names the flow ("Open", "Save As", "Export Go");
+	// defaultName and activePath seed the picker; onPick receives the chosen
+	// path, or "" on cancel. Nil means openFilePicker; tests override it to
+	// avoid opening a modal.
+	pickFile func(title, defaultName, activePath string, onPick func(path string))
+	// pickDir opens the directory picker for the "Open Project" flow, seeded
+	// with activePath. Nil means openDirPicker; tests override it to avoid
+	// opening a modal.
+	pickDir func(title, activePath string, onPick func(path string))
+
 	inspectorBody     *inputs.Container
 	inspectorChrome   *cards.Inspector // the scaffold widget; driven via SetSelection
 	inspectorBaseline *models.Document
@@ -303,13 +314,8 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 		d.showNewProjectDialog(status)
 	})
 	bindBoth("file.open", func() {
-		// Test/scripted use: GARNISH_OPEN names the path directly. Daily
-		// use: pop the file picker; cancel does nothing.
-		if path := os.Getenv("GARNISH_OPEN"); path != "" {
-			d.OpenCanvasTab(path)
-			return
-		}
-		openFilePicker(d, "Open", "untitled"+docExt, d.ActivePath(), func(path string) {
+		// Pop the file picker (the pickFile seam); cancel does nothing.
+		d.openFile("Open", "untitled"+docExt, d.ActivePath(), func(path string) {
 			if path == "" {
 				return
 			}
@@ -324,11 +330,7 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 			status("Nothing to save.")
 			return
 		}
-		if path := os.Getenv("GARNISH_SAVEAS"); path != "" {
-			d.SaveAs(path, status)
-			return
-		}
-		openFilePicker(d, "Save As", "untitled"+docExt, d.ActivePath(), func(path string) {
+		d.openFile("Save As", "untitled"+docExt, d.ActivePath(), func(path string) {
 			if path == "" {
 				return
 			}
@@ -336,11 +338,7 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 		})
 	})
 	bindBoth("file.exportGo", func() {
-		if path := os.Getenv("GARNISH_EXPORT"); path != "" {
-			d.Export(path, status)
-			return
-		}
-		openFilePicker(d, "Export Go", "exported.go", d.ActivePath(), func(path string) {
+		d.openFile("Export Go", "exported.go", d.ActivePath(), func(path string) {
 			if path == "" {
 				return
 			}
@@ -367,17 +365,32 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	})
 }
 
-// PromptOpenProject runs the Open Project flow: GARNISH_OPEN_DIR names the
-// directory directly (tests, scripts); otherwise the dirs-only picker
-// opens seeded at the active document. Cancel no-ops. Hosts that gate on
-// sibling state (file editors) call OpenProject after their own prompt
-// instead of going through here.
-func (d *Designer) PromptOpenProject(status func(string)) {
-	if dir := os.Getenv("GARNISH_OPEN_DIR"); dir != "" {
-		d.OpenProject(dir, status)
+// openFile opens the file picker through the pickFile seam, falling back
+// to openFilePicker mounted under the designer.
+func (d *Designer) openFile(title, defaultName, activePath string, onPick func(path string)) {
+	if d.pickFile != nil {
+		d.pickFile(title, defaultName, activePath, onPick)
 		return
 	}
-	openDirPicker(d, "Open Project", d.ActivePath(), func(dir string) {
+	openFilePicker(d, title, defaultName, activePath, onPick)
+}
+
+// openDir opens the directory picker through the pickDir seam, falling
+// back to openDirPicker mounted under the designer.
+func (d *Designer) openDir(title, activePath string, onPick func(path string)) {
+	if d.pickDir != nil {
+		d.pickDir(title, activePath, onPick)
+		return
+	}
+	openDirPicker(d, title, activePath, onPick)
+}
+
+// PromptOpenProject runs the Open Project flow: the dirs-only picker (the
+// pickDir seam) opens seeded at the active document, and a pick opens that
+// project. Cancel no-ops. Hosts that gate on sibling state (file editors)
+// call OpenProject after their own prompt instead of going through here.
+func (d *Designer) PromptOpenProject(status func(string)) {
+	d.openDir("Open Project", d.ActivePath(), func(dir string) {
 		if dir == "" {
 			return
 		}

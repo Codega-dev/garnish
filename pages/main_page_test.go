@@ -365,15 +365,26 @@ func TestMainPage_CtrlS_SavesWithCanvasEditorFocused(t *testing.T) {
 	}
 }
 
+// stubFilePicker overrides the designer's file picker seam so the Open,
+// Save As and Export Go flows pick paths[title] synchronously instead of
+// opening a modal. A title with no entry cancels (picks "").
+func stubFilePicker(d *Designer, paths map[string]string) {
+	d.pickFile = func(title, _, _ string, onPick func(path string)) {
+		onPick(paths[title])
+	}
+}
+
 // TestMainPage_DragDropExportFlow runs the M9 acceptance scenario without
 // a game loop: synthesize a drop on the canvas, mutate the resulting
 // node's props, save, export Go, and validate the output parses.
 func TestMainPage_DragDropExportFlow(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("GARNISH_SAVEAS", filepath.Join(dir, "doc.garnish"))
-	t.Setenv("GARNISH_EXPORT", filepath.Join(dir, "exported.go"))
 
 	s := newTestShell(t)
+	stubFilePicker(designerOf(t, s), map[string]string{
+		"Save As":   filepath.Join(dir, "doc.garnish"),
+		"Export Go": filepath.Join(dir, "exported.go"),
+	})
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
@@ -427,10 +438,10 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.glimmer.go")
-	t.Setenv("GARNISH_SAVEAS", path)
-	t.Setenv("GARNISH_OPEN", path)
+	picks := map[string]string{"Save As": path, "Open": path}
 
 	s := newTestShell(t)
+	stubFilePicker(designerOf(t, s), picks)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
@@ -452,6 +463,7 @@ func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	}
 
 	s2 := newTestShell(t)
+	stubFilePicker(designerOf(t, s2), picks)
 	mustRunAction(t, s2, "file.open")
 	doc2 := designerOf(t, s2).ActiveCanvas().Doc()
 	if len(doc2.Root.Children) != 1 {
@@ -491,11 +503,9 @@ func (page *Page) Build() {
 	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	t.Setenv("GARNISH_OPEN", path)
-	t.Setenv("GARNISH_SAVEAS", path)
-
 	s := newTestShell(t)
 	d := designerOf(t, s)
+	stubFilePicker(d, map[string]string{"Open": path, "Save As": path})
 	d.ActiveCanvas().Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
 	mustRunAction(t, s, "file.open")
 	if !d.ActiveCanvas().OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Label"}) {
@@ -574,8 +584,8 @@ func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
 	tmp := filepath.Join(t.TempDir(), "doc.glimmer.go")
-	t.Setenv("GARNISH_SAVEAS", tmp)
-	t.Setenv("GARNISH_OPEN", tmp)
+	picks := map[string]string{"Save As": tmp, "Open": tmp}
+	stubFilePicker(designerOf(t, s), picks)
 
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
 		t.Fatalf("seed drop failed")
@@ -583,6 +593,7 @@ func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
 	mustRunAction(t, s, "file.saveAs")
 
 	s2 := newTestShell(t)
+	stubFilePicker(designerOf(t, s2), picks)
 	mustRunAction(t, s2, "file.open")
 	c2 := designerOf(t, s2).ActiveCanvas()
 	// 2 nodes: the root and the one Button child.
