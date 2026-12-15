@@ -17,12 +17,24 @@ import (
 // table, which the preview consults to build opaque glimmer-file children.
 func init() {
 	sourcetrip.RegisterGlimmerFileBuilders("example.com/garnish/pages", GlimmerFileBuilders)
+	projectwidgets.Builders["AuthGate"] = func() core.Widget { return NewAuthGate() }
+	projectwidgets.BuilderQualifiers["AuthGate"] = "pages"
+	projectwidgets.BuilderSourcePaths["AuthGate"] = "pages/auth_page.glimmer.go"
 	projectwidgets.Builders["Board"] = func() core.Widget { return NewBoard() }
 	projectwidgets.BuilderQualifiers["Board"] = "pages"
 	projectwidgets.BuilderSourcePaths["Board"] = "pages/board.glimmer.go"
+	projectwidgets.Builders["ColumnActionForm"] = func() core.Widget { return NewColumnActionForm() }
+	projectwidgets.BuilderQualifiers["ColumnActionForm"] = "pages"
+	projectwidgets.BuilderSourcePaths["ColumnActionForm"] = "pages/column_action_form.glimmer.go"
+	projectwidgets.Builders["ColumnFuncForm"] = func() core.Widget { return NewColumnFuncForm() }
+	projectwidgets.BuilderQualifiers["ColumnFuncForm"] = "pages"
+	projectwidgets.BuilderSourcePaths["ColumnFuncForm"] = "pages/column_func_form.glimmer.go"
 	projectwidgets.Builders["ConfigureBinding"] = func() core.Widget { return NewConfigureBinding() }
 	projectwidgets.BuilderQualifiers["ConfigureBinding"] = "pages"
 	projectwidgets.BuilderSourcePaths["ConfigureBinding"] = "pages/configure_binding.glimmer.go"
+	projectwidgets.Builders["ConfigureData"] = func() core.Widget { return NewConfigureData() }
+	projectwidgets.BuilderQualifiers["ConfigureData"] = "pages"
+	projectwidgets.BuilderSourcePaths["ConfigureData"] = "pages/configure_binding.glimmer.go"
 	projectwidgets.Builders["DataBrowser"] = func() core.Widget { return NewDataBrowser() }
 	projectwidgets.BuilderQualifiers["DataBrowser"] = "pages"
 	projectwidgets.BuilderSourcePaths["DataBrowser"] = "pages/data_browser.glimmer.go"
