@@ -48,8 +48,11 @@ var iconCheckedCatalogNames = []string{
 	"Button",
 	"Chip",
 	"EmptyState",
+	"FAB",
 	"Label",
+	"Link",
 	"Notice",
+	"RecordButton",
 	"TextInput",
 }
 
@@ -120,9 +123,10 @@ func iconTheme() *theme.Theme {
 }
 
 // CheckIconUnresolved flags, on the built page, any Label, Button, Chip,
-// Avatar, Badge, Notice, TextInput, Accordion, EmptyState (Icon and
-// ActionIcon) or empty-state owner (EmptyIcon) icon name the theme cannot
-// resolve. A non-empty name with !iconTheme().KnownIcon(n) shows the
+// Avatar, Badge, Notice, TextInput, Accordion, FAB, Link, RecordButton,
+// EmptyState (Icon and ActionIcon) or empty-state owner (EmptyIcon) icon name
+// the theme cannot resolve. A non-empty name with !iconTheme().KnownIcon(n)
+// shows the
 // missing-icon glyph. Tree rows and value icons are Labels among the Tree's
 // children, so the Label case covers them. Direct fields are read by
 // concrete type, no reflection; empty-owner icons are read through the
@@ -212,6 +216,15 @@ func CheckIconUnresolved(root core.Widget, name string) []conformance.Finding {
 			skipEmptyStateParts(skip, t)
 			flag(t.ID(), "emptystate", t.Icon)
 			flag(t.ID(), "emptystate", t.ActionIcon)
+		case *inputs.FAB:
+			flag(t.ID(), "fab", t.IconName)
+			flag(t.ID(), "fab", t.EndIconName)
+		case *inputs.Link:
+			flag(t.ID(), "link", t.IconName)
+			flag(t.ID(), "link", t.EndIconName)
+		case *inputs.RecordButton:
+			flag(t.ID(), "recordbutton", t.IconName)
+			flag(t.ID(), "recordbutton", t.EndIconName)
 		}
 	})
 	return out

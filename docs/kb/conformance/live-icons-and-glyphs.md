@@ -14,10 +14,11 @@ The page checks (`conformance/pagecheck`) already build the real widget tree
 with preview or real rows, so that is where the live checks belong:
 
 - `icon-unresolved` flags, on the built page, any Label, Button, Chip, Avatar,
-  Badge, Notice, TextInput or Accordion icon name, an EmptyState's icon
-  (`Icon`) and action icon (`ActionIcon`), and a Tree's empty-state icon
-  (`EmptyIcon`) that `theme.Active().KnownIcon` rejects (Tree row and value
-  icons are Labels among the Tree's children, so the Label case covers them).
+  Badge, Notice, TextInput, Accordion, FAB, Link or RecordButton icon name, an
+  EmptyState's icon (`Icon`) and action icon (`ActionIcon`), and a Tree's
+  empty-state icon (`EmptyIcon`) that `theme.Active().KnownIcon` rejects (Tree
+  row and value icons are Labels among the Tree's children, so the Label case
+  covers them).
   A non-empty name the active theme cannot resolve shows the missing-icon
   glyph. When the active theme carries no icon set (the bare zero `Theme` a
   headless gate, sweep or pagegen run starts with), names are judged against

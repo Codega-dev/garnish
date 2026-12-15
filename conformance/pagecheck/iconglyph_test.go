@@ -450,3 +450,71 @@ func TestLiveIconChecksRunInCheckTree(t *testing.T) {
 		}
 	}
 }
+
+// TestIconUnresolvedFAB pins the FAB case: an unknown IconName yields exactly
+// one finding naming the FAB, and a known name yields none.
+func TestIconUnresolvedFAB(t *testing.T) {
+	withLightTheme(t)
+	const unknown = "no_such_icon_xyz"
+
+	fab := inputs.NewFAB("fab", unknown)
+	got := CheckIconUnresolved(laidOut(fab), "test")
+	if n := countRule(got, conformance.RuleIconUnresolved); n != 1 {
+		t.Errorf("want exactly 1 icon-unresolved finding for FAB, got %d: %v", n, got)
+	}
+	if fs := iconFindingsFor(got, "fab", "fab"); len(fs) != 1 || !strings.Contains(fs[0].Message, unknown) {
+		t.Errorf("want the one finding to name fab fab and %q, got %v", unknown, got)
+	}
+
+	clean := inputs.NewFAB("fabclean", "inbox")
+	if got := CheckIconUnresolved(laidOut(clean), "test"); len(got) != 0 {
+		t.Errorf("a FAB with a known icon must yield no finding, got %v", got)
+	}
+}
+
+// TestIconUnresolvedLink pins the Link case: an unknown IconName yields exactly
+// one finding naming the Link, and a known name yields none.
+func TestIconUnresolvedLink(t *testing.T) {
+	withLightTheme(t)
+	const unknown = "no_such_icon_xyz"
+
+	link := inputs.NewLink("link", "Go")
+	link.IconName = unknown
+	got := CheckIconUnresolved(laidOut(link), "test")
+	if n := countRule(got, conformance.RuleIconUnresolved); n != 1 {
+		t.Errorf("want exactly 1 icon-unresolved finding for Link, got %d: %v", n, got)
+	}
+	if fs := iconFindingsFor(got, "link", "link"); len(fs) != 1 || !strings.Contains(fs[0].Message, unknown) {
+		t.Errorf("want the one finding to name link link and %q, got %v", unknown, got)
+	}
+
+	clean := inputs.NewLink("linkclean", "Go")
+	clean.IconName = "inbox"
+	if got := CheckIconUnresolved(laidOut(clean), "test"); len(got) != 0 {
+		t.Errorf("a Link with a known icon must yield no finding, got %v", got)
+	}
+}
+
+// TestIconUnresolvedRecordButton pins the RecordButton case: an unknown
+// IconName yields exactly one finding naming the RecordButton, and a known
+// name yields none.
+func TestIconUnresolvedRecordButton(t *testing.T) {
+	withLightTheme(t)
+	const unknown = "no_such_icon_xyz"
+
+	rb := inputs.NewRecordButton("rb")
+	rb.IconName = unknown
+	got := CheckIconUnresolved(laidOut(rb), "test")
+	if n := countRule(got, conformance.RuleIconUnresolved); n != 1 {
+		t.Errorf("want exactly 1 icon-unresolved finding for RecordButton, got %d: %v", n, got)
+	}
+	if fs := iconFindingsFor(got, "recordbutton", "rb"); len(fs) != 1 || !strings.Contains(fs[0].Message, unknown) {
+		t.Errorf("want the one finding to name recordbutton rb and %q, got %v", unknown, got)
+	}
+
+	clean := inputs.NewRecordButton("rbclean")
+	clean.IconName = "inbox"
+	if got := CheckIconUnresolved(laidOut(clean), "test"); len(got) != 0 {
+		t.Errorf("a RecordButton with a known icon must yield no finding, got %v", got)
+	}
+}
