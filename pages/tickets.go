@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-	"sync"
 	"time"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/tickets"
 	"example.com/garnish/app/views"
 	"example.com/garnish/cards"
@@ -32,52 +30,10 @@ import (
 type Tickets struct {
 	*core.BaseWidget
 
-	views    map[string]tickets.View
-	viewKind string
-
-	// ticketReg builds plugin-served docs into the same widget types the
-	// compiled views use; ticketScopes seals one command scope per
-	// descriptor view, resolving descriptor wire commands to host
-	// behavior. descDocs remembers which doc each descriptor
-	// view mounted, so a changed doc remounts instead of going stale.
-	ticketReg    *catalog.Registry
-	ticketScopes map[string]*views.Scope
-	descDocs     map[string]*views.Doc
-
-	// pending carries load completions onto the UI goroutine; currentID
-	// is the last selection, so a late-arriving view file re-drives it.
-	// lastViewLoad bounds re-reads: a fallback selection long after a
-	// failed load retries once the interval has passed, so a file saved
-	// after page mount still delivers its views.
-	pmu          sync.Mutex
-	pending      []func()
-	currentID    string
-	lastViewLoad time.Time
-
-	// ticketChat is the per-ticket Discussion pinned under the detail
-	// column: one view for every kind, repointed on each selection. (The
-	// field keeps its name for the update pump in ticket_views_load.go.)
-	ticketChat *cards.TicketDiscussion
-
-	// fileOpener opens a Files row (an attachment, an original mail).
-	fileOpener func(fileID, name string)
-
-	// selectedPub broadcasts ticket selection ("" on clear) for the
-	// command provider feeding verbs and the palette.
-	selectedPub core.Publisher[string]
-
-	// ticketTransitions is the shared human-transition cache bindData builds
-	// for the State column's dropdown — reused by bulk verify (tickets_bulk.go)
-	// so "does this row have a Verify move" reads the same cache the dropdown
-	// does, instead of standing up a second one.
-	ticketTransitions *gqlsource.TransitionOptions
-
-	// stateIDs is the workflow-state cache bindData builds for the queue
-	// scope; the detail column reads it to tell whether a ticket is in flight.
-	stateIDs *gqlsource.WorkflowStateIDs
-
-	// runs lists the selected ticket's plan runs at the top of the body.
-	runs *cards.TicketRunsPanel
+	// ticketDetail drives the detail column: the same controller the
+	// Board's ticket dialog uses (ticket_detail.go). Its rows are the
+	// queue's (listRowOf).
+	ticketDetail
 }
 
 // reportTicketWriteError shows a row write's failure in the page's alert:
@@ -99,7 +55,7 @@ func (page *Tickets) reportTicketWriteError(title string, err error) {
 
 // SubscribeTicketSelected registers fn for queue selection changes,
 // called with the ticket id ("" when cleared).
-func (page *Tickets) SubscribeTicketSelected(fn func(string)) func() {
+func (page *ticketDetail) SubscribeTicketSelected(fn func(string)) func() {
 	return page.selectedPub.Subscribe(fn)
 }
 
@@ -107,6 +63,7 @@ func (page *Tickets) SubscribeTicketSelected(fn func(string)) func() {
 // the designer-defined layout, then performs any further wiring.
 func NewTickets() *Tickets {
 	page := &Tickets{BaseWidget: core.NewBaseWidget("tickets")}
+	page.host, page.owner, page.rowOf = page, page, page.listRowOf
 	// The page fills the viewport its host gives it. Nothing above it in
 	// main_page's tab column stretches it, so without this the page takes its
 	// CONTENT's height — which the old two-column layout satisfied by accident
@@ -115,9 +72,7 @@ func NewTickets() *Tickets {
 	page.Hints.StretchH, page.Hints.StretchV = 1, 1
 	page.Build()
 	page.OnUpdate = page.drain
-	page.loadTicketViews()
-	page.mountTicketChat()
-	page.wireDetail()
+	page.startDetail()
 	page.patchKindLabels()
 	return page
 }
@@ -275,10 +230,10 @@ var ticketChatAutoConnect = true
 // mountTicketChat pins one Discussion under the detail column. It sits
 // outside the kind-view swap, so bugs and every other ticket kind share
 // it; selection repoints it per ticket via SetRecordID.
-func (page *Tickets) mountTicketChat() {
+func (page *ticketDetail) mountTicketChat() {
 	thread := cards.NewTicketDiscussion("ticket-discussion")
 	thread.PickFile = func(onPick func(path string)) {
-		openFilePicker(page, "Attach file", "", "", onPick)
+		openFilePicker(page.host, "Attach file", "", "", onPick)
 	}
 	thread.OpenFile = func(fileID, name string) {
 		if page.fileOpener != nil {
@@ -293,12 +248,12 @@ func (page *Tickets) mountTicketChat() {
 
 // SetFileOpener installs the host's file opener, which the thread's
 // attachment chips and View original hand a Files row to.
-func (page *Tickets) SetFileOpener(fn func(fileID, name string)) { page.fileOpener = fn }
+func (page *ticketDetail) SetFileOpener(fn func(fileID, name string)) { page.fileOpener = fn }
 
 // repointTicketChat binds the thread to id: the previous source is torn
 // down before the next binds, and the thread follows the selection.
 // Endpoint and token stay blank so Connect falls back to app settings.
-func (page *Tickets) repointTicketChat(id string) {
+func (page *ticketDetail) repointTicketChat(id string) {
 	thread := page.ticketChat
 	if thread == nil || thread.TicketID() == id {
 		return
@@ -314,7 +269,7 @@ func (page *Tickets) repointTicketChat(id string) {
 // comment in its thread. Opening a different ticket resets the column's
 // scroll (setCurrent); the Discussion then reveals the row through
 // Container1 once its source has it and it has been laid out.
-func (page *Tickets) openTicketComment(ticketID, commentID string) {
+func (page *ticketDetail) openTicketComment(ticketID, commentID string) {
 	page.openTicket(ticketID, "")
 	if page.ticketChat != nil {
 		page.ticketChat.SetTarget(commentID)
@@ -326,9 +281,9 @@ func (page *Tickets) openTicketComment(ticketID, commentID string) {
 // the top, while re-selecting the same ticket (a row click reaches
 // selection twice) leaves the reader where they were. Then the selection is
 // published and the thread follows it.
-func (page *Tickets) setCurrent(id string) {
+func (page *ticketDetail) setCurrent(id string) {
 	if id != page.currentID {
-		if column, _ := core.FindByID(page, "Container1").(*inputs.Container); column != nil {
+		if column, _ := core.FindByID(page.host, "Container1").(*inputs.Container); column != nil {
 			column.ScrollTo(0, 0)
 		}
 	}
@@ -345,7 +300,7 @@ func (page *Tickets) setCurrent(id string) {
 // anchor row is pushed instead. An unknown id (no queue row yet) falls back
 // to fetching on the current panel, preserving the old behavior before the
 // list loads.
-func (page *Tickets) selectTicket(id string) {
+func (page *ticketDetail) selectTicket(id string) {
 	page.setCurrent(id)
 	if id == "" {
 		if p := page.currentView(); p != nil {
@@ -355,7 +310,7 @@ func (page *Tickets) selectTicket(id string) {
 		page.clearExcept(nil)
 		return
 	}
-	row := page.listRowOf(id)
+	row := page.rowOf(id)
 	if row == nil {
 		p := page.currentView()
 		if p == nil {
@@ -386,8 +341,8 @@ func (page *Tickets) selectTicket(id string) {
 // where the caller knows the kind. A ticket the queue lists is selected as
 // a queue click would; one the queue's filter hides still opens, in the
 // view for its kind, rather than in whatever view happened to be showing.
-func (page *Tickets) openTicket(id, kind string) {
-	if page.listRowOf(id) != nil || strings.TrimSpace(kind) == "" {
+func (page *ticketDetail) openTicket(id, kind string) {
+	if page.rowOf(id) != nil || strings.TrimSpace(kind) == "" {
 		page.selectTicket(id)
 		return
 	}
@@ -403,7 +358,7 @@ func (page *Tickets) openTicket(id, kind string) {
 // comments) without adding a row to the queue. The fetch runs off the UI
 // thread and lands through the page's queue; a fetch that fails, names no
 // kind, or lands after the selection moved on changes nothing.
-func (page *Tickets) reopenByID(id string) {
+func (page *ticketDetail) reopenByID(id string) {
 	cfg := appsettings.Load()
 	endpoint, token := strings.TrimSpace(cfg.ServerURL), cfg.DataToken()
 	if endpoint == "" || token == "" || id == "" {
@@ -471,8 +426,8 @@ func (page *Tickets) selectTicketRow(ev inputs.RowActivated) {
 }
 
 // detailHost is the detail column hosting the bottom views.
-func (page *Tickets) detailHost() *inputs.Container {
-	host, _ := core.FindByID(page, "ticket-detail-body").(*inputs.Container)
+func (page *ticketDetail) detailHost() *inputs.Container {
+	host, _ := core.FindByID(page.host, "ticket-detail-body").(*inputs.Container)
 	return host
 }
 
@@ -480,7 +435,7 @@ func (page *Tickets) detailHost() *inputs.Container {
 // the detail column, shows it, and hides the rest. Views cache per spec
 // kind so repeat selections reuse the instance (keeping focus/scroll) and
 // record bindings stay attached.
-func (page *Tickets) showViewFor(kind string) tickets.View {
+func (page *ticketDetail) showViewFor(kind string) tickets.View {
 	spec, ok := tickets.Lookup(kind)
 	key := spec.Kind
 	if page.views == nil {
@@ -503,7 +458,7 @@ func (page *Tickets) showViewFor(kind string) tickets.View {
 	var p tickets.View
 	switch key {
 	case "*":
-		if td, _ := core.FindByID(page, "ticket-details").(*cards.TicketDetails); td != nil {
+		if td, _ := core.FindByID(page.host, "ticket-details").(*cards.TicketDetails); td != nil {
 			p = td
 		} else {
 			p = cards.NewTicketDetails()
@@ -535,7 +490,7 @@ func (page *Tickets) showViewFor(kind string) tickets.View {
 // tickets host controller. Ids mount prefixed per kind so the doc never
 // collides with compiled siblings. A changed doc remounts; anything the
 // doc names that the client can't build degrades inside the view.
-func (page *Tickets) descriptorView(key string, spec tickets.Spec) tickets.View {
+func (page *ticketDetail) descriptorView(key string, spec tickets.Spec) tickets.View {
 	if page.descDocs == nil {
 		page.descDocs = map[string]*views.Doc{}
 	}
@@ -555,7 +510,7 @@ func (page *Tickets) descriptorView(key string, spec tickets.Spec) tickets.View 
 		old.Close()
 	}
 	gv := cards.NewGlimmerView("desc-" + key)
-	scope := views.NewScope(viewCommands(page), gv)
+	scope := views.NewScope(viewCommands(page.owner), gv)
 	page.configureTicketScope(scope)
 	page.ticketScopes[key] = scope
 	gv.SetViewSpec(prefixSpecDocs(spec, "desc-"+key+"/"), page.ticketReg, scope)
@@ -596,7 +551,7 @@ func prefixSpecDocs(spec tickets.Spec, prefix string) tickets.Spec {
 
 // currentView is the visible detail view, or nil before any selection
 // has cached one.
-func (page *Tickets) currentView() tickets.View {
+func (page *ticketDetail) currentView() tickets.View {
 	if page.views != nil {
 		if p, ok := page.views[page.viewKind]; ok && p != nil {
 			return p
@@ -606,7 +561,7 @@ func (page *Tickets) currentView() tickets.View {
 }
 
 // setViewVisible shows p and hides every other cached view.
-func (page *Tickets) setViewVisible(p tickets.View) {
+func (page *ticketDetail) setViewVisible(p tickets.View) {
 	for _, q := range page.views {
 		if q == nil {
 			continue
@@ -619,7 +574,7 @@ func (page *Tickets) setViewVisible(p tickets.View) {
 
 // clearExcept clears every cached view but keep, so a hidden view holds
 // no stale ticket. Safe on nil keep (clears all).
-func (page *Tickets) clearExcept(keep tickets.View) {
+func (page *ticketDetail) clearExcept(keep tickets.View) {
 	for _, q := range page.views {
 		if q == nil || q == keep {
 			continue

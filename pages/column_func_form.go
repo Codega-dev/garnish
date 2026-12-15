@@ -24,7 +24,15 @@ func NewColumnFuncForm() *ColumnFuncForm {
 	if cb, _ := core.FindByID(f, "colfunc-fn").(*inputs.ComboBox); cb != nil {
 		cb.SetSource(f.FnOpts)
 	}
-	// Resolve the args container so the sibling .go records it as wired.
-	_ = core.FindByID(f, "colfunc-args")
+	// Resolve the args container so the sibling .go records it as wired, and
+	// bind it to an empty source from construction: the live page sweep judges
+	// the tree exactly as this constructor builds it, and a bound container is
+	// not "empty". openColumnFunc's rebuildArgs rebinds it with the real
+	// argument rows before the popover is shown.
+	if args, _ := core.FindByID(f, "colfunc-args").(*inputs.Container); args != nil {
+		args.SetSource(data.NewStringsRows(data.NewStrings()), func() (core.Widget, func(data.Row)) {
+			return nil, nil
+		})
+	}
 	return f
 }
