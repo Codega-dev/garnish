@@ -19,7 +19,7 @@ func (tabHeaderSection *TabHeaderSection) Build() {
 	ed_tabhdr_label.SetLabel("Label")
 	ed_tabhdr_label.SetSize(theme.TextInputSizeSmall)
 	tabHeaderSection.AddChild(ed_tabhdr_label)
-	ed_tabhdr_icon := inputs.NewComboBox("ed_tabhdr_icon", []string{})
+	ed_tabhdr_icon := inputs.NewComboBox("ed_tabhdr_icon", []string{"(none)"})
 	ed_tabhdr_icon.SetComboVariant(inputs.ComboAutocomplete)
 	ed_tabhdr_icon.SetLabel("Icon")
 	tabHeaderSection.AddChild(ed_tabhdr_icon)

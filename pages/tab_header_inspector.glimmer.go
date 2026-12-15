@@ -28,7 +28,7 @@ func (tabHeaderInspector *TabHeaderInspector) Build() {
 	th_label.SetLabel("Label")
 	th_label.SetSize(theme.TextInputSizeSmall)
 	tabHeaderInspector.AddChild(th_label)
-	ed_tabhdr_icon := inputs.NewComboBox("ed_tabhdr_icon", []string{})
+	ed_tabhdr_icon := inputs.NewComboBox("ed_tabhdr_icon", []string{"(none)"})
 	ed_tabhdr_icon.SetComboVariant(inputs.ComboAutocomplete)
 	tabHeaderInspector.AddChild(ed_tabhdr_icon)
 	ed_tabhdr_badge_host := inputs.NewContainer("ed_tabhdr_badge-host")
