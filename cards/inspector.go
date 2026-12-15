@@ -2,7 +2,6 @@ package cards
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -77,10 +76,14 @@ type Inspector struct {
 	liveFor         func(nodeID string) core.Widget             // host hook: the live widget built for a node, or nil
 	gridParentFor   func(nodeID string) (*models.NodeJSON, int) // host hook: a node's parent and the parent's live grid column count
 
-	fieldsSrc      *rowFuncSource // Tree1 ← FieldsSource: one row per surfaced data field
-	featuresSrc    *rowFuncSource // Tree8 ← FeaturesSource: one row per surfaced feature
-	styleSrc       *rowFuncSource // Tree7 ← StyleSource: one row per style slot
-	descendantsSrc *rowFuncSource // Tree9 ← DescendantsSource: one row per descendant-addressed field
+	fieldsSrc      *propertyFuncSource         // ip-fields ← FieldsSource: one row per surfaced data field
+	layoutSrc      *propertyFuncSource         // ip-layout ← LayoutSource: the Grid / Size / Window rows
+	featuresSrc    *propertyFuncSource         // ip-features ← FeaturesSource: one row per surfaced feature
+	styleSrc       *propertyFuncSource         // ip-style ← StyleSource: one row per style slot
+	descendantsSrc *propertyFuncSource         // ip-descendants ← DescendantsSource: one row per descendant-addressed field
+	synthSrc       *propertyFuncSource         // ip-synthetic ← SyntheticSource: one row per per-widget property without a struct field
+	synthRows      []inputs.PropertyRow        // the rows the host last handed SetSyntheticProps
+	synthEdit      func(inputs.PropertyEdited) // the host handler the last SetSyntheticProps installed
 
 	// onFieldBound asks the host whether the bound node's property is
 	// record-bound, returning the display text (column name or ƒ label).
@@ -91,11 +94,9 @@ type Inspector struct {
 	// point at where the binding is configured. Nil without a host
 	// reader; the tooltip then stays generic.
 	onFieldScope func(nodeID string) (target, table string)
-	// editingBind marks bound cells the user opened for editing: clicking
-	// a readonly provenance row swaps it for its bind combo (pick another
-	// column/ƒ, or clear the field to unbind). Keyed nodeID+"\x00"+field;
-	// cleared on every SetSelection and on commit.
-	editingBind map[string]bool
+	// bindPopover is the open bind editor (nil when closed): a bound row's
+	// click or an unbound row's bind action opens it under the row.
+	bindPopover *inputs.Popover
 	// onBindOptions asks the host which record columns and ƒ functions a
 	// string/icon property can bind to. Empty (or nil hook) means the
 	// property is not bindable here — the row keeps its static editor.
@@ -177,66 +178,27 @@ func (in *Inspector) fieldConds() *fieldConditions {
 	return fc
 }
 
-// reloadSources re-pages the four field tables after a structural edit.
+// reloadSources re-pages the field and layout grids after a structural edit.
 func (in *Inspector) reloadSources() {
 	in.fieldsSrc.Reload()
+	in.layoutSrc.Reload()
 	in.featuresSrc.Reload()
 	in.styleSrc.Reload()
 	in.descendantsSrc.Reload()
 }
 
-// tightenConditionIndent gives the four field tables a compact nesting
-// step: a field's conditions are one level deep, and the inspector column is
-// narrow, so the default indent would cost every row its name.
-func (in *Inspector) tightenConditionIndent() {
-	for _, id := range []string{"Tree1", "Tree8", "Tree7", "Tree9"} {
-		if tt, ok := core.FindByID(in, id).(*inputs.Tree); ok {
-			tt.Indent = 3
-			tt.HideRoot = true
-		}
-	}
-}
-
-// expandRow opens a field row by key in whichever table shows it.
+// expandRow opens a field row by key in whichever grid shows it.
 func (in *Inspector) expandRow(key data.Key) {
-	for _, id := range []string{"Tree1", "Tree8", "Tree7", "Tree9"} {
-		if tt, ok := core.FindByID(in, id).(*inputs.Tree); ok && tt.ExpandKey(key) {
+	for _, id := range inspectorGridIDs {
+		if g, ok := core.FindByID(in, id).(*inputs.PropertyGrid); ok && g.ExpandKey(key) {
 			return
 		}
 	}
 }
 
-// fieldRow is one field's table row: name (with the ⊕ when the field can take
-// conditions) and value editor — or, once the field has conditions, the count,
-// with the conditions and otherwise as its children (conditionKids).
-func (in *Inspector) fieldRow(prefix string, f InspectorField, sf widgetschema.Field, valueCell core.Widget, record map[string]any) data.Row {
-	key := data.Key(prefix + ":" + f.Name)
-	label := nameLabel("ip-"+prefix+"-name-"+f.Name, f.Label)
-	row := data.Row{Key: key, Label: f.Label, Record: record}
-	fc := in.fieldConds()
-	spec, specOK := catalog.FieldSpecFor(in.node.Type, f.Name)
-	if fc == nil || !specOK || !conditionable(spec) {
-		row.Cells = []core.Widget{label, valueCell}
-		return row
-	}
-	seed := encodeConditionValue(spec, sf, in.fieldCurrent(f))
-	add := fc.addButton("ip-"+prefix+"-add-"+f.Name, f.Name, key, seed)
-	n := len(fc.get(f.Name))
-	if n == 0 {
-		row.Cells = []core.Widget{fc.nameCell("ip-"+prefix+"-nc-"+f.Name, label, add), valueCell}
-		return row
-	}
-	row.HasKids = true
-	row.Cells = []core.Widget{
-		fc.nameCell("ip-"+prefix+"-nc-"+f.Name, label, add),
-		valueLabel("ip-"+prefix+"-count-"+f.Name, conditionCountText(n)),
-	}
-	return row
-}
-
 // conditionKids serves a conditional field row's children: its conditions,
 // each beside the field's own editor for the value it chooses, then otherwise.
-func (in *Inspector) conditionKids(parent data.Key) []data.Row {
+func (in *Inspector) conditionKids(parent data.Key) []inputs.PropertyRow {
 	fc := in.fieldConds()
 	if fc == nil {
 		return nil
@@ -256,17 +218,15 @@ func (in *Inspector) conditionKids(parent data.Key) []data.Row {
 	if !found {
 		return nil
 	}
-	spec, ok := catalog.FieldSpecFor(in.node.Type, name)
+	cs, ok := catalog.FieldSpecFor(in.node.Type, name)
 	if !ok {
 		return nil
 	}
+	spec := in.rowSpec(f)
 	sf := widgetschemaFieldsFor(in.node.Type)[name]
-	valueCell := func(id, value string, commit func(string)) core.Widget {
-		return in.valueEditorCell(id, f, sf, decodeConditionValue(spec, value), func(v any) {
-			commit(encodeConditionValue(spec, sf, v))
-		})
-	}
-	return fc.childRows(name, parent, valueCell, in.fieldValueCell("ip-"+prefix+"-ow-"+name, f, sf))
+	return fc.kidRows(name, parent, spec, func(s string) any {
+		return gridValue(spec, sf, decodeConditionValue(cs, s))
+	}, in.fieldProperty(prefix, f, sf))
 }
 
 // inspectorFields is every field the three tables show for the selection,
@@ -311,14 +271,15 @@ func NewInspector() *Inspector {
 	// tables, mirroring how NewVariants seeds Button/Filled. The live designer
 	// overrides it on the first SetSelection.
 	w.node = sampleInspectorNode()
-	w.fieldsSrc = newHierRowFuncSource(w.FieldsSourceColumns(), w.fieldsRows, w.conditionKids)
-	w.featuresSrc = newHierRowFuncSource(w.FeaturesSourceColumns(), w.featuresRows, w.conditionKids)
-	w.styleSrc = newHierRowFuncSource(w.StyleSourceColumns(), w.styleRows, w.conditionKids)
-	w.descendantsSrc = newHierRowFuncSource(w.DescendantsSourceColumns(), w.descendantsRows, w.conditionKids)
+	w.fieldsSrc = newPropertyFuncSource(w.fieldsRows, w.conditionKids)
+	w.layoutSrc = newPropertyFuncSource(w.layoutRows, nil)
+	w.featuresSrc = newPropertyFuncSource(w.featuresRows, w.conditionKids)
+	w.styleSrc = newPropertyFuncSource(w.styleRows, w.conditionKids)
+	w.descendantsSrc = newPropertyFuncSource(w.descendantsRows, w.conditionKids)
+	w.synthSrc = newPropertyFuncSource(func() []inputs.PropertyRow { return w.synthRows }, nil)
 	w.Build() // bindData() (once bound in the designer) pages the sources here
 	w.OverflowY = inputs.OverflowAuto
 	w.wire()
-	w.tightenConditionIndent()
 	w.refreshHeader()
 	w.refreshVariantCombo()
 	return w
@@ -335,40 +296,35 @@ func sampleInspectorNode() *models.NodeJSON {
 	}
 }
 
-// FieldsSource is the row source for the Fields table (Tree1): one row per field
-// the selected node'selectAWidget variant surfaces — [field name | value editor]. It returns
-// inputs.DataSource so the configure-data dialog discovers it by the func()
-// inputs.DataSource signature and can bind a Tree to it.
-func (in *Inspector) FieldsSource() inputs.DataSource { return in.fieldsSrc }
+// FieldsSource is the property source for the Fields grid (ip-fields): one
+// row per field the selected node's variant surfaces. It returns
+// inputs.PropertySource so projectmethods.ScanPropertySources discovers it
+// and the designer can bind a PropertyGrid to it.
+func (in *Inspector) FieldsSource() inputs.PropertySource { return in.fieldsSrc }
 
-// StyleSource is the row source for the Style table (Tree7): one row per style
-// slot the selected node's variant sets — [slot name | value].
-func (in *Inspector) StyleSource() inputs.DataSource { return in.styleSrc }
+// LayoutSource is the property source for the Layout grid (ip-layout): the
+// Grid, Size and Window rows of the selection. Discovered by
+// projectmethods.ScanPropertySources.
+func (in *Inspector) LayoutSource() inputs.PropertySource { return in.layoutSrc }
 
-// DescendantsSource is the row source for the Descendants table (Tree9):
-// one row per descendant-addressed field the selected node's variant
-// styles — [name | value editor]. Field names are plain (resolving
-// through FieldSpecFor's kind fallback); row keys prefix "d:" so the
-// tables never share row identities.
-func (in *Inspector) DescendantsSource() inputs.DataSource { return in.descendantsSrc }
+// StyleSource is the property source for the Style grid (ip-style): one row
+// per style slot the selected node's variant opts in. Discovered by
+// projectmethods.ScanPropertySources.
+func (in *Inspector) StyleSource() inputs.PropertySource { return in.styleSrc }
 
-// DescendantsSourceColumns mirrors StyleSourceColumns: keep the body a plain
-// `return []inputs.TreeColumn{ … }` literal so the AST scan
-// (projectmethods.ScanRowSourceColumns) can extract Title / Field without
-// running the code; Field names the data.Row.Record key each column reads.
-func (in *Inspector) DescendantsSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		{Title: "Descendant", Field: "Descendant", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 90},
-		{Title: "Value", Field: "Value", ValueKind: "string", Width: valueColW},
-	}
-}
+// DescendantsSource is the property source for the Descendants grid
+// (ip-descendants): one row per descendant-addressed field the selected
+// node's variant styles. Field names are plain (resolving through
+// FieldSpecFor's kind fallback); row keys prefix "d:" so the grids never
+// share row identities. Discovered by projectmethods.ScanPropertySources.
+func (in *Inspector) DescendantsSource() inputs.PropertySource { return in.descendantsSrc }
 
 // descendantsRows enumerates the selected node's descendant-addressed
 // fields (VariantFields filtered to the Descendants group) as rows,
 // grouped under one overline section per role. Row keys are "d:"+name —
 // the conditionKids prefix split tolerates them, and names match
 // inspectorFields so expansion resolves.
-func (in *Inspector) descendantsRows() []data.Row {
+func (in *Inspector) descendantsRows() []inputs.PropertyRow {
 	if in.node == nil || in.node.Type == sourcetrip.OpaqueType {
 		return nil
 	}
@@ -376,7 +332,7 @@ func (in *Inspector) descendantsRows() []data.Row {
 	variant := in.currentVariantName()
 	fields := VariantFields(base, variant, in.effValues)
 	schema := widgetschemaFieldsFor(base) // enum option vocabulary, by field name
-	var rows []data.Row
+	var rows []inputs.PropertyRow
 	var role string
 	for _, f := range fields {
 		f := f
@@ -388,10 +344,9 @@ func (in *Inspector) descendantsRows() []data.Row {
 		}
 		if f.Role != role {
 			role = f.Role
-			rows = append(rows, sectionRow("dsec-"+role, role))
+			rows = append(rows, inputs.PropertyRow{Key: data.Key("dsec-" + role), Kind: inputs.PropertySection, Label: role})
 		}
-		record := map[string]any{"Descendant": f.Label, "Value": in.fieldCurrent(f)}
-		rows = append(rows, in.fieldRow("d", f, schema[f.Name], in.fieldValueCell("ip-d-val-"+f.Name, f, schema[f.Name]), record))
+		rows = append(rows, in.fieldProperty("d", f, schema[f.Name]))
 	}
 	return rows
 }
@@ -432,41 +387,10 @@ func (in *Inspector) SetOnTabRailEdit(fn func(nodeID, op string, from, to int)) 
 	in.onTabRailEdit = fn
 }
 
-// FieldsSourceColumns / StyleSourceColumns are the column layouts the two sources
-// advertise via Columns() (a bound Tree adopts them) and, by naming convention,
-// the *design-time* schema the binding wizard reads for its Columns step. Keep
-// each body a plain `return []inputs.TreeColumn{ … }` literal so the AST scan
-// (projectmethods.ScanRowSourceColumns) can extract Title / Field / CellType
-// without running the code; Field names the data.Row.Record key each column reads.
-func (in *Inspector) FieldsSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		{Title: "Field", Field: "Field", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 90},
-		{Title: "Value", Field: "Value", Width: valueColW},
-	}
-}
-
-func (in *Inspector) StyleSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		{Title: "Style", Field: "Style", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 90},
-		{Title: "Value", Field: "Value", ValueKind: "string", Width: valueColW},
-	}
-}
-
-// FeaturesSource is the row source for the Features table (Tree8): one row
-// per capability toggle the selected node's variant surfaces —
-// [feature name | value editor].
-func (in *Inspector) FeaturesSource() inputs.DataSource { return in.featuresSrc }
-
-// FeaturesSourceColumns mirrors FieldsSourceColumns: keep the body a plain
-// `return []inputs.TreeColumn{ … }` literal so the AST scan
-// (projectmethods.ScanRowSourceColumns) can extract it without running the
-// code; Field names the data.Row.Record key each column reads.
-func (in *Inspector) FeaturesSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		{Title: "Feature", Field: "Field", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 90},
-		{Title: "Value", Field: "Value", Width: valueColW},
-	}
-}
+// FeaturesSource is the property source for the Features grid
+// (ip-features): one row per capability toggle the selected node's variant
+// surfaces. Discovered by projectmethods.ScanPropertySources.
+func (in *Inspector) FeaturesSource() inputs.PropertySource { return in.featuresSrc }
 
 // SetOnChange registers the host commit hook run after every edit (variant
 // switch or field change). The host uses it to re-apply the variant to the live
@@ -530,7 +454,7 @@ func (in *Inspector) SetGridParentFor(fn func(nodeID string) (parent *models.Nod
 func (in *Inspector) SetSelection(node *models.NodeJSON) {
 	in.node = node
 	in.isRoot = false
-	in.editingBind = nil // a new selection rebuilds every row; drop edit-mode
+	in.dismissBindPopover() // a new selection rebuilds every row; drop the bind editor
 	in.recomputeEffective()
 	in.setBodyVisible(node != nil)
 	in.setAlertVisible(node == nil)
@@ -539,10 +463,7 @@ func (in *Inspector) SetSelection(node *models.NodeJSON) {
 	in.refreshDescendantsVisibility()
 	in.refreshHeader()
 	in.refreshVariantCombo()
-	in.fieldsSrc.Reload()
-	in.featuresSrc.Reload()
-	in.styleSrc.Reload()
-	in.descendantsSrc.Reload()
+	in.reloadSources()
 }
 
 // SetRootSelected marks whether the bound selection is the document root. The
@@ -557,10 +478,7 @@ func (in *Inspector) SetRootSelected(isRoot bool) {
 	}
 	in.isRoot = isRoot
 	in.refreshVariantCombo()
-	in.fieldsSrc.Reload()
-	in.featuresSrc.Reload()
-	in.styleSrc.Reload()
-	in.descendantsSrc.Reload()
+	in.reloadSources()
 }
 
 // refreshStyleVisibility hides the Style section (its tree + filter bar) when the
@@ -575,12 +493,9 @@ func (in *Inspector) refreshStyleVisibility() {
 		// shows only when the variant opts a style field into the inspector.
 		show = len(in.optedInStyleFields()) > 0
 	}
-	if w := core.FindByID(in, "Tree7"); w != nil {
+	if w := core.FindByID(in, "ip-style"); w != nil {
 		w.Base().SetVisible(show)
 	}
-	// No filter-bar handling here: a Tree builds its bar lazily (ensureFilterBar)
-	// and these trees never enable ShowFilter, so "<id>-filterbar" does not exist
-	// to find. The branch that used to look for it was unreachable.
 }
 
 // refreshFeaturesVisibility hides the Features section (its tree) when the
@@ -591,7 +506,7 @@ func (in *Inspector) refreshFeaturesVisibility() {
 	if in.node != nil {
 		show = len(in.featuresRows()) > 0
 	}
-	if w := core.FindByID(in, "Tree8"); w != nil {
+	if w := core.FindByID(in, "ip-features"); w != nil {
 		w.Base().SetVisible(show)
 	}
 }
@@ -609,7 +524,7 @@ func (in *Inspector) refreshDescendantsVisibility() {
 			}
 		}
 	}
-	if w := core.FindByID(in, "Tree9"); w != nil {
+	if w := core.FindByID(in, "ip-descendants"); w != nil {
 		w.Base().SetVisible(show)
 	}
 }
@@ -627,35 +542,22 @@ func (in *Inspector) recomputeEffective() {
 	in.effValues = effectiveVariantValues(base, variant)
 }
 
-// bodySectionIDs are the Fields / Features / Style / Descendants section
-// widgets shown only when a widget is selected. With no selection they collapse (hidden children
-// are dropped from layout) so the panel shows just the empty-state hint, not
-// orphaned tables.
-// The trees' filter bars are absent by construction — a Tree only builds one
-// when ShowFilter is set, and these do not — so they are not listed.
+// bodySectionIDs are the Fields / Layout / Features / Style / Descendants
+// section widgets shown only when a widget is selected. With no selection they
+// collapse (hidden children are dropped from layout) so the panel shows just
+// the empty-state hint, not orphaned grids. A PropertyGrid never builds a
+// filter bar, so there is none to list.
 var bodySectionIDs = []string{
-	"Separator4", "Label3", "Tree1",
-	"Tree8",
-	"Separator5", "Label6", "Tree7",
-	"Tree9",
+	"Separator4", "Label3", "ip-fields", "ip-layout",
+	"ip-features",
+	"Separator5", "Label6", "ip-style",
+	"ip-descendants",
 }
 
 func (in *Inspector) setBodyVisible(v bool) {
 	for _, id := range bodySectionIDs {
 		if w := core.FindByID(in, id); w != nil {
 			w.Base().SetVisible(v)
-		}
-	}
-	// The Fields/Style filter bars are conditional chrome: a bar shows only when
-	// its tree'selectAWidget ShowFilter is on, and the inspector'selectAWidget field lists aren't
-	// filterable. The loop above (they're in bodySectionIDs so they hide with the
-	// section) would otherwise force them visible when showing — re-derive each
-	// bar'selectAWidget own visibility instead so a non-filterable list keeps its bar hidden.
-	if v {
-		for _, id := range []string{"Tree1-filterbar", "Tree8-filterbar", "Tree7-filterbar"} {
-			if fb, ok := core.FindByID(in, id).(*inputs.FilterBar); ok {
-				fb.SyncVisibility()
-			}
 		}
 	}
 }
@@ -693,16 +595,11 @@ func (in *Inspector) wire() {
 		gear.SubscribeClicked(func() { in.openOptionsEditor() })
 	}
 
-	// Compact the property tables: dense rows (a compact RowPadV) so the Small
-	// row editors don't sit in a wide dead band. Leave CellPad at its default —
-	// it resolves to Space(RowPadV), the same per-side value as the vertical
-	// padding, so a field label's horizontal margin matches its vertical one
-	// (uniform cell padding on all four sides). Set here, not in Build, because
-	// garnish regenerates Build in place and wouldn't round-trip a per-instance
-	// setting.
-	for _, id := range []string{"Tree1", "Tree7", "Tree9"} {
-		if tr, ok := core.FindByID(in, id).(*inputs.Tree); ok {
-			tr.SetDense(true)
+	// The field grids offer the ⊕ (add condition) and bind actions; a row
+	// opts into each through its Actions.
+	for _, id := range []string{"ip-fields", "ip-features", "ip-style", "ip-descendants"} {
+		if g, ok := core.FindByID(in, id).(*inputs.PropertyGrid); ok {
+			g.SetActions(inspectorGridActions)
 		}
 	}
 
@@ -1163,12 +1060,12 @@ func (in *Inspector) refreshLayoutVariantCombo() {
 // ── Fields source ────────────────────────────────────────────────────────────
 
 // fieldsRows enumerates the fields the selected variant surfaces (VariantFields)
-// as rows: [field name | value editor]. The value is the instance'selectAWidget — node.Props
-// when authored, else the value the variant resolves it to — and editing it
-// writes straight back to node.Props (the designer'selectAWidget node-centric model); the
-// variant only decides which fields show. Record carries the field-keyed
-// Field/Value the bound Tree'selectAWidget columns read.
-func (in *Inspector) fieldsRows() []data.Row {
+// as grid rows. The value is the instance's — node.Props when authored, else
+// the value the variant resolves it to — and editing it writes straight back
+// to node.Props (the designer's node-centric model, see OnPropertyEdited); the
+// variant only decides which fields show. A record-bound field is a command
+// row reading its binding; an unbound bindable field carries the bind action.
+func (in *Inspector) fieldsRows() []inputs.PropertyRow {
 	if in.node == nil {
 		return nil
 	}
@@ -1178,80 +1075,70 @@ func (in *Inspector) fieldsRows() []data.Row {
 	base := in.node.Type
 	variant := in.currentVariantName()
 	fields := VariantFields(base, variant, in.effValues)
-	schema := widgetschemaFieldsFor(base) // enum option vocabulary, by field name
-	if _, ok := schema["LayoutKind"]; !ok {
-		if cs := widgetschemaFieldsFor("Container"); len(cs) > 0 {
-			if sf, ok := cs["LayoutKind"]; ok {
-				schema["LayoutKind"] = sf
-			}
-		}
-	}
-	rows := make([]data.Row, 0, len(fields))
+	schema := in.schemaFields()
+	rows := make([]inputs.PropertyRow, 0, len(fields))
 	for _, f := range fields {
 		f := f
 		if f.Group != "Fields" {
-			continue // features and style render in their own trees
+			continue // features and style render in their own grids
 		}
 		if in.fieldInertHere(f) {
 			continue // the field does nothing in this instance's state — no dead controls
 		}
-		record := map[string]any{"Field": f.Name, "Value": in.fieldCurrent(f)}
-		if cell, ok := in.bindCell("ip-f-bind-"+f.Name, f); ok {
-			if _, bound := in.boundLabel(f.Name); !bound {
-				// Bindable but unbound: the bind combo doubles as the
-				// static editor inside the normal conditional row, so
-				// the field keeps its ⊕ — picking a column binds (and
-				// hides conditions again) while picking a literal or a
-				// condition value stays static. Only a bound field
-				// keeps the plain row below: a condition over a live
-				// binding would fight it row by row.
-				rows = append(rows, in.fieldRow("f", f, schema[f.Name], cell, record))
-				continue
-			}
+		bindable := len(in.bindOptions(f)) > 0
+		if display, bound := in.boundLabel(f.Name); bindable && bound {
 			// A record-bound field takes its value from the row; a condition
-			// over it would fight the binding, so it keeps the plain row.
-			rows = append(rows, data.Row{Key: data.Key("f:" + f.Name), Label: f.Name,
-				Cells: []core.Widget{nameLabel("ip-f-name-"+f.Name, f.Label), cell}, Record: record})
+			// over it would fight the binding, so it keeps a plain row.
+			spec := in.rowSpec(f)
+			spec.Doc = in.boundTooltip(in.node.ID, display)
+			rows = append(rows, inputs.PropertyRow{Key: data.Key("f:" + f.Name), Kind: inputs.PropertyCommand,
+				Label: f.Label, Field: spec, Note: display})
 			continue
 		}
-		rows = append(rows, in.fieldRow("f", f, schema[f.Name], in.fieldValueCell("ip-f-val-"+f.Name, f, schema[f.Name]), record))
+		row := in.fieldProperty("f", f, schema[f.Name])
+		if bindable {
+			row.Actions = append(append([]string(nil), row.Actions...), inspectorBindAction)
+		}
+		rows = append(rows, row)
 	}
-	// A Grid container's own rows sit right after its Layout row.
-	if gr := in.gridRows(); len(gr) > 0 {
-		at := len(rows)
-		for i, r := range rows {
-			if r.Key == data.Key("f:LayoutKind") {
-				at = i + 1
-				break
+	return rows
+}
+
+// schemaFields is the selection's widget schema by field name, with the
+// Container LayoutKind field filled in for a type that has none (the root's
+// Layout row).
+func (in *Inspector) schemaFields() map[string]widgetschema.Field {
+	schema := widgetschemaFieldsFor(in.node.Type) // enum option vocabulary, by field name
+	if _, ok := schema["LayoutKind"]; !ok {
+		if cs := widgetschemaFieldsFor("Container"); len(cs) > 0 {
+			if sf, ok := cs["LayoutKind"]; ok {
+				if schema == nil {
+					schema = map[string]widgetschema.Field{}
+				}
+				schema["LayoutKind"] = sf
 			}
 		}
-		rows = slices.Insert(rows, at, gr...)
 	}
-	// Per-instance size overrides apply to every widget (they live on the shared
-	// BaseWidget), so append them after the variant's own fields.
-	rows = append(rows, in.sizingRows()...)
-	// The MainWidget root's window choice is project configuration
-	// (configs/window.json), not a widget prop — but it surfaces here, in
-	// the same Fields table as every other field, rather than in a bespoke
-	// inspector section.
-	rows = append(rows, in.windowRows()...)
-	return rows
+	return schema
 }
 
 // opaqueRows is the whole inspector for an opaque node: its callee name and
 // call text, read-only. The call is the file's own source, so nothing here is
 // editable and the node has no fields to offer.
-func (in *Inspector) opaqueRows() []data.Row {
-	rows := make([]data.Row, 0, 2)
+func (in *Inspector) opaqueRows() []inputs.PropertyRow {
+	rows := make([]inputs.PropertyRow, 0, 2)
 	for _, r := range []struct{ key, label, prop string }{
 		{"opaque-callee", "Callee", sourcetrip.OpaqueCalleeKey},
 		{"opaque-call", "Call", sourcetrip.OpaqueCallKey},
 	} {
 		text, _ := in.node.Props[r.prop].(string)
-		rows = append(rows, data.Row{
-			Key:   data.Key(r.key),
-			Label: r.label,
-			Cells: []core.Widget{nameLabel("ip-"+r.key+"-name", r.label), nameLabel("ip-"+r.key+"-val", text)},
+		rows = append(rows, inputs.PropertyRow{
+			Key:      data.Key(r.key),
+			Kind:     inputs.PropertyValue,
+			Label:    r.label,
+			Field:    catalog.FieldSpec{Name: r.key, Type: catalog.FieldString, Default: ""},
+			Value:    text,
+			ReadOnly: true,
 		})
 	}
 	return rows
@@ -1268,207 +1155,221 @@ func (in *Inspector) boundLabel(field string) (string, bool) {
 	return in.onFieldBound(in.node.ID, field)
 }
 
-// bindCell renders a string/icon/bool/int property's value cell when the
-// host offers bind options for it. String/icon properties keep the
-// free-solo bind combo: columns and ƒ functions grouped under
-// Record/Function headers, typing sets the static value, clearing the
-// field unbinds. Bool properties (a Checkbox's Checked) keep their static
-// checkbox beside a column picker; whole-number properties (a Stepper's
-// CompletedThrough) keep their static number editor beside a column
-// picker: the static editor writes the literal, picking a column binds
-// (and hides conditions), clearing unbinds. Otherwise a bound property
-// renders a readonly provenance row — a word chip plus the value, with a
-// tooltip pointing at the owning scope — so a child never reads as holding
-// a literal it doesn't. Clicking the row swaps it for the combo.
-func (in *Inspector) bindCell(id string, f InspectorField) (core.Widget, bool) {
-	if in.onBindOptions == nil || in.onCommitField == nil || in.node == nil {
-		return nil, false
+// inspectorBindAction names the bind action on a bindable, unbound field row.
+const inspectorBindAction = "bind"
+
+// inspectorGridActions are the field grids' declared actions: the ⊕ (add
+// condition) and bind.
+var inspectorGridActions = []inputs.PropertyAction{condAction, {Name: inspectorBindAction, Icon: theme.IconLink, Tooltip: "Bind to a field"}}
+
+// inspectorGridIDs are the inspector's five PropertyGrids, in panel order.
+var inspectorGridIDs = []string{"ip-fields", "ip-layout", "ip-features", "ip-style", "ip-descendants"}
+
+// fieldFor resolves a field grid row key ("<prefix>:<name>", or a condition
+// kid's "<prefix>:<name>/c<i>…" / "…/otherwise") to its field, its row spec
+// and its widget schema field.
+func (in *Inspector) fieldFor(key data.Key) (f InspectorField, spec catalog.FieldSpec, sf widgetschema.Field, ok bool) {
+	if in.node == nil {
+		return f, spec, sf, false
 	}
-	if f.Type != catalog.FieldString && f.Type != catalog.FieldIcon && f.Type != catalog.FieldBool && f.Type != catalog.FieldInt {
-		return nil, false
+	k := strings.TrimSuffix(string(key), "/otherwise")
+	if i := strings.Index(k, "/c"); i >= 0 {
+		k = k[:i]
 	}
-	opts := in.onBindOptions(in.node.ID, f.Name)
-	if len(opts) == 0 {
-		return nil, false
+	_, name, cut := strings.Cut(k, ":")
+	if !cut || name == "" {
+		return f, spec, sf, false
 	}
-	display, bound := in.boundLabel(f.Name)
-	if bound && !in.bindEditing(in.node.ID, f.Name) {
-		return in.boundValueCell(id, f.Name, display), true
+	fields := in.inspectorFields()
+	if in.isRoot {
+		if lf, ok := rootLayoutInspectorField(); ok {
+			fields = append(fields, lf)
+		}
 	}
-	if f.Type == catalog.FieldBool {
-		return in.bindBoolCell(id, f, opts, display, bound), true
+	found := false
+	for _, cand := range fields {
+		if cand.Name == name {
+			f, found = cand, true
+			break
+		}
 	}
-	if f.Type == catalog.FieldInt {
-		return in.bindIntCell(id, f, opts, display, bound), true
+	if !found {
+		return f, spec, sf, false
 	}
-	current := ""
-	if s, ok := in.fieldCurrent(f).(string); ok {
-		current = s
-	}
-	if bound {
-		current = display
-	}
-	nodeID, field := in.node.ID, f.Name
-	commit := func(value string) {
-		in.setBindEditing(nodeID, field, false)
-		in.onCommitField(nodeID, field, value)
-	}
-	if f.Type == catalog.FieldIcon {
-		return bindIconCell(id, current, display, bound, opts, commit), true
-	}
-	return bindStringCell(id, current, display, bound, opts, commit), true
+	return f, in.rowSpec(f), in.schemaFields()[name], true
 }
 
-// bindBoolCell renders a bool property's value cell when the host offers
-// bind options for it: the static checkbox beside a column picker, so one
-// row owns both the literal and the binding. The checkbox writes the
-// static bool through setProp (no source reload, so it never steals focus);
-// picking a bool column or ƒ binds through onCommitField; clearing the
-// picker unbinds. A bound value the offered set no longer holds rides at
-// the end, ungrouped — never silently dropped.
-//
-// The row skeleton (checkbox + picker) is the InspectorBindBoolCell card
-// (declared in inspector_bind_bool_cell.glimmer.go); per-row variability rides
-// the setters below. The card is a Build owner only — the row keeps its
-// plain *core.BaseWidget runtime type and historical ids (existing row and
-// pages tests assert both), so the inner wrap is unwrapped before returning.
-func (in *Inspector) bindBoolCell(id string, f InspectorField, opts []string, display string, bound bool) core.Widget {
-	current, _ := in.fieldCurrent(f).(bool)
-	nodeID, field := in.node.ID, f.Name
-	options := append([]string{}, opts...)
-	if bound && display != "" && !slices.Contains(options, display) {
-		options = append(options, display)
+// OnPropertyEdited commits a grid edit: a Layout row through applyLayoutEdit,
+// a condition's use value through the condition host, a Container Overflow
+// row's Default by deleting the prop, anything else as the prop form of the
+// typed value. A value edit never reloads the source.
+func (in *Inspector) OnPropertyEdited(ev inputs.PropertyEdited) {
+	if in.node == nil {
+		return
 	}
-	pickCurrent := ""
-	if bound {
-		pickCurrent = display
+	if in.applyLayoutEdit(ev) {
+		return
 	}
-	cell := NewInspectorBindBoolCell(id)
-	cell.SetChecked(current)
-	cell.SubscribeCheck(func(on bool) { in.setProp(field, on) })
-	cell.SetOptions(options)
-	cell.SetPickValue(pickCurrent)
-	cell.SubscribePick(func(value string) {
-		in.setBindEditing(nodeID, field, false)
-		in.onCommitField(nodeID, field, value)
-	})
-	return cell.Inner()
-}
-
-// bindIntCell renders a whole-number property's value cell when the host
-// offers bind options for it: the static number editor beside a column
-// picker, so one row owns both the literal and the binding (the
-// bindBoolCell shape with a number editor in the checkbox's place). Typing
-// a number writes the static int through setProp (no source reload, so it
-// never steals focus); blank deletes the prop (0 is the absent default);
-// picking an int column or ƒ binds through onCommitField; clearing the
-// picker unbinds. A bound value the offered set no longer holds rides at
-// the end, ungrouped — never silently dropped.
-//
-// The row skeleton (number editor + picker) is the InspectorBindIntCell
-// card (declared in inspector_bind_int_cell.glimmer.go); per-row
-// variability rides the setters below. The card is a Build owner only —
-// the row keeps its plain *core.BaseWidget runtime type and historical ids
-// (existing row and pages tests assert both), so the inner wrap is
-// unwrapped before returning.
-func (in *Inspector) bindIntCell(id string, f InspectorField, opts []string, display string, bound bool) core.Widget {
-	nodeID, field := in.node.ID, f.Name
-	options := append([]string{}, opts...)
-	if bound && display != "" && !slices.Contains(options, display) {
-		options = append(options, display)
+	f, spec, sf, ok := in.fieldFor(ev.Key)
+	if !ok {
+		return
 	}
-	pickCurrent := ""
-	if bound {
-		pickCurrent = display
+	cs := in.condSpec(f)
+	if fc := in.fieldConds(); fc != nil && fc.handleEdit(ev, func(v any) string { return encodeConditionValue(cs, sf, v) }) {
+		return
 	}
-	cell := NewInspectorBindIntCell(id)
-	// Seed before registering the commit: the editor's wire fires on every
-	// SetText, so this order keeps the seed from firing a spurious write.
-	cell.SetStaticText(numberText(in.fieldCurrent(f)))
-	cell.SetOnStatic(func(text string) {
-		text = strings.TrimSpace(text)
-		if text == "" {
-			in.deleteProp(field)
+	if (f.Name == "OverflowX" || f.Name == "OverflowY") && in.node.Type == "Container" {
+		if j := specOptionFor(spec, sf, overflowDefaultIndex(sf)); j >= 0 && spec.Options[j].Value == ev.Value {
+			in.deleteProp(f.Name)
 			return
 		}
-		if n, err := strconv.Atoi(text); err == nil {
-			in.setProp(field, n)
+	}
+	if pv, ok := propValue(spec, sf, ev.Value); ok {
+		in.setProp(f.Name, pv)
+	}
+}
+
+// OnPropertyAction routes a row action: bind opens the bind editor under the
+// row; the ⊕ adds a condition seeded with the field's current value.
+func (in *Inspector) OnPropertyAction(ev inputs.PropertyActionEvent) {
+	if in.node == nil {
+		return
+	}
+	if ev.Action == inspectorBindAction {
+		if f, _, _, ok := in.fieldFor(ev.Key); ok {
+			in.openBindPopover(ev.Anchor, f.Name)
 		}
-	})
-	cell.SetOptions(options)
-	cell.SetPickValue(pickCurrent)
-	cell.SetOnPick(func(value string) {
-		in.setBindEditing(nodeID, field, false)
+		return
+	}
+	if fc := in.fieldConds(); fc != nil {
+		fc.handleAction(ev, func(field string) string {
+			f, _, sf, _ := in.fieldFor(data.Key("f:" + field))
+			return encodeConditionValue(in.condSpec(f), sf, in.fieldCurrent(f))
+		})
+	}
+}
+
+// OnPropertyActivated routes a command row's click: a condition's "when" row
+// opens the condition editor; a bound field's row opens the bind editor.
+func (in *Inspector) OnPropertyActivated(ev inputs.PropertyActivated) {
+	if in.node == nil {
+		return
+	}
+	if fc := in.fieldConds(); fc != nil && fc.handleActivated(ev) {
+		return
+	}
+	name, ok := strings.CutPrefix(string(ev.Key), "f:")
+	if !ok || strings.Contains(name, "/") {
+		return
+	}
+	if _, bound := in.boundLabel(name); bound {
+		in.openBindPopover(ev.Anchor, name)
+	}
+}
+
+// bindOptions lists the record columns and ƒ functions f can bind to: empty
+// unless the host offers bind hooks and f is a String, Icon, Bool or Int
+// field. A field with options is bindable — its row carries the bind action,
+// or, once bound, reads its binding.
+func (in *Inspector) bindOptions(f InspectorField) []string {
+	if in.onBindOptions == nil || in.onCommitField == nil || in.node == nil {
+		return nil
+	}
+	if f.Type != catalog.FieldString && f.Type != catalog.FieldIcon && f.Type != catalog.FieldBool && f.Type != catalog.FieldInt {
+		return nil
+	}
+	return in.onBindOptions(in.node.ID, f.Name)
+}
+
+// openBindPopover opens the bind editor for field under anchor: String and
+// Icon properties get the free-solo bind combo (columns and ƒ functions
+// grouped under Record/Function headers, typing sets the static value,
+// clearing the field unbinds); Bool properties their static checkbox beside a
+// column picker; whole-number properties their static number editor beside a
+// column picker. Every commit dismisses the popover first.
+func (in *Inspector) openBindPopover(anchor core.Widget, field string) {
+	in.dismissBindPopover()
+	if in.node == nil || anchor == nil {
+		return
+	}
+	var f InspectorField
+	found := false
+	for _, cand := range in.inspectorFields() {
+		if cand.Name == field {
+			f, found = cand, true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	opts := in.bindOptions(f)
+	if len(opts) == 0 {
+		return
+	}
+	display, bound := in.boundLabel(f.Name)
+	nodeID := in.node.ID
+	body := NewInspectorBindPopover()
+	if bound {
+		body.SetHint(in.boundTooltip(nodeID, display))
+	}
+	switch f.Type {
+	case catalog.FieldBool:
+		checked, _ := in.fieldCurrent(f).(bool)
+		pickCurrent := ""
+		if bound {
+			pickCurrent = display
+		}
+		body.ShowBool(checked, opts, pickCurrent)
+		body.SubscribeStatic(func(on bool) { in.setProp(field, on) })
+	case catalog.FieldInt:
+		pickCurrent := ""
+		if bound {
+			pickCurrent = display
+		}
+		body.ShowInt(numberText(in.fieldCurrent(f)), opts, pickCurrent)
+		body.SubscribeStaticInt(func(text string) {
+			text = strings.TrimSpace(text)
+			if text == "" {
+				in.deleteProp(field)
+				return
+			}
+			if n, err := strconv.Atoi(text); err == nil {
+				in.setProp(field, n)
+			}
+		})
+	default:
+		current := ""
+		if s, ok := in.fieldCurrent(f).(string); ok {
+			current = s
+		}
+		if bound {
+			current = display
+		}
+		if f.Type == catalog.FieldIcon {
+			body.ShowIcon(current, display, bound, opts)
+		} else {
+			body.ShowText(current, display, bound, opts)
+		}
+	}
+	body.SubscribeCommitted(func(value string) {
+		in.dismissBindPopover()
 		in.onCommitField(nodeID, field, value)
 	})
-	return cell.Inner()
+	pop := inputs.NewPopover("ip-bind-pop", anchor, body)
+	pop.MinWidth = theme.Active().Tokens.Space(65)
+	pop.SetOnDismiss(func() { in.bindPopover = nil })
+	in.bindPopover = pop
+	pop.Show()
+	pop.Layout(render.Rect{})
 }
 
-// bindEditing reports whether a bound cell is opened for editing.
-func (in *Inspector) bindEditing(nodeID, field string) bool {
-	return in.editingBind[nodeID+"\x00"+field]
-}
-
-// setBindEditing opens (or closes) a bound cell's editor, rebuilding the
-// Fields rows so the swap shows.
-func (in *Inspector) setBindEditing(nodeID, field string, editing bool) {
-	if in.editingBind == nil {
-		in.editingBind = map[string]bool{}
+// dismissBindPopover closes the bind editor when it is open.
+func (in *Inspector) dismissBindPopover() {
+	if p := in.bindPopover; p != nil {
+		in.bindPopover = nil
+		p.Dismiss()
 	}
-	key := nodeID + "\x00" + field
-	if editing {
-		in.editingBind[key] = true
-	} else {
-		delete(in.editingBind, key)
-	}
-	if in.fieldsSrc != nil {
-		in.fieldsSrc.Reload()
-	}
-}
-
-// boundValueCell renders a record-bound property as a readonly row with
-// a tooltip naming the scope that owns the binding. Scope columns read
-// as an italic r marker plus the value; functions keep their ƒ label,
-// which already marks them. The row fills the value column; clicking it
-// swaps in the bind combo (pick another column/ƒ, or clear the field to
-// unbind).
-//
-// The marker is styling, not a codepoint: option strings cannot carry
-// per-span faces, and the shipped font is subsetted (ƒ is in, ɾ/ℝ and
-// the IPA r-forms are tofu), so an ASCII r in an italic run is the only
-// mark that renders everywhere. See TestInspector_SymbolsInUIFont.
-//
-// The row skeleton is the InspectorBoundCell / InspectorBoundFuncCell cards
-// (declared in inspector_boundcell.glimmer.go / inspector_bound_func_cell.glimmer.go);
-// per-row variability rides the setters below. The cards are Build owners
-// only — each row keeps its plain *core.BaseWidget runtime type and
-// historical ids (existing row and pages tests assert both), so the inner
-// wrap is unwrapped before returning.
-func (in *Inspector) boundValueCell(id, field, display string) core.Widget {
-	nodeID := in.node.ID
-	if strings.HasPrefix(display, "ƒ ") {
-		return in.boundFuncCell(id, nodeID, field, display)
-	}
-	cell := NewInspectorBoundCell(id)
-	cell.SetValue(display)
-	cell.SetTooltip(in.boundTooltip(nodeID, display))
-	// The row owns the click: val stays a pure display label (a Label
-	// with its own click handler is a hand-rolled button), and clicks on
-	// it bubble to the row, which swaps in the bind combo.
-	cell.SetOnEdit(func() { in.setBindEditing(nodeID, field, true) })
-	return cell.Inner()
-}
-
-// boundFuncCell renders a ƒ-bound property: the ƒ label already marks
-// it, so it needs only the tooltip and the click-to-edit. The click
-// lives on the row wrapper (as in boundValueCell) so the label stays a
-// pure display label rather than a hand-rolled button.
-func (in *Inspector) boundFuncCell(id, nodeID, field, display string) core.Widget {
-	cell := NewInspectorBoundFuncCell(id)
-	cell.SetValue(display)
-	cell.SetTooltip(in.boundTooltip(nodeID, display))
-	cell.SetOnEdit(func() { in.setBindEditing(nodeID, field, true) })
-	return cell.Inner()
 }
 
 // boundTooltip explains a bound cell: what feeds it and which scope owns
@@ -1490,33 +1391,6 @@ func (in *Inspector) boundTooltip(nodeID, display string) string {
 	return fmt.Sprintf("Bound to %s by the enclosing record scope — click to change it, or clear the field to unbind.", what)
 }
 
-// bindStringCell is the free-solo combo for a bindable string property:
-// the host's columns and ƒ functions as options grouped under Record and
-// Function headers, the bound display (or the static text) as the value.
-// Typing a literal sets the static value; picking an option binds (an
-// exact match with a column name binds — there is no other way to read
-// it). A binding the offered set no longer holds rides at the end,
-// ungrouped — never silently dropped. Clearing fires Changed with "".
-//
-// Provenance in the list rides on the group headers: option strings
-// cannot carry per-span faces, so there is no per-option mark to match
-// the field's italic r. The ƒ prefix on function labels is the values
-// themselves, unchanged.
-func bindStringCell(id, current, stale string, bound bool, opts []string, commit func(string)) *inputs.ComboBox {
-	options := append([]string{}, opts...)
-	if bound && stale != "" && !slices.Contains(options, stale) {
-		options = append(options, stale)
-	}
-	cb := inputs.NewComboBox(id, options)
-	cb.SetComboVariant(inputs.ComboFreeSolo)
-	cb.GroupBy = bindOptionGroup
-	cb.Trigger().SetSize(theme.TextInputSizeSmall)
-	cb.SetValue(current)
-	cb.SetFixedSize(valueColW, 0)
-	cb.SubscribeChanged(func(ev inputs.ComboChangeEvent) { commit(ev.Value) })
-	return cb
-}
-
 // bindOptionGroup files a bind-combo option under its provenance header:
 // ƒ functions under Function, columns under Record. Stale values
 // classify by the same rule, so a dropped function never reads as a
@@ -1531,50 +1405,11 @@ func bindOptionGroup(_ int, value string) string {
 	return ""
 }
 
-// bindIconCell is the bind combo for a bindable icon property: the icon
-// picker's own vocabulary (static icons stay settable) plus the host's
-// columns/ƒ under a "Record" subheader. Committing a column/ƒ binds; an
-// icon name sets the static icon; "(none)" commits "" (unbinds when bound,
-// clears the static icon otherwise).
-func bindIconCell(id, current, stale string, bound bool, opts []string, commit func(string)) *inputs.ComboBox {
-	options := append([]string{iconNone}, opts...)
-	if bound && stale != "" && !slices.Contains(options, stale) {
-		options = append(options, stale)
-	}
-	inOpts := make(map[string]bool, len(options))
-	for _, o := range options {
-		inOpts[o] = true
-	}
-	options = append(options, iconNameOptions()[1:]...)
-	cb := inputs.NewComboBox(id, options)
-	cb.SetComboVariant(inputs.ComboAutocomplete)
-	cb.GroupBy = func(_ int, value string) string {
-		if inOpts[value] && value != iconNone {
-			return "Record"
-		}
-		if value != iconNone {
-			return "Icons"
-		}
-		return ""
-	}
-	cb.Trigger().SetSize(theme.TextInputSizeSmall)
-	cb.SetValue(current)
-	cb.SetFixedSize(valueColW, 0)
-	cb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-		name := ev.Value
-		if name == iconNone {
-			name = ""
-		}
-		commit(name)
-	})
-	return cb
-}
-
 // featuresRows enumerates the capability toggles the selected variant
 // surfaces (VariantFields filtered to the Features group) as rows:
 // [feature name | value editor]. Same row shape as the Fields tree under
 // fe:-prefixed keys so the two trees never share row identities.
-func (in *Inspector) featuresRows() []data.Row {
+func (in *Inspector) featuresRows() []inputs.PropertyRow {
 	if in.node == nil || in.node.Type == sourcetrip.OpaqueType {
 		return nil
 	}
@@ -1603,8 +1438,8 @@ func (in *Inspector) featuresRows() []data.Row {
 	if vf, ok := in.visibleField(); ok {
 		fields = append(fields, vf)
 	}
-	schema := widgetschemaFieldsFor(base) // enum option vocabulary, by field name
-	rows := make([]data.Row, 0, len(fields))
+	schema := in.schemaFields() // enum option vocabulary, by field name
+	rows := make([]inputs.PropertyRow, 0, len(fields))
 	validation := hasValidationFields(fields)
 	var validationFields []InspectorField
 	for _, f := range fields {
@@ -1619,21 +1454,35 @@ func (in *Inspector) featuresRows() []data.Row {
 			validationFields = append(validationFields, f) // grouped under their heading below
 			continue
 		}
-		rows = append(rows, in.fieldRow("fe", f, schema[f.Name], in.fieldValueCell("ip-fe-val-"+f.Name, f, schema[f.Name]),
-			map[string]any{"Field": f.Name, "Value": in.fieldCurrent(f)}))
+		rows = append(rows, in.fieldProperty("fe", f, schema[f.Name]))
 	}
 	if len(validationFields) > 0 {
-		rows = append(rows, sectionRow("ip-validation-hdr", "Validation"))
+		rows = append(rows, inputs.PropertyRow{Key: "ip-validation-hdr", Kind: inputs.PropertySection, Label: "Validation"})
 		for _, f := range validationFields {
-			cell := in.fieldValueCell("ip-fe-val-"+f.Name, f, schema[f.Name])
+			sf := schema[f.Name]
+			row := in.fieldProperty("fe", f, sf)
 			switch f.Name {
 			case "ValidationMessage":
-				cell = in.validationMessageCell("ip-fe-val-"+f.Name, f)
+				// The grid has no placeholder: the tooltip names the default
+				// message the field shows when this is blank.
+				label, _ := in.node.Props["Label"].(string)
+				def := "Required"
+				if strings.TrimSpace(label) != "" {
+					def = label + " is required"
+				}
+				row.Field.Doc = fmt.Sprintf("Blank shows %q.", def)
 			case "ValidateOn":
-				cell = in.validateOnCell("ip-fe-val-"+f.Name, f, schema[f.Name])
+				if len(sf.EnumOptions) == len(validateOnLabels) {
+					opts := make([]catalog.FieldOption, len(validateOnLabels))
+					for i, l := range validateOnLabels {
+						opts[i] = catalog.FieldOption{Label: l, Value: sf.EnumOptions[i].Name}
+					}
+					row.Field.Options = opts
+					row.Field.Default = sf.EnumOptions[0].Name
+					row.Value = sf.EnumOptions[max(enumIndexOf(sf, in.fieldCurrent(f)), 0)].Name
+				}
 			}
-			rows = append(rows, in.fieldRow("fe", f, schema[f.Name], cell,
-				map[string]any{"Field": f.Name, "Value": in.fieldCurrent(f)}))
+			rows = append(rows, row)
 		}
 	}
 	return rows
@@ -1653,36 +1502,8 @@ func hasValidationFields(fields []InspectorField) bool {
 	return false
 }
 
-// validationMessageCell is the Error message editor; its placeholder is the
-// default message the field shows when this is blank.
-func (in *Inspector) validationMessageCell(id string, f InspectorField) core.Widget {
-	label, _ := in.node.Props["Label"].(string)
-	def := "Required"
-	if strings.TrimSpace(label) != "" {
-		def = label + " is required"
-	}
-	cur, _ := in.fieldCurrent(f).(string)
-	return scalarEditor(id, ScalarField{Name: f.Name, Kind: ScalarString, Placeholder: def}, cur, valueColW, func(v any) { in.setProp(f.Name, v) })
-}
-
 // validateOnLabels are the Validate on segments, in ValidateTrigger order.
 var validateOnLabels = []string{"Save", "Blur and save"}
-
-// validateOnCell is the Validate on picker: a segmented Save / Blur and save.
-// It writes the enum option's name, the prop form the generic path stores.
-func (in *Inspector) validateOnCell(id string, f InspectorField, sf widgetschema.Field) core.Widget {
-	if len(sf.EnumOptions) != len(validateOnLabels) {
-		return in.fieldValueCell(id, f, sf)
-	}
-	bg := segmentedGroup(id, validateOnLabels, max(enumIndexOf(sf, in.fieldCurrent(f)), 0))
-	// conformance:ignore hand-wiring row editor built per selection; no designer wire can target it
-	bg.SubscribeChanged(func(i int) {
-		if i >= 0 && i < len(sf.EnumOptions) {
-			in.setProp(f.Name, sf.EnumOptions[i].Name)
-		}
-	})
-	return bg
-}
 
 // editableIsDead reports whether the generic Editable row would do nothing for
 // the selection: a table with declared columns edits per column (Editor), so
@@ -1757,7 +1578,7 @@ func (in *Inspector) multilineNow() bool {
 // A node that ALREADY carries a fixed height keeps the row, so a pin saved
 // before the widget grew a row policy stays visible and clearable — hiding it
 // would leave the editor stuck at that height with no control that reaches it.
-func (in *Inspector) sizingRows() []data.Row {
+func (in *Inspector) sizingRows() []inputs.PropertyRow {
 	if in.node == nil {
 		return nil
 	}
@@ -1774,8 +1595,8 @@ func (in *Inspector) sizingRows() []data.Row {
 	case authorsHeightInRows(in.node.Type) && in.hintCurrent("fixedH") == 0:
 		specs = []spec{{"Fixed Width", "fixedW"}, {"Stretch H", "stretchH"}, {"Stretch V", "stretchV"}}
 	}
-	rows := make([]data.Row, 0, len(specs)+2)
-	rows = append(rows, sectionRow("ip-size-hdr", "Size"))
+	rows := make([]inputs.PropertyRow, 0, len(specs)+2)
+	rows = append(rows, inputs.PropertyRow{Key: "ip-size-hdr", Kind: inputs.PropertySection, Label: "Size"})
 	if _, liveCols, ok := in.autoGridParent(); ok {
 		// The track decides the width, so Fixed Width and Stretch H would be
 		// dead controls; Span is the horizontal control.
@@ -1788,16 +1609,13 @@ func (in *Inspector) sizingRows() []data.Row {
 		specs = kept
 		rows = append(rows, in.spanRow(liveCols))
 	}
-	for _, selectAWidget := range specs {
-		selectAWidget := selectAWidget
-		rows = append(rows, data.Row{
-			Key:   data.Key("size:" + selectAWidget.key),
-			Label: selectAWidget.label,
-			Cells: []core.Widget{
-				nameLabel("ip-size-name-"+selectAWidget.key, selectAWidget.label),
-				in.sizeHintCell("ip-size-val-"+selectAWidget.key, selectAWidget.key),
-			},
-			Record: map[string]any{"Field": selectAWidget.label, "Value": in.hintCurrent(selectAWidget.key)},
+	for _, sp := range specs {
+		rows = append(rows, inputs.PropertyRow{
+			Key:   data.Key("size:" + sp.key),
+			Kind:  inputs.PropertyValue,
+			Label: sp.label,
+			Field: syntheticSpec(sp.key, sp.label, catalog.FieldInt, "0 = automatic."),
+			Value: in.hintCurrent(sp.key),
 		})
 	}
 	return rows
@@ -1842,22 +1660,6 @@ func authorsHeightInRows(nodeType string) bool {
 	return false
 }
 
-// sizeHintCell builds a small right-aligned number field bound to one hints key,
-// seeded from the node'selectAWidget override (blank when unset). Editing writes straight
-// back to node.Props["hints"] and commits — no source reload, so the field keeps
-// focus mid-edit (the same reason setProp / styleDimCell don't reload).
-func (in *Inspector) sizeHintCell(id, key string) core.Widget {
-	ti := inputs.NewTextInput(id)
-	ti.SetSize(theme.TextInputSizeSmall)
-	ti.Align = inputs.TextAlignRight
-	if v := in.hintCurrent(key); v > 0 {
-		ti.SetText(strconv.Itoa(v))
-	}
-	ti.SetFixedSize(valueColW, 0)
-	ti.SubscribeChanged(func(text string) { in.setHint(key, strings.TrimSpace(text)) })
-	return ti
-}
-
 // hintCurrent reads one hints override as an int; 0 (auto/unset) when absent.
 func (in *Inspector) hintCurrent(key string) int {
 	if in.node == nil || in.node.Props == nil {
@@ -1900,153 +1702,25 @@ func (in *Inspector) setHint(key, text string) {
 	in.fireChange()
 }
 
-// windowRows are the MainWidget root's Window rows in the Fields table:
-// the app-window width, height, and fullscreen choice from the open
-// project's configs/window.json. They render only for a MainWidget root
-// with a project directory to save to — anywhere else they would be dead
-// controls. Commits save the file immediately (like sizeHintCell's commit);
-// the doc itself is untouched, so no source reload steals focus.
-func (in *Inspector) windowRows() []data.Row {
+// windowRows are the MainWidget root's Window rows in the Layout grid: the
+// app-window width, height, and fullscreen choice from the open project's
+// configs/window.json. They render only for a MainWidget root with a project
+// directory to save to — anywhere else they would be dead controls. Edits
+// (applyLayoutEdit) save the file immediately; the doc itself is untouched,
+// so no source reload steals focus.
+func (in *Inspector) windowRows() []inputs.PropertyRow {
 	if in.node == nil || !in.isRoot || in.node.Type != "MainWidget" || in.WindowDir == "" {
 		return nil
 	}
 	cfg := windowconfig.Load(in.WindowDir)
-	save := func() {
-		_ = windowconfig.Save(in.WindowDir, cfg)
-		in.fireChange()
-	}
-	widthRow := func() data.Row {
-		return data.Row{
-			Key:   data.Key("window:width"),
-			Label: "Window Width",
-			Cells: []core.Widget{
-				nameLabel("ip-window-name-width", "Window Width"),
-				scalarEditor("ip-window-val-width", ScalarField{Name: "WindowWidth", Kind: ScalarInt}, cfg.Width, valueColW, func(v any) {
-					if n, ok := v.(int); ok && n > 0 {
-						cfg.Width = n
-						save()
-					}
-				}),
-			},
-			Record: map[string]any{"Field": "Window Width", "Value": cfg.Width},
-		}
-	}
-	heightRow := func() data.Row {
-		return data.Row{
-			Key:   data.Key("window:height"),
-			Label: "Window Height",
-			Cells: []core.Widget{
-				nameLabel("ip-window-name-height", "Window Height"),
-				scalarEditor("ip-window-val-height", ScalarField{Name: "WindowHeight", Kind: ScalarInt}, cfg.Height, valueColW, func(v any) {
-					if n, ok := v.(int); ok && n > 0 {
-						cfg.Height = n
-						save()
-					}
-				}),
-			},
-			Record: map[string]any{"Field": "Window Height", "Value": cfg.Height},
-		}
-	}
-	return []data.Row{
-		sectionRow("ip-window-hdr", "Window"),
-		widthRow(),
-		heightRow(),
-		{
-			Key:   data.Key("window:fullscreen"),
-			Label: "Fullscreen",
-			Cells: []core.Widget{
-				nameLabel("ip-window-name-fullscreen", "Fullscreen"),
-				scalarEditor("ip-window-val-fullscreen", ScalarField{Name: "WindowFullscreen", Kind: ScalarBool}, cfg.Fullscreen, valueColW, func(v any) {
-					if on, ok := v.(bool); ok {
-						cfg.Fullscreen = on
-						save()
-					}
-				}),
-			},
-			Record: map[string]any{"Field": "Fullscreen", "Value": cfg.Fullscreen},
-		},
-	}
-}
-
-// sectionRow is a read-only label row separating groups within a property table
-// (mirrors styleRows' leading "Style base" context row). Its name cell carries an
-// overline heading; the value cell is blank.
-func sectionRow(id, text string) data.Row {
-	l := inputs.NewLabel(id, text)
-	l.Typography = theme.UITextStyleOverline
-	l.SetStretch(1, 0)
-	return data.Row{
-		Key:    data.Key(id),
-		Label:  text,
-		Cells:  []core.Widget{l, valueLabel(id+"-v", "")},
-		Record: map[string]any{"Field": text, "Value": ""},
-	}
-}
-
-// fieldValueCell builds the value editor for one field, dispatching on its type
-// and writing edits to node.Props via setProp. Scalar kinds (bool, string,
-// int, float) share the scalarEditor dispatch with the plugin config form;
-// widget kinds (icon, enum, color, dimension) keep their own cells. Color
-// fields are edited in the Style section (a read-only value here); func/struct
-// fields have no inline editor (read-only). Each editor sets its value before
-// subscribing, so the re-seed on reload never fires a spurious edit.
-func (in *Inspector) fieldValueCell(id string, f InspectorField, sf widgetschema.Field) core.Widget {
-	return in.valueEditorCell(id, f, sf, in.fieldCurrent(f), func(v any) { in.setProp(f.Name, v) })
-}
-
-// valueEditorCell is the field's inline editor over an explicit current value
-// and commit hook: fieldValueCell edits the node's prop with it, and a
-// condition row edits its own value with the very same editor. cur may be the
-// prop form (a ColorValue string, an enum option name) or the typed value.
-func (in *Inspector) valueEditorCell(id string, f InspectorField, sf widgetschema.Field, cur any, commit func(any)) core.Widget {
-	switch f.Type {
-	case catalog.FieldBool:
-		return scalarEditor(id, ScalarField{Name: f.Name, Kind: ScalarBool}, cur, valueColW, commit)
-
-	case catalog.FieldString:
-		return scalarEditor(id, ScalarField{Name: f.Name, Kind: ScalarString}, cur, valueColW, commit)
-
-	case catalog.FieldInt:
-		return scalarEditor(id, ScalarField{Name: f.Name, Kind: ScalarInt}, cur, valueColW, commit)
-
-	case catalog.FieldFloat:
-		return scalarEditor(id, ScalarField{Name: f.Name, Kind: ScalarFloat}, cur, valueColW, commit)
-
-	case catalog.FieldIcon:
-		name, _ := cur.(string)
-		return iconPickerCell(id, name, valueColW, func(n string) { commit(n) })
-
-	case catalog.FieldEnum:
-		return in.enumEditorCell(id, f, sf, cur, commit)
-
-	case catalog.FieldColor:
-		// A unified-model style field (theme.ColorValue). Editable inline — a
-		// non-themeable widget (Alert/Badge/…) has no separate Style tree, so this
-		// is the only place its per-instance colour is set. The value persists as
-		// the canonical ColorValue string (token ref or hex), which sourcetrip
-		// coerces back to theme.ColorValue on apply/emit.
-		cf := inputs.NewColorField(id)
-		cf.SetSize(theme.TextInputSizeSmall)
-		cf.SetColorValue(colorValueOf(cur))
-		cf.SetFixedSize(valueColW, 0)
-		cf.SubscribeColorValueChanged(func(nv theme.ColorValue) { commit(nv.String()) })
-		return cf
-
-	case catalog.FieldDim:
-		ti := inputs.NewTextInput(id)
-		ti.SetSize(theme.TextInputSizeSmall)
-		ti.Align = inputs.TextAlignRight
-		ti.SetText(strconv.Itoa(dimValueOf(cur)))
-		ti.SetFixedSize(valueColW, 0)
-		ti.SubscribeChanged(func(text string) {
-			if n, err := strconv.Atoi(strings.TrimSpace(text)); err == nil {
-				commit(n)
-			}
-		})
-		return ti
-
-	default: // FieldFunc, structs — no inline editor
-		return valueLabel(id, fmt.Sprintf("%v", cur))
+	return []inputs.PropertyRow{
+		{Key: "ip-window-hdr", Kind: inputs.PropertySection, Label: "Window"},
+		{Key: "window:width", Kind: inputs.PropertyValue, Label: "Window Width",
+			Field: syntheticSpec("WindowWidth", "Window Width", catalog.FieldInt, ""), Value: cfg.Width},
+		{Key: "window:height", Kind: inputs.PropertyValue, Label: "Window Height",
+			Field: syntheticSpec("WindowHeight", "Window Height", catalog.FieldInt, ""), Value: cfg.Height},
+		{Key: "window:fullscreen", Kind: inputs.PropertyValue, Label: "Fullscreen",
+			Field: syntheticSpec("WindowFullscreen", "Fullscreen", catalog.FieldBool, ""), Value: cfg.Fullscreen},
 	}
 }
 
@@ -2079,90 +1753,6 @@ func dimValueOf(v any) int {
 		}
 	}
 	return 0
-}
-
-// enumEditorCell builds a dropdown over an explicit value and commit; the
-// committed value is the option Name (the designer's prop form).
-func (in *Inspector) enumEditorCell(id string, f InspectorField, sf widgetschema.Field, cur any, commit func(any)) core.Widget {
-	if len(sf.EnumOptions) == 0 {
-		return valueLabel(id, fmt.Sprintf("%v", cur))
-	}
-	labels := make([]string, len(sf.EnumOptions))
-	for i, o := range sf.EnumOptions {
-		labels[i] = enumOptionShort(sf.GoType, o.Name)
-	}
-	defIdx, deflt := in.overflowDefaultRow(f, sf, labels)
-	if deflt {
-		cur = sf.EnumOptions[defIdx].Name
-	}
-	cb := inputs.NewComboBox(id, labels)
-	// Compact the trigger to match the Small text-input value cells: a default
-	// (Medium) combo is ~44dp tall and overflows the dense inspector row (28dp),
-	// spilling its value over the rows below. Small brings it to ~22dp, within
-	// the row. The Tree keys off a uniform RowH, so a cell editor must fit it.
-	cb.Trigger().SetSize(theme.TextInputSizeSmall)
-	cb.SetFixedSize(valueColW, 0)
-	if sel := enumIndexOf(sf, cur); sel >= 0 {
-		cb.SetSelected(sel, true) // does not publish
-	}
-	cb.SubscribeChanged(func(e inputs.ComboChangeEvent) {
-		in.pickEnum(f, sf, e.Index, deflt, defIdx, commit)
-	})
-	return cb
-}
-
-// pickEnum applies the option the user picked: the Default option of a
-// default-tracking Overflow row deletes the prop, any other commits its name.
-func (in *Inspector) pickEnum(f InspectorField, sf widgetschema.Field, idx int, deflt bool, defIdx int, commit func(any)) {
-	if idx < 0 || idx >= len(sf.EnumOptions) {
-		return
-	}
-	if deflt && idx == defIdx {
-		in.deleteProp(f.Name)
-		return
-	}
-	commit(sf.EnumOptions[idx].Name)
-}
-
-// overflowDefaultRow reports whether f is a Container Overflow row that is
-// editing the selection's own prop with none set, and where its Default option
-// is. It rewrites that option's label in labels to "Default (Auto)" or
-// "Default (Visible)" from the live widget's effective mode.
-func (in *Inspector) overflowDefaultRow(f InspectorField, sf widgetschema.Field, labels []string) (int, bool) {
-	if (f.Name != "OverflowX" && f.Name != "OverflowY") || in.node == nil || in.node.Type != "Container" {
-		return 0, false
-	}
-	if _, set := in.node.Props[f.Name]; set {
-		return 0, false
-	}
-	idx := -1
-	for i, o := range sf.EnumOptions {
-		if o.Name == "OverflowDefault" {
-			idx = i
-		}
-	}
-	if idx < 0 {
-		return 0, false
-	}
-	if in.liveFor != nil {
-		if c, ok := in.liveFor(in.node.ID).(*inputs.Container); ok {
-			m := c.EffectiveOverflowX()
-			if f.Name == "OverflowY" {
-				m = c.EffectiveOverflowY()
-			}
-			name := "Visible"
-			switch m {
-			case inputs.OverflowAuto:
-				name = "Auto"
-			case inputs.OverflowHidden:
-				name = "Hidden"
-			case inputs.OverflowScroll:
-				name = "Scroll"
-			}
-			labels[idx] = "Default (" + name + ")"
-		}
-	}
-	return idx, true
 }
 
 // deleteProp removes one authored prop on the bound node and commits.
@@ -2243,7 +1833,7 @@ func (in *Inspector) setProp(name string, v any) {
 		}
 		in.fireChange()
 		if nowGrid != prevGrid {
-			in.fieldsSrc.Reload() // the Grid rows appear or go
+			in.layoutSrc.Reload() // the Grid rows appear or go
 		}
 		return
 	}
@@ -2256,9 +1846,9 @@ func (in *Inspector) setProp(name string, v any) {
 // rows. Every widget's style is ordinary theme.ColorValue / theme.DimValue FIELDS
 // now (the unified model), so this delegates to styleFieldRows: the tree shows the
 // style fields the variant opts into the inspector, editing each as a per-instance
-// override via the shared fieldValueCell. A widget with no style field opted in
+// override through OnPropertyEdited. A widget with no style field opted in
 // yields no rows (refreshStyleVisibility then hides the section — no dead control).
-func (in *Inspector) styleRows() []data.Row {
+func (in *Inspector) styleRows() []inputs.PropertyRow {
 	if in.node == nil || in.node.Type == sourcetrip.OpaqueType {
 		return nil
 	}
@@ -2271,7 +1861,7 @@ func (in *Inspector) styleRows() []data.Row {
 // list surfaces appear (VariantFields already applied that filter, and the Fields
 // tree skips these), so an Alert with no style opted-in yields an empty section
 // (refreshStyleVisibility then hides it — no dead control). Editing writes the
-// per-instance override to node.Props via the shared fieldValueCell, exactly as a
+// per-instance override to node.Props through OnPropertyEdited, exactly as a
 // content field does.
 // optedInStyleFields returns the selected node's style fields (theme.ColorValue /
 // theme.DimValue) that its variant's Show list surfaces — the Style tree's content
@@ -2290,14 +1880,12 @@ func (in *Inspector) optedInStyleFields() []InspectorField {
 	return out
 }
 
-func (in *Inspector) styleFieldRows(base string) []data.Row {
+func (in *Inspector) styleFieldRows(base string) []inputs.PropertyRow {
 	fields := in.optedInStyleFields()
 	schema := widgetschemaFieldsFor(base)
-	rows := make([]data.Row, 0, len(fields))
+	rows := make([]inputs.PropertyRow, 0, len(fields))
 	for _, f := range fields {
-		f := f
-		rows = append(rows, in.fieldRow("s", f, schema[f.Name], in.fieldValueCell("ip-s-val-"+f.Name, f, schema[f.Name]),
-			map[string]any{"Style": f.Label, "Value": fmt.Sprintf("%v", in.fieldCurrent(f))}))
+		rows = append(rows, in.fieldProperty("s", f, schema[f.Name]))
 	}
 	return rows
 }
@@ -2402,47 +1990,146 @@ func storeSpace(v theme.SpaceValue) string {
 	return v.String()
 }
 
-// gridRows are the Grid container's rows: the Columns mode switch, then
-// Min column width (fit) or Column count (fixed), then Gap.
-func (in *Inspector) gridRows() []data.Row {
+// gridModeLabels are the Columns mode choices: auto-fit, then fixed.
+var gridModeLabels = []string{"Fit to width", "Fixed"}
+
+// gridRows are the Grid container's rows: the Columns mode, then Min column
+// width (fit, with the live fit beneath it) or Column count (fixed), then Gap.
+func (in *Inspector) gridRows() []inputs.PropertyRow {
 	if !in.isGridHost() {
 		return nil
 	}
 	fit := in.gridFit()
-	rows := []data.Row{sectionRow("ip-grid-hdr", "Grid")}
-	add := func(key, label string, cell core.Widget) {
-		rows = append(rows, inspectorCellRow("grid", key, label, "ip-grid-name-"+key, cell, ""))
-	}
-	add("mode", "Columns", in.gridModeCell(fit))
+	mode := gridModeLabels[1]
 	if fit {
-		add("minCol", "Min column width", in.gridMinColCell())
-	} else {
-		add("cols", "Column count", in.gridColsCell())
+		mode = gridModeLabels[0]
 	}
-	add("gap", "Gap", in.gridGapCell())
+	rows := []inputs.PropertyRow{
+		{Key: "ip-grid-hdr", Kind: inputs.PropertySection, Label: "Grid"},
+		{Key: "grid:mode", Kind: inputs.PropertyValue, Label: "Columns",
+			Field: syntheticSpec("mode", "Columns", catalog.FieldEnum, "", gridModeLabels...), Value: mode},
+	}
+	if fit {
+		rows = append(rows, inputs.PropertyRow{Key: "grid:minCol", Kind: inputs.PropertyValue, Label: "Min column width",
+			Field: syntheticSpec(gridMinColKey, "Min column width", catalog.FieldFloat, "In spacing units."),
+			Value: spaceUnits(in.spaceProp(gridMinColKey, theme.UnitsSpace(55)))})
+		if c := in.gridCaption(); c != "" {
+			rows = append(rows, inputs.PropertyRow{Key: "grid:fit", Kind: inputs.PropertyNote, Label: "Fits", Note: c})
+		}
+	} else {
+		rows = append(rows, inputs.PropertyRow{Key: "grid:cols", Kind: inputs.PropertyValue, Label: "Column count",
+			Field: syntheticSpec(gridColsKey, "Column count", catalog.FieldInt, ""),
+			Value: intPropOr(in.node.Props[gridColsKey], 2)})
+	}
+	rows = append(rows, inputs.PropertyRow{Key: "grid:gap", Kind: inputs.PropertyValue, Label: "Gap",
+		Field: syntheticSpec(gridGapKey, "Gap", catalog.FieldFloat, "In spacing units."),
+		Value: spaceUnits(in.spaceProp(gridGapKey, theme.UnitsSpace(2)))})
 	return rows
 }
 
-func segmentedGroup(id string, labels []string, active int) *inputs.ButtonGroup {
-	bg := inputs.NewButtonGroup(id, theme.ButtonOutlined)
-	catalog.ApplyVariant(bg, "ButtonGroup", "Segmented")
-	bg.SetSize(theme.ButtonSizeSmall)
-	for i, l := range labels {
-		bg.AddButton(id+"_btn_"+strconv.Itoa(i), l)
+// layoutRows are the Layout grid's rows: Grid, Size, then Window. None with
+// no selection or an opaque one.
+func (in *Inspector) layoutRows() []inputs.PropertyRow {
+	if in.node == nil || in.node.Type == sourcetrip.OpaqueType {
+		return nil
 	}
-	bg.SetActive(active)
-	return bg
+	rows := in.gridRows()
+	// Per-instance size overrides apply to every widget (they live on the
+	// shared BaseWidget).
+	rows = append(rows, in.sizingRows()...)
+	// The MainWidget root's window choice is project configuration
+	// (configs/window.json), not a widget prop — but it surfaces here, with
+	// the rest of the layout, rather than in a bespoke inspector section.
+	rows = append(rows, in.windowRows()...)
+	return rows
 }
 
-func (in *Inspector) gridModeCell(fit bool) core.Widget {
-	active := 1
-	if fit {
-		active = 0
+// applyLayoutEdit commits an edit of a Layout grid row and reports whether
+// the key was one (every size:, grid: and window: key is, refused or not).
+// Out-of-range values are refused: nothing changes and no change fires.
+func (in *Inspector) applyLayoutEdit(ev inputs.PropertyEdited) bool {
+	group, key, ok := strings.Cut(string(ev.Key), ":")
+	if !ok {
+		return false
 	}
-	bg := segmentedGroup("ip-grid-val-mode", []string{"Fit to width", "Fixed"}, active)
-	// conformance:ignore hand-wiring row editor built per selection; no designer wire can target it
-	bg.SubscribeChanged(func(i int) { in.setGridMode(i == 0) })
-	return bg
+	switch group {
+	case "size":
+		if key == "span" {
+			switch l, _ := ev.Value.(string); l {
+			case "Full":
+				in.setHintInt(gridSpanKey, -1)
+			case "1":
+				in.setHintInt(gridSpanKey, 0)
+			default:
+				if n, err := strconv.Atoi(l); err == nil && n > 1 {
+					in.setHintInt(gridSpanKey, n)
+				}
+			}
+			return true
+		}
+		n, ok := ev.Value.(int)
+		if !ok || n < 0 {
+			return true
+		}
+		if n == 0 {
+			in.setHint(key, "")
+		} else {
+			in.setHint(key, strconv.Itoa(n))
+		}
+		return true
+	case "grid":
+		switch key {
+		case "mode":
+			in.setGridMode(ev.Value == gridModeLabels[0])
+		case gridMinColKey, "gap":
+			u, ok := ev.Value.(float64)
+			if !ok || (key == gridMinColKey && u <= 0) || u < 0 {
+				return true
+			}
+			prop := gridMinColKey
+			if key == "gap" {
+				prop = gridGapKey
+			}
+			in.setGridSpace(prop, theme.UnitsSpace(u))
+		case gridColsKey:
+			n, ok := ev.Value.(int)
+			if !ok || n < 1 || n > 12 || in.node.Props == nil {
+				return true
+			}
+			in.node.Props[gridColsKey] = n
+			in.fireChange()
+		}
+		return true
+	case "window":
+		if in.WindowDir == "" {
+			return true
+		}
+		cfg := windowconfig.Load(in.WindowDir)
+		switch key {
+		case "width", "height":
+			n, ok := ev.Value.(int)
+			if !ok || n <= 0 {
+				return true
+			}
+			if key == "width" {
+				cfg.Width = n
+			} else {
+				cfg.Height = n
+			}
+		case "fullscreen":
+			on, ok := ev.Value.(bool)
+			if !ok {
+				return true
+			}
+			cfg.Fullscreen = on
+		default:
+			return true
+		}
+		_ = windowconfig.Save(in.WindowDir, cfg)
+		in.fireChange()
+		return true
+	}
+	return false
 }
 
 // setGridMode switches the bound Grid between auto-fit and fixed columns:
@@ -2467,17 +2154,7 @@ func (in *Inspector) setGridMode(fit bool) {
 		delete(p, gridMinColKey)
 	}
 	in.fireChange()
-	in.fieldsSrc.Reload()
-}
-
-func (in *Inspector) gridMinColCell() core.Widget {
-	sf := inputs.NewSpaceField("ip-grid-val-minCol")
-	sf.SetSize(theme.TextInputSizeSmall)
-	sf.SetSpaceValue(in.spaceProp(gridMinColKey, theme.UnitsSpace(55)))
-	sf.SetHelperText(in.gridCaption())
-	// conformance:ignore hand-wiring row editor built per selection; no designer wire can target it
-	sf.SubscribeChanged(func(v theme.SpaceValue) { in.setGridSpace(gridMinColKey, v) })
-	return sf
+	in.layoutSrc.Reload() // Column count and Min column width swap rows
 }
 
 // setGridSpace stores a SpaceField pick under key (minCol or spacing). A
@@ -2514,29 +2191,6 @@ func (in *Inspector) gridCaption() string {
 	return fmt.Sprintf("%d %s at %d px", n, noun, inner)
 }
 
-func (in *Inspector) gridColsCell() core.Widget {
-	ni := inputs.NewNumberInput("ip-grid-val-cols")
-	ni.SetSize(theme.TextInputSizeSmall)
-	ni.Step = 1
-	ni.SetRange(1, 12)
-	ni.SetValue(float64(intPropOr(in.node.Props[gridColsKey], 2)))
-	// conformance:ignore hand-wiring row editor built per selection; no designer wire can target it
-	ni.SubscribeChanged(func(v float64) {
-		in.node.Props[gridColsKey] = min(12, max(1, int(v)))
-		in.fireChange()
-	})
-	return ni
-}
-
-func (in *Inspector) gridGapCell() core.Widget {
-	sf := inputs.NewSpaceField("ip-grid-val-gap")
-	sf.SetSize(theme.TextInputSizeSmall)
-	sf.SetSpaceValue(in.spaceProp(gridGapKey, theme.UnitsSpace(2)))
-	// conformance:ignore hand-wiring row editor built per selection; no designer wire can target it
-	sf.SubscribeChanged(func(v theme.SpaceValue) { in.setGridSpace(gridGapKey, v) })
-	return sf
-}
-
 func intPropOr(v any, def int) int {
 	switch n := v.(type) {
 	case int:
@@ -2566,9 +2220,9 @@ func (in *Inspector) autoGridParent() (parent *models.NodeJSON, liveCols int, ok
 	return p, cols, true
 }
 
-// spanRow is the Span segmented control of a child of an auto-fit grid:
-// segments 1..k then Full, k = max(2, live columns − 1, the authored span).
-func (in *Inspector) spanRow(liveCols int) data.Row {
+// spanRow is the Span choice of a child of an auto-fit grid: 1..k then Full,
+// k = max(2, live columns − 1, the authored span).
+func (in *Inspector) spanRow(liveCols int) inputs.PropertyRow {
 	cur := in.hintCurrentInt(gridSpanKey)
 	k := max(2, liveCols-1, cur)
 	labels := make([]string, 0, k+1)
@@ -2583,31 +2237,8 @@ func (in *Inspector) spanRow(liveCols int) data.Row {
 	case cur > 0:
 		active = cur - 1
 	}
-	bg := segmentedGroup("ip-size-val-span", labels, active)
-	// conformance:ignore hand-wiring row editor built per selection; no designer wire can target it
-	bg.SubscribeChanged(func(i int) {
-		switch {
-		case i >= k:
-			in.setHintInt(gridSpanKey, -1)
-		case i == 0:
-			in.setHintInt(gridSpanKey, 0)
-		default:
-			in.setHintInt(gridSpanKey, i+1)
-		}
-	})
-	return inspectorCellRow("size", "span", "Span", "ip-size-name-span", bg, cur)
-}
-
-// inspectorCellRow is one [name | editor] row of the Fields table keyed
-// "<group>:<key>", for the rows whose editor is a plain widget (the Grid rows
-// and the Span control) rather than a catalog field.
-func inspectorCellRow(group, key, label, nameID string, cell core.Widget, value any) data.Row {
-	return data.Row{
-		Key: data.Key(group + ":" + key), Label: label,
-		// conformance:ignore go-built-cells a single-widget editor beside its name, like every other Fields row
-		Cells:  []core.Widget{nameLabel(nameID, label), cell},
-		Record: map[string]any{"Field": label, "Value": value},
-	}
+	return inputs.PropertyRow{Key: "size:span", Kind: inputs.PropertyValue, Label: "Span",
+		Field: syntheticSpec("span", "Span", catalog.FieldEnum, "", labels...), Value: labels[active]}
 }
 
 // hintCurrentInt is hintCurrent without the "positive only" reading: a span of

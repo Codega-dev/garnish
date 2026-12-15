@@ -45,15 +45,13 @@ type WorkflowStatePanel struct {
 	fallbackEd *inputs.ComboBox
 	// routeSrc is the stamped routes-host source: one item per routing
 	// draft, in priority order. Add/delete/move ride precise source
-	// deltas (surviving rows keep their live editors and focus); full
-	// reseeds (state load, cancel) reload.
+	// deltas; full reseeds (state load, cancel) reload. The binding
+	// stamps rows from the declared row template, so a moved row
+	// re-stamps from its draft with every edit kept.
 	routeSrc *routeRowsSource
 	// routeKeySeq mints stable per-draft source keys; never reused, so
 	// a reattached row cannot collide with a live one.
 	routeKeySeq int
-	// routeSeq mints per-row widget id suffixes; never reused, so a
-	// rebuilt row cannot collide with a live one.
-	routeSeq int
 
 	// expandedGuard is the transition ID whose guard is open in the
 	// inline editor; "" shows the pick hint.
@@ -85,20 +83,16 @@ type WorkflowStatePanel struct {
 }
 
 // routeDraft is one editable routing row: a when-predicate plus its
-// destination state id, with the live widgets that edit them. Widgets
-// are rebuilt only on full refresh (state load, cancel); add, delete
-// and reorder move the row containers so in-progress edits elsewhere
-// survive.
+// destination state id. The stamped rows are rebuilt from the draft —
+// the source's deltas carry it — so add, delete and move keep
+// in-progress edits elsewhere: every edit lands in the draft first.
 type routeDraft struct {
 	when predicate.Node
 	to   string
 	// key is the draft's stable source identity: the stamped rows host
-	// tracks rows by key across add/delete/move, so surviving rows keep
-	// their live editors and focus.
-	key  data.Key
-	box  *core.BaseWidget
-	ed   *inputs.RuleEditor
-	dest *inputs.ComboBox
+	// tracks rows by key across add/delete/move, so a moved row
+	// re-stamps from this draft with every edit kept.
+	key data.Key
 }
 
 // NewWorkflowStatePanel constructs an empty panel. Nullary so the
@@ -109,6 +103,9 @@ type routeDraft struct {
 // (SetWorkflowState), never bound.
 func NewWorkflowStatePanel() *WorkflowStatePanel {
 	p := &WorkflowStatePanel{BaseWidget: core.NewBaseWidget("workflowStatePanel")}
+	// Build's bindData stamps the routes host from RoutesSource, so the
+	// source exists before Build runs; rows re-stamp from the drafts.
+	p.routeSrc = &routeRowsSource{dest: p.destOptions}
 	p.Build()
 	if fb, ok := core.FindByID(p, "panel-routes-fallback").(*inputs.ComboBox); ok && fb != nil {
 		p.fallbackEd = fb
@@ -338,15 +335,12 @@ func routeNode(when string) predicate.Node {
 // load, cancel) come through here.
 //
 // The host is stamped: the reseed publishes Reload and the binding
-// stamps one row per draft, so this owns no composition.
+// stamps one row per draft from the declared template, so this owns no
+// composition.
 func (p *WorkflowStatePanel) rebuildRouteRows() {
 	host, ok := core.FindByID(p, "panel-routes-host").(*inputs.Container)
 	if !ok || host == nil {
 		return
-	}
-	if p.routeSrc == nil {
-		p.routeSrc = &routeRowsSource{}
-		host.SetSource(p.routeSrc, p.routeItem)
 	}
 	p.routeSrc.Reseed(p.routes)
 	// An empty host is not a collapsed control — hide it so it takes no
@@ -354,6 +348,10 @@ func (p *WorkflowStatePanel) rebuildRouteRows() {
 	host.SetVisible(len(p.routes) > 0)
 	p.refreshOtherwiseCombo()
 }
+
+// RoutesSource is the rows the routing host stamps from its declared row
+// template: one per routing draft, in priority order.
+func (p *WorkflowStatePanel) RoutesSource() data.PagedSource[data.Row] { return p.routeSrc }
 
 // draftByKey resolves the live draft behind a stamped row key.
 func (p *WorkflowStatePanel) draftByKey(key data.Key) *routeDraft {
@@ -363,6 +361,42 @@ func (p *WorkflowStatePanel) draftByKey(key data.Key) *routeDraft {
 		}
 	}
 	return nil
+}
+
+// routeRow is the container stamped at draft position i, or nil when no
+// row is stamped there.
+func (p *WorkflowStatePanel) routeRow(i int) core.Widget {
+	host, ok := core.FindByID(p, "panel-routes-host").(*inputs.Container)
+	if !ok || host == nil {
+		return nil
+	}
+	ch := host.Children()
+	if i < 0 || i >= len(ch) {
+		return nil
+	}
+	return ch[i]
+}
+
+// routeEd is the when-editor stamped in row i, or nil. The row template
+// declares one constant id per widget, so the lookup is scoped to the
+// row: every row's editor answers to the same id.
+func (p *WorkflowStatePanel) routeEd(i int) *inputs.RuleEditor {
+	row := p.routeRow(i)
+	if row == nil {
+		return nil
+	}
+	ed, _ := core.FindByID(row, "panel-route-ed").(*inputs.RuleEditor)
+	return ed
+}
+
+// routeDest is the destination picker stamped in row i, or nil.
+func (p *WorkflowStatePanel) routeDest(i int) *inputs.ComboBox {
+	row := p.routeRow(i)
+	if row == nil {
+		return nil
+	}
+	cb, _ := core.FindByID(row, "panel-route-dest").(*inputs.ComboBox)
+	return cb
 }
 
 // routeRowItem is one stamped routes-host row: a routing draft tracked
@@ -375,10 +409,31 @@ type routeRowItem struct {
 // routeRowsSource is the synchronous in-memory source behind a stamped
 // routes host: reseeds reload wholesale, structural edits publish
 // precise deltas, and pages resolve synchronously so a bound host
-// populates during layout with no pump.
+// populates during layout with no pump. Every row carries its draft's
+// editable data, so a stamped row rebuilds from the draft with every
+// edit kept.
 type routeRowsSource struct {
+	// dest lists the picker options for a destination, keeping the
+	// stored one when the catalog no longer names it.
+	dest    func(keep string) []inputs.ComboOption
 	items   []routeRowItem
 	changes core.Publisher[data.Change[data.Row]]
+}
+
+// row renders one draft as its stamped row: the canonical predicate,
+// the destination value, and the picker's option lists.
+func (s *routeRowsSource) row(it routeRowItem) data.Row {
+	var labels, values []string
+	for _, o := range s.dest(it.draft.to) {
+		labels = append(labels, o.Label)
+		values = append(values, o.Value)
+	}
+	return data.Row{Key: it.key, Label: "route", Record: map[string]any{
+		"when":       it.draft.when.Canonical(),
+		"to":         it.draft.to,
+		"destLabels": labels,
+		"destValues": values,
+	}}
 }
 
 // Changes is the broadcast point the binding subscribes to.
@@ -405,7 +460,7 @@ func (s *routeRowsSource) Page(_ data.Key, offset, limit int, done func(data.Pag
 	}
 	rows := make([]data.Row, 0, end-offset)
 	for _, it := range s.items[offset:end] {
-		rows = append(rows, data.Row{Key: it.key, Label: "route"})
+		rows = append(rows, s.row(it))
 	}
 	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
 }
@@ -424,7 +479,7 @@ func (s *routeRowsSource) Reseed(drafts []*routeDraft) {
 func (s *routeRowsSource) Append(d *routeDraft) {
 	it := routeRowItem{key: d.key, draft: d}
 	s.items = append(s.items, it)
-	row := data.Row{Key: it.key, Label: "route"}
+	row := s.row(it)
 	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeInsert, Index: len(s.items) - 1, Key: it.key, Item: &row})
 }
 
@@ -467,7 +522,7 @@ func (s *routeRowsSource) Move(d *routeDraft, j int) {
 	s.items = append(s.items, routeRowItem{})
 	copy(s.items[j+1:], s.items[j:])
 	s.items[j] = it
-	row := data.Row{Key: it.key, Label: "route"}
+	row := s.row(it)
 	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeInsert, Index: j, Key: it.key, Item: &row})
 }
 
@@ -503,11 +558,6 @@ func (p *WorkflowStatePanel) destOptions(keep string) []inputs.ComboOption {
 // addRoute appends a blank routing row. Live rows are untouched, so
 // in-progress edits elsewhere survive.
 func (p *WorkflowStatePanel) addRoute() {
-	host, ok := core.FindByID(p, "panel-routes-host").(*inputs.Container)
-	if !ok || host == nil {
-		return
-	}
-	p.ensureRouteSrc(host)
 	p.routeKeySeq++
 	r := &routeDraft{
 		key:  data.Key(fmt.Sprintf("route-%d", p.routeKeySeq)),
@@ -517,46 +567,46 @@ func (p *WorkflowStatePanel) addRoute() {
 	p.routeSrc.Append(r)
 }
 
-// ensureRouteSrc binds the routes host to its source (idempotent): the
-// entry point for structural edits before the first full reseed.
-func (p *WorkflowStatePanel) ensureRouteSrc(host *inputs.Container) {
-	if p.routeSrc == nil {
-		p.routeSrc = &routeRowsSource{}
-		host.SetSource(p.routeSrc, p.routeItem)
+// deleteRouteRow drops the routing row behind a stamped row's key. An
+// empty table with a fallback is valid (everything lands on otherwise).
+func (p *WorkflowStatePanel) deleteRouteRow(key string) {
+	d := p.draftByKey(data.Key(key))
+	if d == nil {
+		return
 	}
-}
-
-// deleteRoute drops one routing row. An empty table with a fallback is
-// valid (everything lands on otherwise).
-func (p *WorkflowStatePanel) deleteRoute(r *routeDraft) {
 	host, ok := core.FindByID(p, "panel-routes-host").(*inputs.Container)
 	if !ok || host == nil {
 		return
 	}
-	p.ensureRouteSrc(host)
-	for i, d := range p.routes {
-		if d != r {
-			continue
+	p.routeSrc.Remove(d)
+	for i, x := range p.routes {
+		if x == d {
+			p.routes = append(p.routes[:i], p.routes[i+1:]...)
+			break
 		}
-		p.routeSrc.Remove(d)
-		p.routes = append(p.routes[:i], p.routes[i+1:]...)
-		host.SetVisible(len(p.routes) > 0)
-		return
 	}
+	host.SetVisible(len(p.routes) > 0)
 }
 
-// moveRoute reorders one routing row; order is priority (first match
-// wins). The draft entry and its stamped row move together, so live
-// rows keep their editors and focus.
-func (p *WorkflowStatePanel) moveRoute(r *routeDraft, dir int) {
-	host, ok := core.FindByID(p, "panel-routes-host").(*inputs.Container)
-	if !ok || host == nil {
+// moveRouteUp raises one routing row; order is priority (first match
+// wins). The draft and its stamped row move together, and the moved row
+// re-stamps from the draft with every edit kept.
+func (p *WorkflowStatePanel) moveRouteUp(key string) { p.moveRouteByKey(key, -1) }
+
+// moveRouteDown lowers one routing row.
+func (p *WorkflowStatePanel) moveRouteDown(key string) { p.moveRouteByKey(key, 1) }
+
+// moveRouteByKey reorders the routing row behind a stamped row's key by
+// dir: the draft entry and its stamped row move together, and the moved
+// row re-stamps from the draft with every edit kept.
+func (p *WorkflowStatePanel) moveRouteByKey(key string, dir int) {
+	d := p.draftByKey(data.Key(key))
+	if d == nil {
 		return
 	}
-	p.ensureRouteSrc(host)
 	i := -1
-	for k, d := range p.routes {
-		if d == r {
+	for k, x := range p.routes {
+		if x == d {
 			i = k
 			break
 		}
@@ -565,8 +615,24 @@ func (p *WorkflowStatePanel) moveRoute(r *routeDraft, dir int) {
 	if i < 0 || j < 0 || i >= len(p.routes) || j >= len(p.routes) {
 		return
 	}
-	p.routeSrc.Move(r, j)
+	p.routeSrc.Move(d, j)
 	p.routes = moveDraft(p.routes, i, j)
+}
+
+// setRouteWhen lands a stamped row's predicate edit in its draft, so the
+// edit survives the row re-stamping on move or reseed.
+func (p *WorkflowStatePanel) setRouteWhen(key string, n predicate.Node) {
+	if d := p.draftByKey(data.Key(key)); d != nil {
+		d.when = n
+	}
+}
+
+// setRouteDest lands a stamped row's destination pick in its draft, so
+// the pick survives the row re-stamping on move or reseed.
+func (p *WorkflowStatePanel) setRouteDest(key string, ev ComboChangeEvent) {
+	if d := p.draftByKey(data.Key(key)); d != nil {
+		d.to = strings.TrimSpace(ev.Value)
+	}
 }
 
 // moveDraft moves element i to position j in a draft slice, both indexed
@@ -594,28 +660,28 @@ func (p *WorkflowStatePanel) refreshOtherwiseCombo() {
 
 // saveRoutes validates the draft and fires it: every route needs a
 // complete condition and a known destination, and otherwise is required.
-// Editors flush pending trigger text first, so visible input always counts.
+// The stamped editors flush pending trigger text first and land it in
+// the draft, so visible input always counts.
 func (p *WorkflowStatePanel) saveRoutes() {
 	routes := make([]workflowgraph.Route, 0, len(p.routes))
 	for i, r := range p.routes {
-		if r.ed == nil {
-			continue
+		if ed := p.routeEd(i); ed != nil {
+			ed.CommitPendingText()
+			r.when = ed.Node()
 		}
-		r.ed.CommitPendingText()
-		n := r.ed.Node()
-		to := ""
-		if r.dest != nil {
-			to = strings.TrimSpace(r.dest.Value())
+		if dest := p.routeDest(i); dest != nil {
+			dest.CommitPendingText()
+			r.to = strings.TrimSpace(dest.Value())
 		}
-		if !routeWhenReady(n) || to == "" {
+		if !routeWhenReady(r.when) || r.to == "" {
 			p.setStatus(fmt.Sprintf("Route %d needs a complete condition and a destination.", i+1))
 			return
 		}
-		if _, ok := p.byID[to]; !ok {
+		if _, ok := p.byID[r.to]; !ok {
 			p.setStatus(fmt.Sprintf("Route %d names an unknown destination — pick one from the list.", i+1))
 			return
 		}
-		routes = append(routes, workflowgraph.Route{When: n.Canonical(), To: to})
+		routes = append(routes, workflowgraph.Route{When: r.when.Canonical(), To: r.to})
 	}
 	fb := ""
 	if p.fallbackEd != nil {

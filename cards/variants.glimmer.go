@@ -45,19 +45,19 @@ func (variants *Variants) Build() {
 	vm_fields_hdr := inputs.NewLabel("vm-fields-hdr", "Fields")
 	vm_fields_hdr.Typography = theme.UITextStyleSubtitle
 	vm_panel.AddChild(vm_fields_hdr)
-	Tree1 := inputs.NewTree("Tree1")
-	Tree1.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Show", Field: "Show"}, inputs.TreeColumn{Title: "Field", Field: "Field"}, inputs.TreeColumn{Title: "Value", Field: "Value"}})
-	Tree1.OverflowY = inputs.OverflowAuto
-	vm_panel.AddChild(Tree1)
+	FieldsGrid := inputs.NewPropertyGrid("FieldsGrid")
+	FieldsGrid.SetActions([]inputs.PropertyAction{{Name: condActionAdd, Icon: theme.IconAdd, Tooltip: "Add condition"}})
+	FieldsGrid.SetToggleTitle("Show")
+	vm_panel.AddChild(FieldsGrid)
 	vm_sep_3 := inputs.NewSeparator("vm-sep-3")
 	vm_panel.AddChild(vm_sep_3)
 	vm_style_hdr := inputs.NewLabel("vm-style-hdr", "Style")
 	vm_style_hdr.Typography = theme.UITextStyleSubtitle
 	vm_panel.AddChild(vm_style_hdr)
-	Tree2 := inputs.NewTree("Tree2")
-	Tree2.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Show", Field: "Set"}, inputs.TreeColumn{Title: "Style", Field: "Style"}, inputs.TreeColumn{Title: "Value", Field: "Value"}})
-	Tree2.OverflowY = inputs.OverflowAuto
-	vm_panel.AddChild(Tree2)
+	StyleGrid := inputs.NewPropertyGrid("StyleGrid")
+	StyleGrid.SetActions([]inputs.PropertyAction{{Name: condActionAdd, Icon: theme.IconAdd, Tooltip: "Add condition"}})
+	StyleGrid.SetToggleTitle("Show")
+	vm_panel.AddChild(StyleGrid)
 	vm_sep_4 := inputs.NewSeparator("vm-sep-4")
 	vm_panel.AddChild(vm_sep_4)
 	vm_rules_hdr_row := inputs.NewContainer("vm-rules-hdr-row")
@@ -75,11 +75,10 @@ func (variants *Variants) Build() {
 	vm_rule_add.SetTooltip("Add rule")
 	vm_rules_hdr_row.AddChild(vm_rule_add)
 	vm_panel.AddChild(vm_rules_hdr_row)
-	Tree3 := inputs.NewTree("Tree3")
-	Tree3.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Rule", Field: "Rule"}, inputs.TreeColumn{Title: "Value", Field: "Value"}, inputs.TreeColumn{Field: "Actions"}})
-	Tree3.SetVisible(false)
-	Tree3.OverflowY = inputs.OverflowAuto
-	vm_panel.AddChild(Tree3)
+	RulesGrid := inputs.NewPropertyGrid("RulesGrid")
+	RulesGrid.SetVisible(false)
+	RulesGrid.SetActions([]inputs.PropertyAction{{Name: gridActionUp, Icon: theme.IconArrowUp, Tooltip: "Move up"}, {Name: gridActionDown, Icon: theme.IconArrowDown, Tooltip: "Move down"}, {Name: gridActionDelete, Icon: theme.IconDelete, Tooltip: "Delete"}})
+	vm_panel.AddChild(RulesGrid)
 	vm_rules_empty := inputs.NewLabel("vm-rules-empty", "No conditional rules — uniform chrome decides.")
 	vm_rules_empty.SetVisible(false)
 	vm_panel.AddChild(vm_rules_empty)
@@ -88,10 +87,8 @@ func (variants *Variants) Build() {
 	vm_childstyles_hdr := inputs.NewLabel("vm-childstyles-hdr", "Child styles")
 	vm_childstyles_hdr.Typography = theme.UITextStyleSubtitle
 	vm_panel.AddChild(vm_childstyles_hdr)
-	Tree4 := inputs.NewTree("Tree4")
-	Tree4.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Rule", Field: "Rule"}, inputs.TreeColumn{Title: "Value", Field: "Value"}, inputs.TreeColumn{Field: "Actions"}})
-	Tree4.OverflowY = inputs.OverflowAuto
-	vm_panel.AddChild(Tree4)
+	ChildStylesGrid := inputs.NewPropertyGrid("ChildStylesGrid")
+	vm_panel.AddChild(ChildStylesGrid)
 	vm_childstyles_empty := inputs.NewLabel("vm-childstyles-empty", "No child styles.")
 	vm_panel.AddChild(vm_childstyles_empty)
 	vm_sep_6 := inputs.NewSeparator("vm-sep-6")
@@ -110,10 +107,9 @@ func (variants *Variants) Build() {
 	vm_desc_add.SetTooltip("Add descendant")
 	vm_desc_hdr_row.AddChild(vm_desc_add)
 	vm_panel.AddChild(vm_desc_hdr_row)
-	Tree5 := inputs.NewTree("Tree5")
-	Tree5.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Descendant", Field: "Descendant"}, inputs.TreeColumn{Title: "Value", Field: "Value"}, inputs.TreeColumn{Field: "Actions"}})
-	Tree5.OverflowY = inputs.OverflowAuto
-	vm_panel.AddChild(Tree5)
+	DescendantsGrid := inputs.NewPropertyGrid("DescendantsGrid")
+	DescendantsGrid.SetActions([]inputs.PropertyAction{{Name: gridActionUp, Icon: theme.IconArrowUp, Tooltip: "Move up"}, {Name: gridActionDown, Icon: theme.IconArrowDown, Tooltip: "Move down"}, {Name: gridActionAdd, Icon: theme.IconAdd, Tooltip: "Add"}, {Name: gridActionDelete, Icon: theme.IconDelete, Tooltip: "Delete"}})
+	vm_panel.AddChild(DescendantsGrid)
 	vm_desc_empty := inputs.NewLabel("vm-desc-empty", "No descendant styles — children wear their code defaults.")
 	vm_panel.AddChild(vm_desc_empty)
 	Spacer1 := inputs.NewSpacer("Spacer1")
@@ -124,63 +120,77 @@ func (variants *Variants) Build() {
 	vm_stub.Wrap = true
 	variants.AddChild(vm_stub)
 
+	// Wires
+	FieldsGrid.SubscribeEdited(func(v inputs.PropertyEdited) { variants.OnFieldsGridEdited(v) })
+	FieldsGrid.SubscribeToggled(func(v inputs.PropertyToggled) { variants.OnFieldsGridToggled(v) })
+	FieldsGrid.SubscribeAction(func(v inputs.PropertyActionEvent) { variants.OnFieldsGridAction(v) })
+	FieldsGrid.SubscribeActivated(func(v inputs.PropertyActivated) { variants.OnFieldsGridActivated(v) })
+	StyleGrid.SubscribeEdited(func(v inputs.PropertyEdited) { variants.OnStyleGridEdited(v) })
+	StyleGrid.SubscribeToggled(func(v inputs.PropertyToggled) { variants.OnStyleGridToggled(v) })
+	StyleGrid.SubscribeAction(func(v inputs.PropertyActionEvent) { variants.OnStyleGridAction(v) })
+	StyleGrid.SubscribeActivated(func(v inputs.PropertyActivated) { variants.OnStyleGridActivated(v) })
+	DescendantsGrid.SubscribeEdited(func(v inputs.PropertyEdited) { variants.OnDescendantsGridEdited(v) })
+	DescendantsGrid.SubscribeAction(func(v inputs.PropertyActionEvent) { variants.OnDescendantsGridAction(v) })
+	RulesGrid.SubscribeEdited(func(v inputs.PropertyEdited) { variants.OnRulesGridEdited(v) })
+	RulesGrid.SubscribeAction(func(v inputs.PropertyActionEvent) { variants.OnRulesGridAction(v) })
+
 	// Data
 	variants.bindData()
 }
 
 // Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a
 // widget (its Target) to a query; the binding runtime reads these to wire it.
-var VariantsTree1Dataset = models.Dataset{
-	Name:       "tree1",
-	Target:     "Tree1",
+var VariantsFieldsGridDataset = models.Dataset{
+	Name:       "fieldsGrid",
+	Target:     "FieldsGrid",
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "FieldsSource"},
 }
 
-var VariantsTree2Dataset = models.Dataset{
-	Name:       "tree2",
-	Target:     "Tree2",
+var VariantsStyleGridDataset = models.Dataset{
+	Name:       "styleGrid",
+	Target:     "StyleGrid",
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "StyleSource"},
 }
 
-var VariantsTree3Dataset = models.Dataset{
-	Name:       "tree3",
-	Target:     "Tree3",
+var VariantsRulesGridDataset = models.Dataset{
+	Name:       "rulesGrid",
+	Target:     "RulesGrid",
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "RulesSource"},
 }
 
-var VariantsTree4Dataset = models.Dataset{
-	Name:       "tree4",
-	Target:     "Tree4",
+var VariantsChildStylesGridDataset = models.Dataset{
+	Name:       "childStylesGrid",
+	Target:     "ChildStylesGrid",
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "ChildStylesSource"},
 }
 
-var VariantsTree5Dataset = models.Dataset{
-	Name:       "tree5",
-	Target:     "Tree5",
+var VariantsDescendantsGridDataset = models.Dataset{
+	Name:       "descendantsGrid",
+	Target:     "DescendantsGrid",
 	SourceFunc: &models.FuncSource{Recv: "Variants", Name: "DescendantsSource"},
 }
 
 // bindData wires this page's datasets to their widgets — generated from
 // the Configure data wizard; re-generated on every save.
 func (variants *Variants) bindData() {
-	Tree1, _ := core.FindByID(variants, "Tree1").(*inputs.Tree)
-	Tree2, _ := core.FindByID(variants, "Tree2").(*inputs.Tree)
-	Tree3, _ := core.FindByID(variants, "Tree3").(*inputs.Tree)
-	Tree4, _ := core.FindByID(variants, "Tree4").(*inputs.Tree)
-	Tree5, _ := core.FindByID(variants, "Tree5").(*inputs.Tree)
+	FieldsGrid, _ := core.FindByID(variants, "FieldsGrid").(*inputs.PropertyGrid)
+	StyleGrid, _ := core.FindByID(variants, "StyleGrid").(*inputs.PropertyGrid)
+	RulesGrid, _ := core.FindByID(variants, "RulesGrid").(*inputs.PropertyGrid)
+	ChildStylesGrid, _ := core.FindByID(variants, "ChildStylesGrid").(*inputs.PropertyGrid)
+	DescendantsGrid, _ := core.FindByID(variants, "DescendantsGrid").(*inputs.PropertyGrid)
 
-	// Tree1 ← VariantsTree1Dataset
-	Tree1.SetSource(variants.FieldsSource())
+	// FieldsGrid ← VariantsFieldsGridDataset
+	FieldsGrid.SetSource(variants.FieldsSource())
 
-	// Tree2 ← VariantsTree2Dataset
-	Tree2.SetSource(variants.StyleSource())
+	// StyleGrid ← VariantsStyleGridDataset
+	StyleGrid.SetSource(variants.StyleSource())
 
-	// Tree3 ← VariantsTree3Dataset
-	Tree3.SetSource(variants.RulesSource())
+	// RulesGrid ← VariantsRulesGridDataset
+	RulesGrid.SetSource(variants.RulesSource())
 
-	// Tree4 ← VariantsTree4Dataset
-	Tree4.SetSource(variants.ChildStylesSource())
+	// ChildStylesGrid ← VariantsChildStylesGridDataset
+	ChildStylesGrid.SetSource(variants.ChildStylesSource())
 
-	// Tree5 ← VariantsTree5Dataset
-	Tree5.SetSource(variants.DescendantsSource())
+	// DescendantsGrid ← VariantsDescendantsGridDataset
+	DescendantsGrid.SetSource(variants.DescendantsSource())
 }

@@ -26,12 +26,21 @@ import (
 type Palette struct {
 	*core.BaseWidget
 	types *data.Strings
+	tree  *inputs.Tree
 }
 
 // NewPalette builds the Palette composite widget.
 func NewPalette() *Palette {
 	w := &Palette{BaseWidget: core.NewBaseWidget("palette")}
 	w.Build()
+	if t := core.FindByID(w, "palette-tree"); t != nil {
+		if tr, ok := t.(*inputs.Tree); ok {
+			w.tree = tr
+			// No rows until the host binds the source (pages' bindPalette):
+			// an empty root, so the unbound tree renders empty, not absent.
+			tr.SetRoot(&inputs.TreeNode{})
+		}
+	}
 	w.types = data.NewStrings()
 	if search, ok := core.FindByID(w, "palette-search").(*inputs.ComboBox); ok {
 		search.SetSource(w.types)
@@ -41,3 +50,6 @@ func NewPalette() *Palette {
 
 // SetWidgetTypes replaces the search's option list: the palette's widget type names.
 func (w *Palette) SetWidgetTypes(types []string) { w.types.SetAll(types) }
+
+// Tree returns the palette's declared row tree; the host binds its source and drag payload.
+func (w *Palette) Tree() *inputs.Tree { return w.tree }

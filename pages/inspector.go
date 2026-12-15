@@ -16,9 +16,9 @@ import (
 	"example.com/garnish/pkg/icons"
 	"example.com/garnish/pkg/icons/material"
 	"example.com/garnish/widgets"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -63,47 +63,31 @@ const (
 	hintsKey = "hints"
 )
 
-// customFieldsFor builds the per-selection "dynamic middle" of the inspector —
-// everything that is neither the common chrome (type / ID / Variant) nor the
-// Sizing / Style accordions: the tab-header section, the widget-specific curated
-// fields (Variant excluded — it's a common field), ButtonGroup members, and
-// synthetic props. Called from the persistent scaffold path
-// (Designer.fillInspectorScaffold). The layout-engine kind is now a first-class
-// LayoutKind variant field surfaced by the composite inspector's field path, so
-// it no longer appears here.
-func customFieldsFor(reg *catalog.Registry, node, parent *models.NodeJSON, live, liveParent core.Widget, onChange func(), paletteTypes, clickFuncs []string) (fields []core.Widget) {
-	return customFieldsForCtx(nil, nil, reg, node, parent, live, liveParent, onChange, paletteTypes, clickFuncs)
-}
-
-// customFieldsForCtx is customFieldsFor with the document and schema
-// column resolver the tab header's Badge count row needs to offer record
-// bindings (a nil doc renders the static row only). The designer wiring
-// passes both; other callers keep the binding-free shape.
-func customFieldsForCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, reg *catalog.Registry, node, parent *models.NodeJSON, live, liveParent core.Widget, onChange func(), paletteTypes, clickFuncs []string) (fields []core.Widget) {
+// inspectorSectionsFor builds the per-selection inspector sections the
+// composite inspector's declared section Containers take: the tab-header and
+// step-header sections, the sheet-break print section, a Button's click
+// functions and an editor's document content. The Data / Record / Field-bind
+// sections need Designer state, so the caller (Designer.fillInspectorScaffold)
+// adds them; the synthetic props are rows (syntheticPropRows).
+func inspectorSectionsFor(doc *models.Document, columnsFor func(table string) []schemaColumn, reg *catalog.Registry, node, parent *models.NodeJSON, live, liveParent core.Widget, onChange func(), clickFuncs []string) cards.InspectorSections {
 	if node.Props == nil {
 		node.Props = map[string]interface{}{}
 	}
+	var sec cards.InspectorSections
 	if hdr := buildTabHeaderSectionCtx(doc, columnsFor, node, parent, liveParent, onChange); hdr != nil {
-		fields = append(fields, hdr)
+		sec.TabHeader = hdr
 	}
 	if hdr := buildStepHeaderSection(node, parent, liveParent, onChange); hdr != nil {
-		fields = append(fields, hdr)
+		sec.StepHeader = hdr
 	}
-	fields = append(fields, buildPrintSection(node, onChange))
-
-	entry := reg.Get(node.Type)
-	regKey := ""
-	if entry != nil {
-		regKey = entry.ConstructKey()
+	sec.Print = buildPrintSection(node, onChange)
+	switch node.Type {
+	case "Button":
+		sec.OnClick = buildClickFuncEditor(node, onChange, clickFuncs)
+	case "Editor", "GoEditor":
+		sec.Content = buildEditorContentEditor(node, live, onChange)
 	}
-
-	// Widget-specific schema fields render in the scaffold's Fields tree
-	// (Inspector.FieldsSource), not here — this slot carries only the sections
-	// the tree can't express (headers, member lists, synthetic props, and the
-	// data/record sections the Designer appends in fillInspectorScaffold).
-	_ = regKey
-	fields = append(fields, renderSyntheticProps(node.Type, node, live, onChange, clickFuncs)...)
-	return fields
+	return sec
 }
 
 // variantField returns the curated "Variant" enum field for a widget type, or
@@ -255,7 +239,7 @@ func currentVariantName(node *models.NodeJSON, infos []catalog.VariantInfo) stri
 // bindEnumCombo points an existing ComboBox at an enum field: sets its options,
 // pre-selects the current value, and wires the change handler, returning the
 // unsubscribe handle. Used to bind the scaffold's persistent Variant combo in
-// place rather than recreating it (cf. renderEnumRow, which builds a fresh one).
+// place rather than recreating it.
 // Callers drain the handle before re-binding (see bindCommonChrome).
 func bindEnumCombo(cmb *inputs.ComboBox, f widgetschema.Field, node *models.NodeJSON, live core.Widget, onChange func()) func() {
 	names := make([]string, len(f.EnumOptions))
@@ -317,8 +301,8 @@ func filterByCuratedFields(fields []widgetschema.Field, entry *catalog.Entry) []
 // ButtonGroup's enum-ctor-arg fields are still editable here — they're
 // fine; Tree/Table/List's Columns is tree-shape and rendered normally).
 func shouldSkipInspectorField(nodeType string, f widgetschema.Field) bool {
-	// OverflowX / OverflowY are surfaced through the synthetic "Scroll" control
-	// (None / Vertical / Horizontal / Both) that renderSyntheticProps adds for
+	// OverflowX / OverflowY are surfaced through the synthetic "Scroll" row
+	// (None / Vertical / Horizontal / Both) that syntheticPropRows adds for
 	// Container — a friendlier view than two raw four-mode CSS-overflow enums.
 	// The fields stay code-settable and round-trip exactly as before (Hidden and
 	// always-on Scroll remain code-only overrides); they're just not shown as two
@@ -336,9 +320,9 @@ func shouldSkipInspectorField(nodeType string, f widgetschema.Field) bool {
 			return true
 		}
 	}
-	// Splitter's Ratio is surfaced as a split-position slider in the synthetic
-	// Splitter section (buildSplitterControls) — a raw 0..1 float field reads as
-	// a mystery knob, where the slider says "drag to size the panes."
+	// Splitter's Ratio is surfaced as the Split row of the synthetic grid
+	// (splitterRows) — a raw 0..1 float field reads as a mystery knob, where
+	// the row is labelled "Split" and its doc says which pane it sizes.
 	if nodeType == "Splitter" && f.Name == "Ratio" {
 		return true
 	}
@@ -385,49 +369,151 @@ func fieldVisibleInInspector(f widgetschema.Field, variantAllow map[string]bool,
 	return !contentFiltered || variantAllow[f.Name]
 }
 
-// renderSyntheticProps returns editors for the per-widget properties that
-// have no exported struct field — mirroring sourcetrip's special-prop
-// hooks so an edit here round-trips through Construct/Emit.
-func renderSyntheticProps(typ string, node *models.NodeJSON, live core.Widget, onChange func(), clickFuncs []string) []core.Widget {
-	var out []core.Widget
-	switch typ {
-	case "Button":
-		out = append(out, buildClickFuncEditor(node, onChange, clickFuncs))
+// syntheticPropRows returns the ip-synthetic grid rows for the per-widget
+// properties that have no exported struct field, mirroring sourcetrip's
+// special-prop hooks so an edit round-trips through Construct/Emit: a
+// StackedWidget's active page, a FileExplorer's root, a Container's scroll
+// axes and a Splitter's split and handle. The rows are pure data;
+// applySyntheticEdit writes an edit back to the node.
+func syntheticPropRows(node *models.NodeJSON, live core.Widget) []inputs.PropertyRow {
+	var rows []inputs.PropertyRow
+	switch node.Type {
 	case "StackedWidget":
-		n := labelledNumberField("ed_fld_active", inspectorIntDigits, "Active")
-		n.Decimals = 0
-		n.Step = 1
-		n.SetValue(readNumberProp(node, "active", 0))
-		n.SubscribeChanged(func(v float64) {
-			node.Props["active"] = int(v)
-			if onChange != nil {
-				onChange()
-			}
+		rows = append(rows, inputs.PropertyRow{
+			Key:   "syn:active",
+			Label: "Active",
+			Field: glimcat.FieldSpec{Name: "active", Label: "Active", Type: glimcat.FieldInt},
+			Value: int(readNumberProp(node, "active", 0)),
 		})
-		out = append(out, n)
 	case "FileExplorer":
-		ti := labelledTextInput("ed_fld_root", "Root")
 		rootStr, _ := node.Props["root"].(string)
-		ti.SetText(rootStr)
-		ti.SubscribeChanged(func(v string) {
-			if v == "" {
-				delete(node.Props, "root")
-			} else {
-				node.Props["root"] = v
-			}
-			if onChange != nil {
-				onChange()
-			}
+		rows = append(rows, inputs.PropertyRow{
+			Key:   "syn:root",
+			Label: "Root",
+			Field: glimcat.FieldSpec{Name: "root", Label: "Root", Type: glimcat.FieldString},
+			Value: rootStr,
 		})
-		out = append(out, ti)
-	case "Editor", "GoEditor":
-		out = append(out, buildEditorContentEditor(node, live, onChange))
 	case "Container":
-		out = append(out, buildScrollControl(node, live, onChange))
+		rows = append(rows, inputs.PropertyRow{
+			Key:   "syn:scroll",
+			Label: "Scroll",
+			Field: glimcat.FieldSpec{Name: "Scroll", Label: "Scroll", Type: glimcat.FieldEnum, Options: scrollFieldOptions()},
+			Value: scrollOptions[scrollChoiceFor(node, live)],
+		})
 	case "Splitter":
-		out = append(out, buildSplitterControls(node, live, onChange)...)
+		rows = append(rows, splitterRows(node, live)...)
 	}
-	return out
+	return rows
+}
+
+// splitterRows are the Splitter's pane-sizing rows, read as the former
+// splitter controls did. When a pane is pinned to a Fixed size, that fixed
+// extent drives the split, so a note replaces the split row. The handle row
+// is always shown.
+func splitterRows(node *models.NodeJSON, live core.Widget) []inputs.PropertyRow {
+	ratio, handle := 0.5, 1.5
+	fixedPane := false
+	if sp, ok := live.(*inputs.Splitter); ok && sp != nil {
+		// Seed from the splitter's effective split so an auto (content-driven)
+		// or fixed-pane splitter shows its real division, not a stale 0.
+		ratio, handle = sp.CurrentRatio(), sp.HandleMult
+		fixedPane = sp.HasFixedPane()
+	}
+	ratio = readNumberProp(node, "Ratio", ratio)
+	handle = readNumberProp(node, "HandleMult", handle)
+
+	var rows []inputs.PropertyRow
+	if fixedPane {
+		const note = "A pane is set to a Fixed size, which drives the split. Drag the handle to resize it, or clear that pane's Fixed width to split by ratio."
+		rows = append(rows, inputs.PropertyRow{
+			Key:   "syn:split",
+			Kind:  inputs.PropertyNote,
+			Label: "Split",
+			Note:  "Set by a pane's Fixed size",
+			Field: glimcat.FieldSpec{Name: "split", Doc: note},
+		})
+	} else {
+		rows = append(rows, inputs.PropertyRow{
+			Key:   "syn:split",
+			Label: "First pane %",
+			Field: glimcat.FieldSpec{Name: "split", Label: "First pane %", Type: glimcat.FieldInt, Doc: splitterSplitLabel(ratio)},
+			Value: int(ratio*100 + 0.5),
+		})
+	}
+	rows = append(rows, inputs.PropertyRow{
+		Key:   "syn:handle",
+		Label: "Handle size (x grid)",
+		Field: glimcat.FieldSpec{Name: "handle", Label: "Handle size (x grid)", Type: glimcat.FieldFloat},
+		Value: handle,
+	})
+	return rows
+}
+
+// scrollFieldOptions are the Scroll row's enum options: the scroll* names
+// themselves, valued by their labels (the row's Value is the picked name).
+func scrollFieldOptions() []glimcat.FieldOption {
+	opts := make([]glimcat.FieldOption, len(scrollOptions))
+	for i, o := range scrollOptions {
+		opts[i] = glimcat.FieldOption{Label: o, Value: o}
+	}
+	return opts
+}
+
+// applySyntheticEdit writes one ip-synthetic row edit back to the node and
+// reports whether it changed node.Props. The row key picks the property; an
+// edit whose key is unknown, whose value does not decode, or whose value is
+// out of range (a negative active page, a split outside 0..100, a handle
+// <= 0) is refused.
+func applySyntheticEdit(node *models.NodeJSON, ev inputs.PropertyEdited) bool {
+	if node.Props == nil {
+		node.Props = map[string]interface{}{}
+	}
+	switch ev.Key {
+	case "syn:active":
+		n, ok := ev.Value.(int)
+		if !ok || n < 0 {
+			return false
+		}
+		node.Props["active"] = n
+	case "syn:root":
+		s, ok := ev.Value.(string)
+		if !ok {
+			return false
+		}
+		if s == "" {
+			if _, had := node.Props["root"]; !had {
+				return false
+			}
+			delete(node.Props, "root")
+		} else {
+			node.Props["root"] = s
+		}
+	case "syn:scroll":
+		s, ok := ev.Value.(string)
+		if !ok {
+			return false
+		}
+		i := slices.Index(scrollOptions, s)
+		if i < 0 {
+			return false
+		}
+		applyScrollChoice(node, i)
+	case "syn:split":
+		n, ok := ev.Value.(int)
+		if !ok || n < 0 || n > 100 {
+			return false
+		}
+		node.Props["Ratio"] = float64(n) / 100
+	case "syn:handle":
+		f, ok := ev.Value.(float64)
+		if !ok || f <= 0 {
+			return false
+		}
+		node.Props["HandleMult"] = f
+	default:
+		return false
+	}
+	return true
 }
 
 // buildEditorContentEditor renders the Editor's document-content editor:
@@ -462,62 +548,6 @@ func buildEditorContentEditor(node *models.NodeJSON, live core.Widget, onChange 
 	return ti
 }
 
-// buildSplitterControls renders the Splitter's pane-sizing controls. When both
-// panes are flexible it shows a split-position slider (the fraction given to
-// the first pane — left for a vertical split, top for a horizontal one) with a
-// live percentage readout. When a pane is pinned to a Fixed size, that fixed
-// extent drives the split, so the slider would be inert — it's replaced with a
-// note pointing at the pane's own Fixed-size control. The handle thickness is
-// always shown. Ratio and HandleMult live in the widgetschema and round-trip
-// through Emit; the fixed extent rides on the pane's own size hints.
-func buildSplitterControls(node *models.NodeJSON, live core.Widget, onChange func()) []core.Widget {
-	ratio, handle := 0.5, 1.5
-	fixedPane := false
-	if sp, ok := live.(*inputs.Splitter); ok && sp != nil {
-		// Seed from the splitter's effective split so an auto (content-driven)
-		// or fixed-pane splitter shows its real division, not a stale 0.
-		ratio, handle = sp.CurrentRatio(), sp.HandleMult
-		fixedPane = sp.HasFixedPane()
-	}
-	ratio = readNumberProp(node, "Ratio", ratio)
-	handle = readNumberProp(node, "HandleMult", handle)
-
-	var out []core.Widget
-	if fixedPane {
-		note := inputs.NewLabel("ed_splitter_fixed_note",
-			"A pane is set to a Fixed size, which drives the split. Drag the handle to resize it, or clear that pane's Fixed width to split by ratio.")
-		note.Wrap = true
-		out = append(out, note)
-	} else {
-		readout := inputs.NewLabel("ed_splitter_ratio_lbl", splitterSplitLabel(ratio))
-		slider := inputs.NewSlider("ed_splitter_ratio")
-		slider.Min, slider.Max, slider.Step = 0, 1, 0.05
-		slider.SetStretch(1, 0)
-		slider.SetValue(ratio)
-		slider.SubscribeChanged(func(v float64) {
-			node.Props["Ratio"] = v
-			readout.SetText(splitterSplitLabel(v))
-			if onChange != nil {
-				onChange()
-			}
-		})
-		out = append(out, readout, slider)
-	}
-
-	handleField := labelledNumberField("ed_splitter_handle", inspectorFloatDigits, "Handle size (x grid)")
-	handleField.Decimals = 2
-	handleField.Step = 0.25
-	handleField.SetValue(handle)
-	handleField.SubscribeChanged(func(v float64) {
-		node.Props["HandleMult"] = v
-		if onChange != nil {
-			onChange()
-		}
-	})
-
-	return append(out, handleField)
-}
-
 // splitterSplitLabel formats a split ratio as the two panes' percentages, so
 // the slider reads as a concrete size allocation ("First 60% · Second 40%").
 func splitterSplitLabel(ratio float64) string {
@@ -532,7 +562,7 @@ func splitterSplitLabel(ratio float64) string {
 }
 
 // scrollOptions are the Container "Scroll" control's choices, in order. The
-// index is the source of truth (None=0 … Both=3); see buildScrollControl.
+// index is the source of truth (None=0 … Both=3); see syntheticPropRows.
 var scrollOptions = []string{"None", "Vertical", "Horizontal", "Both"}
 
 const (
@@ -541,33 +571,6 @@ const (
 	scrollHorizontal
 	scrollBoth
 )
-
-// buildScrollControl renders the Container's single "Scroll" inspector control,
-// a friendly view over the OverflowX / OverflowY fields. It reads what the box
-// actually does here — the live widget's effective modes, which fold an
-// author-fixed axis with no explicit choice into a derived scroll — so a fixed
-// container the author never touched still reads as scrolling. Picking an axis
-// sets it to OverflowAuto (a scrollbar appears only when content overflows);
-// choosing None on an axis clears the prop back to the unset default (Visible),
-// except on a fixed axis, where it writes OverflowHidden so the box clips
-// without a bar. The raw four-mode Overflow enums stay out of the inspector.
-//
-// It reads/writes the same OverflowX / OverflowY props the schema round-trips,
-// so there's no second representation to keep in sync: a container authored as
-// `c.OverflowY = inputs.OverflowAuto` shows as "Vertical" and saves back
-// identically. An axis left at Hidden/Scroll by code reads as it actually is
-// (Auto or Scroll both count) and is only normalised if the user touches it.
-func buildScrollControl(node *models.NodeJSON, live core.Widget, onChange func()) core.Widget {
-	cmb := labelledComboBox("ed_fld_Scroll", scrollOptions, "Scroll")
-	cmb.Selected = scrollChoiceFor(node, live)
-	cmb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-		applyScrollChoice(node, ev.Index)
-		if onChange != nil {
-			onChange()
-		}
-	})
-	return cmb
-}
 
 // scrollChoiceFor maps a container to a scroll* index. It reads the live
 // widget's effective modes when it has one — so a fixed axis with no explicit
@@ -666,68 +669,7 @@ func axisFixedInHints(node *models.NodeJSON, key string) bool {
 // free-text field — useful for tests and for naming a function you're
 // about to write.
 func buildClickFuncEditor(node *models.NodeJSON, onChange func(), clickFuncs []string) core.Widget {
-	box := plainBox("ip_onclick")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-
-	get := func() []interface{} {
-		return nodeops.AsInterfaceSlice(node.Props["onClick"])
-	}
-	set := func(v []interface{}) {
-		if len(v) == 0 {
-			delete(node.Props, "onClick")
-		} else {
-			node.Props["onClick"] = v
-		}
-		if onChange != nil {
-			onChange()
-		}
-	}
-
-	var rebuild func()
-	rebuild = func() {
-		box.ClearChildren()
-		box.AddChild(sectionHeader("ip_onclick_hdr", "On click"))
-
-		ac := inputs.NewComboBox("ed_fld_onClick", clickFuncs)
-		ac.SetComboVariant(inputs.ComboFreeSolo)
-		ac.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-			name := strings.TrimSpace(ev.Value)
-			if name == "" {
-				return
-			}
-			cur := get()
-			for _, v := range cur {
-				if s, _ := v.(string); s == name {
-					return // already chosen
-				}
-			}
-			set(append(append([]interface{}{}, cur...), name))
-			rebuild()
-		})
-		box.AddChild(ac)
-
-		for i, v := range get() {
-			idx := i
-			name, _ := v.(string)
-			row := plainBox(fmt.Sprintf("ip_onclick_row_%d", idx))
-			row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-			lbl := inputs.NewLabel(fmt.Sprintf("ip_onclick_v_%d", idx), name)
-			lbl.SetStretch(1, 0)
-			row.AddChild(lbl)
-			del := inspectorDeleteButton(fmt.Sprintf("ip_onclick_del_%d", idx), func() {
-				cur := get()
-				if idx < 0 || idx >= len(cur) {
-					return
-				}
-				set(append(append([]interface{}{}, cur[:idx]...), cur[idx+1:]...))
-				rebuild()
-			})
-			row.AddChild(del)
-			box.AddChild(row)
-		}
-	}
-	rebuild()
-	return box
+	return NewOnClickSection(node, onChange, clickFuncs)
 }
 
 // buildTabHeaderSection returns a "Tab header" editor when node is a tab
@@ -771,13 +713,11 @@ func buildTabHeaderSectionCtx(doc *models.Document, columnsFor func(table string
 	idx := railIndexForChild(nodeops.GetTabKinds(parent), childIdx)
 	tc, _ := liveParent.(nodeops.TabContainer)
 
-	box := plainBox("ip-tabhdr")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	box.AddChild(sectionHeader("ip-tabhdr-hdr", "Tab header"))
+	section := NewTabHeaderSection()
 
 	// Label.
 	labels := tabLabelStrings(parent)
-	ti := labelledTextInput("ed_tabhdr_label", "Label")
+	ti := core.FindByID(section, "ed_tabhdr_label").(*inputs.TextInput)
 	if idx < len(labels) {
 		ti.SetText(labels[idx])
 	}
@@ -795,17 +735,22 @@ func buildTabHeaderSectionCtx(doc *models.Document, columnsFor func(table string
 			onChange()
 		}
 	})
-	box.AddChild(ti)
 
 	// Icon.
-	box.AddChild(buildTabIconRow(parent, idx, tc, onChange))
+	iconAc := core.FindByID(section, "ed_tabhdr_icon").(*inputs.ComboBox)
+	bindTabIconPicker(iconAc, parent, idx, tc, onChange)
 
 	// Badge count (tab rail entries only — a spacer or action has no
 	// badge, so no row).
 	if tabKindAt(parent, idx) == nodeops.TabKindTab {
-		box.AddChild(buildTabBadgeRowCtx(doc, columnsFor, parent, idx, tc, onChange))
+		badgeRow := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
+		bindTabBadgeRow(badgeRow, doc, columnsFor, parent, idx, tc, onChange)
+		badgeRow.SetVisible(true)
+		host := core.FindByID(section, "ed_tabhdr_badge-host").(*inputs.Container)
+		host.SetVisible(true)
+		host.SetContent(badgeRow)
 	}
-	return box
+	return section
 }
 
 // buildStepHeaderSection returns a "Step" editor when node is a step of a
@@ -833,11 +778,9 @@ func buildStepHeaderSection(node, parent *models.NodeJSON, liveParent core.Widge
 	}
 	sc, _ := liveParent.(nodeops.StepContainer)
 
-	box := plainBox("ip-stephdr")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	box.AddChild(sectionHeader("ip-stephdr-hdr", "Step"))
+	section := NewStepHeaderSection()
 
-	ti := labelledTextInput("ed_stephdr_label", "Label")
+	ti := core.FindByID(section, "ed_stephdr_label").(*inputs.TextInput)
 	if s, ok := node.Props["stepLabel"].(string); ok {
 		ti.SetText(s)
 	}
@@ -853,8 +796,7 @@ func buildStepHeaderSection(node, parent *models.NodeJSON, liveParent core.Widge
 			onChange()
 		}
 	})
-	box.AddChild(ti)
-	return box
+	return section
 }
 
 // buildTabIconRow renders the tab-icon picker for tab idx of a
@@ -863,6 +805,14 @@ func buildStepHeaderSection(node, parent *models.NodeJSON, liveParent core.Widge
 // parent.Props["tabIcons"][idx] (sized to fit, gaps as "") and calls
 // SetTabIconByName on the live host; "(none)" clears it.
 func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) core.Widget {
+	ac := labelledAutocomplete("ed_tabhdr_icon", []string{}, "Icon")
+	bindTabIconPicker(ac, parent, idx, tc, onChange)
+	return ac
+}
+
+// bindTabIconPicker wires the tab-icon autocomplete (options, current value
+// and change subscription) for tab idx of a TabView/SidebarTabs parent.
+func bindTabIconPicker(ac *inputs.ComboBox, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) {
 	const iconNone = "(none)"
 	options := append([]string{iconNone}, allIconNames()...)
 
@@ -871,7 +821,7 @@ func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, 
 	if idx < len(tabIcons) {
 		current = tabIcons[idx]
 	}
-	ac := labelledAutocomplete("ed_tabhdr_icon", options, "Icon")
+	ac.SetOptions(options)
 	ac.SetValue(current)
 	ac.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 		name := ev.Value
@@ -899,8 +849,6 @@ func buildTabIconRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, 
 			onChange()
 		}
 	})
-
-	return ac
 }
 
 // tabKindAt returns rail entry idx's kind, defaulting to tab past the
@@ -934,6 +882,14 @@ func setTabBadgeCount(parent *models.NodeJSON, idx, n int) {
 // ƒ functions — and picking binds the slot's TabBadgeCount binding;
 // outside one the picker hides and the row is the plain number editor.
 func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) core.Widget {
+	row := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
+	bindTabBadgeRow(row, doc, columnsFor, parent, idx, tc, onChange)
+	return row
+}
+
+// bindTabBadgeRow seeds and binds the badge-count row for tab idx of a
+// TabView/SidebarTabs parent (static label + combo + picker).
+func bindTabBadgeRow(row *cards.InspectorTabBadgeRow, doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) {
 	writeStatic := func(n int) {
 		setTabBadgeCount(parent, idx, n)
 		if tc != nil {
@@ -943,7 +899,6 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 			onChange()
 		}
 	}
-	row := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
 	// Seed before registering the commit: the editor's wire fires on every
 	// SetText, so this order keeps the seed from firing a spurious write.
 	staticText := ""
@@ -987,12 +942,11 @@ func buildTabBadgeRowCtx(doc *models.Document, columnsFor func(table string) []s
 						onChange()
 					}
 				})
-				return row
+				return
 			}
 		}
 	}
 	row.SetPickerVisible(false)
-	return row
 }
 
 // tabIconStrings returns the parent's tabIcons prop as []string,
@@ -1039,32 +993,6 @@ func toIfaceStrings(in []string) []interface{} {
 		out[i] = s
 	}
 	return out
-}
-
-// buildIconPicker renders an Autocomplete over every available icon name
-// plus a sentinel "(none)" entry. Selecting an entry writes the snake_case
-// name into node.Props[key]; selecting "(none)" clears it. This is the editor
-// for a catalog.FieldIcon field (Label.IconName, Button.EndIcon, Chip.Icon, …)
-// — an icon name is an ordinary field, not a special section.
-func buildIconPicker(key, label string, node *models.NodeJSON, onChange func()) core.Widget {
-	const iconNone = "(none)"
-	options := append([]string{iconNone}, allIconNames()...)
-
-	current := readString(node.Props, key, "")
-	ac := labelledAutocomplete("ed_fld_"+key, options, label)
-	ac.SetValue(current)
-	ac.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-		if ev.Value == iconNone || ev.Value == iconDivider || ev.Value == "" {
-			delete(node.Props, key)
-		} else {
-			node.Props[key] = ev.Value
-		}
-		if onChange != nil {
-			onChange()
-		}
-	})
-
-	return ac
 }
 
 // semanticIconEntries is the ordered list of glimmer theme icon constants
@@ -1127,15 +1055,19 @@ var semanticIconEntries = []struct{ name, label string }{
 // distinct from a field's floating label: bold overline-style caps in the
 // Primary tone with a top gap, so sections read as headings rather than as
 // another property row.
-func sectionHeader(id, text string) core.Widget {
+func styleSectionHeader(l *inputs.Label) {
 	tok := theme.Active().Tokens
-	lbl := inputs.NewLabel(id, text)
-	lbl.Typography = theme.UITextStyleOverline // small, uppercase, letter-spaced
+	l.Typography = theme.UITextStyleOverline
 	fg := tok.Primary
-	lbl.SetStyle(&render.Style{
+	l.SetStyle(&render.Style{
 		TextColor: &fg,
 		Padding:   render.Box{Top: tok.Space(2), Bottom: tok.Space(1)},
 	})
+}
+
+func sectionHeader(id, text string) core.Widget {
+	lbl := inputs.NewLabel(id, text)
+	styleSectionHeader(lbl)
 	return lbl
 }
 

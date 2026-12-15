@@ -16,8 +16,6 @@ import (
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // --- doc mutation helpers (mirror inspector_datasource.go's dataset helpers) --
@@ -1173,15 +1171,18 @@ func buildRecordSection(doc *models.Document, node *models.NodeJSON, reg *catalo
 	if !canBeRecordScope(doc, reg, node) {
 		return nil
 	}
-	box := core.NewBaseWidget("ed_recordSection")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1.5)))
+	sec := NewRecordScopeSection()
+	tableCmb, _ := core.FindByID(sec, "ed_recordSource").(*inputs.ComboBox)
+	masterCmb, _ := core.FindByID(sec, "ed_recordFrom").(*inputs.ComboBox)
+	triggerCmb, _ := core.FindByID(sec, "ed_recordTrigger").(*inputs.ComboBox)
+	seedBox, _ := core.FindByID(sec, "ed_recordSeed").(*inputs.Container)
 
 	current := recordSourceField(doc, node.ID)
 	tableOpts := append([]string{noneOption}, tables...)
 	if current != "" && indexOfString(tableOpts, current) < 0 {
 		tableOpts = append(tableOpts, current)
 	}
-	tableCmb := labelledAutocomplete("ed_recordSource", tableOpts, "Record")
+	tableCmb.SetOptions(tableOpts)
 	tableCmb.SetValue(current)
 	tableCmb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 		table := ev.Value
@@ -1192,7 +1193,6 @@ func buildRecordSection(doc *models.Document, node *models.NodeJSON, reg *catalo
 			onChange() // rebuilds the inspector, revealing/hiding the master combo
 		}
 	})
-	box.AddChild(tableCmb)
 
 	// The master picker only makes sense once the container is a record scope,
 	// and only when a master exists to pick: with no widget exposing a
@@ -1206,7 +1206,7 @@ func buildRecordSection(doc *models.Document, node *models.NodeJSON, reg *catalo
 			if curMaster != "" && indexOfString(masterOpts, curMaster) < 0 {
 				masterOpts = append(masterOpts, curMaster)
 			}
-			masterCmb := labelledComboBox("ed_recordFrom", masterOpts, "Record from")
+			masterCmb.SetOptions(masterOpts)
 			selectOption(masterCmb, masterOpts, curMaster)
 			masterCmb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 				m := ev.Value
@@ -1217,7 +1217,7 @@ func buildRecordSection(doc *models.Document, node *models.NodeJSON, reg *catalo
 					onChange()
 				}
 			})
-			box.AddChild(masterCmb)
+			masterCmb.SetVisible(true)
 		}
 
 		// The trigger picker only makes sense once a master is chosen: it flips
@@ -1225,12 +1225,7 @@ func buildRecordSection(doc *models.Document, node *models.NodeJSON, reg *catalo
 		// (double-click) output — the latter is the "open the row in a detail
 		// dialog" flow. Hidden without a master (no dead control).
 		if curMaster != "" {
-			const (
-				onSelectLabel   = "Selection"
-				onActivateLabel = "Double-click"
-			)
-			triggerCmb := labelledComboBox("ed_recordTrigger",
-				[]string{onSelectLabel, onActivateLabel}, "On")
+			const onActivateLabel = "Double-click" // the declared second option
 			if recordKeyField(rb) == recordKeyOnActivate {
 				triggerCmb.Selected = 1
 			}
@@ -1243,52 +1238,58 @@ func buildRecordSection(doc *models.Document, node *models.NodeJSON, reg *catalo
 					onChange()
 				}
 			})
-			box.AddChild(triggerCmb)
+			triggerCmb.SetVisible(true)
 		}
 
 		if columnsFor != nil {
 			if cols := columnsFor(rb.QueryField()); len(cols) > 0 {
-				box.AddChild(buildRecordSeedRow(doc, reg, node.ID, cols, onChange))
+				fillRecordSeed(sec, doc, reg, node.ID, cols, onChange)
+				seedBox.SetVisible(true)
 			}
 		}
 	}
-	return box
+	return sec
 }
 
 // buildRecordSeedRow renders the naming convention's controls for a bound
 // record scope: the action that seeds every unbound control whose id names a
 // column, and the standing report of what the convention noticed but would not
-// decide.
+// decide. It is the Record section's ed_recordSeed container, filled.
+func buildRecordSeedRow(doc *models.Document, reg *catalog.Registry, scopeID string, columns []schemaColumn, onChange func()) core.Widget {
+	sec := NewRecordScopeSection()
+	fillRecordSeed(sec, doc, reg, scopeID, columns, onChange)
+	return core.FindByID(sec, "ed_recordSeed")
+}
+
+// fillRecordSeed fills the section's seed controls from the document.
 //
 // The report is recomputed on each inspector rebuild rather than shown once
 // after a seed, because all of it is true of the document as it stands — an
 // ambiguous name and an unshown column stay true until someone changes them,
 // and a message that appears once and scrolls away is how they get missed. The
 // button follows the same rule in the other direction: with nothing left to
-// seed there is nothing for it to do, so it isn't rendered.
-func buildRecordSeedRow(doc *models.Document, reg *catalog.Registry, scopeID string, columns []schemaColumn, onChange func()) core.Widget {
-	tk := theme.Active().Tokens
-	box := core.NewBaseWidget("ed_recordSeed")
-	box.SetLayout(layout.NewVerticalLayout(tk.Space(0.5)))
-
+// seed there is nothing for it to do, so it stays hidden.
+func fillRecordSeed(s *RecordScopeSection, doc *models.Document, reg *catalog.Registry, scopeID string, columns []schemaColumn, onChange func()) {
 	rep := previewRecordSeed(doc, reg, scopeID, columns)
 
 	if n := len(rep.Bound); n > 0 {
-		btn := inputs.NewButton("ed_recordSeedBtn", fmt.Sprintf("Bind %s by name", plural(n, "field")))
-		btn.SetVariant(theme.ButtonText)
+		btn, _ := core.FindByID(s, "ed_recordSeedBtn").(*inputs.Button)
+		btn.SetText(fmt.Sprintf("Bind %s by name", plural(n, "field")))
 		btn.SubscribeClicked(func() {
 			if len(seedRecordFieldsReport(doc, reg, scopeID, columns).Bound) > 0 && onChange != nil {
 				onChange()
 			}
 		})
-		box.AddChild(btn)
+		btn.SetVisible(true)
 	}
-	for _, note := range recordSeedNotes(rep) {
-		lbl := inputs.NewLabel("ed_recordSeedNote"+bindNameKey(note.id), note.text)
-		lbl.Wrap = true
-		box.AddChild(lbl)
+	notes := recordSeedNotes(rep)
+	texts := make([]string, 0, len(notes))
+	for _, note := range notes {
+		texts = append(texts, note.text)
 	}
-	return box
+	s.notes.SetAll(texts)
+	notesBox, _ := core.FindByID(s, "ed_recordSeedNotes").(*inputs.Container)
+	notesBox.SetVisible(len(notes) > 0)
 }
 
 // seedNote is one line of a scope's standing report.

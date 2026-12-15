@@ -1,14 +1,12 @@
 package cards
 
 import (
-	"fmt"
 	"strconv"
 
 	"example.com/garnish/app/models"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // ToolbarContentPanel is a Toolbar's Content step ("Section content") in the
@@ -27,39 +25,52 @@ type ToolbarContentPanel struct {
 	env BindEnv
 	ds  *models.Dataset
 
-	host     *inputs.Container
 	hint     *inputs.Label
 	selected string
 
-	// contentSrc is the stamped content-host source: one item per content
-	// row (a placeholder note, one member/option row per entry, or the add
-	// affordance for the selected section kind). Every rebuild reseeds it
-	// wholesale — exactly like the old ClearChildren rebuild — so this
-	// owns no composition.
-	contentSrc *toolbarContentRowsSource
-	// contentSeq mints per-row shell id suffixes; never reused, so a
-	// reseeded row cannot collide with a live one.
-	contentSeq int
+	// members and options are the rows the members and options hosts stamp
+	// from their declared row templates; rebuild reseeds them wholesale.
+	members *inputs.SliceSource[toolbarMemberItem]
+	options *inputs.SliceSource[toolbarOptionItem]
 
-	seeding bool
+	noteEmpty, noteDivider, noteOther *inputs.Label
+	membersSection, optionsSection    *inputs.Container
+	membersHost, optionsHost          *inputs.Container
+
 	changed core.Publisher[BindChange]
 }
 
 // NewToolbarContentPanel builds the panel over env. Not nullary: a panel
 // needs the host's services, so it is mounted by the binding dialog rather
-// than dropped from the palette.
+// than dropped from the palette. The panel is left exactly as Build declares
+// it until SetSection or SetDataset mirrors a selection.
 func NewToolbarContentPanel(env BindEnv) *ToolbarContentPanel {
-	p := &ToolbarContentPanel{BaseWidget: core.NewBaseWidget("toolbar-content-panel"), env: env}
+	p := &ToolbarContentPanel{
+		BaseWidget: core.NewBaseWidget("toolbar-content-panel"),
+		env:        env,
+		members:    newToolbarMembersSource(),
+		options:    newToolbarOptionsSource(),
+	}
 	p.Build()
 	p.SetStretch(1, 1)
-	p.host, _ = core.FindByID(p, "ToolbarContentHost").(*inputs.Container)
+	p.noteEmpty, _ = core.FindByID(p, "tb-content-empty").(*inputs.Label)
+	p.noteDivider, _ = core.FindByID(p, "tb-content-divider").(*inputs.Label)
+	p.noteOther, _ = core.FindByID(p, "tb-content-other").(*inputs.Label)
+	p.membersSection, _ = core.FindByID(p, "ToolbarMembersSection").(*inputs.Container)
+	p.optionsSection, _ = core.FindByID(p, "ToolbarOptionsSection").(*inputs.Container)
+	p.membersHost, _ = core.FindByID(p, "ToolbarMembersHost").(*inputs.Container)
+	p.optionsHost, _ = core.FindByID(p, "ToolbarOptionsHost").(*inputs.Container)
 	p.hint, _ = core.FindByID(p, "ToolbarContentHint").(*inputs.Label)
-	p.contentSrc = &toolbarContentRowsSource{}
-	if p.host != nil {
-		p.host.SetSource(p.contentSrc, p.contentItem)
-	}
 	return p
 }
+
+// MembersSource is the members host's rows: one per member of the selected
+// group section, stamped from the host's declared row template.
+func (p *ToolbarContentPanel) MembersSource() data.PagedSource[data.Row] { return p.members }
+
+// OptionsSource is the options host's rows: one per option of the selected
+// combo section, stamped from the host's declared row template.
+func (p *ToolbarContentPanel) OptionsSource() data.PagedSource[data.Row] { return p.options }
 
 // SubscribeChanged registers fn for every edit; returns an unsubscribe.
 func (p *ToolbarContentPanel) SubscribeChanged(fn func(BindChange)) func() {
@@ -99,38 +110,53 @@ func (p *ToolbarContentPanel) sectionNode(id string) *models.NodeJSON {
 }
 
 func (p *ToolbarContentPanel) rebuild() {
-	if p.host == nil || p.contentSrc == nil {
-		return
-	}
 	n := p.sectionNode(p.selected)
-	var items []toolbarContentItem
+	var members []toolbarMemberItem
+	var options []toolbarOptionItem
+	show := p.noteEmpty
+	var section *inputs.Container
 	switch {
 	case n == nil:
-		items = []toolbarContentItem{toolbarNoteItem("tb-content-empty", "Select a section in Sections to edit its content.")}
 		setLabel(p.hint, "")
 	case n.Type == "ButtonGroup":
+		show, section = nil, p.membersSection
 		for i, m := range contentMembers(n) {
-			items = append(items, toolbarMemberItem(n.ID, i, m))
+			badge := strconv.Itoa(i)
+			if onclick := contentMemberOnClick(m); onclick != "" {
+				badge += " → " + onclick
+			}
+			members = append(members, toolbarMemberItem{idx: i, badge: badge,
+				label: contentMemberLabel(m), icon: contentMemberIcon(m)})
 		}
-		items = append(items, toolbarAddItem(toolbarContentAddMember, n.ID))
 		setLabel(p.hint, "Clicks wire in Actions — member names shown with → predate member wires and are read-only here.")
 	case n.Type == "ComboBox":
+		show, section = nil, p.optionsSection
 		for i, opt := range contentComboOptions(n) {
-			items = append(items, toolbarOptionItem(n.ID, i, opt))
+			options = append(options, toolbarOptionItem{idx: i, value: opt})
 		}
-		items = append(items, toolbarAddItem(toolbarContentAddOption, n.ID))
 		setLabel(p.hint, "A query-bound combo keeps its options from its dataset.")
 	case n.Type == "Separator":
-		items = []toolbarContentItem{toolbarNoteItem("tb-content-divider", "Dividers carry no content — reorder or delete them from Sections.")}
+		show = p.noteDivider
 		setLabel(p.hint, "")
 	default:
-		items = []toolbarContentItem{toolbarNoteItem("tb-content-other",
-			n.Type+" sections bind through their own Configure data wizard; fold policy lives in Sections.")}
+		show = p.noteOther
+		setLabel(p.noteOther, n.Type+" sections bind through their own Configure data wizard; fold policy lives in Sections.")
 		setLabel(p.hint, "")
 	}
-	// The host is stamped: the reseed publishes Reload and the binding
-	// stamps one row per item, so this owns no composition.
-	p.contentSrc.Reseed(items)
+	for _, l := range []*inputs.Label{p.noteEmpty, p.noteDivider, p.noteOther} {
+		if l != nil {
+			l.SetVisible(l == show)
+		}
+	}
+	for _, c := range []*inputs.Container{p.membersSection, p.optionsSection} {
+		if c != nil {
+			c.SetVisible(c == section)
+		}
+	}
+	p.members.Items = members
+	p.options.Items = options
+	p.members.Reload()
+	p.options.Reload()
 }
 
 func contentMemberLabel(m interface{}) string {
@@ -178,218 +204,123 @@ func contentMembers(n *models.NodeJSON) []interface{} {
 	return nil
 }
 
-// toolbarContentKind names the stamped content-host row shapes: a single
-// placeholder note, one row per group member or combo option, or the add
-// affordance for the selected section kind.
-type toolbarContentKind string
-
-const (
-	toolbarContentNote      toolbarContentKind = "note"
-	toolbarContentMember    toolbarContentKind = "member"
-	toolbarContentOption    toolbarContentKind = "option"
-	toolbarContentAddMember toolbarContentKind = "add-member"
-	toolbarContentAddOption toolbarContentKind = "add-option"
-)
-
-// toolbarContentItem is one stamped content-host row: a placeholder note,
-// a group member or combo option snapshot, or an add affordance.
-type toolbarContentItem struct {
-	key     data.Key
-	kind    toolbarContentKind
-	id      string // note label id
-	sid     string // section id for member/option/add rows
-	idx     int
-	label   string // member label snapshot
-	icon    string // member icon snapshot
-	onclick string // member wire snapshot (badge suffix)
-	text    string // note text / option value snapshot
+// toolbarMemberItem is one stamped member row: the index badge (with the
+// member-wire suffix when one exists) and the label and icon snapshots.
+type toolbarMemberItem struct {
+	idx                int
+	badge, label, icon string
 }
 
-func toolbarNoteItem(id, text string) toolbarContentItem {
-	return toolbarContentItem{kind: toolbarContentNote, id: id, text: text}
+// toolbarOptionItem is one stamped option row: the option value snapshot.
+type toolbarOptionItem struct {
+	idx   int
+	value string
 }
 
-func toolbarMemberItem(sid string, idx int, m interface{}) toolbarContentItem {
-	return toolbarContentItem{kind: toolbarContentMember, sid: sid, idx: idx,
-		label: contentMemberLabel(m), icon: contentMemberIcon(m), onclick: contentMemberOnClick(m)}
+func newToolbarMembersSource() *inputs.SliceSource[toolbarMemberItem] {
+	key := func(it toolbarMemberItem) inputs.RowKey { return inputs.RowKey(strconv.Itoa(it.idx)) }
+	return &inputs.SliceSource[toolbarMemberItem]{
+		Key: key,
+		Row: func(it toolbarMemberItem) inputs.Row {
+			return inputs.Row{Key: key(it), Record: map[string]any{"badge": it.badge, "label": it.label, "icon": it.icon}}
+		},
+	}
 }
 
-func toolbarOptionItem(sid string, idx int, opt string) toolbarContentItem {
-	return toolbarContentItem{kind: toolbarContentOption, sid: sid, idx: idx, text: opt}
+func newToolbarOptionsSource() *inputs.SliceSource[toolbarOptionItem] {
+	key := func(it toolbarOptionItem) inputs.RowKey { return inputs.RowKey(strconv.Itoa(it.idx)) }
+	return &inputs.SliceSource[toolbarOptionItem]{
+		Key: key,
+		Row: func(it toolbarOptionItem) inputs.Row {
+			return inputs.Row{Key: key(it), Record: map[string]any{"value": it.value}}
+		},
+	}
 }
 
-func toolbarAddItem(kind toolbarContentKind, sid string) toolbarContentItem {
-	return toolbarContentItem{kind: kind, sid: sid}
+// addSelectedMember appends a member to the selected group (the add button's wire).
+func (p *ToolbarContentPanel) addSelectedMember() { p.addMember(p.selected) }
+
+// addSelectedOption appends an option to the selected combo (the add button's wire).
+func (p *ToolbarContentPanel) addSelectedOption() { p.addOption(p.selected) }
+
+// selectedMembers resolves a member row key against the selected group.
+func (p *ToolbarContentPanel) selectedMembers(key string) (*models.NodeJSON, []interface{}, int, bool) {
+	sec := p.sectionNode(p.selected)
+	ms := contentMembers(sec)
+	idx, err := strconv.Atoi(key)
+	if sec == nil || err != nil || idx < 0 || idx >= len(ms) {
+		return nil, nil, 0, false
+	}
+	return sec, ms, idx, true
 }
 
-// row delivers the item as a data Row: the kind plus the snapshots the row
-// updater binds from.
-func (it toolbarContentItem) row() data.Row {
-	return data.Row{Key: it.key, Label: string(it.kind), Record: map[string]any{
-		"kind": it.kind, "id": it.id, "sid": it.sid, "index": it.idx,
-		"label": it.label, "icon": it.icon, "onclick": it.onclick, "text": it.text,
-	}}
-}
-
-// toolbarContentRowsSource is the synchronous in-memory source behind the
-// stamped content host: rebuilds reseed it wholesale (a Reload, so the
-// binding stamps one row per item), and Page resolves synchronously so a
-// bound host populates during layout with no pump.
-type toolbarContentRowsSource struct {
-	items   []toolbarContentItem
-	changes core.Publisher[data.Change[data.Row]]
-	seq     int
-}
-
-// Changes is the broadcast point the binding subscribes to.
-func (s *toolbarContentRowsSource) Changes() *core.Publisher[data.Change[data.Row]] {
-	return &s.changes
-}
-
-// Page windows the flat item list and invokes done synchronously, so a
-// bound host populates during layout. Total is the full item count.
-func (s *toolbarContentRowsSource) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
-	if done == nil {
+// setMemberLabel writes a member row's label edit (data-only); seeding the
+// stamped row with the stored text writes nothing.
+func (p *ToolbarContentPanel) setMemberLabel(key, text string) {
+	sec, ms, idx, ok := p.selectedMembers(key)
+	if !ok || contentMemberLabel(ms[idx]) == text {
 		return
 	}
-	total := len(s.items)
-	if offset < 0 {
-		offset = 0
-	}
-	if offset > total {
-		offset = total
-	}
-	end := total
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-	rows := make([]data.Row, 0, end-offset)
-	for _, it := range s.items[offset:end] {
-		rows = append(rows, it.row())
-	}
-	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
+	ms[idx] = contentSetMember(ms[idx], "Label", text)
+	sec.Props["members"] = ms
+	p.dataOnly()
 }
 
-// Reseed replaces the items and reloads the binding: every row rebuilds,
-// exactly like the old ClearChildren rebuild.
-func (s *toolbarContentRowsSource) Reseed(items []toolbarContentItem) {
-	for i := range items {
-		s.seq++
-		items[i].key = data.Key(fmt.Sprintf("tb-content-%d", s.seq))
-	}
-	s.items = items
-	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeReload})
-}
-
-// contentItem is the content-host item template: one stamped shell per
-// item, filled on arrival (reseeds are wholesale, so the updater runs once
-// per instance around the current snapshot).
-func (p *ToolbarContentPanel) contentItem() (core.Widget, func(data.Row)) {
-	p.contentSeq++
-	shell := inputs.NewContainer(fmt.Sprintf("tb-content-row-%d", p.contentSeq))
-	done := false
-	update := func(r data.Row) {
-		if done {
-			return
-		}
-		done = true
-		rec := r.Record
-		kind, _ := rec["kind"].(toolbarContentKind)
-		if s, ok := rec["kind"].(string); ok {
-			kind = toolbarContentKind(s)
-		}
-		switch kind {
-		case toolbarContentMember:
-			p.fillMemberRow(shell, rec)
-		case toolbarContentOption:
-			p.fillOptionRow(shell, rec)
-		case toolbarContentAddMember, toolbarContentAddOption:
-			p.fillAddRow(shell, kind, rec)
-		default:
-			p.fillNoteRow(shell, rec)
-		}
-	}
-	return shell, update
-}
-
-// fillNoteRow binds a placeholder note: a single label stamped through the
-// exempt single-row template.
-func (p *ToolbarContentPanel) fillNoteRow(shell *inputs.Container, rec map[string]any) {
-	id, _ := rec["id"].(string)
-	text, _ := rec["text"].(string)
-	BindToolbarSingleRow(shell, inputs.NewLabel(id, text))
-}
-
-// fillMemberRow binds one group member row: the index badge (with the
-// member-wire suffix when one exists), the label and icon editors, and the
-// delete button, stamped through the exempt member-row template.
-func (p *ToolbarContentPanel) fillMemberRow(shell *inputs.Container, rec map[string]any) {
-	sid, _ := rec["sid"].(string)
-	idx, _ := rec["index"].(int)
-
-	badgeText := strconv.Itoa(idx)
-	if onClick, _ := rec["onclick"].(string); onClick != "" {
-		badgeText += " → " + onClick
-	}
-	badge := inputs.NewLabel(fmt.Sprintf("tb-member-idx-%d", idx), badgeText)
-
-	labelText, _ := rec["label"].(string)
-	label := inputs.NewTextInput(fmt.Sprintf("tb-member-label-%d", idx))
-	label.SetLabel("Label")
-	label.SetText(labelText)
-	label.SubscribeChanged(func(text string) {
-		if p.seeding {
-			return
-		}
-		if sec := p.sectionNode(sid); sec != nil {
-			if ms := contentMembers(sec); idx < len(ms) {
-				ms[idx] = contentSetMember(ms[idx], "Label", text)
-				sec.Props["members"] = ms
-				p.dataOnly()
-			}
-		}
-	})
-
-	iconText, _ := rec["icon"].(string)
-	icon := inputs.NewTextInput(fmt.Sprintf("tb-member-icon-%d", idx))
-	icon.SetLabel("Icon")
-	icon.SetText(iconText)
-	icon.SubscribeChanged(func(text string) {
-		if p.seeding {
-			return
-		}
-		if sec := p.sectionNode(sid); sec != nil {
-			if ms := contentMembers(sec); idx < len(ms) {
-				ms[idx] = contentSetMember(ms[idx], "Icon", text)
-				sec.Props["members"] = ms
-				p.dataOnly()
-			}
-		}
-	})
-
-	del := inputs.NewButton(fmt.Sprintf("tb-member-del-%d", idx), "")
-	del.SetVariant(theme.ButtonClose)
-	del.SetStartIcon(theme.IconClose)
-	del.SetTooltip("Remove")
-	del.SubscribeClicked(func() { p.removeMember(sid, idx) })
-	BindToolbarMemberRow(shell, badge, label, icon, del)
-}
-
-// fillAddRow binds the add affordance for the selected section kind,
-// stamped through the exempt single-row template.
-func (p *ToolbarContentPanel) fillAddRow(shell *inputs.Container, kind toolbarContentKind, rec map[string]any) {
-	sid, _ := rec["sid"].(string)
-	if kind == toolbarContentAddOption {
-		add := inputs.NewButton("tb-option-add", "Add option")
-		add.SetVariant(theme.ButtonText)
-		add.SubscribeClicked(func() { p.addOption(sid) })
-		BindToolbarSingleRow(shell, add)
+// setMemberIcon writes a member row's icon edit (data-only); seeding the
+// stamped row with the stored text writes nothing.
+func (p *ToolbarContentPanel) setMemberIcon(key, text string) {
+	sec, ms, idx, ok := p.selectedMembers(key)
+	if !ok || contentMemberIcon(ms[idx]) == text {
 		return
 	}
-	add := inputs.NewButton("tb-member-add", "Add button")
-	add.SetVariant(theme.ButtonText)
-	add.SubscribeClicked(func() { p.addMember(sid) })
-	BindToolbarSingleRow(shell, add)
+	ms[idx] = contentSetMember(ms[idx], "Icon", text)
+	sec.Props["members"] = ms
+	p.dataOnly()
+}
+
+// removeMemberRow drops a member row's member from the selected group.
+func (p *ToolbarContentPanel) removeMemberRow(key string) {
+	idx, err := strconv.Atoi(key)
+	if err != nil {
+		return
+	}
+	p.removeMember(p.selected, idx)
+}
+
+// selectedOptions resolves an option row key against the selected combo.
+func (p *ToolbarContentPanel) selectedOptions(key string) (*models.NodeJSON, []string, int, bool) {
+	sec := p.sectionNode(p.selected)
+	if sec == nil {
+		return nil, nil, 0, false
+	}
+	opts := contentComboOptions(sec)
+	idx, err := strconv.Atoi(key)
+	if err != nil || idx < 0 || idx >= len(opts) {
+		return nil, nil, 0, false
+	}
+	return sec, opts, idx, true
+}
+
+// setOptionValue writes an option row's edit (data-only); seeding the
+// stamped row with the stored text writes nothing.
+func (p *ToolbarContentPanel) setOptionValue(key, text string) {
+	sec, opts, idx, ok := p.selectedOptions(key)
+	if !ok || opts[idx] == text {
+		return
+	}
+	opts[idx] = text
+	contentSetComboOptions(sec, opts)
+	p.dataOnly()
+}
+
+// removeOptionRow drops an option row's option from the selected combo.
+func (p *ToolbarContentPanel) removeOptionRow(key string) {
+	sec, opts, idx, ok := p.selectedOptions(key)
+	if !ok {
+		return
+	}
+	contentSetComboOptions(sec, append(append([]string{}, opts[:idx]...), opts[idx+1:]...))
+	p.structural()
 }
 
 func (p *ToolbarContentPanel) addMember(sectionID string) {
@@ -444,47 +375,6 @@ func contentSetComboOptions(n *models.NodeJSON, opts []string) {
 		n.Props = map[string]interface{}{}
 	}
 	n.Props["Options"] = out
-}
-
-// fillOptionRow binds one combo option row: the option editor and the
-// delete button, stamped through the exempt option-row template.
-func (p *ToolbarContentPanel) fillOptionRow(shell *inputs.Container, rec map[string]any) {
-	sid, _ := rec["sid"].(string)
-	idx, _ := rec["index"].(int)
-	opt, _ := rec["text"].(string)
-
-	input := inputs.NewTextInput(fmt.Sprintf("tb-option-value-%d", idx))
-	input.SetLabel("Option")
-	input.SetText(opt)
-	input.SubscribeChanged(func(text string) {
-		if p.seeding {
-			return
-		}
-		if sec := p.sectionNode(sid); sec != nil {
-			opts := contentComboOptions(sec)
-			if idx < len(opts) {
-				opts[idx] = text
-				contentSetComboOptions(sec, opts)
-				p.dataOnly()
-			}
-		}
-	})
-
-	del := inputs.NewButton(fmt.Sprintf("tb-option-del-%d", idx), "")
-	del.SetVariant(theme.ButtonClose)
-	del.SetStartIcon(theme.IconClose)
-	del.SetTooltip("Remove")
-	del.SubscribeClicked(func() {
-		if sec := p.sectionNode(sid); sec != nil {
-			opts := contentComboOptions(sec)
-			if idx < 0 || idx >= len(opts) {
-				return
-			}
-			contentSetComboOptions(sec, append(append([]string{}, opts[:idx]...), opts[idx+1:]...))
-			p.structural()
-		}
-	})
-	BindToolbarOptionRow(shell, input, del)
 }
 
 func (p *ToolbarContentPanel) addOption(sectionID string) {

@@ -264,11 +264,11 @@ func TestBuildRecordSeedRow_ButtonOnlyWhileThereIsSomethingToBind(t *testing.T) 
 	cols := []schemaColumn{{Name: "name", Base: "string"}, {Name: "age", Base: "int"}}
 
 	row := buildRecordSeedRow(doc, reg, "card", cols, nil)
-	if core.FindByID(row, "ed_recordSeedBtn") == nil {
+	if btn, _ := core.FindByID(row, "ed_recordSeedBtn").(interface{ IsVisible() bool }); btn == nil || !btn.IsVisible() {
 		t.Fatal("an unbound match should offer the seed action")
 	}
 	seedRecordFields(doc, reg, "card", cols)
-	if core.FindByID(buildRecordSeedRow(doc, reg, "card", cols, nil), "ed_recordSeedBtn") != nil {
+	if btn, _ := core.FindByID(buildRecordSeedRow(doc, reg, "card", cols, nil), "ed_recordSeedBtn").(interface{ IsVisible() bool }); btn != nil && btn.IsVisible() {
 		t.Error("with nothing left to bind the action should not render")
 	}
 }

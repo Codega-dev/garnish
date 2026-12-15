@@ -1,12 +1,13 @@
 package cards
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"example.com/garnish/app/models"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/popup"
@@ -37,13 +38,16 @@ func condTestInspector(t *testing.T) (*Inspector, *models.Document, *int) {
 	return in, doc, &changes
 }
 
-func rowByKey(rows []data.Row, key string) (data.Row, bool) {
-	for _, r := range rows {
-		if string(r.Key) == key {
-			return r, true
-		}
-	}
-	return data.Row{}, false
+func rowByKey(rows []inputs.PropertyRow, key string) (inputs.PropertyRow, bool) {
+	return propRowByKey(rows, key)
+}
+
+// unpickedNote reports whether a "when" row's note reads the unpicked
+// prompt, allowing the value column's trailing "…" cut.
+func unpickedNote(note string) bool {
+	const want = "… pick a field"
+	n := strings.TrimSuffix(note, "…")
+	return note == want || (n != "" && strings.HasPrefix(want, n))
 }
 
 // TestInspectorFieldTakesConditionsLosslessly is the artboard's round trip: a
@@ -76,8 +80,9 @@ func TestInspectorFieldTakesConditionsLosslessly(t *testing.T) {
 		t.Fatal("a field with a condition expands")
 	}
 	kids := in.conditionKids(row.Key)
-	if len(kids) != 3 || kids[0].Label != "when … pick a field" || kids[1].Label != "use" || kids[2].Label != "otherwise" {
-		t.Fatalf("children = %d (last %q), want when / use / otherwise", len(kids), kids[len(kids)-1].Label)
+	if len(kids) != 3 || kids[0].Kind != inputs.PropertyCommand || kids[0].Label != "when" || !unpickedNote(kids[0].Note) ||
+		kids[1].Label != "use" || kids[2].Label != "otherwise" {
+		t.Fatalf("children = %+v, want when (… pick a field) / use / otherwise", kids)
 	}
 
 	fc.remove("Enabled", 0)
@@ -111,11 +116,12 @@ func TestInspectorConditionEditsWriteThrough(t *testing.T) {
 		t.Error("move down must swap the condition with its neighbour")
 	}
 	kids := in.conditionKids("fe:Enabled")
-	if kids[2].Label != "when statusPick value is locked" {
-		t.Errorf("summary = %q, want the schema-labelled reading", kids[2].Label)
+	const reading = "statusPick value is locked"
+	if n := strings.TrimSuffix(kids[2].Note, "…"); kids[2].Label != "when" || n == "" || !strings.HasPrefix(reading, n) {
+		t.Errorf("summary = %q %q, want when + the schema-labelled reading", kids[2].Label, kids[2].Note)
 	}
-	if kids[0].Label != "when … pick a field" {
-		t.Errorf("an unpicked condition reads %q", kids[0].Label)
+	if !unpickedNote(kids[0].Note) {
+		t.Errorf("an unpicked condition reads %q", kids[0].Note)
 	}
 }
 
@@ -127,8 +133,8 @@ func TestInspectorVisibleRowOnEveryWidgetButTheRoot(t *testing.T) {
 	if !ok {
 		t.Fatal("a widget offers Visible")
 	}
-	if len(row.Cells) == 0 {
-		t.Fatal("Visible row has no cells")
+	if row.Kind != inputs.PropertyValue || row.Field.Type != catalog.FieldBool {
+		t.Fatalf("Visible row = %v %v, want a bool value row", row.Kind, row.Field.Type)
 	}
 	in.SetRootSelected(true)
 	if _, ok := rowByKey(in.featuresRows(), "fe:Visible"); ok {
@@ -143,8 +149,8 @@ func TestInspectorNoHostNoAddButton(t *testing.T) {
 	in := NewInspector()
 	in.SetSelection(&models.NodeJSON{Type: "Button", ID: "b", Props: map[string]interface{}{}})
 	row, _ := rowByKey(in.featuresRows(), "fe:Enabled")
-	if _, ok := row.Cells[0].(*inputs.Container); ok {
-		t.Error("without a host the name cell must not carry the ⊕")
+	if slices.Contains(row.Actions, condActionAdd) {
+		t.Error("without a host the row must not carry the ⊕")
 	}
 }
 

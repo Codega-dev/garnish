@@ -4,8 +4,6 @@
 package cards
 
 import (
-	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
@@ -21,12 +19,12 @@ func (palette *Palette) Build() {
 	palette_search.SetComboVariant(inputs.ComboAutocomplete)
 	palette_search.SetLabel("Search")
 	palette.AddChild(palette_search)
-	palette_scroll := inputs.NewContainer("palette-scroll")
-	catalog.ApplyVariant(palette_scroll, "Container", "Plain")
-	palette_scroll.OverflowY = inputs.OverflowAuto
-	palette_scroll.SetStretch(1, 1)
-	palette_body := core.NewBaseWidget("palette-body")
-	palette_body.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	palette_scroll.AddChild(palette_body)
-	palette.AddChild(palette_scroll)
+	palette_tree := inputs.NewTree("palette-tree")
+	palette_tree.SuppressHeader = true
+	palette_tree.HideRoot = true
+	palette_tree.RowReorder = inputs.RowReorderFlat
+	palette_tree.RowDragAlways = true
+	palette_tree.SetStretch(1, 1)
+	palette_tree.SetDense(true)
+	palette.AddChild(palette_tree)
 }

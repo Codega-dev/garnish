@@ -5,10 +5,9 @@ import (
 
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/nodeops"
+	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // tabKindOptions are the human-facing values the Kind dropdown exposes,
@@ -69,14 +68,25 @@ func RenderTabHeaderInspectorBody(parent *models.NodeJSON, idx int, liveParent c
 // record scope (a nil doc renders the static badge row only). The designer
 // wiring passes both.
 func renderTabHeaderInspectorBodyCtx(doc *models.Document, columnsFor func(table string) []schemaColumn, parent *models.NodeJSON, idx int, liveParent core.Widget, onChange func(), clickFuncs []string, onSelectNode func(id string)) core.Widget {
-	wrap := core.NewBaseWidget("tab-header-inspector-content")
-	wrap.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1.5)))
+	h := NewTabHeaderInspector()
+	emptyLbl := core.FindByID(h, "th-empty").(*inputs.Label)
+	headerLbl := core.FindByID(h, "th-header").(*inputs.Label)
+	kindCB := core.FindByID(h, "th_kind").(*inputs.ComboBox)
+	labelTI := core.FindByID(h, "th_label").(*inputs.TextInput)
+	iconAc := core.FindByID(h, "ed_tabhdr_icon").(*inputs.ComboBox)
+	badgeHost := core.FindByID(h, "ed_tabhdr_badge-host").(*inputs.Container)
+	hintLbl := core.FindByID(h, "th-content-hint").(*inputs.Label)
+	menuBox := core.FindByID(h, "ip-menu-items").(*inputs.Container)
+
 	if parent == nil || idx < 0 {
-		wrap.AddChild(inputs.NewLabel("th-empty", "No tab selected."))
-		return wrap
+		emptyLbl.SetVisible(true)
+		for _, w := range []interface{ SetVisible(bool) }{headerLbl, kindCB, labelTI, iconAc, badgeHost, hintLbl, menuBox} {
+			w.SetVisible(false)
+		}
+		return h
 	}
 
-	wrap.AddChild(inputs.NewLabel("th-header", fmt.Sprintf("%s — tab %d", parent.Type, idx)))
+	headerLbl.SetText(fmt.Sprintf("%s — tab %d", parent.Type, idx))
 
 	railLen := tabRailLength(parent, idx)
 	nodeops.EnsureTabKindsLen(parent, railLen)
@@ -89,7 +99,6 @@ func renderTabHeaderInspectorBodyCtx(doc *models.Document, columnsFor func(table
 
 	// --- Kind dropdown -----------------------------------------------------
 	tc, _ := liveParent.(nodeops.TabContainer)
-	kindCB := labelledComboBox("th_kind", tabKindOptions, "Kind")
 	for i, label := range tabKindOptions {
 		if label == tabKindToLabel(currentKind) {
 			kindCB.SetSelected(i, true)
@@ -103,16 +112,22 @@ func renderTabHeaderInspectorBodyCtx(doc *models.Document, columnsFor func(table
 			onChange()
 		}
 	})
-	wrap.AddChild(kindCB)
 
-	// --- Label (Tab + Action) ---------------------------------------------
+	// --- Label + Icon (Tab + Action) --------------------------------------
 	if currentKind != nodeops.TabKindSpacer {
-		wrap.AddChild(buildTabHeaderLabelRow(parent, idx, tc, onChange))
-		wrap.AddChild(buildTabIconRow(parent, idx, tc, onChange))
+		bindTabHeaderLabel(labelTI, parent, idx, tc, onChange)
+		bindTabIconPicker(iconAc, parent, idx, tc, onChange)
+	} else {
+		labelTI.SetVisible(false)
+		iconAc.SetVisible(false)
 	}
 	// --- Badge count (Tab only) -------------------------------------------
 	if currentKind == nodeops.TabKindTab {
-		wrap.AddChild(buildTabBadgeRowCtx(doc, columnsFor, parent, idx, tc, onChange))
+		badgeRow := cards.NewInspectorTabBadgeRowWithID("ed_tabhdr_badge")
+		bindTabBadgeRow(badgeRow, doc, columnsFor, parent, idx, tc, onChange)
+		badgeRow.SetVisible(true)
+		badgeHost.SetVisible(true)
+		badgeHost.SetContent(badgeRow)
 	}
 
 	// All signal binding lives in the Connect tab (per project convention) —
@@ -125,7 +140,8 @@ func renderTabHeaderInspectorBodyCtx(doc *models.Document, columnsFor func(table
 	// --- Footer hint about the content / menu (Tab + Action) ---------------
 	if currentKind == nodeops.TabKindTab {
 		if hint := tabContentHint(parent, idx); hint != "" {
-			wrap.AddChild(inputs.NewLabel("th-content-hint", hint))
+			hintLbl.SetText(hint)
+			hintLbl.SetVisible(true)
 		}
 	}
 	if currentKind == nodeops.TabKindAction {
@@ -134,103 +150,19 @@ func renderTabHeaderInspectorBodyCtx(doc *models.Document, columnsFor func(table
 		// items editor no longer routes selections — wiring lives in
 		// Connect, where SignalConnector fans out per-item signals.
 		_ = onSelectNode
-		wrap.AddChild(buildMenuItemsSection(parent, idx, onChange))
+		// The menu-items editor: one stamped row per Button child of the
+		// action's menu Container (inline rename + delete) and a "+ Add
+		// item" footer. Per-item click wiring is reached in the Connect tab.
+		menuBox.SetVisible(true)
+		if menu := actionMenuContainer(parent, idx); menu != nil {
+			h.setMenu(menu, onChange)
+		} else {
+			core.FindByID(h, "ip-menu-items-empty").(*inputs.Label).SetVisible(true)
+			core.FindByID(h, "ip-menu-items-rows").(*inputs.Container).SetVisible(false)
+			core.FindByID(h, "ip-menu-items-add").(*inputs.Container).SetVisible(false)
+		}
 	}
-	return wrap
-}
-
-// buildMenuItemsSection renders the menu-items editor for an action
-// rail entry: a row per Button child of the action's menu Container
-// (inline rename + delete) and a "+ Add item" footer. The editor is
-// pure structural editing — per-item click wiring is reached in the
-// Connect tab, where SignalConnector fans out each menu Button as its
-// own source. The menu Container itself is the action's child in
-// parent.Children; applyTabKindChange inserts an empty one on the
-// spacer/tab → action flip so this editor is always usable.
-func buildMenuItemsSection(parent *models.NodeJSON, railIdx int, onChange func()) core.Widget {
-	box := plainBox("ip-menu-items")
-	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	// MUI TextStyle H3 — "Menu items" reads as a real subsection
-	// title above the rows rather than a small caption like the other
-	// inspector field labels.
-	hdr := inputs.NewLabel("ip-menu-items-hdr", "Menu items")
-	hdr.Typography = theme.UITextStyleTitle
-	box.AddChild(hdr)
-
-	menu := actionMenuContainer(parent, railIdx)
-	if menu == nil {
-		box.AddChild(inputs.NewLabel("ip-menu-items-empty",
-			"This action has no menu container. Flip kind back to Action to rebuild it."))
-		return box
-	}
-
-	for i := range menu.Children {
-		if menu.Children[i].Type != "Button" {
-			continue
-		}
-		box.AddChild(buildMenuItemRow(menu, i, onChange))
-	}
-
-	addRow := plainBox(fmt.Sprintf("ip-menu-items-add-%d", railIdx))
-	addRow.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	addBtn := inputs.NewButton("ip-menu-items-add-btn", "+ Add item")
-	addBtn.SetVariant(theme.ButtonText)
-	addBtn.SubscribeClicked(func() {
-		appendMenuItem(menu)
-		if onChange != nil {
-			onChange()
-		}
-	})
-	addRow.AddChild(addBtn)
-	box.AddChild(addRow)
-
-	box.AddChild(inputs.NewLabel("ip-menu-items-hint",
-		"Wire each item's click in the Connect tab."))
-	return box
-}
-
-// buildMenuItemRow renders one editable row in the menu-items editor:
-// a TextInput bound to the item's Label, plus a delete (✕) button that
-// removes the Button child from the menu Container. Wiring the click
-// happens in the Connect tab — when the action tab is selected,
-// SignalConnector fans out each menu Button as its own source row, so
-// the inspector stays pure structural editing.
-func buildMenuItemRow(menu *models.NodeJSON, itemIdx int, onChange func()) core.Widget {
-	row := plainBox(fmt.Sprintf("ip-menu-item-%d", itemIdx))
-	row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-
-	btn := &menu.Children[itemIdx]
-	currentText, _ := btn.Props["text"].(string)
-
-	ti := inspectorTextInput(fmt.Sprintf("ip-menu-item-text-%d", itemIdx))
-	ti.SetText(currentText)
-	ti.SubscribeChanged(func(v string) {
-		if btn.Props == nil {
-			btn.Props = map[string]interface{}{}
-		}
-		btn.Props["text"] = v
-		if onChange != nil {
-			onChange()
-		}
-	})
-	row.AddChild(ti)
-
-	// A Button (ButtonIcon variant) with the standard delete glyph — matches every other
-	// "remove a row" affordance the designer ships (tree row ✕,
-	// canvas-tab context menu) rather than a raw text Button with a ✕
-	// label.
-	delBtn := inputs.NewButton(fmt.Sprintf("ip-menu-item-del-%d", itemIdx), "")
-	delBtn.SetVariant(theme.ButtonIcon)
-	delBtn.SetStartIcon(theme.IconDelete)
-	delBtn.SubscribeClicked(func() {
-		removeMenuItem(menu, itemIdx)
-		if onChange != nil {
-			onChange()
-		}
-	})
-	row.AddChild(delBtn)
-
-	return row
+	return h
 }
 
 // actionMenuContainer returns the menu Container child that backs the
@@ -301,12 +233,11 @@ func tabRailLength(parent *models.NodeJSON, idx int) int {
 	return railLen
 }
 
-// buildTabHeaderLabelRow renders the per-entry label editor — sharing the
-// tabLabels prop with the inline buildTabHeaderSection used by the regular
-// inspector, so saved files round-trip through the same key.
-func buildTabHeaderLabelRow(parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) core.Widget {
+// bindTabHeaderLabel seeds and binds the per-entry label editor — sharing
+// the tabLabels prop with the inline buildTabHeaderSection used by the
+// regular inspector, so saved files round-trip through the same key.
+func bindTabHeaderLabel(ti *inputs.TextInput, parent *models.NodeJSON, idx int, tc nodeops.TabContainer, onChange func()) {
 	labels := tabLabelStrings(parent)
-	ti := labelledTextInput("th_label", "Label")
 	if idx < len(labels) {
 		ti.SetText(labels[idx])
 	}
@@ -324,7 +255,6 @@ func buildTabHeaderLabelRow(parent *models.NodeJSON, idx int, tc nodeops.TabCont
 			onChange()
 		}
 	})
-	return ti
 }
 
 // applyTabKindChange writes the new kind into parent.Props["tabKinds"][idx]
