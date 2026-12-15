@@ -176,16 +176,30 @@ func TestEverySettableFieldSurvivesEmitPage(t *testing.T) {
 // the abstract spelling a PageSpec uses (an enum arrives as its option label,
 // not as a Go constant). Colors, dimensions, icons and funcs are skipped: they
 // carry token references rather than scalars, and the resolver does not accept
-// them from a spec.
+// them from a spec. A field whose Default type differs from its FieldType's
+// scalar is skipped too: a PageSpec carries the FieldType's scalar, not the
+// field's underlying Go type.
 func sampleFieldValue(f glimcat.FieldSpec) (any, bool) {
 	switch f.Type {
 	case glimcat.FieldString:
+		if _, ok := f.Default.(string); !ok {
+			return nil, false
+		}
 		return "Sweep", true
 	case glimcat.FieldBool:
+		if _, ok := f.Default.(bool); !ok {
+			return nil, false
+		}
 		return true, true
 	case glimcat.FieldInt:
+		if _, ok := f.Default.(int); !ok {
+			return nil, false
+		}
 		return 3, true
 	case glimcat.FieldFloat:
+		if _, ok := f.Default.(float64); !ok {
+			return nil, false
+		}
 		return 0.5, true
 	case glimcat.FieldEnum:
 		if len(f.Options) == 0 {
