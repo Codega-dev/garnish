@@ -153,19 +153,19 @@ func boardRows(now time.Time) []map[string]any {
 	// t1 last changed twelve minutes before the fixture's fixed clock —
 	// fixed text, not relative to now, so moving the clock without a
 	// fetch moves its Changed field — and t4 has a parent.
-	t1 := row("t1", "plans", "Plan 441 — migrate", "queued", "st-queued", "Rick", "u1", boardT1Changed)
-	t4 := plain("t4", "plantasks", "Plan 445.2 — review", "needs_person", "st-needs", "Rick", "u1")
+	t1 := row("t1", "plans", "Epic 441 — migrate", "queued", "st-queued", "Rick", "u1", boardT1Changed)
+	t4 := plain("t4", "plantasks", "Epic 445.2 — review", "needs_person", "st-needs", "Rick", "u1")
 	t4["parentId"] = "t5"
-	t4["parent"] = map[string]any{"title": "Plan 447 — docs"}
+	t4["parent"] = map[string]any{"title": "Epic 447 — docs"}
 	return []map[string]any{
 		t1,
-		plain("t2", "plantasks", "Plan 449.3 — write board", "working", "st-working", "Rick", "u1"),
-		plain("t3", "plantasks", "Plan 449.4 — wire moves", "working", "st-working", "", "u2"),
+		plain("t2", "plantasks", "Epic 449.3 — write board", "working", "st-working", "Rick", "u1"),
+		plain("t3", "plantasks", "Epic 449.4 — wire moves", "working", "st-working", "", "u2"),
 		t4,
-		plain("t5", "plans", "Plan 447 — docs", "in_review", "st-review", "", "u2"),
-		row("t6", "plans", "Plan 439 — done", "done", "st-done-plan", "Rick", "u1", recent),
-		row("t7", "plantasks", "Plan 438.1 — done", "done", "st-done-task", "Rick", "u1", recent),
-		plain("t8", "plantasks", "Plan 437.9 — archived", "archived", "st-archived", "Rick", "u1"),
+		plain("t5", "plans", "Epic 447 — docs", "in_review", "st-review", "", "u2"),
+		row("t6", "plans", "Epic 439 — done", "done", "st-done-plan", "Rick", "u1", recent),
+		row("t7", "plantasks", "Epic 438.1 — done", "done", "st-done-task", "Rick", "u1", recent),
+		plain("t8", "plantasks", "Epic 437.9 — archived", "archived", "st-archived", "Rick", "u1"),
 	}
 }
 
@@ -219,7 +219,7 @@ func (f *boardFake) answer(req boardRequest) any {
 		rows := boardRows(f.currentNow())
 		if unscoped {
 			rows = append(rows, map[string]any{
-				"id": "t9", "kind": "plantasks", "title": "Plan 430.1 — long gone",
+				"id": "t9", "kind": "plantasks", "title": "Epic 430.1 — long gone",
 				"state":     map[string]any{"name": "archived", "category": "archived", "stateType": "done", "turn": "system"},
 				"stateId":   "st-archived",
 				"createdAt": "2026-10-01T00:00:00Z",
@@ -813,10 +813,10 @@ func TestBoard_CardsReadLikeTickets(t *testing.T) {
 	if card == nil {
 		t.Fatal("t4 not served in the Needs me lane")
 	}
-	if card.IconLabel != "Plan task" || card.Icon != "check_box" {
-		t.Errorf("card icon label/icon = %q/%q, want Plan task/check_box", card.IconLabel, card.Icon)
+	if card.IconLabel != "Epic task" || card.Icon != "check_box" {
+		t.Errorf("card icon label/icon = %q/%q, want Epic task/check_box", card.IconLabel, card.Icon)
 	}
-	if card.Title != "Plan 445.2 — review" {
+	if card.Title != "Epic 445.2 — review" {
 		t.Errorf("card title = %q", card.Title)
 	}
 	if card.Badge != "Needs Person" {
@@ -1046,7 +1046,7 @@ func TestBoard_RefusedMoveShowsAlert(t *testing.T) {
 	if alert == nil {
 		t.Fatal("Board page has no board-alert")
 	}
-	if !strings.Contains(alert.BodyText(), "Plan 445.2 — review") || !strings.Contains(alert.BodyText(), "needs a human") {
+	if !strings.Contains(alert.BodyText(), "Epic 445.2 — review") || !strings.Contains(alert.BodyText(), "needs a human") {
 		t.Errorf("alert body = %q, want the title and the refusal", alert.BodyText())
 	}
 	// The card stays where it was.
@@ -1335,14 +1335,14 @@ func TestBoard_CardFields(t *testing.T) {
 	for _, v := range t4.Values {
 		vals[v.Key] = v
 	}
-	if vals["parent"].Text != "Plan 447 — docs" {
+	if vals["parent"].Text != "Epic 447 — docs" {
 		t.Errorf("t4 parent value = %q, want the parent's title", vals["parent"].Text)
 	}
 	if vals["state"].Text != "Needs Person" || vals["state"].Tone != inputs.ToneWarning {
 		t.Errorf("t4 state value = %+v, want Needs Person in Warning", vals["state"])
 	}
-	if vals["kind"].Text != "Plan task" || vals["assignee"].Text != "Rick" || vals["created"].Text != "3w" {
-		t.Errorf("t4 values = %+v, want kind Plan task, assignee Rick, created 3w", t4.Values)
+	if vals["kind"].Text != "Epic task" || vals["assignee"].Text != "Rick" || vals["created"].Text != "3w" {
+		t.Errorf("t4 values = %+v, want kind Epic task, assignee Rick, created 3w", t4.Values)
 	}
 
 	queries := boardScopeQueries(fake)
