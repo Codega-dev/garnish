@@ -124,6 +124,25 @@ func paletteSizeFor(b render.Rect) (w, h int) {
 // run through the registry from that same widget; dismiss closes. Rebuilt
 // per open so gating and macro edits apply.
 func (s *MainPage) openPalette(setStatus func(string)) {
+	s.showPalette("")
+}
+
+// openPaletteFromSearch shows the palette seeded with the search field's
+// text: the query already on screen becomes the palette's filter. The
+// field keeps its text — refining the query is the palette's job now.
+func (s *MainPage) openPaletteFromSearch() {
+	filter := ""
+	if in, ok := core.FindByID(s, topBarInputID).(*inputs.TextInput); ok && in != nil {
+		filter = in.Text()
+	}
+	s.showPalette(filter)
+}
+
+// showPalette builds one palette dialog around the registry and shows it:
+// the filter seeds the palette's query when it is not empty, and the
+// dialog is remembered on the shell because Show detaches it from the
+// tree.
+func (s *MainPage) showPalette(filter string) {
 	pal := inputs.NewCommandPalette("palette")
 	from := s.paletteFocus()
 	pal.SetItems(paletteItems(s.commands, from))
@@ -135,6 +154,10 @@ func (s *MainPage) openPalette(setStatus func(string)) {
 		_, _ = s.commands.Run(context.Background(), from, id, action.EmptyArgs())
 	})
 	pal.SubscribeDismissed(modal.Close)
+	if filter != "" {
+		pal.SetFilter(filter)
+	}
 	w, h := paletteSizeFor(s.Bounds())
 	modal.Show(w, h)
+	s.paletteDialog = modal
 }
