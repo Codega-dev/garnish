@@ -358,6 +358,11 @@ func (u *Uml) Update() {
 	u.drainUI()
 	u.runPendingFit()
 	u.runPendingEdges()
+	// The empty-state label is an overlay child the diagram's own layout
+	// does not position, so re-stamp its bounds from the canvas's current
+	// rect every frame — a bounds stamp from before a layout pass would
+	// leave it outside the canvas after a resize.
+	u.refreshEmptyState()
 }
 
 // runPendingEdges reveals the diagram's edges a frame after a (re)seed hid
