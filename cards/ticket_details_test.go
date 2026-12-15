@@ -1,0 +1,561 @@
+package cards
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/tickets"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/timefmt"
+)
+
+// The default spec registers TicketDetails for every kind.
+func TestTicketDetails_Registered(t *testing.T) {
+	spec, ok := tickets.Lookup("templatetickets")
+	if ok {
+		t.Fatalf("templatetickets has its own spec (%q) — the default should serve it", spec.Kind)
+	}
+	if spec.New == nil {
+		t.Fatal("no default view registered")
+	}
+	if _, is := spec.New().(*TicketDetails); !is {
+		t.Fatalf("default view = %T, want *TicketDetails", spec.New())
+	}
+}
+
+// detailFake is a GraphQL server shaped like omni's schema: root query
+// fields, per-type field lists, one row per kind query, and a template's
+// name and field definitions. It answers the introspection the view runs,
+// so the tests drive the real query path offline.
+type detailFake struct {
+	t              *testing.T
+	url            string
+	kinds          []detailFakeKind
+	types          map[string][]detailFieldInfo
+	rows           map[string]map[string]any
+	templateName   string
+	templateFields []map[string]any
+	ticketKind     string
+	gate           chan struct{} // when set, row queries wait for it to close
+}
+
+type detailFakeKind struct {
+	root string // "devPlans"
+	typ  string // "DevPlans"
+}
+
+func newDetailFake(t *testing.T) *detailFake {
+	t.Helper()
+	f := &detailFake{
+		t:            t,
+		types:        map[string][]detailFieldInfo{},
+		rows:         map[string]map[string]any{},
+		ticketKind:   "devplans",
+		templateName: "SFT Training",
+	}
+	f.addKind("devPlans", "DevPlans")
+	f.addKind("templateTickets", "TemplateTickets")
+	f.addKind("tickets", "Tickets")
+	f.types["TicketTemplates"] = []detailFieldInfo{
+		{Name: "id", Type: "UUID", Kind: "SCALAR"},
+		{Name: "name", Type: "String", Kind: "SCALAR"},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(srv.Close)
+	f.url = srv.URL
+	return f
+}
+
+func (f *detailFake) addKind(root, typ string) {
+	f.kinds = append(f.kinds, detailFakeKind{root: root, typ: typ})
+}
+
+func (f *detailFake) client() *gql.Client { return gql.New(f.url, "test-key") }
+
+func (f *detailFake) serve(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	var req struct {
+		Query     string         `json:"query"`
+		Variables map[string]any `json:"variables"`
+	}
+	_ = json.Unmarshal(body, &req)
+	w.Header().Set("Content-Type", "application/json")
+	q := req.Query
+	switch {
+	case strings.Contains(q, "__schema"):
+		var fields []string
+		for _, k := range f.kinds {
+			fields = append(fields, fmt.Sprintf(`{"name":%q,"type":{"name":%q,"kind":"OBJECT","ofType":null}}`, k.root, k.typ))
+			fields = append(fields, fmt.Sprintf(`{"name":%q,"type":{"name":%q,"kind":"OBJECT","ofType":null}}`, k.root+"ByID", k.typ))
+		}
+		fmt.Fprintf(w, `{"data":{"__schema":{"queryType":{"fields":[%s]}}}}`, strings.Join(fields, ","))
+	case strings.Contains(q, "__type"):
+		name, _ := req.Variables["t"].(string)
+		fmt.Fprintf(w, `{"data":{"__type":%s}}`, f.typeJSON(name))
+	case strings.Contains(q, "ticketTemplatesByID"):
+		fmt.Fprintf(w, `{"data":{"ticketTemplatesByID":{"name":%q}}}`, f.templateName)
+	case strings.Contains(q, "ticketTemplateFields"):
+		raw, _ := json.Marshal(f.templateFields)
+		fmt.Fprintf(w, `{"data":{"ticketTemplateFields":%s}}`, raw)
+	case strings.Contains(q, "ticketsByID"):
+		fmt.Fprintf(w, `{"data":{"ticketsByID":{"id":"x","kind":%q}}}`, f.ticketKind)
+	default:
+		for key, row := range f.rows {
+			if !strings.Contains(q, key) {
+				continue
+			}
+			if f.gate != nil {
+				<-f.gate
+			}
+			payload, _ := json.Marshal(row)
+			if strings.HasSuffix(key, "ByID") {
+				fmt.Fprintf(w, `{"data":{%q:%s}}`, key, payload)
+			} else {
+				fmt.Fprintf(w, `{"data":{%q:[%s]}}`, key, payload)
+			}
+			return
+		}
+		fmt.Fprint(w, `{"data":{}}`)
+	}
+}
+
+// typeJSON renders one type's introspection answer, in declaration order.
+func (f *detailFake) typeJSON(name string) string {
+	fields, ok := f.types[name]
+	if !ok {
+		return "null"
+	}
+	parts := make([]string, 0, len(fields))
+	for _, fd := range fields {
+		args := "[]"
+		if fd.Args > 0 {
+			args = `[{"name":"id"}]`
+		}
+		typ := fmt.Sprintf(`{"name":%q,"kind":%q,"ofType":null}`, fd.Type, fd.Kind)
+		if fd.Kind == "LIST" {
+			typ = fmt.Sprintf(`{"name":null,"kind":"LIST","ofType":{"name":%q,"kind":"OBJECT"}}`, fd.Type)
+		}
+		parts = append(parts, fmt.Sprintf(`{"name":%q,"args":%s,"type":%s}`, fd.Name, args, typ))
+	}
+	return fmt.Sprintf(`{"name":%q,"fields":[%s]}`, name, strings.Join(parts, ","))
+}
+
+// detailAnchorFieldList is the anchor's field set as omni's schema declares
+// it: the columns every kind type lists first.
+func detailAnchorFieldList() []detailFieldInfo {
+	return []detailFieldInfo{
+		{Name: "id", Type: "UUID", Kind: "SCALAR"},
+		{Name: "groupId", Type: "UUID", Kind: "SCALAR"},
+		{Name: "group", Type: "Groups", Kind: "OBJECT"},
+		{Name: "path", Type: "Ltree", Kind: "SCALAR"},
+		{Name: "kind", Type: "String", Kind: "SCALAR"},
+		{Name: "parentId", Type: "UUID", Kind: "SCALAR"},
+		{Name: "parent", Type: "Tickets", Kind: "OBJECT"},
+		{Name: "title", Type: "String", Kind: "SCALAR"},
+		{Name: "stateId", Type: "UUID", Kind: "SCALAR"},
+		{Name: "state", Type: "WorkflowStates", Kind: "OBJECT"},
+		{Name: "ownerUserId", Type: "UUID", Kind: "SCALAR"},
+		{Name: "ownerUser", Type: "Users", Kind: "OBJECT"},
+		{Name: "assigneeId", Type: "UUID", Kind: "SCALAR"},
+		{Name: "assignee", Type: "Users", Kind: "OBJECT"},
+		{Name: "createdAt", Type: "DateTime", Kind: "SCALAR"},
+		{Name: "updatedAt", Type: "DateTime", Kind: "SCALAR"},
+	}
+}
+
+// newDetailView builds the view against the fake and pumps until its first
+// fetch lands (or the condition holds).
+func (f *detailFake) newView() *TicketDetails {
+	f.t.Helper()
+	d := NewTicketDetails()
+	d.Client = func() *gql.Client { return f.client() }
+	return d
+}
+
+// pump drives the view's UI-thread queue until cond holds.
+func pumpDetail(t *testing.T, d *TicketDetails, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		d.Update()
+		if cond() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("view never reached the expected state")
+}
+
+// labels lists the grid rows' labels in order.
+func detailLabels(rows []detailRow) []string {
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = r.Label
+	}
+	return out
+}
+
+// valueOf finds one grid row's value.
+func detailValueOf(rows []detailRow, label string) (string, bool) {
+	for _, r := range rows {
+		if r.Label == label {
+			return r.Value, true
+		}
+	}
+	return "", false
+}
+
+func detailStringsEqual(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// The anchor part renders at once from the pushed row: title, assignee,
+// owner and the created time, no query needed.
+func TestTicketDetails_AnchorFieldsFromPushedRow(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["DevPlans"] = detailAnchorFieldList()
+	created := "2026-10-27T10:00:00Z"
+	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "title": "Add retry", "createdAt": created}
+	d := fake.newView()
+
+	d.SetRow(map[string]any{
+		"id": "d-1", "kind": "devplans", "title": "Add retry",
+		"assignee":  map[string]any{"name": "Rick"},
+		"ownerUser": map[string]any{"name": "Sam"},
+		"createdAt": created,
+	})
+	if d.title == nil || d.title.Text != "Add retry" {
+		t.Fatalf("title = %v, want the pushed title at once", d.title)
+	}
+	if got, _ := detailValueOf(d.shownMeta, "Assignee"); got != "Rick" {
+		t.Errorf("Assignee = %q, want Rick", got)
+	}
+	if got, _ := detailValueOf(d.shownMeta, "Owner"); got != "Sam" {
+		t.Errorf("Owner = %q, want Sam", got)
+	}
+	tv, _ := timefmt.Detect(created)
+	if got, _ := detailValueOf(d.shownMeta, "Created"); got != timefmt.Auto(tv, time.Now()) {
+		t.Errorf("Created = %q, want the queue's Created At formatting", got)
+	}
+}
+
+// The kind's own fields render in the type's declaration order with
+// humanized labels, not the row's key order or alphabetical.
+func TestTicketDetails_KindFieldsInDeclarationOrder(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+		detailFieldInfo{Name: "execTier", Type: "String", Kind: "SCALAR"},
+		detailFieldInfo{Name: "priority", Type: "tickets_priorityEnum", Kind: "ENUM"},
+		detailFieldInfo{Name: "points", Type: "Int", Kind: "SCALAR"},
+	)
+	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "execTier": "tier-2", "priority": "high", "points": 3}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	if want := []string{"Exec tier", "Priority", "Points"}; !detailStringsEqual(detailLabels(d.shownFields), want) {
+		t.Fatalf("field order = %v, want %v", detailLabels(d.shownFields), want)
+	}
+	if got, _ := detailValueOf(d.shownFields, "Exec tier"); got != "tier-2" {
+		t.Errorf("Exec tier = %q", got)
+	}
+}
+
+// Anchor columns, JSON payloads, audit bookkeeping and unresolvable foreign
+// keys never show as fields; a foreign key with a relation shows the
+// related object's name.
+func TestTicketDetails_HiddenFields(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+		detailFieldInfo{Name: "templateId", Type: "UUID", Kind: "SCALAR"},
+		detailFieldInfo{Name: "template", Type: "TicketTemplates", Kind: "OBJECT"},
+		detailFieldInfo{Name: "mysteryId", Type: "UUID", Kind: "SCALAR"},
+		detailFieldInfo{Name: "evidence", Type: "JSON", Kind: "SCALAR"},
+		detailFieldInfo{Name: "createdBy", Type: "String", Kind: "SCALAR"},
+		detailFieldInfo{Name: "updatedBy", Type: "String", Kind: "SCALAR"},
+		detailFieldInfo{Name: "deletedAt", Type: "Time", Kind: "SCALAR"},
+		detailFieldInfo{Name: "deletedBy", Type: "String", Kind: "SCALAR"},
+		detailFieldInfo{Name: "nearby", Type: "String", Kind: "SCALAR"},
+		detailFieldInfo{Name: "tags", Type: "String", Kind: "LIST"},
+	)
+	fake.templateName = "SFT Training"
+	fake.rows["devPlansByID"] = map[string]any{
+		"id": "d-1", "title": "T", "templateId": "tmpl-1",
+		"template":  map[string]any{"name": "SFT Training"},
+		"mysteryId": "m-1", "evidence": map[string]any{"a": 1}, "createdBy": "admin",
+		"updatedBy": "admin", "deletedAt": "2026-01-02T03:04:05Z", "deletedBy": "admin",
+		"nearby": "Lab 4",
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	labels := map[string]bool{}
+	for _, l := range detailLabels(d.shownFields) {
+		labels[l] = true
+	}
+	for _, hidden := range []string{"Id", "Group id", "Path", "Kind", "State id", "Assignee id", "Owner user id", "Parent id", "Data", "Evidence", "Created by", "Updated by", "Deleted at", "Deleted by", "Mystery id", "Tags"} {
+		if labels[hidden] {
+			t.Errorf("%q shows as a field but is hidden by the field rules", hidden)
+		}
+	}
+	// An ordinary field that merely ends in "by" is not an audit column.
+	if got, ok := detailValueOf(d.shownFields, "Nearby"); !ok || got != "Lab 4" {
+		t.Errorf("Nearby = %q,%v, want the field shown (audit columns match by name, not a by suffix)", got, ok)
+	}
+	if got, ok := detailValueOf(d.shownFields, "Template"); !ok || got != "SFT Training" {
+		t.Errorf("Template = %q,%v, want the related template's name", got, ok)
+	}
+}
+
+// Values read for people: bools as Yes/No, timestamps like the queue's
+// Created At column, enums as stored.
+func TestTicketDetails_ValueFormats(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+		detailFieldInfo{Name: "blocked", Type: "Boolean", Kind: "SCALAR"},
+		field("doneFlag", "Boolean", "SCALAR"),
+		field("dueAt", "DateTime", "SCALAR"),
+		field("level", "DevPlans_levelEnum", "ENUM"),
+		field("points", "Int", "SCALAR"),
+	)
+	due := "2026-10-27T10:00:00Z"
+	fake.rows["devPlansByID"] = map[string]any{
+		"id": "d-1", "blocked": true, "doneFlag": false, "dueAt": due, "level": "high", "points": 4,
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	checks := map[string]string{"Blocked": "Yes", "Done flag": "No", "Level": "high", "Points": "4"}
+	tv, _ := timefmt.Detect(due)
+	checks["Due at"] = timefmt.Auto(tv, time.Now())
+	for label, want := range checks {
+		if got, _ := detailValueOf(d.shownFields, label); got != want {
+			t.Errorf("%s = %q, want %q", label, got, want)
+		}
+	}
+}
+
+// field is a shorthand introspection entry.
+func field(name, typ, kind string) detailFieldInfo {
+	return detailFieldInfo{Name: name, Type: typ, Kind: kind}
+}
+
+// A text value that is multi-line or longer than 80 characters becomes a
+// titled, wrapped, selectable section below the grid, never a grid cell.
+func TestTicketDetails_LongTextAsSection(t *testing.T) {
+	fake := newDetailFake(t)
+	long := strings.Repeat("word ", 20) // 100 characters
+	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+		field("notes", "String", "SCALAR"),
+		field("brief", "String", "SCALAR"),
+		field("status", "String", "SCALAR"),
+	)
+	fake.rows["devPlansByID"] = map[string]any{
+		"id": "d-1", "notes": "line one\nline two", "brief": long, "status": "ok",
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	if want := []string{"Status"}; !detailStringsEqual(detailLabels(d.shownFields), want) {
+		t.Fatalf("grid = %v, want only the short field", detailLabels(d.shownFields))
+	}
+	if len(d.longSections) != 2 || d.longSections[0].Label != "Notes" || d.longSections[1].Label != "Brief" {
+		t.Fatalf("sections = %+v, want Notes and Brief", d.longSections)
+	}
+	if d.longSections[1].Text != long {
+		t.Errorf("brief section text truncated: %q", d.longSections[1].Text)
+	}
+	if got := len(d.long.Children()); got != 2 {
+		t.Errorf("long-text host holds %d sections, want 2 stamped", got)
+	}
+	title, _ := core.FindByID(d, "td-section-title").(*inputs.Label)
+	if title == nil || title.Text != "Notes" {
+		t.Errorf("first section title = %v, want Notes", title)
+	}
+	text, _ := core.FindByID(d, "td-section-text").(*inputs.Label)
+	if text == nil || !text.Wrap || !text.Selectable {
+		t.Errorf("section text = %v, want wrapped and selectable", text)
+	}
+}
+
+// Empty fields are not grid rows: one line counts them and opening it lists
+// their labels.
+func TestTicketDetails_EmptyFieldsFold(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+		field("notes", "String", "SCALAR"),
+		field("points", "Int", "SCALAR"),
+		field("summary", "String", "SCALAR"),
+	)
+	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "notes": "", "summary": "shown"}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	if want := []string{"Summary"}; !detailStringsEqual(detailLabels(d.shownFields), want) {
+		t.Fatalf("grid = %v, want only the filled field", detailLabels(d.shownFields))
+	}
+	if d.empty == nil || !d.empty.Base().IsVisible() {
+		t.Fatal("empty fold hidden with two empty fields")
+	}
+	if d.empty.Title != "2 empty fields" {
+		t.Errorf("fold title = %q, want 2 empty fields", d.empty.Title)
+	}
+	d.empty.SetExpanded(true)
+	for _, label := range []string{"Notes", "Points"} {
+		if !strings.Contains(d.emptyList.Text, label) {
+			t.Errorf("opened fold %q does not list %q", d.emptyList.Text, label)
+		}
+	}
+}
+
+// The description renders as read-only markdown after the grid and hides
+// when empty; a fetched description replaces the pushed one.
+func TestTicketDetails_DescriptionMarkdown(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["DevPlans"] = detailAnchorFieldList()
+	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "title": "T", "description": "Fetched **markdown** body"}
+	d := fake.newView()
+
+	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T", "description": "Pushed body"})
+	if got := d.BodyText(); !strings.Contains(got, "Pushed body") {
+		t.Fatalf("pushed description = %q", got)
+	}
+	if !d.description.Base().IsVisible() {
+		t.Fatal("description hidden while non-empty")
+	}
+	if _, isMarkdown := d.description.Flavor.(interface{ Name() string }); !isMarkdown {
+		t.Fatal("description editor has no markdown flavor")
+	}
+
+	pumpDetail(t, d, func() bool { return d.loaded })
+	if got := d.BodyText(); !strings.Contains(got, "Fetched") {
+		t.Errorf("fetched description = %q, want the full row's", got)
+	}
+
+	d.SetRow(map[string]any{"id": "d-2", "kind": "devplans", "title": "T2"})
+	if d.description.Base().IsVisible() {
+		t.Error("description visible for a row without one")
+	}
+}
+
+// Template tickets show the template name beside the title and render data
+// keys named and ordered by the template's field rows, unknown keys after.
+func TestTicketDetails_TemplateDataFields(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["TemplateTickets"] = append(detailAnchorFieldList(),
+		field("templateId", "UUID", "SCALAR"),
+		field("template", "TicketTemplates", "OBJECT"),
+		field("priority", "tickets_priorityEnum", "ENUM"),
+	)
+	fake.rows["templateTicketsByID"] = map[string]any{
+		"id": "t-1", "title": "SFT run", "templateId": "tmpl-1", "priority": "high",
+		"data": map[string]any{"zeta": "z", "second": "b", "first": "a", "aaa": "unknown"},
+	}
+	fake.templateName = "SFT Training"
+	fake.templateFields = []map[string]any{
+		{"fieldName": "first", "displayOrder": 2},
+		{"fieldName": "second", "displayOrder": 1},
+		{"fieldName": "zeta", "displayOrder": 0},
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "t-1", "kind": "templatetickets", "title": "SFT run"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	if d.templateName != "SFT Training" {
+		t.Errorf("template name = %q, want SFT Training", d.templateName)
+	}
+	if d.template == nil || !d.template.Base().IsVisible() || d.template.Text != "SFT Training" {
+		t.Errorf("template label = %v, want SFT Training beside the title", d.template)
+	}
+	labels := detailLabels(d.shownFields)
+	// Priority is the kind's own field; the data keys follow in the
+	// template's display order, then the unknown key.
+	strategy := []string{"Priority", "Zeta", "Second", "First", "Aaa"}
+	pos := 0
+	for _, l := range labels {
+		if pos < len(strategy) && l == strategy[pos] {
+			pos++
+		}
+	}
+	if pos != len(strategy) {
+		t.Fatalf("field order = %v, want %v in order", labels, strategy)
+	}
+}
+
+// Nil rows and empty ids clear every face; a late fetch for the cleared
+// ticket is dropped.
+func TestTicketDetails_ClearsOnNil(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["DevPlans"] = detailAnchorFieldList()
+	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "title": "T", "description": "Body", "execTier": "x"}
+	gate := make(chan struct{})
+	fake.gate = gate
+	d := fake.newView()
+
+	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T", "description": "Body"})
+	if d.title.Text != "T" {
+		t.Fatalf("title = %q", d.title.Text)
+	}
+	d.SetRow(nil)
+	if d.title.Text == "" {
+		t.Error("cleared view lost its placeholder")
+	}
+	if len(d.shownFields) != 0 || len(d.shownMeta) != 0 || d.description.Base().IsVisible() {
+		t.Error("cleared view kept fields, meta or description")
+	}
+	close(gate)
+	for i := 0; i < 50; i++ {
+		d.Update()
+		time.Sleep(time.Millisecond)
+	}
+	if d.loaded || len(d.shownFields) != 0 {
+		t.Fatal("a fetch for the cleared ticket landed anyway")
+	}
+
+	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	d.SetRecordID("")
+	if d.title.Text == "" {
+		t.Error("SetRecordID(\"\") did not clear to the placeholder")
+	}
+	if len(d.shownFields) != 0 {
+		t.Error("SetRecordID(\"\") kept fields")
+	}
+}
+
+// SetRecordID(id) fetches the ticket's kind first, then renders it like a
+// pushed row.
+func TestTicketDetails_SetRecordIDFetchesKind(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["DevPlans"] = append(detailAnchorFieldList(), field("execTier", "String", "SCALAR"))
+	fake.rows["devPlansByID"] = map[string]any{"id": "d-9", "title": "By id", "execTier": "tier-3"}
+	d := fake.newView()
+	d.SetRecordID("d-9")
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	if d.title.Text != "By id" {
+		t.Errorf("title = %q, want the fetched title", d.title.Text)
+	}
+	if got, _ := detailValueOf(d.shownFields, "Exec tier"); got != "tier-3" {
+		t.Errorf("Exec tier = %q", got)
+	}
+}

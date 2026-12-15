@@ -25,7 +25,7 @@ import (
 //
 // The detail column hosts one bottom view per ticket kind, swapped by
 // registry lookup: GlimmerView descriptor views for kinds with a card/
-// page file, the lazily built BaseTicket view for everything else. Views
+// page file, the lazily built TicketDetails view for everything else. Views
 // cache per kind and toggle visibility (never removed), so record
 // bindings and FindByID paths keep resolving while only the matching
 // view shows.
@@ -503,10 +503,10 @@ func (page *Tickets) showViewFor(kind string) tickets.View {
 	var p tickets.View
 	switch key {
 	case "*":
-		if bt, _ := core.FindByID(page, "base-ticket").(*cards.BaseTicket); bt != nil {
-			p = bt
+		if td, _ := core.FindByID(page, "ticket-details").(*cards.TicketDetails); td != nil {
+			p = td
 		} else {
-			p = cards.NewBaseTicket()
+			p = cards.NewTicketDetails()
 			if host := page.detailHost(); host != nil {
 				host.AddChild(p.(core.Widget))
 			}

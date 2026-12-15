@@ -45,7 +45,7 @@ type DesignTicketPanel struct {
 
 	page  *PageDesignView
 	board *DesignBoardView
-	base  *BaseTicket
+	base  *TicketDetails
 
 	row map[string]any
 	mu  sync.Mutex
@@ -93,7 +93,7 @@ func NewDesignTicketPanel() *DesignTicketPanel {
 	p.Build()
 	p.page, _ = core.FindByID(p, "page-design").(*PageDesignView)
 	p.board, _ = core.FindByID(p, "design-board").(*DesignBoardView)
-	p.base, _ = core.FindByID(p, "base-ticket").(*BaseTicket)
+	p.base, _ = core.FindByID(p, "ticket-details").(*TicketDetails)
 	if p.page != nil {
 		p.page.SetClient(pagedesign.New(gqlClientCaller{}))
 	}

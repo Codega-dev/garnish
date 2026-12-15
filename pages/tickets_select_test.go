@@ -10,6 +10,7 @@ import (
 
 	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/tickets"
 	"example.com/garnish/app/views"
 	"example.com/garnish/cards"
@@ -19,14 +20,13 @@ import (
 	"github.com/ricochet2200/glimmer/themes"
 )
 
-// The queue spans kinds and the detail routes by registry: selections
-// without a compiled or descriptor view show the queue's own anchor row
-// on the base panel — a wrong-kind byID resolves null, so fetching it
-// would blank the detail. Template tickets have a compiled view in cards
-// (moved from widgets in dc176a6), so they route to the template panel
-// and fetch; every other kind without a panel file falls back to base.
-// An id with no queue row falls back to fetching on the current panel,
-// preserving the old behavior before the list loads.
+// The queue spans kinds and the detail routes by registry: every kind
+// without a compiled or descriptor view shows the queue's own anchor row
+// on the default TicketDetails panel (registered as the "*" spec), which
+// then fetches the kind's full row in the background. Template tickets use
+// that same default now. An id with no queue row points the current panel
+// at the id and lets it fetch, preserving the old behavior before the
+// list loads.
 func TestSelectTicket_RoutesByKind(t *testing.T) {
 	page := newTicketsForLayout(t)
 	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
@@ -40,37 +40,45 @@ func TestSelectTicket_RoutesByKind(t *testing.T) {
 		{Label: "r", Record: map[string]any{"id": "r-1", "kind": "requirements", "title": "R1"}},
 		{Label: "f", Record: map[string]any{"id": "f-1", "kind": "frobnix", "title": "F1"}},
 	}})
+	// The default panel fetches its kind's row in the background; point it
+	// at a dead endpoint so routing stays offline and deterministic.
+	details, _ := page.showViewFor("*").(*cards.TicketDetails)
+	if details == nil {
+		t.Fatal("the \"*\" spec builds no TicketDetails")
+	}
+	details.Client = func() *gql.Client { return gql.New("http://127.0.0.1:1/graphql", "") }
 
-	// A bugs selection with no panel file falls back to the base panel
-	// — kind views come from files or compiled cards, never by name.
+	// A bugs selection with no panel file falls back to the default
+	// TicketDetails panel — kind views come from files or compiled cards,
+	// never by name.
 	page.selectTicket("b-1")
-	base, _ := core.FindByID(page, "base-ticket").(*cards.BaseTicket)
-	if base == nil {
-		t.Fatal("bug selection shows no base panel — the anchor row should be pushed there with no query")
+	if cur := page.currentView(); cur != tickets.View(details) {
+		t.Errorf("bug selection shows %T, want the TicketDetails panel", cur)
 	}
-	if cur := page.currentView(); cur != tickets.View(base) {
-		t.Errorf("bug selection shows %T, want the base panel", cur)
+	if row := databinding.RecordRow(details); row == nil {
+		t.Fatal("bug selection holds no row — the anchor row should be pushed with no query")
 	}
 
-	// Template tickets have a compiled view in cards: they route to the
-	// template panel and fetch the typed row, not the base anchor.
+	// Template tickets use the same default view now: the anchor row is
+	// pushed (the view fetches its full row itself).
 	page.selectTicket("t-1")
-	tmpl, _ := core.FindByID(page, "template-ticket").(*cards.TemplateTicketPanel)
-	if tmpl == nil {
-		t.Fatal("template selection shows no template panel — templatetickets has a compiled view in cards")
+	if cur := page.currentView(); cur != tickets.View(details) {
+		t.Errorf("template selection shows %T, want the TicketDetails panel", cur)
 	}
-	if cur := page.currentView(); cur != tickets.View(tmpl) {
-		t.Errorf("template selection shows %T, want the template panel", cur)
+	if row := databinding.RecordRow(details); row == nil {
+		t.Fatal("template selection holds no row")
+	} else if got, _ := row["id"].(string); got != "t-1" {
+		t.Errorf("pushed row id = %q, want t-1", got)
 	}
 
 	// A requirements selection without a registered panel falls back to
-	// the base panel too — the page never names the kinds it can show.
+	// the default panel too — the page never names the kinds it can show.
 	// (A folder-served panel would mount a GlimmerView instead; the
 	// source is nil in tests, so the fallback is what routes here.)
 	page.selectTicket("r-1")
-	row := databinding.RecordRow(base)
+	row := databinding.RecordRow(details)
 	if row == nil {
-		t.Fatal("unregistered-kind selection holds no row — it should fall back to the base panel")
+		t.Fatal("unregistered-kind selection holds no row — it should fall back to the default panel")
 	}
 	if got, _ := row["id"].(string); got != "r-1" {
 		t.Errorf("pushed row id = %q, want r-1", got)
@@ -78,42 +86,45 @@ func TestSelectTicket_RoutesByKind(t *testing.T) {
 
 	// A kind with no registered panel at all falls back the same way.
 	page.selectTicket("f-1")
-	row = databinding.RecordRow(base)
+	row = databinding.RecordRow(details)
 	if row == nil {
-		t.Fatal("unknown-kind selection holds no row — it should fall back to the base panel")
+		t.Fatal("unknown-kind selection holds no row — it should fall back to the default panel")
 	}
 	if got, _ := row["id"].(string); got != "f-1" {
 		t.Errorf("pushed row id = %q, want f-1", got)
 	}
 
 	page.selectTicket("not-loaded")
-	// The unknown id fetches on the current (base) panel, which never
-	// fetches — the base keeps its row when the fetch goes nowhere.
-	if row := databinding.RecordRow(base); row == nil {
-		t.Fatal("unknown id cleared the base panel — it should keep its row when the fetch goes nowhere")
-	} else if got, _ := row["id"].(string); got != "f-1" {
-		t.Errorf("base row id = %q, want f-1", got)
+	// The unknown id points the current panel at the id; the panel clears
+	// what it showed and fetches (which goes nowhere offline).
+	if row := databinding.RecordRow(details); row != nil {
+		t.Fatalf("unknown id kept row %v, want the panel cleared while it fetches", row)
 	}
 }
 
 // In source mode the tree clears its static root (Root() is nil) and pages
 // rows through its visible list, so an id re-lookup can miss rows that are
 // on screen. The click event carries the node itself — routing reads the
-// row off the event instead of the tree. Template rows route to the
-// compiled template panel in cards (dc176a6), not the base fallback.
+// row off the event instead of the tree.
 func TestSelectTicketRow_RoutesFromEventNode(t *testing.T) {
 	page := newTicketsForLayout(t)
+	details, _ := page.showViewFor("*").(*cards.TicketDetails)
+	if details == nil {
+		t.Fatal("the \"*\" spec builds no TicketDetails")
+	}
+	details.Client = func() *gql.Client { return gql.New("http://127.0.0.1:1/graphql", "") }
 
 	page.selectTicketRow(inputs.RowActivated{
 		Key:  "t-2",
 		Node: &inputs.TreeNode{Label: "t", Record: map[string]any{"id": "t-2", "kind": "templatetickets", "title": "T2"}},
 	})
-	tmpl, _ := core.FindByID(page, "template-ticket").(*cards.TemplateTicketPanel)
-	if tmpl == nil {
-		t.Fatal("event-node selection shows no template panel")
+	if cur := page.currentView(); cur != tickets.View(details) {
+		t.Fatalf("event-node selection shows %T, want the TicketDetails panel", cur)
 	}
-	if cur := page.currentView(); cur != tickets.View(tmpl) {
-		t.Fatalf("event-node selection shows %T, want the template panel", cur)
+	if row := databinding.RecordRow(details); row == nil {
+		t.Fatal("event-node selection holds no row")
+	} else if got, _ := row["id"].(string); got != "t-2" {
+		t.Errorf("pushed row id = %q, want t-2", got)
 	}
 }
 
@@ -154,8 +165,10 @@ func TestTicketChat_LivesInItsOwnPane(t *testing.T) {
 		}
 		t.Errorf("ticket-thread holds %q besides the title and the chat", k.ID())
 	}
-	if len(page.views) < 2 {
-		t.Fatalf("selecting two kinds mounted %d views, want 2", len(page.views))
+	// Both kinds route to the one default view (the "*" spec), so the
+	// detail body holds a single mounted view shared across kinds.
+	if len(page.views) < 1 {
+		t.Fatalf("selecting two kinds mounted %d views, want the default view", len(page.views))
 	}
 	body := page.detailHost()
 	for kind, v := range page.views {
