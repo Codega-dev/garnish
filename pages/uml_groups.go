@@ -10,17 +10,17 @@ import (
 
 // Table groups for the UML page filter.
 //
-// Groups answer "which business area is this table part of" from two
-// independent signals, because no single signal covers the schema: fragment
-// groups come from the server's file organization (core-auth, mci, … —
-// human-curated business areas, one group per plugin fragment), and anchor
-// groups come from the FK graph (hub tables plus their 1-hop neighbourhood).
-// A table may belong to several groups (union show semantics); a table in no
-// group lands in the "other" catch-all so the filter can never orphan one.
+// Groups answer "which business area is this table part of" from the
+// server's file organization: fragment groups come from the fragment
+// markers in the served DSL (core-auth, mci, … — human-curated business
+// areas, one group per fragment). A table in no fragment lands in the
+// "other" catch-all so the filter can never orphan one. Hub neighbourhoods
+// are not groups — the card menu's "Show linked tables" / "Focus on this
+// table" actions cover that job per table.
 
 // tableGroup is one filterable set of tables. ID is stable across imports
-// (fragment name / anchor node / "other") so the persisted hidden set and
-// the chip row survive re-imports; members resolve by NodeID.
+// (fragment name / "other") so the persisted shown set and the chip row
+// survive re-imports; members resolve by NodeID.
 type tableGroup struct {
 	id      string
 	label   string
@@ -68,22 +68,12 @@ func fragmentLabel(name string) string {
 	return strings.TrimPrefix(name, "core-")
 }
 
-// anchorFanIn is the minimum inbound-FK count for a table to anchor its own
-// group. Below it every table would anchor (one group per table); far above
-// it only Users would.
-const anchorFanIn = 3
-
-// maxAnchorGroups caps the FK-anchor chips so a dense schema cannot crowd
-// the filter row. Fragments and "other" are never capped; tables only a
-// capped-out anchor would have claimed fall through to "other" instead of
-// becoming unfilterable.
-const maxAnchorGroups = 8
-
 // deriveGroups computes the filter groups for one import: one group per
-// non-empty fragment (sorted for determinism), one per FK hub anchor
-// (anchor plus 1-hop neighbours in either direction, so membership
-// overlaps), and an "other" catch-all for tables nothing claimed.
+// non-empty fragment (sorted for determinism) and an "other" catch-all for
+// tables no fragment claimed. refs is retained for call-site compatibility
+// but no longer shapes groups — hub neighbourhoods moved to the card menu.
 func deriveGroups(tables []models.Table, refs []models.Reference, fragments map[string][]string) []tableGroup {
+	_ = refs
 	byName := make(map[string]string, len(tables)) // table name → NodeID
 	for _, t := range tables {
 		byName[t.Name] = t.NodeID
@@ -113,57 +103,6 @@ func deriveGroups(tables []models.Table, refs []models.Reference, fragments map[
 			continue
 		}
 		out = append(out, tableGroup{id: "frag:" + name, label: fragmentLabel(name), members: members})
-	}
-
-	indeg := map[string]int{}
-	neighbours := map[string]map[string]bool{}
-	link := func(a, b string) {
-		if neighbours[a] == nil {
-			neighbours[a] = map[string]bool{}
-		}
-		neighbours[a][b] = true
-	}
-	for _, r := range refs {
-		indeg[r.ToNodeID]++
-		link(r.FromNodeID, r.ToNodeID)
-		link(r.ToNodeID, r.FromNodeID)
-	}
-	var anchors []string
-	for id, n := range indeg {
-		if n >= anchorFanIn {
-			anchors = append(anchors, id)
-		}
-	}
-	// Highest fan-in first (the biggest hubs earn their chips), name to
-	// break ties; capped so a dense schema cannot crowd the filter row.
-	// Tables only a capped-out anchor would have claimed fall through to
-	// "other" below instead of becoming unfilterable.
-	sort.Slice(anchors, func(i, j int) bool {
-		if indeg[anchors[i]] != indeg[anchors[j]] {
-			return indeg[anchors[i]] > indeg[anchors[j]]
-		}
-		return anchors[i] < anchors[j]
-	})
-	if len(anchors) > maxAnchorGroups {
-		anchors = anchors[:maxAnchorGroups]
-	}
-	nodeName := map[string]string{}
-	for _, t := range tables {
-		nodeName[t.NodeID] = t.Name
-	}
-	for _, anchor := range anchors {
-		members := map[string]bool{anchor: true}
-		for nb := range neighbours[anchor] {
-			members[nb] = true
-		}
-		name := nodeName[anchor]
-		if name == "" {
-			name = anchor
-		}
-		out = append(out, tableGroup{id: "anchor:" + anchor, label: name, members: members})
-		for id := range members {
-			claimed[id] = true
-		}
 	}
 
 	var rest []string
