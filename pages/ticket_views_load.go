@@ -69,7 +69,7 @@ func viewCommands(w core.Widget) *action.Registry {
 // the host's selectTicket plus the plugin proxy fallback reporting onto
 // the showing descriptor's notice line, with the refresh-after-verdict
 // behavior the proxy transport carries.
-func (page *Tickets) configureTicketScope(s *views.Scope) {
+func (page *ticketDetail) configureTicketScope(s *views.Scope) {
 	s.Bind("selectTicket", func(args []any) {
 		if len(args) > 0 {
 			if id, ok := args[0].(string); ok && id != "" {
@@ -109,7 +109,7 @@ var viewReloadInterval = 30 * time.Second
 // loadTicketViews reads the view folders in the background and applies
 // them on the UI goroutine. A failed load is silent — compiled views
 // already render.
-func (page *Tickets) loadTicketViews() {
+func (page *ticketDetail) loadTicketViews() {
 	if TicketViewSource == nil {
 		return
 	}
@@ -136,7 +136,7 @@ func (page *Tickets) loadTicketViews() {
 // after the last attempt re-reads in the background, so a panel file
 // saved after page mount still upgrades the showing selection once its
 // kind lands (see applyTicketViews).
-func (page *Tickets) maybeReload() {
+func (page *ticketDetail) maybeReload() {
 	page.pmu.Lock()
 	due := time.Since(page.lastViewLoad) >= viewReloadInterval
 	if due {
@@ -151,14 +151,14 @@ func (page *Tickets) maybeReload() {
 // applyTicketViews registers served views and re-drives the current
 // selection when a new file owns its kind — a row that rendered on base
 // while the load was in flight upgrades to its plugin view.
-func (page *Tickets) applyTicketViews(docs []tickets.KindDoc) {
+func (page *ticketDetail) applyTicketViews(docs []tickets.KindDoc) {
 	for kind, reasons := range tickets.RegisterDescriptors(docs) {
 		log.Printf("tickets: rejecting %s view: %s", kind, views.DocIssue(reasons))
 	}
 	if page.currentID == "" {
 		return
 	}
-	row := page.listRowOf(page.currentID)
+	row := page.rowOf(page.currentID)
 	if row == nil {
 		return
 	}
@@ -172,13 +172,13 @@ func (page *Tickets) applyTicketViews(docs []tickets.KindDoc) {
 // enqueue schedules fn on the UI goroutine at the next frame; drain runs
 // them. The page's own OnUpdate is otherwise free, so this never clobbers
 // the tree or detail pumps.
-func (page *Tickets) enqueue(fn func()) {
+func (page *ticketDetail) enqueue(fn func()) {
 	page.pmu.Lock()
 	page.pending = append(page.pending, fn)
 	page.pmu.Unlock()
 }
 
-func (page *Tickets) drain() {
+func (page *ticketDetail) drain() {
 	page.pmu.Lock()
 	fns := page.pending
 	page.pending = nil
@@ -186,6 +186,9 @@ func (page *Tickets) drain() {
 	for _, fn := range fns {
 		fn()
 	}
+	// A State edit moves the ticket's row, and the transitions behind the
+	// waiting line load in the background; this frame tick sees both.
+	page.refreshDetailHeader()
 	if page.ticketChat != nil {
 		page.ticketChat.Update()
 	}

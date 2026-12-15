@@ -368,8 +368,8 @@ func newMainPage(startupProject string) *MainPage {
 			chat.Start()
 		}
 	}
-	// A card activated on the Board page raises the Tickets page with that
-	// ticket open, through the same path the chat's tickets drawer uses.
+	// Open in Tickets, in the Board page's ticket dialog, raises the Tickets
+	// page with that ticket open, through the same path the chat's tickets drawer uses.
 	// The Board page sits inside its rail tab's container, so it is found
 	// by id and the rail page holding it is the one raised.
 	if tp, _ := core.FindByID(s, "tickets").(*Tickets); tp != nil {
