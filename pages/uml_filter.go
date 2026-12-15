@@ -495,11 +495,14 @@ func (u *Uml) ensureEmptyLabel() {
 	u.emptyState = l
 	switch {
 	case u.binder != nil && u.binder.diagram != nil:
+		// hand-compose: dynamic empty-state overlay mounted lazily on whichever diagram host exists at runtime 2026-12-15
 		u.binder.diagram.AddChild(l)
 	default:
 		if d := core.FindByID(u, "uml-canvas"); d != nil {
+			// hand-compose: dynamic empty-state overlay mounted lazily on whichever diagram host exists at runtime 2026-12-15
 			d.AddChild(l)
 		} else {
+			// hand-compose: dynamic empty-state overlay mounted lazily on whichever diagram host exists at runtime 2026-12-15
 			u.AddChild(l)
 		}
 	}
