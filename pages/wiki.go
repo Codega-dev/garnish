@@ -50,10 +50,14 @@ type Wiki struct {
 	// which resolves to a Files-store name-path. fs fetches those bytes; imgCache
 	// holds decoded images keyed by resolved name-path. OnLoadImage (a UI-thread
 	// call) only reads the cache; prefetchImages fills it off-thread then reloads.
-	fs       *omnifs.FilesFS
-	curSlug  string
-	imgMu    sync.Mutex
-	imgCache map[string]image.Image
+	fs      *omnifs.FilesFS
+	curSlug string
+	// linkAnchor is the heading fragment a cross-page link asked for ("page#
+	// heading"): the next loadPage consumes it, so a page opened by hand in
+	// the sidebar never inherits a fragment from an earlier link.
+	linkAnchor string
+	imgMu      sync.Mutex
+	imgCache   map[string]image.Image
 }
 
 // NewWiki constructs a Wiki: seeds the base widget, runs Build() to install
@@ -131,20 +135,8 @@ func (w *Wiki) Wire(client *gql.Client) {
 		}
 	})
 
-	// Following an inline link in the page. External URLs (http(s)/mailto)
-	// open in the system browser; internal hrefs resolve to another wiki page,
-	// selecting its sidebar node when present so the nav follows. Anchors are
-	// resolved inside the editor itself (scroll to heading), so they never
-	// reach here.
 	editor.SubscribeLinkActivated(func(target core.LinkTarget) {
-		switch target.Kind {
-		case core.LinkExternal:
-			if err := browser.OpenURL(target.Href); err != nil {
-				editor.Reload("# Couldn't open link\n\n" + err.Error())
-			}
-		case core.LinkInternal:
-			w.openWikiHref(tree, editor, target.Href)
-		}
+		w.followLink(tree, editor, target)
 	})
 
 	// Paper toolbar lives above the viewer; programmatic (no .glimmer.go)
@@ -156,12 +148,39 @@ func (w *Wiki) Wire(client *gql.Client) {
 	w.ensureHistoryButton()
 }
 
+// followLink follows an inline link in the page. External URLs
+// (http(s)/mailto) open in the system browser; internal hrefs resolve to
+// another wiki page, selecting its sidebar node when present so the nav
+// follows. An app URL ("#/tickets/…", core.LinkApp) is opened by the editor
+// itself through the installed router, so it is neither a wiki page nor a
+// browser link here. A bare in-document anchor ("#heading", core.LinkAnchor)
+// is resolved inside the editor itself; an internal href carrying a fragment
+// ("page#heading") reaches here, and openWikiHref lands the opened page on
+// the heading the fragment names.
+func (w *Wiki) followLink(tree *inputs.Tree, editor *editors.Editor, target core.LinkTarget) {
+	switch target.Kind {
+	case core.LinkExternal:
+		if err := browser.OpenURL(target.Href); err != nil {
+			editor.Reload("# Couldn't open link\n\n" + err.Error())
+		}
+	case core.LinkInternal:
+		w.openWikiHref(tree, editor, target.Href)
+	case core.LinkApp:
+		// The editor already handed it to nav.Open.
+	}
+}
+
 // loadPage fetches a wiki page by slug and renders it in the viewer. Shared by
 // tree selection and internal-link navigation. omni-table blocks in the body
 // render as live fence embeds (app/omniblocks) during the editor's parse, so
-// no pre-materialization happens here.
+// no pre-materialization happens here. A fragment queued by a cross-page link
+// (w.linkAnchor) is consumed here: the page opens at the top, then scrolls to
+// the heading the fragment names — one that names no heading leaves it at the
+// top.
 func (w *Wiki) loadPage(editor *editors.Editor, slug string) {
 	w.curSlug = slug
+	anchor := w.linkAnchor
+	w.linkAnchor = ""
 	w.client.callAsync("wiki.page", map[string]any{"slug": slug}, func(raw []byte, err error) {
 		if err != nil {
 			editor.Reload("# Couldn't load page\n\n" + err.Error())
@@ -174,7 +193,11 @@ func (w *Wiki) loadPage(editor *editors.Editor, slug string) {
 			return
 		}
 		editor.Reload(resp.Body) // text + placeholders now; images fill in async
-		w.prefetchImages(editor, slug, resp.Body)
+		editor.SetScrollOffset(0)
+		if anchor != "" {
+			editor.ScrollToAnchor(anchor)
+		}
+		w.prefetchImages(editor, slug, resp.Body, anchor)
 	})
 }
 
@@ -203,8 +226,11 @@ func (w *Wiki) loadImage(ref string) image.Image {
 
 // prefetchImages downloads and decodes a page's local image assets off the UI
 // thread, then reloads the editor so OnLoadImage (a cache read) now returns them.
-// A page already fully cached triggers no fetch and no reload.
-func (w *Wiki) prefetchImages(editor *editors.Editor, slug, body string) {
+// A page already fully cached triggers no fetch and no reload. anchor is the
+// fragment the page was opened with, if any: the reload that lands the images
+// drops the scroll the load asked for (and shifts the layout under it), so the
+// heading is asked for again after it.
+func (w *Wiki) prefetchImages(editor *editors.Editor, slug, body, anchor string) {
 	var want []string // Files-store name-paths, deduped
 	seen := map[string]bool{}
 	for _, m := range imageRefRe.FindAllStringSubmatch(body, -1) {
@@ -255,6 +281,11 @@ func (w *Wiki) prefetchImages(editor *editors.Editor, slug, body string) {
 			// Only repaint if the user is still on this page.
 			if w.curSlug == slug {
 				editor.Reload(body)
+				// The reload dropped the anchor scroll and the images
+				// moved the layout: land on the heading again.
+				if anchor != "" {
+					editor.ScrollToAnchor(anchor)
+				}
 			}
 		})
 	}()
@@ -263,17 +294,44 @@ func (w *Wiki) prefetchImages(editor *editors.Editor, slug, body string) {
 // openWikiHref resolves an internal link's href to a wiki page. When the target
 // is a node in the current nav tree it selects it (so the sidebar follows and
 // the body loads through the selection handler); otherwise it loads the page
-// directly. A href that doesn't reduce to a slug is ignored.
+// directly. A href that doesn't reduce to a slug is ignored. A fragment on the
+// href ("page#heading") rides along: the opened page scrolls to the heading it
+// names, and a link to a section of the page already showing goes straight to
+// the heading.
 func (w *Wiki) openWikiHref(tree *inputs.Tree, editor *editors.Editor, href string) {
 	slug := wikiSlugFromHref(href)
 	if slug == "" {
 		return
 	}
+	frag := wikiAnchorFromHref(href)
 	if n := w.nodeForSlug(slug); n != nil {
+		if tree.IsSelected(n) {
+			// Selecting the already-selected node is a no-op and the page
+			// is showing: scroll to the heading directly.
+			if frag != "" {
+				editor.ScrollToAnchor(frag)
+			}
+			return
+		}
+		w.linkAnchor = frag
 		tree.Select(n) // fires SubscribeSelectionChanged → loads body + highlights nav
 		return
 	}
+	w.linkAnchor = frag
 	w.loadPage(editor, slug)
+}
+
+// wikiAnchorFromHref returns the fragment of an internal link href — the part
+// after the first "#" — or "" when the href carries none. The fragment is
+// handed to the editor's ScrollToAnchor as-is; the heading slug rule is
+// glimmer's, never recomputed here.
+func wikiAnchorFromHref(href string) string {
+	s := strings.TrimSpace(href)
+	i := strings.IndexByte(s, '#')
+	if i < 0 {
+		return ""
+	}
+	return strings.TrimSpace(s[i+1:])
 }
 
 // wikiSlugFromHref reduces an internal link href to a wiki page slug: it drops

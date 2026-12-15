@@ -446,6 +446,20 @@ func testSourceFunc(ct *ConfigureBinding) *inputs.ComboBox {
 	return b
 }
 
+// editColumnCell commits a cell edit the way the Tree does: it finds the
+// declared column whose Field is field and publishes the DesignerCellEdited
+// event the in-cell editor commits with.
+func editColumnCell(t *testing.T, ct *ConfigureData, node *inputs.TreeNode, field, text string) {
+	t.Helper()
+	for col, c := range ct.colsTree.Columns() {
+		if c.Field == field {
+			ct.onColumnCellEdited(inputs.DesignerCellEditedEvent{Node: node, Col: col, Text: text})
+			return
+		}
+	}
+	t.Fatalf("the Columns list declares no field %q", field)
+}
+
 // TestConfigureBindingColumnStyling_PersistsCellType: a used field's row carries
 // the styling gear, and a display edit writes into the target's authored
 // Columns prop and re-styles the preview columns — without touching the field
@@ -458,16 +472,19 @@ func TestConfigureBindingColumnStyling_PersistsCellType(t *testing.T) {
 	ct.Configure("grid", testBindingContext(doc, "grid", bindRows, &committed))
 
 	used := ct.colsTree.Root().Children[0]
-	if got := len(used.Cells); got != 5 {
-		t.Fatalf("used row should carry [tick, field, type, header, gear], got %d cells", got)
+	if got := len(ct.colsTree.Columns()); got != 5 {
+		t.Fatalf("columns should be [tick, field, type, header, gear], got %d", got)
 	}
-	if _, ok := used.Cells[4].(*inputs.Button); !ok {
-		t.Errorf("used row's last cell should be the styling gear, got %T", used.Cells[4])
+	if used.Record["hasGear"] != true {
+		t.Errorf("used row should carry the styling gear, got hasGear=%v", used.Record["hasGear"])
 	}
 	// An unused field has no column to style, so it carries neither control.
 	unused := ct.colsTree.Root().Children[len(ct.colsTree.Root().Children)-1]
-	if unused.Cells[3] != nil || unused.Cells[4] != nil {
-		t.Error("unused row should carry no header editor and no gear")
+	if unused.Record["hasGear"] != false {
+		t.Error("unused row should carry no gear")
+	}
+	if _, hasTitle := unused.Record["title"]; hasTitle {
+		t.Error("unused row should carry no header value")
 	}
 
 	ct.setColumnDisplayVal(0, "CellType", "Chip")
@@ -503,6 +520,68 @@ func TestConfigureBindingColumnStyling_PersistsCellType(t *testing.T) {
 	if cols[0].CellType != "Chip" || cols[0].Align != inputs.ColumnAlignCenter || cols[0].Width != 120 || !cols[0].Sortable {
 		t.Errorf("preview column 0 did not reflect the display edits: %+v", cols[0])
 	}
+}
+
+// TestConfigureData_ColumnRowsFollowTheFields: the Columns rows are records
+// read by the declared column forms — the tick is the "used" field, the gear
+// the "hasGear" record key behind the CellTemplate — and a gear click arrives
+// as the Tree's RowAction, not a per-row Button's own subscription.
+func TestConfigureData_ColumnRowsFollowTheFields(t *testing.T) {
+	doc := tableBindingDoc()
+	committed := 0
+	ct := NewConfigureData()
+	ct.Configure("grid", testBindingContext(doc, "grid", bindRows, &committed))
+
+	for _, f := range []string{"title", "state", "createdAt"} {
+		ct.toggleField(f, true)
+	}
+	vis := ct.colsTree.VisibleNodes()
+	if len(vis) != 3 {
+		t.Fatalf("rows = %d, want 3", len(vis))
+	}
+	for i, n := range vis {
+		if got := ct.colsTree.CellRawValue(n, 0); got != true {
+			t.Errorf("row %d (%q) used = %v, want true", i, n.Label, got)
+		}
+	}
+
+	ct.toggleField("createdAt", false)
+	vis = ct.colsTree.VisibleNodes()
+	if len(vis) < 2 {
+		t.Fatalf("rows = %d after one untick, want at least 2", len(vis))
+	}
+	for i, n := range vis[:2] {
+		if got := ct.colsTree.CellRawValue(n, 0); got != true {
+			t.Errorf("row %d (%q) used = %v, want true after one untick", i, n.Label, got)
+		}
+	}
+
+	for _, f := range []string{"title", "state"} {
+		ct.toggleField(f, false)
+	}
+	for _, n := range ct.colsTree.VisibleNodes() {
+		if got := ct.colsTree.CellRawValue(n, 0); got == true {
+			t.Errorf("row %q still reads used after every field was unticked", n.Label)
+		}
+		if n.Record["hasGear"] != false {
+			t.Errorf("row %q shows a gear with no column to configure", n.Label)
+		}
+	}
+
+	// One used field back: a RowAction without a Cell anchors nothing, while
+	// the wired RowAction path opens the display popover on the clicked gear.
+	ct.toggleField("title", true)
+	node := ct.colsTree.VisibleNodes()[0]
+	ct.colsTree.FireRowAction(ct.colGearCol, node)
+	if ct.displayPopover != nil {
+		t.Fatal("a RowAction without a Cell should not open the gear popover")
+	}
+	someButton := core.NewBaseWidget("gear-anchor")
+	ct.onColumnRowAction(inputs.RowActionEvent{Col: ct.colGearCol, Row: inputs.RowActivated{Node: node}, Cell: someButton})
+	if ct.displayPopover == nil {
+		t.Fatal("the gear's RowAction should open the display popover")
+	}
+	ct.displayPopover.Dismiss()
 }
 
 // TestConfigureBindingSourceKind: the source kind is read from the dataset on
@@ -658,11 +737,7 @@ func TestConfigureBindingFunctionSourceAddEditRemove(t *testing.T) {
 	}
 	// A function source's fields carry no schema type, so the row is
 	// [tick, field, header, gear] — no type column.
-	header, _ := crow.Cells[2].(*inputs.TextInput)
-	if header == nil {
-		t.Fatalf("header editor missing (got %T)", crow.Cells[2])
-	}
-	header.SetText("Label text") // SetText publishes → setColumnProp
+	editColumnCell(t, ct, crow, "title", "Label text")
 	maps = colMaps(doc.FindByID("grid"))
 	if entryString(maps, 0, "Title") != "Label text" {
 		t.Errorf("header edit did not persist: %+v", maps[0])
@@ -1395,23 +1470,20 @@ func TestConfigureBindingColumnEditor_Header(t *testing.T) {
 	ct.toggleField("state", true)
 
 	root := ct.colsTree.Root()
-	if root == nil || len(root.Children) == 0 || len(root.Children[0].Cells) != 5 {
+	if root == nil || len(root.Children) == 0 || len(ct.colsTree.Columns()) != 5 {
 		t.Fatalf("Tree8 rows should carry [tick, field, type, header, gear], got %+v", root)
 	}
 	// The used field sorts first.
 	if got := root.Children[0].Label; got != "state" {
 		t.Fatalf("used field should head the list, got %q", got)
 	}
-	cells := root.Children[0].Cells
-	header, _ := cells[3].(*inputs.TextInput)
-	if header == nil {
-		t.Fatalf("header editor missing (got %T)", cells[3])
+	// Styling is behind the gear: the gear column's CellTemplate is the
+	// Button, and there is no cell-type combo on the row.
+	if tmpl := ct.colsTree.Columns()[4].CellTemplate; tmpl == nil || tmpl.Widget != "Button" {
+		t.Error("column 4 should carry a Button CellTemplate gear — styling is behind the gear")
 	}
-	if _, isCombo := cells[4].(*inputs.ComboBox); isCombo {
-		t.Error("column row must not carry a cell-type combo — styling is behind the gear")
-	}
-	// SetText fires SubscribeChanged, exercising the Header wiring end-to-end.
-	header.SetText("Status")
+	// The commit the Tree publishes on an edit exercises the Header wiring.
+	editColumnCell(t, ct, root.Children[0], "title", "Status")
 
 	node := doc.FindByID("grid")
 	maps := colMaps(node)

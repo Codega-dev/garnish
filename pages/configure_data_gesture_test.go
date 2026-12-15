@@ -83,19 +83,37 @@ func gestureFunctionColumnsDialog(host core.Widget, screenW, screenH int) (*Conf
 }
 
 // includeTick returns the tick widget on the Columns row for field. The ticks
-// are Tree cells, so they hang off the row nodes rather than the widget tree
-// core.FindByID walks.
+// are the Tree's own EditBool cells, so they hang off the Tree's rendered
+// children rather than the widget tree core.FindByID walks.
 func includeTick(t *testing.T, ct *ConfigureData, field string) *inputs.Checkbox {
 	t.Helper()
-	for _, n := range ct.colsTree.Root().Children {
-		if ct.rowField(n, n.Label) != field || len(n.Cells) == 0 {
+	vis := ct.colsTree.VisibleNodes()
+	i := -1
+	for j, n := range vis {
+		if ct.rowField(n, n.Label) == field {
+			i = j
+			break
+		}
+	}
+	if i < 0 {
+		t.Fatalf("no row for field %q on the Columns list", field)
+	}
+	cy, ok := ct.colsTree.RowCenterY(i)
+	if !ok {
+		t.Fatalf("row %q has no laid-out center", field)
+	}
+	// The tick is the Checkbox the Tree renders for the row's used cell; it
+	// sits in column 0, whose X span starts at the tree's left edge.
+	x0, w0 := ct.colsTree.Bounds().X, ct.colsTree.ColumnWidths()[0]
+	for _, child := range ct.colsTree.Children() {
+		cb, isCB := child.(*inputs.Checkbox)
+		if !isCB {
 			continue
 		}
-		cb, ok := n.Cells[0].(*inputs.Checkbox)
-		if !ok {
-			t.Fatalf("row %q leads with %T, want the include tick", field, n.Cells[0])
+		b := cb.Bounds()
+		if b.Y <= cy && cy < b.Y+b.H && b.X >= x0 && b.X < x0+w0 {
+			return cb
 		}
-		return cb
 	}
 	t.Fatalf("no include tick for field %q on the Columns list", field)
 	return nil

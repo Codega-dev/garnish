@@ -1,11 +1,14 @@
 package cards
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -38,23 +41,34 @@ type binderBinding struct {
 	passThrough bool
 }
 
+// binderSlot is one argument-slot row of a handler: the binding and slot
+// indices the row edits, the slot's type, and the signal sources it can
+// bind to. value marks the typed constant row; otherwise the row is the
+// source select.
+type binderSlot struct {
+	bind, arg int
+	slotType  string
+	sources   []BinderSource
+	value     bool
+}
+
 // binderOther is the trailing select entry that drops a slot back to a
 // typed constant.
 const binderOther = "Other…"
 
 // SignalBinder is a single-signal function-call binder: one outlined
-// section naming the signal, with one indented inline method-call row
-// per attached handler (arg selects/inputs spliced into the signature)
-// plus an "Add handler…" picker. It owns candidate filtering
-// (sigMethodMatch), default bindings (first type-matching payload per
-// slot), and the arg editors — the reusable core extracted from
-// SignalConnector's per-section UI.
+// section naming the signal, a declared PropertyGrid with one row per
+// attached handler (argument-slot rows under each handler), and an "Add
+// handler…" picker after the grid. It owns candidate filtering
+// (sigMethodMatch) and default bindings (first type-matching payload per
+// slot) — the reusable core extracted from SignalConnector's per-section
+// UI.
 //
-// The static skeleton (outlined section, signal header, indented rows
-// host, add picker) lives in signal_binder.glimmer.go Build(); the rows
-// host stamps one row per binding through SetSource, and the add picker
-// rides as its trailing widget. Behaviour finds its widgets through
-// fields Build assigns or by id.
+// The static skeleton (outlined section, signal header, rows container
+// holding the grid and the add picker) lives in signal_binder.glimmer.go
+// Build(); refresh rebuilds the grid's row snapshot — a row per handler,
+// rows per argument slot — and reloads the source. Behaviour finds its
+// widgets through fields Build assigns or by id.
 //
 // **invariant:** sig, candidates, and bindings are push inputs — the
 // binder never reads a Registry, Document, or dataset. SetSignal,
@@ -87,14 +101,27 @@ type SignalBinder struct {
 	header    *inputs.Label
 	rowsHost  *inputs.Container
 	addPicker *inputs.ComboBox
-	// rowsSrc is the stamped rows-host source: one item per binding, in
-	// attach order. Structural edits reseed it wholesale (a Reload, so
-	// rows rebuild exactly like the old clear-and-refill); value edits
-	// write through without reseeding, so the editor keeps focus.
-	rowsSrc *binderRowsSource
-	// binderTemplateSeq mints per-row shell id suffixes; never reused, so
-	// a rebuilt row cannot collide with a live one.
-	binderTemplateSeq int
+	// grid is the rows container's declared PropertyGrid: one row per
+	// attached handler, argument-slot rows under each handler. wireBinder
+	// declares its remove action and installs rowsSrc.
+	grid *inputs.PropertyGrid
+	// rows is the grid's top level (one row per binding); kids maps a
+	// handler key to its argument-slot rows. refresh rebuilds both;
+	// rowsSrc serves them to the grid.
+	rows []inputs.PropertyRow
+	kids map[data.Key][]inputs.PropertyRow
+	// slotByKey maps a slot row's key (a source select or a typed value)
+	// to the slot it edits.
+	slotByKey map[data.Key]binderSlot
+	// expanded records handler keys refresh has opened; a key whose
+	// ExpandKey returns false stays out and is retried on the next
+	// refresh.
+	expanded map[data.Key]bool
+	// rowsSrc is the grid's row source over rows and kids: structural
+	// edits rebuild the snapshot and Reload it (the grid re-pages every
+	// row); value edits write through without a Reload, so the editor
+	// keeps focus.
+	rowsSrc *propertyFuncSource
 }
 
 // binderSeq mints child-ID prefixes, one per SignalBinder instance.
@@ -105,7 +132,7 @@ var binderSeq uint64
 // SetSourcesFor to add record columns or other projections.
 //
 // The static skeleton lives in signal_binder.glimmer.go Build(); this
-// wires the declared controls and stamps the rows host.
+// wires the declared controls and the grid's row source.
 func NewSignalBinder(id string, sig catalog.SignalEntry) *SignalBinder {
 	seq := atomic.AddUint64(&binderSeq, 1)
 	uid := id + "-b" + strconv.FormatUint(seq, 10)
@@ -113,15 +140,22 @@ func NewSignalBinder(id string, sig catalog.SignalEntry) *SignalBinder {
 		BaseWidget: core.NewBaseWidget(uid),
 		sig:        sig,
 		prefix:     uid,
+		kids:       map[data.Key][]inputs.PropertyRow{},
+		slotByKey:  map[data.Key]binderSlot{},
+		expanded:   map[data.Key]bool{},
 	}
+	b.rowsSrc = newPropertyFuncSource(
+		func() []inputs.PropertyRow { return b.rows },
+		func(k data.Key) []inputs.PropertyRow { return b.kids[k] },
+	)
 	b.Build()
 	b.wireBinder()
 	b.refresh()
 	return b
 }
 
-// wireBinder binds the Build-declared skeleton and installs the rows-host
-// source plus the add-picker subscription (once — refresh only pushes
+// wireBinder binds the Build-declared skeleton and installs the grid's
+// row source plus the add-picker subscription (once — refresh only pushes
 // options and visibility, never resubscribes).
 func (b *SignalBinder) wireBinder() {
 	if hdr, ok := core.FindByID(b, b.ID()+"-hdr").(*inputs.Label); ok && hdr != nil {
@@ -150,12 +184,10 @@ func (b *SignalBinder) wireBinder() {
 			}
 		})
 	}
-	if b.rowsHost != nil && b.addPicker != nil {
-		b.rowsHost.SetTrailing(b.addPicker)
-	}
-	if b.rowsHost != nil && b.rowsSrc == nil {
-		b.rowsSrc = &binderRowsSource{}
-		b.rowsHost.SetSource(b.rowsSrc, b.binderRowItem)
+	if g, ok := core.FindByID(b, b.ID()+"-grid").(*inputs.PropertyGrid); ok && g != nil {
+		b.grid = g
+		g.SetActions([]inputs.PropertyAction{{Name: "remove", Icon: theme.IconClose, Tooltip: "Remove"}})
+		g.SetSource(b.rowsSrc)
 	}
 }
 
@@ -249,14 +281,32 @@ func (b *SignalBinder) refresh() {
 	if b.BaseWidget == nil {
 		return
 	}
-	if b.header == nil || b.rowsHost == nil || b.addPicker == nil || b.rowsSrc == nil {
+	if b.header == nil || b.rowsHost == nil || b.addPicker == nil || b.grid == nil {
 		b.wireBinder()
-		if b.rowsSrc == nil {
+		if b.grid == nil {
 			return
 		}
 	}
 	b.header.SetText(formatSignalLabel(b.sig))
-	b.rowsSrc.Reseed(len(b.bindings))
+	b.rows = nil
+	b.kids = map[data.Key][]inputs.PropertyRow{}
+	b.slotByKey = map[data.Key]binderSlot{}
+	for i := range b.bindings {
+		b.rows = append(b.rows, b.handlerRow(i))
+	}
+	b.rowsSrc.Reload()
+	// A whole-source Reload rebuilds every row collapsed, so what was
+	// opened before it is open no longer: every handler with kids expands
+	// again. A key whose row is not showing yet (the grid has not paged
+	// it) stays out of b.expanded and is retried on the next refresh.
+	for _, r := range b.rows {
+		if !r.HasKids || b.expanded[r.Key] {
+			continue
+		}
+		if b.grid.ExpandKey(r.Key) {
+			b.expanded[r.Key] = true
+		}
+	}
 	avail := b.unwired()
 	labels := make([]string, 0, len(avail))
 	for _, c := range avail {
@@ -394,136 +444,192 @@ func binderMatches(a, c models.Arg) bool {
 		a.FromSignalField == c.FromSignalField && a.FromSignalColumn == c.FromSignalColumn
 }
 
-// makeArgInput builds the typed constant editor for one slot. Nil for
-// unrecognised types.
-func (b *SignalBinder) makeArgInput(rowID string, bindIdx, argIdx int, t string) core.Widget {
-	inID := rowID + "-arg-" + strconv.Itoa(argIdx)
-	cur := b.bindings[bindIdx].args[argIdx]
+// handlerRow is one attached handler's grid row: a note labelled with the
+// call — the candidate label for a pass-through or nullary binding, else
+// the method name with its argument types — carrying the remove action,
+// and (when the call has argument slots) a row per slot under it.
+func (b *SignalBinder) handlerRow(i int) inputs.PropertyRow {
+	bd := &b.bindings[i]
+	key := data.Key("row-" + strconv.Itoa(i))
+	row := inputs.PropertyRow{Key: key, Kind: inputs.PropertyNote, Actions: []string{"remove"}}
+	if bd.passThrough || len(bd.args) == 0 {
+		row.Label = bd.cand.Label
+		return row
+	}
+	row.Label = bd.cand.Method.Name + "(" + strings.Join(bd.cand.Method.ParamTypes[:min(len(bd.cand.Method.ParamTypes), len(bd.args))], ", ") + ")"
+	kids := b.slotRows(key, i)
+	if len(kids) > 0 {
+		row.HasKids = true
+		b.kids[key] = kids
+	}
+	return row
+}
+
+// slotRows are a handler's argument-slot rows under hk: for a slot the
+// signal can feed, a source select (its sources plus Constant) and, while
+// the slot holds a constant, a muted typed value row; for a slot it cannot
+// feed, the typed value row alone. A type the grid has no editor for gets
+// no row (the old makeArgInput returned nil for it). Each row is
+// registered in b.slotByKey.
+func (b *SignalBinder) slotRows(hk data.Key, i int) []inputs.PropertyRow {
+	var out []inputs.PropertyRow
+	bd := &b.bindings[i]
+	for j, t := range bd.cand.Method.ParamTypes {
+		if j >= len(bd.args) {
+			break
+		}
+		srcs := b.sources(t)
+		label := fmt.Sprintf("Slot %d: %s", j+1, t)
+		srcKey := hk + data.Key("/a"+strconv.Itoa(j))
+		valKey := srcKey + "/v"
+		if len(srcs) > 0 {
+			opts := make([]glimcat.FieldOption, 0, len(srcs)+1)
+			value := binderOther
+			for _, s := range srcs {
+				opts = append(opts, glimcat.FieldOption{Value: s.Label, Label: s.Label})
+				if value == binderOther && binderMatches(s.Arg, bd.args[j]) {
+					value = s.Label
+				}
+			}
+			opts = append(opts, glimcat.FieldOption{Value: binderOther, Label: "Constant"})
+			out = append(out, inputs.PropertyRow{
+				Key: srcKey, Kind: inputs.PropertyValue, Label: label,
+				Field: glimcat.FieldSpec{Name: "source", Label: "Source", Type: glimcat.FieldEnum, Options: opts, Default: ""},
+				Value: value,
+			})
+			b.slotByKey[srcKey] = binderSlot{bind: i, arg: j, slotType: t, sources: srcs}
+			if bd.args[j].FromSignal {
+				continue
+			}
+			if f, ok := binderSlotField(t); ok {
+				out = append(out, inputs.PropertyRow{
+					Key: valKey, Kind: inputs.PropertyValue, Label: "value",
+					Field: f, Value: slotValue(t, bd.args[j]), Muted: true,
+				})
+				b.slotByKey[valKey] = binderSlot{bind: i, arg: j, slotType: t, sources: srcs, value: true}
+			}
+			continue
+		}
+		if f, ok := binderSlotField(t); ok {
+			out = append(out, inputs.PropertyRow{
+				Key: valKey, Kind: inputs.PropertyValue, Label: label,
+				Field: f, Value: slotValue(t, bd.args[j]),
+			})
+			b.slotByKey[valKey] = binderSlot{bind: i, arg: j, slotType: t, value: true}
+		}
+	}
+	return out
+}
+
+// binderSlotField is the field a constant slot of type t edits through;
+// false for a type the grid has no editor for.
+func binderSlotField(t string) (glimcat.FieldSpec, bool) {
+	f := glimcat.FieldSpec{Name: "value", Label: "Value"}
 	switch t {
 	case "int":
-		in := inputs.NewNumberInput(inID)
-		in.SetSize(theme.TextInputSizeSmall)
-		in.Digits = 2
-		in.Step = 1
-		if v, ok := cur.Value.(int); ok {
-			in.SetValue(float64(v))
-		}
-		in.SubscribeChanged(func(v float64) {
-			b.bindings[bindIdx].args[argIdx] = models.Arg{Value: int(v)}
-			if b.OnChanged != nil {
-				b.OnChanged()
-			}
-		})
-		return in
+		f.Type, f.Default = glimcat.FieldInt, 0
 	case "float64":
-		in := inputs.NewNumberInput(inID)
-		in.SetSize(theme.TextInputSizeSmall)
-		in.Digits = 3
-		if v, ok := cur.Value.(float64); ok {
-			in.SetValue(v)
-		}
-		in.SubscribeChanged(func(v float64) {
-			b.bindings[bindIdx].args[argIdx] = models.Arg{Value: v}
-			if b.OnChanged != nil {
-				b.OnChanged()
-			}
-		})
-		return in
-	case "string":
-		in := inputs.NewTextInput(inID)
-		in.SetSize(theme.TextInputSizeSmall)
-		if v, ok := cur.Value.(string); ok {
-			in.SetText(v)
-		}
-		in.SubscribeChanged(func(v string) {
-			b.bindings[bindIdx].args[argIdx] = models.Arg{Value: v}
-			if b.OnChanged != nil {
-				b.OnChanged()
-			}
-		})
-		return in
+		f.Type, f.Default = glimcat.FieldFloat, 0.0
 	case "bool":
-		cb := inputs.NewCheckbox(inID, []string{""})
-		if v, ok := cur.Value.(bool); ok && v {
-			cb.Selected[0] = true
-		}
-		cb.SubscribeChanged(func(sel []int) {
-			b.bindings[bindIdx].args[argIdx] = models.Arg{Value: len(sel) > 0}
-			if b.OnChanged != nil {
-				b.OnChanged()
-			}
-		})
-		return cb
+		f.Type, f.Default = glimcat.FieldBool, false
+	case "string":
+		f.Type, f.Default = glimcat.FieldString, ""
+	default:
+		return glimcat.FieldSpec{}, false
 	}
-	return nil
+	return f, true
 }
 
-// binderRigid is a non-shrinking label for call scaffolding so the
-// signature stays legible when editors overflow.
-func binderRigid(id, text string) *inputs.Label {
-	return rigidLabel(id, text)
-}
+// --- grid signals --------------------------------------------------------
 
-// binderRowItem is one stamped rows-host row: a binding index tracked by
-// its stable source key.
-type binderRowItem struct {
-	key data.Key
-	idx int
-}
-
-// binderRowsSource is the synchronous in-memory source behind a stamped
-// binder rows host: every structural edit reseeds it wholesale and it
-// publishes Reload, so the binding stamps one row per binding with no
-// pump.
-type binderRowsSource struct {
-	items   []binderRowItem
-	changes core.Publisher[data.Change[data.Row]]
-	seq     int
-}
-
-// Changes is the broadcast point the binding subscribes to.
-func (s *binderRowsSource) Changes() *core.Publisher[data.Change[data.Row]] {
-	return &s.changes
-}
-
-// Page windows the attached handlers and invokes done synchronously, so
-// a bound host populates during layout. Total is the full binding count.
-func (s *binderRowsSource) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
-	if done == nil {
+// OnRowsAction handles the rows grid's Action signal: the remove action on
+// a handler row detaches that binding, rebuilds the rows so the add picker
+// offers the freed handler again, and reports the change.
+func (b *SignalBinder) OnRowsAction(ev inputs.PropertyActionEvent) {
+	if ev.Action != "remove" {
 		return
 	}
-	total := len(s.items)
-	if offset < 0 {
-		offset = 0
+	i, ok := binderHandlerIndex(ev.Key)
+	if !ok || i >= len(b.bindings) {
+		return
 	}
-	if offset > total {
-		offset = total
+	b.bindings = append(b.bindings[:i], b.bindings[i+1:]...)
+	b.refresh()
+	if b.OnChanged != nil {
+		b.OnChanged()
 	}
-	end := total
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-	rows := make([]data.Row, 0, end-offset)
-	for _, it := range s.items[offset:end] {
-		rows = append(rows, data.Row{
-			Key:    it.key,
-			Label:  "binder-row",
-			Record: map[string]any{"index": it.idx},
-		})
-	}
-	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
 }
 
-// Reseed replaces the items around count bindings and reloads the
-// binding: every row rebuilds, exactly like the old clear-and-refill.
-func (s *binderRowsSource) Reseed(count int) {
-	s.seq++
-	s.items = s.items[:0]
-	for i := 0; i < count; i++ {
-		s.items = append(s.items, binderRowItem{
-			key: data.Key("binder-row-" + strconv.Itoa(s.seq) + "-" + strconv.Itoa(i)),
-			idx: i,
-		})
+// OnRowsEdited handles the rows grid's Edited signal. A slot's source
+// select rebinds the slot (a structural change: its value row comes or
+// goes, so the rows rebuild); a value row writes the constant through
+// without a rebuild, so the editor keeps focus and OnChanged fires.
+func (b *SignalBinder) OnRowsEdited(ev inputs.PropertyEdited) {
+	s, ok := b.slotByKey[ev.Key]
+	if !ok {
+		return
 	}
-	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeReload})
+	if !s.value {
+		pick, _ := ev.Value.(string)
+		arg := zeroArg(s.slotType)
+		for _, src := range s.sources {
+			if src.Label == pick {
+				arg = src.Arg
+				break
+			}
+		}
+		b.bindings[s.bind].args[s.arg] = arg
+		b.refresh()
+		if b.OnChanged != nil {
+			b.OnChanged()
+		}
+		return
+	}
+	var arg models.Arg
+	switch s.slotType {
+	case "int":
+		v, ok := ev.Value.(int)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Value: v}
+	case "float64":
+		v, ok := ev.Value.(float64)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Value: v}
+	case "string":
+		v, ok := ev.Value.(string)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Value: v}
+	case "bool":
+		v, ok := ev.Value.(bool)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Value: v}
+	default:
+		return
+	}
+	b.bindings[s.bind].args[s.arg] = arg
+	if b.OnChanged != nil {
+		b.OnChanged()
+	}
+}
+
+// binderHandlerIndex parses a handler row key ("row-<i>") to its binding
+// index; false for any other key.
+func binderHandlerIndex(key data.Key) (int, bool) {
+	s := string(key)
+	if !strings.HasPrefix(s, "row-") {
+		return 0, false
+	}
+	i, err := strconv.Atoi(s[len("row-"):])
+	if err != nil || i < 0 {
+		return 0, false
+	}
+	return i, true
 }

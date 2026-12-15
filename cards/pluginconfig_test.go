@@ -1,11 +1,11 @@
 package cards
 
 import (
-	"fmt"
 	"testing"
 
 	"example.com/garnish/app/server/pluginadmin"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -42,14 +42,20 @@ func configTestFields() []pluginadmin.PluginConfigField {
 // seed from the describe snapshot, edits accumulate in pending (never
 // straight into values), secrets are never seeded, and Save ships only
 // the pending edits.
+func layoutConfig(c *PluginConfig) {
+	c.Measure(render.Constraints{MaxW: 800, MaxH: 4000})
+	c.Layout(render.Rect{W: 800, H: 1200})
+}
+
 func TestPluginConfig_EditsStayPending(t *testing.T) {
 	c := NewPluginConfig("cfg-test")
 	c.SetSchema(configTestFields(),
 		map[string]any{"MODEL_DIR": "/models", "CONCURRENCY": float64(2), "BACKEND": "git"},
 		map[string]bool{"API_KEY": true}, true)
+	layoutConfig(c)
 
 	// String editor seeds from values.
-	str, _ := core.FindByID(c, "cfg-test-val-MODEL_DIR").(*inputs.TextInput)
+	str, _ := core.FindByID(c, "cfg-test-grid-MODEL_DIR-val").(*inputs.TextInput)
 	if str == nil {
 		t.Fatal("string editor missing")
 	}
@@ -57,7 +63,7 @@ func TestPluginConfig_EditsStayPending(t *testing.T) {
 		t.Errorf("string seeds %q, want /models", str.Text())
 	}
 	// Secret editor is never seeded, even though a value is set.
-	sec, _ := core.FindByID(c, "cfg-test-val-API_KEY").(*inputs.TextInput)
+	sec, _ := core.FindByID(c, "cfg-test-grid-API_KEY-val").(*inputs.TextInput)
 	if sec == nil {
 		t.Fatal("secret editor missing")
 	}
@@ -65,10 +71,10 @@ func TestPluginConfig_EditsStayPending(t *testing.T) {
 		t.Errorf("secret seeded %q — values must never echo", sec.Text())
 	}
 	// Enum editor exists; unknown type falls back to a read-only label.
-	if _, ok := core.FindByID(c, "cfg-test-val-BACKEND").(*inputs.ComboBox); !ok {
+	if _, ok := core.FindByID(c, "cfg-test-grid-BACKEND-val").(*inputs.ComboBox); !ok {
 		t.Error("enum editor missing")
 	}
-	if _, ok := core.FindByID(c, "cfg-test-val-TINT").(*inputs.Label); !ok {
+	if _, ok := core.FindByID(c, "cfg-test-grid-TINT-val").(*inputs.Label); !ok {
 		t.Error("unknown type should render read-only")
 	}
 
@@ -93,92 +99,83 @@ func TestPluginConfig_EditsStayPending(t *testing.T) {
 	}
 }
 
-// TestPluginConfig_InputsCarryHintAndDefault pins the on-input mapping:
-// every editor seeds the key's value, ghost text is the schema default
-// where one exists else the field doc, secrets keep their set/unset
-// phrasing, and the bool box names itself.
-func TestPluginConfig_InputsCarryHintAndDefault(t *testing.T) {
+// TestPluginConfig_RowsCarryDocAndTitle pins the on-input mapping:
+// the grid names rows from the field title text and carries the doc as
+// the name cell tooltip; secret rows keep their set/unset phrasing; the
+// number editors are seeded and right-aligned.
+func TestPluginConfig_RowsCarryDocAndTitle(t *testing.T) {
 	c := NewPluginConfig("cfg-hint")
 	c.SetSchema(configTestFields(),
 		map[string]any{"MODEL_DIR": "/models", "BACKEND": "git"},
 		map[string]bool{"API_KEY": true}, true)
+	layoutConfig(c)
 
-	// No default: the doc (plus restart marker) is the ghost text.
-	str, _ := core.FindByID(c, "cfg-hint-val-MODEL_DIR").(*inputs.TextInput)
-	if str == nil {
-		t.Fatal("string editor missing")
+	name, _ := core.FindByID(c, "cfg-hint-grid-MODEL_DIR-name").(*inputs.Label)
+	if name == nil {
+		t.Fatal("name cell missing")
 	}
-	if str.Placeholder() != "Where the weights live. (restart to apply)" {
-		t.Errorf("string placeholder = %q, want doc plus restart marker", str.Placeholder())
+	wantName := "Model directory * (restart to apply)"
+	if name.Text != wantName {
+		t.Errorf("name = %q, want %q", name.Text, wantName)
 	}
-	// The input names itself and marks required; the restart marker rides
-	// the helper. No separate caption rows exist in editable mode.
-	if str.Label() != "Model directory" {
-		t.Errorf("string label = %q, want the field label on the input", str.Label())
+	// Doc rides the name cell tooltip (declared by the grid).
+	var tipText string
+	for _, child := range name.Children() {
+		if tip, ok := child.(*inputs.ToolTip); ok {
+			tipText = tip.Text
+		}
 	}
-	if str.HelperText() != "Where the weights live. (restart to apply)" {
-		t.Errorf("string helper = %q, want doc plus restart marker", str.HelperText())
+	if tipText != "Where the weights live. (restart to apply)" {
+		t.Errorf("tooltip = %q, want helper text", tipText)
 	}
-	if !str.Required {
-		t.Error("required field carries no asterisk")
+
+	str, _ := core.FindByID(c, "cfg-hint-grid-MODEL_DIR-val").(*inputs.TextInput)
+	if str == nil || str.Text() != "/models" {
+		t.Fatalf("string editor missing or not seeded: %v", str)
 	}
-	if _, ok := core.FindByID(c, "cfg-hint-title-MODEL_DIR").(*inputs.Label); ok {
-		t.Error("editable form renders a title caption")
+	num, _ := core.FindByID(c, "cfg-hint-grid-CONCURRENCY-val").(*inputs.TextInput)
+	if num == nil || num.Text() != "1" {
+		t.Fatalf("int editor missing or not seeded: %v %q", num, func() string {
+			if num == nil {
+				return ""
+			}
+			return num.Text()
+		}())
 	}
-	if _, ok := core.FindByID(c, "cfg-hint-doc-MODEL_DIR").(*inputs.Label); ok {
-		t.Error("editable form renders a doc caption")
+	if num.Align != inputs.TextAlignRight {
+		t.Errorf("int align = %v, want right", num.Align)
 	}
-	// Defaults ghost as text, including numbers.
-	num, _ := core.FindByID(c, "cfg-hint-val-CONCURRENCY").(*inputs.TextInput)
-	if num == nil {
-		t.Fatal("int editor missing")
+	flt, _ := core.FindByID(c, "cfg-hint-grid-THRESHOLD-val").(*inputs.TextInput)
+	if flt == nil || flt.Text() != "0.5" {
+		t.Fatalf("float editor missing or not seeded: %v", flt)
 	}
-	if num.Placeholder() != "1" {
-		t.Errorf("int placeholder = %q, want the default", num.Placeholder())
+	if flt.Align != inputs.TextAlignRight {
+		t.Errorf("float align = %v, want right", flt.Align)
 	}
-	flt, _ := core.FindByID(c, "cfg-hint-val-THRESHOLD").(*inputs.TextInput)
-	if flt == nil {
-		t.Fatal("float editor missing")
-	}
-	if flt.Placeholder() != "0.5" {
-		t.Errorf("float placeholder = %q, want the default", flt.Placeholder())
-	}
-	// Enum trigger ghosts the default; the seeded value still selects.
-	cb, _ := core.FindByID(c, "cfg-hint-val-BACKEND").(*inputs.ComboBox)
+
+	cb, _ := core.FindByID(c, "cfg-hint-grid-BACKEND-val").(*inputs.ComboBox)
 	if cb == nil {
 		t.Fatal("enum editor missing")
 	}
-	if cb.Placeholder() != "server" {
-		t.Errorf("enum placeholder = %q, want the default", cb.Placeholder())
+	if cb.Selected != 1 {
+		t.Errorf("enum selected index = %d, want 1 (git)", cb.Selected)
 	}
-	if cb.Label() != "Backend" {
-		t.Errorf("enum label = %q, want the field label on the trigger", cb.Label())
-	}
-	// Bool box names itself.
-	box, _ := core.FindByID(c, "cfg-hint-val-VERBOSE").(*inputs.Checkbox)
+
+	box, _ := core.FindByID(c, "cfg-hint-grid-VERBOSE-val").(*inputs.Checkbox)
 	if box == nil {
 		t.Fatal("bool editor missing")
 	}
-	if len(box.Options) != 1 || box.Options[0] != "Verbose" {
-		t.Errorf("bool options = %v, want the field label on the box", box.Options)
-	}
-	// Secret keeps its set phrasing on top of the "secret" marker, and
-	// names itself with its doc as helper.
-	sec, _ := core.FindByID(c, "cfg-hint-val-API_KEY").(*inputs.TextInput)
+	_ = box
+
+	sec, _ := core.FindByID(c, "cfg-hint-grid-API_KEY-val").(*inputs.TextInput)
 	if sec == nil {
 		t.Fatal("secret editor missing")
 	}
-	if sec.Type != theme.TextInputTypePassword || !sec.RevealToggle {
-		t.Errorf("secret editor must carry the Password variant; Type=%v RevealToggle=%v", sec.Type, sec.RevealToggle)
+	if sec.Text() != "" {
+		t.Errorf("secret seeded %q", sec.Text())
 	}
-	if sec.Placeholder() != "secret (configured — blank keeps current)" {
+	if sec.Placeholder() != "configured — blank keeps current" {
 		t.Errorf("secret placeholder = %q", sec.Placeholder())
-	}
-	if sec.Label() != "API key" {
-		t.Errorf("secret label = %q, want the field label on the input", sec.Label())
-	}
-	if sec.HelperText() != "Never leaves the plugin process." {
-		t.Errorf("secret helper = %q, want the doc", sec.HelperText())
 	}
 }
 
@@ -202,16 +199,18 @@ func TestScalarEditor_InspectorBoolsStayUnlabeled(t *testing.T) {
 func TestPluginConfig_MarkSavedAppliesResponse(t *testing.T) {
 	c := NewPluginConfig("cfg-saved")
 	c.SetSchema(configTestFields(), map[string]any{"MODEL_DIR": "/old"}, nil, true)
-	if str, _ := core.FindByID(c, "cfg-saved-val-MODEL_DIR").(*inputs.TextInput); str != nil {
+	layoutConfig(c)
+	if str, _ := core.FindByID(c, "cfg-saved-grid-MODEL_DIR-val").(*inputs.TextInput); str != nil {
 		str.SetText("/new")
 	}
 	c.MarkSaved(pluginadmin.PluginConfigResult{
 		Values: map[string]any{"MODEL_DIR": "/new"}, SecretsSet: map[string]bool{},
 	})
+	layoutConfig(c)
 	if len(c.pending) != 0 {
 		t.Errorf("pending not cleared: %v", c.pending)
 	}
-	str, _ := core.FindByID(c, "cfg-saved-val-MODEL_DIR").(*inputs.TextInput)
+	str, _ := core.FindByID(c, "cfg-saved-grid-MODEL_DIR-val").(*inputs.TextInput)
 	if str == nil || str.Text() != "/new" {
 		t.Errorf("editor not re-seeded around saved values")
 	}
@@ -222,7 +221,8 @@ func TestPluginConfig_MarkSavedAppliesResponse(t *testing.T) {
 func TestPluginConfig_OfflineIsReadOnly(t *testing.T) {
 	c := NewPluginConfig("cfg-off")
 	c.SetSchema(configTestFields(), map[string]any{"MODEL_DIR": "/models"}, map[string]bool{"API_KEY": true}, false)
-	if _, ok := core.FindByID(c, "cfg-off-val-MODEL_DIR").(*inputs.TextInput); ok {
+	layoutConfig(c)
+	if _, ok := core.FindByID(c, "cfg-off-grid-MODEL_DIR-val").(*inputs.TextInput); ok {
 		t.Error("offline form offers an editor")
 	}
 	// The save button is declared once and hidden when the form cannot
@@ -235,138 +235,200 @@ func TestPluginConfig_OfflineIsReadOnly(t *testing.T) {
 	if save.Base().IsVisible() {
 		t.Error("offline form offers save")
 	}
-	lbl, _ := core.FindByID(c, "cfg-off-val-MODEL_DIR").(*inputs.Label)
+	lbl, _ := core.FindByID(c, "cfg-off-grid-MODEL_DIR-val").(*inputs.Label)
 	if lbl == nil {
 		t.Fatal("offline value has no label")
 	}
-	sec, _ := core.FindByID(c, "cfg-off-val-API_KEY").(*inputs.Label)
+	sec, _ := core.FindByID(c, "cfg-off-grid-API_KEY-val").(*inputs.Label)
 	if sec == nil {
 		t.Fatal("offline secret has no label")
 	}
-	// Read-only rows keep the title/value/hint captions (labels have no
-	// native slots).
-	if title, _ := core.FindByID(c, "cfg-off-title-MODEL_DIR").(*inputs.Label); title == nil {
-		t.Error("offline row lost its title caption")
-	}
-	if doc, _ := core.FindByID(c, "cfg-off-doc-MODEL_DIR").(*inputs.Label); doc == nil {
-		t.Error("offline row lost its doc caption")
+	// Read-only secret row shows its status as a note label.
+	if sec.Text != "configured" {
+		t.Errorf("secret read-only = %q, want configured", sec.Text)
 	}
 }
 
-// TestPluginConfig_CsvListEditsItems pins the inline list editor: rows
-// split from the joined value, typing joins back without rebuilds,
-// delete drops the row, and empties never persist.
+// TestPluginConfig_CsvListEditsItems pins the inline list editor: one
+// comma-separated text field seeds joined items and publishes the joined
+// string on every edit.
 func TestPluginConfig_CsvListEditsItems(t *testing.T) {
 	c := NewPluginConfig("cfg-list")
 	c.SetSchema(configTestFields(), map[string]any{"DRIVERS": "oidc,email"}, nil, true)
+	layoutConfig(c)
 
-	// Title + list + doc: the composite block names itself.
-	if _, ok := core.FindByID(c, "cfg-list-title-DRIVERS").(*inputs.Label); !ok {
-		t.Error("list row lost its title caption")
+	ti, _ := core.FindByID(c, "cfg-list-grid-DRIVERS-val").(*inputs.TextInput)
+	if ti == nil {
+		t.Fatal("csv editor missing")
 	}
-	if _, ok := core.FindByID(c, "cfg-list-doc-DRIVERS").(*inputs.Label); !ok {
-		t.Error("list row lost its doc caption")
+	if ti.Text() != "oidc, email" {
+		t.Errorf("seeded = %q, want %q", ti.Text(), "oidc, email")
 	}
-	// Two rows seeded from the joined value (key-stable ids s1, s2).
-	for i, want := range []string{"oidc", "email"} {
-		ti, _ := core.FindByID(c, fmt.Sprintf("cfg-list-val-DRIVERS-item-s%d", i+1)).(*inputs.TextInput)
-		if ti == nil {
-			t.Fatalf("list row %d missing", i)
-		}
-		if ti.Text() != want {
-			t.Errorf("row %d = %q, want %q", i, ti.Text(), want)
-		}
+	ti.SetText("a, b")
+	if c.pending["DRIVERS"] != "a,b" {
+		t.Errorf("pending = %v, want a,b", c.pending["DRIVERS"])
 	}
-	// Typing joins without a rebuild (focus never drops).
-	first, _ := core.FindByID(c, "cfg-list-val-DRIVERS-item-s1").(*inputs.TextInput)
-	first.SetText("oidc2")
-	if c.pending["DRIVERS"] != "oidc2, email" {
-		t.Errorf("pending = %v, want the joined edit", c.pending["DRIVERS"])
+	ti.SetText("a")
+	if c.pending["DRIVERS"] != "a" {
+		t.Errorf("pending = %v, want a", c.pending["DRIVERS"])
 	}
-	// Delete drops the row and rejoins.
-	del, _ := core.FindByID(c, "cfg-list-val-DRIVERS-del-s2").(*inputs.Button)
-	if del == nil {
-		t.Fatal("delete button missing")
-	}
-	del.TriggerClick()
-	if c.pending["DRIVERS"] != "oidc2" {
-		t.Errorf("pending after delete = %v, want oidc2", c.pending["DRIVERS"])
-	}
-	if _, ok := core.FindByID(c, "cfg-list-val-DRIVERS-item-s2").(*inputs.TextInput); ok {
-		t.Error("deleted row still present")
-	}
-	// Add appends a blank row that never persists until typed.
-	add, _ := core.FindByID(c, "cfg-list-val-DRIVERS-add").(*inputs.Button)
-	if add == nil {
-		t.Fatal("add button missing")
-	}
-	add.TriggerClick()
-	if c.pending["DRIVERS"] != "oidc2" {
-		t.Errorf("pending after add = %v, want unchanged (blank drops)", c.pending["DRIVERS"])
-	}
-	blank, _ := core.FindByID(c, "cfg-list-val-DRIVERS-item-s3").(*inputs.TextInput)
-	if blank == nil || blank.Text() != "" {
-		t.Error("added row missing or prefilled")
-	}
-	blank.SetText("sms")
-	if c.pending["DRIVERS"] != "oidc2, sms" {
-		t.Errorf("pending = %v, want oidc2, sms", c.pending["DRIVERS"])
+	ti.SetText("a, b, c")
+	if c.pending["DRIVERS"] != "a,b,c" {
+		t.Errorf("pending = %v, want a,b,c", c.pending["DRIVERS"])
 	}
 }
 
-// TestPluginConfig_BoolKeepsDocCaption: the bool box names itself but has
-// no helper slot, so its row keeps the doc caption (and no title).
+// TestPluginConfig_BoolKeepsDocCaption: the bool row's name tooltip
+// carries the doc.
 func TestPluginConfig_BoolKeepsDocCaption(t *testing.T) {
 	c := NewPluginConfig("cfg-bool")
 	c.SetSchema(configTestFields(), map[string]any{}, nil, true)
-	if _, ok := core.FindByID(c, "cfg-bool-title-VERBOSE").(*inputs.Label); ok {
-		t.Error("bool row renders a title caption over its named box")
+	layoutConfig(c)
+	name, _ := core.FindByID(c, "cfg-bool-grid-VERBOSE-name").(*inputs.Label)
+	if name == nil {
+		t.Fatal("bool name cell missing")
 	}
-	if _, ok := core.FindByID(c, "cfg-bool-doc-VERBOSE").(*inputs.Label); !ok {
-		t.Error("bool row lost its doc caption (the box has no helper slot)")
+	var tipText string
+	for _, child := range name.Children() {
+		if tip, ok := child.(*inputs.ToolTip); ok {
+			tipText = tip.Text
+		}
+	}
+	if tipText != "Chatty logging." {
+		t.Errorf("tooltip = %q, want doc", tipText)
 	}
 }
 
-// TestPluginConfig_RowsStampPerField pins the stamped form: the rows
-// host holds exactly one row per schema field in schema order, a reseed
-// restamps the host around the new fields, and the empty schema shows
-// the hint with no rows.
+// TestBuildPluginFormChrome_DeclaresAll pins the form chrome: hint,
+// banner, grid, status and save in form order under the outer.
+func TestBuildPluginFormChrome_DeclaresAll(t *testing.T) {
+	c := NewPluginConfig("cfg-chrome")
+	var saved bool
+	c.SetOnSave(func(map[string]any) { saved = true })
+	if len(c.Children()) != 5 {
+		t.Fatalf("chrome children = %d, want hint/banner/host/status/save", len(c.Children()))
+	}
+	for _, id := range []string{"cfg-chrome-empty", "cfg-chrome-offline", "cfg-chrome-grid", "cfg-chrome-status", "cfg-chrome-save"} {
+		if core.FindByID(c, id) == nil {
+			t.Errorf("chrome missing %q", id)
+		}
+	}
+	if c.grid == nil || c.saveBtn == nil || c.status == nil {
+		t.Fatal("chrome refs must resolve")
+	}
+	save, _ := core.FindByID(c, "cfg-chrome-save").(*inputs.Button)
+	if save == nil {
+		t.Fatal("save button missing from the declared chrome")
+	}
+	save.TriggerClick()
+	if !saved {
+		t.Error("save must fire the commit hook")
+	}
+}
+
+// TestPluginConfig_RowsStampPerField pins the grid rows: one per schema
+// field in schema order, a reseed restamps around the new fields, and the
+// empty schema shows the hint with no rows.
 func TestPluginConfig_RowsStampPerField(t *testing.T) {
 	c := NewPluginConfig("cfg-stamp")
 	c.SetSchema(configTestFields(), map[string]any{}, nil, true)
 
-	host, _ := core.FindByID(c, "cfg-stamp-rows").(*inputs.Container)
-	if host == nil {
-		t.Fatal("stamped rows host missing")
+	grid, _ := core.FindByID(c, "cfg-stamp-grid").(*inputs.PropertyGrid)
+	if grid == nil {
+		t.Fatal("grid missing")
 	}
-	if n := len(host.Children()); n != len(configTestFields()) {
-		t.Fatalf("stamped rows = %d, want one per schema field (%d)", n, len(configTestFields()))
+	keys := propertyKeys(grid)
+	if len(keys) != len(configTestFields()) {
+		t.Fatalf("rows = %d, want one per schema field (%d): %v", len(keys), len(configTestFields()), keys)
 	}
-	// Rows stamp in schema order: the first row carries MODEL_DIR's cell.
-	first := host.Children()[0]
-	if core.FindByID(first, "cfg-stamp-val-MODEL_DIR") == nil {
-		t.Error("first stamped row is not MODEL_DIR")
+	if len(keys) == 0 || keys[0] != "MODEL_DIR" {
+		t.Fatalf("first row = %v, want MODEL_DIR", keys)
 	}
-	// A reseed restamps the host around the new fields.
+	// A reseed restamps around the new fields.
 	c.SetSchema(configTestFields()[:2], map[string]any{}, nil, true)
-	if n := len(host.Children()); n != 2 {
-		t.Fatalf("stamped rows after reseed = %d, want 2", n)
+	layoutConfig(c)
+	keys = propertyKeys(grid)
+	if len(keys) != 2 {
+		t.Fatalf("rows after reseed = %d, want 2: %v", len(keys), keys)
 	}
-	if core.FindByID(host, "cfg-stamp-val-MODEL_DIR") == nil {
-		t.Error("reseeded host lost MODEL_DIR")
+	if core.FindByID(c, "cfg-stamp-grid-MODEL_DIR-val") == nil {
+		t.Error("reseeded grid lost MODEL_DIR")
 	}
-	if core.FindByID(host, "cfg-stamp-val-VERBOSE") != nil {
-		t.Error("reseeded host kept a dropped field")
+	if core.FindByID(c, "cfg-stamp-grid-VERBOSE-val") != nil {
+		t.Error("reseeded grid kept a dropped field")
 	}
 	// The empty schema shows the hint with no rows.
 	c.SetSchema(nil, nil, nil, true)
-	if n := len(host.Children()); n != 0 {
-		t.Errorf("stamped rows for empty schema = %d, want none", n)
+	layoutConfig(c)
+	if n := len(propertyKeys(grid)); n != 0 {
+		t.Errorf("rows for empty schema = %d, want none", n)
 	}
 	empty, _ := core.FindByID(c, "cfg-stamp-empty").(*inputs.Label)
 	if empty == nil || !empty.Base().IsVisible() {
 		t.Error("empty schema must show its hint")
 	}
+	if grid.Base().IsVisible() {
+		t.Error("empty schema must hide the grid")
+	}
+}
+
+// TestPluginConfig_GridRowsFollowTheSchema pins row ordering/count: rows
+// page from the grid's source in schema order, and an empty schema hides
+// the grid and shows the empty hint.
+func TestPluginConfig_GridRowsFollowTheSchema(t *testing.T) {
+	c := NewPluginConfig("cfg-ids")
+	c.SetSchema(configTestFields()[:3], map[string]any{}, nil, true)
+	keys := propertyKeysByID(c, "cfg-ids-grid")
+	if len(keys) != 3 {
+		t.Fatalf("rows = %v, want 3 in schema order", keys)
+	}
+	want := []string{"MODEL_DIR", "CONCURRENCY", "THRESHOLD"}
+	for i := range want {
+		if keys[i] != want[i] {
+			t.Fatalf("rows = %v, want %v", keys, want)
+		}
+	}
+	c.SetSchema(configTestFields()[:1], map[string]any{}, nil, true)
+	keys = propertyKeysByID(c, "cfg-ids-grid")
+	if len(keys) != 1 || keys[0] != "MODEL_DIR" {
+		t.Fatalf("rows after reseed = %v, want [MODEL_DIR]", keys)
+	}
+	c.SetSchema(nil, nil, nil, true)
+	layoutConfig(c)
+	keys = propertyKeysByID(c, "cfg-ids-grid")
+	if len(keys) != 0 {
+		t.Fatalf("rows for empty schema = %v, want none", keys)
+	}
+	grid, _ := core.FindByID(c, "cfg-ids-grid").(*inputs.PropertyGrid)
+	if grid == nil || grid.Base().IsVisible() {
+		t.Fatalf("grid visibility = %v, want hidden", grid != nil && grid.Base().IsVisible())
+	}
+	empty, _ := core.FindByID(c, "cfg-ids-empty").(*inputs.Label)
+	if empty == nil || !empty.Base().IsVisible() {
+		t.Fatal("empty hint not visible")
+	}
+}
+
+func propertyKeys(grid *inputs.PropertyGrid) []string {
+	var page data.Page[inputs.PropertyRow]
+	grid.Source().Page("", 0, 0, func(p data.Page[inputs.PropertyRow], err error) {
+		if err == nil {
+			page = p
+		}
+	})
+	out := make([]string, 0, len(page.Items))
+	for _, r := range page.Items {
+		out = append(out, string(r.Key))
+	}
+	return out
+}
+
+func propertyKeysByID(root core.Widget, gridID string) []string {
+	grid, _ := core.FindByID(root, gridID).(*inputs.PropertyGrid)
+	if grid == nil {
+		return nil
+	}
+	return propertyKeys(grid)
 }
 
 // TestPluginConfig_SaveIsNotFullWidth pins the footer row: the Save button

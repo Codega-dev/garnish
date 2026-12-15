@@ -270,7 +270,7 @@ func TestTicketChatPanel_TitleLinkPublishesIDAndKind(t *testing.T) {
 	composerSend(t, p, "file a ticket")
 	stripShows(t, p, 1)
 	rows := stripRows(t, p.Tickets())
-	rowLink(t, rows[0]).OnClick(&core.MouseEvent{})
+	p.Tickets().list.FireRowAction(1, rows[0])
 	if len(got) != 1 || got[0] != "tk-1/tasks" {
 		t.Fatalf("open requests = %v, want tk-1/tasks", got)
 	}

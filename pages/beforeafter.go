@@ -62,7 +62,7 @@ var fixCache = struct {
 // refetch — a selection costs at most the same class of query the typed
 // fetch already spends. On arrival the showing selection re-drives when
 // it is still current, so the pair lands without another click.
-func (page *Tickets) maybeFetchFix(id, kind string) {
+func (page *ticketDetail) maybeFetchFix(id, kind string) {
 	if id == "" || kind != "bugs" {
 		return
 	}

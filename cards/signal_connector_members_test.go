@@ -63,13 +63,13 @@ func TestConnector_ButtonMembersFanOutPerMember(t *testing.T) {
 	if sec == nil {
 		t.Fatal("Cancel heading missing")
 	}
-	// children = handler rows + trailing Add row
-	if len(sec.Children) != 2 {
-		t.Fatalf("want 1 handler + 1 add row under Cancel, got %d", len(sec.Children))
+	// kids = handler rows + trailing Add row
+	if len(sec.kids) != 2 {
+		t.Fatalf("want 1 handler + 1 add row under Cancel, got %d", len(sec.kids))
 	}
-	key, ok := sc.wireKeyByNode[sec.Children[0]]
+	key, ok := sc.wireByKey[sec.kids[0].Key]
 	if !ok {
-		t.Fatal("handler row not registered in wireKeyByNode")
+		t.Fatal("handler row not registered in wireByKey")
 	}
 	if key.senderID != "rail_btn_1" || key.method != "HandleCancel" {
 		t.Errorf("wireKey = %+v, want the rail_btn_1 HandleCancel wire", key)

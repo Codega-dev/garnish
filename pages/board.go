@@ -32,12 +32,15 @@ import (
 type Board struct {
 	*core.BaseWidget
 
-	// OnOpen fires with the ticket id and kind when a card is activated
-	// (double-click, or Enter while selected). The shell wires it to the
-	// Tickets page through the same path the chat's tickets drawer uses.
-	// Nil means no route is wired yet. Selecting a card (single click)
-	// never fires it.
+	// OnOpen fires with the ticket id and kind when the person asks for the
+	// Tickets page from the ticket dialog. The shell wires it to that page
+	// through the same path the chat's tickets drawer uses. While it is nil
+	// the dialog offers no such button.
 	OnOpen func(id, kind string)
+
+	// ticket is the dialog a clicked card opens (board_ticket.go), nil
+	// until the first one.
+	ticket *BoardTicket
 
 	src         *gqlsource.Source
 	adapter     *gqlsource.KanbanAdapter
@@ -263,21 +266,6 @@ func (board *Board) wireBoard() {
 	kb.SetMoveSource(moves)
 	moves.SubscribeMoveError(func(e gqlsource.KanbanMoveError) {
 		board.reportBoardWriteError(e.Title, e.Err)
-	})
-
-	// Opening a ticket. Activation carries the card's key; the kind rides
-	// along from the adapter's held row so the Tickets page opens the
-	// ticket through the same path the chat's tickets drawer uses, even
-	// when the queue does not list it. Selection alone opens nothing.
-	kb.SubscribeCardActivated(func(key string) {
-		if board.OnOpen == nil {
-			return
-		}
-		kind := ""
-		if record, ok := adapter.Record(data.Key(key)); ok {
-			kind = tickets.NormalizeKind(record)
-		}
-		board.OnOpen(key, kind)
 	})
 
 	// Bind and pump. One page Update per frame pumps the adapter's and

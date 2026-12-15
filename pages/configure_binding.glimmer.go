@@ -319,4 +319,7 @@ func (configureBinding *ConfigureBinding) Build() {
 	PagesStep.AddChild(PagesNav)
 	Stepper.AddStep("Pages", PagesStep)
 	configureBinding.AddChild(Stepper)
+
+	// Wires
+	Tree8.SubscribeRowAction(func(v inputs.RowActionEvent) { configureBinding.onColumnRowAction(v) })
 }

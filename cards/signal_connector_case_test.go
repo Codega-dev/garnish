@@ -7,8 +7,11 @@ import (
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/ops"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 // caseConnectorDoc is a Tree bound to a dataset whose last column is an action
@@ -34,30 +37,64 @@ func caseConnectorDoc() *models.Document {
 	return doc
 }
 
-// headings flattens the connector tree's section labels.
+// connRows pages the rows the connector's grid source serves under parent
+// ("" for the headings).
+func connRows(sc *SignalConnector, parent data.Key) []inputs.PropertyRow {
+	var out []inputs.PropertyRow
+	sc.ConnectionsSource().Page(parent, 0, 0, func(p data.Page[inputs.PropertyRow], err error) {
+		if err == nil {
+			out = p.Items
+		}
+	})
+	return out
+}
+
+// headings lists the connector grid's signal heading labels.
 func headings(sc *SignalConnector) []string {
 	var out []string
-	tree := sc.tree()
-	if tree == nil || tree.Root() == nil {
-		return out
-	}
-	for _, n := range tree.Root().Children {
-		out = append(out, n.Label)
+	for _, r := range connRows(sc, "") {
+		out = append(out, r.Label)
 	}
 	return out
 }
 
-func findHeading(sc *SignalConnector, substr string) *inputs.TreeNode {
-	tree := sc.tree()
-	if tree == nil || tree.Root() == nil {
-		return nil
-	}
-	for _, n := range tree.Root().Children {
-		if strings.Contains(n.Label, substr) {
-			return n
+// connSection is one signal heading with the rows under it (handler rows,
+// then the add row).
+type connSection struct {
+	row  inputs.PropertyRow
+	kids []inputs.PropertyRow
+}
+
+func findHeading(sc *SignalConnector, substr string) *connSection {
+	for _, r := range connRows(sc, "") {
+		if strings.Contains(r.Label, substr) {
+			return &connSection{row: r, kids: connRows(sc, r.Key)}
 		}
 	}
 	return nil
+}
+
+// findCell finds the widget with id anywhere under root.
+func findCell(root core.Widget, id string) core.Widget {
+	if root == nil {
+		return nil
+	}
+	if root.ID() == id {
+		return root
+	}
+	for _, ch := range root.Children() {
+		if w := findCell(ch, id); w != nil {
+			return w
+		}
+	}
+	return nil
+}
+
+// layoutConnector measures and lays the connector out at 640x480, so the
+// grid pages its rows and builds their cells.
+func layoutConnector(sc *SignalConnector) {
+	sc.Measure(render.Constraints{MaxW: 640, MaxH: 480})
+	sc.Layout(render.Rect{W: 640, H: 480})
 }
 
 // A cased signal never shows its bundle heading: each action column fans out
@@ -92,13 +129,13 @@ func TestConnector_CasedSignalFansOutPerActionColumn(t *testing.T) {
 	if sec == nil {
 		t.Fatal("fanned heading missing")
 	}
-	// children = handler rows + trailing Add row
-	if len(sec.Children) != 2 {
-		t.Fatalf("want 1 handler + 1 add row under the button heading, got %d", len(sec.Children))
+	// kids = handler rows + trailing Add row
+	if len(sec.kids) != 2 {
+		t.Fatalf("want 1 handler + 1 add row under the button heading, got %d", len(sec.kids))
 	}
-	key, ok := sc.wireKeyByNode[sec.Children[0]]
+	key, ok := sc.wireByKey[sec.kids[0].Key]
 	if !ok {
-		t.Fatal("handler row not registered in wireKeyByNode")
+		t.Fatal("handler row not registered in wireByKey")
 	}
 	if key.caseValue != "1" || key.method != "DeleteRow" {
 		t.Errorf("wireKey = %+v, want DeleteRow with case 1", key)
@@ -217,32 +254,50 @@ func TestConnector_UnresolvedHandlerKeepsItsArgEditors(t *testing.T) {
 	sc.SetSource("grid", "Tree")
 
 	sec := findHeading(sc, "RowClicked")
-	if sec == nil || len(sec.Children) < 2 {
+	if sec == nil || len(sec.kids) < 2 {
 		t.Fatalf("RowClicked section missing its handler row: %+v", sec)
 	}
-	row := sec.Children[0].Cells[0]
-	// The row is a horizontal composite: "ghost.OnRowPicked(" + editors + ")".
-	// With two args resolved off the wire it must carry more than the two
-	// scaffolding labels — an arg select for the RowActivated slot and a text
-	// input for the string constant.
-	kids := row.Children()
-	if len(kids) < 4 {
-		t.Fatalf("unresolved handler row has %d children, want the two arg editors between the parens: %v", len(kids), kids)
+	h := sec.kids[0]
+	if !h.HasKids {
+		t.Fatalf("unresolved handler row %q has no slot rows", h.Label)
 	}
-	// The constant's TextInput may sit inside the select+editor wrap (a slot
-	// the signal can also feed — payload, field, or column — pairs the source
-	// select with the typed editor), so search the subtree, not one level.
-	var sawText bool
-	var findText func(ws []core.Widget)
-	findText = func(ws []core.Widget) {
-		for _, k := range ws {
-			if _, ok := k.(*inputs.TextInput); ok {
-				sawText = true
-			}
-			findText(k.Children())
+	// Both slots, read off the wire's own Arg types: a source select for the
+	// RowActivated slot and the string constant's typed value row.
+	var src, val *inputs.PropertyRow
+	slots := connRows(sc, h.Key)
+	for i := range slots {
+		switch slots[i].Key {
+		case h.Key + "/a0":
+			src = &slots[i]
+		case h.Key + "/a1/v":
+			val = &slots[i]
 		}
 	}
-	findText(kids)
+	if src == nil || src.Field.Type != glimcat.FieldEnum {
+		t.Fatalf("slot 1 has no source select: %+v", slots)
+	}
+	if val == nil || val.Field.Type != glimcat.FieldString || val.Value != "detail" {
+		t.Fatalf("slot 2 has no string value row holding detail: %+v", slots)
+	}
+
+	// Rendered, the string constant's editor holds a TextInput (the free-text
+	// combo over the page's node ids is a TextInput trigger).
+	layoutConnector(sc)
+	cell := findCell(sc, "Connections-"+string(val.Key)+"-val")
+	if cell == nil {
+		t.Fatal("string constant slot has no rendered value cell")
+	}
+	var sawText bool
+	var findText func(w core.Widget)
+	findText = func(w core.Widget) {
+		if _, ok := w.(*inputs.TextInput); ok {
+			sawText = true
+		}
+		for _, k := range w.Children() {
+			findText(k)
+		}
+	}
+	findText(cell)
 	if !sawText {
 		t.Error("string constant slot has no TextInput editor")
 	}
