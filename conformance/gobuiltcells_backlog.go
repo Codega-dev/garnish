@@ -18,8 +18,8 @@ package conformance
 // inspector-style stamped editor rows: programmatic by design, convert to
 // CellTemplate when the designer reads it.
 var goBuiltCellsBacklog = map[string]int{
-	"cards/board_bind_panel.go":       1,
-	"cards/buttongroup_bind_panel.go": 1,
-	"cards/chart_bind_panel.go":       1,
+	"cards/board_bind_panel.go":       0,
+	"cards/buttongroup_bind_panel.go": 0,
+	"cards/chart_bind_panel.go":       0,
 	"cards/table_card.go":             0,
 }
