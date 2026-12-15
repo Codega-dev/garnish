@@ -41,18 +41,11 @@ func modelsTabIndex(view string) int {
 	return 0
 }
 
-// wireTabs moves the self-installed panes into their glimmer-declared
-// slots below the header: coverage into the Labels page, the strata grid
-// into the Holdout page. The tab
-// strip, the pages, and every static control live in models.glimmer.go
-// (edit the layout there); this only plugs the data-driven panes into
-// their slots. Idempotent.
+// wireTabs wires the strata pane, styles the labels grid, and subscribes
+// the tab strip. The panes are declared in models.glimmer.go. Idempotent.
 func (r *Models) wireTabs() {
-	r.buildCoveragePane()
 	r.buildStrataPane()
 	r.styleLabelsStrataGrid()
-	r.slotPane("models-coverage-slot", "review-coverage")
-	r.slotPane("models-holdout", "review-strata")
 	if !r.tabsWired {
 		r.tabsWired = true
 		if tv, ok := core.FindByID(r, "review-tabs").(*inputs.TabView); ok {
@@ -67,24 +60,6 @@ func (r *Models) wireTabs() {
 		}
 	}
 	r.setView(modelsViewLabels)
-}
-
-// slotPane reparents one self-installed pane into its glimmer-declared
-// slot, clearing the build-time hidden flag so IsVisible stays sane for
-// callers that resolve panes directly. A pane already slotted stays put.
-func (r *Models) slotPane(slotID, paneID string) {
-	slotW := core.FindByID(r, slotID)
-	slot, ok := slotW.(interface{ AddChild(core.Widget) })
-	pane := core.FindByID(r, paneID)
-	if !ok || pane == nil {
-		return
-	}
-	if core.FindByID(slotW, paneID) != nil {
-		return
-	}
-	r.RemoveChild(pane)
-	pane.Base().SetVisible(true)
-	slot.AddChild(pane)
 }
 
 // setView activates one tab and loads its data. Labels loads the queue

@@ -279,14 +279,14 @@ func shotTable() []shot {
 		{name: "garnish-connect-multisig", w: 460, h: 320, make: buildConnect("multisig")},
 		// 2-arg handler cases: signal payload threaded into one of two
 		// slots, plus the all-constant case for comparison.
-		{name: "garnish-connect-2arg-int-into-int-bool", w: 540, h: 220, make: buildConnect("2arg-int-into-int-bool")},
-		{name: "garnish-connect-2arg-pick-slot0", w: 540, h: 220, make: buildConnect("2arg-pick-slot0")},
-		{name: "garnish-connect-2arg-pick-slot1", w: 540, h: 220, make: buildConnect("2arg-pick-slot1")},
+		{name: "garnish-connect-2arg-int-into-int-bool", w: 540, h: 272, make: buildConnect("2arg-int-into-int-bool")},
+		{name: "garnish-connect-2arg-pick-slot0", w: 540, h: 336, make: buildConnect("2arg-pick-slot0")},
+		{name: "garnish-connect-2arg-pick-slot1", w: 540, h: 336, make: buildConnect("2arg-pick-slot1")},
 		{name: "garnish-connect-2arg-allconst", w: 540, h: 220, make: buildConnect("2arg-allconst")},
 		// 2-payload signal cases: a DataGrid.CellEdited(row int, col int)
 		// signal routes each payload into a different method slot.
-		{name: "garnish-connect-2sig-into-3arg", w: 620, h: 220, make: buildConnect("2sig-into-3arg")},
-		{name: "garnish-connect-2sig-swapped", w: 620, h: 220, make: buildConnect("2sig-swapped")},
+		{name: "garnish-connect-2sig-into-3arg", w: 620, h: 304, make: buildConnect("2sig-into-3arg")},
+		{name: "garnish-connect-2sig-swapped", w: 620, h: 304, make: buildConnect("2sig-swapped")},
 
 		// ── Grid layout ───────────────────────────────────────────────────
 		// GridLayout fills cells row-major across `cols` columns. The canvas's

@@ -254,17 +254,14 @@ func TestConfigureData_ActionColumnRowShape(t *testing.T) {
 	ct.addActionColumn()
 
 	row := ct.colsTree.Root().Children[2]
-	if len(row.Cells) != 5 {
-		t.Fatalf("action row cells = %d, want 5", len(row.Cells))
+	if row.Record["used"] != true {
+		t.Errorf("action row should be used, got %v", row.Record["used"])
 	}
-	if _, ok := row.Cells[0].(*inputs.Checkbox); !ok {
-		t.Errorf("action row should lead with a tick, got %T", row.Cells[0])
+	if row.Record["badge"] != "action" {
+		t.Errorf("action row should be badged \"action\", got %v", row.Record["badge"])
 	}
-	if chip, ok := row.Cells[2].(*inputs.Chip); !ok || chip.Text != "action" {
-		t.Errorf("action row should be badged \"action\", got %T", row.Cells[2])
-	}
-	if _, ok := row.Cells[4].(*inputs.Button); !ok {
-		t.Errorf("action row should carry a gear, got %T", row.Cells[4])
+	if row.Record["hasGear"] != true {
+		t.Errorf("action row should carry a gear, got %v", row.Record["hasGear"])
 	}
 }
 

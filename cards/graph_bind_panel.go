@@ -58,21 +58,64 @@ type GraphBindPanel struct {
 	edgesHint   *inputs.Label
 	clausesHost *inputs.Container
 
-	// clauseRows is the stamped edge-clauses-host source: one item per
-	// authored clause field, in sorted order. Every SetDataset reseeds
-	// it wholesale (a Reload, so rows rebuild exactly like the old
-	// ClearChildren refill); value edits write through without
-	// reseeding, so the editor keeps focus.
-	clauseRows *data.Strings
-	// clauseSeq mints per-row shell id suffixes; never reused, so a
-	// rebuilt row cannot collide with a live one.
-	clauseSeq int
+	// clauseSrc is the edge-clauses host's source: one row per authored
+	// clause field, in sorted order. Every SetDataset reseeds it wholesale;
+	// value edits write through without reseeding, so the editor keeps focus.
+	clauseSrc *edgeClauseRows
 
 	// seeding suppresses the edges-table combo's change events while
 	// SetDataset mirrors the dataset onto it.
 	seeding bool
 
 	changed core.Publisher[BindChange]
+}
+
+// edgeClauseRow is one authored edge clause: the field it constrains, the
+// value it pins and the fields the picker offers.
+type edgeClauseRow struct {
+	field, value string
+	fields       []string
+}
+
+// edgeClauseRows is the synchronous in-memory source behind the stamped
+// edge-clauses host. Rows are keyed by the clause field.
+type edgeClauseRows struct {
+	items   []edgeClauseRow
+	changes core.Publisher[data.Change[data.Row]]
+}
+
+// Changes is the broadcast point the binding subscribes to.
+func (s *edgeClauseRows) Changes() *core.Publisher[data.Change[data.Row]] { return &s.changes }
+
+// Page windows the clause list and calls done synchronously.
+func (s *edgeClauseRows) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
+	if done == nil {
+		return
+	}
+	total := len(s.items)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	rows := make([]data.Row, 0, end-offset)
+	for _, it := range s.items[offset:end] {
+		rows = append(rows, data.Row{Key: data.Key(it.field), Label: it.field, Record: map[string]any{
+			"field": it.field, "value": it.value, "fields": it.fields,
+		}})
+	}
+	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
+}
+
+// Reseed replaces the clauses and publishes a Reload, so the host re-stamps.
+func (s *edgeClauseRows) Reseed(items []edgeClauseRow) {
+	s.items = append(s.items[:0], items...)
+	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeReload})
 }
 
 // NewGraphBindPanel builds the panel over env. Not nullary: a panel needs the
@@ -145,6 +188,16 @@ func (p *GraphBindPanel) AttachTemplate(t TemplatePicker) { p.template = t }
 
 // EdgeClausesHost holds one row per authored edge clause.
 func (p *GraphBindPanel) EdgeClausesHost() *inputs.Container { return p.clausesHost }
+
+// EdgeClausesSource serves the edge-clauses host's rows. Build (and so
+// bindData) runs before the rest of the constructor, so it creates the
+// source on first use.
+func (p *GraphBindPanel) EdgeClausesSource() data.PagedSource[data.Row] {
+	if p.clauseSrc == nil {
+		p.clauseSrc = &edgeClauseRows{}
+	}
+	return p.clauseSrc
+}
 
 func (p *GraphBindPanel) dataset() *models.Dataset { return p.env.dataset(p.ds) }
 
@@ -403,23 +456,23 @@ func sortedClauseFields(filter map[string]models.Ref) []string {
 	return out
 }
 
-// rebuildEdgeClauses stamps one row per authored edge clause: the field it
-// constrains, the value it pins, and a remove button.
-//
-// The host is stamped: the reseed publishes Reload and the binding stamps
-// one row per clause field through edgeClauseItem (declared once in
-// graph_bind_panel.glimmer.go beside the tree), so this owns no
-// composition.
+// rebuildEdgeClauses reseeds the edge-clauses host with one row per authored
+// edge clause: the field it constrains, the value it pins, and a remove
+// button. The host stamps the row template declared in Build, so this owns
+// no composition.
 func (p *GraphBindPanel) rebuildEdgeClauses(ds *models.Dataset) {
 	if p.clausesHost == nil {
 		return
 	}
-	var names []string
+	p.EdgeClausesSource()
+	var rows []edgeClauseRow
 	if edge := graphEdge(ds); edge != nil {
-		names = sortedClauseFields(edge.Filter)
+		opts := p.edgeFields()
+		for _, f := range sortedClauseFields(edge.Filter) {
+			rows = append(rows, edgeClauseRow{field: f, value: edge.Filter[f].Source, fields: opts})
+		}
 	}
-	p.clauseRows = data.NewStrings(names...)
-	p.clausesHost.SetSource(data.NewStringsRows(p.clauseRows), p.edgeClauseItem)
+	p.clauseSrc.Reseed(rows)
 }
 
 // addEdgeClause seeds one constant clause on the first edge field. The value
@@ -461,14 +514,25 @@ func (p *GraphBindPanel) moveEdgeClause(from, to string) {
 	p.structural()
 }
 
+// pickEdgeClauseField is the field picker's wire: it re-keys the clause
+// the row stands for onto the picked field.
+func (p *GraphBindPanel) pickEdgeClauseField(field string, ev inputs.ComboChangeEvent) {
+	p.moveEdgeClause(field, ev.Value)
+}
+
 // setEdgeClauseValue writes a clause's pinned value through as a data-only
 // change — a per-keystroke rebuild would steal focus after one character.
+// A stamped row echoes its own value once when it is built; an unchanged
+// value is not a change.
 func (p *GraphBindPanel) setEdgeClauseValue(field, value string) {
 	ds := p.dataset()
 	if ds == nil || ds.Edge == nil {
 		return
 	}
 	if ref, ok := ds.Edge.Filter[field]; ok {
+		if ref.Source == value {
+			return
+		}
 		ref.Source = value
 		ds.Edge.Filter[field] = ref
 		p.changed.Publish(BindChange{})

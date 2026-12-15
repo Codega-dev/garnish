@@ -620,11 +620,12 @@ func buildConnect(state string) func() core.Widget {
 
 		sc.SetSource(sourceID, sourceType)
 
-		// "mixed-hover" forces the second handler row's hover state via
-		// Tree.SetHot so the snapshot shows the tree's built-in trailing
-		// ✕ delete affordance (Tree.Deletable=true is set in Build()).
+		// "mixed-hover" forces a handler row's hover state via
+		// Tree.SetHot on the Connections grid's inner tree so the snapshot
+		// shows the hovered row's wash; delete is the row's always-visible
+		// trailing action now, not a hover-revealed ✕.
 		if state == "mixed-hover" {
-			if tree, ok := core.FindByID(sc, "Tree1").(*inputs.Tree); ok {
+			if tree, ok := core.FindByID(sc, "Connections-tree").(*inputs.Tree); ok {
 				// visible: [Clicked, HandleClick, SetColor, TwoArgs, Add…].
 				// Index 2 is the SetColor row — a constant-args handler.
 				vis := tree.VisibleNodes()

@@ -310,16 +310,6 @@ func (page *Tickets) repointTicketChat(id string) {
 	thread.SetRecordID(id)
 }
 
-// ParseTicketCommentLink reads the deep link a mention notification carries,
-// `#/tickets/<ticket id>/comments/<comment id>` (the leading `#` optional).
-func ParseTicketCommentLink(url string) (ticketID, commentID string, ok bool) {
-	segs := strings.Split(strings.Trim(strings.TrimPrefix(strings.TrimSpace(url), "#"), "/"), "/")
-	if len(segs) != 4 || segs[0] != "tickets" || segs[2] != "comments" || segs[1] == "" || segs[3] == "" {
-		return "", "", false
-	}
-	return segs[1], segs[3], true
-}
-
 // openTicketComment opens ticketID as a queue click would and targets the
 // comment in its thread. Opening a different ticket resets the column's
 // scroll (setCurrent); the Discussion then reveals the row through

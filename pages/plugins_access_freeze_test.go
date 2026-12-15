@@ -14,6 +14,7 @@ import (
 	"example.com/garnish/app/server/pluginadmin"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/themes"
@@ -99,16 +100,24 @@ func accessFakeServer(t *testing.T) *httptest.Server {
 	return srv
 }
 
-// helperFields counts the text fields under w that show helper text,
-// walking every child set (a form keeps its fields whatever tab shows).
+// helperFields counts the config fields under w. The Configure form now uses a
+// PropertyGrid (no per-field helper text); count grid source rows instead.
 func helperFields(w core.Widget) int {
 	if w == nil {
 		return 0
 	}
-	n := 0
-	if ti, ok := w.(*inputs.TextInput); ok && ti.HelperText() != "" {
-		n++
+	if g, ok := w.(*inputs.PropertyGrid); ok {
+		n := 0
+		if src := g.Source(); src != nil {
+			src.Page("", 0, 0, func(page data.Page[inputs.PropertyRow], err error) {
+				if err == nil {
+					n = len(page.Items)
+				}
+			})
+		}
+		return n
 	}
+	n := 0
 	children := w.Children()
 	if owner, ok := w.(core.AllChildrenOwner); ok {
 		children = owner.AllChildren()

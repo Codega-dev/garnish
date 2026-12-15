@@ -123,6 +123,19 @@ type ConfigureBinding struct {
 	// double-click toggles the right field regardless of the row's display label.
 	rowFieldByNode map[*inputs.TreeNode]string
 
+	// colGearCol is the index of the gear column among colsTree's declared
+	// columns, -1 when the target carries no gear.
+	colGearCol int
+
+	// colGear maps each row that shows a gear to the opener its click runs,
+	// anchored on the clicked button (RowActionEvent.Cell).
+	colGear map[*inputs.TreeNode]func(anchor core.Widget)
+
+	// colRemovable reports whether unticking an included row removes its
+	// column (action and computed rows): neither is a schema field, so there
+	// is nothing to re-tick it from.
+	colRemovable map[*inputs.TreeNode]bool
+
 	// relExpanded remembers which relation groups the user opened, keyed by
 	// relationship name. populateColumns rebuilds every node on each commit, so
 	// without this a tick inside a group would collapse the group it was in.

@@ -20,7 +20,7 @@ func (chatTickets *ChatTickets) Build() {
 	_section := inputs.NewAccordion(chatTickets.ID()+".section", "Tickets")
 	_section.SetExpanded(false)
 	_list := inputs.NewTree(chatTickets.ID() + ".list")
-	_list.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "State", Sizing: inputs.ColumnFixed}, inputs.TreeColumn{Title: "Title", Sizing: inputs.ColumnStretch}, inputs.TreeColumn{Title: "Kind", Sizing: inputs.ColumnContent}, inputs.TreeColumn{Title: "Status", Sizing: inputs.ColumnContent}})
+	_list.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "State", Sizing: inputs.ColumnFixed, Field: "category", ValueIcons: []inputs.ValueIcon{inputs.ValueIcon{Value: "done", Icon: "check_circle", Label: "Done", Tone: inputs.ToneSuccess}, inputs.ValueIcon{Value: "in_progress", Icon: "sync", Label: "In progress", Tone: inputs.ToneInfo}, inputs.ValueIcon{Value: "dropped", Icon: "remove", Label: "Dropped"}, inputs.ValueIcon{Value: "open", Icon: "radio_button_unchecked", Label: "Open"}}}, inputs.TreeColumn{Title: "Title", Sizing: inputs.ColumnStretch, Field: "title", CellTemplate: &inputs.CellTemplate{Widget: "Link", Props: map[string]string{"Text": "title"}}}, inputs.TreeColumn{Title: "Kind", Sizing: inputs.ColumnContent, Field: "kind", ValueStyle: inputs.ValueStyleChip}, inputs.TreeColumn{Title: "Status", Sizing: inputs.ColumnContent, Field: "state", ValueStyle: inputs.ValueStyleChip}})
 	_list.SuppressHeader = true
 	_list.HideRoot = true
 	_list.Frameless = true

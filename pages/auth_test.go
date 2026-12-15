@@ -161,30 +161,40 @@ func TestAuthGate_SignInClicksReachHandlers(t *testing.T) {
 	seedTestSettings(t, appsettings.Settings{ServerURL: "http://localhost:8080/query"})
 	logins := recordLogins(t)
 
-	clickStartsFlow := func(conns []authconn.Connection, id, wantConn string) {
+	clickStartsFlow := func(conns []authconn.Connection, find func(p *AuthPage) *inputs.Button, wantConn string) {
 		t.Helper()
 		before := len(logins())
 		p := unmountAtEnd(t, NewAuthPage(func() {}))
 		p.SetConnections(conns)
-		btn, ok := core.FindByID(p, id).(*inputs.Button)
-		if !ok || btn == nil {
-			t.Fatalf("%s: button missing", id)
+		btn := find(p)
+		if btn == nil {
+			t.Fatalf("%s: button missing", wantConn)
 		}
 		btn.TriggerClick()
 		if !p.inFlight {
-			t.Errorf("%s: click should start the sign-in flow", id)
+			t.Errorf("%s: click should start the sign-in flow", wantConn)
 		}
 		if got := p.status.BodyText(); !strings.Contains(got, "Opening your browser") {
-			t.Errorf("%s: status body = %q, want the flow-started hint", id, got)
+			t.Errorf("%s: status body = %q, want the flow-started hint", wantConn, got)
 		}
 		calls := logins()[before:]
 		want := loginCall{origin: "http://localhost:8080", connection: wantConn}
 		if len(calls) != 1 || calls[0] != want {
-			t.Errorf("%s: sign-in flows started = %+v, want exactly %+v", id, calls, want)
+			t.Errorf("%s: sign-in flows started = %+v, want exactly %+v", wantConn, calls, want)
 		}
 	}
-	clickStartsFlow([]authconn.Connection{oidcConn("google", "Google")}, "auth-signin", "google")
-	clickStartsFlow([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault")}, "auth-signin-vault", "vault")
+	clickStartsFlow([]authconn.Connection{oidcConn("google", "Google")}, func(p *AuthPage) *inputs.Button {
+		b, _ := core.FindByID(p, "auth-signin").(*inputs.Button)
+		return b
+	}, "google")
+	clickStartsFlow([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault")}, func(p *AuthPage) *inputs.Button {
+		box, _ := core.FindByID(p, "auth-extra-signin").(*inputs.Container)
+		if box == nil || len(box.Children()) == 0 {
+			return nil
+		}
+		b, _ := box.Children()[0].(*inputs.Button)
+		return b
+	}, "vault")
 
 	authed := false
 	p := unmountAtEnd(t, NewAuthPage(func() { authed = true }))

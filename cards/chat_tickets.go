@@ -30,8 +30,9 @@ type ChatTickets struct {
 	section *inputs.Accordion
 	list    *inputs.Tree
 
-	set  chattickets.Set
-	open core.Publisher[chattickets.Ticket]
+	set    chattickets.Set
+	open   core.Publisher[chattickets.Ticket]
+	byNode map[*inputs.TreeNode]chattickets.Ticket
 }
 
 // chatTicketGlyphColumnMult sizes the state-glyph column in Space units.
@@ -49,6 +50,16 @@ func NewChatTickets(id string) *ChatTickets {
 	// sized to the glyph.
 	s.section.SetCompact(true)
 	s.list.Selection = inputs.SelectionNone
+	// Column 1 is the title link: its CellTemplate publishes a RowAction
+	// for that column, and only that column opens the row's ticket.
+	s.list.SubscribeRowAction(func(ev inputs.RowActionEvent) {
+		if ev.Col != 1 {
+			return
+		}
+		if t, ok := s.byNode[ev.Row.Node]; ok {
+			s.open.Publish(t)
+		}
+	})
 	s.SetTickets(chattickets.Set{})
 	return s
 }
@@ -72,6 +83,7 @@ func (s *ChatTickets) SetTickets(set chattickets.Set) {
 	s.set = set
 	s.SetVisible(set.Count() > 0)
 	s.section.SetTitle(ChatTicketsTitle(set))
+	s.byNode = map[*inputs.TreeNode]chattickets.Ticket{}
 	var rows []*inputs.TreeNode
 	for _, t := range set.Roots {
 		rows = append(rows, s.row(t))
@@ -107,28 +119,34 @@ func ChatTicketsTitle(set chattickets.Set) string {
 	return fmt.Sprintf("Tickets · %d · %d done", set.Count(), set.Done())
 }
 
-// row builds one ticket's list row, its children nested beneath it.
+// row builds one ticket's list row, its children nested beneath it. The
+// row carries the ticket's fields as a Record; the Tree's declared columns
+// (state ValueIcons, title Link template, kind/state chips) render them.
 func (s *ChatTickets) row(t chattickets.Ticket) *inputs.TreeNode {
-	id := s.ID() + ".row." + t.ID
-	glyph := inputs.NewBadge(id + ".state")
-	applyTicketGlyph(glyph, t)
-	title := inputs.NewLink(id+".title", ticketTitle(t))
-	ticket := t
-	title.SubscribeClicked(func() { s.open.Publish(ticket) })
-	kind := inputs.NewChip(id+".kind", ticketKindLabel(t))
-	kind.ChipSize = inputs.ChipSizeSmall
-	status := inputs.NewChip(id+".status", ticketStateLabel(t))
-	status.ChipSize = inputs.ChipSizeSmall
-	status.ChipVariant = inputs.ChipOutlined
 	node := &inputs.TreeNode{
 		Label:    ticketTitle(t),
 		Expanded: true,
-		Cells:    []core.Widget{glyph, title, kind, status},
+		Record: map[string]any{
+			"category": ticketCategory(t),
+			"title":    ticketTitle(t),
+			"kind":     ticketKindLabel(t),
+			"state":    ticketStateLabel(t),
+		},
 	}
+	s.byNode[node] = t
 	for _, c := range t.Children {
 		node.Children = append(node.Children, s.row(c))
 	}
 	return node
+}
+
+// ticketCategory is the state column's field value: the ticket's category,
+// or "open" when empty (not loaded yet reads as open).
+func ticketCategory(t chattickets.Ticket) string {
+	if t.Category == "" {
+		return "open"
+	}
+	return string(t.Category)
 }
 
 // ticketTitle is the link text: the title, or the short id before load.
@@ -162,26 +180,3 @@ func ticketKindLabel(t chattickets.Ticket) string {
 
 // ticketStateLabel is the workflow state name; empty before load.
 func ticketStateLabel(t chattickets.Ticket) string { return t.State }
-
-// applyTicketGlyph sets the state glyph by category. The shape changes with
-// the colour, so the state reads without colour: a check for done, the sync
-// arrows while in progress, a dot while open, a dash once dropped. Nothing
-// animates, so an idle window stays idle.
-func applyTicketGlyph(b *inputs.Badge, t chattickets.Ticket) {
-	b.Variant = inputs.BadgeDot
-	switch t.Category {
-	case chattickets.CategoryDone:
-		b.Icon = theme.IconCheckCircle
-		b.Fill = theme.TokenColor(theme.ColorSuccess)
-	case chattickets.CategoryInProgress:
-		b.Icon = theme.IconSync
-		b.Fill = theme.TokenColor(theme.ColorInfo)
-	case chattickets.CategoryDropped:
-		b.Icon = theme.IconRemove
-		b.Fill = theme.TokenColor(theme.ColorOnSurfaceVariant)
-	default: // open, or not loaded yet
-		b.Icon = ""
-		b.Fill = theme.TokenColor(theme.ColorOutline)
-	}
-	b.Repaint()
-}
