@@ -11,6 +11,7 @@ import (
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/ticketboard"
 	"example.com/garnish/app/tickets"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -249,6 +250,7 @@ func boardShotBoard() *Board {
 	adapter.SetAgeField("updatedAt")
 	adapter.Now = func() time.Time { return boardShotNow }
 	kb.SetSource(adapter)
+	page.adapter = adapter
 	return page
 }
 
@@ -276,4 +278,22 @@ func BoardDragShot() core.Widget {
 	}})
 	kb.StageCardDrag("p445-2", 0)
 	return page
+}
+
+// DrawBoardTicket opens one in-flight card's ticket over a laid-out
+// BoardShot and paints the dialog, which lives on the overlay layer no
+// widget's Draw reaches. The thread shows the Discussion's sample rows.
+func DrawBoardTicket(w core.Widget, surf canvas.Surface) {
+	page, _ := w.(*Board)
+	if page == nil {
+		return
+	}
+	TicketViewSource = nil
+	ticketChatAutoConnect = false
+	page.OnOpen = func(string, string) {}
+	t := page.ticketDialog()
+	t.ticketChat.Discussion().SetSource(inputs.NewSampleCommentSource(time.Now()))
+	page.openTicket("p445-2")
+	t.dlg.DrawOverlay(surf)
+	t.dlg.Close()
 }
