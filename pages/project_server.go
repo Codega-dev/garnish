@@ -32,8 +32,8 @@ var serverURLLine = regexp.MustCompile(`(?m)^\s*serverURL=(\S+)\s*$`)
 var lookupOmniBin = func() (string, error) { return exec.LookPath("omni") }
 
 // defaultProjectServerInit runs `omni project-server init <dir>` and
-// reports the provisioned query URL. OMNI_BIN overrides the binary path
-// (tests, hermetic dev); otherwise "omni" resolves from PATH.
+// reports the provisioned query URL. The omni binary comes from PATH
+// (lookupOmniBin); tests replace that seam to point elsewhere.
 func defaultProjectServerInit(dir string) (string, error) {
 	bin, err := lookupOmniBin()
 	if err != nil {
