@@ -923,6 +923,9 @@ func applyTreeColumns(tt *inputs.Tree, props map[string]interface{}) {
 		if b, ok := m["HideTitle"].(bool); ok {
 			c.HideTitle = b
 		}
+		if b, ok := m["RowIcon"].(bool); ok {
+			c.RowIcon = b
+		}
 		if b, ok := m["Sortable"].(bool); ok {
 			c.Sortable = b
 		}
@@ -940,6 +943,8 @@ func applyTreeColumns(tt *inputs.Tree, props map[string]interface{}) {
 		}
 		if s, ok := m["Align"].(string); ok {
 			switch s {
+			case "Left", "ColumnAlignLeft":
+				c.Align = inputs.ColumnAlignLeft
 			case "Center", "ColumnAlignCenter":
 				c.Align = inputs.ColumnAlignCenter
 			case "Right", "ColumnAlignRight":
@@ -3167,7 +3172,7 @@ func isQualifiedType(t ast.Expr, pkg, name string) bool {
 }
 
 // appendTabSparseSlot pushes a single rail entry onto the tab-host sparse
-// slices (tabKinds / tabLabels / tabIcons / tabActions), backfilling
+// slices (tabKinds / tabLabels / tabIcons / tabBadges / tabActions), backfilling
 // tabKinds with "tab" entries for any preceding labels that didn't yet
 // carry a kind. Used by parseSpecialMethod when it sees addTabSpacer /
 // addTabAction, so a sparse rail round-trips through goread → doc →
@@ -3198,6 +3203,13 @@ func appendTabSparseSlot(props map[string]interface{}, kind, label, action strin
 	props["tabLabels"] = labels
 	props["tabKinds"] = kinds
 	props["tabIcons"] = icons
+	if badges, has := props["tabBadges"].([]interface{}); has {
+		for len(badges) < len(labels)-1 {
+			badges = append(badges, 0)
+		}
+		badges = append(badges, 0)
+		props["tabBadges"] = badges
+	}
 	if action != "" {
 		props["tabActions"] = actions
 	} else if _, has := props["tabActions"]; has {
@@ -3382,6 +3394,36 @@ func parseSpecialMethod(typeName string, s SetterCall, props map[string]interfac
 		if id, ok := s.Args[0].(*ast.Ident); ok && id.Name != "" {
 			fns, _ := props["onClick"].([]interface{})
 			props["onClick"] = append(fns, id.Name)
+			return true
+		}
+		return false
+	}
+	// SetTabBadgeCount(i, n) on a TabView / SidebarTabs — record the count
+	// at slot i of the parallel tabBadges slice (sized to fit; trailing
+	// zeros trimmed and the prop dropped when every count is 0, so a
+	// cleared badge round-trips to no prop). gowrite emits one of these
+	// after each AddTab line whose count is positive.
+	if typeName == "*inputs.TabView" &&
+		s.Name == "SetTabBadgeCount" && len(s.Args) == 2 {
+		i, e1 := intLit(s.Args[0])
+		n, e2 := intLit(s.Args[1])
+		if e1 == nil && e2 == nil && i >= 0 {
+			badges, _ := props["tabBadges"].([]interface{})
+			for len(badges) <= i {
+				badges = append(badges, 0)
+			}
+			badges[i] = n
+			for len(badges) > 0 {
+				if v, ok := badges[len(badges)-1].(int); !ok || v != 0 {
+					break
+				}
+				badges = badges[:len(badges)-1]
+			}
+			if len(badges) == 0 {
+				delete(props, "tabBadges")
+			} else {
+				props["tabBadges"] = badges
+			}
 			return true
 		}
 		return false
@@ -5417,6 +5459,9 @@ func emitSetColumnsLine(varName string, cols []interface{}) string {
 		if v, ok := m["HideTitle"].(bool); ok && v {
 			fields = append(fields, "HideTitle: true")
 		}
+		if v, ok := m["RowIcon"].(bool); ok && v {
+			fields = append(fields, "RowIcon: true")
+		}
 		if v, ok := m["Sortable"].(bool); ok && v {
 			fields = append(fields, "Sortable: true")
 		}
@@ -5797,7 +5842,7 @@ func decodeTreeColumnsLit(e ast.Expr) ([]interface{}, bool) {
 					return nil, false
 				}
 				m[key.Name] = v
-			case "Resizable", "Sortable", "NoFilter", "HideTitle":
+			case "Resizable", "Sortable", "NoFilter", "HideTitle", "RowIcon":
 				v, e := boolLit(kvExpr.Value)
 				if e != nil {
 					return nil, false
@@ -6123,10 +6168,12 @@ func decodeTextPartsLit(e ast.Expr) ([]interface{}, bool) {
 
 // columnFilterKindNames and columnAlignNames are the TreeColumn enum members a
 // column literal may spell, by the bare name the props store ("Text" for
-// inputs.FilterKindText). Auto / Left are the zero values and stay implicit.
+// inputs.FilterKindText). Auto is the zero value and stays implicit: the
+// emitter omits it and a hand-written inputs.ColumnAlignAuto normalises to
+// omitted, the way FilterKindAuto does.
 var (
 	columnFilterKindNames = []string{"Auto", "Text", "Number", "Enum", "Date", "Flag"}
-	columnAlignNames      = []string{"Left", "Center", "Right"}
+	columnAlignNames      = []string{"Auto", "Left", "Center", "Right"}
 	columnAggregateNames  = []string{"None", "Sum", "Count", "Average", "Min", "Max"}
 	// columnValueStyleNames are the inputs.ValueStyle members by bare name, in
 	// value order ("Icon" is the zero value and stays implicit in a literal).

@@ -462,6 +462,15 @@ func validDatasets(doc *models.Document, reg *catalog.Registry) []models.Dataset
 			}
 			continue
 		}
+		if ds.IsTimeline() {
+			// A timeline dataset projects rows onto TimelineEvents through
+			// a TimelineAdapter. Kept only when the target is a Timeline;
+			// anything else would emit a SetSource the target cannot take.
+			if datasetio.IsTimelineTarget(ds, reg, nodeType) {
+				out = append(out, ds)
+			}
+			continue
+		}
 		if ds.Aggregate != nil {
 			if len(e.Inputs) > 0 {
 				out = append(out, ds)
@@ -2123,11 +2132,13 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 	// "name") after.
 	isTabHost := nodeType == "TabView"
 	var tabLabels, tabIcons, tabKinds, tabActions []string
+	var tabBadges []int
 	if isTabHost {
 		tabLabels = stringSliceProp(nodeProps["tabLabels"])
 		tabIcons = stringSliceProp(nodeProps["tabIcons"])
 		tabKinds = stringSliceProp(nodeProps["tabKinds"])
 		tabActions = stringSliceProp(nodeProps["tabActions"])
+		tabBadges = intSliceProp(nodeProps["tabBadges"])
 	}
 	// Stepper is a labeled-child host like TabView, but the step label travels
 	// with each child node (Props["stepLabel"]) the way MenuBar carries
@@ -2162,9 +2173,15 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 				// Container itself is NOT emitted as a separate node —
 				// at runtime it has no widget of its own; AddMenuAction
 				// builds the Menu from the items slice.
+				//
+				// The child at childIdx is this slot's menu only when it
+				// carries the id goread gives that slot's menu
+				// (`<rail>_action_menu_<label>`, synthesizeMenuContainer).
+				// A plain action ahead of a menu action owns no child, so
+				// the next slot's menu must stay where it is.
 				if childIdx < len(node.Children) {
 					menuChild := node.Children[childIdx]
-					if menuChild.Type == "Container" {
+					if menuChild.Type == "Container" && strings.HasSuffix(menuChild.ID, "_action_menu_"+label) {
 						emitMenuActionItems(body, thisVar, label, menuChild)
 						childIdx++
 						// Icon (if any) still belongs to the rail entry.
@@ -2196,6 +2213,9 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 			if railIdx < len(tabIcons) && tabIcons[railIdx] != "" {
 				fmt.Fprintf(body, "\t%s.SetTabIconByName(%d, %s)\n", thisVar, railIdx, strconv.Quote(tabIcons[railIdx]))
 			}
+			if kind != "spacer" && kind != "action" && railIdx < len(tabBadges) && tabBadges[railIdx] > 0 {
+				fmt.Fprintf(body, "\t%s.SetTabBadgeCount(%d, %d)\n", thisVar, railIdx, tabBadges[railIdx])
+			}
 		}
 		// Any trailing children (no kinds slot reserved for them) fall
 		// through to plain AddTab calls so the doc round-trips even when
@@ -2215,6 +2235,9 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 			fmt.Fprintf(body, "\t%s.AddTab(%s, %s)\n", thisVar, strconv.Quote(label), childVar)
 			if railIdx < len(tabIcons) && tabIcons[railIdx] != "" {
 				fmt.Fprintf(body, "\t%s.SetTabIconByName(%d, %s)\n", thisVar, railIdx, strconv.Quote(tabIcons[railIdx]))
+			}
+			if railIdx < len(tabBadges) && tabBadges[railIdx] > 0 {
+				fmt.Fprintf(body, "\t%s.SetTabBadgeCount(%d, %d)\n", thisVar, railIdx, tabBadges[railIdx])
 			}
 		}
 		_ = parentVar
@@ -2261,6 +2284,9 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 			fmt.Fprintf(body, "\t%s.AddTab(%s, %s)\n", thisVar, strconv.Quote(tabLabels[i]), childVar)
 			if i < len(tabIcons) && tabIcons[i] != "" {
 				fmt.Fprintf(body, "\t%s.SetTabIconByName(%d, %s)\n", thisVar, i, strconv.Quote(tabIcons[i]))
+			}
+			if i < len(tabBadges) && tabBadges[i] > 0 {
+				fmt.Fprintf(body, "\t%s.SetTabBadgeCount(%d, %d)\n", thisVar, i, tabBadges[i])
 			}
 			continue
 		case isStepHost:
@@ -2467,6 +2493,40 @@ func tailDestinationCount(kinds []string, childIdx int) int {
 // either a []string or the []interface{} shape a JSON / goread round-trip
 // produces. Non-string entries are dropped; a missing/other value yields
 // nil.
+// intSliceProp reads an int-slice prop (tabBadges), tolerating the
+// []interface{} shape a JSON/source round-trip produces — entries arrive
+// as ints from the parser and float64s from JSON.
+func intSliceProp(v interface{}) []int {
+	switch s := v.(type) {
+	case []int:
+		return s
+	case []interface{}:
+		out := make([]int, 0, len(s))
+		for _, x := range s {
+			switch n := x.(type) {
+			case int:
+				out = append(out, n)
+			case int64:
+				out = append(out, int(n))
+			case float64:
+				out = append(out, int(n))
+			case float32:
+				out = append(out, int(n))
+			default:
+				out = append(out, 0)
+			}
+		}
+		return out
+	case []float64:
+		out := make([]int, 0, len(s))
+		for _, x := range s {
+			out = append(out, int(x))
+		}
+		return out
+	}
+	return nil
+}
+
 func stringSliceProp(v interface{}) []string {
 	switch s := v.(type) {
 	case []string:

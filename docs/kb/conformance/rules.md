@@ -60,15 +60,15 @@ anything.
 | `action-run` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckActionRun` | empty | [buttons.md](buttons.md) |
 | `button-area-budget` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckButtonAreaBudget` | empty | [buttons.md](buttons.md) |
 | `catalog-drift` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckCatalogCompleteness` | listed | [runtime/catalog.go](../../../conformance/runtime/catalog.go) |
-| `child-host-contract` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckChildHostContract` | empty | [childhost.go](../../../conformance/childhost.go) |
-| `children-draw-pairing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckChildrenDrawPairing` | listed | [overrides.go](../../../conformance/overrides.go) |
+| `child-host-contract` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckChildHostContract` | empty | [child-host-contract.md](child-host-contract.md) |
+| `children-draw-pairing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckChildrenDrawPairing` | listed | [children-draw-pairing.md](children-draw-pairing.md) |
 | `chip-contrast` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckChipContrast` | empty | [page-check-gate.md](page-check-gate.md) |
 | `claims-offered-height` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckClaimsOfferedHeight` | listed | [runtime/claimsheight.go](../../../conformance/runtime/claimsheight.go) |
 | `clipping` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckClippingAll` | listed | [runtime/clipping.go](../../../conformance/runtime/clipping.go) |
-| `compose-not-repaint` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposeDontRepaint` | empty | [compose.go](../../../conformance/compose.go) |
-| `composed-cell` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposedCell` | empty | [cellcompose.go](../../../conformance/cellcompose.go) |
+| `compose-not-repaint` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposeDontRepaint` | empty | [compose-not-repaint.md](compose-not-repaint.md) |
+| `composed-cell` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposedCell` | empty | [composed-cell.md](composed-cell.md) |
 | `custom-spacing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckCustomSpacing` | listed | [spacing.md](spacing.md) |
-| `dead-record-scope` | Advisory | static | `garnish/...` | `conformance:CheckDeadRecordScope` | empty | [wiring.go](../../../conformance/wiring.go) |
+| `dead-record-scope` | Advisory | static | `garnish/...` | `conformance:CheckDeadRecordScope` | empty | [dead-record-scope.md](dead-record-scope.md) |
 | `dnd-contract` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndContract` | empty | [dnd.md](dnd.md) |
 | `dnd-dead-target` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndDeadTarget` | empty | [dnd.md](dnd.md) |
 | `doc-invariant` | Blocking | static | `glimmer/...` | `conformance:CheckDocInvariants` | listed | [package-docs.md](package-docs.md) |
@@ -76,28 +76,28 @@ anything.
 | `empty-container` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckEmptyContainer` | listed | [page-check-gate.md](page-check-gate.md) |
 | `field-fuzz` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckFieldFuzzAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
 | `go-built-cells` | Advisory + ceiling | static | `garnish/...` | `conformance:CheckGoBuiltCells` | listed | [go-built-cells.md](go-built-cells.md) |
-| `gofmt` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | listed | [gofmt.go](../../../conformance/gofmt.go) |
+| `gofmt` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | listed | [gofmt.md](gofmt.md) |
 | `hand-compose` | Blocking | static | `garnish/...` | `conformance:CheckHandCompose` | listed | [hand-compose.md](hand-compose.md) |
 | `hand-drawing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckHandDrawing` | listed | [hand-drawing.md](hand-drawing.md) |
 | `hand-wiring` | Advisory + ceiling | static | `garnish/pages/...`, `garnish/cards/...` | `conformance:CheckHandWiring` | listed | [hand-wiring.md](hand-wiring.md) |
-| `icon-button-content` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckIconButtonContent` | listed | [iconbutton.go](../../../conformance/iconbutton.go) |
+| `icon-button-content` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckIconButtonContent` | listed | [icon-button-content.md](icon-button-content.md) |
 | `icon-button-tooltip` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconButtonTooltip` | listed | [buttons.md](buttons.md) |
 | `icon-first-action` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconFirstAction` | empty | [buttons.md](buttons.md) |
 | `icon-needs-label` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconNeedsLabel` | empty | [buttons.md](buttons.md) |
 | `icon-unresolved` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconUnresolved` | empty | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
 | `leaky-import` | Blocking | static | `glimmer/...` | `conformance:CheckLeakyImports` | empty | [framework-discipline.md](framework-discipline.md) |
-| `literal-shape-role` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckLiteralShapeRole` | listed | [shaperole.go](../../../conformance/shaperole.go) |
-| `magic-geometry` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMagicGeometry` | empty | [geometry.go](../../../conformance/geometry.go) |
+| `literal-shape-role` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckLiteralShapeRole` | listed | [literal-shape-role.md](literal-shape-role.md) |
+| `magic-geometry` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMagicGeometry` | empty | [magic-geometry.md](magic-geometry.md) |
 | `make-constructor` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMakeConstructor` | empty | [framework-discipline.md](framework-discipline.md) |
 | `min-size-floor` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckMinSizeFloor` | listed | [runtime/sizehints.go](../../../conformance/runtime/sizehints.go) |
 | `named-spacing` | Advisory + ceiling | static | `glimmer/...`, `garnish/...` | `conformance:CheckNamedSpacing` | listed | [spacing.md](spacing.md) |
-| `no-reflect-method-lookup` | Blocking | static | `garnish/...` | `conformance:CheckNoReflectMethodLookup` | empty | [nomethodlookup.go](../../../conformance/nomethodlookup.go) |
+| `no-reflect-method-lookup` | Blocking | static | `garnish/...` | `conformance:CheckNoReflectMethodLookup` | empty | [no-reflect-method-lookup.md](no-reflect-method-lookup.md) |
 | `no-runtime-reflect` | Blocking | static | `glimmer/...` | `conformance:CheckNoRuntimeReflect` | empty | [framework-discipline.md](framework-discipline.md) |
 | `off-grid-spacing` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckOffGridSpacing` | empty | [page-check-gate.md](page-check-gate.md) |
 | `preview-parity` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckPreviewParity` | empty | [preview-parity.md](preview-parity.md) |
 | `purity` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckPurityAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
 | `ragged-width` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckRaggedWidth` | empty | [page-check-gate.md](page-check-gate.md) |
-| `raw-color` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckRawColors` | listed | [colors.go](../../../conformance/colors.go) |
+| `raw-color` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckRawColors` | listed | [raw-color.md](raw-color.md) |
 | `raw-type` | Advisory + ceiling | static | `glimmer/...`, `garnish/...` | `conformance:CheckRawType` | listed | [raw-type.md](raw-type.md) |
 | `redundant-chrome` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckRedundantChrome` | listed | [redundant_chrome.go](../../../conformance/redundant_chrome.go) |
 | `redundant-nesting` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckRedundantNesting` | listed | [page-check-gate.md](page-check-gate.md) |
@@ -148,7 +148,7 @@ position, or says open where no fixing plan has landed.
 | Documented rule (source) | Enforcing check | Severity | Gap | Status after this program |
 |---|---|---|---|---|
 | Every package has `doc.go` with an `**invariant:**` line; exported stateful types too (glimmer contributing; garnish conventions say it applies unchanged) | glimmer `TestDocConformance`; garnish `doc-invariant` | Blocking | `doc-invariant` runs on glimmer packages only; 60 of 108 garnish non-`cmd` packages have no `doc.go` | `package-docs.md` landed, with shrink-only backlogs for packages and binaries; the garnish-side gap is closed (the exported-stateful-type half is deliberately not extended to garnish) |
-| No raw colours (glimmer contributing calls it `no-raw-colors`) | `raw-color` | Blocking | wrong name in two glimmer pages; scans only packages under the roots; a hex string passed to a string-colour API is not read | open: no garnish rule page; the glimmer page rename and the string-colour read are unfiled |
+| No raw colours (glimmer contributing calls it `no-raw-colors`) | `raw-color` | Blocking | wrong name in two glimmer pages; scans only packages under the roots; a hex string passed to a string-colour API is not read | Partial: the rule page [raw-color.md](raw-color.md) landed; the glimmer page rename and the string-colour read stay unfiled |
 | Geometry is a `Space` multiple | `magic-geometry`, `custom-spacing` | Blocking | `custom-spacing` skips `*.glimmer.go`; `off-grid-spacing` (page check) is Advisory | [spacing.md](spacing.md) landed: `custom-spacing` also flags named spacing constants (a `Mult`/`Units` suffix speaks in Space multiples and is carved out), and Advisory `named-spacing` ratchets bare unit counts in gaps and insets toward the named roles |
 | State layers from `render` constants | `state-layer-opacity` | Blocking | none found | No gap found; no page needed |
 | One active signal per state | `single-active-signal` | Blocking | none found | No gap found; no page needed |

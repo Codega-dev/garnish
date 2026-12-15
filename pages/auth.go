@@ -50,9 +50,10 @@ type AuthPage struct {
 	// only by Update on the UI goroutine, so they need no lock.
 	connFailures int
 	connRetryAt  time.Time
-	primaryConn  string           // oidc[0].Name from the last SetConnections; "" while unknown
-	extraBtns    []*inputs.Button // one per OIDC connection beyond the first
-	emailNote    *inputs.Label    // static note, visible while an email connection exists
+	primaryConn  string                                   // oidc[0].Name from the last SetConnections; "" while unknown
+	extraSrc     *inputs.SliceSource[authconn.Connection] // one row per OIDC connection beyond the first
+	extraBox     *inputs.Container                        // auth-extra-signin, shown while it has rows
+	emailNote    *inputs.Label                            // static note, visible while an email connection exists
 }
 
 type authResult struct {
@@ -108,10 +109,16 @@ func connRetryDelay(failures int) time.Duration {
 // after a credential has been stored.
 func NewAuthPage(onAuthed func()) *AuthPage {
 	p := &AuthPage{BaseWidget: core.NewBaseWidget("auth"), onAuthed: onAuthed}
+	p.extraSrc = &inputs.SliceSource[authconn.Connection]{Key: func(c authconn.Connection) inputs.RowKey { return inputs.RowKey(c.Name) }, Row: func(c authconn.Connection) inputs.Row {
+		return inputs.Row{Key: inputs.RowKey(c.Name), Record: map[string]any{"label": "Sign in with " + c.Display()}}
+	}}
 	p.Build()
 	p.build()
 	return p
 }
+
+// ExtraSignInSource serves the sign-in buttons after the primary one: one row per OIDC connection beyond the first, keyed by connection name, labelled "Sign in with <display>".
+func (p *AuthPage) ExtraSignInSource() *inputs.SliceSource[authconn.Connection] { return p.extraSrc }
 
 // NewAuthGate builds the sign-in gate with no completion hook: the form a
 // host's Build() declares (main_page.glimmer.go's auth-gate). The host's
@@ -142,6 +149,7 @@ func (p *AuthPage) build() {
 	p.status = core.FindByID(p, "auth-status").(*inputs.NotificationList)
 	p.subtitle = core.FindByID(p, "auth-subtitle").(*inputs.Label)
 	p.emailNote = core.FindByID(p, "auth-email-note").(*inputs.Label)
+	p.extraBox = core.FindByID(p, "auth-extra-signin").(*inputs.Container)
 	// The card centers its column. Build installs a vertical layout without
 	// keeping the handle, so reach it through the layout engine.
 	if vl, ok := p.card.LayoutEngine().(*layout.VerticalLayout); ok {
@@ -384,9 +392,9 @@ func (p *AuthPage) loadConnections() {
 // plan. Synchronous and UI-goroutine-only, so tests drive it directly.
 //
 // The primary button and the offline button are wired in Build; the extra
-// buttons are data-driven (their ids come from the server) and are synced
-// by the .glimmer.go helper, and the email note is a static Build child
-// toggled here — so this method adds, removes, and subscribes nothing.
+// buttons are stamped from ExtraSignInSource, and the email note is a
+// static Build child toggled here — so this method adds, removes, and
+// subscribes nothing.
 func (p *AuthPage) SetConnections(conns []authconn.Connection) {
 	p.connections = append([]authconn.Connection(nil), conns...)
 
@@ -413,7 +421,13 @@ func (p *AuthPage) SetConnections(conns []authconn.Connection) {
 		p.subtitle.SetText("Use your " + oidc[0].Display() + " account to continue.")
 	}
 
-	p.syncExtraSignInButtons(oidc)
+	var extra []authconn.Connection
+	if len(oidc) > 1 {
+		extra = oidc[1:]
+	}
+	p.extraSrc.Items = extra
+	p.extraSrc.Reload()
+	p.extraBox.SetVisible(len(extra) > 0)
 	p.emailNote.SetVisible(len(email) > 0)
 	p.card.Repaint()
 }

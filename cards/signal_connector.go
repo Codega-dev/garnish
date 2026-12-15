@@ -11,7 +11,9 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/nodeops"
 	"example.com/garnish/app/sourcetrip"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -19,13 +21,13 @@ import (
 
 // SignalConnector is a garnish design-time panel that lets the user wire
 // signals from the selected widget to handlers elsewhere in the page. The
-// panel renders a hierarchical tree: one parent row per signal, one child
-// row per wired handler (with arg inputs embedded inside the method-call
-// signature), and one "Add handler…" child row per signal for adding new
-// connections.
+// panel is a PropertyGrid (Connections): a heading per signal, a row per
+// wired handler (labelled with the call, with a delete action), rows per
+// argument slot under the handler (a source select, a typed constant), and
+// an "Add handler…" row per heading that opens the handler picker.
 //
-// **invariant:** sourceID and sourceType are either both empty (tree is
-// empty; panel is idle) or both populated (tree rows reflect the source's
+// **invariant:** sourceID and sourceType are either both empty (grid is
+// empty; panel is idle) or both populated (grid rows reflect the source's
 // signals). SetSource and SetPageHandlers always call refresh().
 type SignalConnector struct {
 	*core.BaseWidget
@@ -69,11 +71,35 @@ type SignalConnector struct {
 	// keep focus), so wiring it to a Hide/Show re-measure is safe.
 	OnStructureChanged func()
 
-	// wireKeyByNode maps a handler row's TreeNode pointer to the keys
-	// needed to identify its wire in doc.Wires. Rebuilt on every refresh
-	// so node pointers from a stale refresh are never followed. Used by
-	// the Tree.Deletable → OnDelete path to look up which wire to remove.
-	wireKeyByNode map[*inputs.TreeNode]wireKey
+	// rows is the grid's top level, one heading per signal; kids maps a
+	// heading to its handler and add rows, and a handler to its slot rows.
+	// refresh rebuilds both; connSrc serves them to the grid.
+	rows []inputs.PropertyRow
+	kids map[data.Key][]inputs.PropertyRow
+
+	// wireByKey maps a handler row's key to its wire's identifying keys in
+	// doc.Wires — what the delete action removes.
+	wireByKey map[data.Key]wireKey
+
+	// slotByKey maps a slot row's key (a source select or a typed value) to
+	// the slot it edits.
+	slotByKey map[data.Key]argSlot
+
+	// addByKey maps an add row's key to what its picker offers and how a
+	// pick is wired.
+	addByKey map[data.Key]addTarget
+
+	// connSrc is the Connections grid's row source over rows and kids.
+	connSrc *propertyFuncSource
+
+	// expanded records keys expandNew has opened since the last reload;
+	// pendingExpand holds handler keys with slots not yet opened (not
+	// showing yet).
+	expanded      map[data.Key]bool
+	pendingExpand []data.Key
+
+	// pickerPop is the open "Add handler…" popover, nil when none is up.
+	pickerPop *inputs.Popover
 
 	// signalFilter, when non-empty, restricts the tree to the named signals.
 	// An embedding host (the Configure-data wizard's Behaviour step)
@@ -93,6 +119,26 @@ type wireKey struct {
 	caseValue  string // set for cased wires (one column's button); "" otherwise
 }
 
+// argSlot is one argument slot row of a handler: the wire it belongs to,
+// the slot index and type, and the signal sources the slot can bind to.
+// value marks the typed constant row; otherwise the row is the source select.
+type argSlot struct {
+	wire     wireKey
+	idx      int
+	slotType string
+	sources  []argSource
+	value    bool
+}
+
+// addTarget is what an add row's picker offers and how a pick is wired: the
+// effective and declared signal, the unwired candidates, the sender and the
+// case the new wire is scoped to.
+type addTarget struct {
+	sig, declared                  catalog.SignalEntry
+	cands                          []targetCandidate
+	senderID, senderType, wireCase string
+}
+
 // connectorSource is one row of sources the connector enumerates in
 // refresh(). The main source (sc.sourceID/sourceType) is always
 // present; for a TabView/SidebarTabs source, each menu Button child of
@@ -109,62 +155,35 @@ type connectorSource struct {
 // non-nil. The widget stretches to fill its slot.
 func NewSignalConnector(id string, reg *catalog.Registry, doc *models.Document) *SignalConnector {
 	sc := &SignalConnector{
-		BaseWidget:    core.NewBaseWidget(id),
-		reg:           reg,
-		doc:           doc,
-		wireKeyByNode: map[*inputs.TreeNode]wireKey{},
+		BaseWidget: core.NewBaseWidget(id),
+		reg:        reg,
+		doc:        doc,
+		kids:       map[data.Key][]inputs.PropertyRow{},
+		wireByKey:  map[data.Key]wireKey{},
+		slotByKey:  map[data.Key]argSlot{},
+		addByKey:   map[data.Key]addTarget{},
+		expanded:   map[data.Key]bool{},
 	}
+	sc.connSrc = newPropertyFuncSource(
+		func() []inputs.PropertyRow { return sc.rows },
+		func(k data.Key) []inputs.PropertyRow { return sc.kids[k] },
+	)
 	sc.Build()
-	if t := sc.tree(); t != nil {
-		t.SubscribeRowsChanged(func(ev inputs.RowsChanged) {
-			if ev.Kind == inputs.RowsDeleted {
-				sc.onTreeNodeDeleted(ev.Node)
-			}
-		})
+	if g := sc.grid(); g != nil {
+		g.SetActions([]inputs.PropertyAction{{Name: "delete", Icon: theme.IconDelete, Tooltip: "Remove handler"}})
 	}
 	sc.refresh()
 	return sc
 }
 
-// onTreeNodeDeleted is fired by Tree.Deletable when the user removes a
-// handler row via the hover-revealed "✕" or Delete key. The node is
-// already detached from the tree at this point; we look up which wire it
-// represented and drop the matching entry from doc.Wires, then refresh so
-// the Add-handler combo offers the freed slot again.
-func (sc *SignalConnector) onTreeNodeDeleted(n *inputs.TreeNode) {
-	key, ok := sc.wireKeyByNode[n]
-	if !ok {
-		return
-	}
-	sc.removeWire(key.senderID, key.signalName, key.receiverID, key.method, key.openDialog, key.caseValue)
-	sc.refresh()
-	if sc.OnStructureChanged != nil {
-		sc.OnStructureChanged()
-	}
-}
+// ConnectionsSource is the Connections grid's row source: the snapshot
+// refresh rebuilds, re-paged by one Reload per refresh.
+func (sc *SignalConnector) ConnectionsSource() inputs.PropertySource { return sc.connSrc }
 
-// body returns the dynamic form container created by Build().
-func (sc *SignalConnector) body() *core.BaseWidget {
-	if ch := sc.Children(); len(ch) > 0 {
-		if bw, ok := ch[0].(*core.BaseWidget); ok {
-			return bw
-		}
-	}
-	return nil
-}
-
-// tree returns the Tree widget inside the body, created by Build().
-func (sc *SignalConnector) tree() *inputs.Tree {
-	body := sc.body()
-	if body == nil {
-		return nil
-	}
-	ch := body.Children()
-	if len(ch) == 0 {
-		return nil
-	}
-	t, _ := ch[0].(*inputs.Tree)
-	return t
+// grid returns the Connections PropertyGrid declared in Build().
+func (sc *SignalConnector) grid() *inputs.PropertyGrid {
+	g, _ := core.FindByID(sc, "Connections").(*inputs.PropertyGrid)
+	return g
 }
 
 // SetSource replaces the source node shown in the connector. Pass
@@ -208,25 +227,28 @@ func (sc *SignalConnector) UpdateDocument(doc *models.Document) {
 	sc.refresh()
 }
 
-// --- tree population ---------------------------------------------------
+// --- grid rows ---------------------------------------------------------
 
-// refresh rebuilds the hierarchical tree from the current source widget's
-// signals. Each signal is a parent node (expanded by default); its children
-// are one handler row per existing wire plus one "Add handler…" row.
+// refresh rebuilds the grid's row snapshot from the current source widget's
+// signals: a heading per signal, a row per wired handler with rows for its
+// argument slots, and an add row per heading. One Reload re-pages the grid.
 func (sc *SignalConnector) refresh() {
-	tree := sc.tree()
-	if tree == nil {
+	sc.rows = nil
+	sc.kids = map[data.Key][]inputs.PropertyRow{}
+	sc.wireByKey = map[data.Key]wireKey{}
+	sc.slotByKey = map[data.Key]argSlot{}
+	sc.addByKey = map[data.Key]addTarget{}
+	sc.pendingExpand = nil
+	// A whole-source Reload rebuilds every grid row collapsed, so what was
+	// opened before it is open no longer: expansion restarts per reload.
+	sc.expanded = map[data.Key]bool{}
+	if sc.connSrc == nil {
 		return
 	}
-	// Clear the node→wire map: stale entries from prior refreshes are no
-	// longer addressable through the (rebuilt) tree.
-	sc.wireKeyByNode = map[*inputs.TreeNode]wireKey{}
 	if sc.sourceID == "" {
-		tree.SetRoot(&inputs.TreeNode{})
+		sc.connSrc.Reload()
 		return
 	}
-	root := &inputs.TreeNode{}
-	var sigNodes []*inputs.TreeNode
 	for _, src := range sc.gatherSources() {
 		entry := sc.reg.Get(src.Type)
 		if entry == nil {
@@ -244,8 +266,7 @@ func (sc *SignalConnector) refresh() {
 			// action columns) means nothing can fire the signal: no heading.
 			if sig.Case != nil {
 				for _, col := range sc.actionCasesFor(src.ID) {
-					sigNodes = append(sigNodes,
-						sc.addSignalSection(root, sig, src, col.label, col.caseValue))
+					sc.addSignalSection(sig, src, col.label, col.caseValue)
 				}
 				continue
 			}
@@ -253,17 +274,16 @@ func (sc *SignalConnector) refresh() {
 			if src.Label != "" {
 				label = src.Label + " · " + label
 			}
-			sigNodes = append(sigNodes, sc.addSignalSection(root, sig, src, label, ""))
+			sc.addSignalSection(sig, src, label, "")
 		}
 	}
-	tree.SetRoot(root)
-	tree.SetDefaultExpanded(sigNodes...)
+	sc.connSrc.Reload()
+	sc.expandNew()
 }
 
-// addSignalSection appends one signal heading to root — handler rows for the
-// wires matching (source, signal, case) plus the trailing "Add handler…" row —
-// and returns the heading node for default expansion.
-func (sc *SignalConnector) addSignalSection(root *inputs.TreeNode, sig catalog.SignalEntry, src connectorSource, label, caseValue string) *inputs.TreeNode {
+// addSignalSection appends one signal heading to sc.rows and sets its kids:
+// a handler row per wire matching (source, signal, case), then the add row.
+func (sc *SignalConnector) addSignalSection(sig catalog.SignalEntry, src connectorSource, label, caseValue string) {
 	// A cased section matches and hands its handlers the case payload (the
 	// row), not the bundle — the effective signature every candidate check
 	// and arg slot below sees.
@@ -275,30 +295,301 @@ func (sc *SignalConnector) addSignalSection(root *inputs.TreeNode, sig catalog.S
 	// Self-targeting is meaningless now that targets are page-level: the
 	// sender is never its own target, so no exclusion applies.
 	cands := sc.pageCandidates(effSig)
-	// Signal rows are section headings — never deletable via the
-	// tree's hover-revealed ✕ even though Tree.Deletable is on.
-	sigNode := &inputs.TreeNode{Label: label, NoDelete: true}
+	sigKey := data.Key("s:" + src.ID + ":" + sig.Name + ":" + caseValue)
+	var kids []inputs.PropertyRow
 	if sc.doc != nil {
 		for i := range sc.doc.Wires {
 			w := &sc.doc.Wires[i]
 			if w.SenderID != src.ID || w.SignalName != sig.Name || w.Case != caseValue {
 				continue
 			}
-			handlerNode := sc.makeHandlerRow(effSig, cands, w, src.ID)
-			sc.wireKeyByNode[handlerNode] = wireKey{
-				senderID:   src.ID,
-				signalName: sig.Name,
-				receiverID: w.ReceiverID,
-				method:     w.Method,
-				openDialog: w.OpenDialog,
-				caseValue:  caseValue,
-			}
-			sigNode.Children = append(sigNode.Children, handlerNode)
+			kids = append(kids, sc.handlerRow(sigKey, effSig, cands, w, src.ID, caseValue))
 		}
 	}
-	sigNode.Children = append(sigNode.Children, sc.makeAddRow(effSig, sig, cands, src.ID, src.Type, caseValue))
-	root.Children = append(root.Children, sigNode)
-	return sigNode
+	n := len(kids)
+	kids = append(kids, sc.addRow(sigKey, effSig, sig, cands, src.ID, src.Type, caseValue))
+	sc.rows = append(sc.rows, inputs.PropertyRow{
+		Key: sigKey, Kind: inputs.PropertyNote, Label: label, Note: handlerCountText(n), HasKids: true,
+	})
+	sc.kids[sigKey] = kids
+}
+
+// handlerCountText is a signal heading's note: how many handlers it has.
+func handlerCountText(n int) string {
+	switch n {
+	case 0:
+		return "no handlers"
+	case 1:
+		return "1 handler"
+	}
+	return strconv.Itoa(n) + " handlers"
+}
+
+// handlerRow is one wired handler's row under sigKey: a note labelled with
+// the call, the delete action, and (when the call takes arguments) a row per
+// argument slot under it. It registers the row's wire in sc.wireByKey.
+func (sc *SignalConnector) handlerRow(sigKey data.Key, sig catalog.SignalEntry, cands []targetCandidate, w *models.Wire, senderID, caseValue string) inputs.PropertyRow {
+	var paramTypes []string
+	var labelFromCand string
+	for _, c := range cands {
+		if w.OpenDialog != "" {
+			if c.openDialog == w.OpenDialog {
+				labelFromCand = c.label
+				break
+			}
+			continue
+		}
+		if c.openDialog == "" && c.recvID == w.ReceiverID && c.method.Name == w.Method {
+			paramTypes = c.method.ParamTypes
+			labelFromCand = c.label
+			break
+		}
+	}
+	// A wire whose candidate can't be resolved right now — an untitled page
+	// whose handler scan hasn't run, a receiver renamed underneath it — still
+	// carries its own arg types. Read the slot types off the wire so the row
+	// keeps its editors instead of collapsing to bare parens that hide (and
+	// make uneditable) the args the wire will emit.
+	if len(paramTypes) == 0 && len(w.Args) > 0 {
+		paramTypes = make([]string, len(w.Args))
+		for i, a := range w.Args {
+			paramTypes[i] = a.Type
+		}
+	}
+
+	key := sigKey + "/h:" + data.Key(w.ReceiverID+"."+w.Method)
+	if w.OpenDialog != "" {
+		key = sigKey + "/d:" + data.Key(w.OpenDialog)
+	}
+	if _, taken := sc.wireByKey[key]; taken {
+		for n := 2; ; n++ {
+			k := key + data.Key("#"+strconv.Itoa(n))
+			if _, taken := sc.wireByKey[k]; !taken {
+				key = k
+				break
+			}
+		}
+	}
+	wk := wireKey{
+		senderID:   senderID,
+		signalName: sig.Name,
+		receiverID: w.ReceiverID,
+		method:     w.Method,
+		openDialog: w.OpenDialog,
+		caseValue:  caseValue,
+	}
+	sc.wireByKey[key] = wk
+
+	row := inputs.PropertyRow{Key: key, Kind: inputs.PropertyNote, Actions: []string{"delete"}}
+	recvID, method := w.ReceiverID, w.Method
+	if len(w.Args) == 0 {
+		// Nullary→nullary or pass-through: the whole call is one label
+		// (labelFromCand already includes the param type for the
+		// pass-through case, e.g. "designer.HandleDarkMode(bool)").
+		text := labelFromCand
+		if text == "" {
+			switch {
+			case w.OpenDialog != "":
+				// Dialog page no longer registered (deleted / renamed) — still
+				// show the wire so the user can see and remove it.
+				text = "Open dialog: " + w.OpenDialog
+			case recvID != "":
+				text = recvID + "." + method + "()"
+			default:
+				text = method + "()"
+			}
+		}
+		row.Label = text
+		return row
+	}
+	prefix := method
+	if recvID != "" {
+		prefix = recvID + "." + method
+	}
+	row.Label = prefix + "(" + strings.Join(paramTypes[:min(len(paramTypes), len(w.Args))], ", ") + ")"
+	kids := sc.slotRows(key, sig, senderID, w, paramTypes, wk)
+	if len(kids) > 0 {
+		row.HasKids = true
+		sc.kids[key] = kids
+		sc.pendingExpand = append(sc.pendingExpand, key)
+	}
+	return row
+}
+
+// slotRows are a handler's argument-slot rows under hk: for a slot the
+// signal can feed, a source select (its sources plus Constant) and, while
+// the slot holds a constant, a muted typed value row; for a slot it cannot
+// feed, the typed value row alone. Each row is registered in sc.slotByKey.
+func (sc *SignalConnector) slotRows(hk data.Key, sig catalog.SignalEntry, senderID string, w *models.Wire, paramTypes []string, wk wireKey) []inputs.PropertyRow {
+	var out []inputs.PropertyRow
+	for i, t := range paramTypes {
+		if i >= len(w.Args) {
+			break
+		}
+		if t == "" {
+			continue
+		}
+		sources := sc.argSourcesFor(sig, senderID, t)
+		label := fmt.Sprintf("Slot %d: %s", i+1, t)
+		srcKey := hk + data.Key("/a"+strconv.Itoa(i))
+		valKey := srcKey + "/v"
+		if len(sources) > 0 {
+			opts := make([]glimcat.FieldOption, 0, len(sources)+1)
+			value := argSelectOther
+			for _, s := range sources {
+				opts = append(opts, glimcat.FieldOption{Value: s.label, Label: s.label})
+				if value == argSelectOther && argSourceMatches(s.arg, w.Args[i]) {
+					value = s.label
+				}
+			}
+			opts = append(opts, glimcat.FieldOption{Value: argSelectOther, Label: "Constant"})
+			out = append(out, inputs.PropertyRow{
+				Key: srcKey, Kind: inputs.PropertyValue, Label: label,
+				Field: glimcat.FieldSpec{Name: "source", Label: "Source", Type: glimcat.FieldEnum, Options: opts, Default: ""},
+				Value: value,
+			})
+			sc.slotByKey[srcKey] = argSlot{wire: wk, idx: i, slotType: t, sources: sources}
+			if w.Args[i].FromSignal {
+				continue
+			}
+			vr := sc.valueRow(valKey, "value", t, w.Args[i])
+			vr.Muted = true
+			out = append(out, vr)
+			sc.slotByKey[valKey] = argSlot{wire: wk, idx: i, slotType: t, sources: sources, value: true}
+			continue
+		}
+		out = append(out, sc.valueRow(valKey, label, t, w.Args[i]))
+		sc.slotByKey[valKey] = argSlot{wire: wk, idx: i, slotType: t, value: true}
+	}
+	return out
+}
+
+// valueRow is a slot's typed constant row: an editor typed from t seeded
+// with the stored constant, or a note showing it for a type with no editor.
+func (sc *SignalConnector) valueRow(key data.Key, label, t string, a models.Arg) inputs.PropertyRow {
+	f, ok := sc.slotField(t)
+	if !ok {
+		return inputs.PropertyRow{Key: key, Kind: inputs.PropertyNote, Label: label, Note: fmt.Sprint(a.Value)}
+	}
+	return inputs.PropertyRow{Key: key, Kind: inputs.PropertyValue, Label: label, Field: f, Value: slotValue(t, a)}
+}
+
+// slotField is the field a constant slot of type t edits through; false
+// for a type the grid has no editor for. A string slot is often a widget id
+// (mergedCardDocs(cardID, recordID)), so it offers the page's node ids as
+// completions while free text still commits.
+func (sc *SignalConnector) slotField(t string) (glimcat.FieldSpec, bool) {
+	f := glimcat.FieldSpec{Name: "value", Label: "Value"}
+	switch t {
+	case "int":
+		f.Type, f.Default = glimcat.FieldInt, 0
+	case "float64":
+		f.Type, f.Default = glimcat.FieldFloat, 0.0
+	case "bool":
+		f.Type, f.Default = glimcat.FieldBool, false
+	case "string":
+		f.Type, f.Default = glimcat.FieldString, ""
+		ids, _ := sc.docNodeIDs()
+		for _, id := range ids {
+			f.Options = append(f.Options, glimcat.FieldOption{Value: id, Label: id})
+		}
+	case "color.RGBA":
+		f.Type, f.Default = glimcat.FieldColor, theme.ColorValue{}
+	default:
+		return glimcat.FieldSpec{}, false
+	}
+	return f, true
+}
+
+// slotValue is the stored constant a as the Go type a slot of type t edits:
+// int, float64, bool, string, or a colour's ColorValue (the zero value when
+// the stored hex does not parse).
+func slotValue(t string, a models.Arg) any {
+	switch t {
+	case "int":
+		v, _ := a.Value.(int)
+		return v
+	case "float64":
+		v, _ := a.Value.(float64)
+		return v
+	case "bool":
+		v, _ := a.Value.(bool)
+		return v
+	case "string":
+		v, _ := a.Value.(string)
+		return v
+	case "color.RGBA":
+		if s, ok := a.Value.(string); ok {
+			if c, ok := parseHexColor9(s); ok {
+				return theme.LiteralColor(c)
+			}
+		}
+		return theme.ColorValue{}
+	}
+	return a.Value
+}
+
+// addRow is a heading's trailing add row: an "Add handler…" command that
+// opens the picker over the unwired candidates, or a muted note when none
+// fits (no dead control).
+//
+// sig is the effective signature (a cased section substitutes the case
+// payload); declared is the signal as the catalog declares it — the wire's
+// closure signature stays the declared bundle type. wireCase scopes the new
+// wire to one case ("" for an ordinary signal).
+func (sc *SignalConnector) addRow(sigKey data.Key, sig, declared catalog.SignalEntry, cands []targetCandidate, senderID, senderType, wireCase string) inputs.PropertyRow {
+	key := sigKey + "/add"
+	available := sc.unwiredCandidates(sig, cands, senderID, wireCase)
+	if len(available) == 0 {
+		return inputs.PropertyRow{Key: key, Kind: inputs.PropertyNote, Muted: true, Label: "Add handler…", Note: "No other handler fits"}
+	}
+	sc.addByKey[key] = addTarget{sig: sig, declared: declared, cands: available, senderID: senderID, senderType: senderType, wireCase: wireCase}
+	return inputs.PropertyRow{Key: key, Kind: inputs.PropertyCommand, Label: "", Note: "Add handler…"}
+}
+
+// expandNew expands each signal heading, then each handler with slots, the
+// first time it shows after a reload: a key expands once per reload, so a
+// heading the user collapses stays collapsed until the rows rebuild (the
+// grid's Reload rebuilds every row collapsed). A key whose row is not
+// showing yet (the grid has not paged it) stays pending for the next layout.
+func (sc *SignalConnector) expandNew() bool {
+	g := sc.grid()
+	if g == nil {
+		return false
+	}
+	progressed := false
+	keys := make([]data.Key, 0, len(sc.rows)+len(sc.pendingExpand))
+	for _, r := range sc.rows {
+		keys = append(keys, r.Key)
+	}
+	keys = append(keys, sc.pendingExpand...)
+	var still []data.Key
+	for _, k := range keys {
+		if sc.expanded[k] {
+			continue
+		}
+		if g.ExpandKey(k) {
+			sc.expanded[k] = true
+			progressed = true
+			continue
+		}
+		if _, isHandler := sc.wireByKey[k]; isHandler {
+			still = append(still, k)
+		}
+	}
+	sc.pendingExpand = still
+	return progressed
+}
+
+// Layout lays the panel out, then expands headings and handlers that became
+// visible in that pass and lays out again so their rows show.
+func (sc *SignalConnector) Layout(r render.Rect) {
+	sc.BaseWidget.Layout(r)
+	// A heading's handlers show only once the heading is open, so each pass
+	// may reveal the next level; the tree is two levels deep.
+	for i := 0; i < 2 && sc.expandNew(); i++ {
+		sc.BaseWidget.Layout(r)
+	}
 }
 
 // actionCase is one fanned-out heading of a cased signal: the case literal a
@@ -460,56 +751,6 @@ func stringSliceProp(v interface{}) []string {
 	return nil
 }
 
-// rigidLabel builds a Label whose minimum width equals its natural text width,
-// so the horizontal layout never shrinks it under overflow. Used for the
-// method-call scaffolding ("recv.Method(", ",", ")") in a handler row — the
-// call signature must stay fully legible even when the arg editors are too
-// wide for the cell; the editors absorb the shrink instead.
-func rigidLabel(id, text string) *inputs.Label {
-	lbl := inputs.NewLabel(id, text)
-	sz := lbl.Measure(render.Constraints{})
-	lbl.SetMinSize(sz.W, 0)
-	return lbl
-}
-
-// makeAddRow builds a child TreeNode with a single-select ComboBox listing
-// all compatible handlers not yet wired for this signal. The trigger is
-// styled with TextInputBare + Small size so it reads as a quiet inline
-// affordance, not a competing form field. Selecting a handler appends a
-// new wire and refreshes the tree.
-//
-// sig is the effective signature (a cased section substitutes the case
-// payload); declared is the signal as the catalog declares it — the wire's
-// closure signature stays the declared bundle type. wireCase scopes the new
-// wire to one case ("" for an ordinary signal).
-func (sc *SignalConnector) makeAddRow(sig, declared catalog.SignalEntry, cands []targetCandidate, senderID, senderType, wireCase string) *inputs.TreeNode {
-	available := sc.unwiredCandidates(sig, cands, senderID, wireCase)
-
-	rootType := ""
-	if sc.doc != nil {
-		rootType = sc.doc.Root.Type
-	}
-	picker := newHandlerPicker(sc.ID()+"-add-"+senderID+"-"+sig.Name+"-"+wireCase,
-		available, rootType, func(c targetCandidate) {
-			if sc.doc == nil {
-				return
-			}
-			w := sc.buildWireForCandidate(sig, c, senderID, senderType)
-			// The closure signature is the declared payload; the case scopes the
-			// guard. Arg slots keep the effective (case-payload) types.
-			w.SignalParamType = declared.ParamType
-			if len(declared.ParamTypes) > 0 {
-				w.SignalParamTypes = append([]string(nil), declared.ParamTypes...)
-			}
-			w.Case = wireCase
-			sc.addWire(w)
-		})
-
-	node := &inputs.TreeNode{NoDelete: true} // action row — never deletable via Tree's ✕
-	node.Cells = []core.Widget{picker}
-	return node
-}
-
 // addWire appends a handler wire built for a signal→candidate pair, then
 // refreshes the tree and reports the structural change (a host showing the
 // connector in a dialog re-measures there). The Add-row picker calls it with
@@ -648,99 +889,132 @@ func (sc *SignalConnector) switchArgSource(senderID, sigName, recvID, method, ca
 // when "Other…" reverts a signal-bound slot back to an editable constant.
 func zeroArg(t string) models.Arg { return zeroArgs([]string{t})[0] }
 
-// makeArgInput builds the typed input widget for one constant arg, wired to
-// setArg. Returns nil for unrecognised param types.
-func (sc *SignalConnector) makeArgInput(rowID string, i int, t, sigName, recvID, method string, w *models.Wire, senderID string) core.Widget {
-	caseVal := w.Case // captured now: w points into doc.Wires, which refresh may reslice
-	argIdx := i
-	inID := rowID + "-arg-" + strconv.Itoa(i)
-	switch t {
-	case "int":
-		in := inputs.NewNumberInput(inID)
-		in.SetSize(theme.TextInputSizeSmall) // shrink to read closer to the inline label/checkbox heights
-		in.Digits = 2                        // tight base width; the inner TextInput still displays longer values
-		in.Step = 1
-		if v, ok := w.Args[i].Value.(int); ok {
-			in.SetValue(float64(v))
-		}
-		in.SubscribeChanged(func(v float64) {
-			sc.setArg(senderID, sigName, recvID, method, caseVal, argIdx, models.Arg{Value: int(v)})
-		})
-		return in
-	case "float64":
-		in := inputs.NewNumberInput(inID)
-		in.SetSize(theme.TextInputSizeSmall)
-		in.Digits = 3 // floats need a touch more for the decimal point
-		if v, ok := w.Args[i].Value.(float64); ok {
-			in.SetValue(v)
-		}
-		in.SubscribeChanged(func(v float64) {
-			sc.setArg(senderID, sigName, recvID, method, caseVal, argIdx, models.Arg{Value: v})
-		})
-		return in
-	case "string":
-		// A string slot is often a widget id (mergedCardDocs(cardID,
-		// recordID)): offer the page's node ids as completions through a
-		// free-solo combo — picking one writes the same constant Arg a
-		// typed value would, so emit/parse are unchanged — while free
-		// text still commits for genuinely literal strings.
-		if ids, kinds := sc.docNodeIDs(); len(ids) > 0 {
-			cb := inputs.NewComboBox(inID, ids)
-			cb.SetComboVariant(inputs.ComboFreeSolo)
-			cb.Trigger().SetVariant(theme.TextInputOutlined)
-			cb.Trigger().SetSize(theme.TextInputSizeSmall)
-			cb.MinWidth = 0 // hug content like the sibling source select
-			cb.OptionDetail = func(idx int, _ string) string {
-				if idx >= 0 && idx < len(kinds) {
-					return kinds[idx]
-				}
-				return ""
-			}
-			if v, ok := w.Args[i].Value.(string); ok && v != "" {
-				cb.SetValue(v)
-			}
-			cb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-				sc.setArg(senderID, sigName, recvID, method, caseVal, argIdx, models.Arg{Value: ev.Value})
-			})
-			return cb
-		}
-		in := inputs.NewTextInput(inID)
-		in.SetSize(theme.TextInputSizeSmall) // match the inline number/select editor heights
-		if v, ok := w.Args[i].Value.(string); ok {
-			in.SetText(v)
-		}
-		in.SubscribeChanged(func(v string) {
-			sc.setArg(senderID, sigName, recvID, method, caseVal, argIdx, models.Arg{Value: v})
-		})
-		return in
-	case "bool":
-		cb := inputs.NewCheckbox(inID, []string{""})
-		if v, ok := w.Args[i].Value.(bool); ok && v {
-			cb.Selected[0] = true
-		}
-		cb.SubscribeChanged(func(sel []int) {
-			sc.setArg(senderID, sigName, recvID, method, caseVal, argIdx, models.Arg{Value: len(sel) > 0})
-		})
-		return cb
-	case "color.RGBA":
-		cf := inputs.NewColorField(inID)
-		// Only seed when the stored argument parses; otherwise leave the field
-		// at the colour its own constructor starts from. Naming a fallback here
-		// meant writing a colour literal for a value the widget already has.
-		if s, ok := w.Args[i].Value.(string); ok {
-			if c, ok := parseHexColor9(s); ok {
-				cf.SetColor(c)
-			}
-		}
-		cf.SetSize(theme.TextInputSizeSmall) // dense field to match the inline row height
-		cf.ShowAlpha = true
-		cf.SubscribeChanged(func(c color.RGBA) {
-			sc.setArg(senderID, sigName, recvID, method, caseVal, argIdx,
-				models.Arg{Type: "color.RGBA", Value: formatHexColor9(c)})
-		})
-		return cf
+// --- grid signals --------------------------------------------------------
+
+// OnConnectionsAction handles the Connections grid's Action signal: the
+// delete action on a handler row removes its wire, rebuilds the rows so the
+// add row offers the freed handler again, and reports the structural change.
+func (sc *SignalConnector) OnConnectionsAction(ev inputs.PropertyActionEvent) {
+	if ev.Action != "delete" {
+		return
 	}
-	return nil
+	wk, ok := sc.wireByKey[ev.Key]
+	if !ok {
+		return
+	}
+	sc.removeWire(wk.senderID, wk.signalName, wk.receiverID, wk.method, wk.openDialog, wk.caseValue)
+	sc.refresh()
+	if sc.OnStructureChanged != nil {
+		sc.OnStructureChanged()
+	}
+}
+
+// OnConnectionsEdited handles the Connections grid's Edited signal. A slot's
+// source select rebinds the slot (a structural change: its value row comes
+// or goes); a value row writes the constant through setArg without a
+// rebuild, so the editor keeps focus and OnWireEdited fires.
+func (sc *SignalConnector) OnConnectionsEdited(ev inputs.PropertyEdited) {
+	slot, ok := sc.slotByKey[ev.Key]
+	if !ok {
+		return
+	}
+	wk := slot.wire
+	if !slot.value {
+		s, _ := ev.Value.(string)
+		pick := -1
+		for i, src := range slot.sources {
+			if src.label == s {
+				pick = i
+				break
+			}
+		}
+		sc.switchArgSource(wk.senderID, wk.signalName, wk.receiverID, wk.method, wk.caseValue, slot.idx, slot.slotType, slot.sources, pick)
+		return
+	}
+	var arg models.Arg
+	switch slot.slotType {
+	case "int":
+		v, ok := ev.Value.(int)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Value: v}
+	case "float64":
+		v, ok := ev.Value.(float64)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Value: v}
+	case "string":
+		v, ok := ev.Value.(string)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Value: v}
+	case "bool":
+		v, ok := ev.Value.(bool)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Value: v}
+	case "color.RGBA":
+		cv, ok := ev.Value.(theme.ColorValue)
+		if !ok {
+			return
+		}
+		arg = models.Arg{Type: "color.RGBA", Value: formatHexColor9(cv.Resolve(theme.Active().Tokens))}
+	default:
+		return
+	}
+	sc.setArg(wk.senderID, wk.signalName, wk.receiverID, wk.method, wk.caseValue, slot.idx, arg)
+}
+
+// OnConnectionsActivated handles the Connections grid's Activated signal:
+// an add row's "Add handler…" command opens the handler picker on it.
+func (sc *SignalConnector) OnConnectionsActivated(ev inputs.PropertyActivated) {
+	if t, ok := sc.addByKey[ev.Key]; ok {
+		sc.openHandlerPicker(ev.Anchor, t)
+	}
+}
+
+// openHandlerPicker shows a HandlerPickerCard over t's unwired candidates in
+// a popover anchored on the add command; a pick appends the wire built for
+// it. Only one picker is open at a time.
+func (sc *SignalConnector) openHandlerPicker(anchor core.Widget, t addTarget) {
+	if sc.pickerPop != nil {
+		sc.pickerPop.Dismiss()
+		sc.pickerPop = nil
+	}
+	rootType := ""
+	if sc.doc != nil {
+		rootType = sc.doc.Root.Type
+	}
+	card := NewHandlerPickerCard(sc.ID() + "-picker")
+	card.SetCandidates(t.cands, rootType)
+	var pop *inputs.Popover
+	card.onPick = func(c targetCandidate) {
+		if pop != nil {
+			pop.Dismiss()
+		}
+		if sc.doc == nil {
+			return
+		}
+		w := sc.buildWireForCandidate(t.sig, c, t.senderID, t.senderType)
+		// The closure signature is the declared payload; the case scopes the
+		// guard. Arg slots keep the effective (case-payload) types.
+		w.SignalParamType = t.declared.ParamType
+		if len(t.declared.ParamTypes) > 0 {
+			w.SignalParamTypes = append([]string(nil), t.declared.ParamTypes...)
+		}
+		w.Case = t.wireCase
+		sc.addWire(w)
+	}
+	pop = inputs.NewPopover(sc.ID()+"-picker-pop", anchor, card)
+	pop.MinWidth = theme.Active().Tokens.Space(80)
+	pop.SetOnDismiss(func() { sc.pickerPop = nil })
+	sc.pickerPop = pop
+	pop.Show()
+	pop.Layout(render.Rect{})
 }
 
 // cloneWires deep-copies a wire list so a pre-mutation snapshot shares

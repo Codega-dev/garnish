@@ -19,11 +19,10 @@ func (pluginConfig *PluginConfig) Build() {
 	offline := inputs.NewLabel(pluginConfig.ID()+"-offline", "Plugin offline — cached values, read-only.")
 	offline.Typography = theme.UITextStyleCaption
 	pluginConfig.AddChild(offline)
-	rows := inputs.NewContainer(pluginConfig.ID() + "-rows")
-	catalog.ApplyVariant(rows, "Container", "Plain")
-	rows.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	rows.SetVisible(false)
-	pluginConfig.AddChild(rows)
+	grid := inputs.NewPropertyGrid(pluginConfig.ID() + "-grid")
+	catalog.ApplyVariant(grid, "PropertyGrid", "Standard")
+	grid.SetVisible(false)
+	pluginConfig.AddChild(grid)
 	status := inputs.NewLabel(pluginConfig.ID()+"-status", "")
 	status.Typography = theme.UITextStyleCaption
 	pluginConfig.AddChild(status)
@@ -36,4 +35,7 @@ func (pluginConfig *PluginConfig) Build() {
 	catalog.ApplyVariant(save, "Button", "Filled")
 	actions.AddChild(save)
 	pluginConfig.AddChild(actions)
+
+	// Wires
+	grid.SubscribeEdited(func(v inputs.PropertyEdited) { pluginConfig.onFieldEdited(v) })
 }

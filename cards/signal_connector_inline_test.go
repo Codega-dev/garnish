@@ -2,7 +2,6 @@ package cards
 
 import (
 	"image"
-	"strings"
 	"testing"
 
 	"example.com/garnish/app/catalog"
@@ -29,33 +28,20 @@ func longArgDoc() (*models.Document, *SignalConnector) {
 	return doc, sc
 }
 
-// argCombo finds the constant-arg editor combo in the connector tree (the
-// "-arg-" cell editor, not the Add-row picker).
+// argCombo finds the constant-arg editor combo in the connector grid: the
+// value cell of the first slot's value row.
 func argCombo(t *testing.T, sc *SignalConnector) *inputs.ComboBox {
 	t.Helper()
-	tree := sc.tree()
-	if tree == nil {
-		t.Fatal("no tree")
+	layoutConnector(sc)
+	row := findConnRow(sc, "/a0/v")
+	if row == nil {
+		t.Fatal("no value row for the handler's first slot")
 	}
-	var found *inputs.ComboBox
-	var walk func(w core.Widget)
-	walk = func(w core.Widget) {
-		if cb, ok := w.(*inputs.ComboBox); ok && strings.Contains(cb.ID(), "-arg-") {
-			found = cb
-		}
-		for _, ch := range w.Children() {
-			walk(ch)
-		}
+	cb, ok := findCell(sc, "Connections-"+string(row.Key)+"-val").(*inputs.ComboBox)
+	if !ok {
+		t.Fatal("no arg combo in the handler's slot row")
 	}
-	for _, n := range tree.VisibleNodes() {
-		for _, c := range n.Cells {
-			walk(c)
-		}
-	}
-	if found == nil {
-		t.Fatal("no arg combo in the handler row")
-	}
-	return found
+	return cb
 }
 
 // The inline constant editor must hug its content, not carry the 180px

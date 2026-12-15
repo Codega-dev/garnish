@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -316,6 +317,83 @@ func setFieldFuncFor(doc *models.Document, scopeTarget, target, prop string, cal
 	}
 	rb.Fields = append(kept, models.RecordFieldBinding{Target: target, Field: prop, Func: call, Options: carryOpts, Display: carryDisplay})
 	return true
+}
+
+// tabBadgeBindingFor reports the TabBadgeCount binding feeding rail tab
+// rail of target, if any. Unlike fieldBindingFor it keys on TabIndex too:
+// a TabView carries one badge binding per rail slot, all coexisting.
+func tabBadgeBindingFor(rb *models.RecordBinding, target string, rail int) (col string, fn *models.FuncCall, ok bool) {
+	if rb == nil {
+		return "", nil, false
+	}
+	for _, f := range rb.Fields {
+		if f.Target == target && f.Field == "TabBadgeCount" && f.TabIndex == rail {
+			return f.Column, f.Func, true
+		}
+	}
+	return "", nil, false
+}
+
+// setTabBadgeBinding writes the TabBadgeCount binding for one rail slot:
+// a column (call nil) or a function, mutually exclusive; both empty
+// removes the entry. Only that slot's entry is touched — the other tabs'
+// badge bindings on the same TabView stay. Reports whether anything
+// changed.
+func setTabBadgeBinding(doc *models.Document, scopeTarget, target string, rail int, column string, call *models.FuncCall) bool {
+	rb := recordForTarget(doc, scopeTarget)
+	if rb == nil {
+		return false
+	}
+	for i := range rb.Fields {
+		f := &rb.Fields[i]
+		if f.Target != target || f.Field != "TabBadgeCount" || f.TabIndex != rail {
+			continue
+		}
+		if column == "" && call == nil {
+			rb.Fields = append(rb.Fields[:i], rb.Fields[i+1:]...)
+			return true
+		}
+		if f.Column == column && funcCallEqual(f.Func, call) {
+			return false
+		}
+		f.Column = column
+		f.Func = call
+		return true
+	}
+	if column == "" && call == nil {
+		return false
+	}
+	rb.Fields = append(rb.Fields, models.RecordFieldBinding{
+		Target: target, Field: "TabBadgeCount", TabIndex: rail, Column: column, Func: call,
+	})
+	return true
+}
+
+// commitTabBadgeValue routes one picker commit for a tab's Badge count row
+// inside a record scope: a ƒ label authors a function binding for that
+// rail slot, an offered (or currently-held) int column authors a column
+// binding, and "" clears it. Anything else is dropped — the static number
+// editor beside the picker owns literals. Reports whether the document
+// changed.
+func commitTabBadgeValue(doc *models.Document, scope *models.RecordBinding, tabViewID string, rail int, value string, columns []schemaColumn, columnsFor func(table string) []schemaColumn) bool {
+	if doc == nil || scope == nil {
+		return false
+	}
+	options, funcs := propertyBindOptionsFor("int", columns, columnsFor)
+	if call, isFunc := funcs[value]; isFunc {
+		changed := setTabBadgeBinding(doc, scope.Target, tabViewID, rail, "", &call)
+		return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
+	}
+	curCol, _, wasBound := tabBadgeBindingFor(scope, tabViewID, rail)
+	if value != "" && (indexOfString(options, value) >= 0 || value == curCol) {
+		changed := setTabBadgeBinding(doc, scope.Target, tabViewID, rail, value, nil)
+		return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
+	}
+	if value == "" && wasBound {
+		changed := setTabBadgeBinding(doc, scope.Target, tabViewID, rail, "", nil)
+		return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
+	}
+	return false
 }
 
 // funcCallEqual reports whether two calls name the same function over the
@@ -1363,11 +1441,11 @@ func firstColumnOfType(columns []schemaColumn, argType string, taken []string) (
 }
 
 // bindableProps returns the node's type's bindable properties: its
-// Fields-list string, icon, and bool members, in declared order. These are
-// the slots a record column (or value function) can feed; features and style
-// never appear here. (Color/dim properties stay code-driven: binding
-// style would reopen the variant fight with no chip or precedence story
-// on that side.)
+// Fields-list string, icon, bool, and whole-number members, in declared
+// order. These are the slots a record column (or value function) can feed;
+// features and style never appear here. (Color/dim properties stay
+// code-driven: binding style would reopen the variant fight with no chip
+// or precedence story on that side.)
 //
 // List-valued members (a []string Options list, a map selection) are not
 // bindable properties even when their FieldType is string: they hold an
@@ -1383,7 +1461,7 @@ func bindableProps(nodeType string) []glimcat.FieldSpec {
 	}
 	var out []glimcat.FieldSpec
 	for _, f := range e.Fields {
-		if f.Type != glimcat.FieldString && f.Type != glimcat.FieldIcon && f.Type != glimcat.FieldBool {
+		if f.Type != glimcat.FieldString && f.Type != glimcat.FieldIcon && f.Type != glimcat.FieldBool && f.Type != glimcat.FieldInt {
 			continue
 		}
 		if f.Default != nil {
@@ -1397,9 +1475,9 @@ func bindableProps(nodeType string) []glimcat.FieldSpec {
 }
 
 // propBindable reports whether field is one of nodeType's bindable
-// properties (Fields-list strings, icons, and bools) — the gate keeping the
-// Inspector's bind cells to properties a record column or ƒ can
-// actually feed.
+// properties (Fields-list strings, icons, bools, and whole numbers) — the
+// gate keeping the Inspector's bind cells to properties a record column
+// or ƒ can actually feed.
 func propBindable(nodeType, field string) bool {
 	for _, p := range bindableProps(nodeType) {
 		if p.Name == field {
@@ -1527,6 +1605,25 @@ func buildFieldBindSection(doc *models.Document, node *models.NodeJSON, reg *cat
 	return cmb
 }
 
+// bindTypeFor returns the column-matching input type a bindable property
+// binds through: "int" for whole-number properties, "bool" for bools, and
+// "string" for everything else (strings accept any column; icons ride the
+// string gate). It is the one place the property's FieldType becomes a
+// column filter, so the options reader and the commit hook cannot drift.
+func bindTypeFor(nodeType, field string) string {
+	if e, ok := glimcat.Get(nodeType); ok {
+		if spec, ok := e.LookupField(field); ok {
+			switch spec.Type {
+			case glimcat.FieldInt:
+				return "int"
+			case glimcat.FieldBool:
+				return "bool"
+			}
+		}
+	}
+	return "string"
+}
+
 // propertyBindOptions lists what a bindable property's free-solo cell
 // offers: the scope table's columns plus value functions, gated to
 // strings. The same set the old per-property "Bind <Prop>" combos offered
@@ -1565,7 +1662,9 @@ func propertyBindOptionsFor(bindType string, columns []schemaColumn, columnsFor 
 //
 // Bool properties never take a string literal: their static value is the
 // Checked row's checkbox (setProp), so this path only binds/unbinds and
-// drops any other text rather than writing it into a bool prop.
+// drops any other text rather than writing it into a bool prop. Whole-
+// number properties take a numeric literal the same way strings take text
+// (parsed to an int prop, unbinding first); any other text is dropped.
 //
 // The static write lands on node.Props[field] directly — the same address
 // the inspector's static editors write through setProp (bindable string,
@@ -1578,12 +1677,7 @@ func commitPropertyValue(doc *models.Document, scope *models.RecordBinding, node
 	if node == nil || !propBindable(node.Type, field) {
 		return false // not a bindable property — the cells never offer it
 	}
-	bindType := "string"
-	if e, ok := glimcat.Get(node.Type); ok {
-		if spec, ok := e.LookupField(field); ok && spec.Type == glimcat.FieldBool {
-			bindType = "bool"
-		}
-	}
+	bindType := bindTypeFor(node.Type, field)
 	options, funcs := propertyBindOptionsFor(bindType, columns, columnsFor)
 	if call, isFunc := funcs[value]; isFunc {
 		changed := setFieldFuncFor(doc, scope.Target, nodeID, field, &call)
@@ -1609,6 +1703,35 @@ func commitPropertyValue(doc *models.Document, scope *models.RecordBinding, node
 			return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
 		}
 		return false
+	}
+	if bindType == "int" {
+		// A whole-number prop takes a numeric literal (parsed, never the
+		// raw string) or nothing: clearing unbinds without writing a
+		// static value, and non-numeric text that isn't an offered
+		// column/ƒ is dropped rather than written into an int prop.
+		if value == "" {
+			if wasBound {
+				changed := setFieldBindingFor(doc, scope.Target, nodeID, field, "")
+				return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
+			}
+			return false
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return false
+		}
+		changed := false
+		if wasBound {
+			changed = setFieldBindingFor(doc, scope.Target, nodeID, field, "")
+		}
+		if nn := doc.FindByID(nodeID); nn != nil {
+			if nn.Props == nil {
+				nn.Props = map[string]interface{}{}
+			}
+			nn.Props[field] = n
+			changed = true
+		}
+		return changed || refreshRecordFieldOptions(doc, scope.Target, columns, columnsFor)
 	}
 	changed := false
 	if wasBound {

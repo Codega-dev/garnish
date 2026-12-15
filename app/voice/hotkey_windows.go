@@ -177,6 +177,10 @@ func keyDown(vk uintptr) bool {
 	return state&0x8000 != 0
 }
 
+// HotkeySupported reports whether this platform has a system-wide hotkey
+// to register: Windows does (Win+H, falling back to Ctrl+Win+H).
+func HotkeySupported() bool { return true }
+
 // ActiveCombo reports the human-readable combo that registered ("Win+H" or
 // "Ctrl+Win+H"), or "" before a successful Start.
 func (h *Hotkey) ActiveCombo() string {

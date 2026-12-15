@@ -37,6 +37,8 @@ Read the project README first for what garnish is; then:
 - **[Designer undo](designer/undo.md)** — the canvas undo contract: one
   snapshot per mutation, the push-after-success funnel, and the
   saved-baseline dirty rule.
+- **[Typed edits](designer/typed-edits.md)** — the `Edit` type, the three
+  ladder rules, the all-or-nothing and one-undo-step contract, and `NodeAt`.
 - **[Grid layout](designer/grid-layout.md)** — a Grid container's two modes
   (fit to width, fixed), its inspector rows, a child's Span, and the file form.
 - **[Field conditions](designer/field-conditions.md)** — every inspector field
@@ -73,6 +75,13 @@ Read the project README first for what garnish is; then:
   [framework-discipline](conformance/framework-discipline.md); and under
   the designer entries [roundtrip-write](designer/roundtrip-write.md) and
   [roundtrip-gates](designer/roundtrip-gates.md).
+- **[Catalog–schema inventory](catalog-schema-inventory.md)** — the saved
+  schema fields glimmer's catalog does not list (the reverse of the parity
+  gate), each sorted into catalog it / style / base / dedicated path / not a
+  property with its glimmer package; the fate of every `skipConfigFields` and
+  `curatedFields` entry; tree-shape element structs against glimmer child
+  kinds; every place a field name is persisted as data and whether a rename
+  needs a migration; and the proposed split into glimmer plans.
 
 ## Pages
 
@@ -87,6 +96,9 @@ Read the project README first for what garnish is; then:
   page's write-error alert. Designs tickets with a page-model bundle
   render the [page design view](pages/page-design.md) in the detail
   column.
+- **[Wiki](pages/wiki.md)** — the wiki page tree and viewer: how each
+  link kind resolves, and `#/tickets/<ticket id>` (and its comment form)
+  opening a ticket from a page.
 - **[Board](pages/board.md)** — the kanban board over running tickets:
   the person's own lanes, the filter bar with saved filters, drag moves
   along the workflow's legal edges, and opening a ticket from a card.
@@ -155,6 +167,9 @@ Read the project README first for what garnish is; then:
   tab: the four seams, one turn step by step, approvals, the step
   limit, the model tier and narrowed tool lists, and the three chat
   profiles declared in `app/chatprofiles`.
+- **[Voice commands](pages/voice-commands.md)** — the hold-to-speak
+  hotkey: transcribe, the pointer-mark rule, the four answer kinds,
+  the designer's surface seam, and the project's chat session.
 - **[Access requests](pages/access-requests.md)** — one list and one
   approve/deny card for human and plugin access: requesting a role or
   grants, approving with a blast-radius line, denying with a reason,

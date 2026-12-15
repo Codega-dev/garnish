@@ -492,6 +492,72 @@ func TestColumnDisplayForm_FlippingShowHeaderEmits(t *testing.T) {
 	}
 }
 
+// rowIconCheckbox finds the Row icon checkbox.
+func rowIconCheckbox(t *testing.T, f *ColumnDisplayForm) *inputs.Checkbox {
+	t.Helper()
+	c, _ := core.FindByID(f, "RowIconCheck").(*inputs.Checkbox)
+	if c == nil {
+		t.Fatal("RowIconCheck absent")
+	}
+	return c
+}
+
+// A column with known values shows the Row icon checkbox, seeded from the
+// column's stored flag; checking emits RowIcon=true and hides each row's
+// Colour swatch (the entry's Tone paints the row icon instead), unchecking
+// emits RowIcon=false and the swatch returns. A plain column hides the whole
+// Values card — checkbox included.
+func TestColumnDisplayForm_RowIconToggle(t *testing.T) {
+	f, _ := iconForm(t)
+	var got []ColumnDisplayChange
+	f.SubscribeChanged(func(c ColumnDisplayChange) { got = append(got, c) })
+	if f.rowIconCard == nil {
+		t.Fatal("row-icon card absent from the form")
+	}
+	if !f.rowIconCard.Base().IsVisible() {
+		t.Error("row-icon card hidden for an Icon cell with values")
+	}
+	if h, _ := core.FindByID(f, "RowIconHelp").(*inputs.Label); h == nil || h.Text != "Show this column's value icon at the start of each row" {
+		t.Errorf("row-icon help = %+v", h)
+	}
+	if rowIconCheckbox(t, f).Checked() {
+		t.Error("Row icon seeded On for a column without RowIcon")
+	}
+
+	f.onRowIcon(true)
+	if len(got) != 1 || got[0] != (ColumnDisplayChange{Field: "RowIcon", Value: true}) {
+		t.Fatalf("checking emitted %+v, want one RowIcon=true change", got)
+	}
+	for i := 0; i < 2; i++ {
+		if w := core.FindByID(f, fmt.Sprintf("ValueIconRow%d-colorField", i)); w == nil || w.Base().IsVisible() {
+			t.Errorf("Colour swatch shown for row %d while Row icon is on", i)
+		}
+	}
+
+	f.onRowIcon(false)
+	if len(got) != 2 || got[1] != (ColumnDisplayChange{Field: "RowIcon", Value: false}) {
+		t.Fatalf("unchecking emitted %+v, want RowIcon=false", got)
+	}
+	if w := core.FindByID(f, "ValueIconRow0-colorField"); w == nil || !w.Base().IsVisible() {
+		t.Error("Colour swatch hidden after Row icon went off")
+	}
+
+	f2 := NewColumnDisplayForm()
+	f2.SetValues(ColumnDisplayValues{
+		Header: "Connected", CellType: "Icon", CellTypes: []string{"Label", "Icon"},
+		IconValues: []string{"true", "false"}, RowIcon: true,
+	})
+	if !rowIconCheckbox(t, f2).Checked() {
+		t.Error("RowIcon=true did not seed the checkbox On")
+	}
+
+	f3 := NewColumnDisplayForm()
+	f3.SetValues(ColumnDisplayValues{Header: "Name", CellType: "Label", CellTypes: []string{"Label", "Icon"}})
+	if f3.rowIconCard.Base().IsVisible() {
+		t.Error("row-icon card visible for a plain Label cell")
+	}
+}
+
 // Each value row has a ColorField after the icon picker.
 func TestColumnDisplayForm_EachValueRowHasColorField(t *testing.T) {
 	f, _ := iconForm(t)
@@ -570,8 +636,9 @@ func TestColumnDisplayForm_HasInnerPadding(t *testing.T) {
 }
 
 // TestAlignmentIsSegmentedButtonGroup pins the alignment picker: FindByID
-// reports a Segmented ButtonGroup, clicking member 2 emits
-// ("AlignmentRadio", 2) once, and SetValues restores member 1 silently.
+// reports a Segmented ButtonGroup with the four labels Auto / Left / Center /
+// Right, clicking member 3 emits ("AlignmentRadio", 3) once, and SetValues
+// restores member 1 (Left) silently.
 func TestAlignmentIsSegmentedButtonGroup(t *testing.T) {
 	f := NewColumnDisplayForm()
 	g, ok := core.FindByID(f, "AlignmentRadio").(*inputs.ButtonGroup)
@@ -581,7 +648,7 @@ func TestAlignmentIsSegmentedButtonGroup(t *testing.T) {
 	if g.Look != inputs.ButtonGroupSegmented {
 		t.Errorf("alignment picker Look = %v, want Segmented", g.Look)
 	}
-	wantLabels := []string{"Left", "Center", "Right"}
+	wantLabels := []string{"Auto", "Left", "Center", "Right"}
 	if g.Len() != len(wantLabels) {
 		t.Fatalf("alignment members = %d, want %d", g.Len(), len(wantLabels))
 	}
@@ -595,15 +662,18 @@ func TestAlignmentIsSegmentedButtonGroup(t *testing.T) {
 	f.SubscribeChanged(func(c ColumnDisplayChange) { got = append(got, c) })
 	// Select is the user-click path (it notifies); SetActive is the silent
 	// programmatic restore SetValues uses below.
-	g.Select(2)
-	if len(got) != 1 || got[0].Field != "AlignmentRadio" || got[0].Value != 2 {
-		t.Fatalf("clicking member 2 emitted %+v, want one (AlignmentRadio 2)", got)
+	g.Select(3)
+	if len(got) != 1 || got[0].Field != "AlignmentRadio" || got[0].Value != 3 {
+		t.Fatalf("clicking member 3 emitted %+v, want one (AlignmentRadio 3)", got)
 	}
 
 	got = nil
 	f.SetValues(ColumnDisplayValues{AlignmentRadio: 1})
 	if g.Active() != 1 {
 		t.Errorf("Active() = %d after SetValues(1), want 1", g.Active())
+	}
+	if b := g.Button(1); b == nil || b.Text != "Left" {
+		t.Errorf("member 1 = %+v, want Text=%q", b, "Left")
 	}
 	if len(got) != 0 {
 		t.Errorf("SetValues emitted %+v, want nothing", got)

@@ -266,6 +266,19 @@ func emitDatasetBinding(ds models.Dataset, bc BindContext, wc WireContext) (stri
 		return b.String(), nil
 	}
 
+	// An event-feed dataset projects rows onto TimelineEvents through a
+	// typed field mapping, so it takes its own emitter (bind_timeline.go):
+	// the rows plumbing below would author per-column display config a
+	// timeline has no use for.
+	if IsTimelineTarget(ds, bc.Reg, bc.NodeType) {
+		timeline, err := emitTimelineBinding(ds, bc, srcVar, targetVar, dsVar, appear, watch)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(timeline)
+		return b.String(), nil
+	}
+
 	// A graph dataset stamps one node per row through the item template and
 	// connects them through the edge source (bind_graph.go): neither the
 	// column-shaped rows plumbing nor the stamping-container path below

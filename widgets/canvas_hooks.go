@@ -900,6 +900,7 @@ func (c *Canvas) canvasAddTab(parentID string) {
 	// the cheap append path untouched.
 	railIdx, moved := rehomeAppendedTab(parent, cn.NodeID)
 	if moved {
+		nodeops.RetargetTabBadgeBindingsInsert(c.doc, parentID, railIdx)
 		c.refreshNodeWidget(parentID)
 	}
 	// Move focus to the just-added tab so the user can drop content
@@ -963,6 +964,9 @@ func rehomeAppendedTab(parent *models.NodeJSON, newChildID string) (int, bool) {
 	parent.Props["tabLabels"] = nodeops.InsertStringAt(labels, insertRail, newLabel)
 	if icons := nodeops.GetTabIcons(parent); len(icons) > 0 {
 		parent.Props["tabIcons"] = nodeops.InsertStringAt(icons, insertRail, "")
+	}
+	if badges := nodeops.GetTabBadges(parent); len(badges) > 0 {
+		nodeops.SetTabBadges(parent, nodeops.InsertIntAt(badges, insertRail, 0))
 	}
 	moveChildToIndex(parent, newChildID, childIdx)
 	return insertRail, true
@@ -1200,6 +1204,10 @@ func (c *Canvas) canvasDeleteTab(parentID string, idx int) {
 	if idx < len(labels) {
 		parent.Props["tabLabels"] = append(labels[:idx], labels[idx+1:]...)
 	}
+	if badges := nodeops.GetTabBadges(parent); idx < len(badges) {
+		nodeops.SetTabBadges(parent, nodeops.RemoveIntAt(badges, idx))
+	}
+	nodeops.RetargetTabBadgeBindingsDelete(c.doc, parent.ID, idx)
 	childID := parent.Children[idx].ID
 	if tc := liveTabContainer(c, parentID); tc != nil {
 		tc.RemoveTab(idx)

@@ -27,7 +27,6 @@ import (
 	"github.com/ricochet2200/glimmer/editors/docx"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -175,10 +174,9 @@ func (f *Files) Wire(setStatus func(string)) {
 	tabs.SubscribeTabClose(func(idx int) { f.closeEditorTab(idx) })
 
 	// "Double-click a file..." prompt label — only useful when no editor
-	// tabs are open. Detach from its parent the moment the first file
-	// opens so it doesn't keep occupying space above the tab strip.
+	// tabs are open. Hidden the moment the first file opens so it stops
+	// occupying space above the tab strip.
 	titleW := core.FindByID(f, "files-editors-title")
-	titleParent := core.FindByID(f, "files-editors-slot")
 	// Bind the explorer to the file backend. SetFS wires new / rename /
 	// delete / move through fs and drives refresh off fs.Changes(); listing,
 	// open, and save all go through the same handle. Production defaults to
@@ -266,10 +264,9 @@ func (f *Files) Wire(setStatus func(string)) {
 					tabs.Repaint()
 				}
 			})
-			if titleW != nil && titleParent != nil {
-				titleParent.RemoveChild(titleW)
+			if titleW != nil {
+				titleW.Base().SetVisible(false)
 				titleW = nil
-				titleParent.Repaint()
 			}
 		})
 	})
@@ -314,7 +311,9 @@ func (f *Files) openEditorForPath(path, src string) (core.Widget, *editors.Edito
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".go":
 		flavor := f.goFlavor()
-		ed := editors.NewEditor(id, flavor)
+		p := NewEditorTabPane(id)
+		ed := p.Editor()
+		ed.SetFlavor(flavor)
 		flavor.RegisterValidators(ed)
 		doc := flavor.Parse(src)
 		ed.Doc = doc
@@ -325,11 +324,15 @@ func (f *Files) openEditorForPath(path, src string) (core.Widget, *editors.Edito
 		ed.Selection = editors.Range{Anchor: first, Focus: first}
 		ed.Path = path
 		ed.OnSave = f.persistEditor
-		return f.wrapWithToolbar(id, ed), ed
+		f.bindToolbar(p.Toolbar(), ed)
+		return p, ed
 	case ".md":
 		onLoad, store := f.markdownImageLoader(path)
 		fl := editors.MarkdownFlavor{OnLoadImage: onLoad, StrikeCompletedTasks: true}
-		ed := editors.NewEditorFromSource(id, src, fl)
+		p := NewProseTabPane(id)
+		ed := p.Editor()
+		ed.SetFlavor(fl)
+		ed.Reload(src)
 		ed.Path = path
 		ed.OnSave = f.persistEditor
 		wireImagePaste(ed)
@@ -341,12 +344,18 @@ func (f *Files) openEditorForPath(path, src string) (core.Widget, *editors.Edito
 		// A formatting toolbar (Bold / Italic / headings / lists / image /
 		// table) rides above markdown tabs, same as the old standalone
 		// editor showed. The comment margin rides beside it.
-		return f.wrapWithToolbarAndComments(id, ed), ed
+		p.Toolbar().SetEditor(ed)
+		f.bindComments(p.Comments(), ed)
+		return p, ed
 	case ".rtxt":
-		ed := editors.NewEditorFromSource(id, src, editors.RichTextFlavor{})
+		p := NewEditorTabPane(id)
+		ed := p.Editor()
+		ed.SetFlavor(editors.RichTextFlavor{})
+		ed.Reload(src)
 		ed.Path = path
 		ed.OnSave = f.persistEditor
-		return f.wrapWithToolbar(id, ed), ed
+		f.bindToolbar(p.Toolbar(), ed)
+		return p, ed
 	case ".gdoc":
 		onLoad, store := f.markdownImageLoader(path)
 		fl := editors.NewGlimmerDocFlavor()
@@ -361,7 +370,10 @@ func (f *Files) openEditorForPath(path, src string) (core.Widget, *editors.Edito
 		fl.EmbedRegistry["widget"] = func(id string, attrs map[string]any) editors.EmbedRenderer {
 			return widgetembed.New(id, attrs)
 		}
-		ed := editors.NewEditorFromSource(id, src, fl)
+		p := NewEditorTabPane(id)
+		ed := p.Editor()
+		ed.SetFlavor(fl)
+		ed.Reload(src)
 		ed.Path = path
 		ed.OnSave = f.persistEditor
 		wireImagePaste(ed)
@@ -370,8 +382,20 @@ func (f *Files) openEditorForPath(path, src string) (core.Widget, *editors.Edito
 		}
 		// GlimmerDoc tabs get the formatting toolbar plus an Insert-Widget
 		// affordance (drops a live widget into the document) — the
-		// widget-authoring experience the old EditorPage carried.
-		return wrapGDocWithToolbar(id, ed, fl), ed
+		// widget-authoring experience the old EditorPage carried. Each
+		// tab keeps its own widget counter via the closure, so ids stay
+		// unique per document.
+		seq := 0
+		tb := p.Toolbar()
+		tb.SetEditor(ed)
+		tb.PrefixCommands = []editors.Command{
+			{Label: "Insert Widget", Icon: theme.IconAdd, Apply: func(e *editors.Editor) {
+				seq++
+				insertButtonEmbed(e, fl, seq)
+			}},
+		}
+		tb.Refresh()
+		return p, ed
 	default:
 		ed := editors.NewEditorFromSource(id, src, editors.PlainTextFlavor{})
 		ed.Path = path
@@ -405,7 +429,9 @@ func (f *Files) buildDocxEditorTab(p string, data []byte) (view core.Widget, ed 
 	}
 	fl.StrikeCompletedTasks = true
 	id := "editor-" + p
-	ed = editors.NewEditor(id, fl)
+	pane := NewProseTabPane(id)
+	ed = pane.Editor()
+	ed.SetFlavor(fl)
 	fl.Snapshot = func(info, body string) image.Image { return docxFenceSnapshot(ed, info, body) }
 	ed.Doc = doc
 	ed.Comments = fl.Comments
@@ -416,7 +442,9 @@ func (f *Files) buildDocxEditorTab(p string, data []byte) (view core.Widget, ed 
 	ed.Selection = editors.Range{Anchor: first, Focus: first}
 	ed.Path = p
 	ed.OnSave = f.persistEditor
-	return f.wrapWithToolbarAndComments(id, ed), ed, nil
+	pane.Toolbar().SetEditor(ed)
+	f.bindComments(pane.Comments(), ed)
+	return pane, ed, nil
 }
 
 // buildEditorTab constructs the editor view for a file, recovering from a
@@ -528,16 +556,13 @@ func docxFenceSnapshot(ed *editors.Editor, info, body string) (img image.Image) 
 	return nil
 }
 
-// wrapWithToolbar stacks an EditorToolbar above ed. When the flavor reports
+// bindToolbar binds the pane's toolbar to ed. When the flavor reports
 // SupportsFonts and a font environment is available, a FontPicker is added
 // as the first prefix command so the user can set a per-run typeface.
-func (f *Files) wrapWithToolbar(id string, ed *editors.Editor) core.Widget {
-	pane := core.NewBaseWidget(id + "-pane")
-	pane.SetLayout(layout.NewVerticalLayout(0))
-	pane.SetStretch(1, 1)
-	tb := editors.NewEditorToolbar(ed)
+func (f *Files) bindToolbar(tb *editors.EditorToolbar, ed *editors.Editor) {
+	tb.SetEditor(ed)
 	if ed.Flavor != nil && ed.Flavor.SupportsFonts() && f.fonts != nil {
-		picker := inputs.NewFontPicker(id + "-font-picker")
+		picker := inputs.NewFontPicker(ed.ID() + "-font-picker")
 		picker.SetQuerySource(fontstore.NewSource(f.fonts.Catalog)) // full Google-Fonts search
 		// Previews render at regular weight: the picker shows the
 		// typeface, not its marks.
@@ -593,78 +618,22 @@ func (f *Files) wrapWithToolbar(id string, ed *editors.Editor) core.Widget {
 		}
 		tb.Refresh()
 	}
-	pane.AddChild(tb)
-	pane.AddChild(ed)
-	return pane
-}
-
-// wrapWithToolbarAndComments is wrapWithToolbar plus a comment margin:
-// the editor reads as a paper sheet on a recessed canvas gutter, and a
-// fixed-width CommentPanel rides beside it. Used by prose tabs (markdown,
-// docx) where threads live. The margin stays visible when empty — its
-// composer is the only way to open a thread, so hiding it would strand
-// the feature.
-func (f *Files) wrapWithToolbarAndComments(id string, ed *editors.Editor) core.Widget {
-	tok := theme.Active().Tokens
-	pane := core.NewBaseWidget(id + "-pane")
-	pane.SetLayout(layout.NewVerticalLayout(0))
-	pane.SetStretch(1, 1)
-	tb := editors.NewEditorToolbar(ed)
-	pane.AddChild(tb)
-	row := core.NewBaseWidget(id + "-row")
-	row.SetLayout(layout.NewHorizontalLayout(0))
-	row.SetStretch(1, 1)
-	// Canvas: the recessed ground the sheet rests on. Fixed-size blank
-	// pads open the gutters (top/sides/bottom) so the gray reads around
-	// the white sheet Docs-style. All fills are theme tokens, never raw.
-	canvasBox := inputs.NewContainer(id + "-canvas")
-	canvasBox.Fill = theme.ColorValue{Token: "SurfaceDim"}
-	canvasBox.SetLayout(layout.NewVerticalLayout(0))
-	canvasBox.SetStretch(1, 1)
-	gut := tok.Space(4)
-	topPad := inputs.NewContainer(id + "-pad-top")
-	topPad.SetFixedSize(0, gut)
-	canvasBox.AddChild(topPad)
-	midRow := core.NewBaseWidget(id + "-midrow")
-	midRow.SetLayout(layout.NewHorizontalLayout(0))
-	midRow.SetStretch(1, 1)
-	leftPad := inputs.NewContainer(id + "-pad-left")
-	leftPad.SetFixedSize(gut, 0)
-	midRow.AddChild(leftPad)
-	ed.Fill = theme.ColorValue{Token: "Surface"}
-	ed.SetStretch(1, 1)
-	midRow.AddChild(ed)
-	rightPad := inputs.NewContainer(id + "-pad-right")
-	rightPad.SetFixedSize(gut, 0)
-	midRow.AddChild(rightPad)
-	canvasBox.AddChild(midRow)
-	botPad := inputs.NewContainer(id + "-pad-bottom")
-	botPad.SetFixedSize(0, gut)
-	canvasBox.AddChild(botPad)
-	row.AddChild(canvasBox)
-	row.AddChild(f.mountComments(id+"-comments", ed))
-	pane.AddChild(row)
-	return pane
 }
 
 // commentsWidth is the fixed width of the comment margin.
 const commentsWidth = 320
 
-// mountComments builds the comment margin for ed: a Discussion over the
-// editor's comment store with Selection / Document modes. The source is
-// remembered by widget id so a live collab session can re-sign it.
-func (f *Files) mountComments(id string, ed *editors.Editor) core.Widget {
-	d := inputs.NewDiscussion(id)
-	d.SetFixedSize(commentsWidth, 0)
-	d.SetStretch(0, 1)
+// bindComments wires the pane's comment margin d over ed's comment store:
+// a Discussion with Selection / Document modes. The source is remembered
+// by widget id so a live collab session can re-sign it.
+func (f *Files) bindComments(d *inputs.Discussion, ed *editors.Editor) {
 	src := discussion.NewEditorSource(nil, ed)
 	src.SetAuthor(commentAuthor())
 	src.Bind(d)
 	if f.commentSrcs == nil {
 		f.commentSrcs = map[string]*discussion.EditorSource{}
 	}
-	f.commentSrcs[id] = src
-	return d
+	f.commentSrcs[d.ID()] = src
 }
 
 // commentAuthor signs new threads and replies: the OS user, falling back
@@ -718,28 +687,6 @@ func collabEmbedFactory(fl editors.Flavor) func(string, map[string]any) editors.
 		return f.EmbedFactory
 	}
 	return nil
-}
-
-// wrapGDocWithToolbar is wrapWithToolbar plus an "Insert Widget" toolbar
-// command for GlimmerDoc tabs, bound to this editor + its flavor. Each
-// tab keeps its own widget counter via the closure, so ids stay unique
-// per document.
-func wrapGDocWithToolbar(id string, ed *editors.Editor, fl *editors.GlimmerDocFlavor) core.Widget {
-	pane := core.NewBaseWidget(id + "-pane")
-	pane.SetLayout(layout.NewVerticalLayout(0))
-	pane.SetStretch(1, 1)
-	tb := editors.NewEditorToolbar(ed)
-	seq := 0
-	tb.PrefixCommands = []editors.Command{
-		{Label: "Insert Widget", Icon: theme.IconAdd, Apply: func(e *editors.Editor) {
-			seq++
-			insertButtonEmbed(e, fl, seq)
-		}},
-	}
-	tb.Refresh()
-	pane.AddChild(tb)
-	pane.AddChild(ed)
-	return pane
 }
 
 // insertButtonEmbed seeds attrs for a fresh Button widget, inserts the

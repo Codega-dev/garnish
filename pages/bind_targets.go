@@ -123,6 +123,12 @@ const (
 	// picker — and its Filter speaks audience (who the notices are for) on
 	// top of ordinary conditions.
 	TargetNotifications
+	// TargetTimeline is an event feed: one event per row. Bind maps the
+	// event's fields — actor, action, target, title, body, time — plus a
+	// mark value list routing each event's icon and tone by its mark value.
+	// A feed reads an Omni table only; an event is not a row a person acts
+	// on, so there is no Actions step.
+	TargetTimeline
 )
 
 // bindStepTable is the whole matrix: one entry per target, steps in rail
@@ -199,6 +205,11 @@ var bindStepTable = map[BindTarget][]BindStep{
 		{Name: StepBind, Subtitle: "Notice fields"},
 		{Name: StepActions, Subtitle: "Notice actions"},
 	},
+	TargetTimeline: {
+		{Name: StepSource, Subtitle: "Omni table"},
+		{Name: StepFilter, Subtitle: "Conditions"},
+		{Name: StepBind, Subtitle: "Event fields"},
+	},
 }
 
 // bindTargetFor resolves which binding flow a widget wants: the declaration
@@ -239,6 +250,9 @@ func bindTargetFor(e *catalog.Entry, nodeType string) BindTarget {
 		}
 		if e.RegistryKey() == "*inputs.Toolbar" {
 			return TargetToolbar
+		}
+		if e.RegistryKey() == "*inputs.Timeline" {
+			return TargetTimeline
 		}
 	}
 	switch bindKindFor(e, nodeType) {
@@ -291,6 +305,7 @@ func AllBindTargets() []BindTarget {
 		TargetButtonGroup,
 		TargetToolbar,
 		TargetNotifications,
+		TargetTimeline,
 	}
 }
 
@@ -319,6 +334,10 @@ func SourceModesFor(target BindTarget) SourceModes {
 	case TargetCondition:
 		// A field list needs typed columns — tables only; Standalone
 		// unbinds, leaving the list to code.
+		return SourceModes{Table: true, Standalone: true}
+	case TargetTimeline:
+		// An event feed projects a query's rows — tables only; Standalone
+		// unbinds, leaving the feed to code.
 		return SourceModes{Table: true, Standalone: true}
 	case TargetStepper:
 		// A record scope binds a ticket table (record-only) or syncs steps
@@ -354,6 +373,7 @@ var bindTargetDocs = map[BindTarget]bindTargetDoc{
 	TargetButtonGroup:   {kind: "Button rail", examples: "ButtonGroup (each row labels one button)"},
 	TargetToolbar:       {kind: "Toolbar bar", examples: "Toolbar (sections managed, edited inline, wired per section)"},
 	TargetNotifications: {kind: "Notification feed", examples: "NotificationList"},
+	TargetTimeline:      {kind: "Event feed", examples: "Timeline (one event per row)"},
 }
 
 // BindMatrixMarkdown renders the knowledge-base target matrix from

@@ -1,8 +1,9 @@
 // Package chatclient is the typed garnish client for the mci chat session
-// handlers (Plan 5) plus mci.chat.route (Plan 7): Open, Send, Stop,
-// Approve, Configure, Compact, Models, List, Route. It runs over the
-// shared gql plugin transport — the same origin and bearer as the GraphQL
-// client — so nothing hand-rolls plugin HTTP.
+// handlers (Plan 5) plus mci.chat.route (Plan 7), mci.ask.form and
+// mci.chat.note (Plan 1001.7): Open, Send, Stop, Approve, Configure,
+// Compact, Models, List, Route, AskForm, Note. It runs over the shared gql
+// plugin transport — the same origin and bearer as the GraphQL client — so
+// nothing hand-rolls plugin HTTP.
 //
 // Sessions are the typed `chats` kind rows (Task/Dev/Chat moved off ticket
 // templates): List reads chats, Open files a chat, and every other call
@@ -218,4 +219,61 @@ func (c *Client) Route(ctx context.Context, text, ticketID string) (RouteDecisio
 		return RouteDecision{}, err
 	}
 	return out, nil
+}
+
+// FormAnswer is one structured question's answer: the form object the
+// question engine produced, the model that answered it, and the ladder it
+// took (rung, attempts, whether it escalated).
+type FormAnswer struct {
+	Form      json.RawMessage `json:"form"`
+	Model     string          `json:"model"`
+	Rung      int             `json:"rung"`
+	Attempts  int             `json:"attempts"`
+	Escalated bool            `json:"escalated"`
+}
+
+// AskForm puts one structured question to mci's question engine under tool,
+// with system and prompt text and a JSON schema the answer must fit. The
+// engine picks the model through its lanes (a level-2 question, escalating) —
+// the caller never names one. A refusal comes back as the plugin's coded
+// error verbatim (bad_request, no_answer, …).
+func (c *Client) AskForm(ctx context.Context, tool, system, prompt string, schema map[string]any) (FormAnswer, error) {
+	raw, err := c.call.PluginCall(ctx, "mci.ask.form", map[string]any{
+		"tool": tool, "system": system, "prompt": prompt, "schema": schema,
+	})
+	if err != nil {
+		return FormAnswer{}, err
+	}
+	var out FormAnswer
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return FormAnswer{}, err
+	}
+	return out, nil
+}
+
+// NoteRow is one line of history: a role ("user", "assistant" or "system")
+// and its text.
+type NoteRow struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+// Note appends 1 to 8 history rows to a session without running a turn — the
+// record of what a voice command said and what was done. A session that no
+// longer exists is refused with no_such_session; the caller opens a new one
+// and repeats.
+func (c *Client) Note(ctx context.Context, ticketID string, rows []NoteRow) (int, error) {
+	raw, err := c.call.PluginCall(ctx, "mci.chat.note", map[string]any{
+		"ticketId": ticketID, "rows": rows,
+	})
+	if err != nil {
+		return 0, err
+	}
+	var out struct {
+		Turn int `json:"turn"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return 0, err
+	}
+	return out.Turn, nil
 }

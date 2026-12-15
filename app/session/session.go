@@ -47,6 +47,10 @@ type ProjectState struct {
 	// Document is the absolute path of the active document, empty when
 	// none was open.
 	Document string `json:"document"`
+	// VoiceChat is the mci chat session ticket id that holds this project's
+	// voice-command history, empty until the first voice command opens one.
+	// Absent in older files, which restore as "no session yet".
+	VoiceChat string `json:"voiceChat,omitempty"`
 }
 
 // projectKey maps a project root to its Projects entry. The no-project
@@ -116,8 +120,10 @@ func Save(s State) error {
 }
 
 // SaveProject records tab/document under project, mirroring the
-// top-level fields so older builds still read the active project. Like
-// Save it is a no-op when persistence is off and fire-and-forget on
+// top-level fields so older builds still read the active project. The
+// project's voice chat session id is preserved: it is not a place-marker and
+// a tab change must not orphan the session that holds the command history.
+// Like Save it is a no-op when persistence is off and fire-and-forget on
 // every change.
 func SaveProject(project string, tab int, doc string) error {
 	if !enabled {
@@ -127,8 +133,31 @@ func SaveProject(project string, tab int, doc string) error {
 	if s.Projects == nil {
 		s.Projects = map[string]ProjectState{}
 	}
-	s.Projects[projectKey(project)] = ProjectState{Tab: tab, Document: doc}
+	key := projectKey(project)
+	prev := s.Projects[key]
+	s.Projects[key] = ProjectState{Tab: tab, Document: doc, VoiceChat: prev.VoiceChat}
 	s.Tab, s.Document, s.Project = tab, doc, project
+	return Save(s)
+}
+
+// SetVoiceChat records the mci chat session ticket id that holds project's
+// voice-command history under project, leaving its tab and document alone.
+// Like SaveProject it is a no-op when persistence is off — the caller keeps
+// its own in-memory copy for that case.
+func SetVoiceChat(project string, ticketID string) error {
+	if !enabled {
+		return nil
+	}
+	s := Load()
+	if s.Projects == nil {
+		s.Projects = map[string]ProjectState{}
+	}
+	// ForProject resolves the legacy top-level fallback, so recording the
+	// session on a file written before per-project state existed keeps that
+	// project's tab and document instead of shadowing them with zeroes.
+	ps := s.ForProject(project)
+	ps.VoiceChat = ticketID
+	s.Projects[projectKey(project)] = ps
 	return Save(s)
 }
 

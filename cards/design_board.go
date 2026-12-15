@@ -24,6 +24,17 @@ type DesignClient interface {
 	SaveBrief(ctx context.Context, ticketID, text string) error
 }
 
+// The four note cards under the brief editor, in display order.
+const (
+	noteChange = iota
+	noteQuestions
+	noteDecisions
+	noteGaps
+	noteCardCount
+)
+
+var noteCardIDs = [noteCardCount]string{"db-change-card", "db-questions", "db-decisions", "db-gaps"}
+
 // DesignBoardView is the design view of a widget or card design: a Designs
 // ticket (kind widget | card) whose mci.design.bundle lists boards. It
 // shows one tab per board with the open tab's board as an inputs.Image
@@ -37,9 +48,10 @@ type DesignClient interface {
 //
 // The static skeleton (titles, the tab strip host, stamped hosts, the
 // annotator subtree and the shared revise/approve bar) lives in
-// design_board_view.glimmer.go Build; the board tabs and the
-// description/notes cards fill through the sources bound here. Behaviour
-// wires by id after Build.
+// design_board_view.glimmer.go Build; the board tabs fill through the
+// source bound here, and the four notes cards are declared in Build,
+// hidden until the bundle has lines for them, each card's lines fed
+// through its declared Data binding. Behaviour wires by id after Build.
 //
 // **invariant:** SetBundle with an empty ticket id clears — the host clears
 // the hidden view whenever it shows another, so no view keeps a stale
@@ -98,18 +110,21 @@ type DesignBoardView struct {
 	// no pump. A board with no image still gets its tab; its reason
 	// shows in the board area when it is open.
 	tabSrc *boardTabSource
-	// notesSrc is the synchronous in-memory source behind the stamped
-	// notes host: every render reseeds it wholesale with the non-empty
-	// sections and publishes Reload, so the binding stamps one read-only
-	// card per section during layout.
-	notesSrc *boardSectionSource
+	// Each note card's lines live in a data.Strings; noteRows is the
+	// source the card's stamped lines host reads. Every render replaces
+	// the lines and shows the card only when it has some.
+	noteLines [noteCardCount]*data.Strings
+	noteRows  [noteCardCount]*data.StringsRows
+	noteCards [noteCardCount]*inputs.Card
 }
 
 // NewDesignBoardView constructs the empty view.
 //
 // The static skeleton lives in design_board_view.glimmer.go Build; this
 // wires the declared controls and binds the stamped hosts to their
-// sources. Data is pushed (SetBundle), never bound.
+// sources. The four notes cards are declared in Build (hidden until the
+// bundle has lines for them); their lines fill through the Data
+// bindings declared there. Data is pushed (SetBundle), never bound.
 func NewDesignBoardView() *DesignBoardView {
 	v := &DesignBoardView{BaseWidget: core.NewBaseWidget("design-board")}
 	v.Build()
@@ -142,6 +157,9 @@ func (v *DesignBoardView) wire() {
 	v.reason.Wrap = true
 	v.reason.Base().SetVisible(false)
 	v.notes, _ = core.FindByID(v, "db-notes").(*inputs.Container)
+	for i, id := range noteCardIDs {
+		v.noteCards[i], _ = core.FindByID(v, id).(*inputs.Card)
+	}
 	v.briefBox, _ = core.FindByID(v, "db-brief").(*inputs.Container)
 	v.briefEd, _ = core.FindByID(v, "db-brief-editor").(*editors.Editor)
 	v.briefSave, _ = core.FindByID(v, "db-brief-save").(*inputs.Button)
@@ -191,9 +209,6 @@ func (v *DesignBoardView) wire() {
 	v.approveBtn.SubscribeClicked(func() { v.Approve() })
 	v.openBtn, _ = core.FindByID(v, "db-open-canvas").(*inputs.Button)
 	v.openBtn.SubscribeClicked(func() { v.OpenCanvas() })
-
-	v.notesSrc = &boardSectionSource{}
-	v.notes.SetSource(v.notesSrc, v.boardSectionTemplate(v.notesSrc))
 
 	v.OnUpdate = v.update
 }
@@ -259,87 +274,34 @@ func (s *boardTabSource) Reseed(brief bool, boards []designs.Board) {
 	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeReload})
 }
 
-// boardSection is one stamped read-only card: its card id, title and lines.
-type boardSection struct {
-	key   string
-	card  string
-	title string
-	lines []string
+// noteSource returns the row source for note card i, creating its
+// lines and rows lazily: Build (and so bindData) runs before wire.
+func (v *DesignBoardView) noteSource(i int) data.PagedSource[data.Row] {
+	if v.noteLines[i] == nil {
+		v.noteLines[i] = data.NewStrings()
+		v.noteRows[i] = data.NewStringsRows(v.noteLines[i])
+	}
+	return v.noteRows[i]
 }
 
-// boardSectionSource is the synchronous in-memory source behind a stamped
-// read-only card host: every render reseeds it wholesale with the
-// non-empty sections and publishes Reload, so the binding stamps one card
-// per section during layout with no pump.
-type boardSectionSource struct {
-	items   []boardSection
-	byKey   map[string]*boardSection
-	pending []string
-	changes core.Publisher[data.Change[data.Row]]
+// ChangeLinesSource serves the lines of the change-request note card.
+func (v *DesignBoardView) ChangeLinesSource() data.PagedSource[data.Row] {
+	return v.noteSource(noteChange)
 }
 
-// Changes is the broadcast point the binding subscribes to.
-func (s *boardSectionSource) Changes() *core.Publisher[data.Change[data.Row]] {
-	return &s.changes
+// QuestionLinesSource serves the lines of the questions note card.
+func (v *DesignBoardView) QuestionLinesSource() data.PagedSource[data.Row] {
+	return v.noteSource(noteQuestions)
 }
 
-// Page windows the section list and invokes done synchronously, so a
-// bound host populates during layout. Total is the full section count.
-func (s *boardSectionSource) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
-	if done == nil {
-		return
-	}
-	total := len(s.items)
-	if offset < 0 {
-		offset = 0
-	}
-	if offset > total {
-		offset = total
-	}
-	end := total
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-	rows := make([]data.Row, 0, end-offset)
-	for _, it := range s.items[offset:end] {
-		rows = append(rows, data.Row{Key: data.Key(it.key), Label: it.title})
-	}
-	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
+// DecisionLinesSource serves the lines of the decisions note card.
+func (v *DesignBoardView) DecisionLinesSource() data.PagedSource[data.Row] {
+	return v.noteSource(noteDecisions)
 }
 
-// Reseed replaces the sections and reloads the binding. Keys are queued in
-// page order so template instances take their section's key at
-// construction (widget ids are fixed at construction, while the bound row
-// only arrives in update).
-func (s *boardSectionSource) Reseed(sections []boardSection) {
-	s.items = s.items[:0]
-	s.byKey = make(map[string]*boardSection, len(sections))
-	s.pending = s.pending[:0]
-	for i := range sections {
-		s.items = append(s.items, sections[i])
-		s.byKey[s.items[i].key] = &s.items[i]
-		s.pending = append(s.pending, s.items[i].key)
-	}
-	s.changes.Publish(data.Change[data.Row]{Kind: data.ChangeReload})
-}
-
-// popName takes the next row key in page order for a template instance
-// being stamped; the fallback only serves a binding anomaly.
-func (s *boardSectionSource) popName(fallback string) string {
-	if s == nil || len(s.pending) == 0 {
-		return fallback
-	}
-	key := s.pending[0]
-	s.pending = s.pending[1:]
-	return key
-}
-
-// lookup resolves the section a template instance was named for.
-func (s *boardSectionSource) lookup(key string) *boardSection {
-	if s == nil || s.byKey == nil {
-		return nil
-	}
-	return s.byKey[key]
+// GapLinesSource serves the lines of the gaps note card.
+func (v *DesignBoardView) GapLinesSource() data.PagedSource[data.Row] {
+	return v.noteSource(noteGaps)
 }
 
 // SetClient installs the mci.design.* backend: the live client in the
@@ -832,9 +794,9 @@ func (v *DesignBoardView) clearLocked() {
 		v.reason.SetText("")
 		v.reason.Base().SetVisible(false)
 	}
-	if v.notesSrc != nil {
-		v.notesSrc.Reseed(nil)
-	}
+	// The bundle is already empty: rendering the notes clears every
+	// card's lines and hides the cards and db-notes.
+	v.renderNotesLocked()
 	v.sayLocked("")
 	v.applyBusyLocked()
 	v.Repaint()
@@ -917,27 +879,29 @@ func (v *DesignBoardView) BriefChangedShown() bool {
 }
 
 func (v *DesignBoardView) renderNotesLocked() {
-	if v.notesSrc == nil {
-		return
-	}
-	// The notes host is stamped: the reseed publishes Reload and the
-	// binding stamps one read-only card per non-empty section, so this
-	// owns no composition. The description is not a card: the brief
-	// editor shows it.
-	var secs []boardSection
+	// The four notes cards are declared in Build, hidden until they
+	// have lines; this only replaces each card's lines. The description
+	// is not a card: the brief editor shows it.
+	var lines [noteCardCount][]string
 	if cr := strings.TrimSpace(v.bundle.ChangeRequest); cr != "" {
-		secs = append(secs, boardSection{key: "db-change-card", card: "db-change-card", title: "Change request", lines: []string{cr}})
+		lines[noteChange] = []string{cr}
 	}
-	if len(v.bundle.Questions) > 0 {
-		secs = append(secs, boardSection{key: "db-questions", card: "db-questions", title: "Questions", lines: v.bundle.Questions})
+	lines[noteQuestions] = v.bundle.Questions
+	lines[noteDecisions] = v.bundle.Decisions
+	lines[noteGaps] = v.bundle.Gaps
+	anyShown := false
+	for i := range lines {
+		v.noteSource(i)
+		v.noteLines[i].SetAll(lines[i])
+		show := len(lines[i]) > 0
+		anyShown = anyShown || show
+		if v.noteCards[i] != nil {
+			v.noteCards[i].Base().SetVisible(show)
+		}
 	}
-	if len(v.bundle.Decisions) > 0 {
-		secs = append(secs, boardSection{key: "db-decisions", card: "db-decisions", title: "Decisions", lines: v.bundle.Decisions})
+	if v.notes != nil {
+		v.notes.Base().SetVisible(anyShown)
 	}
-	if len(v.bundle.Gaps) > 0 {
-		secs = append(secs, boardSection{key: "db-gaps", card: "db-gaps", title: "Gaps", lines: v.bundle.Gaps})
-	}
-	v.notesSrc.Reseed(secs)
 }
 
 func (v *DesignBoardView) renderTabsLocked() {

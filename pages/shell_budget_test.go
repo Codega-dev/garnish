@@ -22,14 +22,15 @@ import (
 // TestShell_IsFreedWhenItsTestEnds) measured 37 builds for 17 rail pages on
 // the TestMain stderr line `pages: 37 full shell builds under -short (rail
 // pages: 17)`; 37/17 is 2.18 builds per rail page, and ceil(2.18*1.15) = 3 is
-// shellsPerRailPage. A full -short run measured 79 builds for the same 17
-// rail pages on the same stderr line; ceil((79-3*17)*1.15) = ceil(32.2) = 33
-// is shellsFixed. 3*17 + 33 = 84 budgets the measured 79 with about 15%
+// shellsPerRailPage. A full -short run measured 90 builds for the same 17
+// rail pages on the same stderr line (79 before the voice control's tests,
+// which build a shell each); ceil((90-3*17)*1.15) = ceil(44.85) = 45 is
+// shellsFixed. 3*17 + 45 = 96 budgets the measured 90 with about 15%
 // headroom on each constant. The fixed part is the shared booted shell plus
 // the shells the other tests build, one or a few each.
 const (
 	shellsPerRailPage = 3
-	shellsFixed       = 33
+	shellsFixed       = 45
 )
 
 // shellBudgetVerdict reports why builds full-shell builds break the -short

@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"example.com/garnish/app/chattickets"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 // stripSet is a plan with two steps (one done) beside a done task: four
@@ -29,18 +29,6 @@ func stripRows(t *testing.T, s *ChatTickets) []*inputs.TreeNode {
 		t.Fatal("strip tree has no root")
 	}
 	return root.Children
-}
-
-// rowLink is the title link cell of a row.
-func rowLink(t *testing.T, n *inputs.TreeNode) *inputs.Link {
-	t.Helper()
-	for _, c := range n.Cells {
-		if l, ok := c.(*inputs.Link); ok {
-			return l
-		}
-	}
-	t.Fatalf("row %q has no title link", n.Label)
-	return nil
 }
 
 func TestChatTickets_HiddenWhileEmpty(t *testing.T) {
@@ -96,20 +84,57 @@ func TestChatTickets_OnlyTitleLinkOpens(t *testing.T) {
 	s.SubscribeOpenRequested(func(tk chattickets.Ticket) { opened = append(opened, tk.ID+"/"+tk.Kind) })
 
 	rows := stripRows(t, s)
-	// Every other cell of a row is inert: clicking it publishes nothing.
-	for _, c := range rows[1].Cells {
-		if _, ok := c.(*inputs.Link); ok {
-			continue
-		}
-		if b, ok := c.(interface{ Base() *core.BaseWidget }); ok && b.Base().OnClick != nil {
-			b.Base().OnClick(&core.MouseEvent{})
-		}
+	// Every column other than the title link (column 1) is inert: its
+	// RowAction publishes nothing.
+	for _, col := range []int{0, 2, 3} {
+		s.list.FireRowAction(col, rows[1])
 	}
 	if len(opened) != 0 {
 		t.Fatalf("a non-link cell opened %v", opened)
 	}
-	rowLink(t, rows[1].Children[0]).OnClick(&core.MouseEvent{})
+	s.list.FireRowAction(1, rows[1].Children[0])
 	if len(opened) != 1 || opened[0] != "s1/tasks" {
 		t.Fatalf("opened = %v, want the nested step's ticket", opened)
+	}
+}
+
+func TestChatTickets_RowsFollowTheSet(t *testing.T) {
+	withTheme(t)
+	s := NewChatTickets("ct-follow")
+	var templateErrs []string
+	s.list.SubscribeTemplateError(func(msg string) { templateErrs = append(templateErrs, msg) })
+	s.SetTickets(stripSet())
+	// Lay the strip out expanded at 400x200 so the title cells build; no
+	// template error proves the Link template's Text mapping resolves.
+	s.Section().SetExpanded(true)
+	s.Layout(render.Rect{W: 400, H: 200})
+	if len(templateErrs) != 0 {
+		t.Fatalf("template errors = %v, want none", templateErrs)
+	}
+
+	rows := stripRows(t, s)
+	if len(rows) != 2 || rows[0].Label != "board-tabs" || rows[1].Label != "chat composer" {
+		t.Fatalf("rows = %+v, want board-tabs and chat composer at top level", rows)
+	}
+	if got := s.list.CellRawValue(rows[0], 0); got != "done" {
+		t.Errorf("CellRawValue(rows[0], 0) = %v, want %q", got, "done")
+	}
+	if got := s.list.CellRawValue(rows[1], 2); got != "Plan 401" {
+		t.Errorf("CellRawValue(rows[1], 2) = %v, want %q", got, "Plan 401")
+	}
+
+	s.SetTickets(chattickets.Set{Roots: []chattickets.Ticket{
+		{ID: "task", Kind: "tasks", Title: "board-tabs", State: "done", Category: chattickets.CategoryDone},
+	}})
+	if rows := stripRows(t, s); len(rows) != 1 || rows[0].Label != "board-tabs" {
+		t.Fatalf("rows after a task-only set = %+v, want just the task", rows)
+	}
+
+	s.SetTickets(chattickets.Set{})
+	if rows := stripRows(t, s); len(rows) != 0 {
+		t.Fatalf("rows after an empty set = %+v, want none", rows)
+	}
+	if s.IsVisible() {
+		t.Fatal("strip emptied is still visible, want hidden")
 	}
 }

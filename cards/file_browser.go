@@ -184,7 +184,7 @@ func (fb *FileBrowser) bindFS(fsys files.FS, root string) {
 
 func (fb *FileBrowser) wire() {
 	if fb.explorer != nil {
-		fb.explorer.SubscribeOpenFile(fb.openFile)
+		fb.explorer.SubscribeOpenFile(func(e files.FileEntry) { fb.openFile(e, "") })
 	}
 	if fb.tabs != nil {
 		fb.tabs.Closable = true
@@ -198,13 +198,22 @@ func (fb *FileBrowser) wire() {
 }
 
 // openFile opens (or re-focuses) the editor tab for an activated file_explorer_alert. The
-// read is async; the tab materialises when the FS delivers the bytes.
-func (fb *FileBrowser) openFile(e files.FileEntry) {
+// read is async; the tab materialises when the FS delivers the bytes. anchor,
+// when non-empty, is a heading fragment the opened or focused tab scrolls to
+// once its content is laid out; one that names no heading is a no-op.
+func (fb *FileBrowser) openFile(e files.FileEntry, anchor string) {
 	if e.IsDir || fb.fs == nil || fb.tabs == nil {
 		return
 	}
 	if i := indexOfString(fb.tabPaths, e.Path); i >= 0 {
 		fb.tabs.Select(i)
+		if anchor != "" {
+			// The tab's content is already in: scroll it to the heading
+			// now (or remember the request until its next layout).
+			if ed, ok := fb.tabs.Stack().PageAt(i).(*editors.Editor); ok {
+				ed.ScrollToAnchor(anchor)
+			}
+		}
 		return
 	}
 	fb.fs.ReadFile(e.Path, "", func(data []byte, err error) {
@@ -237,6 +246,11 @@ func (fb *FileBrowser) openFile(e files.FileEntry) {
 		fb.tabs.AddTab(e.Name, ed)
 		fb.tabPaths = append(fb.tabPaths, e.Path)
 		fb.tabs.Select(len(fb.tabPaths) - 1)
+		if anchor != "" {
+			// The tab has no layout yet: the scroll is remembered and
+			// applied by the first Layout.
+			ed.ScrollToAnchor(anchor)
+		}
 	})
 }
 
@@ -283,7 +297,13 @@ func (fb *FileBrowser) openDocxFile(e files.FileEntry, data []byte) {
 // within whatever backend the doc came from (local, omni, git), with no path
 // scheme baked into the markdown. Internal links carrying a custom scheme
 // (e.g. omni://) are left for a dedicated cross-backend resolver and ignored
-// here. Anchors never reach this — the editor scrolls to those itself.
+// here. An app URL ("#/tickets/…", core.LinkApp) is opened by the editor
+// itself through the installed router, so it is neither a file nor a
+// browser link here. A bare in-document anchor ("#heading") never reaches
+// this — the editor scrolls to those itself. An internal href carrying a
+// fragment ("sibling.md#heading") does: the target tab opens or focuses as
+// usual and then shows the heading — for markdown files; any other flavor
+// ignores the fragment.
 func (fb *FileBrowser) followLink(fromPath string, t core.LinkTarget) {
 	switch t.Kind {
 	case core.LinkExternal:
@@ -293,7 +313,13 @@ func (fb *FileBrowser) followLink(fromPath string, t core.LinkTarget) {
 		if target == "" {
 			return
 		}
-		fb.openFile(files.FileEntry{Path: target, Name: path.Base(target)})
+		anchor := ""
+		if _, isMarkdown := flavorFor(target).(editors.MarkdownFlavor); isMarkdown {
+			anchor = linkFragment(t.Href)
+		}
+		fb.openFile(files.FileEntry{Path: target, Name: path.Base(target)}, anchor)
+	case core.LinkApp:
+		// The editor already handed it to nav.Open.
 	}
 }
 
@@ -315,6 +341,17 @@ func resolveDocPath(fromPath, href string) string {
 		return path.Clean(href)
 	}
 	return path.Clean(path.Join(path.Dir(fromPath), href))
+}
+
+// linkFragment returns the fragment of a link href — the part after the first
+// "#" — or "" when the href carries none. It is handed to the editor's
+// ScrollToAnchor as-is; the heading slug rule is glimmer's, never recomputed
+// here.
+func linkFragment(href string) string {
+	if i := strings.IndexByte(href, '#'); i >= 0 {
+		return strings.TrimSpace(href[i+1:])
+	}
+	return ""
 }
 
 // proseMeasureWidth is the max line-wrap width (in px) applied to prose

@@ -50,6 +50,26 @@ func groupCandidates(cands []targetCandidate, rootType string) []pickerGroup {
 // already named by its heading, so a row reads "bindData()" under
 // "This page (Bugs)" rather than repeating itself.
 func newHandlerPicker(id string, cands []targetCandidate, rootType string, onPick func(targetCandidate)) *inputs.ComboBox {
+	cb := inputs.NewComboBox(id, nil)
+	cb.SetComboVariant(inputs.ComboAutocomplete) // the trigger IS the filter box
+	flat := configureHandlerPicker(cb, cands, rootType)
+	cb.SetPlaceholder("Add handler…")
+	cb.Trigger().SetVariant(theme.TextInputBare)
+	cb.Trigger().SetSize(theme.TextInputSizeSmall)
+	cb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
+		if ev.Index < 0 || ev.Index >= len(flat) {
+			return
+		}
+		onPick(flat[ev.Index])
+	})
+	return cb
+}
+
+// configureHandlerPicker loads cands into cb in grouped order: the options
+// are the candidates' labels, GroupBy supplies each group's heading and
+// OptionDetail each row's doc line; nothing is selected. It returns the
+// candidates in option order, which a pick index maps back through.
+func configureHandlerPicker(cb *inputs.ComboBox, cands []targetCandidate, rootType string) []targetCandidate {
 	groups := groupCandidates(cands, rootType)
 	var flat []targetCandidate
 	var labels, headings []string
@@ -60,13 +80,8 @@ func newHandlerPicker(id string, cands []targetCandidate, rootType string, onPic
 			headings = append(headings, g.title)
 		}
 	}
-
-	cb := inputs.NewComboBox(id, labels)
-	cb.SetComboVariant(inputs.ComboAutocomplete) // the trigger IS the filter box
+	cb.SetOptions(labels)
 	cb.Selected = -1
-	cb.SetPlaceholder("Add handler…")
-	cb.Trigger().SetVariant(theme.TextInputBare)
-	cb.Trigger().SetSize(theme.TextInputSizeSmall)
 	cb.GroupBy = func(idx int, _ string) string {
 		if idx < 0 || idx >= len(headings) {
 			return ""
@@ -79,13 +94,7 @@ func newHandlerPicker(id string, cands []targetCandidate, rootType string, onPic
 		}
 		return flat[idx].method.Doc
 	}
-	cb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-		if ev.Index < 0 || ev.Index >= len(flat) {
-			return
-		}
-		onPick(flat[ev.Index])
-	})
-	return cb
+	return flat
 }
 
 // pickerOptionLabel is the row text for one candidate: its callable with

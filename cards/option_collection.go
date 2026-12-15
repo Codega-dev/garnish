@@ -326,9 +326,33 @@ func (h *childHostCollection) Move(from, to int) {
 type tabHostCollection struct {
 	node *models.NodeJSON
 	mint ChildNodeFactory
+	// onRailEdit, when set, fires after an insert/delete/move splices the
+	// rail arrays: op is "insert"/"delete"/"move", from/to are rail
+	// indices (to unused except for move). The host uses it to retarget
+	// rail-indexed state it owns outside the node — badge bindings.
+	onRailEdit func(nodeID, op string, from, to int)
 }
 
 func (h *tabHostCollection) SetMint(m ChildNodeFactory) { h.mint = m }
+
+// SetTabRailEditHook registers the rail-edit observer (see onRailEdit).
+func (h *tabHostCollection) SetTabRailEditHook(fn func(nodeID, op string, from, to int)) {
+	h.onRailEdit = fn
+}
+
+// TabRailEditable is implemented by adapters whose edits move rail slots
+// other state indexes by (the tab host's badge bindings). The inspector
+// injects the hook after construction, like Mintable, so record-binding
+// retargeting stays in the pages layer that owns the document.
+type TabRailEditable interface {
+	SetTabRailEditHook(fn func(nodeID, op string, from, to int))
+}
+
+func (h *tabHostCollection) fireRailEdit(op string, from, to int) {
+	if h.onRailEdit != nil {
+		h.onRailEdit(h.node.ID, op, from, to)
+	}
+}
 
 // railLen returns the rail length the adapter operates over: long enough to
 // cover every kinds entry, every child (plus the spacer slots that own no
@@ -430,11 +454,14 @@ func (h *tabHostCollection) Add(label string) int {
 	kinds := nodeops.GetTabKinds(h.node)
 	if !nodeops.HasNonTabKind(kinds) {
 		// Plain rail: append, keeping the compact shape (no kinds prop for
-		// a rail that never carried a spacer or action).
+		// a rail that never carried a spacer or action). The new tab's
+		// badge is implicitly 0 (absent past the trimmed slice).
 		labels := nodeops.GetTabLabels(h.node)
 		h.node.Children = append(h.node.Children, child)
 		ensureProps(h.node)["tabLabels"] = append(labels, label)
-		return len(h.node.Children) - 1
+		rail := len(h.node.Children) - 1
+		h.fireRailEdit("insert", rail, 0)
+		return rail
 	}
 	// A new destination joins the destination block ahead of any trailing
 	// spacer / action run — the same rehoming canvasAddTab does — so the
@@ -456,6 +483,9 @@ func (h *tabHostCollection) Add(label string) int {
 	if icons := nodeops.GetTabIcons(h.node); len(icons) > 0 {
 		h.node.Props["tabIcons"] = nodeops.InsertStringAt(padStrings(icons, rl), rail, "")
 	}
+	if badges := nodeops.GetTabBadges(h.node); len(badges) > 0 {
+		nodeops.SetTabBadges(h.node, nodeops.InsertIntAt(padInts(badges, rl), rail, 0))
+	}
 	if actions := nodeops.GetTabActions(h.node); len(actions) > 0 {
 		h.node.Props["tabActions"] = nodeops.InsertStringAt(padStrings(actions, rl), rail, "")
 	}
@@ -464,6 +494,7 @@ func (h *tabHostCollection) Add(label string) int {
 		cp = len(h.node.Children)
 	}
 	h.node.Children = append(h.node.Children[:cp], append([]models.NodeJSON{child}, h.node.Children[cp:]...)...)
+	h.fireRailEdit("insert", rail, 0)
 	return childPosAt(nodeops.GetTabKinds(h.node), rail)
 }
 
@@ -478,6 +509,7 @@ func (h *tabHostCollection) Remove(i int) {
 		h.node.Children = append(h.node.Children[:cp], h.node.Children[cp+1:]...)
 	}
 	if h.node.Props == nil {
+		h.fireRailEdit("delete", r, 0)
 		return // nothing labelled to splice
 	}
 	if labels := nodeops.GetTabLabels(h.node); r < len(labels) {
@@ -486,9 +518,13 @@ func (h *tabHostCollection) Remove(i int) {
 	if icons := nodeops.GetTabIcons(h.node); r < len(icons) {
 		h.node.Props["tabIcons"] = append(icons[:r], icons[r+1:]...)
 	}
+	if badges := nodeops.GetTabBadges(h.node); r < len(badges) {
+		nodeops.SetTabBadges(h.node, nodeops.RemoveIntAt(badges, r))
+	}
 	if actions := nodeops.GetTabActions(h.node); r < len(actions) {
 		h.node.Props["tabActions"] = append(actions[:r], actions[r+1:]...)
 	}
+	h.fireRailEdit("delete", r, 0)
 	if r < len(kinds) {
 		kinds = append(kinds[:r], kinds[r+1:]...)
 		h.node.Props["tabKinds"] = trimTabKinds(kinds)
@@ -525,6 +561,10 @@ func (h *tabHostCollection) Move(from, to int) {
 	if icons := nodeops.GetTabIcons(h.node); len(icons) > 0 {
 		h.node.Props["tabIcons"] = moveStr(padStrings(icons, rl), rf, rt)
 	}
+	if badges := nodeops.GetTabBadges(h.node); len(badges) > 0 {
+		nodeops.SetTabBadges(h.node, moveInts(padInts(badges, rl), rf, rt))
+	}
+	h.fireRailEdit("move", rf, rt)
 	if actions := nodeops.GetTabActions(h.node); len(actions) > 0 {
 		h.node.Props["tabActions"] = moveStr(padStrings(actions, rl), rf, rt)
 	}
@@ -730,6 +770,16 @@ func padKinds(kinds []string, railLen int) []string {
 	out := append([]string(nil), kinds...)
 	for len(out) < railLen {
 		out = append(out, nodeops.TabKindTab)
+	}
+	return out
+}
+
+// padInts extends a rail-indexed int slice to railLen with 0 so rail
+// splices land on the right slot when badges run short.
+func padInts(s []int, railLen int) []int {
+	out := append([]int(nil), s...)
+	for len(out) < railLen {
+		out = append(out, 0)
 	}
 	return out
 }

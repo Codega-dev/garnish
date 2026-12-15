@@ -33,6 +33,11 @@ type shellPage struct {
 	Node  models.NodeJSON
 	Title string
 	Icon  string
+	// Badge is the page tab's badge count (TabView shells only) and Rail
+	// its old rail index, so a re-skin carries counts across and can
+	// re-point TabBadgeCount bindings from old rails to new page order.
+	Badge int
+	Rail  int
 }
 
 // ReskinRootShell rewrites doc's MainWidget root children to the given
@@ -52,10 +57,15 @@ func ReskinRootShell(doc *models.Document, kind ShellKind, reg *catalog.Registry
 	if freshHost == nil {
 		return fmt.Errorf("reskin: %q template has no page host", string(kind))
 	}
+	oldHostID := ""
+	if oldHost := findPageHost(&doc.Root); oldHost != nil {
+		oldHostID = oldHost.ID
+	}
 	pages, oldNavIDs, oldChromeIDs := extractShellPages(&doc.Root, doc.Wires)
 	if len(pages) == 0 {
 		// No pages to carry — adopt the template chrome (and its
 		// placeholders) wholesale.
+		retargetReskinBadgeBindings(doc, oldHostID, "", false, nil)
 		doc.Root.Children = fresh.Root.Children
 		carryRootChrome(&doc.Root, &fresh.Root, kind)
 		doc.Wires = append(doc.Wires, fresh.Wires...)
@@ -64,10 +74,12 @@ func ReskinRootShell(doc *models.Document, kind ShellKind, reg *catalog.Registry
 	nodes := make([]models.NodeJSON, len(pages))
 	titles := make([]string, len(pages))
 	icons := make([]string, len(pages))
+	badges := make([]int, len(pages))
 	for i, p := range pages {
 		nodes[i] = p.Node
 		titles[i] = p.Title
 		icons[i] = p.Icon
+		badges[i] = p.Badge
 	}
 	freshHost.Children = nodes
 	var newNavIDs []string
@@ -77,6 +89,7 @@ func ReskinRootShell(doc *models.Document, kind ShellKind, reg *catalog.Registry
 		}
 		freshHost.Props["tabLabels"] = stringsToIface(titles)
 		freshHost.Props["tabIcons"] = stringsToIface(icons)
+		nodeops.SetTabBadges(freshHost, badges)
 	} else {
 		newNavIDs = fitNavButtonsWithIcons(&fresh.Root, freshHost, titles, icons)
 	}
@@ -90,6 +103,7 @@ func ReskinRootShell(doc *models.Document, kind ShellKind, reg *catalog.Registry
 		}
 	}
 	doc.Wires = append(doc.Wires, navWires(newNavIDs, freshHost.ID)...)
+	retargetReskinBadgeBindings(doc, oldHostID, freshHost.ID, freshHost.Type == "TabView", pages)
 	doc.Root.Children = fresh.Root.Children
 	carryRootChrome(&doc.Root, &fresh.Root, kind)
 	return nil
@@ -168,7 +182,7 @@ func extractShellPages(root *models.NodeJSON, wires []models.Wire) (pages []shel
 			if r < len(icons) {
 				icon = icons[r]
 			}
-			pages = append(pages, shellPage{Node: child, Title: title, Icon: icon})
+			pages = append(pages, shellPage{Node: child, Title: title, Icon: icon, Badge: nodeops.TabBadgeAt(host, r), Rail: r})
 		}
 	} else {
 		titles, ids := stackNavTitles(root, host, wires)
@@ -199,6 +213,36 @@ func extractShellPages(root *models.NodeJSON, wires []models.Wire) (pages []shel
 		}
 	}
 	return pages, navIDs, chromeIDs
+}
+
+// retargetReskinBadgeBindings re-points TabBadgeCount bindings from the
+// transplanted-away host to the fresh one: a binding at old rail r now
+// feeds page order index railToPage[r] on newID. On a stack shell (or with
+// no pages carried) the old host's badge bindings are dropped — there is
+// no tab rail left to feed.
+func retargetReskinBadgeBindings(doc *models.Document, oldID, newID string, tabShell bool, pages []shellPage) {
+	if doc == nil || oldID == "" {
+		return
+	}
+	railToPage := make(map[int]int, len(pages))
+	for i, p := range pages {
+		railToPage[p.Rail] = i
+	}
+	for i := range doc.RecordBindings {
+		fields := doc.RecordBindings[i].Fields[:0]
+		for _, f := range doc.RecordBindings[i].Fields {
+			if f.Target == oldID && f.Field == "TabBadgeCount" {
+				page, ok := railToPage[f.TabIndex]
+				if !tabShell || !ok {
+					continue
+				}
+				f.Target = newID
+				f.TabIndex = page
+			}
+			fields = append(fields, f)
+		}
+		doc.RecordBindings[i].Fields = fields
+	}
 }
 
 // stackNavTitles recovers (title, buttonID) pairs for a StackedWidget

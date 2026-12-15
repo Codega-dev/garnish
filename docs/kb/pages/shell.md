@@ -3,7 +3,7 @@
 The MainWidget root is the GUI entry point: it owns the main window
 (`mainwindow.MainWindow` wraps it in `cmd/<name>/main.go`), initiates the
 app constructs (action + catalog registries, fonts, ticket provider,
-session restore, voice sink, project menu), and hosts the app's list of
+session restore, voice commands, project menu), and hosts the app's list of
 pages inside one of six navigation shells. The page set is identical
 across shells — swapping the shell re-skins the app without touching
 page code.
@@ -28,7 +28,11 @@ implementation built by `NewAppShell`, in two families:
 - **Tab-backed** (`rail`, `top-tabs`, and the tab strip inside
   `search-header`): a glimmer `TabView` (rail vs top strip differ only in
   constructor flags). Page titles/icons live on the rail
-  (`tabLabels` / `tabIcons`).
+  (`tabLabels` / `tabIcons`), as does each tab's **Badge count**
+  (`tabBadges`, rail-indexed; blank or 0 is no badge). The Tab header
+  inspector edits Label, Icon and Badge count for a tab entry — spacers
+  and actions have no badge row — and inside a record scope the Badge
+  count binds to an integer column or `ƒ` per rail slot.
 - **Stack-backed** (`drawer`, `sidebar`, `top-bar`): a `StackedWidget`
   holding the pages plus nav `Button`s in an `inputs.ButtonGroup` that
   paints the selected destination (drawer overlay / permanent sidebar /
@@ -36,9 +40,10 @@ implementation built by `NewAppShell`, in two families:
   `text` / `IconName` props; navigation is `Clicked→Select(i)` wires.
 
 `AppShell` addresses pages by **page index, never rail index**: TabView
-rails carry trailing spacer/action entries and the drawer has no rail at
-all. Match pages by type (`ShellPageIndex`), not position, so a reorder
-stays correct.
+rails carry trailing spacer/action entries — `MainPage`'s rail ends with
+a spacer, then the Voice action entry, then the menu — and the drawer
+has no rail at all. Match pages by type (`ShellPageIndex`), not
+position, so a reorder stays correct.
 
 ## Designer: a shell behaves like the widget its variant instantiates
 
@@ -142,10 +147,11 @@ enumerates which capabilities each layout exposes.
   `Alerter` presenter. The shell status line is implemented on `MainPage`
   (`main-status` slot); scaffold templates carry the strip only — a
   status label with no driver would be dead chrome, so template status
-  waits for the first scaffolded app that needs one. The voice hotkey's
-  "● recording — release the voice hotkey to file a task" cue shows on
-  this status line while capture runs and clears when it ends (the sink
-  calls from its own goroutine; `MainPage.Update` applies the write).
+  waits for the first scaffolded app that needs one. Voice uses
+  neither slot: on `MainPage` the rail's Voice entry lights while a
+  recording runs and each outcome arrives as a caption toast on the
+  page's `voice-toasts` list (the controller publishes through the
+  shell's UI bridge; see the voice-commands page).
 - **Unsaved-changes aggregate on close** — behavior, all shells.
   Shipped (scaffolded) apps still need the close-interception half:
   that hook belongs in glimmer's `MainWindow`, which today offers only
@@ -188,10 +194,16 @@ carries a token.
 mci is a development tool and does not run in production, so the four
 shell tabs that work only against mci — Objectives, Models (the Training
 page), GPU and Review — hide while mci is not attached and appear when it
-is, without a restart. The global voice hotkey follows the same rule: it
-files a Task ticket that only mci picks up, so it registers only while
-mci is present. A deployment without mci shows neither the tabs nor the
-hotkey — no error banners, no empty tabs (the no-dead-controls rule).
+is, without a restart. Voice follows the same rule, one layer deeper:
+the controller — and with it the in-app F8 hold key — is built only
+while mci is present and the platform can capture a microphone,
+because every command is spoken to the designer through mci's question
+engine. The system-wide hotkey registers on top of that only where the
+platform has one. The rail's Voice entry is the voice affordance, and
+it hides and shows with the controller through the same header-button
+visibility the four tabs use. A deployment without mci shows neither
+the tabs nor any voice affordance — no error banners, no empty tabs
+(the no-dead-controls rule).
 
 - The shell owns one presence watcher (`pages/shell_presence.go`): it
   probes `mcipresence.Available` at start and every 30 seconds, off the
