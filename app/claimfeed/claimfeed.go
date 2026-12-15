@@ -8,9 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
+
+	"example.com/garnish/app/appsettings"
 )
 
 // Names are the stored-label vocabulary, index-addressed like claimlet's
@@ -73,13 +74,17 @@ type Queue struct {
 	Model         string  `json:"model"`
 }
 
-// base is claimlet's address: explicit env wins, else the local default.
-// A silent server reads as an error, never an empty queue.
+// defaultBase is claimlet's address when the settings leave it empty.
+const defaultBase = "http://127.0.0.1:8420"
+
+// base is claimlet's address: the settings file's claimletURL with a
+// trailing '/' trimmed, else the local default. A silent server reads as
+// an error, never an empty queue.
 func base() string {
-	if e := os.Getenv("CLAIMLET_URL"); e != "" {
-		return strings.TrimSuffix(e, "/")
+	if u := appsettings.Load().ClaimletURL; u != "" {
+		return strings.TrimSuffix(u, "/")
 	}
-	return "http://127.0.0.1:8420"
+	return defaultBase
 }
 
 func get(ctx context.Context, path string, query map[string]string, out any) error {

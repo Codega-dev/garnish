@@ -8,25 +8,24 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-func overflowYCell(t *testing.T, in *Inspector) *inputs.ComboBox {
+func overflowYCell(t *testing.T, in *Inspector) inputs.PropertyRow {
 	t.Helper()
-	var f InspectorField
-	for _, vf := range VariantFields("Container", "", nil) {
-		if vf.Name == "OverflowY" {
-			f = vf
-		}
-	}
-	if f.Name == "" {
-		t.Fatal("Container has no OverflowY inspector field")
-	}
-	cb, ok := in.fieldValueCell("ip-test-ovy", f, widgetschemaFieldsFor("Container")["OverflowY"]).(*inputs.ComboBox)
+	row, ok := propRowByKey(in.featuresRows(), "fe:OverflowY")
 	if !ok {
-		t.Fatal("OverflowY cell is not a ComboBox")
+		t.Fatal("Container has no OverflowY inspector row")
 	}
-	return cb
+	return row
 }
 
-func comboLabel(cb *inputs.ComboBox) string { return cb.Options()[cb.Selected] }
+// comboLabel is the label of the option the row's value selects.
+func comboLabel(row inputs.PropertyRow) string {
+	for _, o := range row.Field.Options {
+		if o.Value == row.Value {
+			return o.Label
+		}
+	}
+	return ""
+}
 
 func TestInspectorShowsEffectiveOverflow(t *testing.T) {
 	fixed := inputs.NewContainer("c")
@@ -54,16 +53,14 @@ func TestInspectorDefaultDeletesProp(t *testing.T) {
 	in := NewInspector()
 	n := &models.NodeJSON{Type: "Container", ID: "c", Props: map[string]interface{}{}}
 	in.SetSelection(n)
-	sf := widgetschemaFieldsFor("Container")["OverflowY"]
-	f := InspectorField{Name: "OverflowY"}
-	defIdx := -1
-	for i, o := range sf.EnumOptions {
-		if o.Name == "OverflowDefault" {
-			defIdx = i
-		}
-	}
 	in.setProp("OverflowY", "OverflowHidden")
-	in.pickEnum(f, sf, defIdx, true, defIdx, func(v any) { in.setProp("OverflowY", v) })
+	row := overflowYCell(t, in)
+	sf := widgetschemaFieldsFor("Container")["OverflowY"]
+	j := specOptionFor(row.Field, sf, overflowDefaultIndex(sf))
+	if j < 0 {
+		t.Fatal("OverflowY offers no Default option")
+	}
+	in.OnPropertyEdited(inputs.PropertyEdited{Key: row.Key, Field: "OverflowY", Value: row.Field.Options[j].Value})
 	if _, ok := n.Props["OverflowY"]; ok {
 		t.Errorf("picking Default left the prop: %v", n.Props)
 	}

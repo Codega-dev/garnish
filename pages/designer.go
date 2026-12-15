@@ -41,8 +41,8 @@ type ActiveDocEvent struct {
 // siblings — see the "no leaky abstractions" rule in CLAUDE.md.
 //
 // **invariant:** when canvasTabs has zero tabs, canvas is nil and
-// canvasPlaceholder is mounted on canvasPlaceholderHost. When at least
-// one tab is open, canvas points at the active tab's Canvas widget.
+// canvasPlaceholder (the declared empty-canvas label) is visible. When at
+// least one tab is open, canvas points at the active tab's Canvas widget.
 // **invariant:** inspectorBaseline is non-nil only between a fresh
 // refreshInspector() (which arms it) and the first inspector-driven prop
 // edit (which consumes it). undo/redo disarm it before they refresh.
@@ -51,10 +51,11 @@ type Designer struct {
 
 	registry *catalog.Registry
 
-	canvas                *widgets.Canvas // active canvas — reassigned on tab change
-	canvasTabs            *inputs.TabView
-	canvasPlaceholder     core.Widget
-	canvasPlaceholderHost core.Widget
+	canvas     *widgets.Canvas // active canvas — reassigned on tab change
+	canvasTabs *inputs.TabView
+	// canvasPlaceholder is the declared empty-canvas label: visible only
+	// while no tab is open.
+	canvasPlaceholder *inputs.Label
 
 	// explorer is the designer page's file browser. Kept so tab-initiated
 	// renames can refresh the tree's directory after moving the file.
@@ -154,6 +155,10 @@ type Designer struct {
 	// up. Switching back to it restores the full workspace roots; any
 	// other project opens with exactly itself. See projectExplorerRoots.
 	homeRoot string
+
+	// saveAsPath, when non-empty, makes file.saveAs save to this path
+	// without opening the picker. Only tests set it.
+	saveAsPath string
 
 	activeDocChanged core.Publisher[ActiveDocEvent]
 	statusChanged    core.Publisher[string]
@@ -323,7 +328,7 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 			status("Nothing to save.")
 			return
 		}
-		if path := os.Getenv("GARNISH_SAVEAS"); path != "" {
+		if path := d.saveAsPath; path != "" {
 			d.SaveAs(path, status)
 			return
 		}

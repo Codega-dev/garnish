@@ -19,7 +19,7 @@ func gridTestTheme(t *testing.T) {
 	t.Cleanup(func() { restoreTheme(prev) })
 }
 
-func gridRowAt(rows []data.Row, key string) *data.Row {
+func gridRowAt(rows []inputs.PropertyRow, key string) *inputs.PropertyRow {
 	for i := range rows {
 		if rows[i].Key == data.Key(key) {
 			return &rows[i]
@@ -51,13 +51,13 @@ func TestGridInspectorFitRows(t *testing.T) {
 	in := NewInspector()
 	n := fitGridNode()
 	in.SetSelection(n)
-	rows := in.fieldsRows()
+	rows := in.layoutRows()
 	mode := gridRowAt(rows, "grid:mode")
 	if mode == nil {
 		t.Fatal("no Columns row")
 	}
-	if bg, _ := mode.Cells[1].(*inputs.ButtonGroup); bg == nil || bg.Active() != 0 {
-		t.Errorf("Columns control = %v, want Fit to width selected", mode.Cells[1])
+	if mode.Value != "Fit to width" {
+		t.Errorf("Columns = %v, want Fit to width selected", mode.Value)
 	}
 	if gridRowAt(rows, "grid:cols") != nil {
 		t.Error("fit grid offers Column count")
@@ -67,12 +67,8 @@ func TestGridInspectorFitRows(t *testing.T) {
 			t.Fatalf("missing row %s", k)
 		}
 	}
-	sf := gridRowAt(rows, "grid:minCol").Cells[1].(*inputs.SpaceField)
-	if got := sf.SpaceValue(); got.Units != 55 || got.Raw {
-		t.Errorf("Min column width seeded %+v, want ×55", got)
-	}
-	if got := core.FindByID(sf, "ip-grid-val-minCol_combo").(*inputs.ComboBox); got.Value() != "space:55" {
-		t.Errorf("Min column width combo = %q", got.Value())
+	if got := gridRowAt(rows, "grid:minCol").Value; got != 55.0 {
+		t.Errorf("Min column width seeded %v, want 55 units", got)
 	}
 
 	// A rung pick for Gap and Custom px picks for the minimum column.
@@ -89,12 +85,10 @@ func TestGridInspectorFitRows(t *testing.T) {
 		t.Errorf("Custom 218 stored %v, want 218", n.Props["minCol"])
 	}
 
-	// The real Custom px input publishes through the same path.
-	sf = in.gridMinColCell().(*inputs.SpaceField)
-	px := core.FindByID(sf, "ip-grid-val-minCol_px").(*inputs.NumberInput)
-	px.SetValue(240)
+	// A grid edit of the minimum column stores spacing units.
+	in.OnPropertyEdited(inputs.PropertyEdited{Key: "grid:minCol", Value: 60.0})
 	if n.Props["minCol"] != "space:60" {
-		t.Errorf("Custom 240 via the px input stored %v, want space:60", n.Props["minCol"])
+		t.Errorf("60 units via the grid stored %v, want space:60", n.Props["minCol"])
 	}
 }
 
@@ -115,7 +109,7 @@ func TestGridInspectorModeSwitch(t *testing.T) {
 	if _, ok := n.Props["minCol"]; ok {
 		t.Error("Fixed left minCol behind")
 	}
-	rows := in.fieldsRows()
+	rows := in.layoutRows()
 	if gridRowAt(rows, "grid:cols") == nil || gridRowAt(rows, "grid:minCol") != nil {
 		t.Error("fixed grid rows: want Column count and no Min column width")
 	}
@@ -165,26 +159,26 @@ func TestGridChildSpanSegments(t *testing.T) {
 	if !has("Span") || has("Fixed Width") || has("Stretch H") || !has("Fixed Height") || !has("Stretch V") {
 		t.Errorf("auto-fit child size rows = %v", labels)
 	}
-	bg := gridRowAt(in.sizingRows(), "size:span").Cells[1].(*inputs.ButtonGroup)
+	span := gridRowAt(in.layoutRows(), "size:span")
+	if span == nil {
+		t.Fatal("no Span row")
+	}
 	var segs []string
-	for _, c := range bg.Children() {
-		if b, ok := c.(*inputs.Button); ok {
-			segs = append(segs, b.Text)
-		}
+	for _, o := range span.Field.Options {
+		segs = append(segs, o.Label)
 	}
 	if len(segs) != 3 || segs[0] != "1" || segs[1] != "2" || segs[2] != "Full" {
-		t.Fatalf("span segments = %v, want [1 2 Full]", segs)
+		t.Fatalf("span options = %v, want [1 2 Full]", segs)
 	}
-	bg.Select(2)
+	in.OnPropertyEdited(inputs.PropertyEdited{Key: span.Key, Value: "Full"})
 	hm, _ := child.Props["hints"].(map[string]interface{})
 	if hm["span"] != -1 {
 		t.Errorf("picking Full wrote %v, want -1", hm["span"])
 	}
-	bg = gridRowAt(in.sizingRows(), "size:span").Cells[1].(*inputs.ButtonGroup)
-	if bg.Active() != 2 {
-		t.Errorf("authored Full selects %d, want 2", bg.Active())
+	if got := gridRowAt(in.layoutRows(), "size:span").Value; got != "Full" {
+		t.Errorf("authored Full reads %v, want Full", got)
 	}
-	bg.Select(0)
+	in.OnPropertyEdited(inputs.PropertyEdited{Key: span.Key, Value: "1"})
 	if _, ok := child.Props["hints"]; ok {
 		t.Errorf("picking 1 left hints %v", child.Props["hints"])
 	}
@@ -205,8 +199,11 @@ func TestGridInspectorCaption(t *testing.T) {
 	in.SetSelection(fitGridNode())
 	live := liveGridWidget(744, 6) // the container's padding leaves 712 inner
 	in.SetLiveWidgetFor(func(string) core.Widget { return live })
-	sf := gridRowAt(in.fieldsRows(), "grid:minCol").Cells[1].(*inputs.SpaceField)
-	if got := sf.HelperText(); got != "3 columns at 712 px" {
-		t.Errorf("helper text = %q, want %q", got, "3 columns at 712 px")
+	fit := gridRowAt(in.layoutRows(), "grid:fit")
+	if fit == nil {
+		t.Fatal("no Fits row under Min column width")
+	}
+	if got := fit.Note; got != "3 columns at 712 px" {
+		t.Errorf("fit note = %q, want %q", got, "3 columns at 712 px")
 	}
 }

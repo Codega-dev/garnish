@@ -1,6 +1,7 @@
 package cards
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ricochet2200/glimmer/catalog"
@@ -31,15 +32,20 @@ func refsTestFC(schema predicate.Schema, nilFunc bool) *fieldConditions {
 func TestFieldConditionsAddHiddenWithoutRefs(t *testing.T) {
 	useLightTheme()
 
-	if got := refsTestFC(predicate.SliceSchema(nil), false).addButton("t-add", "Icon", data.Key("k"), ""); got != nil {
-		t.Error("an empty schema must hide the add button")
+	spec, ok := catalog.FieldSpecFor("Badge", "Icon")
+	if !ok {
+		t.Fatal("Badge has no Icon field")
+	}
+	row := inputs.PropertyRow{Key: data.Key("k"), Kind: inputs.PropertyValue, Field: spec}
+	if got := refsTestFC(predicate.SliceSchema(nil), false).decorate(row, "Icon", spec); slices.Contains(got.Actions, condActionAdd) {
+		t.Error("an empty schema must hide the add action")
 	}
 	withRefs := refsTestFC(predicate.SliceSchema([]predicate.Field{{Ref: "ram.value", Kind: predicate.KindNumber}}), false)
-	if got := withRefs.addButton("t-add", "Icon", data.Key("k"), ""); got == nil {
-		t.Error("a schema with refs must offer the add button")
+	if got := withRefs.decorate(row, "Icon", spec); !slices.Contains(got.Actions, condActionAdd) {
+		t.Error("a schema with refs must offer the add action")
 	}
-	if got := refsTestFC(nil, true).addButton("t-add", "Icon", data.Key("k"), ""); got == nil {
-		t.Error("a nil schema free-types the ref, so the add button stays")
+	if got := refsTestFC(nil, true).decorate(row, "Icon", spec); !slices.Contains(got.Actions, condActionAdd) {
+		t.Error("a nil schema free-types the ref, so the add action stays")
 	}
 }
 

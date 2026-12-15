@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -285,5 +286,72 @@ func (w *CheckWidget) wire() {
 	}
 	if findings := g.check(); len(findings) != 0 {
 		t.Errorf("file named after its Go file reported findings: %v", findings)
+	}
+}
+
+// captureStderr runs fn with os.Stderr redirected to a pipe and returns what
+// fn wrote there.
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stderr
+	os.Stderr = w
+	done := make(chan string)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
+	defer func() { os.Stderr = orig }()
+	fn()
+	os.Stderr = orig
+	w.Close()
+	return <-done
+}
+
+// The field-local debug line is driven by the -debug flag (lifter.debug),
+// never by the process environment.
+func TestSynthBuildDebugOnlyWhenFlagSet(t *testing.T) {
+	glimmerSrc := `package widgets
+
+import (
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+func (checkWidget *CheckWidget) Build() {
+	checkWidget.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(2)))
+	ok := inputs.NewButton("check-ok", "OK")
+	checkWidget.AddChild(ok)
+}
+`
+	goSrc := checkWidgetGo + `
+func (w *CheckWidget) wire() {
+	w.ok = core.FindByID(w, "check-ok").(*inputs.Button)
+}
+`
+	dir := checkFixture(t, glimmerSrc, goSrc)
+	g, err := newLifter(dir, "CheckWidget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods := []compMethod{{
+		recv:   "w",
+		fields: []fieldW{{field: "ok", local: "ok", id: "check-ok", typ: "*inputs.Button"}},
+	}}
+	for _, debug := range []bool{false, true} {
+		g.debug = debug
+		var synthErr error
+		out := captureStderr(t, func() { _, synthErr = g.synthBuild(methods) })
+		if synthErr != nil {
+			t.Fatalf("debug=%v: synthBuild: %v", debug, synthErr)
+		}
+		if got := strings.Contains(out, "DEBUG fieldLocal="); got != debug {
+			t.Errorf("debug=%v: DEBUG fieldLocal= line present=%v, stderr=%q", debug, got, out)
+		}
 	}
 }

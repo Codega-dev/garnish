@@ -61,6 +61,40 @@ func TestLegacyOperatorTokenDropped(t *testing.T) {
 	}
 }
 
+// TestClaimletURLRoundTrip: a saved claimlet address survives Load.
+func TestClaimletURLRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	if err := Save(Settings{ClaimletURL: "http://claimlet.example:9000"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().ClaimletURL; got != "http://claimlet.example:9000" {
+		t.Errorf("Load ClaimletURL = %q, want http://claimlet.example:9000", got)
+	}
+	if got := Defaults().ClaimletURL; got != "" {
+		t.Errorf("Defaults ClaimletURL = %q, want empty", got)
+	}
+}
+
+// TestCorpusDirRoundTrip: a saved corpus directory override survives Load.
+func TestCorpusDirRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	if err := Save(Settings{CorpusDir: "/srv/corpus/train"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().CorpusDir; got != "/srv/corpus/train" {
+		t.Errorf("Load CorpusDir = %q, want /srv/corpus/train", got)
+	}
+	if got := Defaults().CorpusDir; got != "" {
+		t.Errorf("Defaults CorpusDir = %q, want empty", got)
+	}
+}
+
 func TestOrigin(t *testing.T) {
 	cases := []struct {
 		url, want string
