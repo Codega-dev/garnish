@@ -21,7 +21,7 @@ func seedDescVariant(t *testing.T, name string, rules []catalog.DescendantRule) 
 
 func TestVariants_DescendantsEmptyByDefault(t *testing.T) {
 	v := NewVariants() // Button / Filled, no Descendants
-	if got := pageAll(v.DescendantsSource()); got.Total != 0 {
+	if got := pageProps(v.DescendantsSource(), ""); got.Total != 0 {
 		t.Fatalf("DescendantsSource = %d rows for a rule-less variant, want 0", got.Total)
 	}
 	if v.descEmpty == nil || !v.descEmpty.Base().IsVisible() {
@@ -62,7 +62,7 @@ func TestVariants_DescendantsAddDeleteMove(t *testing.T) {
 	if len(vr.Descendants) != 1 || vr.Descendants[0].Role != "r1" {
 		t.Fatalf("after delete: %+v, want the original rule back", vr.Descendants)
 	}
-	if got := pageAll(v.DescendantsSource()); len(got.Items) != 1 {
+	if got := pageProps(v.DescendantsSource(), ""); len(got.Items) != 1 {
 		t.Errorf("DescendantsSource = %d rows after mutations, want 1", len(got.Items))
 	}
 }
@@ -79,19 +79,19 @@ func TestVariants_DescendantKids(t *testing.T) {
 	v := NewVariants()
 	v.SetVariant("Button", "DescKids")
 
-	parents := pageAll(v.DescendantsSource())
+	parents := pageProps(v.DescendantsSource(), "")
 	if len(parents.Items) != 1 {
 		t.Fatalf("DescendantsSource = %d parents, want 1", len(parents.Items))
 	}
-	kids := pageKids(v.DescendantsSource(), parents.Items[0].Key)
+	kids := pageProps(v.DescendantsSource(), parents.Items[0].Key)
 	if len(kids.Items) != 4 {
 		t.Fatalf("rule expands to %d children, want Role+Child+2 overrides", len(kids.Items))
 	}
 	byLabel := map[string]int{}
 	for _, k := range kids.Items {
 		byLabel[k.Label]++
-		if len(k.Cells) != 3 {
-			t.Errorf("child %q has %d cells, want 3", k.Label, len(k.Cells))
+		if k.Kind != inputs.PropertyValue {
+			t.Errorf("child %q has kind %v, want PropertyValue", k.Label, k.Kind)
 		}
 	}
 	for _, want := range []string{"Role", "Child", "BorderWidth", "Variant"} {
@@ -99,13 +99,13 @@ func TestVariants_DescendantKids(t *testing.T) {
 			t.Errorf("children labels = %v, want one %q row", byLabel, want)
 		}
 	}
-	// The BorderWidth override's value cell is a live numeric editor.
+	// The BorderWidth override's value row is a live numeric editor.
 	for _, k := range kids.Items {
 		if k.Label != "BorderWidth" {
 			continue
 		}
-		if _, ok := k.Cells[1].(*inputs.TextInput); !ok {
-			t.Errorf("BorderWidth value cell = %T, want *inputs.TextInput", k.Cells[1])
+		if k.Field.Type != catalog.FieldDim || k.ReadOnly {
+			t.Errorf("BorderWidth value row = %+v, want an editable dim", k)
 		}
 	}
 }
@@ -220,22 +220,20 @@ func TestVariants_DescendantLockedBuiltin(t *testing.T) {
 	v := NewVariants()
 	v.SetVariant("Button", "DescBuilt")
 
-	parents := pageAll(v.DescendantsSource())
+	parents := pageProps(v.DescendantsSource(), "")
 	if len(parents.Items) != 1 {
 		t.Fatalf("DescendantsSource = %d parents, want 1", len(parents.Items))
 	}
-	kids := pageKids(v.DescendantsSource(), parents.Items[0].Key)
+	if len(parents.Items[0].Actions) != 0 {
+		t.Errorf("locked parent carries actions %v, want none", parents.Items[0].Actions)
+	}
+	kids := pageProps(v.DescendantsSource(), parents.Items[0].Key)
 	if len(kids.Items) != 3 {
 		t.Fatalf("locked rule expands to %d children, want Role+Child+1 override", len(kids.Items))
 	}
 	for _, k := range kids.Items {
-		for c, cell := range k.Cells {
-			if _, ok := cell.(*inputs.TextInput); ok {
-				t.Errorf("locked child %q cell %d is an editor, want labels", k.Label, c)
-			}
-			if _, ok := cell.(*inputs.ComboBox); ok {
-				t.Errorf("locked child %q cell %d is an editor, want labels", k.Label, c)
-			}
+		if k.Kind != inputs.PropertyNote {
+			t.Errorf("locked child %q has kind %v, want PropertyNote", k.Label, k.Kind)
 		}
 	}
 }

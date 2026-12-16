@@ -15,18 +15,17 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// This file gives the Variants panel's Fields / Style tables real inline
-// editing with write-back to the live catalog registry (the single source of
-// truth). It mirrors the designer's VariantsPanel editors (pages/variants_edit.go)
-// but is built on the glimmer FieldSpec set the widget already enumerates, plus
-// widgetschema/enumcodec for the enum option vocabulary.
+// This file holds the Variants panel's write-back: the Fields / Style /
+// Descendants / Rules grids edit through glimmer's PropertyGrid, and this file
+// applies what they publish to the live catalog registry (the single source of
+// truth) and renders override values back to glimmer source.
 //
-// Editing rule: built-in variants are read-only (their cells render disabled /
-// as labels); a project (custom) variant is editable. An edit re-registers the
-// variant and fires OnChange, but does NOT reload the source — reloading would
-// rebuild the row under the cursor and steal a TextInput's focus mid-edit. The
-// tables rebuild only on a variant switch (SetVariant), so a cell already shows
-// the value the user just typed.
+// Editing rule: built-in variants are read-only; a project (custom) variant is
+// editable. An edit re-registers the variant and fires OnChange, but does NOT
+// reload the source — reloading would rebuild the row under the cursor and
+// steal a text editor's focus mid-edit. The grids rebuild only on a variant
+// switch (SetVariant) or a structural edit, so a row already shows the value
+// the user just typed.
 
 // writeStructuralFn is the glimmer-source-writer seam. It defaults to the real
 // on-disk writer; tests override it so exercising a built-in edit never mutates
@@ -248,15 +247,6 @@ func toggleVariantStyleShow(v *catalog.Variant, field string, on bool) {
 	v.InspectorFields = out
 }
 
-// styleShowCell is the Style table's Show checkbox: whether the style field is
-// surfaced in an instance's inspector (opt-in). Commits through
-// toggleVariantStyleShow.
-func (v *Variants) styleShowCell(id, field string, shown, owned bool) core.Widget {
-	return checkboxCell(id, shown, owned, showColW, func(on bool) {
-		v.editVariant(func(vr *catalog.Variant) { toggleVariantStyleShow(vr, field, on) })
-	})
-}
-
 // renderOverrideValue formats a FieldOverride value as the Go expression a
 // glimmer source literal needs. Scalars render directly; an enum-typed value
 // resolves to its package-qualified const name via the field's schema. ok is
@@ -343,186 +333,6 @@ func checkboxCell(id string, checked, editable bool, w int, onToggle func(bool))
 		cb.SubscribeChanged(func(sel []int) { onToggle(len(sel) > 0 && sel[0] == 0) })
 	}
 	return cb
-}
-
-// fieldShowCell is the Fields table's Show checkbox: whether the field is
-// surfaced in the inspector for instances using this variant.
-//
-// shownNow is the ONE map every row in this table shares, and each toggle writes
-// its own row back into it. An edit deliberately does not reload the source (that
-// would rebuild the row under the cursor), so without this the second checkbox
-// clicked would re-apply the state captured before the first click and silently
-// revert it.
-func (v *Variants) fieldShowCell(id, field string, shown, owned bool, contentFields []string, shownNow map[string]bool) core.Widget {
-	return checkboxCell(id, shown, owned, showColW, func(on bool) {
-		shownNow[field] = on
-		v.editVariant(func(vr *catalog.Variant) { toggleVariantShow(vr, field, on, contentFields, shownNow) })
-	})
-}
-
-// fieldValueEditor returns the value editor for one field: a typed, write-back
-// control for an owned variant, else a read-only rendering. sf is the field's
-// widgetschema entry (for enum options), zero when the field isn't in the
-// schema. Commits flow through commit (normally a setVariantFieldOverride
-// edit); descendant-override editors pass their own nested commit.
-func (v *Variants) fieldValueEditor(id string, f catalog.FieldSpec, sf widgetschema.Field, cur any, owned bool, commit func(val any)) core.Widget {
-	switch f.Type {
-	case catalog.FieldBool:
-		b, _ := cur.(bool)
-		return checkboxCell(id, b, owned, valueColW, func(on bool) {
-			commit(on)
-		})
-
-	case catalog.FieldString:
-		if !owned {
-			return valueLabel(id, fmt.Sprintf("%v", cur))
-		}
-		ti := inputs.NewTextInput(id)
-		ti.SetSize(theme.TextInputSizeSmall)
-		// Table cells: the Tree grid supplies the chrome, so the editor is a
-		// flush Bare cell (no fill/underline) rather than a form field.
-		ti.SetVariant(theme.TextInputBare)
-		if s, ok := cur.(string); ok {
-			ti.SetText(s)
-		}
-		ti.SetFixedSize(valueColW, 0)
-		ti.SubscribeChanged(func(text string) {
-			commit(text)
-		})
-		return ti
-
-	case catalog.FieldInt:
-		if !owned {
-			return valueLabel(id, fmt.Sprintf("%v", cur))
-		}
-		return v.numberEditor(id, cur, func(text string) {
-			if n, err := strconv.Atoi(text); err == nil {
-				commit(n)
-			}
-		})
-
-	case catalog.FieldFloat:
-		if !owned {
-			return valueLabel(id, fmt.Sprintf("%v", cur))
-		}
-		return v.numberEditor(id, cur, func(text string) {
-			if n, err := strconv.ParseFloat(text, 64); err == nil {
-				commit(n)
-			}
-		})
-
-	case catalog.FieldIcon:
-		name, _ := cur.(string)
-		if !owned {
-			return valueLabel(id, name)
-		}
-		return iconPickerCell(id, name, valueColW, func(picked string) {
-			commit(picked)
-		})
-
-	case catalog.FieldEnum:
-		return v.enumEditor(id, f, sf, cur, owned, commit)
-
-	case catalog.FieldColor:
-		// A widget style field carrying a theme.ColorValue. cur is the EFFECTIVE
-		// value (the widget's Get reports the derived token even while the slot is
-		// unset), so the cell always shows a concrete, token-bound colour rather
-		// than a blank — and editing it writes an override on the variant. This is
-		// the unified styling path: colours are ordinary fields, not a separate
-		// Style table.
-		cv, _ := cur.(theme.ColorValue)
-		if !owned {
-			return valueLabel(id, cv.String())
-		}
-		cf := inputs.NewColorField(id)
-		cf.SetVariant(theme.TextInputBare) // flush cell — the Tree grid is the chrome
-		cf.SetSize(theme.TextInputSizeSmall)
-		cf.SetColorValue(cv)
-		cf.SetFixedSize(valueColW, 0)
-		cf.SubscribeColorValueChanged(func(nv theme.ColorValue) {
-			commit(nv)
-		})
-		return cf
-
-	case catalog.FieldDim:
-		dv, _ := cur.(theme.DimValue)
-		if !owned {
-			return valueLabel(id, strconv.Itoa(dv.Literal))
-		}
-		return v.numberEditor(id, dv.Literal, func(text string) {
-			if n, err := strconv.Atoi(text); err == nil {
-				commit(theme.DimValue{Literal: n})
-			}
-		})
-
-	default:
-		// Func / struct fields: read-only here. Show the value's rendering.
-		return valueLabel(id, fmt.Sprintf("%v", cur))
-	}
-}
-
-// numberEditor is a small text input seeded from a numeric value, committing on
-// change through commit.
-func (v *Variants) numberEditor(id string, cur any, commit func(string)) core.Widget {
-	ti := inputs.NewTextInput(id)
-	ti.SetSize(theme.TextInputSizeSmall)
-	// Flush Bare cell — the Tree grid is the chrome (see fieldValueEditor).
-	ti.SetVariant(theme.TextInputBare)
-	ti.SetText(fmt.Sprintf("%v", cur))
-	ti.SetFixedSize(valueColW, 0)
-	ti.SubscribeChanged(commit)
-	return ti
-}
-
-// enumEditor builds a dropdown over an enum field's options, storing the
-// override as the field's typed value (via enumcodec) so ApplyVariant applies
-// it. Falls back to a read-only label when the variant is a built-in or the
-// enum has no registered codec / options. Commits flow through commit so
-// descendant-override editors can nest values.
-func (v *Variants) enumEditor(id string, f catalog.FieldSpec, sf widgetschema.Field, cur any, owned bool, commit func(val any)) core.Widget {
-	if !owned || len(sf.EnumOptions) == 0 || !enumcodec.Registered(sf.GoType) {
-		return valueLabel(id, enumDisplay(sf, cur))
-	}
-	labels := make([]string, len(sf.EnumOptions))
-	for i, o := range sf.EnumOptions {
-		labels[i] = enumOptionShort(sf.GoType, o.Name)
-	}
-	cb := inputs.NewComboBox(id, labels)
-	// Flush Bare trigger so the dropdown reads as a table cell, not a form field.
-	cb.Trigger().SetVariant(theme.TextInputBare)
-	cb.SetFixedSize(valueColW, 0)
-	if ord, ok := enumcodec.Ordinal(sf.GoType, cur); ok {
-		for i, o := range sf.EnumOptions {
-			if int(o.Value) == ord {
-				cb.SetSelected(i, true)
-				break
-			}
-		}
-	}
-	cb.SubscribeChanged(func(e inputs.ComboChangeEvent) {
-		if e.Index < 0 || e.Index >= len(sf.EnumOptions) {
-			return
-		}
-		typed, ok := enumcodec.FromOrdinal(sf.GoType, int(sf.EnumOptions[e.Index].Value))
-		if !ok {
-			return
-		}
-		commit(typed)
-	})
-	return cb
-}
-
-// enumDisplay renders an enum value as its short option label for a read-only
-// cell, falling back to the raw value.
-func enumDisplay(sf widgetschema.Field, cur any) string {
-	if ord, ok := enumcodec.Ordinal(sf.GoType, cur); ok {
-		for _, o := range sf.EnumOptions {
-			if int(o.Value) == ord {
-				return enumOptionShort(sf.GoType, o.Name)
-			}
-		}
-	}
-	return fmt.Sprintf("%v", cur)
 }
 
 // enumOptionShort strips the enum type-name prefix from a Go const so the

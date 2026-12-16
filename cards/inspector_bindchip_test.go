@@ -4,13 +4,14 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"example.com/garnish/app/models"
 	"github.com/ricochet2200/glimmer/canvas"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/predicate"
 	"github.com/ricochet2200/glimmer/render"
@@ -42,60 +43,29 @@ func bindTestHost(in *Inspector, bound map[string]string, commits *[][3]string) 
 	})
 }
 
-// titleRow finds the Accordion's Title field row, which always carries
-// name + value cells.
-func titleRow(t *testing.T, in *Inspector) data.Row {
+// titleRow finds the Accordion's Title field row.
+func titleRow(t *testing.T, in *Inspector) inputs.PropertyRow {
 	t.Helper()
-	for _, r := range in.fieldsRows() {
-		if string(r.Key) != "f:Title" {
-			continue
-		}
-		if len(r.Cells) != 2 {
-			t.Fatalf("Title row should carry name + value cells, got %d", len(r.Cells))
-		}
-		return r
+	r, ok := propRowByKey(in.fieldsRows(), "f:Title")
+	if !ok {
+		t.Fatal("Fields grid has no Title row for the Accordion")
 	}
-	t.Fatal("Fields tree has no Title row for the Accordion")
-	return data.Row{}
+	return r
 }
 
+// titleCombo opens the Title row's bind editor through its bind action and
+// returns the editor's combo.
 func titleCombo(t *testing.T, in *Inspector) *inputs.ComboBox {
 	t.Helper()
-	row := titleRow(t, in)
-	cb, ok := row.Cells[1].(*inputs.ComboBox)
-	if !ok {
-		t.Fatalf("Title cell = %T, want the free-solo bind combo", row.Cells[1])
+	in.OnPropertyAction(inputs.PropertyActionEvent{Key: "f:Title", Action: inspectorBindAction, Anchor: laidOutAnchor()})
+	if in.bindPopover == nil {
+		t.Fatal("the bind action opened no bind editor")
+	}
+	cb := findComboIn(in.bindPopover)
+	if cb == nil {
+		t.Fatal("the bind editor holds no combo")
 	}
 	return cb
-}
-
-// boundRowParts pulls a record-bound cell apart: the italic r marker,
-// the readonly value label, and the tooltip. It fails the test on any
-// shape mismatch so each bound-display test starts typed.
-func boundRowParts(t *testing.T, cell core.Widget) (marker, val *inputs.Label, tip *inputs.ToolTip) {
-	t.Helper()
-	wrap, ok := cell.(*core.BaseWidget)
-	if !ok {
-		t.Fatalf("bound cell = %T, want the marker row", cell)
-	}
-	for _, ch := range wrap.Children() {
-		switch w := ch.(type) {
-		case *inputs.Label:
-			if marker == nil {
-				marker = w
-			} else if val == nil {
-				val = w
-			} else {
-				t.Fatalf("bound row has a third label %q", w.Text)
-			}
-		case *inputs.ToolTip:
-			tip = w
-		}
-	}
-	if marker == nil || val == nil || tip == nil {
-		t.Fatal("bound row must carry marker + value + tooltip")
-	}
-	return marker, val, tip
 }
 
 func comboHasOption(cb *inputs.ComboBox, want string) bool {
@@ -132,8 +102,10 @@ func TestInspector_SymbolsInUIFont(t *testing.T) {
 }
 
 // TestInspector_BoundPropertyRendersMarkerRow: a record-bound string
-// property renders an italic r marker plus the column — never an editable
-// combo, so a child never reads as holding a literal it doesn't.
+// property is a command row reading the column — never an editable value, so
+// a child never reads as holding a literal it doesn't. (The owner decided the
+// bound row is a command row whose Note is the bound label; the italic r
+// marker is gone.)
 func TestInspector_BoundPropertyRendersMarkerRow(t *testing.T) {
 	in := NewInspector()
 	in.SetSelection(accordionNode())
@@ -141,20 +113,16 @@ func TestInspector_BoundPropertyRendersMarkerRow(t *testing.T) {
 	bindTestHost(in, map[string]string{"Title": "name"}, &commits)
 
 	row := titleRow(t, in)
-	if _, isCombo := row.Cells[1].(*inputs.ComboBox); isCombo {
-		t.Fatal("bound Title must render the readonly marker row, not an editable combo")
+	if row.Kind != inputs.PropertyCommand {
+		t.Fatalf("bound Title kind = %v, want a command row", row.Kind)
 	}
-	marker, val, tip := boundRowParts(t, row.Cells[1])
-	if got := marker.Text; got != "r" {
-		t.Errorf("marker = %q, want r", got)
+	if row.Note != "name" {
+		t.Errorf("bound value = %q, want the bare column", row.Note)
 	}
-	if marker.TextAttr == nil || !marker.TextAttr.Italic {
-		t.Error("marker must render italic — a codepoint mark risks tofu")
+	if slices.Contains(row.Actions, inspectorBindAction) {
+		t.Error("a bound row opens its editor by click, not a bind action")
 	}
-	if got := val.Text; got != "name" {
-		t.Errorf("bound value = %q, want the bare column", got)
-	}
-	if tip.Text == "" {
+	if row.Field.Doc == "" {
 		t.Error("bound row must carry a tooltip pointing at the scope")
 	}
 }
@@ -167,30 +135,14 @@ func TestInspector_BoundFuncKeepsFSymbol(t *testing.T) {
 	var commits [][3]string
 	bindTestHost(in, map[string]string{"Title": "ƒ shout(name)"}, &commits)
 
-	cell := titleRow(t, in).Cells[1]
-	wrap, ok := cell.(*core.BaseWidget)
-	if !ok {
-		t.Fatalf("ƒ-bound cell = %T, want the clickable marker row", cell)
-	}
-	var val *inputs.Label
-	for _, ch := range wrap.Children() {
-		if l, ok := ch.(*inputs.Label); ok {
-			val = l
-			break
-		}
-	}
-	if val == nil {
-		t.Fatal("ƒ-bound cell carries no value label")
-	}
-	if got := val.Text; got != "ƒ shout(name)" {
+	if got := titleRow(t, in).Note; got != "ƒ shout(name)" {
 		t.Errorf("bound value = %q, want the ƒ label unchanged", got)
 	}
 }
 
-// TestInspector_BoundRowRenders exercises the full row through layout and
-// CPU-surface draw — a chip + tooltip inside a tree cell must not panic,
-// collapse, or paint outside its bounds. The PNG lands in the temp dir
-// for eyeballing; the test itself asserts a non-empty paint.
+// TestInspector_BoundRowRenders exercises the full grid through layout and
+// CPU-surface draw — the bound command row must not panic, collapse, or
+// paint outside its bounds. The PNG lands in the temp dir for eyeballing.
 func TestInspector_BoundRowRenders(t *testing.T) {
 	useLightTheme()
 	in := NewInspector()
@@ -198,22 +150,25 @@ func TestInspector_BoundRowRenders(t *testing.T) {
 	var commits [][3]string
 	bindTestHost(in, map[string]string{"Title": "name"}, &commits)
 	in.SetOnFieldScope(func(nodeID string) (string, string) { return "card", "persons" })
+	in.reloadSources()
 
-	row := titleRow(t, in)
-	_, val, _ := boundRowParts(t, row.Cells[1])
-	if got := val.Text; got != "name" {
-		t.Fatalf("bound value = %q, want name", got)
+	const W, H = 360, 800
+	in.Measure(render.Constraints{MaxW: W, MaxH: H})
+	in.Layout(render.Rect{W: W, H: H})
+	btn, ok := core.FindByID(in, "ip-fields-f:Title-val").(*inputs.Button)
+	if !ok {
+		t.Fatalf("bound Title value cell = %T, want the command button", core.FindByID(in, "ip-fields-f:Title-val"))
 	}
-
-	const W, H = 360, 60
-	surf := canvas.NewCPUSurface(W, H)
-	cell := row.Cells[1]
-	natural := cell.Measure(render.Constraints{MaxW: W, MaxH: H})
-	if natural.W <= 0 || natural.H <= 0 {
-		t.Fatalf("bound cell measures %v, want non-empty", natural)
+	if btn.Text != "name" {
+		t.Errorf("bound value = %q, want name", btn.Text)
 	}
-	cell.Layout(render.Rect{X: 0, Y: 0, W: W, H: natural.H})
-	cell.Draw(surf)
+	if b := btn.Bounds(); b.W <= 0 || b.H <= 0 {
+		t.Errorf("bound Title button bounds %v, want non-empty", b)
+	}
+	grid := core.FindByID(in, "ip-fields")
+	gb := grid.Base().Bounds()
+	surf := canvas.NewCPUSurface(W, max(gb.Y+gb.H, 1))
+	grid.Draw(surf)
 	out := filepath.Join(os.TempDir(), "inspector-boundrow.png")
 	f, err := os.Create(out)
 	if err != nil {
@@ -226,28 +181,25 @@ func TestInspector_BoundRowRenders(t *testing.T) {
 	t.Logf("rendered to %s", out)
 }
 
-// TestInspector_BoundRowClickOpensEditor: clicking the readonly chip row
-// swaps it for the bind combo seeded with the binding — the only way to
-// change the selection once made is opening the editor, and clearing the
-// field there unbinds.
+// TestInspector_BoundRowClickOpensEditor: clicking the bound command row
+// opens the bind editor seeded with the binding — the only way to change the
+// selection once made, and clearing the field there unbinds.
 func TestInspector_BoundRowClickOpensEditor(t *testing.T) {
 	in := NewInspector()
 	in.SetSelection(accordionNode())
 	var commits [][3]string
 	bindTestHost(in, map[string]string{"Title": "name"}, &commits)
 
-	wrap, ok := titleRow(t, in).Cells[1].(*core.BaseWidget)
-	if !ok {
-		t.Fatal("bound Title cell is not the marker row")
+	in.OnPropertyActivated(inputs.PropertyActivated{Key: "f:Title", Anchor: laidOutAnchor()})
+	if in.bindPopover == nil {
+		t.Fatal("activating the bound row opened no editor")
 	}
-	if wrap.Base().OnClick == nil {
-		t.Fatal("bound row has no click handler to open the editor")
+	cb := findComboIn(in.bindPopover)
+	if cb == nil {
+		t.Fatal("the bind editor holds no combo")
 	}
-	wrap.Base().OnClick(&core.MouseEvent{})
-
-	cb, ok := titleRow(t, in).Cells[1].(*inputs.ComboBox)
-	if !ok {
-		t.Fatalf("after click, Title cell = %T, want the editable bind combo", titleRow(t, in).Cells[1])
+	if cb.ComboVariant() != inputs.ComboFreeSolo {
+		t.Errorf("editor combo variant = %v, want ComboFreeSolo", cb.ComboVariant())
 	}
 	if got := cb.Value(); got != "name" {
 		t.Errorf("editor seeds %q, want the current binding", got)
@@ -258,9 +210,13 @@ func TestInspector_BoundRowClickOpensEditor(t *testing.T) {
 // columns under Record and functions under Function — machine values stay
 // bare so commits parse unchanged, while labels carry the symbols.
 func TestInspector_BindOptionsGroupedByProvenance(t *testing.T) {
-	cb := bindStringCell("x", "", "", false,
-		[]string{"name", "ƒ shout(name)", "title", "ƒ flagLabel(active, name)"},
-		func(string) {})
+	card := NewInspectorBindPopover()
+	card.ShowText("", "", false,
+		[]string{"name", "ƒ shout(name)", "title", "ƒ flagLabel(active, name)"})
+	cb, _ := core.FindByID(card, "ip-bind-text").(*inputs.ComboBox)
+	if cb == nil {
+		t.Fatal("the bind editor holds no ip-bind-text combo")
+	}
 	for _, tc := range []struct{ opt, group string }{
 		{"name", "Record"},
 		{"title", "Record"},
@@ -293,23 +249,26 @@ func TestInspector_BoundTooltipNamesScope(t *testing.T) {
 		return "", ""
 	})
 
-	_, _, tip := boundRowParts(t, titleRow(t, in).Cells[1])
+	tip := titleRow(t, in).Field.Doc
 	for _, want := range []string{"card", "persons", "name"} {
-		if !strings.Contains(tip.Text, want) {
-			t.Errorf("tooltip %q must name %q", tip.Text, want)
+		if !strings.Contains(tip, want) {
+			t.Errorf("tooltip %q must name %q", tip, want)
 		}
 	}
 }
 
 // TestInspector_UnboundPropertyRendersBindCombo: an unbound string property
-// with host options still renders the bind combo (seeded with the static
-// text) — picking a column binds from inside the Fields tree.
+// with host options carries the bind action, and its editor is the bind
+// combo — picking a column binds from inside the Fields grid.
 func TestInspector_UnboundPropertyRendersBindCombo(t *testing.T) {
 	in := NewInspector()
 	in.SetSelection(accordionNode())
 	var commits [][3]string
 	bindTestHost(in, nil, &commits)
 
+	if row := titleRow(t, in); !slices.Contains(row.Actions, inspectorBindAction) {
+		t.Errorf("unbound bindable Title actions = %v, want bind", row.Actions)
+	}
 	cb := titleCombo(t, in)
 	if cb.ComboVariant() != inputs.ComboFreeSolo {
 		t.Errorf("Title cell variant = %v, want ComboFreeSolo", cb.ComboVariant())
@@ -324,16 +283,13 @@ func TestInspector_UnboundPropertyRendersBindCombo(t *testing.T) {
 func TestInspector_StaticEditorWithoutHost(t *testing.T) {
 	in := NewInspector()
 	in.SetSelection(accordionNode())
-	for _, r := range in.fieldsRows() {
-		if string(r.Key) != "f:Title" {
-			continue
-		}
-		if _, isCombo := r.Cells[1].(*inputs.ComboBox); isCombo {
-			t.Error("unhosted Title must render the static editor, not a bind combo")
-		}
-		return
+	row := titleRow(t, in)
+	if row.Kind != inputs.PropertyValue {
+		t.Errorf("unhosted Title kind = %v, want a value row", row.Kind)
 	}
-	t.Fatal("Fields tree has no Title row for the Accordion")
+	if slices.Contains(row.Actions, inspectorBindAction) {
+		t.Error("unhosted Title must not offer the bind action")
+	}
 }
 
 // badgeIconTestHost wires an Inspector over an unbound Badge whose Icon
@@ -365,32 +321,13 @@ func badgeIconTestHost(doc *models.Document, in *Inspector, bound map[string]str
 	)
 }
 
-func badgeIconRow(t *testing.T, in *Inspector) data.Row {
+func badgeIconRow(t *testing.T, in *Inspector) inputs.PropertyRow {
 	t.Helper()
-	for _, r := range in.fieldsRows() {
-		if string(r.Key) == "f:Icon" {
-			return r
-		}
+	r, ok := propRowByKey(in.fieldsRows(), "f:Icon")
+	if !ok {
+		t.Fatal("Fields grid has no Icon row for the Badge")
 	}
-	t.Fatal("Fields tree has no Icon row for the Badge")
-	return data.Row{}
-}
-
-// nameCellHasAdd reports whether the row's name cell carries the conditions
-// ⊕ (a Button beside the label).
-func nameCellHasAdd(w core.Widget) bool {
-	if w == nil {
-		return false
-	}
-	for _, ch := range w.Children() {
-		if _, ok := ch.(*inputs.Button); ok {
-			return true
-		}
-		if nameCellHasAdd(ch) {
-			return true
-		}
-	}
-	return false
+	return r
 }
 
 // TestInspector_UnboundBindableKeepsConditionsAdd: a bindable-but-unbound
@@ -405,13 +342,10 @@ func TestInspector_UnboundBindableKeepsConditionsAdd(t *testing.T) {
 	badgeIconTestHost(doc, in, nil, &commits)
 
 	row := badgeIconRow(t, in)
-	if len(row.Cells) != 2 {
-		t.Fatalf("Icon row should carry name + value cells, got %d", len(row.Cells))
+	if !slices.Contains(row.Actions, inspectorBindAction) {
+		t.Errorf("Icon actions = %v, want bind", row.Actions)
 	}
-	if _, ok := row.Cells[1].(*inputs.ComboBox); !ok {
-		t.Errorf("Icon cell = %T, want the bind combo as the otherwise editor", row.Cells[1])
-	}
-	if !nameCellHasAdd(row.Cells[0]) {
+	if !slices.Contains(row.Actions, condActionAdd) {
 		t.Error("unbound Icon must keep the conditions ⊕")
 	}
 	if row.HasKids {
@@ -441,11 +375,13 @@ func TestInspector_BoundBindableHidesConditionsAdd(t *testing.T) {
 	badgeIconTestHost(doc, in, map[string]string{"Icon": "status"}, &commits)
 
 	row := badgeIconRow(t, in)
-	_, val, _ := boundRowParts(t, row.Cells[1])
-	if got := val.Text; got != "status" {
+	if row.Kind != inputs.PropertyCommand {
+		t.Errorf("bound Icon kind = %v, want a command row", row.Kind)
+	}
+	if got := row.Note; got != "status" {
 		t.Errorf("bound Icon value = %q, want the column", got)
 	}
-	if nameCellHasAdd(row.Cells[0]) {
+	if slices.Contains(row.Actions, condActionAdd) {
 		t.Error("bound Icon must not offer the conditions ⊕")
 	}
 	if row.HasKids {
@@ -475,15 +411,13 @@ func checkboxCheckedTestHost(in *Inspector, bound map[string]string, commits *[]
 	})
 }
 
-func checkboxCheckedRow(t *testing.T, in *Inspector) data.Row {
+func checkboxCheckedRow(t *testing.T, in *Inspector) inputs.PropertyRow {
 	t.Helper()
-	for _, r := range in.fieldsRows() {
-		if string(r.Key) == "f:Checked" {
-			return r
-		}
+	r, ok := propRowByKey(in.fieldsRows(), "f:Checked")
+	if !ok {
+		t.Fatal("Fields grid has no Checked row for the Checkbox")
 	}
-	t.Fatal("Fields tree has no Checked row for the Checkbox")
-	return data.Row{}
+	return r
 }
 
 // TestInspector_CheckedBindsInRow: a Checkbox's Checked bool offers its bind
@@ -497,22 +431,25 @@ func TestInspector_CheckedBindsInRow(t *testing.T) {
 	checkboxCheckedTestHost(in, nil, &commits)
 
 	row := checkboxCheckedRow(t, in)
-	if len(row.Cells) != 2 {
-		t.Fatalf("Checked row should carry name + value cells, got %d", len(row.Cells))
+	if row.Kind != inputs.PropertyValue || row.Field.Type != catalog.FieldBool {
+		t.Fatalf("Checked row = %v %v, want a bool value row", row.Kind, row.Field.Type)
 	}
-	wrap, ok := row.Cells[1].(*core.BaseWidget)
-	if !ok {
-		t.Fatalf("Checked cell = %T, want the checkbox-plus-picker row", row.Cells[1])
+	if !slices.Contains(row.Actions, inspectorBindAction) {
+		t.Fatalf("Checked actions = %v, want bind", row.Actions)
+	}
+	in.OnPropertyAction(inputs.PropertyActionEvent{Key: row.Key, Action: inspectorBindAction, Anchor: laidOutAnchor()})
+	if in.bindPopover == nil {
+		t.Fatal("the bind action opened no editor")
 	}
 	var sawBox, sawPick bool
-	for _, ch := range wrap.Children() {
-		switch ch.(type) {
+	walkWidgets(in.bindPopover, func(w core.Widget) {
+		switch w.(type) {
 		case *inputs.Checkbox:
 			sawBox = true
 		case *inputs.ComboBox:
 			sawPick = true
 		}
-	}
+	})
 	if !sawBox || !sawPick {
 		t.Errorf("Checked cell holds checkbox=%v picker=%v, want both in one row", sawBox, sawPick)
 	}
@@ -531,11 +468,13 @@ func TestInspector_CheckedBoundHidesConditionsAdd(t *testing.T) {
 	checkboxCheckedTestHost(in, map[string]string{"Checked": "enabled"}, &commits)
 
 	row := checkboxCheckedRow(t, in)
-	_, val, _ := boundRowParts(t, row.Cells[1])
-	if got := val.Text; got != "enabled" {
+	if row.Kind != inputs.PropertyCommand {
+		t.Errorf("bound Checked kind = %v, want a command row", row.Kind)
+	}
+	if got := row.Note; got != "enabled" {
 		t.Errorf("bound Checked value = %q, want the column", got)
 	}
-	if nameCellHasAdd(row.Cells[0]) {
+	if slices.Contains(row.Actions, condActionAdd) {
 		t.Error("bound Checked must not offer the conditions ⊕")
 	}
 	if row.HasKids {

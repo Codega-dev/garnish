@@ -40,17 +40,17 @@ func TestConditionNameCellChildIDs(t *testing.T) {
 	}
 }
 
-// TestConditionNameCellBinding pins the fieldConditions binding over the
-// card: the cell shows the passed label's text, and its ⊕ fires the
-// passed button's click (which carries the add).
+// TestConditionNameCellBinding pins the card's own binding surface: the
+// cell shows the label it is given, its ⊕ shows once offered and fires the
+// add subscribers, and withdrawing the offer hides it.
 func TestConditionNameCellBinding(t *testing.T) {
 	useLightTheme()
 
-	fc := refsTestFC(nil, true)
 	fired := false
-	add := inputs.NewButton("t-add", "")
-	add.SubscribeClicked(func() { fired = true })
-	w := fc.nameCell("t-nc", inputs.NewLabel("t-name", "Status"), add)
+	w := NewConditionNameCell("t-nc")
+	w.SetLabel("Status")
+	w.SetAddVisible(true)
+	w.SubscribeAdd(func() { fired = true })
 	lbl, ok := core.FindByID(w, "t-nc-label").(*inputs.Label)
 	if !ok || lbl == nil {
 		t.Fatal("the name cell must carry the label under its stable id")
@@ -70,9 +70,9 @@ func TestConditionNameCellBinding(t *testing.T) {
 		t.Error("the cell's ⊕ must fire the add it was bound with")
 	}
 
-	plain := fc.nameCell("t-nc-plain", inputs.NewLabel("t-name-plain", "Status"), nil)
-	if got := core.FindByID(plain, "t-nc-plain-add").(*inputs.Button); got.IsVisible() {
-		t.Error("a nil ⊕ must hide the cell's add button")
+	w.SetAddVisible(false)
+	if btn.IsVisible() {
+		t.Error("withdrawing the offer must hide the cell's add button")
 	}
 }
 

@@ -162,6 +162,9 @@ func TestWindowRows_SurfaceProjectChoice(t *testing.T) {
 	if len(rows) != 4 {
 		t.Fatalf("window rows = %d, want header + 3 fields", len(rows))
 	}
+	if rows[0].Kind != inputs.PropertySection {
+		t.Errorf("first window row kind = %v, want the Window section", rows[0].Kind)
+	}
 	keys := map[string]bool{}
 	for _, r := range rows[1:] {
 		keys[string(r.Key)] = true
@@ -227,11 +230,10 @@ func TestWindowRows_CommitPersists(t *testing.T) {
 	if len(rows) != 4 {
 		t.Fatalf("window rows = %d, want header + 3 fields", len(rows))
 	}
-	widthCell, ok := rows[1].Cells[1].(*inputs.TextInput)
-	if !ok {
-		t.Fatalf("width cell is %T, want *inputs.TextInput", rows[1].Cells[1])
+	if rows[1].Key != "window:width" {
+		t.Fatalf("second window row = %q, want window:width", rows[1].Key)
 	}
-	widthCell.SetText("1280")
+	in.OnPropertyEdited(inputs.PropertyEdited{Key: rows[1].Key, Value: 1280})
 	if got := windowconfig.Load(dir).Width; got != 1280 {
 		t.Errorf("saved width = %d, want 1280", got)
 	}

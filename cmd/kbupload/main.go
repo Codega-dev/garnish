@@ -16,6 +16,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
+	"example.com/omni/platform"
 	"github.com/ricochet2200/glimmer/files"
 )
 
@@ -34,7 +35,7 @@ func main() {
 		root = os.Args[1]
 	}
 	if len(os.Args) > 2 {
-		destPrefix = normalizeDestPrefix(os.Args[2])
+		destPrefix = normalizeDestPrefix(os.Args[2], platform.GitBashExePath())
 	}
 
 	// Collect every .md under root — plus the screenshots that belong to the
@@ -115,10 +116,13 @@ func main() {
 // tree under a bogus "C:/Program Files/Git/…" folder. PowerShell and cmd pass
 // "/" through untouched. We detect the drive-letter mangling and strip the
 // install root so every shell produces the same destination.
-func normalizeDestPrefix(arg string) string {
+//
+// exePath is Git Bash's EXEPATH value (the Git program dir), passed in by the
+// caller; "" means unknown.
+func normalizeDestPrefix(arg, exePath string) string {
 	p := windowsSlashes(strings.TrimSpace(arg))
 	if isWindowsAbs(p) {
-		p = stripInstallRoot(p)
+		p = stripInstallRoot(p, exePath)
 	}
 	return "/" + strings.Trim(p, "/")
 }
@@ -138,13 +142,14 @@ func isWindowsAbs(p string) bool {
 }
 
 // stripInstallRoot removes the MSYS/Git install root that a mangled leading "/"
-// expanded to, recovering the intended logical path. Git Bash exports EXEPATH
-// pointing at the Git program dir ("…/Git/bin" or "…/Git"); a leading "/" maps
-// to that dir or its parent, so both are tried (longest first). If the root
-// can't be identified the prefix is treated as the wiki root — a drive path is
-// never a valid destination — with a hint to avoid the leading slash.
-func stripInstallRoot(p string) string {
-	exe := windowsSlashes(strings.TrimRight(os.Getenv("EXEPATH"), "/\\"))
+// expanded to, recovering the intended logical path. exePath is Git Bash's
+// EXEPATH value, passed in by the caller ("" when unknown), pointing at the Git
+// program dir ("…/Git/bin" or "…/Git"); a leading "/" maps to that dir or its
+// parent, so both are tried (longest first). If the root can't be identified
+// the prefix is treated as the wiki root — a drive path is never a valid
+// destination — with a hint to avoid the leading slash.
+func stripInstallRoot(p, exePath string) string {
+	exe := windowsSlashes(strings.TrimRight(exePath, "/\\"))
 	var roots []string
 	if exe != "" {
 		roots = append(roots, exe, path.Dir(exe)) // "…/Git/bin", then "…/Git"

@@ -39,6 +39,30 @@ func TestPath_HonoursATestRedirectedConfigDir(t *testing.T) {
 	}
 }
 
+// TestPath_HonoursARedirectOutsideTheTempDir: a config dir redirected away
+// from the starting one is honoured even when it is not under os.TempDir().
+func TestPath_HonoursARedirectOutsideTheTempDir(t *testing.T) {
+	rel, err := os.MkdirTemp(".", "redirect-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(rel) })
+	dir, err := filepath.Abs(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := filepath.Rel(os.TempDir(), dir); err == nil && !strings.HasPrefix(r, "..") {
+		t.Fatalf("%q lies under os.TempDir() %q; the test needs a dir outside it", dir, os.TempDir())
+	}
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	want := filepath.Join(dir, "garnish", "settings.json")
+	if got := Path(); got != want {
+		t.Fatalf("Path() = %q, want the redirected %q", got, want)
+	}
+}
+
 // TestDefaults_UnderGoTestNeverReachProduction pins the guard that keeps an
 // unseeded test off the production server: one slow DNS failure per bound
 // Designer pushed the pages package past go test's timeout in every gate.

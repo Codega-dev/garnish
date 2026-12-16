@@ -43,20 +43,20 @@ func TestDecorateCard_FillsValuesForPlanTaskWithParent(t *testing.T) {
 	now := time.Date(2026, time.November, 27, 15, 4, 0, 0, time.UTC)
 	record := map[string]any{
 		"kind":      "plantasks",
-		"title":     "Plan 448.2 — review the lanes",
+		"title":     "Epic 448.2 — review the lanes",
 		"state":     map[string]any{"name": "in_review", "category": "open", "stateType": "in_progress", "turn": "human"},
 		"assignee":  map[string]any{"name": "Rick"},
-		"parent":    map[string]any{"title": "Plan 448 — ticket board"},
+		"parent":    map[string]any{"title": "Epic 448 — ticket board"},
 		"updatedAt": now.Add(-12 * time.Minute).Format(time.RFC3339),
 		"createdAt": now.Add(-3 * 24 * time.Hour).Format(time.RFC3339),
 	}
 	var card inputs.KanbanCard
 	DecorateCard(record, &card, now, nil)
 	want := []inputs.KanbanCardValue{
-		{Key: "kind", Text: "Plan task"},
+		{Key: "kind", Text: "Epic task"},
 		{Key: "state", Text: "In Review", Tone: inputs.ToneWarning},
 		{Key: "assignee", Text: "Rick"},
-		{Key: "parent", Text: "Plan 448 — ticket board"},
+		{Key: "parent", Text: "Epic 448 — ticket board"},
 		{Key: "changed", Text: "12m"},
 		{Key: "created", Text: "3d"},
 	}

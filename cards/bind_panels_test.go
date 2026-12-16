@@ -1572,12 +1572,14 @@ func TestToolbarContentPanel_Members(t *testing.T) {
 	var got changes
 	p.SubscribeChanged(got.record)
 	p.SetDataset(nil)
-	if len(p.host.Children()) != 1 {
-		t.Fatalf("unselected content = %d rows, want the prompt", len(p.host.Children()))
+	if !p.noteEmpty.IsVisible() || len(p.membersHost.Children()) != 0 {
+		t.Fatalf("unselected content: prompt visible %v, %d member rows; want the prompt and no rows",
+			p.noteEmpty.IsVisible(), len(p.membersHost.Children()))
 	}
 	p.SetSection("bar-rail-1")
-	if len(p.host.Children()) != 2 {
-		t.Fatalf("group content = %d rows, want 1 member + Add", len(p.host.Children()))
+	if !p.membersSection.IsVisible() || len(p.membersHost.Children()) != 1 {
+		t.Fatalf("group content: members section visible %v, %d member rows; want visible with 1 row",
+			p.membersSection.IsVisible(), len(p.membersHost.Children()))
 	}
 	p.addMember("bar-rail-1")
 	if ms := contentMembers(&bar.Children[0]); len(ms) != 2 {
@@ -1591,8 +1593,8 @@ func TestToolbarContentPanel_Members(t *testing.T) {
 		t.Error("member edits must publish")
 	}
 	p.SetSection("bar-sep-1")
-	if len(p.host.Children()) != 1 {
-		t.Error("dividers carry no content — one note row")
+	if !p.noteDivider.IsVisible() || p.membersSection.IsVisible() {
+		t.Error("dividers carry no content — the divider note, no members section")
 	}
 }
 

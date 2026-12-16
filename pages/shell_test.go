@@ -296,16 +296,17 @@ func TestShell_DrawerHidesClosedNav(t *testing.T) {
 }
 
 // TestShell_ProjectMenuAttaches checks every kind accepts the project menu
-// without panicking, including a TabView whose Build() never added the
-// trailing action (fresh shells must create it).
+// without panicking. The rail and tab shells no longer grow chrome for it —
+// the page's top bar carries the menu (MainPage.wireProjectMenu) — so a
+// fresh rail shell just accepts the call and keeps its shape.
 func TestShell_ProjectMenuAttaches(t *testing.T) {
 	items := []menus.MenuItem{{Label: "New Project", OnClick: func() {}}}
 	for _, kind := range AllShellKinds {
 		s := fillShell(NewAppShell(kind, "menu-shell"), []string{"Home"})
 		s.AttachProjectMenu(items) // must not panic
 	}
-	// The wrapped-Build path: main_page.glimmer.go ships the spacer+action,
-	// so Attach must reuse the existing entry rather than appending another.
+	// The wrapped-Build path: a rail that ships a trailing action keeps it
+	// as the menu's home rather than appending another entry.
 	tv := inputs.NewTabView("existing-rail")
 	tv.Vertical = true
 	tv.AddTab("Home", inputs.NewLabel("home", "Home"))

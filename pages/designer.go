@@ -18,6 +18,7 @@ import (
 	"example.com/garnish/cards"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/action"
+	gcatalog "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
@@ -41,8 +42,8 @@ type ActiveDocEvent struct {
 // siblings — see the "no leaky abstractions" rule in CLAUDE.md.
 //
 // **invariant:** when canvasTabs has zero tabs, canvas is nil and
-// canvasPlaceholder is mounted on canvasPlaceholderHost. When at least
-// one tab is open, canvas points at the active tab's Canvas widget.
+// canvasPlaceholder (the declared empty-canvas label) is visible. When at
+// least one tab is open, canvas points at the active tab's Canvas widget.
 // **invariant:** inspectorBaseline is non-nil only between a fresh
 // refreshInspector() (which arms it) and the first inspector-driven prop
 // edit (which consumes it). undo/redo disarm it before they refresh.
@@ -51,10 +52,11 @@ type Designer struct {
 
 	registry *catalog.Registry
 
-	canvas                *widgets.Canvas // active canvas — reassigned on tab change
-	canvasTabs            *inputs.TabView
-	canvasPlaceholder     core.Widget
-	canvasPlaceholderHost core.Widget
+	canvas     *widgets.Canvas // active canvas — reassigned on tab change
+	canvasTabs *inputs.TabView
+	// canvasPlaceholder is the declared empty-canvas label: visible only
+	// while no tab is open.
+	canvasPlaceholder *inputs.Label
 
 	// explorer is the designer page's file browser. Kept so tab-initiated
 	// renames can refresh the tree's directory after moving the file.
@@ -68,6 +70,17 @@ type Designer struct {
 	// designer's banner so the user sees why a file didn't open. Resolved in
 	// Wire from the designer.glimmer.go "Alert1"; nil when no alert is present.
 	openAlert *inputs.NotificationList
+
+	// pickFile opens the file picker for the Open, Save As and Export Go
+	// flows. title names the flow ("Open", "Save As", "Export Go");
+	// defaultName and activePath seed the picker; onPick receives the chosen
+	// path, or "" on cancel. Nil means openFilePicker; tests override it to
+	// avoid opening a modal.
+	pickFile func(title, defaultName, activePath string, onPick func(path string))
+	// pickDir opens the directory picker for the "Open Project" flow, seeded
+	// with activePath. Nil means openDirPicker; tests override it to avoid
+	// opening a modal.
+	pickDir func(title, activePath string, onPick func(path string))
 
 	inspectorBody     *inputs.Container
 	inspectorChrome   *cards.Inspector // the scaffold widget; driven via SetSelection
@@ -207,14 +220,22 @@ func (d *Designer) SubscribeProjectChanged(fn func(string)) func() {
 // is declared once; re-declaring (Files ensuring overlap first) is a
 // no-op so construction order never matters.
 func declareDesignerActions(reg *action.Registry) {
+	pathParam := func() []action.Param {
+		return []action.Param{{
+			Name:     "path",
+			Type:     gcatalog.FieldString,
+			Required: false,
+			Doc:      "A non-empty path is used directly and no picker opens.",
+		}}
+	}
 	for _, a := range []action.Action{
 		{ID: "file.new", Label: "New"},
 		{ID: "page.new", Label: "New Page…"},
 		{ID: "project.new", Label: "New Project…"},
-		{ID: "file.open", Label: "Open"},
+		{ID: "file.open", Label: "Open", Params: pathParam()},
 		{ID: "file.save", Label: "Save"},
-		{ID: "file.saveAs", Label: "Save As…"},
-		{ID: "file.exportGo", Label: "Export Go"},
+		{ID: "file.saveAs", Label: "Save As…", Params: pathParam()},
+		{ID: "file.exportGo", Label: "Export Go", Params: pathParam()},
 		{ID: "edit.undo", Label: "Undo"},
 		{ID: "edit.redo", Label: "Redo"},
 		{ID: "view.preview", Label: "Preview"},
@@ -283,6 +304,15 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 		_, _ = reg.Handle(d, id, h)
 		_, _ = reg.Handle(nil, id, h)
 	}
+	// bindBothArgs is bindBoth for a handler that reads its action.Args.
+	bindBothArgs := func(id string, run func(action.Args)) {
+		h := action.Handler{Run: func(_ context.Context, args action.Args) (action.Result, error) {
+			run(args)
+			return action.Result{}, nil
+		}}
+		_, _ = reg.Handle(d, id, h)
+		_, _ = reg.Handle(nil, id, h)
+	}
 	bindBoth("file.new", func() {
 		d.OpenCanvasTab("")
 		status("New project.")
@@ -301,14 +331,15 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	bindBoth("project.new", func() {
 		d.showNewProjectDialog(status)
 	})
-	bindBoth("file.open", func() {
-		// Test/scripted use: GARNISH_OPEN names the path directly. Daily
-		// use: pop the file picker; cancel does nothing.
-		if path := os.Getenv("GARNISH_OPEN"); path != "" {
+	bindBothArgs("file.open", func(args action.Args) {
+		// A non-empty path argument names the file directly (tests,
+		// scripts, chat tools). Otherwise pop the file picker; cancel does
+		// nothing.
+		if path, _ := args.String("path"); path != "" {
 			d.OpenCanvasTab(path)
 			return
 		}
-		openFilePicker(d, "Open", "untitled"+docExt, d.ActivePath(), func(path string) {
+		d.openFile("Open", "untitled"+docExt, d.ActivePath(), func(path string) {
 			if path == "" {
 				return
 			}
@@ -318,28 +349,28 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	bindScoped("file.save", func() {
 		d.Save(status)
 	})
-	bindBoth("file.saveAs", func() {
+	bindBothArgs("file.saveAs", func(args action.Args) {
 		if d.ActiveCanvas() == nil {
 			status("Nothing to save.")
 			return
 		}
-		if path := os.Getenv("GARNISH_SAVEAS"); path != "" {
+		if path, _ := args.String("path"); path != "" {
 			d.SaveAs(path, status)
 			return
 		}
-		openFilePicker(d, "Save As", "untitled"+docExt, d.ActivePath(), func(path string) {
+		d.openFile("Save As", "untitled"+docExt, d.ActivePath(), func(path string) {
 			if path == "" {
 				return
 			}
 			d.SaveAs(path, status)
 		})
 	})
-	bindBoth("file.exportGo", func() {
-		if path := os.Getenv("GARNISH_EXPORT"); path != "" {
+	bindBothArgs("file.exportGo", func(args action.Args) {
+		if path, _ := args.String("path"); path != "" {
 			d.Export(path, status)
 			return
 		}
-		openFilePicker(d, "Export Go", "exported.go", d.ActivePath(), func(path string) {
+		d.openFile("Export Go", "exported.go", d.ActivePath(), func(path string) {
 			if path == "" {
 				return
 			}
@@ -366,17 +397,32 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	})
 }
 
-// PromptOpenProject runs the Open Project flow: GARNISH_OPEN_DIR names the
-// directory directly (tests, scripts); otherwise the dirs-only picker
-// opens seeded at the active document. Cancel no-ops. Hosts that gate on
-// sibling state (file editors) call OpenProject after their own prompt
-// instead of going through here.
-func (d *Designer) PromptOpenProject(status func(string)) {
-	if dir := os.Getenv("GARNISH_OPEN_DIR"); dir != "" {
-		d.OpenProject(dir, status)
+// openFile opens the file picker through the pickFile seam, falling back
+// to openFilePicker mounted under the designer.
+func (d *Designer) openFile(title, defaultName, activePath string, onPick func(path string)) {
+	if d.pickFile != nil {
+		d.pickFile(title, defaultName, activePath, onPick)
 		return
 	}
-	openDirPicker(d, "Open Project", d.ActivePath(), func(dir string) {
+	openFilePicker(d, title, defaultName, activePath, onPick)
+}
+
+// openDir opens the directory picker through the pickDir seam, falling
+// back to openDirPicker mounted under the designer.
+func (d *Designer) openDir(title, activePath string, onPick func(path string)) {
+	if d.pickDir != nil {
+		d.pickDir(title, activePath, onPick)
+		return
+	}
+	openDirPicker(d, title, activePath, onPick)
+}
+
+// PromptOpenProject runs the Open Project flow: the dirs-only picker (the
+// pickDir seam) opens seeded at the active document, and a pick opens that
+// project. Cancel no-ops. Hosts that gate on sibling state (file editors)
+// call OpenProject after their own prompt instead of going through here.
+func (d *Designer) PromptOpenProject(status func(string)) {
+	d.openDir("Open Project", d.ActivePath(), func(dir string) {
 		if dir == "" {
 			return
 		}

@@ -83,6 +83,9 @@ func init() {
 	projectwidgets.Builders["ProjectDialog"] = func() core.Widget { return NewProjectDialog() }
 	projectwidgets.BuilderQualifiers["ProjectDialog"] = "pages"
 	projectwidgets.BuilderSourcePaths["ProjectDialog"] = "pages/project_dialog.glimmer.go"
+	projectwidgets.Builders["RecordScopeSection"] = func() core.Widget { return NewRecordScopeSection() }
+	projectwidgets.BuilderQualifiers["RecordScopeSection"] = "pages"
+	projectwidgets.BuilderSourcePaths["RecordScopeSection"] = "pages/record_scope_section.glimmer.go"
 	projectwidgets.Builders["ReviewZoom"] = func() core.Widget { return NewReviewZoom() }
 	projectwidgets.BuilderQualifiers["ReviewZoom"] = "pages"
 	projectwidgets.BuilderSourcePaths["ReviewZoom"] = "pages/review_zoom.glimmer.go"
@@ -92,6 +95,15 @@ func init() {
 	projectwidgets.Builders["Settings"] = func() core.Widget { return NewSettings() }
 	projectwidgets.BuilderQualifiers["Settings"] = "pages"
 	projectwidgets.BuilderSourcePaths["Settings"] = "pages/settings.glimmer.go"
+	projectwidgets.Builders["StepHeaderSection"] = func() core.Widget { return NewStepHeaderSection() }
+	projectwidgets.BuilderQualifiers["StepHeaderSection"] = "pages"
+	projectwidgets.BuilderSourcePaths["StepHeaderSection"] = "pages/step_header_section.glimmer.go"
+	projectwidgets.Builders["TabHeaderInspector"] = func() core.Widget { return NewTabHeaderInspector() }
+	projectwidgets.BuilderQualifiers["TabHeaderInspector"] = "pages"
+	projectwidgets.BuilderSourcePaths["TabHeaderInspector"] = "pages/tab_header_inspector.glimmer.go"
+	projectwidgets.Builders["TabHeaderSection"] = func() core.Widget { return NewTabHeaderSection() }
+	projectwidgets.BuilderQualifiers["TabHeaderSection"] = "pages"
+	projectwidgets.BuilderSourcePaths["TabHeaderSection"] = "pages/tab_header_section.glimmer.go"
 	projectwidgets.Builders["TableBrowser"] = func() core.Widget { return NewTableBrowser() }
 	projectwidgets.BuilderQualifiers["TableBrowser"] = "pages"
 	projectwidgets.BuilderSourcePaths["TableBrowser"] = "pages/table_browser.glimmer.go"

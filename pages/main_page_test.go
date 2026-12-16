@@ -215,7 +215,10 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		return a
 	}
 
-	t.Setenv(supervise.ReportEnv, supervise.BuildReport{From: "graft", Fixes: 2, Notices: []string{"1 fix skipped (no commit recorded)."}}.Encode())
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+
+	os.Args = []string{"garnish", supervise.ReportFlag + supervise.BuildReport{From: "graft", Fixes: 2, Notices: []string{"1 fix skipped (no commit recorded)."}}.Encode()}
 	s := newTestShell(t)
 	a := alertOf(s)
 	if !a.Open {
@@ -225,7 +228,7 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		t.Errorf("alert body = %q", a.BodyText())
 	}
 
-	t.Setenv(supervise.ReportEnv, supervise.BuildReport{From: "checkout", Downgrade: "pages/tickets.go:1:1: boom"}.Encode())
+	os.Args = []string{"garnish", supervise.ReportFlag + supervise.BuildReport{From: "checkout", Downgrade: "pages/tickets.go:1:1: boom"}.Encode()}
 	s = newTestShell(t)
 	a = alertOf(s)
 	if !a.Open {
@@ -238,7 +241,7 @@ func TestMainPage_BuildReportAlert(t *testing.T) {
 		t.Errorf("downgrade alert leaks the build error: %q", a.BodyText())
 	}
 
-	t.Setenv(supervise.ReportEnv, "")
+	os.Args = []string{"garnish"}
 	s = newTestShell(t)
 	if a := alertOf(s); a.Open {
 		t.Error("plain launch should leave the alert closed")
@@ -362,15 +365,25 @@ func TestMainPage_CtrlS_SavesWithCanvasEditorFocused(t *testing.T) {
 	}
 }
 
+// stubFilePicker overrides the designer's file picker seam so the Open,
+// Save As and Export Go flows pick paths[title] synchronously instead of
+// opening a modal. A title with no entry cancels (picks "").
+func stubFilePicker(d *Designer, paths map[string]string) {
+	d.pickFile = func(title, _, _ string, onPick func(path string)) {
+		onPick(paths[title])
+	}
+}
+
 // TestMainPage_DragDropExportFlow runs the M9 acceptance scenario without
 // a game loop: synthesize a drop on the canvas, mutate the resulting
 // node's props, save, export Go, and validate the output parses.
 func TestMainPage_DragDropExportFlow(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("GARNISH_SAVEAS", filepath.Join(dir, "doc.garnish"))
-	t.Setenv("GARNISH_EXPORT", filepath.Join(dir, "exported.go"))
-
 	s := newTestShell(t)
+	stubFilePicker(designerOf(t, s), map[string]string{
+		"Save As":   filepath.Join(dir, "doc.garnish"),
+		"Export Go": filepath.Join(dir, "exported.go"),
+	})
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
@@ -390,7 +403,7 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 
 	node.Props["text"] = "Mutated"
 
-	mustRunAction(t, s, "file.saveAs")
+	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": filepath.Join(dir, "doc.garnish")})
 	if _, err := os.Stat(filepath.Join(dir, "doc.garnish")); err != nil {
 		t.Fatalf("expected saved file, got %v", err)
 	}
@@ -403,7 +416,7 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 		t.Fatalf("expected Mutated to survive round-trip, got %v", got)
 	}
 
-	mustRunAction(t, s, "file.exportGo")
+	mustRunActionWith(t, s, "file.exportGo", map[string]any{"path": filepath.Join(dir, "exported.go")})
 	exportedBytes, err := os.ReadFile(filepath.Join(dir, "exported.go"))
 	if err != nil {
 		t.Fatalf("expected exported file, got %v", err)
@@ -424,8 +437,6 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.glimmer.go")
-	t.Setenv("GARNISH_SAVEAS", path)
-	t.Setenv("GARNISH_OPEN", path)
 
 	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
@@ -436,7 +447,7 @@ func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	node := &c.Doc().Root.Children[0]
 	node.Props["text"] = "Mutated"
 
-	mustRunAction(t, s, "file.saveAs")
+	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": path})
 	saved, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("expected saved file at %s, got %v", path, err)
@@ -449,7 +460,7 @@ func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	}
 
 	s2 := newTestShell(t)
-	mustRunAction(t, s2, "file.open")
+	mustRunActionWith(t, s2, "file.open", map[string]any{"path": path})
 	doc2 := designerOf(t, s2).ActiveCanvas().Doc()
 	if len(doc2.Root.Children) != 1 {
 		t.Fatalf("expected one child after reopen, got %d", len(doc2.Root.Children))
@@ -488,17 +499,15 @@ func (page *Page) Build() {
 	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	t.Setenv("GARNISH_OPEN", path)
-	t.Setenv("GARNISH_SAVEAS", path)
-
 	s := newTestShell(t)
 	d := designerOf(t, s)
+	stubFilePicker(d, map[string]string{"Open": path, "Save As": path})
 	d.ActiveCanvas().Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
-	mustRunAction(t, s, "file.open")
+	mustRunActionWith(t, s, "file.open", map[string]any{"path": path})
 	if !d.ActiveCanvas().OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Label"}) {
 		t.Fatalf("OnDrop should accept Label")
 	}
-	mustRunAction(t, s, "file.saveAs")
+	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": path})
 	out, _ := os.ReadFile(path)
 	got := string(out)
 	if !strings.Contains(got, "PageHelper") {
@@ -571,16 +580,14 @@ func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
 	tmp := filepath.Join(t.TempDir(), "doc.glimmer.go")
-	t.Setenv("GARNISH_SAVEAS", tmp)
-	t.Setenv("GARNISH_OPEN", tmp)
 
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
 		t.Fatalf("seed drop failed")
 	}
-	mustRunAction(t, s, "file.saveAs")
+	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": tmp})
 
 	s2 := newTestShell(t)
-	mustRunAction(t, s2, "file.open")
+	mustRunActionWith(t, s2, "file.open", map[string]any{"path": tmp})
 	c2 := designerOf(t, s2).ActiveCanvas()
 	// 2 nodes: the root and the one Button child.
 	if got := c2.NodeCount(); got != 2 {
