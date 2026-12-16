@@ -89,6 +89,37 @@ func TestStagedHosts_ParseToStagingTypes(t *testing.T) {
 	}
 }
 
+// A view file may place the default ticket detail view where it declares
+// NewTicketDetails("details"): the staged-host registry parses it to
+// TicketDetailsType, so the tickets host can fill that slot.
+func TestStagedHosts_TicketDetailsParses(t *testing.T) {
+	src := `package views
+
+import "github.com/ricochet2200/glimmer/inputs"
+
+func (d *Detailshost) Build() {
+	root := inputs.NewContainer("root")
+	details := NewTicketDetails("details")
+	root.AddChild(details)
+	after := inputs.NewLabel("after", "after")
+	root.AddChild(after)
+	d.AddChild(root)
+}
+`
+	doc, reasons := DocFromGoSource("detailshost.glimmer.go", []byte(src), stagedHostsReg())
+	if len(reasons) != 0 {
+		t.Fatalf("reasons = %v", reasons)
+	}
+	types := map[string]string{}
+	typesByID(doc.Root, types)
+	if got := types["details"]; got != TicketDetailsType {
+		t.Errorf("node \"details\" type = %q, want %q (all nodes: %v)", got, TicketDetailsType, types)
+	}
+	if _, reasons := DocFromGoSource("detailshost.glimmer.go", []byte(src), catalog.New()); len(reasons) == 0 {
+		t.Error("bare registry accepted TicketDetails — the staged registration must be what admits it")
+	}
+}
+
 // The entries are the load-bearing piece: a bare registry rejects the
 // same source, which is exactly what kept these views on JSON.
 func TestStagedHosts_BareRegistryRejects(t *testing.T) {
