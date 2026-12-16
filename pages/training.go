@@ -154,7 +154,7 @@ func NewTraining() *Training {
 		BaseWidget: core.NewBaseWidget("training"),
 		pendingUI:  make(chan func(), 64),
 		feed:       runsfeed.FromAppSettings(),
-		corpus:     trainingdata.CorpusDir(),
+		corpus:     trainingdata.CorpusDir(appsettings.Load().CorpusDir),
 		openLabels: -1,
 		grid:       runsfeed.NewCorpusSource(),
 	}

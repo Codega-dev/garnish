@@ -78,6 +78,23 @@ func TestClaimletURLRoundTrip(t *testing.T) {
 	}
 }
 
+// TestCorpusDirRoundTrip: a saved corpus directory override survives Load.
+func TestCorpusDirRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	if err := Save(Settings{CorpusDir: "/srv/corpus/train"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().CorpusDir; got != "/srv/corpus/train" {
+		t.Errorf("Load CorpusDir = %q, want /srv/corpus/train", got)
+	}
+	if got := Defaults().CorpusDir; got != "" {
+		t.Errorf("Defaults CorpusDir = %q, want empty", got)
+	}
+}
+
 func TestOrigin(t *testing.T) {
 	cases := []struct {
 		url, want string
