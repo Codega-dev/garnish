@@ -83,12 +83,10 @@ func TestSettingsSecretsNeverSeeded(t *testing.T) {
 	// Under go test appsettings.Path() is a per-process temp file, so Save
 	// seeds exactly what this test reads and the developer's real settings
 	// are never consulted or overwritten.
-	if err := appsettings.Save(appsettings.Settings{
-		ServerURL: "http://localhost:8080/query", APIKey: "user-secret",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = appsettings.Save(appsettings.Settings{}) })
+	f := newFakeOmni(t, "")
+	seedTestSettings(t, appsettings.Settings{
+		ServerURL: f.URL + "/query", APIKey: "user-secret",
+	})
 	s := NewSettings()
 	if _, ok := core.FindByID(s, "settings-chat-key").(*inputs.TextInput); ok {
 		t.Errorf("settings-chat-key: chat field still wired (Plans 6/19 moved chat off Settings)")
