@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"time"
@@ -28,16 +27,17 @@ const projectServerInitTimeout = 60 * time.Second
 // prints last (see cmd/omni/projectserver.go).
 var serverURLLine = regexp.MustCompile(`(?m)^\s*serverURL=(\S+)\s*$`)
 
+// lookupOmniBin resolves the omni binary; tests replace it to point at
+// a fixed path or to fail the lookup.
+var lookupOmniBin = func() (string, error) { return exec.LookPath("omni") }
+
 // defaultProjectServerInit runs `omni project-server init <dir>` and
-// reports the provisioned query URL. OMNI_BIN overrides the binary path
-// (tests, hermetic dev); otherwise "omni" resolves from PATH.
+// reports the provisioned query URL. The omni binary comes from PATH
+// (lookupOmniBin); tests replace that seam to point elsewhere.
 func defaultProjectServerInit(dir string) (string, error) {
-	bin := os.Getenv("OMNI_BIN")
-	if bin == "" {
-		var err error
-		if bin, err = exec.LookPath("omni"); err != nil {
-			return "", fmt.Errorf("omni not on PATH (set OMNI_BIN): %w", err)
-		}
+	bin, err := lookupOmniBin()
+	if err != nil {
+		return "", fmt.Errorf("omni not on PATH: run `omni project-server init` once it is installed: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), projectServerInitTimeout)
 	defer cancel()

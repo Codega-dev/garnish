@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,9 @@ type fakeOmni struct {
 	// connectionsStatus, when non-zero, is the HTTP status the
 	// /auth/connections handler answers with instead of the list.
 	connectionsStatus int
+
+	// mutationCount counts /query requests whose operation is a mutation.
+	mutationCount int
 }
 
 // hits returns the fake server's hit count for path.
@@ -43,6 +47,14 @@ func (f *fakeOmni) hits(path string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls[path]
+}
+
+// mutations returns the number of /query requests whose operation was a
+// mutation.
+func (f *fakeOmni) mutations() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.mutationCount
 }
 
 // setConnectionsStatus makes the /auth/connections handler answer with
@@ -106,6 +118,19 @@ func newFakeOmni(t *testing.T, dsl string) *fakeOmni {
 	// Anything else (GraphQL, plugin routes) answers empty rather than hanging.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		f.count(r.URL.Path)
+		if r.URL.Path == "/query" {
+			body, _ := io.ReadAll(r.Body)
+			var req struct {
+				Query string `json:"query"`
+			}
+			_ = json.Unmarshal(body, &req)
+			q := strings.TrimSpace(req.Query)
+			if strings.HasPrefix(strings.ToLower(q), "mutation") {
+				f.mu.Lock()
+				f.mutationCount++
+				f.mu.Unlock()
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"data":{}}`))
 	})
