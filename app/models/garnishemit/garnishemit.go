@@ -194,12 +194,34 @@ func emitDocumentLiteral(b *bytes.Buffer, doc *models.Document) {
 		}
 		b.WriteString("},\n")
 	}
-	if len(doc.HiddenGroups) > 0 {
-		b.WriteString("HiddenGroups: []string{\n")
-		for _, id := range doc.HiddenGroups {
-			fmt.Fprintf(b, "%q,\n", id)
+	if doc.ShownGroups != nil {
+		ids := append([]string(nil), doc.ShownGroups...)
+		sort.Strings(ids)
+		if len(ids) == 0 {
+			// Emit the empty literal so "set, but nothing shown"
+			// survives a round-trip and never falls back to the
+			// first-open default.
+			b.WriteString("ShownGroups: []string{},\n")
+		} else {
+			b.WriteString("ShownGroups: []string{\n")
+			for _, id := range ids {
+				fmt.Fprintf(b, "%q,\n", id)
+			}
+			b.WriteString("},\n")
 		}
-		b.WriteString("},\n")
+	}
+	if doc.ShownTables != nil {
+		ids := append([]string(nil), doc.ShownTables...)
+		sort.Strings(ids)
+		if len(ids) == 0 {
+			b.WriteString("ShownTables: []string{},\n")
+		} else {
+			b.WriteString("ShownTables: []string{\n")
+			for _, id := range ids {
+				fmt.Fprintf(b, "%q,\n", id)
+			}
+			b.WriteString("},\n")
+		}
 	}
 	if len(doc.Pinned) > 0 {
 		b.WriteString("Pinned: []string{\n")
@@ -284,7 +306,22 @@ func decodeDocumentLiteral(lit *ast.CompositeLit) (*models.Document, error) {
 				return nil, fmt.Errorf("Document.EdgeWaypoints: %w", err)
 			}
 			doc.EdgeWaypoints = items
+		case "ShownGroups":
+			ids, err := decodeStringSlice(kv.Value)
+			if err != nil {
+				return nil, fmt.Errorf("Document.ShownGroups: %w", err)
+			}
+			doc.ShownGroups = ids
+		case "ShownTables":
+			ids, err := decodeStringSlice(kv.Value)
+			if err != nil {
+				return nil, fmt.Errorf("Document.ShownTables: %w", err)
+			}
+			doc.ShownTables = ids
 		case "HiddenGroups":
+			// Legacy input only: older files persisted the hidden
+			// set. Decoded so those files load (the UML page
+			// converts it to ShownGroups on import); never emitted.
 			ids, err := decodeStringSlice(kv.Value)
 			if err != nil {
 				return nil, fmt.Errorf("Document.HiddenGroups: %w", err)
@@ -1116,15 +1153,16 @@ func decodeString(e ast.Expr) (string, error) {
 	return strconv.Unquote(lit.Value)
 }
 
-// decodeStringSlice decodes a []string literal (e.g. HiddenGroups) element
+// decodeStringSlice decodes a []string literal (e.g. ShownGroups) element
 // by element through decodeString, so one malformed entry reports instead
-// of silently dropping the list.
+// of silently dropping the list. The result is non-nil even for an empty
+// literal, so "set, but nothing shown" round-trips distinctly from unset.
 func decodeStringSlice(e ast.Expr) ([]string, error) {
 	lit, ok := e.(*ast.CompositeLit)
 	if !ok {
 		return nil, fmt.Errorf("expected composite literal, got %T", e)
 	}
-	var out []string
+	out := []string{}
 	for _, elt := range lit.Elts {
 		s, err := decodeString(elt)
 		if err != nil {
