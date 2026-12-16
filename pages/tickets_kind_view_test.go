@@ -20,8 +20,8 @@ func TestTicketsKindViewHost(t *testing.T) {
 	if len(kids) != 1 {
 		t.Fatalf("ticket-kind-view has %d children, want 1", len(kids))
 	}
-	if _, ok := kids[0].(*cards.BaseTicket); !ok {
-		t.Fatalf("first child = %T, want *cards.BaseTicket", kids[0])
+	if _, ok := kids[0].(*cards.TicketDetails); !ok {
+		t.Fatalf("first child = %T, want *cards.TicketDetails", kids[0])
 	}
 
 	thread, _ := core.FindByID(page, "ticket-thread").(*inputs.Container)
@@ -45,8 +45,8 @@ func TestTicketsKindViewHost(t *testing.T) {
 	}
 	tree.SetSource(nil)
 	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
-		{Label: "a1", Record: map[string]any{"id": "a-1", "kind": "templatetickets", "title": "A1"}},
-		{Label: "a2", Record: map[string]any{"id": "a-2", "kind": "templatetickets", "title": "A2"}},
+		{Label: "a1", Record: map[string]any{"id": "a-1", "kind": "designs", "title": "A1"}},
+		{Label: "a2", Record: map[string]any{"id": "a-2", "kind": "designs", "title": "A2"}},
 		{Label: "b1", Record: map[string]any{"id": "b-1", "kind": "bugs", "title": "B1"}},
 	}})
 

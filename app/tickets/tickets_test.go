@@ -82,10 +82,10 @@ func TestNeedsFetch(t *testing.T) {
 	}
 }
 
-// A served descriptor never shadows a compiled panel: the compiled spec
-// wins, so a plugin payload can't silently downgrade the richest views.
+// A kind's view file always overrides its compiled panel: the served
+// descriptor wins over the compiled spec for the same kind.
 // Descriptor-only kinds resolve to their doc.
-func TestLookup_CompiledWinsOverDescriptor(t *testing.T) {
+func TestLookup_ServedFileOverridesCompiled(t *testing.T) {
 	Register(Spec{Kind: "wintest", View: "wintest"})
 	rejected := RegisterDescriptors([]KindDoc{
 		{Kind: "wintest", View: "", Doc: loadTestDoc()},
@@ -94,8 +94,8 @@ func TestLookup_CompiledWinsOverDescriptor(t *testing.T) {
 	if len(rejected) != 0 {
 		t.Fatalf("rejected = %v, want none", rejected)
 	}
-	if s, _ := Lookup("wintest"); s.Doc != nil {
-		t.Error("descriptor shadowed the compiled panel — compiled must win")
+	if s, _ := Lookup("wintest"); s.Doc == nil {
+		t.Error("compiled panel shadowed the served view file — the file must win")
 	}
 	s, ok := Lookup("onlydesc")
 	if !ok || s.Doc == nil {

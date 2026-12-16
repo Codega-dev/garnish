@@ -307,7 +307,7 @@ func TestDesignTicketPanel_LateResultAfterClearIsDropped(t *testing.T) {
 // between them (page bundle, widget row, cleared).
 func TestDesignTicketPanel_ChildIDs(t *testing.T) {
 	p := NewDesignTicketPanel()
-	for _, id := range []string{"page-design", "design-board", "base-ticket"} {
+	for _, id := range []string{"page-design", "design-board", "ticket-details"} {
 		if core.FindByID(p, id) == nil {
 			t.Fatalf("FindByID(%q) = nil, want the declared child", id)
 		}
@@ -321,7 +321,7 @@ func TestDesignTicketPanel_ChildIDs(t *testing.T) {
 		"id": "d-1", "kind": "designs",
 		"data": map[string]any{"engine": "pagemodel", "kind": "page", "bundle": mustBundleMap(t, raw)},
 	})
-	if core.FindByID(p, "page-design") == nil || core.FindByID(p, "design-board") == nil || core.FindByID(p, "base-ticket") == nil {
+	if core.FindByID(p, "page-design") == nil || core.FindByID(p, "design-board") == nil || core.FindByID(p, "ticket-details") == nil {
 		t.Fatal("page route lost a declared child")
 	}
 	p.SetRow(map[string]any{
@@ -329,7 +329,7 @@ func TestDesignTicketPanel_ChildIDs(t *testing.T) {
 		"data": map[string]any{"engine": "pagemodel", "kind": "widget"},
 	})
 	p.SetRow(nil)
-	for _, id := range []string{"page-design", "design-board", "base-ticket"} {
+	for _, id := range []string{"page-design", "design-board", "ticket-details"} {
 		if core.FindByID(p, id) == nil {
 			t.Errorf("after routes and clear, FindByID(%q) = nil", id)
 		}

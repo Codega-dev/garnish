@@ -26,7 +26,7 @@ func TestApplyTicketViews_UpgradesCurrentSelection(t *testing.T) {
 	}})
 
 	page.selectTicket("u-1")
-	if _, ok := core.FindByID(page, "base-ticket").(*cards.BaseTicket); ok {
+	if _, ok := core.FindByID(page, "ticket-details").(*cards.TicketDetails); ok {
 		if cur := page.currentView(); cur == nil {
 			t.Fatal("no current view after base selection")
 		}

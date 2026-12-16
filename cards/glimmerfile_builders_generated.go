@@ -12,7 +12,6 @@ import (
 // a builder that runs that call. Generated; do not edit.
 func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 	return map[string]func(recvID string) core.Widget{
-		"NewBaseTicket()":                                                              func(recvID string) core.Widget { return NewBaseTicket() },
 		"NewBindRow(\"AssocFromRow\")":                                                 func(recvID string) core.Widget { return NewBindRow("AssocFromRow") },
 		"NewBindRow(\"AssocKindRow\")":                                                 func(recvID string) core.Widget { return NewBindRow("AssocKindRow") },
 		"NewBindRow(\"AssocLabelRow\")":                                                func(recvID string) core.Widget { return NewBindRow("AssocLabelRow") },
@@ -54,6 +53,7 @@ func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 		"NewDesignBoardView()":                                                         func(recvID string) core.Widget { return NewDesignBoardView() },
 		"NewInspectorBindIntCell(inspectorTabBadgeRow.ID() + \"-cell\")":               func(recvID string) core.Widget { return NewInspectorBindIntCell(recvID + "-cell") },
 		"NewPageDesignView()":                                                          func(recvID string) core.Widget { return NewPageDesignView() },
+		"NewTicketDetails()":                                                           func(recvID string) core.Widget { return NewTicketDetails() },
 		"domainHeaderIcon(domainNodesBlob.ID()+\"_hdr_icon\", theme.IconGrain)":        func(recvID string) core.Widget { return domainHeaderIcon(recvID+"_hdr_icon", theme.IconGrain) },
 		"domainHeaderIcon(domainNodesFile.ID()+\"_hdr_icon\", theme.IconFile)":         func(recvID string) core.Widget { return domainHeaderIcon(recvID+"_hdr_icon", theme.IconFile) },
 		"domainHeaderIcon(domainNodesSeries.ID()+\"_hdr_icon\", theme.IconTimeline)":   func(recvID string) core.Widget { return domainHeaderIcon(recvID+"_hdr_icon", theme.IconTimeline) },

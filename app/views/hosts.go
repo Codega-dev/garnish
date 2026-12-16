@@ -4,8 +4,16 @@ import (
 	"example.com/garnish/app/catalog"
 )
 
+// TicketDetailsType names the served-doc node a view file places to host
+// the default ticket detail view (cards.TicketDetails) inside its own
+// layout: the file declares NewTicketDetails("details") where it wants
+// the part, and the host renderer fills that slot with the selected
+// ticket, driven by the same SetRow/SetRecordID the tickets host calls
+// on the view.
+const TicketDetailsType = "TicketDetails"
+
 // RegisterStagedHosts teaches a widget registry the served-doc staging
-// slots: Evidence, BeforeAfter, and LiveWidget. These are not widgets —
+// slots: Evidence, BeforeAfter, LiveWidget, and TicketDetails. These are not widgets —
 // the renderer fills their host containers per scope row (see
 // evidence.go, beforeafter.go, live.go, and widgets/staged.go) — but a
 // served .glimmer.go view must be able to DECLARE them in Build(), and
@@ -42,6 +50,13 @@ func RegisterStagedHosts(reg *catalog.Registry) {
 		Type:            LiveWidgetType,
 		Description:     "Renderer staging slot: one interactive instance of the component the scope row names.",
 		Constructor:     "NewLiveWidget",
+		Qualifier:       "views",
+		AcceptsChildren: false,
+	})
+	reg.Register(&catalog.Entry{
+		Type:            TicketDetailsType,
+		Description:     "Renderer staging slot: the default ticket detail view, placed where the file declares it.",
+		Constructor:     "NewTicketDetails",
 		Qualifier:       "views",
 		AcceptsChildren: false,
 	})

@@ -10,6 +10,7 @@ import (
 
 	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/tickets"
 	"example.com/garnish/app/views"
 	"example.com/garnish/cards"
@@ -19,14 +20,13 @@ import (
 	"github.com/ricochet2200/glimmer/themes"
 )
 
-// The queue spans kinds and the detail routes by registry: selections
-// without a compiled or descriptor view show the queue's own anchor row
-// on the base panel — a wrong-kind byID resolves null, so fetching it
-// would blank the detail. Template tickets have a compiled view in cards
-// (moved from widgets in dc176a6), so they route to the template panel
-// and fetch; every other kind without a panel file falls back to base.
-// An id with no queue row falls back to fetching on the current panel,
-// preserving the old behavior before the list loads.
+// The queue spans kinds and the detail routes by registry: every kind
+// without a compiled or descriptor view shows the queue's own anchor row
+// on the default TicketDetails panel (registered as the "*" spec), which
+// then fetches the kind's full row in the background. Template tickets use
+// that same default now. An id with no queue row points the current panel
+// at the id and lets it fetch, preserving the old behavior before the
+// list loads.
 func TestSelectTicket_RoutesByKind(t *testing.T) {
 	page := newTicketsForLayout(t)
 	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
@@ -40,41 +40,45 @@ func TestSelectTicket_RoutesByKind(t *testing.T) {
 		{Label: "r", Record: map[string]any{"id": "r-1", "kind": "requirements", "title": "R1"}},
 		{Label: "f", Record: map[string]any{"id": "f-1", "kind": "frobnix", "title": "F1"}},
 	}})
+	// The default panel fetches its kind's row in the background; point it
+	// at a dead endpoint so routing stays offline and deterministic.
+	details, _ := page.showViewFor("*").(*cards.TicketDetails)
+	if details == nil {
+		t.Fatal("the \"*\" spec builds no TicketDetails")
+	}
+	details.Client = func() *gql.Client { return gql.New("http://127.0.0.1:1/graphql", "") }
 
-	// A bugs selection with no panel file falls back to the base panel
-	// — kind views come from files or compiled cards, never by name.
+	// A bugs selection with no panel file falls back to the default
+	// TicketDetails panel — kind views come from files or compiled cards,
+	// never by name.
 	page.selectTicket("b-1")
-	base, _ := core.FindByID(page, "base-ticket").(*cards.BaseTicket)
-	if base == nil {
-		t.Fatal("bug selection shows no base panel — the anchor row should be pushed there with no query")
+	if cur := page.currentView(); cur != tickets.View(details) {
+		t.Errorf("bug selection shows %T, want the TicketDetails panel", cur)
 	}
-	if cur := page.currentView(); cur != tickets.View(base) {
-		t.Errorf("bug selection shows %T, want the base panel", cur)
+	if row := databinding.RecordRow(details); row == nil {
+		t.Fatal("bug selection holds no row — the anchor row should be pushed with no query")
 	}
 
-	// Template tickets have a compiled view in cards: they route to the
-	// template panel and fetch the typed row, not the base anchor.
+	// Template tickets use the same default view now: the anchor row is
+	// pushed (the view fetches its full row itself).
 	page.selectTicket("t-1")
-	tmpl, _ := core.FindByID(page, "template-ticket").(*cards.TemplateTicketPanel)
-	if tmpl == nil {
-		t.Fatal("template selection shows no template panel — templatetickets has a compiled view in cards")
+	if cur := page.currentView(); cur != tickets.View(details) {
+		t.Errorf("template selection shows %T, want the TicketDetails panel", cur)
 	}
-	if cur := page.currentView(); cur != tickets.View(tmpl) {
-		t.Errorf("template selection shows %T, want the template panel", cur)
+	if row := databinding.RecordRow(details); row == nil {
+		t.Fatal("template selection holds no row")
+	} else if got, _ := row["id"].(string); got != "t-1" {
+		t.Errorf("pushed row id = %q, want t-1", got)
 	}
 
 	// A requirements selection without a registered panel falls back to
-	// the base panel too — the page never names the kinds it can show.
+	// the default panel too — the page never names the kinds it can show.
 	// (A folder-served panel would mount a GlimmerView instead; the
 	// source is nil in tests, so the fallback is what routes here.)
 	page.selectTicket("r-1")
-	base, _ = page.currentView().(*cards.BaseTicket)
-	if base == nil {
-		t.Fatal("unregistered-kind selection shows no base panel")
-	}
-	row := databinding.RecordRow(base)
+	row := databinding.RecordRow(details)
 	if row == nil {
-		t.Fatal("unregistered-kind selection holds no row — it should fall back to the base panel")
+		t.Fatal("unregistered-kind selection holds no row — it should fall back to the default panel")
 	}
 	if got, _ := row["id"].(string); got != "r-1" {
 		t.Errorf("pushed row id = %q, want r-1", got)
@@ -82,46 +86,45 @@ func TestSelectTicket_RoutesByKind(t *testing.T) {
 
 	// A kind with no registered panel at all falls back the same way.
 	page.selectTicket("f-1")
-	base, _ = page.currentView().(*cards.BaseTicket)
-	if base == nil {
-		t.Fatal("unknown-kind selection shows no base panel")
-	}
-	row = databinding.RecordRow(base)
+	row = databinding.RecordRow(details)
 	if row == nil {
-		t.Fatal("unknown-kind selection holds no row — it should fall back to the base panel")
+		t.Fatal("unknown-kind selection holds no row — it should fall back to the default panel")
 	}
 	if got, _ := row["id"].(string); got != "f-1" {
 		t.Errorf("pushed row id = %q, want f-1", got)
 	}
 
 	page.selectTicket("not-loaded")
-	// The unknown id fetches on the current (base) panel, which never
-	// fetches — the base keeps its row when the fetch goes nowhere.
-	if row := databinding.RecordRow(base); row == nil {
-		t.Fatal("unknown id cleared the base panel — it should keep its row when the fetch goes nowhere")
-	} else if got, _ := row["id"].(string); got != "f-1" {
-		t.Errorf("base row id = %q, want f-1", got)
+	// The unknown id points the current panel at the id; the panel clears
+	// what it showed and fetches (which goes nowhere offline).
+	if row := databinding.RecordRow(details); row != nil {
+		t.Fatalf("unknown id kept row %v, want the panel cleared while it fetches", row)
 	}
 }
 
 // In source mode the tree clears its static root (Root() is nil) and pages
 // rows through its visible list, so an id re-lookup can miss rows that are
 // on screen. The click event carries the node itself — routing reads the
-// row off the event instead of the tree. Template rows route to the
-// compiled template panel in cards (dc176a6), not the base fallback.
+// row off the event instead of the tree.
 func TestSelectTicketRow_RoutesFromEventNode(t *testing.T) {
 	page := newTicketsForLayout(t)
+	details, _ := page.showViewFor("*").(*cards.TicketDetails)
+	if details == nil {
+		t.Fatal("the \"*\" spec builds no TicketDetails")
+	}
+	details.Client = func() *gql.Client { return gql.New("http://127.0.0.1:1/graphql", "") }
 
 	page.selectTicketRow(inputs.RowActivated{
 		Key:  "t-2",
 		Node: &inputs.TreeNode{Label: "t", Record: map[string]any{"id": "t-2", "kind": "templatetickets", "title": "T2"}},
 	})
-	tmpl, _ := core.FindByID(page, "template-ticket").(*cards.TemplateTicketPanel)
-	if tmpl == nil {
-		t.Fatal("event-node selection shows no template panel")
+	if cur := page.currentView(); cur != tickets.View(details) {
+		t.Fatalf("event-node selection shows %T, want the TicketDetails panel", cur)
 	}
-	if cur := page.currentView(); cur != tickets.View(tmpl) {
-		t.Fatalf("event-node selection shows %T, want the template panel", cur)
+	if row := databinding.RecordRow(details); row == nil {
+		t.Fatal("event-node selection holds no row")
+	} else if got, _ := row["id"].(string); got != "t-2" {
+		t.Errorf("pushed row id = %q, want t-2", got)
 	}
 }
 
@@ -507,6 +510,175 @@ func TestFolderPanels_FallbackRetriesStaleLoad(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("fallback selection never retried the failed load")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// writeTicketDetailsPanelFile authors one folder panel file that places
+// the default ticket detail view with NewTicketDetails("details") and
+// declares a Label after it.
+func writeTicketDetailsPanelFile(t *testing.T, dir, kind string) {
+	t.Helper()
+	src := `package views
+
+//go:build ignore
+
+import "github.com/ricochet2200/glimmer/inputs"
+
+func (d *Detailkind) Build() {
+	root := inputs.NewContainer("root")
+	details := NewTicketDetails("details")
+	root.AddChild(details)
+	after := inputs.NewLabel("after", "after-details")
+	root.AddChild(after)
+	d.AddChild(root)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, kind+".glimmer.go"), []byte(src), 0o644); err != nil {
+		t.Fatalf("write panel: %v", err)
+	}
+}
+
+// ticketDetailsPart finds the first cards.TicketDetails inside w.
+func ticketDetailsPart(w core.Widget) *cards.TicketDetails {
+	if w == nil {
+		return nil
+	}
+	if td, ok := w.(*cards.TicketDetails); ok {
+		return td
+	}
+	for _, ch := range w.Children() {
+		if td := ticketDetailsPart(ch); td != nil {
+			return td
+		}
+	}
+	return nil
+}
+
+// childIndexOf returns target's index among its parent's children in
+// root's tree, and the parent; -1 when target is not in the tree.
+func childIndexOf(root, target core.Widget) (core.Widget, int) {
+	var walk func(w core.Widget) (core.Widget, int)
+	walk = func(w core.Widget) (core.Widget, int) {
+		for i, ch := range w.Children() {
+			if ch == target {
+				return w, i
+			}
+			if p, idx := walk(ch); idx >= 0 {
+				return p, idx
+			}
+		}
+		return nil, -1
+	}
+	return walk(root)
+}
+
+// A kind's view file may place the default ticket detail view with
+// NewTicketDetails("details"): the part mounts in the file's layout, the
+// tickets host's SetRow drives it with the selected ticket, and the
+// Label declared after it renders below it.
+func TestSelectTicket_ViewFileHostsTicketDetails(t *testing.T) {
+	dir := viewFixtureDir(t, "mci")
+	writeTicketDetailsPanelFile(t, dir, "detailkind")
+	prevTheme := theme.Active()
+	theme.SetTheme(themes.Light())
+	t.Cleanup(func() { theme.SetTheme(prevTheme) })
+	prevSource := TicketViewSource
+	TicketViewSource = ticketViewsFromFiles
+	t.Cleanup(func() { TicketViewSource = prevSource })
+	prevInterval := viewReloadInterval
+	viewReloadInterval = 0
+	t.Cleanup(func() { viewReloadInterval = prevInterval })
+	prevAuto := ticketChatAutoConnect
+	ticketChatAutoConnect = false
+	t.Cleanup(func() { ticketChatAutoConnect = prevAuto })
+
+	page := NewTickets()
+	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
+	if tree == nil {
+		t.Fatal("no Tree1 on the page")
+	}
+	tree.SetSource(nil)
+	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
+		{Label: "d", Record: map[string]any{"id": "d-1", "kind": "detailkind", "title": "Detail Title 1"}},
+	}})
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		page.drain()
+		page.selectTicket("d-1")
+		page.drain()
+		if gv, _ := core.FindByID(page, "desc-detailkind").(*cards.GlimmerView); gv != nil {
+			if cur := page.currentView(); cur == tickets.View(gv) {
+				if td := ticketDetailsPart(gv); td != nil {
+					title, _ := core.FindByID(td, "td-title").(*inputs.Label)
+					after, _ := core.FindByID(gv, "desc-detailkind/after").(*inputs.Label)
+					if title != nil && title.Text == "Detail Title 1" && after != nil {
+						tdParent, tdIdx := childIndexOf(gv, td)
+						afterParent, afterIdx := childIndexOf(gv, after)
+						if tdParent != nil && tdParent == afterParent && tdIdx < afterIdx {
+							return
+						}
+						t.Fatalf("details part (child %d) does not precede the after label (child %d) in their host", tdIdx, afterIdx)
+					}
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("view file's TicketDetails part never showed the selected ticket")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A kind with both a compiled view and a served view file shows the
+// file's view: the file always overrides the compiled panel.
+func TestSelectTicket_ViewFileOverridesCompiledView(t *testing.T) {
+	tickets.Register(tickets.Spec{
+		Kind: "overridekind",
+		View: "",
+		New:  func() tickets.View { return cards.NewTicketDetails() },
+	})
+	dir := viewFixtureDir(t, "mci")
+	writePanelFile(t, dir, "overridekind", "file-face")
+	prevTheme := theme.Active()
+	theme.SetTheme(themes.Light())
+	t.Cleanup(func() { theme.SetTheme(prevTheme) })
+	prevSource := TicketViewSource
+	TicketViewSource = ticketViewsFromFiles
+	t.Cleanup(func() { TicketViewSource = prevSource })
+	prevInterval := viewReloadInterval
+	viewReloadInterval = 0
+	t.Cleanup(func() { viewReloadInterval = prevInterval })
+	prevAuto := ticketChatAutoConnect
+	ticketChatAutoConnect = false
+	t.Cleanup(func() { ticketChatAutoConnect = prevAuto })
+
+	page := NewTickets()
+	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
+	if tree == nil {
+		t.Fatal("no Tree1 on the page")
+	}
+	tree.SetSource(nil)
+	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
+		{Label: "o", Record: map[string]any{"id": "o-1", "kind": "overridekind", "title": "O1"}},
+	}})
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		page.drain()
+		page.selectTicket("o-1")
+		page.drain()
+		if gv, _ := core.FindByID(page, "desc-overridekind").(*cards.GlimmerView); gv != nil {
+			if cur := page.currentView(); cur == tickets.View(gv) {
+				if core.FindByID(gv, "desc-overridekind/file-face") != nil {
+					return
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("selection never showed the view file's face over the compiled view")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

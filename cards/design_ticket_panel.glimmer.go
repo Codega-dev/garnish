@@ -16,6 +16,6 @@ func (designTicketPanel *DesignTicketPanel) Build() {
 	design_board := NewDesignBoardView()
 	design_board.SetVisible(false)
 	designTicketPanel.AddChild(design_board)
-	base_ticket := NewBaseTicket()
-	designTicketPanel.AddChild(base_ticket)
+	ticket_details := NewTicketDetails()
+	designTicketPanel.AddChild(ticket_details)
 }

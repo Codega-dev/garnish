@@ -285,6 +285,17 @@ ticket's finding through a shared Evidence node the renderer fills from
 the scope row; the node reuses the finding-content builder read-only,
 with no full-size expander.
 
+### As built, 2026-12
+
+`cards.TicketDetails` replaces `BaseTicket` and `TemplateTicketPanel` as
+the one default view for every kind with no view of its own. Files win
+over compiled views: `tickets.Lookup` orders served view file, compiled
+view, `"*"` — reversing the earlier "compiled views always win" rule, so
+a kind's `<kind>.glimmer.go` file always overrides its compiled panel.
+`NewTicketDetails` is the part a file places (`NewTicketDetails("details")`)
+to embed the default view in its own layout; the tickets host drives the
+placed part with the same `SetRow`/`SetRecordID` it calls on the view.
+
 ## Rollout
 
 1. Add `app/tickets` registry + `NormalizeKind`, no behavior change.

@@ -23,7 +23,7 @@ import (
 //
 // The detail column hosts one bottom view per ticket kind, swapped
 // through Container.SetContent: GlimmerView descriptor views for kinds
-// with a card/page file, the lazily built BaseTicket view for
+// with a card/page file, the lazily built TicketDetails view for
 // everything else. A single current view is held; switching kinds
 // builds the next kind's view afresh, and repeat selections reuse it.
 type Tickets struct {
@@ -459,10 +459,10 @@ func (page *ticketDetail) showViewFor(kind string) tickets.View {
 	var p tickets.View
 	switch key {
 	case "*":
-		if bt, _ := core.FindByID(page.host, "base-ticket").(*cards.BaseTicket); bt != nil {
-			p = bt
+		if td, _ := core.FindByID(page.host, "ticket-details").(*cards.TicketDetails); td != nil {
+			p = td
 		} else {
-			p = cards.NewBaseTicket()
+			p = cards.NewTicketDetails()
 		}
 	default:
 		if spec.New != nil {
