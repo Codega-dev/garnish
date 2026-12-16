@@ -129,8 +129,6 @@ type Plugins struct {
 	// Detail chrome, built once in wireShell and driven by selectPlugin.
 	detTitle, detBeat, detMsg *inputs.Label
 	detTabs                   *inputs.TabView
-	cfgTabPresent             bool
-	cfgPage, actPage          *inputs.Container
 	healthPage                *inputs.Container
 	aboutView                 *cards.GlimmerView
 	aboutMsg                  *inputs.Label
@@ -386,18 +384,13 @@ func (p *Plugins) wireShell() {
 		p.detTabs = tv
 	}
 	if cfg, ok := core.FindByID(p, "pluginTabConfigure").(*inputs.Container); ok {
-		p.cfgPage = cfg
 		// Chrome-free with the host and form: one stacked padding layer,
 		// not three (see the host wiring above).
 		glimcat.ApplyVariant(cfg, "Container", "Plain")
 	}
-	if act, ok := core.FindByID(p, "pluginTabActivity").(*inputs.Container); ok {
-		p.actPage = act
-	}
 	if hp, ok := core.FindByID(p, "pluginTabHealth").(*inputs.Container); ok {
 		p.healthPage = hp
 	}
-	p.cfgTabPresent = true
 	p.syncDetailActions()
 	p.syncTreeVerdictFilter()
 }
@@ -2415,25 +2408,20 @@ func frameNums(c *charts.Chart, plugin string) []float64 {
 	return nil
 }
 
+// configureTab is the Configure tab's place in the detail tabs, fixed by the
+// page's Build (About, Health, Configure, Activity, Access).
+const configureTab = 2
+
 // syncConfigTab keeps the Configure tab matched to the schema: present
-// with a field count, absent without one — never an empty tab. Removing
-// shifts Activity down and re-adding restores both in rail order.
+// with a field count, absent without one — never an empty tab. It hides the
+// tab rather than removing it, so no other tab changes place.
 func (p *Plugins) syncConfigTab(nfields int) {
-	if p.detTabs == nil || p.cfgPage == nil || p.actPage == nil {
+	if p.detTabs == nil {
 		return
 	}
-	if nfields > 0 && !p.cfgTabPresent {
-		p.detTabs.RemoveTab(2)
-		p.detTabs.AddTab("Configure", p.cfgPage)
-		p.detTabs.AddTab("Activity", p.actPage)
-		p.cfgTabPresent = true
-	}
-	if nfields <= 0 && p.cfgTabPresent {
-		p.detTabs.RemoveTab(2)
-		p.cfgTabPresent = false
-	}
-	if p.cfgTabPresent {
-		p.detTabs.SetTabLabel(2, fmt.Sprintf("Configure %d", nfields))
+	p.detTabs.SetTabHidden(configureTab, nfields <= 0)
+	if nfields > 0 {
+		p.detTabs.SetTabLabel(configureTab, fmt.Sprintf("Configure %d", nfields))
 	}
 }
 

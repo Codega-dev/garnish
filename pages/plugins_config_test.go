@@ -61,7 +61,7 @@ func TestApplyRosterRow_PinsRowContent(t *testing.T) {
 	if _, ok := core.FindByID(p.detForm, p.detForm.ID()+"-grid-EARS_MODEL_DIR-val").(*inputs.Label); !ok {
 		t.Error("cached form should render read-only values")
 	}
-	if !p.cfgTabPresent {
+	if p.detTabs.TabHidden(configureTab) {
 		t.Error("one-field schema should keep the Configure tab")
 	}
 	if want := "Activity for ears is not served by this plugin version."; p.activityMsg.Text != want {
@@ -77,7 +77,7 @@ func TestApplyRosterRow_PinsRowContent(t *testing.T) {
 	if p.selected != "wiki" {
 		t.Fatalf("selected = %q, want wiki", p.selected)
 	}
-	if p.cfgTabPresent {
+	if !p.detTabs.TabHidden(configureTab) {
 		t.Error("schemaless plugin should lose the Configure tab, not show it empty")
 	}
 	if want := "Activity for wiki is not served by this plugin version."; p.activityMsg.Text != want {
