@@ -18,6 +18,7 @@ import (
 	"example.com/garnish/cards"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/action"
+	gcatalog "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
@@ -156,10 +157,6 @@ type Designer struct {
 	// other project opens with exactly itself. See projectExplorerRoots.
 	homeRoot string
 
-	// saveAsPath, when non-empty, makes file.saveAs save to this path
-	// without opening the picker. Only tests set it.
-	saveAsPath string
-
 	activeDocChanged core.Publisher[ActiveDocEvent]
 	statusChanged    core.Publisher[string]
 	raiseRequested   core.Publisher[struct{}]
@@ -212,14 +209,22 @@ func (d *Designer) SubscribeProjectChanged(fn func(string)) func() {
 // is declared once; re-declaring (Files ensuring overlap first) is a
 // no-op so construction order never matters.
 func declareDesignerActions(reg *action.Registry) {
+	pathParam := func() []action.Param {
+		return []action.Param{{
+			Name:     "path",
+			Type:     gcatalog.FieldString,
+			Required: false,
+			Doc:      "A non-empty path is used directly and no picker opens.",
+		}}
+	}
 	for _, a := range []action.Action{
 		{ID: "file.new", Label: "New"},
 		{ID: "page.new", Label: "New Page…"},
 		{ID: "project.new", Label: "New Project…"},
-		{ID: "file.open", Label: "Open"},
+		{ID: "file.open", Label: "Open", Params: pathParam()},
 		{ID: "file.save", Label: "Save"},
-		{ID: "file.saveAs", Label: "Save As…"},
-		{ID: "file.exportGo", Label: "Export Go"},
+		{ID: "file.saveAs", Label: "Save As…", Params: pathParam()},
+		{ID: "file.exportGo", Label: "Export Go", Params: pathParam()},
 		{ID: "edit.undo", Label: "Undo"},
 		{ID: "edit.redo", Label: "Redo"},
 		{ID: "view.preview", Label: "Preview"},
@@ -288,6 +293,15 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 		_, _ = reg.Handle(d, id, h)
 		_, _ = reg.Handle(nil, id, h)
 	}
+	// bindBothArgs is bindBoth for a handler that reads its action.Args.
+	bindBothArgs := func(id string, run func(action.Args)) {
+		h := action.Handler{Run: func(_ context.Context, args action.Args) (action.Result, error) {
+			run(args)
+			return action.Result{}, nil
+		}}
+		_, _ = reg.Handle(d, id, h)
+		_, _ = reg.Handle(nil, id, h)
+	}
 	bindBoth("file.new", func() {
 		d.OpenCanvasTab("")
 		status("New project.")
@@ -306,10 +320,11 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	bindBoth("project.new", func() {
 		d.showNewProjectDialog(status)
 	})
-	bindBoth("file.open", func() {
-		// Test/scripted use: GARNISH_OPEN names the path directly. Daily
-		// use: pop the file picker; cancel does nothing.
-		if path := os.Getenv("GARNISH_OPEN"); path != "" {
+	bindBothArgs("file.open", func(args action.Args) {
+		// A non-empty path argument names the file directly (tests,
+		// scripts, chat tools). Otherwise pop the file picker; cancel does
+		// nothing.
+		if path, _ := args.String("path"); path != "" {
 			d.OpenCanvasTab(path)
 			return
 		}
@@ -323,12 +338,12 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	bindScoped("file.save", func() {
 		d.Save(status)
 	})
-	bindBoth("file.saveAs", func() {
+	bindBothArgs("file.saveAs", func(args action.Args) {
 		if d.ActiveCanvas() == nil {
 			status("Nothing to save.")
 			return
 		}
-		if path := d.saveAsPath; path != "" {
+		if path, _ := args.String("path"); path != "" {
 			d.SaveAs(path, status)
 			return
 		}
@@ -339,8 +354,8 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 			d.SaveAs(path, status)
 		})
 	})
-	bindBoth("file.exportGo", func() {
-		if path := os.Getenv("GARNISH_EXPORT"); path != "" {
+	bindBothArgs("file.exportGo", func(args action.Args) {
+		if path, _ := args.String("path"); path != "" {
 			d.Export(path, status)
 			return
 		}
@@ -371,16 +386,11 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	})
 }
 
-// PromptOpenProject runs the Open Project flow: GARNISH_OPEN_DIR names the
-// directory directly (tests, scripts); otherwise the dirs-only picker
-// opens seeded at the active document. Cancel no-ops. Hosts that gate on
+// PromptOpenProject runs the Open Project flow: the dirs-only picker opens
+// seeded at the active document. Cancel no-ops. Hosts that gate on
 // sibling state (file editors) call OpenProject after their own prompt
 // instead of going through here.
 func (d *Designer) PromptOpenProject(status func(string)) {
-	if dir := os.Getenv("GARNISH_OPEN_DIR"); dir != "" {
-		d.OpenProject(dir, status)
-		return
-	}
 	openDirPicker(d, "Open Project", d.ActivePath(), func(dir string) {
 		if dir == "" {
 			return
