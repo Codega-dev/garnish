@@ -80,7 +80,7 @@ type game struct {
 	// once every ten minutes. See memory.go.
 	memCheckTicks  int
 	lastMemoryWarn time.Time
-	// memoryGate mirrors GARNISH_MEMORY_GATE: no maximize, a fixed
+	// memoryGate mirrors --memory-gate: no maximize, a fixed
 	// 1920 x 1009 physical window, unfocused start, perf logging on.
 	// gateSized flips true once the first Update tick sized the window;
 	// the scale factor is only known once the window exists.
@@ -287,10 +287,11 @@ func main() {
 		debug.SetGCPercent(startupGCPercent(prev))
 	}
 
-	// GARNISH_MEMORY_GATE runs the real program against the memory budget:
-	// no sign-in page, a fixed 1920 x 1009 physical window opened
-	// unfocused, perf logging on. See docs/kb/tools/perf.md.
-	memoryGate := os.Getenv("GARNISH_MEMORY_GATE") != ""
+	// --memory-gate runs the real program against the memory budget: no
+	// sign-in page, a fixed 1920 x 1009 physical window opened unfocused,
+	// perf logging on. See docs/kb/tools/perf.md. The program itself does
+	// not read the GARNISH_MEMORY_GATE environment variable.
+	memoryGate := memoryGateRequested(os.Args[1:])
 
 	initClipboard()
 	initBrowser()
