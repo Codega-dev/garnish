@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/runsfeed"
 	"example.com/garnish/conformance/pagecheck"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -151,8 +152,14 @@ func useTrainingServer(t *testing.T, srv *trainingServer) (corpus string) {
 	theme.SetTheme(themes.Light())
 	useFakeOmni(t, &fakeOmni{Server: srv.Server})
 	// useFakeOmni points serverURL at <url>/query; this stand-in answers any path.
+	// The corpus dir goes into the same redirected settings file, after
+	// useFakeOmni, so the server URL and API key it stored are kept.
 	corpus = t.TempDir()
-	t.Setenv("GARNISH_CORPUS_DIR", corpus)
+	cfg := appsettings.Load()
+	cfg.CorpusDir = corpus
+	if err := appsettings.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
 	return corpus
 }
 
@@ -386,7 +393,11 @@ func TestTraining_NoServerIsOneBanner(t *testing.T) {
 	t.Setenv("APPDATA", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	t.Setenv("GARNISH_CORPUS_DIR", t.TempDir())
+	cfg := appsettings.Load()
+	cfg.CorpusDir = t.TempDir()
+	if err := appsettings.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
 	tr := NewTraining()
 	mw := newTestWindow(t, tr)
 	mw.MeasureAndLayout(1280, 900)

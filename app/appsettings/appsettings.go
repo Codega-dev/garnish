@@ -60,6 +60,11 @@ type Settings struct {
 	// ClaimletURL is claimlet's base URL; empty means
 	// http://127.0.0.1:8420.
 	ClaimletURL string `json:"claimletURL,omitempty"`
+
+	// CorpusDir is the training corpus directory override; empty means the
+	// sibling mci checkout's train directory, searched upward from the
+	// working directory.
+	CorpusDir string `json:"corpusDir,omitempty"`
 }
 
 // DataToken is the bearer for all omni calls (/query, /subscriptions,

@@ -127,6 +127,9 @@ func loadFrom(st kvStore, origin string) Settings {
 			if stored.ClaimletURL != "" {
 				s.ClaimletURL = stored.ClaimletURL
 			}
+			if stored.CorpusDir != "" {
+				s.CorpusDir = stored.CorpusDir
+			}
 		}
 	}
 	return s
