@@ -60,7 +60,7 @@ func TestWikiSaveEnvOverrideRoundTrip(t *testing.T) {
 	w.wireWikiSave(ed)
 
 	out := filepath.Join(t.TempDir(), "todo.md")
-	t.Setenv(wikiSaveEnv, out)
+	w.saveFile = out
 	w.persistWikiPage("", ed.Source())
 
 	raw, err := os.ReadFile(out)
@@ -90,7 +90,6 @@ func TestWikiSaveDisconnectedKeepsDirty(t *testing.T) {
 	ed := dirtyWikiViewer(t, w, "# Todo\n")
 	w.ensureWikiPDFToolbar()
 	w.wireWikiSave(ed)
-	t.Setenv(wikiSaveEnv, "")
 
 	w.persistWikiPage("", ed.Source())
 
@@ -114,7 +113,7 @@ func TestWikiSaveEmptySlugIsNoop(t *testing.T) {
 	w.ensureWikiPDFToolbar()
 	w.wireWikiSave(ed)
 	out := filepath.Join(t.TempDir(), "noop.md")
-	t.Setenv(wikiSaveEnv, out)
+	w.saveFile = out
 
 	w.persistWikiPage("", ed.Source())
 
@@ -140,7 +139,7 @@ func TestWikiSave_EnvSaveDoesNotRide(t *testing.T) {
 	w.ensureWikiPDFToolbar()
 	w.wireWikiSave(ed)
 	out := filepath.Join(t.TempDir(), "todo.md")
-	t.Setenv(wikiSaveEnv, out)
+	w.saveFile = out
 
 	w.persistWikiPage("", ed.Source())
 

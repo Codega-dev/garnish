@@ -24,13 +24,16 @@ import (
 // pages: 17)`; 37/17 is 2.18 builds per rail page, and ceil(2.18*1.15) = 3 is
 // shellsPerRailPage. A full -short run measured 90 builds for the same 17
 // rail pages on the same stderr line (79 before the voice control's tests,
-// which build a shell each); ceil((90-3*17)*1.15) = ceil(44.85) = 45 is
-// shellsFixed. 3*17 + 45 = 96 budgets the measured 90 with about 15%
-// headroom on each constant. The fixed part is the shared booted shell plus
-// the shells the other tests build, one or a few each.
+// which build a shell each); ceil((90-3*17)*1.15) = ceil(44.85) = 45 was
+// shellsFixed. The top bar's caption lifecycle test (TestTopBarCaption)
+// adds one booted shell — its Undo watch needs the designer and the canvas
+// a boot opens — and the run then measured 97; ceil((97-3*17)*1.15) =
+// ceil(52.9) = 53 is shellsFixed. 3*17 + 53 = 104 budgets the measured 97
+// with about 15% headroom on each constant. The fixed part is the shared
+// booted shell plus the shells the other tests build, one or a few each.
 const (
 	shellsPerRailPage = 3
-	shellsFixed       = 45
+	shellsFixed       = 53
 )
 
 // shellBudgetVerdict reports why builds full-shell builds break the -short

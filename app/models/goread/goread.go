@@ -2229,6 +2229,21 @@ func handleCallStmt(fset *token.FileSet, call *ast.CallExpr, builders map[string
 			Pos:      fset.Position(call.Pos()),
 		})
 		return nil
+	case "SetToggleTitle", "SetDense":
+		// PropertyGrid.SetToggleTitle and Tree.SetDense have no backing
+		// exported field in widgetschema, so they are kept verbatim as
+		// opaque calls (like the SetActions literal below) and re-emitted
+		// by gowrite exactly as read.
+		rendered := make([]string, 0, len(call.Args))
+		for _, arg := range call.Args {
+			text, err := rn.render(fset, arg, false)
+			if err != nil {
+				return fmt.Errorf("%s: cannot render argument: %v", sel.Sel.Name, err)
+			}
+			rendered = append(rendered, text)
+		}
+		b.opaqueCalls = append(b.opaqueCalls, sel.Sel.Name+"("+strings.Join(rendered, ", ")+")")
+		return nil
 	case "SetActions":
 		// Card's shared actions row: c.SetActions(a, b, ...). Every arg is
 		// a bare identifier naming an already-declared child; edges record
@@ -2238,6 +2253,19 @@ func handleCallStmt(fset *token.FileSet, call *ast.CallExpr, builders map[string
 		// apart from plain AddChild body content.
 		if len(call.Args) == 0 {
 			return fmt.Errorf("SetActions: want at least 1 arg (widget, ...), got 0")
+		}
+		// A PropertyGrid's actions: one non-identifier argument (a
+		// []inputs.PropertyAction{...} literal) is kept verbatim as an
+		// opaque call, re-emitted on the node exactly as read.
+		if len(call.Args) == 1 {
+			if _, isIdent := call.Args[0].(*ast.Ident); !isIdent {
+				text, err := rn.render(fset, call.Args[0], false)
+				if err != nil {
+					return fmt.Errorf("SetActions: cannot render argument: %v", err)
+				}
+				b.opaqueCalls = append(b.opaqueCalls, "SetActions("+text+")")
+				return nil
+			}
 		}
 		for _, arg := range call.Args {
 			childIdent, ok := arg.(*ast.Ident)

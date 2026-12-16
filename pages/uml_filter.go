@@ -465,46 +465,15 @@ func (u *Uml) firstOpenGroups(res schemaImport) map[string]bool {
 }
 
 // emptyStateText is the pointer shown over an empty diagram and in the
-// status line when a reflow has nothing to arrange.
+// status line when a reflow has nothing to arrange. uml.glimmer.go declares
+// the label with the same words.
 const emptyStateText = "Nothing shown yet. Pick a group above, or right-click a table to bring in what links to it."
 
-// ensureEmptyLabel creates the uml-empty-state label once, as a child of
-// the diagram so it overlays the canvas. Hidden until refreshEmptyState
-// says the view is empty.
+// ensureEmptyLabel remembers the uml-empty-state label Build declares over
+// the canvas, hidden until refreshEmptyState says the view is empty.
 func (u *Uml) ensureEmptyLabel() {
-	if u.emptyState != nil {
-		return
-	}
-	if w := core.FindByID(u, "uml-empty-state"); w != nil {
-		if l, ok := w.(*inputs.Label); ok {
-			u.emptyState = l
-			return
-		}
-	}
-	if u.binder != nil && u.binder.diagram != nil {
-		if w := core.FindByID(u.binder.diagram, "uml-empty-state"); w != nil {
-			if l, ok := w.(*inputs.Label); ok {
-				u.emptyState = l
-				return
-			}
-		}
-	}
-	l := inputs.NewLabel("uml-empty-state", emptyStateText)
-	l.Wrap = true
-	l.SetVisible(false)
-	u.emptyState = l
-	switch {
-	case u.binder != nil && u.binder.diagram != nil:
-		// hand-compose: dynamic empty-state overlay mounted lazily on whichever diagram host exists at runtime 2026-12-15
-		u.binder.diagram.AddChild(l)
-	default:
-		if d := core.FindByID(u, "uml-canvas"); d != nil {
-			// hand-compose: dynamic empty-state overlay mounted lazily on whichever diagram host exists at runtime 2026-12-15
-			d.AddChild(l)
-		} else {
-			// hand-compose: dynamic empty-state overlay mounted lazily on whichever diagram host exists at runtime 2026-12-15
-			u.AddChild(l)
-		}
+	if u.emptyState == nil {
+		u.emptyState, _ = core.FindByID(u, "uml-empty-state").(*inputs.Label)
 	}
 }
 

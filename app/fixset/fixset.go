@@ -29,18 +29,27 @@ import (
 	"path/filepath"
 )
 
-// SupervisorEnv is set by garnish-dev in the environment of the GUI it launches,
-// so the GUI can tell whether anything is listening for RelaunchExitCode.
+// SupervisorFlag is passed by garnish-dev on the command line of the GUI it
+// launches, so the GUI can tell whether anything is listening for
+// RelaunchExitCode.
 //
 // Without it, every action in the review loop that needs a rebuild — the
 // before/after toggle, and dropping a fix — exits a process nobody will restart.
 // From the developer's chair that is indistinguishable from a crash, so the loop
 // hides itself entirely rather than offer a control it cannot complete.
-const SupervisorEnv = "GARNISH_DEV_SUPERVISOR"
+const SupervisorFlag = "--garnish-dev-supervised"
 
 // Supervised reports whether this process was launched by garnish-dev and can
-// therefore ask for a rebuild.
-func Supervised() bool { return os.Getenv(SupervisorEnv) != "" }
+// therefore ask for a rebuild: true exactly when args (the process's argv
+// after the program name) carries SupervisorFlag.
+func Supervised(args []string) bool {
+	for _, a := range args {
+		if a == SupervisorFlag {
+			return true
+		}
+	}
+	return false
+}
 
 // RelaunchExitCode is the status the GUI exits with to ask its supervisor to
 // rebuild and relaunch it — what the before/after toggle and the keep/drop

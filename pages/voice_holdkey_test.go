@@ -92,14 +92,13 @@ func TestHoldKeyDrivesController(t *testing.T) {
 	// only on change, and a boot probe can record the value before the
 	// seams exist — then no delivery ever reaches the shell.
 	fake.present.Store(true)
-	applyPresence(s)
-	if s.voiceCtrl == nil {
+	if !awaitPresence(s, func() bool { return s.voiceCtrl != nil }) {
 		t.Fatal("no controller built although mci is present and capture is supported")
 	}
 	press, release := holdKeyStages(t, s)
 
 	holdVoice(t, s, press, release)
-	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Sent to the chat." })
+	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Sent to the chat." })
 
 	if tools, prompts := ask.counts(); tools != 1 || prompts != 1 {
 		t.Errorf("ask called %d times with %d prompts, want 1 and 1", tools, prompts)
@@ -121,8 +120,8 @@ func TestHoldKeyDrivesController(t *testing.T) {
 	if starts := rec.starts.Load(); starts != 1 {
 		t.Errorf("a repeat key-down started a recording (recorder starts = %d, want 1)", starts)
 	}
-	if voiceEntryLit(t, s) {
-		t.Error("a repeat key-down put the rail entry in listening state")
+	if voiceMicLit(t, s) {
+		t.Error("a repeat key-down put the mic in listening state")
 	}
 
 	// F8 with a modifier does nothing: not a recording, not a hold.
@@ -163,24 +162,24 @@ func TestHoldKeyWithoutSystemHotkey(t *testing.T) {
 	// Presence is gained once the seams are in place — see
 	// TestHoldKeyDrivesController for why the flip cannot happen at boot.
 	fake.present.Store(true)
-	applyPresence(s)
+	built := awaitPresence(s, func() bool { return s.voiceCtrl != nil })
 
 	if s.hotkey != nil {
 		t.Fatal("a system hotkey registered although the platform has none")
 	}
-	if s.voiceCtrl == nil {
+	if !built || s.voiceCtrl == nil {
 		t.Fatal("no controller built although mci is present and capture is supported")
 	}
 
 	press, release := holdKeyStages(t, s)
 
-	// With no system hotkey the hold still lights the entry: the key the
+	// With no system hotkey the hold still lights the mic: the key the
 	// person releases is the in-app F8.
 	press(false)
-	pumpUntil(t, s, func() bool { return voiceEntryLit(t, s) })
+	pumpUntil(t, s, func() bool { return voiceMicLit(t, s) })
 	time.Sleep(350 * time.Millisecond)
 	release(false)
-	pumpUntil(t, s, func() bool { return voiceToastBody(t, s) == "Sent to the chat." })
+	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Sent to the chat." })
 
 	if starts := rec.starts.Load(); starts != 1 {
 		t.Errorf("recorder started %d times, want 1", starts)

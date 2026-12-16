@@ -6,7 +6,7 @@ import (
 
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/sourcetrip"
-	"github.com/ricochet2200/glimmer/data"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/predicate"
 )
@@ -40,8 +40,8 @@ func TestInspectorDescendantsShowsStrataCells(t *testing.T) {
 	if len(rows) != 4 {
 		t.Fatalf("descendantsRows = %d rows, want section + 3 fields", len(rows))
 	}
-	if rows[0].Label != "cell" {
-		t.Errorf("first row = %q, want the cell role section", rows[0].Label)
+	if rows[0].Label != "cell" || rows[0].Kind != inputs.PropertySection {
+		t.Errorf("first row = %q (%v), want the cell role section", rows[0].Label, rows[0].Kind)
 	}
 	want := map[string]bool{"CellBorder": false, "CellBorderColor": false, "CellGap": false}
 	for _, r := range rows[1:] {
@@ -51,8 +51,8 @@ func TestInspectorDescendantsShowsStrataCells(t *testing.T) {
 			continue
 		}
 		want[name] = true
-		if len(r.Cells) != 2 {
-			t.Errorf("row %q has %d cells, want 2", r.Label, len(r.Cells))
+		if r.Kind != inputs.PropertyValue {
+			t.Errorf("row %q kind = %v, want a value row", r.Label, r.Kind)
 		}
 	}
 	for name, seen := range want {
@@ -64,13 +64,8 @@ func TestInspectorDescendantsShowsStrataCells(t *testing.T) {
 
 // descRowByKey finds a row by key. Named apart from the conditions
 // track's rowByKey so the two helpers never collide.
-func descRowByKey(rows []data.Row, key string) (data.Row, bool) {
-	for _, r := range rows {
-		if string(r.Key) == key {
-			return r, true
-		}
-	}
-	return data.Row{}, false
+func descRowByKey(rows []inputs.PropertyRow, key string) (inputs.PropertyRow, bool) {
+	return propRowByKey(rows, key)
 }
 
 // TestInspectorDescendantValuesReadVariant pins the value chain: the
@@ -87,15 +82,15 @@ func TestInspectorDescendantValuesReadVariant(t *testing.T) {
 	if !ok {
 		t.Fatal("no CellBorder row")
 	}
-	if _, ok := rows[border].Cells[1].(*inputs.ComboBox); !ok {
-		t.Errorf("CellBorder value cell = %T, want an enum ComboBox", rows[border].Cells[1])
+	if f := rows[border].Field; f.Type != catalog.FieldEnum || len(f.Options) == 0 {
+		t.Errorf("CellBorder field = %v with %d options, want an enum with options", f.Type, len(f.Options))
 	}
 	gap, ok := byKey["d:CellGap"]
 	if !ok {
 		t.Fatal("no CellGap row")
 	}
-	if _, ok := rows[gap].Cells[1].(*inputs.TextInput); !ok {
-		t.Errorf("CellGap value cell = %T, want a numeric TextInput", rows[gap].Cells[1])
+	if ft := rows[gap].Field.Type; ft != catalog.FieldInt && ft != catalog.FieldDim {
+		t.Errorf("CellGap field type = %v, want an int or dimension", ft)
 	}
 	// The gap reads the variant's 1 until a prop overrides it.
 	var gapField InspectorField

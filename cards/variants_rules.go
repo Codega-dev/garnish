@@ -15,36 +15,23 @@ import (
 // This file is the Variants tab's Rules table: the designer surface for a
 // variant's ChildRules (conditional formatting). One row per rule, evaluated
 // top-down with first match winning — row order IS semantics, hence the
-// up/down movers. It mirrors the Fields/Style tables' row-source + inline
-// editor shape (data.Row with explicit Cells, mutations through editVariant,
-// OnChange for persistence), but every cell is rule-specific: a predicate
-// editor, state toggles, token colour editors, and a move/delete cluster.
+// up/down movers. Rows are inputs.PropertyRows served to declared grids: the
+// Rules grid (untagged rules) and the Child styles grid (locked palette
+// entries). A parent is a summary note; its children carry the value editors,
+// and the move/delete cluster is the grid's declared actions.
 //
 // Editing rule: like Style rows, only project-owned variants are editable
 // (canEditVariant); built-ins and other owners' files render read-only with
-// palette tags shown as chips. Structural mutations (add/delete/move) reload
-// the source — buttons, no focus to steal — while value edits deliberately
-// do not, so a TextInput never loses the cursor mid-edit (the Fields-table
-// rule from variants_editcells.go).
+// palette tags shown as notes. Structural mutations (add/delete/move, an
+// operator pick) reload the source while value edits deliberately do not, so
+// a text editor never loses its caret mid-edit (the Fields-grid rule from
+// variants_editcells.go).
 
-// RulesSource is the row source for the Rules table: one parent row per
-// ChildRule on the selected variant (condition summary + move/delete),
-// each expanding to property→value children (Operator, Value, states,
-// Column, Fill, Border, Opacity). Children carry the editors; the parent
-// stays a readable sentence.
-func (v *Variants) RulesSource() inputs.DataSource { return v.rulesSrc }
-
-// RulesSourceColumns is the Tree column layout the source advertises via
-// Columns(): Rule (condition or property name), Value (editor or reading),
-// and the action cluster. Keep the body a plain composite literal so the
-// AST scan can extract Title/Field/CellType without running the code.
-func (v *Variants) RulesSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		{Title: "Rule", Field: "Rule", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 200},
-		{Title: "Value", Field: "Value", ValueKind: "string", Width: 150},
-		{Title: "", Field: "Actions", ValueKind: "string", Width: 108},
-	}
-}
+// RulesSource is the row source for the Rules grid: one parent row per
+// untagged ChildRule on the selected variant (condition summary +
+// move/delete), each expanding to property→value children (Operator, Value,
+// states, Column, Fill, Border, Opacity).
+func (v *Variants) RulesSource() inputs.PropertySource { return v.rulesSrc }
 
 // condRuleOps is the operator vocabulary the When editor offers, in display
 // order: the full shared set (inputs.FilterOpsFor needs a column kind the
@@ -125,14 +112,14 @@ func hasRuleState(r catalog.CondRule, word string) bool {
 	return false
 }
 
-// condOpLabels renders the shared operator vocabulary for the Operator
-// child editor.
-func condOpLabels() []string {
-	labels := make([]string, len(condRuleOps))
+// condOpOptions is the Operator row's choices: each op word, labelled for
+// people.
+func condOpOptions() []catalog.FieldOption {
+	out := make([]catalog.FieldOption, len(condRuleOps))
 	for k, o := range condRuleOps {
-		labels[k] = inputs.FilterOpLabel(o)
+		out[k] = catalog.FieldOption{Value: o.String(), Label: inputs.FilterOpLabel(o)}
 	}
-	return labels
+	return out
 }
 
 // condOpLabel names one operator word for locked readings.
@@ -206,13 +193,13 @@ func (v *Variants) toggleRuleState(i int, word string, on bool) {
 // Rules-table parent rows: one expandable condition each (summary +
 // move/delete). Tagged palette entries live in the Child styles list
 // below, not here.
-func (v *Variants) rulesRows() []data.Row {
+func (v *Variants) rulesRows() []inputs.PropertyRow {
 	vr, ok := catalog.LookupVariant(v.base, v.variantName)
 	if !ok {
 		return nil
 	}
 	editable := canEditVariant(vr)
-	var rows []data.Row
+	var rows []inputs.PropertyRow
 	for i, r := range vr.ChildRules {
 		if r.Tag != "" {
 			continue
@@ -222,63 +209,63 @@ func (v *Variants) rulesRows() []data.Row {
 	return rows
 }
 
-// ChildStylesSource is the row source for the Child styles list below the
-// Rules table: the variant's tagged palette entries (named reusable looks
+// ChildStylesSource is the row source for the Child styles grid below the
+// Rules grid: the variant's tagged palette entries (named reusable looks
 // hosts read by tag), always locked display — palette is authored in the
 // owning file, inspected here.
-func (v *Variants) ChildStylesSource() inputs.DataSource { return v.childStylesSrc }
-
-// ChildStylesSourceColumns mirrors the Rules columns minus editing: the
-// action column stays (empty) so both lists align. Plain literal for the
-// AST scan.
-func (v *Variants) ChildStylesSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		{Title: "Rule", Field: "Rule", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 200},
-		{Title: "Value", Field: "Value", ValueKind: "string", Width: 150},
-		{Title: "", Field: "Actions", ValueKind: "string", Width: 108},
-	}
-}
+func (v *Variants) ChildStylesSource() inputs.PropertySource { return v.childStylesSrc }
 
 // childStyleRows enumerates the current variant's tagged ChildRules as
 // Child-styles parents. Same builders, locked display: the palette is
 // authored in the owning file (see the variant's file-variant block), and
 // this list is its browser.
-func (v *Variants) childStyleRows() []data.Row {
+func (v *Variants) childStyleRows() []inputs.PropertyRow {
 	vr, ok := catalog.LookupVariant(v.base, v.variantName)
 	if !ok {
 		return nil
 	}
-	var rows []data.Row
+	var rows []inputs.PropertyRow
 	for i, r := range vr.ChildRules {
 		if r.Tag == "" {
 			continue
 		}
-		rows = append(rows, v.ruleParentRow(i, ruleWhenSummary(r), false))
+		row := v.ruleParentRow(i, ruleWhenSummary(r), false)
+		row.ToggleLocked, row.ReadOnly = true, true
+		rows = append(rows, row)
 	}
 	return rows
 }
 
-// ruleParentRow builds one condition parent: summary label, value spacer,
-// and the move/delete cluster when actions is true. Children (ruleKids)
-// carry the editors or locked readings.
-func (v *Variants) ruleParentRow(i int, summary string, actions bool) data.Row {
-	var act core.Widget
+// ruleParentRow builds one condition parent: a note with the summary, and
+// the move/delete actions when actions is true. Children (ruleKids) carry
+// the editors or locked readings.
+func (v *Variants) ruleParentRow(i int, summary string, actions bool) inputs.PropertyRow {
+	var acts []string
 	if actions {
-		act = v.ruleActionCell(fmt.Sprintf("vr-rule-%d-actions", i), i)
-	} else {
-		act = valueLabel(fmt.Sprintf("vr-rule-%d-actions", i), "")
+		acts = []string{gridActionUp, gridActionDown, gridActionDelete}
 	}
-	return data.Row{
+	return inputs.PropertyRow{
 		Key:     data.Key(fmt.Sprintf("cr:%d", i)),
+		Kind:    inputs.PropertyNote,
 		Label:   summary,
 		HasKids: true,
-		Cells: []core.Widget{
-			nameLabel(fmt.Sprintf("vr-rule-%d-when", i), summary),
-			valueLabel(fmt.Sprintf("vr-rule-%d-val", i), ""),
-			act,
-		},
-		Record: map[string]any{"Rule": summary, "Value": ""},
+		Actions: acts,
 	}
+}
+
+// ruleKey parses a Rules grid row key: "cr:<i>" for a rule parent and
+// "cr:<i>.<slot>" for a child.
+func ruleKey(key data.Key) (i int, slot string, ok bool) {
+	rest, found := strings.CutPrefix(string(key), "cr:")
+	if !found {
+		return 0, "", false
+	}
+	head, tail, _ := strings.Cut(rest, ".")
+	i, err := strconv.Atoi(head)
+	if err != nil {
+		return 0, "", false
+	}
+	return i, tail, true
 }
 
 // ruleAt resolves the ChildRules index behind a "cr:<i>" parent key.
@@ -299,119 +286,122 @@ func (v *Variants) ruleAt(parent data.Key) (catalog.CondRule, int, bool) {
 // Opacity. Editable children carry editors; locked ones (palette tags,
 // foreign-owned variants) carry readings. New slots land here as new
 // children — never as new columns.
-func (v *Variants) ruleKids(parent data.Key) []data.Row {
+func (v *Variants) ruleKids(parent data.Key) []inputs.PropertyRow {
 	r, i, ok := v.ruleAt(parent)
 	if !ok {
 		return nil
 	}
 	vr, _ := catalog.LookupVariant(v.base, v.variantName)
 	editable := canEditVariant(vr) && r.Tag == ""
-	mkrow := func(prop, key string, val string, ed core.Widget) data.Row {
-		return data.Row{
-			Key:    data.Key(fmt.Sprintf("cr:%d.%s", i, key)),
-			Label:  prop,
-			Cells:  []core.Widget{nameLabel(fmt.Sprintf("vr-rule-%d-%s-name", i, key), prop), ed, valueLabel(fmt.Sprintf("vr-rule-%d-%s-act", i, key), "")},
-			Record: map[string]any{"Rule": prop, "Value": val},
-		}
-	}
-	lbl := func(prop, key, text string) data.Row {
-		return mkrow(prop, key, text, valueLabel(fmt.Sprintf("vr-rule-%d-%s", i, key), text))
-	}
+	key := func(slot string) data.Key { return data.Key(fmt.Sprintf("cr:%d.%s", i, slot)) }
 	if !editable {
-		return []data.Row{
-			lbl("Operator", "op", condOpLabel(r.Op)),
-			lbl("Value", "val", ruleOperandText(r)),
-			lbl("Selected", "sel", ruleStateText(r, "selected")),
-			lbl("Hovered", "hot", ruleStateText(r, "hovered")),
-			lbl("Disabled", "dis", ruleStateText(r, "disabled")),
-			lbl("Column", "col", strconv.Itoa(r.Column)),
-			lbl("Fill", "fill", r.Fill.String()),
-			lbl("Border", "border", r.Border.String()),
-			lbl("Opacity", "opacity", condOpacityText(r.Opacity)),
+		return []inputs.PropertyRow{
+			{Key: key("op"), Kind: inputs.PropertyNote, Label: "Operator", Note: condOpLabel(r.Op)},
+			{Key: key("val"), Kind: inputs.PropertyNote, Label: "Value", Note: ruleOperandText(r)},
+			{Key: key("sel"), Kind: inputs.PropertyNote, Label: "Selected", Note: ruleStateText(r, "selected")},
+			{Key: key("hot"), Kind: inputs.PropertyNote, Label: "Hovered", Note: ruleStateText(r, "hovered")},
+			{Key: key("dis"), Kind: inputs.PropertyNote, Label: "Disabled", Note: ruleStateText(r, "disabled")},
+			{Key: key("col"), Kind: inputs.PropertyNote, Label: "Column", Note: strconv.Itoa(r.Column)},
+			{Key: key("fill"), Kind: inputs.PropertyNote, Label: "Fill", Note: r.Fill.String()},
+			{Key: key("border"), Kind: inputs.PropertyNote, Label: "Border", Note: r.Border.String()},
+			{Key: key("opacity"), Kind: inputs.PropertyNote, Label: "Opacity", Note: condOpacityText(r.Opacity)},
 		}
 	}
-	op := inputs.NewComboBox(fmt.Sprintf("vr-rule-%d-op", i), condOpLabels())
-	op.Trigger().SetVariant(theme.TextInputBare)
-	op.SetFixedSize(130, 0)
-	op.SetSelected(condOpIndex(r.Op), true)
-	op.SubscribeChanged(func(e inputs.ComboChangeEvent) {
-		if e.Index < 0 || e.Index >= len(condRuleOps) {
+	return []inputs.PropertyRow{
+		{Key: key("op"), Label: "Operator", Field: catalog.FieldSpec{Name: "Operator", Label: "Operator", Type: catalog.FieldEnum, Options: condOpOptions(), Default: condRuleOps[0].String()}, Value: condRuleOps[condOpIndex(r.Op)].String()},
+		{Key: key("val"), Label: "Value", Field: catalog.FieldSpec{Name: "Value", Label: "Value", Type: catalog.FieldString, Default: ""}, Value: ruleOperandText(r)},
+		{Key: key("sel"), Label: "Selected", Field: catalog.FieldSpec{Name: "Selected", Label: "Selected", Type: catalog.FieldBool, Default: false}, Value: hasRuleState(r, "selected")},
+		{Key: key("hot"), Label: "Hovered", Field: catalog.FieldSpec{Name: "Hovered", Label: "Hovered", Type: catalog.FieldBool, Default: false}, Value: hasRuleState(r, "hovered")},
+		{Key: key("dis"), Label: "Disabled", Field: catalog.FieldSpec{Name: "Disabled", Label: "Disabled", Type: catalog.FieldBool, Default: false}, Value: hasRuleState(r, "disabled")},
+		{Key: key("col"), Label: "Column", Field: catalog.FieldSpec{Name: "Column", Label: "Column", Type: catalog.FieldInt, Default: 0}, Value: r.Column},
+		{Key: key("fill"), Label: "Fill", Field: catalog.FieldSpec{Name: "Fill", Label: "Fill", Type: catalog.FieldColor, Default: theme.ColorValue{}}, Value: r.Fill},
+		{Key: key("border"), Label: "Border", Field: catalog.FieldSpec{Name: "Border", Label: "Border", Type: catalog.FieldColor, Default: theme.ColorValue{}}, Value: r.Border},
+		{Key: key("opacity"), Label: "Opacity", Field: catalog.FieldSpec{Name: "Opacity", Label: "Opacity", Type: catalog.FieldFloat, Default: 0.0}, Value: r.Opacity},
+	}
+}
+
+// OnRulesGridEdited commits a Rules grid value edit (the RulesGrid wires it
+// in Build()). An operator pick reloads the source (the parent summary names
+// the operator); every other value edit writes through without a reload.
+func (v *Variants) OnRulesGridEdited(ev inputs.PropertyEdited) {
+	i, slot, ok := ruleKey(ev.Key)
+	if !ok || slot == "" {
+		return
+	}
+	switch slot {
+	case "op":
+		s, ok := ev.Value.(string)
+		if !ok {
 			return
 		}
-		v.mutCondRule(i, func(rr *catalog.CondRule) { rr.Op = condRuleOps[e.Index].String() })
-		// The parent's summary names the operator: reload so it stays
-		// true. A closed combo holds no focus to steal.
+		v.mutCondRule(i, func(rr *catalog.CondRule) { rr.Op = s })
 		v.rulesSrc.Reload()
-	})
-	val := inputs.NewTextInput(fmt.Sprintf("vr-rule-%d-val", i))
-	val.SetSize(theme.TextInputSizeSmall)
-	val.SetVariant(theme.TextInputBare)
-	val.SetText(ruleOperandText(r))
-	val.SetStretch(1, 0)
-	val.SubscribeChanged(func(text string) {
+	case "val":
+		s, ok := ev.Value.(string)
+		if !ok {
+			return
+		}
 		v.mutCondRule(i, func(rr *catalog.CondRule) {
 			if parsed, ok := inputs.ParseFilterOp(rr.Op); ok && parsed.IsSet() {
 				var vals []string
-				for _, s := range strings.Split(text, ",") {
-					if s = strings.TrimSpace(s); s != "" {
-						vals = append(vals, s)
+				for _, part := range strings.Split(s, ",") {
+					if part = strings.TrimSpace(part); part != "" {
+						vals = append(vals, part)
 					}
 				}
 				rr.Values = vals
 				rr.Value = ""
 			} else {
-				rr.Value = text
+				rr.Value = s
 				rr.Values = nil
 			}
 		})
-	})
-	return []data.Row{
-		mkrow("Operator", "op", condOpLabel(r.Op), op),
-		mkrow("Value", "val", ruleOperandText(r), val),
-		mkrow("Selected", "sel", ruleStateText(r, "selected"), checkboxCell(fmt.Sprintf("vr-rule-%d-sel", i), hasRuleState(r, "selected"), true, 40, func(on bool) { v.toggleRuleState(i, "selected", on) })),
-		mkrow("Hovered", "hot", ruleStateText(r, "hovered"), checkboxCell(fmt.Sprintf("vr-rule-%d-hot", i), hasRuleState(r, "hovered"), true, 40, func(on bool) { v.toggleRuleState(i, "hovered", on) })),
-		mkrow("Disabled", "dis", ruleStateText(r, "disabled"), checkboxCell(fmt.Sprintf("vr-rule-%d-dis", i), hasRuleState(r, "disabled"), true, 40, func(on bool) { v.toggleRuleState(i, "disabled", on) })),
-		mkrow("Column", "col", strconv.Itoa(r.Column), v.numberEditor(fmt.Sprintf("vr-rule-%d-col", i), r.Column, func(text string) {
-			if n, err := strconv.Atoi(text); err == nil && n >= 0 {
-				v.mutCondRule(i, func(rr *catalog.CondRule) { rr.Column = n })
-			}
-		})),
-		mkrow("Fill", "fill", r.Fill.String(), v.ruleColorCell(fmt.Sprintf("vr-rule-%d-fill", i), i, r.Fill, func(rr *catalog.CondRule, cv theme.ColorValue) { rr.Fill = cv })),
-		mkrow("Border", "border", r.Border.String(), v.ruleColorCell(fmt.Sprintf("vr-rule-%d-border", i), i, r.Border, func(rr *catalog.CondRule, cv theme.ColorValue) { rr.Border = cv })),
-		mkrow("Opacity", "opacity", condOpacityText(r.Opacity), v.numberEditor(fmt.Sprintf("vr-rule-%d-opacity", i), condOpacityText(r.Opacity), func(text string) {
-			if n, err := strconv.ParseFloat(text, 64); err == nil && n >= 0 {
-				v.mutCondRule(i, func(rr *catalog.CondRule) { rr.Opacity = n })
-			}
-		})),
+	case "sel":
+		if on, ok := ev.Value.(bool); ok {
+			v.toggleRuleState(i, "selected", on)
+		}
+	case "hot":
+		if on, ok := ev.Value.(bool); ok {
+			v.toggleRuleState(i, "hovered", on)
+		}
+	case "dis":
+		if on, ok := ev.Value.(bool); ok {
+			v.toggleRuleState(i, "disabled", on)
+		}
+	case "col":
+		if n, ok := ev.Value.(int); ok && n >= 0 {
+			v.mutCondRule(i, func(rr *catalog.CondRule) { rr.Column = n })
+		}
+	case "fill":
+		if cv, ok := ev.Value.(theme.ColorValue); ok {
+			v.mutCondRule(i, func(rr *catalog.CondRule) { rr.Fill = cv })
+		}
+	case "border":
+		if cv, ok := ev.Value.(theme.ColorValue); ok {
+			v.mutCondRule(i, func(rr *catalog.CondRule) { rr.Border = cv })
+		}
+	case "opacity":
+		if f, ok := ev.Value.(float64); ok && f >= 0 {
+			v.mutCondRule(i, func(rr *catalog.CondRule) { rr.Opacity = f })
+		}
 	}
 }
 
-// ruleColorCell edits one token colour slot of a rule (flush ColorField, the
-// Tree grid is the chrome), committing through the standard edit path.
-func (v *Variants) ruleColorCell(id string, i int, cur theme.ColorValue, set func(*catalog.CondRule, theme.ColorValue)) core.Widget {
-	cf := inputs.NewColorField(id)
-	cf.SetVariant(theme.TextInputBare)
-	cf.SetSize(theme.TextInputSizeSmall)
-	cf.SetColorValue(cur)
-	cf.SetFixedSize(valueColW, 0)
-	cf.SubscribeColorValueChanged(func(nv theme.ColorValue) {
-		v.mutCondRule(i, func(rr *catalog.CondRule) { set(rr, nv) })
-	})
-	return cf
-}
-
-// ruleActionCell clusters a rule's move/delete IconButtons: order IS
-// semantics (first match wins), so movers are first-class, not a dialog.
-// The cluster is the shared cards template (one declaration, stamped per
-// rule) — this stays a thin per-rule binding over it.
-func (v *Variants) ruleActionCell(id string, i int) core.Widget {
-	// The Tree cell slot carries the cluster's container (the card
-	// stamps it): variants_test pins the cell as *inputs.Container.
-	return NewRuleActionCell(id, []RuleActionSpec{
-		{Suffix: "up", Icon: theme.IconArrowUp, Tooltip: "Move up", OnClick: func() { v.moveCondRule(i, -1) }},
-		{Suffix: "down", Icon: theme.IconArrowDown, Tooltip: "Move down", OnClick: func() { v.moveCondRule(i, 1) }},
-		{Suffix: "del", Icon: theme.IconDelete, Tooltip: "Delete", OnClick: func() { v.deleteCondRuleAt(i) }},
-	}).Container
+// OnRulesGridAction routes a Rules grid row action (the RulesGrid wires it in
+// Build()): move up, move down or delete on a rule parent.
+func (v *Variants) OnRulesGridAction(ev inputs.PropertyActionEvent) {
+	i, slot, ok := ruleKey(ev.Key)
+	if !ok || slot != "" {
+		return
+	}
+	switch ev.Action {
+	case gridActionUp:
+		v.moveCondRule(i, -1)
+	case gridActionDown:
+		v.moveCondRule(i, 1)
+	case gridActionDelete:
+		v.deleteCondRuleAt(i)
+	}
 }
 
 // addCondRule appends a default numeric-threshold rule and reloads: a
@@ -481,7 +471,7 @@ func (v *Variants) refreshRulesChrome() {
 	if v.rulesEmpty != nil {
 		v.rulesEmpty.Base().SetVisible(false)
 	}
-	for _, id := range []string{"vm-rules-hdr-row", "Tree3"} {
+	for _, id := range []string{"vm-rules-hdr-row", "RulesGrid"} {
 		if w := core.FindByID(v, id); w != nil {
 			w.Base().SetVisible(legacy)
 		}

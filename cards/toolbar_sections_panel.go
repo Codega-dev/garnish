@@ -9,8 +9,6 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // ToolbarSectionsPanel is a Toolbar's Sections step ("Bar sections") in the
@@ -35,14 +33,10 @@ type ToolbarSectionsPanel struct {
 	hint     *inputs.Label
 	selected string
 
-	// rows is the stamped rows-host source: one item per bar section,
-	// in bar order. Every rebuild reseeds it wholesale (a Reload, so
-	// rows rebuild around the new snapshot, exactly like the old
-	// ClearChildren rebuild).
-	rows   *data.Strings
-	rowSeq int
+	// sections is the stamped rows-host source: one item per bar section,
+	// in bar order. Every rebuild reloads it wholesale.
+	sections *inputs.SliceSource[toolbarSectionItem]
 
-	seeding  bool
 	onSelect func(string)
 
 	changed core.Publisher[BindChange]
@@ -52,20 +46,47 @@ type ToolbarSectionsPanel struct {
 // needs the host's services, so it is mounted by the binding dialog rather
 // than dropped from the palette.
 func NewToolbarSectionsPanel(env BindEnv) *ToolbarSectionsPanel {
-	p := &ToolbarSectionsPanel{BaseWidget: core.NewBaseWidget("toolbar-sections-panel"), env: env}
+	p := &ToolbarSectionsPanel{
+		BaseWidget: core.NewBaseWidget("toolbar-sections-panel"),
+		env:        env,
+		sections:   newToolbarSectionsSource(),
+	}
 	p.Build()
 	p.SetStretch(1, 1)
 	p.host, _ = core.FindByID(p, "ToolbarSectionsHost").(*inputs.Container)
 	p.hint, _ = core.FindByID(p, "ToolbarSectionsHint").(*inputs.Label)
-	if b, ok := core.FindByID(p, "ToolbarAddGroup").(*inputs.Button); ok {
-		b.SubscribeClicked(p.addGroupSection)
-	}
-	if b, ok := core.FindByID(p, "ToolbarAddDivider").(*inputs.Button); ok {
-		b.SubscribeClicked(p.addDividerSection)
-	}
 	p.rebuild()
 	return p
 }
+
+// toolbarSectionItem is one Sections row: a bar section's id and the
+// values its declared row template shows.
+type toolbarSectionItem struct {
+	id, badge, pin, collapse string
+	selected, group          bool
+}
+
+func (it toolbarSectionItem) row() inputs.Row {
+	return inputs.Row{Key: inputs.RowKey(it.id), Label: it.id, Record: map[string]any{
+		"badge":    it.badge,
+		"selected": it.selected,
+		"plain":    !it.selected,
+		"group":    it.group,
+		"pin":      it.pin,
+		"collapse": it.collapse,
+	}}
+}
+
+func newToolbarSectionsSource() *inputs.SliceSource[toolbarSectionItem] {
+	return &inputs.SliceSource[toolbarSectionItem]{
+		Key: func(it toolbarSectionItem) inputs.RowKey { return inputs.RowKey(it.id) },
+		Row: toolbarSectionItem.row,
+	}
+}
+
+// SectionsSource is the rows the Sections host stamps from its declared
+// row template, one per bar section in bar order.
+func (p *ToolbarSectionsPanel) SectionsSource() data.PagedSource[data.Row] { return p.sections }
 
 // SubscribeChanged registers fn for every edit; returns an unsubscribe.
 func (p *ToolbarSectionsPanel) SubscribeChanged(fn func(BindChange)) func() {
@@ -101,16 +122,33 @@ func (p *ToolbarSectionsPanel) rebuild() {
 	}
 	bar := p.bar()
 	if bar == nil {
-		p.rows = data.NewStrings()
-		p.host.SetSource(data.NewStringsRows(p.rows), p.sectionRowItem)
+		p.sections.Items = nil
+		p.sections.Reload()
 		return
 	}
-	ids := make([]string, 0, len(bar.Children))
+	items := make([]toolbarSectionItem, 0, len(bar.Children))
 	for i := range bar.Children {
-		ids = append(ids, bar.Children[i].ID)
+		n := &bar.Children[i]
+		selected := n.ID == p.selected
+		badge := toolbarSectionLabel(n)
+		if selected {
+			badge = "● " + badge
+		}
+		pin := "Pin"
+		if toolbarPinned(n) {
+			pin = "Pinned"
+		}
+		items = append(items, toolbarSectionItem{
+			id:       n.ID,
+			badge:    badge,
+			pin:      pin,
+			collapse: toolbarCollapseWord(n),
+			selected: selected,
+			group:    n.Type == "ButtonGroup",
+		})
 	}
-	p.rows = data.NewStrings(ids...)
-	p.host.SetSource(data.NewStringsRows(p.rows), p.sectionRowItem)
+	p.sections.Items = items
+	p.sections.Reload()
 	setLabel(p.hint, p.hintText(bar))
 }
 
@@ -145,78 +183,22 @@ func toolbarMembers(n *models.NodeJSON) []interface{} {
 	return nil
 }
 
-// sectionRowItem is the rows-host item template: one stamped row shell
-// per bar section, in bar order. The shell is stamped empty and the
-// updater fills it from the live section node (looked up by the row's
-// section id, in bar order); reseeds rebuild wholesale, so the updater
-// binds once per instance around the current snapshot.
-func (p *ToolbarSectionsPanel) sectionRowItem() (core.Widget, func(data.Row)) {
-	p.rowSeq++
-	box := inputs.NewContainer(fmt.Sprintf("tb-section-row-%d", p.rowSeq))
-	box.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(2)))
-	box.SetLayoutCrossAlign(core.AlignCenter)
-	done := false
-	update := func(r data.Row) {
-		if done {
-			return
-		}
-		done = true
-		n := p.sectionNode(r.Label)
-		if n == nil {
-			return
-		}
-		id := n.ID
-		badgeText := toolbarSectionLabel(n)
-		if id == p.selected {
-			badgeText = "● " + badgeText
-		}
-		badge := inputs.NewButton(fmt.Sprintf("tb-section-select-%s", id), badgeText)
-		badge.SetVariant(theme.ButtonText)
-		if id == p.selected {
-			badge.TextColor = theme.TokenColor(theme.ColorPrimary)
-		}
-		badge.SubscribeClicked(func() { p.selectSection(id) })
+// ComboChangeEvent is the fold picker's payload as the generated item wire
+// names it: gowrite's item-wire emitter writes the catalog's bare payload
+// type without the inputs qualifier, so the name resolves here.
+type ComboChangeEvent = inputs.ComboChangeEvent
 
-		var pin core.Widget
-		var mode core.Widget
-		if n.Type == "ButtonGroup" {
-			pb := inputs.NewButton(fmt.Sprintf("tb-section-pin-%s", id), "Pin")
-			pb.SetVariant(theme.ButtonText)
-			if toolbarPinned(n) {
-				pb.Label.Text = "Pinned"
-			}
-			pb.SubscribeClicked(func() { p.togglePin(id) })
-			pin = pb
+func (p *ToolbarSectionsPanel) moveUp(id string) { p.moveSection(id, -1) }
 
-			cb := inputs.NewComboBox(fmt.Sprintf("tb-section-collapse-%s", id), []string{"Auto", "Spill", "Compact"})
-			cb.SetValue(toolbarCollapseWord(n))
-			cb.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
-				if p.seeding {
-					return
-				}
-				p.setCollapse(id, ev.Value)
-			})
-			mode = cb
-		}
+func (p *ToolbarSectionsPanel) moveDown(id string) { p.moveSection(id, 1) }
 
-		up := inputs.NewButton(fmt.Sprintf("tb-section-up-%s", id), "")
-		up.SetVariant(theme.ButtonIcon)
-		up.SetStartIcon(theme.IconArrowUp)
-		up.SetTooltip("Move up")
-		up.SubscribeClicked(func() { p.moveSection(id, -1) })
-		down := inputs.NewButton(fmt.Sprintf("tb-section-down-%s", id), "")
-		down.SetVariant(theme.ButtonIcon)
-		down.SetStartIcon(theme.IconArrowDown)
-		down.SetTooltip("Move down")
-		down.SubscribeClicked(func() { p.moveSection(id, 1) })
-		del := inputs.NewButton(fmt.Sprintf("tb-section-del-%s", id), "")
-		del.SetVariant(theme.ButtonClose)
-		del.SetStartIcon(theme.IconClose)
-		del.SetTooltip("Remove")
-		del.SubscribeClicked(func() { p.removeSection(id) })
-		BindToolbarSectionRow(box, badge, pin, mode, up, down, del)
+// pickCollapse is the fold picker's wire; the updater's SetValue on a
+// stamped combo echoes the section's own word, which must not write back.
+func (p *ToolbarSectionsPanel) pickCollapse(id string, ev inputs.ComboChangeEvent) {
+	if n := p.sectionNode(id); n != nil && toolbarCollapseWord(n) == ev.Value {
+		return
 	}
-	return box, update
+	p.setCollapse(id, ev.Value)
 }
 
 // Select makes id the Content/Actions selection, publishing like a click.

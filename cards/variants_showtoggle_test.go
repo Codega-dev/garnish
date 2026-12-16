@@ -4,9 +4,7 @@ import (
 	"testing"
 
 	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/render"
 )
 
 // contentAndShown mirrors what fieldsRows hands the Show checkbox: the base's
@@ -182,25 +180,13 @@ func TestVariants_TwoShowTogglesBothStick(t *testing.T) {
 	uncheck := func(field string) {
 		t.Helper()
 		for _, r := range rows {
-			if r.Record["Field"] != field {
+			if string(r.Key) != "f:"+field {
 				continue
 			}
-			cb, ok := r.Cells[0].(*inputs.Checkbox)
-			if !ok {
-				t.Fatalf("row %q leads with %T, want the Show checkbox", field, r.Cells[0])
-			}
-			if !cb.Selected[0] {
+			if r.Toggle != inputs.ToggleOn {
 				t.Fatalf("premise: %q should start checked", field)
 			}
-			cb.Layout(render.Rect{X: 0, Y: 0, W: 40, H: 24})
-			r, ok := cb.OptionRect(0)
-			if !ok {
-				r = cb.Bounds()
-			}
-			cb.OnMouseDown(&core.MouseEvent{
-				Button: core.MouseButtonLeft,
-				Pos:    render.Point{X: r.X + r.W/2, Y: r.Y + r.H/2},
-			})
+			v.OnFieldsGridToggled(inputs.PropertyToggled{Key: r.Key, On: false})
 			return
 		}
 		t.Fatalf("no row for %q among %d rows", field, len(rows))

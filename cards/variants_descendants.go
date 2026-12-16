@@ -3,10 +3,10 @@ package cards
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -15,32 +15,34 @@ import (
 // This file is the Variants tab's Descendants table: the designer surface
 // for a variant's Descendants list (variant descendant styling). One parent
 // row per rule — `role → ChildBase (n overrides)` — expanding to Role,
-// Child, and per-override children. It mirrors the Rules table's row-source
-// + inline editor shape (data.Row with explicit Cells, mutations through
-// editVariant, OnChange for persistence), but every cell is
-// descendant-specific: a role picker over the base's ChildRoles, a child
-// base picker, per-override field pickers over the child's non-data
-// fields, and value editors reused from the Fields table.
+// Child, and per-override children. Rows are inputs.PropertyRows served to
+// the declared DescendantsGrid; the editor comes from each row's FieldSpec,
+// and an existing override's field is not re-picked (delete it and add
+// another). Mutations go through editVariant, with OnChange for persistence.
 //
 // Editing rule: like Rules rows, only project-owned variants are editable
-// (canEditVariant); built-ins render locked readings. Structural mutations
-// (add/delete/move) reload the source — buttons and closed combos hold no
-// focus to steal — while value edits deliberately do not, so a TextInput
-// never loses the cursor mid-edit. Parent summaries name no values, so a
-// value edit never stale-dates them either.
+// (canEditVariant); built-ins render locked readings. Structural picks
+// (role, child, add, delete, move) reload the source while value edits
+// deliberately do not, so a text editor never loses its caret mid-edit.
+// Parent summaries name no values, so a value edit never stale-dates them.
 
-// DescendantsSource is the row source for the Descendants table.
-func (v *Variants) DescendantsSource() inputs.DataSource { return v.descSrc }
+// DescendantsSource is the row source for the Descendants grid: one parent
+// row per rule, expanding to Role, Child and one row per override.
+func (v *Variants) DescendantsSource() inputs.PropertySource { return v.descSrc }
 
-// DescendantsSourceColumns is the Tree column layout. Keep the body a plain
-// composite literal so the AST scan can extract Title/Field without running
-// the code. Same three columns as Rules, so the lists align.
-func (v *Variants) DescendantsSourceColumns() []inputs.TreeColumn {
-	return []inputs.TreeColumn{
-		{Title: "Descendant", Field: "Descendant", ValueKind: "string", Sizing: inputs.ColumnContent, MinWidth: 200},
-		{Title: "Value", Field: "Value", ValueKind: "string", Width: 150},
-		{Title: "", Field: "Actions", ValueKind: "string", Width: 132},
+// descKey parses a Descendants grid row key: "dr:<i>" for a rule parent and
+// "dr:<i>.<slot>" for a child (slot role, child or ov<j>).
+func descKey(key data.Key) (i int, slot string, ok bool) {
+	rest, found := strings.CutPrefix(string(key), "dr:")
+	if !found {
+		return 0, "", false
 	}
+	head, tail, _ := strings.Cut(rest, ".")
+	i, err := strconv.Atoi(head)
+	if err != nil {
+		return 0, "", false
+	}
+	return i, tail, true
 }
 
 // descRuleSummary renders one rule for its parent row: the role, the child
@@ -142,41 +144,30 @@ func descFieldSpec(childBase, field string) (catalog.FieldSpec, bool) {
 	return catalog.FieldSpec{}, false
 }
 
-// descRows enumerates the current variant's Descendants as table parents:
-// one expandable rule each (summary + move/delete/add-override).
-func (v *Variants) descRows() []data.Row {
+// descRows enumerates the current variant's Descendants as grid parents:
+// one expandable note per rule, listing the move/add/delete actions when the
+// variant is editable.
+func (v *Variants) descRows() []inputs.PropertyRow {
 	vr, ok := catalog.LookupVariant(v.base, v.variantName)
 	if !ok {
 		return nil
 	}
 	editable := canEditVariant(vr)
-	var rows []data.Row
+	var rows []inputs.PropertyRow
 	for i, d := range vr.Descendants {
-		rows = append(rows, v.descParentRow(i, descRuleSummary(d), editable))
+		var actions []string
+		if editable {
+			actions = []string{gridActionUp, gridActionDown, gridActionAdd, gridActionDelete}
+		}
+		rows = append(rows, inputs.PropertyRow{
+			Key:     data.Key(fmt.Sprintf("dr:%d", i)),
+			Kind:    inputs.PropertyNote,
+			Label:   descRuleSummary(d),
+			HasKids: true,
+			Actions: actions,
+		})
 	}
 	return rows
-}
-
-// descParentRow builds one rule parent: summary label, value spacer, and
-// the move/delete/add-override cluster when editable.
-func (v *Variants) descParentRow(i int, summary string, editable bool) data.Row {
-	var act core.Widget
-	if editable {
-		act = v.descActionCell(fmt.Sprintf("vr-desc-%d-actions", i), i)
-	} else {
-		act = valueLabel(fmt.Sprintf("vr-desc-%d-actions", i), "")
-	}
-	return data.Row{
-		Key:     data.Key(fmt.Sprintf("dr:%d", i)),
-		Label:   summary,
-		HasKids: true,
-		Cells: []core.Widget{
-			nameLabel(fmt.Sprintf("vr-desc-%d-rule", i), summary),
-			valueLabel(fmt.Sprintf("vr-desc-%d-val", i), ""),
-			act,
-		},
-		Record: map[string]any{"Descendant": summary, "Value": ""},
-	}
 }
 
 // descAt resolves the Descendants index behind a "dr:<i>" parent key.
@@ -193,40 +184,34 @@ func (v *Variants) descAt(parent data.Key) (catalog.DescendantRule, int, bool) {
 }
 
 // descKids expands one rule parent into Role, Child, and per-override
-// children. Editable children carry editors; locked ones carry readings.
-// Structural picks (role/child/field) reload the source — closed combos
-// hold no focus — while value edits never do.
-func (v *Variants) descKids(parent data.Key) []data.Row {
+// children. Editable children carry value rows; locked ones are notes with
+// the same readings. Structural picks reload the source while value edits do
+// not.
+func (v *Variants) descKids(parent data.Key) []inputs.PropertyRow {
 	d, i, ok := v.descAt(parent)
 	if !ok {
 		return nil
 	}
 	vr, _ := catalog.LookupVariant(v.base, v.variantName)
 	editable := canEditVariant(vr)
-	mkrow := func(prop, key string, val string, ed core.Widget) data.Row {
-		return data.Row{
-			Key:    data.Key(fmt.Sprintf("dr:%d.%s", i, key)),
-			Label:  prop,
-			Cells:  []core.Widget{nameLabel(fmt.Sprintf("vr-desc-%d-%s-name", i, key), prop), ed, valueLabel(fmt.Sprintf("vr-desc-%d-%s-act", i, key), "")},
-			Record: map[string]any{"Descendant": prop, "Value": val},
-		}
-	}
-	lbl := func(prop, key, text string) data.Row {
-		return mkrow(prop, key, text, valueLabel(fmt.Sprintf("vr-desc-%d-%s", i, key), text))
-	}
 	if !editable {
-		rows := []data.Row{
-			lbl("Role", "role", d.Role),
-			lbl("Child", "child", d.Base),
+		rows := []inputs.PropertyRow{
+			{Key: data.Key(fmt.Sprintf("dr:%d.role", i)), Kind: inputs.PropertyNote, Label: "Role", Note: d.Role},
+			{Key: data.Key(fmt.Sprintf("dr:%d.child", i)), Kind: inputs.PropertyNote, Label: "Child", Note: d.Base},
 		}
 		for j, ov := range d.Overrides {
-			rows = append(rows, lbl(ov.Field, fmt.Sprintf("ov%d", j), fmt.Sprintf("%v", ov.Value)))
+			rows = append(rows, inputs.PropertyRow{
+				Key:   data.Key(fmt.Sprintf("dr:%d.ov%d", i, j)),
+				Kind:  inputs.PropertyNote,
+				Label: ov.Field,
+				Note:  descOverrideValueStr(ov.Value),
+			})
 		}
 		return rows
 	}
-	rows := []data.Row{
-		mkrow("Role", "role", d.Role, v.descRoleCell(i, d)),
-		mkrow("Child", "child", d.Base, v.descChildCell(i, d)),
+	rows := []inputs.PropertyRow{
+		v.descRoleRow(i, d),
+		v.descChildRow(i, d),
 	}
 	for j, ov := range d.Overrides {
 		rows = append(rows, v.descOverrideRow(i, j, d, ov))
@@ -234,28 +219,30 @@ func (v *Variants) descKids(parent data.Key) []data.Row {
 	return rows
 }
 
-// descRoleCell edits rule i's role: a combo over the base's ChildRoles
-// (the discoverable set), falling back to free text when the base lists
-// none. A current role the base no longer lists is kept as an extra
-// option, so a hand-authored role reads back instead of blanking.
-func (v *Variants) descRoleCell(i int, d catalog.DescendantRule) core.Widget {
+// descOptionsField lists string choices as enum options whose value is the
+// string itself.
+func descOptionsField(options []string) []catalog.FieldOption {
+	out := make([]catalog.FieldOption, len(options))
+	for i, o := range options {
+		out[i] = catalog.FieldOption{Label: o, Value: o}
+	}
+	return out
+}
+
+// descRoleRow edits rule i's role: an enum over the base's ChildRoles (the
+// discoverable set), falling back to free text when the base lists none. A
+// current role the base no longer lists is kept as an extra option, so a
+// hand-authored role reads back instead of blanking.
+func (v *Variants) descRoleRow(i int, d catalog.DescendantRule) inputs.PropertyRow {
 	options := descBaseRoles(v.base)
+	row := inputs.PropertyRow{
+		Key:   data.Key(fmt.Sprintf("dr:%d.role", i)),
+		Label: "Role",
+		Value: d.Role,
+	}
 	if len(options) == 0 {
-		ti := inputs.NewTextInput(fmt.Sprintf("vr-desc-%d-role", i))
-		ti.SetSize(theme.TextInputSizeSmall)
-		ti.SetVariant(theme.TextInputBare)
-		ti.SetText(d.Role)
-		ti.SetFixedSize(valueColW, 0)
-		ti.SubscribeChanged(func(text string) {
-			// An empty role is invalid at registration (and matches
-			// nothing at apply time), so clearing the box keeps the
-			// old role instead of authoring a rule that cannot stick.
-			if strings.TrimSpace(text) == "" {
-				return
-			}
-			v.mutDescendant(i, func(rr *catalog.DescendantRule) { rr.Role = strings.TrimSpace(text) })
-		})
-		return ti
+		row.Field = catalog.FieldSpec{Name: "Role", Label: "Role", Type: catalog.FieldString, Default: ""}
+		return row
 	}
 	sel := -1
 	for k, o := range options {
@@ -265,30 +252,17 @@ func (v *Variants) descRoleCell(i int, d catalog.DescendantRule) core.Widget {
 	}
 	if sel < 0 && d.Role != "" {
 		options = append([]string{d.Role}, options...)
-		sel = 0
 	}
-	cb := inputs.NewComboBox(fmt.Sprintf("vr-desc-%d-role", i), options)
-	cb.Trigger().SetVariant(theme.TextInputBare)
-	cb.SetFixedSize(valueColW, 0)
-	if sel >= 0 {
-		cb.SetSelected(sel, true)
-	}
-	cb.SubscribeChanged(func(e inputs.ComboChangeEvent) {
-		if e.Index < 0 || e.Index >= len(options) {
-			return
-		}
-		v.mutDescendant(i, func(rr *catalog.DescendantRule) { rr.Role = options[e.Index] })
-		v.descSrc.Reload()
-	})
-	return cb
+	row.Field = catalog.FieldSpec{Name: "Role", Label: "Role", Type: catalog.FieldEnum, Options: descOptionsField(options), Default: ""}
+	return row
 }
 
-// descChildCell edits rule i's child base: a combo over the base's
-// virtual child kinds first (TreeCell for Tree), then every registered
-// base. Overrides are kept across the switch — ones the new base lacks
-// fail loudly at ApplyVariant, by the catalog's graceful-degrade contract,
+// descChildRow picks rule i's child base: an enum over the base's virtual
+// child kinds first (TreeCell for Tree), then every registered base.
+// Overrides are kept across the switch — ones the new base lacks fail
+// loudly at ApplyVariant, by the catalog's graceful-degrade contract,
 // rather than vanishing silently here.
-func (v *Variants) descChildCell(i int, d catalog.DescendantRule) core.Widget {
+func (v *Variants) descChildRow(i int, d catalog.DescendantRule) inputs.PropertyRow {
 	options := descChildBaseOptions(v.base)
 	sel := -1
 	for k, o := range options {
@@ -298,114 +272,110 @@ func (v *Variants) descChildCell(i int, d catalog.DescendantRule) core.Widget {
 	}
 	if sel < 0 && d.Base != "" {
 		options = append([]string{d.Base}, options...)
-		sel = 0
 	}
-	cb := inputs.NewComboBox(fmt.Sprintf("vr-desc-%d-child", i), options)
-	cb.Trigger().SetVariant(theme.TextInputBare)
-	cb.SetFixedSize(valueColW, 0)
-	if sel >= 0 {
-		cb.SetSelected(sel, true)
+	return inputs.PropertyRow{
+		Key:   data.Key(fmt.Sprintf("dr:%d.child", i)),
+		Label: "Child",
+		Field: catalog.FieldSpec{Name: "Child", Label: "Child", Type: catalog.FieldEnum, Options: descOptionsField(options), Default: ""},
+		Value: d.Base,
 	}
-	cb.SubscribeChanged(func(e inputs.ComboChangeEvent) {
-		if e.Index < 0 || e.Index >= len(options) {
-			return
-		}
-		v.mutDescendant(i, func(rr *catalog.DescendantRule) { rr.Base = options[e.Index] })
-		v.descSrc.Reload()
-	})
-	return cb
 }
 
-// descOverrideRow edits one override of rule i: a field picker over the
-// child base's pinnable fields, the value editor for that field, and a
-// delete button (hidden on the final override — an empty rule is invalid
-// at registration, so the UI never creates one).
-func (v *Variants) descOverrideRow(i, j int, d catalog.DescendantRule, ov catalog.FieldOverride) data.Row {
-	key := fmt.Sprintf("ov%d", j)
-	// Field picker: the child base's pinnable fields, current first when
-	// the base no longer lists it (stale override reads back editable
-	// instead of blanking).
-	fields := descStyleFields(d.Base)
-	names := make([]string, 0, len(fields))
-	for _, f := range fields {
-		names = append(names, f.Name)
+// descOverrideRow shows one override of rule i: the value editor for the
+// override's field (from the child base's FieldSpec) and a delete action
+// while the rule has more than one override (an empty rule is invalid at
+// registration, so the UI never creates one). An existing override's field
+// is not re-picked: delete it and add another.
+func (v *Variants) descOverrideRow(i, j int, d catalog.DescendantRule, ov catalog.FieldOverride) inputs.PropertyRow {
+	row := inputs.PropertyRow{
+		Key:   data.Key(fmt.Sprintf("dr:%d.ov%d", i, j)),
+		Label: ov.Field,
 	}
-	sel := -1
-	for k, n := range names {
-		if n == ov.Field {
-			sel = k
+	if fs, ok := descFieldSpec(d.Base, ov.Field); ok {
+		row.Field = fs
+		row.Value = ov.Value
+	} else {
+		row.Kind = inputs.PropertyNote
+		row.Note = descOverrideValueStr(ov.Value)
+	}
+	if len(d.Overrides) > 1 {
+		row.Actions = []string{gridActionDelete}
+	}
+	return row
+}
+
+// OnDescendantsGridEdited commits a Descendants grid value edit (the
+// DescendantsGrid wires it in Build()). Role and child picks reload the
+// source; an override value edit does not.
+func (v *Variants) OnDescendantsGridEdited(ev inputs.PropertyEdited) {
+	i, slot, ok := descKey(ev.Key)
+	if !ok || slot == "" {
+		return
+	}
+	switch slot {
+	case "role":
+		s, _ := ev.Value.(string)
+		s = strings.TrimSpace(s)
+		// An empty role is invalid at registration (and matches nothing at
+		// apply time), so clearing the box keeps the old role instead of
+		// authoring a rule that cannot stick.
+		if s == "" {
+			return
 		}
-	}
-	if sel < 0 && ov.Field != "" {
-		names = append([]string{ov.Field}, names...)
-		sel = 0
-	}
-	pick := inputs.NewComboBox(fmt.Sprintf("vr-desc-%d-%s-field", i, key), names)
-	pick.Trigger().SetVariant(theme.TextInputBare)
-	pick.SetFixedSize(130, 0)
-	if sel >= 0 {
-		pick.SetSelected(sel, true)
-	}
-	pick.SubscribeChanged(func(e inputs.ComboChangeEvent) {
-		if e.Index < 0 || e.Index >= len(names) {
+		v.mutDescendant(i, func(rr *catalog.DescendantRule) { rr.Role = s })
+		// A picked option closes its combo (no focus to steal); a typed
+		// role keeps the caret in the text field.
+		if len(descBaseRoles(v.base)) > 0 {
+			v.descSrc.Reload()
+		}
+	case "child":
+		s, ok := ev.Value.(string)
+		if !ok {
+			return
+		}
+		v.mutDescendant(i, func(rr *catalog.DescendantRule) { rr.Base = s })
+		v.descSrc.Reload()
+	default:
+		j, err := strconv.Atoi(strings.TrimPrefix(slot, "ov"))
+		if err != nil {
 			return
 		}
 		v.mutDescendant(i, func(rr *catalog.DescendantRule) {
-			if j < 0 || j >= len(rr.Overrides) {
-				return
-			}
-			rr.Overrides[j].Field = names[e.Index]
-			if fs, ok := descFieldSpec(d.Base, names[e.Index]); ok {
-				rr.Overrides[j].Value = fs.Default
+			if j >= 0 && j < len(rr.Overrides) {
+				rr.Overrides[j].Value = ev.Value
 			}
 		})
-		v.descSrc.Reload()
-	})
-	// Value editor for the override's field, committing nested.
-	var ed core.Widget
-	if fs, ok := descFieldSpec(d.Base, ov.Field); ok {
-		commit := func(val any) {
-			v.mutDescendant(i, func(rr *catalog.DescendantRule) {
-				if j < 0 || j >= len(rr.Overrides) {
-					return
-				}
-				rr.Overrides[j].Value = val
-			})
-		}
-		ed = v.fieldValueEditor(fmt.Sprintf("vr-desc-%d-%s-val", i, key), fs, widgetschemaFieldsFor(d.Base)[ov.Field], ov.Value, true, commit)
-	} else {
-		ed = valueLabel(fmt.Sprintf("vr-desc-%d-%s-val", i, key), descOverrideValueStr(ov.Value))
-	}
-	var act core.Widget = valueLabel(fmt.Sprintf("vr-desc-%d-%s-act", i, key), "")
-	if len(d.Overrides) > 1 {
-		b := inputs.NewButton(fmt.Sprintf("vr-desc-%d-%s-del", i, key), "")
-		b.SetVariant(theme.ButtonIcon)
-		b.SetStartIcon(theme.IconDelete)
-		b.SetTooltip("Delete")
-		b.SubscribeClicked(func() { v.deleteDescendantOverride(i, j) })
-		act = b
-	}
-	return data.Row{
-		Key:    data.Key(fmt.Sprintf("dr:%d.%s", i, key)),
-		Label:  ov.Field,
-		Cells:  []core.Widget{pick, ed, act},
-		Record: map[string]any{"Descendant": ov.Field, "Value": descOverrideValueStr(ov.Value)},
 	}
 }
 
-// descActionCell clusters a rule's move/delete/add-override IconButtons:
-// order IS application order (later wins), so movers are first-class.
-// The cluster is the shared cards template (one declaration, stamped per
-// rule) — this stays a thin per-rule binding over it.
-func (v *Variants) descActionCell(id string, i int) core.Widget {
-	// Same container-unwrap as ruleActionCell: the Tree cell slot
-	// carries *inputs.Container.
-	return NewRuleActionCell(id, []RuleActionSpec{
-		{Suffix: "up", Icon: theme.IconArrowUp, Tooltip: "Move up", OnClick: func() { v.moveDescendant(i, -1) }},
-		{Suffix: "down", Icon: theme.IconArrowDown, Tooltip: "Move down", OnClick: func() { v.moveDescendant(i, 1) }},
-		{Suffix: "add", Icon: theme.IconAdd, Tooltip: "Add", OnClick: func() { v.addDescendantOverride(i) }},
-		{Suffix: "del", Icon: theme.IconDelete, Tooltip: "Delete", OnClick: func() { v.deleteDescendantAt(i) }},
-	}).Container
+// OnDescendantsGridAction routes a Descendants grid row action (the
+// DescendantsGrid wires it in Build()): the movers, add and delete on a
+// rule parent, delete on an override.
+func (v *Variants) OnDescendantsGridAction(ev inputs.PropertyActionEvent) {
+	i, slot, ok := descKey(ev.Key)
+	if !ok {
+		return
+	}
+	if slot == "" {
+		switch ev.Action {
+		case gridActionUp:
+			v.moveDescendant(i, -1)
+		case gridActionDown:
+			v.moveDescendant(i, 1)
+		case gridActionAdd:
+			v.addDescendantOverride(i)
+		case gridActionDelete:
+			v.deleteDescendantAt(i)
+		}
+		return
+	}
+	j, err := strconv.Atoi(strings.TrimPrefix(slot, "ov"))
+	if err != nil {
+		return
+	}
+	if ev.Action == gridActionDelete {
+		v.deleteDescendantOverride(i, j)
+	}
 }
 
 // addDescendantRule appends a valid seeded rule and reloads: a structural

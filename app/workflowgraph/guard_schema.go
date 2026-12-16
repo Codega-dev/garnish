@@ -73,6 +73,14 @@ func collectRefs(n predicate.Node) []string {
 	return out
 }
 
+// RouteSchemaName is the registry name for RouteSchema: the routing rows'
+// RuleEditor declared in cards/workflow_state_panel.glimmer.go names this
+// schema, so every stamped row's editor resolves its fields through the
+// registry instead of a hand-built schema argument.
+const RouteSchemaName = "workflow-route"
+
+func init() { predicate.RegisterSchema(RouteSchemaName, RouteSchema) }
+
 // RouteSchema extends GuardSchema with result fields for routing rows.
 func RouteSchema() predicate.Schema {
 	fields := append([]predicate.Field(nil), GuardSchema().Fields()...)

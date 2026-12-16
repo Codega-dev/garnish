@@ -58,7 +58,7 @@ func (p *TicketChatPanel) effectiveProfile() chatprofiles.Profile {
 func (p *TicketChatPanel) sessionPlaceholder() string {
 	switch p.effectiveProfile().Name {
 	case chatprofiles.Planning:
-		return "Plan a change…"
+		return "Describe an Epic…"
 	case chatprofiles.DesignIntake:
 		return "Describe a new design…"
 	}

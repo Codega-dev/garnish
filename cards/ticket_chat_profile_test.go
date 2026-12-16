@@ -238,8 +238,8 @@ func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 	if cb := backendCombo(t, r.p); cb != nil {
 		t.Errorf("Backend dropdown under planning: %v", cb.Options())
 	}
-	if got := r.p.Chat().Placeholder(); got != "Plan a change…" {
-		t.Errorf("placeholder = %q, want Plan a change…", got)
+	if got := r.p.Chat().Placeholder(); got != "Describe an Epic…" {
+		t.Errorf("placeholder = %q, want Describe an Epic…", got)
 	}
 	r.p.setBackend(backendHarness)
 	r.p.Update()
@@ -343,7 +343,7 @@ func TestTicketChatPanel_TierChangesMidSession(t *testing.T) {
 	if second.Tier != "strong" || second.Model != "" || toolNames(second)["mutate"] {
 		t.Fatalf("second turn tier=%q model=%q tools=%v, want planning", second.Tier, second.Model, sortedNames(toolNames(second)))
 	}
-	if got := r.p.Chat().Placeholder(); got != "Plan a change…" {
+	if got := r.p.Chat().Placeholder(); got != "Describe an Epic…" {
 		t.Errorf("placeholder after the tier appeared = %q", got)
 	}
 	if modelCombo(t, r.p) != nil {

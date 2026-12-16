@@ -40,5 +40,9 @@ func (uml_ *Uml) Build() {
 	uml_canvas := uml.NewDiagram("uml-canvas")
 	uml_canvas.ShowGrid = true
 	uml_canvas.SetStretch(1, 1)
+	uml_empty_state := inputs.NewLabel("uml-empty-state", "Nothing shown yet. Pick a group above, or right-click a table to bring in what links to it.")
+	uml_empty_state.SetVisible(false)
+	uml_empty_state.Wrap = true
+	uml_canvas.AddChild(uml_empty_state)
 	uml_.AddChild(uml_canvas)
 }

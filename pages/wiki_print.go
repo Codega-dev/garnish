@@ -20,8 +20,8 @@ import (
 // fresh print-dedicated tree from the viewer's current source, so the
 // screen stays interactive while the print pipeline measures the paper tree.
 
-// wikiPDFSaveEnv names the scripted-override path for the PDF save, mirroring
-// the designer's GARNISH_SAVEAS convention.
+// wikiPDFSaveEnv names the wiki PDF export's own scripted override: when
+// set, the PDF is written to that path instead of opening the save picker.
 const wikiPDFSaveEnv = "GARNISH_WIKI_PDF"
 
 // BuildPrint implements print.Builder: the paper composition drops the
