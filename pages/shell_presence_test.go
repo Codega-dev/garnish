@@ -100,10 +100,32 @@ func devTabButtons(t *testing.T, s *MainPage) []*inputs.Button {
 }
 
 // applyPresence drains one watcher delivery on the UI goroutine, the way a
-// frame would.
+// frame would. A background probe (the sign-in Refresh) can record the
+// same change first and post it a moment later; then this poll posts
+// nothing, so keep draining until the dev tabs show what the watcher
+// recorded.
 func applyPresence(s *MainPage) {
 	s.presence.PollNow()
 	s.Update()
+	want := s.presence.Present()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if devTabsShown(s) == want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+		s.Update()
+	}
+}
+
+// devTabsShown reports whether the first dev tab's rail button is visible.
+func devTabsShown(s *MainPage) bool {
+	tv := s.railTabView()
+	idx := s.devTabIndices()
+	if tv == nil || len(idx) == 0 {
+		return false
+	}
+	btn := tv.HeaderButton(idx[0])
+	return btn != nil && btn.IsVisible()
 }
 
 // settlePluginCalls pumps the shell until the fake server's /plugin/*
@@ -398,6 +420,6 @@ func signedInSettings(t *testing.T, omni *fakeOmni) {
 	t.Helper()
 	seedTestSettings(t, appsettings.Settings{
 		ServerURL: omni.URL + "/query",
-		APIKey: "user-key",
+		APIKey:    "user-key",
 	})
 }
