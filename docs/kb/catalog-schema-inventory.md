@@ -407,16 +407,16 @@ a different type does not count: `ComboBox.Selected` is not `Checkbox.Selected`,
 
     go test ./app/widgetschema -run TestGapFieldSavedUses -v
 
-It scanned **169** `*.glimmer.go` files; **7** of the 150 rows have a saved use:
+It scanned **177** `*.glimmer.go` files; **7** of the 150 rows have a saved use:
 
 | Row | Kind | Files | Where |
 |---|---|---|---|
 | Button.Menu | dedicated path | 1 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:35` — `btn.Menu = []menus.MenuItem{…}` |
 | ButtonGroup.SwitchOn | alias | 2 | `pages/variants_mock.glimmer.go:110,144` and `cards/review_panel.glimmer.go:37` — `SetSwitchOn(true)` |
 | Checkbox.Selected | not a property | 1 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:45` — `check.Selected = map[int]bool{0: true}` |
-| Dialog.Content | dedicated path | 2 | `pages/tickets.glimmer.go:123` and `pages/groups.glimmer.go:271,487` — `SetContent(…)` |
-| Tree.Columns | dedicated path | 35 | `SetColumns` on Tree-bound receivers in 35 files |
-| Tree.Mutator | not a property | 2 | `pages/tickets.glimmer.go:273` and `pages/groups.glimmer.go:166` — `.Mutator = …Mutator{}` |
+| Dialog.Content | dedicated path | 2 | `pages/tickets.glimmer.go:92` and `pages/groups.glimmer.go:271,487` — `SetContent(…)` |
+| Tree.Columns | dedicated path | 33 | `SetColumns` on Tree-bound receivers in 33 files |
+| Tree.Mutator | not a property | 2 | `pages/tickets.glimmer.go:242` and `pages/groups.glimmer.go:166` — `.Mutator = …Mutator{}` |
 | Tree.Root | not a property | 1 | `pages/groups.glimmer.go:390` — `list.SetRoot(root)` |
 
 The other **143** rows are written in no `*.glimmer.go` file: alias 9, style 35, base 1,
