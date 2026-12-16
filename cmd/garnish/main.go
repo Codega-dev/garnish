@@ -277,9 +277,14 @@ func main() {
 	//	| process working set          | 475 MB  | 380 MB                                     |
 	//	| collections in thirty secs  | 54      | 102                                        |
 	//
-	// A person who sets GOGC keeps their value.
-	if os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(50)
+	// garnish takes the percent the runtime already derived from GOGC
+	// instead of reading the environment: the runtime default 100 is
+	// lowered to 50, and any other value (including GOGC=off, -1) is kept.
+	// An explicit GOGC=100 cannot be told apart from unset and gets 50; to
+	// keep the runtime default, set GOGC to anything other than 100
+	// (e.g. GOGC=101). See startupGCPercent.
+	if prev := debug.SetGCPercent(50); startupGCPercent(prev) != 50 {
+		debug.SetGCPercent(startupGCPercent(prev))
 	}
 
 	// GARNISH_MEMORY_GATE runs the real program against the memory budget:
@@ -368,9 +373,10 @@ func main() {
 		// the boot-time refresh inside newMainPage always sees a nil hook.
 		shell.ApplyWindowTitle = ebiten.SetWindowTitle
 		shell.RefreshWindowTitle()
-		// If a Google Fonts API key is configured, upgrade to the full catalog in
-		// the background, preserving the bundled registry.
-		if key := os.Getenv("GOOGLE_FONTS_API_KEY"); key != "" {
+		// If a Google Fonts API key is configured in settings.json
+		// (googleFontsAPIKey), upgrade to the full catalog in the
+		// background, preserving the bundled registry.
+		if key := appsettings.Load().GoogleFontsAPIKey; key != "" {
 			fontstore.InitAsync(key, fontstore.DefaultCacheDir(), func(env *fontstore.Env) {
 				if env != nil {
 					env.Registry.RegisterBundled(fonts.Files)

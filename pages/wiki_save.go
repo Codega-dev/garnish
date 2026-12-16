@@ -19,10 +19,6 @@ import (
 // file write or a clean plugin reply); a failed save keeps the editor
 // dirty, so no edit is ever silently dropped.
 
-// wikiSaveEnv names the scripted-override path for the wiki save, mirroring
-// the designer's GARNISH_SAVEAS convention.
-const wikiSaveEnv = "GARNISH_WIKI_SAVE"
-
 // wireWikiSave connects the viewer's dirty tracking to persistence. Call
 // once the viewer exists (Wire, after the flavor and link wiring).
 func (w *Wiki) wireWikiSave(editor *editors.Editor) {
@@ -134,7 +130,7 @@ func (w *Wiki) persistWikiPage(_, src string) {
 		w.setWikiPDFStatus("Nothing to save.")
 		return
 	}
-	if path := strings.TrimSpace(os.Getenv(wikiSaveEnv)); path != "" {
+	if path := strings.TrimSpace(w.saveFile); path != "" {
 		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 			w.setWikiPDFStatus("Couldn't save: " + err.Error())
 			return

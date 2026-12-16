@@ -17,9 +17,10 @@ walks the document and emits a `go/format`-ed source file that
 reproduces the tree using glimmer constructors.
 
 **File chooser** — `File → Open`, `File → Save As`, and `File → Export Go`
-pop a modal `OpenFileDialog`. The `GARNISH_OPEN`, `GARNISH_SAVEAS`, and
-`GARNISH_EXPORT` environment variables override the picker (used by tests
-and scripted invocations).
+pop a modal `OpenFileDialog`. The `file.open`, `file.saveAs`, and
+`file.exportGo` actions take an optional `path` argument: a non-empty path
+is used directly and skips the picker (used by tests and scripted
+invocations).
 
 **Live preview** — `F5` (or the `view.preview` command) launches the
 active document in `cmd/garnish-preview`, a sibling binary that loads a
