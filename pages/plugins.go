@@ -484,7 +484,7 @@ func (p *Plugins) wireHealthSection() {
 		// open.
 		c.Query = data.SeriesQuery{
 			Range:  windowFor(c),
-			Bucket: time.Minute,
+			Bucket: healthBucket(windowFor(c)),
 			// Asking for the spread alongside the mean is what makes the band
 			// below measured rather than estimated. A server that declines an
 			// aggregate simply omits its column, and the band goes away — the
@@ -515,12 +515,12 @@ func (p *Plugins) wireHealthSection() {
 			}
 			if time.Since(lastRefresh) >= healthRefreshEvery {
 				lastRefresh = time.Now()
-				c.Query.Range = windowFor(c)
+				setWindow(c, windowFor(c))
 				c.Refresh()
 			}
 		}
 		c.OnAppear = func() {
-			c.Query.Range = windowFor(c)
+			setWindow(c, windowFor(c))
 			c.Refresh()
 		}
 		c.SetFixedSize(0, tok.Space(50)) // height only; width follows the page
@@ -535,8 +535,8 @@ func (p *Plugins) wireHealthSection() {
 		c.SetSource(src) // fires the initial Query
 	}
 
-	addChart("pluginCpuChart", "CPU (% of one core, 1m avg)", "cpu", "%")
-	addChart("pluginRssChart", "Memory (RSS, 1m avg)", "rss", "bytes")
+	addChart("pluginCpuChart", "CPU (% of one core, avg)", "cpu", "%")
+	addChart("pluginRssChart", "Memory (RSS, avg)", "rss", "bytes")
 
 	// Picking a window re-queries every chart at once. Subscribed after the
 	// charts exist so the initial query each one already issued still stands.
@@ -546,11 +546,35 @@ func (p *Plugins) wireHealthSection() {
 		picker.SubscribeRange(func(r data.Range) {
 			for _, c := range health {
 				c.ResetZoom()
-				c.Query.Range = r
+				setWindow(c, r)
 				c.Refresh()
 			}
 		})
 	}
+}
+
+// healthMaxPoints is the most points one plugin's line asks for: more than a
+// page-wide chart can show, and little enough that a week of samples costs
+// the server a fraction of a second.
+const healthMaxPoints = 700
+
+// healthBucket is the averaging interval for a window: the shortest step of a
+// readable ladder that keeps a line within healthMaxPoints. A minute is the
+// floor, which is about how often a plugin reports.
+func healthBucket(r data.Range) time.Duration {
+	span := r.End.Sub(r.Start)
+	for _, b := range []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 6 * time.Hour} {
+		if span <= b*healthMaxPoints {
+			return b
+		}
+	}
+	return 24 * time.Hour
+}
+
+// setWindow points a health chart at a window, at the interval that suits it.
+func setWindow(c *charts.Chart, r data.Range) {
+	c.Query.Range = r
+	c.Query.Bucket = healthBucket(r)
 }
 
 // seedRangePicker applies the authored window to a freshly built range
