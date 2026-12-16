@@ -68,10 +68,10 @@ type KindDoc struct {
 var (
 	mu sync.RWMutex
 	// specs holds compiled views (init-time Register); desc holds
-	// served descriptor views (runtime RegisterDescriptors). Compiled
-	// views always win: a served doc for a compiled kind is kept but
-	// never renders while the compiled view exists, so a plugin payload
-	// can never silently downgrade the richest views.
+	// served descriptor views (runtime RegisterDescriptors). A kind's
+	// view file always overrides: a served doc for a compiled kind
+	// renders first, and the compiled view is only the fallback when
+	// no file is served for the kind.
 	specs = map[string]Spec{}
 	desc  = map[string]Spec{}
 )
@@ -144,8 +144,10 @@ func docsEqual(a, b *views.Doc) bool {
 	return errA == nil && errB == nil && bytes.Equal(rawA, rawB)
 }
 
-// Lookup resolves a kind slug to its view spec: exact compiled match
-// first, exact descriptor second, the "*" base fallback last. ok is false
+// Lookup resolves a kind slug to its view spec: exact served-file
+// (descriptor) match first, exact compiled match second, the "*" base
+// fallback last — a kind's view file always overrides its compiled view.
+// ok is false
 // only when the kind had no exact match (the returned spec is then the
 // fallback). Lookup never returns a nil New: an unregistered base resolves
 // to a synthetic anchor-only spec with a nil constructor, letting the host
@@ -157,10 +159,10 @@ func Lookup(kind string) (spec Spec, ok bool) {
 	}
 	mu.RLock()
 	defer mu.RUnlock()
-	if s, hit := specs[key]; hit {
+	if s, hit := desc[key]; hit {
 		return s, true
 	}
-	if s, hit := desc[key]; hit {
+	if s, hit := specs[key]; hit {
 		return s, true
 	}
 	if s, hit := specs["*"]; hit {
