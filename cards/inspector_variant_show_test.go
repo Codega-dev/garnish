@@ -5,7 +5,6 @@ import (
 
 	"example.com/garnish/app/models"
 	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -90,19 +89,13 @@ func TestInspectorRendersEditableStyleField(t *testing.T) {
 	in := NewInspector()
 	in.SetSelection(&models.NodeJSON{Type: "Notice", ID: "a1", Props: map[string]interface{}{"VariantName": "ShowFill"}})
 
-	// The Tree instantiates row cells lazily, so inspect the row sources directly.
-	// Fill (a style field) must appear in the Style tree as an editable ColorField…
-	var fillCell core.Widget
-	for _, row := range in.styleRows() {
-		if row.Key == "s:Fill" && len(row.Cells) >= 2 {
-			fillCell = row.Cells[1]
-		}
+	// Fill (a style field) must appear in the Style grid as an editable colour…
+	fill, ok := propRowByKey(in.styleRows(), "s:Fill")
+	if !ok {
+		t.Fatalf("opted-in style field Fill produced no Style-grid row")
 	}
-	if fillCell == nil {
-		t.Fatalf("opted-in style field Fill produced no Style-tree row")
-	}
-	if _, ok := fillCell.(*inputs.ColorField); !ok {
-		t.Fatalf("Fill value cell should be an editable *inputs.ColorField, got %T", fillCell)
+	if fill.Field.Type != catalog.FieldColor || fill.ReadOnly {
+		t.Fatalf("Fill row should be an editable colour, got %v (read-only %v)", fill.Field.Type, fill.ReadOnly)
 	}
 
 	// …and must NOT leak into the Fields tree.
@@ -181,16 +174,14 @@ func TestContainerStyleFieldsInInspector(t *testing.T) {
 
 	// Opted-in style fields render in the Style tree; a color field is an editable
 	// ColorField, a dim field an editable number cell.
-	cells := map[string]core.Widget{}
+	cells := map[string]inputs.PropertyRow{}
 	for _, row := range in.styleRows() {
-		if len(row.Cells) >= 2 {
-			cells[string(row.Key)] = row.Cells[1]
-		}
+		cells[string(row.Key)] = row
 	}
-	if _, ok := cells["s:BorderColor"].(*inputs.ColorField); !ok {
-		t.Fatalf("BorderColor should be an editable ColorField in the Style tree, got %T", cells["s:BorderColor"])
+	if r, ok := cells["s:BorderColor"]; !ok || r.Field.Type != catalog.FieldColor {
+		t.Fatalf("BorderColor should be an editable colour in the Style grid, got %v", r.Field.Type)
 	}
-	if cells["s:BorderWidth"] == nil {
+	if _, ok := cells["s:BorderWidth"]; !ok {
 		t.Fatalf("BorderWidth (opted-in) should have a Style-tree cell")
 	}
 	// A non-opted-in style field stays hidden (opt-in), and Fill (a style field)
@@ -260,18 +251,16 @@ func TestAccordionVariantFieldsInInspector(t *testing.T) {
 	}
 	// The variants opt the four style slots in, so the Style tree carries
 	// them as editable cells: colours as ColorFields, the width as a number.
-	styles := map[string]core.Widget{}
+	styles := map[string]inputs.PropertyRow{}
 	for _, row := range in.styleRows() {
-		if len(row.Cells) >= 2 {
-			styles[string(row.Key)] = row.Cells[1]
-		}
+		styles[string(row.Key)] = row
 	}
 	for _, want := range []string{"s:Fill", "s:TextColor", "s:BorderColor"} {
-		if _, ok := styles[want].(*inputs.ColorField); !ok {
-			t.Errorf("inspector Style tree must offer opted-in %q as an editable ColorField, got %T", want, styles[want])
+		if r, ok := styles[want]; !ok || r.Field.Type != catalog.FieldColor {
+			t.Errorf("inspector Style grid must offer opted-in %q as an editable colour, got %v", want, r.Field.Type)
 		}
 	}
-	if styles["s:BorderWidth"] == nil {
+	if _, ok := styles["s:BorderWidth"]; !ok {
 		t.Errorf("inspector Style tree must offer opted-in s:BorderWidth")
 	}
 	for _, row := range in.fieldsRows() {

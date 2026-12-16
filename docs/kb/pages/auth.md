@@ -14,7 +14,7 @@ routes through the existing SSO pages (`pages/auth.go`).
 
 ## Data traffic is per-user, never operator
 
-The SSO-minted per-user key is the only credential garnish holds:
+The SSO-minted per-user key is the only credential garnish sends to omni:
 `appsettings.DataToken()` returns `APIKey` and nothing else, so everyday
 designer traffic never runs as the operator. `HasDataToken()` reports
 whether a key is stored. When there is no key the designer shows a

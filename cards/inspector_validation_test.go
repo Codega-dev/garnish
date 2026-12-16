@@ -1,15 +1,17 @@
 package cards
 
 import (
+	"strings"
 	"testing"
 
 	"example.com/garnish/app/models"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
 func featureLabels(in *Inspector) []string {
 	var out []string
-	for _, r := range pageAll(in.FeaturesSource()).Items {
+	for _, r := range pageProps(in.FeaturesSource(), "").Items {
 		out = append(out, r.Label)
 	}
 	return out
@@ -41,16 +43,16 @@ func TestInspectorGroupsValidationRows(t *testing.T) {
 			t.Fatalf("rows after the heading = %v, want Required, Error message, Validate on", labels[h+1:])
 		}
 	}
-	rows := pageAll(in.FeaturesSource()).Items
-	msg, _ := rows[h+2].Cells[1].(*inputs.TextInput)
-	if msg == nil || msg.Placeholder() != "Name is required" {
-		t.Errorf("message placeholder = %v, want \"Name is required\"", msg)
+	rows := pageProps(in.FeaturesSource(), "").Items
+	if msg := rows[h+2]; !strings.Contains(msg.Field.Doc, "Name is required") {
+		t.Errorf("message tooltip = %q, want it to name \"Name is required\"", msg.Field.Doc)
 	}
-	seg, _ := rows[h+3].Cells[1].(*inputs.ButtonGroup)
-	if seg == nil {
-		t.Fatalf("Validate on cell is %T, want a ButtonGroup", rows[h+3].Cells[1])
+	row := rows[h+3]
+	if row.Field.Type != catalog.FieldEnum || len(row.Field.Options) != 2 ||
+		row.Field.Options[0].Label != "Save" || row.Field.Options[1].Label != "Blur and save" {
+		t.Fatalf("Validate on row = %v %+v, want an enum of Save, Blur and save", row.Field.Type, row.Field.Options)
 	}
-	seg.Select(1)
+	in.OnPropertyEdited(inputs.PropertyEdited{Key: row.Key, Field: "ValidateOn", Value: row.Field.Options[1].Value})
 	if got := node.Props["ValidateOn"]; got != "ValidateOnBlur" {
 		t.Errorf("ValidateOn = %v, want ValidateOnBlur", got)
 	}

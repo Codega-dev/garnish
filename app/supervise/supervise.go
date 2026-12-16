@@ -35,14 +35,13 @@ import (
 	"example.com/garnish/app/fixgraft"
 	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/fixshadow"
+	"example.com/omni/platform"
 )
 
-// CheckEnv makes garnish sync and build the queue, report, and exit without
-// opening a window. It is an environment variable rather than a flag because
-// garnish takes no flags of its own, and a headless verification path is worth
-// having: it is the only way to prove the queue applies and compiles without
-// a display.
-const CheckEnv = "GARNISH_SUPERVISE_CHECK"
+// CheckFlag is the argument that makes garnish sync and build the fix queue,
+// report, and exit without opening a window. It is the headless way to prove
+// the queue applies and compiles, with no display needed.
+const CheckFlag = "--supervise-check"
 
 // Maybe runs garnish under the rebuild loop and reports whether it did.
 //
@@ -51,9 +50,14 @@ const CheckEnv = "GARNISH_SUPERVISE_CHECK"
 // should go on to be the GUI - either it already IS the supervised child, no
 // rebuild was needed, or there is nothing here to rebuild.
 //
+// When args contains CheckFlag and supervision applies, Maybe only syncs and
+// builds (see Check), prints the result, and exits without opening a window.
+// When supervision declines, the argument falls through to the GUI, which
+// ignores it.
+//
 // Call it first thing in main, before any window or state is touched.
 func Maybe(args []string) (int, bool) {
-	if !shouldRun() {
+	if !shouldRun(args) {
 		return 0, false
 	}
 	roots, err := resolveRoots("", "")
@@ -62,7 +66,7 @@ func Maybe(args []string) (int, bool) {
 		// refuse to start. The review loop notices and hides itself.
 		return 0, false
 	}
-	if os.Getenv(CheckEnv) != "" {
+	if checkFlagRequested(args) {
 		bin, err := Check(roots)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "garnish:", err)
@@ -74,6 +78,17 @@ func Maybe(args []string) (int, bool) {
 	return run(roots, args)
 }
 
+// checkFlagRequested reports whether args contains CheckFlag exactly; a
+// "--supervise-check=1" form does not count.
+func checkFlagRequested(args []string) bool {
+	for _, a := range args {
+		if a == CheckFlag {
+			return true
+		}
+	}
+	return false
+}
+
 // Roots resolves the checkouts the supervisor would patch and build, so a test
 // or a headless caller can reach Check without duplicating the lookup.
 func Roots() (map[string]string, error) { return resolveRoots("", "") }
@@ -83,8 +98,8 @@ func Roots() (map[string]string, error) { return resolveRoots("", "") }
 // opt-out: with nothing queued the loop runs the GUI in-process (see cycle),
 // so profiling, debugging, and plain launches already get exactly one
 // process with nothing to configure.
-func shouldRun() bool {
-	if fixset.Supervised() {
+func shouldRun(args []string) bool {
+	if fixset.Supervised(args) {
 		return false
 	}
 	_, err := exec.LookPath("go")
@@ -493,19 +508,40 @@ func goBuild(root, bin string, shadowed bool, overlay string) error {
 	return nil
 }
 
-func runGUI(bin string, args []string, report string) (int, error) {
-	cmd := exec.Command(bin, args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	// Tell the GUI something is listening for RelaunchExitCode. A build launched
-	// any other way must not offer the actions that raise it — see fixset.Supervised.
-	env := append(os.Environ(), fixset.SupervisorEnv+"=1")
-	// Tell it what it was built from, so launch-time problems surface in the
-	// main-page alert instead of living only in the terminal. Empty carries
-	// nothing — a plain checkout build stays silent.
-	if report != "" {
-		env = append(env, ReportEnv+"="+report)
+// guiArgs prepends the build report argument (ReportFlag+report) to the
+// user's argv for the child GUI. An empty report returns args unchanged;
+// otherwise the result is a new slice and args is never modified.
+func guiArgs(args []string, report string) []string {
+	if report == "" {
+		return args
 	}
-	cmd.Env = env
+	out := make([]string, 0, len(args)+1)
+	out = append(out, ReportFlag+report)
+	return append(out, args...)
+}
+
+// childEnv is the supervised GUI child's environment: everything inherited
+// from the parent, via platform.Environ, and nothing else. The marker saying
+// something is listening for RelaunchExitCode is NOT in it — it travels as
+// the fixset.SupervisorFlag argument runGUI appends to the child's command
+// line, an argument rather than an environment variable; neither is the
+// build report, which guiArgs carries as a ReportFlag argument.
+func childEnv() []string {
+	return platform.Environ()
+}
+
+func runGUI(bin string, args []string, report string) (int, error) {
+	// Tell the GUI what it was built from, as one ReportFlag argument, so
+	// launch-time problems surface in the main-page alert instead of living
+	// only in the terminal. Empty carries nothing — a plain checkout build
+	// stays silent. SupervisorFlag rides after the forwarded args the same
+	// way: the marker that says something is listening for
+	// RelaunchExitCode is an argument, never an environment entry — see
+	// fixset.Supervised.
+	childArgs := append(append([]string(nil), guiArgs(args, report)...), fixset.SupervisorFlag)
+	cmd := exec.Command(bin, childArgs...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.Env = childEnv()
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

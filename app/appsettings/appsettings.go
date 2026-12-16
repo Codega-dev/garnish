@@ -1,6 +1,7 @@
 // Package appsettings is garnish's app-global settings store: the data
-// server URL and admin token the running designer talks to, and the codegen
-// schema file the UML page writes. It persists as one small JSON file
+// server URL the running designer talks to and the per-user SSO key, the
+// only credential it sends to omni; the optional Google Fonts API key that
+// sits beside it; and the codegen schema file the UML page writes. It persists as one small JSON file
 // under the user's config directory, separate from per-project files.
 //
 // **invariant:** load never fails — a missing, unreadable, or partial
@@ -28,7 +29,13 @@ import (
 type Settings struct {
 	ServerURL  string `json:"serverURL"`  // GraphQL data server, e.g. https://codega.io/query
 	SchemaPath string `json:"schemaPath"` // codegen schema.dsl the UML page overwrites
-	APIKey     string `json:"apiKey"`     // per-user bearer minted by Google SSO; the only credential garnish holds
+	APIKey     string `json:"apiKey"`     // per-user bearer minted by Google SSO; the only credential garnish sends to omni
+
+	// GoogleFontsAPIKey is the optional Google Fonts API key, kept in
+	// settings.json beside APIKey. When it is set, the desktop designer
+	// upgrades the bundled fonts to the full Google Fonts catalog at
+	// startup. It is native-only: the browser build does not persist it.
+	GoogleFontsAPIKey string `json:"googleFontsAPIKey,omitempty"`
 
 	// ExpertAskFirst spends no request until the user asks: the first
 	// clarify turn offers suggestions instead of fetching them. False
@@ -49,13 +56,23 @@ type Settings struct {
 	// renders nothing served — every kind resolves to the compiled
 	// views and base.
 	ViewDirs map[string]string `json:"viewDirs,omitempty"`
+
+	// ClaimletURL is claimlet's base URL; empty means
+	// http://127.0.0.1:8420.
+	ClaimletURL string `json:"claimletURL,omitempty"`
+
+	// CorpusDir is the training corpus directory override; empty means the
+	// sibling mci checkout's train directory, searched upward from the
+	// working directory.
+	CorpusDir string `json:"corpusDir,omitempty"`
 }
 
 // DataToken is the bearer for all omni calls (/query, /subscriptions,
 // every gqlsource binding, and the operator routes for schema apply and
 // plugin approval): the per-user APIKey minted by SSO, or "" when the
 // user has not signed in. The per-user key is the only credential garnish
-// holds; there is no operator token. A "" token means the caller must not
+// sends to omni; there is no operator token (the optional Google Fonts key
+// sits beside it in settings.json and never goes to omni). A "" token means the caller must not
 // issue an authenticated request: live sources 401 into an empty page
 // (and authstate.Fail is a no-op with no key), and one-shot callers
 // surface the auth error instead of sending anything unauthenticated.
@@ -124,30 +141,6 @@ func Save(s Settings) error {
 	return saveTo(browserStore(), s)
 }
 
-// underTempDir reports whether dir lies inside the OS temp directory, or
-// inside $GOTMPDIR: since Go 1.26 t.TempDir() roots there when it is set, so
-// a test-redirected config dir lives under it rather than os.TempDir().
-func underTempDir(dir string) bool {
-	d, err := filepath.Abs(dir)
-	if err != nil {
-		return false
-	}
-	for _, root := range []string{os.TempDir(), os.Getenv("GOTMPDIR")} {
-		if root == "" {
-			continue
-		}
-		tmp, err := filepath.Abs(root)
-		if err != nil {
-			continue
-		}
-		rel, err := filepath.Rel(tmp, d)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return true
-		}
-	}
-	return false
-}
-
 // testDir is this test process's own, new settings directory. It is never
 // named by the process id: ids are reused (they restart at a reboot and in
 // every PID namespace) and the directory outlives the process, so a test then
@@ -172,12 +165,16 @@ var startConfigDir, _ = os.UserConfigDir()
 // page saves on every toggle and auth saves on sign-in, so a test that drives
 // either would otherwise overwrite the developer's real settings with
 // defaults (it did: the WSL copy lost its server URL and keys on 2026-10-16).
+// The one exception: a config dir redirected away from the one the process
+// started with is honoured, wherever it lies, so a test that seeds its own
+// config dir reads and writes there.
 func Path() string {
 	dir, err := os.UserConfigDir()
-	if testing.Testing() && (err != nil || dir == startConfigDir || !underTempDir(dir)) {
-		// A test that redirected the config dir into a temp dir (t.Setenv of
-		// APPDATA / XDG_CONFIG_HOME / HOME, as the fake-omni helper does)
-		// keeps its seeded file; anything else gets a per-process temp file.
+	if testing.Testing() && (err != nil || dir == startConfigDir) {
+		// A test that redirected the config dir away from the one the
+		// process started with (t.Setenv of APPDATA / XDG_CONFIG_HOME /
+		// HOME, as the fake-omni helper does) keeps its seeded file; an
+		// unresolvable or unchanged config dir gets a per-process temp file.
 		return filepath.Join(testDir(), "settings.json")
 	}
 	if err != nil {

@@ -158,7 +158,7 @@ picked before: switching to the harness does nothing, since the harness
 has no seats. If the decision moves the backend (the tier appearing
 while the harness was picked), the panel clears and starts a new
 session, as a switch from the dropdown does. The unbound placeholder
-says what the chat is for: "Plan a change…" for `planning`, "Describe
+says what the chat is for: "Describe an Epic…" for `planning`, "Describe
 a new design…" for `design-intake`, otherwise "Ask about the project…".
 
 ## ChatTabsPanel: chat sessions as tabs

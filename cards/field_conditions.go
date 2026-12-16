@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"example.com/garnish/app/enumcodec"
 	"example.com/garnish/app/widgetschema"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
@@ -63,27 +62,6 @@ func (fc *fieldConditions) hasRefs(field string) bool {
 	return s == nil || len(s.Fields()) > 0
 }
 
-// addButton is the ⊕ on a field row, or nil when the field has no refs to
-// compare — offering it would open an editor whose field picker cannot
-// populate. seed is the field's current value in the stored encoding —
-// the new condition starts out choosing what the field already shows.
-func (fc *fieldConditions) addButton(id, field string, key data.Key, seed string) core.Widget {
-	if !fc.hasRefs(field) {
-		return nil
-	}
-	b := inputs.NewButton(id, "")
-	b.SetVariant(theme.ButtonIcon)
-	b.SetStartIcon("add")
-	b.SetSize(theme.ButtonSizeSmall)
-	b.SetTooltip("Add condition")
-	// Barely there, as the artboard has it: a 5-unit square glyph that spends
-	// as little of the narrow name column as a target allows.
-	side := theme.Active().Tokens.Space(5)
-	b.SetFixedSize(side, side)
-	b.SubscribeClicked(func() { fc.add(field, key, seed) })
-	return b
-}
-
 // add appends an unpicked condition choosing seed, then reloads and opens the
 // field's row so the new condition shows.
 func (fc *fieldConditions) add(field string, key data.Key, seed string) {
@@ -126,25 +104,6 @@ func (fc *fieldConditions) remove(field string, i int) {
 	if cur := fc.get(field); i >= 0 && i < len(cur) {
 		fc.set(field, append(cur[:i], cur[i+1:]...))
 	}
-}
-
-// nameCell is a field row's name with its ⊕ trailing it: the per-field
-// template both the inspector and the Variants tab stamp. The template
-// itself is the shared cards cell — this stays a thin binding over it.
-// Callers pass the label and the ⊕ (nil when the field has no refs to
-// compare); the cell reads the label text and shows its own ⊕, which
-// proxies the passed button's click, so the row keeps one declaration
-// while the call sites keep their shape.
-func (fc *fieldConditions) nameCell(id string, label core.Widget, add core.Widget) core.Widget {
-	cell := NewConditionNameCell(id)
-	if l, ok := label.(*inputs.Label); ok {
-		cell.SetLabel(l.Text)
-	}
-	if b, ok := add.(*inputs.Button); ok {
-		cell.SetAddVisible(true)
-		cell.SubscribeAdd(b.TriggerClick)
-	}
-	return cell
 }
 
 // summaryCell replaces a conditional field's value cell: the otherwise value
@@ -310,61 +269,6 @@ func (fc *fieldConditions) handleAction(ev inputs.PropertyActionEvent, seed func
 	}
 	fc.add(field, ev.Key, seed(field))
 	return true
-}
-
-// childRows renders field's conditions then the otherwise row. valueCell
-// builds the field's editor over a value in the stored encoding; otherwise is
-// the field's plain editor.
-func (fc *fieldConditions) childRows(field string, parent data.Key, valueCell func(id, value string, commit func(string)) core.Widget, otherwise core.Widget) []data.Row {
-	rows := fc.get(field)
-	var schema predicate.Schema
-	if fc.schema != nil {
-		schema = fc.schema(field)
-	}
-	// Each condition is two rows — "when <reading>" then "use <value>" — so
-	// both the reading and the field's editor get the full value column: the
-	// inspector's name column is too narrow to carry a condition.
-	out := make([]data.Row, 0, 2*len(rows)+1)
-	for i := range rows {
-		i := i
-		id := fmt.Sprintf("%s-%s-c%d", fc.prefix, field, i)
-		when := conditionSummary(rows[i].When, schema)
-		// A long reading ends in an ellipsis (a Button does not truncate its
-		// own text); the full condition is one click away in the editor.
-		reading := conditionReading(when)
-		summary := inputs.NewButton(id+"-when", reading)
-		summary.SetVariant(theme.ButtonText)
-		summary.SetSize(theme.ButtonSizeSmall)
-		summary.SetFixedSize(valueColW, 0)
-		summary.SubscribeClicked(func() { fc.openEditor(summary, field, i, schema) })
-		key := data.Key(fmt.Sprintf("%s/c%d", parent, i))
-		out = append(out,
-			data.Row{
-				Key:    key,
-				Label:  when,
-				Cells:  []core.Widget{mutedLabel(id+"-whenlbl", "when"), summary},
-				Record: map[string]any{"Field": "when", "Value": when},
-			},
-			data.Row{
-				Key:   key + "/use",
-				Label: "use",
-				Cells: []core.Widget{
-					mutedLabel(id+"-uselbl", "use"),
-					valueCell(id+"-val", rows[i].Value, func(v string) { fc.setValue(field, i, v) }),
-				},
-				Record: map[string]any{"Field": "use", "Value": rows[i].Value},
-			})
-	}
-	out = append(out, data.Row{
-		Key:   data.Key(string(parent) + "/otherwise"),
-		Label: "otherwise",
-		Cells: []core.Widget{
-			mutedLabel(fmt.Sprintf("%s-%s-otherwise", fc.prefix, field), "otherwise"),
-			otherwise,
-		},
-		Record: map[string]any{"Field": "otherwise"},
-	})
-	return out
 }
 
 // conditionSummary is a condition's one-line reading: "when status is overdue",
@@ -556,7 +460,7 @@ func encodeConditionValue(spec catalog.FieldSpec, sf widgetschema.Field, v any) 
 					continue
 				}
 				for _, co := range spec.Options {
-					if ord, ok := enumcodec.Ordinal(sf.GoType, co.Value); ok && ord == int(o.Value) {
+					if ord, ok := ordinalOf(sf.GoType, co.Value); ok && ord == int(o.Value) {
 						return co.Label
 					}
 				}

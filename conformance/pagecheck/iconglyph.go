@@ -242,12 +242,20 @@ func skipEmptyStateParts(skip map[core.Widget]bool, e *inputs.EmptyState) {
 	}
 }
 
-// CheckUndrawableText flags Label, Button, Avatar, Notice text and Tree column
-// titles holding a rune canvas.MissingUIGlyphs reports, which the bundled UI
-// font cannot draw. The finding names the first missing rune in string order
+// CheckUndrawableText flags text holding a rune canvas.MissingUIGlyphs reports,
+// which the bundled UI font cannot draw. Every run a widget paints itself
+// through core.TextPainter is judged, so a Button, Chip, Badge, menu title,
+// Tree subheader or any other TextPainter text is covered by the widget that
+// paints it. Text no run covers keeps a concrete case: Notice fields (Notice
+// paints no run), Tree column titles (reported under their own kind, with the
+// run pass skipping them so each title is counted once), and a Label, Button
+// or Avatar the layout has not measured yet, which reports no runs but still
+// declares its text. The finding names the first missing rune in string order
 // and the text's first 40 runes. Fields are read by concrete type, no
 // reflection; a Button and its own Label part are not double-counted
-// (visitManaged already marks own parts).
+// (visitManaged already marks own parts). A hidden widget, or one under a
+// hidden ancestor, is skipped with everything else in its subtree: a hidden
+// subtree paints nothing (see hiddenInTree in structure.go).
 func CheckUndrawableText(root core.Widget, name string) []conformance.Finding {
 	var out []conformance.Finding
 	flag := func(id, kind, text string) {
@@ -265,30 +273,66 @@ func CheckUndrawableText(root core.Widget, name string) []conformance.Finding {
 		if ownChrome {
 			return
 		}
-		switch t := w.(type) {
-		case *inputs.Label:
-			if strings.TrimSpace(t.Text) != "" {
-				flag(t.ID(), "label", t.Text)
+		// A hidden widget, or one under a hidden ancestor, paints
+		// nothing — its runs and the text it declares both stay off
+		// screen — so nothing in its subtree is judged, runs or
+		// concrete cases alike. Same exemption the truncation check
+		// takes (structure.go) and CheckTextContrast gets by walking
+		// core.VisibleChildren.
+		if hiddenInTree(w) {
+			return
+		}
+		// Text no run covers: Notice paints no core.TextRun, so its fields
+		// are read by concrete type.
+		if n, ok := w.(*inputs.Notice); ok {
+			if strings.TrimSpace(n.Title) != "" {
+				flag(n.ID(), "notice", n.Title)
 			}
-		case *inputs.Button:
-			if strings.TrimSpace(t.Text) != "" {
-				flag(t.ID(), "button", t.Text)
+			if strings.TrimSpace(n.Body) != "" {
+				flag(n.ID(), "notice", n.Body)
 			}
-		case *inputs.Avatar:
-			if strings.TrimSpace(t.Label) != "" {
-				flag(t.ID(), "avatar", t.Label)
-			}
-		case *inputs.Notice:
-			if strings.TrimSpace(t.Title) != "" {
-				flag(t.ID(), "notice", t.Title)
-			}
-			if strings.TrimSpace(t.Body) != "" {
-				flag(t.ID(), "notice", t.Body)
-			}
-		case *inputs.Tree:
-			for _, col := range t.Columns() {
+		}
+		// A Tree's column titles are reported under their own kind; the run
+		// pass below skips them so each title is counted once.
+		treeTitles := map[string]bool{}
+		if tr, ok := w.(*inputs.Tree); ok {
+			for _, col := range tr.Columns() {
 				if strings.TrimSpace(col.Title) != "" {
-					flag(t.ID(), "tree column", col.Title)
+					flag(tr.ID(), "tree column", col.Title)
+					treeTitles[col.Title] = true
+				}
+			}
+		}
+		// Every run a widget paints itself is judged, so a Button, Chip,
+		// Badge, menu title, Tree subheader or any other TextPainter text
+		// the font cannot draw is flagged by the widget that paints it.
+		runsJudged := false
+		if tp, ok := w.(core.TextPainter); ok {
+			for _, run := range tp.PaintedText() {
+				if strings.TrimSpace(run.Text) == "" || treeTitles[run.Text] {
+					continue
+				}
+				flag(w.ID(), widgetKind(w), run.Text)
+				runsJudged = true
+			}
+		}
+		// A TextPainter the layout has not measured reports no runs, but
+		// still declares the text it will paint: read that by concrete type
+		// so the check judges a widget before its first layout too. A
+		// measured painter is judged by its runs alone, never double-counted.
+		if !runsJudged {
+			switch t := w.(type) {
+			case *inputs.Label:
+				if strings.TrimSpace(t.Text) != "" {
+					flag(t.ID(), "label", t.Text)
+				}
+			case *inputs.Button:
+				if strings.TrimSpace(t.Text) != "" {
+					flag(t.ID(), "button", t.Text)
+				}
+			case *inputs.Avatar:
+				if strings.TrimSpace(t.Label) != "" {
+					flag(t.ID(), "avatar", t.Label)
 				}
 			}
 		}

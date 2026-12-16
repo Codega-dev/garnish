@@ -32,10 +32,9 @@ func (validationChips *ValidationChips) Build() {
 }
 
 // chipItem is the chips Container item template: one stamped ValidationTag
-// per tag. It stays hand-built (like the workflow panel's routeItem): a
-// stamped row's handlers need the row's source key, which a Build wire
-// cannot carry. The tag swaps between chip and pill if the tag's name
-// changes in place.
+// per tag. It stays hand-built: a stamped row's handlers need the row's
+// source key, which a Build wire cannot carry. The tag swaps between chip
+// and pill if the tag's name changes in place.
 func (vc *ValidationChips) chipItem() (core.Widget, func(data.Row)) {
 	vc.itemSeq++
 	tag := NewValidationTag(vc.ID() + "-item-" + strconv.Itoa(vc.itemSeq))

@@ -119,8 +119,8 @@ func TestChatTickets_RowsFollowTheSet(t *testing.T) {
 	if got := s.list.CellRawValue(rows[0], 0); got != "done" {
 		t.Errorf("CellRawValue(rows[0], 0) = %v, want %q", got, "done")
 	}
-	if got := s.list.CellRawValue(rows[1], 2); got != "Plan 401" {
-		t.Errorf("CellRawValue(rows[1], 2) = %v, want %q", got, "Plan 401")
+	if got := s.list.CellRawValue(rows[1], 2); got != "Epic 401" {
+		t.Errorf("CellRawValue(rows[1], 2) = %v, want %q", got, "Epic 401")
 	}
 
 	s.SetTickets(chattickets.Set{Roots: []chattickets.Ticket{
@@ -136,5 +136,11 @@ func TestChatTickets_RowsFollowTheSet(t *testing.T) {
 	}
 	if s.IsVisible() {
 		t.Fatal("strip emptied is still visible, want hidden")
+	}
+}
+
+func TestTicketKindLabel_EpicNumbered(t *testing.T) {
+	if got := ticketKindLabel(chattickets.Ticket{Kind: "devplans", PlanNumber: 117}); got != "Epic 117" {
+		t.Fatalf("ticketKindLabel = %q, want %q", got, "Epic 117")
 	}
 }

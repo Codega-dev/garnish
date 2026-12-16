@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"example.com/garnish/app/projectwidgets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
+	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/popup"
@@ -153,19 +155,19 @@ func boardRows(now time.Time) []map[string]any {
 	// t1 last changed twelve minutes before the fixture's fixed clock —
 	// fixed text, not relative to now, so moving the clock without a
 	// fetch moves its Changed field — and t4 has a parent.
-	t1 := row("t1", "plans", "Plan 441 — migrate", "queued", "st-queued", "Rick", "u1", boardT1Changed)
-	t4 := plain("t4", "plantasks", "Plan 445.2 — review", "needs_person", "st-needs", "Rick", "u1")
+	t1 := row("t1", "plans", "Epic 441 — migrate", "queued", "st-queued", "Rick", "u1", boardT1Changed)
+	t4 := plain("t4", "plantasks", "Epic 445.2 — review", "needs_person", "st-needs", "Rick", "u1")
 	t4["parentId"] = "t5"
-	t4["parent"] = map[string]any{"title": "Plan 447 — docs"}
+	t4["parent"] = map[string]any{"title": "Epic 447 — docs"}
 	return []map[string]any{
 		t1,
-		plain("t2", "plantasks", "Plan 449.3 — write board", "working", "st-working", "Rick", "u1"),
-		plain("t3", "plantasks", "Plan 449.4 — wire moves", "working", "st-working", "", "u2"),
+		plain("t2", "plantasks", "Epic 449.3 — write board", "working", "st-working", "Rick", "u1"),
+		plain("t3", "plantasks", "Epic 449.4 — wire moves", "working", "st-working", "", "u2"),
 		t4,
-		plain("t5", "plans", "Plan 447 — docs", "in_review", "st-review", "", "u2"),
-		row("t6", "plans", "Plan 439 — done", "done", "st-done-plan", "Rick", "u1", recent),
-		row("t7", "plantasks", "Plan 438.1 — done", "done", "st-done-task", "Rick", "u1", recent),
-		plain("t8", "plantasks", "Plan 437.9 — archived", "archived", "st-archived", "Rick", "u1"),
+		plain("t5", "plans", "Epic 447 — docs", "in_review", "st-review", "", "u2"),
+		row("t6", "plans", "Epic 439 — done", "done", "st-done-plan", "Rick", "u1", recent),
+		row("t7", "plantasks", "Epic 438.1 — done", "done", "st-done-task", "Rick", "u1", recent),
+		plain("t8", "plantasks", "Epic 437.9 — archived", "archived", "st-archived", "Rick", "u1"),
 	}
 }
 
@@ -219,7 +221,7 @@ func (f *boardFake) answer(req boardRequest) any {
 		rows := boardRows(f.currentNow())
 		if unscoped {
 			rows = append(rows, map[string]any{
-				"id": "t9", "kind": "plantasks", "title": "Plan 430.1 — long gone",
+				"id": "t9", "kind": "plantasks", "title": "Epic 430.1 — long gone",
 				"state":     map[string]any{"name": "archived", "category": "archived", "stateType": "done", "turn": "system"},
 				"stateId":   "st-archived",
 				"createdAt": "2026-10-01T00:00:00Z",
@@ -813,10 +815,10 @@ func TestBoard_CardsReadLikeTickets(t *testing.T) {
 	if card == nil {
 		t.Fatal("t4 not served in the Needs me lane")
 	}
-	if card.IconLabel != "Plan task" || card.Icon != "check_box" {
-		t.Errorf("card icon label/icon = %q/%q, want Plan task/check_box", card.IconLabel, card.Icon)
+	if card.IconLabel != "Epic task" || card.Icon != "check_box" {
+		t.Errorf("card icon label/icon = %q/%q, want Epic task/check_box", card.IconLabel, card.Icon)
 	}
-	if card.Title != "Plan 445.2 — review" {
+	if card.Title != "Epic 445.2 — review" {
 		t.Errorf("card title = %q", card.Title)
 	}
 	if card.Badge != "Needs Person" {
@@ -1046,7 +1048,7 @@ func TestBoard_RefusedMoveShowsAlert(t *testing.T) {
 	if alert == nil {
 		t.Fatal("Board page has no board-alert")
 	}
-	if !strings.Contains(alert.BodyText(), "Plan 445.2 — review") || !strings.Contains(alert.BodyText(), "needs a human") {
+	if !strings.Contains(alert.BodyText(), "Epic 445.2 — review") || !strings.Contains(alert.BodyText(), "needs a human") {
 		t.Errorf("alert body = %q, want the title and the refusal", alert.BodyText())
 	}
 	// The card stays where it was.
@@ -1061,23 +1063,26 @@ func TestBoard_RefusedMoveShowsAlert(t *testing.T) {
 	}
 }
 
-// TestBoard_ActivationOpensTicket: a single click on a card selects it
-// (and opens nothing outside the board); a double-click fires OnOpen with
-// the ticket id and kind — including a ticket in an in-progress state,
-// which the Tickets queue does not list.
-func TestBoard_ActivationOpensTicket(t *testing.T) {
-	fake := newBoardFake(t)
-	board := newBoardWithFake(t, fake)
+// boardClickRig serves the fake board in a window and answers a click helper
+// and the centre of the in-progress ticket t2's tile.
+func boardClickRig(t *testing.T) (board *Board, click func(render.ScreenPoint, time.Time), card render.ScreenPoint) {
+	t.Helper()
+	prevAuto := ticketChatAutoConnect
+	ticketChatAutoConnect = false
+	t.Cleanup(func() { ticketChatAutoConnect = prevAuto })
+	board = newBoardWithFake(t, newBoardFake(t))
 	kb := boardKanban(t, board)
-
 	pumpBoard(t, board, "serve the in-progress card", func() bool {
 		return len(kb.ColumnCards("working")) > 0
 	})
-	var opened [][2]string
-	board.OnOpen = func(id, kind string) {
-		opened = append(opened, [2]string{id, kind})
-	}
 	mw := newTestWindow(t, board)
+	prev := dispatch.SetActiveDispatcher(mw.Dispatcher())
+	t.Cleanup(func() {
+		if board.ticket != nil {
+			board.ticket.dlg.Close()
+		}
+		dispatch.SetActiveDispatcher(prev)
+	})
 	mw.MeasureAndLayout(1400, 860)
 	// The tiles reconcile in on data arrival; lay out again so their
 	// bounds are where they draw.
@@ -1088,19 +1093,93 @@ func TestBoard_ActivationOpensTicket(t *testing.T) {
 		t.Fatal("t2 tile not found in the working lane")
 	}
 	b := tile.Bounds()
-	pt := render.ScreenPoint{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	click = func(pt render.ScreenPoint, when time.Time) {
+		mw.Dispatcher().SimulateClick(board, core.MouseButtonLeft, pt, 0, when)
+		board.Update()
+	}
+	return board, click, render.ScreenPoint{X: b.X + b.W/2, Y: b.Y + b.H/2}
+}
+
+// TestBoard_ClickOpensTicketDialog: one click on a card opens its ticket in
+// a dialog over the board, inside the screen, and a click outside the dialog
+// closes it and lets the ticket go. The same card opens again.
+func TestBoard_ClickOpensTicketDialog(t *testing.T) {
+	board, click, card := boardClickRig(t)
+	left := 0
+	board.OnOpen = func(string, string) { left++ }
 	now := time.Now()
-	mw.Dispatcher().SimulateClick(board, core.MouseButtonLeft, pt, 0, now)
-	board.Update()
-	if got := kb.SelectedCardKey(); got != "t2" {
-		t.Fatalf("selected = %q, want t2", got)
+	for round := range 2 {
+		click(card, now)
+		tk := board.ticket
+		if tk == nil || !tk.dlg.IsOpen() {
+			t.Fatalf("round %d: a click on the card opened no dialog", round)
+		}
+		if tk.currentID != "t2" || tk.ticketChat.TicketID() != "t2" {
+			t.Fatalf("round %d: dialog shows %q, thread %q, want t2", round, tk.currentID, tk.ticketChat.TicketID())
+		}
+		if l, _ := core.FindByID(tk.host, "ticket-detail-state").(*inputs.Label); l == nil || !strings.HasPrefix(l.Text, "State: ") {
+			t.Errorf("round %d: no state line in the dialog", round)
+		}
+		b := tk.dlg.Bounds()
+		if b.X <= 0 || b.Y <= 0 || b.X+b.W >= 1400 || b.Y+b.H >= 860 {
+			t.Errorf("round %d: dialog %v leaves no backdrop to click on 1400x860", round, b)
+		}
+		now = now.Add(5 * time.Second)
+		click(render.ScreenPoint{X: b.X + b.W/2, Y: b.Y + 4}, now)
+		if !tk.dlg.IsOpen() {
+			t.Fatalf("round %d: a click inside the dialog closed it", round)
+		}
+		now = now.Add(5 * time.Second)
+		click(render.ScreenPoint{X: 4, Y: 4}, now)
+		if tk.dlg.IsOpen() {
+			t.Fatalf("round %d: a click outside left the dialog open", round)
+		}
+		if tk.currentID != "" || tk.ticketChat.TicketID() != "" {
+			t.Errorf("round %d: the closed dialog still holds %q", round, tk.currentID)
+		}
+		now = now.Add(5 * time.Second)
 	}
-	if len(opened) != 0 {
-		t.Fatalf("single click opened %v, want nothing", opened)
+	if left != 0 {
+		t.Errorf("opening a card went to the Tickets page %d times, want 0", left)
 	}
-	mw.Dispatcher().SimulateClick(board, core.MouseButtonLeft, pt, 0, now.Add(50*time.Millisecond))
-	board.Update()
-	if len(opened) != 1 || opened[0][0] != "t2" || opened[0][1] != "plantasks" {
+}
+
+// TestBoard_DoubleClickKeepsDialogOpen: the second press of a double-click
+// lands on the backdrop of the dialog the first one opened; it must not
+// close it.
+func TestBoard_DoubleClickKeepsDialogOpen(t *testing.T) {
+	board, click, _ := boardClickRig(t)
+	board.openTicket("t2")
+	outside := render.ScreenPoint{X: 4, Y: 4}
+	click(outside, board.ticket.openedAt.Add(100*time.Millisecond))
+	if !board.ticket.dlg.IsOpen() {
+		t.Fatal("the second click of a double-click closed the dialog")
+	}
+	click(outside, board.ticket.openedAt.Add(2*time.Second))
+	if board.ticket.dlg.IsOpen() {
+		t.Fatal("a later click outside left the dialog open")
+	}
+}
+
+// TestBoard_DialogOpensInTickets: the dialog's Open in Tickets closes it and
+// hands OnOpen the ticket id and kind, for an in-progress ticket the Tickets
+// queue does not list.
+func TestBoard_DialogOpensInTickets(t *testing.T) {
+	board, click, card := boardClickRig(t)
+	var opened [][2]string
+	board.OnOpen = func(id, kind string) { opened = append(opened, [2]string{id, kind}) }
+	now := time.Now()
+	click(card, now)
+	btn, _ := core.FindByID(board.ticket.dlg, "board-ticket-open").(*inputs.Button)
+	if btn == nil {
+		t.Fatal("no Open in Tickets button in the dialog")
+	}
+	b := btn.Bounds()
+	click(render.ScreenPoint{X: b.X + b.W/2, Y: b.Y + b.H/2}, now.Add(5*time.Second))
+	if board.ticket.dlg.IsOpen() {
+		t.Error("the dialog stayed open over the Tickets page")
+	}
+	if len(opened) != 1 || opened[0] != [2]string{"t2", "plantasks"} {
 		t.Fatalf("opened = %v, want [[t2 plantasks]]", opened)
 	}
 }
@@ -1261,7 +1340,7 @@ func TestBoard_SteadyStateLayoutDirtiesNothing(t *testing.T) {
 
 // TestBoard_GlimmerFileRoundTrips: the board's glimmer file parses and
 // re-emits byte-identically, so the designer opens what ships. The file
-// holds the tree only — no wires, no datasets.
+// holds the tree and the two wires that open a card; no datasets.
 func TestBoard_GlimmerFileRoundTrips(t *testing.T) {
 	reg := catalog.New()
 	projectwidgets.RegisterAll(reg)
@@ -1272,8 +1351,13 @@ func TestBoard_GlimmerFileRoundTrips(t *testing.T) {
 	if doc.Root.Type != "Board" {
 		t.Fatalf("root type = %q, want Board", doc.Root.Type)
 	}
-	if len(doc.Wires) != 0 {
-		t.Errorf("board.glimmer.go holds %d wires; data binding lives in board.go", len(doc.Wires))
+	var signals []string
+	for _, w := range doc.Wires {
+		signals = append(signals, w.SenderID+"."+w.SignalName+" -> "+w.Method)
+	}
+	want := []string{"Board1.CardClicked -> openTicket", "Board1.CardActivated -> openTicket"}
+	if !slices.Equal(signals, want) {
+		t.Errorf("board.glimmer.go wires = %q, want %q; data binding lives in board.go", signals, want)
 	}
 	out, err := gowrite.Build("board.glimmer.go", doc, reg, "pages")
 	if err != nil {
@@ -1335,14 +1419,14 @@ func TestBoard_CardFields(t *testing.T) {
 	for _, v := range t4.Values {
 		vals[v.Key] = v
 	}
-	if vals["parent"].Text != "Plan 447 — docs" {
+	if vals["parent"].Text != "Epic 447 — docs" {
 		t.Errorf("t4 parent value = %q, want the parent's title", vals["parent"].Text)
 	}
 	if vals["state"].Text != "Needs Person" || vals["state"].Tone != inputs.ToneWarning {
 		t.Errorf("t4 state value = %+v, want Needs Person in Warning", vals["state"])
 	}
-	if vals["kind"].Text != "Plan task" || vals["assignee"].Text != "Rick" || vals["created"].Text != "3w" {
-		t.Errorf("t4 values = %+v, want kind Plan task, assignee Rick, created 3w", t4.Values)
+	if vals["kind"].Text != "Epic task" || vals["assignee"].Text != "Rick" || vals["created"].Text != "3w" {
+		t.Errorf("t4 values = %+v, want kind Epic task, assignee Rick, created 3w", t4.Values)
 	}
 
 	queries := boardScopeQueries(fake)

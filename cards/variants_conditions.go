@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/predicate"
@@ -53,44 +52,29 @@ func (v *Variants) variantConds() *fieldConditions {
 		v.styleSrc.Reload()
 	}
 	fc.expand = func(key data.Key) {
-		var walk func(w core.Widget) bool
-		walk = func(w core.Widget) bool {
-			if tt, ok := w.(*inputs.Tree); ok && tt.ExpandKey(key) {
-				return true
+		for _, g := range []*inputs.PropertyGrid{v.fieldsGrid, v.styleGrid} {
+			if g != nil && g.ExpandKey(key) {
+				return
 			}
-			for _, ch := range w.Children() {
-				if walk(ch) {
-					return true
-				}
-			}
-			return false
 		}
-		walk(v)
 	}
 	return fc
 }
 
-// conditionCells dresses a Variants-tab field row for conditions: a per-row
-// field on an editable variant gains the ⊕ beside its name, and once it has
-// conditions its value cell states the count and the row expands.
-func (v *Variants) conditionCells(spec catalog.FieldSpec, key data.Key, seed any, name, value core.Widget, owned bool) (core.Widget, core.Widget, bool) {
+// conditionRow dresses a Variants-tab field row for conditions: a per-row
+// field on an editable variant takes them; every other row is returned as it
+// is.
+func (v *Variants) conditionRow(row inputs.PropertyRow, spec catalog.FieldSpec, owned bool) inputs.PropertyRow {
 	if !owned || !spec.PerRow || !conditionable(spec) {
-		return name, value, false
+		return row
 	}
-	fc := v.variantConds()
-	sf := widgetschemaFieldsFor(v.base)[spec.Name]
-	add := fc.addButton("vc-add-"+spec.Name, spec.Name, key, encodeConditionValue(spec, sf, seed))
-	nameCell := fc.nameCell("vc-nc-"+spec.Name, name, add)
-	n := len(fc.get(spec.Name))
-	if n == 0 {
-		return nameCell, value, false
-	}
-	return nameCell, valueLabel("vc-count-"+spec.Name, conditionCountText(n)), true
+	return v.variantConds().decorate(row, spec.Name, spec)
 }
 
-// conditionKids serves a conditional field row's children, padded to the
-// tab's three columns (the Show column has nothing to toggle per condition).
-func (v *Variants) conditionKids(parent data.Key) []data.Row {
+// conditionKids serves a conditional field row's children: one row per
+// condition plus the otherwise row. Kid rows carry no toggle, so nothing is
+// padded into the Show column.
+func (v *Variants) conditionKids(parent data.Key) []inputs.PropertyRow {
 	_, name, ok := strings.Cut(string(parent), ":")
 	if !ok || strings.Contains(name, "/") {
 		return nil
@@ -101,23 +85,10 @@ func (v *Variants) conditionKids(parent data.Key) []data.Row {
 	}
 	vr, _ := catalog.LookupVariant(v.base, v.variantName)
 	owned := !vr.BuiltIn || DevEditGlimmerVariants
-	sf := widgetschemaFieldsFor(v.base)[name]
 	cur := spec.Default
 	if e, ok := v.effValues[name]; ok {
 		cur = e
 	}
 	fc := v.variantConds()
-	valueCell := func(id, value string, commit func(string)) core.Widget {
-		return v.fieldValueEditor(id, spec, sf, decodeConditionValue(spec, value), owned, func(val any) {
-			commit(encodeConditionValue(spec, sf, val))
-		})
-	}
-	otherwise := v.fieldValueEditor("vc-ow-"+name, spec, sf, cur, owned, func(val any) {
-		v.editVariant(func(vr *catalog.Variant) { setVariantFieldOverride(vr, name, val) })
-	})
-	kids := fc.childRows(name, parent, valueCell, otherwise)
-	for i := range kids {
-		kids[i].Cells = append([]core.Widget{inputs.NewLabel(string(kids[i].Key)+"-pad", "")}, kids[i].Cells...)
-	}
-	return kids
+	return fc.kidRows(name, parent, spec, func(s string) any { return decodeConditionValue(spec, s) }, inputs.PropertyRow{Field: spec, Value: cur, ReadOnly: !owned || !editorTypeMatchesDefault(spec)})
 }

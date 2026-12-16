@@ -8,6 +8,7 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/catalog"
@@ -26,6 +27,7 @@ import (
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/command"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -101,21 +103,24 @@ type MainPage struct {
 	// voiceSeams substitutes the controller's collaborators in tests; nil
 	// fields mean the real ones (see newVoiceController).
 	voiceSeams voiceCmdSeams
-	// voiceEntryIdx is the rail index of the Voice action entry, resolved
-	// at boot by button id; -1 while the layout holds no such entry.
-	voiceEntryIdx int
-	// voiceToasts is the shell's toast list the voice captions post to;
-	// nil while the layout holds no such list.
-	voiceToasts *inputs.NotificationList
-	// voiceToastKey is the posted item currently showing, "" when the list
-	// holds no voice toast.
-	voiceToastKey string
-	// voiceToastAction is the showing toast's action label ("Undo",
-	// "Open"), "" when it carries none. The row's own label carries the
-	// notice's title, so the tap dispatches on this.
-	voiceToastAction string
-	// voiceUndoUnsub tears down the canvas watch that retires the Undo
-	// toast once the document moves; nil while no Undo toast is up.
+	// voiceMic is the top bar's mic button, resolved at boot by id; nil
+	// while the layout holds no such button.
+	voiceMic *inputs.Button
+	// voiceCaption is the top bar's caption label the voice events write
+	// their heard and outcome text to; nil while the layout holds no such
+	// label.
+	voiceCaption *inputs.Label
+	// voiceUndo is the top bar's Undo button, visible only while a posted
+	// caption carries a voice edit to undo; nil while the layout holds no
+	// such button.
+	voiceUndo *inputs.Button
+	// voiceCaptionTimer arms the caption's expiry; nil while no caption is
+	// up. voiceCaptionTTL substitutes the expiry in tests; zero waits the
+	// default.
+	voiceCaptionTimer *time.Timer
+	voiceCaptionTTL   time.Duration
+	// voiceUndoUnsub tears down the canvas watch that retires the caption
+	// once the document moves; nil while no undoable caption is up.
 	voiceUndoUnsub func()
 	// voiceHistory is the history popover last shown (one of
 	// voiceEmptyPopover and voicePanelPopover, built on the entry's first
@@ -136,6 +141,10 @@ type MainPage struct {
 	// voiceSessionProbe substitutes the voice-session id read in tests;
 	// nil reads the session state.
 	voiceSessionProbe func() string
+	// paletteDialog is the dialog the command palette last opened into —
+	// Show detaches the dialog from the tree, so the pointer is how the
+	// tests reach the shown paper. nil until the first open.
+	paletteDialog *dialogs.Dialog
 	// env groups the app-level services built once here and threaded into
 	// pages at Wire time: commands, shell status line, shell alert strip,
 	// ambient ticket selection, and fonts. One struct so the next service
@@ -154,6 +163,17 @@ type MainPage struct {
 	// gate owns the window. Update polls for external changes (SSO save,
 	// Settings sign-out) and reflips on drift.
 	gateSignedIn bool
+	// barIdentityProbe substitutes the signed-in user's name lookup in
+	// tests; nil resolves it against the omni server.
+	barIdentityProbe func() string
+	// topBar is the top bar container, resolved at boot by wireTopBar;
+	// nil while the layout holds no such container. The per-frame
+	// compact watch reads the bar's granted width from here.
+	topBar *inputs.Container
+	// barCompact tracks the bar's compact-breakpoint shape: true while
+	// the bar's granted width is below the compact tier — the search
+	// field collapsed to its icon button, the caption stood down.
+	barCompact bool
 }
 
 // NewMainPage builds the top-level Garnish widget: it seeds the base
@@ -368,8 +388,8 @@ func newMainPage(startupProject string) *MainPage {
 			chat.Start()
 		}
 	}
-	// A card activated on the Board page raises the Tickets page with that
-	// ticket open, through the same path the chat's tickets drawer uses.
+	// Open in Tickets, in the Board page's ticket dialog, raises the Tickets
+	// page with that ticket open, through the same path the chat's tickets drawer uses.
 	// The Board page sits inside its rail tab's container, so it is found
 	// by id and the rail page holding it is the one raised.
 	if tp, _ := core.FindByID(s, "tickets").(*Tickets); tp != nil {
@@ -386,16 +406,20 @@ func newMainPage(startupProject string) *MainPage {
 	router.HandleRoute("tickets", s.ticketsRoute)
 	s.bindThemeUndoRedo()
 
-	// The shell's trailing action carries the project menu. The shell owns
-	// the chrome shape (rail action cell, top-bar button, …); Attach hands
-	// it the items so a re-skin keeps the menu.
+	// The top bar's chrome (project menu, search, voice, avatar) wires
+	// before the project menu: the bar's project button carries the menu.
+	s.wireTopBar()
+
+	// The bar's project button owns the project menu; a shell with its own
+	// project chrome (drawer, sidebar, search, top-bar) keeps it there, and
+	// the bar's button stands down so the menu is never duplicated.
 	s.wireProjectMenu()
 
 	s.wireSessionRestore(s.shell, designer, setStatus)
 	s.wireAuthGate()
-	// The rail's Voice entry, its caption toasts and the history popover
-	// wire before presence: the first applyPresence delivery is what shows
-	// or hides the entry with the controller's lifetime.
+	// The bar's mic, its caption and the history popover wire before
+	// presence: the first applyPresence delivery is what shows or hides the
+	// surface with the controller's lifetime.
 	s.wireVoiceControl()
 	s.wirePresence()
 	s.RefreshWindowTitle()
@@ -418,18 +442,20 @@ func windowTitleForDir(dir string) string {
 	return filepath.Base(dir)
 }
 
-// RefreshWindowTitle pushes the title for the open project (if any)
-// through ApplyWindowTitle. No-op without the hook. Exported so the
-// launcher refreshes after installing the hook — the constructor runs
+// RefreshWindowTitle refreshes the open project's identity on both of its
+// surfaces: the top bar's project button and, through ApplyWindowTitle, the
+// OS window title. The title half is a no-op without the hook. Exported so
+// the launcher refreshes after installing the hook — the constructor runs
 // before the launcher can assign it, so a boot-time refresh inside
 // newMainPage alone would always see a nil hook.
 func (s *MainPage) RefreshWindowTitle() {
-	if s.ApplyWindowTitle == nil {
-		return
-	}
 	dir := ""
 	if s.designer != nil {
 		dir = s.designer.ProjectRoot()
+	}
+	s.refreshTopBarProject(dir)
+	if s.ApplyWindowTitle == nil {
+		return
 	}
 	s.ApplyWindowTitle(windowTitleForDir(dir))
 }
@@ -592,9 +618,10 @@ func (s *MainPage) wireAuthGate() {
 	s.refreshAuthGate()
 }
 
-// refreshAuthGate applies the signed-in state to the gate slot and the rail.
-// A saved APIKey shows the panels; without one the sign-in control owns the
-// window and no data panel stays live to issue an empty-token request.
+// refreshAuthGate applies the signed-in state to the gate slot, the top bar
+// and the rail. A saved APIKey shows the panels; without one the sign-in
+// control owns the window and no data panel stays live to issue an
+// empty-token request.
 func (s *MainPage) refreshAuthGate() {
 	has := appsettings.Load().HasDataToken()
 	flipped := has != s.gateSignedIn
@@ -602,8 +629,16 @@ func (s *MainPage) refreshAuthGate() {
 	if host, ok := core.FindByID(s, "auth-gate").(*inputs.Container); ok && host != nil {
 		host.SetVisible(!has)
 	}
+	if bar, ok := core.FindByID(s, topBarID).(*inputs.Container); ok && bar != nil {
+		bar.SetVisible(has)
+	}
 	if rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView); ok && rail != nil {
 		rail.SetVisible(has)
+	}
+	if has && flipped {
+		// Signed in just now: resolve the avatar's identity — the name the
+		// bar's avatar menu shows — off the UI thread.
+		go s.resolveBarIdentityAsync()
 	}
 	if flipped && s.presence != nil {
 		// Signed-in state decides presence (not signed in counts as
@@ -622,6 +657,7 @@ func (s *MainPage) Update() {
 	s.BaseWidget.Update()
 	s.drainVoiceUI()
 	s.drainVoiceReqs()
+	s.refreshBarBreakpoint()
 	// The history popover retries its session bind while open: the panel's
 	// presence probe lands asynchronously, and a refused bind re-offers
 	// the moment the harness is offered.
@@ -1046,8 +1082,8 @@ func (s *MainPage) updateDevTabs(present bool) {
 // updateVoiceHotkey brings the voice-command surface up and down with
 // mci's presence. While mci is present and the platform can capture a
 // microphone, one voicecmd.Controller exists: the hold records, the
-// release transcribes and speaks the command to the designer. The rail's
-// Voice entry lives and dies with that controller. The
+// release transcribes and speaks the command to the designer. The bar's
+// mic lives and dies with that controller. The
 // system-wide hotkey (Win+H, or Ctrl+Win+H when the OS reserves it)
 // registers only where the platform has one; the browser has none and
 // that is not an error — the in-app F8 hold key drives the same
@@ -1063,7 +1099,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 			s.hotkey = nil
 		}
 		s.stopVoiceController()
-		s.setVoiceEntryShown(false)
+		s.setVoiceMicShown(false)
 		return
 	}
 	if s.voiceCtrl != nil {
@@ -1080,7 +1116,7 @@ func (s *MainPage) updateVoiceHotkey(present bool) {
 	unsub := ctrl.Subscribe(s.voiceEvent)
 	s.voiceCtrl = ctrl
 	s.voiceUnsub = unsub
-	s.setVoiceEntryShown(true)
+	s.setVoiceMicShown(true)
 	newHK := s.newVoiceHotkey
 	if newHK == nil {
 		newHK = defaultVoiceHotkey
@@ -1154,41 +1190,56 @@ func (s *MainPage) wireVoiceHoldKey() {
 }
 
 // wireProjectMenu hands the "New Page…" / "Open Project…" / "New Project"
-// items to the shell, which installs them into its own chrome. Items name
-// their actions by ActionID and the menu is given the registry, so rows
-// resolve labels, icons and chords from it at open time and run through it
-// when picked. No-op when the shell is nil, so a layout edit that drops
-// the chrome degrades gracefully.
+// items to the top bar's project button, which owns the menu from here on:
+// the rail no longer ships a trailing menu action. Items name their actions
+// by ActionID and the menu is given the registry, so rows resolve labels,
+// icons and chords from it at open time and run through it when picked.
+//
+// A shell with its own project chrome (drawer, sidebar, search, top-bar)
+// keeps the menu there — Attach installs it — and the bar's button stands
+// down so the menu is never duplicated. Rail and top-tabs shells have no
+// project chrome of their own; the bar's button carries the menu alone. A
+// nil shell (a layout edit that dropped the rail) degrades to the bar
+// owning it, so the menu survives the edit.
 func (s *MainPage) wireProjectMenu() {
-	if s.shell == nil {
-		return
-	}
-	s.shell.AttachProjectMenu([]menus.MenuItem{
+	items := []menus.MenuItem{
 		{ActionID: "page.new"},
 		{ActionID: "project.open"},
 		{ActionID: "project.new"},
-	})
-	s.giveProjectMenuActions()
-	s.pinRailMenuGlyph()
-}
-
-// giveProjectMenuActions forwards the action registry to the shell chrome's
-// project-menu buttons, so ActionID rows resolve at open time. The rail
-// shell keeps its menu on the trailing action button; drawer/search/sidebar
-// shells keep it on their project button. Walked from the live tree so a
-// re-skinned Build still resolves.
-func (s *MainPage) giveProjectMenuActions() {
-	if tvProvider, ok := s.shell.(interface{ TabView() *inputs.TabView }); ok && tvProvider.TabView() != nil {
-		tv := tvProvider.TabView()
-		for i := 0; i < tv.RailLen(); i++ {
-			if !tv.IsAction(i) {
-				continue
-			}
-			if btn := tv.HeaderButton(i); btn != nil && len(btn.Menu) > 0 {
-				btn.SetActions(s.commands)
-			}
+	}
+	standDown := false
+	if s.shell != nil {
+		switch s.shell.Kind() {
+		case ShellRail, ShellTopTabs:
+			// No project chrome of its own — the bar owns the menu.
+		default:
+			s.shell.AttachProjectMenu(items)
+			standDown = true
 		}
 	}
+	if btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button); ok && btn != nil {
+		if standDown {
+			btn.Menu = nil
+			btn.SetVisible(false)
+		} else {
+			btn.Menu = items
+			btn.SetTooltip("Project menu")
+			btn.SetVisible(true)
+		}
+	}
+	s.giveProjectMenuActions()
+	dir := ""
+	if s.designer != nil {
+		dir = s.designer.ProjectRoot()
+	}
+	s.refreshTopBarProject(dir)
+}
+
+// giveProjectMenuActions forwards the action registry to the live tree's
+// project-menu buttons, so ActionID rows resolve at open time. The bar's
+// project button and a re-skinned shell's project button are both regular
+// tree children, so one walk covers them.
+func (s *MainPage) giveProjectMenuActions() {
 	var walk func(w core.Widget)
 	walk = func(w core.Widget) {
 		if w == nil {
@@ -1207,31 +1258,6 @@ func (s *MainPage) giveProjectMenuActions() {
 		}
 	}
 	walk(s)
-}
-
-// pinRailMenuGlyph pins the menu glyph on the rail's trailing action entry,
-// found by kind rather than rail index. Absolute indices go stale whenever
-// a tab is inserted ahead of the spacer — SetTabIconByName(14) silently
-// landed on the spacer after Helpdesk was added and the glyph vanished —
-// but the trailing action is always findable. Only an empty slot is
-// filled, so a designer-customized glyph is never stomped. Build()'s
-// SetTabIconByName literal stays as the canvas source of truth; this is
-// the runtime safety net beneath it. No-op on non-rail shells.
-func (s *MainPage) pinRailMenuGlyph() {
-	tw, ok := s.shell.(interface{ TabView() *inputs.TabView })
-	if !ok || tw.TabView() == nil {
-		return
-	}
-	tv := tw.TabView()
-	for i := tv.RailLen() - 1; i >= 0; i-- {
-		if !tv.IsAction(i) {
-			continue
-		}
-		if btn := tv.HeaderButton(i); btn != nil && btn.Text == "" && btn.IconName == "" {
-			tv.SetTabIcon(i, "menu")
-		}
-		break
-	}
 }
 
 func (s *MainPage) applyMainPageStyling() {

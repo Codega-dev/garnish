@@ -17,9 +17,8 @@ var pagesLiveBacklog = map[string]map[string]int{
 	"models.glimmer.go":     {"unbound-view": 2},
 	"settings.glimmer.go":   {"redundant-nesting": 1},
 	"theme_page.glimmer.go": {"text-contrast": 13},
-	"tickets.glimmer.go":    {"unbound-view": 2},
 	"training.glimmer.go": {
-		"empty-container":     2,
+		"empty-container":     1,
 		"icon-button-tooltip": 1,
 	},
 	"wiki.glimmer.go": {"unbound-view": 1},

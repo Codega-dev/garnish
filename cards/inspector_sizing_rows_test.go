@@ -10,8 +10,10 @@ import (
 // sizingLabels returns the Size section's row labels for the current selection.
 func sizingLabels(in *Inspector) []string {
 	var out []string
-	for _, r := range in.sizingRows() {
-		out = append(out, r.Label)
+	for _, r := range in.layoutRows() {
+		if strings.HasPrefix(string(r.Key), "size:") {
+			out = append(out, r.Label)
+		}
 	}
 	return out
 }

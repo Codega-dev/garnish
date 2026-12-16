@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/canvasedit"
 	"example.com/garnish/app/voicecmd"
@@ -13,22 +14,19 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// The Voice entry lives and dies with the controller: hidden while no
-// controller exists, shown once presence builds one, hidden again when
-// presence takes it away.
-func TestVoiceEntryHiddenWithoutController(t *testing.T) {
+// The mic lives and dies with the controller: hidden while no controller
+// exists, shown once presence builds one, hidden again when presence takes
+// it away.
+func TestVoiceMicHiddenWithoutController(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
 	s := newTestShell(t)
-	tv := s.railTabView()
-	if tv == nil || s.voiceEntryIdx < 0 {
-		t.Fatal("the rail holds no Voice entry")
-	}
+	mic := voiceMic(t, s)
 	if s.voiceCtrl != nil {
 		t.Error("a voice controller exists without presence")
 	}
-	if !tv.TabHidden(s.voiceEntryIdx) {
-		t.Error("the Voice entry is visible without a controller")
+	if mic.IsVisible() {
+		t.Error("the mic is visible without a controller")
 	}
 
 	installFakeHotkey(s, &fakeHotkey{})
@@ -37,8 +35,8 @@ func TestVoiceEntryHiddenWithoutController(t *testing.T) {
 	if s.voiceCtrl == nil {
 		t.Fatal("presence built no voice controller")
 	}
-	if tv.TabHidden(s.voiceEntryIdx) {
-		t.Error("the Voice entry is still hidden with a controller")
+	if !mic.IsVisible() {
+		t.Error("the mic is still hidden with a controller")
 	}
 
 	fake.present.Store(false)
@@ -46,113 +44,89 @@ func TestVoiceEntryHiddenWithoutController(t *testing.T) {
 	if s.voiceCtrl != nil {
 		t.Error("the controller survived the presence loss")
 	}
-	if !tv.TabHidden(s.voiceEntryIdx) {
-		t.Error("the Voice entry is still visible without a controller")
+	if mic.IsVisible() {
+		t.Error("the mic is still visible without a controller")
 	}
 }
 
-// The entry follows the state table: lit with the mic while the command
-// records, lit with a progress glyph while it thinks, back to idle with
-// the mic when the ended event lands.
-func TestVoiceEntryFollowsStates(t *testing.T) {
+// The mic follows the state table: checked with the mic glyph while the
+// command records, checked with a progress glyph while it thinks, back to
+// idle with the mic when the ended event lands.
+func TestVoiceMicFollowsStates(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
 	s := newTestShell(t)
-	s.setVoiceEntryShown(true)
-	tv := s.railTabView()
+	s.setVoiceMicShown(true)
 	icon := func() string {
 		t.Helper()
-		btn := tv.HeaderButton(s.voiceEntryIdx)
-		if btn == nil {
-			t.Fatal("the Voice entry's button is gone")
-		}
-		return btn.IconName
+		return voiceMic(t, s).IconName
 	}
 
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Listening})
-	if !voiceEntryLit(t, s) {
-		t.Error("the entry is not lit while listening")
+	if !voiceMicLit(t, s) {
+		t.Error("the mic is not lit while listening")
 	}
-	if got := icon(); got != voiceEntryIcon {
-		t.Errorf("listening icon = %q, want %q", got, voiceEntryIcon)
+	if got := icon(); got != voiceMicIcon {
+		t.Errorf("listening icon = %q, want %q", got, voiceMicIcon)
 	}
 
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Thinking, Heard: "make the button big"})
-	if !voiceEntryLit(t, s) {
-		t.Error("the entry is not lit while thinking")
+	if !voiceMicLit(t, s) {
+		t.Error("the mic is not lit while thinking")
 	}
-	if got := icon(); got == voiceEntryIcon {
+	if got := icon(); got == voiceMicIcon {
 		t.Error("the thinking icon is still the mic")
 	}
 
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Kind: "edits", Said: "Made the button big."})
-	if voiceEntryLit(t, s) {
-		t.Error("the entry is still lit after the command ended")
+	if voiceMicLit(t, s) {
+		t.Error("the mic is still lit after the command ended")
 	}
-	if got := icon(); got != voiceEntryIcon {
-		t.Errorf("ended icon = %q, want %q", got, voiceEntryIcon)
+	if got := icon(); got != voiceMicIcon {
+		t.Errorf("ended icon = %q, want %q", got, voiceMicIcon)
 	}
-}
-
-// countVoiceToasts counts the toasts showing on the voice list.
-func countVoiceToasts(t *testing.T, s *MainPage) int {
-	t.Helper()
-	host, ok := core.FindByID(s, "voice-toasts.stack").(*inputs.Container)
-	if !ok || host == nil {
-		t.Fatal("voice-toasts stack host not found")
-	}
-	n := 0
-	for _, ch := range host.Children() {
-		if _, ok := ch.(*inputs.Notice); ok {
-			n++
-		}
-	}
-	return n
 }
 
 // The recording events post the heard caption and then the outcome
-// caption — one visible at a time, the edits outcome carrying Undo.
-func TestVoiceToastShowsHeardAndSaid(t *testing.T) {
+// caption — one showing at a time, the edits outcome carrying its Undo
+// button.
+func TestVoiceCaptionShowsHeardAndSaid(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
 	s := newTestShell(t)
+	s.voiceCaptionTTL = time.Hour
 
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Listening})
-	if n := voiceToast(t, s); n != nil {
-		t.Errorf("listening posted a toast: %q", n.Body)
+	if got := voiceCaptionBody(t, s); got != "" {
+		t.Errorf("listening posted a caption: %q", got)
 	}
 
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Thinking, Heard: "make the button big"})
-	if got := voiceToastBody(t, s); got != "Heard: make the button big" {
-		t.Errorf("heard toast = %q, want %q", got, "Heard: make the button big")
+	if got := voiceCaptionBody(t, s); got != "Heard: make the button big" {
+		t.Errorf("heard caption = %q, want %q", got, "Heard: make the button big")
 	}
-	if n := voiceToast(t, s); n != nil && n.ActionLabel != "" {
-		t.Errorf("heard toast action = %q, want none", n.ActionLabel)
-	}
-	if c := countVoiceToasts(t, s); c != 1 {
-		t.Errorf("showing toasts = %d, want 1", c)
+	if voiceUndoShown(t, s) {
+		t.Error("the heard caption carries an Undo button")
 	}
 
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Kind: "edits", Said: "Made the button big."})
-	if got := voiceToastBody(t, s); got != "Made the button big." {
-		t.Errorf("outcome toast = %q, want %q", got, "Made the button big.")
+	if got := voiceCaptionBody(t, s); got != "Made the button big." {
+		t.Errorf("outcome caption = %q, want %q", got, "Made the button big.")
 	}
-	if n := voiceToast(t, s); n != nil && n.ActionLabel != "Undo" {
-		t.Errorf("outcome toast action = %q, want Undo", n.ActionLabel)
-	}
-	if c := countVoiceToasts(t, s); c != 1 {
-		t.Errorf("showing toasts = %d, want 1 — the heard toast must be gone", c)
+	if !voiceUndoShown(t, s) {
+		t.Error("the outcome caption carries no Undo button")
 	}
 }
 
-// Undo on the toast runs the voice edit back: the document returns to its
-// pre-edit state and the undo's own mutation retires the toast. A canvas
-// edit made after the toast was posted retires it too — Undo can never
-// undo something else.
-func TestVoiceToastUndoUndoes(t *testing.T) {
+// Undo on the caption runs the voice edit back: the document returns to
+// its pre-edit state and the undo's own mutation retires the caption. A
+// canvas edit made after the caption was posted retires it too — Undo can
+// never undo something else.
+func TestVoiceCaptionUndoUndoes(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
 	s := newTestShell(t)
+	s.voiceCaptionTTL = time.Hour
 	d := designerOf(t, s)
 	canvas := d.ActiveCanvas()
 	if canvas == nil {
@@ -172,8 +146,11 @@ func TestVoiceToastUndoUndoes(t *testing.T) {
 		t.Fatalf("applying the voice edit: %v", err)
 	}
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Kind: "edits", Said: "Made the button big."})
-	if got := voiceToastBody(t, s); got != "Made the button big." {
-		t.Fatalf("toast = %q, want the outcome caption", got)
+	if got := voiceCaptionBody(t, s); got != "Made the button big." {
+		t.Fatalf("caption = %q, want the outcome caption", got)
+	}
+	if !voiceUndoShown(t, s) {
+		t.Fatal("the outcome caption carries no Undo button")
 	}
 
 	disp := dispatch.NewDispatcher()
@@ -181,7 +158,7 @@ func TestVoiceToastUndoUndoes(t *testing.T) {
 	defer dispatch.SetActiveDispatcher(prev)
 	disp.SetFocus(core.Widget(canvas))
 
-	s.voiceToastTapped(inputs.RowActivated{Key: inputs.RowKey(s.voiceToastKey)})
+	s.voiceUndoTapped()
 	after, err := json.Marshal(canvas.Doc().Root)
 	if err != nil {
 		t.Fatalf("marshalling the document after the undo: %v", err)
@@ -189,94 +166,86 @@ func TestVoiceToastUndoUndoes(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Error("the document did not return to its pre-edit state")
 	}
-	if n := voiceToast(t, s); n != nil {
-		t.Errorf("the Undo toast survived its own undo: %q", n.Body)
+	if got := voiceCaptionBody(t, s); got != "" {
+		t.Errorf("the caption survived its own undo: %q", got)
+	}
+	if voiceUndoShown(t, s) {
+		t.Error("the Undo button survived its own undo")
 	}
 
-	// A canvas edit after a post retires the toast without an undo.
+	// A canvas edit after a post retires the caption without an undo.
 	if _, err := surf.Apply([]canvasedit.Edit{
 		{Op: canvasedit.OpInsert, Widget: "Label", Parent: "root", Index: 0},
 	}, "Voice: add a label"); err != nil {
 		t.Fatalf("applying the second voice edit: %v", err)
 	}
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Kind: "edits", Said: "Added a label."})
-	if got := voiceToastBody(t, s); got != "Added a label." {
-		t.Fatalf("toast = %q, want the second outcome caption", got)
+	if got := voiceCaptionBody(t, s); got != "Added a label." {
+		t.Fatalf("caption = %q, want the second outcome caption", got)
 	}
 	if _, err := canvas.ApplyEdits([]canvasedit.Edit{
 		{Op: canvasedit.OpInsert, Widget: "Label", Parent: "root", Index: 1},
 	}, "hand"); err != nil {
 		t.Fatalf("applying the hand edit: %v", err)
 	}
-	if n := voiceToast(t, s); n != nil {
-		t.Errorf("the toast survived a later canvas edit: %q", n.Body)
+	if got := voiceCaptionBody(t, s); got != "" {
+		t.Errorf("the caption survived a later canvas edit: %q", got)
 	}
 }
 
 // The ended kinds post the table's text: no_fit and unclear carry the
-// sentence the controller said, chat carries Sent to the chat. with an
-// Open action, and an error carries its own text at error severity with
-// no action.
-func TestVoiceToastKinds(t *testing.T) {
+// sentence the controller said, chat carries Sent to the chat., and an
+// error carries its own text. None of them carries an action — the Undo
+// button belongs to the edits kind alone, and history is a mic click.
+func TestVoiceCaptionKinds(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
 	s := newTestShell(t)
+	s.voiceCaptionTTL = time.Hour
 	cases := []struct {
-		name   string
-		ev     voicecmd.Event
-		body   string
-		action string
+		name string
+		ev   voicecmd.Event
+		body string
 	}{
 		{
 			"no_fit",
 			voicecmd.Event{State: voicecmd.Idle, Kind: "no_fit", Said: "That look will not fit here."},
-			"That look will not fit here.", "",
+			"That look will not fit here.",
 		},
 		{
 			"unclear",
 			voicecmd.Event{State: voicecmd.Idle, Kind: "unclear", Said: "Which button?"},
-			"Which button?", "",
+			"Which button?",
 		},
 		{
 			"chat",
 			voicecmd.Event{State: voicecmd.Idle, Kind: "chat", Said: "Sent to the chat."},
-			"Sent to the chat.", "Open",
+			"Sent to the chat.",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s.voiceEvent(tc.ev)
-			n := voiceToast(t, s)
-			if n == nil {
-				t.Fatal("no toast posted")
+			if got := voiceCaptionBody(t, s); got != tc.body {
+				t.Errorf("caption = %q, want %q", got, tc.body)
 			}
-			if n.Body != tc.body {
-				t.Errorf("toast = %q, want %q", n.Body, tc.body)
-			}
-			if n.ActionLabel != tc.action {
-				t.Errorf("action = %q, want %q", n.ActionLabel, tc.action)
+			if voiceUndoShown(t, s) {
+				t.Error("the caption carries an Undo button")
 			}
 		})
 	}
 	t.Run("error", func(t *testing.T) {
 		s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Err: errors.New("ears down")})
-		n := voiceToast(t, s)
-		if n == nil {
-			t.Fatal("no toast posted")
+		if got := voiceCaptionBody(t, s); got != "Voice: ears down" {
+			t.Errorf("caption = %q, want %q", got, "Voice: ears down")
 		}
-		if n.Body != "Voice: ears down" {
-			t.Errorf("toast = %q, want %q", n.Body, "Voice: ears down")
-		}
-		if n.ActionLabel != "" {
-			t.Errorf("action = %q, want none", n.ActionLabel)
-		}
-		if n.Severity != inputs.NoticeError {
-			t.Errorf("severity = %v, want error", n.Severity)
+		if voiceUndoShown(t, s) {
+			t.Error("the error caption carries an Undo button")
 		}
 	})
 }
 
-// Clicking the entry toggles the history popover beside the rail: the
+// Clicking the mic toggles the history popover below the bar: the
 // empty-state caption while the project has no voice session, the
 // session's chat panel once it has one.
 func TestVoiceHistoryPopover(t *testing.T) {
@@ -288,18 +257,15 @@ func TestVoiceHistoryPopover(t *testing.T) {
 			s.voiceHistoryPanel.Close()
 		}
 	})
-	s.setVoiceEntryShown(true)
-	btn := s.railTabView().HeaderButton(s.voiceEntryIdx)
-	if btn == nil {
-		t.Fatal("the Voice entry's button is gone")
-	}
+	s.setVoiceMicShown(true)
+	btn := voiceMic(t, s)
 
 	btn.TriggerClick()
 	if !s.voiceHistoryOpen || s.voiceHistory == nil {
 		t.Fatal("the click opened no history popover")
 	}
-	if s.voiceHistory.Placement != inputs.PopoverEnd {
-		t.Errorf("placement = %v, want PopoverEnd", s.voiceHistory.Placement)
+	if s.voiceHistory.Placement != inputs.PopoverBelow {
+		t.Errorf("placement = %v, want PopoverBelow", s.voiceHistory.Placement)
 	}
 	if !s.voiceHistory.Fixed {
 		t.Error("the popover is not Fixed")
@@ -331,8 +297,8 @@ func TestVoiceHistoryPopover(t *testing.T) {
 	if got := s.voiceHistoryPanel.TicketID(); got != "t-voice" {
 		t.Errorf("panel TicketID = %q, want t-voice", got)
 	}
-	if s.voiceHistory.Placement != inputs.PopoverEnd {
-		t.Errorf("session placement = %v, want PopoverEnd", s.voiceHistory.Placement)
+	if s.voiceHistory.Placement != inputs.PopoverBelow {
+		t.Errorf("session placement = %v, want PopoverBelow", s.voiceHistory.Placement)
 	}
 	if got := s.voiceHistory.Content(); got != core.Widget(s.voiceHistoryPanel) {
 		t.Errorf("the popover content is %T, want the chat panel", got)
@@ -344,9 +310,9 @@ func TestVoiceHistoryPopover(t *testing.T) {
 	}
 }
 
-// Controller events no longer write the status line: the rail entry and
-// the toast list carry the voice surface, and the status line keeps
-// whatever it said before.
+// Controller events no longer write the status line: the bar's mic and
+// caption carry the voice surface, and the status line keeps whatever it
+// said before.
 func TestStatusLineIgnoresVoice(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)

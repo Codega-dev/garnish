@@ -15,7 +15,8 @@ offers no model controls.
 
 ## Credentials
 
-- **API key** — the SSO credential, the only credential garnish holds.
+- **API key** — the SSO credential, the only credential garnish sends to
+  omni.
   While set, the page shows a signed-in line and a sign-out action that
   clears the key; the action hides when there is nothing to clear. It is
   never prefilled or echoed: the field shows the configured state in its
@@ -23,6 +24,11 @@ offers no model controls.
   key flips the shell back to the sign-in gate on the next frame poll.
   Operator rights come from the signed-in person holding `system_admin`:
   schema apply and plugin approval run as that person.
+- **Google Fonts API key** — optional, stored beside the API key in
+  `settings.json` as `googleFontsAPIKey`. The page has no control for it:
+  set it by editing that file. It is native-only (the browser build does
+  not persist it). When it is set, the desktop designer fetches the full
+  Google Fonts catalog at startup, on top of the bundled fonts.
 
 Every edit writes the whole settings file immediately, so the form and
 the on-disk file agree.

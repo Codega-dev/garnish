@@ -5,7 +5,6 @@ import (
 
 	"example.com/garnish/app/glimmervariantsrc"
 	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/inputs"
 )
 
 // The Variants editor writes edits to glimmer source only through the
@@ -44,11 +43,11 @@ func restoreBuiltin(t *testing.T, base, name string) {
 func TestVariants_DevModeMakesBuiltinEditable(t *testing.T) {
 	withDevFlag(t, true)
 	v := NewVariants() // built-in Button/Filled
-	if _, ok := valueCellOf(v, "Size").(*inputs.ComboBox); !ok {
-		t.Errorf("dev mode should make a built-in feature cell editable (ComboBox), got %T", valueCellOf(v, "Size"))
+	if row, _ := fieldRowOf(v, "Size"); row.ReadOnly || row.Field.Type != catalog.FieldEnum || len(row.Field.Options) == 0 {
+		t.Errorf("dev mode should make a built-in feature row editable (enum with options), got %+v", row)
 	}
-	if _, ok := valueCellOf(v, "Text").(*inputs.Label); !ok {
-		t.Errorf("dev mode must not make a data cell editable, got %T", valueCellOf(v, "Text"))
+	if row, _ := fieldRowOf(v, "Text"); !row.ReadOnly {
+		t.Errorf("dev mode must not make a data row editable, got %+v", row)
 	}
 }
 
