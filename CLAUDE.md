@@ -1,6 +1,6 @@
 # garnish
 
-garnish is the closed-source WYSIWYG designer that consumes glimmer and builds applications backed by omni.
+garnish is the WYSIWYG designer that consumes glimmer and builds applications backed by omni.
 
 Read `docs/kb/index.md` first. It is the only source of rules.
 

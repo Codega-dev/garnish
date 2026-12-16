@@ -2,9 +2,7 @@
 
 Garnish is a WYSIWYG designer for [Glimmer](../glimmer) UIs.
 
-> **Closed source.** This repository is not part of the Glimmer open-source
-> distribution. Source is shared with collaborators only; do not redistribute
-> without permission.
+> Licensed under the BSD 3-Clause License. See [LICENSE](LICENSE).
 
 ## Status
 

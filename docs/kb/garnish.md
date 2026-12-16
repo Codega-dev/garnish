@@ -11,7 +11,7 @@ four-repo closed world and says where each question is answered.
   root (invariants, doc.go, testing, no raw colors, Space multiples).
 - **garnish** (this repo) — WYSIWYG designer that consumes glimmer.
   Canvas + palette + inspector + exporter; `.glimmer.go` files are
-  designed files (Build + Wires + Data). Closed-source. Start at
+  designed files (Build + Wires + Data). BSD-3. Start at
   `README.md`, then `docs/kb/index.md` for designer surfaces.
 - **omni** (`../omni`) — the server: ticket store, GraphQL, auth,
   schema, and extension points. A **plugin** is a resident process
