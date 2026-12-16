@@ -20,6 +20,10 @@ import (
 // fresh print-dedicated tree from the viewer's current source, so the
 // screen stays interactive while the print pipeline measures the paper tree.
 
+// wikiPDFSaveEnv names the wiki PDF export's own scripted override: when
+// set, the PDF is written to that path instead of opening the save picker.
+const wikiPDFSaveEnv = "GARNISH_WIKI_PDF"
+
 // BuildPrint implements print.Builder: the paper composition drops the
 // sidebar nav and toolbar and keeps the viewer body alone.
 func (w *Wiki) BuildPrint() core.Widget {
@@ -94,8 +98,13 @@ func (w *Wiki) ensureWikiPDFToolbar() {
 	w.wikiStatusLabel(bar)
 }
 
-// saveWikiPDF writes the current page to a PDF via the file picker.
+// saveWikiPDF writes the current page to a PDF via the picker, or to the
+// scripted-override path when the env var is set.
 func (w *Wiki) saveWikiPDF() {
+	if path := strings.TrimSpace(os.Getenv(wikiPDFSaveEnv)); path != "" {
+		w.setWikiPDFStatus(w.writeWikiPDFResult(path))
+		return
+	}
 	openFilePickerWithFilters(w, "Save wiki page as PDF",
 		wikiPDFFilename(w.curSlug), "", pdfFileFilters(), func(path string) {
 			if path == "" {
