@@ -512,3 +512,172 @@ func TestFolderPanels_FallbackRetriesStaleLoad(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// writeTicketDetailsPanelFile authors one folder panel file that places
+// the default ticket detail view with NewTicketDetails("details") and
+// declares a Label after it.
+func writeTicketDetailsPanelFile(t *testing.T, dir, kind string) {
+	t.Helper()
+	src := `package views
+
+//go:build ignore
+
+import "github.com/ricochet2200/glimmer/inputs"
+
+func (d *Detailkind) Build() {
+	root := inputs.NewContainer("root")
+	details := NewTicketDetails("details")
+	root.AddChild(details)
+	after := inputs.NewLabel("after", "after-details")
+	root.AddChild(after)
+	d.AddChild(root)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, kind+".glimmer.go"), []byte(src), 0o644); err != nil {
+		t.Fatalf("write panel: %v", err)
+	}
+}
+
+// ticketDetailsPart finds the first cards.TicketDetails inside w.
+func ticketDetailsPart(w core.Widget) *cards.TicketDetails {
+	if w == nil {
+		return nil
+	}
+	if td, ok := w.(*cards.TicketDetails); ok {
+		return td
+	}
+	for _, ch := range w.Children() {
+		if td := ticketDetailsPart(ch); td != nil {
+			return td
+		}
+	}
+	return nil
+}
+
+// childIndexOf returns target's index among its parent's children in
+// root's tree, and the parent; -1 when target is not in the tree.
+func childIndexOf(root, target core.Widget) (core.Widget, int) {
+	var walk func(w core.Widget) (core.Widget, int)
+	walk = func(w core.Widget) (core.Widget, int) {
+		for i, ch := range w.Children() {
+			if ch == target {
+				return w, i
+			}
+			if p, idx := walk(ch); idx >= 0 {
+				return p, idx
+			}
+		}
+		return nil, -1
+	}
+	return walk(root)
+}
+
+// A kind's view file may place the default ticket detail view with
+// NewTicketDetails("details"): the part mounts in the file's layout, the
+// tickets host's SetRow drives it with the selected ticket, and the
+// Label declared after it renders below it.
+func TestSelectTicket_ViewFileHostsTicketDetails(t *testing.T) {
+	dir := viewFixtureDir(t, "mci")
+	writeTicketDetailsPanelFile(t, dir, "detailkind")
+	prevTheme := theme.Active()
+	theme.SetTheme(themes.Light())
+	t.Cleanup(func() { theme.SetTheme(prevTheme) })
+	prevSource := TicketViewSource
+	TicketViewSource = ticketViewsFromFiles
+	t.Cleanup(func() { TicketViewSource = prevSource })
+	prevInterval := viewReloadInterval
+	viewReloadInterval = 0
+	t.Cleanup(func() { viewReloadInterval = prevInterval })
+	prevAuto := ticketChatAutoConnect
+	ticketChatAutoConnect = false
+	t.Cleanup(func() { ticketChatAutoConnect = prevAuto })
+
+	page := NewTickets()
+	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
+	if tree == nil {
+		t.Fatal("no Tree1 on the page")
+	}
+	tree.SetSource(nil)
+	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
+		{Label: "d", Record: map[string]any{"id": "d-1", "kind": "detailkind", "title": "Detail Title 1"}},
+	}})
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		page.drain()
+		page.selectTicket("d-1")
+		page.drain()
+		if gv, _ := core.FindByID(page, "desc-detailkind").(*cards.GlimmerView); gv != nil {
+			if cur := page.currentView(); cur == tickets.View(gv) {
+				if td := ticketDetailsPart(gv); td != nil {
+					title, _ := core.FindByID(td, "td-title").(*inputs.Label)
+					after, _ := core.FindByID(gv, "desc-detailkind/after").(*inputs.Label)
+					if title != nil && title.Text == "Detail Title 1" && after != nil {
+						tdParent, tdIdx := childIndexOf(gv, td)
+						afterParent, afterIdx := childIndexOf(gv, after)
+						if tdParent != nil && tdParent == afterParent && tdIdx < afterIdx {
+							return
+						}
+						t.Fatalf("details part (child %d) does not precede the after label (child %d) in their host", tdIdx, afterIdx)
+					}
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("view file's TicketDetails part never showed the selected ticket")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A kind with both a compiled view and a served view file shows the
+// file's view: the file always overrides the compiled panel.
+func TestSelectTicket_ViewFileOverridesCompiledView(t *testing.T) {
+	tickets.Register(tickets.Spec{
+		Kind: "overridekind",
+		View: "",
+		New:  func() tickets.View { return cards.NewTicketDetails() },
+	})
+	dir := viewFixtureDir(t, "mci")
+	writePanelFile(t, dir, "overridekind", "file-face")
+	prevTheme := theme.Active()
+	theme.SetTheme(themes.Light())
+	t.Cleanup(func() { theme.SetTheme(prevTheme) })
+	prevSource := TicketViewSource
+	TicketViewSource = ticketViewsFromFiles
+	t.Cleanup(func() { TicketViewSource = prevSource })
+	prevInterval := viewReloadInterval
+	viewReloadInterval = 0
+	t.Cleanup(func() { viewReloadInterval = prevInterval })
+	prevAuto := ticketChatAutoConnect
+	ticketChatAutoConnect = false
+	t.Cleanup(func() { ticketChatAutoConnect = prevAuto })
+
+	page := NewTickets()
+	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
+	if tree == nil {
+		t.Fatal("no Tree1 on the page")
+	}
+	tree.SetSource(nil)
+	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
+		{Label: "o", Record: map[string]any{"id": "o-1", "kind": "overridekind", "title": "O1"}},
+	}})
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		page.drain()
+		page.selectTicket("o-1")
+		page.drain()
+		if gv, _ := core.FindByID(page, "desc-overridekind").(*cards.GlimmerView); gv != nil {
+			if cur := page.currentView(); cur == tickets.View(gv) {
+				if core.FindByID(gv, "desc-overridekind/file-face") != nil {
+					return
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("selection never showed the view file's face over the compiled view")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

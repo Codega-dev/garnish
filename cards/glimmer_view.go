@@ -78,6 +78,14 @@ type GlimmerView struct {
 	// closure refreshes its own scope's hosts the same way.
 	evidence []boundEvidence
 
+	// details holds every TicketDetails part the mounted doc declares
+	// (a view file places the default ticket view with
+	// NewTicketDetails("details")). The host's own SetRow/SetRecordID
+	// calls drive them exactly as they drive the compiled default
+	// panel, so a file that places the part shows the selected ticket
+	// where it declared it. Reset on teardown beside details' siblings.
+	details []*TicketDetails
+
 	// variants holds per-state view docs when the view mounts a served
 	// kind spec (see SetViewSpec): normalized state name to doc. Nil in
 	// single-doc mode, where every row renders the same doc. defDoc is
@@ -167,11 +175,13 @@ func (v *GlimmerView) mount(doc *views.Doc, reg *catalog.Registry, scope *views.
 		v.note("No view.")
 		return
 	}
+	ensureTicketDetailsConstructible(reg, doc.Root)
 	root := Materialize(reg, &models.Document{Root: doc.Root})
 	if root == nil {
 		v.note("This view names no known widget.")
 		return
 	}
+	v.details = findTicketDetails(root)
 	v.AddChild(root)
 	cfg := appsettings.Load()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -213,6 +223,9 @@ func (v *GlimmerView) pushRow(row map[string]any) {
 	for _, s := range v.scopes {
 		databinding.SetRecordRow(s, row)
 	}
+	for _, td := range v.details {
+		td.SetRow(row)
+	}
 }
 
 // SetRecordID points every fetching record scope at id, or clears every
@@ -222,6 +235,9 @@ func (v *GlimmerView) SetRecordID(id string) {
 	v.lastID = id
 	if id == "" {
 		v.lastRow = nil
+	}
+	for _, td := range v.details {
+		td.SetRecordID(id)
 	}
 	for _, s := range v.scopes {
 		if id == "" {
@@ -298,6 +314,7 @@ func (v *GlimmerView) teardown() {
 	v.seriesFlat = nil
 	v.live = nil
 	v.evidence = nil
+	v.details = nil
 	for _, ch := range v.Children() {
 		if ch == v.notice {
 			continue
@@ -308,6 +325,63 @@ func (v *GlimmerView) teardown() {
 
 func (v *GlimmerView) note(msg string) {
 	v.AddChild(inputs.NewLabel(v.ID()+"-note", msg))
+}
+
+// ensureTicketDetailsConstructible makes a TicketDetails node in doc
+// materialize the real cards.TicketDetails: the parse registry's staged
+// entry (Qualifier "views") names a spelling, not a constructor, so a
+// registry carrying only that entry (or none) would drop the node. When
+// the doc declares the part and the registry cannot construct it under
+// the cards key, register the constructible entry — Materialize then
+// builds the part in place, between the siblings the file declared
+// around it.
+func ensureTicketDetailsConstructible(reg *catalog.Registry, root models.NodeJSON) {
+	if reg == nil || !docDeclaresTicketDetails(root) {
+		return
+	}
+	if entry := reg.Get(views.TicketDetailsType); entry != nil && entry.ConstructKey() == "*cards.TicketDetails" {
+		return
+	}
+	reg.Register(&catalog.Entry{
+		Type:            views.TicketDetailsType,
+		Constructor:     "NewTicketDetails",
+		Qualifier:       "cards",
+		AcceptsChildren: false,
+	})
+}
+
+func docDeclaresTicketDetails(n models.NodeJSON) bool {
+	if n.Type == views.TicketDetailsType {
+		return true
+	}
+	for i := range n.Children {
+		if docDeclaresTicketDetails(n.Children[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// findTicketDetails collects the TicketDetails parts a mounted tree
+// built, in tree order, so the view can drive each from its own
+// SetRow/SetRecordID.
+func findTicketDetails(w core.Widget) []*TicketDetails {
+	var out []*TicketDetails
+	var walk func(x core.Widget)
+	walk = func(x core.Widget) {
+		if x == nil {
+			return
+		}
+		if td, ok := x.(*TicketDetails); ok {
+			out = append(out, td)
+			return
+		}
+		for _, ch := range x.Children() {
+			walk(ch)
+		}
+	}
+	walk(w)
+	return out
 }
 
 // bindDataset drives the doc's target Tree from a table query, mirroring
