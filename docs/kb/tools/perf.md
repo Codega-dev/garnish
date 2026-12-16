@@ -129,11 +129,14 @@ It builds the program, starts it from the repository root with an unfocused
 1920 x 1009 window for about twenty seconds, and fails when GPU textures or
 Go held exceed their budgets. It needs a display — like
 `GLIMMER_GPU_PARITY=1` does for glimmer — so it skips unless
-`GARNISH_MEMORY_GATE=1` is set, and plan runs never execute it. With
-`GARNISH_MEMORY_GATE` set, `main` builds the shell directly (no sign-in
-page, so no token is needed), does not maximize, opens the window unfocused
-(`ebiten.RunGameWithOptions` with `InitUnfocused`), and turns perf logging
-on; with it unset, start-up is unchanged.
+`GARNISH_MEMORY_GATE=1` is set, and plan runs never execute it. The test
+starts the program with `--memory-gate`, and with that argument `main`
+builds the shell directly (no sign-in page, so no token is needed), does not
+maximize, opens the window unfocused (`ebiten.RunGameWithOptions` with
+`InitUnfocused`), and turns perf logging on; without the argument,
+start-up is unchanged. The program itself does not read the
+`GARNISH_MEMORY_GATE` environment variable; that variable only opts the
+test in.
 
 ## The budgets
 
