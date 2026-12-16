@@ -400,9 +400,12 @@ The gap table above rows every schema field the catalog does not list. This sect
 each row, how many `*.glimmer.go` files in garnish save-use that field: assign it (`recv.Field =`,
 `recv.Field +=` and the like) or call its setter (`recv.SetField(...)`) on a variable bound to that
 widget's glimmer type. Binding is by constructor call (`inputs.NewTree(…)`), type assertion
-(`.(*inputs.Tree)`), single-line `var` or composite literal, so a write through a receiver bound to
+(`.(*inputs.Tree)`), `var` declaration (single-line or block), composite literal or function
+parameter, and a type is credited only where the receiver can really have it (a `FindByID` lookup
+of an id the file constructs as a `Table` is not a `Tree`), so a write through a receiver bound to
 a different type does not count: `ComboBox.Selected` is not `Checkbox.Selected`, and
-`modelled_shapes.glimmer.go:22`'s `table.SetColumns` (a `Table`) is not `Tree.Columns`. Produced by
+`app/sourcetrip/testdata/modelled_shapes.glimmer.go:22`'s `table.SetColumns` (a `Table`) is not
+`Tree.Columns`. Produced by
 `TestGapFieldSavedUses` in the same file:
 
     go test ./app/widgetschema -run TestGapFieldSavedUses -v
@@ -445,7 +448,7 @@ schema. `TestGapFieldSavedUses` logs each type's schema fields with their Go typ
 | `*uml.EditableLabel` | Variant `theme.TextInputVariant`, Size `theme.TextInputSize`, Text string | 0 |
 
 A zero does not mean the type is unused: several are built by hand-written garnish code outside the
-saved page files — `inputs.NewPopover` (e.g. `cards/inspector.go:917`, `widgets/canvas_hooks.go:1470`),
+saved page files — `inputs.NewPopover` (e.g. `cards/inspector.go:813,1358`, `widgets/canvas_hooks.go:1470`),
 `inputs.NewColorPickerDialog` (`cards/colorpair.go:241`), `inputs.NewStage` (`pages/bugs_shot.go:671`),
 `uml.NewEditableLabel` and `inputs.NewDragHandle` (`cards/domain_nodes.go:341,353`) — which the
 census, counting only `*.glimmer.go` files, does not see.
