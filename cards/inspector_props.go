@@ -6,13 +6,14 @@
 package cards
 
 import (
+	"reflect"
+
 	"example.com/garnish/app/enumcodec"
 	"example.com/garnish/app/widgetschema"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
-	"reflect"
 )
 
 // rowSpec is the FieldSpec a field's grid row edits through: the catalog's
