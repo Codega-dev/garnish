@@ -9,8 +9,6 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/graphs"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // Materialize converts a parsed Document into a live widget tree using reg,
@@ -66,12 +64,10 @@ func MaterializeNode(reg *catalog.Registry, node *models.NodeJSON, recvID string
 func materializeNode(reg *catalog.Registry, node *models.NodeJSON, recvID string, isRoot bool) core.Widget {
 	// A LiveWidget node is a staging host, not a catalog widget: the
 	// renderer fills it per row from the component the row names (see
-	// GlimmerView's live pass). Materializing the empty host keeps the
-	// layout slot even where no row ever arrives.
+	// GlimmerView's live pass). The empty host built by stagedHost keeps
+	// the layout slot even where no row ever arrives.
 	if node.Type == views.LiveWidgetType {
-		host := inputs.NewContainer(node.ID)
-		host.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(1)))
-		return host
+		return stagedHost(node.ID)
 	}
 	// A registered staged node is a staging host too: pages registers its
 	// finding stager from init, filled per row like the live pass above.

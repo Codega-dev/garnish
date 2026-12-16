@@ -17,6 +17,11 @@ import (
 // ungrouped third, with the chip row built.
 func filterFixture(t *testing.T, doc *models.Document) *Uml {
 	t.Helper()
+	// The fixture shows both fragment groups explicitly: the
+	// never-set first-open default no longer shows everything.
+	if doc.ShownGroups == nil {
+		doc.ShownGroups = []string{"frag:g1", "frag:g2"}
+	}
 	u := newUmlForImportTest(doc)
 	u.pendingUI = make(chan func(), 16) // as NewUml builds it; post() blocks on nil
 	u.Build()
@@ -61,7 +66,7 @@ func TestGroupFilter_ToggleHidesNodes(t *testing.T) {
 	}
 }
 
-// TestGroupFilter_PersistsToDoc: toggles write the sorted hidden set to the
+// TestGroupFilter_PersistsToDoc: toggles write the sorted shown set to the
 // document synchronously while the save itself waits for a quiet spell, so
 // revisits re-apply the filter at seed and rapid clicks write the file once.
 func TestGroupFilter_PersistsToDoc(t *testing.T) {
@@ -76,16 +81,16 @@ func TestGroupFilter_PersistsToDoc(t *testing.T) {
 
 	u.setGroupHidden("frag:g2", true)
 	u.setGroupHidden("frag:g1", true)
-	if len(doc.HiddenGroups) != 2 || doc.HiddenGroups[0] != "frag:g1" || doc.HiddenGroups[1] != "frag:g2" {
-		t.Errorf("doc.HiddenGroups = %v, want sorted [frag:g1 frag:g2]", doc.HiddenGroups)
+	if doc.ShownGroups == nil || len(doc.ShownGroups) != 0 {
+		t.Errorf("doc.ShownGroups = %v, want non-nil empty (set, nothing shown)", doc.ShownGroups)
 	}
 	if saves != 0 {
 		t.Errorf("toggles saved synchronously %d times; the write must wait", saves)
 	}
 
 	u.setGroupHidden("frag:g1", false)
-	if len(doc.HiddenGroups) != 1 || doc.HiddenGroups[0] != "frag:g2" {
-		t.Errorf("after unhide doc.HiddenGroups = %v, want [frag:g2]", doc.HiddenGroups)
+	if len(doc.ShownGroups) != 1 || doc.ShownGroups[0] != "frag:g1" {
+		t.Errorf("after unhide doc.ShownGroups = %v, want [frag:g1]", doc.ShownGroups)
 	}
 
 	time.Sleep(150 * time.Millisecond)
@@ -95,9 +100,9 @@ func TestGroupFilter_PersistsToDoc(t *testing.T) {
 	}
 }
 
-// TestRevealGroups_ShowsGhostNode: a ghost-pill click unhides every group
-// holding that node.
-func TestRevealGroups_ShowsGhostNode(t *testing.T) {
+// TestShowTable_ShowsGhostNode: a ghost-pill click shows exactly that
+// table, leaving its groups untouched.
+func TestShowTable_ShowsGhostNode(t *testing.T) {
 	doc := models.New()
 	u := filterFixture(t, doc)
 
@@ -105,24 +110,27 @@ func TestRevealGroups_ShowsGhostNode(t *testing.T) {
 	if !nodeHidden(t, u, "A") {
 		t.Fatal("setup: A should be hidden")
 	}
-	u.revealGroups("A")
+	u.showTable("A")
 	if nodeHidden(t, u, "A") {
 		t.Error("ghost reveal left A hidden")
 	}
-	if len(u.hiddenGroups) != 0 {
-		t.Errorf("hiddenGroups = %v, want empty after reveal", u.hiddenGroups)
+	if !u.shownTables["A"] {
+		t.Errorf("shownTables = %v, want A individually shown", u.shownTables)
+	}
+	if u.shownGroups["frag:g1"] {
+		t.Error("ghost reveal showed frag:g1; only the one table may appear")
 	}
 }
 
-// TestPollImport_AppliesPersistedFilterAtSeed: a revisit with hidden groups
-// in the document hides those cards before first paint — no toggle needed.
+// TestPollImport_AppliesPersistedFilterAtSeed: a revisit with shown groups
+// in the document hides the rest before first paint — no toggle needed.
 func TestPollImport_AppliesPersistedFilterAtSeed(t *testing.T) {
 	doc := models.New()
-	doc.HiddenGroups = []string{"frag:g2"}
+	doc.ShownGroups = []string{"frag:g1"}
 	u := newUmlForImportTest(doc)
 	u.Build()
 	u.buildGroupRow()
-	u.hiddenGroups = hiddenSet(doc.HiddenGroups)
+	u.shownGroups = idSet(doc.ShownGroups)
 
 	base := "# --- g1.dsl ---\ntable A {\n}\n\n# --- g2.dsl ---\ntable B {\n}\n"
 	importFixture(u, doc, base, nil, []models.Table{
@@ -147,7 +155,7 @@ func TestGhostClick_RevealsThroughGraphHandler(t *testing.T) {
 	u := newUmlForImportTest(doc)
 	u.Build()
 	u.buildGroupRow()
-	u.binder.diagram.Graph().SubscribeNodeActivated(func(id string) { u.revealGroups(id) })
+	u.binder.diagram.Graph().SubscribeNodeActivated(func(id string) { u.showTable(id) })
 
 	base := "# --- g1.dsl ---\ntable A {\n}\n\n# --- g2.dsl ---\ntable B {\n}\n"
 	importFixture(u, doc, base, nil, []models.Table{
@@ -211,7 +219,7 @@ func TestGhostClick_ThroughDispatchHitTest(t *testing.T) {
 		t.Fatal("setup: displayed uml-canvas missing")
 	}
 	u.binder = NewUMLBinder(d, doc, nil, nil)
-	u.binder.diagram.Graph().SubscribeNodeActivated(func(id string) { u.revealGroups(id) })
+	u.binder.diagram.Graph().SubscribeNodeActivated(func(id string) { u.showTable(id) })
 
 	base := "# --- g1.dsl ---\ntable A {\n}\n\n# --- g2.dsl ---\ntable B {\n}\n"
 	importFixture(u, doc, base, nil, []models.Table{
@@ -366,8 +374,8 @@ func TestArrangeVisible_AllFilteredOut(t *testing.T) {
 	u.setGroupHidden("frag:g2", true)
 
 	u.arrangeVisible()
-	if got := umlStatus(u); got != "All groups filtered out — nothing to arrange." {
-		t.Errorf("status = %q, want the empty-view notice", got)
+	if got := umlStatus(u); got != emptyStateText {
+		t.Errorf("status = %q, want the empty-view pointer", got)
 	}
 }
 
@@ -422,8 +430,8 @@ func TestFilterToggle_DebouncesSave(t *testing.T) {
 	if saves != 0 {
 		t.Fatalf("toggles saved synchronously %d times; the write must wait", saves)
 	}
-	if len(doc.HiddenGroups) != 2 {
-		t.Fatalf("doc.HiddenGroups = %v, want both toggles persisted in memory", doc.HiddenGroups)
+	if doc.ShownGroups == nil || len(doc.ShownGroups) != 0 {
+		t.Fatalf("doc.ShownGroups = %v, want both toggles persisted in memory as set-but-empty", doc.ShownGroups)
 	}
 	time.Sleep(150 * time.Millisecond)
 	u.Update()

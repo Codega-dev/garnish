@@ -21,12 +21,11 @@ import (
 // Tickets is the root widget defined by tickets.glimmer.go. Build() (in that
 // file) lays out the initial child tree; add any extra setup below.
 //
-// The detail column hosts one bottom view per ticket kind, swapped by
-// registry lookup: GlimmerView descriptor views for kinds with a card/
-// page file, the lazily built TicketDetails view for everything else. Views
-// cache per kind and toggle visibility (never removed), so record
-// bindings and FindByID paths keep resolving while only the matching
-// view shows.
+// The detail column hosts one bottom view per ticket kind, swapped
+// through Container.SetContent: GlimmerView descriptor views for kinds
+// with a card/page file, the lazily built TicketDetails view for
+// everything else. A single current view is held; switching kinds
+// builds the next kind's view afresh, and repeat selections reuse it.
 type Tickets struct {
 	*core.BaseWidget
 
@@ -227,11 +226,15 @@ func (page *Tickets) relabelKindCells() {
 // presets the ticket id, so routing tests stay offline).
 var ticketChatAutoConnect = true
 
-// mountTicketChat pins one Discussion under the detail column. It sits
-// outside the kind-view swap, so bugs and every other ticket kind share
-// it; selection repoints it per ticket via SetRecordID.
+// mountTicketChat wires the Discussion the column's Build declared under
+// the detail column. It sits outside the kind-view swap, so bugs and every
+// other ticket kind share it; selection repoints it per ticket via
+// SetRecordID.
 func (page *ticketDetail) mountTicketChat() {
-	thread := cards.NewTicketDiscussion("ticket-discussion")
+	thread, _ := core.FindByID(page.host, "ticket-discussion").(*cards.TicketDiscussion)
+	if thread == nil {
+		return
+	}
 	thread.PickFile = func(onPick func(path string)) {
 		openFilePicker(page.host, "Attach file", "", "", onPick)
 	}
@@ -239,9 +242,6 @@ func (page *ticketDetail) mountTicketChat() {
 		if page.fileOpener != nil {
 			page.fileOpener(fileID, name)
 		}
-	}
-	if host := page.threadHost(); host != nil {
-		host.AddChild(thread)
 	}
 	page.ticketChat = thread
 }
@@ -431,30 +431,31 @@ func (page *ticketDetail) detailHost() *inputs.Container {
 	return host
 }
 
-// showViewFor resolves kind through the registry, ensures its view is in
-// the detail column, shows it, and hides the rest. Views cache per spec
-// kind so repeat selections reuse the instance (keeping focus/scroll) and
-// record bindings stay attached.
+// kindViewHost is the Container that holds the selected kind's view.
+func (page *ticketDetail) kindViewHost() *inputs.Container {
+	host, _ := core.FindByID(page.host, "ticket-kind-view").(*inputs.Container)
+	return host
+}
+
+// showViewFor resolves kind through the registry, ensures its view is the
+// column's current view, and returns it. Repeat selections reuse the held
+// view; switching kinds builds the next kind's view afresh.
 func (page *ticketDetail) showViewFor(kind string) tickets.View {
 	spec, ok := tickets.Lookup(kind)
 	key := spec.Kind
-	if page.views == nil {
-		page.views = map[string]tickets.View{}
-	}
 	if !ok {
 		// No view knows this kind: the base fallback renders, and a
 		// re-read is due when the last attempt is old — a view file
 		// saved after page mount otherwise never delivers.
 		page.maybeReload()
 	}
+	if key == page.viewKind && page.view != nil && (spec.Doc == nil || page.viewDoc == spec.Doc) {
+		return page.view
+	}
 	if spec.Doc != nil {
 		return page.descriptorView(key, spec)
 	}
-	if p, ok := page.views[key]; ok && p != nil {
-		page.setViewVisible(p)
-		page.viewKind = key
-		return p
-	}
+	page.viewDoc = nil
 	var p tickets.View
 	switch key {
 	case "*":
@@ -462,16 +463,10 @@ func (page *ticketDetail) showViewFor(kind string) tickets.View {
 			p = td
 		} else {
 			p = cards.NewTicketDetails()
-			if host := page.detailHost(); host != nil {
-				host.AddChild(p.(core.Widget))
-			}
 		}
 	default:
 		if spec.New != nil {
 			p = spec.New()
-			if host := page.detailHost(); host != nil {
-				host.AddChild(p.(core.Widget))
-			}
 		} else {
 			return page.showViewFor("*")
 		}
@@ -479,58 +474,30 @@ func (page *ticketDetail) showViewFor(kind string) tickets.View {
 	if p == nil {
 		return page.showViewFor("*")
 	}
-	page.views[key] = p
-	page.setViewVisible(p)
-	page.viewKind = key
-	return p
+	return page.setView(key, p)
 }
 
-// descriptorView mounts (or reuses) the GlimmerView for a plugin-served
-// view doc: the same view the plugins page renders, driven here by the
-// tickets host controller. Ids mount prefixed per kind so the doc never
-// collides with compiled siblings. A changed doc remounts; anything the
-// doc names that the client can't build degrades inside the view.
+// descriptorView mounts the GlimmerView for a plugin-served view doc: the
+// same view the plugins page renders, driven here by the tickets host
+// controller. Ids mount prefixed per kind so the doc never collides with
+// compiled siblings. A changed doc remounts; anything the doc names that
+// the client can't build degrades inside the view.
 func (page *ticketDetail) descriptorView(key string, spec tickets.Spec) tickets.View {
-	if page.descDocs == nil {
-		page.descDocs = map[string]*views.Doc{}
-	}
-	if p, ok := page.views[key]; ok && p != nil && page.descDocs[key] == spec.Doc {
-		page.setViewVisible(p)
-		page.viewKind = key
-		return p
-	}
 	if page.ticketReg == nil {
 		page.ticketReg = catalog.New()
 		projectwidgets.RegisterAll(page.ticketReg)
 	}
-	if page.ticketScopes == nil {
-		page.ticketScopes = map[string]*views.Scope{}
-	}
-	if old, ok := page.ticketScopes[key]; ok && old != nil {
-		old.Close()
+	if page.viewScope != nil {
+		page.viewScope.Close()
+		page.viewScope = nil
 	}
 	gv := cards.NewGlimmerView("desc-" + key)
 	scope := views.NewScope(viewCommands(page.owner), gv)
 	page.configureTicketScope(scope)
-	page.ticketScopes[key] = scope
+	page.viewScope = scope
 	gv.SetViewSpec(prefixSpecDocs(spec, "desc-"+key+"/"), page.ticketReg, scope)
-	if host := page.detailHost(); host != nil {
-		host.AddChild(gv)
-	}
-	// A remount orphans the previous view's bindings; drop the old child
-	// so dead scopes don't linger beside the new one.
-	if old, ok := page.views[key]; ok && old != nil && old != tickets.View(gv) {
-		if host := page.detailHost(); host != nil {
-			if w, ok := old.(core.Widget); ok && w != nil {
-				host.RemoveChild(w)
-			}
-		}
-	}
-	page.views[key] = gv
-	page.descDocs[key] = spec.Doc
-	page.setViewVisible(gv)
-	page.viewKind = key
-	return gv
+	page.viewDoc = spec.Doc
+	return page.setView(key, gv)
 }
 
 // prefixSpecDocs prefixes a served spec's doc ids per kind so the doc
@@ -549,38 +516,35 @@ func prefixSpecDocs(spec tickets.Spec, prefix string) tickets.Spec {
 	return spec
 }
 
-// currentView is the visible detail view, or nil before any selection
-// has cached one.
+// currentView is the held detail view, or nil before any selection has
+// cached one.
 func (page *ticketDetail) currentView() tickets.View {
-	if page.views != nil {
-		if p, ok := page.views[page.viewKind]; ok && p != nil {
-			return p
-		}
-	}
-	return nil
+	return page.view
 }
 
-// setViewVisible shows p and hides every other cached view.
-func (page *ticketDetail) setViewVisible(p tickets.View) {
-	for _, q := range page.views {
-		if q == nil {
-			continue
+// setView installs p as the current view through SetContent when it is a
+// new view, clearing the outgoing view first.
+func (page *ticketDetail) setView(key string, p tickets.View) tickets.View {
+	if p != nil && p != page.view {
+		if page.view != nil {
+			page.view.SetRecordID("")
+			page.view.SetRow(nil)
 		}
-		if w, ok := q.(core.Widget); ok && w != nil {
-			w.Base().SetVisible(q == p)
+		if host := page.kindViewHost(); host != nil {
+			host.SetContent(p.(core.Widget))
 		}
 	}
+	page.view = p
+	page.viewKind = key
+	return p
 }
 
-// clearExcept clears every cached view but keep, so a hidden view holds
-// no stale ticket. Safe on nil keep (clears all).
+// clearExcept clears the held view but keep, so a hidden view holds no
+// stale ticket. Safe on nil keep (clears all).
 func (page *ticketDetail) clearExcept(keep tickets.View) {
-	for _, q := range page.views {
-		if q == nil || q == keep {
-			continue
-		}
-		q.SetRecordID("")
-		q.SetRow(nil)
+	if page.view != nil && page.view != keep {
+		page.view.SetRecordID("")
+		page.view.SetRow(nil)
 	}
 }
 

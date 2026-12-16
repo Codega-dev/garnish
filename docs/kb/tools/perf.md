@@ -1,6 +1,6 @@
 # perf
 
-`--perf` (or `GARNISH_PERF=1`) turns on the frame raster + memory diagnostic
+`--perf` turns on the frame raster + memory diagnostic
 in `cmd/garnish`: every `perfWindow` ticks (~10 s at 60 TPS) the log gets the
 usual raster sample plus one memory line. Off costs nothing — the flag guards
 both the tracing and the `runtime.ReadMemStats` call, which stops the world

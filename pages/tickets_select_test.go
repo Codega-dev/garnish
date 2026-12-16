@@ -165,17 +165,19 @@ func TestTicketChat_LivesInItsOwnPane(t *testing.T) {
 		}
 		t.Errorf("ticket-thread holds %q besides the title and the chat", k.ID())
 	}
-	// Both kinds route to the one default view (the "*" spec), so the
-	// detail body holds a single mounted view shared across kinds.
-	if len(page.views) < 1 {
-		t.Fatalf("selecting two kinds mounted %d views, want the default view", len(page.views))
+	kv, _ := core.FindByID(page, "ticket-kind-view").(*inputs.Container)
+	if kv == nil {
+		t.Fatal("no ticket-kind-view on the page")
 	}
-	body := page.detailHost()
-	for kind, v := range page.views {
-		w, _ := v.(core.Widget)
-		if w == nil || parentID(w) != "ticket-detail-body" {
-			t.Errorf("view %q is not a child of ticket-detail-body (body children: %v)", kind, childIDs(body))
-		}
+	if len(kv.Children()) != 1 {
+		t.Fatalf("ticket-kind-view has %d children, want 1", len(kv.Children()))
+	}
+	w, _ := page.view.(core.Widget)
+	if w == nil || parentID(w) != "ticket-kind-view" {
+		t.Errorf("page.view is not a child of ticket-kind-view")
+	}
+	if kv.Children()[0] != w {
+		t.Errorf("ticket-kind-view's only child is not page.view")
 	}
 }
 

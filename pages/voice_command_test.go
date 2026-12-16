@@ -270,7 +270,7 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	// Let any boot-time load land, then pin the server's traffic: the
 	// command's seams are all fake, so nothing may reach omni.
 	before := settlePluginCalls(s, omni)
-	queryBefore := omni.hits("/query")
+	mutationsBefore := omni.mutations()
 
 	pressVoiceHotkey(t, s, hk, 350*time.Millisecond)
 	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Sent to the chat." })
@@ -287,8 +287,8 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	if after := settlePluginCalls(s, omni); after != before {
 		t.Errorf("%d new mci handler calls during the command, want 0", after-before)
 	}
-	if got := omni.hits("/query"); got != queryBefore {
-		t.Errorf("%d new /query hits during the command, want 0 (no ticket was filed)", got-queryBefore)
+	if got := omni.mutations(); got != mutationsBefore {
+		t.Errorf("%d GraphQL mutations during the command, want 0 (no ticket was filed)", got-mutationsBefore)
 	}
 }
 

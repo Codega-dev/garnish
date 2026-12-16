@@ -241,11 +241,12 @@ const edgeDropHaloPx = 12
 // visuals are byte-identical with or without the wrapper.
 type dropHalo struct {
 	*core.BaseWidget
-	halo   int
-	group  *inputs.ButtonGroup
-	from   string // owning state ID: the outcome scope this halo accepts
-	mimes  []string
-	onDrop func(*core.DropEvent) bool
+	halo    int
+	content *inputs.Container
+	group   *inputs.ButtonGroup
+	from    string // owning state ID: the outcome scope this halo accepts
+	mimes   []string
+	onDrop  func(*core.DropEvent) bool
 	// hovered is set while a compatible drag is over this halo;
 	// armed while a compatible drag is active anywhere. Both repaint
 	// on change only, so steady-state frames cost two compares.
@@ -262,14 +263,18 @@ func newDropHalo(id string, grp *inputs.ButtonGroup, halo int, mimes []string, o
 		onDrop:     onDrop,
 	}
 
-	// SetSelf so AddChild parents the group to the halo wrapper itself
-	// (not its inner BaseWidget): drop delivery walks button → group →
-	// halo via Parent(), and without this the walk stops at the inner
-	// BaseWidget — which implements no DropTarget — so badge hits never
-	// resolve (releases over group padding, which hit the halo directly,
-	// still worked, hiding the break).
+	// SetSelf so AddChild parents the content Container to the halo
+	// wrapper itself (not its inner BaseWidget): drop delivery walks
+	// button → group → content → halo via Parent(), and without this the
+	// walk stops at the inner BaseWidget — which implements no
+	// DropTarget — so badge hits never resolve (releases over group
+	// padding, which hit the halo directly, still worked, hiding the
+	// break). findAcceptingTarget skips the Container, which is no
+	// DropTarget, so the walk still lands on the halo.
 	d.SetSelf(d)
-	d.AddChild(grp)
+	d.Build()
+	d.content = core.FindByID(d, id+".content").(*inputs.Container)
+	d.content.SetContent(grp)
 	return d
 }
 
@@ -289,7 +294,7 @@ func (d *dropHalo) Layout(r render.Rect) {
 	if y < r.Y {
 		y = r.Y
 	}
-	d.group.Layout(render.Rect{X: x, Y: y, W: sz.W, H: sz.H})
+	d.content.Layout(render.Rect{X: x, Y: y, W: sz.W, H: sz.H})
 }
 
 // Draw paints the wrapped group, plus the drop-guidance ring while a

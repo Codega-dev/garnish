@@ -43,6 +43,24 @@ func TestColumnFuncFormIsDeclared(t *testing.T) {
 	}
 }
 
+// colfunc-args is empty until a function is picked, so at construction it
+// must be bound to an empty source (the live sweep's rule for a blank
+// container) — with no fake sample rows. openColumnFunc's rebuildArgs
+// rebinds it with the picked function's argument rows.
+func TestColumnFuncFormArgsBoundFromConstruction(t *testing.T) {
+	f := NewColumnFuncForm()
+	args, _ := core.FindByID(f, "colfunc-args").(*inputs.Container)
+	if args == nil {
+		t.Fatal("colfunc-args missing")
+	}
+	if args.Source() == nil {
+		t.Fatal("colfunc-args is not bound from construction")
+	}
+	if kids := args.Children(); len(kids) != 0 {
+		t.Fatalf("colfunc-args children = %d, want none (no fake sample rows)", len(kids))
+	}
+}
+
 func TestAddComputedColumnButtonIsDeclared(t *testing.T) {
 	ct := NewConfigureBinding()
 	// before any target set: AddComputedCol sibling right after AddActionCol
