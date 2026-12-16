@@ -365,12 +365,25 @@ func TestMainPage_CtrlS_SavesWithCanvasEditorFocused(t *testing.T) {
 	}
 }
 
+// stubFilePicker overrides the designer's file picker seam so the Open,
+// Save As and Export Go flows pick paths[title] synchronously instead of
+// opening a modal. A title with no entry cancels (picks "").
+func stubFilePicker(d *Designer, paths map[string]string) {
+	d.pickFile = func(title, _, _ string, onPick func(path string)) {
+		onPick(paths[title])
+	}
+}
+
 // TestMainPage_DragDropExportFlow runs the M9 acceptance scenario without
 // a game loop: synthesize a drop on the canvas, mutate the resulting
 // node's props, save, export Go, and validate the output parses.
 func TestMainPage_DragDropExportFlow(t *testing.T) {
 	dir := t.TempDir()
 	s := newTestShell(t)
+	stubFilePicker(designerOf(t, s), map[string]string{
+		"Save As":   filepath.Join(dir, "doc.garnish"),
+		"Export Go": filepath.Join(dir, "exported.go"),
+	})
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
@@ -488,6 +501,7 @@ func (page *Page) Build() {
 	}
 	s := newTestShell(t)
 	d := designerOf(t, s)
+	stubFilePicker(d, map[string]string{"Open": path, "Save As": path})
 	d.ActiveCanvas().Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
 	mustRunActionWith(t, s, "file.open", map[string]any{"path": path})
 	if !d.ActiveCanvas().OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Label"}) {

@@ -92,8 +92,7 @@ func TestHoldKeyDrivesController(t *testing.T) {
 	// only on change, and a boot probe can record the value before the
 	// seams exist — then no delivery ever reaches the shell.
 	fake.present.Store(true)
-	applyPresence(s)
-	if s.voiceCtrl == nil {
+	if !awaitPresence(s, func() bool { return s.voiceCtrl != nil }) {
 		t.Fatal("no controller built although mci is present and capture is supported")
 	}
 	press, release := holdKeyStages(t, s)
@@ -163,12 +162,12 @@ func TestHoldKeyWithoutSystemHotkey(t *testing.T) {
 	// Presence is gained once the seams are in place — see
 	// TestHoldKeyDrivesController for why the flip cannot happen at boot.
 	fake.present.Store(true)
-	applyPresence(s)
+	built := awaitPresence(s, func() bool { return s.voiceCtrl != nil })
 
 	if s.hotkey != nil {
 		t.Fatal("a system hotkey registered although the platform has none")
 	}
-	if s.voiceCtrl == nil {
+	if !built || s.voiceCtrl == nil {
 		t.Fatal("no controller built although mci is present and capture is supported")
 	}
 

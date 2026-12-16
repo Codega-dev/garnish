@@ -106,18 +106,44 @@ func applyPresence(s *MainPage) {
 	s.Update()
 }
 
+// awaitPresence flips presence the way applyPresence does, then pumps the
+// shell until delivered reports that the watcher's value has reached the
+// shell's subscribers, or 10 seconds pass. The shell's own watcher loop can
+// probe the new value first; PollNow then sees no change and posts nothing,
+// and that loop's post may land on the UI queue only after the first
+// Update, so one Update is not enough. It reports whether delivered held.
+func awaitPresence(s *MainPage, delivered func() bool) bool {
+	applyPresence(s)
+	deadline := time.Now().Add(10 * time.Second)
+	for !delivered() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(2 * time.Millisecond)
+		s.Update()
+	}
+	return true
+}
+
 // settlePluginCalls pumps the shell until the fake server's /plugin/*
 // hit count stops moving — in-flight loads have landed — and returns it.
 func settlePluginCalls(s *MainPage, omni *fakeOmni) int {
 	same := 0
 	last := -1
-	for i := 0; i < 40 && same < 3; i++ {
+	qsame := 0
+	qlast := -1
+	for i := 0; i < 40 && (same < 3 || qsame < 3); i++ {
 		s.Update()
 		time.Sleep(50 * time.Millisecond)
 		if n := pluginCalls(omni); n == last {
 			same++
 		} else {
 			same, last = 0, n
+		}
+		if q := omni.hits("/query"); q == qlast {
+			qsame++
+		} else {
+			qsame, qlast = 0, q
 		}
 	}
 	return pluginCalls(omni)
@@ -398,6 +424,6 @@ func signedInSettings(t *testing.T, omni *fakeOmni) {
 	t.Helper()
 	seedTestSettings(t, appsettings.Settings{
 		ServerURL: omni.URL + "/query",
-		APIKey: "user-key",
+		APIKey:    "user-key",
 	})
 }

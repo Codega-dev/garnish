@@ -88,10 +88,10 @@ func boardShotTicketRows() []data.Row {
 	}
 	// Parent plans' titles, by plan task key prefix.
 	parents := map[string]string{
-		"p457": "Plan 457 — converge the board page",
-		"p449": "Plan 449 — the board",
-		"p445": "Plan 445 — lanes",
-		"p438": "Plan 438 — board data",
+		"p457": "Epic 457 — converge the board page",
+		"p449": "Epic 449 — the board",
+		"p445": "Epic 445 — lanes",
+		"p438": "Epic 438 — board data",
 	}
 	ticket := func(key, kind, title, state, assignee string, ago time.Duration) data.Row {
 		c := classes[state]
@@ -113,23 +113,23 @@ func boardShotTicketRows() []data.Row {
 	}
 	const day = 24 * time.Hour
 	return []data.Row{
-		ticket("p457-1", "plans", "Plan 457.1 — converge the board page", "queued", "Rick", 40*time.Second),
-		ticket("p457-2", "plantasks", "Plan 457.2 — lane editor pass", "queued", "", 12*time.Minute),
-		ticket("p457-3", "plantasks", "Plan 457.3 — shots and docs", "queued", "Rick", 3*time.Hour),
-		ticket("p449-3", "plantasks", "Plan 449.3 — write board", "working", "Rick", 5*time.Minute),
-		ticket("p449-4", "plantasks", "Plan 449.4 — wire moves", "working", "", 47*time.Minute),
-		ticket("p448", "plans", "Plan 448 — review the lanes", "in_review", "Rick", 2*time.Hour),
-		ticket("p445-2", "plantasks", "Plan 445.2 — review", "needs_person", "Rick", 26*time.Hour),
-		ticket("p447", "plans", "Plan 447 — docs", "needs_person", "", 2*day),
-		ticket("p441", "plans", "Plan 441 — migrate", "done", "Rick", day),
-		ticket("p439", "plans", "Plan 439 — done", "done", "", 5*day),
-		ticket("p438-1", "plantasks", "Plan 438.1 — done", "done", "Rick", 8*day),
-		ticket("p438-2", "plantasks", "Plan 438.2 — done", "done", "", 13*day),
+		ticket("p457-1", "plans", "Epic 457.1 — converge the board page", "queued", "Rick", 40*time.Second),
+		ticket("p457-2", "plantasks", "Epic 457.2 — lane editor pass", "queued", "", 12*time.Minute),
+		ticket("p457-3", "plantasks", "Epic 457.3 — shots and docs", "queued", "Rick", 3*time.Hour),
+		ticket("p449-3", "plantasks", "Epic 449.3 — write board", "working", "Rick", 5*time.Minute),
+		ticket("p449-4", "plantasks", "Epic 449.4 — wire moves", "working", "", 47*time.Minute),
+		ticket("p448", "plans", "Epic 448 — review the lanes", "in_review", "Rick", 2*time.Hour),
+		ticket("p445-2", "plantasks", "Epic 445.2 — review", "needs_person", "Rick", 26*time.Hour),
+		ticket("p447", "plans", "Epic 447 — docs", "needs_person", "", 2*day),
+		ticket("p441", "plans", "Epic 441 — migrate", "done", "Rick", day),
+		ticket("p439", "plans", "Epic 439 — done", "done", "", 5*day),
+		ticket("p438-1", "plantasks", "Epic 438.1 — done", "done", "Rick", 8*day),
+		ticket("p438-2", "plantasks", "Epic 438.2 — done", "done", "", 13*day),
 	}
 }
 
 // boardShotTiers is each shot plan task's execTier as the shot's local
-// server answers it; the plans have none. Plan 457.2, changed twelve
+// server answers it; the plans have none. Epic 457.2, changed twelve
 // minutes ago, reads "12m · mid".
 var boardShotTiers = map[string]string{
 	"p457-2": "mid",
@@ -142,8 +142,8 @@ var boardShotTiers = map[string]string{
 }
 
 // boardShotChildren is the state category of each child the shot's local
-// server answers, by parent: Plan 448, in review, has three of seven
-// counted children done (its dropped child is not counted); Plan 441, in
+// server answers, by parent: Epic 448, in review, has three of seven
+// counted children done (its dropped child is not counted); Epic 441, in
 // Done, has all four done.
 var boardShotChildren = map[string][]string{
 	"p448": {"done", "done", "done", "in_progress", "open", "open", "open", "dropped"},

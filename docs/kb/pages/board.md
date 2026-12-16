@@ -39,7 +39,7 @@ the card decorator):
 
 | Field    | Key        | Value                                      | Shown by default |
 |----------|------------|--------------------------------------------|------------------|
-| Kind     | `kind`     | the kind's label ("Plan task")             | no               |
+| Kind     | `kind`     | the kind's label ("Epic task")             | no               |
 | State    | `state`    | the state's label, in the state's tone     | no               |
 | Assignee | `assignee` | the assignee's name                        | no               |
 | Parent   | `parent`   | the parent ticket's title (`parent.title`) | no               |
