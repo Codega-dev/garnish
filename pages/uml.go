@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +38,47 @@ type schemaImport struct {
 	refs      []models.Reference
 	err       error
 	doc       *models.Document
+	// alterable lists the fragment names the caller may alter, fetched
+	// off the UI thread for the first-open default; fragmentsFetched
+	// distinguishes "fetched, none alterable" from "never fetched".
+	alterable        []string
+	fragmentsFetched bool
+}
+
+// fragmentLister, when set, supplies the alterable-fragment listing for
+// the first-open default. Tests set it to avoid a live server; nil means
+// listAlterableFragments asks the configured server.
+var fragmentLister func(ctx context.Context) ([]string, error)
+
+// listAlterableFragments returns the names of the fragments the signed-in
+// user may alter (schemaadmin.Client.Fragments' CanAlter), from the app
+// settings server URL and token, the same way
+// Designer.schemaFragments gets its listing. Any failure (offline, no
+// token, error) reports an error and the caller uses the empty set.
+func listAlterableFragments(ctx context.Context) ([]string, error) {
+	if fragmentLister != nil {
+		return fragmentLister(ctx)
+	}
+	cfg := appsettings.Load()
+	if strings.TrimSpace(cfg.DataToken()) == "" {
+		return nil, fmt.Errorf("no data token")
+	}
+	client, err := schemaadmin.New(cfg.ServerURL, cfg.DataToken())
+	if err != nil {
+		return nil, err
+	}
+	frags, err := client.Fragments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range frags {
+		if f.CanAlter {
+			out = append(out, f.Name)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // Uml is the root of pages/uml.glimmer.go and owns the UMLBinder that
@@ -72,9 +114,10 @@ type schemaImport struct {
 // next Update so the first paint after a (re)seed draws nodes immediately and
 // pays the edge-route build a frame later.
 // **invariant:** groups is derived fresh on every successful import and the
-// chip row mirrors it; hiddenGroups holds the filtered-out group IDs (a
-// subset of groups, pruned on import) and the diagram shows exactly the
-// union of the visible groups. onSave persists filter toggles.
+// chip row mirrors it; shownGroups/shownTables hold what the user shows
+// (persisted in doc.ShownGroups/ShownTables, pruned on import) and the
+// diagram shows exactly the union of shown groups' tables and shown
+// tables. onSave persists filter toggles.
 type Uml struct {
 	*core.BaseWidget
 	binder        *UMLBinder
@@ -90,7 +133,9 @@ type Uml struct {
 	schemaEdited  bool                      // a diagram mutation changed schema (not just positions) since import
 	deferEdges    bool                      // hide edges until next Update; see the invariant above
 	groups        []tableGroup              // filter groups derived on import; chip row mirrors these
-	hiddenGroups  map[string]bool           // filtered-out group IDs; persisted in doc.HiddenGroups
+	shownGroups   map[string]bool           // shown group IDs; persisted in doc.ShownGroups
+	shownTables   map[string]bool           // individually shown table NodeIDs; persisted in doc.ShownTables
+	emptyState    *inputs.Label             // "nothing shown" overlay label; see refreshEmptyState
 	groupRow      *inputs.Container         // the uml-groups row Build declares; rebuildGroupChips stamps it
 	onSave        func()                    // project save for filter toggles; set by Wire
 	arrangeTimer  *time.Timer               // pending debounced visible reflow; see requestFilteredArrange
@@ -177,9 +222,11 @@ func (u *Uml) padToolbar() {
 func (u *Uml) Wire(doc *models.Document, saveCmd func()) {
 	u.doc = doc
 	u.onSave = saveCmd
-	u.hiddenGroups = map[string]bool{}
+	u.shownGroups = map[string]bool{}
+	u.shownTables = map[string]bool{}
 	if doc != nil {
-		u.hiddenGroups = hiddenSet(doc.HiddenGroups)
+		u.shownGroups = idSet(doc.ShownGroups)
+		u.shownTables = idSet(doc.ShownTables)
 	}
 	// Bind before fetching. A fetch that resolved with no binder installed would
 	// write tables into the model that nothing ever draws — a blank page with a
@@ -192,7 +239,7 @@ func (u *Uml) Wire(doc *models.Document, saveCmd func()) {
 	// On every diagram mutation: persist the local delta files (so ticket/WIP
 	// edits survive across sessions) AND run the normal project save.
 	u.binder = NewUMLBinder(d, doc, func() { u.persistDelta(); saveCmd() }, u.confirmDelete)
-	u.binder.diagram.Graph().SubscribeNodeActivated(func(id string) { u.revealGroups(id) })
+	u.binder.diagram.Graph().SubscribeNodeActivated(func(id string) { u.showTable(id) })
 	u.binder.diagram.Graph().WaypointsEditable = true // Alt+click adds, drag moves, double-click deletes
 	u.wireNodePins()
 	u.importServerSchema()
@@ -214,7 +261,8 @@ func (u *Uml) SetDocument(doc *models.Document) {
 		u.driftReason, u.pendingFit = "", false
 		u.lastDoc, u.lastBase, u.lastDelta = nil, "", nil
 		u.schemaEdited, u.deferEdges = false, false
-		u.groups, u.hiddenGroups = nil, map[string]bool{}
+		u.groups, u.shownGroups, u.shownTables = nil, map[string]bool{}, map[string]bool{}
+		u.refreshEmptyState()
 		u.rebuildGroupChips()
 		if u.binder != nil {
 			u.binder.diagram.Graph().EdgesVisible = true
@@ -223,8 +271,10 @@ func (u *Uml) SetDocument(doc *models.Document) {
 		u.setDSLStatus("No canvas open — open or create a page to edit its schema.")
 		return
 	}
-	u.hiddenGroups = hiddenSet(doc.HiddenGroups)
+	u.shownGroups = idSet(doc.ShownGroups)
+	u.shownTables = idSet(doc.ShownTables)
 	u.groups = nil
+	u.refreshEmptyState()
 	u.rebuildGroupChips()
 	if u.binder != nil {
 		u.binder.diagram.SetPanel(nil)
@@ -264,6 +314,15 @@ func (u *Uml) importServerSchema() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		// First-open default input, fetched off the UI thread with the
+		// rest of the import: only when the filter was never set and no
+		// legacy hidden set needs converting instead.
+		var alterable []string
+		fragmentsFetched := false
+		if target.ShownGroups == nil && target.ShownTables == nil && target.HiddenGroups == nil {
+			alterable, _ = listAlterableFragments(ctx)
+			fragmentsFetched = true
+		}
 		// The draft is the server's live schema (base) overlaid with the local
 		// schema/*.dsl delta (unapplied WIP). Preview/Apply push this draft text
 		// with the user's edits patched in — not a re-emit of the whole diagram.
@@ -288,6 +347,7 @@ func (u *Uml) importServerSchema() {
 			dsl: draft, base: base, delta: local, baseNames: baseNames, added: added, overlaid: len(local),
 			unknown: unknownBlockNames(base), // scanned against the server text, before mergeDraft drops anything
 			tables:  tables, refs: refs, err: err, doc: target,
+			alterable: alterable, fragmentsFetched: fragmentsFetched,
 		}
 	}()
 }
@@ -298,6 +358,11 @@ func (u *Uml) Update() {
 	u.drainUI()
 	u.runPendingFit()
 	u.runPendingEdges()
+	// The empty-state label is an overlay child the diagram's own layout
+	// does not position, so re-stamp its bounds from the canvas's current
+	// rect every frame — a bounds stamp from before a layout pass would
+	// leave it outside the canvas after a resize.
+	u.refreshEmptyState()
 }
 
 // runPendingEdges reveals the diagram's edges a frame after a (re)seed hid
@@ -461,11 +526,13 @@ func (u *Uml) pollImport() {
 		// Update once the route build has had a frame. See runPendingEdges.
 		u.deferEdges = true
 		u.binder.diagram.Graph().EdgesVisible = false
-		// Derive the filter groups from the fresh schema, drop persisted
-		// hidden IDs the new schema retired, and apply the filter before
-		// first paint so hidden cards are never built, baked, or drawn.
+		// Derive the filter groups from the fresh schema, resolve what
+		// is shown (legacy conversion / first-open default / persisted
+		// sets, pruned to groups and tables that still exist), and
+		// apply the filter before first paint so hidden cards are
+		// never built, baked, or drawn.
 		u.groups = deriveGroups(res.tables, res.refs, parseFragments(res.base))
-		u.pruneHiddenGroups()
+		u.resolveShownOnImport(res)
 		u.rebuildGroupChips()
 		u.rebuildGroupPanel()
 		u.applyGroupFilter()

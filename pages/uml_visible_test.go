@@ -74,6 +74,17 @@ func TestPageOpen_UmlDiagramIsVisibleOnScreen(t *testing.T) {
 		t.Fatalf("no tables imported (status: %q)", umlStatus(u))
 	}
 
+	// The first-open default starts closed (the fake server's fragment
+	// listing fails), so show every group explicitly: this test pins
+	// that shown cards reach the screen, not the default.
+	for _, g := range u.groups {
+		u.shownGroups[g.id] = true
+	}
+	u.applyShownSets(true)
+	if u.saveTimer != nil {
+		u.saveTimer.Stop()
+	}
+
 	gr := d.Graph()
 	if gr.Bounds().IsEmpty() {
 		t.Fatalf("the diagram canvas has no bounds — nothing can paint into it (status: %q)", umlStatus(u))
