@@ -45,11 +45,15 @@ func TestStageBeforeAfter_StagesPair(t *testing.T) {
 
 	host := pairHost("pair")
 	row := map[string]any{"id": id, "component": "CreateTicket", "title": "T"}
-	stageBeforeAfter(host, id, row)
+	host.SetContent(stageBeforeAfter(host.ID(), id, row))
 
-	if len(host.Children()) < 4 {
-		t.Fatalf("pair staged %d children, want before label + widget and after label + widget",
-			len(host.Children()))
+	pair := core.FindByID(host, "pair-pair")
+	if pair == nil {
+		t.Fatal("pair card missing")
+	}
+	if got := len(core.VisibleChildren(pair.Children())); got < 4 {
+		t.Fatalf("pair staged %d visible children, want before label + widget and after label + widget",
+			got)
 	}
 	if core.FindByID(host, "after/after-marker") == nil {
 		t.Error("after side shows no staged overlay content")
@@ -60,17 +64,17 @@ func TestStageBeforeAfter_StagesPair(t *testing.T) {
 // an empty pair; a row with no component stages nothing at all.
 func TestStageBeforeAfter_NoFixNoComponent(t *testing.T) {
 	host := pairHost("pair-nofix")
-	stageBeforeAfter(host, "x", map[string]any{"id": "x-1", "component": "CreateTicket"})
-	if len(host.Children()) == 0 {
-		t.Fatal("before side missing with no fix linked")
+	host.SetContent(stageBeforeAfter(host.ID(), "x", map[string]any{"id": "x-1", "component": "CreateTicket"}))
+	if core.FindByID(host, "pair-nofix-pair") == nil {
+		t.Fatal("pair card missing with no fix linked")
 	}
-	if core.FindByID(host, "pair-nofix-after-note") == nil {
+	if core.FindByID(host, "pair-nofix-pair-after-note") == nil {
 		t.Error("missing no-fix note in the after slot")
 	}
 
 	empty := pairHost("pair-nocomponent")
-	stageBeforeAfter(empty, "y", map[string]any{"id": "y-1"})
-	if core.FindByID(empty, "pair-nocomponent-note") == nil {
+	empty.SetContent(stageBeforeAfter(empty.ID(), "y", map[string]any{"id": "y-1"}))
+	if core.FindByID(empty, "pair-nocomponent-pair-note") == nil {
 		t.Error("missing no-component note")
 	}
 }

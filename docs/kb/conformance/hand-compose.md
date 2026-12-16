@@ -42,7 +42,9 @@ superseded by this section.
 
 Done when the file has **zero** unmarked composition sites: its tree is
 declared in a `.glimmer.go` `Build()` and the plain `.go` keeps only
-behaviour.
+behaviour. Content that is genuinely chosen at runtime is not a
+conversion site: it swaps through `Container.SetContent` — see
+**Content chosen at runtime** below.
 
 1. **Read first.** glimmer `docs/kb/glimmer-files-and-catalog.md` (the
    `.glimmer.go` form: Build + Wires + Data, and the `SetSource` seam for
@@ -357,6 +359,32 @@ count` map of the remaining `dynamic` markers
 file appears that is not listed, and passes with a note to remove the
 entry if a count falls). `hand-compose` is blocking for precise
 violations (`data`/`conditional` markers, backlog growth);
+
+## Content chosen at runtime
+
+Owner rule (2026-12-07): content is chosen at runtime. There is no Slot
+widget, ever. Five rules:
+
+1. **Known alternatives** (kind views, steps, tabs, a note against content):
+   declare each real alternative in `Build()`, the default visible, the rest
+   declared hidden; code toggles visibility.
+2. **Rows:** `Container.SetSource`.
+3. **A widget known only at runtime:** a `Container` declared in `Build()`,
+   filled with `Container.SetContent(w)` (`Card.SetContent` for a card body).
+   Page and card code never `AddChild` / `RemoveChild` for it. `SetContent`
+   is the one sanctioned runtime swap — this check never reports it.
+4. **Empty until runtime:** `Build()` declares an `EmptyState` widget (honest
+   text) as that Container's child; `SetContent` replaces it. Container has
+   no EmptyTitle/EmptyHint fields.
+5. **No fake sample content:** designers show the real default or an honest
+   empty state — no "sample" Label, no fabricated Button, no `.sample` ids.
+
+`SetContent(w)` removes every earlier child through `RemoveChild` (each is
+unmounted and unparented, not parked), so swapping unmounts the previous
+child: hold no reference expecting it to survive. A hand-written
+`RemoveChild` + `AddChild` pair on one host is still flagged — swap through
+`SetContent` instead.
+
 ## Document-driven composition
 
 An `AddChild` / `InsertChild` call is **document-driven**, and is not

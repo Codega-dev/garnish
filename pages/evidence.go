@@ -7,7 +7,7 @@ import (
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/views"
 	"example.com/garnish/cards"
-	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/core"
 )
 
 func init() {
@@ -24,11 +24,12 @@ var evidenceShotColumns = map[string]string{
 	"path":      "filePath",
 }
 
-// stageEvidence renders one ticket's finding into host from the scope row:
-// the row's data side-channel merged under its typed columns, built by the
-// shared finding-content builder without the full-size expander. Display
-// only — the content builder makes no editable widgets.
-func stageEvidence(host *inputs.Container, id string, row map[string]any) {
+// stageEvidence renders one ticket's finding into the host from the
+// scope row: the row's data side-channel merged under its typed columns,
+// built by the shared finding-content builder without the full-size
+// expander. Display only — the content builder makes no editable widgets.
+// It returns the widget the host shows (nil shows nothing).
+func stageEvidence(hostID, id string, row map[string]any) core.Widget {
 	merged := map[string]any{}
 	switch data := gqlsource.RecordValue(row, "data").(type) {
 	case map[string]any:
@@ -47,8 +48,7 @@ func stageEvidence(host *inputs.Container, id string, row map[string]any) {
 	}
 	body, err := json.Marshal(merged)
 	if err != nil {
-		host.AddChild(bugPreviewNote("This finding could not be staged: " + err.Error()))
-		return
+		return bugPreviewNote("This finding could not be staged: " + err.Error())
 	}
-	host.AddChild(bugShotContent(parseBugShot(string(body)), id, host, false))
+	return bugShotContent(parseBugShot(string(body)), id, nil, false)
 }
