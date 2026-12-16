@@ -157,15 +157,15 @@ func ActiveDatasets() []Dataset {
 	return out
 }
 
-// CorpusDir resolves the corpus checkout: GARNISH_CORPUS_DIR wins (operator
-// override for nonstandard layouts), else the sibling mci checkout —
-// searched upward from the working directory (the designer runs from the
-// garnish module root; tests run deeper), first existing match wins. Empty
-// when no candidate exists; callers degrade to dynamic-only datasets and
-// say so.
-func CorpusDir() string {
-	if env := os.Getenv("GARNISH_CORPUS_DIR"); env != "" {
-		return env
+// CorpusDir resolves the corpus checkout: a non-empty override wins (the
+// operator's appsettings.Settings.CorpusDir, for nonstandard layouts; the
+// caller passes it in), else the sibling mci checkout — searched upward from
+// the working directory (the designer runs from the garnish module root;
+// tests run deeper), first existing match wins. Empty when no candidate
+// exists; callers degrade to dynamic-only datasets and say so.
+func CorpusDir(override string) string {
+	if override != "" {
+		return override
 	}
 	cwd, err := os.Getwd()
 	if err != nil {

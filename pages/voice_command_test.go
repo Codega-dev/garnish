@@ -256,6 +256,13 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	// seams exist — then no delivery ever reaches the shell.
 	fake.present.Store(true)
 	applyPresence(s)
+	// The watcher's own probe goroutine can record the flip first and post
+	// its delivery after our PollNow saw no change: pump until the delivery
+	// that starts the hotkey has landed, then pin that it started once.
+	pumpUntil(t, s, func() bool {
+		starts, _ := hk.counts()
+		return starts >= 1
+	})
 	if starts, _ := hk.counts(); starts != 1 {
 		t.Fatalf("hotkey started %d times, want 1", starts)
 	}
@@ -325,6 +332,10 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	// TestVoiceHotkeyDrivesController for why the flip cannot happen at boot.
 	fake.present.Store(true)
 	applyPresence(s)
+	pumpUntil(t, s, func() bool {
+		starts, _ := hk.counts()
+		return starts >= 1
+	})
 	onDown, onUp := voiceHotkeyCallbacks(t, hk)
 
 	// Hold: the mic wears the listening treatment.

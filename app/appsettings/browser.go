@@ -120,11 +120,15 @@ func loadFrom(st kvStore, origin string) Settings {
 				s.SchemaPath = stored.SchemaPath
 			}
 			s.APIKey = stored.APIKey
+			s.GoogleFontsAPIKey = stored.GoogleFontsAPIKey
 			s.ExpertAskFirst = stored.ExpertAskFirst
 			s.SearchHideSources = stored.SearchHideSources
 			s.ViewDirs = stored.ViewDirs
 			if stored.ClaimletURL != "" {
 				s.ClaimletURL = stored.ClaimletURL
+			}
+			if stored.CorpusDir != "" {
+				s.CorpusDir = stored.CorpusDir
 			}
 		}
 	}

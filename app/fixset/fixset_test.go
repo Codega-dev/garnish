@@ -20,15 +20,16 @@ func redirectConfig(t *testing.T) {
 // for a supervisor to act on. Launched any other way, that exit is a window
 // disappearing for no visible reason — which is exactly how it was first
 // reported: "clicking show me before crashes". The GUI gates the whole loop on
-// this, so it must not report true off a stale or empty variable.
+// this, so it must report true only when the supervisor passed its flag.
 func TestSupervised_OnlyWhenTheSupervisorSaysSo(t *testing.T) {
-	t.Setenv(SupervisorEnv, "")
-	if Supervised() {
-		t.Error("Supervised() is true with the variable set to empty")
+	if Supervised(nil) {
+		t.Error("Supervised(nil) is true")
 	}
-	t.Setenv(SupervisorEnv, "1")
-	if !Supervised() {
-		t.Error("Supervised() is false with the variable set")
+	if Supervised([]string{"--project", "x"}) {
+		t.Error("Supervised is true without the supervisor flag")
+	}
+	if !Supervised([]string{"--project", "x", SupervisorFlag}) {
+		t.Error("Supervised is false with the supervisor flag passed")
 	}
 }
 

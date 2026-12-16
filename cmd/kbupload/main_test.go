@@ -6,9 +6,10 @@ import "testing"
 // "/" through untouched, while Git Bash mangles a leading "/" into the Git
 // install root (EXEPATH's dir). Both must yield the same logical wiki path.
 func TestNormalizeDestPrefix(t *testing.T) {
-	// Mirrors the real Git Bash export observed on Windows: EXEPATH points at
-	// the Git program dir, and "/" maps to its parent ("…/Git").
-	t.Setenv("EXEPATH", `C:\Program Files\Git\bin`)
+	// Mirrors the real Git Bash EXEPATH observed on Windows, passed in as
+	// exePath: it points at the Git program dir, and "/" maps to its parent
+	// ("…/Git").
+	const exePath = `C:\Program Files\Git\bin`
 
 	cases := []struct {
 		name string
@@ -33,23 +34,22 @@ func TestNormalizeDestPrefix(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := normalizeDestPrefix(c.arg); got != c.want {
+			if got := normalizeDestPrefix(c.arg, exePath); got != c.want {
 				t.Fatalf("normalizeDestPrefix(%q) = %q, want %q", c.arg, got, c.want)
 			}
 		})
 	}
 }
 
-// TestNormalizeDestPrefix_UnknownRoot: with no EXEPATH to identify the install
+// TestNormalizeDestPrefix_UnknownRoot: with no exePath ("") to identify the install
 // root, a mangled drive-letter prefix falls back to the wiki root rather than
 // creating a "C:/…" folder tree.
 func TestNormalizeDestPrefix_UnknownRoot(t *testing.T) {
-	t.Setenv("EXEPATH", "")
-	if got := normalizeDestPrefix("D:/some/other/root/designer"); got != "/" {
+	if got := normalizeDestPrefix("D:/some/other/root/designer", ""); got != "/" {
 		t.Fatalf("unknown-root mangled prefix = %q, want %q", got, "/")
 	}
-	// A clean logical path is still untouched even without EXEPATH.
-	if got := normalizeDestPrefix("/omni"); got != "/omni" {
+	// A clean logical path is still untouched even with an empty exePath.
+	if got := normalizeDestPrefix("/omni", ""); got != "/omni" {
 		t.Fatalf("clean prefix = %q, want %q", got, "/omni")
 	}
 }

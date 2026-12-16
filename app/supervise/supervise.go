@@ -54,7 +54,7 @@ const CheckEnv = "GARNISH_SUPERVISE_CHECK"
 //
 // Call it first thing in main, before any window or state is touched.
 func Maybe(args []string) (int, bool) {
-	if !shouldRun() {
+	if !shouldRun(args) {
 		return 0, false
 	}
 	roots, err := resolveRoots("", "")
@@ -84,8 +84,8 @@ func Roots() (map[string]string, error) { return resolveRoots("", "") }
 // opt-out: with nothing queued the loop runs the GUI in-process (see cycle),
 // so profiling, debugging, and plain launches already get exactly one
 // process with nothing to configure.
-func shouldRun() bool {
-	if fixset.Supervised() {
+func shouldRun(args []string) bool {
+	if fixset.Supervised(args) {
 		return false
 	}
 	_, err := exec.LookPath("go")
@@ -507,20 +507,25 @@ func guiArgs(args []string, report string) []string {
 }
 
 // childEnv is the supervised GUI child's environment: everything inherited
-// from the parent, via platform.Environ, plus the marker saying something is
-// listening for RelaunchExitCode — see fixset.Supervised. The build report is
-// NOT in it: it travels as the ReportFlag argument guiArgs builds, an
-// argument rather than an environment variable.
+// from the parent, via platform.Environ, and nothing else. The marker saying
+// something is listening for RelaunchExitCode is NOT in it — it travels as
+// the fixset.SupervisorFlag argument runGUI appends to the child's command
+// line, an argument rather than an environment variable; neither is the
+// build report, which guiArgs carries as a ReportFlag argument.
 func childEnv() []string {
-	return append(platform.Environ(), fixset.SupervisorEnv+"=1")
+	return platform.Environ()
 }
 
 func runGUI(bin string, args []string, report string) (int, error) {
 	// Tell the GUI what it was built from, as one ReportFlag argument, so
 	// launch-time problems surface in the main-page alert instead of living
 	// only in the terminal. Empty carries nothing — a plain checkout build
-	// stays silent.
-	cmd := exec.Command(bin, guiArgs(args, report)...)
+	// stays silent. SupervisorFlag rides after the forwarded args the same
+	// way: the marker that says something is listening for
+	// RelaunchExitCode is an argument, never an environment entry — see
+	// fixset.Supervised.
+	childArgs := append(append([]string(nil), guiArgs(args, report)...), fixset.SupervisorFlag)
+	cmd := exec.Command(bin, childArgs...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = childEnv()
 	err := cmd.Run()

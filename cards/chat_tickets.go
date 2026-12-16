@@ -166,11 +166,11 @@ func shortTicketID(id string) string {
 	return id
 }
 
-// ticketKindLabel reads "Plan 117" for a numbered plan, else the kind's
+// ticketKindLabel reads "Epic 117" for a numbered epic, else the kind's
 // singular title ("Task", "Bug", "Dev"). Empty before load.
 func ticketKindLabel(t chattickets.Ticket) string {
 	if t.PlanNumber > 0 {
-		return "Plan " + strconv.Itoa(t.PlanNumber)
+		return "Epic " + strconv.Itoa(t.PlanNumber)
 	}
 	if t.Kind == "" {
 		return ""

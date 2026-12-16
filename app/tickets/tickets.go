@@ -228,9 +228,9 @@ var kindFaces = map[string]kindFace{
 	"objectives":      {Label: "Objective", Icon: "flag"},
 	"components":      {Label: "Component", Icon: "widgets"},
 	"labels":          {Label: "Label", Icon: "label"},
-	"plans":           {Label: "Plan", Icon: "account_tree"},
-	"devplans":        {Label: "Dev plan", Icon: "account_tree"},
-	"plantasks":       {Label: "Plan task", Icon: "check_box"},
+	"plans":           {Label: "Epic", Icon: "account_tree"},
+	"devplans":        {Label: "Dev epic", Icon: "account_tree"},
+	"plantasks":       {Label: "Epic task", Icon: "check_box"},
 	"sfttrainings":    {Label: "SFT training", Icon: "model_training"},
 	"accessrequests":  {Label: "Access request", Icon: "key"},
 }
