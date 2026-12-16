@@ -121,6 +121,33 @@ page instead of keeping them in view.
 `openTicket`) scrolls `Container1` to the top. Re-selecting the selected
 ticket leaves the scroll where it was (a row click reaches selection twice).
 
+### The default view and the override order
+
+The kind's view resolves in one order — a served view file for the kind
+first, then its compiled view, then the `"*"` fallback — so a kind's view
+file always overrides its compiled view. The fallback is the default view,
+`cards.TicketDetails`: it renders the pushed queue row at once (title, then
+the anchor people, parent and times), fetches the kind's full row in the
+background, and lays the kind's fields out schema-first, in declaration
+order, humanized. The field rules: anchor columns, JSON payloads, list,
+relation and argument-taking fields, and audit bookkeeping never show as
+field rows; a foreign key shows its relation's label, or stays hidden when
+the related type exposes none; long text (multi-line, or over 80
+characters) lifts out of the grid into titled sections below it; the
+description renders as read-only markdown. Empty values are not rows: they
+fold into one disclosure line ("N empty fields") that lists their labels
+when opened, and the fold hides when nothing is empty. Template tickets
+also show their template's name beside the title, and their `data` keys
+follow the template's field definitions (named and ordered by the
+template first, remaining keys after). Everything in the default view is
+read-only — the grid rows and the description accept no edits.
+
+A view file may place that same default view inside its own layout with
+`NewTicketDetails("details")` at the spot it wants it: the part mounts
+there, the host's `SetRow`/`SetRecordID` drive it with the selected ticket
+exactly as they drive the compiled default panel, and nodes the file
+declares after it render below it.
+
 ### The waiting line
 
 Text, not a control: nothing in it is clickable and the State dropdown is
