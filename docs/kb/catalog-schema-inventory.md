@@ -422,6 +422,10 @@ It scanned **177** `*.glimmer.go` files; **7** of the 150 rows have a saved use:
 | Tree.Mutator | not a property | 2 | `pages/tickets.glimmer.go:242` and `pages/groups.glimmer.go:166` — `.Mutator = …Mutator{}` |
 | Tree.Root | not a property | 1 | `pages/groups.glimmer.go:390` — `list.SetRoot(root)` |
 
+The epic also names `hrprofile`, `issue_detail`, `org_settings` and `paydash` as users of
+Button.Menu and ButtonGroup.SwitchOn; those pages are not `*.glimmer.go` files in this checkout,
+so the counts above cannot include them.
+
 The other **143** rows are written in no `*.glimmer.go` file: alias 9, style 35, base 1,
 dedicated path 39, not a property 59.
 
@@ -448,7 +452,8 @@ schema. `TestGapFieldSavedUses` logs each type's schema fields with their Go typ
 | `*uml.EditableLabel` | Variant `theme.TextInputVariant`, Size `theme.TextInputSize`, Text string | 0 |
 
 A zero does not mean the type is unused: several are built by hand-written garnish code outside the
-saved page files — `inputs.NewPopover` (e.g. `cards/inspector.go:813,1358`, `widgets/canvas_hooks.go:1470`),
+saved page files — `inputs.NewPopover` (e.g. `cards/inspector.go:813` for `ip-options-pop` and
+`:1358` for `ip-bind-pop`, `widgets/canvas_hooks.go:1470`),
 `inputs.NewColorPickerDialog` (`cards/colorpair.go:241`), `inputs.NewStage` (`pages/bugs_shot.go:671`),
 `uml.NewEditableLabel` and `inputs.NewDragHandle` (`cards/domain_nodes.go:341,353`) — which the
 census, counting only `*.glimmer.go` files, does not see.
