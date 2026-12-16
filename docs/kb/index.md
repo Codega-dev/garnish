@@ -186,7 +186,7 @@ Read the project README first for what garnish is; then:
 - **[glimmer-augment](tools/glimmer-augment.md)** — the tool that
   multiplies a curated `.glimmer.go` file into exact variant, theme and size
   pairs for the training lake: what an edit is and what is skipped.
-- **[perf](tools/perf.md)** — the `--perf` / `GARNISH_PERF=1` raster and
+- **[perf](tools/perf.md)** — the `--perf` raster and
   memory diagnostic: what it prints, what a healthy window looks like, what
   each memory number means when it is large, and the two shell memory budget
   tests.

@@ -65,8 +65,8 @@ type game struct {
 	// perfLog enables the frame raster + memory diagnostic: every perfWindow ticks
 	// the top re-rasterized widgets are logged, so a hot idle window can
 	// be attributed instead of guessed at, plus one memory line (GPU texture
-	// residency and the Go heap) so growth is seen too. On via GARNISH_PERF=1 or
-	// --perf; off costs nothing.
+	// residency and the Go heap) so growth is seen too. On via --perf or the
+	// memory gate; off costs nothing.
 	perfLog   bool
 	perfTicks int
 	// shellBuilt flips true when buildShell has run; the one-time
@@ -333,16 +333,10 @@ func main() {
 	render.CustomFaceResolver = bundledEnv.Registry.Face
 
 	mw := mainwindow.NewMainWindow(nil)
-	// Frame raster tracing for hot-idle diagnosis: GARNISH_PERF=1 or
-	// --perf logs the top re-rasterized widgets every ~10s. Zero
+	// Frame raster tracing for hot-idle diagnosis: --perf or the memory
+	// gate logs the top re-rasterized widgets every ~10s. Zero
 	// overhead when off (one atomic load per raster, no map traffic).
-	perfOn := os.Getenv("GARNISH_PERF") != "" || memoryGate
-	for _, a := range os.Args[1:] {
-		if a == "--perf" {
-			perfOn = true
-			break
-		}
-	}
+	perfOn := perfTracingOn(os.Args[1:], memoryGate)
 	if perfOn {
 		core.SetPerfTracing(true)
 		log.Print("garnish: perf tracing on — raster top-8 every ~10s")
