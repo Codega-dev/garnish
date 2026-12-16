@@ -693,8 +693,8 @@ type detailRootField struct {
 }
 
 // detailRootFor finds a kind's root query field by matching the kind slug
-// case-insensitively against the schema's root fields ("devplans" ->
-// "devPlans"), falling back to the plural spelling ("ticket" -> "tickets").
+// case-insensitively against the schema's root fields ("epictasks" ->
+// "epicTasks"), falling back to the plural spelling ("ticket" -> "tickets").
 func detailRootFor(ctx context.Context, client *gql.Client, kind string) (detailRoot, bool) {
 	roots := detailRootFields(ctx, client)
 	want := strings.ToLower(strings.TrimSpace(kind))

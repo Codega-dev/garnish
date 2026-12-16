@@ -33,7 +33,7 @@ var tieredKinds = func() []tieredKind {
 		known[f.Kind] = true
 	}
 	var out []tieredKind
-	for _, k := range []tieredKind{{Kind: "tasks", Field: "tasks"}, {Kind: "plantasks", Field: "planTasks"}} {
+	for _, k := range []tieredKind{{Kind: "tasks", Field: "tasks"}, {Kind: "epictasks", Field: "epicTasks"}} {
 		if known[k.Kind] {
 			out = append(out, k)
 		}
@@ -53,7 +53,7 @@ const extrasTimeout = 10 * time.Second
 
 // Extras is the board's background cache of what the tickets anchor row
 // does not carry: each tiered card's tier (execTier on the typed tasks and
-// planTasks rows) and how many of each card's children are done. The
+// epicTasks rows) and how many of each card's children are done. The
 // page tells it which cards are on the board (Want) after each reload and
 // that the tickets changed (Refresh); it answers in ONE GraphQL request
 // with one aliased field per tiered kind present and one for the children

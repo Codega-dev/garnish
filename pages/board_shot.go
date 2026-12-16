@@ -70,12 +70,12 @@ func (s *boardShotRows) Page(_ data.Key, offset, limit int, done func(data.Page[
 	done(data.Page[data.Row]{Items: append([]data.Row(nil), s.rows[offset:end]...), Total: total}, nil)
 }
 
-// boardShotTicketRows is a dozen tickets across mci's plan and plan-task
+// boardShotTicketRows is a dozen tickets across mci's epic and epic-task
 // states, mirroring the board test's rows. Each carries updatedAt some
 // minutes, hours or days before the fixture's fixed now — the done ones
 // inside the Done lane's cap, so the lane's age rule keeps serving them —
-// and so a card's Changed field reads the same on every run. Each plan
-// task carries its parent plan's title.
+// and so a card's Changed field reads the same on every run. Each epic
+// task carries its parent epic's title.
 func boardShotTicketRows() []data.Row {
 	// Each fixture state's category, state type and turn, as the server's
 	// workflow states give them: they choose the badge's tone.
@@ -86,7 +86,7 @@ func boardShotTicketRows() []data.Row {
 		"needs_person": {"open", "todo", "human"},
 		"done":         {"done", "done", "human"},
 	}
-	// Parent plans' titles, by plan task key prefix.
+	// Parent epics' titles, by epic task key prefix.
 	parents := map[string]string{
 		"p457": "Epic 457 — converge the board page",
 		"p449": "Epic 449 — the board",
@@ -104,7 +104,7 @@ func boardShotTicketRows() []data.Row {
 			"createdAt": boardShotNow.Add(-ago - 3*24*time.Hour).Format(time.RFC3339),
 			"updatedAt": changed,
 		}
-		if kind == "plantasks" && len(key) >= 4 {
+		if kind == "epictasks" && len(key) >= 4 {
 			if title, ok := parents[key[:4]]; ok {
 				record["parent"] = map[string]any{"title": title}
 			}
@@ -114,22 +114,22 @@ func boardShotTicketRows() []data.Row {
 	const day = 24 * time.Hour
 	return []data.Row{
 		ticket("p457-1", "plans", "Epic 457.1 — converge the board page", "queued", "Rick", 40*time.Second),
-		ticket("p457-2", "plantasks", "Epic 457.2 — lane editor pass", "queued", "", 12*time.Minute),
-		ticket("p457-3", "plantasks", "Epic 457.3 — shots and docs", "queued", "Rick", 3*time.Hour),
-		ticket("p449-3", "plantasks", "Epic 449.3 — write board", "working", "Rick", 5*time.Minute),
-		ticket("p449-4", "plantasks", "Epic 449.4 — wire moves", "working", "", 47*time.Minute),
+		ticket("p457-2", "epictasks", "Epic 457.2 — lane editor pass", "queued", "", 12*time.Minute),
+		ticket("p457-3", "epictasks", "Epic 457.3 — shots and docs", "queued", "Rick", 3*time.Hour),
+		ticket("p449-3", "epictasks", "Epic 449.3 — write board", "working", "Rick", 5*time.Minute),
+		ticket("p449-4", "epictasks", "Epic 449.4 — wire moves", "working", "", 47*time.Minute),
 		ticket("p448", "plans", "Epic 448 — review the lanes", "in_review", "Rick", 2*time.Hour),
-		ticket("p445-2", "plantasks", "Epic 445.2 — review", "needs_person", "Rick", 26*time.Hour),
+		ticket("p445-2", "epictasks", "Epic 445.2 — review", "needs_person", "Rick", 26*time.Hour),
 		ticket("p447", "plans", "Epic 447 — docs", "needs_person", "", 2*day),
 		ticket("p441", "plans", "Epic 441 — migrate", "done", "Rick", day),
 		ticket("p439", "plans", "Epic 439 — done", "done", "", 5*day),
-		ticket("p438-1", "plantasks", "Epic 438.1 — done", "done", "Rick", 8*day),
-		ticket("p438-2", "plantasks", "Epic 438.2 — done", "done", "", 13*day),
+		ticket("p438-1", "epictasks", "Epic 438.1 — done", "done", "Rick", 8*day),
+		ticket("p438-2", "epictasks", "Epic 438.2 — done", "done", "", 13*day),
 	}
 }
 
-// boardShotTiers is each shot plan task's execTier as the shot's local
-// server answers it; the plans have none. Epic 457.2, changed twelve
+// boardShotTiers is each shot epic task's execTier as the shot's local
+// server answers it; the epics have none. Epic 457.2, changed twelve
 // minutes ago, reads "12m · mid".
 var boardShotTiers = map[string]string{
 	"p457-2": "mid",
@@ -207,7 +207,7 @@ func boardShotExtras(rows []data.Row) *ticketboard.Extras {
 }
 
 // boardShotBoard builds the Board page over static tickets: a dozen rows
-// across mci's plan and plan-task states, served by an age-scoped adapter
+// across mci's epic and epic-task states, served by an age-scoped adapter
 // (the network is replaced the way TicketsDetailShot replaces it — the
 // live source is detached and the vocabulary, lanes and cards are set
 // directly). The Done lane carries the 14-day default, so its header reads
@@ -254,12 +254,12 @@ func boardShotBoard() *Board {
 	return page
 }
 
-// BoardShot is the Board page over a dozen plan and plan-task tickets:
+// BoardShot is the Board page over a dozen epic and epic-task tickets:
 // the filter band, four toned lanes with counts, and raised cards with
 // kind, title, a toned state chip, the Changed field (how long ago the
-// ticket last changed, against the fixture's fixed clock) and a plan
+// ticket last changed, against the fixture's fixed clock) and an epic
 // task's Tier in the caption, assignee, and a Progress bar on the two
-// plans with children — 3 of 7 in Info, 4 of 4 in Success.
+// epics with children — 3 of 7 in Info, 4 of 4 in Success.
 func BoardShot() core.Widget {
 	return boardShotBoard()
 }

@@ -27,8 +27,8 @@ after tickets it cannot show. Only 20 tiles are built per lane (then a
 A card shows its kind's icon in the theme's Primary colour before the
 title (the kind's name is the icon's hover text), its title, its state's
 label as a small chip, the card fields that are switched on (below), and
-its assignee. Two fields read data the `tickets` row does not carry — a
-plan task's tier and how many of a ticket's children are done; they come
+its assignee. Two fields read data the `tickets` row does not carry — an
+epic task's tier and how many of a ticket's children are done; they come
 from one extra request per board reload (Tier and progress, below).
 
 ## Card fields
@@ -50,7 +50,7 @@ the card decorator):
 
 The shown fields' texts sit in the card's body row after the state chip,
 joined with " · " and cut short with an ellipsis on a narrow lane; the
-hover text lists each as "Label: text", so a plan task changed twelve
+hover text lists each as "Label: text", so an epic task changed twelve
 minutes ago on tier mid reads "12m · mid". Progress is not in that row:
 it adds a row of its own under it, a bar taking the spare width and its
 "3 of 7" after it. Which fields show is the person's choice, saved with
@@ -76,11 +76,11 @@ nothing runs and the page goes idle.
 ### Tier and progress
 
 **Tier** is `execTier` (local, fast, mid or strong) on the typed rows of
-two kinds, tasks (`tasks`) and plan tasks (`planTasks`). Other kinds have
-no tier, and a task or plan task whose tier is unset has none either (a
-plan task then runs on its plan's tier, which the card does not look
+two kinds, tasks (`tasks`) and epic tasks (`epicTasks`). Other kinds have
+no tier, and a task or epic task whose tier is unset has none either (an
+epic task then runs on its epic's tier, which the card does not look
 up): a card without one shows nothing for the field — no word, no placeholder,
-and no " · " — so a plan, a bug or a chat reads exactly as it did. The
+and no " · " — so an epic, a bug or a chat reads exactly as it did. The
 two kinds are `app/tickets`' known kind slugs; the page writes no kind
 name of its own.
 
@@ -103,9 +103,9 @@ rows' ids by kind, and Extras sends one GraphQL document with aliased
 fields:
 
 ```graphql
-query BoardExtras($tasks: [UUID!]!, $planTasks: [UUID!]!, $parents: [UUID!]!) {
+query BoardExtras($tasks: [UUID!]!, $epicTasks: [UUID!]!, $parents: [UUID!]!) {
   tasks: tasks(filter: {id: {_in: $tasks}}) { id execTier }
-  planTasks: planTasks(filter: {id: {_in: $planTasks}}) { id execTier }
+  epicTasks: epicTasks(filter: {id: {_in: $epicTasks}}) { id execTier }
   children: tickets(filter: {parentId: {_in: $parents}}) { parentId state { category } }
 }
 ```
@@ -221,9 +221,9 @@ strip.
   the neutral tone (a queued one) takes a colour from its label.
   Otherwise the colour comes from the value's text, the way an avatar
   takes its colour from a name, so equal values share a colour:
-  coloured by **Parent**, every plan of one program (and every task of
-  one plan) carries the same stripe whichever lane it is in, so a
-  program's plans read together across the board; coloured by Assignee,
+  coloured by **Parent**, every epic of one program (and every task of
+  one epic) carries the same stripe whichever lane it is in, so a
+  program's epics read together across the board; coloured by Assignee,
   each person's tickets share a colour; coloured by Kind, each kind has
   its own. Colouring by Changed or Created groups cards by their rounded
   age text ("2d"), which is rarely useful.
@@ -274,8 +274,8 @@ are `cmd/widget-shots` table entries at 1400×900 (`pages.BoardShot`,
 `pages.BoardDragShot`, and `pages.BoardShot` on the dark theme);
 `go run -tags shots ./cmd/widget-shots -filter garnish-board`
 regenerates them. The shot's local server answers the extras
-request: tiers for the plan tasks, and children for two plans — Plan
-448 at 3 of 7, Plan 441 complete at 4 of 4.
+request: tiers for the epic tasks, and children for two epics — Epic
+448 at 3 of 7, Epic 441 complete at 4 of 4.
 
 ## Requirements
 

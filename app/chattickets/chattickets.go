@@ -205,17 +205,17 @@ func categoryOf(c string) Category {
 	return Category(strings.ToLower(strings.TrimSpace(c)))
 }
 
-// planNumbers reads the plan number of every Plan (kind devplans) and plan
-// Task (kind tasks) among rows; other tickets and non-plan tasks carry none.
+// planNumbers reads the epic number of every Epic (kind epics) and epic
+// Task (kind tasks) among rows; other tickets and non-epic tasks carry none.
 // Both lookups go in one request as aliased fields. A server that rejects
-// devPlans (an older one) gets the tasks lookup alone.
+// epics (an older one) gets the tasks lookup alone.
 func planNumbers(ctx context.Context, exec Executor, rows []row) (map[string]int, error) {
 	var taskIDs, planIDs []string
 	for _, r := range rows {
 		switch {
 		case strings.EqualFold(r.Kind, "tasks"):
 			taskIDs = append(taskIDs, r.ID)
-		case strings.EqualFold(r.Kind, "devplans"):
+		case strings.EqualFold(r.Kind, "epics"):
 			planIDs = append(planIDs, r.ID)
 		}
 	}
@@ -224,7 +224,7 @@ func planNumbers(ctx context.Context, exec Executor, rows []row) (map[string]int
 	}
 	out := map[string]int{}
 	err := readPlanNumbers(ctx, exec, taskIDs, planIDs, out)
-	if err != nil && len(planIDs) > 0 && strings.Contains(err.Error(), "devPlans") {
+	if err != nil && len(planIDs) > 0 && strings.Contains(err.Error(), "epics") {
 		clear(out)
 		if len(taskIDs) == 0 {
 			return out, nil
@@ -237,7 +237,7 @@ func planNumbers(ctx context.Context, exec Executor, rows []row) (map[string]int
 	return out, nil
 }
 
-// readPlanNumbers fills out with the plan numbers of the tasks and Plans
+// readPlanNumbers fills out with the epic numbers of the tasks and Epics
 // named, in one request; an empty id list leaves its field out.
 func readPlanNumbers(ctx context.Context, exec Executor, taskIDs, planIDs []string, out map[string]int) error {
 	var params, fields []string
@@ -249,7 +249,7 @@ func readPlanNumbers(ctx context.Context, exec Executor, taskIDs, planIDs []stri
 	}
 	if len(planIDs) > 0 {
 		params = append(params, "$planIds: [UUID!]")
-		fields = append(fields, "plans: devPlans(filter: {id: {_in: $planIds}}, limit: 1000) { id planNumber }")
+		fields = append(fields, "plans: epics(filter: {id: {_in: $planIds}}, limit: 1000) { id planNumber }")
 		vars["planIds"] = planIDs
 	}
 	raw, err := exec.Execute(ctx,
