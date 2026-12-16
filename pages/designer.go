@@ -18,6 +18,7 @@ import (
 	"example.com/garnish/cards"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/action"
+	gcatalog "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
@@ -219,14 +220,22 @@ func (d *Designer) SubscribeProjectChanged(fn func(string)) func() {
 // is declared once; re-declaring (Files ensuring overlap first) is a
 // no-op so construction order never matters.
 func declareDesignerActions(reg *action.Registry) {
+	pathParam := func() []action.Param {
+		return []action.Param{{
+			Name:     "path",
+			Type:     gcatalog.FieldString,
+			Required: false,
+			Doc:      "A non-empty path is used directly and no picker opens.",
+		}}
+	}
 	for _, a := range []action.Action{
 		{ID: "file.new", Label: "New"},
 		{ID: "page.new", Label: "New Page…"},
 		{ID: "project.new", Label: "New Project…"},
-		{ID: "file.open", Label: "Open"},
+		{ID: "file.open", Label: "Open", Params: pathParam()},
 		{ID: "file.save", Label: "Save"},
-		{ID: "file.saveAs", Label: "Save As…"},
-		{ID: "file.exportGo", Label: "Export Go"},
+		{ID: "file.saveAs", Label: "Save As…", Params: pathParam()},
+		{ID: "file.exportGo", Label: "Export Go", Params: pathParam()},
 		{ID: "edit.undo", Label: "Undo"},
 		{ID: "edit.redo", Label: "Redo"},
 		{ID: "view.preview", Label: "Preview"},
@@ -295,6 +304,15 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 		_, _ = reg.Handle(d, id, h)
 		_, _ = reg.Handle(nil, id, h)
 	}
+	// bindBothArgs is bindBoth for a handler that reads its action.Args.
+	bindBothArgs := func(id string, run func(action.Args)) {
+		h := action.Handler{Run: func(_ context.Context, args action.Args) (action.Result, error) {
+			run(args)
+			return action.Result{}, nil
+		}}
+		_, _ = reg.Handle(d, id, h)
+		_, _ = reg.Handle(nil, id, h)
+	}
 	bindBoth("file.new", func() {
 		d.OpenCanvasTab("")
 		status("New project.")
@@ -313,8 +331,14 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	bindBoth("project.new", func() {
 		d.showNewProjectDialog(status)
 	})
-	bindBoth("file.open", func() {
-		// Pop the file picker (the pickFile seam); cancel does nothing.
+	bindBothArgs("file.open", func(args action.Args) {
+		// A non-empty path argument names the file directly (tests,
+		// scripts, chat tools). Otherwise pop the file picker; cancel does
+		// nothing.
+		if path, _ := args.String("path"); path != "" {
+			d.OpenCanvasTab(path)
+			return
+		}
 		d.openFile("Open", "untitled"+docExt, d.ActivePath(), func(path string) {
 			if path == "" {
 				return
@@ -325,9 +349,13 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	bindScoped("file.save", func() {
 		d.Save(status)
 	})
-	bindBoth("file.saveAs", func() {
+	bindBothArgs("file.saveAs", func(args action.Args) {
 		if d.ActiveCanvas() == nil {
 			status("Nothing to save.")
+			return
+		}
+		if path, _ := args.String("path"); path != "" {
+			d.SaveAs(path, status)
 			return
 		}
 		d.openFile("Save As", "untitled"+docExt, d.ActivePath(), func(path string) {
@@ -337,7 +365,11 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 			d.SaveAs(path, status)
 		})
 	})
-	bindBoth("file.exportGo", func() {
+	bindBothArgs("file.exportGo", func(args action.Args) {
+		if path, _ := args.String("path"); path != "" {
+			d.Export(path, status)
+			return
+		}
 		d.openFile("Export Go", "exported.go", d.ActivePath(), func(path string) {
 			if path == "" {
 				return

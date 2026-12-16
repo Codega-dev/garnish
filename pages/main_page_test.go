@@ -379,7 +379,6 @@ func stubFilePicker(d *Designer, paths map[string]string) {
 // node's props, save, export Go, and validate the output parses.
 func TestMainPage_DragDropExportFlow(t *testing.T) {
 	dir := t.TempDir()
-
 	s := newTestShell(t)
 	stubFilePicker(designerOf(t, s), map[string]string{
 		"Save As":   filepath.Join(dir, "doc.garnish"),
@@ -404,7 +403,7 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 
 	node.Props["text"] = "Mutated"
 
-	mustRunAction(t, s, "file.saveAs")
+	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": filepath.Join(dir, "doc.garnish")})
 	if _, err := os.Stat(filepath.Join(dir, "doc.garnish")); err != nil {
 		t.Fatalf("expected saved file, got %v", err)
 	}
@@ -417,7 +416,7 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 		t.Fatalf("expected Mutated to survive round-trip, got %v", got)
 	}
 
-	mustRunAction(t, s, "file.exportGo")
+	mustRunActionWith(t, s, "file.exportGo", map[string]any{"path": filepath.Join(dir, "exported.go")})
 	exportedBytes, err := os.ReadFile(filepath.Join(dir, "exported.go"))
 	if err != nil {
 		t.Fatalf("expected exported file, got %v", err)
@@ -438,10 +437,8 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.glimmer.go")
-	picks := map[string]string{"Save As": path, "Open": path}
 
 	s := newTestShell(t)
-	stubFilePicker(designerOf(t, s), picks)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
@@ -450,7 +447,7 @@ func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	node := &c.Doc().Root.Children[0]
 	node.Props["text"] = "Mutated"
 
-	mustRunAction(t, s, "file.saveAs")
+	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": path})
 	saved, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("expected saved file at %s, got %v", path, err)
@@ -463,8 +460,7 @@ func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	}
 
 	s2 := newTestShell(t)
-	stubFilePicker(designerOf(t, s2), picks)
-	mustRunAction(t, s2, "file.open")
+	mustRunActionWith(t, s2, "file.open", map[string]any{"path": path})
 	doc2 := designerOf(t, s2).ActiveCanvas().Doc()
 	if len(doc2.Root.Children) != 1 {
 		t.Fatalf("expected one child after reopen, got %d", len(doc2.Root.Children))
@@ -507,11 +503,11 @@ func (page *Page) Build() {
 	d := designerOf(t, s)
 	stubFilePicker(d, map[string]string{"Open": path, "Save As": path})
 	d.ActiveCanvas().Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
-	mustRunAction(t, s, "file.open")
+	mustRunActionWith(t, s, "file.open", map[string]any{"path": path})
 	if !d.ActiveCanvas().OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Label"}) {
 		t.Fatalf("OnDrop should accept Label")
 	}
-	mustRunAction(t, s, "file.saveAs")
+	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": path})
 	out, _ := os.ReadFile(path)
 	got := string(out)
 	if !strings.Contains(got, "PageHelper") {
@@ -584,17 +580,14 @@ func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
 	tmp := filepath.Join(t.TempDir(), "doc.glimmer.go")
-	picks := map[string]string{"Save As": tmp, "Open": tmp}
-	stubFilePicker(designerOf(t, s), picks)
 
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
 		t.Fatalf("seed drop failed")
 	}
-	mustRunAction(t, s, "file.saveAs")
+	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": tmp})
 
 	s2 := newTestShell(t)
-	stubFilePicker(designerOf(t, s2), picks)
-	mustRunAction(t, s2, "file.open")
+	mustRunActionWith(t, s2, "file.open", map[string]any{"path": tmp})
 	c2 := designerOf(t, s2).ActiveCanvas()
 	// 2 nodes: the root and the one Button child.
 	if got := c2.NodeCount(); got != 2 {

@@ -12,6 +12,7 @@ import (
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/action"
+	gcatalog "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -126,6 +127,28 @@ func mustRunActionFrom(t *testing.T, s *MainPage, from core.Widget, id string) {
 	}
 	if _, err := s.commands.Run(context.Background(), from, id, action.EmptyArgs()); err != nil {
 		t.Fatalf("%s did not run from %T: %v", id, from, err)
+	}
+}
+
+// mustRunActionWith runs id through the shell's registry like mustRunAction,
+// passing named argument values. The Args are built against an action that
+// declares the optional string "path" parameter (the file actions' only
+// parameter), so an unknown name or a wrong value type fails the test.
+func mustRunActionWith(t *testing.T, s *MainPage, id string, values map[string]any) {
+	t.Helper()
+	decl := action.Action{ID: id, Params: []action.Param{{
+		Name: "path", Type: gcatalog.FieldString,
+	}}}
+	args, err := action.NewArgs(decl, values)
+	if err != nil {
+		t.Fatalf("%s args: %v", id, err)
+	}
+	from := core.Widget(s)
+	if f := dispatch.Focused(); f != nil {
+		from = f
+	}
+	if _, err := s.commands.Run(context.Background(), from, id, args); err != nil {
+		t.Fatalf("%s did not run: %v", id, err)
 	}
 }
 

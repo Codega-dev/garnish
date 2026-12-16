@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -21,7 +22,11 @@ func isolatePageEnv(t *testing.T) {
 	t.Setenv("APPDATA", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	t.Setenv("GARNISH_CORPUS_DIR", t.TempDir())
+	cfg := appsettings.Load()
+	cfg.CorpusDir = t.TempDir()
+	if err := appsettings.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // headlineLineHeight is the pixel line height the Headline role paints at
