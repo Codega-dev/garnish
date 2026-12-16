@@ -365,9 +365,15 @@ func TestHandComposeNonNodeArgumentStillFlagged(t *testing.T) {
 // composition-named call whose receiver type-checks as something other than
 // a core.Widget — the models.Document.AddChild model edits in
 // pages/configure_data_fence.go and pages/inspector_record.go — is not
-// reported, while the file's real widget sites still are. The fixture
-// tests above pass unmodified: their fixtures do not type-check, so they
-// stay flagged.
+// reported. The scan reports no widget composition sites on the merged tree
+// (every remaining one is marker-dated, document-driven, or lives in a
+// path-excluded file), so the half that proves the receiver check skips only
+// models.Document edits asks the resolver directly: a real widget
+// composition call the resolver type-checks but the scan's path rules
+// exclude — col.AddChild in pages/bugs_shot.go, a *_shot.go file — must not
+// be recorded non-widget, while the two models.Document lines must be. The
+// fixture tests above pass unmodified: their fixtures do not type-check, so
+// they stay flagged.
 func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
@@ -392,11 +398,22 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 			t.Errorf("models.Document edit at %s:%d reported: %+v", inspector, f.Line, f)
 		}
 	}
-	// Neither file keeps a widget site (Plan 1013.2 declared inspector_record's
-	// Record section), so the half that proves the receiver check skips only
-	// models.Document edits asks for widget sites anywhere in the scan.
-	if len(got) == 0 {
-		t.Error("no widget composition sites reported at all — the receiver check skips too much")
+	// The receiver check itself, on the real tree: bugs_shot.go is excluded
+	// from the scan by the _shot.go path rule, but the resolver type-checks
+	// the whole pages package, so its col.AddChild — col is an
+	// *inputs.Container, which implements core.Widget — must not be recorded
+	// non-widget, while the two models.Document edits above must be.
+	shot := filepath.Join(garnishRoot, "pages", "bugs_shot.go")
+	shotLine := composeCallLine(t, shot, "col.AddChild(")
+	nonWidget := handComposeNonWidget(collectComposeDirs(cfg))
+	if nonWidget[shot][shotLine] {
+		t.Errorf("widget composition at %s:%d recorded non-widget — the receiver check skips widgets", shot, shotLine)
+	}
+	if !nonWidget[fence][fenceLine] {
+		t.Errorf("models.Document edit at %s:%d not recorded non-widget", fence, fenceLine)
+	}
+	if !nonWidget[inspector][inspectorLine] {
+		t.Errorf("models.Document edit at %s:%d not recorded non-widget", inspector, inspectorLine)
 	}
 }
 
