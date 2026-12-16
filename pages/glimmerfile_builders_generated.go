@@ -30,5 +30,6 @@ func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 		"NewUml()":                                 func(recvID string) core.Widget { return NewUml() },
 		"NewWiki()":                                func(recvID string) core.Widget { return NewWiki() },
 		"NewWorkflow()":                            func(recvID string) core.Widget { return NewWorkflow() },
+		"newEmptyOptionsForm()":                    func(recvID string) core.Widget { return newEmptyOptionsForm() },
 	}
 }

@@ -103,11 +103,14 @@ everything inside takes its content height. It holds, top to bottom:
   drive, a waiting line. `refreshDetailHeader` writes both from the selected
   queue row and the shared `TransitionOptions` cache, on selection and on each
   tree update (so a State edit or a late fetch lands).
-- **Body** (`ticket-detail-body`) — the Runs panel and then the kind's view,
-  at their natural height; the body does not scroll on its own.
-- **Thread** (`ticket-thread`, headed "Comments") — holds only the title and
-  `ticket-discussion` (see [The thread](#the-thread)). No kind view is ever
-  mounted in it.
+- **Body** (`ticket-detail-body`) — the Runs panel and then the declared
+  Container `ticket-kind-view`, whose default child is `base-ticket`; the
+  selected kind's view is placed in it through `SetContent`. Switching
+  kinds builds the next kind's view afresh (a repeat selection within
+  the same kind reuses it). The body does not scroll on its own.
+- **Thread** (`ticket-thread`, headed "Comments") — declared in Build:
+  holds only the title and `ticket-discussion`
+  (see [The thread](#the-thread)). No kind view is ever mounted in it.
 
 The comments, each at its full height, and the composer scroll with the rest
 of the ticket, and the composer (Note / Email) is the last thing in the

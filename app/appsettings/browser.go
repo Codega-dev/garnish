@@ -120,11 +120,15 @@ func loadFrom(st kvStore, origin string) Settings {
 				s.SchemaPath = stored.SchemaPath
 			}
 			s.APIKey = stored.APIKey
+			s.GoogleFontsAPIKey = stored.GoogleFontsAPIKey
 			s.ExpertAskFirst = stored.ExpertAskFirst
 			s.SearchHideSources = stored.SearchHideSources
 			s.ViewDirs = stored.ViewDirs
 			if stored.ClaimletURL != "" {
 				s.ClaimletURL = stored.ClaimletURL
+			}
+			if stored.CorpusDir != "" {
+				s.CorpusDir = stored.CorpusDir
 			}
 		}
 	}
@@ -151,5 +155,9 @@ func saveTo(st kvStore, s Settings) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(p, data, 0o644)
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
 }

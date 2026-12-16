@@ -27,8 +27,6 @@ var namedSpacingBacklog = map[string]int{
 	"cards/domain_nodes_series.go":    2,
 	"cards/fieldeditors.go":           2,
 	"cards/font_card.go":              8,
-	"cards/glimmer_view.go":           1,
-	"cards/materialize.go":            1,
 	"cards/print_preview.go":          1,
 	"cards/print_section.go":          1,
 	"cards/review_panel.go":           1,

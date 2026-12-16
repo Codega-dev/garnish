@@ -125,6 +125,43 @@ opening an old layout drops its snapshots. The Filter step reuses the shared
 clause machinery (constants only, matching the emit refusal). `TestConfigureUml*`
 covers the new rail, the filter round-trip, and the deprecated Methods slot.
 
+## The UML page view
+
+The UML page (the schema browser diagram, not this wizard) starts small
+and grows by deliberate steps. It persists what is **shown** — the shown
+group set plus individually shown tables — never what is hidden, so a
+group that appears later starts hidden. Older project files that
+persisted hidden groups are converted on the first import after this
+change.
+
+**Start-closed default.** A document whose filter was never set opens on
+the fragments the signed-in user can alter. When there are none, or the
+fragment listing cannot be fetched, it opens with nothing shown and an
+empty-state message over the diagram pointing at the group chips above
+it ("Nothing shown yet. Pick a group above, or right-click a table to
+bring in what links to it.").
+
+**Groups.** One group per schema fragment (`frag:<name>`) plus an
+`other` group for tables no fragment claims. A filled chip (or a checked
+panel box) means the group is shown; outlined/unchecked means it is not.
+Labelling keeps the `name (n)` member count.
+
+**Ghost pills.** Clicking the pill at the end of an edge into a hidden
+table adds just that one table to the view — it does not reveal the
+table's groups, so its group-mates stay hidden.
+
+**Card menu.** Right-clicking a table card offers, beside Pin/Unpin:
+
+- **Show linked tables** — adds every table one reference away (either
+  direction) to the view. Offered only when at least one neighbour is
+  not already visible.
+- **Focus on this table** — replaces the view with this table and its
+  one-reference neighbours.
+- **Remove from view** — takes the table back out, offered only when it
+  was shown individually and no shown group claims it.
+
+Items that would do nothing are omitted rather than shown disabled.
+
 ## Requirements
 
 ```omni-table

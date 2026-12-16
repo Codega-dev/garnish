@@ -25,6 +25,10 @@ type Settings struct {
 	// chatFieldsWired guards the ask-first subscription across repeated
 	// Wire calls.
 	chatFieldsWired bool
+	// save persists cfg; tests replace it to observe save errors.
+	save func(appsettings.Settings) error
+	// lastSaveErr records the most recent save error for tests/diagnostics.
+	lastSaveErr error
 }
 
 // NewSettings builds the Settings page and binds its fields to the
@@ -33,6 +37,11 @@ type Settings struct {
 // and the schema path is a local file path.
 func NewSettings() *Settings {
 	s := &Settings{BaseWidget: core.NewBaseWidget("settings")}
+	s.save = func(cfg appsettings.Settings) error {
+		err := appsettings.Save(cfg)
+		s.lastSaveErr = err
+		return err
+	}
 	s.Build()
 	s.Wire()
 	return s
@@ -82,7 +91,7 @@ func (s *Settings) wireSignOut() {
 // per-frame poll picks the change up and raises the sign-in gate.
 func (s *Settings) signOut() {
 	s.cfg.APIKey = ""
-	_ = appsettings.Save(s.cfg)
+	_ = s.save(s.cfg)
 	if in, ok := core.FindByID(s, "settings-api-key").(*inputs.TextInput); ok && in != nil {
 		in.SetText("")
 		in.SetPlaceholder("not set")
@@ -125,7 +134,7 @@ func (s *Settings) addChatFields() {
 	s.chatFieldsWired = true
 	sw.SubscribeChanged(func(idx int) {
 		s.cfg.ExpertAskFirst = idx == 1
-		_ = appsettings.Save(s.cfg)
+		_ = s.save(s.cfg)
 	})
 }
 
@@ -150,7 +159,7 @@ func (s *Settings) bindField(id, initial string, set func(string)) {
 	in.SetText(initial)
 	in.SubscribeChanged(func(v string) {
 		set(v)
-		_ = appsettings.Save(s.cfg)
+		_ = s.save(s.cfg)
 	})
 }
 
@@ -171,6 +180,6 @@ func (s *Settings) bindSecretField(id string, isSet bool, set func(string)) {
 	}
 	in.SubscribeChanged(func(v string) {
 		set(v)
-		_ = appsettings.Save(s.cfg)
+		_ = s.save(s.cfg)
 	})
 }

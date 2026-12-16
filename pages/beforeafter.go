@@ -21,7 +21,6 @@ import (
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 func init() {
@@ -106,15 +105,24 @@ func (page *ticketDetail) maybeFetchFix(id, kind string) {
 // row's component column — the cross-kind contract every ticket file
 // already binds. Display only — both sides are live widgets the reviewer
 // can poke, neither edits.
-func stageBeforeAfter(host *inputs.Container, id string, row map[string]any) {
+func stageBeforeAfter(hostID, id string, row map[string]any) core.Widget {
 	ticketID := databinding.AsString(gqlsource.RecordValue(row, "id"))
 	component := databinding.AsString(gqlsource.RecordValue(row, "component"))
+	p := NewBeforeAfterPair(hostID + "-pair")
+	note := p.Note()
+	beforeLabel := p.BeforeLabel()
+	before := p.Before()
+	afterLabel := p.AfterLabel()
+	after := p.After()
+	afterNote := p.AfterNote()
+	dropsNote := p.DropsNote()
 	if component == "" {
-		host.AddChild(stagedNote(host.ID()+"-note", "No component — nothing to stage."))
-		return
+		note.SetVisible(true)
+		beforeLabel.SetVisible(false)
+		before.SetVisible(false)
+		return p
 	}
-	host.AddChild(pairLabel(host.ID()+"-before-label", "Before (current)"))
-	host.AddChild(stageBefore(host.ID()+"-before", component))
+	before.SetContent(stageBefore(p.ID()+"-before-content", component))
 	fixCache.Lock()
 	fix, ok := fixCache.fixes[ticketID]
 	fixCache.Unlock()
@@ -124,25 +132,29 @@ func stageBeforeAfter(host *inputs.Container, id string, row map[string]any) {
 		// triager compares the input bare against the input labeled
 		// instead of imagining the difference.
 		if widgetID, label := suggestionOf(row); widgetID != "" && label != "" {
-			if after := stageSuggestedLabel(host.ID()+"-after", component, widgetID, label); after != nil {
-				host.AddChild(pairLabel(host.ID()+"-after-label", "After (suggested label)"))
-				host.AddChild(after)
-				return
+			if w := stageSuggestedLabel(p.ID()+"-after-content", component, widgetID, label); w != nil {
+				afterLabel.SetText("After (suggested label)")
+				afterLabel.SetVisible(true)
+				after.SetVisible(true)
+				after.SetContent(w)
+				return p
 			}
 		}
-		host.AddChild(stagedNote(host.ID()+"-after-note", "No proposed fix for this ticket."))
-		return
+		afterNote.SetVisible(true)
+		return p
 	}
-	after, drops := stageAfter(host.ID()+"-after", component, fix)
-	host.AddChild(pairLabel(host.ID()+"-after-label", "After (proposed fix)"))
-	host.AddChild(after)
+	w, drops := stageAfter(p.ID()+"-after-content", component, fix)
+	afterLabel.SetVisible(true)
+	after.SetVisible(true)
+	after.SetContent(w)
 	if len(drops) > 0 {
-		host.AddChild(stagedNote(host.ID()+"-drops-note",
-			"The fix changes code outside the declarative layout ("+dropReport(drops)+") — sent back for changes."))
+		dropsNote.SetText("The fix changes code outside the declarative layout (" + dropReport(drops) + ") — sent back for changes.")
+		dropsNote.SetVisible(true)
 		if shouldRequestChanges(row, ticketID) {
 			requestChangesAsync(ticketID)
 		}
 	}
+	return p
 }
 
 // stageBefore builds the before side: the component's declarative source
@@ -354,13 +366,6 @@ func requestChangesAsync(ticketID string) {
 			log.Printf("tickets: requesting changes on %s failed: %v", ticketID, err)
 		}
 	}()
-}
-
-// pairLabel heads one side of the pair.
-func pairLabel(id, text string) *inputs.Label {
-	lbl := inputs.NewLabel(id, text)
-	lbl.Typography = theme.UITextStyleCaption
-	return lbl
 }
 
 // stagedNote explains an unstageable side instead of leaving a blank.

@@ -45,6 +45,11 @@ type Wiki struct {
 	drafts     *wikiDrafts
 	historyDlg *wikiHistory
 
+	// saveFile is the scripted-save test seam: when it is non-empty,
+	// persistWikiPage writes the page body to that path instead of calling
+	// the wiki plugin. Production leaves it empty.
+	saveFile string
+
 	// Image assets. A page's markdown references images by a path relative to
 	// the page (e.g. "outlined.assets/base.png" on page ".../alert/outlined"),
 	// which resolves to a Files-store name-path. fs fetches those bytes; imgCache

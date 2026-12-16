@@ -74,10 +74,15 @@ like `TestShell_IsFreedWhenItsTestEnds`, they build a real shell either way.
 garnish allocates heavily at start-up (parsing the project's Go files, reading
 files, style resolution), so the heap is sized by that burst and the Go
 runtime then holds far more than is live. To collect sooner, the GUI path in
-`cmd/garnish/main.go` calls `debug.SetGCPercent(50)` at start-up — but only
-when the `GOGC` environment variable is not set. A person who sets `GOGC`
-keeps their value; to override, set `GOGC` to anything (e.g. `GOGC=100` for
-the default) before launching. Measured on the ticket board, same build,
+`cmd/garnish/main.go` calls `debug.SetGCPercent(50)` at start-up and looks at
+the previous percent it returns — the percent the Go runtime already derived
+from `GOGC`. garnish does not read the environment itself. The runtime
+default 100 is lowered to 50; any other value (including `GOGC=off`, which is
+-1) is kept. An explicit `GOGC=100` cannot be told apart from unset and also
+gets 50, so to keep the runtime default set `GOGC` to anything other than
+100 (e.g. `GOGC=101`) before launching. The decision is the pure function
+`startupGCPercent` (`cmd/garnish/gcpercent.go`), covered by
+`TestStartupGCPercent`. Measured on the ticket board, same build,
 thirty seconds after start, `GOGC=50` plus one `debug.FreeOSMemory()` twelve
 seconds in cut Go memory held from 388 MB to 304 MB (private memory 572 MB
 to 481 MB, working set 475 MB to 380 MB) at the cost of more collections
@@ -124,11 +129,14 @@ It builds the program, starts it from the repository root with an unfocused
 1920 x 1009 window for about twenty seconds, and fails when GPU textures or
 Go held exceed their budgets. It needs a display — like
 `GLIMMER_GPU_PARITY=1` does for glimmer — so it skips unless
-`GARNISH_MEMORY_GATE=1` is set, and plan runs never execute it. With
-`GARNISH_MEMORY_GATE` set, `main` builds the shell directly (no sign-in
-page, so no token is needed), does not maximize, opens the window unfocused
-(`ebiten.RunGameWithOptions` with `InitUnfocused`), and turns perf logging
-on; with it unset, start-up is unchanged.
+`GARNISH_MEMORY_GATE=1` is set, and plan runs never execute it. The test
+starts the program with `--memory-gate`, and with that argument `main`
+builds the shell directly (no sign-in page, so no token is needed), does not
+maximize, opens the window unfocused (`ebiten.RunGameWithOptions` with
+`InitUnfocused`), and turns perf logging on; without the argument,
+start-up is unchanged. The program itself does not read the
+`GARNISH_MEMORY_GATE` environment variable; that variable only opts the
+test in.
 
 ## The budgets
 

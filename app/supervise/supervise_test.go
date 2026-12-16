@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -77,18 +78,62 @@ func TestModuleDecl_ReadsTheModuleLine(t *testing.T) {
 }
 
 // The supervisor must never supervise itself: the child is launched with the
-// marker set, and re-entering the loop there would fork processes forever.
-// There is no opt-out to test — with nothing queued the loop runs in-process
-// by construction (see TestShouldRunSelf), so profilers and debuggers get
-// one process with nothing to configure.
+// marker flag on its command line, and re-entering the loop there would fork
+// processes forever. There is no opt-out to test — with nothing queued the
+// loop runs in-process by construction (see TestShouldRunSelf), so profilers
+// and debuggers get one process with nothing to configure.
 func TestShouldRun_NeverInsideTheSupervisedChild(t *testing.T) {
-	t.Setenv(fixset.SupervisorEnv, "1")
-	if shouldRun() {
+	if shouldRun([]string{fixset.SupervisorFlag}) {
 		t.Error("the supervised child tried to become a supervisor — that forks forever")
 	}
-	t.Setenv(fixset.SupervisorEnv, "")
-	if !shouldRun() {
+	if !shouldRun(nil) {
 		t.Skip("no Go toolchain on PATH, so supervision is correctly declined here")
+	}
+}
+
+// The headless check is requested by an exact argument; a value-carrying
+// form is not the flag and must not trigger a build-only run.
+func TestCheckFlagRequested(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"--supervise-check"}, true},
+		{[]string{"--project", "x", "--supervise-check"}, true},
+		{nil, false},
+		{[]string{"--perf"}, false},
+		{[]string{"--supervise-check=1"}, false},
+	} {
+		if got := checkFlagRequested(tc.args); got != tc.want {
+			t.Errorf("checkFlagRequested(%q) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
+// The child's environment is exactly the inherited one — nothing else. The
+// supervisor marker never travels through it: it is the fixset.SupervisorFlag
+// argument runGUI appends to the child's command line. Neither does the
+// build report: it arrives only as the ReportFlag argument, and only when
+// there is one.
+func TestChildEnv(t *testing.T) {
+	t.Setenv("GARNISH_TEST_CHILDENV_SENTINEL", "present")
+	env := childEnv()
+	if !slices.Contains(env, "GARNISH_TEST_CHILDENV_SENTINEL=present") {
+		t.Error("childEnv lost the inherited environment")
+	}
+	for _, e := range env {
+		if strings.Contains(e, ReportFlag) {
+			t.Errorf("the build report leaked into the child's environment: %q", e)
+		}
+		if strings.HasPrefix(e, fixset.SupervisorFlag) {
+			t.Errorf("the supervisor marker leaked into the child's environment: %q", e)
+		}
+	}
+	if got := guiArgs(nil, "x"); len(got) != 1 || got[0] != ReportFlag+"x" {
+		t.Errorf("guiArgs(nil, \"x\") = %v, want [%q]", got, ReportFlag+"x")
+	}
+	if got := guiArgs(nil, ""); len(got) != 0 {
+		t.Errorf("guiArgs(nil, \"\") = %v, want no element", got)
 	}
 }
 

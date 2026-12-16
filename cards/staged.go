@@ -10,11 +10,12 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// StageFunc renders one staged node from a scope row: the host is the
-// empty container Materialize built for the node, id its widget id, row
-// the scope's row (never nil — clearing drops children without calling).
-// Stagers build display widgets only; a staged node never edits.
-type StageFunc func(host *inputs.Container, id string, row map[string]any)
+// StageFunc renders one staged node from a scope row: hostID the id of
+// the host the row fills, id its widget id, row the scope's row (never
+// nil — clearing drops children without calling). It returns the
+// widget the host shows for the row (nil shows nothing); stagers
+// build display widgets only and never touch the host.
+type StageFunc func(hostID, id string, row map[string]any) core.Widget
 
 var stagedNodes = map[string]StageFunc{}
 
@@ -88,9 +89,7 @@ func (v *GlimmerView) updateEvidence(scope string, row map[string]any) {
 			continue
 		}
 		if row == nil {
-			for _, ch := range v.evidence[i].host.Children() {
-				v.evidence[i].host.RemoveChild(ch)
-			}
+			v.evidence[i].host.SetContent(nil)
 			v.evidence[i].staged = ""
 			continue
 		}
@@ -99,19 +98,16 @@ func (v *GlimmerView) updateEvidence(scope string, row map[string]any) {
 }
 
 // stageEvidence builds the row into one host, unless the host already
-// shows this row id. A previous staging is always dropped first, so the
-// host never shows two findings for one row.
+// shows this row id. A previous staging is always dropped first (by
+// SetContent), so the host never shows two findings for one row.
 func (v *GlimmerView) stageEvidence(bound *boundEvidence, row map[string]any) {
 	id := databinding.AsString(gqlsource.RecordValue(row, "id"))
 	if id != "" && id == bound.staged {
 		return
 	}
-	for _, ch := range bound.host.Children() {
-		bound.host.RemoveChild(ch)
-	}
 	bound.staged = id
 	if id == "" {
 		id = bound.host.ID()
 	}
-	bound.stage(bound.host, id, row)
+	bound.host.SetContent(bound.stage(bound.host.ID(), id, row))
 }

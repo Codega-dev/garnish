@@ -105,12 +105,13 @@ func (e *errorEmbed) Measure() render.Size {
 // FocusableEmbed renderers), so Update re-lays the children out whenever the
 // bounds changed since the last frame.
 //
-// **invariant:** content is non-nil and parented to this widget for the
-// embed's lifetime; gear (when installed) is only visible while the host
-// editor is editable.
+// **invariant:** content is non-nil and is the declared content Container's
+// (host) only child for the embed's lifetime; the gear is declared hidden in
+// Build and shown only while installed and the host editor is editable.
 type embedWidget struct {
 	*core.BaseWidget
 	content core.Widget
+	host    *inputs.Container
 	gear    *inputs.Button
 	onFrame func()
 	// frameHooks are extra per-frame pumps registered while a binding dialog
@@ -136,9 +137,13 @@ func (w *embedWidget) addFrameHook(fn func()) func() {
 }
 
 func newEmbedWidget(id string, content core.Widget) *embedWidget {
-	w := &embedWidget{BaseWidget: core.NewBaseWidget(id), content: content}
+	w := &embedWidget{BaseWidget: core.NewBaseWidget(id)}
 	w.SetSelf(w)
-	w.AddChild(content)
+	w.Build()
+	w.host, _ = core.FindByID(w, id+".content").(*inputs.Container)
+	w.host.SetLayout(&embedFillLayout{})
+	w.content = content
+	w.host.SetContent(content)
 	return w
 }
 
@@ -158,7 +163,7 @@ func (w *embedWidget) Update() {
 func (w *embedWidget) Layout(r render.Rect) {
 	w.SetBounds(r)
 	w.last = r
-	w.content.Layout(r)
+	w.host.Layout(r)
 	if w.gear != nil && w.gear.Base().IsVisible() {
 		sz := w.gear.Measure(render.Constraints{})
 		inset := theme.Active().Tokens.Space(theme.InsetUnitSm) / 2
@@ -168,33 +173,25 @@ func (w *embedWidget) Layout(r render.Rect) {
 
 // swapContent replaces the hosted content widget in place (the embed's
 // Widget() identity — this container — never changes, per the
-// InteractiveEmbed contract). The gear is re-appended so it keeps drawing
-// above the new content.
+// InteractiveEmbed contract). The gear is declared after the content
+// Container in Build, so it always draws above the new content: no
+// re-append.
 func (w *embedWidget) swapContent(c core.Widget) {
-	if w.content != nil {
-		w.RemoveChild(w.content)
-	}
 	w.content = c
-	w.AddChild(c)
-	if w.gear != nil {
-		w.RemoveChild(w.gear)
-		w.AddChild(w.gear)
-	}
+	w.host.SetContent(c)
 	w.Layout(w.Bounds())
 }
 
-// installGear adds the settings affordance (hidden until the host editor is
-// editable — no dead controls) that opens the embed's binding config.
+// installGear arms the settings affordance Build declared (hidden until the
+// host editor is editable — no dead controls) and wires its click to open
+// the embed's binding config.
 func (w *embedWidget) installGear(onClick func()) {
-	g := inputs.NewButton(w.ID()+"-cfg", "")
-	g.SetVariant(theme.ButtonIcon)
-	g.SetFlat(true)
-	g.SetIconName(theme.IconSettings)
-	g.SetTooltip("Settings")
-	g.SetVisible(false)
+	g, _ := core.FindByID(w, w.ID()+"-cfg").(*inputs.Button)
+	if g == nil {
+		return
+	}
 	g.SubscribeClicked(onClick)
 	w.gear = g
-	w.AddChild(g)
 }
 
 // hostEditor walks the parent chain for the editor hosting this embed (the
@@ -221,5 +218,45 @@ func (w *embedWidget) syncGear() {
 	if want != w.gear.Base().IsVisible() {
 		w.gear.SetVisible(want)
 		w.Layout(w.Bounds())
+	}
+}
+
+// embedFillLayout gives every visible child the full layout area, so the
+// content the embed swaps through Container.SetContent fills the embed's
+// bounds exactly as a direct Layout(r) gave it: no padding, no inset, no
+// natural-size shrink.
+type embedFillLayout struct{ core.BaseLayout }
+
+func (embedFillLayout) Measure(children []core.Widget, c render.Constraints) render.Size {
+	w, h := 0, 0
+	for _, ch := range core.VisibleChildren(children) {
+		sz := ch.Measure(c)
+		if sz.W > w {
+			w = sz.W
+		}
+		if sz.H > h {
+			h = sz.H
+		}
+	}
+	return render.Size{W: w, H: h}
+}
+
+func (embedFillLayout) MinSize(children []core.Widget) render.Size {
+	w, h := 0, 0
+	for _, ch := range core.VisibleChildren(children) {
+		mn := ch.Base().Hints.Min
+		if mn.W > w {
+			w = mn.W
+		}
+		if mn.H > h {
+			h = mn.H
+		}
+	}
+	return render.Size{W: w, H: h}
+}
+
+func (embedFillLayout) Arrange(children []core.Widget, area render.Rect) {
+	for _, ch := range core.VisibleChildren(children) {
+		ch.Layout(area)
 	}
 }

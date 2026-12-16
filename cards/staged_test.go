@@ -14,9 +14,9 @@ import (
 // pushed row, skips repeat rows, and clears with the scopes.
 func TestStagedNode_StagesRowSkipsRepeatClears(t *testing.T) {
 	calls := 0
-	cards.RegisterStagedNode("TestEvidence", func(host *inputs.Container, id string, row map[string]any) {
+	cards.RegisterStagedNode("TestEvidence", func(hostID, id string, row map[string]any) core.Widget {
 		calls++
-		host.AddChild(inputs.NewLabel(id+"-staged", "staged"))
+		return inputs.NewLabel(id+"-staged", "staged")
 	})
 
 	v := cards.NewGlimmerView("view")

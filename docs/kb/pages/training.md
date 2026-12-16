@@ -129,7 +129,8 @@ the run has got that far, then shows its evidence:
   by family and stratum, for the misfits step and its caption.
 - **The files on disk.** The run's dataset file and holdout file, counted
   per stratum without being loaded whole, from the corpus directory
-  (`GARNISH_CORPUS_DIR`, else the sibling mci checkout).
+  (the `corpusDir` key of garnish's settings file,
+  `<user config dir>/garnish/settings.json`, else the sibling mci checkout).
 - **The GPU queue.** The GPU strip, and where the training job stands.
 - **The `data` side-channel.** The keys the page reads, which the
   training driver is expected to write: `mcnemar.p`, `mcnemar.discordant`,

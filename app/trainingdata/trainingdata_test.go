@@ -38,8 +38,7 @@ func TestDatasetsResolve(t *testing.T) {
 			t.Fatalf("stage fixture %s: %v", e.Name(), err)
 		}
 	}
-	t.Setenv("GARNISH_CORPUS_DIR", corpus)
-	dir := CorpusDir()
+	dir := CorpusDir(corpus)
 	if _, err := os.Stat(dir); err != nil {
 		t.Skipf("corpus dir %s absent", dir)
 	}
@@ -61,6 +60,14 @@ func TestDatasetsResolve(t *testing.T) {
 				t.Errorf("dataset %q references missing file %s", d.Name, f)
 			}
 		}
+	}
+}
+
+// TestCorpusDirOverrideWins: a non-empty override (the settings file's
+// corpusDir) is returned as given, without searching for a sibling checkout.
+func TestCorpusDirOverrideWins(t *testing.T) {
+	if got := CorpusDir("/some/dir"); got != "/some/dir" {
+		t.Errorf("CorpusDir(%q) = %q, want the override unchanged", "/some/dir", got)
 	}
 }
 

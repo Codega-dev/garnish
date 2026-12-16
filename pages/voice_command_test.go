@@ -256,6 +256,13 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	// seams exist — then no delivery ever reaches the shell.
 	fake.present.Store(true)
 	applyPresence(s)
+	// The watcher's own probe goroutine can record the flip first and post
+	// its delivery after our PollNow saw no change: pump until the delivery
+	// that starts the hotkey has landed, then pin that it started once.
+	pumpUntil(t, s, func() bool {
+		starts, _ := hk.counts()
+		return starts >= 1
+	})
 	if starts, _ := hk.counts(); starts != 1 {
 		t.Fatalf("hotkey started %d times, want 1", starts)
 	}
@@ -263,7 +270,7 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	// Let any boot-time load land, then pin the server's traffic: the
 	// command's seams are all fake, so nothing may reach omni.
 	before := settlePluginCalls(s, omni)
-	queryBefore := omni.hits("/query")
+	mutationsBefore := omni.mutations()
 
 	pressVoiceHotkey(t, s, hk, 350*time.Millisecond)
 	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Sent to the chat." })
@@ -280,8 +287,8 @@ func TestVoiceHotkeyDrivesController(t *testing.T) {
 	if after := settlePluginCalls(s, omni); after != before {
 		t.Errorf("%d new mci handler calls during the command, want 0", after-before)
 	}
-	if got := omni.hits("/query"); got != queryBefore {
-		t.Errorf("%d new /query hits during the command, want 0 (no ticket was filed)", got-queryBefore)
+	if got := omni.mutations(); got != mutationsBefore {
+		t.Errorf("%d GraphQL mutations during the command, want 0 (no ticket was filed)", got-mutationsBefore)
 	}
 }
 
@@ -325,6 +332,10 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	// TestVoiceHotkeyDrivesController for why the flip cannot happen at boot.
 	fake.present.Store(true)
 	applyPresence(s)
+	pumpUntil(t, s, func() bool {
+		starts, _ := hk.counts()
+		return starts >= 1
+	})
 	onDown, onUp := voiceHotkeyCallbacks(t, hk)
 
 	// Hold: the mic wears the listening treatment.

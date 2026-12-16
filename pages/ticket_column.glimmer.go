@@ -5,6 +5,7 @@ package pages
 
 import (
 	"example.com/garnish/cards"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
@@ -39,6 +40,13 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_body.SetStretch(1, 0)
 	ticket_runs := cards.NewTicketRunsPanel("ticket-runs")
 	ticket_detail_body.AddChild(ticket_runs)
+	ticket_kind_view := inputs.NewContainer("ticket-kind-view")
+	catalog.ApplyVariant(ticket_kind_view, "Container", "Plain")
+	ticket_kind_view.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	ticket_kind_view.SetStretch(1, 0)
+	base_ticket := cards.NewBaseTicket()
+	ticket_kind_view.AddChild(base_ticket)
+	ticket_detail_body.AddChild(ticket_kind_view)
 	Container1.AddChild(ticket_detail_body)
 	ticket_thread := inputs.NewContainer("ticket-thread")
 	ticket_thread.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
@@ -47,6 +55,8 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_thread_title := inputs.NewLabel("ticket-thread-title", "Comments")
 	ticket_thread_title.Typography = theme.UITextStyleSubtitle
 	ticket_thread.AddChild(ticket_thread_title)
+	ticket_discussion := cards.NewTicketDiscussion("ticket-discussion")
+	ticket_thread.AddChild(ticket_discussion)
 	Container1.AddChild(ticket_thread)
 	ticketColumn.AddChild(Container1)
 }

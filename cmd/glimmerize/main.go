@@ -77,6 +77,7 @@ func main() {
 	out := flag.String("out", "", "output directory for the rewritten files (default: <dir>/glimmerize-out)")
 	write := flag.Bool("w", false, "write in place instead of -out (DANGEROUS; off by default)")
 	check := flag.Bool("check", false, "verify the existing .glimmer.go instead of lifting: designer-open parse, save round-trip, would-be-lost statements, wire coverage; never writes")
+	debug := flag.Bool("debug", false, "print the synthesized Build's field-local renames to stderr")
 	flag.Parse()
 	if *dir == "" || *typeName == "" {
 		fatal("usage: glimmerize -dir <pkgdir> -type <Type> [-out dir | -w] | glimmerize --check -dir <pkgdir> -type <Type>")
@@ -85,6 +86,7 @@ func main() {
 	if err != nil {
 		fatal("%v", err)
 	}
+	g.debug = *debug
 	if *check {
 		if findings := g.check(); len(findings) > 0 {
 			for _, f := range findings {
@@ -110,6 +112,7 @@ type lifter struct {
 	reg      *catalog.Registry
 	pkg      string
 	resolved map[string]string // widget id -> canonical type goread resolved (NewTable -> "Tree")
+	debug    bool              // print the synthesized Build's field-local renames to stderr (-debug)
 }
 
 func newLifter(dir, typeName string) (*lifter, error) {
@@ -825,7 +828,7 @@ func (g *lifter) synthBuild(methods []compMethod) (string, error) {
 			fieldLocal[fw.field] = fw.local
 		}
 	}
-	if os.Getenv("GLIMMERIZE_DEBUG") != "" {
+	if g.debug {
 		fmt.Fprintf(os.Stderr, "DEBUG fieldLocal=%v\n", fieldLocal)
 	}
 	var body []ast.Stmt

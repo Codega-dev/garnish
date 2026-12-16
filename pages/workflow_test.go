@@ -633,13 +633,44 @@ func TestWorkflow_EdgeGroupHaloWrapsGroup(t *testing.T) {
 	if halo.Shape() != render.ShapeInherit {
 		t.Errorf("halo shape = %v, want the default inherit (no custom rounding)", halo.Shape())
 	}
-	// Drop delivery walks button → group → halo via Parent(): without
-	// SetSelf on the wrapper the group parents to the inner BaseWidget
-	// and badge hits never resolve (releases over group padding, which
-	// hit the halo directly, still worked — hiding the break).
+	// Drop delivery walks button → group → content → halo via Parent():
+	// without SetSelf on the wrapper the content Container parents to
+	// the inner BaseWidget and badge hits never resolve (releases over
+	// group padding, which hit the halo directly, still worked —
+	// hiding the break). The Container sits between group and halo but
+	// is no DropTarget, so findAcceptingTarget skips it and the walk
+	// still lands on the halo.
 	if grp, ok := core.FindByID(w, "edgegrp-t1").(*inputs.ButtonGroup); ok {
-		if grp.Parent() != core.Widget(halo) {
-			t.Errorf("group parent = %T, want the halo wrapper (missing SetSelf)", grp.Parent())
+		if grp.Parent() != core.Widget(halo.content) {
+			t.Errorf("group parent = %T, want the halo's content Container", grp.Parent())
+		}
+		if halo.content == nil || halo.content.Parent() != core.Widget(halo) {
+			var p core.Widget
+			if halo.content != nil {
+				p = halo.content.Parent()
+			}
+			t.Errorf("content parent = %T, want the halo wrapper (missing SetSelf)", p)
+		}
+		kids := grp.Children()
+		if len(kids) == 0 {
+			t.Fatal("edge group has no button to walk from")
+		}
+		wantType := workflowgraph.OutcomeMime("s1")
+		var found core.Widget
+		for node := kids[0]; node != nil && found == nil; node = node.Parent() {
+			dt, ok := node.(dnd.DropTarget)
+			if !ok {
+				continue
+			}
+			for _, mt := range dt.AcceptedTypes() {
+				if mt == wantType {
+					found = node
+					break
+				}
+			}
+		}
+		if found != core.Widget(halo) {
+			t.Errorf("drop-target walk from first badge = %T, want the halo wrapper", found)
 		}
 	}
 	mimes := halo.AcceptedTypes()
