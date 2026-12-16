@@ -3,9 +3,9 @@
 # static web app (index.html + garnish.<hash>.wasm + .br + wasm_exec.js) into an
 # output directory.
 #
-# The output is meant to be copied into the omni repo's webapp/ before
-# `rpmbuild`, so the omni RPM ships the app at /usr/share/omni/webapp and serves
-# it (OMNI_WEBAPP_DIR) at app.<domain>.
+# The output is published to an omni server with `omni app publish`
+# (API key from the OMNI_API_KEY environment variable); it is no longer
+# shipped inside the omni RPM.
 #
 # Usage:
 #   scripts/build-webapp.sh [OUT_DIR]        # default OUT_DIR: ./web/dist
@@ -103,5 +103,5 @@ fi
 echo "==> Web app assembled in ${OUT_DIR}:"
 ls -la "${OUT_DIR}"
 echo
-echo "Next: copy these into the omni repo's webapp/ and rebuild the RPM, e.g."
-echo "  cp -a ${OUT_DIR}/. ../omni/webapp/"
+echo "Next: publish the built app to an omni server (API key from OMNI_API_KEY):"
+echo "  omni app publish -server <origin> -dir ${OUT_DIR}"
