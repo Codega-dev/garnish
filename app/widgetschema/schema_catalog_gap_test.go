@@ -2,11 +2,15 @@ package widgetschema
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -160,57 +164,335 @@ func TestSchemaFieldsAreCatalogFields(t *testing.T) {
 	}
 }
 
-// The binding forms below tie a receiver in a *.glimmer.go file to a glimmer
-// widget type, so a field write through that receiver counts as a saved use of
-// the widget's gap rows. The receiver may be a dotted path (page.tree).
-var (
-	recvRe = `[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*`
+// The census below ties a receiver in a *.glimmer.go file to a glimmer widget
+// type, so a field write through that receiver counts as a saved use of the
+// widget's gap rows. A file is parsed as Go rather than matched line by line:
+// a binding holds at the point of the write, only a type the receiver can
+// really have is credited, and every write on a bound receiver counts.
 
-	// X := pkg.NewT(...) or X, _ := pkg.NewT(...)
-	bindCtor = regexp.MustCompile(`(` + recvRe + `)\s*(?:,\s*[_A-Za-z][A-Za-z0-9_]*)?\s*:?=\s*([A-Za-z_][A-Za-z0-9_]*)\.New([A-Z][A-Za-z0-9_]*)\(`)
-	// X, _ := expr.(*pkg.T) or page.tree, _ = expr.(*pkg.T)
-	bindAssert = regexp.MustCompile(`(` + recvRe + `)\s*(?:,\s*[_A-Za-z][A-Za-z0-9_]*)?\s*:?=[^\n]*\)\.\(\*([A-Za-z_][A-Za-z0-9_]*)\.([A-Z][A-Za-z0-9_]*)\)`)
-	// var X *pkg.T or var X pkg.T on one line; var-block entries are not bound
-	bindVar = regexp.MustCompile(`\bvar\s+(` + recvRe + `)\s+\*?([A-Za-z_][A-Za-z0-9_]*)\.([A-Z][A-Za-z0-9_]*)\b`)
-	// X := &pkg.T{} or X := pkg.T{}
-	bindLit = regexp.MustCompile(`(` + recvRe + `)\s*(?:,\s*[_A-Za-z][A-Za-z0-9_]*)?\s*:?=\s*&?([A-Za-z_][A-Za-z0-9_]*)\.([A-Z][A-Za-z0-9_]*)\{`)
-)
+// savedUseCensus is one file's census: the package names its imports give it,
+// the widget types it constructs under each widget id, its package-level
+// receiver bindings, and the "pkg.Type.Field" keys its functions write.
+type savedUseCensus struct {
+	imports map[string]string
+	ids     map[string]map[string]bool
+	global  map[string]map[string]bool
+	written map[string]bool
+}
 
-// widgetBindings returns, for each receiver in lines, the "pkg.Type" widget
-// types it is bound to. A receiver is bound by a constructor call, a type
-// assertion, a single-line var declaration or a composite literal.
-func widgetBindings(lines []string) map[string][]string {
-	sets := map[string]map[string]bool{}
-	add := func(recv, pkg, typ string) {
-		if recv == "" || pkg == "" || typ == "" {
-			return
-		}
-		if sets[recv] == nil {
-			sets[recv] = map[string]bool{}
-		}
-		sets[recv][pkg+"."+typ] = true
+// savedUses returns the set of "pkg.Type.Field" keys a file writes: for every
+// receiver bound to a widget type, a bare assignment (recv.Field =, including
+// the compound forms and ++/--), or a recv.SetField( call records that field
+// under the type. Getter calls (recv.Field()) and comparisons (recv.Field ==)
+// do not count. A receiver is bound by a constructor call, a type assertion, a
+// var declaration (single-line or block) or a composite literal, and by the
+// parameters of the function it is used in; a binding is the receiver's type
+// at the point of the write, and a package qualifier is normalized to the
+// package's name so an aliased import binds the same type as a plain one.
+func savedUses(lines []string) map[string]bool {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "page.glimmer.go", strings.Join(lines, "\n"), 0)
+	if err != nil {
+		return map[string]bool{}
 	}
-	for _, line := range lines {
-		for _, m := range bindCtor.FindAllStringSubmatch(line, -1) {
-			add(m[1], m[2], m[3])
-		}
-		for _, m := range bindAssert.FindAllStringSubmatch(line, -1) {
-			add(m[1], m[2], m[3])
-		}
-		for _, m := range bindVar.FindAllStringSubmatch(line, -1) {
-			add(m[1], m[2], m[3])
-		}
-		for _, m := range bindLit.FindAllStringSubmatch(line, -1) {
-			add(m[1], m[2], m[3])
+	c := &savedUseCensus{
+		imports: importNames(f),
+		ids:     map[string]map[string]bool{},
+		global:  map[string]map[string]bool{},
+		written: map[string]bool{},
+	}
+	c.collectIDs(f)
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.GenDecl:
+			if d.Tok == token.VAR {
+				c.decl(c.global, d)
+			}
+		case *ast.FuncDecl:
+			bound := copyBindings(c.global)
+			c.fieldList(bound, d.Type.Params)
+			if d.Body != nil {
+				c.walk(bound, d.Body)
+			}
 		}
 	}
-	out := make(map[string][]string, len(sets))
-	for recv, set := range sets {
-		for key := range set {
-			out[recv] = append(out[recv], key)
+	return c.written
+}
+
+// copyBindings is a shallow copy of the binding map: a nested scope rebinds
+// by replacing an entry, never by mutating one.
+func copyBindings(src map[string]map[string]bool) map[string]map[string]bool {
+	dst := make(map[string]map[string]bool, len(src))
+	for recv, types := range src {
+		dst[recv] = types
+	}
+	return dst
+}
+
+// walk visits n in source order, binding receivers and recording writes.
+// Bindings live per scope: a function literal gets a copy of its enclosing
+// bindings, so a name it declares does not leak out.
+func (c *savedUseCensus) walk(bound map[string]map[string]bool, n ast.Node) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			c.assign(bound, n)
+			for _, lhs := range n.Lhs {
+				if sel, ok := lhs.(*ast.SelectorExpr); ok {
+					c.write(bound, sel.X, sel.Sel.Name)
+				}
+			}
+		case *ast.IncDecStmt:
+			if sel, ok := n.X.(*ast.SelectorExpr); ok {
+				c.write(bound, sel.X, sel.Sel.Name)
+			}
+		case *ast.CallExpr:
+			if sel, ok := n.Fun.(*ast.SelectorExpr); ok {
+				if field := strings.TrimPrefix(sel.Sel.Name, "Set"); field != "" && field != sel.Sel.Name {
+					c.write(bound, sel.X, field)
+				}
+			}
+		case *ast.DeclStmt:
+			if gd, ok := n.Decl.(*ast.GenDecl); ok && gd.Tok == token.VAR {
+				c.decl(bound, gd)
+			}
+		case *ast.FuncLit:
+			inner := copyBindings(bound)
+			c.fieldList(inner, n.Type.Params)
+			c.walk(inner, n.Body)
+			return false
+		}
+		return true
+	})
+}
+
+// assign binds the receivers of an assignment: each LHS name takes the type of
+// its RHS expression, or of the one RHS that produces several values
+// (x, _ := pkg.NewT(...), x, ok := expr.(*pkg.T)).
+func (c *savedUseCensus) assign(bound map[string]map[string]bool, as *ast.AssignStmt) {
+	if as.Tok != token.DEFINE && as.Tok != token.ASSIGN {
+		return
+	}
+	switch {
+	case len(as.Rhs) == len(as.Lhs):
+		for i, lhs := range as.Lhs {
+			c.bindExpr(bound, lhs, as.Rhs[i])
+		}
+	case len(as.Rhs) == 1:
+		c.bindExpr(bound, as.Lhs[0], as.Rhs[0])
+	}
+}
+
+// bindExpr binds lhs to the widget type rhs gives it: a constructor call, a
+// composite literal (with or without &), or a type assertion it can really
+// yield.
+func (c *savedUseCensus) bindExpr(bound map[string]map[string]bool, lhs, rhs ast.Expr) {
+	id, ok := lhs.(*ast.Ident)
+	if !ok || id.Name == "_" {
+		return
+	}
+	switch r := rhs.(type) {
+	case *ast.CallExpr:
+		if typ, ok := c.ctorType(r); ok {
+			c.bind(bound, id.Name, typ)
+		}
+	case *ast.UnaryExpr:
+		if r.Op == token.AND {
+			c.bindExpr(bound, lhs, r.X)
+		}
+	case *ast.CompositeLit:
+		if typ, ok := c.qualifiedType(r.Type); ok {
+			c.bind(bound, id.Name, typ)
+		}
+	case *ast.TypeAssertExpr:
+		if typ, ok := c.qualifiedType(r.Type); ok && c.assertReal(bound, r.X, typ) {
+			c.bind(bound, id.Name, typ)
 		}
 	}
-	return out
+}
+
+// bind makes typ the receiver's binding from here on.
+func (c *savedUseCensus) bind(bound map[string]map[string]bool, recv, typ string) {
+	bound[recv] = map[string]bool{typ: true}
+}
+
+// decl binds a var declaration's names from its type or its values.
+func (c *savedUseCensus) decl(bound map[string]map[string]bool, gd *ast.GenDecl) {
+	for _, spec := range gd.Specs {
+		vs, ok := spec.(*ast.ValueSpec)
+		if !ok {
+			continue
+		}
+		for i, name := range vs.Names {
+			switch {
+			case vs.Type != nil:
+				if typ, ok := c.qualifiedType(vs.Type); ok {
+					c.bind(bound, name.Name, typ)
+				}
+			case i < len(vs.Values):
+				c.bindExpr(bound, name, vs.Values[i])
+			}
+		}
+	}
+}
+
+// fieldList binds a parameter list's names to their widget types.
+func (c *savedUseCensus) fieldList(bound map[string]map[string]bool, fl *ast.FieldList) {
+	if fl == nil {
+		return
+	}
+	for _, f := range fl.List {
+		typ, ok := c.qualifiedType(f.Type)
+		if !ok {
+			continue
+		}
+		for _, name := range f.Names {
+			c.bind(bound, name.Name, typ)
+		}
+	}
+}
+
+// write records field on every type the receiver is bound to.
+func (c *savedUseCensus) write(bound map[string]map[string]bool, recv ast.Expr, field string) {
+	for typ := range bound[exprKey(recv)] {
+		c.written[typ+"."+field] = true
+	}
+}
+
+// exprKey is the binding name of a receiver expression: an identifier or a
+// dotted selector path (page.tree).
+func exprKey(e ast.Expr) string {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.SelectorExpr:
+		if k := exprKey(e.X); k != "" {
+			return k + "." + e.Sel.Name
+		}
+	}
+	return ""
+}
+
+// importNames maps a file's local package qualifiers to the package's name
+// (the last element of its import path): an aliased import `in "…/inputs"`
+// maps "in" to "inputs".
+func importNames(f *ast.File) map[string]string {
+	names := map[string]string{}
+	for _, imp := range f.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		pkg := path[strings.LastIndex(path, "/")+1:]
+		local := pkg
+		if imp.Name != nil {
+			if imp.Name.Name == "_" || imp.Name.Name == "." {
+				continue
+			}
+			local = imp.Name.Name
+		}
+		names[local] = pkg
+	}
+	return names
+}
+
+// qualifiedType returns the "pkg.Type" a *pkg.Type or pkg.Type expression
+// names, with the package qualifier normalized through the file's imports.
+func (c *savedUseCensus) qualifiedType(e ast.Expr) (string, bool) {
+	if star, ok := e.(*ast.StarExpr); ok {
+		e = star.X
+	}
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+	ident, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	pkg := ident.Name
+	if real, ok := c.imports[pkg]; ok {
+		pkg = real
+	}
+	return pkg + "." + sel.Sel.Name, true
+}
+
+// ctorType returns the "pkg.Type" a constructor call builds: pkg.NewType(...).
+func (c *savedUseCensus) ctorType(call *ast.CallExpr) (string, bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !strings.HasPrefix(sel.Sel.Name, "New") || sel.Sel.Name == "New" {
+		return "", false
+	}
+	ident, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	pkg := ident.Name
+	if real, ok := c.imports[pkg]; ok {
+		pkg = real
+	}
+	return pkg + "." + strings.TrimPrefix(sel.Sel.Name, "New"), true
+}
+
+// collectIDs records, under each widget id, the widget types the file
+// constructs it as: inputs.NewTree("rows") makes "rows" a Tree.
+func (c *savedUseCensus) collectIDs(f *ast.File) {
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) == 0 {
+			return true
+		}
+		typ, ok := c.ctorType(call)
+		if !ok {
+			return true
+		}
+		lit, ok := call.Args[0].(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		id, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			return true
+		}
+		if c.ids[id] == nil {
+			c.ids[id] = map[string]bool{}
+		}
+		c.ids[id][typ] = true
+		return true
+	})
+}
+
+// findID returns the widget id a FindByID(…, "id") call looks up.
+func findID(call *ast.CallExpr) (string, bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "FindByID" || len(call.Args) < 2 {
+		return "", false
+	}
+	lit, ok := call.Args[1].(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	id, err := strconv.Unquote(lit.Value)
+	return id, err == nil
+}
+
+// assertReal reports whether an assertion expr.(*typ) can really yield typ: it
+// cannot when expr is a receiver already bound to another widget type, nor
+// when it looks up a widget id the file constructs as another type.
+func (c *savedUseCensus) assertReal(bound map[string]map[string]bool, expr ast.Expr, typ string) bool {
+	switch e := expr.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		if types := bound[exprKey(expr)]; len(types) > 0 && !types[typ] {
+			return false
+		}
+	case *ast.CallExpr:
+		if id, ok := findID(e); ok {
+			if types := c.ids[id]; len(types) > 0 && !types[typ] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // glimmerGoFiles returns the absolute paths of every *.glimmer.go file,
@@ -255,34 +537,86 @@ func glimmerGoFiles(t *testing.T) []string {
 	return files
 }
 
-// writtenFields returns the set of "pkg.Type.Field" keys a file writes: for
-// every receiver bound to a widget type, a bare assignment (recv.Field =,
-// including the compound forms) or a recv.SetField( call records that field
-// under each type the receiver is bound to. Getter calls (recv.Field()) and
-// comparisons (recv.Field ==) do not count.
-func writtenFields(lines []string, bindings map[string][]string) map[string]bool {
-	written := map[string]bool{}
-	for recv, types := range bindings {
-		q := regexp.QuoteMeta(recv)
-		assign := regexp.MustCompile(`(?:^|[^\w.])` + q + `\.([A-Z][A-Za-z0-9_]*)\s*[-+*/]?=(?:[^=]|$)`)
-		setter := regexp.MustCompile(`(?:^|[^\w.])` + q + `\.Set([A-Z][A-Za-z0-9_]*)\(`)
-		for _, line := range lines {
-			if !strings.Contains(line, "=") && !strings.Contains(line, ".Set") {
-				continue
-			}
-			if m := assign.FindStringSubmatch(line); m != nil {
-				for _, typ := range types {
-					written[typ+"."+m[1]] = true
-				}
-			}
-			if m := setter.FindStringSubmatch(line); m != nil {
-				for _, typ := range types {
-					written[typ+"."+m[1]] = true
-				}
-			}
-		}
+// TestSavedUsesBinding pins the census's binding rules: a type is credited
+// only where the receiver can really have it, every write on a bound receiver
+// counts, and a receiver is bound however it is declared.
+func TestSavedUsesBinding(t *testing.T) {
+	const preamble = `package page
+
+import (
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
+`
+	tests := []struct {
+		name string
+		src  string
+		want []string
+		not  []string
+	}{
+		{
+			name: "a table looked up and asserted as a tree is not a tree",
+			src: `func f(page core.Widget) {
+	table := inputs.NewTable("rows")
+	tree, _ := core.FindByID(page, "rows").(*inputs.Tree)
+	tree.SetColumns(nil)
+	table.SetColumns(nil)
+}`,
+			want: []string{"inputs.Table.Columns"},
+			not:  []string{"inputs.Tree.Columns"},
+		},
+		{
+			name: "an id the file constructs as a tree is a tree",
+			src: `func f(page core.Widget) {
+	tree := inputs.NewTree("rows")
+	looked, _ := core.FindByID(page, "rows").(*inputs.Tree)
+	looked.SetColumns(nil)
+}`,
+			want: []string{"inputs.Tree.Columns"},
+		},
+		{
+			name: "a target of a multi-assignment binds like the first",
+			src: `func f() {
+	btn, group := inputs.NewButton("b", ""), inputs.NewButtonGroup("g", 0)
+	btn.Menu = nil
+	group.SetSwitchOn(true)
+}`,
+			want: []string{"inputs.Button.Menu", "inputs.ButtonGroup.SwitchOn"},
+		},
+		{
+			name: "every write on a line counts",
+			src: `func f() {
+	btn := inputs.NewButton("b", "")
+	btn.Text = "x"; btn.Menu = nil
+}`,
+			want: []string{"inputs.Button.Text", "inputs.Button.Menu"},
+		},
+		{
+			name: "a var block binds",
+			src: `var (
+	group *inputs.ButtonGroup
+)
+
+func f() { group.SetSwitchOn(true) }`,
+			want: []string{"inputs.ButtonGroup.SwitchOn"},
+		},
 	}
-	return written
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := savedUses(strings.Split(preamble+tt.src, "\n"))
+			for _, key := range tt.want {
+				if !got[key] {
+					t.Errorf("missing %s; got %v", key, got)
+				}
+			}
+			for _, key := range tt.not {
+				if got[key] {
+					t.Errorf("unexpected %s", key)
+				}
+			}
+		})
+	}
 }
 
 // TestGapFieldSavedUses counts, for every gap row and every schema-only type,
@@ -333,7 +667,7 @@ func TestGapFieldSavedUses(t *testing.T) {
 			t.Fatalf("reading %s: %v", path, err)
 		}
 		lines := strings.Split(string(data), "\n")
-		written := writtenFields(lines, widgetBindings(lines))
+		written := savedUses(lines)
 		for i, g := range gaps {
 			if written[g.pkg+"."+g.widget+"."+g.field.Name] {
 				uses[i]++
