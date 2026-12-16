@@ -33,6 +33,7 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.9.2 // indirect
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
@@ -46,7 +47,6 @@ require (
 	github.com/go-text/typesetting v0.3.0 // indirect
 	github.com/jezek/xgb v1.1.1 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
-	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c // indirect
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
 	github.com/yuin/goldmark v1.8.2 // indirect
 	golang.org/x/exp/shiny v0.0.0-20250606033433-dcc06ee1d476 // indirect
@@ -71,7 +71,7 @@ replace example.com/omnitable => ../omnitable
 // generation pipeline in-process, replacing the previous HTTP genservice
 // hop. Both modules are versioned together.
 
-replace github.com/hajimehoshi/ebiten/v2 => ../../../../../tmp/ebiten-canonical
+replace github.com/hajimehoshi/ebiten/v2 => github.com/ricochet2200/ebiten/v2 v2.0.0-20260710120053-5d4f53d7c199
 
 // local checkout until ariadne v0.1.0 is tagged; delete this line then
 replace github.com/ricochet2200/ariadne => ../ariadne
