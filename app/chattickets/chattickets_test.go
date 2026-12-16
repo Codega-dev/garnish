@@ -76,7 +76,7 @@ func TestLoadBuildsTheFiledForest(t *testing.T) {
 		t.Fatalf("roots = %v, want filing order task,plan,bug", got)
 	}
 	plan := set.Roots[1]
-	if plan.PlanNumber != 117 || plan.State != "running" || plan.Category != CategoryInProgress {
+	if plan.EpicNumber != 117 || plan.State != "running" || plan.Category != CategoryInProgress {
 		t.Errorf("plan = %+v, want Plan 117 running/in_progress", plan)
 	}
 	if len(plan.Children) != 2 || plan.Children[0].ID != "step1" || plan.Children[1].ID != "step2" {
@@ -141,73 +141,73 @@ func TestLoadWithNoIDsSendsNoQuery(t *testing.T) {
 	}
 }
 
-// planFake answers the ticket id query with a tasks row and a devplans row,
-// and the plan-number request from canned numbers. rejectPlans makes the
-// server refuse devPlans the way an older schema does.
-type planFake struct {
-	rejectPlans bool
+// epicFake answers the ticket id query with a tasks row and an epics row,
+// and the epic-number request from canned numbers. rejectEpics makes the
+// server refuse epics the way an older schema does.
+type epicFake struct {
+	rejectEpics bool
 	numbered    []string
 }
 
-func (f *planFake) Execute(_ context.Context, doc string, vars map[string]any) (json.RawMessage, error) {
+func (f *epicFake) Execute(_ context.Context, doc string, vars map[string]any) (json.RawMessage, error) {
 	switch {
 	case strings.Contains(doc, "tickets(filter: {id:"):
 		return json.RawMessage(`{"tickets":[
 			{"id":"task","kind":"tasks","title":"A task plan","stateId":"s","createdAt":"2026-10-27T10:00:00Z"},
-			{"id":"dp","kind":"devplans","title":"A filed Plan","stateId":"s","createdAt":"2026-10-27T11:00:00Z"}]}`), nil
+			{"id":"dp","kind":"epics","title":"A filed Epic","stateId":"s","createdAt":"2026-10-27T11:00:00Z"}]}`), nil
 	case strings.Contains(doc, "tickets(filter: {parentId:"):
 		return json.RawMessage(`{"tickets":[]}`), nil
 	case strings.Contains(doc, "workflowStates"):
 		return json.RawMessage(`{"workflowStates":[{"id":"s","name":"open","category":"OPEN"}]}`), nil
 	case strings.Contains(doc, "planNumber"):
 		f.numbered = append(f.numbered, doc)
-		hasPlans := strings.Contains(doc, "devPlans")
-		if hasPlans && f.rejectPlans {
-			return nil, errors.New(`Cannot query field "devPlans" on type "Query"`)
+		hasEpics := strings.Contains(doc, "epics")
+		if hasEpics && f.rejectEpics {
+			return nil, errors.New(`Cannot query field "epics" on type "Query"`)
 		}
 		body := `{"tasks":[{"id":"task","planNumber":117}]`
-		if hasPlans {
-			body += `,"plans":[{"id":"dp","planNumber":856}]`
+		if hasEpics {
+			body += `,"epics":[{"id":"dp","planNumber":856}]`
 		}
 		return json.RawMessage(body + `}`), nil
 	}
 	return json.RawMessage(`{}`), nil
 }
 
-func TestPlanNumbersReadsPlans(t *testing.T) {
-	exec := &planFake{}
+func TestEpicNumbersReadsEpics(t *testing.T) {
+	exec := &epicFake{}
 	set, err := Load(context.Background(), exec, []string{"task", "dp"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(exec.numbered) != 1 {
-		t.Fatalf("plan-number requests = %d, want 1 (tasks and devPlans together)", len(exec.numbered))
+		t.Fatalf("epic-number requests = %d, want 1 (tasks and epics together)", len(exec.numbered))
 	}
 	doc := exec.numbered[0]
-	if !strings.Contains(doc, "tasks: tasks(") || !strings.Contains(doc, "plans: devPlans(") {
-		t.Errorf("request %q lacks the aliased tasks and devPlans fields", doc)
+	if !strings.Contains(doc, "tasks: tasks(") || !strings.Contains(doc, "epics: epics(") {
+		t.Errorf("request %q lacks the aliased tasks and epics fields", doc)
 	}
-	if got, _ := set.ByID("dp"); got.PlanNumber != 856 {
-		t.Errorf("devplans row plan number = %d, want 856", got.PlanNumber)
+	if got, _ := set.ByID("dp"); got.EpicNumber != 856 {
+		t.Errorf("epics row epic number = %d, want 856", got.EpicNumber)
 	}
-	if got, _ := set.ByID("task"); got.PlanNumber != 117 {
-		t.Errorf("tasks row plan number = %d, want 117", got.PlanNumber)
+	if got, _ := set.ByID("task"); got.EpicNumber != 117 {
+		t.Errorf("tasks row epic number = %d, want 117", got.EpicNumber)
 	}
 }
 
-func TestPlanNumbersFallsBackWithoutPlans(t *testing.T) {
-	exec := &planFake{rejectPlans: true}
+func TestEpicNumbersFallsBackWithoutEpics(t *testing.T) {
+	exec := &epicFake{rejectEpics: true}
 	set, err := Load(context.Background(), exec, []string{"task", "dp"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(exec.numbered) != 2 || strings.Contains(exec.numbered[1], "devPlans") {
+	if len(exec.numbered) != 2 || strings.Contains(exec.numbered[1], "epics") {
 		t.Fatalf("requests = %q, want the combined one then tasks alone", exec.numbered)
 	}
-	if got, _ := set.ByID("task"); got.PlanNumber != 117 {
-		t.Errorf("tasks row plan number = %d, want 117", got.PlanNumber)
+	if got, _ := set.ByID("task"); got.EpicNumber != 117 {
+		t.Errorf("tasks row epic number = %d, want 117", got.EpicNumber)
 	}
-	if got, ok := set.ByID("dp"); !ok || got.PlanNumber != 0 {
-		t.Errorf("devplans row = %+v, %v, want present without a number", got, ok)
+	if got, ok := set.ByID("dp"); !ok || got.EpicNumber != 0 {
+		t.Errorf("epics row = %+v, %v, want present without a number", got, ok)
 	}
 }

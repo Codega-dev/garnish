@@ -35,14 +35,14 @@ func TestCardFields_Vocabulary(t *testing.T) {
 	}
 }
 
-// TestDecorateCard_FillsValuesForPlanTaskWithParent: a plan task row with
+// TestDecorateCard_FillsValuesForEpicTaskWithParent: an epic task row with
 // a parent carries every field's value — the kind's label, the state's
 // label in its tone, the assignee, the parent's title, and Changed and
 // Created as relative times against the given now.
-func TestDecorateCard_FillsValuesForPlanTaskWithParent(t *testing.T) {
+func TestDecorateCard_FillsValuesForEpicTaskWithParent(t *testing.T) {
 	now := time.Date(2026, time.November, 27, 15, 4, 0, 0, time.UTC)
 	record := map[string]any{
-		"kind":      "plantasks",
+		"kind":      "epictasks",
 		"title":     "Epic 448.2 — review the lanes",
 		"state":     map[string]any{"name": "in_review", "category": "open", "stateType": "in_progress", "turn": "human"},
 		"assignee":  map[string]any{"name": "Rick"},
@@ -126,7 +126,7 @@ func cardValue(card inputs.KanbanCard, key string) (inputs.KanbanCardValue, bool
 	return inputs.KanbanCardValue{}, false
 }
 
-// TestDecorateCard_TierAndProgress: a plan task with tier mid and no
+// TestDecorateCard_TierAndProgress: an epic task with tier mid and no
 // children has Tier and no Progress; 3 of 7 children done is a 3/7
 // progress value in Info; 4 of 4 is Success; a bug has neither. Tier and
 // Progress sit after Changed and before Created.
@@ -142,12 +142,12 @@ func TestDecorateCard_TierAndProgress(t *testing.T) {
 		return card
 	}
 
-	pt := decorate("pt1", "plantasks")
+	pt := decorate("pt1", "epictasks")
 	if v, ok := cardValue(pt, "tier"); !ok || v.Text != "mid" || v.HasProgress {
-		t.Errorf("plan task tier = %+v (%v), want the text mid", v, ok)
+		t.Errorf("epic task tier = %+v (%v), want the text mid", v, ok)
 	}
 	if v, ok := cardValue(pt, "progress"); ok {
-		t.Errorf("plan task with no children has progress %+v, want none", v)
+		t.Errorf("epic task with no children has progress %+v, want none", v)
 	}
 	var keys []string
 	for _, v := range pt.Values {
@@ -163,7 +163,7 @@ func TestDecorateCard_TierAndProgress(t *testing.T) {
 		t.Errorf("3 of 7 progress = %+v (%v), want 3/7, \"3 of 7\", Info", v, ok)
 	}
 	if v, ok := cardValue(p1, "tier"); ok {
-		t.Errorf("a plan has tier %+v, want none", v)
+		t.Errorf("an epic has tier %+v, want none", v)
 	}
 
 	p2 := decorate("p2", "plans")
@@ -182,7 +182,7 @@ func TestDecorateCard_TierAndProgress(t *testing.T) {
 	// No extras at all: neither field.
 	var bare inputs.KanbanCard
 	bare.Key = "pt1"
-	DecorateCard(map[string]any{"kind": "plantasks"}, &bare, now, nil)
+	DecorateCard(map[string]any{"kind": "epictasks"}, &bare, now, nil)
 	if _, ok := cardValue(bare, "tier"); ok {
 		t.Error("nil extras gave a tier")
 	}

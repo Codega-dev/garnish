@@ -48,8 +48,8 @@ type detailFake struct {
 }
 
 type detailFakeKind struct {
-	root string // "devPlans"
-	typ  string // "DevPlans"
+	root string // "epics"
+	typ  string // "Epics"
 }
 
 func newDetailFake(t *testing.T) *detailFake {
@@ -58,10 +58,10 @@ func newDetailFake(t *testing.T) *detailFake {
 		t:            t,
 		types:        map[string][]detailFieldInfo{},
 		rows:         map[string]map[string]any{},
-		ticketKind:   "devplans",
+		ticketKind:   "epics",
 		templateName: "SFT Training",
 	}
-	f.addKind("devPlans", "DevPlans")
+	f.addKind("epics", "Epics")
 	f.addKind("templateTickets", "TemplateTickets")
 	f.addKind("tickets", "Tickets")
 	f.types["TicketTemplates"] = []detailFieldInfo{
@@ -229,13 +229,13 @@ func detailStringsEqual(got, want []string) bool {
 // owner and the created time, no query needed.
 func TestTicketDetails_AnchorFieldsFromPushedRow(t *testing.T) {
 	fake := newDetailFake(t)
-	fake.types["DevPlans"] = detailAnchorFieldList()
+	fake.types["Epics"] = detailAnchorFieldList()
 	created := "2026-10-27T10:00:00Z"
-	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "title": "Add retry", "createdAt": created}
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "title": "Add retry", "createdAt": created}
 	d := fake.newView()
 
 	d.SetRow(map[string]any{
-		"id": "d-1", "kind": "devplans", "title": "Add retry",
+		"id": "d-1", "kind": "epics", "title": "Add retry",
 		"assignee":  map[string]any{"name": "Rick"},
 		"ownerUser": map[string]any{"name": "Sam"},
 		"createdAt": created,
@@ -259,14 +259,14 @@ func TestTicketDetails_AnchorFieldsFromPushedRow(t *testing.T) {
 // humanized labels, not the row's key order or alphabetical.
 func TestTicketDetails_KindFieldsInDeclarationOrder(t *testing.T) {
 	fake := newDetailFake(t)
-	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+	fake.types["Epics"] = append(detailAnchorFieldList(),
 		detailFieldInfo{Name: "execTier", Type: "String", Kind: "SCALAR"},
 		detailFieldInfo{Name: "priority", Type: "tickets_priorityEnum", Kind: "ENUM"},
 		detailFieldInfo{Name: "points", Type: "Int", Kind: "SCALAR"},
 	)
-	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "execTier": "tier-2", "priority": "high", "points": 3}
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "execTier": "tier-2", "priority": "high", "points": 3}
 	d := fake.newView()
-	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T"})
 	pumpDetail(t, d, func() bool { return d.loaded })
 
 	if want := []string{"Exec tier", "Priority", "Points"}; !detailStringsEqual(detailLabels(d.shownFields), want) {
@@ -282,7 +282,7 @@ func TestTicketDetails_KindFieldsInDeclarationOrder(t *testing.T) {
 // related object's name.
 func TestTicketDetails_HiddenFields(t *testing.T) {
 	fake := newDetailFake(t)
-	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+	fake.types["Epics"] = append(detailAnchorFieldList(),
 		detailFieldInfo{Name: "templateId", Type: "UUID", Kind: "SCALAR"},
 		detailFieldInfo{Name: "template", Type: "TicketTemplates", Kind: "OBJECT"},
 		detailFieldInfo{Name: "mysteryId", Type: "UUID", Kind: "SCALAR"},
@@ -295,7 +295,7 @@ func TestTicketDetails_HiddenFields(t *testing.T) {
 		detailFieldInfo{Name: "tags", Type: "String", Kind: "LIST"},
 	)
 	fake.templateName = "SFT Training"
-	fake.rows["devPlansByID"] = map[string]any{
+	fake.rows["epicsByID"] = map[string]any{
 		"id": "d-1", "title": "T", "templateId": "tmpl-1",
 		"template":  map[string]any{"name": "SFT Training"},
 		"mysteryId": "m-1", "evidence": map[string]any{"a": 1}, "createdBy": "admin",
@@ -303,7 +303,7 @@ func TestTicketDetails_HiddenFields(t *testing.T) {
 		"nearby": "Lab 4",
 	}
 	d := fake.newView()
-	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T"})
 	pumpDetail(t, d, func() bool { return d.loaded })
 
 	labels := map[string]bool{}
@@ -328,22 +328,22 @@ func TestTicketDetails_HiddenFields(t *testing.T) {
 // Created At column, enums as stored.
 func TestTicketDetails_ValueFormats(t *testing.T) {
 	fake := newDetailFake(t)
-	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+	fake.types["Epics"] = append(detailAnchorFieldList(),
 		detailFieldInfo{Name: "blocked", Type: "Boolean", Kind: "SCALAR"},
 		field("doneFlag", "Boolean", "SCALAR"),
 		field("dueAt", "DateTime", "SCALAR"),
-		field("level", "DevPlans_levelEnum", "ENUM"),
+		field("stage", "Epics_stageEnum", "ENUM"),
 		field("points", "Int", "SCALAR"),
 	)
 	due := "2026-10-27T10:00:00Z"
-	fake.rows["devPlansByID"] = map[string]any{
-		"id": "d-1", "blocked": true, "doneFlag": false, "dueAt": due, "level": "high", "points": 4,
+	fake.rows["epicsByID"] = map[string]any{
+		"id": "d-1", "blocked": true, "doneFlag": false, "dueAt": due, "stage": "high", "points": 4,
 	}
 	d := fake.newView()
-	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T"})
 	pumpDetail(t, d, func() bool { return d.loaded })
 
-	checks := map[string]string{"Blocked": "Yes", "Done flag": "No", "Level": "high", "Points": "4"}
+	checks := map[string]string{"Blocked": "Yes", "Done flag": "No", "Stage": "high", "Points": "4"}
 	tv, _ := timefmt.Detect(due)
 	checks["Due at"] = timefmt.Auto(tv, time.Now())
 	for label, want := range checks {
@@ -363,16 +363,16 @@ func field(name, typ, kind string) detailFieldInfo {
 func TestTicketDetails_LongTextAsSection(t *testing.T) {
 	fake := newDetailFake(t)
 	long := strings.Repeat("word ", 20) // 100 characters
-	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+	fake.types["Epics"] = append(detailAnchorFieldList(),
 		field("notes", "String", "SCALAR"),
 		field("brief", "String", "SCALAR"),
 		field("status", "String", "SCALAR"),
 	)
-	fake.rows["devPlansByID"] = map[string]any{
+	fake.rows["epicsByID"] = map[string]any{
 		"id": "d-1", "notes": "line one\nline two", "brief": long, "status": "ok",
 	}
 	d := fake.newView()
-	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T"})
 	pumpDetail(t, d, func() bool { return d.loaded })
 
 	if want := []string{"Status"}; !detailStringsEqual(detailLabels(d.shownFields), want) {
@@ -401,14 +401,14 @@ func TestTicketDetails_LongTextAsSection(t *testing.T) {
 // their labels.
 func TestTicketDetails_EmptyFieldsFold(t *testing.T) {
 	fake := newDetailFake(t)
-	fake.types["DevPlans"] = append(detailAnchorFieldList(),
+	fake.types["Epics"] = append(detailAnchorFieldList(),
 		field("notes", "String", "SCALAR"),
 		field("points", "Int", "SCALAR"),
 		field("summary", "String", "SCALAR"),
 	)
-	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "notes": "", "summary": "shown"}
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "notes": "", "summary": "shown"}
 	d := fake.newView()
-	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T"})
 	pumpDetail(t, d, func() bool { return d.loaded })
 
 	if want := []string{"Summary"}; !detailStringsEqual(detailLabels(d.shownFields), want) {
@@ -432,11 +432,11 @@ func TestTicketDetails_EmptyFieldsFold(t *testing.T) {
 // when empty; a fetched description replaces the pushed one.
 func TestTicketDetails_DescriptionMarkdown(t *testing.T) {
 	fake := newDetailFake(t)
-	fake.types["DevPlans"] = detailAnchorFieldList()
-	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "title": "T", "description": "Fetched **markdown** body"}
+	fake.types["Epics"] = detailAnchorFieldList()
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "title": "T", "description": "Fetched **markdown** body"}
 	d := fake.newView()
 
-	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T", "description": "Pushed body"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T", "description": "Pushed body"})
 	if got := d.BodyText(); !strings.Contains(got, "Pushed body") {
 		t.Fatalf("pushed description = %q", got)
 	}
@@ -452,7 +452,7 @@ func TestTicketDetails_DescriptionMarkdown(t *testing.T) {
 		t.Errorf("fetched description = %q, want the full row's", got)
 	}
 
-	d.SetRow(map[string]any{"id": "d-2", "kind": "devplans", "title": "T2"})
+	d.SetRow(map[string]any{"id": "d-2", "kind": "epics", "title": "T2"})
 	if d.description.Base().IsVisible() {
 		t.Error("description visible for a row without one")
 	}
@@ -506,13 +506,13 @@ func TestTicketDetails_TemplateDataFields(t *testing.T) {
 // ticket is dropped.
 func TestTicketDetails_ClearsOnNil(t *testing.T) {
 	fake := newDetailFake(t)
-	fake.types["DevPlans"] = detailAnchorFieldList()
-	fake.rows["devPlansByID"] = map[string]any{"id": "d-1", "title": "T", "description": "Body", "execTier": "x"}
+	fake.types["Epics"] = detailAnchorFieldList()
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "title": "T", "description": "Body", "execTier": "x"}
 	gate := make(chan struct{})
 	fake.gate = gate
 	d := fake.newView()
 
-	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T", "description": "Body"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T", "description": "Body"})
 	if d.title.Text != "T" {
 		t.Fatalf("title = %q", d.title.Text)
 	}
@@ -532,7 +532,7 @@ func TestTicketDetails_ClearsOnNil(t *testing.T) {
 		t.Fatal("a fetch for the cleared ticket landed anyway")
 	}
 
-	d.SetRow(map[string]any{"id": "d-1", "kind": "devplans", "title": "T"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T"})
 	d.SetRecordID("")
 	if d.title.Text == "" {
 		t.Error("SetRecordID(\"\") did not clear to the placeholder")
@@ -546,8 +546,8 @@ func TestTicketDetails_ClearsOnNil(t *testing.T) {
 // pushed row.
 func TestTicketDetails_SetRecordIDFetchesKind(t *testing.T) {
 	fake := newDetailFake(t)
-	fake.types["DevPlans"] = append(detailAnchorFieldList(), field("execTier", "String", "SCALAR"))
-	fake.rows["devPlansByID"] = map[string]any{"id": "d-9", "title": "By id", "execTier": "tier-3"}
+	fake.types["Epics"] = append(detailAnchorFieldList(), field("execTier", "String", "SCALAR"))
+	fake.rows["epicsByID"] = map[string]any{"id": "d-9", "title": "By id", "execTier": "tier-3"}
 	d := fake.newView()
 	d.SetRecordID("d-9")
 	pumpDetail(t, d, func() bool { return d.loaded })

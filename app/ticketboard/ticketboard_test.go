@@ -9,14 +9,14 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// boardStates builds the mci plan and plan-task workflow states from the
+// boardStates builds the mci epic and epic-task workflow states from the
 // plans pipeline guide: name, ticket kind, category, state type and turn.
 func boardStates() []gqlsource.WorkflowState {
 	st := func(name, kind, category, typ, turn string) gqlsource.WorkflowState {
 		return gqlsource.WorkflowState{Name: name, TicketKind: kind, Category: category, StateType: typ, Turn: turn}
 	}
 	var out []gqlsource.WorkflowState
-	// PlanTask workflow (kind plantasks).
+	// EpicTask workflow (kind epictasks).
 	for _, s := range [][3]string{
 		{"queued", "open", "todo"}, {"preparing", "in_progress", "in_progress"},
 		{"executing", "in_progress", "in_progress"}, {"checking", "in_progress", "in_progress"},
@@ -24,32 +24,32 @@ func boardStates() []gqlsource.WorkflowState {
 		{"fixing", "in_progress", "in_progress"}, {"merging", "in_progress", "in_progress"},
 		{"escalating", "in_progress", "in_progress"},
 	} {
-		out = append(out, st(s[0], "plantasks", s[1], s[2], "computer"))
+		out = append(out, st(s[0], "epictasks", s[1], s[2], "computer"))
 	}
 	for _, s := range [][3]string{
 		{"needs_person", "open", "todo"}, {"failed", "open", "todo"},
 	} {
-		out = append(out, st(s[0], "plantasks", s[1], s[2], "human"))
+		out = append(out, st(s[0], "epictasks", s[1], s[2], "human"))
 	}
-	out = append(out, st("done", "plantasks", "done", "done", "human"))
-	out = append(out, st("withdrawn", "plantasks", "dropped", "dropped", "human"))
-	// Plan workflow (kind devplans).
+	out = append(out, st("done", "epictasks", "done", "done", "human"))
+	out = append(out, st("withdrawn", "epictasks", "dropped", "dropped", "human"))
+	// Epic workflow (kind epics).
 	for _, s := range [][3]string{
 		{"designing", "in_progress", "in_progress"}, {"clarifying", "in_progress", "in_progress"},
 		{"running", "in_progress", "in_progress"}, {"integrating", "in_progress", "in_progress"},
 		{"replanning", "in_progress", "in_progress"}, {"accepting", "in_progress", "in_progress"},
 		{"landing", "in_progress", "in_progress"},
 	} {
-		out = append(out, st(s[0], "devplans", s[1], s[2], "computer"))
+		out = append(out, st(s[0], "epics", s[1], s[2], "computer"))
 	}
 	for _, s := range [][3]string{
 		{"answering", "open", "todo"}, {"approval", "open", "todo"}, {"asking", "open", "todo"},
 	} {
-		out = append(out, st(s[0], "devplans", s[1], s[2], "human"))
+		out = append(out, st(s[0], "epics", s[1], s[2], "human"))
 	}
-	out = append(out, st("review", "devplans", "open", "in_progress", "human"))
-	out = append(out, st("done", "devplans", "done", "done", "human"))
-	out = append(out, st("withdrawn", "devplans", "dropped", "dropped", "human"))
+	out = append(out, st("review", "epics", "open", "in_progress", "human"))
+	out = append(out, st("done", "epics", "done", "done", "human"))
+	out = append(out, st("withdrawn", "epics", "dropped", "dropped", "human"))
 	return out
 }
 
@@ -70,11 +70,11 @@ func valueSet(l inputs.KanbanColumn) map[string]bool {
 	return out
 }
 
-// TestDefaultLanes_SortsPlanAndPlanTaskStates: the four lanes hold what
+// TestDefaultLanes_SortsEpicAndEpicTaskStates: the four lanes hold what
 // the rule says — computer todos queued, computer in-progress working,
 // open human turns needing me, done done — withdrawn in none, and a name
 // shared by kinds appears once.
-func TestDefaultLanes_SortsPlanAndPlanTaskStates(t *testing.T) {
+func TestDefaultLanes_SortsEpicAndEpicTaskStates(t *testing.T) {
 	lanes := DefaultLanes(boardStates())
 	if len(lanes) != 4 {
 		t.Fatalf("lanes = %d, want the four default lanes", len(lanes))
@@ -307,7 +307,7 @@ func TestDefaultLanes_Tones(t *testing.T) {
 // category, state type and turn; a row with no state stays neutral.
 func TestDecorateCard_SetsBadgeTone(t *testing.T) {
 	state := func(name, cat, typ, turn string) map[string]any {
-		return map[string]any{"kind": "plantasks", "state": map[string]any{
+		return map[string]any{"kind": "epictasks", "state": map[string]any{
 			"name": name, "category": cat, "stateType": typ, "turn": turn,
 		}}
 	}
@@ -320,7 +320,7 @@ func TestDecorateCard_SetsBadgeTone(t *testing.T) {
 		{state("c", "open", "todo", "human"), inputs.ToneWarning},
 		{state("d", "done", "done", "human"), inputs.ToneSuccess},
 		{state("e", "dropped", "dropped", "human"), inputs.ToneNeutral},
-		{map[string]any{"kind": "plantasks"}, inputs.ToneNeutral},
+		{map[string]any{"kind": "epictasks"}, inputs.ToneNeutral},
 	}
 	for i, c := range cases {
 		card := inputs.KanbanCard{Key: "c"}

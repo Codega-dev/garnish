@@ -104,7 +104,7 @@ type boardRequest struct {
 	Variables map[string]any `json:"variables"`
 }
 
-// boardStates is the workflow vocabulary the fake serves: plan and plan
+// boardStates is the workflow vocabulary the fake serves: epic and epic
 // task states sorting into Queued, Working, Needs me and Done, plus one
 // archived state no lane collects.
 func boardStates() []map[string]any {
@@ -114,15 +114,15 @@ func boardStates() []map[string]any {
 	return []map[string]any{
 		row("st-queued", "queued", "plans", "open", "todo", "computer"),
 		row("st-working", "working", "plans", "open", "in_progress", "computer"),
-		row("st-needs", "needs_person", "plantasks", "open", "in_progress", "human"),
-		row("st-review", "in_review", "plantasks", "open", "in_progress", "human"),
+		row("st-needs", "needs_person", "epictasks", "open", "in_progress", "human"),
+		row("st-review", "in_review", "epictasks", "open", "in_progress", "human"),
 		row("st-done-plan", "done", "plans", "done", "done", "human"),
-		row("st-done-task", "done", "plantasks", "done", "done", "human"),
+		row("st-done-task", "done", "epictasks", "done", "done", "human"),
 		row("st-archived", "archived", "plans", "archived", "done", "system"),
 	}
 }
 
-// boardRows is a dozen tickets across the plan and plan task states.
+// boardRows is a dozen tickets across the epic and epic task states.
 // The done tickets carry updatedAt a day before now — inside the Done
 // lane's 14-day cap, relative to the fixture's fixed clock — so the
 // lane's age rule keeps serving them; every other row carries no age and
@@ -156,18 +156,18 @@ func boardRows(now time.Time) []map[string]any {
 	// fixed text, not relative to now, so moving the clock without a
 	// fetch moves its Changed field — and t4 has a parent.
 	t1 := row("t1", "plans", "Epic 441 — migrate", "queued", "st-queued", "Rick", "u1", boardT1Changed)
-	t4 := plain("t4", "plantasks", "Epic 445.2 — review", "needs_person", "st-needs", "Rick", "u1")
+	t4 := plain("t4", "epictasks", "Epic 445.2 — review", "needs_person", "st-needs", "Rick", "u1")
 	t4["parentId"] = "t5"
 	t4["parent"] = map[string]any{"title": "Epic 447 — docs"}
 	return []map[string]any{
 		t1,
-		plain("t2", "plantasks", "Epic 449.3 — write board", "working", "st-working", "Rick", "u1"),
-		plain("t3", "plantasks", "Epic 449.4 — wire moves", "working", "st-working", "", "u2"),
+		plain("t2", "epictasks", "Epic 449.3 — write board", "working", "st-working", "Rick", "u1"),
+		plain("t3", "epictasks", "Epic 449.4 — wire moves", "working", "st-working", "", "u2"),
 		t4,
 		plain("t5", "plans", "Epic 447 — docs", "in_review", "st-review", "", "u2"),
 		row("t6", "plans", "Epic 439 — done", "done", "st-done-plan", "Rick", "u1", recent),
-		row("t7", "plantasks", "Epic 438.1 — done", "done", "st-done-task", "Rick", "u1", recent),
-		plain("t8", "plantasks", "Epic 437.9 — archived", "archived", "st-archived", "Rick", "u1"),
+		row("t7", "epictasks", "Epic 438.1 — done", "done", "st-done-task", "Rick", "u1", recent),
+		plain("t8", "epictasks", "Epic 437.9 — archived", "archived", "st-archived", "Rick", "u1"),
 	}
 }
 
@@ -221,7 +221,7 @@ func (f *boardFake) answer(req boardRequest) any {
 		rows := boardRows(f.currentNow())
 		if unscoped {
 			rows = append(rows, map[string]any{
-				"id": "t9", "kind": "plantasks", "title": "Epic 430.1 — long gone",
+				"id": "t9", "kind": "epictasks", "title": "Epic 430.1 — long gone",
 				"state":     map[string]any{"name": "archived", "category": "archived", "stateType": "done", "turn": "system"},
 				"stateId":   "st-archived",
 				"createdAt": "2026-10-01T00:00:00Z",
@@ -233,7 +233,7 @@ func (f *boardFake) answer(req boardRequest) any {
 	}
 }
 
-// extras records the board extras request and answers it: plan task t2
+// extras records the board extras request and answers it: epic task t2
 // is tier mid (every other typed row has none), and t5 has seven
 // children, three of them done, plus a dropped one that is not counted.
 func (f *boardFake) extras(req boardRequest) any {
@@ -242,7 +242,7 @@ func (f *boardFake) extras(req boardRequest) any {
 	f.mu.Unlock()
 	tiers := map[string]string{"t2": "mid"}
 	out := map[string]any{}
-	for _, field := range []string{"tasks", "planTasks"} {
+	for _, field := range []string{"tasks", "epicTasks"} {
 		ids, ok := req.Variables[field].([]any)
 		if !ok {
 			continue
@@ -372,7 +372,7 @@ func (f *boardFake) groupedBy(q string) any {
 	}
 	return map[string]any{"data": map[string]any{"ticketsGroupedBy": []any{
 		map[string]any{"key": map[string]any{"kind": "plans"}},
-		map[string]any{"key": map[string]any{"kind": "plantasks"}},
+		map[string]any{"key": map[string]any{"kind": "epictasks"}},
 	}}}
 }
 
@@ -384,7 +384,7 @@ func (f *boardFake) savedFilters() any {
 	filters := []any{}
 	if f.savedFilterQuery != "" {
 		filters = append(filters, map[string]any{
-			"id": "f1", "name": "plan tasks", "query": f.savedFilterQuery,
+			"id": "f1", "name": "epic tasks", "query": f.savedFilterQuery,
 			"ownerUserId": "u-viewer", "sharedGroupId": nil,
 		})
 	}
@@ -790,7 +790,7 @@ func TestBoard_FirstRunDefaultLanes(t *testing.T) {
 	}
 }
 
-// TestBoard_CardsReadLikeTickets: a plan task row shows its kind's icon
+// TestBoard_CardsReadLikeTickets: an epic task row shows its kind's icon
 // and label, its title, its state's label and its assignee.
 func TestBoard_CardsReadLikeTickets(t *testing.T) {
 	fake := newBoardFake(t)
@@ -905,15 +905,15 @@ func TestBoard_ChipBarRuleReachesServer(t *testing.T) {
 	before := len(fake.ticketsQueries)
 	fake.mu.Unlock()
 	kb.SetColumnRule(boardFieldKind, predicate.Node{
-		Op: predicate.OpIn, Ref: "kind", Val: []any{"plans", "plantasks"},
+		Op: predicate.OpIn, Ref: "kind", Val: []any{"plans", "epictasks"},
 	})
 	pumpBoard(t, board, "push the kind rule", func() bool {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
 		for _, q := range fake.ticketsQueries[before:] {
-			// Text lowers case-insensitively: kind IN (plans, plantasks)
+			// Text lowers case-insensitively: kind IN (plans, epictasks)
 			// reads as an _or of _ilike leaves.
-			if strings.Contains(q, "kind:") && strings.Contains(q, "plans") && strings.Contains(q, "plantasks") {
+			if strings.Contains(q, "kind:") && strings.Contains(q, "plans") && strings.Contains(q, "epictasks") {
 				return true
 			}
 		}
@@ -926,7 +926,7 @@ func TestBoard_ChipBarRuleReachesServer(t *testing.T) {
 func TestBoard_SavedFilterReachesServer(t *testing.T) {
 	fake := newBoardFake(t)
 	fake.savedFilterQuery = inputs.EncodeTreeQuery(inputs.TreeQuery{
-		Where: predicate.Node{Op: predicate.OpEq, Ref: "kind", Val: "plantasks"},
+		Where: predicate.Node{Op: predicate.OpEq, Ref: "kind", Val: "epictasks"},
 	})
 	board := newBoardWithFake(t, fake)
 	kb := boardKanban(t, board)
@@ -945,13 +945,13 @@ func TestBoard_SavedFilterReachesServer(t *testing.T) {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
 		for _, q := range fake.ticketsQueries[before:] {
-			if strings.Contains(q, "kind:") && strings.Contains(q, "plantasks") {
+			if strings.Contains(q, "kind:") && strings.Contains(q, "epictasks") {
 				return true
 			}
 		}
 		return false
 	})
-	if active, ok := kb.ActiveSavedFilter(); !ok || active.Name != "plan tasks" {
+	if active, ok := kb.ActiveSavedFilter(); !ok || active.Name != "epic tasks" {
 		t.Errorf("active filter = %+v, want the applied one", active)
 	}
 }
@@ -1179,8 +1179,8 @@ func TestBoard_DialogOpensInTickets(t *testing.T) {
 	if board.ticket.dlg.IsOpen() {
 		t.Error("the dialog stayed open over the Tickets page")
 	}
-	if len(opened) != 1 || opened[0] != [2]string{"t2", "plantasks"} {
-		t.Fatalf("opened = %v, want [[t2 plantasks]]", opened)
+	if len(opened) != 1 || opened[0] != [2]string{"t2", "epictasks"} {
+		t.Fatalf("opened = %v, want [[t2 epictasks]]", opened)
 	}
 }
 
@@ -1507,7 +1507,7 @@ func settleBoard(t *testing.T, board *Board, fake *boardFake) {
 }
 
 // TestBoard_ExtrasOneRequestPerLoad: loading the page makes exactly one
-// extras request, naming the held plan tasks and every held ticket as a
+// extras request, naming the held epic tasks and every held ticket as a
 // parent; the card shows the tier in its caption and a progress bar row
 // counting children by category. A reload with the same tickets makes
 // one more only because the tickets source changed, and the minute's
@@ -1527,8 +1527,8 @@ func TestBoard_ExtrasOneRequestPerLoad(t *testing.T) {
 		t.Fatalf("loading the page made %d extras requests, want exactly 1", len(reqs))
 	}
 	q := reqs[0].Query
-	if !strings.Contains(q, "planTasks: planTasks(") || !strings.Contains(q, "children: tickets(filter: {parentId: {_in: $parents}})") {
-		t.Errorf("extras document = %s, want the planTasks and children aliases", q)
+	if !strings.Contains(q, "epicTasks: epicTasks(") || !strings.Contains(q, "children: tickets(filter: {parentId: {_in: $parents}})") {
+		t.Errorf("extras document = %s, want the epicTasks and children aliases", q)
 	}
 	if strings.Contains(q, "tasks: tasks(") {
 		t.Errorf("extras document asks after tasks with no task on the board: %s", q)
@@ -1542,15 +1542,15 @@ func TestBoard_ExtrasOneRequestPerLoad(t *testing.T) {
 		sort.Strings(out)
 		return strings.Join(out, ",")
 	}
-	if got := ids("planTasks"); got != "t2,t3,t4,t7,t8" {
-		t.Errorf("planTasks ids = %s, want the held plan tasks t2,t3,t4,t7,t8", got)
+	if got := ids("epicTasks"); got != "t2,t3,t4,t7,t8" {
+		t.Errorf("epicTasks ids = %s, want the held epic tasks t2,t3,t4,t7,t8", got)
 	}
 	if got := ids("parents"); got != "t1,t2,t3,t4,t5,t6,t7,t8" {
 		t.Errorf("parent ids = %s, want every held ticket", got)
 	}
 
 	if got := boardCaption(board, "t1"); got != "12m" {
-		t.Errorf("t1 (a plan, no tier) caption = %q, want 12m alone", got)
+		t.Errorf("t1 (an epic, no tier) caption = %q, want 12m alone", got)
 	}
 	text, _ := core.FindByID(board, "Board1.progresstext.t5.progress").(*inputs.Label)
 	if text == nil || text.Text != "3 of 7" {

@@ -132,18 +132,18 @@ func varIDs(req extrasReq, name string) []string {
 	return out
 }
 
-// boardIDs is a board holding tasks, plan tasks and other kinds.
+// boardIDs is a board holding tasks, epic tasks and other kinds.
 func boardIDs() map[string][]string {
 	return map[string][]string{
 		"tasks":     {"k2", "k1"},
-		"plantasks": {"pt1"},
+		"epictasks": {"pt1"},
 		"plans":     {"p1", "p2"},
 		"bugs":      {"b1"},
 	}
 }
 
-// TestExtras_OneRequestWithThreeAliases: a board with tasks, plan tasks
-// and other kinds sends one request with the tasks, planTasks and
+// TestExtras_OneRequestWithThreeAliases: a board with tasks, epic tasks
+// and other kinds sends one request with the tasks, epicTasks and
 // children aliases: the typed ids per tiered kind, every id as a parent.
 // The answers land: tiers by id, children counted.
 func TestExtras_OneRequestWithThreeAliases(t *testing.T) {
@@ -164,7 +164,7 @@ func TestExtras_OneRequestWithThreeAliases(t *testing.T) {
 	q := reqs[0].Query
 	for _, alias := range []string{
 		"tasks: tasks(filter: {id: {_in: $tasks}}) { id execTier }",
-		"planTasks: planTasks(filter: {id: {_in: $planTasks}}) { id execTier }",
+		"epicTasks: epicTasks(filter: {id: {_in: $epicTasks}}) { id execTier }",
 		"children: tickets(filter: {parentId: {_in: $parents}}) { parentId state { category } }",
 	} {
 		if !strings.Contains(q, alias) {
@@ -174,8 +174,8 @@ func TestExtras_OneRequestWithThreeAliases(t *testing.T) {
 	if got := strings.Join(varIDs(reqs[0], "tasks"), ","); got != "k1,k2" {
 		t.Errorf("tasks ids = %s, want k1,k2", got)
 	}
-	if got := strings.Join(varIDs(reqs[0], "planTasks"), ","); got != "pt1" {
-		t.Errorf("planTasks ids = %s, want pt1", got)
+	if got := strings.Join(varIDs(reqs[0], "epicTasks"), ","); got != "pt1" {
+		t.Errorf("epicTasks ids = %s, want pt1", got)
 	}
 	if got := strings.Join(varIDs(reqs[0], "parents"), ","); got != "b1,k1,k2,p1,p2,pt1" {
 		t.Errorf("parent ids = %s, want every card's id", got)
@@ -206,7 +206,7 @@ func TestExtras_KindWithNoIDsHasNoAlias(t *testing.T) {
 	e.Want(map[string][]string{"plans": {"p1"}})
 	waitDrain(t, e, "answer")
 	q := f.requests()[0].Query
-	if strings.Contains(q, "execTier") || strings.Contains(q, "$tasks") || strings.Contains(q, "$planTasks") {
+	if strings.Contains(q, "execTier") || strings.Contains(q, "$tasks") || strings.Contains(q, "$epicTasks") {
 		t.Errorf("a board with no tiered kinds sent tier aliases: %s", q)
 	}
 	if !strings.Contains(q, "children: tickets(") {
@@ -319,7 +319,7 @@ func TestExtras_FailureKeepsAnswersAndDoesNotLoop(t *testing.T) {
 	f.tiers["pt1"] = "mid"
 	f.children = []map[string]any{child("p1", "done")}
 	e := NewExtras(f.URL, nil, nil, f.Client())
-	ids := map[string][]string{"plantasks": {"pt1"}, "plans": {"p1"}}
+	ids := map[string][]string{"epictasks": {"pt1"}, "plans": {"p1"}}
 	e.Want(ids)
 	waitDrain(t, e, "answer")
 	f.mu.Lock()
@@ -353,7 +353,7 @@ func TestExtras_FailureKeepsAnswersAndDoesNotLoop(t *testing.T) {
 }
 
 // TestExtras_TieredKindsAreKnownKinds: the kinds that pick typed queries
-// are app/tickets' known kinds, the tasks and plan tasks among them.
+// are app/tickets' known kinds, the tasks and epic tasks among them.
 func TestExtras_TieredKindsAreKnownKinds(t *testing.T) {
 	known := map[string]bool{}
 	for _, f := range tickets.KindFaces() {
@@ -366,7 +366,7 @@ func TestExtras_TieredKindsAreKnownKinds(t *testing.T) {
 		}
 		fields[k.Field] = true
 	}
-	if !fields["tasks"] || !fields["planTasks"] {
-		t.Errorf("tiered kinds read %v, want tasks and planTasks", fields)
+	if !fields["tasks"] || !fields["epicTasks"] {
+		t.Errorf("tiered kinds read %v, want tasks and epicTasks", fields)
 	}
 }

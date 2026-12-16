@@ -13,7 +13,7 @@ import (
 func stripSet() chattickets.Set {
 	return chattickets.Set{Roots: []chattickets.Ticket{
 		{ID: "task", Kind: "tasks", Title: "board-tabs", State: "done", Category: chattickets.CategoryDone},
-		{ID: "plan", Kind: "tasks", Title: "chat composer", State: "running", Category: chattickets.CategoryInProgress, PlanNumber: 401,
+		{ID: "plan", Kind: "tasks", Title: "chat composer", State: "running", Category: chattickets.CategoryInProgress, EpicNumber: 401,
 			Children: []chattickets.Ticket{
 				{ID: "s1", Kind: "tasks", Title: "step one", State: "done", Category: chattickets.CategoryDone},
 				{ID: "s2", Kind: "tasks", Title: "step two", State: "open", Category: chattickets.CategoryOpen},
@@ -140,7 +140,7 @@ func TestChatTickets_RowsFollowTheSet(t *testing.T) {
 }
 
 func TestTicketKindLabel_EpicNumbered(t *testing.T) {
-	if got := ticketKindLabel(chattickets.Ticket{Kind: "devplans", PlanNumber: 117}); got != "Epic 117" {
+	if got := ticketKindLabel(chattickets.Ticket{Kind: "epics", EpicNumber: 117}); got != "Epic 117" {
 		t.Fatalf("ticketKindLabel = %q, want %q", got, "Epic 117")
 	}
 }
