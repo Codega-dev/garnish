@@ -2,8 +2,8 @@
 // children. The ids come from the transcript itself: a row's
 // Meta["filed"] (ticketchat.MetaFiled) lists the tickets it filed — mci
 // writes it on harness rows, and the built-in loop writes it on a mutate
-// tool row whose result created rows. Children (plan steps under a plan,
-// plans under a program) are reached through parent_id rather than being
+// tool row whose result created rows. Children (epic steps under an epic,
+// epics under a program) are reached through parent_id rather than being
 // named in the transcript.
 //
 // It is data only: TicketChatPanel lists the result in the ChatTickets strip
@@ -42,7 +42,7 @@ type Ticket struct {
 	ParentID   string
 	State      string // workflow state name, e.g. running
 	Category   Category
-	PlanNumber int // non-zero for a plan Task
+	EpicNumber int // non-zero for an epic Task
 	Created    string
 	Children   []Ticket
 }
@@ -130,11 +130,11 @@ func Load(ctx context.Context, exec Executor, ids []string) (Set, error) {
 	if err != nil {
 		return Set{}, err
 	}
-	plans, err := planNumbers(ctx, exec, rows)
+	epics, err := epicNumbers(ctx, exec, rows)
 	if err != nil {
 		return Set{}, err
 	}
-	return build(ids, rows, states, plans), nil
+	return build(ids, rows, states, epics), nil
 }
 
 // cleanIDs trims ids, drops blanks and collapses duplicates, keeping the
@@ -205,31 +205,31 @@ func categoryOf(c string) Category {
 	return Category(strings.ToLower(strings.TrimSpace(c)))
 }
 
-// planNumbers reads the epic number of every Epic (kind epics) and epic
+// epicNumbers reads the epic number of every Epic (kind epics) and epic
 // Task (kind tasks) among rows; other tickets and non-epic tasks carry none.
 // Both lookups go in one request as aliased fields. A server that rejects
 // epics (an older one) gets the tasks lookup alone.
-func planNumbers(ctx context.Context, exec Executor, rows []row) (map[string]int, error) {
-	var taskIDs, planIDs []string
+func epicNumbers(ctx context.Context, exec Executor, rows []row) (map[string]int, error) {
+	var taskIDs, epicIDs []string
 	for _, r := range rows {
 		switch {
 		case strings.EqualFold(r.Kind, "tasks"):
 			taskIDs = append(taskIDs, r.ID)
 		case strings.EqualFold(r.Kind, "epics"):
-			planIDs = append(planIDs, r.ID)
+			epicIDs = append(epicIDs, r.ID)
 		}
 	}
-	if len(taskIDs) == 0 && len(planIDs) == 0 {
+	if len(taskIDs) == 0 && len(epicIDs) == 0 {
 		return nil, nil
 	}
 	out := map[string]int{}
-	err := readPlanNumbers(ctx, exec, taskIDs, planIDs, out)
-	if err != nil && len(planIDs) > 0 && strings.Contains(err.Error(), "epics") {
+	err := readEpicNumbers(ctx, exec, taskIDs, epicIDs, out)
+	if err != nil && len(epicIDs) > 0 && strings.Contains(err.Error(), "epics") {
 		clear(out)
 		if len(taskIDs) == 0 {
 			return out, nil
 		}
-		err = readPlanNumbers(ctx, exec, taskIDs, nil, out)
+		err = readEpicNumbers(ctx, exec, taskIDs, nil, out)
 	}
 	if err != nil {
 		return nil, err
@@ -237,9 +237,9 @@ func planNumbers(ctx context.Context, exec Executor, rows []row) (map[string]int
 	return out, nil
 }
 
-// readPlanNumbers fills out with the epic numbers of the tasks and Epics
+// readEpicNumbers fills out with the epic numbers of the tasks and Epics
 // named, in one request; an empty id list leaves its field out.
-func readPlanNumbers(ctx context.Context, exec Executor, taskIDs, planIDs []string, out map[string]int) error {
+func readEpicNumbers(ctx context.Context, exec Executor, taskIDs, epicIDs []string, out map[string]int) error {
 	var params, fields []string
 	vars := map[string]any{}
 	if len(taskIDs) > 0 {
@@ -247,30 +247,30 @@ func readPlanNumbers(ctx context.Context, exec Executor, taskIDs, planIDs []stri
 		fields = append(fields, "tasks: tasks(filter: {id: {_in: $taskIds}}, limit: 1000) { id planNumber }")
 		vars["taskIds"] = taskIDs
 	}
-	if len(planIDs) > 0 {
-		params = append(params, "$planIds: [UUID!]")
-		fields = append(fields, "plans: epics(filter: {id: {_in: $planIds}}, limit: 1000) { id planNumber }")
-		vars["planIds"] = planIDs
+	if len(epicIDs) > 0 {
+		params = append(params, "$epicIds: [UUID!]")
+		fields = append(fields, "epics: epics(filter: {id: {_in: $epicIds}}, limit: 1000) { id planNumber }")
+		vars["epicIds"] = epicIDs
 	}
 	raw, err := exec.Execute(ctx,
 		`query(`+strings.Join(params, ", ")+`) { `+strings.Join(fields, " ")+` }`, vars)
 	if err != nil {
-		return fmt.Errorf("read plan numbers: %w", err)
+		return fmt.Errorf("read epic numbers: %w", err)
 	}
 	type numbered struct {
 		ID         string `json:"id"`
-		PlanNumber *int   `json:"planNumber"`
+		EpicNumber *int   `json:"planNumber"`
 	}
 	var resp struct {
 		Tasks []numbered `json:"tasks"`
-		Plans []numbered `json:"plans"`
+		Epics []numbered `json:"epics"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return fmt.Errorf("decode plan numbers: %w", err)
+		return fmt.Errorf("decode epic numbers: %w", err)
 	}
-	for _, t := range append(resp.Tasks, resp.Plans...) {
-		if t.PlanNumber != nil && *t.PlanNumber > 0 {
-			out[t.ID] = *t.PlanNumber
+	for _, t := range append(resp.Tasks, resp.Epics...) {
+		if t.EpicNumber != nil && *t.EpicNumber > 0 {
+			out[t.ID] = *t.EpicNumber
 		}
 	}
 	return nil
@@ -280,7 +280,7 @@ func readPlanNumbers(ctx context.Context, exec Executor, taskIDs, planIDs []stri
 // parent is in the set, otherwise it is a root. Roots keep the order of
 // named (the order the transcript filed them in); children keep creation
 // order (created, then id), so a new step lands at the bottom.
-func build(named []string, rows []row, states map[string]state, plans map[string]int) Set {
+func build(named []string, rows []row, states map[string]state, epics map[string]int) Set {
 	byID := map[string]row{}
 	var order []string
 	for _, r := range rows {
@@ -335,7 +335,7 @@ func build(named []string, rows []row, states map[string]state, plans map[string
 		st := states[r.StateID]
 		t := Ticket{
 			ID: r.ID, Kind: r.Kind, Title: r.Title, ParentID: r.ParentID,
-			State: st.Name, Category: st.Category, PlanNumber: plans[r.ID], Created: r.CreatedAt,
+			State: st.Name, Category: st.Category, EpicNumber: epics[r.ID], Created: r.CreatedAt,
 		}
 		if depth < 8 { // the ltree has no cycles; the cap only bounds a bad row
 			for _, c := range children[id] {

@@ -15,10 +15,10 @@ import (
 // drawer (glimmer Chat's composer accessory, above the composer box) by
 // TicketChatPanel, which feeds it from the transcript: the ids on every
 // row's Meta["filed"], loaded with their children by chattickets.Load. Its
-// header reads "Tickets · 8 · 3 done" and counts every ticket, plan steps
+// header reads "Tickets · 8 · 3 done" and counts every ticket, epic steps
 // included; it starts collapsed so the drawer costs one line, and expands
 // to a list where each row is a state glyph, the title as a link, a kind
-// chip and the state. Plan steps nest under their plan. Only a title link
+// chip and the state. Epic steps nest under their epic. Only a title link
 // opens a ticket: rows do not select, so a click beside the link does
 // nothing. The root is Plain — the drawer is the surface it sits on.
 //
@@ -169,8 +169,8 @@ func shortTicketID(id string) string {
 // ticketKindLabel reads "Epic 117" for a numbered epic, else the kind's
 // singular title ("Task", "Bug", "Dev"). Empty before load.
 func ticketKindLabel(t chattickets.Ticket) string {
-	if t.PlanNumber > 0 {
-		return "Epic " + strconv.Itoa(t.PlanNumber)
+	if t.EpicNumber > 0 {
+		return "Epic " + strconv.Itoa(t.EpicNumber)
 	}
 	if t.Kind == "" {
 		return ""

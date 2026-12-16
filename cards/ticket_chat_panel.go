@@ -1259,7 +1259,7 @@ func ticketsFingerprint(set chattickets.Set) string {
 		for _, t := range ts {
 			b.WriteString(strings.Join([]string{
 				t.ID, t.Title, t.Kind, t.State, string(t.Category),
-				strconv.Itoa(t.PlanNumber), strconv.Itoa(depth),
+				strconv.Itoa(t.EpicNumber), strconv.Itoa(depth),
 			}, "\x1f"))
 			b.WriteString("\x1e")
 			walk(t.Children, depth+1)
