@@ -292,9 +292,21 @@ type Document struct {
 	Tenants    []Tenant
 	References []Reference
 
-	// HiddenGroups lists UML group-filter IDs (see pages.tableGroup) the
-	// user toggled off. Persisted so a revisit re-applies the last filter
-	// during seeding — hidden cards are never built, baked, or drawn.
+	// ShownGroups lists the UML filter group IDs the user has shown
+	// (see pages.tableGroup: "frag:<name>" or "other"). Persisting what
+	// is shown — not what is hidden — means a group added later starts
+	// hidden. ShownGroups == nil && ShownTables == nil means the filter
+	// was never set and the first-open default applies; any user change
+	// sets ShownGroups to a non-nil slice, even an empty one.
+	ShownGroups []string
+
+	// ShownTables lists table NodeIDs shown individually, whatever
+	// their groups (ghost-pill reveals, card-menu actions).
+	ShownTables []string
+
+	// HiddenGroups is a LEGACY input only: older project files persisted
+	// the hidden group IDs. It is read from those files, converted to
+	// ShownGroups on the first import, and never written again.
 	HiddenGroups []string
 
 	// Pinned lists UML node IDs the user pinned in place. Persisted so a

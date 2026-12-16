@@ -38,12 +38,10 @@ import (
 	"example.com/omni/platform"
 )
 
-// CheckEnv makes garnish sync and build the queue, report, and exit without
-// opening a window. It is an environment variable rather than a flag because
-// garnish takes no flags of its own, and a headless verification path is worth
-// having: it is the only way to prove the queue applies and compiles without
-// a display.
-const CheckEnv = "GARNISH_SUPERVISE_CHECK"
+// CheckFlag is the argument that makes garnish sync and build the fix queue,
+// report, and exit without opening a window. It is the headless way to prove
+// the queue applies and compiles, with no display needed.
+const CheckFlag = "--supervise-check"
 
 // Maybe runs garnish under the rebuild loop and reports whether it did.
 //
@@ -51,6 +49,11 @@ const CheckEnv = "GARNISH_SUPERVISE_CHECK"
 // with; the GUI itself ran as a child process. (0, false) means this process
 // should go on to be the GUI - either it already IS the supervised child, no
 // rebuild was needed, or there is nothing here to rebuild.
+//
+// When args contains CheckFlag and supervision applies, Maybe only syncs and
+// builds (see Check), prints the result, and exits without opening a window.
+// When supervision declines, the argument falls through to the GUI, which
+// ignores it.
 //
 // Call it first thing in main, before any window or state is touched.
 func Maybe(args []string) (int, bool) {
@@ -63,7 +66,7 @@ func Maybe(args []string) (int, bool) {
 		// refuse to start. The review loop notices and hides itself.
 		return 0, false
 	}
-	if os.Getenv(CheckEnv) != "" {
+	if checkFlagRequested(args) {
 		bin, err := Check(roots)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "garnish:", err)
@@ -73,6 +76,17 @@ func Maybe(args []string) (int, bool) {
 		return 0, true
 	}
 	return run(roots, args)
+}
+
+// checkFlagRequested reports whether args contains CheckFlag exactly; a
+// "--supervise-check=1" form does not count.
+func checkFlagRequested(args []string) bool {
+	for _, a := range args {
+		if a == CheckFlag {
+			return true
+		}
+	}
+	return false
 }
 
 // Roots resolves the checkouts the supervisor would patch and build, so a test

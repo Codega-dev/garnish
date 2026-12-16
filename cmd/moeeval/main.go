@@ -3,8 +3,10 @@
 //
 // It never exceeds expert.MaxRequests metered calls per run: the probe set
 // is 20 briefs, one K3 request each, and the budget refuses a 21st on
-// principle. Without MOONSHOT_API_KEY it runs in --dry-run against the
-// probe list only, making no network calls at all.
+// principle. The API key is read from MOONSHOT_API_KEY in the moeeval.secrets
+// file (/etc/omni/moeeval.secrets or configs/moeeval.secrets), never from the
+// environment. Without that key it runs in --dry-run against the probe list
+// only, making no network calls at all.
 //
 // Usage: go run ./cmd/moeeval [-dry-run] [-endpoint URL] [-model NAME]
 package main
@@ -17,7 +19,14 @@ import (
 	"strings"
 
 	"example.com/garnish/app/expert"
+	"example.com/omni/plugin"
 )
+
+// apiKey returns MOONSHOT_API_KEY from the first existing secrets file in
+// paths, or "" when none exists or the key is absent.
+func apiKey(paths []string) string {
+	return plugin.ReadSecrets(paths...)["MOONSHOT_API_KEY"]
+}
 
 var probes = []struct {
 	name      string
@@ -56,17 +65,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "moeeval: %d probes exceed budget %d\n", len(probes), expert.MaxRequests)
 		os.Exit(1)
 	}
-	if *dry || os.Getenv("MOONSHOT_API_KEY") == "" {
+	key := apiKey(plugin.SecretsPaths("moeeval", ""))
+	if *dry || key == "" {
 		fmt.Printf("moeeval dry-run: %d probes, %d max requests, no K3 calls\n", len(probes), expert.MaxRequests)
 		for _, p := range probes {
 			fmt.Printf("  %-15s %s\n", p.name, p.brief)
 		}
 		if !*dry {
-			fmt.Fprintln(os.Stderr, "note: set MOONSHOT_API_KEY to run live")
+			fmt.Fprintln(os.Stderr, "note: put MOONSHOT_API_KEY in moeeval.secrets (/etc/omni/moeeval.secrets or configs/moeeval.secrets) to run live")
 		}
 		return
 	}
-	cfg := expert.Config{Endpoint: *endpoint, Model: *model, APIKey: os.Getenv("MOONSHOT_API_KEY")}
+	cfg := expert.Config{Endpoint: *endpoint, Model: *model, APIKey: key}
 	budget := &expert.Budget{Max: expert.MaxRequests}
 	ctx := context.Background()
 	pass, fail := 0, 0
