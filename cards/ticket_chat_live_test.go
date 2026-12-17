@@ -73,6 +73,8 @@ func (l *liveThread) handler(t *testing.T) http.HandlerFunc {
 			l.comments = append(l.comments, `{"id":"c-mine","body":"hello from test"}`)
 			l.mu.Unlock()
 			_, _ = io.WriteString(w, `{"data":{"createTicketComments":{"id":"c-mine"}}}`)
+		case strings.Contains(req.Query, "ticketCommentTurns"):
+			_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[]}}`)
 		case strings.Contains(req.Query, "commentDetails"):
 			_, _ = io.WriteString(w, `{"data":{"commentDetails":[]}}`)
 		default:
