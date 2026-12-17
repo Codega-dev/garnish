@@ -47,7 +47,7 @@ type detailFake struct {
 	templateName   string
 	templateFields []map[string]any
 	ticketKind     string
-	failMsg        string         // when set, every query answers with this error
+	failMsg        string        // when set, every query answers with this error
 	gate           chan struct{} // when set, row queries wait for it to close
 	dsl            string        // schema text served at GET /schema/dsl
 	dslFail        bool          // when set, GET /schema/dsl answers 500
@@ -602,9 +602,15 @@ func TestTicketDetails_LongTextAsSection(t *testing.T) {
 	if title == nil || title.Text != "Notes" {
 		t.Errorf("first section title = %v, want Notes", title)
 	}
-	text, _ := core.FindByID(d, "td-section-text").(*inputs.Label)
-	if text == nil || !text.Wrap || !text.Selectable {
-		t.Errorf("section text = %v, want wrapped and selectable", text)
+	text, _ := core.FindByID(d, "td-section-text").(*editors.Editor)
+	if text == nil {
+		t.Fatalf("section text = %T, want a read-only markdown editor", text)
+	}
+	if text.Variant() != theme.EditorPage {
+		t.Errorf("section text variant = %v, want EditorPage (no editor frame)", text.Variant())
+	}
+	if !strings.Contains(text.Source(), "line one") {
+		t.Errorf("section text source = %q, want the field's markdown", text.Source())
 	}
 }
 

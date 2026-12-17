@@ -21,8 +21,6 @@ import (
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/timefmt"
 )
 
@@ -56,21 +54,23 @@ func init() {
 type TicketDetails struct {
 	*core.BaseWidget
 
-	title       *inputs.Label
-	template    *inputs.Label
-	meta        *inputs.PropertyGrid
-	fields      *inputs.Container
-	status      *inputs.Container
-	long        *inputs.Container
-	description *editors.Editor
-	empty       *inputs.Accordion
-	emptyList   *inputs.Label
-	loading     *inputs.Skeleton
-	errBox      *inputs.Container
-	errText     *inputs.Label
+	title           *inputs.Label
+	template        *inputs.Label
+	meta            *inputs.PropertyGrid
+	fields          *inputs.Container
+	status          *inputs.Container
+	long            *inputs.Container
+	description     *editors.Editor
+	descriptionHead *inputs.Label
+	empty           *inputs.Accordion
+	emptyList       *inputs.Label
+	loading         *inputs.Skeleton
+	errBox          *inputs.Container
+	errText         *inputs.Label
 
-	metaSrc *inputs.PropertySliceSource
-	longSrc *inputs.SliceSource[detailSection]
+	metaSrc  *inputs.PropertySliceSource
+	fieldSrc *inputs.SliceSource[detailRow]
+	longSrc  *inputs.SliceSource[detailSection]
 
 	// Client resolves the GraphQL client; nil means the app settings.
 	// Tests inject a fake server's client so rendering stays offline.
@@ -131,14 +131,12 @@ func NewTicketDetails() *TicketDetails {
 	d.status, _ = core.FindByID(d, "td-status").(*inputs.Container)
 	d.long, _ = core.FindByID(d, "td-long").(*inputs.Container)
 	d.description, _ = core.FindByID(d, "td-description").(*editors.Editor)
+	d.descriptionHead, _ = core.FindByID(d, "td-description-heading").(*inputs.Label)
 	d.empty, _ = core.FindByID(d, "td-empty").(*inputs.Accordion)
 	d.emptyList, _ = core.FindByID(d, "td-empty-list").(*inputs.Label)
 	d.loading, _ = core.FindByID(d, "td-loading").(*inputs.Skeleton)
 	d.errBox, _ = core.FindByID(d, "td-error").(*inputs.Container)
 	d.errText, _ = core.FindByID(d, "td-error-text").(*inputs.Label)
-	if retry, ok := core.FindByID(d, "td-error-retry").(*inputs.Button); ok {
-		retry.SubscribeClicked(d.retryFetch)
-	}
 
 	if d.meta != nil {
 		d.metaSrc = inputs.NewPropertySliceSource()
@@ -488,10 +486,16 @@ func (d *TicketDetails) renderDescription(row map[string]any) {
 	if strings.TrimSpace(text) == "" {
 		d.description.SetSource("")
 		d.description.Base().SetVisible(false)
+		if d.descriptionHead != nil {
+			d.descriptionHead.Base().SetVisible(false)
+		}
 		return
 	}
 	d.description.SetSource(text)
 	d.description.Base().SetVisible(true)
+	if d.descriptionHead != nil {
+		d.descriptionHead.Base().SetVisible(true)
+	}
 }
 
 // renderFields lays out the kind's own fields from introspection: the type's
@@ -569,29 +573,16 @@ func (d *TicketDetails) renderFields(kind string, row map[string]any, fields []d
 	d.renderEmptyFold(empty)
 }
 
-// renderFieldCells fills the field grid: one cell per short field, the label
-// beside its value. The auto-fit grid flows the cells into as many columns
-// as the width allows, down to one; with no fields the section takes no
-// space.
+// renderFieldCells stamps the field grid through its slice source: one cell
+// per short field, the label beside its value. The auto-fit grid flows the
+// cells into as many columns as the width allows, down to one; with no
+// fields the section takes no space.
 func (d *TicketDetails) renderFieldCells(rows []detailRow) {
-	if d.fields == nil {
+	if d.fieldSrc == nil {
 		return
 	}
-	d.fields.ClearChildren()
-	for _, r := range rows {
-		cell := inputs.NewContainer("td-field")
-		cell.SetVariant(theme.ContainerPlain)
-		cell.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-		label := inputs.NewLabel("td-field-label", r.Label)
-		label.Typography = theme.UITextStyleLabel
-		value := inputs.NewLabel("td-field-value", r.Value)
-		value.SetSelectable(true)
-		value.Wrap = true
-		value.SetStretch(1, 0)
-		cell.AddChild(label)
-		cell.AddChild(value)
-		d.fields.AddChild(cell)
-	}
+	d.fieldSrc.Items = append([]detailRow(nil), rows...)
+	d.fieldSrc.Reload()
 }
 
 // renderLongSections stamps one section per long text value below the grid;

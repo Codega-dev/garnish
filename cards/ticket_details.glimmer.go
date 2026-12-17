@@ -57,6 +57,10 @@ func (ticketDetails *TicketDetails) Build() {
 	td_long := inputs.NewContainer("td-long")
 	td_long.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticketDetails.AddChild(td_long)
+	td_description_heading := inputs.NewLabel("td-description-heading", "Description")
+	td_description_heading.SetVisible(false)
+	td_description_heading.Typography = theme.UITextStyleLabel
+	ticketDetails.AddChild(td_description_heading)
 	td_description := editors.NewEditor("td-description", nil)
 	td_description.SetVisible(false)
 	td_description.SetEditable(false)
@@ -71,11 +75,41 @@ func (ticketDetails *TicketDetails) Build() {
 	td_empty.AddChild(td_empty_list)
 	ticketDetails.AddChild(td_empty)
 
+	// Wires
+	td_error_retry.SubscribeClicked(func() { ticketDetails.retryFetch() })
+
 	ticketDetails.bindData()
 }
 
 // bindData wires this card's datasets to their widgets.
 func (ticketDetails *TicketDetails) bindData() {
+	td_fields, _ := core.FindByID(ticketDetails, "td-fields").(*inputs.Container)
+	ticketDetails.fieldSrc = &inputs.SliceSource[detailRow]{
+		Key: func(r detailRow) inputs.RowKey { return inputs.RowKey(r.Label) },
+		Row: func(r detailRow) inputs.Row {
+			return inputs.Row{Key: inputs.RowKey(r.Label), Record: map[string]any{"label": r.Label, "value": r.Value}}
+		},
+	}
+	if td_fields != nil {
+		td_fields.SetSource(ticketDetails.fieldSrc, func() (core.Widget, func(data.Row)) {
+			td_field := inputs.NewContainer("td-field")
+			catalog.ApplyVariant(td_field, "Container", "Plain")
+			td_field.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+			td_field_label := inputs.NewLabel("td-field-label", "")
+			td_field_label.Typography = theme.UITextStyleLabel
+			td_field.AddChild(td_field_label)
+			td_field_value := inputs.NewLabel("td-field-value", "")
+			td_field_value.SetSelectable(true)
+			td_field_value.Wrap = true
+			td_field_value.SetStretch(1, 0)
+			td_field.AddChild(td_field_value)
+			return td_field, func(r data.Row) {
+				td_field_label.SetText(detailRowText(r.Record, "label"))
+				td_field_value.SetText(detailRowText(r.Record, "value"))
+			}
+		})
+	}
+
 	td_long, _ := core.FindByID(ticketDetails, "td-long").(*inputs.Container)
 	ticketDetails.longSrc = &inputs.SliceSource[detailSection]{
 		Key: func(s detailSection) inputs.RowKey { return inputs.RowKey(s.Label) },
@@ -92,13 +126,13 @@ func (ticketDetails *TicketDetails) bindData() {
 		td_section_title := inputs.NewLabel("td-section-title", "")
 		td_section_title.Typography = theme.UITextStyleLabel
 		td_section.AddChild(td_section_title)
-		td_section_text := inputs.NewLabel("td-section-text", "")
-		td_section_text.SetSelectable(true)
-		td_section_text.Wrap = true
+		td_section_text := editors.NewEditor("td-section-text", editors.MarkdownFlavor{})
+		td_section_text.SetEditable(false)
+		td_section_text.SetVariant(theme.EditorPage)
 		td_section.AddChild(td_section_text)
 		return td_section, func(r data.Row) {
 			td_section_title.SetText(detailRowText(r.Record, "label"))
-			td_section_text.SetText(detailRowText(r.Record, "text"))
+			td_section_text.SetSource(detailRowText(r.Record, "text"))
 		}
 	})
 }
