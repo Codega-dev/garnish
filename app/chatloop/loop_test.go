@@ -67,23 +67,6 @@ func (s *fakeStore) fire(r Row) {
 	}
 }
 
-func (s *fakeStore) AppendUser(_ context.Context, sessionID, text string, atts []Attachment) (Row, error) {
-	r := s.addRole(sessionID, "user", "done")
-	r.Content = text
-	r.Attachments = atts
-	s.put(r)
-	return r, nil
-}
-
-func (s *fakeStore) AppendTool(_ context.Context, sessionID, toolCallID, text string, outcome Outcome) (Row, error) {
-	s.outcomes = append(s.outcomes, outcome)
-	r := s.addRole(sessionID, "tool", "done")
-	r.Content = text
-	r.ToolCallID = toolCallID
-	s.put(r)
-	return r, nil
-}
-
 func (s *fakeStore) Get(_ context.Context, id string) (Row, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,17 +103,19 @@ func (s *fakeStore) Watch(ctx context.Context, _ string) <-chan Row { return s.w
 // the test's own driver). startedCh carries each message id for tests
 // that drive from another goroutine.
 type fakeModel struct {
-	mu        sync.Mutex
-	store     *fakeStore
-	turns     int
-	started   []string
-	startedCh chan string
-	stopped   []string
-	models    []string
-	tiers     []string
-	systems   []string
-	tools     [][]ToolDef
-	onStart   func(n int, r *Row)
+	mu          sync.Mutex
+	store       *fakeStore
+	turns       int
+	started     []string
+	startedCh   chan string
+	stopped     []string
+	stopTickets []string
+	models      []string
+	tiers       []string
+	systems     []string
+	tools       [][]ToolDef
+	requests    []TurnRequest
+	onStart     func(n int, r *Row)
 }
 
 func newFakeModel(store *fakeStore) *fakeModel {
@@ -144,6 +129,23 @@ func (m *fakeModel) StartTurn(ctx context.Context, req TurnRequest) (string, err
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	// Mimic the plugin's ticket path: the person's message and the tool
+	// results become comment rows beside the streaming reply.
+	if strings.TrimSpace(req.Content) != "" || len(req.Attachments) > 0 {
+		u := m.store.addRole(sessionID, "user", "done")
+		u.Content = req.Content
+		u.Attachments = append([]Attachment(nil), req.Attachments...)
+		m.store.put(u)
+	}
+	for _, tr := range req.ToolResults {
+		t := m.store.addRole(sessionID, "tool", "done")
+		t.Content = tr.Text
+		t.ToolCallID = tr.CallID
+		m.store.put(t)
+		m.store.mu.Lock()
+		m.store.outcomes = append(m.store.outcomes, tr.Outcome)
+		m.store.mu.Unlock()
+	}
 	r := m.store.addRole(sessionID, "assistant", "streaming")
 	m.mu.Lock()
 	m.turns++
@@ -153,6 +155,9 @@ func (m *fakeModel) StartTurn(ctx context.Context, req TurnRequest) (string, err
 	m.tiers = append(m.tiers, req.Tier)
 	m.systems = append(m.systems, system)
 	m.tools = append(m.tools, tools)
+	req.ToolResults = append([]ToolResult(nil), req.ToolResults...)
+	req.Attachments = append([]Attachment(nil), req.Attachments...)
+	m.requests = append(m.requests, req)
 	m.mu.Unlock()
 	if m.onStart != nil {
 		m.onStart(n, &r)
@@ -165,10 +170,11 @@ func (m *fakeModel) StartTurn(ctx context.Context, req TurnRequest) (string, err
 	return r.ID, nil
 }
 
-func (m *fakeModel) StopTurn(_ context.Context, id string) error {
+func (m *fakeModel) StopTurn(_ context.Context, sessionID, messageID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.stopped = append(m.stopped, id)
+	m.stopTickets = append(m.stopTickets, sessionID)
+	m.stopped = append(m.stopped, messageID)
 	return nil
 }
 
@@ -429,22 +435,43 @@ func TestRespondTwoCallsRunInOrder(t *testing.T) {
 	}
 	tools := &fakeTools{tools: []Tool{readOnlyTool(), writeTool()}}
 	sink := &chunkSink{}
+	loop := testLoop(store, model, tools, &fakeApprover{allow: true})
+	loop.Uploader = &fakeUploader{fileID: "file-1"}
 
-	if err := testLoop(store, model, tools, &fakeApprover{allow: true}).Respond(context.Background(), inputs.ChatRequest{Text: "go"}, sink.fn); err != nil {
+	req := inputs.ChatRequest{Text: "go", Attachments: []inputs.ChatAttachment{
+		{Name: "pic.png", MIME: "image/png", Data: []byte{0x89, 0x50}},
+	}}
+	if err := loop.Respond(context.Background(), req, sink.fn); err != nil {
 		t.Fatalf("Respond: %v", err)
 	}
 	if len(tools.calls) != 2 || tools.calls[0] != "search_docs" || tools.calls[1] != "mutate" {
 		t.Fatalf("tool calls = %v", tools.calls)
 	}
-	rows, _ := store.List(context.Background(), "sess-1")
-	var got []string
-	for _, r := range rows {
-		if r.Role == "tool" {
-			got = append(got, r.ToolCallID)
-		}
+	if len(model.requests) != 2 {
+		t.Fatalf("StartTurn calls = %d, want 2", len(model.requests))
 	}
-	if len(got) != 2 || got[0] != "c1" || got[1] != "c2" {
-		t.Fatalf("tool rows = %v", got)
+	first, second := model.requests[0], model.requests[1]
+	at := []Attachment{{FileID: "file-1", Name: "pic.png", MIME: "image/png"}}
+	if first.Content != "go" || len(first.Attachments) != 1 || first.Attachments[0] != at[0] {
+		t.Fatalf("first request content/attachments = %q %+v", first.Content, first.Attachments)
+	}
+	if len(first.ToolResults) != 0 {
+		t.Fatalf("first request tool results = %+v, want none", first.ToolResults)
+	}
+	if second.Content != "" || len(second.Attachments) != 0 {
+		t.Fatalf("second request content/attachments = %q %+v, want empty", second.Content, second.Attachments)
+	}
+	want := []ToolResult{
+		{CallID: "c1", Name: "search_docs", Text: "ok", Outcome: OutcomeOK},
+		{CallID: "c2", Name: "mutate", Text: "ok", Outcome: OutcomeOK},
+	}
+	if len(second.ToolResults) != len(want) {
+		t.Fatalf("second request tool results = %+v, want %+v", second.ToolResults, want)
+	}
+	for i := range want {
+		if second.ToolResults[i] != want[i] {
+			t.Fatalf("tool result %d = %+v, want %+v", i, second.ToolResults[i], want[i])
+		}
 	}
 }
 
@@ -528,15 +555,52 @@ func TestRespondStepLimit(t *testing.T) {
 	if len(model.started) != 1 {
 		t.Fatalf("turns = %d, want 1", len(model.started))
 	}
-	rows, _ := store.List(context.Background(), "sess-1")
-	found := false
-	for _, r := range rows {
-		if r.Role == "tool" {
-			found = true
+	if len(loop.pending) != 1 || loop.pending[0].CallID != "c1" || loop.pending[0].Outcome != OutcomeOK {
+		t.Fatalf("pending results = %+v, want the finished turn's c1 result kept", loop.pending)
+	}
+}
+
+// Tool results produced but not sent when the step limit ends a message
+// go with the next message's first StartTurn and are forgotten once it
+// succeeds.
+func TestRespondUnsentToolResultsGoWithNextTurn(t *testing.T) {
+	store := newFakeStore()
+	model := newFakeModel(store)
+	model.onStart = func(n int, r *Row) {
+		r.Status = "done"
+		if n == 1 {
+			r.ToolCalls = []ToolCall{{ID: "c1", Name: "search_docs", Arguments: `{}`}}
+		} else {
+			r.Content = "final"
 		}
 	}
-	if !found {
-		t.Fatal("the finished turn's tool result was not appended")
+	tools := &fakeTools{tools: []Tool{readOnlyTool()}}
+	sink := &chunkSink{}
+	loop := testLoop(store, model, tools, &fakeApprover{})
+	loop.MaxSteps = 1
+
+	if err := loop.Respond(context.Background(), inputs.ChatRequest{Text: "first"}, sink.fn); err == nil || !strings.Contains(err.Error(), "step limit") {
+		t.Fatalf("first Respond err = %v, want a step-limit error", err)
+	}
+	if err := loop.Respond(context.Background(), inputs.ChatRequest{Text: "second"}, sink.fn); err != nil {
+		t.Fatalf("second Respond: %v", err)
+	}
+	if err := loop.Respond(context.Background(), inputs.ChatRequest{Text: "third"}, sink.fn); err != nil {
+		t.Fatalf("third Respond: %v", err)
+	}
+	if len(model.requests) != 3 {
+		t.Fatalf("StartTurn calls = %d, want 3", len(model.requests))
+	}
+	carried := model.requests[1]
+	if carried.Content != "second" || len(carried.ToolResults) != 1 {
+		t.Fatalf("second message first turn = %+v, want its text plus the carried result", carried)
+	}
+	got := carried.ToolResults[0]
+	if got.CallID != "c1" || got.Name != "search_docs" || got.Text != "ok" || got.Outcome != OutcomeOK {
+		t.Fatalf("carried result = %+v", got)
+	}
+	if next := model.requests[2]; next.Content != "third" || len(next.ToolResults) != 0 {
+		t.Fatalf("third message first turn = %+v, want the carried result forgotten", next)
 	}
 }
 
@@ -577,6 +641,9 @@ func TestRespondCancelCallsStopTurn(t *testing.T) {
 	}
 	if len(model.stopped) != 1 || model.stopped[0] != model.started[0] {
 		t.Fatalf("stopped = %v, started = %v", model.stopped, model.started)
+	}
+	if len(model.stopTickets) != 1 || model.stopTickets[0] != "sess-1" {
+		t.Fatalf("stopped tickets = %v, want [sess-1]", model.stopTickets)
 	}
 }
 

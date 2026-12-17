@@ -10,7 +10,7 @@
 //
 // Every write is declined: the approver records the proposal and refuses,
 // so the model's call is counted and never executed. Cases create chat
-// sessions but perform no writes.
+// conversations but perform no writes.
 //
 // Usage:
 //
@@ -60,14 +60,14 @@ type callRecord struct {
 
 // evalResult is one scored case.
 type evalResult struct {
-	Model string   `json:"model"`
-	ID    string   `json:"id"`
-	Group string   `json:"group"`
-	Pass  bool     `json:"pass"`
-	Reason string  `json:"reason,omitempty"`
-	Tools []string `json:"tools"`
-	Steps int      `json:"steps"`
-	WallMS int64   `json:"wall_ms"`
+	Model  string   `json:"model"`
+	ID     string   `json:"id"`
+	Group  string   `json:"group"`
+	Pass   bool     `json:"pass"`
+	Reason string   `json:"reason,omitempty"`
+	Tools  []string `json:"tools"`
+	Steps  int      `json:"steps"`
+	WallMS int64    `json:"wall_ms"`
 }
 
 // modelFlag collects repeatable -model values.
@@ -288,6 +288,6 @@ func (m *countModel) StartTurn(ctx context.Context, req chatloop.TurnRequest) (s
 	return m.inner.StartTurn(ctx, req)
 }
 
-func (m *countModel) StopTurn(ctx context.Context, messageID string) error {
-	return m.inner.StopTurn(ctx, messageID)
+func (m *countModel) StopTurn(ctx context.Context, sessionID, messageID string) error {
+	return m.inner.StopTurn(ctx, sessionID, messageID)
 }
