@@ -21,6 +21,8 @@ import (
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/timefmt"
 )
 
@@ -57,7 +59,8 @@ type TicketDetails struct {
 	title       *inputs.Label
 	template    *inputs.Label
 	meta        *inputs.PropertyGrid
-	fields      *inputs.PropertyGrid
+	fields      *inputs.Container
+	status      *inputs.Container
 	long        *inputs.Container
 	description *editors.Editor
 	empty       *inputs.Accordion
@@ -66,9 +69,8 @@ type TicketDetails struct {
 	errBox      *inputs.Container
 	errText     *inputs.Label
 
-	metaSrc  *inputs.PropertySliceSource
-	fieldSrc *inputs.PropertySliceSource
-	longSrc  *inputs.SliceSource[detailSection]
+	metaSrc *inputs.PropertySliceSource
+	longSrc *inputs.SliceSource[detailSection]
 
 	// Client resolves the GraphQL client; nil means the app settings.
 	// Tests inject a fake server's client so rendering stays offline.
@@ -125,7 +127,8 @@ func NewTicketDetails() *TicketDetails {
 	d.title, _ = core.FindByID(d, "td-title").(*inputs.Label)
 	d.template, _ = core.FindByID(d, "td-template").(*inputs.Label)
 	d.meta, _ = core.FindByID(d, "td-meta").(*inputs.PropertyGrid)
-	d.fields, _ = core.FindByID(d, "td-fields").(*inputs.PropertyGrid)
+	d.fields, _ = core.FindByID(d, "td-fields").(*inputs.Container)
+	d.status, _ = core.FindByID(d, "td-status").(*inputs.Container)
 	d.long, _ = core.FindByID(d, "td-long").(*inputs.Container)
 	d.description, _ = core.FindByID(d, "td-description").(*editors.Editor)
 	d.empty, _ = core.FindByID(d, "td-empty").(*inputs.Accordion)
@@ -140,10 +143,6 @@ func NewTicketDetails() *TicketDetails {
 	if d.meta != nil {
 		d.metaSrc = inputs.NewPropertySliceSource()
 		d.meta.SetSource(d.metaSrc)
-	}
-	if d.fields != nil {
-		d.fieldSrc = inputs.NewPropertySliceSource()
-		d.fields.SetSource(d.fieldSrc)
 	}
 	if d.description != nil {
 		// conformance:ignore wire-config — Flavor is not a catalog field and ticket_details.glimmer.go has no round-trip drop budget
@@ -331,6 +330,7 @@ func (d *TicketDetails) setLoading(on bool) {
 	if d.loading != nil {
 		d.loading.Base().SetVisible(on)
 	}
+	d.syncStatus()
 }
 
 // setError shows the error line, or hides it on an empty message.
@@ -340,12 +340,24 @@ func (d *TicketDetails) setError(msg string) {
 	}
 	if strings.TrimSpace(msg) == "" {
 		d.errBox.Base().SetVisible(false)
+	} else {
+		if d.errText != nil {
+			d.errText.SetText(msg)
+		}
+		d.errBox.Base().SetVisible(true)
+	}
+	d.syncStatus()
+}
+
+// syncStatus hides the status host when neither its indicator nor its error
+// line shows, so an idle view takes no space for it.
+func (d *TicketDetails) syncStatus() {
+	if d.status == nil {
 		return
 	}
-	if d.errText != nil {
-		d.errText.SetText(msg)
-	}
-	d.errBox.Base().SetVisible(true)
+	show := (d.loading != nil && d.loading.Base().IsVisible()) ||
+		(d.errBox != nil && d.errBox.Base().IsVisible())
+	d.status.Base().SetVisible(show)
 }
 
 // applyRow renders what a row already carries: the title, template name,
@@ -426,23 +438,44 @@ func (d *TicketDetails) renderTemplate() {
 }
 
 // renderMeta fills the header grid: the people, parent and times the anchor
-// row carries.
+// row carries. Assignee and Owner always show — Unassigned when no person
+// holds the seat — so the header never hides who carries the ticket. An
+// empty grid takes no space.
 func (d *TicketDetails) renderMeta(row map[string]any) {
 	var rows []detailRow
-	add := func(label, value string) {
-		if strings.TrimSpace(value) != "" {
-			rows = append(rows, detailRow{Label: label, Value: value})
-		}
+	if row != nil {
+		rows = append(rows,
+			detailRow{Label: "Assignee", Value: detailPeople(row, "assignee")},
+			detailRow{Label: "Owner", Value: detailPeople(row, "ownerUser")})
 	}
-	add("Assignee", detailString(row, "assignee.name"))
-	add("Owner", detailString(row, "ownerUser.name"))
+	add := func(label, value string) {
+		if row == nil || strings.TrimSpace(value) == "" {
+			return
+		}
+		rows = append(rows, detailRow{Label: label, Value: value})
+	}
 	add("Parent", detailString(row, "parent.title"))
 	add("Created", detailValueText(gqlValue(row, "createdAt")))
 	add("Updated", detailValueText(gqlValue(row, "updatedAt")))
 	d.shownMeta = rows
+	if d.meta != nil {
+		d.meta.Base().SetVisible(len(rows) > 0)
+	}
 	if d.metaSrc != nil {
 		d.metaSrc.SetRows(detailPropertyRows("td-meta", rows))
 	}
+}
+
+// detailPeople names a ticket person: the display name, the login email when
+// the name is empty, Unassigned when there is no person at all.
+func detailPeople(row map[string]any, path string) string {
+	if name := detailString(row, path+".name"); strings.TrimSpace(name) != "" {
+		return name
+	}
+	if email := detailString(row, path+".email"); strings.TrimSpace(email) != "" {
+		return email
+	}
+	return "Unassigned"
 }
 
 // renderDescription shows the description as read-only markdown after the
@@ -531,15 +564,42 @@ func (d *TicketDetails) renderFields(kind string, row map[string]any, fields []d
 	d.shownFields = shown
 	d.longSections = sections
 	d.emptyLabels = empty
-	if d.fieldSrc != nil {
-		d.fieldSrc.SetRows(detailPropertyRows("td-fields", shown))
-	}
+	d.renderFieldCells(shown)
 	d.renderLongSections(sections)
 	d.renderEmptyFold(empty)
 }
 
-// renderLongSections stamps one section per long text value below the grid.
+// renderFieldCells fills the field grid: one cell per short field, the label
+// beside its value. The auto-fit grid flows the cells into as many columns
+// as the width allows, down to one; with no fields the section takes no
+// space.
+func (d *TicketDetails) renderFieldCells(rows []detailRow) {
+	if d.fields == nil {
+		return
+	}
+	d.fields.ClearChildren()
+	for _, r := range rows {
+		cell := inputs.NewContainer("td-field")
+		cell.SetVariant(theme.ContainerPlain)
+		cell.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+		label := inputs.NewLabel("td-field-label", r.Label)
+		label.Typography = theme.UITextStyleLabel
+		value := inputs.NewLabel("td-field-value", r.Value)
+		value.SetSelectable(true)
+		value.Wrap = true
+		value.SetStretch(1, 0)
+		cell.AddChild(label)
+		cell.AddChild(value)
+		d.fields.AddChild(cell)
+	}
+}
+
+// renderLongSections stamps one section per long text value below the grid;
+// with no sections the host takes no space.
 func (d *TicketDetails) renderLongSections(sections []detailSection) {
+	if d.long != nil {
+		d.long.Base().SetVisible(len(sections) > 0)
+	}
 	if d.longSrc == nil {
 		return
 	}
@@ -1146,7 +1206,7 @@ func detailSelection(fields []detailFieldInfo, rels map[string]string) string {
 		}
 		switch f.Name {
 		case "assignee", "ownerUser":
-			add(f.Name + " { name }")
+			add(f.Name + " { name email }")
 			continue
 		case "parent":
 			add(f.Name + " { title }")

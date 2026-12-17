@@ -1,6 +1,7 @@
 package cards
 
 import (
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/editors"
@@ -20,6 +21,8 @@ func (ticketDetails *TicketDetails) Build() {
 	td_title := inputs.NewLabel("td-title", "Activate a ticket in the table to read it here.")
 	td_title.SetSelectable(true)
 	td_title.Typography = theme.UITextStyleTitle
+	td_title.Wrap = true
+	td_title.SetStretch(1, 0)
 	td_head.AddChild(td_title)
 	td_template := inputs.NewLabel("td-template", "")
 	td_template.SetVisible(false)
@@ -27,9 +30,11 @@ func (ticketDetails *TicketDetails) Build() {
 	td_head.AddChild(td_template)
 	ticketDetails.AddChild(td_head)
 	td_meta := inputs.NewPropertyGrid("td-meta")
+	td_meta.SetVisible(false)
 	ticketDetails.AddChild(td_meta)
 	td_status := inputs.NewContainer("td-status")
 	td_status.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	td_status.SetVisible(false)
 	td_loading := inputs.NewSkeleton("td-loading")
 	td_loading.SetVisible(false)
 	td_status.AddChild(td_loading)
@@ -45,16 +50,17 @@ func (ticketDetails *TicketDetails) Build() {
 	td_error.AddChild(td_error_retry)
 	td_status.AddChild(td_error)
 	ticketDetails.AddChild(td_status)
-	td_fields := inputs.NewPropertyGrid("td-fields")
+	td_fields := inputs.NewContainer("td-fields")
+	catalog.ApplyVariant(td_fields, "Container", "Plain")
+	td_fields.SetLayout(layout.NewAutoGridLayout(theme.Active().Tokens.Space(55), theme.Active().Tokens.Space(theme.GapUnitTight), theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticketDetails.AddChild(td_fields)
 	td_long := inputs.NewContainer("td-long")
 	td_long.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticketDetails.AddChild(td_long)
 	td_description := editors.NewEditor("td-description", nil)
 	td_description.SetVisible(false)
-	td_description.MinRows = 3
-	td_description.MaxRows = 12
 	td_description.SetEditable(false)
+	td_description.SetVariant(theme.EditorPage)
 	ticketDetails.AddChild(td_description)
 	td_empty := inputs.NewAccordion("td-empty", "0 empty fields")
 	td_empty.SetVisible(false)

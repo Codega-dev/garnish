@@ -13,7 +13,10 @@ import (
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/tickets"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/timefmt"
 )
 
@@ -766,4 +769,95 @@ func TestTicketDetails_SetRecordIDFetchesKind(t *testing.T) {
 	if got, _ := detailValueOf(d.shownFields, "Exec tier"); got != "tier-3" {
 		t.Errorf("Exec tier = %q", got)
 	}
+}
+
+// TestTicketDetails_PeopleAlwaysShown keeps both people rows visible: a
+// ticket with no assignee reads Unassigned, and an owner with no display
+// name shows the login email.
+func TestTicketDetails_PeopleAlwaysShown(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["Epics"] = detailAnchorFieldList()
+	fake.rows["epicsByID"] = map[string]any{
+		"id":        "d-1",
+		"title":     "People",
+		"ownerUser": map[string]any{"name": "", "email": "owner@example.com"},
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "People"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+	if got, ok := detailValueOf(d.shownMeta, "Assignee"); !ok || got != "Unassigned" {
+		t.Errorf("Assignee = %q (found %v), want Unassigned with no assignee", got, ok)
+	}
+	if got, ok := detailValueOf(d.shownMeta, "Owner"); !ok || got != "owner@example.com" {
+		t.Errorf("Owner = %q (found %v), want the login email with no display name", got, ok)
+	}
+}
+
+// TestTicketDetails_LayoutFitsContent checks the view fits its content: a
+// 120-character title wraps onto more than one line inside the view at
+// 600 px wide, the field section has zero height with no kind fields, and
+// no descendant of the view scrolls on its own.
+func TestTicketDetails_LayoutFitsContent(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["Epics"] = detailAnchorFieldList()
+	title := strings.Repeat("Word ", 24) // 120 characters
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "title": title}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": title})
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	nat := d.Measure(render.Constraints{MaxW: 600, MaxH: 1 << 20})
+	d.Layout(render.Rect{W: 600, H: nat.H})
+
+	titleLabel, _ := core.FindByID(d, "td-title").(*inputs.Label)
+	if titleLabel == nil {
+		t.Fatal("td-title missing")
+	}
+	probe := inputs.NewLabel("probe", title)
+	probe.Typography = theme.UITextStyleTitle
+	oneLine := probe.Measure(render.Constraints{MaxW: 1 << 20, MaxH: 1 << 20})
+	tb := titleLabel.Bounds()
+	if tb.H <= oneLine.H {
+		t.Errorf("title height %d, want more than one line (%d) for a 120-character title", tb.H, oneLine.H)
+	}
+	if tb.Bottom() > nat.H {
+		t.Errorf("title bottom %d beyond the view's height %d", tb.Bottom(), nat.H)
+	}
+
+	grid, _ := core.FindByID(d, "td-fields").(*inputs.Container)
+	if grid == nil {
+		t.Fatal("td-fields missing")
+	}
+	if grid.Bounds().H != 0 {
+		t.Errorf("field section height %d, want 0 with no kind fields", grid.Bounds().H)
+	}
+
+	var walk func(w core.Widget, path string)
+	walk = func(w core.Widget, path string) {
+		for _, kid := range w.Children() {
+			if kid == nil {
+				continue
+			}
+			switch k := kid.(type) {
+			case *inputs.Container:
+				if k.ScrollsX() || k.ScrollsY() {
+					t.Errorf("container %s scrolls on its own", path)
+				}
+			case *editors.Editor:
+				if k.MaxRows > 0 {
+					t.Errorf("editor %s caps its rows and scrolls internally", path)
+				}
+			}
+			walk(kid, path+"/"+widgetID(kid))
+		}
+	}
+	walk(d, "ticket-details")
+}
+
+// widgetID names a widget for failure messages.
+func widgetID(w core.Widget) string {
+	if b, ok := w.(interface{ ID() string }); ok {
+		return b.ID()
+	}
+	return fmt.Sprintf("%T", w)
 }
