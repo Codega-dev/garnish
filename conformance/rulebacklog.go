@@ -5,8 +5,6 @@ package conformance
 func RuleBacklog(rule string) int {
 	n := len(defaultExemptions()[rule]) + len(advisoryBaseline[rule])
 	switch rule {
-	case "go-built-cells":
-		n += len(goBuiltCellsBacklog)
 	case "hand-compose":
 		n += len(handComposeBacklog)
 	case "hand-wiring":

@@ -23,7 +23,7 @@ func ruleTable() []Rule {
 		// geometry.go
 		Rule{Name: ruleMagicGeometry, Severity: Blocking, Check: CheckMagicGeometry},
 		// gobuiltcells.go
-		Rule{Name: ruleGoBuiltCells, Severity: Advisory, RLWeight: 0.0, Check: CheckGoBuiltCells},
+		Rule{Name: ruleGoBuiltCells, Severity: Blocking, RLWeight: 0.10, Check: CheckGoBuiltCells},
 		// gofmt.go
 		Rule{Name: ruleGofmt, Severity: Advisory, Check: CheckGofmt},
 		// handcompose.go
