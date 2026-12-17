@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -182,20 +183,52 @@ func newTestDesigner(t *testing.T) *Designer {
 	return d
 }
 
+// fixtureRoot is the one directory this test process keeps its fixtures in,
+// made on first use. Each fixture used to be a directory of its own in the temp
+// dir and none was removed: 15,000 of them lay there on 2026-12-17.
+var fixtureRoot = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "garnish-fixture-")
+	if err == nil {
+		fixtureRootMade.Store(&dir)
+	}
+	return dir, err
+})
+
+// fixtureRootMade is fixtureRoot's directory, nil while no test has asked for
+// one, so that removing it never makes it.
+var fixtureRootMade atomic.Pointer[string]
+
+// removeFixtures deletes fixtureRoot; TestMain calls it after the last test.
+func removeFixtures() {
+	if dir := fixtureRootMade.Load(); dir != nil {
+		_ = os.RemoveAll(*dir)
+	}
+}
+
 // inFixtureDir runs build with the working directory pointing at a small
 // temporary project rather than pages/ itself. The explorer roots at the
 // working directory and scans its sibling checkouts, so a fixture that holds
 // one design file and sits under the temp dir keeps those scans small; the
 // explorer code that runs is exactly what a user's launch runs. The previous
-// directory is restored before returning. The fixture is left for the OS temp
-// cleaner because the built explorer keeps reading it lazily.
+// directory is restored before returning. The built explorer keeps reading the
+// fixture lazily, so it stays until the test process ends: TestMain removes
+// fixtureRoot with everything in it.
 func inFixtureDir(t *testing.T, build func()) {
 	prev, err := os.Getwd()
 	if err != nil {
 		panic(err)
 	}
-	dir, err := os.MkdirTemp("", "garnish-fixture-")
+	root, err := fixtureRoot()
 	if err != nil {
+		panic(err)
+	}
+	// A parent of its own: the explorer scans the project's siblings.
+	parent, err := os.MkdirTemp(root, "")
+	if err != nil {
+		panic(err)
+	}
+	dir := filepath.Join(parent, "project")
+	if err := os.Mkdir(dir, 0o755); err != nil {
 		panic(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "fixture.glimmer.go"), []byte("package fixture\n"), 0o644); err != nil {
