@@ -21,8 +21,12 @@ inspector gear.
 **Expect:** The same three source-kind cards as a rows target, plus an
 aggregate section: a function picker (Count of rows / Sum of a column /
 Average of a column, defaulting to count) and, for sum/average, a column
-picker. Picking a fresh table leaves a valid configuration without further
-input.
+picker. Beside them sit a Format picker — None, Number, Currency (USD),
+Percent, and Percent of 1 (×100) — and a Decimals picker (0–4). Percent prints
+the value as a percentage (95 reads 95%); Percent of 1 scales a fraction (0.95
+reads 95%). Decimals shows only while a format other than None is chosen. A
+value with no format prints as before. Picking a fresh table leaves a valid
+configuration without further input.
 
 ## filter
 
