@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/editors"
@@ -265,7 +266,13 @@ func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
 	save.SubscribeClicked(func() {
 		if err := d.saveCanvasAt(idx); err != nil {
 			body.SetText("Save failed: " + err.Error())
-			d.statusChanged.Publish("Save failed: " + err.Error())
+			topic := "save"
+			if d.canvasTabs != nil {
+				if c, ok := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); ok && c.Path != "" {
+					topic = "save:" + c.Path
+				}
+			}
+			d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
 			return
 		}
 		dlg.Close()

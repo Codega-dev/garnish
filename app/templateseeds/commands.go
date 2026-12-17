@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
 )
@@ -19,7 +20,7 @@ type Creator func(ctx context.Context, ticket SeedTicket, parentID, assignee str
 // NewSlug prompts for a slug (ok=false means cancelled), GroupID names the
 // group cloned tickets land in, Overrides maps seed keys to assignees,
 // Create performs live-ticket creation, OpenTemplate navigates to a seed,
-// Status reports outcomes to the status bar.
+// Notify reports outcomes to the shell as toasts.
 type Deps struct {
 	ProjectDir       func() string
 	SelectedTemplate func() string
@@ -28,13 +29,7 @@ type Deps struct {
 	Overrides        func() map[string]string
 	CreateTicket     Creator
 	OpenTemplate     func(slug string)
-	Status           func(string)
-}
-
-func (d Deps) status(s string) {
-	if d.Status != nil {
-		d.Status(s)
-	}
+	Notify           notify.Func
 }
 
 func (d Deps) dir() string {
@@ -64,31 +59,30 @@ func RegisterCommands(reg *action.Registry, d Deps, scope core.Widget) {
 	}
 	bind("template.new", func() {
 			if d.NewSlug == nil {
-				d.status("Cannot prompt for a name here.")
+				d.Notify.Info("template.new", "Cannot prompt for a name here.")
 				return
 			}
 			slug, ok := d.NewSlug()
 			if !ok {
-				d.status("Cancelled.")
 				return
 			}
 			if !validSlug(slug) {
-				d.status(fmt.Sprintf("Invalid template name %q.", slug))
+				d.Notify.Error("template.new", fmt.Sprintf("Invalid template name %q.", slug))
 				return
 			}
 			if _, err := Load(d.dir(), slug); err == nil {
-				d.status(fmt.Sprintf("Template %q already exists.", slug))
+				d.Notify.Error("template.new", fmt.Sprintf("Template %q already exists.", slug))
 				return
 			}
 			seed := Seed{{Key: "epic", Title: "Untitled process"}}
 			if err := Save(d.dir(), slug, seed); err != nil {
-				d.status("New template failed: " + err.Error())
+				d.Notify.Error("template.new", "New template failed: "+err.Error())
 				return
 			}
 			if d.OpenTemplate != nil {
 				d.OpenTemplate(slug)
 			}
-			d.status(fmt.Sprintf("Created template %q.", slug))
+			d.Notify.Success("template.new", fmt.Sprintf("Created template %q.", slug))
 	})
 	bind("template.duplicate", func() {
 			var src string
@@ -96,39 +90,38 @@ func RegisterCommands(reg *action.Registry, d Deps, scope core.Widget) {
 				src = d.SelectedTemplate()
 			}
 			if src == "" {
-				d.status("Select a template first.")
+				d.Notify.Info("template.duplicate", "Select a template first.")
 				return
 			}
 			if d.NewSlug == nil {
-				d.status("Cannot prompt for a name here.")
+				d.Notify.Info("template.duplicate", "Cannot prompt for a name here.")
 				return
 			}
 			dst, ok := d.NewSlug()
 			if !ok {
-				d.status("Cancelled.")
 				return
 			}
 			if !validSlug(dst) {
-				d.status(fmt.Sprintf("Invalid template name %q.", dst))
+				d.Notify.Error("template.duplicate", fmt.Sprintf("Invalid template name %q.", dst))
 				return
 			}
 			if _, err := Load(d.dir(), dst); err == nil {
-				d.status(fmt.Sprintf("Template %q already exists.", dst))
+				d.Notify.Error("template.duplicate", fmt.Sprintf("Template %q already exists.", dst))
 				return
 			}
 			seed, err := Load(d.dir(), src)
 			if err != nil {
-				d.status("Duplicate failed: " + err.Error())
+				d.Notify.Error("template.duplicate", "Duplicate failed: "+err.Error())
 				return
 			}
 			if err := Save(d.dir(), dst, seed); err != nil {
-				d.status("Duplicate failed: " + err.Error())
+				d.Notify.Error("template.duplicate", "Duplicate failed: "+err.Error())
 				return
 			}
 			if d.OpenTemplate != nil {
 				d.OpenTemplate(dst)
 			}
-			d.status(fmt.Sprintf("Duplicated %q as %q.", src, dst))
+			d.Notify.Success("template.duplicate", fmt.Sprintf("Duplicated %q as %q.", src, dst))
 		})
 	bind("template.instantiate", func() {
 			var slug string
@@ -136,21 +129,21 @@ func RegisterCommands(reg *action.Registry, d Deps, scope core.Widget) {
 				slug = d.SelectedTemplate()
 			}
 			if slug == "" {
-				d.status("Select a template first.")
+				d.Notify.Info("template.instantiate", "Select a template first.")
 				return
 			}
 			if d.CreateTicket == nil {
-				d.status("Not connected.")
+				d.Notify.Info("template.instantiate", "Not connected.")
 				return
 			}
 			seed, err := Load(d.dir(), slug)
 			if err != nil {
-				d.status("Instantiate failed: " + err.Error())
+				d.Notify.Error("template.instantiate", "Instantiate failed: "+err.Error())
 				return
 			}
 			ordered, err := seed.CreateOrder()
 			if err != nil {
-				d.status("Instantiate failed: " + err.Error())
+				d.Notify.Error("template.instantiate", "Instantiate failed: "+err.Error())
 				return
 			}
 			var overrides map[string]string
@@ -162,11 +155,11 @@ func RegisterCommands(reg *action.Registry, d Deps, scope core.Widget) {
 			for _, t := range ordered {
 				id, err := d.CreateTicket(ctx, t, ids[t.Parent], overrides[t.Key])
 				if err != nil {
-					d.status(fmt.Sprintf("Instantiated %q: failed on %q: %s.", slug, t.Key, err.Error()))
+					d.Notify.Error("template.instantiate", fmt.Sprintf("Instantiated %q: failed on %q: %s.", slug, t.Key, err.Error()))
 					return
 				}
 				ids[t.Key] = id
 			}
-			d.status(fmt.Sprintf("Instantiated %q: %d tickets.", slug, len(ordered)))
+			d.Notify.Success("template.instantiate", fmt.Sprintf("Instantiated %q: %d tickets.", slug, len(ordered)))
 	})
 }

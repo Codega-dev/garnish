@@ -32,6 +32,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/server/schemaadmin"
 	"example.com/garnish/app/server/schemapatch"
@@ -199,20 +200,20 @@ func (d *Designer) applySchemaPatch(op schemaPatchOp) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	d.statusChanged.Publish("Checking schema changes for " + op.table + "…")
+	topic := "schema:" + op.table
 	base, err := client.FragmentDSL(ctx, op.fragment)
 	if err != nil {
-		d.statusChanged.Publish("Schema edit failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Schema edit failed: " + err.Error()})
 		return
 	}
 	patched, err := op.patch(base)
 	if err != nil {
-		d.statusChanged.Publish("Schema edit failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Schema edit failed: " + err.Error()})
 		return
 	}
 	plan, err := client.PlanInFragment(ctx, patched, op.fragment)
 	if err != nil {
-		d.statusChanged.Publish("Schema preview failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Schema preview failed: " + err.Error()})
 		return
 	}
 	if plan.NoOp {
@@ -222,7 +223,7 @@ func (d *Designer) applySchemaPatch(op schemaPatchOp) {
 		d.invalidateSchemaCaches()
 		d.invalidateQuerySchema(op.query)
 		d.commitSchemaWidgetEdit(op)
-		d.statusChanged.Publish("No changes — the server schema already matches.")
+		d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Info, Text: "No changes — the server schema already matches."})
 		return
 	}
 	proceed := func(allowDestructive bool) { d.doApplySchemaPatch(client, op, patched, allowDestructive) }
@@ -246,19 +247,19 @@ func (d *Designer) applySchemaPatch(op schemaPatchOp) {
 // on success, invalidates the caches and commits the widget half.
 // allowDestructive is true only after the caller confirmed the steps.
 func (d *Designer) doApplySchemaPatch(client *schemaadmin.Client, op schemaPatchOp, patched string, allowDestructive bool) {
-	d.statusChanged.Publish("Applying…")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	topic := "schema:" + op.table
 	res, err := client.ApplyInFragment(ctx, patched, op.fragment, allowDestructive)
 	if err != nil {
-		d.statusChanged.Publish("Apply failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Apply failed: " + err.Error()})
 		return
 	}
 	d.invalidateSchemaCaches()
 	d.invalidateQuerySchema(op.query)
 	d.commitSchemaWidgetEdit(op)
 	msg, _ := applyMessage(res)
-	d.statusChanged.Publish(msg)
+	d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Success, Text: msg})
 }
 
 // invalidateQuerySchema drops the gqlsource introspection for one list query
@@ -299,17 +300,17 @@ func (d *Designer) commitSchemaWidgetEdit(op schemaPatchOp) {
 }
 
 // schemaAdminClient builds the schema-admin client from app settings,
-// reporting a config problem through the status line. ok=false means the
+// reporting a config problem through a shell toast. ok=false means the
 // caller should bail.
 func (d *Designer) schemaAdminClient() (*schemaadmin.Client, bool) {
 	cfg := appsettings.Load()
 	if strings.TrimSpace(cfg.DataToken()) == "" {
-		d.statusChanged.Publish("Schema edits need a data token — set one in Settings.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema", Kind: notify.Warning, Text: "Schema edits need a data token — set one in Settings."})
 		return nil, false
 	}
 	client, err := schemaadmin.New(cfg.ServerURL, cfg.DataToken())
 	if err != nil {
-		d.statusChanged.Publish("Invalid server URL: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: "schema", Kind: notify.Error, Text: "Invalid server URL: " + err.Error()})
 		return nil, false
 	}
 	return client, true
@@ -379,18 +380,18 @@ func (d *Designer) addSchemaColumn(nodeID string, form *cards.ColumnSchemaForm) 
 	node := doc.FindByID(nodeID)
 	ds := datasetForTarget(doc, nodeID)
 	if node == nil || ds == nil {
-		d.statusChanged.Publish("Schema edit failed: the widget has no dataset.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema", Kind: notify.Error, Text: "Schema edit failed: the widget has no dataset."})
 		return
 	}
 	table := dataSourceField(doc, nodeID)
 	ft, ok := d.alterableFragment(table)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: this table is not alterable here.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: this table is not alterable here."})
 		return
 	}
 	line, err := form.FieldLine()
 	if err != nil {
-		d.statusChanged.Publish("Schema edit failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: " + err.Error()})
 		return
 	}
 	gql := form.GraphQLField()
@@ -460,7 +461,7 @@ func (d *Designer) renameSchemaColumnFromHeader(nodeID string, col int, newTitle
 	table := dataSourceField(doc, nodeID)
 	ft, ok := d.alterableFragment(table)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: this table is not alterable here.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: this table is not alterable here."})
 		return
 	}
 	oldField := ds.Columns[col].Field
@@ -471,12 +472,12 @@ func (d *Designer) renameSchemaColumnFromHeader(nodeID string, col int, newTitle
 	}
 	oldDSL, ok := dslNameForField(ft, oldField)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: the server no longer has this column — drop it and re-add it.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: the server no longer has this column — drop it and re-add it."})
 		return
 	}
 	newDSL := schemapatch.ColumnIdent(newTitle)
 	if newDSL == "" {
-		d.statusChanged.Publish("Schema edit failed: the title holds no usable column name.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: the title holds no usable column name."})
 		return
 	}
 	if newDSL == oldDSL {
@@ -617,7 +618,7 @@ func (d *Designer) removeSchemaColumn(nodeID string, col int) {
 	table := dataSourceField(doc, nodeID)
 	ft, ok := d.alterableFragment(table)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: this table is not alterable here.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: this table is not alterable here."})
 		return
 	}
 	field := ds.Columns[col].Field
@@ -698,7 +699,7 @@ func (d *Designer) hideSchemaColumn(nodeID string, col int) {
 	d.canvas.FireMutate()
 	d.canvas.Reset(doc)
 	d.ensureSchemaColumnHooks()
-	d.statusChanged.Publish("Column hidden — the server schema is untouched.")
+	d.statusChanged.Publish(notify.Note{Topic: "column-hide", Kind: notify.Info, Text: "Column hidden — the server schema is untouched."})
 }
 
 // schemaFilterSource re-derives a bound field's value source from the live
@@ -856,7 +857,7 @@ func (d *Designer) openAddSchemaColumnDialog(nodeID string) {
 	table := dataSourceField(doc, nodeID)
 	ft, ok := d.alterableFragment(table)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: this table is not alterable here.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: this table is not alterable here."})
 		return
 	}
 	form := cards.NewColumnSchemaForm()
@@ -932,7 +933,7 @@ func (d *Designer) openNewServerTableDialog(ct *ConfigureBinding) {
 func (d *Designer) createServerTable(ct *ConfigureBinding, fragment string, form *cards.ColumnSchemaForm) {
 	block, err := schemapatch.TableScaffold(form.TableName())
 	if err != nil {
-		d.statusChanged.Publish("Schema edit failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + form.TableName(), Kind: notify.Error, Text: "Schema edit failed: " + err.Error()})
 		return
 	}
 	name, _ := schemapatchTableName(block)
@@ -1061,6 +1062,10 @@ func (d *Designer) warnStaleBindings() {
 		if missing == 1 {
 			plural = "column is"
 		}
-		d.statusChanged.Publish(fmt.Sprintf("%d bound %s no longer in the server schema — open Configure data to drop or re-point it.", missing, plural))
+		d.statusChanged.Publish(notify.Note{
+			Topic: "schema-drift",
+			Kind:  notify.Warning,
+			Text:  fmt.Sprintf("%d bound %s no longer in the server schema — open Configure data to drop or re-point it.", missing, plural),
+		})
 	}
 }

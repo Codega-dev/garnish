@@ -6,6 +6,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/authstate"
 	"example.com/garnish/app/macros"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/ticketcmd"
 	"github.com/ricochet2200/glimmer/action"
@@ -22,7 +23,7 @@ import (
 // dialog. The provider carries the ambient selection (fed by the Tickets
 // queue below); verbs read it through Enabled closures at fire time, so
 // menus, shortcuts, palette picks, and future agent turns share them.
-func (s *MainPage) wireTicketPalette(provider *ticketcmd.Provider, setStatus func(string)) {
+func (s *MainPage) wireTicketPalette(provider *ticketcmd.Provider, notifyFn notify.Func) {
 	cfg := appsettings.Load()
 	mutationSrc := gqlsource.NewFromDataset(cfg.ServerURL, cfg.DataToken(), TicketsTree1Dataset,
 		[]gqlsource.Field{{Name: "assigneeId"}, {Name: "priority"}})
@@ -50,9 +51,8 @@ func (s *MainPage) wireTicketPalette(provider *ticketcmd.Provider, setStatus fun
 				_, ok := w.(*Tickets)
 				return ok
 			})
-			setStatus("Queue opened.")
 		},
-		Status: setStatus,
+		Notify: notifyFn,
 	}
 	ticketcmd.RegisterMVP(s.commands, deps)
 	if page != nil {
@@ -70,7 +70,7 @@ func (s *MainPage) wireTicketPalette(provider *ticketcmd.Provider, setStatus fun
 
 	_ = s.commands.Declare(action.Action{ID: "palette.open", Label: "Command palette"})
 	_, _ = s.commands.Handle(nil, "palette.open", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
-		s.openPalette(setStatus)
+		s.openPalette()
 		return action.Result{}, nil
 	}})
 }
@@ -123,7 +123,7 @@ func paletteSizeFor(b render.Rect) (w, h int) {
 // openPalette shows the registry starting from the focused widget. Picks
 // run through the registry from that same widget; dismiss closes. Rebuilt
 // per open so gating and macro edits apply.
-func (s *MainPage) openPalette(setStatus func(string)) {
+func (s *MainPage) openPalette() {
 	s.showPalette("")
 }
 

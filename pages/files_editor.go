@@ -8,6 +8,7 @@ import (
 
 	"example.com/garnish/app/discussion"
 	"example.com/garnish/app/fontstore"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -37,10 +38,10 @@ type FilesEditor struct {
 	// comments is the rail's comment source, bound to the declared
 	// Discussion on the first Markdown open and re-pointed at each new
 	// document's store after that.
-	comments  *discussion.EditorSource
-	setStatus func(string)
-	fs        files.FS
-	fsRoot    string
+	comments *discussion.EditorSource
+	notify   notify.Func
+	fs       files.FS
+	fsRoot   string
 	// fonts is the Google Fonts environment. nil until SetFonts delivers
 	// the catalog after async loading; the toolbar picker wires then.
 	// fontsWired guards the one-time subscription.
@@ -138,8 +139,8 @@ func (fe *FilesEditor) fetchFont(family string, ready func()) {
 // rebound alongside it. Markdown tabs get a live Discussion; other
 // text opens as plain text. .docx stays out: it is binary and a plain
 // text round-trip would corrupt it — the Files page owns that flavor.
-func (fe *FilesEditor) Wire(setStatus func(string)) {
-	fe.setStatus = setStatus
+func (fe *FilesEditor) Wire(notifyFn notify.Func) {
+	fe.notify = notifyFn
 	feW := core.FindByID(fe, "files-editor-files-file-explorer")
 	if feW == nil {
 		return
@@ -162,7 +163,7 @@ func (fe *FilesEditor) Wire(setStatus func(string)) {
 	}
 	explorer.SetRoots([]files.Root{{Path: fe.fsRoot, Label: label}})
 	explorer.SubscribeError(func(err error) {
-		fe.status("Explorer: " + err.Error())
+		fe.notify.Error("explorer", "Explorer: "+err.Error())
 	})
 	explorer.SubscribeOpenFile(func(e files.FileEntry) {
 		if e.IsDir {
@@ -177,16 +178,16 @@ func (fe *FilesEditor) Wire(setStatus func(string)) {
 // the flag, and only then does the new file land. Never discards edits.
 func (fe *FilesEditor) openPath(path string) {
 	if fe.ed != nil && fe.ed.IsDirty() {
-		fe.status(fe.currentPath + " has unsaved changes — save before opening another file")
+		fe.notify.Info("open:"+path, fe.currentPath+" has unsaved changes — save before opening another file")
 		return
 	}
 	if strings.EqualFold(filepath.Ext(path), ".docx") {
-		fe.status("DOCX opens in the Files page — this page would corrupt it as plain text")
+		fe.notify.Info("open:"+path, "DOCX opens in the Files page — this page would corrupt it as plain text")
 		return
 	}
 	fe.fs.ReadFile(path, "", func(data []byte, rerr error) {
 		if rerr != nil {
-			fe.status("Open failed: " + rerr.Error())
+			fe.notify.Error("open:"+path, "Open failed: "+rerr.Error())
 			return
 		}
 		ed := fe.loadDocument(path, string(data))
@@ -199,15 +200,14 @@ func (fe *FilesEditor) openPath(path string) {
 			title.SetText(filepath.Base(path))
 		}
 		fe.bindComments(ed, strings.EqualFold(filepath.Ext(path), ".md"))
-		fe.status("Opened " + path)
+		fe.notify.Clear("open:" + path)
 		fe.Repaint()
 	})
 }
 
 // wireDocument hooks the declared editor (files-editor-document-editor) up
-// once: save, image paste, stretch, and a single dirty-changed subscription
-// that names the open document. Loading a new file reuses it through
-// loadDocument, so these subscriptions never stack.
+// once: save, image paste, and stretch. Loading a new file reuses it
+// through loadDocument, so these subscriptions never stack.
 func (fe *FilesEditor) wireDocument() {
 	w, ok := core.FindByID(fe, "files-editor-document-editor").(*editors.Editor)
 	if !ok || w == nil {
@@ -217,11 +217,6 @@ func (fe *FilesEditor) wireDocument() {
 	fe.doc.OnSave = fe.persist
 	wireImagePaste(fe.doc)
 	fe.doc.SetStretch(1, 1)
-	fe.doc.SubscribeDirtyChanged(func(dirty bool) {
-		if dirty && fe.currentPath != "" {
-			fe.status(fe.currentPath + " — unsaved changes")
-		}
-	})
 }
 
 // loadDocument loads path's source into the declared editor, picking the
@@ -278,26 +273,19 @@ func (fe *FilesEditor) bindComments(ed *editors.Editor, prose bool) {
 }
 
 // persist is the editor.OnSave callback: write src under path, then clear
-// the dirty flag on success so the status line tells the truth.
+// the dirty flag on success so the toast tells the truth.
 func (fe *FilesEditor) persist(path, src string) {
 	if fe.fs == nil {
 		return
 	}
 	fe.fs.WriteFile(path, []byte(src), func(err error) {
 		if err != nil {
-			fe.status("Save failed: " + err.Error())
+			fe.notify.Error("save:"+path, "Save failed: "+err.Error())
 			return
 		}
 		if fe.ed != nil && fe.ed.Path == path {
 			fe.ed.MarkSaved()
 		}
-		fe.status("Saved " + path)
+		fe.notify.Success("save:"+path, "Saved "+path)
 	})
-}
-
-// status reports through setStatus when one is installed.
-func (fe *FilesEditor) status(msg string) {
-	if fe.setStatus != nil {
-		fe.setStatus(msg)
-	}
 }

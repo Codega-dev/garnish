@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/action"
 )
 
@@ -22,14 +23,14 @@ type Executor interface {
 }
 
 // Deps wires verbs to the world: Exec performs mutations, Context reads
-// the ambient selection, OpenTicket/OpenQueue navigate, Status reports
-// outcomes to the status bar.
+// the ambient selection, OpenTicket/OpenQueue navigate, Notify reports
+// outcomes to the shell as toasts.
 type Deps struct {
 	Exec       Executor
 	Context    func() Context
 	OpenTicket func(id string)
 	OpenQueue  func(id string)
-	Status     func(string)
+	Notify     notify.Func
 }
 
 func (d Deps) ctx() Context {
@@ -42,14 +43,12 @@ func (d Deps) ctx() Context {
 // Ambient snapshots the current operands, tolerating a nil reader.
 func (d Deps) Ambient() Context { return d.ctx() }
 
-func (d Deps) status(s string) {
-	if d.Status != nil {
-		d.Status(s)
+// Report delivers a Note through the Notify hook, tolerating a nil sink.
+func (d Deps) Report(n notify.Note) {
+	if d.Notify != nil {
+		d.Notify(n)
 	}
 }
-
-// Report delivers status text through the Status hook, tolerating nil.
-func (d Deps) Report(s string) { d.status(s) }
 
 // each runs fn over the context tickets, reporting "verb N ticket(s)"
 // on full success or the first error otherwise. Empty selection notes
@@ -59,25 +58,25 @@ func (d Deps) Report(s string) { d.status(s) }
 func (d Deps) each(verb string, fn func(ctx context.Context, id string) error) {
 	ids := d.ctx().TicketIDs
 	if len(ids) == 0 {
-		d.status("Nothing selected.")
+		d.Notify.Info("ticket", "Nothing selected.")
 		return
 	}
 	if d.Exec == nil {
-		d.status("Not connected.")
+		d.Notify.Info("ticket", "Not connected.")
 		return
 	}
 	ctx := context.Background()
 	for _, id := range ids {
 		if err := fn(ctx, id); err != nil {
-			d.status(verb + " failed on " + id + ": " + err.Error())
+			d.Notify.Error(verb, verb+" failed on "+id+": "+err.Error())
 			return
 		}
 	}
 	if len(ids) == 1 {
-		d.status(verb + " 1 ticket.")
+		d.Notify.Success(verb, verb+" 1 ticket.")
 		return
 	}
-	d.status(fmt.Sprintf("%s %d tickets.", verb, len(ids)))
+	d.Notify.Success(verb, fmt.Sprintf("%s %d tickets.", verb, len(ids)))
 }
 
 // RegisterMVP declares and handles the eight ticket verbs, application-wide.
@@ -132,7 +131,7 @@ func RegisterMVP(reg *action.Registry, d Deps) {
 	bind("ticket.open", "Open ticket", needsTickets, func() {
 		ids := d.ctx().TicketIDs
 		if len(ids) != 1 {
-			d.status("Select a single ticket to open.")
+			d.Notify.Info("ticket.open", "Select a single ticket to open.")
 			return
 		}
 		if d.OpenTicket != nil {

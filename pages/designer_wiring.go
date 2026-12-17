@@ -20,6 +20,7 @@ import (
 	"example.com/garnish/app/models/datasetio"
 	"example.com/garnish/app/models/gowrite"
 	"example.com/garnish/app/nodeops"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectfuncs"
 	"example.com/garnish/app/projectmethods"
 	"example.com/garnish/app/projectwidgets"
@@ -44,9 +45,9 @@ import (
 // The slots' cards are declared in designer.glimmer.go; Wire finds and
 // configures them.
 //
-// Cross-page events (active-doc change, status messages,
+// Cross-page events (active-doc change, shell notes,
 // raise-me-in-the-nav-rail) are exposed as publishers — callers subscribe
-// via SubscribeActiveDocChanged / SubscribeStatusChanged /
+// via SubscribeActiveDocChanged / SubscribeNotified /
 // SubscribeRaiseRequested instead of injecting callbacks. registry is the
 // shared catalog for widget construction.
 func (d *Designer) Wire(registry *catalog.Registry) {
@@ -122,7 +123,7 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 	// handle (a plain file typed into the prompt, or a scripted create).
 	fe.OnNewFileRequested = func(parentDir string) bool {
 		d.showNewPageDialog(parentDir,
-			func(msg string) { d.statusChanged.Publish(msg) },
+			func(n notify.Note) { d.statusChanged.Publish(n) },
 			func(string) { fe.RefreshDir(parentDir) })
 		return true
 	}
@@ -756,7 +757,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	} else {
 		dd, err := openDoc(path, d.registry)
 		if err != nil {
-			d.statusChanged.Publish("Open failed: " + err.Error())
+			d.statusChanged.Publish(notify.Note{Topic: "open:" + path, Kind: notify.Error, Text: "Open failed: " + err.Error()})
 			if d.openAlert != nil {
 				d.openAlert.ShowError("Couldn't open " + filepath.Base(path) + ": " + err.Error())
 			}
@@ -852,7 +853,9 @@ func (d *Designer) OpenCanvasTab(path string) {
 	d.activateCanvasTab(idx)
 	d.syncCanvasPlaceholder()
 	if path != "" {
-		d.statusChanged.Publish("Opened " + path)
+		// The tab itself shows the opened file, so no note carries the
+		// success; Clear retires any earlier failure on the topic.
+		d.statusChanged.Publish(notify.Note{Topic: "open:" + path, Kind: notify.Info})
 	}
 	d.raiseRequested.Publish(struct{}{})
 }
@@ -1566,11 +1569,7 @@ func (d *Designer) onCanvasSelect(id string) {
 	d.ensureSchemaColumnHooks()
 	d.refreshConnector(id)
 	d.refreshVariants(d.currentSelectedNode())
-	if id == "" {
-		d.statusChanged.Publish("Selection cleared.")
-		return
-	}
-	d.statusChanged.Publish("Selected: " + id)
+	// The inspector already reflects the selection, so no shell note.
 }
 
 // refreshConnector updates the signal connector panel when the canvas

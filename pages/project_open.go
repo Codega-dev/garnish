@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -192,19 +193,19 @@ func (d *Designer) SetProjectRoot(dir string) {
 // OpenProject switches the designer to the project rooted at dir: stale
 // canvas tabs close first (one Save / Discard / Cancel prompt when any is
 // dirty), the explorer re-roots there, and the entry page opens in a fresh
-// canvas tab. Unknown dirs and page-less dirs surface through status,
+// canvas tab. Unknown dirs and page-less dirs surface through toasts,
 // never a panic.
-func (d *Designer) OpenProject(dir string, status func(string)) {
+func (d *Designer) OpenProject(dir string, notifyFn notify.Func) {
 	if dir == "" {
 		return
 	}
 	st, err := os.Stat(dir)
 	if err != nil || !st.IsDir() {
-		status("Open project failed: not a directory: " + dir)
+		notifyFn.Error("project:"+dir, "Open project failed: not a directory: "+dir)
 		return
 	}
 	if !isProjectDir(dir) {
-		status("Open project failed: no garnish project at " + dir)
+		notifyFn.Error("project:"+dir, "Open project failed: no garnish project at "+dir)
 		return
 	}
 	doSwitch := func() {
@@ -216,15 +217,16 @@ func (d *Designer) OpenProject(dir string, status func(string)) {
 		d.rescopeChat(dir)
 		entry := resolveProjectEntry(dir)
 		if entry == "" {
-			status("Opened project " + filepath.Base(dir) + " (no pages yet).")
+			notifyFn.Info("project:"+dir, "Opened project "+filepath.Base(dir)+" (no pages yet).")
 			return
 		}
 		migrated := ensureProjectMarker(dir, entry)
 		d.OpenCanvasTab(entry)
 		if migrated {
-			status("Opened project " + filepath.Base(dir) + " (wrote garnish.json).")
+			notifyFn.Info("project:"+dir, "Opened project "+filepath.Base(dir)+" (wrote garnish.json).")
 		} else {
-			status("Opened project " + filepath.Base(dir) + ".")
+			// The plain success is dropped; clearing retires any stale note.
+			notifyFn.Clear("project:" + dir)
 		}
 	}
 	if d.HasUnsavedChanges() {
@@ -283,7 +285,11 @@ func (d *Designer) confirmSwitchProject(doSwitch func()) {
 			}
 			if err := d.saveCanvasAt(i); err != nil {
 				body.SetText("Save failed: " + err.Error())
-				d.statusChanged.Publish("Save failed: " + err.Error())
+				topic := "save"
+				if c, ok := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); ok && c.Path != "" {
+					topic = "save:" + c.Path
+				}
+				d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
 				return
 			}
 		}

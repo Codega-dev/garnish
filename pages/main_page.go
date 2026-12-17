@@ -15,6 +15,7 @@ import (
 	"example.com/garnish/app/chatclient"
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/omniblocks"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/gql"
@@ -146,7 +147,7 @@ type MainPage struct {
 	// tests reach the shown paper. nil until the first open.
 	paletteDialog *dialogs.Dialog
 	// env groups the app-level services built once here and threaded into
-	// pages at Wire time: commands, shell status line, shell alert strip,
+	// pages at Wire time: commands, shell toast sink, shell alert strip,
 	// ambient ticket selection, and fonts. One struct so the next service
 	// joins the struct, not every Wire signature.
 	env HostEnv
@@ -218,18 +219,18 @@ func newMainPage(startupProject string) *MainPage {
 	// default message view, whose links go nowhere.
 	registerChatMessageView()
 
-	// setStatus feeds the shell status line threaded into Designer,
-	// Files, and the command handlers. It resolves the main-status slot
-	// live (nil-guarded) so a layout edit that drops the slot degrades
+	// notifyFn feeds the shell toast sink threaded into Designer, Files,
+	// and the command handlers. It resolves the main-toasts list live
+	// (nil-guarded) so a layout edit that drops the list degrades
 	// gracefully instead of panicking.
-	setStatus := s.setStatus
+	notifyFn := notify.Func(s.showNote)
 
 	// env groups the app-level services: the registry everything
-	// registers onto, the status line above, the Alert1 strip bound as
+	// registers onto, the toast sink above, the Alert1 strip bound as
 	// the shell alerter, a fresh ticket-selection provider the Bugs
 	// queue feeds, and fonts (nil until SetFonts lands the async load).
 	s.env = NewHostEnv(s.commands)
-	s.env.Status = setStatus
+	s.env.Notify = notifyFn
 	if alert, _ := core.FindByID(s, "Alert1").(*inputs.NotificationList); alert != nil {
 		s.env.Alert = AlertBannerFor(alert)
 	}
@@ -318,12 +319,12 @@ func newMainPage(startupProject string) *MainPage {
 		uml.SetDocument(doc)
 	})
 	designer.SubscribeRaiseRequested(selectDesignerTab)
-	designer.SubscribeStatusChanged(setStatus)
+	designer.SubscribeNotified(notifyFn)
 	s.designer = designer
 	s.filesPage = filesPage
-	filesPage.Wire(setStatus)
+	filesPage.Wire(notifyFn)
 	templatesPage := core.FindByID(s, "templates").(*Templates)
-	templatesPage.Wire(designer.ProjectRoot, setStatus)
+	templatesPage.Wire(designer.ProjectRoot, notifyFn)
 	templatesPage.RegisterTemplateCommands(s.commands)
 	// Wire with the document Designer already has open, if any. Handing the page
 	// a throwaway document here and letting SetDocument correct it later meant
@@ -345,12 +346,12 @@ func newMainPage(startupProject string) *MainPage {
 	// still resolve). Nearest scope wins, so construction order never
 	// matters: focus inside Files resolves to Files' handlers, focus
 	// elsewhere to the designer's.
-	designer.RegisterCommands(s.commands, setStatus)
-	filesPage.RegisterCommands(s.commands, designer, setStatus)
+	designer.RegisterCommands(s.commands, notifyFn)
+	filesPage.RegisterCommands(s.commands, designer, notifyFn)
 	// Project switch owns project.open alone (one owner, no override) and
 	// the retarget subscribes before any switch can publish.
-	s.wireProjectSwitch(setStatus)
-	s.wireTicketPalette(s.env.Tickets, setStatus)
+	s.wireProjectSwitch(notifyFn)
+	s.wireTicketPalette(s.env.Tickets, notifyFn)
 	// A ticket link in a chat's drawer (the tickets that conversation
 	// created) raises the Tickets page with that ticket open, like the
 	// palette's open. Every chat host in the tree is wired once, here: the
@@ -415,7 +416,7 @@ func newMainPage(startupProject string) *MainPage {
 	// the bar's button stands down so the menu is never duplicated.
 	s.wireProjectMenu()
 
-	s.wireSessionRestore(s.shell, designer, setStatus)
+	s.wireSessionRestore(s.shell, designer, notifyFn)
 	s.wireAuthGate()
 	// The bar's mic, its caption and the history popover wire before
 	// presence: the first applyPresence delivery is what shows or hides the
@@ -486,15 +487,41 @@ func (s *MainPage) wireBuildReport() {
 	}
 }
 
-// setStatus writes the shell status line: the main-status slot Build()
-// installed, resolved live and nil-guarded so a layout edit that drops
-// the slot degrades gracefully instead of panicking.
-func (s *MainPage) setStatus(msg string) {
-	lbl, _ := core.FindByID(s, "main-status").(*inputs.Label)
-	if lbl == nil {
+// showNote puts a Note into the main-toasts toast list Build() installed:
+// severity follows Kind, the toast is dismissible, and Warning and Error
+// stay until closed (Persistent) while Info and Success time out. An empty
+// Text removes the Topic's toast. It resolves the list live and
+// nil-guarded, so a layout edit that drops the list degrades gracefully
+// instead of panicking.
+func (s *MainPage) showNote(n notify.Note) {
+	list, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
+	if list == nil {
 		return
 	}
-	lbl.SetText(msg)
+	if n.Text == "" {
+		list.Remove(n.Topic)
+		return
+	}
+	list.Put(n.Topic, inputs.NoticeData{
+		Body:        n.Text,
+		Severity:    noticeSeverityFor(n.Kind),
+		Dismissible: true,
+		Persistent:  n.Kind == notify.Warning || n.Kind == notify.Error,
+	})
+}
+
+// noticeSeverityFor maps a notify.Kind onto the toast severity.
+func noticeSeverityFor(k notify.Kind) inputs.NoticeSeverity {
+	switch k {
+	case notify.Success:
+		return inputs.NoticeSuccess
+	case notify.Warning:
+		return inputs.NoticeWarning
+	case notify.Error:
+		return inputs.NoticeError
+	default:
+		return inputs.NoticeInfo
+	}
 }
 
 // openInTickets raises the rail page holding the Tickets page and opens
@@ -556,7 +583,7 @@ func (s *MainPage) saveSession() {
 	}
 }
 
-func (s *MainPage) wireSessionRestore(shell AppShell, designer *Designer, status func(string)) {
+func (s *MainPage) wireSessionRestore(shell AppShell, designer *Designer, notifyFn notify.Func) {
 	if shell == nil || designer == nil {
 		return
 	}
@@ -576,7 +603,7 @@ func (s *MainPage) wireSessionRestore(shell AppShell, designer *Designer, status
 			project = resolved
 		} else {
 			log.Printf("garnish: %v", err)
-			status(err.Error())
+			notifyFn.Error("startup:"+s.startupProject, err.Error())
 		}
 	}
 
@@ -591,7 +618,7 @@ func (s *MainPage) wireSessionRestore(shell AppShell, designer *Designer, status
 	// would otherwise win over the destination we are restoring.
 	ps := saved.ForProject(project)
 	if projectRestorableDir(project) && isProjectDir(project) {
-		designer.OpenProject(project, status)
+		designer.OpenProject(project, notifyFn)
 	}
 	if ps.Restorable() && ps.Document != resolveProjectEntry(project) {
 		designer.OpenCanvasTab(ps.Document)

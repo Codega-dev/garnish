@@ -143,8 +143,9 @@ func (mainPage *MainPage) Build() {
 	main_rail.AddTab("Data", data_browser)
 	main_rail.SetTabIconByName(16, "dashboard")
 	mainPage.AddChild(main_rail)
-	main_status := inputs.NewLabel("main-status", "")
-	mainPage.AddChild(main_status)
+	main_toasts := inputs.NewNotificationList("main-toasts")
+	catalog.ApplyVariant(main_toasts, "NotificationList", "Toasts Light")
+	mainPage.AddChild(main_toasts)
 
 	// Wires
 	topbar_search_input.SubscribeSubmitted(func() { mainPage.openPaletteFromSearch() })

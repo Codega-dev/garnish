@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/ticketcmd"
 	"github.com/ricochet2200/glimmer/action"
 )
@@ -115,31 +116,32 @@ func ApplyCommand(reg *action.Registry, st *Store, d ticketcmd.Deps, m Macro) (s
 	rm, _ := reg.Handle(nil, id, action.Handler{
 		Enabled: func() bool { return len(d.Ambient().TicketIDs) > 0 },
 		Run: func(context.Context, action.Args) (action.Result, error) {
+			topic := "macro:" + m.ID
 			if _, ok := st.Current(m.ID); !ok {
-				d.Report("Macro " + m.Title + " no longer exists.")
+				d.Report(notify.Note{Topic: topic, Kind: notify.Error, Text: "Macro " + m.Title + " no longer exists."})
 				return action.Result{}, nil
 			}
 			ids := d.Ambient().TicketIDs
 			if len(ids) == 0 {
-				d.Report("Nothing selected.")
+				d.Report(notify.Note{Topic: "macro", Kind: notify.Info, Text: "Nothing selected."})
 				return action.Result{}, nil
 			}
 			if d.Exec == nil {
-				d.Report("Not connected.")
+				d.Report(notify.Note{Topic: "macro", Kind: notify.Info, Text: "Not connected."})
 				return action.Result{}, nil
 			}
 			ctx := context.Background()
 			for _, tid := range ids {
 				if err := d.Exec.PostComment(ctx, tid, m.Body); err != nil {
-					d.Report("Macro failed on " + tid + ": " + err.Error())
+					d.Report(notify.Note{Topic: topic, Kind: notify.Error, Text: "Macro failed on " + tid + ": " + err.Error()})
 					return action.Result{}, nil
 				}
 			}
 			if len(ids) == 1 {
-				d.Report(fmt.Sprintf("Applied macro %q (v%d).", m.Title, m.Version))
+				d.Report(notify.Note{Topic: topic, Kind: notify.Success, Text: fmt.Sprintf("Applied macro %q (v%d).", m.Title, m.Version)})
 				return action.Result{}, nil
 			}
-			d.Report(fmt.Sprintf("Applied macro %q (v%d) to %d tickets.", m.Title, m.Version, len(ids)))
+			d.Report(notify.Note{Topic: topic, Kind: notify.Success, Text: fmt.Sprintf("Applied macro %q (v%d) to %d tickets.", m.Title, m.Version, len(ids))})
 			return action.Result{}, nil
 		},
 	})
