@@ -156,7 +156,7 @@ func installTypoCards(root core.Widget) {
 	for _, v := range uiTextStyleCatalog() {
 		variant := v.variant
 		spec := fontCardSpec{
-			id:           "theme-font-" + v.name,
+			id:           "theme-font-" + v.id,
 			name:         v.name,
 			usage:        uiTextStyleUsage(variant),
 			specimen:     uiTextStyleSample(variant),
@@ -711,7 +711,7 @@ func seedThemePageVisuals(root core.Widget) {
 	// The designer canvas (PreviewThemePage) shows each Build-declared card's
 	// role name; the runtime passes seed it through the specs instead.
 	for _, v := range uiTextStyleCatalog() {
-		if c, ok := core.FindByID(root, "theme-font-"+v.name).(*garnishcards.FontCard); ok {
+		if c, ok := core.FindByID(root, "theme-font-"+v.id).(*garnishcards.FontCard); ok {
 			c.SetRoleName(v.name)
 		}
 	}

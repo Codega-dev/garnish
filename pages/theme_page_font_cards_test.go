@@ -45,7 +45,7 @@ func TestThemePageFontCardsAreDeclared(t *testing.T) {
 	names := map[string]string{} // card id -> role name
 	uiWant := make([]string, 0, len(uiTextStyleCatalog()))
 	for _, v := range uiTextStyleCatalog() {
-		id := "theme-font-" + v.name
+		id := "theme-font-" + v.id
 		uiWant = append(uiWant, id)
 		names[id] = v.name
 	}
@@ -121,13 +121,15 @@ func TestThemePageFontCardsAreDeclared(t *testing.T) {
 	// Headline, Title, Subtitle, Body, Strong, Label) and the editor wrapping
 	// roles (H1-H6, Paragraph); every other card keeps it hidden.
 	lineSpacing := map[string]bool{
-		"theme-font-Display":           true,
-		"theme-font-Headline":          true,
+		"theme-font-DisplayLarge":     true,
+		"theme-font-DisplayMedium":    true,
+		"theme-font-DisplaySmall":     true,
+		"theme-font-Headline":         true,
 		"theme-font-Title":            true,
 		"theme-font-Subtitle":         true,
-		"theme-font-Body":              true,
-		"theme-font-Strong":            true,
-		"theme-font-Label":             true,
+		"theme-font-Body":             true,
+		"theme-font-Strong":           true,
+		"theme-font-Label":            true,
 		"theme-font-editor-H1":        true,
 		"theme-font-editor-H2":        true,
 		"theme-font-editor-H3":        true,
