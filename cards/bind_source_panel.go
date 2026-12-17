@@ -464,11 +464,13 @@ type BindSourcePanel struct {
 	// slot: nil empties the slot. pickerSrc is the stamped slot source behind
 	// it — one row for the current picker, none when empty — so SetPicker
 	// owns no composition.
-	picker     core.Widget
-	pickerSrc  *pickerRowsSource
-	aggSection *inputs.Container
-	aggFunc    *inputs.ComboBox
-	aggColumn  *inputs.ComboBox
+	picker      core.Widget
+	pickerSrc   *pickerRowsSource
+	aggSection  *inputs.Container
+	aggFunc     *inputs.ComboBox
+	aggColumn   *inputs.ComboBox
+	aggFormat   *inputs.ComboBox
+	aggDecimals *inputs.ComboBox
 
 	// lockedTable / lockedHint is the Notifications target's locked table
 	// card: the feed reads one known table, so the card names it (greyed
@@ -517,6 +519,8 @@ func NewBindSourcePanel(env BindEnv) *BindSourcePanel {
 	p.aggSection, _ = core.FindByID(p, "AggSection").(*inputs.Container)
 	p.aggFunc, _ = core.FindByID(p, "AggFunc").(*inputs.ComboBox)
 	p.aggColumn, _ = core.FindByID(p, "AggColumn").(*inputs.ComboBox)
+	p.aggFormat, _ = core.FindByID(p, "AggFormat").(*inputs.ComboBox)
+	p.aggDecimals, _ = core.FindByID(p, "AggDecimals").(*inputs.ComboBox)
 	if p.aggFunc != nil {
 		p.aggFunc.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 			if !p.seeding {
@@ -528,6 +532,20 @@ func NewBindSourcePanel(env BindEnv) *BindSourcePanel {
 		p.aggColumn.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
 			if !p.seeding {
 				p.ApplyAggColumn(ev.Value)
+			}
+		})
+	}
+	if p.aggFormat != nil {
+		p.aggFormat.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
+			if !p.seeding {
+				p.ApplyAggFormat(ev.Index)
+			}
+		})
+	}
+	if p.aggDecimals != nil {
+		p.aggDecimals.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
+			if !p.seeding {
+				p.ApplyAggDecimals(ev.Index)
 			}
 		})
 	}
@@ -703,6 +721,55 @@ func (p *BindSourcePanel) ApplyAggColumn(column string) {
 	p.changed.Publish(BindChange{Structural: true})
 }
 
+// ApplyAggFormat maps the value sink's format pick (None, Number,
+// Currency (USD), Percent, Percent of 1 (×100), the AggFormat option order)
+// onto the dataset. None — and a cleared combo — clears the format, the
+// decimals and the percent source; other formats keep the decimals.
+func (p *BindSourcePanel) ApplyAggFormat(idx int) {
+	ds := p.env.dataset(p.ds)
+	if ds == nil {
+		return
+	}
+	if ds.Aggregate == nil {
+		ds.Aggregate = &models.Aggregate{}
+	}
+	switch idx {
+	case 1:
+		ds.Aggregate.Format = "number"
+		ds.Aggregate.FromFraction = false
+	case 2:
+		ds.Aggregate.Format = "currency"
+		ds.Aggregate.FromFraction = false
+	case 3:
+		ds.Aggregate.Format = "percent"
+		ds.Aggregate.FromFraction = false
+	case 4:
+		ds.Aggregate.Format = "percent"
+		ds.Aggregate.FromFraction = true
+	default:
+		ds.Aggregate.Format = ""
+		ds.Aggregate.Decimals = 0
+		ds.Aggregate.FromFraction = false
+	}
+	if p.aggDecimals != nil {
+		p.aggDecimals.SetVisible(ds.Aggregate.Format != "")
+	}
+	p.changed.Publish(BindChange{Structural: true})
+}
+
+// ApplyAggDecimals stores the value sink's number of fraction digits.
+func (p *BindSourcePanel) ApplyAggDecimals(idx int) {
+	ds := p.env.dataset(p.ds)
+	if ds == nil || idx < 0 {
+		return
+	}
+	if ds.Aggregate == nil {
+		ds.Aggregate = &models.Aggregate{}
+	}
+	ds.Aggregate.Decimals = idx
+	p.changed.Publish(BindChange{Structural: true})
+}
+
 // rebuildAggregate fills the aggregate section: hidden for every target but a
 // value sink, and until a table is picked.
 func (p *BindSourcePanel) rebuildAggregate(ds *models.Dataset) {
@@ -734,6 +801,17 @@ func (p *BindSourcePanel) rebuildAggregate(ds *models.Dataset) {
 		p.aggColumn.SetOptions(opts)
 		p.aggColumn.Selected = indexOf(opts, ds.Aggregate.Column)
 	}
+	if p.aggFormat != nil {
+		p.aggFormat.Selected = aggFormatIndexOf(ds.Aggregate)
+	}
+	if p.aggDecimals != nil {
+		p.aggDecimals.SetVisible(ds.Aggregate.Format != "")
+		dec := ds.Aggregate.Decimals
+		if dec < 0 || dec > 4 {
+			dec = 0
+		}
+		p.aggDecimals.Selected = dec
+	}
 }
 
 // aggFuncIndexOf / aggFuncAt map the AggFunc combo (Count / Sum / Average, as
@@ -759,4 +837,25 @@ func aggFuncAt(i int) models.AggregateFunc {
 		return models.AggAvg
 	}
 	return models.AggCount
+}
+
+// aggFormatIndexOf maps the model's number format onto the AggFormat combo
+// (None / Number / Currency (USD) / Percent / Percent of 1, as authored in
+// bind_source_panel.glimmer.go).
+func aggFormatIndexOf(a *models.Aggregate) int {
+	if a == nil {
+		return 0
+	}
+	switch a.Format {
+	case "number":
+		return 1
+	case "currency":
+		return 2
+	case "percent":
+		if a.FromFraction {
+			return 4
+		}
+		return 3
+	}
+	return 0
 }
