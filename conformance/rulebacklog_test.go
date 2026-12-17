@@ -12,7 +12,7 @@ func TestRuleBacklogCounts(t *testing.T) {
 		want := len(exemptions[rule]) + len(advisoryBaseline[rule])
 		switch rule {
 		case "hand-compose":
-			want += len(handComposeBacklog) + len(handComposeUnconverted)
+			want += len(handComposeBacklog)
 		case "doc-invariant":
 			want += len(pkgDocBacklog) + len(cmdInvariantBacklog)
 		case "scan":
