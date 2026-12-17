@@ -31,7 +31,7 @@ func (chatTabFakeStore) RenameSession(context.Context, string, string) error {
 	return nil
 }
 
-func (chatTabFakeStore) DeleteSession(context.Context, string) error {
+func (chatTabFakeStore) ArchiveSession(context.Context, string) error {
 	return nil
 }
 
