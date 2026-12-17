@@ -18,6 +18,7 @@ func (ticketDetails *TicketDetails) Build() {
 	ticketDetails.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticketDetails.SetStretch(1, 1)
 	td_head := inputs.NewContainer("td-head")
+	catalog.ApplyVariant(td_head, "Container", "Plain")
 	td_head.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	td_title := inputs.NewLabel("td-title", "Activate a ticket in the table to read it here.")
 	td_title.SetSelectable(true)
@@ -58,6 +59,7 @@ func (ticketDetails *TicketDetails) Build() {
 	td_fields.SetLayout(layout.NewAutoGridLayout(theme.Active().Tokens.Space(55), theme.Active().Tokens.Space(theme.GapUnitTight), theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticketDetails.AddChild(td_fields)
 	td_long := inputs.NewContainer("td-long")
+	catalog.ApplyVariant(td_long, "Container", "Plain")
 	td_long.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticketDetails.AddChild(td_long)
 	td_description_heading := inputs.NewLabel("td-description-heading", "Description")
@@ -153,6 +155,7 @@ func (ticketDetails *TicketDetails) bindData() {
 	}
 	td_long.SetSource(ticketDetails.longSrc, func() (core.Widget, func(data.Row)) {
 		td_section := inputs.NewContainer("td-section")
+		catalog.ApplyVariant(td_section, "Container", "Plain")
 		td_section.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 		td_section_title := inputs.NewLabel("td-section-title", "")
 		td_section_title.Typography = theme.UITextStyleLabel
