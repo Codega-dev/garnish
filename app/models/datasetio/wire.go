@@ -57,7 +57,7 @@ func EmitWire(ds models.Dataset, wc WireContext) (string, error) {
 	bindVar := catalog.VarName(ds.Name) + "Binding"
 	var b strings.Builder
 	if ds.Aggregate != nil {
-		set, err := emitSink(wc)
+		set, err := emitSink(wc, ds.Aggregate)
 		if err != nil {
 			return "", err
 		}
@@ -264,16 +264,17 @@ func emitSubscribeCallback(out *catalog.BindOutput, reg *catalog.Registry, widge
 }
 
 // emitSink renders the value-sink Set closure for a scalar Dataset.
-func emitSink(wc WireContext) (string, error) {
+func emitSink(wc WireContext, agg *models.Aggregate) (string, error) {
 	if wc.SinkType == "" || wc.SinkVar == "" {
 		return "", fmt.Errorf("databinding wire: scalar dataset needs a sink widget (SinkVar/SinkType)")
 	}
-	return emitSetExpr(wc.Reg, wc.SinkVar, wc.SinkType)
+	return emitSetExpr(wc.Reg, wc.SinkVar, wc.SinkType, agg)
 }
 
 // emitSetExpr renders the `func(v float64){ <target>.<Setter>(…) }` closure a
 // value-sink uses, converting the float64 result to the target input's type.
-func emitSetExpr(reg *catalog.Registry, targetVar, targetType string) (string, error) {
+// A formatted aggregate turns a string sink into databinding.FormatAs.
+func emitSetExpr(reg *catalog.Registry, targetVar, targetType string, agg *models.Aggregate) (string, error) {
 	e := reg.Get(targetType)
 	if e == nil || len(e.Inputs) == 0 {
 		return "", fmt.Errorf("databinding wire: %s declares no bindable input (value-sink)", targetType)
@@ -282,7 +283,11 @@ func emitSetExpr(reg *catalog.Registry, targetVar, targetType string) (string, e
 	var arg string
 	switch in.Type {
 	case "string":
-		arg = "databinding.FormatScalar(v)"
+		if agg == nil || agg.Format == "" {
+			arg = "databinding.FormatScalar(v)"
+		} else {
+			arg = fmt.Sprintf("databinding.FormatAs(v, %s, %d, %t)", strconv.Quote(agg.Format), agg.Decimals, agg.FromFraction)
+		}
 	case "int":
 		arg = "int(v)"
 	case "float64":

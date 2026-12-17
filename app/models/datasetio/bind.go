@@ -327,7 +327,7 @@ func emitDatasetBinding(ds models.Dataset, bc BindContext, wc WireContext) (stri
 	}
 
 	if ds.Aggregate != nil {
-		set, err := emitSetExpr(bc.Reg, targetVar, bc.NodeType(ds.Target))
+		set, err := emitSetExpr(bc.Reg, targetVar, bc.NodeType(ds.Target), ds.Aggregate)
 		if err != nil {
 			return "", err
 		}
