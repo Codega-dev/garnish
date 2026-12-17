@@ -321,12 +321,12 @@ func TestTicketDetails_AnchorFieldsFromPushedRow(t *testing.T) {
 // TestTicketDetails_LiveIntrospectionShape drives the whole fetch against a
 // fake that answers list root fields with the live server's nesting (NON_NULL
 // > LIST > NON_NULL > OBJECT): the kind's type still resolves, and an
-// Epic-like ticket shows its owner, plan number, objective, acceptance and
+// Epic-like ticket shows its owner, Epic number, objective, acceptance and
 // description.
 func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 	fake := newDetailFake(t)
 	fake.types["Epics"] = append(detailAnchorFieldList(),
-		field("planNumber", "Int", "SCALAR"),
+		field("epicNumber", "Int", "SCALAR"),
 		field("objective", "String", "SCALAR"),
 		field("acceptance", "String", "SCALAR"),
 	)
@@ -334,7 +334,7 @@ func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 	acceptance := "1. the diff builds\n2. the tests pass"
 	fake.rows["epicsByID"] = map[string]any{
 		"id": "d-1", "title": "Plan 1030",
-		"planNumber":  1030,
+		"epicNumber":  1030,
 		"objective":   objective,
 		"acceptance":  acceptance,
 		"description": "# Plan 1030\n\nThe description body.",
@@ -347,8 +347,8 @@ func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 	if got, _ := detailValueOf(d.shownMeta, "Owner"); got != "Rick Smith" {
 		t.Errorf("Owner = %q, want Rick Smith", got)
 	}
-	if got, _ := detailValueOf(d.shownFields, "Plan number"); got != "1030" {
-		t.Errorf("Plan number = %q, want 1030", got)
+	if got, _ := detailValueOf(d.shownFields, "Epic number"); got != "1030" {
+		t.Errorf("Epic number = %q, want 1030", got)
 	}
 	sections := map[string]string{}
 	for _, s := range d.longSections {
