@@ -75,7 +75,7 @@ anything.
 | `dual-wiring` | Advisory | static | `garnish/pages/...`, `garnish/cards/...` | `conformance:CheckDualWiring` | empty | [hand-wiring.md](hand-wiring.md) |
 | `empty-container` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckEmptyContainer` | listed | [page-check-gate.md](page-check-gate.md) |
 | `field-fuzz` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckFieldFuzzAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
-| `go-built-cells` | Advisory + ceiling | static | `garnish/...` | `conformance:CheckGoBuiltCells` | listed | [go-built-cells.md](go-built-cells.md) |
+| `go-built-cells` | Blocking | static | `garnish/...` | `conformance:CheckGoBuiltCells` | empty | [go-built-cells.md](go-built-cells.md) |
 | `gofmt` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | listed | [gofmt.md](gofmt.md) |
 | `hand-compose` | Blocking | static | `garnish/...` | `conformance:CheckHandCompose` | listed | [hand-compose.md](hand-compose.md) |
 | `hand-drawing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckHandDrawing` | listed | [hand-drawing.md](hand-drawing.md) |
