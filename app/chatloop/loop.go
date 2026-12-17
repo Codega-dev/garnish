@@ -46,13 +46,18 @@ type Loop struct {
 	// MaxSteps bounds the turns one Respond may start (<=0 means
 	// DefaultMaxSteps).
 	MaxSteps int
-	// SessionID is the ChatSessions row; empty means create on first
+	// SessionID is the conversation ticket; empty means create on first
 	// use, titled from the first message.
 	SessionID string
 	// SessionOpened is called once, on the goroutine running Respond,
 	// right after CreateSession succeeds, with the new session's id and
 	// the title it was created with; nil is allowed.
 	SessionOpened func(id, title string)
+
+	// pending holds tool results produced but not yet sent, kept across
+	// Respond calls so a step limit, cancel or error never loses them;
+	// the next StartTurn sends them and clears them.
+	pending []ToolResult
 }
 
 // maxSteps normalizes the bound.
@@ -150,9 +155,7 @@ func (l *Loop) Respond(ctx context.Context, req inputs.ChatRequest, sink func(in
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, err := l.Store.AppendUser(ctx, l.SessionID, text, atts); err != nil {
-		return err
-	}
+	content, attachments := text, atts
 	model := req.Context.Get("model")
 	if l.Tier != "" {
 		model = ""
@@ -179,15 +182,20 @@ func (l *Loop) Respond(ctx context.Context, req inputs.ChatRequest, sink func(in
 			return fmt.Errorf("chatloop: step limit of %d reached without an answer", l.maxSteps())
 		}
 		messageID, err := l.Model.StartTurn(ctx, TurnRequest{
-			SessionID: l.SessionID,
-			Model:     model,
-			Tier:      l.Tier,
-			System:    l.system(),
-			Tools:     defs,
+			SessionID:   l.SessionID,
+			Model:       model,
+			Tier:        l.Tier,
+			System:      l.system(),
+			Tools:       defs,
+			Content:     content,
+			Attachments: attachments,
+			ToolResults: append([]ToolResult(nil), l.pending...),
 		})
 		if err != nil {
 			return err
 		}
+		l.pending = nil
+		content, attachments = "", nil
 		turns++
 		row, err := l.follow(ctx, l.SessionID, messageID, sink)
 		if err != nil {
@@ -210,18 +218,16 @@ func (l *Loop) Respond(ctx context.Context, req inputs.ChatRequest, sink func(in
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			text, outcome, err := l.runTool(ctx, byName, call)
+			result, outcome, err := l.runTool(ctx, byName, call)
 			if err != nil {
 				return err
 			}
-			if _, err := l.Store.AppendTool(ctx, l.SessionID, call.ID, text, outcome); err != nil {
-				return err
-			}
-			o := toolOutcome{status: "done", detail: text}
+			l.pending = append(l.pending, ToolResult{CallID: call.ID, Name: call.Name, Text: result, Outcome: outcome})
+			o := toolOutcome{status: "done", detail: result}
 			if outcome == OutcomeError {
 				o.status = "error"
 			} else {
-				o.filed = filedIDs(call.Name, text)
+				o.filed = filedIDs(call.Name, result)
 			}
 			outcomes[call.ID] = o
 			sink(inputs.ChatChunk{Rows: chunkRows(messageID, row, outcomes)})
@@ -241,8 +247,8 @@ type toolOutcome struct {
 // runTool runs one assistant-requested call and reports its result as
 // tool-row text plus how the call ended. Unknown names, invalid
 // arguments, declines and error results all come back as data (the
-// outcome says which); only approver/store breakage and context
-// cancellation are Go errors. The outcome is set by the branch taken,
+// outcome says which); only approver breakage and context cancellation
+// are Go errors. The outcome is set by the branch taken,
 // never read back from the text.
 func (l *Loop) runTool(ctx context.Context, byName map[string]Tool, call ToolCall) (string, Outcome, error) {
 	def, ok := byName[call.Name]
@@ -308,7 +314,7 @@ func (l *Loop) follow(ctx context.Context, sessionID, messageID string, sink fun
 		select {
 		case <-ctx.Done():
 			stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = l.Model.StopTurn(stopCtx, messageID)
+			_ = l.Model.StopTurn(stopCtx, sessionID, messageID)
 			cancel()
 			return Row{}, ctx.Err()
 		case r, ok := <-watch:

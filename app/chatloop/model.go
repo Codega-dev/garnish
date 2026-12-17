@@ -47,9 +47,11 @@ func (m *GQLModel) Models(ctx context.Context) (ModelList, error) {
 	return list, nil
 }
 
-// StartTurn implements Model: it returns at once with the new
-// assistant row's id while the plugin's worker fills the row in place.
+// StartTurn implements Model: it returns at once with the new reply
+// comment's id while the plugin's worker fills the turn row in place.
 // tier goes on the wire only when set, and then no model goes with it.
+// The ticket path takes the person's content and attachments and the
+// outstanding tool results with the request; it never names a session.
 func (m *GQLModel) StartTurn(ctx context.Context, req TurnRequest) (string, error) {
 	wire := make([]map[string]any, 0, len(req.Tools))
 	for _, t := range req.Tools {
@@ -59,10 +61,15 @@ func (m *GQLModel) StartTurn(ctx context.Context, req TurnRequest) (string, erro
 		}
 		wire = append(wire, entry)
 	}
+	atts := append([]Attachment(nil), req.Attachments...)
+	results := append([]ToolResult(nil), req.ToolResults...)
 	body := map[string]any{
-		"session_id": req.SessionID,
-		"system":     req.System,
-		"tools":      wire,
+		"ticket_id":    req.SessionID,
+		"content":      req.Content,
+		"attachments":  atts,
+		"tool_results": results,
+		"system":       req.System,
+		"tools":        wire,
 	}
 	if req.Tier != "" {
 		body["tier"] = req.Tier
@@ -87,8 +94,11 @@ func (m *GQLModel) StartTurn(ctx context.Context, req TurnRequest) (string, erro
 
 // StopTurn implements Model: the worker is cancelled and the row is
 // left stopped with the text so far.
-func (m *GQLModel) StopTurn(ctx context.Context, messageID string) error {
-	_, err := m.gql.PluginCall(ctx, "chat.turn.stop", map[string]any{"message_id": messageID})
+func (m *GQLModel) StopTurn(ctx context.Context, sessionID, messageID string) error {
+	_, err := m.gql.PluginCall(ctx, "chat.turn.stop", map[string]any{
+		"ticket_id":  sessionID,
+		"message_id": messageID,
+	})
 	if err != nil {
 		return fmt.Errorf("chatloop: chat.turn.stop: %w", err)
 	}
