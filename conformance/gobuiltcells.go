@@ -32,8 +32,10 @@ var goBuiltCellsWidgetPkgs = []string{
 // The cards/refscreens/ scratch tree is out of scope (skipped via
 // isRefscreenKey), like the spacing rules.
 //
-// Three shapes are flagged, all in a non-glimmer, non-shot Consumer file
-// whose directory holds at least one .glimmer.go:
+// Three shapes are flagged, all in a non-shot, non-test Consumer file
+// whose directory holds at least one .glimmer.go: inside a .glimmer.go only
+// Build() and the generated bindData are exempt, since a helper there is as
+// invisible to the designer as one in a plain file:
 //
 //   - a keyed element `Cells: <expr>` in any composite literal, where <expr>
 //     is not the identifier nil;
@@ -61,10 +63,13 @@ func CheckGoBuiltCells(cfg Config) []Finding {
 		if isRefscreenKey(f.Key) {
 			return nil
 		}
-		if strings.HasSuffix(f.Key, ".glimmer.go") ||
-			strings.HasSuffix(f.Key, "_shot.go") ||
+		if strings.HasSuffix(f.Key, "_shot.go") ||
 			strings.HasSuffix(f.Key, "_test.go") {
 			return nil
+		}
+		var declared [][2]token.Pos
+		if strings.HasSuffix(f.Key, ".glimmer.go") {
+			declared = glimmerDeclaredRanges(f.AST)
 		}
 		if !dirHoldsGlimmerFile(f.Abs) {
 			return nil
@@ -75,8 +80,12 @@ func CheckGoBuiltCells(cfg Config) []Finding {
 				locals[local] = true
 			}
 		}
+		inDeclared := func(p token.Pos) bool { return inRanges(p, declared) }
 		var flagged []Finding
 		ast.Inspect(f.AST, func(n ast.Node) bool {
+			if n != nil && inDeclared(n.Pos()) {
+				return false
+			}
 			switch node := n.(type) {
 			case *ast.CompositeLit:
 				for _, el := range node.Elts {

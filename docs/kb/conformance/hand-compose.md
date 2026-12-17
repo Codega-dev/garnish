@@ -35,6 +35,7 @@ above; a marker without a date does not silence the rule.
   `*_shot.go` or `widgets/canvas.go`) are loaded for the type check. The type
   check is compiled out of the browser build: the js build stubs it
   (`conformance/handcompose_types_js.go`), so every call stays flagged there.
+- **Inside a `.glimmer.go` only `Build()` and the generated `bindData` compose** (2026-12-05). A template or helper function in the `.glimmer.go` that calls `AddChild` is flagged like one in a plain `.go`: the designer reads `Build()` only.
 
 The "Blocking is precise, not blanket" deviation recorded below is
 superseded by this section.
@@ -51,10 +52,10 @@ conversion site: it swaps through `Container.SetContent` — see
    `.glimmer.go` form: Build + Wires + Data, and the `SetSource` seam for
    data-driven containers), `docs/kb/widget-grammar.md` (paint vs compose),
    `docs/kb/core-widget-model.md` (containers that keep children in fields);
-   garnish `docs/kb/conventions.md`. Worked example of every case below:
-   `cards/workflow_state_panel.go` + `cards/workflow_state_panel.glimmer.go`
-   (skeleton declared in Build, guard and route rows stamped through
-   `Container.SetSource` over slice sources).
+   garnish    `docs/kb/conventions.md`. Worked example of the declared-template form: a
+   container whose first child in `Build()` is the row prototype, fed by a
+   `Data` dataset with `SourceFunc` plus `ItemBindings` / `ItemWires` — see
+   `cards/column_schema_form.go` + `cards/column_schema_form.glimmer.go`.
 2. **Inventory the sites.** `go test ./conformance -run 'TestConformance$' -v
    2>&1 | grep hand-compose | grep <file>` lists each `AddChild` /
    `InsertChild` / `RemoveChild`. Classify each one:
@@ -63,8 +64,11 @@ conversion site: it swaps through `Container.SetContent` — see
      toggle with `SetVisible` from the wiring;
    - *data rows* (one child per item, rebuilt when data changes, including the
      clear-then-re-add loop) → a `Container` fed through `SetSource` with a
-     slice source; the row template is declared once, in the `.glimmer.go` or
-     as its own card **with its own `.glimmer.go`**;
+     slice source; the row template is declared in `Build()` as the
+     container's first child and stamped through a function-source dataset's
+     `ItemBindings` / `ItemWires`, or is its own card **with its own
+     `.glimmer.go`** whose list is fed the same way; never a template
+     function in the `.glimmer.go`;
    - *a single child swapped at runtime* (a host showing one of several
      views) → declare every alternative in `Build()` and toggle visibility,
      or stamp it through `SetSource`.
@@ -93,6 +97,7 @@ Never, in a conversion:
 - add a `// hand-compose:` marker of any kind;
 - move the composition into another plain-`.go` helper, in any directory:
   the rule follows it there;
+- move the composition into a non-`Build` function of a `.glimmer.go`.
 - change an exported constructor or method signature used outside the
   plan's surface.
 
