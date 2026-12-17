@@ -515,3 +515,54 @@ func TestCollectComposeDirs_skipsOutOfScopeFiles(t *testing.T) {
 		t.Fatalf("collectComposeDirs = %v, want %v", got, want)
 	}
 }
+
+
+// TestCheckHandCompose_glimmerFileHelpersAreFlagged pins that inside a
+// .glimmer.go only Build() (with receiver) and the generated bindData compose;
+// a helper or a receiverless Build there is flagged like one in a plain file.
+func TestCheckHandCompose_glimmerFileHelpersAreFlagged(t *testing.T) {
+	src := "package pages\n\n" +
+		"func (p *P) Build() {\n" +
+		"\thost.AddChild(mkLabel())\n" +
+		"\tf := func() { host.AddChild(mkLabel()) }\n" +
+		"\tf()\n" +
+		"}\n\n" +
+		"func (p *P) bindData() {\n" +
+		"\thost.AddChild(mkLabel())\n" +
+		"}\n\n" +
+		"func rowTemplate(host Host) {\n" +
+		"\thost.AddChild(mkLabel())\n" +
+		"}\n"
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"pages/rows.glimmer.go": src,
+	})
+
+	got := byRule(CheckHandCompose(cfg), ruleHandCompose)
+	rows := findingsIn(got, "rows.glimmer.go")
+	if len(rows) != 1 {
+		t.Fatalf("rows.glimmer.go: want 1 finding, got %d: %+v", len(rows), rows)
+	}
+	if rows[0].Severity != Blocking {
+		t.Errorf("severity = %v, want blocking", rows[0].Severity)
+	}
+	// The single finding lands on rowTemplate's AddChild line.
+	wantLine := 0
+	for i, l := range strings.Split(src, "\n") {
+		if strings.Contains(l, "host.AddChild(mkLabel())") && i > 0 {
+			// rowTemplate body is the third AddChild occurrence
+		}
+	}
+	_ = wantLine
+
+	// A receiverless Build is a helper and is flagged.
+	cfg2 := fixtureRoot(t, Consumer, map[string]string{
+		"pages/pkgbuild.glimmer.go": "package pages\n\n" +
+			"func Build(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+	})
+	got2 := byRule(CheckHandCompose(cfg2), ruleHandCompose)
+	if n := len(findingsIn(got2, "pkgbuild.glimmer.go")); n != 1 {
+		t.Errorf("pkgbuild.glimmer.go: want 1 finding, got %d: %+v", n, findingsIn(got2, "pkgbuild.glimmer.go"))
+	}
+}

@@ -28,8 +28,41 @@ var handComposeMarkerKind = regexp.MustCompile(`hand-compose:\s*(dynamic|data|co
 // designer-owned .glimmer.go Build().
 var handComposeCalls = map[string]bool{"AddChild": true, "InsertChild": true, "RemoveChild": true}
 
+// glimmerDeclaredRanges returns the [Pos, End) ranges of the methods a
+// .glimmer.go may compose in: Build (the declared tree) and the generated
+// bindData. Both must have a receiver; a package-level Build is a helper.
+func glimmerDeclaredRanges(file *ast.File) [][2]token.Pos {
+	var out [][2]token.Pos
+	for _, d := range file.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Recv == nil || fd.Body == nil {
+			continue
+		}
+		if fd.Name.Name == "Build" || fd.Name.Name == "bindData" {
+			out = append(out, [2]token.Pos{fd.Pos(), fd.End()})
+		}
+	}
+	return out
+}
+
+// inRanges reports whether p lies inside one of ranges.
+func inRanges(p token.Pos, ranges [][2]token.Pos) bool {
+	for _, r := range ranges {
+		if p >= r[0] && p < r[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// inDeclared is an alias used by CheckGoBuiltCells.
+func inDeclared(p token.Pos, ranges [][2]token.Pos) bool {
+	return inRanges(p, ranges)
+}
 // CheckHandCompose flags child-list mutations written by hand in a consumer
-// file outside the designer-owned .glimmer.go. A parent.AddChild(...) the
+// file outside the designer-owned .glimmer.go. Inside a .glimmer.go only
+// Build() and the generated bindData may compose; a helper there is as
+// invisible to the designer as one in a plain file. A parent.AddChild(...) the
 // designer cannot see is a connection the canvas cannot show, edit, or even
 // know exists — the page renders, the designer lies. The fix is a declaration:
 // move the child into Build() in the .glimmer.go. A genuinely dynamic add
@@ -70,10 +103,13 @@ func CheckHandCompose(cfg Config) []Finding {
 		if f.Tier != Consumer || cfg.exempt(ruleHandCompose, f.Key) {
 			return nil
 		}
-		if strings.HasSuffix(f.Key, ".glimmer.go") ||
-			strings.HasSuffix(f.Key, "_shot.go") ||
+		if strings.HasSuffix(f.Key, "_shot.go") ||
 			strings.HasSuffix(f.Key, "widgets/canvas.go") {
 			return nil
+		}
+		var declared [][2]token.Pos
+		if strings.HasSuffix(f.Key, ".glimmer.go") {
+			declared = glimmerDeclaredRanges(f.AST)
 		}
 		silenced := map[int]bool{}
 		var out []Finding
@@ -116,6 +152,9 @@ func CheckHandCompose(cfg Config) []Finding {
 		for _, call := range allCalls {
 			sel, ok := call.Fun.(*ast.SelectorExpr)
 			if !ok || !handComposeCalls[sel.Sel.Name] {
+				continue
+			}
+			if len(declared) > 0 && inRanges(call.Pos(), declared) {
 				continue
 			}
 			line := f.line(sel.Sel.Pos())

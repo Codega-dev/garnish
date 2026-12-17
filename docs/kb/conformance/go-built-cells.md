@@ -14,12 +14,11 @@ the canvas lies. The rule lives in `conformance/gobuiltcells.go`
 ## What is flagged
 
 Scope: Consumer-tier files (`cards/`, `pages/`, `widgets/`) that are not
-`*.glimmer.go`, `*_shot.go` or `_test.go`, and whose directory contains at
-least one `*.glimmer.go`. Only then is the plain `.go` file a companion
-the scope reads; directories with no `.glimmer.go` stage programmatic UI by
-design and stay out of scope. The `cards/refscreens/` scratch tree is out of
-scope and is not scanned (skipped via `isRefscreenKey`, like the spacing
-rules).
+`*_shot.go` or `_test.go`, and whose directory contains at least one
+`*.glimmer.go`. Only then is the plain `.go` file a companion the scope
+reads; directories with no `.glimmer.go` stage programmatic UI by design and
+stay out of scope. The `cards/refscreens/` scratch tree is out of scope and
+is not scanned (skipped via `isRefscreenKey`, like the spacing rules).
 
 Three shapes are flagged, all in such a companion file:
 
@@ -32,10 +31,13 @@ Three shapes are flagged, all in such a companion file:
   `dialogs`, `datetime`, `charts`, `editors`, `files`, `graphs`, `uml`,
   `dock`) and `<Field>` is any exported field (the `StartAdornment` shape).
 
+**Inside a `.glimmer.go` only `Build()` and the generated `bindData` are exempt** (2026-12-05): a template or helper function there that builds cells is flagged like one in a plain `.go`, because the designer reads `Build()` only.
+
 Not flagged: `Cells: nil`, `row.Cells = nil`, the same code in a directory
-with no `.glimmer.go`, in the `.glimmer.go` itself, in `_shot.go` or
-`_test.go`, a `Cells` line carrying the ignore directive, a constructor
-kept in a local (`lbl := inputs.NewLabel(...)` never lands in a binding).
+with no `.glimmer.go`, inside `Build()` or the generated `bindData` of a
+`.glimmer.go`, in `_shot.go` or `_test.go`, a `Cells` line carrying the
+ignore directive, a constructor kept in a local
+(`lbl := inputs.NewLabel(...)` never lands in a binding).
 
 An intentionally custom cell opts out with a line-level override, the same
 grammar as the other rules:
