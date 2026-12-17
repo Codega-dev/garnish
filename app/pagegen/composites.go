@@ -1361,7 +1361,7 @@ func (p *pageBuilder) compositeStatstrip(b Block, where string) []models.NodeJSO
 				{Type: "Label", ID: cellID + "-caption",
 					Props: map[string]interface{}{"Text": s.caption, "Typography": "UITextStyleOverline"}},
 				{Type: "Label", ID: cellID + "-value",
-					Props: map[string]interface{}{"Text": s.value, "Typography": "UITextStyleDisplay"}},
+					Props: map[string]interface{}{"Text": s.value, "Typography": "UITextStyleDisplaySmall"}},
 			},
 		})
 	}

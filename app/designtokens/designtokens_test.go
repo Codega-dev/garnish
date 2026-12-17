@@ -23,7 +23,9 @@ type parsed struct {
 		Groups []struct {
 			Styles []struct {
 				Name       string `json:"name"`
+				FontSize   string `json:"fontSize"`
 				FontWeight int    `json:"fontWeight"`
+				Usage      string `json:"usage"`
 			} `json:"styles"`
 		} `json:"groups"`
 	} `json:"type"`
@@ -149,6 +151,41 @@ func TestWeightBeatsBold(t *testing.T) {
 	}
 	if got["Body"] != 400 {
 		t.Errorf("Body weight = %d, want 400", got["Body"])
+	}
+}
+
+// The three Display roles carry usage notes (owner decision, 2026-12-17), and
+// they replaced the single old "Display" role: the UI group leads with them.
+func TestDisplayRolesHaveUsage(t *testing.T) {
+	p := render(t)
+	if len(p.Type.Groups) == 0 {
+		t.Fatal("no type groups emitted")
+	}
+	styles := p.Type.Groups[0].Styles
+	want := []struct{ name, size string }{
+		{"Display Large", "72px"},
+		{"Display Medium", "56px"},
+		{"Display Small", "36px"},
+	}
+	for i, w := range want {
+		if i >= len(styles) {
+			t.Fatalf("UI group has %d styles; want %s among the first three", len(styles), w.name)
+		}
+		s := styles[i]
+		if s.Name != w.name {
+			t.Errorf("style %d = %q, want %q as one of the first three", i, s.Name, w.name)
+		}
+		if s.FontSize != w.size {
+			t.Errorf("%s fontSize = %q, want %s", w.name, s.FontSize, w.size)
+		}
+		if s.Usage == "" {
+			t.Errorf("%s has no usage note", w.name)
+		}
+	}
+	for _, s := range styles {
+		if s.Name == "Display" {
+			t.Error("UI group still names the retired \"Display\" role")
+		}
 	}
 }
 

@@ -261,9 +261,9 @@ func TestDashboardStatCardRoles(t *testing.T) {
 		t.Errorf("unresolved gap: %s", g)
 	}
 	want := map[string]string{
-		"Total": "UITextStyleOverline", "128": "UITextStyleDisplay",
-		"Active": "UITextStyleOverline", "34": "UITextStyleDisplay",
-		"Done": "UITextStyleOverline", "94": "UITextStyleDisplay",
+		"Total": "UITextStyleOverline", "128": "UITextStyleDisplaySmall",
+		"Active": "UITextStyleOverline", "34": "UITextStyleDisplaySmall",
+		"Done": "UITextStyleOverline", "94": "UITextStyleDisplaySmall",
 	}
 	// A card is a node whose children are exactly the caption and figure
 	// labels: the caption first, the figure under it.
@@ -273,13 +273,13 @@ func TestDashboardStatCardRoles(t *testing.T) {
 		if len(n.Children) == 2 && n.Children[0].Type == "Label" && n.Children[1].Type == "Label" {
 			caption, _ := n.Children[0].Props["Text"].(string)
 			figure, _ := n.Children[1].Props["Text"].(string)
-			if want[caption] == "UITextStyleOverline" && want[figure] == "UITextStyleDisplay" {
+			if want[caption] == "UITextStyleOverline" && want[figure] == "UITextStyleDisplaySmall" {
 				cards++
 				if got := n.Children[0].Props["Typography"]; got != "UITextStyleOverline" {
 					t.Errorf("stat card %q caption Typography = %v, want UITextStyleOverline", caption, got)
 				}
-				if got := n.Children[1].Props["Typography"]; got != "UITextStyleDisplay" {
-					t.Errorf("stat card %q figure %q Typography = %v, want UITextStyleDisplay", caption, figure, got)
+				if got := n.Children[1].Props["Typography"]; got != "UITextStyleDisplaySmall" {
+					t.Errorf("stat card %q figure %q Typography = %v, want UITextStyleDisplaySmall", caption, figure, got)
 				}
 			}
 		}
