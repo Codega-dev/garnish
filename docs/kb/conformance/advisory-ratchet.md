@@ -66,8 +66,8 @@ exactly what the old comment-only discipline could not guarantee.
 map (collector, comparison and the external test's entry point
 `CheckAdvisoryBaseline` live with it); `conformance/ceilings_test.go`
 holds the ceilings and their comparison. `TestConformance` is unchanged:
-it still reports the full stream. The ratchet test shares that collection
-through the sync.Once-guarded `realTreeCollection` helper in
+it still reports the full stream. The ratchet test shares TestConformance's
+collection through the sync.Once-guarded `realTreeCollection` helper in
 `conformance_ci_test.go`: the collection runs once per process and both
 tests read the same read-only findings slice, so the ratchet no longer
 repeats it.
