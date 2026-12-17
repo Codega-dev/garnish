@@ -60,6 +60,9 @@ type TicketDetails struct {
 	description *editors.Editor
 	empty       *inputs.Accordion
 	emptyList   *inputs.Label
+	loading     *inputs.Skeleton
+	errBox      *inputs.Container
+	errText     *inputs.Label
 
 	metaSrc  *inputs.PropertySliceSource
 	fieldSrc *inputs.PropertySliceSource
@@ -73,6 +76,11 @@ type TicketDetails struct {
 	gen   int
 	q     uiQueue
 	fetch string // id of the row the last fetch was started for
+
+	// retryID and retryKind name the last started fetch, so the error
+	// line's Retry button can run it again. UI thread only.
+	retryID   string
+	retryKind string
 
 	// Rendered state, UI thread only. Tests read it to assert the field
 	// rules without reaching into the widget tree.
@@ -120,6 +128,12 @@ func NewTicketDetails() *TicketDetails {
 	d.description, _ = core.FindByID(d, "td-description").(*editors.Editor)
 	d.empty, _ = core.FindByID(d, "td-empty").(*inputs.Accordion)
 	d.emptyList, _ = core.FindByID(d, "td-empty-list").(*inputs.Label)
+	d.loading, _ = core.FindByID(d, "td-loading").(*inputs.Skeleton)
+	d.errBox, _ = core.FindByID(d, "td-error").(*inputs.Container)
+	d.errText, _ = core.FindByID(d, "td-error-text").(*inputs.Label)
+	if retry, ok := core.FindByID(d, "td-error-retry").(*inputs.Button); ok {
+		retry.SubscribeClicked(d.retryFetch)
+	}
 
 	if d.meta != nil {
 		d.metaSrc = inputs.NewPropertySliceSource()
@@ -164,7 +178,11 @@ func (d *TicketDetails) SetRow(row map[string]any) {
 	}
 	databinding.SetRecordRow(d, row)
 	if changed {
-		go d.fetchTicket(gen, id, tickets.NormalizeKind(row))
+		kind := tickets.NormalizeKind(row)
+		d.retryID, d.retryKind = id, kind
+		d.setLoading(true)
+		d.setError("")
+		go d.fetchTicket(gen, id, kind)
 	}
 }
 
@@ -183,6 +201,9 @@ func (d *TicketDetails) SetRecordID(id string) {
 	d.mu.Unlock()
 	d.clearFetched()
 	databinding.SetRecordRow(d, nil)
+	d.retryID, d.retryKind = id, ""
+	d.setLoading(true)
+	d.setError("")
 	go d.fetchTicket(gen, id, "")
 }
 
@@ -192,8 +213,11 @@ func (d *TicketDetails) clear() {
 	d.mu.Lock()
 	d.gen++
 	d.fetch = ""
+	d.retryID, d.retryKind = "", ""
 	d.mu.Unlock()
 	databinding.SetRecordRow(d, nil)
+	d.setLoading(false)
+	d.setError("")
 }
 
 // isCurrent reports whether gen is still the selection's generation.
@@ -212,28 +236,39 @@ func (d *TicketDetails) client() *gql.Client {
 
 // fetchTicket loads one ticket's kind (when unknown), its type's fields, its
 // full row, and (for template tickets) the template's name and fields, then
-// posts the result to the UI thread. A stale generation drops it.
+// posts the result to the UI thread. A stale generation drops it. Any step
+// that fails keeps the pushed row and reports one line saying the rest of
+// the ticket could not be loaded, with the reason.
 func (d *TicketDetails) fetchTicket(gen int, id, kind string) {
 	client := d.client()
 	if client == nil {
+		d.postFetchFailure(gen, fmt.Errorf("no server configured"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if kind == "" {
-		kind = fetchTicketKindGQL(ctx, client, id)
-		if kind == "" {
+		k, err := fetchTicketKindGQL(ctx, client, id)
+		if err != nil {
+			d.postFetchFailure(gen, err)
 			return
 		}
+		kind = k
 	}
-	root, ok := detailRootFor(ctx, client, kind)
-	if !ok {
+	root, err := detailRootFor(ctx, client, kind)
+	if err != nil {
+		d.postFetchFailure(gen, err)
 		return
 	}
-	fields := detailFieldsFor(ctx, client, root.Type)
+	fields, err := detailFieldsFor(ctx, client, root.Type)
+	if err != nil {
+		d.postFetchFailure(gen, err)
+		return
+	}
 	rels := detailRelationLabels(ctx, client, fields)
-	row, ok := fetchDetailRow(ctx, client, root, fields, rels, id)
-	if !ok {
+	row, err := fetchDetailRow(ctx, client, root, fields, rels, id)
+	if err != nil {
+		d.postFetchFailure(gen, err)
 		return
 	}
 	tmplName := ""
@@ -245,6 +280,8 @@ func (d *TicketDetails) fetchTicket(gen int, id, kind string) {
 		if !d.isCurrent(gen) {
 			return
 		}
+		d.setLoading(false)
+		d.setError("")
 		d.fullRow, d.fullForID = row, id
 		databinding.SetRecordRow(d, row)
 		if tmplName != "" {
@@ -255,6 +292,57 @@ func (d *TicketDetails) fetchTicket(gen int, id, kind string) {
 		d.loaded = true
 		d.Repaint()
 	})
+}
+
+// postFetchFailure reports on the UI thread that the background fetch could
+// not complete: the pushed row stays, and one line says the rest of the
+// ticket could not be loaded, with the reason.
+func (d *TicketDetails) postFetchFailure(gen int, err error) {
+	reason := err.Error()
+	d.q.post(func() {
+		if !d.isCurrent(gen) {
+			return
+		}
+		d.setLoading(false)
+		d.setError("The rest of the ticket could not be loaded: " + reason)
+	})
+}
+
+// retryFetch runs the last started fetch again: the Retry button beside the
+// error line.
+func (d *TicketDetails) retryFetch() {
+	d.mu.Lock()
+	gen := d.gen
+	id, kind := d.retryID, d.retryKind
+	d.mu.Unlock()
+	if id == "" {
+		return
+	}
+	d.setError("")
+	d.setLoading(true)
+	go d.fetchTicket(gen, id, kind)
+}
+
+// setLoading shows the loading indicator while a background fetch runs.
+func (d *TicketDetails) setLoading(on bool) {
+	if d.loading != nil {
+		d.loading.Base().SetVisible(on)
+	}
+}
+
+// setError shows the error line, or hides it on an empty message.
+func (d *TicketDetails) setError(msg string) {
+	if d.errBox == nil {
+		return
+	}
+	if strings.TrimSpace(msg) == "" {
+		d.errBox.Base().SetVisible(false)
+		return
+	}
+	if d.errText != nil {
+		d.errText.SetText(msg)
+	}
+	d.errBox.Base().SetVisible(true)
 }
 
 // applyRow renders what a row already carries: the title, template name,
@@ -695,33 +783,39 @@ type detailRootField struct {
 // detailRootFor finds a kind's root query field by matching the kind slug
 // case-insensitively against the schema's root fields ("epictasks" ->
 // "epicTasks"), falling back to the plural spelling ("ticket" -> "tickets").
-func detailRootFor(ctx context.Context, client *gql.Client, kind string) (detailRoot, bool) {
-	roots := detailRootFields(ctx, client)
+func detailRootFor(ctx context.Context, client *gql.Client, kind string) (detailRoot, error) {
+	roots, err := detailRootFields(ctx, client)
+	if err != nil {
+		return detailRoot{}, err
+	}
 	want := strings.ToLower(strings.TrimSpace(kind))
 	f, ok := roots[want]
 	if !ok {
 		f, ok = roots[want+"s"]
 	}
-	if !ok || f.Type == "" {
-		return detailRoot{}, false
+	if !ok {
+		return detailRoot{}, fmt.Errorf("the schema has no query field for kind %q", kind)
+	}
+	if f.Type == "" {
+		return detailRoot{}, fmt.Errorf("the schema names no type for kind %q", kind)
 	}
 	_, hasByID := roots[strings.ToLower(f.Name)+"byid"]
-	return detailRoot{Name: f.Name, Type: f.Type, HasByID: hasByID}, true
+	return detailRoot{Name: f.Name, Type: f.Type, HasByID: hasByID}, nil
 }
 
 // detailRootFields introspects the root query fields once per endpoint.
 // The query asks for four levels of ofType: the live server answers a list
 // query field with NON_NULL > LIST > NON_NULL > OBJECT, so the named type
 // sits three wrappers deep and a shallower query reads an empty name.
-func detailRootFields(ctx context.Context, client *gql.Client) map[string]detailRootField {
+func detailRootFields(ctx context.Context, client *gql.Client) (map[string]detailRootField, error) {
 	key := client.Endpoint
 	if v, ok := detailRootCache.Load(key); ok {
-		return v.(map[string]detailRootField)
+		return v.(map[string]detailRootField), nil
 	}
 	const q = `{ __schema { queryType { fields { name type { name kind ofType { name kind ofType { name kind ofType { name kind ofType { name kind } } } } } } } } }`
 	raw, err := client.Execute(ctx, q, nil)
 	if err != nil {
-		return map[string]detailRootField{}
+		return nil, err
 	}
 	var resp struct {
 		Schema struct {
@@ -734,31 +828,30 @@ func detailRootFields(ctx context.Context, client *gql.Client) map[string]detail
 		} `json:"__schema"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return map[string]detailRootField{}
+		return nil, err
 	}
 	out := map[string]detailRootField{}
 	for _, f := range resp.Schema.QueryType.Fields {
 		out[strings.ToLower(f.Name)] = detailRootField{Name: f.Name, Type: f.Type.named()}
 	}
 	detailRootCache.Store(key, out)
-	return out
+	return out, nil
 }
 
 // detailFieldsFor introspects one GraphQL type's fields in declaration
-// order, cached per endpoint and type. A failed introspection returns nil:
-// the anchor part still renders, the field grid stays empty.
-func detailFieldsFor(ctx context.Context, client *gql.Client, typeName string) []detailFieldInfo {
+// order, cached per endpoint and type.
+func detailFieldsFor(ctx context.Context, client *gql.Client, typeName string) ([]detailFieldInfo, error) {
 	if typeName == "" {
-		return nil
+		return nil, fmt.Errorf("the kind's type has no name")
 	}
 	cacheKey := client.Endpoint + "\x00" + typeName
 	if v, ok := detailFieldCache.Load(cacheKey); ok {
-		return v.([]detailFieldInfo)
+		return v.([]detailFieldInfo), nil
 	}
 	const q = `query D($t: String!) { __type(name: $t) { name fields { name args { name } type { name kind ofType { name kind ofType { name kind } } } } } }`
 	raw, err := client.Execute(ctx, q, map[string]any{"t": typeName})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var resp struct {
 		Type *struct {
@@ -771,15 +864,18 @@ func detailFieldsFor(ctx context.Context, client *gql.Client, typeName string) [
 			} `json:"fields"`
 		} `json:"__type"`
 	}
-	if err := json.Unmarshal(raw, &resp); err != nil || resp.Type == nil {
-		return nil
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, err
+	}
+	if resp.Type == nil {
+		return nil, fmt.Errorf("the schema has no type %q", typeName)
 	}
 	out := make([]detailFieldInfo, 0, len(resp.Type.Fields))
 	for _, f := range resp.Type.Fields {
 		out = append(out, detailFieldInfo{Name: f.Name, Type: f.Type.named(), Kind: f.Type.namedKind(), Args: len(f.Args)})
 	}
 	detailFieldCache.Store(cacheKey, out)
-	return out
+	return out, nil
 }
 
 // detailHiddenField reports a field the grid never shows as a field: the
@@ -865,7 +961,7 @@ func detailRelationLabel(ctx context.Context, client *gql.Client, typeName strin
 	if client == nil {
 		return ""
 	}
-	fields := detailFieldsFor(ctx, client, typeName)
+	fields, _ := detailFieldsFor(ctx, client, typeName)
 	for _, want := range []string{"title", "name"} {
 		if f, ok := detailFieldNamed(fields, want); ok && f.Kind != "OBJECT" && f.Kind != "LIST" {
 			return f.Name
@@ -875,29 +971,36 @@ func detailRelationLabel(ctx context.Context, client *gql.Client, typeName strin
 }
 
 // fetchTicketKindGQL reads one ticket's kind by id, like pages.fetchTicketKind.
-func fetchTicketKindGQL(ctx context.Context, client *gql.Client, id string) string {
+func fetchTicketKindGQL(ctx context.Context, client *gql.Client, id string) (string, error) {
 	raw, err := client.Execute(ctx, `query($id: ID!) { ticketsByID(id: $id) { id kind } }`, map[string]any{"id": id})
 	if err != nil {
-		return ""
+		return "", err
 	}
 	var resp struct {
 		Ticket *struct {
 			Kind string `json:"kind"`
 		} `json:"ticketsByID"`
 	}
-	if err := json.Unmarshal(raw, &resp); err != nil || resp.Ticket == nil {
-		return ""
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", err
 	}
-	return tickets.NormalizeKind(map[string]any{"kind": resp.Ticket.Kind})
+	if resp.Ticket == nil {
+		return "", fmt.Errorf("the server has no ticket %s", id)
+	}
+	kind := tickets.NormalizeKind(map[string]any{"kind": resp.Ticket.Kind})
+	if kind == "" {
+		return "", fmt.Errorf("the server reports no kind for ticket %s", id)
+	}
+	return kind, nil
 }
 
 // fetchDetailRow selects every renderable field of the kind's row and loads
 // it by id (byID when the schema has one, else the list query filtered on
 // id).
-func fetchDetailRow(ctx context.Context, client *gql.Client, root detailRoot, fields []detailFieldInfo, rels map[string]string, id string) (map[string]any, bool) {
+func fetchDetailRow(ctx context.Context, client *gql.Client, root detailRoot, fields []detailFieldInfo, rels map[string]string, id string) (map[string]any, error) {
 	sel := detailSelection(fields, rels)
 	if sel == "" || id == "" {
-		return nil, false
+		return nil, fmt.Errorf("the kind exposes no field to load")
 	}
 	key := root.Name
 	var doc string
@@ -909,25 +1012,25 @@ func fetchDetailRow(ctx context.Context, client *gql.Client, root detailRoot, fi
 	}
 	raw, err := client.Execute(ctx, doc, nil)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	var resp map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, false
+		return nil, err
 	}
 	payload, ok := resp[key]
 	if !ok {
-		return nil, false
+		return nil, fmt.Errorf("the server returned no %s row", key)
 	}
 	var node map[string]any
 	if err := json.Unmarshal(payload, &node); err == nil && node != nil {
-		return node, true
+		return node, nil
 	}
 	var list []map[string]any
 	if err := json.Unmarshal(payload, &list); err == nil && len(list) > 0 {
-		return list[0], true
+		return list[0], nil
 	}
-	return nil, false
+	return nil, fmt.Errorf("the server returned no %s row", key)
 }
 
 // detailSelection builds the row query's selection set: every scalar and

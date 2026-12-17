@@ -44,6 +44,7 @@ type detailFake struct {
 	templateName   string
 	templateFields []map[string]any
 	ticketKind     string
+	failMsg        string         // when set, every query answers with this error
 	gate           chan struct{} // when set, row queries wait for it to close
 }
 
@@ -88,6 +89,10 @@ func (f *detailFake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(body, &req)
 	w.Header().Set("Content-Type", "application/json")
+	if f.failMsg != "" {
+		fmt.Fprintf(w, `{"errors":[{"message":%q}]}`, f.failMsg)
+		return
+	}
 	q := req.Query
 	switch {
 	case strings.Contains(q, "__schema"):
@@ -333,6 +338,62 @@ func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 	}
 	if got := d.BodyText(); !strings.Contains(got, "The description body.") {
 		t.Errorf("description = %q, want the fetched body", got)
+	}
+}
+
+// TestTicketDetails_FetchFailureShowsError keeps what the pushed row showed
+// when the server answers an error: the title stays, one line says the rest
+// of the ticket could not be loaded with the reason, and Retry re-runs the
+// fetch — once the server recovers, the view fills and the error hides. A
+// fetch in flight shows the loading indicator.
+func TestTicketDetails_FetchFailureShowsError(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["Epics"] = append(detailAnchorFieldList(), field("execTier", "String", "SCALAR"))
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "title": "Add retry", "execTier": "tier-1"}
+	d := fake.newView()
+
+	// A fetch in flight shows the loading indicator.
+	gate := make(chan struct{})
+	fake.gate = gate
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "Add retry"})
+	pumpDetail(t, d, func() bool { return d.loading != nil && d.loading.Base().IsVisible() })
+	close(gate)
+	pumpDetail(t, d, func() bool { return d.loaded })
+	if d.loading.Base().IsVisible() {
+		t.Error("loading indicator still visible after the fetch landed")
+	}
+
+	// The server answers an error: the pushed row stays, the error line shows.
+	fake.gate = nil
+	fake.failMsg = "the schema is unreachable"
+	d.SetRow(map[string]any{"id": "d-2", "kind": "epics", "title": "Keep me"})
+	pumpDetail(t, d, func() bool { return d.errBox != nil && d.errBox.Base().IsVisible() })
+	if d.title.Text != "Keep me" {
+		t.Errorf("title = %q, want the pushed title to stay", d.title.Text)
+	}
+	if got := d.errText.Text; !strings.Contains(got, "the schema is unreachable") {
+		t.Errorf("error line = %q, want the server's reason in it", got)
+	}
+	retry, _ := core.FindByID(d, "td-error-retry").(*inputs.Button)
+	if retry == nil || !retry.Base().IsVisible() {
+		t.Fatalf("Retry button = %v, want it visible beside the error line", retry)
+	}
+	if d.loading.Base().IsVisible() {
+		t.Error("loading indicator still visible after the failure")
+	}
+
+	// The server recovers: Retry fills the view and hides the error.
+	fake.failMsg = ""
+	retry.TriggerClick()
+	pumpDetail(t, d, func() bool {
+		got, _ := detailValueOf(d.shownFields, "Exec tier")
+		return got == "tier-1"
+	})
+	if d.errBox.Base().IsVisible() {
+		t.Error("error line still visible after a successful retry")
+	}
+	if got, _ := detailValueOf(d.shownFields, "Exec tier"); got != "tier-1" {
+		t.Errorf("Exec tier = %q, want the fetched field after the retry", got)
 	}
 }
 
