@@ -34,8 +34,8 @@ func TestStatStripValueIsDisplay(t *testing.T) {
 		if got := caption.Props["Typography"]; got != "UITextStyleOverline" {
 			t.Errorf("%s caption Typography = %v, want UITextStyleOverline", cell.ID, got)
 		}
-		if got := value.Props["Typography"]; got != "UITextStyleDisplay" {
-			t.Errorf("%s value Typography = %v, want UITextStyleDisplay", cell.ID, got)
+		if got := value.Props["Typography"]; got != "UITextStyleDisplaySmall" {
+			t.Errorf("%s value Typography = %v, want UITextStyleDisplaySmall", cell.ID, got)
 		}
 	}
 
@@ -46,7 +46,7 @@ func TestStatStripValueIsDisplay(t *testing.T) {
 	if len(gaps) != 0 {
 		t.Fatalf("unexpected gaps emitting the strip: %v", gaps)
 	}
-	for _, want := range []string{"theme.UITextStyleDisplay", "theme.UITextStyleOverline"} {
+	for _, want := range []string{"theme.UITextStyleDisplaySmall", "theme.UITextStyleOverline"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("emitted page missing %s\n%s", want, src)
 		}
