@@ -1,8 +1,6 @@
 package conformance_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"example.com/garnish/conformance"
@@ -31,18 +29,7 @@ import (
 func TestAdvisoryFindingsNeverRise(t *testing.T) {
 	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
-	glimmerSrc := os.Getenv("GLIMMER_SRC")
-	if glimmerSrc == "" {
-		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
-	}
-
-	cfg := conformance.DefaultConfig(glimmerSrc, garnishRoot)
-	findings := runAllConcurrently(cfg)
+	garnishRoot, findings := realTreeCollection(t)
 
 	problems, notes := conformance.CheckAdvisoryBaseline(findings, garnishRoot)
 	for _, n := range notes {

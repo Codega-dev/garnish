@@ -25,18 +25,7 @@ import (
 func TestConformance(t *testing.T) {
 	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
-	glimmerSrc := os.Getenv("GLIMMER_SRC")
-	if glimmerSrc == "" {
-		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
-	}
-
-	cfg := conformance.DefaultConfig(glimmerSrc, garnishRoot)
-	findings := runAllConcurrently(cfg)
+	garnishRoot, findings := realTreeCollection(t)
 
 	byRule := map[string][2]int{} // rule -> [blocking, advisory]
 	for _, f := range findings {
