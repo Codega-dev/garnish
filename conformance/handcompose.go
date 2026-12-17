@@ -153,8 +153,14 @@ func CheckHandCompose(cfg Config) []Finding {
 // .go files that contain one of the three composition-call names — the
 // directories whose receiver types the hand-compose narrowing needs
 // resolved. The walk mirrors walkFiles' file skips (testdata/, _test.go,
-// mutants). Directories outside a Go module are dropped by load, so a
-// fixture temp dir neither consumes the resolver's once nor is recorded.
+// mutants) plus the path-scope skips CheckHandCompose applies before it
+// reads nonWidget — names ending in .glimmer.go, _shot.go, or a
+// slash-normalised path ending in widgets/canvas.go. Dropping them is safe
+// because nonWidget is consulted only for scanned files: those files never
+// contribute a finding, so a directory whose only composition calls sit in
+// them needs no type check. Directories outside a Go module are dropped by
+// load, so a fixture temp dir neither consumes the resolver's once nor is
+// recorded.
 func collectComposeDirs(cfg Config) []string {
 	var dirs []string
 	seen := map[string]bool{}
@@ -174,6 +180,10 @@ func collectComposeDirs(cfg Config) []string {
 			}
 			name := d.Name()
 			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || isMutantFile(name) {
+				return nil
+			}
+			if strings.HasSuffix(name, ".glimmer.go") || strings.HasSuffix(name, "_shot.go") ||
+				strings.HasSuffix(filepath.ToSlash(path), "widgets/canvas.go") {
 				return nil
 			}
 			src, err := os.ReadFile(path)
