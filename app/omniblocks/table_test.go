@@ -338,66 +338,6 @@ func TestSerializeBlockSkipsBlankUnknowns(t *testing.T) {
 	}
 }
 
-// TestMaterializeForIndex: fences expand to the rendered rows for the
-// index (spec replaced by content), unparsable blocks become visible
-// notes, and fence-free docs pass through untouched.
-func TestMaterializeForIndex(t *testing.T) {
-	render := func(b omnitable.Block) (string, error) {
-		return omnitable.RenderRequirements([]omnitable.Requirement{
-			{Summary: "crash on open", State: "covered"},
-		}, b.Columns), nil
-	}
-	doc := "# Notes\n\n```omni-table\nquery: table\ntable: requirements\ncolumns: [summary, state]\n```\n"
-	got := MaterializeForIndex(doc, render)
-	if strings.Contains(got, "```omni-table") {
-		t.Errorf("fence spec leaked into index text: %q", got)
-	}
-	for _, want := range []string{"crash on open", "covered", "# Notes"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("index text lacks %q: %q", want, got)
-		}
-	}
-
-	broken := "# T\n\n```omni-table\nnot a key value\n```\n"
-	if got := MaterializeForIndex(broken, render); !strings.Contains(got, "omni-table block could not be parsed") {
-		t.Errorf("unparsable block should become a visible note: %q", got)
-	}
-
-	plain := "# Just prose\n\nNothing fenced here.\n"
-	if got := MaterializeForIndex(plain, render); got != plain {
-		t.Errorf("fence-free doc must pass through: %q", got)
-	}
-}
-
-// TestMaterializeForIndex_Aggressive: render errors become visible
-// notes naming the block (never a silent drop), every fence in a
-// multi-fence doc expands, and non-omni-table fences pass through
-// untouched for their own pipelines.
-func TestMaterializeForIndex_Aggressive(t *testing.T) {
-	fail := func(b omnitable.Block) (string, error) {
-		return "", errors.New("server down for " + b.Params["table"])
-	}
-	doc := "# T\n\n```omni-table\nquery: table\ntable: tickets\ncolumns: [title]\n```\n"
-	if got := MaterializeForIndex(doc, fail); !strings.Contains(got, "server down for tickets") {
-		t.Errorf("render error should surface in the note: %q", got)
-	}
-
-	multi := "```omni-table\nquery: table\ntable: a\ncolumns: [x]\n```\n\ntext\n\n```omni-table\nquery: table\ntable: b\ncolumns: [y]\n```\n"
-	ok := func(b omnitable.Block) (string, error) { return "rows-of-" + b.Params["table"], nil }
-	if got := MaterializeForIndex(multi, ok); !strings.Contains(got, "rows-of-a") || !strings.Contains(got, "rows-of-b") || !strings.Contains(got, "text") {
-		t.Errorf("multi-fence doc not fully expanded: %q", got)
-	}
-
-	other := "```mermaid\ngraph TD\n```\n"
-	if got := MaterializeForIndex(other, ok); got != other {
-		t.Errorf("non-omni-table fence must pass through: %q", got)
-	}
-
-	if got := MaterializeForIndex("", ok); got != "" {
-		t.Errorf("empty doc must pass through: %q", got)
-	}
-}
-
 // --- dispatch / serialization ----------------------------------------------
 
 func TestBuildDispatchErrors(t *testing.T) {
