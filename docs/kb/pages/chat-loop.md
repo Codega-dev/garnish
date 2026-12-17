@@ -17,19 +17,36 @@ implements glimmer's `ChatService`.
 
 Four small seams, each faked in tests:
 
-- `Store` — the `ChatSessions` and `ChatMessages` tables: create a
-  session, append a `user` or `tool` row, fetch a row, list a session's
-  rows, watch a session's rows. It owns sequence numbers (one past the
-  highest seen; a unique-constraint error relists and retries once).
+- `Store` — a conversation ticket's transcript: its `TicketComments`
+  rows, the `TicketCommentTurns` row beside each model or tool comment,
+  and its `TicketAttachments`. `CreateSession` calls
+  `chat.conversation.create` with the title and returns its `ticket_id`.
+  `Get`, `List` and `Watch` read comments, turn rows and attachments: a
+  message is a comment, its facts are the turn row with that
+  `commentId`, and a comment without a turn row is a person's message (a
+  done `user` row); the thread is ordered by `turn`, a comment without
+  one placed by `createdAt`; while the turn row is `streaming` its
+  `draftBody` is the content, afterwards the comment's `body`; and files
+  are `TicketAttachments` rows whose name is the `Files` row's. `Row.ID`
+  is the comment id, `Row.SessionID` the ticket id and `Row.Seq` the
+  turn. `Watch` subscribes to the turn rows' events and to the channel
+  `chat.<ticket_id>`, refetching each changed comment, and keeps the
+  same ordering, duplicate, reconnect and slow-receiver rules as before.
 - `Model` — the three handlers: `chat.models`, `chat.turn.start`
-  (returns at once with the assistant row's id while the worker fills
-  it in place), `chat.turn.stop`. `StartTurn` takes one `TurnRequest`:
-  `SessionID`, `Model` ("" is the server default), `Tier` ("" is the
-  default seat, `strong` asks for the strong seat), `System` and
-  `Tools`. A tier and a model are exclusive: with a tier set the wire
-  carries `tier` and no `model`, and the plugin's configuration says
-  which model the seat runs — the client never names it. Without a tier
-  no `tier` key is sent. `chat.models` reports the configured seats as
+  (returns at once with the `message_id` — the reply comment's id —
+  while the worker fills the turn row in place), `chat.turn.stop`.
+  `StartTurn` takes one `TurnRequest`: `SessionID` (the ticket id),
+  `Model` ("" is the server default), `Tier` ("" is the default seat,
+  `strong` asks for the strong seat), `System`, `Tools`, `Content`,
+  `Attachments` and `ToolResults` (`CallID`, `Name`, `Text`, `Outcome`).
+  On the wire `chat.turn.start` sends `ticket_id`, `content`,
+  `attachments` (`file_id`, `name`, `mime`) and `tool_results`
+  (`tool_call_id`, `tool_name`, `output`, `outcome`), and never
+  `session_id`; `chat.turn.stop` sends `ticket_id` and `message_id`. A
+  tier and a model are exclusive: with a tier set the wire carries
+  `tier` and no `model`, and the plugin's configuration says which model
+  the seat runs — the client never names it. Without a tier no `tier`
+  key is sent. `chat.models` reports the configured seats as
   `ModelList.Tiers` (an older plugin sends none, read as an empty list);
   `HasTier("strong")` asks whether the strong seat is configured.
 - `ToolSource` — omni's `/mcp` with the person's credential:
@@ -50,9 +67,10 @@ Four small seams, each faked in tests:
   becomes a tool result saying the person declined.
 
 `Loop` holds the seams, a system prompt, a step limit (default 12), a
-tier and the session id. With `Tier` set, every turn of a message sends
-the tier and no model, even when the request context names one; with
-it empty the model comes from the request context, as it always has.
+tier, the ticket id and any tool results produced but not yet sent.
+With `Tier` set, every turn of a message sends the tier and no model,
+even when the request context names one; with it empty the model comes
+from the request context, as it always has.
 
 ## Action tools
 
@@ -149,8 +167,8 @@ offers none, even with a registry. The built-in service builds one loop
 per endpoint, credential and profile in force; when the decision
 changes between two messages — the first reply listing the tier, or the
 tier disappearing — the next message gets a new loop that carries the
-session id over, so the conversation continues in the same
-`ChatSessions` row.
+ticket id over, so the conversation continues in the same conversation
+ticket.
 
 While a tier profile is in force the composer shows no Model dropdown
 and no Backend dropdown, and the backend is built in whatever was
@@ -167,7 +185,7 @@ a new design…" for `design-intake`, otherwise "Ask about the project…".
 tab is a whole `TicketChatPanel` in built-in mode (`SetHostedInTabs(true)`),
 so the model picker, the tickets strip, the loop, tool approval and
 attachments are the tab panel's, unchanged. The host only keys tabs to
-`ChatSessions` rows, persists which are open where, and rebuilds the
+conversation tickets, persists which are open where, and rebuilds the
 history menu. Like `TicketChatPanel`, background results reach widgets only
 through a `pendingUI` channel drained by `Update` on the UI goroutine, and
 at least one tab is always open.
@@ -187,16 +205,33 @@ takes the session's title, otherwise theirs wins and is stored with
 than the highest order the panel has used. Closing a tab closes its panel
 and, when it has a key, marks its session closed; when no tab is left a
 fresh `New chat` tab opens. The history menu lists the recent sessions
-(title, or `Untitled`), then `Delete this chat…` (with the delete icon)
-when the active tab has a key; picking a session opens it (loading the
-stored transcript and marking it open) or selects its tab when already
-open. A double-click on a tab opens the `Rename chat` dialog (the tab's
-title selected, `Cancel` / `Rename` primary, Enter submits); `Rename` sets
-the tab's title and stores it when the tab has a key. `Delete this chat…`
-asks first (`Delete this chat?` / `Its messages are removed for good.` /
-`Cancel` / `Delete`), then deletes the session and closes the tab without
-marking it closed. A failed store call shows on the tab it concerns; a
-failed Start or history fetch shows on the active tab.
+(title, or `Untitled`), then `Archive this chat…` (with the archive icon
+when the active theme has one, and no icon otherwise) when the active tab
+has a key; picking a session opens it (loading the stored transcript and
+marking it open) or selects its tab when already open. A double-click on
+a tab opens the `Rename chat` dialog (the tab's title selected, `Cancel` /
+`Rename` primary, Enter submits); `Rename` sets the tab's title and
+stores it when the tab has a key. `Archive this chat…` asks first
+(`Archive this chat?` / `It leaves your list. Its messages are kept.` /
+`Cancel` / `Archive`), then archives the conversation and closes the tab
+without marking it closed, refreshing the history menu as before. A
+failed store call shows on the tab it concerns; a failed Start or history
+fetch shows on the active tab.
+
+The session store lists the person's conversation tickets in their
+personal group — both `ListSessions` (the ten most recently updated,
+newest first) and `ListOpenSessions` (one scope, in tab order) name the
+group id `ensurePersonalGroup` returned in their filter and leave out
+archived conversations. `SetSessionOpen` and `RenameSession` update the
+`Conversations` row. `ArchiveSession` moves the ticket to `archived`; a
+conversation that is `running` is refused with an error saying to stop
+the reply first. The first listing for a signed-in person in one run of
+garnish calls `chat.conversations.import` once and waits for it, before
+the first list query, so old chats are in the list; a failure, or a
+non-empty `failed`, is logged and the list is still shown. The personal
+group is also looked up once per signed-in person. `NewStore` is called
+many times for one person, so neither the group nor the import is per
+store.
 
 The panel is registered in glimmer's catalog from garnish
 (`cards/chat_tabs_panel_register.go`) exactly like `TicketChatPanel` —
@@ -247,28 +282,31 @@ read.
 
 ## One turn, step by step
 
-1. Create the session on first use, titled from the first message;
-   append the user row.
+1. Create the conversation ticket on first use, titled from the first
+   message. The plugin writes the comments and turn rows; the client
+   writes neither user nor tool rows itself.
 2. Start a turn with the loop's tier when it has one (and then no
    model), else the model from the request context when it names one;
-   the system prompt; and the tool list. The tool list is read once per
-   message, sorted by name, and the same slice goes out on every turn of
-   the message: a provider's prompt cache matches a request prefix byte
-   for byte, and the tool list is part of that prefix, so a source that
-   lists in a different order each call would miss the cache every
-   turn.
-3. While the assistant row streams, sink a chunk whose `Rows` are this
-   turn's rows so far: thinking, assistant text, and one tool row per
-   call with status `running`, `done` or `error`. The row ids are the
-   transcript row ids (the assistant row id, its thinking suffix, the
-   model's call ids), so every chunk updates the same widget rows.
-4. The watch opens one subscription to the `ChatMessages` row events
-   and refetches the changed row on each event; a two-second timer
-   refetches while a row streams, so a missed event cannot stall a
-   turn.
+   the system prompt; the tool list; the person's text and attachments
+   on the first turn of the message; and any tool results the loop is
+   still holding. The tool list is read once per message, sorted by
+   name, and the same slice goes out on every turn of the message: a
+   provider's prompt cache matches a request prefix byte for byte, and
+   the tool list is part of that prefix, so a source that lists in a
+   different order each call would miss the cache every turn.
+3. While the assistant turn row streams, sink a chunk whose `Rows` are
+   this turn's rows so far: thinking, assistant text, and one tool row
+   per call with status `running`, `done` or `error`. The row ids are
+   the transcript row ids (the reply comment id, its thinking suffix,
+   the model's call ids), so every chunk updates the same widget rows.
+4. The watch opens one subscription to the `TicketCommentTurns` row
+   events and one to `chat.<ticket_id>`, refetching the changed comment
+   on each event; a two-second timer refetches while a row streams, so
+   a missed event cannot stall a turn.
 5. When the row lands `done` with tool calls, run each call in order:
-   ask the approver unless the tool is read-only, call the tool,
-   append one `tool` row per result, sink; then start the next turn.
+   ask the approver unless the tool is read-only, call the tool, keep
+   its result and sink; the results of all the calls travel together in
+   the next `StartTurn`'s `tool_results`, in call order, with no text.
 6. End when a `done` row has no tool calls. An unknown tool name or
    arguments that are not valid JSON become an error tool result, not
    a failure of the turn — and neither is a tool error or a decline:
@@ -277,10 +315,18 @@ read.
    is reached; when the context is cancelled, call `StopTurn` and
    return the context error.
 
-Each appended `tool` row also records how its call ended, in the
-nullable `ChatMessages.outcome` column (tool rows only), so a later
-reader need not guess from the text. `runTool` sets it from the branch
-it took — never from the result text — as a `chatloop.Outcome`:
+The plugin writes the person's comment and attachments, each tool
+result's comment and turn row, the reply comment and every turn row; a
+person has read and subscribe on turn rows, never write. Results
+produced but not sent because the loop ended first (step limit, cancel
+or error) stay on the `Loop` and travel with the next `StartTurn` — the
+next message's first one — and are forgotten once a `StartTurn`
+succeeds, so nothing the model ran is lost.
+
+`runTool` records how each call ended in its `ToolResult.Outcome` from
+the branch it took — never from the result text — as a
+`chatloop.Outcome`; `GQLModel` sends it as `outcome` on the ticket
+path's `tool_results` and the plugin writes it to the turn row:
 
 | what happened | outcome |
 |---|---|
@@ -290,15 +336,6 @@ it took — never from the result text — as a `chatloop.Outcome`:
 | the arguments are not valid JSON | `error` |
 | the person declined the call | `declined` |
 
-`GQLStore` sends `outcome` in the `createChatMessages` input for tool
-rows only (a user row's input is unchanged, and the duplicate-seq retry
-keeps it). The client never reads the column back: no query it sends
-(`Get`, `List`, the session load) selects `outcome`, so it also works
-against a server that predates the column — but a tool-row write that
-names a column the server lacks is refused, so the omni schema must
-carry `outcome` first. The text written to the row, and what the model
-is sent, are unchanged.
-
 `Load` returns the stored transcript as chat messages, so a panel can
 show an earlier session.
 
@@ -307,7 +344,7 @@ show an earlier session.
 Every tool that is not read-only asks the person first, one call at a
 time, in turn order: summary plus full arguments in, allow or deny
 out. Read-only tools never ask — searching and reading run straight
-through. A denial is not a failure: the loop appends it as the call's
+through. A denial is not a failure: the loop keeps it as the call's
 result and the turn continues, so the model can try another way or say
 so.
 
@@ -318,8 +355,9 @@ Twelve turns per message (a profile in force may set its own: forty for
 step, and a turn that still wants tools past the bound ends with a
 step-limit error instead of starting another. Cancellation stops the in-flight
 turn and leaves the row `stopped` with the text so far; the finished
-turn's tool results are always appended, even on the turn that hits
-the limit, so the stored transcript never loses what ran. The system
+turn's tool results are never discarded, even on the turn that hits
+the limit — they stay on the loop and go with the next `StartTurn`, so
+the transcript never loses what ran. The system
 prompt stays short and concrete: answer from the tools; use a
 `search_` tool for questions about this deployment's content; before
 writing to a table read `schema_guide` with page `table:<Name>`; for

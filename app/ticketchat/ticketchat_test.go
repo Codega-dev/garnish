@@ -43,6 +43,8 @@ type fakeGQL struct {
 	t        *testing.T
 	comments string // raw rows JSON for the ticketComments array
 	details  string // raw rows JSON for the commentDetails array
+	turns    string // raw rows JSON for the ticketCommentTurns array
+	turnsErr bool   // answer the turns query with a GraphQL error
 	requests []string
 }
 
@@ -56,6 +58,12 @@ func (f *fakeGQL) handler(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, req.Query)
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case strings.Contains(req.Query, "ticketCommentTurns"):
+		if f.turnsErr {
+			_, _ = io.WriteString(w, `{"errors":[{"message":"turns unavailable"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"data":{"ticketCommentTurns":[%s]}}`, f.turns))
 	case strings.Contains(req.Query, "commentDetails"):
 		_, _ = io.WriteString(w, fmt.Sprintf(`{"data":{"commentDetails":[%s]}}`, f.details))
 	case strings.Contains(req.Query, "ticketComments") && !strings.Contains(req.Query, "mutation"):
@@ -584,5 +592,192 @@ func TestMessageFromRecordCarriesFiledIDs(t *testing.T) {
 	plain := messageFromRecord("c-p", "hi", map[string]any{}, &commentDetails{Role: "user"})
 	if _, ok := plain.Meta[MetaFiled]; ok {
 		t.Errorf("plain message Meta = %v, want no filed key", plain.Meta)
+	}
+}
+
+// A streaming turn row is the comment's live text: the draftBody is served
+// even while the comment's body is empty, and the body takes over once the
+// turn is done. A comment with neither stays skipped.
+func TestPageStreamsDraftBodyFromTurnRow(t *testing.T) {
+	live := &fakeGQL{
+		t:        t,
+		comments: `{"id":"c-1","body":""}`,
+		turns:    `{"commentId":"c-1","role":"assistant","status":"streaming","draftBody":"thinking..."}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(live.handler))
+	defer srv.Close()
+	s := New(Config{Endpoint: srv.URL, TicketID: "t-1"})
+	defer s.Close()
+	s.Activate()
+	p, err := page(t, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Items) != 1 || p.Items[0].ID != "c-1" || p.Items[0].Text != "thinking..." {
+		t.Fatalf("items = %+v, want only c-1 with its live draft", p.Items)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		comments string
+		turns    string
+		want     string
+	}{
+		{"done serves the body", `{"id":"c-1","body":"the answer"}`, `{"commentId":"c-1","role":"assistant","status":"done"}`, "the answer"},
+		{"empty body and no live text stays skipped", `{"id":"c-1","body":""}`, `{"commentId":"c-1","role":"assistant","status":"done"}`, ""},
+	} {
+		gql := &fakeGQL{t: t, comments: tc.comments, turns: tc.turns}
+		srv := httptest.NewServer(http.HandlerFunc(gql.handler))
+		s := New(Config{Endpoint: srv.URL, TicketID: "t-1"})
+		s.Activate()
+		p, err := page(t, s)
+		s.Close()
+		srv.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if tc.want == "" {
+			if len(p.Items) != 0 {
+				t.Errorf("%s: items = %+v, want none", tc.name, p.Items)
+			}
+			continue
+		}
+		if len(p.Items) != 1 || p.Items[0].Text != tc.want {
+			t.Errorf("%s: items = %+v, want %q", tc.name, p.Items, tc.want)
+		}
+	}
+}
+
+// The thread joins both side tables: a comment's role, tool and approval
+// facts come from its turn row, while action, brief and filed stay on the
+// details row.
+func TestPageJoinsCommentTurns(t *testing.T) {
+	gql := &fakeGQL{
+		t:        t,
+		comments: `{"id":"c-1","body":"go_test"}`,
+		details:  `{"commentId":"c-1","role":"user","tool":"old","toolOutput":"old out","toolStatus":"error","action":"open_new_page","brief":"b"}`,
+		turns:    `{"commentId":"c-1","role":"tool","toolName":"go_test","toolOutput":"PASS","toolOutcome":"ok"}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(gql.handler))
+	defer srv.Close()
+	s := New(Config{Endpoint: srv.URL, TicketID: "t-1"})
+	defer s.Close()
+	s.Activate()
+	p, err := page(t, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Items) != 1 {
+		t.Fatalf("items = %+v, want one comment", p.Items)
+	}
+	m := p.Items[0]
+	if m.Role != inputs.ChatRoleTool || m.Text != "go_test" || m.Detail != "PASS" || m.Meta["status"] != "done" || m.Meta["tool"] != "go_test" {
+		t.Errorf("message = %+v, want the turn's role, tool, output and status", m)
+	}
+	if m.Meta["action"] != "open_new_page" || m.Meta["brief"] != "b" {
+		t.Errorf("meta = %v, want action and brief from the details row", m.Meta)
+	}
+}
+
+func TestTurnFactsOverrideDetails(t *testing.T) {
+	d := &commentDetails{
+		Role: "user", Tool: "details_tool", ToolArgs: "details args", ToolOutput: "details out", ToolStatus: "error",
+		ProposalID: "dp-1", ProposalName: "details rm", ProposalDetail: "details detail",
+		Action: "open_new_page", Brief: "a brief", Filed: "a b",
+	}
+	m := messageFromRows("c-1", "run it", map[string]any{}, d, &commentTurn{
+		Role: "tool", ToolName: "go_test", ToolArgs: json.RawMessage(`{"pkg":"."}`), ToolOutput: "PASS", ToolOutcome: "ok",
+	})
+	if m.Role != inputs.ChatRoleTool || m.Text != "go_test" || m.Detail != "PASS" || m.Meta["status"] != "done" || m.Meta["tool"] != "go_test" {
+		t.Errorf("turn tool row = %+v, want the turn's role, tool, output and status", m)
+	}
+	if m.Meta["action"] != "open_new_page" || m.Meta["brief"] != "a brief" {
+		t.Errorf("meta = %v, want action and brief from the details row", m.Meta)
+	}
+	if got := FiledIDs(m.Meta); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("FiledIDs = %v, want [a b] from the details row", got)
+	}
+	a := messageFromRows("c-2", "Approve rm?", map[string]any{"resolution": "accepted"}, d, &commentTurn{
+		Role: "approval", ProposalID: "tp-1", ProposalName: "turn rm", ProposalDetail: "turn detail",
+	})
+	if a.Role != inputs.ChatRoleApproval || a.Meta["proposalId"] != "tp-1" || a.Meta["proposal"] != "turn rm" || a.Detail != "turn detail" || a.Meta["decision"] != "allow" {
+		t.Errorf("turn approval row = %+v, want the turn's proposal facts", a)
+	}
+}
+
+// A turn's toolOutcome maps onto the widget's status words: a declined call
+// reads done (as the built-in chat loop shows it), error stays error.
+func TestToolOutcomeStatusWords(t *testing.T) {
+	for outcome, want := range map[string]string{
+		"running": "running", "ok": "done", "error": "error", "declined": "done",
+	} {
+		m := messageFromRows("c-t", "call", nil, nil, &commentTurn{Role: "tool", ToolName: "x", ToolOutcome: outcome})
+		if got := m.Meta["status"]; got != want {
+			t.Errorf("outcome %q: status = %q, want %q", outcome, got, want)
+		}
+	}
+}
+
+// A turn row's toolArgs is JSON: a JSON string is the call text itself,
+// anything else renders as compact JSON.
+func TestTurnToolArgsRendering(t *testing.T) {
+	m := messageFromRows("c-t", "", nil, nil, &commentTurn{Role: "tool", ToolName: "bash", ToolArgs: json.RawMessage(`"go test ./..."`), ToolOutcome: "running"})
+	if m.Detail != "go test ./..." {
+		t.Errorf("string args = %q, want the string", m.Detail)
+	}
+	m = messageFromRows("c-t", "", nil, nil, &commentTurn{Role: "tool", ToolName: "bash", ToolArgs: json.RawMessage(`{ "cmd" : "ls" }`), ToolOutcome: "running"})
+	if m.Detail != `{"cmd":"ls"}` {
+		t.Errorf("object args = %q, want compact JSON", m.Detail)
+	}
+}
+
+// An event on the ticket's turn rows relays one ChangeReload, coalesced by
+// the existing throttle.
+func TestTurnRowEventRelaysReload(t *testing.T) {
+	s := New(Config{Endpoint: "http://unused/query", TicketID: "t-1"})
+	defer s.Close()
+	s.Activate()
+	var reloads int
+	unsub := s.Changes().Subscribe(func(c data.Change[inputs.ChatMessage]) {
+		if c.Kind == data.ChangeReload {
+			reloads++
+		}
+	})
+	defer unsub()
+	s.Poll() // drain the activation reloads; the throttle coalesces them
+	base := reloads
+	time.Sleep(reloadThrottle + 10*time.Millisecond)
+	s.turns.Reload()
+	s.Poll()
+	if reloads != base+1 {
+		t.Fatalf("reloads = %d after a turn row event, want %d", reloads, base+1)
+	}
+	s.turns.Reload()
+	s.Poll()
+	if reloads != base+1 {
+		t.Errorf("reloads = %d after a burst, want the throttle to coalesce", reloads)
+	}
+}
+
+// Either side table failing to load is an enhancement loss: the thread still
+// lists from the comment rows.
+func TestPageListsThreadWhenTurnsFail(t *testing.T) {
+	gql := &fakeGQL{
+		t:        t,
+		comments: `{"id":"c-1","body":"hello"}`,
+		details:  `{"commentId":"c-1","role":"assistant"}`,
+		turnsErr: true,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(gql.handler))
+	defer srv.Close()
+	s := New(Config{Endpoint: srv.URL, TicketID: "t-1"})
+	defer s.Close()
+	s.Activate()
+	p, err := page(t, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Items) != 1 || p.Items[0].ID != "c-1" || p.Items[0].Role != inputs.ChatRoleAssistant || p.Items[0].Text != "hello" {
+		t.Fatalf("items = %+v, want the thread from the comment and details rows", p.Items)
 	}
 }

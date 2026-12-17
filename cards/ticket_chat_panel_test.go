@@ -49,6 +49,8 @@ func panelGQL(t *testing.T) *httptest.Server {
 			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-1","kind":"human"}]}}`)
 		case strings.Contains(req.Query, "createTicketComments"):
 			_, _ = io.WriteString(w, `{"data":{"createTicketComments":{"id":"c-9"}}}`)
+		case strings.Contains(req.Query, "ticketCommentTurns"):
+			_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[]}}`)
 		case strings.Contains(req.Query, "commentDetails"):
 			_, _ = io.WriteString(w, `{"data":{"commentDetails":[]}}`)
 		default:
@@ -183,6 +185,8 @@ func TestTicketChatPanel_HeaderWithoutDescriptionColumn(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":{"groups":[{"id":"g-1"}]}}`)
 		case strings.Contains(req.Query, "users"):
 			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-1","kind":"human"}]}}`)
+		case strings.Contains(req.Query, "ticketCommentTurns"):
+			_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[]}}`)
 		case strings.Contains(req.Query, "commentDetails"):
 			_, _ = io.WriteString(w, `{"data":{"commentDetails":[]}}`)
 		default:
