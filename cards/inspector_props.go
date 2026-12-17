@@ -118,6 +118,8 @@ func gridValue(spec catalog.FieldSpec, sf widgetschema.Field, cur any) any {
 		return cur
 	case catalog.FieldColor:
 		return colorValueOf(cur)
+	case catalog.FieldGradient:
+		return gradientValueOf(cur)
 	case catalog.FieldDim:
 		if d, ok := cur.(theme.DimValue); ok {
 			return d
@@ -144,6 +146,21 @@ func gridValue(spec catalog.FieldSpec, sf widgetschema.Field, cur any) any {
 		return 0.0
 	}
 	return cur
+}
+
+// gradientValueOf coerces a gradient field's value (a stored GradientValue
+// string, or the typed theme.GradientValue) for a GradientEditor. A string
+// that does not parse reads as the zero gradient.
+func gradientValueOf(v any) theme.GradientValue {
+	switch t := v.(type) {
+	case theme.GradientValue:
+		return t
+	case string:
+		if g, ok := theme.ParseGradientValue(t); ok {
+			return g
+		}
+	}
+	return theme.GradientValue{}
 }
 
 // propValue maps an edit's typed value back to the prop form; false refuses
@@ -179,6 +196,15 @@ func propValue(spec catalog.FieldSpec, sf widgetschema.Field, v any) (any, bool)
 			return nil, false
 		}
 		return cv.String(), true
+	case catalog.FieldGradient:
+		g, ok := v.(theme.GradientValue)
+		if !ok {
+			return nil, false
+		}
+		if g.IsZero() {
+			return nil, false // an unset gradient removes the prop, like an unset colour
+		}
+		return g.String(), true
 	case catalog.FieldDim:
 		d, ok := v.(theme.DimValue)
 		if !ok || d.Token != "" {
