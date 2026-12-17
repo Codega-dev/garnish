@@ -208,7 +208,7 @@ func categoryOf(c string) Category {
 // epicNumbers reads the epic number of every Epic (kind epics) and epic
 // Task (kind tasks) among rows; other tickets and non-epic tasks carry none.
 // Both lookups go in one request as aliased fields. A server that rejects
-// epics (an older one) gets the tasks lookup alone.
+// epics or their epicNumber (an older one) gets the tasks lookup alone.
 func epicNumbers(ctx context.Context, exec Executor, rows []row) (map[string]int, error) {
 	var taskIDs, epicIDs []string
 	for _, r := range rows {
@@ -224,7 +224,7 @@ func epicNumbers(ctx context.Context, exec Executor, rows []row) (map[string]int
 	}
 	out := map[string]int{}
 	err := readEpicNumbers(ctx, exec, taskIDs, epicIDs, out)
-	if err != nil && len(epicIDs) > 0 && strings.Contains(err.Error(), "epics") {
+	if err != nil && len(epicIDs) > 0 && strings.Contains(strings.ToLower(err.Error()), "epics") {
 		clear(out)
 		if len(taskIDs) == 0 {
 			return out, nil
@@ -244,12 +244,12 @@ func readEpicNumbers(ctx context.Context, exec Executor, taskIDs, epicIDs []stri
 	vars := map[string]any{}
 	if len(taskIDs) > 0 {
 		params = append(params, "$taskIds: [UUID!]")
-		fields = append(fields, "tasks: tasks(filter: {id: {_in: $taskIds}}, limit: 1000) { id planNumber }")
+		fields = append(fields, "tasks: tasks(filter: {id: {_in: $taskIds}}, limit: 1000) { id number: planNumber }")
 		vars["taskIds"] = taskIDs
 	}
 	if len(epicIDs) > 0 {
 		params = append(params, "$epicIds: [UUID!]")
-		fields = append(fields, "epics: epics(filter: {id: {_in: $epicIds}}, limit: 1000) { id planNumber }")
+		fields = append(fields, "epics: epics(filter: {id: {_in: $epicIds}}, limit: 1000) { id number: epicNumber }")
 		vars["epicIds"] = epicIDs
 	}
 	raw, err := exec.Execute(ctx,
@@ -259,7 +259,7 @@ func readEpicNumbers(ctx context.Context, exec Executor, taskIDs, epicIDs []stri
 	}
 	type numbered struct {
 		ID         string `json:"id"`
-		EpicNumber *int   `json:"planNumber"`
+		EpicNumber *int   `json:"number"`
 	}
 	var resp struct {
 		Tasks []numbered `json:"tasks"`

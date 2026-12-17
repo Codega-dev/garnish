@@ -51,8 +51,8 @@ func (f *fakeExec) Execute(_ context.Context, doc string, vars map[string]any) (
 			{"id":"s-done","name":"done","category":"DONE"},
 			{"id":"s-run","name":"running","category":"IN_PROGRESS"},
 			{"id":"s-open","name":"open","category":"OPEN"}]}`
-	case strings.Contains(doc, "planNumber"):
-		body = `{"tasks":[{"id":"plan","planNumber":117},{"id":"task","planNumber":null}]}`
+	case strings.Contains(doc, "planNumber"), strings.Contains(doc, "epicNumber"):
+		body = `{"tasks":[{"id":"plan","number":117},{"id":"task","number":null}]}`
 	default:
 		body = `{}`
 	}
@@ -159,15 +159,15 @@ func (f *epicFake) Execute(_ context.Context, doc string, vars map[string]any) (
 		return json.RawMessage(`{"tickets":[]}`), nil
 	case strings.Contains(doc, "workflowStates"):
 		return json.RawMessage(`{"workflowStates":[{"id":"s","name":"open","category":"OPEN"}]}`), nil
-	case strings.Contains(doc, "planNumber"):
+	case strings.Contains(doc, "planNumber"), strings.Contains(doc, "epicNumber"):
 		f.numbered = append(f.numbered, doc)
 		hasEpics := strings.Contains(doc, "epics")
 		if hasEpics && f.rejectEpics {
-			return nil, errors.New(`Cannot query field "epics" on type "Query"`)
+			return nil, errors.New(`Cannot query field "epicNumber" on type "Epics"`)
 		}
-		body := `{"tasks":[{"id":"task","planNumber":117}]`
+		body := `{"tasks":[{"id":"task","number":117}]`
 		if hasEpics {
-			body += `,"epics":[{"id":"dp","planNumber":856}]`
+			body += `,"epics":[{"id":"dp","number":856}]`
 		}
 		return json.RawMessage(body + `}`), nil
 	}

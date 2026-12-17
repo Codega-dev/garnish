@@ -1,7 +1,6 @@
 package conformance
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,14 +121,10 @@ func TestCheckGoBuiltCells_skipsRefscreens(t *testing.T) {
 	}
 }
 
-// TestCheckGoBuiltCells_severityFollowsBacklog pins the escalation: a listed
-// file at its count stays advisory; an unlisted file, or a count risen past
-// its entry, blocks.
-func TestCheckGoBuiltCells_severityFollowsBacklog(t *testing.T) {
-	saved := goBuiltCellsBacklog
-	t.Cleanup(func() { goBuiltCellsBacklog = saved })
-	goBuiltCellsBacklog = map[string]int{"cards/p/old.go": 1, "cards/p/grew.go": 1}
-
+// TestCheckGoBuiltCells_everyFindingBlocks pins that every go-built-cells
+// finding is Blocking: cells are declared up front, and there is no backlog
+// that could demit a file to advisory.
+func TestCheckGoBuiltCells_everyFindingBlocks(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/p/p.glimmer.go": "package p\n",
 		"cards/p/old.go": "package p\n\n" +
@@ -149,57 +144,12 @@ func TestCheckGoBuiltCells_severityFollowsBacklog(t *testing.T) {
 
 	got := CheckGoBuiltCells(cfg)
 
-	old := findingsIn(got, "old.go")
-	if len(old) != 1 || old[0].Severity != Advisory {
-		t.Errorf("old.go (listed, at its count): want 1 advisory finding, got %+v", old)
+	if n := len(got); n != 4 {
+		t.Fatalf("want 4 findings, got %d: %+v", n, got)
 	}
-	nw := findingsIn(got, "new.go")
-	if len(nw) != 1 || nw[0].Severity != Blocking {
-		t.Errorf("new.go (unlisted): want 1 blocking finding, got %+v", nw)
-	}
-	grew := findingsIn(got, "grew.go")
-	if len(grew) != 2 {
-		t.Fatalf("grew.go: want 2 findings, got %+v", grew)
-	}
-	for _, f := range grew {
-		if f.Severity != Blocking || !strings.Contains(f.Message, "rose past") {
-			t.Errorf("grew.go (count rose 1 -> 2): want blocking 'rose past', got %+v", f)
-		}
-	}
-}
-
-// TestGoBuiltCellsBacklogShrinkOnly enforces the shrink-only map: the test
-// logs a file whose go-built-cell count fell (prune the entry in one pass)
-// and fails on an entry whose file is gone. A rise is already a blocking
-// finding from CheckGoBuiltCells itself, so only the stale direction is
-// checked here.
-func TestGoBuiltCellsBacklogShrinkOnly(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
-	t.Parallel()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
-	cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
-	counts := map[string]int{}
-	for _, f := range CheckGoBuiltCells(cfg) {
-		if f.Rule != ruleGoBuiltCells {
-			continue
-		}
-		rel, err := filepath.Rel(garnishRoot, f.File)
-		if err != nil {
-			t.Fatal(err)
-		}
-		counts[filepath.ToSlash(rel)]++
-	}
-	for file, want := range goBuiltCellsBacklog {
-		if _, err := os.Stat(filepath.Join(garnishRoot, filepath.FromSlash(file))); err != nil {
-			t.Errorf("%s: backlog entry names a file that is gone — remove the entry", file)
-			continue
-		}
-		if n := counts[file]; n < want {
-			t.Logf("%s: go-built cells fell %d -> %d — lower or remove the goBuiltCellsBacklog entry", file, want, n)
+	for _, f := range got {
+		if f.Severity != Blocking {
+			t.Errorf("%s:%d: severity = %v, want blocking", filepath.Base(f.File), f.Line, f.Severity)
 		}
 	}
 }

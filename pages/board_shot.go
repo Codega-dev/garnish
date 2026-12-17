@@ -294,6 +294,16 @@ func DrawBoardTicket(w core.Widget, surf canvas.Surface) {
 	t := page.ticketDialog()
 	t.ticketChat.Discussion().SetSource(inputs.NewSampleCommentSource(time.Now()))
 	page.openTicket("p445-2")
+	// Settle before the capture: the board rows carry no id, so the detail
+	// view renders the pushed row without a background fetch — but pump the
+	// view's queue and the page anyway, so no transient state is ever drawn.
+	for i := 0; i < 10; i++ {
+		if v := core.FindByID(t, "ticket-details"); v != nil {
+			v.Update()
+		}
+		page.Update()
+		time.Sleep(5 * time.Millisecond)
+	}
 	t.dlg.DrawOverlay(surf)
 	t.dlg.Close()
 }

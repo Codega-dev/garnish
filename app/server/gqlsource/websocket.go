@@ -61,19 +61,20 @@ type wsConn struct {
 
 // dialTransport opens the native transport: it builds the Authorization
 // header when the key is set, exactly as the pump sends it in
-// connection_init, and dials the raw socket.
-func dialTransport(ctx context.Context, wsURL, apiKey string) (wsTransport, error) {
+// connection_init, and dials the raw socket. The handshake must finish
+// within handshake.
+func dialTransport(ctx context.Context, wsURL, apiKey string, handshake time.Duration) (wsTransport, error) {
 	header := http.Header{}
 	if apiKey != "" {
 		header.Set("Authorization", "Bearer "+apiKey)
 	}
-	return dialWebSocket(ctx, wsURL, header)
+	return dialWebSocket(ctx, wsURL, header, handshake)
 }
 
 // dialWebSocket opens a WebSocket connection to rawURL (ws:// or wss://),
 // performing the HTTP/1.1 upgrade handshake. extra headers (e.g.
 // Authorization) are added to the upgrade request.
-func dialWebSocket(ctx context.Context, rawURL string, extra http.Header) (*wsConn, error) {
+func dialWebSocket(ctx context.Context, rawURL string, extra http.Header, handshake time.Duration) (*wsConn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, fmt.Errorf("gqlsource: bad websocket URL %q: %w", rawURL, err)
@@ -97,7 +98,7 @@ func dialWebSocket(ctx context.Context, rawURL string, extra http.Header) (*wsCo
 	if err != nil {
 		return nil, fmt.Errorf("gqlsource: dialing %s: %w", rawURL, err)
 	}
-	_ = conn.SetDeadline(time.Now().Add(wsHandshakeTimeout))
+	_ = conn.SetDeadline(time.Now().Add(handshake))
 
 	var keyBytes [16]byte
 	if _, err := rand.Read(keyBytes[:]); err != nil {

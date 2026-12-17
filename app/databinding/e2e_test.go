@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,11 +72,11 @@ func extractFilter(query, key string) string {
 
 // e2eServer answers both the tickets list query and the ticketsAggregate
 // count query from the same in-memory table, honouring the inline filter.
-func e2eServer(t *testing.T) (*httptest.Server, *int) {
+func e2eServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
-	var hits int
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
+		hits.Add(1)
 		body, _ := io.ReadAll(r.Body)
 		var req struct {
 			Query string `json:"query"`

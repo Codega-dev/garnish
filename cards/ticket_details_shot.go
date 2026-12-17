@@ -22,7 +22,7 @@ const shotDetailTitle = "Ship the ticket detail view against the live schema, ke
 // shotDetailDSL declares the kind's columns in the order the view shows
 // them, so the shot demonstrates the schema-first field order.
 const shotDetailDSL = `ticket Epics {
-  plan_number    text
+  epic_number    text
   exec_tier      text
   repo           text
   objective      text
@@ -40,12 +40,12 @@ func shotDetailRowJSON() string {
 		"id":         "d-1",
 		"kind":       "epics",
 		"title":      shotDetailTitle,
-		"planNumber": 1030,
+		"epicNumber": 1030,
 		"execTier":   "tier-1",
 		"repo":       "garnish",
 		"objective":  "The detail view is the default bottom view for every ticket kind: the anchor's people and times render at once, then the kind's own fields follow the order the schema text declares.",
 		"acceptance": "1. the diff builds\n2. the tests pass\n3. the shot is committed",
-		"description": "# Plan 1030\n\n" +
+		"description": "# Epic 1030\n\n" +
 			"The detail view reads the ticket's fields from the live schema and lays them out without a fixed column count.\n\n" +
 			"## Notes\n\n" +
 			"- short fields flow into as many columns as the width allows\n" +
@@ -65,7 +65,7 @@ func shotDetailRowJSON() string {
 // the row carries, in the server's order.
 func shotEpicsFieldsJSON() string {
 	fields := []struct{ name, typ string }{
-		{"planNumber", "Int"},
+		{"epicNumber", "Int"},
 		{"execTier", "String"},
 		{"repo", "String"},
 		{"objective", "String"},
