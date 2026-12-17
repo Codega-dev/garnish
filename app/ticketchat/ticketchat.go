@@ -1,6 +1,7 @@
 package ticketchat
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,19 +45,24 @@ type Config struct {
 // TicketChatSource is an inputs.ChatSource over one ticket's thread: the
 // ticket header (title + description) followed by its ticketComments rows,
 // filtered by ticketId and kept live by the ticketComments subscription.
-// Comment rows map through the commentDetails role (the typed side table
-// mci keeps, one row per comment) to the glimmer roles (user, assistant,
-// thinking, tool, approval, system); a comment with no details row keeps the
-// historic user rule, and an approval's verdict is the comment's resolution. The header renders as the opening assistant message
+// Comment rows map through the TicketCommentTurns role (omni core's typed
+// side table, one row per comment) and fall back to the commentDetails role
+// (the table mci keeps its pipeline facts in) to the glimmer roles (user,
+// assistant, thinking, tool, approval, system); a comment with neither row
+// keeps the historic user rule, and an approval's verdict is the comment's
+// resolution. The header renders as the opening assistant message
 // framing what the thread is about.
 //
-// The subscription is coarse (any comment event re-pages the whole thread),
-// so every Change published is ChangeReload; streaming token-level updates
-// don't apply to a comment log.
+// The subscription is coarse (any comment, details or turn event re-pages
+// the whole thread), so every Change published is ChangeReload; streaming
+// token-level updates don't apply to a comment log.
 //
 // **invariant:** Page always serves the header first (when Title or
 // Description is set) followed by the comment rows in server order, so
 // index 0 is the header whenever one exists.
+// **invariant:** a comment's role, tool and approval facts come from its
+// TicketCommentTurns row when it has one, else from its commentDetails row;
+// action, brief and filed always come from commentDetails.
 // **invariant:** every Change published is ChangeReload — the inner
 // subscription is coarse, and per-row insert/update deltas are never
 // synthesized from it.
@@ -68,9 +74,14 @@ type TicketChatSource struct {
 	// comment subscription alone would miss it.
 	details      *gqlsource.Source
 	detailsUnsub func()
-	slots        []*pageSlot     // page results in arrival order, delivered by Poll
-	delivered    map[string]bool // comment ids served since the last offset-0 page
-	changes      core.Publisher[data.Change[inputs.ChatMessage]]
+	// turns watches the TicketCommentTurns table: the live text (draftBody),
+	// the streaming flip and tool outcomes land there without touching the
+	// comment row, so the comment subscription alone would miss them.
+	turns      *gqlsource.Source
+	turnsUnsub func()
+	slots      []*pageSlot     // page results in arrival order, delivered by Poll
+	delivered  map[string]bool // comment ids served since the last offset-0 page
+	changes    core.Publisher[data.Change[inputs.ChatMessage]]
 
 	mu          sync.Mutex
 	ticketID    string
@@ -109,15 +120,27 @@ func New(cfg Config) *TicketChatSource {
 		Fields:   []gqlsource.Field{{Name: "commentId"}},
 		HTTP:     cfg.HTTP,
 	})
-	s := &TicketChatSource{inner: inner, details: details, ticketID: cfg.TicketID, title: cfg.Title, description: cfg.Description, groupID: cfg.GroupID}
+	turns := gqlsource.New(gqlsource.Config{
+		Endpoint: cfg.Endpoint,
+		APIKey:   cfg.APIKey,
+		Query:    "ticketCommentTurns",
+		Fields:   []gqlsource.Field{{Name: "commentId"}},
+		Filter:   ticketFilter(cfg.TicketID),
+		HTTP:     cfg.HTTP,
+	})
+	s := &TicketChatSource{inner: inner, details: details, turns: turns, ticketID: cfg.TicketID, title: cfg.Title, description: cfg.Description, groupID: cfg.GroupID}
 	if strings.TrimSpace(cfg.TicketID) == "" {
 		inner.SetSuspended(true)
 		details.SetSuspended(true)
+		turns.SetSuspended(true)
 	}
 	s.innerUnsub = inner.Changes().Subscribe(func(inputs.Change) {
 		s.relayReload()
 	})
 	s.detailsUnsub = details.Changes().Subscribe(func(inputs.Change) {
+		s.relayReload()
+	})
+	s.turnsUnsub = turns.Changes().Subscribe(func(inputs.Change) {
 		s.relayReload()
 	})
 	return s
@@ -164,8 +187,10 @@ func pageErrKey(err error) string {
 	return err.Error()
 }
 
-// ticketFilter returns the ticketComments filter for ticketID, or nil when
-// no ticket is selected. An empty ticketId is never a valid UUID, so it
+// ticketFilter returns the ticket-scoped filter for ticketID, or nil when
+// no ticket is selected. ticketComments and TicketCommentTurns both carry a
+// ticketId column, so the same filter scopes either. An empty ticketId is
+// never a valid UUID, so it
 // must never reach the server literal — the engine would reject it instead
 // of returning nothing. The value nests under _eq: the engine types the
 // column as UUIDFilter (an operator object), and a flat scalar fails
@@ -183,10 +208,12 @@ func ticketFilter(ticketID string) map[string]any {
 func (s *TicketChatSource) Activate() {
 	s.inner.Activate()
 	s.details.Activate()
+	s.turns.Activate()
 }
 
-// Watch keeps the ticketComments subscription open so new comments re-page
-// the bound Chat live. Run it in its own goroutine — it blocks until ctx
+// Watch keeps the thread's subscriptions (comments, details and turn rows)
+// open so new comments and live text re-page the bound Chat live. Run it in
+// its own goroutine — it blocks until ctx
 // is cancelled — and only after Activate, which unblocks the dormant gate:
 //
 //	go src.Watch(ctx)
@@ -196,6 +223,7 @@ func (s *TicketChatSource) Activate() {
 // the Chat) drops the local subscription.
 func (s *TicketChatSource) Watch(ctx context.Context) {
 	go s.details.Watch(ctx)
+	go s.turns.Watch(ctx)
 	s.inner.Watch(ctx)
 }
 
@@ -206,6 +234,7 @@ func (s *TicketChatSource) Watch(ctx context.Context) {
 func (s *TicketChatSource) SetAuthFailFn(fn func()) {
 	s.inner.SetAuthFailFn(fn)
 	s.details.SetAuthFailFn(fn)
+	s.turns.SetAuthFailFn(fn)
 }
 
 // Close detaches the inner subscription. Idempotent.
@@ -217,6 +246,10 @@ func (s *TicketChatSource) Close() {
 	if s.detailsUnsub != nil {
 		s.detailsUnsub()
 		s.detailsUnsub = nil
+	}
+	if s.turnsUnsub != nil {
+		s.turnsUnsub()
+		s.turnsUnsub = nil
 	}
 }
 
@@ -231,6 +264,7 @@ func (s *TicketChatSource) Changes() *core.Publisher[data.Change[inputs.ChatMess
 func (s *TicketChatSource) Poll() {
 	s.inner.Poll()
 	s.details.Poll()
+	s.turns.Poll()
 	for {
 		s.mu.Lock()
 		if len(s.slots) == 0 || s.slots[0].fn == nil {
@@ -332,17 +366,17 @@ func (s *TicketChatSource) Page(parent data.Key, offset, limit int, done func(da
 			id, body string
 			record   map[string]any
 		}
+		// Every comment row is collected, empty body included: a streaming
+		// turn row carries the live text for a comment whose body is still
+		// empty. The skip rule applies at delivery, once the turn rows are
+		// known (see commentText).
 		var rows []commentRow
 		ids := make([]string, 0, len(p.Items))
 		for _, row := range p.Items {
-			body := gqlsource.FormatRecordValue(row.Record, "body")
-			if strings.TrimSpace(body) == "" {
-				continue
-			}
-			rows = append(rows, commentRow{string(row.Key), body, row.Record})
+			rows = append(rows, commentRow{string(row.Key), gqlsource.FormatRecordValue(row.Record, "body"), row.Record})
 			ids = append(ids, string(row.Key))
 		}
-		finish := func(byID map[string]*commentDetails) {
+		finish := func(byID map[string]*commentDetails, byTurn map[string]*commentTurn) {
 			// The header is read at delivery, not at the Page call: the
 			// details fetch widens the window in which SetTicket lands, and a
 			// page must carry the newest header.
@@ -365,26 +399,29 @@ func (s *TicketChatSource) Page(parent data.Key, offset, limit int, done func(da
 			if offset == 0 || s.delivered == nil {
 				s.delivered = map[string]bool{}
 			}
-			var fresh []commentRow
+			var fresh []inputs.ChatMessage
 			for _, r := range rows {
 				if offset > 0 && s.delivered[r.id] {
 					continue
 				}
+				// A comment with no body and no live text is skipped; it is
+				// not marked delivered, so it shows once its turn streams.
+				if strings.TrimSpace(commentText(r.body, byTurn[r.id])) == "" {
+					continue
+				}
 				s.delivered[r.id] = true
-				fresh = append(fresh, r)
+				fresh = append(fresh, messageFromRows(r.id, r.body, r.record, byID[r.id], byTurn[r.id]))
 			}
 			s.mu.Unlock()
-			for _, r := range fresh {
-				msgs = append(msgs, messageFromRecord(r.id, r.body, r.record, byID[r.id]))
-			}
+			msgs = append(msgs, fresh...)
 			done(data.Page[inputs.ChatMessage]{Items: msgs, Total: -1}, nil)
 		}
 		slot := s.reserve()
 		if len(ids) == 0 {
-			s.fill(slot, func() { finish(nil) })
+			s.fill(slot, func() { finish(nil, nil) })
 			return
 		}
-		// One further query for the page's details rows, off the UI
+		// Further queries for the page's details and turn rows, off the UI
 		// goroutine; the joined result lands on the next Poll.
 		go func() {
 			byID, err := s.fetchDetails(context.Background(), ids)
@@ -393,7 +430,13 @@ func (s *TicketChatSource) Page(parent data.Key, offset, limit int, done func(da
 				// lists as plain rows when it cannot be read.
 				log.Printf("ticketchat: comment details for thread %s: %v", ticketID, err)
 			}
-			s.fill(slot, func() { finish(byID) })
+			byTurn, err := s.fetchTurns(context.Background(), ids)
+			if err != nil {
+				// The turns table is an enhancement too: a thread still
+				// lists from the comment and details rows alone.
+				log.Printf("ticketchat: comment turns for thread %s: %v", ticketID, err)
+			}
+			s.fill(slot, func() { finish(byID, byTurn) })
 		}()
 	})
 }
@@ -437,31 +480,115 @@ func (s *TicketChatSource) fetchDetails(ctx context.Context, ids []string) (map[
 	return out, nil
 }
 
-// messageFromRecord maps one ticketComments row to a ChatMessage: the
-// details row's role selects the glimmer role (user, assistant, thinking,
-// tool, approval, system; a comment with no details row keeps the historic
-// user rule), and tool and approval rows carry Detail and Meta from the
-// details (output, status, proposal) and the comment's resolution (the
-// approval verdict) so the widget can expand and verdict without another
-// fetch.
+// commentTurn is one TicketCommentTurns row, the columns a chat row reads.
+type commentTurn struct {
+	CommentID      string          `json:"commentId"`
+	Role           string          `json:"role"`
+	Status         string          `json:"status"`
+	DraftBody      string          `json:"draftBody"`
+	ToolName       string          `json:"toolName"`
+	ToolArgs       json.RawMessage `json:"toolArgs"`
+	ToolOutput     string          `json:"toolOutput"`
+	ToolOutcome    string          `json:"toolOutcome"`
+	ProposalID     string          `json:"proposalId"`
+	ProposalName   string          `json:"proposalName"`
+	ProposalDetail string          `json:"proposalDetail"`
+}
+
+const commentTurnsQuery = `query($ids: [UUID!]!) {
+  ticketCommentTurns(filter: {commentId: {_in: $ids}}) { commentId role status draftBody toolName toolArgs toolOutput toolOutcome proposalId proposalName proposalDetail }
+}`
+
+// fetchTurns reads the TicketCommentTurns rows for ids, keyed by comment id.
+func (s *TicketChatSource) fetchTurns(ctx context.Context, ids []string) (map[string]*commentTurn, error) {
+	raw, err := s.inner.Execute(ctx, commentTurnsQuery, map[string]any{"ids": ids})
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Turns []commentTurn `json:"ticketCommentTurns"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("decode comment turns: %w", err)
+	}
+	out := make(map[string]*commentTurn, len(resp.Turns))
+	for i := range resp.Turns {
+		out[resp.Turns[i].CommentID] = &resp.Turns[i]
+	}
+	return out, nil
+}
+
+// commentText is the text a comment row shows: its body, except a streaming
+// turn row shows its live draft while there is one. An empty result is the
+// skip rule: a comment with no body and no live text never reaches the
+// thread.
+func commentText(body string, t *commentTurn) string {
+	if t != nil && strings.EqualFold(strings.TrimSpace(t.Status), "streaming") && strings.TrimSpace(t.DraftBody) != "" {
+		return t.DraftBody
+	}
+	return body
+}
+
+// turnToolArgs renders a turn row's JSON toolArgs: a JSON string shows as the
+// string itself (the call text), anything else as compact JSON.
+func turnToolArgs(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var str string
+	if err := json.Unmarshal(raw, &str); err == nil {
+		return str
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, raw); err != nil {
+		return string(raw)
+	}
+	return buf.String()
+}
+
+// messageFromRecord maps one ticketComments row to a ChatMessage from its
+// details row alone (see messageFromRows).
 func messageFromRecord(id, body string, record map[string]any, d *commentDetails) inputs.ChatMessage {
+	return messageFromRows(id, body, record, d, nil)
+}
+
+// messageFromRows maps one ticketComments row to a ChatMessage: the role
+// selects the glimmer role (user, assistant, thinking, tool, approval,
+// system; a comment with neither side row keeps the historic user rule),
+// and tool and approval rows carry Detail and Meta from the row facts
+// (output, status, proposal) and the comment's resolution (the approval
+// verdict) so the widget can expand and verdict without another fetch.
+// Role, tool and approval facts come from the turn row when it has one,
+// else from the details row; action, brief and filed always come from the
+// details row. A streaming turn row shows its draft body as the text.
+func messageFromRows(id, body string, record map[string]any, d *commentDetails, t *commentTurn) inputs.ChatMessage {
 	if d == nil {
 		d = &commentDetails{}
 	}
-	msg := inputs.ChatMessage{ID: id, Role: roleFor(d.Role), Text: body}
+	role := d.Role
+	tool, toolArgs, toolOutput, callStatus := d.Tool, d.ToolArgs, d.ToolOutput, d.ToolStatus
+	proposalID, proposalName, proposalDetail := d.ProposalID, d.ProposalName, d.ProposalDetail
+	if t != nil {
+		if t.Role != "" {
+			role = t.Role
+		}
+		tool, toolArgs, toolOutput = t.ToolName, turnToolArgs(t.ToolArgs), t.ToolOutput
+		callStatus = t.ToolOutcome
+		proposalID, proposalName, proposalDetail = t.ProposalID, t.ProposalName, t.ProposalDetail
+	}
+	msg := inputs.ChatMessage{ID: id, Role: roleFor(role), Text: commentText(body, t)}
 	switch msg.Role {
 	case inputs.ChatRoleTool:
-		tool := d.Tool
 		if tool != "" {
 			msg.Text = tool
 		}
-		if d.ToolOutput != "" {
-			msg.Detail = d.ToolOutput
+		if toolOutput != "" {
+			msg.Detail = toolOutput
 		} else {
-			msg.Detail = d.ToolArgs
+			msg.Detail = toolArgs
 		}
 		meta := map[string]string{}
-		if status := toolStatus(d.ToolStatus); status != "" {
+		if status := toolStatus(callStatus); status != "" {
 			meta["status"] = status
 		}
 		if tool != "" {
@@ -471,16 +598,16 @@ func messageFromRecord(id, body string, record map[string]any, d *commentDetails
 			msg.Meta = meta
 		}
 	case inputs.ChatRoleApproval:
-		msg.Detail = d.ProposalDetail
+		msg.Detail = proposalDetail
 		meta := map[string]string{}
 		if decision := decisionFor(gqlsource.FormatRecordValue(record, "resolution")); decision != "" {
 			meta["decision"] = decision
 		}
-		if d.ProposalID != "" {
-			meta["proposalId"] = d.ProposalID
+		if proposalID != "" {
+			meta["proposalId"] = proposalID
 		}
-		if d.ProposalName != "" {
-			meta["proposal"] = d.ProposalName
+		if proposalName != "" {
+			meta["proposal"] = proposalName
 		}
 		if len(meta) > 0 {
 			msg.Meta = meta
@@ -510,11 +637,12 @@ func messageFromRecord(id, body string, record map[string]any, d *commentDetails
 	return msg
 }
 
-// toolStatus maps the details' tool_status enum onto the chat widget's
-// status words: running stays, ok is done, error stays.
+// toolStatus maps the details' tool_status or the turn's tool_outcome onto
+// the chat widget's status words: running stays, ok and declined are done
+// (a declined call ended, as the built-in chat loop shows it), error stays.
 func toolStatus(status string) string {
 	switch s := strings.ToLower(strings.TrimSpace(status)); s {
-	case "ok":
+	case "ok", "declined":
 		return "done"
 	default:
 		return s
@@ -595,6 +723,8 @@ func (s *TicketChatSource) SetTicket(ticketID, title, description string) {
 	s.inner.SetFilter(ticketFilter(ticketID))
 	s.inner.SetSuspended(strings.TrimSpace(ticketID) == "")
 	s.details.SetSuspended(strings.TrimSpace(ticketID) == "")
+	s.turns.SetFilter(ticketFilter(ticketID))
+	s.turns.SetSuspended(strings.TrimSpace(ticketID) == "")
 	if same {
 		s.changes.Publish(data.Change[inputs.ChatMessage]{Kind: data.ChangeReload})
 	}
