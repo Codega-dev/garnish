@@ -103,10 +103,9 @@ by design, shell-mounted bodies — each carrying
 `// hand-compose: dynamic <reason> YYYY-MM-DD` and counted in the
 shrink-only `conformance/handcompose_backlog.go` map, which must only
 fall. `data` and `conditional` markers name a fix, not an exemption, and
-fail the gate. The rule covers every consumer file (`cards/` included), and
-unmarked composition blocks in any file not in the shrink-only
-`conformance/handcompose_unconverted.go` snapshot — a new card, page or
-widget composes in its `.glimmer.go` from the start. See
+fail the gate. The rule covers every consumer file (`cards/` included),
+and every unmarked composition site blocks — a new card, page or widget
+composes in its `.glimmer.go` from the start. See
 [hand-compose](conformance/hand-compose.md).
 
 ## A retired widget shape migrates in the loader, never by keeping the old field

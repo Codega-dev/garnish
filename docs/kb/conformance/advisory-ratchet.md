@@ -20,19 +20,17 @@ and growth in either place fails a test:
 - **`conformance/ceilings_test.go`** — `TestShrinkOnlyListsDoNotGrow`
   pins the shrink-only lists: per-rule entry counts for every
   `defaultExemptions()` rule, `len(customSpacingBacklog())`,
-  `len(handComposeBacklog)` and its sum of counts,
-  `len(handComposeUnconverted)` and its sum of counts. A list larger than
+  `len(handComposeBacklog)` and its sum of counts. A list larger than
   its ceiling fails; a smaller one logs. Growth now needs two edits in two
   files, one of them an explicit number in a test named for the rule.
 
 ## Which findings the baseline counts
 
 Every Advisory finding **except** the rules that carry their own ceiling:
-`hand-compose` (counts against `handComposeUnconverted`),
 `hand-wiring` (against `handWiringBacklog`), `raw-type` (against
-`rawTypeBacklog`), `go-built-cells` (against its own backlog) and
-`wire-config` (against `wireConfigBacklog`). Those rules re-stamp their
-own findings per file already; the baseline would double-count them.
+`rawTypeBacklog`) and `wire-config` (against `wireConfigBacklog`). Those
+rules re-stamp their own findings per file already; the baseline would
+double-count them.
 
 Keys are the finding's file relative to the directory that holds both
 repos (slash form, e.g. `garnish/pages/designs.go`,
