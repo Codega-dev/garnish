@@ -60,7 +60,7 @@ func (ticketDetails *TicketDetails) Build() {
 	ticketDetails.AddChild(td_fields)
 	td_long := inputs.NewContainer("td-long")
 	catalog.ApplyVariant(td_long, "Container", "Plain")
-	td_long.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	td_long.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	ticketDetails.AddChild(td_long)
 	td_description_heading := inputs.NewLabel("td-description-heading", "Description")
 	td_description_heading.SetVisible(false)
