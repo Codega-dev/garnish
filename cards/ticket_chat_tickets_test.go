@@ -67,7 +67,7 @@ func (f *stripExec) Execute(_ context.Context, doc string, vars map[string]any) 
 		return json.RawMessage(`{"workflowStates":[
 			{"id":"s-run","name":"running","category":"IN_PROGRESS"},
 			{"id":"s-done","name":"done","category":"DONE"}]}`), nil
-	case strings.Contains(doc, "planNumber"):
+	case strings.Contains(doc, "planNumber"), strings.Contains(doc, "epicNumber"):
 		return json.RawMessage(`{"tasks":[]}`), nil
 	}
 	return json.RawMessage(`{}`), nil

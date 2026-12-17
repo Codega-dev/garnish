@@ -131,8 +131,11 @@ first, then its compiled view, then the `"*"` fallback — so a kind's view
 file always overrides its compiled view. The fallback is the default view,
 `cards.TicketDetails`: it renders the pushed queue row at once (title, then
 the anchor people, parent and times), fetches the kind's full row in the
-background, and lays the kind's fields out schema-first, in declaration
-order, humanized. The field rules: anchor columns, JSON payloads, list,
+background, and lays the kind's fields out schema-first, in the order the
+kind's `ticket` block declares them in the schema text (snake_case columns
+mapped to the GraphQL camelCase names), humanized. When the schema text
+cannot be read or parsed, the server's order is kept and no error is shown.
+The field rules: anchor columns, JSON payloads, list,
 relation and argument-taking fields, and audit bookkeeping never show as
 field rows; a foreign key shows its relation's label, or stays hidden when
 the related type exposes none; long text (multi-line, or over 80
@@ -144,6 +147,11 @@ also show their template's name beside the title, and their `data` keys
 follow the template's field definitions (named and ordered by the
 template first, remaining keys after). Everything in the default view is
 read-only — the grid rows and the description accept no edits.
+
+While the kind's full row loads, a loading indicator shows; if any step of
+the fetch fails, the title and anchor data from the pushed queue row stay and
+one error line appears ("The rest of the ticket could not be loaded:
+<reason>") with a Retry button that runs the fetch again.
 
 A view file may place that same default view inside its own layout with
 `NewTicketDetails("details")` at the spot it wants it: the part mounts
@@ -157,10 +165,13 @@ Text, not a control: nothing in it is clickable and the State dropdown is
 unchanged. `TransitionOptions.Waiting(stateID)` returns the state's name and
 description and the transitions out of it that no human may drive (a `roles`
 list of only `kind:plugin`), each with the messages of its v2 guard's
-leaves. The line reads "Waiting for the plugin to Claim it (→ Processing)"
-with a "when …" line per guard condition. A state with only human-admitting
-moves shows no waiting line. A guard that does not decode loses its
-conditions, never the move.
+leaves. When no move is available to a person from the state, the line reads
+"Nothing for you to do: this moves on by itself." When exactly one automatic
+move exists and it has conditions, a second line follows: "Waits until: "
+plus those conditions joined with "; ". A state a person can move shows no
+waiting line. The state line above the view reads "State: <display name> ·
+<the state's description>". A transition's verb never appears in the waiting
+line.
 
 ### Runs
 
@@ -183,7 +194,8 @@ from omni Files (`omnifs.NewFilesFS(...).ReadFile`) into a read-only plain-text
 editor in a dialog — plain text because a transcript is not authored markdown
 and must not be linted; a read failure shows its error in the dialog.
 
-Shots: `garnish-tickets-detail` and `garnish-ticket-runs-panel`
+Shots: `garnish-tickets-detail`, `garnish-board-ticket`,
+`garnish-ticket-details` and `garnish-ticket-runs-panel`
 (`go run -tags shots ./cmd/widget-shots -filter garnish-ticket`).
 
 ## Designs: the page design view

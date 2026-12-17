@@ -43,6 +43,20 @@ var (
 	wsHandshakeTimeout = 10 * time.Second
 )
 
+// subTiming is one connection's copy of the waits above.
+//
+// **invariant:** a running connection reads only its copy. The vars are
+// rewritten by tests while a connection of an earlier test may still be
+// winding down, and goroutines reading them directly raced with that.
+type subTiming struct {
+	reconnect, reconnectMax, ping, pong, handshake time.Duration
+}
+
+func currentTiming() subTiming {
+	return subTiming{reconnect: subReconnectDelay, reconnectMax: subReconnectMax,
+		ping: wsPingInterval, pong: wsPongWait, handshake: wsHandshakeTimeout}
+}
+
 // subscriptionID is the graphql-transport-ws operation id; the source
 // runs exactly one subscription per connection.
 const subscriptionID = "1"
@@ -217,12 +231,17 @@ type subscriptionRunner struct {
 	// onDrop fires once after each subscribed connection ends; nil allowed.
 	// Set by WatchPayload, never by watchSubscription.
 	onDrop func()
+	// timing is fixed when the runner is built; run fills in a zero one.
+	timing subTiming
 }
 
 // newSubscriptionRunner builds the runner with production values.
 func newSubscriptionRunner() subscriptionRunner {
+	timing := currentTiming()
 	return subscriptionRunner{
-		dial: dialTransport,
+		dial: func(ctx context.Context, wsURL, apiKey string) (wsTransport, error) {
+			return dialTransport(ctx, wsURL, apiKey, timing.handshake)
+		},
 		wait: func(ctx context.Context, d time.Duration) bool {
 			t := time.NewTimer(d)
 			defer t.Stop()
@@ -233,7 +252,8 @@ func newSubscriptionRunner() subscriptionRunner {
 				return true
 			}
 		},
-		logf: log.Printf,
+		logf:   log.Printf,
+		timing: timing,
 	}
 }
 
@@ -248,13 +268,16 @@ func newSubscriptionRunner() subscriptionRunner {
 // healthy attempt (subscribed, not refused) resets the streak and waits
 // subReconnectDelay. Ending because ctx was cancelled is never logged.
 func (r subscriptionRunner) run(ctx context.Context, wsURL, apiKey, subQuery string, onNext func(json.RawMessage), onSubscribed func()) {
+	if r.timing == (subTiming{}) {
+		r.timing = currentTiming()
+	}
 	failures := 0
 	for ctx.Err() == nil {
 		t, err := r.dial(ctx, wsURL, apiKey)
 		var pumpErr error
 		subscribed := false
 		if err == nil {
-			pumpErr = pumpConn(ctx, t, apiKey, subQuery, onNext, func() {
+			pumpErr = pumpTimed(ctx, t, r.timing, apiKey, subQuery, onNext, func() {
 				subscribed = true
 				if onSubscribed != nil {
 					onSubscribed()
@@ -274,17 +297,17 @@ func (r subscriptionRunner) run(ctx context.Context, wsURL, apiKey, subQuery str
 		healthy := subscribed && !isRefused
 		if healthy {
 			failures = 0
-			if !r.wait(ctx, subReconnectDelay) {
+			if !r.wait(ctx, r.timing.reconnect) {
 				return
 			}
 			continue
 		}
 		if failures == 0 {
-			r.logf("gqlsource: live updates from %s unavailable: %v; retrying with backoff up to %s", wsURL, pumpErr, subReconnectMax)
+			r.logf("gqlsource: live updates from %s unavailable: %v; retrying with backoff up to %s", wsURL, pumpErr, r.timing.reconnectMax)
 		}
-		d := subReconnectDelay << failures
-		if d <= 0 || d > subReconnectMax {
-			d = subReconnectMax
+		d := r.timing.reconnect << failures
+		if d <= 0 || d > r.timing.reconnectMax {
+			d = r.timing.reconnectMax
 		}
 		failures++
 		if !r.wait(ctx, d) {
@@ -305,6 +328,11 @@ func (r subscriptionRunner) run(ctx context.Context, wsURL, apiKey, subQuery str
 // back within wsPongWait keeps the link alive. omni answers them
 // (internal/engine/websocket.go, the msgPing case of serve).
 func pumpConn(ctx context.Context, t wsTransport, apiKey, subQuery string, onNext func(json.RawMessage), onSubscribed func()) error {
+	return pumpTimed(ctx, t, currentTiming(), apiKey, subQuery, onNext, onSubscribed)
+}
+
+// pumpTimed is pumpConn with the waits given.
+func pumpTimed(ctx context.Context, t wsTransport, timing subTiming, apiKey, subQuery string, onNext func(json.RawMessage), onSubscribed func()) error {
 	// Closing the transport unblocks the read loop when ctx is cancelled.
 	stop := make(chan struct{})
 	defer close(stop)
@@ -345,7 +373,7 @@ func pumpConn(ctx context.Context, t wsTransport, apiKey, subQuery string, onNex
 		return fmt.Errorf("gqlsource: no message within %s", time.Duration(lastWait.Load()))
 	}
 
-	arm(wsHandshakeTimeout)
+	arm(timing.handshake)
 	// Ensure the transport closes on return so a drop does not leak it.
 	defer t.close()
 
@@ -388,11 +416,11 @@ func pumpConn(ctx context.Context, t wsTransport, apiKey, subQuery string, onNex
 		onSubscribed()
 	}
 
-	arm(wsPongWait)
+	arm(timing.pong)
 	// Protocol keepalive: pings out, any message back keeps the link alive.
 	// A failed write closes the transport, which ends the read loop.
 	go func() {
-		tick := time.NewTicker(wsPingInterval)
+		tick := time.NewTicker(timing.ping)
 		defer tick.Stop()
 		for {
 			select {
@@ -414,7 +442,7 @@ func pumpConn(ctx context.Context, t wsTransport, apiKey, subQuery string, onNex
 			}
 			return err
 		}
-		arm(wsPongWait)
+		arm(timing.pong)
 		switch msg.Type {
 		case "next":
 			if onNext != nil {

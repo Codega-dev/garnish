@@ -137,14 +137,54 @@ func TestTicketsDetail_OpenTaskShowsStateAndWhatItWaitsFor(t *testing.T) {
 	if !strings.HasPrefix(state, "State: Open") || !strings.Contains(state, "Waiting to be claimed") {
 		t.Errorf("state line = %q, want \"State: Open · Waiting to be claimed\"", state)
 	}
-	if !strings.Contains(waiting, "Claim") || !strings.Contains(waiting, "plugin") {
-		t.Errorf("waiting line = %q, want it to name the plugin's Claim", waiting)
+	if !strings.Contains(waiting, "Nothing for you to do: this moves on by itself.") {
+		t.Errorf("waiting line = %q, want the no-person-move line", waiting)
 	}
-	if !strings.Contains(waiting, "when no unfinished ticket blocks it") {
-		t.Errorf("waiting line = %q, want the guard's condition under it", waiting)
+	if !strings.Contains(waiting, "Waits until: no unfinished ticket blocks it") {
+		t.Errorf("waiting line = %q, want the guard's condition as the second line", waiting)
+	}
+	if strings.Contains(waiting, "Claim") || strings.Contains(waiting, "plugin") {
+		t.Errorf("waiting line = %q, must not print the transition's verb or actor", waiting)
 	}
 	if _, vis := detailLabel(t, page, "ticket-detail-waiting"); !vis {
 		t.Error("waiting line is hidden although the state has a non-human move")
+	}
+}
+
+// TestWaitingText covers the waiting line's three shapes: a state a person
+// can move gives no line; a state no person can move says the ticket moves
+// on by itself, with a "Waits until: " line when exactly one automatic move
+// has conditions. No shape prints a transition's verb.
+func TestWaitingText(t *testing.T) {
+	const byItself = "Nothing for you to do: this moves on by itself."
+	guarded := gqlsource.WaitingMove{
+		Verb: "Claim", Actor: "plugin",
+		Conditions: []string{"no unfinished ticket blocks it", "the queue is clear"},
+	}
+
+	if got := waitingText(1, nil); got != "" {
+		t.Errorf("person-drivable state = %q, want no waiting line", got)
+	}
+	if got := waitingText(1, []gqlsource.WaitingMove{guarded}); got != "" {
+		t.Errorf("person-drivable state with an automatic move = %q, want no waiting line", got)
+	}
+	if got := waitingText(0, nil); got != byItself {
+		t.Errorf("no person move, no automatic move = %q, want %q", got, byItself)
+	}
+	if got := waitingText(0, []gqlsource.WaitingMove{{Verb: "Claim", Actor: "plugin"}}); got != byItself {
+		t.Errorf("automatic move without conditions = %q, want %q", got, byItself)
+	}
+	if got := waitingText(0, []gqlsource.WaitingMove{guarded, guarded}); got != byItself {
+		t.Errorf("two automatic moves = %q, want only the first line", got)
+	}
+	want := byItself + "\nWaits until: no unfinished ticket blocks it; the queue is clear"
+	if got := waitingText(0, []gqlsource.WaitingMove{guarded}); got != want {
+		t.Errorf("guarded automatic move = %q, want %q", got, want)
+	}
+	for _, moves := range [][]gqlsource.WaitingMove{nil, {guarded}, {guarded, guarded}} {
+		if got := waitingText(0, moves); strings.Contains(got, "Claim") {
+			t.Errorf("waiting line = %q, must not print the transition's verb", got)
+		}
 	}
 }
 

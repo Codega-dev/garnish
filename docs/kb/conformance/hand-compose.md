@@ -7,7 +7,7 @@ A genuinely dynamic add carries
 `// hand-compose: dynamic <reason> YYYY-MM-DD` on its own line or the line
 above; a marker without a date does not silence the rule.
 
-## Current gate (2026-11-14) — supersedes the scope and severity below
+## Gate: every unmarked site blocks
 
 - **Scope: every consumer file** — `cards/` as much as `pages/` and
   `widgets/`. Until 2026-11-14 the rule only scanned paths containing
@@ -16,29 +16,34 @@ above; a marker without a date does not silence the rule.
   (`PrintSection`, `WikiDialogRoot`, `ConditionNameCell`, …) is therefore
   no longer compliant: "declared once as a card" means a card with its own
   `.glimmer.go` `Build()`, not a Go function that calls `AddChild`.
-- **Unmarked composition blocks** in any file absent from
-  `conformance/handcompose_unconverted.go` (the shrink-only `file → count`
-  snapshot of pre-existing unmarked sites, 88 files), and in a listed file
-  whose count rose past its entry. At or under its entry it is advisory —
-  that is debt being converted. New code composes in a `.glimmer.go` from
+- **Every unmarked composition site blocks** — in every consumer file, at
+  every count. There is no advisory branch and no shrink-only map of
+  pre-existing unconverted files: new code composes in a `.glimmer.go` from
   the start; there is no entry to add.
-- A listed file whose count fell is logged by
-  `TestHandComposeUnconvertedShrinkOnly`, not failed, so conversions running
-  in parallel need not all edit the shared map; fallen entries are pruned in
-  one pass.
-- The `dynamic` marker backlog below is unchanged: `handcompose_backlog.go`
-  still never takes a new file.
+- The rule allows only document-driven composition (section
+  **Document-driven composition** below), the runtime swap
+  `Container.SetContent` / `Card.SetContent` (section **Content chosen at
+  runtime** below), composition inside `Build()` and the generated
+  `bindData` of a `.glimmer.go`, and genuinely dynamic adds carrying the
+  dated `// hand-compose: dynamic <reason> YYYY-MM-DD` marker. Those
+  markers are counted in the shrink-only `conformance/handcompose_backlog.go`
+  map (`TestHandComposeBacklogShrinkOnly` fails if a file's count rises or
+  a file appears that is not listed); the backlog may only shrink and never
+  takes a new file. `data` and `conditional` markers name a fix, not an
+  exemption, and block.
 - **Receivers are type-checked** (2026-12-05): only a call on a value that
   implements glimmer's `core.Widget` is composition; `models.Document.AddChild`
   (a model edit) is not reported. A receiver whose type cannot be resolved is
-  still reported. The type check is compiled out of the browser build: the js
-  build stubs it (`conformance/handcompose_types_js.go`), so every call stays
-  flagged there.
+  still reported. Only directories with in-scope files (not `.glimmer.go`,
+  `*_shot.go` or `widgets/canvas.go`) are loaded for the type check. The type
+  check is compiled out of the browser build: the js build stubs it
+  (`conformance/handcompose_types_js.go`), so every call stays flagged there.
+- **Inside a `.glimmer.go` only `Build()` and the generated `bindData` compose** (2026-12-05). A template or helper function in the `.glimmer.go` that calls `AddChild` is flagged like one in a plain `.go`: the designer reads `Build()` only.
 
 The "Blocking is precise, not blanket" deviation recorded below is
 superseded by this section.
 
-## Converting a file off handComposeUnconverted
+## Converting a file off hand-built composition
 
 Done when the file has **zero** unmarked composition sites: its tree is
 declared in a `.glimmer.go` `Build()` and the plain `.go` keeps only
@@ -50,10 +55,10 @@ conversion site: it swaps through `Container.SetContent` — see
    `.glimmer.go` form: Build + Wires + Data, and the `SetSource` seam for
    data-driven containers), `docs/kb/widget-grammar.md` (paint vs compose),
    `docs/kb/core-widget-model.md` (containers that keep children in fields);
-   garnish `docs/kb/conventions.md`. Worked example of every case below:
-   `cards/workflow_state_panel.go` + `cards/workflow_state_panel.glimmer.go`
-   (skeleton declared in Build, guard and route rows stamped through
-   `Container.SetSource` over slice sources).
+   garnish    `docs/kb/conventions.md`. Worked example of the declared-template form: a
+   container whose first child in `Build()` is the row prototype, fed by a
+   `Data` dataset with `SourceFunc` plus `ItemBindings` / `ItemWires` — see
+   `cards/column_schema_form.go` + `cards/column_schema_form.glimmer.go`.
 2. **Inventory the sites.** `go test ./conformance -run 'TestConformance$' -v
    2>&1 | grep hand-compose | grep <file>` lists each `AddChild` /
    `InsertChild` / `RemoveChild`. Classify each one:
@@ -62,8 +67,11 @@ conversion site: it swaps through `Container.SetContent` — see
      toggle with `SetVisible` from the wiring;
    - *data rows* (one child per item, rebuilt when data changes, including the
      clear-then-re-add loop) → a `Container` fed through `SetSource` with a
-     slice source; the row template is declared once, in the `.glimmer.go` or
-     as its own card **with its own `.glimmer.go`**;
+     slice source; the row template is declared in `Build()` as the
+     container's first child and stamped through a function-source dataset's
+     `ItemBindings` / `ItemWires`, or is its own card **with its own
+     `.glimmer.go`** whose list is fed the same way; never a template
+     function in the `.glimmer.go`;
    - *a single child swapped at runtime* (a host showing one of several
      views) → declare every alternative in `Build()` and toggle visibility,
      or stamp it through `SetSource`.
@@ -82,16 +90,16 @@ conversion site: it swaps through `Container.SetContent` — see
    (for stamped rows: several rows, then fewer, then none) and asserts the
    child ids it shows.
 7. **Gate:** `go build ./... && go vet ./... && go test -short ./...`, then
-   `go test ./conformance -run 'HandCompose|TestConformance$' -v`: no blocking
-   finding, and `TestHandComposeUnconvertedShrinkOnly` logs `fell N -> 0` for
-   each converted file.
+   `go test ./conformance -run 'HandCompose|TestConformance$' -v`: no
+   hand-compose finding.
 
 Never, in a conversion:
-- edit anything under `conformance/` (the snapshot, backlogs and exemptions
-  are pruned in a separate pass);
+- edit anything under `conformance/` (the dynamic-marker backlog and the
+  exemptions are pruned in a separate pass);
 - add a `// hand-compose:` marker of any kind;
 - move the composition into another plain-`.go` helper, in any directory:
   the rule follows it there;
+- move the composition into a non-`Build` function of a `.glimmer.go`.
 - change an exported constructor or method signature used outside the
   plan's surface.
 
@@ -362,8 +370,9 @@ violations (`data`/`conditional` markers, backlog growth);
 
 ## Content chosen at runtime
 
-Owner rule (2026-12-07): content is chosen at runtime. There is no Slot
-widget, ever. Five rules:
+Owner rule (2026-12-07): content is chosen at runtime. There is no
+widget dedicated to it: runtime-chosen content swaps through
+`Container.SetContent` on a Container declared in `Build()`. Five rules:
 
 1. **Known alternatives** (kind views, steps, tabs, a note against content):
    declare each real alternative in `Build()`, the default visible, the rest

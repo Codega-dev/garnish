@@ -34,30 +34,18 @@ func (page *ticketDetail) wireDetail() {
 	})
 }
 
-// actorWords names who performs a move that is not a person's.
-var actorWords = map[string]string{"plugin": "plugin", "computer": "system", "ai": "AI"}
-
-func actorWord(kind string) string {
-	if w, ok := actorWords[strings.ToLower(kind)]; ok {
-		return w
+// waitingText says what a ticket waits for: when a person can make no move
+// from the state, the ticket moves on by itself; when exactly one automatic
+// move holds it back with conditions, a second line says what must hold
+// first. A state a person can move has no waiting line. Text only; a
+// transition's verb never appears here.
+func waitingText(humanMoves int, moves []gqlsource.WaitingMove) string {
+	if humanMoves > 0 {
+		return ""
 	}
-	return kind
-}
-
-// waitingText says what a ticket waits for: one line per move a person does
-// not drive, each followed by the guard conditions holding it back. Text
-// only; the State dropdown stays the one control.
-func waitingText(moves []gqlsource.WaitingMove) string {
-	var lines []string
-	for _, m := range moves {
-		line := "Waiting for the " + actorWord(m.Actor) + " to " + m.Verb + " it"
-		if m.ToState != "" {
-			line += " (→ " + m.ToState + ")"
-		}
-		lines = append(lines, line)
-		for _, c := range m.Conditions {
-			lines = append(lines, "when "+c)
-		}
+	lines := []string{"Nothing for you to do: this moves on by itself."}
+	if len(moves) == 1 && len(moves[0].Conditions) > 0 {
+		lines = append(lines, "Waits until: "+strings.Join(moves[0].Conditions, "; "))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -80,9 +68,11 @@ func (page *ticketDetail) refreshDetailHeader() {
 	stateID := gqlsource.FormatRecordValue(row, "stateId")
 	text := "State: " + gqlsource.StateLabel(gqlsource.FormatRecordValue(row, "state.name"))
 	var moves []gqlsource.WaitingMove
+	humanMoves, loaded := 0, false
 	if page.ticketTransitions != nil {
-		info, mv, _ := page.ticketTransitions.Waiting(stateID)
-		moves = mv
+		info, mv, ok := page.ticketTransitions.Waiting(stateID)
+		moves, loaded = mv, ok
+		humanMoves = len(page.ticketTransitions.For(stateID))
 		if info.Description != "" {
 			text += " · " + info.Description
 		}
@@ -91,7 +81,10 @@ func (page *ticketDetail) refreshDetailHeader() {
 	if page.runs != nil && page.stateIDs != nil {
 		page.runs.SetTicketInFlight(slices.Contains(page.stateIDs.Matching("category", "in_progress"), stateID))
 	}
-	wt := waitingText(moves)
+	wt := ""
+	if loaded {
+		wt = waitingText(humanMoves, moves)
+	}
 	waiting.SetText(wt)
 	waiting.SetVisible(wt != "")
 }

@@ -20,19 +20,17 @@ and growth in either place fails a test:
 - **`conformance/ceilings_test.go`** — `TestShrinkOnlyListsDoNotGrow`
   pins the shrink-only lists: per-rule entry counts for every
   `defaultExemptions()` rule, `len(customSpacingBacklog())`,
-  `len(handComposeBacklog)` and its sum of counts,
-  `len(handComposeUnconverted)` and its sum of counts. A list larger than
+  `len(handComposeBacklog)` and its sum of counts. A list larger than
   its ceiling fails; a smaller one logs. Growth now needs two edits in two
   files, one of them an explicit number in a test named for the rule.
 
 ## Which findings the baseline counts
 
 Every Advisory finding **except** the rules that carry their own ceiling:
-`hand-compose` (counts against `handComposeUnconverted`),
 `hand-wiring` (against `handWiringBacklog`), `raw-type` (against
-`rawTypeBacklog`), `go-built-cells` (against its own backlog) and
-`wire-config` (against `wireConfigBacklog`). Those rules re-stamp their
-own findings per file already; the baseline would double-count them.
+`rawTypeBacklog`) and `wire-config` (against `wireConfigBacklog`). Those
+rules re-stamp their own findings per file already; the baseline would
+double-count them.
 
 Keys are the finding's file relative to the directory that holds both
 repos (slash form, e.g. `garnish/pages/designs.go`,
@@ -66,6 +64,8 @@ exactly what the old comment-only discipline could not guarantee.
 map (collector, comparison and the external test's entry point
 `CheckAdvisoryBaseline` live with it); `conformance/ceilings_test.go`
 holds the ceilings and their comparison. `TestConformance` is unchanged:
-it still reports the full stream, and the ratchet test repeats its
-collection (about its cost again) because the shared result would live in
-a file this plan may not touch.
+it still reports the full stream. The ratchet test shares TestConformance's
+collection through the sync.Once-guarded `realTreeCollection` helper in
+`conformance_ci_test.go`: the collection runs once per process and both
+tests read the same read-only findings slice, so the ratchet no longer
+repeats it.

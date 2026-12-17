@@ -1,8 +1,6 @@
 package conformance_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"example.com/garnish/conformance"
@@ -13,15 +11,16 @@ import (
 // It runs the same collection as TestConformance and fails for every
 // advisory (rule, file) group whose count exceeds its
 // advisoryBaseline entry (a missing entry counts as zero), except the
-// rules that carry their own ceiling (advisoryOwnCeiling: hand-compose,
-// hand-wiring, raw-type, go-built-cells, wire-config). A group counted
+// rules that carry their own ceiling (advisoryOwnCeiling: hand-wiring,
+// raw-type, wire-config, named-spacing). A group counted
 // below its entry is logged so the entry gets lowered; a baseline entry
 // naming a rule that does not exist, or a file that is gone, fails.
 //
-// It repeats TestConformance's collection work rather than sharing it: the
-// shared result would live in conformance_ci_test.go, which this plan may
-// not modify, so the extra run (about TestConformance's cost again) is
-// accepted. Like TestConformance it skips nothing under -short.
+// It shares TestConformance's collection through the sync.Once-guarded
+// realTreeCollection helper in conformance_ci_test.go: the collection runs
+// once per process and both tests read the same findings slice, so the
+// ratchet no longer repeats TestConformance's work. Like TestConformance
+// it skips nothing under -short.
 //
 // Determinism: the comparison is order-independent (groups are counted,
 // output is sorted), but confirm with -count=3 in an environment with the
@@ -31,18 +30,7 @@ import (
 func TestAdvisoryFindingsNeverRise(t *testing.T) {
 	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
-	glimmerSrc := os.Getenv("GLIMMER_SRC")
-	if glimmerSrc == "" {
-		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
-	}
-
-	cfg := conformance.DefaultConfig(glimmerSrc, garnishRoot)
-	findings := runAllConcurrently(cfg)
+	garnishRoot, findings := realTreeCollection(t)
 
 	problems, notes := conformance.CheckAdvisoryBaseline(findings, garnishRoot)
 	for _, n := range notes {

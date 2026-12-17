@@ -25,18 +25,7 @@ import (
 func TestConformance(t *testing.T) {
 	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
-	glimmerSrc := os.Getenv("GLIMMER_SRC")
-	if glimmerSrc == "" {
-		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
-	}
-
-	cfg := conformance.DefaultConfig(glimmerSrc, garnishRoot)
-	findings := runAllConcurrently(cfg)
+	garnishRoot, findings := realTreeCollection(t)
 
 	byRule := map[string][2]int{} // rule -> [blocking, advisory]
 	for _, f := range findings {
@@ -77,6 +66,54 @@ func TestConformance(t *testing.T) {
 	if b := conformance.BlockingFindings(findings); len(b) > 0 {
 		fmt.Printf("%d blocking conformance findings (%d advisory total)\n", len(b), len(findings)-len(b))
 		t.Error("blocking conformance findings: see the [blocking] lines above")
+	}
+}
+
+// realTree holds the shared real-tree collection: the garnish root and the
+// findings of one collection run, shared by every test that needs them so
+// the suite pays for the collection once per process, not once per test.
+var realTree struct {
+	once        sync.Once
+	garnishRoot string
+	findings    []conformance.Finding
+	runs        int // how many times the collection actually ran
+}
+
+// realTreeCollection resolves garnishRoot and glimmerSrc exactly as
+// TestConformance does — the parent of the cwd, GLIMMER_SRC defaulting to
+// the sibling ../glimmer — then runs runAllConcurrently(conformance.
+// DefaultConfig(glimmerSrc, garnishRoot)) at most once per process
+// (sync.Once). Every call returns the garnish root and that same findings
+// slice; callers treat the slice as read-only. t.Fatal is raised on the
+// first call only, if the cwd cannot be read.
+func realTreeCollection(t *testing.T) (garnishRoot string, findings []conformance.Finding) {
+	realTree.once.Do(func() {
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		realTree.garnishRoot = filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+		glimmerSrc := os.Getenv("GLIMMER_SRC")
+		if glimmerSrc == "" {
+			glimmerSrc = filepath.Join(realTree.garnishRoot, "..", "glimmer")
+		}
+		realTree.findings = runAllConcurrently(conformance.DefaultConfig(glimmerSrc, realTree.garnishRoot))
+		realTree.runs++
+	})
+	return realTree.garnishRoot, realTree.findings
+}
+
+// TestRealTreeCollectionRunsOnce pins the sharing: however many tests ask
+// for the real-tree collection, it runs at most once per process, and
+// every caller gets the same findings slice.
+func TestRealTreeCollectionRunsOnce(t *testing.T) {
+	_, findings1 := realTreeCollection(t)
+	_, findings2 := realTreeCollection(t)
+	if realTree.runs != 1 {
+		t.Errorf("collection ran %d times, want 1", realTree.runs)
+	}
+	if len(findings1) != len(findings2) {
+		t.Errorf("collection returned slices of different lengths: %d and %d", len(findings1), len(findings2))
 	}
 }
 

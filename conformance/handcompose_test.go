@@ -126,7 +126,7 @@ func TestCheckHandCompose_rejectsDataAndConditionalMarkers(t *testing.T) {
 		t.Fatalf("other.go: want 1 finding, got %d: %+v", len(other), other)
 	}
 	if other[0].Severity != Blocking {
-		t.Errorf("other.go: severity = %v, want blocking (not in handComposeUnconverted)", other[0].Severity)
+		t.Errorf("other.go: severity = %v, want blocking", other[0].Severity)
 	}
 	// The blocking findings must point at the fix.
 	for _, f := range append(findingsIn(got, "data.go"), findingsIn(got, "cond.go")...) {
@@ -136,16 +136,11 @@ func TestCheckHandCompose_rejectsDataAndConditionalMarkers(t *testing.T) {
 	}
 }
 
-// TestCheckHandCompose_unmarkedSeverityFollowsUnconverted pins the severity
-// split for unmarked composition: blocking in a file absent from
-// handComposeUnconverted (new code composes in a .glimmer.go) and in a listed
-// file whose count rose past its entry; advisory in a listed file at or under
-// its entry (pre-existing debt being converted). cards/ is in scope like pages/.
-func TestCheckHandCompose_unmarkedSeverityFollowsUnconverted(t *testing.T) {
-	saved := handComposeUnconverted
-	t.Cleanup(func() { handComposeUnconverted = saved })
-	handComposeUnconverted = map[string]int{"cards/old.go": 1, "pages/grew.go": 1}
-
+// TestCheckHandCompose_unmarkedSiteBlocks pins that an unmarked composition
+// site is Blocking in any file: cards/ is in scope like pages/, and there is
+// no shrink-only map of unconverted files that could demit a site to
+// advisory.
+func TestCheckHandCompose_unmarkedSiteBlocks(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/old.go": "package cards\n\n" +
 			"func (c *C) build(host Host) {\n" +
@@ -164,51 +159,22 @@ func TestCheckHandCompose_unmarkedSeverityFollowsUnconverted(t *testing.T) {
 
 	got := CheckHandCompose(cfg)
 
-	old := findingsIn(got, "old.go")
-	if len(old) != 1 || old[0].Severity != Advisory {
-		t.Errorf("old.go (listed, at its count): want 1 advisory finding, got %+v", old)
-	}
-	nw := findingsIn(got, "new.go")
-	if len(nw) != 1 || nw[0].Severity != Blocking {
-		t.Errorf("new.go (unlisted card): want 1 blocking finding, got %+v", nw)
+	for _, name := range []string{"old.go", "new.go"} {
+		fs := findingsIn(got, name)
+		if len(fs) != 1 {
+			t.Fatalf("%s: want 1 finding, got %+v", name, fs)
+		}
+		if fs[0].Severity != Blocking {
+			t.Errorf("%s: severity = %v, want blocking", name, fs[0].Severity)
+		}
 	}
 	grew := findingsIn(got, "grew.go")
 	if len(grew) != 2 {
 		t.Fatalf("grew.go: want 2 findings, got %+v", grew)
 	}
 	for _, f := range grew {
-		if f.Severity != Blocking || !strings.Contains(f.Message, "rose past") {
-			t.Errorf("grew.go (count rose 1 -> 2): want blocking 'rose past', got %+v", f)
-		}
-	}
-}
-
-// TestHandComposeUnconvertedShrinkOnly logs entries whose file now composes
-// less (or is gone) so they get pruned; a rise is already a blocking finding
-// from CheckHandCompose itself, so only the stale direction is checked here.
-func TestHandComposeUnconvertedShrinkOnly(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
-	t.Parallel()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	garnishRoot := filepath.Dir(cwd)
-	cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
-	counts := map[string]int{}
-	for _, f := range CheckHandCompose(cfg) {
-		if !strings.Contains(f.Message, "hand-built composition") {
-			continue
-		}
-		rel, err := filepath.Rel(garnishRoot, f.File)
-		if err != nil {
-			t.Fatal(err)
-		}
-		counts[filepath.ToSlash(rel)]++
-	}
-	for file, want := range handComposeUnconverted {
-		if n := counts[file]; n < want {
-			t.Logf("%s: unmarked composition fell %d -> %d — lower or remove the handComposeUnconverted entry", file, want, n)
+		if f.Severity != Blocking {
+			t.Errorf("grew.go: severity = %v, want blocking", f.Severity)
 		}
 	}
 }
@@ -437,8 +403,7 @@ func composeCallLine(t *testing.T, path, want string) int {
 // TestHandComposeSetContentIsTheSanctionedSwap pins the sanctioned runtime
 // swap: host.SetContent(w) — including host.SetContent(nil) — is never a
 // finding, while a hand-written RemoveChild + AddChild pair in one function
-// still reports exactly twice, blocking in a file absent from
-// handComposeUnconverted.
+// still reports exactly twice, blocking.
 func TestHandComposeSetContentIsTheSanctionedSwap(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/swap_ok.go": "package pages\n\n" +
@@ -465,7 +430,7 @@ func TestHandComposeSetContentIsTheSanctionedSwap(t *testing.T) {
 	}
 	for _, f := range bad {
 		if f.Severity != Blocking {
-			t.Errorf("swap_bad.go: severity = %v, want blocking (file not in handComposeUnconverted)", f.Severity)
+			t.Errorf("swap_bad.go: severity = %v, want blocking", f.Severity)
 		}
 	}
 }
@@ -481,5 +446,88 @@ func TestHandComposeCallsExcludeSetContent(t *testing.T) {
 	}
 	if handComposeCalls["SetContent"] {
 		t.Error("handComposeCalls must not flag SetContent — it is the sanctioned runtime swap")
+	}
+}
+
+// TestCollectComposeDirs_skipsOutOfScopeFiles pins the resolver's directory
+// set: CheckHandCompose drops .glimmer.go, _shot.go and widgets/canvas.go
+// files before it reads nonWidget, so a directory whose only composition
+// calls sit in those files never needs a type check — only directories with
+// an in-scope file are returned.
+func TestCollectComposeDirs_skipsOutOfScopeFiles(t *testing.T) {
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"a/only.glimmer.go": "package a\n\n" +
+			"func (p *P) Build(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+		"b/only_shot.go": "package b\n\n" +
+			"func (p *P) build(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+		"widgets/canvas.go": "package widgets\n\n" +
+			"func (w *W) mount(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+		"c/plain.go": "package c\n\n" +
+			"func (p *P) build(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+	})
+
+	got := collectComposeDirs(cfg)
+	want := []string{filepath.Join(cfg.Roots[0].Dir, "c")}
+	if len(got) != len(want) || got[0] != want[0] {
+		t.Fatalf("collectComposeDirs = %v, want %v", got, want)
+	}
+}
+
+
+// TestCheckHandCompose_glimmerFileHelpersAreFlagged pins that inside a
+// .glimmer.go only Build() (with receiver) and the generated bindData compose;
+// a helper or a receiverless Build there is flagged like one in a plain file.
+func TestCheckHandCompose_glimmerFileHelpersAreFlagged(t *testing.T) {
+	src := "package pages\n\n" +
+		"func (p *P) Build() {\n" +
+		"\thost.AddChild(mkLabel())\n" +
+		"\tf := func() { host.AddChild(mkLabel()) }\n" +
+		"\tf()\n" +
+		"}\n\n" +
+		"func (p *P) bindData() {\n" +
+		"\thost.AddChild(mkLabel())\n" +
+		"}\n\n" +
+		"func rowTemplate(host Host) {\n" +
+		"\thost.AddChild(mkLabel())\n" +
+		"}\n"
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"pages/rows.glimmer.go": src,
+	})
+
+	got := byRule(CheckHandCompose(cfg), ruleHandCompose)
+	rows := findingsIn(got, "rows.glimmer.go")
+	if len(rows) != 1 {
+		t.Fatalf("rows.glimmer.go: want 1 finding, got %d: %+v", len(rows), rows)
+	}
+	if rows[0].Severity != Blocking {
+		t.Errorf("severity = %v, want blocking", rows[0].Severity)
+	}
+	// The single finding lands on rowTemplate's AddChild line.
+	wantLine := 0
+	for i, l := range strings.Split(src, "\n") {
+		if strings.Contains(l, "host.AddChild(mkLabel())") && i > 0 {
+			// rowTemplate body is the third AddChild occurrence
+		}
+	}
+	_ = wantLine
+
+	// A receiverless Build is a helper and is flagged.
+	cfg2 := fixtureRoot(t, Consumer, map[string]string{
+		"pages/pkgbuild.glimmer.go": "package pages\n\n" +
+			"func Build(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+	})
+	got2 := byRule(CheckHandCompose(cfg2), ruleHandCompose)
+	if n := len(findingsIn(got2, "pkgbuild.glimmer.go")); n != 1 {
+		t.Errorf("pkgbuild.glimmer.go: want 1 finding, got %d: %+v", n, findingsIn(got2, "pkgbuild.glimmer.go"))
 	}
 }

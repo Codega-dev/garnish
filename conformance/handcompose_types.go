@@ -36,12 +36,15 @@ type composeReceiverTypes struct {
 
 // load resolves the receiver types of the composition calls under dirs,
 // once per process: the first non-empty set of directories is resolved and
-// later calls reuse its result. Directories outside a Go module can never
-// be type-checked and are dropped before the once — an unresolvable set (a
-// fixture temp dir) neither consumes the once nor is recorded, and its
-// files stay flagged. Load errors are ignored: the files of a package that
-// failed to load stay flagged.
-func (c *composeReceiverTypes) load(dirs []string) {
+// later calls reuse its result. It reports whether at least one dir was
+// inside a Go module. Directories outside a Go module can never be
+// type-checked and are dropped before the once: when every dir is dropped,
+// load returns false without consuming the once, without touching the
+// cache and without recording anything, and the caller returns nil — an
+// unresolvable set (a fixture temp dir) neither consumes the once nor is
+// recorded, and its files stay flagged. Load errors are ignored: the files
+// of a package that failed to load stay flagged.
+func (c *composeReceiverTypes) load(dirs []string) bool {
 	var moduleDirs []string
 	for _, dir := range dirs {
 		if composeModuleRoot(dir) != "" {
@@ -49,21 +52,29 @@ func (c *composeReceiverTypes) load(dirs []string) {
 		}
 	}
 	if len(moduleDirs) == 0 {
-		return
+		return false
 	}
 	c.once.Do(func() {
 		if resolved := resolveComposeReceiverTypes(moduleDirs); resolved != nil {
 			c.nonWidget = resolved
 		}
 	})
+	return true
 }
 
 // handComposeNonWidget returns the composition call sites under dirs whose
 // receiver type-checked as something other than a glimmer core.Widget (a
 // model edit, not widget composition), resolving them once per process.
-// A nil result means nothing was recorded: every call stays flagged.
+// A nil result means nothing was recorded: every call stays flagged. When
+// no dir is inside a Go module, load drops the whole set and this returns
+// nil without touching the cache — the cache may then be written
+// concurrently by a real-tree load, and reading it on that path would be a
+// data race. When at least one dir is in a module, the nonWidget field is
+// read only after once.Do has returned.
 func handComposeNonWidget(dirs []string) map[string]map[int]bool {
-	handComposeTypes.load(dirs)
+	if !handComposeTypes.load(dirs) {
+		return nil
+	}
 	return handComposeTypes.nonWidget
 }
 
