@@ -126,7 +126,7 @@ func TestCheckHandCompose_rejectsDataAndConditionalMarkers(t *testing.T) {
 		t.Fatalf("other.go: want 1 finding, got %d: %+v", len(other), other)
 	}
 	if other[0].Severity != Blocking {
-		t.Errorf("other.go: severity = %v, want blocking (not in handComposeUnconverted)", other[0].Severity)
+		t.Errorf("other.go: severity = %v, want blocking", other[0].Severity)
 	}
 	// The blocking findings must point at the fix.
 	for _, f := range append(findingsIn(got, "data.go"), findingsIn(got, "cond.go")...) {
@@ -136,16 +136,11 @@ func TestCheckHandCompose_rejectsDataAndConditionalMarkers(t *testing.T) {
 	}
 }
 
-// TestCheckHandCompose_unmarkedSeverityFollowsUnconverted pins the severity
-// split for unmarked composition: blocking in a file absent from
-// handComposeUnconverted (new code composes in a .glimmer.go) and in a listed
-// file whose count rose past its entry; advisory in a listed file at or under
-// its entry (pre-existing debt being converted). cards/ is in scope like pages/.
-func TestCheckHandCompose_unmarkedSeverityFollowsUnconverted(t *testing.T) {
-	saved := handComposeUnconverted
-	t.Cleanup(func() { handComposeUnconverted = saved })
-	handComposeUnconverted = map[string]int{"cards/old.go": 1, "pages/grew.go": 1}
-
+// TestCheckHandCompose_unmarkedSiteBlocks pins that an unmarked composition
+// site is Blocking in any file: cards/ is in scope like pages/, and there is
+// no shrink-only map of unconverted files that could demit a site to
+// advisory.
+func TestCheckHandCompose_unmarkedSiteBlocks(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/old.go": "package cards\n\n" +
 			"func (c *C) build(host Host) {\n" +
@@ -164,51 +159,22 @@ func TestCheckHandCompose_unmarkedSeverityFollowsUnconverted(t *testing.T) {
 
 	got := CheckHandCompose(cfg)
 
-	old := findingsIn(got, "old.go")
-	if len(old) != 1 || old[0].Severity != Advisory {
-		t.Errorf("old.go (listed, at its count): want 1 advisory finding, got %+v", old)
-	}
-	nw := findingsIn(got, "new.go")
-	if len(nw) != 1 || nw[0].Severity != Blocking {
-		t.Errorf("new.go (unlisted card): want 1 blocking finding, got %+v", nw)
+	for _, name := range []string{"old.go", "new.go"} {
+		fs := findingsIn(got, name)
+		if len(fs) != 1 {
+			t.Fatalf("%s: want 1 finding, got %+v", name, fs)
+		}
+		if fs[0].Severity != Blocking {
+			t.Errorf("%s: severity = %v, want blocking", name, fs[0].Severity)
+		}
 	}
 	grew := findingsIn(got, "grew.go")
 	if len(grew) != 2 {
 		t.Fatalf("grew.go: want 2 findings, got %+v", grew)
 	}
 	for _, f := range grew {
-		if f.Severity != Blocking || !strings.Contains(f.Message, "rose past") {
-			t.Errorf("grew.go (count rose 1 -> 2): want blocking 'rose past', got %+v", f)
-		}
-	}
-}
-
-// TestHandComposeUnconvertedShrinkOnly logs entries whose file now composes
-// less (or is gone) so they get pruned; a rise is already a blocking finding
-// from CheckHandCompose itself, so only the stale direction is checked here.
-func TestHandComposeUnconvertedShrinkOnly(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
-	t.Parallel()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	garnishRoot := filepath.Dir(cwd)
-	cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
-	counts := map[string]int{}
-	for _, f := range CheckHandCompose(cfg) {
-		if !strings.Contains(f.Message, "hand-built composition") {
-			continue
-		}
-		rel, err := filepath.Rel(garnishRoot, f.File)
-		if err != nil {
-			t.Fatal(err)
-		}
-		counts[filepath.ToSlash(rel)]++
-	}
-	for file, want := range handComposeUnconverted {
-		if n := counts[file]; n < want {
-			t.Logf("%s: unmarked composition fell %d -> %d — lower or remove the handComposeUnconverted entry", file, want, n)
+		if f.Severity != Blocking {
+			t.Errorf("grew.go: severity = %v, want blocking", f.Severity)
 		}
 	}
 }
@@ -437,8 +403,7 @@ func composeCallLine(t *testing.T, path, want string) int {
 // TestHandComposeSetContentIsTheSanctionedSwap pins the sanctioned runtime
 // swap: host.SetContent(w) — including host.SetContent(nil) — is never a
 // finding, while a hand-written RemoveChild + AddChild pair in one function
-// still reports exactly twice, blocking in a file absent from
-// handComposeUnconverted.
+// still reports exactly twice, blocking.
 func TestHandComposeSetContentIsTheSanctionedSwap(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/swap_ok.go": "package pages\n\n" +
@@ -465,7 +430,7 @@ func TestHandComposeSetContentIsTheSanctionedSwap(t *testing.T) {
 	}
 	for _, f := range bad {
 		if f.Severity != Blocking {
-			t.Errorf("swap_bad.go: severity = %v, want blocking (file not in handComposeUnconverted)", f.Severity)
+			t.Errorf("swap_bad.go: severity = %v, want blocking", f.Severity)
 		}
 	}
 }

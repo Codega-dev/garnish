@@ -8,7 +8,7 @@ func RuleBacklog(rule string) int {
 	case "go-built-cells":
 		n += len(goBuiltCellsBacklog)
 	case "hand-compose":
-		n += len(handComposeBacklog) + len(handComposeUnconverted)
+		n += len(handComposeBacklog)
 	case "hand-wiring":
 		n += len(handWiringBacklog)
 	case "named-spacing":
