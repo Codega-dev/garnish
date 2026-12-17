@@ -6,6 +6,7 @@ import (
 
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
+	"github.com/ricochet2200/glimmer/numfmt"
 )
 
 // FormatScalar renders a scalar query result for a text value-sink: a whole
@@ -17,6 +18,17 @@ func FormatScalar(v float64) string {
 		return strconv.FormatInt(int64(v), 10)
 	}
 	return strconv.FormatFloat(v, 'g', -1, 64)
+}
+
+// FormatAs renders a scalar query result in the value sink's configured number
+// format. An empty format keeps the default FormatScalar output; any other
+// string goes through glimmer's numfmt (an unknown one parses to KindAuto and
+// writes as a plain grouped number).
+func FormatAs(v float64, format string, decimals int, fromFraction bool) string {
+	if format == "" {
+		return FormatScalar(v)
+	}
+	return numfmt.Format{Kind: numfmt.ParseKind(format), Decimals: decimals, FromFraction: fromFraction}.Full(v)
 }
 
 // FilterSource is the data source a binding drives. Both gqlsource.Source
