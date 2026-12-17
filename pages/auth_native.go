@@ -8,10 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os/exec"
-	"runtime"
 	"sync"
 	"time"
+
+	"example.com/garnish/app/openurl"
 )
 
 const desktopAuthSupported = true
@@ -68,7 +68,7 @@ func startLogin(origin, connection string, onToken func(key string, err error)) 
 	}()
 
 	loginURL := origin + "/auth/" + url.PathEscape(connection) + "/login?token_type=apikey&redirect=" + url.QueryEscape(redirect)
-	if err := openBrowser(loginURL); err != nil {
+	if err := openurl.Open(loginURL); err != nil {
 		finish("", fmt.Errorf("open browser: %w", err))
 		return
 	}
@@ -78,18 +78,6 @@ func startLogin(origin, connection string, onToken func(key string, err error)) 
 		time.Sleep(loginTimeout)
 		finish("", fmt.Errorf("sign-in timed out — please try again"))
 	}()
-}
-
-// openBrowser launches the OS default handler for target (the system browser).
-func openBrowser(target string) error {
-	switch runtime.GOOS {
-	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start()
-	case "darwin":
-		return exec.Command("open", target).Start()
-	default:
-		return exec.Command("xdg-open", target).Start()
-	}
 }
 
 func closeTabHTML(msg string) string {

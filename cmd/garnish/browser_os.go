@@ -3,9 +3,7 @@
 package main
 
 import (
-	"os/exec"
-	"runtime"
-
+	"example.com/garnish/app/openurl"
 	"github.com/ricochet2200/glimmer/browser"
 )
 
@@ -14,17 +12,5 @@ import (
 // this adapter glimmer's browser.OpenURL reports "no opener installed" and the
 // editor / Link widget leave external links inert.
 func initBrowser() {
-	browser.SetOpener(func(url string) error {
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "windows":
-			// rundll32 hands the URL to the registered protocol handler.
-			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-		case "darwin":
-			cmd = exec.Command("open", url)
-		default:
-			cmd = exec.Command("xdg-open", url)
-		}
-		return cmd.Start()
-	})
+	browser.SetOpener(openurl.Open)
 }
