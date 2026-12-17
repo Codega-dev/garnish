@@ -13,7 +13,7 @@ import (
 
 	"example.com/garnish/app/ops"
 	"example.com/garnish/app/server/gqlsource"
-	"example.com/omnitable"
+	"example.com/omni/omnitable"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
