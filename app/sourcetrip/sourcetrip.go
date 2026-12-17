@@ -609,6 +609,27 @@ func applySpecialProps(typeName string, w core.Widget, props map[string]interfac
 			}
 		}
 	}
+	// Per-child stack alignment: apply when present, mapping the stored
+	// string ("Start"/"Center"/"End") to the core.StackAlign value. Stretch
+	// is the zero value and needs no call.
+	for _, kv := range []struct {
+		prop string
+		set  func(core.StackAlign)
+	}{
+		{"StackAlignH", func(a core.StackAlign) { w.Base().SetStackAlignH(a) }},
+		{"StackAlignV", func(a core.StackAlign) { w.Base().SetStackAlignV(a) }},
+	} {
+		if v, ok := props[kv.prop].(string); ok {
+			switch v {
+			case "Start":
+				kv.set(core.StackAlignStart)
+			case "Center":
+				kv.set(core.StackAlignCenter)
+			case "End":
+				kv.set(core.StackAlignEnd)
+			}
+		}
+	}
 }
 
 // applyKanbanLanes builds a board's lanes from props["Lanes"] (a
@@ -1326,7 +1347,8 @@ type layoutHost interface {
 // uses the same props via its layout-host overrides.
 func applyLayoutProps(h layoutHost, props map[string]interface{}) {
 	spacing := layoutSpacingPx(props)
-	switch stringProp(props, "layout", "None") {
+	lk := stringProp(props, "layout", "None")
+	switch lk {
 	case "Vertical":
 		h.SetLayout(layout.NewVerticalLayout(spacing))
 	case "Horizontal":
@@ -1339,9 +1361,13 @@ func applyLayoutProps(h layoutHost, props map[string]interface{}) {
 		}
 	case "Wrap":
 		h.SetLayout(layout.NewWrapLayout(spacing, spacing))
+	case "Stack":
+		h.SetLayout(layout.NewStackLayout())
 	}
-	if ca := alignPropValue(props); ca != core.AlignStretch {
-		h.SetLayoutCrossAlign(ca)
+	if lk != "Stack" {
+		if ca := alignPropValue(props); ca != core.AlignStretch {
+			h.SetLayoutCrossAlign(ca)
+		}
 	}
 }
 
@@ -2035,6 +2061,8 @@ func emitSpecialProps(typeName, varName string, props map[string]interface{}) (l
 			}
 		case "Wrap":
 			lines = append(lines, fmt.Sprintf("%s.SetLayout(layout.NewWrapLayout(%s, %s))", varName, spacing, spacing))
+		case "Stack":
+			lines = append(lines, fmt.Sprintf("%s.SetLayout(layout.NewStackLayout())", varName))
 		}
 		if (lkind == "Vertical" || lkind == "Horizontal") && stringProp(props, "cross_align", "Stretch") != "Stretch" {
 			lines = append(lines, fmt.Sprintf("%s.SetLayoutCrossAlign(core.Align%s)", varName, stringProp(props, "cross_align", "Stretch")))
@@ -2159,6 +2187,19 @@ func emitSpecialProps(typeName, varName string, props map[string]interface{}) (l
 		// Omitted when empty so a freshly-dropped editor stays clean.
 		if src := stringProp(props, "Source", ""); src != "" {
 			lines = append(lines, fmt.Sprintf("%s.SetSource(%s)", varName, strconv.Quote(src)))
+		}
+	}
+	// Stack alignment is a per-child property for StackLayout containers.
+	// "Stretch" (the default) emits nothing; other values emit the
+	// SetStackAlignH/V calls, mirroring cross_align/SetVisible handling.
+	for _, axis := range []struct {
+		prop, method string
+	}{
+		{"StackAlignH", "SetStackAlignH"},
+		{"StackAlignV", "SetStackAlignV"},
+	} {
+		if v := stringProp(props, axis.prop, ""); v != "" && v != "Stretch" {
+			lines = append(lines, fmt.Sprintf("%s.%s(core.StackAlign%s)", varName, axis.method, v))
 		}
 	}
 	// Visible is the common field every widget has (catalog.CommonFields). A
@@ -3255,6 +3296,23 @@ func parseSpecialMethod(typeName string, s SetterCall, props map[string]interfac
 		}
 		return false
 	}
+	if (s.Name == "SetStackAlignH" || s.Name == "SetStackAlignV") && len(s.Args) == 1 {
+		prop := "StackAlignH"
+		if s.Name == "SetStackAlignV" {
+			prop = "StackAlignV"
+		}
+		raw := selName(s.Args[0])
+		if strings.HasPrefix(raw, "StackAlign") {
+			val := strings.TrimPrefix(raw, "StackAlign")
+			if val == "Stretch" {
+				delete(props, prop)
+			} else {
+				props[prop] = val
+			}
+			return true
+		}
+		return false
+	}
 	if s.Name == "SetSelectable" && len(s.Args) == 1 {
 		if b, e := boolLit(s.Args[0]); e == nil {
 			props["Selectable"] = b
@@ -3578,6 +3636,12 @@ func parseSpecialMethod(typeName string, s SetterCall, props map[string]interfac
 			}
 			props["spacing"] = v
 			props["layout"] = "Wrap"
+			return true
+		case "NewStackLayout":
+			if len(inner.Args) != 0 {
+				return false
+			}
+			props["layout"] = "Stack"
 			return true
 		}
 		return false
