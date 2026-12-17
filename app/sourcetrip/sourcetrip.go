@@ -3921,6 +3921,43 @@ func scalarToGoLit(raw interface{}, goType string) (string, bool, bool) {
 		}
 		c := cv.Literal
 		return fmt.Sprintf("theme.ColorValue{Literal: color.RGBA{R: 0x%02x, G: 0x%02x, B: 0x%02x, A: 0x%02x}}", c.R, c.G, c.B, c.A), true, true
+	case "theme.GradientValue":
+		// A widget gradient fill slot, stored as its canonical GradientValue
+		// string (theme.GradientValue.String). Emit the authored value: a
+		// token-bound stop keeps following the theme, a literal pins the
+		// colour. The empty string (the zero value) emits nothing;
+		// gradientValueExprToString is the inverse.
+		s, _ := raw.(string)
+		if s == "" {
+			return "", false, false
+		}
+		gv, ok := theme.ParseGradientValue(s)
+		if !ok {
+			return "", false, false
+		}
+		var stops strings.Builder
+		ncol := false
+		for i, st := range gv.Stops {
+			if i > 0 {
+				stops.WriteString(", ")
+			}
+			clit, ccol, ok := scalarToGoLit(st.Color.String(), "theme.ColorValue")
+			if !ok {
+				return "", false, false
+			}
+			ncol = ncol || ccol
+			stops.WriteString("theme.GradientStopValue{Offset: ")
+			stops.WriteString(strconv.FormatFloat(st.Offset, 'g', -1, 64))
+			stops.WriteString(", Color: ")
+			stops.WriteString(clit)
+			if st.Opacity != 0 {
+				stops.WriteString(", Opacity: ")
+				stops.WriteString(strconv.FormatFloat(st.Opacity, 'g', -1, 64))
+			}
+			stops.WriteString("}")
+		}
+		return fmt.Sprintf("theme.GradientValue{Angle: %s, Stops: []theme.GradientStopValue{%s}}",
+			strconv.FormatFloat(gv.Angle, 'g', -1, 64), stops.String()), ncol, true
 	case "theme.DimValue":
 		// A style dimension slot, stored as a literal int. A present prop is an
 		// explicit override (including 0), so emit unconditionally.
@@ -4129,6 +4166,10 @@ func parseScalarExpr(e ast.Expr, goType string) (interface{}, bool) {
 		if s, ok := colorValueExprToString(e); ok {
 			return s, true
 		}
+	case "theme.GradientValue":
+		if s, ok := gradientValueExprToString(e); ok {
+			return s, true
+		}
 	case "theme.DimValue":
 		if n, ok := dimValueExprToInt(e); ok {
 			return n, true
@@ -4235,6 +4276,97 @@ func colorValueExprToString(e ast.Expr) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// gradientValueExprToString decodes a `theme.GradientValue{Angle: N, Stops:
+// []theme.GradientStopValue{…}}` composite into the canonical GradientValue
+// string stored in props (theme.GradientValue.String) — the inverse of
+// scalarToGoLit's theme.GradientValue emission. An empty composite is a zero
+// value. Each stop's colour goes through colorValueExprToString, so a token
+// binding keeps following the theme.
+func gradientValueExprToString(e ast.Expr) (string, bool) {
+	cl, ok := e.(*ast.CompositeLit)
+	if !ok || !isSelectorType(cl.Type, "theme", "GradientValue") {
+		return "", false
+	}
+	gv := theme.GradientValue{}
+	for _, el := range cl.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, _ := kv.Key.(*ast.Ident)
+		if key == nil {
+			continue
+		}
+		switch key.Name {
+		case "Angle":
+			a, err := floatLit(kv.Value)
+			if err != nil {
+				return "", false
+			}
+			gv.Angle = a
+		case "Stops":
+			lit, ok := kv.Value.(*ast.CompositeLit)
+			if !ok {
+				return "", false
+			}
+			for _, sel := range lit.Elts {
+				st, ok := gradientStopExprToValue(sel)
+				if !ok {
+					return "", false
+				}
+				gv.Stops = append(gv.Stops, st)
+			}
+		}
+	}
+	return gv.String(), true
+}
+
+// gradientStopExprToValue decodes one `theme.GradientStopValue{…}` composite
+// into the stop it stores: Offset and Opacity are float literals, Color is a
+// theme.ColorValue composite read by colorValueExprToString.
+func gradientStopExprToValue(e ast.Expr) (theme.GradientStopValue, bool) {
+	cl, ok := e.(*ast.CompositeLit)
+	if !ok || !isSelectorType(cl.Type, "theme", "GradientStopValue") {
+		return theme.GradientStopValue{}, false
+	}
+	st := theme.GradientStopValue{}
+	for _, el := range cl.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, _ := kv.Key.(*ast.Ident)
+		if key == nil {
+			continue
+		}
+		switch key.Name {
+		case "Offset":
+			f, err := floatLit(kv.Value)
+			if err != nil {
+				return theme.GradientStopValue{}, false
+			}
+			st.Offset = f
+		case "Color":
+			s, ok := colorValueExprToString(kv.Value)
+			if !ok {
+				return theme.GradientStopValue{}, false
+			}
+			cv, ok := theme.ParseColorValue(s)
+			if !ok {
+				return theme.GradientStopValue{}, false
+			}
+			st.Color = cv
+		case "Opacity":
+			f, err := floatLit(kv.Value)
+			if err != nil {
+				return theme.GradientStopValue{}, false
+			}
+			st.Opacity = f
+		}
+	}
+	return st, true
 }
 
 // dimValueExprToInt decodes a `theme.DimValue{Literal: N}` composite into the
@@ -5077,6 +5209,15 @@ func coerceScalar(raw any, goType string) (any, bool) {
 		if s, ok := raw.(string); ok {
 			if cv, ok := theme.ParseColorValue(s); ok {
 				return cv, true
+			}
+		}
+	case "theme.GradientValue":
+		// A widget gradient fill slot stored as its canonical GradientValue
+		// string. Parse back to the authored value so a token-bound stop keeps
+		// following the theme.
+		if s, ok := raw.(string); ok {
+			if gv, ok := theme.ParseGradientValue(s); ok {
+				return gv, true
 			}
 		}
 	case "theme.DimValue":
