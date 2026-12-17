@@ -227,6 +227,7 @@ var kindFaces = map[string]kindFace{
 	"devs":            {Label: "Dev", Icon: "code"},
 	"designs":         {Label: "Design", Icon: "design_services"},
 	"chats":           {Label: "Chat", Icon: "comment"},
+	"conversations":   {Label: "Chat", Icon: "comment"},
 	"objectives":      {Label: "Objective", Icon: "flag"},
 	"components":      {Label: "Component", Icon: "widgets"},
 	"labels":          {Label: "Label", Icon: "label"},
