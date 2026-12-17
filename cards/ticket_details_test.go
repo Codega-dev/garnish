@@ -799,6 +799,33 @@ func TestTicketDetails_PeopleAlwaysShown(t *testing.T) {
 	}
 }
 
+// TestTicketDetails_NoPeopleClaimBeforeLoad keeps both people rows hidden
+// while the fetch is held and the pushed row carries no person for a seat,
+// then reads Unassigned for the empty seats once the full row has landed.
+func TestTicketDetails_NoPeopleClaimBeforeLoad(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["Epics"] = detailAnchorFieldList()
+	fake.rows["epicsByID"] = map[string]any{
+		"id":    "d-1",
+		"title": "People",
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "People"})
+	if _, ok := detailValueOf(d.shownMeta, "Owner"); ok {
+		t.Error("Owner row shown while the fetch is held and the pushed row carries no owner, want it hidden")
+	}
+	if _, ok := detailValueOf(d.shownMeta, "Assignee"); ok {
+		t.Error("Assignee row shown while the fetch is held and the pushed row carries no assignee, want it hidden")
+	}
+	pumpDetail(t, d, func() bool { return d.loaded })
+	if got, ok := detailValueOf(d.shownMeta, "Assignee"); !ok || got != "Unassigned" {
+		t.Errorf("Assignee = %q (found %v), want Unassigned after the fetch lands with no assignee", got, ok)
+	}
+	if got, ok := detailValueOf(d.shownMeta, "Owner"); !ok || got != "Unassigned" {
+		t.Errorf("Owner = %q (found %v), want Unassigned after the fetch lands with no owner", got, ok)
+	}
+}
+
 // TestTicketDetails_LayoutFitsContent checks the view fits its content: a
 // 120-character title wraps onto more than one line inside the view at
 // 600 px wide, the field section has zero height with no kind fields, and

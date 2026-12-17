@@ -280,13 +280,13 @@ func (d *TicketDetails) fetchTicket(gen int, id, kind string) {
 		d.setLoading(false)
 		d.setError("")
 		d.fullRow, d.fullForID = row, id
+		d.loaded = true
 		databinding.SetRecordRow(d, row)
 		if tmplName != "" {
 			d.templateName = tmplName
 			d.renderTemplate()
 		}
 		d.renderFields(kind, row, fields, rels, tmplFields)
-		d.loaded = true
 		d.Repaint()
 	})
 }
@@ -433,15 +433,19 @@ func (d *TicketDetails) renderTemplate() {
 }
 
 // renderMeta fills the header grid: the people, parent and times the anchor
-// row carries. Assignee and Owner always show — Unassigned when no person
-// holds the seat — so the header never hides who carries the ticket. An
-// empty grid takes no space.
+// row carries. Before the full row has loaded, Assignee and Owner show only
+// when the pushed row carries a person for the seat — a key the row does not
+// carry must not claim Unassigned. Once it has loaded, an empty seat reads
+// Unassigned. An empty grid takes no space.
 func (d *TicketDetails) renderMeta(row map[string]any) {
 	var rows []detailRow
 	if row != nil {
-		rows = append(rows,
-			detailRow{Label: "Assignee", Value: detailPeople(row, "assignee")},
-			detailRow{Label: "Owner", Value: detailPeople(row, "ownerUser")})
+		if d.loaded || detailHasPerson(row, "assignee") {
+			rows = append(rows, detailRow{Label: "Assignee", Value: detailPeople(row, "assignee")})
+		}
+		if d.loaded || detailHasPerson(row, "ownerUser") {
+			rows = append(rows, detailRow{Label: "Owner", Value: detailPeople(row, "ownerUser")})
+		}
 	}
 	add := func(label, value string) {
 		if row == nil || strings.TrimSpace(value) == "" {
@@ -472,6 +476,14 @@ func detailPeople(row map[string]any, path string) string {
 		return email
 	}
 	return "Unassigned"
+}
+
+// detailHasPerson reports whether a row carries a person for a seat: a
+// display name or a login email. Until the full row has loaded, an absent
+// seat stays hidden instead of claiming Unassigned.
+func detailHasPerson(row map[string]any, path string) bool {
+	return strings.TrimSpace(detailString(row, path+".name")) != "" ||
+		strings.TrimSpace(detailString(row, path+".email")) != ""
 }
 
 // renderDescription shows the description as read-only markdown after the
