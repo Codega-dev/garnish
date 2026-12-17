@@ -46,6 +46,8 @@ type detailFake struct {
 	ticketKind     string
 	failMsg        string         // when set, every query answers with this error
 	gate           chan struct{} // when set, row queries wait for it to close
+	dsl            string        // schema text served at GET /schema/dsl
+	dslFail        bool          // when set, GET /schema/dsl answers 500
 }
 
 type detailFakeKind struct {
@@ -82,6 +84,16 @@ func (f *detailFake) addKind(root, typ string) {
 func (f *detailFake) client() *gql.Client { return gql.New(f.url, "test-key") }
 
 func (f *detailFake) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/schema/dsl" {
+		if f.dslFail {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"error":"schema unavailable"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, f.dsl)
+		return
+	}
 	body, _ := io.ReadAll(r.Body)
 	var req struct {
 		Query     string         `json:"query"`
@@ -394,6 +406,60 @@ func TestTicketDetails_FetchFailureShowsError(t *testing.T) {
 	}
 	if got, _ := detailValueOf(d.shownFields, "Exec tier"); got != "tier-1" {
 		t.Errorf("Exec tier = %q, want the fetched field after the retry", got)
+	}
+}
+
+// TestTicketDetails_FieldsFollowSchemaText orders the kind's fields by the
+// ticket block's declaration: schema text declaring the columns in
+// non-alphabetical order shows them in that order. When /schema/dsl fails,
+// the server's order stays and no error line appears.
+func TestTicketDetails_FieldsFollowSchemaText(t *testing.T) {
+	const dsl = `table Tickets {
+  id     uuid  pk default(gen_random_uuid())
+  kind   text  filter
+  title  text  filter sort
+}
+ticket Epics {
+  zeta    text
+  mid_val text
+  alpha   text
+}
+`
+	// The server answers the type's fields in alphabetical order; the DSL
+	// block declares them zeta, mid_val, alpha.
+	serverFields := append(detailAnchorFieldList(),
+		field("alpha", "String", "SCALAR"),
+		field("midVal", "String", "SCALAR"),
+		field("zeta", "String", "SCALAR"),
+	)
+	row := map[string]any{"id": "d-1", "title": "Order me", "alpha": "a", "midVal": "m", "zeta": "z"}
+	pushed := map[string]any{"id": "d-1", "kind": "epics", "title": "Order me"}
+
+	fake := newDetailFake(t)
+	fake.dsl = dsl
+	fake.types["Epics"] = serverFields
+	fake.rows["epicsByID"] = row
+	d := fake.newView()
+	d.SetRow(pushed)
+	pumpDetail(t, d, func() bool { return d.loaded })
+	want := []string{"Zeta", "Mid val", "Alpha"}
+	if got := detailLabels(d.shownFields); !detailStringsEqual(got, want) {
+		t.Errorf("field order = %v, want %v", got, want)
+	}
+
+	// With /schema/dsl failing the server's order stays and no error line appears.
+	failed := newDetailFake(t)
+	failed.dslFail = true
+	failed.types["Epics"] = serverFields
+	failed.rows["epicsByID"] = row
+	d2 := failed.newView()
+	d2.SetRow(pushed)
+	pumpDetail(t, d2, func() bool { return d2.loaded })
+	if got := detailLabels(d2.shownFields); !detailStringsEqual(got, []string{"Alpha", "Mid val", "Zeta"}) {
+		t.Errorf("field order with /schema/dsl failing = %v, want the server's order", got)
+	}
+	if d2.errBox.Base().IsVisible() {
+		t.Error("error line visible although only the schema text failed to load")
 	}
 }
 

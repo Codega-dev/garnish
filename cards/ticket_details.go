@@ -13,7 +13,9 @@ import (
 
 	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/server/schemaadmin"
 	"example.com/garnish/app/tickets"
+	"example.com/omni/gen/parser"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -265,6 +267,7 @@ func (d *TicketDetails) fetchTicket(gen int, id, kind string) {
 		d.postFetchFailure(gen, err)
 		return
 	}
+	fields = detailReorderBySchema(fields, detailSchemaOrder(ctx, client)[strings.ToLower(strings.TrimSpace(kind))])
 	rels := detailRelationLabels(ctx, client, fields)
 	row, err := fetchDetailRow(ctx, client, root, fields, rels, id)
 	if err != nil {
@@ -772,6 +775,9 @@ var (
 	// detailFieldCache is per endpoint and type: one type's fields in
 	// declaration order.
 	detailFieldCache sync.Map // endpoint+"\x00"+typeName -> []detailFieldInfo
+	// detailOrderCache is per endpoint: each ticket kind's GraphQL field
+	// names in the order its ticket block declares them.
+	detailOrderCache sync.Map // endpoint -> map[string][]string
 )
 
 // detailRootField is a root query field before a kind claims it.
@@ -876,6 +882,86 @@ func detailFieldsFor(ctx context.Context, client *gql.Client, typeName string) (
 	}
 	detailFieldCache.Store(cacheKey, out)
 	return out, nil
+}
+
+// detailSchemaOrder reads the server's schema text and returns, per lower-cased
+// ticket kind, the kind's GraphQL field names in the order its ticket block
+// declares them (snake_case columns camel-cased). The parsed order is cached
+// per endpoint. A schema text that cannot be read or parsed returns nil: the
+// view keeps the server's field order and shows no error for it.
+func detailSchemaOrder(ctx context.Context, client *gql.Client) map[string][]string {
+	key := client.Endpoint
+	if v, ok := detailOrderCache.Load(key); ok {
+		return v.(map[string][]string)
+	}
+	admin, err := schemaadmin.New(client.Endpoint, client.APIKey)
+	if err != nil {
+		return nil
+	}
+	dsl, err := admin.CurrentDSL(ctx)
+	if err != nil {
+		return nil
+	}
+	schema, err := parser.Parse("schema.dsl", []byte(dsl))
+	if err != nil {
+		return nil
+	}
+	out := map[string][]string{}
+	for name, table := range schema.Tables {
+		if table.Ticket == nil {
+			continue
+		}
+		names := make([]string, 0, len(table.Fields))
+		for _, f := range table.Fields {
+			names = append(names, detailGQLName(f.Name))
+		}
+		out[strings.ToLower(name)] = names
+	}
+	detailOrderCache.Store(key, out)
+	return out
+}
+
+// detailGQLName camel-cases a DSL column name the way omni generates its
+// GraphQL field ("mid_val" -> "midVal").
+func detailGQLName(column string) string {
+	parts := strings.Split(column, "_")
+	out := parts[0]
+	for _, p := range parts[1:] {
+		if p == "" {
+			continue
+		}
+		out += strings.ToUpper(p[:1]) + p[1:]
+	}
+	return out
+}
+
+// detailReorderBySchema puts the fields the ticket block declares first, in
+// the block's order; fields the block does not declare keep the server's
+// order after them. An empty order leaves the fields untouched.
+func detailReorderBySchema(fields []detailFieldInfo, order []string) []detailFieldInfo {
+	if len(order) == 0 {
+		return fields
+	}
+	declared := make(map[string]bool, len(order))
+	for _, name := range order {
+		declared[name] = true
+	}
+	byName := make(map[string]detailFieldInfo, len(fields))
+	for _, f := range fields {
+		byName[f.Name] = f
+	}
+	out := make([]detailFieldInfo, 0, len(fields))
+	for _, name := range order {
+		if f, ok := byName[name]; ok {
+			out = append(out, f)
+		}
+	}
+	for _, f := range fields {
+		if !declared[f.Name] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // detailHiddenField reports a field the grid never shows as a field: the
