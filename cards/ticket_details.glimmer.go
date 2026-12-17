@@ -64,7 +64,7 @@ func (ticketDetails *TicketDetails) Build() {
 	ticketDetails.AddChild(td_long)
 	td_description_heading := inputs.NewLabel("td-description-heading", "Description")
 	td_description_heading.SetVisible(false)
-	td_description_heading.Typography = theme.UITextStyleLabel
+	td_description_heading.Typography = theme.UITextStyleSubtitle
 	ticketDetails.AddChild(td_description_heading)
 	td_description := editors.NewEditor("td-description", nil)
 	td_description.SetVisible(false)
@@ -103,6 +103,7 @@ func (ticketDetails *TicketDetails) bindData() {
 			td_meta_cell.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 			td_meta_label := inputs.NewLabel("td-meta-label", "")
 			td_meta_label.Typography = theme.UITextStyleLabel
+			td_meta_label.TextColor = theme.ColorValue{Token: "OnSurfaceVariant"}
 			td_meta_cell.AddChild(td_meta_label)
 			td_meta_value := inputs.NewLabel("td-meta-value", "")
 			td_meta_value.SetSelectable(true)
@@ -130,6 +131,7 @@ func (ticketDetails *TicketDetails) bindData() {
 			td_field.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 			td_field_label := inputs.NewLabel("td-field-label", "")
 			td_field_label.Typography = theme.UITextStyleLabel
+			td_field_label.TextColor = theme.ColorValue{Token: "OnSurfaceVariant"}
 			td_field.AddChild(td_field_label)
 			td_field_value := inputs.NewLabel("td-field-value", "")
 			td_field_value.SetSelectable(true)
@@ -158,7 +160,7 @@ func (ticketDetails *TicketDetails) bindData() {
 		catalog.ApplyVariant(td_section, "Container", "Plain")
 		td_section.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 		td_section_title := inputs.NewLabel("td-section-title", "")
-		td_section_title.Typography = theme.UITextStyleLabel
+		td_section_title.Typography = theme.UITextStyleSubtitle
 		td_section.AddChild(td_section_title)
 		td_section_text := editors.NewEditor("td-section-text", editors.MarkdownFlavor{})
 		td_section_text.SetEditable(false)
