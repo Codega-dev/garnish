@@ -12,7 +12,10 @@ resolved by its kind.
 
 - **External** (`http(s)://`, `mailto:`) opens in the system browser.
 - **Internal** (a slug or relative path, `wiki://…`) opens that wiki page and
-  selects its sidebar node.
+  selects its sidebar node. Links use the riki clean URL form: `/dir/page/` for
+  `dir/page.md`, `/dir/` for the folder page `dir/_index.md`, `/` for the root
+  `_index.md`, and `/dir/page/#slug` for a heading. Older relative and `.md`
+  forms still open.
 - **Anchors** (`#heading`) scroll the viewer to the heading. An internal href
   carrying a fragment (`page#section`, `page.md#section`) opens that page and
   lands on the heading the fragment names — matched by the slug the editor

@@ -304,7 +304,32 @@ func (w *Wiki) prefetchImages(editor *editors.Editor, slug, body, anchor string)
 // names, and a link to a section of the page already showing goes straight to
 // the heading.
 func (w *Wiki) openWikiHref(tree *inputs.Tree, editor *editors.Editor, href string) {
-	slug := wikiSlugFromHref(href)
+	// Path part is the href without its fragment/query: it decides whether
+	// this is the root folder page ("/") or a normal page link.
+	pathPart := strings.TrimSpace(href)
+	if i := strings.IndexByte(pathPart, '#'); i >= 0 {
+		pathPart = pathPart[:i]
+	}
+	if i := strings.IndexByte(pathPart, '?'); i >= 0 {
+		pathPart = pathPart[:i]
+	}
+	var slug string
+	if pathPart == "/" {
+		// Root folder page: riki's clean URL for the root _index.md. resolveSlug
+		// picks a seeded/real _index node when present; otherwise fall back to
+		// loading the _index slug directly, since the plugin's tree omits the
+		// root page.
+		slug = w.resolveSlug("")
+		if slug == "" {
+			slug = "_index"
+		}
+	} else {
+		raw := wikiSlugFromHref(href)
+		if raw == "" {
+			return // not a wiki page link (scheme/whitespace) — ignored
+		}
+		slug = w.resolveSlug(raw)
+	}
 	if slug == "" {
 		return
 	}
@@ -339,6 +364,44 @@ func wikiAnchorFromHref(href string) string {
 	return strings.TrimSpace(s[i+1:])
 }
 
+// wikiCleanURL turns a wiki page slug into its riki clean URL: "/dir/page/" for
+// a page, "/dir/" for a folder page (_index/index), and "/" for the root. It is
+// the only place garnish builds a riki page link.
+func wikiCleanURL(slug string) string {
+	slug = strings.TrimSpace(slug)
+	switch {
+	case slug == "_index" || slug == "index":
+		return "/"
+	case strings.HasSuffix(slug, "/_index"):
+		folder := strings.TrimSuffix(slug, "/_index")
+		return "/" + folder + "/"
+	case strings.HasSuffix(slug, "/index"):
+		folder := strings.TrimSuffix(slug, "/index")
+		return "/" + folder + "/"
+	default:
+		return "/" + slug + "/"
+	}
+}
+
+// resolveSlug maps a slug to the node slug that actually exists in the tree:
+// a page first, then its folder page (_index, then index). For the empty slug
+// (the root) the candidates are _index then index. When nothing matches it
+// returns slug unchanged so the caller loads (and reports) the missing page.
+func (w *Wiki) resolveSlug(slug string) string {
+	var candidates []string
+	if slug == "" {
+		candidates = []string{"_index", "index"}
+	} else {
+		candidates = []string{slug, slug + "/_index", slug + "/index"}
+	}
+	for _, c := range candidates {
+		if w.nodeForSlug(c) != nil {
+			return c
+		}
+	}
+	return slug
+}
+
 // wikiSlugFromHref reduces an internal link href to a wiki page slug: it drops
 // any fragment/query, an optional "wiki://" scheme, leading "./" or "/", and a
 // trailing ".md". Any other custom scheme (git://, omni://) reduces to "" —
@@ -361,6 +424,7 @@ func wikiSlugFromHref(href string) string {
 	s = strings.TrimPrefix(s, "./")
 	s = strings.TrimPrefix(s, "/")
 	s = strings.TrimSuffix(s, ".md")
+	s = strings.TrimSuffix(s, "/")
 	return strings.TrimSpace(s)
 }
 
