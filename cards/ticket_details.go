@@ -710,12 +710,15 @@ func detailRootFor(ctx context.Context, client *gql.Client, kind string) (detail
 }
 
 // detailRootFields introspects the root query fields once per endpoint.
+// The query asks for four levels of ofType: the live server answers a list
+// query field with NON_NULL > LIST > NON_NULL > OBJECT, so the named type
+// sits three wrappers deep and a shallower query reads an empty name.
 func detailRootFields(ctx context.Context, client *gql.Client) map[string]detailRootField {
 	key := client.Endpoint
 	if v, ok := detailRootCache.Load(key); ok {
 		return v.(map[string]detailRootField)
 	}
-	const q = `{ __schema { queryType { fields { name type { name kind ofType { name kind } } } } } }`
+	const q = `{ __schema { queryType { fields { name type { name kind ofType { name kind ofType { name kind ofType { name kind ofType { name kind } } } } } } } } }`
 	raw, err := client.Execute(ctx, q, nil)
 	if err != nil {
 		return map[string]detailRootField{}

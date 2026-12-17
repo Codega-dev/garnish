@@ -91,9 +91,10 @@ func (f *detailFake) serve(w http.ResponseWriter, r *http.Request) {
 	q := req.Query
 	switch {
 	case strings.Contains(q, "__schema"):
+		depth := strings.Count(q, "ofType")
 		var fields []string
 		for _, k := range f.kinds {
-			fields = append(fields, fmt.Sprintf(`{"name":%q,"type":{"name":%q,"kind":"OBJECT","ofType":null}}`, k.root, k.typ))
+			fields = append(fields, fmt.Sprintf(`{"name":%q,"type":%s}`, k.root, detailListTypeJSON(k.typ, depth)))
 			fields = append(fields, fmt.Sprintf(`{"name":%q,"type":{"name":%q,"kind":"OBJECT","ofType":null}}`, k.root+"ByID", k.typ))
 		}
 		fmt.Fprintf(w, `{"data":{"__schema":{"queryType":{"fields":[%s]}}}}`, strings.Join(fields, ","))
@@ -125,6 +126,39 @@ func (f *detailFake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprint(w, `{"data":{}}`)
 	}
+}
+
+// detailListTypeJSON renders a list root field's type the way the live
+// server wraps it — NON_NULL > LIST > NON_NULL > OBJECT — cut to the nesting
+// depth the introspection query asked for, so a shallow query sees exactly
+// what the live server sends it (an unnamed innermost level, and so no type
+// name at all).
+func detailListTypeJSON(typeName string, depth int) string {
+	levels := []struct{ kind, name string }{
+		{"NON_NULL", ""},
+		{"LIST", ""},
+		{"NON_NULL", ""},
+		{"OBJECT", typeName},
+	}
+	if depth > len(levels) {
+		depth = len(levels)
+	}
+	if depth <= 0 {
+		return fmt.Sprintf(`{"name":%q,"kind":"OBJECT","ofType":null}`, typeName)
+	}
+	name := "null"
+	if levels[depth-1].name != "" {
+		name = fmt.Sprintf("%q", levels[depth-1].name)
+	}
+	out := fmt.Sprintf(`{"name":%s,"kind":%q,"ofType":null}`, name, levels[depth-1].kind)
+	for i := depth - 2; i >= 0; i-- {
+		inner := "null"
+		if levels[i].name != "" {
+			inner = fmt.Sprintf("%q", levels[i].name)
+		}
+		out = fmt.Sprintf(`{"name":%s,"kind":%q,"ofType":%s}`, inner, levels[i].kind, out)
+	}
+	return out
 }
 
 // typeJSON renders one type's introspection answer, in declaration order.
@@ -252,6 +286,53 @@ func TestTicketDetails_AnchorFieldsFromPushedRow(t *testing.T) {
 	tv, _ := timefmt.Detect(created)
 	if got, _ := detailValueOf(d.shownMeta, "Created"); got != timefmt.Auto(tv, time.Now()) {
 		t.Errorf("Created = %q, want the queue's Created At formatting", got)
+	}
+}
+
+// TestTicketDetails_LiveIntrospectionShape drives the whole fetch against a
+// fake that answers list root fields with the live server's nesting (NON_NULL
+// > LIST > NON_NULL > OBJECT): the kind's type still resolves, and an
+// Epic-like ticket shows its owner, plan number, objective, acceptance and
+// description.
+func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["Epics"] = append(detailAnchorFieldList(),
+		field("planNumber", "Int", "SCALAR"),
+		field("objective", "String", "SCALAR"),
+		field("acceptance", "String", "SCALAR"),
+	)
+	objective := strings.Repeat("objective ", 12) // 120 characters: a long text section
+	acceptance := "1. the diff builds\n2. the tests pass"
+	fake.rows["epicsByID"] = map[string]any{
+		"id": "d-1", "title": "Plan 1030",
+		"planNumber":  1030,
+		"objective":   objective,
+		"acceptance":  acceptance,
+		"description": "# Plan 1030\n\nThe description body.",
+		"ownerUser":   map[string]any{"name": "Rick Smith"},
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "Plan 1030"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+
+	if got, _ := detailValueOf(d.shownMeta, "Owner"); got != "Rick Smith" {
+		t.Errorf("Owner = %q, want Rick Smith", got)
+	}
+	if got, _ := detailValueOf(d.shownFields, "Plan number"); got != "1030" {
+		t.Errorf("Plan number = %q, want 1030", got)
+	}
+	sections := map[string]string{}
+	for _, s := range d.longSections {
+		sections[s.Label] = s.Text
+	}
+	if sections["Objective"] != objective {
+		t.Errorf("Objective section = %q, want the full text", sections["Objective"])
+	}
+	if sections["Acceptance"] != acceptance {
+		t.Errorf("Acceptance section = %q, want the full text", sections["Acceptance"])
+	}
+	if got := d.BodyText(); !strings.Contains(got, "The description body.") {
+		t.Errorf("description = %q, want the fetched body", got)
 	}
 }
 
