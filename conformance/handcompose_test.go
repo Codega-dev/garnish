@@ -483,3 +483,35 @@ func TestHandComposeCallsExcludeSetContent(t *testing.T) {
 		t.Error("handComposeCalls must not flag SetContent — it is the sanctioned runtime swap")
 	}
 }
+
+// TestCollectComposeDirs_skipsOutOfScopeFiles pins the resolver's directory
+// set: CheckHandCompose drops .glimmer.go, _shot.go and widgets/canvas.go
+// files before it reads nonWidget, so a directory whose only composition
+// calls sit in those files never needs a type check — only directories with
+// an in-scope file are returned.
+func TestCollectComposeDirs_skipsOutOfScopeFiles(t *testing.T) {
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"a/only.glimmer.go": "package a\n\n" +
+			"func (p *P) Build(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+		"b/only_shot.go": "package b\n\n" +
+			"func (p *P) build(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+		"widgets/canvas.go": "package widgets\n\n" +
+			"func (w *W) mount(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+		"c/plain.go": "package c\n\n" +
+			"func (p *P) build(host Host) {\n" +
+			"\thost.AddChild(mkLabel())\n" +
+			"}\n",
+	})
+
+	got := collectComposeDirs(cfg)
+	want := []string{filepath.Join(cfg.Roots[0].Dir, "c")}
+	if len(got) != len(want) || got[0] != want[0] {
+		t.Fatalf("collectComposeDirs = %v, want %v", got, want)
+	}
+}
