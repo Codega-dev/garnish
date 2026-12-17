@@ -816,6 +816,12 @@ func decodeAggregate(e ast.Expr) (*models.Aggregate, error) {
 			agg.Func = decodeAggFunc(kv.Value)
 		case "Column":
 			agg.Column, _ = decodeString(kv.Value)
+		case "Format":
+			agg.Format, _ = decodeString(kv.Value)
+		case "Decimals":
+			agg.Decimals, _ = decodeInt(kv.Value)
+		case "FromFraction":
+			agg.FromFraction = decodeBool(kv.Value)
 		}
 	}
 	return agg, nil

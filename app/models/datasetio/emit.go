@@ -562,6 +562,15 @@ func emitAggregate(a models.Aggregate) string {
 	if a.Column != "" {
 		parts = append(parts, "Column: "+strconv.Quote(a.Column))
 	}
+	if a.Format != "" {
+		parts = append(parts, "Format: "+strconv.Quote(a.Format))
+	}
+	if a.Decimals != 0 {
+		parts = append(parts, "Decimals: "+strconv.Itoa(a.Decimals))
+	}
+	if a.FromFraction {
+		parts = append(parts, "FromFraction: true")
+	}
 	return "&models.Aggregate{" + strings.Join(parts, ", ") + "}"
 }
 
