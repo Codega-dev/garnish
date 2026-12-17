@@ -11,6 +11,22 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
+// polled waits for ch while polling s, as the bound Tree does each frame:
+// the chain source delivers pages and writes only from Poll.
+func polled[T any](t *testing.T, s *ChainSource, ch <-chan T) T {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		s.Poll()
+		select {
+		case v := <-ch:
+			return v
+		default:
+		}
+	}
+	t.Fatal("the chain source never delivered")
+	panic("unreachable")
+}
+
 // chainPage waits for a chained Page (Fetch runs on a worker goroutine)
 // and fails on error or timeout.
 func chainPage(t *testing.T, s *ChainSource, parent inputs.RowKey) inputs.Page {
@@ -21,16 +37,11 @@ func chainPage(t *testing.T, s *ChainSource, parent inputs.RowKey) inputs.Page {
 	}
 	ch := make(chan result, 1)
 	s.Page(parent, 0, 0, func(p inputs.Page, err error) { ch <- result{p, err} })
-	select {
-	case r := <-ch:
-		if r.err != nil {
-			t.Fatalf("Page(%q): %v", string(parent), r.err)
-		}
-		return r.p
-	case <-time.After(10 * time.Second):
-		t.Fatalf("Page(%q): done never invoked", string(parent))
-		return inputs.Page{}
+	r := polled(t, s, ch)
+	if r.err != nil {
+		t.Fatalf("Page(%q): %v", string(parent), r.err)
 	}
+	return r.p
 }
 
 // TestChainFromLevels_UsersMembershipsRoles walks a three-level chain
@@ -197,13 +208,8 @@ func TestChainFromLevels_InsertFillsParentField(t *testing.T) {
 	ch := make(chan result, 1)
 	s.InsertUnder(root.Items[0].Key, map[string]string{"group.name": "eng", "role": "admin", "groupId": ""},
 		func(k inputs.RowKey, err error) { ch <- result{k, err} })
-	select {
-	case r := <-ch:
-		if r.err != nil || r.key != "L1/m9" {
-			t.Fatalf("insert = %q, %v; want L1/m9", r.key, r.err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("insert never completed")
+	if r := polled(t, s, ch); r.err != nil || r.key != "L1/m9" {
+		t.Fatalf("insert = %q, %v; want L1/m9", r.key, r.err)
 	}
 	req, ok := log.find("createMemberships")
 	if !ok {
