@@ -329,6 +329,12 @@ func TestTraining_ClickingAStepShowsItAndTransitionsNothing(t *testing.T) {
 	pumpTraining(t, mw, 1280, 900, func() bool { return len(tableRows(tr)) == 1 }, "the run row")
 	tr.SetRunID("r1")
 	pumpTraining(t, mw, 1280, 900, func() bool { return tr.stepper.ActiveKey() == "holdout" }, "the rail to sync")
+	// Wait for the page's late loads before clicking: loadEvidence applies the
+	// shown run's labels and loadRail binds the rail source, and each of these
+	// loads re-syncs the rail to the run's state, which would undo the click.
+	pumpTraining(t, mw, 1280, 900, func() bool {
+		return tr.stepper.Source() != nil && tr.openLabels >= 0
+	}, "the rail source to bind and the evidence to apply")
 
 	g := newGestureHarness(t, tr, 1280, 900)
 	// Settle layout, then click the third step's node (index 2: generating).
