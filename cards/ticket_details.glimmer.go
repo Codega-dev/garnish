@@ -7,6 +7,7 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -67,6 +68,7 @@ func (ticketDetails *TicketDetails) Build() {
 	td_description.SetVisible(false)
 	td_description.SetEditable(false)
 	td_description.SetVariant(theme.EditorPage)
+	td_description.SetStyle(&render.Style{Padding: render.Box{Left: 0, Top: theme.Active().Tokens.Space(1), Right: 0, Bottom: theme.Active().Tokens.Space(1)}})
 	ticketDetails.AddChild(td_description)
 	td_empty := inputs.NewAccordion("td-empty", "0 empty fields")
 	td_empty.SetVisible(false)
@@ -158,6 +160,7 @@ func (ticketDetails *TicketDetails) bindData() {
 		td_section_text := editors.NewEditor("td-section-text", editors.MarkdownFlavor{})
 		td_section_text.SetEditable(false)
 		td_section_text.SetVariant(theme.EditorPage)
+		td_section_text.SetStyle(&render.Style{Padding: render.Box{Left: 0, Top: theme.Active().Tokens.Space(1), Right: 0, Bottom: theme.Active().Tokens.Space(1)}})
 		td_section.AddChild(td_section_text)
 		return td_section, func(r data.Row) {
 			td_section_title.SetText(detailRowText(r.Record, "label"))
