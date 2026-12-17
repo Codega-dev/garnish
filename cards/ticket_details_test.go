@@ -48,6 +48,7 @@ type detailFake struct {
 	templateFields []map[string]any
 	ticketKind     string
 	failMsg        string        // when set, every query answers with this error
+	tmplFailMsg    string        // when set, the template lookups answer with this error
 	gate           chan struct{} // when set, row queries wait for it to close
 	dsl            string        // schema text served at GET /schema/dsl
 	dslFail        bool          // when set, GET /schema/dsl answers 500
@@ -121,11 +122,17 @@ func (f *detailFake) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(q, "__type"):
 		name, _ := req.Variables["t"].(string)
 		fmt.Fprintf(w, `{"data":{"__type":%s}}`, f.typeJSON(name))
-	case strings.Contains(q, "ticketTemplatesByID"):
-		fmt.Fprintf(w, `{"data":{"ticketTemplatesByID":{"name":%q}}}`, f.templateName)
-	case strings.Contains(q, "ticketTemplateFields"):
-		raw, _ := json.Marshal(f.templateFields)
-		fmt.Fprintf(w, `{"data":{"ticketTemplateFields":%s}}`, raw)
+	case strings.Contains(q, "ticketTemplatesByID"), strings.Contains(q, "ticketTemplateFields"):
+		if f.tmplFailMsg != "" {
+			fmt.Fprintf(w, `{"errors":[{"message":%q}]}`, f.tmplFailMsg)
+			return
+		}
+		if strings.Contains(q, "ticketTemplatesByID") {
+			fmt.Fprintf(w, `{"data":{"ticketTemplatesByID":{"name":%q}}}`, f.templateName)
+		} else {
+			raw, _ := json.Marshal(f.templateFields)
+			fmt.Fprintf(w, `{"data":{"ticketTemplateFields":%s}}`, raw)
+		}
 	case strings.Contains(q, "ticketsByID"):
 		fmt.Fprintf(w, `{"data":{"ticketsByID":{"id":"x","kind":%q}}}`, f.ticketKind)
 	default:
@@ -716,6 +723,36 @@ func TestTicketDetails_TemplateDataFields(t *testing.T) {
 	}
 	if pos != len(strategy) {
 		t.Fatalf("field order = %v, want %v in order", labels, strategy)
+	}
+}
+
+// TestTicketDetails_TemplateLookupFailureShowsError keeps the pushed row and
+// shows the error line with its Retry when a template ticket's template
+// lookup fails.
+func TestTicketDetails_TemplateLookupFailureShowsError(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["TemplateTickets"] = append(detailAnchorFieldList(),
+		field("templateId", "UUID", "SCALAR"),
+	)
+	fake.rows["templateTicketsByID"] = map[string]any{
+		"id": "t-1", "title": "SFT run", "templateId": "tmpl-1",
+	}
+	fake.tmplFailMsg = "the template service is unreachable"
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "t-1", "kind": "templatetickets", "title": "SFT run"})
+	pumpDetail(t, d, func() bool { return d.errBox != nil && d.errBox.Base().IsVisible() })
+	if d.title.Text != "SFT run" {
+		t.Errorf("title = %q, want the pushed title to stay", d.title.Text)
+	}
+	if got := d.errText.Text; !strings.Contains(got, "the template service is unreachable") {
+		t.Errorf("error line = %q, want the lookup's reason in it", got)
+	}
+	retry, _ := core.FindByID(d, "td-error-retry").(*inputs.Button)
+	if retry == nil || !retry.Base().IsVisible() {
+		t.Fatalf("Retry button = %v, want it visible beside the error line", retry)
+	}
+	if d.loading.Base().IsVisible() {
+		t.Error("loading indicator still visible after the failure")
 	}
 }
 

@@ -16,9 +16,7 @@ import (
 	"example.com/garnish/app/server/schemaadmin"
 	"example.com/garnish/app/tickets"
 	"example.com/omni/gen/parser"
-	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/timefmt"
@@ -271,7 +269,11 @@ func (d *TicketDetails) fetchTicket(gen int, id, kind string) {
 	tmplName := ""
 	var tmplFields []templateField
 	if kind == "templatetickets" {
-		tmplName, tmplFields = fetchTemplateDetail(ctx, client, row)
+		tmplName, tmplFields, err = fetchTemplateDetail(ctx, client, row)
+		if err != nil {
+			d.postFetchFailure(gen, err)
+			return
+		}
 	}
 	d.q.post(func() {
 		if !d.isCurrent(gen) {
@@ -627,22 +629,6 @@ func (d *TicketDetails) renderEmptyFold(labels []string) {
 		d.emptyList.SetText(strings.Join(labels, "\n"))
 	}
 	d.empty.Base().SetVisible(true)
-}
-
-// detailPropertyRows turns label/value lines into read-only grid rows.
-func detailPropertyRows(id string, rows []detailRow) []inputs.PropertyRow {
-	out := make([]inputs.PropertyRow, len(rows))
-	for i, r := range rows {
-		out[i] = inputs.PropertyRow{
-			Key:      data.Key(id + "-" + strconv.Itoa(i)),
-			Kind:     inputs.PropertyValue,
-			Label:    r.Label,
-			Field:    catalog.FieldSpec{Name: r.Label, Label: r.Label, Type: catalog.FieldString},
-			Value:    r.Value,
-			ReadOnly: true,
-		}
-	}
-	return out
 }
 
 // detailRowText reads a string key off a stamped row's record.
@@ -1228,40 +1214,47 @@ func detailLiteral(id string) string {
 
 // fetchTemplateDetail loads a template ticket's template name and field
 // definitions: the name beside the title, the field rows naming and
-// ordering the data keys.
-func fetchTemplateDetail(ctx context.Context, client *gql.Client, row map[string]any) (string, []templateField) {
+// ordering the data keys. A lookup that fails reports the error so the
+// caller shows the view's error line with its Retry.
+func fetchTemplateDetail(ctx context.Context, client *gql.Client, row map[string]any) (string, []templateField, error) {
 	id := detailString(row, "templateId")
 	if id == "" {
-		return "", nil
+		return "", nil, nil
+	}
+	raw, err := client.Execute(ctx, fmt.Sprintf(`query T { ticketTemplatesByID(id: %s) { name } }`, detailLiteral(id)), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	var nameResp struct {
+		Template *struct {
+			Name string `json:"name"`
+		} `json:"ticketTemplatesByID"`
+	}
+	if err := json.Unmarshal(raw, &nameResp); err != nil {
+		return "", nil, err
 	}
 	name := ""
-	raw, err := client.Execute(ctx, fmt.Sprintf(`query T { ticketTemplatesByID(id: %s) { name } }`, detailLiteral(id)), nil)
-	if err == nil {
-		var resp struct {
-			Template *struct {
-				Name string `json:"name"`
-			} `json:"ticketTemplatesByID"`
-		}
-		if json.Unmarshal(raw, &resp) == nil && resp.Template != nil {
-			name = resp.Template.Name
-		}
+	if nameResp.Template != nil {
+		name = nameResp.Template.Name
+	}
+	raw, err = client.Execute(ctx, fmt.Sprintf(`query F { ticketTemplateFields(filter: {templateId: {_eq: %s}}) { fieldName displayOrder } }`, detailLiteral(id)), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	var fieldsResp struct {
+		Fields []struct {
+			FieldName    string `json:"fieldName"`
+			DisplayOrder int    `json:"displayOrder"`
+		} `json:"ticketTemplateFields"`
+	}
+	if err := json.Unmarshal(raw, &fieldsResp); err != nil {
+		return "", nil, err
 	}
 	var fields []templateField
-	raw, err = client.Execute(ctx, fmt.Sprintf(`query F { ticketTemplateFields(filter: {templateId: {_eq: %s}}) { fieldName displayOrder } }`, detailLiteral(id)), nil)
-	if err == nil {
-		var resp struct {
-			Fields []struct {
-				FieldName    string `json:"fieldName"`
-				DisplayOrder int    `json:"displayOrder"`
-			} `json:"ticketTemplateFields"`
-		}
-		if json.Unmarshal(raw, &resp) == nil {
-			for _, f := range resp.Fields {
-				fields = append(fields, templateField{Name: f.FieldName, Order: f.DisplayOrder})
-			}
-		}
+	for _, f := range fieldsResp.Fields {
+		fields = append(fields, templateField{Name: f.FieldName, Order: f.DisplayOrder})
 	}
-	return name, fields
+	return name, fields, nil
 }
 
 // BodyText reports the description the view currently shows, so a test can
