@@ -7,7 +7,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/authstate"
 	"example.com/garnish/app/server/gql"
-	"example.com/omnitable"
+	"example.com/omni/omnitable"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
