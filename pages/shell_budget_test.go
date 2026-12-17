@@ -87,6 +87,7 @@ func testCount() int {
 func TestMain(m *testing.M) {
 	beginLogin = func(string, string, func(string, error)) {}
 	code := m.Run()
+	removeFixtures()
 	if code == 0 {
 		builds := shellBuilds.Load()
 		if testing.Verbose() && testing.Short() {
