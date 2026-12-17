@@ -7,8 +7,10 @@ import (
 
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/garnishemit"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -274,8 +276,8 @@ func TestDesigner_CloseLastRestoresPlaceholder(t *testing.T) {
 }
 
 // TestDesigner_OpenLoadFailureLeavesNoOrphanTab guards the error path in
-// openCanvasTab: a failed disk load reports through setStatus and must NOT
-// add a half-baked tab.
+// openCanvasTab: a failed disk load reports through the shell note and the
+// designer's alert, and must NOT add a half-baked tab.
 func TestDesigner_OpenLoadFailureLeavesNoOrphanTab(t *testing.T) {
 	d := newTestDesigner(t)
 	startCount := d.canvasTabs.Stack().Count()
@@ -429,23 +431,86 @@ func TestDesigner_SignalWireEditIsUndoable(t *testing.T) {
 	}
 }
 
-// TestDesigner_UndoStatusNamesTheStep verifies the undo/redo status line
-// carries the mutation label when the step has one (e.g. a drop), so the
-// threaded OpReplaceTree labels reach the user.
-func TestDesigner_UndoStatusNamesTheStep(t *testing.T) {
+// TestDesigner_UndoSuccessSendsNoText verifies a working undo/redo sends
+// the shell no Note with text: the canvas already shows the stepped
+// change, and the Clear retires any earlier note on the operation's topic.
+func TestDesigner_UndoSuccessSendsNoText(t *testing.T) {
 	d := newTestDesigner(t)
 	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !d.canvas.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
 		t.Fatal("drop failed")
 	}
-	var msg string
-	d.Undo(func(s string) { msg = s })
-	if msg != "Undo Add widget." {
-		t.Errorf("Undo status = %q, want %q", msg, "Undo Add widget.")
+	var notes []notify.Note
+	collect := notify.Func(func(n notify.Note) { notes = append(notes, n) })
+	d.Undo(collect)
+	for _, n := range notes {
+		if n.Text != "" {
+			t.Errorf("Undo note = %+v, want no text on topic %q", n, n.Topic)
+		}
 	}
-	d.Redo(func(s string) { msg = s })
-	if msg != "Redo Add widget." {
-		t.Errorf("Redo status = %q, want %q", msg, "Redo Add widget.")
+	notes = nil
+	d.Redo(collect)
+	for _, n := range notes {
+		if n.Text != "" {
+			t.Errorf("Redo note = %+v, want no text on topic %q", n, n.Topic)
+		}
+	}
+}
+
+// TestDesigner_SelectionSendsNoNote verifies selecting a widget and
+// clearing the selection send the shell no Note with text — the canvas and
+// the inspector already show the selection.
+func TestDesigner_SelectionSendsNoNote(t *testing.T) {
+	d := newTestDesigner(t)
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+	if !d.canvas.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
+		t.Fatal("drop failed")
+	}
+	var notes []notify.Note
+	d.SubscribeNotified(func(n notify.Note) { notes = append(notes, n) })
+
+	id := d.canvas.Doc().Root.Children[0].ID
+	d.canvas.SelectNode(id) // triggers onCanvasSelect
+	d.canvas.SelectNode("") // clears it
+	for _, n := range notes {
+		if n.Text != "" {
+			t.Errorf("selection note = %+v, want no text", n)
+		}
+	}
+}
+
+// TestDesigner_SaveFailureThenSuccessOneToast drives one path's save to
+// fail and then succeed: both notes carry the same Topic (save:<path>),
+// and the main page ends up holding a single toast — the success.
+func TestDesigner_SaveFailureThenSuccessOneToast(t *testing.T) {
+	d := newTestDesigner(t)
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
+
+	dir := t.TempDir()
+	page := filepath.Join(dir, "pages", "home.garnish") // pages/ absent: the write fails
+	d.canvas.Path = page
+
+	s := bareShell(t)
+	var seen []notify.Note
+	sink := notify.Func(func(n notify.Note) {
+		seen = append(seen, n)
+		s.showNote(n)
+	})
+
+	d.Save(sink)
+	if len(seen) != 1 || seen[0].Kind != notify.Error || seen[0].Topic != "save:"+page {
+		t.Fatalf("failed save reported %v, want one Error on save:%s", seen, page)
+	}
+	if err := os.MkdirAll(filepath.Dir(page), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.Save(sink)
+	if len(seen) != 2 || seen[1].Kind != notify.Success || seen[1].Topic != seen[0].Topic {
+		t.Fatalf("save notes = %v, want the success on the failure's topic", seen)
+	}
+	toasts := mainToasts(t, s)
+	if len(toasts) != 1 || toasts[0].Body != "Saved "+page || toasts[0].Severity != inputs.NoticeSuccess {
+		t.Fatalf("toasts = %+v, want the single success toast", toasts)
 	}
 }
 

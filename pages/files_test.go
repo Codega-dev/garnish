@@ -8,6 +8,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/editors/docx"
@@ -40,7 +41,7 @@ func TestFiles_DoubleClickGoFileAddsTab(t *testing.T) {
 
 	f := NewFiles()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	f.Wire(func(string) {})
+	f.Wire(nil)
 	feW := core.FindByID(f, "files-page-explorer")
 	fe, ok := feW.(*files.FileExplorer)
 	if !ok {
@@ -105,7 +106,8 @@ func TestFiles_DocxOpenAndSaveRoundTrip(t *testing.T) {
 
 	f := NewFiles()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	f.Wire(func(string) {})
+	var notes []notify.Note
+	f.Wire(notify.Func(func(n notify.Note) { notes = append(notes, n) }))
 
 	view, ed, err := f.buildDocxEditorTab(docPath, data)
 	if err != nil {
@@ -128,11 +130,13 @@ func TestFiles_DocxOpenAndSaveRoundTrip(t *testing.T) {
 
 	// Save writes a re-readable archive and clears dirty.
 	f.editorByPath[docPath] = ed
-	saved := ""
-	f.setStatus = func(s string) { saved = s }
 	f.persistEditor(docPath, ed.Source())
-	if saved != "Saved "+docPath {
-		t.Fatalf("status = %q", saved)
+	if len(notes) == 0 {
+		t.Fatal("persistEditor reported no note")
+	}
+	if last := notes[len(notes)-1]; last.Kind != notify.Success ||
+		last.Topic != "save:"+docPath || last.Text != "Saved "+docPath {
+		t.Fatalf("last note = %+v, want Success on save:%s", last, docPath)
 	}
 	if ed.IsDirty() {
 		t.Error("editor still dirty after save")
@@ -170,7 +174,7 @@ func TestFiles_DocxLiveFenceRoundTrip(t *testing.T) {
 
 	f := NewFiles()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	f.Wire(func(string) {})
+	f.Wire(nil)
 
 	_, ed, err := f.buildDocxEditorTab(docPath, data)
 	if err != nil {
@@ -200,7 +204,6 @@ func TestFiles_DocxLiveFenceRoundTrip(t *testing.T) {
 	// Save (snapshot provider runs headlessly; fallback is fine) and
 	// reopen: the fence is live again with the same body.
 	f.editorByPath[docPath] = ed
-	f.setStatus = func(string) {}
 	f.persistEditor(docPath, ed.Source())
 	back, err := os.ReadFile(docPath)
 	if err != nil {
@@ -243,7 +246,7 @@ func TestFiles_DocxFenceSnapshotEdges(t *testing.T) {
 	docPath := filepath.Join(root, "snap.docx")
 	f := NewFiles()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	f.Wire(func(string) {})
+	f.Wire(nil)
 	_, ed, err := f.buildDocxEditorTab(docPath, data)
 	if err != nil {
 		t.Fatalf("buildDocxEditorTab: %v", err)

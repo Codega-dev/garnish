@@ -261,8 +261,9 @@ func barOf(t *testing.T, s *MainPage) *inputs.Container {
 // sitting between the query side and the voice/account side.
 func TestTopBarOrder(t *testing.T) {
 	s := bareShell(t)
-	// The page's children, in order: the bar above the rail and content.
-	wantPage := []string{"Alert1", "auth-gate", topBarID, "main-rail", "main-status"}
+	// The page's children, in order: the bar above the rail and content,
+	// and last the toast sink that replaced the status line.
+	wantPage := []string{"Alert1", "auth-gate", topBarID, "main-rail", "main-toasts"}
 	kids := s.Children()
 	if len(kids) != len(wantPage) {
 		t.Fatalf("page has %d children, want %d", len(kids), len(wantPage))
@@ -271,6 +272,18 @@ func TestTopBarOrder(t *testing.T) {
 		if w.ID() != wantPage[i] {
 			t.Errorf("page child %d = %q, want %q", i, w.ID(), wantPage[i])
 		}
+	}
+	// The last child is the message surface: a NotificationList in the
+	// Toasts layout wearing the Toasts Light variant's fields.
+	toasts, ok := kids[len(kids)-1].(*inputs.NotificationList)
+	if !ok {
+		t.Fatalf("last child = %T, want *inputs.NotificationList", kids[len(kids)-1])
+	}
+	if toasts.ListLayout != inputs.NotificationListLayoutToasts {
+		t.Errorf("toast list layout = %v, want Toasts", toasts.ListLayout)
+	}
+	if toasts.Surface != inputs.NoticeStandard || toasts.MaxVisible != 3 {
+		t.Errorf("toast list surface/maxVisible = %v/%d, want the Toasts Light %v/3", toasts.Surface, toasts.MaxVisible, inputs.NoticeStandard)
 	}
 	bar := barOf(t, s)
 	if bar.Parent() != core.Widget(s.BaseWidget) {

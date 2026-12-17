@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/ops"
 	"example.com/garnish/app/server/schemaadmin"
 	"example.com/garnish/cards"
@@ -417,21 +418,22 @@ func TestWarnStaleBindings(t *testing.T) {
 	doc := schemaTestDoc()
 	doc.Datasets[0].Columns = []models.ColumnBinding{{Field: "title"}, {Field: "gone"}}
 	d := schemaTestDesigner(t, doc)
-	var statuses []string
-	d.SubscribeStatusChanged(func(s string) { statuses = append(statuses, s) })
+	var notes []notify.Note
+	d.SubscribeNotified(func(n notify.Note) { notes = append(notes, n) })
 
 	d.warnStaleBindings()
-	if len(statuses) != 1 || !strings.Contains(statuses[0], "1 bound column") {
-		t.Fatalf("statuses = %v, want the stale-column warning", statuses)
+	if len(notes) != 1 || notes[0].Kind != notify.Warning || notes[0].Topic != "schema-drift" ||
+		!strings.Contains(notes[0].Text, "1 bound column") {
+		t.Fatalf("notes = %v, want the stale-column warning", notes)
 	}
 
 	doc.Datasets[0].Columns = []models.ColumnBinding{{Field: "title"}}
 	d2 := schemaTestDesigner(t, doc)
-	var clean []string
-	d2.SubscribeStatusChanged(func(s string) { clean = append(clean, s) })
+	var clean []notify.Note
+	d2.SubscribeNotified(func(n notify.Note) { clean = append(clean, n) })
 	d2.warnStaleBindings()
 	if len(clean) != 0 {
-		t.Fatalf("statuses = %v, want silence for a clean page", clean)
+		t.Fatalf("notes = %v, want silence for a clean page", clean)
 	}
 }
 

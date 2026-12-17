@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"example.com/garnish/app/models/garnishemit"
 	"example.com/garnish/app/models/goread"
 	"example.com/garnish/app/models/gowrite"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/supervise"
 	"github.com/ricochet2200/glimmer/core"
@@ -110,22 +112,116 @@ func findNodeByID(n *models.NodeJSON, id string) *models.NodeJSON {
 	return nil
 }
 
-// TestMainPage_StatusSlotPresent pins the shell status line: Build
-// installs a main-status label the HostEnv Status hook resolves live.
-func TestMainPage_StatusSlotPresent(t *testing.T) {
-	mp := &MainPage{BaseWidget: core.NewBaseWidget("mainPage")}
-	mp.Build()
-	lbl, ok := core.FindByID(mp, "main-status").(*inputs.Label)
-	if !ok || lbl == nil {
-		t.Fatal("Build: missing status label with id main-status")
+// mainToasts reads the shell's toast sink: the notices main-toasts shows.
+func mainToasts(t *testing.T, s *MainPage) []*inputs.Notice {
+	t.Helper()
+	list, ok := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
+	if !ok || list == nil {
+		t.Fatal("main-toasts NotificationList not found")
 	}
-	mp.setStatus("hello")
-	if lbl.Text != "hello" {
-		t.Errorf("status text = %q, want hello", lbl.Text)
+	host, ok := core.FindByID(list, list.ID()+".stack").(*inputs.Container)
+	if !ok || host == nil {
+		t.Fatal("main-toasts stack host not found")
+	}
+	var out []*inputs.Notice
+	for _, ch := range host.Children() {
+		if n, ok := ch.(*inputs.Notice); ok {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// TestMainPage_ToastSlotPresent pins the shell message surface: Build
+// installs the main-toasts NotificationList, showNote puts a Note under its
+// Topic, and an empty Text takes the Topic's toast away.
+func TestMainPage_ToastSlotPresent(t *testing.T) {
+	mp := bareShell(t)
+	if _, ok := core.FindByID(mp, "main-toasts").(*inputs.NotificationList); !ok {
+		t.Fatal("Build: missing NotificationList with id main-toasts")
+	}
+	mp.showNote(notify.Note{Topic: "save:/tmp/a.md", Kind: notify.Success, Text: "Saved /tmp/a.md"})
+	notices := mainToasts(t, mp)
+	if len(notices) != 1 || notices[0].Body != "Saved /tmp/a.md" || notices[0].Severity != inputs.NoticeSuccess {
+		t.Fatalf("toasts = %+v, want the single success toast", notices)
+	}
+	// An empty Text removes the Topic's toast.
+	mp.showNote(notify.Note{Topic: "save:/tmp/a.md"})
+	if got := mainToasts(t, mp); len(got) != 0 {
+		t.Errorf("toasts after Clear = %+v, want none", got)
 	}
 	// A layout without the slot degrades gracefully instead of panicking.
 	bare := &MainPage{BaseWidget: core.NewBaseWidget("mainPage")}
-	bare.setStatus("nowhere")
+	bare.showNote(notify.Note{Topic: "t", Kind: notify.Error, Text: "boom"})
+}
+
+// TestMainPage_MessageDoesNotMoveOtherChildren pins that showing a message
+// never reflows the shell: toasts float in an overlay, so every other child
+// keeps the bounds it had with no message showing.
+func TestMainPage_MessageDoesNotMoveOtherChildren(t *testing.T) {
+	s := bareShell(t)
+	frame := render.Rect{X: 0, Y: 0, W: 1280, H: 800}
+	s.Measure(render.Constraints{MaxW: frame.W, MaxH: frame.H})
+	s.Layout(frame)
+	before := childBounds(s)
+	if len(before) == 0 {
+		t.Fatal("no children to compare")
+	}
+	s.showNote(notify.Note{Topic: "save:/x.md", Kind: notify.Error, Text: "Save failed: boom"})
+	s.Measure(render.Constraints{MaxW: frame.W, MaxH: frame.H})
+	s.Layout(frame)
+	after := childBounds(s)
+	for id, want := range before {
+		if got := after[id]; got != want {
+			t.Errorf("child %s bounds = %+v with a message showing, want %+v", id, got, want)
+		}
+	}
+}
+
+// childBounds maps every child of the shell except the toast sink (which
+// owns no inline space) to its laid-out bounds.
+func childBounds(s *MainPage) map[string]render.Rect {
+	out := map[string]render.Rect{}
+	for _, ch := range s.Children() {
+		if ch.ID() == "main-toasts" {
+			continue
+		}
+		out[ch.ID()] = ch.Bounds()
+	}
+	return out
+}
+
+// TestMainPage_ToastKindsStayOrExpire pins the toast rule: Error and
+// Warning stay until closed, Info and Success time out — after 10 full
+// AutoHideDuration updates only the persistent kinds still show.
+func TestMainPage_ToastKindsStayOrExpire(t *testing.T) {
+	s := bareShell(t)
+	list, ok := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
+	if !ok || list == nil {
+		t.Fatal("main-toasts NotificationList not found")
+	}
+	list.MaxVisible = 4 // keep the fold cap out of this test's way
+	s.showNote(notify.Note{Topic: "info", Kind: notify.Info, Text: "Nothing to save."})
+	s.showNote(notify.Note{Topic: "success", Kind: notify.Success, Text: "Saved /x.md"})
+	s.showNote(notify.Note{Topic: "warning", Kind: notify.Warning, Text: "Stale bound columns."})
+	s.showNote(notify.Note{Topic: "error", Kind: notify.Error, Text: "Save failed: boom"})
+	for i := 0; i < 10*list.AutoHideDuration; i++ {
+		list.Update()
+	}
+	var got []string
+	for _, n := range mainToasts(t, s) {
+		got = append(got, n.Body)
+	}
+	sort.Strings(got)
+	want := []string{"Save failed: boom", "Stale bound columns."}
+	if len(got) != len(want) {
+		t.Fatalf("toasts after 10 timeouts = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("toasts after 10 timeouts = %v, want %v", got, want)
+		}
+	}
 }
 
 // TestWindowTitleForDir pins the OS window title rule: the project's

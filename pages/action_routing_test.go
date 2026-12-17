@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
@@ -52,7 +53,7 @@ func TestActionFocus_FileSaveRoutesByFocus(t *testing.T) {
 			// Re-run registrations in the tested order on a fresh registry
 			// to prove Handles are order-independent (Declare is idempotent).
 			reg := action.New()
-			noop := func(string) {}
+			noop := notify.Func(nil)
 			if order == "designer-first" {
 				d.RegisterCommands(reg, noop)
 				f.RegisterCommands(reg, d, noop)

@@ -33,7 +33,7 @@ func TestFiles_DoubleClickAlreadyOpenSelectsItsTab(t *testing.T) {
 
 	f := NewFiles()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	f.Wire(func(string) {})
+	f.Wire(nil)
 	fe := core.FindByID(f, "files-page-explorer").(*files.FileExplorer)
 	tabs := core.FindByID(f, "files-editors-tabs").(*inputs.TabView)
 	f.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
@@ -96,7 +96,7 @@ func TestFiles_DoubleClickAlreadyOpen_ThroughDispatcher(t *testing.T) {
 
 	f := NewFiles()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	f.Wire(func(string) {})
+	f.Wire(nil)
 	fe := core.FindByID(f, "files-page-explorer").(*files.FileExplorer)
 	tabs := core.FindByID(f, "files-editors-tabs").(*inputs.TabView)
 	f.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})

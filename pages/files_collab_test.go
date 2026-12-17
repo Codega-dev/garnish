@@ -85,7 +85,7 @@ func TestFiles_CollabAttachSaveEpoch(t *testing.T) {
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	relay := &fakeCollabRelay{subs: map[string][]func(collab.Event){}}
 	f.UseCollab(relay, stubCollabExec{})
-	f.Wire(func(string) {})
+	f.Wire(nil)
 	fe, ok := core.FindByID(f, "files-page-explorer").(*files.FileExplorer)
 	if !ok {
 		t.Fatalf("files-page-explorer not found / wrong type")

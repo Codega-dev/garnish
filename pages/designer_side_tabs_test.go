@@ -9,6 +9,7 @@ import (
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/models/goread"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/cards"
@@ -145,7 +146,7 @@ func TestDesignerChatIsTabbed(t *testing.T) {
 	// The test store must be set before Start: the restore then runs
 	// synchronously, so the assertions see a settled tab.
 	chat.SetSessionStore(chatTabFakeStore{})
-	d.RegisterCommands(reg, func(string) {})
+	d.RegisterCommands(reg, notify.Func(nil))
 	chat.Update()
 	panels := chat.Panels()
 	if len(panels) != 1 {
@@ -215,7 +216,7 @@ func TestProjectSwitchRescopesDesignerChat(t *testing.T) {
 	}
 	chat.SetSessionStore(chatTabFakeStore{})
 	reg := action.New()
-	d.RegisterCommands(reg, func(string) {})
+	d.RegisterCommands(reg, notify.Func(nil))
 	if got := chat.Scope(); got != "designer" {
 		t.Fatalf("initial scope = %q, want designer", got)
 	}
@@ -226,11 +227,11 @@ func TestProjectSwitchRescopesDesignerChat(t *testing.T) {
 	if err := WriteProjectMarker(dir, "codega", "pages/main_widget.glimmer.go"); err != nil {
 		t.Fatal(err)
 	}
-	statuses := make([]string, 0, 1)
-	d.OpenProject(dir, func(s string) { statuses = append(statuses, s) })
+	var notes []notify.Note
+	d.OpenProject(dir, notify.Func(func(n notify.Note) { notes = append(notes, n) }))
 	want := "designer:" + filepath.Base(dir)
 	if got := chat.Scope(); got != want {
-		t.Errorf("scope after switch = %q, want %q (status %q)", got, want, statuses)
+		t.Errorf("scope after switch = %q, want %q (notes %v)", got, want, notes)
 	}
 }
 

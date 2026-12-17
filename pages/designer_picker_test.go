@@ -3,6 +3,7 @@ package pages
 import (
 	"testing"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
@@ -36,8 +37,8 @@ func TestDesigner_PromptOpenProjectUsesPickerSeam(t *testing.T) {
 		gotTitle, gotSeed = title, activePath
 		onPick(dir)
 	}
-	var statuses []string
-	status := func(s string) { statuses = append(statuses, s) }
+	var notes []notify.Note
+	status := notify.Func(func(n notify.Note) { notes = append(notes, n) })
 	d.PromptOpenProject(status)
 
 	if calls != 1 {
@@ -50,7 +51,7 @@ func TestDesigner_PromptOpenProjectUsesPickerSeam(t *testing.T) {
 		t.Errorf("picker seed = %q, want ActivePath %q", gotSeed, seed)
 	}
 	if got := d.ProjectRoot(); got != dir {
-		t.Fatalf("ProjectRoot after pick = %q, want %q (status %q)", got, dir, statuses)
+		t.Fatalf("ProjectRoot after pick = %q, want %q (notes %v)", got, dir, notes)
 	}
 
 	// Cancel: the seam answers "" and the open project stays put.
@@ -58,7 +59,7 @@ func TestDesigner_PromptOpenProjectUsesPickerSeam(t *testing.T) {
 		calls++
 		onPick("")
 	}
-	before := len(statuses)
+	before := len(notes)
 	d.PromptOpenProject(status)
 	if calls != 2 {
 		t.Fatalf("pickDir called %d times after cancel, want 2", calls)
@@ -66,7 +67,7 @@ func TestDesigner_PromptOpenProjectUsesPickerSeam(t *testing.T) {
 	if got := d.ProjectRoot(); got != dir {
 		t.Errorf("ProjectRoot after cancel = %q, want unchanged %q", got, dir)
 	}
-	if len(statuses) != before {
-		t.Errorf("cancel reported status %q, want none", statuses[before:])
+	if len(notes) != before {
+		t.Errorf("cancel reported note %v, want none", notes[before:])
 	}
 }

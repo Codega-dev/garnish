@@ -3,6 +3,7 @@ package pages
 import (
 	"testing"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/templateseeds"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
@@ -20,15 +21,15 @@ func seedFixture() templateseeds.Seed {
 	}
 }
 
-func newTemplatesForTest(t *testing.T, dir string) (*Templates, *[]string) {
+func newTemplatesForTest(t *testing.T, dir string) (*Templates, *[]notify.Note) {
 	t.Helper()
 	prev := theme.Active()
 	theme.SetTheme(themes.Light())
 	t.Cleanup(func() { theme.SetTheme(prev) })
 	page := unmountAtEnd(t, NewTemplates())
-	var statuses []string
-	page.Wire(func() string { return dir }, func(s string) { statuses = append(statuses, s) })
-	return page, &statuses
+	var notes []notify.Note
+	page.Wire(func() string { return dir }, notify.Func(func(n notify.Note) { notes = append(notes, n) }))
+	return page, &notes
 }
 
 func writeSeed(t *testing.T, dir, slug string) {
@@ -91,7 +92,7 @@ func TestTemplatesSelectRowFillsDetail(t *testing.T) {
 func TestTemplatesSaveRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	writeSeed(t, dir, "acme")
-	page, statuses := newTemplatesForTest(t, dir)
+	page, notes := newTemplatesForTest(t, dir)
 	page.selectSeedRow(inputs.RowActivated{Node: &inputs.TreeNode{Record: map[string]any{"key": "step-2"}}})
 	title, _ := core.FindByID(page, "templates-in-title").(*inputs.TextInput)
 	title.SetText("Renamed step")
@@ -103,8 +104,12 @@ func TestTemplatesSaveRoundTrip(t *testing.T) {
 	if got[2].Title != "Renamed step" {
 		t.Fatalf("saved title: %q", got[2].Title)
 	}
-	if last := (*statuses)[len(*statuses)-1]; last != `Saved "acme".` {
-		t.Fatalf("status: %q", last)
+	if len(*notes) == 0 {
+		t.Fatal("saveDetail reported no note")
+	}
+	if last := (*notes)[len(*notes)-1]; last.Kind != notify.Success ||
+		last.Topic != "template-save:acme" || last.Text != `Saved "acme".` {
+		t.Fatalf("last note = %+v, want Success on template-save:acme with %q", last, `Saved "acme".`)
 	}
 }
 
@@ -129,14 +134,17 @@ func TestTemplatesAddTask(t *testing.T) {
 func TestTemplatesDeleteEpicRefused(t *testing.T) {
 	dir := t.TempDir()
 	writeSeed(t, dir, "acme")
-	page, statuses := newTemplatesForTest(t, dir)
+	page, notes := newTemplatesForTest(t, dir)
 	page.selectSeedRow(inputs.RowActivated{Node: &inputs.TreeNode{Record: map[string]any{"key": "epic"}}})
 	page.deleteSelected()
 	if len(page.seed) != 4 {
 		t.Fatalf("epic deleted")
 	}
-	if last := (*statuses)[len(*statuses)-1]; last == "" {
-		t.Fatalf("expected refusal status")
+	if len(*notes) == 0 {
+		t.Fatal("expected refusal note")
+	}
+	if last := (*notes)[len(*notes)-1]; last.Kind != notify.Info || last.Text == "" {
+		t.Fatalf("refusal note = %+v, want Info with text", last)
 	}
 }
 

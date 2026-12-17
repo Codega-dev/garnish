@@ -327,11 +327,6 @@ func TestShellPresence_AbsentAtStartHidesDevTabsAndHotkey(t *testing.T) {
 	if starts, _ := hk.counts(); starts != 0 {
 		t.Errorf("hotkey started %d times while mci is absent, want 0", starts)
 	}
-	if lbl, ok := core.FindByID(s, "main-status").(*inputs.Label); ok && lbl != nil {
-		if strings.Contains(lbl.Text, "recording") {
-			t.Errorf("recording cue %q shows while the hotkey is unregistered", lbl.Text)
-		}
-	}
 	// Let any stray load goroutine fire: none may reach an mci handler.
 	if n := settlePluginCalls(s, omni); n != 0 {
 		t.Errorf("%d mci handler calls while mci is absent, want 0", n)

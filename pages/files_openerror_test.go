@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/render"
 )
 
 // newWiredFiles builds a Files page wired over root (chdir'd so the
-// explorer roots there). Returns the page.
-func newWiredFiles(t *testing.T, root string) *Files {
+// explorer roots there), with every shell note collected. Returns the page
+// and the collected notes.
+func newWiredFiles(t *testing.T, root string) (*Files, *[]notify.Note) {
 	t.Helper()
 	prev, _ := os.Getwd()
 	if err := os.Chdir(root); err != nil {
@@ -21,15 +23,16 @@ func newWiredFiles(t *testing.T, root string) *Files {
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 	f := unmountAtEnd(t, NewFiles())
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	f.Wire(func(string) {})
+	var notes []notify.Note
+	f.Wire(notify.Func(func(n notify.Note) { notes = append(notes, n) }))
 	f.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
-	return f
+	return f, &notes
 }
 
 // TestFiles_OpenErrorShowsAlert: a read failure surfaces in the
 // file-browser alert instead of silently doing nothing.
 func TestFiles_OpenErrorShowsAlert(t *testing.T) {
-	f := newWiredFiles(t, t.TempDir())
+	f, notes := newWiredFiles(t, t.TempDir())
 	if f.alert == nil {
 		t.Fatal("file-browser-alert not found / wired")
 	}
@@ -47,6 +50,10 @@ func TestFiles_OpenErrorShowsAlert(t *testing.T) {
 	if got := f.alert.BodyText(); !strings.Contains(got, "weird.md") || !strings.Contains(got, "boom") {
 		t.Errorf("alert body = %q, want it to name the file + reason", got)
 	}
+	// The alert is the one report: a failed open is not also a shell toast.
+	if len(*notes) != 0 {
+		t.Errorf("shell notes = %v, want none — the alert already reported", *notes)
+	}
 
 	f.clearOpenError()
 	if f.alert.Open {
@@ -54,10 +61,46 @@ func TestFiles_OpenErrorShowsAlert(t *testing.T) {
 	}
 }
 
+// TestFiles_OpenErrorWithoutAlertReportsToShell pins the other half of the
+// one-report rule: the shell toast carries the failure only when the file
+// browser's own alert is missing.
+func TestFiles_OpenErrorWithoutAlertReportsToShell(t *testing.T) {
+	f, notes := newWiredFiles(t, t.TempDir())
+	f.alert = nil
+	f.showOpenError("notes/weird.md", "couldn't read file: boom")
+	if len(*notes) != 1 {
+		t.Fatalf("notes = %v, want exactly one shell report", *notes)
+	}
+	if (*notes)[0].Kind != notify.Error || (*notes)[0].Topic != "open:notes/weird.md" {
+		t.Errorf("note = %+v, want one Error on open:notes/weird.md", (*notes)[0])
+	}
+}
+
+// TestFiles_OpenSuccessSendsNoText pins the open-success seam: opening a
+// file sends the shell no Note with text — the tab strip already shows the
+// file — and the Clear retires any earlier failure note on the topic.
+func TestFiles_OpenSuccessSendsNoText(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.md"), []byte("# A"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fe := unmountAtEnd(t, NewFilesEditor())
+	fe.UseFS(localfs.New(), filepath.ToSlash(dir))
+	var notes []notify.Note
+	fe.Wire(notify.Func(func(n notify.Note) { notes = append(notes, n) }))
+
+	fe.openPath(filepath.ToSlash(filepath.Join(dir, "a.md")))
+	for _, n := range notes {
+		if n.Text != "" {
+			t.Errorf("open note = %+v, want no text", n)
+		}
+	}
+}
+
 // TestFiles_BuildEditorTabRecoversPanic: a parse/construction panic
 // becomes an error (so the open shows the alert) rather than crashing.
 func TestFiles_BuildEditorTabRecoversPanic(t *testing.T) {
-	f := newWiredFiles(t, t.TempDir())
+	f, _ := newWiredFiles(t, t.TempDir())
 	// A well-formed markdown file builds without error.
 	if _, _, err := f.buildEditorTab("a.md", "# ok\n\nbody"); err != nil {
 		t.Fatalf("valid markdown should build: %v", err)
@@ -72,7 +115,7 @@ func TestFiles_OpenMissingFileSurfacesError(t *testing.T) {
 	if err := os.WriteFile(md, []byte("# Hi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f := newWiredFiles(t, root)
+	f, _ := newWiredFiles(t, root)
 	// Remove the file after the explorer would have listed it, then drive
 	// the FS read directly through the page's open error path.
 	_ = os.Remove(md)
