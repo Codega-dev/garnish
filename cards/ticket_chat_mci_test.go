@@ -129,6 +129,8 @@ func (s *mciTestServer) handler() http.HandlerFunc {
 			s.comments = append(s.comments, `{"id":"c-user","body":"placeholder"}`)
 			s.mu.Unlock()
 			_, _ = io.WriteString(w, `{"data":{"createTicketComments":{"id":"c-user"}}}`)
+		case strings.Contains(req.Query, "ticketCommentTurns"):
+			_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[]}}`)
 		case strings.Contains(req.Query, "commentDetails"):
 			_, _ = io.WriteString(w, `{"data":{"commentDetails":[]}}`)
 		default:
@@ -344,6 +346,8 @@ func TestTicketChatPanel_SendFailureKeepsThread(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-1","kind":"human"}]}}`)
 		case strings.Contains(req.Query, "createTicketComments"):
 			_, _ = io.WriteString(w, `{"data":null,"errors":[{"message":"In field \"authorId\": Expected \"UUID\", found null."}]}`)
+		case strings.Contains(req.Query, "ticketCommentTurns"):
+			_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[]}}`)
 		case strings.Contains(req.Query, "commentDetails"):
 			_, _ = io.WriteString(w, `{"data":{"commentDetails":[]}}`)
 		default:
@@ -442,6 +446,8 @@ func TestTicketChatPanel_SendRevivesTornDownBinding(t *testing.T) {
 			posts++
 			mu.Unlock()
 			_, _ = io.WriteString(w, `{"data":{"createTicketComments":{"id":"c-9"}}}`)
+		case strings.Contains(req.Query, "ticketCommentTurns"):
+			_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[]}}`)
 		case strings.Contains(req.Query, "commentDetails"):
 			_, _ = io.WriteString(w, `{"data":{"commentDetails":[]}}`)
 		default:
@@ -530,6 +536,8 @@ func TestTicketChatPanel_SendEchoesInstantlyAndReconciles(t *testing.T) {
 			comments = append(comments, `{"id":"c-2","body":"echo me"}`)
 			mu.Unlock()
 			_, _ = io.WriteString(w, `{"data":{"createTicketComments":{"id":"c-2"}}}`)
+		case strings.Contains(req.Query, "ticketCommentTurns"):
+			_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[]}}`)
 		case strings.Contains(req.Query, "commentDetails"):
 			_, _ = io.WriteString(w, `{"data":{"commentDetails":[]}}`)
 		default:
