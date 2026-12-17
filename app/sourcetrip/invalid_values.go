@@ -36,6 +36,8 @@ type InvalidValue struct {
 // Reported, per slot:
 //   - a theme.ColorValue string theme.ParseColorValue rejects (an unknown
 //     token such as "token:Theme/Tertiary", or a malformed literal);
+//   - a theme.GradientValue string theme.ParseGradientValue refuses (a
+//     malformed angle, stop, colour or number);
 //   - an enum value enumNameFromAny cannot name (Want = the option names);
 //   - a color.RGBA / *color.RGBA string that is a ref theme.ResolveColorRef
 //     rejects, or neither a ref nor a hex literal;
@@ -82,8 +84,8 @@ func InvalidValues(typeName, id string, props map[string]any) []InvalidValue {
 						if !ok || unset(v) {
 							continue
 						}
-						if kind, bad := badColorScalar(ef.GoType, v); bad {
-							add(fmt.Sprintf("%s[%d].%s", f.Name, i, ef.Name), kind, v, validColorNames())
+						if kind, want, bad := badColorScalar(ef.GoType, v); bad {
+							add(fmt.Sprintf("%s[%d].%s", f.Name, i, ef.Name), kind, v, want)
 						}
 					}
 				}
@@ -92,8 +94,8 @@ func InvalidValues(typeName, id string, props map[string]any) []InvalidValue {
 					add(f.Name, "enum value", raw, enumOptionNames(f))
 				}
 			default:
-				if kind, bad := badColorScalar(f.GoType, raw); bad {
-					add(f.Name, kind, raw, validColorNames())
+				if kind, want, bad := badColorScalar(f.GoType, raw); bad {
+					add(f.Name, kind, raw, want)
 				}
 			}
 		}
@@ -148,40 +150,55 @@ func unset(raw any) bool {
 	return ok && s == ""
 }
 
-// badColorScalar reports whether raw, stored in a colour slot of goType, has
-// no Go spelling scalarToGoLit can write, and what it was meant to be. A
-// non-colour goType is never reported.
-func badColorScalar(goType string, raw any) (kind string, bad bool) {
+// gradientFormWant names the GradientValue storage form a save refusal's Want
+// list shows: "<angle>deg" followed by, per stop, ";<colour> <offset>" with an
+// optional " <opacity>" (theme.GradientValue.String).
+const gradientFormWant = "<angle>deg;<colour> <offset>[ <opacity>];…"
+
+// badColorScalar reports whether raw, stored in a colour or gradient slot of
+// goType, has no Go spelling scalarToGoLit can write, what it was meant to be,
+// and what would have been valid. A goType it does not model is never
+// reported.
+func badColorScalar(goType string, raw any) (kind string, want string, bad bool) {
 	switch goType {
 	case "theme.ColorValue":
 		s, ok := raw.(string)
 		if !ok {
-			return "colour", true
+			return "colour", validColorNames(), true
 		}
 		if _, ok := theme.ParseColorValue(s); ok {
-			return "", false
+			return "", "", false
 		}
 		if theme.IsColorRef(s) {
-			return "colour token", true
+			return "colour token", validColorNames(), true
 		}
-		return "colour", true
+		return "colour", validColorNames(), true
 	case "*color.RGBA", "color.RGBA":
 		s, ok := raw.(string)
 		if !ok {
-			return "colour", true
+			return "colour", validColorNames(), true
 		}
 		if theme.IsColorRef(s) {
 			if _, ok := theme.ResolveColorRef(s); ok {
-				return "", false
+				return "", "", false
 			}
-			return "colour token", true
+			return "colour token", validColorNames(), true
 		}
 		if _, ok := parseHexColor(s); ok {
-			return "", false
+			return "", "", false
 		}
-		return "colour", true
+		return "colour", validColorNames(), true
+	case "theme.GradientValue":
+		s, ok := raw.(string)
+		if !ok {
+			return "gradient", gradientFormWant, true
+		}
+		if _, ok := theme.ParseGradientValue(s); ok {
+			return "", "", false
+		}
+		return "gradient", gradientFormWant, true
 	}
-	return "", false
+	return "", "", false
 }
 
 // enumOptionNames lists f's option names, in schema order.
