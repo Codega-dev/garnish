@@ -138,7 +138,7 @@ enumerates which capabilities each layout exposes.
   both ship one), user-removable and re-addable through the gear,
   linked from the project menu. Settings content varies per app, so it
   lives in pages, not chrome.
-- **Notice strip + status line** — the shell reserves presentation for
+- **Notice strip + toasts** — the shell reserves presentation for
   global messages (build reports, save outcomes). All six scaffold
   templates carry a closed Warning-severity strip (`main-alert`, a
   `NotificationList` in the Stack layout — a lone banner, per [the
@@ -146,17 +146,29 @@ enumerates which capabilities each layout exposes.
   page](../../../../glimmer/docs/kb/widgets/display/notification-list/index.md);
   the sidebar nests it atop the side column since its root is
   horizontal), and garnish's `MainPage` wires its `Alert1` through the
-  `Alerter` presenter. The shell status line is implemented on `MainPage`
-  (`main-status` slot); scaffold templates carry the strip only — a
-  status label with no driver would be dead chrome, so template status
-  waits for the first scaffolded app that needs one. Above the rail sits
-  garnish's top bar (`top-bar`): the project menu button, the palette
-  search field, the voice control and the signed-in account — hidden
-  until sign-in, raised with the rail by the auth gate (pages/top_bar.go).
-  Voice uses neither notification slot: on `MainPage` the top bar's mic
-  lights while a recording runs and each outcome arrives as a caption
-  beside it on the bar (the controller publishes through the shell's UI
-  bridge; see the voice-commands page).
+  `Alerter` presenter. garnish's `MainPage` additionally carries the
+  shell toasts (`main-toasts`): a `NotificationList` in the Toasts
+  layout (variant "Toasts Light") as the main page's last child. Toasts
+  take no layout space, so a message never moves the rest of the shell.
+  A message is a `notify.Note{Topic, Kind, Text}` (`app/notify`) handed
+  to the shell through `HostEnv.Notify`; the four kinds are `Info`,
+  `Success`, `Warning` and `Error`. `Warning` and `Error` toasts are
+  persistent — they stay until dismissed — while `Info` and `Success`
+  auto-hide. One `Topic` per operation:subject (`save:<path>`,
+  `open:<path>`, …) carries both outcomes of the same operation, so a
+  retry replaces the earlier message, and an empty `Text` (or
+  `Notify.Clear(topic)`) removes the toast on that topic — a success
+  with nothing to say clears the failure it replaces. Scaffold
+  templates carry the strip only — a toast surface with no driver would
+  be dead chrome, so template toasts wait for the first scaffolded app
+  that needs one. Above the rail sits garnish's top bar (`top-bar`):
+  the project menu button, the palette search field, the voice control
+  and the signed-in account — hidden until sign-in, raised with the
+  rail by the auth gate (pages/top_bar.go). Voice uses neither shell
+  message surface: on `MainPage` the top bar's mic lights while a
+  recording runs and each outcome arrives as a caption beside it on the
+  bar (the controller publishes through the shell's UI bridge; see the
+  voice-commands page).
 - **Unsaved-changes aggregate on close** — behavior, all shells.
   Shipped (scaffolded) apps still need the close-interception half:
   that hook belongs in glimmer's `MainWindow`, which today offers only
@@ -164,7 +176,7 @@ enumerates which capabilities each layout exposes.
   deferred across the repo boundary, not waived.
 
 App-level services arrive as fields, not globals: `HostEnv`
-(actions, status line, alert presenter, ticket selection, fonts) is
+(actions, shell toasts, alert presenter, ticket selection, fonts) is
 built once in `main`/`newMainPage` and threaded into pages at `Wire`
 time, so the next service joins the struct instead of every `Wire`
 signature. Services are stable per app — what changes with selection
