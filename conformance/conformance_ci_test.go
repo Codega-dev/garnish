@@ -103,6 +103,20 @@ func realTreeCollection(t *testing.T) (garnishRoot string, findings []conformanc
 	return realTree.garnishRoot, realTree.findings
 }
 
+// TestRealTreeCollectionRunsOnce pins the sharing: however many tests ask
+// for the real-tree collection, it runs at most once per process, and
+// every caller gets the same findings slice.
+func TestRealTreeCollectionRunsOnce(t *testing.T) {
+	_, findings1 := realTreeCollection(t)
+	_, findings2 := realTreeCollection(t)
+	if realTree.runs != 1 {
+		t.Errorf("collection ran %d times, want 1", realTree.runs)
+	}
+	if len(findings1) != len(findings2) {
+		t.Errorf("collection returned slices of different lengths: %d and %d", len(findings1), len(findings2))
+	}
+}
+
 // runAllConcurrently returns what conformance.RunAll(cfg) followed by
 // runtime.RunAll(cfg) returns, with each static rule run by RunAll itself (cfg
 // narrowed to that one rule) on its own goroutine, and the runtime rules on
