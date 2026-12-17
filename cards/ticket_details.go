@@ -56,7 +56,7 @@ type TicketDetails struct {
 
 	title           *inputs.Label
 	template        *inputs.Label
-	meta            *inputs.PropertyGrid
+	meta            *inputs.Container
 	fields          *inputs.Container
 	status          *inputs.Container
 	long            *inputs.Container
@@ -68,7 +68,7 @@ type TicketDetails struct {
 	errBox          *inputs.Container
 	errText         *inputs.Label
 
-	metaSrc  *inputs.PropertySliceSource
+	metaSrc  *inputs.SliceSource[detailRow]
 	fieldSrc *inputs.SliceSource[detailRow]
 	longSrc  *inputs.SliceSource[detailSection]
 
@@ -126,7 +126,7 @@ func NewTicketDetails() *TicketDetails {
 	d.Build()
 	d.title, _ = core.FindByID(d, "td-title").(*inputs.Label)
 	d.template, _ = core.FindByID(d, "td-template").(*inputs.Label)
-	d.meta, _ = core.FindByID(d, "td-meta").(*inputs.PropertyGrid)
+	d.meta, _ = core.FindByID(d, "td-meta").(*inputs.Container)
 	d.fields, _ = core.FindByID(d, "td-fields").(*inputs.Container)
 	d.status, _ = core.FindByID(d, "td-status").(*inputs.Container)
 	d.long, _ = core.FindByID(d, "td-long").(*inputs.Container)
@@ -138,10 +138,7 @@ func NewTicketDetails() *TicketDetails {
 	d.errBox, _ = core.FindByID(d, "td-error").(*inputs.Container)
 	d.errText, _ = core.FindByID(d, "td-error-text").(*inputs.Label)
 
-	if d.meta != nil {
-		d.metaSrc = inputs.NewPropertySliceSource()
-		d.meta.SetSource(d.metaSrc)
-	}
+	// meta source is wired in bindData, beside the field source.
 	if d.description != nil {
 		// conformance:ignore wire-config — Flavor is not a catalog field and ticket_details.glimmer.go has no round-trip drop budget
 		d.description.SetFlavor(editors.MarkdownFlavor{})
@@ -460,7 +457,8 @@ func (d *TicketDetails) renderMeta(row map[string]any) {
 		d.meta.Base().SetVisible(len(rows) > 0)
 	}
 	if d.metaSrc != nil {
-		d.metaSrc.SetRows(detailPropertyRows("td-meta", rows))
+		d.metaSrc.Items = append([]detailRow(nil), rows...)
+		d.metaSrc.Reload()
 	}
 }
 

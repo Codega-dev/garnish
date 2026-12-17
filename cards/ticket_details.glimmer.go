@@ -29,7 +29,9 @@ func (ticketDetails *TicketDetails) Build() {
 	td_template.Typography = theme.UITextStyleCaption
 	td_head.AddChild(td_template)
 	ticketDetails.AddChild(td_head)
-	td_meta := inputs.NewPropertyGrid("td-meta")
+	td_meta := inputs.NewContainer("td-meta")
+	catalog.ApplyVariant(td_meta, "Container", "Plain")
+	td_meta.SetLayout(layout.NewAutoGridLayout(theme.Active().Tokens.Space(55), theme.Active().Tokens.Space(theme.GapUnitTight), theme.Active().Tokens.Space(theme.GapUnitTight)))
 	td_meta.SetVisible(false)
 	ticketDetails.AddChild(td_meta)
 	td_status := inputs.NewContainer("td-status")
@@ -83,6 +85,33 @@ func (ticketDetails *TicketDetails) Build() {
 
 // bindData wires this card's datasets to their widgets.
 func (ticketDetails *TicketDetails) bindData() {
+	td_meta, _ := core.FindByID(ticketDetails, "td-meta").(*inputs.Container)
+	ticketDetails.metaSrc = &inputs.SliceSource[detailRow]{
+		Key: func(r detailRow) inputs.RowKey { return inputs.RowKey(r.Label) },
+		Row: func(r detailRow) inputs.Row {
+			return inputs.Row{Key: inputs.RowKey(r.Label), Record: map[string]any{"label": r.Label, "value": r.Value}}
+		},
+	}
+	if td_meta != nil {
+		td_meta.SetSource(ticketDetails.metaSrc, func() (core.Widget, func(data.Row)) {
+			td_meta_cell := inputs.NewContainer("td-meta-cell")
+			catalog.ApplyVariant(td_meta_cell, "Container", "Plain")
+			td_meta_cell.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+			td_meta_label := inputs.NewLabel("td-meta-label", "")
+			td_meta_label.Typography = theme.UITextStyleLabel
+			td_meta_cell.AddChild(td_meta_label)
+			td_meta_value := inputs.NewLabel("td-meta-value", "")
+			td_meta_value.SetSelectable(true)
+			td_meta_value.Wrap = true
+			td_meta_value.SetStretch(1, 0)
+			td_meta_cell.AddChild(td_meta_value)
+			return td_meta_cell, func(r data.Row) {
+				td_meta_label.SetText(detailRowText(r.Record, "label"))
+				td_meta_value.SetText(detailRowText(r.Record, "value"))
+			}
+		})
+	}
+
 	td_fields, _ := core.FindByID(ticketDetails, "td-fields").(*inputs.Container)
 	ticketDetails.fieldSrc = &inputs.SliceSource[detailRow]{
 		Key: func(r detailRow) inputs.RowKey { return inputs.RowKey(r.Label) },
