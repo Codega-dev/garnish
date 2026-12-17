@@ -3,6 +3,7 @@ package cards
 import (
 	"encoding/json"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/tickets"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -48,6 +50,7 @@ type detailFake struct {
 	templateFields []map[string]any
 	ticketKind     string
 	failMsg        string        // when set, every query answers with this error
+	tmplFailMsg    string        // when set, the template lookups answer with this error
 	gate           chan struct{} // when set, row queries wait for it to close
 	dsl            string        // schema text served at GET /schema/dsl
 	dslFail        bool          // when set, GET /schema/dsl answers 500
@@ -121,11 +124,17 @@ func (f *detailFake) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(q, "__type"):
 		name, _ := req.Variables["t"].(string)
 		fmt.Fprintf(w, `{"data":{"__type":%s}}`, f.typeJSON(name))
-	case strings.Contains(q, "ticketTemplatesByID"):
-		fmt.Fprintf(w, `{"data":{"ticketTemplatesByID":{"name":%q}}}`, f.templateName)
-	case strings.Contains(q, "ticketTemplateFields"):
-		raw, _ := json.Marshal(f.templateFields)
-		fmt.Fprintf(w, `{"data":{"ticketTemplateFields":%s}}`, raw)
+	case strings.Contains(q, "ticketTemplatesByID"), strings.Contains(q, "ticketTemplateFields"):
+		if f.tmplFailMsg != "" {
+			fmt.Fprintf(w, `{"errors":[{"message":%q}]}`, f.tmplFailMsg)
+			return
+		}
+		if strings.Contains(q, "ticketTemplatesByID") {
+			fmt.Fprintf(w, `{"data":{"ticketTemplatesByID":{"name":%q}}}`, f.templateName)
+		} else {
+			raw, _ := json.Marshal(f.templateFields)
+			fmt.Fprintf(w, `{"data":{"ticketTemplateFields":%s}}`, raw)
+		}
 	case strings.Contains(q, "ticketsByID"):
 		fmt.Fprintf(w, `{"data":{"ticketsByID":{"id":"x","kind":%q}}}`, f.ticketKind)
 	default:
@@ -312,12 +321,12 @@ func TestTicketDetails_AnchorFieldsFromPushedRow(t *testing.T) {
 // TestTicketDetails_LiveIntrospectionShape drives the whole fetch against a
 // fake that answers list root fields with the live server's nesting (NON_NULL
 // > LIST > NON_NULL > OBJECT): the kind's type still resolves, and an
-// Epic-like ticket shows its owner, plan number, objective, acceptance and
+// Epic-like ticket shows its owner, Epic number, objective, acceptance and
 // description.
 func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 	fake := newDetailFake(t)
 	fake.types["Epics"] = append(detailAnchorFieldList(),
-		field("planNumber", "Int", "SCALAR"),
+		field("epicNumber", "Int", "SCALAR"),
 		field("objective", "String", "SCALAR"),
 		field("acceptance", "String", "SCALAR"),
 	)
@@ -325,7 +334,7 @@ func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 	acceptance := "1. the diff builds\n2. the tests pass"
 	fake.rows["epicsByID"] = map[string]any{
 		"id": "d-1", "title": "Plan 1030",
-		"planNumber":  1030,
+		"epicNumber":  1030,
 		"objective":   objective,
 		"acceptance":  acceptance,
 		"description": "# Plan 1030\n\nThe description body.",
@@ -338,8 +347,8 @@ func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 	if got, _ := detailValueOf(d.shownMeta, "Owner"); got != "Rick Smith" {
 		t.Errorf("Owner = %q, want Rick Smith", got)
 	}
-	if got, _ := detailValueOf(d.shownFields, "Plan number"); got != "1030" {
-		t.Errorf("Plan number = %q, want 1030", got)
+	if got, _ := detailValueOf(d.shownFields, "Epic number"); got != "1030" {
+		t.Errorf("Epic number = %q, want 1030", got)
 	}
 	sections := map[string]string{}
 	for _, s := range d.longSections {
@@ -719,6 +728,36 @@ func TestTicketDetails_TemplateDataFields(t *testing.T) {
 	}
 }
 
+// TestTicketDetails_TemplateLookupFailureShowsError keeps the pushed row and
+// shows the error line with its Retry when a template ticket's template
+// lookup fails.
+func TestTicketDetails_TemplateLookupFailureShowsError(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["TemplateTickets"] = append(detailAnchorFieldList(),
+		field("templateId", "UUID", "SCALAR"),
+	)
+	fake.rows["templateTicketsByID"] = map[string]any{
+		"id": "t-1", "title": "SFT run", "templateId": "tmpl-1",
+	}
+	fake.tmplFailMsg = "the template service is unreachable"
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "t-1", "kind": "templatetickets", "title": "SFT run"})
+	pumpDetail(t, d, func() bool { return d.errBox != nil && d.errBox.Base().IsVisible() })
+	if d.title.Text != "SFT run" {
+		t.Errorf("title = %q, want the pushed title to stay", d.title.Text)
+	}
+	if got := d.errText.Text; !strings.Contains(got, "the template service is unreachable") {
+		t.Errorf("error line = %q, want the lookup's reason in it", got)
+	}
+	retry, _ := core.FindByID(d, "td-error-retry").(*inputs.Button)
+	if retry == nil || !retry.Base().IsVisible() {
+		t.Fatalf("Retry button = %v, want it visible beside the error line", retry)
+	}
+	if d.loading.Base().IsVisible() {
+		t.Error("loading indicator still visible after the failure")
+	}
+}
+
 // Nil rows and empty ids clear every face; a late fetch for the cleared
 // ticket is dropped.
 func TestTicketDetails_ClearsOnNil(t *testing.T) {
@@ -799,6 +838,33 @@ func TestTicketDetails_PeopleAlwaysShown(t *testing.T) {
 	}
 }
 
+// TestTicketDetails_NoPeopleClaimBeforeLoad keeps both people rows hidden
+// while the fetch is held and the pushed row carries no person for a seat,
+// then reads Unassigned for the empty seats once the full row has landed.
+func TestTicketDetails_NoPeopleClaimBeforeLoad(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["Epics"] = detailAnchorFieldList()
+	fake.rows["epicsByID"] = map[string]any{
+		"id":    "d-1",
+		"title": "People",
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "People"})
+	if _, ok := detailValueOf(d.shownMeta, "Owner"); ok {
+		t.Error("Owner row shown while the fetch is held and the pushed row carries no owner, want it hidden")
+	}
+	if _, ok := detailValueOf(d.shownMeta, "Assignee"); ok {
+		t.Error("Assignee row shown while the fetch is held and the pushed row carries no assignee, want it hidden")
+	}
+	pumpDetail(t, d, func() bool { return d.loaded })
+	if got, ok := detailValueOf(d.shownMeta, "Assignee"); !ok || got != "Unassigned" {
+		t.Errorf("Assignee = %q (found %v), want Unassigned after the fetch lands with no assignee", got, ok)
+	}
+	if got, ok := detailValueOf(d.shownMeta, "Owner"); !ok || got != "Unassigned" {
+		t.Errorf("Owner = %q (found %v), want Unassigned after the fetch lands with no owner", got, ok)
+	}
+}
+
 // TestTicketDetails_LayoutFitsContent checks the view fits its content: a
 // 120-character title wraps onto more than one line inside the view at
 // 600 px wide, the field section has zero height with no kind fields, and
@@ -858,6 +924,174 @@ func TestTicketDetails_LayoutFitsContent(t *testing.T) {
 		}
 	}
 	walk(d, "ticket-details")
+}
+
+// edgeFixture builds the view the left-edge and heading-gap tests measure:
+// a title, two short fields, two long-text sections and a description. Text
+// starts with low-bearing letters so first-glyph ink reflects the layout,
+// not the letterform.
+func edgeFixture(t *testing.T) *TicketDetails {
+	t.Helper()
+	fake := newDetailFake(t)
+	fake.types["Epics"] = []detailFieldInfo{
+		{Name: "id", Type: "UUID", Kind: "SCALAR"},
+		{Name: "title", Type: "String", Kind: "SCALAR"},
+		{Name: "execTier", Type: "String", Kind: "SCALAR"},
+		{Name: "repo", Type: "String", Kind: "SCALAR"},
+		{Name: "notes", Type: "String", Kind: "SCALAR"},
+		{Name: "review", Type: "String", Kind: "SCALAR"},
+	}
+	title := "Build the detail column for the tickets page"
+	fake.rows["epicsByID"] = map[string]any{
+		"id":          "d-1",
+		"title":       title,
+		"execTier":    "tier-1",
+		"repo":        "garnish",
+		"notes":       strings.Repeat("New sections stack below the fields. ", 4),
+		"review":      strings.Repeat("Reviewers read the diff before merge. ", 4),
+		"description": "Lay the page out so one selection drives both panes.",
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": title})
+	pumpDetail(t, d, func() bool { return d.loaded })
+	nat := d.Measure(render.Constraints{MaxW: 600, MaxH: 1 << 20})
+	d.Layout(render.Rect{W: 600, H: nat.H})
+	return d
+}
+
+// edgeSections lists the laid-out long-text sections in order: one heading
+// label and one text editor per section.
+func edgeSections(t *testing.T, d *TicketDetails) ([]*inputs.Label, []*editors.Editor) {
+	t.Helper()
+	long, _ := core.FindByID(d, "td-long").(*inputs.Container)
+	if long == nil {
+		t.Fatal("td-long missing")
+	}
+	var titles []*inputs.Label
+	var texts []*editors.Editor
+	for _, kid := range long.Children() {
+		sec, _ := kid.(*inputs.Container)
+		if sec == nil || !sec.Base().IsVisible() {
+			continue
+		}
+		for _, gk := range sec.Children() {
+			switch g := gk.(type) {
+			case *inputs.Label:
+				titles = append(titles, g)
+			case *editors.Editor:
+				texts = append(texts, g)
+			}
+		}
+	}
+	if len(titles) != len(texts) {
+		t.Fatalf("sections: %d headings, %d texts", len(titles), len(texts))
+	}
+	return titles, texts
+}
+
+// edgeLime is the backdrop the left-edge test paints under the view so every
+// text pixel stands out.
+type edgeLime struct{}
+
+func (edgeLime) RGBA() (r, g, b, a uint32) { return 0, 0xFFFF, 0, 0xFFFF }
+
+// inkX scans a widget's laid-out band top to bottom and returns the x of the
+// first pixel that is neither the lime backdrop nor the near-white page
+// fill: the left edge of the widget's first text glyph.
+func inkX(img *image.RGBA, r render.Rect) int {
+	for y := r.Y; y < r.Y+r.H; y++ {
+		for x := r.X; x < r.X+r.W; x++ {
+			c := img.RGBAAt(x, y)
+			rr, gg, bb := int(c.R), int(c.G), int(c.B)
+			if !((gg > 200 && rr < 60 && bb < 60) || (rr > 220 && gg > 215 && bb > 225)) {
+				return x
+			}
+		}
+	}
+	return -1
+}
+
+// TestTicketDetails_OneLeftEdge checks the view has one left edge: at 600 px
+// wide, the title, the first field label, each section heading, each
+// section's first text glyph and the description's first text glyph start at
+// the same x within 1 px.
+func TestTicketDetails_OneLeftEdge(t *testing.T) {
+	withTheme(t)
+	d := edgeFixture(t)
+	surf := canvas.NewCPUSurface(600, d.Bounds().H+8)
+	surf.FillRect(image.Rect(0, 0, 600, d.Bounds().H+8), edgeLime{})
+	d.Draw(surf)
+	img := surf.Image()
+
+	title, _ := core.FindByID(d, "td-title").(*inputs.Label)
+	fieldLabel, _ := core.FindByID(d, "td-field-label").(*inputs.Label)
+	description, _ := core.FindByID(d, "td-description").(*editors.Editor)
+	secTitles, secTexts := edgeSections(t, d)
+	if title == nil || fieldLabel == nil || description == nil {
+		t.Fatal("fixture missing the title, a field label or the description")
+	}
+	if len(secTitles) != 2 || len(secTexts) != 2 {
+		t.Fatalf("fixture has %d sections, want 2", len(secTitles))
+	}
+
+	type edge struct {
+		name string
+		x    int
+	}
+	edges := []edge{
+		{"title", inkX(img, title.Bounds())},
+		{"first field label", inkX(img, fieldLabel.Bounds())},
+	}
+	for i, s := range secTitles {
+		edges = append(edges, edge{fmt.Sprintf("section %d heading", i), inkX(img, s.Bounds())})
+	}
+	for i, s := range secTexts {
+		edges = append(edges, edge{fmt.Sprintf("section %d text", i), inkX(img, s.Bounds())})
+	}
+	edges = append(edges, edge{"description text", inkX(img, description.Bounds())})
+
+	lo, hi := edges[0].x, edges[0].x
+	for _, e := range edges {
+		if e.x < 0 {
+			t.Errorf("%s: no ink in its band", e.name)
+			continue
+		}
+		lo, hi = min(lo, e.x), max(hi, e.x)
+	}
+	if hi-lo > 1 {
+		var names []string
+		for _, e := range edges {
+			names = append(names, fmt.Sprintf("%s x=%d", e.name, e.x))
+		}
+		t.Errorf("left edges spread %d px (%s), want within 1 px", hi-lo, strings.Join(names, ", "))
+	}
+}
+
+// TestTicketDetails_TextSitsUnderHeading checks text sits tight under its
+// heading: the gap from a section heading's bottom to its text's first line
+// is at most 2 Space units, for the long sections and the description.
+func TestTicketDetails_TextSitsUnderHeading(t *testing.T) {
+	withTheme(t)
+	d := edgeFixture(t)
+	unit := theme.Active().Tokens.Space(theme.GapUnitTight)
+	secTitles, secTexts := edgeSections(t, d)
+	if len(secTitles) != 2 {
+		t.Fatalf("fixture has %d sections, want 2", len(secTitles))
+	}
+	for i := range secTitles {
+		gap := secTexts[i].Bounds().Y - secTitles[i].Bounds().Bottom()
+		if gap < 0 || gap > 2*unit {
+			t.Errorf("section %d: heading bottom to text top is %d px, want 0 to %d px (2 Space units)", i, gap, 2*unit)
+		}
+	}
+	head, _ := core.FindByID(d, "td-description-heading").(*inputs.Label)
+	desc, _ := core.FindByID(d, "td-description").(*editors.Editor)
+	if head == nil || desc == nil {
+		t.Fatal("fixture missing the description heading or editor")
+	}
+	if gap := desc.Bounds().Y - head.Bounds().Bottom(); gap < 0 || gap > 2*unit {
+		t.Errorf("description: heading bottom to text top is %d px, want 0 to %d px (2 Space units)", gap, 2*unit)
+	}
 }
 
 // widgetID names a widget for failure messages.

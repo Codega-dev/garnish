@@ -12,7 +12,7 @@ func TestRuleBacklogCounts(t *testing.T) {
 		want := len(exemptions[rule]) + len(advisoryBaseline[rule])
 		switch rule {
 		case "hand-compose":
-			want += len(handComposeBacklog) + len(handComposeUnconverted)
+			want += len(handComposeBacklog)
 		case "doc-invariant":
 			want += len(pkgDocBacklog) + len(cmdInvariantBacklog)
 		case "scan":
@@ -21,13 +21,5 @@ func TestRuleBacklogCounts(t *testing.T) {
 		if got := RuleBacklog(rule); got != want {
 			t.Errorf("RuleBacklog(%q) = %d, want %d", rule, got, want)
 		}
-	}
-
-	saved := goBuiltCellsBacklog
-	goBuiltCellsBacklog = map[string]int{"a.go": 5, "b.go": 1}
-	t.Cleanup(func() { goBuiltCellsBacklog = saved })
-	want := len(exemptions["go-built-cells"]) + len(advisoryBaseline["go-built-cells"]) + 2
-	if got := RuleBacklog("go-built-cells"); got != want {
-		t.Errorf(`RuleBacklog("go-built-cells") = %d, want %d (files counted, not their counts)`, got, want)
 	}
 }

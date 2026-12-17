@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ import (
 type recordServer struct {
 	*httptest.Server
 	rows     map[string]string // id → JSON object (or "null")
-	requests int
+	requests atomic.Int32
 }
 
 func newRecordServer(t *testing.T, queryField string, rows map[string]string) *recordServer {
@@ -49,7 +50,7 @@ func newRecordServer(t *testing.T, queryField string, rows map[string]string) *r
 		}
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &req)
-		rs.requests++
+		rs.requests.Add(1)
 		id, _ := req.Variables["id"].(string)
 		row, ok := rs.rows[id]
 		if !ok {
@@ -175,8 +176,8 @@ func TestRecordE2E_AFormWithNoRecordShowsNothing(t *testing.T) {
 	if got := f.title.Text; got != "" {
 		t.Errorf("title = %q on a form with no record — the designer's placeholder reads as data", got)
 	}
-	if srv.requests != 0 {
-		t.Errorf("%d requests from a scope with no id, want 0", srv.requests)
+	if n := srv.requests.Load(); n != 0 {
+		t.Errorf("%d requests from a scope with no id, want 0", n)
 	}
 }
 

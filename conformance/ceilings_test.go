@@ -9,8 +9,8 @@ import (
 
 // Ceilings on the shrink-only lists.
 //
-// defaultExemptions, customSpacingBacklog, handComposeBacklog and
-// handComposeUnconverted are shrink-only by convention ("never add an
+// defaultExemptions, customSpacingBacklog and handComposeBacklog are
+// shrink-only by convention ("never add an
 // entry"), and TestExemptionsAreNotStale only checks that an entry still
 // earns its keep — not that the list did not grow. TestShrinkOnlyListsDoNotGrow
 // pins each list's size (and, for the file→count maps, the sum of counts)
@@ -49,9 +49,6 @@ const (
 
 	handComposeBacklogLenCeiling = 8
 	handComposeBacklogSumCeiling = 20
-
-	handComposeUnconvertedLenCeiling = 51
-	handComposeUnconvertedSumCeiling = 276
 )
 
 // actualShrinkSizes reads the live shrink-only lists into the same key
@@ -64,12 +61,8 @@ func actualShrinkSizes() map[string]int {
 	}
 	actual["customSpacingBacklog.len"] = len(customSpacingBacklog())
 	actual["handComposeBacklog.len"] = len(handComposeBacklog)
-	actual["handComposeUnconverted.len"] = len(handComposeUnconverted)
 	for _, n := range handComposeBacklog {
 		actual["handComposeBacklog.sum"] += n
-	}
-	for _, n := range handComposeUnconverted {
-		actual["handComposeUnconverted.sum"] += n
 	}
 	return actual
 }
@@ -84,8 +77,6 @@ func ceilingSizes() map[string]int {
 	ceiling["customSpacingBacklog.len"] = customSpacingLenCeiling
 	ceiling["handComposeBacklog.len"] = handComposeBacklogLenCeiling
 	ceiling["handComposeBacklog.sum"] = handComposeBacklogSumCeiling
-	ceiling["handComposeUnconverted.len"] = handComposeUnconvertedLenCeiling
-	ceiling["handComposeUnconverted.sum"] = handComposeUnconvertedSumCeiling
 	return ceiling
 }
 

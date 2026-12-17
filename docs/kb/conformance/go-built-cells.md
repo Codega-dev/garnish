@@ -9,17 +9,16 @@ it is visible to the designer, none of it is edited in the canvas, and no
 other rule objected: `hand-compose` never sees an `AddChild`, and
 `composed-cell` is silent because nothing is hand-painted. The page renders,
 the canvas lies. The rule lives in `conformance/gobuiltcells.go`
-(registered `go-built-cells`, Advisory, RL weight 0.0).
+(registered `go-built-cells`, Blocking, RL weight 0.10).
 
 ## What is flagged
 
 Scope: Consumer-tier files (`cards/`, `pages/`, `widgets/`) that are not
-`*.glimmer.go`, `*_shot.go` or `_test.go`, and whose directory contains at
-least one `*.glimmer.go`. Only then is the plain `.go` file a companion
-the scope reads; directories with no `.glimmer.go` stage programmatic UI by
-design and stay out of scope. The `cards/refscreens/` scratch tree is out of
-scope and is not scanned (skipped via `isRefscreenKey`, like the spacing
-rules).
+`*_shot.go` or `_test.go`, and whose directory contains at least one
+`*.glimmer.go`. Only then is the plain `.go` file a companion the scope
+reads; directories with no `.glimmer.go` stage programmatic UI by design and
+stay out of scope. The `cards/refscreens/` scratch tree is out of scope and
+is not scanned (skipped via `isRefscreenKey`, like the spacing rules).
 
 Three shapes are flagged, all in such a companion file:
 
@@ -32,10 +31,13 @@ Three shapes are flagged, all in such a companion file:
   `dialogs`, `datetime`, `charts`, `editors`, `files`, `graphs`, `uml`,
   `dock`) and `<Field>` is any exported field (the `StartAdornment` shape).
 
+**Inside a `.glimmer.go` only `Build()` and the generated `bindData` are exempt** (2026-12-05): a template or helper function there that builds cells is flagged like one in a plain `.go`, because the designer reads `Build()` only.
+
 Not flagged: `Cells: nil`, `row.Cells = nil`, the same code in a directory
-with no `.glimmer.go`, in the `.glimmer.go` itself, in `_shot.go` or
-`_test.go`, a `Cells` line carrying the ignore directive, a constructor
-kept in a local (`lbl := inputs.NewLabel(...)` never lands in a binding).
+with no `.glimmer.go`, inside `Build()` or the generated `bindData` of a
+`.glimmer.go`, in `_shot.go` or `_test.go`, a `Cells` line carrying the
+ignore directive, a constructor kept in a local
+(`lbl := inputs.NewLabel(...)` never lands in a binding).
 
 An intentionally custom cell opts out with a line-level override, the same
 grammar as the other rules:
@@ -69,36 +71,20 @@ codec both round-trip it: `TestTreeColumnCellTemplateRoundTripVariantAndSet`
 and `TestTreeColumnCellTemplateRoundTrip` in `app/sourcetrip/`, and
 `TestCellTemplate_RoundTripsVariantAndSet` in `app/models/datasetio/`.
 
-## Backlog and what retires it
+## Severity
 
-The rule lands Advisory with a shrink-only backlog
-(`conformance/gobuiltcells_backlog.go`, `file → count`): the
-inspector-style stamped editor rows that are programmatic by design today
-(`cards/inspector.go` (10), `cards/variants.go` (3),
-`cards/variants_descendants.go` (3), `cards/field_conditions.go` (3),
-`cards/variants_rules.go` (2), `cards/table_card.go` (2), and once each in
-`pages/configure_data.go`, `cards/variants_conditions.go`,
-`cards/signal_connector.go`, `cards/chat_tickets.go`,
-`cards/chart_bind_panel.go`, `cards/buttongroup_bind_panel.go`,
-`cards/board_bind_panel.go`). A file's findings stay Advisory while their
-count is at or under its entry; findings in a file with no entry, or beyond
-its entry, are re-stamped Blocking with an `above the go-built-cells
-backlog` prefix — new code declares its cells up front. Never add an
-entry. A file leaves the map by moving its cells into a `CellTemplate`.
-
-`cards/refscreens/` (untracked scratch present only in the owner's
-checkout) is out of scope for the backlog and for the rule: it is not
-listed, edited, or counted, and `CheckGoBuiltCells` does not scan it (the
-same skip the spacing rules use, through `isRefscreenKey`).
+Every finding is Blocking — there is no backlog and no advisory branch.
+Cells are declared up front (a column `CellTemplate` or a stamped
+container template); a file that builds cells behind a binding fails the
+gate until its cells move into a `CellTemplate`.
 
 ## Gate
 
-`go test ./conformance/ -run 'TestCheckGoBuiltCells|TestCheckGoBuiltCells_skipsRefscreens|TestGoBuiltCellsBacklogShrinkOnly'`
-covers the flagged forms, the not-flagged forms (nil `Cells`, directory
-without a `.glimmer.go`, the `.glimmer.go` itself, `_shot.go`, `_test.go`,
-local variable), the `cards/refscreens/` skip
-(`TestCheckGoBuiltCells_skipsRefscreens`), the ignore directive, and the
-escalation with and without a backlog entry. `TestGoBuiltCellsBacklogShrinkOnly` logs entries whose
-count fell (prune them) and fails on an entry whose file is gone. The
-full-tier `go test ./conformance/...` run proves the live tree has no
-finding outside the backlog.
+`go test ./conformance/ -run 'TestCheckGoBuiltCells'` covers the flagged
+forms, the not-flagged forms (nil `Cells`, directory without a
+`.glimmer.go`, the `.glimmer.go` itself, `_shot.go`, `_test.go`, local
+variable), the `cards/refscreens/` skip
+(`TestCheckGoBuiltCells_skipsRefscreens`), the ignore directive, and that
+every finding is Blocking (`TestCheckGoBuiltCells_everyFindingBlocks`).
+The full-tier `go test ./conformance/...` run proves the live tree has
+no finding.

@@ -2,7 +2,6 @@ package conformance
 
 import (
 	"bytes"
-	"fmt"
 	"go/ast"
 	"go/token"
 	"io/fs"
@@ -28,8 +27,41 @@ var handComposeMarkerKind = regexp.MustCompile(`hand-compose:\s*(dynamic|data|co
 // designer-owned .glimmer.go Build().
 var handComposeCalls = map[string]bool{"AddChild": true, "InsertChild": true, "RemoveChild": true}
 
+// glimmerDeclaredRanges returns the [Pos, End) ranges of the methods a
+// .glimmer.go may compose in: Build (the declared tree) and the generated
+// bindData. Both must have a receiver; a package-level Build is a helper.
+func glimmerDeclaredRanges(file *ast.File) [][2]token.Pos {
+	var out [][2]token.Pos
+	for _, d := range file.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Recv == nil || fd.Body == nil {
+			continue
+		}
+		if fd.Name.Name == "Build" || fd.Name.Name == "bindData" {
+			out = append(out, [2]token.Pos{fd.Pos(), fd.End()})
+		}
+	}
+	return out
+}
+
+// inRanges reports whether p lies inside one of ranges.
+func inRanges(p token.Pos, ranges [][2]token.Pos) bool {
+	for _, r := range ranges {
+		if p >= r[0] && p < r[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// inDeclared is an alias used by CheckGoBuiltCells.
+func inDeclared(p token.Pos, ranges [][2]token.Pos) bool {
+	return inRanges(p, ranges)
+}
 // CheckHandCompose flags child-list mutations written by hand in a consumer
-// file outside the designer-owned .glimmer.go. A parent.AddChild(...) the
+// file outside the designer-owned .glimmer.go. Inside a .glimmer.go only
+// Build() and the generated bindData may compose; a helper there is as
+// invisible to the designer as one in a plain file. A parent.AddChild(...) the
 // designer cannot see is a connection the canvas cannot show, edit, or even
 // know exists — the page renders, the designer lies. The fix is a declaration:
 // move the child into Build() in the .glimmer.go. A genuinely dynamic add
@@ -43,18 +75,15 @@ var handComposeCalls = map[string]bool{"AddChild": true, "InsertChild": true, "R
 // (a models.Document edit) is not composition and is not reported; a
 // receiver whose type cannot be resolved is.
 //
-// Severity split (the gate is precise where it blocks):
+// Severity: every unmarked composition site is BLOCKING, in every consumer
+// file — there is no advisory branch and no shrink-only map of unconverted
+// files: a plain file composes in its .glimmer.go Build() from the start.
 //   - `data` and `conditional` markers are BLOCKING — they name a fix the
 //     author has not done (stamp the rows through SetSource with a slice
 //     source; declare the structure in Build and toggle with SetVisible).
-//   - Unmarked composition is BLOCKING in a file absent from
-//     handComposeUnconverted, and in a listed file whose unmarked count rose
-//     past its entry: new code composes in a .glimmer.go from the start.
-//     Unmarked composition in a listed file at or under its count stays
-//     ADVISORY — that file is pre-existing debt being converted.
-//   - The remaining `dynamic` markers are counted by
-//     conformance/handcompose_backlog.go: a shrink-only file → count map.
-//     The count must only fall.
+//   - The dated `dynamic` markers are the only exemption: they are counted
+//     by conformance/handcompose_backlog.go, a shrink-only file → count
+//     map. The count must only fall.
 //
 // Every consumer file is in scope — cards/ as much as pages/ and widgets/:
 // a card is designer-visible UI like any page. Two populations are out of
@@ -70,10 +99,13 @@ func CheckHandCompose(cfg Config) []Finding {
 		if f.Tier != Consumer || cfg.exempt(ruleHandCompose, f.Key) {
 			return nil
 		}
-		if strings.HasSuffix(f.Key, ".glimmer.go") ||
-			strings.HasSuffix(f.Key, "_shot.go") ||
+		if strings.HasSuffix(f.Key, "_shot.go") ||
 			strings.HasSuffix(f.Key, "widgets/canvas.go") {
 			return nil
+		}
+		var declared [][2]token.Pos
+		if strings.HasSuffix(f.Key, ".glimmer.go") {
+			declared = glimmerDeclaredRanges(f.AST)
 		}
 		silenced := map[int]bool{}
 		var out []Finding
@@ -118,6 +150,9 @@ func CheckHandCompose(cfg Config) []Finding {
 			if !ok || !handComposeCalls[sel.Sel.Name] {
 				continue
 			}
+			if len(declared) > 0 && inRanges(call.Pos(), declared) {
+				continue
+			}
 			line := f.line(sel.Sel.Pos())
 			if silenced[line] || silenced[line-1] {
 				continue
@@ -131,19 +166,9 @@ func CheckHandCompose(cfg Config) []Finding {
 				}
 			}
 			unmarked = append(unmarked, Finding{
-				File: f.Abs, Line: line, Rule: ruleHandCompose, Severity: Advisory,
+				File: f.Abs, Line: line, Rule: ruleHandCompose, Severity: Blocking,
 				Message: "hand-built composition: ." + sel.Sel.Name + "(…) outside the .glimmer.go is invisible to the designer — declare the child in Build(), or mark a truly dynamic add with // hand-compose: dynamic <reason> YYYY-MM-DD",
 			})
-		}
-		if ceiling, listed := handComposeUnconverted[f.Key]; !listed || len(unmarked) > ceiling {
-			why := "a file not in handComposeUnconverted may not compose by hand"
-			if listed {
-				why = fmt.Sprintf("unmarked composition rose past this file's handComposeUnconverted count (%d -> %d)", ceiling, len(unmarked))
-			}
-			for i := range unmarked {
-				unmarked[i].Severity = Blocking
-				unmarked[i].Message = why + " — " + unmarked[i].Message
-			}
 		}
 		return append(out, unmarked...)
 	})

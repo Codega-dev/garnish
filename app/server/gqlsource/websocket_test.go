@@ -124,7 +124,7 @@ func TestDialWebSocket(t *testing.T) {
 	defer srv.Close()
 
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
-	ws, err := dialTransport(context.Background(), wsURL, "k")
+	ws, err := dialTransport(context.Background(), wsURL, "k", wsHandshakeTimeout)
 	if err != nil {
 		t.Fatalf("dialTransport: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestDialWebSocketBadAccept(t *testing.T) {
 	defer srv.Close()
 
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
-	if _, err := dialWebSocket(context.Background(), wsURL, nil); err == nil {
+	if _, err := dialWebSocket(context.Background(), wsURL, nil, wsHandshakeTimeout); err == nil {
 		t.Fatal("expected an error for a bad Sec-WebSocket-Accept")
 	}
 }
