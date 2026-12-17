@@ -185,6 +185,7 @@ func shotTable() []shot {
 		{name: "garnish-workflow-state-panel", w: 420, h: 760, make: garnishcards.WorkflowStatePanelShot},
 		{name: "garnish-ticket-runs-panel", w: 900, h: 200, make: garnishcards.TicketRunsPanelShot},
 		{name: "garnish-tickets-detail", w: 1400, h: 2000, make: pages.TicketsDetailShot},
+		{name: "garnish-ticket-details", w: 640, h: 1240, make: garnishcards.TicketDetailsShot},
 		{name: "garnish-tree-strata", w: 900, h: 340, make: pages.TreeStrataShot},
 		{name: "garnish-variants", w: 440, h: 760, make: func() core.Widget { return garnishcards.NewVariants() }},
 		{name: "garnish-variants-editable", w: 440, h: 760, make: garnishcards.NewVariantsEditableShot},
