@@ -16,10 +16,11 @@ import (
 // below its entry is logged so the entry gets lowered; a baseline entry
 // naming a rule that does not exist, or a file that is gone, fails.
 //
-// It repeats TestConformance's collection work rather than sharing it: the
-// shared result would live in conformance_ci_test.go, which this plan may
-// not modify, so the extra run (about TestConformance's cost again) is
-// accepted. Like TestConformance it skips nothing under -short.
+// It shares TestConformance's collection through the sync.Once-guarded
+// realTreeCollection helper in conformance_ci_test.go: the collection runs
+// once per process and both tests read the same findings slice, so the
+// ratchet no longer repeats TestConformance's work. Like TestConformance
+// it skips nothing under -short.
 //
 // Determinism: the comparison is order-independent (groups are counted,
 // output is sorted), but confirm with -count=3 in an environment with the
