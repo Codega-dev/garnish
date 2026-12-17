@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Settings is the app-global configuration garnish persists between runs.
@@ -145,13 +146,30 @@ func Save(s Settings) error {
 // named by the process id: ids are reused (they restart at a reboot and in
 // every PID namespace) and the directory outlives the process, so a test then
 // loaded the API key another package's test had saved days before.
+//
+// Every package's tests can come here and few have a TestMain, so no process
+// removes its own. Each one removes those that are over a day old instead.
 var testDir = sync.OnceValue(func() string {
-	dir, err := os.MkdirTemp("", "garnish-test-")
+	removeStaleTestDirs(os.TempDir(), time.Now().Add(-24*time.Hour))
+	dir, err := os.MkdirTemp("", testDirPrefix)
 	if err != nil {
 		panic(err)
 	}
 	return dir
 })
+
+const testDirPrefix = "garnish-test-"
+
+// removeStaleTestDirs deletes the settings directories in tmp that earlier test
+// processes left and that were last changed before the given time.
+func removeStaleTestDirs(tmp string, before time.Time) {
+	dirs, _ := filepath.Glob(filepath.Join(tmp, testDirPrefix+"*"))
+	for _, d := range dirs {
+		if fi, err := os.Lstat(d); err == nil && fi.IsDir() && fi.ModTime().Before(before) {
+			_ = os.RemoveAll(d)
+		}
+	}
+}
 
 // startConfigDir is the config dir the process started with. A gate may run
 // with HOME itself under the temp dir; that is no redirection by a test, and
