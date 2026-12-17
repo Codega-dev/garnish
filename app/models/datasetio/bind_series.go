@@ -43,6 +43,15 @@ func emitSeriesBinding(ds models.Dataset, bc BindContext) (string, error) {
 	if spec.Unit != "" {
 		fmt.Fprintf(&b, "\t\tUnit: %q,\n", spec.Unit)
 	}
+	if spec.Format != "" {
+		fmt.Fprintf(&b, "\t\tFormat: %q,\n", spec.Format)
+	}
+	if spec.Decimals != 0 {
+		fmt.Fprintf(&b, "\t\tDecimals: %d,\n", spec.Decimals)
+	}
+	if spec.FromFraction {
+		b.WriteString("\t\tFromFraction: true,\n")
+	}
 	b.WriteString("\t})\n")
 
 	drivers, err := seriesDrivers(ds, bc)
