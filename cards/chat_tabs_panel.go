@@ -21,7 +21,7 @@ import (
 // ChatTabsPanel is a thin host with no chat logic of its own: every tab is
 // a whole TicketChatPanel in built-in mode, so the model picker, the
 // tickets strip, the loop, tool approval and attachments are the tab
-// panel's, unchanged. The panel only keys tabs to ChatSessions rows,
+// panel's, unchanged. The panel only keys tabs to conversation tickets,
 // persists which are open where, and rebuilds the history menu.
 //
 // **invariant:** background results (session-store outcomes) reach widgets
@@ -57,9 +57,10 @@ type ChatTabsPanel struct {
 	// renamed remembers the tabs the person named, by chat: a session
 	// created later keeps their title instead of taking the loop's.
 	renamed map[*inputs.Chat]bool
-	// deleted holds the keys whose DeleteSession succeeded but whose tab
-	// has not closed yet, so the close does not mark the session closed.
-	deleted map[string]bool
+	// archived holds the keys whose ArchiveSession succeeded but whose
+	// tab has not closed yet, so the close does not mark the session
+	// closed.
+	archived map[string]bool
 	// switching is set while SetScope closes every tab: the closes mark
 	// nothing closed and open no replacement tab.
 	switching bool
@@ -71,10 +72,10 @@ type ChatTabsPanel struct {
 
 	pendingUI chan func()
 
-	// renameDlg and deleteDlg are the currently open dialogs, kept so
+	// renameDlg and archiveDlg are the currently open dialogs, kept so
 	// tests can drive them headless.
-	renameDlg *dialogs.Dialog
-	deleteDlg *dialogs.Dialog
+	renameDlg  *dialogs.Dialog
+	archiveDlg *dialogs.Dialog
 }
 
 // chatTabsTicketOpen is one forwarded ticket-open signal: the ticket's id
@@ -94,7 +95,7 @@ func NewChatTabsPanel(id string) *ChatTabsPanel {
 		BaseWidget: core.NewBaseWidget(id),
 		pendingUI:  make(chan func(), 16),
 		renamed:    map[*inputs.Chat]bool{},
-		deleted:    map[string]bool{},
+		archived:   map[string]bool{},
 	}
 	p.SetSelf(p)
 	p.Build()
@@ -287,7 +288,7 @@ func (p *ChatTabsPanel) onSessionOpened(chat *inputs.Chat, id, title string) {
 
 // onSessionClosed tears a closed tab's panel down and, when it has a key,
 // marks its session closed — unless the scope is being switched or the
-// session was just deleted, which mark nothing. When no tab is left a
+// session was just archived, which mark nothing. When no tab is left a
 // fresh New chat tab opens, so there is never no tab.
 func (p *ChatTabsPanel) onSessionClosed(closed inputs.ChatTabsClosed) {
 	if panel, ok := closed.Body.(*TicketChatPanel); ok && panel != nil {
@@ -295,8 +296,8 @@ func (p *ChatTabsPanel) onSessionClosed(closed inputs.ChatTabsClosed) {
 	}
 	delete(p.renamed, closed.Chat)
 	if closed.Key != "" {
-		if p.deleted[closed.Key] {
-			delete(p.deleted, closed.Key)
+		if p.archived[closed.Key] {
+			delete(p.archived, closed.Key)
 		} else if !p.switching {
 			p.setSessionOpenOnActive(closed.Key, "", 0)
 		}
@@ -377,9 +378,9 @@ func (p *ChatTabsPanel) applyOpenSessions(sessions []chatloop.Session) {
 }
 
 // refreshHistory rebuilds the strip-end history menu from the recent
-// sessions: one item per session, then Delete this chat… when the active
+// sessions: one item per session, then Archive this chat… when the active
 // tab has a key. Rebuilt after Start, after a session is created, renamed
-// or deleted, and when the active tab changes. No-op before Start.
+// or archived, and when the active tab changes. No-op before Start.
 func (p *ChatTabsPanel) refreshHistory() {
 	if !p.started || p.switching {
 		return
@@ -412,8 +413,19 @@ func (p *ChatTabsPanel) refreshHistory() {
 	}()
 }
 
+// chatTabsArchiveIcon is the archive glyph's Material Symbols name; it is
+// shown only when the active theme's icon provider has it.
+const chatTabsArchiveIcon = "archive"
+
+func archiveMenuIcon() string {
+	if theme.Active().KnownIcon(chatTabsArchiveIcon) {
+		return chatTabsArchiveIcon
+	}
+	return ""
+}
+
 // historyItems builds the history menu: one item per recent session, then
-// Delete this chat… for a keyed active tab. Must run on the UI goroutine.
+// Archive this chat… for a keyed active tab. Must run on the UI goroutine.
 func (p *ChatTabsPanel) historyItems(sessions []chatloop.Session) []menus.MenuItem {
 	items := make([]menus.MenuItem, 0, len(sessions)+1)
 	for _, s := range sessions {
@@ -425,9 +437,9 @@ func (p *ChatTabsPanel) historyItems(sessions []chatloop.Session) []menus.MenuIt
 	}
 	if active := p.tabs.Active(); active != nil && p.tabs.SessionKey(active) != "" {
 		items = append(items, menus.MenuItem{
-			Label:    "Delete this chat…",
-			IconName: theme.IconDelete,
-			OnClick:  func() { p.openDeleteDialog(p.tabs.Active()) },
+			Label:    "Archive this chat…",
+			IconName: archiveMenuIcon(),
+			OnClick:  func() { p.openArchiveDialog(p.tabs.Active()) },
 		})
 	}
 	return items
@@ -500,37 +512,38 @@ func (p *ChatTabsPanel) openRenameDialog(chat *inputs.Chat) {
 	dlg.Show(b.W, b.H)
 }
 
-// openDeleteDialog asks before deleting the active keyed tab's session:
-// Delete removes the session's messages for good, then closes the tab
-// without marking the session closed. Must run on the UI goroutine.
-func (p *ChatTabsPanel) openDeleteDialog(chat *inputs.Chat) {
+// openArchiveDialog asks before archiving the active keyed tab's
+// conversation: Archive moves it out of the list while keeping its
+// messages, then closes the tab without marking the session closed. Must
+// run on the UI goroutine.
+func (p *ChatTabsPanel) openArchiveDialog(chat *inputs.Chat) {
 	if chat == nil {
 		return
 	}
 	if p.tabs.SessionKey(chat) == "" {
 		return
 	}
-	dlg := dialogs.NewDialog(p.ID() + ".delete")
-	dlg.Title = "Delete this chat?"
+	dlg := dialogs.NewDialog(p.ID() + ".archive")
+	dlg.Title = "Archive this chat?"
 	dlg.SetParent(p)
-	dlg.SetContent(inputs.NewLabel(p.ID()+".delete.body", "Its messages are removed for good."))
+	dlg.SetContent(inputs.NewLabel(p.ID()+".archive.body", "It leaves your list. Its messages are kept."))
 
-	cancel := inputs.NewButton(p.ID()+".delete.cancel", "Cancel")
+	cancel := inputs.NewButton(p.ID()+".archive.cancel", "Cancel")
 	cancel.SetVariant(theme.ButtonText)
 	// conformance:ignore hand-wiring dialog built per request for one tab; no designer wire can target it
 	cancel.SubscribeClicked(func() { dlg.Close() })
 
-	del := inputs.NewButton(p.ID()+".delete.delete", "Delete")
-	del.SetVariant(theme.ButtonFilled)
+	archive := inputs.NewButton(p.ID()+".archive.archive", "Archive")
+	archive.SetVariant(theme.ButtonFilled)
 	// conformance:ignore hand-wiring dialog built per request for one tab; no designer wire can target it
-	del.SubscribeClicked(func() {
+	archive.SubscribeClicked(func() {
 		dlg.Close()
-		p.deleteSession(chat, p.tabs.SessionKey(chat))
+		p.archiveSession(chat, p.tabs.SessionKey(chat))
 	})
 
 	dlg.AddAction(cancel)
-	dlg.AddAction(del)
-	p.deleteDlg = dlg
+	dlg.AddAction(archive)
+	p.archiveDlg = dlg
 	b := p.Bounds()
 	dlg.Show(b.W, b.H)
 }
@@ -598,19 +611,19 @@ func (p *ChatTabsPanel) renameSession(chat *inputs.Chat, id, title string) {
 	}()
 }
 
-// deleteSession deletes key's session, then closes chat's tab without
-// marking the session closed and refreshes the history menu. A failure
-// shows on the tab. Must run on the UI goroutine.
-func (p *ChatTabsPanel) deleteSession(chat *inputs.Chat, key string) {
+// archiveSession archives key's conversation, then closes chat's tab
+// without marking the session closed and refreshes the history menu. A
+// failure shows on the tab. Must run on the UI goroutine.
+func (p *ChatTabsPanel) archiveSession(chat *inputs.Chat, key string) {
 	if key == "" {
 		return
 	}
 	if p.store != nil {
-		if err := p.store.DeleteSession(context.Background(), key); err != nil {
-			p.tabs.ShowError(chat, "Couldn't delete this chat: "+err.Error())
+		if err := p.store.ArchiveSession(context.Background(), key); err != nil {
+			p.tabs.ShowError(chat, "Couldn't archive this chat: "+err.Error())
 			return
 		}
-		p.deleted[key] = true
+		p.archived[key] = true
 		p.tabs.CloseSession(chat)
 		p.refreshHistory()
 		return
@@ -619,15 +632,15 @@ func (p *ChatTabsPanel) deleteSession(chat *inputs.Chat, key string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := store.DeleteSession(ctx, key); err != nil {
-			p.post(func() { p.tabs.ShowError(chat, "Couldn't delete this chat: "+err.Error()) })
+		if err := store.ArchiveSession(ctx, key); err != nil {
+			p.post(func() { p.tabs.ShowError(chat, "Couldn't archive this chat: "+err.Error()) })
 			return
 		}
 		p.post(func() {
 			if p.tabs.SessionKey(chat) == "" {
 				return
 			}
-			p.deleted[key] = true
+			p.archived[key] = true
 			p.tabs.CloseSession(chat)
 			p.refreshHistory()
 		})

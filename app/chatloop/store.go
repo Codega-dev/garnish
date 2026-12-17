@@ -4,93 +4,246 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlsource"
 )
 
-// GraphQL shapes mirror the chat plugin's own store
-// (omni/plugins/chat/store.go): the same tables, the same singular
-// queries (chatSession, chatMessage), the same snake_case filter keys
-// and camelCase input keys. Roles and statuses travel as lowercase
-// strings ("user", "streaming", "done").
-
-// GQLStore is the production Store: ChatSessions and ChatMessages over
-// GraphQL, one ChatMessages row-events subscription per Watch. It owns
-// sequence numbers — one past the highest it has seen per session — so
-// concurrent loops never pick the same seq: on a unique-constraint
-// error it relists and retries once.
-var _ SessionStore = (*GQLStore)(nil)
+// GQLStore is the production Store: a Conversations ticket's comments,
+// turn rows and attachments over GraphQL, plus the turn-row events and
+// chat.<ticket_id> channel subscriptions per Watch. The chat plugin owns
+// the writes: the person's messages, tool results and model replies are
+// comments and turn rows the plugin writes when the loop calls
+// chat.turn.start.
+var (
+	_ Store        = (*GQLStore)(nil)
+	_ SessionStore = (*GQLStore)(nil)
+)
 
 type GQLStore struct {
 	gql *gql.Client
-
-	mu    sync.Mutex
-	max   map[string]int
-	known map[string]bool
 }
 
 // NewStore builds the production Store over client, which carries the
-// person's credential for queries, mutations and the subscription.
+// person's credential for queries, mutations, plugin calls and
+// subscriptions.
 func NewStore(client *gql.Client) *GQLStore {
-	return &GQLStore{gql: client, max: map[string]int{}, known: map[string]bool{}}
+	return &GQLStore{gql: client}
 }
 
-const createSessionDoc = `mutation($in: ChatSessionsCreateInput!) { createChatSessions(input: $in) { id } }`
+// personState is the once-per-signed-in-person state shared by every
+// GQLStore built for the same endpoint and credential: their personal
+// group id, whether the one conversation import has run, and the
+// Conversations workflow states. NewStore is called many times for one
+// person, so none of this belongs to one GQLStore.
+type personState struct {
+	mu       sync.Mutex
+	groupID  string
+	imported bool
 
-// CreateSession implements Store.
-func (s *GQLStore) CreateSession(ctx context.Context, title string) (string, error) {
-	raw, err := s.gql.Execute(ctx, createSessionDoc, map[string]any{
-		"in": map[string]any{"title": title},
-	})
+	statesLoaded bool
+	stateIDs     map[string]string
+	stateNames   map[string]string
+}
+
+var (
+	personStatesMu sync.Mutex
+	personStates   = map[string]*personState{}
+)
+
+func personStateFor(c *gql.Client) *personState {
+	key := c.Endpoint + "\x00" + c.APIKey
+	personStatesMu.Lock()
+	defer personStatesMu.Unlock()
+	st := personStates[key]
+	if st == nil {
+		st = &personState{stateIDs: map[string]string{}, stateNames: map[string]string{}}
+		personStates[key] = st
+	}
+	return st
+}
+
+const conversationKind = "conversations"
+
+const ensurePersonalGroupDoc = `mutation { ensurePersonalGroup }`
+
+func (s *GQLStore) ensurePersonalGroup(ctx context.Context) (string, error) {
+	raw, err := s.gql.Execute(ctx, ensurePersonalGroupDoc, nil)
 	if err != nil {
-		return "", fmt.Errorf("chatloop: create session: %w", err)
+		return "", fmt.Errorf("chatloop: ensure personal group: %w", err)
 	}
 	var out struct {
-		Session struct {
-			ID string `json:"id"`
-		} `json:"createChatSessions"`
+		Group string `json:"ensurePersonalGroup"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", fmt.Errorf("chatloop: decode create session: %w", err)
+		return "", fmt.Errorf("chatloop: decode ensure personal group: %w", err)
 	}
-	if out.Session.ID == "" {
-		return "", fmt.Errorf("chatloop: create session returned no id")
+	if strings.TrimSpace(out.Group) == "" {
+		return "", fmt.Errorf("chatloop: ensure personal group returned no id")
 	}
-	return out.Session.ID, nil
+	return out.Group, nil
 }
 
-const listSessionsDoc = `query { chatSessions(orderBy: [{field: UPDATED_AT, direction: DESC}], limit: 10) { id title updatedAt } }`
-
-// ListSessions implements Store: the person's ten most recent
-// ChatSessions rows, newest first, by title for the built-in menu. The
-// server orders and caps; the client re-sorts (the server may ignore the
-// order) and truncates defensively.
-func (s *GQLStore) ListSessions(ctx context.Context) ([]Session, error) {
-	raw, err := s.gql.Execute(ctx, listSessionsDoc, nil)
+// importConversations calls the chat plugin's one-time conversations
+// import, naming the person's personal group. It returns an error when
+// the call fails or when any session is reported failed; the caller logs
+// it and still shows the list.
+func (s *GQLStore) importConversations(ctx context.Context, groupID string) error {
+	body := map[string]any{}
+	if groupID != "" {
+		body["group_id"] = groupID
+	}
+	raw, err := s.gql.PluginCall(ctx, "chat.conversations.import", body)
 	if err != nil {
-		return nil, fmt.Errorf("chatloop: list sessions: %w", err)
+		return err
+	}
+	var reply struct {
+		Copied  int `json:"copied"`
+		Skipped int `json:"skipped"`
+		Failed  []struct {
+			SessionID string `json:"session_id"`
+			Messages  int    `json:"messages"`
+			Copied    int    `json:"copied"`
+		} `json:"failed"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return fmt.Errorf("decode chat.conversations.import: %w", err)
+	}
+	if len(reply.Failed) > 0 {
+		ids := make([]string, 0, len(reply.Failed))
+		for _, f := range reply.Failed {
+			if f.SessionID != "" {
+				ids = append(ids, f.SessionID)
+			}
+		}
+		if len(ids) == 0 {
+			return fmt.Errorf("%d conversation(s) failed to import", len(reply.Failed))
+		}
+		return fmt.Errorf("%d conversation(s) failed to import: %s", len(reply.Failed), strings.Join(ids, ", "))
+	}
+	return nil
+}
+
+const conversationStatesDoc = `query($k: String!) { workflowStates(filter: {ticketKind: {_eq: $k}}) { id name } }`
+
+// loadConversationStatesLocked fetches the Conversations workflow states
+// once per person. The caller holds st.mu.
+func (s *GQLStore) loadConversationStatesLocked(ctx context.Context, st *personState) error {
+	if st.statesLoaded {
+		return nil
+	}
+	raw, err := s.gql.Execute(ctx, conversationStatesDoc, map[string]any{"k": conversationKind})
+	if err != nil {
+		return fmt.Errorf("chatloop: load conversation states: %w", err)
 	}
 	var out struct {
-		Sessions []struct {
+		States []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"workflowStates"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fmt.Errorf("chatloop: decode conversation states: %w", err)
+	}
+	for _, row := range out.States {
+		if row.ID == "" || row.Name == "" {
+			continue
+		}
+		st.stateIDs[row.Name] = row.ID
+		st.stateNames[row.ID] = row.Name
+	}
+	st.statesLoaded = true
+	return nil
+}
+
+// prepareListing ensures the person's personal group is known, runs the
+// one conversation import before the first list query, and resolves the
+// archived state id. The personal group and import are per signed-in
+// person, not per GQLStore.
+func (s *GQLStore) prepareListing(ctx context.Context) (groupID, archivedID string, err error) {
+	st := personStateFor(s.gql)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.groupID == "" {
+		group, err := s.ensurePersonalGroup(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		st.groupID = group
+	}
+	if !st.imported {
+		st.imported = true
+		if err := s.importConversations(ctx, st.groupID); err != nil {
+			log.Printf("chatloop: chat.conversations.import: %v", err)
+		}
+	}
+	if err := s.loadConversationStatesLocked(ctx, st); err != nil {
+		return "", "", err
+	}
+	archived := st.stateIDs["archived"]
+	if archived == "" {
+		return "", "", fmt.Errorf("chatloop: conversations workflow has no archived state")
+	}
+	return st.groupID, archived, nil
+}
+
+// CreateSession implements Store: it calls chat.conversation.create
+// with title and returns the new Conversations ticket id.
+func (s *GQLStore) CreateSession(ctx context.Context, title string) (string, error) {
+	raw, err := s.gql.PluginCall(ctx, "chat.conversation.create", map[string]any{"title": title})
+	if err != nil {
+		return "", fmt.Errorf("chatloop: create conversation: %w", err)
+	}
+	var out struct {
+		TicketID string `json:"ticket_id"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("chatloop: decode create conversation: %w", err)
+	}
+	if strings.TrimSpace(out.TicketID) == "" {
+		return "", fmt.Errorf("chatloop: create conversation returned no ticket_id")
+	}
+	return out.TicketID, nil
+}
+
+const listSessionsDoc = `query($g: UUID!, $archived: UUID!) { conversations(filter: {groupId: {_eq: $g}, stateId: {_neq: $archived}}, orderBy: [{field: UPDATED_AT, direction: DESC}], limit: 10) { id title updatedAt stateId } }`
+
+// ListSessions implements Store: the person's ten most recently
+// updated conversation tickets in their personal group, archived ones
+// left out, newest first. The server orders and caps; the client
+// re-sorts (the server may ignore the order) and truncates defensively.
+func (s *GQLStore) ListSessions(ctx context.Context) ([]Session, error) {
+	groupID, archivedID, err := s.prepareListing(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("chatloop: list conversations: %w", err)
+	}
+	raw, err := s.gql.Execute(ctx, listSessionsDoc, map[string]any{"g": groupID, "archived": archivedID})
+	if err != nil {
+		return nil, fmt.Errorf("chatloop: list conversations: %w", err)
+	}
+	var out struct {
+		Conversations []struct {
 			ID        string  `json:"id"`
 			Title     *string `json:"title"`
 			UpdatedAt *string `json:"updatedAt"`
-		} `json:"chatSessions"`
+			StateID   string  `json:"stateId"`
+		} `json:"conversations"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("chatloop: decode list sessions: %w", err)
+		return nil, fmt.Errorf("chatloop: decode list conversations: %w", err)
 	}
 	type ordered struct {
 		sess    Session
 		updated string
 	}
-	tmp := make([]ordered, 0, len(out.Sessions))
-	for _, m := range out.Sessions {
-		if m.ID == "" {
+	tmp := make([]ordered, 0, len(out.Conversations))
+	for _, m := range out.Conversations {
+		if m.ID == "" || (archivedID != "" && m.StateID == archivedID) {
 			continue
 		}
 		title := ""
@@ -114,33 +267,39 @@ func (s *GQLStore) ListSessions(ctx context.Context) ([]Session, error) {
 	return sessions, nil
 }
 
-const listOpenSessionsDoc = `query($scope: String!) { chatSessions(filter: {openScope: {_eq: $scope}}, orderBy: [{field: TAB_ORDER, direction: ASC}], limit: 50) { id title openScope tabOrder } }`
+const listOpenSessionsDoc = `query($g: UUID!, $archived: UUID!, $scope: String!) { conversations(filter: {groupId: {_eq: $g}, stateId: {_neq: $archived}, openScope: {_eq: $scope}}, orderBy: [{field: TAB_ORDER, direction: ASC}], limit: 50) { id title openScope tabOrder stateId } }`
 
-// ListOpenSessions implements SessionStore: the person's sessions open
-// in scope, in tab order. An empty scope is not open anywhere, so it
-// returns nothing without a request.
+// ListOpenSessions implements SessionStore: the person's conversation
+// tickets open in scope, in their personal group, archived ones left
+// out, in tab order. An empty scope is not open anywhere, so it returns
+// nothing without a request.
 func (s *GQLStore) ListOpenSessions(ctx context.Context, scope string) ([]Session, error) {
 	if scope == "" {
 		return nil, nil
 	}
-	raw, err := s.gql.Execute(ctx, listOpenSessionsDoc, map[string]any{"scope": scope})
+	groupID, archivedID, err := s.prepareListing(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("chatloop: list open sessions: %w", err)
+		return nil, fmt.Errorf("chatloop: list open conversations: %w", err)
+	}
+	raw, err := s.gql.Execute(ctx, listOpenSessionsDoc, map[string]any{"g": groupID, "archived": archivedID, "scope": scope})
+	if err != nil {
+		return nil, fmt.Errorf("chatloop: list open conversations: %w", err)
 	}
 	var out struct {
-		Sessions []struct {
+		Conversations []struct {
 			ID        string  `json:"id"`
 			Title     *string `json:"title"`
 			OpenScope *string `json:"openScope"`
 			TabOrder  *int    `json:"tabOrder"`
-		} `json:"chatSessions"`
+			StateID   string  `json:"stateId"`
+		} `json:"conversations"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("chatloop: decode list open sessions: %w", err)
+		return nil, fmt.Errorf("chatloop: decode list open conversations: %w", err)
 	}
-	sessions := make([]Session, 0, len(out.Sessions))
-	for _, m := range out.Sessions {
-		if m.ID == "" {
+	sessions := make([]Session, 0, len(out.Conversations))
+	for _, m := range out.Conversations {
+		if m.ID == "" || (archivedID != "" && m.StateID == archivedID) {
 			continue
 		}
 		var sess Session
@@ -160,13 +319,13 @@ func (s *GQLStore) ListOpenSessions(ctx context.Context, scope string) ([]Sessio
 	return sessions, nil
 }
 
-const setSessionOpenDoc = `mutation($id: ID!, $in: ChatSessionsUpdateInput!) { updateChatSessions(id: $id, input: $in) { id } }`
+const setSessionOpenDoc = `mutation($id: ID!, $in: ConversationsUpdateInput!) { updateConversations(id: $id, input: $in) { id } }`
 
-const renameSessionDoc = `mutation($id: ID!, $in: ChatSessionsUpdateInput!) { updateChatSessions(id: $id, input: $in) { id } }`
+const renameSessionDoc = `mutation($id: ID!, $in: ConversationsUpdateInput!) { updateConversations(id: $id, input: $in) { id } }`
 
 // SetSessionOpen implements SessionStore: it writes the tab's scope and
-// position. An empty scope closes the tab, written as the empty string
-// (a null in an update input is ignored).
+// position on the Conversations ticket. An empty scope closes the tab,
+// written as the empty string (a null in an update input is ignored).
 func (s *GQLStore) SetSessionOpen(ctx context.Context, id, scope string, order int) error {
 	_, err := s.gql.Execute(ctx, setSessionOpenDoc, map[string]any{
 		"id": id,
@@ -178,308 +337,324 @@ func (s *GQLStore) SetSessionOpen(ctx context.Context, id, scope string, order i
 	return nil
 }
 
-// RenameSession implements SessionStore: it writes the session's title.
-// A blank title is refused without a request.
+// RenameSession implements SessionStore: it writes the Conversations
+// ticket's title. A blank title is refused without a request.
 func (s *GQLStore) RenameSession(ctx context.Context, id, title string) error {
 	if strings.TrimSpace(title) == "" {
-		return fmt.Errorf("chatloop: rename session: blank title")
+		return fmt.Errorf("chatloop: rename conversation: blank title")
 	}
 	_, err := s.gql.Execute(ctx, renameSessionDoc, map[string]any{
 		"id": id,
 		"in": map[string]any{"title": title},
 	})
 	if err != nil {
-		return fmt.Errorf("chatloop: rename session: %w", err)
+		return fmt.Errorf("chatloop: rename conversation: %w", err)
 	}
 	return nil
 }
 
-const deleteSessionDoc = `mutation($id: ID!) { deleteChatSessions(id: $id) }`
+const getTicketStateDoc = `query($id: ID!) { ticketsByID(id: $id) { stateId } }`
 
-// DeleteSession implements SessionStore: it deletes the session's
-// messages in batches of 25 and then the session. An error stops it and
-// is returned; the session row is deleted only after every message is.
-func (s *GQLStore) DeleteSession(ctx context.Context, id string) error {
-	rows, err := s.List(ctx, id)
-	if err != nil {
+// ArchiveSession implements SessionStore: it moves the Conversations
+// ticket to archived. A ticket whose workflow state is running is
+// refused — the reply must be stopped first.
+func (s *GQLStore) ArchiveSession(ctx context.Context, id string) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("chatloop: archive conversation: no id")
+	}
+	st := personStateFor(s.gql)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if err := s.loadConversationStatesLocked(ctx, st); err != nil {
 		return err
 	}
-	for off := 0; off < len(rows); off += 25 {
-		end := off + 25
-		if end > len(rows) {
-			end = len(rows)
-		}
-		batch := rows[off:end]
-		doc, vars := deleteMessagesDoc(batch)
-		if _, err := s.gql.Execute(ctx, doc, vars); err != nil {
-			return fmt.Errorf("chatloop: delete session messages: %w", err)
-		}
+	raw, err := s.gql.Execute(ctx, getTicketStateDoc, map[string]any{"id": id})
+	if err != nil {
+		return fmt.Errorf("chatloop: archive conversation: %w", err)
 	}
-	if _, err := s.gql.Execute(ctx, deleteSessionDoc, map[string]any{"id": id}); err != nil {
-		return fmt.Errorf("chatloop: delete session: %w", err)
+	var ticket struct {
+		Ticket *struct {
+			StateID string `json:"stateId"`
+		} `json:"ticketsByID"`
+	}
+	if err := json.Unmarshal(raw, &ticket); err != nil {
+		return fmt.Errorf("chatloop: decode archive conversation: %w", err)
+	}
+	if ticket.Ticket == nil {
+		return fmt.Errorf("chatloop: archive conversation: no ticket %s", id)
+	}
+	switch st.stateNames[ticket.Ticket.StateID] {
+	case "running":
+		return fmt.Errorf("chatloop: archive conversation %s: the reply is running; stop the reply first", id)
+	case "archived":
+		return nil
+	}
+	archivedID := st.stateIDs["archived"]
+	if archivedID == "" {
+		return fmt.Errorf("chatloop: conversations workflow has no archived state")
+	}
+	if _, err := s.gql.Execute(ctx, setSessionOpenDoc, map[string]any{
+		"id": id,
+		"in": map[string]any{"stateId": archivedID},
+	}); err != nil {
+		return fmt.Errorf("chatloop: archive conversation: %w", err)
 	}
 	return nil
 }
 
-// deleteMessagesDoc builds one batch delete: one aliased
-// deleteChatMessages field per row (d0, d1, ...) with the ids as
-// variables ($i0: ID!, ...).
-func deleteMessagesDoc(batch []Row) (string, map[string]any) {
-	vars := make(map[string]any, len(batch))
-	varsDoc := make([]string, 0, len(batch))
-	fields := make([]string, 0, len(batch))
-	for i, r := range batch {
-		name := fmt.Sprintf("i%d", i)
-		varsDoc = append(varsDoc, fmt.Sprintf("$%s: ID!", name))
-		fields = append(fields, fmt.Sprintf("d%d: deleteChatMessages(id: $%s)", i, name))
-		vars[name] = r.ID
-	}
-	return fmt.Sprintf("mutation(%s) { %s }", strings.Join(varsDoc, ", "), strings.Join(fields, " ")), vars
+const turnFields = `id commentId ticketId turn role status draftBody thinking toolCalls toolCallId error`
+
+const getCommentDoc = `query($id: ID!, $c: UUID!) { ticketCommentsByID(id: $id) { id ticketId body createdAt } ticketCommentTurns(filter: {commentId: {_eq: $c}}) { ` + turnFields + ` } ticketAttachments(filter: {commentId: {_eq: $c}}) { commentId fileId file { filename mimeType } } }`
+
+const listThreadDoc = `query($t: UUID!) { ticketComments(filter: {ticketId: {_eq: $t}}) { id ticketId body createdAt } ticketCommentTurns(filter: {ticketId: {_eq: $t}}) { ` + turnFields + ` } ticketAttachments(filter: {ticketId: {_eq: $t}}) { commentId fileId file { filename mimeType } } }`
+
+// gqlComment is one TicketComments row on the wire.
+type gqlComment struct {
+	ID        string  `json:"id"`
+	TicketID  string  `json:"ticketId"`
+	Body      *string `json:"body"`
+	CreatedAt string  `json:"createdAt"`
 }
 
-const createMessageDoc = `mutation($in: ChatMessagesCreateInput!) { createChatMessages(input: $in) { id } }`
-
-// AppendUser implements Store.
-func (s *GQLStore) AppendUser(ctx context.Context, sessionID, text string, attachments []Attachment) (Row, error) {
-	return s.append(ctx, sessionID, "user", text, "", "", attachments)
+// gqlTurn is one TicketCommentTurns row on the wire: nullable columns
+// arrive as pointers, toolCalls as raw JSON.
+type gqlTurn struct {
+	ID         string          `json:"id"`
+	CommentID  string          `json:"commentId"`
+	TicketID   string          `json:"ticketId"`
+	Turn       int             `json:"turn"`
+	Role       string          `json:"role"`
+	Status     string          `json:"status"`
+	DraftBody  *string         `json:"draftBody"`
+	Thinking   *string         `json:"thinking"`
+	ToolCalls  json.RawMessage `json:"toolCalls"`
+	ToolCallID *string         `json:"toolCallId"`
+	Error      *string         `json:"error"`
 }
 
-// AppendTool implements Store.
-func (s *GQLStore) AppendTool(ctx context.Context, sessionID, toolCallID, text string, outcome Outcome) (Row, error) {
-	return s.append(ctx, sessionID, "tool", text, toolCallID, outcome, nil)
+// gqlAttachment is one TicketAttachments row beside its Files row.
+type gqlAttachment struct {
+	CommentID string `json:"commentId"`
+	FileID    string `json:"fileId"`
+	File      *struct {
+		Filename string `json:"filename"`
+		MIMEType string `json:"mimeType"`
+	} `json:"file"`
 }
 
-// append inserts one done row, sequencing one past the highest seen.
-// On a unique-constraint error it relists and retries once, for a seq
-// another writer took between the list and the insert.
-func (s *GQLStore) append(ctx context.Context, sessionID, role, text, toolCallID string, outcome Outcome, attachments []Attachment) (Row, error) {
-	seq, err := s.nextSeq(ctx, sessionID)
-	if err != nil {
-		return Row{}, err
+func (a gqlAttachment) attachment() Attachment {
+	out := Attachment{FileID: a.FileID}
+	if a.File != nil {
+		out.Name = a.File.Filename
+		out.MIME = a.File.MIMEType
 	}
-	row, err := s.insert(ctx, sessionID, seq, role, text, toolCallID, outcome, attachments)
-	if err == nil {
-		return row, nil
-	}
-	if !isUniqueError(err) {
-		return Row{}, err
-	}
-	if _, lerr := s.relist(ctx, sessionID); lerr != nil {
-		return Row{}, err
-	}
-	s.mu.Lock()
-	seq = s.max[sessionID] + 1
-	s.mu.Unlock()
-	row, err = s.insert(ctx, sessionID, seq, role, text, toolCallID, outcome, attachments)
-	if err != nil {
-		return Row{}, err
-	}
-	return row, nil
+	return out
 }
 
-// insert writes one row at an explicit seq.
-func (s *GQLStore) insert(ctx context.Context, sessionID string, seq int, role, text, toolCallID string, outcome Outcome, attachments []Attachment) (Row, error) {
-	in := map[string]any{
-		"sessionId": sessionID,
-		"seq":       seq,
-		"role":      role,
-		"status":    "done",
-		"content":   text,
-	}
-	if toolCallID != "" {
-		in["toolCallId"] = toolCallID
-	}
-	if role == "tool" && outcome != "" {
-		in["outcome"] = string(outcome)
-	}
-	if len(attachments) > 0 {
-		in["attachments"] = attachments
-	}
-	raw, err := s.gql.Execute(ctx, createMessageDoc, map[string]any{"in": in})
-	if err != nil {
-		return Row{}, fmt.Errorf("chatloop: append %s row: %w", role, err)
-	}
-	var out struct {
-		Created struct {
-			ID string `json:"id"`
-		} `json:"createChatMessages"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return Row{}, fmt.Errorf("chatloop: decode append %s row: %w", role, err)
-	}
-	if out.Created.ID == "" {
-		return Row{}, fmt.Errorf("chatloop: append %s row returned no id", role)
-	}
-	s.mu.Lock()
-	if seq > s.max[sessionID] {
-		s.max[sessionID] = seq
-	}
-	s.known[sessionID] = true
-	s.mu.Unlock()
-	return Row{ID: out.Created.ID, SessionID: sessionID, Seq: seq, Role: role, Status: "done", Content: text, ToolCallID: toolCallID, Attachments: attachments}, nil
-}
-
-// nextSeq returns one past the highest seq seen for session, listing
-// first when the session is not tracked yet.
-func (s *GQLStore) nextSeq(ctx context.Context, sessionID string) (int, error) {
-	s.mu.Lock()
-	known := s.known[sessionID]
-	max := s.max[sessionID]
-	s.mu.Unlock()
-	if known {
-		return max + 1, nil
-	}
-	rows, err := s.relist(ctx, sessionID)
-	if err != nil {
-		return 0, err
-	}
-	_ = rows
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.max[sessionID] + 1, nil
-}
-
-// relist refreshes the highest seq seen for session.
-func (s *GQLStore) relist(ctx context.Context, sessionID string) ([]Row, error) {
-	rows, err := s.List(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	max := -1
-	for _, r := range rows {
-		if r.Seq > max {
-			max = r.Seq
-		}
-	}
-	s.mu.Lock()
-	s.max[sessionID] = max
-	s.known[sessionID] = true
-	s.mu.Unlock()
-	return rows, nil
-}
-
-// isUniqueError reports a unique-constraint refusal, the signal that
-// another writer took the seq between our list and our insert.
-func isUniqueError(err error) bool {
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "unique") || strings.Contains(msg, "duplicate")
-}
-
-const getMessageDoc = `query($id: ID!) { chatMessagesByID(id: $id) { id sessionId seq role status content thinking toolCalls toolCallId error attachments } }`
-
-// Get implements Store.
-func (s *GQLStore) Get(ctx context.Context, id string) (Row, error) {
-	raw, err := s.gql.Execute(ctx, getMessageDoc, map[string]any{"id": id})
-	if err != nil {
-		return Row{}, fmt.Errorf("chatloop: get row: %w", err)
-	}
-	var out struct {
-		Message *gqlRow `json:"chatMessagesByID"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return Row{}, fmt.Errorf("chatloop: decode get row: %w", err)
-	}
-	if out.Message == nil {
-		return Row{}, fmt.Errorf("chatloop: no row %s", id)
-	}
-	return out.Message.row(), nil
-}
-
-const listMessagesDoc = `query($sid: UUID!) { chatMessages(filter: {sessionId: {_eq: $sid}}) { id sessionId seq role status content thinking toolCalls toolCallId error attachments } }`
-
-// List implements Store: a session's rows in seq order. It also moves
-// the session's tracked high-water mark, so later appends sequence
-// past what anyone has written.
-func (s *GQLStore) List(ctx context.Context, sessionID string) ([]Row, error) {
-	raw, err := s.gql.Execute(ctx, listMessagesDoc, map[string]any{"sid": sessionID})
-	if err != nil {
-		return nil, fmt.Errorf("chatloop: list rows: %w", err)
-	}
-	var out struct {
-		Messages []gqlRow `json:"chatMessages"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("chatloop: decode list rows: %w", err)
-	}
-	rows := make([]Row, 0, len(out.Messages))
-	for _, m := range out.Messages {
-		rows = append(rows, m.row())
-	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Seq < rows[j].Seq })
-	return rows, nil
-}
-
-// gqlRow is one ChatMessages row on the wire: nullable columns arrive
-// as pointers, toolCalls as raw JSON (null, "", or the calls array).
-type gqlRow struct {
-	ID          string          `json:"id"`
-	SessionID   string          `json:"sessionId"`
-	Seq         int             `json:"seq"`
-	Role        string          `json:"role"`
-	Status      string          `json:"status"`
-	Content     *string         `json:"content"`
-	Thinking    *string         `json:"thinking"`
-	ToolCalls   json.RawMessage `json:"toolCalls"`
-	ToolCallID  *string         `json:"toolCallId"`
-	Error       *string         `json:"error"`
-	Attachments []Attachment    `json:"attachments"`
-}
-
-// row converts the wire shape, tolerating every null.
-func (m gqlRow) row() Row {
-	trimmed := strings.TrimSpace(string(m.ToolCalls))
-	var calls []ToolCall
-	if trimmed != "" && trimmed != "null" {
-		var wire []struct {
-			ID       string `json:"id"`
-			Function struct {
-				Name      string `json:"name"`
-				Arguments any    `json:"arguments"`
-			} `json:"function"`
-		}
-		if err := json.Unmarshal(m.ToolCalls, &wire); err == nil {
-			for _, c := range wire {
-				args := ""
-				switch a := c.Function.Arguments.(type) {
-				case string:
-					args = a
-				case nil:
-					args = ""
-				default:
-					if raw, err := json.Marshal(a); err == nil {
-						args = string(raw)
-					}
-				}
-				calls = append(calls, ToolCall{ID: c.ID, Name: c.Function.Name, Arguments: args})
-			}
-		}
-	}
-	return Row{
-		ID:          m.ID,
-		SessionID:   m.SessionID,
-		Seq:         m.Seq,
-		Role:        m.Role,
-		Status:      m.Status,
-		Content:     deref(m.Content),
-		Thinking:    deref(m.Thinking),
-		ToolCalls:   calls,
-		ToolCallID:  deref(m.ToolCallID),
-		Error:       deref(m.Error),
-		Attachments: append([]Attachment(nil), m.Attachments...),
-	}
-}
-
-func deref(s *string) string {
+func derefStr(s *string) string {
 	if s == nil {
 		return ""
 	}
 	return *s
 }
 
-const chatMessagesEventsQuery = `subscription { chatMessagesEvents { eventType resourceType resourceID } }`
+// Get implements Store: it fetches one comment, its turn row and its
+// attachments. While the turn row is streaming the content is its
+// draftBody, afterwards the comment's body.
+func (s *GQLStore) Get(ctx context.Context, id string) (Row, error) {
+	raw, err := s.gql.Execute(ctx, getCommentDoc, map[string]any{"id": id, "c": id})
+	if err != nil {
+		return Row{}, fmt.Errorf("chatloop: get row: %w", err)
+	}
+	var out struct {
+		Comment     *gqlComment     `json:"ticketCommentsByID"`
+		Turns       []gqlTurn       `json:"ticketCommentTurns"`
+		Attachments []gqlAttachment `json:"ticketAttachments"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return Row{}, fmt.Errorf("chatloop: decode get row: %w", err)
+	}
+	if out.Comment == nil || out.Comment.ID == "" {
+		return Row{}, fmt.Errorf("chatloop: no row %s", id)
+	}
+	var turn *gqlTurn
+	for i := range out.Turns {
+		if out.Turns[i].CommentID == id {
+			turn = &out.Turns[i]
+			break
+		}
+	}
+	atts := make([]Attachment, 0, len(out.Attachments))
+	for _, a := range out.Attachments {
+		if a.CommentID == id {
+			atts = append(atts, a.attachment())
+		}
+	}
+	row, _, _ := buildRow(*out.Comment, turn, atts)
+	return row, nil
+}
 
-// Watch implements Store: one ChatMessages row-events subscription plus
-// the session stream channel (events(types: ["chat.<sessionID>"])) for
+// buildRow converts one comment and its optional turn row and
+// attachments into the loop's Row. It reports whether a turn row was
+// present and the comment's creation time.
+func buildRow(c gqlComment, turn *gqlTurn, atts []Attachment) (Row, bool, time.Time) {
+	body := derefStr(c.Body)
+	created := parseTicketTime(c.CreatedAt)
+	row := Row{
+		ID:          c.ID,
+		SessionID:   c.TicketID,
+		Role:        "user",
+		Status:      "done",
+		Content:     body,
+		Attachments: append([]Attachment(nil), atts...),
+	}
+	if turn == nil {
+		return row, false, created
+	}
+	row.Seq = turn.Turn
+	row.Role = turn.Role
+	if row.Role == "" {
+		row.Role = "user"
+	}
+	row.Status = turn.Status
+	if row.Status == "" {
+		row.Status = "done"
+	}
+	if row.Status == "streaming" {
+		row.Content = derefStr(turn.DraftBody)
+	} else {
+		row.Content = body
+	}
+	row.Thinking = derefStr(turn.Thinking)
+	row.ToolCalls = parseToolCalls(turn.ToolCalls)
+	row.ToolCallID = derefStr(turn.ToolCallID)
+	row.Error = derefStr(turn.Error)
+	return row, true, created
+}
+
+// parseToolCalls reads a turn row's toolCalls JSON array, tolerating a
+// null, empty or string-wrapped value and both the lowercase and
+// capitalized call shapes.
+func parseToolCalls(raw json.RawMessage) []ToolCall {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	if strings.HasPrefix(trimmed, `"`) {
+		var wrapped string
+		if err := json.Unmarshal(raw, &wrapped); err != nil {
+			return nil
+		}
+		trimmed = strings.TrimSpace(wrapped)
+		if trimmed == "" || trimmed == "null" {
+			return nil
+		}
+	}
+	var wire []struct {
+		ID       string `json:"id"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments any    `json:"arguments"`
+		} `json:"function"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &wire); err != nil {
+		return nil
+	}
+	var calls []ToolCall
+	for _, c := range wire {
+		args := ""
+		switch a := c.Function.Arguments.(type) {
+		case string:
+			args = a
+		case nil:
+			args = ""
+		default:
+			if rawArgs, err := json.Marshal(a); err == nil {
+				args = string(rawArgs)
+			}
+		}
+		calls = append(calls, ToolCall{ID: c.ID, Name: c.Function.Name, Arguments: args})
+	}
+	return calls
+}
+
+func parseTicketTime(s string) time.Time {
+	if strings.TrimSpace(s) == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// List implements Store: a ticket's rows in thread order. Turn rows
+// order the thread by turn; a comment without a turn row is a person's
+// message placed by its createdAt. While a turn row is streaming its
+// content is draftBody, afterwards the comment's body.
+func (s *GQLStore) List(ctx context.Context, sessionID string) ([]Row, error) {
+	raw, err := s.gql.Execute(ctx, listThreadDoc, map[string]any{"t": sessionID})
+	if err != nil {
+		return nil, fmt.Errorf("chatloop: list rows: %w", err)
+	}
+	var out struct {
+		Comments    []gqlComment    `json:"ticketComments"`
+		Turns       []gqlTurn       `json:"ticketCommentTurns"`
+		Attachments []gqlAttachment `json:"ticketAttachments"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("chatloop: decode list rows: %w", err)
+	}
+	turns := make(map[string]*gqlTurn, len(out.Turns))
+	for i := range out.Turns {
+		t := &out.Turns[i]
+		if t.CommentID != "" {
+			turns[t.CommentID] = t
+		}
+	}
+	atts := map[string][]Attachment{}
+	for _, a := range out.Attachments {
+		atts[a.CommentID] = append(atts[a.CommentID], a.attachment())
+	}
+	type item struct {
+		row     Row
+		created time.Time
+		hasTurn bool
+		comment string
+	}
+	items := make([]item, 0, len(out.Comments))
+	for _, c := range out.Comments {
+		row, hasTurn, created := buildRow(c, turns[c.ID], atts[c.ID])
+		items = append(items, item{row: row, created: created, hasTurn: hasTurn, comment: c.ID})
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.hasTurn && b.hasTurn && a.row.Seq != b.row.Seq {
+			return a.row.Seq < b.row.Seq
+		}
+		if !a.created.Equal(b.created) {
+			return a.created.Before(b.created)
+		}
+		if a.hasTurn != b.hasTurn {
+			return a.hasTurn
+		}
+		if a.row.Seq != b.row.Seq {
+			return a.row.Seq < b.row.Seq
+		}
+		return a.row.ID < b.row.ID
+	})
+	rows := make([]Row, 0, len(items))
+	for _, it := range items {
+		rows = append(rows, it.row)
+	}
+	return rows, nil
+}
+
+const chatTurnEventsQuery = `subscription { ticketCommentTurnsEvents { eventType resourceType resourceID } }`
+
+// Watch implements Store: one TicketCommentTurns row-events subscription
+// plus the ticket stream channel (events(types: ["chat.<ticketID>"])) for
 // the lifetime of ctx, refetching each changed row and delivering it
 // when it belongs to sessionID. Delivery drops (never blocks) when the
 // receiver is behind — the loop's timed refetch recovers the drop.
@@ -547,13 +722,17 @@ func (s *GQLStore) Watch(ctx context.Context, sessionID string) <-chan Row {
 		go func() {
 			defer wg.Done()
 			gqlsource.WatchPayload(ctx, gqlsource.WsEndpoint(s.gql.Endpoint), s.gql.APIKey,
-				chatMessagesEventsQuery,
+				chatTurnEventsQuery,
 				func(raw json.RawMessage) {
-					id, ok := chatMessagesRowID(raw)
+					turnID, ok := turnRowEventID(raw)
 					if !ok {
 						return
 					}
-					row, err := s.Get(ctx, id)
+					commentID, ticketID, ok := s.turnComment(ctx, turnID)
+					if !ok || ticketID != sessionID {
+						return
+					}
+					row, err := s.Get(ctx, commentID)
 					if err != nil {
 						return
 					}
@@ -561,10 +740,10 @@ func (s *GQLStore) Watch(ctx context.Context, sessionID string) <-chan Row {
 						return
 					}
 					mu.Lock()
-					b, streaming := bufs[id]
+					b, streaming := bufs[commentID]
 					if streaming {
 						if row.Terminal() {
-							delete(bufs, id)
+							delete(bufs, commentID)
 							mu.Unlock()
 							emit(row)
 							return
@@ -645,12 +824,33 @@ func (s *GQLStore) Watch(ctx context.Context, sessionID string) <-chan Row {
 	return ch
 }
 
-// chatStreamEnvelope extracts one chat chunk envelope from a session
-// stream ("next" payload on events(types: ["chat.<sessionID>"])): the
+const getTurnRefDoc = `query($id: ID!) { ticketCommentTurnsByID(id: $id) { commentId ticketId } }`
+
+// turnComment resolves a changed turn row id to its comment and ticket
+// so a turn-row event can refetch the comment's row.
+func (s *GQLStore) turnComment(ctx context.Context, turnID string) (commentID, ticketID string, ok bool) {
+	raw, err := s.gql.Execute(ctx, getTurnRefDoc, map[string]any{"id": turnID})
+	if err != nil {
+		return "", "", false
+	}
+	var out struct {
+		Turn *struct {
+			CommentID string `json:"commentId"`
+			TicketID  string `json:"ticketId"`
+		} `json:"ticketCommentTurnsByID"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.Turn == nil || out.Turn.CommentID == "" {
+		return "", "", false
+	}
+	return out.Turn.CommentID, out.Turn.TicketID, true
+}
+
+// chatStreamEnvelope extracts one chat chunk envelope from a ticket
+// stream ("next" payload on events(types: ["chat.<ticketID>"])): the
 // published {stream_id, seq, delta, done} object. It requires the event
-// to address this session's channel and to carry a stream id, so a
+// to address this ticket's channel and to carry a stream id, so a
 // misrouted frame never injects.
-func chatStreamEnvelope(raw json.RawMessage, sessionID string) (streamID string, seq int, delta string, done bool, ok bool) {
+func chatStreamEnvelope(raw json.RawMessage, ticketID string) (streamID string, seq int, delta string, done bool, ok bool) {
 	var frame struct {
 		Data map[string]json.RawMessage `json:"data"`
 	}
@@ -669,7 +869,7 @@ func chatStreamEnvelope(raw json.RawMessage, sessionID string) (streamID string,
 	if err := json.Unmarshal(payload, &ev); err != nil || len(ev.Payload) == 0 {
 		return "", 0, "", false, false
 	}
-	want := "chat." + sessionID
+	want := "chat." + ticketID
 	if ev.EventType != want || ev.Resource != want {
 		return "", 0, "", false, false
 	}
@@ -685,16 +885,16 @@ func chatStreamEnvelope(raw json.RawMessage, sessionID string) (streamID string,
 	return env.StreamID, env.Seq, env.Delta, env.Done, true
 }
 
-// chatMessagesRowID extracts the changed row id from a row-events
-// "next" payload, accepting only ChatMessages table events.
-func chatMessagesRowID(raw json.RawMessage) (string, bool) {
+// turnRowEventID extracts the changed turn row id from a row-events
+// "next" payload, accepting only TicketCommentTurns table events.
+func turnRowEventID(raw json.RawMessage) (string, bool) {
 	var frame struct {
 		Data map[string]json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &frame); err != nil || frame.Data == nil {
 		return "", false
 	}
-	payload, ok := frame.Data["chatMessagesEvents"]
+	payload, ok := frame.Data["ticketCommentTurnsEvents"]
 	if !ok {
 		return "", false
 	}
@@ -705,7 +905,7 @@ func chatMessagesRowID(raw json.RawMessage) (string, bool) {
 	if err := json.Unmarshal(payload, &ev); err != nil {
 		return "", false
 	}
-	if !strings.EqualFold(ev.ResourceType, "chatmessages") || ev.ResourceID == "" {
+	if !strings.EqualFold(ev.ResourceType, "ticketcommentturns") || ev.ResourceID == "" {
 		return "", false
 	}
 	return ev.ResourceID, true

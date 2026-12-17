@@ -23,17 +23,13 @@ import (
 )
 
 // builtinFakeStore is the in-memory chatloop Store: rows in a map, seq
-// climbing per append, a watch channel the test never needs because the
-// fake model finalizes turns synchronously.
+// climbing per plugin-written comment, a watch channel the test never
+// needs because the fake model finalizes turns synchronously.
 type builtinFakeStore struct {
 	mu      sync.Mutex
 	rows    map[string]chatloop.Row
 	seq     int
 	watchCh chan chatloop.Row
-	// outcomes records each AppendTool outcome in order.
-	outcomes []chatloop.Outcome
-	// attached records each AppendUser attachments in order.
-	attached [][]chatloop.Attachment
 }
 
 func newBuiltinFakeStore() *builtinFakeStore {
@@ -54,28 +50,6 @@ func (s *builtinFakeStore) CreateSession(_ context.Context, _ string) (string, e
 
 func (s *builtinFakeStore) ListSessions(_ context.Context) ([]chatloop.Session, error) {
 	return nil, nil
-}
-
-func (s *builtinFakeStore) AppendUser(_ context.Context, sessionID, text string, atts []chatloop.Attachment) (chatloop.Row, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.attached = append(s.attached, atts)
-	r := s.addRole(sessionID, "user", "done")
-	r.Content = text
-	r.Attachments = atts
-	s.rows[r.ID] = r
-	return r, nil
-}
-
-func (s *builtinFakeStore) AppendTool(_ context.Context, sessionID, toolCallID, text string, outcome chatloop.Outcome) (chatloop.Row, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.outcomes = append(s.outcomes, outcome)
-	r := s.addRole(sessionID, "tool", "done")
-	r.Content = text
-	r.ToolCallID = toolCallID
-	s.rows[r.ID] = r
-	return r, nil
 }
 
 func (s *builtinFakeStore) Get(_ context.Context, id string) (chatloop.Row, error) {
@@ -124,6 +98,20 @@ func (m *builtinFakeModel) StartTurn(_ context.Context, req chatloop.TurnRequest
 	m.mu.Unlock()
 	m.store.mu.Lock()
 	defer m.store.mu.Unlock()
+	// Mimic the plugin's ticket path: the person's message and the tool
+	// results become comment rows beside the reply.
+	if strings.TrimSpace(req.Content) != "" || len(req.Attachments) > 0 {
+		u := m.store.addRole(req.SessionID, "user", "done")
+		u.Content = req.Content
+		u.Attachments = append([]chatloop.Attachment(nil), req.Attachments...)
+		m.store.rows[u.ID] = u
+	}
+	for _, tr := range req.ToolResults {
+		t := m.store.addRole(req.SessionID, "tool", "done")
+		t.Content = tr.Text
+		t.ToolCallID = tr.CallID
+		m.store.rows[t.ID] = t
+	}
 	r := m.store.addRole(req.SessionID, "assistant", "done")
 	if n == 1 {
 		r.Content = "writing now"
@@ -138,7 +126,7 @@ func (m *builtinFakeModel) StartTurn(_ context.Context, req chatloop.TurnRequest
 	return r.ID, nil
 }
 
-func (m *builtinFakeModel) StopTurn(_ context.Context, _ string) error { return nil }
+func (m *builtinFakeModel) StopTurn(_ context.Context, _, _ string) error { return nil }
 
 // builtinFakeTools records every call; the write tool is not read-only,
 // so the loop must ask the person first.
@@ -996,8 +984,6 @@ type sessionFakeStore struct {
 	sessions []chatloop.Session
 	created  []string
 	appended []string
-	// outcomes records each AppendTool outcome in order.
-	outcomes []chatloop.Outcome
 }
 
 func newSessionFakeStore(sessions []chatloop.Session) *sessionFakeStore {
@@ -1019,28 +1005,6 @@ func (s *sessionFakeStore) CreateSession(_ context.Context, title string) (strin
 
 func (s *sessionFakeStore) ListSessions(_ context.Context) ([]chatloop.Session, error) {
 	return append([]chatloop.Session(nil), s.sessions...), nil
-}
-
-func (s *sessionFakeStore) AppendUser(_ context.Context, sessionID, text string, atts []chatloop.Attachment) (chatloop.Row, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.appended = append(s.appended, sessionID+":"+text)
-	s.seq++
-	id := fmt.Sprintf("row-%d", s.seq)
-	r := chatloop.Row{ID: id, SessionID: sessionID, Seq: s.seq, Role: "user", Status: "done", Content: text, Attachments: atts}
-	s.rows[id] = r
-	return r, nil
-}
-
-func (s *sessionFakeStore) AppendTool(_ context.Context, sessionID, toolCallID, text string, outcome chatloop.Outcome) (chatloop.Row, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.outcomes = append(s.outcomes, outcome)
-	s.seq++
-	id := fmt.Sprintf("row-%d", s.seq)
-	r := chatloop.Row{ID: id, SessionID: sessionID, Seq: s.seq, Role: "tool", Status: "done", Content: text, ToolCallID: toolCallID}
-	s.rows[id] = r
-	return r, nil
 }
 
 func (s *sessionFakeStore) Get(_ context.Context, id string) (chatloop.Row, error) {
@@ -1088,13 +1052,24 @@ func (m *sessionFakeModel) StartTurn(_ context.Context, req chatloop.TurnRequest
 	m.turns++
 	m.store.mu.Lock()
 	defer m.store.mu.Unlock()
+	if strings.TrimSpace(req.Content) != "" || len(req.Attachments) > 0 {
+		m.store.appended = append(m.store.appended, req.SessionID+":"+req.Content)
+		m.store.seq++
+		uid := fmt.Sprintf("row-%d", m.store.seq)
+		m.store.rows[uid] = chatloop.Row{ID: uid, SessionID: req.SessionID, Seq: m.store.seq, Role: "user", Status: "done", Content: req.Content, Attachments: append([]chatloop.Attachment(nil), req.Attachments...)}
+	}
+	for _, tr := range req.ToolResults {
+		m.store.seq++
+		tid := fmt.Sprintf("row-%d", m.store.seq)
+		m.store.rows[tid] = chatloop.Row{ID: tid, SessionID: req.SessionID, Seq: m.store.seq, Role: "tool", Status: "done", Content: tr.Text, ToolCallID: tr.CallID}
+	}
 	m.store.seq++
 	id := fmt.Sprintf("row-%d", m.store.seq)
 	m.store.rows[id] = chatloop.Row{ID: id, SessionID: req.SessionID, Seq: m.store.seq, Role: "assistant", Status: "done", Content: "fresh answer"}
 	return id, nil
 }
 
-func (m *sessionFakeModel) StopTurn(_ context.Context, _ string) error { return nil }
+func (m *sessionFakeModel) StopTurn(_ context.Context, _, _ string) error { return nil }
 
 // The built-in menu lists the ten most recent sessions under "New chat",
 // newest first; picking one loads its stored transcript and the next
