@@ -114,3 +114,30 @@ func TestPath_StartingConfigDirIsNoRedirection(t *testing.T) {
 		t.Fatalf("Path() = %q, the directory the process started with", got)
 	}
 }
+
+// TestRemoveStaleTestDirs: a test process clears what earlier ones left, and
+// nothing that is recent or not theirs.
+func TestRemoveStaleTestDirs(t *testing.T) {
+	tmp := t.TempDir()
+	old := time.Now().Add(-48 * time.Hour)
+	for name, stale := range map[string]bool{"garnish-test-1": true, "garnish-test-2": false, "other-1": true} {
+		dir := filepath.Join(tmp, name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if stale {
+			if err := os.Chtimes(dir, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	removeStaleTestDirs(tmp, time.Now().Add(-24*time.Hour))
+	for name, want := range map[string]bool{"garnish-test-1": false, "garnish-test-2": true, "other-1": true} {
+		if _, err := os.Stat(filepath.Join(tmp, name)); (err == nil) != want {
+			t.Errorf("%s: there = %v, want %v", name, err == nil, want)
+		}
+	}
+}
