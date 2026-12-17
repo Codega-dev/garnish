@@ -17,16 +17,17 @@ import (
 
 // tabsFakeStore is the in-memory chatloop.SessionStore for ChatTabsPanel
 // tests: canned opens per scope, a canned recent list, and a record of
-// every write so marking open, renames and deletes are observable.
+// every write so marking open, renames and archives are observable.
 type tabsFakeStore struct {
-	mu       sync.Mutex
-	opens    map[string][]chatloop.Session
-	recents  []chatloop.Session
-	setOpens []tabsSetOpenCall
-	renames  []tabsRenameCall
-	deleted  []string
-	openErr  error
-	listErr  error
+	mu        sync.Mutex
+	opens     map[string][]chatloop.Session
+	recents   []chatloop.Session
+	setOpens  []tabsSetOpenCall
+	renames   []tabsRenameCall
+	archived  []string
+	listCalls int
+	openErr   error
+	listErr   error
 }
 
 type tabsSetOpenCall struct {
@@ -47,6 +48,7 @@ func newTabsFakeStore() *tabsFakeStore {
 func (s *tabsFakeStore) ListSessions(context.Context) ([]chatloop.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.listCalls++
 	if s.listErr != nil {
 		return nil, s.listErr
 	}
@@ -76,10 +78,10 @@ func (s *tabsFakeStore) RenameSession(_ context.Context, id, title string) error
 	return nil
 }
 
-func (s *tabsFakeStore) DeleteSession(_ context.Context, id string) error {
+func (s *tabsFakeStore) ArchiveSession(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.deleted = append(s.deleted, id)
+	s.archived = append(s.archived, id)
 	return nil
 }
 
@@ -420,38 +422,60 @@ func TestChatTabsPanelRenameKeepsPersonsTitle(t *testing.T) {
 	}
 }
 
-// TestChatTabsPanelDeleteRemovesSessionAndTab deletes the session through
-// the history menu's Delete item and closes its tab without marking it
-// closed.
-func TestChatTabsPanelDeleteRemovesSessionAndTab(t *testing.T) {
+// TestChatTabsPanelArchiveRemovesSessionAndTab archives the conversation
+// through the history menu's Archive item and closes its tab without
+// marking it closed.
+func TestChatTabsPanelArchiveRemovesSessionAndTab(t *testing.T) {
 	withTheme(t)
 	store := newTabsFakeStore()
 	store.opens["design"] = []chatloop.Session{{ID: "s1", Title: "First", TabOrder: 1}}
 	store.recents = []chatloop.Session{{ID: "s1", Title: "First"}}
-	r := newTabsRig(t, "ctp-delete", "design", store)
+	r := newTabsRig(t, "ctp-archive", "design", store)
 
-	chat := r.p.Tabs().Sessions()[0]
-	clickHistoryItem(t, r.p, "Delete this chat…")
-	delBtn, ok := core.FindByID(r.p.deleteDlg, r.p.ID()+".delete.delete").(*inputs.Button)
-	if !ok {
-		t.Fatal("delete dialog holds no Delete button")
+	for _, item := range r.p.Tabs().HistoryMenu() {
+		if item.Label == "Archive this chat…" && item.IconName != archiveMenuIcon() {
+			t.Errorf("archive item icon = %q, want %q", item.IconName, archiveMenuIcon())
+		}
 	}
-	delBtn.TriggerClick()
+	chat := r.p.Tabs().Sessions()[0]
+	store.mu.Lock()
+	listsBefore := store.listCalls
+	store.mu.Unlock()
+	clickHistoryItem(t, r.p, "Archive this chat…")
+	if r.p.archiveDlg == nil || r.p.archiveDlg.Title != "Archive this chat?" {
+		t.Fatalf("archive dialog = %+v, want title Archive this chat?", r.p.archiveDlg)
+	}
+	body, ok := core.FindByID(r.p.archiveDlg, r.p.ID()+".archive.body").(*inputs.Label)
+	if !ok || body.Text != "It leaves your list. Its messages are kept." {
+		t.Fatalf("archive body = %+v, want It leaves your list. Its messages are kept.", body)
+	}
+	cancelBtn, ok := core.FindByID(r.p.archiveDlg, r.p.ID()+".archive.cancel").(*inputs.Button)
+	if !ok || cancelBtn.Text != "Cancel" {
+		t.Fatalf("cancel button = %+v, want Cancel", cancelBtn)
+	}
+	archiveBtn, ok := core.FindByID(r.p.archiveDlg, r.p.ID()+".archive.archive").(*inputs.Button)
+	if !ok || archiveBtn.Text != "Archive" {
+		t.Fatal("archive dialog holds no Archive button")
+	}
+	archiveBtn.TriggerClick()
 	r.p.Update()
 
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	if len(store.deleted) != 1 || store.deleted[0] != "s1" {
-		t.Errorf("deleted = %v, want [s1]", store.deleted)
+	if len(store.archived) != 1 || store.archived[0] != "s1" {
+		t.Errorf("archived = %v, want [s1]", store.archived)
+	}
+	if store.listCalls <= listsBefore {
+		t.Errorf("history was not refreshed after archive: listCalls %d -> %d", listsBefore, store.listCalls)
 	}
 	for _, c := range store.setOpens {
 		if c.id == "s1" && c.scope == "" {
-			t.Errorf("SetSessionOpen marked s1 closed after delete: %+v", store.setOpens)
+			t.Errorf("SetSessionOpen marked s1 closed after archive: %+v", store.setOpens)
 		}
 	}
 	for _, c := range r.p.Tabs().Sessions() {
 		if c == chat {
-			t.Error("deleted tab is still open")
+			t.Error("archived tab is still open")
 		}
 	}
 }

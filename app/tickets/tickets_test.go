@@ -47,6 +47,25 @@ func TestKindLabel_HidesStorageSlugs(t *testing.T) {
 	}
 }
 
+// The conversations kind is the chat kind under its omni name: it reads as
+// "Chat" and draws the same icon as chats, which stays.
+func TestConversationsKindReadsAsChat(t *testing.T) {
+	chats, ok := kindFaces["chats"]
+	if !ok {
+		t.Fatal("chats entry dropped")
+	}
+	conv, ok := kindFaces["conversations"]
+	if !ok {
+		t.Fatal("conversations entry missing")
+	}
+	if conv.Label != "Chat" || conv.Icon != chats.Icon {
+		t.Errorf("conversations = %+v, want label Chat and the chats icon %q", conv, chats.Icon)
+	}
+	if got := KindLabel("conversations"); got != "Chat" {
+		t.Errorf("KindLabel(conversations) = %q, want Chat", got)
+	}
+}
+
 func TestLookup_FallsBackToBase(t *testing.T) {
 	Register(Spec{Kind: "*", View: ""})
 	Register(Spec{Kind: "bugs", View: "bugs"})

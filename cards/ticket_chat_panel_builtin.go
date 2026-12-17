@@ -384,7 +384,7 @@ func (u filesUploader) Upload(ctx context.Context, name, mime string, data []byt
 	return omnifs.NewFilesFS(u.client).UploadBytes(ctx, "chat", name, mime, data)
 }
 
-// BuiltinSessionID returns the ChatSessions id the built-in loop is on,
+// BuiltinSessionID returns the conversation ticket id the built-in loop is on,
 // "" before the first send of a new chat.
 func (p *TicketChatPanel) BuiltinSessionID() string { return p.builtinSessionID }
 
@@ -400,7 +400,7 @@ func (p *TicketChatPanel) SubscribeBuiltinSessionOpened(fn func(id, title string
 	return func() { delete(p.sessionOpenedSubs, k) }
 }
 
-// SetSessionLister substitutes the ChatSessions list fetch: tests hand a
+// SetSessionLister substitutes the conversation list fetch: tests hand a
 // fake, which applies synchronously. Nil clears back to no fetching —
 // the menu stays "New chat" alone.
 func (p *TicketChatPanel) SetSessionLister(fn func(ctx context.Context) ([]chatloop.Session, error)) {
@@ -408,7 +408,7 @@ func (p *TicketChatPanel) SetSessionLister(fn func(ctx context.Context) ([]chatl
 	p.listSessionsSync = true
 }
 
-// EnableBuiltinSessions installs the live ChatSessions lister (the
+// EnableBuiltinSessions installs the live conversation lister (the
 // store over the panel's endpoint and token, fetched when the menu is
 // installed) and refreshes the menu, so the person's recent sessions
 // list under "New chat". Called once the application registry reaches
@@ -419,7 +419,7 @@ func (p *TicketChatPanel) EnableBuiltinSessions() {
 	p.refreshBuiltinSessionsAsync()
 }
 
-// liveSessions lists the recent ChatSessions over the panel's endpoint
+// liveSessions lists the recent conversations over the panel's endpoint
 // and token. Unsigned off loopback lists nothing — the sign-in gate owns
 // that case, not the menu.
 func (p *TicketChatPanel) liveSessions(ctx context.Context) ([]chatloop.Session, error) {
@@ -479,7 +479,7 @@ func (p *TicketChatPanel) applyBuiltinSessions(sessions []chatloop.Session) {
 
 // OpenBuiltinSession continues an earlier session: the cached service is
 // dropped, the transcript cleared, and the stored transcript loaded with
-// Loop.Load, so the next send continues that ChatSessions row. Must run
+// Loop.Load, so the next send continues that conversation ticket. Must run
 // on the UI goroutine; the load itself runs off it.
 func (p *TicketChatPanel) OpenBuiltinSession(id string) {
 	if strings.TrimSpace(id) == "" {
@@ -564,7 +564,7 @@ func (p *TicketChatPanel) loadBuiltinSession(loop *chatloop.Loop) {
 
 // newBuiltinChat clears the transcript and starts a new session: the
 // cached service (and its loop's session id) is dropped so the next send
-// files a fresh ChatSessions row.
+// files a fresh conversation ticket.
 func (p *TicketChatPanel) newBuiltinChat() {
 	p.teardown()
 	p.chat.Clear()
@@ -918,7 +918,7 @@ func (g *builtinGate) Respond(ctx context.Context, req inputs.ChatRequest, sink 
 // message. A profile change on the same endpoint and credential — the
 // first chat.models reply listing the tier, or the tier disappearing —
 // carries the session id over, so the conversation continues in the same
-// ChatSessions row. Must run on the UI goroutine.
+// conversation ticket. Must run on the UI goroutine.
 func (g *builtinGate) loopFor(endpoint, token string) inputs.ChatService {
 	prof := g.panel.effectiveProfile().Name
 	g.mu.Lock()
