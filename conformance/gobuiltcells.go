@@ -51,8 +51,7 @@ var goBuiltCellsWidgetPkgs = []string{
 // Severity: every finding is BLOCKING — cells are declared up front (a
 // CellTemplate or a stamped container template), and there is no backlog
 // and no advisory branch: a file that builds cells behind a binding fails
-// the gate until its cells move into a CellTemplate. The line-level
-// `// conformance:ignore go-built-cells <reason>` override stays.
+// the gate until its cells move into a CellTemplate.
 func CheckGoBuiltCells(cfg Config) []Finding {
 	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
 		if f.Tier != Consumer || cfg.exempt(ruleGoBuiltCells, f.Key) {
