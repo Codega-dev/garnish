@@ -57,6 +57,14 @@ type SeriesSpec struct {
 	// which is what lets an axis read "1.5 GB" instead of a raw byte count.
 	Unit string
 
+	// Format is the value sink's number format: "" (none), "number", "currency"
+	// or "percent" (the names numfmt.Kind.String gives).
+	Format string
+	// Decimals is the digits after the point (below 0 reads as 0).
+	Decimals int
+	// FromFraction multiplies a percent by 100.
+	FromFraction bool
+
 	// QueryField is the server field this spec reads ("pluginHealthSeries").
 	// A series is its own GraphQL field rather than a row query with
 	// arguments, so it is named here rather than carried by a gql.Operation.
