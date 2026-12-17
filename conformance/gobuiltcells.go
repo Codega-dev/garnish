@@ -1,7 +1,6 @@
 package conformance
 
 import (
-	"fmt"
 	"go/ast"
 	"go/token"
 	"path/filepath"
@@ -49,12 +48,11 @@ var goBuiltCellsWidgetPkgs = []string{
 // New* calls sit in directories holding a .glimmer.go, almost all inside
 // functions the page genuinely needs. The signal is where the widget lands.
 //
-// Severity split (the hand-compose backlog pattern): findings in a file
-// absent from goBuiltCellsBacklog, or beyond its entry, are BLOCKING —
-// new code declares its cells up front. Findings in a listed file at or
-// under its count stay ADVISORY — that file is pre-existing stamped-row
-// debt being converted. A file leaves the map by moving its cells into a
-// CellTemplate. Never add an entry.
+// Severity: every finding is BLOCKING — cells are declared up front (a
+// CellTemplate or a stamped container template), and there is no backlog
+// and no advisory branch: a file that builds cells behind a binding fails
+// the gate until its cells move into a CellTemplate. The line-level
+// `// conformance:ignore go-built-cells <reason>` override stays.
 func CheckGoBuiltCells(cfg Config) []Finding {
 	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
 		if f.Tier != Consumer || cfg.exempt(ruleGoBuiltCells, f.Key) {
@@ -105,7 +103,7 @@ func CheckGoBuiltCells(cfg Config) []Finding {
 						continue
 					}
 					flagged = append(flagged, Finding{
-						File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Advisory,
+						File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Blocking,
 						Message: goBuiltCellsMessage,
 					})
 				}
@@ -129,12 +127,12 @@ func CheckGoBuiltCells(cfg Config) []Finding {
 					switch {
 					case sel.Sel.Name == "Cells":
 						flagged = append(flagged, Finding{
-							File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Advisory,
+							File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Blocking,
 							Message: goBuiltCellsMessage,
 						})
 					case isExportedField(sel.Sel.Name) && isWidgetConstructor(rhs, locals):
 						flagged = append(flagged, Finding{
-							File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Advisory,
+							File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Blocking,
 							Message: goBuiltCellsMessage,
 						})
 					}
@@ -142,16 +140,6 @@ func CheckGoBuiltCells(cfg Config) []Finding {
 			}
 			return true
 		})
-		if ceiling, listed := goBuiltCellsBacklog[f.Key]; !listed || len(flagged) > ceiling {
-			why := "a file not in goBuiltCellsBacklog may not build cells behind a binding"
-			if listed {
-				why = fmt.Sprintf("go-built cells rose past this file's goBuiltCellsBacklog count (%d -> %d)", ceiling, len(flagged))
-			}
-			for i := range flagged {
-				flagged[i].Severity = Blocking
-				flagged[i].Message = "above the go-built-cells backlog - " + why + " — " + flagged[i].Message
-			}
-		}
 		return flagged
 	})
 }
