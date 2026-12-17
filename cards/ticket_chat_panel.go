@@ -803,6 +803,7 @@ func (p *TicketChatPanel) sendToSession(text string, refs []string) {
 		return
 	}
 	p.chat.SetBusy(true)
+	every, limit := trackIdleInterval, trackIdleTimeout
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -814,13 +815,14 @@ func (p *TicketChatPanel) sendToSession(text string, refs []string) {
 			})
 			return
 		}
-		p.trackIdle(ticketID)
+		p.trackIdle(ticketID, every, limit)
 	}()
 }
 
 // trackIdleInterval is the session-state poll cadence and
 // trackIdleTimeout bounds one turn's busy state. Vars (not consts) so
-// tests can compress time; production keeps the patient values.
+// tests can compress time; production keeps the patient values. Read them on
+// the UI goroutine and hand them to the workers, which outlive a test.
 var (
 	trackIdleInterval = 500 * time.Millisecond
 	trackIdleTimeout  = 5 * time.Minute
@@ -834,11 +836,11 @@ var (
 // approval) must not pin the wheel forever; deciding or stopping still
 // resolves the turn server-side. Runs off the UI goroutine; every widget
 // mutation goes through post.
-func (p *TicketChatPanel) trackIdle(ticketID string) {
+func (p *TicketChatPanel) trackIdle(ticketID string, every, limit time.Duration) {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), trackIdleTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
-		ticker := time.NewTicker(trackIdleInterval)
+		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		failures := 0
 		for {

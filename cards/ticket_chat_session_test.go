@@ -334,7 +334,7 @@ func TestTicketChatPanel_TrackIdleTimeoutClearsBusy(t *testing.T) {
 	p.sessionSvc = fake
 	p.SetTicketID("t-1")
 	p.chat.SetBusy(true)
-	p.trackIdle("t-1")
+	p.trackIdle("t-1", trackIdleInterval, trackIdleTimeout)
 	waitSession(t, p, func() bool { return !p.Chat().Busy() })
 	found := false
 	for _, m := range p.Chat().Messages() {

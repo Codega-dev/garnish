@@ -45,7 +45,7 @@ type jsConn struct {
 // dialTransport opens the browser transport: a WebSocket to wsURL with the
 // graphql-transport-ws subprotocol. The API key is not used here; the pump
 // sends it in connection_init, and that is how this build authenticates.
-func dialTransport(ctx context.Context, wsURL, apiKey string) (wsTransport, error) {
+func dialTransport(ctx context.Context, wsURL, apiKey string, handshake time.Duration) (wsTransport, error) {
 	_ = apiKey // authenticated via connection_init, not the dial
 	var ws js.Value
 	var ctorErr error
@@ -133,7 +133,7 @@ func dialTransport(ctx context.Context, wsURL, apiKey string) (wsTransport, erro
 	ws.Set("onerror", c.onErr)
 	ws.Set("onclose", c.onCls)
 
-	timer := time.NewTimer(wsHandshakeTimeout)
+	timer := time.NewTimer(handshake)
 	defer timer.Stop()
 	select {
 	case <-openCh:
@@ -146,7 +146,7 @@ func dialTransport(ctx context.Context, wsURL, apiKey string) (wsTransport, erro
 		return nil, fmt.Errorf("gqlsource: dialing %s: %v", wsURL, ctx.Err())
 	case <-timer.C:
 		c.close()
-		return nil, fmt.Errorf("gqlsource: dialing %s: no open within %s", wsURL, wsHandshakeTimeout)
+		return nil, fmt.Errorf("gqlsource: dialing %s: no open within %s", wsURL, handshake)
 	}
 }
 
