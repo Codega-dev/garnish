@@ -1582,6 +1582,16 @@ func EmitInPackage(typeName, varName, id, targetPkg string, props map[string]int
 		if v, ok := props["Visible"].(bool); ok && !v {
 			lines = append(lines, fmt.Sprintf("%s.SetVisible(false)", varName))
 		}
+		for _, axis := range []struct {
+			prop, method string
+		}{
+			{"StackAlignH", "SetStackAlignH"},
+			{"StackAlignV", "SetStackAlignV"},
+		} {
+			if v := stringProp(props, axis.prop, ""); v != "" && v != "Stretch" {
+				lines = append(lines, fmt.Sprintf("%s.%s(core.StackAlign%s)", varName, axis.method, v))
+			}
+		}
 		return lines, false, false
 	}
 	// A document that predates the icon fields still carries the retired
@@ -2333,6 +2343,22 @@ func ParseWithDrops(typeName string, call *ast.CallExpr, setters []SetterCall) (
 				if b, e := boolLit(s.Args[0]); e == nil {
 					if !b {
 						props["Visible"] = false
+					}
+					continue
+				}
+			}
+			if (s.Name == "SetStackAlignH" || s.Name == "SetStackAlignV") && len(s.Args) == 1 {
+				prop := "StackAlignH"
+				if s.Name == "SetStackAlignV" {
+					prop = "StackAlignV"
+				}
+				raw := selName(s.Args[0])
+				if strings.HasPrefix(raw, "StackAlign") {
+					val := strings.TrimPrefix(raw, "StackAlign")
+					if val == "Stretch" {
+						delete(props, prop)
+					} else {
+						props[prop] = val
 					}
 					continue
 				}
