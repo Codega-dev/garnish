@@ -3,6 +3,7 @@ package cards
 import (
 	"encoding/json"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/tickets"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -922,6 +924,174 @@ func TestTicketDetails_LayoutFitsContent(t *testing.T) {
 		}
 	}
 	walk(d, "ticket-details")
+}
+
+// edgeFixture builds the view the left-edge and heading-gap tests measure:
+// a title, two short fields, two long-text sections and a description. Text
+// starts with low-bearing letters so first-glyph ink reflects the layout,
+// not the letterform.
+func edgeFixture(t *testing.T) *TicketDetails {
+	t.Helper()
+	fake := newDetailFake(t)
+	fake.types["Epics"] = []detailFieldInfo{
+		{Name: "id", Type: "UUID", Kind: "SCALAR"},
+		{Name: "title", Type: "String", Kind: "SCALAR"},
+		{Name: "execTier", Type: "String", Kind: "SCALAR"},
+		{Name: "repo", Type: "String", Kind: "SCALAR"},
+		{Name: "notes", Type: "String", Kind: "SCALAR"},
+		{Name: "review", Type: "String", Kind: "SCALAR"},
+	}
+	title := "Build the detail column for the tickets page"
+	fake.rows["epicsByID"] = map[string]any{
+		"id":          "d-1",
+		"title":       title,
+		"execTier":    "tier-1",
+		"repo":        "garnish",
+		"notes":       strings.Repeat("New sections stack below the fields. ", 4),
+		"review":      strings.Repeat("Reviewers read the diff before merge. ", 4),
+		"description": "Lay the page out so one selection drives both panes.",
+	}
+	d := fake.newView()
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": title})
+	pumpDetail(t, d, func() bool { return d.loaded })
+	nat := d.Measure(render.Constraints{MaxW: 600, MaxH: 1 << 20})
+	d.Layout(render.Rect{W: 600, H: nat.H})
+	return d
+}
+
+// edgeSections lists the laid-out long-text sections in order: one heading
+// label and one text editor per section.
+func edgeSections(t *testing.T, d *TicketDetails) ([]*inputs.Label, []*editors.Editor) {
+	t.Helper()
+	long, _ := core.FindByID(d, "td-long").(*inputs.Container)
+	if long == nil {
+		t.Fatal("td-long missing")
+	}
+	var titles []*inputs.Label
+	var texts []*editors.Editor
+	for _, kid := range long.Children() {
+		sec, _ := kid.(*inputs.Container)
+		if sec == nil || !sec.Base().IsVisible() {
+			continue
+		}
+		for _, gk := range sec.Children() {
+			switch g := gk.(type) {
+			case *inputs.Label:
+				titles = append(titles, g)
+			case *editors.Editor:
+				texts = append(texts, g)
+			}
+		}
+	}
+	if len(titles) != len(texts) {
+		t.Fatalf("sections: %d headings, %d texts", len(titles), len(texts))
+	}
+	return titles, texts
+}
+
+// edgeLime is the backdrop the left-edge test paints under the view so every
+// text pixel stands out.
+type edgeLime struct{}
+
+func (edgeLime) RGBA() (r, g, b, a uint32) { return 0, 0xFFFF, 0, 0xFFFF }
+
+// inkX scans a widget's laid-out band top to bottom and returns the x of the
+// first pixel that is neither the lime backdrop nor the near-white page
+// fill: the left edge of the widget's first text glyph.
+func inkX(img *image.RGBA, r render.Rect) int {
+	for y := r.Y; y < r.Y+r.H; y++ {
+		for x := r.X; x < r.X+r.W; x++ {
+			c := img.RGBAAt(x, y)
+			rr, gg, bb := int(c.R), int(c.G), int(c.B)
+			if !((gg > 200 && rr < 60 && bb < 60) || (rr > 220 && gg > 215 && bb > 225)) {
+				return x
+			}
+		}
+	}
+	return -1
+}
+
+// TestTicketDetails_OneLeftEdge checks the view has one left edge: at 600 px
+// wide, the title, the first field label, each section heading, each
+// section's first text glyph and the description's first text glyph start at
+// the same x within 1 px.
+func TestTicketDetails_OneLeftEdge(t *testing.T) {
+	withTheme(t)
+	d := edgeFixture(t)
+	surf := canvas.NewCPUSurface(600, d.Bounds().H+8)
+	surf.FillRect(image.Rect(0, 0, 600, d.Bounds().H+8), edgeLime{})
+	d.Draw(surf)
+	img := surf.Image()
+
+	title, _ := core.FindByID(d, "td-title").(*inputs.Label)
+	fieldLabel, _ := core.FindByID(d, "td-field-label").(*inputs.Label)
+	description, _ := core.FindByID(d, "td-description").(*editors.Editor)
+	secTitles, secTexts := edgeSections(t, d)
+	if title == nil || fieldLabel == nil || description == nil {
+		t.Fatal("fixture missing the title, a field label or the description")
+	}
+	if len(secTitles) != 2 || len(secTexts) != 2 {
+		t.Fatalf("fixture has %d sections, want 2", len(secTitles))
+	}
+
+	type edge struct {
+		name string
+		x    int
+	}
+	edges := []edge{
+		{"title", inkX(img, title.Bounds())},
+		{"first field label", inkX(img, fieldLabel.Bounds())},
+	}
+	for i, s := range secTitles {
+		edges = append(edges, edge{fmt.Sprintf("section %d heading", i), inkX(img, s.Bounds())})
+	}
+	for i, s := range secTexts {
+		edges = append(edges, edge{fmt.Sprintf("section %d text", i), inkX(img, s.Bounds())})
+	}
+	edges = append(edges, edge{"description text", inkX(img, description.Bounds())})
+
+	lo, hi := edges[0].x, edges[0].x
+	for _, e := range edges {
+		if e.x < 0 {
+			t.Errorf("%s: no ink in its band", e.name)
+			continue
+		}
+		lo, hi = min(lo, e.x), max(hi, e.x)
+	}
+	if hi-lo > 1 {
+		var names []string
+		for _, e := range edges {
+			names = append(names, fmt.Sprintf("%s x=%d", e.name, e.x))
+		}
+		t.Errorf("left edges spread %d px (%s), want within 1 px", hi-lo, strings.Join(names, ", "))
+	}
+}
+
+// TestTicketDetails_TextSitsUnderHeading checks text sits tight under its
+// heading: the gap from a section heading's bottom to its text's first line
+// is at most 2 Space units, for the long sections and the description.
+func TestTicketDetails_TextSitsUnderHeading(t *testing.T) {
+	withTheme(t)
+	d := edgeFixture(t)
+	unit := theme.Active().Tokens.Space(theme.GapUnitTight)
+	secTitles, secTexts := edgeSections(t, d)
+	if len(secTitles) != 2 {
+		t.Fatalf("fixture has %d sections, want 2", len(secTitles))
+	}
+	for i := range secTitles {
+		gap := secTexts[i].Bounds().Y - secTitles[i].Bounds().Bottom()
+		if gap < 0 || gap > 2*unit {
+			t.Errorf("section %d: heading bottom to text top is %d px, want 0 to %d px (2 Space units)", i, gap, 2*unit)
+		}
+	}
+	head, _ := core.FindByID(d, "td-description-heading").(*inputs.Label)
+	desc, _ := core.FindByID(d, "td-description").(*editors.Editor)
+	if head == nil || desc == nil {
+		t.Fatal("fixture missing the description heading or editor")
+	}
+	if gap := desc.Bounds().Y - head.Bounds().Bottom(); gap < 0 || gap > 2*unit {
+		t.Errorf("description: heading bottom to text top is %d px, want 0 to %d px (2 Space units)", gap, 2*unit)
+	}
 }
 
 // widgetID names a widget for failure messages.
