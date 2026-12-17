@@ -31,9 +31,10 @@ above; a marker without a date does not silence the rule.
 - **Receivers are type-checked** (2026-12-05): only a call on a value that
   implements glimmer's `core.Widget` is composition; `models.Document.AddChild`
   (a model edit) is not reported. A receiver whose type cannot be resolved is
-  still reported. The type check is compiled out of the browser build: the js
-  build stubs it (`conformance/handcompose_types_js.go`), so every call stays
-  flagged there.
+  still reported. Only directories with in-scope files (not `.glimmer.go`,
+  `*_shot.go` or `widgets/canvas.go`) are loaded for the type check. The type
+  check is compiled out of the browser build: the js build stubs it
+  (`conformance/handcompose_types_js.go`), so every call stays flagged there.
 
 The "Blocking is precise, not blanket" deviation recorded below is
 superseded by this section.
