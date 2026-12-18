@@ -659,7 +659,7 @@ func TestTopBarHiddenUntilSignedIn(t *testing.T) {
 // shape: the bar keeps the sheet's height, its vertical axis never scrolls
 // (OverflowHidden — no scrollbar, no offset), and every visible child lies
 // vertically within the bar's bounds.
-func assertBarNoScroll(t *testing.T, s *MainPage, bar *inputs.Container) {
+func assertBarNoScroll(t *testing.T, bar *inputs.Container) {
 	t.Helper()
 	if got := bar.Bounds().H; got != topBarHeight() {
 		t.Errorf("bar height = %d, want the fixed %d", got, topBarHeight())
@@ -684,9 +684,10 @@ func assertBarNoScroll(t *testing.T, s *MainPage, bar *inputs.Container) {
 // header: the avatar sits in a 56dp strip that keeps the sheet's height,
 // offers no vertical scrollbar (OverflowHidden — the fixed height alone
 // would leave the axis at the default, which resolves to Auto), and never
-// lets a child escape its vertical bounds. Checked at the wide shape
-// (1280x800) and at the compact shape (width below the compact tier), with
-// the bar raised as on sign-in and the avatar shown.
+// lets a child escape its vertical bounds. Checked at the wide shape (the
+// page laid out at 1280x800) and at the compact shape (the page laid out
+// below the compact tier), with the bar raised as on sign-in and the
+// avatar shown.
 func TestTopBarNeverScrolls(t *testing.T) {
 	s := bareShell(t)
 	s.wireTopBar()
@@ -704,14 +705,18 @@ func TestTopBarNeverScrolls(t *testing.T) {
 	}
 	// Wide: the page laid out at 1280x800, the bar at the sheet's height.
 	core.Widget(s.BaseWidget).Layout(render.Rect{W: 1280, H: 800})
-	assertBarNoScroll(t, s, bar)
-	// Compact: the bar's granted width drops below the compact tier and
-	// the per-frame watch applies the compact shape before the next pass.
+	assertBarNoScroll(t, bar)
+	// Compact: the whole page laid out below the compact tier's width, so
+	// the bar is laid out narrow; the per-frame watch applies the compact
+	// shape before the next pass.
 	s.topBar.SetBounds(render.Rect{W: core.BreakpointSm - 1})
 	s.refreshBarBreakpoint()
 	if !s.barCompact {
 		t.Fatal("the bar did not collapse below the compact tier")
 	}
-	core.Widget(s.BaseWidget).Layout(render.Rect{W: 1280, H: 800})
-	assertBarNoScroll(t, s, bar)
+	core.Widget(s.BaseWidget).Layout(render.Rect{W: core.BreakpointSm - 1, H: 800})
+	if got := bar.Bounds().W; got > core.BreakpointSm-1 {
+		t.Errorf("bar width = %d at the compact layout, want <= %d", got, core.BreakpointSm-1)
+	}
+	assertBarNoScroll(t, bar)
 }
