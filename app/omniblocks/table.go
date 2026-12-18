@@ -3,6 +3,7 @@ package omniblocks
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"slices"
 	"strings"
@@ -73,6 +74,11 @@ type tableEmbed struct {
 
 	perms      perms
 	permsKnown bool
+
+	// childTitles remembers the "New row N" titles handed out per parent so
+	// consecutive "Add child row" clicks stay unique even before a reload
+	// brings the saved sibling back into the tree.
+	childTitles map[string]map[string]bool
 }
 
 // rowSource is the GraphQL mutation surface the table's edit affordances drive.
@@ -164,6 +170,7 @@ func (e *tableEmbed) buildTree() *inputs.Tree {
 		_ = json.Unmarshal([]byte(f), &filter)
 	}
 	e.insertDefaults = nil
+	e.childTitles = nil
 	if d := strings.TrimSpace(e.blk.Params["insertDefaults"]); d != "" {
 		_ = json.Unmarshal([]byte(d), &e.insertDefaults)
 	}
@@ -196,6 +203,20 @@ func (e *tableEmbed) buildTree() *inputs.Tree {
 	return e.bindFlat(tree, table, filter, ds)
 }
 
+// requirementsMut returns the mci-backed row source for a requirements block
+// and nil for every other table. Reads stay on the GraphQL source; only edits
+// are redirected to mci.
+func (e *tableEmbed) requirementsMut(table, parentField string) rowSource {
+	if table != "requirements" {
+		return nil
+	}
+	titleField := "title"
+	if !slices.Contains(e.blk.Columns, titleField) && len(e.blk.Columns) > 0 {
+		titleField = e.blk.Columns[0]
+	}
+	return newRequirementsSource(e.d.plugin, stringValue(e.insertDefaults["component"]), parentField, titleField)
+}
+
 // bindHierarchical wires the tree to a self-referential HierarchicalSource
 // (eager: one query pulls the filtered scope and the tree is assembled in
 // memory, so HasKids is exact). The block's static filter becomes the source's
@@ -223,6 +244,9 @@ func (e *tableEmbed) bindHierarchical(tree *inputs.Tree, table string, filter ma
 	}
 
 	e.tree, e.src, e.ds, e.mut, e.parentField = tree, nil, ds, hsrc, parentField
+	if mut := e.requirementsMut(table, parentField); mut != nil {
+		e.mut = mut
+	}
 	return tree
 }
 
@@ -285,6 +309,9 @@ func (e *tableEmbed) bindFlat(tree *inputs.Tree, table string, filter map[string
 	src.Activate()
 
 	e.tree, e.src, e.ds, e.mut, e.parentField = tree, src, ds, src, ""
+	if mut := e.requirementsMut(table, ""); mut != nil {
+		e.mut = mut
+	}
 	return tree
 }
 
@@ -365,10 +392,16 @@ func (e *tableEmbed) applyPerms(p perms) {
 	// tree's next Measure: mark it, or an idle window never lays it out.
 	defer tree.Repaint()
 	// A declared column is editable only with an Editor: every column that
-	// maps to a field edits as text.
+	// maps to a field edits as text — except on a requirements block, where
+	// mci computes origin and coverageState and only title is a person's to
+	// edit.
+	table := strings.TrimSpace(e.blk.Params["table"])
 	cols := tree.Columns()
 	for i, f := range ds.Fields() {
 		if i < len(cols) && f != "" {
+			if table == "requirements" && f != "title" {
+				continue
+			}
 			cols[i].Editor = inputs.CellEditor{Kind: inputs.EditText}
 		}
 	}
@@ -388,7 +421,10 @@ func (e *tableEmbed) applyPerms(p perms) {
 			return
 		}
 		go func() {
-			_ = mut.Update(context.Background(), id, map[string]any{f: text})
+			if err := mut.Update(context.Background(), id, map[string]any{f: text}); err != nil {
+				log.Printf("omniblocks: update row: %v", err)
+				e.d.rpc.enqueue(func() { tree.Reload() })
+			}
 		}()
 	}
 	tree.Mutator = gqlsource.Mutator{
@@ -412,6 +448,10 @@ func (e *tableEmbed) applyPerms(p perms) {
 			e.applyInsertDefaults(fields)
 			go func() {
 				_, err := mut.Create(context.Background(), fields)
+				if err != nil {
+					log.Printf("omniblocks: insert row: %v", err)
+					e.d.rpc.enqueue(func() { tree.Reload() })
+				}
 				done(err == nil)
 			}()
 		},
@@ -467,24 +507,99 @@ func (e *tableEmbed) rowMenu(idx int, pos render.Point) {
 // insertChild creates a row parented to parentKey. The new row carries the
 // block's insertDefaults (so it stays in scope — e.g. the page's component)
 // plus a placeholder in the first column; the cell is editable, so the user
-// renames it in place. On success the tree reloads and the child pages in
+// renames it in place. The placeholder is unique among the parent's siblings
+// ("New row", "New row 2", ...), since mci's insert deduplicates identical
+// text under one parent. On success the tree reloads and the child pages in
 // under its parent.
 func (e *tableEmbed) insertChild(parentKey string) {
-	if e.mut == nil || e.parentField == "" {
+	mut := e.mut
+	if mut == nil || e.parentField == "" {
 		return
 	}
 	fields := map[string]any{}
 	e.applyInsertDefaults(fields)
 	fields[e.parentField] = parentKey
 	if f := e.ds.Fields(); len(f) > 0 && f[0] != "" {
-		fields[f[0]] = "New row"
+		title := e.nextChildTitle(parentKey)
+		e.reserveChildTitle(parentKey, title)
+		fields[f[0]] = title
 	}
 	tree := e.tree
 	go func() {
-		if _, err := e.mut.Create(context.Background(), fields); err != nil {
+		if _, err := mut.Create(context.Background(), fields); err != nil {
 			log.Printf("omniblocks: add child row: %v", err)
+			e.d.rpc.enqueue(func() { tree.Reload() })
 			return
 		}
 		e.d.rpc.enqueue(func() { tree.Reload() })
 	}()
+}
+
+// nextChildTitle picks the first title among "New row", "New row 2", ... that
+// no loaded sibling of parentKey and no title already handed out uses.
+func (e *tableEmbed) nextChildTitle(parentKey string) string {
+	used := map[string]bool{}
+	e.collectChildTitles(parentKey, used)
+	for title := range e.childTitles[parentKey] {
+		used[title] = true
+	}
+	title := "New row"
+	for n := 2; used[title]; n++ {
+		title = fmt.Sprintf("New row %d", n)
+	}
+	return title
+}
+
+func (e *tableEmbed) reserveChildTitle(parentKey, title string) {
+	if e.childTitles == nil {
+		e.childTitles = map[string]map[string]bool{}
+	}
+	if e.childTitles[parentKey] == nil {
+		e.childTitles[parentKey] = map[string]bool{}
+	}
+	e.childTitles[parentKey][title] = true
+}
+
+// collectChildTitles gathers the titles of parentKey's loaded children — both
+// from the parent node's children and from any row whose parent field points at
+// parentKey.
+func (e *tableEmbed) collectChildTitles(parentKey string, used map[string]bool) {
+	if e.tree == nil {
+		return
+	}
+	add := func(n *inputs.TreeNode) {
+		if n == nil {
+			return
+		}
+		if n.Label != "" {
+			used[n.Label] = true
+		}
+		if t := stringValue(n.Record["title"]); t != "" {
+			used[t] = true
+		}
+		if t := stringValue(e.tree.CellRawValue(n, 0)); t != "" {
+			used[t] = true
+		}
+	}
+	var walk func(n *inputs.TreeNode)
+	walk = func(n *inputs.TreeNode) {
+		if n == nil {
+			return
+		}
+		if e.parentField != "" && stringValue(n.Record[e.parentField]) == parentKey {
+			add(n)
+		}
+		if string(e.tree.RowKeyOf(n)) == parentKey {
+			for _, child := range n.Children {
+				add(child)
+			}
+		}
+		for _, child := range n.Children {
+			walk(child)
+		}
+	}
+	walk(e.tree.Root())
+	for _, n := range e.tree.VisibleNodes() {
+		walk(n)
+	}
 }
