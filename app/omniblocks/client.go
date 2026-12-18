@@ -12,6 +12,12 @@ type gqlExecutor interface {
 	Execute(ctx context.Context, document string, vars map[string]any) (json.RawMessage, error)
 }
 
+// pluginCaller is the plugin reverse-RPC surface (*gql.Client satisfies it):
+// omni's /plugin/<handler> shim, which mci's requirement edits call through.
+type pluginCaller interface {
+	PluginCall(ctx context.Context, handler string, body any) (json.RawMessage, error)
+}
+
 // pluginClient is the UI-thread queue that marshals async results (the
 // canPerform probe, mutation callbacks) from background goroutines back onto
 // the embed widget's per-frame Update via poll().
