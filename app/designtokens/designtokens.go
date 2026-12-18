@@ -195,6 +195,12 @@ func typeUsage(name string) string {
 		return "Small uppercase section eyebrows."
 	case "Placeholder":
 		return "Empty-field prompt text."
+	case "Display Large":
+		return "Hero headings on display pages."
+	case "Display Medium":
+		return "Section headings on display pages."
+	case "Display Small":
+		return "Big dashboard numbers, KPI figures and funnel or flow counts."
 	}
 	return ""
 }
