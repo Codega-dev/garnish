@@ -93,7 +93,7 @@ Bind holds two cards: the window, then the plot.
 schema.
 
 **Expect:** a time range and a bucket, then the per-bucket statistics, then the
-split, gap policy and unit. The bucket defaults to **Auto (fit to width)** so
+split, gap policy and the Format picker (Bytes, Percent, Milliseconds, Seconds, Number, Currency (USD), Percent of 1 (×100)); Decimals shows only for Number, Currency or Percent of 1. The bucket defaults to **Auto (fit to width)** so
 zooming asks the server for finer data instead of magnifying the points it
 already has. `avg`, `stddev` and `count` are ticked, and the caption explains
 why that combination matters rather than restating the checkboxes. The unit is
@@ -163,7 +163,7 @@ whatever it was offered.
 Not yet done: multiple value columns produce multiple layers that share one
 mark, rather than a per-layer mark; absolute (pinned) time ranges are not
 offered, only relative ones; there is no free-text entry for a bucket or
-unit outside the offered lists; and filter/goal values read from the
+format outside the offered lists; and filter/goal values read from the
 stamped row (per-card charts) rather than consts — see
 `docs/plans/chart-filter-goal.md` step 4.
 
