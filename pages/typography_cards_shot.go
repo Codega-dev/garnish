@@ -26,7 +26,7 @@ func typographyCardsSection(sectionID string, install func(core.Widget)) core.Wi
 
 	sec, ok := core.FindByID(page, sectionID).(*core.BaseWidget)
 	if !ok || sec == nil {
-		panic(sectionID)
+		panic("typography shot: no section " + sectionID)
 	}
 	root.AddChild(sec)
 	return root
