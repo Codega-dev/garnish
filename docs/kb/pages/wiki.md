@@ -35,6 +35,10 @@ resolved by its kind.
   that comment in its thread. This is also the button URL a mention
   notification carries.
 
+Any other shape under `#/tickets` opens nothing. The route is
+`MainPage.ticketsRoute`; it opens through `MainPage.openInTickets`, the same
+path the chat drawers and the Board use.
+
 ## Making links
 
 The viewer's editor is a markdown editor, so links are authored the usual
@@ -43,4 +47,3 @@ in the body triggers page suggestions from the wiki's in-memory page tree,
 and accepting one inserts the riki clean-URL form (`/dir/page/`). A target
 that names no page shows a `No page at …` notice beside the target field.
 Heading suggestions (`#…`) come in a later Epic.
-

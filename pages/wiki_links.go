@@ -20,9 +20,9 @@ var (
 // link-checker rule ("^[A-Za-z][A-Za-z0-9+.-]*:").
 var schemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 
-// WikiLinkEntries builds the suggestion list from the in-memory page tree:
-// every (node, slug) pair in nodeSlug becomes one entry. Exposed-ish helper
-// kept unexported; SuggestLinks is the LinkSource method.
+// linkEntries collects one suggestion per in-memory page. nodeSlug is the Wiki's
+// map of sidebar node -> slug, so iterating it gives every page the wiki knows
+// about; this is the source LinkSource requires (no extra fetch).
 func (w *Wiki) linkEntries() []editors.LinkSuggestion {
 	out := make([]editors.LinkSuggestion, 0, len(w.nodeSlug))
 	for node, slug := range w.nodeSlug {
