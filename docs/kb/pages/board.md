@@ -51,12 +51,16 @@ the card decorator):
 The shown fields' texts sit in the card's body row after the state chip,
 joined with " · " and cut short with an ellipsis on a narrow lane; the
 hover text lists each as "Label: text", so an epic task changed twelve
-minutes ago on tier mid reads "12m · mid". Progress is not in that row:
-it adds a row of its own under it, a bar taking the spare width and its
-"3 of 7" after it. Which fields show is the person's choice, saved with
-their lane arrangement; until they choose, Changed, Tier and Progress
-show. The choice is made on the Cards tab of
-[Board settings](#board-settings).
+minutes ago on tier mid reads "12m · mid". At Comfortable, Progress is
+not in that row: it adds a row of its own under it, a bar taking the
+spare width and its "3 of 7" after it. At Compact, Progress joins the
+body row instead, after the caption and before the avatars, keeping its
+bar and text; on a narrow lane the bar is left out and its text stays.
+Which fields show is the person's choice, saved with their lane
+arrangement; until they choose, Changed, Tier and Progress show. The
+choice is made on the Cards tab of
+[Board settings](#board-settings). When the body row is tight, the
+caption shortens before the label chips.
 
 Changed and Created read as one short unit, rounded down
 (`ticketboard.RelativeTime`): "now" under a minute, then minutes ("12m")
@@ -227,11 +231,12 @@ strip.
   each person's tickets share a colour; coloured by Kind, each kind has
   its own. Colouring by Changed or Created groups cards by their rounded
   age text ("2d"), which is rarely useful.
-- **Density** (Cards) is Comfortable or Compact. Compact drops the
-  shown fields' texts and any progress bars from the card body (the
-  Fields choice is kept for when the person switches back) and tightens
-  each card's padding, so more tickets fit in a lane without scrolling.
-  The kind icon, title, state chip and assignee stay.
+- **Density** (Cards) is Comfortable or Compact. Compact tightens each
+  card's padding; the fields the person ticked still show, with progress
+  on the line of the state chip, where a narrow lane leaves out the bar
+  and keeps its text; a person who has never ticked or unticked a field
+  sees no field texts and no progress at Compact. The kind icon, title,
+  state chip and assignee stay.
 
 ## Filter and saved filters
 
