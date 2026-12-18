@@ -535,6 +535,20 @@ func NewBindSourcePanel(env BindEnv) *BindSourcePanel {
 			}
 		})
 	}
+	if p.aggFormat != nil {
+		p.aggFormat.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
+			if !p.seeding {
+				p.ApplyAggFormat(ev.Index)
+			}
+		})
+	}
+	if p.aggDecimals != nil {
+		p.aggDecimals.SubscribeChanged(func(ev inputs.ComboChangeEvent) {
+			if !p.seeding {
+				p.ApplyAggDecimals(ev.Index)
+			}
+		})
+	}
 	if p.aggSection != nil {
 		p.aggSection.SetVisible(false)
 	}
@@ -754,20 +768,6 @@ func (p *BindSourcePanel) ApplyAggDecimals(idx int) {
 	}
 	ds.Aggregate.Decimals = idx
 	p.changed.Publish(BindChange{Structural: true})
-}
-
-// onAggFormatChanged is the wire handler for the AggFormat combo.
-func (p *BindSourcePanel) onAggFormatChanged(ev inputs.ComboChangeEvent) {
-	if !p.seeding {
-		p.ApplyAggFormat(ev.Index)
-	}
-}
-
-// onAggDecimalsChanged is the wire handler for the AggDecimals combo.
-func (p *BindSourcePanel) onAggDecimalsChanged(ev inputs.ComboChangeEvent) {
-	if !p.seeding {
-		p.ApplyAggDecimals(ev.Index)
-	}
 }
 
 // rebuildAggregate fills the aggregate section: hidden for every target but a
