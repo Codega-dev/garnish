@@ -2,6 +2,7 @@ package cards
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -238,6 +239,7 @@ func (in *Inspector) inspectorFields() []InspectorField {
 	if vf, ok := in.visibleField(); ok {
 		fields = append(fields, vf)
 	}
+	fields = append(fields, in.stackAlignFields()...)
 	return fields
 }
 
@@ -255,6 +257,42 @@ func (in *Inspector) visibleField() (InspectorField, bool) {
 		}
 	}
 	return InspectorField{}, false
+}
+
+// stackAlignParent reports whether the bound node sits under a Stack layout host.
+func (in *Inspector) stackAlignParent() (*models.NodeJSON, bool) {
+	if in.node == nil || in.isRoot || in.gridParentFor == nil {
+		return nil, false
+	}
+	p, _ := in.gridParentFor(in.node.ID)
+	if p == nil {
+		return nil, false
+	}
+	if l, _ := p.Props["layout"].(string); l != "Stack" {
+		return nil, false
+	}
+	return p, true
+}
+
+// stackAlignFields offers the StackAlignH / StackAlignV common fields, taken
+// from catalog.CommonFields() the way visibleField takes Visible, only for a
+// node whose parent's layout is "Stack".
+func (in *Inspector) stackAlignFields() []InspectorField {
+	if _, ok := in.stackAlignParent(); !ok {
+		return nil
+	}
+	var out []InspectorField
+	for _, cf := range catalog.CommonFields() {
+		if cf.Name == "StackAlignH" || cf.Name == "StackAlignV" {
+			out = append(out, InspectorField{Name: cf.Name, Label: cf.Label, Type: cf.Type, Default: cf.Default,
+				Value: cf.Default, Doc: cf.Doc, Group: "Features"})
+		}
+	}
+	return out
+}
+
+func isStackAlignField(name string) bool {
+	return name == "StackAlignH" || name == "StackAlignV"
 }
 
 // NewInspector builds the Inspector composite widget. The row sources are
@@ -1213,6 +1251,26 @@ func (in *Inspector) OnPropertyEdited(ev inputs.PropertyEdited) {
 	if !ok {
 		return
 	}
+	if isStackAlignField(f.Name) {
+		label := ""
+		switch v := ev.Value.(type) {
+		case string:
+			label = v
+		default:
+			for _, o := range spec.Options {
+				if reflect.DeepEqual(o.Value, ev.Value) {
+					label = o.Label
+					break
+				}
+			}
+		}
+		if label == "" || label == "Stretch" {
+			in.deleteProp(f.Name)
+		} else {
+			in.setProp(f.Name, label)
+		}
+		return
+	}
 	cs := in.condSpec(f)
 	if fc := in.fieldConds(); fc != nil && fc.handleEdit(ev, func(v any) string { return encodeConditionValue(cs, sf, v) }) {
 		return
@@ -1437,6 +1495,7 @@ func (in *Inspector) featuresRows() []inputs.PropertyRow {
 	if vf, ok := in.visibleField(); ok {
 		fields = append(fields, vf)
 	}
+	fields = append(fields, in.stackAlignFields()...)
 	schema := in.schemaFields() // enum option vocabulary, by field name
 	rows := make([]inputs.PropertyRow, 0, len(fields))
 	validation := hasValidationFields(fields)
@@ -1822,6 +1881,30 @@ func (in *Inspector) setProp(name string, v any) {
 	}
 	if in.node.Props == nil {
 		in.node.Props = map[string]interface{}{}
+	}
+	if isStackAlignField(name) {
+		label := ""
+		switch val := v.(type) {
+		case string:
+			label = val
+		default:
+			for _, cf := range catalog.CommonFields() {
+				if cf.Name == name {
+					for _, o := range cf.Options {
+						if reflect.DeepEqual(o.Value, v) {
+							label = o.Label
+						}
+					}
+				}
+			}
+		}
+		if label == "" || label == "Stretch" {
+			delete(in.node.Props, storagePropKey(name))
+		} else {
+			in.node.Props[storagePropKey(name)] = label
+		}
+		in.fireChange()
+		return
 	}
 	prevGrid := in.node.Props["layout"] == "Grid"
 	in.node.Props[storagePropKey(name)] = v

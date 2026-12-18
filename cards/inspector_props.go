@@ -55,6 +55,12 @@ func (in *Inspector) rowSpec(f InspectorField) catalog.FieldSpec {
 			spec.Options = append(spec.Options, catalog.FieldOption{Label: enumOptionShort(sf.GoType, o.Name), Value: o.Name})
 		}
 	}
+	if spec.Type == catalog.FieldGradient {
+		// A gradient row never reads Options; carrying the row's Inspector there
+		// lets propValue remove the prop when an edit publishes the zero
+		// gradient (OnPropertyEdited ignores a refused value).
+		spec.Options = []catalog.FieldOption{{Value: gradientRowOwner{in: in}}}
+	}
 	return spec
 }
 
@@ -118,6 +124,8 @@ func gridValue(spec catalog.FieldSpec, sf widgetschema.Field, cur any) any {
 		return cur
 	case catalog.FieldColor:
 		return colorValueOf(cur)
+	case catalog.FieldGradient:
+		return gradientValueOf(cur)
 	case catalog.FieldDim:
 		if d, ok := cur.(theme.DimValue); ok {
 			return d
@@ -144,6 +152,25 @@ func gridValue(spec catalog.FieldSpec, sf widgetschema.Field, cur any) any {
 		return 0.0
 	}
 	return cur
+}
+
+// gradientRowOwner is the Inspector behind a gradient row's FieldSpec (carried
+// in Options, which FieldGradient rows never read).
+type gradientRowOwner struct{ in *Inspector }
+
+// gradientValueOf coerces a gradient field's value (a stored GradientValue
+// string, or the typed theme.GradientValue) for a GradientEditor. A string
+// that does not parse reads as the zero gradient.
+func gradientValueOf(v any) theme.GradientValue {
+	switch t := v.(type) {
+	case theme.GradientValue:
+		return t
+	case string:
+		if g, ok := theme.ParseGradientValue(t); ok {
+			return g
+		}
+	}
+	return theme.GradientValue{}
 }
 
 // propValue maps an edit's typed value back to the prop form; false refuses
@@ -179,6 +206,21 @@ func propValue(spec catalog.FieldSpec, sf widgetschema.Field, v any) (any, bool)
 			return nil, false
 		}
 		return cv.String(), true
+	case catalog.FieldGradient:
+		g, ok := v.(theme.GradientValue)
+		if !ok {
+			return nil, false
+		}
+		if g.IsZero() {
+			for _, o := range spec.Options {
+				if owner, ok := o.Value.(gradientRowOwner); ok && owner.in != nil {
+					owner.in.deleteProp(spec.Name)
+					break
+				}
+			}
+			return nil, false // an unset gradient removes the prop, like an unset colour
+		}
+		return g.String(), true
 	case catalog.FieldDim:
 		d, ok := v.(theme.DimValue)
 		if !ok || d.Token != "" {
