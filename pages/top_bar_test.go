@@ -654,3 +654,64 @@ func TestTopBarHiddenUntilSignedIn(t *testing.T) {
 		t.Fatal("bar did not rise with the stored credential")
 	}
 }
+
+// assertBarNoScroll checks the no-scroll header contract at one laid-out
+// shape: the bar keeps the sheet's height, its vertical axis never scrolls
+// (OverflowHidden — no scrollbar, no offset), and every visible child lies
+// vertically within the bar's bounds.
+func assertBarNoScroll(t *testing.T, s *MainPage, bar *inputs.Container) {
+	t.Helper()
+	if got := bar.Bounds().H; got != topBarHeight() {
+		t.Errorf("bar height = %d, want the fixed %d", got, topBarHeight())
+	}
+	if bar.ScrollsY() {
+		t.Error("bar scrolls vertically; a header must never scroll")
+	}
+	if _, y := bar.ScrollOffset(); y != 0 {
+		t.Errorf("bar vertical scroll offset = %d, want 0", y)
+	}
+	for _, kid := range core.VisibleChildren(bar.Children()) {
+		if kid == nil {
+			continue
+		}
+		if kid.Bounds().Y < bar.Bounds().Y || kid.Bounds().Y+kid.Bounds().H > bar.Bounds().Y+bar.Bounds().H {
+			t.Errorf("bar child %q at %+v escapes the bar's vertical bounds %+v", kid.ID(), kid.Bounds(), bar.Bounds())
+		}
+	}
+}
+
+// TestTopBarNeverScrolls pins the bar as a fixed-height, non-scrolling
+// header: the avatar sits in a 56dp strip that keeps the sheet's height,
+// offers no vertical scrollbar (OverflowHidden — the fixed height alone
+// would leave the axis at the default, which resolves to Auto), and never
+// lets a child escape its vertical bounds. Checked at the wide shape
+// (1280x800) and at the compact shape (width below the compact tier), with
+// the bar raised as on sign-in and the avatar shown.
+func TestTopBarNeverScrolls(t *testing.T) {
+	s := bareShell(t)
+	s.wireTopBar()
+	bar := barOf(t, s)
+	// The bar rises with the rail on sign-in; the avatar shows the
+	// signed-in user's initials.
+	bar.SetVisible(true)
+	s.applyBarIdentity("Rick S")
+	avatar, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
+	if !ok || avatar == nil {
+		t.Fatal("avatar button not found")
+	}
+	if !avatar.IsVisible() {
+		t.Error("avatar not shown after applyBarIdentity")
+	}
+	// Wide: the page laid out at 1280x800, the bar at the sheet's height.
+	core.Widget(s.BaseWidget).Layout(render.Rect{W: 1280, H: 800})
+	assertBarNoScroll(t, s, bar)
+	// Compact: the bar's granted width drops below the compact tier and
+	// the per-frame watch applies the compact shape before the next pass.
+	s.topBar.SetBounds(render.Rect{W: core.BreakpointSm - 1})
+	s.refreshBarBreakpoint()
+	if !s.barCompact {
+		t.Fatal("the bar did not collapse below the compact tier")
+	}
+	core.Widget(s.BaseWidget).Layout(render.Rect{W: 1280, H: 800})
+	assertBarNoScroll(t, s, bar)
+}
