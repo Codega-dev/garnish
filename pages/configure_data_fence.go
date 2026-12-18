@@ -8,7 +8,7 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/omniblocks"
 	"example.com/garnish/app/ops"
-	"example.com/omnitable"
+	"example.com/omni/omnitable"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
