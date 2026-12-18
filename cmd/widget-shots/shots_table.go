@@ -32,7 +32,8 @@ func paletteShot(sections []pages.PaletteSection, expand []string) func() core.W
 // written the way a bound value sink writes it: databinding.FormatAs formats
 // the scalar through the "currency" number format, so the Display reads a
 // dollar sign with the thousands grouped. The typography pair is the one
-// pagetemplates.statCard gives the caption and the figure.
+// pagetemplates.statCard gives the caption and the figure; both are plain
+// Labels the card stacks in its body slot, the shape the template composes.
 //
 // The card reports a stretch hint so the shot tool lays it out across the
 // canvas's usable width instead of at its natural content size: the real
