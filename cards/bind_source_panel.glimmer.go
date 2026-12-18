@@ -44,14 +44,18 @@ func (bindSourcePanel *BindSourcePanel) Build() {
 	AggColumn.SetPlaceholder("Select a column")
 	AggRow.AddChild(AggColumn)
 	AggFormat := inputs.NewComboBox("AggFormat", []string{"None", "Number", "Currency (USD)", "Percent", "Percent of 1 (×100)"})
+	AggFormat.Clearable = true
 	AggFormat.SetLabel("Format")
 	AggFormat.SetPlaceholder("None")
-	AggFormat.Clearable = true
 	AggRow.AddChild(AggFormat)
 	AggDecimals := inputs.NewComboBox("AggDecimals", []string{"0", "1", "2", "3", "4"})
-	AggDecimals.SetLabel("Decimals")
 	AggDecimals.SetVisible(false)
+	AggDecimals.SetLabel("Decimals")
 	AggRow.AddChild(AggDecimals)
 	AggSection.AddChild(AggRow)
 	bindSourcePanel.AddChild(AggSection)
+
+	// Wires
+	AggFormat.SubscribeChanged(func(v inputs.ComboChangeEvent) { bindSourcePanel.onAggFormatChanged(v) })
+	AggDecimals.SubscribeChanged(func(v inputs.ComboChangeEvent) { bindSourcePanel.onAggDecimalsChanged(v) })
 }
