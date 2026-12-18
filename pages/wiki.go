@@ -112,7 +112,7 @@ func (w *Wiki) Wire(client *gql.Client) {
 	// not block on the network: it only reads imgCache (prefetchImages fills it off
 	// the UI thread, then reloads). A cache miss returns nil — the placeholder box —
 	// until the prefetch completes.
-	editor.SetFlavor(editors.MarkdownFlavor{OnLoadImage: w.loadImage})
+	editor.SetFlavor(editors.MarkdownFlavor{OnLoadImage: w.loadImage, Links: w})
 	// Cap the wiki prose at a readable line length; on a wide window the text
 	// wraps at 750px instead of stretching edge to edge.
 	editor.MaxContentWidth = 750
