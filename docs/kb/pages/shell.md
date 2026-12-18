@@ -150,18 +150,13 @@ enumerates which capabilities each layout exposes.
   shell toasts (`main-toasts`): a `NotificationList` in the Toasts
   layout (variant "Toasts Light") as the main page's last child. Toasts
   take no layout space, so a message never moves the rest of the shell.
-  A message is a `notify.Note{Topic, Kind, Text}` (`app/notify`) handed
-  to the shell through `HostEnv.Notify`; the four kinds are `Info`,
-  `Success`, `Warning` and `Error`. `Warning` and `Error` toasts are
-  persistent — they stay until dismissed — while `Info` and `Success`
-  auto-hide. One `Topic` per operation:subject (`save:<path>`,
-  `open:<path>`, …) carries both outcomes of the same operation, so a
-  retry replaces the earlier message, and an empty `Text` (or
-  `Notify.Clear(topic)`) removes the toast on that topic — a success
-  with nothing to say clears the failure it replaces. Scaffold
-  templates carry the strip only — a toast surface with no driver would
-  be dead chrome, so template toasts wait for the first scaffolded app
-  that needs one. Above the rail sits garnish's top bar (`top-bar`):
+  Global messages *arrive* as toasts: `MainPage`'s last child is a
+  `NotificationList` (`main-toasts`) in the Toasts layout on the `Toasts
+  Light` variant, and `HostEnv.Notify` (`app/notify.Func`) is the sink
+  every page and command posts through. Scaffold templates carry the
+  strip only — a toast slot with no driver would be dead chrome, so
+  template toasts wait for the first scaffolded app that needs one. Above
+  the rail sits garnish's top bar (`top-bar`):
   the project menu button, the palette search field, the voice control
   and the signed-in account — hidden until sign-in, raised with the
   rail by the auth gate (pages/top_bar.go). Voice uses neither shell
@@ -169,6 +164,46 @@ enumerates which capabilities each layout exposes.
   recording runs and each outcome arrives as a caption beside it on the
   bar (the controller publishes through the shell's UI bridge; see the
   voice-commands page).
+### Shell messages: toasts, kinds and the Topic rule
+
+A message is a `notify.Note` — a **Topic** naming what it is about, a
+**Kind**, and its **Text** — posted through `HostEnv.Notify`
+(`app/notify.Func`, whose methods are no-ops on a nil Func so a page
+wired before the slot is bound degrades to silence). `MainPage.showNote`
+puts it into `main-toasts` with `NotificationList.Put` under the Topic:
+Dismissible is always true, and the Kind decides whether the message
+stays.
+
+| Kind | Stays? | What it is for |
+| --- | --- | --- |
+| `Info` | no — times out | nothing to do, a refusal, or a state the screen already shows ("Nothing to save.", "Nothing selected.", an opened project with no pages yet) |
+| `Success` | no — times out | an operation that worked (saved, exported, created, renamed, deleted, build OK, schema applied, a task filed) |
+| `Warning` | **yes — persistent** | a problem that needs attention but did not fail the operation (bound columns no longer in the server schema, editor tabs still showing the previous server, skipped invalid templates, schema edits that need a data token) |
+| `Error` | **yes — persistent** | a failed operation (every "... failed", "Couldn't ...", "Invalid ..." message; a Save All in which any file failed) |
+
+Persistent means the toast outlives `AutoHideDuration` and waits for the
+person to dismiss it or for the next note on the same Topic; Info and
+Success expire on their own like every other toast.
+
+**The Topic rule.** A Topic names one subject as `operation:subject`
+(`save:` plus the path, `open:` plus the file, `schema:` plus the
+table); `pages/host_env.go` holds the operation halves. A later note
+with the same Topic replaces the earlier one, and a note with empty
+**Text** takes the Topic's message away (`Func.Clear`). So the success
+and the failure of one operation on one subject share one Topic: a retry
+that works replaces the failure it came after instead of stacking on it,
+and where the success is dropped the shell holds nothing rather than a
+stale failure.
+
+Messages the screen already shows are **dropped**, not posted: the file
+a tab opened, the project and page the rail selected, the undo and redo
+that worked, the server the tabs talk to, a "<file> — unsaved changes"
+note (the tab's own badge carries it), and the "Checking schema
+changes ..." / "Applying..." lines that never paint because the request
+runs on the UI goroutine. A failure the file browser's own alert
+already carries is reported to the shell only when that alert is
+missing, so one failure is never reported twice.
+
 - **Unsaved-changes aggregate on close** — behavior, all shells.
   Shipped (scaffolded) apps still need the close-interception half:
   that hook belongs in glimmer's `MainWindow`, which today offers only

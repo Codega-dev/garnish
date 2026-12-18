@@ -287,7 +287,7 @@ func (d *Designer) confirmSwitchProject(doSwitch func()) {
 				body.SetText("Save failed: " + err.Error())
 				topic := "save"
 				if c, ok := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); ok && c.Path != "" {
-					topic = "save:" + c.Path
+					topic = saveTopic + c.Path
 				}
 				d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
 				return

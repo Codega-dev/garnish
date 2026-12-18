@@ -128,6 +128,6 @@ func (s *MainPage) applyProjectServer(dir string, notifyFn notify.Func) {
 		notifyFn.Info("server", "Project has no server configured.")
 	} else {
 		// The success message is dropped; clearing still retires a stale note.
-		notifyFn.Clear("server")
+		notifyFn.Clear(serverTopic + dir)
 	}
 }

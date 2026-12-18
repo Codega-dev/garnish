@@ -507,12 +507,12 @@ func (d *Designer) Save(status notify.Func) {
 		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
 	}
 	if err := saveDoc(path, c.Doc(), d.registry); err != nil {
-		status.Error("save:"+path, "Save failed: "+err.Error())
+		status.Error(saveTopic+path, "Save failed: "+err.Error())
 		return
 	}
 	c.MarkSaved()
 	d.refreshCanvasDirtyTab(d.canvasTabs.Active())
-	status.Success("save:"+path, "Saved "+path)
+	status.Success(saveTopic+path, "Saved "+path)
 }
 
 // SaveAs writes the active canvas's document to path and re-labels the
@@ -529,14 +529,14 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
 	}
 	if err := saveDoc(path, c.Doc(), d.registry); err != nil {
-		status.Error("save:"+path, "Save failed: "+err.Error())
+		status.Error(saveTopic+path, "Save failed: "+err.Error())
 		return
 	}
 	c.MarkSaved()
 	if d.canvasTabs != nil {
 		d.refreshCanvasDirtyTab(d.canvasTabs.Active())
 	}
-	status.Success("save:"+path, "Saved as "+path)
+	status.Success(saveTopic+path, "Saved as "+path)
 }
 
 // SaveAllCanvases writes every open canvas tab to disk. Returns the

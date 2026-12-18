@@ -244,7 +244,7 @@ func (f *Files) Wire(notifyFn notify.Func) {
 				f.showOpenError(e.Path, perr.Error())
 				return
 			}
-			f.clearOpenError() // a prior failure's alert shouldn't linger
+			f.clearOpenError(e.Path) // a prior failure's alert shouldn't linger
 			idx := tabs.Stack().Count()
 			tabs.AddTab(path.Base(e.Path), view)
 			tabs.Select(idx)
@@ -466,7 +466,7 @@ func (f *Files) buildEditorTab(p, src string) (view core.Widget, ed *editors.Edi
 // the file's base name anchors it.
 func (f *Files) showOpenError(p, msg string) {
 	if f.alert == nil {
-		f.notify.Error("open:"+p, "Open failed: "+msg)
+		f.notify.Error(openTopic+p, "Open failed: "+msg)
 		return
 	}
 	// ShowError sets the body through SetBody (the selectable alert renders a
@@ -476,8 +476,10 @@ func (f *Files) showOpenError(p, msg string) {
 	f.Repaint()
 }
 
-// clearOpenError hides the file-browser alert after a successful open.
-func (f *Files) clearOpenError() {
+// clearOpenError hides the file-browser alert after a successful open of p
+// and takes back the shell toast an earlier failed open of p posted.
+func (f *Files) clearOpenError(p string) {
+	f.notify.Clear(openTopic + p)
 	if f.alert != nil {
 		f.alert.Hide()
 	}
@@ -785,7 +787,7 @@ func (f *Files) persistEditor(p, src string) {
 		if df, ok := ed.Flavor.(*docx.DocxFlavor); ok {
 			data, err := df.SaveDocx(ed.Doc)
 			if err != nil {
-				f.notify.Error("save:"+p, "Save failed: "+err.Error())
+				f.notify.Error(saveTopic+p, "Save failed: "+err.Error())
 				return
 			}
 			f.fs.WriteFile(p, data, func(err error) { f.afterWrite(p, err) })
@@ -799,7 +801,7 @@ func (f *Files) persistEditor(p, src string) {
 // completes, shared by the text and .docx save paths.
 func (f *Files) afterWrite(p string, err error) {
 	if err != nil {
-		f.notify.Error("save:"+p, "Save failed: "+err.Error())
+		f.notify.Error(saveTopic+p, "Save failed: "+err.Error())
 		return
 	}
 	if ed, ok := f.editorByPath[p]; ok {
@@ -810,7 +812,7 @@ func (f *Files) afterWrite(p string, err error) {
 	if s, ok := f.collabSessions[p]; ok {
 		s.OnSaved()
 	}
-	f.notify.Success("save:"+p, "Saved "+p)
+	f.notify.Success(saveTopic+p, "Saved "+p)
 }
 
 // FocusedEditor walks up from the dispatcher's focused widget looking for

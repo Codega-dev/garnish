@@ -71,7 +71,7 @@ func RegisterCommands(reg *action.Registry, d Deps, scope core.Widget) {
 				return
 			}
 			if _, err := Load(d.dir(), slug); err == nil {
-				d.Notify.Error("template.new", fmt.Sprintf("Template %q already exists.", slug))
+				d.Notify.Info("template.new", fmt.Sprintf("Template %q already exists.", slug))
 				return
 			}
 			seed := Seed{{Key: "epic", Title: "Untitled process"}}
@@ -106,7 +106,7 @@ func RegisterCommands(reg *action.Registry, d Deps, scope core.Widget) {
 				return
 			}
 			if _, err := Load(d.dir(), dst); err == nil {
-				d.Notify.Error("template.duplicate", fmt.Sprintf("Template %q already exists.", dst))
+				d.Notify.Info("template.duplicate", fmt.Sprintf("Template %q already exists.", dst))
 				return
 			}
 			seed, err := Load(d.dir(), src)

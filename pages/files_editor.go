@@ -178,16 +178,16 @@ func (fe *FilesEditor) Wire(notifyFn notify.Func) {
 // the flag, and only then does the new file land. Never discards edits.
 func (fe *FilesEditor) openPath(path string) {
 	if fe.ed != nil && fe.ed.IsDirty() {
-		fe.notify.Info("open:"+path, fe.currentPath+" has unsaved changes — save before opening another file")
+		fe.notify.Info(openTopic+path, fe.currentPath+" has unsaved changes — save before opening another file")
 		return
 	}
 	if strings.EqualFold(filepath.Ext(path), ".docx") {
-		fe.notify.Info("open:"+path, "DOCX opens in the Files page — this page would corrupt it as plain text")
+		fe.notify.Info(openTopic+path, "DOCX opens in the Files page — this page would corrupt it as plain text")
 		return
 	}
 	fe.fs.ReadFile(path, "", func(data []byte, rerr error) {
 		if rerr != nil {
-			fe.notify.Error("open:"+path, "Open failed: "+rerr.Error())
+			fe.notify.Error(openTopic+path, "Open failed: "+rerr.Error())
 			return
 		}
 		ed := fe.loadDocument(path, string(data))
@@ -200,7 +200,7 @@ func (fe *FilesEditor) openPath(path string) {
 			title.SetText(filepath.Base(path))
 		}
 		fe.bindComments(ed, strings.EqualFold(filepath.Ext(path), ".md"))
-		fe.notify.Clear("open:" + path)
+		fe.notify.Clear(openTopic + path)
 		fe.Repaint()
 	})
 }
@@ -280,12 +280,12 @@ func (fe *FilesEditor) persist(path, src string) {
 	}
 	fe.fs.WriteFile(path, []byte(src), func(err error) {
 		if err != nil {
-			fe.notify.Error("save:"+path, "Save failed: "+err.Error())
+			fe.notify.Error(saveTopic+path, "Save failed: "+err.Error())
 			return
 		}
 		if fe.ed != nil && fe.ed.Path == path {
 			fe.ed.MarkSaved()
 		}
-		fe.notify.Success("save:"+path, "Saved "+path)
+		fe.notify.Success(saveTopic+path, "Saved "+path)
 	})
 }

@@ -745,6 +745,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	if path != "" {
 		for i := 0; i < stack.Count(); i++ {
 			if c, ok := stack.PageAt(i).(*widgets.Canvas); ok && c.Path == path {
+				d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Info})
 				d.canvasTabs.Select(i)
 				d.raiseRequested.Publish(struct{}{})
 				return
@@ -757,7 +758,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	} else {
 		dd, err := openDoc(path, d.registry)
 		if err != nil {
-			d.statusChanged.Publish(notify.Note{Topic: "open:" + path, Kind: notify.Error, Text: "Open failed: " + err.Error()})
+			d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Error, Text: "Open failed: " + err.Error()})
 			if d.openAlert != nil {
 				d.openAlert.ShowError("Couldn't open " + filepath.Base(path) + ": " + err.Error())
 			}
@@ -855,7 +856,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	if path != "" {
 		// The tab itself shows the opened file, so no note carries the
 		// success; Clear retires any earlier failure on the topic.
-		d.statusChanged.Publish(notify.Note{Topic: "open:" + path, Kind: notify.Info})
+		d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Info})
 	}
 	d.raiseRequested.Publish(struct{}{})
 }

@@ -44,10 +44,10 @@ func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, notif
 		saved += editorOK
 		msg := formatSaveAllRollup(saved, failures, editorFail)
 		if len(failures) > 0 || editorFail > 0 {
-			notifyFn.Error("save-all", msg)
+			notifyFn.Error(saveAllTopic, msg)
 			return
 		}
-		notifyFn.Success("save-all", msg)
+		notifyFn.Success(saveAllTopic, msg)
 	})
 	// Undo / redo are focus-aware, same precedence as file.save: when a
 	// file editor owns focus the keystroke targets ITS history; otherwise

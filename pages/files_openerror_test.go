@@ -55,7 +55,7 @@ func TestFiles_OpenErrorShowsAlert(t *testing.T) {
 		t.Errorf("shell notes = %v, want none — the alert already reported", *notes)
 	}
 
-	f.clearOpenError()
+	f.clearOpenError("notes/weird.md")
 	if f.alert.Open {
 		t.Error("alert should hide after clearOpenError")
 	}
