@@ -98,10 +98,10 @@ func TestCollectAdvisorySkipsOwnCeiling(t *testing.T) {
 	findings := []Finding{
 		{File: "/repo/garnish/pages/a.go", Rule: "gofmt", Severity: Advisory},
 		{File: "garnish/pages/b.go", Rule: "gofmt", Severity: Advisory},
-		{File: "/repo/garnish/pages/c.go", Rule: "hand-compose", Severity: Advisory},
+		{File: "/repo/garnish/pages/c.go", Rule: "named-spacing", Severity: Advisory},
 		{File: "/repo/garnish/pages/d.go", Rule: "raw-type", Severity: Advisory},
 		{File: "/repo/glimmer/inputs/e.go", Rule: "wire-config", Severity: Advisory},
-		{File: "/repo/garnish/pages/f.go", Rule: "go-built-cells", Severity: Advisory},
+		{File: "/repo/garnish/pages/f.go", Rule: "hand-wiring", Severity: Advisory},
 		{File: "/repo/garnish/pages/g.go", Rule: "hand-wiring", Severity: Advisory},
 		{File: "/repo/garnish/cards/refscreens/h.go", Rule: "gofmt", Severity: Advisory},
 		{File: "/repo/garnish/pages/i.go", Rule: "gofmt", Severity: Blocking},

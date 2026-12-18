@@ -211,7 +211,7 @@ type TicketChatPanel struct {
 	// omni tools only. Set via SetActionRegistry, never as an inspector
 	// prop.
 	actionReg *action.Registry
-	// listSessionsFn lists the recent ChatSessions for the built-in menu:
+	// listSessionsFn lists the recent conversations for the built-in menu:
 	// a test fake via SetSessionLister, the live store via
 	// EnableBuiltinSessions. Nil fetches nothing — the menu stays "New
 	// chat" alone, so panels that never opt in phone nothing.
@@ -219,7 +219,7 @@ type TicketChatPanel struct {
 	// listSessionsSync applies listSessionsFn synchronously (test fakes);
 	// the live lister runs off the UI goroutine instead.
 	listSessionsSync bool
-	// builtinSessionID is the ChatSessions id the built-in loop continues;
+	// builtinSessionID is the conversation ticket id the built-in loop continues;
 	// "" means create on first use, titled from the first message. Set by
 	// opening an earlier session, cleared by starting a new chat.
 	builtinSessionID string

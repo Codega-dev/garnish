@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/models"
-	"example.com/omnitable"
+	"example.com/omni/omnitable"
 )
 
 // TestFenceFilterRefs_SplitsRepresentableFromOpaque: string scalars and

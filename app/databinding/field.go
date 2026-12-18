@@ -15,11 +15,13 @@ import (
 // with v. Generated record/item bindings emit this instead of a typed
 // setter call when the binding names a property (RecordFieldBinding.Field).
 //
-// Scalar values coerce into color/dim slots: a string becomes a ColorValue
-// through ParseColorValue (theme token refs and hex — the form value
-// functions return for computed tones), a color.RGBA becomes a literal,
-// and ints/floats/strings become a DimValue literal. Anything else rides
-// through untouched for the Set closure to accept or panic on.
+// Scalar values coerce into color/dim/gradient slots: a string becomes a
+// ColorValue through ParseColorValue (theme token refs and hex — the form
+// value functions return for computed tones) or a GradientValue through
+// ParseGradientValue (the storage form a gradient field persists), a
+// color.RGBA becomes a literal, and ints/floats/strings become a DimValue
+// literal. Anything else rides through untouched for the Set closure to
+// accept or panic on.
 //
 // Unknown type or field is an error, never a panic — mirroring
 // catalog.setField's recovery, since a stale saved design may name a
@@ -60,8 +62,8 @@ func SetWidgetField(w core.Widget, typeName, field string, v any) (err error) {
 	return nil
 }
 
-// coerceFieldValue converts scalar binding values into color/dim slots.
-// Everything else passes through for the Set closure.
+// coerceFieldValue converts scalar binding values into color/dim/gradient
+// slots. Everything else passes through for the Set closure.
 func coerceFieldValue(spec glimcat.FieldSpec, v any) (any, error) {
 	switch spec.Type {
 	case glimcat.FieldColor:
@@ -74,6 +76,17 @@ func coerceFieldValue(spec glimcat.FieldSpec, v any) (any, error) {
 			return cv, nil
 		case color.RGBA:
 			return theme.LiteralColor(c), nil
+		default:
+			return v, nil
+		}
+	case glimcat.FieldGradient:
+		switch g := v.(type) {
+		case string:
+			gv, ok := theme.ParseGradientValue(g)
+			if !ok {
+				return nil, fmt.Errorf("databinding: %q is not a gradient (\"<angle>deg;<colour> <offset>;…\")", g)
+			}
+			return gv, nil
 		default:
 			return v, nil
 		}

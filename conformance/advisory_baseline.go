@@ -34,20 +34,17 @@ import (
 // and findings under it are not counted by the collector below.
 
 // advisoryOwnCeiling names the advisory rules that carry their own ceiling
-// and are therefore excluded from advisoryBaseline. hand-compose counts
-// against handComposeUnconverted, hand-wiring against handWiringBacklog,
-// raw-type against rawTypeBacklog, wire-config against wireConfigBacklog,
-// named-spacing against namedSpacingBacklog,
-// and go-built-cells against its own backlog. Rules from other plans of
-// this program may not exist yet when this file compiles; naming them here
-// is harmless, because the collector only skips what a finding names.
+// and are therefore excluded from advisoryBaseline. hand-wiring counts
+// against handWiringBacklog, raw-type against rawTypeBacklog,
+// wire-config against wireConfigBacklog, and named-spacing against
+// namedSpacingBacklog. Rules from other plans of this program may not
+// exist yet when this file compiles; naming them here is harmless,
+// because the collector only skips what a finding names.
 var advisoryOwnCeiling = map[string]bool{
-	"hand-compose":   true,
-	"hand-wiring":    true,
-	"raw-type":       true,
-	"go-built-cells": true,
-	"wire-config":    true,
-	"named-spacing":  true,
+	"hand-wiring":   true,
+	"raw-type":      true,
+	"wire-config":   true,
+	"named-spacing": true,
 }
 
 // advisoryBaseline is the seeded ratchet: rule name to file key to advisory

@@ -74,7 +74,7 @@ func (m *profileFakeModel) StartTurn(_ context.Context, req chatloop.TurnRequest
 	return id, nil
 }
 
-func (m *profileFakeModel) StopTurn(context.Context, string) error { return nil }
+func (m *profileFakeModel) StopTurn(context.Context, string, string) error { return nil }
 
 func (m *profileFakeModel) requests() []chatloop.TurnRequest {
 	m.mu.Lock()
@@ -328,7 +328,7 @@ func TestTicketChatPanel_TierProfileBeforeAnyReply(t *testing.T) {
 
 // The tier appearing between two messages runs the second under the
 // profile, and disappearing runs the third as the assistant — all three
-// in the one ChatSessions row the first message created.
+// in the one conversation ticket the first message created.
 func TestTicketChatPanel_TierChangesMidSession(t *testing.T) {
 	withTheme(t)
 	r := newProfileRig(t, "tcp-prof-mid", chatprofiles.Planning, false, builtinActionRegistry(t))

@@ -1032,7 +1032,7 @@ func (c *Canvas) draggableAxes(cn *CanvasNode) (w, h bool) {
 	switch layout {
 	case "Horizontal":
 		return !stretchH, false
-	case "None":
+	case "None", "Stack":
 		return true, true
 	case "Grid", "Wrap":
 		if _, fit := parentDoc.Props["minCol"]; fit && layout == "Grid" {
@@ -1727,7 +1727,7 @@ func (c *Canvas) parentAllowsEdgeAlign(parentID string) bool {
 		return false
 	}
 	switch v, _ := p.Props["layout"].(string); v {
-	case "Horizontal", "Wrap", "Grid", "None":
+	case "Horizontal", "Wrap", "Grid", "None", "Stack":
 		return false
 	}
 	return true
@@ -3693,6 +3693,77 @@ func (c *Canvas) Duplicate(id string) bool {
 	return true
 }
 
+// BringForward moves the node one place later among its siblings (order is
+// z-order). Returns false for the root, unknown ids, and the last sibling.
+func (c *Canvas) BringForward(id string) bool {
+	if id == c.doc.Root.ID {
+		return false
+	}
+	parentID := canvasDocFindParentID(&c.doc.Root, id)
+	if parentID == "" {
+		return false
+	}
+	parent := c.doc.FindByID(parentID)
+	if parent == nil {
+		return false
+	}
+	idx := -1
+	for i := range parent.Children {
+		if parent.Children[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 || idx >= len(parent.Children)-1 {
+		return false
+	}
+	pre := c.doc.Clone()
+	node := parent.Children[idx]
+	parent.Children = append(parent.Children[:idx], parent.Children[idx+1:]...)
+	parent.Children = append(parent.Children[:idx+1], append([]models.NodeJSON{node}, parent.Children[idx+1:]...)...)
+	c.RecordSnapshot(pre, "Bring forward widget")
+	c.Reset(c.doc)
+	c.setSelected(id)
+	c.FireMutate()
+	return true
+}
+
+// SendBack moves the node one place earlier among its siblings (order is
+// z-order). Returns false for the root, unknown ids, and the first sibling.
+func (c *Canvas) SendBack(id string) bool {
+	if id == c.doc.Root.ID {
+		return false
+	}
+	parentID := canvasDocFindParentID(&c.doc.Root, id)
+	if parentID == "" {
+		return false
+	}
+	parent := c.doc.FindByID(parentID)
+	if parent == nil {
+		return false
+	}
+	idx := -1
+	for i := range parent.Children {
+		if parent.Children[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx <= 0 {
+		return false
+	}
+	pre := c.doc.Clone()
+	node := parent.Children[idx]
+	parent.Children = append(parent.Children[:idx], parent.Children[idx+1:]...)
+	// insert at idx-1
+	parent.Children = append(parent.Children[:idx-1], append([]models.NodeJSON{node}, parent.Children[idx-1:]...)...)
+	c.RecordSnapshot(pre, "Send back widget")
+	c.Reset(c.doc)
+	c.setSelected(id)
+	c.FireMutate()
+	return true
+}
+
 // reassignNodeIDs walks subtree depth-first and replaces every node's id with a
 // fresh unique one. nextID collision-checks against the live doc and bumps a
 // monotonic counter, so the ids assigned across the walk are distinct from each
@@ -3750,6 +3821,27 @@ func (c *Canvas) handleContextMenu(id string, pos render.Point) {
 		}
 		items = append(items,
 			menus.MenuItem{Label: "Duplicate", OnClick: func() { c.Duplicate(id) }},
+		)
+		parentID := canvasDocFindParentID(&c.doc.Root, id)
+		parent := c.doc.FindByID(parentID)
+		idx := -1
+		if parent != nil {
+			for i := range parent.Children {
+				if parent.Children[i].ID == id {
+					idx = i
+					break
+				}
+			}
+		}
+		canBring := parent != nil && idx >= 0 && idx < len(parent.Children)-1
+		canSend := parent != nil && idx > 0
+		if canBring {
+			items = append(items, menus.MenuItem{Label: "Bring forward", OnClick: func() { c.BringForward(id) }})
+		}
+		if canSend {
+			items = append(items, menus.MenuItem{Label: "Send back", OnClick: func() { c.SendBack(id) }})
+		}
+		items = append(items,
 			menus.MenuItem{Label: "Delete", OnClick: func() { c.Delete(id) }},
 		)
 	}
