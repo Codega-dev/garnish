@@ -715,3 +715,4 @@ func TestMainPage_GPUTrainingJobOpensItsRun(t *testing.T) {
 		t.Errorf("active page = %T, want the Training page", p)
 	}
 }
+
