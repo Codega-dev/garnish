@@ -187,15 +187,15 @@ func dashboard() Template {
 // statCard is a caption over a figure on a filled surface. The cards share the
 // width evenly rather than bunching at the left, which is what makes the row
 // read as a summary band instead of three stray labels. The caption reads
-// Overline and the figure Display (the big-dashboard-number role), the same
-// pair the page generator's stat strip uses.
+// Overline and the figure Display Small (the big-dashboard-number role), the
+// same pair the page generator's stat strip uses.
 func statCard(caption, figure string) pagegen.Block {
 	return pagegen.Block{
 		Primitive: "card",
 		Props:     map[string]any{"fill": "horizontal"},
 		Children: []pagegen.Block{
 			{Primitive: "Label", Props: map[string]any{"Text": caption, "Typography": "UITextStyleOverline"}},
-			{Primitive: "Label", Props: map[string]any{"Text": figure, "Typography": "UITextStyleDisplay"}},
+			{Primitive: "Label", Props: map[string]any{"Text": figure, "Typography": "UITextStyleDisplaySmall"}},
 		},
 	}
 }

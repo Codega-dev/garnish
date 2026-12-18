@@ -9,6 +9,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // declaredThemeRoot returns a ThemePage whose Build() has run and nothing else:
@@ -44,7 +45,7 @@ func TestThemePageFontCardsAreDeclared(t *testing.T) {
 	names := map[string]string{} // card id -> role name
 	uiWant := make([]string, 0, len(uiTextStyleCatalog()))
 	for _, v := range uiTextStyleCatalog() {
-		id := "theme-font-" + v.name
+		id := "theme-font-" + v.id
 		uiWant = append(uiWant, id)
 		names[id] = v.name
 	}
@@ -116,10 +117,19 @@ func TestThemePageFontCardsAreDeclared(t *testing.T) {
 		}
 	}
 
-	// The line-spacing input is shown exactly for the editor roles the editor
-	// wraps and line-spaces (H1-H6, Paragraph); every other card keeps it
-	// hidden as Build declared it.
+	// The line-spacing input is shown for the UI Text cards (Display,
+	// Headline, Title, Subtitle, Body, Strong, Label) and the editor wrapping
+	// roles (H1-H6, Paragraph); every other card keeps it hidden.
 	lineSpacing := map[string]bool{
+		"theme-font-DisplayLarge":     true,
+		"theme-font-DisplayMedium":    true,
+		"theme-font-DisplaySmall":     true,
+		"theme-font-Headline":         true,
+		"theme-font-Title":            true,
+		"theme-font-Subtitle":         true,
+		"theme-font-Body":             true,
+		"theme-font-Strong":           true,
+		"theme-font-Label":            true,
 		"theme-font-editor-H1":        true,
 		"theme-font-editor-H2":        true,
 		"theme-font-editor-H3":        true,
@@ -166,6 +176,31 @@ func TestThemePageFontCardsAreDeclared(t *testing.T) {
 	}
 
 	assertSectionHelpTooltips(t, root)
+}
+
+// TestUILineSpacingEditsTheRole confirms the Body card's Line Spacing input
+// is visible and writes through to the UI text style's LineSpacing.
+func TestUILineSpacingEditsTheRole(t *testing.T) {
+	render.SetUIScale(1.0)
+	themestate.Init()
+	t.Cleanup(func() { themestate.Init() })
+
+	root := unmountAtEnd(t, NewThemePage())
+	card, ok := core.FindByID(root, "theme-font-Body").(*garnishcards.FontCard)
+	if !ok {
+		t.Fatal("Body font card not found")
+	}
+	in, ok := core.FindByID(card, "line-spacing").(*inputs.NumberInput)
+	if !ok {
+		t.Fatal("Body card declares no line-spacing input")
+	}
+	if !in.IsVisible() {
+		t.Fatal("Body line-spacing input not visible")
+	}
+	in.SetValue(1.5)
+	if got := themestate.Logical().UITextStyles[theme.UITextStyleBody].LineSpacing; got != 1.5 {
+		t.Errorf("UITextStyles[Body].LineSpacing = %v, want 1.5", got)
+	}
 }
 
 // assertSectionHelpTooltips checks each section header's help tooltip: declared

@@ -6,37 +6,35 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// The Theme page's UI role catalog lists the Display and Headline roles, largest
-// first, each with a usage line for its font card.
-func TestThemePageListsDisplayAndHeadline(t *testing.T) {
+// The Theme page's UI role catalog lists the Display roles and Headline,
+// largest first, each with a description and a usage line for its font card.
+func TestThemePageListsDisplayRoles(t *testing.T) {
 	cat := uiTextStyleCatalog()
-	idx := map[theme.UITextStyleVariant]int{}
-	for i, v := range cat {
-		idx[v.variant] = i
-	}
-	for _, want := range []struct {
+	want := []struct {
 		variant theme.UITextStyleVariant
 		name    string
 	}{
-		{theme.UITextStyleDisplay, "Display"},
+		{theme.UITextStyleDisplayLarge, "Display Large"},
+		{theme.UITextStyleDisplayMedium, "Display Medium"},
+		{theme.UITextStyleDisplaySmall, "Display Small"},
 		{theme.UITextStyleHeadline, "Headline"},
-	} {
-		i, ok := idx[want.variant]
-		if !ok {
-			t.Errorf("uiTextStyleCatalog() has no %s row", want.name)
-			continue
-		}
-		if cat[i].name != want.name {
-			t.Errorf("row %d name = %q, want %q", i, cat[i].name, want.name)
-		}
-		if cat[i].desc == "" {
-			t.Errorf("%s row has no description", want.name)
-		}
-		if uiTextStyleUsage(want.variant) == "" {
-			t.Errorf("%s has no usage line", want.name)
-		}
 	}
-	if idx[theme.UITextStyleDisplay] != 0 || idx[theme.UITextStyleHeadline] != 1 {
-		t.Errorf("Display/Headline at %d/%d, want 0/1 (ahead of Title)", idx[theme.UITextStyleDisplay], idx[theme.UITextStyleHeadline])
+	if len(cat) < len(want) {
+		t.Fatalf("uiTextStyleCatalog() has %d rows, want at least %d", len(cat), len(want))
+	}
+	for i, w := range want {
+		row := cat[i]
+		if row.variant != w.variant {
+			t.Errorf("row %d variant = %v, want %v (%s)", i, row.variant, w.variant, w.name)
+		}
+		if row.name != w.name {
+			t.Errorf("row %d name = %q, want %q", i, row.name, w.name)
+		}
+		if row.desc == "" {
+			t.Errorf("%s row has no description", w.name)
+		}
+		if uiTextStyleUsage(w.variant) == "" {
+			t.Errorf("%s has no usage line", w.name)
+		}
 	}
 }

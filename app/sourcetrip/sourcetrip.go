@@ -5094,6 +5094,10 @@ var renamedEnumConsts = map[string]string{
 	"IndicatorRing":         "SelectableIndicatorRing",
 	"IndicatorButtonFill":   "SelectableIndicatorButtonFill",
 	"IndicatorCard":         "SelectableIndicatorCard",
+	// UITextStyleDisplay is a deprecated alias of UITextStyleDisplaySmall
+	// (renamed 2026-12-17): the schema names value 9 by the Small spelling,
+	// so an older file or saved props spelling Display converges on it.
+	"UITextStyleDisplay": "UITextStyleDisplaySmall",
 }
 
 // currentEnumConst returns name's current spelling (see renamedEnumConsts).
