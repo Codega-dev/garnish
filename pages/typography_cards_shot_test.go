@@ -16,7 +16,7 @@ func TestTypographyCardsShotsShowEveryCard(t *testing.T) {
 
 	ui := TypographyUICardsShot()
 	for _, v := range uiTextStyleCatalog() {
-		id := "theme-font-" + v.name
+		id := "theme-font-" + v.id
 		card, ok := core.FindByID(ui, id).(*garnishcards.FontCard)
 		if !ok {
 			t.Errorf("UI shot missing FontCard %s", id)
