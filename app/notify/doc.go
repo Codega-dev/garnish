@@ -16,7 +16,9 @@ package notify
 
 // Kind is how loud a Note is. The shell maps it onto the toast severity:
 // Warning and Error stay on screen until closed, Info and Success time
-// out.
+// out. Progress shows as Info but stays on screen: it says work is still
+// running, so it must last until the work's outcome replaces it on the
+// same Topic (or the person closes it).
 type Kind int
 
 const (
@@ -24,6 +26,7 @@ const (
 	Success
 	Warning
 	Error
+	Progress
 )
 
 // Note is one shell message. Topic names what it is about (operation:

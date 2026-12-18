@@ -153,7 +153,11 @@ enumerates which capabilities each layout exposes.
   Global messages *arrive* as toasts: `MainPage`'s last child is a
   `NotificationList` (`main-toasts`) in the Toasts layout on the `Toasts
   Light` variant, and `HostEnv.Notify` (`app/notify.Func`) is the sink
-  every page and command posts through. Scaffold templates carry the
+  every page and command posts through. Its kinds are `Info`,
+  `Success`, `Warning`, `Error` and `Progress`: `Warning` and `Error`
+  stay until dismissed, `Info` and `Success` auto-hide, and `Progress`
+  looks like `Info` but stays until the work's outcome replaces it on
+  the same `Topic`. Scaffold templates carry the
   strip only — a toast slot with no driver would be dead chrome, so
   template toasts wait for the first scaffolded app that needs one. Above
   the rail sits garnish's top bar (`top-bar`):

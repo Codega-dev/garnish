@@ -102,6 +102,10 @@ const (
 	// schemaTopic is the data-schema page, bare for the page's own complaints
 	// and "schema:" plus the table for one table's edit.
 	schemaTopic = "schema:"
+	// schemaBusyTopic is "schema-busy:" plus the table, for refusing a second
+	// schema edit of a table while one runs; on a Topic of its own so the
+	// refusal never replaces the running edit's progress toast.
+	schemaBusyTopic = "schema-busy:"
 	// staleBindingsTopic warns that bound columns are no longer in the
 	// server schema.
 	staleBindingsTopic = "bindings:"

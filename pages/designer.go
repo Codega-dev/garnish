@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"context"
 
@@ -148,8 +149,8 @@ type Designer struct {
 	// schemaFragCache holds the server's fragment listing (text +
 	// per-caller alterability) for the header-to-schema flow. Fragments are
 	// server-global rather than per-dir, so the cache has no dir key — it
-	// fills on first use and drops on invalidateSchemaCaches, which runs
-	// after every successful schema apply.
+	// fills on first use and is refilled, off the UI goroutine, after every
+	// successful schema apply (installSchemaSnapshot).
 	schemaFragCache []schemaadmin.FragmentInfo
 	schemaFragDone  bool
 
@@ -158,6 +159,16 @@ type Designer struct {
 	// header menu items). Kept so a canvas rebuild re-points instead of
 	// stacking subscriptions — core.Publisher never compacts.
 	schemaHookState *schemaHookState
+
+	// schemaEditsBusy holds the DSL tables with a schema edit in flight
+	// (configure_data_schema.go). UI goroutine only.
+	schemaEditsBusy map[string]bool
+
+	// uiQueue holds work handed back to the UI goroutine by postUI, run by
+	// drainUI from OnUpdate. uiMu guards it: postUI is called from other
+	// goroutines.
+	uiMu    sync.Mutex
+	uiQueue []func()
 
 	// projectRoot is the open project's root directory, set by OpenProject
 	// (and defaulting to "" until then). page.new seeds its dialog here
@@ -183,6 +194,7 @@ type Designer struct {
 func NewDesigner() *Designer {
 	d := &Designer{BaseWidget: core.NewBaseWidget("designer")}
 	d.Build()
+	d.OnUpdate = d.frame
 	return d
 }
 
@@ -669,16 +681,6 @@ func (d *Designer) ActiveDoc() *models.Document {
 		return nil
 	}
 	return d.canvas.Doc()
-}
-
-// invalidateSchemaCaches drops the cached /schema/describe results and the
-// cached fragment listing so the next picker build and the next
-// header-to-schema action refetch. Called after every successful schema
-// apply, since the caches key on the project directory (which doesn't move)
-// or nothing at all — neither notices the server changed under us.
-func (d *Designer) invalidateSchemaCaches() {
-	d.InvalidateSchemaCache()
-	d.schemaFragCache, d.schemaFragDone = nil, false
 }
 
 // formatSaveAllRollup builds the toast text for a cross-page save-all.

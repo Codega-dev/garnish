@@ -489,8 +489,9 @@ func (s *MainPage) wireBuildReport() {
 
 // showNote puts a Note into the main-toasts toast list Build() installed:
 // severity follows Kind, the toast is dismissible, and Warning and Error
-// stay until closed (Persistent) while Info and Success time out. An empty
-// Text removes the Topic's toast. It resolves the list live and
+// stay until closed (Persistent) while Info and Success time out. Progress
+// shows as Info and stays until its outcome replaces it on the same Topic.
+// An empty Text removes the Topic's toast. It resolves the list live and
 // nil-guarded, so a layout edit that drops the list degrades gracefully
 // instead of panicking.
 func (s *MainPage) showNote(n notify.Note) {
@@ -506,7 +507,7 @@ func (s *MainPage) showNote(n notify.Note) {
 		Body:        n.Text,
 		Severity:    noticeSeverityFor(n.Kind),
 		Dismissible: true,
-		Persistent:  n.Kind == notify.Warning || n.Kind == notify.Error,
+		Persistent:  n.Kind == notify.Warning || n.Kind == notify.Error || n.Kind == notify.Progress,
 	})
 }
 

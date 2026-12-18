@@ -191,20 +191,24 @@ func childBounds(s *MainPage) map[string]render.Rect {
 	return out
 }
 
-// TestMainPage_ToastKindsStayOrExpire pins the toast rule: Error and
-// Warning stay until closed, Info and Success time out — after 10 full
-// AutoHideDuration updates only the persistent kinds still show.
+// TestMainPage_ToastKindsStayOrExpire pins the toast rule: Error, Warning
+// and Progress stay until closed, Info and Success time out — after 10 full
+// AutoHideDuration updates only the persistent kinds still show. A Success
+// that replaces a Progress on its Topic times out like any Success.
 func TestMainPage_ToastKindsStayOrExpire(t *testing.T) {
 	s := bareShell(t)
 	list, ok := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
 	if !ok || list == nil {
 		t.Fatal("main-toasts NotificationList not found")
 	}
-	list.MaxVisible = 4 // keep the fold cap out of this test's way
+	list.MaxVisible = 6 // keep the fold cap out of this test's way
 	s.showNote(notify.Note{Topic: "info", Kind: notify.Info, Text: "Nothing to save."})
 	s.showNote(notify.Note{Topic: "success", Kind: notify.Success, Text: "Saved /x.md"})
 	s.showNote(notify.Note{Topic: "warning", Kind: notify.Warning, Text: "Stale bound columns."})
 	s.showNote(notify.Note{Topic: "error", Kind: notify.Error, Text: "Save failed: boom"})
+	s.showNote(notify.Note{Topic: "schema:A", Kind: notify.Progress, Text: "Applying the schema change to A…"})
+	s.showNote(notify.Note{Topic: "schema:B", Kind: notify.Progress, Text: "Applying the schema change to B…"})
+	s.showNote(notify.Note{Topic: "schema:B", Kind: notify.Success, Text: "B changed."})
 	for i := 0; i < 10*list.AutoHideDuration; i++ {
 		list.Update()
 	}
@@ -213,7 +217,7 @@ func TestMainPage_ToastKindsStayOrExpire(t *testing.T) {
 		got = append(got, n.Body)
 	}
 	sort.Strings(got)
-	want := []string{"Save failed: boom", "Stale bound columns."}
+	want := []string{"Applying the schema change to A…", "Save failed: boom", "Stale bound columns."}
 	if len(got) != len(want) {
 		t.Fatalf("toasts after 10 timeouts = %v, want %v", got, want)
 	}
