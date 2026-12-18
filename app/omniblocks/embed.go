@@ -7,7 +7,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/authstate"
 	"example.com/garnish/app/server/gql"
-	"example.com/omnitable"
+	"example.com/omni/omnitable"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -45,6 +45,7 @@ func build(body string, host editors.FenceEmbedHost, d deps) editors.FenceEmbed 
 type deps struct {
 	rpc      *pluginClient // the UI-thread queue that marshals async results onto Update
 	exec     gqlExecutor   // canPerform probe
+	plugin   pluginCaller  // plugin reverse-RPC (mci requirement edits)
 	endpoint string        // GraphQL endpoint base for gqlsource
 	apiKeyFn func() string
 	authFail func()
@@ -58,6 +59,7 @@ func liveDeps() deps {
 	return deps{
 		rpc:      newPluginClient(),
 		exec:     client,
+		plugin:   client,
 		endpoint: cfg.ServerURL,
 		apiKeyFn: func() string { return appsettings.Load().DataToken() },
 		authFail: authstate.Fail,

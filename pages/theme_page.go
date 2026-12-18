@@ -156,7 +156,7 @@ func installTypoCards(root core.Widget) {
 	for _, v := range uiTextStyleCatalog() {
 		variant := v.variant
 		spec := fontCardSpec{
-			id:           "theme-font-" + v.name,
+			id:           "theme-font-" + v.id,
 			name:         v.name,
 			usage:        uiTextStyleUsage(variant),
 			specimen:     uiTextStyleSample(variant),
@@ -206,6 +206,16 @@ func installTypoCards(root core.Widget) {
 			spec.archetype = garnishcards.FontArchetypeOverline
 		case theme.UITextStylePlaceholder:
 			spec.archetype = garnishcards.FontArchetypePlaceholder
+		}
+		// UI Text cards show Line Spacing: a wrapping Label reads its role's
+		// LineSpacing. Single-line previews (Button/Caption/Overline/Placeholder)
+		// leave it hidden.
+		if spec.archetype == garnishcards.FontArchetypeText {
+			spec.setLineSpacing = func(tk *theme.Tokens, val float64) {
+				st := tk.UITextStyles[variant]
+				st.LineSpacing = val
+				tk.UITextStyles[variant] = st
+			}
 		}
 		specs = append(specs, spec)
 	}
@@ -396,10 +406,10 @@ type fontCardSpec struct {
 	setColor  func(*theme.Tokens, color.RGBA)
 	// setLineSpacing / setSpaceBefore / setSpaceAfter, when non-nil, connect the
 	// card's Line Spacing and Top/Bottom Padding controls to the role's
-	// per-role TextStyle fields. Set only for the editor roles where the editor
-	// renders them: line spacing on wrapping text (paragraph, headings);
-	// before/after block air on block-level roles (paragraph, headings, code
-	// block). Inline and UI roles leave them nil so no control is dead.
+	// per-role TextStyle fields. Line spacing is set for UI Text cards (a
+	// wrapping Label reads its role's LineSpacing) and for editor wrapping
+	// roles; before/after block air only on block-level editor roles. Inline
+	// and single-line-preview UI roles leave them nil so no control is dead.
 	setLineSpacing func(*theme.Tokens, float64)
 	setSpaceBefore func(*theme.Tokens, int)
 	setSpaceAfter  func(*theme.Tokens, int)
@@ -542,9 +552,8 @@ func wireBlockSpacing(card *garnishcards.FontCard, s fontCardSpec) {
 // showLineSpacingControl reveals the card's Build-declared "Line Spacing"
 // input, seeded from the role's line-height multiple and persisted on blur. The
 // value is a multiple of the natural line height (1.0 = natural, 1.5 = roomy);
-// the editor reads it per role. Shown only for editor roles — the editor is the
-// only renderer of per-role line spacing — so UI cards never show a dead
-// control.
+// a wrapping Label reads it per role, so it is shown on UI Text cards as well
+// as on the editor wrapping roles.
 func showLineSpacingControl(card *garnishcards.FontCard, seed theme.TextStyle, key string, set func(*theme.Tokens, float64)) {
 	in, ok := core.FindByID(card, "line-spacing").(*inputs.NumberInput)
 	if !ok {
@@ -702,7 +711,7 @@ func seedThemePageVisuals(root core.Widget) {
 	// The designer canvas (PreviewThemePage) shows each Build-declared card's
 	// role name; the runtime passes seed it through the specs instead.
 	for _, v := range uiTextStyleCatalog() {
-		if c, ok := core.FindByID(root, "theme-font-"+v.name).(*garnishcards.FontCard); ok {
+		if c, ok := core.FindByID(root, "theme-font-"+v.id).(*garnishcards.FontCard); ok {
 			c.SetRoleName(v.name)
 		}
 	}

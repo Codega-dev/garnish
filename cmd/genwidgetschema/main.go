@@ -90,6 +90,11 @@ var curatedFields = map[string]map[string]bool{
 // SetSelectable in sourcetrip, with no inspector control.
 var skipConfigFields = map[string]bool{
 	"Selectable": true,
+	// Runs is inputs.Label's styled runs ([]inputs.LabelRun) — code-only, like
+	// Selectable: there is no inspector editor for it and no saved-props form,
+	// so an inspector field would only offer a generic list editor that
+	// serializes as a bare assignment. Hosts set it in code.
+	"Runs": true,
 	// DesignMode is dialogs.Dialog's inline-render toggle. The canvas sets it
 	// when a Dialog is the document root so the surface paints in place; it is
 	// never persisted or inspector-editable, so keep it out of the schema.
@@ -970,6 +975,17 @@ func zeroLiteral(t types.Type, addImport func(*types.Package) string) (string, b
 	return "", false
 }
 
+// deprecatedEnumConsts are enum constants the schema must not offer, keyed by
+// package path + "." + const name. A deprecated alias shares its value with
+// the name that replaced it, and the alias tie-break below would otherwise keep
+// whichever spelling sorts first; listing the old name here makes the schema
+// report the replacement. UITextStyleDisplay is a deprecated alias of
+// UITextStyleDisplaySmall (value 9) in glimmer/theme. Remove an entry once
+// glimmer drops the alias it names.
+var deprecatedEnumConsts = map[string]bool{
+	"github.com/ricochet2200/glimmer/theme.UITextStyleDisplay": true,
+}
+
 // enumOptionsFor returns the package-level consts of named type t, in
 // iota order, when t is an "enum": a named type whose underlying type is
 // an integer and whose declaring package declares at least one const of
@@ -1009,6 +1025,10 @@ func enumOptionsFor(t types.Type) []enumOpt {
 		if !c.Exported() {
 			// Skip internal sentinels like `text styleVariantCount` — they
 			// share the named type but aren't user-selectable values.
+			continue
+		}
+		if deprecatedEnumConsts[pkg.Path()+"."+name] {
+			// Skip deprecated aliases so the value is named by its replacement.
 			continue
 		}
 		if c.Type() != named {

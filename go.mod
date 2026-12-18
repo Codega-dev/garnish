@@ -3,7 +3,6 @@ module example.com/garnish
 go 1.25.0
 
 require (
-	example.com/omnitable v0.0.0
 	github.com/atotto/clipboard v0.1.4
 	github.com/hajimehoshi/ebiten/v2 v2.9.9
 	github.com/ricochet2200/ariadne v0.1.0
@@ -61,11 +60,6 @@ require (
 // Local development checkout of glimmer. Replace with a real version
 // requirement when glimmer publishes tagged releases.
 replace github.com/ricochet2200/glimmer => ../glimmer
-
-// omnitable is the shared omni-table block model (Find/Parse/Materialize +
-// renderers) used by the wiki page's requirements tables. Same local-
-// checkout treatment until it tags releases.
-replace example.com/omnitable => ../omnitable
 
 // codegen is a sibling module in the same repo — garnish absorbed the
 // generation pipeline in-process, replacing the previous HTTP genservice

@@ -22,6 +22,10 @@ const minSizeFloor = 8
 // content-sized widget is measured as it looks with content.
 // Exemptions are keyed by widget Name (e.g. "Divider", "Spacer").
 //
+// Overlay widgets (dialogs, menus, tooltips) are skipped, like clipping and
+// claims-offered-height: the system positions them in the overlay pass and no
+// parent can shrink them, so a min-size floor is not meaningful for them.
+//
 // Requires the catalog to be populated (CI blank-imports the glimmer widget
 // packages). Construction/measure panics are recovered and skipped — widget
 // soundness is covered by glimmer's draw-idempotency test.
@@ -32,7 +36,7 @@ func CheckMinSizeFloor(cfg conformance.Config) []conformance.Finding {
 func checkMinSizeFloor(cfg conformance.Config, widgets []glimcat.Widget, loc map[string]conformance.SrcLoc) []conformance.Finding {
 	var out []conformance.Finding
 	for _, w := range widgets {
-		if w.New == nil || cfg.Exempt(conformance.RuleMinSize, w.Name) {
+		if w.New == nil || w.Overlay || cfg.Exempt(conformance.RuleMinSize, w.Name) {
 			continue
 		}
 		sz, ok := measureTiny(w)

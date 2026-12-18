@@ -236,7 +236,7 @@ func TestThemePageAdvancedControlsMatchFields(t *testing.T) {
 		t.Error("Build has no NumberInput \"theme-base-font-in\" for the base size")
 	}
 	for _, v := range uiTextStyleCatalog() {
-		if id := "theme-font-" + v.name; !ids[id] {
+		if id := "theme-font-" + v.id; !ids[id] {
 			t.Errorf("uiTextStyleCatalog() has %q but Build has no FontCard %q", v.name, id)
 		}
 	}

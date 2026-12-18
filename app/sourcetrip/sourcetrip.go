@@ -609,6 +609,27 @@ func applySpecialProps(typeName string, w core.Widget, props map[string]interfac
 			}
 		}
 	}
+	// Per-child stack alignment: apply when present, mapping the stored
+	// string ("Start"/"Center"/"End") to the core.StackAlign value. Stretch
+	// is the zero value and needs no call.
+	for _, kv := range []struct {
+		prop string
+		set  func(core.StackAlign)
+	}{
+		{"StackAlignH", func(a core.StackAlign) { w.Base().SetStackAlignH(a) }},
+		{"StackAlignV", func(a core.StackAlign) { w.Base().SetStackAlignV(a) }},
+	} {
+		if v, ok := props[kv.prop].(string); ok {
+			switch v {
+			case "Start":
+				kv.set(core.StackAlignStart)
+			case "Center":
+				kv.set(core.StackAlignCenter)
+			case "End":
+				kv.set(core.StackAlignEnd)
+			}
+		}
+	}
 }
 
 // applyKanbanLanes builds a board's lanes from props["Lanes"] (a
@@ -1326,7 +1347,8 @@ type layoutHost interface {
 // uses the same props via its layout-host overrides.
 func applyLayoutProps(h layoutHost, props map[string]interface{}) {
 	spacing := layoutSpacingPx(props)
-	switch stringProp(props, "layout", "None") {
+	lk := stringProp(props, "layout", "None")
+	switch lk {
 	case "Vertical":
 		h.SetLayout(layout.NewVerticalLayout(spacing))
 	case "Horizontal":
@@ -1339,9 +1361,13 @@ func applyLayoutProps(h layoutHost, props map[string]interface{}) {
 		}
 	case "Wrap":
 		h.SetLayout(layout.NewWrapLayout(spacing, spacing))
+	case "Stack":
+		h.SetLayout(layout.NewStackLayout())
 	}
-	if ca := alignPropValue(props); ca != core.AlignStretch {
-		h.SetLayoutCrossAlign(ca)
+	if lk != "Stack" {
+		if ca := alignPropValue(props); ca != core.AlignStretch {
+			h.SetLayoutCrossAlign(ca)
+		}
 	}
 }
 
@@ -1555,6 +1581,16 @@ func EmitInPackage(typeName, varName, id, targetPkg string, props map[string]int
 		lines := []string{pw.EmitGoCall(varName, id, targetPkg)}
 		if v, ok := props["Visible"].(bool); ok && !v {
 			lines = append(lines, fmt.Sprintf("%s.SetVisible(false)", varName))
+		}
+		for _, axis := range []struct {
+			prop, method string
+		}{
+			{"StackAlignH", "SetStackAlignH"},
+			{"StackAlignV", "SetStackAlignV"},
+		} {
+			if v := stringProp(props, axis.prop, ""); v != "" && v != "Stretch" {
+				lines = append(lines, fmt.Sprintf("%s.%s(core.StackAlign%s)", varName, axis.method, v))
+			}
 		}
 		return lines, false, false
 	}
@@ -2035,6 +2071,8 @@ func emitSpecialProps(typeName, varName string, props map[string]interface{}) (l
 			}
 		case "Wrap":
 			lines = append(lines, fmt.Sprintf("%s.SetLayout(layout.NewWrapLayout(%s, %s))", varName, spacing, spacing))
+		case "Stack":
+			lines = append(lines, fmt.Sprintf("%s.SetLayout(layout.NewStackLayout())", varName))
 		}
 		if (lkind == "Vertical" || lkind == "Horizontal") && stringProp(props, "cross_align", "Stretch") != "Stretch" {
 			lines = append(lines, fmt.Sprintf("%s.SetLayoutCrossAlign(core.Align%s)", varName, stringProp(props, "cross_align", "Stretch")))
@@ -2159,6 +2197,19 @@ func emitSpecialProps(typeName, varName string, props map[string]interface{}) (l
 		// Omitted when empty so a freshly-dropped editor stays clean.
 		if src := stringProp(props, "Source", ""); src != "" {
 			lines = append(lines, fmt.Sprintf("%s.SetSource(%s)", varName, strconv.Quote(src)))
+		}
+	}
+	// Stack alignment is a per-child property for StackLayout containers.
+	// "Stretch" (the default) emits nothing; other values emit the
+	// SetStackAlignH/V calls, mirroring cross_align/SetVisible handling.
+	for _, axis := range []struct {
+		prop, method string
+	}{
+		{"StackAlignH", "SetStackAlignH"},
+		{"StackAlignV", "SetStackAlignV"},
+	} {
+		if v := stringProp(props, axis.prop, ""); v != "" && v != "Stretch" {
+			lines = append(lines, fmt.Sprintf("%s.%s(core.StackAlign%s)", varName, axis.method, v))
 		}
 	}
 	// Visible is the common field every widget has (catalog.CommonFields). A
@@ -2292,6 +2343,22 @@ func ParseWithDrops(typeName string, call *ast.CallExpr, setters []SetterCall) (
 				if b, e := boolLit(s.Args[0]); e == nil {
 					if !b {
 						props["Visible"] = false
+					}
+					continue
+				}
+			}
+			if (s.Name == "SetStackAlignH" || s.Name == "SetStackAlignV") && len(s.Args) == 1 {
+				prop := "StackAlignH"
+				if s.Name == "SetStackAlignV" {
+					prop = "StackAlignV"
+				}
+				raw := selName(s.Args[0])
+				if strings.HasPrefix(raw, "StackAlign") {
+					val := strings.TrimPrefix(raw, "StackAlign")
+					if val == "Stretch" {
+						delete(props, prop)
+					} else {
+						props[prop] = val
 					}
 					continue
 				}
@@ -3255,6 +3322,23 @@ func parseSpecialMethod(typeName string, s SetterCall, props map[string]interfac
 		}
 		return false
 	}
+	if (s.Name == "SetStackAlignH" || s.Name == "SetStackAlignV") && len(s.Args) == 1 {
+		prop := "StackAlignH"
+		if s.Name == "SetStackAlignV" {
+			prop = "StackAlignV"
+		}
+		raw := selName(s.Args[0])
+		if strings.HasPrefix(raw, "StackAlign") {
+			val := strings.TrimPrefix(raw, "StackAlign")
+			if val == "Stretch" {
+				delete(props, prop)
+			} else {
+				props[prop] = val
+			}
+			return true
+		}
+		return false
+	}
 	if s.Name == "SetSelectable" && len(s.Args) == 1 {
 		if b, e := boolLit(s.Args[0]); e == nil {
 			props["Selectable"] = b
@@ -3579,6 +3663,12 @@ func parseSpecialMethod(typeName string, s SetterCall, props map[string]interfac
 			props["spacing"] = v
 			props["layout"] = "Wrap"
 			return true
+		case "NewStackLayout":
+			if len(inner.Args) != 0 {
+				return false
+			}
+			props["layout"] = "Stack"
+			return true
 		}
 		return false
 	case "*files.FileExplorer":
@@ -3831,6 +3921,43 @@ func scalarToGoLit(raw interface{}, goType string) (string, bool, bool) {
 		}
 		c := cv.Literal
 		return fmt.Sprintf("theme.ColorValue{Literal: color.RGBA{R: 0x%02x, G: 0x%02x, B: 0x%02x, A: 0x%02x}}", c.R, c.G, c.B, c.A), true, true
+	case "theme.GradientValue":
+		// A widget gradient fill slot, stored as its canonical GradientValue
+		// string (theme.GradientValue.String). Emit the authored value: a
+		// token-bound stop keeps following the theme, a literal pins the
+		// colour. The empty string (the zero value) emits nothing;
+		// gradientValueExprToString is the inverse.
+		s, _ := raw.(string)
+		if s == "" {
+			return "", false, false
+		}
+		gv, ok := theme.ParseGradientValue(s)
+		if !ok {
+			return "", false, false
+		}
+		var stops strings.Builder
+		ncol := false
+		for i, st := range gv.Stops {
+			if i > 0 {
+				stops.WriteString(", ")
+			}
+			clit, ccol, ok := scalarToGoLit(st.Color.String(), "theme.ColorValue")
+			if !ok {
+				return "", false, false
+			}
+			ncol = ncol || ccol
+			stops.WriteString("theme.GradientStopValue{Offset: ")
+			stops.WriteString(strconv.FormatFloat(st.Offset, 'g', -1, 64))
+			stops.WriteString(", Color: ")
+			stops.WriteString(clit)
+			if st.Opacity != 0 {
+				stops.WriteString(", Opacity: ")
+				stops.WriteString(strconv.FormatFloat(st.Opacity, 'g', -1, 64))
+			}
+			stops.WriteString("}")
+		}
+		return fmt.Sprintf("theme.GradientValue{Angle: %s, Stops: []theme.GradientStopValue{%s}}",
+			strconv.FormatFloat(gv.Angle, 'g', -1, 64), stops.String()), ncol, true
 	case "theme.DimValue":
 		// A style dimension slot, stored as a literal int. A present prop is an
 		// explicit override (including 0), so emit unconditionally.
@@ -4039,6 +4166,10 @@ func parseScalarExpr(e ast.Expr, goType string) (interface{}, bool) {
 		if s, ok := colorValueExprToString(e); ok {
 			return s, true
 		}
+	case "theme.GradientValue":
+		if s, ok := gradientValueExprToString(e); ok {
+			return s, true
+		}
 	case "theme.DimValue":
 		if n, ok := dimValueExprToInt(e); ok {
 			return n, true
@@ -4145,6 +4276,97 @@ func colorValueExprToString(e ast.Expr) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// gradientValueExprToString decodes a `theme.GradientValue{Angle: N, Stops:
+// []theme.GradientStopValue{…}}` composite into the canonical GradientValue
+// string stored in props (theme.GradientValue.String) — the inverse of
+// scalarToGoLit's theme.GradientValue emission. An empty composite is a zero
+// value. Each stop's colour goes through colorValueExprToString, so a token
+// binding keeps following the theme.
+func gradientValueExprToString(e ast.Expr) (string, bool) {
+	cl, ok := e.(*ast.CompositeLit)
+	if !ok || !isSelectorType(cl.Type, "theme", "GradientValue") {
+		return "", false
+	}
+	gv := theme.GradientValue{}
+	for _, el := range cl.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, _ := kv.Key.(*ast.Ident)
+		if key == nil {
+			continue
+		}
+		switch key.Name {
+		case "Angle":
+			a, err := floatLit(kv.Value)
+			if err != nil {
+				return "", false
+			}
+			gv.Angle = a
+		case "Stops":
+			lit, ok := kv.Value.(*ast.CompositeLit)
+			if !ok {
+				return "", false
+			}
+			for _, sel := range lit.Elts {
+				st, ok := gradientStopExprToValue(sel)
+				if !ok {
+					return "", false
+				}
+				gv.Stops = append(gv.Stops, st)
+			}
+		}
+	}
+	return gv.String(), true
+}
+
+// gradientStopExprToValue decodes one `theme.GradientStopValue{…}` composite
+// into the stop it stores: Offset and Opacity are float literals, Color is a
+// theme.ColorValue composite read by colorValueExprToString.
+func gradientStopExprToValue(e ast.Expr) (theme.GradientStopValue, bool) {
+	cl, ok := e.(*ast.CompositeLit)
+	if !ok || !isSelectorType(cl.Type, "theme", "GradientStopValue") {
+		return theme.GradientStopValue{}, false
+	}
+	st := theme.GradientStopValue{}
+	for _, el := range cl.Elts {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, _ := kv.Key.(*ast.Ident)
+		if key == nil {
+			continue
+		}
+		switch key.Name {
+		case "Offset":
+			f, err := floatLit(kv.Value)
+			if err != nil {
+				return theme.GradientStopValue{}, false
+			}
+			st.Offset = f
+		case "Color":
+			s, ok := colorValueExprToString(kv.Value)
+			if !ok {
+				return theme.GradientStopValue{}, false
+			}
+			cv, ok := theme.ParseColorValue(s)
+			if !ok {
+				return theme.GradientStopValue{}, false
+			}
+			st.Color = cv
+		case "Opacity":
+			f, err := floatLit(kv.Value)
+			if err != nil {
+				return theme.GradientStopValue{}, false
+			}
+			st.Opacity = f
+		}
+	}
+	return st, true
 }
 
 // dimValueExprToInt decodes a `theme.DimValue{Literal: N}` composite into the
@@ -4872,6 +5094,10 @@ var renamedEnumConsts = map[string]string{
 	"IndicatorRing":         "SelectableIndicatorRing",
 	"IndicatorButtonFill":   "SelectableIndicatorButtonFill",
 	"IndicatorCard":         "SelectableIndicatorCard",
+	// UITextStyleDisplay is a deprecated alias of UITextStyleDisplaySmall
+	// (renamed 2026-12-17): the schema names value 9 by the Small spelling,
+	// so an older file or saved props spelling Display converges on it.
+	"UITextStyleDisplay": "UITextStyleDisplaySmall",
 }
 
 // currentEnumConst returns name's current spelling (see renamedEnumConsts).
@@ -4987,6 +5213,15 @@ func coerceScalar(raw any, goType string) (any, bool) {
 		if s, ok := raw.(string); ok {
 			if cv, ok := theme.ParseColorValue(s); ok {
 				return cv, true
+			}
+		}
+	case "theme.GradientValue":
+		// A widget gradient fill slot stored as its canonical GradientValue
+		// string. Parse back to the authored value so a token-bound stop keeps
+		// following the theme.
+		if s, ok := raw.(string); ok {
+			if gv, ok := theme.ParseGradientValue(s); ok {
+				return gv, true
 			}
 		}
 	case "theme.DimValue":

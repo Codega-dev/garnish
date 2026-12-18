@@ -395,6 +395,8 @@ func defaultMatchesEditorType(ft catalog.FieldType, def any) bool {
 		return dt == reflect.TypeOf(float64(0))
 	case catalog.FieldColor:
 		return dt == reflect.TypeOf(theme.ColorValue{})
+	case catalog.FieldGradient:
+		return dt == reflect.TypeOf(theme.GradientValue{})
 	case catalog.FieldDim:
 		return dt == reflect.TypeOf(theme.DimValue{})
 	default: // FieldEnum (options not carried here), FieldFunc, unknown

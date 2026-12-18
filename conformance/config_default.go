@@ -139,10 +139,9 @@ func defaultExemptions() map[string][]string {
 			"BaseWidget",                 // the base type, not a widget
 			"Spacer",                     // flexible by design
 			"Container", "StackedWidget", // pure layout primitives
-			"Splitter",                 // content-sized layout
-			"Backdrop",                 // full-bleed scrim
-			"ToolTip",                  // transient, system-positioned
-			"Dialog", "OpenFileDialog", // size to content (set body mins internally)
+			"Splitter",           // content-sized layout
+			"Backdrop",           // full-bleed scrim
+			"OpenFileDialog",     // size to content (set body mins internally)
 			"Drawer", "DockArea", // overlay/dock panels
 			"Separator",   // divider — intentionally thin
 			"ProgressBar", // 4dp track that stretches to fill — thin by design

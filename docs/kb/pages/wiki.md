@@ -12,7 +12,10 @@ resolved by its kind.
 
 - **External** (`http(s)://`, `mailto:`) opens in the system browser.
 - **Internal** (a slug or relative path, `wiki://…`) opens that wiki page and
-  selects its sidebar node.
+  selects its sidebar node. Links use the riki clean URL form: `/dir/page/` for
+  `dir/page.md`, `/dir/` for the folder page `dir/_index.md`, `/` for the root
+  `_index.md`, and `/dir/page/#slug` for a heading. Older relative and `.md`
+  forms still open.
 - **Anchors** (`#heading`) scroll the viewer to the heading. An internal href
   carrying a fragment (`page#section`, `page.md#section`) opens that page and
   lands on the heading the fragment names — matched by the slug the editor
@@ -35,3 +38,12 @@ resolved by its kind.
 Any other shape under `#/tickets` opens nothing. The route is
 `MainPage.ticketsRoute`; it opens through `MainPage.openInTickets`, the same
 path the chat drawers and the Board use.
+
+## Making links
+
+The viewer's editor is a markdown editor, so links are authored the usual
+way. Ctrl+K (or the link command) opens the link dialog; typing `[text](`
+in the body triggers page suggestions from the wiki's in-memory page tree,
+and accepting one inserts the riki clean-URL form (`/dir/page/`). A target
+that names no page shows a `No page at …` notice beside the target field.
+Heading suggestions (`#…`) come in a later Epic.
