@@ -1638,3 +1638,30 @@ func TestBoard_ExtrasWaitForTheLaneScope(t *testing.T) {
 		t.Error("the scoped walk still holds t9")
 	}
 }
+
+// TestBoard_CompactLayoutKeepsProgressText: a stored layout with Compact on
+// and the assignee and progress fields chosen still draws the progress
+// text ("3 of 7") on the epic's card at Compact density.
+func TestBoard_CompactLayoutKeepsProgressText(t *testing.T) {
+	fake := newBoardFake(t)
+	fake.savedLayout = inputs.EncodeKanbanLayout(inputs.KanbanLayout{
+		Lanes: []inputs.KanbanColumn{
+			{Key: "needs-me", Title: "Needs me", Values: []data.Key{"needs_person", "in_review"}},
+		},
+		Card: inputs.KanbanCardLayout{Fields: []string{"assignee", "progress"}, Compact: true},
+	})
+	board := newBoardWithFake(t, fake)
+	kb := boardKanban(t, board)
+
+	pumpBoard(t, board, "serve t5's progress at compact", func() bool {
+		lbl, _ := core.FindByID(board, "Board1.progresstext.t5.progress").(*inputs.Label)
+		return lbl != nil && lbl.Text == "3 of 7"
+	})
+	if got := strings.Join(kb.ShownCardFields(), ","); got != "assignee,progress" {
+		t.Errorf("shown card fields = %s, want assignee,progress", got)
+	}
+	lbl, _ := core.FindByID(board, "Board1.progresstext.t5.progress").(*inputs.Label)
+	if lbl == nil || lbl.Text != "3 of 7" {
+		t.Fatalf("t5 progress text = %v, want 3 of 7", lbl)
+	}
+}
