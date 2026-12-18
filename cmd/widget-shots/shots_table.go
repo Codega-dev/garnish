@@ -13,6 +13,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -46,6 +47,14 @@ func statCardCurrencyShot() core.Widget {
 
 	card := inputs.NewCard("stat-card-currency")
 	card.SetCardVariant(inputs.CardFilled)
+	// The card's own padding, so the caption and the figure sit inside the
+	// surface rather than against its edge.
+	card.SetStyle(&render.Style{Padding: render.Box{
+		Left:   theme.Active().Tokens.Space(theme.InsetUnitLg),
+		Top:    theme.Active().Tokens.Space(theme.InsetUnitLg),
+		Right:  theme.Active().Tokens.Space(theme.InsetUnitLg),
+		Bottom: theme.Active().Tokens.Space(theme.InsetUnitLg),
+	}})
 	body := inputs.NewContainer("stat-card-currency-body")
 	body.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	body.AddChild(caption)
