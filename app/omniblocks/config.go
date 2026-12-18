@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"example.com/omnitable"
+	"example.com/omni/omnitable"
 	"github.com/ricochet2200/glimmer/core"
 )
 
