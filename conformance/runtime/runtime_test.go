@@ -119,6 +119,7 @@ func TestCheckMinSizeFloor(t *testing.T) {
 			b.SetMinSize(40, 40)
 			return b
 		}},
+		{Name: "Popup", Overlay: true, Constructor: "NewPopup", New: func(id string) core.Widget { return core.NewBaseWidget(id) }},
 	}
 	got := checkMinSizeFloor(conformance.Config{}, widgets, nil)
 	if n := len(got); n != 1 {
@@ -131,6 +132,15 @@ func TestCheckMinSizeFloor(t *testing.T) {
 	exempt := conformance.Config{Exemptions: map[string][]string{conformance.RuleMinSize: {"NoMin"}}}
 	if n := len(checkMinSizeFloor(exempt, widgets, nil)); n != 0 {
 		t.Errorf("exempted widget must not flag, got %d", n)
+	}
+}
+
+func TestStaleNameEntry_MinSizeOverlay(t *testing.T) {
+	w := glimcat.Widget{Name: "Popup", Overlay: true, Constructor: "NewPopup", New: func(id string) core.Widget { return core.NewBaseWidget(id) }}
+	byName := map[string]glimcat.Widget{"Popup": w}
+	got := staleNameEntry(conformance.Config{}, byName, conformance.RuleMinSize, "Popup")
+	if len(got) != 1 || !strings.Contains(got[0], "already skips overlay widgets") {
+		t.Fatalf("want stale overlay message, got %v", got)
 	}
 }
 
