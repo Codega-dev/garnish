@@ -27,10 +27,15 @@ func (mainPage *MainPage) Build() {
 	auth := NewAuthGate()
 	auth_gate.AddChild(auth)
 	mainPage.AddChild(auth_gate)
+	// The bar is a fixed-height header: the fixed height would otherwise
+	// leave OverflowY at the default, which resolves to Auto and lets a
+	// tall child reserve a scrollbar gutter beside the avatar. Hidden
+	// clips and never scrolls.
 	top_bar := inputs.NewContainer("top-bar")
 	catalog.ApplyVariant(top_bar, "Container", "Plain")
 	top_bar.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	top_bar.SetVisible(false)
+	top_bar.OverflowY = inputs.OverflowHidden
 	top_bar.SetFixedSize(0, theme.Active().Tokens.Space(14))
 	topbar_project := inputs.NewButton("topbar-project", "")
 	catalog.ApplyVariant(topbar_project, "Button", "Text")
