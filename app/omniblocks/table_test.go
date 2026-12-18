@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -459,4 +460,450 @@ func anyColumnEditor(tree *inputs.Tree) bool {
 		}
 	}
 	return false
+}
+
+// --- requirement edits go to mci -------------------------------------------
+
+const reqHierBody = "query: table\ntable: requirements\ncolumns: [title, origin, coverageState]\n" +
+	"hierarchy: parentId\ninsertDefaults: {\"component\": \"plugins/mci/admission\"}\n" +
+	"filter: {\"component\": {\"_in\": [\"plugins\", \"plugins/mci\", \"plugins/mci/admission\"]}}"
+
+const reqFlatBody = "query: table\ntable: requirements\ncolumns: [title, origin, coverageState]\n" +
+	"insertDefaults: {\"component\": \"plugins/mci/admission\"}\n" +
+	"filter: {\"component\": {\"_in\": [\"plugins\", \"plugins/mci\", \"plugins/mci/admission\"]}}"
+
+type recordedPluginCall struct {
+	handler string
+	body    map[string]any
+}
+
+type recordingPlugin struct {
+	mu    sync.Mutex
+	calls []recordedPluginCall
+	err   error
+}
+
+func (p *recordingPlugin) PluginCall(_ context.Context, handler string, body any) (json.RawMessage, error) {
+	raw, _ := json.Marshal(body)
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	p.mu.Lock()
+	p.calls = append(p.calls, recordedPluginCall{handler: handler, body: m})
+	err := p.err
+	p.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(`{"row":{"ticket_id":"new-req"}}`), nil
+}
+
+func (p *recordingPlugin) recorded() []recordedPluginCall {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]recordedPluginCall, len(p.calls))
+	copy(out, p.calls)
+	return out
+}
+
+func (p *recordingPlugin) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.calls)
+}
+
+// gqlTestServer answers list queries with canned rows and records mutation
+// documents so a test can assert edits either went to omni GraphQL or did not.
+type gqlTestServer struct {
+	url          string
+	mu           sync.Mutex
+	mutations    []string
+	reads        int
+	requirements []map[string]any
+	users        []map[string]any
+}
+
+func startGQLServer(t *testing.T, requirements, users []map[string]any) *gqlTestServer {
+	t.Helper()
+	if requirements == nil {
+		requirements = []map[string]any{}
+	}
+	if users == nil {
+		users = []map[string]any{}
+	}
+	s := &gqlTestServer{requirements: requirements, users: users}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var req struct {
+			Query string `json:"query"`
+		}
+		_ = json.Unmarshal(raw, &req)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(req.Query, "mutation") {
+			s.mu.Lock()
+			s.mutations = append(s.mutations, req.Query)
+			s.mu.Unlock()
+			data := map[string]any{}
+			switch {
+			case strings.Contains(req.Query, "createUsers"):
+				data["createUsers"] = map[string]any{"id": "u-new"}
+			case strings.Contains(req.Query, "updateUsers"):
+				data["updateUsers"] = map[string]any{"id": "u1"}
+			case strings.Contains(req.Query, "deleteUsers"):
+				data["deleteUsers"] = true
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+			return
+		}
+		s.mu.Lock()
+		s.reads++
+		s.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+			"requirements": s.requirements,
+			"users":        s.users,
+		}})
+	}))
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+	return s
+}
+
+func (s *gqlTestServer) mutationList() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.mutations))
+	copy(out, s.mutations)
+	return out
+}
+
+func (s *gqlTestServer) readCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reads
+}
+
+func buildBlock(t *testing.T, body string, d deps) *tableEmbed {
+	t.Helper()
+	fe := build(body, nil, d)
+	e, ok := fe.(*tableEmbed)
+	if !ok {
+		t.Fatalf("build: got %T, want *tableEmbed", fe)
+	}
+	return e
+}
+
+// pumpTree drives both the embed's UI queue and the tree's source poll until
+// cond holds or the deadline passes.
+func pumpTree(t *testing.T, e *tableEmbed, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		e.root.Update()
+		if e.tree != nil {
+			e.tree.Update()
+		}
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	rootKids, visible := -1, -1
+	if e.tree != nil {
+		if r := e.tree.Root(); r != nil {
+			rootKids = len(r.Children)
+		}
+		visible = len(e.tree.VisibleNodes())
+	}
+	t.Fatalf("pumpTree: condition not reached before deadline (rootKids=%d visible=%d)", rootKids, visible)
+}
+
+func nodeByKey(e *tableEmbed, key string) *inputs.TreeNode {
+	if e.tree == nil {
+		return nil
+	}
+	var find func(n *inputs.TreeNode) *inputs.TreeNode
+	find = func(n *inputs.TreeNode) *inputs.TreeNode {
+		if n == nil {
+			return nil
+		}
+		if string(e.tree.RowKeyOf(n)) == key {
+			return n
+		}
+		for _, c := range n.Children {
+			if got := find(c); got != nil {
+				return got
+			}
+		}
+		return nil
+	}
+	if got := find(e.tree.Root()); got != nil {
+		return got
+	}
+	for _, n := range e.tree.VisibleNodes() {
+		if got := find(n); got != nil {
+			return got
+		}
+	}
+	return nil
+}
+
+func nestedRowTicketID(body map[string]any) string {
+	row, _ := body["row"].(map[string]any)
+	if row == nil {
+		return ""
+	}
+	return stringValue(row["ticket_id"])
+}
+
+func TestRequirementEditsGoToMCI(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		body      string
+		hierarchy bool
+	}{
+		{"hierarchy", reqHierBody, true},
+		{"flat", reqFlatBody, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := []map[string]any{
+				{"id": "r1", "title": "Root one", "origin": "mci", "coverageState": "open", "parentId": nil},
+				{"id": "r2", "title": "Root two", "origin": "mci", "coverageState": "open", "parentId": nil},
+			}
+			srv := startGQLServer(t, rows, nil)
+			plug := &recordingPlugin{}
+			d := testDeps(srv.url, &fakeExec{read: true, write: true})
+			d.plugin = plug
+			e := buildBlock(t, tc.body, d)
+			pumpTree(t, e, func() bool { return e.permsKnown })
+			pumpTree(t, e, func() bool { return nodeByKey(e, "r1") != nil && nodeByKey(e, "r2") != nil })
+
+			// Add a root row.
+			done := make(chan bool, 1)
+			e.tree.Mutator.InsertRow([]string{"Brand new root"}, func(ok bool) { done <- ok })
+			pumpTree(t, e, func() bool { return plug.count() >= 1 })
+			select {
+			case ok := <-done:
+				if !ok {
+					t.Fatal("root insert reported failure")
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("root insert did not complete")
+			}
+
+			// Rename a row.
+			n1 := nodeByKey(e, "r1")
+			if n1 == nil {
+				t.Fatal("no r1 row to rename")
+			}
+			e.tree.Mutator.UpdateCell(n1, 0, "Renamed root")
+			pumpTree(t, e, func() bool { return plug.count() >= 2 })
+
+			// Delete a row.
+			n2 := nodeByKey(e, "r2")
+			if n2 == nil {
+				t.Fatal("no r2 row to delete")
+			}
+			e.tree.Mutator.DeleteRow(n2)
+			pumpTree(t, e, func() bool { return plug.count() >= 3 })
+
+			// Add a child row (hierarchy mode only).
+			wantCalls := 3
+			if tc.hierarchy {
+				e.insertChild("r1")
+				wantCalls = 4
+				pumpTree(t, e, func() bool { return plug.count() >= 4 })
+			}
+
+			calls := plug.recorded()
+			if len(calls) != wantCalls {
+				t.Fatalf("plugin calls = %d, want %d", len(calls), wantCalls)
+			}
+			if calls[0].handler != "requirements.insert_node" {
+				t.Errorf("root insert handler = %q, want requirements.insert_node", calls[0].handler)
+			}
+			if got := stringValue(calls[0].body["component"]); got != "plugins/mci/admission" {
+				t.Errorf("root insert component = %q, want plugins/mci/admission", got)
+			}
+			if got := stringValue(calls[0].body["ticket_id"]); got != "" {
+				t.Errorf("root insert ticket_id = %q, want empty", got)
+			}
+			if got := stringValue(calls[0].body["text"]); got != "Brand new root" {
+				t.Errorf("root insert text = %q, want Brand new root", got)
+			}
+
+			if calls[1].handler != "requirements.update_node" {
+				t.Errorf("rename handler = %q, want requirements.update_node", calls[1].handler)
+			}
+			if got := nestedRowTicketID(calls[1].body); got != "r1" {
+				t.Errorf("rename row.ticket_id = %q, want r1", got)
+			}
+			if got := stringValue(calls[1].body["text"]); got != "Renamed root" {
+				t.Errorf("rename text = %q, want Renamed root", got)
+			}
+
+			if calls[2].handler != "requirements.delete_node" {
+				t.Errorf("delete handler = %q, want requirements.delete_node", calls[2].handler)
+			}
+			if got := nestedRowTicketID(calls[2].body); got != "r2" {
+				t.Errorf("delete row.ticket_id = %q, want r2", got)
+			}
+
+			if tc.hierarchy {
+				if calls[3].handler != "requirements.insert_node" {
+					t.Errorf("child insert handler = %q, want requirements.insert_node", calls[3].handler)
+				}
+				if got := stringValue(calls[3].body["ticket_id"]); got != "r1" {
+					t.Errorf("child insert ticket_id = %q, want r1", got)
+				}
+			}
+
+			if muts := srv.mutationList(); len(muts) != 0 {
+				t.Errorf("requirements edits sent %d omni mutations, want 0: %v", len(muts), muts)
+			}
+		})
+	}
+}
+
+func TestRequirementsOnlyTitleIsEditable(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+	}{
+		{"hierarchy", reqHierBody},
+		{"flat", reqFlatBody},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := startGQLServer(t, nil, nil)
+			d := testDeps(srv.url, &fakeExec{read: true, write: true})
+			d.plugin = &recordingPlugin{}
+			e := buildBlock(t, tc.body, d)
+			pumpTree(t, e, func() bool { return e.permsKnown })
+			cols := map[string]inputs.TreeColumn{}
+			for _, c := range e.tree.Columns() {
+				cols[c.Title] = c
+			}
+			if cols["title"].Editor.Kind == inputs.EditNone {
+				t.Error("title column has no editor")
+			}
+			for _, ro := range []string{"origin", "coverageState"} {
+				if cols[ro].Editor.Kind != inputs.EditNone {
+					t.Errorf("%s column is editable (kind %v), want read-only", ro, cols[ro].Editor.Kind)
+				}
+			}
+		})
+	}
+}
+
+func TestAddChildRequirementTitlesAreUnique(t *testing.T) {
+	rows := []map[string]any{{"id": "r1", "title": "Parent", "parentId": nil}}
+	srv := startGQLServer(t, rows, nil)
+	plug := &recordingPlugin{}
+	d := testDeps(srv.url, &fakeExec{read: true, write: true})
+	d.plugin = plug
+	e := buildBlock(t, reqHierBody, d)
+	pumpTree(t, e, func() bool { return e.permsKnown })
+	pumpTree(t, e, func() bool { return nodeByKey(e, "r1") != nil })
+
+	e.insertChild("r1")
+	pumpTree(t, e, func() bool { return plug.count() >= 1 })
+	e.insertChild("r1")
+	pumpTree(t, e, func() bool { return plug.count() >= 2 })
+
+	calls := plug.recorded()
+	if len(calls) != 2 {
+		t.Fatalf("plugin calls = %d, want 2", len(calls))
+	}
+	for i, want := range []string{"New row", "New row 2"} {
+		if got := stringValue(calls[i].body["text"]); got != want {
+			t.Errorf("child %d title = %q, want %q", i+1, got, want)
+		}
+		if got := stringValue(calls[i].body["ticket_id"]); got != "r1" {
+			t.Errorf("child %d ticket_id = %q, want r1", i+1, got)
+		}
+	}
+}
+
+func TestRequirementEditFailuresAreShown(t *testing.T) {
+	rows := []map[string]any{
+		{"id": "r1", "title": "Saved title", "parentId": nil},
+		{"id": "r2", "title": "Delete me", "parentId": nil},
+	}
+	srv := startGQLServer(t, rows, nil)
+	plug := &recordingPlugin{err: errors.New("mci down")}
+	d := testDeps(srv.url, &fakeExec{read: true, write: true})
+	d.plugin = plug
+	e := buildBlock(t, reqHierBody, d)
+	pumpTree(t, e, func() bool { return e.permsKnown })
+	pumpTree(t, e, func() bool { return nodeByKey(e, "r1") != nil && nodeByKey(e, "r2") != nil })
+
+	var deleteErr string
+	e.tree.SubscribeDeleteError(func(msg string) { deleteErr = msg })
+	n2 := nodeByKey(e, "r2")
+	if n2 == nil {
+		t.Fatal("no r2 row to delete")
+	}
+	e.tree.Mutator.DeleteRow(n2)
+	pumpTree(t, e, func() bool { return deleteErr != "" })
+	if deleteErr != "mci down" {
+		t.Errorf("delete error = %q, want mci down", deleteErr)
+	}
+
+	readsBefore := srv.readCount()
+	n1 := nodeByKey(e, "r1")
+	if n1 == nil {
+		t.Fatal("no r1 row to rename")
+	}
+	e.tree.Mutator.UpdateCell(n1, 0, "Changed title")
+	pumpTree(t, e, func() bool {
+		if plug.count() < 2 || srv.readCount() <= readsBefore {
+			return false
+		}
+		n := nodeByKey(e, "r1")
+		return n != nil && stringValue(e.tree.CellRawValue(n, 0)) == "Saved title"
+	})
+	n := nodeByKey(e, "r1")
+	if n == nil {
+		t.Fatal("r1 vanished after failed rename")
+	}
+	if got := stringValue(e.tree.CellRawValue(n, 0)); got != "Saved title" {
+		t.Errorf("cell after failed rename = %q, want Saved title", got)
+	}
+}
+
+func TestOtherTableEditsGoToOmni(t *testing.T) {
+	rows := []map[string]any{{"id": "u1", "email": "a@example.com", "name": "Alice"}}
+	srv := startGQLServer(t, nil, rows)
+	plug := &recordingPlugin{}
+	d := testDeps(srv.url, &fakeExec{read: true, write: true})
+	d.plugin = plug
+	e := buildBlock(t, tableBody, d)
+	pumpTree(t, e, func() bool { return e.permsKnown })
+	pumpTree(t, e, func() bool { return nodeByKey(e, "u1") != nil })
+
+	done := make(chan bool, 1)
+	e.tree.Mutator.InsertRow([]string{"new@example.com", "New"}, func(ok bool) { done <- ok })
+	pumpTree(t, e, func() bool { return len(srv.mutationList()) >= 1 })
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("insert did not complete")
+	}
+
+	n1 := nodeByKey(e, "u1")
+	if n1 == nil {
+		t.Fatal("no u1 row to rename")
+	}
+	e.tree.Mutator.UpdateCell(n1, 1, "Alicia")
+	pumpTree(t, e, func() bool { return len(srv.mutationList()) >= 2 })
+
+	e.tree.Mutator.DeleteRow(n1)
+	pumpTree(t, e, func() bool { return len(srv.mutationList()) >= 3 })
+
+	qs := strings.Join(srv.mutationList(), "\n")
+	for _, want := range []string{"createUsers", "updateUsers", "deleteUsers"} {
+		if !strings.Contains(qs, want) {
+			t.Errorf("omni mutations missing %s: %s", want, qs)
+		}
+	}
+	if got := plug.count(); got != 0 {
+		t.Errorf("plugin calls = %d, want 0", got)
+	}
 }
