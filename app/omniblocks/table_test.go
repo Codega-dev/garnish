@@ -65,6 +65,8 @@ type recordHost struct{ bodies []string }
 
 func (h *recordHost) CommitBody(b string) { h.bodies = append(h.bodies, b) }
 
+func (h *recordHost) FollowLink(string) {}
+
 // gqlStub answers every POST with an empty GraphQL data payload so gqlsource
 // activation is harmless in tests.
 func gqlStub(t *testing.T) *httptest.Server {
