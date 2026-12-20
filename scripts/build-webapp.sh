@@ -27,11 +27,15 @@
 # guard conformance/browser_link_test.go).
 set -euo pipefail
 
-# Budget: the 2026-11-25 build was 79020293 bytes; budget = that + 5%,
+# Budget: the 2026-12-19 build was 88240284 bytes; budget = that + 5%,
 # rounded up to a whole MiB. Raise it only after finding what grew.
+# 2026-12-19 raise (from 83886080, the 2026-11-25 build of 79020293 + 5%):
+# glimmer's mermaid diagrams in the markdown editor (editors/embed_diagram.go
+# pulls in diagram, diagram/mermaid and diagram/view, 5.7 MB) and front matter
+# (go.yaml.in/yaml/v3); the owner chose to ship them in the browser build.
 # This is the ceiling for the raw wasm in bytes; the check exists so growth
 # is a decision someone makes.
-SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-83886080}"
+SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-93323264}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${1:-${REPO_ROOT}/web/dist}"
