@@ -68,7 +68,7 @@ func TestGowrite_AppShellAreas(t *testing.T) {
 }
 
 func TestGowrite_AppShellNav(t *testing.T) {
-	wantLines(t, emitShellDoc(t), "shell.Nav = inputs.ShellRail")
+	wantLines(t, emitShellDoc(t), "shell.SetNav(inputs.ShellRail)")
 }
 
 // The badge index counts pages, not the area children before them.
