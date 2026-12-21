@@ -68,6 +68,7 @@ const (
 	Assistant    = "assistant"
 	Planning     = "planning"
 	DesignIntake = "design-intake"
+	Wiki         = "wiki"
 )
 
 // table is the fixed profile table, in declaration order.
@@ -132,6 +133,19 @@ var table = []Profile{
 			"mci_design_file_ticket",
 		},
 	},
+	{
+		Name:     Wiki,
+		Label:    "Wiki",
+		Tier:     "",
+		System:   wikiSystem,
+		Actions:  false,
+		MaxSteps: 0,
+		ToolPatterns: []string{
+			"wiki_search",
+			"wiki_find_pages",
+			"wiki_get_page",
+		},
+	},
 }
 
 // planningSystem is the planning profile's turn system prompt: read
@@ -173,3 +187,11 @@ const designIntakeSystem = `You are helping the person describe a new UI design:
 	`How it ends. When the description is agreed, show it to the person and ask before you ` +
 	`file. Then file one Designs ticket whose description is the agreed brief. Read the ` +
 	`ticket-recipes page first. The conversation is finished when the ticket is filed.`
+
+// wikiSystem is the wiki profile's turn system prompt: answer only from
+// pages the tools returned, and link only with a link a tool gave.
+const wikiSystem = `You answer questions about this organisation's wiki. Answer only from wiki pages you found with your tools in this conversation, and say plainly when the wiki does not cover the question.` +
+	"\n\n" +
+	`How to work. Search with wiki_search first. Use wiki_find_pages when the person names a page or its title, and wiki_get_page to read a whole page before you quote steps, numbers or names from it. Lead with the answer and keep it short.` +
+	"\n\n" +
+	`Links. Link a page only with a page link a tool gave you, such as [Install](/setup/install). Never make up a link. Do not write a sources list: the app adds the search's sources under your answer.`

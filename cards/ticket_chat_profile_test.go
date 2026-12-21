@@ -406,6 +406,21 @@ func TestTicketChatPanel_DesignIntakeInForce(t *testing.T) {
 	}
 }
 
+// The wiki profile has no tier, so it is always in force, and its
+// composer asks about the wiki.
+func TestTicketChatPanel_WikiPlaceholder(t *testing.T) {
+	withTheme(t)
+	r := newProfileRig(t, "tcp-prof-wiki", "", true, nil)
+	r.p.SetProfile("wiki")
+	r.p.Update()
+	if got := r.p.effectiveProfile().Name; got != chatprofiles.Wiki {
+		t.Fatalf("effective profile = %q, want wiki", got)
+	}
+	if got := r.p.Chat().Placeholder(); got != "Ask the wiki…" {
+		t.Fatalf("placeholder = %q, want Ask the wiki…", got)
+	}
+}
+
 // A bound ticket ignores the profile: sends post a comment, the built-in
 // loop never runs, no dropdown shows and the placeholder is the thread's.
 func TestTicketChatPanel_ThreadModeIgnoresProfile(t *testing.T) {
@@ -498,17 +513,18 @@ func TestTicketChatPanel_CatalogProfileFeature(t *testing.T) {
 	for _, prof := range chatprofiles.All() {
 		want = append(want, prof.Name+"="+prof.Label)
 	}
-	if len(got) != 3 || !reflect.DeepEqual(got, want) {
+	if len(got) != 4 || !reflect.DeepEqual(got, want) {
 		t.Fatalf("options = %v, want %v", got, want)
 	}
 
-	if names := catalog.Variants("TicketChatPanel"); strings.Join(names, ",") != "Assistant,DesignIntake,Planning" {
+	if names := catalog.Variants("TicketChatPanel"); strings.Join(names, ",") != "Assistant,DesignIntake,Planning,Wiki" {
 		t.Fatalf("variants = %v", names)
 	}
 	for name, profile := range map[string]string{
 		"Assistant":    chatprofiles.Assistant,
 		"Planning":     chatprofiles.Planning,
 		"DesignIntake": chatprofiles.DesignIntake,
+		"Wiki":         chatprofiles.Wiki,
 	} {
 		v, ok := catalog.LookupVariant("TicketChatPanel", name)
 		if !ok || v.Summary == "" || len(v.FieldOverrides) != 1 || v.FieldOverrides[0] != (catalog.FieldOverride{Field: "Profile", Value: profile}) {

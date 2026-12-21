@@ -63,7 +63,7 @@ func TestAllInOrder(t *testing.T) {
 	for _, p := range All() {
 		got = append(got, p.Name+"="+p.Label+"/"+p.Tier)
 	}
-	want := "assistant=Assistant/,planning=Planning/strong,design-intake=Design intake/strong"
+	want := "assistant=Assistant/,planning=Planning/strong,design-intake=Design intake/strong,wiki=Wiki/"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("All = %v, want %s", got, want)
 	}
@@ -132,5 +132,21 @@ func TestAssistantTools(t *testing.T) {
 		if !got[n] {
 			t.Errorf("assistant dropped %s", n)
 		}
+	}
+}
+
+func TestWikiProfileTools(t *testing.T) {
+	wikiOmni := listSource{"wiki_search", "wiki_find_pages", "wiki_get_page", "search_find", "mutate", "query"}
+	p, ok := Get(Wiki)
+	if !ok {
+		t.Fatal("wiki profile missing")
+	}
+	got := names(p.Tools(wikiOmni, actionFixture))
+	want := map[string]bool{"wiki_search": true, "wiki_find_pages": true, "wiki_get_page": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("wiki tools = %v, want exactly %v", got, want)
+	}
+	if !strings.HasPrefix(p.System, "You answer questions about this organisation's wiki.") {
+		t.Fatalf("wiki system = %q", p.System)
 	}
 }

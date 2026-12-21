@@ -124,7 +124,7 @@ registered in glimmer's catalog from garnish
 `font_card_variants.go`) with one enum Feature, `Profile`, whose options
 are `chatprofiles.All()` (value the profile name, label the profile
 label, default `assistant`), and one variant per profile — `Assistant`,
-`Planning`, `DesignIntake` — each a single override of `Profile`. A page
+`Planning`, `DesignIntake`, `Wiki` — each a single override of `Profile`. A page
 applies one directly after constructing the panel, which is how the
 designer writes it back:
 
@@ -162,8 +162,8 @@ profile.Tools(omni, actions)`, where `actions` is the registry's action
 source, or nil without a registry. The assistant builds the loop the
 panel has always run: no tier, the model from the Model dropdown, the
 package prompt and step limit, omni's tools combined first-wins with the
-actions. `planning` offers the application's actions; `design-intake`
-offers none, even with a registry. The built-in service builds one loop
+actions. `planning` offers the application's actions; `design-intake` and
+`wiki` offer none, even with a registry. The built-in service builds one loop
 per endpoint, credential and profile in force; when the decision
 changes between two messages — the first reply listing the tier, or the
 tier disappearing — the next message gets a new loop that carries the
@@ -177,7 +177,8 @@ has no seats. If the decision moves the backend (the tier appearing
 while the harness was picked), the panel clears and starts a new
 session, as a switch from the dropdown does. The unbound placeholder
 says what the chat is for: "Describe an Epic…" for `planning`, "Describe
-a new design…" for `design-intake`, otherwise "Ask about the project…".
+a new design…" for `design-intake`, "Ask the wiki…" for `wiki`,
+otherwise "Ask about the project…".
 
 ## ChatTabsPanel: chat sessions as tabs
 
@@ -235,8 +236,8 @@ store.
 
 The panel is registered in glimmer's catalog from garnish
 (`cards/chat_tabs_panel_register.go`) exactly like `TicketChatPanel` —
-empty Category, the `Profile` feature, the `Assistant`, `Planning` and
-`DesignIntake` variants — and `app/projectwidgets.registerChatTabsPanel`
+empty Category, the `Profile` feature, the `Assistant`, `Planning`,
+`DesignIntake` and `Wiki` variants — and `app/projectwidgets.registerChatTabsPanel`
 checks it resolves to that cards entry, so the variant line survives a
 designer save.
 
@@ -373,7 +374,7 @@ declares the choices as a fixed table
 in Go — nothing loads a profile from a file, a setting or the server,
 and none can be registered at run time. `Get(name)` returns a copy of
 one profile (the empty name is `assistant`; an unknown name reports
-false) and `All()` returns copies of all three in declaration order.
+false) and `All()` returns copies of all four in declaration order.
 A `Profile` carries `Name` (the id written in glimmer files), `Label`
 (shown in the designer's inspector), `Tier`, `System` ("" is the
 loop's own prompt), `ToolPatterns` (patterns for `Only`; nil is every
@@ -411,6 +412,17 @@ tools are never narrowed — the patterns name omni tools only.
   readers, the ticket readers and Designs-ticket filing; no application
   actions. Twenty steps. It ends when one Designs ticket whose
   description is the agreed brief is filed.
+- **`wiki`** ("Wiki") — the wiki page's chat. A conversation on the
+  default seat (no tier, so it is always in force, and the Model and
+  Backend dropdowns stay as the assistant's) that answers questions
+  about the organisation's wiki. Its only tools are the three the wiki
+  plugin offers on omni's `/mcp`: `wiki_search`, `wiki_find_pages` and
+  `wiki_get_page`; no application actions are offered, even with a
+  registry. Twelve steps. Its prompt says to answer only from pages the
+  tools returned in this conversation, to say plainly when the wiki
+  does not cover the question, to link only with a page link a tool
+  gave, and to write no sources list — the app adds the search's
+  sources under the answer.
 
 ## Tickets the chat created
 
