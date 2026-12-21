@@ -8,101 +8,52 @@ pages inside one of six navigation shells. The page set is identical
 across shells — swapping the shell re-skins the app without touching
 page code.
 
-A shell is a **garnish construct**, not glimmer's. App shells must not
-leak into the framework (see `garnish/CLAUDE.md`, "no leaky abstractions
-in reverse"): glimmer owns `TabView` / `StackedWidget` / `Drawer` /
-`Button`; garnish owns what they mean as app navigation.
+The shell is glimmer's `AppShell`; garnish owns the project's page set
+and the migration of older projects onto it.
 
 <!-- Repo-side source for the server page garnish/pages/shell.md.
      Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
      "garnish/pages"); the server copy is replaced wholesale on upload. -->
 
-## The six variants are different widgets, not catalog variants
+## One widget, six variants: glimmer's AppShell
 
-`ShellKind` (`pages/shell.go`) enumerates the layouts; `MainWidgetVariants`
-(`pages/shell_variants.go`) lifts them into picker data (summary + tunable
-`Chrome` fields — the same role `InspectorFields` plays for glimmer
-catalog variants). The runtime behind each kind is a distinct `AppShell`
-implementation built by `NewAppShell`, in two families:
+The project root hosts glimmer's `inputs.AppShell` (`inputs.NewAppShell
+("main-shell")`), and the chrome is one of its registered **variants**
+(`catalog.Variants("AppShell")`: Rail, Top Tabs, Drawer, Sidebar, Search
+Header, Top Bar), applied with `catalog.ApplyVariant(shell, "AppShell",
+<name>)`. garnish keeps no copy of that list: the New Project wizard's
+layout radio, the inspector's layout combo (`models.MainWidgetLayouts`)
+and the scaffold all read it from glimmer, so a new chrome shape reaches
+them the moment glimmer ships it. Pages join with
+`shell.AddPage(title, icon, page)`; the brand, header and actions areas
+are the shell's own (`shell.Brand()` / `Header()` / `Actions()`).
 
-- **Tab-backed** (`rail`, `top-tabs`, and the tab strip inside
-  `search-header`): a glimmer `TabView` (rail vs top strip differ only in
-  constructor flags). Page titles/icons live on the rail
-  (`tabLabels` / `tabIcons`), as does each tab's **Badge count**
-  (`tabBadges`, rail-indexed; blank or 0 is no badge). The Tab header
-  inspector edits Label, Icon and Badge count for a tab entry — spacers
-  and actions have no badge row — and inside a record scope the Badge
-  count binds to an integer column or `ƒ` per rail slot.
-- **Stack-backed** (`drawer`, `sidebar`, `top-bar`): a `StackedWidget`
-  holding the pages plus nav `Button`s in an `inputs.ButtonGroup` that
-  paints the selected destination (drawer overlay / permanent sidebar /
-  title-bar row). Page titles/icons live on the nav buttons'
-  `text` / `IconName` props; navigation is `Clicked→Select(i)` wires.
+The AppShell is a `nav.PageHost` as is: it is addressed by **page index**,
+and the router drives it with no adapter. Match pages by type
+(`ShellPageIndex`, `ShellSelectWhere`), not position, so a reorder stays
+correct. A page's badge count is `PageBadgeCount` on the shell (the
+per-page `pageBadges` prop on the node), bindable inside a record scope.
 
-`AppShell` addresses pages by **page index, never rail index**: TabView
-rails can carry trailing spacer/action entries, and the drawer has no
-rail at all. `MainPage`'s rail carries none — its chrome lives on the
-top bar above it, and its rail ends with its last page tab. Match pages
-by type (`ShellPageIndex`), not position, so a reorder stays correct.
-
-## Designer: a shell behaves like the widget its variant instantiates
+## Designer: re-skinning is a variant change
 
 Pages are what the user owns; chrome is what the variant owns.
 
-- The MainWidget root (and a stack host inside one) edits its page list
-  through the header-gear popover driven by the host's own adapter:
-  tab shells reuse the tab collection (add / rename / reorder / remove
-  with rail arrays in lockstep); stack shells keep host children, nav
-  buttons, and `Select` wires in lockstep and reindex every nav wire by
-  nav order. A stack shell whose chrome was deleted degrades to
-  index-named rows instead of going gearless.
-- The inspector's layout picker re-skins the root chrome
-  (`ReskinRootShell`): pages transplant with IDs preserved (so page wires
-  and bindings survive), nav entries are re-titled *and re-iconed* from
-  the old ones, stack nav buttons are resized with canonical `Select`
-  wires synthesized, and wires touching the old chrome are dropped with
-  it. Re-skinning resets chrome customizations by design.
-- The canvas switches pages the way the live widget does (header click,
-  nav-button `Select`); a closed temporary drawer force-reveals its live
-  instance so nav buttons keep a selectable slot, while the doc prop
-  stays closed so save/codegen keep the user's choice.
-
-## The layout choice is a dropdown field, not a catalog variant
-
-The inspector's layout picker is the dropdown: six options, the pick
-recorded as `Props["Shell"]`, pre-selected from the record else detected
-from the chrome. It drives a factory (`NewAppShell` + page transplant),
-never a catalog `Variant` — variants configure an instance that already
-exists (`FieldOverrides` through `Set`) and cannot construct chrome, so
-registering six "variants" that build shells would misuse the mechanism.
-If per-layout chrome tuning is ever wanted, that is what garnish-level
-variants are for: pinning chrome fields (`RailWidth`, `Title`, …) on top
-of the picked layout, not selecting the layout itself.
-
-The picker lights up for any root that hosts pages (`MainWidget` and
-garnish's own `MainPage`), not by type name alone. `MainPage` converges
-onto the same `AppShell` interface its picker drives: all routing is by
-page index with page-type matching, a Build that drops the rail degrades
-gracefully instead of panicking, and `Build()` stays the canvas source
-of truth (the main rail has no Assistant tab; the chat is the designer's
-side-panel Chat tab).
-
-## Wire and search shapes that have bitten before
-
-- The canonical nav wire is single-statement —
-  `btn.SubscribeClicked(func() { stack.Select(i) })` — for emit and
-  synthesis. A drawer closure may trail a chrome dismiss
-  (`drawer.Open = false`); the reader drops it and decodes the `Select`,
-  anything else stays undecodable (no wire, no error). Before the
-  dismiss peel, drawer nav wires never decoded — opening and saving the
-  drawer template silently deleted its navigation.
-- Stack title recovery trusts `Select` wire args first (survives renamed
-  buttons) and falls back to nav-container order. The nav search skips
-  the page-host subtree: a page-internal button row must never hijack
-  the shell nav.
-- `Props["Shell"]` records the picked layout for picker pre-selection;
-  the chrome itself is the source of truth on reopen (detected through
-  the shared layout table, so detection agrees with the picker).
+- On the AppShell node the variant is `Props["VariantName"]`; sourcetrip
+  emits it as the `catalog.ApplyVariant` line and reads it back. A node
+  carrying a variant takes its chrome from that line alone (no `Nav`
+  assignment follows it).
+- Re-skinning (`ReskinRootShell`) sets `VariantName` on the root
+  AppShell: page nodes, ids, titles, icons and wires are untouched.
+- A project whose root is a legacy chrome (a `TabView` rail or top tabs, a
+  `Drawer`, or the old stack-and-buttons shells) is converted to an
+  AppShell root **once**, on its first re-skin (`MigrateRootShell`, the
+  only thing `pages/shell_reskin.go` keeps): page nodes keep their ids;
+  titles and icons move to the page nodes (`pageTitle` / `pageIcon`);
+  `TabBadgeCount` bindings re-point to `PageBadgeCount`; the root alert
+  strip stays; wires touching the old chrome are dropped with it.
+- The canvas, inspector, widgetschema and sourcetrip read and write
+  `AddPage` and the three areas, and a scaffolded `main_widget.glimmer.go`
+  round-trips byte-identically.
 
 ## Standard chrome: what every main page provides
 

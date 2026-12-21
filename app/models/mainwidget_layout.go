@@ -9,7 +9,7 @@ import (
 
 // MainWidget layout variants: the six app-level shells a garnish project's
 // MainWidget root can wear. Every one of them is a glimmer AppShell chrome —
-// the root is inputs.NewAppShell("main-shell") with the picked variant applied
+// the root is a glimmer AppShell with the picked variant applied
 // (catalog.ApplyVariant(shell, "AppShell", <name>)) — and the page set is
 // identical across variants, so switching one re-skins the app without
 // touching page code.

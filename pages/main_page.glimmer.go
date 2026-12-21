@@ -28,7 +28,7 @@ func (mainPage *MainPage) Build() {
 	auth_gate.AddChild(auth)
 	mainPage.AddChild(auth_gate)
 	main_shell := inputs.NewAppShell("main-shell")
-	main_shell.Nav = inputs.ShellRail
+	main_shell.SetNav(inputs.ShellRail)
 	main_shell.SetVisible(false)
 	topbar_project := inputs.NewButton("topbar-project", "")
 	catalog.ApplyVariant(topbar_project, "Button", "Text")
