@@ -28,7 +28,7 @@ import (
 // model seat, the system prompt, the tools) and is never bound to data.
 // Its options are chatprofiles.All(), the fixed profile table.
 //
-// Ships variants: Assistant, Planning, DesignIntake.
+// Ships variants: Assistant, Planning, DesignIntake, Wiki.
 func init() {
 	profiles := chatprofiles.All()
 	options := make([]catalog.FieldOption, 0, len(profiles))
@@ -60,6 +60,7 @@ func init() {
 		{"Assistant", chatprofiles.Assistant, "Ordinary chat on the default model, with the Model and Backend dropdowns."},
 		{"Planning", chatprofiles.Planning, "Planning chat on the strong tier: discusses a change and files a program of plans."},
 		{"DesignIntake", chatprofiles.DesignIntake, "Design-intake chat on the strong tier: describes a new design and files a Designs ticket."},
+		{"Wiki", chatprofiles.Wiki, "Wiki chat on the default model: answers from the wiki's pages with sources."},
 	} {
 		catalog.RegisterVariant(catalog.Variant{
 			Base:           "TicketChatPanel",

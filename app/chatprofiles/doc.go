@@ -5,11 +5,14 @@
 // table in Go — that the chat panel turns into a chatloop.Loop; nothing
 // here has user-interface code in it.
 //
-// Three profiles exist, in this order: "assistant" (today's ordinary
+// Four profiles exist, in this order: "assistant" (today's ordinary
 // chat, the default), "planning" (the designer's Chat tab: a strong
-// model discusses a change and files a program of plans) and
+// model discusses a change and files a program of plans),
 // "design-intake" (the Designs page's new-design chat: a strong model
-// helps describe a UI design and files a Designs ticket).
+// helps describe a UI design and files a Designs ticket) and "wiki"
+// (the wiki page's chat: the default seat, no application actions, and
+// only the wiki tools, so it answers questions about the wiki from the
+// pages it found and nothing else).
 //
 // **invariant:** the table is fixed at compile time — profiles are not
 // loaded from a file, a setting or the server, and none can be

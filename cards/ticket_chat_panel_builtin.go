@@ -61,6 +61,8 @@ func (p *TicketChatPanel) sessionPlaceholder() string {
 		return "Describe an Epic…"
 	case chatprofiles.DesignIntake:
 		return "Describe a new design…"
+	case chatprofiles.Wiki:
+		return "Ask the wiki…"
 	}
 	return "Ask about the project…"
 }
