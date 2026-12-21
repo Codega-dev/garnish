@@ -2081,6 +2081,10 @@ func emitSpecialProps(typeName, varName string, props map[string]interface{}) (l
 		if a := intProp(props, "active", 0); a != 0 {
 			lines = append(lines, fmt.Sprintf("%s.Active = %d", varName, a))
 		}
+	case "*inputs.AppShell":
+		if v := stringProp(props, "Nav", ""); v != "" {
+			lines = append(lines, fmt.Sprintf("%s.Nav = inputs.%s", varName, v))
+		}
 	case "*inputs.Button":
 		for _, name := range clickFuncNames(props) {
 			lines = append(lines, fmt.Sprintf("%s.SubscribeClicked(%s)", varName, name))
@@ -3052,6 +3056,28 @@ func legacySnackbarAnchorConst(name string) (inputs.NoticeAnchor, bool) {
 // (StackedWidget.Active → "active", Label.IconTint is ignored, etc.).
 // Returns true if it consumed the assignment.
 func parseSpecialAssign(typeName string, s SetterCall, props map[string]interface{}) bool {
+	// shellArea is a synthetic assign goread injects on a child of an
+	// AppShell's Brand/Header/Actions area, naming which area it lives in.
+	if s.Name == "shellArea" && len(s.Args) == 1 {
+		if v, e := stringLit(s.Args[0]); e == nil {
+			props["shellArea"] = v
+		}
+		return true
+	}
+	// pageTitle / pageIcon are synthetic assigns goread injects on a child
+	// of an AppShell added via AddPage.
+	if s.Name == "pageTitle" && len(s.Args) == 1 {
+		if v, e := stringLit(s.Args[0]); e == nil {
+			props["pageTitle"] = v
+		}
+		return true
+	}
+	if s.Name == "pageIcon" && len(s.Args) == 1 {
+		if v, e := stringLit(s.Args[0]); e == nil {
+			props["pageIcon"] = v
+		}
+		return true
+	}
 	// menuBarTitle is a synthetic assign goread injects on a MenuBar child
 	// for `mb.Add("File", child)`; it applies regardless of the child type.
 	if s.Name == "menuBarTitle" && len(s.Args) == 1 {
@@ -3165,6 +3191,13 @@ func parseSpecialAssign(typeName string, s SetterCall, props map[string]interfac
 		if s.Name == "TextAttr" && len(s.Args) == 1 {
 			if ta, ok := decodeTextAttrLit(s.Args[0]); ok {
 				props["textAttr"] = ta
+			}
+			return true
+		}
+	case "*inputs.AppShell":
+		if (s.Name == "Nav" || s.Name == "SetNav") && len(s.Args) == 1 {
+			if v := selName(s.Args[0]); v != "" {
+				props["Nav"] = v
 			}
 			return true
 		}

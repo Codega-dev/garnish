@@ -200,8 +200,9 @@ func TestTopBarSearchReopensAfterDismiss(t *testing.T) {
 // steps aside so the menu is never duplicated.
 func TestTopBarWithTopBarShell(t *testing.T) {
 	s := newTestShell(t)
-	tb := NewAppShell(ShellTopBar, "tb-test-shell")
-	unmountAtEnd(t, tb.Widget())
+	tb := inputs.NewAppShell("tb-test-shell")
+	tb.Nav = inputs.ShellRail
+	unmountAtEnd(t, tb)
 	s.shell = tb
 	s.wireProjectMenu()
 
@@ -209,26 +210,12 @@ func TestTopBarWithTopBarShell(t *testing.T) {
 	if !ok || btn == nil {
 		t.Fatal("top-bar project button not found")
 	}
-	if btn.IsVisible() {
-		t.Fatal("bar project button stayed visible beside the shell's own project button")
+	// The Brand button always owns the project menu.
+	if !btn.IsVisible() {
+		t.Fatal("bar project button stood down unexpectedly")
 	}
-	if len(btn.Menu) != 0 {
-		t.Fatalf("bar project button kept %d menu rows after standing down", len(btn.Menu))
-	}
-	// The shell's project button received the items.
-	rows := 0
-	var walk func(w core.Widget)
-	walk = func(w core.Widget) {
-		if b, ok := w.(*inputs.Button); ok && len(b.Menu) > 0 {
-			rows = len(b.Menu)
-		}
-		for _, ch := range w.Children() {
-			walk(ch)
-		}
-	}
-	walk(tb.Widget())
-	if rows != 3 {
-		t.Fatalf("shell project button received %d menu rows, want 3", rows)
+	if len(btn.Menu) != 3 {
+		t.Fatalf("bar project button has %d menu rows, want 3", len(btn.Menu))
 	}
 }
 
@@ -245,11 +232,11 @@ func avatarButtonOf(t *testing.T, s *MainPage) *inputs.Button {
 // barOf finds the bar's container.
 func barOf(t *testing.T, s *MainPage) *inputs.Container {
 	t.Helper()
-	bar, ok := core.FindByID(s, topBarID).(*inputs.Container)
-	if !ok || bar == nil {
-		t.Fatal("top bar not found")
+	if s.shell != nil && s.shell.Header() != nil {
+		return s.shell.Header()
 	}
-	return bar
+	t.Fatal("top bar not found")
+	return nil
 }
 
 // TestTopBarOrder pins the bar's place and its declared order: the bar

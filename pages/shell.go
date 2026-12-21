@@ -116,8 +116,11 @@ func newShellProjectButton(id, icon, tooltip string) *inputs.Button {
 
 // ShellPageIndex returns the first page index whose content satisfies pred,
 // or -1. Match by type, not position, so a shell reorder stays correct.
-func ShellPageIndex(s AppShell, pred func(core.Widget) bool) int {
+func ShellPageIndex(s nav.PageHost, pred func(core.Widget) bool) int {
 	if s == nil {
+		return -1
+	}
+	if sh, ok := s.(*inputs.AppShell); ok && sh == nil {
 		return -1
 	}
 	for i := 0; i < s.PageCount(); i++ {
@@ -130,9 +133,12 @@ func ShellPageIndex(s AppShell, pred func(core.Widget) bool) int {
 
 // shellPageOf returns the shell's first page of type T, the zero T when the
 // shell is nil or holds none.
-func shellPageOf[T core.Widget](s AppShell) T {
+func shellPageOf[T core.Widget](s nav.PageHost) T {
 	var zero T
 	if s == nil {
+		return zero
+	}
+	if sh, ok := s.(*inputs.AppShell); ok && sh == nil {
 		return zero
 	}
 	for i := 0; i < s.PageCount(); i++ {
@@ -145,7 +151,13 @@ func shellPageOf[T core.Widget](s AppShell) T {
 
 // ShellSelectWhere selects the first page satisfying pred. Reports whether
 // one was found.
-func ShellSelectWhere(s AppShell, pred func(core.Widget) bool) bool {
+func ShellSelectWhere(s nav.PageHost, pred func(core.Widget) bool) bool {
+	if s == nil {
+		return false
+	}
+	if sh, ok := s.(*inputs.AppShell); ok && sh == nil {
+		return false
+	}
 	if i := ShellPageIndex(s, pred); i >= 0 {
 		s.Select(i)
 		return true

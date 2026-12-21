@@ -233,31 +233,31 @@ func itemWireEmitter(doc *models.Document, reg *catalog.Registry, recvVar string
 		vn := models.NewVarNamer(doc, recvVar)
 		var b strings.Builder
 		for _, w := range ds.ItemWires {
-		params := itemSignalParams(reg, nodeType(w.Sender), w.Signal)
-		closure := "func()"
-		if len(params) > 0 {
-			names := make([]string, len(params))
-			for i, pt := range params {
-				if w.PassPayload {
-					names[i] = fmt.Sprintf("v%d %s", i, pt)
-				} else {
-					names[i] = "_ " + pt
+			params := itemSignalParams(reg, nodeType(w.Sender), w.Signal)
+			closure := "func()"
+			if len(params) > 0 {
+				names := make([]string, len(params))
+				for i, pt := range params {
+					if w.PassPayload {
+						names[i] = fmt.Sprintf("v%d %s", i, pt)
+					} else {
+						names[i] = "_ " + pt
+					}
+				}
+				closure = "func(" + strings.Join(names, ", ") + ")"
+			}
+			var args []string
+			if w.PassKey {
+				args = append(args, "string(rowData.Key)")
+			}
+			for _, col := range w.Args {
+				args = append(args, fmt.Sprintf("gqlsource.RecordValue(rowData.Record, %s)", strconv.Quote(col)))
+			}
+			if w.PassPayload {
+				for i := range params {
+					args = append(args, fmt.Sprintf("v%d", i))
 				}
 			}
-			closure = "func(" + strings.Join(names, ", ") + ")"
-		}
-		var args []string
-		if w.PassKey {
-			args = append(args, "string(rowData.Key)")
-		}
-		for _, col := range w.Args {
-			args = append(args, fmt.Sprintf("gqlsource.RecordValue(rowData.Record, %s)", strconv.Quote(col)))
-		}
-		if w.PassPayload {
-			for i := range params {
-				args = append(args, fmt.Sprintf("v%d", i))
-			}
-		}
 			fmt.Fprintf(&b, "\t\t%s.Subscribe%s(%s { %s.%s(%s) })\n",
 				vn.Name(w.Sender), w.Signal, closure, recvVar, w.Method, strings.Join(args, ", "))
 		}
@@ -2325,6 +2325,15 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 			// AddNotice owns membership (the Concat source list), not the
 			// plain BaseWidget child list AddChild appends to.
 			fmt.Fprintf(body, "\t%s.AddNotice(%s)\n", thisVar, childVar)
+			continue
+		case nodeType == "AppShell":
+			if area, ok := child.Props["shellArea"].(string); ok && area != "" {
+				fmt.Fprintf(body, "\t%s.%s().AddChild(%s)\n", thisVar, strings.Title(area), childVar)
+				continue
+			}
+			title, _ := child.Props["pageTitle"].(string)
+			icon, _ := child.Props["pageIcon"].(string)
+			fmt.Fprintf(body, "\t%s.AddPage(%s, %s, %s)\n", thisVar, strconv.Quote(title), strconv.Quote(icon), childVar)
 			continue
 		}
 		fmt.Fprintf(body, "\t%s.AddChild(%s)\n", thisVar, childVar)

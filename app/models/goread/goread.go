@@ -1938,6 +1938,54 @@ func handleCallStmt(fset *token.FileSet, call *ast.CallExpr, builders map[string
 		})
 		return nil
 	}
+	// Area-fill edges on an AppShell: `shell.Brand().AddChild(x)` (and
+	// Header/Actions) attach x to that chrome area. Recorded as a
+	// parent-child edge on the shell, with a synthetic "shellArea" setter on
+	// the child naming the area so the writer re-emits the same call.
+	if bc, isCall := sel.X.(*ast.CallExpr); isCall && len(bc.Args) == 0 {
+		if bs, isSel := bc.Fun.(*ast.SelectorExpr); isSel && bs.Sel != nil && bs.X != nil {
+			area := ""
+			switch bs.Sel.Name {
+			case "Brand":
+				area = "brand"
+			case "Header":
+				area = "header"
+			case "Actions":
+				area = "actions"
+			}
+			if area != "" && (sel.Sel.Name == "AddChild" || sel.Sel.Name == "Add") {
+				id, ok := bs.X.(*ast.Ident)
+				if !ok {
+					return fmt.Errorf("expected v.Brand()/Header()/Actions().AddChild(...), got chained receiver")
+				}
+				if _, ok := builders[id.Name]; !ok {
+					return fmt.Errorf("call on unknown widget %q", id.Name)
+				}
+				if len(call.Args) != 1 {
+					return fmt.Errorf("%s: want 1 arg (widget), got %d", sel.Sel.Name, len(call.Args))
+				}
+				childIdent, ok := call.Args[0].(*ast.Ident)
+				if !ok {
+					return fmt.Errorf("%s: argument must be a bare identifier", sel.Sel.Name)
+				}
+				if _, ok := builders[childIdent.Name]; !ok {
+					return fmt.Errorf("%s(%s): widget %s not yet declared", sel.Sel.Name, area, childIdent.Name)
+				}
+				edges[id.Name] = append(edges[id.Name], childIdent.Name)
+				childBuilder, ok := builders[childIdent.Name]
+				if !ok {
+					return fmt.Errorf("widget %s not yet declared", childIdent.Name)
+				}
+				childBuilder.setters = append(childBuilder.setters, sourcetrip.SetterCall{
+					Name:     "shellArea",
+					Args:     []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(area)}},
+					IsAssign: true,
+					Pos:      fset.Position(call.Pos()),
+				})
+				return nil
+			}
+		}
+	}
 	recvExpr := sel.X
 	// `v.Base().SetVisible(false)`: Base() returns the widget's own base,
 	// so the call reads as `v.SetVisible(false)`.
@@ -2101,6 +2149,48 @@ func handleCallStmt(fset *token.FileSet, call *ast.CallExpr, builders map[string
 			Name:     "addTabLabel",
 			Args:     []ast.Expr{call.Args[0]},
 			IsAssign: false,
+			Pos:      fset.Position(call.Pos()),
+		})
+		return nil
+	case "AddPage":
+		// Title- and icon-bearing parent-child edge on an AppShell:
+		// shell.AddPage("Title", "icon", child). Like AddStep, the title and
+		// icon travel WITH the child node (Props["pageTitle"] /
+		// Props["pageIcon"]) so add / delete / reorder need no parallel
+		// arrays on the parent.
+		if len(call.Args) != 3 {
+			return fmt.Errorf("AddPage: want 3 args (title, icon, widget), got %d", len(call.Args))
+		}
+		titleLit, ok := call.Args[0].(*ast.BasicLit)
+		if !ok || titleLit.Kind != token.STRING {
+			return fmt.Errorf("AddPage: first arg must be a string literal")
+		}
+		iconLit, ok := call.Args[1].(*ast.BasicLit)
+		if !ok || iconLit.Kind != token.STRING {
+			return fmt.Errorf("AddPage: second arg must be a string literal")
+		}
+		childIdent, ok := call.Args[2].(*ast.Ident)
+		if !ok {
+			return fmt.Errorf("AddPage: third arg must be a bare identifier")
+		}
+		if _, ok := builders[childIdent.Name]; !ok {
+			return fmt.Errorf("AddPage(%s): widget %s not yet declared", titleLit.Value, childIdent.Name)
+		}
+		edges[id.Name] = append(edges[id.Name], childIdent.Name)
+		childBuilder, ok := builders[childIdent.Name]
+		if !ok {
+			return fmt.Errorf("widget %s not yet declared", childIdent.Name)
+		}
+		childBuilder.setters = append(childBuilder.setters, sourcetrip.SetterCall{
+			Name:     "pageTitle",
+			Args:     []ast.Expr{call.Args[0]},
+			IsAssign: true,
+			Pos:      fset.Position(call.Pos()),
+		})
+		childBuilder.setters = append(childBuilder.setters, sourcetrip.SetterCall{
+			Name:     "pageIcon",
+			Args:     []ast.Expr{call.Args[1]},
+			IsAssign: true,
 			Pos:      fset.Position(call.Pos()),
 		})
 		return nil

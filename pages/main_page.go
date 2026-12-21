@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,7 +65,7 @@ type MainPage struct {
 	// stack). All routing goes through the AppShell interface — page
 	// indices, never rail indices — so the chrome can be swapped
 	// (rail / top-tabs / drawer) without touching the pages.
-	shell AppShell
+	shell *inputs.AppShell
 	// hotkey is the global voice hotkey, held while mci is present so its
 	// message-loop goroutine stays registered. Nil while mci is absent —
 	// the hotkey drives the voice-command controller, whose answers only
@@ -257,16 +258,14 @@ func newMainPage(startupProject string) *MainPage {
 	designer := core.FindByID(s, "designer").(*Designer)
 	uml := core.FindByID(s, "uml").(*Uml)
 	filesPage := core.FindByID(s, "files").(*Files)
-	// The shell is whatever Build() installed as "main-rail" — today a
-	// vertical TabView nav rail. Wrap it so every use below goes through
-	// page indices; swapping the chrome later changes Build(), not this.
-	// A layout edit that drops the rail degrades gracefully (nil shell:
-	// routing no-ops, the menu and session hooks skip) instead of
-	// panicking, so a re-skinned Build boots.
-	if railView, ok := core.FindByID(s, "main-rail").(*inputs.TabView); ok && railView != nil {
-		s.shell = WrapTabViewShell(railView, ShellRail)
+	// The shell is whatever Build() installed as "main-shell" — an
+	// inputs.AppShell. A layout edit that drops it degrades gracefully
+	// (nil shell: routing no-ops, the menu and session hooks skip) instead
+	// of panicking, so a re-skinned Build boots.
+	if sh, ok := core.FindByID(s, "main-shell").(*inputs.AppShell); ok && sh != nil {
+		s.shell = sh
 	} else {
-		log.Printf("main-page: no main-rail TabView in Build; shell routing disabled")
+		log.Printf("main-page: no main-shell AppShell in Build; shell routing disabled")
 	}
 
 	// The presence watcher exists before any page can load, so the guarded
@@ -600,7 +599,7 @@ func (s *MainPage) saveSession() {
 	}
 }
 
-func (s *MainPage) wireSessionRestore(shell AppShell, designer *Designer, notifyFn notify.Func) {
+func (s *MainPage) wireSessionRestore(shell *inputs.AppShell, designer *Designer, notifyFn notify.Func) {
 	if shell == nil || designer == nil {
 		return
 	}
@@ -673,11 +672,8 @@ func (s *MainPage) refreshAuthGate() {
 	if host, ok := core.FindByID(s, "auth-gate").(*inputs.Container); ok && host != nil {
 		host.SetVisible(!has)
 	}
-	if bar, ok := core.FindByID(s, topBarID).(*inputs.Container); ok && bar != nil {
-		bar.SetVisible(has)
-	}
-	if rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView); ok && rail != nil {
-		rail.SetVisible(has)
+	if s.shell != nil {
+		s.shell.SetVisible(has)
 	}
 	if has && flipped {
 		// Signed in just now: resolve the avatar's identity — the name the
@@ -1079,42 +1075,31 @@ func (s *MainPage) devTabIndices() []int {
 	return out
 }
 
-// railTabView returns the underlying TabView when the shell is rail-backed
-// (the MainPage chrome), or nil after a re-skin to another chrome.
-func (s *MainPage) railTabView() *inputs.TabView {
-	tw, ok := s.shell.(interface{ TabView() *inputs.TabView })
-	if !ok {
-		return nil
-	}
-	return tw.TabView()
-}
-
 // updateDevTabs hides the four dev tabs while mci is absent and shows them
 // when it attaches. Build() keeps declaring all four (the glimmer rule:
 // what is conditional is hidden, never left out of Build()): hiding is the
-// rail header button's own visibility, which the ButtonGroup layout and
+// destination button's own visibility, which the ButtonGroup layout and
 // paint already skip. If the selected tab becomes hidden, the selection
 // moves to the first visible tab.
 func (s *MainPage) updateDevTabs(present bool) {
-	tv := s.railTabView()
-	if tv == nil {
+	if s.shell == nil {
 		return
 	}
 	hidden := map[int]bool{}
 	for _, i := range s.devTabIndices() {
-		if btn := tv.HeaderButton(i); btn != nil {
+		if btn, _ := core.FindByID(s.shell, s.shell.ID()+"-dest-"+strconv.Itoa(i)).(*inputs.Button); btn != nil {
 			btn.SetVisible(present)
 		}
 		if !present {
 			hidden[i] = true
 		}
 	}
-	if !present && s.shell != nil && hidden[s.shell.Active()] {
+	if !present && hidden[s.shell.Active()] {
 		for i := 0; i < s.shell.PageCount(); i++ {
 			if hidden[i] {
 				continue
 			}
-			if btn := tv.HeaderButton(i); btn != nil && !btn.IsVisible() {
+			if btn, _ := core.FindByID(s.shell, s.shell.ID()+"-dest-"+strconv.Itoa(i)).(*inputs.Button); btn != nil && !btn.IsVisible() {
 				continue
 			}
 			s.shell.Select(i)
@@ -1251,25 +1236,10 @@ func (s *MainPage) wireProjectMenu() {
 		{ActionID: "project.open"},
 		{ActionID: "project.new"},
 	}
-	standDown := false
-	if s.shell != nil {
-		switch s.shell.Kind() {
-		case ShellRail, ShellTopTabs:
-			// No project chrome of its own — the bar owns the menu.
-		default:
-			s.shell.AttachProjectMenu(items)
-			standDown = true
-		}
-	}
 	if btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button); ok && btn != nil {
-		if standDown {
-			btn.Menu = nil
-			btn.SetVisible(false)
-		} else {
-			btn.Menu = items
-			btn.SetTooltip("Project menu")
-			btn.SetVisible(true)
-		}
+		btn.Menu = items
+		btn.SetTooltip("Project menu")
+		btn.SetVisible(true)
 	}
 	s.giveProjectMenuActions()
 	dir := ""

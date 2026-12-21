@@ -26,7 +26,6 @@ import (
 //
 // The IDs live here so the wiring and the tests never drift from Build.
 const (
-	topBarID        = "top-bar"
 	topBarProjectID = "topbar-project"
 	topBarInputID   = "topbar-search-input"
 	topBarIconID    = "topbar-search-icon"
@@ -50,8 +49,18 @@ func topBarHeight() int { return theme.Active().Tokens.Space(14) }
 // designer round-trip cannot drop it. The bar is declared hidden in Build;
 // refreshAuthGate raises it with the rail on sign-in.
 func (s *MainPage) wireTopBar() {
-	bar, ok := core.FindByID(s, topBarID).(*inputs.Container)
-	if !ok || bar == nil {
+	bar := (*inputs.Container)(nil)
+	if s.shell != nil {
+		bar = s.shell.Header()
+	}
+	if bar == nil {
+		// Fall back to a direct lookup for layouts that still carry a
+		// top-bar container.
+		if b, ok := core.FindByID(s, "top-bar").(*inputs.Container); ok && b != nil {
+			bar = b
+		}
+	}
+	if bar == nil {
 		return
 	}
 	s.topBar = bar
