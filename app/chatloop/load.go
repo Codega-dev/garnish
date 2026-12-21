@@ -32,6 +32,7 @@ func (l *Loop) Load(ctx context.Context) ([]inputs.ChatMessage, error) {
 		}
 	}
 	out := make([]inputs.ChatMessage, 0, len(rows))
+	var results []string
 	for _, r := range rows {
 		if r.Role == "assistant" && r.Thinking != "" {
 			out = append(out, inputs.ChatMessage{
@@ -42,6 +43,7 @@ func (l *Loop) Load(ctx context.Context) ([]inputs.ChatMessage, error) {
 		}
 		switch r.Role {
 		case "user":
+			results = nil
 			text := r.Content
 			if len(r.Attachments) > 0 {
 				names := make([]string, 0, len(r.Attachments))
@@ -52,8 +54,13 @@ func (l *Loop) Load(ctx context.Context) ([]inputs.ChatMessage, error) {
 			}
 			out = append(out, inputs.ChatMessage{ID: r.ID, Role: inputs.ChatRoleUser, Text: text})
 		case "assistant":
-			out = append(out, inputs.ChatMessage{ID: r.ID, Role: inputs.ChatRoleAssistant, Text: r.Content})
+			text := r.Content
+			if len(r.ToolCalls) == 0 {
+				text = withSources(text, results)
+			}
+			out = append(out, inputs.ChatMessage{ID: r.ID, Role: inputs.ChatRoleAssistant, Text: text})
 		case "tool":
+			results = append(results, r.Content)
 			meta := map[string]string{"status": "done", "tool_call_id": r.ToolCallID}
 			if ids := filedIDs(callNames[r.ToolCallID], r.Content); len(ids) > 0 {
 				meta[ticketchat.MetaFiled] = strings.Join(ids, ",")
