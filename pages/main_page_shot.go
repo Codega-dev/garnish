@@ -3,8 +3,6 @@
 package pages
 
 import (
-	"os"
-
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -15,28 +13,9 @@ import (
 // bar's end, and no second bar above.
 //
 // The shot never touches the developer's real settings. The signed-in state
-// is set directly on the tree — the auth gate hidden, the shell shown — so
-// nothing calls appsettings.Save; and while the pages build, the config
-// directory is pointed at a scratch one, so their construction-time reads see
-// an empty configuration, not the developer's server and keys.
+// is set directly on the tree — the auth gate hidden, the shell shown — and
+// only Build runs, not newMainPage, so nothing calls appsettings.Load or Save.
 func MainPageShot() core.Widget {
-	scratch, err := os.MkdirTemp("", "garnish-main-shot-")
-	if err != nil {
-		panic(err)
-	}
-	defer os.RemoveAll(scratch)
-	for _, name := range []string{"XDG_CONFIG_HOME", "HOME", "APPDATA"} {
-		prev, had := os.LookupEnv(name)
-		os.Setenv(name, scratch)
-		defer func() {
-			if had {
-				os.Setenv(name, prev)
-			} else {
-				os.Unsetenv(name)
-			}
-		}()
-	}
-
 	mp := &MainPage{BaseWidget: core.NewBaseWidget("mainPage")}
 	mp.Build()
 	mp.SetStretch(1, 1) // the window fills the canvas
