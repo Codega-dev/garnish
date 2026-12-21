@@ -301,35 +301,33 @@ func boardSchemaTypes() string {
 		col("updatedAt", "TimestamptzFilter", timeOps))
 }
 
-// transitions serves the human edges out of the requested state: the
-// needs_person card may Resume to working or Finish to done.
+// transitions serves the human edges out of each requested state: the
+// needs_person card may Resume to working or Finish to done. One request
+// may ask for several states; each row names the state it leaves.
 func (f *boardFake) transitions(req boardRequest) any {
-	var from string
-	if s, _ := req.Variables["s"].(string); s != "" {
-		from = s
-	}
-	edge := func(toID, verb, toName, toDesc string, human bool) map[string]any {
-		roles := []any{"kind:human"}
-		if !human {
-			roles = []any{"kind:plugin"}
+	out := []any{}
+	asked, _ := req.Variables["s"].([]any)
+	for _, a := range asked {
+		from, _ := a.(string)
+		edge := func(toID, verb, toName, toDesc string, human bool) map[string]any {
+			roles := []any{"kind:human"}
+			if !human {
+				roles = []any{"kind:plugin"}
+			}
+			return map[string]any{
+				"fromStateId": from, "toStateId": toID, "name": verb, "roles": roles, "guard": "",
+				"toState":   map[string]any{"name": toName, "description": toDesc},
+				"fromState": map[string]any{"name": "needs_person", "description": ""},
+			}
 		}
-		return map[string]any{
-			"toStateId": toID, "name": verb, "roles": roles, "guard": "",
-			"toState":   map[string]any{"name": toName, "description": toDesc},
-			"fromState": map[string]any{"name": "needs_person", "description": ""},
+		switch from {
+		case "st-needs":
+			out = append(out,
+				edge("st-working", "Resume", "working", "being worked", true),
+				edge("st-done-task", "Finish", "done", "finished", true))
+		case "st-queued":
+			out = append(out, edge("st-working", "Claim", "working", "being worked", true))
 		}
-	}
-	var out []any
-	switch from {
-	case "st-needs":
-		out = []any{
-			edge("st-working", "Resume", "working", "being worked", true),
-			edge("st-done-task", "Finish", "done", "finished", true),
-		}
-	case "st-queued":
-		out = []any{edge("st-working", "Claim", "working", "being worked", true)}
-	default:
-		out = []any{}
 	}
 	return map[string]any{"data": map[string]any{"workflowTransitions": out}}
 }

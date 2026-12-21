@@ -26,8 +26,8 @@ const movesJSON = `{"data":{"workflowTransitions":[
 // movesFixture builds transition moves over two held cards in s-open.
 func movesFixture(t *testing.T, update func(ctx context.Context, id string, fields map[string]any) error) (*KanbanTransitionMoves, *TransitionOptions) {
 	t.Helper()
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
-		return movesJSON, 200
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		return outOfEach(req, movesJSON), 200
 	})
 	tr := NewTransitionOptions(srv.URL, "", srv.Client())
 	fake := newKanbanFakeSource([]data.Row{
@@ -47,8 +47,8 @@ func movesFixture(t *testing.T, update func(ctx context.Context, id string, fiel
 // For returns — id, raw name and verb — and a plugin-only edge is in
 // neither.
 func TestTransitionOptions_TargetsAndForAgree(t *testing.T) {
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
-		return movesJSON, 200
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		return outOfEach(req, movesJSON), 200
 	})
 	tr := NewTransitionOptions(srv.URL, "", srv.Client())
 	deadline := time.Now().Add(5 * time.Second)
@@ -108,9 +108,9 @@ func TestKanbanTransitionMoves_Targets(t *testing.T) {
 	// does not know yet, so nothing accepts the drag.
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
 		<-release
-		return movesJSON, 200
+		return outOfEach(req, movesJSON), 200
 	})
 	tr := NewTransitionOptions(srv.URL, "", srv.Client())
 	fake := newKanbanFakeSource([]data.Row{kanbanTestRow("c9", "Nine", "open", "s-open", "bugs")})
@@ -200,11 +200,9 @@ func TestKanbanTransitionMoves_WarmLoadsDistinctStates(t *testing.T) {
 	var requested []string
 	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
 		mu.Lock()
-		if s, ok := req.Variables["s"].(string); ok {
-			requested = append(requested, s)
-		}
+		requested = append(requested, askedStates(req)...)
 		mu.Unlock()
-		return `{"data":{"workflowTransitions":[]}}`, 200
+		return outOfEach(req, `{"data":{"workflowTransitions":[]}}`), 200
 	})
 	tr := NewTransitionOptions(srv.URL, "", srv.Client())
 	fake := newKanbanFakeSource([]data.Row{

@@ -374,9 +374,9 @@ func TestRecordE2E_AWorkflowFieldOffersTransitionsAndShowsItsState(t *testing.T)
 		if strings.Contains(req.Query, "workflowTransitions") {
 			time.Sleep(20 * time.Millisecond) // always lands after the row
 			fmt.Fprint(w, `{"data":{"workflowTransitions":[
-				{"toStateId":"s-resolved","name":"Resolve","roles":["kind:human"]},
-				{"toStateId":"s-rejected","name":"Reject","roles":["kind:human"]},
-				{"toStateId":"s-archived","name":"Archive","roles":["kind:plugin"]}]}}`)
+				{"fromStateId":"s-confirmed","toStateId":"s-resolved","name":"Resolve","roles":["kind:human"]},
+				{"fromStateId":"s-confirmed","toStateId":"s-rejected","name":"Reject","roles":["kind:human"]},
+				{"fromStateId":"s-confirmed","toStateId":"s-archived","name":"Archive","roles":["kind:plugin"]}]}}`)
 			return
 		}
 		fmt.Fprint(w, `{"data":{"bugsByID":{"id":"b-1","stateId":"s-confirmed","state":{"name":"Confirmed"}}}}`)

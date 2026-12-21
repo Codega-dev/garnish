@@ -19,19 +19,37 @@ import (
 )
 
 // shotTransitions serves the open state's guarded plugin Claim and a human
-// Withdraw, which is what an open Task waits on in the live workflow.
+// Withdraw, which is what an open Task waits on in the live workflow. Every
+// requested state gets the same two edges, each row naming the state it
+// leaves.
 func shotTransitions() *httptest.Server {
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"workflowTransitions":[
+	const edges = `[
 			{"toStateId":"s-processing","name":"Claim","roles":["kind:plugin"],
 			 "guard":"v2:{\"op\":\"and\",\"args\":[{\"op\":\"eq\",\"ref\":\"links.blocked_by_open\",\"val\":\"0\",\"msg\":\"no unfinished ticket blocks it\"},{\"op\":\"eq\",\"ref\":\"ticket.repo_free\",\"val\":\"true\",\"msg\":\"the repo has no other plan running\"}]}",
 			 "toState":{"name":"processing","description":"being worked"},
 			 "fromState":{"name":"open","description":"Waiting to be claimed"}},
 			{"toStateId":"s-withdrawn","name":"Withdraw","roles":["kind:human"],"guard":"",
 			 "toState":{"name":"withdrawn","description":"dropped"},
-			 "fromState":{"name":"open","description":"Waiting to be claimed"}}]}}`))
+			 "fromState":{"name":"open","description":"Waiting to be claimed"}}]`
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Variables struct {
+				S []string `json:"s"`
+			} `json:"variables"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &req)
+		rows := []map[string]any{}
+		for _, id := range req.Variables.S {
+			var out []map[string]any
+			_ = json.Unmarshal([]byte(edges), &out)
+			for _, row := range out {
+				row["fromStateId"] = id
+				rows = append(rows, row)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"workflowTransitions": rows}})
 	}))
 }
 

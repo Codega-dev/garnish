@@ -93,16 +93,16 @@ func newTransitionOptions(endpoint, apiKey string, httpc *http.Client, ttl time.
 	}
 	return &TransitionOptions{cache: data.NewComputedCache(
 		func(ctx context.Context, ids []string) (map[string]transitionInfo, error) {
-			out := make(map[string]transitionInfo, len(ids))
-			for _, id := range ids {
-				info, err := fetchTransitions(ctx, httpc, endpoint, apiKey, id)
-				if err != nil {
-					// A terminal state and a failed query both cache as
-					// "no options", which renders the cell read-only
-					// either way. Only the log tells them apart.
-					log.Printf("gqlsource: human transitions out of state %q: %v", id, err)
-				}
-				out[id] = info
+			// One query for the whole batch: a board of nine states is
+			// one round trip, not nine. A failed query is returned, not
+			// cached as "no options": the cache marks the states failed,
+			// keeps serving each one's last good list, and retries on
+			// its backoff — so an outage never passes for terminal
+			// states with no legal moves.
+			out, err := fetchTransitions(ctx, httpc, endpoint, apiKey, ids)
+			if err != nil {
+				log.Printf("gqlsource: human transitions out of %d states: %v", len(ids), err)
+				return nil, err
 			}
 			return out, nil
 		}, ttl)}
@@ -183,26 +183,32 @@ func transitionOption(toStateID, verb, toName, toDesc string) Option {
 // naming the state each one leads TO. garnish knows omni's workflow schema,
 // glimmer does not. Each option is shaped by transitionOption.
 func fetchHumanTransitions(ctx context.Context, httpc *http.Client, endpoint, apiKey, fromStateID string) ([]Option, error) {
-	info, err := fetchTransitions(ctx, httpc, endpoint, apiKey, fromStateID)
-	return info.human, err
+	infos, err := fetchTransitions(ctx, httpc, endpoint, apiKey, []string{fromStateID})
+	return infos[fromStateID].human, err
 }
 
-// fetchTransitions reads every transition out of fromStateID and sorts them:
-// moves a person may drive become dropdown options, moves for plugins alone
-// become WaitingMoves carrying their guards' messages. An edge is offered
-// exactly when workflow.MayAdmitHuman finds its roles list human-admitting:
-// an empty list, kind:human, or any named role is offered, and a list of
-// only kind:plugin entries is waited on. garnish never sees the person's
-// roles, so a named role is offered and the server refuses what the person
-// may not make. A missing roles list reads as empty, as on the server.
-func fetchTransitions(ctx context.Context, httpc *http.Client, endpoint, apiKey, fromStateID string) (transitionInfo, error) {
+// fetchTransitions reads every transition out of the given states in one
+// query and sorts each state's edges: moves a person may drive become
+// dropdown options, moves for plugins alone become WaitingMoves carrying
+// their guards' messages. An edge is offered exactly when
+// workflow.MayAdmitHuman finds its roles list human-admitting: an empty
+// list, kind:human, or any named role is offered, and a list of only
+// kind:plugin entries is waited on. garnish never sees the person's roles,
+// so a named role is offered and the server refuses what the person may not
+// make. A missing roles list reads as empty, as on the server.
+//
+// **invariant:** on success every requested state has an entry, so a
+// terminal state (no edges out) caches as empty rather than reading as a
+// miss and refetching every frame. Rows for states not asked for are
+// dropped.
+func fetchTransitions(ctx context.Context, httpc *http.Client, endpoint, apiKey string, fromStateIDs []string) (map[string]transitionInfo, error) {
 	if httpc == nil {
 		httpc = &http.Client{Timeout: defaultTimeout}
 	}
-	query := `query T($s: UUID!){ workflowTransitions(filter: {fromStateId: {_eq: $s}}){ toStateId name roles guard toState { name description } fromState { name description } } }`
-	data, err := doGraphQL(ctx, httpc, endpoint, apiKey, query, map[string]any{"s": fromStateID})
+	query := `query T($s: [UUID!]){ workflowTransitions(filter: {fromStateId: {_in: $s}}){ fromStateId toStateId name roles guard toState { name description } fromState { name description } } }`
+	data, err := doGraphQL(ctx, httpc, endpoint, apiKey, query, map[string]any{"s": fromStateIDs})
 	if err != nil {
-		return transitionInfo{}, err
+		return nil, err
 	}
 	type stateRef struct {
 		Name        string `json:"name"`
@@ -210,40 +216,49 @@ func fetchTransitions(ctx context.Context, httpc *http.Client, endpoint, apiKey,
 	}
 	var resp struct {
 		Trans []struct {
-			ToStateID string   `json:"toStateId"`
-			Name      string   `json:"name"`
-			Roles     []string `json:"roles"`
-			Guard     string   `json:"guard"`
-			ToState   stateRef `json:"toState"`
-			FromState stateRef `json:"fromState"`
+			FromStateID string   `json:"fromStateId"`
+			ToStateID   string   `json:"toStateId"`
+			Name        string   `json:"name"`
+			Roles       []string `json:"roles"`
+			Guard       string   `json:"guard"`
+			ToState     stateRef `json:"toState"`
+			FromState   stateRef `json:"fromState"`
 		} `json:"workflowTransitions"`
 	}
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return transitionInfo{}, fmt.Errorf("gqlsource: decoding transitions: %w", err)
+		return nil, fmt.Errorf("gqlsource: decoding transitions: %w", err)
 	}
-	var out transitionInfo
+	out := make(map[string]transitionInfo, len(fromStateIDs))
+	for _, id := range fromStateIDs {
+		out[id] = transitionInfo{}
+	}
 	for _, tr := range resp.Trans {
-		if out.state.Name == "" {
-			out.state = StateInfo{Name: tr.FromState.Name, Description: tr.FromState.Description}
+		info, asked := out[tr.FromStateID]
+		if !asked {
+			continue
+		}
+		if info.state.Name == "" {
+			info.state = StateInfo{Name: tr.FromState.Name, Description: tr.FromState.Description}
 		}
 		if workflow.MayAdmitHuman(tr.Roles) {
-			out.human = append(out.human, transitionOption(tr.ToStateID, tr.Name, tr.ToState.Name, tr.ToState.Description))
-			out.targets = append(out.targets, TransitionTarget{
+			info.human = append(info.human, transitionOption(tr.ToStateID, tr.Name, tr.ToState.Name, tr.ToState.Description))
+			info.targets = append(info.targets, TransitionTarget{
 				StateID:   tr.ToStateID,
 				StateName: tr.ToState.Name,
 				Verb:      strings.TrimSpace(tr.Name),
 			})
-			continue
+		} else {
+			// Only kind:plugin entries reach here (any empty list,
+			// kind:human, or named role is offered above), so the
+			// waiting line names the plugin.
+			info.waiting = append(info.waiting, WaitingMove{
+				Verb:       strings.TrimSpace(tr.Name),
+				ToState:    StateLabel(tr.ToState.Name),
+				Actor:      "plugin",
+				Conditions: guardConditions(tr.FromStateID, tr.Name, tr.Guard),
+			})
 		}
-		// Only kind:plugin entries reach here (any empty list,
-		// kind:human, or named role is offered above), so the
-		// waiting line names the plugin.
-		out.waiting = append(out.waiting, WaitingMove{
-			Verb:       strings.TrimSpace(tr.Name),
-			ToState:    StateLabel(tr.ToState.Name),
-			Actor:      "plugin",
-			Conditions: guardConditions(fromStateID, tr.Name, tr.Guard),
-		})
+		out[tr.FromStateID] = info
 	}
 	return out, nil
 }

@@ -16,31 +16,37 @@ import (
 
 // transitionsByState answers workflowTransitions per source state: an open
 // ticket waits on the plugin's guarded Claim; a needs_verification ticket has
-// only a human's move.
+// only a human's move. One request may ask for several states; each row
+// names the state it leaves.
 func transitionsByState(t *testing.T) *httptest.Server {
 	t.Helper()
+	edges := map[string]string{
+		"s-open": `[{"fromStateId":"s-open","toStateId":"s-processing","name":"Claim","roles":["kind:plugin"],
+			 "guard":"v2:{\"op\":\"eq\",\"ref\":\"links.blocked_by_open\",\"val\":\"0\",\"msg\":\"no unfinished ticket blocks it\"}",
+			 "toState":{"name":"processing","description":"being worked"},
+			 "fromState":{"name":"open","description":"Waiting to be claimed"}}]`,
+		"s-verify": `[{"fromStateId":"s-verify","toStateId":"s-done","name":"Verify","roles":["kind:human"],"guard":"",
+			 "toState":{"name":"verified","description":"checked by a person"},
+			 "fromState":{"name":"needs_verification","description":"A person checks the result"}}]`,
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Variables map[string]any `json:"variables"`
+			Variables struct {
+				S []string `json:"s"`
+			} `json:"variables"`
 		}
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &req)
-		w.Header().Set("Content-Type", "application/json")
-		switch req.Variables["s"] {
-		case "s-open":
-			_, _ = w.Write([]byte(`{"data":{"workflowTransitions":[
-				{"toStateId":"s-processing","name":"Claim","roles":["kind:plugin"],
-				 "guard":"v2:{\"op\":\"eq\",\"ref\":\"links.blocked_by_open\",\"val\":\"0\",\"msg\":\"no unfinished ticket blocks it\"}",
-				 "toState":{"name":"processing","description":"being worked"},
-				 "fromState":{"name":"open","description":"Waiting to be claimed"}}]}}`))
-		case "s-verify":
-			_, _ = w.Write([]byte(`{"data":{"workflowTransitions":[
-				{"toStateId":"s-done","name":"Verify","roles":["kind:human"],"guard":"",
-				 "toState":{"name":"verified","description":"checked by a person"},
-				 "fromState":{"name":"needs_verification","description":"A person checks the result"}}]}}`))
-		default:
-			_, _ = w.Write([]byte(`{"data":{"workflowTransitions":[]}}`))
+		rows := []json.RawMessage{}
+		for _, id := range req.Variables.S {
+			var out []json.RawMessage
+			if e, ok := edges[id]; ok {
+				_ = json.Unmarshal([]byte(e), &out)
+			}
+			rows = append(rows, out...)
 		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"workflowTransitions": rows}})
 	}))
 	t.Cleanup(srv.Close)
 	return srv
