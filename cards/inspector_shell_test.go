@@ -134,8 +134,8 @@ func TestInspector_CurrentLayoutKind(t *testing.T) {
 	}
 	delete(node.Props, "Shell")
 	in.SetSelection(node)
-	if got := in.currentLayoutKind(); got != "Rail" {
-		t.Errorf("bare root layout = %q, want Rail fallback", got)
+	if got := in.currentLayoutKind(); got != "rail" {
+		t.Errorf("bare root layout = %q, want rail fallback", got)
 	}
 	in.SetSelection(nil)
 	if got := in.currentLayoutKind(); got != "rail" {
