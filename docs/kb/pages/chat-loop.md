@@ -340,6 +340,21 @@ path's `tool_results` and the plugin writes it to the turn row:
 `Load` returns the stored transcript as chat messages, so a panel can
 show an earlier session.
 
+## Sources under an answer
+
+A search tool's result may end with the search plugin's GLFM sources
+list: a `## Sources` line, a blank line, then an ordered list. The
+answer itself carries no list, so the chat loop shows one under the
+final answer without changing the stored comment: `SourcesSection`
+merges the lists from every tool result of the call (entries kept
+verbatim in first-seen order, repeats dropped, numbered from 1) and
+`withSources` appends that section to the answer unless it is empty or
+the answer already has a `## Sources` line. `Respond` sinks the
+augmented answer row; stopped and error turns get nothing. `Load`
+applies the same rule over the stored transcript — tool rows since the
+last `user` row feed the next assistant row with no tool calls — so a
+reloaded session shows the same list.
+
 ## Approvals
 
 Every tool that is not read-only asks the person first, one call at a
