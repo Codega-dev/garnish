@@ -481,6 +481,22 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*charts.Chart).BarPad },
 				Set: func(w core.Widget, v any) { w.(*charts.Chart).BarPad = v.(float64) },
 			},
+			{Name: "FullNumbers", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*charts.Chart).FullNumbers },
+				Set: func(w core.Widget, v any) { w.(*charts.Chart).FullNumbers = v.(bool) },
+			},
+			{Name: "LinesOnTop", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*charts.Chart).LinesOnTop },
+				Set: func(w core.Widget, v any) { w.(*charts.Chart).LinesOnTop = v.(bool) },
+			},
+			{Name: "LineCasing", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*charts.Chart).LineCasing },
+				Set: func(w core.Widget, v any) { w.(*charts.Chart).LineCasing = v.(bool) },
+			},
+			{Name: "Horizontal", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*charts.Chart).Horizontal },
+				Set: func(w core.Widget, v any) { w.(*charts.Chart).Horizontal = v.(bool) },
+			},
 			{Name: "PointsPerPixel", GoType: "float64",
 				Get: func(w core.Widget) any { return w.(*charts.Chart).PointsPerPixel },
 				Set: func(w core.Widget, v any) { w.(*charts.Chart).PointsPerPixel = v.(float64) },
@@ -1985,13 +2001,25 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).TimelineCol },
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).TimelineCol = v.(int) },
 			},
-			{Name: "TimelineScale", GoType: "*inputs.GanttTimescale",
-				Get: func(w core.Widget) any { return w.(*files.FileExplorer).TimelineScale },
-				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).TimelineScale = v.(*inputs.GanttTimescale) },
-			},
 			{Name: "GanttOverlay", GoType: "*inputs.GanttOverlayConfig",
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).GanttOverlay },
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).GanttOverlay = v.(*inputs.GanttOverlayConfig) },
+			},
+			{Name: "TimelineFit", GoType: "*inputs.GanttFit",
+				Get: func(w core.Widget) any { return w.(*files.FileExplorer).TimelineFit },
+				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).TimelineFit = v.(*inputs.GanttFit) },
+			},
+			{Name: "ReadOnly", GoType: "bool",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(bool)
+					if !ok {
+						return false
+					}
+					w.(*files.FileExplorer).SetReadOnly(x)
+					return true
+				},
+				Get: func(w core.Widget) any { return w.(*files.FileExplorer).ReadOnly },
+				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).ReadOnly = v.(bool) },
 			},
 			{Name: "OverflowX", GoType: "inputs.Overflow",
 				Get:         func(w core.Widget) any { return w.(*files.FileExplorer).OverflowX },
@@ -2403,6 +2431,22 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*graphs.Graph).WaypointsEditable },
 				Set: func(w core.Widget, v any) { w.(*graphs.Graph).WaypointsEditable = v.(bool) },
 			},
+			{Name: "ReadOnly", GoType: "bool",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(bool)
+					if !ok {
+						return false
+					}
+					w.(*graphs.Graph).SetReadOnly(x)
+					return true
+				},
+				Get: func(w core.Widget) any { return w.(*graphs.Graph).ReadOnly },
+				Set: func(w core.Widget, v any) { w.(*graphs.Graph).ReadOnly = v.(bool) },
+			},
+			{Name: "FitWidth", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*graphs.Graph).FitWidth },
+				Set: func(w core.Widget, v any) { w.(*graphs.Graph).FitWidth = v.(bool) },
+			},
 		},
 	},
 	"*inputs.Accordion": {
@@ -2524,6 +2568,28 @@ var WidgetRegistry = map[string]TypeSchema{
 			{Name: "Spacing", GoType: "int",
 				Get: func(w core.Widget) any { return w.(*inputs.AccordionGroup).Spacing },
 				Set: func(w core.Widget, v any) { w.(*inputs.AccordionGroup).Spacing = v.(int) },
+			},
+		},
+	},
+	"*inputs.AppShell": {
+		TypeName: "*inputs.AppShell",
+		ConfigFields: []Field{
+			{Name: "Nav", GoType: "inputs.ShellNav",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(inputs.ShellNav)
+					if !ok {
+						return false
+					}
+					w.(*inputs.AppShell).SetNav(x)
+					return true
+				},
+				Get:         func(w core.Widget) any { return w.(*inputs.AppShell).Nav },
+				Set:         func(w core.Widget, v any) { w.(*inputs.AppShell).Nav = v.(inputs.ShellNav) },
+				EnumOptions: []EnumOption{{Name: "ShellRail", Value: 0}, {Name: "ShellTopTabs", Value: 1}, {Name: "ShellDrawer", Value: 2}, {Name: "ShellSidebar", Value: 3}, {Name: "ShellSearchHeader", Value: 4}, {Name: "ShellTopBar", Value: 5}},
+			},
+			{Name: "PageBadgeCount", GoType: "int",
+				Get: func(w core.Widget) any { return w.(*inputs.AppShell).PageBadgeCount },
+				Set: func(w core.Widget, v any) { w.(*inputs.AppShell).PageBadgeCount = v.(int) },
 			},
 		},
 	},
@@ -3360,6 +3426,19 @@ var WidgetRegistry = map[string]TypeSchema{
 				},
 				Get:          func(w core.Widget) any { return w.(*inputs.Chat).ComposerAccessory() },
 				Set:          func(w core.Widget, v any) { w.(*inputs.Chat).SetComposerAccessory(v.(core.Widget)) },
+				MethodBacked: true,
+			},
+			{Name: "ComposerBarAccessory", GoType: "core.Widget",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(core.Widget)
+					if !ok {
+						return false
+					}
+					w.(*inputs.Chat).SetComposerBarAccessory(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.Chat).ComposerBarAccessory() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.Chat).SetComposerBarAccessory(v.(core.Widget)) },
 				MethodBacked: true,
 			},
 			{Name: "Placeholder", GoType: "string",
@@ -5398,10 +5477,6 @@ var WidgetRegistry = map[string]TypeSchema{
 	"*inputs.GanttBar": {
 		TypeName: "*inputs.GanttBar",
 		ConfigFields: []Field{
-			{Name: "Scale", GoType: "*inputs.GanttTimescale",
-				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).Scale },
-				Set: func(w core.Widget, v any) { w.(*inputs.GanttBar).Scale = v.(*inputs.GanttTimescale) },
-			},
 			{Name: "Start", GoType: "time.Time",
 				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).Start },
 				Set: func(w core.Widget, v any) { w.(*inputs.GanttBar).Start = v.(time.Time) },
@@ -5421,11 +5496,15 @@ var WidgetRegistry = map[string]TypeSchema{
 			{Name: "Kind", GoType: "inputs.GanttBarKind",
 				Get:         func(w core.Widget) any { return w.(*inputs.GanttBar).Kind },
 				Set:         func(w core.Widget, v any) { w.(*inputs.GanttBar).Kind = v.(inputs.GanttBarKind) },
-				EnumOptions: []EnumOption{{Name: "GanttBarTask", Value: 0}, {Name: "GanttBarMilestone", Value: 1}, {Name: "GanttBarSummary", Value: 2}, {Name: "GanttBarEmpty", Value: 3}},
+				EnumOptions: []EnumOption{{Name: "GanttBarTask", Value: 0}, {Name: "GanttBarMilestone", Value: 1}, {Name: "GanttBarSummary", Value: 2}, {Name: "GanttBarEmpty", Value: 3}, {Name: "GanttBarUnplaced", Value: 4}},
 			},
 			{Name: "LabelText", GoType: "string",
 				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).LabelText },
 				Set: func(w core.Widget, v any) { w.(*inputs.GanttBar).LabelText = v.(string) },
+			},
+			{Name: "LabelOutside", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).LabelOutside },
+				Set: func(w core.Widget, v any) { w.(*inputs.GanttBar).LabelOutside = v.(bool) },
 			},
 			{Name: "Blocked", GoType: "bool",
 				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).Blocked },
@@ -5438,6 +5517,11 @@ var WidgetRegistry = map[string]TypeSchema{
 			{Name: "Late", GoType: "bool",
 				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).Late },
 				Set: func(w core.Widget, v any) { w.(*inputs.GanttBar).Late = v.(bool) },
+			},
+			{Name: "Look", GoType: "inputs.GanttLook",
+				Get:         func(w core.Widget) any { return w.(*inputs.GanttBar).Look },
+				Set:         func(w core.Widget, v any) { w.(*inputs.GanttBar).Look = v.(inputs.GanttLook) },
+				EnumOptions: []EnumOption{{Name: "GanttLookPlain", Value: 0}, {Name: "GanttLookActive", Value: 1}, {Name: "GanttLookDone", Value: 2}},
 			},
 			{Name: "Fill", GoType: "theme.ColorValue",
 				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).Fill },
@@ -5466,6 +5550,19 @@ var WidgetRegistry = map[string]TypeSchema{
 			{Name: "Editable", GoType: "bool",
 				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).Editable },
 				Set: func(w core.Widget, v any) { w.(*inputs.GanttBar).Editable = v.(bool) },
+			},
+			{Name: "Tip", GoType: "string",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(string)
+					if !ok {
+						return false
+					}
+					w.(*inputs.GanttBar).SetTip(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.GanttBar).Tip() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.GanttBar).SetTip(v.(string)) },
+				MethodBacked: true,
 			},
 		},
 	},
@@ -8532,13 +8629,25 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).TimelineCol },
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).TimelineCol = v.(int) },
 			},
-			{Name: "TimelineScale", GoType: "*inputs.GanttTimescale",
-				Get: func(w core.Widget) any { return w.(*inputs.Tree).TimelineScale },
-				Set: func(w core.Widget, v any) { w.(*inputs.Tree).TimelineScale = v.(*inputs.GanttTimescale) },
-			},
 			{Name: "GanttOverlay", GoType: "*inputs.GanttOverlayConfig",
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).GanttOverlay },
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).GanttOverlay = v.(*inputs.GanttOverlayConfig) },
+			},
+			{Name: "TimelineFit", GoType: "*inputs.GanttFit",
+				Get: func(w core.Widget) any { return w.(*inputs.Tree).TimelineFit },
+				Set: func(w core.Widget, v any) { w.(*inputs.Tree).TimelineFit = v.(*inputs.GanttFit) },
+			},
+			{Name: "ReadOnly", GoType: "bool",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(bool)
+					if !ok {
+						return false
+					}
+					w.(*inputs.Tree).SetReadOnly(x)
+					return true
+				},
+				Get: func(w core.Widget) any { return w.(*inputs.Tree).ReadOnly },
+				Set: func(w core.Widget, v any) { w.(*inputs.Tree).ReadOnly = v.(bool) },
 			},
 			{Name: "OverflowX", GoType: "inputs.Overflow",
 				Get:         func(w core.Widget) any { return w.(*inputs.Tree).OverflowX },
@@ -8809,6 +8918,18 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*uml.Diagram).ShowGrid },
 				Set: func(w core.Widget, v any) { w.(*uml.Diagram).ShowGrid = v.(bool) },
 			},
+			{Name: "ReadOnly", GoType: "bool",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(bool)
+					if !ok {
+						return false
+					}
+					w.(*uml.Diagram).SetReadOnly(x)
+					return true
+				},
+				Get: func(w core.Widget) any { return w.(*uml.Diagram).ReadOnly },
+				Set: func(w core.Widget, v any) { w.(*uml.Diagram).ReadOnly = v.(bool) },
+			},
 			{Name: "Panel", GoType: "core.Widget",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.(core.Widget)
@@ -8890,6 +9011,7 @@ var Constructors = map[string]func(id string) core.Widget{
 	"*graphs.Graph":                      func(id string) core.Widget { return graphs.NewGraph(id) },
 	"*inputs.Accordion":                  func(id string) core.Widget { return inputs.NewAccordion(id, "") },
 	"*inputs.AccordionGroup":             func(id string) core.Widget { return inputs.NewAccordionGroup(id) },
+	"*inputs.AppShell":                   func(id string) core.Widget { return inputs.NewAppShell(id) },
 	"*inputs.Avatar":                     func(id string) core.Widget { return inputs.NewAvatar(id, "") },
 	"*inputs.AvatarGroup":                func(id string) core.Widget { return inputs.NewAvatarGroup(id) },
 	"*inputs.Backdrop":                   func(id string) core.Widget { return inputs.NewBackdrop(id) },
@@ -8998,6 +9120,7 @@ var CtorExtraArgs = map[string]string{
 	"*graphs.Graph":                      "",
 	"*inputs.Accordion":                  "\"\"",
 	"*inputs.AccordionGroup":             "",
+	"*inputs.AppShell":                   "",
 	"*inputs.Avatar":                     "\"\"",
 	"*inputs.AvatarGroup":                "",
 	"*inputs.Backdrop":                   "",
@@ -9092,6 +9215,7 @@ var ThemeIconNames = map[string]string{
 	"IconContentCopy":        "content_copy",
 	"IconCorporateFare":      "corporate_fare",
 	"IconCreateNewFolder":    "create_new_folder",
+	"IconDataObject":         "data_object",
 	"IconDelete":             "delete",
 	"IconDownload":           "download",
 	"IconDragIndicator":      "drag_indicator",
@@ -9112,6 +9236,7 @@ var ThemeIconNames = map[string]string{
 	"IconHelp":               "help",
 	"IconHistory":            "history",
 	"IconHome":               "home",
+	"IconHorizontalRule":     "horizontal_rule",
 	"IconImage":              "image",
 	"IconInfo":               "info",
 	"IconKey":                "key",

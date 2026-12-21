@@ -84,26 +84,26 @@ func TestDetectMainWidgetLayout_AllShapes(t *testing.T) {
 		root *NodeJSON
 		want string
 	}{
-		{"nil root", nil, "rail"},
-		{"empty root", &NodeJSON{Type: "MainWidget"}, "rail"},
+		{"nil root", nil, "Rail"},
+		{"empty root", &NodeJSON{Type: "MainWidget"}, "Rail"},
 		{"rail", &NodeJSON{Type: "MainWidget", Children: []NodeJSON{
 			tabHost(true, []string{"Home"}, []string{"home"}),
-		}}, "rail"},
+		}}, "Rail"},
 		{"top tabs", &NodeJSON{Type: "MainWidget", Children: []NodeJSON{
 			tabHost(false, []string{"Home"}, []string{""}),
-		}}, "top-tabs"},
+		}}, "Top Tabs"},
 		{"search header", &NodeJSON{Type: "MainWidget", Children: []NodeJSON{
 			bar(search()), tabHost(false, []string{"Home"}, []string{""}),
-		}}, "search-header"},
+		}}, "Search Header"},
 		{"hamburger drawer", &NodeJSON{Type: "MainWidget", Children: []NodeJSON{
 			bar(btn("menu"), label("title")), stackHost(), drawer("Temporary"),
-		}}, "drawer"},
+		}}, "Drawer"},
 		{"sidebar", &NodeJSON{Type: "MainWidget", Children: []NodeJSON{
 			drawer("Permanent"), stackHost(),
-		}}, "sidebar"},
+		}}, "Sidebar"},
 		{"top bar", &NodeJSON{Type: "MainWidget", Children: []NodeJSON{
 			bar(label("title")), stackHost(),
-		}}, "top-bar"},
+		}}, "Top Bar"},
 	}
 	for _, c := range cases {
 		if got := DetectMainWidgetLayout(c.root); got != c.want {
