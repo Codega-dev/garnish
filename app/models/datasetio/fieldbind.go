@@ -102,8 +102,11 @@ func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, ro
 	// of a TabView (f.TabIndex) and emits SetTabBadgeCount directly, so it
 	// is handled before the catalog lookup — on any other type it refuses,
 	// naming the type, rather than emitting a call that cannot compile.
-	tabBadge := f.Field == "TabBadgeCount"
-	if tabBadge && typ != "TabView" {
+	// PageBadgeCount is the AppShell analog: it addresses one page
+	// (f.TabIndex) and emits SetPageBadgeCount.
+	pageBadge := f.Field == "PageBadgeCount" && typ == "AppShell"
+	tabBadge := f.Field == "TabBadgeCount" || pageBadge
+	if f.Field == "TabBadgeCount" && typ != "TabView" {
 		return fail("TabBadgeCount feeds a TabView's tab badge — target type is %q, not a TabView", typ)
 	}
 	e, ok := glimcat.Get(typ)
@@ -180,6 +183,9 @@ func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, ro
 		}
 		value = fmt.Sprintf("%s(gqlsource.RecordValue(%s, %s))", coerce, rowExpr, strconv.Quote(f.Column))
 		cols = append(cols, f.Column)
+	}
+	if pageBadge {
+		return fmt.Sprintf("%s.SetPageBadgeCount(%d, %s)", widgetVar, f.TabIndex, value), cols, nil
 	}
 	if tabBadge {
 		return fmt.Sprintf("%s.SetTabBadgeCount(%d, %s)", widgetVar, f.TabIndex, value), cols, nil

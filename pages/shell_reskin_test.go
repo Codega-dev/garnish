@@ -107,6 +107,34 @@ func shellPageList(t *testing.T, doc *models.Document) []mainShellPage {
 	return out
 }
 
+// pageBadgeList is each page's count badge in page order (the per-page
+// `pageBadge` prop), trailing zeros trimmed.
+func pageBadgeList(t *testing.T, doc *models.Document) []int {
+	t.Helper()
+	shell := findAppShell(&doc.Root)
+	if shell == nil {
+		t.Fatalf("document has no AppShell node")
+	}
+	var out []int
+	for _, c := range shell.Children {
+		if _, ok := c.Props["pageTitle"].(string); !ok {
+			continue
+		}
+		n := 0
+		switch v := c.Props["pageBadge"].(type) {
+		case int:
+			n = v
+		case float64:
+			n = int(v)
+		}
+		out = append(out, n)
+	}
+	for len(out) > 0 && out[len(out)-1] == 0 {
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
 // hasLegacyChrome reports a TabView, StackedWidget or Drawer anywhere under n.
 func hasLegacyChrome(n *models.NodeJSON) bool {
 	switch n.Type {
@@ -185,7 +213,7 @@ func TestMigrateLegacyRoots(t *testing.T) {
 				t.Error("the root alert strip was dropped with the old chrome")
 			}
 			if c.badges {
-				if got := nodeops.GetPageBadges(shell); !reflect.DeepEqual(got, []int{3}) {
+				if got := pageBadgeList(t, doc); !reflect.DeepEqual(got, []int{3}) {
 					t.Errorf("page badges = %v, want [3]", got)
 				}
 				for i, f := range doc.RecordBindings[0].Fields {
@@ -208,6 +236,14 @@ func TestMigrateLegacyRoots(t *testing.T) {
 			}
 			if got := shellPageList(t, doc2); !reflect.DeepEqual(got, want) {
 				t.Errorf("pages after save = %+v, want %+v", got, want)
+			}
+			if c.badges {
+				if got := pageBadgeList(t, doc2); !reflect.DeepEqual(got, []int{3}) {
+					t.Errorf("page badges after save = %v, want [3]", got)
+				}
+				if !strings.Contains(out, ".SetPageBadgeCount(0, 3)") {
+					t.Errorf("emitted source lost the badge count:\n%s", out)
+				}
 			}
 			if again := MigrateRootShell(doc2, models.LayoutRailName(), reg); again != nil {
 				t.Errorf("second migration: %v", again)

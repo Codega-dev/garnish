@@ -85,13 +85,13 @@ func ReskinRootShell(doc *models.Document, variant string, reg *catalog.Registry
 		if p.Icon != "" {
 			p.Node.Props["pageIcon"] = p.Icon
 		}
+		// The count rides on the page's own node as `pageBadge`, the
+		// shape goread reads and gowrite emits as SetPageBadgeCount.
+		if p.Badge > 0 {
+			p.Node.Props["pageBadge"] = p.Badge
+		}
 		shell.Children = append(shell.Children, p.Node)
 	}
-	badges := make([]int, len(pages))
-	for i, p := range pages {
-		badges[i] = p.Badge
-	}
-	nodeops.SetPageBadges(&shell, badges)
 	// Wires touching the old chrome go with it; page-internal wires
 	// survive — their endpoints moved with the pages.
 	doc.Wires = dropChromeWires(doc.Wires, oldChromeIDs)

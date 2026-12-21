@@ -88,14 +88,40 @@ func MainWidgetLayouts() []MainWidgetLayout { return AppShellVariants() }
 func LayoutRailName() string { return inputs.ShellRail.String() }
 
 // IsMainWidgetLayoutKind reports whether kind names one of the app-level
-// layouts (any variant glimmer's AppShell registers).
+// layouts: any variant glimmer's AppShell registers, or one of the legacy
+// kebab-case names an older project persisted (NormalizeMainWidgetLayout
+// maps those onto a variant).
 func IsMainWidgetLayoutKind(kind string) bool {
+	return isAppShellVariantName(kind) || legacyLayoutVariant(kind) != ""
+}
+
+func isAppShellVariantName(kind string) bool {
 	for _, v := range glimcat.VariantsInfo("AppShell") {
 		if v.Name == kind {
 			return true
 		}
 	}
 	return false
+}
+
+// legacyLayoutVariant maps a legacy kebab-case layout name to its variant
+// name, or "" for any other string.
+func legacyLayoutVariant(kind string) string {
+	switch kind {
+	case "rail":
+		return inputs.ShellRail.String()
+	case "top-tabs":
+		return inputs.ShellTopTabs.String()
+	case "drawer":
+		return inputs.ShellDrawer.String()
+	case "sidebar":
+		return inputs.ShellSidebar.String()
+	case "search-header":
+		return inputs.ShellSearchHeader.String()
+	case "top-bar":
+		return inputs.ShellTopBar.String()
+	}
+	return ""
 }
 
 // MainWidgetLayoutLabel reports the picker-facing label for a layout kind,
@@ -106,7 +132,7 @@ func MainWidgetLayoutLabel(kind string) string {
 	if !IsMainWidgetLayoutKind(kind) {
 		return ""
 	}
-	return kind
+	return NormalizeMainWidgetLayout(kind)
 }
 
 // DetectMainWidgetLayout best-effort reads the layout variant off a MainWidget
@@ -152,22 +178,11 @@ func DetectMainWidgetLayout(root *NodeJSON) string {
 // and the re-skin both read the same kind. Unknown input reports the rail
 // default.
 func NormalizeMainWidgetLayout(kind string) string {
-	if IsMainWidgetLayoutKind(kind) {
+	if isAppShellVariantName(kind) {
 		return kind
 	}
-	switch kind {
-	case "rail":
-		return inputs.ShellRail.String()
-	case "top-tabs":
-		return inputs.ShellTopTabs.String()
-	case "drawer":
-		return inputs.ShellDrawer.String()
-	case "sidebar":
-		return inputs.ShellSidebar.String()
-	case "search-header":
-		return inputs.ShellSearchHeader.String()
-	case "top-bar":
-		return inputs.ShellTopBar.String()
+	if v := legacyLayoutVariant(kind); v != "" {
+		return v
 	}
 	return inputs.ShellRail.String()
 }
