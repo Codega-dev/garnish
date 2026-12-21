@@ -20,7 +20,7 @@ import (
 func (page *Page) Build() {
 	page.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	shell := inputs.NewAppShell("shell")
-	shell.SetNav(inputs.ShellRail)
+	shell.Nav = inputs.ShellRail
 	brand := inputs.NewButton("brand", "B")
 	shell.Brand().AddChild(brand)
 	search := inputs.NewTextInput("search")

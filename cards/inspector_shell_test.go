@@ -94,16 +94,16 @@ func TestSelectLayoutVariant_RecordsAndForwards(t *testing.T) {
 
 	var picked []string
 	in.SetOnLayoutVariant(func(kind string) { picked = append(picked, kind) })
-	in.selectLayoutVariant("Sidebar")
-	if node.Props["Shell"] != "Sidebar" {
-		t.Errorf("Props[Shell] = %v, want Sidebar", node.Props["Shell"])
+	in.selectLayoutVariant("sidebar")
+	if node.Props["Shell"] != "sidebar" {
+		t.Errorf("Props[Shell] = %v, want sidebar", node.Props["Shell"])
 	}
-	if len(picked) != 1 || picked[0] != "Sidebar" {
-		t.Errorf("forwarded kinds = %v, want exactly [Sidebar]", picked)
+	if len(picked) != 1 || picked[0] != "sidebar" {
+		t.Errorf("forwarded kinds = %v, want exactly [sidebar]", picked)
 	}
 
 	in.selectLayoutVariant("nope")
-	if node.Props["Shell"] != "Sidebar" {
+	if node.Props["Shell"] != "sidebar" {
 		t.Errorf("unknown kind overwrote the record: %v", node.Props["Shell"])
 	}
 	if len(picked) != 1 {
@@ -113,9 +113,9 @@ func TestSelectLayoutVariant_RecordsAndForwards(t *testing.T) {
 	in.SetOnLayoutVariant(nil)
 	committed := false
 	in.SetOnChange(func() { committed = true })
-	in.selectLayoutVariant("Top Bar")
-	if node.Props["Shell"] != "Top Bar" {
-		t.Errorf("Props[Shell] = %v, want Top Bar", node.Props["Shell"])
+	in.selectLayoutVariant("top-bar")
+	if node.Props["Shell"] != "top-bar" {
+		t.Errorf("Props[Shell] = %v, want top-bar", node.Props["Shell"])
 	}
 	if !committed {
 		t.Error("hookless pick should still commit")
@@ -127,15 +127,15 @@ func TestSelectLayoutVariant_RecordsAndForwards(t *testing.T) {
 func TestInspector_CurrentLayoutKind(t *testing.T) {
 	in := NewInspector()
 	node := mainWidgetRootNode()
-	node.Props["Shell"] = "Drawer"
+	node.Props["Shell"] = "drawer"
 	in.SetSelection(node)
-	if got := in.currentLayoutKind(); got != "Drawer" {
-		t.Errorf("recorded layout = %q, want Drawer", got)
+	if got := in.currentLayoutKind(); got != "drawer" {
+		t.Errorf("recorded layout = %q, want drawer", got)
 	}
 	delete(node.Props, "Shell")
 	in.SetSelection(node)
-	if got := in.currentLayoutKind(); got != "Rail" {
-		t.Errorf("bare root layout = %q, want Rail fallback", got)
+	if got := in.currentLayoutKind(); got != "rail" {
+		t.Errorf("bare root layout = %q, want rail fallback", got)
 	}
 	in.SetSelection(nil)
 	if got := in.currentLayoutKind(); got != "rail" {
