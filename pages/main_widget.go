@@ -26,24 +26,25 @@ import (
 // If the directory already exists, an error is returned.
 // If creation fails partway through, the partial directory is left on disk.
 func CreateNewProject(projectPath string) error {
-	return CreateNewProjectWithShell(projectPath, ShellRail)
+	return CreateNewProjectWithOptions(projectPath, ProjectOptions{Kind: ProjectKindGUIOnly})
 }
 
 // CreateNewProjectWithShell scaffolds like CreateNewProject, but the
-// main_widget layout uses the given shell kind for its top-level navigation.
-// The page set is identical across kinds — swapping kind later re-skins the
-// app without touching page code.
-func CreateNewProjectWithShell(projectPath string, kind ShellKind) error {
-	return CreateNewProjectWithOptions(projectPath, ProjectOptions{Shell: kind, Kind: ProjectKindGUIOnly})
+// main_widget root is an inputs.AppShell wearing the given variant. The
+// page set is identical across variants — swapping the variant later
+// re-skins the app without touching page code.
+func CreateNewProjectWithShell(projectPath, variant string) error {
+	return CreateNewProjectWithOptions(projectPath, ProjectOptions{Shell: variant, Kind: ProjectKindGUIOnly})
 }
 
 // ProjectOptions carries the New Project wizard choices into the scaffold:
-// which top-level layout (Shell), which use case (Kind, one of the
-// ProjectKind* constants), the server URL for ProjectKindExistingServer,
-// the theme snapshot from the wizard's Theme step (Theme + HasTheme), and
-// the core omni plugins checked on the Plugins step.
+// which AppShell variant the root wears (Shell), which use case (Kind, one
+// of the ProjectKind* constants), the server URL for
+// ProjectKindExistingServer, the theme snapshot from the wizard's Theme
+// step (Theme + HasTheme), and the core omni plugins checked on the
+// Plugins step.
 type ProjectOptions struct {
-	Shell     ShellKind
+	Shell     string
 	Kind      int
 	ServerURL string
 	Theme     theme.Tokens
@@ -151,7 +152,7 @@ func CreateNewProjectWithOptions(projectPath string, opts ProjectOptions) error 
 	// page per selected plugin)
 	plugins := sanitizePlugins(opts.Plugins)
 	mainWidgetGlimmerPath := filepath.Join(projectPath, "pages", "main_widget.glimmer.go")
-	if err := os.WriteFile(mainWidgetGlimmerPath, []byte(shellGlimmerTemplate(opts.Shell, plugins)), 0644); err != nil {
+	if err := os.WriteFile(mainWidgetGlimmerPath, []byte(shellGlimmerTemplate(models.NormalizeMainWidgetLayout(opts.Shell), plugins)), 0644); err != nil {
 		return fmt.Errorf("write main_widget.glimmer.go: %w", err)
 	}
 
@@ -339,128 +340,64 @@ func (m *MainWidget) Build() {
 `
 
 // shellGlimmerTemplate returns the main_widget.glimmer.go source for the
-// given shell kind, extended with one page per selected plugin. Every
-// variant hosts the same pages (Home, Settings, plus plugins) — only the
-// navigation chrome differs, so swapping kind re-skins the app without
-// touching page code.
-func shellGlimmerTemplate(kind ShellKind, plugins []string) string {
-	switch kind {
-	case ShellTopTabs:
-		return tabShellWithPlugins(newProjectMainWidgetGlimmerTopTabs, plugins)
-	case ShellDrawer:
-		return drawerShellWithPlugins(plugins)
-	case ShellSidebar:
-		return sidebarShellWithPlugins(plugins)
-	case ShellSearch:
-		return tabShellWithPlugins(newProjectMainWidgetGlimmerSearch, plugins)
-	case ShellTopBar:
-		return topbarShellWithPlugins(plugins)
-	default:
-		return tabShellWithPlugins(newProjectMainWidgetGlimmerRail, plugins)
-	}
-}
-
-// tabShellWithPlugins inserts one tab per plugin after the Settings tab in
-// a TabView-based shell template.
-func tabShellWithPlugins(base string, plugins []string) string {
-	if len(plugins) == 0 {
-		return base
-	}
+// given AppShell variant, extended with one page per selected plugin. Every
+// variant hosts the same pages (Home, Settings, plus plugins) — the root is
+// inputs.NewAppShell("main-shell") with the picked variant applied
+// (catalog.ApplyVariant(shell, "AppShell", <name>)) — so swapping the
+// variant re-skins the app without touching page code.
+func shellGlimmerTemplate(variant string, plugins []string) string {
 	var b strings.Builder
-	for _, slug := range plugins {
-		// goread requires AddTab's page as a bare identifier, so bind
-		// the constructor first — an inline New…() call is rejected.
-		varName := "plugin" + strings.ReplaceAll(pluginExport(slug), " ", "")
-		fmt.Fprintf(&b, "\t%s := New%s()\n\tshell.AddTab(%q, %s)\n", varName, pluginType(slug), pluginTitle(slug), varName)
-	}
-	anchor := "\tshell.SetTabIconByName(1, \"settings\")\n"
-	if strings.Contains(base, anchor) {
-		return strings.Replace(base, anchor, anchor+b.String(), 1)
-	}
-	return base
-}
+	b.WriteString(`// main_widget.glimmer.go — the UI layout for the main page.
+// Authored in the designer. The Build() method below is called by the
+// garnish generator and should not be edited by hand.
 
-// drawerShellWithPlugins renders the drawer shell with one stack page and
-// nav button per plugin.
-func drawerShellWithPlugins(plugins []string) string {
-	var pages, nav strings.Builder
-	idx := 2
-	for _, slug := range plugins {
-		typ := pluginType(slug)
-		varName := "plugin" + strings.ReplaceAll(pluginExport(slug), " ", "")
-		fmt.Fprintf(&pages, "\t%s := New%s()\n\tstack.AddChild(%s)\n", varName, typ, varName)
-		fmt.Fprintf(&nav, "\t%sBtn := inputs.NewButton(\"main-nav-%d\", %q)\n", varName, idx, pluginTitle(slug))
-		fmt.Fprintf(&nav, "\tcatalog.ApplyVariant(%sBtn, \"Button\", \"Text\")\n", varName)
-		fmt.Fprintf(&nav, "\t%sBtn.SetStartIcon(\"extension\")\n", varName)
-		fmt.Fprintf(&nav, "\t%sBtn.SubscribeClicked(func() { stack.Select(%d); drawer.Open = false })\n", varName, idx)
-		fmt.Fprintf(&nav, "\tnav.AddChild(%sBtn)\n", varName)
-		idx++
-	}
-	src := newProjectMainWidgetGlimmerDrawer
-	src = strings.Replace(src,
-		"\tstack.AddChild(settings)\n",
-		"\tstack.AddChild(settings)\n"+pages.String(),
-		1)
-	src = strings.Replace(src,
-		"\tsettingsBtn.SubscribeClicked(func() { stack.Select(1); drawer.Open = false })\n\tnav.AddChild(settingsBtn)\n",
-		"\tsettingsBtn.SubscribeClicked(func() { stack.Select(1); drawer.Open = false })\n\tnav.AddChild(settingsBtn)\n"+nav.String(),
-		1)
-	return src
-}
+package pages
 
-// sidebarShellWithPlugins renders the sidebar shell with one stack page and
-// nav button per plugin. Unlike the drawer, the sidebar never closes, so
-// the nav handlers select without dismissing anything.
-func sidebarShellWithPlugins(plugins []string) string {
-	var pages, nav strings.Builder
-	idx := 2
-	for _, slug := range plugins {
-		typ := pluginType(slug)
-		varName := "plugin" + strings.ReplaceAll(pluginExport(slug), " ", "")
-		fmt.Fprintf(&pages, "\t%s := New%s()\n\tstack.AddChild(%s)\n", varName, typ, varName)
-		fmt.Fprintf(&nav, "\t%sBtn := inputs.NewButton(\"main-nav-%d\", %q)\n", varName, idx, pluginTitle(slug))
-		fmt.Fprintf(&nav, "\tcatalog.ApplyVariant(%sBtn, \"Button\", \"Text\")\n", varName)
-		fmt.Fprintf(&nav, "\t%sBtn.SetStartIcon(\"extension\")\n", varName)
-		fmt.Fprintf(&nav, "\t%sBtn.SubscribeClicked(func() { stack.Select(%d) })\n", varName, idx)
-		fmt.Fprintf(&nav, "\tnav.AddChild(%sBtn)\n", varName)
-		idx++
-	}
-	src := newProjectMainWidgetGlimmerSidebar
-	src = strings.Replace(src,
-		"\tstack.AddChild(settings)\n",
-		"\tstack.AddChild(settings)\n"+pages.String(),
-		1)
-	src = strings.Replace(src,
-		"\tsettingsBtn.SubscribeClicked(func() { stack.Select(1) })\n\tnav.AddChild(settingsBtn)\n",
-		"\tsettingsBtn.SubscribeClicked(func() { stack.Select(1) })\n\tnav.AddChild(settingsBtn)\n"+nav.String(),
-		1)
-	return src
-}
+import (
+	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+)
 
-// topbarShellWithPlugins renders the top-bar shell with one stack page and
-// bar button per plugin.
-func topbarShellWithPlugins(plugins []string) string {
-	var pages, nav strings.Builder
-	idx := 2
-	for _, slug := range plugins {
-		typ := pluginType(slug)
-		varName := "plugin" + strings.ReplaceAll(pluginExport(slug), " ", "")
-		fmt.Fprintf(&pages, "\t%s := New%s()\n\tstack.AddChild(%s)\n", varName, typ, varName)
-		fmt.Fprintf(&nav, "\t%sBtn := inputs.NewButton(\"main-nav-%d\", %q)\n", varName, idx, pluginTitle(slug))
-		fmt.Fprintf(&nav, "\tcatalog.ApplyVariant(%sBtn, \"Button\", \"Text\")\n", varName)
-		fmt.Fprintf(&nav, "\t%sBtn.SubscribeClicked(func() { stack.Select(%d) })\n", varName, idx)
-		fmt.Fprintf(&nav, "\tnav.AddChild(%sBtn)\n", varName)
-		idx++
+// Build installs the app shell: a navigation chrome around the app's
+// pages, one shown at a time. The chrome is the ` + variant + ` variant
+// of glimmer's AppShell; to re-skin, change the variant
+// catalog.ApplyVariant is called with — the pages stay the same.
+func (m *MainWidget) Build() {
+	m.SetLayout(layout.NewVerticalLayout(0))
+	alert := inputs.NewNotificationList("main-alert")
+	catalog.ApplyVariant(alert, "NotificationList", "Stack")
+	alert.MaxVisible = 1
+	alert.Open = false
+	m.AddChild(alert)
+	shell := inputs.NewAppShell("main-shell")
+	catalog.ApplyVariant(shell, "AppShell", ` + strconv.Quote(variant) + `)
+	shell.SetStretch(1, 1)
+	home := inputs.NewContainer("home-page")
+	home.SetLayout(layout.NewVerticalLayout(8))
+	homeLabel := inputs.NewLabel("home-page-label", "Welcome to your new project")
+	home.AddChild(homeLabel)
+	shell.AddPage("Home", "home", home)
+	settings := inputs.NewContainer("settings-page")
+	settings.SetLayout(layout.NewVerticalLayout(8))
+	settingsLabel := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
+	settings.AddChild(settingsLabel)
+	shell.AddPage("Settings", "settings", settings)
+	m.AddChild(shell)
+}
+`)
+	src := b.String()
+	if len(plugins) > 0 {
+		var pages strings.Builder
+		for _, slug := range plugins {
+			// goread requires AddPage's page as a bare identifier, so bind
+			// the constructor first — an inline New…() call is rejected.
+			varName := "plugin" + strings.ReplaceAll(pluginExport(slug), " ", "")
+			fmt.Fprintf(&pages, "\t%s := New%s()\n\tshell.AddPage(%q, \"extension\", %s)\n", varName, pluginType(slug), pluginTitle(slug), varName)
+		}
+		anchor := "\tshell.AddPage(\"Settings\", \"settings\", settings)\n"
+		src = strings.Replace(src, anchor, anchor+pages.String(), 1)
 	}
-	src := newProjectMainWidgetGlimmerTopBar
-	src = strings.Replace(src,
-		"\tstack.AddChild(settings)\n",
-		"\tstack.AddChild(settings)\n"+pages.String(),
-		1)
-	src = strings.Replace(src,
-		"\tsettingsBtn.SubscribeClicked(func() { stack.Select(1) })\n\tnav.AddChild(settingsBtn)\n",
-		"\tsettingsBtn.SubscribeClicked(func() { stack.Select(1) })\n\tnav.AddChild(settingsBtn)\n"+nav.String(),
-		1)
 	return src
 }
 
@@ -586,336 +523,6 @@ func ApplyProjectTheme() {
 		return
 	}
 	theme.SetTheme(themes.Build(tokens))
-}
-`
-
-const newProjectMainWidgetGlimmerRail = `// main_widget.glimmer.go — the UI layout for the main page.
-// Authored in the designer. The Build() method below is called by the
-// garnish generator and should not be edited by hand.
-
-package pages
-
-import (
-	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-)
-
-// Build installs the side-rail shell: an icon-only left nav rail hosting
-// the app's pages. To re-skin, swap this container for another MainWidget
-// variant — the pages stay the same.
-func (m *MainWidget) Build() {
-	m.SetLayout(layout.NewVerticalLayout(0))
-	alert := inputs.NewNotificationList("main-alert")
-	catalog.ApplyVariant(alert, "NotificationList", "Stack")
-	alert.MaxVisible = 1
-	alert.Open = false
-	m.AddChild(alert)
-	shell := inputs.NewTabView("main-shell")
-	shell.RailWidth = 80
-	shell.Vertical = true
-	shell.IconOnly = true
-	shell.NavRail = true
-	home := inputs.NewContainer("home-page")
-	home.SetLayout(layout.NewVerticalLayout(8))
-	homeLabel := inputs.NewLabel("home-page-label", "Welcome to your new project")
-	home.AddChild(homeLabel)
-	shell.AddTab("Home", home)
-	shell.SetTabIconByName(0, "home")
-	settings := inputs.NewContainer("settings-page")
-	settings.SetLayout(layout.NewVerticalLayout(8))
-	settingsLabel := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
-	settings.AddChild(settingsLabel)
-	shell.AddTab("Settings", settings)
-	shell.SetTabIconByName(1, "settings")
-	shell.SetStretch(1, 1)
-	m.AddChild(shell)
-}
-`
-
-const newProjectMainWidgetGlimmerTopTabs = `// main_widget.glimmer.go — the UI layout for the main page.
-// Authored in the designer. The Build() method below is called by the
-// garnish generator and should not be edited by hand.
-
-package pages
-
-import (
-	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-)
-
-// Build installs the top-tabs shell: a horizontal tab strip above the
-// app's pages. To re-skin, swap this container for another MainWidget
-// variant — the pages stay the same.
-func (m *MainWidget) Build() {
-	m.SetLayout(layout.NewVerticalLayout(0))
-	alert := inputs.NewNotificationList("main-alert")
-	catalog.ApplyVariant(alert, "NotificationList", "Stack")
-	alert.MaxVisible = 1
-	alert.Open = false
-	m.AddChild(alert)
-	shell := inputs.NewTabView("main-shell")
-	shell.Emphasis = inputs.TabPrimary
-	home := inputs.NewContainer("home-page")
-	home.SetLayout(layout.NewVerticalLayout(8))
-	homeLabel := inputs.NewLabel("home-page-label", "Welcome to your new project")
-	home.AddChild(homeLabel)
-	shell.AddTab("Home", home)
-	shell.SetTabIconByName(0, "home")
-	settings := inputs.NewContainer("settings-page")
-	settings.SetLayout(layout.NewVerticalLayout(8))
-	settingsLabel := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
-	settings.AddChild(settingsLabel)
-	shell.AddTab("Settings", settings)
-	shell.SetTabIconByName(1, "settings")
-	shell.SetStretch(1, 1)
-	m.AddChild(shell)
-}
-`
-
-const newProjectMainWidgetGlimmerDrawer = `// main_widget.glimmer.go — the UI layout for the main page.
-// Authored in the designer. The Build() method below is called by the
-// garnish generator and should not be edited by hand.
-
-package pages
-
-import (
-	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
-)
-
-// Build installs the drawer shell: a top bar with a hamburger button over
-// the app's pages, navigated from a temporary drawer. To re-skin, swap this
-// container for another MainWidget variant — the pages stay the same.
-func (m *MainWidget) Build() {
-	m.SetLayout(layout.NewVerticalLayout(0))
-	alert := inputs.NewNotificationList("main-alert")
-	catalog.ApplyVariant(alert, "NotificationList", "Stack")
-	alert.MaxVisible = 1
-	alert.Open = false
-	m.AddChild(alert)
-	bar := inputs.NewContainer("main-bar")
-	bar.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	menu := inputs.NewButton("main-menu", "")
-	catalog.ApplyVariant(menu, "Button", "Icon")
-	menu.SetStartIcon("menu")
-	menu.Tooltip = "Menu"
-	bar.AddChild(menu)
-	title := inputs.NewLabel("main-title", "My Project")
-	bar.AddChild(title)
-	m.AddChild(bar)
-
-	stack := inputs.NewStackedWidget("main-stack")
-	home := inputs.NewContainer("home-page")
-	home.SetLayout(layout.NewVerticalLayout(8))
-	homeLabel := inputs.NewLabel("home-page-label", "Welcome to your new project")
-	home.AddChild(homeLabel)
-	stack.AddChild(home)
-	settings := inputs.NewContainer("settings-page")
-	settings.SetLayout(layout.NewVerticalLayout(8))
-	settingsLabel := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
-	settings.AddChild(settingsLabel)
-	stack.AddChild(settings)
-	stack.SetStretch(1, 1)
-	m.AddChild(stack)
-
-	drawer := inputs.NewDrawer("main-drawer")
-	drawer.Anchor = inputs.DrawerLeft
-	drawer.Variant = inputs.DrawerTemporary
-	drawer.Size = 240
-	nav := inputs.NewContainer("main-nav")
-	nav.SetLayout(layout.NewVerticalLayout(4))
-	homeBtn := inputs.NewButton("main-nav-0", "Home")
-	catalog.ApplyVariant(homeBtn, "Button", "Text")
-	homeBtn.SetStartIcon("home")
-	homeBtn.SubscribeClicked(func() { stack.Select(0); drawer.Open = false })
-	nav.AddChild(homeBtn)
-	settingsBtn := inputs.NewButton("main-nav-1", "Settings")
-	catalog.ApplyVariant(settingsBtn, "Button", "Text")
-	settingsBtn.SetStartIcon("settings")
-	settingsBtn.SubscribeClicked(func() { stack.Select(1); drawer.Open = false })
-	nav.AddChild(settingsBtn)
-	drawer.AddChild(nav)
-	m.AddChild(drawer)
-
-	menu.SubscribeClicked(func() { drawer.Toggle() })
-}
-`
-
-const newProjectMainWidgetGlimmerSidebar = `// main_widget.glimmer.go — the UI layout for the main page.
-// Authored in the designer. The Build() method below is called by the
-// garnish generator and should not be edited by hand.
-
-package pages
-
-import (
-	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
-)
-
-// Build installs the sidebar shell: an always-visible labeled left sidebar
-// beside the app's pages. To re-skin, swap this container for another
-// MainWidget variant — the pages stay the same.
-func (m *MainWidget) Build() {
-	m.SetLayout(layout.NewHorizontalLayout(0))
-	stack := inputs.NewStackedWidget("main-stack")
-	home := inputs.NewContainer("home-page")
-	home.SetLayout(layout.NewVerticalLayout(8))
-	homeLabel := inputs.NewLabel("home-page-label", "Welcome to your new project")
-	home.AddChild(homeLabel)
-	stack.AddChild(home)
-	settings := inputs.NewContainer("settings-page")
-	settings.SetLayout(layout.NewVerticalLayout(8))
-	settingsLabel := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
-	settings.AddChild(settingsLabel)
-	stack.AddChild(settings)
-
-	drawer := inputs.NewDrawer("main-drawer")
-	drawer.Anchor = inputs.DrawerLeft
-	drawer.Variant = inputs.DrawerPermanent
-	drawer.Open = true
-	drawer.Size = 240
-	side := inputs.NewContainer("main-side")
-	side.SetLayout(layout.NewVerticalLayout(8))
-	alert := inputs.NewNotificationList("main-alert")
-	catalog.ApplyVariant(alert, "NotificationList", "Stack")
-	alert.MaxVisible = 1
-	alert.Open = false
-	side.AddChild(alert)
-	header := inputs.NewContainer("main-side-header")
-	header.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	title := inputs.NewLabel("main-title", "My Project")
-	header.AddChild(title)
-	side.AddChild(header)
-	nav := inputs.NewContainer("main-nav")
-	nav.SetLayout(layout.NewVerticalLayout(4))
-	homeBtn := inputs.NewButton("main-nav-0", "Home")
-	catalog.ApplyVariant(homeBtn, "Button", "Text")
-	homeBtn.SetStartIcon("home")
-	homeBtn.SubscribeClicked(func() { stack.Select(0) })
-	nav.AddChild(homeBtn)
-	settingsBtn := inputs.NewButton("main-nav-1", "Settings")
-	catalog.ApplyVariant(settingsBtn, "Button", "Text")
-	settingsBtn.SetStartIcon("settings")
-	settingsBtn.SubscribeClicked(func() { stack.Select(1) })
-	nav.AddChild(settingsBtn)
-	side.AddChild(nav)
-	drawer.AddChild(side)
-	m.AddChild(drawer)
-
-	stack.SetStretch(1, 1)
-	m.AddChild(stack)
-}
-`
-
-const newProjectMainWidgetGlimmerSearch = `// main_widget.glimmer.go — the UI layout for the main page.
-// Authored in the designer. The Build() method below is called by the
-// garnish generator and should not be edited by hand.
-
-package pages
-
-import (
-	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
-)
-
-// Build installs the search-header shell: a search field over a tabbed
-// content stack. To re-skin, swap this container for another MainWidget
-// variant — the pages stay the same.
-func (m *MainWidget) Build() {
-	m.SetLayout(layout.NewVerticalLayout(0))
-	bar := inputs.NewContainer("main-bar")
-	bar.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	search := inputs.NewTextInput("main-search")
-	search.SetPlaceholder("Search")
-	bar.AddChild(search)
-	m.AddChild(bar)
-
-	alert := inputs.NewNotificationList("main-alert")
-	catalog.ApplyVariant(alert, "NotificationList", "Stack")
-	alert.MaxVisible = 1
-	alert.Open = false
-	m.AddChild(alert)
-	shell := inputs.NewTabView("main-shell")
-	shell.Emphasis = inputs.TabPrimary
-	home := inputs.NewContainer("home-page")
-	home.SetLayout(layout.NewVerticalLayout(8))
-	homeLabel := inputs.NewLabel("home-page-label", "Welcome to your new project")
-	home.AddChild(homeLabel)
-	shell.AddTab("Home", home)
-	shell.SetTabIconByName(0, "home")
-	settings := inputs.NewContainer("settings-page")
-	settings.SetLayout(layout.NewVerticalLayout(8))
-	settingsLabel := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
-	settings.AddChild(settingsLabel)
-	shell.AddTab("Settings", settings)
-	shell.SetTabIconByName(1, "settings")
-	shell.SetStretch(1, 1)
-	m.AddChild(shell)
-}
-`
-
-const newProjectMainWidgetGlimmerTopBar = `// main_widget.glimmer.go — the UI layout for the main page.
-// Authored in the designer. The Build() method below is called by the
-// garnish generator and should not be edited by hand.
-
-package pages
-
-import (
-	"github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-	"github.com/ricochet2200/glimmer/theme"
-)
-
-// Build installs the top-bar shell: a title bar with inline page buttons
-// over the app's pages. To re-skin, swap this container for another
-// MainWidget variant — the pages stay the same.
-func (m *MainWidget) Build() {
-	m.SetLayout(layout.NewVerticalLayout(0))
-	stack := inputs.NewStackedWidget("main-stack")
-	home := inputs.NewContainer("home-page")
-	home.SetLayout(layout.NewVerticalLayout(8))
-	homeLabel := inputs.NewLabel("home-page-label", "Welcome to your new project")
-	home.AddChild(homeLabel)
-	stack.AddChild(home)
-	settings := inputs.NewContainer("settings-page")
-	settings.SetLayout(layout.NewVerticalLayout(8))
-	settingsLabel := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
-	settings.AddChild(settingsLabel)
-	stack.AddChild(settings)
-
-	alert := inputs.NewNotificationList("main-alert")
-	catalog.ApplyVariant(alert, "NotificationList", "Stack")
-	alert.MaxVisible = 1
-	alert.Open = false
-	m.AddChild(alert)
-	bar := inputs.NewContainer("main-bar")
-	bar.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	title := inputs.NewLabel("main-title", "My Project")
-	bar.AddChild(title)
-	nav := inputs.NewContainer("main-nav")
-	nav.SetLayout(layout.NewHorizontalLayout(4))
-	homeBtn := inputs.NewButton("main-nav-0", "Home")
-	catalog.ApplyVariant(homeBtn, "Button", "Text")
-	homeBtn.SubscribeClicked(func() { stack.Select(0) })
-	nav.AddChild(homeBtn)
-	settingsBtn := inputs.NewButton("main-nav-1", "Settings")
-	catalog.ApplyVariant(settingsBtn, "Button", "Text")
-	settingsBtn.SubscribeClicked(func() { stack.Select(1) })
-	nav.AddChild(settingsBtn)
-	bar.AddChild(nav)
-	m.AddChild(bar)
-
-	stack.SetStretch(1, 1)
-	m.AddChild(stack)
 }
 `
 

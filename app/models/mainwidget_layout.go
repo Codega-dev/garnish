@@ -1,70 +1,108 @@
 package models
 
+import (
+	"sort"
+
+	glimcat "github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
 // MainWidget layout variants: the six app-level shells a garnish project's
 // MainWidget root can wear. Every one of them is a glimmer AppShell chrome —
 // the root is inputs.NewAppShell("main-shell") with the picked variant applied
 // (catalog.ApplyVariant(shell, "AppShell", <name>)) — and the page set is
 // identical across variants, so switching one re-skins the app without
-// touching page code. This table is the single source of truth both the New
-// Project wizard and the designer's inspector (variant combo, Window rows)
-// read, so the two surfaces can never disagree on names or order.
+// touching page code.
+//
+// There is no garnish copy of the variant list: the names, their order and
+// their validity come from glimmer's own AppShell catalog
+// (catalog.RegisterEnumVariants("AppShell", "Nav", …), read through
+// glimcat.VariantsInfo), so a new chrome shape reaches every garnish
+// surface — wizard picker, inspector combo, scaffold — the moment glimmer
+// ships it.
 //
 // It lives in app/models — not in glimmer (app shells must not leak into
 // the framework) and not in pages (the widgets/ inspector also reads it,
 // and widgets cannot import pages).
 //
-// A kind is the AppShell variant name (Props["Shell"] on the root node). An
-// older project persisted the kebab-case name instead; NormalizeMainWidgetLayout
-// reads both, so a legacy root still picks up its layout on open.
+// A kind is the AppShell variant name (Props["Shell"] on the root node, the
+// name ApplyVariant was applied with). An older project persisted the
+// kebab-case ShellKind name instead ("rail", "search-header", …);
+// NormalizeMainWidgetLayout reads both, so a legacy root still picks up
+// its layout on open.
 
-// MainWidget variant names are the named variants of glimmer's AppShell
-// chrome (catalog.RegisterEnumVariants("AppShell", "Nav", …)), one per layout:
-// the designer applies the picked one with catalog.ApplyVariant(shell,
-// "AppShell", <name>) and persists the name on the root node's "Shell" prop.
-// The table below is the picker order and the label each name shows.
-const (
-	LayoutRail    = "Rail"
-	LayoutTopTabs = "Top Tabs"
-	LayoutDrawer  = "Drawer"
-	LayoutSidebar = "Sidebar"
-	LayoutSearch  = "Search Header"
-	LayoutTopBar  = "Top Bar"
-)
-
-// MainWidgetLayout is one app-level layout: its AppShell variant name and its
-// picker-facing label.
+// MainWidgetLayout is one app-level layout: its AppShell variant name (the
+// value catalog.ApplyVariant is called with) and its picker-facing label.
 type MainWidgetLayout struct {
 	Kind  string
 	Label string
 }
 
-// MainWidgetLayouts lists the six app-level layouts in picker order.
-func MainWidgetLayouts() []MainWidgetLayout {
-	return []MainWidgetLayout{
-		{Kind: LayoutRail, Label: "Side rail"},
-		{Kind: LayoutTopTabs, Label: "Top tabs"},
-		{Kind: LayoutDrawer, Label: "Hamburger drawer"},
-		{Kind: LayoutSidebar, Label: "Sidebar"},
-		{Kind: LayoutSearch, Label: "Search header"},
-		{Kind: LayoutTopBar, Label: "Top bar"},
+// AppShellVariants lists the AppShell chrome variants in picker order —
+// glimmer's registration order over the ShellNav enum values, which is the
+// chrome order (rail, top tabs, drawer, sidebar, search header, top bar).
+func AppShellVariants() []MainWidgetLayout {
+	var out []MainWidgetLayout
+	for _, v := range glimcat.VariantsInfo("AppShell") {
+		out = append(out, MainWidgetLayout{Kind: v.Name, Label: v.Name})
 	}
+	if len(out) == 0 {
+		// The AppShell variants are registered by the inputs package's
+		// init(); fall back to the enum's own order if a binary somehow
+		// reads this table before that ran.
+		for i := range appShellNavValues {
+			out = append(out, MainWidgetLayout{Kind: appShellNavValues[i].String()})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return shellNavOrder(out[i].Kind) < shellNavOrder(out[j].Kind) })
+	return out
+}
+
+// appShellNavValues is the ShellNav enum in chrome order, indexed by value.
+var appShellNavValues = []inputs.ShellNav{
+	inputs.ShellRail,
+	inputs.ShellTopTabs,
+	inputs.ShellDrawer,
+	inputs.ShellSidebar,
+	inputs.ShellSearchHeader,
+	inputs.ShellTopBar,
+}
+
+// shellNavOrder ranks a variant name by its ShellNav value (unknown names
+// sort last, keeping the stable picker order intact).
+func shellNavOrder(kind string) int {
+	for i, v := range appShellNavValues {
+		if v.String() == kind {
+			return i
+		}
+	}
+	return len(appShellNavValues)
+}
+
+// LayoutRailName is the default MainWidget layout: the Rail variant of
+// glimmer's AppShell chrome.
+func LayoutRailName() string { return inputs.ShellRail.String() }
+
+// IsMainWidgetLayoutKind reports whether kind names one of the app-level
+// layouts (any variant glimmer's AppShell registers).
+func IsMainWidgetLayoutKind(kind string) bool {
+	for _, v := range glimcat.VariantsInfo("AppShell") {
+		if v.Name == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // MainWidgetLayoutLabel reports the picker-facing label for a layout kind,
-// or "" when the kind is unknown.
+// or "" when the kind is unknown. The label is the variant name itself:
+// garnish keeps no copy of a chrome's naming — glimmer's catalog is the
+// source of truth.
 func MainWidgetLayoutLabel(kind string) string {
-	for _, l := range MainWidgetLayouts() {
-		if l.Kind == kind {
-			return l.Label
-		}
+	if !IsMainWidgetLayoutKind(kind) {
+		return ""
 	}
-	return ""
-}
-
-// IsMainWidgetLayoutKind reports whether kind names one of the six
-// app-level layouts.
-func IsMainWidgetLayoutKind(kind string) bool {
-	return MainWidgetLayoutLabel(kind) != ""
+	return kind
 }
 
 // DetectMainWidgetLayout best-effort reads the layout variant off a MainWidget
@@ -77,56 +115,57 @@ func IsMainWidgetLayoutKind(kind string) bool {
 // old or hand-edited project still opens onto the default.
 func DetectMainWidgetLayout(root *NodeJSON) string {
 	if root == nil {
-		return LayoutRail
+		return inputs.ShellRail.String()
 	}
 	if shell := findNodeByType(root, "AppShell"); shell != nil {
 		return NormalizeMainWidgetLayout(variantName(shell))
 	}
 	host := findShellHost(root)
 	if host == nil {
-		return LayoutRail
+		return inputs.ShellRail.String()
 	}
 	if host.Type == "TabView" {
 		if hasDirectTextInputChild(root) {
-			return LayoutSearch
+			return inputs.ShellSearchHeader.String()
 		}
 		if b, ok := host.Props["Vertical"].(bool); ok && b {
-			return LayoutRail
+			return inputs.ShellRail.String()
 		}
-		return LayoutTopTabs
+		return inputs.ShellTopTabs.String()
 	}
 	if drawer := findNodeByType(root, "Drawer"); drawer != nil {
 		if variantName(drawer) == "Permanent" {
-			return LayoutSidebar
+			return inputs.ShellSidebar.String()
 		}
-		return LayoutDrawer
+		return inputs.ShellDrawer.String()
 	}
-	return LayoutTopBar
+	return inputs.ShellTopBar.String()
 }
 
-// NormalizeMainWidgetLayout maps a recorded layout name onto one of the six
-// variants, accepting the legacy kebab-case names an older project persisted
-// ("rail", "search-header", …) so the inspector's picker and the re-skin both
-// read the same kind. Unknown input reports the rail default.
+// NormalizeMainWidgetLayout maps a recorded layout name onto one of the
+// variants, accepting the legacy kebab-case ShellKind names an older
+// project persisted ("rail", "search-header", …) so the inspector's picker
+// and the re-skin both read the same kind. Unknown input reports the rail
+// default.
 func NormalizeMainWidgetLayout(kind string) string {
 	if IsMainWidgetLayoutKind(kind) {
 		return kind
 	}
 	switch kind {
 	case "rail":
-		return LayoutRail
+		return inputs.ShellRail.String()
 	case "top-tabs":
-		return LayoutTopTabs
+		return inputs.ShellTopTabs.String()
 	case "drawer":
-		return LayoutDrawer
+		return inputs.ShellDrawer.String()
 	case "sidebar":
-		return LayoutSidebar
+		return inputs.ShellSidebar.String()
 	case "search-header":
-		return LayoutSearch
+		return inputs.ShellSearchHeader.String()
 	case "top-bar":
-		return LayoutTopBar
+		return inputs.ShellTopBar.String()
 	}
-	return LayoutRail
+	return inputs.ShellRail.String()
 }
 
 // findShellHost returns the first TabView/StackedWidget in document order —

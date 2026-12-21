@@ -1192,7 +1192,7 @@ func (d *Designer) populateInspector(slot core.Widget) {
 			return
 		}
 		pre := doc.Clone()
-		if err := ReskinRootShell(doc, ParseShellKind(kind), d.registry); err != nil {
+		if err := ReskinRootShell(doc, kind, d.registry); err != nil {
 			return
 		}
 		c.Reset(doc)

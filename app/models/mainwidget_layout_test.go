@@ -34,23 +34,23 @@ func stackHost() NodeJSON {
 	}}
 }
 
-// TestMainWidgetLayouts_CoversSix pins the shared variant table: six kinds
-// in picker order, every kind labeled, labels unique.
-func TestMainWidgetLayouts_CoversSix(t *testing.T) {
-	layouts := MainWidgetLayouts()
+// TestAppShellVariants_CoversSix pins the shared variant table: six kinds
+// in picker order, every kind a valid glimmer AppShell variant, unique.
+func TestAppShellVariants_CoversSix(t *testing.T) {
+	layouts := AppShellVariants()
 	if len(layouts) != 6 {
-		t.Fatalf("MainWidgetLayouts = %d entries, want 6", len(layouts))
+		t.Fatalf("AppShellVariants = %d entries, want 6", len(layouts))
 	}
 	seen := map[string]bool{}
 	for _, l := range layouts {
-		if l.Kind == "" || l.Label == "" {
-			t.Errorf("layout entry has empty kind/label: %+v", l)
+		if l.Kind == "" {
+			t.Errorf("layout entry has empty kind: %+v", l)
 		}
-		if seen[l.Label] {
-			t.Errorf("duplicate layout label %q", l.Label)
+		if seen[l.Kind] {
+			t.Errorf("duplicate layout kind %q", l.Kind)
 		}
-		seen[l.Label] = true
-		if MainWidgetLayoutLabel(l.Kind) != l.Label {
+		seen[l.Kind] = true
+		if MainWidgetLayoutLabel(l.Kind) != l.Kind {
 			t.Errorf("MainWidgetLayoutLabel(%q) mismatch", l.Kind)
 		}
 		if !IsMainWidgetLayoutKind(l.Kind) {

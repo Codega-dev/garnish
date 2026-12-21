@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 
+	"example.com/garnish/app/models"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -226,18 +228,19 @@ func (d *ProjectDialog) ProjectPath() string {
 	return strings.TrimSpace(d.path.Text())
 }
 
-// Shell reports the layout the user picked for the new project, defaulting
-// to the side rail when the dialog predates the picker (nil radio) or names
-// an unknown option. The radio order matches AllShellKinds, so a new
-// MainWidget variant extends the picker without touching this mapping.
-func (d *ProjectDialog) Shell() ShellKind {
+// Shell reports the AppShell variant the user picked for the new project,
+// defaulting to Rail when the dialog predates the picker (nil radio) or
+// names an unknown option. The options come from glimmer's AppShell
+// variant list (catalog.Variants("AppShell")) — there is no garnish copy
+// of it — so a new chrome shape extends the picker with no code here.
+func (d *ProjectDialog) Shell() string {
 	if d.shell == nil {
-		return ShellRail
+		return models.LayoutRailName()
 	}
-	if idx := d.shell.SelectedIndex; idx >= 0 && idx < len(AllShellKinds) {
-		return AllShellKinds[idx]
+	if variants := glimcat.Variants("AppShell"); d.shell.SelectedIndex >= 0 && d.shell.SelectedIndex < len(variants) {
+		return variants[d.shell.SelectedIndex]
 	}
-	return ShellRail
+	return models.LayoutRailName()
 }
 
 // PluginSelection reports the core omni plugins the user checked, in wizard

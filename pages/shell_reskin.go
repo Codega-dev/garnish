@@ -2,137 +2,128 @@ package pages
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
-	"example.com/garnish/app/models/goread"
 	"example.com/garnish/app/nodeops"
 )
 
-// shell_reskin.go re-skins an opened project's MainWidget root: switching
-// the inspector's layout variant rewrites the root chrome to the picked
-// variant's template while carrying the current pages across.
+// shell_reskin.go converts a project whose root is legacy chrome (a
+// TabView rail or top-tabs host, a Drawer sidebar/hamburger, or an old
+// stack-and-buttons shell) to an AppShell root. Re-skinning in the
+// designer is a variant change on that AppShell root
+// (catalog.ApplyVariant(shell, "AppShell", <name>)) — this file only
+// performs the one-time migration onto it.
 //
 // Pages are what the user owns; chrome is what the variant owns. The
-// transplant keeps every page widget node (IDs included, so the page's own
-// wires and bindings survive) and re-titles/re-icons the new chrome's nav
-// entries from the old ones. Stack-shell nav buttons are resized to the page count
-// and rewired to stack.Select(i); tab shells get their tabLabels/tabIcons
-// rewritten. Wires touching the old chrome (senders or receivers that are
-// not transplanted pages) are dropped with it — re-skinning resets chrome
-// customizations by design, exactly as picking a fresh template would.
+// migration keeps every page node (IDs included, so the page's own wires
+// and bindings survive) and carries titles, icons and badge counts onto
+// the AppShell root: title and icon ride the page node (Props
+// "pageTitle"/"pageIcon", the shape goread/gowrite read), badges ride
+// the root's pageBadges prop, and TabBadgeCount bindings are re-pointed
+// onto the AppShell's PageBadgeCount field. Wires touching the old
+// chrome (senders or receivers that are not transplanted pages) are
+// dropped with it — the new chrome is synthesized by glimmer, exactly as
+// picking a fresh variant would.
 //
-// **invariant:** after ReskinRootShell returns nil, the root hosts exactly
-// the transplanted pages (or the template placeholders when there were
-// none), every page is reachable by index, and every stack-shell nav button
-// has a matching Select wire.
+// **invariant:** after MigrateRootShell returns nil, the root hosts an
+// inputs.AppShell carrying exactly the transplanted pages, every page is
+// reachable by index, and no TabBadgeCount binding survives on the old
+// host.
 
 type shellPage struct {
 	Node  models.NodeJSON
 	Title string
 	Icon  string
-	// Badge is the page tab's badge count (TabView shells only) and Rail
-	// its old rail index, so a re-skin carries counts across and can
-	// re-point TabBadgeCount bindings from old rails to new page order.
+	// Badge is the page's old badge count (TabView shells only), so the
+	// migration carries counts across and re-points TabBadgeCount
+	// bindings onto the AppShell's page-indexed badge field.
 	Badge int
 	Rail  int
 }
 
-// ReskinRootShell rewrites doc's MainWidget root children to the given
-// variant's chrome, carrying the current pages across. reg is the
-// designer's catalog registry (template parsing needs it, like the
-// scaffold tests). The caller owns undo/refresh (clone, Reset,
+// ReskinRootShell converts doc's MainWidget root to an AppShell root
+// wearing the given variant. The variant is carried as Props["Shell"] on
+// the root node — the recorded name the open path reads — and glimmer
+// applies it when the document is rebuilt (catalog.ApplyVariant(shell,
+// "AppShell", <name>)). The caller owns undo/refresh (clone, Reset,
 // RecordSnapshot, FireMutate) — see the inspector's variant switch.
-func ReskinRootShell(doc *models.Document, kind ShellKind, reg *catalog.Registry) error {
+func ReskinRootShell(doc *models.Document, variant string, reg *catalog.Registry) error {
 	if doc == nil {
 		return fmt.Errorf("reskin: nil document")
 	}
-	fresh, err := parseShellTemplate(kind, reg)
-	if err != nil {
-		return err
-	}
-	freshHost := findPageHost(&fresh.Root)
-	if freshHost == nil {
-		return fmt.Errorf("reskin: %q template has no page host", string(kind))
-	}
-	oldHostID := ""
-	if oldHost := findPageHost(&doc.Root); oldHost != nil {
-		oldHostID = oldHost.ID
-	}
-	pages, oldNavIDs, oldChromeIDs := extractShellPages(&doc.Root, doc.Wires)
-	if len(pages) == 0 {
-		// No pages to carry — adopt the template chrome (and its
-		// placeholders) wholesale.
-		retargetReskinBadgeBindings(doc, oldHostID, "", false, nil)
-		doc.Root.Children = fresh.Root.Children
-		carryRootChrome(&doc.Root, &fresh.Root, kind)
-		doc.Wires = append(doc.Wires, fresh.Wires...)
+	if doc.Root.Type == "AppShell" {
+		// Already migrated: re-skinning between AppShell variants is a
+		// variant change on the root, which the caller applies
+		// directly (Props["Shell"] + ApplyVariant). Nothing to carry.
+		if doc.Root.Props == nil {
+			doc.Root.Props = map[string]interface{}{}
+		}
+		doc.Root.Props["Shell"] = variant
 		return nil
 	}
-	nodes := make([]models.NodeJSON, len(pages))
-	titles := make([]string, len(pages))
-	icons := make([]string, len(pages))
+	pages, oldHostID, oldChromeIDs := extractShellPages(&doc.Root, doc.Wires)
+	shell := appShellNode(variant)
+	shell.Children = nil
+	for _, p := range pages {
+		if p.Node.Props == nil {
+			p.Node.Props = map[string]interface{}{}
+		}
+		if p.Title != "" {
+			p.Node.Props["pageTitle"] = p.Title
+		}
+		if p.Icon != "" {
+			p.Node.Props["pageIcon"] = p.Icon
+		}
+		shell.Children = append(shell.Children, p.Node)
+	}
 	badges := make([]int, len(pages))
 	for i, p := range pages {
-		nodes[i] = p.Node
-		titles[i] = p.Title
-		icons[i] = p.Icon
 		badges[i] = p.Badge
 	}
-	freshHost.Children = nodes
-	var newNavIDs []string
-	if freshHost.Type == "TabView" {
-		if freshHost.Props == nil {
-			freshHost.Props = map[string]interface{}{}
-		}
-		freshHost.Props["tabLabels"] = stringsToIface(titles)
-		freshHost.Props["tabIcons"] = stringsToIface(icons)
-		nodeops.SetTabBadges(freshHost, badges)
-	} else {
-		newNavIDs = fitNavButtonsWithIcons(&fresh.Root, freshHost, titles, icons)
-	}
-	// Wires: drop everything touching the old chrome, keep the template's
-	// non-nav wires (e.g. the drawer hamburger toggle), and synthesize
-	// canonical nav wires for the new buttons.
+	nodeops.SetPageBadges(&shell, badges)
+	// Wires touching the old chrome go with it; page-internal wires
+	// survive — their endpoints moved with the pages.
 	doc.Wires = dropChromeWires(doc.Wires, oldChromeIDs)
-	for _, w := range fresh.Wires {
-		if !isNavSender(w.SenderID, oldNavIDs) && !isNavSender(w.SenderID, templateNavIDs(&fresh.Root)) {
-			doc.Wires = append(doc.Wires, w)
-		}
+	// Badge bindings: old rail r's TabBadgeCount binding feeds page r's
+	// PageBadgeCount on the new root; a binding whose page did not
+	// survive is dropped (there is no destination to feed).
+	oldToNew := map[int]int{}
+	for i, p := range pages {
+		oldToNew[p.Rail] = i
 	}
-	doc.Wires = append(doc.Wires, navWires(newNavIDs, freshHost.ID)...)
-	retargetReskinBadgeBindings(doc, oldHostID, freshHost.ID, freshHost.Type == "TabView", pages)
-	doc.Root.Children = fresh.Root.Children
-	carryRootChrome(&doc.Root, &fresh.Root, kind)
+	migrateBadgeBindings(doc, oldHostID, shell.ID, oldToNew)
+	doc.Root.Children = []models.NodeJSON{shell}
 	return nil
 }
 
-// parseShellTemplate parses the scaffold template for kind into a document,
-// the same way the scaffold tests do. The temp file keeps the
-// main_widget.glimmer.go name because goread derives the Build receiver
-// from the filename.
-func parseShellTemplate(kind ShellKind, reg *catalog.Registry) (*models.Document, error) {
-	dir, err := os.MkdirTemp("", "reskin-mainwidget")
-	if err != nil {
-		return nil, err
+// MigrateRootShell converts a legacy root (TabView rail/tabs, Drawer, or
+// stack-and-buttons shell) to an AppShell root once. A root that is
+// already an AppShell is a no-op beyond recording its variant. reg is the
+// designer's catalog registry, kept for call-site symmetry with the
+// scaffold path.
+func MigrateRootShell(doc *models.Document, variant string, reg *catalog.Registry) error {
+	return ReskinRootShell(doc, variant, reg)
+}
+
+// appShellNode builds the fresh AppShell root node for variant: the chrome
+// is recorded as Props["Shell"] — the recorded name the open path and the
+// inspector read — and glimmer applies it with
+// catalog.ApplyVariant(shell, "AppShell", <name>) when the document is
+// rebuilt.
+func appShellNode(variant string) models.NodeJSON {
+	return models.NodeJSON{
+		ID:   "main-shell",
+		Type: "AppShell",
+		Props: map[string]interface{}{
+			"Shell": variant,
+		},
 	}
-	defer os.RemoveAll(dir)
-	path := filepath.Join(dir, "main_widget.glimmer.go")
-	if err := os.WriteFile(path, []byte(shellGlimmerTemplate(kind, nil)), 0o644); err != nil {
-		return nil, err
-	}
-	doc, err := goread.Parse(path, reg)
-	if err != nil {
-		return nil, fmt.Errorf("reskin: parse %q template: %w", string(kind), err)
-	}
-	return doc, nil
 }
 
 // findPageHost returns the first TabView/StackedWidget in document order —
-// the shell's page host. Hosts precede page content structurally, so a
-// nested tab strip inside a page never wins over the shell.
+// the legacy shell's page host. Hosts precede page content structurally,
+// so a nested tab strip inside a page never wins over the shell.
 func findPageHost(root *models.NodeJSON) *models.NodeJSON {
 	if root == nil {
 		return nil
@@ -148,26 +139,27 @@ func findPageHost(root *models.NodeJSON) *models.NodeJSON {
 	return nil
 }
 
-// extractShellPages pulls the hosted pages out of a MainWidget root with
-// their nav titles and icons. It also reports the nav button IDs (for wire
-// cleanup) and every non-page chrome ID (old wires touching those go away
-// with the chrome).
-func extractShellPages(root *models.NodeJSON, wires []models.Wire) (pages []shellPage, navIDs []string, chromeIDs map[string]bool) {
+// extractShellPages pulls the hosted pages out of a legacy MainWidget root
+// with their nav titles, icons and badge counts, and reports the old host
+// ID (badge-binding retarget source) and every non-page chrome ID (old
+// wires touching those go away with the chrome).
+func extractShellPages(root *models.NodeJSON, wires []models.Wire) (pages []shellPage, hostID string, chromeIDs map[string]bool) {
 	chromeIDs = map[string]bool{}
 	host := findPageHost(root)
 	if host == nil {
 		shellCollectIDs(root, chromeIDs)
-		return nil, nil, chromeIDs
+		return nil, "", chromeIDs
 	}
+	hostID = host.ID
 	if host.Type == "TabView" {
 		labels := tabLabelStrings(host)
 		icons := tabIconStrings(host)
 		// Walk destination rails, not children: spacer rails own no
 		// child (blind child order misaligns every label past one) and
 		// action menu hosts are chrome, not pages (carrying one would
-		// duplicate the fresh template's own menu). Labels carry
+		// duplicate the fresh chrome's own menu). Labels carry
 		// verbatim — even "" — with the child ID only as fallback past
-		// the recorded labels, so a re-skin never renames a tab.
+		// the recorded labels, so the migration never renames a tab.
 		for _, r := range nodeops.TabPageRails(host) {
 			cp := nodeops.TabChildPosAt(host, r)
 			if cp < 0 || cp >= len(host.Children) {
@@ -197,9 +189,8 @@ func extractShellPages(root *models.NodeJSON, wires []models.Wire) (pages []shel
 					icon = buttonIcon(btn)
 				}
 			}
-			pages = append(pages, shellPage{Node: child, Title: title, Icon: icon})
+			pages = append(pages, shellPage{Node: child, Title: title, Icon: icon, Rail: i})
 		}
-		navIDs = ids
 	}
 	pageIDs := map[string]bool{}
 	for _, p := range pages {
@@ -212,43 +203,40 @@ func extractShellPages(root *models.NodeJSON, wires []models.Wire) (pages []shel
 			chromeIDs[id] = true
 		}
 	}
-	return pages, navIDs, chromeIDs
+	return pages, hostID, chromeIDs
 }
 
-// retargetReskinBadgeBindings re-points TabBadgeCount bindings from the
-// transplanted-away host to the fresh one: a binding at old rail r now
-// feeds page order index railToPage[r] on newID. On a stack shell (or with
-// no pages carried) the old host's badge bindings are dropped — there is
-// no tab rail left to feed.
-func retargetReskinBadgeBindings(doc *models.Document, oldID, newID string, tabShell bool, pages []shellPage) {
+// migrateBadgeBindings moves the old host's TabBadgeCount bindings onto
+// the new AppShell root's PageBadgeCount field: oldToNew maps the old
+// page (rail) index to its new page index. A binding whose page did not
+// survive the migration is dropped.
+func migrateBadgeBindings(doc *models.Document, oldID, newID string, oldToNew map[int]int) {
 	if doc == nil || oldID == "" {
 		return
-	}
-	railToPage := make(map[int]int, len(pages))
-	for i, p := range pages {
-		railToPage[p.Rail] = i
 	}
 	for i := range doc.RecordBindings {
 		fields := doc.RecordBindings[i].Fields[:0]
 		for _, f := range doc.RecordBindings[i].Fields {
 			if f.Target == oldID && f.Field == "TabBadgeCount" {
-				page, ok := railToPage[f.TabIndex]
-				if !tabShell || !ok {
+				newIndex, ok := oldToNew[f.TabIndex]
+				if !ok {
 					continue
 				}
 				f.Target = newID
-				f.TabIndex = page
+				f.Field = "PageBadgeCount"
+				f.TabIndex = newIndex
 			}
 			fields = append(fields, f)
 		}
 		doc.RecordBindings[i].Fields = fields
 	}
+	_ = newID
 }
 
 // stackNavTitles recovers (title, buttonID) pairs for a StackedWidget
-// shell, in page order. Select wires are authoritative: the wire arg is the
-// page index, so this survives renamed buttons. Without wires it falls back
-// to the nav container's buttons in order (outside the page host subtree,
+// shell, in page order. Select wires are authoritative: the wire arg is
+// the page index, so this survives renamed buttons. Without wires it falls
+// back to the nav container's buttons in order (outside the page host subtree,
 // so a page-internal button row never hijacks the shell nav).
 func stackNavTitles(root, host *models.NodeJSON, wires []models.Wire) ([]string, []string) {
 	byIndex := map[int]models.NodeJSON{}
@@ -331,69 +319,9 @@ func findNavContainerExcluding(root, exclude *models.NodeJSON) *models.NodeJSON 
 	return nil
 }
 
-// findNavContainer returns the first Container whose children are all
-// Buttons — the page-button row of a stack shell (drawer/sidebar nav,
-// top-bar nav). Bars mixing labels and buttons never match. Prefer
-// findNavContainerExcluding with the page host when pages are present.
-func findNavContainer(root *models.NodeJSON) *models.NodeJSON {
-	return findNavContainerExcluding(root, nil)
-}
-
-// fitNavButtonsWithIcons resizes the nav buttons to the titles and additionally carries
-// per-page icons onto the buttons' IconName prop (cleared when empty, so a
-// cloned icon never leaks onto an iconless page).
-func fitNavButtonsWithIcons(freshRoot, host *models.NodeJSON, titles, icons []string) []string {
-	nav := findNavContainer(freshRoot)
-	if nav == nil || len(nav.Children) == 0 {
-		return nil
-	}
-	for len(nav.Children) < len(titles) {
-		clone := cloneNode(nav.Children[len(nav.Children)-1])
-		clone.ID = fmt.Sprintf("%s-%d", nav.ID, len(nav.Children))
-		nav.Children = append(nav.Children, clone)
-	}
-	if len(nav.Children) > len(titles) {
-		nav.Children = nav.Children[:len(titles)]
-	}
-	ids := make([]string, len(nav.Children))
-	for i := range nav.Children {
-		if nav.Children[i].Props == nil {
-			nav.Children[i].Props = map[string]interface{}{}
-		}
-		nav.Children[i].Props["text"] = titles[i]
-		if i < len(icons) && icons[i] != "" {
-			nav.Children[i].Props["IconName"] = icons[i]
-		} else {
-			delete(nav.Children[i].Props, "IconName")
-		}
-		ids[i] = nav.Children[i].ID
-	}
-	_ = host
-	return ids
-}
-
-// navWires builds canonical Clicked→Select(i) wires for nav buttons in
-// order — the shape decodeWireCall produces for a single-statement
-// `btn.SubscribeClicked(func() { stack.Select(i) })` closure.
-func navWires(navIDs []string, stackID string) []models.Wire {
-	wires := make([]models.Wire, 0, len(navIDs))
-	for i, id := range navIDs {
-		wires = append(wires, models.Wire{
-			SenderID:     id,
-			SenderType:   "Button",
-			SignalName:   "Clicked",
-			ReceiverID:   stackID,
-			ReceiverType: "StackedWidget",
-			Method:       "Select",
-			Args:         []models.Arg{{Value: i}},
-		})
-	}
-	return wires
-}
-
 // dropChromeWires removes wires touching replaced chrome (as sender or
-// receiver). Page-internal wires survive: their endpoints moved with the
-// pages.
+// receiver). Page-internal wires survive: their endpoints moved with
+// the pages.
 func dropChromeWires(wires []models.Wire, chromeIDs map[string]bool) []models.Wire {
 	kept := wires[:0]
 	for _, w := range wires {
@@ -403,60 +331,6 @@ func dropChromeWires(wires []models.Wire, chromeIDs map[string]bool) []models.Wi
 		kept = append(kept, w)
 	}
 	return kept
-}
-
-// templateNavIDs lists button IDs in the fresh template's nav container,
-// so stale parsed nav wires can be replaced by synthesized ones.
-func templateNavIDs(freshRoot *models.NodeJSON) []string {
-	nav := findNavContainer(freshRoot)
-	if nav == nil {
-		return nil
-	}
-	ids := make([]string, 0, len(nav.Children))
-	for i := range nav.Children {
-		ids = append(ids, nav.Children[i].ID)
-	}
-	return ids
-}
-
-func isNavSender(senderID string, navIDs []string) bool {
-	for _, id := range navIDs {
-		if id == senderID {
-			return true
-		}
-	}
-	return false
-}
-
-// carryRootChrome moves the template root's own props onto the document
-// root (the layout engine the chrome needs) and records the shell choice
-// for the inspector's pre-selection. Unknown to the construct/emit paths,
-// Props["Shell"] rides the doc inertly — the chrome itself is the source
-// of truth on reopen.
-func carryRootChrome(docRoot, freshRoot *models.NodeJSON, kind ShellKind) {
-	if v, ok := freshRoot.Props["layout"]; ok {
-		if docRoot.Props == nil {
-			docRoot.Props = map[string]interface{}{}
-		}
-		docRoot.Props["layout"] = v
-	}
-	if v, ok := freshRoot.Props["spacing"]; ok {
-		if docRoot.Props == nil {
-			docRoot.Props = map[string]interface{}{}
-		}
-		docRoot.Props["spacing"] = v
-	}
-	if docRoot.Props == nil {
-		docRoot.Props = map[string]interface{}{}
-	}
-	docRoot.Props["Shell"] = string(kind)
-}
-
-// detectShellKind reads the shell kind off a MainWidget root's chrome for
-// the inspector's pre-selection. It delegates to the shared app/models
-// layout table so detection agrees with the picker's own vocabulary.
-func detectShellKind(root *models.NodeJSON) ShellKind {
-	return ParseShellKind(models.DetectMainWidgetLayout(root))
 }
 
 func buttonText(btn *models.NodeJSON) string {
@@ -475,14 +349,6 @@ func buttonIcon(btn *models.NodeJSON) string {
 	}
 	s, _ := btn.Props["IconName"].(string)
 	return s
-}
-
-func stringsToIface(in []string) []interface{} {
-	out := make([]interface{}, len(in))
-	for i, s := range in {
-		out[i] = s
-	}
-	return out
 }
 
 func shellCollectIDs(node *models.NodeJSON, into map[string]bool) {
@@ -510,21 +376,4 @@ func shellFindNode(root *models.NodeJSON, id string) *models.NodeJSON {
 		}
 	}
 	return nil
-}
-
-func cloneNode(n models.NodeJSON) models.NodeJSON {
-	c := n
-	if n.Props != nil {
-		c.Props = make(map[string]interface{}, len(n.Props))
-		for k, v := range n.Props {
-			c.Props[k] = v
-		}
-	}
-	if n.Children != nil {
-		c.Children = make([]models.NodeJSON, len(n.Children))
-		for i := range n.Children {
-			c.Children[i] = cloneNode(n.Children[i])
-		}
-	}
-	return c
 }
