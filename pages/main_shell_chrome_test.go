@@ -7,6 +7,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -58,14 +59,9 @@ func assertShellChromePlacement(t *testing.T, root core.Widget) {
 }
 
 // Build itself declares the chrome, so a bare Build already yields the
-// filled shell; a booted page keeps it there.
-func TestMainShell_ChromePlacement(t *testing.T) {
-	t.Run("bare Build", func(t *testing.T) {
-		assertShellChromePlacement(t, bareShell(t))
-	})
-	t.Run("full newMainPage", func(t *testing.T) {
-		assertShellChromePlacement(t, newTestShell(t))
-	})
+// filled shell; the booted page (TestMainShell_BootedShell) keeps it there.
+func TestMainShell_ChromePlacementOnBareBuild(t *testing.T) {
+	assertShellChromePlacement(t, bareShell(t))
 }
 
 // The window is one AppShell in the Rail chrome holding the seventeen pages,
@@ -134,14 +130,15 @@ func TestMainShell_RestoredWires(t *testing.T) {
 		icon.TriggerClick()
 		shownPalette(t, s)
 	})
+	// The mic and Undo need a booted page; one shell serves both.
+	installFakePresence(t, &fakePresenceCheck{})
+	s := newTestShell(t)
+	t.Cleanup(func() {
+		if s.voiceHistoryPanel != nil {
+			s.voiceHistoryPanel.Close()
+		}
+	})
 	t.Run("mic toggles the voice history", func(t *testing.T) {
-		installFakePresence(t, &fakePresenceCheck{})
-		s := newTestShell(t)
-		t.Cleanup(func() {
-			if s.voiceHistoryPanel != nil {
-				s.voiceHistoryPanel.Close()
-			}
-		})
 		s.setVoiceMicShown(true)
 		btn := voiceMic(t, s)
 		btn.TriggerClick()
@@ -154,8 +151,10 @@ func TestMainShell_RestoredWires(t *testing.T) {
 		}
 	})
 	t.Run("undo runs edit.undo", func(t *testing.T) {
-		installFakePresence(t, &fakePresenceCheck{})
-		s := newTestShell(t)
+		// A fresh dispatcher: the undo runs from the focused widget, and an
+		// earlier test's focus must not stand between it and the page.
+		prev := dispatch.SetActiveDispatcher(dispatch.NewDispatcher())
+		t.Cleanup(func() { dispatch.SetActiveDispatcher(prev) })
 		ran := 0
 		_, err := s.commands.Handle(s, "edit.undo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
 			ran++
@@ -194,84 +193,86 @@ func TestMainShell_AuthGateHidesTheWholeShell(t *testing.T) {
 	}
 }
 
-// The four mci-only pages' destinations are hidden while mci is absent and
-// shown when it is present; a hidden active page hands the selection to the
-// first visible one.
-func TestMainShell_DevDestinationsFollowPresence(t *testing.T) {
+// A booted page keeps the chrome in the shell's areas, hides the four mci-only
+// destinations while mci is absent (a hidden active page hands the selection
+// to the first visible one), and its Brand button's menu lists the three
+// project actions and runs page.new. One shell serves the three checks.
+func TestMainShell_BootedShell(t *testing.T) {
 	s := newTestShell(t)
-	dev := s.devTabIndices()
-	if len(dev) != 4 {
-		t.Fatalf("devTabIndices = %v, want the four dev pages", dev)
-	}
-	isDev := map[int]bool{}
-	for _, i := range dev {
-		isDev[i] = true
-	}
-	check := func(present bool) {
-		t.Helper()
-		for i := 0; i < s.shell.PageCount(); i++ {
-			btn := shellDestButton(s.shell, i)
-			if btn == nil {
-				t.Fatalf("destination %d missing", i)
-			}
-			want := present || !isDev[i]
-			if btn.IsVisible() != want {
-				t.Errorf("present=%v: destination %d visible = %v, want %v", present, i, btn.IsVisible(), want)
+	t.Run("chrome placement", func(t *testing.T) {
+		assertShellChromePlacement(t, s)
+	})
+	t.Run("Brand menu runs page.new", func(t *testing.T) {
+		brand, _ := core.FindByID(s.shell.Brand(), topBarProjectID).(*inputs.Button)
+		if brand == nil {
+			t.Fatal("project button not under Brand")
+		}
+		var ids []string
+		for _, it := range brand.Menu {
+			ids = append(ids, it.ActionID)
+		}
+		if want := []string{"page.new", "project.open", "project.new"}; !equalStrings(ids, want) {
+			t.Fatalf("menu actions = %v, want %v", ids, want)
+		}
+		acts := s.commands.Available(brand)
+		var label string
+		for _, a := range acts {
+			if a.ID == "page.new" {
+				label = a.Label
 			}
 		}
-	}
-	s.updateDevTabs(false)
-	check(false)
-	s.updateDevTabs(true)
-	check(true)
-
-	s.shell.Select(dev[0])
-	s.updateDevTabs(false)
-	if got := s.shell.Active(); isDev[got] {
-		t.Errorf("active page %d is still a hidden dev page", got)
-	}
-	if got := s.shell.Active(); got != 0 {
-		t.Errorf("selection moved to %d, want the first visible page 0", got)
-	}
-}
-
-// The Brand button's menu lists the three project actions, and picking
-// "New Page…" runs page.new through the action registry.
-func TestMainShell_BrandMenuRunsPageNew(t *testing.T) {
-	s := newTestShell(t)
-	brand, _ := core.FindByID(s.shell.Brand(), topBarProjectID).(*inputs.Button)
-	if brand == nil {
-		t.Fatal("project button not under Brand")
-	}
-	var ids []string
-	for _, it := range brand.Menu {
-		ids = append(ids, it.ActionID)
-	}
-	if want := []string{"page.new", "project.open", "project.new"}; !equalStrings(ids, want) {
-		t.Fatalf("menu actions = %v, want %v", ids, want)
-	}
-	acts := s.commands.Available(brand)
-	var label string
-	for _, a := range acts {
-		if a.ID == "page.new" {
-			label = a.Label
+		if label != "New Page…" {
+			t.Errorf("page.new reads %q in the registry, want %q", label, "New Page…")
 		}
-	}
-	if label != "New Page…" {
-		t.Errorf("page.new reads %q in the registry, want %q", label, "New Page…")
-	}
-	// Picking the row runs its action from the button, the way the menu does.
-	ran := 0
-	if _, err := s.commands.Handle(brand, "page.new", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
-		ran++
-		return action.Result{}, nil
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.commands.Run(context.Background(), brand, brand.Menu[0].ActionID, action.EmptyArgs()); err != nil {
-		t.Fatalf("running the New Page row: %v", err)
-	}
-	if ran != 1 {
-		t.Errorf("page.new ran %d times, want 1", ran)
-	}
+		// Picking the row runs its action from the button, the way the menu does.
+		ran := 0
+		if _, err := s.commands.Handle(brand, "page.new", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
+			ran++
+			return action.Result{}, nil
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.commands.Run(context.Background(), brand, brand.Menu[0].ActionID, action.EmptyArgs()); err != nil {
+			t.Fatalf("running the New Page row: %v", err)
+		}
+		if ran != 1 {
+			t.Errorf("page.new ran %d times, want 1", ran)
+		}
+	})
+	t.Run("dev destinations follow presence", func(t *testing.T) {
+		dev := s.devTabIndices()
+		if len(dev) != 4 {
+			t.Fatalf("devTabIndices = %v, want the four dev pages", dev)
+		}
+		isDev := map[int]bool{}
+		for _, i := range dev {
+			isDev[i] = true
+		}
+		check := func(present bool) {
+			t.Helper()
+			for i := 0; i < s.shell.PageCount(); i++ {
+				btn := shellDestButton(s.shell, i)
+				if btn == nil {
+					t.Fatalf("destination %d missing", i)
+				}
+				want := present || !isDev[i]
+				if btn.IsVisible() != want {
+					t.Errorf("present=%v: destination %d visible = %v, want %v", present, i, btn.IsVisible(), want)
+				}
+			}
+		}
+		s.updateDevTabs(false)
+		check(false)
+		s.updateDevTabs(true)
+		check(true)
+
+		s.shell.Select(dev[0])
+		s.updateDevTabs(false)
+		if got := s.shell.Active(); isDev[got] {
+			t.Errorf("active page %d is still a hidden dev page", got)
+		}
+		if got := s.shell.Active(); got != 0 {
+			t.Errorf("selection moved to %d, want the first visible page 0", got)
+		}
+	})
 }
