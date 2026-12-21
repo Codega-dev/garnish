@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,8 +85,9 @@ func TestScaffoldEachShellVariant(t *testing.T) {
 	}
 }
 
-// buildScaffoldPages compiles the scaffolded project's pages package in its
-// temp dir, against this module's dependency set (the scaffold carries no
+// buildScaffoldPages compiles the whole scaffolded project (its pages package and cmd main, go build ./pages/ ./cmd/...) in its
+// temp dir. The root project.go is the emitted model — `package main` with no
+// main function — so it is data for the designer, not a build target., against this module's dependency set (the scaffold carries no
 // go.mod of its own until the project is opened).
 func buildScaffoldPages(t *testing.T, dir string) {
 	t.Helper()
@@ -118,10 +120,27 @@ func buildScaffoldPages(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "build", "./pages/")
+	// The scaffold's cmd main.go imports its pages package by the bare name
+	// "pages" (the module path is settled when the project is opened); point
+	// it at this temp module so the whole tree compiles.
+	mains, err := filepath.Glob(filepath.Join(dir, "cmd", "*", "main.go"))
+	if err != nil || len(mains) == 0 {
+		t.Fatalf("scaffold has no cmd/*/main.go: %v", err)
+	}
+	for _, m := range mains {
+		b, err := os.ReadFile(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = bytes.Replace(b, []byte("\t\"pages\"\n"), []byte("\t\"scaffold/pages\"\n"), 1)
+		if err := os.WriteFile(m, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "build", "./pages/", "./cmd/...")
 	cmd.Dir = dir
 	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build ./pages/ in the scaffold: %v\n%s", err, b)
+		t.Fatalf("go build ./pages/ ./cmd/... in the scaffold: %v\n%s", err, b)
 	}
 }
 
@@ -170,8 +189,8 @@ func TestProjectDialog_ShellPicker(t *testing.T) {
 
 // TestScaffoldRoundTripByteIdentical is the designer round-trip over a
 // scaffolded main_widget: reading the layout file and writing it back
-// unchanged reproduces the bytes, for every variant, with and without
-// plugin pages (the AppShell, AddPage and area edges all survive).
+// unchanged reproduces the bytes, for every variant (the AppShell, AddPage and area
+// edges all survive).
 func TestScaffoldRoundTripByteIdentical(t *testing.T) {
 	for _, v := range models.AppShellVariants() {
 		t.Run(v.Kind, func(t *testing.T) {

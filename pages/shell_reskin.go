@@ -59,13 +59,28 @@ func ReskinRootShell(doc *models.Document, variant string, reg *catalog.Registry
 		setShellVariant(existing, variant)
 		return nil
 	}
+	pages, oldHostID, oldChromeIDs := extractShellPages(&doc.Root, doc.Wires)
+	pageIDs := map[string]bool{}
+	for _, p := range pages {
+		pageIDs[p.Node.ID] = true
+	}
+	// The app's own alert strips (NotificationList) stay above the shell,
+	// wherever the old chrome nested them (a permanent sidebar carries its
+	// alert inside the side column); page subtrees are left alone.
 	var alerts []models.NodeJSON
-	for _, c := range doc.Root.Children {
-		if c.Type == "NotificationList" {
-			alerts = append(alerts, c)
+	var collectAlerts func(n *models.NodeJSON)
+	collectAlerts = func(n *models.NodeJSON) {
+		for i := range n.Children {
+			c := &n.Children[i]
+			switch {
+			case c.Type == "NotificationList":
+				alerts = append(alerts, *c)
+			case !pageIDs[c.ID]:
+				collectAlerts(c)
+			}
 		}
 	}
-	pages, oldHostID, oldChromeIDs := extractShellPages(&doc.Root, doc.Wires)
+	collectAlerts(&doc.Root)
 	for _, a := range alerts {
 		keptIDs := map[string]bool{}
 		shellCollectIDs(&a, keptIDs)
@@ -108,6 +123,11 @@ func ReskinRootShell(doc *models.Document, variant string, reg *catalog.Registry
 	kept := make([]models.NodeJSON, 0, len(alerts)+1)
 	kept = append(kept, alerts...)
 	doc.Root.Children = append(kept, shell)
+	// The shell and the alert strips stack top to bottom; a legacy root that
+	// laid its chrome out side by side must not keep that arrangement.
+	if doc.Root.Props["layout"] == "Horizontal" {
+		doc.Root.Props["layout"] = "Vertical"
+	}
 	return nil
 }
 

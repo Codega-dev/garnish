@@ -1748,6 +1748,11 @@ func EmitInPackage(typeName, varName, id, targetPkg string, props map[string]int
 			if f.Name == "Variant" && variantName != "" {
 				continue
 			}
+			// An AppShell's Nav is written by emitSpecialProps, as the plain
+			// assignment the shell files carry, so it is not repeated here.
+			if typeName == "*inputs.AppShell" && f.Name == "Nav" {
+				continue
+			}
 			// A property the constructor call above already carries is written
 			// exactly once — as the constructor argument, never again as a
 			// field or setter line. The set is driven by the constructor
@@ -2092,10 +2097,15 @@ func emitSpecialProps(typeName, varName string, props map[string]interface{}) (l
 			lines = append(lines, fmt.Sprintf("%s.Active = %d", varName, a))
 		}
 	case "*inputs.AppShell":
-		// The AppShell chrome is a named variant (Props["VariantName"]), which
-		// the variant line above already applied through catalog.ApplyVariant —
-		// the schema field behind it (Nav) is skipped by the field pass, so no
-		// second chrome line is emitted here.
+		// The chrome is a named variant (Props["VariantName"]) the variant line
+		// already applied through catalog.ApplyVariant; a shell without one
+		// carries its chrome as the plain Nav assignment, which SetNav reads
+		// back into the same prop.
+		if _, hasVariant := props["VariantName"].(string); !hasVariant {
+			if nav := stringProp(props, "Nav", ""); nav != "" {
+				lines = append(lines, fmt.Sprintf("%s.Nav = inputs.%s", varName, nav))
+			}
+		}
 	case "*inputs.Button":
 		for _, name := range clickFuncNames(props) {
 			lines = append(lines, fmt.Sprintf("%s.SubscribeClicked(%s)", varName, name))
@@ -3226,62 +3236,8 @@ func parseSpecialAssign(typeName string, s SetterCall, props map[string]interfac
 			}
 			return true
 		}
-	case "*inputs.AppShell":
-		// The chrome the source names as a variant (catalog.ApplyVariant
-		// "AppShell" "Rail") is the node's VariantName, read by the generic
-		// field path. A bare `shell.Nav = inputs.ShellRail` is the same fact
-		// spelled as the enum field: it converges onto the variant name so a
-		// hand-written or older shell file reads the same as an authored one.
-		if s.Name == "Nav" && s.IsAssign && len(s.Args) == 1 {
-			if name, ok := appShellVariantForNav(selName(s.Args[0])); ok {
-				props["VariantName"] = name
-				return true
-			}
-		}
-		// SetNav(v) is the repainting setter of the same field: an unknown
-		// const stays a reported drop rather than silently rewriting the chrome.
-		if s.Name == "SetNav" && len(s.Args) == 1 {
-			if _, ok := appShellVariantForNav(selName(s.Args[0])); ok {
-				return true
-			}
-		}
 	}
 	return false
-}
-
-// appShellVariantForNav maps an inputs.ShellNav const name ("ShellRail",
-// "ShellSearchHeader", …) onto the AppShell chrome variant it selects — the
-// named variant glimmer registers for the same enum value ("Rail",
-// "Search Header"). ok is false for anything else, so an unknown const is
-// reported rather than silently rewriting the chrome.
-func appShellVariantForNav(constName string) (string, bool) {
-	if constName == "" {
-		return "", false
-	}
-	for _, v := range glimcat.VariantsInfo("AppShell") {
-		if v.Name == appShellNavVariantName(constName) {
-			return v.Name, true
-		}
-	}
-	return "", false
-}
-
-// appShellNavVariantName spells a ShellNav const name as its variant name:
-// the leading "Shell" prefix off, the rest split on its capitals.
-func appShellNavVariantName(constName string) string {
-	body := strings.TrimPrefix(constName, "Shell")
-	var b strings.Builder
-	for i, r := range body {
-		if r >= 'A' && r <= 'Z' {
-			if i > 0 {
-				b.WriteByte(' ')
-			}
-			b.WriteRune(r + 'a' - 'A')
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
 }
 
 // decodeTextAttrLit decodes a `&render.TextAttr{Proportional: true, Family:
