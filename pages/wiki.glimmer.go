@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"example.com/garnish/cards"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -19,6 +21,10 @@ func (wiki *Wiki) Build() {
 	SidebarScroll.OverflowY = inputs.OverflowAuto
 	SidebarScroll.SetFixedSize(240, 0)
 	SidebarScroll.SetStretch(0, 1)
+	wiki_ask := inputs.NewButton("wiki-ask", "Ask the wiki")
+	catalog.ApplyVariant(wiki_ask, "Button", "Outlined")
+	wiki_ask.SetIconName("comment")
+	SidebarScroll.AddChild(wiki_ask)
 	wikiTree := inputs.NewTree("wikiTree")
 	wikiTree.SuppressHeader = true
 	wikiTree.HideRoot = true
@@ -40,4 +46,15 @@ func (wiki *Wiki) Build() {
 	wiki_viewer.SetStretch(0, 1)
 	Container1.AddChild(wiki_viewer)
 	wiki.AddChild(Container1)
+	wiki_chat_sheet := inputs.NewDrawer("wiki-chat-sheet")
+	catalog.ApplyVariant(wiki_chat_sheet, "Drawer", "Persistent")
+	wiki_chat_sheet.Anchor = inputs.DrawerRight
+	wiki_chat_sheet.Size = 420
+	wiki_chat := cards.NewChatTabsPanel("wiki-chat")
+	catalog.ApplyVariant(wiki_chat, "ChatTabsPanel", "Wiki")
+	wiki_chat_sheet.AddChild(wiki_chat)
+	wiki.AddChild(wiki_chat_sheet)
+
+	// Wires
+	wiki_ask.SubscribeClicked(func() { wiki.openWikiChat() })
 }
