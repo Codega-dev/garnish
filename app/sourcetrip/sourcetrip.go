@@ -3078,6 +3078,16 @@ func parseSpecialAssign(typeName string, s SetterCall, props map[string]interfac
 		}
 		return true
 	}
+	// pageBadge is a synthetic assign goread injects on an AppShell page for
+	// shell.SetPageBadgeCount(i, n). A cleared (zero) badge leaves no prop.
+	if s.Name == "pageBadge" && len(s.Args) == 1 {
+		if n, e := intLit(s.Args[0]); e == nil && n > 0 {
+			props["pageBadge"] = n
+		} else {
+			delete(props, "pageBadge")
+		}
+		return true
+	}
 	// menuBarTitle is a synthetic assign goread injects on a MenuBar child
 	// for `mb.Add("File", child)`; it applies regardless of the child type.
 	if s.Name == "menuBarTitle" && len(s.Args) == 1 {

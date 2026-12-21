@@ -25,6 +25,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -1908,6 +1909,95 @@ func isIntLitArg(e ast.Expr) bool {
 	return ok && bl.Kind == token.INT
 }
 
+// isAppShell reports whether b builds an inputs.AppShell.
+func isAppShell(b *nodeBuilder) bool {
+	return b != nil && b.entry != nil && b.entry.Type == "AppShell"
+}
+
+// decodeShellAreaFill records `v.Brand().AddChild(x)` (and Header / Actions)
+// on an AppShell v as a parent-child edge, with a synthetic "shellArea" setter
+// on the child naming the area so the writer re-emits the same call. done is
+// false when the call is not of that shape.
+func decodeShellAreaFill(fset *token.FileSet, call *ast.CallExpr, sel *ast.SelectorExpr, builders map[string]*nodeBuilder, edges map[string][]string) (done bool, err error) {
+	if sel.Sel.Name != "AddChild" {
+		return false, nil
+	}
+	areaCall, ok := sel.X.(*ast.CallExpr)
+	if !ok || len(areaCall.Args) != 0 {
+		return false, nil
+	}
+	areaSel, ok := areaCall.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false, nil
+	}
+	var area string
+	switch areaSel.Sel.Name {
+	case "Brand":
+		area = "brand"
+	case "Header":
+		area = "header"
+	case "Actions":
+		area = "actions"
+	default:
+		return false, nil
+	}
+	shell, ok := areaSel.X.(*ast.Ident)
+	if !ok || !isAppShell(builders[shell.Name]) {
+		return false, nil
+	}
+	if len(call.Args) != 1 {
+		return false, fmt.Errorf("%s().AddChild: want 1 arg (widget), got %d", areaSel.Sel.Name, len(call.Args))
+	}
+	child, ok := call.Args[0].(*ast.Ident)
+	if !ok {
+		return false, fmt.Errorf("%s().AddChild: argument must be a bare identifier", areaSel.Sel.Name)
+	}
+	childBuilder, ok := builders[child.Name]
+	if !ok {
+		return false, fmt.Errorf("%s().AddChild(%s): widget not yet declared", areaSel.Sel.Name, child.Name)
+	}
+	edges[shell.Name] = append(edges[shell.Name], child.Name)
+	childBuilder.setters = append(childBuilder.setters, syntheticAssign(fset, call, "shellArea",
+		&ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(area)}))
+	return true, nil
+}
+
+// syntheticAssign is a setter goread injects on a child builder to carry what
+// the parent's edge call said about that child.
+func syntheticAssign(fset *token.FileSet, call *ast.CallExpr, name string, arg ast.Expr) sourcetrip.SetterCall {
+	return sourcetrip.SetterCall{Name: name, Args: []ast.Expr{arg}, IsAssign: true, Pos: fset.Position(call.Pos())}
+}
+
+// attachPageBadge records shell.SetPageBadgeCount(i, n) on page i's child
+// builder. It reports false, recording nothing, when shell is not an AppShell,
+// either argument is not an int literal, or page i has not been added.
+func attachPageBadge(fset *token.FileSet, call *ast.CallExpr, shell *nodeBuilder, shellVar string, builders map[string]*nodeBuilder, edges map[string][]string) bool {
+	if !isAppShell(shell) || len(call.Args) != 2 || !isIntLitArg(call.Args[0]) || !isIntLitArg(call.Args[1]) {
+		return false
+	}
+	lit, ok := call.Args[0].(*ast.BasicLit)
+	if !ok {
+		return false
+	}
+	index, err := strconv.Atoi(lit.Value)
+	if err != nil {
+		return false
+	}
+	page := 0
+	for _, childVar := range edges[shellVar] {
+		child := builders[childVar]
+		if !slices.ContainsFunc(child.setters, func(s sourcetrip.SetterCall) bool { return s.Name == "pageTitle" }) {
+			continue
+		}
+		if page == index {
+			child.setters = append(child.setters, syntheticAssign(fset, call, "pageBadge", call.Args[1]))
+			return true
+		}
+		page++
+	}
+	return false
+}
+
 // handleCallStmt processes a method-call statement inside Build():
 //   - v.AddChild(c) records a parent-child edge.
 //   - v.SetStyle(&glimmer.Style{...}) decodes into the style sub-map.
@@ -1939,52 +2029,9 @@ func handleCallStmt(fset *token.FileSet, call *ast.CallExpr, builders map[string
 		return nil
 	}
 	// Area-fill edges on an AppShell: `shell.Brand().AddChild(x)` (and
-	// Header/Actions) attach x to that chrome area. Recorded as a
-	// parent-child edge on the shell, with a synthetic "shellArea" setter on
-	// the child naming the area so the writer re-emits the same call.
-	if bc, isCall := sel.X.(*ast.CallExpr); isCall && len(bc.Args) == 0 {
-		if bs, isSel := bc.Fun.(*ast.SelectorExpr); isSel && bs.Sel != nil && bs.X != nil {
-			area := ""
-			switch bs.Sel.Name {
-			case "Brand":
-				area = "brand"
-			case "Header":
-				area = "header"
-			case "Actions":
-				area = "actions"
-			}
-			if area != "" && (sel.Sel.Name == "AddChild" || sel.Sel.Name == "Add") {
-				id, ok := bs.X.(*ast.Ident)
-				if !ok {
-					return fmt.Errorf("expected v.Brand()/Header()/Actions().AddChild(...), got chained receiver")
-				}
-				if _, ok := builders[id.Name]; !ok {
-					return fmt.Errorf("call on unknown widget %q", id.Name)
-				}
-				if len(call.Args) != 1 {
-					return fmt.Errorf("%s: want 1 arg (widget), got %d", sel.Sel.Name, len(call.Args))
-				}
-				childIdent, ok := call.Args[0].(*ast.Ident)
-				if !ok {
-					return fmt.Errorf("%s: argument must be a bare identifier", sel.Sel.Name)
-				}
-				if _, ok := builders[childIdent.Name]; !ok {
-					return fmt.Errorf("%s(%s): widget %s not yet declared", sel.Sel.Name, area, childIdent.Name)
-				}
-				edges[id.Name] = append(edges[id.Name], childIdent.Name)
-				childBuilder, ok := builders[childIdent.Name]
-				if !ok {
-					return fmt.Errorf("widget %s not yet declared", childIdent.Name)
-				}
-				childBuilder.setters = append(childBuilder.setters, sourcetrip.SetterCall{
-					Name:     "shellArea",
-					Args:     []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(area)}},
-					IsAssign: true,
-					Pos:      fset.Position(call.Pos()),
-				})
-				return nil
-			}
-		}
+	// Header/Actions) attach x to that chrome area.
+	if done, err := decodeShellAreaFill(fset, call, sel, builders, edges); done || err != nil {
+		return err
 	}
 	recvExpr := sel.X
 	// `v.Base().SetVisible(false)`: Base() returns the widget's own base,
@@ -2177,23 +2224,19 @@ func handleCallStmt(fset *token.FileSet, call *ast.CallExpr, builders map[string
 			return fmt.Errorf("AddPage(%s): widget %s not yet declared", titleLit.Value, childIdent.Name)
 		}
 		edges[id.Name] = append(edges[id.Name], childIdent.Name)
-		childBuilder, ok := builders[childIdent.Name]
-		if !ok {
-			return fmt.Errorf("widget %s not yet declared", childIdent.Name)
-		}
-		childBuilder.setters = append(childBuilder.setters, sourcetrip.SetterCall{
-			Name:     "pageTitle",
-			Args:     []ast.Expr{call.Args[0]},
-			IsAssign: true,
-			Pos:      fset.Position(call.Pos()),
-		})
-		childBuilder.setters = append(childBuilder.setters, sourcetrip.SetterCall{
-			Name:     "pageIcon",
-			Args:     []ast.Expr{call.Args[1]},
-			IsAssign: true,
-			Pos:      fset.Position(call.Pos()),
-		})
+		childBuilder := builders[childIdent.Name]
+		childBuilder.setters = append(childBuilder.setters,
+			syntheticAssign(fset, call, "pageTitle", call.Args[0]),
+			syntheticAssign(fset, call, "pageIcon", call.Args[1]))
 		return nil
+	case "SetPageBadgeCount":
+		// shell.SetPageBadgeCount(i, n): the count travels with page i's child
+		// node (Props["pageBadge"]). A call this cannot resolve (not an
+		// AppShell, a computed argument, a page not added yet) falls through
+		// to the generic setter and is carried as written.
+		if attachPageBadge(fset, call, b, id.Name, builders, edges) {
+			return nil
+		}
 	case "AddStep":
 		// Stepper's labeled-child edge: s.AddStep("Label", child). Like
 		// MenuBar's Add, the label travels WITH the child node — goread injects

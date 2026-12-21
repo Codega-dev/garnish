@@ -2091,6 +2091,10 @@ func emitOpaqueNode(body *strings.Builder, reg *catalog.Registry, node *models.N
 	return thisVar, nil
 }
 
+// shellAreaMethods maps an AppShell child's "shellArea" prop to the area
+// accessor the child is added through.
+var shellAreaMethods = map[string]string{"brand": "Brand", "header": "Header", "actions": "Actions"}
+
 func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSON, parentVar, packageName string, vn *models.VarNamer) (string, error) {
 	if node.Type == sourcetrip.OpaqueType {
 		return emitOpaqueNode(body, reg, node, packageName, vn)
@@ -2244,6 +2248,7 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 		return thisVar, nil
 	}
 	var cardActionVars []string
+	shellPageCount := 0
 	// A Card's two slots (body content vs the actions row) render
 	// independently of call order, but the re-parse derives child order
 	// from edge-statement order: interleaved AddChild/SetActions would
@@ -2327,13 +2332,19 @@ func emitNode(body *strings.Builder, reg *catalog.Registry, node *models.NodeJSO
 			fmt.Fprintf(body, "\t%s.AddNotice(%s)\n", thisVar, childVar)
 			continue
 		case nodeType == "AppShell":
-			if area, ok := child.Props["shellArea"].(string); ok && area != "" {
-				fmt.Fprintf(body, "\t%s.%s().AddChild(%s)\n", thisVar, strings.Title(area), childVar)
+			if area, _ := child.Props["shellArea"].(string); shellAreaMethods[area] != "" {
+				fmt.Fprintf(body, "\t%s.%s().AddChild(%s)\n", thisVar, shellAreaMethods[area], childVar)
 				continue
 			}
 			title, _ := child.Props["pageTitle"].(string)
 			icon, _ := child.Props["pageIcon"].(string)
 			fmt.Fprintf(body, "\t%s.AddPage(%s, %s, %s)\n", thisVar, strconv.Quote(title), strconv.Quote(icon), childVar)
+			// SetPageBadgeCount is indexed by page, not by child: the area
+			// children beside the pages do not count.
+			if badge := intSliceProp([]interface{}{child.Props["pageBadge"]}); badge[0] > 0 {
+				fmt.Fprintf(body, "\t%s.SetPageBadgeCount(%d, %d)\n", thisVar, shellPageCount, badge[0])
+			}
+			shellPageCount++
 			continue
 		}
 		fmt.Fprintf(body, "\t%s.AddChild(%s)\n", thisVar, childVar)

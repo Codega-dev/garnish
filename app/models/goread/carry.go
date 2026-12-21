@@ -21,7 +21,7 @@ var syntheticSetters = map[string]bool{
 	"addTabLabel": true, "stepLabel": true, "stepKey": true, "stepCompleted": true,
 	"cardIndex": true, "addTabSpacer": true, "sectionPriority": true,
 	"sectionCollapse": true, "addTabAction": true, "addTabMenuAction": true,
-	"shellArea": true, "pageTitle": true, "pageIcon": true,
+	"shellArea": true, "pageTitle": true, "pageIcon": true, "pageBadge": true,
 }
 
 // splitCarried matches drops back to the SetterCalls they came from (see
