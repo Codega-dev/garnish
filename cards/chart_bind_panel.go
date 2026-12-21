@@ -37,15 +37,16 @@ type ChartBindPanel struct {
 	env BindEnv
 	ds  *models.Dataset
 
-	rangeCombo  *inputs.ComboBox
-	bucketCombo *inputs.ComboBox
-	aggsRow     *inputs.Container
-	aggsBoxes   []*inputs.Checkbox
-	aggsHelp    *inputs.Label
-	groupCombo  *inputs.ComboBox
-	groupCols   *data.Strings
-	fillCombo   *inputs.ComboBox
-	unitCombo   *inputs.ComboBox
+	rangeCombo    *inputs.ComboBox
+	bucketCombo   *inputs.ComboBox
+	aggsRow       *inputs.Container
+	aggsBoxes     []*inputs.Checkbox
+	aggsHelp      *inputs.Label
+	groupCombo    *inputs.ComboBox
+	groupCols     *data.Strings
+	fillCombo     *inputs.ComboBox
+	formatCombo   *inputs.ComboBox
+	decimalsCombo *inputs.ComboBox
 
 	channels     *inputs.SliceSource[chartChannelRow]
 	channelsTree *inputs.Tree
@@ -81,7 +82,8 @@ func NewChartBindPanel(env BindEnv) *ChartBindPanel {
 		p.groupCombo.SetSource(p.groupCols)
 	}
 	p.fillCombo, _ = core.FindByID(p, "ChartFill").(*inputs.ComboBox)
-	p.unitCombo, _ = core.FindByID(p, "ChartUnit").(*inputs.ComboBox)
+	p.formatCombo, _ = core.FindByID(p, "ChartFormat").(*inputs.ComboBox)
+	p.decimalsCombo, _ = core.FindByID(p, "ChartDecimals").(*inputs.ComboBox)
 	p.channelsTree, _ = core.FindByID(p, "ChartChannels").(*inputs.Tree)
 	p.channels = &inputs.SliceSource[chartChannelRow]{Key: func(r chartChannelRow) inputs.RowKey { return inputs.RowKey(r.Column) }, Row: chartChannelRowOf, SetField: chartChannelRowSetField}
 	if p.channelsTree != nil {
@@ -99,7 +101,7 @@ func NewChartBindPanel(env BindEnv) *ChartBindPanel {
 	p.setChoices(p.rangeCombo, chartRanges())
 	p.setChoices(p.bucketCombo, chartBuckets())
 	p.setChoices(p.fillCombo, chartFills())
-	p.setChoices(p.unitCombo, chartUnits())
+	p.setChoices(p.formatCombo, chartFormats())
 	p.setChoices(p.markCombo, chartMarks())
 	// The line-style picker is built here rather than in the .glimmer.go
 	// file: it sits in the mark row beside the mark choice.
@@ -306,15 +308,95 @@ func (p *ChartBindPanel) onFillChanged(ev inputs.ComboChangeEvent) {
 	p.structural()
 }
 
-func (p *ChartBindPanel) onUnitChanged(ev inputs.ComboChangeEvent) {
+func (p *ChartBindPanel) onFormatChanged(ev inputs.ComboChangeEvent) {
 	if p.seeding {
 		return
 	}
-	spec := p.spec()
-	if spec == nil {
+	p.ApplyFormat(ev.Index)
+}
+
+func (p *ChartBindPanel) onDecimalsChanged(ev inputs.ComboChangeEvent) {
+	if p.seeding {
 		return
 	}
-	spec.Unit = chartValueAt(chartUnits(), ev.Index)
+	p.ApplyDecimals(ev.Index)
+}
+
+// ApplyFormat maps the Format picker's selection onto the series spec. A unit
+// choice sets Unit and clears Format/Decimals/FromFraction; the format
+// choices set Format (and FromFraction for Percent of 1) and clear Unit;
+// Decimals is kept when moving between Number/Currency/Percent of 1. A
+// cleared combo (idx < 0) clears all four.
+func (p *ChartBindPanel) ApplyFormat(idx int) {
+	spec := p.spec()
+	formats := chartFormats()
+	if idx < 0 {
+		if spec != nil {
+			spec.Unit = ""
+			spec.Format = ""
+			spec.Decimals = 0
+			spec.FromFraction = false
+		}
+		if p.formatCombo != nil {
+			p.formatCombo.Selected = -1
+			p.formatCombo.SetValue("")
+		}
+		if p.decimalsCombo != nil {
+			p.decimalsCombo.SetVisible(spec != nil && spec.Format != "")
+		}
+		p.structural()
+		return
+	}
+	if idx >= len(formats) {
+		return
+	}
+	val := formats[idx].value
+	if spec != nil {
+		switch val {
+		case "bytes", "%", "ms", "s":
+			spec.Unit = val
+			spec.Format = ""
+			spec.Decimals = 0
+			spec.FromFraction = false
+		case "number":
+			spec.Format = "number"
+			spec.FromFraction = false
+			spec.Unit = ""
+		case "currency":
+			spec.Format = "currency"
+			spec.FromFraction = false
+			spec.Unit = ""
+		case "percent":
+			spec.Format = "percent"
+			spec.FromFraction = true
+			spec.Unit = ""
+		}
+	}
+	if p.formatCombo != nil {
+		p.formatCombo.Selected = idx
+		p.formatCombo.SetValue(formats[idx].label)
+	}
+	if p.decimalsCombo != nil {
+		p.decimalsCombo.SetVisible(spec != nil && spec.Format != "")
+	}
+	p.structural()
+}
+
+// ApplyDecimals stores the Decimals picker's selection as the digit count.
+func (p *ChartBindPanel) ApplyDecimals(idx int) {
+	if idx < 0 {
+		return
+	}
+	spec := p.spec()
+	if spec != nil {
+		spec.Decimals = idx
+	}
+	if p.decimalsCombo != nil {
+		p.decimalsCombo.Selected = idx
+		if idx >= 0 && idx <= 4 {
+			p.decimalsCombo.SetValue(strconv.Itoa(idx))
+		}
+	}
 	p.structural()
 }
 
@@ -700,10 +782,13 @@ func (p *ChartBindPanel) rebuildWindow(spec *models.SeriesSpec) {
 	// nothing to edit: the whole step reports why rather than offering
 	// controls whose writes would go nowhere.
 	has := spec != nil
-	for _, c := range []*inputs.ComboBox{p.rangeCombo, p.bucketCombo, p.groupCombo, p.fillCombo, p.unitCombo} {
+	for _, c := range []*inputs.ComboBox{p.rangeCombo, p.bucketCombo, p.groupCombo, p.fillCombo, p.formatCombo} {
 		if c != nil {
 			c.SetVisible(has)
 		}
+	}
+	if p.decimalsCombo != nil {
+		p.decimalsCombo.SetVisible(has && spec != nil && spec.Format != "")
 	}
 	if p.aggsRow != nil {
 		p.aggsRow.SetVisible(has)
@@ -721,7 +806,43 @@ func (p *ChartBindPanel) rebuildWindow(spec *models.SeriesSpec) {
 	chartSelectChoice(p.rangeCombo, chartRanges(), spec.Relative)
 	chartSelectChoice(p.bucketCombo, chartBuckets(), spec.Bucket)
 	chartSelectChoice(p.fillCombo, chartFills(), spec.Fill)
-	chartSelectChoice(p.unitCombo, chartUnits(), spec.Unit)
+
+	// Seed the format picker from the spec: a unit wins when set; otherwise
+	// the format (number/currency/percent) decides, with Percent of 1 for a
+	// from-fraction percent.
+	if spec.Unit != "" {
+		chartSelectChoice(p.formatCombo, chartFormats(), spec.Unit)
+	} else {
+		switch spec.Format {
+		case "number":
+			chartSelectChoice(p.formatCombo, chartFormats(), "number")
+		case "currency":
+			chartSelectChoice(p.formatCombo, chartFormats(), "currency")
+		case "percent":
+			if spec.FromFraction {
+				chartSelectChoice(p.formatCombo, chartFormats(), "percent")
+			} else {
+				chartSelectChoice(p.formatCombo, chartFormats(), "%")
+			}
+		default:
+			chartSelectChoice(p.formatCombo, chartFormats(), "")
+		}
+	}
+	if p.decimalsCombo != nil {
+		d := spec.Decimals
+		if d < 0 {
+			d = 0
+		}
+		if d > 4 {
+			d = 4
+		}
+		showDecimals := spec.Format != ""
+		p.decimalsCombo.SetVisible(showDecimals)
+		if showDecimals {
+			p.decimalsCombo.SetValue(strconv.Itoa(d))
+			p.decimalsCombo.Selected = d
+		}
+	}
 
 	arc := p.arcActive()
 	names := p.aggsNames()
@@ -930,12 +1051,15 @@ func chartFills() []chartChoice {
 	}
 }
 
-func chartUnits() []chartChoice {
+func chartFormats() []chartChoice {
 	return []chartChoice{
 		{"Bytes", "bytes"},
 		{"Percent", "%"},
 		{"Milliseconds", "ms"},
 		{"Seconds", "s"},
+		{"Number", "number"},
+		{"Currency (USD)", "currency"},
+		{"Percent of 1 (×100)", "percent"},
 	}
 }
 

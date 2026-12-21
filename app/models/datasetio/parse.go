@@ -816,6 +816,12 @@ func decodeAggregate(e ast.Expr) (*models.Aggregate, error) {
 			agg.Func = decodeAggFunc(kv.Value)
 		case "Column":
 			agg.Column, _ = decodeString(kv.Value)
+		case "Format":
+			agg.Format, _ = decodeString(kv.Value)
+		case "Decimals":
+			agg.Decimals, _ = decodeInt(kv.Value)
+		case "FromFraction":
+			agg.FromFraction = decodeBool(kv.Value)
 		}
 	}
 	return agg, nil
@@ -1153,7 +1159,7 @@ func decodeSeriesSpec(e ast.Expr) (*models.SeriesSpec, error) {
 			continue
 		}
 		switch id.Name {
-		case "Relative", "Bucket", "Fill", "ValueColumn", "Unit", "QueryField":
+		case "Relative", "Bucket", "Fill", "ValueColumn", "Unit", "Format", "QueryField":
 			v, err := decodeString(kv.Value)
 			if err != nil {
 				return nil, fmt.Errorf("datasetio: Series.%s: %w", id.Name, err)
@@ -1169,9 +1175,15 @@ func decodeSeriesSpec(e ast.Expr) (*models.SeriesSpec, error) {
 				spec.ValueColumn = v
 			case "Unit":
 				spec.Unit = v
+			case "Format":
+				spec.Format = v
 			case "QueryField":
 				spec.QueryField = v
 			}
+		case "Decimals":
+			spec.Decimals, _ = decodeInt(kv.Value)
+		case "FromFraction":
+			spec.FromFraction = decodeBool(kv.Value)
 		case "Start", "End":
 			t, err := decodeUnixTime(kv.Value)
 			if err != nil {

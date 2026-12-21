@@ -142,10 +142,13 @@ func TestPluginViews_ProxyReceivesArgsInOrder(t *testing.T) {
 		}}
 	}
 	t.Cleanup(func() { PluginViewDocs = prevDocs })
-	var gotArgs []any
+	// views.Proxy runs the call on its own goroutine, so the stub hands the
+	// args over through a buffered channel instead of a shared variable the
+	// test goroutine would read unsynchronised.
+	argsCh := make(chan []any, 1)
 	prevCall := PluginViewCall
 	PluginViewCall = func(_ context.Context, handler string, args []any) (string, error) {
-		gotArgs = append([]any(nil), args...)
+		argsCh <- append([]any(nil), args...)
 		return "queued", nil
 	}
 	t.Cleanup(func() { PluginViewCall = prevCall })
@@ -161,17 +164,23 @@ func TestPluginViews_ProxyReceivesArgsInOrder(t *testing.T) {
 	}
 	btn.TriggerClick()
 
-	deadline := time.Now().Add(3 * time.Second)
-	for {
+	// Generous deadline: the wait is a select on the handoff channel and a
+	// short tick, not a busy spin against a few seconds of wall clock, so a
+	// loaded machine running the suite in parallel still lands.
+	deadline := time.After(30 * time.Second)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	var gotArgs []any
+	for gotArgs == nil {
 		p.drain()
-		if len(gotArgs) == 2 {
-			break
-		}
-		if time.Now().After(deadline) {
+		select {
+		case gotArgs = <-argsCh:
+		case <-deadline:
 			t.Fatal("proxied command never reached the transport")
+		case <-tick.C:
 		}
 	}
-	if gotArgs[0] != "b-1" || gotArgs[1] != "ok" {
+	if len(gotArgs) != 2 || gotArgs[0] != "b-1" || gotArgs[1] != "ok" {
 		t.Fatalf("proxy args = %v, want [b-1 ok] in order", gotArgs)
 	}
 }
@@ -248,10 +257,14 @@ func TestPluginViews_RemountClosesOldScope(t *testing.T) {
 	}
 	PluginViewDocs = func() map[string]*views.Doc { return map[string]*views.Doc{"mci": doc} }
 	t.Cleanup(func() { PluginViewDocs = prevDocs })
-	calls := 0
+	// Same handoff as the args test: views.Proxy calls the transport off
+	// goroutine, so an unsynchronised `calls++` in the stub races the
+	// test goroutine's read. A buffered channel keeps the count and the
+	// order of the calls, which is what the assert checks.
+	callsCh := make(chan struct{}, 8)
 	prevCall := PluginViewCall
 	PluginViewCall = func(_ context.Context, _ string, _ []any) (string, error) {
-		calls++
+		callsCh <- struct{}{}
 		return "queued", nil
 	}
 	t.Cleanup(func() { PluginViewCall = prevCall })
@@ -276,14 +289,21 @@ func TestPluginViews_RemountClosesOldScope(t *testing.T) {
 	}
 	clickRetry()
 
-	deadline := time.Now().Add(3 * time.Second)
-	for {
+	deadline := time.After(30 * time.Second)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	calls := 0
+	for calls < 2 {
 		p.drain()
-		if calls == 2 {
-			return
-		}
-		if calls > 2 || time.Now().After(deadline) {
+		select {
+		case <-callsCh:
+			calls++
+		case <-deadline:
 			t.Fatalf("proxied calls = %d, want exactly 2 (old fallback must be gone)", calls)
+		case <-tick.C:
 		}
+	}
+	if len(callsCh) != 0 {
+		t.Fatalf("proxied calls = %d, want exactly 2 (old fallback must be gone)", calls+len(callsCh))
 	}
 }

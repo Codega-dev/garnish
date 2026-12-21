@@ -239,6 +239,13 @@ const (
 type Aggregate struct {
 	Func   AggregateFunc
 	Column string // GraphQL field for sum/avg; ignored for count
+	// Format is the value sink's number format: "" (none), "number", "currency"
+	// or "percent" (the names numfmt.Kind.String gives).
+	Format string
+	// Decimals is the digits after the point (below 0 reads as 0).
+	Decimals int
+	// FromFraction multiplies a percent by 100.
+	FromFraction bool
 }
 
 // LevelBinding is one depth of a chained-levels tree binding: which table
@@ -367,11 +374,11 @@ type ColumnAction struct {
 // set. Method is the page method called; Args are column paths passed
 // as any after the key, PassKey prepends string(row key).
 type ItemWire struct {
-	Sender     string
-	Signal     string
-	Method     string
-	Args       []string
-	PassKey    bool
+	Sender  string
+	Signal  string
+	Method  string
+	Args    []string
+	PassKey bool
 	// PassPayload appends the signal's payload values, in the catalog's
 	// declared order and types, after the key and Args — an editable
 	// cell's new text or pick. A signal with no payload cannot pass one
@@ -505,14 +512,14 @@ type Dataset struct {
 	// separately.
 	Target string
 
-// ItemBindings binds descendants of the target container's item template
-// (its first authored child) to row fields — the per-row mirror of
-// RecordBinding.Fields. Set for a rows dataset whose Target is a container
-// (query or function-backed source): the generated binding stamps one
-// template instance per row and each entry populates one widget inside the
-// instance from Row.Record. Tree/Table/List targets use Columns instead. A
-// binding may name a list-of-strings property (Options) fed from a column
-// whose value is a list.
+	// ItemBindings binds descendants of the target container's item template
+	// (its first authored child) to row fields — the per-row mirror of
+	// RecordBinding.Fields. Set for a rows dataset whose Target is a container
+	// (query or function-backed source): the generated binding stamps one
+	// template instance per row and each entry populates one widget inside the
+	// instance from Row.Record. Tree/Table/List targets use Columns instead. A
+	// binding may name a list-of-strings property (Options) fed from a column
+	// whose value is a list.
 	ItemBindings []RecordFieldBinding
 
 	// ItemWires is the per-row behaviour twin of ItemBindings: each entry

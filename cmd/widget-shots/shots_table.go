@@ -6,10 +6,15 @@ import (
 	"log"
 	"strings"
 
+	"example.com/garnish/app/databinding"
 	garnishcards "example.com/garnish/cards"
 	"example.com/garnish/pages"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // paletteShot builds a palette bound to the given sections, expanding the
@@ -20,6 +25,44 @@ func paletteShot(sections []pages.PaletteSection, expand []string) func() core.W
 		pages.FillPaletteForShot(p, sections, expand)
 		return p
 	}
+}
+
+// statCardCurrencyShot builds the dashboard template's stat card — a filled
+// Card holding an Overline caption over a Display figure — with its figure
+// written the way a bound value sink writes it: databinding.FormatAs formats
+// the scalar through the "currency" number format, so the Display reads a
+// dollar sign with the thousands grouped. The typography pair is the one
+// pagetemplates.statCard gives the caption and the figure; both are plain
+// Labels the card stacks in its body slot, the shape the template composes.
+//
+// The card reports a stretch hint so the shot tool lays it out across the
+// canvas's usable width instead of at its natural content size: the real
+// dashboard's stat cards share the summary band's width evenly.
+// hand-compose: dynamic shot fixture, no .glimmer.go by design 2026-12-17
+func statCardCurrencyShot() core.Widget {
+	caption := inputs.NewLabel("stat-card-currency-caption", "Revenue")
+	caption.Typography = theme.UITextStyleOverline
+	figure := inputs.NewLabel("stat-card-currency-figure",
+		databinding.FormatAs(128456, "currency", 0, false))
+	figure.Typography = theme.UITextStyleDisplay
+
+	card := inputs.NewCard("stat-card-currency")
+	card.SetCardVariant(inputs.CardFilled)
+	// The card's own padding, so the caption and the figure sit inside the
+	// surface rather than against its edge.
+	card.SetStyle(&render.Style{Padding: render.Box{
+		Left:   theme.Active().Tokens.Space(theme.InsetUnitLg),
+		Top:    theme.Active().Tokens.Space(theme.InsetUnitLg),
+		Right:  theme.Active().Tokens.Space(theme.InsetUnitLg),
+		Bottom: theme.Active().Tokens.Space(theme.InsetUnitLg),
+	}})
+	body := inputs.NewContainer("stat-card-currency-body")
+	body.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	body.AddChild(caption)
+	body.AddChild(figure)
+	card.SetContent(body)
+	card.SetStretch(1, 1)
+	return card
 }
 
 // shotTable returns every widget shot the tool can render. Hoisted from
@@ -138,6 +181,8 @@ func shotTable() []shot {
 		{name: "garnish-board-drag", w: 1400, h: 900, make: pages.BoardDragShot},
 		{name: "garnish-board-dark", w: 1400, h: 900, make: pages.BoardShot, dark: true},
 		{name: "garnish-board-ticket", w: 1400, h: 900, make: pages.BoardShot, overlay: pages.DrawBoardTicket},
+		{name: "garnish-stat-card-currency", w: 320, h: 140, make: statCardCurrencyShot},
+		{name: "garnish-stat-card-currency-dark", w: 320, h: 140, make: statCardCurrencyShot, dark: true},
 		{name: "garnish-configure-board", w: 960, h: 900, make: pages.ConfigureBoardShot},
 		{name: "garnish-configure-board-cards", w: 960, h: 900, make: pages.ConfigureBoardShotCards},
 		{name: "garnish-configure-board-moves", w: 960, h: 900, make: pages.ConfigureBoardShotMoves},

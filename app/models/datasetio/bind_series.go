@@ -43,6 +43,15 @@ func emitSeriesBinding(ds models.Dataset, bc BindContext) (string, error) {
 	if spec.Unit != "" {
 		fmt.Fprintf(&b, "\t\tUnit: %q,\n", spec.Unit)
 	}
+	if spec.Format != "" {
+		fmt.Fprintf(&b, "\t\tFormat: %q,\n", spec.Format)
+	}
+	if spec.Decimals != 0 {
+		fmt.Fprintf(&b, "\t\tDecimals: %d,\n", spec.Decimals)
+	}
+	if spec.FromFraction {
+		b.WriteString("\t\tFromFraction: true,\n")
+	}
 	b.WriteString("\t})\n")
 
 	drivers, err := seriesDrivers(ds, bc)
@@ -260,6 +269,15 @@ func seriesSpecLiteral(s models.SeriesSpec) string {
 	}
 	if s.Unit != "" {
 		f = append(f, fmt.Sprintf("Unit: %q", s.Unit))
+	}
+	if s.Format != "" {
+		f = append(f, fmt.Sprintf("Format: %q", s.Format))
+	}
+	if s.Decimals != 0 {
+		f = append(f, fmt.Sprintf("Decimals: %d", s.Decimals))
+	}
+	if s.FromFraction {
+		f = append(f, "FromFraction: true")
 	}
 	if s.QueryField != "" {
 		f = append(f, fmt.Sprintf("QueryField: %q", s.QueryField))

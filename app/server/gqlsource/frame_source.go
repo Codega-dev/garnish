@@ -9,6 +9,7 @@ import (
 
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
+	"github.com/ricochet2200/glimmer/numfmt"
 )
 
 // FrameSource presents the codegen `<series>Series(...)` field as a
@@ -34,6 +35,7 @@ import (
 type FrameSource struct {
 	series *SeriesSource
 	unit   string
+	format numfmt.Format
 
 	mu      sync.Mutex
 	pending []pendingFrameResult
@@ -49,10 +51,14 @@ type pendingFrameResult struct {
 
 // FrameConfig configures a FrameSource. Unit is the display unit the value
 // columns carry ("%", "ms", "bytes"), which is what lets an axis label read
-// "1.5 GB" instead of "1610612736".
+// "1.5 GB" instead of "1610612736". Format, Decimals and FromFraction are the
+// author's number format, empty meaning the unit's own formatting is kept.
 type FrameConfig struct {
 	SeriesConfig
-	Unit string
+	Unit         string
+	Format       string
+	Decimals     int
+	FromFraction bool
 }
 
 // NewFrameSource builds a FrameSource from cfg.
@@ -60,6 +66,11 @@ func NewFrameSource(cfg FrameConfig) *FrameSource {
 	f := &FrameSource{
 		series: NewSeriesSource(cfg.SeriesConfig),
 		unit:   cfg.Unit,
+		format: numfmt.Format{
+			Kind:         numfmt.ParseKind(cfg.Format),
+			Decimals:     cfg.Decimals,
+			FromFraction: cfg.FromFraction,
+		},
 	}
 	f.unsub = f.series.Changes().Subscribe(func(data.Change[float64]) {
 		f.changes.Publish(data.Change[data.Frame]{Kind: data.ChangeReload})
@@ -235,12 +246,9 @@ func (f *FrameSource) finish(merged map[string]*bucketRows, q data.SeriesQuery) 
 		}
 		fr := data.NewFrame(name, data.TimeField("time", times))
 		for c, colName := range cols {
-			field := data.NumberField(colName, vals[c])
 			// Only the value-shaped aggregates carry the series' unit; a
 			// count is a count whatever the observations were measured in.
-			if q.Aggregates[c] != data.AggCount {
-				field = field.WithUnit(f.unit)
-			}
+			field := valueField(colName, vals[c], q.Aggregates[c] == data.AggCount, f.unit, f.format)
 			if c == 0 {
 				field = field.WithLabel(name)
 			}
@@ -249,6 +257,20 @@ func (f *FrameSource) finish(merged map[string]*bucketRows, q data.SeriesQuery) 
 		frames = append(frames, f.annotate(fr, q))
 	}
 	return frames
+}
+
+// valueField builds one numeric frame column. The series' unit rides every
+// value-shaped aggregate and never a count; the author's number format rides
+// every column, counts included, whenever it is not Auto.
+func valueField(name string, vals []float64, isCount bool, unit string, nf numfmt.Format) data.Field {
+	field := data.NumberField(name, vals)
+	if !isCount {
+		field = field.WithUnit(unit)
+	}
+	if nf.Kind != numfmt.KindAuto {
+		field = field.WithFormat(nf)
+	}
+	return field
 }
 
 // annotate records the aggregation the frame was built at, so a chart's
