@@ -177,6 +177,7 @@ func shotTable() []shot {
 		{name: "garnish-uml-card-table", w: 320, h: 280, make: buildUMLTableCard},
 		{name: "garnish-uml-card-file", w: 280, h: 160, make: buildUMLFileCard},
 		{name: "garnish-confirm-dialog", w: 360, h: 200, make: buildConfirmBody},
+		{name: "garnish-main", w: 1400, h: 1000, make: pages.MainPageShot},
 		{name: "garnish-board", w: 1400, h: 900, make: pages.BoardShot},
 		{name: "garnish-board-drag", w: 1400, h: 900, make: pages.BoardDragShot},
 		{name: "garnish-board-dark", w: 1400, h: 900, make: pages.BoardShot, dark: true},
