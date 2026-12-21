@@ -1,6 +1,8 @@
 package gqlsource
 
 import (
+	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -29,7 +31,7 @@ func TestTransitionOptions_LabelsTheVerbAndNamesTheTargetState(t *testing.T) {
 	var gotQuery string
 	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
 		gotQuery = req.Query
-		return transitionsJSON, 200
+		return outOfEach(req, transitionsJSON), 200
 	})
 
 	opts, err := fetchHumanTransitions(t.Context(), srv.Client(), srv.URL, "", "s-detected")
@@ -66,8 +68,8 @@ func TestTransitionOptions_FallsBackToTheStateWhenTheVerbIsEmpty(t *testing.T) {
 // A transition whose target state came back without a name still has to offer
 // something to click: the verb alone.
 func TestTransitionOptions_FallsBackToTheVerbWhenTheStateHasNoName(t *testing.T) {
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
-		return `{"data":{"workflowTransitions":[{"toStateId":"s-1","name":"Approve fix","roles":["kind:human"],"toState":{}}]}}`, 200
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		return outOfEach(req, `{"data":{"workflowTransitions":[{"toStateId":"s-1","name":"Approve fix","roles":["kind:human"],"toState":{}}]}}`), 200
 	})
 	opts, err := fetchHumanTransitions(t.Context(), srv.Client(), srv.URL, "", "s-0")
 	if err != nil {
@@ -97,11 +99,11 @@ func TestTransitionOptions_RevalidatesStaleEntries(t *testing.T) {
 		{"toStateId":"s-implemented","name":"Verify","roles":["kind:human"],
 		 "toState":{"name":"implemented","description":"pre-seed list"}}]}}`)
 	var slowRefresh atomic.Bool
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
 		if slowRefresh.Load() {
 			time.Sleep(300 * time.Millisecond)
 		}
-		return payload.Load().(string), 200
+		return outOfEach(req, payload.Load().(string)), 200
 	})
 	tr := newTransitionOptions(srv.URL, "", srv.Client(), 20*time.Millisecond)
 	// Plant the pre-seed list and let it expire.
@@ -147,11 +149,11 @@ func TestTransitionOptions_RevalidatesStaleEntries(t *testing.T) {
 func TestTransitionOptions_FreshEntriesDoNotRefetch(t *testing.T) {
 	calls := 0
 	var mu sync.Mutex
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
 		mu.Lock()
 		calls++
 		mu.Unlock()
-		return `{"data":{"workflowTransitions":[]}}`, 200
+		return outOfEach(req, `{"data":{"workflowTransitions":[]}}`), 200
 	})
 	tr := NewTransitionOptions(srv.URL, "", srv.Client())
 	// Kick the fetch (miss returns nil), then let it land: an empty list
@@ -178,8 +180,8 @@ func TestTransitionOptions_FreshEntriesDoNotRefetch(t *testing.T) {
 // one a person drives: it surfaces as a WaitingMove carrying the guard's leaf
 // message, while the human options stay exactly as they were.
 func TestTransitionOptions_WaitingMovesCarryTheGuardMessage(t *testing.T) {
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
-		return `{"data":{"workflowTransitions":[
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		return outOfEach(req, `{"data":{"workflowTransitions":[
 			{"toStateId":"s-processing","name":"Claim","roles":["kind:plugin"],
 			 "guard":"v2:{\"op\":\"eq\",\"ref\":\"links.blocked_by_open\",\"val\":\"0\",\"msg\":\"blocked by an unfinished ticket\"}",
 			 "toState":{"name":"processing","description":"being worked"},
@@ -187,7 +189,7 @@ func TestTransitionOptions_WaitingMovesCarryTheGuardMessage(t *testing.T) {
 			{"toStateId":"s-withdrawn","name":"Withdraw","roles":["kind:human"],"guard":"",
 			 "toState":{"name":"withdrawn","description":"dropped"},
 			 "fromState":{"name":"open","description":"Waiting to be claimed"}}
-		]}}`, 200
+		]}}`), 200
 	})
 	tr := NewTransitionOptions(srv.URL, "", srv.Client())
 	var (
@@ -232,7 +234,7 @@ func TestTransitionOptions_RolesGateTheMoveList(t *testing.T) {
 	var gotQuery string
 	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
 		gotQuery = req.Query
-		return `{"data":{"workflowTransitions":[
+		return outOfEach(req, `{"data":{"workflowTransitions":[
 			{"toStateId":"s-any","name":"Start","roles":[],
 			 "toState":{"name":"started","description":"anyone may start"},
 			 "fromState":{"name":"open","description":"Waiting to be claimed"}},
@@ -245,10 +247,11 @@ func TestTransitionOptions_RolesGateTheMoveList(t *testing.T) {
 			{"toStateId":"s-plugin","name":"Reconcile","roles":["kind:plugin"],
 			 "toState":{"name":"reconciled","description":"the reconciler closes"},
 			 "fromState":{"name":"open","description":"Waiting to be claimed"}}
-		]}}`, 200
+		]}}`), 200
 	})
 
-	info, err := fetchTransitions(t.Context(), srv.Client(), srv.URL, "", "s-open")
+	infos, err := fetchTransitions(t.Context(), srv.Client(), srv.URL, "", []string{"s-open"})
+	info := infos["s-open"]
 	if err != nil {
 		t.Fatalf("fetchTransitions: %v", err)
 	}
@@ -281,17 +284,18 @@ func TestTransitionOptions_RolesGateTheMoveList(t *testing.T) {
 // refuses whoever may not make it).
 func TestTransitionOptions_PluginRoleNeverAdmitsAHuman(t *testing.T) {
 	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
-		return `{"data":{"workflowTransitions":[
+		return outOfEach(req, `{"data":{"workflowTransitions":[
 			{"toStateId":"s-plugin","name":"Sync back","roles":["plugin:mci"],
 			 "toState":{"name":"synced","description":"the plugin syncs back"},
 			 "fromState":{"name":"open","description":"Waiting to be claimed"}},
 			{"toStateId":"s-mixed","name":"Take over","roles":["kind:human","plugin:mci"],
 			 "toState":{"name":"taken","description":"a person takes over"},
 			 "fromState":{"name":"open","description":"Waiting to be claimed"}}
-		]}}`, 200
+		]}}`), 200
 	})
 
-	info, err := fetchTransitions(t.Context(), srv.Client(), srv.URL, "", "s-open")
+	infos, err := fetchTransitions(t.Context(), srv.Client(), srv.URL, "", []string{"s-open"})
+	info := infos["s-open"]
 	if err != nil {
 		t.Fatalf("fetchTransitions: %v", err)
 	}
@@ -305,12 +309,13 @@ func TestTransitionOptions_PluginRoleNeverAdmitsAHuman(t *testing.T) {
 
 // A guard that does not decode loses its conditions, not the move.
 func TestTransitionOptions_BadGuardYieldsNoCondition(t *testing.T) {
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
-		return `{"data":{"workflowTransitions":[
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		return outOfEach(req, `{"data":{"workflowTransitions":[
 			{"toStateId":"s-1","name":"Claim","roles":["kind:plugin"],"guard":"not a predicate",
-			 "toState":{"name":"processing"},"fromState":{"name":"open"}}]}}`, 200
+			 "toState":{"name":"processing"},"fromState":{"name":"open"}}]}}`), 200
 	})
-	info, err := fetchTransitions(t.Context(), srv.Client(), srv.URL, "", "s-open")
+	infos, err := fetchTransitions(t.Context(), srv.Client(), srv.URL, "", []string{"s-open"})
+	info := infos["s-open"]
 	if err != nil {
 		t.Fatalf("fetchTransitions: %v", err)
 	}
@@ -319,5 +324,108 @@ func TestTransitionOptions_BadGuardYieldsNoCondition(t *testing.T) {
 	}
 	if len(info.waiting[0].Conditions) != 0 {
 		t.Errorf("conditions = %v, want none from a guard that fails to decode", info.waiting[0].Conditions)
+	}
+}
+
+// askedStates reads the state ids a batched workflowTransitions request
+// names.
+func askedStates(req gqlRequest) []string {
+	list, _ := req.Variables["s"].([]any)
+	ids := make([]string, 0, len(list))
+	for _, v := range list {
+		if s, ok := v.(string); ok {
+			ids = append(ids, s)
+		}
+	}
+	return ids
+}
+
+// outOfEach answers a batched workflowTransitions request with body's rows
+// as the moves out of every asked state, each row tagged with the state it
+// leaves: what the server returns when every asked state has the same
+// edges.
+func outOfEach(req gqlRequest, body string) string {
+	var in struct {
+		Data struct {
+			Trans []map[string]any `json:"workflowTransitions"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &in); err != nil {
+		panic("outOfEach: bad fixture: " + err.Error())
+	}
+	rows := []map[string]any{}
+	for _, id := range askedStates(req) {
+		for _, r := range in.Data.Trans {
+			row := maps.Clone(r)
+			row["fromStateId"] = id
+			rows = append(rows, row)
+		}
+	}
+	out, _ := json.Marshal(map[string]any{"data": map[string]any{"workflowTransitions": rows}})
+	return string(out)
+}
+
+// waitTransitions polls Drain until a fetch lands.
+func waitTransitions(t *testing.T, tr *TransitionOptions) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !tr.Drain() {
+		if time.Now().After(deadline) {
+			t.Fatal("transitions fetch never landed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A board asks for each card's state one at a time; the asks still go out
+// as one query, and each state gets its own edges back.
+func TestTransitionOptions_OneQueryForEveryState(t *testing.T) {
+	var mu sync.Mutex
+	var asked [][]string
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		ids := askedStates(req)
+		mu.Lock()
+		asked = append(asked, ids)
+		mu.Unlock()
+		rows := []map[string]any{}
+		for _, id := range ids {
+			rows = append(rows, map[string]any{
+				"fromStateId": id, "toStateId": "to-" + id, "name": "Leave " + id, "roles": []any{"kind:human"},
+				"toState": map[string]any{"name": "next"}, "fromState": map[string]any{"name": id},
+			})
+		}
+		out, _ := json.Marshal(map[string]any{"data": map[string]any{"workflowTransitions": rows}})
+		return string(out), 200
+	})
+	tr := NewTransitionOptions(srv.URL, "", srv.Client())
+	for _, id := range []string{"s-a", "s-b", "s-c", "s-a"} {
+		tr.For(id)
+	}
+	waitTransitions(t, tr)
+	mu.Lock()
+	if len(asked) != 1 || len(asked[0]) != 3 {
+		t.Errorf("requests = %v, want one naming s-a, s-b and s-c", asked)
+	}
+	mu.Unlock()
+	for _, id := range []string{"s-a", "s-b", "s-c"} {
+		got := tr.For(id)
+		if len(got) != 1 || got[0].Label != "Leave "+id {
+			t.Errorf("For(%q) = %+v, want only its own edge", id, got)
+		}
+	}
+}
+
+// A failed query is not "no legal moves": the state reads as not loaded
+// yet, so a later ask retries, never as a terminal state with an empty
+// list.
+func TestTransitionOptions_FailedQueryIsNotCachedAsEmpty(t *testing.T) {
+	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+		return `{"errors":[{"message":"backend down"}]}`, 200
+	})
+	tr := NewTransitionOptions(srv.URL, "", srv.Client())
+	tr.For("s-open")
+	waitTransitions(t, tr)
+	if _, _, ok := tr.Waiting("s-open"); ok {
+		t.Fatal("a failed query cached as a loaded state with no moves")
 	}
 }
