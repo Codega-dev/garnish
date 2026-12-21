@@ -715,6 +715,11 @@ func (r *Registry) DefaultChildren(typ string) []ChildSeed {
 			seeds[i] = ChildSeed{Type: "Container", Props: map[string]interface{}{"layout": "Vertical", "spacing": 8}}
 		}
 		return seeds
+	case "AppShell":
+		// An AppShell with no pages measures to chrome only, so its drag
+		// ghost, inline drop preview and dropped node all render blank.
+		// Seed one page Container so the user can immediately drop into it.
+		return []ChildSeed{{Type: "Container", Props: map[string]interface{}{"layout": "Vertical", "spacing": 8}}}
 	case "TabView", "Tabs", "SidebarTabs":
 		// A tab-less TabView measures to a bare strip with no content, so its
 		// drag ghost, inline drop preview, and dropped node all render blank.

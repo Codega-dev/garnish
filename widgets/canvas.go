@@ -2255,6 +2255,9 @@ func (c *Canvas) isDropTarget(nodeID string) bool {
 		if _, isStepHost := cn.Widget.(nodeops.StepContainer); isStepHost {
 			return false
 		}
+		if _, isAppShell := cn.Widget.(*inputs.AppShell); isAppShell {
+			return false
+		}
 		// A StackedWidget is the same one-at-a-time shape with no rail at
 		// all: the active page already covers the whole stack, so the
 		// innermost droppable under the cursor is that page whenever it can
@@ -2693,6 +2696,10 @@ func (c *Canvas) constructAsDropped(typ, id string) core.Widget {
 			sc.AddStep(StepLabelAt(i), child)
 			continue
 		}
+		if as, ok := w.(*inputs.AppShell); ok {
+			as.AddPage(nodeops.AppShellPageTitle(i), "", child)
+			continue
+		}
 		w.AddChild(child)
 	}
 	return w
@@ -3094,6 +3101,9 @@ func (c *Canvas) indexedInsertParent(parentID string) bool {
 	if cn == nil {
 		return true // unknown (root / page shell) → assume indexed
 	}
+	if _, ok := cn.Widget.(*inputs.AppShell); ok {
+		return false
+	}
 	if host, ok := cn.Widget.(core.ChildHost); ok {
 		return host.HonorsChildIndex()
 	}
@@ -3203,6 +3213,14 @@ func (c *Canvas) instantiate(typ string, props map[string]interface{}, parentID 
 						child.Props["stepLabel"] = label
 					}
 					pw.InsertStep(index, label, cn)
+				case *inputs.AppShell:
+					// Each child is a page; its title rides on the helper
+					// (no parent array to keep aligned). Append by design.
+					title := ""
+					if parent := c.doc.FindByID(parentID); parent != nil {
+						title = nodeops.AppShellPageTitle(len(parent.Children) - 1)
+					}
+					pw.AddPage(title, "", cn)
 				case *inputs.RadioButton:
 					// Card radio: route the drop into the option container the
 					// cursor picked (cardIndex, stamped onto the child props in
@@ -3421,8 +3439,23 @@ func (c *Canvas) Delete(id string) bool {
 		deleted = models.SubtreeIDs(node)
 	}
 	removed := c.doc.RemoveByID(id)
+	parentID := ""
 	if cn := c.FindCanvasNode(id); cn != nil {
+		parentID = cn.ParentNodeID
 		c.removeNodeAndChildren(cn)
+	}
+	// Rebuild managed hosts (TabView / Stepper / AppShell / card radio)
+	// so their rail / pages / steps stay in sync with the document.
+	if parentID != "" {
+		if pcn := c.FindCanvasNode(parentID); pcn != nil {
+			switch pcn.Widget.(type) {
+			case nodeops.TabContainer, nodeops.StepContainer, *inputs.AppShell:
+				c.refreshNodeWidget(parentID)
+			}
+			if _, ok := radioCardHost(pcn.Widget); ok {
+				c.refreshNodeWidget(parentID)
+			}
+		}
 	}
 	if removed {
 		c.doc.PruneRefs(deleted)
@@ -4321,6 +4354,28 @@ func (c *Canvas) refreshNodeWidget(nodeID string) {
 			if prevActive > 0 {
 				sc.SetActiveStep(prevActive)
 			}
+		} else if as, ok := newW.(*inputs.AppShell); ok {
+			contentByID := map[string]core.Widget{}
+			for _, docChild := range node.Children {
+				for _, childCN := range c.nodes {
+					if childCN.NodeID == docChild.ID {
+						contentByID[docChild.ID] = childCN
+						break
+					}
+				}
+			}
+			prevActiveShell := -1
+			if a, ok := n.Widget.(interface{ Active() int }); ok {
+				prevActiveShell = a.Active()
+			}
+			for i, docChild := range node.Children {
+				if w, ok := contentByID[docChild.ID]; ok {
+					as.AddPage(nodeops.AppShellPageTitle(i), "", w)
+				}
+			}
+			if prevActiveShell > 0 {
+				as.Select(prevActiveShell)
+			}
 		} else if rb, ok := radioCardHost(newW); ok {
 			// Card radio: rebuild each option's embedded content from the child
 			// nodes (their cardIndex rides on the child props), so an inspector
@@ -4889,6 +4944,10 @@ func (c *Canvas) mountMaterialized(node *models.NodeJSON, parentNodeID string, w
 					_ = parentCN // attach deferred to the parent's ApplyStepsInOrder
 					break
 				}
+				if _, ok := parentCN.Widget.(*inputs.AppShell); ok {
+					_ = parentCN // attach deferred to the parent's page rebuild
+					break
+				}
 				if _, ok := radioCardHost(parentCN.Widget); ok {
 					_ = parentCN // attach deferred to the parent's applyCardsInOrder
 					break
@@ -4947,6 +5006,26 @@ func (c *Canvas) mountMaterialized(node *models.NodeJSON, parentNodeID string, w
 			}
 		}
 		nodeops.ApplyStepsInOrder(sc, node, contentByID)
+	}
+	// AppShell: rebuild pages from children in document order.
+	if as, ok := cn.Widget.(*inputs.AppShell); ok {
+		contentByID := map[string]core.Widget{}
+		for _, docChild := range node.Children {
+			for _, childCN := range c.nodes {
+				if childCN.NodeID == docChild.ID {
+					contentByID[docChild.ID] = childCN
+					break
+				}
+			}
+		}
+		// Clear any pages the constructor seeded (none today) then add.
+		// AppShell has no clear method, so rebuild by constructing fresh
+		// happens only in refresh; here the widget is fresh, so just add.
+		for i, docChild := range node.Children {
+			if w, ok := contentByID[docChild.ID]; ok {
+				as.AddPage(nodeops.AppShellPageTitle(i), "", w)
+			}
+		}
 	}
 	// Card radio: same deferred rebuild as Stepper — each child is an option
 	// card's embedded content, wired into its bound option container.

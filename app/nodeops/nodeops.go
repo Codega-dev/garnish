@@ -576,3 +576,15 @@ func AsInterfaceSlice(v interface{}) []interface{} {
 	}
 	return []interface{}{}
 }
+
+// AppShellPageTitle returns the default title for page i (0-based) of an
+// AppShell. Both the live canvas path and the rebuild-from-JSON path use it,
+// so live and rebuilt shells agree. i is the page's index in the shell.
+func AppShellPageTitle(i int) string {
+	return fmt.Sprintf("Page %d", i+1)
+}
+
+// Aliases kept for callers that name the helper differently.
+func AppShellPageTitleAt(i int) string { return AppShellPageTitle(i) }
+func NextAppShellPageTitle(i int) string { return AppShellPageTitle(i) }
+func DefaultAppShellPageTitle(i int) string { return AppShellPageTitle(i) }
