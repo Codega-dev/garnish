@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -1085,7 +1084,7 @@ func (s *MainPage) updateDevTabs(present bool) {
 	}
 	hidden := map[int]bool{}
 	for _, i := range s.devTabIndices() {
-		if btn, _ := core.FindByID(s.shell, s.shell.ID()+"-dest-"+strconv.Itoa(i)).(*inputs.Button); btn != nil {
+		if btn := shellDestButton(s.shell, i); btn != nil {
 			btn.SetVisible(present)
 		}
 		if !present {
@@ -1097,7 +1096,7 @@ func (s *MainPage) updateDevTabs(present bool) {
 			if hidden[i] {
 				continue
 			}
-			if btn, _ := core.FindByID(s.shell, s.shell.ID()+"-dest-"+strconv.Itoa(i)).(*inputs.Button); btn != nil && !btn.IsVisible() {
+			if btn := shellDestButton(s.shell, i); btn != nil && !btn.IsVisible() {
 				continue
 			}
 			s.shell.Select(i)

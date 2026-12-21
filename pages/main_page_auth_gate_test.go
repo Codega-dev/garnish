@@ -35,10 +35,8 @@ func TestMainPageDeclaresAuthGate(t *testing.T) {
 	if !slot.IsVisible() {
 		t.Error("unsigned in: auth-gate slot should be visible")
 	}
-	if rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView); !ok || rail == nil {
-		t.Fatal("main-rail not found in shell")
-	} else if rail.IsVisible() {
-		t.Error("unsigned in: main-rail should be hidden")
+	if shell := mainShellOf(t, s); shell.IsVisible() {
+		t.Error("unsigned in: main-shell should be hidden")
 	}
 
 	// The hook drives refreshAuthGate; firing it must not mount a second gate.

@@ -36,17 +36,8 @@ func authGateOf(t *testing.T, s *MainPage) *inputs.Container {
 	return slot
 }
 
-func mainRailVisibilityOf(t *testing.T, s *MainPage) *inputs.TabView {
-	t.Helper()
-	rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView)
-	if !ok || rail == nil {
-		t.Fatal("main-rail not found in shell")
-	}
-	return rail
-}
-
 // TestAuthGate_NoKeyShowsSignInHidesRail: with no key stored, the main
-// page shows the sign-in control and hides the data-bearing rail, and no
+// page shows the sign-in control and hides the data-bearing shell, and no
 // bearer is sent.
 func TestAuthGate_NoKeyShowsSignInHidesRail(t *testing.T) {
 	theme.SetTheme(themes.Light())
@@ -63,8 +54,8 @@ func TestAuthGate_NoKeyShowsSignInHidesRail(t *testing.T) {
 	if gate := authGateOf(t, s); !gate.IsVisible() {
 		t.Error("signed out: auth gate should be visible")
 	}
-	if rail := mainRailVisibilityOf(t, s); rail.IsVisible() {
-		t.Error("signed out: main-rail data panels should be hidden")
+	if shell := mainShellOf(t, s); shell.IsVisible() {
+		t.Error("signed out: main-shell data panels should be hidden")
 	}
 }
 
@@ -85,8 +76,8 @@ func TestAuthGate_SavedKeyFlipsBoth(t *testing.T) {
 	if gate := authGateOf(t, s); gate.IsVisible() {
 		t.Error("signed in: auth gate should be hidden")
 	}
-	if rail := mainRailVisibilityOf(t, s); !rail.IsVisible() {
-		t.Error("signed in: main-rail data panels should be visible")
+	if shell := mainShellOf(t, s); !shell.IsVisible() {
+		t.Error("signed in: main-shell data panels should be visible")
 	}
 
 	cfg := appsettings.Load()
@@ -98,8 +89,8 @@ func TestAuthGate_SavedKeyFlipsBoth(t *testing.T) {
 	if gate := authGateOf(t, s); !gate.IsVisible() {
 		t.Error("after key cleared: auth gate should be visible again")
 	}
-	if rail := mainRailVisibilityOf(t, s); rail.IsVisible() {
-		t.Error("after key cleared: main-rail data panels should hide again")
+	if shell := mainShellOf(t, s); shell.IsVisible() {
+		t.Error("after key cleared: main-shell data panels should hide again")
 	}
 }
 

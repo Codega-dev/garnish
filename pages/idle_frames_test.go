@@ -43,7 +43,7 @@ func TestEveryPageGoesIdle(t *testing.T) {
 	t.Cleanup(func() { ticketChatAutoConnect = prevAuto })
 
 	shell := newTestShell(t)
-	rail := mainRailOf(t, shell)
+	rail := mainShellOf(t, shell)
 	mw := newTestWindow(t, shell)
 	const w, h = 1400, 860
 	surf := canvas.NewCPUSurface(w, h)
@@ -87,12 +87,9 @@ func TestEveryPageGoesIdle(t *testing.T) {
 		}
 		t.Errorf("page %q never went idle in %d frames: something invalidates every frame%s", name, maxFrames, b.String())
 	}
-	for i := 0; i < rail.RailLen(); i++ {
+	for i := 0; i < rail.PageCount(); i++ {
 		rail.Select(i)
-		if rail.Active() != i {
-			continue // a spacer slot
-		}
-		name := rail.TabKey(i)
+		name := shellDestButton(rail, i).Text
 		if !settle() {
 			report(name)
 		}

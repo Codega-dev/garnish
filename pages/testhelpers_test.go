@@ -93,15 +93,16 @@ func designerOf(t *testing.T, s *MainPage) *Designer {
 	return d
 }
 
-// mainRailOf returns the top-level nav rail — a vertical TabView in NavRail
-// mode (the app's primary nav, rail + content stack in one widget).
-func mainRailOf(t *testing.T, s *MainPage) *inputs.TabView {
+// mainShellOf returns main-shell, the window's AppShell in its Rail chrome
+// (the app's primary nav: destinations, areas and the page stack in one
+// widget).
+func mainShellOf(t *testing.T, s *MainPage) *inputs.AppShell {
 	t.Helper()
-	rail, ok := core.FindByID(s, "main-rail").(*inputs.TabView)
-	if !ok || rail == nil {
-		t.Fatalf("main-rail not found in shell")
+	shell, ok := core.FindByID(s, "main-shell").(*inputs.AppShell)
+	if !ok || shell == nil {
+		t.Fatalf("main-shell not found in shell")
 	}
-	return rail
+	return shell
 }
 
 // mustRunAction runs id through the shell's action registry from the

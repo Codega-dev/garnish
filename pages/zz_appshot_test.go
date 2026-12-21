@@ -170,16 +170,16 @@ func TestZZAppShot_TicketsRowClick(t *testing.T) {
 	// Reach the Tickets page the way a person does: click its button in the nav
 	// rail. Calling Select() would skip whatever the click does on the way —
 	// including the appear notification a page's data source waits on.
-	rail, _ := core.FindByID(mp, "main-rail").(*inputs.TabView)
+	rail, _ := core.FindByID(mp, "main-shell").(*inputs.AppShell)
 	if rail == nil {
 		t.Fatal("no nav rail")
 	}
 	a.frames(3)
-	eb := rail.EntryBounds(7)
+	eb := rail.DestinationBounds(7)
 	t.Logf("tickets tab button at %+v", eb)
 	a.click(eb.X+eb.W/2, eb.Y+eb.H/2)
 	a.frames(5)
-	t.Logf("active tab = %d", rail.Active())
+	t.Logf("active page = %d", rail.Active())
 
 	ticketsPage, _ := core.FindByID(mp, "tickets").(*Tickets)
 	if ticketsPage == nil {

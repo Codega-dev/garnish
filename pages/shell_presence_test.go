@@ -74,11 +74,11 @@ func installFakeHotkey(s *MainPage, f *fakeHotkey) {
 	s.voiceSeams.Supported = func() bool { return true }
 }
 
-// devTabButtons returns the rail header buttons of the four mci-only tabs
+// devTabButtons returns the destination buttons of the four mci-only tabs
 // (Objectives, Models, GPU, Review), in page order.
 func devTabButtons(t *testing.T, s *MainPage) []*inputs.Button {
 	t.Helper()
-	rail := mainRailOf(t, s)
+	rail := mainShellOf(t, s)
 	var out []*inputs.Button
 	for _, match := range []func(core.Widget) bool{
 		func(w core.Widget) bool { _, ok := w.(*Objectives); return ok },
@@ -90,9 +90,9 @@ func devTabButtons(t *testing.T, s *MainPage) []*inputs.Button {
 		if i < 0 {
 			t.Fatalf("dev tab %T missing from the shell", match(nil))
 		}
-		btn := rail.HeaderButton(i)
+		btn := shellDestButton(rail, i)
 		if btn == nil {
-			t.Fatalf("rail header button %d missing", i)
+			t.Fatalf("destination button %d missing", i)
 		}
 		out = append(out, btn)
 	}
@@ -117,14 +117,14 @@ func applyPresence(s *MainPage) {
 	}
 }
 
-// devTabsShown reports whether the first dev tab's rail button is visible.
+// devTabsShown reports whether the first dev tab's destination button is
+// visible.
 func devTabsShown(s *MainPage) bool {
-	tv := s.railTabView()
 	idx := s.devTabIndices()
-	if tv == nil || len(idx) == 0 {
+	if s.shell == nil || len(idx) == 0 {
 		return false
 	}
-	btn := tv.HeaderButton(idx[0])
+	btn := shellDestButton(s.shell, idx[0])
 	return btn != nil && btn.IsVisible()
 }
 

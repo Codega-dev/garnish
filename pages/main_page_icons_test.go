@@ -9,10 +9,10 @@ import (
 	"github.com/ricochet2200/glimmer/themes"
 )
 
-// Every rail icon name in main_page.glimmer.go must resolve in the active
-// icon set: an IconOnly rail renders an unknown name as a blank, silently
-// hiding the whole tab (this is how Review shipped invisible).
-func TestMainPageRailIconsResolve(t *testing.T) {
+// Every page icon name main_page.glimmer.go gives AddPage must resolve in the
+// active icon set: an unknown name renders as a blank, silently hiding the
+// whole destination (this is how Review shipped invisible).
+func TestMainPagePageIconsResolve(t *testing.T) {
 	prev := theme.Active()
 	theme.SetTheme(themes.Light())
 	t.Cleanup(func() { theme.SetTheme(prev) })
@@ -21,10 +21,10 @@ func TestMainPageRailIconsResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	re := regexp.MustCompile(`SetTabIconByName\(\d+, "([^"]+)"\)`)
+	re := regexp.MustCompile(`main_shell\.AddPage\("[^"]*", "([^"]+)", `)
 	names := re.FindAllSubmatch(raw, -1)
 	if len(names) == 0 {
-		t.Fatal("no rail icons found")
+		t.Fatal("no page icons found")
 	}
 	seen := map[string]bool{}
 	for _, m := range names {
@@ -37,7 +37,7 @@ func TestMainPageRailIconsResolve(t *testing.T) {
 			t.Fatal("no icon provider")
 		}
 		if theme.Active().Icons.Get(name, 24) == nil {
-			t.Errorf("rail icon %q does not resolve — the tab renders blank", name)
+			t.Errorf("page icon %q does not resolve — the destination renders blank", name)
 		}
 	}
 }

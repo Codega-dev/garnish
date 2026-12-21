@@ -10,7 +10,6 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/goread"
 	"example.com/garnish/app/models/gowrite"
-	"example.com/garnish/app/nodeops"
 	"example.com/garnish/app/projectwidgets"
 )
 
@@ -429,131 +428,37 @@ func parseMainPageDoc(t *testing.T) *models.Document {
 	return doc
 }
 
-// wantDestinationIDs lists the page content IDs of a TabView host in rail
-// order — action menu hosts excluded — so reskin tests compare against
-// pages, not chrome.
-func wantDestinationIDs(t *testing.T, host *models.NodeJSON) []string {
+// mainShellPage is one page of main-shell as the parsed document holds it.
+type mainShellPage struct{ ID, Title, Icon string }
+
+// mainShellPages lists main-shell's pages in order: its children that carry a
+// page title. The chrome-area children (Brand, Header, Actions) are not pages.
+func mainShellPages(t *testing.T, doc *models.Document) []mainShellPage {
 	t.Helper()
-	var want []string
-	for _, r := range nodeops.TabPageRails(host) {
-		cp := nodeops.TabChildPosAt(host, r)
-		if cp < 0 || cp >= len(host.Children) {
-			t.Fatalf("destination rail %d owns no child", r)
-		}
-		want = append(want, host.Children[cp].ID)
+	host := findNodeByID(&doc.Root, "main-shell")
+	if host == nil || host.Type != "AppShell" {
+		t.Fatalf("page host = %v, want the main-shell AppShell", host)
 	}
-	return want
+	var out []mainShellPage
+	for _, c := range host.Children {
+		title, ok := c.Props["pageTitle"].(string)
+		if !ok {
+			continue
+		}
+		icon, _ := c.Props["pageIcon"].(string)
+		out = append(out, mainShellPage{ID: c.ID, Title: title, Icon: icon})
+	}
+	return out
 }
 
-// TestReskin_MainPageExtractsPages proves the dogfood rail feeds the shell
-// page list: the host is the main-rail TabView and every tab destination
-// (including the wrapped Tickets/Plugins containers and the empty-label
-// Plugins tab) extracts with a non-empty title.
-func TestReskin_MainPageExtractsPages(t *testing.T) {
-	doc := parseMainPageDoc(t)
-	host := findPageHost(&doc.Root)
-	if host == nil || host.Type != "TabView" {
-		t.Fatalf("page host = %v, want the main-rail TabView", host)
-	}
-	pages, _, _ := extractShellPages(&doc.Root, doc.Wires)
-	if len(pages) == 0 {
-		t.Fatal("no pages extracted from main_page")
-	}
-	for _, want := range []string{"designer", "uml", "files"} {
-		found := false
-		for _, p := range pages {
-			if p.Node.ID == want {
-				found = true
-			}
-		}
-		if !found {
-			t.Errorf("page %q missing from extraction (got %v)", want, pageIDs(doc))
-		}
-	}
-	// The empty-label Plugins tab extracts verbatim: "no title" is user
-	// data (the canvas renders it blank), not a gap to fill with the
-	// child ID — a transplant must never rename a tab.
-	for _, p := range pages {
-		if p.Node.ID == "Container2" && p.Title != "" {
-			t.Errorf("empty-label tab extracted as %q, want verbatim empty", p.Title)
-		}
-	}
-	// The trailing menu action is chrome, not a page.
-	for _, p := range pages {
-		if p.Node.ID == "main_rail_action_menu_" {
-			t.Errorf("action menu host extracted as a page")
-		}
-	}
-}
-
-// TestReskin_MainPageRailToSidebar_PreservesPages carries the dogfood page
-// set (IDs, titles, icons, subtrees) into a stack shell with one nav button
-// and one Select wire per page.
-func TestReskin_MainPageRailToSidebar_PreservesPages(t *testing.T) {
+// switchMainShellNav is the Nav switch the inspector's Navigation picker
+// makes: it sets main-shell's Nav, emits the page and re-parses it like the
+// designer save path.
+func switchMainShellNav(t *testing.T, doc *models.Document, nav string) *models.Document {
+	t.Helper()
 	reg := catalog.New()
 	projectwidgets.RegisterAll(reg)
-	doc := parseMainPageDoc(t)
-	before := wantDestinationIDs(t, findPageHost(&doc.Root))
-
-	if err := ReskinRootShell(doc, ShellSidebar, reg); err != nil {
-		t.Fatalf("reskin main_page rail→sidebar: %v", err)
-	}
-	if got := pageIDs(doc); !equalStrings(got, before) {
-		t.Fatalf("pages after reskin = %v, want %v", got, before)
-	}
-	host := findPageHost(&doc.Root)
-	if host == nil || host.Type != "StackedWidget" {
-		t.Fatalf("reskinned host = %v, want the sidebar StackedWidget", host)
-	}
-	nav := findNavContainer(&doc.Root)
-	if nav == nil || len(nav.Children) != len(before) {
-		t.Fatalf("nav buttons = %v, want one per page (%d)", nav, len(before))
-	}
-	if wires := selectWires(doc, host.ID); len(wires) != len(before) {
-		t.Errorf("Select wires = %d, want one per page (%d)", len(wires), len(before))
-	}
-}
-
-// TestReskin_MainPageRailToTopTabs_PreservesLabels carries the dogfood rail
-// (with its spacer/action tail) into a plain tab strip with labels intact.
-func TestReskin_MainPageRailToTopTabs_PreservesLabels(t *testing.T) {
-	reg := catalog.New()
-	projectwidgets.RegisterAll(reg)
-	doc := parseMainPageDoc(t)
-	host := findPageHost(&doc.Root)
-	// Want the labels verbatim at destination rails — including "" (the
-	// empty-label Plugins tab): a re-skin must never rename a tab.
-	var wantLabels []string
-	allLabels := tabLabelStrings(host)
-	for _, r := range nodeops.TabPageRails(host) {
-		if r < len(allLabels) {
-			wantLabels = append(wantLabels, allLabels[r])
-		}
-	}
-
-	if err := ReskinRootShell(doc, ShellTopTabs, reg); err != nil {
-		t.Fatalf("reskin main_page rail→top-tabs: %v", err)
-	}
-	gotHost := findPageHost(&doc.Root)
-	if gotHost == nil || gotHost.Type != "TabView" {
-		t.Fatalf("reskinned host = %v, want a TabView", gotHost)
-	}
-	if got := tabLabelStrings(gotHost); !equalStrings(got, wantLabels) {
-		t.Errorf("tabLabels after reskin = %v, want %v", got, wantLabels)
-	}
-}
-
-// TestReskin_MainPageEmitRoundTrip proves a reskinned main_page saves:
-// emit the sidebar reskin and re-parse it like the designer save path.
-func TestReskin_MainPageEmitRoundTrip(t *testing.T) {
-	reg := catalog.New()
-	projectwidgets.RegisterAll(reg)
-	doc := parseMainPageDoc(t)
-	want := wantDestinationIDs(t, findPageHost(&doc.Root))
-
-	if err := ReskinRootShell(doc, ShellSidebar, reg); err != nil {
-		t.Fatalf("reskin main_page rail→sidebar: %v", err)
-	}
+	findNodeByID(&doc.Root, "main-shell").Props["Nav"] = nav
 	tmp := filepath.Join(t.TempDir(), "main_page.glimmer.go")
 	if data, err := os.ReadFile("main_page.glimmer.go"); err == nil {
 		os.WriteFile(tmp, data, 0o644)
@@ -567,9 +472,104 @@ func TestReskin_MainPageEmitRoundTrip(t *testing.T) {
 	}
 	doc2, err := goread.Parse(tmp, reg)
 	if err != nil {
-		t.Fatalf("re-parse reskinned main_page: %v\n--- src ---\n%s", err, out)
+		t.Fatalf("re-parse main_page after Nav=%s: %v\n--- src ---\n%s", nav, err, out)
 	}
-	if got := pageIDs(doc2); !equalStrings(got, want) {
+	return doc2
+}
+
+// TestReskin_MainPageExtractsPages proves the dogfood shell feeds the page
+// list: the host is the main-shell AppShell and every page (including the
+// wrapped Tickets/Plugins containers and the empty-title Plugins page) is a
+// shell page with its title and icon.
+func TestReskin_MainPageExtractsPages(t *testing.T) {
+	doc := parseMainPageDoc(t)
+	pages := mainShellPages(t, doc)
+	if len(pages) != 17 {
+		t.Fatalf("main-shell holds %d pages, want 17: %v", len(pages), pages)
+	}
+	for _, want := range []string{"designer", "uml", "files"} {
+		found := false
+		for _, p := range pages {
+			if p.ID == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("page %q missing from extraction (got %v)", want, pages)
+		}
+	}
+	// The empty-title Plugins page extracts verbatim: "no title" is user
+	// data (the canvas renders it blank), not a gap to fill with the child
+	// ID — a transplant must never rename a page.
+	for _, p := range pages {
+		if p.ID == "Container2" && (p.Title != "" || p.Icon != "extension") {
+			t.Errorf("Plugins page = %+v, want an empty title and the extension icon", p)
+		}
+	}
+	// The chrome (project button, search, voice, avatar) is in the areas,
+	// never a page.
+	for _, p := range pages {
+		if len(p.ID) > 6 && p.ID[:6] == "topbar" {
+			t.Errorf("chrome widget %q extracted as a page", p.ID)
+		}
+	}
+}
+
+// TestReskin_MainPageRailToSidebar_PreservesPages carries the dogfood page
+// set (IDs, titles, icons, subtrees) into the Sidebar chrome: the Nav switch
+// keeps every page and the chrome areas' children.
+func TestReskin_MainPageRailToSidebar_PreservesPages(t *testing.T) {
+	doc := parseMainPageDoc(t)
+	before := mainShellPages(t, doc)
+
+	doc2 := switchMainShellNav(t, doc, "ShellSidebar")
+	if got := mainShellPages(t, doc2); !reflect.DeepEqual(got, before) {
+		t.Fatalf("pages after the switch = %v, want %v", got, before)
+	}
+	if got := findNodeByID(&doc2.Root, "main-shell").Props["Nav"]; got != "ShellSidebar" {
+		t.Errorf("Nav = %v, want ShellSidebar", got)
+	}
+	if findNodeByID(&doc2.Root, topBarProjectID) == nil {
+		t.Error("the Brand button was lost in the switch")
+	}
+}
+
+// TestReskin_MainPageRailToTopTabs_PreservesLabels carries the dogfood rail
+// into the Top Tabs chrome with every title intact, including "" (the
+// empty-title Plugins page): a switch must never rename a page.
+func TestReskin_MainPageRailToTopTabs_PreservesLabels(t *testing.T) {
+	doc := parseMainPageDoc(t)
+	var want []string
+	for _, p := range mainShellPages(t, doc) {
+		want = append(want, p.Title)
+	}
+
+	doc2 := switchMainShellNav(t, doc, "ShellTopTabs")
+	var got []string
+	for _, p := range mainShellPages(t, doc2) {
+		got = append(got, p.Title)
+	}
+	if !equalStrings(got, want) {
+		t.Errorf("titles after the switch = %v, want %v", got, want)
+	}
+}
+
+// TestReskin_MainPageEmitRoundTrip proves a main_page with another chrome
+// saves: emit the Sidebar switch and re-parse it like the designer save path,
+// the live shell's pages unchanged.
+func TestReskin_MainPageEmitRoundTrip(t *testing.T) {
+	doc := parseMainPageDoc(t)
+	var want []string
+	for _, p := range mainShellPages(t, doc) {
+		want = append(want, p.ID)
+	}
+
+	doc2 := switchMainShellNav(t, doc, "ShellSidebar")
+	var got []string
+	for _, p := range mainShellPages(t, doc2) {
+		got = append(got, p.ID)
+	}
+	if !equalStrings(got, want) {
 		t.Errorf("pages after emit round-trip = %v, want %v", got, want)
 	}
 }

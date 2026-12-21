@@ -2308,6 +2308,11 @@ func Parse(typeName string, call *ast.CallExpr, setters []SetterCall) (id string
 	return id, props, err
 }
 
+// shellEdgeSetters names the synthetic assigns goread injects on a child of an
+// AppShell (see parseSpecialAssign): where it sits and what its destination
+// shows.
+var shellEdgeSetters = map[string]bool{"shellArea": true, "pageTitle": true, "pageIcon": true, "pageBadge": true}
+
 // ParseWithDrops is Parse plus the statements it skipped, in source order.
 // A non-empty drops list with a nil error is the precise "compiles, renders,
 // vanishes on save" case --explain exists to surface.
@@ -2343,6 +2348,12 @@ func ParseWithDrops(typeName string, call *ast.CallExpr, setters []SetterCall) (
 			id = "project_" + typeName
 		}
 		for _, s := range setters {
+			// The AppShell edge facts goread injects (the area a child sits
+			// in, its page title, icon and badge) belong to the edge, not to
+			// the card, so a card keeps them.
+			if shellEdgeSetters[s.Name] && parseSpecialAssign(typeName, s, props) {
+				continue
+			}
 			if s.Name == "SetVisible" && len(s.Args) == 1 {
 				if b, e := boolLit(s.Args[0]); e == nil {
 					if !b {

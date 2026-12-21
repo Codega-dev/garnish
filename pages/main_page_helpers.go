@@ -4,12 +4,36 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/server/gql"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
+
+// shellDestButton returns page i's destination button in the AppShell's
+// chrome, or nil. It reads the shell's destination group rather than calling
+// core.FindByID on the shell: the group lists only its visible buttons as
+// children, so a hidden destination (a dev page while mci is absent) would
+// never be found by id, and could not be shown again.
+func shellDestButton(shell *inputs.AppShell, i int) *inputs.Button {
+	if shell == nil {
+		return nil
+	}
+	group, _ := core.FindByID(shell, shell.ID()+"-nav").(*inputs.ButtonGroup)
+	if group == nil {
+		return nil
+	}
+	id := shell.ID() + "-dest-" + strconv.Itoa(i)
+	for j := 0; j < group.Len(); j++ {
+		if btn := group.Button(j); btn != nil && btn.ID() == id {
+			return btn
+		}
+	}
+	return nil
+}
 
 // Helpers shared by the pages that remain after the Assistant page was
 // removed. They lived in the Assistant's files while it was their first

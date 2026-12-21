@@ -36,13 +36,13 @@ func TestLive_UmlDiagramStaysVisible(t *testing.T) {
 	shell.Layout(viewport)
 
 	u, _ := core.FindByID(shell, "uml").(*Uml)
-	tabs, _ := core.FindByID(shell, "main-rail").(*inputs.TabView)
+	tabs, _ := core.FindByID(shell, "main-shell").(*inputs.AppShell)
 	if u == nil || tabs == nil {
 		t.Fatal("shell is missing the uml page or its nav rail")
 	}
 	umlIdx := -1
-	for i := 0; i < tabs.RailLen(); i++ {
-		if tabs.Stack().PageAt(i) == core.Widget(u) {
+	for i := 0; i < tabs.PageCount(); i++ {
+		if tabs.PageAt(i) == core.Widget(u) {
 			umlIdx = i
 			break
 		}
@@ -90,7 +90,7 @@ func TestLive_UmlDiagramStaysVisible(t *testing.T) {
 	report("after first view")
 
 	// Away and back, as a user browsing the app does.
-	tabs.Select((umlIdx + 1) % tabs.RailLen())
+	tabs.Select((umlIdx + 1) % tabs.PageCount())
 	settle(500 * time.Millisecond)
 	tabs.Select(umlIdx)
 	settle(6 * time.Second)

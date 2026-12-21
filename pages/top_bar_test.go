@@ -3,6 +3,7 @@ package pages
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func TestTopBarProjectMenu(t *testing.T) {
 	s := newTestShell(t)
 	btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button)
 	if !ok || btn == nil {
-		t.Fatal("top-bar project button not found")
+		t.Fatal("project button not found")
 	}
 	// No project open: the bare menu glyph, no name, no chevron.
 	if btn.Text != "" {
@@ -44,14 +45,11 @@ func TestTopBarProjectMenu(t *testing.T) {
 			t.Fatalf("menu row %d = %q, want %q", i, it.ActionID, wantIDs[i])
 		}
 	}
-	// The rail no longer carries a project-menu entry.
-	rail := mainRailOf(t, s)
-	for i := 0; i < rail.RailLen(); i++ {
-		if !rail.IsAction(i) {
-			continue
-		}
-		if b := rail.HeaderButton(i); b != nil && len(b.Menu) > 0 {
-			t.Fatal("a rail action entry still carries the project menu")
+	// No destination carries a project-menu entry.
+	rail := mainShellOf(t, s)
+	for i := 0; i < rail.PageCount(); i++ {
+		if b := shellDestButton(rail, i); b != nil && len(b.Menu) > 0 {
+			t.Fatal("a destination still carries the project menu")
 		}
 	}
 	// With a project open the button shows the display name (the folder
@@ -77,6 +75,9 @@ func bareShell(t *testing.T) *MainPage {
 	t.Helper()
 	mp := unmountAtEnd(t, &MainPage{BaseWidget: core.NewBaseWidget("mainPage")})
 	mp.Build()
+	// newMainPage resolves the shell once Build has made it; a bare Build
+	// stands in for that step.
+	mp.shell = mainShellOf(t, mp)
 	return mp
 }
 
@@ -85,7 +86,7 @@ func searchField(t *testing.T, s *MainPage) *inputs.TextInput {
 	t.Helper()
 	in, ok := core.FindByID(s, topBarInputID).(*inputs.TextInput)
 	if !ok || in == nil {
-		t.Fatal("top-bar search field not found")
+		t.Fatal("header search field not found")
 	}
 	return in
 }
@@ -195,27 +196,22 @@ func TestTopBarSearchReopensAfterDismiss(t *testing.T) {
 	}
 }
 
-// TestTopBarWithTopBarShell pins the stand-down rule: a shell with its own
-// project chrome receives the project menu, and the bar's project button
-// steps aside so the menu is never duplicated.
-func TestTopBarWithTopBarShell(t *testing.T) {
+// TestTopBarProjectMenuStaysOnBrand pins the menu's one home: whatever chrome
+// the shell shows, the Brand button owns the project menu and stays visible.
+func TestTopBarProjectMenuStaysOnBrand(t *testing.T) {
 	s := newTestShell(t)
-	tb := inputs.NewAppShell("tb-test-shell")
-	tb.Nav = inputs.ShellRail
-	unmountAtEnd(t, tb)
-	s.shell = tb
+	s.shell.SetNav(inputs.ShellDrawer)
 	s.wireProjectMenu()
 
-	btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button)
+	btn, ok := core.FindByID(s.shell.Brand(), topBarProjectID).(*inputs.Button)
 	if !ok || btn == nil {
-		t.Fatal("top-bar project button not found")
+		t.Fatal("project button not found under the shell's Brand")
 	}
-	// The Brand button always owns the project menu.
 	if !btn.IsVisible() {
-		t.Fatal("bar project button stood down unexpectedly")
+		t.Fatal("project button stood down")
 	}
 	if len(btn.Menu) != 3 {
-		t.Fatalf("bar project button has %d menu rows, want 3", len(btn.Menu))
+		t.Fatalf("project button has %d menu rows, want 3", len(btn.Menu))
 	}
 }
 
@@ -224,33 +220,30 @@ func avatarButtonOf(t *testing.T, s *MainPage) *inputs.Button {
 	t.Helper()
 	btn, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
 	if !ok || btn == nil {
-		t.Fatal("top-bar avatar button not found")
+		t.Fatal("header avatar button not found")
 	}
 	return btn
 }
 
-// barOf finds the bar's container.
+// barOf finds the header bar: main-shell's Header area.
 func barOf(t *testing.T, s *MainPage) *inputs.Container {
 	t.Helper()
-	if s.shell != nil && s.shell.Header() != nil {
-		return s.shell.Header()
+	if s.shell == nil {
+		t.Fatal("main-shell not found")
 	}
-	t.Fatal("top bar not found")
-	return nil
+	return s.shell.Header()
 }
 
-// TestTopBarOrder pins the bar's place and its declared order: the bar
-// spans the window's full width above the rail and the page content (it
-// sits between the auth gate and the rail in the page's vertical stack, its
-// height fixed at the sheet's 56 and its width free to span), and inside it
-// the leading-to-trailing order runs project button, search field, search
-// icon, gap, mic, caption, Undo, avatar. The gap is the sole stretcher,
-// sitting between the query side and the voice/account side.
+// TestTopBarOrder pins the chrome's place and its declared order: main-shell
+// sits between the auth gate and the toast sink with no separate bar, the
+// project button is in its Brand, the header runs search field, search icon,
+// gap, mic, caption, Undo, and the avatar is in its Actions. The gap is the
+// sole stretcher, sitting between the query side and the voice side.
 func TestTopBarOrder(t *testing.T) {
 	s := bareShell(t)
-	// The page's children, in order: the bar above the rail and content,
-	// and last the toast sink that replaced the status line.
-	wantPage := []string{"Alert1", "auth-gate", topBarID, "main-rail", "main-toasts"}
+	// The page's children, in order, and last the toast sink that replaced
+	// the status line.
+	wantPage := []string{"Alert1", "auth-gate", "main-shell", "main-toasts"}
 	kids := s.Children()
 	if len(kids) != len(wantPage) {
 		t.Fatalf("page has %d children, want %d", len(kids), len(wantPage))
@@ -272,31 +265,24 @@ func TestTopBarOrder(t *testing.T) {
 	if toasts.Surface != inputs.NoticeStandard || toasts.MaxVisible != 3 {
 		t.Errorf("toast list surface/maxVisible = %v/%d, want the Toasts Light %v/3", toasts.Surface, toasts.MaxVisible, inputs.NoticeStandard)
 	}
-	bar := barOf(t, s)
-	if bar.Parent() != core.Widget(s.BaseWidget) {
-		t.Fatal("the bar does not sit in the page's stack")
-	}
-	// Full width: the height is fixed at the sheet's bar height, the width
-	// is free — a vertical stack stretches it across the window.
-	h := topBarHeight()
-	if bar.Base().Hints.Min.H != h || bar.Base().Hints.Max.H != h {
-		t.Errorf("bar height hints = %d/%d, want the fixed %d", bar.Base().Hints.Min.H, bar.Base().Hints.Max.H, h)
-	}
-	if bar.Base().Hints.Max.W != 0 {
-		t.Errorf("bar width max = %d, want the unfixed 0 (full width)", bar.Base().Hints.Max.W)
-	}
-	// Leading-to-trailing order inside the bar.
-	want := []string{
-		topBarProjectID, topBarInputID, topBarIconID, topBarGapID,
-		topBarMicID, topBarCaptionID, topBarUndoID, topBarAvatarID,
-	}
-	kids = bar.Children()
-	if len(kids) != len(want) {
-		t.Fatalf("bar has %d children, want %d", len(kids), len(want))
-	}
-	for i, w := range kids {
-		if w.ID() != want[i] {
-			t.Errorf("bar child %d = %q, want %q", i, w.ID(), want[i])
+	for _, area := range []struct {
+		name string
+		box  *inputs.Container
+		want []string
+	}{
+		{"Brand", s.shell.Brand(), []string{topBarProjectID}},
+		{"Header", s.shell.Header(), []string{
+			topBarInputID, topBarIconID, topBarGapID,
+			topBarMicID, topBarCaptionID, topBarUndoID,
+		}},
+		{"Actions", s.shell.Actions(), []string{topBarAvatarID}},
+	} {
+		var got []string
+		for _, w := range area.box.Children() {
+			got = append(got, w.ID())
+		}
+		if !slices.Equal(got, area.want) {
+			t.Errorf("%s children = %v, want %v", area.name, got, area.want)
 		}
 	}
 }
@@ -318,11 +304,11 @@ func TestTopBarCompact(t *testing.T) {
 	in := searchField(t, s)
 	icon, ok := core.FindByID(s, topBarIconID).(*inputs.Button)
 	if !ok || icon == nil {
-		t.Fatal("top-bar search icon button not found")
+		t.Fatal("header search icon button not found")
 	}
 	lbl, ok := core.FindByID(s, topBarCaptionID).(*inputs.Label)
 	if !ok || lbl == nil {
-		t.Fatal("top-bar caption label not found")
+		t.Fatal("header caption label not found")
 	}
 	// Wide: the field shows, the icon button stands down, and a posted
 	// caption shows.
@@ -378,8 +364,8 @@ func TestTopBarCompact(t *testing.T) {
 		t.Error("the bar read compact before it was laid out")
 	}
 	// The bar's chrome: the wiring's inset keeps the children off the
-	// window edge, the height stays the sheet's 56, and the content-sized
-	// children leave the slack to the single gap.
+	// window edge, and the content-sized children leave the slack to the
+	// single gap.
 	s.wireTopBar()
 	bar := barOf(t, s)
 	gap := core.FindByID(s, topBarGapID)
@@ -406,9 +392,6 @@ func TestTopBarCompact(t *testing.T) {
 	if hl.InnerPadding != want {
 		t.Errorf("bar inset = %+v, want %+v", hl.InnerPadding, want)
 	}
-	if got := topBarHeight(); got != pad.Space(14) {
-		t.Errorf("bar height = %d, want Space(14) = %d", got, pad.Space(14))
-	}
 }
 
 // TestTopBarVoiceReplacesRailEntry pins the voice surface's move from the
@@ -419,9 +402,9 @@ func TestTopBarVoiceReplacesRailEntry(t *testing.T) {
 	s := bareShell(t)
 	s.wireVoiceControl()
 	// No rail entry named Voice.
-	rail := mainRailOf(t, s)
-	for i := 0; i < rail.RailLen(); i++ {
-		if b := rail.HeaderButton(i); b != nil && b.Text == "Voice" {
+	rail := mainShellOf(t, s)
+	for i := 0; i < rail.PageCount(); i++ {
+		if b := shellDestButton(rail, i); b != nil && b.Text == "Voice" {
 			t.Fatalf("rail entry %d is still the Voice entry", i)
 		}
 	}
@@ -587,8 +570,8 @@ func TestTopBarAvatarMenu(t *testing.T) {
 	}
 	// Settings selects the Settings page: a real shell carrying one, with
 	// another page before it so the selection is observable.
-	sh := NewAppShell(ShellRail, "avatar-test-shell")
-	unmountAtEnd(t, sh.Widget())
+	sh := inputs.NewAppShell("avatar-test-shell")
+	unmountAtEnd(t, sh)
 	sh.AddPage("Home", "", inputs.NewLabel("avatar-test-home", "Home"))
 	sh.AddPage("Settings", "", NewSettings())
 	s.shell = sh
@@ -637,32 +620,31 @@ func TestTopBarAvatarIdentityFailure(t *testing.T) {
 	}
 }
 
-// TestTopBarHiddenUntilSignedIn pins the gate's half on the bar: unsigned
-// in, the bar stands down with the rail and the sign-in control owns the
-// window; a stored credential raises the bar at the next refresh.
+// TestTopBarHiddenUntilSignedIn pins the gate's half on the chrome: unsigned
+// in, the whole shell stands down and the sign-in control owns the window; a
+// stored credential raises it at the next refresh.
 func TestTopBarHiddenUntilSignedIn(t *testing.T) {
 	s := bareShell(t)
 	s.barIdentityProbe = func() string { return "" }
-	bar := barOf(t, s)
 	s.refreshAuthGate()
-	if bar.IsVisible() {
-		t.Fatal("bar visible while unsigned in")
+	if s.shell.IsVisible() {
+		t.Fatal("shell visible while unsigned in")
 	}
 	seedTestSettings(t, appsettings.Settings{APIKey: "test-key"})
 	s.refreshAuthGate()
-	if !bar.IsVisible() {
-		t.Fatal("bar did not rise with the stored credential")
+	if !s.shell.IsVisible() {
+		t.Fatal("shell did not rise with the stored credential")
 	}
 }
 
 // assertBarNoScroll checks the no-scroll header contract at one laid-out
-// shape: the bar keeps the sheet's height, its vertical axis never scrolls
-// (OverflowHidden — no scrollbar, no offset), and every visible child lies
-// vertically within the bar's bounds.
+// shape: the header is laid out, its vertical axis never scrolls (no
+// scrollbar, no offset), and every visible child lies vertically within its
+// bounds.
 func assertBarNoScroll(t *testing.T, bar *inputs.Container) {
 	t.Helper()
-	if got := bar.Bounds().H; got != topBarHeight() {
-		t.Errorf("bar height = %d, want the fixed %d", got, topBarHeight())
+	if bar.Bounds().H <= 0 {
+		t.Errorf("bar height = %d, want it laid out", bar.Bounds().H)
 	}
 	if bar.ScrollsY() {
 		t.Error("bar scrolls vertically; a header must never scroll")
@@ -680,21 +662,19 @@ func assertBarNoScroll(t *testing.T, bar *inputs.Container) {
 	}
 }
 
-// TestTopBarNeverScrolls pins the bar as a fixed-height, non-scrolling
-// header: the avatar sits in a 56dp strip that keeps the sheet's height,
-// offers no vertical scrollbar (OverflowHidden — the fixed height alone
-// would leave the axis at the default, which resolves to Auto), and never
-// lets a child escape its vertical bounds. Checked at the wide shape (the
-// page laid out at 1280x800) and at the compact shape (the page laid out
-// below the compact tier), with the bar raised as on sign-in and the
-// avatar shown.
+// TestTopBarNeverScrolls pins the header as a non-scrolling strip: it offers
+// no vertical scrollbar and never lets a child escape its vertical bounds.
+// Checked at the wide shape (the page laid out at 1280x800) and at the compact
+// shape (the page laid out below the compact tier), with the shell raised as
+// on sign-in and the avatar shown.
 func TestTopBarNeverScrolls(t *testing.T) {
 	s := bareShell(t)
 	s.wireTopBar()
 	bar := barOf(t, s)
-	// The bar rises with the rail on sign-in; the avatar shows the
-	// signed-in user's initials.
-	bar.SetVisible(true)
+	// The shell rises on sign-in; the avatar shows the signed-in user's
+	// initials.
+	core.FindByID(s, "auth-gate").(*inputs.Container).SetVisible(false)
+	s.shell.SetVisible(true)
 	s.applyBarIdentity("Rick S")
 	avatar, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
 	if !ok || avatar == nil {
@@ -703,7 +683,7 @@ func TestTopBarNeverScrolls(t *testing.T) {
 	if !avatar.IsVisible() {
 		t.Error("avatar not shown after applyBarIdentity")
 	}
-	// Wide: the page laid out at 1280x800, the bar at the sheet's height.
+	// Wide: the page laid out at 1280x800.
 	core.Widget(s.BaseWidget).Layout(render.Rect{W: 1280, H: 800})
 	assertBarNoScroll(t, bar)
 	// Compact: the whole page laid out below the compact tier's width, so

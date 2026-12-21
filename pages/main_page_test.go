@@ -28,13 +28,13 @@ import (
 // --- MainPage layout: slots, edit round-trip --------------------------------
 
 // expectedSlotIDs are the named widgets the shell constructor looks up in the shell
-// layout (pages/main_page.glimmer.go): the nav rail (a vertical TabView that
-// owns its own content stack) and the sub-pages (each carrying the seed ID
-// its New<Page>() constructor assigns; the sub-pages are the rail's tab
-// contents).
+// layout (pages/main_page.glimmer.go): main-shell (the AppShell that owns the
+// nav rail, the chrome areas and the page stack) and the sub-pages (each
+// carrying the seed ID its New<Page>() constructor assigns; the sub-pages are
+// the shell's pages).
 // The workflow page was removed; the shell constructor no longer looks it up.
 var expectedSlotIDs = []string{
-	"main-rail",
+	"main-shell",
 	"designer",
 	"uml",
 	"files",
@@ -65,14 +65,14 @@ func TestMainPage_LayoutEditRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("initial parse: %v", err)
 	}
-	body := findNodeByID(&doc.Root, "main-rail")
+	body := findNodeByID(&doc.Root, "main-shell")
 	if body == nil {
-		t.Fatal("main-rail missing from parsed doc")
+		t.Fatal("main-shell missing from parsed doc")
 	}
-	// Edit a TabView prop the way the inspector would; it must survive the
-	// gowrite → goread round-trip (bare field assignments are captured
-	// generically, so the rail's nav config round-trips).
-	body.Props["RailWidth"] = 96
+	// Edit an AppShell prop the way the inspector would; it must survive the
+	// gowrite → goread round-trip (the shell's Nav is captured by the
+	// AppShell shapes).
+	body.Props["Nav"] = "ShellSidebar"
 
 	tmp := filepath.Join(t.TempDir(), "main_page.glimmer.go")
 	if data, err := os.ReadFile(src); err == nil {
@@ -90,13 +90,37 @@ func TestMainPage_LayoutEditRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-parse: %v", err)
 	}
-	body2 := findNodeByID(&doc2.Root, "main-rail")
+	body2 := findNodeByID(&doc2.Root, "main-shell")
 	if body2 == nil {
-		t.Fatal("main-rail missing from re-parsed doc")
+		t.Fatal("main-shell missing from re-parsed doc")
 	}
-	got, _ := body2.Props["RailWidth"].(int)
-	if got != 96 {
-		t.Errorf("RailWidth after round-trip: got %v, want 96", got)
+	if got, _ := body2.Props["Nav"].(string); got != "ShellSidebar" {
+		t.Errorf("Nav after round-trip: got %v, want ShellSidebar", got)
+	}
+}
+
+// TestMainPage_GlimmerFileRoundTripsByteIdentically pins the designer save: a
+// parse of main_page.glimmer.go written straight back changes no byte — the
+// AppShell's Nav, area children, and every page's title and icon (the
+// project-widget pages included) survive.
+func TestMainPage_GlimmerFileRoundTripsByteIdentically(t *testing.T) {
+	src := "main_page.glimmer.go"
+	reg := catalog.New()
+	projectwidgets.RegisterAll(reg)
+	doc, err := goread.Parse(src, reg)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	out, err := gowrite.Build(src, doc, reg, "pages")
+	if err != nil {
+		t.Fatalf("gowrite.Build: %v", err)
+	}
+	want, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != string(want) {
+		t.Errorf("rewrite of %s differs from the file (%d vs %d bytes)", src, len(out), len(want))
 	}
 }
 
@@ -366,8 +390,8 @@ func TestMainPage_BootFindsAllSubPagesAndNavRail(t *testing.T) {
 	if d.inspectorBody == nil {
 		t.Error("designer.inspectorBody was not constructed")
 	}
-	if mainRailOf(t, s) == nil {
-		t.Error("main-rail nav rail not found in layout")
+	if mainShellOf(t, s) == nil {
+		t.Error("main-shell not found in layout")
 	}
 }
 
@@ -651,11 +675,10 @@ func TestMainPage_NewClearsCanvas(t *testing.T) {
 func TestMainPage_ModelsTabHostsTraining(t *testing.T) {
 	mp := unmountAtEnd(t, &MainPage{BaseWidget: core.NewBaseWidget("mainPage")})
 	mp.Build()
-	rail, ok := core.FindByID(mp, "main-rail").(*inputs.TabView)
-	if !ok || rail == nil {
-		t.Fatal("main-rail nav rail not found in layout")
+	shell, ok := core.FindByID(mp, "main-shell").(*inputs.AppShell)
+	if !ok || shell == nil {
+		t.Fatal("main-shell not found in layout")
 	}
-	shell := WrapTabViewShell(rail, ShellRail)
 	if i := ShellPageIndex(shell, func(w core.Widget) bool {
 		_, ok := w.(*Training)
 		return ok

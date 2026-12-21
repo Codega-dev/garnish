@@ -44,12 +44,12 @@ func TestLive_ShellUmlTabDrawsTheDiagram(t *testing.T) {
 	shell.Layout(viewport)
 
 	u, _ := core.FindByID(shell, "uml").(*Uml)
-	tabs, _ := core.FindByID(shell, "main-rail").(*inputs.TabView)
+	tabs, _ := core.FindByID(shell, "main-shell").(*inputs.AppShell)
 	if u == nil || tabs == nil {
 		t.Fatal("shell is missing the uml page or its nav rail")
 	}
-	for i := 0; i < tabs.RailLen(); i++ {
-		if tabs.Stack().PageAt(i) == core.Widget(u) {
+	for i := 0; i < tabs.PageCount(); i++ {
+		if tabs.PageAt(i) == core.Widget(u) {
 			tabs.Select(i)
 			break
 		}

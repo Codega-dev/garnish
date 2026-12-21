@@ -77,13 +77,10 @@ func TestDetailFormBuildsThirtyFields(t *testing.T) {
 //     while the detail beside it looked full height.
 //
 // pluginsRailIndex returns the rail entry hosting the Plugins page.
-func pluginsRailIndex(t *testing.T, rail *inputs.TabView) int {
+func pluginsRailIndex(t *testing.T, rail *inputs.AppShell) int {
 	t.Helper()
-	for i := 0; i < rail.RailLen(); i++ {
-		if rail.IsSpacer(i) || rail.IsAction(i) {
-			continue
-		}
-		if p := rail.Stack().PageAt(i); p != nil && core.FindByID(p, "plugins") != nil {
+	for i := 0; i < rail.PageCount(); i++ {
+		if p := rail.PageAt(i); p != nil && core.FindByID(p, "plugins") != nil {
 			return i
 		}
 	}
@@ -92,11 +89,11 @@ func pluginsRailIndex(t *testing.T, rail *inputs.TabView) int {
 }
 
 // checkPluginsRosterFills asserts the roster and detail columns fill the page.
-func checkPluginsRosterFills(t *testing.T, rail *inputs.TabView, idx int, inset int) {
+func checkPluginsRosterFills(t *testing.T, rail *inputs.AppShell, idx int, inset int) {
 	t.Helper()
-	slot := rail.Stack().PageAt(idx).Bounds()
-	tree, _ := core.FindByID(rail.Stack().PageAt(idx), "Tree1").(*inputs.Tree)
-	detail, _ := core.FindByID(rail.Stack().PageAt(idx), "PluginDetail").(*inputs.Container)
+	slot := rail.PageAt(idx).Bounds()
+	tree, _ := core.FindByID(rail.PageAt(idx), "Tree1").(*inputs.Tree)
+	detail, _ := core.FindByID(rail.PageAt(idx), "PluginDetail").(*inputs.Container)
 	if tree == nil || detail == nil {
 		t.Fatalf("Tree1 = %v, PluginDetail = %v; want both in the page", tree, detail)
 	}
@@ -140,7 +137,7 @@ func TestPluginsPage_RosterFillsThePage(t *testing.T) {
 			shell := newTestShell(t)
 			mw := newTestWindow(t, shell)
 			mw.MeasureAndLayout(size.W, size.H)
-			rail := mainRailOf(t, shell)
+			rail := mainShellOf(t, shell)
 			idx := pluginsRailIndex(t, rail)
 			rail.Select(idx)
 			pump(mw, size, 20)
@@ -162,7 +159,7 @@ func TestPluginsPage_RosterFillsThePageSharedShell(t *testing.T) {
 
 	shell := newTestShell(t)
 	mw := newTestWindow(t, shell)
-	rail := mainRailOf(t, shell)
+	rail := mainShellOf(t, shell)
 	idx := pluginsRailIndex(t, rail)
 	for _, size := range sizes {
 		t.Run(fmt.Sprintf("%dx%d", size.W, size.H), func(t *testing.T) {

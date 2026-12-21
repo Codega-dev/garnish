@@ -1112,11 +1112,10 @@ func TestMainRailMountsGPUAheadOfReview(t *testing.T) {
 	t.Cleanup(func() { theme.SetTheme(prev) })
 	mp := &MainPage{BaseWidget: core.NewBaseWidget("mainPage")}
 	mp.Build()
-	rail, ok := core.FindByID(mp, "main-rail").(*inputs.TabView)
-	if !ok || rail == nil {
-		t.Fatal("main-rail nav rail not found in layout")
+	shell, ok := core.FindByID(mp, "main-shell").(*inputs.AppShell)
+	if !ok || shell == nil {
+		t.Fatal("main-shell not found in layout")
 	}
-	shell := WrapTabViewShell(rail, ShellRail)
 	gpu := ShellPageIndex(shell, func(w core.Widget) bool { _, ok := w.(*GpuQueue); return ok })
 	review := ShellPageIndex(shell, func(w core.Widget) bool { _, ok := w.(*Models); return ok })
 	if gpu < 0 {
@@ -1125,7 +1124,7 @@ func TestMainRailMountsGPUAheadOfReview(t *testing.T) {
 	if review != gpu+1 {
 		t.Errorf("Review is at %d, GPU at %d; the GPU page belongs directly ahead of Review", review, gpu)
 	}
-	if btn := rail.HeaderButton(gpu); btn == nil || btn.IconName != "dashboard" {
+	if btn := shellDestButton(shell, gpu); btn == nil || btn.IconName != "dashboard" {
 		t.Errorf("GPU tab icon = %v, want dashboard", btn)
 	}
 	// The menu glyph lives on the bar's project button now, not on a rail

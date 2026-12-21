@@ -57,14 +57,14 @@ func openPage(t *testing.T, id string) (*MainPage, core.Widget, render.Rect) {
 	mw := newTestWindow(t, shell)
 	mw.MeasureAndLayout(viewport.W, viewport.H)
 
-	rail := mainRailOf(t, shell)
+	rail := mainShellOf(t, shell)
 	idx := railIndexOf(rail, id)
 	if idx < 0 {
 		t.Fatalf("no rail page with id %q", id)
 	}
 	rail.Select(idx)
 
-	page := rail.Stack().PageAt(idx)
+	page := rail.PageAt(idx)
 	if page == nil {
 		t.Fatalf("rail entry %q has no page", id)
 	}
@@ -84,12 +84,9 @@ func pump(mw *mainwindow.MainWindow, viewport render.Rect, n int) {
 // railIndexOf returns the rail index whose page widget has the given ID, or -1.
 // Pages are addressed by ID rather than by rail label because the ID is what
 // production code looks them up by.
-func railIndexOf(rail *inputs.TabView, id string) int {
-	for i := 0; i < rail.RailLen(); i++ {
-		if rail.IsSpacer(i) || rail.IsAction(i) {
-			continue
-		}
-		if p := rail.Stack().PageAt(i); p != nil && p.ID() == id {
+func railIndexOf(rail *inputs.AppShell, id string) int {
+	for i := 0; i < rail.PageCount(); i++ {
+		if p := rail.PageAt(i); p != nil && p.ID() == id {
 			return i
 		}
 	}
@@ -134,12 +131,9 @@ func buildBootedShell(t *testing.T) {
 	railIDsOnce.Do(func() {
 		scope := &cleanupScope{TB: t}
 		shell := newTestShell(scope)
-		rail := mainRailOf(t, shell)
-		for i := 0; i < rail.RailLen(); i++ {
-			if rail.IsSpacer(i) || rail.IsAction(i) {
-				continue
-			}
-			if p := rail.Stack().PageAt(i); p != nil {
+		rail := mainShellOf(t, shell)
+		for i := 0; i < rail.PageCount(); i++ {
+			if p := rail.PageAt(i); p != nil {
 				railIDs = append(railIDs, p.ID())
 			}
 		}
@@ -315,7 +309,7 @@ func TestPageOpen_UmlShowsEveryTable(t *testing.T) {
 // revisitAndCount switches the rail away from the page with the given id and
 // back, runs the frames the app runs, and returns how many distinct colours
 // the page then paints. It is the one revisit step of both tiers.
-func revisitAndCount(shell *MainPage, mw *mainwindow.MainWindow, rail *inputs.TabView, id string, viewport render.Rect) int {
+func revisitAndCount(shell *MainPage, mw *mainwindow.MainWindow, rail *inputs.AppShell, id string, viewport render.Rect) int {
 	idx := railIndexOf(rail, id)
 	other := 0
 	if idx == 0 {
@@ -325,7 +319,7 @@ func revisitAndCount(shell *MainPage, mw *mainwindow.MainWindow, rail *inputs.Ta
 	pump(mw, viewport, 5)
 	rail.Select(idx)
 	pump(mw, viewport, 25)
-	return distinctColorsIn(shell, viewport, rail.Stack().PageAt(idx).Bounds())
+	return distinctColorsIn(shell, viewport, rail.PageAt(idx).Bounds())
 }
 
 // TestPageOpen_SurvivesRevisiting switches away from each page and back. A page
@@ -353,7 +347,7 @@ func TestPageOpen_SurvivesRevisiting(t *testing.T) {
 			viewport := render.Rect{X: 0, Y: 0, W: 1400, H: 900}
 			mw := newTestWindow(t, shell)
 			mw.MeasureAndLayout(viewport.W, viewport.H)
-			rail := mainRailOf(t, shell)
+			rail := mainShellOf(t, shell)
 
 			var first, second int
 			for round := 0; round < 2; round++ {
@@ -410,11 +404,11 @@ func TestPageOpen_LaysOutAtEverySize(t *testing.T) {
 				shell := newTestShell(t)
 				mw := newTestWindow(t, shell)
 				mw.MeasureAndLayout(size.W, size.H)
-				rail := mainRailOf(t, shell)
+				rail := mainShellOf(t, shell)
 				rail.Select(railIndexOf(rail, id))
 				pump(mw, size, 20)
 
-				checkPageLayout(t, rail.Stack().PageAt(railIndexOf(rail, id)), id, size)
+				checkPageLayout(t, rail.PageAt(railIndexOf(rail, id)), id, size)
 			})
 		}
 	}
@@ -433,7 +427,7 @@ func layOutOneShellAtSizes(t *testing.T, id string, sizes []render.Rect) {
 
 	shell := newTestShell(t)
 	mw := newTestWindow(t, shell)
-	rail := mainRailOf(t, shell)
+	rail := mainShellOf(t, shell)
 	opened := false
 	for _, size := range sizes {
 		t.Run(fmt.Sprintf("%dx%d", size.W, size.H), func(t *testing.T) {
@@ -445,7 +439,7 @@ func layOutOneShellAtSizes(t *testing.T, id string, sizes []render.Rect) {
 			} else {
 				resizeAndPump(mw, size)
 			}
-			checkPageLayout(t, rail.Stack().PageAt(railIndexOf(rail, id)), id, size)
+			checkPageLayout(t, rail.PageAt(railIndexOf(rail, id)), id, size)
 		})
 	}
 	last := sizes[len(sizes)-1]
