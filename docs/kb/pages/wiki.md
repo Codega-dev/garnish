@@ -8,6 +8,19 @@ resolved by its kind.
      Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
      "garnish/pages"); the server copy is replaced wholesale on upload. -->
 
+## Ask the wiki
+
+The **Ask the wiki** button sits at the top of the sidebar and toggles a
+Persistent right-hand sheet holding a `ChatTabsPanel` with the `Wiki` chat
+profile — answers grounded in the wiki's pages, with sources. The panel
+starts only when the sheet is first opened, so simply opening the Wiki page
+starts no chat traffic. Its tabs persist under the scope `wiki`: each
+conversation stays open there across visits and can be renamed, archived or
+reopened from the history menu. A search hit's sources and the assistant's
+page links open the page in the Wiki (see below). The sheet is declared in
+`wiki.glimmer.go` (`wiki-ask`, `wiki-chat-sheet`, `wiki-chat`);
+`openWikiChat` in `wiki_chat.go` toggles it and starts the chat once.
+
 ## Links in a page
 
 - **External** (`http(s)://`, `mailto:`) opens in the system browser.
