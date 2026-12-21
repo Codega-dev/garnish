@@ -25,11 +25,11 @@ func (f *Files) goFlavor() golang.GoFlavor {
 }
 
 // runGoBuild is the GoFlavor.OnBuild handler: runs `go build` in the
-// directory of the editor's file and surfaces the result through the
-// status bar. The editor's own Doc is left alone — parse-level errors
+// directory of the editor's file and surfaces the result through a shell
+// toast. The editor's own Doc is left alone — parse-level errors
 // already render via Validate; this is just a smoke build.
 func (f *Files) runGoBuild(ed *editors.Editor) {
-	if f.setStatus == nil || ed == nil || ed.Path == "" {
+	if f.notify == nil || ed == nil || ed.Path == "" {
 		return
 	}
 	dir := filepath.Dir(ed.Path)
@@ -41,8 +41,8 @@ func (f *Files) runGoBuild(ed *editors.Editor) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		f.setStatus("Build failed: " + msg)
+		f.notify.Error("build:"+dir, "Build failed: "+msg)
 		return
 	}
-	f.setStatus("Build OK: " + dir)
+	f.notify.Success("build:"+dir, "Build OK: "+dir)
 }

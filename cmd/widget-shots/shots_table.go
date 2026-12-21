@@ -95,7 +95,7 @@ func shotTable() []shot {
 		{name: "garnish-sankey-live", w: 760, h: 560, make: pages.SankeyLiveShot},
 		{name: "garnish-sankey-quiet", w: 760, h: 560, make: pages.SankeyQuietShot},
 		{name: "garnish-review-strata", w: 980, h: 560, make: pages.ReviewStrataShot},
-		{name: "garnish-typography-ui-cards", w: 1000, h: 1500, make: pages.TypographyUICardsShot},
+		{name: "garnish-typography-ui-cards", w: 1000, h: 1900, make: pages.TypographyUICardsShot},
 		{name: "garnish-typography-editor-cards", w: 1000, h: 2000, make: pages.TypographyEditorCardsShot},
 		{name: "garnish-fontcard", w: 320, h: 560, make: func() core.Widget {
 			c := garnishcards.NewFontCard("fontCard")

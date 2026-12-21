@@ -94,9 +94,7 @@ var advisoryBaseline = map[string]map[string]int{
 		"glimmer/uml/diagram.go":                1,
 	},
 	"dual-wiring": {},
-	"gofmt": {
-		"glimmer/inputs/label.go": 1,
-	},
+	"gofmt": {},
 	"icon-button-content": {
 		"glimmer/files/open_file_dialog.glimmer.go": 4,
 	},
@@ -115,7 +113,6 @@ var advisoryBaseline = map[string]map[string]int{
 	},
 	"min-size-floor": {
 		"garnish/cards/font_card.go":                      1,
-		"garnish/cards/glimmer_view.go":                   1,
 		"garnish/cards/ticket_chat_panel.go":              1,
 		"garnish/cards/workflow_state_card.go":            1,
 		"garnish/pages/designs.go":                        1,
@@ -152,8 +149,6 @@ var advisoryBaseline = map[string]map[string]int{
 		"glimmer/inputs/kanban.go":                        1,
 		"glimmer/inputs/label.go":                         1,
 		"glimmer/inputs/link.go":                          1,
-		"glimmer/inputs/menu.go":                          1,
-		"glimmer/inputs/menubar.go":                       1,
 		"glimmer/inputs/notice.go":                        1,
 		"glimmer/inputs/radiobutton.go":                   1,
 		"glimmer/inputs/ruleeditor.go":                    1,

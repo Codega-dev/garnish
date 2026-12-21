@@ -57,6 +57,19 @@ immediately, a destructive one lists its data-dropping steps and applies
 only on confirm, and a no-op still wires the widget side so the Table
 catches up with what the server already serves.
 
+## While the server answers
+
+An edit never holds the window: the fetch, patch and plan, the apply, and
+the schema refetch after it all run off the UI goroutine, and the outcome
+comes back on the next frame. A toast on the table's topic
+(`schema:<Table>`) says what is running — "Checking schema changes…", then
+"Applying…" — and stays up (`notify.Progress`) until the outcome replaces
+it; while the destructive confirm asks, it is taken down. One edit per table
+runs at a time: a second edit of the same table, or opening its add-column
+form, is refused with a note until the first ends. If the page the edit was
+made on is no longer the open page when the server answers, the schema
+change stands but the Table is not updated, and the outcome says so.
+
 A column renamed or deleted elsewhere (UML page, another designer) is
 caught when the page opens: each binding is checked against the live
 schema, a missing field marks the column in the wizard's Columns step, and

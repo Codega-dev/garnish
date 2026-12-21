@@ -14,6 +14,7 @@ import (
 	"example.com/garnish/app/discussion"
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/imagestore"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/omniblocks"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
@@ -47,7 +48,7 @@ type Files struct {
 	openEditors  map[string]int
 	editorByPath map[string]*editors.Editor
 	editorsTabs  *inputs.TabView
-	setStatus    func(string)
+	notify       notify.Func
 	// fs is the backend the explorer + open/save are expressed against.
 	// Production binds the B2-backed omni Files store in Wire; tests inject a
 	// local/in-memory files.FS via UseFS. fsRoot is the explorer's root path
@@ -146,8 +147,8 @@ func NewFiles() *Files {
 // Wire wires the files+editors page: file explorer rooted at the working
 // directory, double-click opens the file in a new editor tab in the right-hand
 // TabView. Tabs reuse for already-open files.
-func (f *Files) Wire(setStatus func(string)) {
-	f.setStatus = setStatus
+func (f *Files) Wire(notifyFn notify.Func) {
+	f.notify = notifyFn
 	feW := core.FindByID(f, "files-page-explorer")
 	tabsW := core.FindByID(f, "files-editors-tabs")
 	if feW == nil || tabsW == nil {
@@ -243,7 +244,7 @@ func (f *Files) Wire(setStatus func(string)) {
 				f.showOpenError(e.Path, perr.Error())
 				return
 			}
-			f.clearOpenError() // a prior failure's alert shouldn't linger
+			f.clearOpenError(e.Path) // a prior failure's alert shouldn't linger
 			idx := tabs.Stack().Count()
 			tabs.AddTab(path.Base(e.Path), view)
 			tabs.Select(idx)
@@ -460,13 +461,12 @@ func (f *Files) buildEditorTab(p, src string) (view core.Widget, ed *editors.Edi
 	return view, ed, nil
 }
 
-// showOpenError surfaces a file-open failure in the file-browser alert (and
-// the status bar). msg is the reason; the file's base name anchors it.
+// showOpenError surfaces a file-open failure in the file-browser alert; the
+// shell hears about it only when that alert is missing. msg is the reason;
+// the file's base name anchors it.
 func (f *Files) showOpenError(p, msg string) {
-	if f.setStatus != nil {
-		f.setStatus("Open failed: " + msg)
-	}
 	if f.alert == nil {
+		f.notify.Error(openTopic+p, "Open failed: "+msg)
 		return
 	}
 	// ShowError sets the body through SetBody (the selectable alert renders a
@@ -476,8 +476,10 @@ func (f *Files) showOpenError(p, msg string) {
 	f.Repaint()
 }
 
-// clearOpenError hides the file-browser alert after a successful open.
-func (f *Files) clearOpenError() {
+// clearOpenError hides the file-browser alert after a successful open of p
+// and takes back the shell toast an earlier failed open of p posted.
+func (f *Files) clearOpenError(p string) {
+	f.notify.Clear(openTopic + p)
 	if f.alert != nil {
 		f.alert.Hide()
 	}
@@ -773,8 +775,8 @@ func (f *Files) removeEditorTabByPath(path string) {
 
 // persistEditor is the editor.OnSave callback: write src to disk under
 // path, then MarkSaved on success so the editor clears its dirty flag and
-// the tab's dirty dot via SubscribeDirtyChanged. Status reporting matches
-// the previous file.save command behavior. .docx tabs save through the
+// the tab's dirty dot via SubscribeDirtyChanged. Toast reporting matches
+// the file.save command behavior. .docx tabs save through the
 // flavor's binary channel (SaveDocx); dirty tracking still rides the
 // markdown Source proxy, which is deterministic for a given tree.
 func (f *Files) persistEditor(p, src string) {
@@ -785,9 +787,7 @@ func (f *Files) persistEditor(p, src string) {
 		if df, ok := ed.Flavor.(*docx.DocxFlavor); ok {
 			data, err := df.SaveDocx(ed.Doc)
 			if err != nil {
-				if f.setStatus != nil {
-					f.setStatus("Save failed: " + err.Error())
-				}
+				f.notify.Error(saveTopic+p, "Save failed: "+err.Error())
 				return
 			}
 			f.fs.WriteFile(p, data, func(err error) { f.afterWrite(p, err) })
@@ -797,13 +797,11 @@ func (f *Files) persistEditor(p, src string) {
 	f.fs.WriteFile(p, []byte(src), func(err error) { f.afterWrite(p, err) })
 }
 
-// afterWrite clears the dirty flag and reports status after a save write
+// afterWrite clears the dirty flag and reports the result after a save write
 // completes, shared by the text and .docx save paths.
 func (f *Files) afterWrite(p string, err error) {
 	if err != nil {
-		if f.setStatus != nil {
-			f.setStatus("Save failed: " + err.Error())
-		}
+		f.notify.Error(saveTopic+p, "Save failed: "+err.Error())
 		return
 	}
 	if ed, ok := f.editorByPath[p]; ok {
@@ -814,9 +812,7 @@ func (f *Files) afterWrite(p string, err error) {
 	if s, ok := f.collabSessions[p]; ok {
 		s.OnSaved()
 	}
-	if f.setStatus != nil {
-		f.setStatus("Saved " + p)
-	}
+	f.notify.Success(saveTopic+p, "Saved "+p)
 }
 
 // FocusedEditor walks up from the dispatcher's focused widget looking for
@@ -843,7 +839,7 @@ func (f *Files) FocusedEditor() (string, *editors.Editor) {
 // successful os.WriteFile, and the editor invariant guarantees MarkSaved
 // is the only path that clears dirty — so a still-dirty editor after
 // OnSave is a save that failed (the failure already surfaced through
-// setStatus). Clean editors are skipped to avoid spurious writes.
+// its toast). Clean editors are skipped to avoid spurious writes.
 func (f *Files) SaveAll() (succeeded, failed int) {
 	for _, ed := range f.editorByPath {
 		if !ed.IsDirty() || ed.OnSave == nil {

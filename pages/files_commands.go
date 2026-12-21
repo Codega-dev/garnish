@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/action"
 )
 
@@ -14,7 +15,7 @@ import (
 // falls through to this editor-first application-wide handler (which
 // checks FocusedEditor and falls back to the canvas). Nearest scope wins,
 // so registration order never matters.
-func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, status func(string)) {
+func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, notifyFn notify.Func) {
 	// file.saveAll is Files' own id: declare it once here.
 	_ = reg.Declare(action.Action{ID: "file.saveAll", Label: "Save All"})
 	// Overlaps (file.save, edit.undo, edit.redo) are declared by the
@@ -35,13 +36,18 @@ func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, statu
 			}
 			return
 		}
-		designer.Save(status)
+		designer.Save(notifyFn)
 	})
 	bindBoth("file.saveAll", func() {
 		saved, failures := designer.SaveAllCanvases()
 		editorOK, editorFail := f.SaveAll()
 		saved += editorOK
-		status(formatSaveAllRollup(saved, failures, editorFail))
+		msg := formatSaveAllRollup(saved, failures, editorFail)
+		if len(failures) > 0 || editorFail > 0 {
+			notifyFn.Error(saveAllTopic, msg)
+			return
+		}
+		notifyFn.Success(saveAllTopic, msg)
 	})
 	// Undo / redo are focus-aware, same precedence as file.save: when a
 	// file editor owns focus the keystroke targets ITS history; otherwise
@@ -51,13 +57,13 @@ func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, statu
 			ed.Undo()
 			return
 		}
-		designer.Undo(status)
+		designer.Undo(notifyFn)
 	})
 	bindBoth("edit.redo", func() {
 		if _, ed := f.FocusedEditor(); ed != nil {
 			ed.Redo()
 			return
 		}
-		designer.Redo(status)
+		designer.Redo(notifyFn)
 	})
 }

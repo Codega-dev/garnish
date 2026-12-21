@@ -9,7 +9,7 @@
 // denied transition surfaces as status text, never a silent no-op: the
 // server (guards, approvals) decides legality, the verb only asks.
 //
-// **invariant:** every verb reports its outcome through Deps.Status —
+// **invariant:** every verb reports its outcome through Deps.Notify —
 // success counts, per-ticket errors, and empty-context notes — so the
-// status bar always answers "what just happened".
+// shell toasts always answer "what just happened".
 package ticketcmd

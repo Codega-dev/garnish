@@ -50,7 +50,6 @@ var namedSpacingBacklog = map[string]int{
 	"pages/inspector.go":              1,
 	"pages/printing.go":               1,
 	"pages/theme_page.go":             9,
-	"pages/typography_cards_shot.go":  2,
 	"pages/wiki_print.go":             1,
 	"uml/card.go":                     5,
 	"widgets/canvas_chrome.go":        5,

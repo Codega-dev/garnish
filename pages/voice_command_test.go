@@ -17,26 +17,16 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// statusText reads the shell status line's text.
-func statusText(t *testing.T, s *MainPage) string {
-	t.Helper()
-	lbl, ok := core.FindByID(s, "main-status").(*inputs.Label)
-	if !ok || lbl == nil {
-		t.Fatal("main-status label not found")
-	}
-	return lbl.Text
-}
-
 // pumpUntil pumps shell frames until pred holds, failing the test on a
 // generous deadline: the controller publishes through RunOnUI, so every
-// status change lands on an Update.
+// voice-surface change lands on an Update.
 func pumpUntil(t *testing.T, s *MainPage, pred func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for !pred() {
 		s.Update()
 		if time.Now().After(deadline) {
-			t.Fatal("timed out pumping the shell waiting for the voice status line")
+			t.Fatal("timed out pumping the shell waiting for the voice surface")
 		}
 		time.Sleep(2 * time.Millisecond)
 	}

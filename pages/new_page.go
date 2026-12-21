@@ -10,6 +10,7 @@ import (
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/gowrite"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/omniembed"
 	"example.com/garnish/app/pagegen"
 	"example.com/garnish/app/pagetemplates"
@@ -24,11 +25,11 @@ import (
 // it would throw that away.
 // afterCreate, when non-nil, is called with the written path once the page
 // exists — the seam a file tree uses to show what was just created.
-func (d *Designer) showNewPageDialog(dir string, status func(string), afterCreate func(path string)) {
-	d.openNewPageDialog(dir, status, afterCreate, "")
+func (d *Designer) showNewPageDialog(dir string, notifyFn notify.Func, afterCreate func(path string)) {
+	d.openNewPageDialog(dir, notifyFn, afterCreate, "")
 }
 
-func (d *Designer) openNewPageDialog(dir string, status func(string), afterCreate func(path string), brief string) {
+func (d *Designer) openNewPageDialog(dir string, notifyFn notify.Func, afterCreate func(path string), brief string) {
 	content := NewNewPageDialog()
 	content.SetName(suggestPageStem(dir))
 	content.SetBrief(brief)
@@ -53,7 +54,7 @@ func (d *Designer) openNewPageDialog(dir string, status func(string), afterCreat
 		if afterCreate != nil {
 			afterCreate(path)
 		}
-		status("Created " + filepath.Base(path))
+		notifyFn.Success("page:"+path, "Created "+filepath.Base(path))
 
 		// "Create + connect data…" carries straight on to binding the widget
 		// the template built for that data, so the user does not have to find
@@ -68,7 +69,7 @@ func (d *Designer) openNewPageDialog(dir string, status func(string), afterCreat
 	// result back), so hiding and reporting here are safe.
 	content.OnGenerate = func(req GenerateRequest) {
 		modal.Close()
-		status("Filed task " + req.TaskID + " — " + req.Scope + "/" + req.Skill)
+		notifyFn.Success("task:"+req.TaskID, "Filed task "+req.TaskID+" — "+req.Scope+"/"+req.Skill)
 	}
 	content.OnCancel = modal.Close
 

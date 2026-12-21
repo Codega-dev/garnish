@@ -97,7 +97,7 @@ Before writing, the save (`pages/doc_io.go: saveProjectVariants` through
 `go/types` over the file with bare names resolved against the target
 package's own scope, loaded fresh for each check). When it would not
 compile the save refuses: nothing is written, any prior file stays, and
-the designer's status line reads "Save failed: page saved, but its
+the designer's error toast reads "Save failed: page saved, but its
 variants file was not written: <file>: <reason>". A project with no
 `go.mod` above it has no package to check against, so its file is
 written filtered but unchecked. An empty variant set removes a stale
@@ -179,5 +179,6 @@ project — server pane plus shell pane, named for the stack —
 persisting past the terminal by design (`tmux kill-session` stops
 all); re-running only adds windows for new projects. Provisioning is
 best-effort after the scaffold: if Postgres is down the project still
-stands and the status line carries the one-liner to run later. The
-scaffold's `.gitignore` keeps the project `.env` uncommitted.
+stands and the new-project success toast carries the one-liner to run
+later. The scaffold's `.gitignore` keeps the project `.env`
+uncommitted.

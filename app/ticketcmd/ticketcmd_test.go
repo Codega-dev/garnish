@@ -5,18 +5,19 @@ import (
 	"errors"
 	"testing"
 
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/action"
 )
 
 func testDeps(exec *FakeExecutor, ctx Context) (Deps, *[]string) {
-	var statuses []string
+	var texts []string
 	return Deps{
 		Exec:       exec,
 		Context:    func() Context { return ctx },
-		OpenTicket: func(id string) { statuses = append(statuses, "open:"+id) },
-		OpenQueue:  func(id string) { statuses = append(statuses, "queue:"+id) },
-		Status:     func(s string) { statuses = append(statuses, s) },
-	}, &statuses
+		OpenTicket: func(id string) { texts = append(texts, "open:"+id) },
+		OpenQueue:  func(id string) { texts = append(texts, "queue:"+id) },
+		Notify:     notify.Func(func(n notify.Note) { texts = append(texts, n.Text) }),
+	}, &texts
 }
 
 func runID(t *testing.T, reg *action.Registry, id string) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/canvasedit"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/voicecmd"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
@@ -310,15 +311,15 @@ func TestVoiceHistoryPopover(t *testing.T) {
 	}
 }
 
-// Controller events no longer write the status line: the bar's mic and
-// caption carry the voice surface, and the status line keeps whatever it
-// said before.
-func TestStatusLineIgnoresVoice(t *testing.T) {
+// Controller events no longer write the shell's message surface: the bar's
+// mic and caption carry the voice surface, and main-toasts keeps whatever
+// it held before.
+func TestVoiceEventsKeepShellToastsUntouched(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
 	s := newTestShell(t)
 	pumpFrames(t, s, 5)
-	base := statusText(t, s)
+	s.showNote(notify.Note{Topic: "t", Kind: notify.Info, Text: "before"})
 
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Listening})
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Thinking, Heard: "make the button big"})
@@ -326,7 +327,8 @@ func TestStatusLineIgnoresVoice(t *testing.T) {
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Err: errors.New("ears down")})
 	pumpFrames(t, s, 10)
 
-	if got := statusText(t, s); got != base {
-		t.Errorf("status line = %q after voice events, want it unchanged at %q", got, base)
+	got := mainToasts(t, s)
+	if len(got) != 1 || got[0].Body != "before" {
+		t.Errorf("toasts after voice events = %+v, want only the pre-existing note", got)
 	}
 }

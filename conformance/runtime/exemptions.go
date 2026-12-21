@@ -60,7 +60,7 @@ func staleNameEntry(cfg conformance.Config, byName map[string]glimcat.Widget, ru
 	if e.New == nil {
 		return nil // nothing to construct; the check skips it either way
 	}
-	if rule == conformance.RuleClipping && e.Overlay {
+	if (rule == conformance.RuleClipping || rule == conformance.RuleMinSize) && e.Overlay {
 		return []string{fmt.Sprintf("%s exempts widget %q, but the rule already skips overlay widgets — remove the entry", rule, name)}
 	}
 	w, ok := constructSafe(e, "stale-"+rule+"-"+e.Name)

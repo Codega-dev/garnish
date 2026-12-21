@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/ops"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/templateseeds"
@@ -38,7 +39,7 @@ type Templates struct {
 	*core.BaseWidget
 
 	projectDir func() string
-	report     func(string)
+	notify     notify.Func
 	client     *gql.Client
 	reg        *action.Registry
 
@@ -60,12 +61,12 @@ func NewTemplates() *Templates {
 	return page
 }
 
-// Wire attaches the project root, the status sink, and the live server
+// Wire attaches the project root, the shell toast sink, and the live server
 // client, then loads the first template. Re-wireable: a project switch
 // re-roots the picker without rebuilding the page.
-func (page *Templates) Wire(projectDir func() string, status func(string)) {
+func (page *Templates) Wire(projectDir func() string, notifyFn notify.Func) {
 	page.projectDir = projectDir
-	page.report = status
+	page.notify = notifyFn
 	page.client = gql.ClientFromAppSettings()
 	page.refreshPicker()
 }
@@ -83,14 +84,8 @@ func (page *Templates) RegisterTemplateCommands(reg *action.Registry) {
 		GroupID:          page.groupID,
 		CreateTicket:     page.createLiveTicket,
 		OpenTemplate:     page.openSlug,
-		Status:           page.status,
+		Notify:           page.notify,
 	}, page)
-}
-
-func (page *Templates) status(s string) {
-	if page.report != nil {
-		page.report(s)
-	}
 }
 
 func (page *Templates) dir() string {
@@ -170,7 +165,7 @@ func (page *Templates) noteRejected(rejected map[string]string) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	page.status(fmt.Sprintf("Skipped invalid templates: %s.", strings.Join(names, ", ")))
+	page.notify.Warning("template-load", fmt.Sprintf("Skipped invalid templates: %s.", strings.Join(names, ", ")))
 }
 
 // openSlug loads slug, selects it in the picker, and rebuilds the tree. It
@@ -182,7 +177,7 @@ func (page *Templates) openSlug(slug string) {
 		if a := page.alert(); a != nil {
 			a.ShowError(err.Error())
 		}
-		page.status("Open template failed: " + err.Error())
+		page.notify.Error("template:"+slug, "Open template failed: "+err.Error())
 		return
 	}
 	page.slug = slug
@@ -280,11 +275,11 @@ func (page *Templates) clearDetail() {
 // persists seed.json. Titles re-render in the tree, so it rebuilds.
 func (page *Templates) saveDetail() {
 	if page.slug == "" {
-		page.status("Select a template first.")
+		page.notify.Info("template-save", "Select a template first.")
 		return
 	}
 	if page.selKey == "" {
-		page.status("Select a ticket first.")
+		page.notify.Info("template-save", "Select a ticket first.")
 		return
 	}
 	for i, t := range page.seed {
@@ -300,18 +295,18 @@ func (page *Templates) saveDetail() {
 		if a := page.alert(); a != nil {
 			a.ShowError(err.Error())
 		}
-		page.status("Save failed: " + err.Error())
+		page.notify.Error("template-save:"+page.slug, "Save failed: "+err.Error())
 		return
 	}
 	page.rebuildTree()
-	page.status(fmt.Sprintf("Saved %q.", page.slug))
+	page.notify.Success("template-save:"+page.slug, fmt.Sprintf("Saved %q.", page.slug))
 }
 
 // addTask appends a task under the selection (or the epic when nothing is
 // selected) and selects it for editing.
 func (page *Templates) addTask() {
 	if page.slug == "" {
-		page.status("Select a template first.")
+		page.notify.Info("template-add", "Select a template first.")
 		return
 	}
 	parent := page.selKey
@@ -327,7 +322,7 @@ func (page *Templates) addTask() {
 	page.seed = append(page.seed, templateseeds.SeedTicket{Key: key, Parent: parent, Title: "New task"})
 	if err := templateseeds.Save(page.dir(), page.slug, page.seed); err != nil {
 		page.seed = page.seed[:len(page.seed)-1]
-		page.status("Add failed: " + err.Error())
+		page.notify.Error("template-add:"+page.slug, "Add failed: "+err.Error())
 		return
 	}
 	page.rebuildTree()
@@ -340,7 +335,7 @@ func (page *Templates) addTask() {
 // whole template means removing its folder.
 func (page *Templates) deleteSelected() {
 	if page.selKey == "" {
-		page.status("Select a ticket first.")
+		page.notify.Info("template-delete", "Select a ticket first.")
 		return
 	}
 	var target *templateseeds.SeedTicket
@@ -354,20 +349,21 @@ func (page *Templates) deleteSelected() {
 		return
 	}
 	if target.Parent == "" {
-		page.status("Cannot delete the epic — remove the template folder to delete a template.")
+		page.notify.Info("template-delete", "Cannot delete the epic — remove the template folder to delete a template.")
 		return
 	}
 	tree := page.tree()
 	prompts.Confirm(tree, "Delete this ticket and its subtasks?", "Delete", func() {
-		page.seed = removeSubtree(page.seed, page.selKey)
+		key := page.selKey
+		page.seed = removeSubtree(page.seed, key)
 		if err := templateseeds.Save(page.dir(), page.slug, page.seed); err != nil {
-			page.status("Delete failed: " + err.Error())
+			page.notify.Error("template-delete:"+key, "Delete failed: "+err.Error())
 			return
 		}
 		page.selKey = ""
 		page.rebuildTree()
 		page.clearDetail()
-		page.status("Deleted.")
+		page.notify.Success("template-delete:"+key, "Deleted.")
 	})
 }
 
@@ -432,7 +428,7 @@ func slugify(s string) string {
 // runCommand fires a template verb; toolbar buttons share the palette path.
 func (page *Templates) runCommand(id string) {
 	if page.reg == nil {
-		page.status("Commands not wired yet.")
+		page.notify.Info("templates", "Commands not wired yet.")
 		return
 	}
 	_, _ = page.reg.Run(context.Background(), page, id, action.EmptyArgs())
@@ -444,7 +440,7 @@ func (page *Templates) runCommand(id string) {
 // detection stays in the verbs, which own the template namespace.
 func (page *Templates) promptSlug() (string, bool) {
 	if inputText(page.input("templates-new-name")) == "" {
-		page.status("Type a template name first.")
+		page.notify.Info("templates", "Type a template name first.")
 		return "", false
 	}
 	return slugify(inputText(page.input("templates-new-name"))), true

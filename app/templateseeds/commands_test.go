@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/action"
 )
 
@@ -49,7 +50,7 @@ func newHarness(dir string) *cmdHarness {
 			return id, nil
 		},
 		OpenTemplate: func(slug string) { h.opened = append(h.opened, slug) },
-		Status:       func(s string) { h.statuses = append(h.statuses, s) },
+		Notify:       notify.Func(func(n notify.Note) { h.statuses = append(h.statuses, n.Text) }),
 	}, nil)
 	return h
 }

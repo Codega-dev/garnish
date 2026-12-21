@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
@@ -25,13 +26,13 @@ import (
 // wireProjectSwitch subscribes the server retarget and declares + handles
 // project.open (its sole owner) with the editors gate, application-wide so
 // shell chrome, shortcuts and palettes all resolve it.
-func (s *MainPage) wireProjectSwitch(setStatus func(string)) {
+func (s *MainPage) wireProjectSwitch(notifyFn notify.Func) {
 	if s.designer != nil {
 		// Save first: a page-less switch fires no doc change, so without
 		// this the new project would never persist.
 		s.designer.SubscribeProjectChanged(func(dir string) {
 			s.saveSession()
-			s.applyProjectServer(dir, setStatus)
+			s.applyProjectServer(dir, notifyFn)
 			s.RefreshWindowTitle()
 		})
 	}
@@ -42,7 +43,7 @@ func (s *MainPage) wireProjectSwitch(setStatus func(string)) {
 				s.filesPage.CloseAllEditors()
 			}
 			if s.designer != nil {
-				s.designer.PromptOpenProject(setStatus)
+				s.designer.PromptOpenProject(notifyFn)
 			}
 		}
 		if s.filesPage != nil && s.filesPage.HasUnsavedChanges() {
@@ -106,9 +107,9 @@ func (s *MainPage) confirmSwitchProjectEditors(continueOpen func()) {
 // completes: it binds the process to dir's server, repoints the wiki page,
 // and rebinds the file explorer backend (its editor tabs were closed by
 // the open flow; when any survive — e.g. a direct OpenProject call — the
-// backend stays put and status says so instead of silently writing to the
+// backend stays put and a toast says so instead of silently writing to the
 // wrong server).
-func (s *MainPage) applyProjectServer(dir string, status func(string)) {
+func (s *MainPage) applyProjectServer(dir string, notifyFn notify.Func) {
 	gql.SetProjectDir(dir)
 	url := gql.CurrentServerURL()
 	if wiki, ok := core.FindByID(s, "wiki").(*Wiki); ok && wiki != nil {
@@ -117,17 +118,16 @@ func (s *MainPage) applyProjectServer(dir string, status func(string)) {
 	if s.filesPage != nil {
 		if len(s.filesPage.openEditors) == 0 {
 			s.filesPage.RetargetServer()
-		} else if status != nil {
-			status("Editor tabs still show the previous server; reopen them to browse " + url)
+		} else {
+			notifyFn.Warning("editor-tabs", "Editor tabs still show the previous server; reopen them to browse "+url)
 		}
 	}
 	// The voice sink resolves its client per press, so it follows with no
 	// rewire; everything constructed per call follows via the binding.
-	if status != nil {
-		if url == "" {
-			status("Project has no server configured.")
-		} else {
-			status("Project server: " + url)
-		}
+	if url == "" {
+		notifyFn.Info("server", "Project has no server configured.")
+	} else {
+		// The success message is dropped; clearing still retires a stale note.
+		notifyFn.Clear(serverTopic + dir)
 	}
 }

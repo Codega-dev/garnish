@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/files"
@@ -49,7 +50,11 @@ func (d *Designer) handleExplorerFileRenamed(ev files.FileRenamedEvent) {
 		d.activateCanvasTab(d.canvasTabs.Active())
 	}
 	if ev.OldPath != ev.NewPath {
-		d.statusChanged.Publish("Renamed " + filepath.Base(ev.OldPath) + " to " + filepath.Base(ev.NewPath))
+		d.statusChanged.Publish(notify.Note{
+			Topic: "rename:" + ev.OldPath,
+			Kind:  notify.Success,
+			Text:  "Renamed " + filepath.Base(ev.OldPath) + " to " + filepath.Base(ev.NewPath),
+		})
 	}
 }
 
@@ -133,7 +138,7 @@ func (d *Designer) beginCanvasTabRename(idx int) {
 // (plus its .glimmer.go companion handling), re-points the tab's Canvas,
 // and refreshes the explorer's directory. It mirrors the explorer's OnRename
 // commit, so both directions converge on the same on-disk semantics. Invalid
-// names and collisions report through the status line and leave the tab
+// names and collisions report through a shell toast and leave the tab
 // untouched.
 func (d *Designer) renameCanvasFile(idx int, newName string) {
 	if d.canvasTabs == nil {
@@ -148,25 +153,25 @@ func (d *Designer) renameCanvasFile(idx int, newName string) {
 		return
 	}
 	if filepath.Base(newName) != newName {
-		d.statusChanged.Publish("Rename failed: name must not contain a path separator")
+		d.statusChanged.Publish(notify.Note{Topic: "rename:" + c.Path, Kind: notify.Error, Text: "Rename failed: name must not contain a path separator"})
 		return
 	}
 	oldPath := c.Path
 	newPath := filepath.Join(filepath.Dir(oldPath), newName)
 	if _, err := os.Stat(newPath); err == nil {
-		d.statusChanged.Publish("Rename failed: " + newName + " already exists")
+		d.statusChanged.Publish(notify.Note{Topic: "rename:" + oldPath, Kind: notify.Error, Text: "Rename failed: " + newName + " already exists"})
 		return
 	}
 	if err := os.Rename(oldPath, newPath); err != nil {
-		d.statusChanged.Publish("Rename failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: "rename:" + oldPath, Kind: notify.Error, Text: "Rename failed: " + err.Error()})
 		return
 	}
 	// The .glimmer.go move already landed; a companion rewrite failure must
 	// not roll the tab back, just surface.
 	if err := renamePairedGoFiles(oldPath, newPath); err != nil {
-		d.statusChanged.Publish("Renamed to " + newName + " but the companion update failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: "rename:" + oldPath, Kind: notify.Error, Text: "Renamed to " + newName + " but the companion update failed: " + err.Error()})
 	} else {
-		d.statusChanged.Publish("Renamed " + filepath.Base(oldPath) + " to " + newName)
+		d.statusChanged.Publish(notify.Note{Topic: "rename:" + oldPath, Kind: notify.Success, Text: "Renamed " + filepath.Base(oldPath) + " to " + newName})
 	}
 	c.Path = newPath
 	d.canvasTabs.SetTabLabel(idx, canvasTabLabel(newPath))

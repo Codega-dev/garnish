@@ -623,8 +623,10 @@ func fontPreviewRenderRow(opts []fontOption) func(canvas.Surface, render.Rect, i
 	}
 }
 
-// uiTextStyleVariant pairs a display name + role description with its UI variant.
+// uiTextStyleVariant pairs a card id suffix, display name and role description
+// with its UI variant.
 type uiTextStyleVariant struct {
+	id      string
 	name    string
 	desc    string
 	variant theme.UITextStyleVariant
@@ -638,21 +640,24 @@ type editorTextStyleVariant struct {
 }
 
 // uiTextStyleCatalog is the ordered list of UI type-scale roles shown on the Theme
-// page, largest first. Display and Headline carry dashboard numbers and page
-// titles; the rest are for dialogs, forms, buttons, menus, notifications.
+// page, largest first. The three Display roles carry display-page headings and
+// big dashboard numbers; Headline and the rest are for pages, dialogs, forms,
+// buttons, menus, notifications.
 func uiTextStyleCatalog() []uiTextStyleVariant {
 	return []uiTextStyleVariant{
-		{"Display", "Big dashboard numbers", theme.UITextStyleDisplay},
-		{"Headline", "Page titles, picker headlines", theme.UITextStyleHeadline},
-		{"Title", "Dialog titles, section headers", theme.UITextStyleTitle},
-		{"Subtitle", "Card titles, subsection headers", theme.UITextStyleSubtitle},
-		{"Body", "Main content in dialogs and panels", theme.UITextStyleBody},
-		{"Strong", "Emphasised text at Body size", theme.UITextStyleStrong},
-		{"Label", "Form field labels, list items", theme.UITextStyleLabel},
-		{"Caption", "Helper text, timestamps, secondary info", theme.UITextStyleCaption},
-		{"Button", "Button and action labels", theme.UITextStyleButton},
-		{"Overline", "Tiny uppercase label above content", theme.UITextStyleOverline},
-		{"Placeholder", "Input placeholder text", theme.UITextStylePlaceholder},
+		{"DisplayLarge", "Display Large", "Hero headings on display pages", theme.UITextStyleDisplayLarge},
+		{"DisplayMedium", "Display Medium", "Section headings on display pages", theme.UITextStyleDisplayMedium},
+		{"DisplaySmall", "Display Small", "Big dashboard numbers", theme.UITextStyleDisplaySmall},
+		{"Headline", "Headline", "Page titles, picker headlines", theme.UITextStyleHeadline},
+		{"Title", "Title", "Dialog titles, section headers", theme.UITextStyleTitle},
+		{"Subtitle", "Subtitle", "Card titles, subsection headers", theme.UITextStyleSubtitle},
+		{"Body", "Body", "Main content in dialogs and panels", theme.UITextStyleBody},
+		{"Strong", "Strong", "Emphasised text at Body size", theme.UITextStyleStrong},
+		{"Label", "Label", "Form field labels, list items", theme.UITextStyleLabel},
+		{"Caption", "Caption", "Helper text, timestamps, secondary info", theme.UITextStyleCaption},
+		{"Button", "Button", "Button and action labels", theme.UITextStyleButton},
+		{"Overline", "Overline", "Tiny uppercase label above content", theme.UITextStyleOverline},
+		{"Placeholder", "Placeholder", "Input placeholder text", theme.UITextStylePlaceholder},
 	}
 }
 
@@ -661,7 +666,11 @@ func uiTextStyleCatalog() []uiTextStyleVariant {
 // text. Falls back to the catalog's short desc for any unlisted variant.
 func uiTextStyleUsage(v theme.UITextStyleVariant) string {
 	switch v {
-	case theme.UITextStyleDisplay:
+	case theme.UITextStyleDisplayLarge:
+		return "Use for the hero heading at the top of a display page."
+	case theme.UITextStyleDisplayMedium:
+		return "Use for section headings on a display page."
+	case theme.UITextStyleDisplaySmall:
 		return "Use for big dashboard numbers — KPI figures and funnel or flow counts."
 	case theme.UITextStyleHeadline:
 		return "Use for page titles and headline values, such as the date or time a picker shows."
@@ -729,7 +738,11 @@ func editorTextStyleUsage(v theme.EditorTextStyleVariant) string {
 // Placeholder) preview their own widget, so they return "" and keep it.
 func uiTextStyleSample(v theme.UITextStyleVariant) string {
 	switch v {
-	case theme.UITextStyleDisplay:
+	case theme.UITextStyleDisplayLarge:
+		return "Dashboard"
+	case theme.UITextStyleDisplayMedium:
+		return "Monthly overview"
+	case theme.UITextStyleDisplaySmall:
 		return "1,000"
 	case theme.UITextStyleHeadline:
 		return "Theme"

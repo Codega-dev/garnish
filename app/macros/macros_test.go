@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/ticketcmd"
 	"github.com/ricochet2200/glimmer/action"
 )
@@ -55,7 +56,7 @@ func TestApplyPostsPinnedVersion(t *testing.T) {
 	d := ticketcmd.Deps{
 		Exec:    exec,
 		Context: func() ticketcmd.Context { return ticketcmd.Context{TicketIDs: []string{"t1", "t2"}} },
-		Status:  func(s string) { statuses = append(statuses, s) },
+		Notify:  notify.Func(func(n notify.Note) { statuses = append(statuses, n.Text) }),
 	}
 	reg := action.New()
 	ap := NewApplies(reg, d)
@@ -82,7 +83,7 @@ func TestSyncAppliesDropsDeleted(t *testing.T) {
 	d := ticketcmd.Deps{
 		Exec:    exec,
 		Context: func() ticketcmd.Context { return ticketcmd.Context{TicketIDs: []string{"t1"}} },
-		Status:  func(string) {},
+		Notify:  notify.Func(func(notify.Note) {}),
 	}
 	reg := action.New()
 	ap := NewApplies(reg, d)

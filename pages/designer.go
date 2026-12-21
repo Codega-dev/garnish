@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"context"
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectmethods"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/schemaadmin"
@@ -147,8 +149,8 @@ type Designer struct {
 	// schemaFragCache holds the server's fragment listing (text +
 	// per-caller alterability) for the header-to-schema flow. Fragments are
 	// server-global rather than per-dir, so the cache has no dir key — it
-	// fills on first use and drops on invalidateSchemaCaches, which runs
-	// after every successful schema apply.
+	// fills on first use and is refilled, off the UI goroutine, after every
+	// successful schema apply (installSchemaSnapshot).
 	schemaFragCache []schemaadmin.FragmentInfo
 	schemaFragDone  bool
 
@@ -157,6 +159,16 @@ type Designer struct {
 	// header menu items). Kept so a canvas rebuild re-points instead of
 	// stacking subscriptions — core.Publisher never compacts.
 	schemaHookState *schemaHookState
+
+	// schemaEditsBusy holds the DSL tables with a schema edit in flight
+	// (configure_data_schema.go). UI goroutine only.
+	schemaEditsBusy map[string]bool
+
+	// uiQueue holds work handed back to the UI goroutine by postUI, run by
+	// drainUI from OnUpdate. uiMu guards it: postUI is called from other
+	// goroutines.
+	uiMu    sync.Mutex
+	uiQueue []func()
 
 	// projectRoot is the open project's root directory, set by OpenProject
 	// (and defaulting to "" until then). page.new seeds its dialog here
@@ -169,7 +181,7 @@ type Designer struct {
 	homeRoot string
 
 	activeDocChanged core.Publisher[ActiveDocEvent]
-	statusChanged    core.Publisher[string]
+	statusChanged    core.Publisher[notify.Note]
 	raiseRequested   core.Publisher[struct{}]
 	// projectChanged fires with the new root after a project switch
 	// completes, so the host can retarget server-bound state.
@@ -182,6 +194,7 @@ type Designer struct {
 func NewDesigner() *Designer {
 	d := &Designer{BaseWidget: core.NewBaseWidget("designer")}
 	d.Build()
+	d.OnUpdate = d.frame
 	return d
 }
 
@@ -192,10 +205,10 @@ func (d *Designer) SubscribeActiveDocChanged(fn func(*models.Document, string)) 
 	return d.activeDocChanged.Subscribe(func(e ActiveDocEvent) { fn(e.Doc, e.Path) })
 }
 
-// SubscribeStatusChanged registers fn to be called when Designer emits a
-// status-bar message (selection feedback, open success/failure). Returns
+// SubscribeNotified registers fn to be called when Designer emits a shell
+// note (selection feedback, open success/failure, schema edits). Returns
 // an unsubscribe handle.
-func (d *Designer) SubscribeStatusChanged(fn func(string)) func() {
+func (d *Designer) SubscribeNotified(fn func(notify.Note)) func() {
 	return d.statusChanged.Subscribe(fn)
 }
 
@@ -271,7 +284,7 @@ func (d *Designer) rescopeChat(dir string) {
 // Files resolves to Files, focus in the designer to the designer, and
 // anywhere else to Files' editor-first fallback. status is the status-bar
 // feedback hook.
-func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
+func (d *Designer) RegisterCommands(reg *action.Registry, status notify.Func) {
 	declareDesignerActions(reg)
 	// The Chat tab is a tabbed panel: every tab is a whole TicketChatPanel,
 	// and the person's open tabs are restored per scope. The panel answers
@@ -315,7 +328,6 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	}
 	bindBoth("file.new", func() {
 		d.OpenCanvasTab("")
-		status("New project.")
 	})
 	bindBoth("page.new", func() {
 		dir := d.projectRoot
@@ -351,7 +363,7 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	})
 	bindBothArgs("file.saveAs", func(args action.Args) {
 		if d.ActiveCanvas() == nil {
-			status("Nothing to save.")
+			status.Info("save", "Nothing to save.")
 			return
 		}
 		if path, _ := args.String("path"); path != "" {
@@ -386,14 +398,14 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status func(string)) {
 	bindBoth("view.preview", func() {
 		path, err := d.PreviewPath()
 		if err != nil {
-			status("Preview failed: " + err.Error())
+			status.Error("preview", "Preview failed: "+err.Error())
 			return
 		}
 		if err := launchPreview(path); err != nil {
-			status("Preview failed: " + err.Error())
+			status.Error("preview", "Preview failed: "+err.Error())
 			return
 		}
-		status("Previewing " + path + " (close the window to return).")
+		status.Info("preview", "Previewing "+path+" (close the window to return).")
 	})
 }
 
@@ -421,7 +433,7 @@ func (d *Designer) openDir(title, activePath string, onPick func(path string)) {
 // pickDir seam) opens seeded at the active document, and a pick opens that
 // project. Cancel no-ops. Hosts that gate on sibling state (file editors)
 // call OpenProject after their own prompt instead of going through here.
-func (d *Designer) PromptOpenProject(status func(string)) {
+func (d *Designer) PromptOpenProject(status notify.Func) {
 	d.openDir("Open Project", d.ActivePath(), func(dir string) {
 		if dir == "" {
 			return
@@ -437,7 +449,7 @@ func (d *Designer) PromptOpenProject(status func(string)) {
 // free. On Create it scaffolds the project — shell layout, theme snapshot,
 // and one page per selected omni plugin — and opens its project.go in a
 // canvas tab; Cancel restores the pre-wizard theme and just dismisses.
-func (d *Designer) showNewProjectDialog(status func(string)) {
+func (d *Designer) showNewProjectDialog(status notify.Func) {
 	content := NewProjectDialog()
 	modal := dialogs.NewDialog("new-project-dialog")
 	modal.MaxWidthVariant = dialogs.DialogMaxWidthMD
@@ -469,7 +481,7 @@ func (d *Designer) showNewProjectDialog(status func(string)) {
 			// provisioning fails rather than failing the creation.
 			msg += " — " + provisionBootstrapServer(path)
 		}
-		status(msg)
+		status.Success("project:"+path, msg)
 	}
 	content.OnCancel = modal.Close
 
@@ -477,8 +489,8 @@ func (d *Designer) showNewProjectDialog(status func(string)) {
 	modal.Show(w, h)
 }
 
-// describeNewProject summarizes what the wizard scaffolded for the status
-// line: where, which shell, and how many plugins.
+// describeNewProject summarizes what the wizard scaffolded: where, which
+// shell, and how many plugins.
 func describeNewProject(path string, opts ProjectOptions) string {
 	msg := "Project created at " + path + " (" + string(opts.Shell) + ")"
 	if n := len(opts.Plugins); n > 0 {
@@ -493,11 +505,11 @@ func describeNewProject(path string, opts ProjectOptions) string {
 
 // Save persists the active canvas's document. The canvas without a Path
 // is given the default "untitled" name (and tab label) before writing.
-// status is invoked with a one-line outcome message (success or failure).
-func (d *Designer) Save(status func(string)) {
+// status reports the one-line outcome (success or failure) as a note.
+func (d *Designer) Save(status notify.Func) {
 	c := d.canvas
 	if c == nil {
-		status("Nothing to save.")
+		status.Info("save", "Nothing to save.")
 		return
 	}
 	path := c.Path
@@ -507,21 +519,21 @@ func (d *Designer) Save(status func(string)) {
 		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
 	}
 	if err := saveDoc(path, c.Doc(), d.registry); err != nil {
-		status("Save failed: " + err.Error())
+		status.Error(saveTopic+path, "Save failed: "+err.Error())
 		return
 	}
 	c.MarkSaved()
 	d.refreshCanvasDirtyTab(d.canvasTabs.Active())
-	status("Saved " + path)
+	status.Success(saveTopic+path, "Saved "+path)
 }
 
 // SaveAs writes the active canvas's document to path and re-labels the
 // tab. Caller is responsible for picking the path (typically via file
 // picker) — SaveAs is the post-pick commit step.
-func (d *Designer) SaveAs(path string, status func(string)) {
+func (d *Designer) SaveAs(path string, status notify.Func) {
 	c := d.canvas
 	if c == nil {
-		status("Nothing to save.")
+		status.Info("save", "Nothing to save.")
 		return
 	}
 	c.Path = path
@@ -529,14 +541,14 @@ func (d *Designer) SaveAs(path string, status func(string)) {
 		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
 	}
 	if err := saveDoc(path, c.Doc(), d.registry); err != nil {
-		status("Save failed: " + err.Error())
+		status.Error(saveTopic+path, "Save failed: "+err.Error())
 		return
 	}
 	c.MarkSaved()
 	if d.canvasTabs != nil {
 		d.refreshCanvasDirtyTab(d.canvasTabs.Active())
 	}
-	status("Saved as " + path)
+	status.Success(saveTopic+path, "Saved as "+path)
 }
 
 // SaveAllCanvases writes every open canvas tab to disk. Returns the
@@ -571,83 +583,58 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 
 // Export writes the active canvas's document as a standalone Go program
 // to path. Used by file.exportGo after the file picker resolves.
-func (d *Designer) Export(path string, status func(string)) {
+func (d *Designer) Export(path string, status notify.Func) {
 	c := d.canvas
 	if c == nil {
-		status("Nothing to export.")
+		status.Info("export", "Nothing to export.")
 		return
 	}
 	src, err := ExportGo(d.registry, c.Doc(), "main")
 	if err != nil {
-		status("Export failed: " + err.Error())
+		status.Error("export:"+path, "Export failed: "+err.Error())
 		return
 	}
 	if err := os.WriteFile(path, src, 0o644); err != nil {
-		status("Export write failed: " + err.Error())
+		status.Error("export:"+path, "Export write failed: "+err.Error())
 		return
 	}
-	status("Exported Go to " + path)
+	status.Success("export:"+path, "Exported Go to "+path)
 }
 
 // Undo pops one step off the active canvas's undo stack and refreshes
-// the inspector + baseline. Returns true on success.
-func (d *Designer) Undo(status func(string)) {
+// the inspector + baseline.
+func (d *Designer) Undo(status notify.Func) {
 	c := d.canvas
 	if c == nil {
-		status("Nothing to undo.")
+		status.Info("undo", "Nothing to undo.")
 		return
 	}
-	label := undoTopLabel(c)
 	if !c.Undo() {
-		status("Nothing to undo.")
+		status.Info("undo", "Nothing to undo.")
 		return
 	}
 	d.refreshInspector()
 	d.clearInspectorBaseline()
-	status("Undo" + labelSuffix(label) + ".")
+	// The canvas already shows the undone step, so no note carries the
+	// label; Clear retires any earlier note on the topic.
+	status.Clear("undo")
 }
 
 // Redo pushes one step back onto the active canvas and refreshes the
 // inspector + baseline.
-func (d *Designer) Redo(status func(string)) {
+func (d *Designer) Redo(status notify.Func) {
 	c := d.canvas
 	if c == nil {
-		status("Nothing to redo.")
+		status.Info("redo", "Nothing to redo.")
 		return
 	}
 	if !c.Redo() {
-		status("Nothing to redo.")
+		status.Info("redo", "Nothing to redo.")
 		return
 	}
 	d.refreshInspector()
 	d.clearInspectorBaseline()
-	// Redo re-pushes the entry onto the undo stack with its label
-	// propagated, so read it after the fact.
-	status("Redo" + labelSuffix(undoTopLabel(c)) + ".")
-}
-
-// undoTopLabel names the pending undo step for status display, or ""
-// when the stack is empty or the step carries the generic label.
-func undoTopLabel(c *widgets.Canvas) string {
-	if c == nil || c.History() == nil {
-		return ""
-	}
-	op := c.History().PeekUndo()
-	if op == nil {
-		return ""
-	}
-	if l := op.Label(); l != "" && l != "Edit document" {
-		return l
-	}
-	return ""
-}
-
-// labelSuffix renders " Delete widget" for a named step, "" otherwise.
-func labelSuffix(label string) string {
-	if label == "" {
-		return ""
-	}
-	return " " + label
+	status.Clear("redo")
 }
 
 // PreviewPath returns a filesystem path the preview binary can read from.
@@ -696,17 +683,7 @@ func (d *Designer) ActiveDoc() *models.Document {
 	return d.canvas.Doc()
 }
 
-// invalidateSchemaCaches drops the cached /schema/describe results and the
-// cached fragment listing so the next picker build and the next
-// header-to-schema action refetch. Called after every successful schema
-// apply, since the caches key on the project directory (which doesn't move)
-// or nothing at all — neither notices the server changed under us.
-func (d *Designer) invalidateSchemaCaches() {
-	d.InvalidateSchemaCache()
-	d.schemaFragCache, d.schemaFragDone = nil, false
-}
-
-// formatSaveAllRollup builds the status line for a cross-page save-all.
+// formatSaveAllRollup builds the toast text for a cross-page save-all.
 // Kept here because the format is shared with file.saveAll's command.
 func formatSaveAllRollup(saved int, failures []string, editorFail int) string {
 	if len(failures) > 0 || editorFail > 0 {

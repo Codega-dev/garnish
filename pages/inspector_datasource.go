@@ -157,16 +157,22 @@ func buildDataSourceSection(doc *models.Document, node *models.NodeJSON, tables 
 	return cmb
 }
 
+// schemaDir is the key the table and field caches are held under: the active
+// canvas's directory, or "." with no saved canvas.
+func (d *Designer) schemaDir() string {
+	if d.canvas != nil && d.canvas.Path != "" {
+		return filepath.Dir(d.canvas.Path)
+	}
+	return "."
+}
+
 // queryTableNames returns the project's queryable DSL table names for the Data
 // source picker, lazily loading them via /schema/describe and caching per
 // project directory; a directory change (a canvas in another project) reloads.
 // Best-effort — an unreachable schema yields an empty list. Called only for
 // data-ready selections so non-data widgets never trigger the round-trip.
 func (d *Designer) queryTableNames() []string {
-	startDir := "."
-	if d.canvas != nil && d.canvas.Path != "" {
-		startDir = filepath.Dir(d.canvas.Path)
-	}
+	startDir := d.schemaDir()
 	if d.schemaTablesDone && d.schemaTablesDir == startDir {
 		return d.schemaTablesCache
 	}
@@ -198,10 +204,7 @@ func (d *Designer) schemaColumnsFor(table string) []schemaColumn {
 	if table == "" {
 		return nil
 	}
-	startDir := "."
-	if d.canvas != nil && d.canvas.Path != "" {
-		startDir = filepath.Dir(d.canvas.Path)
-	}
+	startDir := d.schemaDir()
 	if !d.schemaFieldsDone || d.schemaFieldsDir != startDir {
 		d.schemaFieldsCache = projectSchemaFields(startDir)
 		d.schemaFieldsDir = startDir

@@ -38,3 +38,35 @@ func TestUnknownVariant_FilterClauseRowLive(t *testing.T) {
 		}
 	}
 }
+
+// TestUnknownVariant_GanttFigureLive pins that the Tree "GanttFigure"
+// variant used by glimmer inputs/gantt_figure.go resolves under the
+// unknown-variant rule. Bug 02ef9f7c-1156-47e9-8504-8788e20f476e reported
+// `unknown variant "GanttFigure" on base "Tree"` against an older glimmer
+// registry: the GanttFigure variant is registered by glimmer
+// inputs/variants_builtin.go, so at head the rule must stay silent on the
+// real file, and the finding cannot come back unnoticed.
+func TestUnknownVariant_GanttFigureLive(t *testing.T) {
+	_, thisFile, _, _ := runtime.Caller(0)
+	garnishRoot := filepath.Dir(filepath.Dir(thisFile))
+	glimmerRoot := filepath.Join(garnishRoot, "..", "glimmer")
+	inputsDir := filepath.Join(glimmerRoot, "inputs")
+
+	v, ok := glimcat.LookupVariant("Tree", "GanttFigure")
+	if !ok {
+		t.Fatalf("Tree \"GanttFigure\" is not registered; Tree variants: %v", glimcat.Variants("Tree"))
+	}
+	if v.Name != "GanttFigure" {
+		t.Errorf("LookupVariant(\"Tree\", \"GanttFigure\") returned %q, want \"GanttFigure\"", v.Name)
+	}
+
+	cfg := Config{Roots: []Root{{Dir: inputsDir, RepoRoot: glimmerRoot, Repo: "glimmer", Tier: Framework}}}
+
+	got := findingsIn(byRule(CheckUnknownVariant(cfg), ruleUnknownVariant), "gantt_figure.go")
+	if len(got) != 0 {
+		t.Errorf("unknown-variant rule reported %d finding(s) in gantt_figure.go, want 0", len(got))
+		for _, f := range got {
+			t.Errorf("line %d: %s", f.Line, f.Message)
+		}
+	}
+}

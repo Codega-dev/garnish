@@ -63,8 +63,10 @@ one snapshot per list.
   clean — pre-swap snapshots close over the old document.
 - **Labels are optional but threaded.** Major steps record one (`Move
   widget`, `Delete widget`, `Add widget`, `Edit wires`, …); the generic
-  fallback is `Edit document`. `Designer.Undo` / `Redo` report the
-  pending step's label in the status line.
+  fallback is `Edit document`. Nothing reports the label any more: a
+  successful `Designer.Undo` / `Redo` sends the shell no text — the
+  canvas is its own report — and only a no-op reaches the shell, as an
+  `Info` toast (`Nothing to undo.` / `Nothing to redo.`).
 
 ## Shortcuts
 

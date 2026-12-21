@@ -21,6 +21,13 @@ package pages
 //
 // The schema half of an edit is not undoable; the widget half is, through
 // the existing commit. The confirm dialog says so for destructive steps.
+//
+// **invariant:** no server round of a schema edit runs on the UI goroutine.
+// The fetch-patch-plan round and the apply round (with the schema refetch
+// that follows it) run on goroutines and come back through postUI; the
+// widget commit then finds every schema cache already filled. One edit per
+// table runs at a time, and its progress toast stays up on the table's
+// topic until the outcome replaces it.
 
 import (
 	"context"
@@ -32,6 +39,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/server/schemaadmin"
 	"example.com/garnish/app/server/schemapatch"
@@ -187,45 +195,168 @@ type schemaPatchOp struct {
 	refreshTables bool
 }
 
-// applySchemaPatch runs one server edit: fetch the fragment text, patch it,
-// plan it in the fragment, then no-op (wire the widget side and report),
-// destructive-confirm, or apply. On success it invalidates the designer's
-// two schema caches and the gqlsource schema cache for the query, then
-// updates the Dataset and the widget in one undoable commit.
+// schemaRoundTimeout bounds each server round of a schema edit: the
+// fetch-patch-plan round, and the apply round with its schema refetch.
+const schemaRoundTimeout = 30 * time.Second
+
+// schemaEditRun is one schema edit in flight. The UI goroutine starts it
+// and finishes it; only the server rounds between run elsewhere, and they
+// read nothing but the fields set before the goroutine starts.
+type schemaEditRun struct {
+	op     schemaPatchOp
+	client *schemaadmin.Client
+	topic  string
+	// doc is the document the edit was made on. The widget half commits
+	// only while it is still the active canvas's document.
+	doc *models.Document
+	// dir is the schema cache key the refetched snapshot is installed under.
+	dir string
+}
+
+// schemaSnapshot is the server schema read off the UI goroutine right after
+// a round that changed it (or found it already changed), installed into the
+// designer's caches on the UI goroutine. Without it the widget commit and
+// the header-hook pass would refetch the cleared caches synchronously.
+type schemaSnapshot struct {
+	frags  []schemaadmin.FragmentInfo
+	fields map[string][]schemaColumn
+	dir    string
+}
+
+// fetchSchemaSnapshot reads the fragment listing and the per-table fields.
+// It runs off the UI goroutine. Failures read as empty, exactly like the
+// lazy loads it stands in for.
+func fetchSchemaSnapshot(ctx context.Context, client *schemaadmin.Client, dir string) *schemaSnapshot {
+	s := &schemaSnapshot{dir: dir}
+	if frags, err := client.Fragments(ctx); err == nil {
+		s.frags = frags
+	}
+	s.fields = projectSchemaFields(dir)
+	return s
+}
+
+// installSchemaSnapshot fills the designer's three schema caches and drops
+// the gqlsource introspection for the edited query. Clearing the caches
+// instead would make their next reader refetch on the UI goroutine.
+func (d *Designer) installSchemaSnapshot(s *schemaSnapshot, query string) {
+	d.schemaFragCache, d.schemaFragDone = s.frags, true
+	d.schemaFieldsCache, d.schemaFieldsDir, d.schemaFieldsDone = s.fields, s.dir, true
+	names := make([]string, 0, len(s.fields))
+	for t := range s.fields {
+		names = append(names, t)
+	}
+	sort.Strings(names)
+	d.schemaTablesCache, d.schemaTablesDir, d.schemaTablesDone = names, s.dir, true
+	d.invalidateQuerySchema(query)
+}
+
+// postUI queues fn for the UI goroutine; drainUI runs it on the next frame.
+// It never blocks, so a server round that ends after the designer closed
+// leaves only a queued closure behind.
+func (d *Designer) postUI(fn func()) {
+	d.uiMu.Lock()
+	d.uiQueue = append(d.uiQueue, fn)
+	d.uiMu.Unlock()
+}
+
+// frame is the Designer's per-frame work, installed as its OnUpdate by
+// NewDesigner (the binding wizard's shell chains onto it): take back the
+// outcomes of finished server rounds, and end the edit behind a schema
+// confirm that closed on its own.
+func (d *Designer) frame() {
+	d.drainUI()
+	d.reapSchemaConfirm()
+}
+
+// drainUI runs the closures posted since the last frame, on the UI
+// goroutine.
+func (d *Designer) drainUI() {
+	d.uiMu.Lock()
+	queue := d.uiQueue
+	d.uiQueue = nil
+	d.uiMu.Unlock()
+	for _, fn := range queue {
+		fn()
+	}
+}
+
+// schemaEditRunning reports whether table has a schema edit in flight,
+// telling the person so when it has. A second edit of the same table
+// waits for the first: both would patch the same fragment text.
+func (d *Designer) schemaEditRunning(table string) bool {
+	if !d.schemaEditsBusy[table] {
+		return false
+	}
+	d.statusChanged.Publish(notify.Note{
+		Topic: schemaBusyTopic + table,
+		Kind:  notify.Info,
+		Text:  "A schema change to " + table + " is still running. Try again when it finishes.",
+	})
+	return true
+}
+
+// applySchemaPatch starts one server edit: fetch the fragment text, patch
+// it and plan it in the fragment, off the UI goroutine. The plan comes back
+// to plannedSchemaPatch, which no-ops (wiring the widget side), confirms a
+// destructive or always-confirmed plan, or applies. The table stays busy,
+// and its progress toast up, until the edit ends.
 func (d *Designer) applySchemaPatch(op schemaPatchOp) {
+	if d.schemaEditRunning(op.table) {
+		return
+	}
 	client, ok := d.schemaAdminClient()
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	d.statusChanged.Publish("Checking schema changes for " + op.table + "…")
-	base, err := client.FragmentDSL(ctx, op.fragment)
-	if err != nil {
-		d.statusChanged.Publish("Schema edit failed: " + err.Error())
-		return
+	run := &schemaEditRun{op: op, client: client, topic: schemaTopic + op.table, dir: d.schemaDir()}
+	if d.canvas != nil {
+		run.doc = d.canvas.Doc()
 	}
-	patched, err := op.patch(base)
-	if err != nil {
-		d.statusChanged.Publish("Schema edit failed: " + err.Error())
-		return
+	if d.schemaEditsBusy == nil {
+		d.schemaEditsBusy = map[string]bool{}
 	}
-	plan, err := client.PlanInFragment(ctx, patched, op.fragment)
-	if err != nil {
-		d.statusChanged.Publish("Schema preview failed: " + err.Error())
-		return
-	}
+	d.schemaEditsBusy[op.table] = true
+	d.statusChanged.Publish(notify.Note{Topic: run.topic, Kind: notify.Progress, Text: "Checking schema changes for " + op.table + "…"})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), schemaRoundTimeout)
+		defer cancel()
+		fail := func(prefix string, err error) {
+			d.postUI(func() { d.endSchemaEdit(run, notify.Error, prefix+err.Error()) })
+		}
+		base, err := client.FragmentDSL(ctx, op.fragment)
+		if err != nil {
+			fail("Schema edit failed: ", err)
+			return
+		}
+		patched, err := op.patch(base)
+		if err != nil {
+			fail("Schema edit failed: ", err)
+			return
+		}
+		plan, err := client.PlanInFragment(ctx, patched, op.fragment)
+		if err != nil {
+			fail("Schema preview failed: ", err)
+			return
+		}
+		var snap *schemaSnapshot
+		if plan.NoOp {
+			// The server already serves the patched shape: the caches may
+			// predate that change, so read them fresh here too.
+			snap = fetchSchemaSnapshot(ctx, client, run.dir)
+		}
+		d.postUI(func() { d.plannedSchemaPatch(run, patched, plan, snap) })
+	}()
+}
+
+// plannedSchemaPatch takes a finished plan on the UI goroutine.
+func (d *Designer) plannedSchemaPatch(run *schemaEditRun, patched string, plan schemaadmin.Result, snap *schemaSnapshot) {
+	op := run.op
 	if plan.NoOp {
-		// The server already serves the patched shape — still wire the
-		// widget side so the Table catches up, and refresh the caches in
-		// case they predate the server change.
-		d.invalidateSchemaCaches()
-		d.invalidateQuerySchema(op.query)
-		d.commitSchemaWidgetEdit(op)
-		d.statusChanged.Publish("No changes — the server schema already matches.")
+		// Still wire the widget side so the Table catches up.
+		d.installSchemaSnapshot(snap, op.query)
+		d.finishSchemaEdit(run, notify.Info, "No changes — the server schema already matches.")
 		return
 	}
-	proceed := func(allowDestructive bool) { d.doApplySchemaPatch(client, op, patched, allowDestructive) }
 	if plan.Destructive || op.confirmAlways {
 		title := op.confirmTitle
 		if title == "" {
@@ -236,29 +367,57 @@ func (d *Designer) applySchemaPatch(op schemaPatchOp) {
 			label = "Delete column"
 		}
 		msg := "Planned steps:\n" + stepList(plan.Steps) + "\n\nThe schema change itself can't be undone."
-		d.confirmSchemaDialog(title, msg, label, func() { proceed(plan.Destructive) })
+		// Nothing runs while the dialog asks: take the progress toast down.
+		d.statusChanged.Publish(notify.Note{Topic: run.topic})
+		d.confirmSchemaDialog(title, msg, label,
+			func() { d.applyPlannedSchemaPatch(run, patched, plan.Destructive) },
+			func() { d.endSchemaEdit(run, notify.Info, "") })
 		return
 	}
-	proceed(false)
+	d.applyPlannedSchemaPatch(run, patched, false)
 }
 
-// doApplySchemaPatch runs /schema/apply for an already-planned patch and,
-// on success, invalidates the caches and commits the widget half.
-// allowDestructive is true only after the caller confirmed the steps.
-func (d *Designer) doApplySchemaPatch(client *schemaadmin.Client, op schemaPatchOp, patched string, allowDestructive bool) {
-	d.statusChanged.Publish("Applying…")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	res, err := client.ApplyInFragment(ctx, patched, op.fragment, allowDestructive)
-	if err != nil {
-		d.statusChanged.Publish("Apply failed: " + err.Error())
+// applyPlannedSchemaPatch runs /schema/apply for an already-planned patch
+// and refetches the schema, off the UI goroutine; appliedSchemaPatch takes
+// the outcome. allowDestructive is true only after the person confirmed
+// the steps.
+func (d *Designer) applyPlannedSchemaPatch(run *schemaEditRun, patched string, allowDestructive bool) {
+	d.statusChanged.Publish(notify.Note{Topic: run.topic, Kind: notify.Progress, Text: "Applying the schema change to " + run.op.table + "…"})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), schemaRoundTimeout)
+		defer cancel()
+		res, err := run.client.ApplyInFragment(ctx, patched, run.op.fragment, allowDestructive)
+		if err != nil {
+			d.postUI(func() { d.endSchemaEdit(run, notify.Error, "Apply failed: "+err.Error()) })
+			return
+		}
+		snap := fetchSchemaSnapshot(ctx, run.client, run.dir)
+		d.postUI(func() {
+			d.installSchemaSnapshot(snap, run.op.query)
+			msg, _ := applyMessage(res)
+			d.finishSchemaEdit(run, notify.Success, msg)
+		})
+	}()
+}
+
+// finishSchemaEdit commits the widget half of an applied (or already
+// served) schema change and reports the outcome. When the document the edit
+// was made on is no longer the active canvas's, the schema change stands
+// but the widget half is not committed, and the report says so.
+func (d *Designer) finishSchemaEdit(run *schemaEditRun, kind notify.Kind, msg string) {
+	if run.op.afterApply != nil && (d.canvas == nil || d.canvas.Doc() != run.doc) {
+		d.endSchemaEdit(run, notify.Warning, msg+" The page it was made on is no longer the open page, so its Table was not updated.")
 		return
 	}
-	d.invalidateSchemaCaches()
-	d.invalidateQuerySchema(op.query)
-	d.commitSchemaWidgetEdit(op)
-	msg, _ := applyMessage(res)
-	d.statusChanged.Publish(msg)
+	d.commitSchemaWidgetEdit(run.op)
+	d.endSchemaEdit(run, kind, msg)
+}
+
+// endSchemaEdit frees the table for the next edit and replaces the progress
+// toast with the outcome; an empty msg takes the toast away.
+func (d *Designer) endSchemaEdit(run *schemaEditRun, kind notify.Kind, msg string) {
+	delete(d.schemaEditsBusy, run.op.table)
+	d.statusChanged.Publish(notify.Note{Topic: run.topic, Kind: kind, Text: msg})
 }
 
 // invalidateQuerySchema drops the gqlsource introspection for one list query
@@ -299,17 +458,17 @@ func (d *Designer) commitSchemaWidgetEdit(op schemaPatchOp) {
 }
 
 // schemaAdminClient builds the schema-admin client from app settings,
-// reporting a config problem through the status line. ok=false means the
+// reporting a config problem through a shell toast. ok=false means the
 // caller should bail.
 func (d *Designer) schemaAdminClient() (*schemaadmin.Client, bool) {
 	cfg := appsettings.Load()
 	if strings.TrimSpace(cfg.DataToken()) == "" {
-		d.statusChanged.Publish("Schema edits need a data token — set one in Settings.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema", Kind: notify.Warning, Text: "Schema edits need a data token — set one in Settings."})
 		return nil, false
 	}
 	client, err := schemaadmin.New(cfg.ServerURL, cfg.DataToken())
 	if err != nil {
-		d.statusChanged.Publish("Invalid server URL: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: "schema", Kind: notify.Error, Text: "Invalid server URL: " + err.Error()})
 		return nil, false
 	}
 	return client, true
@@ -318,8 +477,11 @@ func (d *Designer) schemaAdminClient() (*schemaadmin.Client, bool) {
 // confirmSchemaDialog pops a modal confirmation over the designer; the
 // confirm button lists the planned steps behind it. Mirrors the UML page's
 // dialog (same M3 Error-tint convention) so a destructive action is hard to
-// misclick in either place.
-func (d *Designer) confirmSchemaDialog(title, message, confirmLabel string, onConfirm func()) {
+// misclick in either place. onCancel runs when the dialog goes away any
+// other way than through the confirm button: the Cancel button runs it at
+// once, and Escape or a backdrop click (which close the dialog themselves)
+// are caught on the next frame by reapSchemaConfirm.
+func (d *Designer) confirmSchemaDialog(title, message, confirmLabel string, onConfirm, onCancel func()) {
 	dlg := dialogs.NewDialog("schema-confirm")
 	dlg.Title = title
 	body := inputs.NewLabel("schema-confirm-msg", message)
@@ -329,14 +491,17 @@ func (d *Designer) confirmSchemaDialog(title, message, confirmLabel string, onCo
 	dlg.SetContent(body)
 
 	st := d.schemaHooks()
-	st.confirmDlg = dlg
+	st.confirmDlg, st.confirmCancel = dlg, onCancel
 	closeFn := func() {
+		st.confirmDlg, st.confirmCancel = nil, nil
 		dlg.Close()
-		st.confirmDlg = nil
 	}
 	cancel := inputs.NewButton("schema-confirm-cancel", "Cancel")
 	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { closeFn() })
+	cancel.SubscribeClicked(func() {
+		closeFn()
+		onCancel()
+	})
 
 	confirm := inputs.NewButton("schema-confirm-ok", confirmLabel)
 	errFG := theme.Active().Tokens.Error
@@ -351,6 +516,22 @@ func (d *Designer) confirmSchemaDialog(title, message, confirmLabel string, onCo
 	dlg.SetParent(d)
 	w, h := pickerBounds(d)
 	dlg.Show(w, h)
+}
+
+// reapSchemaConfirm cancels the edit behind a schema confirm the dialog
+// closed on its own (Escape, backdrop click), so the table does not stay
+// busy. It runs every frame; the two buttons clear the pending confirm
+// before they close the dialog, so they never reach it.
+func (d *Designer) reapSchemaConfirm() {
+	st := d.schemaHookState
+	if st == nil || st.confirmDlg == nil || st.confirmDlg.IsOpen() {
+		return
+	}
+	onCancel := st.confirmCancel
+	st.confirmDlg, st.confirmCancel = nil, nil
+	if onCancel != nil {
+		onCancel()
+	}
 }
 
 // ---- the three column actions --------------------------------------------
@@ -379,18 +560,18 @@ func (d *Designer) addSchemaColumn(nodeID string, form *cards.ColumnSchemaForm) 
 	node := doc.FindByID(nodeID)
 	ds := datasetForTarget(doc, nodeID)
 	if node == nil || ds == nil {
-		d.statusChanged.Publish("Schema edit failed: the widget has no dataset.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema", Kind: notify.Error, Text: "Schema edit failed: the widget has no dataset."})
 		return
 	}
 	table := dataSourceField(doc, nodeID)
 	ft, ok := d.alterableFragment(table)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: this table is not alterable here.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: this table is not alterable here."})
 		return
 	}
 	line, err := form.FieldLine()
 	if err != nil {
-		d.statusChanged.Publish("Schema edit failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: " + err.Error()})
 		return
 	}
 	gql := form.GraphQLField()
@@ -460,7 +641,7 @@ func (d *Designer) renameSchemaColumnFromHeader(nodeID string, col int, newTitle
 	table := dataSourceField(doc, nodeID)
 	ft, ok := d.alterableFragment(table)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: this table is not alterable here.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: this table is not alterable here."})
 		return
 	}
 	oldField := ds.Columns[col].Field
@@ -471,12 +652,12 @@ func (d *Designer) renameSchemaColumnFromHeader(nodeID string, col int, newTitle
 	}
 	oldDSL, ok := dslNameForField(ft, oldField)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: the server no longer has this column — drop it and re-add it.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: the server no longer has this column — drop it and re-add it."})
 		return
 	}
 	newDSL := schemapatch.ColumnIdent(newTitle)
 	if newDSL == "" {
-		d.statusChanged.Publish("Schema edit failed: the title holds no usable column name.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: the title holds no usable column name."})
 		return
 	}
 	if newDSL == oldDSL {
@@ -490,7 +671,8 @@ func (d *Designer) renameSchemaColumnFromHeader(nodeID string, col int, newTitle
 		table:    ft.dslName,
 		patch:    func(dsl string) (string, error) { return schemapatch.RenameField(dsl, ft.dslName, oldDSL, newDSL) },
 		afterApply: func(doc *models.Document) bool {
-			return renameSchemaBinding(doc, nodeID, col, oldField, newGQL, newTitle)
+			at := currentSchemaColumn(doc, nodeID, col, oldField)
+			return at >= 0 && renameSchemaBinding(doc, nodeID, at, oldField, newGQL, newTitle)
 		},
 		undoLabel: "Rename column",
 	})
@@ -617,7 +799,7 @@ func (d *Designer) removeSchemaColumn(nodeID string, col int) {
 	table := dataSourceField(doc, nodeID)
 	ft, ok := d.alterableFragment(table)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: this table is not alterable here.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: this table is not alterable here."})
 		return
 	}
 	field := ds.Columns[col].Field
@@ -635,10 +817,35 @@ func (d *Designer) removeSchemaColumn(nodeID string, col int) {
 		confirmAlways: true,
 		confirmTitle:  "Delete column",
 		afterApply: func(doc *models.Document) bool {
-			return dropSchemaColumn(doc, nodeID, col)
+			at := currentSchemaColumn(doc, nodeID, col, field)
+			return at >= 0 && dropSchemaColumn(doc, nodeID, at)
 		},
 		undoLabel: "Delete column",
 	})
+}
+
+// currentSchemaColumn finds, when a schema edit's outcome arrives, the
+// column it was started on: still col when that binding still reads field,
+// otherwise the binding that reads field now (the columns moved while the
+// server answered). It is -1 when no binding reads field any more; an
+// unbound column (empty field) is trusted at col only.
+func currentSchemaColumn(doc *models.Document, nodeID string, col int, field string) int {
+	ds := datasetForTarget(doc, nodeID)
+	if ds == nil {
+		return -1
+	}
+	if col >= 0 && col < len(ds.Columns) && ds.Columns[col].Field == field {
+		return col
+	}
+	if field == "" {
+		return -1
+	}
+	for i := range ds.Columns {
+		if ds.Columns[i].Field == field {
+			return i
+		}
+	}
+	return -1
 }
 
 // dropSchemaColumn removes the binding at idx and its index-aligned authored
@@ -698,7 +905,7 @@ func (d *Designer) hideSchemaColumn(nodeID string, col int) {
 	d.canvas.FireMutate()
 	d.canvas.Reset(doc)
 	d.ensureSchemaColumnHooks()
-	d.statusChanged.Publish("Column hidden — the server schema is untouched.")
+	d.statusChanged.Publish(notify.Note{Topic: "column-hide", Kind: notify.Info, Text: "Column hidden — the server schema is untouched."})
 }
 
 // schemaFilterSource re-derives a bound field's value source from the live
@@ -744,6 +951,9 @@ type schemaHookState struct {
 	// it shows (a modal is screen-rooted, so the tree under the Designer
 	// cannot reach it — and neither could a test driving the confirm).
 	confirmDlg *dialogs.Dialog
+	// confirmCancel ends the edit behind confirmDlg when the dialog closes
+	// without a click on either button (reapSchemaConfirm).
+	confirmCancel func()
 }
 
 // schemaHooks returns the hook state, creating it on first use.
@@ -847,7 +1057,8 @@ func (d *Designer) schemaColumnMenuItems(nodeID string, col int) []menus.MenuIte
 // openAddSchemaColumnDialog opens the column form for an alterable table's
 // header "+": name, type, and the rest of the DSL line, validated live. Add
 // patches the fragment and appends the binding and widget column in one
-// undoable commit.
+// undoable commit. While the table has an edit in flight the form does not
+// open: the person would fill it in only to have Add refused.
 func (d *Designer) openAddSchemaColumnDialog(nodeID string) {
 	doc := d.canvas.Doc()
 	if doc == nil {
@@ -856,7 +1067,10 @@ func (d *Designer) openAddSchemaColumnDialog(nodeID string) {
 	table := dataSourceField(doc, nodeID)
 	ft, ok := d.alterableFragment(table)
 	if !ok {
-		d.statusChanged.Publish("Schema edit failed: this table is not alterable here.")
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + table, Kind: notify.Error, Text: "Schema edit failed: this table is not alterable here."})
+		return
+	}
+	if d.schemaEditRunning(ft.dslName) {
 		return
 	}
 	form := cards.NewColumnSchemaForm()
@@ -932,7 +1146,7 @@ func (d *Designer) openNewServerTableDialog(ct *ConfigureBinding) {
 func (d *Designer) createServerTable(ct *ConfigureBinding, fragment string, form *cards.ColumnSchemaForm) {
 	block, err := schemapatch.TableScaffold(form.TableName())
 	if err != nil {
-		d.statusChanged.Publish("Schema edit failed: " + err.Error())
+		d.statusChanged.Publish(notify.Note{Topic: "schema:" + form.TableName(), Kind: notify.Error, Text: "Schema edit failed: " + err.Error()})
 		return
 	}
 	name, _ := schemapatchTableName(block)
@@ -1061,6 +1275,10 @@ func (d *Designer) warnStaleBindings() {
 		if missing == 1 {
 			plural = "column is"
 		}
-		d.statusChanged.Publish(fmt.Sprintf("%d bound %s no longer in the server schema — open Configure data to drop or re-point it.", missing, plural))
+		d.statusChanged.Publish(notify.Note{
+			Topic: "schema-drift",
+			Kind:  notify.Warning,
+			Text:  fmt.Sprintf("%d bound %s no longer in the server schema — open Configure data to drop or re-point it.", missing, plural),
+		})
 	}
 }

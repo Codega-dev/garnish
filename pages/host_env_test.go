@@ -9,18 +9,21 @@ import (
 	"github.com/ricochet2200/glimmer/themes"
 )
 
-// TestNewHostEnv_Defaults pins the usable-zero contract: Status no-ops,
-// Alert is absent, Tickets is fresh, Commands is the given registry.
+// TestNewHostEnv_Defaults pins the usable-zero contract: Notify no-ops
+// (the nil Func is safe on every method), Alert is absent, Tickets is
+// fresh, Commands is the given registry.
 func TestNewHostEnv_Defaults(t *testing.T) {
 	reg := action.New()
 	env := NewHostEnv(reg)
 	if env.Commands != reg {
 		t.Error("env should carry the given registry")
 	}
-	if env.Status == nil {
-		t.Fatal("Status should default to a no-op, not nil")
-	}
-	env.Status("hello") // must not panic without a shell
+	// Every method must be safe on the default no-op Func.
+	env.Notify.Info("topic", "hello")
+	env.Notify.Success("topic", "done")
+	env.Notify.Warning("topic", "careful")
+	env.Notify.Error("topic", "boom")
+	env.Notify.Clear("topic")
 	if env.Alert != nil {
 		t.Error("Alert should default to absent")
 	}

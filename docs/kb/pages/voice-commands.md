@@ -57,7 +57,7 @@ release F8 to send`; a `Thinking` event keeps the light on, swaps the
 glyph for the theme's registered sync icon — a progress glyph, not the
 mic — and posts the heard sentence as a caption (`Heard: <Heard>`)
 when the event carries one. Any other event puts the light and the mic
-glyph back. The status line carries no voice text.
+glyph back. The shell toasts carry no voice text.
 
 Each outcome arrives as one **caption** on the bar's caption label: the
 sentence the controller said, one caption at a time — a new caption
