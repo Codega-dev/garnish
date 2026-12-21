@@ -5,9 +5,29 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/nav"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
+
+// chatOpenApp opens an app URL from a chat message link. It is nav.Open in
+// production and the test seam for the chat link tests.
+var chatOpenApp = nav.Open
+
+// followChatLink routes a link activated in a chat message: external links
+// open in the browser, internal wiki page links open in the Wiki through
+// their app URL, and app links and other internal links do nothing here (the
+// editor already opens app links).
+func followChatLink(target core.LinkTarget) {
+	switch target.Kind {
+	case core.LinkExternal:
+		_ = browser.OpenURL(target.Href)
+	case core.LinkInternal:
+		if url := wikiAppURL(target.Href); url != "" {
+			_ = chatOpenApp(url)
+		}
+	}
+}
 
 // registerChatMessageView installs garnish's chat message renderer.
 //
@@ -36,15 +56,7 @@ func registerChatMessageView() {
 			Left: pad, Right: pad, Top: pad, Bottom: pad,
 		}})
 
-		e.SubscribeLinkActivated(func(target core.LinkTarget) {
-			// Only external links can be followed from a transcript. A
-			// message is not a document in a tree, so a relative href has
-			// no base to resolve against; in-document anchors never reach
-			// here (the editor scrolls to them itself).
-			if target.Kind == core.LinkExternal {
-				_ = browser.OpenURL(target.Href)
-			}
-		})
+		e.SubscribeLinkActivated(followChatLink)
 		return e
 	})
 }

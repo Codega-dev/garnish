@@ -39,6 +39,16 @@ Any other shape under `#/tickets` opens nothing. The route is
 `MainPage.ticketsRoute`; it opens through `MainPage.openInTickets`, the same
 path the chat drawers and the Board use.
 
+### Links in a chat answer
+
+- `#/wiki/<slug>` opens that page in the Wiki, and `#/wiki/<slug>#<heading>`
+  opens it at that heading; `#/wiki/` opens the home page. The route is
+  `MainPage.wikiRoute`, and it raises the rail page holding the Wiki.
+- A chat answer's page links (a slug or app-relative path such as
+  `/setup/install#steps`) open there: the chat link handler converts them to
+  that app URL, so a search hit's sources entry opens the page in the Wiki.
+  External links still open in the browser.
+
 ## Making links
 
 The viewer's editor is a markdown editor, so links are authored the usual

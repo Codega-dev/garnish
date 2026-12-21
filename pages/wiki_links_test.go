@@ -71,6 +71,24 @@ func TestWikiCheckLink(t *testing.T) {
 	}
 }
 
+func TestWikiAppURL(t *testing.T) {
+	cases := []struct {
+		href string
+		want string
+	}{
+		{"/setup/install/", "#/wiki/setup/install"},
+		{"/setup/install#steps", "#/wiki/setup/install#steps"},
+		{"install.md", "#/wiki/install"},
+		{"/", "#/wiki/"},
+		{"git://repo/x", ""},
+	}
+	for _, c := range cases {
+		if got := wikiAppURL(c.href); got != c.want {
+			t.Errorf("wikiAppURL(%q) = %q, want %q", c.href, got, c.want)
+		}
+	}
+}
+
 func TestWikiViewerHasLinkSource(t *testing.T) {
 	w := NewWiki()
 	w.Wire(gql.New("http://example.com/query", "k"))

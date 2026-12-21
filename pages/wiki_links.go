@@ -5,7 +5,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
 // Compile-time interface assertions: *Wiki is both a link source (page
@@ -103,4 +105,45 @@ func (w *Wiki) CheckLink(target string) string {
 		return ""
 	}
 	return "No page at " + pathPart + "."
+}
+
+// wikiAppURL turns a wiki page link into the app URL that opens that page in
+// the Wiki: "#/wiki/<slug>" plus "#<heading>" when the href carries a
+// fragment, "#/wiki/" for the root page "/", and "" for a target that is not
+// a wiki page link.
+func wikiAppURL(href string) string {
+	pathPart := strings.TrimSpace(href)
+	if i := strings.IndexByte(pathPart, '#'); i >= 0 {
+		pathPart = pathPart[:i]
+	}
+	if i := strings.IndexByte(pathPart, '?'); i >= 0 {
+		pathPart = pathPart[:i]
+	}
+	slug := wikiSlugFromHref(href)
+	if slug == "" {
+		if pathPart != "/" {
+			return ""
+		}
+		return "#/wiki/"
+	}
+	url := "#/wiki/" + slug
+	if anchor := wikiAnchorFromHref(href); anchor != "" {
+		url += "#" + anchor
+	}
+	return url
+}
+
+// OpenHref opens an internal page link in the Wiki, resolving the tree and
+// viewer and following the link through openWikiHref. It does nothing while
+// the Wiki has no client (not yet wired).
+func (w *Wiki) OpenHref(href string) {
+	if w.client == nil {
+		return
+	}
+	tree, _ := core.FindByID(w, "wikiTree").(*inputs.Tree)
+	editor, _ := core.FindByID(w, "wiki-viewer").(*editors.Editor)
+	if tree == nil || editor == nil {
+		return
+	}
+	w.openWikiHref(tree, editor, href)
 }

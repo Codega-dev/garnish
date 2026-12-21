@@ -405,6 +405,7 @@ func newMainPage(startupProject string) *MainPage {
 	router := nav.New(s.shell)
 	nav.SetDefault(router)
 	router.HandleRoute("tickets", s.ticketsRoute)
+	router.HandleRoute("wiki", s.wikiRoute)
 	s.bindThemeUndoRedo()
 
 	// The top bar's chrome (project menu, search, voice, avatar) wires
@@ -557,6 +558,21 @@ func (s *MainPage) ticketsRoute(rest []string) error {
 		return s.openInTickets(rest[0], "", rest[2])
 	}
 	return fmt.Errorf("no ticket at %q", "#/tickets/"+strings.Join(rest, "/"))
+}
+
+// wikiRoute answers app URLs under #/wiki: it raises the rail page holding the
+// Wiki page and opens the wiki page the rest of the path names, including a
+// heading fragment ("#/wiki/setup/install#steps").
+func (s *MainPage) wikiRoute(rest []string) error {
+	wp, _ := core.FindByID(s, "wiki").(*Wiki)
+	if wp == nil {
+		return errors.New("no Wiki page")
+	}
+	ShellSelectWhere(s.shell, func(w core.Widget) bool {
+		return core.FindByID(w, "wiki") == core.Widget(wp)
+	})
+	wp.OpenHref("/" + strings.Join(rest, "/"))
+	return nil
 }
 
 // wireSessionRestore keeps the developer's place across a restart: it records
