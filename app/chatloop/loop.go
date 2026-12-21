@@ -173,6 +173,7 @@ func (l *Loop) Respond(ctx context.Context, req inputs.ChatRequest, sink func(in
 		defs = append(defs, ToolDef{Name: t.Name, Description: t.Description, Parameters: t.InputSchema})
 		byName[t.Name] = t
 	}
+	var results []string
 	turns := 0
 	for {
 		if err := ctx.Err(); err != nil {
@@ -211,6 +212,10 @@ func (l *Loop) Respond(ctx context.Context, req inputs.ChatRequest, sink func(in
 			return nil
 		}
 		if len(row.ToolCalls) == 0 {
+			if augmented := withSources(row.Content, results); augmented != row.Content {
+				row.Content = augmented
+				sink(inputs.ChatChunk{Rows: chunkRows(messageID, row, nil)})
+			}
 			return nil
 		}
 		outcomes := make(map[string]toolOutcome, len(row.ToolCalls))
@@ -222,6 +227,7 @@ func (l *Loop) Respond(ctx context.Context, req inputs.ChatRequest, sink func(in
 			if err != nil {
 				return err
 			}
+			results = append(results, result)
 			l.pending = append(l.pending, ToolResult{CallID: call.ID, Name: call.Name, Text: result, Outcome: outcome})
 			o := toolOutcome{status: "done", detail: result}
 			if outcome == OutcomeError {
