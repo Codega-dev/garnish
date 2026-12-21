@@ -17,12 +17,12 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// The top bar is the sheet's chrome strip above the rail: the project menu
-// button, the "Ask Garnish…" search field, the voice control, and the
-// signed-in avatar. Build (main_page.glimmer.go) declares the tree; this
-// file owns the wiring that follows the uml.go padToolbar pattern — layout
-// knobs set post-Build survive a designer round-trip, and the Build file
-// stays a faithful declaration of the tree.
+// The window's chrome lives in main-shell's areas: the project menu button in
+// Brand, the "Ask Garnish…" search field and the voice control in Header, and
+// the signed-in avatar in Actions. Build (main_page.glimmer.go) declares the
+// tree; this file owns the wiring that follows the uml.go padToolbar pattern —
+// layout knobs set post-Build survive a designer round-trip, and the Build
+// file stays a faithful declaration of the tree.
 //
 // The IDs live here so the wiring and the tests never drift from Build.
 const (
@@ -36,33 +36,18 @@ const (
 	topBarAvatarID  = "topbar-avatar"
 )
 
-// topBarHeight is the sheet's bar height: Space(14) = 56dp at the 4dp base.
-func topBarHeight() int { return theme.Active().Tokens.Space(14) }
-
-// wireTopBar applies the bar's chrome: the horizontal inset that keeps the
-// children off the window edge (InsetUnitLg sides, InsetUnitSm top/bottom),
-// the search field's stretch reset, and the field's focus wire that opens
-// the palette. The field's constructor installs
-// stretch(1,0) so a stretched field grows in a form; here it would share the
-// bar's leftover with the gap, so it goes back to content-sized. The reset
-// is a layout knob, not tree data — post-Build like the padding, where a
-// designer round-trip cannot drop it. The bar is declared hidden in Build;
-// refreshAuthGate raises it with the rail on sign-in.
+// wireTopBar applies the header's chrome: the inset that keeps its children
+// off the window edge (InsetUnitLg sides, InsetUnitSm top/bottom), the search
+// field's stretch reset, and the field's focus wire that opens the palette.
+// The field's constructor installs stretch(1,0) so a stretched field grows in
+// a form; here it would share the header's leftover with the gap, so it goes
+// back to content-sized. The reset is a layout knob, not tree data — post-Build
+// like the padding, where a designer round-trip cannot drop it.
 func (s *MainPage) wireTopBar() {
-	bar := (*inputs.Container)(nil)
-	if s.shell != nil {
-		bar = s.shell.Header()
-	}
-	if bar == nil {
-		// Fall back to a direct lookup for layouts that still carry a
-		// top-bar container.
-		if b, ok := core.FindByID(s, "top-bar").(*inputs.Container); ok && b != nil {
-			bar = b
-		}
-	}
-	if bar == nil {
+	if s.shell == nil {
 		return
 	}
+	bar := s.shell.Header()
 	s.topBar = bar
 	if hl, ok := bar.LayoutEngine().(*layout.HorizontalLayout); ok && hl != nil {
 		pad := theme.Active().Tokens

@@ -168,9 +168,9 @@ type MainPage struct {
 	// barIdentityProbe substitutes the signed-in user's name lookup in
 	// tests; nil resolves it against the omni server.
 	barIdentityProbe func() string
-	// topBar is the top bar container, resolved at boot by wireTopBar;
-	// nil while the layout holds no such container. The per-frame
-	// compact watch reads the bar's granted width from here.
+	// topBar is the shell's Header area, resolved at boot by wireTopBar;
+	// nil while the layout holds no shell. The per-frame compact watch
+	// reads the header's granted width from here.
 	topBar *inputs.Container
 	// barCompact tracks the bar's compact-breakpoint shape: true while
 	// the bar's granted width is below the compact tier — the search
@@ -401,19 +401,17 @@ func newMainPage(startupProject string) *MainPage {
 	// button and a document's app link both call nav.Open, which needs an
 	// installed router. Restore is not called: the session restore below
 	// already puts the person back where they were.
-	router := nav.New(s.shell)
-	nav.SetDefault(router)
-	router.HandleRoute("tickets", s.ticketsRoute)
-	router.HandleRoute("wiki", s.wikiRoute)
+	if s.shell != nil {
+		router := nav.New(s.shell)
+		nav.SetDefault(router)
+		router.HandleRoute("tickets", s.ticketsRoute)
+		router.HandleRoute("wiki", s.wikiRoute)
+	}
 	s.bindThemeUndoRedo()
 
-	// The top bar's chrome (project menu, search, voice, avatar) wires
-	// before the project menu: the bar's project button carries the menu.
+	// The header chrome (search, voice, avatar) wires before the project
+	// menu on the shell's Brand button.
 	s.wireTopBar()
-
-	// The bar's project button owns the project menu; a shell with its own
-	// project chrome (drawer, sidebar, search, top-bar) keeps it there, and
-	// the bar's button stands down so the menu is never duplicated.
 	s.wireProjectMenu()
 
 	s.wireSessionRestore(s.shell, designer, notifyFn)
@@ -1218,18 +1216,8 @@ func (s *MainPage) wireVoiceHoldKey() {
 	}
 }
 
-// wireProjectMenu hands the "New Page…" / "Open Project…" / "New Project"
-// items to the top bar's project button, which owns the menu from here on:
-// the rail no longer ships a trailing menu action. Items name their actions
-// by ActionID and the menu is given the registry, so rows resolve labels,
-// icons and chords from it at open time and run through it when picked.
-//
-// A shell with its own project chrome (drawer, sidebar, search, top-bar)
-// keeps the menu there — Attach installs it — and the bar's button stands
-// down so the menu is never duplicated. Rail and top-tabs shells have no
-// project chrome of their own; the bar's button carries the menu alone. A
-// nil shell (a layout edit that dropped the rail) degrades to the bar
-// owning it, so the menu survives the edit.
+// wireProjectMenu puts the project actions on the shell's Brand button,
+// which always owns the menu; the rows resolve through the action registry.
 func (s *MainPage) wireProjectMenu() {
 	items := []menus.MenuItem{
 		{ActionID: "page.new"},
