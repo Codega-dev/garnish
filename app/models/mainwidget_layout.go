@@ -25,9 +25,9 @@ import (
 // the framework) and not in pages (the widgets/ inspector also reads it,
 // and widgets cannot import pages).
 //
-// A kind is the AppShell variant name (Props["Shell"] on the root node, the
-// name ApplyVariant was applied with). An older project persisted the
-// kebab-case ShellKind name instead ("rail", "search-header", …);
+// A kind is the AppShell variant name (Props["VariantName"] on the AppShell node,
+// the name ApplyVariant was applied with). An older project persisted the
+// kebab-case layout name instead ("rail", "search-header", …);
 // NormalizeMainWidgetLayout reads both, so a legacy root still picks up
 // its layout on open.
 
@@ -79,6 +79,10 @@ func shellNavOrder(kind string) int {
 	return len(appShellNavValues)
 }
 
+// MainWidgetLayouts is the picker-facing list of layouts: AppShellVariants
+// under the name the inspector's variant combo already calls.
+func MainWidgetLayouts() []MainWidgetLayout { return AppShellVariants() }
+
 // LayoutRailName is the default MainWidget layout: the Rail variant of
 // glimmer's AppShell chrome.
 func LayoutRailName() string { return inputs.ShellRail.String() }
@@ -106,7 +110,7 @@ func MainWidgetLayoutLabel(kind string) string {
 }
 
 // DetectMainWidgetLayout best-effort reads the layout variant off a MainWidget
-// root's chrome. An AppShell root reads its own recorded variant (Props["Shell"]
+// root's chrome. An AppShell reads its own recorded variant (Props["VariantName"]
 // — the name ApplyVariant was applied with); anything else is legacy chrome and
 // is read by shape: a vertical TabView is the rail, a search field beside the
 // tabs is the search header, any other TabView is top tabs, a permanent
@@ -143,7 +147,7 @@ func DetectMainWidgetLayout(root *NodeJSON) string {
 }
 
 // NormalizeMainWidgetLayout maps a recorded layout name onto one of the
-// variants, accepting the legacy kebab-case ShellKind names an older
+// variants, accepting the legacy kebab-case layout names an older
 // project persisted ("rail", "search-header", …) so the inspector's picker
 // and the re-skin both read the same kind. Unknown input reports the rail
 // default.

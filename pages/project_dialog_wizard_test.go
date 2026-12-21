@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"example.com/garnish/app/models"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -168,7 +169,7 @@ func TestProjectDialogPluginSelection(t *testing.T) {
 // the shell references the generated pages.
 func TestCreateNewProjectWithOptions_Plugins(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	opts := ProjectOptions{Shell: ShellRail, Kind: ProjectKindBootstrap, Plugins: []string{"search", "wiki"}}
+	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindBootstrap, Plugins: []string{"search", "wiki"}}
 	if err := CreateNewProjectWithOptions(dir, opts); err != nil {
 		t.Fatalf("CreateNewProjectWithOptions: %v", err)
 	}
@@ -204,7 +205,7 @@ func TestCreateNewProjectWithOptions_Plugins(t *testing.T) {
 // resident plugin, faces beside source.
 func TestCreateNewProjectWithOptions_PluginsDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	opts := ProjectOptions{Shell: ShellRail, Kind: ProjectKindGUIOnly}
+	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindGUIOnly}
 	if err := CreateNewProjectWithOptions(dir, opts); err != nil {
 		t.Fatalf("CreateNewProjectWithOptions: %v", err)
 	}
@@ -235,7 +236,7 @@ func TestCreateNewProjectWithOptions_PluginsDir(t *testing.T) {
 // docs/kb: a landing index naming the project plus a requirements page.
 func TestCreateNewProjectWithOptions_KnowledgeBase(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	opts := ProjectOptions{Shell: ShellRail, Kind: ProjectKindGUIOnly}
+	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindGUIOnly}
 	if err := CreateNewProjectWithOptions(dir, opts); err != nil {
 		t.Fatalf("CreateNewProjectWithOptions: %v", err)
 	}
@@ -261,7 +262,7 @@ func TestCreateNewProjectWithOptions_KnowledgeBase(t *testing.T) {
 // the opener resolves the entry page from.
 func TestCreateNewProjectWithOptions_Marker(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	opts := ProjectOptions{Shell: ShellRail, Kind: ProjectKindGUIOnly}
+	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindGUIOnly}
 	if err := CreateNewProjectWithOptions(dir, opts); err != nil {
 		t.Fatalf("CreateNewProjectWithOptions: %v", err)
 	}
@@ -286,7 +287,7 @@ func TestCreateNewProjectWithOptions_Marker(t *testing.T) {
 // on the taskbar from the first launch.
 func TestCreateNewProjectWithOptions_WindowTitle(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	opts := ProjectOptions{Shell: ShellRail, Kind: ProjectKindGUIOnly}
+	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindGUIOnly}
 	if err := CreateNewProjectWithOptions(dir, opts); err != nil {
 		t.Fatalf("CreateNewProjectWithOptions: %v", err)
 	}
@@ -303,7 +304,7 @@ func TestCreateNewProjectWithOptions_WindowTitle(t *testing.T) {
 // configs/server.json and rejects a missing URL.
 func TestCreateNewProjectWithOptions_ExistingServer(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	opts := ProjectOptions{Shell: ShellRail, Kind: ProjectKindExistingServer, ServerURL: "https://example.com/query"}
+	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindExistingServer, ServerURL: "https://example.com/query"}
 	if err := CreateNewProjectWithOptions(dir, opts); err != nil {
 		t.Fatalf("CreateNewProjectWithOptions: %v", err)
 	}
@@ -316,7 +317,7 @@ func TestCreateNewProjectWithOptions_ExistingServer(t *testing.T) {
 	}
 
 	bad := filepath.Join(t.TempDir(), "bad")
-	if err := CreateNewProjectWithOptions(bad, ProjectOptions{Shell: ShellRail, Kind: ProjectKindExistingServer}); err == nil {
+	if err := CreateNewProjectWithOptions(bad, ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindExistingServer}); err == nil {
 		t.Error("missing server URL accepted, want error")
 	}
 }
@@ -325,7 +326,7 @@ func TestCreateNewProjectWithOptions_ExistingServer(t *testing.T) {
 // generates its applier, wired into main.go.
 func TestCreateNewProjectWithOptions_Theme(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	opts := ProjectOptions{Shell: ShellRail, Kind: ProjectKindGUIOnly, Theme: theme.Tokens{}, HasTheme: true}
+	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindGUIOnly, Theme: theme.Tokens{}, HasTheme: true}
 	if err := CreateNewProjectWithOptions(dir, opts); err != nil {
 		t.Fatalf("CreateNewProjectWithOptions: %v", err)
 	}

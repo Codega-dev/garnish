@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/models"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -106,16 +107,9 @@ func TestPageTitlesAreHeadline(t *testing.T) {
 				t.Errorf("%s %s typography = %v, want %v (unchanged)", k.name, k.id, lbl.Typography, k.want)
 			}
 		}
-		for name, src := range map[string]string{
-			"rail":     newProjectMainWidgetGlimmerRail,
-			"top tabs": newProjectMainWidgetGlimmerTopTabs,
-			"drawer":   newProjectMainWidgetGlimmerDrawer,
-			"sidebar":  newProjectMainWidgetGlimmerSidebar,
-			"search":   newProjectMainWidgetGlimmerSearch,
-			"top bar":  newProjectMainWidgetGlimmerTopBar,
-		} {
-			if strings.Contains(src, "UITextStyleHeadline") {
-				t.Errorf("generated-project %s shell template uses Headline; the project template is unchanged", name)
+		for _, v := range models.AppShellVariants() {
+			if strings.Contains(shellGlimmerTemplate(v.Kind, nil), "UITextStyleHeadline") {
+				t.Errorf("generated-project %s shell template uses Headline; the project template is unchanged", v.Kind)
 			}
 		}
 	})

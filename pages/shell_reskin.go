@@ -43,26 +43,36 @@ type shellPage struct {
 }
 
 // ReskinRootShell converts doc's MainWidget root to an AppShell root
-// wearing the given variant. The variant is carried as Props["Shell"] on
-// the root node — the recorded name the open path reads — and glimmer
-// applies it when the document is rebuilt (catalog.ApplyVariant(shell,
-// "AppShell", <name>)). The caller owns undo/refresh (clone, Reset,
+// wearing the given variant. The variant is carried as the AppShell
+// node's Props["VariantName"] — the field sourcetrip emits as
+// catalog.ApplyVariant(shell, "AppShell", <name>) and the open path reads
+// back. The caller owns undo/refresh (clone, Reset,
 // RecordSnapshot, FireMutate) — see the inspector's variant switch.
 func ReskinRootShell(doc *models.Document, variant string, reg *catalog.Registry) error {
 	if doc == nil {
 		return fmt.Errorf("reskin: nil document")
 	}
-	if doc.Root.Type == "AppShell" {
-		// Already migrated: re-skinning between AppShell variants is a
-		// variant change on the root, which the caller applies
-		// directly (Props["Shell"] + ApplyVariant). Nothing to carry.
-		if doc.Root.Props == nil {
-			doc.Root.Props = map[string]interface{}{}
-		}
-		doc.Root.Props["Shell"] = variant
+	variant = models.NormalizeMainWidgetLayout(variant)
+	if existing := findAppShell(&doc.Root); existing != nil {
+		// Already an AppShell root: re-skinning is a variant change on
+		// it. Nothing to carry.
+		setShellVariant(existing, variant)
 		return nil
 	}
+	var alerts []models.NodeJSON
+	for _, c := range doc.Root.Children {
+		if c.Type == "NotificationList" {
+			alerts = append(alerts, c)
+		}
+	}
 	pages, oldHostID, oldChromeIDs := extractShellPages(&doc.Root, doc.Wires)
+	for _, a := range alerts {
+		keptIDs := map[string]bool{}
+		shellCollectIDs(&a, keptIDs)
+		for id := range keptIDs {
+			delete(oldChromeIDs, id)
+		}
+	}
 	shell := appShellNode(variant)
 	shell.Children = nil
 	for _, p := range pages {
@@ -93,7 +103,11 @@ func ReskinRootShell(doc *models.Document, variant string, reg *catalog.Registry
 		oldToNew[p.Rail] = i
 	}
 	migrateBadgeBindings(doc, oldHostID, shell.ID, oldToNew)
-	doc.Root.Children = []models.NodeJSON{shell}
+	// Root-level alert strips (NotificationList) are the app's own, not
+	// the old chrome's: they stay above the shell.
+	kept := make([]models.NodeJSON, 0, len(alerts)+1)
+	kept = append(kept, alerts...)
+	doc.Root.Children = append(kept, shell)
 	return nil
 }
 
@@ -106,19 +120,37 @@ func MigrateRootShell(doc *models.Document, variant string, reg *catalog.Registr
 	return ReskinRootShell(doc, variant, reg)
 }
 
-// appShellNode builds the fresh AppShell root node for variant: the chrome
-// is recorded as Props["Shell"] — the recorded name the open path and the
-// inspector read — and glimmer applies it with
-// catalog.ApplyVariant(shell, "AppShell", <name>) when the document is
-// rebuilt.
+// appShellNode builds the fresh AppShell node for variant: the chrome is
+// recorded as Props["VariantName"], which sourcetrip emits as
+// catalog.ApplyVariant(shell, "AppShell", <name>).
 func appShellNode(variant string) models.NodeJSON {
-	return models.NodeJSON{
-		ID:   "main-shell",
-		Type: "AppShell",
-		Props: map[string]interface{}{
-			"Shell": variant,
-		},
+	n := models.NodeJSON{ID: "main-shell", Type: "AppShell"}
+	setShellVariant(&n, variant)
+	return n
+}
+
+// setShellVariant records variant as node's chrome variant.
+func setShellVariant(node *models.NodeJSON, variant string) {
+	if node.Props == nil {
+		node.Props = map[string]interface{}{}
 	}
+	node.Props["VariantName"] = variant
+}
+
+// findAppShell returns the first AppShell node under root, or nil.
+func findAppShell(root *models.NodeJSON) *models.NodeJSON {
+	if root == nil {
+		return nil
+	}
+	if root.Type == "AppShell" {
+		return root
+	}
+	for i := range root.Children {
+		if n := findAppShell(&root.Children[i]); n != nil {
+			return n
+		}
+	}
+	return nil
 }
 
 // findPageHost returns the first TabView/StackedWidget in document order —

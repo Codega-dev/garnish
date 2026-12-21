@@ -152,11 +152,23 @@ func (d *ProjectDialog) Wire() {
 	}
 	d.showKind(ProjectKindGUIOnly)
 
-	// Default the layout to the side rail. SelectedIndex isn't a
-	// designer-persisted variant, so it's seeded here like the use case.
+	// The layout options are glimmer's AppShell variants themselves
+	// (catalog.Variants("AppShell")) — the declared radio's labels are only
+	// a placeholder — and the default is the side rail. SelectedIndex isn't
+	// a designer-persisted variant, so it's seeded here like the use case.
 	if d.shell != nil {
-		d.shell.Selected = map[int]bool{0: true}
-		d.shell.SelectedIndex = 0
+		variants := glimcat.Variants("AppShell")
+		if len(variants) > 0 {
+			d.shell.SetOptions(variants)
+		}
+		rail := 0
+		for i, v := range variants {
+			if v == models.LayoutRailName() {
+				rail = i
+			}
+		}
+		d.shell.Selected = map[int]bool{rail: true}
+		d.shell.SelectedIndex = rail
 	}
 
 	if d.stepper != nil {

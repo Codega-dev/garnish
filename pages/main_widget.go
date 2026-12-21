@@ -327,16 +327,8 @@ func NewMainWidget() *MainWidget {
 	return mw
 }
 
-// Build constructs the widget tree. This method is called by the glimmer
-// designer and should not be edited manually — all layout changes go in
-// main_widget.glimmer.go instead.
-func (m *MainWidget) Build() {
-	// Placeholder: the real layout lives in main_widget.glimmer.go's Build method.
-	// For now, just add a simple welcome message.
-	m.AddChild(inputs.Vertical(
-		inputs.Label("Welcome to your new project"),
-	))
-}
+// Build lives in main_widget.glimmer.go, the designer-authored layout: the
+// root is an inputs.AppShell whose variant and pages are edited there.
 `
 
 // shellGlimmerTemplate returns the main_widget.glimmer.go source for the
@@ -357,33 +349,34 @@ import (
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // Build installs the app shell: a navigation chrome around the app's
 // pages, one shown at a time. The chrome is the ` + variant + ` variant
 // of glimmer's AppShell; to re-skin, change the variant
 // catalog.ApplyVariant is called with — the pages stay the same.
-func (m *MainWidget) Build() {
-	m.SetLayout(layout.NewVerticalLayout(0))
-	alert := inputs.NewNotificationList("main-alert")
-	catalog.ApplyVariant(alert, "NotificationList", "Stack")
-	alert.MaxVisible = 1
-	alert.Open = false
-	m.AddChild(alert)
-	shell := inputs.NewAppShell("main-shell")
-	catalog.ApplyVariant(shell, "AppShell", ` + strconv.Quote(variant) + `)
-	shell.SetStretch(1, 1)
-	home := inputs.NewContainer("home-page")
-	home.SetLayout(layout.NewVerticalLayout(8))
-	homeLabel := inputs.NewLabel("home-page-label", "Welcome to your new project")
-	home.AddChild(homeLabel)
-	shell.AddPage("Home", "home", home)
-	settings := inputs.NewContainer("settings-page")
-	settings.SetLayout(layout.NewVerticalLayout(8))
-	settingsLabel := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
-	settings.AddChild(settingsLabel)
-	shell.AddPage("Settings", "settings", settings)
-	m.AddChild(shell)
+func (mainWidget *MainWidget) Build() {
+	mainWidget.SetLayout(layout.NewVerticalLayout(0))
+	main_alert := inputs.NewNotificationList("main-alert")
+	catalog.ApplyVariant(main_alert, "NotificationList", "Stack")
+	main_alert.MaxVisible = 1
+	main_alert.Open = false
+	mainWidget.AddChild(main_alert)
+	main_shell := inputs.NewAppShell("main-shell")
+	catalog.ApplyVariant(main_shell, "AppShell", ` + strconv.Quote(variant) + `)
+	main_shell.SetStretch(1, 1)
+	home_page := inputs.NewContainer("home-page")
+	home_page.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(2)))
+	home_page_label := inputs.NewLabel("home-page-label", "Welcome to your new project")
+	home_page.AddChild(home_page_label)
+	main_shell.AddPage("Home", "home", home_page)
+	settings_page := inputs.NewContainer("settings-page")
+	settings_page.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(2)))
+	settings_page_label := inputs.NewLabel("settings-page-label", "Edit pages/main_widget.glimmer.go to design your UI")
+	settings_page.AddChild(settings_page_label)
+	main_shell.AddPage("Settings", "settings", settings_page)
+	mainWidget.AddChild(main_shell)
 }
 `)
 	src := b.String()
@@ -392,10 +385,10 @@ func (m *MainWidget) Build() {
 		for _, slug := range plugins {
 			// goread requires AddPage's page as a bare identifier, so bind
 			// the constructor first — an inline New…() call is rejected.
-			varName := "plugin" + strings.ReplaceAll(pluginExport(slug), " ", "")
-			fmt.Fprintf(&pages, "\t%s := New%s()\n\tshell.AddPage(%q, \"extension\", %s)\n", varName, pluginType(slug), pluginTitle(slug), varName)
+			varName := "plugin_" + strings.ReplaceAll(slug, "-", "_")
+			fmt.Fprintf(&pages, "\t%s := New%s()\n\tmain_shell.AddPage(%q, \"extension\", %s)\n", varName, pluginType(slug), pluginTitle(slug), varName)
 		}
-		anchor := "\tshell.AddPage(\"Settings\", \"settings\", settings)\n"
+		anchor := "\tmain_shell.AddPage(\"Settings\", \"settings\", settings_page)\n"
 		src = strings.Replace(src, anchor, anchor+pages.String(), 1)
 	}
 	return src

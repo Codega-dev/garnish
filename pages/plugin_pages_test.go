@@ -28,7 +28,7 @@ func reconcileMint() (cards.ChildNodeFactory, *int) {
 // sorted by title among themselves at end of destinations) and
 // idempotence (same rows twice mutate nothing: no phantom dirty).
 func TestReconcile_MountsSortedAndIdempotent(t *testing.T) {
-	doc := parseShellDoc(t, ShellRail)
+	doc := parseLegacyDoc(t, legacyRailSrc)
 	mint, _ := reconcileMint()
 	rows := []models.PageRow{
 		{ID: "plugin:demo/zulu", Title: "Zulu", Icon: "flag", Plugin: "demo"},
@@ -72,7 +72,7 @@ func TestReconcile_MountsSortedAndIdempotent(t *testing.T) {
 // TestReconcile_RefreshWritesOnChangeOnly pins title/icon refresh with
 // compare-before-write.
 func TestReconcile_RefreshWritesOnChangeOnly(t *testing.T) {
-	doc := parseShellDoc(t, ShellRail)
+	doc := parseLegacyDoc(t, legacyRailSrc)
 	mint, _ := reconcileMint()
 	reg := catalog.New()
 	rows := []models.PageRow{{ID: "ops", Title: "Ops", Icon: "settings"}}
@@ -97,7 +97,7 @@ func TestReconcile_RefreshWritesOnChangeOnly(t *testing.T) {
 // absent host rows are data and drop (with nav/wires); absent plugin
 // rows stay put (disable keeps position and user data).
 func TestReconcile_DropsHostRowsKeepsPluginRows(t *testing.T) {
-	doc := parseShellDoc(t, ShellRail)
+	doc := parseLegacyDoc(t, legacyRailSrc)
 	mint, _ := reconcileMint()
 	reg := catalog.New()
 	rows := []models.PageRow{
@@ -134,7 +134,7 @@ func TestReconcile_DropsHostRowsKeepsPluginRows(t *testing.T) {
 // TestReconcile_StackKeepsNavWiresInLockstep pins stack mounts and drops
 // against nav buttons and Select wires.
 func TestReconcile_StackKeepsNavWiresInLockstep(t *testing.T) {
-	doc := parseShellDoc(t, ShellSidebar)
+	doc := parseLegacyDoc(t, legacySidebarSrc)
 	mint, _ := reconcileMint()
 	reg := catalog.New()
 	rows := []models.PageRow{
@@ -146,7 +146,7 @@ func TestReconcile_StackKeepsNavWiresInLockstep(t *testing.T) {
 		t.Fatalf("summary = %+v, want 2 adds", sum)
 	}
 	host := findPageHost(&doc.Root)
-	nav := findNavContainer(&doc.Root)
+	nav := findNavContainerExcluding(&doc.Root, nil)
 	if nav == nil || len(nav.Children) != len(host.Children) {
 		t.Fatalf("nav buttons = %v for %d pages, want one per page", nav, len(host.Children))
 	}
@@ -175,7 +175,7 @@ func TestReconcile_StackKeepsNavWiresInLockstep(t *testing.T) {
 	if len(host.Children) != 3 {
 		t.Fatalf("children = %d, want 2 template pages + the plugin row", len(host.Children))
 	}
-	nav = findNavContainer(&doc.Root)
+	nav = findNavContainerExcluding(&doc.Root, nil)
 	if len(nav.Children) != 3 || len(selectWires(doc, host.ID)) != 3 {
 		t.Fatal("nav buttons and wires must follow the drop")
 	}
@@ -197,7 +197,7 @@ func TestReconcile_StackKeepsNavWiresInLockstep(t *testing.T) {
 // stub types the mount; a later registration retypes a bare placeholder;
 // user content blocks the retype.
 func TestReconcile_StubTypingAndRetype(t *testing.T) {
-	doc := parseShellDoc(t, ShellRail)
+	doc := parseLegacyDoc(t, legacyRailSrc)
 	mint, _ := reconcileMint()
 	bareReg := catalog.New()
 	rows := []models.PageRow{{ID: "plugin:demo/dash", Title: "Dash", Plugin: "demo"}}
@@ -234,7 +234,7 @@ func TestReconcile_StubTypingAndRetype(t *testing.T) {
 // TestReconcile_InvalidRowsSkipped pins per-entry validation: bad rows
 // count Invalid and mount nothing.
 func TestReconcile_InvalidRowsSkipped(t *testing.T) {
-	doc := parseShellDoc(t, ShellRail)
+	doc := parseLegacyDoc(t, legacyRailSrc)
 	mint, _ := reconcileMint()
 	reg := catalog.New()
 	n0 := len(findPageHost(&doc.Root).Children)

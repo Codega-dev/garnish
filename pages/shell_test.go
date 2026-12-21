@@ -3,9 +3,10 @@ package pages
 import (
 	"testing"
 
+	"example.com/garnish/app/models"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/menus"
 	"github.com/ricochet2200/glimmer/nav"
 )
 
@@ -20,7 +21,7 @@ func shellTestPages() []core.Widget {
 }
 
 // fillShell adds pages with titles/icons to s and returns it.
-func fillShell(s AppShell, titles []string) AppShell {
+func fillShell(s *inputs.AppShell, titles []string) *inputs.AppShell {
 	pages := shellTestPages()
 	for i, t := range titles {
 		s.AddPage(t, "", pages[i])
@@ -30,7 +31,7 @@ func fillShell(s AppShell, titles []string) AppShell {
 
 // assertShellContract checks the AppShell invariant for a filled shell:
 // every page reachable, exactly one active, selection publishes once.
-func assertShellContract(t *testing.T, s AppShell, titles []string) {
+func assertShellContract(t *testing.T, s *inputs.AppShell, titles []string) {
 	t.Helper()
 	if got := s.PageCount(); got != len(titles) {
 		t.Fatalf("PageCount = %d, want %d", got, len(titles))
@@ -66,257 +67,65 @@ func assertShellContract(t *testing.T, s AppShell, titles []string) {
 	}
 }
 
-// TestShell_AllKindsHonorContract runs the AppShell invariant against every
-// shell kind: the picker promise is that pages behave identically under any
-// chrome.
-func TestShell_AllKindsHonorContract(t *testing.T) {
+// variantShell builds an AppShell wearing variant, the way the scaffold does.
+func variantShell(t testing.TB, variant, id string) *inputs.AppShell {
+	t.Helper()
+	s := inputs.NewAppShell(id)
+	if err := catalog.ApplyVariant(s, "AppShell", variant); err != nil {
+		t.Fatalf("ApplyVariant(%q): %v", variant, err)
+	}
+	return unmountAtEnd(t, s)
+}
+
+// TestShell_AllVariantsHonorContract runs the page-host invariant against
+// every AppShell variant: the picker promise is that pages behave identically
+// under any chrome.
+func TestShell_AllVariantsHonorContract(t *testing.T) {
 	titles := []string{"Home", "Search", "Settings"}
-	for _, kind := range AllShellKinds {
-		s := fillShell(NewAppShell(kind, "test-shell"), titles)
+	for _, v := range models.AppShellVariants() {
+		s := fillShell(variantShell(t, v.Kind, "test-shell"), titles)
 		assertShellContract(t, s, titles)
 	}
 }
 
-// TestShell_RouterDrivesAllKinds is the bookmark contract at the shell
+// TestShell_RouterDrivesAllVariants is the bookmark contract at the shell
 // seam: every AppShell backs a nav.Router as is — Go moves the active page,
-// Current names it, and URLOf addresses a widget on it. The compile-time
-// assertion in shell.go pins the shape; this pins the behaviour.
-func TestShell_RouterDrivesAllKinds(t *testing.T) {
-	for _, kind := range AllShellKinds {
-		s := fillShell(NewAppShell(kind, "router-shell"), []string{"Home", "Search"})
+// Current names it, and URLOf addresses a widget on it.
+func TestShell_RouterDrivesAllVariants(t *testing.T) {
+	for _, v := range models.AppShellVariants() {
+		s := fillShell(variantShell(t, v.Kind, "router-shell"), []string{"Home", "Search"})
 		r := nav.New(s)
 		if err := r.Go("#/page-search"); err != nil {
-			t.Fatalf("%s Go(page-search): %v", kind, err)
+			t.Fatalf("%s Go(page-search): %v", v.Kind, err)
 		}
 		if s.Active() != 1 {
-			t.Errorf("%s Active after Go = %d, want 1", kind, s.Active())
+			t.Errorf("%s Active after Go = %d, want 1", v.Kind, s.Active())
 		}
 		if got := r.Current(); got != "#/page-search" {
-			t.Errorf("%s Current = %q, want the page URL", kind, got)
+			t.Errorf("%s Current = %q, want the page URL", v.Kind, got)
 		}
-		page := s.PageAt(0)
-		if page == nil {
-			t.Fatalf("%s PageAt(0) is nil", kind)
-		}
-		url, ok := r.URLOf(page)
+		url, ok := r.URLOf(s.PageAt(0))
 		if !ok || url != "#/page-home" {
-			t.Errorf("%s URLOf(page) = %q, %v; want the page URL", kind, url, ok)
+			t.Errorf("%s URLOf(page) = %q, %v; want the page URL", v.Kind, url, ok)
 		}
 	}
 }
 
-// TestShell_SwapKeepsPagesAndDestination is the cross-component regression
-// for re-skinning: the same page widgets move from rail to top-tabs to
-// drawer, and the active destination plus page identity survive each move.
+// TestShell_SwapKeepsPagesAndDestination re-skins a live shell across every
+// pair of variants: the pages and the active destination survive.
 func TestShell_SwapKeepsPagesAndDestination(t *testing.T) {
 	titles := []string{"Home", "Search", "Settings"}
-	rail := fillShell(NewAppShell(ShellRail, "swap-rail"), titles)
-	rail.Select(1)
-
-	var pages []core.Widget
-	for i := 0; i < rail.PageCount(); i++ {
-		pages = append(pages, rail.PageAt(i))
-	}
-
-	top := NewAppShell(ShellTopTabs, "swap-top")
-	for i, p := range pages {
-		top.AddPage(titles[i], "", p)
-	}
-	top.Select(rail.Active())
-	if top.Active() != 1 {
-		t.Fatalf("top-tabs Active = %d, want 1", top.Active())
-	}
-	for i, p := range pages {
-		if top.PageAt(i) != p {
-			t.Fatalf("top-tabs PageAt(%d) is not the swapped page", i)
-		}
-	}
-
-	drawer := NewAppShell(ShellDrawer, "swap-drawer")
-	for i, p := range pages {
-		drawer.AddPage(titles[i], "", p)
-	}
-	drawer.Select(top.Active())
-	if drawer.Active() != 1 {
-		t.Fatalf("drawer Active = %d, want 1", drawer.Active())
-	}
-	if got := core.FindByID(drawer.Widget(), "page-settings"); got != pages[2] {
-		t.Fatal("inactive drawer page not reachable via FindByID")
-	}
-}
-
-// TestShell_SwapAcrossAllVariants is the re-skinning regression over the
-// full MainWidget variant set: the same page widgets move through every
-// shell kind, and the active destination plus page identity survive each
-// move.
-func TestShell_SwapAcrossAllVariants(t *testing.T) {
-	titles := []string{"Home", "Search", "Settings"}
-	first := fillShell(NewAppShell(AllShellKinds[0], "swap-0"), titles)
-	first.Select(1)
-
-	var pages []core.Widget
-	for i := 0; i < first.PageCount(); i++ {
-		pages = append(pages, first.PageAt(i))
-	}
-	active := first.Active()
-	for _, kind := range AllShellKinds[1:] {
-		next := NewAppShell(kind, "swap-"+string(kind))
-		for i, p := range pages {
-			next.AddPage(titles[i], "", p)
-		}
-		next.Select(active)
-		if next.Active() != active {
-			t.Fatalf("%s Active = %d, want %d", kind, next.Active(), active)
-		}
-		for i, p := range pages {
-			if next.PageAt(i) != p {
-				t.Fatalf("%s PageAt(%d) is not the swapped page", kind, i)
+	for _, from := range models.AppShellVariants() {
+		for _, to := range models.AppShellVariants() {
+			s := fillShell(variantShell(t, from.Kind, "swap-shell"), titles)
+			s.Select(1)
+			if err := catalog.ApplyVariant(s, "AppShell", to.Kind); err != nil {
+				t.Fatalf("%s -> %s: %v", from.Kind, to.Kind, err)
+			}
+			if s.PageCount() != len(titles) || s.Active() != 1 {
+				t.Errorf("%s -> %s: pages %d active %d, want %d / 1", from.Kind, to.Kind, s.PageCount(), s.Active(), len(titles))
 			}
 		}
-	}
-}
-
-// TestShell_SidebarStaysVisible covers the permanent-sidebar invariant: the
-// nav is always part of Children, and selecting a page never closes it.
-func TestShell_SidebarStaysVisible(t *testing.T) {
-	s := fillShell(NewAppShell(ShellSidebar, "sidebar-nav"), []string{"Home", "Search"})
-	d, ok := s.(*sidebarShell)
-	if !ok {
-		t.Fatal("NewAppShell(sidebar) did not return *sidebarShell")
-	}
-	found := false
-	for _, c := range s.Widget().Children() {
-		if c == core.Widget(d.drawer) {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("sidebar drawer missing from Children")
-	}
-	s.Select(1)
-	if !d.drawer.Open {
-		t.Fatal("sidebar closed after selecting a page")
-	}
-	if len(d.navBtns) != 2 {
-		t.Fatalf("sidebar nav buttons = %d, want 2", len(d.navBtns))
-	}
-}
-
-// TestShell_SearchHeaderChrome checks the search variant's chrome: the
-// search field sits above the tabbed pages, hosts can rename its
-// placeholder, and page routing still goes through the tabs.
-func TestShell_SearchHeaderChrome(t *testing.T) {
-	s := fillShell(NewAppShell(ShellSearch, "search-nav"), []string{"Home", "Search"})
-	d, ok := s.(*searchShell)
-	if !ok {
-		t.Fatal("NewAppShell(search) did not return *searchShell")
-	}
-	if d.SearchInput() == nil {
-		t.Fatal("search shell has no search input")
-	}
-	if got := core.FindByID(s.Widget(), "search-nav-search"); got == nil {
-		t.Fatal("search input not reachable via FindByID")
-	}
-	d.SetSearchPlaceholder("Search pages")
-	s.Select(1)
-	if s.Active() != 1 {
-		t.Fatalf("search shell Active = %d, want 1", s.Active())
-	}
-}
-
-// TestShell_TopBarChrome checks the top-bar variant's chrome: the title
-// names the app, one button per page lands in the bar, and selecting
-// through the shell activates the page.
-func TestShell_TopBarChrome(t *testing.T) {
-	s := fillShell(NewAppShell(ShellTopBar, "topbar-nav"), []string{"Home", "Search"})
-	d, ok := s.(*topbarShell)
-	if !ok {
-		t.Fatal("NewAppShell(top-bar) did not return *topbarShell")
-	}
-	d.SetTitle("My App")
-	if len(d.navBtns) != 2 {
-		t.Fatalf("top-bar nav buttons = %d, want 2", len(d.navBtns))
-	}
-	s.Select(1)
-	if s.Active() != 1 {
-		t.Fatalf("top-bar Active = %d, want 1", s.Active())
-	}
-}
-
-// TestMainWidgetVariants_CoversAllKinds pins the variant set to the shell
-// kinds: exactly one descriptor per kind, in picker order, so the wizard
-// can render MainWidgetVariants verbatim.
-func TestMainWidgetVariants_CoversAllKinds(t *testing.T) {
-	variants := MainWidgetVariants()
-	if len(variants) != len(AllShellKinds) {
-		t.Fatalf("MainWidgetVariants = %d entries, want one per shell kind (%d)", len(variants), len(AllShellKinds))
-	}
-	for i, kind := range AllShellKinds {
-		if variants[i].Kind != kind {
-			t.Fatalf("MainWidgetVariants[%d].Kind = %q, want %q", i, variants[i].Kind, kind)
-		}
-		if variants[i].Summary == "" {
-			t.Fatalf("MainWidgetVariants[%d] (%q) has no summary", i, kind)
-		}
-	}
-	if got := MainWidgetVariantFor(ShellKind("nope")); got.Kind != ShellRail {
-		t.Fatalf("MainWidgetVariantFor(unknown) = %q, want rail fallback", got.Kind)
-	}
-}
-
-// TestShell_DrawerHidesClosedNav covers the drawer hit-test invariant: a
-// closed drawer contributes no children, so invisible buttons never
-// intercept clicks; opening re-exposes them.
-func TestShell_DrawerHidesClosedNav(t *testing.T) {
-	s := fillShell(NewAppShell(ShellDrawer, "drawer-nav"), []string{"Home", "Search"})
-	d, ok := s.(*drawerShell)
-	if !ok {
-		t.Fatal("NewAppShell(drawer) did not return *drawerShell")
-	}
-	for _, c := range s.Widget().Children() {
-		if c == core.Widget(d.drawer) {
-			t.Fatal("closed drawer is hit-testable")
-		}
-	}
-	d.drawer.Open = true
-	found := false
-	for _, c := range s.Widget().Children() {
-		if c == core.Widget(d.drawer) {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("open drawer missing from Children")
-	}
-	// Selecting a page closes the drawer — the nav gets out of the way.
-	s.Select(1)
-	if d.drawer.Open {
-		t.Fatal("drawer stayed open after selecting a page")
-	}
-}
-
-// TestShell_ProjectMenuAttaches checks every kind accepts the project menu
-// without panicking. The rail and tab shells no longer grow chrome for it —
-// the page's top bar carries the menu (MainPage.wireProjectMenu) — so a
-// fresh rail shell just accepts the call and keeps its shape.
-func TestShell_ProjectMenuAttaches(t *testing.T) {
-	items := []menus.MenuItem{{Label: "New Project", OnClick: func() {}}}
-	for _, kind := range AllShellKinds {
-		s := fillShell(NewAppShell(kind, "menu-shell"), []string{"Home"})
-		s.AttachProjectMenu(items) // must not panic
-	}
-	// The wrapped-Build path: a rail that ships a trailing action keeps it
-	// as the menu's home rather than appending another entry.
-	tv := inputs.NewTabView("existing-rail")
-	tv.Vertical = true
-	tv.AddTab("Home", inputs.NewLabel("home", "Home"))
-	tv.AddSpacer()
-	tv.AddMenuAction("", nil)
-	before := tv.RailLen()
-	Wrapped := WrapTabViewShell(tv, ShellRail)
-	Wrapped.AttachProjectMenu(items)
-	if tv.RailLen() != before {
-		t.Fatalf("Attach appended chrome: RailLen %d -> %d", before, tv.RailLen())
 	}
 }
 

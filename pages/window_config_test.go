@@ -102,7 +102,7 @@ func TestPatchProjectMainGo(t *testing.T) {
 // file ships, parses, and main.go reads the window through it.
 func TestScaffold_WritesWindowLoader(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	if err := CreateNewProjectWithShell(dir, ShellSidebar); err != nil {
+	if err := CreateNewProjectWithShell(dir, "Sidebar"); err != nil {
 		t.Fatalf("scaffold: %v", err)
 	}
 	loader, err := os.ReadFile(filepath.Join(dir, "pages", "project_window.go"))

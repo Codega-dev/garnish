@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"strings"
 	"testing"
 
 	garnishcards "example.com/garnish/cards"
@@ -70,47 +69,6 @@ func TestShellBarGapsAreTight(t *testing.T) {
 	}
 	if want := tok.Space(theme.GapUnitTight); want != 4 {
 		t.Fatalf("GapUnitTight resolves to %d, want 4 at base 4", want)
-	}
-
-	topbar := NewTopBarShell("tight-topbar")
-	if got := barGap(t, topbar.Widget(), "tight-topbar-bar"); got != 4 {
-		t.Errorf("topbar bar gap = %d, want 4", got)
-	}
-	assertChildGapsAre(t, topbar.Widget(), "tight-topbar-bar", 4)
-
-	search := NewSearchShell("tight-search")
-	if got := barGap(t, search.Widget(), "tight-search-bar"); got != 4 {
-		t.Errorf("search bar gap = %d, want 4", got)
-	}
-	assertChildGapsAre(t, search.Widget(), "tight-search-bar", 4)
-
-	drawer := NewDrawerShell("tight-drawer")
-	if got := barGap(t, drawer.Widget(), "tight-drawer-bar"); got != 4 {
-		t.Errorf("drawer bar gap = %d, want 4", got)
-	}
-	assertChildGapsAre(t, drawer.Widget(), "tight-drawer-bar", 4)
-
-	sidebar := NewSidebarShell("tight-side")
-	if got := barGap(t, sidebar.Widget(), "tight-side-side-header"); got != 4 {
-		t.Errorf("sidebar header gap = %d, want 4", got)
-	}
-	assertChildGapsAre(t, sidebar.Widget(), "tight-side-side-header", 4)
-
-	// The scaffolded main-widget bars live in New Project template
-	// sources (not compiled code), so pin their text: the main-bar and
-	// main-side-header rows use the tight gap through the theme, and no
-	// raw 8px horizontal gap remains.
-	for _, kind := range []ShellKind{ShellDrawer, ShellSidebar, ShellSearch, ShellTopBar} {
-		src := shellGlimmerTemplate(kind, nil)
-		if !strings.Contains(src, `"github.com/ricochet2200/glimmer/theme"`) {
-			t.Errorf("shell %q template lacks the theme import", string(kind))
-		}
-		if !strings.Contains(src, "theme.Active().Tokens.Space(theme.GapUnitTight)") {
-			t.Errorf("shell %q template has no tight bar gap", string(kind))
-		}
-		if strings.Contains(src, "layout.NewHorizontalLayout(8)") {
-			t.Errorf("shell %q template still has a raw 8px horizontal gap", string(kind))
-		}
 	}
 
 	// The shared bars outside the shells keep the same tight gap: the
