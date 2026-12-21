@@ -340,3 +340,35 @@ func TestMainPage_ShellRoutesByType(t *testing.T) {
 		}
 	}
 }
+
+// The page-lookup helpers take any page host: a real *inputs.AppShell works,
+// and a typed-nil one held in the interface answers -1 / zero / false rather
+// than panicking.
+func TestShellLookups_AcceptAppShellAndSurviveTypedNil(t *testing.T) {
+	shell := inputs.NewAppShell("lookup-shell")
+	unmountAtEnd(t, shell)
+	shell.AddPage("Home", "", inputs.NewLabel("lookup-home", "Home"))
+	shell.AddPage("Settings", "", NewSettings())
+	isSettings := func(w core.Widget) bool { _, ok := w.(*Settings); return ok }
+
+	if got := ShellPageIndex(shell, isSettings); got != 1 {
+		t.Errorf("ShellPageIndex = %d, want 1", got)
+	}
+	if shellPageOf[*Settings](shell) == nil {
+		t.Error("shellPageOf found no Settings page")
+	}
+	if !ShellSelectWhere(shell, isSettings) || shell.Active() != 1 {
+		t.Errorf("ShellSelectWhere did not select Settings (active %d)", shell.Active())
+	}
+
+	var none *inputs.AppShell
+	if got := ShellPageIndex(none, isSettings); got != -1 {
+		t.Errorf("typed-nil ShellPageIndex = %d, want -1", got)
+	}
+	if shellPageOf[*Settings](none) != nil {
+		t.Error("typed-nil shellPageOf returned a page")
+	}
+	if ShellSelectWhere(none, isSettings) {
+		t.Error("typed-nil ShellSelectWhere reported a selection")
+	}
+}
