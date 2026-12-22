@@ -1,9 +1,14 @@
 package pages
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -699,4 +704,44 @@ func TestTopBarNeverScrolls(t *testing.T) {
 		t.Errorf("bar width = %d at the compact layout, want <= %d", got, core.BreakpointSm-1)
 	}
 	assertBarNoScroll(t, bar)
+}
+
+// TestTopBarNameIsTheViewer pins the bar's identity: the name it shows is
+// the signed-in viewer's — `users` lists human A ("u-a") first, the viewer
+// is B ("u-b") — never the first human on the list. The bar says who is
+// signed in, so an avatar reading A's name would sign the wrong person in.
+func TestTopBarNameIsTheViewer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Query string `json:"query"`
+		}
+		_ = json.Unmarshal(body, &req)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(req.Query, "viewer"):
+			_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-b"}}}`))
+		case strings.Contains(req.Query, "users"):
+			_, _ = w.Write([]byte(`{"data":{"users":[` +
+				`{"id":"u-a","name":"Alice Adar","kind":"human"},` +
+				`{"id":"u-b","name":"Bea Bo","kind":"human"},` +
+				`{"id":"u-bot","name":"Bot Bot","kind":"agent"}]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"data":null}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	if got := resolveBarName(srv.URL, "test-key"); got != "Bea Bo" {
+		t.Errorf("bar name = %q, want the signed-in viewer Bea Bo (not the first human Alice Adar)", got)
+	}
+	// A key with no viewer resolves to no name: the bar offers no avatar
+	// rather than signing someone else in.
+	signedOut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"viewer":null}}`))
+	}))
+	t.Cleanup(signedOut.Close)
+	if got := resolveBarName(signedOut.URL, "test-key"); got != "" {
+		t.Errorf("bar name = %q for a signed-out key, want no avatar", got)
+	}
 }

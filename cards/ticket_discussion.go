@@ -18,6 +18,7 @@ import (
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -590,7 +591,7 @@ func (p *TicketDiscussion) onSubmitted(sub inputs.DiscussionSubmission) {
 	groupID := p.groupID
 	var commentID string
 	p.work("Post", func(ctx context.Context) error {
-		author, err := firstHumanID(ctx, be)
+		author, err := viewer.ID(ctx, be)
 		if err != nil {
 			return err
 		}
@@ -658,20 +659,6 @@ func (p *TicketDiscussion) uploadAttachment(ctx context.Context, be ticketDiscus
 	}
 	_, err = be.Execute(ctx, `mutation($in: TicketAttachmentsCreateInput!){ createTicketAttachments(input:$in){ id } }`, map[string]any{"in": in})
 	return err
-}
-
-// firstHumanID is the author a posted comment carries: the first human
-// user, the rule every garnish writer shares (garnish keeps no signed-in
-// user id: appsettings holds only the bearer token). The ticket source's
-// Mine falls back to the same first human, so own posts and Edit/Delete
-// agree with it.
-func firstHumanID(ctx context.Context, be ticketDiscussionBackend) (string, error) {
-	for _, u := range listRows(ctx, be, "users", `{ users { id kind } }`) {
-		if strings.EqualFold(strOf(u, "kind"), "human") {
-			return strOf(u, "id"), nil
-		}
-	}
-	return "", fmt.Errorf("no HUMAN user on the server to author the comment as")
 }
 
 func (p *TicketDiscussion) update(what, id string, fields map[string]any) {

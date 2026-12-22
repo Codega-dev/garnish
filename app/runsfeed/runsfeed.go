@@ -14,6 +14,7 @@ import (
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlpage"
 	"example.com/garnish/app/trainingdata"
+	"example.com/garnish/app/viewer"
 )
 
 // Timeout bounds a sync against the ticket store: runs load on the path
@@ -426,7 +427,7 @@ func (f Feed) File(ctx context.Context, dataset, base, outDir string, floor floa
 	if err != nil {
 		return "", err
 	}
-	owner, err := f.firstHuman(ctx)
+	owner, err := viewer.ID(ctx, f.C)
 	if err != nil {
 		return "", err
 	}
@@ -475,30 +476,6 @@ func (f Feed) firstGroup(ctx context.Context) (string, error) {
 		return "", errors.New("no group on the server to file the run under")
 	}
 	return resp.Groups[0].ID, nil
-}
-
-// firstHuman returns the first HUMAN user, the owner a filed run is
-// attributed to.
-func (f Feed) firstHuman(ctx context.Context) (string, error) {
-	raw, err := f.C.Execute(ctx, `{ users { id kind } }`, nil)
-	if err != nil {
-		return "", err
-	}
-	var resp struct {
-		Users []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decoding users: %w", err)
-	}
-	for _, u := range resp.Users {
-		if u.Kind == "human" {
-			return u.ID, nil
-		}
-	}
-	return "", errors.New("no HUMAN user on the server to own the run as")
 }
 
 // RailOrder is the kind's workflow states in rail order, as mci seeds them

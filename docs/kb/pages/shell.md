@@ -163,7 +163,11 @@ enumerates which capabilities each layout exposes.
   the rail sits garnish's top bar (`top-bar`):
   the project menu button, the palette search field, the voice control
   and the signed-in account — hidden until sign-in, raised with the
-  rail by the auth gate (pages/top_bar.go). Voice uses neither shell
+  rail by the auth gate (pages/top_bar.go). The account is the
+  signed-in viewer's own name and initials (`app/viewer`'s one
+  `{ viewer { id } }` lookup, then that user's name from the `users`
+  join — never the first human on the list), and a key with no viewer
+  leaves the bar with no avatar rather than naming somebody else. Voice uses neither shell
   message surface: on `MainPage` the top bar's mic lights while a
   recording runs and each outcome arrives as a caption beside it on the
   bar (the controller publishes through the shell's UI bridge; see the

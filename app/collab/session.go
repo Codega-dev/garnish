@@ -2,13 +2,12 @@ package collab
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
-	"strings"
 	"sync"
 	"time"
 
+	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/editors"
 )
 
@@ -43,10 +42,10 @@ type opKey struct {
 }
 
 var (
-	// errNoExecutor means no users query is possible (tests pass PeerID
-	// instead); errNoHuman means the server shows no HUMAN user to sync as.
+	// errNoExecutor means no viewer query is possible (tests pass PeerID
+	// instead); viewer.ErrNoViewer means the key shows no signed-in
+	// viewer to sync as.
 	errNoExecutor = errors.New("collab: no executor for identity resolution")
-	errNoHuman    = errors.New("collab: no HUMAN user on the server to sync as")
 )
 
 // Config builds a Session. DocID keys the channel (`doc.`+DocID — the
@@ -535,32 +534,15 @@ func (s *Session) notePeer(author string) {
 	s.mu.Unlock()
 }
 
-// resolvePeer returns the server user id ops publish under: the first
-// HUMAN user visible to the key (same rule intake uses for attribution).
-// Bounded: an unreachable server degrades the session to local-only.
+// resolvePeer returns the server user id ops publish under: the signed-in
+// viewer's id (app/viewer's one `{ viewer { id } }` lookup — every client
+// publishes under its own author, never one shared id). Bounded: an
+// unreachable server degrades the session to local-only.
 func (s *Session) resolvePeer() (string, error) {
 	if s.cfg.Exec == nil {
 		return "", errNoExecutor
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, resolveTimeout)
 	defer cancel()
-	raw, err := s.cfg.Exec.Execute(ctx, `{ users { id kind } }`, nil)
-	if err != nil {
-		return "", err
-	}
-	var resp struct {
-		Users []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", err
-	}
-	for _, u := range resp.Users {
-		if strings.EqualFold(u.Kind, "human") && u.ID != "" {
-			return u.ID, nil
-		}
-	}
-	return "", errNoHuman
+	return viewer.ID(ctx, s.cfg.Exec)
 }

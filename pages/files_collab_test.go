@@ -56,12 +56,12 @@ func (f *fakeCollabRelay) publishedCount() int {
 	return len(f.published)
 }
 
-// stubCollabExec answers the peer-identity users query.
+// stubCollabExec answers the peer-identity viewer query.
 type stubCollabExec struct{}
 
 func (stubCollabExec) Execute(_ context.Context, doc string, _ map[string]any) (json.RawMessage, error) {
-	if strings.Contains(doc, "users") {
-		return json.Marshal(map[string]any{"users": []any{map[string]any{"id": "u9", "kind": "human"}}})
+	if strings.Contains(doc, "viewer") {
+		return json.Marshal(map[string]any{"viewer": map[string]any{"id": "u9"}})
 	}
 	return nil, fmt.Errorf("unexpected query %q", doc)
 }

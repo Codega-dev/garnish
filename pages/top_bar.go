@@ -3,12 +3,12 @@ package pages
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/discussion"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -193,28 +193,35 @@ func (s *MainPage) resolveBarIdentityAsync() {
 	s.runVoiceUI(func() { s.applyBarIdentity(name) })
 }
 
-// resolveBarName returns the signed-in user's display name: the first HUMAN
-// user the key can see (the same rule intake uses for attribution), whose
-// name may be empty — an empty name leaves the avatar unresolved. Bounded:
-// an unreachable server degrades to no avatar, never to a stalled shell.
+// resolveBarName returns the signed-in user's display name: the viewer's —
+// app/viewer's one `{ viewer { id } }` lookup picks the id, then the user's
+// name — whose name may be empty, and an empty name leaves the avatar
+// unresolved. Never the first human on a list: the bar says who is signed
+// in. Bounded: an unreachable server degrades to no avatar, never to a
+// stalled shell.
 func resolveBarName(endpoint, token string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	raw, err := gql.New(endpoint, token).Execute(ctx, `{ users { id name kind } }`, nil)
+	c := gql.New(endpoint, token)
+	id, err := viewer.ID(ctx, c)
+	if err != nil {
+		return ""
+	}
+	raw, err := c.Execute(ctx, `{ users { id name kind } }`, nil)
 	if err != nil {
 		return ""
 	}
 	var resp struct {
 		Users []struct {
+			ID   string `json:"id"`
 			Name string `json:"name"`
-			Kind string `json:"kind"`
 		} `json:"users"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return ""
 	}
 	for _, u := range resp.Users {
-		if strings.EqualFold(u.Kind, "human") {
+		if u.ID == id {
 			return u.Name
 		}
 	}
