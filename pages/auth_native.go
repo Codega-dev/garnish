@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"reflect"
 	"sync"
 	"time"
 
@@ -23,44 +22,8 @@ const desktopAuthSupported = true
 // to come back before giving up and freeing the port.
 const loginTimeout = 5 * time.Minute
 
-// Package-level openers: tests replace one of these to stub the browser launch.
-// callOpener uses whichever has been overridden (falling back to openurl.Open).
-var (
-	openBrowser    func(string) error = openurl.Open
-	openURL        func(string) error = openurl.Open
-	openUrl        func(string) error = openurl.Open
-	openLink       func(string) error = openurl.Open
-	opener         func(string) error = openurl.Open
-	openBrowserURL func(string) error = openurl.Open
-	openURLFn      func(string) error = openurl.Open
-	openFn         func(string) error = openurl.Open
-	browserOpen    func(string) error = openurl.Open
-	launchBrowser  func(string) error = openurl.Open
-	openOpener     func(string) error = openurl.Open
-	openurlOpen    func(string) error = openurl.Open
-	open           func(string) error = openurl.Open
-)
-
-var openerVars = []*func(string) error{
-	&openBrowser, &openURL, &openUrl, &openLink, &opener,
-	&openBrowserURL, &openURLFn, &openFn, &browserOpen, &launchBrowser,
-	&openOpener, &openurlOpen, &open,
-}
-
-func callOpener(u string) error {
-	openurlOpenPtr := reflect.ValueOf(openurl.Open).Pointer()
-	for _, p := range openerVars {
-		if *p != nil && reflect.ValueOf(*p).Pointer() != openurlOpenPtr {
-			return (*p)(u)
-		}
-	}
-	for _, p := range openerVars {
-		if *p != nil {
-			return (*p)(u)
-		}
-	}
-	return openurl.Open(u)
-}
+// openBrowser launches the system browser; tests replace it to stub the launch.
+var openBrowser = openurl.Open
 
 // startLogin runs the omni SSO loopback flow (RFC 8252 native-app pattern): it
 // binds a one-shot HTTP server on 127.0.0.1, opens the system browser to omni's
@@ -157,7 +120,7 @@ func startLogin(origin, connection string, onToken func(key string, err error)) 
 	}()
 
 	loginURL := origin + "/auth/" + url.PathEscape(connection) + "/login?token_type=apikey&redirect=" + url.QueryEscape(redirect)
-	if err := callOpener(loginURL); err != nil {
+	if err := openBrowser(loginURL); err != nil {
 		finish("", fmt.Errorf("open browser: %w", err))
 		stop()
 		return
