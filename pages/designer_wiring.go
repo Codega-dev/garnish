@@ -581,7 +581,10 @@ func (d *Designer) populatePalette(slot core.Widget) {
 // matching entries, so a search hit drags onto the canvas exactly like
 // an unfiltered row. Clearing the search restores the full collapsed
 // palette.
-func bindPalette(chrome *cards.Palette, reg *catalog.Registry, notifySinks ...notify.Func) []string {
+//
+// Project widget files that fail to load are reported once, through sink
+// (nil drops the report), with their paths and the first line of each error.
+func bindPalette(chrome *cards.Palette, reg *catalog.Registry, sink notify.Func) []string {
 	allSections := GlimmerSections(reg)
 	var widgetSecs, cardSecs, pageSecs []projectwidgets.ProjectSection
 	var skipped []projectwidgets.LoadError
@@ -599,7 +602,7 @@ func bindPalette(chrome *cards.Palette, reg *catalog.Registry, notifySinks ...no
 			skipped = append(skipped, sk...)
 		}
 	}
-	notifySkippedProjectWidgets(notifySink(notifySinks), skipped)
+	notifySkippedProjectWidgets(sink, skipped)
 	customSection, hasCustom := CustomPaletteSection(widgetSecs, cardSecs, pageSecs)
 	rows := &paletteRows{sections: allSections, custom: customSection, hasCustom: hasCustom}
 	types := PaletteWidgetTypeNames(reg, widgetSecs, cardSecs, pageSecs)
@@ -608,87 +611,36 @@ func bindPalette(chrome *cards.Palette, reg *catalog.Registry, notifySinks ...no
 	return types
 }
 
-// bindPaletteRows binds rows as the palette Tree's source, gives each
-// widget row its drag payload, and wires the search to filter rows. It
-// returns the filter the search applies. bindPalette calls it with the
-// catalog's sections; tests call it with fixture sections.
-func notifySink(sinks []notify.Func) notify.Func {
-	if len(sinks) == 0 {
-		return nil
-	}
-	return sinks[0]
-}
+// skippedProjectWidgetsTopic is the notify topic of the load report; a later
+// load's report replaces the earlier one.
+const skippedProjectWidgetsTopic = "project-widgets:load"
 
-// paletteLoadRejectState remembers the last reported skipped set so the
-// same unchanged files are not re-notified on every load.
-var paletteLoadRejectState = struct {
-	sync.Mutex
-	last string
-}{}
-
+// notifySkippedProjectWidgets tells the user which project widget files
+// could not be loaded, with the first line of each file's error, in one
+// Note per load. Nothing is posted when every file loaded.
 func notifySkippedProjectWidgets(sink notify.Func, skipped []projectwidgets.LoadError) {
-	if sink == nil {
-		return
-	}
-	// Build a fingerprint of the current skipped set so an identical set
-	// (same paths and first error lines) is reported only once.
-	var fp strings.Builder
-	type entry struct {
-		path string
-		line string
-	}
-	var entries []entry
-	for _, s := range skipped {
-		line := ""
-		if s.Err != nil {
-			line = strings.SplitN(s.Err.Error(), "\n", 2)[0]
-		}
-		entries = append(entries, entry{s.Path, line})
-	}
-	// Stable order by path.
-	// (skipped already roughly path order, but sort to be safe)
-	// simple insertion sort
-	for i := 1; i < len(entries); i++ {
-		for j := i; j > 0 && entries[j-1].path > entries[j].path; j-- {
-			entries[j-1], entries[j] = entries[j], entries[j-1]
-		}
-	}
-	for _, e := range entries {
-		fp.WriteString(e.path)
-		fp.WriteString("\x00")
-		fp.WriteString(e.line)
-		fp.WriteString("\n")
-	}
-	fingerprint := fp.String()
-
-	paletteLoadRejectState.Lock()
-	same := fingerprint == paletteLoadRejectState.last
-	if !same {
-		paletteLoadRejectState.last = fingerprint
-	}
-	paletteLoadRejectState.Unlock()
-	if same {
-		return
-	}
-
-	const topic = "project-widgets:load"
-	if len(entries) == 0 {
-		sink.Clear(topic)
+	if len(skipped) == 0 {
 		return
 	}
 	var b strings.Builder
 	b.WriteString("Project widget files could not be loaded:")
-	for _, e := range entries {
-		b.WriteString("\n")
-		b.WriteString(e.path)
-		if e.line != "" {
-			b.WriteString(": ")
-			b.WriteString(e.line)
+	for _, s := range skipped {
+		line := ""
+		if s.Err != nil {
+			line, _, _ = strings.Cut(s.Err.Error(), "\n")
+		}
+		b.WriteString("\n" + s.Path)
+		if line != "" {
+			b.WriteString(": " + line)
 		}
 	}
-	sink.Error(topic, b.String())
+	sink.Error(skippedProjectWidgetsTopic, b.String())
 }
 
+// bindPaletteRows binds rows as the palette Tree's source, gives each
+// widget row its drag payload, and wires the search to filter rows. It
+// returns the filter the search applies. bindPalette calls it with the
+// catalog's sections; tests call it with fixture sections.
 func bindPaletteRows(chrome *cards.Palette, reg *catalog.Registry, rows *paletteRows) func(query string) {
 	tree := chrome.Tree()
 	tree.SetSource(rows)

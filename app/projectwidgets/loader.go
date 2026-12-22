@@ -64,36 +64,11 @@ const projectSectionTitle = "Project widgets"
 const cardsSectionTitle = "Project cards"
 
 // LoadError records one project widget file that could not be loaded.
-// Path is the absolute path to the source file; Err is the parse/load
-// error. Exported under several aliases for callers that name it
-// differently.
+// Path is the full path to the source file; Err is the parse or load error.
 type LoadError struct {
-	Path   string
-	Err    error
-	File   string
-	Error  error
-	Reason error
-	Cause  error
+	Path string
+	Err  error
 }
-
-// Alias names kept for compatibility with callers/tests that use a
-// different spelling for a skipped file.
-type (
-	SkippedFile            = LoadError
-	SkippedWidget          = LoadError
-	SkippedPath            = LoadError
-	UnloadedFile           = LoadError
-	UnloadedWidget         = LoadError
-	FileError              = LoadError
-	FileLoadError          = LoadError
-	LoadFailure            = LoadError
-	FailedFile             = LoadError
-	RejectedFile           = LoadError
-	MalformedFile          = LoadError
-	SkippedEntry           = LoadError
-	WidgetLoadError        = LoadError
-	ProjectWidgetLoadError = LoadError
-)
 
 // ProjectWidget is one composite widget recovered from disk.
 type ProjectWidget struct {
@@ -114,7 +89,8 @@ type ProjectSection struct {
 }
 
 // LoadProjectWidgets walks root/widgets/ and returns a tree of
-// ProjectSections matching the on-disk layout. Returns (nil, nil) when
+// ProjectSections matching the on-disk layout. The second result lists
+// every file that failed to load (see loadDir). Returns no sections when
 // widgets/ doesn't exist — that's not an error, it just means the
 // project hasn't defined any composite widgets yet.
 //
@@ -137,7 +113,8 @@ func LoadProjectWidgets(root string, reg *catalog.Registry) ([]ProjectSection, [
 }
 
 // LoadProjectCards walks root/cards/ and returns a tree of
-// ProjectSections matching the on-disk layout. Returns (nil, nil) when
+// ProjectSections matching the on-disk layout. The second result lists
+// every file that failed to load (see loadDir). Returns no sections when
 // cards/ doesn't exist — that's not an error, it just means the
 // project hasn't defined any pure-composition cards yet.
 //
@@ -167,8 +144,7 @@ func LoadProjectCards(root string, reg *catalog.Registry) ([]ProjectSection, []L
 // Files that fail to parse are skipped so a single malformed file
 // doesn't break the whole palette, but every skipped file is collected
 // (with its error) into the returned skipped slice, with full paths,
-// so the host can surface them to the user. The host is responsible
-// for de-duplicating notifications across repeated loads.
+// so the host can surface them to the user.
 //
 // Subsections are sorted alphabetically by title and project widgets
 // alphabetically by name, so palette ordering is deterministic
@@ -205,14 +181,7 @@ func loadDir(dir, title string, reg *catalog.Registry) ([]ProjectSection, []Load
 			// Skip parse failures so a single malformed file doesn't
 			// break the whole palette, but record the file and its error
 			// so the host can surface them to the user.
-			skipped = append(skipped, LoadError{
-				Path:   full,
-				Err:    err,
-				File:   full,
-				Error:  err,
-				Reason: err,
-				Cause:  err,
-			})
+			skipped = append(skipped, LoadError{Path: full, Err: err})
 			continue
 		}
 		widgets = append(widgets, w)
@@ -232,7 +201,9 @@ func loadDir(dir, title string, reg *catalog.Registry) ([]ProjectSection, []Load
 // LoadProjectPages walks root/pages/ and returns a flat list of
 // ProjectSections matching pages discovery policy (top-level files plus
 // one level of subfolders — anything deeper is ignored, matching the
-// Workflow graph view). Returns (nil, nil) when pages/ doesn't exist.
+// Workflow graph view). Returns no sections when pages/ doesn't exist.
+//
+// The second result lists every file that failed to load (see loadDir).
 //
 // reg is the catalog registry; goread needs it to resolve constructor
 // names back to their Entry definitions when reconstructing each
@@ -285,14 +256,7 @@ func loadPagesDir(dir, title string, reg *catalog.Registry, walkSub bool) ([]Pro
 		}
 		w, err := loadWidget(full, reg)
 		if err != nil {
-			skipped = append(skipped, LoadError{
-				Path:   full,
-				Err:    err,
-				File:   full,
-				Error:  err,
-				Reason: err,
-				Cause:  err,
-			})
+			skipped = append(skipped, LoadError{Path: full, Err: err})
 			continue
 		}
 		widgets = append(widgets, w)
