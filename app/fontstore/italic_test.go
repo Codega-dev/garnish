@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ricochet2200/glimmer/canvas"
 )
@@ -35,9 +36,30 @@ func cutServer(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "font/ttf")
 		_, _ = w.Write(it)
 	})
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// useTestFontServer lets downloadURL talk to a local TLS font server: the
+// server's host is allowlisted and its trusted client is installed.
+func useTestFontServer(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	oldClient := fontClient
+	oldHosts := allowedFontHosts
+	client := srv.Client()
+	client.Timeout = 5 * time.Second
+	fontClient = client
+	hosts := make(map[string]struct{}, len(oldHosts)+1)
+	for h := range oldHosts {
+		hosts[h] = struct{}{}
+	}
+	hosts["127.0.0.1"] = struct{}{}
+	allowedFontHosts = hosts
+	t.Cleanup(func() {
+		fontClient = oldClient
+		allowedFontHosts = oldHosts
+	})
 }
 
 // testCatalog builds a Catalog with one family whose upright and italic
@@ -58,6 +80,7 @@ func testCatalog(srv *httptest.Server) *Catalog {
 // the family's italic cut, and resolves to measurably slanted shapes.
 func TestDownloadItalic_EndToEnd(t *testing.T) {
 	srv := cutServer(t)
+	useTestFontServer(t, srv)
 	ctx := context.Background()
 	cache, err := NewDiskCache(t.TempDir())
 	if err != nil {
@@ -109,6 +132,7 @@ func TestDownloadItalic_EndToEnd(t *testing.T) {
 // under an italic key.
 func TestDownloadItalic_NoCut(t *testing.T) {
 	srv := cutServer(t)
+	useTestFontServer(t, srv)
 	ctx := context.Background()
 	cache, err := NewDiskCache(t.TempDir())
 	if err != nil {
