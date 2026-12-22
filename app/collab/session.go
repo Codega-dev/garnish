@@ -65,6 +65,10 @@ type Config struct {
 	PeerID       string
 	Flavor       editors.Flavor
 	ResolveEmbed func(kind string, attrs map[string]any) editors.EmbedRenderer
+	// AllowUnstampedPeers accepts relay deliveries with no server-stamped
+	// actor. Off by default: production relays always stamp, so only tests
+	// and the development relay may enable it.
+	AllowUnstampedPeers bool
 }
 
 // Session syncs one open document over a Relay. All log/editor mutation
@@ -97,6 +101,8 @@ type Session struct {
 	startedAt time.Time
 	connected bool
 	lastDrop  time.Time
+
+	unstampedLogged sync.Once
 }
 
 // New binds (but does not start) a Session. Start hooks the log and, when
@@ -393,16 +399,31 @@ func (s *Session) handle(in inbound) {
 	}
 }
 
+// acceptActor reports whether in carries a server-stamped actor or the
+// session opts into unstamped deliveries. The first unstamped drop logs
+// once per session, not once per message.
+func (s *Session) acceptActor(in inbound) bool {
+	if in.actor != "" || s.cfg.AllowUnstampedPeers {
+		return true
+	}
+	s.unstampedLogged.Do(func() {
+		log.Printf("collab: %s: drop unstamped message (AllowUnstampedPeers off)", s.channel)
+	})
+	return false
+}
+
 // handleOp opens, verifies, dedupes, and applies one remote op.
 func (s *Session) handleOp(in inbound) {
+	if !s.acceptActor(in) {
+		return
+	}
 	op, err := editors.UnmarshalOp([]byte(in.op), s.cfg.Flavor, s.cfg.ResolveEmbed)
 	if err != nil {
 		log.Printf("collab: %s: drop undecodable op: %v", s.channel, err)
 		return
 	}
 	// Author check first, before recording: a spoofed (author, stamp)
-	// must not poison the seen set and block the real op. Empty actors
-	// (tests, dev relays) skip verification.
+	// must not poison the seen set and block the real op.
 	if in.actor != "" && op.Author() != in.actor {
 		log.Printf("collab: %s: drop op with author %q != actor %q", s.channel, op.Author(), in.actor)
 		return
@@ -427,6 +448,9 @@ func (s *Session) handleOp(in inbound) {
 // vector misses, and answer when sync state changed (quiet otherwise, so
 // hellos converge instead of ping-ponging).
 func (s *Session) handleHello(in inbound) {
+	if !s.acceptActor(in) {
+		return
+	}
 	if in.actor != "" {
 		s.notePeer(in.actor)
 	}
