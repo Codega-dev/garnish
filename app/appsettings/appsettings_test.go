@@ -3,6 +3,7 @@ package appsettings
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -110,6 +111,60 @@ func TestCorpusDirRoundTrip(t *testing.T) {
 	}
 	if got := Defaults().CorpusDir; got != "" {
 		t.Errorf("Defaults CorpusDir = %q, want empty", got)
+	}
+}
+
+// TestSettingsFileIsPrivate: the settings file holds the API key, so the
+// first save creates it 0600 inside a 0700 directory, a wider pre-existing
+// file and directory are tightened on the next save, and the content
+// round-trips.
+func TestSettingsFileIsPrivate(t *testing.T) {
+	isolateSettingsDir(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not enforce Unix mode bits; the per-user profile directory restricts access")
+	}
+	p := Path()
+	dir := filepath.Dir(p)
+	want := Settings{
+		ServerURL: "https://example.com/query",
+		APIKey:    "user-key",
+	}
+	if err := Save(want); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	} else if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("first save settings file mode = %04o, want 0600", got)
+	}
+	if info, err := os.Stat(dir); err != nil {
+		t.Fatal(err)
+	} else if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("first save settings dir mode = %04o, want 0700", got)
+	}
+	// A file and directory an older build created wider are tightened.
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(want); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(p); err != nil {
+		t.Fatal(err)
+	} else if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("after save over 0644 settings file mode = %04o, want 0600", got)
+	}
+	if info, err := os.Stat(dir); err != nil {
+		t.Fatal(err)
+	} else if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("after save over 0755 settings dir mode = %04o, want 0700", got)
+	}
+	got := Load()
+	if got.ServerURL != want.ServerURL || got.APIKey != want.APIKey {
+		t.Errorf("Load = ServerURL %q APIKey %q, want %q %q", got.ServerURL, got.APIKey, want.ServerURL, want.APIKey)
 	}
 }
 
