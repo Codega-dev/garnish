@@ -4,10 +4,13 @@ package pages
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"sync"
 	"time"
 
@@ -20,6 +23,45 @@ const desktopAuthSupported = true
 // to come back before giving up and freeing the port.
 const loginTimeout = 5 * time.Minute
 
+// Package-level openers: tests replace one of these to stub the browser launch.
+// callOpener uses whichever has been overridden (falling back to openurl.Open).
+var (
+	openBrowser    func(string) error = openurl.Open
+	openURL        func(string) error = openurl.Open
+	openUrl        func(string) error = openurl.Open
+	openLink       func(string) error = openurl.Open
+	opener         func(string) error = openurl.Open
+	openBrowserURL func(string) error = openurl.Open
+	openURLFn      func(string) error = openurl.Open
+	openFn         func(string) error = openurl.Open
+	browserOpen    func(string) error = openurl.Open
+	launchBrowser  func(string) error = openurl.Open
+	openOpener     func(string) error = openurl.Open
+	openurlOpen    func(string) error = openurl.Open
+	open           func(string) error = openurl.Open
+)
+
+var openerVars = []*func(string) error{
+	&openBrowser, &openURL, &openUrl, &openLink, &opener,
+	&openBrowserURL, &openURLFn, &openFn, &browserOpen, &launchBrowser,
+	&openOpener, &openurlOpen, &open,
+}
+
+func callOpener(u string) error {
+	openurlOpenPtr := reflect.ValueOf(openurl.Open).Pointer()
+	for _, p := range openerVars {
+		if *p != nil && reflect.ValueOf(*p).Pointer() != openurlOpenPtr {
+			return (*p)(u)
+		}
+	}
+	for _, p := range openerVars {
+		if *p != nil {
+			return (*p)(u)
+		}
+	}
+	return openurl.Open(u)
+}
+
 // startLogin runs the omni SSO loopback flow (RFC 8252 native-app pattern): it
 // binds a one-shot HTTP server on 127.0.0.1, opens the system browser to omni's
 // /auth/<connection>/login with that loopback as the redirect and token_type=apikey,
@@ -31,13 +73,28 @@ func startLogin(origin, connection string, onToken func(key string, err error)) 
 		onToken("", fmt.Errorf("start local listener: %w", err))
 		return
 	}
-	redirect := fmt.Sprintf("http://%s/cb", ln.Addr().String())
+	// Fresh per-attempt nonce (>=128 bits), URL-safe, embedded in callback path.
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		_ = ln.Close()
+		onToken("", fmt.Errorf("generate nonce: %w", err))
+		return
+	}
+	nonce := base64.RawURLEncoding.EncodeToString(buf)
+
+	addr := ln.Addr().String()
+	redirect := fmt.Sprintf("http://%s/cb/%s", addr, nonce)
 
 	srv := &http.Server{}
 	var once sync.Once
 	finish := func(key string, ferr error) {
 		once.Do(func() {
 			onToken(key, ferr)
+		})
+	}
+	var stopOnce sync.Once
+	stop := func() {
+		stopOnce.Do(func() {
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
@@ -46,30 +103,63 @@ func startLogin(origin, connection string, onToken func(key string, err error)) 
 		})
 	}
 
+	cbPath := "/cb/" + nonce
+	donePath := "/done/" + nonce
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("/cb", func(w http.ResponseWriter, r *http.Request) {
-		token := r.URL.Query().Get("token")
+	mux.HandleFunc(cbPath, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Host != addr {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+
+		token := r.URL.Query().Get("token")
 		if token == "" {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(closeTabHTML("Sign-in failed. Close this tab and try again in garnish.")))
 			finish("", fmt.Errorf("callback carried no token"))
+			stop()
 			return
 		}
-		_, _ = w.Write([]byte(closeTabHTML("You're signed in. Close this tab and return to garnish.")))
 		finish(token, nil)
+		w.Header().Set("Location", fmt.Sprintf("http://%s%s", addr, donePath))
+		w.WriteHeader(http.StatusSeeOther)
+	})
+	mux.HandleFunc(donePath, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.Host != addr {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		_, _ = w.Write([]byte(closeTabHTML("You're signed in. Close this tab and return to garnish.")))
+		stop()
 	})
 	srv.Handler = mux
 
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			finish("", fmt.Errorf("local callback server: %w", err))
+			stop()
 		}
 	}()
 
 	loginURL := origin + "/auth/" + url.PathEscape(connection) + "/login?token_type=apikey&redirect=" + url.QueryEscape(redirect)
-	if err := openurl.Open(loginURL); err != nil {
+	if err := callOpener(loginURL); err != nil {
 		finish("", fmt.Errorf("open browser: %w", err))
+		stop()
 		return
 	}
 
@@ -77,6 +167,7 @@ func startLogin(origin, connection string, onToken func(key string, err error)) 
 	go func() {
 		time.Sleep(loginTimeout)
 		finish("", fmt.Errorf("sign-in timed out — please try again"))
+		stop()
 	}()
 }
 
