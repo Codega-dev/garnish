@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
@@ -52,6 +53,31 @@ const smokeDSL = kindsFixture
 // shell's window, the page widget, and the viewport.
 func openPage(t *testing.T, id string) (*MainPage, core.Widget, render.Rect) {
 	t.Helper()
+	shell, page, viewport, _ := openPageWindow(t, id)
+	return shell, page, viewport
+}
+
+// openPageUntil opens the rail page id like openPage, then keeps running the
+// app's frame cycle until cond(page) holds or 10s pass. Use it when the page
+// fills in from an async source (a fetch from the fake server): openPage's
+// fixed 30 frames run back to back and can finish before the fetch does on a
+// loaded machine. On timeout it returns anyway, so the caller's own assertion
+// reports what the page shows.
+func openPageUntil(t *testing.T, id string, cond func(page core.Widget) bool) (*MainPage, core.Widget, render.Rect) {
+	t.Helper()
+	shell, page, viewport, mw := openPageWindow(t, id)
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond(page) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		pump(mw, viewport, 1)
+	}
+	return shell, page, viewport
+}
+
+// openPageWindow is openPage's body; it also returns the main window so
+// openPageUntil can keep pumping frames.
+func openPageWindow(t *testing.T, id string) (*MainPage, core.Widget, render.Rect, *mainwindow.MainWindow) {
+	t.Helper()
 	shell := newTestShell(t)
 	viewport := render.Rect{X: 0, Y: 0, W: 1400, H: 900}
 	mw := newTestWindow(t, shell)
@@ -70,7 +96,7 @@ func openPage(t *testing.T, id string) (*MainPage, core.Widget, render.Rect) {
 	}
 	// The app updates and re-lays out every frame (cmd/garnish LayoutF).
 	pump(mw, viewport, 30)
-	return shell, page, viewport
+	return shell, page, viewport, mw
 }
 
 // pump runs n frames of the app's real update+layout cycle.
@@ -279,7 +305,13 @@ func TestPageOpen_UmlShowsEveryTable(t *testing.T) {
 	f := newFakeOmni(t, smokeDSL)
 	useFakeOmni(t, f)
 
-	_, page, _ := openPage(t, "uml")
+	// The schema arrives asynchronously from the fake server; wait for the
+	// load to settle (tables imported, or the status leaves "Loading schema…")
+	// instead of trusting a fixed frame count.
+	_, page, _ := openPageUntil(t, "uml", func(p core.Widget) bool {
+		u, ok := p.(*Uml)
+		return !ok || len(u.doc.Tables) > 0 || umlStatus(u) != "Loading schema…"
+	})
 	u, ok := page.(*Uml)
 	if !ok {
 		t.Fatalf("UML tab holds %T, want *Uml", page)

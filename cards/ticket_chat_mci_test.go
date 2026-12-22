@@ -122,8 +122,8 @@ func (s *mciTestServer) handler() http.HandlerFunc {
 			_, _ = io.WriteString(w, `{"data":{"ticketsByID":{"id":"t-1","title":"Crash"}}}`)
 		case strings.Contains(req.Query, "groups"):
 			_, _ = io.WriteString(w, `{"data":{"groups":[{"id":"g-1"}]}}`)
-		case strings.Contains(req.Query, "users"):
-			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-1","kind":"human"}]}}`)
+		case strings.Contains(req.Query, "viewer"):
+			_, _ = io.WriteString(w, `{"data":{"viewer":{"id":"u-1"}}}`)
 		case strings.Contains(req.Query, "createTicketComments"):
 			s.mu.Lock()
 			s.comments = append(s.comments, `{"id":"c-user","body":"placeholder"}`)
@@ -342,8 +342,8 @@ func TestTicketChatPanel_SendFailureKeepsThread(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":{"ticketsByID":{"id":"t-1","title":"Crash","description":"On save"}}}`)
 		case strings.Contains(req.Query, "groups"):
 			_, _ = io.WriteString(w, `{"data":{"groups":[{"id":"g-1"}]}}`)
-		case strings.Contains(req.Query, "users"):
-			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-1","kind":"human"}]}}`)
+		case strings.Contains(req.Query, "viewer"):
+			_, _ = io.WriteString(w, `{"data":{"viewer":{"id":"u-1"}}}`)
 		case strings.Contains(req.Query, "createTicketComments"):
 			_, _ = io.WriteString(w, `{"data":null,"errors":[{"message":"In field \"authorId\": Expected \"UUID\", found null."}]}`)
 		case strings.Contains(req.Query, "ticketCommentTurns"):
@@ -439,8 +439,8 @@ func TestTicketChatPanel_SendRevivesTornDownBinding(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":{"ticketsByID":{"id":"t-1","title":"Crash","description":"On save"}}}`)
 		case strings.Contains(req.Query, "groups"):
 			_, _ = io.WriteString(w, `{"data":{"groups":[{"id":"g-1"}]}}`)
-		case strings.Contains(req.Query, "users"):
-			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-1","kind":"human"}]}}`)
+		case strings.Contains(req.Query, "viewer"):
+			_, _ = io.WriteString(w, `{"data":{"viewer":{"id":"u-1"}}}`)
 		case strings.Contains(req.Query, "createTicketComments"):
 			mu.Lock()
 			posts++
@@ -528,8 +528,8 @@ func TestTicketChatPanel_SendEchoesInstantlyAndReconciles(t *testing.T) {
 			_, _ = io.WriteString(w, `{"data":{"ticketsByID":{"id":"t-1","title":"Crash"}}}`)
 		case strings.Contains(req.Query, "groups"):
 			_, _ = io.WriteString(w, `{"data":{"groups":[{"id":"g-1"}]}}`)
-		case strings.Contains(req.Query, "users"):
-			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-1","kind":"human"}]}}`)
+		case strings.Contains(req.Query, "viewer"):
+			_, _ = io.WriteString(w, `{"data":{"viewer":{"id":"u-1"}}}`)
 		case strings.Contains(req.Query, "createTicketComments"):
 			<-release
 			mu.Lock()

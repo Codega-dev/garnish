@@ -59,8 +59,8 @@ func (l *liveThread) handler(t *testing.T) http.HandlerFunc {
 			_, _ = io.WriteString(w, `{"data":{"ticketsByID":{"id":"t-1","title":"Crash","description":"On save"}}}`)
 		case strings.Contains(req.Query, "groups"):
 			_, _ = io.WriteString(w, `{"data":{"groups":[{"id":"g-1"}]}}`)
-		case strings.Contains(req.Query, "users"):
-			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-1","kind":"human"}]}}`)
+		case strings.Contains(req.Query, "viewer"):
+			_, _ = io.WriteString(w, `{"data":{"viewer":{"id":"u-1"}}}`)
 		case strings.Contains(req.Query, "createTicketComments"):
 			// Hold the mutation so the busy state is observable, then
 			// file the comment so the re-page shows the user's message.

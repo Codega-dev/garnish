@@ -215,3 +215,75 @@ func TestFakeRefusesLowerCaseOrderField(t *testing.T) {
 		t.Fatalf("upper-case field refused: %v", err)
 	}
 }
+
+// TestTicketSource_MinesIsTheViewer pins the thread's attribution: `users`
+// lists human A ("u-me") first and the signed-in viewer is B ("u-b"), so
+// only B's own comment is Mine — with its Edit and Delete affordances — and
+// A's is somebody else's post, exactly as cards/ticket_discussion.go signs a
+// posted comment (the author id the viewer lookup returned). Against the
+// retired first-human lookup this fails: `me` would be u-me, so A's comment
+// would show as the reader's own.
+func TestTicketSource_MinesIsTheViewer(t *testing.T) {
+	f := newFakeOmni(t)
+	seedThread(f)
+	f.setViewer("u-b")
+	f.set("users",
+		map[string]any{"id": "u-me", "name": "Priya Shah", "kind": "human"},
+		map[string]any{"id": "u-b", "name": "Bea Bo", "kind": "human"},
+		map[string]any{"id": "u-alex", "name": "Alex Chen", "kind": "human"})
+	f.set("ticketComments",
+		map[string]any{"id": "c1", "audience": "group", "audienceGroupId": "g-sales", "authorId": "u-me",
+			"body": "Hold the rate.", "createdAt": "2026-11-01T10:00:00Z", "updatedAt": "2026-11-01T10:00:00Z"},
+		map[string]any{"id": "c2", "audience": "group", "audienceGroupId": "g-sales", "authorId": "u-b",
+			"body": "On it.", "createdAt": "2026-11-01T11:00:00Z", "updatedAt": "2026-11-01T11:00:00Z"},
+		map[string]any{"id": "c3", "audience": "group", "audienceGroupId": "g-sales", "authorId": "u-alex",
+			"body": "Here is the answer.", "createdAt": "2026-11-01T12:00:00Z", "updatedAt": "2026-11-01T12:00:00Z"})
+	src := NewTicketSource(Config{Endpoint: f.srv.URL, Exec: f.client(), TicketID: "t-1"})
+	mine := map[string]bool{}
+	names := map[string]string{}
+	for _, c := range pageAll(t, src) {
+		mine[c.ID] = c.Mine
+		names[c.ID] = c.Author.Name
+	}
+	if !mine["c2"] {
+		t.Errorf("c2 (author u-b, the viewer) mine = false, want the signed-in person's own post")
+	}
+	if mine["c1"] || mine["c3"] {
+		t.Errorf("mine = %v for c1/c3, want false: only u-b's comments are the reader's own", map[string]bool{"c1": mine["c1"], "c3": mine["c3"]})
+	}
+	if names["c2"] != "Bea Bo" {
+		t.Errorf("c2 author name = %q, want Bea Bo (names still come from the user list)", names["c2"])
+	}
+	if names["c1"] != "Priya Shah" {
+		t.Errorf("c1 author name = %q, want Priya Shah (the first human on the list keeps her name, she is just not me)", names["c1"])
+	}
+}
+
+// TestTicketSource_WithoutViewerIsNotMine: a key the server shows no viewer
+// for marks nothing Mine and says so, rather than calling somebody else's
+// post the reader's own.
+func TestTicketSource_WithoutViewerIsNotMine(t *testing.T) {
+	f := newFakeOmni(t)
+	seedThread(f)
+	f.setViewer("") // null viewer: signed out
+	src := NewTicketSource(Config{Endpoint: f.srv.URL, Exec: f.client(), TicketID: "t-1"})
+	var got []inputs.Comment
+	var gotErr error
+	done := false
+	src.Page("", 0, 100, func(p data.Page[inputs.Comment], err error) {
+		got, gotErr, done = p.Items, err, true
+	})
+	for i := 0; i < 400 && !done; i++ {
+		src.Poll()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !done {
+		t.Fatal("Page never answered")
+	}
+	if gotErr == nil {
+		t.Fatalf("a signed-out key read %d rows with no error; want the viewer failure surfaced", len(got))
+	}
+	if !strings.Contains(gotErr.Error(), "viewer") {
+		t.Errorf("err = %v, want the missing viewer named", gotErr)
+	}
+}

@@ -18,6 +18,12 @@ type fakeRelay struct {
 	subs      map[string][]fakeSub
 	actor     string
 	published int
+	// stamping, when set, is a per-publish stamp: Publish takes the
+	// verified author of the publisher alongside its payload, the way omni
+	// stamps the identity. With it off, every delivery carries the fixed
+	// actor ("" stands the receiving side's author check down).
+	stamping bool
+	stamps   map[string]string
 }
 
 type fakeSub struct {
@@ -35,10 +41,22 @@ func (f *fakeRelay) Publish(_ context.Context, channel string, payload map[strin
 	if err != nil {
 		return err
 	}
+	return f.deliver(channel, raw)
+}
+
+// deliver fans one marshaled message out, stamping the server's actor.
+func (f *fakeRelay) deliver(channel string, raw json.RawMessage) error {
 	f.mu.Lock()
 	f.published++
 	handlers := append([]fakeSub(nil), f.subs[channel]...)
 	actor := f.actor
+	if f.stamping {
+		if a, ok := f.stamps[channel]; ok {
+			actor = a
+		} else {
+			actor = ""
+		}
+	}
 	f.mu.Unlock()
 	for _, h := range handlers {
 		h.onEvent(Event{Channel: channel, Payload: raw, Actor: actor})
@@ -78,6 +96,19 @@ func (f *fakeRelay) reconnect(channel string) {
 	}
 }
 
+// stampAs turns on per-publish stamping and pins the verified author of
+// every publish on channel: omni stamps the identity of the person
+// publishing, so a delivery never travels with an empty actor.
+func (f *fakeRelay) stampAs(channel, actor string) {
+	f.mu.Lock()
+	f.stamping = true
+	if f.stamps == nil {
+		f.stamps = map[string]string{}
+	}
+	f.stamps[channel] = actor
+	f.mu.Unlock()
+}
+
 func (f *fakeRelay) publishedCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -103,8 +134,8 @@ func pair(t *testing.T, relay Relay, src string) (*editors.Editor, *Session, *ed
 	logB := editors.NewMergeOpLog(edB.Doc)
 	edB.OpLog = logB
 	fl := editors.MarkdownFlavor{}
-	sessA := New(Config{DocID: "n.md", Editor: edA, Log: logA, Relay: relay, PeerID: "uA", Flavor: fl, ResolveEmbed: fl.EmbedFactory})
-	sessB := New(Config{DocID: "n.md", Editor: edB, Log: logB, Relay: relay, PeerID: "uB", Flavor: fl, ResolveEmbed: fl.EmbedFactory})
+	sessA := New(Config{DocID: "n.md", Editor: edA, Log: logA, Relay: relay, PeerID: "uA", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true})
+	sessB := New(Config{DocID: "n.md", Editor: edB, Log: logB, Relay: relay, PeerID: "uB", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true})
 	ctx := context.Background()
 	sessA.Start(ctx)
 	sessB.Start(ctx)
@@ -191,6 +222,63 @@ func TestSession_AuthorVerification(t *testing.T) {
 	}
 }
 
+func TestOpWithoutActorIsDropped(t *testing.T) {
+	newSession := func(t *testing.T, allow bool) (*editors.Editor, *Session, []byte) {
+		t.Helper()
+		ed := editors.NewEditorFromSource("b", "hello", editors.MarkdownFlavor{})
+		mlog := editors.NewMergeOpLog(ed.Doc)
+		ed.OpLog = mlog
+		sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, AllowUnstampedPeers: allow})
+		leaf := editors.LeavesInOrder(ed.Doc)[0]
+		op := &editors.OpInsertText{NodeID: leaf.NodeID(), Offset: 0, Text: "X", AuthorID: "uA", Stamp: 42}
+		data, err := editors.MarshalOp(op)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		return ed, sess, data
+	}
+	deliver := func(t *testing.T, ed *editors.Editor, sess *Session, payload map[string]any) {
+		t.Helper()
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		sess.onEvent(Event{Channel: sess.Channel(), Payload: raw})
+		ed.Update()
+	}
+
+	// Default: unstamped op and hello are dropped without touching log state.
+	ed, sess, opData := newSession(t, false)
+	deliver(t, ed, sess, encodeOp(opData))
+	if got := serialize(ed); got != "hello" {
+		t.Fatalf("unstamped op applied by default: %q", got)
+	}
+	sess.mu.Lock()
+	_, seen := sess.seen[opKey{author: "uA", stamp: 42}]
+	sess.mu.Unlock()
+	if seen {
+		t.Fatalf("unstamped op recorded as seen by default")
+	}
+	if got := len(sess.log.History()); got != 0 {
+		t.Fatalf("unstamped op touched log history: %d entries", got)
+	}
+	deliver(t, ed, sess, encodeHello(5, map[string]uint64{"uA": 1}))
+	if got := sess.log.Epoch(); got != 0 {
+		t.Fatalf("unstamped hello adopted epoch %d by default", got)
+	}
+
+	// AllowUnstampedPeers restores the accepting test/dev behaviour.
+	ed, sess, opData = newSession(t, true)
+	deliver(t, ed, sess, encodeOp(opData))
+	if got := serialize(ed); got != "Xhello" {
+		t.Fatalf("unstamped op with option on = %q, want %q", got, "Xhello")
+	}
+	deliver(t, ed, sess, encodeHello(5, nil))
+	if got := sess.log.Epoch(); got != 5 {
+		t.Fatalf("unstamped hello with option on epoch = %d, want 5", got)
+	}
+}
+
 func TestSession_EpochSaveAndAdopt(t *testing.T) {
 	relay := newFakeRelay("")
 	edA, sessA, edB, sessB := pair(t, relay, "hello")
@@ -254,7 +342,7 @@ func TestSession_HelloCatchUp(t *testing.T) {
 	logC := editors.NewMergeOpLog(edC.Doc)
 	edC.OpLog = logC
 	fl := editors.MarkdownFlavor{}
-	sessC := New(Config{DocID: "n.md", Editor: edC, Log: logC, Relay: relay, PeerID: "uC", Flavor: fl, ResolveEmbed: fl.EmbedFactory})
+	sessC := New(Config{DocID: "n.md", Editor: edC, Log: logC, Relay: relay, PeerID: "uC", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true})
 	sessC.Start(context.Background())
 	t.Cleanup(sessC.Close)
 	if got := settle(t, edA, edB, edC); got != "?hello!" {
@@ -320,7 +408,7 @@ func TestSession_HealthyConnectionStaysLive(t *testing.T) {
 	mlog := editors.NewMergeOpLog(ed.Doc)
 	ed.OpLog = mlog
 	fl := editors.MarkdownFlavor{}
-	sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, Relay: relay, PeerID: "uA", Flavor: fl, ResolveEmbed: fl.EmbedFactory})
+	sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, Relay: relay, PeerID: "uA", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true})
 	ctx := context.Background()
 	sess.Start(ctx)
 	t.Cleanup(sess.Close)

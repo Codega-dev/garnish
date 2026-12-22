@@ -21,8 +21,9 @@ the server copy is replaced wholesale on upload).
 Read the project README first for what garnish is; then:
 
 - **[Ecosystem primer](garnish.md)** — the four repositories (glimmer,
-  garnish, omni, mci), what each owns, and where every question is
-  answered. Read this first in any new session.
+  garnish, omni, mci), what each owns, where every question is answered,
+  and the one attribution rule: every write names the signed-in viewer
+  (`app/viewer`), never the first human on a user list.
 - **[Conventions](conventions.md)** — the rules specific to this repository:
   no leaky abstractions in either direction, app-level invariants in
   `main.go`, the design directories and their generator, hand-drawing as a

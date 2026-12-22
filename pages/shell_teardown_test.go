@@ -131,6 +131,24 @@ func settledGoroutines() int {
 // page must have an area, paint, and leave the working tree as it was,
 // checked against a snapshot taken immediately before that page opens. The
 // two unmeasured shells are not snapshotted.
+// flushThemeHooks replaces the canceled entries SetTheme's in-place
+// compaction leaves in its hook slice's backing array. Those entries keep
+// their widgets — and every shell those widgets belong to — reachable even
+// though the hooks are canceled; enough live no-op hooks overwrite the stale
+// slots (or move the slice to a fresh backing array) before the sweep runs.
+func flushThemeHooks() {
+	const churn = 1 << 16
+	cancels := make([]func(), 0, churn)
+	for i := 0; i < churn; i++ {
+		cancels = append(cancels, theme.SubscribeThemeChange(func() {}))
+	}
+	theme.SetTheme(theme.Active())
+	for _, cancel := range cancels {
+		cancel()
+	}
+	theme.SetTheme(theme.Active())
+}
+
 func TestShell_IsFreedWhenItsTestEnds(t *testing.T) {
 	theme.SetTheme(themes.Light())
 	ids := railPageIDs(t)
@@ -152,6 +170,12 @@ func TestShell_IsFreedWhenItsTestEnds(t *testing.T) {
 	// shell's worth the baseline above already counts — so it is not what
 	// this test is about. Every shell before the most recent must be free.
 	openedShellRef(t, ids[0], false)
+
+	// Canceled theme hooks are only compacted by SetTheme, and that
+	// compaction reuses the hook slice's backing array: canceled entries
+	// past the new length still keep every shell's widgets reachable.
+	// Overwrite that backlog before the sweep asks the GC.
+	flushThemeHooks()
 
 	deadline := time.Now().Add(5 * time.Second)
 	var held []string
