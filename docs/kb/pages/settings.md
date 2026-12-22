@@ -41,5 +41,3 @@ the UML page instead.
   signed-in state label reflects whether a per-user key is stored.
 - Signed-out: with no API key stored the label reads "Not signed in" and the
   sign-out button is hidden.
-EOF
-echo done

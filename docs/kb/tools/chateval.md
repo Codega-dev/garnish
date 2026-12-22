@@ -3,8 +3,6 @@
 `cmd/chateval` runs the chat evaluation harness against a case file and
 prints a scored table.
 
-<!-- Repo-side source for the server page garnish/pages/tools/chateval.md? no. -->
-
 ## How to run
 
 ```

@@ -10,6 +10,20 @@ i.e. properties a page saves that the catalog does not list. The former *catalog
 glimmer has since declared are gone from the gap or stand as kind *alias*; what is left is
 tabled below, row by row.
 
+## Regenerating this page
+
+Every number and table below comes from the two inventory tests in
+`app/widgetschema/schema_catalog_gap_test.go` (both skip under `-short`):
+
+    go test ./app/widgetschema -run TestSchemaFieldsAreCatalogFields -v
+    go test ./app/widgetschema -run TestGapFieldSavedUses -v
+
+The first logs the gap count per widget and the full widget.field list (the
+reverse gap table above) plus the catalog-only and schema-only lists; the second
+logs each gap row's saved-use file count and the schema-only construction
+counts. Update the summary counts, both count tables, the reverse gap table,
+and the saved-uses section from that output.
+
 Source of every number here: `TestSchemaFieldsAreCatalogFields` in
 `app/widgetschema/schema_catalog_gap_test.go` (skipped in `-short`; an inventory, it never
 fails). Run it with
@@ -29,11 +43,12 @@ across 48 widgets, every row as tabled below.
 
 - **159** schema fields with no same-named catalog field, across **48** widgets (BaseWidget
   included: 1).
-- **3** catalog widgets with no schema entry: `EditorToolbar` (`*editors.EditorToolbar`),
-  `FilterEditor` (`*inputs.FilterEditor`), `MenuBar` (`*inputs.MenuBar`). `editors` is a
-  curated-only package (only `editors.Editor` is emitted); FilterEditor and MenuBar are not
-  emitted by the generator today — each needs a decision in the inputs plan (emit, or mark the
-  catalog entry as code-placed).
+- **6** catalog widgets with no schema entry: `DiagnosticsPill`
+  (`*editors.DiagnosticsPill`), `EditorToolbar` (`*editors.EditorToolbar`), `FilterEditor`
+  (`*inputs.FilterEditor`), `LinkDialog` (`*editors.LinkDialog`), `MenuBar` (`*inputs.MenuBar`),
+  `MetaPanel` (`*editors.MetaPanel`). `editors` is a curated-only package (only
+  `editors.Editor` is emitted); FilterEditor and MenuBar are not emitted by the generator today
+  — each needs a decision in the inputs plan (emit, or mark the catalog entry as code-placed).
 - **10** schema types with no catalog widget: `*charts.TimeSpanPicker`, `*inputs.AccordionGroup`,
   `*inputs.BadgeLayer`, `*inputs.ColorPickerDialog`, `*inputs.DragHandle`, `*inputs.Popover`,
   `*inputs.SegmentedRow`, `*inputs.Stage`, `*inputs.SwatchPicker`, `*uml.EditableLabel`. Their
@@ -54,26 +69,27 @@ property* rows left: `RuleEditor.PredicateText` and `RuleEditor.SchemaName`, now
 | Kind | Rows |
 |---|---|
 | not a property | 62 |
-| dedicated path | 42 |
+| dedicated path | 43 |
 | style | 35 |
 | alias | 10 |
 | base | 1 |
+| miss | 8 |
 | **total** | **159** |
 
 ### Counts per glimmer package
 
-| Package | alias | style | base | dedicated path | not a property | total |
-|---|---|---|---|---|---|---|
-| charts | 0 | 0 | 0 | 1 | 0 | 1 |
-| core | 0 | 0 | 1 | 0 | 0 | 1 |
-| datetime | 1 | 0 | 0 | 1 | 5 | 7 |
-| dialogs | 0 | 0 | 0 | 3 | 0 | 3 |
-| dock | 0 | 0 | 0 | 1 | 0 | 1 |
-| files | 0 | 0 | 0 | 5 | 5 | 10 |
-| graphs | 0 | 0 | 0 | 0 | 2 | 2 |
-| inputs | 9 | 35 | 0 | 30 | 50 | 124 |
-| uml | 0 | 0 | 0 | 1 | 0 | 1 |
-| **total** | **10** | **35** | **1** | **42** | **62** | **159** |
+| Package | alias | style | base | dedicated path | miss | not a property | total |
+|---|---|---|---|---|---|---|---|
+| charts | 0 | 0 | 0 | 1 | 4 | 0 | 5 |
+| core | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| datetime | 1 | 0 | 0 | 1 | 0 | 5 | 7 |
+| dialogs | 0 | 0 | 0 | 3 | 0 | 0 | 3 |
+| dock | 0 | 0 | 0 | 1 | 0 | 0 | 1 |
+| files | 0 | 0 | 0 | 5 | 2 | 5 | 12 |
+| graphs | 0 | 0 | 0 | 0 | 0 | 2 | 2 |
+| inputs | 9 | 35 | 0 | 31 | 2 | 50 | 127 |
+| uml | 0 | 0 | 0 | 1 | 0 | 0 | 1 |
+| **total** | **10** | **35** | **1** | **43** | **8** | **62** | **159** |
 
 The package is the schema type's package (`*files.FileExplorer` → files), i.e. where the
 widget's catalog registration lives.
@@ -85,7 +101,9 @@ widget's catalog registration lives.
   (file and line in glimmer). A former *catalog it* row is an alias when the catalog lists the
   property under another name.
 - **miss** — the catalog lists the property nowhere, under any name; a glimmer declaration is
-  still owed. **0 rows today**: every former *catalog it* row is either gone from the gap
+  still owed. **8 rows today**: `Card.FillGradient`, `Card.Frost`, `Chart.FullNumbers`,
+  `Chart.Horizontal`, `Chart.LineCasing`, `Chart.LinesOnTop`, `FileExplorer.ReadOnly` and
+  `FileExplorer.TimelineFit`. Every former *catalog it* row is otherwise gone from the gap
   (glimmer declares it under its own name) or kind *alias*.
 - **style** — comes from `render.Style` (the per-state `*render.Style` slots, `render.TextAttr`,
   `render.Corners`), edited with `StyleSchema`, not a per-widget catalog field.
@@ -263,9 +281,16 @@ typed `CallSetter`), `field X` (bare assignment), or tree-shape element rows.
 | Calendar.Decorations | `datetime.DayDecorationMap` | field Decorations | not a property | datetime | host-supplied per-day data |
 | Calendar.Display | `time.Time` | Display()/SetDisplay() | not a property | datetime | displayed month; transient UI state, reset on load |
 | Calendar.View | `datetime.CalendarView` | View()/SetView() | not a property | datetime | current view; transient UI state, reset on load |
+| Card.FillGradient | `theme.GradientValue` | field FillGradient | miss | inputs | catalog has FillGradient on Container but Card's own catalog entry omits it; glimmer declaration owed |
+| Card.Frost | `int` | field Frost | miss | inputs | catalog has Frost on Container but Card's own catalog entry omits it; glimmer declaration owed |
 | Card.Leading | `core.Widget` | Leading()/SetLeading() | dedicated path | inputs | child widget slot; saved as a child node in the tree, not a prop |
 | Chart.Colors | `*charts.ColorScale` | field Colors | dedicated path | charts | chart colour scale authored with Layers in the data wizard channel step |
+| Chart.FullNumbers | `bool` | field FullNumbers | miss | charts | catalog lists no FullNumbers field; glimmer declaration owed |
+| Chart.Horizontal | `bool` | field Horizontal | miss | charts | catalog lists no Horizontal field; glimmer declaration owed |
+| Chart.LineCasing | `bool` | field LineCasing | miss | charts | catalog lists no LineCasing field; glimmer declaration owed |
+| Chart.LinesOnTop | `bool` | field LinesOnTop | miss | charts | catalog lists no LinesOnTop field; glimmer declaration owed |
 | Chat.ComposerAccessory | `core.Widget` | ComposerAccessory()/SetComposerAccessory() | dedicated path | inputs | child widget slot; saved as a child node in the tree, not a prop |
+| Chat.ComposerBarAccessory | `core.Widget` | ComposerBarAccessory()/SetComposerBarAccessory() | dedicated path | inputs | child widget slot; saved as a child node in the tree, not a prop |
 | Chat.PlusMenu | `[]menus.MenuItem` | PlusMenu()/SetPlusMenu() | not a property | inputs | host-populated menu, set in code |
 | Chat.Service | `inputs.ChatService` | Service()/SetService() | not a property | inputs | host chat service interface |
 | ChatTabs.HistoryMenu | `[]menus.MenuItem` | HistoryMenu()/SetHistoryMenu() | not a property | inputs | host-populated menu, set in code |
@@ -311,18 +336,20 @@ typed `CallSetter`), `field X` (bare assignment), or tree-shape element rows.
 | FAB.PressStyle | `*render.Style` | field PressStyle | style | inputs | per-state render.Style slot |
 | FAB.TextAttr | `*render.TextAttr` | field TextAttr | style | inputs | render.TextAttr text styling, edited with Style |
 | FileExplorer.Mutator | `inputs.RowMutator` | field Mutator | not a property | files | host row-mutation interface; behaviour, not data |
+| FileExplorer.ReadOnly | `bool` | field ReadOnly + SetReadOnly() | miss | files | Tree catalog has ReadOnly but FileExplorer's embedded-Tree field list omits it; glimmer declaration owed |
 | FileExplorer.Ref | `files.Ref` | Ref()/SetRef() | not a property | files | current folder location; runtime navigation |
 | FileExplorer.RowOffset | `int` | field RowOffset | not a property | files | scroll position; transient UI state, reset on load |
 | FileExplorer.ScrollX | `int` | field ScrollX | not a property | files | scroll position; transient UI state, reset on load |
 | FileExplorer.ScrollY | `int` | field ScrollY | not a property | files | scroll position; transient UI state, reset on load |
+| FileExplorer.TimelineFit | `*inputs.GanttFit` | field TimelineFit | miss | files | Tree catalog has TimelineFit but FileExplorer's embedded-Tree field list omits it; glimmer declaration owed |
 | FontPicker.Chips | `[]inputs.ComboChip` | field Chips (tree-shape, 2 element fields) | dedicated path | inputs | tree-shape element rows saved as []map props; see Element fields |
 | GanttBar.Blocked | `bool` | field Blocked | not a property | inputs | per-bar row data the Gantt overlay stamps from rows |
-| GanttBar.Critical | `bool` | field Critical | not a property | inputs | per-bar row data the Gantt overlay stamps from rows |
 | GanttBar.End | `time.Time` | field End | not a property | inputs | per-bar row data the Gantt overlay stamps from rows |
 | GanttBar.Late | `bool` | field Late | not a property | inputs | per-bar row data the Gantt overlay stamps from rows |
-| GanttBar.Scale | `*inputs.GanttTimescale` | field Scale | not a property | inputs | per-bar row data the Gantt overlay stamps from rows |
+| GanttBar.Look | `inputs.GanttLook` | field Look | not a property | inputs | per-bar row data the Gantt overlay stamps from the record's look |
 | GanttBar.Scheduled | `bool` | field Scheduled | not a property | inputs | per-bar row data the Gantt overlay stamps from rows |
 | GanttBar.Start | `time.Time` | field Start | not a property | inputs | per-bar row data the Gantt overlay stamps from rows |
+| GanttBar.Tip | `string` | Tip()/SetTip() | not a property | inputs | tooltip text the overlay stamps from the bar's label and dates |
 | Graph.PanX | `float64` | field PanX | not a property | graphs | viewport pan; transient UI state, reset on load |
 | Graph.PanY | `float64` | field PanY | not a property | graphs | viewport pan; transient UI state, reset on load |
 | Image.CornerRadii | `render.Corners` | CornerRadii()/SetCornerRadii() | style | inputs | render.Corners mirrors Style.BorderRadiusTL..BR |
@@ -410,24 +437,22 @@ a different type does not count: `ComboBox.Selected` is not `Checkbox.Selected`,
 
     go test ./app/widgetschema -run TestGapFieldSavedUses -v
 
-It scanned **177** `*.glimmer.go` files; **9** of the 159 rows have a saved use:
+It scanned **185** `*.glimmer.go` files; **9** of the 159 rows have a saved use:
 
 | Row | Kind | Files | Where |
 |---|---|---|---|
-| Button.Menu | dedicated path | 1 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:35` — `btn.Menu = []menus.MenuItem{…}` |
-| ButtonGroup.SwitchOn | alias | 2 | `pages/variants_mock.glimmer.go:110,144` and `cards/review_panel.glimmer.go:37` — `SetSwitchOn(true)` |
+| Button.Menu | dedicated path | 3 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:35` — `btn.Menu = []menus.MenuItem{…}`; `cards/refscreens/hrprofile/hrprofile.glimmer.go:76` — `hrp_request.Menu = …`; `cards/refscreens/issuetracker/issue_detail.glimmer.go:133` — `issue_more.Menu = …` |
+| ButtonGroup.SwitchOn | alias | 4 | `pages/variants_mock.glimmer.go:110,144`, `cards/review_panel.glimmer.go:37`, `cards/refscreens/paydash/paydash.glimmer.go:36` and `cards/refscreens/adminsettings/org_settings.glimmer.go:173` — `SetSwitchOn(true)` |
 | Checkbox.Selected | not a property | 1 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:45` — `check.Selected = map[int]bool{0: true}` |
 | Dialog.Content | dedicated path | 2 | `pages/tickets.glimmer.go:92` and `pages/groups.glimmer.go:271,487` — `SetContent(…)` |
-| Tree.Columns | dedicated path | 33 | `SetColumns` on Tree-bound receivers in 33 files |
+| Kanban.CardMapping | dedicated path | 1 | `cards/refscreens/issuetracker/issue_board.glimmer.go:159` — `board_kanban.SetCardMapping(…)` |
+| Kanban.Columns | dedicated path | 1 | `cards/refscreens/issuetracker/issue_board.glimmer.go:161` — `board_kanban.SetColumns(…)` |
+| Tree.Columns | dedicated path | 34 | `SetColumns` on Tree-bound receivers in 34 files |
 | Tree.Mutator | not a property | 2 | `pages/tickets.glimmer.go:242` and `pages/groups.glimmer.go:166` — `.Mutator = …Mutator{}` |
 | Tree.Root | not a property | 1 | `pages/groups.glimmer.go:390` — `list.SetRoot(root)` |
 
-The epic also names `hrprofile`, `issue_detail`, `org_settings` and `paydash` as users of
-Button.Menu and ButtonGroup.SwitchOn; those pages are not `*.glimmer.go` files in this checkout,
-so the counts above cannot include them.
-
-The other **143** rows are written in no `*.glimmer.go` file: alias 9, style 35, base 1,
-dedicated path 39, not a property 59.
+The other **150** rows are written in no `*.glimmer.go` file: alias 9, style 35, base 1,
+dedicated path 38, miss 8, not a property 59.
 
 ## Schema types with no catalog widget
 

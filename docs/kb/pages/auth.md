@@ -68,5 +68,3 @@ because glimmer updates hidden widgets, which is why the cap matters.
 - Empty: no OIDC connections configured shows "no sign-in method is
   configured".
 - Error: a failed fetch keeps the default layout and retries with backoff.
-EOF
-echo done
