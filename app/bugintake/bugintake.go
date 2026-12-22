@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"example.com/garnish/app/ticketintake"
+	"example.com/garnish/app/viewer"
 )
 
 // Executor is the narrow GraphQL surface intake needs; *gql.Client satisfies
@@ -106,7 +107,7 @@ func fileBug(ctx context.Context, exec Executor, spec Spec, state string) (strin
 	if err != nil {
 		return "", err
 	}
-	ownerUserID, err := firstHumanUserID(ctx, exec)
+	ownerUserID, err := viewer.ID(ctx, exec)
 	if err != nil {
 		return "", err
 	}
@@ -192,26 +193,4 @@ func firstGroupID(ctx context.Context, exec Executor) (string, error) {
 		return "", fmt.Errorf("no groups on the server to file the bug under")
 	}
 	return resp.Groups[0].ID, nil
-}
-
-func firstHumanUserID(ctx context.Context, exec Executor) (string, error) {
-	raw, err := exec.Execute(ctx, `{ users { id kind } }`, nil)
-	if err != nil {
-		return "", err
-	}
-	var resp struct {
-		Users []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decode users: %w", err)
-	}
-	for _, u := range resp.Users {
-		if u.Kind == "human" {
-			return u.ID, nil
-		}
-	}
-	return "", fmt.Errorf("no HUMAN user on the server to own the bug as")
 }

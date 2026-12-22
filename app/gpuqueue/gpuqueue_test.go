@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/appsettings"
 )
@@ -352,5 +354,83 @@ func TestTierAndLaneNames(t *testing.T) {
 		if got := LaneName(lane); got != want {
 			t.Errorf("LaneName(%d) = %q, want %q", lane, got, want)
 		}
+	}
+}
+
+// TestQueueAndClaimFeed401SignsOut: a 401 calls the injected auth-fail hook
+// once and stops retrying the same key; a fresh key retries. A server that
+// never answers returns a timeout error within the test's bound.
+func TestQueueAndClaimFeed401SignsOut(t *testing.T) {
+	prevFail, prevClient := authFail, httpClient
+	t.Cleanup(func() {
+		authFail, httpClient = prevFail, prevClient
+		authGuard.mu.Lock()
+		authGuard.failed, authGuard.scope = false, ""
+		authGuard.mu.Unlock()
+	})
+
+	var requests atomic.Int32
+	var status atomic.Int32
+	status.Store(http.StatusUnauthorized)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if status.Load() == http.StatusOK {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"gpus":[]}`))
+			return
+		}
+		http.Error(w, "expired key", http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+
+	var hookCalls atomic.Int32
+	authFail = func() { hookCalls.Add(1) }
+	cfg := appsettings.Settings{ServerURL: srv.URL + "/query", APIKey: "expired"}
+	if _, err := Fetch(context.Background(), cfg); err == nil {
+		t.Fatal("Fetch with HTTP 401 returned nil error")
+	}
+	if got := hookCalls.Load(); got != 1 {
+		t.Fatalf("auth-fail hook called %d times after 401, want 1", got)
+	}
+	if _, err := Fetch(context.Background(), cfg); err == nil {
+		t.Fatal("Fetch under the same expired key returned nil error")
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("same key retried the server: %d requests, want 1", got)
+	}
+	if got := hookCalls.Load(); got != 1 {
+		t.Fatalf("auth-fail hook called %d times under same key, want 1", got)
+	}
+	status.Store(http.StatusOK)
+	cfg.APIKey = "fresh"
+	if _, err := Fetch(context.Background(), cfg); err != nil {
+		t.Fatalf("Fetch with a fresh key after 401: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("fresh key made %d total requests, want 2", got)
+	}
+
+	unblock := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-unblock:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() {
+		close(unblock)
+		slow.Close()
+	})
+	httpClient = &http.Client{Timeout: 150 * time.Millisecond}
+	start := time.Now()
+	_, err := Fetch(context.Background(), appsettings.Settings{ServerURL: slow.URL + "/query", APIKey: "fresh"})
+	if err == nil {
+		t.Fatal("Fetch against a silent server returned nil error")
+	}
+	if msg := strings.ToLower(err.Error()); !strings.Contains(msg, "timeout") && !strings.Contains(msg, "deadline") {
+		t.Fatalf("silent server error = %v, want a timeout", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("silent server took %s, want within 2s", elapsed)
 	}
 }

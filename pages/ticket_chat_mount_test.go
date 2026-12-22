@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,6 +33,14 @@ func threadTestServer(t *testing.T, rows map[string][]map[string]any) *httptest.
 		}
 		_ = json.Unmarshal(body, &req)
 		root := ""
+		if strings.Contains(req.Query, "viewer") {
+			// The thread's source resolves "me" (the Mine comparison) with
+			// the one `{ viewer { id } }` lookup: answer it, or the read
+			// fails instead of guessing a user off the list.
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-1"}}}`))
+			return
+		}
 		if m := threadRootRE.FindStringSubmatch(req.Query); m != nil {
 			root = m[1]
 		}
