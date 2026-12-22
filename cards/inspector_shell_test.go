@@ -123,23 +123,54 @@ func TestSelectLayoutVariant_RecordsAndForwards(t *testing.T) {
 }
 
 // TestInspector_CurrentLayoutKind pins pre-selection: the recorded Shell
-// wins, otherwise the chrome decides, otherwise the rail.
+// wins (normalized onto the AppShell variant name), otherwise the chrome
+// decides, otherwise the rail.
 func TestInspector_CurrentLayoutKind(t *testing.T) {
 	in := NewInspector()
 	node := mainWidgetRootNode()
 	node.Props["Shell"] = "drawer"
 	in.SetSelection(node)
-	if got := in.currentLayoutKind(); got != "drawer" {
-		t.Errorf("recorded layout = %q, want drawer", got)
+	if got := in.currentLayoutKind(); got != "Drawer" {
+		t.Errorf("recorded legacy layout = %q, want the variant name Drawer", got)
 	}
 	delete(node.Props, "Shell")
 	in.SetSelection(node)
-	if got := in.currentLayoutKind(); got != "rail" {
-		t.Errorf("bare root layout = %q, want rail fallback", got)
+	if got := in.currentLayoutKind(); got != "Rail" {
+		t.Errorf("bare root layout = %q, want %q", got, models.LayoutRailName())
 	}
 	in.SetSelection(nil)
-	if got := in.currentLayoutKind(); got != "rail" {
-		t.Errorf("nil selection layout = %q, want rail", got)
+	if got := in.currentLayoutKind(); got != "Rail" {
+		t.Errorf("nil selection layout = %q, want %q", got, models.LayoutRailName())
+	}
+}
+
+// TestRefreshLayoutVariantCombo_PreselectsLegacyKind pins the combo
+// pre-selection over a recorded legacy kebab-case Shell: currentLayoutKind
+// normalizes it onto the variant name, so the option carrying that value is
+// the one selected.
+func TestRefreshLayoutVariantCombo_PreselectsLegacyKind(t *testing.T) {
+	in := NewInspector()
+	node := mainWidgetRootNode()
+	node.Props["Shell"] = "sidebar"
+	in.SetSelection(node)
+	in.SetRootSelected(true)
+
+	in.refreshLayoutVariantCombo()
+	layouts := models.MainWidgetLayouts()
+	want := -1
+	for i, l := range layouts {
+		if l.Kind == "Sidebar" {
+			want = i
+		}
+	}
+	if want < 0 {
+		t.Fatalf("layouts offer no Sidebar option: %+v", layouts)
+	}
+	if in.variantCombo == nil {
+		t.Fatal("inspector has no variant combo")
+	}
+	if in.variantCombo.Selected != want {
+		t.Errorf("combo Selected = %d, want %d (the Sidebar option)", in.variantCombo.Selected, want)
 	}
 }
 

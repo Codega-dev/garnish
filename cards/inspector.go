@@ -1066,11 +1066,11 @@ func (in *Inspector) selectLayoutVariant(kind string) {
 func (in *Inspector) currentLayoutKind() string {
 	if in.node != nil {
 		if s, _ := in.node.Props["Shell"].(string); models.IsMainWidgetLayoutKind(s) {
-			return s
+			return models.NormalizeMainWidgetLayout(s)
 		}
 		return models.DetectMainWidgetLayout(in.node)
 	}
-	return "rail"
+	return models.LayoutRailName()
 }
 
 // refreshLayoutVariantCombo points the persistent combo at the six

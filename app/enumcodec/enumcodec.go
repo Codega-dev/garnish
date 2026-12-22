@@ -147,6 +147,8 @@ func init() {
 	register[inputs.ButtonGroupLook]("inputs.ButtonGroupLook")
 	register[selection.Mode]("selection.Mode")
 	register[inputs.GanttBarKind]("inputs.GanttBarKind")
+	register[inputs.GanttLook]("inputs.GanttLook")
+	register[inputs.ShellNav]("inputs.ShellNav")
 	register[inputs.ActionsOverflowMode]("inputs.ActionsOverflowMode")
 	register[inputs.DrawOverlayVariant]("inputs.DrawOverlayVariant")
 	register[inputs.OverlayTool]("inputs.OverlayTool")
