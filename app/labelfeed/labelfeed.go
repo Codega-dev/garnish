@@ -10,6 +10,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/server/gqlpage"
 )
 
 // Workflow states this package acts on. They are mci's, seeded by its vocab
@@ -109,6 +110,12 @@ type Feed struct {
 func (f Feed) Configured() bool { return f.C != nil }
 
 // Open returns the labels awaiting human judgement: those in detected.
+//
+// The read is state-filtered and paged through gqlpage: detected's id is
+// resolved through the workflow lookup the feed already had, and every
+// matching row arrives — the old `labels(limit: 1000)` read was silent when
+// the table outgrew 1000. A truncated read is reported on the error, never
+// dropped quietly.
 func (f Feed) Open(ctx context.Context) ([]Label, error) {
 	if f.C == nil {
 		return nil, nil
@@ -117,8 +124,31 @@ func (f Feed) Open(ctx context.Context) ([]Label, error) {
 	if err != nil {
 		return nil, err
 	}
-	var resp struct {
-		Labels []struct {
+	ids, ok := gqlpage.StateIDsNamed(states, []string{StateDetected})
+	if !ok {
+		return nil, nil // the workflow seeded no detected state
+	}
+	// Only the columns the review reads; no `data` column is selected —
+	// a label's evidence IS the typed columns, so nothing needs the
+	// side-channel here.
+	res, err := gqlpage.ReadAll(ctx, f.C, gqlpage.Read{
+		Field: "labels",
+		Fields: []string{
+			"id", "title", "stateId", "premise", "hypothesis",
+			"storedLabel", "modelLabel", "confidence", "stratum", "domain",
+			"source", "trainingSet", "scorer", "family", "pairKind",
+		},
+		StateIDs: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reading labels: %w", err)
+	}
+	if !res.Complete {
+		return nil, fmt.Errorf("reading labels: only %d arrived before the %d-row safety net — the label feed is incomplete", res.RowsRead, gqlpage.DefaultMaxRows)
+	}
+	var out []Label
+	for _, raw := range res.Rows {
+		var l struct {
 			ID          string  `json:"id"`
 			Title       string  `json:"title"`
 			StateID     string  `json:"stateId"`
@@ -134,16 +164,9 @@ func (f Feed) Open(ctx context.Context) ([]Label, error) {
 			Scorer      string  `json:"scorer"`
 			Family      string  `json:"family"`
 			PairKind    string  `json:"pairKind"`
-		} `json:"labels"`
-	}
-	const q = `query { labels(limit: 1000) { id title stateId premise hypothesis storedLabel modelLabel confidence stratum domain source trainingSet scorer family pairKind } }`
-	if err := do(ctx, f.C, q, nil, &resp); err != nil {
-		return nil, fmt.Errorf("reading labels: %w", err)
-	}
-	var out []Label
-	for _, l := range resp.Labels {
-		if states[l.StateID] != StateDetected {
-			continue
+		}
+		if err := json.Unmarshal(raw, &l); err != nil {
+			return nil, fmt.Errorf("decoding a label row: %w", err)
 		}
 		out = append(out, Label{
 			ID: l.ID, Title: l.Title, State: StateDetected,
@@ -161,6 +184,10 @@ func (f Feed) Open(ctx context.Context) ([]Label, error) {
 // populated from the workflow — the decided queue (kept, relabeled,
 // dropped) alongside the open one. Same rows as Open plus the terminal
 // states; callers group by State themselves.
+//
+// Like Open it is state-filtered and paged through gqlpage, over every
+// state of the labels workflow, so no row is ever dropped by a silent
+// cap; a truncated read is reported on the error, never dropped quietly.
 func (f Feed) All(ctx context.Context) ([]Label, error) {
 	if f.C == nil {
 		return nil, nil
@@ -169,8 +196,28 @@ func (f Feed) All(ctx context.Context) ([]Label, error) {
 	if err != nil {
 		return nil, err
 	}
-	var resp struct {
-		Labels []struct {
+	ids, ok := gqlpage.StateIDsNamed(states, nil)
+	if !ok {
+		return nil, nil // the workflow has no states at all
+	}
+	res, err := gqlpage.ReadAll(ctx, f.C, gqlpage.Read{
+		Field: "labels",
+		Fields: []string{
+			"id", "title", "stateId", "storedLabel", "modelLabel",
+			"confidence", "stratum", "domain", "source", "trainingSet",
+			"scorer", "family", "pairKind",
+		},
+		StateIDs: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reading labels: %w", err)
+	}
+	if !res.Complete {
+		return nil, fmt.Errorf("reading labels: only %d arrived before the %d-row safety net — the label feed is incomplete", res.RowsRead, gqlpage.DefaultMaxRows)
+	}
+	out := make([]Label, 0, res.RowsRead)
+	for _, raw := range res.Rows {
+		var l struct {
 			ID          string  `json:"id"`
 			Title       string  `json:"title"`
 			StateID     string  `json:"stateId"`
@@ -184,14 +231,10 @@ func (f Feed) All(ctx context.Context) ([]Label, error) {
 			Scorer      string  `json:"scorer"`
 			Family      string  `json:"family"`
 			PairKind    string  `json:"pairKind"`
-		} `json:"labels"`
-	}
-	const q = `query { labels(limit: 1000) { id title stateId storedLabel modelLabel confidence stratum domain source trainingSet scorer family pairKind } }`
-	if err := do(ctx, f.C, q, nil, &resp); err != nil {
-		return nil, fmt.Errorf("reading labels: %w", err)
-	}
-	out := make([]Label, 0, len(resp.Labels))
-	for _, l := range resp.Labels {
+		}
+		if err := json.Unmarshal(raw, &l); err != nil {
+			return nil, fmt.Errorf("decoding a label row: %w", err)
+		}
 		out = append(out, Label{
 			ID: l.ID, Title: l.Title, State: states[l.StateID], StateID: l.StateID,
 			Stored: strings.ToLower(l.StoredLabel), Model: strings.ToLower(l.ModelLabel),
