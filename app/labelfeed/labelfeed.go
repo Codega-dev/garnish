@@ -113,7 +113,7 @@ func (f Feed) Configured() bool { return f.C != nil }
 //
 // The read is state-filtered and paged through gqlpage: detected's id is
 // resolved through the workflow lookup the feed already had, and every
-// matching row arrives — the old `labels(limit: 1000)` read was silent when
+// matching row arrives — the old unfiltered 1000-row labels read was silent when
 // the table outgrew 1000. A truncated read is reported on the error, never
 // dropped quietly.
 func (f Feed) Open(ctx context.Context) ([]Label, error) {

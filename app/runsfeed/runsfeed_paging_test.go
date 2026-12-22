@@ -139,7 +139,7 @@ func runStates() []map[string]any {
 
 // The run feed pages through everything the server holds: 2,500 rows spread
 // over several states. Every row must arrive — the old
-// `sftTrainings(limit: 1000)` read dropped the rest silently.
+// unfiltered 1000-row sftTrainings read dropped the rest silently.
 func TestFeedReadsEveryRowWanted(t *testing.T) {
 	const total = 2500
 	states := runStates()

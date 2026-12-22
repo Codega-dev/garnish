@@ -139,7 +139,7 @@ func labelStates() []map[string]any {
 
 // The label feed pages through everything the server holds: 2,500 rows
 // spread over several states, of which the open queue shows detected. Every
-// matching row must arrive — the old `labels(limit: 1000)` read dropped the
+// matching row must arrive — the old unfiltered 1000-row labels read dropped the
 // rest silently.
 func TestFeedReadsEveryRowWanted(t *testing.T) {
 	const total = 2500

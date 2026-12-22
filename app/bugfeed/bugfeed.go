@@ -178,7 +178,7 @@ type Feed struct {
 // The read is state-filtered and paged through gqlpage: the wanted state
 // names resolve to ids first (through the workflow lookup the feed already
 // had), the server sends only the rows in those states, and every matching
-// row arrives — the old `bugs(limit: 1000)` read was silent when the table
+// row arrives — the old unfiltered 1000-row bugs read was silent when the table
 // outgrew 1000, so rows the user was waiting on could simply be missing.
 // A truncated read (MaxRows reached) is reported on the error, never
 // dropped quietly.

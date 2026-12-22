@@ -110,7 +110,7 @@ func (f Feed) Configured() bool { return f.C != nil }
 // name the rail syncs to.
 //
 // The read is paged through gqlpage over every state of the runs workflow:
-// the old `sftTrainings(limit: 1000)` read was silent when the table outgrew
+// the old unfiltered 1000-row sftTrainings read was silent when the table outgrew
 // 1000, so runs a page was waiting on could simply be missing. A truncated
 // read is reported on the error, never dropped quietly.
 func (f Feed) Runs(ctx context.Context) ([]Run, error) {
