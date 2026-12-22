@@ -174,10 +174,6 @@ func (f *Files) Wire(notifyFn notify.Func) {
 	tabs.Closable = true
 	tabs.SubscribeTabClose(func(idx int) { f.closeEditorTab(idx) })
 
-	// "Double-click a file..." prompt label — only useful when no editor
-	// tabs are open. Hidden the moment the first file opens so it stops
-	// occupying space above the tab strip.
-	titleW := core.FindByID(f, "files-editors-title")
 	// Bind the explorer to the file backend. SetFS wires new / rename /
 	// delete / move through fs and drives refresh off fs.Changes(); listing,
 	// open, and save all go through the same handle. Production defaults to
@@ -212,64 +208,74 @@ func (f *Files) Wire(notifyFn notify.Func) {
 	fe.Filter = func(e files.FileEntry) bool { return !isBinaryFile(e.Name) }
 	fe.NewFileBase = "untitled"
 	fe.SetRoots(f.explorerRoots())
-	fe.SubscribeOpenFile(func(e files.FileEntry) {
-		if e.IsDir {
+	fe.SubscribeOpenFile(f.openFileEntry)
+}
+
+// openFileEntry opens the explorer row e in an editor tab: it selects the
+// existing tab when e is already open, otherwise reads the file through f.fs,
+// builds the editor tab, mounts it in the editors TabView and registers it in
+// openEditors / editorByPath. It is the explorer's open-file handler, and
+// tests call it directly to stage a mounted editor. Wire must have run first
+// (it sets editorsTabs).
+func (f *Files) openFileEntry(e files.FileEntry) {
+	tabs := f.editorsTabs
+	if e.IsDir || tabs == nil {
+		return
+	}
+	if idx, found := f.openEditors[e.Path]; found {
+		tabs.Select(idx)
+		return
+	}
+	// Read the file through the FS (async-shaped; inline for localfs,
+	// deferred for a remote FS). The tab materialises in the callback.
+	f.fs.ReadFile(e.Path, "", func(data []byte, rerr error) {
+		if rerr != nil {
+			f.showOpenError(e.Path, "couldn't read file: "+rerr.Error())
 			return
 		}
-		if idx, found := f.openEditors[e.Path]; found {
-			tabs.Select(idx)
+		// Building the editor parses the document; a malformed file
+		// shouldn't silently fail (or crash the app) — recover and
+		// surface it so the user sees why the file didn't open.
+		// .docx is binary: it enters through the flavor's side
+		// channel (OpenDocx), not the string path.
+		var view core.Widget
+		var ed *editors.Editor
+		var perr error
+		if strings.EqualFold(filepath.Ext(e.Path), ".docx") {
+			view, ed, perr = f.buildDocxEditorTab(e.Path, data)
+		} else {
+			view, ed, perr = f.buildEditorTab(e.Path, string(data))
+		}
+		if perr != nil {
+			f.showOpenError(e.Path, perr.Error())
 			return
 		}
-		// Read the file through the FS (async-shaped; inline for localfs,
-		// deferred for a remote FS). The tab materialises in the callback.
-		f.fs.ReadFile(e.Path, "", func(data []byte, rerr error) {
-			if rerr != nil {
-				f.showOpenError(e.Path, "couldn't read file: "+rerr.Error())
-				return
-			}
-			// Building the editor parses the document; a malformed file
-			// shouldn't silently fail (or crash the app) — recover and
-			// surface it so the user sees why the file didn't open.
-			// .docx is binary: it enters through the flavor's side
-			// channel (OpenDocx), not the string path.
-			var view core.Widget
-			var ed *editors.Editor
-			var perr error
-			if strings.EqualFold(filepath.Ext(e.Path), ".docx") {
-				view, ed, perr = f.buildDocxEditorTab(e.Path, data)
-			} else {
-				view, ed, perr = f.buildEditorTab(e.Path, string(data))
-			}
-			if perr != nil {
-				f.showOpenError(e.Path, perr.Error())
-				return
-			}
-			f.clearOpenError(e.Path) // a prior failure's alert shouldn't linger
-			idx := tabs.Stack().Count()
-			tabs.AddTab(path.Base(e.Path), view)
-			tabs.Select(idx)
-			dot := inputs.NewBadge(tabs.ID() + "_dirty_" + strconv.Itoa(idx))
-			dot.SetDot()
-			dot.SetColor(theme.Active().Tokens.Primary)
-			dot.SetVisible(false)
-			tabs.SetTabBadge(idx, dot)
-			f.openEditors[e.Path] = idx
-			f.editorByPath[e.Path] = ed
-			f.attachCollab(e.Path, ed)
-			p := e.Path
-			// Dirty-dot tracking rides the editor's dirtyChanged publisher
-			// instead of recomputing Source() != baseline on every keystroke.
-			ed.SubscribeDirtyChanged(func(dirty bool) {
-				if b := tabs.TabBadge(f.openEditors[p]); b != nil {
-					b.SetVisible(dirty)
-					tabs.Repaint()
-				}
-			})
-			if titleW != nil {
-				titleW.Base().SetVisible(false)
-				titleW = nil
+		f.clearOpenError(e.Path) // a prior failure's alert shouldn't linger
+		idx := tabs.Stack().Count()
+		tabs.AddTab(path.Base(e.Path), view)
+		tabs.Select(idx)
+		dot := inputs.NewBadge(tabs.ID() + "_dirty_" + strconv.Itoa(idx))
+		dot.SetDot()
+		dot.SetColor(theme.Active().Tokens.Primary)
+		dot.SetVisible(false)
+		tabs.SetTabBadge(idx, dot)
+		f.openEditors[e.Path] = idx
+		f.editorByPath[e.Path] = ed
+		f.attachCollab(e.Path, ed)
+		p := e.Path
+		// Dirty-dot tracking rides the editor's dirtyChanged publisher
+		// instead of recomputing Source() != baseline on every keystroke.
+		ed.SubscribeDirtyChanged(func(dirty bool) {
+			if b := tabs.TabBadge(f.openEditors[p]); b != nil {
+				b.SetVisible(dirty)
+				tabs.Repaint()
 			}
 		})
+		// The "Double-click a file..." prompt is only useful while no
+		// editor tab is open; hide it once the first file opens.
+		if titleW := core.FindByID(f, "files-editors-title"); titleW != nil {
+			titleW.Base().SetVisible(false)
+		}
 	})
 }
 

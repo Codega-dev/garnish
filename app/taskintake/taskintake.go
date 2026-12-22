@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"example.com/garnish/app/ticketintake"
+	"example.com/garnish/app/viewer"
 )
 
 // Executor is the narrow GraphQL surface intake needs; *gql.Client satisfies
@@ -160,7 +161,7 @@ func Resolve(ctx context.Context, exec Executor) (Refs, error) {
 	if r.GroupID, err = firstGroupID(ctx, exec); err != nil {
 		return Refs{}, err
 	}
-	if r.OwnerUserID, err = firstHumanUserID(ctx, exec); err != nil {
+	if r.OwnerUserID, err = viewer.ID(ctx, exec); err != nil {
 		return Refs{}, err
 	}
 	return r, nil
@@ -207,26 +208,4 @@ func firstGroupID(ctx context.Context, exec Executor) (string, error) {
 		return "", fmt.Errorf("no groups on the server to file the task under")
 	}
 	return resp.Groups[0].ID, nil
-}
-
-func firstHumanUserID(ctx context.Context, exec Executor) (string, error) {
-	raw, err := exec.Execute(ctx, `{ users { id kind } }`, nil)
-	if err != nil {
-		return "", err
-	}
-	var resp struct {
-		Users []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decode users: %w", err)
-	}
-	for _, u := range resp.Users {
-		if u.Kind == "human" {
-			return u.ID, nil
-		}
-	}
-	return "", fmt.Errorf("no HUMAN user on the server to own the task as")
 }
