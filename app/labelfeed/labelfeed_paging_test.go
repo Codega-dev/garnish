@@ -182,8 +182,9 @@ func TestFeedReadsEveryRowWanted(t *testing.T) {
 }
 
 // Every request the feed makes carries the state filter, and no request asks
-// for more rows than the page size. All reads every state, so the filter
-// covers the whole workflow.
+// for more rows than the page size. Open shows only detected labels, so each
+// labels request asks for exactly the detected state's id and no other state
+// it would then discard.
 func TestFeedAsksServerForStates(t *testing.T) {
 	const total = 2500
 	states := labelStates()
@@ -198,9 +199,14 @@ func TestFeedAsksServerForStates(t *testing.T) {
 	if _, err := feed.Open(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	wanted := map[string]bool{}
+	detected := ""
 	for _, s := range states {
-		wanted[s["id"].(string)] = true
+		if s["name"] == StateDetected {
+			detected, _ = s["id"].(string)
+		}
+	}
+	if detected == "" {
+		t.Fatalf("the fake workflow has no %s state", StateDetected)
 	}
 	labels := 0
 	for _, req := range srv.snapshot() {
@@ -215,11 +221,8 @@ func TestFeedAsksServerForStates(t *testing.T) {
 		if !ok || len(ids) == 0 {
 			t.Fatalf("a labels request sent no state ids: %v", req.vars)
 		}
-		for _, id := range ids {
-			s, _ := id.(string)
-			if !wanted[s] {
-				t.Errorf("the state filter asks for %v, which is not a labels state", s)
-			}
+		if len(ids) != 1 || ids[0] != detected {
+			t.Errorf("the state filter asks for %v, want exactly the detected state %q Open shows", ids, detected)
 		}
 		if lim, ok := req.vars["lim"].(float64); !ok || lim > 200 {
 			t.Errorf("a labels request asks for limit %v, more than the page size", req.vars["lim"])
