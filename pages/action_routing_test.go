@@ -146,8 +146,8 @@ func TestAction_CtrlSReachesPaletteHandler(t *testing.T) {
 // static verb plus the ticket verbs gated on, with palette.open excluded.
 func TestAction_PaletteListsPriorContents(t *testing.T) {
 	s := newTestShell(t)
-	s.Env.Tickets.SetActor("u1")
-	s.Env.Tickets.SetTickets([]string{"t1"})
+	s.env.Tickets.SetActor("u1")
+	s.env.Tickets.SetTickets([]string{"t1"})
 	d := designerOf(t, s)
 	_ = d
 	rows := paletteItems(s.commands, designerOf(t, s))
@@ -174,8 +174,8 @@ func TestAction_PaletteListsPriorContents(t *testing.T) {
 	}
 	// Ticket gating still applies: without actor/tickets the actor- and
 	// ticket-gated verbs drop out.
-	s.Env.Tickets.SetActor("")
-	s.Env.Tickets.SetTickets(nil)
+	s.env.Tickets.SetActor("")
+	s.env.Tickets.SetTickets(nil)
 	rows = paletteItems(s.commands, designerOf(t, s))
 	got = map[string]bool{}
 	for _, r := range rows {

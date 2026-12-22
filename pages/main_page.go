@@ -1310,7 +1310,7 @@ func (s *MainPage) installShortcuts() {
 // SetFonts wires the font environment into the page tree after the async
 // catalog load completes. Installs render.CustomFaceResolver so richtext
 // editors can paint custom typefaces.
-func (s *MainPage) Env() HostEnv { return s.env }
+func (s *MainPage) HostEnv() HostEnv { return s.env }
 
 func (s *MainPage) SetFonts(env *fontstore.Env) {
 	s.Fonts = env
