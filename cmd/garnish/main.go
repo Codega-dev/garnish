@@ -362,6 +362,9 @@ func main() {
 
 		shell := pages.NewMainPageWithProject(startupProject)
 		shell.SetFonts(bundledEnv)
+		if problem := themestate.PendingLoadProblem(); problem != "" {
+			shell.Env.Notify.Error("theme", problem)
+		}
 		// The window title follows the open project (MainPage computes,
 		// main applies — pages must not import the ebiten driver). The
 		// constructor runs before this assignment, so refresh explicitly:

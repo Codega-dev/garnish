@@ -150,7 +150,7 @@ type MainPage struct {
 	// pages at Wire time: commands, shell toast sink, shell alert strip,
 	// ambient ticket selection, and fonts. One struct so the next service
 	// joins the struct, not every Wire signature.
-	env HostEnv
+	Env HostEnv
 	// ApplyWindowTitle presents the computed window title on the OS
 	// window. Set by the launcher (cmd/garnish owns the ebiten driver;
 	// pages must not import it); nil disables title updates, so tests
@@ -229,10 +229,10 @@ func newMainPage(startupProject string) *MainPage {
 	// registers onto, the toast sink above, the Alert1 strip bound as
 	// the shell alerter, a fresh ticket-selection provider the Bugs
 	// queue feeds, and fonts (nil until SetFonts lands the async load).
-	s.env = NewHostEnv(s.commands)
-	s.env.Notify = notifyFn
+	s.Env = NewHostEnv(s.commands)
+	s.Env.Notify = notifyFn
 	if alert, _ := core.FindByID(s, "Alert1").(*inputs.NotificationList); alert != nil {
-		s.env.Alert = AlertBannerFor(alert)
+		s.Env.Alert = AlertBannerFor(alert)
 	}
 
 	// The shell's post queue carries presence deliveries back to the UI
@@ -349,7 +349,7 @@ func newMainPage(startupProject string) *MainPage {
 	// Project switch owns project.open alone (one owner, no override) and
 	// the retarget subscribes before any switch can publish.
 	s.wireProjectSwitch(notifyFn)
-	s.wireTicketPalette(s.env.Tickets, notifyFn)
+	s.wireTicketPalette(s.Env.Tickets, notifyFn)
 	// A ticket link in a chat's drawer (the tickets that conversation
 	// created) raises the Tickets page with that ticket open, like the
 	// palette's open. Every chat host in the tree is wired once, here: the
@@ -465,7 +465,7 @@ func (s *MainPage) RefreshWindowTitle() {
 // say — a plain checkout build, or a GUI launched any way but supervised,
 // never raises the alert.
 func (s *MainPage) wireBuildReport() {
-	alert := s.env.Alert
+	alert := s.Env.Alert
 	if alert == nil {
 		return
 	}
@@ -1274,12 +1274,21 @@ func (s *MainPage) bindThemeUndoRedo() {
 	if !ok || tp == nil {
 		return
 	}
+	notifyFn := s.Env.Notify
 	_, _ = s.commands.Handle(tp, "edit.undo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
-		themestate.Undo()
+		if !themestate.Undo() {
+			notifyFn.Info(undoTopic, "Nothing to undo.")
+		} else {
+			notifyFn.Clear(undoTopic)
+		}
 		return action.Result{}, nil
 	}})
 	_, _ = s.commands.Handle(tp, "edit.redo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
-		themestate.Redo()
+		if !themestate.Redo() {
+			notifyFn.Info(redoTopic, "Nothing to redo.")
+		} else {
+			notifyFn.Clear(redoTopic)
+		}
 		return action.Result{}, nil
 	}})
 }
@@ -1303,7 +1312,7 @@ func (s *MainPage) installShortcuts() {
 // editors can paint custom typefaces.
 func (s *MainPage) SetFonts(env *fontstore.Env) {
 	s.Fonts = env
-	s.env.Fonts = env
+	s.Env.Fonts = env
 	if s.filesPage != nil {
 		s.filesPage.SetFonts(env)
 	}
@@ -1311,6 +1320,7 @@ func (s *MainPage) SetFonts(env *fontstore.Env) {
 	// pick saves its token but never loads the face (looks unsaved).
 	if tp, ok := core.FindByID(s, "theme-page").(*ThemePage); ok {
 		tp.SetFonts(env)
+		tp.SetNotify(s.Env.Notify)
 	}
 	render.CustomFaceResolver = env.Registry.Face
 }

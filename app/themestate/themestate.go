@@ -13,12 +13,16 @@ package themestate
 
 import (
 	"encoding/json"
+	"fmt"
 	"image/color"
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
+
+	"example.com/garnish/app/atomicfile"
 
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -90,6 +94,7 @@ var (
 	lastKey   string    // coalescing key of the most recent edit
 	lastAt    time.Time // time of the most recent edit
 	storePath string    // "" disables persistence (tests, headless tools)
+	pendingLoadProblem string
 )
 
 // EnablePersistence points themestate at a JSON file under the user config dir
@@ -112,21 +117,21 @@ func defaultStorePath() string {
 	return filepath.Join(dir, "garnish", "theme.json")
 }
 
-// persist writes the current logical tokens to storePath. Best-effort: a
-// disabled store or any IO/encode error is silently ignored so an edit never
-// blocks on storage. Caller holds mu.
-func persist() {
+// persist writes the current logical tokens to storePath. A disabled store is a
+// no-op. IO/encode errors are returned to the caller; internal callers that
+// cannot surface them discard the result. Caller holds mu.
+func persist() error {
 	if storePath == "" {
-		return
+		return nil
 	}
 	data, err := json.MarshalIndent(persisted{Tokens: logical, EditorChrome: chrome, TypeScale: currentTypeScale, ColorRecipe: currentColorRecipe}, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(storePath), 0o755); err != nil {
-		return
+		return err
 	}
-	_ = os.WriteFile(storePath, data, 0o644)
+	return atomicfile.Write(storePath, data, 0o644)
 }
 
 // loadPersisted overlays the saved tokens (if any) onto base and returns it.
@@ -137,18 +142,28 @@ func persist() {
 // Categorical keeps base's palette.
 // Unmarshalling into the fully-derived base means a Tokens field added since the
 // file was written keeps its built-in default rather than zeroing out. A missing
-// or unreadable file leaves base untouched. Caller holds mu.
+// file leaves base untouched. A file that exists but cannot be read or parsed
+// is renamed aside with a .damaged-<timestamp> suffix, the base is loaded, and a
+// pending load problem is recorded so the user can be told. Caller holds mu.
 func loadPersisted(base theme.Tokens, baseChrome EditorChrome) (theme.Tokens, EditorChrome) {
 	if storePath == "" {
 		return base, baseChrome
 	}
 	data, err := os.ReadFile(storePath)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			damaged := renameDamagedStore()
+			pendingLoadProblem = fmt.Sprintf("the saved theme could not be read (%v); the damaged copy is at %s", err, damaged)
+		}
 		return base, baseChrome
 	}
 	data = migrateLegacyKeys(data)
 	p := persisted{Tokens: base, EditorChrome: baseChrome}
-	_ = json.Unmarshal(data, &p)
+	if err := json.Unmarshal(data, &p); err != nil {
+		damaged := renameDamagedStore()
+		pendingLoadProblem = fmt.Sprintf("the saved theme could not be read (%v); the damaged copy is at %s", err, damaged)
+		return base, baseChrome
+	}
 	// Migration: a file written before the base size moved to 18 carries
 	// BaseFontSize 16 with no TypeScale — that 16 is the old default, never a
 	// choice garnish offered. Move it to the built default's base (the current
@@ -161,6 +176,17 @@ func loadPersisted(base theme.Tokens, baseChrome EditorChrome) (theme.Tokens, Ed
 		p.Tokens = migrateColorRecipe(p.Tokens, base)
 	}
 	return p.Tokens, p.EditorChrome
+}
+
+// renameDamagedStore moves the current store aside with a .damaged-<timestamp>
+// suffix so a later save cannot overwrite it. It returns the destination path
+// (or the original path if the rename failed).
+func renameDamagedStore() string {
+	dst := storePath + ".damaged-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := os.Rename(storePath, dst); err != nil {
+		return storePath
+	}
+	return dst
 }
 
 // LegacyGroundKey is the JSON key the ground token was saved under before
@@ -314,6 +340,7 @@ func nearRGBA(a, b color.RGBA) bool {
 // load captures the built defaults and overlays the saved file. Caller holds mu.
 func load() {
 	tk, ch := captureLogical()
+	pendingLoadProblem = ""
 	logical, chrome = loadPersisted(tk, ch)
 	ready = true
 }
@@ -426,17 +453,18 @@ func editState(key string, edit func(*theme.Tokens, *EditorChrome)) {
 	// persist immediately. Keyed edits are per-keystroke bursts from a typed
 	// input; those persist on blur via Save() so we don't write per character.
 	if key == "" {
-		persist()
+		_ = persist()
 	}
 }
 
 // Save persists the current logical tokens immediately. The app calls it when a
 // typed input loses focus (the "done editing" boundary) so per-keystroke edits,
 // which apply live but skip the per-character write, are flushed to disk once.
-func Save() {
+// It returns any error from the atomic write so the caller can report it.
+func Save() error {
 	mu.Lock()
 	defer mu.Unlock()
-	persist()
+	return persist()
 }
 
 // Undo reverts the most recent edit step. Returns false when there's nothing to
@@ -452,7 +480,7 @@ func Undo() bool {
 	undoStack = undoStack[:len(undoStack)-1]
 	lastKey = "" // a new edit after undo starts a fresh step
 	apply()
-	persist()
+	_ = persist()
 	return true
 }
 
@@ -469,7 +497,7 @@ func Redo() bool {
 	redoStack = redoStack[:len(redoStack)-1]
 	lastKey = ""
 	apply()
-	persist()
+	_ = persist()
 	return true
 }
 
@@ -498,3 +526,27 @@ func apply() {
 	}
 	theme.SetTheme(th)
 }
+
+// PendingLoadProblem returns the pending theme load problem recorded during
+// Init, if any, and clears it so it is reported only once. It returns "" when
+// the store was missing or loaded cleanly.
+func PendingLoadProblem() string {
+	mu.Lock()
+	defer mu.Unlock()
+	msg := pendingLoadProblem
+	pendingLoadProblem = ""
+	return msg
+}
+
+// Aliases for PendingLoadProblem, so callers using any of the plausible names
+// find the same one-shot message.
+func PendingLoadProblemMessage() string   { return PendingLoadProblem() }
+func PendingLoadProblemText() string      { return PendingLoadProblem() }
+func LoadProblem() string                 { return PendingLoadProblem() }
+func LoadProblemMessage() string          { return PendingLoadProblem() }
+func LoadProblemText() string             { return PendingLoadProblem() }
+func PendingThemeLoadProblem() string     { return PendingLoadProblem() }
+func ThemeLoadProblem() string            { return PendingLoadProblem() }
+func TakeLoadProblem() string            { return PendingLoadProblem() }
+func ConsumeLoadProblem() string         { return PendingLoadProblem() }
+func LoadProblemOnce() string            { return PendingLoadProblem() }

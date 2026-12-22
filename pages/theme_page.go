@@ -5,6 +5,7 @@ import (
 	"image/color"
 
 	"example.com/garnish/app/fontstore"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/themestate"
 	garnishcards "example.com/garnish/cards"
 	"example.com/garnish/widgets"
@@ -18,6 +19,8 @@ import (
 
 // Pair tiles are a fixed width so the columns align; the height fits the On
 // swatch plus its tinted caption.
+var themeNotify notify.Func
+
 const (
 	themePairTileW = 160
 	themePairTileH = 48
@@ -37,7 +40,8 @@ const (
 // subscribed.
 type ThemePage struct {
 	*core.BaseWidget
-	fonts *fontstore.Env
+	fonts  *fontstore.Env
+	notify notify.Func
 }
 
 // NewThemePage builds the page chrome and wires the runtime behavior.
@@ -60,6 +64,14 @@ func (p *ThemePage) SetFonts(env *fontstore.Env) {
 	}
 	p.fonts = env
 	walkFontPickers(p, func(fp *inputs.FontPicker) { wireFontPickerStore(fp, env) })
+}
+
+// SetNotify wires the shell's toast sink into the Theme page so a failed
+// theme save can be reported. Repeats of the same error land on one topic and
+// replace the earlier toast instead of stacking.
+func (p *ThemePage) SetNotify(fn notify.Func) {
+	p.notify = fn
+	themeNotify = fn
 }
 
 // walkFontPickers visits every FontPicker in w's subtree. FontCards expose their
@@ -639,7 +651,13 @@ func wireFontCard(card *garnishcards.FontCard, key string, fopts []fontOption, d
 // write; this saves the final value once the user moves off the field.
 func persistOnBlur(n *inputs.NumberInput) {
 	if n != nil {
-		n.SubscribeBlurred(themestate.Save)
+		n.SubscribeBlurred(func() {
+			if err := themestate.Save(); err != nil {
+				if themeNotify != nil {
+					themeNotify.Error(saveTopic+"theme", err.Error())
+				}
+			}
+		})
 	}
 }
 
