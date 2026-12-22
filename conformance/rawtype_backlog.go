@@ -19,11 +19,12 @@ package conformance
 // this map and the escalation.
 var rawTypeBacklog = map[string]int{
 	// constant weights: the type scale has no bold role at these sizes (owner
-	// decision). The overline preview's 600 (styleOverlineRole) is the one
-	// site counted; the header name, pill and badge weights carry a
-	// wire-config ignore whose reason names raw-type, which ignoredOnLine
-	// reads as a raw-type directive too.
-	"cards/font_card.go": 1,
+	// decision). Four sites: the overline preview's 600 (styleOverlineRole),
+	// and the header name (600), pill (600) and badge (500) weights. The last
+	// three used to hide behind a wire-config ignore whose reason named
+	// raw-type; once a directive counted only the rule it names, they surfaced
+	// as the raw-type debt they always were.
+	"cards/font_card.go": 4,
 	// constant weights: the type scale has no bold role at these sizes. A group
 	// header pinned 600.
 	"pages/theme_page.go": 1,

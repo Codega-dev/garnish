@@ -51,9 +51,9 @@ func TestCheckGoBuiltCells_flagsBoundWidgets(t *testing.T) {
 		// the line below a standalone comment.
 		"cards/p/ignored.go": "package p\n\n" +
 			"func buildIgnored(row Row) {\n" +
-			"\t// conformance:ignore go-built-cells stamped template by design\n" +
+			"\t// conformance:ignore go-built-cells -- stamped template by design\n" +
 			"\trow.Cells = stamped()\n" +
-			"\t_ = Row{Cells: mk()} // conformance:ignore go-built-cells custom cell\n" +
+			"\t_ = Row{Cells: mk()} // conformance:ignore go-built-cells -- custom cell\n" +
 			"}\n",
 		// A constructor kept in a local never lands in a binding.
 		"cards/p/local.go": "package p\n\n" +
@@ -106,7 +106,7 @@ func TestCheckGoBuiltCells_flagsBoundWidgets(t *testing.T) {
 func TestCheckGoBuiltCells_skipsRefscreens(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/refscreens/tasklist/tasklist.glimmer.go": "package p\n",
-		"cards/refscreens/tasklist/tasklist.go":          goBuiltCellsFlagged,
+		"cards/refscreens/tasklist/tasklist.go":         goBuiltCellsFlagged,
 		"cards/p/p.glimmer.go":                          "package p\n",
 		"cards/p/p.go":                                  goBuiltCellsFlagged,
 	})

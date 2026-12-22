@@ -54,10 +54,10 @@ func TestCheckCustomSpacing_ignoreCommentSuppresses(t *testing.T) {
 		"bad.go": "package w\n" +
 			"import \"github.com/ricochet2200/glimmer/render\"\n" +
 			"var a = render.Box{Left: 8}\n" + // line 3: flagged
-			"var b = render.Box{Left: 8} // conformance:ignore custom-spacing — optical alignment\n" + // line 4: trailing override
-			"// conformance:ignore custom-spacing — intentional\n" +
+			"var b = render.Box{Left: 8} // conformance:ignore custom-spacing -- optical alignment\n" + // line 4: trailing override
+			"// conformance:ignore custom-spacing -- intentional\n" +
 			"var c = render.Box{Left: 8}\n" + // line 6: standalone override above
-			"var d = render.Box{Left: 8} // conformance:ignore magic-geometry — wrong rule\n", // line 7: flagged
+			"var d = render.Box{Left: 8} // conformance:ignore magic-geometry -- wrong rule\n", // line 7: flagged
 	})
 
 	got := CheckCustomSpacing(cfg)
@@ -122,8 +122,8 @@ func TestCustomSpacingNamedConstants(t *testing.T) {
 			"\t_ = pad\n" +
 			"}\n",
 		"ignored.go": "package w\n" +
-			"const gapFoo = 8 // conformance:ignore custom-spacing deliberate\n" +
-			"// conformance:ignore custom-spacing deliberate\n" +
+			"const gapFoo = 8 // conformance:ignore custom-spacing -- deliberate\n" +
+			"// conformance:ignore custom-spacing -- deliberate\n" +
 			"var gapBar = 8\n",
 		"gen.glimmer.go":              "package w\nconst padGen = 8\n",
 		"cards/refscreens/scratch.go": "package w\nconst padScratch = 8\n",

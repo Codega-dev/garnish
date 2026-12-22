@@ -60,7 +60,7 @@ func (b *GroupsRequestBody) setRoles(roles []accessrequests.Role) {
 		}
 		b.roles.SetRoot(root)
 	} else {
-		// conformance:ignore wire-config
+		// conformance:ignore wire-config -- an empty root is the only tree content here, and it has no designer-declared id to configure
 		b.roles.SetRoot(&inputs.TreeNode{Expanded: true})
 	}
 	b.roles.SetVisible(len(roles) > 0)

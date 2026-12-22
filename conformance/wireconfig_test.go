@@ -153,9 +153,9 @@ func (p *P) wire() {
 	cb.SetSource("rows")
 	fn := func() { cb.SetValue("x") }
 	_ = fn
-	// conformance:ignore wire-config constant by design
+	// conformance:ignore wire-config -- constant by design
 	cb.SetValue("ignored-above")
-	cb.SetValue("ignored-trailing") // conformance:ignore wire-config constant by design
+	cb.SetValue("ignored-trailing") // conformance:ignore wire-config -- constant by design
 	ghost, _ := core.FindByID(p, "no-such-id").(*inputs.ComboBox)
 	ghost.SetValue("x")
 }

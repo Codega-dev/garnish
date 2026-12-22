@@ -76,8 +76,8 @@ func TestCheckRawType_skipsRuntimeChoices(t *testing.T) {
 			"}\n",
 		"pages/ignored.go": "package pages\n\n" +
 			"func f(l *Label) {\n" +
-			"\tl.SetFontSizeRem(2.5) // conformance:ignore raw-type — specimen preset\n" +
-			"\t// conformance:ignore raw-type — specimen preset\n" +
+			"\tl.SetFontSizeRem(2.5) // conformance:ignore raw-type -- specimen preset\n" +
+			"\t// conformance:ignore raw-type -- specimen preset\n" +
 			"\tl.SetFontWeight(600)\n" +
 			"}\n",
 		"pages/spec_test.go": "package pages\n\n" +
@@ -223,8 +223,8 @@ func TestRawTypeFlagsScaledTextCalls(t *testing.T) {
 			"}\n",
 		"pages/scaled_ignored.go": header +
 			"func f(s Surface, c Color) {\n" +
-			"\trender.DrawUITextScaled(s, \"x\", 0, 0, c, 1.4) // conformance:ignore raw-type — dev preview\n" +
-			"\t// conformance:ignore raw-type — dev preview\n" +
+			"\trender.DrawUITextScaled(s, \"x\", 0, 0, c, 1.4) // conformance:ignore raw-type -- dev preview\n" +
+			"\t// conformance:ignore raw-type -- dev preview\n" +
 			"\t_ = render.UILineHeightAtScale(1.2)\n" +
 			"}\n",
 	}

@@ -177,7 +177,7 @@ func NewFontCard(id string) *FontCard {
 	if fontCard.headName != nil {
 		nameFg := tk.OnSurface
 		fontCard.headName.SetStyle(&render.Style{TextColor: &nameFg})
-		fontCard.headName.SetFontWeight(600) // conformance:ignore wire-config — the weight has no text style and is pinned in this file under rawTypeBacklog; Build cannot hold it without a blocking raw-type finding
+		fontCard.headName.SetFontWeight(600) // conformance:ignore wire-config -- the weight has no text style, so raw-type owns it through rawTypeBacklog; Build cannot hold this call without a blocking raw-type finding
 		fontCard.headName.Hints.StretchH = 1 // eat the slack so pill + badge sit right
 	}
 	if fontCard.archPill != nil {
@@ -441,7 +441,7 @@ const codePreviewSource = "Call `fmt.Println(x)` to print.\n\n```go\nfunc add(a,
 func (fc *FontCard) codePreview() core.Widget {
 	if fc.codeEditor == nil {
 		if ed, _ := core.FindByID(fc, "fc-preview-code").(*editors.Editor); ed != nil {
-			ed.SetFlavor(editors.MarkdownFlavor{}) // conformance:ignore wire-config — Flavor is not a catalog field and font_card.glimmer.go has no round-trip drop budget
+			ed.SetFlavor(editors.MarkdownFlavor{}) // conformance:ignore wire-config -- Flavor is not a catalog field and font_card.glimmer.go has no round-trip drop budget
 			ed.SetSource(codePreviewSource)
 			ed.Hints.StretchH = 1
 			ed.SetFixedSize(0, theme.Active().Tokens.Space(30))
@@ -493,10 +493,10 @@ func (fc *FontCard) styleChromeRoles() {
 		fc.styleOverlineRole(l)
 	}
 	if fc.archPill != nil {
-		fc.archPill.SetFontWeight(600) // conformance:ignore wire-config — the weight has no text style and is pinned in this file under rawTypeBacklog; Build cannot hold it without a blocking raw-type finding
+		fc.archPill.SetFontWeight(600) // conformance:ignore wire-config -- the weight has no text style, so raw-type owns it through rawTypeBacklog; Build cannot hold this call without a blocking raw-type finding
 	}
 	if fc.sizeBadge != nil {
-		fc.sizeBadge.SetFontWeight(500) // conformance:ignore wire-config — the weight has no text style and is pinned in this file under rawTypeBacklog; Build cannot hold it without a blocking raw-type finding
+		fc.sizeBadge.SetFontWeight(500) // conformance:ignore wire-config -- the weight has no text style, so raw-type owns it through rawTypeBacklog; Build cannot hold this call without a blocking raw-type finding
 	}
 }
 

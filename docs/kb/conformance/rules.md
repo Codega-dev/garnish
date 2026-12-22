@@ -53,6 +53,23 @@ exact and fix what it then finds; do not remove it, loosen it, or lower its
 severity. Offer to remove a check only with evidence that it never caught
 anything.
 
+## Ignoring a finding
+
+A line-level exception is a comment on the finding's line or on the line above:
+
+    // conformance:ignore <rule>[,<rule>...] -- <reason>
+
+Only the comma-separated names before the `--` are rule names; the reason is
+free text and is never matched, so a reason that happens to name another rule
+silences nothing extra. There is no catch-all: a line exempt from several rules
+names each of them. Each name must be a rule in the index below, the reason is
+required, and the number of directives per rule is capped at the rule's budget
+(see [suppressions.md](suppressions.md); the budget only goes down).
+
+File-level exemptions (`Config.Exemptions`) remain the mechanism for a
+pre-existing backlog; the directive is the escape hatch for one intentionally
+off-spec line, and the reason travels with the code.
+
 ## Rule index
 
 | Rule | Severity | Where it runs | Scope | Check | Backlog | Page |
@@ -85,6 +102,7 @@ anything.
 | `icon-first-action` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconFirstAction` | empty | [buttons.md](buttons.md) |
 | `icon-needs-label` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconNeedsLabel` | empty | [buttons.md](buttons.md) |
 | `icon-unresolved` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconUnresolved` | empty | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
+| `ignore-directive-budget` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckIgnoreBudget` | listed | [suppressions.md](suppressions.md) |
 | `leaky-import` | Blocking | static | `glimmer/...` | `conformance:CheckLeakyImports` | empty | [framework-discipline.md](framework-discipline.md) |
 | `literal-shape-role` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckLiteralShapeRole` | listed | [literal-shape-role.md](literal-shape-role.md) |
 | `magic-geometry` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMagicGeometry` | empty | [magic-geometry.md](magic-geometry.md) |
@@ -105,6 +123,7 @@ anything.
 | `single-active-signal` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckSingleActiveSignal` | empty | [single_active.go](../../../conformance/single_active.go) |
 | `single-primary` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckSinglePrimary` | empty | [buttons.md](buttons.md) |
 | `state-layer-opacity` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckStateLayerOpacity` | empty | [statelayer.go](../../../conformance/statelayer.go) |
+| `suppression-has-a-reason` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckSuppressionReason` | empty | [suppressions.md](suppressions.md) |
 | `tab-reinvent` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckTabReinvent` | empty | [tabreinvent.go](../../../conformance/tabreinvent.go) |
 | `text-contrast` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTextContrast` | listed | [page-check-gate.md](page-check-gate.md) |
 | `text-truncation` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTextTruncation` | empty | [page-check-gate.md](page-check-gate.md) |

@@ -86,9 +86,9 @@ func TestCheckUnknownIcon_GeneratedFilesTiersAndIgnore(t *testing.T) {
 	}
 
 	ignore := fixtureRoot(t, Consumer, map[string]string{
-		"trailing.go": "package w\n\nfunc f(b any) { b.IconName = \"nope\" } // conformance:ignore unknown-icon run-time icon\n",
-		"above.go":    "package w\n\nfunc f(b any) {\n// conformance:ignore unknown-icon run-time icon\nb.IconName = \"nope\"\n}\n",
-		"other.go":    "package w\n\nfunc f(b any) { b.IconName = \"nope\" } // conformance:ignore unknown-variant wrong rule, must not excuse this\n",
+		"trailing.go": "package w\n\nfunc f(b any) { b.IconName = \"nope\" } // conformance:ignore unknown-icon -- run-time icon\n",
+		"above.go":    "package w\n\nfunc f(b any) {\n// conformance:ignore unknown-icon -- run-time icon\nb.IconName = \"nope\"\n}\n",
+		"other.go":    "package w\n\nfunc f(b any) { b.IconName = \"nope\" } // conformance:ignore unknown-variant -- wrong rule, must not excuse this\n",
 	})
 	if got := CheckUnknownIcon(ignore); len(got) != 1 {
 		t.Fatalf("want exactly the wrong-rule finding, got %+v", got)

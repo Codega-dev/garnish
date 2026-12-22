@@ -137,7 +137,7 @@ func TestCheckHandWiring_IgnoreDirective(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/c.go": "package cards\n" +
 			"func (c *C) wire(tree Tree) {\n" +
-			"\t// conformance:ignore hand-wiring non-widget event source\n" +
+			"\t// conformance:ignore hand-wiring -- non-widget event source\n" +
 			"\ttree.SubscribeRowClicked(func(ev E) { c.show(ev) })\n" +
 			"\ttree.SubscribeActivated(func(ev E) { c.show(ev) })\n" +
 			"}\n",

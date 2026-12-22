@@ -19,6 +19,8 @@ func RuleBacklog(rule string) int {
 		n += len(pkgDocBacklog) + len(cmdInvariantBacklog)
 	case "scan":
 		n += len(unscannedWidgetBuilders)
+	case "ignore-directive-budget":
+		n += len(ignoreBudget)
 	}
 	return n
 }

@@ -102,9 +102,9 @@ func TestUnknownColorToken_GeneratedFilesStayInScope(t *testing.T) {
 // suppresses the finding, with the reason travelling with the code.
 func TestUnknownColorToken_Ignored(t *testing.T) {
 	cfg := fixtureRoot(t, Framework, map[string]string{
-		"above.go":    vocabPreamble + "// conformance:ignore unknown-color-token run-time theme, registered at startup\nvar _ = theme.ColorValue{Token: \"Tertiary\"}\n",
-		"trailing.go": vocabPreamble + "var _ = theme.ColorValue{Token: \"Tertiary\"} // conformance:ignore unknown-color-token run-time theme\n",
-		"other.go":    vocabPreamble + "// conformance:ignore unknown-variant wrong rule, must not excuse this\nvar _ = theme.ColorValue{Token: \"Tertiary\"}\n",
+		"above.go":    vocabPreamble + "// conformance:ignore unknown-color-token -- run-time theme, registered at startup\nvar _ = theme.ColorValue{Token: \"Tertiary\"}\n",
+		"trailing.go": vocabPreamble + "var _ = theme.ColorValue{Token: \"Tertiary\"} // conformance:ignore unknown-color-token -- run-time theme\n",
+		"other.go":    vocabPreamble + "// conformance:ignore unknown-variant -- wrong rule, must not excuse this\nvar _ = theme.ColorValue{Token: \"Tertiary\"}\n",
 	})
 	if got := CheckUnknownColorToken(cfg); len(got) != 1 {
 		t.Fatalf("want exactly the wrong-rule finding, got %+v", got)
@@ -191,9 +191,9 @@ func TestUnknownVariant_GeneratedFilesStayInScope(t *testing.T) {
 // to the init-time registry, so the line carries its reason with it.
 func TestUnknownVariant_Ignored(t *testing.T) {
 	cfg := fixtureRoot(t, Framework, map[string]string{
-		"above.go":    vocabPreamble + "func f(b any) {\n// conformance:ignore unknown-variant custom variant, registered by the app at startup\ncatalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\")\n}\n",
-		"trailing.go": vocabPreamble + "func f(b any) { catalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\") } // conformance:ignore unknown-variant custom variant\n",
-		"other.go":    vocabPreamble + "func f(b any) { catalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\") } // conformance:ignore unknown-color-token wrong rule\n",
+		"above.go":    vocabPreamble + "func f(b any) {\n// conformance:ignore unknown-variant -- custom variant, registered by the app at startup\ncatalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\")\n}\n",
+		"trailing.go": vocabPreamble + "func f(b any) { catalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\") } // conformance:ignore unknown-variant -- custom variant\n",
+		"other.go":    vocabPreamble + "func f(b any) { catalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\") } // conformance:ignore unknown-color-token -- wrong rule\n",
 	})
 	got := CheckUnknownVariant(cfg)
 	if len(got) != 1 {

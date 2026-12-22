@@ -46,6 +46,8 @@ func TestRuleTableOrder(t *testing.T) {
 		"unknown-variant",
 		"variant-style-field",
 		"wire-config",
+		"suppression-has-a-reason",
+		"ignore-directive-budget",
 		"hand-wiring",
 		"dead-record-scope",
 		"dual-wiring",

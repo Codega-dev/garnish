@@ -129,7 +129,7 @@ func (p *Plugins) showSchemaReview(name, dsl string, plan schemaadmin.Result) {
 
 	cancel := inputs.NewButton("plugin-schema-review-cancel", "Cancel")
 	cancel.SetVariant(theme.ButtonText)
-	// conformance:ignore hand-wiring the review dialog is built per plan at runtime; its buttons are not part of the designed tree
+	// conformance:ignore hand-wiring -- the review dialog is built per plan at runtime; its buttons are not part of the designed tree
 	cancel.SubscribeClicked(func() { dlg.Close() })
 
 	label := "Apply"
@@ -145,7 +145,7 @@ func (p *Plugins) showSchemaReview(name, dsl string, plan schemaadmin.Result) {
 		apply.SetVariant(theme.ButtonFilled)
 	}
 	destructive := plan.Destructive
-	// conformance:ignore hand-wiring the review dialog is built per plan at runtime; its buttons are not part of the designed tree
+	// conformance:ignore hand-wiring -- the review dialog is built per plan at runtime; its buttons are not part of the designed tree
 	apply.SubscribeClicked(func() {
 		dlg.Close()
 		p.applyPluginSchema(name, dsl, destructive)

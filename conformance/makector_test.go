@@ -11,8 +11,8 @@ func TestCheckMakeConstructor(t *testing.T) {
 		"method.go":  "package w\n\ntype C struct{}\n\nfunc (c *C) MakeThing() {}\n",
 		"maker.go":   "package w\n\nfunc Maker() {}\n",
 		"new.go":     "package w\n\nfunc NewChip(id string) *Chip { return nil }\n\ntype Chip struct{}\n",
-		"ignore.go":  "package w\n\n// conformance:ignore make-constructor\nfunc MakeIgnored() {}\n",
-		"trail.go":   "package w\n\nfunc MakeTrailing() {} // conformance:ignore make-constructor\n",
+		"ignore.go":  "package w\n\n// conformance:ignore make-constructor -- a fixture exception\nfunc MakeIgnored() {}\n",
+		"trail.go":   "package w\n\nfunc MakeTrailing() {} // conformance:ignore make-constructor -- a fixture exception\n",
 		"exempt.go":  "package w\n\nfunc MakeExempt() {}\n",
 		"generic.go": "package w\n\nfunc MakeBox[T any]() *T { return nil }\n",
 	})

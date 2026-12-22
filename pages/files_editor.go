@@ -258,7 +258,7 @@ func (fe *FilesEditor) bindComments(ed *editors.Editor, prose bool) {
 	if !prose {
 		return
 	}
-	// conformance:ignore go-built-cells — comment store wired in Go to back the discussion rail, not a designer-visible cell; no row field to bind a CellTemplate to
+	// conformance:ignore go-built-cells -- comment store wired in Go to back the discussion rail, not a designer-visible cell; no row field to bind a CellTemplate to
 	ed.Comments = editors.NewCommentStore()
 	if d == nil {
 		return

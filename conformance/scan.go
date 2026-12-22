@@ -146,14 +146,61 @@ func importsPkg(f parsedFile, importPath string) (local string, ok bool) {
 
 // ignoreDirective is the canonical line-level override a rule finding honors:
 //
-//	// conformance:ignore <rule>[, <rule>...] [reason...]
-//	// conformance:ignore all [reason...]
+//	// conformance:ignore <rule>[,<rule>...] -- <reason>
+//
+// Only the comma-separated names between the directive and the "--" separator
+// are rule names; the reason is free text and is never matched, so a reason
+// that happens to name another rule silences nothing extra. There is no
+// catch-all: a line exempt from several rules names each of them.
 //
 // A trailing comment suppresses findings on its own line; a standalone comment
 // suppresses findings on the next line. File-level exemptions (Config.Exemptions)
 // stay the mechanism for pre-existing backlogs; this is the escape hatch for an
 // intentionally off-spec line, and the reason travels with the code.
+//
+// The old form without the separator (the first word is the rule, the rest a
+// free-text reason) is still accepted in glimmer source until glimmer's own
+// directive change lands; garnish source must use the form above.
+// conformance/suppressions.go reports a directive that breaks that.
 const ignoreDirective = "conformance:ignore"
+
+// ignoreSeparator ends a directive's rule list and starts its reason.
+const ignoreSeparator = "--"
+
+// suppression is one parsed conformance:ignore directive.
+type suppression struct {
+	Rules  []string // rule names the directive names, in written order
+	Reason string   // free text after the separator; never matched as a rule
+	// HasReason reports whether the separator was present. Without it the
+	// directive is the old form: the first word names the rule and the rest
+	// is free text.
+	HasReason bool
+}
+
+// parseSuppression reads the ignore directive out of a raw comment text,
+// reporting false when the comment carries none. Everything after the
+// separator is reason text and never a rule name.
+func parseSuppression(text string) (suppression, bool) {
+	idx := strings.Index(text, ignoreDirective)
+	if idx < 0 {
+		return suppression{}, false
+	}
+	rest := text[idx+len(ignoreDirective):]
+	head, reason, hasReason := strings.Cut(rest, ignoreSeparator)
+	s := suppression{Reason: strings.TrimSpace(reason), HasReason: hasReason}
+	if !hasReason {
+		if fields := strings.Fields(head); len(fields) > 0 {
+			s.Rules = []string{fields[0]}
+		}
+		return s, true
+	}
+	for _, part := range strings.Split(head, ",") {
+		if name := strings.TrimSpace(part); name != "" {
+			s.Rules = append(s.Rules, name)
+		}
+	}
+	return s, true
+}
 
 // ignoredOnLine reports whether f carries an ignore directive for rule that
 // covers line: a trailing directive on line itself, or a standalone directive
@@ -181,17 +228,15 @@ func ignoredOnLine(f parsedFile, line int, rule string) bool {
 }
 
 // mentionsRule reports whether a raw comment text holds an ignore directive
-// naming rule (or "all").
+// naming rule. Only the rule list before the separator counts: a rule named in
+// the reason does not, and "all" is no longer a rule name.
 func mentionsRule(text, rule string) bool {
-	idx := strings.Index(text, ignoreDirective)
-	if idx < 0 {
+	s, ok := parseSuppression(text)
+	if !ok {
 		return false
 	}
-	rest := text[idx+len(ignoreDirective):]
-	for _, tok := range strings.FieldsFunc(rest, func(r rune) bool {
-		return r == ',' || r == ':' || r == ' ' || r == '\t'
-	}) {
-		if tok == rule || tok == "all" {
+	for _, name := range s.Rules {
+		if name == rule {
 			return true
 		}
 	}

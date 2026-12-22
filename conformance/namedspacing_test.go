@@ -53,7 +53,7 @@ func TestNamedSpacingFlagsRoleValues(t *testing.T) {
 			"\tgrp.Gap = tk.Space(8)\n" + // 8 units is no gap role
 			"\tgrp.Gap = theme.GapUnitTight\n" + // already named
 			"\t_ = layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault))\n" + // already named
-			"\tbox := render.Box{Left: tk.Space(2)} // conformance:ignore named-spacing deliberate\n" + // directive
+			"\tbox := render.Box{Left: tk.Space(2)} // conformance:ignore named-spacing -- deliberate\n" + // directive
 			"\t_, _, _ = grp, st, box\n" +
 			"}\n",
 		"gen.glimmer.go": namedSpacingGlimmer, // generated output is still in scope
