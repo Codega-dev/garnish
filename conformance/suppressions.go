@@ -27,7 +27,6 @@ var ignoreBudget = map[string]int{
 	"custom-spacing": 7,
 	"go-built-cells": 1,
 	"hand-wiring":    10,
-	"raw-type":       3,
 	"wire-config":    6,
 }
 

@@ -43,7 +43,6 @@ The number of directives in garnish source per rule, as of Epic 1134.1:
 | `custom-spacing` | 7 |
 | `go-built-cells` | 1 |
 | `hand-wiring` | 10 |
-| `raw-type` | 3 |
 | `wire-config` | 6 |
 
 A rule with no entry is uncapped. The budget is a ceiling, not a target: a
