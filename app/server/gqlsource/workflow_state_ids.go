@@ -3,6 +3,7 @@ package gqlsource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"example.com/garnish/app/authstate"
 )
 
 // WorkflowStateIDs resolves workflow-state id sets at runtime for filter
@@ -111,13 +114,17 @@ func newWorkflowStateIDs(endpoint, apiKey string, kinds []string, httpc *http.Cl
 		httpc:       httpc,
 		fetchFn:     fetchWorkflowStates,
 		now:         time.Now,
+		// A 401 defaults to the shared auth-failure path so it clears the
+		// stale credential and raises the sign-in signal even where the
+		// call site does not install a hook.
+		authFail: authstate.Fail,
 	}
 }
 
-// SetAuthFailFn installs a callback invoked when a workflow-state fetch gets
-// an HTTP 401 from the server. Use it to clear the stale credential and
-// trigger re-authentication, as the other sources do. The callback is called
-// from the fetch goroutine.
+// SetAuthFailFn overrides the callback invoked when a workflow-state fetch
+// gets an HTTP 401 from the server. It defaults to authstate.Fail, the same
+// path the other sources use. The callback is called from the fetch
+// goroutine.
 func (w *WorkflowStateIDs) SetAuthFailFn(fn func()) {
 	w.mu.Lock()
 	w.authFail = fn
@@ -247,7 +254,8 @@ func (w *WorkflowStateIDs) fetch() {
 		log.Printf("gqlsource: workflow states for %q: %v", w.ticketKinds, err)
 		// A failed fetch is not "no states": keep the previous rows,
 		// stay unloaded so a later lookup retries, and back off.
-		if _, isAuth := err.(AuthError); isAuth {
+		var authErr AuthError
+		if errors.As(err, &authErr) {
 			w.authFailed = true
 			authFail = w.authFail
 		} else {
