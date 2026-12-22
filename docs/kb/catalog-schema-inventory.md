@@ -22,12 +22,12 @@ catalog-side names — `AllFields()` (Fields + Features + Style) plus every `Chi
 name — and logs `BaseWidgetSchema.ConfigFields` against the catalog's bare `BaseWidget` entry
 plus `catalog.CommonFields()`. Snapshot: 2026-12-15, re-run against glimmer `../glimmer` with
 this plan's glimmer phase landed (the catalog field declarations, `../glimmer/catalog/builtin_basewidget.go`,
-and the `catalog-save-access` gate that replaced `catalog-set-form`): the log is 150 rows
+and the `catalog-save-access` gate that replaced `catalog-set-form`): the log is 159 rows
 across 48 widgets, every row as tabled below.
 
 ## Summary of the log
 
-- **150** schema fields with no same-named catalog field, across **48** widgets (BaseWidget
+- **159** schema fields with no same-named catalog field, across **48** widgets (BaseWidget
   included: 1).
 - **3** catalog widgets with no schema entry: `EditorToolbar` (`*editors.EditorToolbar`),
   `FilterEditor` (`*inputs.FilterEditor`), `MenuBar` (`*inputs.MenuBar`). `editors` is a
@@ -58,7 +58,7 @@ property* rows left: `RuleEditor.PredicateText` and `RuleEditor.SchemaName`, now
 | style | 35 |
 | alias | 10 |
 | base | 1 |
-| **total** | **150** |
+| **total** | **159** |
 
 ### Counts per glimmer package
 
@@ -73,7 +73,7 @@ property* rows left: `RuleEditor.PredicateText` and `RuleEditor.SchemaName`, now
 | graphs | 0 | 0 | 0 | 0 | 2 | 2 |
 | inputs | 9 | 35 | 0 | 30 | 50 | 124 |
 | uml | 0 | 0 | 0 | 1 | 0 | 1 |
-| **total** | **10** | **35** | **1** | **42** | **62** | **150** |
+| **total** | **10** | **35** | **1** | **42** | **62** | **159** |
 
 The package is the schema type's package (`*files.FileExplorer` → files), i.e. where the
 widget's catalog registration lives.
@@ -237,7 +237,7 @@ Not persisted (in memory only), so no migration:
 
 ## The reverse gap table
 
-All 150 rows the test logs, in its order (widget, then field). *Access* is how the generated
+All 159 rows the test logs, in its order (widget, then field). *Access* is how the generated
 entry reaches the widget: `X()/SetX()` (method-backed), `field X + SetX()` (struct field with a
 typed `CallSetter`), `field X` (bare assignment), or tree-shape element rows.
 
@@ -410,7 +410,7 @@ a different type does not count: `ComboBox.Selected` is not `Checkbox.Selected`,
 
     go test ./app/widgetschema -run TestGapFieldSavedUses -v
 
-It scanned **177** `*.glimmer.go` files; **7** of the 150 rows have a saved use:
+It scanned **177** `*.glimmer.go` files; **9** of the 159 rows have a saved use:
 
 | Row | Kind | Files | Where |
 |---|---|---|---|

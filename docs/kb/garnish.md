@@ -7,8 +7,8 @@ four-repo closed world and says where each question is answered.
 
 - **glimmer** (`../glimmer`) — Go retained-mode UI toolkit on Ebiten.
   Owns the widget catalog, theme tokens, layouts, and the conformance
-  suite. Holds no consumer concepts. Conventions: `CLAUDE.md` at its
-  root (invariants, doc.go, testing, no raw colors, Space multiples).
+  suite. Holds no consumer concepts. Conventions and rules: `docs/kb` in that repo (its `CLAUDE.md`
+  is only a map to them).
 - **garnish** (this repo) — WYSIWYG designer that consumes glimmer.
   Canvas + palette + inspector + exporter; `.glimmer.go` files are
   designed files (Build + Wires + Data). BSD-3. Start at

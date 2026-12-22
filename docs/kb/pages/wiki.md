@@ -70,3 +70,46 @@ in the body triggers page suggestions from the wiki's in-memory page tree,
 and accepting one inserts the riki clean-URL form (`/dir/page/`). A target
 that names no page shows a `No page at …` notice beside the target field.
 Heading suggestions (`#…`) come in a later Epic.
+
+## Editing
+
+The viewer is a markdown editor. Edits mark the page dirty and enable the
+Save button in the toolbar above the viewer. Save persists the current page's
+body (and reports `Saved <slug>.` or `Saved <slug> to draft <id>.`); on a
+connection failure the page stays dirty so no edit is dropped.
+
+## Saving into drafts
+
+The first save forks a draft off the default branch; its id comes back from
+the server and later saves name it, so edits accumulate in one draft instead
+of forking one per save. The drafts dialog publishes or discards that draft.
+
+## Drafts
+
+The Drafts button opens a dialog listing drafts for this page. Selecting one
+loads its body into the viewer; Publish merges it back, Discard drops it and
+clears the working draft.
+
+## History
+
+The History button opens a dialog listing prior commits for the page. Selecting
+a commit loads its body into the viewer for inspection.
+
+## PDF export
+
+The shared toolbar also carries the PDF export action, which renders the
+current page through the printing pipeline and saves a `.pdf` (filename from
+`wikiPDFFilename`).
+
+## Data sources
+
+The page reads the wiki plugin (`wiki.tree`, `wiki.page`, `wiki.save`) over
+the gql client, and image assets through the omni Files store (`omnifs.FilesFS`).
+
+## States
+
+- Loading: tree and page loads are async; the viewer shows the last body until
+  the response arrives, and an empty tree or load error surfaces in the viewer.
+- Empty: a tree with no pages leaves the viewer empty until a page is selected.
+- Error: a failed `wiki.tree` or `wiki.page` call renders `# Wiki unavailable`
+  or `# Couldn't load page` in the viewer.

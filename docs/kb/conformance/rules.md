@@ -150,6 +150,17 @@ in the Rule index.
   `docsPathAllowlist` in `conformance/docs_backlog.go`; the allow-list is
   currently empty.
 
+- **every tool has a page** — `TestEveryToolHasAPage`
+  (`conformance/docs_coverage_test.go`) checks that each directory under
+  `cmd/` either has a page under `docs/kb/tools/` or an entry in the
+  explicit exclusion list with a reason.
+- **every page has a spec** — `TestEveryPageHasASpec`
+  (`conformance/docs_coverage_test.go`) checks that each registered
+  application page has a spec under `docs/kb/pages/`.
+- **plans carry a status** — `TestPlansCarryAStatus`
+  (`conformance/docs_coverage_test.go`) checks that every plan document
+  under `docs/plans/` carries a `Status:` line near the top.
+
 ## Narrowings of the advisory heuristics
 
 - `tab-reinvent`: in a file that also builds a `Drawer`, `Icon`-variant
