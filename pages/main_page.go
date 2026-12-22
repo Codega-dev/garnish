@@ -1276,19 +1276,23 @@ func (s *MainPage) bindThemeUndoRedo() {
 	}
 	notifyFn := s.env.Notify
 	_, _ = s.commands.Handle(tp, "edit.undo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
-		if !themestate.Undo() {
-			notifyFn.Info(undoTopic, "Nothing to undo.")
-		} else {
+		ok, err := themestate.Undo()
+		if ok {
 			notifyFn.Clear(undoTopic)
+		} else {
+			notifyFn.Info(undoTopic, "Nothing to undo.")
 		}
+		reportThemeSaveErrorTo(notifyFn, err)
 		return action.Result{}, nil
 	}})
 	_, _ = s.commands.Handle(tp, "edit.redo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
-		if !themestate.Redo() {
-			notifyFn.Info(redoTopic, "Nothing to redo.")
-		} else {
+		ok, err := themestate.Redo()
+		if ok {
 			notifyFn.Clear(redoTopic)
+		} else {
+			notifyFn.Info(redoTopic, "Nothing to redo.")
 		}
+		reportThemeSaveErrorTo(notifyFn, err)
 		return action.Result{}, nil
 	}})
 }
@@ -1310,8 +1314,6 @@ func (s *MainPage) installShortcuts() {
 // SetFonts wires the font environment into the page tree after the async
 // catalog load completes. Installs render.CustomFaceResolver so richtext
 // editors can paint custom typefaces.
-func (s *MainPage) HostEnv() HostEnv { return s.env }
-
 func (s *MainPage) SetFonts(env *fontstore.Env) {
 	s.Fonts = env
 	s.env.Fonts = env

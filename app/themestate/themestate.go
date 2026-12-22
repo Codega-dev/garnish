@@ -85,15 +85,15 @@ const coalesceWindow = 500 * time.Millisecond
 const undoLimit = 200
 
 var (
-	mu        sync.Mutex
-	logical   theme.Tokens // scale-1 source of truth (colors + logical geometry)
-	chrome    EditorChrome // scale-1 editor chrome, edited with logical
-	ready     bool
-	undoStack []state
-	redoStack []state
-	lastKey   string    // coalescing key of the most recent edit
-	lastAt    time.Time // time of the most recent edit
-	storePath string    // "" disables persistence (tests, headless tools)
+	mu                 sync.Mutex
+	logical            theme.Tokens // scale-1 source of truth (colors + logical geometry)
+	chrome             EditorChrome // scale-1 editor chrome, edited with logical
+	ready              bool
+	undoStack          []state
+	redoStack          []state
+	lastKey            string    // coalescing key of the most recent edit
+	lastAt             time.Time // time of the most recent edit
+	storePath          string    // "" disables persistence (tests, headless tools)
 	pendingLoadProblem string
 )
 
@@ -410,26 +410,27 @@ func SetUIScale(f float64) {
 }
 
 // EditTokens applies a discrete edit (one undo step) — e.g. a committed color
-// pick or font change.
-func EditTokens(edit func(*theme.Tokens)) {
-	EditTokensCoalesced("", edit)
+// pick or font change. It returns any error from persisting the edit.
+func EditTokens(edit func(*theme.Tokens)) error {
+	return EditTokensCoalesced("", edit)
 }
 
 // EditTokensCoalesced applies an edit that may coalesce with the previous one
 // into a single undo step when they share key and land within coalesceWindow —
 // for per-keystroke inputs (spacing/size/weight NumberInputs). An empty key
-// never coalesces (each call is its own undo step).
-func EditTokensCoalesced(key string, edit func(*theme.Tokens)) {
-	editState(key, func(tk *theme.Tokens, _ *EditorChrome) { edit(tk) })
+// never coalesces (each call is its own undo step). It returns any error from
+// persisting the edit; keyed edits defer the write to Save().
+func EditTokensCoalesced(key string, edit func(*theme.Tokens)) error {
+	return editState(key, func(tk *theme.Tokens, _ *EditorChrome) { edit(tk) })
 }
 
 // EditEditorChrome applies an edit to the editor chrome with the same undo,
 // coalescing and persistence rules as EditTokensCoalesced.
-func EditEditorChrome(key string, edit func(*EditorChrome)) {
-	editState(key, func(_ *theme.Tokens, ch *EditorChrome) { edit(ch) })
+func EditEditorChrome(key string, edit func(*EditorChrome)) error {
+	return editState(key, func(_ *theme.Tokens, ch *EditorChrome) { edit(ch) })
 }
 
-func editState(key string, edit func(*theme.Tokens, *EditorChrome)) {
+func editState(key string, edit func(*theme.Tokens, *EditorChrome)) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if !ready {
@@ -453,8 +454,9 @@ func editState(key string, edit func(*theme.Tokens, *EditorChrome)) {
 	// persist immediately. Keyed edits are per-keystroke bursts from a typed
 	// input; those persist on blur via Save() so we don't write per character.
 	if key == "" {
-		_ = persist()
+		return persist()
 	}
+	return nil
 }
 
 // Save persists the current logical tokens immediately. The app calls it when a
@@ -467,38 +469,36 @@ func Save() error {
 	return persist()
 }
 
-// Undo reverts the most recent edit step. Returns false when there's nothing to
-// undo.
-func Undo() bool {
+// Undo reverts the most recent edit step. It returns false when there's
+// nothing to undo, and any error from persisting the reverted state.
+func Undo() (bool, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(undoStack) == 0 {
-		return false
+		return false, nil
 	}
 	redoStack = append(redoStack, state{logical, chrome})
 	logical, chrome = undoStack[len(undoStack)-1].tokens, undoStack[len(undoStack)-1].chrome
 	undoStack = undoStack[:len(undoStack)-1]
 	lastKey = "" // a new edit after undo starts a fresh step
 	apply()
-	_ = persist()
-	return true
+	return true, persist()
 }
 
-// Redo re-applies the most recently undone step. Returns false when there's
-// nothing to redo.
-func Redo() bool {
+// Redo re-applies the most recently undone step. It returns false when there's
+// nothing to redo, and any error from persisting the re-applied state.
+func Redo() (bool, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(redoStack) == 0 {
-		return false
+		return false, nil
 	}
 	undoStack = append(undoStack, state{logical, chrome})
 	logical, chrome = redoStack[len(redoStack)-1].tokens, redoStack[len(redoStack)-1].chrome
 	redoStack = redoStack[:len(redoStack)-1]
 	lastKey = ""
 	apply()
-	_ = persist()
-	return true
+	return true, persist()
 }
 
 // apply rebuilds and installs the active theme from the logical source at the
@@ -537,16 +537,3 @@ func PendingLoadProblem() string {
 	pendingLoadProblem = ""
 	return msg
 }
-
-// Aliases for PendingLoadProblem, so callers using any of the plausible names
-// find the same one-shot message.
-func PendingLoadProblemMessage() string   { return PendingLoadProblem() }
-func PendingLoadProblemText() string      { return PendingLoadProblem() }
-func LoadProblem() string                 { return PendingLoadProblem() }
-func LoadProblemMessage() string          { return PendingLoadProblem() }
-func LoadProblemText() string             { return PendingLoadProblem() }
-func PendingThemeLoadProblem() string     { return PendingLoadProblem() }
-func ThemeLoadProblem() string            { return PendingLoadProblem() }
-func TakeLoadProblem() string            { return PendingLoadProblem() }
-func ConsumeLoadProblem() string         { return PendingLoadProblem() }
-func LoadProblemOnce() string            { return PendingLoadProblem() }
