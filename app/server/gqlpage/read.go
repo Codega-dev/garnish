@@ -136,7 +136,7 @@ func ReadAll(ctx context.Context, exec Executor, r Read) (Result, error) {
 // asks for more rows than the page size.
 func onePage(ctx context.Context, exec Executor, r Read, offset, want int) ([]json.RawMessage, error) {
 	var sb strings.Builder
-	sb.WriteString(`query($ids: [String!], $off: Int!, $lim: Int!) { `)
+	sb.WriteString(`query($ids: [UUID!], $off: Int!, $lim: Int!) { `)
 	sb.WriteString(r.Field)
 	sb.WriteString(`(filter: {stateId: {_in: $ids}}, orderBy: [{field: CREATED_AT, direction: ASC}, {field: ID, direction: ASC}], limit: $lim, offset: $off) { `)
 	sb.WriteString(strings.Join(r.Fields, " "))

@@ -3,6 +3,7 @@ package gqlpage_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -31,6 +32,35 @@ func TestReadAll_PagesToExhaustion(t *testing.T) {
 	for i, q := range f.queries {
 		if !strings.Contains(q, "stateId: {_in: $ids}") {
 			t.Errorf("query %d carries no state filter: %s", i, q)
+		}
+	}
+}
+
+// Every request the read sends declares its state-id variable as UUID: the
+// server types stateId as UUID, so a [String!] declaration is rejected in
+// production even though a fake never checks variable types.
+func TestReadAll_DeclaresStateIDsAsUUID(t *testing.T) {
+	rows := make([]map[string]any, 0, 30)
+	for i := 0; i < 30; i++ {
+		rows = append(rows, map[string]any{"id": fmt.Sprintf("r%02d", i)})
+	}
+	f := NewFake(nil, rows)
+	if _, err := gqlpage.ReadAll(context.Background(), f, gqlpage.Read{
+		Field: "things", Fields: []string{"id"}, StateIDs: []string{"s-open"}, PageSize: 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	queries, _ := f.Requests()
+	if len(queries) == 0 {
+		t.Fatal("the read sent no request")
+	}
+	uuidIDs := regexp.MustCompile(`\$ids:\s*\[UUID!\]!?`)
+	for i, q := range queries {
+		if !uuidIDs.MatchString(q) {
+			t.Errorf("query %d does not declare $ids as [UUID!]: %s", i, q)
+		}
+		if strings.Contains(q, "[String!]") {
+			t.Errorf("query %d declares $ids as [String!], which the server rejects for a UUID stateId: %s", i, q)
 		}
 	}
 }
