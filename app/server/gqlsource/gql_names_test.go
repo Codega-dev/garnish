@@ -127,6 +127,8 @@ func TestQueryRejectsNonIdentifierNames(t *testing.T) {
 	if hits.Load() != 0 {
 		t.Fatalf("server received %d request(s) for rejected names, want 0", hits.Load())
 	}
+
+	t.Run("valid nested filters and relation paths", TestValidQueryRendersExactlyAsBefore)
 }
 
 func TestValidQueryRendersExactlyAsBefore(t *testing.T) {
