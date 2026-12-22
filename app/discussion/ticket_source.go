@@ -12,6 +12,7 @@ import (
 
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -31,8 +32,10 @@ var unverifiedFlag = inputs.CommentFlag{
 }
 
 // Config configures a TicketSource. Endpoint (or Exec) and TicketID are
-// required. MeID is the signed-in user's id, "" falling back to the first
-// human user — the same attribution rule every other garnish writer uses.
+// required. MeID, when set, pins the viewer id Mine compares against;
+// when empty the source resolves it with app/viewer's one `{ viewer { id } }`
+// lookup — the same signed-in person every other garnish writer signs as,
+// never the first human on a list.
 type Config struct {
 	Endpoint string
 	APIKey   string
@@ -304,11 +307,19 @@ type side struct {
 	me       string
 }
 
-// fetch reads the thread and its joins.
+// fetch reads the thread and its joins. The viewer id (Mine) comes from
+// app/viewer's one `{ viewer { id } }` lookup when Config.MeID is empty —
+// the signed-in person, never the first human on a list. A key with no
+// viewer fails the read rather than guessing someone as "me".
 func (s *TicketSource) fetch(ctx context.Context, ticketID string) ([]inputs.Comment, map[string]string, error) {
 	comments, err := s.rows(ctx, "ticketComments", `{ ticketComments(filter:{ticketId:{_eq:`+quote(ticketID)+`}}, orderBy:[{field:CREATED_AT, direction:ASC}]) { id parentId body audience audienceGroupId authorId authorName authorAddress createdAt updatedAt resolution resolvedBy resolvedAt } }`)
 	if err != nil || len(comments) == 0 {
 		return nil, nil, err
+	}
+	if s.meID == "" {
+		if s.meID, err = viewer.ID(ctx, s.exec); err != nil {
+			return nil, nil, err
+		}
 	}
 	ids := make([]string, len(comments))
 	for i, c := range comments {
@@ -368,19 +379,15 @@ func (s *TicketSource) fetch(ctx context.Context, ticketID string) ([]inputs.Com
 		}
 	})
 	run("users", `{ users { id name email kind } }`, false, func(r []map[string]any) {
-		firstHuman := ""
+		// Author display names only: `me` (the Mine comparison) is the
+		// signed-in viewer, resolved once in fetch — never the first
+		// human on this list.
 		for _, u := range r {
 			name := str(u, "name")
 			if name == "" {
 				name = str(u, "email")
 			}
 			sd.users[str(u, "id")] = name
-			if firstHuman == "" && strings.EqualFold(str(u, "kind"), "human") {
-				firstHuman = str(u, "id")
-			}
-		}
-		if sd.me == "" {
-			sd.me = firstHuman
 		}
 	})
 	run("groups", `{ groups { id name path } }`, false, func(r []map[string]any) {

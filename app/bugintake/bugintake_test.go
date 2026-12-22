@@ -22,8 +22,8 @@ func (f *fakeExec) Execute(_ context.Context, doc string, vars map[string]any) (
 		return json.RawMessage(`{"workflowStates":[{"id":"st-conf","name":"confirmed"},{"id":"st-det","name":"detected"}]}`), nil
 	case strings.Contains(doc, "groups"):
 		return json.RawMessage(`{"groups":[{"id":"g-1"}]}`), nil
-	case strings.Contains(doc, "users"):
-		return json.RawMessage(`{"users":[{"id":"u-agent","kind":"agent"},{"id":"u-human","kind":"human"}]}`), nil
+	case strings.Contains(doc, "viewer"):
+		return json.RawMessage(`{"viewer":{"id":"u-human"}}`), nil
 	case strings.Contains(doc, "createBugs"):
 		return json.RawMessage(`{"createBugs":{"id":"bug-7"}}`), nil
 	}

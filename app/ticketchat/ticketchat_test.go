@@ -228,7 +228,7 @@ func TestPostSendsMutation(t *testing.T) {
 		t.Errorf("mutation input = %v", exec.vars["in"])
 	}
 	if in["authorId"] != "u-human" {
-		t.Errorf("mutation authorId = %v, want the HUMAN user", in["authorId"])
+		t.Errorf("mutation authorId = %v, want the signed-in viewer", in["authorId"])
 	}
 	if err := s.Post(context.Background(), exec, "   "); err == nil {
 		t.Error("blank post should fail, not file an empty comment")
@@ -289,8 +289,8 @@ func (s *stubExec) Execute(_ context.Context, document string, vars map[string]a
 	if strings.Contains(document, "groups") {
 		return json.RawMessage(fmt.Sprintf(`{"groups":[{"id":%q}]}`, s.groupsID)), nil
 	}
-	if strings.Contains(document, "users") {
-		return json.RawMessage(`{"users":[{"id":"u-agent","kind":"agent"},{"id":"u-human","kind":"human"}]}`), nil
+	if strings.Contains(document, "viewer") {
+		return json.RawMessage(`{"viewer":{"id":"u-human"}}`), nil
 	}
 	s.doc, s.vars = document, vars
 	return json.RawMessage(`{"createTicketComments":{"id":"c-9"}}`), nil

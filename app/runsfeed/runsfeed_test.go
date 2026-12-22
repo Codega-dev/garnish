@@ -376,8 +376,8 @@ func TestFile_CreatesRunInEntryState(t *testing.T) {
 			return `{"data":{"workflowStates":[` + sftStates + `]}}`
 		case strings.Contains(q, "groups"):
 			return `{"data":{"groups":[{"id":"g1"}]}}`
-		case strings.Contains(q, "users"):
-			return `{"data":{"users":[{"id":"u-bot","kind":"plugin"},{"id":"u-me","kind":"human"}]}}`
+		case strings.Contains(q, "viewer"):
+			return `{"data":{"viewer":{"id":"u-me"}}}`
 		}
 		return `{"data":{}}`
 	}

@@ -24,8 +24,8 @@ func (f *fakeExec) Execute(_ context.Context, doc string, vars map[string]any) (
 		return json.RawMessage(`{"workflowStates":[{"id":"st-rec","name":"recording"},{"id":"st-open","name":"open"}]}`), nil
 	case strings.Contains(doc, "groups"):
 		return json.RawMessage(`{"groups":[{"id":"g-1"}]}`), nil
-	case strings.Contains(doc, "users"):
-		return json.RawMessage(`{"users":[{"id":"u-agent","kind":"agent"},{"id":"u-human","kind":"human"}]}`), nil
+	case strings.Contains(doc, "viewer"):
+		return json.RawMessage(`{"viewer":{"id":"u-human"}}`), nil
 	case strings.Contains(doc, "createTasks"):
 		if f.createErr != nil {
 			return nil, f.createErr
@@ -73,7 +73,7 @@ func TestCreateFilesInOpenWithScopeSkill(t *testing.T) {
 		t.Errorf("templateId = %v, want no template id (typed tasks kind)", in["templateId"])
 	}
 	if in["ownerUserId"] != "u-human" {
-		t.Errorf("ownerUserId = %v, want the HUMAN user", in["ownerUserId"])
+		t.Errorf("ownerUserId = %v, want the signed-in viewer", in["ownerUserId"])
 	}
 	if in["groupId"] != "g-1" {
 		t.Errorf("groupId = %v, want g-1", in["groupId"])

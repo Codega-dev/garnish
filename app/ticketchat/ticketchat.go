@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -821,30 +822,13 @@ func (s *TicketChatSource) Post(ctx context.Context, exec Executor, text string)
 	return nil
 }
 
-// resolveAuthorID returns the human user a comment posts as: the first
-// HUMAN user visible to the key, the same rule intake uses for owner
-// attribution. The comments table carries a non-null author_id, so posting
-// without one fails validation instead of filing anonymously.
+// resolveAuthorID returns the signed-in viewer's user id a comment posts
+// as (app/viewer's one `{ viewer { id } }` lookup — never another user's
+// id). The comments table carries a non-null author_id, so posting without
+// one fails validation instead of filing anonymously; a key with no viewer
+// surfaces viewer.ErrNoViewer rather than substituting someone.
 func resolveAuthorID(ctx context.Context, exec Executor) (string, error) {
-	raw, err := exec.Execute(ctx, `{ users { id kind } }`, nil)
-	if err != nil {
-		return "", fmt.Errorf("look up users: %w", err)
-	}
-	var resp struct {
-		Users []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decode users: %w", err)
-	}
-	for _, u := range resp.Users {
-		if strings.EqualFold(u.Kind, "human") {
-			return u.ID, nil
-		}
-	}
-	return "", fmt.Errorf("no HUMAN user on the server to author the comment as")
+	return viewer.ID(ctx, exec)
 }
 
 // ResolveGroupID returns the first group id — the attribution group a
