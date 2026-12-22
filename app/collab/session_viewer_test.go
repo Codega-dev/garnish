@@ -62,6 +62,21 @@ func peerPair(t *testing.T, src string) (*editors.Editor, *Session, *editors.Edi
 	ctx := context.Background()
 	sessA.Start(ctx)
 	sessB.Start(ctx)
+	// Start opens the subscription on a goroutine: wait until both are
+	// attached before a test publishes inline to the relay.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		relay.mu.Lock()
+		subs := len(relay.subs[sessA.Channel()])
+		relay.mu.Unlock()
+		if subs >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sessions never subscribed: %d subscribers", subs)
+		}
+		time.Sleep(time.Millisecond)
+	}
 	t.Cleanup(func() { sessA.Close(); sessB.Close() })
 	if !sessA.Live() || !sessB.Live() {
 		t.Fatalf("sessions not live: A=%v B=%v", sessA.Live(), sessB.Live())
