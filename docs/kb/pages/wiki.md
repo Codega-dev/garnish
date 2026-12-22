@@ -25,9 +25,9 @@ page links open the page in the Wiki (see below). The sheet is declared in
 
 - **External** (`http(s)://`, `mailto:`) opens in the system browser.
 - **Internal** (a slug or relative path, `wiki://…`) opens that wiki page and
-  selects its sidebar node. Links use the riki clean URL form: `/dir/page/` for
-  `dir/page.md`, `/dir/` for the folder page `dir/_index.md`, `/` for the root
-  `_index.md`, and `/dir/page/#slug` for a heading. Older relative and `.md`
+  selects its sidebar node. Links use the riki clean URL form: `/dir/page/` for a
+  page `page.md` inside `dir`, `/dir/` for the folder page `_index.md` inside
+  `dir`, `/` for the root `_index.md`, and `/dir/page/#slug` for a heading. Older relative and `.md`
   forms still open.
 - **Anchors** (`#heading`) scroll the viewer to the heading. An internal href
   carrying a fragment (`page#section`, `page.md#section`) opens that page and

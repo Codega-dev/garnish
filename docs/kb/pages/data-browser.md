@@ -30,7 +30,7 @@ needs before it can apply a schema fragment. The server owns the rules
 does not repeat them. Generated `bindData` discards the error of `Update`, so
 `Groups.Wire` overrides it (`updateCell`): a refused write shows the server's
 message in the alert strip and reloads the tree. See omni's
-`docs/kb/user-tables.md`, "The group's handle".
+`../omni/docs/kb/user-tables.md`, "The group's handle".
 
 ## Loading
 

@@ -21,7 +21,7 @@ up `%T` in `WidgetRegistry`) it logs each `ConfigFields` name absent from the wi
 catalog-side names — `AllFields()` (Fields + Features + Style) plus every `ChildKinds[].Specs`
 name — and logs `BaseWidgetSchema.ConfigFields` against the catalog's bare `BaseWidget` entry
 plus `catalog.CommonFields()`. Snapshot: 2026-12-15, re-run against glimmer `../glimmer` with
-this plan's glimmer phase landed (the catalog field declarations, `catalog/builtin_basewidget.go`,
+this plan's glimmer phase landed (the catalog field declarations, `../glimmer/catalog/builtin_basewidget.go`,
 and the `catalog-save-access` gate that replaced `catalog-set-form`): the log is 150 rows
 across 48 widgets, every row as tabled below.
 
@@ -44,7 +44,7 @@ Reconciliation with the 2026-12-14 snapshot (491 rows across 69 widgets): 341 ro
 gap. Of the 341 *catalog it* rows, 331 are now declared under their own names, and 10 remain,
 re-kinded *alias* — the catalog lists them under another name (the Note column gives the
 catalog name and the evidence). Of the 9 *base* rows, 8 are now declared by
-`catalog/builtin_basewidget.go` (`Focusable`, `Inert`, `Resizable`, `SkipTabStop`,
+`../glimmer/catalog/builtin_basewidget.go` (`Focusable`, `Inert`, `Resizable`, `SkipTabStop`,
 `PrintBreakBefore`, `PrintBreakAfter`, `Shape`, `StyleRole`); only `Hints` remains. Two *not a
 property* rows left: `RuleEditor.PredicateText` and `RuleEditor.SchemaName`, now declared at
 `inputs/ruleeditor_catalog.go:30` and `:36`.
@@ -90,7 +90,7 @@ widget's catalog registration lives.
 - **style** — comes from `render.Style` (the per-state `*render.Style` slots, `render.TextAttr`,
   `render.Corners`), edited with `StyleSchema`, not a per-widget catalog field.
 - **base** — a `core.BaseWidget` field from `BaseWidgetSchema`; the catalog's `BaseWidget` entry
-  (`catalog/builtin_basewidget.go`) declares 8 of the 9 base properties. The row left, `Hints`,
+  (`../glimmer/catalog/builtin_basewidget.go`) declares 8 of the 9 base properties. The row left, `Hints`,
   wants a catalog-level decision, not a per-widget spec.
 - **dedicated path** — saved by its own code: child widget slots (`core.Widget` fields saved as
   child nodes), tree-shape element rows (see [Element fields](#element-tree-shape-fields)),
@@ -146,7 +146,7 @@ Every entry in `cmd/genwidgetschema/main.go`, and what it becomes in the end sta
 ### `curatedFields`
 
 Only `editors.Editor` is curated (`editors` is in `curatedOnlyPackages`). glimmer
-`editors/catalog_register.go` already declares every one of these, so none is in the gap.
+`../glimmer/editors/catalog_register.go` already declares every one of these, so none is in the gap.
 
 | Entry | End state |
 |---|---|
@@ -168,7 +168,7 @@ The generator emits an `Element` block only for a **struct field** of type `[]Na
 whose element does not embed BaseWidget (`treeShapeElement`, called from
 `collectConfigFields`). Method-backed slices are emitted as plain fields with no `Element`.
 glimmer has exactly one `ChildKind` today — `TreeCell` on `inputs.Tree`
-(`inputs/lists_catalog_register.go`) — and it is a lens over the owner's own fields (cell
+(`../glimmer/inputs/lists_catalog_register.go`) — and it is a lens over the owner's own fields (cell
 border, ink, gap), not a repeated row. So **no element struct has a matching ChildKind**.
 
 | Element struct | Emitted on | Element fields | Matching ChildKind | Recommendation |
@@ -205,7 +205,7 @@ there — or a parse-time alias in the style of `catalog.MigrateLegacySegmentedP
 
 | Place | File that persists | What, where | Keyed by schema field name | Migration on rename |
 |---|---|---|---|---|
-| Project variants | `app/models/variantio/check.go` (`WriteFile`, emit in `variantio/emit.go`, called from `pages/doc_io.go`) | `variants_gen.go`: `catalog.Variant` literals — `FieldOverrides{Field: "X"}`, `InspectorFields`, `FieldConditionals` map, `Descendants[].Overrides` | yes | **yes** — `variantio.Parse` reads the strings back verbatim |
+| Project variants | `app/models/variantio/check.go` (`WriteFile`, emit in `app/models/variantio/emit.go`, called from `pages/doc_io.go`) | `variants_gen.go`: `catalog.Variant` literals — `FieldOverrides{Field: "X"}`, `InspectorFields`, `FieldConditionals` map, `Descendants[].Overrides` | yes | **yes** — `variantio.Parse` reads the strings back verbatim |
 | Variants declared in source | `app/models/variantio/filevariants.go` (read side; written by hand or the above) | `catalog.Variant{…}` blocks inside `.glimmer.go` / registration files, served plugin panels | yes | **yes** — string data even though it sits in `.glimmer.go` |
 | glimmer built-in variants | `app/glimmervariantsrc/structural.go` (`WriteStructural`, from `cards/variants_editcells.go`) | rewrites glimmer `<pkg>/variants_builtin.go`: `Override{Field}`, `InspectorFields`, descendant overrides | yes | **yes** — on-disk source in glimmer with string field names (lands with the glimmer rename) |
 | Field conditions | `app/models/gowrite/gowrite.go` data section via `app/models/datasetio/conditions.go` (`EmitConditionVar`) | `models.FieldConditions{Target, Field: "Enabled", …}` vars; the field is also in the var name (`ConditionVarName`) and in `SetRowConditionals("Field", …)` / `conditions.Bind` | yes | **yes** — `datasetio.ParseConditions` reads `Field` verbatim |

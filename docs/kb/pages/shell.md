@@ -9,7 +9,7 @@ across shells — swapping the shell re-skins the app without touching
 page code.
 
 A shell is a **garnish construct**, not glimmer's. App shells must not
-leak into the framework (see `garnish/CLAUDE.md`, "no leaky abstractions
+leak into the framework (see `CLAUDE.md`, "no leaky abstractions
 in reverse"): glimmer owns `TabView` / `StackedWidget` / `Drawer` /
 `Button`; garnish owns what they mean as app navigation.
 
@@ -19,11 +19,12 @@ in reverse"): glimmer owns `TabView` / `StackedWidget` / `Drawer` /
 
 ## The six variants are different widgets, not catalog variants
 
-`ShellKind` (`pages/shell.go`) enumerates the layouts; `MainWidgetVariants`
-(`pages/shell_variants.go`) lifts them into picker data (summary + tunable
-`Chrome` fields — the same role `InspectorFields` plays for glimmer
-catalog variants). The runtime behind each kind is a distinct `AppShell`
-implementation built by `NewAppShell`, in two families:
+`ShellNav` (`../glimmer/inputs/appshell.go`) enumerates the layouts;
+`catalog.RegisterEnumVariants("AppShell", "Nav", …)`
+(`../glimmer/inputs/appshell_catalog.go`) lifts them into picker data (summary
++ tunable fields — the same role `InspectorFields` plays for glimmer catalog
+variants). The runtime behind each kind is glimmer's `AppShell`, built by
+`inputs.NewAppShell`, in two families:
 
 - **Tab-backed** (`rail`, `top-tabs`, and the tab strip inside
   `search-header`): a glimmer `TabView` (rail vs top strip differ only in
