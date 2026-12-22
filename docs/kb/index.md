@@ -70,7 +70,6 @@ Read the project README first for what garnish is; then:
   [preview-parity](conformance/preview-parity.md),
   [advisory-ratchet](conformance/advisory-ratchet.md),
   [scan-roots](conformance/scan-roots.md), [glyphs](conformance/glyphs.md),
-  [suppressions](conformance/suppressions.md),
   [package-docs](conformance/package-docs.md),
   [hand-drawing](conformance/hand-drawing.md) and
   [framework-discipline](conformance/framework-discipline.md); and under
