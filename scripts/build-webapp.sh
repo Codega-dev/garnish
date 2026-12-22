@@ -3,9 +3,9 @@
 # static web app (index.html + garnish.<hash>.wasm + .br + wasm_exec.js) into an
 # output directory.
 #
-# The output is published to an omni server with `omni app publish`
-# (API key from the OMNI_API_KEY environment variable); it is no longer
-# shipped inside the omni RPM.
+# The output is published through the omni MCP server with the `app_upload`
+# and `app_publish` tools (the signed-in session is the caller; no API key is
+# involved); it is no longer shipped inside the omni RPM.
 #
 # Usage:
 #   scripts/build-webapp.sh [OUT_DIR]        # default OUT_DIR: ./web/dist
