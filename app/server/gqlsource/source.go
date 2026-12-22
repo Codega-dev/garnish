@@ -117,6 +117,7 @@ type Source struct {
 	authFailFn  func()        // when non-nil, called once on a 401 auth error
 	query       string
 	queryText   string
+	queryErr    error  // non-nil when a configured name failed validation
 	wsURL       string // GraphQL subscription endpoint as ws:// or wss://
 	subQuery    string // the subscription operation text
 	fields      []Field
@@ -373,13 +374,22 @@ func New(cfg Config) *Source {
 	for i, f := range fields {
 		names[i] = f.Name
 	}
+	queryText, queryErr := buildQueryChecked(cfg.Query, names, cfg.ExtraFields, cfg.Filter, cfg.OrderBy)
+	wsURL := wsEndpoint(cfg.Endpoint)
+	subQuery := fmt.Sprintf("subscription { %sEvents { eventType } }", cfg.Query)
+	if queryErr != nil {
+		// A subscription is another request carrying the table name; keep the
+		// invalid source from dialling anything at all.
+		wsURL, subQuery = "", ""
+	}
 	return &Source{
 		endpoint:    cfg.Endpoint,
 		apiKey:      cfg.APIKey,
 		query:       cfg.Query,
-		queryText:   buildQuery(cfg.Query, names, cfg.ExtraFields, cfg.Filter, cfg.OrderBy),
-		wsURL:       wsEndpoint(cfg.Endpoint),
-		subQuery:    fmt.Sprintf("subscription { %sEvents { eventType } }", cfg.Query),
+		queryText:   queryText,
+		queryErr:    queryErr,
+		wsURL:       wsURL,
+		subQuery:    subQuery,
 		fields:      fields,
 		fieldNames:  names,
 		extraFields: append([]string(nil), cfg.ExtraFields...),
@@ -670,7 +680,13 @@ func (s *Source) Execute(ctx context.Context, query string, vars map[string]any)
 // list field equal to its table name. No core or packaged table name contains
 // an underscore, so the rule cannot misfire on them.
 func typeRoot(query string) string {
-	if query == "" || strings.Contains(query, "_") {
+	if query == "" {
+		return query
+	}
+	if err := ValidateGraphQLName("table", query); err != nil {
+		return encodeInvalidQuery(err)
+	}
+	if strings.Contains(query, "_") {
 		return query
 	}
 	return strings.ToUpper(query[:1]) + query[1:]
@@ -682,6 +698,9 @@ func typeRoot(query string) string {
 // emitted bindData reads them from the create-form widgets); the server coerces
 // them against <T>CreateInput. Call Reload after a successful create to re-page.
 func (s *Source) Create(ctx context.Context, fields map[string]any) (string, error) {
+	if err := ValidateGraphQLName("table", s.query); err != nil {
+		return "", err
+	}
 	t := typeRoot(s.query)
 	q := fmt.Sprintf("mutation($input: %sCreateInput!){ create%s(input: $input){ id } }", t, t)
 	data, err := s.Execute(ctx, q, map[string]any{"input": fields})
@@ -701,6 +720,9 @@ func (s *Source) Create(ctx context.Context, fields map[string]any) (string, err
 // engine's delete<T>(id: ID!) mutation from the list query field. Call Reload
 // after a successful delete to re-page.
 func (s *Source) Delete(ctx context.Context, id string) error {
+	if err := ValidateGraphQLName("table", s.query); err != nil {
+		return err
+	}
 	t := typeRoot(s.query)
 	q := fmt.Sprintf("mutation($id: ID!){ delete%s(id: $id) }", t)
 	_, err := s.Execute(ctx, q, map[string]any{"id": id})
@@ -712,6 +734,9 @@ func (s *Source) Delete(ctx context.Context, id string) error {
 // set of changed columns (the inline cell edit passes the one column it
 // changed). The server reports the change back through Watch.
 func (s *Source) Update(ctx context.Context, id string, fields map[string]any) error {
+	if err := ValidateGraphQLName("table", s.query); err != nil {
+		return err
+	}
 	t := typeRoot(s.query)
 	q := fmt.Sprintf("mutation($id: ID!, $input: %sUpdateInput!){ update%s(id: $id, input: $input){ id } }", t, t)
 	_, err := s.Execute(ctx, q, map[string]any{"id": id, "input": fields})
@@ -741,6 +766,12 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 		s.enqueue(done, inputs.Page{Total: streamingTotal}, nil)
 		return
 	}
+	if s.queryErr != nil {
+		err := s.queryErr
+		s.mu.Unlock()
+		s.enqueue(done, inputs.Page{Total: streamingTotal}, err)
+		return
+	}
 	if offset == 0 {
 		s.nextOff = 0
 		s.exhausted = false
@@ -763,6 +794,11 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 	// Snapshot under the lock: SetFilter, SetRules and SetSort rewrite the
 	// query text from the UI goroutine while this page is in flight.
 	queryText := s.queryText
+	if err := decodeInvalidQuery(queryText); err != nil {
+		s.mu.Unlock()
+		s.enqueue(done, inputs.Page{Total: streamingTotal}, err)
+		return
+	}
 	s.mu.Unlock()
 
 	lim := limit
