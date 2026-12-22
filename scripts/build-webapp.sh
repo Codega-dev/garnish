@@ -107,5 +107,7 @@ fi
 echo "==> Web app assembled in ${OUT_DIR}:"
 ls -la "${OUT_DIR}"
 echo
-echo "Next: publish the built app to an omni server (API key from OMNI_API_KEY):"
-echo "  omni app publish -server <origin> -dir ${OUT_DIR}"
+echo "Next: publish the built app in ${OUT_DIR} through the omni MCP server:"
+echo "  1. Call app_upload with the files under ${OUT_DIR}; it returns one upload address per file."
+echo "  2. PUT each file to the address it returns."
+echo "  3. Call app_publish to make the version live."
