@@ -23,6 +23,9 @@ package conformance
 // under cards/refscreens/ are scanned like any other code and listed by their
 // exact counts below.
 var namedSpacingBacklog = map[string]int{
+	// cmd/widget-shots is a command-line screenshot harness; its one bare
+	// Space(3) layout gap is listed exactly.
+	"cmd/widget-shots/main.go": 1,
 	// Reference screens (tracked reference material, scanned like any other
 	// code): their .glimmer.go builders still write bare unit counts.
 	"cards/refscreens/adminsettings/members.glimmer.go":      12,

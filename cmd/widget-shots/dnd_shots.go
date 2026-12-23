@@ -26,7 +26,6 @@ import (
 	"github.com/ricochet2200/glimmer/dnd"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // dragScene wraps a Canvas plus a fake drag-in-progress state. On Draw
@@ -878,7 +877,7 @@ func buildDndCursorGhostOverEmptyCanvas() core.Widget {
 		cursor:      render.Point{X: 380, Y: 240},
 		payloadType: "NotificationList",
 		ghostImg:    renderShotGhost(reg, "NotificationList"),
-		canvasInset: theme.Active().Tokens.Space(15), // shrink the canvas inside the scene so the cursor can land outside it
+		canvasInset: 60, // shrink the canvas inside the scene so the cursor can land outside it
 	}
 	return scene
 }

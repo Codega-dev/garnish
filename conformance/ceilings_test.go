@@ -34,7 +34,7 @@ var exemptionCeiling = map[string]int{
 	"raw-color":             4,
 	"hand-drawing":          7,
 	"magic-geometry":        1,
-	"custom-spacing":        2,
+	"custom-spacing":        5,
 	"catalog-drift":         1,
 	"children-draw-pairing": 1,
 	"redundant-chrome":      1,

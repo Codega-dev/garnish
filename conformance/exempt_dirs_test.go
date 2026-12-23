@@ -51,8 +51,8 @@ func underExemptDir(rel, key string) bool {
 // directory must have an explicit entry in exemptDirectoryReasons whose reason
 // says what it is and why it is out of scope — a reason that calls it
 // "untracked" fails here. This is the check that would have caught
-// cards/refscreens/ being exempted as untracked scratch while all 53 of its Go
-// files were committed: they are now scanned like any other tracked Go code
+// cards/refscreens/ being exempted as never-committed scratch while all 53 of its
+// Go files were committed: they are now scanned like any other tracked Go code
 // (the cards/refscreens exemption was removed), and the remaining exempt
 // directories each carry an explicit non-untracked reason.
 func TestNoExemptTrackedDirectory(t *testing.T) {

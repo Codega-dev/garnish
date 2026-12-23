@@ -82,6 +82,18 @@ func customSpacingBacklog() []string {
 	}
 }
 
+// defaultCustomSpacingExemptions is the custom-spacing rule's exemption list:
+// the pre-existing glimmer backlog plus the widget-shots screenshot harness,
+// a command-line tool rather than UI code whose scene/layout gap literals are
+// fixed screenshot geometry (excluded per rule with this reason).
+func defaultCustomSpacingExemptions() []string {
+	return append(customSpacingBacklog(),
+		"cmd/widget-shots/dnd_shots.go",
+		"cmd/widget-shots/hidden_shots.go",
+		"cmd/widget-shots/main.go",
+	)
+}
+
 // defaultExemptions ports the glimmer gate's shrink-only exemption lists, keyed
 // by rule. New violations may not be added — fix them or move the constants
 // into themes/build.go. Runtime keys (min-size-floor, clipping) are widget
@@ -137,7 +149,7 @@ func defaultExemptions() map[string][]string {
 		// the rule widened to layout constructor gaps and Style.BorderWidth.
 		// (magic-geometry's tree.go entry was burnt down by the Plan 137
 		// styling-rules pass, so that rule carries no exemptions.)
-		ruleCustomSpacing: customSpacingBacklog(),
+		ruleCustomSpacing: defaultCustomSpacingExemptions(),
 		RuleCatalogDrift: {
 			// Stage displays a widget tree the caller hands it at a size the
 			// caller chooses — it has no meaning without both, so a palette

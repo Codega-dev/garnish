@@ -30,7 +30,7 @@ import (
 // whatever the worktree directory is named.
 //
 // Tracked reference screens under cards/refscreens/ are ordinary files now
-// (the old untracked-scratch exemption was removed): their advisory findings
+// (the old never-committed exemption was removed): their advisory findings
 // count and are listed here like any other file.
 
 // advisoryOwnCeiling names the advisory rules that carry their own ceiling
