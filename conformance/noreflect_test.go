@@ -9,11 +9,12 @@ import (
 
 // garnishFixtureRoot writes files into a temp tree shaped like the garnish
 // repository and returns the Config DefaultConfig hands the rule: every root
-// labels garnish, they share one RepoRoot, and nothing is exempted. The rule
-// then walks the repository rather than the union of the root directories, so
-// the fixture can prove both halves of that: a listed root is read, and so is a
-// directory no root lists.
-func garnishFixtureRoot(t *testing.T, files map[string]string) Config {
+// labels garnish, they share one RepoRoot (the temp tree), and nothing is
+// exempted. The rule then walks the repository from RepoRoot rather than from
+// the union of the root directories, so the fixture proves both halves of
+// that: a root DefaultConfig lists is read, and so is a directory no root
+// lists. `listed` names the directories the roots point at.
+func garnishFixtureRoot(t *testing.T, files map[string]string, listed ...string) Config {
 	t.Helper()
 	dir := t.TempDir()
 	for name, src := range files {
@@ -25,17 +26,18 @@ func garnishFixtureRoot(t *testing.T, files map[string]string) Config {
 			t.Fatal(err)
 		}
 	}
-	roots := []Root{
-		{Dir: filepath.Join(dir, "app"), RepoRoot: dir, Repo: "garnish", Tier: Consumer},
-		{Dir: filepath.Join(dir, "cards"), RepoRoot: dir, Repo: "garnish", Tier: Consumer},
-		{Dir: filepath.Join(dir, "widgets"), RepoRoot: dir, Repo: "garnish", Tier: Consumer},
+	var roots []Root
+	for _, d := range listed {
+		roots = append(roots, Root{Dir: filepath.Join(dir, d), RepoRoot: dir, Repo: "garnish", Tier: Consumer})
 	}
 	return Config{Roots: roots}
 }
 
 // TestNoRuntimeReflectCoversEveryGarnishDirectory is the scope test: a reflect
 // import is a finding in every top-level directory of garnish — including one
-// no root lists — at either tier, whatever the file's import name or build tag.
+// no root lists — whatever the file's import name or build tag. The roots here
+// are the ones DefaultConfig lists for garnish (widgets, cards, pages and the
+// app/ UI packages); cmd, conformance and scripts are covered by the walk.
 func TestNoRuntimeReflectCoversEveryGarnishDirectory(t *testing.T) {
 	cfg := garnishFixtureRoot(t, map[string]string{
 		// A listed root.
@@ -55,7 +57,7 @@ func TestNoRuntimeReflectCoversEveryGarnishDirectory(t *testing.T) {
 		"app/jsbad.go": "//go:build js\n\npackage app\n\nimport \"reflect\"\n\nvar _ = reflect.TypeOf(0)\n",
 		// The message names the means.
 		"app/message.go": "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
-	})
+	}, "app", "cards", "pages", "widgets")
 
 	got := CheckNoRuntimeReflect(cfg)
 	byFile := map[string]int{}
@@ -89,7 +91,8 @@ func TestNoRuntimeReflectCoversEveryGarnishDirectory(t *testing.T) {
 }
 
 // TestNoRuntimeReflectSkipsTestFilesTestdataAndComments is the negative half:
-// the three shapes the rule must not read.
+// the shapes the rule must not read — a test file, testdata, a hidden
+// directory, and the word in a comment.
 func TestNoRuntimeReflectSkipsTestFilesTestdataAndComments(t *testing.T) {
 	cfg := garnishFixtureRoot(t, map[string]string{
 		// A test file is not shipped, so it is not checked.
@@ -101,7 +104,7 @@ func TestNoRuntimeReflectSkipsTestFilesTestdataAndComments(t *testing.T) {
 		".git/hooks/x.go": "package hooks\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
 		// The word in a comment carries no import.
 		"app/comment.go": "package app\n\n// gridEqual avoids reflect.DeepEqual on purpose.\nvar x = 1\n",
-	})
+	}, "app", "widgets")
 
 	if got := CheckNoRuntimeReflect(cfg); len(got) != 0 {
 		t.Errorf("want no findings, got %+v", got)
@@ -118,7 +121,7 @@ func TestNoRuntimeReflectSkipsReviewMutants(t *testing.T) {
 		"cards/panel_mut_delete.go": "package cards\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
 		// A mutant-shaped name that is not a file the walk skips is still read.
 		"app/mutant.go": "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
-	})
+	}, "app", "cards", "widgets")
 
 	got := CheckNoRuntimeReflect(cfg)
 	for _, f := range got {
@@ -137,7 +140,7 @@ func TestNoRuntimeReflectSkipsReviewMutants(t *testing.T) {
 func TestNoRuntimeReflectHasNoExemption(t *testing.T) {
 	cfg := garnishFixtureRoot(t, map[string]string{
 		"app/bad.go": "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
-	})
+	}, "app")
 	if len(defaultExemptions()[ruleNoReflect]) != 0 {
 		t.Errorf("%s carries exemptions in defaultExemptions: %v", ruleNoReflect, defaultExemptions()[ruleNoReflect])
 	}
