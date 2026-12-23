@@ -114,10 +114,11 @@ func (o *Objectives) retry() {
 	}
 }
 
-// showLoadError shows the declared error state and hides the empty state:
-// a failed load says nothing about whether there are objectives. Cards
-// already stamped from an earlier load stay as they were.
+// showLoadError shows the declared error state and hides the empty and
+// loading states: a failed load says nothing about whether there are
+// objectives. Cards already stamped from an earlier load stay as they were.
 func (o *Objectives) showLoadError() {
+	o.setLoadingShown(false)
 	o.setErrorShown(true)
 	if empty, _ := core.FindByID(o, "ObjectivesEmpty").(*inputs.Card); empty != nil {
 		empty.SetVisible(!o.errorShown())
@@ -137,18 +138,27 @@ func (o *Objectives) setErrorShown(shown bool) {
 	}
 }
 
+// setLoadingShown shows or hides the declared loading state.
+func (o *Objectives) setLoadingShown(shown bool) {
+	if loading, _ := core.FindByID(o, "ObjectivesLoading").(*inputs.Card); loading != nil {
+		loading.SetVisible(shown)
+	}
+}
+
 // wireCards hands the sorted list to the stamped host, ordered missed, active, met.
-// It is called only for a successful load, so it also hides the error state.
-// It is the objectives-wire half of the page: Build() declares the host
-// and an empty-state note, this hands the sorted rows to the stamped host,
-// shows the note when there is nothing to show, and hides the host then so
-// the page still paints instead of going blank.
+// It is called only for a successful load, so it also hides the error state
+// and the loading state (whether or not there are rows to show).
+// It is the objectives-wire half of the page: Build() declares the host,
+// a loading state and an empty-state note, this hands the sorted rows to
+// the stamped host, shows the note when there is nothing to show, and hides
+// the host then so the page still paints instead of going blank.
 func (o *Objectives) wireCards(objs []Objective) {
 	host := o.cardsHost()
 	if host == nil {
 		return
 	}
 	empty, _ := core.FindByID(o, "ObjectivesEmpty").(*inputs.Card)
+	o.setLoadingShown(false)
 	o.setErrorShown(false)
 	sorted := append([]Objective(nil), objs...)
 	sortObjectives(sorted)
