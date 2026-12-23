@@ -33,6 +33,24 @@ offers no model controls.
 Every edit writes the whole settings file immediately, so the form and
 the on-disk file agree.
 
+## When a save fails
+
+A write that fails (read-only profile, full disk, a locked file) is never
+silent. The page raises an error toast on the topic `settings: save`
+saying which setting could not be saved and the underlying reason; it
+never prints the key or any token. A later failure replaces the toast, and
+the next successful save clears it. Where the control can show what is
+persisted, it does: the ask-first switch and the API key's configuration
+snap back to the stored value. The text fields keep what was typed, so the
+next successful save writes it.
+
+Sign-out is all or nothing. The key is cleared from the configuration, the
+field and the signed-in line only once the file has been written; if the
+write fails the key stays everywhere, the page still reads "Signed in", the
+sign-out action stays offered, and the failure is reported — so the page
+never claims signed-out while the key is on disk and would be used at the
+next start.
+
 ## In the browser
 
 In the browser the data server is the origin the page was served from
