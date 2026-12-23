@@ -179,8 +179,14 @@ func EmitBindData(datasets []models.Dataset, bc BindContext) (string, error) {
 	if strings.Contains(bodyStr, "cfg.") || strings.Contains(bodyStr, "(cfg,") {
 		b.WriteString("\tcfg := appsettings.Load()\n")
 	}
+	// The watch context is cancellable and its cancel is registered on the
+	// page receiver, so FireUnmount (a permanent RemoveChild) stops every
+	// source this bindData started watching. context.Background() cannot be
+	// cancelled, so those subscriptions and their goroutines outlived the
+	// page — and each shell rebuild adds a fresh set.
 	if strings.Contains(bodyStr, "Watch(ctx)") {
-		b.WriteString("\tctx := context.Background()\n")
+		b.WriteString("\tctx, cancel := context.WithCancel(context.Background())\n")
+		fmt.Fprintf(&b, "\t%s.AddUnmountCancel(cancel)\n", recv)
 	}
 	if b.Len() == 0 {
 		// No preamble: drop the body's leading blank line so bindData doesn't

@@ -116,8 +116,11 @@ func TestEmitBindData_TableSourceDeclaresPreamble(t *testing.T) {
 	if !strings.Contains(got, "cfg := appsettings.Load()") {
 		t.Errorf("table source must declare cfg:\n%s", got)
 	}
-	if !strings.Contains(got, "ctx := context.Background()") {
-		t.Errorf("watched table source must declare ctx:\n%s", got)
+	if !strings.Contains(got, "ctx, cancel := context.WithCancel(context.Background())") {
+		t.Errorf("watched table source must declare a cancellable ctx:\n%s", got)
+	}
+	if !strings.Contains(got, "p.AddUnmountCancel(cancel)") {
+		t.Errorf("the cancel must be registered on the page receiver:\n%s", got)
 	}
 }
 
@@ -276,7 +279,8 @@ func TestEmitBindData_RowsAndScalar(t *testing.T) {
 	parseBody(t, got)
 	for _, want := range []string{
 		"cfg := appsettings.Load()",
-		"ctx := context.Background()",
+		"ctx, cancel := context.WithCancel(context.Background())",
+		"p.AddUnmountCancel(cancel)",
 		// widgets resolved once
 		`tickets_table, _ := core.FindByID(p, "tickets-table").(*inputs.Tree)`,
 		`count_label, _ := core.FindByID(p, "count-label").(*inputs.Label)`,
@@ -448,8 +452,8 @@ func TestEmitBindData_ManualOmitsWatch(t *testing.T) {
 	if strings.Contains(got, ".Watch(") {
 		t.Errorf("RefreshManual should not start a Watch:\n%s", got)
 	}
-	if strings.Contains(got, "ctx := context.Background()") {
-		t.Errorf("no Watch → no ctx needed:\n%s", got)
+	if strings.Contains(got, "context.WithCancel") || strings.Contains(got, "AddUnmountCancel") {
+		t.Errorf("no Watch → no ctx or unmount cancel needed:\n%s", got)
 	}
 	if !strings.Contains(got, "Manual: true") {
 		t.Errorf("RefreshManual should set Manual: true:\n%s", got)
