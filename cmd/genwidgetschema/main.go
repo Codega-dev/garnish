@@ -161,10 +161,6 @@ var skipConfigFields = map[string]bool{
 	"BorderColorToken":     true,
 	"GradientStartToken":   true,
 	"GradientEndToken":     true,
-	// DisableGutters is Accordion's dead option that glimmer is removing in
-	// Epic 1116; it is skipped so glimmer can delete the field without
-	// breaking this build, and the entry is removed once the field is gone.
-	"DisableGutters": true,
 }
 
 // auxPackages are additional packages we always need to load so the type
