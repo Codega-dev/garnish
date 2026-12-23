@@ -45,6 +45,13 @@ func applyOverrides(t *theme.Theme, overrides []StyleOverride) {
 	}
 }
 
+// stylePathSegment is one dotted-path part: a field name and an optional
+// array index (-1 when absent). The generated resolver consumes these.
+type stylePathSegment struct {
+	name  string
+	index int
+}
+
 // resolveStylePtr walks the dotted path through t and returns the address
 // of the *render.Style field at the leaf. Supports "Field[N]" array
 // indexing (used for ButtonVariants).

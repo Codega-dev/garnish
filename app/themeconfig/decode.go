@@ -205,6 +205,37 @@ func decodeInt(fset *token.FileSet, expr ast.Expr) (int, error) {
 	return int(n), nil
 }
 
+// decodeUint handles integer literals for unsigned destinations, rejecting
+// negative values.
+func decodeUint(fset *token.FileSet, expr ast.Expr) (uint64, error) {
+	n, err := decodeInt(fset, expr)
+	if err != nil {
+		return 0, err
+	}
+	if n < 0 {
+		return 0, fmt.Errorf("%s: negative value %d in unsigned field", posOf(fset, expr), n)
+	}
+	return uint64(n), nil
+}
+
+// decodeString requires a basic string literal.
+func decodeString(fset *token.FileSet, expr ast.Expr) (string, error) {
+	s, ok := stringLit(expr)
+	if !ok {
+		return "", fmt.Errorf("%s: expected string literal", posOf(fset, expr))
+	}
+	return s, nil
+}
+
+// stripAddr removes a leading & from expr, matching the pointer decoder's
+// treatment of &T{...} and T{...} alike.
+func stripAddr(expr ast.Expr) ast.Expr {
+	if unary, ok := expr.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		return unary.X
+	}
+	return expr
+}
+
 // decodeFloat accepts INT and FLOAT literals, with optional unary -.
 func decodeFloat(fset *token.FileSet, expr ast.Expr) (float64, error) {
 	if unary, ok := expr.(*ast.UnaryExpr); ok && unary.Op == token.SUB {
