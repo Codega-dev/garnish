@@ -460,13 +460,14 @@ func (c *WorkflowStateCard) Executor() string {
 // SetExecutorOptions replaces the executor picker options with the live
 // names (distinct executors across the kind's workflow), keeping the
 // current pick (free-solo shows it even when off-list).
+//
+// It never publishes through OnBindingFieldChanged: the combo's own
+// SetOptions publishes a clear event when the current value is off the new
+// list, which the picker's subscriber would take for a user commit. The
+// list is therefore swapped only when the pick is on it, and an off-list
+// pick is kept as-is (the free-solo value the trigger already shows).
 func (c *WorkflowStateCard) SetExecutorOptions(names []string) {
-	if c.executorCombo == nil {
-		return
-	}
-	cur := c.executorCombo.Value()
-	c.executorCombo.SetOptions(names)
-	c.executorCombo.SetValue(cur)
+	setComboOptionsQuietly(c.executorCombo, names)
 }
 
 // SetModel seeds the model picker from the state's live model column
@@ -488,14 +489,38 @@ func (c *WorkflowStateCard) Model() string {
 
 // SetModelOptions replaces the model picker options with the live names
 // (distinct models across the kind's workflow), keeping the current pick
-// (free-solo shows it even when off-list).
+// (free-solo shows it even when off-list). Like SetExecutorOptions it never
+// publishes through OnBindingFieldChanged.
 func (c *WorkflowStateCard) SetModelOptions(names []string) {
-	if c.modelCombo == nil {
+	setComboOptionsQuietly(c.modelCombo, names)
+}
+
+// setComboOptionsQuietly replaces combo's options without publishing a
+// change event. glimmer's SetOptions publishes a clear when the current
+// value is off the new list (retainSelectionOnOptionChange); the binding
+// pickers subscribe to exactly that event as a user commit, so a
+// programmatic option refresh must not reach it. When the pick is off the
+// new list the options are left alone: the trigger keeps showing the
+// free-solo value, and the list is refreshed once the pick is on it.
+func setComboOptionsQuietly(combo *inputs.ComboBox, names []string) {
+	if combo == nil {
 		return
 	}
-	cur := c.modelCombo.Value()
-	c.modelCombo.SetOptions(names)
-	c.modelCombo.SetValue(cur)
+	cur := combo.Value()
+	if cur != "" {
+		onList := false
+		for _, n := range names {
+			if n == cur {
+				onList = true
+				break
+			}
+		}
+		if !onList {
+			return
+		}
+	}
+	combo.SetOptions(names)
+	combo.SetValue(cur)
 }
 
 // SetLevel seeds the level picker from the state's level (0 selects
