@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"reflect"
 
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -21,7 +20,8 @@ type StyleOverride struct {
 
 // Parse reads path with go/parser, finds the top-level Tokens and (optional)
 // Overrides var declarations, and decodes their composite literals into
-// strongly-typed values using reflection on theme.Tokens / render.Style.
+// strongly-typed values through the generated typed decoders for
+// theme.Tokens / render.Style.
 //
 // Errors carry file:line so an invalid token in a hand-edited theme file
 // points the author at the offending location.
@@ -64,7 +64,7 @@ func Parse(path string) (theme.Tokens, []StyleOverride, error) {
 	}
 
 	var tokens theme.Tokens
-	if err := decodeStruct(fset, tokensLit, reflect.ValueOf(&tokens).Elem()); err != nil {
+	if err := decodeStructTokens(fset, tokensLit, &tokens); err != nil {
 		return theme.Tokens{}, nil, fmt.Errorf("Tokens: %w", err)
 	}
 
@@ -98,7 +98,7 @@ func decodeOverrides(fset *token.FileSet, lit *ast.CompositeLit) ([]StyleOverrid
 			return nil, fmt.Errorf("%s: override value must be a render.Style{...} composite literal", posOf(fset, kv.Value))
 		}
 		var style render.Style
-		if err := decodeStruct(fset, valLit, reflect.ValueOf(&style).Elem()); err != nil {
+		if err := decodeStructStyle(fset, valLit, &style); err != nil {
 			return nil, fmt.Errorf("override %q: %w", key, err)
 		}
 		out = append(out, StyleOverride{Path: key, Style: &style})
