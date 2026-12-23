@@ -65,8 +65,8 @@ and is never flagged.
 The compliant home is a column `CellTemplate`: `Widget` names the catalog
 widget, an optional `Variant` is the fixed look, `Set` carries fixed data
 values, and `Props` binds row data — declared up front where the designer can
-see it (see glimmer `docs/kb/widgets/inputs/tree/` and
-`inputs/tree_celltemplate.go`). The designer's Build reader and the dataset
+see it (see glimmer `../glimmer/docs/kb/widgets/inputs/tree/` and
+`../glimmer/inputs/tree_celltemplate.go`). The designer's Build reader and the dataset
 codec both round-trip it: `TestTreeColumnCellTemplateRoundTripVariantAndSet`
 and `TestTreeColumnCellTemplateRoundTrip` in `app/sourcetrip/`, and
 `TestCellTemplate_RoundTripsVariantAndSet` in `app/models/datasetio/`.

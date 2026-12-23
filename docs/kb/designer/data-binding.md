@@ -70,7 +70,7 @@ own field.
 A column may also carry a **Total** (`TreeColumn.Aggregate`, set from the
 Display step's Total picker): when the Tree's `ShowTotals` is on, the totals
 row reduces that column over the complete set the source holds, not only the
-rows loaded on screen. See glimmer's `widgets/inputs/tree/totals.md`.
+rows loaded on screen. See glimmer's `../glimmer/docs/kb/widgets/inputs/tree/totals.md`.
 
 A used field the live schema no longer carries reads **missing** — rename
 and delete drift from the UML page or another designer surface here. The

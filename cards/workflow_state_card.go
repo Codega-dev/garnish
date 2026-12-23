@@ -420,12 +420,15 @@ func (c *WorkflowStateCard) Handler() string {
 
 // SetHandlerOptions replaces the handler picker options with the live
 // names (distinct handlers across the kind's workflow), keeping the
-// current pick (free-solo shows it even when off-list).
+// current pick (free-solo shows it even when off-list). The refresh never
+// publishes through SubscribeChanged: the value is cleared first so glimmer
+// takes its no-prior-selection path, then restored.
 func (c *WorkflowStateCard) SetHandlerOptions(names []string) {
 	if c.handlerCombo == nil {
 		return
 	}
 	cur := c.handlerCombo.Value()
+	c.handlerCombo.SetValue("")
 	c.handlerCombo.SetOptions(names)
 	c.handlerCombo.SetValue(cur)
 }
@@ -459,12 +462,15 @@ func (c *WorkflowStateCard) Executor() string {
 
 // SetExecutorOptions replaces the executor picker options with the live
 // names (distinct executors across the kind's workflow), keeping the
-// current pick (free-solo shows it even when off-list).
+// current pick (free-solo shows it even when off-list). The refresh never
+// publishes through SubscribeChanged: the value is cleared first so glimmer
+// takes its no-prior-selection path, then restored.
 func (c *WorkflowStateCard) SetExecutorOptions(names []string) {
 	if c.executorCombo == nil {
 		return
 	}
 	cur := c.executorCombo.Value()
+	c.executorCombo.SetValue("")
 	c.executorCombo.SetOptions(names)
 	c.executorCombo.SetValue(cur)
 }
@@ -488,12 +494,15 @@ func (c *WorkflowStateCard) Model() string {
 
 // SetModelOptions replaces the model picker options with the live names
 // (distinct models across the kind's workflow), keeping the current pick
-// (free-solo shows it even when off-list).
+// (free-solo shows it even when off-list). The refresh never publishes
+// through SubscribeChanged: the value is cleared first so glimmer takes its
+// no-prior-selection path, then restored.
 func (c *WorkflowStateCard) SetModelOptions(names []string) {
 	if c.modelCombo == nil {
 		return
 	}
 	cur := c.modelCombo.Value()
+	c.modelCombo.SetValue("")
 	c.modelCombo.SetOptions(names)
 	c.modelCombo.SetValue(cur)
 }

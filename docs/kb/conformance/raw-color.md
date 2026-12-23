@@ -42,5 +42,5 @@ it on the widget as a `theme.ColorValue` field.
 - The check does not honour the line directive `// conformance:ignore`.
 - The only exemption is the file-level list: the `raw-color` entry
   (`ruleRawColor`) in `defaultExemptions` in `conformance/config_default.go`,
-  which lists `inputs/colorutil.go`.
+  which lists `../glimmer/inputs/colorutil.go`.
 - The list only shrinks: a new entry is never added.

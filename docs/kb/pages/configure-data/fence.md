@@ -11,8 +11,6 @@ Context file: [../configure-data.md](../configure-data.md).
 
 ## source
 
-![source](fence.assets/source.png)
-
 **Config:** A bound `query: table` block; wizard opened from the block's gear.
 
 **Expect:** The source cards with the block's bound table showing in the
@@ -21,16 +19,12 @@ flow from an empty picker.
 
 ## columns
 
-![columns](fence.assets/columns.png)
-
 **Config:** Second step; the block's authored columns included.
 
 **Expect:** The same single list as a rows target. Settings the block's
 document cannot persist are absent, not disabled.
 
 ## filter
-
-![filter](fence.assets/filter.png)
 
 **Config:** The block carries one editable fixed-value condition plus an
 authored expression the wizard cannot represent (a list-membership filter).

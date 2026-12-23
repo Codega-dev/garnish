@@ -140,7 +140,7 @@ catalog widgets only, geometry from `Space` multiples, no dead controls
   buttons sit under their thumbnail at natural width.
 - The mci service seam: `mci.page.*` handlers, the bundle with three
   alternatives, the per-project pool and the feedback log
-  (`docs/kb/plugins/mci/page-model.md` on the mci side).
+  (`../mci/docs/kb/plugins/mci/page-model.md` on the mci side).
 
 ## Annotations
 
