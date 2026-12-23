@@ -80,7 +80,6 @@ func TestSetWidgetField_ErrorsNeverPanic(t *testing.T) {
 	}
 }
 
-
 // TestSetWidgetField_Visible opens the common Visible field: a row may show or
 // hide a widget per row.
 func TestSetWidgetField_Visible(t *testing.T) {

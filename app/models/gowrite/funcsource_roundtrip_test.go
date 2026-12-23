@@ -128,11 +128,11 @@ func TestFuncSourceContainerTemplate_RoundTripsThroughSave(t *testing.T) {
 		t.Fatal("add template")
 	}
 	doc.Datasets = []models.Dataset{{
-		Name:       "lanes",
-		Target:     "lanes",
-		SourceFunc: &models.FuncSource{Recv: "Variants", Name: "LanesSource"},
+		Name:         "lanes",
+		Target:       "lanes",
+		SourceFunc:   &models.FuncSource{Recv: "Variants", Name: "LanesSource"},
 		ItemBindings: []models.RecordFieldBinding{{Target: "title", Column: "title", Field: "Text"}},
-		ItemWires:   []models.ItemWire{{Sender: "rm", Signal: "Clicked", Method: "RemoveLane", PassKey: true}},
+		ItemWires:    []models.ItemWire{{Sender: "rm", Signal: "Clicked", Method: "RemoveLane", PassKey: true}},
 	}}
 
 	src, err := EmitFile(catalog.New(), doc, "widgets", "Variants")

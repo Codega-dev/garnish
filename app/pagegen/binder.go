@@ -143,8 +143,8 @@ func (b Binder) BindPage(page *Page) []Gap {
 
 // boundColumn is one spec field resolved all the way to its GraphQL name.
 type boundColumn struct {
-	spec     string
-	gql      string
+	spec string
+	gql  string
 	// base is the DSL base type the column carries ("int", "decimal",
 	// "text", …); the applied schema wins over the generated mapping when
 	// both are present.

@@ -93,7 +93,7 @@ off-spec line, and the reason travels with the code.
 | `empty-container` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckEmptyContainer` | listed | [page-check-gate.md](page-check-gate.md) |
 | `field-fuzz` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckFieldFuzzAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
 | `go-built-cells` | Blocking | static | `garnish/...` | `conformance:CheckGoBuiltCells` | empty | [go-built-cells.md](go-built-cells.md) |
-| `gofmt` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | empty | [gofmt.md](gofmt.md) |
+| `gofmt` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | empty | [gofmt.md](gofmt.md) |
 | `hand-compose` | Blocking | static | `garnish/...` | `conformance:CheckHandCompose` | listed | [hand-compose.md](hand-compose.md) |
 | `hand-drawing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckHandDrawing` | listed | [hand-drawing.md](hand-drawing.md) |
 | `hand-wiring` | Advisory + ceiling | static | `garnish/pages/...`, `garnish/cards/...` | `conformance:CheckHandWiring` | listed | [hand-wiring.md](hand-wiring.md) |

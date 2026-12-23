@@ -140,7 +140,7 @@ func TestRoundTrip_FuncsAndItemWires(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-EmitFile: %v", err)
 	}
-		if string(again) != string(src) {
+	if string(again) != string(src) {
 		t.Errorf("second emit differs from first:\n--- first ---\n%s\n--- second ---\n%s", src, again)
 	}
 }

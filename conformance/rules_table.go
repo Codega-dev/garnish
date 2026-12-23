@@ -25,7 +25,7 @@ func ruleTable() []Rule {
 		// gobuiltcells.go
 		Rule{Name: ruleGoBuiltCells, Severity: Blocking, RLWeight: 0.10, Check: CheckGoBuiltCells},
 		// gofmt.go
-		Rule{Name: ruleGofmt, Severity: Advisory, Check: CheckGofmt},
+		Rule{Name: ruleGofmt, Severity: Blocking, Check: CheckGofmt},
 		// handcompose.go
 		Rule{Name: ruleHandCompose, Severity: Blocking, Check: CheckHandCompose},
 		// iconbutton.go

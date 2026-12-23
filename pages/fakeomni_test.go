@@ -199,8 +199,8 @@ func useFakeOmni(t *testing.T, f *fakeOmni) {
 	t.Setenv("HOME", dir)            // darwin
 
 	settings := map[string]string{
-		"serverURL":       f.URL + "/query",
-		"apiKey":          "test-token",
+		"serverURL": f.URL + "/query",
+		"apiKey":    "test-token",
 	}
 	body, err := json.Marshal(settings)
 	if err != nil {

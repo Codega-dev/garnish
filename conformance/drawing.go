@@ -9,9 +9,9 @@ import (
 const ruleHandDrawing = "hand-drawing"
 
 const (
-	renderImport  = "github.com/ricochet2200/glimmer/render"
-	vectorImport  = "github.com/hajimehoshi/ebiten/v2/vector"
-	canvasImport  = "github.com/ricochet2200/glimmer/canvas"
+	renderImport = "github.com/ricochet2200/glimmer/render"
+	vectorImport = "github.com/hajimehoshi/ebiten/v2/vector"
+	canvasImport = "github.com/ricochet2200/glimmer/canvas"
 )
 
 // ebitenPaintMethods are *ebiten.Image methods that paint pixels. The names are

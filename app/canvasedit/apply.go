@@ -599,7 +599,6 @@ func isStructuralID(id string) bool {
 	return strings.HasPrefix(id, "_")
 }
 
-
 func equalValue(a, b any) bool {
 	if reflect.DeepEqual(a, b) {
 		return true

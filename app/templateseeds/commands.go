@@ -58,108 +58,108 @@ func RegisterCommands(reg *action.Registry, d Deps, scope core.Widget) {
 		}
 	}
 	bind("template.new", func() {
-			if d.NewSlug == nil {
-				d.Notify.Info("template.new", "Cannot prompt for a name here.")
-				return
-			}
-			slug, ok := d.NewSlug()
-			if !ok {
-				return
-			}
-			if !validSlug(slug) {
-				d.Notify.Error("template.new", fmt.Sprintf("Invalid template name %q.", slug))
-				return
-			}
-			if _, err := Load(d.dir(), slug); err == nil {
-				d.Notify.Info("template.new", fmt.Sprintf("Template %q already exists.", slug))
-				return
-			}
-			seed := Seed{{Key: "epic", Title: "Untitled process"}}
-			if err := Save(d.dir(), slug, seed); err != nil {
-				d.Notify.Error("template.new", "New template failed: "+err.Error())
-				return
-			}
-			if d.OpenTemplate != nil {
-				d.OpenTemplate(slug)
-			}
-			d.Notify.Success("template.new", fmt.Sprintf("Created template %q.", slug))
+		if d.NewSlug == nil {
+			d.Notify.Info("template.new", "Cannot prompt for a name here.")
+			return
+		}
+		slug, ok := d.NewSlug()
+		if !ok {
+			return
+		}
+		if !validSlug(slug) {
+			d.Notify.Error("template.new", fmt.Sprintf("Invalid template name %q.", slug))
+			return
+		}
+		if _, err := Load(d.dir(), slug); err == nil {
+			d.Notify.Info("template.new", fmt.Sprintf("Template %q already exists.", slug))
+			return
+		}
+		seed := Seed{{Key: "epic", Title: "Untitled process"}}
+		if err := Save(d.dir(), slug, seed); err != nil {
+			d.Notify.Error("template.new", "New template failed: "+err.Error())
+			return
+		}
+		if d.OpenTemplate != nil {
+			d.OpenTemplate(slug)
+		}
+		d.Notify.Success("template.new", fmt.Sprintf("Created template %q.", slug))
 	})
 	bind("template.duplicate", func() {
-			var src string
-			if d.SelectedTemplate != nil {
-				src = d.SelectedTemplate()
-			}
-			if src == "" {
-				d.Notify.Info("template.duplicate", "Select a template first.")
-				return
-			}
-			if d.NewSlug == nil {
-				d.Notify.Info("template.duplicate", "Cannot prompt for a name here.")
-				return
-			}
-			dst, ok := d.NewSlug()
-			if !ok {
-				return
-			}
-			if !validSlug(dst) {
-				d.Notify.Error("template.duplicate", fmt.Sprintf("Invalid template name %q.", dst))
-				return
-			}
-			if _, err := Load(d.dir(), dst); err == nil {
-				d.Notify.Info("template.duplicate", fmt.Sprintf("Template %q already exists.", dst))
-				return
-			}
-			seed, err := Load(d.dir(), src)
-			if err != nil {
-				d.Notify.Error("template.duplicate", "Duplicate failed: "+err.Error())
-				return
-			}
-			if err := Save(d.dir(), dst, seed); err != nil {
-				d.Notify.Error("template.duplicate", "Duplicate failed: "+err.Error())
-				return
-			}
-			if d.OpenTemplate != nil {
-				d.OpenTemplate(dst)
-			}
-			d.Notify.Success("template.duplicate", fmt.Sprintf("Duplicated %q as %q.", src, dst))
-		})
+		var src string
+		if d.SelectedTemplate != nil {
+			src = d.SelectedTemplate()
+		}
+		if src == "" {
+			d.Notify.Info("template.duplicate", "Select a template first.")
+			return
+		}
+		if d.NewSlug == nil {
+			d.Notify.Info("template.duplicate", "Cannot prompt for a name here.")
+			return
+		}
+		dst, ok := d.NewSlug()
+		if !ok {
+			return
+		}
+		if !validSlug(dst) {
+			d.Notify.Error("template.duplicate", fmt.Sprintf("Invalid template name %q.", dst))
+			return
+		}
+		if _, err := Load(d.dir(), dst); err == nil {
+			d.Notify.Info("template.duplicate", fmt.Sprintf("Template %q already exists.", dst))
+			return
+		}
+		seed, err := Load(d.dir(), src)
+		if err != nil {
+			d.Notify.Error("template.duplicate", "Duplicate failed: "+err.Error())
+			return
+		}
+		if err := Save(d.dir(), dst, seed); err != nil {
+			d.Notify.Error("template.duplicate", "Duplicate failed: "+err.Error())
+			return
+		}
+		if d.OpenTemplate != nil {
+			d.OpenTemplate(dst)
+		}
+		d.Notify.Success("template.duplicate", fmt.Sprintf("Duplicated %q as %q.", src, dst))
+	})
 	bind("template.instantiate", func() {
-			var slug string
-			if d.SelectedTemplate != nil {
-				slug = d.SelectedTemplate()
-			}
-			if slug == "" {
-				d.Notify.Info("template.instantiate", "Select a template first.")
-				return
-			}
-			if d.CreateTicket == nil {
-				d.Notify.Info("template.instantiate", "Not connected.")
-				return
-			}
-			seed, err := Load(d.dir(), slug)
+		var slug string
+		if d.SelectedTemplate != nil {
+			slug = d.SelectedTemplate()
+		}
+		if slug == "" {
+			d.Notify.Info("template.instantiate", "Select a template first.")
+			return
+		}
+		if d.CreateTicket == nil {
+			d.Notify.Info("template.instantiate", "Not connected.")
+			return
+		}
+		seed, err := Load(d.dir(), slug)
+		if err != nil {
+			d.Notify.Error("template.instantiate", "Instantiate failed: "+err.Error())
+			return
+		}
+		ordered, err := seed.CreateOrder()
+		if err != nil {
+			d.Notify.Error("template.instantiate", "Instantiate failed: "+err.Error())
+			return
+		}
+		var overrides map[string]string
+		if d.Overrides != nil {
+			overrides = d.Overrides()
+		}
+		ids := map[string]string{}
+		ctx := context.Background()
+		for _, t := range ordered {
+			id, err := d.CreateTicket(ctx, t, ids[t.Parent], overrides[t.Key])
 			if err != nil {
-				d.Notify.Error("template.instantiate", "Instantiate failed: "+err.Error())
+				d.Notify.Error("template.instantiate", fmt.Sprintf("Instantiated %q: failed on %q: %s.", slug, t.Key, err.Error()))
 				return
 			}
-			ordered, err := seed.CreateOrder()
-			if err != nil {
-				d.Notify.Error("template.instantiate", "Instantiate failed: "+err.Error())
-				return
-			}
-			var overrides map[string]string
-			if d.Overrides != nil {
-				overrides = d.Overrides()
-			}
-			ids := map[string]string{}
-			ctx := context.Background()
-			for _, t := range ordered {
-				id, err := d.CreateTicket(ctx, t, ids[t.Parent], overrides[t.Key])
-				if err != nil {
-					d.Notify.Error("template.instantiate", fmt.Sprintf("Instantiated %q: failed on %q: %s.", slug, t.Key, err.Error()))
-					return
-				}
-				ids[t.Key] = id
-			}
-			d.Notify.Success("template.instantiate", fmt.Sprintf("Instantiated %q: %d tickets.", slug, len(ordered)))
+			ids[t.Key] = id
+		}
+		d.Notify.Success("template.instantiate", fmt.Sprintf("Instantiated %q: %d tickets.", slug, len(ordered)))
 	})
 }

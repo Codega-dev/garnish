@@ -218,8 +218,8 @@ func pointSettingsAt(t *testing.T, url string) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
 	body, err := json.Marshal(map[string]string{
-		"serverURL":       url + "/query",
-		"apiKey":          "test-token",
+		"serverURL": url + "/query",
+		"apiKey":    "test-token",
 	})
 	if err != nil {
 		t.Fatal(err)

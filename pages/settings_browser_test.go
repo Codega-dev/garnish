@@ -103,7 +103,7 @@ func TestSettings_BrowserSignOutStillWorks(t *testing.T) {
 	theme.SetTheme(themes.Light())
 	seedTestSettings(t, appsettings.Settings{
 		ServerURL: "http://localhost:8080/query",
-		APIKey: "user-key",
+		APIKey:    "user-key",
 	})
 	if got := appsettings.Load().APIKey; got != "user-key" {
 		t.Fatalf("seed did not land: APIKey = %q, want %q", got, "user-key")
