@@ -1,5 +1,7 @@
 # Field-level binding: columns to widget properties
 
+Status: in progress (2026-12-15)
+
 ## Goal
 
 Bind a record column to a widget *property* — `workflowStates.name` to an

@@ -1,5 +1,7 @@
 # Garnish client architecture plan
 
+Status: in progress (2026-12-15)
+
 ## Context
 
 The ticketing pages (Tickets, Groups, Templates, WorkflowDesigner,

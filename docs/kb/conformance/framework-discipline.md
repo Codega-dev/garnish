@@ -23,10 +23,10 @@ the scope lives in `conformance/frameworkwide.go`
   without a code change. Only three rules run here: `leaky-import`,
   `no-runtime-reflect` and `scan`.
 
-The styling rules deliberately stay on the widget packages: `render/` and
-`themes/` define the raw values the styling rules forbid elsewhere, so
+The styling rules deliberately stay on the widget packages: `../glimmer/render/` and
+`../glimmer/themes/` define the raw values the styling rules forbid elsewhere, so
 running them framework-wide would flag the definitions, not violations. An
-`image/color` literal in `core/` is clean; the same literal in `inputs/` is
+`image/color` literal in `../glimmer/core/` is clean; the same literal in `../glimmer/inputs/` is
 a `raw-color` finding.
 
 ## The discipline rules

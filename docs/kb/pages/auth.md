@@ -44,10 +44,8 @@ email connection). Its `// Wires` section binds the primary button to
 Connect tab sees every connection on the page. `SetConnections` (from
 `/auth/connections`) only toggles visibility and text: the primary button
 signs in through the first OIDC connection, and with none the subtitle says
-no sign-in method is configured. The one code-owned part is the strip of
-extra buttons, one per further OIDC connection, because their ids come from
-server data; `syncExtraSignInButtons` in the same file owns them and carries
-the `hand-compose: dynamic` marker.
+no sign-in method is configured. Extra sign-in buttons for further OIDC
+connections are built dynamically from server data.
 
 The card declares a fixed width in `Build()` (`SetFixedSize(320, 0)`, height
 left to the content), so the full-width sign-in buttons span the card, not the
@@ -62,3 +60,11 @@ each further consecutive failure to a 60-second cap. The first failure of a
 streak is logged and the rest are not. A success is final: the list is never
 fetched again. The gate embedded in the shell keeps running while hidden,
 because glimmer updates hidden widgets, which is why the cap matters.
+
+## States
+
+- Loading: the connections list is fetched on update; the card shows the
+  default single-button layout until it arrives.
+- Empty: no OIDC connections configured shows "no sign-in method is
+  configured".
+- Error: a failed fetch keeps the default layout and retries with backoff.

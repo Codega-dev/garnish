@@ -43,7 +43,7 @@ stable rather than climbing one window after another.
 
 - **GPU textures far above the window's pixel count** — the shared atlas
   pages grow and never shrink, so this ratchets up over a session with image
-  churn. If glimmer publishes `docs/kb/gpu-textures.md`, start there.
+  churn. If glimmer publishes `../glimmer/docs/kb/gpu-textures.md`, start there.
 - **Go heap live climbing** — take a heap profile and look at what is
   retained, not at the total:
   `go test ./pages -run TestShell_HeapBudget -memprofile mem.out`

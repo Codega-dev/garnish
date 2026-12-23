@@ -28,7 +28,7 @@ present in both trees:
   the FAB's extended label through `ExtendedLabel()`.
 
 A finding is fixed in the file, by declaring the state the constructor
-leaves (glimmer `docs/kb/glimmer-files-and-catalog.md`): a widget that
+leaves (glimmer `../glimmer/docs/kb/glimmer-files-and-catalog.md`): a widget that
 exists only some of the time is declared hidden in `Build()` and shown by
 behaviour.
 

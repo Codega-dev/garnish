@@ -31,5 +31,5 @@ or stop overriding `Children()`.
 - The check does not honour the line directive `// conformance:ignore`.
 - The only exemption is the file-level list: the `children-draw-pairing` entry
   (`ruleChildrenDraw`) in `defaultExemptions` in
-  `conformance/config_default.go`, which lists `editors/node.go`.
+  `conformance/config_default.go`, which lists `../glimmer/editors/node.go`.
 - The list only shrinks: a new entry is never added.
