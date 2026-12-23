@@ -5,7 +5,7 @@ package's invariant with an `**invariant:**` line — the same convention
 glimmer requires of its own code (see glimmer's Contributing, "Documenting
 invariants"). Binaries are the exception: a whole-program invariant belongs
 in `cmd/<binary>/main.go` (a package comment or a `func main` comment), not
-in a package `doc.go` (see [garnish conventions](../conventions.md#app-level-invariants-live-in-main-go)).
+in a package `doc.go` (see [garnish conventions](../conventions.md#app-level-invariants-live-in-maingo)).
 A package with genuinely no package-wide invariant writes the escape phrase
 `**invariant:** none — see individual exported symbols.` — saying "none" is
 a decision someone made, and an empty `doc.go` is not.

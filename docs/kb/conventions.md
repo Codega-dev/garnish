@@ -112,7 +112,7 @@ composes in its `.glimmer.go` from the start. See
 
 `Alert`, `AlertGroup` and `Snackbar` are gone — folded into
 `NotificationList`/`Notice` (see
-`../../glimmer/docs/kb/widgets/display/notification-list/index.md`). A
+`../glimmer/docs/kb/widgets/display/notification-list/index.md`). A
 `.glimmer.go` saved before the fold still calls `inputs.NewAlert` /
 `NewAlertGroup` / `NewSnackbar`; `goread` (see
 `app/models/goread/notice_legacy.go`) reads those shapes straight into a

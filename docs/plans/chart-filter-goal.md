@@ -1,5 +1,7 @@
 # Charts: filter + goal-line authoring in the Configure-chart dialog
 
+Status: in progress (2026-12-15)
+
 Status 2026-09-12: steps 0, 1, 2, 3 and 5 are built and green (see
 validators below). Step 4 is design-only, by intent.
 
