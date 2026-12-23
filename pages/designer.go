@@ -185,8 +185,8 @@ type Designer struct {
 	// pendingNotes holds notes raised before any SubscribeNotified listener
 	// existed (Wire runs before the shell subscribes); SubscribeNotified
 	// replays them to its first listener.
-	pendingNotes []notify.Note
-	raiseRequested   core.Publisher[struct{}]
+	pendingNotes   []notify.Note
+	raiseRequested core.Publisher[struct{}]
 	// projectChanged fires with the new root after a project switch
 	// completes, so the host can retarget server-bound state.
 	projectChanged core.Publisher[string]
