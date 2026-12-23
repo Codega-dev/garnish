@@ -48,7 +48,7 @@ A **curator** of a group may change and delete other people's filters
 shared with it. Curatorship is a grant, not a table row: `write` on the
 pseudo-resource `sharedfilters` at the group's path (held there, above
 it, or in root). Omni's guide
-(`omni://docs/saved-tree-filters`, `docs/kb/saved-tree-filters.md`)
+(`omni://docs/saved-tree-filters`, `../omni/docs/kb/saved-tree-filters.md`)
 names the exact mutation and who else needs which table grants before a
 role's members see the picker at all.
 

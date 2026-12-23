@@ -1,53 +1,43 @@
 # garnish / pages / settings
 
-The Settings page is garnish's app-settings form, persisted through the
-appsettings store (`settings.json` under the user's config directory).
-It holds connection config only: the data server URL (a desktop-only
-control; in the browser the server is the page's own origin), the
-per-user API key minted by SSO, and the codegen schema path
-the Designer emits to. Schema preview/apply lives on the UML page, next
-to the diagram it pushes; model routing lives server-side, so this page
-offers no model controls.
+The Settings page is an app-settings form, persisted through the
+`appsettings` store. It holds connection config (server URL, per-user API
+key, codegen schema path), the signed-in state with sign-out, and the
+ask-before-fetching-feature-suggestions switch. Schema preview/apply lives on
+the UML page instead.
 
 <!-- Repo-side source for the server page garnish/pages/settings.md.
      Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
      "garnish/pages"); the server copy is replaced wholesale on upload. -->
 
-## Credentials
+## Tabs
 
-- **API key** — the SSO credential, the only credential garnish sends to
-  omni.
-  While set, the page shows a signed-in line and a sign-out action that
-  clears the key; the action hides when there is nothing to clear. It is
-  never prefilled or echoed: the field shows the configured state in its
-  placeholder only, and typing replaces the value wholesale. Clearing the
-  key flips the shell back to the sign-in gate on the next frame poll.
-  Operator rights come from the signed-in person holding `system_admin`:
-  schema apply and plugin approval run as that person.
-- **Google Fonts API key** — optional, stored beside the API key in
-  `settings.json` as `googleFontsAPIKey`. The page has no control for it:
-  set it by editing that file. It is native-only (the browser build does
-  not persist it). When it is set, the desktop designer fetches the full
-  Google Fonts catalog at startup, on top of the bundled fonts.
+- **General (connection):** data server URL, API key (password field), signed-in
+  state label, sign-out button (visible only when a key is stored), codegen
+  schema path, and the ask-first switch. In the browser build the server URL
+  and schema path fields are hidden because the server is the page's own origin.
+- **Users:** a tree over `users` joined to `memberships` and `groupRoles`,
+  showing email, kind and name.
+- **Groups:** a tree over `groups` (name, path).
+- **Permissions:** a tree over `rolePermissions` (resource, conditions, action,
+  effect).
+- **Roles:** a tree over `groupRoles` (name, template, origin).
 
-Every edit writes the whole settings file immediately, so the form and
-the on-disk file agree.
+## What it reads and writes
 
-## In the browser
+- Reads and writes `appsettings.Settings` (server URL, API key, schema path,
+  expert ask-first). Every shown field saves the whole settings file on edit.
+- The API key field is never seeded (it would echo); typing replaces it
+  wholesale and clearing it removes the credential. Sign-out clears the stored
+  per-user key from memory, disk and the field.
+- The Users/Groups/Permissions/Roles tabs read omni tables through gql
+  sources, activating on appear and polling for updates.
 
-In the browser the data server is the origin the page was served from
-plus `/query`, always. The server URL and schema path controls are
-hidden there: the server is the page's own origin and the schema path
-is a local file path. The API key and the ask-first
-switch persist in localStorage (`garnish_apikey`,
-`garnish_prefs`); the schema path and view
-directories are not persisted in the browser.
+## States
 
-## No migration
-
-The fields keep their names (`apiKey`), so existing
-`settings.json` files need no migration: a leftover operator-token
-line is ignored on load and dropped on the next save, and the browser
-copy of the retired key is deleted on load. With no key set, the
-designer starts at the sign-in gate and data panels stay hidden until
-sign-in.
+- Loading: table sources activate on appear; trees populate when data arrives.
+- Empty: a table with no rows leaves an empty tree.
+- Error: a failed source surfaces through the auth-fail handler and the
+  signed-in state label reflects whether a per-user key is stored.
+- Signed-out: with no API key stored the label reads "Not signed in" and the
+  sign-out button is hidden.

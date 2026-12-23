@@ -1,6 +1,6 @@
 # Designer drag-and-drop — visual verification
 
-Each section pairs a PNG in `shots/` with the state the scene claims to
+Each section pairs a PNG in `docs/kb/designer/drag-and-drop/index.assets/` with the state the scene claims to
 demonstrate. Skim every section and flag any whose **Expect** does not
 match the rendered image. Scenes are produced by `cmd/widget-shots`
 (`dnd_shots.go` — run with `go run -tags shots ./cmd/widget-shots …`; shot

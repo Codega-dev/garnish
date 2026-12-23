@@ -1,5 +1,7 @@
 # Objectives: seed metrics, readers, and the card
 
+Status: in progress (2026-12-15)
+
 ## Goal
 
 Turn the Objectives page from stubs into the loop's only dashboard: one
