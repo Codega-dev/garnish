@@ -12,7 +12,7 @@ import (
 
 const ruleNoReflect = "no-runtime-reflect"
 
-// repoName is the label the rule stamps on its own findings.
+// repoName is the Root.Repo label that marks a garnish repository.
 const repoName = "garnish"
 
 // noReflectMessage is the message the garnish side of the rule carries. It
@@ -47,7 +47,7 @@ const glimmerReflectMessage = "glimmer runs in the browser as standard Go for js
 // docs/kb/conformance/framework-discipline.md).
 //
 // A Config that is not a plain garnish one still works over its roots: the
-// framework (glimmer) run keeps its own message and scope, and a fixture root
+// framework (glimmer) run keeps its own scope and message, and a fixture root
 // is scanned as it stands. That is what the fixture tests and
 // FrameworkWideConfig use.
 func CheckNoRuntimeReflect(cfg Config) []Finding {
@@ -78,8 +78,8 @@ func reflectMessage(f parsedFile) string {
 	return glimmerReflectMessage
 }
 
-// garnishWalkRoots returns the garnish root to walk whole, or false when the
-// Config is not a plain garnish one.
+// garnishWalkRoots returns the root to walk whole, or false when the Config
+// is not a plain garnish one.
 //
 // A plain garnish Config is the CI shape: every root labels garnish, they all
 // share one RepoRoot (the garnish repository root), and nothing is exempted.
