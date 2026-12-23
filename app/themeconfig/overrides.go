@@ -1,7 +1,6 @@
 package themeconfig
 
 import (
-	"reflect"
 	"strconv"
 	"strings"
 
@@ -45,12 +44,19 @@ func applyOverrides(t *theme.Theme, overrides []StyleOverride) {
 	}
 }
 
-// resolveStylePtr walks the dotted path through t and returns the address
-// of the *render.Style field at the leaf. Supports "Field[N]" array
-// indexing (used for ButtonVariants).
-func resolveStylePtr(t *theme.Theme, path string) (**render.Style, bool) {
-	v := reflect.ValueOf(t).Elem()
-	for _, part := range strings.Split(path, ".") {
+// stylePathSegment is one dotted-path part: a field name and an optional
+// array index (-1 when absent). The generated resolver consumes these.
+type stylePathSegment struct {
+	name  string
+	index int
+}
+
+// parseStylePath splits a dotted path into segments, each a field name with an
+// optional [N] array index (-1 when absent).
+func parseStylePath(path string) ([]stylePathSegment, bool) {
+	parts := strings.Split(path, ".")
+	segs := make([]stylePathSegment, len(parts))
+	for i, part := range parts {
 		name := part
 		idx := -1
 		if open := strings.Index(part, "["); open >= 0 {
@@ -65,22 +71,22 @@ func resolveStylePtr(t *theme.Theme, path string) (**render.Style, bool) {
 			}
 			idx = n
 		}
-		v = v.FieldByName(name)
-		if !v.IsValid() {
-			return nil, false
-		}
-		if idx >= 0 {
-			if v.Kind() != reflect.Array || idx < 0 || idx >= v.Len() {
-				return nil, false
-			}
-			v = v.Index(idx)
-		}
+		segs[i] = stylePathSegment{name: name, index: idx}
 	}
-	if v.Kind() != reflect.Ptr || v.Type().Elem() != reflect.TypeOf(render.Style{}) {
+	return segs, true
+}
+
+// resolveStylePtr walks the dotted path through t and returns the address
+// of the *render.Style field at the leaf. Supports "Field[N]" array
+// indexing (used for ButtonVariants). Resolution runs through the generated
+// per-struct walker; unknown or non-style paths report false.
+func resolveStylePtr(t *theme.Theme, path string) (**render.Style, bool) {
+	if t == nil {
 		return nil, false
 	}
-	if !v.CanAddr() {
+	segs, ok := parseStylePath(path)
+	if !ok {
 		return nil, false
 	}
-	return v.Addr().Interface().(**render.Style), true
+	return resolveThemeStylePtr(t, segs)
 }
