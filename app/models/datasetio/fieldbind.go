@@ -2,11 +2,16 @@ package datasetio
 
 import (
 	"fmt"
-	"reflect"
 	"strconv"
 
 	"example.com/garnish/app/models"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/datetime"
+	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/menus"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // requiresField reports whether bindings to target must name a property:
@@ -64,6 +69,26 @@ func coerceKind(t glimcat.FieldType) (string, bool) {
 		return "bool", true
 	}
 	return "", false
+}
+
+// defaultIsList reports whether a catalog default carries a list value: one
+// of the slice types the widget schema names. Kept as a type switch so the
+// dataset emitter stays free of the generated widget schema (importing
+// app/widgetschema would pull the whole schema into this package).
+func defaultIsList(v any) bool {
+	switch v.(type) {
+	case []*inputs.Accordion, []*inputs.TreeNode, []core.Widget,
+		[]datetime.CalendarView, []datetime.ClockView, []datetime.DurationUnit,
+		[]datetime.PickerShortcut, []files.FileFilter, []files.Place,
+		[]inputs.ComboChip, []inputs.CondRule, []inputs.KanbanCard,
+		[]inputs.KanbanCardField, []inputs.KanbanColumn, []inputs.KanbanFilterField,
+		[]inputs.KanbanValue, []inputs.PaletteItem, []inputs.SliderMark,
+		[]inputs.Stroke, []inputs.TextPart, []inputs.TimelineEvent,
+		[]inputs.TreeColumn, []inputs.ValueIcon, []int, []menus.MenuItem,
+		[]string, []theme.Palette:
+		return true
+	}
+	return false
 }
 
 // lookupCommonField searches the fields every widget carries by virtue of
@@ -135,10 +160,8 @@ func emitFieldBinding(bc BindContext, f models.RecordFieldBinding, widgetVar, ro
 		return fail("%w", err)
 	}
 	_, stringList := spec.Default.([]string)
-	if spec.Default != nil && !stringList {
-		if k := reflect.TypeOf(spec.Default).Kind(); k == reflect.Slice || k == reflect.Array {
-			return fail("property %q holds a list — bind its items, not a scalar column", f.Field)
-		}
+	if spec.Default != nil && !stringList && defaultIsList(spec.Default) {
+		return fail("property %q holds a list — bind its items, not a scalar column", f.Field)
 	}
 	if stringList {
 		coerce = "databinding.AsStrings"

@@ -2,12 +2,13 @@ package canvasedit
 
 import (
 	"fmt"
-	"reflect"
 	"sort"
 	"strings"
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/propvalue"
+	"example.com/garnish/app/widgetschema"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 )
 
@@ -599,9 +600,8 @@ func isStructuralID(id string) bool {
 	return strings.HasPrefix(id, "_")
 }
 
-
 func equalValue(a, b any) bool {
-	if reflect.DeepEqual(a, b) {
+	if propvalue.Equal(a, b) {
 		return true
 	}
 	af, oka := asFloat(a)
@@ -616,39 +616,13 @@ func asFloat(v any) (float64, bool) {
 	switch n := v.(type) {
 	case bool:
 		return 0, false
-	case int:
-		return float64(n), true
-	case int8:
-		return float64(n), true
-	case int16:
-		return float64(n), true
-	case int32:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case uint:
-		return float64(n), true
-	case uint8:
-		return float64(n), true
-	case uint16:
-		return float64(n), true
-	case uint32:
-		return float64(n), true
-	case uint64:
-		return float64(n), true
 	case float32:
 		return float64(n), true
 	case float64:
 		return n, true
-	default:
-		// typed enums / other numeric kinds
-		rv := reflect.ValueOf(v)
-		if rv.IsValid() && rv.CanInt() {
-			return float64(rv.Int()), true
-		}
-		if rv.IsValid() && rv.CanFloat() {
-			return rv.Float(), true
-		}
-		return 0, false
 	}
+	if n, ok := widgetschema.EnumInt(v); ok {
+		return float64(n), true
+	}
+	return 0, false
 }

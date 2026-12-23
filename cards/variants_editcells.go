@@ -1,9 +1,7 @@
 package cards
 
 import (
-	"fmt"
 	"log"
-	"reflect"
 	"strconv"
 	"strings"
 
@@ -369,7 +367,7 @@ func editorTypeMatchesDefault(f catalog.FieldSpec) bool {
 		if len(f.Options) == 0 || f.Options[0].Value == nil {
 			return true
 		}
-		return reflect.TypeOf(f.Default) == reflect.TypeOf(f.Options[0].Value)
+		return widgetschema.GoTypeOf(f.Default) == widgetschema.GoTypeOf(f.Options[0].Value)
 	}
 	return defaultMatchesEditorType(f.Type, f.Default)
 }
@@ -383,31 +381,37 @@ func defaultMatchesEditorType(ft catalog.FieldType, def any) bool {
 	if def == nil {
 		return true
 	}
-	dt := reflect.TypeOf(def)
 	switch ft {
 	case catalog.FieldString, catalog.FieldIcon:
-		return dt == reflect.TypeOf("")
+		_, ok := def.(string)
+		return ok
 	case catalog.FieldBool:
-		return dt == reflect.TypeOf(false)
+		_, ok := def.(bool)
+		return ok
 	case catalog.FieldInt:
-		return dt == reflect.TypeOf(0)
+		_, ok := def.(int)
+		return ok
 	case catalog.FieldFloat:
-		return dt == reflect.TypeOf(float64(0))
+		_, ok := def.(float64)
+		return ok
 	case catalog.FieldColor:
-		return dt == reflect.TypeOf(theme.ColorValue{})
+		_, ok := def.(theme.ColorValue)
+		return ok
 	case catalog.FieldGradient:
-		return dt == reflect.TypeOf(theme.GradientValue{})
+		_, ok := def.(theme.GradientValue)
+		return ok
 	case catalog.FieldDim:
-		return dt == reflect.TypeOf(theme.DimValue{})
+		_, ok := def.(theme.DimValue)
+		return ok
 	default: // FieldEnum (options not carried here), FieldFunc, unknown
 		return true
 	}
 }
 
 // widgetschemaFieldsFor returns the base widget's widgetschema fields keyed by
-// name (for enum option lookup). The schema is keyed by the concrete Go type,
-// resolved from a probe instance's %T. Virtual child kinds (TreeCell) resolve
-// through the owning parent's schema.
+// name (for enum option lookup). The schema is keyed by the widget's concrete
+// Go type. Virtual child kinds (TreeCell) resolve through the owning parent's
+// schema.
 func widgetschemaFieldsFor(base string) map[string]widgetschema.Field {
 	out := map[string]widgetschema.Field{}
 	name := base
@@ -418,7 +422,14 @@ func widgetschemaFieldsFor(base string) map[string]widgetschema.Field {
 	if !ok || w.New == nil {
 		return out
 	}
-	key := fmt.Sprintf("%T", w.New("variants-schema-probe"))
+	key := w.GoType
+	if key == "" {
+		q := w.Qualifier
+		if q == "" {
+			q = "glimmer"
+		}
+		key = "*" + q + "." + w.Name
+	}
 	add := func(fields []widgetschema.Field) {
 		for _, f := range fields {
 			out[f.Name] = f
