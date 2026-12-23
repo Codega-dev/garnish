@@ -47,8 +47,10 @@ var exemptionCeiling = map[string]int{
 const (
 	customSpacingLenCeiling = 2
 
-	handComposeBacklogLenCeiling = 8
-	handComposeBacklogSumCeiling = 20
+	handComposeBacklogLenCeiling         = 7
+	handComposeBacklogSumCeiling         = 19
+	handComposeFindingsBacklogLenCeiling = 64
+	handComposeFindingsBacklogSumCeiling = 199
 )
 
 // actualShrinkSizes reads the live shrink-only lists into the same key
@@ -64,6 +66,10 @@ func actualShrinkSizes() map[string]int {
 	for _, n := range handComposeBacklog {
 		actual["handComposeBacklog.sum"] += n
 	}
+	actual["handComposeFindingsBacklog.len"] = len(handComposeFindingsBacklog)
+	for _, n := range handComposeFindingsBacklog {
+		actual["handComposeFindingsBacklog.sum"] += n
+	}
 	return actual
 }
 
@@ -77,6 +83,8 @@ func ceilingSizes() map[string]int {
 	ceiling["customSpacingBacklog.len"] = customSpacingLenCeiling
 	ceiling["handComposeBacklog.len"] = handComposeBacklogLenCeiling
 	ceiling["handComposeBacklog.sum"] = handComposeBacklogSumCeiling
+	ceiling["handComposeFindingsBacklog.len"] = handComposeFindingsBacklogLenCeiling
+	ceiling["handComposeFindingsBacklog.sum"] = handComposeFindingsBacklogSumCeiling
 	return ceiling
 }
 

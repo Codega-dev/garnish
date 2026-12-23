@@ -50,7 +50,11 @@ func DefaultConfig(glimmerSrc, garnishRoot string) Config {
 			Dir: filepath.Join(garnishRoot, p), RepoRoot: garnishRoot, Repo: "garnish", Tier: Consumer,
 		})
 	}
-	return Config{Roots: roots, Exemptions: defaultExemptions()}
+	return Config{
+		Roots:            roots,
+		Exemptions:       defaultExemptions(),
+		CompositionCalls: handComposeCallsFromSource(glimmerSrc),
+	}
 }
 
 // customSpacingBacklog is the pre-existing layout-gap / BorderWidth backlog,

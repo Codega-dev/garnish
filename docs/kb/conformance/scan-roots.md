@@ -25,9 +25,11 @@ parsed whatever its build tags, including `shots`-tagged files and
 directories, `_test.go` files, and review-mutant files (`*_mut.go`,
 `*_mut_<op>.go` — temporary defect carriers, never shipped).
 
-The hand-compose rule additionally ignores `*.glimmer.go` files (the
-sanctioned home for composition), `*_shot.go` scaffolding, and
-`widgets/canvas.go` (the designer canvas, the legitimate compositor).
+The hand-compose rule scans `*.glimmer.go` files too (only `Build()` and the
+generated `bindData` may compose there) and no longer exempts `*_shot.go`
+scaffolding — those findings are counted in its findings backlog. Only
+`widgets/canvas.go` stays whole-file exempt with a written reason: the
+designer canvas builds the edited document's widgets from runtime data.
 
 ## The completeness test
 

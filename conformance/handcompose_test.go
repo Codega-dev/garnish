@@ -3,6 +3,7 @@ package conformance
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -42,8 +43,8 @@ func TestCheckHandCompose_flagsAddChildOutsideGlimmer(t *testing.T) {
 			"\tlbl := core.FindByID(root, \"title\")\n" +
 			"\t_ = lbl\n" +
 			"}\n",
-		// Shot scaffolding stages whichever scene the finding needs — its
-		// tree is conditional by construction, so it is out of scope.
+		// Shot scaffolding is no longer a whole-file exemption: it is
+		// counted in handComposeFindingsBacklog like any other file.
 		"pages/stage_shot.go": "package pages\n\n" +
 			"func (p *P) build(host Host, kind int) {\n" +
 			"\tif kind == 0 {\n" +
@@ -60,12 +61,12 @@ func TestCheckHandCompose_flagsAddChildOutsideGlimmer(t *testing.T) {
 
 	got := CheckHandCompose(cfg)
 
-	for _, name := range []string{"drift.go", "wdrift.go", "nodate.go"} {
+	for _, name := range []string{"drift.go", "wdrift.go", "nodate.go", "stage_shot.go"} {
 		if n := len(findingsIn(got, name)); n != 1 {
 			t.Errorf("%s: want 1 finding, got %d: %+v", name, n, findingsIn(got, name))
 		}
 	}
-	for _, name := range []string{"declared.glimmer.go", "marked.go", "wire.go", "stage_shot.go", "canvas.go"} {
+	for _, name := range []string{"declared.glimmer.go", "marked.go", "wire.go", "canvas.go"} {
 		if n := len(findingsIn(got, name)); n != 0 {
 			t.Errorf("%s: want 0 findings, got %d: %+v", name, n, findingsIn(got, name))
 		}
@@ -239,12 +240,57 @@ func TestHandComposeBacklogShrinkOnly(t *testing.T) {
 		if n > want {
 			t.Errorf("%s: dynamic markers rose %d -> %d — the count must only fall", file, want, n)
 		} else if n < want {
-			t.Logf("%s: dynamic markers fell %d -> %d — remove the entry (or lower it)", file, want, n)
+			t.Errorf("%s: dynamic markers fell %d -> %d — remove the entry (or lower it)", file, want, n)
 		}
 	}
 	for file, want := range handComposeBacklog {
 		if _, ok := counts[file]; !ok {
-			t.Logf("%s: no dynamic markers remain (was %d) — remove the entry", file, want)
+			t.Errorf("%s: no dynamic markers remain (was %d) — remove the entry", file, want)
+		}
+	}
+}
+
+// TestHandComposeFindingsBacklogExact enforces the exact per-file baseline
+// for the composition findings surfaced by the widened attaching-method
+// set: a finding in an unlisted file fails, a file whose count is below its
+// entry (a stale/too-high entry) fails, and a file whose count rose fails.
+func TestHandComposeFindingsBacklogExact(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd)
+	glimmerSrc := os.Getenv("GLIMMER_SRC")
+	if glimmerSrc == "" {
+		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
+	}
+	counts := map[string]int{}
+	for _, f := range CheckHandCompose(DefaultConfig(glimmerSrc, garnishRoot)) {
+		if f.Rule != ruleHandCompose || !strings.Contains(f.Message, "hand-built composition: .") {
+			continue
+		}
+		rel, err := filepath.Rel(garnishRoot, f.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts[filepath.ToSlash(rel)]++
+	}
+	for file, n := range counts {
+		want, ok := handComposeFindingsBacklog[file]
+		if !ok {
+			t.Errorf("%s: %d composition finding(s) but not in handComposeFindingsBacklog — convert the site instead of adding an entry", file, n)
+			continue
+		}
+		if n > want {
+			t.Errorf("%s: composition findings rose %d -> %d — the backlog entry may only fall", file, want, n)
+		} else if n < want {
+			t.Errorf("%s: backlog entry %d is too high — only %d finding(s) remain; lower or remove it", file, want, n)
+		}
+	}
+	for file, want := range handComposeFindingsBacklog {
+		if _, ok := counts[file]; !ok {
+			t.Errorf("%s: backlog entry %d is stale — no composition findings remain; remove it", file, want)
 		}
 	}
 }
@@ -327,19 +373,15 @@ func TestHandComposeNonNodeArgumentStillFlagged(t *testing.T) {
 	}
 }
 
-// TestCheckHandCompose_skipsNonWidgetReceivers pins the narrowing: a
-// composition-named call whose receiver type-checks as something other than
-// a core.Widget — the models.Document.AddChild model edits in
+// TestCheckHandCompose_skipsNonWidgetReceivers pins the signature narrowing:
+// a composition-named call whose selected method does not take a
+// core.Widget — the models.Document.AddChild model edits in
 // pages/configure_data_fence.go and pages/inspector_record.go — is not
-// reported. The scan reports no widget composition sites on the merged tree
-// (every remaining one is marker-dated, document-driven, or lives in a
-// path-excluded file), so the half that proves the receiver check skips only
-// models.Document edits asks the resolver directly: a real widget
-// composition call the resolver type-checks but the scan's path rules
-// exclude — col.AddChild in pages/bugs_shot.go, a *_shot.go file — must not
-// be recorded non-widget, while the two models.Document lines must be. The
-// fixture tests above pass unmodified: their fixtures do not type-check, so
-// they stay flagged.
+// reported. It asks the resolver directly: a real widget composition call
+// the resolver type-checks — col.AddChild in pages/bugs_shot.go, whose
+// receiver is an *inputs.Container — must not be recorded non-widget, while
+// the two models.Document lines must be. The fixture tests above pass
+// unmodified: their fixtures do not type-check, so they stay flagged.
 func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
@@ -364,14 +406,14 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 			t.Errorf("models.Document edit at %s:%d reported: %+v", inspector, f.Line, f)
 		}
 	}
-	// The receiver check itself, on the real tree: bugs_shot.go is excluded
-	// from the scan by the _shot.go path rule, but the resolver type-checks
-	// the whole pages package, so its col.AddChild — col is an
-	// *inputs.Container, which implements core.Widget — must not be recorded
-	// non-widget, while the two models.Document edits above must be.
+	// The signature check itself, on the real tree: the resolver
+	// type-checks the whole pages package (with the shots tag), so
+	// bugs_shot.go's col.AddChild — col is an *inputs.Container — must not
+	// be recorded non-widget, while the two models.Document edits above must
+	// be.
 	shot := filepath.Join(garnishRoot, "pages", "bugs_shot.go")
 	shotLine := composeCallLine(t, shot, "col.AddChild(")
-	nonWidget := handComposeNonWidget(collectComposeDirs(cfg))
+	nonWidget := handComposeNonWidget(collectComposeDirs(cfg), cfg.CompositionCalls)
 	if nonWidget[shot][shotLine] {
 		t.Errorf("widget composition at %s:%d recorded non-widget — the receiver check skips widgets", shot, shotLine)
 	}
@@ -400,60 +442,104 @@ func composeCallLine(t *testing.T, path, want string) int {
 	return 0
 }
 
-// TestHandComposeSetContentIsTheSanctionedSwap pins the sanctioned runtime
-// swap: host.SetContent(w) — including host.SetContent(nil) — is never a
-// finding, while a hand-written RemoveChild + AddChild pair in one function
-// still reports exactly twice, blocking.
-func TestHandComposeSetContentIsTheSanctionedSwap(t *testing.T) {
+// TestHandComposeSetContentIsCovered pins that SetContent is now part of
+// the derived attaching-method set: swapping content at runtime is
+// composition too, so the old sanctioned-swap gap is closed.
+func TestHandComposeSetContentIsCovered(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
-		"pages/swap_ok.go": "package pages\n\n" +
+		"pages/swap.go": "package pages\n\n" +
 			"func (p *P) show(host Host, w Widget) {\n" +
 			"\thost.SetContent(w)\n" +
 			"}\n\n" +
 			"func (p *P) clear(host Host) {\n" +
 			"\thost.SetContent(nil)\n" +
 			"}\n",
-		"pages/swap_bad.go": "package pages\n\n" +
-			"func (p *P) swap(host Host, old Widget, w Widget) {\n" +
-			"\thost.RemoveChild(old)\n" +
-			"\thost.AddChild(w)\n" +
-			"}\n",
 	})
 
-	got := CheckHandCompose(cfg)
-	if n := len(findingsIn(got, "swap_ok.go")); n != 0 {
-		t.Errorf("swap_ok.go: want 0 findings, got %d: %+v", n, findingsIn(got, "swap_ok.go"))
+	got := findingsIn(CheckHandCompose(cfg), "swap.go")
+	if len(got) != 2 {
+		t.Fatalf("swap.go: want 2 findings (SetContent is composition), got %d: %+v", len(got), got)
 	}
-	bad := findingsIn(got, "swap_bad.go")
-	if len(bad) != 2 {
-		t.Fatalf("swap_bad.go: want 2 findings, got %d: %+v", len(bad), bad)
-	}
-	for _, f := range bad {
+	for _, f := range got {
 		if f.Severity != Blocking {
-			t.Errorf("swap_bad.go: severity = %v, want blocking", f.Severity)
+			t.Errorf("swap.go: severity = %v, want blocking", f.Severity)
 		}
 	}
 }
 
-// TestHandComposeCallsExcludeSetContent pins the flagged-name map: the
-// three child-list mutations are in it, SetContent — the sanctioned runtime
-// swap — is not.
-func TestHandComposeCallsExcludeSetContent(t *testing.T) {
-	for _, name := range []string{"AddChild", "InsertChild", "RemoveChild"} {
-		if !handComposeCalls[name] {
-			t.Errorf("handComposeCalls must flag %s", name)
+// TestHandComposeSeesEveryCompositionCall pins the widened method set: the
+// methods are derived from glimmer's source (not a hard-coded three), every
+// newly covered attaching method is reported in a fixture, and SetSource —
+// the sanctioned data-row seam — is not.
+func TestHandComposeSeesEveryCompositionCall(t *testing.T) {
+	calls := testCompositionCalls(t)
+	newlyCovered := []string{
+		"SetChildren", "ClearChildren", "DetachChild", "DetachChildren",
+		"SetContent", "SetTrailing", "SetBody", "SetMedia", "SetLeading",
+		"AddTab", "AddPage", "InsertPage", "AddAction", "AddHeaderAction",
+		"AddStep", "InsertStep", "AddSection", "Add", "AddAt",
+		"AddCardChild", "SetOptionWidget", "SetNodeWidget", "SetPanel",
+		"SetRoot", "SetActions", "SetComposerAccessory",
+		"SetComposerBarAccessory", "Below", "Default",
+	}
+	for _, name := range newlyCovered {
+		if !calls[name] {
+			t.Errorf("derived composition-call set is missing %s", name)
 		}
 	}
-	if handComposeCalls["SetContent"] {
-		t.Error("handComposeCalls must not flag SetContent — it is the sanctioned runtime swap")
+	if calls["SetSource"] {
+		t.Error("SetSource must not be in the composition-call set — it is the sanctioned data-row seam")
 	}
+	for _, name := range []string{"Measure", "Arrange", "MinSize", "RevealChild", "SetFocus", "SetParent", "SetSelf"} {
+		if calls[name] {
+			t.Errorf("%s is not composition and must not be in the derived set", name)
+		}
+	}
+
+	var derived []string
+	for name := range calls {
+		if name == "AddChild" || name == "InsertChild" || name == "RemoveChild" {
+			continue
+		}
+		derived = append(derived, name)
+	}
+	sort.Strings(derived)
+	if len(derived) == 0 {
+		t.Fatal("derived composition-call set has no newly covered methods")
+	}
+	for _, name := range derived {
+		name := name
+		t.Run(name, func(t *testing.T) {
+			cfg := fixtureRoot(t, Consumer, map[string]string{
+				"pages/call.go": "package pages\n\n" +
+					"func (p *P) build(host Host, w Widget) {\n" +
+					"\thost." + name + "(w)\n" +
+					"}\n",
+			})
+			got := findingsIn(CheckHandCompose(cfg), "call.go")
+			if len(got) != 1 {
+				t.Fatalf("%s: want 1 finding, got %d: %+v", name, len(got), got)
+			}
+		})
+	}
+	t.Run("SetSourceAllowed", func(t *testing.T) {
+		cfg := fixtureRoot(t, Consumer, map[string]string{
+			"pages/source.go": "package pages\n\n" +
+				"func (p *P) build(host Host, src Source) {\n" +
+				"\thost.SetSource(src)\n" +
+				"}\n",
+		})
+		if got := findingsIn(CheckHandCompose(cfg), "source.go"); len(got) != 0 {
+			t.Errorf("SetSource must not be reported, got %+v", got)
+		}
+	})
 }
 
 // TestCollectComposeDirs_skipsOutOfScopeFiles pins the resolver's directory
-// set: CheckHandCompose drops .glimmer.go, _shot.go and widgets/canvas.go
-// files before it reads nonWidget, so a directory whose only composition
-// calls sit in those files never needs a type check — only directories with
-// an in-scope file are returned.
+// set: CheckHandCompose drops .glimmer.go and widgets/canvas.go files before
+// it reads nonWidget, so a directory whose only composition calls sit in
+// those files never needs a type check. A *_shot.go file is now in scope and
+// its directory is returned.
 func TestCollectComposeDirs_skipsOutOfScopeFiles(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"a/only.glimmer.go": "package a\n\n" +
@@ -475,12 +561,11 @@ func TestCollectComposeDirs_skipsOutOfScopeFiles(t *testing.T) {
 	})
 
 	got := collectComposeDirs(cfg)
-	want := []string{filepath.Join(cfg.Roots[0].Dir, "c")}
-	if len(got) != len(want) || got[0] != want[0] {
+	want := []string{filepath.Join(cfg.Roots[0].Dir, "b"), filepath.Join(cfg.Roots[0].Dir, "c")}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("collectComposeDirs = %v, want %v", got, want)
 	}
 }
-
 
 // TestCheckHandCompose_glimmerFileHelpersAreFlagged pins that inside a
 // .glimmer.go only Build() (with receiver) and the generated bindData compose;

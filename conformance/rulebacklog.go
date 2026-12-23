@@ -6,7 +6,7 @@ func RuleBacklog(rule string) int {
 	n := len(defaultExemptions()[rule]) + len(advisoryBaseline[rule])
 	switch rule {
 	case "hand-compose":
-		n += len(handComposeBacklog)
+		n += len(handComposeBacklog) + len(handComposeFindingsBacklog)
 	case "hand-wiring":
 		n += len(handWiringBacklog)
 	case "named-spacing":

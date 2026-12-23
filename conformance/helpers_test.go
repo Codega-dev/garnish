@@ -21,7 +21,30 @@ func fixtureRoot(t *testing.T, tier Tier, files map[string]string) Config {
 			t.Fatal(err)
 		}
 	}
-	return Config{Roots: []Root{{Dir: dir, RepoRoot: dir, Repo: "fixture", Tier: tier}}}
+	return Config{
+		Roots:            []Root{{Dir: dir, RepoRoot: dir, Repo: "fixture", Tier: tier}},
+		CompositionCalls: testCompositionCalls(t),
+	}
+}
+
+// testCompositionCalls derives the hand-compose method set from glimmer's
+// source — GLIMMER_SRC when set, else the sibling ../glimmer of the garnish
+// root — so every fixture test reads the same set the real-tree run does.
+func testCompositionCalls(t *testing.T) map[string]bool {
+	t.Helper()
+	glimmerSrc := os.Getenv("GLIMMER_SRC")
+	if glimmerSrc == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		glimmerSrc = filepath.Join(filepath.Dir(filepath.Dir(cwd)), "glimmer")
+	}
+	calls := handComposeCallsFromSource(glimmerSrc)
+	if len(calls) == 0 {
+		t.Fatalf("handComposeCallsFromSource(%q) returned no methods", glimmerSrc)
+	}
+	return calls
 }
 
 // findingsIn returns the findings whose file basename matches name.

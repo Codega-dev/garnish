@@ -36,12 +36,15 @@ import (
 // advisoryOwnCeiling names the advisory rules that carry their own ceiling
 // and are therefore excluded from advisoryBaseline. hand-wiring counts
 // against handWiringBacklog, raw-type against rawTypeBacklog,
-// wire-config against wireConfigBacklog, and named-spacing against
-// namedSpacingBacklog. Rules from other plans of this program may not
-// exist yet when this file compiles; naming them here is harmless,
-// because the collector only skips what a finding names.
+// wire-config against wireConfigBacklog, named-spacing against
+// namedSpacingBacklog, and hand-compose against handComposeFindingsBacklog
+// (within-entry findings are Advisory; the exact backlog test pins them).
+// Rules from other plans of this program may not exist yet when this file
+// compiles; naming them here is harmless, because the collector only skips
+// what a finding names.
 var advisoryOwnCeiling = map[string]bool{
 	"hand-wiring":   true,
+	"hand-compose":  true,
 	"raw-type":      true,
 	"wire-config":   true,
 	"named-spacing": true,
@@ -94,7 +97,7 @@ var advisoryBaseline = map[string]map[string]int{
 		"glimmer/uml/diagram.go":                1,
 	},
 	"dual-wiring": {},
-	"gofmt": {},
+	"gofmt":       {},
 	"icon-button-content": {
 		"glimmer/files/open_file_dialog.glimmer.go": 4,
 	},

@@ -44,7 +44,7 @@ type composeReceiverTypes struct {
 // unresolvable set (a fixture temp dir) neither consumes the once nor is
 // recorded, and its files stay flagged. Load errors are ignored: the files
 // of a package that failed to load stay flagged.
-func (c *composeReceiverTypes) load(dirs []string) bool {
+func (c *composeReceiverTypes) load(dirs []string, calls map[string]bool) bool {
 	var moduleDirs []string
 	for _, dir := range dirs {
 		if composeModuleRoot(dir) != "" {
@@ -55,7 +55,7 @@ func (c *composeReceiverTypes) load(dirs []string) bool {
 		return false
 	}
 	c.once.Do(func() {
-		if resolved := resolveComposeReceiverTypes(moduleDirs); resolved != nil {
+		if resolved := resolveComposeReceiverTypes(moduleDirs, calls); resolved != nil {
 			c.nonWidget = resolved
 		}
 	})
@@ -71,8 +71,8 @@ func (c *composeReceiverTypes) load(dirs []string) bool {
 // concurrently by a real-tree load, and reading it on that path would be a
 // data race. When at least one dir is in a module, the nonWidget field is
 // read only after once.Do has returned.
-func handComposeNonWidget(dirs []string) map[string]map[int]bool {
-	if !handComposeTypes.load(dirs) {
+func handComposeNonWidget(dirs []string, calls map[string]bool) map[string]map[int]bool {
+	if !handComposeTypes.load(dirs, calls) {
 		return nil
 	}
 	return handComposeTypes.nonWidget
@@ -92,7 +92,7 @@ var handComposeTypes composeReceiverTypes
 // such as interface{ AddChild(core.Widget) } is satisfied by widgets), so
 // only a resolved concrete type is known not to be one. Load errors are
 // ignored: the files of a package that failed to load stay flagged.
-func resolveComposeReceiverTypes(dirs []string) map[string]map[int]bool {
+func resolveComposeReceiverTypes(dirs []string, calls map[string]bool) map[string]map[int]bool {
 	root := composeModuleRoot(dirs[0])
 	if root == "" {
 		return nil
@@ -115,13 +115,14 @@ func resolveComposeReceiverTypes(dirs []string) map[string]map[int]bool {
 	pkgs, err := packages.Load(&packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
-		Dir:   root,
-		Tests: false,
+		Dir:        root,
+		Tests:      false,
+		BuildFlags: []string{"-tags=shots"},
 	}, patterns...)
 	if err != nil {
 		return nil
 	}
-	widget := composeWidgetInterface(pkgs)
+	widget := composeWidgetType(pkgs)
 	if widget == nil {
 		return nil
 	}
@@ -137,17 +138,26 @@ func resolveComposeReceiverTypes(dirs []string) map[string]map[int]bool {
 					return true
 				}
 				sel, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || !handComposeCalls[sel.Sel.Name] {
+				if !ok || !calls[sel.Sel.Name] {
 					return true
 				}
-				tv, ok := pkg.TypesInfo.Types[sel.X]
-				if !ok || tv.Type == nil || tv.Type == types.Typ[types.Invalid] {
+				name := sel.Sel.Name
+				// Resolve the selected method to its signature: an attaching
+				// method's parameters include core.Widget (or a slice of it);
+				// a same-named method on another receiver (time.Time.Add,
+				// FileExplorer.SetRoot(string), Button.SetActions(reg)) is not
+				// composition and must not be reported. When the selection
+				// cannot be resolved, keep the call flagged (safe direction).
+				var fn *types.Func
+				if selection, ok := pkg.TypesInfo.Selections[sel]; ok {
+					fn, _ = selection.Obj().(*types.Func)
+				} else if obj, ok := pkg.TypesInfo.Uses[sel.Sel]; ok {
+					fn, _ = obj.(*types.Func)
+				}
+				if fn == nil {
 					return true
 				}
-				if _, isIface := tv.Type.Underlying().(*types.Interface); isIface {
-					return true
-				}
-				if types.Implements(tv.Type, widget) || types.Implements(types.NewPointer(tv.Type), widget) {
+				if composeMethodSignature(fn, name, widget) {
 					return true
 				}
 				pos := pkg.Fset.Position(sel.Sel.Pos())
@@ -162,11 +172,35 @@ func resolveComposeReceiverTypes(dirs []string) map[string]map[int]bool {
 	return out
 }
 
-// composeWidgetInterface finds glimmer's core.Widget among the loaded
+// composeMethodSignature reports whether fn's parameters include glimmer's
+// core.Widget (or a slice/variadic of it), which is what makes a same-named
+// method a child-attaching call. ClearChildren/DetachChildren take no widget
+// and are accepted by name.
+func composeMethodSignature(fn *types.Func, name string, widget types.Type) bool {
+	if handComposeNoParamCalls[name] {
+		return true
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok {
+		return false
+	}
+	for i := 0; i < sig.Params().Len(); i++ {
+		t := sig.Params().At(i).Type()
+		if types.Identical(t, widget) {
+			return true
+		}
+		if sl, ok := t.(*types.Slice); ok && types.Identical(sl.Elem(), widget) {
+			return true
+		}
+	}
+	return false
+}
+
+// composeWidgetType finds glimmer's core.Widget type among the loaded
 // packages' type graphs, searching recursively through pkg.Types.Imports().
-func composeWidgetInterface(pkgs []*packages.Package) *types.Interface {
-	var find func(pkg *types.Package, seen map[string]bool) *types.Interface
-	find = func(pkg *types.Package, seen map[string]bool) *types.Interface {
+func composeWidgetType(pkgs []*packages.Package) types.Type {
+	var find func(pkg *types.Package, seen map[string]bool) types.Type
+	find = func(pkg *types.Package, seen map[string]bool) types.Type {
 		if pkg == nil {
 			return nil
 		}
@@ -180,8 +214,7 @@ func composeWidgetInterface(pkgs []*packages.Package) *types.Interface {
 			if obj == nil {
 				return nil
 			}
-			iface, _ := obj.Type().Underlying().(*types.Interface)
-			return iface
+			return obj.Type()
 		}
 		for _, imp := range pkg.Imports() {
 			if found := find(imp, seen); found != nil {
