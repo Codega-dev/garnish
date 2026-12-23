@@ -28,7 +28,7 @@ jobs:
         env:
           # The siblings are public; the clone is credential-free.
           GIT_LFS_SKIP_SMUDGE: "1"
-        run: bash ../.github/clone-siblings.sh .
+        run: bash .github/clone-siblings.sh .
 
       # No garnish test reads a sibling repository's LFS images — the LFS
       # goldens the tests read live in garnish's own testdata (pages/testdata,
