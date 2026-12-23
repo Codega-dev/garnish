@@ -76,6 +76,22 @@ func openPageUntil(t *testing.T, id string, cond func(page core.Widget) bool) (*
 
 // openPageWindow is openPage's body; it also returns the main window so
 // openPageUntil can keep pumping frames.
+// openPageUntilPainted is the paint-sweep form of openPageUntil: it opens the rail
+// page id like openPage, then keeps pumping frames until distinctColorsIn(shell,
+// viewport, page.Bounds()) reaches 4 or 10s pass. openPageUntil's condition only
+// receives the page, but the paint condition needs the shell and viewport, so
+// this helper performs the same loop here.
+func openPageUntilPainted(t *testing.T, id string) (*MainPage, core.Widget, render.Rect) {
+	t.Helper()
+	shell, page, viewport, mw := openPageWindow(t, id)
+	deadline := time.Now().Add(10 * time.Second)
+	for distinctColorsIn(shell, viewport, page.Bounds()) < 4 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		pump(mw, viewport, 1)
+	}
+	return shell, page, viewport
+}
+
 func openPageWindow(t *testing.T, id string) (*MainPage, core.Widget, render.Rect, *mainwindow.MainWindow) {
 	t.Helper()
 	shell := newTestShell(t)
@@ -244,7 +260,7 @@ func TestPageOpen_PaintsAndLeavesDiskAlone(t *testing.T) {
 			f := newFakeOmni(t, smokeDSL)
 			useFakeOmni(t, f)
 
-			shell, page, viewport := openPage(t, id)
+			shell, page, viewport := openPageUntilPainted(t, id)
 
 			added, changed, now := before.diff(t)
 			before = now
