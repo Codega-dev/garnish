@@ -10,11 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # garnish is checked out into garnish/; every Go step runs with
-      # working-directory: garnish. The siblings the go.mod `replace`
-      # lines point at (../glimmer, ../ariadne, ../omni) are cloned by
-      # .github/clone-siblings.sh from go.mod itself — no committed list,
-      # no token, no secret. glimmer's conformance checks read its source
-      # at the default GLIMMER_SRC (../glimmer).
+      # working-directory: garnish. The sibling modules the go.mod
+      # `replace` lines point at are cloned by .github/clone-siblings.sh
+      # from go.mod itself — no committed list, no token, no secret. The
+      # conformance suite finds the toolkit sibling's source at its
+      # default GLIMMER_SRC (the directory beside this one).
       - name: Check out garnish
         uses: actions/checkout@v4
         with:
@@ -30,8 +30,8 @@ jobs:
           GIT_LFS_SKIP_SMUDGE: "1"
         run: bash ../.github/clone-siblings.sh .
 
-      # No garnish test reads a glimmer LFS image — the LFS goldens the
-      # tests read live in garnish's own testdata (pages/testdata,
+      # No garnish test reads a sibling repository's LFS images — the LFS
+      # goldens the tests read live in garnish's own testdata (pages/testdata,
       # cards/testdata) — so the siblings are cloned with
       # GIT_LFS_SKIP_SMUDGE=1 above and only garnish's LFS objects are
       # fetched.
