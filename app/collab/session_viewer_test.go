@@ -57,8 +57,10 @@ func peerPair(t *testing.T, src string) (*editors.Editor, *Session, *editors.Edi
 	// Each client asks its own executor for `{ viewer { id } }`: A is the
 	// first human on the user list, B the signed-in viewer. The viewer id —
 	// never a shared or guessed author — is what each publishes under.
-	sessA := New(Config{DocID: "n.md", Editor: edA, Log: logA, Relay: relay, Exec: &viewerExec{id: "u-a"}, Flavor: fl, ResolveEmbed: fl.EmbedFactory})
-	sessB := New(Config{DocID: "n.md", Editor: edB, Log: logB, Relay: relay, Exec: &viewerExec{id: "u-b"}, Flavor: fl, ResolveEmbed: fl.EmbedFactory})
+	sessA := New(Config{DocID: "n.md", Editor: edA, Log: logA, Relay: relay, Exec: &viewerExec{id: "u-a"}, Flavor: fl, ResolveEmbed: fl.EmbedFactory,
+		ReadSaved: func(done func([]byte, error)) { done([]byte(src), nil) }})
+	sessB := New(Config{DocID: "n.md", Editor: edB, Log: logB, Relay: relay, Exec: &viewerExec{id: "u-b"}, Flavor: fl, ResolveEmbed: fl.EmbedFactory,
+		ReadSaved: func(done func([]byte, error)) { done([]byte(src), nil) }})
 	ctx := context.Background()
 	sessA.Start(ctx)
 	sessB.Start(ctx)
