@@ -496,6 +496,7 @@ func (s *MainPage) wireBuildReport() {
 // whose handler failed as one error toast naming the action and the error.
 // The subscription is released when the shell is unmounted.
 func (s *MainPage) wireActionFailures(notifyFn notify.Func) {
+	// conformance:ignore hand-wiring action registry failures are not a widget signal; the wire model cannot express it
 	unsub := s.commands.SubscribeFailed(func(f action.Failure) {
 		text := s.actionLabel(f.ID) + " failed"
 		if f.Err != nil {
