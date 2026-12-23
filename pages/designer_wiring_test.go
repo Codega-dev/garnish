@@ -124,26 +124,22 @@ func TestNotifySkippedProjectWidgets(t *testing.T) {
 	}
 }
 
-// TestDesignerHoldsNotesUntilSubscribed: Wire raises the load report before
-// the shell subscribes, so the first SubscribeNotified listener must receive
-// it, once, and later notes go straight through.
-func TestDesignerHoldsNotesUntilSubscribed(t *testing.T) {
+// TestDesignerDefersNotesToTheNextFrame: Wire raises the load report before
+// the shell subscribes, so the report must reach a listener that subscribes
+// afterwards, once, when the Designer's next frame drains its queue.
+func TestDesignerDefersNotesToTheNextFrame(t *testing.T) {
 	d := &Designer{}
 	notifySkippedProjectWidgets(notify.Func(d.emitNote), []projectwidgets.LoadError{
 		{Path: "/p/widgets/Bad.glimmer.go", Err: errors.New("boom")},
 	})
 	var got []notify.Note
 	d.SubscribeNotified(func(n notify.Note) { got = append(got, n) })
+	d.drainUI()
 	if len(got) != 1 || !strings.Contains(got[0].Text, "/p/widgets/Bad.glimmer.go: boom") {
-		t.Fatalf("subscriber got %+v, want the held load report", got)
+		t.Fatalf("subscriber got %+v, want the load report", got)
 	}
-	var second int
-	d.SubscribeNotified(func(notify.Note) { second++ })
-	if second != 0 {
-		t.Fatalf("held note replayed to a second listener")
-	}
-	d.emitNote(notify.Note{Topic: "x"})
-	if len(got) != 2 {
-		t.Fatalf("live note not delivered: %+v", got)
+	d.drainUI()
+	if len(got) != 1 {
+		t.Fatalf("report repeated on a later frame: %+v", got)
 	}
 }

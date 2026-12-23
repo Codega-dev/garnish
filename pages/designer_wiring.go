@@ -566,15 +566,11 @@ func (d *Designer) populatePalette(slot core.Widget) {
 	d.paletteTypes = bindPalette(chrome, d.registry, d.emitNote)
 }
 
-// emitNote publishes n to the shell, or holds it until the first
-// SubscribeNotified listener arrives: Wire runs before the shell subscribes,
-// and a Publisher does not replay what it published to nobody.
+// emitNote hands n to the shell on the Designer's next frame: Wire runs
+// before the shell subscribes, and a Publisher does not replay what it
+// published to nobody, so publishing here would drop the note.
 func (d *Designer) emitNote(n notify.Note) {
-	if !d.statusChanged.HasSubscribers() {
-		d.pendingNotes = append(d.pendingNotes, n)
-		return
-	}
-	d.statusChanged.Publish(n)
+	d.postUI(func() { d.statusChanged.Publish(n) })
 }
 
 // bindPalette binds the declared palette chrome card to the widget rows
