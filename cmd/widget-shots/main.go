@@ -58,7 +58,7 @@ func renderOne(outDir string, s shot) error {
 	surf.FillRect(image.Rect(0, 0, s.w, s.h), bg)
 
 	w := s.make()
-	inset := 8
+	inset := theme.Active().Tokens.Space(theme.GapUnitDefault)
 	natural := w.Measure(render.Constraints{MaxW: s.w - inset*2, MaxH: s.h - inset*2})
 	rw, rh := natural.W, natural.H
 	// Widgets that have stretch hints (panels with ScrollArea, etc.) report
@@ -264,11 +264,11 @@ func buildInspector() core.Widget {
 	}
 	tok := theme.Active().Tokens
 	// Match the spacing populateInspector applies in production.
-	body.SetLayout(layout.NewVerticalLayout(tok.Space(3)))
+	body.SetLayout(layout.NewVerticalLayout(tok.Space(theme.GapUnitLoose)))
 
 	stacked := func(id, label string, control core.Widget) core.Widget {
 		box := core.NewBaseWidget(id)
-		box.SetLayout(layout.NewVerticalLayout(2))
+		box.SetLayout(layout.NewVerticalLayout(tok.Space(0.5)))
 		box.AddChild(inputs.NewLabel(id+"-lbl", label))
 		box.AddChild(control)
 		return box
@@ -276,7 +276,7 @@ func buildInspector() core.Widget {
 	inline := func(id, label string, control core.Widget) core.Widget {
 		// A label beside its control with a 64dp label gutter.
 		row := core.NewBaseWidget(id)
-		row.SetLayout(layout.NewHorizontalLayout(8))
+		row.SetLayout(layout.NewHorizontalLayout(tok.Space(theme.GapUnitDefault)))
 		lbl := inputs.NewLabel(id+"-lbl", label)
 		lbl.SetMinSize(64, 0)
 		row.AddChild(lbl)
@@ -320,7 +320,7 @@ func buildInspector() core.Widget {
 func buildUMLTableCard() core.Widget {
 	row := func(id, name, typ string) core.Widget {
 		r := core.NewBaseWidget("row_" + id)
-		r.SetLayout(layout.NewHorizontalLayout(8))
+		r.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 		r.AddChild(inputs.NewLabel("ln_"+id, name))
 		typLbl := inputs.NewLabel("lt_"+id, ": "+typ)
 		typLbl.SetMinSize(120, 0)
@@ -349,7 +349,7 @@ func buildUMLTableCard() core.Widget {
 func buildUMLFileCard() core.Widget {
 	row := func(id, name, typ string) core.Widget {
 		r := core.NewBaseWidget("row_" + id)
-		r.SetLayout(layout.NewHorizontalLayout(8))
+		r.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 		r.AddChild(inputs.NewLabel("ln_"+id, name))
 		r.AddChild(inputs.NewLabel("lt_"+id, ": "+typ))
 		return r
@@ -411,14 +411,14 @@ func buildFileDialog() core.Widget {
 // host; replicating the inner content lets us audit the styling.
 func buildConfirmBody() core.Widget {
 	box := core.NewBaseWidget("confirm")
-	box.SetLayout(layout.NewVerticalLayout(16))
+	box.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(4)))
 	box.AddChild(inputs.NewLabel("confirm-title", "Delete"))
 	msg := inputs.NewLabel("confirm-msg", "Delete table \"User\"?\nThis cannot be undone.")
 	msg.SetMinSize(280, 0)
 	box.AddChild(msg)
 
 	actions := core.NewBaseWidget("confirm-actions")
-	actions.SetLayout(layout.NewHorizontalLayout(8))
+	actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	cancel := inputs.NewButton("confirm-cancel", "Cancel")
 	cancel.SetVariant(theme.ButtonText)
 	errFG := theme.Active().Tokens.Error

@@ -49,6 +49,13 @@ var handComposeBacklog = map[string]int{
 // file, on an entry that is stale (its file no longer has findings), and
 // on an entry that is too high (its count exceeds the actual findings).
 var handComposeFindingsBacklog = map[string]int{
+	// cmd/ tools added to the scan roots (Epic 1134.3): the CPU page/PDF
+	// renderers and the widget-shots harness compose widget trees from document
+	// data or build screenshot fixtures.
+	"cmd/page-render/main.go":           1,
+	"cmd/print-pdf/main.go":             1,
+	"cmd/widget-shots/main.go":          19,
+	"cmd/widget-shots/shots_table.go":   3,
 	"app/omniblocks/embed.go":           2,
 	"app/pagedesign/thumb.go":           1,
 	"cards/bind_source_panel.go":        1,

@@ -14,6 +14,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // canvasScene lays out and paints a populated Canvas at the scene size, with
@@ -64,7 +65,7 @@ func buildHiddenAlertScene() core.Widget {
 		Props: map[string]interface{}{"Text": "Submit"},
 	})
 	canvas := widgets.NewCanvas(reg, doc, func(string) {}, func() {})
-	canvas.Base().SetLayout(layout.NewVerticalLayout(8))
+	canvas.Base().SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	canvas.Reset(doc)
 	return &canvasScene{BaseWidget: core.NewBaseWidget("hidden_scene"), canvas: canvas}
 }

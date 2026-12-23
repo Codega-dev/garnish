@@ -105,7 +105,7 @@ off-spec line, and the reason travels with the code.
 | `ignore-directive-budget` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckIgnoreBudget` | listed | [suppressions.md](suppressions.md) |
 | `leaky-import` | Blocking | static | `glimmer/...` | `conformance:CheckLeakyImports` | empty | [framework-discipline.md](framework-discipline.md) |
 | `literal-shape-role` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckLiteralShapeRole` | listed | [literal-shape-role.md](literal-shape-role.md) |
-| `magic-geometry` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMagicGeometry` | empty | [magic-geometry.md](magic-geometry.md) |
+| `magic-geometry` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMagicGeometry` | listed | [magic-geometry.md](magic-geometry.md) |
 | `make-constructor` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMakeConstructor` | empty | [framework-discipline.md](framework-discipline.md) |
 | `min-size-floor` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckMinSizeFloor` | listed | [runtime/sizehints.go](../../../conformance/runtime/sizehints.go) |
 | `named-spacing` | Advisory + ceiling | static | `glimmer/...`, `garnish/...` | `conformance:CheckNamedSpacing` | listed | [spacing.md](spacing.md) |

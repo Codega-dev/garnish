@@ -31,8 +31,9 @@ import (
 // exemptionCeiling pins, for each rule key of defaultExemptions(), the
 // number of entries that rule excuses.
 var exemptionCeiling = map[string]int{
-	"raw-color":             1,
-	"hand-drawing":          3,
+	"raw-color":             4,
+	"hand-drawing":          7,
+	"magic-geometry":        1,
 	"custom-spacing":        2,
 	"catalog-drift":         1,
 	"children-draw-pairing": 1,
@@ -49,8 +50,8 @@ const (
 
 	handComposeBacklogLenCeiling         = 7
 	handComposeBacklogSumCeiling         = 19
-	handComposeFindingsBacklogLenCeiling = 64
-	handComposeFindingsBacklogSumCeiling = 199
+	handComposeFindingsBacklogLenCeiling = 68
+	handComposeFindingsBacklogSumCeiling = 223
 )
 
 // actualShrinkSizes reads the live shrink-only lists into the same key

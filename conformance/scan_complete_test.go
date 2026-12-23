@@ -34,8 +34,8 @@ func TestEveryWidgetBuilderIsScanned(t *testing.T) {
 		garnishRoots = append(garnishRoots, filepath.ToSlash(rel))
 	}
 	excludedDirs := map[string]bool{
-		".git": true, "testdata": true, "docs": true, "cmd": true,
-		"conformance": true, "design-bundle": true, "research_notes": true,
+		".git": true, "testdata": true, "docs": true,
+		"conformance": true, "research_notes": true,
 		"reports": true, "web": true,
 	}
 	skip := func(rel string) bool {
