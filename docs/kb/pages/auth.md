@@ -70,7 +70,16 @@ On success the attempt finishes with the token and the callback answers
 stays up long enough to serve that follow-up page and otherwise keeps the
 existing five-minute overall timeout.
 
-## The connections list and its retries
+## Web sign-in callback
+
+In the browser build the omni OAuth callback returns to the app with the
+minted key in the URL fragment (`#token=…`), which never reaches the
+server. The page script stores it only when this tab started the sign-in
+(the per-tab `garnish_sso_attempt` flag in `sessionStorage` is set);
+a `#token=` arriving without that flag is scrubbed from the URL and is not
+stored, so a shared link cannot replace the viewer's key. A `?token=`
+query parameter is ignored and scrubbed. External links open with
+`noopener,noreferrer`.
 
 The gate fetches `/auth/connections` from `Update`. A failure keeps the
 default single-button layout and is retried after 2 seconds, doubling with
