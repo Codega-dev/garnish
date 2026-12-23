@@ -102,6 +102,15 @@ type Plugins struct {
 	// kept for headless pumping in tests (and the Refresh-all action).
 	rosterSrc *gqlsource.Source
 
+	// stopWatch cancels the live subscription of rosterSrc. A rebind starts
+	// a new watch only after cancelling the previous one, and unmounting the
+	// page cancels the last.
+	stopWatch context.CancelFunc
+
+	// unmounted records that the page left the tree, so a roster bind
+	// arriving late starts no watch.
+	unmounted bool
+
 	// viewReg is the widget registry served docs materialize against,
 	// shared by the detail About tab's GlimmerView.
 	viewReg *catalog.Registry
@@ -232,7 +241,39 @@ func NewPlugins() *Plugins {
 	// the wiring helpers leave the page's own OnUpdate free (they set it on
 	// child widgets), so this never clobbers existing behaviour.
 	plugins.OnUpdate = plugins.drain
+	plugins.OnUnmount = plugins.unmount
 	return plugins
+}
+
+// pluginsWatch runs one source's live subscription until ctx ends. A var so
+// tests can record the context a watch was given.
+var pluginsWatch = func(ctx context.Context, src *gqlsource.Source) { src.Watch(ctx) }
+
+// unmount ends the roster subscription and keeps a late bind from starting a
+// new one.
+func (p *Plugins) unmount() {
+	p.unmounted = true
+	p.cancelRosterWatch()
+}
+
+// startRosterWatch starts src's subscription on a context the page owns,
+// ending the previous roster watch first. Nothing starts after unmount.
+func (p *Plugins) startRosterWatch(src *gqlsource.Source) {
+	if p.unmounted {
+		return
+	}
+	p.cancelRosterWatch()
+	ctx, cancel := context.WithCancel(context.Background())
+	p.stopWatch = cancel
+	go pluginsWatch(ctx, src)
+}
+
+// cancelRosterWatch ends the roster subscription, if one runs.
+func (p *Plugins) cancelRosterWatch() {
+	if p.stopWatch != nil {
+		p.stopWatch()
+		p.stopWatch = nil
+	}
 }
 
 // enqueue schedules fn to run on the UI goroutine at the next frame.
@@ -1177,7 +1218,7 @@ func (p *Plugins) bindRosterSource(roster *inputs.Container, withConfig, withApp
 	if p.rosterAppeared {
 		src.Activate()
 	}
-	go src.Watch(context.Background())
+	p.startRosterWatch(src)
 }
 
 // headlessRosterPageLimit bounds one headless reload window. The roster
@@ -1214,7 +1255,7 @@ func (p *Plugins) bindRosterHeadless(withConfig, withApproval bool) {
 	p.rosterSrc = src
 	src.Changes().Subscribe(func(inputs.Change) { p.reloadRosterRows() })
 	src.Activate()
-	go src.Watch(context.Background())
+	p.startRosterWatch(src)
 }
 
 // reloadRosterRows re-pages the roster window and reconciles rows/order:

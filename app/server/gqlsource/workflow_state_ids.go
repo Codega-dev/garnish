@@ -3,6 +3,7 @@ package gqlsource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"example.com/garnish/app/authstate"
 )
 
 // WorkflowStateIDs resolves workflow-state id sets at runtime for filter
@@ -32,20 +35,39 @@ import (
 // by category/kind regardless of turn.
 //
 // **invariant:** Matching never invents ids — before the fetch lands it
-// returns nil (no constraint under DropClause), never a guessed list — and a
-// completed fetch is served from the cache, so the server is asked once.
+// returns nil (no constraint under DropClause), never a guessed list. A
+// successful fetch is served from the cache; a failed one is not remembered
+// as "no states": the previous rows (if any) stay, the object stays
+// unloaded, and a later lookup retries after a back-off.
 type WorkflowStateIDs struct {
 	endpoint    string
 	apiKey      string
 	ticketKinds []string
 	httpc       *http.Client
 
-	mu       sync.Mutex
-	rows     []workflowStateRow
-	loaded   bool
-	inflight bool
-	ready    bool // a background fetch completed since the last Drain
+	// Seams a test may replace: the fetch itself and the clock its
+	// back-off reads. Both default to the real thing.
+	fetchFn  func(httpc *http.Client, endpoint, apiKey string, kinds []string) ([]workflowStateRow, error)
+	now      func() time.Time
+	authFail func() // when non-nil, called once on a 401 auth error
+
+	mu         sync.Mutex
+	rows       []workflowStateRow
+	loaded     bool
+	inflight   bool
+	ready      bool // a background fetch completed since the last Drain
+	retryAt    time.Time
+	backoff    time.Duration
+	authFailed bool // a 401 stopped retrying until the source is rebuilt
 }
+
+// Back-off between failed workflow-state fetches: the first retry waits
+// workflowStateRetryBase, each further failure doubles the wait up to
+// workflowStateRetryMax, and a success resets it.
+const (
+	workflowStateRetryBase = time.Second
+	workflowStateRetryMax  = time.Minute
+)
 
 type workflowStateRow struct {
 	id         string
@@ -72,7 +94,7 @@ type WorkflowState struct {
 // own table, e.g. "bugs" — workflowStates.ticket_kind names the same value).
 // httpc may be nil (a default client is used by the fetch).
 func NewWorkflowStateIDs(endpoint, apiKey, ticketKind string, httpc *http.Client) *WorkflowStateIDs {
-	return &WorkflowStateIDs{endpoint: endpoint, apiKey: apiKey, ticketKinds: []string{ticketKind}, httpc: httpc}
+	return newWorkflowStateIDs(endpoint, apiKey, []string{ticketKind}, httpc)
 }
 
 // NewWorkflowStateIDsForKinds builds the state-id cache unioned over kinds.
@@ -81,7 +103,32 @@ func NewWorkflowStateIDs(endpoint, apiKey, ticketKind string, httpc *http.Client
 // (ticket_kind) and template-owned states (template_id) alike. A non-empty
 // list restricts to those ticket kinds. httpc may be nil.
 func NewWorkflowStateIDsForKinds(endpoint, apiKey string, kinds []string, httpc *http.Client) *WorkflowStateIDs {
-	return &WorkflowStateIDs{endpoint: endpoint, apiKey: apiKey, ticketKinds: append([]string(nil), kinds...), httpc: httpc}
+	return newWorkflowStateIDs(endpoint, apiKey, append([]string(nil), kinds...), httpc)
+}
+
+func newWorkflowStateIDs(endpoint, apiKey string, kinds []string, httpc *http.Client) *WorkflowStateIDs {
+	return &WorkflowStateIDs{
+		endpoint:    endpoint,
+		apiKey:      apiKey,
+		ticketKinds: kinds,
+		httpc:       httpc,
+		fetchFn:     fetchWorkflowStates,
+		now:         time.Now,
+		// A 401 defaults to the shared auth-failure path so it clears the
+		// stale credential and raises the sign-in signal even where the
+		// call site does not install a hook.
+		authFail: authstate.Fail,
+	}
+}
+
+// SetAuthFailFn overrides the callback invoked when a workflow-state fetch
+// gets an HTTP 401 from the server. It defaults to authstate.Fail, the same
+// path the other sources use. The callback is called from the fetch
+// goroutine.
+func (w *WorkflowStateIDs) SetAuthFailFn(fn func()) {
+	w.mu.Lock()
+	w.authFail = fn
+	w.mu.Unlock()
 }
 
 // Matching returns the ids of the ticket kind's states whose column field
@@ -96,10 +143,7 @@ func (w *WorkflowStateIDs) Matching(field, value string) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.loaded {
-		if !w.inflight {
-			w.inflight = true
-			go w.fetch()
-		}
+		w.startFetchLocked()
 		return nil
 	}
 	var out []string
@@ -154,10 +198,7 @@ func (w *WorkflowStateIDs) States() []WorkflowState {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.loaded {
-		if !w.inflight {
-			w.inflight = true
-			go w.fetch()
-		}
+		w.startFetchLocked()
 		return nil
 	}
 	out := make([]WorkflowState, 0, len(w.rows))
@@ -186,16 +227,58 @@ func (w *WorkflowStateIDs) Drain() bool {
 	return r
 }
 
-func (w *WorkflowStateIDs) fetch() {
-	rows, err := fetchWorkflowStates(w.httpc, w.endpoint, w.apiKey, w.ticketKinds)
-	if err != nil {
-		log.Printf("gqlsource: workflow states for %q: %v", w.ticketKinds, err)
+// startFetchLocked kicks one background fetch if none is in flight and the
+// back-off after the last failure has elapsed. The caller holds w.mu.
+// Without the back-off a miss would retry every frame while the server is
+// down; with it, lookups during the wait answer from the previous rows (or
+// "not loaded yet"), exactly as before the first load.
+func (w *WorkflowStateIDs) startFetchLocked() {
+	if w.inflight || w.authFailed {
+		return
 	}
+	if w.now().Before(w.retryAt) {
+		return
+	}
+	w.inflight = true
+	go w.fetch()
+}
+
+func (w *WorkflowStateIDs) fetch() {
+	rows, err := w.fetchFn(w.httpc, w.endpoint, w.apiKey, w.ticketKinds)
+	now := w.now()
+	var authFail func()
 	w.mu.Lock()
-	w.rows = rows
-	w.loaded = true
 	w.inflight = false
 	w.ready = true
+	if err != nil {
+		log.Printf("gqlsource: workflow states for %q: %v", w.ticketKinds, err)
+		// A failed fetch is not "no states": keep the previous rows,
+		// stay unloaded so a later lookup retries, and back off.
+		var authErr AuthError
+		if errors.As(err, &authErr) {
+			w.authFailed = true
+			authFail = w.authFail
+		} else {
+			if w.backoff == 0 {
+				w.backoff = workflowStateRetryBase
+			} else {
+				w.backoff *= 2
+				if w.backoff > workflowStateRetryMax {
+					w.backoff = workflowStateRetryMax
+				}
+			}
+			w.retryAt = now.Add(w.backoff)
+		}
+		w.mu.Unlock()
+		if authFail != nil {
+			authFail()
+		}
+		return
+	}
+	w.rows = rows
+	w.loaded = true
+	w.backoff = 0
+	w.retryAt = time.Time{}
 	w.mu.Unlock()
 }
 

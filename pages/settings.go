@@ -1,7 +1,10 @@
 package pages
 
 import (
+	"fmt"
+
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -27,9 +30,21 @@ type Settings struct {
 	chatFieldsWired bool
 	// save persists cfg; tests replace it to observe save errors.
 	save func(appsettings.Settings) error
-	// lastSaveErr records the most recent save error for tests/diagnostics.
-	lastSaveErr error
+	// notify is the sink save failures are reported through. Nil means the
+	// shell's toast list, found through the parent chain; a page that is not
+	// mounted has no list and the report is dropped.
+	notify notify.Func
+	// saveFailed is true while a save failure's toast is up, so the next
+	// successful save can clear it.
+	saveFailed bool
+	// reverting guards the controls this page resets to the persisted value,
+	// so resetting one does not save again.
+	reverting bool
 }
+
+// settingsSaveTopic is the notify topic of a save failure: a later failure replaces
+// the earlier toast instead of stacking.
+const settingsSaveTopic = "settings: save"
 
 // NewSettings builds the Settings page and binds its fields to the
 // appsettings store. In the browser the data server URL and the codegen
@@ -37,11 +52,7 @@ type Settings struct {
 // and the schema path is a local file path.
 func NewSettings() *Settings {
 	s := &Settings{BaseWidget: core.NewBaseWidget("settings")}
-	s.save = func(cfg appsettings.Settings) error {
-		err := appsettings.Save(cfg)
-		s.lastSaveErr = err
-		return err
-	}
+	s.save = appsettings.Save
 	s.Build()
 	s.Wire()
 	return s
@@ -60,13 +71,10 @@ func (s *Settings) Wire() {
 		s.hideField("settings-url")
 		s.hideField("settings-schema-path")
 	} else {
-		s.bindField("settings-url", s.cfg.ServerURL, func(v string) { s.cfg.ServerURL = v })
-		s.bindField("settings-schema-path", s.cfg.SchemaPath, func(v string) { s.cfg.SchemaPath = v })
+		s.bindField("settings-url", "the server URL", s.cfg.ServerURL, func(v string) { s.cfg.ServerURL = v })
+		s.bindField("settings-schema-path", "the schema path", s.cfg.SchemaPath, func(v string) { s.cfg.SchemaPath = v })
 	}
-	s.bindSecretField("settings-api-key", s.cfg.APIKey != "", func(v string) {
-		s.cfg.APIKey = v
-		s.refreshSignInState()
-	})
+	s.bindSecretField("settings-api-key", s.cfg.APIKey != "", func(v string) { s.cfg.APIKey = v })
 	s.wireSignOut()
 	s.refreshSignInState()
 	s.addChatFields()
@@ -86,12 +94,55 @@ func (s *Settings) wireSignOut() {
 	btn.SubscribeClicked(s.signOut)
 }
 
+// persist writes cfg. On failure it tells the user which setting could not
+// be saved and why (the error never carries a key: appsettings errors name
+// the file and the OS reason) and reports false; on success it clears an
+// earlier failure toast and reports true.
+func (s *Settings) persist(what string) bool {
+	if err := s.save(s.cfg); err != nil {
+		s.saveFailed = true
+		s.report(notify.Note{
+			Topic: settingsSaveTopic,
+			Kind:  notify.Error,
+			Text:  fmt.Sprintf("Could not save %s: %v", what, err),
+		})
+		return false
+	}
+	if s.saveFailed {
+		s.saveFailed = false
+		s.report(notify.Note{Topic: settingsSaveTopic})
+	}
+	return true
+}
+
+// report sends n through the injected sink, or to the shell's toast list.
+func (s *Settings) report(n notify.Note) {
+	if s.notify != nil {
+		s.notify(n)
+		return
+	}
+	for w := core.Widget(s); w != nil; w = w.Parent() {
+		if mp, ok := w.(*MainPage); ok {
+			mp.showNote(n)
+			return
+		}
+	}
+}
+
 // signOut clears the per-user API key (the SSO credential) from memory,
 // disk, and the field, then refreshes the sign-in state. The main page's
-// per-frame poll picks the change up and raises the sign-in gate.
+// per-frame poll picks the change up and raises the sign-in gate. When the
+// key cannot be removed from disk it stays everywhere: the configuration,
+// the field and the signed-in line keep matching the file, and the failure
+// is reported instead.
 func (s *Settings) signOut() {
+	prev := s.cfg
 	s.cfg.APIKey = ""
-	_ = s.save(s.cfg)
+	if !s.persist("sign-out") {
+		s.cfg = prev
+		s.refreshSignInState()
+		return
+	}
 	if in, ok := core.FindByID(s, "settings-api-key").(*inputs.TextInput); ok && in != nil {
 		in.SetText("")
 		in.SetPlaceholder("not set")
@@ -133,8 +184,17 @@ func (s *Settings) addChatFields() {
 	}
 	s.chatFieldsWired = true
 	sw.SubscribeChanged(func(idx int) {
+		if s.reverting {
+			return
+		}
+		prev := s.cfg
 		s.cfg.ExpertAskFirst = idx == 1
-		_ = s.save(s.cfg)
+		if !s.persist("the ask-first setting") {
+			s.cfg = prev
+			s.reverting = true
+			sw.SetSwitchOn(prev.ExpertAskFirst)
+			s.reverting = false
+		}
 	})
 }
 
@@ -151,7 +211,7 @@ func (s *Settings) hideField(id string) {
 
 // bindField seeds the named TextInput with initial and saves the whole
 // settings file on every edit.
-func (s *Settings) bindField(id, initial string, set func(string)) {
+func (s *Settings) bindField(id, label, initial string, set func(string)) {
 	in, ok := core.FindByID(s, id).(*inputs.TextInput)
 	if !ok || in == nil {
 		return
@@ -159,14 +219,16 @@ func (s *Settings) bindField(id, initial string, set func(string)) {
 	in.SetText(initial)
 	in.SubscribeChanged(func(v string) {
 		set(v)
-		_ = s.save(s.cfg)
+		s.persist(label)
 	})
 }
 
 // bindSecretField binds a credential field without ever seeding it: the
 // value would echo. The placeholder names the state (configured or not);
 // typing replaces wholesale and select-all delete clears, saved per
-// keystroke like every field on this page.
+// keystroke like every field on this page. Like the other text fields it
+// keeps what was typed when the save fails, so the field and the
+// configuration agree and the next successful save writes it.
 func (s *Settings) bindSecretField(id string, isSet bool, set func(string)) {
 	in, ok := core.FindByID(s, id).(*inputs.TextInput)
 	if !ok || in == nil {
@@ -180,6 +242,7 @@ func (s *Settings) bindSecretField(id string, isSet bool, set func(string)) {
 	}
 	in.SubscribeChanged(func(v string) {
 		set(v)
-		_ = s.save(s.cfg)
+		s.persist("the API key")
+		s.refreshSignInState()
 	})
 }

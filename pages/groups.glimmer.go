@@ -115,7 +115,8 @@ var GroupsTreeDataset = models.Dataset{
 // the Data tab; re-generated on every save.
 func (groups *Groups) bindData() {
 	cfg := appsettings.Load()
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	groups.AddUnmountCancel(cancel)
 
 	groups_tree, _ := core.FindByID(groups, "groups-tree").(*inputs.Tree)
 

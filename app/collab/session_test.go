@@ -18,6 +18,12 @@ type fakeRelay struct {
 	subs      map[string][]fakeSub
 	actor     string
 	published int
+	// stamping, when set, is a per-publish stamp: Publish takes the
+	// verified author of the publisher alongside its payload, the way omni
+	// stamps the identity. With it off, every delivery carries the fixed
+	// actor ("" stands the receiving side's author check down).
+	stamping bool
+	stamps   map[string]string
 }
 
 type fakeSub struct {
@@ -35,10 +41,22 @@ func (f *fakeRelay) Publish(_ context.Context, channel string, payload map[strin
 	if err != nil {
 		return err
 	}
+	return f.deliver(channel, raw)
+}
+
+// deliver fans one marshaled message out, stamping the server's actor.
+func (f *fakeRelay) deliver(channel string, raw json.RawMessage) error {
 	f.mu.Lock()
 	f.published++
 	handlers := append([]fakeSub(nil), f.subs[channel]...)
 	actor := f.actor
+	if f.stamping {
+		if a, ok := f.stamps[channel]; ok {
+			actor = a
+		} else {
+			actor = ""
+		}
+	}
 	f.mu.Unlock()
 	for _, h := range handlers {
 		h.onEvent(Event{Channel: channel, Payload: raw, Actor: actor})
@@ -76,6 +94,19 @@ func (f *fakeRelay) reconnect(channel string) {
 			sub.onConnect()
 		}
 	}
+}
+
+// stampAs turns on per-publish stamping and pins the verified author of
+// every publish on channel: omni stamps the identity of the person
+// publishing, so a delivery never travels with an empty actor.
+func (f *fakeRelay) stampAs(channel, actor string) {
+	f.mu.Lock()
+	f.stamping = true
+	if f.stamps == nil {
+		f.stamps = map[string]string{}
+	}
+	f.stamps[channel] = actor
+	f.mu.Unlock()
 }
 
 func (f *fakeRelay) publishedCount() int {

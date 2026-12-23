@@ -111,7 +111,8 @@ var DesignsTreeDataset = models.Dataset{
 // bindData wires the list to the designs table.
 func (page *Designs) bindData() {
 	cfg := appsettings.Load()
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	page.AddUnmountCancel(cancel)
 	tree, _ := core.FindByID(page, "designs-tree").(*inputs.Tree)
 	src := gqlsource.NewFromDataset(cfg.ServerURL, cfg.DataToken(), DesignsTreeDataset, gqlsource.FieldsFromColumns(tree.Columns(), DesignsTreeDataset.Fields()))
 	src.SetAPIKeyFn(func() string { return appsettings.Load().DataToken() })

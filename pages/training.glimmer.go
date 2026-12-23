@@ -228,7 +228,8 @@ var TrainingGpuCardsDataset = models.Dataset{
 // the Configure data wizard; re-generated on every save.
 func (training *Training) bindData() {
 	cfg := appsettings.Load()
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	training.AddUnmountCancel(cancel)
 
 	gpu_cards, _ := core.FindByID(training, "gpu-cards").(*inputs.Container)
 	runs_table, _ := core.FindByID(training, "runs-table").(*inputs.Tree)

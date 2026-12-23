@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/appsettings"
 )
@@ -110,5 +113,96 @@ func TestBaseFromSettings(t *testing.T) {
 	useClaimlet(t, "http://claimlet.example:9000/")
 	if got := base(); got != "http://claimlet.example:9000" {
 		t.Errorf("trailing-slash base = %q, want http://claimlet.example:9000", got)
+	}
+}
+
+// TestQueueAndClaimFeed401SignsOut: a 401 calls the injected auth-fail hook
+// once and stops retrying the same key; a fresh key retries. A server that
+// never answers returns a timeout error within the test's bound.
+func TestQueueAndClaimFeed401SignsOut(t *testing.T) {
+	prevFail, prevClient := authFail, httpClient
+	prevSettings := appsettings.Load()
+	t.Cleanup(func() {
+		authFail, httpClient = prevFail, prevClient
+		authGuard.mu.Lock()
+		authGuard.failed, authGuard.scope = false, ""
+		authGuard.mu.Unlock()
+		if err := appsettings.Save(prevSettings); err != nil {
+			t.Errorf("restore settings: %v", err)
+		}
+	})
+
+	var requests atomic.Int32
+	var status atomic.Int32
+	status.Store(http.StatusUnauthorized)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if status.Load() == http.StatusOK {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		http.Error(w, "expired key", http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+
+	set := func(url, key string) {
+		s := prevSettings
+		s.ClaimletURL = url
+		s.APIKey = key
+		if err := appsettings.Save(s); err != nil {
+			t.Fatalf("save settings: %v", err)
+		}
+	}
+	var hookCalls atomic.Int32
+	authFail = func() { hookCalls.Add(1) }
+	set(srv.URL, "expired")
+	if _, err := Sets(context.Background(), 0); err == nil {
+		t.Fatal("Sets with HTTP 401 returned nil error")
+	}
+	if got := hookCalls.Load(); got != 1 {
+		t.Fatalf("auth-fail hook called %d times after 401, want 1", got)
+	}
+	if _, err := Sets(context.Background(), 0); err == nil {
+		t.Fatal("Sets under the same expired key returned nil error")
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("same key retried the server: %d requests, want 1", got)
+	}
+	if got := hookCalls.Load(); got != 1 {
+		t.Fatalf("auth-fail hook called %d times under same key, want 1", got)
+	}
+	status.Store(http.StatusOK)
+	set(srv.URL, "fresh")
+	if _, err := Sets(context.Background(), 0); err != nil {
+		t.Fatalf("Sets with a fresh key after 401: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("fresh key made %d total requests, want 2", got)
+	}
+
+	unblock := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-unblock:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() {
+		close(unblock)
+		slow.Close()
+	})
+	httpClient = &http.Client{Timeout: 150 * time.Millisecond}
+	set(slow.URL, "fresh")
+	start := time.Now()
+	_, err := Sets(context.Background(), 0)
+	if err == nil {
+		t.Fatal("Sets against a silent server returned nil error")
+	}
+	if msg := strings.ToLower(err.Error()); !strings.Contains(msg, "timeout") && !strings.Contains(msg, "deadline") {
+		t.Fatalf("silent server error = %v, want a timeout", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("silent server took %s, want within 2s", elapsed)
 	}
 }

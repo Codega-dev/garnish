@@ -1,5 +1,7 @@
 # Pluggable ticket detail panels
 
+Status: in progress (2026-12-15)
+
 ## Goal
 
 The tickets page shows one queue across all kinds and a detail bottom panel

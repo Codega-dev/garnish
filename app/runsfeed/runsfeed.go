@@ -12,7 +12,9 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/server/gqlpage"
 	"example.com/garnish/app/trainingdata"
+	"example.com/garnish/app/viewer"
 )
 
 // Timeout bounds a sync against the ticket store: runs load on the path
@@ -102,11 +104,16 @@ func FromAppSettings() Feed {
 // Configured reports whether this Feed will talk to a server.
 func (f Feed) Configured() bool { return f.C != nil }
 
-// Runs returns every training run on the server, oldest first. The table
-// is small (one ticket per dataset+base pair); filtering and latest-wins
-// happen client-side in LatestFor, so no filter literal can mistarget.
-// Workflow states resolve through States, so each run carries the name
-// the rail syncs to.
+// Runs returns every training run on the server, oldest first. The ticket's
+// state table is small (one ticket per dataset+base pair); filtering and
+// latest-wins happen client-side in LatestFor, so no filter literal can
+// mistarget. Workflow states resolve through States, so each run carries the
+// name the rail syncs to.
+//
+// The read is paged through gqlpage over every state of the runs workflow:
+// the old unfiltered 1000-row sftTrainings read was silent when the table outgrew
+// 1000, so runs a page was waiting on could simply be missing. A truncated
+// read is reported on the error, never dropped quietly.
 func (f Feed) Runs(ctx context.Context) ([]Run, error) {
 	if f.C == nil {
 		return nil, nil
@@ -115,8 +122,34 @@ func (f Feed) Runs(ctx context.Context) ([]Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	var resp struct {
-		Runs []struct {
+	ids, ok := gqlpage.StateIDsNamed(stateIDNames(states), nil)
+	if !ok {
+		return nil, nil // the workflow has no states at all
+	}
+	// `data` stays in the selection: the page reads gate history, provenance
+	// stamps and budget numbers out of the side-channel (DataFloat and
+	// friends), and the page size (DefaultPageSize, gqlpage) keeps a reply
+	// well under the client's 8 MiB body cap even with large `data`.
+	res, err := gqlpage.ReadAll(ctx, f.C, gqlpage.Read{
+		Field: "sftTrainings",
+		Fields: []string{
+			"id", "title", "stateId", "dataset", "base", "outDir",
+			"minClassAccuracy", "holdout", "baselineCompile", "baselineScore",
+			"tunedCompile", "tunedScore", "worstClass", "worstClassAccuracy",
+			"misfitsOpen", "trainSet", "jobKey", "baselineEval", "tunedEval",
+			"data", "description", "createdAt",
+		},
+		StateIDs: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reading sftTrainings: %w", err)
+	}
+	if !res.Complete {
+		return nil, fmt.Errorf("reading sftTrainings: only %d arrived before the %d-row safety net — the run feed is incomplete", res.RowsRead, gqlpage.DefaultMaxRows)
+	}
+	out := make([]Run, 0, res.RowsRead)
+	for _, raw := range res.Rows {
+		var r struct {
 			ID                 string         `json:"id"`
 			Title              string         `json:"title"`
 			StateID            string         `json:"stateId"`
@@ -139,18 +172,10 @@ func (f Feed) Runs(ctx context.Context) ([]Run, error) {
 			Data               map[string]any `json:"data"`
 			Description        *string        `json:"description"`
 			CreatedAt          string         `json:"createdAt"`
-		} `json:"sftTrainings"`
-	}
-	const q = `query { sftTrainings(limit: 1000) { id title stateId dataset base outDir minClassAccuracy holdout baselineCompile baselineScore tunedCompile tunedScore worstClass worstClassAccuracy misfitsOpen trainSet jobKey baselineEval tunedEval data description createdAt } }`
-	raw, err := f.C.Execute(ctx, q, nil)
-	if err != nil {
-		return nil, fmt.Errorf("reading sftTrainings: %w", err)
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("decoding sftTrainings: %w", err)
-	}
-	out := make([]Run, 0, len(resp.Runs))
-	for _, r := range resp.Runs {
+		}
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return nil, fmt.Errorf("decoding a run row: %w", err)
+		}
 		desc := ""
 		if r.Description != nil {
 			desc = *r.Description
@@ -171,6 +196,16 @@ func (f Feed) Runs(ctx context.Context) ([]Run, error) {
 		})
 	}
 	return out, nil
+}
+
+// stateIDNames flattens the resolved workflow states to an id → name map,
+// the shape gqlpage.StateIDsNamed takes.
+func stateIDNames(states map[string]State) map[string]string {
+	out := make(map[string]string, len(states))
+	for id, st := range states {
+		out[id] = st.Name
+	}
+	return out
 }
 
 // States maps workflow state id to State for the runs kind.
@@ -392,7 +427,7 @@ func (f Feed) File(ctx context.Context, dataset, base, outDir string, floor floa
 	if err != nil {
 		return "", err
 	}
-	owner, err := f.firstHuman(ctx)
+	owner, err := viewer.ID(ctx, f.C)
 	if err != nil {
 		return "", err
 	}
@@ -441,30 +476,6 @@ func (f Feed) firstGroup(ctx context.Context) (string, error) {
 		return "", errors.New("no group on the server to file the run under")
 	}
 	return resp.Groups[0].ID, nil
-}
-
-// firstHuman returns the first HUMAN user, the owner a filed run is
-// attributed to.
-func (f Feed) firstHuman(ctx context.Context) (string, error) {
-	raw, err := f.C.Execute(ctx, `{ users { id kind } }`, nil)
-	if err != nil {
-		return "", err
-	}
-	var resp struct {
-		Users []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decoding users: %w", err)
-	}
-	for _, u := range resp.Users {
-		if u.Kind == "human" {
-			return u.ID, nil
-		}
-	}
-	return "", errors.New("no HUMAN user on the server to own the run as")
 }
 
 // RailOrder is the kind's workflow states in rail order, as mci seeds them

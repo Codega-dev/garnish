@@ -70,7 +70,7 @@ parse registers the source's root type.
   with the rows inside it still under their anatomy ids.
 
 The server-side contract (envelope, validation) lives in omni at
-`docs/kb/plugins/views.md` and `PLUGINS.md` — read those before touching
+`../omni/docs/kb/plugins/views.md` and `PLUGINS.md` — read those before touching
 `app/tickets/fileload.go`, `app/views/gosource.go`, or
 `pages/plugin_view_docs.go`.
 

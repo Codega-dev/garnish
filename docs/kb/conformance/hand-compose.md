@@ -76,10 +76,10 @@ exact findings-backlog baseline): its tree is declared in a `.glimmer.go`
 composition too — declare the alternatives, stamp rows through `SetSource`,
 or mark a genuinely dynamic swap — see **Content chosen at runtime** below.
 
-1. **Read first.** glimmer `docs/kb/glimmer-files-and-catalog.md` (the
+1. **Read first.** glimmer `../glimmer/docs/kb/glimmer-files-and-catalog.md` (the
    `.glimmer.go` form: Build + Wires + Data, and the `SetSource` seam for
-   data-driven containers), `docs/kb/widget-grammar.md` (paint vs compose),
-   `docs/kb/core-widget-model.md` (containers that keep children in fields);
+   data-driven containers), `../glimmer/docs/kb/widget-grammar.md` (paint vs compose),
+   `../glimmer/docs/kb/core-widget-model.md` (containers that keep children in fields);
    garnish    `docs/kb/conventions.md`. Worked example of the declared-template form: a
    container whose first child in `Build()` is the row prototype, fed by a
    `Data` dataset with `SourceFunc` plus `ItemBindings` / `ItemWires` — see

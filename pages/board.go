@@ -165,7 +165,16 @@ func (board *Board) wireBoard() {
 		return
 	}
 	cfg := appsettings.Load()
-	ctx := context.Background()
+	// The watch context is cancellable and its cancel is registered on the
+	// page, so FireUnmount (a permanent RemoveChild) ends the board's server
+	// subscriptions and the goroutines they feed. context.Background() cannot
+	// be cancelled, so those outlived the page — and each shell rebuild
+	// added a fresh set. This is the shape the generator emits into every
+	// page's bindData (app/models/datasetio); the board is hand-written
+	// because the designer cannot express its lanes, not because it is
+	// allowed a different lifetime.
+	ctx, cancel := context.WithCancel(context.Background())
+	board.AddUnmountCancel(cancel)
 
 	// Source. A dataset over the tickets query with no fixed state
 	// filter; token and auth-failure functions as on Tickets.

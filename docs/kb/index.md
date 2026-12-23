@@ -21,8 +21,9 @@ the server copy is replaced wholesale on upload).
 Read the project README first for what garnish is; then:
 
 - **[Ecosystem primer](garnish.md)** — the four repositories (glimmer,
-  garnish, omni, mci), what each owns, and where every question is
-  answered. Read this first in any new session.
+  garnish, omni, mci), what each owns, where every question is answered,
+  and the one attribution rule: every write names the signed-in viewer
+  (`app/viewer`), never the first human on a user list.
 - **[Conventions](conventions.md)** — the rules specific to this repository:
   no leaky abstractions in either direction, app-level invariants in
   `main.go`, the design directories and their generator, hand-drawing as a
@@ -162,7 +163,7 @@ Read the project README first for what garnish is; then:
 - **[Printing](pages/printing.md)** — turning a designer page into
   paginated paper.
 - **[Plugin cards and pages](pages/plugin-views.md)** — why a plugin's UI
-  is real `.glimmer.go` files in `cards/` and `pages/` (legacy `panels/`
+  is real `.glimmer.go` files in `cards/` and `pages/` (legacy `panels` directories
   read as pages): parsed, never executed, editable as normal. Defines
   the garnish widget / card / page split.
 - **[Chat loop](pages/chat-loop.md)** — the turn loop behind the Chat
@@ -181,6 +182,10 @@ Read the project README first for what garnish is; then:
   enabling a plugin for a group.
 - **[Project](pages/project.md)** — what a project folder is, how it is
   detected, and what opening one re-roots.
+- **[Files](pages/files.md)** — the explorer and editor tabs over the omni
+  Files store, with a comment margin beside prose editors.
+- **[New page](pages/new-page.md)** — the New Page dialog: starting-point
+  cards, server-side clarify and feature nomination, and page creation.
 - **[Shell (MainWidget)](pages/shell.md)** — the GUI entry point and its
   six navigation shells: one page list across two widget families, how
   the designer edits it, and the re-skin contract.
