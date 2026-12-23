@@ -619,7 +619,7 @@ const skippedProjectWidgetsTopic = "project-widgets:load"
 // could not be loaded, with the first line of each file's error, in one
 // Note per load. Nothing is posted when every file loaded.
 func notifySkippedProjectWidgets(sink notify.Func, skipped []projectwidgets.LoadError) {
-	if len(skipped) == 0 {
+	if sink == nil || len(skipped) == 0 {
 		return
 	}
 	var b strings.Builder
