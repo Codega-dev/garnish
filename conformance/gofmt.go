@@ -128,7 +128,9 @@ func repoGoFiles(repoRoot string) []string {
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" {
+			// A hidden directory is not source: .git, or scratch such as
+			// tmp/.work that git would have ignored had it been readable.
+			if path != repoRoot && strings.HasPrefix(d.Name(), ".") {
 				return filepath.SkipDir
 			}
 			return nil

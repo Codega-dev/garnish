@@ -33,12 +33,12 @@ func garnishFixtureRoot(t *testing.T, files map[string]string, listed ...string)
 	return Config{Roots: roots}
 }
 
-// TestNoRuntimeReflectCoversEveryGarnishDirectory is the scope test: a reflect
+// TestReflectRuleCoversEveryGarnishDirectory is the scope test: a reflect
 // import is a finding in every top-level directory of garnish — including one
 // no root lists — whatever the file's import name or build tag. The roots here
 // are the ones DefaultConfig lists for garnish (widgets, cards, pages and the
 // app/ UI packages); cmd, conformance and scripts are covered by the walk.
-func TestNoRuntimeReflectCoversEveryGarnishDirectory(t *testing.T) {
+func TestReflectRuleCoversEveryGarnishDirectory(t *testing.T) {
 	cfg := garnishFixtureRoot(t, map[string]string{
 		// A listed root.
 		"app/bad.go":     "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
@@ -90,10 +90,10 @@ func TestNoRuntimeReflectCoversEveryGarnishDirectory(t *testing.T) {
 	}
 }
 
-// TestNoRuntimeReflectSkipsTestFilesTestdataAndComments is the negative half:
+// TestReflectRuleSkipsTestFilesTestdataAndComments is the negative half:
 // the shapes the rule must not read — a test file, testdata, a hidden
 // directory, and the word in a comment.
-func TestNoRuntimeReflectSkipsTestFilesTestdataAndComments(t *testing.T) {
+func TestReflectRuleSkipsTestFilesTestdataAndComments(t *testing.T) {
 	cfg := garnishFixtureRoot(t, map[string]string{
 		// A test file is not shipped, so it is not checked.
 		"app/ok_test.go": "package app\nimport \"reflect\"\nvar _ = reflect.DeepEqual(1, 1)\n",
@@ -111,10 +111,10 @@ func TestNoRuntimeReflectSkipsTestFilesTestdataAndComments(t *testing.T) {
 	}
 }
 
-// TestNoRuntimeReflectSkipsReviewMutants pins the mutant skip the shared walk
+// TestReflectRuleSkipsReviewMutants pins the mutant skip the shared walk
 // applies: `*_mut.go` and `*_mut_<op>.go` are temporary defect carriers for
 // live adjudication, so a reflect import in one is not reported.
-func TestNoRuntimeReflectSkipsReviewMutants(t *testing.T) {
+func TestReflectRuleSkipsReviewMutants(t *testing.T) {
 	cfg := garnishFixtureRoot(t, map[string]string{
 		"app/chip_mut.go":           "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
 		"app/chip_mut_swap.go":      "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",

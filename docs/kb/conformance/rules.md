@@ -161,6 +161,8 @@ test exists, so a new gate cannot be left out of the registry or this index.
 | browser build compiles | `TestBrowserBuildCompiles` | the webapp build compiles for js/wasm |
 | browser build link | `TestBrowserBuildLink` | the linked browser binary has no reflective method lookup and stays within its size budget |
 | browser reflect callers | `TestReflectMethodCallers` | no reflective method lookup is linked into the browser binary |
+| no runtime reflect | `TestNoRuntimeReflectOnTheRealRepository` | no non-test garnish file imports `reflect` |
+| no runtime reflect exemptions | `TestNoRuntimeReflectHasNoExemption` | the reflect rule has no exemption and no backlog |
 | browser go flags | `TestBrowserGoFlags` | the browser build passes its required Go flags |
 | glyph coverage | `TestGarnishGlyphConformance` | every non-test garnish string literal uses runes the bundled font draws |
 | glyph backlog hygiene | `TestGarnishGlyphBacklogEntriesAreLive` | every glyph backlog entry still flags a live literal |

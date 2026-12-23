@@ -34,6 +34,8 @@ func Gates() []Gate {
 		{"browser build compiles", "conformance", "TestBrowserBuildCompiles", "the webapp build compiles for js/wasm"},
 		{"browser build link", "conformance", "TestBrowserBuildLink", "the linked browser binary has no reflective method lookup and stays within its size budget"},
 		{"browser reflect callers", "conformance", "TestReflectMethodCallers", "no reflective method lookup is linked into the browser binary"},
+		{"no runtime reflect", "conformance", "TestNoRuntimeReflectOnTheRealRepository", "no non-test garnish file imports reflect"},
+		{"no runtime reflect exemptions", "conformance", "TestNoRuntimeReflectHasNoExemption", "the reflect rule has no exemption and no backlog"},
 		{"browser go flags", "conformance", "TestBrowserGoFlags", "the browser build passes its required Go flags"},
 		{"glyph coverage", "conformance", "TestGarnishGlyphConformance", "every non-test garnish string literal uses runes the bundled font draws"},
 		{"glyph backlog hygiene", "conformance", "TestGarnishGlyphBacklogEntriesAreLive", "every glyph backlog entry still flags a live literal"},
