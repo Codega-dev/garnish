@@ -98,7 +98,8 @@ func TestCheckCustomSpacing_goOnly(t *testing.T) {
 // as spacing and whose value is a non-zero integer literal is raw pixels
 // behind a name. A Mult/Multiple/Units suffix already speaks in Space
 // multiples, a zero is the no-spacing sentinel, the ignore directive and the
-// generated-file and refscreens skips silence the rule, and anything else
+// generated-file skip silences the rule, reference screens are scanned like
+// any other tracked code, and anything else
 // (a call, a float, an unmarked name) is not a named spacing constant.
 func TestCustomSpacingNamedConstants(t *testing.T) {
 	cfg := fixtureRoot(t, Framework, map[string]string{
@@ -151,10 +152,13 @@ func TestCustomSpacingNamedConstants(t *testing.T) {
 			t.Errorf("messages %q miss %q", joined, want)
 		}
 	}
-	for _, name := range []string{"good.go", "ignored.go", "gen.glimmer.go", "scratch.go"} {
+	for _, name := range []string{"good.go", "ignored.go", "gen.glimmer.go"} {
 		if n := len(findingsIn(got, name)); n != 0 {
 			t.Errorf("%s: want 0 findings, got %d: %+v", name, n, findingsIn(got, name))
 		}
+	}
+	if n := len(findingsIn(got, "scratch.go")); n != 1 {
+		t.Errorf("scratch.go (cards/refscreens reference screen): want 1 finding, got %d: %+v", n, findingsIn(got, "scratch.go"))
 	}
 }
 

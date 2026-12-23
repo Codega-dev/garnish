@@ -66,8 +66,8 @@ func insetRoleFor(units int) (string, bool) {
 // debt being migrated. A file leaves the map by naming its roles. Never
 // add an entry.
 //
-// Scope is .go and .glimmer.go files of every scanned root except
-// cards/refscreens/ (untracked scratch work). Generated .glimmer.go files
+// Scope is .go and .glimmer.go files of every scanned root (tracked reference
+// screens under cards/refscreens/ included). Generated .glimmer.go files
 // stay in scope here — unlike custom-spacing's literals, a bare count in
 // generated output is still a role the generator should have named — but a
 // finding carrying `// conformance:ignore named-spacing <reason>` on its
@@ -79,9 +79,6 @@ func CheckNamedSpacing(cfg Config) []Finding {
 			return nil
 		}
 		if cfg.exempt(ruleNamedSpacing, f.Key) {
-			return nil
-		}
-		if isRefscreenKey(f.Key) {
 			return nil
 		}
 		var flagged []Finding

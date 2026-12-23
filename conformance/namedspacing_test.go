@@ -25,7 +25,7 @@ type P struct{}
 // count in a layout gap (units 1-3) or a Gap field, or in a render.Box side
 // or Padding (units 2, 3, 4, 6), flags with the role the count means. A
 // 1-unit inset has no role, a role constant already names its job, other
-// integers are not role values, and refscreens scratch work stays out of
+// integers are not role values, and refscreens reference screens stays out of
 // scope.
 func TestNamedSpacingFlagsRoleValues(t *testing.T) {
 	cfg := fixtureRoot(t, Framework, map[string]string{
@@ -76,8 +76,8 @@ func TestNamedSpacingFlagsRoleValues(t *testing.T) {
 	if n := len(findingsIn(got, "gen.glimmer.go")); n != 1 {
 		t.Errorf("gen.glimmer.go: generated output is in scope, want 1 finding, got %d: %+v", n, findingsIn(got, "gen.glimmer.go"))
 	}
-	if n := len(findingsIn(got, "scratch.go")); n != 0 {
-		t.Errorf("scratch.go: refscreens scratch work is out of scope, got %d: %+v", n, findingsIn(got, "scratch.go"))
+	if n := len(findingsIn(got, "scratch.go")); n != 1 {
+		t.Errorf("scratch.go (cards/refscreens reference screen): want 1 blocking finding, got %d: %+v", n, findingsIn(got, "scratch.go"))
 	}
 	// An unlisted file blocks: new code names its roles from the start.
 	// Every finding must name the role the count means.

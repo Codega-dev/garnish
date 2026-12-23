@@ -205,11 +205,11 @@ func drive(p *P) {
 	}
 }
 
-// TestCheckWireConfig_skipsRefscreens pins the scratch-tree exclusion: the
-// identical constant configuration under cards/refscreens/ (untracked
-// scratch work, never listed in the backlog) is not scanned at all, while
-// the same code under cards/p/ still flags blocking.
-func TestCheckWireConfig_skipsRefscreens(t *testing.T) {
+// TestCheckWireConfig_scansRefscreens pins that cards/refscreens/ reference
+// screens are scanned like any other tracked tree: the identical constant
+// configuration under cards/refscreens/ (its members.go carries an exact
+// backlog entry; this fixture path is unlisted) and under cards/p/ both block.
+func TestCheckWireConfig_scansRefscreens(t *testing.T) {
 	saved := wireConfigBacklog
 	t.Cleanup(func() { wireConfigBacklog = saved })
 	wireConfigBacklog = map[string]int{}
@@ -241,17 +241,21 @@ func (p *P) wire() {
 		"cards/p/p.glimmer.go":                        wireConfigGlimmer,
 		"cards/p/p.go":                                code,
 	})
-	foundBlocking := false
+	foundRefscreenBlocking := false
+	foundCardBlocking := false
 	for _, f := range got {
 		path := filepath.ToSlash(f.File)
-		if strings.Contains(path, "cards/refscreens/") {
-			t.Errorf("refscreens scratch work must not be scanned, got finding %+v", f)
+		if strings.Contains(path, "cards/refscreens/") && f.Severity == Blocking {
+			foundRefscreenBlocking = true
 		}
 		if strings.Contains(path, "cards/p/p.go") && f.Severity == Blocking {
-			foundBlocking = true
+			foundCardBlocking = true
 		}
 	}
-	if !foundBlocking {
+	if !foundRefscreenBlocking {
+		t.Errorf("cards/refscreens/ site must be reported blocking (reference screens are scanned), got %+v", got)
+	}
+	if !foundCardBlocking {
 		t.Errorf("cards/p/p.go site must still be reported blocking, got %+v", got)
 	}
 }

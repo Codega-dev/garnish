@@ -73,9 +73,9 @@ Never add or raise an entry. The live tier's `empty-container` and
 `unbound-view` entries were seeded once, on the day the sibling-lookup
 excuse was retired for built widgets (owner decision 2026-12-03), and that
 seeding does not repeat. A file leaves the map by fixing the page; when
-a count falls, lower or delete the entry. `cards/refscreens/` (untracked
-scratch work beside `cards/`, never committed) is out of scope: it is not
-listed, and the sweep flags it when present in a checkout that carries it.
+a count falls, lower or delete the entry. Tracked reference screens under
+`cards/refscreens/` are swept like any other `cards/` pages, so any page
+finding there is listed by its exact count or fixed.
 Directories named `testdata` are skipped by the walk and never listed.
 
 ## The `-short` changed-files tier

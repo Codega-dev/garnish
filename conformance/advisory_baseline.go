@@ -29,9 +29,9 @@ import (
 // garnish/* (see advisoryKey) so the seed holds in every checkout,
 // whatever the worktree directory is named.
 //
-// cards/refscreens/ (untracked scratch work present only in the owner's
-// checkout; executors never see it) is out of scope: never listed here,
-// and findings under it are not counted by the collector below.
+// Tracked reference screens under cards/refscreens/ are ordinary files now
+// (the old untracked-scratch exemption was removed): their advisory findings
+// count and are listed here like any other file.
 
 // advisoryOwnCeiling names the advisory rules that carry their own ceiling
 // and are therefore excluded from advisoryBaseline. hand-wiring counts
@@ -196,12 +196,6 @@ func advisoryKey(f Finding, parentDir string) string {
 	return slash
 }
 
-// isRefscreen reports whether a baseline key or finding path is under the
-// out-of-scope cards/refscreens/ scratch tree.
-func isRefscreen(key string) bool {
-	return strings.Contains(filepath.ToSlash(key), "cards/refscreens/")
-}
-
 // isPathKey reports whether a baseline key names a repository file (as
 // opposed to a verbatim non-path location such as "catalog:<Name>" or the
 // "*" whole-rule key). Only path keys get the gone-file check.
@@ -210,10 +204,9 @@ func isPathKey(key string) bool {
 }
 
 // groupAdvisory buckets the advisory findings of a collection by rule and
-// advisoryKey, skipping the rules that carry their own ceiling and the
-// out-of-scope refscreens tree. It is the single collector behind both the
-// ratchet test and its fixture tests, so the test polices exactly what the
-// fixtures pin.
+// advisoryKey, skipping the rules that carry their own ceiling. It is the
+// single collector behind both the ratchet test and its fixture tests, so the
+// test polices exactly what the fixtures pin.
 func groupAdvisory(findings []Finding, parentDir string) map[string]map[string][]Finding {
 	grouped := map[string]map[string][]Finding{}
 	for _, f := range findings {
@@ -224,9 +217,6 @@ func groupAdvisory(findings []Finding, parentDir string) map[string]map[string][
 			continue
 		}
 		key := advisoryKey(f, parentDir)
-		if isRefscreen(key) {
-			continue
-		}
 		byKey, ok := grouped[f.Rule]
 		if !ok {
 			byKey = map[string][]Finding{}
@@ -339,11 +329,6 @@ func CheckAdvisoryBaseline(findings []Finding, garnishRoot string) (problems, no
 			continue // already a problem from compareAdvisory; no double report.
 		}
 		for _, key := range sortedKeys(advisoryBaseline[rule]) {
-			if isRefscreen(key) {
-				problems = append(problems, fmt.Sprintf(
-					"baseline lists rule %q file %q under cards/refscreens/, which is out of scope — remove the entry", rule, key))
-				continue
-			}
 			if !isPathKey(key) {
 				continue // verbatim non-path location ("catalog:<Name>", "*"): nothing to stat.
 			}

@@ -5,30 +5,33 @@ import (
 	"testing"
 )
 
-// TestUnknownVariantSkipsRefscreens pins the refscreens skip: cards/refscreens/
-// is untracked owner scratch that no rule reads, so the variant rule never
-// reads it — the same skip CheckSpacing and CheckNamedSpacing apply — while a
-// same-named file outside the scratch tree still flags exactly once.
-func TestUnknownVariantSkipsRefscreens(t *testing.T) {
+// TestUnknownVariant_scansRefscreens pins that cards/refscreens/ reference
+// screens are scanned like any other tracked tree: the same invalid variant
+// under cards/refscreens/ and under cards/ both flag Blocking, one each.
+func TestUnknownVariant_scansRefscreens(t *testing.T) {
 	body := "func f(w any) { catalog.ApplyVariant(w, \"RadioButton\", \"Segmented\") }\n"
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"cards/refscreens/adminsettings/org_settings.glimmer.go": vocabPreamble + body,
 		"cards/org_settings.glimmer.go":                          vocabPreamble + body,
 	})
 	got := CheckUnknownVariant(cfg)
+	refscreen := 0
+	card := 0
 	for _, f := range got {
-		if strings.Contains(f.File, "refscreens") {
-			t.Errorf("cards/refscreens/ is out of scope and must not flag, got %+v", f)
+		if f.Severity != Blocking {
+			t.Errorf("unknown-variant must be Blocking, got %v", f.Severity)
+		}
+		if strings.Contains(f.File, "cards/refscreens/") {
+			refscreen++
+		}
+		if strings.HasSuffix(f.File, "cards/org_settings.glimmer.go") {
+			card++
 		}
 	}
-	in := findingsIn(got, "org_settings.glimmer.go")
-	if len(in) != 1 {
-		t.Fatalf("want exactly one finding on cards/org_settings.glimmer.go, got %d: %+v", len(in), got)
+	if refscreen != 1 {
+		t.Errorf("want 1 finding under cards/refscreens/, got %d: %+v", refscreen, got)
 	}
-	if in[0].Severity != Blocking {
-		t.Errorf("unknown-variant must be Blocking, got %v", in[0].Severity)
-	}
-	if !strings.HasSuffix(in[0].File, "cards/org_settings.glimmer.go") {
-		t.Errorf("the finding must be on cards/org_settings.glimmer.go, got %s", in[0].File)
+	if card != 1 {
+		t.Errorf("want 1 finding on cards/org_settings.glimmer.go, got %d: %+v", card, got)
 	}
 }

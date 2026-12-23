@@ -66,5 +66,6 @@ entry: move the configuration into the `.glimmer.go` `Build()` instead.
 Scope is Consumer-tier files in a directory that holds at least one
 `.glimmer.go`; the construction-time functions are `New<T>` plus the
 `T`/`*T` methods it calls, transitively, never descending into a func
-literal. `cards/refscreens/` (untracked scratch work) is out of scope and is never scanned or listed. A line carrying `// conformance:ignore wire-config <reason>` (on
+literal. Tracked reference screens under `cards/refscreens/` are scanned and
+listed by exact counts like any other file. A line carrying `// conformance:ignore wire-config <reason>` (on
 the line or above) is skipped.

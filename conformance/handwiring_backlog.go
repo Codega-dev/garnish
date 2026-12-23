@@ -13,8 +13,8 @@ package conformance
 // Every entry is pre-existing debt with the same fix: convert by moving the
 // handler into a page method and connecting it as a wire in Build().
 //
-// cards/refscreens/ (untracked scratch work) is out of scope: it is never
-// listed, edited or counted here.
+// Tracked reference screens under cards/refscreens/ are scanned like any other
+// code; they currently have no hand-wiring sites, so they are not listed here.
 //
 // Keys are repo-relative with forward slashes (RepoRoot="../garnish" yields
 // "cards/design_board.go").

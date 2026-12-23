@@ -27,8 +27,8 @@ Out of scope:
 - **The bare `.Subscribe(`** of a `core.Publisher` — not a widget signal;
   only the generated `Subscribe<Name>` forms count.
 
-`cards/refscreens/` (untracked scratch work present only in the owner's
-checkout) is out of scope for this rule: never listed, edited or counted.
+Tracked reference screens under `cards/refscreens/` are scanned like any other
+Consumer code; they currently have no hand-wiring sites.
 
 ## Backlog and escalation
 

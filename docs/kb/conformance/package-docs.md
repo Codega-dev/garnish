@@ -15,8 +15,9 @@ a decision someone made, and an empty `doc.go` is not.
 - Every directory holding at least one non-test `.go` file must hold a
   `doc.go` whose parsed package comment contains `**invariant:**`.
   Out of scope: everything under `cmd/`, `docs/`, `web/`, `reports/`,
-  `research_notes/`, `testdata` directories, `.git`, directories whose name
-  contains a colon, and the untracked `cards/refscreens/` scratch work.
+  `research_notes/`, `testdata` directories, `.git`, and directories whose
+  name contains a colon. Tracked reference screens under `cards/refscreens/`
+  have their own `doc.go` per package and are scanned like any other package.
 - Every `cmd/<name>/` directory's non-test files must carry `**invariant:**`
   in a comment attached to the package clause or to `func main`.
 

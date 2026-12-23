@@ -26,13 +26,10 @@ func garnishRootForPkgDoc(t *testing.T) string {
 // pkgDocSkip reports whether a repo-relative slash path is out of scope for
 // the package-docs gate (step 1). Binaries state their invariants in main.go,
 // not doc.go; generated and vendored trees are not garnish packages; the
-// stray colon directories and cards/refscreens scratch work are not packages
-// either.
+// stray colon directories are not packages either. cards/refscreens is tracked
+// reference material with its own doc.go per package, so it is scanned here.
 func pkgDocSkip(rel string) bool {
 	if rel == "cmd" || strings.HasPrefix(rel, "cmd/") {
-		return true
-	}
-	if rel == "cards/refscreens" || strings.HasPrefix(rel, "cards/refscreens/") {
 		return true
 	}
 	for _, top := range []string{"docs", "web", "reports", "research_notes"} {

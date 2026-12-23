@@ -90,10 +90,10 @@ func TestCompareAdvisory(t *testing.T) {
 
 // TestCollectAdvisorySkipsOwnCeiling pins the collector the ratchet test
 // shares: findings from the rules that carry their own ceiling never reach
-// the baseline comparison, whatever their count. Blocking findings and
-// refscreens scratch work are not counted either, and keys follow the
-// baseline form (repo-relative slash paths, verbatim for non-absolute
-// files).
+// the baseline comparison, whatever their count. Blocking findings are not
+// counted either, and keys follow the baseline form (repo-relative slash
+// paths, verbatim for non-absolute files). Tracked reference screens are
+// ordinary files now, so their advisory findings count like any other.
 func TestCollectAdvisorySkipsOwnCeiling(t *testing.T) {
 	findings := []Finding{
 		{File: "/repo/garnish/pages/a.go", Rule: "gofmt", Severity: Advisory},
@@ -107,7 +107,7 @@ func TestCollectAdvisorySkipsOwnCeiling(t *testing.T) {
 		{File: "/repo/garnish/pages/i.go", Rule: "gofmt", Severity: Blocking},
 	}
 	want := map[string]map[string]int{
-		"gofmt": {"garnish/pages/a.go": 1, "garnish/pages/b.go": 1},
+		"gofmt": {"garnish/pages/a.go": 1, "garnish/pages/b.go": 1, "garnish/cards/refscreens/h.go": 1},
 	}
 	if got := collectAdvisory(findings, "/repo"); !reflect.DeepEqual(got, want) {
 		t.Errorf("collectAdvisory = %v, want %v", got, want)
