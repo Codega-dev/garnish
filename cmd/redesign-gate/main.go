@@ -17,6 +17,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -26,19 +27,27 @@ import (
 )
 
 func main() {
-	anchors := flag.String("anchors", "", "comma-separated id:Type the .go binds by FindByID (all must survive)")
-	w := flag.Int("w", 520, "page width for the layout pass")
-	h := flag.Int("h", 620, "page height for the layout pass")
-	flag.Parse()
-	if flag.NArg() != 1 {
-		fatal("usage: redesign-gate -anchors \"id:Type,…\" page.glimmer.go")
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("redesign-gate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	anchors := fs.String("anchors", "", "comma-separated id:Type the .go binds by FindByID (all must survive)")
+	w := fs.Int("w", 520, "page width for the layout pass")
+	h := fs.Int("h", 620, "page height for the layout pass")
+	if err := fs.Parse(args); err != nil {
+		return 2
 	}
-	path := flag.Arg(0)
+	if fs.NArg() != 1 {
+		return fatal(stderr, "usage: redesign-gate -anchors \"id:Type,…\" page.glimmer.go")
+	}
+	path := fs.Arg(0)
 
 	reg := catalog.New()
 	doc, err := goread.ParseLenient(path, reg)
 	if err != nil {
-		fatal("parse failed: %v", err)
+		return fatal(stderr, "parse failed: %v", err)
 	}
 
 	fail := false
@@ -51,15 +60,15 @@ func main() {
 		}
 		id, typ, ok := strings.Cut(a, ":")
 		if !ok {
-			fatal("bad -anchors entry %q (want id:Type)", a)
+			return fatal(stderr, "bad -anchors entry %q (want id:Type)", a)
 		}
 		n := doc.FindByID(id)
 		switch {
 		case n == nil:
-			fmt.Printf("CONTRACT FAIL: anchor %q missing — .go wiring would break\n", id)
+			fmt.Fprintf(stdout, "CONTRACT FAIL: anchor %q missing — .go wiring would break\n", id)
 			fail = true
 		case n.Type != typ:
-			fmt.Printf("CONTRACT FAIL: anchor %q is %s, want %s\n", id, n.Type, typ)
+			fmt.Fprintf(stdout, "CONTRACT FAIL: anchor %q is %s, want %s\n", id, n.Type, typ)
 			fail = true
 		}
 	}
@@ -67,21 +76,22 @@ func main() {
 	// 2. Per-page validators.
 	findings, err := pagecheck.CheckGlimmerFile(path, *w, *h)
 	if err != nil {
-		fatal("pagecheck failed: %v", err)
+		return fatal(stderr, "pagecheck failed: %v", err)
 	}
 	for _, f := range findings {
-		fmt.Printf("PAGECHECK %s (%s): %s\n", f.Rule, f.Severity, f.Message)
+		fmt.Fprintf(stdout, "PAGECHECK %s (%s): %s\n", f.Rule, f.Severity, f.Message)
 		fail = true
 	}
 
 	if fail {
-		fmt.Println("GATE: REJECTED")
-		os.Exit(1)
+		fmt.Fprintln(stdout, "GATE: REJECTED")
+		return 1
 	}
-	fmt.Println("GATE: PASSED — contract intact, no page findings")
+	fmt.Fprintln(stdout, "GATE: PASSED — contract intact, no page findings")
+	return 0
 }
 
-func fatal(f string, a ...any) {
-	fmt.Fprintf(os.Stderr, f+"\n", a...)
-	os.Exit(2)
+func fatal(w io.Writer, f string, a ...any) int {
+	fmt.Fprintf(w, f+"\n", a...)
+	return 2
 }
