@@ -66,6 +66,10 @@ func CreateNewProjectWithOptions(projectPath string, opts ProjectOptions) error 
 	// Create subdirectories: pages are routed full views (dialogs
 	// included), widgets are domain widgets with their own painting
 	// (non-trivial Draw), cards are pure-composition repeatable units.
+	// "plugins" is retained as the resident-plugin convention directory:
+	// one subdirectory per plugin, faces beside source (see
+	// docs/kb/plugins.md). It is documented by the knowledge-base page
+	// written below, so the empty dir is intentional rather than leftover.
 	dirs := []string{
 		"pages", "widgets", "cards", "app", "docs", "configs", "plugins",
 	}
