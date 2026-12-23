@@ -81,6 +81,8 @@ stored, so a shared link cannot replace the viewer's key. A `?token=`
 query parameter is ignored and scrubbed. External links open with
 `noopener,noreferrer`.
 
+## The connections list and its retries
+
 The gate fetches `/auth/connections` from `Update`. A failure keeps the
 default single-button layout and is retried after 2 seconds, doubling with
 each further consecutive failure to a 60-second cap. The first failure of a

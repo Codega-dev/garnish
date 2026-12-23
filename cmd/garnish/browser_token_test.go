@@ -22,9 +22,6 @@ func TestTokenFromURLNeedsAttempt(t *testing.T) {
 			if got := TokenFromURL(c.fragment, c.query, c.attempt); got != c.want {
 				t.Fatalf("TokenFromURL(%q, %q, %v) = %q, want %q", c.fragment, c.query, c.attempt, got, c.want)
 			}
-			if got := tokenFromURL(c.fragment, c.query, c.attempt); got != c.want {
-				t.Fatalf("tokenFromURL(...) = %q, want %q", got, c.want)
-			}
 		})
 	}
 }

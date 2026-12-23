@@ -29,8 +29,3 @@ func TokenFromURL(fragment, query string, attempt bool) string {
 	}
 	return tokenFrom(fragment)
 }
-
-// tokenFromURL is the unexported alias used by callers in this package.
-func tokenFromURL(fragment, query string, attempt bool) string {
-	return TokenFromURL(fragment, query, attempt)
-}

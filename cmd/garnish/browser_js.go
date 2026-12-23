@@ -41,7 +41,7 @@ func initBrowser() {
 	hash := loc.Get("hash").String()
 	search := loc.Get("search").String()
 	if tokenFrom(hash) != "" || tokenFrom(search) != "" {
-		loc.Call("replaceState", nil, "", loc.Get("pathname").String())
+		js.Global().Get("history").Call("replaceState", nil, "", loc.Get("pathname").String())
 	}
 
 	browser.SetOpener(func(u string) error {
