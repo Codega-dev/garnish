@@ -19,4 +19,9 @@
 // stays live while the subscription is up and stands down only after the
 // transport reports a drop that is not repaired within the window, or
 // after never connecting.
+//
+// **invariant:** the merge log's history is dropped only by a local save or
+// by an epoch the saved file proves (the message's SHA-256 of the saved bytes
+// matches the bytes the host reads back); an unproven epoch announcement
+// leaves epoch and history unchanged.
 package collab
