@@ -3,6 +3,7 @@ package pages
 import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/widgetschema"
+	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
@@ -81,10 +82,17 @@ func enumSelectedIndex(f widgetschema.Field, node *models.NodeJSON, live core.Wi
 
 // enumIntValue returns v as an int64 when v's dynamic type is an integer
 // type the schema or catalog names (covering named enum types whose
-// underlying type is an integer). Returns (0, false) otherwise — callers
-// treat that as "unknown".
+// underlying type is an integer). The cards-owned FontArchetype is not in
+// the generated schema, so it has its own case. Returns (0, false)
+// otherwise — callers treat that as "unknown".
 func enumIntValue(v any) (int64, bool) {
-	return widgetschema.EnumInt(v)
+	if n, ok := widgetschema.EnumInt(v); ok {
+		return n, true
+	}
+	if n, ok := v.(cards.FontArchetype); ok {
+		return int64(n), true
+	}
+	return 0, false
 }
 
 // --- prop / live-value accessors -------------------------------------------

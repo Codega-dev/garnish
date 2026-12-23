@@ -10,6 +10,9 @@ import (
 	"example.com/garnish/app/propvalue"
 	"example.com/garnish/app/widgetschema"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/datetime"
+	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 type ApplyOptions struct {
@@ -609,7 +612,54 @@ func equalValue(a, b any) bool {
 	if oka && okb {
 		return af == bf
 	}
+	return equalStructuralValue(a, b)
+}
+
+// equalStructuralValue compares the uncomparable catalog value shapes
+// propvalue.Equal leaves to its == fallback: slices of typed enums and the
+// structs that hold slices or callback functions. It follows reflect.DeepEqual
+// for those shapes (nil differs from empty, non-nil funcs are never equal).
+func equalStructuralValue(a, b any) bool {
+	switch x := a.(type) {
+	case []datetime.CalendarView:
+		y, ok := b.([]datetime.CalendarView)
+		return ok && sameSlice(x, y)
+	case []datetime.ClockView:
+		y, ok := b.([]datetime.ClockView)
+		return ok && sameSlice(x, y)
+	case []datetime.DurationUnit:
+		y, ok := b.([]datetime.DurationUnit)
+		return ok && sameSlice(x, y)
+	case datetime.Constraints:
+		y, ok := b.(datetime.Constraints)
+		return ok && x.Min == y.Min && x.Max == y.Max &&
+			x.DisablePast == y.DisablePast && x.DisableFuture == y.DisableFuture &&
+			x.ShouldDisableDay == nil && y.ShouldDisableDay == nil &&
+			x.ShouldDisableMonth == nil && y.ShouldDisableMonth == nil &&
+			x.ShouldDisableYear == nil && y.ShouldDisableYear == nil &&
+			x.ShouldDisableTime == nil && y.ShouldDisableTime == nil
+	case render.Gradient:
+		y, ok := b.(render.Gradient)
+		return ok && x.Start == y.Start && x.End == y.End &&
+			x.Direction == y.Direction && x.Angle == y.Angle &&
+			sameSlice(x.Stops, y.Stops)
+	case theme.GradientValue:
+		y, ok := b.(theme.GradientValue)
+		return ok && x.Angle == y.Angle && sameSlice(x.Stops, y.Stops)
+	}
 	return false
+}
+
+func sameSlice[T comparable](a, b []T) bool {
+	if (a == nil) != (b == nil) || len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func asFloat(v any) (float64, bool) {
