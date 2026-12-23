@@ -1,17 +1,14 @@
 package pages
 
 import (
-	"bytes"
 	"context"
 	"image"
-	_ "image/gif"  // register decoders for Files-store markdown images
-	_ "image/jpeg" // (variant shots are PNG, but docs may embed others)
-	_ "image/png"
 	"strings"
 	"sync"
 
 	"example.com/garnish/app/markdownloader"
 	"example.com/garnish/app/omnifs"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/editors"
 )
 
@@ -80,7 +77,7 @@ func (f *Files) prefetchDocImages(ed *editors.Editor, docPath, src string, loade
 		gotAny := false
 		loader.mu.Lock()
 		for ref, b := range blobs {
-			if img, _, err := image.Decode(bytes.NewReader(b)); err == nil {
+			if img, err := canvas.DecodeImage(b); err == nil {
 				loader.cache[ref] = img
 				gotAny = true
 			}

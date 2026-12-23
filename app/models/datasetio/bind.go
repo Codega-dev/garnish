@@ -179,8 +179,14 @@ func EmitBindData(datasets []models.Dataset, bc BindContext) (string, error) {
 	if strings.Contains(bodyStr, "cfg.") || strings.Contains(bodyStr, "(cfg,") {
 		b.WriteString("\tcfg := appsettings.Load()\n")
 	}
+	// The watch context is cancellable and its cancel is registered on the
+	// page receiver, so FireUnmount (a permanent RemoveChild) stops every
+	// source this bindData started watching. context.Background() cannot be
+	// cancelled, so those subscriptions and their goroutines outlived the
+	// page — and each shell rebuild adds a fresh set.
 	if strings.Contains(bodyStr, "Watch(ctx)") {
-		b.WriteString("\tctx := context.Background()\n")
+		b.WriteString("\tctx, cancel := context.WithCancel(context.Background())\n")
+		fmt.Fprintf(&b, "\t%s.AddUnmountCancel(cancel)\n", recv)
 	}
 	if b.Len() == 0 {
 		// No preamble: drop the body's leading blank line so bindData doesn't
@@ -594,7 +600,19 @@ func emitFuncSourceBinding(ds models.Dataset, bc BindContext, targetVar string) 
 	b.WriteString("\t\trow := inputs.NewContainer(\"\")\n")
 	b.WriteString("\t\trow.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(2)))\n")
 	b.WriteString("\t\treturn row, func(r data.Row) {\n")
-	b.WriteString("\t\t\trow.ClearChildren()\n")
+	b.WriteString("\t\t\toldCells := row.DetachChildren()\n")
+	b.WriteString("\t\t\tfor _, prev := range oldCells {\n")
+	b.WriteString("\t\t\t\tkeep := false\n")
+	b.WriteString("\t\t\t\tfor _, cell := range r.Cells {\n")
+	b.WriteString("\t\t\t\t\tif cell == prev {\n")
+	b.WriteString("\t\t\t\t\t\tkeep = true\n")
+	b.WriteString("\t\t\t\t\t\tbreak\n")
+	b.WriteString("\t\t\t\t\t}\n")
+	b.WriteString("\t\t\t\t}\n")
+	b.WriteString("\t\t\t\tif !keep {\n")
+	b.WriteString("\t\t\t\t\tcore.FireUnmount(prev)\n")
+	b.WriteString("\t\t\t\t}\n")
+	b.WriteString("\t\t\t}\n")
 	b.WriteString("\t\t\tfor _, cell := range r.Cells {\n")
 	b.WriteString("\t\t\t\trow.AddChild(cell)\n")
 	b.WriteString("\t\t\t}\n")

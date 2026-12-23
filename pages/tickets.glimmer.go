@@ -124,7 +124,8 @@ var TicketsTree1Dataset = models.Dataset{
 // the Configure data wizard; re-generated on every save.
 func (page *Tickets) bindData() {
 	cfg := appsettings.Load()
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	page.AddUnmountCancel(cancel)
 
 	Tree1, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
 

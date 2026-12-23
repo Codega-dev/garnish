@@ -8,12 +8,11 @@ package markdownloader
 
 import (
 	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/ricochet2200/glimmer/canvas"
 )
 
 // Loader resolves ![]() image URLs against a document's directory and
@@ -60,12 +59,11 @@ func (l *Loader) Load(url string) image.Image {
 }
 
 func decodeImage(path string) image.Image {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
-	src, _, err := image.Decode(f)
+	src, err := canvas.DecodeImage(data)
 	if err != nil {
 		return nil
 	}

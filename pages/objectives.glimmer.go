@@ -19,15 +19,29 @@ import (
 func (objectives *Objectives) Build() {
 	objectives.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	ObjectivesEmpty := inputs.NewCard("ObjectivesEmpty")
+	ObjectivesEmpty.SetVisible(false)
 	ObjectivesEmpty.SetHeadline("No objectives yet")
 	ObjectivesEmpty.SetSupporting("Converge the Objective kind and wire a reader — each objective lands here as a card with a chart and a goal line.")
 	objectives.AddChild(ObjectivesEmpty)
+	ObjectivesError := inputs.NewContainer("ObjectivesError")
+	ObjectivesError.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	ObjectivesError.SetVisible(false)
+	ObjectivesErrorCard := inputs.NewCard("ObjectivesErrorCard")
+	ObjectivesErrorCard.SetHeadline("Objectives could not be loaded")
+	ObjectivesErrorCard.SetSupporting("The server could not be reached or refused the request. Check the connection and sign-in, then retry.")
+	ObjectivesError.AddChild(ObjectivesErrorCard)
+	ObjectivesRetry := inputs.NewButton("ObjectivesRetry", "Retry")
+	ObjectivesError.AddChild(ObjectivesRetry)
+	objectives.AddChild(ObjectivesError)
 	ObjectivesCards := inputs.NewContainer("ObjectivesCards")
 	ObjectivesCards.SetLayout(layout.NewGridLayout(2, theme.Active().Tokens.Space(theme.GapUnitDefault), theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	ObjectivesCards.SetVisible(false)
 	ObjectivesCards.OverflowY = inputs.OverflowAuto
 	ObjectivesCards.SetStretch(1, 1)
 	objectives.AddChild(ObjectivesCards)
+
+	// Wires
+	ObjectivesRetry.SubscribeClicked(func() { objectives.retry() })
 
 	objectives.bindData()
 }
@@ -50,14 +64,24 @@ var ObjectivesListDataset = models.Dataset{
 	},
 }
 
+// objectivesPageSize is the page size every load requests; further pages
+// are requested until one comes back short.
+const objectivesPageSize = 100
+
 // bindData wires this page's dataset to its card host — the same GraphQL
 // client the bugs page uses (dataset plus bindData), ordered missed,
-// active, met. The host hides itself until the first page lands, so an
-// objectives table that does not exist yet reads as an empty page rather
-// than an error.
+// active, met. The host hides itself until a load succeeds, so a failed
+// load shows the error state with Retry and only a successful load with no
+// rows shows the empty state.
+//
+// A load pages through the source until a page comes back short; only one
+// load runs at a time (the source keeps a single paging cursor), and a
+// change announced meanwhile abandons the load in flight and starts one
+// from the top on the next frame, so a burst costs one refresh. The watch
+// runs under a context cancelled when the page is unmounted, and polling
+// stops then.
 func (objectives *Objectives) bindData() {
 	cfg := appsettings.Load()
-	ctx := context.Background()
 
 	host := objectives.cardsHost()
 	if host == nil {
@@ -70,26 +94,93 @@ func (objectives *Objectives) bindData() {
 	src.SetAPIKeyFn(func() string { return appsettings.Load().DataToken() })
 	src.SetAuthFailFn(authstate.Fail)
 
-	refresh := func() {
-		src.Page("", 0, 100, func(page inputs.Page, err error) {
-			if err != nil || objectives == nil {
+	var (
+		loading bool // a paged load is in flight
+		changed bool // a change arrived since the last load started
+		closed  bool // the page was unmounted
+		cancel  context.CancelFunc
+		unsub   func()
+	)
+	var load func()
+	var step func(offset int, acc []Objective)
+	load = func() {
+		if closed || loading {
+			return
+		}
+		loading, changed = true, false
+		step(0, nil)
+	}
+	step = func(offset int, acc []Objective) {
+		src.Page("", offset, objectivesPageSize, func(page inputs.Page, err error) {
+			if closed {
+				loading = false
 				return
 			}
-			objs := make([]Objective, 0, len(page.Items))
-			for _, item := range page.Items {
-				id := string(item.Key)
-				if id == "" {
-					continue
-				}
-				objs = append(objs, objectiveFromRecord(id, item.Record))
+			if changed {
+				// Stale: drop it; the next frame restarts from the top.
+				loading = false
+				return
 			}
-			objectives.wireCards(objs)
+			if err != nil {
+				loading = false
+				objectives.showLoadError()
+				return
+			}
+			for _, item := range page.Items {
+				if id := string(item.Key); id != "" {
+					acc = append(acc, objectiveFromRecord(id, item.Record))
+				}
+			}
+			if len(page.Items) < objectivesPageSize {
+				loading = false
+				objectives.wireCards(acc)
+				return
+			}
+			step(offset+len(page.Items), acc)
 		})
 	}
-	host.OnUpdate = func() { src.Poll() }
-	host.OnAppear = func() {
-		src.Activate()
-		refresh()
+	objectives.reload = func() {
+		changed = false
+		load()
 	}
-	go src.Watch(ctx)
+	unsub = src.Changes().Subscribe(func(inputs.Change) { changed = true })
+
+	host.OnUpdate = func() {
+		if closed {
+			return
+		}
+		src.Poll()
+		if changed && !loading {
+			load()
+		}
+	}
+	host.OnAppear = func() {
+		if closed {
+			return
+		}
+		// Activate queues a reload for the first load this appearance is
+		// about to start; deliver it now so it does not read as a change.
+		src.Activate()
+		src.Poll()
+		if cancel == nil {
+			var ctx context.Context
+			ctx, cancel = context.WithCancel(context.Background())
+			watch := objectives.watch
+			if watch == nil {
+				watch = func(ctx context.Context, s *gqlsource.Source) { s.Watch(ctx) }
+			}
+			go watch(ctx, src)
+		}
+		load()
+	}
+	host.OnUnmount = func() {
+		closed = true
+		host.OnUpdate = nil
+		if cancel != nil {
+			cancel()
+		}
+		if unsub != nil {
+			unsub()
+		}
+	}
 }

@@ -87,8 +87,8 @@ func newFake(t *testing.T) (*fakeServer, *Client) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"groups": f.groups}})
 		case strings.Contains(query, "ticketComments("):
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"ticketComments": f.comments}})
-		case strings.Contains(query, "tickets("):
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"tickets": f.tickets}})
+		case strings.Contains(query, "{ accessRequests"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"accessRequests": f.tickets}})
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
 		}
@@ -444,7 +444,7 @@ func TestGetRequestLoadsComments(t *testing.T) {
 	f, c := newFake(t)
 	f.tickets = []map[string]any{
 		{"id": "req-1", "groupId": "g1", "title": "join editor", "kind": "accessrequests",
-			"state": "requested", "groupRoleId": "r1", "origin": "human"},
+			"state": map[string]any{"name": "requested"}, "groupRoleId": "r1", "origin": "human"},
 	}
 	f.comments = []map[string]any{
 		{"id": "c1", "body": "Warning: this role carries deny rules (refund invoices)", "authorId": "sys"},
@@ -456,5 +456,65 @@ func TestGetRequestLoadsComments(t *testing.T) {
 	}
 	if req.Shape() != "role" || req.Warning() == "" {
 		t.Errorf("request = %+v, want role shape with warning", req)
+	}
+}
+
+// The approvals list and card read through the kind's own field: the shared
+// tickets field has no grants, principal or origin, and state is a relation
+// that needs a selection, so the server refused the old query outright and
+// no request could be approved from garnish.
+func TestRequestReadsUseTheKindsOwnField(t *testing.T) {
+	f, c := newFake(t)
+	f.tickets = []map[string]any{{
+		"id": "req-9", "groupId": "g1", "title": "Plugin mci needs permissions",
+		"state": map[string]any{"name": "requested"}, "principalId": "u1", "origin": "plugin",
+		"grants": []any{map[string]any{"resource": "conversations", "action": "read"}},
+	}}
+	rows, err := c.ListRequests(t.Context(), "")
+	if err != nil {
+		t.Fatalf("ListRequests: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("got %d requests, want 1", len(rows))
+	}
+	got := rows[0]
+	if got.State != "requested" || !got.Plugin() || got.Shape() != "grants" || len(got.Grants) != 1 {
+		t.Errorf("request = %+v, want a requested plugin request with one grant", got)
+	}
+	if _, err := c.GetRequest(t.Context(), "req-9"); err != nil {
+		t.Fatalf("GetRequest: %v", err)
+	}
+	if rows, err := c.ListRequests(t.Context(), "approved"); err != nil || len(rows) != 0 {
+		t.Fatalf("ListRequests(approved) = %+v, %v; want none", rows, err)
+	}
+	reads := f.calls("{ accessRequests")
+	if len(reads) != 3 {
+		t.Fatalf("got %d accessRequests reads, want 3", len(reads))
+	}
+	for _, r := range reads {
+		if !strings.Contains(r.Query, "state { name }") {
+			t.Errorf("query reads state without a selection: %s", r.Query)
+		}
+	}
+}
+
+// A plugin's request approves only by being added to a role, so its targets
+// must reach the card; exception roles are never offered.
+func TestExtendTargetsOffersTheGroupsRoles(t *testing.T) {
+	f, c := newFake(t)
+	f.roles = []map[string]any{
+		{"id": "r-mci", "groupId": "g1", "name": "plugin:mci"},
+		{"id": "r-exc", "groupId": "g1", "name": "request:abc", "origin": "req-1"},
+	}
+	req := Request{ID: "req-9", GroupID: "g1", Origin: "plugin", GrantsRaw: `[{"resource":"conversations","action":"read"}]`}
+	got, err := c.ExtendTargets(t.Context(), req)
+	if err != nil {
+		t.Fatalf("ExtendTargets: %v", err)
+	}
+	if len(got) != 1 || got[0].Name != "plugin:mci" {
+		t.Errorf("targets = %+v, want only plugin:mci", got)
+	}
+	if got, err := c.ExtendTargets(t.Context(), Request{GroupID: "g1", RoleID: "r1"}); err != nil || got != nil {
+		t.Errorf("role request targets = %+v, %v; want none", got, err)
 	}
 }

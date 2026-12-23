@@ -12,8 +12,6 @@ Context file: [../configure-data.md](../configure-data.md).
 
 ## source
 
-![source](items.assets/source.png)
-
 **Config:** Container target; `tickets` table picked.
 
 **Expect:** The shared source picker (same Source step as a rows target);
@@ -29,8 +27,6 @@ machinery and value pickers as the rows wizard; uneditable entries pass
 through untouched.
 
 ## bind
-
-![columns](items.assets/columns.png)
 
 **Config:** a row widget picked from the compat-filtered
 combo.

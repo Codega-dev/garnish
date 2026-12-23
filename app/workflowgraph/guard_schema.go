@@ -160,6 +160,8 @@ func RouteFor(routes []Route, fallback string, resolve predicate.Resolver) strin
 		if err != nil {
 			continue
 		}
+		// Compile (UTC): matches the server, which reads zone-less
+		// timestamps as UTC.
 		prog, err := predicate.Compile(n)
 		if err != nil {
 			continue

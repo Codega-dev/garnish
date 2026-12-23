@@ -7,8 +7,8 @@ four-repo closed world and says where each question is answered.
 
 - **glimmer** (`../glimmer`) — Go retained-mode UI toolkit on Ebiten.
   Owns the widget catalog, theme tokens, layouts, and the conformance
-  suite. Holds no consumer concepts. Conventions: `CLAUDE.md` at its
-  root (invariants, doc.go, testing, no raw colors, Space multiples).
+  suite. Holds no consumer concepts. Conventions and rules: `docs/kb` in that repo (its `CLAUDE.md`
+  is only a map to them).
 - **garnish** (this repo) — WYSIWYG designer that consumes glimmer.
   Canvas + palette + inspector + exporter; `.glimmer.go` files are
   designed files (Build + Wires + Data). BSD-3. Start at
@@ -22,7 +22,7 @@ four-repo closed world and says where each question is answered.
 - **mci** (`../mci`) — the complete-intelligence resident plugin:
   exclusive writer of requirement trees, bug/task worker, GPU
   scheduler, and the self-improvement loop. Contract:
-  `docs/kb/index.md` and `docs/kb/plugins/mci/mci.md` (four loops,
+  `docs/kb/index.md` and `../mci/docs/kb/plugins/mci/mci.md` (four loops,
   one shape: source finds work, worker does it under a gate, ledger
   records, miner files tickets).
 
@@ -83,10 +83,10 @@ the ticket store and requirement trees.
 | Question | Answer lives at |
 |---|---|
 | What does this widget offer / which import provides X? | `mci symcheck` (`-methods`, `-vocab`), then glimmer catalog |
-| How do I author a `.glimmer.go` file? | `mci/docs/kb/plugins/mci/glimmer.md` + `glimmer-naming.md`, enforced by `symcheck --glimmer` |
+| How do I author a `.glimmer.go` file? | `../mci/docs/kb/plugins/mci/glimmer.md` + `glimmer-naming.md`, enforced by `symcheck --glimmer` |
 | How does the designer bind rows/charts/boards? | `docs/kb/pages/configure-data.md` (+ `configure-chart/board/graph/uml`) |
 | What is a plugin / how do I ship one? | `../omni/PLUGINS.md`, `../omni/docs/kb/plugins.md` |
-| What is mci's contract / loops / gates? | `../mci/docs/kb/index.md`, `plugins/mci/mci.md` + sub-pages |
+| What is mci's contract / loops / gates? | `../mci/docs/kb/index.md`, `../mci/docs/kb/plugins/mci/mci.md` + sub-pages |
 | What are the durable requirements? | Ticket store requirement trees, not prose; pages carry component paths |
 | How do I run the stack? | Each repo `README.md`; operator values via garnish plugins-page config form |
 

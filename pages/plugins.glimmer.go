@@ -300,7 +300,8 @@ var PluginsCheckbox1OptionsDataset = models.Dataset{
 // the Configure data wizard; re-generated on every save.
 func (plugins *Plugins) bindData() {
 	cfg := appsettings.Load()
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	plugins.AddUnmountCancel(cancel)
 
 	Checkbox1, _ := core.FindByID(plugins, "Checkbox1").(*inputs.Checkbox)
 	Tree1, _ := core.FindByID(plugins, "Tree1").(*inputs.Tree)
