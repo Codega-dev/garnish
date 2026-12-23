@@ -47,7 +47,8 @@ func TestCompareToBacklogOverFails(t *testing.T) {
 }
 
 // TestCompareToBacklogUnlistedFails pins that a finding with no backlog entry
-// fails, whether the file itself is unlisted or only the rule is.
+// fails, whether the file itself is unlisted or only the rule is, and that a
+// listed rule with no finding also fails (exact match).
 func TestCompareToBacklogUnlistedFails(t *testing.T) {
 	found := map[string]map[string]int{
 		"pages/new.glimmer.go": {"clipping": 1},
@@ -58,8 +59,8 @@ func TestCompareToBacklogUnlistedFails(t *testing.T) {
 	}
 	existing := map[string]bool{"pages/new.glimmer.go": true, "pages/a.glimmer.go": true}
 	problems, _ := CompareToBacklog(found, backlog, existing)
-	if len(problems) != 2 {
-		t.Fatalf("unlisted file and unlisted rule must each fail, got %v", problems)
+	if len(problems) != 3 {
+		t.Fatalf("unlisted file, unlisted rule and clean listed rule must each fail, got %v", problems)
 	}
 	joined := strings.Join(problems, "\n")
 	if !strings.Contains(joined, "pages/new.glimmer.go") {
@@ -68,11 +69,14 @@ func TestCompareToBacklogUnlistedFails(t *testing.T) {
 	if !strings.Contains(joined, "off-grid-spacing") {
 		t.Errorf("unlisted rule must be named, got %v", problems)
 	}
+	if !strings.Contains(joined, "pages/a.glimmer.go [clipping]") || !strings.Contains(joined, "delete the entry") {
+		t.Errorf("clean listed rule must fail telling to delete the entry, got %v", problems)
+	}
 }
 
-// TestCompareToBacklogFallenIsNote pins that a fallen count is reported as a
-// note, never a problem: burning the backlog down must not fail the gate.
-func TestCompareToBacklogFallenIsNote(t *testing.T) {
+// TestCompareToBacklogFallenFails pins that a fallen count is a problem
+// telling the reader to lower the entry: the backlog is exact.
+func TestCompareToBacklogFallenFails(t *testing.T) {
 	found := map[string]map[string]int{
 		"pages/a.glimmer.go": {"clipping": 1},
 	}
@@ -81,20 +85,20 @@ func TestCompareToBacklogFallenIsNote(t *testing.T) {
 	}
 	existing := map[string]bool{"pages/a.glimmer.go": true}
 	problems, notes := CompareToBacklog(found, backlog, existing)
-	if len(problems) != 0 {
-		t.Errorf("fallen count must not fail, got problems=%v", problems)
+	if len(notes) != 0 {
+		t.Errorf("fallen count must not note, got notes=%v", notes)
 	}
-	if len(notes) != 1 {
-		t.Fatalf("fallen count must note once, got notes=%v", notes)
+	if len(problems) != 1 {
+		t.Fatalf("fallen count must fail once, got problems=%v", problems)
 	}
-	if !strings.Contains(notes[0], "pages/a.glimmer.go") || !strings.Contains(notes[0], "clipping") {
-		t.Errorf("note must name file and rule, got %q", notes[0])
+	if !strings.Contains(problems[0], "pages/a.glimmer.go") || !strings.Contains(problems[0], "clipping") || !strings.Contains(problems[0], "lower the entry") {
+		t.Errorf("problem must name file, rule and lower the entry, got %q", problems[0])
 	}
 }
 
 // TestCompareToBacklogVanishedFails pins that a backlog entry for a file that
-// no longer exists fails (delete the entry), while a file that still exists
-// but has no findings is only a note.
+// no longer exists fails (delete the entry), and a file that still exists
+// but has no findings also fails (delete the entry).
 func TestCompareToBacklogVanishedFails(t *testing.T) {
 	backlog := map[string]map[string]int{
 		"pages/gone.glimmer.go":  {"clipping": 1},
@@ -106,11 +110,14 @@ func TestCompareToBacklogVanishedFails(t *testing.T) {
 	if !strings.Contains(joined, "pages/gone.glimmer.go") {
 		t.Errorf("vanished backlog file must fail, got problems=%v notes=%v", problems, notes)
 	}
-	if len(problems) != 1 {
-		t.Errorf("only the vanished file must fail, got problems=%v", problems)
+	if !strings.Contains(joined, "pages/clean.glimmer.go") {
+		t.Errorf("existing file with no findings must fail, got problems=%v notes=%v", problems, notes)
 	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "pages/clean.glimmer.go") {
-		t.Errorf("existing file with no findings must note once, got notes=%v", notes)
+	if len(problems) != 2 {
+		t.Errorf("both stale entries must fail, got problems=%v", problems)
+	}
+	if len(notes) != 0 {
+		t.Errorf("no notes remain, got notes=%v", notes)
 	}
 }
 

@@ -22,7 +22,7 @@ import (
 //   - a count above its entry, or a finding with no entry, fails, naming the
 //     file and the widget ids, and pointing at
 //     docs/kb/conformance/preview-parity.md;
-//   - a count below its entry logs a line telling the reader to prune it;
+//   - a count below its entry fails, telling the reader to prune it;
 //   - an entry whose file no longer exists fails, telling the reader to
 //     delete the entry.
 //
@@ -100,7 +100,7 @@ func TestRegisteredCardsMatchTheirPreview(t *testing.T) {
 		if n > want {
 			t.Errorf("%s: count rose %d -> %d — fix the reader or the materializer; widgets: %s; see docs/kb/conformance/preview-parity.md", rel, want, n, ids)
 		} else if n < want {
-			t.Logf("%s: count fell %d -> %d — prune the backlog entry (burn down)", rel, want, n)
+			t.Errorf("%s: count fell %d -> %d — lower the backlog entry to %d (burn down)", rel, want, n, n)
 		}
 	}
 	for rel, want := range parityBacklog {
@@ -111,7 +111,7 @@ func TestRegisteredCardsMatchTheirPreview(t *testing.T) {
 			t.Errorf("%s: file no longer exists (was %d) — delete the entry (burn down)", rel, want)
 			continue
 		}
-		t.Logf("%s: no finding remains (was %d) — delete the entry (burn down)", rel, want)
+		t.Errorf("%s: no finding remains (was %d) — delete the entry (burn down)", rel, want)
 	}
 }
 

@@ -206,7 +206,7 @@ func TestHandWiringBacklogShrinkOnly(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(garnishRoot, filepath.FromSlash(file))); os.IsNotExist(err) {
 				t.Errorf("%s: listed in handWiringBacklog but the file no longer exists — remove the entry", file)
 			} else {
-				t.Logf("%s: hand-wiring sites fell %d -> %d — lower or remove the handWiringBacklog entry", file, want, n)
+				t.Errorf("%s: hand-wiring sites fell %d -> %d — lower the handWiringBacklog entry to %d", file, want, n, n)
 			}
 		}
 	}

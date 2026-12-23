@@ -48,8 +48,8 @@ var exemptionCeiling = map[string]int{
 const (
 	customSpacingLenCeiling = 2
 
-	handComposeBacklogLenCeiling         = 7
-	handComposeBacklogSumCeiling         = 19
+	handComposeBacklogLenCeiling         = 8
+	handComposeBacklogSumCeiling         = 20
 	handComposeFindingsBacklogLenCeiling = 68
 	handComposeFindingsBacklogSumCeiling = 223
 )
@@ -89,12 +89,12 @@ func ceilingSizes() map[string]int {
 	return ceiling
 }
 
-// ceilingProblems diffs live list sizes against their ceilings. A list
-// counted above its ceiling is a problem naming the list — raising a
-// ceiling needs the owner, said why in the commit. A list counted below
-// its ceiling is a note to lower the ceiling. A list with no ceiling
-// entry fails: growth must arrive with its pin. Output is sorted, so
-// repeated runs agree.
+// ceilingProblems diffs live list sizes against their ceilings. Every
+// ceiling must equal its live count exactly: a list counted above its ceiling
+// fails naming the list (raising a ceiling needs the owner, said why in the
+// commit), and a list counted below its ceiling fails telling the reader to
+// lower the ceiling. A list with no ceiling entry fails: growth must arrive
+// with its pin. Output is sorted, so repeated runs agree.
 func ceilingProblems(actual, ceiling map[string]int) (problems, notes []string) {
 	seen := map[string]bool{}
 	var keys []string
@@ -118,29 +118,30 @@ func ceilingProblems(actual, ceiling map[string]int) (problems, notes []string) 
 			problems = append(problems, fmt.Sprintf(
 				"shrink-only list %q grew %d -> %d — raising a ceiling needs the owner: say why in the commit", k, want, have))
 		case have < want:
-			notes = append(notes, fmt.Sprintf(
+			problems = append(problems, fmt.Sprintf(
 				"%s shrank %d -> %d — lower the ceiling", k, want, have))
 		}
 	}
 	return problems, notes
 }
 
-// TestShrinkOnlyListsDoNotGrow fails when any shrink-only list is larger
-// than its ceiling and logs when one is smaller. Reads the live lists and
-// writes nothing; no theme, env or cwd.
-func TestShrinkOnlyListsDoNotGrow(t *testing.T) {
-	problems, notes := ceilingProblems(actualShrinkSizes(), ceilingSizes())
-	for _, n := range notes {
-		t.Logf("%s", n)
-	}
+// TestCeilingsEqualCounts fails when any ceiling or per-file backlog count
+// differs from its live count: larger leaves room for new findings to slip in,
+// and smaller fails telling the reader to lower the number (a note is not
+// enough). Reads the live tree and writes nothing; no theme, env or cwd.
+func TestCeilingsEqualCounts(t *testing.T) {
+	problems, _ := ceilingProblems(actualShrinkSizes(), ceilingSizes())
 	for _, p := range problems {
+		t.Error(p)
+	}
+	for _, p := range liveBacklogProblems(t) {
 		t.Error(p)
 	}
 }
 
 // TestCeilingProblems pins the comparison itself on fixtures: at the
-// ceiling passes quietly, one over fails naming the list, under is a note
-// to lower, and a list with no ceiling entry fails.
+// ceiling passes quietly, one over fails naming the list, under fails telling
+// the reader to lower the ceiling, and a list with no ceiling entry fails.
 func TestCeilingProblems(t *testing.T) {
 	t.Run("at ceiling passes", func(t *testing.T) {
 		problems, notes := ceilingProblems(
@@ -161,15 +162,15 @@ func TestCeilingProblems(t *testing.T) {
 			t.Errorf("problem must name the list, got %q", got)
 		}
 	})
-	t.Run("smaller is a note", func(t *testing.T) {
+	t.Run("smaller fails to lower the ceiling", func(t *testing.T) {
 		problems, notes := ceilingProblems(
 			map[string]int{"handComposeBacklog.len": 7},
 			map[string]int{"handComposeBacklog.len": 8})
-		if len(problems) != 0 {
-			t.Errorf("smaller: want no problems, got %v", problems)
+		if len(notes) != 0 {
+			t.Errorf("smaller: want no notes, got %v", notes)
 		}
-		if len(notes) != 1 || !strings.Contains(notes[0], "lower the ceiling") {
-			t.Errorf("smaller: want 1 note to lower the ceiling, got %v", notes)
+		if len(problems) != 1 || !strings.Contains(problems[0], "lower the ceiling") {
+			t.Errorf("smaller: want 1 problem to lower the ceiling, got %v", problems)
 		}
 	})
 	t.Run("no ceiling entry fails", func(t *testing.T) {

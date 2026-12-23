@@ -11,8 +11,8 @@ package conformance
 // CheckRawType keeps a file's findings Advisory while their count is at or
 // under its entry; findings in a file with no entry, or beyond its entry,
 // are re-stamped Blocking. TestRawTypeBacklogShrinkOnly (in rawtype_test.go)
-// logs entries whose count fell so they get pruned, and fails on an entry
-// whose file no longer exists. Never add an entry.
+// fails on an entry whose count fell (lower the entry) and on an entry whose
+// file no longer exists. Never add an entry.
 //
 // What makes the rule fully Blocking is the owner landing a bold role: then
 // the executor of that work converts these sites to Typography and deletes

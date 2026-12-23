@@ -68,7 +68,6 @@ var handWiringBacklog = map[string]int{
 	"cards/ticket_chat_panel.go":           6,
 	"cards/ticket_discussion.go":           8,
 	"cards/ticket_runs_panel.go":           4,
-	"cards/toolbar_content_panel.go":       0,
 	"cards/training_adopting.go":           1,
 	"cards/training_holdout.go":            1,
 	"cards/training_misfits.go":            1,

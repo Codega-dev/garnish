@@ -54,10 +54,10 @@ a constant) are likewise never flagged.
 The rule is Advisory with a shrink-only backlog: existing pages carry such
 calls and are converted over time.
 
-`conformance/wireconfig_backlog.go` holds the shrink-only `file → count`
+`conformance/wireconfig_backlog.go` holds the exact `file → count`
 map of constant-configuration sites
-(`TestWireConfigBacklogShrinkOnly` logs an entry whose file now configures
-less so it gets pruned, and fails for an entry whose file is gone).
+(`TestWireConfigBacklogShrinkOnly` fails for an entry whose count fell —
+lower the entry — and for an entry whose file is gone).
 CheckWireConfig blocks constant configuration in any file not listed there,
 and in a listed file whose count rose past its entry; at or under the entry
 it stays advisory — that is pre-existing debt being converted. Never add an

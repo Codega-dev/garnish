@@ -244,10 +244,11 @@ func collectAdvisory(findings []Finding, parentDir string) map[string]map[string
 // compareAdvisory diffs a collected advisory population against the
 // baseline. A group counted above its entry (a missing entry counts as
 // zero) is a problem naming the rule and the key; a group counted below
-// its entry is a note to lower the entry. A baseline entry naming a rule
-// no rule declares is a problem: a renamed or deleted rule must not leave
-// its baseline behind looking meaningful. Output is sorted by rule then
-// key, so runs are deterministic.
+// its entry is also a problem telling the reader to lower the entry (the
+// baseline is exact, not a ceiling). A baseline entry naming a rule no
+// rule declares is a problem: a renamed or deleted rule must not leave its
+// baseline behind looking meaningful. Output is sorted by rule then key, so
+// runs are deterministic.
 func compareAdvisory(found, baseline map[string]map[string]int) (problems, notes []string) {
 	known := map[string]bool{}
 	for _, n := range AllRuleNames() {
@@ -270,7 +271,7 @@ func compareAdvisory(found, baseline map[string]map[string]int) (problems, notes
 					"advisory findings rose for rule %q file %q: baseline %d, found %d — "+
 						"fix the finding, or change the rule (never raise the baseline)", rule, key, wantN, have))
 			case have < wantN:
-				notes = append(notes, fmt.Sprintf(
+				problems = append(problems, fmt.Sprintf(
 					"%s %s: advisory findings fell %d -> %d — lower the entry", rule, key, wantN, have))
 			}
 		}

@@ -34,6 +34,8 @@ var handComposeBacklog = map[string]int{
 	"pages/wiki_print.go": 2,
 	// Programmatic toolbar (bar, status label, save button), installed once.
 	"pages/wiki_save.go": 3,
+	// Dynamic shot fixture in cmd/ (the widget-shots harness), no .glimmer.go.
+	"cmd/widget-shots/shots_table.go": 1,
 }
 
 // handComposeFindingsBacklog is the exact per-file count of unmarked

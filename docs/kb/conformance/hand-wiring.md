@@ -45,9 +45,9 @@ file with no entry, or past its count, is Blocking with the
 New code wires in the `.glimmer.go` from the start — there is no entry to
 add, and a file leaves the map when its subscriptions become wires.
 
-`TestHandWiringBacklogShrinkOnly` logs an entry whose count fell (prune it)
-and fails for an entry whose file no longer exists (a backlog entry for a
-deleted file excuses nothing). A rise is already a Blocking finding from
+`TestHandWiringBacklogShrinkOnly` fails for an entry whose count fell (lower
+the entry) and for an entry whose file no longer exists (a backlog entry for
+a deleted file excuses nothing). A rise is already a Blocking finding from
 `CheckHandWiring` itself, so `TestConformance` fails on it.
 
 ## Ignore directive

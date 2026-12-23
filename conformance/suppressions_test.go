@@ -134,7 +134,7 @@ func TestIgnoreDirectiveBudget(t *testing.T) {
 		if n > budget {
 			t.Errorf("%s: %d ignore directive(s), budget %d — fix the finding instead of suppressing it", rule, n, budget)
 		} else if n < budget {
-			t.Logf("%s: %d ignore directive(s), budget %d — lower the budget", rule, n, budget)
+			t.Errorf("%s: %d ignore directive(s), budget %d — lower the budget to %d", rule, n, budget, n)
 		}
 	}
 

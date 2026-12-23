@@ -178,7 +178,7 @@ func TestRawTypeBacklogShrinkOnly(t *testing.T) {
 	}
 	for file, want := range rawTypeBacklog {
 		if n := counts[file]; n < want {
-			t.Logf("%s: raw type values fell %d -> %d — lower or remove the rawTypeBacklog entry", file, want, n)
+			t.Errorf("%s: raw type values fell %d -> %d — lower the rawTypeBacklog entry to %d", file, want, n, n)
 		}
 		if _, err := os.Stat(filepath.Join(garnishRoot, filepath.FromSlash(file))); err == nil {
 			continue

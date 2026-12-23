@@ -346,7 +346,7 @@ func TestWireConfigBacklogShrinkOnly(t *testing.T) {
 			continue
 		}
 		if n := counts[file]; n < want {
-			t.Logf("%s: constant configuration fell %d -> %d — lower or remove the wireConfigBacklog entry", file, want, n)
+			t.Errorf("%s: constant configuration fell %d -> %d — lower the wireConfigBacklog entry to %d", file, want, n, n)
 		}
 	}
 }

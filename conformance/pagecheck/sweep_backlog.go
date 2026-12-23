@@ -44,10 +44,8 @@ var sweepUnparsed = map[string]string{}
 // binding the slot with SetSource or declaring it hidden. The bind panels
 // were added the same way on the day they joined the sweep.
 var liveBacklog = map[string]map[string]int{
-	"cards/bind_filter_panel.glimmer.go":      {"empty-container": 1},
-	"cards/board_bind_panel.glimmer.go":       {"unbound-view": 1},
-	"cards/buttongroup_bind_panel.glimmer.go": {"unbound-view": 1},
-	"cards/training_adopting.glimmer.go":      {"empty-container": 1},
-	"cards/training_spec.glimmer.go":          {"empty-container": 1},
-	"cards/training_training.glimmer.go":      {"empty-container": 1},
+	"cards/bind_filter_panel.glimmer.go": {"empty-container": 1},
+	"cards/training_adopting.glimmer.go": {"empty-container": 1},
+	"cards/training_spec.glimmer.go":     {"empty-container": 1},
+	"cards/training_training.glimmer.go": {"empty-container": 1},
 }

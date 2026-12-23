@@ -47,10 +47,10 @@ against the shrink-only `pagesLiveBacklog`
 or raise an entry; a page leaves the map by fixing the page.
 
 Comparison is the pure function `compareToBacklog(found, backlog, existing)`:
-a count above its entry, or a finding with no entry, fails with the findings
-printed (capped at five per file-rule); a fallen count is logged ("lower the
-entry"), never failed; an entry for a file that no longer exists fails
-(delete it). A file that does not parse must be listed in `sweepUnparsed`
+a count above its entry, a finding with no entry, a count below its entry
+(fail with "lower the entry") and an entry for a file that no longer exists
+(or that now has no finding) all fail, with the findings printed (capped at
+five per file-rule). A file that does not parse must be listed in `sweepUnparsed`
 with a reason; an unlisted parse failure fails, and a listed file that now
 parses fails ("remove it").
 
