@@ -1,5 +1,7 @@
 # Plan: graph binding as a container variant
 
+Status: proposed (2026-12-15)
+
 A `Graph` that stamps one node per row is a container that stamps nodes
 instead of widgets. So this reuses the container flow — same Data picker,
 same Widget combo, same inspector field mapping, same `ItemBindings` — plus

@@ -1,186 +1,220 @@
-# garnish / pages / shell (MainWidget)
+# garnish / pages / shell (MainPage and MainWidget)
 
-The MainWidget root is the GUI entry point: it owns the main window
-(`mainwindow.MainWindow` wraps it in `cmd/<name>/main.go`), initiates the
-app constructs (action + catalog registries, fonts, ticket provider,
-session restore, voice commands, project menu), and hosts the app's list of
-pages inside one of six navigation shells. The page set is identical
-across shells — swapping the shell re-skins the app without touching
-page code.
+The shell is the application frame around the designer's pages. `MainPage`
+(`pages/main_page.go`, laid out by `pages/main_page.glimmer.go`) is garnish's
+root widget: `NewMainPage` builds it, installs the shell in `Build()`, and wires
+the action registry, catalog registry, host services and sub-pages. `cmd/garnish`
+wraps it in `mainwindow.MainWindow` and runs it.
 
-A shell is a **garnish construct**, not glimmer's. App shells must not
-leak into the framework (see `garnish/CLAUDE.md`, "no leaky abstractions
-in reverse"): glimmer owns `TabView` / `StackedWidget` / `Drawer` /
-`Button`; garnish owns what they mean as app navigation.
+A scaffolded project gets the same shape from `pages/main_widget.go`:
+`NewMainWidget` builds `MainWidget`, whose `Build()` is the designer-authored
+`main_widget.glimmer.go`. Creating a project writes that file with
+`inputs.NewAppShell("main-shell")`, a picked `ShellNav` variant, and a page set
+of Home, Settings and any selected plugin pages.
 
 <!-- Repo-side source for the server page garnish/pages/shell.md.
      Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
      "garnish/pages"); the server copy is replaced wholesale on upload. -->
 
-## The six variants are different widgets, not catalog variants
+## The shell widget
 
-`ShellKind` (`pages/shell.go`) enumerates the layouts; `MainWidgetVariants`
-(`pages/shell_variants.go`) lifts them into picker data (summary + tunable
-`Chrome` fields — the same role `InspectorFields` plays for glimmer
-catalog variants). The runtime behind each kind is a distinct `AppShell`
-implementation built by `NewAppShell`, in two families:
+The shell is glimmer's `inputs.AppShell` — `inputs.NewAppShell(id)` returns one,
+and its full widget contract (the three areas, page indexing, badges, the
+`nav.PageHost` interface and sizing) is in glimmer's
+[AppShell page](../../../../glimmer/docs/kb/widgets/containers/app-shell/index.md).
+Garnish does not wrap or replace it.
 
-- **Tab-backed** (`rail`, `top-tabs`, and the tab strip inside
-  `search-header`): a glimmer `TabView` (rail vs top strip differ only in
-  constructor flags). Page titles/icons live on the rail
-  (`tabLabels` / `tabIcons`), as does each tab's **Badge count**
-  (`tabBadges`, rail-indexed; blank or 0 is no badge). The Tab header
-  inspector edits Label, Icon and Badge count for a tab entry — spacers
-  and actions have no badge row — and inside a record scope the Badge
-  count binds to an integer column or `ƒ` per rail slot.
-- **Stack-backed** (`drawer`, `sidebar`, `top-bar`): a `StackedWidget`
-  holding the pages plus nav `Button`s in an `inputs.ButtonGroup` that
-  paints the selected destination (drawer overlay / permanent sidebar /
-  title-bar row). Page titles/icons live on the nav buttons'
-  `text` / `IconName` props; navigation is `Clicked→Select(i)` wires.
+`ShellNav` selects the chrome: `Rail` (the default), `Top Tabs`, `Drawer`,
+`Sidebar`, `Search Header` and `Top Bar`. It is registered as a catalog enum
+and lifted to the six built-in `AppShell` variants, so the inspector edits
+`Nav` as a variant choice. Changing `Nav` or applying another variant keeps the
+same page widget instances, active index and area children; it publishes no
+page change.
 
-`AppShell` addresses pages by **page index, never rail index**: TabView
-rails can carry trailing spacer/action entries, and the drawer has no
-rail at all. `MainPage`'s rail carries none — its chrome lives on the
-top bar above it, and its rail ends with its last page tab. Match pages
-by type (`ShellPageIndex`), not position, so a reorder stays correct.
+The shell's three areas — `Brand()`, `Header()` and `Actions()` — are empty
+containers the host fills. Pages are addressed by page index, never by chrome
+entry index: `AddPage` appends and returns the index, `PageCount`/`PageAt` read
+the set, `Active`/`Select` move the shown page, and `SubscribePageChanged`
+signals a real change. Every page widget stays reachable through
+`core.FindByID` even while its page is inactive.
 
-## Designer: a shell behaves like the widget its variant instantiates
+## What MainPage puts in the shell
 
-Pages are what the user owns; chrome is what the variant owns.
+`MainPage.Build()` declares the whole tree (`pages/main_page.glimmer.go`):
 
-- The MainWidget root (and a stack host inside one) edits its page list
-  through the header-gear popover driven by the host's own adapter:
-  tab shells reuse the tab collection (add / rename / reorder / remove
-  with rail arrays in lockstep); stack shells keep host children, nav
-  buttons, and `Select` wires in lockstep and reindex every nav wire by
-  nav order. A stack shell whose chrome was deleted degrades to
-  index-named rows instead of going gearless.
-- The inspector's layout picker re-skins the root chrome
-  (`ReskinRootShell`): pages transplant with IDs preserved (so page wires
-  and bindings survive), nav entries are re-titled *and re-iconed* from
-  the old ones, stack nav buttons are resized with canonical `Select`
-  wires synthesized, and wires touching the old chrome are dropped with
-  it. Re-skinning resets chrome customizations by design.
-- The canvas switches pages the way the live widget does (header click,
-  nav-button `Select`); a closed temporary drawer force-reveals its live
-  instance so nav buttons keep a selectable slot, while the doc prop
-  stays closed so save/codegen keep the user's choice.
+- **Alert strip** — `Alert1`, a `NotificationList` in the Stack layout, bound
+  as the shell's alert presenter and reserved for launch/build reports.
+- **Auth gate** — an `auth-gate` container holding the `AuthPage`; while no
+  per-user key is stored it owns the window and hides the shell. Signing in
+  flips the gate and shell; `Update` polls the stored key so a sign-in or
+  sign-out elsewhere takes effect without a restart. See [Auth](auth.md).
+- **Main shell** — `main-shell`, an `AppShell` in the `Rail` chrome:
+  - Brand: the project-menu button (`topbar-project`), which opens New Page,
+    Open Project and New Project.
+  - Header: the palette search field and its search icon, plus the voice mic,
+    caption label and undo button (hidden until the voice surface is live).
+  - Actions: the signed-in account avatar button, hidden until sign-in.
+- **Page set** — Designer, Designs, UML, Editor (the Files page), Settings,
+  Theme, Wiki, Tickets, Board, the plugins container, Objectives, Models (the
+  Training page), GPU, Review (the Models page), Workflow, Templates and Data.
+  The Tickets, Board and plugins pages sit inside plain containers so their
+  rail entries can carry the surrounding layout; the shell still addresses them
+  as single pages.
+- **Toasts** — `main-toasts`, a `NotificationList` in the Toasts layout on the
+  `Toasts Light` variant, as the page's last child. It takes no layout space,
+  so a message never moves the shell.
 
-## The layout choice is a dropdown field, not a catalog variant
+`newMainPage` finds each page by its stable id, hands pages their services
+through `HostEnv`, registers the shell with glimmer's `nav` router (so
+`#/<page>/<widget>` URLs restore and bookmark a destination), and wires
+session restore. A layout edit that drops `main-shell` logs a message and
+disables shell routing instead of panicking.
 
-The inspector's layout picker is the dropdown: six options, the pick
-recorded as `Props["Shell"]`, pre-selected from the record else detected
-from the chrome. It drives a factory (`NewAppShell` + page transplant),
-never a catalog `Variant` — variants configure an instance that already
-exists (`FieldOverrides` through `Set`) and cannot construct chrome, so
-registering six "variants" that build shells would misuse the mechanism.
-If per-layout chrome tuning is ever wanted, that is what garnish-level
-variants are for: pinning chrome fields (`RailWidth`, `Title`, …) on top
-of the picked layout, not selecting the layout itself.
+## What the user can do
 
-The picker lights up for any root that hosts pages (`MainWidget` and
-garnish's own `MainPage`), not by type name alone. `MainPage` converges
-onto the same `AppShell` interface its picker drives: all routing is by
-page index with page-type matching, a Build that drops the rail degrades
-gracefully instead of panicking, and `Build()` stays the canvas source
-of truth (the main rail has no Assistant tab; the chat is the designer's
-side-panel Chat tab).
+- Move between pages through the shell's chrome; the selected destination and
+  the open designer document are saved to the session and restored at the next
+  launch, per project.
+- Open the project menu from the Brand button: New Page, Open Project, New
+  Project.
+- Open the global command palette from the search field or with `Ctrl+K`.
+- Hold `F8` (or the platform hotkey where one exists) to speak a command to
+  the designer through mci; the bar's mic opens the voice history popover, its
+  caption shows what was heard, and Undo reverts a voice edit.
+- Sign in through the auth gate or choose "Use offline"; the top bar's voice
+  and account controls appear with a signed-in session.
 
-## Wire and search shapes that have bitten before
+## Page routing and shortcuts
 
-- The canonical nav wire is single-statement —
-  `btn.SubscribeClicked(func() { stack.Select(i) })` — for emit and
-  synthesis. A drawer closure may trail a chrome dismiss
-  (`drawer.Open = false`); the reader drops it and decodes the `Select`,
-  anything else stays undecodable (no wire, no error). Before the
-  dismiss peel, drawer nav wires never decoded — opening and saving the
-  drawer template silently deleted its navigation.
-- Stack title recovery trusts `Select` wire args first (survives renamed
-  buttons) and falls back to nav-container order. The nav search skips
-  the page-host subtree: a page-internal button row must never hijack
-  the shell nav.
-- `Props["Shell"]` records the picked layout for picker pre-selection;
-  the chrome itself is the source of truth on reopen (detected through
-  the shared layout table, so detection agrees with the picker).
+`MainPage` installs one `nav` router over the shell. Routes owned by the shell:
 
-## Standard chrome: what every main page provides
+- `#/tickets/<ticket id>` and `#/tickets/<ticket id>/comments/<comment id>`
+  raise the page holding Tickets and open the ticket (and selected comment).
+  The Tickets, Board and chat drawers share this path through `openInTickets`.
+  Any other shape under `#/tickets` opens nothing.
+- `#/wiki/<slug>` (with an optional `#heading`) raises the Wiki page and opens
+  that page. See [Wiki](wiki.md).
 
-Re-skinning must never lose a capability, so every shell provides the
-same standard set regardless of chrome shape — required core on the
-`AppShell` interface, capabilities as optional interfaces discovered by
-type assertion (the `TabView()` assertion pattern), everything degrading
-gracefully when chrome is absent. The per-variant `Chrome` allow-list
-enumerates which capabilities each layout exposes.
+Root shortcuts bound in `installShortcuts` are `F5` preview, `Ctrl+S` save,
+`Ctrl+Shift+S` save all, `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` redo and
+`Ctrl+K` open the palette. The Theme page resolves undo/redo inside itself to
+theme history; the designer and the files editor resolve their own scope.
 
-- **Page list** (destinations) — required core.
-- **Project/app menu** (`AttachProjectMenu`: New Page, Open/New
-  Project, …) — required core.
-- **App title** — required where chrome has room (drawer, sidebar,
-  top bar, search); the icon-only rail is the codified exception
-  (title lives in the menu/tooltip there). The OS window title is the
-  project display name verbatim — its `garnish.json` name, else the
-  folder base — or plain `Garnish` with no project. Names are
-  capitalized at the source (creation and legacy-adopt write them
-  display-ready); display surfaces never title-case. `MainPage`
-  computes from the open project root and refreshes on boot-restore
-  and every project switch, while the launcher (`cmd/garnish`, owner
-  of the ebiten driver) applies it — pages never import the driver.
-  Scaffolded apps set their static project title in their own
-  `main.go` at creation, so every role GUI tells itself apart from
-  the first launch.
-- **Global search and actions** — mandatory is the `Ctrl+K` command
-  palette (root-level, every shell). A shell search *field* stays a
-  search-shell capability filtering page content, not a requirement;
-  garnish's `MainPage` puts one on its top bar that opens the palette
-  seeded with the field's text rather than filtering content.
-- **Settings** — a default-present *destination* (scaffold and garnish
-  both ship one), user-removable and re-addable through the gear,
-  linked from the project menu. Settings content varies per app, so it
-  lives in pages, not chrome.
-- **Notice strip + toasts** — the shell reserves presentation for
-  global messages (build reports, save outcomes). All six scaffold
-  templates carry a closed Warning-severity strip (`main-alert`, a
-  `NotificationList` in the Stack layout — a lone banner, per [the
-  NotificationList
-  page](../../../../glimmer/docs/kb/widgets/display/notification-list/index.md);
-  the sidebar nests it atop the side column since its root is
-  horizontal), and garnish's `MainPage` wires its `Alert1` through the
-  `Alerter` presenter. garnish's `MainPage` additionally carries the
-  shell toasts (`main-toasts`): a `NotificationList` in the Toasts
-  layout (variant "Toasts Light") as the main page's last child. Toasts
-  take no layout space, so a message never moves the rest of the shell.
-  Global messages *arrive* as toasts: `MainPage`'s last child is a
-  `NotificationList` (`main-toasts`) in the Toasts layout on the `Toasts
-  Light` variant, and `HostEnv.Notify` (`app/notify.Func`) is the sink
-  every page and command posts through. Its kinds are `Info`,
-  `Success`, `Warning`, `Error` and `Progress`: `Warning` and `Error`
-  stay until dismissed, `Info` and `Success` auto-hide, and `Progress`
-  looks like `Info` but stays until the work's outcome replaces it on
-  the same `Topic`. Scaffold templates carry the
-  strip only — a toast slot with no driver would be dead chrome, so
-  template toasts wait for the first scaffolded app that needs one. Above
-  the rail sits garnish's top bar (`top-bar`):
-  the project menu button, the palette search field, the voice control
-  and the signed-in account — hidden until sign-in, raised with the
-  rail by the auth gate (pages/top_bar.go). The account is the
-  signed-in viewer's own name and initials (`app/viewer`'s one
-  `{ viewer { id } }` lookup, then that user's name from the `users`
-  join — never the first human on the list), and a key with no viewer
-  leaves the bar with no avatar rather than naming somebody else. Voice uses neither shell
-  message surface: on `MainPage` the top bar's mic lights while a
-  recording runs and each outcome arrives as a caption beside it on the
-  bar (the controller publishes through the shell's UI bridge; see the
-  voice-commands page).
-### Shell messages: toasts, kinds and the Topic rule
+## Standard chrome
+
+Re-skinning must never lose a capability, so every shell provides the same
+standard set regardless of chrome shape — required core on the `AppShell`
+interface, optional capabilities discovered by type assertion (the
+`TabView()` pattern), everything degrading gracefully when chrome is absent.
+The per-variant `Chrome` allow-list enumerates which capabilities each
+layout exposes.
+
+- **Page list** (destinations) — required core; `AddPage` appends and returns
+  the page index, and the shell addresses pages by index, never by chrome
+  entry index.
+- **Project/app menu** — on the shell's Brand button (`topbar-project`):
+  New Page, Open Project and New Project, resolved through the action
+  registry.
+- **App title** — required where chrome has room (drawer, sidebar, top bar,
+  search); the icon-only rail is the codified exception (the title lives in
+  the menu/tooltip there). The OS window title is the project display name
+  verbatim — its `garnish.json` name, else the folder base — or plain
+  `Garnish` with no project. Names are capitalized at the source (creation
+  and legacy-adopt write them display-ready); display surfaces never
+  title-case. `MainPage` computes from the open project root and refreshes
+  on boot-restore and every project switch, while the launcher (`cmd/garnish`,
+  owner of the ebiten driver) applies it — pages never import the driver.
+  Scaffolded apps set their static project title in their own `main.go` at
+  creation.
+- **Global search and actions** — mandatory is the `Ctrl+K` command palette
+  (root-level, every shell). A shell search *field* stays a search-shell
+  capability filtering page content, not a requirement; garnish's
+  `MainPage` puts one in the shell Header that opens the palette seeded with
+  the field's text rather than filtering content.
+- **Settings** — a default-present destination (scaffold and garnish both
+  ship one); Settings content varies per app, so it lives in pages, not
+  chrome. `MainPage` reaches it from the account menu on the avatar.
+- **Notice strip + toasts** — the shell reserves presentation for global
+  messages (build reports, save outcomes). All six scaffold templates carry
+  a closed Warning-severity strip (`main-alert`, a `NotificationList` in the
+  Stack layout — a lone banner, per [the NotificationList
+  page](../../../../glimmer/docs/kb/widgets/display/notification-list/index.md)),
+  and garnish's `MainPage` wires its `Alert1` through the `Alerter`
+  presenter. `MainPage` additionally carries the shell toasts
+  (`main-toasts`): a `NotificationList` in the Toasts layout (variant "Toasts
+  Light") as the main page's last child. Toasts take no layout space, so a
+  message never moves the rest of the shell. Global messages *arrive* as
+  toasts: `HostEnv.Notify` (`app/notify.Func`) is the sink every page and
+  command posts through. Its kinds are `Info`, `Success`, `Warning`, `Error`
+  and `Progress`: `Warning`, `Error` and `Progress` stay until dismissed,
+  `Info` and `Success` auto-hide, and `Progress` looks like `Info` but stays
+  until the work's outcome replaces it on the same `Topic`. Scaffold
+  templates carry the strip only — a toast slot with no driver would be dead
+  chrome, so template toasts wait for the first scaffolded app that needs
+  one. The Header's voice and account controls stay hidden until sign-in and
+  are raised with the shell by the auth gate (`pages/top_bar.go`). The
+  account is the signed-in viewer's own name and initials (`app/viewer`'s one
+  `{ viewer { id } }` lookup, then that user's name from the `users` join —
+  never the first human on the list), and a key with no viewer leaves the bar
+  with no avatar rather than naming somebody else. Voice uses neither shell
+  message surface: the Header mic lights while a recording runs and each
+  outcome arrives as a caption beside it on the bar (the controller publishes
+  through the shell's UI bridge; see the
+  [voice commands](voice-commands.md) page).
+- **Unsaved-changes aggregate on close** — behavior, all shells:
+  `MainPage` aggregates dirty canvas tabs and file editors
+  (`HasUnsavedChanges`, `UnsavedSummary`) and `cmd/garnish` intercepts the
+  window close to prompt Save / Discard / Cancel. Shipped (scaffolded) apps
+  still need the close-interception half: that hook belongs in glimmer's
+  `MainWindow`, which today offers only frame duties
+  (measure/layout/draw/update + `Root`), so it is deferred across the repo
+  boundary, not waived.
+
+App-level services arrive as fields, not globals: `HostEnv` (actions, shell
+toasts, alert presenter, ticket selection, fonts) is built once in
+`main`/`newMainPage` and threaded into pages at `Wire` time, so the next
+service joins the struct instead of every `Wire` signature. Services are
+stable per app — what changes with selection is routing (active page),
+which goes through the shell, not through per-selection injection.
+Page-level feedback keeps its existing shape (each page's own banner and
+`setStatus`); the shell slots are for global messages only.
+
+## URLs and bookmarks
+
+Every garnish `AppShell` satisfies `nav.PageHost` as is (page index, never
+rail entry index), so glimmer's router drives any shell with no adapter.
+`MainPage` installs one router over the shell (`nav.New` / `nav.SetDefault`)
+without calling `Restore`: session restore puts the person back where they
+were. The shell-owned app routes are described under
+[Page routing and shortcuts](#page-routing-and-shortcuts).
+
+On wasm, `cmd/garnish` strips a leftover SSO token (`#token=…` in the hash,
+or `?token=…` in the query) with `replaceState` to the bare pathname before
+the router reads the hash — a token in the hash would misroute the first
+page, and a route never carries a token.
+
+## Shell messages
+
+The shell has two message surfaces:
+
+- **Alert strip** — `Alert1` for a launch/build report, bound through the
+  host's `Alert` presenter; silent when there is nothing to report.
+- **Toasts** — `main-toasts`, the sink every page posts to through
+  `HostEnv.Notify` (`notify.Func`). A note carries a `Topic`, a severity
+  `Kind` and `Text`: `Info` and `Success` time out on their own, while
+  `Warning`, `Error` and `Progress` stay until dismissed or replaced on the
+  same topic. A later note on one topic replaces the earlier note, so a retry
+  that succeeds clears the failure before it, and an empty `Text` removes the
+  topic's note.
+
+### Toasts: kinds and the Topic rule
 
 A message is a `notify.Note` — a **Topic** naming what it is about, a
 **Kind**, and its **Text** — posted through `HostEnv.Notify`
-(`app/notify.Func`, whose methods are no-ops on a nil Func so a page
-wired before the slot is bound degrades to silence). `MainPage.showNote`
-puts it into `main-toasts` with `NotificationList.Put` under the Topic:
-Dismissible is always true, and the Kind decides whether the message
-stays.
+(`app/notify.Func`, whose methods are no-ops on a nil Func so a page wired
+before the slot is bound degrades to silence). `MainPage.showNote` puts it
+into `main-toasts` with `NotificationList.Put` under the Topic:
+Dismissible is always true, and the Kind decides whether the message stays.
 
 | Kind | Stays? | What it is for |
 | --- | --- | --- |
@@ -188,110 +222,79 @@ stays.
 | `Success` | no — times out | an operation that worked (saved, exported, created, renamed, deleted, build OK, schema applied, a task filed) |
 | `Warning` | **yes — persistent** | a problem that needs attention but did not fail the operation (bound columns no longer in the server schema, editor tabs still showing the previous server, skipped invalid templates, schema edits that need a data token) |
 | `Error` | **yes — persistent** | a failed operation (every "... failed", "Couldn't ...", "Invalid ..." message; a Save All in which any file failed) |
+| `Progress` | **yes — persistent** | work in flight; shows as `Info` and stays until its outcome replaces it on the same Topic |
 
 Persistent means the toast outlives `AutoHideDuration` and waits for the
 person to dismiss it or for the next note on the same Topic; Info and
 Success expire on their own like every other toast.
 
 **The Topic rule.** A Topic names one subject as `operation:subject`
-(`save:` plus the path, `open:` plus the file, `schema:` plus the
-table); `pages/host_env.go` holds the operation halves. A later note
-with the same Topic replaces the earlier one, and a note with empty
-**Text** takes the Topic's message away (`Func.Clear`). So the success
-and the failure of one operation on one subject share one Topic: a retry
-that works replaces the failure it came after instead of stacking on it,
-and where the success is dropped the shell holds nothing rather than a
-stale failure.
+(`save:` plus the path, `open:` plus the file, `schema:` plus the table);
+`pages/host_env.go` holds the operation halves. A later note with the same
+Topic replaces the earlier one, and a note with empty **Text** takes the
+Topic's message away (`Func.Clear`). So the success and the failure of one
+operation on one subject share one Topic: a retry that works replaces the
+failure it came after instead of stacking on it, and where the success is
+dropped the shell holds nothing rather than a stale failure.
 
-Messages the screen already shows are **dropped**, not posted: the file
-a tab opened, the project and page the rail selected, the undo and redo
-that worked, the server the tabs talk to, a "<file> — unsaved changes"
-note (the tab's own badge carries it), and the "Checking schema
-changes ..." / "Applying..." lines that never paint because the request
-runs on the UI goroutine. A failure the file browser's own alert
-already carries is reported to the shell only when that alert is
-missing, so one failure is never reported twice.
+Messages the screen already shows are dropped rather than posted, and a
+failure a page's own alert already carries is reported to the shell only
+when that alert is missing, so one failure is never reported twice.
 
-- **Unsaved-changes aggregate on close** — behavior, all shells.
-  Shipped (scaffolded) apps still need the close-interception half:
-  that hook belongs in glimmer's `MainWindow`, which today offers only
-  frame duties (measure/layout/draw/update + `Root`), so it is
-  deferred across the repo boundary, not waived.
+## Presence of mci and the dev-only surfaces
 
-App-level services arrive as fields, not globals: `HostEnv`
-(actions, shell toasts, alert presenter, ticket selection, fonts) is
-built once in `main`/`newMainPage` and threaded into pages at `Wire`
-time, so the next service joins the struct instead of every `Wire`
-signature. Services are stable per app — what changes with selection
-is routing (active page), which goes through the shell, not through
-per-selection injection. Page-level feedback keeps its existing shape
-(each page's own banner and `setStatus`); the shell slots are for
-global messages only.
+Objectives, Models (the Training page), GPU and Review (the Models page) read
+mci-backed data, and the voice controller answers through mci. While mci is
+absent those four destinations and the voice controls are hidden rather than
+left as empty pages; they appear when mci attaches without a restart, and a
+hidden destination being selected moves the selection to the first visible
+page.
 
-Authentication and identity are deliberately excluded here — handled
-separately outside this page.
-
-## URLs and bookmarks
-
-Every widget is addressable: a page's URL is `#/<page-root-id>`, a
-widget's appends `/<id>`. A running app serves them through glimmer's
-router (`glimmer/nav`): the app's `MainWidget` registers its shell as the
-router's page host (`nav.SetDefault(nav.New(shell))`) and restores the URL
-after the first layout (`nav.Default().Restore()`), so a bookmark lands
-on the page — and the widget — it names. Every garnish `AppShell`
-satisfies `nav.PageHost` as is (page index, never rail index), so the
-router drives any shell with no adapter.
-
-The wasm build serves the same URLs through browser history: glimmer's
-history installs itself, and `cmd/garnish` strips a leftover SSO token to
-the bare pathname (`replaceState`) before `Restore()` reads the hash — a
-token in the hash would misroute the first page. A URL carrying
-`#token=…` carries no route and restores to the first page; a route never
-carries a token.
-
-## Dev-only surfaces follow mci's presence
-
-mci is a development tool and does not run in production, so the four
-shell tabs that work only against mci — Objectives, Models (the Training
-page), GPU and Review — hide while mci is not attached and appear when it
-is, without a restart. Voice follows the same rule, one layer deeper:
-the controller — and with it the in-app F8 hold key — is built only
-while mci is present and the platform can capture a microphone,
-because every command is spoken to the designer through mci's question
-engine. The system-wide hotkey registers on top of that only where the
-platform has one. The bar's mic is the voice affordance, and it hides
+mci is a development tool and does not run in production, so the four shell
+tabs that work only against mci hide while it is not attached. Voice follows
+the same rule, one layer deeper: the controller — and with it the in-app `F8`
+hold key — is built only while mci is present and the platform can capture a
+microphone, because every command is spoken to the designer through mci's
+question engine. The system-wide hotkey registers on top of that only where
+the platform has one. The Header's mic is the voice affordance, and it hides
 and shows with the controller through its own visibility. A deployment
 without mci shows neither the tabs nor any voice affordance — no error
 banners, no empty tabs (the no-dead-controls rule).
 
-- The shell owns one presence watcher (`pages/shell_presence.go`): it
-  probes `mcipresence.Available` at start and every 30 seconds, off the
-  UI goroutine, and delivers changes to the UI goroutine through the
-  shell's post queue. Not signed in counts as absent. A sign-in flip
-  re-probes at once instead of waiting out the ticker.
-- `Build()` still declares all four tabs (the glimmer rule: what is
-  conditional is hidden, never left out of `Build()`). Hiding is the rail
-  header button's own visibility, which the ButtonGroup layout and paint
-  already skip; if the selected tab becomes hidden the selection moves to
-  the first visible tab.
-- While mci is absent none of the four pages starts a request to an mci
-  handler: a hidden tab does not load. Each page gates its load paths on
-  the watcher (Training defers its boot loads to the first Update,
-  Review defers its tab wiring, the GPU queue guards its appear-load and
-  poll tick), and reloads once when mci attaches.
+`Build()` still declares all four tabs (the glimmer rule: what is
+conditional is hidden, never left out of `Build()`). Hiding is the
+destination button's own visibility, which the ButtonGroup layout and paint
+already skip; if the selected tab becomes hidden the selection moves to the
+first visible tab.
 
-## Sourced page lists (planned)
+`pages/shell_presence.go` probes `mcipresence.Available` at start and every 30
+seconds off the UI thread, delivers changes back through `MainPage`'s post
+queue, and re-probes immediately when the signed-in state flips (not signed in
+counts as absent). Each guarded page gates its load paths on the watcher and
+reloads once when mci appears.
 
-A shell page list takes three sources through one row shape
-(`app/models.PageRow`: stable contribution id, title with ID fallback,
-icon, served view with placeholder fallback, owning plugin, roles with
-empty-means-all): hardcoded literals (today's `Build` statements),
-plugin describe answers (`pages` in `views.describe`, single key, no
-fallback), and omni queries/functions. Sources reconcile by ID —
-present rows refresh, missing rows mount at end of destinations
-(sorted by title among themselves), absent rows placeholder in place;
-user renames, order, and disabled placeholders always win. Per-role
-GUIs stay separate hardcoded docs (visualizable, zero machinery);
-role filtering inside one GUI is a Filter step on the row's roles
-against the ambient actor. Validation is per-entry reasons
-(`ValidatePageRow`), never whole-answer rejection.
+## Data it reads and writes
+
+- `appsettings.Settings` for the server URL and data token (auth gate and
+  pages that connect).
+- `app/session` for the per-project active page, document and chat tab;
+  written on page and document changes and restored at boot.
+- The open project's canvas documents, through the Designer page.
+- `notify.Note` values through the shell toasts; the optional build report
+  decoded from `app/supervise` at launch.
+- mci presence through the presence watcher, and the glimmer `nav` router for
+  app URLs.
+
+## States
+
+- Loading: the shell builds synchronously; fonts finish loading asynchronously
+  through `SetFonts`, the presence probe and the auth-key poll run in the
+  background, and session restore runs once at boot. Until a session or project
+  restores, the window title is plain `Garnish`.
+- Empty: with no project the title is `Garnish` and the Designer shows its
+  empty canvas; with mci absent the four dev destinations and voice controls
+  are hidden. A layout that drops `main-shell` logs and routes nothing rather
+  than failing.
+- Error: a failed session project restore posts an error toast; a failed
+  build report appears in the alert strip; a missing auth key keeps the auth
+  gate in front of the shell. Pages show their own load and write errors.

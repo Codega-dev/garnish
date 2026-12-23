@@ -45,7 +45,7 @@ remain — they're functional but unpainted.
   (run with `go run -tags shots ./cmd/widget-shots …` — shot fixtures build
   only under the `shots` tag).
 
-Both write their PNGs into `index.assets/` here, so the wiki copy is the single
+Both write their PNGs into `docs/kb/designer/drag-and-drop/index.assets/` here, so the wiki copy is the single
 source of truth — regenerate after any change to the drop logic and re-run
 `kbupload` to push.
 
@@ -67,7 +67,7 @@ source of truth — regenerate after any change to the drop logic and re-run
 - The visibility rule (`Canvas.hittableForDrop`): `resolveDrop`, the hover
   publisher and `applyDragFrames` share one helper, pinned by
   `canvas_visibility_test.go` and the matrix regression cases.
-- glimmer side: `glimmer/tests/dnd_widgets_test.go` drives a real gesture
+- glimmer side: `../glimmer/tests/dnd_widgets_test.go` drives a real gesture
   through `testutil.RunGesture` for every `DragSource`/`DropTarget` widget
   (cue visible every frame, exactly one `OnDrop`); both drag engines share
   the 8 px Chebyshev threshold via `dnd.PastThreshold`.

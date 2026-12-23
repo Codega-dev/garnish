@@ -1,5 +1,7 @@
 # Plan: docx live embeds + PNG fallback + chunking
 
+Status: proposed (2026-12-15)
+
 Context: editor tabs store `.gdoc` (GlimmerDoc ≈ markdown + `{{kind:id}}` sentinels + fences) via `pages/files.go:openEditorForPath`, and `.docx` via `pages/files.go:buildDocxEditorTab` → `glimmer/editors.OpenDocx` / `SaveDocx`. Today docx is view-first M1: tables → native `w:tbl`, all fences → code blocks (`docx_write.go:embedBlock`), images re-encoded as PNG (`drawingRun`). Chunking happens once, server-side (`cmd/webcorpus-sync/main.go`, `omni/plugins/search/internal/pipeline/chunker.go`).
 
 Goal: (1) graphs/tables in docx keep omni + function bindings, (2) Word shows a PNG snapshot while garnish stays live, (3) docx is chunkable like markdown.

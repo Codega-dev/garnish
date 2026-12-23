@@ -15,8 +15,6 @@ Context file: [../configure-data.md](../configure-data.md).
 
 ## source
 
-![source](options.assets/source.png)
-
 **Config:** ComboBox target; `tickets` table picked; wizard opened from the
 inspector gear.
 
@@ -26,8 +24,6 @@ add / rename / reorder / remove list the tab gear opens) instead of an
 empty card.
 
 ## columns
-
-![columns](options.assets/columns.png)
 
 **Config:** Second step; the `title` field included as the option label.
 
@@ -39,8 +35,6 @@ column" (a computed column carries no label field). Type chips stay —
 they are read-only information, not styling.
 
 ## filter
-
-![filter](options.assets/filter.png)
 
 **Config:** One fixed-value condition.
 

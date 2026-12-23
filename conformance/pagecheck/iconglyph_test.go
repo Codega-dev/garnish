@@ -302,11 +302,11 @@ func TestUndrawableTextFlagsTofu(t *testing.T) {
 	root.SetLayout(layout.NewVerticalLayout(0))
 	root.AddChild(inputs.NewLabel("lbl", "✉ hi"))
 	root.AddChild(inputs.NewButton("btn", "▾"))
-	root.AddChild(inputs.NewAvatar("av", "⊖"))
+	root.AddChild(inputs.NewAvatar("av", "♠"))
 	root.AddChild(inputs.NewLabel("ok1", "→ ok"))
 	root.AddChild(inputs.NewButton("ok2", "×"))
 	tr := inputs.NewTree("tree")
-	tr.SetColumns([]inputs.TreeColumn{{Title: "Δ"}})
+	tr.SetColumns([]inputs.TreeColumn{{Title: "☂"}})
 	root.AddChild(tr)
 	root.Measure(render.Constraints{MaxW: 800, MaxH: 600})
 	root.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
@@ -319,8 +319,8 @@ func TestUndrawableTextFlagsTofu(t *testing.T) {
 	}{
 		{"lbl", '✉', "label"},
 		{"btn", '▾', "button"},
-		{"av", '⊖', "avatar"},
-		{"tree", 'Δ', "tree column"},
+		{"av", '♠', "avatar"},
+		{"tree", '☂', "tree column"},
 	} {
 		fs := liveFindings(got, conformance.RuleUndrawableText, tc.id)
 		if len(fs) != 1 {

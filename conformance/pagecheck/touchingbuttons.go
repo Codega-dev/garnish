@@ -159,7 +159,7 @@ func GroupTouchingButtons(root core.Widget) int {
 			host.InsertChild(group, at)
 			for _, b := range run {
 				btn := b.(*inputs.Button)
-				p.RemoveChild(btn)
+				p.Base().DetachChild(btn)
 				group.AddChild(btn)
 			}
 			for i, b := range run {

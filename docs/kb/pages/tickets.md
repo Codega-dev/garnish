@@ -41,7 +41,7 @@ holds the keyboard cursor or is selected, so the open ticket shows only its
 own checked box; once two or more rows are selected every row's box and the
 header select-all box show, and the header box also shows while the pointer
 is over the header. The slot stays reserved, so nothing moves when a box
-appears (glimmer `docs/kb/widgets/inputs/tree/selection.md`).
+appears (glimmer `../glimmer/docs/kb/widgets/inputs/tree/selection.md`).
 
 Bulk actions belong to the tree, not the page: see the Tree's
 [selection actions](../../../../glimmer/docs/kb/widgets/inputs/tree/index.md).
@@ -214,7 +214,7 @@ boards.
 ## The thread
 
 The thread section hosts `cards.TicketDiscussion`, a glimmer `inputs.Discussion`
-(widget: glimmer `docs/kb/widgets/display/discussion/index.md`) bound to the selected ticket.
+(widget: glimmer `../glimmer/docs/kb/widgets/display/discussion/index.md`) bound to the selected ticket.
 The old chat transcript is gone from this page; the designer's side-panel Chat tab
 hosts `TicketChatPanel`. The "Comments" title stays. A ticket link in that panel's drawer (the tickets
 the conversation created, `chat-loop.md`) raises this page with the ticket open.
