@@ -44,11 +44,8 @@ func handComposeCallSet(cfg Config) map[string]bool {
 			return handComposeCallsFromSource(root.RepoRoot)
 		}
 	}
-	if src := os.Getenv("GLIMMER_SRC"); src != "" {
-		return handComposeCallsFromSource(src)
-	}
 	// No glimmer source to derive from (a hand-built Config with no Framework
-	// root and no GLIMMER_SRC): fall back to the three original names plus the
+	// root and no CompositionCalls): fall back to the three original names plus the
 	// parameterless mutations, so the rule never goes silent.
 	fallback := map[string]bool{"AddChild": true, "InsertChild": true, "RemoveChild": true}
 	for name := range handComposeNoParamCalls {
