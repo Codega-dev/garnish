@@ -14,11 +14,22 @@ import (
 // the Windows folders are not on every WSL PATH.
 const windowsHandler = "/mnt/c/Windows/System32/rundll32.exe"
 
-// Open hands url to the operating system and does not wait for it.
+// start launches the handler process without waiting for it. A variable only
+// so tests can see what would be started.
+var start = func(name string, args ...string) error {
+	return exec.Command(name, args...).Start()
+}
+
+// Open hands url to the operating system and does not wait for it. It
+// refuses anything but an http, https or mailto link with ErrNotWebURL and
+// starts no process; the link is passed to the handler as one argument.
 func Open(url string) error {
+	if err := checkWebURL(url); err != nil {
+		return err
+	}
 	_, err := os.Stat(windowsHandler)
 	name, args := command(runtime.GOOS, platform.IsWSL() && err == nil, url)
-	return exec.Command(name, args...).Start()
+	return start(name, args...)
 }
 
 // command is the program that opens url. Under WSL that is Windows' own
