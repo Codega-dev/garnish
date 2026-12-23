@@ -2,6 +2,7 @@ package discussion
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -125,13 +126,9 @@ func pageAll(t *testing.T, src *TicketSource) []inputs.Comment {
 	src.Page("", 0, 100, func(p data.Page[inputs.Comment], err error) {
 		got, gotErr, done = p.Items, err, true
 	})
-	for i := 0; i < 400 && !done; i++ {
-		src.Poll()
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !done {
-		t.Fatal("Page never answered")
-	}
+	testwait.UntilDo(t, 2*time.Second, "Page to answer", src.Poll, func() bool {
+		return done
+	})
 	if gotErr != nil {
 		t.Fatalf("Page: %v", gotErr)
 	}

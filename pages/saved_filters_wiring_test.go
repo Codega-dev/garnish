@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -65,20 +66,13 @@ func TestTickets_Tree1HasSavedFilterStore(t *testing.T) {
 	}
 	// The store lists off the UI thread; pump the tree until both rows
 	// land and the default applies, or the deadline passes.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		tree.Update()
-		if len(tree.SavedFilters()) == 2 {
-			if active, ok := tree.ActiveSavedFilter(); ok && active.Name == "team triage" {
-				break
-			}
+	testwait.UntilDo(t, 10*time.Second, "both saved filters with the shared default active", tree.Update, func() bool {
+		if len(tree.SavedFilters()) != 2 {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("saved filters = %+v active = %+v, want both rows with the shared default active",
-				tree.SavedFilters(), activeName(tree))
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		active, ok := tree.ActiveSavedFilter()
+		return ok && active.Name == "team triage"
+	})
 	got := tree.SavedFilters()
 	byName := map[string]inputs.SavedFilter{}
 	for _, fl := range got {
@@ -105,17 +99,9 @@ func TestTickets_Tree1HasSavedFilterStore(t *testing.T) {
 	// The picker's button shows the active filter's name. Drive it
 	// through the page: the button is the labelled face of the picker's
 	// "-btn" under the tree's filter bar.
-	deadline = time.Now().Add(10 * time.Second)
-	for {
-		tree.Update()
-		if text := savedPickerButtonText(page); text == "team triage" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("picker button shows %q, want the active filter's name", savedPickerButtonText(page))
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, "the picker button to show the active filter's name", tree.Update, func() bool {
+		return savedPickerButtonText(page) == "team triage"
+	})
 }
 
 func activeName(tree *inputs.Tree) string {

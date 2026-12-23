@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -100,15 +101,7 @@ func needsSchemaPage(t *testing.T, status string) *Plugins {
 // settleUntil drains the page until cond holds, failing at the deadline.
 func settleUntil(t *testing.T, p *Plugins, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		p.drain()
-		if cond() {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	testwait.UntilDo(t, 5*time.Second, what, p.drain, cond)
 }
 
 // reviewWidget finds a widget of the open review dialog by id.

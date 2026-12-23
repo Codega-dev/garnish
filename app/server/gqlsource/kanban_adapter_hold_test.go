@@ -2,6 +2,7 @@ package gqlsource
 
 import (
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"strings"
 	"sync"
 	"testing"
@@ -173,15 +174,7 @@ func kanbanTestRow(id, title, state, stateID, kind string) data.Row {
 // pumpAdapter polls until cond holds or the deadline passes.
 func pumpAdapter(t *testing.T, a *KanbanAdapter, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		a.Poll()
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatal("condition never held")
+	testwait.UntilDo(t, 10*time.Second, "adapter condition", a.Poll, cond)
 }
 
 // adapterCards reads the adapter's served set synchronously.

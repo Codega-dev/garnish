@@ -3,6 +3,7 @@ package collab
 import (
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"sync"
 	"testing"
 	"time"
@@ -161,27 +162,21 @@ func serialize(ed *editors.Editor) string {
 // liveness instead of assuming timing.
 func settle(t *testing.T, eds ...*editors.Editor) string {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	var first string
+	testwait.UntilDo(t, 10*time.Second, "editors to converge", func() {
 		for _, ed := range eds {
 			ed.Update()
 		}
-		first := serialize(eds[0])
-		match := true
+	}, func() bool {
+		first = serialize(eds[0])
 		for _, ed := range eds[1:] {
 			if serialize(ed) != first {
-				match = false
-				break
+				return false
 			}
 		}
-		if match {
-			return first
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no convergence: %q vs %q", first, serialize(eds[1]))
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+		return true
+	})
+	return first
 }
 
 func TestSession_LoopbackConverges(t *testing.T) {
@@ -288,18 +283,12 @@ func TestSession_EpochSaveAndAdopt(t *testing.T) {
 	sessA.OnSaved()
 	// Epoch announcement is async (sender loop + subscription); poll
 	// until B adopts, like settle.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	testwait.UntilDo(t, 10*time.Second, "both sessions to adopt epoch 1", func() {
 		edA.Update()
 		edB.Update()
-		if sessA.log.Epoch() == 1 && sessB.log.Epoch() == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("epochs = %d/%d, want 1/1", sessA.log.Epoch(), sessB.log.Epoch())
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	}, func() bool {
+		return sessA.log.Epoch() == 1 && sessB.log.Epoch() == 1
+	})
 	if len(sessA.log.History()) != 0 || len(sessB.log.History()) != 0 {
 		t.Fatalf("histories not cleared on epoch change")
 	}
@@ -416,19 +405,11 @@ func TestSession_HealthyConnectionStaysLive(t *testing.T) {
 		t.Fatalf("session not live")
 	}
 	// Wait for the fake's subscriber: onConnect has fired.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	testwait.Until(t, 10*time.Second, "the relay to see the subscription", func() bool {
 		relay.mu.Lock()
-		n := len(relay.subs[sess.Channel()])
-		relay.mu.Unlock()
-		if n > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("relay never saw the subscription")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+		defer relay.mu.Unlock()
+		return len(relay.subs[sess.Channel()]) > 0
+	})
 
 	// A healthy connection stays live, no matter how far the clock moves.
 	sess.standDownCheck(time.Now().Add(time.Hour))
@@ -438,13 +419,9 @@ func TestSession_HealthyConnectionStaysLive(t *testing.T) {
 	// ... and it still publishes a local op.
 	base := relay.publishedCount()
 	insertAt(t, ed, 5, "!")
-	deadline = time.Now().Add(10 * time.Second)
-	for relay.publishedCount() <= base && time.Now().Before(deadline) {
-		time.Sleep(2 * time.Millisecond)
-	}
-	if relay.publishedCount() <= base {
-		t.Fatalf("local op never published while connected")
-	}
+	testwait.Until(t, 10*time.Second, "a local op to be published while connected", func() bool {
+		return relay.publishedCount() > base
+	})
 
 	// A drop starts the window but does not stand down inside it.
 	relay.drop(sess.Channel())

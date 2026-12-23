@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -83,19 +84,13 @@ func detailLabel(t *testing.T, page *Tickets, id string) (string, bool) {
 // landed, as the tree's update pump does each frame.
 func settleWaiting(t *testing.T, page *Tickets, want func(state, waiting string) bool) (string, string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	var st, wt string
+	testwait.UntilDo(t, 5*time.Second, "the header to settle", func() {
 		page.refreshDetailHeader()
-		st, _ := detailLabel(t, page, "ticket-detail-state")
-		wt, _ := detailLabel(t, page, "ticket-detail-waiting")
-		if want(st, wt) {
-			return st, wt
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("header never settled: state=%q waiting=%q", st, wt)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		st, _ = detailLabel(t, page, "ticket-detail-state")
+		wt, _ = detailLabel(t, page, "ticket-detail-waiting")
+	}, func() bool { return want(st, wt) })
+	return st, wt
 }
 
 func TestTicketsDetail_EmptyHintBeforeSelection(t *testing.T) {

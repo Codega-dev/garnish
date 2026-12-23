@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"example.com/garnish/internal/testwait"
 	"testing"
 	"time"
 
@@ -41,7 +42,7 @@ func (chatTabFakeStore) ArchiveSession(context.Context, string) error {
 // live session store, so the restore lands off the UI thread.
 func waitChatTabsReady(t *testing.T, s *MainPage) {
 	t.Helper()
-	for i := 0; i < 500; i++ {
+	testwait.UntilDo(t, 5*time.Second, "the chat panels to host their first tab", func() {
 		s.Update()
 		c1, ok1 := core.FindByID(s, "Chat1").(*cards.ChatTabsPanel)
 		dc, ok2 := core.FindByID(s, "designs-chat").(*cards.ChatTabsPanel)
@@ -52,11 +53,10 @@ func waitChatTabsReady(t *testing.T, s *MainPage) {
 		if ok2 && dc != nil {
 			dc.Update()
 		}
-		if ok1 && c1 != nil && len(c1.Panels()) > 0 &&
-			ok2 && dc != nil && len(dc.Panels()) > 0 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("timed out waiting for the chat panels to host their first tab")
+	}, func() bool {
+		c1, ok1 := core.FindByID(s, "Chat1").(*cards.ChatTabsPanel)
+		dc, ok2 := core.FindByID(s, "designs-chat").(*cards.ChatTabsPanel)
+		return ok1 && c1 != nil && len(c1.Panels()) > 0 &&
+			ok2 && dc != nil && len(dc.Panels()) > 0
+	})
 }

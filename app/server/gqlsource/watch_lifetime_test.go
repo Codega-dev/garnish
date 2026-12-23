@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -62,16 +63,9 @@ func quietSubServer(t *testing.T) (wsURL string, open, opened *atomic.Int32) {
 }
 
 // waitFor polls cond, collecting between polls, for up to five seconds.
-func waitFor(cond func() bool) bool {
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return true
-		}
-		runtime.GC()
-		time.Sleep(10 * time.Millisecond)
-	}
-	return cond()
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	testwait.UntilDo(t, 5*time.Second, what, runtime.GC, cond)
 }
 
 // startDroppedWatch builds a source, starts Watch on it the way every caller
@@ -94,9 +88,7 @@ func startDroppedWatch(t *testing.T, wsURL string, activate bool, open *atomic.I
 	}()
 	if activate {
 		s.Activate()
-		if !waitFor(func() bool { return open.Load() == 1 }) {
-			t.Fatal("the activated source never opened its subscription — the test would prove nothing")
-		}
+		waitFor(t, "the activated source to open its subscription", func() bool { return open.Load() == 1 })
 	}
 	// The source must stay referenced until here: waitFor collects, and a
 	// source dropped while its subscription is still connecting is, rightly,
@@ -127,7 +119,7 @@ func TestWatch_EndsWhenItsSourceIsDropped(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			done := startDroppedWatch(t, wsURL, tc.activate, open)
-			ended := waitFor(func() bool {
+			waitFor(t, "Watch to end after its source is dropped", func() bool {
 				select {
 				case <-done:
 					return true
@@ -135,12 +127,7 @@ func TestWatch_EndsWhenItsSourceIsDropped(t *testing.T) {
 					return false
 				}
 			})
-			if !ended {
-				t.Fatal("Watch is still running five seconds after the last reference to its source was dropped")
-			}
-			if !waitFor(func() bool { return open.Load() == 0 }) {
-				t.Errorf("%d subscription(s) still open after the watch ended", open.Load())
-			}
+			waitFor(t, "subscriptions to close after the watch ended", func() bool { return open.Load() == 0 })
 		})
 	}
 }
@@ -161,30 +148,26 @@ func TestWatch_KeepsWatchingASourceInUse(t *testing.T) {
 	}()
 
 	// Dormant, across collections.
-	for i := 0; i < 5; i++ {
-		runtime.GC()
-		time.Sleep(10 * time.Millisecond)
-	}
-	select {
-	case <-done:
-		t.Fatal("Watch ended while its dormant source was still in use")
-	default:
-	}
+	testwait.StaysDo(t, 50*time.Millisecond, "Watch to keep a dormant source in use", runtime.GC, func() bool {
+		select {
+		case <-done:
+			return false
+		default:
+			return true
+		}
+	})
 
 	// Active, across collections.
 	s.Activate()
-	if !waitFor(func() bool { return open.Load() == 1 }) {
-		t.Fatal("the subscription never opened")
-	}
-	for i := 0; i < 5; i++ {
-		runtime.GC()
-		time.Sleep(10 * time.Millisecond)
-	}
-	select {
-	case <-done:
-		t.Fatal("Watch ended while its active source was still in use")
-	default:
-	}
+	waitFor(t, "the subscription to open", func() bool { return open.Load() == 1 })
+	testwait.StaysDo(t, 50*time.Millisecond, "Watch to keep an active source in use", runtime.GC, func() bool {
+		select {
+		case <-done:
+			return false
+		default:
+			return true
+		}
+	})
 	if open.Load() != 1 {
 		t.Fatalf("open subscriptions = %d, want 1", open.Load())
 	}

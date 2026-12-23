@@ -2,6 +2,7 @@ package cards
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"image"
 	"io"
@@ -246,15 +247,7 @@ func (f *detailFake) newView() *TicketDetails {
 // pump drives the view's UI-thread queue until cond holds.
 func pumpDetail(t *testing.T, d *TicketDetails, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		d.Update()
-		if cond() {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("view never reached the expected state")
+	testwait.UntilDo(t, 5*time.Second, "view state", d.Update, cond)
 }
 
 // labels lists the grid rows' labels in order.
@@ -780,10 +773,9 @@ func TestTicketDetails_ClearsOnNil(t *testing.T) {
 		t.Error("cleared view kept fields, meta or description")
 	}
 	close(gate)
-	for i := 0; i < 50; i++ {
-		d.Update()
-		time.Sleep(time.Millisecond)
-	}
+	testwait.StaysDo(t, 50*time.Millisecond, "a fetch for the cleared ticket not to land", d.Update, func() bool {
+		return !d.loaded && len(d.shownFields) == 0
+	})
 	if d.loaded || len(d.shownFields) != 0 {
 		t.Fatal("a fetch for the cleared ticket landed anyway")
 	}

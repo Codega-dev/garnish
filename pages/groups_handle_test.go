@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"example.com/garnish/internal/testwait"
 	"strings"
 	"sync"
 	"testing"
@@ -26,8 +27,7 @@ func groupsPage(t *testing.T, write func(gqlReq) string) (*Groups, *fakeGQL, *in
 	g.Layout(render.Rect{W: 800, H: 600})
 	g.tree.OnAppear()
 	var row *inputs.TreeNode
-	deadline := time.Now().Add(10 * time.Second)
-	for row == nil && time.Now().Before(deadline) {
+	testwait.UntilDo(t, 10*time.Second, "the group row to load", func() {
 		g.tree.Update()
 		g.Layout(render.Rect{W: 800, H: 600})
 		for _, n := range g.tree.VisibleNodes() {
@@ -35,8 +35,7 @@ func groupsPage(t *testing.T, write func(gqlReq) string) (*Groups, *fakeGQL, *in
 				row = n
 			}
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	}, func() bool { return row != nil })
 	if row == nil {
 		t.Fatalf("the group row never loaded; requests=%v", gql.reqs)
 	}
@@ -56,15 +55,13 @@ func groupsCol(t *testing.T, field string) int {
 
 func waitReq(t *testing.T, g *fakeGQL, sub string) gqlReq {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if r, ok := g.find(sub); ok {
-			return r
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("no request containing %q", sub)
-	return gqlReq{}
+	var r gqlReq
+	testwait.Until(t, 10*time.Second, "a request containing "+sub, func() bool {
+		var ok bool
+		r, ok = g.find(sub)
+		return ok
+	})
+	return r
 }
 
 func TestGroups_HandleColumnIsBoundAndEditable(t *testing.T) {
@@ -112,17 +109,12 @@ func TestGroups_RefusedHandleShowsServerMessageAndReloads(t *testing.T) {
 	})
 	g.tree.Mutator.UpdateCell(row, groupsCol(t, "handle"), "other")
 	waitReq(t, gql, "updateGroups")
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		g.src.Poll()
+	testwait.UntilDo(t, 10*time.Second, "the reload and alert", g.src.Poll, func() bool {
 		mu.Lock()
 		n := reloaded
 		mu.Unlock()
-		if n > 0 && g.status.Open {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return n > 0 && g.status.Open
+	})
 	if !g.status.Open || !strings.Contains(g.status.BodyText(), msg) {
 		t.Errorf("alert open=%v body=%q, want the server's message", g.status.Open, g.status.BodyText())
 	}
@@ -146,10 +138,9 @@ func TestGroups_RefusedFieldCommitShowsServerMessage(t *testing.T) {
 	}
 	fu.UpdateField(row, "handle", "other")
 	waitReq(t, gql, "updateGroups")
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && !g.status.Open; {
-		g.src.Poll()
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, "a refused write to show its message", g.src.Poll, func() bool {
+		return g.status.Open
+	})
 	if !g.status.Open {
 		t.Error("a refused write committed by Field shows no message")
 	}

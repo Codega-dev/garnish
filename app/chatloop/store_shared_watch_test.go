@@ -3,6 +3,7 @@ package chatloop
 import (
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"strings"
 	"sync"
 	"testing"
@@ -196,14 +197,7 @@ func turnEventFrame(t *testing.T, turnID string) json.RawMessage {
 
 func waitUntil(t *testing.T, timeout time.Duration, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	testwait.Until(t, timeout, what, cond)
 }
 
 func recvRow(t *testing.T, ch <-chan Row, what string, timeout time.Duration) Row {
@@ -281,14 +275,16 @@ func TestChatsShareOneTurnSubscription(t *testing.T) {
 	if ids := stringSlice(calls[0].Vars["ids"]); len(ids) != 1 || ids[0] != "turn-1" {
 		t.Fatalf("batched query ids = %v, want [turn-1]", ids)
 	}
-	time.Sleep(30 * time.Millisecond)
-	for i := 1; i < 5; i++ {
-		select {
-		case got := <-chs[i]:
-			t.Fatalf("watcher %d received %+v, want only its own rows", i+1, got)
-		default:
+	testwait.Stays(t, 30*time.Millisecond, "only watcher 1 to receive a row", func() bool {
+		for i := 1; i < 5; i++ {
+			select {
+			case <-chs[i]:
+				return false
+			default:
+			}
 		}
-	}
+		return true
+	})
 
 	// Another session's row reaches only its own watcher.
 	frame2 := turnEventFrame(t, "turn-2")
@@ -301,17 +297,19 @@ func TestChatsShareOneTurnSubscription(t *testing.T) {
 	waitUntil(t, 2*time.Second, "second batched query", func() bool {
 		return exec.callCount() == 2
 	})
-	time.Sleep(30 * time.Millisecond)
-	for i := 0; i < 5; i++ {
-		if i == 1 {
-			continue
+	testwait.Stays(t, 30*time.Millisecond, "only watcher 2 to receive a row", func() bool {
+		for i := 0; i < 5; i++ {
+			if i == 1 {
+				continue
+			}
+			select {
+			case <-chs[i]:
+				return false
+			default:
+			}
 		}
-		select {
-		case got := <-chs[i]:
-			t.Fatalf("watcher %d received %+v, want only its own rows", i+1, got)
-		default:
-		}
-	}
+		return true
+	})
 
 	// A foreign row is fetched once; repeated rewrites within the bounded
 	// window do not refetch it.
@@ -320,19 +318,23 @@ func TestChatsShareOneTurnSubscription(t *testing.T) {
 	waitUntil(t, 2*time.Second, "foreign row batch query", func() bool {
 		return exec.callCount() == 3
 	})
-	time.Sleep(60 * time.Millisecond)
-	for i := 0; i < 5; i++ {
-		select {
-		case got := <-chs[i]:
-			t.Fatalf("watcher %d received foreign row %+v", i+1, got)
-		default:
+	testwait.Stays(t, 60*time.Millisecond, "the foreign row to reach no watcher", func() bool {
+		if exec.callCount() != 3 {
+			return false
 		}
-	}
+		for i := 0; i < 5; i++ {
+			select {
+			case <-chs[i]:
+				return false
+			default:
+			}
+		}
+		return true
+	})
 	watch.emitTurn(t, foreign)
-	time.Sleep(80 * time.Millisecond)
-	if got := exec.callCount(); got != 3 {
-		t.Fatalf("repeated foreign event refetched: calls = %d, want 3", got)
-	}
+	testwait.Stays(t, 80*time.Millisecond, "a repeated foreign event not to refetch", func() bool {
+		return exec.callCount() == 3
+	})
 
 	// Cancelling four watchers leaves the shared subscription open and
 	// the fifth watcher working.

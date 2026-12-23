@@ -2,6 +2,7 @@ package pages
 
 import (
 	"bytes"
+	"example.com/garnish/internal/testwait"
 	"log"
 	"net/http"
 	"strings"
@@ -55,19 +56,11 @@ func driveAuthFrames(t *testing.T, p *AuthPage, set func(time.Time), start time.
 		loading := p.connLoading
 		p.mu.Unlock()
 		if loading {
-			deadline := time.Now().Add(5 * time.Second)
-			for {
+			testwait.Until(t, 5*time.Second, "fetch to stage its result", func() bool {
 				p.mu.Lock()
-				staged := p.connNext != nil
-				p.mu.Unlock()
-				if staged {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("fetch started at %v staged no result within 5s", now)
-				}
-				time.Sleep(time.Millisecond)
-			}
+				defer p.mu.Unlock()
+				return p.connNext != nil
+			})
 		}
 		if n := f.hits("/auth/connections"); n != last {
 			last = n
@@ -432,19 +425,11 @@ func TestAuthGate_HiddenGateStillBacksOff(t *testing.T) {
 		loading := gatePage.connLoading
 		gatePage.mu.Unlock()
 		if loading {
-			deadline := time.Now().Add(5 * time.Second)
-			for {
+			testwait.Until(t, 5*time.Second, "the hidden-gate fetch to stage its result", func() bool {
 				gatePage.mu.Lock()
-				staged := gatePage.connNext != nil
-				gatePage.mu.Unlock()
-				if staged {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("hidden-gate fetch started at frame %d staged no result within 5s", i)
-				}
-				time.Sleep(time.Millisecond)
-			}
+				defer gatePage.mu.Unlock()
+				return gatePage.connNext != nil
+			})
 		}
 		// No per-frame sleep: the only asynchronous work is the fetch, and the
 		// loop above already waits for its result to be staged.

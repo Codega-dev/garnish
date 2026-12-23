@@ -1,6 +1,7 @@
 package imageloader
 
 import (
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,17 +106,16 @@ func TestLoad_OmniNilBackendErrors(t *testing.T) {
 // goroutine, so we poll a few times.
 func drain(t *testing.T, r *Resolver, done <-chan []byte) []byte {
 	t.Helper()
-	for i := 0; i < 200; i++ {
-		r.Poll()
+	var got []byte
+	testwait.UntilDo(t, time.Second, "load to deliver", r.Poll, func() bool {
 		select {
-		case b := <-done:
-			return b
+		case got = <-done:
+			return true
 		default:
+			return false
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("load never delivered")
-	return nil
+	})
+	return got
 }
 
 // fakeFS is a minimal synchronous files.FS for the omni-routing test.

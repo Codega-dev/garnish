@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"testing"
 	"time"
@@ -31,14 +32,9 @@ func TestStringAdapterFeedsComboBox(t *testing.T) {
 	// The Source fetches asynchronously and queues the result for Poll.
 	// Poll on the adapter (which delegates to the Source) until options
 	// arrive or we hit a timeout.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		adapter.Poll()
-		if len(cb.Options()) == 3 {
-			break
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 5*time.Second, "three options to arrive", adapter.Poll, func() bool {
+		return len(cb.Options()) == 3
+	})
 	got := cb.Options()
 	if len(got) != 3 {
 		t.Fatalf("expected 3 options, got %d: %v", len(got), got)

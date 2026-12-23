@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -413,15 +414,7 @@ func labelText(root core.Widget, id string) string {
 // suffices — the same race the omni waitHashState helper covers.
 func waitWiki(t *testing.T, w *Wiki, desc string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		w.Update()
-		if cond() {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", desc)
+	testwait.UntilDo(t, 5*time.Second, desc, w.Update, cond)
 }
 
 // leavesOf returns the editor doc's first leaf position for synthetic edits.

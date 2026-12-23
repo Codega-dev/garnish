@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -133,17 +134,9 @@ func TestTickets_SelectMissingTicketFetchesKindAndShowsView(t *testing.T) {
 	}})
 
 	page.selectTicket("t-9")
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		page.Update()
-		if page.viewKind == "labels" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("viewKind = %q, want labels after the kind fetch", page.viewKind)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, "the kind fetch to select the labels view", page.Update, func() bool {
+		return page.viewKind == "labels"
+	})
 	if _, ok := page.currentView().(*cards.LabelTicketPanel); !ok {
 		t.Errorf("current view = %T, want the labels view for t-9", page.currentView())
 	}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net"
 	"net/http"
@@ -276,19 +277,11 @@ func TestGQLRelay_WatchLiveWire(t *testing.T) {
 	srv.push <- json.RawMessage(`{"data":{"events":{"eventType":"doc/n.md",` +
 		`"resourceType":"doc/n.md","payload":{"kind":"presence","author":"uB"},` +
 		`"actorUserID":"u9"}}}`)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	testwait.Until(t, 10*time.Second, "pushed event to be delivered", func() bool {
 		mu.Lock()
-		n := len(events)
-		mu.Unlock()
-		if n > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("pushed event never delivered")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(events) > 0
+	})
 	mu.Lock()
 	if events[0].Actor != "u9" || !strings.Contains(string(events[0].Payload), "presence") {
 		t.Fatalf("event = %+v", events[0])

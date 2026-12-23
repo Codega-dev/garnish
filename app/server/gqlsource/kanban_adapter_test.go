@@ -3,6 +3,7 @@ package gqlsource
 import (
 	"context"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"testing"
 	"time"
@@ -71,14 +72,9 @@ func TestKanbanAdapterFeedsBoard(t *testing.T) {
 	kb := inputs.NewKanban("kb")
 	kb.SetSource(adapter)
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		kb.Update()
-		if len(kb.Cards()) == 2 {
-			break
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 5*time.Second, "two kanban cards", kb.Update, func() bool {
+		return len(kb.Cards()) == 2
+	})
 	cards := kb.Cards()
 	if len(cards) != 2 {
 		t.Fatalf("expected 2 cards, got %d", len(cards))

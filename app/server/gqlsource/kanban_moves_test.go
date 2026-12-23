@@ -3,6 +3,7 @@ package gqlsource
 import (
 	"context"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"sync"
 	"testing"
@@ -51,16 +52,9 @@ func TestTransitionOptions_TargetsAndForAgree(t *testing.T) {
 		return outOfEach(req, movesJSON), 200
 	})
 	tr := NewTransitionOptions(srv.URL, "", srv.Client())
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if got := tr.Targets("s-open"); len(got) == 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("targets never loaded")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "targets to load", func() bool {
+		return len(tr.Targets("s-open")) == 2
+	})
 	targets := tr.Targets("s-open")
 	if targets[0].StateID != "s-done" || targets[0].StateName != "done" || targets[0].Verb != "Finish" {
 		t.Errorf("target 0 = %+v, want the done id, raw name and verb", targets[0])
@@ -218,16 +212,11 @@ func TestKanbanTransitionMoves_WarmLoadsDistinctStates(t *testing.T) {
 	// The constructor's reload subscription already warmed once; warm
 	// again explicitly and count distinct states.
 	m.Warm()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	testwait.Until(t, 5*time.Second, "both states to be requested", func() bool {
 		mu.Lock()
-		n := len(requested)
-		mu.Unlock()
-		if n >= 2 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(requested) >= 2
+	})
 	mu.Lock()
 	defer mu.Unlock()
 	seen := map[string]bool{}

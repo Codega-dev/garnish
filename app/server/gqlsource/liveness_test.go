@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -154,13 +155,9 @@ func TestWatch_ReloadsAfterEveryReconnect(t *testing.T) {
 	defer cancel()
 	go watchSubscription(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), "", "subscription { x }", func() { reloads.Add(1) })
 
-	deadline := time.Now().Add(5 * time.Second)
-	for connections.Load() < 4 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if connections.Load() < 4 {
-		t.Fatalf("only %d connections; Watch did not keep re-dialing", connections.Load())
-	}
+	testwait.Until(t, 5*time.Second, "Watch to keep re-dialing", func() bool {
+		return connections.Load() >= 4
+	})
 	if got := reloadsDuringFirst.Load(); got != 0 {
 		t.Errorf("the first connection reloaded %d times; want 0 (the initial fetch covers it)", got)
 	}
@@ -217,21 +214,11 @@ func TestWatchPayload_ReportsEveryDrop(t *testing.T) {
 			})
 	}()
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	testwait.Until(t, 5*time.Second, "WatchPayload callbacks to keep re-dialing", func() bool {
 		mu.Lock()
-		n := len(seq)
-		mu.Unlock()
-		if n >= 6 {
-			break
-		}
-		if time.Now().After(deadline) {
-			cancel()
-			wg.Wait()
-			t.Fatalf("only %d callbacks; WatchPayload did not keep re-dialing", n)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(seq) >= 6
+	})
 	mu.Lock()
 	snapshot := append([]string(nil), seq...)
 	mu.Unlock()
@@ -279,16 +266,14 @@ func TestWatchPayload_NoDropWithoutSubscribe(t *testing.T) {
 	go WatchPayload(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), "", "subscription { x }", nil,
 		func() { connects.Add(1) }, func() { drops.Add(1) })
 
-	deadline := time.Now().Add(5 * time.Second)
-	for dials.Load() < 3 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if dials.Load() < 3 {
-		t.Fatalf("only %d dials; WatchPayload did not keep re-dialing", dials.Load())
-	}
+	testwait.Until(t, 5*time.Second, "WatchPayload to keep re-dialing", func() bool {
+		return dials.Load() >= 3
+	})
 	// Settle: a late ack cannot arrive (the server never sends one), but
 	// give the pump a moment in case a callback is in flight.
-	time.Sleep(200 * time.Millisecond)
+	testwait.Stays(t, 200*time.Millisecond, "no connect or drop without a subscribe", func() bool {
+		return connects.Load() == 0 && drops.Load() == 0
+	})
 	if got := connects.Load(); got != 0 {
 		t.Fatalf("onConnect fired %d times without a subscribe", got)
 	}

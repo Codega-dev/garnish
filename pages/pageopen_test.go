@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"image"
 	"image/color"
@@ -66,11 +67,9 @@ func openPage(t *testing.T, id string) (*MainPage, core.Widget, render.Rect) {
 func openPageUntil(t *testing.T, id string, cond func(page core.Widget) bool) (*MainPage, core.Widget, render.Rect) {
 	t.Helper()
 	shell, page, viewport, mw := openPageWindow(t, id)
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond(page) && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+	testwait.UntilDo(t, 10*time.Second, "the page condition", func() {
 		pump(mw, viewport, 1)
-	}
+	}, func() bool { return cond(page) })
 	return shell, page, viewport
 }
 

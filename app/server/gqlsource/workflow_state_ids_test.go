@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"regexp"
 	"strings"
@@ -52,10 +53,7 @@ func TestWorkflowStateIDs_Matching(t *testing.T) {
 	if got := w.Matching("category", "done"); got != nil {
 		t.Fatalf("before load Matching = %v, want nil (no constraint yet)", got)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !w.Drain() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "fetch to complete", w.Drain)
 	if !w.loaded {
 		t.Fatal("fetch did not complete")
 	}
@@ -103,10 +101,7 @@ func TestWorkflowStateIDs_LegacyKindMapping(t *testing.T) {
 
 	w := NewWorkflowStateIDs(srv.URL, "", "bugs", nil)
 	w.Matching("kind", "plugin") // kick the fetch
-	deadline := time.Now().Add(5 * time.Second)
-	for !w.Drain() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "fetch to complete", w.Drain)
 	if got := w.Matching("kind", "initial"); len(got) != 1 || got[0] != "s-entry" {
 		t.Errorf("kind=initial = %v, want [s-entry] (human todo)", got)
 	}
@@ -127,10 +122,7 @@ func TestWorkflowStateIDs_MatchingName(t *testing.T) {
 
 	w := NewWorkflowStateIDs(srv.URL, "", "helpdesk", nil)
 	w.Matching("name", "waiting for customer") // kick the fetch
-	deadline := time.Now().Add(5 * time.Second)
-	for !w.Drain() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "fetch to complete", w.Drain)
 	if got := w.Matching("name", "waiting for customer"); len(got) != 1 || got[0] != "s-wc" {
 		t.Errorf("name match = %v, want [s-wc]", got)
 	}
@@ -156,10 +148,7 @@ func TestWorkflowStateIDsForKinds_UnionForm(t *testing.T) {
 
 	all := NewWorkflowStateIDsForKinds(srv.URL, "", nil, nil)
 	all.Matching("category", "done") // kick the fetch
-	deadline := time.Now().Add(5 * time.Second)
-	for !all.Drain() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "fetch to complete", all.Drain)
 	if got := all.Matching("category", "done"); len(got) != 1 || got[0] != "s-done" {
 		t.Errorf("union category=done = %v, want [s-done]", got)
 	}
@@ -173,10 +162,7 @@ func TestWorkflowStateIDsForKinds_UnionForm(t *testing.T) {
 	queries = nil
 	scoped := NewWorkflowStateIDsForKinds(srv.URL, "", []string{"bugs", "requirements"}, nil)
 	scoped.Matching("kind", "plugin")
-	deadline = time.Now().Add(5 * time.Second)
-	for !scoped.Drain() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "fetch to complete", scoped.Drain)
 	if got := scoped.Matching("kind", "plugin"); len(got) != 1 || got[0] != "s-review" {
 		t.Errorf("scoped kind=plugin = %v, want [s-review]", got)
 	}
@@ -194,10 +180,7 @@ func TestWorkflowStateIDsForKinds_UnionForm(t *testing.T) {
 func TestWorkflowStateIDs_FailureNotLoaded(t *testing.T) {
 	w := NewWorkflowStateIDs("http://127.0.0.1:1", "", "bugs", &http.Client{Timeout: time.Second})
 	w.Matching("category", "done")
-	deadline := time.Now().Add(10 * time.Second)
-	for !w.Drain() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 10*time.Second, "failed fetch to complete", w.Drain)
 	if w.loaded {
 		t.Fatal("failed fetch marked the cache loaded")
 	}

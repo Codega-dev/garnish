@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"example.com/garnish/internal/testwait"
 	"image"
 	"image/color"
 	"image/png"
@@ -60,14 +61,12 @@ func TestLive_ShellUmlTabDrawsTheDiagram(t *testing.T) {
 	}
 	g := d.Graph()
 
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) && len(g.Nodes()) == 0 {
+	testwait.UntilDo(t, 30*time.Second, "the graph to be seeded", func() {
 		shell.Update()
 		u.Update()
 		// The app re-lays out every frame (cmd/garnish LayoutF).
 		shell.Layout(viewport)
-		time.Sleep(20 * time.Millisecond)
-	}
+	}, func() bool { return len(g.Nodes()) > 0 })
 	for i := 0; i < 5; i++ {
 		shell.Update()
 		u.Update()

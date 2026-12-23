@@ -3,6 +3,7 @@ package collab
 import (
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"testing"
 	"time"
 
@@ -64,19 +65,11 @@ func peerPair(t *testing.T, src string) (*editors.Editor, *Session, *editors.Edi
 	sessB.Start(ctx)
 	// Start opens the subscription on a goroutine: wait until both are
 	// attached before a test publishes inline to the relay.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	testwait.Until(t, 5*time.Second, "both sessions to subscribe", func() bool {
 		relay.mu.Lock()
-		subs := len(relay.subs[sessA.Channel()])
-		relay.mu.Unlock()
-		if subs >= 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("sessions never subscribed: %d subscribers", subs)
-		}
-		time.Sleep(time.Millisecond)
-	}
+		defer relay.mu.Unlock()
+		return len(relay.subs[sessA.Channel()]) >= 2
+	})
 	t.Cleanup(func() { sessA.Close(); sessB.Close() })
 	if !sessA.Live() || !sessB.Live() {
 		t.Fatalf("sessions not live: A=%v B=%v", sessA.Live(), sessB.Live())
@@ -104,17 +97,9 @@ func publishStamped(t *testing.T, relay *fakeRelay, channel, author string, op j
 // async: the fake relay fans out inline, the editor applies on Update).
 func waitFor(t *testing.T, ed *editors.Editor, want string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		ed.Update()
-		if serialize(ed) == want {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("tree = %q, want %q: handleOp dropped the delivered op", serialize(ed), want)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, "the delivered op to render", ed.Update, func() bool {
+		return serialize(ed) == want
+	})
 }
 
 // TestCollabPeerIsViewer pins attribution in live collaboration: each
