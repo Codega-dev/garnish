@@ -236,7 +236,11 @@ that arrives while the reader is higher up the page moves nothing.
   raises the "Unverified sender" flag) and mci's `commentDetails` (rows whose
   role is `thinking` or `tool` are left out; `assistant` and `user` rows show).
   A contact's mail has no `authorId`; it shows the author snapshot
-  (`authorName`, `authorAddress`). `Mine` is the signed-in user's own post.
+  (`authorName`, `authorAddress`). `Mine` is the signed-in viewer's own
+  post: the id comes from `app/viewer`'s one `{ viewer { id } }` lookup —
+  the same author `cards/ticket_discussion.go` signs a posted comment with —
+  never from the first human on the `users` join (that list is names and
+  initials only), and a key with no viewer marks nothing `Mine`.
   The audience label is the group's name, or its path below the ticket's group.
 - **Modes.** Note posts `audience = group`; the audience picker appears when
   the ticket's group has descendants (the group and its descendants by
