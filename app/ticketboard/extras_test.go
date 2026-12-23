@@ -2,14 +2,17 @@ package ticketboard
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/tickets"
 )
 
@@ -349,6 +352,52 @@ func TestExtras_FailureKeepsAnswersAndDoesNotLoop(t *testing.T) {
 	waitDrain(t, e, "answer the retry")
 	if n := len(f.requests()); n != 3 {
 		t.Errorf("the retry made %d requests in all, want 3", n)
+	}
+}
+
+// roundTripFunc adapts a function to http.RoundTripper.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestBoardExtrasWrappedAuthError: a gql.AuthError wrapped with %w still
+// reaches the auth-fail hook, exactly once per failed request.
+func TestBoardExtrasWrappedAuthError(t *testing.T) {
+	wrapped := fmt.Errorf("board extras: %w", gql.AuthError("expired key"))
+	var calls atomic.Int32
+	fired := make(chan struct{}, 1)
+	hc := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, wrapped
+	})}
+	e := NewExtras("http://example.invalid/query", func() string { return "tok" }, func() {
+		if calls.Add(1) == 1 {
+			close(fired)
+		}
+	}, hc)
+	if !e.Want(map[string][]string{"plans": {"p1"}}) {
+		t.Fatal("Want with ids did not start a request")
+	}
+	select {
+	case <-fired:
+	case <-time.After(2 * time.Second):
+		t.Fatal("wrapped auth error did not trigger the auth-fail hook")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		e.mu.Lock()
+		inflight := e.inflight
+		e.mu.Unlock()
+		if !inflight {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("extras request did not finish")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("auth-fail hook called %d times, want 1", got)
 	}
 }
 
