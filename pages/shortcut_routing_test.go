@@ -2,7 +2,9 @@ package pages
 
 import (
 	"os"
+	"path"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"example.com/garnish/app/localfs"
@@ -10,8 +12,33 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
+
+// stageFileEditor builds an editor through the real open path and mounts its
+// view on the Files page's tab strip the way an open file does, so the editor
+// is attached to the shell's tree.
+func stageFileEditor(t *testing.T, f *Files, filePath, src string) (core.Widget, *editors.Editor) {
+	t.Helper()
+	view, ed := f.openEditorForPath(filePath, src)
+	tabs := f.editorsTabs
+	if tabs == nil {
+		t.Fatal("files page has no editor tab strip")
+	}
+	idx := tabs.Stack().Count()
+	tabs.AddTab(path.Base(filePath), view)
+	tabs.Select(idx)
+	dot := inputs.NewBadge(tabs.ID() + "_dirty_" + strconv.Itoa(idx))
+	dot.SetDot()
+	dot.SetColor(theme.Active().Tokens.Primary)
+	dot.SetVisible(false)
+	tabs.SetTabBadge(idx, dot)
+	f.openEditors[filePath] = idx
+	f.editorByPath[filePath] = ed
+	return view, ed
+}
 
 // keyboard stages a real dispatcher over root with a scripted input source, and
 // returns a func that delivers one chord. Shortcut routing is decided by which
@@ -77,8 +104,7 @@ func TestShortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas(t *testing.T) 
 	// Stage the state an opened editor tab leaves behind: the editor built by
 	// the real open path (so OnSave is the real persistEditor), registered under
 	// its path so FocusedEditor can find it.
-	_, ed := f.openEditorForPath(filepath.ToSlash(filePath), "first\n")
-	f.editorByPath[filepath.ToSlash(filePath)] = ed
+	_, ed := stageFileEditor(t, f, filepath.ToSlash(filePath), "first\n")
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "edited ")
 
@@ -213,8 +239,7 @@ func TestShortcuts_CtrlZ_FileEditorWithHistoryKeepsTheKey(t *testing.T) {
 		t.Fatal("files page not found in the shell")
 	}
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	_, ed := f.openEditorForPath(filePath, "first\n")
-	f.editorByPath[filePath] = ed
+	_, ed := stageFileEditor(t, f, filePath, "first\n")
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "X")
 	if ed.Source() == "first\n" {
