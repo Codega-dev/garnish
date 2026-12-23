@@ -188,9 +188,6 @@ Read the project README first for what garnish is; then:
 - **[Shell (MainWidget)](pages/shell.md)** — the GUI entry point and its
   six navigation shells: one page list across two widget families, how
   the designer edits it, and the re-skin contract.
-- **[genthemefields](tools/genthemefields.md)** — the generator that reads
-  glimmer's theme types and writes the typed theme decoder and the ordered
-  `theme.Tokens` field list.
 - **[glimmer-augment](tools/glimmer-augment.md)** — the tool that
   multiplies a curated `.glimmer.go` file into exact variant, theme and size
   pairs for the training lake: what an edit is and what is skipped.
