@@ -123,3 +123,27 @@ func TestNotifySkippedProjectWidgets(t *testing.T) {
 		t.Errorf("note %q carries more than the first error line", got[0].Text)
 	}
 }
+
+// TestDesignerHoldsNotesUntilSubscribed: Wire raises the load report before
+// the shell subscribes, so the first SubscribeNotified listener must receive
+// it, once, and later notes go straight through.
+func TestDesignerHoldsNotesUntilSubscribed(t *testing.T) {
+	d := &Designer{}
+	notifySkippedProjectWidgets(notify.Func(d.emitNote), []projectwidgets.LoadError{
+		{Path: "/p/widgets/Bad.glimmer.go", Err: errors.New("boom")},
+	})
+	var got []notify.Note
+	d.SubscribeNotified(func(n notify.Note) { got = append(got, n) })
+	if len(got) != 1 || !strings.Contains(got[0].Text, "/p/widgets/Bad.glimmer.go: boom") {
+		t.Fatalf("subscriber got %+v, want the held load report", got)
+	}
+	var second int
+	d.SubscribeNotified(func(notify.Note) { second++ })
+	if second != 0 {
+		t.Fatalf("held note replayed to a second listener")
+	}
+	d.emitNote(notify.Note{Topic: "x"})
+	if len(got) != 2 {
+		t.Fatalf("live note not delivered: %+v", got)
+	}
+}

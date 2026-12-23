@@ -182,6 +182,10 @@ type Designer struct {
 
 	activeDocChanged core.Publisher[ActiveDocEvent]
 	statusChanged    core.Publisher[notify.Note]
+	// pendingNotes holds notes raised before any SubscribeNotified listener
+	// existed (Wire runs before the shell subscribes); SubscribeNotified
+	// replays them to its first listener.
+	pendingNotes []notify.Note
 	raiseRequested   core.Publisher[struct{}]
 	// projectChanged fires with the new root after a project switch
 	// completes, so the host can retarget server-bound state.
@@ -209,7 +213,13 @@ func (d *Designer) SubscribeActiveDocChanged(fn func(*models.Document, string)) 
 // note (selection feedback, open success/failure, schema edits). Returns
 // an unsubscribe handle.
 func (d *Designer) SubscribeNotified(fn func(notify.Note)) func() {
-	return d.statusChanged.Subscribe(fn)
+	unsub := d.statusChanged.Subscribe(fn)
+	pending := d.pendingNotes
+	d.pendingNotes = nil
+	for _, n := range pending {
+		fn(n)
+	}
+	return unsub
 }
 
 // SubscribeRaiseRequested registers fn to be called when Designer wants
