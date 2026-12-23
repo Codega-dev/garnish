@@ -508,8 +508,7 @@ func (p *ChatTabsPanel) openRenameDialog(chat *inputs.Chat) {
 	dlg.AddAction(cancel)
 	dlg.AddAction(rename)
 	p.renameDlg = dlg
-	b := p.Bounds()
-	dlg.Show(b.W, b.H)
+	dlg.OpenIn(p)
 }
 
 // openArchiveDialog asks before archiving the active keyed tab's
@@ -544,8 +543,7 @@ func (p *ChatTabsPanel) openArchiveDialog(chat *inputs.Chat) {
 	dlg.AddAction(cancel)
 	dlg.AddAction(archive)
 	p.archiveDlg = dlg
-	b := p.Bounds()
-	dlg.Show(b.W, b.H)
+	dlg.OpenIn(p)
 }
 
 // setSessionOpen marks id open under scope at order, showing a failure on
