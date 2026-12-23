@@ -1,16 +1,15 @@
 package designs
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image"
-	"image/png"
 	"strings"
 
 	"example.com/garnish/app/pagedesign"
+	"github.com/ricochet2200/glimmer/canvas"
 )
 
 // Handler names of the design-ticket handlers.
@@ -65,7 +64,7 @@ func (b Board) Image() image.Image {
 	if len(b.PNG) == 0 {
 		return nil
 	}
-	img, err := png.Decode(bytes.NewReader(b.PNG))
+	img, err := canvas.DecodeImage(b.PNG)
 	if err != nil {
 		return nil
 	}
