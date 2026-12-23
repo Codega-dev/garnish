@@ -249,7 +249,7 @@ func testLoop(store *fakeStore, model *fakeModel, tools *fakeTools, approver *fa
 }
 
 func readOnlyTool() Tool {
-	return Tool{Name: "search_docs", Description: "search", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}
+	return Tool{Name: "search_docs", Description: "search", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true, Owner: "omni"}
 }
 
 func writeTool() Tool {

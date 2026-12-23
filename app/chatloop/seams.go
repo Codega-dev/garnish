@@ -225,6 +225,28 @@ type Tool struct {
 	Owner       string
 }
 
+// The plugin owners whose read-only hints the loop trusts, fixed here
+// and never read from a setting.
+const (
+	ownerOmni   = "omni"
+	ownerMCI    = "mci"
+	ownerSearch = "search"
+)
+
+// mayRunWithoutAsking reports whether a tool may run without asking the
+// person: the server marked it read-only and omni attributes it to a
+// trusted owner (omni, mci or search). An absent or other owner asks.
+func mayRunWithoutAsking(t Tool) bool {
+	if !t.ReadOnly {
+		return false
+	}
+	switch t.Owner {
+	case ownerOmni, ownerMCI, ownerSearch:
+		return true
+	}
+	return false
+}
+
 // ToolSource is the tool seam: /mcp tools called as the signed-in
 // person. Tools lists what the caller may call (cached per session by
 // implementations that need the network); Call runs one call. A result
