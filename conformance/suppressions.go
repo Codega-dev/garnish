@@ -23,10 +23,17 @@ const (
 // leaves (its finding fixed) only by lowering this number in the same change,
 // and a new suppression of a capped rule has to fix an existing one first.
 // glimmer's directives are not counted here: they are glimmer's to budget.
+//
+// hand-wiring is 12 rather than the 10 pinned by 1134.1: three directives came
+// in from garnish main after that count, each guarding a non-widget event
+// source the wire model cannot express — pages/main_page.go (the action
+// registry's SubscribeFailed), pages/saved_views.go
+// (appsettings.SubscribeKeyChanged), and pages/voice_control.go
+// (SubscribeMutated on the canvas chosen at runtime).
 var ignoreBudget = map[string]int{
 	"custom-spacing": 7,
 	"go-built-cells": 1,
-	"hand-wiring":    10,
+	"hand-wiring":    12,
 	"wire-config":    6,
 }
 
