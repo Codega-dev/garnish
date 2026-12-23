@@ -72,6 +72,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/server/gqlpage"
 )
 
 // Workflow states this package acts on. They are mci's, seeded by its vocab
@@ -173,6 +174,14 @@ type Feed struct {
 
 // Open returns the bugs the designer should show: those in needs_answer,
 // fix_proposed and applied, the states that are a person's turn.
+//
+// The read is state-filtered and paged through gqlpage: the wanted state
+// names resolve to ids first (through the workflow lookup the feed already
+// had), the server sends only the rows in those states, and every matching
+// row arrives — the old unfiltered 1000-row bugs read was silent when the table
+// outgrew 1000, so rows the user was waiting on could simply be missing.
+// A truncated read (MaxRows reached) is reported on the error, never
+// dropped quietly.
 func (f Feed) Open(ctx context.Context) ([]Bug, error) {
 	if f.C == nil {
 		return nil, nil
@@ -181,11 +190,29 @@ func (f Feed) Open(ctx context.Context) ([]Bug, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Filtering by stateId would need the ids inline; fetching the modest set of
-	// open bugs and selecting here keeps one roundtrip's worth of query simple
-	// and is bounded by the sweep's own few-hundred-row ceiling.
-	var resp struct {
-		Bugs []struct {
+	ids, ok := gqlpage.StateIDsNamed(states, []string{StateNeedsAnswer, StateFixProposed, StateApplied})
+	if !ok {
+		return nil, nil // the workflow seeded none of the states a person's turn
+	}
+	// Only the columns the review loop reads. `data` stays in the selection:
+	// rule, patch, fixSha, the shot list and the content-form fix all live in
+	// the side-channel for rows filed before the typed columns existed, and
+	// the page size (DefaultPageSize, gqlpage) keeps a reply well under the
+	// client's 8 MiB body cap even with large `data`.
+	res, err := gqlpage.ReadAll(ctx, f.C, gqlpage.Read{
+		Field:    "bugs",
+		Fields:   []string{"id", "title", "stateId", "component", "repo", "filePath", "data"},
+		StateIDs: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reading bugs: %w", err)
+	}
+	if !res.Complete {
+		return nil, fmt.Errorf("reading bugs: only %d of the queue arrived before the %d-row safety net — the bug feed is incomplete", res.RowsRead, gqlpage.DefaultMaxRows)
+	}
+	var out []Bug
+	for _, raw := range res.Rows {
+		var b struct {
 			ID        string         `json:"id"`
 			Title     string         `json:"title"`
 			StateID   string         `json:"stateId"`
@@ -193,19 +220,13 @@ func (f Feed) Open(ctx context.Context) ([]Bug, error) {
 			Repo      string         `json:"repo"`
 			FilePath  string         `json:"filePath"`
 			Data      map[string]any `json:"data"`
-		} `json:"bugs"`
-	}
-	const q = `query { bugs(limit: 1000) { id title stateId component repo filePath data } }`
-	if err := do(ctx, f.C, q, nil, &resp); err != nil {
-		return nil, fmt.Errorf("reading bugs: %w", err)
-	}
-
-	var out []Bug
-	for _, b := range resp.Bugs {
-		state := states[b.StateID]
-		if state != StateNeedsAnswer && state != StateFixProposed && state != StateApplied {
-			continue
 		}
+		if err := json.Unmarshal(raw, &b); err != nil {
+			return nil, fmt.Errorf("decoding a bug row: %w", err)
+		}
+		// The server filtered by state, so every row is in a wanted state;
+		// the name is still resolved here because the Bug carries it.
+		state := states[b.StateID]
 		out = append(out, Bug{
 			ID:    b.ID,
 			Title: b.Title,

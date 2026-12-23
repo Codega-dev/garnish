@@ -12,6 +12,7 @@ import (
 	"example.com/garnish/app/pagedesign"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
@@ -474,28 +475,12 @@ func (liveAnnotationPoster) UpdateAnnotation(ctx context.Context, commentID, bod
 	return nil
 }
 
-// resolveAnnotationAuthor returns the human user an annotation posts as:
-// the first HUMAN user visible to the key, the same rule intake uses.
+// resolveAnnotationAuthor returns the signed-in viewer's user id an
+// annotation posts as (app/viewer's one `{ viewer { id } }` lookup — never
+// another user's id). A key with no viewer surfaces viewer.ErrNoViewer
+// rather than substituting someone.
 func resolveAnnotationAuthor(ctx context.Context, exec ticketchat.Executor) (string, error) {
-	raw, err := exec.Execute(ctx, `{ users { id kind } }`, nil)
-	if err != nil {
-		return "", fmt.Errorf("look up users: %w", err)
-	}
-	var resp struct {
-		Users []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("decode users: %w", err)
-	}
-	for _, u := range resp.Users {
-		if strings.EqualFold(u.Kind, "human") {
-			return u.ID, nil
-		}
-	}
-	return "", fmt.Errorf("no HUMAN user on the server to author the comment as")
+	return viewer.ID(ctx, exec)
 }
 
 // ---- annotator wiring (shared by the page and board design views) ----

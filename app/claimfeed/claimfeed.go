@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/authstate"
 )
 
 // Names are the stored-label vocabulary, index-addressed like claimlet's
@@ -87,7 +91,61 @@ func base() string {
 	return defaultBase
 }
 
+// requestTimeout bounds one claimlet request so a stalled server cannot hang
+// the caller's goroutine.
+const requestTimeout = 30 * time.Second
+
+// httpClient is the package's HTTP client; tests replace it to exercise
+// short timeouts. authFail is the shared sign-out hook, injected so tests
+// can observe it without touching settings.
+var (
+	httpClient = &http.Client{Timeout: requestTimeout}
+	authFail   = authstate.Fail
+)
+
+// authGuard remembers the endpoint and key that drew a 401 so repeated
+// polls stop hitting the server until the key changes.
+var authGuard struct {
+	mu     sync.Mutex
+	failed bool
+	scope  string
+}
+
+var errAuth = errors.New("HTTP 401: authentication failed; sign in again")
+
+func currentAuthScope() string {
+	return base() + "\x00" + appsettings.Load().DataToken()
+}
+
+func authBlocked(scope string) bool {
+	authGuard.mu.Lock()
+	defer authGuard.mu.Unlock()
+	if authGuard.failed && authGuard.scope != scope {
+		authGuard.failed = false
+	}
+	return authGuard.failed
+}
+
+// noteAuthFail records a 401 for scope and calls the auth hook once for
+// that credential; later calls with the same scope stay blocked.
+func noteAuthFail(scope string) {
+	authGuard.mu.Lock()
+	if authGuard.failed && authGuard.scope == scope {
+		authGuard.mu.Unlock()
+		return
+	}
+	authGuard.failed, authGuard.scope = true, scope
+	authGuard.mu.Unlock()
+	if fn := authFail; fn != nil {
+		fn()
+	}
+}
+
 func get(ctx context.Context, path string, query map[string]string, out any) error {
+	scope := currentAuthScope()
+	if authBlocked(scope) {
+		return fmt.Errorf("claimlet %s: %w", path, errAuth)
+	}
 	u := base() + path
 	if len(query) > 0 {
 		q := url.Values{}
@@ -100,7 +158,7 @@ func get(ctx context.Context, path string, query map[string]string, out any) err
 	if err != nil {
 		return err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("claimlet %s: %w (is claimlet serving on %s?)", path, err, base())
 	}
@@ -108,6 +166,10 @@ func get(ctx context.Context, path string, query map[string]string, out any) err
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
 	if err != nil {
 		return err
+	}
+	if res.StatusCode == http.StatusUnauthorized {
+		noteAuthFail(scope)
+		return fmt.Errorf("claimlet %s: HTTP 401: %s", path, strings.TrimSpace(string(raw)))
 	}
 	if res.StatusCode/100 != 2 {
 		return fmt.Errorf("claimlet %s: HTTP %d: %s", path, res.StatusCode, strings.TrimSpace(string(raw)))
@@ -150,6 +212,10 @@ func Items(ctx context.Context, set string, minConf float64, mode string, done b
 // Decide records one judgment: keep|relabel|drop. Relabel carries the new
 // label index; keep and drop carry the current one, matching claimlet's UI.
 func Decide(ctx context.Context, set string, minConf float64, key, action string, label int) error {
+	scope := currentAuthScope()
+	if authBlocked(scope) {
+		return fmt.Errorf("claimlet decide: %w", errAuth)
+	}
 	body, _ := json.Marshal(map[string]any{"key": key, "action": action, "label": label})
 	u := fmt.Sprintf("%s/api/decide?set=%s&min=%g", base(), url.QueryEscape(set), minConf)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
@@ -157,12 +223,16 @@ func Decide(ctx context.Context, set string, minConf float64, key, action string
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("claimlet decide: %w", err)
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == http.StatusUnauthorized {
+		noteAuthFail(scope)
+		return fmt.Errorf("claimlet decide: HTTP 401: %s", strings.TrimSpace(string(raw)))
+	}
 	if res.StatusCode/100 != 2 {
 		return fmt.Errorf("claimlet decide: HTTP %d: %s", res.StatusCode, strings.TrimSpace(string(raw)))
 	}
@@ -171,6 +241,10 @@ func Decide(ctx context.Context, set string, minConf float64, key, action string
 
 // Undo retracts the last decision by key.
 func Undo(ctx context.Context, set string, minConf float64, key string) error {
+	scope := currentAuthScope()
+	if authBlocked(scope) {
+		return fmt.Errorf("claimlet undo: %w", errAuth)
+	}
 	body, _ := json.Marshal(map[string]any{"key": key, "action": "undo"})
 	u := fmt.Sprintf("%s/api/decide?set=%s&min=%g", base(), url.QueryEscape(set), minConf)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
@@ -178,12 +252,16 @@ func Undo(ctx context.Context, set string, minConf float64, key string) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("claimlet undo: %w", err)
 	}
 	defer res.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == http.StatusUnauthorized {
+		noteAuthFail(scope)
+		return fmt.Errorf("claimlet undo: HTTP 401: %s", strings.TrimSpace(string(raw)))
+	}
 	if res.StatusCode/100 != 2 {
 		return fmt.Errorf("claimlet undo: HTTP %d", res.StatusCode)
 	}

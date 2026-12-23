@@ -6,10 +6,81 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 )
 
-const apiBase = "https://www.googleapis.com/webfonts/v1/webfonts"
+var (
+	// apiBase is the Google Fonts catalog endpoint. Tests replace it to
+	// point Load at an httptest.Server.
+	apiBase = "https://www.googleapis.com/webfonts/v1/webfonts"
+
+	// allowedFontHosts lists the HTTPS hosts font files may be fetched
+	// from. Tests replace it to allow a local TLS server.
+	allowedFontHosts = map[string]struct{}{
+		"fonts.gstatic.com":    {},
+		"fonts.googleapis.com": {},
+	}
+
+	// catalogClient fetches the catalog; fontClient fetches font files.
+	catalogClient = &http.Client{Timeout: 30 * time.Second}
+	fontClient    = &http.Client{Timeout: 60 * time.Second}
+)
+
+const (
+	maxCatalogBody  = 16 << 20
+	maxFontFileBody = 32 << 20
+)
+
+// keylessError wraps err so its message never carries the API key while
+// still allowing errors.Is to see the underlying error.
+type keylessError struct {
+	msg string
+	err error
+}
+
+func (e *keylessError) Error() string { return e.msg }
+func (e *keylessError) Unwrap() error { return e.err }
+
+func wrapKeyless(prefix string, err error, key string) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if key != "" {
+		msg = strings.ReplaceAll(msg, key, "[redacted]")
+	}
+	return &keylessError{msg: prefix + ": " + msg, err: err}
+}
+
+// readLimited reads at most limit bytes from r; a larger body is an error.
+func readLimited(r io.Reader, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("response body exceeds %d byte limit", limit)
+	}
+	return b, nil
+}
+
+// validateFontURL rejects font URLs that are not https on an allowed host.
+func validateFontURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("invalid font URL: %v", err)
+	}
+	if u.Scheme != "https" {
+		return fmt.Errorf("font URL scheme %q is not https", u.Scheme)
+	}
+	host := strings.ToLower(u.Hostname())
+	if _, ok := allowedFontHosts[host]; !ok {
+		return fmt.Errorf("font URL host %q is not allowed", host)
+	}
+	return nil
+}
 
 // Entry is one font family from the Google Fonts catalog.
 //
@@ -92,22 +163,23 @@ func primaryURL(files map[string]string) string {
 // returns an immutable Catalog. apiKey is a Google API key with the Web
 // Fonts Developer API enabled; see https://developers.google.com/fonts/docs/developer_api.
 func Load(ctx context.Context, apiKey string) (*Catalog, error) {
-	url := fmt.Sprintf("%s?key=%s&capability=VF&sort=popularity", apiBase, apiKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	endpoint := fmt.Sprintf("%s?capability=VF&sort=popularity", apiBase)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, err
+		return nil, wrapKeyless("fontstore: catalog request", err, apiKey)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	req.Header.Set("X-Goog-Api-Key", apiKey)
+	resp, err := catalogClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, wrapKeyless("fontstore: catalog request", err, apiKey)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("fontstore: GF API returned %s", resp.Status)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := readLimited(resp.Body, maxCatalogBody)
 	if err != nil {
-		return nil, err
+		return nil, wrapKeyless("fontstore: GF API body", err, apiKey)
 	}
 	var gf gfResponse
 	if err := json.Unmarshal(body, &gf); err != nil {
@@ -168,11 +240,14 @@ func (c *Catalog) downloadURL(ctx context.Context, family string, cache Cache, i
 			return nil, fmt.Errorf("fontstore: family %q has no italic cut in catalog", family)
 		}
 	}
+	if err := validateFontURL(u); err != nil {
+		return nil, fmt.Errorf("fontstore: family %q: %w", family, err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := fontClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -180,9 +255,9 @@ func (c *Catalog) downloadURL(ctx context.Context, family string, cache Cache, i
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("fontstore: downloading %q: %s", family, resp.Status)
 	}
-	b, err := io.ReadAll(resp.Body)
+	b, err := readLimited(resp.Body, maxFontFileBody)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fontstore: downloading %q: %w", family, err)
 	}
 	if err := cache.Put(key, b); err != nil {
 		return nil, err

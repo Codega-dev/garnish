@@ -47,10 +47,11 @@ var rootRE = regexp.MustCompile(`^\s*(?:query\s*)?\{\s*(\w+)`)
 // fakeOmni serves list queries from canned rows keyed by root field and
 // records every query document.
 type fakeOmni struct {
-	mu   sync.Mutex
-	rows map[string][]map[string]any
-	docs []string
-	srv  *httptest.Server
+	mu     sync.Mutex
+	rows   map[string][]map[string]any
+	docs   []string
+	viewer map[string]any // nil answers a null viewer: signed out
+	srv    *httptest.Server
 }
 
 func newFakeOmni(t *testing.T) *fakeOmni {
@@ -64,9 +65,11 @@ func newFakeOmni(t *testing.T) *fakeOmni {
 		_ = json.Unmarshal(body, &req)
 		f.mu.Lock()
 		f.docs = append(f.docs, req.Query)
-		var rows []map[string]any
+		viewer, rows := f.viewer, []map[string]any(nil)
 		root := ""
-		if m := rootRE.FindStringSubmatch(req.Query); m != nil {
+		if strings.Contains(req.Query, "viewer") {
+			root = "viewer"
+		} else if m := rootRE.FindStringSubmatch(req.Query); m != nil {
 			root = m[1]
 			rows = f.rows[root]
 		}
@@ -80,10 +83,29 @@ func newFakeOmni(t *testing.T) *fakeOmni {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if root == "viewer" {
+			if viewer == nil {
+				viewer = map[string]any(nil)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"viewer": viewer}})
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{root: rows}})
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// setViewer pins the signed-in viewer the server answers `{ viewer { id } }`
+// with; nil (the default) answers a null viewer, as a signed-out key does.
+func (f *fakeOmni) setViewer(id string) {
+	f.mu.Lock()
+	if id == "" {
+		f.viewer = nil
+	} else {
+		f.viewer = map[string]any{"id": id}
+	}
+	f.mu.Unlock()
 }
 
 func (f *fakeOmni) set(root string, rows ...map[string]any) {
