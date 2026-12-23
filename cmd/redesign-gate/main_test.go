@@ -30,7 +30,7 @@ func (clean *Clean) Build() {
 func TestRunPassesCleanPage(t *testing.T) {
 	path := writePage(t, "clean.glimmer.go", cleanSrc)
 	var out, errb bytes.Buffer
-	if code := run([]string{"-anchors", "title:Label", path}, &out, &errb); code != 0 {
+	if code := run([]string{"-anchors", "title:Label", path}, os.Args[0], &out, &errb); code != 0 {
 		t.Fatalf("run = %d, want 0\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
 	}
 	if !strings.Contains(out.String(), "GATE: PASSED") {
@@ -51,7 +51,7 @@ func TestRunContractFindings(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var out, errb bytes.Buffer
-			if code := run([]string{"-anchors", c.anchors, path}, &out, &errb); code != 1 {
+			if code := run([]string{"-anchors", c.anchors, path}, os.Args[0], &out, &errb); code != 1 {
 				t.Fatalf("run = %d, want 1\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
 			}
 			if !strings.Contains(out.String(), c.want) {
@@ -79,7 +79,7 @@ func (clipped *Clipped) Build() {
 `
 	path := writePage(t, "clipped.glimmer.go", src)
 	var out, errb bytes.Buffer
-	if code := run([]string{path}, &out, &errb); code != 1 {
+	if code := run([]string{path}, os.Args[0], &out, &errb); code != 1 {
 		t.Fatalf("run = %d, want 1\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
 	}
 	if !strings.Contains(out.String(), "PAGECHECK clipping") {
@@ -102,12 +102,55 @@ func TestRunUsageAndParseErrors(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var out, errb bytes.Buffer
-			if code := run(c.args, &out, &errb); code != 2 {
+			if code := run(c.args, os.Args[0], &out, &errb); code != 2 {
 				t.Fatalf("run = %d, want 2\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
 			}
 			if errb.Len() == 0 {
 				t.Errorf("expected an error message on stderr")
 			}
 		})
+	}
+}
+
+// -h is defined here as the page-height flag (flag's own -h help only fires
+// when -h is undefined), so usage is asked for with -help; a bare -h missing
+// its argument is a parse error exiting 2.
+func TestRunHelp(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"-help"}, "redesign-gate", &out, &errb); code != 0 {
+		t.Fatalf("run -help = %d, want 0\nstderr: %s", code, errb.String())
+	}
+	got := errb.String()
+	if !strings.Contains(got, "Usage of redesign-gate:") {
+		t.Errorf("stderr = %q, want the usage header", got)
+	}
+	for _, name := range []string{"-anchors", "-w", "-h"} {
+		if !strings.Contains(got, name) {
+			t.Errorf("stderr = %q, want flag name %q", got, name)
+		}
+	}
+}
+
+func TestRunHFlagWithoutValueIsParseError(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"-h"}, "redesign-gate", &out, &errb); code != 2 {
+		t.Fatalf("run -h = %d, want 2\nstderr: %s", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "flag needs an argument: -h") {
+		t.Errorf("stderr = %q, want the flag package's error", errb.String())
+	}
+}
+
+func TestRunUndefinedFlag(t *testing.T) {
+	var out, errb bytes.Buffer
+	if code := run([]string{"-nope"}, "redesign-gate", &out, &errb); code != 2 {
+		t.Fatalf("run -nope = %d, want 2\nstderr: %s", code, errb.String())
+	}
+	got := errb.String()
+	if !strings.Contains(got, "flag provided but not defined: -nope") {
+		t.Errorf("stderr = %q, want the flag package's error", got)
+	}
+	if !strings.Contains(got, "Usage of redesign-gate:") {
+		t.Errorf("stderr = %q, want the usage header", got)
 	}
 }

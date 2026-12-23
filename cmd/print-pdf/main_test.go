@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"flag"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -35,7 +37,7 @@ func runTest(t *testing.T, args ...string) error {
 	t.Helper()
 	old := theme.Active()
 	t.Cleanup(func() { theme.SetTheme(old) })
-	return run(args)
+	return run(args, os.Args[0], os.Stderr)
 }
 
 func TestRunWritesPDF(t *testing.T) {
@@ -168,5 +170,37 @@ func TestTabLabels(t *testing.T) {
 				t.Errorf("tabLabels = %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestRunHelp(t *testing.T) {
+	var errb bytes.Buffer
+	err := run([]string{"-h"}, "print-pdf", &errb)
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("run -h error = %v, want flag.ErrHelp", err)
+	}
+	got := errb.String()
+	if !strings.Contains(got, "Usage of print-pdf:") {
+		t.Errorf("stderr = %q, want the usage header", got)
+	}
+	for _, name := range []string{"-o", "-w", "-dark", "-footer", "-vector"} {
+		if !strings.Contains(got, name) {
+			t.Errorf("stderr = %q, want flag name %q", got, name)
+		}
+	}
+}
+
+func TestRunUndefinedFlag(t *testing.T) {
+	var errb bytes.Buffer
+	err := run([]string{"-nope"}, "print-pdf", &errb)
+	if !errors.Is(err, errFlagParse) || errb.Len() == 0 {
+		t.Fatalf("run -nope error = %v, want the flag-parse error with usage on stderr (%q)", err, errb.String())
+	}
+	got := errb.String()
+	if !strings.Contains(got, "flag provided but not defined: -nope") {
+		t.Errorf("stderr = %q, want the flag package's error", got)
+	}
+	if !strings.Contains(got, "Usage of print-pdf:") {
+		t.Errorf("stderr = %q, want the usage header", got)
 	}
 }

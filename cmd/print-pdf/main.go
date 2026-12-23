@@ -20,6 +20,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"image"
@@ -44,21 +45,35 @@ import (
 
 func main() {
 	log.SetFlags(0)
-	if err := run(os.Args[1:]); err != nil {
+	stderr := os.Stderr
+	if err := run(os.Args[1:], os.Args[0], stderr); err != nil {
+		// The FlagSet has already printed the error and the usage: exit 2 for
+		// a bad flag and 0 for -h (flag.ErrHelp) without printing anything more.
+		switch {
+		case errors.Is(err, flag.ErrHelp):
+			os.Exit(0)
+		case errors.Is(err, errFlagParse):
+			os.Exit(2)
+		}
 		log.Fatal(err)
 	}
 }
 
-func run(args []string) error {
-	fs := flag.NewFlagSet("print-pdf", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+// errFlagParse marks an error a FlagSet already printed: main exits without a
+// second line. It never escapes run for real errors — run wraps only flag
+// parse failures in it.
+var errFlagParse = errors.New("flag parse")
+
+func run(args []string, argv0 string, stderr io.Writer) error {
+	fs := flag.NewFlagSet(argv0, flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	out := fs.String("o", "page.png", "output path: .pdf writes one PDF, anything else a <base>-001.png sequence")
 	w := fs.Int("w", 0, "content width in px (default: A4 content width)")
 	dark := fs.Bool("dark", false, "render on the dark theme (default light)")
 	footer := fs.String("footer", "", "optional footer format with page/total verbs, e.g. \"Page %d of %d\"")
 	vector := fs.Bool("vector", false, "emit selectable-text vector PDF instead of raster (only with -o X.pdf)")
 	if err := fs.Parse(args); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errFlagParse, err)
 	}
 
 	if fs.NArg() != 1 {

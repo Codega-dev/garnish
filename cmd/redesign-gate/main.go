@@ -15,6 +15,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -27,16 +28,21 @@ import (
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Args[0], os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("redesign-gate", flag.ContinueOnError)
+func run(args []string, argv0 string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(argv0, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	anchors := fs.String("anchors", "", "comma-separated id:Type the .go binds by FindByID (all must survive)")
 	w := fs.Int("w", 520, "page width for the layout pass")
 	h := fs.Int("h", 620, "page height for the layout pass")
 	if err := fs.Parse(args); err != nil {
+		// The FlagSet has already printed the error (or the usage for -h) and
+		// the flag list to stderr: exit 0 for -h, 2 for any other parse error.
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if fs.NArg() != 1 {
