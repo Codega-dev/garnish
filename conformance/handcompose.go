@@ -47,7 +47,14 @@ func handComposeCallSet(cfg Config) map[string]bool {
 	if src := os.Getenv("GLIMMER_SRC"); src != "" {
 		return handComposeCallsFromSource(src)
 	}
-	return map[string]bool{}
+	// No glimmer source to derive from (a hand-built Config with no Framework
+	// root and no GLIMMER_SRC): fall back to the three original names plus the
+	// parameterless mutations, so the rule never goes silent.
+	fallback := map[string]bool{"AddChild": true, "InsertChild": true, "RemoveChild": true}
+	for name := range handComposeNoParamCalls {
+		fallback[name] = true
+	}
+	return fallback
 }
 
 // handComposeExempt reports whether key is one of the whole-file exemptions.
