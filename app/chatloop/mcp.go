@@ -28,9 +28,10 @@ const mcpBodyLimit = 8 << 20
 // over POST) called as the signed-in person. It initializes once,
 // caches tools/list for the session, and calls tools/call per tool
 // run. ReadOnly follows the annotations.readOnlyHint hint; an absent
-// hint means the tool writes. An isError result returns as text with
-// isError true, so the model can read and correct it — only transport
-// and protocol failures are Go errors.
+// hint means the tool writes. Owner follows _meta "omni/owner"; an
+// absent entry means no owner is reported. An isError result returns as
+// text with isError true, so the model can read and correct it — only
+// transport and protocol failures are Go errors.
 type MCPSource struct {
 	origin     string
 	credential string

@@ -216,7 +216,9 @@ type ToolDef struct {
 	Parameters  json.RawMessage
 }
 
-// Tool is one callable /mcp tool as the loop sees it.
+// Tool is one callable /mcp tool as the loop sees it. ReadOnly is the
+// server's annotations.readOnlyHint as reported; Owner is the plugin
+// named in _meta "omni/owner" ("" when the server reports none).
 type Tool struct {
 	Name        string
 	Description string
@@ -258,10 +260,12 @@ type ToolSource interface {
 }
 
 // Approver is the person seam: it reports whether a proposed tool call
-// may run. Summary is one human-readable line (name plus compact
-// arguments); detail is the full arguments JSON. A false verdict with
-// a nil error is a decline, not a failure — the loop feeds it back as
-// a tool result saying the person declined.
+// may run. The loop consults it for every call it may not run unasked:
+// writes, and read-only tools whose owner is not omni, mci or search
+// (including none). Summary is one human-readable line (name plus
+// compact arguments); detail is the full arguments JSON. A false verdict
+// with a nil error is a decline, not a failure — the loop feeds it back
+// as a tool result saying the person declined.
 type Approver interface {
 	Approve(ctx context.Context, name, summary, detail string) (bool, error)
 }
