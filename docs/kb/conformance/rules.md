@@ -137,6 +137,63 @@ off-spec line, and the reason travels with the code.
 | `widget-overlap` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckWidgetOverlap` | empty | [page-check-gate.md](page-check-gate.md) |
 | `wire-config` | Advisory + ceiling | static | `garnish/...` | `conformance:CheckWireConfig` | listed | [wire-config.md](wire-config.md) |
 
+## Gate index
+
+These are the repository-wide gates the conformance suite runs besides the
+per-rule checks above: each row names a gate in plain words, the Go test that
+implements it, and what it holds. `TestRulesDocListsEveryGate` compares this
+table with `Gates()` in `conformance/gates.go` and checks that every named
+test exists, so a new gate cannot be left out of the registry or this index.
+
+| Gate | Test | What it holds |
+|---|---|---|
+| main conformance suite | `TestConformance` | runs every static rule over the real tree and fails on any Blocking finding |
+| advisory ratchet | `TestAdvisoryFindingsNeverRise` | advisory (rule, file) counts equal `advisoryBaseline` exactly |
+| exemption hygiene | `TestExemptionsAreNotStale` | every file exemption still suppresses a live finding and names a declared rule |
+| exact ceilings | `TestCeilingsEqualCounts` | every ceiling and per-file backlog count equals its live count exactly |
+| exempt directories | `TestNoExemptTrackedDirectory` | an exempt directory with tracked Go files states a non-untracked reason |
+| gofmt backlog | `TestGofmtBacklogExact` | the gofmt backlog is the exact set of unformatted off-limits files |
+| package docs | `TestEveryGarnishPackageHasADocInvariant` | every garnish package has a `doc.go` with an `**invariant:**` line |
+| binary invariants | `TestEveryCmdPackageStatesAnInvariant` | every `cmd/<name>` binary states an invariant in `main.go` |
+| scan completeness | `TestEveryWidgetBuilderIsScanned` | every widget-building file sits under a scan root or is listed with a reason |
+| glimmer round trip | `TestGlimmerFilesRoundTrip` | every `.glimmer.go` file survives a parse and re-emit byte-identically |
+| round trip feature set | `TestRoundTripFixedSetCoversEmitterFeatures` | the fixed round-trip corpus covers the emitter's feature set |
+| browser build deps | `TestBrowserBuildDeps` | the browser build keeps its dependency boundary |
+| browser build compiles | `TestBrowserBuildCompiles` | the webapp build compiles for js/wasm |
+| browser build link | `TestBrowserBuildLink` | the linked browser binary has no reflective method lookup and stays within its size budget |
+| browser reflect callers | `TestReflectMethodCallers` | no reflective method lookup is linked into the browser binary |
+| browser go flags | `TestBrowserGoFlags` | the browser build passes its required Go flags |
+| glyph coverage | `TestGarnishGlyphConformance` | every non-test garnish string literal uses runes the bundled font draws |
+| glyph backlog hygiene | `TestGarnishGlyphBacklogEntriesAreLive` | every glyph backlog entry still flags a live literal |
+| claude md pointer | `TestClaudeMdIsAPointer` | `CLAUDE.md` stays a pointer to `docs/kb/index.md` with resolvable paths |
+| legacy token | `TestNoLegacyNameInSource` | no source or doc names the retired ground token |
+| retired segmented forms | `TestNoGarnishReferenceToRetiredSegmentedForms` | nothing references the retired segmented widget forms |
+| docs links | `TestDocsLinksResolve` | every relative markdown link and anchor under `docs/` resolves |
+| docs paths | `TestDocsPathsExist` | every inline-code repository path under `docs/kb` exists |
+| tool pages | `TestEveryToolHasAPage` | every `cmd/` tool has a page under `docs/kb/tools/` or an exclusion reason |
+| page specs | `TestEveryPageHasASpec` | every registered application page has a spec under `docs/kb/pages/` |
+| plan statuses | `TestPlansCarryAStatus` | every plan document carries a `Status:` line |
+| rules doc coverage | `TestRulesDocListsEveryRule` | every registered rule is listed in the Rule index |
+| rules doc links | `TestRulesDocLinksResolve` | every relative link in `rules.md` resolves |
+| rule index backlog | `TestRuleIndexBacklog` | a rule with backlog entries says `listed` in the Rule index |
+| rule index parses | `TestRuleIndexParses` | the Rule index has exactly one row per `AllRuleNames` entry |
+| rule index scope and check | `TestRuleIndexScopeAndCheck` | each Rule index row's Scope and Check name real locations |
+| rule index severity | `TestRuleIndexSeverityMatchesRegistry` | each Rule index Severity matches its registered rule |
+| rule index pages | `TestRuleIndexPages` | each Rule index Page links its rule page |
+| rule table order | `TestRuleTableOrder` | `Rules()` keeps its stable registration order |
+| no init registers rules | `TestNoInitRegistersRules` | no `init` registers a rule or check (browser link boundary) |
+| reward weights | `TestRLWeightsCoverEveryRule` | `DefaultRLWeights` is in bijection with `AllRuleNames` |
+| rule names declared once | `TestRuleNamesAreDeclaredOnce` | every rule-name constant reaches `AllRuleNames` |
+| pathological corpus | `TestEveryRuleSurvivesPathologicalSource` | every rule survives legal pathological Go source and keeps the finding invariant |
+| framework discipline | `TestFrameworkDisciplineCoversEveryGlimmerPackage` | every glimmer package is covered by the framework-wide discipline rules |
+| page-check sweep | `TestEveryDesignedPageIsPageChecked` | every designed page is checked and its sweep counts match `sweepBacklog` exactly |
+| live card sweep | `TestRegisteredCardsPassLivePageChecks` | every registered card is built and its live counts match `liveBacklog` exactly |
+| button rule gate | `TestButtonRulesGate` | the two Blocking button rules match `buttonRuleBacklog` exactly |
+| preview parity sweep | `TestRegisteredCardsMatchTheirPreview` | each built preview matches the compiled materialization under `parityBacklog` exactly |
+| preview parity panels | `TestPreviewParitySweepCoversTheBindPanels` | every bind panel is covered by the preview-parity sweep |
+| page rule index backlog | `TestPageRuleIndexBacklog` | a pagecheck rule with backlog entries says `listed` in the Rule index |
+| gate index coverage | `TestRulesDocListsEveryGate` | the Gate index matches `Gates()` and every registered test exists |
+
 ## Repository-hygiene tests
 
 These tests keep the repository's shape true. They are not conformance
