@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -363,15 +362,15 @@ func hoistMultiNin(m map[string]any) map[string]any {
 	return out
 }
 
-// sliceLen reports the length of any slice value (the []string behind a
-// derived exclusion, the []any behind a JSON-decoded block filter), or -1
-// for a non-slice.
+// sliceLen reports the length of a listed slice value (the []string behind a
+// derived exclusion, the []any behind a JSON-decoded block filter), or -1 for
+// a non-slice. asList is the one list of the slice types this package handles;
+// an unlisted slice type reads -1 here rather than being inspected by reflect.
 func sliceLen(v any) int {
-	rv := reflect.ValueOf(v)
-	if !rv.IsValid() || rv.Kind() != reflect.Slice {
-		return -1
+	if l, ok := asList(v); ok {
+		return len(l)
 	}
-	return rv.Len()
+	return -1
 }
 
 // gqlEnum is a value that must render as a bare GraphQL enum literal rather

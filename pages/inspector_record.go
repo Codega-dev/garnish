@@ -2,7 +2,6 @@ package pages
 
 import (
 	"fmt"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/datasetio"
 	"example.com/garnish/app/ops"
+	"example.com/garnish/app/widgetschema"
 	"example.com/garnish/app/workflowgraph"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
@@ -1465,14 +1465,18 @@ func bindableProps(nodeType string) []glimcat.FieldSpec {
 		if f.Type != glimcat.FieldString && f.Type != glimcat.FieldIcon && f.Type != glimcat.FieldBool && f.Type != glimcat.FieldInt {
 			continue
 		}
-		if f.Default != nil {
-			if k := reflect.TypeOf(f.Default).Kind(); k == reflect.Slice || k == reflect.Array {
-				continue
-			}
+		if f.Default != nil && defaultIsList(f.Default) {
+			continue
 		}
 		out = append(out, f)
 	}
 	return out
+}
+
+// defaultIsList reports whether a catalog default carries a list value: its
+// schema Go type begins with "[".
+func defaultIsList(v any) bool {
+	return v != nil && strings.HasPrefix(widgetschema.GoTypeOf(v), "[")
 }
 
 // propBindable reports whether field is one of nodeType's bindable

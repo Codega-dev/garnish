@@ -249,7 +249,7 @@ func testLoop(store *fakeStore, model *fakeModel, tools *fakeTools, approver *fa
 }
 
 func readOnlyTool() Tool {
-	return Tool{Name: "search_docs", Description: "search", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}
+	return Tool{Name: "search_docs", Description: "search", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true, Owner: "omni"}
 }
 
 func writeTool() Tool {
@@ -1089,6 +1089,72 @@ func outcomeRun(t *testing.T, tl []Tool, calls []ToolCall, handler func(string, 
 		t.Fatalf("Respond: %v", err)
 	}
 	return store.outcomes
+}
+
+// A read-only tool runs without asking only when its reported owner is
+// one of the trusted plugins (omni, mci or search); writes, other
+// owners and an absent owner all consult the approver, and a decline is
+// reported as declined.
+func TestRespondApprovalByOwner(t *testing.T) {
+	cases := []struct {
+		name        string
+		tool        Tool
+		allow       bool
+		wantAsk     bool
+		wantRun     bool
+		wantOutcome Outcome
+	}{
+		{"read-only owned by omni", Tool{Name: "schema_get", ReadOnly: true, Owner: "omni"}, false, false, true, OutcomeOK},
+		{"read-only owned by mci", Tool{Name: "mci_read", ReadOnly: true, Owner: "mci"}, false, false, true, OutcomeOK},
+		{"read-only owned by search", Tool{Name: "search_docs", ReadOnly: true, Owner: "search"}, false, false, true, OutcomeOK},
+		{"read-only named mci_read owned by other asks", Tool{Name: "mci_read", ReadOnly: true, Owner: "other"}, true, true, true, OutcomeOK},
+		{"read-only owned by other declined", Tool{Name: "mci_read", ReadOnly: true, Owner: "other"}, false, true, false, OutcomeDeclined},
+		{"read-only with no owner asks", Tool{Name: "search_docs", ReadOnly: true}, true, true, true, OutcomeOK},
+		{"write owned by omni always asks", Tool{Name: "mutate", Owner: "omni"}, true, true, true, OutcomeOK},
+		{"write owned by search always asks", Tool{Name: "search_docs", Owner: "search"}, true, true, true, OutcomeOK},
+		{"write declined", Tool{Name: "mutate"}, false, true, false, OutcomeDeclined},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			store := newFakeStore()
+			model := newFakeModel(store)
+			model.onStart = func(n int, r *Row) {
+				r.Status = "done"
+				if n == 1 {
+					r.ToolCalls = []ToolCall{{ID: "c1", Name: c.tool.Name, Arguments: `{}`}}
+				} else {
+					r.Content = "done"
+				}
+			}
+			tools := &fakeTools{tools: []Tool{c.tool}}
+			approver := &fakeApprover{allow: c.allow}
+			sink := &chunkSink{}
+			if err := testLoop(store, model, tools, approver).Respond(context.Background(), inputs.ChatRequest{Text: "go"}, sink.fn); err != nil {
+				t.Fatalf("Respond: %v", err)
+			}
+			gotAsk := len(approver.requests) > 0
+			if gotAsk != c.wantAsk {
+				t.Fatalf("approver requests = %v, wantAsk %v", approver.requests, c.wantAsk)
+			}
+			if gotAsk && (len(approver.requests) != 1 || approver.requests[0] != c.tool.Name) {
+				t.Fatalf("approver requests = %v, want [%s]", approver.requests, c.tool.Name)
+			}
+			gotRun := len(tools.calls) > 0
+			if gotRun != c.wantRun {
+				t.Fatalf("tool calls = %v, wantRun %v", tools.calls, c.wantRun)
+			}
+			if len(store.outcomes) != 1 || store.outcomes[0] != c.wantOutcome {
+				t.Fatalf("outcomes = %v, want [%s]", store.outcomes, c.wantOutcome)
+			}
+			results := model.requests[len(model.requests)-1].ToolResults
+			if len(results) != 1 {
+				t.Fatalf("tool results sent = %d", len(results))
+			}
+			if c.wantOutcome == OutcomeDeclined && !strings.Contains(results[0].Text, "declined") {
+				t.Fatalf("declined result text = %q, want it to say declined", results[0].Text)
+			}
+		})
+	}
 }
 
 func TestRespondRecordsToolOutcomes(t *testing.T) {

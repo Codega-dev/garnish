@@ -52,7 +52,6 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -1417,33 +1416,6 @@ func writeOut(path string, b []byte) error {
 		_ = os.MkdirAll(dir, 0o755)
 	}
 	return os.WriteFile(path, b, 0o644)
-}
-
-// clearPos zeroes every token.Pos in the subtree so go/printer emits it with
-// default (compact) spacing instead of honouring stale positions carried over
-// from the source AST after our identifier rewrites.
-func clearPos(n ast.Node) {
-	posType := reflect.TypeOf(token.NoPos)
-	ast.Inspect(n, func(node ast.Node) bool {
-		if node == nil {
-			return false
-		}
-		v := reflect.ValueOf(node)
-		if v.Kind() != reflect.Ptr || v.IsNil() {
-			return true
-		}
-		v = v.Elem()
-		if v.Kind() != reflect.Struct {
-			return true
-		}
-		for i := 0; i < v.NumField(); i++ {
-			f := v.Field(i)
-			if f.Type() == posType && f.CanSet() {
-				f.SetInt(0)
-			}
-		}
-		return true
-	})
 }
 
 func fatal(f string, a ...any) {

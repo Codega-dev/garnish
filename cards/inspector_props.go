@@ -6,8 +6,6 @@
 package cards
 
 import (
-	"reflect"
-
 	"example.com/garnish/app/enumcodec"
 	"example.com/garnish/app/widgetschema"
 	"github.com/ricochet2200/glimmer/catalog"
@@ -309,7 +307,7 @@ func enumMatchesSchema(f InspectorField, sf widgetschema.Field) bool {
 	if _, ok := f.Default.(string); ok {
 		return true
 	}
-	return reflect.TypeOf(f.Default).String() == sf.GoType
+	return widgetschema.GoTypeOf(f.Default) == sf.GoType
 }
 
 // condSpec is the spec a field's conditions encode their values with: the

@@ -80,7 +80,6 @@ func DefaultRLWeights() map[string]float64 {
 		ruleHandDrawing:        0.15,
 		ruleLeakyImport:        0.20,
 		ruleNoReflect:          0.10,
-		ruleNoMethodLookup:     0.10,
 		ruleChildrenDraw:       0.20,
 		ruleMagicGeometry:      0.10,
 		ruleCustomSpacing:      0.10,

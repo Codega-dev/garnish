@@ -983,8 +983,9 @@ func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token stri
 
 // panelApprover asks the person through the hosted chat's approval card:
 // one Approve/Deny row carrying the tool name, the one-line summary and
-// the full arguments as detail. Read-only tools never reach here — the
-// loop only consults the approver for writes.
+// the full arguments as detail. Only tools the loop may not run unasked
+// reach here — writes, and read-only tools whose owner is not omni, mci
+// or search (including none).
 type panelApprover struct {
 	chat *inputs.Chat
 	seq  *int64

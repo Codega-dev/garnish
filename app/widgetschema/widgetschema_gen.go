@@ -69,6 +69,11 @@ type Field struct {
 	// Set (the bare field assignment) then. The comma-ok assertion keeps
 	// the old "wrong dynamic type means fall back" behaviour.
 	CallSetter func(core.Widget, any) bool
+	// FromMaps builds this element field's typed slice from prop maps, and
+	// ToMaps converts the typed slice back to prop maps. Nil for fields
+	// without Element.
+	FromMaps func(items []any) any
+	ToMaps   func(v any) []any
 }
 
 // TypeSchema groups the configurable fields of one type.
@@ -1001,8 +1006,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*datetime.DateRangePicker).Calendars = v.(int) },
 			},
 			{Name: "Shortcuts", GoType: "[]datetime.PickerShortcut",
-				Get: func(w core.Widget) any { return w.(*datetime.DateRangePicker).Shortcuts },
-				Set: func(w core.Widget, v any) { w.(*datetime.DateRangePicker).Shortcuts = v.([]datetime.PickerShortcut) },
+				FromMaps: fromMaps___datetime_PickerShortcut,
+				ToMaps:   toMaps___datetime_PickerShortcut,
+				Get:      func(w core.Widget) any { return w.(*datetime.DateRangePicker).Shortcuts },
+				Set:      func(w core.Widget, v any) { w.(*datetime.DateRangePicker).Shortcuts = v.([]datetime.PickerShortcut) },
 				Element: []Field{
 					{Name: "Label", GoType: "string"},
 				},
@@ -2350,16 +2357,20 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*files.OpenFileDialog).DefaultName = v.(string) },
 			},
 			{Name: "Places", GoType: "[]files.Place",
-				Get: func(w core.Widget) any { return w.(*files.OpenFileDialog).Places },
-				Set: func(w core.Widget, v any) { w.(*files.OpenFileDialog).Places = v.([]files.Place) },
+				FromMaps: fromMaps___files_Place,
+				ToMaps:   toMaps___files_Place,
+				Get:      func(w core.Widget) any { return w.(*files.OpenFileDialog).Places },
+				Set:      func(w core.Widget, v any) { w.(*files.OpenFileDialog).Places = v.([]files.Place) },
 				Element: []Field{
 					{Name: "Label", GoType: "string"},
 					{Name: "Path", GoType: "string"},
 				},
 			},
 			{Name: "Filters", GoType: "[]files.FileFilter",
-				Get: func(w core.Widget) any { return w.(*files.OpenFileDialog).Filters },
-				Set: func(w core.Widget, v any) { w.(*files.OpenFileDialog).Filters = v.([]files.FileFilter) },
+				FromMaps: fromMaps___files_FileFilter,
+				ToMaps:   toMaps___files_FileFilter,
+				Get:      func(w core.Widget) any { return w.(*files.OpenFileDialog).Filters },
+				Set:      func(w core.Widget, v any) { w.(*files.OpenFileDialog).Filters = v.([]files.FileFilter) },
 				Element: []Field{
 					{Name: "Label", GoType: "string"},
 					{Name: "Patterns", GoType: "[]string"},
@@ -3006,8 +3017,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*inputs.Button).Flat = v.(bool) },
 			},
 			{Name: "Menu", GoType: "[]menus.MenuItem",
-				Get: func(w core.Widget) any { return w.(*inputs.Button).Menu },
-				Set: func(w core.Widget, v any) { w.(*inputs.Button).Menu = v.([]menus.MenuItem) },
+				FromMaps: fromMaps___menus_MenuItem,
+				ToMaps:   toMaps___menus_MenuItem,
+				Get:      func(w core.Widget) any { return w.(*inputs.Button).Menu },
+				Set:      func(w core.Widget, v any) { w.(*inputs.Button).Menu = v.([]menus.MenuItem) },
 				Element: []Field{
 					{Name: "Label", GoType: "string"},
 					{Name: "OnClick", GoType: "command"},
@@ -3794,8 +3807,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*inputs.Chip).Flat = v.(bool) },
 			},
 			{Name: "Menu", GoType: "[]menus.MenuItem",
-				Get: func(w core.Widget) any { return w.(*inputs.Chip).Menu },
-				Set: func(w core.Widget, v any) { w.(*inputs.Chip).Menu = v.([]menus.MenuItem) },
+				FromMaps: fromMaps___menus_MenuItem,
+				ToMaps:   toMaps___menus_MenuItem,
+				Get:      func(w core.Widget) any { return w.(*inputs.Chip).Menu },
+				Set:      func(w core.Widget, v any) { w.(*inputs.Chip).Menu = v.([]menus.MenuItem) },
 				Element: []Field{
 					{Name: "Label", GoType: "string"},
 					{Name: "OnClick", GoType: "command"},
@@ -4383,8 +4398,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*inputs.ComboBox).MinWidth = v.(int) },
 			},
 			{Name: "Chips", GoType: "[]inputs.ComboChip",
-				Get: func(w core.Widget) any { return w.(*inputs.ComboBox).Chips },
-				Set: func(w core.Widget, v any) { w.(*inputs.ComboBox).Chips = v.([]inputs.ComboChip) },
+				FromMaps: fromMaps___inputs_ComboChip,
+				ToMaps:   toMaps___inputs_ComboChip,
+				Get:      func(w core.Widget) any { return w.(*inputs.ComboBox).Chips },
+				Set:      func(w core.Widget, v any) { w.(*inputs.ComboBox).Chips = v.([]inputs.ComboChip) },
 				Element: []Field{
 					{Name: "IconName", GoType: "string"},
 					{Name: "Text", GoType: "string"},
@@ -5292,8 +5309,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*inputs.FAB).Flat = v.(bool) },
 			},
 			{Name: "Menu", GoType: "[]menus.MenuItem",
-				Get: func(w core.Widget) any { return w.(*inputs.FAB).Menu },
-				Set: func(w core.Widget, v any) { w.(*inputs.FAB).Menu = v.([]menus.MenuItem) },
+				FromMaps: fromMaps___menus_MenuItem,
+				ToMaps:   toMaps___menus_MenuItem,
+				Get:      func(w core.Widget) any { return w.(*inputs.FAB).Menu },
+				Set:      func(w core.Widget, v any) { w.(*inputs.FAB).Menu = v.([]menus.MenuItem) },
 				Element: []Field{
 					{Name: "Label", GoType: "string"},
 					{Name: "OnClick", GoType: "command"},
@@ -5445,8 +5464,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*inputs.FontPicker).MinWidth = v.(int) },
 			},
 			{Name: "Chips", GoType: "[]inputs.ComboChip",
-				Get: func(w core.Widget) any { return w.(*inputs.FontPicker).Chips },
-				Set: func(w core.Widget, v any) { w.(*inputs.FontPicker).Chips = v.([]inputs.ComboChip) },
+				FromMaps: fromMaps___inputs_ComboChip,
+				ToMaps:   toMaps___inputs_ComboChip,
+				Get:      func(w core.Widget) any { return w.(*inputs.FontPicker).Chips },
+				Set:      func(w core.Widget, v any) { w.(*inputs.FontPicker).Chips = v.([]inputs.ComboChip) },
 				Element: []Field{
 					{Name: "IconName", GoType: "string"},
 					{Name: "Text", GoType: "string"},
@@ -6047,8 +6068,10 @@ var WidgetRegistry = map[string]TypeSchema{
 		TypeName: "*inputs.Menu",
 		ConfigFields: []Field{
 			{Name: "Items", GoType: "[]menus.MenuItem",
-				Get: func(w core.Widget) any { return w.(*inputs.Menu).Items },
-				Set: func(w core.Widget, v any) { w.(*inputs.Menu).Items = v.([]menus.MenuItem) },
+				FromMaps: fromMaps___menus_MenuItem,
+				ToMaps:   toMaps___menus_MenuItem,
+				Get:      func(w core.Widget) any { return w.(*inputs.Menu).Items },
+				Set:      func(w core.Widget, v any) { w.(*inputs.Menu).Items = v.([]menus.MenuItem) },
 				Element: []Field{
 					{Name: "Label", GoType: "string"},
 					{Name: "OnClick", GoType: "command"},
@@ -7013,8 +7036,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*inputs.RecordButton).Flat = v.(bool) },
 			},
 			{Name: "Menu", GoType: "[]menus.MenuItem",
-				Get: func(w core.Widget) any { return w.(*inputs.RecordButton).Menu },
-				Set: func(w core.Widget, v any) { w.(*inputs.RecordButton).Menu = v.([]menus.MenuItem) },
+				FromMaps: fromMaps___menus_MenuItem,
+				ToMaps:   toMaps___menus_MenuItem,
+				Get:      func(w core.Widget) any { return w.(*inputs.RecordButton).Menu },
+				Set:      func(w core.Widget, v any) { w.(*inputs.RecordButton).Menu = v.([]menus.MenuItem) },
 				Element: []Field{
 					{Name: "Label", GoType: "string"},
 					{Name: "OnClick", GoType: "command"},
@@ -7473,8 +7498,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				EnumOptions: []EnumOption{{Name: "SliderTrackNormal", Value: 0}, {Name: "SliderTrackInverted", Value: 1}, {Name: "SliderTrackFalse", Value: 2}},
 			},
 			{Name: "Marks", GoType: "[]inputs.SliderMark",
-				Get: func(w core.Widget) any { return w.(*inputs.Slider).Marks },
-				Set: func(w core.Widget, v any) { w.(*inputs.Slider).Marks = v.([]inputs.SliderMark) },
+				FromMaps: fromMaps___inputs_SliderMark,
+				ToMaps:   toMaps___inputs_SliderMark,
+				Get:      func(w core.Widget) any { return w.(*inputs.Slider).Marks },
+				Set:      func(w core.Widget, v any) { w.(*inputs.Slider).Marks = v.([]inputs.SliderMark) },
 				Element: []Field{
 					{Name: "Value", GoType: "float64"},
 					{Name: "Label", GoType: "string"},
@@ -9275,4 +9302,3520 @@ var ThemeIconNames = map[string]string{
 	"IconWarning":            "warning",
 	"IconZoomIn":             "zoom_in",
 	"IconZoomOut":            "zoom_out",
+}
+
+// GoTypeOf returns the schema's spelling of v's dynamic Go type, or an
+// empty string when the schema does not name that type.
+func GoTypeOf(v any) string {
+	if v == nil {
+		return ""
+	}
+	switch v.(type) {
+	case *charts.ColorScale:
+		return "*charts.ColorScale"
+	case *color.RGBA:
+		return "*color.RGBA"
+	case *inputs.Accordion:
+		return "*inputs.Accordion"
+	case *inputs.CellTemplate:
+		return "*inputs.CellTemplate"
+	case *inputs.GanttFit:
+		return "*inputs.GanttFit"
+	case *inputs.GanttOverlayConfig:
+		return "*inputs.GanttOverlayConfig"
+	case *inputs.GanttTimescale:
+		return "*inputs.GanttTimescale"
+	case *inputs.TreeNode:
+		return "*inputs.TreeNode"
+	case *render.Gradient:
+		return "*render.Gradient"
+	case *render.Style:
+		return "*render.Style"
+	case *render.TextAttr:
+		return "*render.TextAttr"
+	case []*inputs.Accordion:
+		return "[]*inputs.Accordion"
+	case []*inputs.TreeNode:
+		return "[]*inputs.TreeNode"
+	case []core.Widget:
+		return "[]core.Widget"
+	case []datetime.CalendarView:
+		return "[]datetime.CalendarView"
+	case []datetime.ClockView:
+		return "[]datetime.ClockView"
+	case []datetime.DurationUnit:
+		return "[]datetime.DurationUnit"
+	case []datetime.PickerShortcut:
+		return "[]datetime.PickerShortcut"
+	case []files.FileFilter:
+		return "[]files.FileFilter"
+	case []files.Place:
+		return "[]files.Place"
+	case []inputs.ComboChip:
+		return "[]inputs.ComboChip"
+	case []inputs.CondRule:
+		return "[]inputs.CondRule"
+	case []inputs.KanbanCard:
+		return "[]inputs.KanbanCard"
+	case []inputs.KanbanCardField:
+		return "[]inputs.KanbanCardField"
+	case []inputs.KanbanColumn:
+		return "[]inputs.KanbanColumn"
+	case []inputs.KanbanFilterField:
+		return "[]inputs.KanbanFilterField"
+	case []inputs.KanbanValue:
+		return "[]inputs.KanbanValue"
+	case []inputs.PaletteItem:
+		return "[]inputs.PaletteItem"
+	case []inputs.SliderMark:
+		return "[]inputs.SliderMark"
+	case []inputs.Stroke:
+		return "[]inputs.Stroke"
+	case []inputs.TextPart:
+		return "[]inputs.TextPart"
+	case []inputs.TimelineEvent:
+		return "[]inputs.TimelineEvent"
+	case []inputs.TreeColumn:
+		return "[]inputs.TreeColumn"
+	case []inputs.ValueIcon:
+		return "[]inputs.ValueIcon"
+	case []int:
+		return "[]int"
+	case []menus.MenuItem:
+		return "[]menus.MenuItem"
+	case []string:
+		return "[]string"
+	case []theme.Palette:
+		return "[]theme.Palette"
+	case bool:
+		return "bool"
+	case charts.ColorScale:
+		return "charts.ColorScale"
+	case charts.DwellStat:
+		return "charts.DwellStat"
+	case charts.FlowAlign:
+		return "charts.FlowAlign"
+	case charts.FlowBranches:
+		return "charts.FlowBranches"
+	case charts.FlowShape:
+		return "charts.FlowShape"
+	case charts.LinkColorMode:
+		return "charts.LinkColorMode"
+	case charts.ScaleKind:
+		return "charts.ScaleKind"
+	case color.RGBA:
+		return "color.RGBA"
+	case core.SizeHints:
+		return "core.SizeHints"
+	case core.StackAlign:
+		return "core.StackAlign"
+	case datetime.CalendarView:
+		return "datetime.CalendarView"
+	case datetime.ClockSteps:
+		return "datetime.ClockSteps"
+	case datetime.ClockView:
+		return "datetime.ClockView"
+	case datetime.Constraints:
+		return "datetime.Constraints"
+	case datetime.DayDecoration:
+		return "datetime.DayDecoration"
+	case datetime.DayDecorationMap:
+		return "datetime.DayDecorationMap"
+	case datetime.DurationUnit:
+		return "datetime.DurationUnit"
+	case datetime.Mode:
+		return "datetime.Mode"
+	case datetime.PickerShortcut:
+		return "datetime.PickerShortcut"
+	case datetime.Range:
+		return "datetime.Range"
+	case dialogs.DialogMaxWidth:
+		return "dialogs.DialogMaxWidth"
+	case dialogs.DialogVariant:
+		return "dialogs.DialogVariant"
+	case editors.EditorFlavorKind:
+		return "editors.EditorFlavorKind"
+	case files.FileDialogMode:
+		return "files.FileDialogMode"
+	case files.FileFilter:
+		return "files.FileFilter"
+	case files.Place:
+		return "files.Place"
+	case files.Ref:
+		return "files.Ref"
+	case float64:
+		return "float64"
+	case graphs.ArrangeStrategy:
+		return "graphs.ArrangeStrategy"
+	case inputs.Accordion:
+		return "inputs.Accordion"
+	case inputs.AccordionIconPosition:
+		return "inputs.AccordionIconPosition"
+	case inputs.AccordionVariant:
+		return "inputs.AccordionVariant"
+	case inputs.ActionsOverflowMode:
+		return "inputs.ActionsOverflowMode"
+	case inputs.ActionsRevealMode:
+		return "inputs.ActionsRevealMode"
+	case inputs.AvatarVariant:
+		return "inputs.AvatarVariant"
+	case inputs.BadgeAnchor:
+		return "inputs.BadgeAnchor"
+	case inputs.BadgeVariant:
+		return "inputs.BadgeVariant"
+	case inputs.ButtonGroupLook:
+		return "inputs.ButtonGroupLook"
+	case inputs.CardVariant:
+		return "inputs.CardVariant"
+	case inputs.CellEditor:
+		return "inputs.CellEditor"
+	case inputs.CellTemplate:
+		return "inputs.CellTemplate"
+	case inputs.ChatVariant:
+		return "inputs.ChatVariant"
+	case inputs.ChipSize:
+		return "inputs.ChipSize"
+	case inputs.ChipVariant:
+		return "inputs.ChipVariant"
+	case inputs.ColumnAggregate:
+		return "inputs.ColumnAggregate"
+	case inputs.ColumnAlign:
+		return "inputs.ColumnAlign"
+	case inputs.ColumnSizing:
+		return "inputs.ColumnSizing"
+	case inputs.ComboChip:
+		return "inputs.ComboChip"
+	case inputs.ComboVariant:
+		return "inputs.ComboVariant"
+	case inputs.CondRule:
+		return "inputs.CondRule"
+	case inputs.ConditionSegmentRoles:
+		return "inputs.ConditionSegmentRoles"
+	case inputs.ConditionVariant:
+		return "inputs.ConditionVariant"
+	case inputs.DesignerHooks:
+		return "inputs.DesignerHooks"
+	case inputs.DividerVariant:
+		return "inputs.DividerVariant"
+	case inputs.DrawOverlayVariant:
+		return "inputs.DrawOverlayVariant"
+	case inputs.DrawerAnchor:
+		return "inputs.DrawerAnchor"
+	case inputs.DrawerVariant:
+		return "inputs.DrawerVariant"
+	case inputs.FilterEditorLayout:
+		return "inputs.FilterEditorLayout"
+	case inputs.FilterKind:
+		return "inputs.FilterKind"
+	case inputs.GanttBarKind:
+		return "inputs.GanttBarKind"
+	case inputs.GanttFit:
+		return "inputs.GanttFit"
+	case inputs.GanttLook:
+		return "inputs.GanttLook"
+	case inputs.GanttOverlayConfig:
+		return "inputs.GanttOverlayConfig"
+	case inputs.GanttTimescale:
+		return "inputs.GanttTimescale"
+	case inputs.ImageAlign:
+		return "inputs.ImageAlign"
+	case inputs.ImageFit:
+		return "inputs.ImageFit"
+	case inputs.KanbanCard:
+		return "inputs.KanbanCard"
+	case inputs.KanbanCardField:
+		return "inputs.KanbanCardField"
+	case inputs.KanbanCardMapping:
+		return "inputs.KanbanCardMapping"
+	case inputs.KanbanColumn:
+		return "inputs.KanbanColumn"
+	case inputs.KanbanFilterField:
+		return "inputs.KanbanFilterField"
+	case inputs.KanbanValue:
+		return "inputs.KanbanValue"
+	case inputs.KanbanVariant:
+		return "inputs.KanbanVariant"
+	case inputs.LayoutKind:
+		return "inputs.LayoutKind"
+	case inputs.LinkUnderline:
+		return "inputs.LinkUnderline"
+	case inputs.MenuSize:
+		return "inputs.MenuSize"
+	case inputs.NoticeAnchor:
+		return "inputs.NoticeAnchor"
+	case inputs.NoticeSeverity:
+		return "inputs.NoticeSeverity"
+	case inputs.NoticeSurface:
+		return "inputs.NoticeSurface"
+	case inputs.NotificationListLayout:
+		return "inputs.NotificationListLayout"
+	case inputs.NotificationListVariant:
+		return "inputs.NotificationListVariant"
+	case inputs.NumberInputStyle:
+		return "inputs.NumberInputStyle"
+	case inputs.Overflow:
+		return "inputs.Overflow"
+	case inputs.OverlayTool:
+		return "inputs.OverlayTool"
+	case inputs.PaginationMode:
+		return "inputs.PaginationMode"
+	case inputs.PaletteItem:
+		return "inputs.PaletteItem"
+	case inputs.Placement:
+		return "inputs.Placement"
+	case inputs.PopoverPlacement:
+		return "inputs.PopoverPlacement"
+	case inputs.ProgressShape:
+		return "inputs.ProgressShape"
+	case inputs.ProgressVariant:
+		return "inputs.ProgressVariant"
+	case inputs.PropertyGridDensity:
+		return "inputs.PropertyGridDensity"
+	case inputs.RadioVariant:
+		return "inputs.RadioVariant"
+	case inputs.RowReorderMode:
+		return "inputs.RowReorderMode"
+	case inputs.RowSeparator:
+		return "inputs.RowSeparator"
+	case inputs.SelectableIndicator:
+		return "inputs.SelectableIndicator"
+	case inputs.SelectableOrientation:
+		return "inputs.SelectableOrientation"
+	case inputs.SelectableSize:
+		return "inputs.SelectableSize"
+	case inputs.ShellNav:
+		return "inputs.ShellNav"
+	case inputs.SkeletonAnimation:
+		return "inputs.SkeletonAnimation"
+	case inputs.SkeletonVariant:
+		return "inputs.SkeletonVariant"
+	case inputs.SliderMark:
+		return "inputs.SliderMark"
+	case inputs.SliderOrientation:
+		return "inputs.SliderOrientation"
+	case inputs.SliderTrackVariant:
+		return "inputs.SliderTrackVariant"
+	case inputs.SliderValueLabelDisplay:
+		return "inputs.SliderValueLabelDisplay"
+	case inputs.SortDir:
+		return "inputs.SortDir"
+	case inputs.SplitterOrientation:
+		return "inputs.SplitterOrientation"
+	case inputs.StepperOrientation:
+		return "inputs.StepperOrientation"
+	case inputs.Stroke:
+		return "inputs.Stroke"
+	case inputs.TabEmphasis:
+		return "inputs.TabEmphasis"
+	case inputs.TabVariant:
+		return "inputs.TabVariant"
+	case inputs.TextAlign:
+		return "inputs.TextAlign"
+	case inputs.TextPart:
+		return "inputs.TextPart"
+	case inputs.TextPartStyle:
+		return "inputs.TextPartStyle"
+	case inputs.TimelineEvent:
+		return "inputs.TimelineEvent"
+	case inputs.TimelineVariant:
+		return "inputs.TimelineVariant"
+	case inputs.Tone:
+		return "inputs.Tone"
+	case inputs.ToolTipVariant:
+		return "inputs.ToolTipVariant"
+	case inputs.TreeCellBorder:
+		return "inputs.TreeCellBorder"
+	case inputs.TreeColumn:
+		return "inputs.TreeColumn"
+	case inputs.TreeNode:
+		return "inputs.TreeNode"
+	case inputs.TreeVariant:
+		return "inputs.TreeVariant"
+	case inputs.TruncationMode:
+		return "inputs.TruncationMode"
+	case inputs.ValidateTrigger:
+		return "inputs.ValidateTrigger"
+	case inputs.ValueIcon:
+		return "inputs.ValueIcon"
+	case inputs.ValueStyle:
+		return "inputs.ValueStyle"
+	case inputs.WidgetColor:
+		return "inputs.WidgetColor"
+	case inputs.ZoomMode:
+		return "inputs.ZoomMode"
+	case int:
+		return "int"
+	case map[int]bool:
+		return "map[int]bool"
+	case map[string]any:
+		return "map[string]interface {}"
+	case menus.MenuItem:
+		return "menus.MenuItem"
+	case predicate.Node:
+		return "predicate.Node"
+	case render.BackgroundFit:
+		return "render.BackgroundFit"
+	case render.Box:
+		return "render.Box"
+	case render.BoxTokens:
+		return "render.BoxTokens"
+	case render.Corners:
+		return "render.Corners"
+	case render.Gradient:
+		return "render.Gradient"
+	case render.ShapeRole:
+		return "render.ShapeRole"
+	case render.Style:
+		return "render.Style"
+	case render.TextAttr:
+		return "render.TextAttr"
+	case selection.Mode:
+		return "selection.Mode"
+	case selection.Style:
+		return "selection.Style"
+	case string:
+		return "string"
+	case theme.ButtonSize:
+		return "theme.ButtonSize"
+	case theme.ButtonVariant:
+		return "theme.ButtonVariant"
+	case theme.ColorValue:
+		return "theme.ColorValue"
+	case theme.ContainerVariant:
+		return "theme.ContainerVariant"
+	case theme.DimValue:
+		return "theme.DimValue"
+	case theme.EditorVariant:
+		return "theme.EditorVariant"
+	case theme.FABSize:
+		return "theme.FABSize"
+	case theme.FABVariant:
+		return "theme.FABVariant"
+	case theme.GradientValue:
+		return "theme.GradientValue"
+	case theme.Palette:
+		return "theme.Palette"
+	case theme.SpaceValue:
+		return "theme.SpaceValue"
+	case theme.TextInputSize:
+		return "theme.TextInputSize"
+	case theme.TextInputType:
+		return "theme.TextInputType"
+	case theme.TextInputVariant:
+		return "theme.TextInputVariant"
+	case theme.UITextStyleVariant:
+		return "theme.UITextStyleVariant"
+	case time.Duration:
+		return "time.Duration"
+	case time.Time:
+		return "time.Time"
+	case func():
+		return "command"
+	case core.Widget:
+		return "core.Widget"
+	case image.Image:
+		return "image.Image"
+	case inputs.ChatService:
+		return "inputs.ChatService"
+	case inputs.RowMutator:
+		return "inputs.RowMutator"
+	}
+	return ""
+}
+
+// EnumInt returns the integer value behind v when v is an integer type the
+// schema or catalog uses.
+func EnumInt(v any) (int64, bool) {
+	switch x := v.(type) {
+	case charts.DwellStat:
+		return int64(x), true
+	case charts.FlowAlign:
+		return int64(x), true
+	case charts.FlowBranches:
+		return int64(x), true
+	case charts.FlowShape:
+		return int64(x), true
+	case charts.LinkColorMode:
+		return int64(x), true
+	case charts.ScaleKind:
+		return int64(x), true
+	case core.StackAlign:
+		return int64(x), true
+	case datetime.CalendarView:
+		return int64(x), true
+	case datetime.ClockView:
+		return int64(x), true
+	case datetime.DurationUnit:
+		return int64(x), true
+	case datetime.Mode:
+		return int64(x), true
+	case dialogs.DialogMaxWidth:
+		return int64(x), true
+	case dialogs.DialogVariant:
+		return int64(x), true
+	case editors.EditorFlavorKind:
+		return int64(x), true
+	case files.FileDialogMode:
+		return int64(x), true
+	case graphs.ArrangeStrategy:
+		return int64(x), true
+	case inputs.AccordionIconPosition:
+		return int64(x), true
+	case inputs.AccordionVariant:
+		return int64(x), true
+	case inputs.ActionsOverflowMode:
+		return int64(x), true
+	case inputs.ActionsRevealMode:
+		return int64(x), true
+	case inputs.AvatarVariant:
+		return int64(x), true
+	case inputs.BadgeAnchor:
+		return int64(x), true
+	case inputs.BadgeVariant:
+		return int64(x), true
+	case inputs.ButtonGroupLook:
+		return int64(x), true
+	case inputs.CardVariant:
+		return int64(x), true
+	case inputs.ChatVariant:
+		return int64(x), true
+	case inputs.ChipSize:
+		return int64(x), true
+	case inputs.ChipVariant:
+		return int64(x), true
+	case inputs.ColumnAggregate:
+		return int64(x), true
+	case inputs.ColumnAlign:
+		return int64(x), true
+	case inputs.ColumnSizing:
+		return int64(x), true
+	case inputs.ComboVariant:
+		return int64(x), true
+	case inputs.ConditionVariant:
+		return int64(x), true
+	case inputs.DividerVariant:
+		return int64(x), true
+	case inputs.DrawOverlayVariant:
+		return int64(x), true
+	case inputs.DrawerAnchor:
+		return int64(x), true
+	case inputs.DrawerVariant:
+		return int64(x), true
+	case inputs.FilterEditorLayout:
+		return int64(x), true
+	case inputs.FilterKind:
+		return int64(x), true
+	case inputs.GanttBarKind:
+		return int64(x), true
+	case inputs.GanttLook:
+		return int64(x), true
+	case inputs.ImageAlign:
+		return int64(x), true
+	case inputs.ImageFit:
+		return int64(x), true
+	case inputs.KanbanVariant:
+		return int64(x), true
+	case inputs.LayoutKind:
+		return int64(x), true
+	case inputs.LinkUnderline:
+		return int64(x), true
+	case inputs.MenuSize:
+		return int64(x), true
+	case inputs.NoticeAnchor:
+		return int64(x), true
+	case inputs.NoticeSeverity:
+		return int64(x), true
+	case inputs.NoticeSurface:
+		return int64(x), true
+	case inputs.NotificationListLayout:
+		return int64(x), true
+	case inputs.NotificationListVariant:
+		return int64(x), true
+	case inputs.NumberInputStyle:
+		return int64(x), true
+	case inputs.Overflow:
+		return int64(x), true
+	case inputs.OverlayTool:
+		return int64(x), true
+	case inputs.PaginationMode:
+		return int64(x), true
+	case inputs.Placement:
+		return int64(x), true
+	case inputs.PopoverPlacement:
+		return int64(x), true
+	case inputs.ProgressShape:
+		return int64(x), true
+	case inputs.ProgressVariant:
+		return int64(x), true
+	case inputs.PropertyGridDensity:
+		return int64(x), true
+	case inputs.RadioVariant:
+		return int64(x), true
+	case inputs.RowReorderMode:
+		return int64(x), true
+	case inputs.RowSeparator:
+		return int64(x), true
+	case inputs.SelectableIndicator:
+		return int64(x), true
+	case inputs.SelectableOrientation:
+		return int64(x), true
+	case inputs.SelectableSize:
+		return int64(x), true
+	case inputs.ShellNav:
+		return int64(x), true
+	case inputs.SkeletonAnimation:
+		return int64(x), true
+	case inputs.SkeletonVariant:
+		return int64(x), true
+	case inputs.SliderOrientation:
+		return int64(x), true
+	case inputs.SliderTrackVariant:
+		return int64(x), true
+	case inputs.SliderValueLabelDisplay:
+		return int64(x), true
+	case inputs.SortDir:
+		return int64(x), true
+	case inputs.SplitterOrientation:
+		return int64(x), true
+	case inputs.StepperOrientation:
+		return int64(x), true
+	case inputs.TabEmphasis:
+		return int64(x), true
+	case inputs.TabVariant:
+		return int64(x), true
+	case inputs.TextAlign:
+		return int64(x), true
+	case inputs.TextPartStyle:
+		return int64(x), true
+	case inputs.TimelineVariant:
+		return int64(x), true
+	case inputs.Tone:
+		return int64(x), true
+	case inputs.ToolTipVariant:
+		return int64(x), true
+	case inputs.TreeCellBorder:
+		return int64(x), true
+	case inputs.TreeVariant:
+		return int64(x), true
+	case inputs.TruncationMode:
+		return int64(x), true
+	case inputs.ValidateTrigger:
+		return int64(x), true
+	case inputs.ValueStyle:
+		return int64(x), true
+	case inputs.WidgetColor:
+		return int64(x), true
+	case inputs.ZoomMode:
+		return int64(x), true
+	case int:
+		return int64(x), true
+	case int16:
+		return int64(x), true
+	case int32:
+		return int64(x), true
+	case int64:
+		return int64(x), true
+	case int8:
+		return int64(x), true
+	case render.BackgroundFit:
+		return int64(x), true
+	case render.ShapeRole:
+		return int64(x), true
+	case selection.Mode:
+		return int64(x), true
+	case selection.Style:
+		return int64(x), true
+	case theme.ButtonSize:
+		return int64(x), true
+	case theme.ButtonVariant:
+		return int64(x), true
+	case theme.ContainerVariant:
+		return int64(x), true
+	case theme.EditorVariant:
+		return int64(x), true
+	case theme.FABSize:
+		return int64(x), true
+	case theme.FABVariant:
+		return int64(x), true
+	case theme.TextInputSize:
+		return int64(x), true
+	case theme.TextInputType:
+		return int64(x), true
+	case theme.TextInputVariant:
+		return int64(x), true
+	case theme.UITextStyleVariant:
+		return int64(x), true
+	case time.Duration:
+		return int64(x), true
+	case uint:
+		return int64(x), true
+	case uint16:
+		return int64(x), true
+	case uint32:
+		return int64(x), true
+	case uint64:
+		return int64(x), true
+	case uint8:
+		return int64(x), true
+	case uintptr:
+		return int64(x), true
+	}
+	return 0, false
+}
+
+// EnumOf returns the typed value of goType holding the integer n.
+func EnumOf(goType string, n int64) (any, bool) {
+	switch goType {
+	case "charts.DwellStat":
+		return charts.DwellStat(n), true
+	case "charts.FlowAlign":
+		return charts.FlowAlign(n), true
+	case "charts.FlowBranches":
+		return charts.FlowBranches(n), true
+	case "charts.FlowShape":
+		return charts.FlowShape(n), true
+	case "charts.LinkColorMode":
+		return charts.LinkColorMode(n), true
+	case "charts.ScaleKind":
+		return charts.ScaleKind(n), true
+	case "core.StackAlign":
+		return core.StackAlign(n), true
+	case "datetime.CalendarView":
+		return datetime.CalendarView(n), true
+	case "datetime.ClockView":
+		return datetime.ClockView(n), true
+	case "datetime.DurationUnit":
+		return datetime.DurationUnit(n), true
+	case "datetime.Mode":
+		return datetime.Mode(n), true
+	case "dialogs.DialogMaxWidth":
+		return dialogs.DialogMaxWidth(n), true
+	case "dialogs.DialogVariant":
+		return dialogs.DialogVariant(n), true
+	case "editors.EditorFlavorKind":
+		return editors.EditorFlavorKind(n), true
+	case "files.FileDialogMode":
+		return files.FileDialogMode(n), true
+	case "graphs.ArrangeStrategy":
+		return graphs.ArrangeStrategy(n), true
+	case "inputs.AccordionIconPosition":
+		return inputs.AccordionIconPosition(n), true
+	case "inputs.AccordionVariant":
+		return inputs.AccordionVariant(n), true
+	case "inputs.ActionsOverflowMode":
+		return inputs.ActionsOverflowMode(n), true
+	case "inputs.ActionsRevealMode":
+		return inputs.ActionsRevealMode(n), true
+	case "inputs.AvatarVariant":
+		return inputs.AvatarVariant(n), true
+	case "inputs.BadgeAnchor":
+		return inputs.BadgeAnchor(n), true
+	case "inputs.BadgeVariant":
+		return inputs.BadgeVariant(n), true
+	case "inputs.ButtonGroupLook":
+		return inputs.ButtonGroupLook(n), true
+	case "inputs.CardVariant":
+		return inputs.CardVariant(n), true
+	case "inputs.ChatVariant":
+		return inputs.ChatVariant(n), true
+	case "inputs.ChipSize":
+		return inputs.ChipSize(n), true
+	case "inputs.ChipVariant":
+		return inputs.ChipVariant(n), true
+	case "inputs.ColumnAggregate":
+		return inputs.ColumnAggregate(n), true
+	case "inputs.ColumnAlign":
+		return inputs.ColumnAlign(n), true
+	case "inputs.ColumnSizing":
+		return inputs.ColumnSizing(n), true
+	case "inputs.ComboVariant":
+		return inputs.ComboVariant(n), true
+	case "inputs.ConditionVariant":
+		return inputs.ConditionVariant(n), true
+	case "inputs.DividerVariant":
+		return inputs.DividerVariant(n), true
+	case "inputs.DrawOverlayVariant":
+		return inputs.DrawOverlayVariant(n), true
+	case "inputs.DrawerAnchor":
+		return inputs.DrawerAnchor(n), true
+	case "inputs.DrawerVariant":
+		return inputs.DrawerVariant(n), true
+	case "inputs.FilterEditorLayout":
+		return inputs.FilterEditorLayout(n), true
+	case "inputs.FilterKind":
+		return inputs.FilterKind(n), true
+	case "inputs.GanttBarKind":
+		return inputs.GanttBarKind(n), true
+	case "inputs.GanttLook":
+		return inputs.GanttLook(n), true
+	case "inputs.ImageAlign":
+		return inputs.ImageAlign(n), true
+	case "inputs.ImageFit":
+		return inputs.ImageFit(n), true
+	case "inputs.KanbanVariant":
+		return inputs.KanbanVariant(n), true
+	case "inputs.LayoutKind":
+		return inputs.LayoutKind(n), true
+	case "inputs.LinkUnderline":
+		return inputs.LinkUnderline(n), true
+	case "inputs.MenuSize":
+		return inputs.MenuSize(n), true
+	case "inputs.NoticeAnchor":
+		return inputs.NoticeAnchor(n), true
+	case "inputs.NoticeSeverity":
+		return inputs.NoticeSeverity(n), true
+	case "inputs.NoticeSurface":
+		return inputs.NoticeSurface(n), true
+	case "inputs.NotificationListLayout":
+		return inputs.NotificationListLayout(n), true
+	case "inputs.NotificationListVariant":
+		return inputs.NotificationListVariant(n), true
+	case "inputs.NumberInputStyle":
+		return inputs.NumberInputStyle(n), true
+	case "inputs.Overflow":
+		return inputs.Overflow(n), true
+	case "inputs.OverlayTool":
+		return inputs.OverlayTool(n), true
+	case "inputs.PaginationMode":
+		return inputs.PaginationMode(n), true
+	case "inputs.Placement":
+		return inputs.Placement(n), true
+	case "inputs.PopoverPlacement":
+		return inputs.PopoverPlacement(n), true
+	case "inputs.ProgressShape":
+		return inputs.ProgressShape(n), true
+	case "inputs.ProgressVariant":
+		return inputs.ProgressVariant(n), true
+	case "inputs.PropertyGridDensity":
+		return inputs.PropertyGridDensity(n), true
+	case "inputs.RadioVariant":
+		return inputs.RadioVariant(n), true
+	case "inputs.RowReorderMode":
+		return inputs.RowReorderMode(n), true
+	case "inputs.RowSeparator":
+		return inputs.RowSeparator(n), true
+	case "inputs.SelectableIndicator":
+		return inputs.SelectableIndicator(n), true
+	case "inputs.SelectableOrientation":
+		return inputs.SelectableOrientation(n), true
+	case "inputs.SelectableSize":
+		return inputs.SelectableSize(n), true
+	case "inputs.ShellNav":
+		return inputs.ShellNav(n), true
+	case "inputs.SkeletonAnimation":
+		return inputs.SkeletonAnimation(n), true
+	case "inputs.SkeletonVariant":
+		return inputs.SkeletonVariant(n), true
+	case "inputs.SliderOrientation":
+		return inputs.SliderOrientation(n), true
+	case "inputs.SliderTrackVariant":
+		return inputs.SliderTrackVariant(n), true
+	case "inputs.SliderValueLabelDisplay":
+		return inputs.SliderValueLabelDisplay(n), true
+	case "inputs.SortDir":
+		return inputs.SortDir(n), true
+	case "inputs.SplitterOrientation":
+		return inputs.SplitterOrientation(n), true
+	case "inputs.StepperOrientation":
+		return inputs.StepperOrientation(n), true
+	case "inputs.TabEmphasis":
+		return inputs.TabEmphasis(n), true
+	case "inputs.TabVariant":
+		return inputs.TabVariant(n), true
+	case "inputs.TextAlign":
+		return inputs.TextAlign(n), true
+	case "inputs.TextPartStyle":
+		return inputs.TextPartStyle(n), true
+	case "inputs.TimelineVariant":
+		return inputs.TimelineVariant(n), true
+	case "inputs.Tone":
+		return inputs.Tone(n), true
+	case "inputs.ToolTipVariant":
+		return inputs.ToolTipVariant(n), true
+	case "inputs.TreeCellBorder":
+		return inputs.TreeCellBorder(n), true
+	case "inputs.TreeVariant":
+		return inputs.TreeVariant(n), true
+	case "inputs.TruncationMode":
+		return inputs.TruncationMode(n), true
+	case "inputs.ValidateTrigger":
+		return inputs.ValidateTrigger(n), true
+	case "inputs.ValueStyle":
+		return inputs.ValueStyle(n), true
+	case "inputs.WidgetColor":
+		return inputs.WidgetColor(n), true
+	case "inputs.ZoomMode":
+		return inputs.ZoomMode(n), true
+	case "int":
+		return int(n), true
+	case "int16":
+		return int16(n), true
+	case "int32":
+		return int32(n), true
+	case "int64":
+		return int64(n), true
+	case "int8":
+		return int8(n), true
+	case "render.BackgroundFit":
+		return render.BackgroundFit(n), true
+	case "render.ShapeRole":
+		return render.ShapeRole(n), true
+	case "selection.Mode":
+		return selection.Mode(n), true
+	case "selection.Style":
+		return selection.Style(n), true
+	case "theme.ButtonSize":
+		return theme.ButtonSize(n), true
+	case "theme.ButtonVariant":
+		return theme.ButtonVariant(n), true
+	case "theme.ContainerVariant":
+		return theme.ContainerVariant(n), true
+	case "theme.EditorVariant":
+		return theme.EditorVariant(n), true
+	case "theme.FABSize":
+		return theme.FABSize(n), true
+	case "theme.FABVariant":
+		return theme.FABVariant(n), true
+	case "theme.TextInputSize":
+		return theme.TextInputSize(n), true
+	case "theme.TextInputType":
+		return theme.TextInputType(n), true
+	case "theme.TextInputVariant":
+		return theme.TextInputVariant(n), true
+	case "theme.UITextStyleVariant":
+		return theme.UITextStyleVariant(n), true
+	case "time.Duration":
+		return time.Duration(n), true
+	case "uint":
+		return uint(n), true
+	case "uint16":
+		return uint16(n), true
+	case "uint32":
+		return uint32(n), true
+	case "uint64":
+		return uint64(n), true
+	case "uint8":
+		return uint8(n), true
+	case "uintptr":
+		return uintptr(n), true
+	}
+	return nil, false
+}
+
+// IsZero reports whether v is the zero value of its type (matching
+// reflect.Value.IsZero), and is true for nil.
+func IsZero(v any) bool {
+	if v == nil {
+		return true
+	}
+	switch x := v.(type) {
+	case *charts.ColorScale:
+		return x == nil
+	case *color.RGBA:
+		return x == nil
+	case *inputs.Accordion:
+		return x == nil
+	case *inputs.CellTemplate:
+		return x == nil
+	case *inputs.GanttFit:
+		return x == nil
+	case *inputs.GanttOverlayConfig:
+		return x == nil
+	case *inputs.GanttTimescale:
+		return x == nil
+	case *inputs.TreeNode:
+		return x == nil
+	case *render.Gradient:
+		return x == nil
+	case *render.Style:
+		return x == nil
+	case *render.TextAttr:
+		return x == nil
+	case []*inputs.Accordion:
+		return x == nil
+	case []*inputs.TreeNode:
+		return x == nil
+	case []core.Widget:
+		return x == nil
+	case []datetime.CalendarView:
+		return x == nil
+	case []datetime.ClockView:
+		return x == nil
+	case []datetime.DurationUnit:
+		return x == nil
+	case []datetime.PickerShortcut:
+		return x == nil
+	case []files.FileFilter:
+		return x == nil
+	case []files.Place:
+		return x == nil
+	case []inputs.ComboChip:
+		return x == nil
+	case []inputs.CondRule:
+		return x == nil
+	case []inputs.KanbanCard:
+		return x == nil
+	case []inputs.KanbanCardField:
+		return x == nil
+	case []inputs.KanbanColumn:
+		return x == nil
+	case []inputs.KanbanFilterField:
+		return x == nil
+	case []inputs.KanbanValue:
+		return x == nil
+	case []inputs.PaletteItem:
+		return x == nil
+	case []inputs.SliderMark:
+		return x == nil
+	case []inputs.Stroke:
+		return x == nil
+	case []inputs.TextPart:
+		return x == nil
+	case []inputs.TimelineEvent:
+		return x == nil
+	case []inputs.TreeColumn:
+		return x == nil
+	case []inputs.ValueIcon:
+		return x == nil
+	case []int:
+		return x == nil
+	case []menus.MenuItem:
+		return x == nil
+	case []string:
+		return x == nil
+	case []theme.Palette:
+		return x == nil
+	case bool:
+		return x == false
+	case charts.ColorScale:
+		return isZero_charts_ColorScale(x)
+	case charts.DwellStat:
+		return x == 0
+	case charts.FlowAlign:
+		return x == 0
+	case charts.FlowBranches:
+		return x == 0
+	case charts.FlowShape:
+		return x == 0
+	case charts.LinkColorMode:
+		return x == 0
+	case charts.ScaleKind:
+		return x == 0
+	case color.RGBA:
+		return x == (color.RGBA{})
+	case core.SizeHints:
+		return x == (core.SizeHints{})
+	case core.StackAlign:
+		return x == 0
+	case datetime.CalendarView:
+		return x == 0
+	case datetime.ClockSteps:
+		return x == (datetime.ClockSteps{})
+	case datetime.ClockView:
+		return x == 0
+	case datetime.Constraints:
+		return isZero_datetime_Constraints(x)
+	case datetime.DayDecoration:
+		return x == (datetime.DayDecoration{})
+	case datetime.DayDecorationMap:
+		return x == nil
+	case datetime.DurationUnit:
+		return x == 0
+	case datetime.Mode:
+		return x == 0
+	case datetime.PickerShortcut:
+		return isZero_datetime_PickerShortcut(x)
+	case datetime.Range:
+		return x == (datetime.Range{})
+	case dialogs.DialogMaxWidth:
+		return x == 0
+	case dialogs.DialogVariant:
+		return x == 0
+	case editors.EditorFlavorKind:
+		return x == 0
+	case files.FileDialogMode:
+		return x == 0
+	case files.FileFilter:
+		return isZero_files_FileFilter(x)
+	case files.Place:
+		return x == (files.Place{})
+	case files.Ref:
+		return x == ""
+	case float64:
+		return x == 0
+	case graphs.ArrangeStrategy:
+		return x == 0
+	case inputs.Accordion:
+		return isZero_inputs_Accordion(x)
+	case inputs.AccordionIconPosition:
+		return x == 0
+	case inputs.AccordionVariant:
+		return x == 0
+	case inputs.ActionsOverflowMode:
+		return x == 0
+	case inputs.ActionsRevealMode:
+		return x == 0
+	case inputs.AvatarVariant:
+		return x == 0
+	case inputs.BadgeAnchor:
+		return x == 0
+	case inputs.BadgeVariant:
+		return x == 0
+	case inputs.ButtonGroupLook:
+		return x == 0
+	case inputs.CardVariant:
+		return x == 0
+	case inputs.CellEditor:
+		return isZero_inputs_CellEditor(x)
+	case inputs.CellTemplate:
+		return isZero_inputs_CellTemplate(x)
+	case inputs.ChatVariant:
+		return x == 0
+	case inputs.ChipSize:
+		return x == 0
+	case inputs.ChipVariant:
+		return x == 0
+	case inputs.ColumnAggregate:
+		return x == 0
+	case inputs.ColumnAlign:
+		return x == 0
+	case inputs.ColumnSizing:
+		return x == 0
+	case inputs.ComboChip:
+		return x == (inputs.ComboChip{})
+	case inputs.ComboVariant:
+		return x == 0
+	case inputs.CondRule:
+		return isZero_inputs_CondRule(x)
+	case inputs.ConditionSegmentRoles:
+		return x == (inputs.ConditionSegmentRoles{})
+	case inputs.ConditionVariant:
+		return x == 0
+	case inputs.DesignerHooks:
+		return x == (inputs.DesignerHooks{})
+	case inputs.DividerVariant:
+		return x == 0
+	case inputs.DrawOverlayVariant:
+		return x == 0
+	case inputs.DrawerAnchor:
+		return x == 0
+	case inputs.DrawerVariant:
+		return x == 0
+	case inputs.FilterEditorLayout:
+		return x == 0
+	case inputs.FilterKind:
+		return x == 0
+	case inputs.GanttBarKind:
+		return x == 0
+	case inputs.GanttFit:
+		return x == (inputs.GanttFit{})
+	case inputs.GanttLook:
+		return x == 0
+	case inputs.GanttOverlayConfig:
+		return isZero_inputs_GanttOverlayConfig(x)
+	case inputs.GanttTimescale:
+		return isZero_inputs_GanttTimescale(x)
+	case inputs.ImageAlign:
+		return x == 0
+	case inputs.ImageFit:
+		return x == 0
+	case inputs.KanbanCard:
+		return isZero_inputs_KanbanCard(x)
+	case inputs.KanbanCardField:
+		return x == (inputs.KanbanCardField{})
+	case inputs.KanbanCardMapping:
+		return x == (inputs.KanbanCardMapping{})
+	case inputs.KanbanColumn:
+		return isZero_inputs_KanbanColumn(x)
+	case inputs.KanbanFilterField:
+		return isZero_inputs_KanbanFilterField(x)
+	case inputs.KanbanValue:
+		return x == (inputs.KanbanValue{})
+	case inputs.KanbanVariant:
+		return x == 0
+	case inputs.LayoutKind:
+		return x == 0
+	case inputs.LinkUnderline:
+		return x == 0
+	case inputs.MenuSize:
+		return x == 0
+	case inputs.NoticeAnchor:
+		return x == 0
+	case inputs.NoticeSeverity:
+		return x == 0
+	case inputs.NoticeSurface:
+		return x == 0
+	case inputs.NotificationListLayout:
+		return x == 0
+	case inputs.NotificationListVariant:
+		return x == 0
+	case inputs.NumberInputStyle:
+		return x == 0
+	case inputs.Overflow:
+		return x == 0
+	case inputs.OverlayTool:
+		return x == 0
+	case inputs.PaginationMode:
+		return x == 0
+	case inputs.PaletteItem:
+		return x == (inputs.PaletteItem{})
+	case inputs.Placement:
+		return x == 0
+	case inputs.PopoverPlacement:
+		return x == 0
+	case inputs.ProgressShape:
+		return x == 0
+	case inputs.ProgressVariant:
+		return x == 0
+	case inputs.PropertyGridDensity:
+		return x == 0
+	case inputs.RadioVariant:
+		return x == 0
+	case inputs.RowReorderMode:
+		return x == 0
+	case inputs.RowSeparator:
+		return x == 0
+	case inputs.SelectableIndicator:
+		return x == 0
+	case inputs.SelectableOrientation:
+		return x == 0
+	case inputs.SelectableSize:
+		return x == 0
+	case inputs.ShellNav:
+		return x == 0
+	case inputs.SkeletonAnimation:
+		return x == 0
+	case inputs.SkeletonVariant:
+		return x == 0
+	case inputs.SliderMark:
+		return x == (inputs.SliderMark{})
+	case inputs.SliderOrientation:
+		return x == 0
+	case inputs.SliderTrackVariant:
+		return x == 0
+	case inputs.SliderValueLabelDisplay:
+		return x == 0
+	case inputs.SortDir:
+		return x == 0
+	case inputs.SplitterOrientation:
+		return x == 0
+	case inputs.StepperOrientation:
+		return x == 0
+	case inputs.Stroke:
+		return isZero_inputs_Stroke(x)
+	case inputs.TabEmphasis:
+		return x == 0
+	case inputs.TabVariant:
+		return x == 0
+	case inputs.TextAlign:
+		return x == 0
+	case inputs.TextPart:
+		return x == (inputs.TextPart{})
+	case inputs.TextPartStyle:
+		return x == 0
+	case inputs.TimelineEvent:
+		return x == (inputs.TimelineEvent{})
+	case inputs.TimelineVariant:
+		return x == 0
+	case inputs.Tone:
+		return x == 0
+	case inputs.ToolTipVariant:
+		return x == 0
+	case inputs.TreeCellBorder:
+		return x == 0
+	case inputs.TreeColumn:
+		return isZero_inputs_TreeColumn(x)
+	case inputs.TreeNode:
+		return isZero_inputs_TreeNode(x)
+	case inputs.TreeVariant:
+		return x == 0
+	case inputs.TruncationMode:
+		return x == 0
+	case inputs.ValidateTrigger:
+		return x == 0
+	case inputs.ValueIcon:
+		return x == (inputs.ValueIcon{})
+	case inputs.ValueStyle:
+		return x == 0
+	case inputs.WidgetColor:
+		return x == 0
+	case inputs.ZoomMode:
+		return x == 0
+	case int:
+		return x == 0
+	case map[int]bool:
+		return x == nil
+	case map[string]any:
+		return x == nil
+	case menus.MenuItem:
+		return isZero_menus_MenuItem(x)
+	case predicate.Node:
+		return isZero_predicate_Node(x)
+	case render.BackgroundFit:
+		return x == 0
+	case render.Box:
+		return x == (render.Box{})
+	case render.BoxTokens:
+		return x == (render.BoxTokens{})
+	case render.Corners:
+		return x == (render.Corners{})
+	case render.Gradient:
+		return isZero_render_Gradient(x)
+	case render.ShapeRole:
+		return x == 0
+	case render.Style:
+		return x == (render.Style{})
+	case render.TextAttr:
+		return x == (render.TextAttr{})
+	case selection.Mode:
+		return x == 0
+	case selection.Style:
+		return x == 0
+	case string:
+		return x == ""
+	case theme.ButtonSize:
+		return x == 0
+	case theme.ButtonVariant:
+		return x == 0
+	case theme.ColorValue:
+		return x == (theme.ColorValue{})
+	case theme.ContainerVariant:
+		return x == 0
+	case theme.DimValue:
+		return x == (theme.DimValue{})
+	case theme.EditorVariant:
+		return x == 0
+	case theme.FABSize:
+		return x == 0
+	case theme.FABVariant:
+		return x == 0
+	case theme.GradientValue:
+		return isZero_theme_GradientValue(x)
+	case theme.Palette:
+		return isZero_theme_Palette(x)
+	case theme.SpaceValue:
+		return x == (theme.SpaceValue{})
+	case theme.TextInputSize:
+		return x == 0
+	case theme.TextInputType:
+		return x == 0
+	case theme.TextInputVariant:
+		return x == 0
+	case theme.UITextStyleVariant:
+		return x == 0
+	case time.Duration:
+		return x == 0
+	case time.Time:
+		return x == (time.Time{})
+	case func():
+		return x == nil
+	case core.Widget:
+		return x == nil
+	case image.Image:
+		return x == nil
+	case inputs.ChatService:
+		return x == nil
+	case inputs.RowMutator:
+		return x == nil
+	}
+	return false
+}
+
+func isZero_charts_ColorScale(x charts.ColorScale) bool {
+	return true
+}
+
+func isZero_datetime_Constraints(x datetime.Constraints) bool {
+	if !(x.Min == (time.Time{})) {
+		return false
+	}
+	if !(x.Max == (time.Time{})) {
+		return false
+	}
+	if !(x.DisablePast == false) {
+		return false
+	}
+	if !(x.DisableFuture == false) {
+		return false
+	}
+	if !(x.ShouldDisableDay == nil) {
+		return false
+	}
+	if !(x.ShouldDisableMonth == nil) {
+		return false
+	}
+	if !(x.ShouldDisableYear == nil) {
+		return false
+	}
+	if !(x.ShouldDisableTime == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_datetime_PickerShortcut(x datetime.PickerShortcut) bool {
+	if !(x.Label == "") {
+		return false
+	}
+	if !(x.Range == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_files_FileFilter(x files.FileFilter) bool {
+	if !(x.Label == "") {
+		return false
+	}
+	if !(x.Patterns == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_Accordion(x inputs.Accordion) bool {
+	if !(x.BaseWidget == nil) {
+		return false
+	}
+	if !(x.Title == "") {
+		return false
+	}
+	if !(x.IconName == "") {
+		return false
+	}
+	if !(x.IconPosition == 0) {
+		return false
+	}
+	if !(x.Expanded == false) {
+		return false
+	}
+	if !(x.Compact == false) {
+		return false
+	}
+	if !(x.Fill == (theme.ColorValue{})) {
+		return false
+	}
+	if !(x.TextColor == (theme.ColorValue{})) {
+		return false
+	}
+	if !(x.BorderColor == (theme.ColorValue{})) {
+		return false
+	}
+	if !(x.BorderWidth == (theme.DimValue{})) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_CellEditor(x inputs.CellEditor) bool {
+	if !(x.Kind == 0) {
+		return false
+	}
+	if !(x.Options == nil) {
+		return false
+	}
+	if !(x.Min == 0) {
+		return false
+	}
+	if !(x.Max == 0) {
+		return false
+	}
+	if !(x.HasMin == false) {
+		return false
+	}
+	if !(x.HasMax == false) {
+		return false
+	}
+	if !(x.Step == 0) {
+		return false
+	}
+	if !(x.Required == false) {
+		return false
+	}
+	if !(x.Message == "") {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_CellTemplate(x inputs.CellTemplate) bool {
+	if !(x.Widget == "") {
+		return false
+	}
+	if !(x.Variant == "") {
+		return false
+	}
+	if !(x.Set == nil) {
+		return false
+	}
+	if !(x.Props == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_CondRule(x inputs.CondRule) bool {
+	if !(x.Column == 0) {
+		return false
+	}
+	if !(isZero_predicate_Node(x.When)) {
+		return false
+	}
+	if !(x.Style == (inputs.TreeCellStyle{})) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_GanttOverlayConfig(x inputs.GanttOverlayConfig) bool {
+	if !(x.Edges == nil) {
+		return false
+	}
+	if !(x.Critical == nil) {
+		return false
+	}
+	if !(x.ShowToday == false) {
+		return false
+	}
+	if !(x.Today == (time.Time{})) {
+		return false
+	}
+	if !(x.TodayColor == (theme.ColorValue{})) {
+		return false
+	}
+	if !(x.TodayWidth == 0) {
+		return false
+	}
+	if !(x.TodaySolid == false) {
+		return false
+	}
+	if !(x.BottomAxis == false) {
+		return false
+	}
+	if !(x.ShowBoundary == false) {
+		return false
+	}
+	if !(x.ArrowColor == (theme.ColorValue{})) {
+		return false
+	}
+	if !(x.CriticalTasks == nil) {
+		return false
+	}
+	if !(x.Markers == nil) {
+		return false
+	}
+	if !(x.HideLate == false) {
+		return false
+	}
+	if !(x.Labels == 0) {
+		return false
+	}
+	if !(x.Tips == false) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_GanttTimescale(x inputs.GanttTimescale) bool {
+	if !(x.Origin == (time.Time{})) {
+		return false
+	}
+	if !(x.PixelsPerDay == 0) {
+		return false
+	}
+	if !(x.SnapUnit == 0) {
+		return false
+	}
+	if !(x.SnapValue == 0) {
+		return false
+	}
+	if !(x.SubDay == false) {
+		return false
+	}
+	if !(x.Tick == (inputs.GanttInterval{})) {
+		return false
+	}
+	if !(x.TickFormat == "") {
+		return false
+	}
+	if !(x.TickLabel == nil) {
+		return false
+	}
+	if !(x.WeekStartsOn == nil) {
+		return false
+	}
+	if !(x.NoHeader == false) {
+		return false
+	}
+	if !(x.Exclude == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_KanbanCard(x inputs.KanbanCard) bool {
+	if !(x.Key == "") {
+		return false
+	}
+	if !(x.Column == "") {
+		return false
+	}
+	if !(x.Title == "") {
+		return false
+	}
+	if !(x.Badge == "") {
+		return false
+	}
+	if !(x.BadgeTone == 0) {
+		return false
+	}
+	if !(x.Labels == nil) {
+		return false
+	}
+	if !(x.Assignees == nil) {
+		return false
+	}
+	if !(x.Icon == "") {
+		return false
+	}
+	if !(x.IconLabel == "") {
+		return false
+	}
+	if !(x.Values == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_KanbanColumn(x inputs.KanbanColumn) bool {
+	if !(x.Key == "") {
+		return false
+	}
+	if !(x.Title == "") {
+		return false
+	}
+	if !(x.WipLimit == 0) {
+		return false
+	}
+	if !(x.MaxAgeDays == 0) {
+		return false
+	}
+	if !(x.Tone == 0) {
+		return false
+	}
+	if !(x.Values == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_KanbanFilterField(x inputs.KanbanFilterField) bool {
+	if !(x.Ref == "") {
+		return false
+	}
+	if !(x.Title == "") {
+		return false
+	}
+	if !(x.Kind == 0) {
+		return false
+	}
+	if !(x.Options == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_Stroke(x inputs.Stroke) bool {
+	if !(x.Mark == 0) {
+		return false
+	}
+	if !(x.Tool == 0) {
+		return false
+	}
+	if !(x.Points == nil) {
+		return false
+	}
+	if !(x.Resolved == false) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_TreeColumn(x inputs.TreeColumn) bool {
+	if !(x.Title == "") {
+		return false
+	}
+	if !(x.Sizing == 0) {
+		return false
+	}
+	if !(x.Width == 0) {
+		return false
+	}
+	if !(x.Flex == 0) {
+		return false
+	}
+	if !(x.MinWidth == 0) {
+		return false
+	}
+	if !(x.MaxWidth == 0) {
+		return false
+	}
+	if !(x.CellType == "") {
+		return false
+	}
+	if !(x.CellTemplate == nil) {
+		return false
+	}
+	if !(x.Field == "") {
+		return false
+	}
+	if !(x.ValueKind == "") {
+		return false
+	}
+	if !(x.Sortable == false) {
+		return false
+	}
+	if !(x.Resizable == false) {
+		return false
+	}
+	if !(x.FilterKind == 0) {
+		return false
+	}
+	if !(x.NoFilter == false) {
+		return false
+	}
+	if !(x.Align == 0) {
+		return false
+	}
+	if !(x.HideTitle == false) {
+		return false
+	}
+	if !(x.ValueIcons == nil) {
+		return false
+	}
+	if !(x.RowIcon == false) {
+		return false
+	}
+	if !(x.ValueStyle == 0) {
+		return false
+	}
+	if !(isZero_inputs_CellEditor(x.Editor)) {
+		return false
+	}
+	if !(x.TextParts == nil) {
+		return false
+	}
+	if !(x.ActionsAnchor == false) {
+		return false
+	}
+	if !(x.Aggregate == 0) {
+		return false
+	}
+	return true
+}
+
+func isZero_inputs_TreeNode(x inputs.TreeNode) bool {
+	if !(x.Label == "") {
+		return false
+	}
+	if !(x.Children == nil) {
+		return false
+	}
+	if !(x.Expanded == false) {
+		return false
+	}
+	if !(x.Detail == "") {
+		return false
+	}
+	if !(x.Cells == nil) {
+		return false
+	}
+	if !(x.Texts == nil) {
+		return false
+	}
+	if !(x.Record == nil) {
+		return false
+	}
+	if !(x.HasUnloadedChildren == false) {
+		return false
+	}
+	if !(x.IsSubheader == false) {
+		return false
+	}
+	if !(x.Icon == "") {
+		return false
+	}
+	if !(x.IsSeparator == false) {
+		return false
+	}
+	if !(x.IsPlaceholder == false) {
+		return false
+	}
+	if !(x.Disabled == false) {
+		return false
+	}
+	if !(x.NoDelete == false) {
+		return false
+	}
+	return true
+}
+
+func isZero_menus_MenuItem(x menus.MenuItem) bool {
+	if !(x.Label == "") {
+		return false
+	}
+	if !(x.OnClick == nil) {
+		return false
+	}
+	if !(x.Disabled == false) {
+		return false
+	}
+	if !(x.IconName == "") {
+		return false
+	}
+	if !(x.Detail == "") {
+		return false
+	}
+	if !(x.Initials == "") {
+		return false
+	}
+	if !(x.ActionID == "") {
+		return false
+	}
+	if !(x.Items == nil) {
+		return false
+	}
+	return true
+}
+
+func isZero_predicate_Node(x predicate.Node) bool {
+	if !(x.Op == "") {
+		return false
+	}
+	if !(x.Args == nil) {
+		return false
+	}
+	if !(x.Arg == nil) {
+		return false
+	}
+	if !(x.Ref == "") {
+		return false
+	}
+	if !(x.Val == nil) {
+		return false
+	}
+	if !(x.Msg == "") {
+		return false
+	}
+	return true
+}
+
+func isZero_render_Gradient(x render.Gradient) bool {
+	if !(x.Start == (color.RGBA{})) {
+		return false
+	}
+	if !(x.End == (color.RGBA{})) {
+		return false
+	}
+	if !(x.Direction == "") {
+		return false
+	}
+	if !(x.Stops == nil) {
+		return false
+	}
+	if !(x.Angle == 0) {
+		return false
+	}
+	return true
+}
+
+func isZero_theme_GradientValue(x theme.GradientValue) bool {
+	return x.IsZero()
+}
+
+func isZero_theme_Palette(x theme.Palette) bool {
+	if !(x.Name == "") {
+		return false
+	}
+	if !(x.Swatches == nil) {
+		return false
+	}
+	return true
+}
+
+// ConvertLike converts v to the Go type of like, following Go's conversion
+// rules for the primitive types fuzzValues supplies.
+func ConvertLike(like, v any) (any, bool) {
+	switch like.(type) {
+	case bool:
+		if x, ok := v.(bool); ok {
+			return x, true
+		}
+		return nil, false
+	case charts.DwellStat:
+		if x, ok := v.(int); ok {
+			return charts.DwellStat(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return charts.DwellStat(x), true
+		}
+		return nil, false
+	case charts.FlowAlign:
+		if x, ok := v.(int); ok {
+			return charts.FlowAlign(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return charts.FlowAlign(x), true
+		}
+		return nil, false
+	case charts.FlowBranches:
+		if x, ok := v.(int); ok {
+			return charts.FlowBranches(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return charts.FlowBranches(x), true
+		}
+		return nil, false
+	case charts.FlowShape:
+		if x, ok := v.(int); ok {
+			return charts.FlowShape(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return charts.FlowShape(x), true
+		}
+		return nil, false
+	case charts.LinkColorMode:
+		if x, ok := v.(int); ok {
+			return charts.LinkColorMode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return charts.LinkColorMode(x), true
+		}
+		return nil, false
+	case charts.ScaleKind:
+		if x, ok := v.(int); ok {
+			return charts.ScaleKind(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return charts.ScaleKind(x), true
+		}
+		return nil, false
+	case core.StackAlign:
+		if x, ok := v.(int); ok {
+			return core.StackAlign(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return core.StackAlign(x), true
+		}
+		return nil, false
+	case datetime.CalendarView:
+		if x, ok := v.(int); ok {
+			return datetime.CalendarView(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return datetime.CalendarView(x), true
+		}
+		return nil, false
+	case datetime.ClockView:
+		if x, ok := v.(int); ok {
+			return datetime.ClockView(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return datetime.ClockView(x), true
+		}
+		return nil, false
+	case datetime.DurationUnit:
+		if x, ok := v.(int); ok {
+			return datetime.DurationUnit(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return datetime.DurationUnit(x), true
+		}
+		return nil, false
+	case datetime.Mode:
+		if x, ok := v.(int); ok {
+			return datetime.Mode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return datetime.Mode(x), true
+		}
+		return nil, false
+	case dialogs.DialogMaxWidth:
+		if x, ok := v.(int); ok {
+			return dialogs.DialogMaxWidth(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return dialogs.DialogMaxWidth(x), true
+		}
+		return nil, false
+	case dialogs.DialogVariant:
+		if x, ok := v.(int); ok {
+			return dialogs.DialogVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return dialogs.DialogVariant(x), true
+		}
+		return nil, false
+	case editors.EditorFlavorKind:
+		if x, ok := v.(int); ok {
+			return editors.EditorFlavorKind(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return editors.EditorFlavorKind(x), true
+		}
+		return nil, false
+	case files.FileDialogMode:
+		if x, ok := v.(int); ok {
+			return files.FileDialogMode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return files.FileDialogMode(x), true
+		}
+		return nil, false
+	case files.Ref:
+		if x, ok := v.(string); ok {
+			return files.Ref(x), true
+		}
+		if x, ok := v.(int); ok {
+			return files.Ref(string(rune(x))), true
+		}
+		return nil, false
+	case float64:
+		if x, ok := v.(int); ok {
+			return float64(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return float64(x), true
+		}
+		return nil, false
+	case graphs.ArrangeStrategy:
+		if x, ok := v.(int); ok {
+			return graphs.ArrangeStrategy(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return graphs.ArrangeStrategy(x), true
+		}
+		return nil, false
+	case inputs.AccordionIconPosition:
+		if x, ok := v.(int); ok {
+			return inputs.AccordionIconPosition(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.AccordionIconPosition(x), true
+		}
+		return nil, false
+	case inputs.AccordionVariant:
+		if x, ok := v.(int); ok {
+			return inputs.AccordionVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.AccordionVariant(x), true
+		}
+		return nil, false
+	case inputs.ActionsOverflowMode:
+		if x, ok := v.(int); ok {
+			return inputs.ActionsOverflowMode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ActionsOverflowMode(x), true
+		}
+		return nil, false
+	case inputs.ActionsRevealMode:
+		if x, ok := v.(int); ok {
+			return inputs.ActionsRevealMode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ActionsRevealMode(x), true
+		}
+		return nil, false
+	case inputs.AvatarVariant:
+		if x, ok := v.(int); ok {
+			return inputs.AvatarVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.AvatarVariant(x), true
+		}
+		return nil, false
+	case inputs.BadgeAnchor:
+		if x, ok := v.(int); ok {
+			return inputs.BadgeAnchor(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.BadgeAnchor(x), true
+		}
+		return nil, false
+	case inputs.BadgeVariant:
+		if x, ok := v.(int); ok {
+			return inputs.BadgeVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.BadgeVariant(x), true
+		}
+		return nil, false
+	case inputs.ButtonGroupLook:
+		if x, ok := v.(int); ok {
+			return inputs.ButtonGroupLook(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ButtonGroupLook(x), true
+		}
+		return nil, false
+	case inputs.CardVariant:
+		if x, ok := v.(int); ok {
+			return inputs.CardVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.CardVariant(x), true
+		}
+		return nil, false
+	case inputs.ChatVariant:
+		if x, ok := v.(int); ok {
+			return inputs.ChatVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ChatVariant(x), true
+		}
+		return nil, false
+	case inputs.ChipSize:
+		if x, ok := v.(int); ok {
+			return inputs.ChipSize(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ChipSize(x), true
+		}
+		return nil, false
+	case inputs.ChipVariant:
+		if x, ok := v.(int); ok {
+			return inputs.ChipVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ChipVariant(x), true
+		}
+		return nil, false
+	case inputs.ColumnAggregate:
+		if x, ok := v.(int); ok {
+			return inputs.ColumnAggregate(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ColumnAggregate(x), true
+		}
+		return nil, false
+	case inputs.ColumnAlign:
+		if x, ok := v.(int); ok {
+			return inputs.ColumnAlign(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ColumnAlign(x), true
+		}
+		return nil, false
+	case inputs.ColumnSizing:
+		if x, ok := v.(int); ok {
+			return inputs.ColumnSizing(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ColumnSizing(x), true
+		}
+		return nil, false
+	case inputs.ComboVariant:
+		if x, ok := v.(int); ok {
+			return inputs.ComboVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ComboVariant(x), true
+		}
+		return nil, false
+	case inputs.ConditionVariant:
+		if x, ok := v.(int); ok {
+			return inputs.ConditionVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ConditionVariant(x), true
+		}
+		return nil, false
+	case inputs.DividerVariant:
+		if x, ok := v.(int); ok {
+			return inputs.DividerVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.DividerVariant(x), true
+		}
+		return nil, false
+	case inputs.DrawOverlayVariant:
+		if x, ok := v.(int); ok {
+			return inputs.DrawOverlayVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.DrawOverlayVariant(x), true
+		}
+		return nil, false
+	case inputs.DrawerAnchor:
+		if x, ok := v.(int); ok {
+			return inputs.DrawerAnchor(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.DrawerAnchor(x), true
+		}
+		return nil, false
+	case inputs.DrawerVariant:
+		if x, ok := v.(int); ok {
+			return inputs.DrawerVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.DrawerVariant(x), true
+		}
+		return nil, false
+	case inputs.FilterEditorLayout:
+		if x, ok := v.(int); ok {
+			return inputs.FilterEditorLayout(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.FilterEditorLayout(x), true
+		}
+		return nil, false
+	case inputs.FilterKind:
+		if x, ok := v.(int); ok {
+			return inputs.FilterKind(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.FilterKind(x), true
+		}
+		return nil, false
+	case inputs.GanttBarKind:
+		if x, ok := v.(int); ok {
+			return inputs.GanttBarKind(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.GanttBarKind(x), true
+		}
+		return nil, false
+	case inputs.GanttLook:
+		if x, ok := v.(int); ok {
+			return inputs.GanttLook(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.GanttLook(x), true
+		}
+		return nil, false
+	case inputs.ImageAlign:
+		if x, ok := v.(int); ok {
+			return inputs.ImageAlign(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ImageAlign(x), true
+		}
+		return nil, false
+	case inputs.ImageFit:
+		if x, ok := v.(int); ok {
+			return inputs.ImageFit(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ImageFit(x), true
+		}
+		return nil, false
+	case inputs.KanbanVariant:
+		if x, ok := v.(int); ok {
+			return inputs.KanbanVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.KanbanVariant(x), true
+		}
+		return nil, false
+	case inputs.LayoutKind:
+		if x, ok := v.(int); ok {
+			return inputs.LayoutKind(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.LayoutKind(x), true
+		}
+		return nil, false
+	case inputs.LinkUnderline:
+		if x, ok := v.(int); ok {
+			return inputs.LinkUnderline(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.LinkUnderline(x), true
+		}
+		return nil, false
+	case inputs.MenuSize:
+		if x, ok := v.(int); ok {
+			return inputs.MenuSize(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.MenuSize(x), true
+		}
+		return nil, false
+	case inputs.NoticeAnchor:
+		if x, ok := v.(int); ok {
+			return inputs.NoticeAnchor(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.NoticeAnchor(x), true
+		}
+		return nil, false
+	case inputs.NoticeSeverity:
+		if x, ok := v.(int); ok {
+			return inputs.NoticeSeverity(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.NoticeSeverity(x), true
+		}
+		return nil, false
+	case inputs.NoticeSurface:
+		if x, ok := v.(int); ok {
+			return inputs.NoticeSurface(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.NoticeSurface(x), true
+		}
+		return nil, false
+	case inputs.NotificationListLayout:
+		if x, ok := v.(int); ok {
+			return inputs.NotificationListLayout(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.NotificationListLayout(x), true
+		}
+		return nil, false
+	case inputs.NotificationListVariant:
+		if x, ok := v.(int); ok {
+			return inputs.NotificationListVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.NotificationListVariant(x), true
+		}
+		return nil, false
+	case inputs.NumberInputStyle:
+		if x, ok := v.(int); ok {
+			return inputs.NumberInputStyle(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.NumberInputStyle(x), true
+		}
+		return nil, false
+	case inputs.Overflow:
+		if x, ok := v.(int); ok {
+			return inputs.Overflow(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.Overflow(x), true
+		}
+		return nil, false
+	case inputs.OverlayTool:
+		if x, ok := v.(int); ok {
+			return inputs.OverlayTool(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.OverlayTool(x), true
+		}
+		return nil, false
+	case inputs.PaginationMode:
+		if x, ok := v.(int); ok {
+			return inputs.PaginationMode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.PaginationMode(x), true
+		}
+		return nil, false
+	case inputs.Placement:
+		if x, ok := v.(int); ok {
+			return inputs.Placement(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.Placement(x), true
+		}
+		return nil, false
+	case inputs.PopoverPlacement:
+		if x, ok := v.(int); ok {
+			return inputs.PopoverPlacement(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.PopoverPlacement(x), true
+		}
+		return nil, false
+	case inputs.ProgressShape:
+		if x, ok := v.(int); ok {
+			return inputs.ProgressShape(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ProgressShape(x), true
+		}
+		return nil, false
+	case inputs.ProgressVariant:
+		if x, ok := v.(int); ok {
+			return inputs.ProgressVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ProgressVariant(x), true
+		}
+		return nil, false
+	case inputs.PropertyGridDensity:
+		if x, ok := v.(int); ok {
+			return inputs.PropertyGridDensity(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.PropertyGridDensity(x), true
+		}
+		return nil, false
+	case inputs.RadioVariant:
+		if x, ok := v.(int); ok {
+			return inputs.RadioVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.RadioVariant(x), true
+		}
+		return nil, false
+	case inputs.RowReorderMode:
+		if x, ok := v.(int); ok {
+			return inputs.RowReorderMode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.RowReorderMode(x), true
+		}
+		return nil, false
+	case inputs.RowSeparator:
+		if x, ok := v.(int); ok {
+			return inputs.RowSeparator(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.RowSeparator(x), true
+		}
+		return nil, false
+	case inputs.SelectableIndicator:
+		if x, ok := v.(int); ok {
+			return inputs.SelectableIndicator(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SelectableIndicator(x), true
+		}
+		return nil, false
+	case inputs.SelectableOrientation:
+		if x, ok := v.(int); ok {
+			return inputs.SelectableOrientation(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SelectableOrientation(x), true
+		}
+		return nil, false
+	case inputs.SelectableSize:
+		if x, ok := v.(int); ok {
+			return inputs.SelectableSize(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SelectableSize(x), true
+		}
+		return nil, false
+	case inputs.ShellNav:
+		if x, ok := v.(int); ok {
+			return inputs.ShellNav(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ShellNav(x), true
+		}
+		return nil, false
+	case inputs.SkeletonAnimation:
+		if x, ok := v.(int); ok {
+			return inputs.SkeletonAnimation(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SkeletonAnimation(x), true
+		}
+		return nil, false
+	case inputs.SkeletonVariant:
+		if x, ok := v.(int); ok {
+			return inputs.SkeletonVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SkeletonVariant(x), true
+		}
+		return nil, false
+	case inputs.SliderOrientation:
+		if x, ok := v.(int); ok {
+			return inputs.SliderOrientation(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SliderOrientation(x), true
+		}
+		return nil, false
+	case inputs.SliderTrackVariant:
+		if x, ok := v.(int); ok {
+			return inputs.SliderTrackVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SliderTrackVariant(x), true
+		}
+		return nil, false
+	case inputs.SliderValueLabelDisplay:
+		if x, ok := v.(int); ok {
+			return inputs.SliderValueLabelDisplay(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SliderValueLabelDisplay(x), true
+		}
+		return nil, false
+	case inputs.SortDir:
+		if x, ok := v.(int); ok {
+			return inputs.SortDir(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SortDir(x), true
+		}
+		return nil, false
+	case inputs.SplitterOrientation:
+		if x, ok := v.(int); ok {
+			return inputs.SplitterOrientation(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.SplitterOrientation(x), true
+		}
+		return nil, false
+	case inputs.StepperOrientation:
+		if x, ok := v.(int); ok {
+			return inputs.StepperOrientation(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.StepperOrientation(x), true
+		}
+		return nil, false
+	case inputs.TabEmphasis:
+		if x, ok := v.(int); ok {
+			return inputs.TabEmphasis(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.TabEmphasis(x), true
+		}
+		return nil, false
+	case inputs.TabVariant:
+		if x, ok := v.(int); ok {
+			return inputs.TabVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.TabVariant(x), true
+		}
+		return nil, false
+	case inputs.TextAlign:
+		if x, ok := v.(int); ok {
+			return inputs.TextAlign(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.TextAlign(x), true
+		}
+		return nil, false
+	case inputs.TextPartStyle:
+		if x, ok := v.(int); ok {
+			return inputs.TextPartStyle(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.TextPartStyle(x), true
+		}
+		return nil, false
+	case inputs.TimelineVariant:
+		if x, ok := v.(int); ok {
+			return inputs.TimelineVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.TimelineVariant(x), true
+		}
+		return nil, false
+	case inputs.Tone:
+		if x, ok := v.(int); ok {
+			return inputs.Tone(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.Tone(x), true
+		}
+		return nil, false
+	case inputs.ToolTipVariant:
+		if x, ok := v.(int); ok {
+			return inputs.ToolTipVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ToolTipVariant(x), true
+		}
+		return nil, false
+	case inputs.TreeCellBorder:
+		if x, ok := v.(int); ok {
+			return inputs.TreeCellBorder(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.TreeCellBorder(x), true
+		}
+		return nil, false
+	case inputs.TreeVariant:
+		if x, ok := v.(int); ok {
+			return inputs.TreeVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.TreeVariant(x), true
+		}
+		return nil, false
+	case inputs.TruncationMode:
+		if x, ok := v.(int); ok {
+			return inputs.TruncationMode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.TruncationMode(x), true
+		}
+		return nil, false
+	case inputs.ValidateTrigger:
+		if x, ok := v.(int); ok {
+			return inputs.ValidateTrigger(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ValidateTrigger(x), true
+		}
+		return nil, false
+	case inputs.ValueStyle:
+		if x, ok := v.(int); ok {
+			return inputs.ValueStyle(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ValueStyle(x), true
+		}
+		return nil, false
+	case inputs.WidgetColor:
+		if x, ok := v.(int); ok {
+			return inputs.WidgetColor(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.WidgetColor(x), true
+		}
+		return nil, false
+	case inputs.ZoomMode:
+		if x, ok := v.(int); ok {
+			return inputs.ZoomMode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return inputs.ZoomMode(x), true
+		}
+		return nil, false
+	case int:
+		if x, ok := v.(int); ok {
+			return int(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return int(x), true
+		}
+		return nil, false
+	case render.BackgroundFit:
+		if x, ok := v.(int); ok {
+			return render.BackgroundFit(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return render.BackgroundFit(x), true
+		}
+		return nil, false
+	case render.ShapeRole:
+		if x, ok := v.(int); ok {
+			return render.ShapeRole(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return render.ShapeRole(x), true
+		}
+		return nil, false
+	case selection.Mode:
+		if x, ok := v.(int); ok {
+			return selection.Mode(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return selection.Mode(x), true
+		}
+		return nil, false
+	case selection.Style:
+		if x, ok := v.(int); ok {
+			return selection.Style(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return selection.Style(x), true
+		}
+		return nil, false
+	case string:
+		if x, ok := v.(string); ok {
+			return x, true
+		}
+		if x, ok := v.(int); ok {
+			return string(rune(x)), true
+		}
+		return nil, false
+	case theme.ButtonSize:
+		if x, ok := v.(int); ok {
+			return theme.ButtonSize(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.ButtonSize(x), true
+		}
+		return nil, false
+	case theme.ButtonVariant:
+		if x, ok := v.(int); ok {
+			return theme.ButtonVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.ButtonVariant(x), true
+		}
+		return nil, false
+	case theme.ContainerVariant:
+		if x, ok := v.(int); ok {
+			return theme.ContainerVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.ContainerVariant(x), true
+		}
+		return nil, false
+	case theme.EditorVariant:
+		if x, ok := v.(int); ok {
+			return theme.EditorVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.EditorVariant(x), true
+		}
+		return nil, false
+	case theme.FABSize:
+		if x, ok := v.(int); ok {
+			return theme.FABSize(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.FABSize(x), true
+		}
+		return nil, false
+	case theme.FABVariant:
+		if x, ok := v.(int); ok {
+			return theme.FABVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.FABVariant(x), true
+		}
+		return nil, false
+	case theme.TextInputSize:
+		if x, ok := v.(int); ok {
+			return theme.TextInputSize(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.TextInputSize(x), true
+		}
+		return nil, false
+	case theme.TextInputType:
+		if x, ok := v.(int); ok {
+			return theme.TextInputType(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.TextInputType(x), true
+		}
+		return nil, false
+	case theme.TextInputVariant:
+		if x, ok := v.(int); ok {
+			return theme.TextInputVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.TextInputVariant(x), true
+		}
+		return nil, false
+	case theme.UITextStyleVariant:
+		if x, ok := v.(int); ok {
+			return theme.UITextStyleVariant(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return theme.UITextStyleVariant(x), true
+		}
+		return nil, false
+	case time.Duration:
+		if x, ok := v.(int); ok {
+			return time.Duration(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return time.Duration(x), true
+		}
+		return nil, false
+	}
+	return nil, false
+}
+
+// schemaElementCodecs maps each element-slice GoType to its prop-map
+// conversion pair. It includes the tree row/column slices SeedFromLive
+// produces even when no schema Field currently carries Element for them.
+type schemaElementCodec struct {
+	FromMaps func([]any) any
+	ToMaps   func(any) []any
+}
+
+var schemaElementCodecs = map[string]schemaElementCodec{
+	"[]*inputs.TreeNode":        {FromMaps: fromMaps____inputs_TreeNode, ToMaps: toMaps____inputs_TreeNode},
+	"[]datetime.PickerShortcut": {FromMaps: fromMaps___datetime_PickerShortcut, ToMaps: toMaps___datetime_PickerShortcut},
+	"[]files.FileFilter":        {FromMaps: fromMaps___files_FileFilter, ToMaps: toMaps___files_FileFilter},
+	"[]files.Place":             {FromMaps: fromMaps___files_Place, ToMaps: toMaps___files_Place},
+	"[]inputs.ComboChip":        {FromMaps: fromMaps___inputs_ComboChip, ToMaps: toMaps___inputs_ComboChip},
+	"[]inputs.SliderMark":       {FromMaps: fromMaps___inputs_SliderMark, ToMaps: toMaps___inputs_SliderMark},
+	"[]inputs.TextPart":         {FromMaps: fromMaps___inputs_TextPart, ToMaps: toMaps___inputs_TextPart},
+	"[]inputs.TreeColumn":       {FromMaps: fromMaps___inputs_TreeColumn, ToMaps: toMaps___inputs_TreeColumn},
+	"[]inputs.ValueIcon":        {FromMaps: fromMaps___inputs_ValueIcon, ToMaps: toMaps___inputs_ValueIcon},
+	"[]menus.MenuItem":          {FromMaps: fromMaps___menus_MenuItem, ToMaps: toMaps___menus_MenuItem},
+}
+
+func fromMapsSlice____inputs_TreeNode(items []any) []*inputs.TreeNode {
+	out := make([]*inputs.TreeNode, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		x := fromMap_inputs_TreeNode(m)
+		out = append(out, &x)
+	}
+	return out
+}
+
+func toMaps____inputs_TreeNode(v any) []any {
+	out := []any{}
+	xs, ok := v.([]*inputs.TreeNode)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		if xs[i] == nil {
+			out = append(out, map[string]any{})
+		} else {
+			out = append(out, toMap_inputs_TreeNode(*xs[i]))
+		}
+	}
+	return out
+}
+
+func fromMaps____inputs_TreeNode(items []any) any { return fromMapsSlice____inputs_TreeNode(items) }
+
+func fromMapsSlice___datetime_PickerShortcut(items []any) []datetime.PickerShortcut {
+	out := make([]datetime.PickerShortcut, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_datetime_PickerShortcut(m))
+	}
+	return out
+}
+
+func toMaps___datetime_PickerShortcut(v any) []any {
+	out := []any{}
+	xs, ok := v.([]datetime.PickerShortcut)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_datetime_PickerShortcut(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___datetime_PickerShortcut(items []any) any {
+	return fromMapsSlice___datetime_PickerShortcut(items)
+}
+
+func fromMapsSlice___files_FileFilter(items []any) []files.FileFilter {
+	out := make([]files.FileFilter, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_files_FileFilter(m))
+	}
+	return out
+}
+
+func toMaps___files_FileFilter(v any) []any {
+	out := []any{}
+	xs, ok := v.([]files.FileFilter)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_files_FileFilter(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___files_FileFilter(items []any) any { return fromMapsSlice___files_FileFilter(items) }
+
+func fromMapsSlice___files_Place(items []any) []files.Place {
+	out := make([]files.Place, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_files_Place(m))
+	}
+	return out
+}
+
+func toMaps___files_Place(v any) []any {
+	out := []any{}
+	xs, ok := v.([]files.Place)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_files_Place(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___files_Place(items []any) any { return fromMapsSlice___files_Place(items) }
+
+func fromMapsSlice___inputs_ComboChip(items []any) []inputs.ComboChip {
+	out := make([]inputs.ComboChip, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_inputs_ComboChip(m))
+	}
+	return out
+}
+
+func toMaps___inputs_ComboChip(v any) []any {
+	out := []any{}
+	xs, ok := v.([]inputs.ComboChip)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_inputs_ComboChip(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___inputs_ComboChip(items []any) any { return fromMapsSlice___inputs_ComboChip(items) }
+
+func fromMapsSlice___inputs_SliderMark(items []any) []inputs.SliderMark {
+	out := make([]inputs.SliderMark, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_inputs_SliderMark(m))
+	}
+	return out
+}
+
+func toMaps___inputs_SliderMark(v any) []any {
+	out := []any{}
+	xs, ok := v.([]inputs.SliderMark)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_inputs_SliderMark(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___inputs_SliderMark(items []any) any { return fromMapsSlice___inputs_SliderMark(items) }
+
+func fromMapsSlice___inputs_TextPart(items []any) []inputs.TextPart {
+	out := make([]inputs.TextPart, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_inputs_TextPart(m))
+	}
+	return out
+}
+
+func toMaps___inputs_TextPart(v any) []any {
+	out := []any{}
+	xs, ok := v.([]inputs.TextPart)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_inputs_TextPart(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___inputs_TextPart(items []any) any { return fromMapsSlice___inputs_TextPart(items) }
+
+func fromMapsSlice___inputs_TreeColumn(items []any) []inputs.TreeColumn {
+	out := make([]inputs.TreeColumn, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_inputs_TreeColumn(m))
+	}
+	return out
+}
+
+func toMaps___inputs_TreeColumn(v any) []any {
+	out := []any{}
+	xs, ok := v.([]inputs.TreeColumn)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_inputs_TreeColumn(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___inputs_TreeColumn(items []any) any { return fromMapsSlice___inputs_TreeColumn(items) }
+
+func fromMapsSlice___inputs_ValueIcon(items []any) []inputs.ValueIcon {
+	out := make([]inputs.ValueIcon, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_inputs_ValueIcon(m))
+	}
+	return out
+}
+
+func toMaps___inputs_ValueIcon(v any) []any {
+	out := []any{}
+	xs, ok := v.([]inputs.ValueIcon)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_inputs_ValueIcon(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___inputs_ValueIcon(items []any) any { return fromMapsSlice___inputs_ValueIcon(items) }
+
+func fromMapsSlice___menus_MenuItem(items []any) []menus.MenuItem {
+	out := make([]menus.MenuItem, 0, len(items))
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, fromMap_menus_MenuItem(m))
+	}
+	return out
+}
+
+func toMaps___menus_MenuItem(v any) []any {
+	out := []any{}
+	xs, ok := v.([]menus.MenuItem)
+	if !ok {
+		return out
+	}
+	for i := range xs {
+		out = append(out, toMap_menus_MenuItem(xs[i]))
+	}
+	return out
+}
+
+func fromMaps___menus_MenuItem(items []any) any { return fromMapsSlice___menus_MenuItem(items) }
+
+func conv__inputs_CellTemplate(v any) *inputs.CellTemplate {
+	x, _ := v.(*inputs.CellTemplate)
+	return x
+}
+
+func conv____inputs_TreeNode(v any) []*inputs.TreeNode {
+	items, ok := v.([]any)
+	if !ok {
+		var zero []*inputs.TreeNode
+		return zero
+	}
+	return fromMapsSlice____inputs_TreeNode(items)
+}
+
+func conv___core_Widget(v any) []core.Widget {
+	items, ok := v.([]any)
+	if !ok {
+		var zero []core.Widget
+		return zero
+	}
+	out := make([]core.Widget, 0, len(items))
+	for _, it := range items {
+		out = append(out, conv_core_Widget(it))
+	}
+	return out
+}
+
+func conv___inputs_TextPart(v any) []inputs.TextPart {
+	items, ok := v.([]any)
+	if !ok {
+		var zero []inputs.TextPart
+		return zero
+	}
+	return fromMapsSlice___inputs_TextPart(items)
+}
+
+func conv___inputs_ValueIcon(v any) []inputs.ValueIcon {
+	items, ok := v.([]any)
+	if !ok {
+		var zero []inputs.ValueIcon
+		return zero
+	}
+	return fromMapsSlice___inputs_ValueIcon(items)
+}
+
+func conv___menus_MenuItem(v any) []menus.MenuItem {
+	items, ok := v.([]any)
+	if !ok {
+		var zero []menus.MenuItem
+		return zero
+	}
+	return fromMapsSlice___menus_MenuItem(items)
+}
+
+func conv___string(v any) []string {
+	items, ok := v.([]any)
+	if !ok {
+		var zero []string
+		return zero
+	}
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, conv_string(it))
+	}
+	return out
+}
+
+func conv_bool(v any) bool {
+	if x, ok := v.(bool); ok {
+		return x
+	}
+	var zero bool
+	return zero
+}
+
+func conv_core_Widget(v any) core.Widget {
+	x, _ := v.(core.Widget)
+	return x
+}
+
+func conv_float64(v any) float64 {
+	return float64(coerceFloat(v))
+}
+
+func conv_inputs_CellEditor(v any) inputs.CellEditor {
+	x, _ := v.(inputs.CellEditor)
+	return x
+}
+
+func conv_inputs_ColumnAggregate(v any) inputs.ColumnAggregate {
+	return inputs.ColumnAggregate(coerceIntAny(v))
+}
+
+func conv_inputs_ColumnAlign(v any) inputs.ColumnAlign {
+	return inputs.ColumnAlign(coerceIntAny(v))
+}
+
+func conv_inputs_ColumnSizing(v any) inputs.ColumnSizing {
+	return inputs.ColumnSizing(coerceIntAny(v))
+}
+
+func conv_inputs_FilterKind(v any) inputs.FilterKind {
+	return inputs.FilterKind(coerceIntAny(v))
+}
+
+func conv_inputs_TextPartStyle(v any) inputs.TextPartStyle {
+	return inputs.TextPartStyle(coerceIntAny(v))
+}
+
+func conv_inputs_Tone(v any) inputs.Tone {
+	return inputs.Tone(coerceIntAny(v))
+}
+
+func conv_inputs_ValueStyle(v any) inputs.ValueStyle {
+	return inputs.ValueStyle(coerceIntAny(v))
+}
+
+func conv_int(v any) int {
+	return int(coerceIntAny(v))
+}
+
+func conv_map_string_any(v any) map[string]any {
+	x, _ := v.(map[string]any)
+	return x
+}
+
+func conv_string(v any) string {
+	if x, ok := v.(string); ok {
+		return x
+	}
+	var zero string
+	return zero
+}
+
+func conv_theme_ColorValue(v any) theme.ColorValue {
+	x, _ := v.(theme.ColorValue)
+	return x
+}
+
+func fromMap_datetime_PickerShortcut(m map[string]any) datetime.PickerShortcut {
+	var x datetime.PickerShortcut
+	if raw, ok := m["Label"]; ok {
+		x.Label = conv_string(raw)
+	}
+	return x
+}
+
+func toMap_datetime_PickerShortcut(x datetime.PickerShortcut) map[string]any {
+	m := make(map[string]any)
+	m["Label"] = x.Label
+	return m
+}
+
+func fromMap_files_FileFilter(m map[string]any) files.FileFilter {
+	var x files.FileFilter
+	if raw, ok := m["Label"]; ok {
+		x.Label = conv_string(raw)
+	}
+	if raw, ok := m["Patterns"]; ok {
+		x.Patterns = conv___string(raw)
+	}
+	return x
+}
+
+func toMap_files_FileFilter(x files.FileFilter) map[string]any {
+	m := make(map[string]any)
+	m["Label"] = x.Label
+	{
+		out := make([]any, 0, len(x.Patterns))
+		for i := range x.Patterns {
+			out = append(out, x.Patterns[i])
+		}
+		m["Patterns"] = out
+	}
+	return m
+}
+
+func fromMap_files_Place(m map[string]any) files.Place {
+	var x files.Place
+	if raw, ok := m["Label"]; ok {
+		x.Label = conv_string(raw)
+	}
+	if raw, ok := m["Path"]; ok {
+		x.Path = conv_string(raw)
+	}
+	return x
+}
+
+func toMap_files_Place(x files.Place) map[string]any {
+	m := make(map[string]any)
+	m["Label"] = x.Label
+	m["Path"] = x.Path
+	return m
+}
+
+func fromMap_inputs_ComboChip(m map[string]any) inputs.ComboChip {
+	var x inputs.ComboChip
+	if raw, ok := m["IconName"]; ok {
+		x.IconName = conv_string(raw)
+	}
+	if raw, ok := m["Text"]; ok {
+		x.Text = conv_string(raw)
+	}
+	return x
+}
+
+func toMap_inputs_ComboChip(x inputs.ComboChip) map[string]any {
+	m := make(map[string]any)
+	m["IconName"] = x.IconName
+	m["Text"] = x.Text
+	return m
+}
+
+func fromMap_inputs_SliderMark(m map[string]any) inputs.SliderMark {
+	var x inputs.SliderMark
+	if raw, ok := m["Value"]; ok {
+		x.Value = conv_float64(raw)
+	}
+	if raw, ok := m["Label"]; ok {
+		x.Label = conv_string(raw)
+	}
+	return x
+}
+
+func toMap_inputs_SliderMark(x inputs.SliderMark) map[string]any {
+	m := make(map[string]any)
+	m["Value"] = x.Value
+	m["Label"] = x.Label
+	return m
+}
+
+func fromMap_inputs_TextPart(m map[string]any) inputs.TextPart {
+	var x inputs.TextPart
+	if raw, ok := m["Field"]; ok {
+		x.Field = conv_string(raw)
+	}
+	if raw, ok := m["Style"]; ok {
+		x.Style = conv_inputs_TextPartStyle(raw)
+	}
+	if raw, ok := m["Separator"]; ok {
+		x.Separator = conv_string(raw)
+	}
+	return x
+}
+
+func toMap_inputs_TextPart(x inputs.TextPart) map[string]any {
+	m := make(map[string]any)
+	m["Field"] = x.Field
+	m["Style"] = x.Style
+	m["Separator"] = x.Separator
+	return m
+}
+
+func fromMap_inputs_TreeColumn(m map[string]any) inputs.TreeColumn {
+	var x inputs.TreeColumn
+	if raw, ok := m["Title"]; ok {
+		x.Title = conv_string(raw)
+	}
+	if raw, ok := m["Sizing"]; ok {
+		x.Sizing = conv_inputs_ColumnSizing(raw)
+	}
+	if raw, ok := m["Width"]; ok {
+		x.Width = conv_int(raw)
+	}
+	if raw, ok := m["Flex"]; ok {
+		x.Flex = conv_int(raw)
+	}
+	if raw, ok := m["MinWidth"]; ok {
+		x.MinWidth = conv_int(raw)
+	}
+	if raw, ok := m["MaxWidth"]; ok {
+		x.MaxWidth = conv_int(raw)
+	}
+	if raw, ok := m["CellType"]; ok {
+		x.CellType = conv_string(raw)
+	}
+	if raw, ok := m["CellTemplate"]; ok {
+		x.CellTemplate = conv__inputs_CellTemplate(raw)
+	}
+	if raw, ok := m["Field"]; ok {
+		x.Field = conv_string(raw)
+	}
+	if raw, ok := m["ValueKind"]; ok {
+		x.ValueKind = conv_string(raw)
+	}
+	if raw, ok := m["Sortable"]; ok {
+		x.Sortable = conv_bool(raw)
+	}
+	if raw, ok := m["Resizable"]; ok {
+		x.Resizable = conv_bool(raw)
+	}
+	if raw, ok := m["FilterKind"]; ok {
+		x.FilterKind = conv_inputs_FilterKind(raw)
+	}
+	if raw, ok := m["NoFilter"]; ok {
+		x.NoFilter = conv_bool(raw)
+	}
+	if raw, ok := m["Align"]; ok {
+		x.Align = conv_inputs_ColumnAlign(raw)
+	}
+	if raw, ok := m["HideTitle"]; ok {
+		x.HideTitle = conv_bool(raw)
+	}
+	if raw, ok := m["ValueIcons"]; ok {
+		x.ValueIcons = conv___inputs_ValueIcon(raw)
+	}
+	if raw, ok := m["RowIcon"]; ok {
+		x.RowIcon = conv_bool(raw)
+	}
+	if raw, ok := m["ValueStyle"]; ok {
+		x.ValueStyle = conv_inputs_ValueStyle(raw)
+	}
+	if raw, ok := m["Editor"]; ok {
+		x.Editor = conv_inputs_CellEditor(raw)
+	}
+	if raw, ok := m["TextParts"]; ok {
+		x.TextParts = conv___inputs_TextPart(raw)
+	}
+	if raw, ok := m["ActionsAnchor"]; ok {
+		x.ActionsAnchor = conv_bool(raw)
+	}
+	if raw, ok := m["Aggregate"]; ok {
+		x.Aggregate = conv_inputs_ColumnAggregate(raw)
+	}
+	return x
+}
+
+func toMap_inputs_TreeColumn(x inputs.TreeColumn) map[string]any {
+	m := make(map[string]any)
+	m["Title"] = x.Title
+	m["Sizing"] = x.Sizing
+	m["Width"] = x.Width
+	m["Flex"] = x.Flex
+	m["MinWidth"] = x.MinWidth
+	m["MaxWidth"] = x.MaxWidth
+	m["CellType"] = x.CellType
+	m["CellTemplate"] = x.CellTemplate
+	m["Field"] = x.Field
+	m["ValueKind"] = x.ValueKind
+	m["Sortable"] = x.Sortable
+	m["Resizable"] = x.Resizable
+	m["FilterKind"] = x.FilterKind
+	m["NoFilter"] = x.NoFilter
+	m["Align"] = x.Align
+	m["HideTitle"] = x.HideTitle
+	m["ValueIcons"] = toMaps___inputs_ValueIcon(x.ValueIcons)
+	m["RowIcon"] = x.RowIcon
+	m["ValueStyle"] = x.ValueStyle
+	m["Editor"] = x.Editor
+	m["TextParts"] = toMaps___inputs_TextPart(x.TextParts)
+	m["ActionsAnchor"] = x.ActionsAnchor
+	m["Aggregate"] = x.Aggregate
+	return m
+}
+
+func fromMap_inputs_TreeNode(m map[string]any) inputs.TreeNode {
+	var x inputs.TreeNode
+	if raw, ok := m["Label"]; ok {
+		x.Label = conv_string(raw)
+	}
+	if raw, ok := m["Children"]; ok {
+		x.Children = conv____inputs_TreeNode(raw)
+	}
+	if raw, ok := m["Expanded"]; ok {
+		x.Expanded = conv_bool(raw)
+	}
+	if raw, ok := m["Detail"]; ok {
+		x.Detail = conv_string(raw)
+	}
+	if raw, ok := m["Cells"]; ok {
+		x.Cells = conv___core_Widget(raw)
+	}
+	if raw, ok := m["Texts"]; ok {
+		x.Texts = conv___string(raw)
+	}
+	if raw, ok := m["Record"]; ok {
+		x.Record = conv_map_string_any(raw)
+	}
+	if raw, ok := m["HasUnloadedChildren"]; ok {
+		x.HasUnloadedChildren = conv_bool(raw)
+	}
+	if raw, ok := m["IsSubheader"]; ok {
+		x.IsSubheader = conv_bool(raw)
+	}
+	if raw, ok := m["Icon"]; ok {
+		x.Icon = conv_string(raw)
+	}
+	if raw, ok := m["IsSeparator"]; ok {
+		x.IsSeparator = conv_bool(raw)
+	}
+	if raw, ok := m["IsPlaceholder"]; ok {
+		x.IsPlaceholder = conv_bool(raw)
+	}
+	if raw, ok := m["Disabled"]; ok {
+		x.Disabled = conv_bool(raw)
+	}
+	if raw, ok := m["NoDelete"]; ok {
+		x.NoDelete = conv_bool(raw)
+	}
+	return x
+}
+
+func toMap_inputs_TreeNode(x inputs.TreeNode) map[string]any {
+	m := make(map[string]any)
+	m["Label"] = x.Label
+	m["Children"] = toMaps____inputs_TreeNode(x.Children)
+	m["Expanded"] = x.Expanded
+	m["Detail"] = x.Detail
+	{
+		out := make([]any, 0, len(x.Cells))
+		for i := range x.Cells {
+			out = append(out, x.Cells[i])
+		}
+		m["Cells"] = out
+	}
+	{
+		out := make([]any, 0, len(x.Texts))
+		for i := range x.Texts {
+			out = append(out, x.Texts[i])
+		}
+		m["Texts"] = out
+	}
+	m["Record"] = x.Record
+	m["HasUnloadedChildren"] = x.HasUnloadedChildren
+	m["IsSubheader"] = x.IsSubheader
+	m["Icon"] = x.Icon
+	m["IsSeparator"] = x.IsSeparator
+	m["IsPlaceholder"] = x.IsPlaceholder
+	m["Disabled"] = x.Disabled
+	m["NoDelete"] = x.NoDelete
+	return m
+}
+
+func fromMap_inputs_ValueIcon(m map[string]any) inputs.ValueIcon {
+	var x inputs.ValueIcon
+	if raw, ok := m["Value"]; ok {
+		x.Value = conv_string(raw)
+	}
+	if raw, ok := m["Icon"]; ok {
+		x.Icon = conv_string(raw)
+	}
+	if raw, ok := m["Tone"]; ok {
+		x.Tone = conv_inputs_Tone(raw)
+	}
+	if raw, ok := m["Label"]; ok {
+		x.Label = conv_string(raw)
+	}
+	if raw, ok := m["Color"]; ok {
+		x.Color = conv_theme_ColorValue(raw)
+	}
+	return x
+}
+
+func toMap_inputs_ValueIcon(x inputs.ValueIcon) map[string]any {
+	m := make(map[string]any)
+	m["Value"] = x.Value
+	m["Icon"] = x.Icon
+	m["Tone"] = x.Tone
+	m["Label"] = x.Label
+	m["Color"] = x.Color
+	return m
+}
+
+func fromMap_menus_MenuItem(m map[string]any) menus.MenuItem {
+	var x menus.MenuItem
+	if raw, ok := m["Label"]; ok {
+		x.Label = conv_string(raw)
+	}
+	if raw, ok := m["OnClick"]; ok {
+		x.OnClick = commandFromAny(raw)
+	}
+	if raw, ok := m["Disabled"]; ok {
+		x.Disabled = conv_bool(raw)
+	}
+	if raw, ok := m["IconName"]; ok {
+		x.IconName = conv_string(raw)
+	}
+	if raw, ok := m["Detail"]; ok {
+		x.Detail = conv_string(raw)
+	}
+	if raw, ok := m["Initials"]; ok {
+		x.Initials = conv_string(raw)
+	}
+	if raw, ok := m["ActionID"]; ok {
+		x.ActionID = conv_string(raw)
+	}
+	if raw, ok := m["Items"]; ok {
+		x.Items = conv___menus_MenuItem(raw)
+	}
+	return x
+}
+
+func toMap_menus_MenuItem(x menus.MenuItem) map[string]any {
+	m := make(map[string]any)
+	m["Label"] = x.Label
+	m["Disabled"] = x.Disabled
+	m["IconName"] = x.IconName
+	m["Detail"] = x.Detail
+	m["Initials"] = x.Initials
+	m["ActionID"] = x.ActionID
+	m["Items"] = toMaps___menus_MenuItem(x.Items)
+	return m
 }

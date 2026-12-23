@@ -490,6 +490,16 @@ func (u *Uml) refreshEmptyState() {
 	if !show {
 		return
 	}
+	u.placeEmptyState()
+}
+
+// placeEmptyState positions the visible empty-state label inside the
+// diagram canvas's current bounds.
+func (u *Uml) placeEmptyState() {
+	u.ensureEmptyLabel()
+	if u.emptyState == nil || !u.emptyState.IsVisible() {
+		return
+	}
 	host := u.diagramWidget()
 	if host == nil {
 		return
