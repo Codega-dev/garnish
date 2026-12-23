@@ -4,11 +4,11 @@ A project is a folder on disk. There is no single project file — one
 `.glimmer.go` file is one page, and the folder that holds them (plus
 their sidecars) is the project. Opening a project means rooting the
 designer's explorers, canvas tabs, and catalog at that folder, so
-`codega/` shows codega pages and never garnish pages.
+a `codega` project folder shows codega pages and never garnish pages.
 
 A project is a **garnish construct**, not glimmer's. Glimmer parses
 single files (`goread`) and owns the widget catalog; it must not know
-which folder the designer treats as current. See `garnish/CLAUDE.md`
+which folder the designer treats as current. See `CLAUDE.md`
 ("no leaky abstractions in reverse").
 
 <!-- Repo-side source for the server page garnish/pages/project.md.
@@ -31,7 +31,7 @@ never saved as one blob.
 Required at the root:
 
 * `garnish.json` — `{version: 1, name, entry}` marker. `entry` is the
-  page opened on project open (e.g. `pages/main_widget.glimmer.go`).
+  page opened on project open (e.g. `pages/main_page.glimmer.go`).
 * `pages/` with at least one `*.glimmer.go`. A page is a routed full
   view (dialogs included) composing widgets, cards, and layouts.
 * `go.mod` — module path for `goread`/`gowrite` imports.
@@ -70,9 +70,9 @@ its base widget — the package that declares the base's constructor
 (`app/models/variantio: OwnerPackage`, resolved through glimmer's catalog,
 with virtual child kinds resolving through their owning parent). A save of
 glimmer's `inputs` package therefore never receives another package's
-variants (2026-11-13: a save of `inputs/chat_composer.glimmer.go` wrote
-garnish `cards` FontCard variants into `glimmer/inputs/variants_gen.go`,
-breaking every build until the file was moved out of the tree).
+variants (2026-11-13: a save of glimmer's chat composer page wrote garnish
+`cards` FontCard variants into the inputs variants file, breaking every build
+until the file was moved out of the tree).
 
 Two rules keep every emitted file compiling and loading in its package:
 
@@ -133,7 +133,7 @@ than the launch directory.
 
 One omni server per project — no `project` field on tickets,
 requirements, or plugin data. The binding is the open project's
-`configs/server.json` (`{"serverURL": …}`); the app-global setting is
+`server.json` in its `configs` folder (`{"serverURL": …}`); the app-global setting is
 the fallback for projects without one (`gql.CurrentServerURL`). The
 bearer always comes from app settings: one SSO identity across servers.
 
@@ -153,7 +153,7 @@ gitignored `configs/omni.local.ini` (configuration) and `PGPASSWORD`
 plus the file-storage secrets (`B2_KEY_ID`/`B2_APP_KEY`, from the shell
 or the checkout `.env` — the server is fatal without them) into its
 `.env` (secrets) — adding only, explicit values win — writes
-`configs/server.json` when unbound, and
+the project's `server.json` when unbound, and
 registers the directory in `~/.config/omni/projects` so `omni dev --all`
 discovers it — one directory per line, or `name | directory` to label
 the stack in the logs (`garnish | C:\…` reads `[garnish/server]`

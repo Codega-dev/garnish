@@ -20,10 +20,12 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"log"
 	"os"
 	"strconv"
@@ -43,17 +45,41 @@ import (
 
 func main() {
 	log.SetFlags(0)
-	out := flag.String("o", "page.png", "output path: .pdf writes one PDF, anything else a <base>-001.png sequence")
-	w := flag.Int("w", 0, "content width in px (default: A4 content width)")
-	dark := flag.Bool("dark", false, "render on the dark theme (default light)")
-	footer := flag.String("footer", "", "optional footer format with page/total verbs, e.g. \"Page %d of %d\"")
-	vector := flag.Bool("vector", false, "emit selectable-text vector PDF instead of raster (only with -o X.pdf)")
-	flag.Parse()
-
-	if flag.NArg() != 1 {
-		log.Fatalf("usage: print-pdf [-o out.pdf] [-w N] [-dark] [-footer \"Page %%d of %%d\"] [-vector] page.glimmer.go")
+	stderr := os.Stderr
+	if err := run(os.Args[1:], os.Args[0], stderr); err != nil {
+		// The FlagSet has already printed the error and the usage: exit 2 for
+		// a bad flag and 0 for -h (flag.ErrHelp) without printing anything more.
+		switch {
+		case errors.Is(err, flag.ErrHelp):
+			os.Exit(0)
+		case errors.Is(err, errFlagParse):
+			os.Exit(2)
+		}
+		log.Fatal(err)
 	}
-	src := flag.Arg(0)
+}
+
+// errFlagParse marks an error a FlagSet already printed: main exits without a
+// second line. It never escapes run for real errors — run wraps only flag
+// parse failures in it.
+var errFlagParse = errors.New("flag parse")
+
+func run(args []string, argv0 string, stderr io.Writer) error {
+	fs := flag.NewFlagSet(argv0, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	out := fs.String("o", "page.png", "output path: .pdf writes one PDF, anything else a <base>-001.png sequence")
+	w := fs.Int("w", 0, "content width in px (default: A4 content width)")
+	dark := fs.Bool("dark", false, "render on the dark theme (default light)")
+	footer := fs.String("footer", "", "optional footer format with page/total verbs, e.g. \"Page %d of %d\"")
+	vector := fs.Bool("vector", false, "emit selectable-text vector PDF instead of raster (only with -o X.pdf)")
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("%w: %w", errFlagParse, err)
+	}
+
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: print-pdf [-o out.pdf] [-w N] [-dark] [-footer \"Page %%d of %%d\"] [-vector] page.glimmer.go")
+	}
+	src := fs.Arg(0)
 
 	if *dark {
 		theme.SetTheme(themes.Dark())
@@ -64,12 +90,12 @@ func main() {
 	reg := catalog.New()
 	doc, err := goread.Parse(src, reg)
 	if err != nil {
-		log.Fatalf("parse %s: %v", src, err)
+		return fmt.Errorf("parse %s: %v", src, err)
 	}
 
 	root := materialize(reg, &doc.Root)
 	if root == nil {
-		log.Fatalf("materialize %s: no widget for root type %q", src, doc.Root.Type)
+		return fmt.Errorf("materialize %s: no widget for root type %q", src, doc.Root.Type)
 	}
 
 	// PreviewTree fills data-driven widgets with sample rows so the pages
@@ -101,33 +127,39 @@ func main() {
 	}
 	res := print.RenderDocument(root, spec, opts)
 	if len(res.Images) == 0 {
-		log.Fatalf("render %s: no printable blocks", src)
+		return fmt.Errorf("render %s: no printable blocks", src)
 	}
 
 	if strings.EqualFold(splitExtOnly(*out), ".pdf") {
 		if *vector {
 			doc, err := print.RenderVectorDocument(root, spec, opts)
 			if err != nil {
-				log.Fatalf("render %s: %v", src, err)
+				return fmt.Errorf("render %s: %v", src, err)
 			}
 			f, err := os.Create(*out)
 			if err != nil {
-				log.Fatal(err)
+				return err
 			}
-			defer f.Close()
 			if err := print.WriteVectorPDF(f, doc); err != nil {
-				log.Fatal(err)
+				f.Close()
+				return err
+			}
+			if err := f.Close(); err != nil {
+				return err
 			}
 			log.Printf("wrote %s (vector, selectable text) — no cgo, no ebiten", *out)
-			return
+			return nil
 		}
 		f, err := os.Create(*out)
 		if err != nil {
-			log.Fatal(err)
+			return err
 		}
-		defer f.Close()
 		if err := print.WritePDF(f, res, spec); err != nil {
-			log.Fatal(err)
+			f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
 		}
 		log.Printf("wrote %s (%d pages, A4) — no cgo, no ebiten", *out, len(res.Images))
 	} else {
@@ -135,7 +167,7 @@ func main() {
 		for i, img := range res.Images {
 			path := fmt.Sprintf("%s-%03d%s", base, i+1, ext)
 			if err := writePNG(path, img); err != nil {
-				log.Fatal(err)
+				return err
 			}
 		}
 		log.Printf("wrote %d pages (%dx%d) — no cgo, no ebiten", len(res.Images), spec.PageW, spec.PageH)
@@ -147,6 +179,7 @@ func main() {
 	if len(res.Overflow) > 0 {
 		log.Printf("%d block(s) overflow one page: split the content or register a Splitter", len(res.Overflow))
 	}
+	return nil
 }
 
 func writePNG(path string, img image.Image) error {
@@ -154,8 +187,11 @@ func writePNG(path string, img image.Image) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	return png.Encode(f, img)
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // splitExtOnly returns the file extension including the dot, or "".

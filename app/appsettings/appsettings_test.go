@@ -168,6 +168,41 @@ func TestSettingsFileIsPrivate(t *testing.T) {
 	}
 }
 
+// TestKeyChangeIsPublished: saving a different API key publishes once, saving
+// the same key publishes nothing, and cancelling stops delivery.
+func TestKeyChangeIsPublished(t *testing.T) {
+	isolateSettingsDir(t)
+	calls := 0
+	cancel := SubscribeKeyChanged(func() { calls++ })
+	defer cancel()
+
+	if err := Save(Settings{APIKey: "key-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("saving a new key published %d times, want 1", calls)
+	}
+	if err := Save(Settings{APIKey: "key-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("saving the same key published %d times, want no change", calls)
+	}
+	if err := Save(Settings{APIKey: "key-2"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("saving a changed key published %d times total, want 2", calls)
+	}
+	cancel()
+	if err := Save(Settings{APIKey: "key-3"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("cancel did not stop delivery: calls = %d, want 2", calls)
+	}
+}
+
 func TestOrigin(t *testing.T) {
 	cases := []struct {
 		url, want string
