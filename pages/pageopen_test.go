@@ -74,8 +74,6 @@ func openPageUntil(t *testing.T, id string, cond func(page core.Widget) bool) (*
 	return shell, page, viewport
 }
 
-// openPageWindow is openPage's body; it also returns the main window so
-// openPageUntil can keep pumping frames.
 // openPageUntilPainted is the paint-sweep form of openPageUntil: it opens the rail
 // page id like openPage, then keeps pumping frames until distinctColorsIn(shell,
 // viewport, page.Bounds()) reaches 4 or 10s pass. openPageUntil's condition only
@@ -92,6 +90,8 @@ func openPageUntilPainted(t *testing.T, id string) (*MainPage, core.Widget, rend
 	return shell, page, viewport
 }
 
+// openPageWindow is openPage's body; it also returns the main window so
+// openPageUntil can keep pumping frames.
 func openPageWindow(t *testing.T, id string) (*MainPage, core.Widget, render.Rect, *mainwindow.MainWindow) {
 	t.Helper()
 	shell := newTestShell(t)

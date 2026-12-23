@@ -18,8 +18,8 @@ import (
 // step that cannot fail. The workflow itself first runs on GitHub after
 // landing.
 
-// ciWorkflowPath and cloneScriptPath are the two CI surfaces checked here,
-// relative to the repository root.
+// ciPaths returns the workflow and sibling-clone script paths, the two CI
+// surfaces checked here, relative to the repository root.
 func ciPaths(t *testing.T) (workflow, script string) {
 	t.Helper()
 	cwd, err := os.Getwd()
@@ -44,7 +44,7 @@ func stripYAMLComments(s string) string {
 	return strings.Join(out, "\n")
 }
 
-// ciSteps returns the workflow's steps in order as yaml nodes.
+// ciDoc is the workflow's top level: one job holding the steps.
 type ciDoc struct {
 	Jobs map[string]ciJob `yaml:"jobs"`
 }
@@ -53,6 +53,7 @@ type ciJob struct {
 	Steps []yaml.Node `yaml:"steps"`
 }
 
+// ciSteps returns the workflow's steps in order as yaml nodes.
 func ciSteps(t *testing.T, raw []byte) []yaml.Node {
 	t.Helper()
 	var doc ciDoc
@@ -232,5 +233,90 @@ func TestCIWorkflowShape(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(cwd), ".github", "workflows", "codegen-ci.yml")); err == nil {
 		t.Error(".github/workflows/codegen-ci.yml still exists — it targets codegen/, which does not exist")
+	}
+}
+
+// TestCILFSDataIsReal runs the workflow's LFS pointer check in a temporary
+// git repository: a committed pointer under testdata must make the step exit
+// non-zero, while real binary content must pass.
+func TestCILFSDataIsReal(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not on PATH")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	workflowPath, _ := ciPaths(t)
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const stepName = "Check LFS testdata is real, not pointer files"
+	var script string
+	for _, step := range ciSteps(t, raw) {
+		var s struct {
+			Name string `yaml:"name"`
+			Run  string `yaml:"run"`
+		}
+		if err := step.Decode(&s); err != nil {
+			t.Fatalf("decode step: %v", err)
+		}
+		if s.Name == stepName {
+			script = s.Run
+			break
+		}
+	}
+	if script == "" {
+		t.Fatalf("ci.yml has no step named %q", stepName)
+	}
+
+	pointer := "version https://git-lfs.github.com/spec/v1\noid sha256:" +
+		strings.Repeat("a", 64) + "\nsize 123\n"
+	realPNG := string([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
+	cases := []struct {
+		name    string
+		path    string
+		content string
+		fails   bool
+	}{
+		{"pointer png", "testdata/x.png", pointer, true},
+		{"real png", "testdata/x.png", realPNG, false},
+		{"pointer other extension", "testdata/x.bin", pointer, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := t.TempDir()
+			file := filepath.Join(repo, filepath.FromSlash(tc.path))
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(tc.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{
+				{"init", "-q"},
+				{"add", "--", tc.path},
+				{"-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "add fixture"},
+			} {
+				cmd := exec.Command("git", args...)
+				cmd.Dir = repo
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+				}
+			}
+			cmd := exec.Command("bash", "-eo", "pipefail", "-c", script)
+			cmd.Dir = repo
+			out, err := cmd.CombinedOutput()
+			if tc.fails {
+				if err == nil {
+					t.Fatalf("check passed with a pointer at %s; want non-zero exit\n%s", tc.path, out)
+				}
+				if !strings.Contains(string(out), "::error file="+tc.path+"::") {
+					t.Errorf("check failed without a ::error annotation for %s:\n%s", tc.path, out)
+				}
+			} else if err != nil {
+				t.Fatalf("check failed with real content at %s: %v\n%s", tc.path, err, out)
+			}
+		})
 	}
 }
