@@ -4,32 +4,13 @@ Garnish is a WYSIWYG designer for [Glimmer](../glimmer) UIs.
 
 > Licensed under the BSD 3-Clause License. See [LICENSE](LICENSE).
 
-## Status
+## What garnish is
 
-M9 — designer canvas. Drag any palette entry onto the canvas and a live
-glimmer widget appears (and a `NodeJSON` lands in the in-memory
-document). Click a canvas widget to select it (selection ring overlay);
-its properties show up in the right-hand inspector and edits write
-back to the document, refreshing the live widget. `File → Export Go`
-walks the document and emits a `go/format`-ed source file that
-reproduces the tree using glimmer constructors.
-
-**File chooser** — `File → Open`, `File → Save As`, and `File → Export Go`
-pop a modal `OpenFileDialog`, and `Open Project` pops a directory picker.
-Tests replace the pickers through an unexported seam on `Designer`
-instead of opening the modal. The `file.open`, `file.saveAs`, and
-`file.exportGo` actions take an optional `path` argument: a non-empty path
-is used directly and skips the picker (used by tests and scripted
-invocations).
-
-**Live preview** — `F5` (or the `view.preview` command) launches the
-active document in `cmd/garnish-preview`, a sibling binary that loads a
-single .glimmer.go through `goread` and renders it in its own window.
-Because Ebiten allows only one `RunGame` per process, the preview is
-spawned as a subprocess — closing the preview window terminates it,
-leaving the designer untouched. Unsaved canvases are written to a temp
-file before the preview is spawned so the preview always reflects the
-current document.
+Garnish is the WYSIWYG designer that consumes
+[Glimmer](../glimmer) and builds applications backed by
+[Omni](../omni). You describe an interface by arranging widgets on a
+canvas; garnish turns the arrangement into a running application. See
+[docs/kb/index.md](docs/kb/index.md) for the knowledge base.
 
 ## Build / Run
 

@@ -92,20 +92,90 @@ type rowSource interface {
 
 // validateTableBlock reports why a table block can't render, or "" when it
 // can. Columns are required — there is no "guess some columns" default.
+// Every name the block contributes to a GraphQL document is checked before a
+// source is built, and malformed filter/insertDefaults JSON is reported rather
+// than silently ignored.
 func validateTableBlock(blk omnitable.Block) string {
-	if strings.TrimSpace(blk.Params["table"]) == "" {
+	table := strings.TrimSpace(blk.Params["table"])
+	if table == "" {
 		return `omni-table: query "table" requires a table (table: <name>)`
+	}
+	if err := gqlsource.ValidateGraphQLName("table", table); err != nil {
+		return "omni-table: " + err.Error()
 	}
 	if len(blk.Columns) == 0 {
 		return `omni-table: query "table" requires columns (columns: [a, b, c])`
+	}
+	for _, col := range blk.Columns {
+		if err := validateBlockFieldPath("columns", col); err != nil {
+			return "omni-table: " + err.Error()
+		}
+	}
+	if h := strings.TrimSpace(blk.Params["hierarchy"]); h != "" {
+		if err := gqlsource.ValidateGraphQLName("hierarchy", h); err != nil {
+			return "omni-table: " + err.Error()
+		}
 	}
 	if f := strings.TrimSpace(blk.Params["filter"]); f != "" {
 		var m map[string]any
 		if err := json.Unmarshal([]byte(f), &m); err != nil {
 			return "omni-table: filter is not a JSON object: " + err.Error()
 		}
+		if err := validateFilterNames("filter", m); err != nil {
+			return "omni-table: " + err.Error()
+		}
+	}
+	if d := strings.TrimSpace(blk.Params["insertDefaults"]); d != "" {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(d), &m); err != nil {
+			return "omni-table: insertDefaults is not a JSON object: " + err.Error()
+		}
+		for k := range m {
+			if err := gqlsource.ValidateGraphQLName("insertDefaults", k); err != nil {
+				return "omni-table: " + err.Error()
+			}
+		}
 	}
 	return ""
+}
+
+// validateBlockFieldPath validates a block field, which may be a dotted
+// relation path, segment by segment.
+func validateBlockFieldPath(param, path string) error {
+	for _, seg := range strings.Split(path, ".") {
+		if err := gqlsource.ValidateGraphQLName(param, seg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateFilterNames checks every key at every nesting depth of a
+// JSON-decoded block filter, including combinator and operator names.
+func validateFilterNames(param string, m map[string]any) error {
+	for k, v := range m {
+		if err := gqlsource.ValidateGraphQLName(param, k); err != nil {
+			return err
+		}
+		if err := validateFilterValue(param, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateFilterValue(param string, v any) error {
+	switch x := v.(type) {
+	case map[string]any:
+		return validateFilterNames(param, x)
+	case []any:
+		for _, e := range x {
+			if err := validateFilterValue(param, e); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // newTableEmbed builds the table embed. A block that isn't yet renderable

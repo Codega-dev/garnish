@@ -188,18 +188,18 @@ func TestWorkflowStateIDsForKinds_UnionForm(t *testing.T) {
 	}
 }
 
-// TestWorkflowStateIDs_FailureLoadsEmpty: an unreachable server still
-// completes (as empty) so Matching stops kicking off fetches and the clause
-// stays dropped instead of retrying every frame.
-func TestWorkflowStateIDs_FailureLoadsEmpty(t *testing.T) {
+// TestWorkflowStateIDs_FailureNotLoaded: an unreachable server is not
+// remembered as "no states" — the cache stays unloaded (so a later lookup
+// retries after the back-off) and Matching keeps answering nil meanwhile.
+func TestWorkflowStateIDs_FailureNotLoaded(t *testing.T) {
 	w := NewWorkflowStateIDs("http://127.0.0.1:1", "", "bugs", &http.Client{Timeout: time.Second})
 	w.Matching("category", "done")
 	deadline := time.Now().Add(10 * time.Second)
 	for !w.Drain() && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !w.loaded {
-		t.Fatal("failed fetch did not complete")
+	if w.loaded {
+		t.Fatal("failed fetch marked the cache loaded")
 	}
 	if got := w.Matching("category", "done"); got != nil {
 		t.Errorf("after failed load Matching = %v, want nil", got)

@@ -41,7 +41,7 @@ holds the keyboard cursor or is selected, so the open ticket shows only its
 own checked box; once two or more rows are selected every row's box and the
 header select-all box show, and the header box also shows while the pointer
 is over the header. The slot stays reserved, so nothing moves when a box
-appears (glimmer `docs/kb/widgets/inputs/tree/selection.md`).
+appears (glimmer `../glimmer/docs/kb/widgets/inputs/tree/selection.md`).
 
 Bulk actions belong to the tree, not the page: see the Tree's
 [selection actions](../../../../glimmer/docs/kb/widgets/inputs/tree/index.md).
@@ -214,7 +214,7 @@ boards.
 ## The thread
 
 The thread section hosts `cards.TicketDiscussion`, a glimmer `inputs.Discussion`
-(widget: glimmer `docs/kb/widgets/display/discussion/index.md`) bound to the selected ticket.
+(widget: glimmer `../glimmer/docs/kb/widgets/display/discussion/index.md`) bound to the selected ticket.
 The old chat transcript is gone from this page; the designer's side-panel Chat tab
 hosts `TicketChatPanel`. The "Comments" title stays. A ticket link in that panel's drawer (the tickets
 the conversation created, `chat-loop.md`) raises this page with the ticket open.
@@ -236,7 +236,11 @@ that arrives while the reader is higher up the page moves nothing.
   raises the "Unverified sender" flag) and mci's `commentDetails` (rows whose
   role is `thinking` or `tool` are left out; `assistant` and `user` rows show).
   A contact's mail has no `authorId`; it shows the author snapshot
-  (`authorName`, `authorAddress`). `Mine` is the signed-in user's own post.
+  (`authorName`, `authorAddress`). `Mine` is the signed-in viewer's own
+  post: the id comes from `app/viewer`'s one `{ viewer { id } }` lookup —
+  the same author `cards/ticket_discussion.go` signs a posted comment with —
+  never from the first human on the `users` join (that list is names and
+  initials only), and a key with no viewer marks nothing `Mine`.
   The audience label is the group's name, or its path below the ticket's group.
 - **Modes.** Note posts `audience = group`; the audience picker appears when
   the ticket's group has descendants (the group and its descendants by

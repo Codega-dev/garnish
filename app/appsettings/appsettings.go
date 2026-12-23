@@ -20,6 +20,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ricochet2200/glimmer/core"
 )
 
 // Settings is the app-global configuration garnish persists between runs.
@@ -135,11 +137,29 @@ func Load() Settings {
 	return loadFrom(browserStore(), pageOrigin())
 }
 
+// keyChanged publishes when Save stores a different API key from the one
+// previously saved, so pages can retry a load that waited for a key.
+var keyChanged core.Publisher[struct{}]
+
+// SubscribeKeyChanged registers fn to run when Save stores an API key
+// different from the one previously saved. fn runs on the goroutine that
+// called Save. The returned cancel func stops delivery.
+func SubscribeKeyChanged(fn func()) func() {
+	return keyChanged.Subscribe(func(struct{}) { fn() })
+}
+
 // Save writes s to the settings file, creating the parent directory. In
 // the browser build it writes the credentials and preferences to
 // localStorage instead, returns nil and never touches the file system.
 func Save(s Settings) error {
-	return saveTo(browserStore(), s)
+	prev := Load().APIKey
+	if err := saveTo(browserStore(), s); err != nil {
+		return err
+	}
+	if s.APIKey != prev {
+		keyChanged.Publish(struct{}{})
+	}
+	return nil
 }
 
 // testDir is this test process's own, new settings directory. It is never

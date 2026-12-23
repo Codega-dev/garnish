@@ -1,11 +1,9 @@
 package pages
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"image/png"
 	"strings"
 	"time"
 
@@ -14,6 +12,7 @@ import (
 	"example.com/garnish/app/pagetemplates"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/taskintake"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -330,7 +329,7 @@ func (d *NewPageDialog) buildCard(e newPageEntry) *inputs.Card {
 
 	if e.kind == NewPageTemplate {
 		if raw, ok := pagetemplates.Thumbnail(e.tmpl.ID); ok {
-			if img, err := png.Decode(bytes.NewReader(raw)); err == nil {
+			if img, err := canvas.DecodeImage(raw); err == nil {
 				pic := inputs.NewImage(c.ID()+"-media", img)
 				// FitContain: the shot is a faithful shrink of the page, and
 				// cropping it would hide the very arrangement being chosen.

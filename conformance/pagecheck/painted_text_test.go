@@ -143,12 +143,12 @@ func TestContrastUsesRunFill(t *testing.T) {
 
 // TestUndrawableJudgesChipRuns pins that the undrawable-text check reaches a
 // widget beyond the old Label/Button/Avatar/Tree cases: a Chip paints its own
-// text run, and U+2713 — a rune the UI font cannot draw — in it flags under
+// text run, and U+2602 — a rune the UI font cannot draw — in it flags under
 // the chip kind.
 func TestUndrawableJudgesChipRuns(t *testing.T) {
 	withLightTheme(t)
 
-	chip := inputs.NewChip("chip", "\u2713 hi")
+	chip := inputs.NewChip("chip", "\u2602 hi")
 	chip.Layout(render.Rect{X: 0, Y: 0, W: 80, H: 32})
 
 	fs := CheckUndrawableText(chip, "test")
@@ -158,7 +158,7 @@ func TestUndrawableJudgesChipRuns(t *testing.T) {
 	if !strings.Contains(fs[0].Message, "chip") {
 		t.Errorf("the finding must name the chip kind, got %q", fs[0].Message)
 	}
-	if !strings.Contains(fs[0].Message, "\u2713") || !strings.Contains(fs[0].Message, "U+") {
+	if !strings.Contains(fs[0].Message, "\u2602") || !strings.Contains(fs[0].Message, "U+") {
 		t.Errorf("the finding must name the missing rune, got %q", fs[0].Message)
 	}
 }

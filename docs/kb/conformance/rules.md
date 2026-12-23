@@ -130,6 +130,36 @@ in the Rule index.
   one `# ` and one `## ` heading, and every path it names in backticks must
   exist. Why: a rule list in `CLAUDE.md` drifts from the kb and goes stale;
   the old file pointed at a path that no longer existed.
+- **documentation links resolve** — `TestDocsLinksResolve`
+  (`conformance/docs_links_test.go`) checks every relative markdown link and
+  image under `docs/` and in `README.md`: the target must exist, and an
+  `#anchor` must match a heading of the target by GitHub's slug rules.
+  Absolute URLs and links in fenced or inline code are skipped. Historical
+  records are never rewritten to satisfy today's paths: `docsLinkBacklog` in
+  `conformance/docs_backlog.go` pins the exact broken-link count per file,
+  and its recorded total is 12 broken links, all in the historical plan
+  `docs/plans/client-architecture.md`. An unlisted file, a higher count or
+  a lower count fails.
+- **documented paths exist** — `TestDocsPathsExist`
+  (`conformance/docs_paths_test.go`) checks every inline-code span under
+  `docs/kb` that looks like a repository path (contains `/` and ends in
+  `.go`, `.md`, `.json`, `.sh`, `.yml` or `/`): it must name an existing
+  file or directory. Paths beginning `../glimmer/`, `../omni/` or `../mci/`
+  are checked only when that sibling checkout is present. A historical
+  mention may remain only through an explicit entry with a reason in
+  `docsPathAllowlist` in `conformance/docs_backlog.go`; the allow-list is
+  currently empty.
+
+- **every tool has a page** — `TestEveryToolHasAPage`
+  (`conformance/docs_coverage_test.go`) checks that each directory under
+  `cmd/` either has a page under `docs/kb/tools/` or an entry in the
+  explicit exclusion list with a reason.
+- **every page has a spec** — `TestEveryPageHasASpec`
+  (`conformance/docs_coverage_test.go`) checks that each registered
+  application page has a spec under `docs/kb/pages/`.
+- **plans carry a status** — `TestPlansCarryAStatus`
+  (`conformance/docs_coverage_test.go`) checks that every plan document
+  under `docs/plans/` carries a `Status:` line near the top.
 
 ## Narrowings of the advisory heuristics
 
@@ -168,7 +198,7 @@ position, or says open where no fixing plan has landed.
 | Hand-drawing is a hard gate (garnish) | `hand-drawing` | Blocking | see "Compose, don't repaint" | `hand-drawing.md` landed (hard gate, Blocking) |
 | Hand-compose is a hard gate | `hand-compose` | Blocking above the ceiling | scope was `widgets/ cards/ pages/`; `Row.Cells` built in Go and `StartAdornment = inputs.New...` were invisible | `hand-compose.md` landed with scope over every consumer file; the `Row.Cells` / `StartAdornment` shapes moved to `go-built-cells.md` |
 | Wires belong in the file | `hand-wiring`, `dual-wiring`, `dead-record-scope` | Advisory | `pages/` only; no ceiling; constant configuration in `wire()` was invisible | `hand-wiring.md` landed (scope now `pages/` and `cards/`, per-file ceiling) and `wire-config.md` landed (constant configuration in `wire()`); gap closed |
-| A designer save loses nothing | `TestDesignerSaveLosesNothing`, `TestEveryGlimmerFileRoundTripsByteIdentically` | Blocking, full tier only | carried drops were free; `-short` ran six fixed files; `glimmer-roundtrip -w` bypassed the gate | `designer/roundtrip-write.md` and `designer/roundtrip-gates.md` landed: refusal instead of a lossy rewrite, a drop budget, and a changed-files stand-in for `-short`; gap closed |
+| A designer save loses nothing | `TestDesignerSaveLosesNothing`, `TestEveryGlimmerFileRoundTripsByteIdentically` | Blocking, full tier only | carried drops were free; `-short` ran six fixed files; `glimmer-roundtrip -w` bypassed the gate | `docs/kb/designer/roundtrip-write.md` and `docs/kb/designer/roundtrip-gates.md` landed: refusal instead of a lossy rewrite, a drop budget, and a changed-files stand-in for `-short`; gap closed |
 | Page composition (clipping, truncation, contrast, nesting, ...) | the page rules in `conformance/pagecheck` | Advisory | judged a designer preview only, first tab only, own parts exempt, no gate | `page-check-live.md`, `page-check-gate.md` and `preview-parity.md` landed: a live tier, every tab and state walked, a sweep with a backlog; still Advisory by design (no gate); preview-parity compares each registered card's file with its constructor and its backlog is empty; pages are also judged as built, by the sweep in package pages |
 
 ## See also

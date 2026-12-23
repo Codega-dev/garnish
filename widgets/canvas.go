@@ -1369,7 +1369,10 @@ func (c *Canvas) commitMoveDrag(pos render.Point) {
 		c.removeGhostFromLayout()
 		c.dragGhost = nil
 	}
-	c.dragHiddenCN = nil
+	// The hidden node is discarded by the rebuild, not restored, so unmount
+	// it now: DetachChild in activateMoveDrag deliberately left it mounted for
+	// the cancel path.
+	c.discardHiddenMoveNode()
 	c.clearMoveDrag()
 	if nodeID == "" || !hasDrop {
 		return
@@ -1382,6 +1385,16 @@ func (c *Canvas) commitMoveDrag(pos render.Point) {
 	}
 	c.RecordSnapshot(pre, "Move widget")
 	c.FireMutate()
+}
+
+// discardHiddenMoveNode unmounts the node detached for an in-flight move when
+// the drag commits and the rebuild will discard it instead of reattaching it.
+func (c *Canvas) discardHiddenMoveNode() {
+	if hidden := c.dragHiddenCN; hidden != nil {
+		core.FireUnmount(hidden)
+		hidden.Widget.SetParent(nil)
+	}
+	c.dragHiddenCN = nil
 }
 
 // clearMoveDrag cancels any in-flight canvas-level move drag and repaints
@@ -1482,15 +1495,38 @@ func (c *Canvas) ghostHostWidget(parentID string) core.Widget {
 	return cn.Widget
 }
 
-// detachGhost pulls g out of host by both routes. A widget that overrides
-// RemoveChild only knows its own slots, so a ghost that ended up in the
-// embedded BaseWidget's child list needs the second call to come back out.
-// Both are no-ops when g isn't there.
+// detachGhost pulls g out of host's BaseWidget child list without unmounting
+// it: the ghost is re-inserted under the next target while a drag moves.
 func detachGhost(host core.Widget, g core.Widget) {
-	host.RemoveChild(g)
 	if b := host.Base(); b != nil {
-		b.RemoveChild(g)
+		b.DetachChild(g)
 	}
+}
+
+// rewrapSlotGhost clears a ghost from a slot host (core.ChildHost keeps its
+// children in its own fields and exposes only terminal RemoveChild, not a
+// detach) and wraps its preview in a fresh ghost. The removed wrapper is
+// discarded, never reattached.
+func (c *Canvas) rewrapSlotGhost(host core.Widget, old *dragGhostWidget) *dragGhostWidget {
+	host.RemoveChild(old)
+	if old == nil {
+		return nil
+	}
+	fresh := &dragGhostWidget{
+		BaseWidget: core.NewBaseWidget("canvas_drag_ghost"),
+		fixedW:     old.fixedW,
+		fixedH:     old.fixedH,
+		preview:    old.preview,
+		edgeSide:   old.edgeSide,
+		edgeChildW: old.edgeChildW,
+	}
+	if old.preview != nil {
+		old.preview.SetParent(fresh)
+	}
+	if base := old.Base(); base != nil {
+		fresh.Base().Hints = base.Hints
+	}
+	return fresh
 }
 
 // ghostIsLive reports whether host actually renders g: it must be reachable
@@ -1527,6 +1563,9 @@ func (c *Canvas) removeGhostFromLayout() {
 	}
 	if host := c.ghostHostWidget(c.dragGhostParentID); host != nil {
 		detachGhost(host, c.dragGhost)
+		if c.dragGhost.Parent() != nil {
+			c.dragGhost = c.rewrapSlotGhost(host, c.dragGhost)
+		}
 	}
 	c.dragGhostParentID = ""
 }
@@ -1570,6 +1609,9 @@ func (c *Canvas) insertGhostAt(parentID string, liveIndex int) {
 		// its floating fallback rather than leaving an invisible child in the
 		// tree.
 		detachGhost(host, c.dragGhost)
+		if c.dragGhost.Parent() != nil {
+			c.dragGhost = c.rewrapSlotGhost(host, c.dragGhost)
+		}
 		return
 	}
 	c.dragGhostParentID = parentID
@@ -1604,7 +1646,7 @@ func (c *Canvas) activateMoveDrag(nodeID string) {
 	c.edgeDwellFrames = 0
 	c.edgeArmed = false
 	if pw := c.liveParentWidget(cn.ParentNodeID); pw != nil {
-		pw.RemoveChild(cn)
+		pw.DetachChild(cn)
 	}
 	c.dragHiddenCN = cn
 	// Render the moved widget itself at the drop location — the way a palette
@@ -1796,7 +1838,7 @@ func (c *Canvas) commitEdgeAlign(nodeID string) {
 		c.removeGhostFromLayout()
 		c.dragGhost = nil
 	}
-	c.dragHiddenCN = nil // wrapNodeEdgeAlign → Reset rebuilds the tree
+	c.discardHiddenMoveNode() // wrapNodeEdgeAlign → Reset rebuilds the tree
 	c.clearMoveDrag()
 	if nodeID == "" || side == 0 {
 		return
@@ -4674,7 +4716,7 @@ func (c *Canvas) Reset(doc *models.Document) {
 	c.dropGhost = render.Rect{}
 	c.dragGhost = nil
 	c.dragGhostParentID = ""
-	c.dragHiddenCN = nil
+	c.discardHiddenMoveNode()
 	// Rebuilt widgets carry the document's authored padding; any in-flight drag
 	// frames are gone with the old widgets, so just drop the bookkeeping.
 	c.dragFramesActive = false

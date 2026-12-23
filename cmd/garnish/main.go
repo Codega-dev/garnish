@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"example.com/garnish/app/appsettings"
@@ -57,6 +58,11 @@ type game struct {
 	// auth failure; prevents re-entering the sign-in flow on every frame.
 	reauthing  bool
 	buildShell func()
+	// fontsMu guards pendingFonts, the Google Fonts catalog handed back by
+	// fontstore.InitAsync on its background goroutine; Update applies it on
+	// the UI goroutine to whichever shell is the current root.
+	fontsMu      sync.Mutex
+	pendingFonts *fontstore.Env
 	// exitRequested is set by the unsaved-changes prompt's Save / Discard
 	// actions. ebiten reports the OS close request for exactly one frame,
 	// so the prompt can't return Termination from its button callbacks —
@@ -120,6 +126,61 @@ func perfReport(mw *mainwindow.MainWindow) {
 	logPerfMemory()
 }
 
+// setRoot replaces the window root. The previous root is unmounted with
+// core.FireUnmount when it exists and differs from the new one, so its pages
+// stop their data watches, pollers, timers and theme-change subscriptions
+// instead of leaking another full shell on every re-auth. The root is then
+// assigned and laid out when the physical window size is known.
+func (g *game) setRoot(root core.Widget) {
+	if old := g.mw.Root; old != nil && old != root {
+		if mp, ok := old.(*pages.MainPage); ok {
+			mp.ApplyWindowTitle = nil
+		}
+		core.FireUnmount(old)
+	}
+	g.mw.Root = root
+	if g.physW > 0 && g.physH > 0 {
+		g.mw.MeasureAndLayout(g.physW, g.physH)
+	}
+}
+
+// stageFonts is the InitAsync callback: it runs on the fontstore goroutine
+// and only publishes the fetched catalog for the UI goroutine to apply.
+func (g *game) stageFonts(env *fontstore.Env) {
+	if env == nil {
+		return
+	}
+	g.fontsMu.Lock()
+	g.pendingFonts = env
+	g.fontsMu.Unlock()
+}
+
+// applyPendingFonts runs on the UI goroutine from Update and applies a staged
+// font catalog to whichever shell is the current root. A catalog staged while
+// the sign-in gate is up waits for the next shell.
+func (g *game) applyPendingFonts() {
+	g.fontsMu.Lock()
+	env := g.pendingFonts
+	g.pendingFonts = nil
+	g.fontsMu.Unlock()
+	if env == nil || g.mw == nil {
+		return
+	}
+	shell, ok := g.mw.Root.(interface{ SetFonts(*fontstore.Env) })
+	if !ok {
+		g.fontsMu.Lock()
+		if g.pendingFonts == nil {
+			g.pendingFonts = env
+		}
+		g.fontsMu.Unlock()
+		return
+	}
+	if env.Registry != nil {
+		env.Registry.RegisterBundled(fonts.Files)
+	}
+	shell.SetFonts(env)
+}
+
 func (g *game) Update() error {
 	if ebiten.IsWindowBeingClosed() {
 		if g.requestWindowClose() {
@@ -152,15 +213,13 @@ func (g *game) Update() error {
 		authstate.Reset()
 		if pages.DesktopAuthSupported() && appsettings.Load().DataToken() == "" {
 			g.reauthing = true
-			g.mw.Root = pages.NewAuthPage(func() {
+			g.setRoot(pages.NewAuthPage(func() {
 				g.reauthing = false
 				g.buildShell()
-			})
-			if g.physW > 0 && g.physH > 0 {
-				g.mw.MeasureAndLayout(g.physW, g.physH)
-			}
+			}))
 		}
 	}
+	g.applyPendingFonts()
 	g.mw.UpdateRoot()
 	if g.perfLog {
 		g.perfTicks++
@@ -367,20 +426,23 @@ func main() {
 		}
 		// The window title follows the open project (MainPage computes,
 		// main applies — pages must not import the ebiten driver). The
-		// constructor runs before this assignment, so refresh explicitly:
-		// the boot-time refresh inside newMainPage always sees a nil hook.
-		shell.ApplyWindowTitle = ebiten.SetWindowTitle
+		// constructor runs before this assignment, so refresh explicitly;
+		// apply only while this shell is still the current root so a shell
+		// replaced by re-auth cannot clobber the new title.
+		shell.ApplyWindowTitle = func(title string) {
+			if g.mw.Root == shell {
+				ebiten.SetWindowTitle(title)
+			}
+		}
+		g.setRoot(shell)
 		shell.RefreshWindowTitle()
 		// If a Google Fonts API key is configured in settings.json
 		// (googleFontsAPIKey), upgrade to the full catalog in the
-		// background, preserving the bundled registry.
+		// background, preserving the bundled registry. The callback only
+		// stages the result; Update applies it to the current shell on the
+		// UI goroutine.
 		if key := appsettings.Load().GoogleFontsAPIKey; key != "" {
-			fontstore.InitAsync(key, fontstore.DefaultCacheDir(), func(env *fontstore.Env) {
-				if env != nil {
-					env.Registry.RegisterBundled(fonts.Files)
-					shell.SetFonts(env)
-				}
-			})
+			fontstore.InitAsync(key, fontstore.DefaultCacheDir(), g.stageFonts)
 		}
 		// Say at startup whether the bugs page will have anything in it.
 		//
@@ -413,10 +475,6 @@ func main() {
 			log.Printf("garnish: %d bug question(s) waiting for your answer, %d fix(es) waiting for your Verify", q, v)
 		}()
 
-		mw.Root = shell
-		if g.physW > 0 && g.physH > 0 {
-			mw.MeasureAndLayout(g.physW, g.physH)
-		}
 	}
 	// The one-time start-up release counts from the first shell build.
 	origBuildShell := g.buildShell
@@ -438,7 +496,7 @@ func main() {
 	if memoryGate {
 		g.buildShell()
 	} else if pages.DesktopAuthSupported() && appsettings.Load().DataToken() == "" {
-		mw.Root = pages.NewAuthPage(g.buildShell)
+		g.setRoot(pages.NewAuthPage(g.buildShell))
 	} else {
 		g.buildShell()
 	}

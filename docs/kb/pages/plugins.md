@@ -95,4 +95,4 @@ with the proposal, so any changed byte leaves the plugin `needs-schema`. After
 a successful apply the roster re-pages so the status updates without waiting
 for the live event.
 
-See omni's `docs/kb/plugin-schema.md`, "Proposal flow", for the server side.
+See omni's `../omni/docs/kb/plugin-schema.md`, "Proposal flow", for the server side.

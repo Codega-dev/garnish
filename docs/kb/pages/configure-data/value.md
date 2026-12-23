@@ -13,8 +13,6 @@ Context file: [../configure-data.md](../configure-data.md).
 
 ## source
 
-![source](value.assets/source.png)
-
 **Config:** Label target, `tickets` table picked; wizard opened from the
 inspector gear.
 
@@ -29,8 +27,6 @@ value with no format prints as before. Picking a fresh table leaves a valid
 configuration without further input.
 
 ## filter
-
-![filter](value.assets/filter.png)
 
 **Config:** One fixed-value condition restricting the aggregated rows.
 

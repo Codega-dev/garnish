@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/authstate"
 )
 
 // GPUInfo is one card as the server's nvidia-smi probe reports it, plus
@@ -418,12 +421,64 @@ func MoveTo(ctx context.Context, cfg appsettings.Settings, key string, index int
 	return View{Running: resp.Running, Queued: resp.Queued}, nil
 }
 
+// requestTimeout bounds one plugin request so a stalled server cannot hang
+// the caller's goroutine.
+const requestTimeout = 30 * time.Second
+
+// httpClient is the package's HTTP client; tests replace it to exercise
+// short timeouts. authFail is the shared sign-out hook, injected so tests
+// can observe it without touching settings.
+var (
+	httpClient = &http.Client{Timeout: requestTimeout}
+	authFail   = authstate.Fail
+)
+
+// authGuard remembers the endpoint and key that drew a 401 so repeated
+// polls stop hitting the server until the key changes.
+var authGuard struct {
+	mu     sync.Mutex
+	failed bool
+	scope  string
+}
+
+var errAuth = errors.New("HTTP 401: authentication failed; sign in again")
+
+func authScope(base, key string) string { return base + "\x00" + key }
+
+func authBlocked(scope string) bool {
+	authGuard.mu.Lock()
+	defer authGuard.mu.Unlock()
+	if authGuard.failed && authGuard.scope != scope {
+		authGuard.failed = false
+	}
+	return authGuard.failed
+}
+
+// noteAuthFail records a 401 for scope and calls the auth hook once for
+// that credential; later calls with the same scope stay blocked.
+func noteAuthFail(scope string) {
+	authGuard.mu.Lock()
+	if authGuard.failed && authGuard.scope == scope {
+		authGuard.mu.Unlock()
+		return
+	}
+	authGuard.failed, authGuard.scope = true, scope
+	authGuard.mu.Unlock()
+	if fn := authFail; fn != nil {
+		fn()
+	}
+}
+
 // call posts one gpu.* handler call and decodes the enveloped reply. A 429
 // is retried with backoff (1s, 2s, 4s) before surfacing: the message keeps
 // the raw "HTTP 429" text so the Review page's shared reviewOpStatus reads
 // it as "server is busy, wait and retry" instead of a raw failure.
 func call(ctx context.Context, cfg appsettings.Settings, handler string, req, resp any) error {
 	base := strings.TrimSuffix(cfg.ServerURL, "/query")
+	scope := authScope(base, cfg.DataToken())
+	if authBlocked(scope) {
+		return fmt.Errorf("%s: %w", handler, errAuth)
+	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return err
@@ -446,7 +501,7 @@ func call(ctx context.Context, cfg appsettings.Settings, handler string, req, re
 		if tok := cfg.DataToken(); tok != "" {
 			httpReq.Header.Set("Authorization", "Bearer "+tok)
 		}
-		res, err := http.DefaultClient.Do(httpReq)
+		res, err := httpClient.Do(httpReq)
 		if err != nil {
 			return fmt.Errorf("%s: %w (is mci serve running?)", handler, err)
 		}
@@ -458,6 +513,10 @@ func call(ctx context.Context, cfg appsettings.Settings, handler string, req, re
 		if res.StatusCode == http.StatusTooManyRequests {
 			lastErr = fmt.Errorf("%s: HTTP 429: server is busy", handler)
 			continue
+		}
+		if res.StatusCode == http.StatusUnauthorized {
+			noteAuthFail(scope)
+			return fmt.Errorf("%s: HTTP 401: %s", handler, strings.TrimSpace(string(raw)))
 		}
 		if res.StatusCode/100 != 2 {
 			return fmt.Errorf("%s: HTTP %d: %s", handler, res.StatusCode, strings.TrimSpace(string(raw)))

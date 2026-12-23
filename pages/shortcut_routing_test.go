@@ -2,9 +2,7 @@ package pages
 
 import (
 	"os"
-	"path"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"example.com/garnish/app/localfs"
@@ -12,33 +10,9 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
-	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/render"
-	"github.com/ricochet2200/glimmer/theme"
 )
-
-// stageFileEditor builds an editor through the real open path and mounts its
-// view on the Files page's tab strip the way an open file does, so the editor
-// is attached to the shell's tree.
-func stageFileEditor(t *testing.T, f *Files, filePath, src string) (core.Widget, *editors.Editor) {
-	t.Helper()
-	view, ed := f.openEditorForPath(filePath, src)
-	tabs := f.editorsTabs
-	if tabs == nil {
-		t.Fatal("files page has no editor tab strip")
-	}
-	idx := tabs.Stack().Count()
-	tabs.AddTab(path.Base(filePath), view)
-	tabs.Select(idx)
-	dot := inputs.NewBadge(tabs.ID() + "_dirty_" + strconv.Itoa(idx))
-	dot.SetDot()
-	dot.SetColor(theme.Active().Tokens.Primary)
-	dot.SetVisible(false)
-	tabs.SetTabBadge(idx, dot)
-	f.openEditors[filePath] = idx
-	f.editorByPath[filePath] = ed
-	return view, ed
-}
 
 // keyboard stages a real dispatcher over root with a scripted input source, and
 // returns a func that delivers one chord. Shortcut routing is decided by which
@@ -74,6 +48,22 @@ func keyboard(t *testing.T, root core.Widget) (func(w core.Widget), func(mods co
 	return focus, press
 }
 
+// openMountedEditor opens filePath (which must exist) through the explorer's
+// open-file handler and returns its editor. Unlike building an editor with
+// openEditorForPath and discarding the view, this leaves the editor attached
+// to the shell's tree, which the dispatcher requires before it keeps focus on
+// a widget.
+func openMountedEditor(t *testing.T, s *MainPage, f *Files, filePath string) *editors.Editor {
+	t.Helper()
+	s.Layout(render.Rect{X: 0, Y: 0, W: 1200, H: 800})
+	f.openFileEntry(files.FileEntry{Path: filePath, Name: filepath.Base(filePath)})
+	ed := f.editorByPath[filePath]
+	if ed == nil {
+		t.Fatalf("opening %q did not register an editor", filePath)
+	}
+	return ed
+}
+
 // The happy path for a file editor: it owns a document, so Ctrl+S saves THAT
 // document and the canvas is left alone. Both halves matter — an editor that
 // let the key through would write the canvas behind the user's back, and one
@@ -101,10 +91,11 @@ func TestShortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas(t *testing.T) 
 		t.Fatal("files page not found in the shell")
 	}
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	// Stage the state an opened editor tab leaves behind: the editor built by
-	// the real open path (so OnSave is the real persistEditor), registered under
-	// its path so FocusedEditor can find it.
-	_, ed := stageFileEditor(t, f, filepath.ToSlash(filePath), "first\n")
+	// Open the file through the explorer's own open path, so the editor is
+	// mounted in the shell (the dispatcher drops focus on an unattached
+	// widget), built with the real OnSave (persistEditor), and registered
+	// under its path so FocusedEditor can find it.
+	ed := openMountedEditor(t, s, f, filepath.ToSlash(filePath))
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "edited ")
 
@@ -146,8 +137,7 @@ func TestShortcuts_SaveCommand_PrefersTheFocusedEditorOverTheCanvas(t *testing.T
 		t.Fatal("files page not found in the shell")
 	}
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	_, ed := f.openEditorForPath(filePath, "first\n")
-	f.editorByPath[filePath] = ed
+	ed := openMountedEditor(t, s, f, filePath)
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "edited ")
 
@@ -225,6 +215,9 @@ func TestShortcuts_CtrlY_RedoesTheCanvas(t *testing.T) {
 func TestShortcuts_CtrlZ_FileEditorWithHistoryKeepsTheKey(t *testing.T) {
 	root := t.TempDir()
 	filePath := filepath.ToSlash(filepath.Join(root, "notes.txt"))
+	if err := os.WriteFile(filePath, []byte("first\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
@@ -239,7 +232,7 @@ func TestShortcuts_CtrlZ_FileEditorWithHistoryKeepsTheKey(t *testing.T) {
 		t.Fatal("files page not found in the shell")
 	}
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
-	_, ed := stageFileEditor(t, f, filePath, "first\n")
+	ed := openMountedEditor(t, s, f, filePath)
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "X")
 	if ed.Source() == "first\n" {

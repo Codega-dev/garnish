@@ -234,6 +234,7 @@ func newMainPage(startupProject string) *MainPage {
 	if alert, _ := core.FindByID(s, "Alert1").(*inputs.NotificationList); alert != nil {
 		s.env.Alert = AlertBannerFor(alert)
 	}
+	s.wireActionFailures(notifyFn)
 
 	// The shell's post queue carries presence deliveries back to the UI
 	// thread; Update drains it. Created here so the presence watcher, built
@@ -491,6 +492,62 @@ func (s *MainPage) wireBuildReport() {
 // An empty Text removes the Topic's toast. It resolves the list live and
 // nil-guarded, so a layout edit that drops the list degrades gracefully
 // instead of panicking.
+// wireActionFailures surfaces an action the registry ran from a key chord
+// whose handler failed as one error toast naming the action and the error.
+// The subscription is released when the shell is unmounted.
+func (s *MainPage) wireActionFailures(notifyFn notify.Func) {
+	// conformance:ignore hand-wiring action registry failures are not a widget signal; the wire model cannot express it
+	unsub := s.commands.SubscribeFailed(func(f action.Failure) {
+		text := s.actionLabel(f.ID) + " failed"
+		if f.Err != nil {
+			text += ": " + f.Err.Error()
+		}
+		notifyFn.Error("action:"+f.ID, text)
+	})
+	s.AddUnmountCancel(unsub)
+}
+
+// actionLabel returns the declared label for an action id resolvable from
+// somewhere in the shell, falling back to the id itself (a fallback-answered
+// action may never be declared).
+func (s *MainPage) actionLabel(id string) string {
+	seen := map[core.Widget]bool{}
+	find := func(w core.Widget) (string, bool) {
+		if w == nil || seen[w] {
+			return "", false
+		}
+		seen[w] = true
+		for _, a := range s.commands.Available(w) {
+			if a.ID == id {
+				return a.Label, true
+			}
+		}
+		return "", false
+	}
+	if label, ok := find(dispatch.Focused()); ok {
+		if label != "" {
+			return label
+		}
+		return id
+	}
+	var walk func(core.Widget) (string, bool)
+	walk = func(w core.Widget) (string, bool) {
+		if label, ok := find(w); ok {
+			return label, true
+		}
+		for _, ch := range w.Children() {
+			if label, ok := walk(ch); ok {
+				return label, true
+			}
+		}
+		return "", false
+	}
+	if label, ok := walk(core.Widget(s)); ok && label != "" {
+		return label
+	}
+	return id
+}
+
 func (s *MainPage) showNote(n notify.Note) {
 	list, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
 	if list == nil {

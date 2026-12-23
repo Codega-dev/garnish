@@ -61,7 +61,7 @@ Every text size now reads a role: a widget sets
 `Typography = theme.UITextStyle...`, and text a widget paints itself takes
 its face and metrics from `theme.UIText(style)`. The unit model (the UI em,
 the base em, what a role resolves to) is glimmer's
-[`docs/kb/text-units.md`](../../../../glimmer/docs/kb/text-units.md). The
+[`../glimmer/docs/kb/text-units.md`](../../../../glimmer/docs/kb/text-units.md). The
 dialog title reads the Title role, and the font card's chrome reads
 Label, Overline and Caption, so no constant size is left in the live tree.
 
@@ -72,7 +72,7 @@ The rule lands Advisory with a shrink-only backlog
 is weights only — "constant weights: the type scale has no bold role at
 these sizes (owner decision)": `cards/font_card.go` (1, the overline
 preview's 600), `pages/theme_page.go` (1, a 600 group header),
-`inputs/notice.go` (1, a `render.WeightBold` emphasis). The font card's
+`../glimmer/inputs/notice.go` (1, a `render.WeightBold` emphasis). The font card's
 header-name, pill and badge weights (600, 600, 500) are also constant, but
 each carries a `wire-config` ignore whose reason text names `raw-type`, and
 `ignoredOnLine` reads any `raw-type` word after the directive as a rule

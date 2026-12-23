@@ -104,11 +104,11 @@ type SavedViewsPage struct {
 	// its handlers from the registry.
 	viewScope *views.Scope
 
-	appeared bool
-	src      *gqlsource.Source
-	stop     context.CancelFunc
-	mu       sync.Mutex
-	pending  []func()
+	loaded  bool
+	src     *gqlsource.Source
+	stop    context.CancelFunc
+	mu      sync.Mutex
+	pending []func()
 	// seq numbers selections so a slow fetch never overwrites a newer one.
 	seq int
 }
@@ -149,25 +149,44 @@ func (p *SavedViewsPage) Wire() {
 	}
 	p.OnUpdate = p.drain
 	p.OnAppear = func() {
-		if p.appeared {
+		if p.loaded {
 			return
 		}
-		p.appeared = true
 		p.load()
 	}
+	// conformance:ignore hand-wiring appsettings key-change is a non-widget event source; no wire can express it
+	p.AddUnmountCancel(appsettings.SubscribeKeyChanged(func() {
+		p.post(p.loadAfterKeyChange)
+	}))
+}
+
+// loadAfterKeyChange retries a load that has not succeeded yet once a key is
+// saved.
+func (p *SavedViewsPage) loadAfterKeyChange() {
+	if p.loaded {
+		return
+	}
+	p.load()
 }
 
 // load binds the list. The columns are title, name and updated only: source
 // is fetched per selected row, never for the whole list.
 func (p *SavedViewsPage) load() {
 	if p.tree == nil {
+		p.loaded = false
 		return
 	}
 	url, token := p.endpoint()
 	if strings.TrimSpace(token) == "" {
+		p.loaded = false
 		p.say("Sign in to see saved views.")
 		p.showList()
 		return
+	}
+	p.loaded = true
+	if p.stop != nil {
+		p.stop()
+		p.stop = nil
 	}
 	p.say("")
 	cols := []string{"title", "name", "updatedAt"}
@@ -186,7 +205,10 @@ func (p *SavedViewsPage) load() {
 		_, t := p.endpoint()
 		return t
 	})
-	src.SetAuthFailFn(authstate.Fail)
+	src.SetAuthFailFn(func() {
+		p.post(func() { p.loaded = false })
+		authstate.Fail()
+	})
 	p.src = src
 	p.tree.SetSource(src)
 	p.tree.SetVisible(true)
