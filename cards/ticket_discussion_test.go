@@ -81,6 +81,11 @@ func (f *fakeDiscBackend) Execute(_ context.Context, doc string, vars map[string
 		}
 		return json.RawMessage(`{}`), nil
 	}
+	if strings.Contains(doc, "viewer { id }") {
+		// The signed-in viewer the card signs posts as and Mine
+		// compares against: u-me, not the first human on the users list.
+		return json.RawMessage(`{"viewer":{"id":"u-me"}}`), nil
+	}
 	root := ""
 	if m := discRootRE.FindStringSubmatch(doc); m != nil {
 		root = m[1]
@@ -198,7 +203,7 @@ func TestTicketDiscussion_NotePostsWithAudienceGroup(t *testing.T) {
 		t.Errorf("note input = %v, want group audience on g-emea for t-1", in)
 	}
 	if in["authorId"] != "u-me" {
-		t.Errorf("authorId = %v, want the first human", in["authorId"])
+		t.Errorf("authorId = %v, want the signed-in viewer", in["authorId"])
 	}
 	if len(fb.pluginCalls("comms.comment.send")) != 0 {
 		t.Error("a note called comms.comment.send")

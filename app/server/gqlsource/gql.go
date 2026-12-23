@@ -96,18 +96,43 @@ type gqlError struct {
 // values, one per camelCase column). Directions ASC/DESC are also enum
 // values; empty Direction is omitted so the engine applies its default.
 func buildQuery(queryField string, fieldNames, extraFields []string, filter map[string]any, orderBy []OrderClause) string {
-	sel := buildSelection(append(append([]string{}, fieldNames...), extraFields...))
+	q, err := buildQueryChecked(queryField, fieldNames, extraFields, filter, orderBy)
+	if err != nil {
+		return encodeInvalidQuery(err)
+	}
+	return q
+}
+
+// buildQueryChecked is buildQuery with name validation: every caller-supplied
+// name rendered into the document is checked and the error returned before a
+// query string is produced.
+func buildQueryChecked(queryField string, fieldNames, extraFields []string, filter map[string]any, orderBy []OrderClause) (string, error) {
+	if err := ValidateGraphQLName("table", queryField); err != nil {
+		return "", err
+	}
+	sel, err := buildSelectionChecked(append(append([]string{}, fieldNames...), extraFields...))
+	if err != nil {
+		return "", err
+	}
 	args := []string{}
 	if len(filter) > 0 {
-		args = append(args, "filter: "+gqlObjectLiteral(filter))
+		literal, err := gqlObjectLiteralChecked(filter)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, "filter: "+literal)
 	}
 	if len(orderBy) > 0 {
-		args = append(args, "orderBy: "+gqlOrderByList(orderBy))
+		list, err := gqlOrderByListChecked(orderBy)
+		if err != nil {
+			return "", err
+		}
+		args = append(args, "orderBy: "+list)
 	}
 	args = append(args, "limit: $limit", "offset: $offset")
 	return fmt.Sprintf(
 		"query Page($limit: Int!, $offset: Int) { %s(%s) { %s } }",
-		queryField, strings.Join(args, ", "), sel)
+		queryField, strings.Join(args, ", "), sel), nil
 }
 
 // buildSelection assembles a query's selection set from the column field
@@ -118,18 +143,37 @@ func buildQuery(queryField string, fieldNames, extraFields []string, filter map[
 // relationship name is the GraphQL field omni exposes for the FK (the FK
 // column minus its Id suffix); the column's Field stores the full path.
 func buildSelection(fieldNames []string) string {
-	return selectionSet(append([]string{"id"}, fieldNames...))
+	sel, err := buildSelectionChecked(fieldNames)
+	if err != nil {
+		return encodeInvalidQuery(err)
+	}
+	return sel
+}
+
+func buildSelectionChecked(fieldNames []string) (string, error) {
+	return selectionSetChecked(append([]string{"id"}, fieldNames...))
 }
 
 // selectionSet renders one level of a selection: deduped scalars in order,
 // then one nested block per relationship (recursing on the remaining path).
 func selectionSet(paths []string) string {
+	sel, err := selectionSetChecked(paths)
+	if err != nil {
+		return encodeInvalidQuery(err)
+	}
+	return sel
+}
+
+func selectionSetChecked(paths []string) (string, error) {
 	var scalars, rels []string
 	scalarSeen := map[string]bool{}
 	relPaths := map[string][]string{}
 	for _, p := range paths {
 		if p == "" {
 			continue
+		}
+		if err := validateGraphQLPath("field", p); err != nil {
+			return "", err
 		}
 		head, rest, nested := strings.Cut(p, ".")
 		if !nested {
@@ -146,9 +190,13 @@ func selectionSet(paths []string) string {
 	}
 	parts := append([]string{}, scalars...)
 	for _, rel := range rels {
-		parts = append(parts, rel+" { "+selectionSet(relPaths[rel])+" }")
+		sub, err := selectionSetChecked(relPaths[rel])
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, rel+" { "+sub+" }")
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(parts, " "), nil
 }
 
 // OrderEnumValue maps a column name to the engine's order-enum value. omni
@@ -179,14 +227,34 @@ func OrderEnumValue(field string) string {
 // inline objects. Field and Direction render unquoted because they are
 // enum values, not strings.
 func gqlOrderByList(clauses []OrderClause) string {
+	list, err := gqlOrderByListChecked(clauses)
+	if err != nil {
+		return encodeInvalidQuery(err)
+	}
+	return list
+}
+
+func gqlOrderByListChecked(clauses []OrderClause) (string, error) {
 	var b strings.Builder
 	b.WriteByte('[')
 	for i, c := range clauses {
 		if i > 0 {
 			b.WriteString(", ")
 		}
+		if err := ValidateGraphQLName("orderBy field", c.Field); err != nil {
+			return "", err
+		}
+		field := OrderEnumValue(c.Field)
+		if err := ValidateGraphQLName("orderBy field", field); err != nil {
+			return "", err
+		}
+		if d := c.Direction; d != "" {
+			if err := ValidateGraphQLName("orderBy direction", d); err != nil {
+				return "", err
+			}
+		}
 		b.WriteString("{field: ")
-		b.WriteString(OrderEnumValue(c.Field))
+		b.WriteString(field)
 		if d := c.Direction; d != "" {
 			b.WriteString(", direction: ")
 			b.WriteString(d)
@@ -194,7 +262,7 @@ func gqlOrderByList(clauses []OrderClause) string {
 		b.WriteByte('}')
 	}
 	b.WriteByte(']')
-	return b.String()
+	return b.String(), nil
 }
 
 // gqlObjectLiteral renders a Go map as a GraphQL object literal:
@@ -208,6 +276,14 @@ func gqlOrderByList(clauses []OrderClause) string {
 //   - bool → true/false
 //   - everything else → fmt.Sprint (defensive; callers shouldn't hit it)
 func gqlObjectLiteral(m map[string]any) string {
+	literal, err := gqlObjectLiteralChecked(m)
+	if err != nil {
+		return encodeInvalidQuery(err)
+	}
+	return literal
+}
+
+func gqlObjectLiteralChecked(m map[string]any) (string, error) {
 	m = hoistMultiNin(m)
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -220,12 +296,17 @@ func gqlObjectLiteral(m map[string]any) string {
 		if i > 0 {
 			b.WriteString(", ")
 		}
+		if err := ValidateGraphQLName("filter key", k); err != nil {
+			return "", err
+		}
 		b.WriteString(k)
 		b.WriteString(": ")
-		writeGQLValue(&b, m[k])
+		if err := writeGQLValueChecked(&b, m[k]); err != nil {
+			return "", err
+		}
 	}
 	b.WriteByte('}')
-	return b.String()
+	return b.String(), nil
 }
 
 // hoistMultiNin rewrites every `{col: {_nin: [>1 ids]}}` in the filter into
@@ -308,40 +389,58 @@ type gqlEnum string
 // so element types (strings, numbers, nested objects) format the same as
 // anywhere else.
 func writeGQLList(b *strings.Builder, xs []any) {
+	_ = writeGQLListChecked(b, xs)
+}
+
+func writeGQLListChecked(b *strings.Builder, xs []any) error {
 	b.WriteByte('[')
 	for i, e := range xs {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		writeGQLValue(b, e)
+		if err := writeGQLValueChecked(b, e); err != nil {
+			return err
+		}
 	}
 	b.WriteByte(']')
+	return nil
 }
 
 func writeGQLValue(b *strings.Builder, v any) {
+	_ = writeGQLValueChecked(b, v)
+}
+
+func writeGQLValueChecked(b *strings.Builder, v any) error {
 	switch x := v.(type) {
 	case gqlEnum:
 		// Bare, unquoted: an enum value is a GraphQL identifier, not a string.
 		// The plain-string case below JSON-quotes, which fails validation against
 		// an enum-typed argument.
+		if err := ValidateGraphQLName("enum value", string(x)); err != nil {
+			return err
+		}
 		b.WriteString(string(x))
 	case map[string]any:
 		// A nested operator object, e.g. {_eq: "Ada"} — the codegen
 		// engine's per-column filter shape. Rendered recursively so a
 		// flat scalar still emits flat for callers that pass one.
-		b.WriteString(gqlObjectLiteral(x))
+		literal, err := gqlObjectLiteralChecked(x)
+		if err != nil {
+			return err
+		}
+		b.WriteString(literal)
 	case []any:
 		// A list-valued operator, e.g. {_in: ["a", "b"]}. JSON-parsed filters
 		// (the block's `filter:` line) decode arrays as []any, so this is the
 		// shape list operators arrive in. Without it the default branch would
 		// stringify the whole slice ("[a b]") and _in would match nothing.
-		writeGQLList(b, x)
+		return writeGQLListChecked(b, x)
 	case []string:
 		lst := make([]any, len(x))
 		for i, s := range x {
 			lst[i] = s
 		}
-		writeGQLList(b, lst)
+		return writeGQLListChecked(b, lst)
 	case string:
 		q, _ := json.Marshal(x)
 		b.Write(q)
@@ -361,6 +460,7 @@ func writeGQLValue(b *strings.Builder, v any) {
 		q, _ := json.Marshal(fmt.Sprint(v))
 		b.Write(q)
 	}
+	return nil
 }
 
 // sortStrings is a tiny local sort to keep gqlObjectLiteral output
@@ -380,6 +480,9 @@ func sortStrings(s []string) {
 // Go error. It is the shared transport behind both fetchPage (queries)
 // and Source.Execute (mutations).
 func doGraphQL(ctx context.Context, client *http.Client, endpoint, apiKey, query string, vars map[string]any) (json.RawMessage, error) {
+	if err := decodeInvalidQuery(query); err != nil {
+		return nil, err
+	}
 	body, err := json.Marshal(gqlRequest{Query: query, Variables: vars})
 	if err != nil {
 		return nil, fmt.Errorf("gqlsource: encoding request: %w", err)
@@ -429,6 +532,9 @@ func doGraphQL(ctx context.Context, client *http.Client, endpoint, apiKey, query
 // rows in the response. The caller decides when the stream is exhausted
 // (a returned count less than the requested limit).
 func fetchPage(ctx context.Context, client *http.Client, endpoint, apiKey, queryField, queryText string, limit, offset int) ([]map[string]any, error) {
+	if err := ValidateGraphQLName("table", queryField); err != nil {
+		return nil, err
+	}
 	vars := map[string]any{"limit": limit, "offset": offset}
 	data, err := doGraphQL(ctx, client, endpoint, apiKey, queryText, vars)
 	if err != nil {

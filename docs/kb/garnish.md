@@ -26,6 +26,38 @@ four-repo closed world and says where each question is answered.
   one shape: source finds work, worker does it under a gate, ledger
   records, miner files tickets).
 
+## Who every write is attributed to
+
+One rule, one lookup: **the signed-in viewer.** `app/viewer.ID` runs
+`{ viewer { id } }` through the caller's own executor and is the only way
+garnish picks an identity. A null viewer (signed out) or an empty id is an
+error the caller surfaces — never a substitute, and never a guess.
+
+Everything that names a person goes through it: a filed bug or task's
+owner (`app/bugintake`, `app/taskintake`), the runs feed's "mine", a
+page-design annotation's author (`cards/page_design_annotate.go`), the
+ticket thread's posted-comment author (`cards/ticket_discussion.go`) and
+the `Mine` flag on every row of it (`app/discussion`), the top bar's
+avatar name (`pages/top_bar.go`), and the author id every live-collab
+session publishes under (`app/collab`).
+
+**The retired rule was "the first HUMAN user on the server."** Each site
+used to run `{ users { id kind } }` and take the first human — a
+development-server stand-in from when the server held one person. On a
+real server it is wrong for everyone but that first person: the comment a
+person writes is signed by somebody else, their bug or task names
+somebody else as reporter, the runs feed shows somebody else's runs as
+"mine", and in collaboration every client published under the same author
+id, so the receiving side's author check (the server stamps the real
+actor) dropped everyone else's ops and collaboration silently did nothing
+for them. No site may fall back to another user's id: a query that names
+`users` for attribution is a regression, and `users` stays for display
+only — names and initials.
+
+Nothing caches an id across a sign-in change: each site resolves per call,
+or keys its cache on the stored API key (`app/appsettings.Settings`), so
+re-signing in as a different person never leaves a stale author behind.
+
 ## Harnesses must favor mci tools
 
 Direct `read`/`glob`/`grep` of `glimmer/**` and `garnish/**` is

@@ -3,6 +3,7 @@ package ticketboard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -162,7 +163,8 @@ func (e *Extras) fetch(want map[string][]string) {
 	if err != nil {
 		log.Printf("ticketboard: board extras: %v", err)
 		e.sentSig = ""
-		if _, auth := err.(gql.AuthError); auth && e.authFail != nil {
+		var auth gql.AuthError
+		if errors.As(err, &auth) && e.authFail != nil {
 			go e.authFail()
 		}
 	} else {

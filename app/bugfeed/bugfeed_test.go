@@ -56,7 +56,35 @@ func (f *fakeOmni) start(t *testing.T) *gql.Client {
 		case strings.Contains(req.Query, "updateBugs"):
 			data = map[string]any{"updateBugs": map[string]any{"id": req.Variables["id"]}}
 		default:
-			data = map[string]any{"bugs": f.bugs}
+			// The feed pages with a stateId filter and an offset; serve only
+			// the rows the server would really return for them, or the fake
+			// would hand back rows no state filter asked for.
+			rows := f.bugs
+			if ids, ok := req.Variables["ids"].([]any); ok {
+				want := map[string]bool{}
+				for _, id := range ids {
+					if s, ok := id.(string); ok {
+						want[s] = true
+					}
+				}
+				rows = nil
+				for _, b := range f.bugs {
+					if sid, _ := b["stateId"].(string); want[sid] {
+						rows = append(rows, b)
+					}
+				}
+			}
+			if off, ok := req.Variables["off"].(float64); ok && int(off) > 0 {
+				if int(off) >= len(rows) {
+					rows = nil
+				} else {
+					rows = rows[int(off):]
+				}
+			}
+			if lim, ok := req.Variables["lim"].(float64); ok && int(lim) < len(rows) {
+				rows = rows[:int(lim)]
+			}
+			data = map[string]any{"bugs": rows}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"data": data})
 	}))
