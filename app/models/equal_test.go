@@ -10,6 +10,7 @@ import (
 
 	"example.com/garnish/app/ops"
 	"example.com/garnish/app/propvalue"
+	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -464,5 +465,47 @@ func TestDocumentEqualRefDerivedNilVersusEmpty(t *testing.T) {
 	}
 	if !mk([]StatePredicate{}).Equal(mk([]StatePredicate{}).Clone()) {
 		t.Error("an empty Derived does not Equal its clone")
+	}
+}
+
+// TestDocumentEqualOperations covers every operation kind the designer stores
+// in a Dataset.Op: the two list-query ops that carry no state (ListTickets,
+// ListPersons) and TableQuery, plus one op whose Go type is uncomparable
+// (CreateWorkflowTransition, which carries a Roles slice) that exercises
+// equalOperation's panic-recovery fallback path. Equal must read identical
+// operations as equal and a changed one as unequal.
+func TestDocumentEqualOperations(t *testing.T) {
+	cases := []struct {
+		name string
+		op   gql.Operation
+	}{
+		{"ListTickets", ops.ListTickets{}},
+		{"ListPersons", ops.ListPersons{}},
+		{"TableQuery", ops.TableQuery{Field: "tickets"}},
+		{"CreateWorkflowTransition", ops.CreateWorkflowTransition{FromStateID: "a", ToStateID: "b", Name: "go", Roles: []string{"admin"}}},
+	}
+	for _, tc := range cases {
+		doc := &Document{Root: NodeJSON{Type: "Container", ID: "root"}, Datasets: []Dataset{{Name: "d", Op: tc.op}}}
+		clone := doc.Clone()
+		if !clone.Equal(doc) {
+			t.Errorf("%s: clone does not Equal original", tc.name)
+		}
+		// A changed op must read unequal. For the comparable ops we swap in
+		// a different op of the same family; for the uncomparable one we
+		// change a Roles element.
+		var changed gql.Operation
+		switch v := tc.op.(type) {
+		case ops.TableQuery:
+			changed = ops.TableQuery{Field: "persons"}
+		case ops.CreateWorkflowTransition:
+			v.Roles = []string{"user"}
+			changed = v
+		default:
+			changed = ops.TableQuery{Field: "x"}
+		}
+		changedDoc := &Document{Root: NodeJSON{Type: "Container", ID: "root"}, Datasets: []Dataset{{Name: "d", Op: changed}}}
+		if clone.Equal(changedDoc) {
+			t.Errorf("%s: changed op still reads equal", tc.name)
+		}
 	}
 }
