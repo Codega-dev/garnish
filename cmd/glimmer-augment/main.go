@@ -37,7 +37,6 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,6 +46,7 @@ import (
 	"example.com/garnish/app/models/goread"
 	"example.com/garnish/app/models/gowrite"
 	"example.com/garnish/app/projectwidgets"
+	"example.com/garnish/app/propvalue"
 	"example.com/garnish/app/sourcetrip"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 )
@@ -372,7 +372,7 @@ func sameTree(a, b *models.NodeJSON) bool {
 	if a.Type != b.Type || a.ID != b.ID || len(a.Children) != len(b.Children) {
 		return false
 	}
-	if !reflect.DeepEqual(normProps(a.Props), normProps(b.Props)) {
+	if !propvalue.Equal(normProps(a.Props), normProps(b.Props)) {
 		return false
 	}
 	for i := range a.Children {

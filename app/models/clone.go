@@ -39,6 +39,22 @@ func (d *Document) Clone() *Document {
 	if d.ShownTables != nil {
 		out.ShownTables = append([]string{}, d.ShownTables...)
 	}
+	if d.HiddenGroups != nil {
+		out.HiddenGroups = append([]string{}, d.HiddenGroups...)
+	}
+	if d.Pinned != nil {
+		out.Pinned = append([]string{}, d.Pinned...)
+	}
+	if d.EdgeWaypoints != nil {
+		out.EdgeWaypoints = make([]EdgeWaypoints, len(d.EdgeWaypoints))
+		for i, w := range d.EdgeWaypoints {
+			out.EdgeWaypoints[i] = w
+			if w.Points != nil {
+				// Keep an empty non-nil list empty: Equal tells nil from empty.
+				out.EdgeWaypoints[i].Points = append([]NodePosition{}, w.Points...)
+			}
+		}
+	}
 	if d.ThemeIconOverrides != nil {
 		out.ThemeIconOverrides = make(map[string]string, len(d.ThemeIconOverrides))
 		for k, v := range d.ThemeIconOverrides {
