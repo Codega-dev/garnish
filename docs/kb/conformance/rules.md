@@ -192,6 +192,12 @@ test exists, so a new gate cannot be left out of the registry or this index.
 | preview parity sweep | `TestRegisteredCardsMatchTheirPreview` | each built preview matches the compiled materialization under `parityBacklog` exactly |
 | preview parity panels | `TestPreviewParitySweepCoversTheBindPanels` | every bind panel is covered by the preview-parity sweep |
 | page rule index backlog | `TestPageRuleIndexBacklog` | a pagecheck rule with backlog entries says `listed` in the Rule index |
+| pages live sweep | `TestRegisteredPagesPassLivePageChecks` | every registered page builds live and its counts match `pagesLiveBacklog` exactly |
+| pages live sweep coverage | `TestRegisteredPagesLiveSweepBuildsMostPages` | at least 25 pages build headless |
+| rule index all backlogs | `TestRuleIndexBacklogAllBacklogs` | the Rule index Backlog column matches every backlog across packages |
+| designer save loses nothing | `TestDesignerSaveLosesNothing` | a designer save of a `.glimmer.go` loses nothing |
+| every glimmer file round trips | `TestEveryGlimmerFileRoundTripsByteIdentically` | every `.glimmer.go` round-trips byte-identically |
+| changed glimmer files pass | `TestChangedGlimmerFilesPassTheFullGate` | modified `.glimmer.go` files pass the full round-trip gate |
 | gate index coverage | `TestRulesDocListsEveryGate` | the Gate index matches `Gates()` and every registered test exists |
 
 ## Repository-hygiene tests
