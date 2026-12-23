@@ -58,12 +58,16 @@ jobs:
         working-directory: garnish
         run: |
           fail=0
-          for f in $(git ls-files '*.png' | grep 'testdata'); do
-            if head -c 40 "$f" | grep -q 'version https://git-lfs.github.com/spec/v1'; then
+          while IFS= read -r -d '' f; do
+            case "/$f" in
+              */testdata/*) ;;
+              *) continue ;;
+            esac
+            if head -c 100 -- "$f" | grep -q '^version https://git-lfs'; then
               echo "::error file=$f::LFS pointer file checked out instead of the image"
               fail=1
             fi
-          done
+          done < <(git ls-files -z)
           exit $fail
 
       - uses: actions/setup-go@v5
