@@ -28,10 +28,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
 
+	"example.com/garnish/app/themefields"
 	"github.com/ricochet2200/glimmer/catalogsnapshot"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -56,7 +56,7 @@ func main() {
 	tokensJSON := flag.String("tokens-json", "", "write the Claude Design tokens.json to this path and exit (skips the HTML bundle)")
 	flag.Parse()
 
-	// The tokens.json mode shares the reflection walk but none of the bundle's
+	// The tokens.json mode shares the token walk but none of the bundle's
 	// directory handling, so it returns before run() can recreate -out.
 	if *tokensJSON != "" {
 		if err := emitTokensJSON(*tokensJSON); err != nil {
@@ -101,7 +101,7 @@ func run(out string, shotDirs []string, requirements string) error {
 	return emitSpecs(out, requirements)
 }
 
-// ── token reflection ────────────────────────────────────────────────────────
+// ── token walk ──────────────────────────────────────────────────────────────
 
 type colorTok struct {
 	Name        string
@@ -120,34 +120,25 @@ type tokenWalk struct {
 	Shape  render.ShapeRole
 }
 
-// walkTokens enumerates theme.Tokens by reflection rather than a
-// hand-maintained field list, so new tokens appear in the bundle without
-// touching this tool. This is a build-time generator that never ships (in
-// particular never to TinyGo/wasm), which is why reflect is acceptable here.
+// walkTokens enumerates theme.Tokens through the generated themefields list
+// rather than reflection, so new tokens appear in the bundle without touching
+// this tool and no runtime reflection is involved.
 func walkTokens(light, dark theme.Tokens) tokenWalk {
 	var w tokenWalk
-	lv := reflect.ValueOf(light)
-	dv := reflect.ValueOf(dark)
-	rgba := reflect.TypeOf(color.RGBA{})
-	shapeRole := reflect.TypeOf(render.ShapeRole(0))
-	for i := 0; i < lv.NumField(); i++ {
-		f := lv.Type().Field(i)
-		if !f.IsExported() {
-			continue
-		}
-		switch {
-		case f.Type == rgba:
-			w.Colors = append(w.Colors, colorTok{
-				Name:  f.Name,
-				Light: lv.Field(i).Interface().(color.RGBA),
-				Dark:  dv.Field(i).Interface().(color.RGBA),
-			})
-		case f.Type == shapeRole:
-			w.Shape = lv.Field(i).Interface().(render.ShapeRole)
-		case f.Type.Kind() == reflect.Int:
-			w.Nums = append(w.Nums, numTok{Name: f.Name, Value: float64(lv.Field(i).Int()), IsInt: true})
-		case f.Type.Kind() == reflect.Float64:
-			w.Nums = append(w.Nums, numTok{Name: f.Name, Value: lv.Field(i).Float()})
+	for _, f := range themefields.Fields {
+		switch f.Kind {
+		case themefields.KindColor:
+			l, _ := f.Color(light)
+			d, _ := f.Color(dark)
+			w.Colors = append(w.Colors, colorTok{Name: f.Name, Light: l, Dark: d})
+		case themefields.KindShape:
+			w.Shape, _ = f.Shape(light)
+		case themefields.KindInt:
+			v, _ := f.Int(light)
+			w.Nums = append(w.Nums, numTok{Name: f.Name, Value: float64(v), IsInt: true})
+		case themefields.KindFloat:
+			v, _ := f.Float(light)
+			w.Nums = append(w.Nums, numTok{Name: f.Name, Value: v})
 		}
 	}
 	return w
