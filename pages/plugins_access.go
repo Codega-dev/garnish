@@ -125,8 +125,7 @@ func (plugins *Plugins) openPluginRequest() {
 			dlg.Title = "Access request for " + name
 			dlg.SetParent(plugins)
 			dlg.SetContent(card)
-			b := plugins.Bounds()
-			dlg.Show(b.W, b.H)
+			dlg.Show(pickerBounds(plugins))
 		})
 	}()
 }
@@ -274,8 +273,7 @@ func (plugins *Plugins) enableDialog(client *accessrequests.Client, sum *accessr
 	})
 	dlg.AddAction(cancel)
 	dlg.AddAction(confirm)
-	b := plugins.Bounds()
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(plugins))
 }
 
 func previewCount(n int) string {

@@ -109,7 +109,6 @@ func (p *Plugins) reviewPluginSchema(id string) {
 // handed to applyPluginSchema unchanged, byte for byte; allowDestructive
 // is true only for a destructive plan whose "Apply anyway" was pressed.
 func (p *Plugins) showSchemaReview(name, dsl string, plan schemaadmin.Result) {
-	b := p.Bounds()
 	dlg := dialogs.NewDialog("plugin-schema-review")
 	dlg.Title = "Review schema — " + name
 	dlg.SetParent(p)
@@ -153,7 +152,7 @@ func (p *Plugins) showSchemaReview(name, dsl string, plan schemaadmin.Result) {
 
 	dlg.AddAction(cancel)
 	dlg.AddAction(apply)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(p))
 }
 
 // applyPluginSchema applies the proposal as the plugin's fragment, with the

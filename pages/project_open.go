@@ -252,7 +252,6 @@ func (d *Designer) closeAllCanvases() {
 // Discard & switch abandons them, Cancel stays on the current project.
 // It mirrors confirmCloseCanvasTab's Save / Discard / Cancel shape.
 func (d *Designer) confirmSwitchProject(doSwitch func()) {
-	b := d.Bounds()
 	dlg := dialogs.NewDialog("project-switch-confirm")
 	dlg.Title = "Switch project without saving?"
 	dlg.SetParent(d)
@@ -300,5 +299,5 @@ func (d *Designer) confirmSwitchProject(doSwitch func()) {
 	dlg.AddAction(cancel)
 	dlg.AddAction(discard)
 	dlg.AddAction(save)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(d))
 }
