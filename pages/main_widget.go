@@ -41,25 +41,21 @@ func CreateNewProjectWithShell(projectPath, variant string) error {
 // which AppShell variant the root wears (Shell), which use case (Kind, one
 // of the ProjectKind* constants), the server URL for
 // ProjectKindExistingServer, the theme snapshot from the wizard's Theme
-// step (Theme + HasTheme), and the core omni plugins checked on the
-// Plugins step.
+// step (Theme + HasTheme).
 type ProjectOptions struct {
 	Shell     string
 	Kind      int
 	ServerURL string
 	Theme     theme.Tokens
 	HasTheme  bool
-	Plugins   []string
 }
 
 // CreateNewProjectWithOptions scaffolds like CreateNewProject, honoring the
-// wizard's choices: the shell kind drives the main_widget layout (extended
-// with one page per selected plugin); GUI-on-existing-server additionally
+// wizard's choices: the shell kind drives the main_widget layout; GUI-on-existing-server additionally
 // records the server URL in configs/server.json so widgets bind to its
 // tables from the first screen; the theme snapshot is persisted to
 // configs/theme.json with a generated pages/project_theme.go applier wired
-// into main.go; each selected plugin gets a page stub plus an entry in
-// configs/plugins.json. Live schema import is best-effort and happens on
+// into main.go. Live schema import is best-effort and happens on
 // project open, not here.
 func CreateNewProjectWithOptions(projectPath string, opts ProjectOptions) error {
 	// Create root directory
@@ -148,11 +144,9 @@ func CreateNewProjectWithOptions(projectPath string, opts ProjectOptions) error 
 		return fmt.Errorf("write project_window.go: %w", err)
 	}
 
-	// Create pages/main_widget.glimmer.go (the UI design, extended with one
-	// page per selected plugin)
-	plugins := sanitizePlugins(opts.Plugins)
+	// Create pages/main_widget.glimmer.go (the UI design)
 	mainWidgetGlimmerPath := filepath.Join(projectPath, "pages", "main_widget.glimmer.go")
-	if err := os.WriteFile(mainWidgetGlimmerPath, []byte(shellGlimmerTemplate(models.NormalizeMainWidgetLayout(opts.Shell), plugins)), 0644); err != nil {
+	if err := os.WriteFile(mainWidgetGlimmerPath, []byte(shellGlimmerTemplate(models.NormalizeMainWidgetLayout(opts.Shell))), 0644); err != nil {
 		return fmt.Errorf("write main_widget.glimmer.go: %w", err)
 	}
 
@@ -161,23 +155,6 @@ func CreateNewProjectWithOptions(projectPath string, opts ProjectOptions) error 
 	// titles and startup hints read it verbatim.
 	if err := WriteProjectMarker(projectPath, displayNameForBase(filepath.Base(projectPath)), "pages/main_widget.glimmer.go"); err != nil {
 		return fmt.Errorf("write project marker: %w", err)
-	}
-
-	// Create one page stub per selected plugin.
-	for _, slug := range plugins {
-		stubPath := filepath.Join(projectPath, "pages", "plugin_"+pluginFileSlug(slug)+".go")
-		if err := os.WriteFile(stubPath, []byte(pluginPageStub(slug)), 0644); err != nil {
-			return fmt.Errorf("write %s: %w", stubPath, err)
-		}
-	}
-	if len(plugins) > 0 {
-		manifest, err := json.MarshalIndent(map[string]any{"plugins": plugins}, "", "  ")
-		if err != nil {
-			return fmt.Errorf("encode plugins manifest: %w", err)
-		}
-		if err := os.WriteFile(filepath.Join(projectPath, "configs", "plugins.json"), append(manifest, '\n'), 0644); err != nil {
-			return fmt.Errorf("write plugins.json: %w", err)
-		}
 	}
 
 	// Record the existing-server URL so widgets bind to its tables from the
@@ -332,12 +309,12 @@ func NewMainWidget() *MainWidget {
 `
 
 // shellGlimmerTemplate returns the main_widget.glimmer.go source for the
-// given AppShell variant, extended with one page per selected plugin. Every
-// variant hosts the same pages (Home, Settings, plus plugins) — the root is
+// given AppShell variant. Every
+// variant hosts the same pages (Home, Settings) — the root is
 // inputs.NewAppShell("main-shell") with the picked variant applied
 // (catalog.ApplyVariant(shell, "AppShell", <name>)) — so swapping the
 // variant re-skins the app without touching page code.
-func shellGlimmerTemplate(variant string, plugins []string) string {
+func shellGlimmerTemplate(variant string) string {
 	var b strings.Builder
 	b.WriteString(`// main_widget.glimmer.go — the UI layout for the main page.
 // Authored in the designer. The Build() method below is called by the
@@ -380,34 +357,7 @@ func (mainWidget *MainWidget) Build() {
 }
 `)
 	src := b.String()
-	if len(plugins) > 0 {
-		var pages strings.Builder
-		for _, slug := range plugins {
-			// goread requires AddPage's page as a bare identifier, so bind
-			// the constructor first — an inline New…() call is rejected.
-			varName := "plugin_" + strings.ReplaceAll(slug, "-", "_")
-			fmt.Fprintf(&pages, "\t%s := New%s()\n\tmain_shell.AddPage(%q, \"extension\", %s)\n", varName, pluginType(slug), pluginTitle(slug), varName)
-		}
-		anchor := "\tmain_shell.AddPage(\"Settings\", \"settings\", settings_page)\n"
-		src = strings.Replace(src, anchor, anchor+pages.String(), 1)
-	}
 	return src
-}
-
-// sanitizePlugins trims, drops empties and duplicates, and keeps wizard
-// order for the scaffold.
-func sanitizePlugins(in []string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, p := range in {
-		slug := strings.TrimSpace(p)
-		if slug == "" || seen[slug] {
-			continue
-		}
-		seen[slug] = true
-		out = append(out, slug)
-	}
-	return out
 }
 
 // pluginExport turns a slug ("hello-world") into joined title case
@@ -428,64 +378,9 @@ func pluginExport(slug string) string {
 	return b.String()
 }
 
-// pluginTitle turns a slug ("hello-world") into a nav title ("Hello World").
-func pluginTitle(slug string) string {
-	parts := strings.FieldsFunc(slug, func(r rune) bool { return r == '-' || r == '_' })
-	for i, p := range parts {
-		if p == "" {
-			continue
-		}
-		parts[i] = strings.ToUpper(p[:1]) + p[1:]
-	}
-	if len(parts) == 0 {
-		return slug
-	}
-	return strings.Join(parts, " ")
-}
-
 // pluginType returns the page widget type for a plugin slug.
 func pluginType(slug string) string {
 	return "Plugin" + pluginExport(slug) + "Page"
-}
-
-// pluginFileSlug returns the filename fragment for a plugin slug.
-func pluginFileSlug(slug string) string {
-	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(slug)), "-", "_")
-}
-
-// pluginPageStub returns the page stub source for one omni plugin: a page
-// carrying the plugin's name with a TODO for its client wiring.
-func pluginPageStub(slug string) string {
-	typ := pluginType(slug)
-	title := pluginTitle(slug)
-	return `package pages
-
-import (
-	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
-)
-
-// ` + typ + ` is the ` + slug + ` omni plugin page, generated by the New
-// Project wizard's Plugins step. TODO: wire its client to configs/plugins.json.
-type ` + typ + ` struct {
-	*core.BaseWidget
-}
-
-// New` + typ + ` creates and returns a new ` + typ + `.
-func New` + typ + `() *` + typ + ` {
-	p := &` + typ + `{BaseWidget: core.NewBaseWidget("plugin-` + slug + `")}
-	p.Build()
-	return p
-}
-
-// Build lays out the ` + title + ` plugin page.
-func (p *` + typ + `) Build() {
-	p.SetLayout(layout.NewVerticalLayout(8))
-	p.AddChild(inputs.NewLabel("plugin-` + slug + `-title", "` + title + `"))
-	p.AddChild(inputs.NewLabel("plugin-` + slug + `-body", "Connect this page to the ` + slug + ` omni plugin."))
-}
-`
 }
 
 // newProjectThemeGo is the generated theme applier: it loads the Theme-step

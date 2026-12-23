@@ -25,13 +25,6 @@ const (
 	ProjectKindExistingServer
 )
 
-// CorePlugins lists the omni core plugins (omni/plugins) the wizard offers
-// on its Plugins step, in the order the checkbox shows them.
-var CorePlugins = []string{
-	"accounting", "chat", "ci-runner", "ears", "git",
-	"hello-world", "notify", "relay", "search", "wiki",
-}
-
 // projectKindDescriptions is the teaching copy shown under the radio list,
 // indexed by the ProjectKind* constants. It explains the trade-off each use
 // case makes so the user understands what the wizard will (and won't) create.
@@ -48,7 +41,7 @@ var projectKindDescriptions = []string{
 
 // ProjectDialog is the root of pages/project_dialog.glimmer.go: the "New
 // Project" wizard. Its Build declares a Stepper with one step per question
-// (Project, Layout, Theme, Plugins) plus a Back/Next footer. Designer hosts
+// (Project, Layout, Theme) plus a Back/Next footer. Designer hosts
 // it in a dialogs.Dialog so it gets the backdrop, centering, and
 // ESC-to-dismiss for free; OnCreate scaffolds the project and dismisses the
 // modal.
@@ -58,7 +51,7 @@ var projectKindDescriptions = []string{
 // scaffold. Cancel restores the theme the designer had before the wizard
 // opened.
 //
-// **invariant:** after Wire, the stepper has exactly four steps with the
+// **invariant:** after Wire, the stepper has exactly three steps with the
 // first active, exactly one radio option is selected in each group, the
 // description matches the use case, the server URL field is visible only for
 // ProjectKindExistingServer, the Browse button fills the path field from a
@@ -74,7 +67,6 @@ type ProjectDialog struct {
 	serverURL *inputs.TextInput
 	path      *inputs.TextInput
 	shell     *inputs.RadioButton
-	plugins   *inputs.Checkbox
 	status    *inputs.NotificationList
 	back      *inputs.Button
 	next      *inputs.Button
@@ -92,7 +84,7 @@ type ProjectDialog struct {
 	// OnCreate fires when the user confirms with a valid path (and server
 	// URL for the existing-server kind). kind is the selected ProjectKind*;
 	// path is the chosen project directory. Hosts read Shell, ServerURL,
-	// PluginSelection, and ThemeTokens for the rest. The host owns
+	// and ThemeTokens for the rest. The host owns
 	// scaffolding and dismissing the dialog.
 	OnCreate func(kind int, path string)
 
@@ -120,7 +112,6 @@ func (d *ProjectDialog) Wire() {
 	d.path, _ = core.FindByID(d, "project-dialog-path").(*inputs.TextInput)
 	d.shell, _ = core.FindByID(d, "project-dialog-shell").(*inputs.RadioButton)
 	d.status, _ = core.FindByID(d, "project-dialog-status").(*inputs.NotificationList)
-	d.plugins, _ = core.FindByID(d, "project-dialog-plugins").(*inputs.Checkbox)
 	d.back, _ = core.FindByID(d, "project-dialog-back").(*inputs.Button)
 	d.next, _ = core.FindByID(d, "project-dialog-next").(*inputs.Button)
 
@@ -253,21 +244,6 @@ func (d *ProjectDialog) Shell() string {
 		return variants[d.shell.SelectedIndex]
 	}
 	return models.LayoutRailName()
-}
-
-// PluginSelection reports the core omni plugins the user checked, in wizard
-// display order.
-func (d *ProjectDialog) PluginSelection() []string {
-	if d.plugins == nil {
-		return nil
-	}
-	var out []string
-	for _, idx := range d.plugins.SelectedIndexes() {
-		if idx >= 0 && idx < len(CorePlugins) {
-			out = append(out, CorePlugins[idx])
-		}
-	}
-	return out
 }
 
 // ThemeTokens snapshots the currently-live theme tokens (including any
