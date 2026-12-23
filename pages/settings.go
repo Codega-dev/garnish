@@ -226,7 +226,9 @@ func (s *Settings) bindField(id, label, initial string, set func(string)) {
 // bindSecretField binds a credential field without ever seeding it: the
 // value would echo. The placeholder names the state (configured or not);
 // typing replaces wholesale and select-all delete clears, saved per
-// keystroke like every field on this page.
+// keystroke like every field on this page. Like the other text fields it
+// keeps what was typed when the save fails, so the field and the
+// configuration agree and the next successful save writes it.
 func (s *Settings) bindSecretField(id string, isSet bool, set func(string)) {
 	in, ok := core.FindByID(s, id).(*inputs.TextInput)
 	if !ok || in == nil {
@@ -239,11 +241,8 @@ func (s *Settings) bindSecretField(id string, isSet bool, set func(string)) {
 		in.SetPlaceholder("not set")
 	}
 	in.SubscribeChanged(func(v string) {
-		prev := s.cfg
 		set(v)
-		if !s.persist("the API key") {
-			s.cfg = prev
-		}
+		s.persist("the API key")
 		s.refreshSignInState()
 	})
 }

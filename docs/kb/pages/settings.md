@@ -40,9 +40,9 @@ silent. The page raises an error toast on the topic `settings: save`
 saying which setting could not be saved and the underlying reason; it
 never prints the key or any token. A later failure replaces the toast, and
 the next successful save clears it. Where the control can show what is
-persisted, it does: the ask-first switch and the API key's configuration
-snap back to the stored value. The text fields keep what was typed, so the
-next successful save writes it.
+persisted, it does: the ask-first switch snaps back to the stored value. The
+text fields, the API key field included, keep what was typed and the
+configuration keeps it too, so the next successful save writes it.
 
 Sign-out is all or nothing. The key is cleared from the configuration, the
 field and the signed-in line only once the file has been written; if the
