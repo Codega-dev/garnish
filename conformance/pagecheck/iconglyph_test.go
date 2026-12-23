@@ -293,8 +293,10 @@ func iconFindingsFor(fs []conformance.Finding, kind, id string) []conformance.Fi
 }
 
 // TestUndrawableTextFlagsTofu pins the live text check: a Label, a Button, an
-// Avatar and a Tree column carrying a rune the UI font lacks are flagged with
-// the right rune, while covered text ("→ ok", "×") is not.
+// Avatar and a Tree column carrying a rune neither the UI font nor its
+// fallback can draw (U+2709, U+25BE and two Private Use code points) are
+// flagged with the right rune, while covered text ("→ ok", "×") is not.
+// Runes the fallback font covers are drawable too: "⊖" flags nothing.
 func TestUndrawableTextFlagsTofu(t *testing.T) {
 	withLightTheme(t)
 
@@ -302,11 +304,12 @@ func TestUndrawableTextFlagsTofu(t *testing.T) {
 	root.SetLayout(layout.NewVerticalLayout(0))
 	root.AddChild(inputs.NewLabel("lbl", "✉ hi"))
 	root.AddChild(inputs.NewButton("btn", "▾"))
-	root.AddChild(inputs.NewAvatar("av", "⊖"))
+	root.AddChild(inputs.NewAvatar("av", "\uE000"))
 	root.AddChild(inputs.NewLabel("ok1", "→ ok"))
 	root.AddChild(inputs.NewButton("ok2", "×"))
+	root.AddChild(inputs.NewLabel("ok3", "⊖"))
 	tr := inputs.NewTree("tree")
-	tr.SetColumns([]inputs.TreeColumn{{Title: "Δ"}})
+	tr.SetColumns([]inputs.TreeColumn{{Title: "\uE001"}})
 	root.AddChild(tr)
 	root.Measure(render.Constraints{MaxW: 800, MaxH: 600})
 	root.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
@@ -319,8 +322,8 @@ func TestUndrawableTextFlagsTofu(t *testing.T) {
 	}{
 		{"lbl", '✉', "label"},
 		{"btn", '▾', "button"},
-		{"av", '⊖', "avatar"},
-		{"tree", 'Δ', "tree column"},
+		{"av", '\uE000', "avatar"},
+		{"tree", '\uE001', "tree column"},
 	} {
 		fs := liveFindings(got, conformance.RuleUndrawableText, tc.id)
 		if len(fs) != 1 {
@@ -340,7 +343,7 @@ func TestUndrawableTextFlagsTofu(t *testing.T) {
 			t.Errorf("finding for %q does not name its kind %q: %q", tc.id, tc.kind, fs[0].Message)
 		}
 	}
-	for _, id := range []string{"ok1", "ok2"} {
+	for _, id := range []string{"ok1", "ok2", "ok3"} {
 		if fs := liveFindings(got, conformance.RuleUndrawableText, id); len(fs) != 0 {
 			t.Errorf("covered text %q must not flag, got %v", id, fs)
 		}
