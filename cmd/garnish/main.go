@@ -416,11 +416,19 @@ func main() {
 		// backend. Built here (post-sign-in) so the omni backend captures the
 		// per-user data token; re-runs on re-auth pick up a fresh one.
 		omniFS, _, _ := cards.NewFileSource(cards.SourceOmniFiles)
-		res := imageloader.New(omniFS)
+		res := imageloader.New(omniFS, func() string {
+			if mp, ok := g.mw.Root.(*pages.MainPage); ok && mp != nil {
+				return mp.ProjectRoot()
+			}
+			return ""
+		})
 		inputs.SetDefaultImageLoader(res.Load, res)
 
 		shell := pages.NewMainPageWithProject(startupProject)
 		shell.SetFonts(bundledEnv)
+		if problem := themestate.PendingLoadProblem(); problem != "" {
+			shell.NotifyThemeLoadProblem(problem)
+		}
 		// The window title follows the open project (MainPage computes,
 		// main applies — pages must not import the ebiten driver). The
 		// constructor runs before this assignment, so refresh explicitly;

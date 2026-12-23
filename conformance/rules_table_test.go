@@ -31,7 +31,6 @@ func TestRuleTableOrder(t *testing.T) {
 		"leaky-import",
 		"make-constructor",
 		"named-spacing",
-		"no-reflect-method-lookup",
 		"no-runtime-reflect",
 		"children-draw-pairing",
 		"raw-type",

@@ -94,12 +94,17 @@ func TestCheckNoRuntimeReflect(t *testing.T) {
 		t.Errorf("comment.go: comment mention must not flag (AST/import-based), got %d", n)
 	}
 
-	// Consumer tier (garnish desktop) may use reflect.
+	// The Consumer tier is not exempt: no-runtime-reflect covers all of
+	// garnish, so the same import flags there with the garnish message.
 	cfg2 := fixtureRoot(t, Consumer, map[string]string{
 		"c.go": "package w\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
 	})
-	if n := len(CheckNoRuntimeReflect(cfg2)); n != 0 {
-		t.Errorf("consumer tier reflect must not flag, got %d", n)
+	got2 := CheckNoRuntimeReflect(cfg2)
+	if n := len(findingsIn(got2, "c.go")); n != 1 {
+		t.Errorf("consumer tier reflect must flag too, got %d", n)
+	}
+	if msg := findingsIn(got2, "c.go")[0].Message; !strings.Contains(msg, "do not import reflect") {
+		t.Errorf("consumer finding must carry the garnish message, got %q", msg)
 	}
 }
 

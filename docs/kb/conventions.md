@@ -340,6 +340,16 @@ that must fail to compile.
 both this repository and glimmer's styling rules, since glimmer cannot
 import a consumer to check itself.
 
+CI takes its sibling repositories from `go.mod`, not from a committed
+checkout list: `.github/clone-siblings.sh` reads `go mod edit -json`,
+takes every `replace` target under `../`, and shallow-clones each one at
+its main branch from `https://github.com/$GITHUB_REPOSITORY_OWNER/<name>`
+— no token, no secret, no pin file. The script is transitive (the
+siblings' own go.mod files may replace further `../` paths) and is copied
+into each repository separately, because each must be able to start
+alone. `TestCIClonesSiblingsFromGoMod` (`conformance/ci_workflow_test.go`)
+pins that shape.
+
 Every rule has a row in [the rule index](conformance/rules.md) with its scope, check, backlog state (`listed` or `empty`) and page; mci reads that page to keep one Conformance ticket per rule, so a change that adds a rule, empties a rule's backlog or gives an empty rule a backlog entry updates its row.
 
 ### Two test tiers

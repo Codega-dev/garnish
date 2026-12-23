@@ -36,8 +36,6 @@ func ruleTable() []Rule {
 		Rule{Name: ruleMakeConstructor, Severity: Blocking, RLWeight: 0.10, Check: CheckMakeConstructor},
 		// namedspacing.go
 		Rule{Name: ruleNamedSpacing, Severity: Advisory, RLWeight: 0.0, Check: CheckNamedSpacing},
-		// nomethodlookup.go
-		Rule{Name: ruleNoMethodLookup, Severity: Blocking, Check: CheckNoReflectMethodLookup},
 		// noreflect.go
 		Rule{Name: ruleNoReflect, Severity: Blocking, Check: CheckNoRuntimeReflect},
 		// overrides.go

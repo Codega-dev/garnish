@@ -182,7 +182,7 @@ func TestPalette_FilteredGroupBuildsDraggableRows(t *testing.T) {
 // stays mounted (the drag source is never unmounted mid-gesture).
 func TestPalette_SearchFiltersToDraggableRows(t *testing.T) {
 	chrome := cards.NewPalette()
-	bindPalette(chrome, catalog.New())
+	bindPalette(chrome, catalog.New(), nil)
 	tree := chrome.Tree()
 	if tree == nil {
 		t.Fatal("bound palette has no tree")

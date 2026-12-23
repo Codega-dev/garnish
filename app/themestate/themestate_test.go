@@ -24,22 +24,22 @@ func TestUndoRedo(t *testing.T) {
 	EditTokens(func(tk *theme.Tokens) { tk.Primary = a })
 	EditTokens(func(tk *theme.Tokens) { tk.Primary = b })
 
-	if !Undo() || Logical().Primary != a {
-		t.Fatalf("undo 1: Primary=%v want %v", Logical().Primary, a)
+	if ok, err := Undo(); err != nil || !ok || Logical().Primary != a {
+		t.Fatalf("undo 1: ok=%v err=%v Primary=%v want %v", ok, err, Logical().Primary, a)
 	}
-	if !Undo() || Logical().Primary != orig {
-		t.Fatalf("undo 2: Primary=%v want orig %v", Logical().Primary, orig)
+	if ok, err := Undo(); err != nil || !ok || Logical().Primary != orig {
+		t.Fatalf("undo 2: ok=%v err=%v Primary=%v want orig %v", ok, err, Logical().Primary, orig)
 	}
-	if Undo() {
-		t.Fatal("undo past start should return false")
+	if ok, err := Undo(); err != nil || ok {
+		t.Fatalf("undo past start: ok=%v err=%v, want false, nil", ok, err)
 	}
-	if !Redo() || Logical().Primary != a {
-		t.Fatalf("redo 1: Primary=%v want %v", Logical().Primary, a)
+	if ok, err := Redo(); err != nil || !ok || Logical().Primary != a {
+		t.Fatalf("redo 1: ok=%v err=%v Primary=%v want %v", ok, err, Logical().Primary, a)
 	}
 	// A new edit after undo invalidates redo.
 	EditTokens(func(tk *theme.Tokens) { tk.Primary = b })
-	if Redo() {
-		t.Fatal("redo after a fresh edit should return false")
+	if ok, err := Redo(); err != nil || ok {
+		t.Fatalf("redo after a fresh edit: ok=%v err=%v, want false, nil", ok, err)
 	}
 }
 
@@ -56,11 +56,11 @@ func TestCoalesce(t *testing.T) {
 	if Logical().SpacingBase != orig+9 {
 		t.Fatalf("coalesced value: got %d want %d", Logical().SpacingBase, orig+9)
 	}
-	if !Undo() || Logical().SpacingBase != orig {
-		t.Fatalf("one undo should revert the whole burst: got %d want %d", Logical().SpacingBase, orig)
+	if ok, err := Undo(); err != nil || !ok || Logical().SpacingBase != orig {
+		t.Fatalf("one undo should revert the whole burst: ok=%v err=%v got %d want %d", ok, err, Logical().SpacingBase, orig)
 	}
-	if Undo() {
-		t.Fatal("burst should have been a single step")
+	if ok, err := Undo(); err != nil || ok {
+		t.Fatalf("burst should have been a single step: ok=%v err=%v", ok, err)
 	}
 }
 
@@ -208,8 +208,8 @@ func TestEditorChromePersistsAndUndoes(t *testing.T) {
 
 	Init()
 	EditEditorChrome("", func(c *EditorChrome) { c.CodeBorder = bg })
-	if !Undo() || LogicalEditorChrome().CodeBorder.A != 0 {
-		t.Fatalf("undo did not revert the chrome edit: %+v", LogicalEditorChrome())
+	if ok, err := Undo(); err != nil || !ok || LogicalEditorChrome().CodeBorder.A != 0 {
+		t.Fatalf("undo did not revert the chrome edit: ok=%v err=%v %+v", ok, err, LogicalEditorChrome())
 	}
 
 	// A file from before EditorChrome existed: bare Tokens JSON.

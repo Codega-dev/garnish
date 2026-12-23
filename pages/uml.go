@@ -352,6 +352,14 @@ func (u *Uml) importServerSchema() {
 	}()
 }
 
+// Layout runs the page's own layout pass, then repositions the empty-state
+// label from the canvas's new bounds so a layout that moves the canvas (for
+// example the groups row appearing) never leaves the label outside it.
+func (u *Uml) Layout(r render.Rect) {
+	u.BaseWidget.Layout(r)
+	u.placeEmptyState()
+}
+
 // Update drains the async DSL fetch and any marshalled UI work on every frame.
 func (u *Uml) Update() {
 	u.pollImport()
@@ -360,8 +368,8 @@ func (u *Uml) Update() {
 	u.runPendingEdges()
 	// The empty-state label is an overlay child the diagram's own layout
 	// does not position, so re-stamp its bounds from the canvas's current
-	// rect every frame — a bounds stamp from before a layout pass would
-	// leave it outside the canvas after a resize.
+	// rect every frame as well as from Layout; visibility can change between
+	// layout passes.
 	u.refreshEmptyState()
 }
 

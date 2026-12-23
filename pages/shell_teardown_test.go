@@ -79,7 +79,7 @@ func openedShellRef(t *testing.T, id string, paintSweep bool) weak.Pointer[MainP
 	t.Run(id, func(t *testing.T) {
 		f := newFakeOmni(t, smokeDSL)
 		useFakeOmni(t, f)
-		shell, page, viewport := openPage(t, id)
+		shell, page, viewport := openPageUntilPainted(t, id)
 		if paintSweep {
 			requirePageArea(t, id, page.Bounds())
 		}

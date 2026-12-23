@@ -265,7 +265,7 @@ func (l *Loop) runTool(ctx context.Context, byName map[string]Tool, call ToolCal
 	if !ok {
 		return fmt.Sprintf("invalid arguments for %q: not valid JSON", call.Name), OutcomeError, nil
 	}
-	if !def.ReadOnly {
+	if !mayRunWithoutAsking(def) {
 		allow, err := l.Approver.Approve(ctx, call.Name, approveSummary(call), call.Arguments)
 		if err != nil {
 			return "", "", err

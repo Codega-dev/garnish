@@ -2,10 +2,9 @@
 // Claude Design system reads: every family except type is a LIST of
 // {name, value, usage}, light theme first, names the Go identifiers verbatim.
 //
-// It walks theme.Tokens by reflection so a role added in Go appears here with
-// no list to maintain. That is acceptable ONLY because this package is imported
-// by dev tooling — cmd/design-bundle and mci's design rounds — and never by
-// shipped or wasm code, where runtime reflection is off the table.
+// It reads the generated app/themefields list so a role added in Go appears
+// here with no list to maintain. No runtime reflection is involved: the
+// generator reads theme.Tokens at build time and emits typed readers.
 //
 // **invariant:** the colour token list names exactly the exported color.RGBA
 // fields of theme.Tokens that are non-transparent in at least one theme; the
@@ -17,10 +16,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
-	"reflect"
 	"strings"
 	"time"
 
+	"example.com/garnish/app/themefields"
 	"example.com/garnish/app/themestate"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/themes"
@@ -31,21 +30,17 @@ type colorTok struct {
 	Light, Dark color.RGBA
 }
 
-// walkColors enumerates the color roles of theme.Tokens in declaration order.
+// walkColors enumerates the color roles of theme.Tokens in declaration order
+// from the generated themefields list.
 func walkColors(light, dark theme.Tokens) []colorTok {
 	var out []colorTok
-	lv, dv := reflect.ValueOf(light), reflect.ValueOf(dark)
-	rgba := reflect.TypeOf(color.RGBA{})
-	for i := 0; i < lv.NumField(); i++ {
-		f := lv.Type().Field(i)
-		if !f.IsExported() || f.Type != rgba {
+	for _, f := range themefields.Fields {
+		if f.Kind != themefields.KindColor {
 			continue
 		}
-		out = append(out, colorTok{
-			Name:  f.Name,
-			Light: lv.Field(i).Interface().(color.RGBA),
-			Dark:  dv.Field(i).Interface().(color.RGBA),
-		})
+		l, _ := f.Color(light)
+		d, _ := f.Color(dark)
+		out = append(out, colorTok{Name: f.Name, Light: l, Dark: d})
 	}
 	return out
 }

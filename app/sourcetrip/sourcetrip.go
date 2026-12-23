@@ -25,7 +25,6 @@ import (
 	"go/printer"
 	"go/token"
 	"image/color"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,7 +33,6 @@ import (
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/widgetschema"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/command"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -440,8 +438,14 @@ func ApplyProps(w core.Widget, props map[string]interface{}) {
 func applyField(w core.Widget, f widgetschema.Field, raw interface{}) {
 	switch {
 	case f.Element != nil:
-		if v, ok := mapsToTypedSlice(f.Get(w), raw); ok {
-			f.Set(w, v)
+		items := asIfaceSlice(raw)
+		if items == nil {
+			if s, ok := raw.([]interface{}); ok {
+				items = s
+			}
+		}
+		if items != nil {
+			f.Set(w, f.FromMaps(items))
 		}
 	case f.GoType == "[]string":
 		f.Set(w, stringsFromAny(raw))
@@ -1782,7 +1786,7 @@ func EmitInPackage(typeName, varName, id, targetPkg string, props map[string]int
 			// true, a selection index of -1) must round-trip an explicit zero or
 			// the reload restores the default.
 			if zero, isZero := explicitZeroLit(f, raw); isZero {
-				if def, known := fieldDefault(f); known && def != nil && !reflect.ValueOf(def).IsZero() {
+				if def, known := fieldDefault(f); known && def != nil && !widgetschema.IsZero(def) {
 					if writesSetter(f) {
 						lines = append(lines, fmt.Sprintf("%s.Set%s(%s)", varName, f.Name, zero))
 					} else {
@@ -5031,93 +5035,6 @@ func styleBox(sm map[string]interface{}, prefix string) render.Box {
 
 // --- reflection-based prop → field value (shared with the inspector) -------
 
-func mapsToTypedSlice(current any, raw any) (any, bool) {
-	ct := reflect.TypeOf(current)
-	if ct == nil || ct.Kind() != reflect.Slice {
-		return nil, false
-	}
-	items, ok := raw.([]interface{})
-	if !ok {
-		return nil, false
-	}
-	out := reflect.MakeSlice(ct, 0, len(items))
-	for _, it := range items {
-		m, ok := it.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		out = reflect.Append(out, mapToStructValue(ct.Elem(), m))
-	}
-	return out.Interface(), true
-}
-
-func mapToStructValue(t reflect.Type, m map[string]interface{}) reflect.Value {
-	isPtr := t.Kind() == reflect.Pointer
-	st := t
-	if isPtr {
-		st = t.Elem()
-	}
-	v := reflect.New(st).Elem()
-	if st.Kind() == reflect.Struct {
-		for i := 0; i < st.NumField(); i++ {
-			sf := st.Field(i)
-			if !sf.IsExported() {
-				continue
-			}
-			if raw, ok := m[sf.Name]; ok {
-				assignReflect(v.Field(i), raw)
-			}
-		}
-	}
-	if isPtr {
-		p := reflect.New(st)
-		p.Elem().Set(v)
-		return p
-	}
-	return v
-}
-
-func assignReflect(dst reflect.Value, raw any) {
-	if !dst.CanSet() {
-		return
-	}
-	switch dst.Kind() {
-	case reflect.String:
-		if s, ok := raw.(string); ok {
-			dst.SetString(s)
-		}
-	case reflect.Bool:
-		if b, ok := raw.(bool); ok {
-			dst.SetBool(b)
-		}
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		dst.SetInt(int64(coerceInt(raw)))
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		if n := coerceInt(raw); n >= 0 {
-			dst.SetUint(uint64(n))
-		}
-	case reflect.Float32, reflect.Float64:
-		dst.SetFloat(coerceFloat(raw))
-	case reflect.Slice:
-		if v, ok := mapsToTypedSlice(reflect.MakeSlice(dst.Type(), 0, 0).Interface(), raw); ok {
-			dst.Set(reflect.ValueOf(v))
-		}
-	case reflect.Func:
-		// A "command" element field arrives as the action-id string; bind it
-		// to the live func() via command.Cmd so clicking the item in the
-		// canvas preview dispatches the command. Only the niladic func()
-		// shape (MenuItem.OnClick) is bound.
-		if name, ok := raw.(string); ok && name != "" && dst.Type() == reflect.TypeOf((func())(nil)) {
-			dst.Set(reflect.ValueOf(command.Cmd(name)))
-		}
-	default:
-		rv := reflect.ValueOf(raw)
-		if rv.IsValid() && rv.Type().AssignableTo(dst.Type()) {
-			dst.Set(rv)
-		}
-	}
-}
-
 func stringsFromAny(raw any) []string {
 	switch s := raw.(type) {
 	case []string:
@@ -5177,11 +5094,6 @@ func currentEnumConst(name string) string {
 }
 
 func enumValueFromAny(f widgetschema.Field, raw any, w core.Widget) (any, bool) {
-	cur := f.Get(w)
-	t := reflect.TypeOf(cur)
-	if t == nil || t.Kind() < reflect.Int || t.Kind() > reflect.Int64 {
-		return nil, false
-	}
 	var val int64
 	switch r := raw.(type) {
 	case string:
@@ -5193,9 +5105,7 @@ func enumValueFromAny(f widgetschema.Field, raw any, w core.Widget) (any, bool) 
 	default:
 		val = int64(coerceInt(raw))
 	}
-	rv := reflect.New(t).Elem()
-	rv.SetInt(val)
-	return rv.Interface(), true
+	return widgetschema.EnumOf(f.GoType, val)
 }
 
 // matchEnumOption resolves a constant name as spelled in source (or stored by
@@ -6794,7 +6704,7 @@ func dropZeroDefaults(typeName, id string, props map[string]interface{}) {
 		_ = glimcat.ApplyVariant(w, catalogBaseName(typeName), vn)
 	}
 	for _, f := range zeroFields {
-		if def := f.Get(w); def == nil || reflect.ValueOf(def).IsZero() {
+		if def := f.Get(w); def == nil || widgetschema.IsZero(def) {
 			delete(props, f.Name)
 		}
 	}
