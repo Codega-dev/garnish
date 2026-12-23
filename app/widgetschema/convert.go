@@ -56,6 +56,17 @@ func coerceUintAny(v any) (uint64, bool) {
 	return uint64(int64(f)), true
 }
 
+// ElementCodec returns the prop-map conversion pair for an element-slice GoType
+// (the same pair Field.FromMaps/ToMaps carry), including the two tree slices
+// SeedFromLive produces. ok is false when goType has no codec.
+func ElementCodec(goType string) (fromMaps func([]any) any, toMaps func(any) []any, ok bool) {
+	c, ok := schemaElementCodecs[goType]
+	if !ok {
+		return nil, nil, false
+	}
+	return c.FromMaps, c.ToMaps, true
+}
+
 // commandFromAny binds a prop-map command name through command.Cmd, matching
 // the old reflective func() assignment rule.
 func commandFromAny(v any) func() {

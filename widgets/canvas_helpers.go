@@ -1,78 +1,40 @@
 package widgets
 
 import (
-	"reflect"
-
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/widgetschema"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// SeedFromLive reflects over the typed slice returned by get(live) and
-// converts each element struct into a map[string]interface{} keyed by
-// exported field name. Function-typed fields are skipped (they can't be
-// represented as props and the element schema excludes them too). Nested
-// slice-of-struct fields recurse. Returns an empty slice when live is nil
-// or the value isn't a slice.
+// SeedFromLive converts the typed slice returned by get(live) into a
+// []interface{} of prop maps using the generated element codec for its GoType.
+// Returns an empty slice when live is nil or the value isn't a convertible
+// slice.
 func SeedFromLive(live core.Widget, get func(core.Widget) any) []interface{} {
 	if live == nil || get == nil {
 		return []interface{}{}
 	}
-	v := reflect.ValueOf(get(live))
-	if v.Kind() == reflect.Pointer {
-		v = v.Elem()
-	}
-	if v.Kind() != reflect.Slice {
+	v := get(live)
+	if v == nil {
 		return []interface{}{}
 	}
-	out := make([]interface{}, 0, v.Len())
-	for i := 0; i < v.Len(); i++ {
-		out = append(out, structToMap(v.Index(i)))
-	}
-	return out
-}
-
-// structToMap converts a struct value (or pointer to one) into a
-// map[string]interface{} of its exported, non-function fields, recursing
-// into nested struct slices. Non-struct values produce an empty map.
-func structToMap(v reflect.Value) map[string]interface{} {
-	for v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			return map[string]interface{}{}
+	goType := widgetschema.GoTypeOf(v)
+	if goType == "" {
+		switch v.(type) {
+		case []*inputs.TreeNode:
+			goType = "[]*inputs.TreeNode"
+		case []inputs.TreeColumn:
+			goType = "[]inputs.TreeColumn"
 		}
-		v = v.Elem()
 	}
-	if v.Kind() != reflect.Struct {
-		return map[string]interface{}{}
+	_, toMaps, ok := widgetschema.ElementCodec(goType)
+	if !ok || toMaps == nil {
+		return []interface{}{}
 	}
-	t := v.Type()
-	out := map[string]interface{}{}
-	for i := 0; i < t.NumField(); i++ {
-		sf := t.Field(i)
-		if !sf.IsExported() {
-			continue
-		}
-		fv := v.Field(i)
-		switch fv.Kind() {
-		case reflect.Func:
-			continue
-		case reflect.Slice:
-			if fv.Type().Elem().Kind() == reflect.Struct ||
-				(fv.Type().Elem().Kind() == reflect.Pointer && fv.Type().Elem().Elem().Kind() == reflect.Struct) {
-				sub := make([]interface{}, 0, fv.Len())
-				for j := 0; j < fv.Len(); j++ {
-					sub = append(sub, structToMap(fv.Index(j)))
-				}
-				out[sf.Name] = sub
-				continue
-			}
-			sub := make([]interface{}, 0, fv.Len())
-			for j := 0; j < fv.Len(); j++ {
-				sub = append(sub, fv.Index(j).Interface())
-			}
-			out[sf.Name] = sub
-		default:
-			out[sf.Name] = fv.Interface()
-		}
+	out := toMaps(v)
+	if out == nil {
+		out = []interface{}{}
 	}
 	return out
 }
