@@ -51,9 +51,11 @@ Four small seams, each faked in tests:
   `HasTier("strong")` asks whether the strong seat is configured.
 - `ToolSource` — omni's `/mcp` with the person's credential:
   `initialize` once, `tools/list` cached for the session (refreshed on
-  demand), `tools/call`. `ReadOnly` follows `annotations.readOnlyHint`;
-  an absent hint means the tool writes. An `isError` result returns as
-  text with `isError` true, so the model can read and correct it.
+  demand), `tools/call`. `ReadOnly` follows `annotations.readOnlyHint`
+  as the server reported it; an absent hint means the tool writes.
+  `Owner` follows `_meta` `omni/owner`, empty when the server reports
+  none. An `isError` result returns as text with `isError` true, so the
+  model can read and correct it.
   `Combine` presents several sources as one and refuses duplicate
   names; `CombineFirstWins` lets the first source keep a clashed name
   (logged once) and serves the built-in backend's omni-plus-action pair.
@@ -63,8 +65,9 @@ Four small seams, each faked in tests:
   an error tool result ("unknown tool …: it is not in this session's
   tool list") that never reaches the wrapped source. No patterns means
   no tools.
-- `Approver` — the person: `Approve(name, summary, detail)`; a refusal
-  becomes a tool result saying the person declined.
+- `Approver` — the person: `Approve(name, summary, detail)`; the loop
+  asks for every call it may not run unasked (see "Approvals"), and a
+  refusal becomes a tool result saying the person declined.
 
 `Loop` holds the seams, a system prompt, a step limit (default 12), a
 tier, the ticket id and any tool results produced but not yet sent.
@@ -107,8 +110,9 @@ and model turn over the shared plugin transport, tools from omni's
 `/mcp` as the signed-in person together with the application's action
 tools — and sets it as the chat's service, so sends, stop and clear
 travel the widget's service path. The approver is the hosted chat's
-approval card: every tool that is not read-only asks first, one call at
-a time, carrying the tool name, a one-line summary and the full
+approval card: a call that does not qualify to run unasked — a write,
+or a read-only tool not owned by omni, mci or search — asks first, one
+call at a time, carrying the tool name, a one-line summary and the full
 arguments as detail. The panel receives the application's action
 registry (`SetActionRegistry`, wired from `HostEnv.Commands` in
 `Designer.RegisterCommands`): a panel with no registry offers no action
@@ -305,9 +309,10 @@ read.
    on each event; a two-second timer refetches while a row streams, so
    a missed event cannot stall a turn.
 5. When the row lands `done` with tool calls, run each call in order:
-   ask the approver unless the tool is read-only, call the tool, keep
-   its result and sink; the results of all the calls travel together in
-   the next `StartTurn`'s `tool_results`, in call order, with no text.
+   ask the approver unless the tool is read-only and owned by omni, mci
+   or search, call the tool, keep its result and sink; the results of
+   all the calls travel together in the next `StartTurn`'s
+   `tool_results`, in call order, with no text.
 6. End when a `done` row has no tool calls. An unknown tool name or
    arguments that are not valid JSON become an error tool result, not
    a failure of the turn — and neither is a tool error or a decline:
@@ -357,12 +362,16 @@ reloaded session shows the same list.
 
 ## Approvals
 
-Every tool that is not read-only asks the person first, one call at a
-time, in turn order: summary plus full arguments in, allow or deny
-out. Read-only tools never ask — searching and reading run straight
-through. A denial is not a failure: the loop keeps it as the call's
-result and the turn continues, so the model can try another way or say
-so.
+A tool runs without asking only when the server marks it read-only and
+omni attributes it (`_meta` `omni/owner`) to a trusted owner: `omni`,
+`mci` or `search` — a constant in `app/chatloop`, not a setting. Every
+other call asks the person first, one call at a time, in turn order:
+summary plus full arguments in, allow or deny out. Read-only tools owned
+by another plugin or with no reported owner ask (an older omni reports
+no owners, so every tool asks), and a tool that is not read-only always
+asks — never trusting the name. A denial is not a failure: the loop
+keeps it as the call's result and the turn continues, so the model can
+try another way or say so.
 
 ## The limits
 

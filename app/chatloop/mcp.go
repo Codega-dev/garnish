@@ -28,9 +28,10 @@ const mcpBodyLimit = 8 << 20
 // over POST) called as the signed-in person. It initializes once,
 // caches tools/list for the session, and calls tools/call per tool
 // run. ReadOnly follows the annotations.readOnlyHint hint; an absent
-// hint means the tool writes. An isError result returns as text with
-// isError true, so the model can read and correct it — only transport
-// and protocol failures are Go errors.
+// hint means the tool writes. Owner follows _meta "omni/owner"; an
+// absent entry means no owner is reported. An isError result returns as
+// text with isError true, so the model can read and correct it — only
+// transport and protocol failures are Go errors.
 type MCPSource struct {
 	origin     string
 	credential string
@@ -179,6 +180,9 @@ func (s *MCPSource) listTools(ctx context.Context) ([]Tool, error) {
 			Name        string          `json:"name"`
 			Description string          `json:"description"`
 			InputSchema json.RawMessage `json:"inputSchema"`
+			Meta        *struct {
+				OmniOwner string `json:"omni/owner"`
+			} `json:"_meta"`
 			Annotations *struct {
 				ReadOnlyHint bool `json:"readOnlyHint"`
 			} `json:"annotations"`
@@ -190,6 +194,9 @@ func (s *MCPSource) listTools(ctx context.Context) ([]Tool, error) {
 	tools := make([]Tool, 0, len(out.Tools))
 	for _, t := range out.Tools {
 		tool := Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}
+		if t.Meta != nil {
+			tool.Owner = t.Meta.OmniOwner
+		}
 		if t.Annotations != nil {
 			tool.ReadOnly = t.Annotations.ReadOnlyHint
 		}

@@ -7,7 +7,8 @@
 // Routing:
 //   - http:// or https://  → direct HTTP GET
 //   - omni://path          → the injected omni files.FS (the Files store)
-//   - anything else        → the local filesystem (os.ReadFile)
+//   - anything else        → the local filesystem, confined to the open
+//     project root (os.OpenRoot); paths outside the root are refused
 //
 // A Resolver satisfies glimmer's ImageLoader (its Load method) and ImagePoller
 // (its Poll method): register it with inputs.SetDefaultImageLoader(r.Load, r).
@@ -38,9 +39,14 @@ const maxImageBytes = 64 << 20 // 64 MiB
 // paths.
 // **invariant:** omni == nil means omni:// paths fail with a clear error rather
 // than panicking (e.g. a build with no server backend).
+// **invariant:** projectRoot == nil or returns "" means local paths are refused;
+// a relative path is resolved against the returned root, an absolute path is
+// allowed only when it lies inside the root, and os.OpenRoot rejects traversal
+// and symlinks that escape the root.
 type Resolver struct {
-	httpc *http.Client
-	omni  files.FS // optional; nil ⇒ omni:// unsupported
+	httpc       *http.Client
+	omni        files.FS      // optional; nil ⇒ omni:// unsupported
+	projectRoot func() string // optional; nil or "" ⇒ local paths refused
 
 	mu         sync.Mutex
 	pending    []func() // http deliveries awaiting the UI goroutine
@@ -49,10 +55,18 @@ type Resolver struct {
 
 // New returns a Resolver. omni is the files.FS backing omni:// paths (the omni
 // Files store); pass nil if omni image paths aren't supported in this build.
-func New(omni files.FS) *Resolver {
+// projectRoot, when non-nil, returns the current project root; pass nil (or a
+// function returning "") to refuse all local paths. The variadic form keeps
+// New(omni) working.
+func New(omni files.FS, projectRoot ...func() string) *Resolver {
+	var pr func() string
+	if len(projectRoot) > 0 {
+		pr = projectRoot[0]
+	}
 	return &Resolver{
-		httpc: &http.Client{Timeout: 30 * time.Second},
-		omni:  omni,
+		httpc:       &http.Client{Timeout: 30 * time.Second},
+		omni:        omni,
+		projectRoot: pr,
 	}
 }
 
@@ -66,9 +80,10 @@ func (r *Resolver) Load(src string, done func([]byte, error)) {
 		r.loadOmni(omniFSPath(src), done)
 	default:
 		// Local disk: synchronous, so done runs inline on the caller's (UI)
-		// goroutine. filepath.FromSlash lets the inspector keep forward-slash
-		// paths on Windows.
-		data, err := os.ReadFile(filepath.FromSlash(src))
+		// goroutine. Confined to the open project root: a nil/empty root or a
+		// path that does not stay inside it is refused. filepath.FromSlash lets
+		// the inspector keep forward-slash paths on Windows.
+		data, err := r.loadLocalFile(src)
 		done(data, err)
 	}
 }
@@ -135,6 +150,48 @@ func (r *Resolver) loadOmni(fsPath string, done func([]byte, error)) {
 	})
 }
 
+// loadLocalFile reads src from disk, confined to the open project root. It
+// returns an error naming src and stating it is outside the project when the
+// root is nil/empty or the path escapes it (including via ".." or a symlink).
+func (r *Resolver) loadLocalFile(src string) ([]byte, error) {
+	root := ""
+	if r.projectRoot != nil {
+		root = r.projectRoot()
+	}
+	if root == "" {
+		return nil, fmt.Errorf("imageloader: %s: outside the project", src)
+	}
+	p := filepath.FromSlash(src)
+	rel := p
+	if filepath.IsAbs(p) {
+		rp, err := filepath.Rel(root, p)
+		if err != nil {
+			return nil, fmt.Errorf("imageloader: %s: outside the project", src)
+		}
+		rel = rp
+	}
+	if !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("imageloader: %s: outside the project", src)
+	}
+	or, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("imageloader: %s: outside the project", src)
+	}
+	defer or.Close()
+	f, err := or.Open(rel)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxImageBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxImageBytes {
+		return nil, fmt.Errorf("imageloader: %s: image exceeds %d bytes", src, maxImageBytes)
+	}
+	return data, nil
+}
 func (r *Resolver) enqueue(fn func()) {
 	r.mu.Lock()
 	r.pending = append(r.pending, fn)

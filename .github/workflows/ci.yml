@@ -2,34 +2,78 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
+    branches: [main]
   pull_request:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # garnish and glimmer are checked out as siblings so the
-      # `replace github.com/ricochet2200/glimmer => ../glimmer` directive in go.mod
-      # resolves, and so the conformance suite finds glimmer source at its
-      # default GLIMMER_SRC (../glimmer).
+      # garnish is checked out into garnish/; every Go step runs with
+      # working-directory: garnish. The sibling modules the go.mod
+      # `replace` lines point at are cloned by .github/clone-siblings.sh
+      # from go.mod itself — no committed list, no token, no secret. The
+      # conformance suite finds the toolkit sibling's source at its
+      # default GLIMMER_SRC (the directory beside this one).
       - name: Check out garnish
         uses: actions/checkout@v4
         with:
           path: garnish
 
-      - name: Check out glimmer (sibling)
-        uses: actions/checkout@v4
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - name: Clone sibling modules from go.mod
+        working-directory: garnish
+        env:
+          # The siblings are public; the clone is credential-free.
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: bash .github/clone-siblings.sh .
+
+      # No garnish test reads a sibling repository's LFS images — the LFS
+      # goldens the tests read live in garnish's own testdata (pages/testdata,
+      # cards/testdata) — so the siblings are cloned with
+      # GIT_LFS_SKIP_SMUDGE=1 above and only garnish's LFS objects are
+      # fetched.
+      # The cache key is the hash of `git lfs ls-files -l`, so a change to
+      # the tracked LFS set starts a new cache entry.
+      - name: Git LFS cache key
+        id: lfs-key
+        working-directory: garnish
+        run: echo "key=lfs-${{ runner.os }}-$(git lfs ls-files -l | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Git LFS cache
+        uses: actions/cache@v4
         with:
-          # Same owner as this repo by default. If glimmer lives elsewhere,
-          # set `repository:` explicitly; if it is private, add a `token:`
-          # with read access (the default GITHUB_TOKEN only covers this repo).
-          repository: ${{ github.repository_owner }}/glimmer
-          path: glimmer
+          path: garnish/.git/lfs
+          key: ${{ steps.lfs-key.outputs.key }}
+          restore-keys: |
+            lfs-${{ runner.os }}-
+
+      - name: Pull Git LFS objects
+        working-directory: garnish
+        run: git lfs pull
+
+      - name: Check LFS testdata is real, not pointer files
+        working-directory: garnish
+        run: |
+          fail=0
+          while IFS= read -r -d '' f; do
+            case "/$f" in
+              */testdata/*) ;;
+              *) continue ;;
+            esac
+            if head -c 100 -- "$f" | grep -q '^version https://git-lfs'; then
+              echo "::error file=$f::LFS pointer file checked out instead of the image"
+              fail=1
+            fi
+          done < <(git ls-files -z)
+          exit $fail
 
       - uses: actions/setup-go@v5
         with:
-          go-version: stable
+          go-version-file: garnish/go.mod
+          cache-dependency-path: garnish/go.sum
 
       # Ebiten needs these system libraries to build/run on Linux.
       - name: Install Ebiten system dependencies
@@ -45,7 +89,8 @@ jobs:
 
       # xvfb provides a virtual display for the Ebiten-backed tests. The
       # conformance suite itself is headless-safe (it recovers GPU panics),
-      # but other garnish tests construct real widgets.
+      # but other garnish tests construct real widgets. TestConformance
+      # (the conformance gate) runs inside this step.
       - name: Test
         working-directory: garnish
         run: xvfb-run -a go test ./...
@@ -61,10 +106,3 @@ jobs:
       - name: Vet (shots harness)
         working-directory: garnish
         run: go vet -tags shots ./...
-
-      # Surface advisory conformance findings (catalog drift, missing size
-      # hints, gofmt, …) in the log without failing the build. Blocking
-      # findings already fail the Test step above via TestConformance.
-      - name: Conformance (advisory log)
-        working-directory: garnish
-        run: go test -run TestConformance -v ./conformance/ || true

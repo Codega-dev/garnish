@@ -13,12 +13,16 @@ package themestate
 
 import (
 	"encoding/json"
+	"fmt"
 	"image/color"
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
+
+	"example.com/garnish/app/atomicfile"
 
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -81,15 +85,16 @@ const coalesceWindow = 500 * time.Millisecond
 const undoLimit = 200
 
 var (
-	mu        sync.Mutex
-	logical   theme.Tokens // scale-1 source of truth (colors + logical geometry)
-	chrome    EditorChrome // scale-1 editor chrome, edited with logical
-	ready     bool
-	undoStack []state
-	redoStack []state
-	lastKey   string    // coalescing key of the most recent edit
-	lastAt    time.Time // time of the most recent edit
-	storePath string    // "" disables persistence (tests, headless tools)
+	mu                 sync.Mutex
+	logical            theme.Tokens // scale-1 source of truth (colors + logical geometry)
+	chrome             EditorChrome // scale-1 editor chrome, edited with logical
+	ready              bool
+	undoStack          []state
+	redoStack          []state
+	lastKey            string    // coalescing key of the most recent edit
+	lastAt             time.Time // time of the most recent edit
+	storePath          string    // "" disables persistence (tests, headless tools)
+	pendingLoadProblem string
 )
 
 // EnablePersistence points themestate at a JSON file under the user config dir
@@ -112,21 +117,21 @@ func defaultStorePath() string {
 	return filepath.Join(dir, "garnish", "theme.json")
 }
 
-// persist writes the current logical tokens to storePath. Best-effort: a
-// disabled store or any IO/encode error is silently ignored so an edit never
-// blocks on storage. Caller holds mu.
-func persist() {
+// persist writes the current logical tokens to storePath. A disabled store is a
+// no-op. IO/encode errors are returned to the caller; internal callers that
+// cannot surface them discard the result. Caller holds mu.
+func persist() error {
 	if storePath == "" {
-		return
+		return nil
 	}
 	data, err := json.MarshalIndent(persisted{Tokens: logical, EditorChrome: chrome, TypeScale: currentTypeScale, ColorRecipe: currentColorRecipe}, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(storePath), 0o755); err != nil {
-		return
+		return err
 	}
-	_ = os.WriteFile(storePath, data, 0o644)
+	return atomicfile.Write(storePath, data, 0o644)
 }
 
 // loadPersisted overlays the saved tokens (if any) onto base and returns it.
@@ -137,18 +142,28 @@ func persist() {
 // Categorical keeps base's palette.
 // Unmarshalling into the fully-derived base means a Tokens field added since the
 // file was written keeps its built-in default rather than zeroing out. A missing
-// or unreadable file leaves base untouched. Caller holds mu.
+// file leaves base untouched. A file that exists but cannot be read or parsed
+// is renamed aside with a .damaged-<timestamp> suffix, the base is loaded, and a
+// pending load problem is recorded so the user can be told. Caller holds mu.
 func loadPersisted(base theme.Tokens, baseChrome EditorChrome) (theme.Tokens, EditorChrome) {
 	if storePath == "" {
 		return base, baseChrome
 	}
 	data, err := os.ReadFile(storePath)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			damaged := renameDamagedStore()
+			pendingLoadProblem = fmt.Sprintf("the saved theme could not be read (%v); the damaged copy is at %s", err, damaged)
+		}
 		return base, baseChrome
 	}
 	data = migrateLegacyKeys(data)
 	p := persisted{Tokens: base, EditorChrome: baseChrome}
-	_ = json.Unmarshal(data, &p)
+	if err := json.Unmarshal(data, &p); err != nil {
+		damaged := renameDamagedStore()
+		pendingLoadProblem = fmt.Sprintf("the saved theme could not be read (%v); the damaged copy is at %s", err, damaged)
+		return base, baseChrome
+	}
 	// Migration: a file written before the base size moved to 18 carries
 	// BaseFontSize 16 with no TypeScale — that 16 is the old default, never a
 	// choice garnish offered. Move it to the built default's base (the current
@@ -161,6 +176,17 @@ func loadPersisted(base theme.Tokens, baseChrome EditorChrome) (theme.Tokens, Ed
 		p.Tokens = migrateColorRecipe(p.Tokens, base)
 	}
 	return p.Tokens, p.EditorChrome
+}
+
+// renameDamagedStore moves the current store aside with a .damaged-<timestamp>
+// suffix so a later save cannot overwrite it. It returns the destination path
+// (or the original path if the rename failed).
+func renameDamagedStore() string {
+	dst := storePath + ".damaged-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if err := os.Rename(storePath, dst); err != nil {
+		return storePath
+	}
+	return dst
 }
 
 // LegacyGroundKey is the JSON key the ground token was saved under before
@@ -314,6 +340,7 @@ func nearRGBA(a, b color.RGBA) bool {
 // load captures the built defaults and overlays the saved file. Caller holds mu.
 func load() {
 	tk, ch := captureLogical()
+	pendingLoadProblem = ""
 	logical, chrome = loadPersisted(tk, ch)
 	ready = true
 }
@@ -383,26 +410,27 @@ func SetUIScale(f float64) {
 }
 
 // EditTokens applies a discrete edit (one undo step) — e.g. a committed color
-// pick or font change.
-func EditTokens(edit func(*theme.Tokens)) {
-	EditTokensCoalesced("", edit)
+// pick or font change. It returns any error from persisting the edit.
+func EditTokens(edit func(*theme.Tokens)) error {
+	return EditTokensCoalesced("", edit)
 }
 
 // EditTokensCoalesced applies an edit that may coalesce with the previous one
 // into a single undo step when they share key and land within coalesceWindow —
 // for per-keystroke inputs (spacing/size/weight NumberInputs). An empty key
-// never coalesces (each call is its own undo step).
-func EditTokensCoalesced(key string, edit func(*theme.Tokens)) {
-	editState(key, func(tk *theme.Tokens, _ *EditorChrome) { edit(tk) })
+// never coalesces (each call is its own undo step). It returns any error from
+// persisting the edit; keyed edits defer the write to Save().
+func EditTokensCoalesced(key string, edit func(*theme.Tokens)) error {
+	return editState(key, func(tk *theme.Tokens, _ *EditorChrome) { edit(tk) })
 }
 
 // EditEditorChrome applies an edit to the editor chrome with the same undo,
 // coalescing and persistence rules as EditTokensCoalesced.
-func EditEditorChrome(key string, edit func(*EditorChrome)) {
-	editState(key, func(_ *theme.Tokens, ch *EditorChrome) { edit(ch) })
+func EditEditorChrome(key string, edit func(*EditorChrome)) error {
+	return editState(key, func(_ *theme.Tokens, ch *EditorChrome) { edit(ch) })
 }
 
-func editState(key string, edit func(*theme.Tokens, *EditorChrome)) {
+func editState(key string, edit func(*theme.Tokens, *EditorChrome)) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if !ready {
@@ -426,51 +454,51 @@ func editState(key string, edit func(*theme.Tokens, *EditorChrome)) {
 	// persist immediately. Keyed edits are per-keystroke bursts from a typed
 	// input; those persist on blur via Save() so we don't write per character.
 	if key == "" {
-		persist()
+		return persist()
 	}
+	return nil
 }
 
 // Save persists the current logical tokens immediately. The app calls it when a
 // typed input loses focus (the "done editing" boundary) so per-keystroke edits,
 // which apply live but skip the per-character write, are flushed to disk once.
-func Save() {
+// It returns any error from the atomic write so the caller can report it.
+func Save() error {
 	mu.Lock()
 	defer mu.Unlock()
-	persist()
+	return persist()
 }
 
-// Undo reverts the most recent edit step. Returns false when there's nothing to
-// undo.
-func Undo() bool {
+// Undo reverts the most recent edit step. It returns false when there's
+// nothing to undo, and any error from persisting the reverted state.
+func Undo() (bool, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(undoStack) == 0 {
-		return false
+		return false, nil
 	}
 	redoStack = append(redoStack, state{logical, chrome})
 	logical, chrome = undoStack[len(undoStack)-1].tokens, undoStack[len(undoStack)-1].chrome
 	undoStack = undoStack[:len(undoStack)-1]
 	lastKey = "" // a new edit after undo starts a fresh step
 	apply()
-	persist()
-	return true
+	return true, persist()
 }
 
-// Redo re-applies the most recently undone step. Returns false when there's
-// nothing to redo.
-func Redo() bool {
+// Redo re-applies the most recently undone step. It returns false when there's
+// nothing to redo, and any error from persisting the re-applied state.
+func Redo() (bool, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(redoStack) == 0 {
-		return false
+		return false, nil
 	}
 	undoStack = append(undoStack, state{logical, chrome})
 	logical, chrome = redoStack[len(redoStack)-1].tokens, redoStack[len(redoStack)-1].chrome
 	redoStack = redoStack[:len(redoStack)-1]
 	lastKey = ""
 	apply()
-	persist()
-	return true
+	return true, persist()
 }
 
 // apply rebuilds and installs the active theme from the logical source at the
@@ -497,4 +525,15 @@ func apply() {
 		ed.BlockSpacing.CodeBlockRadius = chrome.CodeBlockRadius
 	}
 	theme.SetTheme(th)
+}
+
+// PendingLoadProblem returns the pending theme load problem recorded during
+// Init, if any, and clears it so it is reported only once. It returns "" when
+// the store was missing or loaded cleanly.
+func PendingLoadProblem() string {
+	mu.Lock()
+	defer mu.Unlock()
+	msg := pendingLoadProblem
+	pendingLoadProblem = ""
+	return msg
 }

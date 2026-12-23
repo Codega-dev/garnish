@@ -5,6 +5,7 @@ import (
 	"image/color"
 
 	"example.com/garnish/app/fontstore"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/themestate"
 	garnishcards "example.com/garnish/cards"
 	"example.com/garnish/widgets"
@@ -18,6 +19,8 @@ import (
 
 // Pair tiles are a fixed width so the columns align; the height fits the On
 // swatch plus its tinted caption.
+var themeNotify notify.Func
+
 const (
 	themePairTileW = 160
 	themePairTileH = 48
@@ -60,6 +63,34 @@ func (p *ThemePage) SetFonts(env *fontstore.Env) {
 	}
 	p.fonts = env
 	walkFontPickers(p, func(fp *inputs.FontPicker) { wireFontPickerStore(fp, env) })
+}
+
+// SetNotify wires the shell's toast sink into the Theme page so a failed
+// theme save can be reported. Repeats of the same error land on one topic and
+// replace the earlier toast instead of stacking.
+func (p *ThemePage) SetNotify(fn notify.Func) {
+	themeNotify = fn
+}
+
+// reportThemeSaveError shows a failed theme save through the shell's toast
+// sink. Repeats of the same error map to the same topic, so a later attempt
+// replaces the earlier toast instead of stacking another.
+func reportThemeSaveError(err error) { reportThemeSaveErrorTo(themeNotify, err) }
+
+func reportThemeSaveErrorTo(fn notify.Func, err error) {
+	if err == nil {
+		return
+	}
+	fn.Error(saveTopic+"theme:"+err.Error(), "Theme save failed: "+err.Error())
+}
+
+// NotifyThemeLoadProblem shows a theme-store load problem through the shell's
+// toast sink. The theme store loads before the shell and its sink exist at
+// start-up, so main hands the pending problem here once the shell is built.
+func (s *MainPage) NotifyThemeLoadProblem(problem string) {
+	if problem != "" {
+		s.env.Notify.Error("theme", problem)
+	}
 }
 
 // walkFontPickers visits every FontPicker in w's subtree. FontCards expose their
@@ -331,11 +362,11 @@ func installEditorChrome(root core.Widget) {
 	}
 	chrome := func(set func(*themestate.EditorChrome, color.RGBA)) func(color.RGBA) {
 		return func(c color.RGBA) {
-			themestate.EditEditorChrome("", func(e *themestate.EditorChrome) { set(e, c) })
+			reportThemeSaveError(themestate.EditEditorChrome("", func(e *themestate.EditorChrome) { set(e, c) }))
 		}
 	}
 	colourField("theme-editor-colour-link", lg.LinkText, func(c color.RGBA) {
-		themestate.EditTokens(func(tk *theme.Tokens) { tk.LinkText = c })
+		reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { tk.LinkText = c }))
 	})
 	colourField("theme-editor-colour-strike", ch.StrikethroughText,
 		chrome(func(e *themestate.EditorChrome, c color.RGBA) { e.StrikethroughText = c }))
@@ -353,7 +384,7 @@ func installEditorChrome(root core.Widget) {
 		}
 		in.SetValue(float64(v))
 		in.SubscribeChanged(func(val float64) {
-			themestate.EditEditorChrome(id, func(e *themestate.EditorChrome) { set(e, int(val)) })
+			reportThemeSaveError(themestate.EditEditorChrome(id, func(e *themestate.EditorChrome) { set(e, int(val)) }))
 		})
 		persistOnBlur(in)
 	}
@@ -532,18 +563,18 @@ func wireBlockSpacing(card *garnishcards.FontCard, s fontCardSpec) {
 	if top := card.TopPaddingInput(); top != nil && s.setSpaceBefore != nil {
 		top.SetValue(float64(s.seed.SpaceBefore))
 		top.SubscribeChanged(func(v float64) {
-			themestate.EditTokensCoalesced("space-before:"+s.key, func(tk *theme.Tokens) {
+			reportThemeSaveError(themestate.EditTokensCoalesced("space-before:"+s.key, func(tk *theme.Tokens) {
 				s.setSpaceBefore(tk, int(v))
-			})
+			}))
 		})
 		persistOnBlur(top)
 	}
 	if bot := card.BottomPaddingInput(); bot != nil && s.setSpaceAfter != nil {
 		bot.SetValue(float64(s.seed.SpaceAfter))
 		bot.SubscribeChanged(func(v float64) {
-			themestate.EditTokensCoalesced("space-after:"+s.key, func(tk *theme.Tokens) {
+			reportThemeSaveError(themestate.EditTokensCoalesced("space-after:"+s.key, func(tk *theme.Tokens) {
 				s.setSpaceAfter(tk, int(v))
-			})
+			}))
 		})
 		persistOnBlur(bot)
 	}
@@ -566,7 +597,7 @@ func showLineSpacingControl(card *garnishcards.FontCard, seed theme.TextStyle, k
 	in.SetValue(v)
 	in.SetVisible(true)
 	in.SubscribeChanged(func(val float64) {
-		themestate.EditTokensCoalesced("linespacing:"+key, func(tk *theme.Tokens) { set(tk, val) })
+		reportThemeSaveError(themestate.EditTokensCoalesced("linespacing:"+key, func(tk *theme.Tokens) { set(tk, val) }))
 	})
 	persistOnBlur(in)
 }
@@ -594,7 +625,7 @@ func wireFontCard(card *garnishcards.FontCard, key string, fopts []fontOption, d
 			// rather than leaving the picker blank.
 			if name == "" {
 				if defaultIdx >= 0 && defaultIdx < len(fopts) {
-					themestate.EditTokens(func(tk *theme.Tokens) { setFamily(tk, fopts[defaultIdx]) })
+					reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { setFamily(tk, fopts[defaultIdx]) }))
 					fp.SetSelected(defaultIdx, true)
 					reseed()
 				}
@@ -602,7 +633,7 @@ func wireFontCard(card *garnishcards.FontCard, key string, fopts []fontOption, d
 			}
 			for _, o := range fopts {
 				if o.label == name {
-					themestate.EditTokens(func(tk *theme.Tokens) { setFamily(tk, o) })
+					reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { setFamily(tk, o) }))
 					reseed()
 					return
 				}
@@ -614,20 +645,20 @@ func wireFontCard(card *garnishcards.FontCard, key string, fopts []fontOption, d
 		// it persists immediately like the colour tiles, and re-seeds so any ramp
 		// caption painted in this on-colour updates at once.
 		cf.SubscribeChanged(func(c color.RGBA) {
-			themestate.EditTokens(func(tk *theme.Tokens) { setColor(tk, c) })
+			reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { setColor(tk, c) }))
 			reseed()
 		})
 	}
 	if rem := card.SizeRemInput(); rem != nil {
 		rem.SubscribeChanged(func(val float64) {
-			themestate.EditTokensCoalesced("typo-rem:"+key, func(tk *theme.Tokens) { setRem(tk, val) })
+			reportThemeSaveError(themestate.EditTokensCoalesced("typo-rem:"+key, func(tk *theme.Tokens) { setRem(tk, val) }))
 		})
 		persistOnBlur(rem)
 		rem.SubscribeBlurred(reseed)
 	}
 	if wt := card.WeightInput(); wt != nil {
 		wt.SubscribeChanged(func(val float64) {
-			themestate.EditTokensCoalesced("typo-weight:"+key, func(tk *theme.Tokens) { setWeight(tk, int(val)) })
+			reportThemeSaveError(themestate.EditTokensCoalesced("typo-weight:"+key, func(tk *theme.Tokens) { setWeight(tk, int(val)) }))
 		})
 		persistOnBlur(wt)
 		wt.SubscribeBlurred(reseed)
@@ -639,7 +670,7 @@ func wireFontCard(card *garnishcards.FontCard, key string, fopts []fontOption, d
 // write; this saves the final value once the user moves off the field.
 func persistOnBlur(n *inputs.NumberInput) {
 	if n != nil {
-		n.SubscribeBlurred(themestate.Save)
+		n.SubscribeBlurred(func() { reportThemeSaveError(themestate.Save()) })
 	}
 }
 
@@ -947,7 +978,7 @@ func wireColorEdits(root core.Widget) {
 		}
 		set := role.set
 		tile.SubscribeBaseChanged(func(c color.RGBA) {
-			themestate.EditTokens(func(tk *theme.Tokens) { set(tk, c) })
+			reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { set(tk, c) }))
 			seedThemePageVisuals(root)
 		})
 	}
@@ -958,11 +989,11 @@ func wireColorEdits(root core.Widget) {
 			continue
 		}
 		tile.SubscribeBaseChanged(func(c color.RGBA) {
-			themestate.EditTokens(func(tk *theme.Tokens) { bgSet(tk, c) })
+			reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { bgSet(tk, c) }))
 			seedThemePageVisuals(root)
 		})
 		tile.SubscribeOnChanged(func(c color.RGBA) {
-			themestate.EditTokens(func(tk *theme.Tokens) { fgSet(tk, c) })
+			reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { fgSet(tk, c) }))
 			seedThemePageVisuals(root)
 		})
 	}
@@ -979,10 +1010,10 @@ func wireColorEdits(root core.Widget) {
 		}
 		if fam.baseGet != nil { // seedless families (Status) have no cascade
 			ramp.SubscribeBaseChanged(func(c color.RGBA) {
-				themestate.EditTokens(func(tk *theme.Tokens) {
+				reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) {
 					fam.baseSet(tk, c)
 					fam.recompute(tk, c)
-				})
+				}))
 				seedThemePageVisuals(root)
 			})
 		}
@@ -999,7 +1030,7 @@ func wireColorEdits(root core.Widget) {
 			if !ok {
 				return
 			}
-			themestate.EditTokens(func(tk *theme.Tokens) { set(tk, e.Color) })
+			reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { set(tk, e.Color) }))
 			seedThemePageVisuals(root)
 		})
 	}
@@ -1016,7 +1047,7 @@ func (p *ThemePage) resetCategoricalSlot(slot int) {
 			continue
 		}
 		if i == slot {
-			themestate.EditTokens(d.reset)
+			reportThemeSaveError(themestate.EditTokens(d.reset))
 			seedThemePageVisuals(p)
 			return
 		}
@@ -1031,7 +1062,7 @@ func wireAdvancedEdits(root core.Widget) {
 		field := f
 		if in, ok := core.FindByID(root, "theme-dim-"+field.name+"-in").(*inputs.NumberInput); ok {
 			in.SubscribeChanged(func(val float64) {
-				themestate.EditTokensCoalesced("dim:"+field.name, func(tk *theme.Tokens) { field.set(tk, int(val)) })
+				reportThemeSaveError(themestate.EditTokensCoalesced("dim:"+field.name, func(tk *theme.Tokens) { field.set(tk, int(val)) }))
 			})
 			persistOnBlur(in)
 		}
@@ -1039,7 +1070,7 @@ func wireAdvancedEdits(root core.Widget) {
 	bf := baseFontField()
 	if in, ok := core.FindByID(root, "theme-base-font-in").(*inputs.NumberInput); ok {
 		in.SubscribeChanged(func(val float64) {
-			themestate.EditTokensCoalesced("dim:BaseFontSize", func(tk *theme.Tokens) { bf.set(tk, int(val)) })
+			reportThemeSaveError(themestate.EditTokensCoalesced("dim:BaseFontSize", func(tk *theme.Tokens) { bf.set(tk, int(val)) }))
 		})
 		persistOnBlur(in)
 	}
@@ -1052,7 +1083,7 @@ func wireAdvancedEdits(root core.Widget) {
 			if e.Index < 0 || e.Index >= len(roles) {
 				return
 			}
-			themestate.EditTokens(func(tk *theme.Tokens) { tk.Shape = roles[e.Index] })
+			reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { tk.Shape = roles[e.Index] }))
 		})
 	}
 }
