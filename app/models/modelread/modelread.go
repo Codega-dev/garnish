@@ -14,11 +14,11 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
 
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/structtag"
 )
 
 // LoadAll parses every non-test *.go file in dir as a model file and
@@ -265,9 +265,8 @@ func extractTags(tag *ast.BasicLit) map[string]string {
 	if raw[0] == '`' && raw[len(raw)-1] == '`' {
 		raw = raw[1 : len(raw)-1]
 	}
-	st := reflect.StructTag(raw)
 	for k := range out {
-		out[k] = st.Get(k)
+		out[k] = structtag.Get(raw, k)
 	}
 	return out
 }

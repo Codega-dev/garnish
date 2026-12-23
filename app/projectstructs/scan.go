@@ -8,9 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strings"
+
+	"example.com/garnish/app/structtag"
 )
 
 // ProjectStruct describes one named struct type discovered in the project's
@@ -128,8 +129,7 @@ func parseFields(fset *token.FileSet, st *ast.StructType) []ProjectStructField {
 		var col, disp string
 		if f.Tag != nil {
 			raw := strings.Trim(f.Tag.Value, "`")
-			tag := reflect.StructTag(raw)
-			if v := tag.Get("validate"); v != "" {
+			if v := structtag.Get(raw, "validate"); v != "" {
 				for _, t := range strings.Split(v, ",") {
 					t = strings.TrimSpace(t)
 					if t != "" {
@@ -137,7 +137,7 @@ func parseFields(fset *token.FileSet, st *ast.StructType) []ProjectStructField {
 					}
 				}
 			}
-			if g := tag.Get("garnish"); g != "" {
+			if g := structtag.Get(raw, "garnish"); g != "" {
 				for _, kv := range strings.Split(g, ",") {
 					kv = strings.TrimSpace(kv)
 					eq := strings.IndexByte(kv, '=')
