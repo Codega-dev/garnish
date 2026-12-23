@@ -98,6 +98,11 @@ type TicketRunsPanel struct {
 	fs              transcriptFS
 	watch           bool
 
+	// stopWatch cancels the live subscription; unmounted records that the
+	// panel left the tree, so a gate answer arriving late starts no watch.
+	stopWatch context.CancelFunc
+	unmounted bool
+
 	recordID string
 	filterID string
 	gen      int
@@ -163,8 +168,32 @@ func newTicketRunsPanel(id, endpoint, token string, fs transcriptFS) *TicketRuns
 	})
 
 	p.OnUpdate = p.update
+	p.OnUnmount = func() {
+		p.unmounted = true
+		p.cancelWatch()
+	}
 	p.SetVisible(false)
 	return p
+}
+
+// runsWatch runs the source's live subscription until ctx ends. A var so
+// tests can record the context a watch was given.
+var runsWatch = func(ctx context.Context, src *gqlsource.Source) { src.Watch(ctx) }
+
+// startWatch starts the subscription on a context the panel owns, ending a
+// previous one first.
+func (p *TicketRunsPanel) startWatch() {
+	p.cancelWatch()
+	ctx, cancel := context.WithCancel(context.Background())
+	p.stopWatch = cancel
+	go runsWatch(ctx, p.src.Source)
+}
+
+func (p *TicketRunsPanel) cancelWatch() {
+	if p.stopWatch != nil {
+		p.stopWatch()
+		p.stopWatch = nil
+	}
 }
 
 // SetRecordID points the panel at ticketID's runs; "" clears it. The panel
@@ -226,8 +255,8 @@ func (p *TicketRunsPanel) checkGate() {
 			if p.recordID != "" {
 				p.pushFilter()
 			}
-			if p.watch {
-				go p.src.Watch(context.Background())
+			if p.watch && !p.unmounted {
+				p.startWatch()
 			}
 		})
 	}()

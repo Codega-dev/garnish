@@ -242,7 +242,7 @@ implicit — every field binds to the template's first bindable widget.
 ## Status (2026-09-04)
 
 Since the above was written the container flow became its own three-step
-wizard (Data · Widget · Preview, `pages/configure_container_data.go`): the
+wizard (Data · Widget · Preview, now `pages/configure_binding.go`): the
 Widget step picks the row template from a compat-filtered combo of project
 widgets, and field→widget mapping is explicit in the inspector rather than
 implicit-first-bindable. The "not yet done" note above is superseded for
@@ -430,7 +430,7 @@ and the glimmer file saves it as `Aggregate: inputs.AggregateSum` in the column
 literal (omitted for None). Seeding the form never emits. The Totals switch
 itself is a Tree setting in the inspector (`ShowTotals`, `TotalsLabel`, with
 `ActionsReveal` and the `Empty*` fields); see glimmer's
-`docs/kb/widgets/inputs/tree/totals.md`.
+`../glimmer/docs/kb/widgets/inputs/tree/totals.md`.
 
 ## Status (2026-12-09)
 

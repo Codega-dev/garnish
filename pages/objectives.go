@@ -1,9 +1,11 @@
 package pages
 
 import (
+	"context"
 	"sort"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -24,6 +26,14 @@ type Objectives struct {
 
 	// cards is the sorted objectives the card host stamps.
 	cards *inputs.SliceSource[Objective]
+
+	// reload starts a load from the top unless one is in flight; bindData
+	// installs it and the Retry button runs it.
+	reload func()
+
+	// watch runs the source's change subscription until ctx ends. Nil runs
+	// the source's own Watch; tests replace it to observe the context.
+	watch func(ctx context.Context, src *gqlsource.Source)
 }
 
 // Objective is one row of the objectives table: an Objective ticket kind
@@ -55,7 +65,6 @@ func NewObjectives() *Objectives {
 	objectives.Hints.StretchH, objectives.Hints.StretchV = 1, 1
 	objectives.Build()
 	objectives.bindCards()
-	objectives.wireCards(nil)
 	return objectives
 }
 
@@ -98,7 +107,38 @@ func (o *Objectives) bindCards() {
 	})
 }
 
+// retry runs the load again; the Retry button of the error state calls it.
+func (o *Objectives) retry() {
+	if o != nil && o.reload != nil {
+		o.reload()
+	}
+}
+
+// showLoadError shows the declared error state and hides the empty state:
+// a failed load says nothing about whether there are objectives. Cards
+// already stamped from an earlier load stay as they were.
+func (o *Objectives) showLoadError() {
+	o.setErrorShown(true)
+	if empty, _ := core.FindByID(o, "ObjectivesEmpty").(*inputs.Card); empty != nil {
+		empty.SetVisible(!o.errorShown())
+	}
+}
+
+// errorShown reports whether the declared error state is showing.
+func (o *Objectives) errorShown() bool {
+	errBox, _ := core.FindByID(o, "ObjectivesError").(*inputs.Container)
+	return errBox != nil && errBox.IsVisible()
+}
+
+// setErrorShown shows or hides the declared error state.
+func (o *Objectives) setErrorShown(shown bool) {
+	if errBox, _ := core.FindByID(o, "ObjectivesError").(*inputs.Container); errBox != nil {
+		errBox.SetVisible(shown)
+	}
+}
+
 // wireCards hands the sorted list to the stamped host, ordered missed, active, met.
+// It is called only for a successful load, so it also hides the error state.
 // It is the objectives-wire half of the page: Build() declares the host
 // and an empty-state note, this hands the sorted rows to the stamped host,
 // shows the note when there is nothing to show, and hides the host then so
@@ -109,6 +149,7 @@ func (o *Objectives) wireCards(objs []Objective) {
 		return
 	}
 	empty, _ := core.FindByID(o, "ObjectivesEmpty").(*inputs.Card)
+	o.setErrorShown(false)
 	sorted := append([]Objective(nil), objs...)
 	sortObjectives(sorted)
 	showCards := len(sorted) > 0

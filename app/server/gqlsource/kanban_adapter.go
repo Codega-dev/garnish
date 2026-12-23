@@ -465,7 +465,7 @@ func (a *KanbanAdapter) resplit() (pushedChanged bool) {
 	sig := pushedSig(pushed)
 	progs := make([]*predicate.Program, 0, len(mem))
 	for _, c := range mem {
-		p, err := predicate.Compile(c)
+		p, err := predicate.CompileIn(c, time.Local)
 		if err != nil {
 			progs = append(progs, nil) // fail closed: denies every row
 			continue

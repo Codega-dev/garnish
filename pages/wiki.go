@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
-	_ "image/gif"  // register decoders for wiki asset images
-	_ "image/jpeg" // (variant shots are PNG, but pages may embed others)
-	_ "image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -21,6 +18,7 @@ import (
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/browser"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -270,7 +268,7 @@ func (w *Wiki) prefetchImages(editor *editors.Editor, slug, body, anchor string)
 		blobs := w.fs.FetchByNamePaths(context.Background(), want)
 		decoded := make(map[string]image.Image, len(blobs))
 		for p, b := range blobs {
-			if img, _, err := image.Decode(bytes.NewReader(b)); err == nil {
+			if img, err := canvas.DecodeImage(b); err == nil {
 				decoded[p] = img
 			}
 		}

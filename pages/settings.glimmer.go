@@ -127,7 +127,8 @@ var SettingsTree7Dataset = models.Dataset{
 // the Configure data wizard; re-generated on every save.
 func (settings *Settings) bindData() {
 	cfg := appsettings.Load()
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	settings.AddUnmountCancel(cancel)
 
 	Tree1, _ := core.FindByID(settings, "Tree1").(*inputs.Tree)
 	Tree5, _ := core.FindByID(settings, "Tree5").(*inputs.Tree)

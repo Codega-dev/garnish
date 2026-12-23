@@ -251,7 +251,7 @@ func (p *AuthPage) Update() {
 	}
 
 	p.inFlight = false
-	p.signInBtn.SetEnabled(true)
+	p.setSignInEnabled()
 	if res.err != nil {
 		p.setStatus("Sign-in failed: "+res.err.Error(), inputs.NoticeError)
 		return
@@ -301,6 +301,20 @@ func (p *AuthPage) defaultConnection() string {
 	return "google"
 }
 
+// setSignInEnabled applies the in-flight state to every sign-in button: the
+// primary one and each stamped extra row are disabled while a sign-in runs
+// and enabled again when it ends, so no click lands on a dead control. The
+// offline button is deliberately untouched: useOffline stays reachable even
+// while inFlight is set (see its comment).
+func (p *AuthPage) setSignInEnabled() {
+	p.signInBtn.SetEnabled(!p.inFlight)
+	for _, ch := range p.extraBox.Children() {
+		if b, ok := ch.(*inputs.Button); ok {
+			b.SetEnabled(!p.inFlight)
+		}
+	}
+}
+
 // startSignInFor kicks off the loopback flow for connection. The result
 // returns asynchronously via the callback, which only stages it for
 // Update to apply on the UI goroutine.
@@ -314,7 +328,7 @@ func (p *AuthPage) startSignInFor(connection string) {
 		return
 	}
 	p.inFlight = true
-	p.signInBtn.SetEnabled(false)
+	p.setSignInEnabled()
 	p.setStatus("Opening your browser to finish signing in…", inputs.NoticeInfo)
 	beginLogin(origin, connection, func(key string, err error) {
 		p.mu.Lock()
@@ -416,7 +430,6 @@ func (p *AuthPage) SetConnections(conns []authconn.Connection) {
 	} else {
 		p.primaryConn = oidc[0].Name
 		p.signInBtn.SetVisible(true)
-		p.signInBtn.SetEnabled(!p.inFlight)
 		p.signInBtn.Label.SetText("Sign in with " + oidc[0].Display())
 		p.subtitle.SetText("Use your " + oidc[0].Display() + " account to continue.")
 	}
@@ -429,5 +442,7 @@ func (p *AuthPage) SetConnections(conns []authconn.Connection) {
 	p.extraSrc.Reload()
 	p.extraBox.SetVisible(len(extra) > 0)
 	p.emailNote.SetVisible(len(email) > 0)
+	// Last, after Reload stamped the rows, so new rows follow inFlight too.
+	p.setSignInEnabled()
 	p.card.Repaint()
 }

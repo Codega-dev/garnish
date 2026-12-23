@@ -21,7 +21,7 @@ and is named, with a reason, in `conformance/scan_complete_backlog.go`.
 `walkFiles` (`conformance/scan.go`) is recursive: nested directories are
 covered, and **build tags do not matter** — every non-skipped `.go` file is
 parsed whatever its build tags, including `shots`-tagged files and
-`*_generated.go` output. Only three populations are skipped: `testdata/`
+`*_generated.go` output. Only three populations are skipped: `testdata`
 directories, `_test.go` files, and review-mutant files (`*_mut.go`,
 `*_mut_<op>.go` — temporary defect carriers, never shipped).
 
@@ -49,5 +49,5 @@ test fails naming the file. A listed file that no longer builds widgets, or
 is gone, fails shrink-only ("remove it"). The extracted pure function
 `widgetBuilders(root, skip)` has fixture tests: a constructor call is found,
 `AddChild` alone is found, a composite literal without a constructor
-(`inputs.Row{...}`) is not, and `_test.go` and `testdata/` files are never
+(`inputs.Row{...}`) is not, and `_test.go` and `testdata` files are never
 reported.

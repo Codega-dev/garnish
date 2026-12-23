@@ -668,6 +668,13 @@ func (f *Files) attachCollab(path string, ed *editors.Editor) {
 		DocID: path, Editor: ed, Log: mlog,
 		Relay: f.collabRelay, Exec: f.collabExec,
 		Flavor: ed.Flavor, ResolveEmbed: collabEmbedFactory(ed.Flavor),
+		ReadSaved: func(done func([]byte, error)) {
+			if f.fs == nil {
+				done(nil, fmt.Errorf("no files backend"))
+				return
+			}
+			f.fs.ReadFile(path, "", done)
+		},
 	})
 	if f.collabSessions == nil {
 		f.collabSessions = map[string]*collab.Session{}
@@ -796,16 +803,18 @@ func (f *Files) persistEditor(p, src string) {
 				f.notify.Error(saveTopic+p, "Save failed: "+err.Error())
 				return
 			}
-			f.fs.WriteFile(p, data, func(err error) { f.afterWrite(p, err) })
+			f.fs.WriteFile(p, data, func(err error) { f.afterWrite(p, data, err) })
 			return
 		}
 	}
-	f.fs.WriteFile(p, []byte(src), func(err error) { f.afterWrite(p, err) })
+	data := []byte(src)
+	f.fs.WriteFile(p, data, func(err error) { f.afterWrite(p, data, err) })
 }
 
 // afterWrite clears the dirty flag and reports the result after a save write
-// completes, shared by the text and .docx save paths.
-func (f *Files) afterWrite(p string, err error) {
+// completes, shared by the text and .docx save paths. data is the saved byte
+// content, used to prove the new epoch to collab peers.
+func (f *Files) afterWrite(p string, data []byte, err error) {
 	if err != nil {
 		f.notify.Error(saveTopic+p, "Save failed: "+err.Error())
 		return
@@ -816,7 +825,7 @@ func (f *Files) afterWrite(p string, err error) {
 	// A successful save compacts the session into a new epoch (announced
 	// to peers); the dirty dot already cleared via MarkSaved above.
 	if s, ok := f.collabSessions[p]; ok {
-		s.OnSaved()
+		s.OnSaved(data)
 	}
 	f.notify.Success(saveTopic+p, "Saved "+p)
 }

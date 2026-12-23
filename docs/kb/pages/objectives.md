@@ -20,6 +20,24 @@ current — plus the workflow state for the missed-first ordering. With
 no Objective kind converged the page reads as empty rather than an
 error; the empty card names the kind to converge.
 
+## Loading, errors and changes
+
+Every objective loads: the page requests pages of 100 until one comes back
+short, one load at a time (the source keeps a single paging cursor), and
+the cards appear missed, active, met once the last page lands. A failed
+load shows the error state declared in the page — "Objectives could not be
+loaded" with a Retry button that loads again — and never the empty state:
+"No objectives yet" appears only after a successful load with zero rows,
+and a later successful load hides the error. Until a load finishes neither
+state shows.
+
+The page follows the source's change notification, so created, changed and
+removed objectives show without reopening it. Changes coalesce: a change
+arriving while a load runs abandons that load, and one refresh from the top
+starts on the next frame however many changes arrived. The change
+subscription (the source's watch) runs under a context that is cancelled,
+and polling stops, when the page is unmounted.
+
 ## Item template
 
 One card per row: the headline names the objective, a value label reads

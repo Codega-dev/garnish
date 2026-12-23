@@ -146,19 +146,11 @@ func (page *AccessRequests) selectRequest(ev inputs.RowActivated) {
 			page.fail("load failed: " + err.Error())
 			return
 		}
-		var targets []accessrequests.Role
-		if req.Shape() == "grants" && strings.TrimSpace(req.GroupID) != "" {
-			roles, err := client.ListRoles(context.Background(), req.GroupID)
-			if err == nil {
-				for _, r := range roles {
-					if r.Exception() {
-						continue
-					}
-					targets = append(targets, r)
-				}
-			}
-		}
+		targets, err := client.ExtendTargets(context.Background(), *req)
 		page.card.SetRequest(*req, targets)
+		if err != nil {
+			page.fail("roles not loaded: " + err.Error())
+		}
 	}()
 }
 

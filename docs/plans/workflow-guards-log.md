@@ -1,5 +1,7 @@
 # Ticket workflows: guards, owner routes, log (built)
 
+Status: done (2026-12-15)
+
 ## What landed
 
 **Shared guard + workflow lib** — `omni/workflow/` (public so mci and
