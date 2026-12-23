@@ -61,7 +61,11 @@ func TestPageOpen_UmlDiagramIsVisibleOnScreen(t *testing.T) {
 	f := newFakeOmni(t, smokeDSL)
 	useFakeOmni(t, f)
 
-	shell, page, viewport := openPage(t, "uml")
+	// The schema arrives asynchronously; wait for the load to settle.
+	shell, page, viewport := openPageUntil(t, "uml", func(p core.Widget) bool {
+		u, ok := p.(*Uml)
+		return !ok || len(u.doc.Tables) > 0 || umlStatus(u) != "Loading schema…"
+	})
 	u, ok := page.(*Uml)
 	if !ok {
 		t.Fatalf("UML tab holds %T, want *Uml", page)
