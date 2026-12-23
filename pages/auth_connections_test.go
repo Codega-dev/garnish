@@ -2,6 +2,7 @@ package pages
 
 import (
 	"bytes"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/server/authconn"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -251,6 +253,168 @@ func TestAuthGate_ExtraSignInRowsFollowConnections(t *testing.T) {
 
 	p.SetConnections([]authconn.Connection{oidcConn("google", "Google")})
 	check("one connection", nil, false)
+}
+
+// captureLogin replaces beginLogin for one test with a recorder that also
+// keeps the flow's callback, and restores the original in t.Cleanup. It never
+// opens a browser: deliver hands the result to the flow that started, as the
+// real loopback flow would.
+func captureLogin(t *testing.T) (calls func() []loginCall, deliver func(string, error)) {
+	t.Helper()
+	var mu sync.Mutex
+	var seen []loginCall
+	var cb func(string, error)
+	prev := beginLogin
+	beginLogin = func(origin, connection string, callback func(string, error)) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, loginCall{origin, connection})
+		cb = callback
+	}
+	t.Cleanup(func() { beginLogin = prev })
+	calls = func() []loginCall {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]loginCall(nil), seen...)
+	}
+	deliver = func(key string, err error) {
+		mu.Lock()
+		f := cb
+		mu.Unlock()
+		if f == nil {
+			t.Fatal("no sign-in flow has started, nothing to deliver to")
+		}
+		f(key, err)
+	}
+	return calls, deliver
+}
+
+// authButton finds the button with id under p, failing the test if missing.
+func authButton(t *testing.T, p *AuthPage, id string) *inputs.Button {
+	t.Helper()
+	b, ok := core.FindByID(p, id).(*inputs.Button)
+	if !ok || b == nil {
+		t.Fatalf("%s: button missing", id)
+	}
+	return b
+}
+
+// extraSignInButtons returns the stamped buttons inside auth-extra-signin.
+func extraSignInButtons(t *testing.T, p *AuthPage) []*inputs.Button {
+	t.Helper()
+	box, ok := core.FindByID(p, "auth-extra-signin").(*inputs.Container)
+	if !ok || box == nil {
+		t.Fatal("auth-extra-signin container missing")
+	}
+	var out []*inputs.Button
+	for i, ch := range box.Children() {
+		b, ok := ch.(*inputs.Button)
+		if !ok || b == nil {
+			t.Fatalf("auth-extra-signin child %d is not a *inputs.Button", i)
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// TestAuthGate_ExtraSignInDisabledWhileInFlight: a click on the primary
+// sign-in button disables it and every stamped extra sign-in button, while
+// "Use offline" stays enabled (useOffline is deliberately not gated on
+// inFlight).
+func TestAuthGate_ExtraSignInDisabledWhileInFlight(t *testing.T) {
+	seedTestSettings(t, appsettings.Settings{ServerURL: "http://localhost:8080/query"})
+	recordLogins(t)
+	p := newTestAuthPage(t)
+	p.SetConnections([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault"), oidcConn("okta", "Okta")})
+
+	authButton(t, p, "auth-signin").TriggerClick()
+
+	if !p.inFlight {
+		t.Fatal("click on auth-signin should start the sign-in flow")
+	}
+	if b := authButton(t, p, "auth-signin"); b.Enabled {
+		t.Error("auth-signin: Enabled = true while a sign-in runs, want false")
+	}
+	extras := extraSignInButtons(t, p)
+	if len(extras) != 2 {
+		t.Fatalf("extra sign-in buttons = %d, want 2", len(extras))
+	}
+	for i, b := range extras {
+		if b.Enabled {
+			t.Errorf("extra button %d: Enabled = true while a sign-in runs, want false", i)
+		}
+	}
+	if b := authButton(t, p, "auth-offline"); !b.Enabled {
+		t.Error("auth-offline: Enabled = false during a sign-in, want true — offline stays reachable")
+	}
+}
+
+// TestAuthGate_ExtraSignInReenabledAfterError: an error result delivered
+// through the flow's callback re-enables the primary and every extra button
+// once Update drains it.
+func TestAuthGate_ExtraSignInReenabledAfterError(t *testing.T) {
+	seedTestSettings(t, appsettings.Settings{ServerURL: "http://localhost:8080/query"})
+	_, deliver := captureLogin(t)
+	p := newTestAuthPage(t)
+	p.SetConnections([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault"), oidcConn("okta", "Okta")})
+	authButton(t, p, "auth-signin").TriggerClick()
+	if !p.inFlight {
+		t.Fatal("click on auth-signin should start the sign-in flow")
+	}
+
+	deliver("", errors.New("no account for this identity"))
+	p.mu.Lock()
+	p.connLoaded = true // keep Update from starting a real /auth/connections fetch
+	p.mu.Unlock()
+	p.Update()
+
+	if p.inFlight {
+		t.Error("inFlight = true after the flow's error result, want false")
+	}
+	if b := authButton(t, p, "auth-signin"); !b.Enabled {
+		t.Error("auth-signin: Enabled = false after the error, want true")
+	}
+	extras := extraSignInButtons(t, p)
+	if len(extras) != 2 {
+		t.Fatalf("extra sign-in buttons = %d, want 2", len(extras))
+	}
+	for i, b := range extras {
+		if !b.Enabled {
+			t.Errorf("extra button %d: Enabled = false after the error, want true", i)
+		}
+	}
+}
+
+// TestAuthGate_SetConnectionsDuringSignInKeepsExtrasDisabled: rows stamped by
+// SetConnections while a sign-in runs come out disabled too, and the offline
+// button stays enabled.
+func TestAuthGate_SetConnectionsDuringSignInKeepsExtrasDisabled(t *testing.T) {
+	seedTestSettings(t, appsettings.Settings{ServerURL: "http://localhost:8080/query"})
+	recordLogins(t)
+	p := newTestAuthPage(t)
+	p.SetConnections([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault"), oidcConn("okta", "Okta")})
+	authButton(t, p, "auth-signin").TriggerClick()
+	if !p.inFlight {
+		t.Fatal("click on auth-signin should start the sign-in flow")
+	}
+
+	p.SetConnections([]authconn.Connection{oidcConn("google", "Google"), oidcConn("vault", "Vault"), oidcConn("okta", "Okta"), oidcConn("azure", "Azure")})
+
+	extras := extraSignInButtons(t, p)
+	if len(extras) < 2 {
+		t.Fatalf("extra sign-in buttons after the new list = %d, want at least 2", len(extras))
+	}
+	for i, b := range extras {
+		if b.Enabled {
+			t.Errorf("extra button %d: Enabled = true after SetConnections during a sign-in, want false", i)
+		}
+	}
+	if b := authButton(t, p, "auth-signin"); b.Enabled {
+		t.Error("auth-signin: Enabled = true while a sign-in runs, want false")
+	}
+	if b := authButton(t, p, "auth-offline"); !b.Enabled {
+		t.Error("auth-offline: Enabled = false during a sign-in, want true")
+	}
 }
 
 // lockedWriter serializes log output into buf, so a test can read the log
