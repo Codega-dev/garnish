@@ -9,30 +9,27 @@ import (
 
 // ListRequests returns the access requests visible to the caller: one
 // list for both origins (human and plugin), scoped by what the caller
-// can see. state is "" for open (requested) requests or a workflow
-// state name to filter to.
+// can see. state is "" for every request or a workflow state name to
+// keep; the server has no filter on a state's name, so it applies here.
 func (c *Client) ListRequests(ctx context.Context, state string) ([]Request, error) {
-	filter := ""
-	if strings.TrimSpace(state) != "" {
-		filter = `(filter: {state: {_eq: ` + gqlStr(state) + `}})`
-	}
 	data, err := c.query(ctx,
-		`{ tickets`+filter+` { id groupId title kind state principalId groupRoleId grants origin } }`, nil)
+		`{ accessRequests { `+requestFields+` } }`, nil)
 	if err != nil {
 		return nil, err
 	}
 	var rows struct {
-		Tickets []map[string]any `json:"tickets"`
+		Requests []map[string]any `json:"accessRequests"`
 	}
 	if err := json.Unmarshal(data, &rows); err != nil {
 		return nil, fmt.Errorf("accessrequests: decode requests: %w", err)
 	}
-	out := make([]Request, 0, len(rows.Tickets))
-	for _, t := range rows.Tickets {
-		if asString(t["kind"]) != "" && asString(t["kind"]) != "accessrequests" {
+	out := make([]Request, 0, len(rows.Requests))
+	for _, t := range rows.Requests {
+		req := requestFromRow(t)
+		if want := strings.TrimSpace(state); want != "" && req.State != want {
 			continue
 		}
-		out = append(out, requestFromRow(t))
+		out = append(out, req)
 	}
 	return out, nil
 }
@@ -43,20 +40,20 @@ func (c *Client) ListRequests(ctx context.Context, state string) ([]Request, err
 // roles.
 func (c *Client) GetRequest(ctx context.Context, id string) (*Request, error) {
 	data, err := c.query(ctx,
-		`{ tickets(filter: {id: {_eq: `+gqlStr(id)+`}}) { id groupId title kind state principalId groupRoleId grants origin } }`, nil)
+		`{ accessRequests(filter: {id: {_eq: `+gqlStr(id)+`}}) { `+requestFields+` } }`, nil)
 	if err != nil {
 		return nil, err
 	}
 	var rows struct {
-		Tickets []map[string]any `json:"tickets"`
+		Requests []map[string]any `json:"accessRequests"`
 	}
 	if err := json.Unmarshal(data, &rows); err != nil {
 		return nil, fmt.Errorf("accessrequests: decode request: %w", err)
 	}
-	if len(rows.Tickets) == 0 {
+	if len(rows.Requests) == 0 {
 		return nil, fmt.Errorf("accessrequests: unknown request")
 	}
-	req := requestFromRow(rows.Tickets[0])
+	req := requestFromRow(rows.Requests[0])
 	comments, err := c.requestComments(ctx, id)
 	if err != nil {
 		return nil, err
@@ -65,19 +62,48 @@ func (c *Client) GetRequest(ctx context.Context, id string) (*Request, error) {
 	return &req, nil
 }
 
+// requestFields selects one access request. The principal, role, grants and
+// origin columns belong to the AccessRequests kind, so the read goes through
+// its own accessRequests field: the shared tickets field has none of them
+// and the server refuses the whole query. state is a relation, read by name.
+const requestFields = `id groupId title state { name } principalId groupRoleId grants origin`
+
 func requestFromRow(t map[string]any) Request {
 	raw := jsonText(t["grants"])
+	state, _ := t["state"].(map[string]any)
 	return Request{
 		ID:          asString(t["id"]),
 		GroupID:     asString(t["groupId"]),
 		Title:       asString(t["title"]),
-		State:       asString(t["state"]),
+		State:       asString(state["name"]),
 		PrincipalID: asString(t["principalId"]),
 		RoleID:      asString(t["groupRoleId"]),
 		GrantsRaw:   raw,
 		Grants:      parseGrants(raw),
 		Origin:      asString(t["origin"]),
 	}
+}
+
+// ExtendTargets lists the roles a grants request can be added to: the
+// request's own group's roles, exception roles left out. A role request, or
+// one with no group, has none. Every opener of the approval card loads them
+// here: without targets the card hides "Add to role", the only way to
+// approve a plugin's request.
+func (c *Client) ExtendTargets(ctx context.Context, r Request) ([]Role, error) {
+	if r.Shape() != "grants" || strings.TrimSpace(r.GroupID) == "" {
+		return nil, nil
+	}
+	roles, err := c.ListRoles(ctx, r.GroupID)
+	if err != nil {
+		return nil, err
+	}
+	var out []Role
+	for _, role := range roles {
+		if !role.Exception() {
+			out = append(out, role)
+		}
+	}
+	return out, nil
 }
 
 // requestComments loads the ticket's comments for the approval card.
