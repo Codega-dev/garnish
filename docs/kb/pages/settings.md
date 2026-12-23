@@ -32,6 +32,8 @@ the UML page instead.
   per-user key from memory, disk and the field — all or nothing: the field and
   the signed-in line give up the key only once the write succeeds (see
   [When a save fails](#when-a-save-fails)).
+- The Users/Groups/Permissions/Roles tabs read omni tables through gql
+  sources, activating on appear and polling for updates.
 
 ## When a save fails
 
