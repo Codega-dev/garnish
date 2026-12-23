@@ -20,9 +20,9 @@ package runtime
 import (
 	"fmt"
 	"math"
-	"reflect"
 	"strings"
 
+	"example.com/garnish/app/widgetschema"
 	"example.com/garnish/conformance"
 	"github.com/ricochet2200/glimmer/canvas"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
@@ -206,16 +206,14 @@ func fuzzValues(f glimcat.FieldSpec) []any {
 	default:
 		return nil
 	}
-	t := reflect.TypeOf(f.Default)
 	out := make([]any, 0, len(raw))
 	for _, x := range raw {
-		if t == nil {
+		if f.Default == nil {
 			out = append(out, x)
 			continue
 		}
-		rv := reflect.ValueOf(x)
-		if rv.Type().ConvertibleTo(t) {
-			out = append(out, rv.Convert(t).Interface())
+		if v, ok := widgetschema.ConvertLike(f.Default, x); ok {
+			out = append(out, v)
 		}
 	}
 	return out

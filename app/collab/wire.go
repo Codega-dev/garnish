@@ -28,6 +28,7 @@ type opMessage struct {
 type helloMessage struct {
 	Kind  string            `json:"kind"`
 	Epoch uint64            `json:"epoch"`
+	Hash  string            `json:"hash,omitempty"`
 	VV    map[string]uint64 `json:"vv"`
 }
 
@@ -36,6 +37,7 @@ type helloMessage struct {
 type epochMessage struct {
 	Kind  string `json:"kind"`
 	Epoch uint64 `json:"epoch"`
+	Hash  string `json:"hash,omitempty"`
 }
 
 // presenceMessage is a lightweight heartbeat; the author is informational
@@ -50,14 +52,15 @@ func encodeOp(envelope []byte) map[string]any {
 	return map[string]any{"kind": kindOp, "op": string(envelope)}
 }
 
-// encodeHello builds the publish payload advertising epoch and vector.
-func encodeHello(epoch uint64, vv map[string]uint64) map[string]any {
-	return map[string]any{"kind": kindHello, "epoch": epoch, "vv": vv}
+// encodeHello builds the publish payload advertising epoch, the saved-file
+// hash of that epoch, and vector.
+func encodeHello(epoch uint64, hash string, vv map[string]uint64) map[string]any {
+	return map[string]any{"kind": kindHello, "epoch": epoch, "hash": hash, "vv": vv}
 }
 
-// encodeEpoch builds the save-announcement payload.
-func encodeEpoch(epoch uint64) map[string]any {
-	return map[string]any{"kind": kindEpoch, "epoch": epoch}
+// encodeEpoch builds the save-announcement payload carrying the saved-file hash.
+func encodeEpoch(epoch uint64, hash string) map[string]any {
+	return map[string]any{"kind": kindEpoch, "epoch": epoch, "hash": hash}
 }
 
 // encodePresence builds the heartbeat payload.
@@ -70,6 +73,7 @@ type inbound struct {
 	kind  string
 	op    string
 	epoch uint64
+	hash  string
 	vv    map[string]uint64
 	peer  string
 	actor string
@@ -100,13 +104,13 @@ func decodeInbound(payload json.RawMessage, actor string) (inbound, error) {
 		if err := json.Unmarshal(payload, &m); err != nil {
 			return inbound{}, fmt.Errorf("collab: hello: %w", err)
 		}
-		in.epoch, in.vv = m.Epoch, m.VV
+		in.epoch, in.hash, in.vv = m.Epoch, m.Hash, m.VV
 	case kindEpoch:
 		var m epochMessage
 		if err := json.Unmarshal(payload, &m); err != nil {
 			return inbound{}, fmt.Errorf("collab: epoch: %w", err)
 		}
-		in.epoch = m.Epoch
+		in.epoch, in.hash = m.Epoch, m.Hash
 	case kindPresence:
 		var m presenceMessage
 		if err := json.Unmarshal(payload, &m); err != nil {

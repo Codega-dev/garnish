@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/propvalue"
 	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -512,8 +512,16 @@ func cloneOperand(v any) any {
 }
 
 // cloneValue deep-copies a filter value one structure at a time: operator
-// maps recurse, slices are reallocated (elements that are themselves maps
-// recurse), and scalars pass through.
+// maps recurse, a listed slice type is reallocated ([]any elements that are
+// themselves maps recurse), and scalars pass through.
+//
+// The slice types filter values really carry are the cases below:
+// []string (a binding's set clause, e.g. {_nin: []string{...}}), []any (a
+// JSON-decoded block filter), []int, []float64, []bool and []map[string]any.
+// A slice of any other element type is NOT copied: it is returned unchanged,
+// shared with the caller, because guessing at a type's element semantics is
+// worse than the sharing. Add the type here (and to asList)
+// before a caller can put it in a filter.
 func cloneValue(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
@@ -530,12 +538,20 @@ func cloneValue(v any) any {
 			out[i] = cloneValue(e)
 		}
 		return out
-	default:
-		if rv := reflect.ValueOf(v); rv.IsValid() && rv.Kind() == reflect.Slice {
-			out := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
-			reflect.Copy(out, rv)
-			return out.Interface()
+	case []int:
+		return append([]int(nil), x...)
+	case []float64:
+		return append([]float64(nil), x...)
+	case []bool:
+		return append([]bool(nil), x...)
+	case []map[string]any:
+		out := make([]map[string]any, len(x))
+		for i, e := range x {
+			out[i] = cloneValue(e).(map[string]any)
 		}
+		return out
+	default:
+		// An unlisted slice type: shared, not copied (see the comment above).
 		return v
 	}
 }
@@ -567,11 +583,15 @@ func operandEqual(a, b any) bool {
 }
 
 // valueEqual compares two filter values without panicking on uncomparable
-// dynamic types. Operator maps recurse key-by-key; slices (regardless of
-// element type — []string from a binding's set clause, []any from a
-// JSON-decoded block filter) compare element-wise; everything else falls
-// back to reflect.DeepEqual. Two empty slices are equal even when one is
-// nil — both render the same `[]` literal.
+// dynamic types. Operator maps recurse key-by-key; the listed slice types
+// compare element-wise through listEqual; everything else is compared by
+// propvalue.Equal, which falls back to == and reads an uncomparable dynamic
+// type as unequal instead of panicking.
+//
+// This package's rule for lists is its own, not DeepEqual's: two slices of
+// different element types ([]string versus []any, the same ids from a binding
+// and from a JSON-decoded block filter) are equal when their elements are,
+// and a nil slice equals an empty one — both render the same `[]` literal.
 func valueEqual(a, b any) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
@@ -590,25 +610,65 @@ func valueEqual(a, b any) bool {
 		}
 		return true
 	}
-	ra, rb := reflect.ValueOf(a), reflect.ValueOf(b)
-	if ra.Kind() == reflect.Slice || rb.Kind() == reflect.Slice {
-		return sliceEqual(ra, rb)
+	if la, ok := asList(a); ok {
+		lb, ok := asList(b)
+		return ok && listEqual(la, lb)
 	}
-	return reflect.DeepEqual(a, b)
+	if _, ok := asList(b); ok {
+		return false
+	}
+	return propvalue.Equal(a, b)
 }
 
-// sliceEqual compares two reflect values element-wise. Both must be slices
-// (any element type); lengths must match and every element pair must be
-// valueEqual. A non-slice on either side is never equal to a slice.
-func sliceEqual(ra, rb reflect.Value) bool {
-	if ra.Kind() != reflect.Slice || rb.Kind() != reflect.Slice {
+// asList converts a listed slice type to []any. The listed types are exactly
+// those cloneValue copies and the callers really pass: []string, []any, []int,
+// []float64, []bool and []map[string]any.
+func asList(v any) ([]any, bool) {
+	switch x := v.(type) {
+	case []string:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = e
+		}
+		return out, true
+	case []any:
+		return x, true
+	case []int:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = e
+		}
+		return out, true
+	case []float64:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = e
+		}
+		return out, true
+	case []bool:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = e
+		}
+		return out, true
+	case []map[string]any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = e
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// listEqual compares two lists element-wise with valueEqual. Lengths must
+// match; a nil and an empty list are equal (both render `[]`).
+func listEqual(a, b []any) bool {
+	if len(a) != len(b) {
 		return false
 	}
-	if ra.Len() != rb.Len() {
-		return false
-	}
-	for i := 0; i < ra.Len(); i++ {
-		if !valueEqual(ra.Index(i).Interface(), rb.Index(i).Interface()) {
+	for i := range a {
+		if !valueEqual(a[i], b[i]) {
 			return false
 		}
 	}

@@ -63,6 +63,7 @@ func newMCPHarness() *mcpHarness {
 				map[string]any{
 					"name": "search_docs", "description": "search",
 					"inputSchema": map[string]any{"type": "object"},
+					"_meta":       map[string]any{"omni/owner": "search"},
 					"annotations": map[string]any{"readOnlyHint": true},
 				},
 				map[string]any{
@@ -101,11 +102,11 @@ func TestMCPSourceListCallAndHints(t *testing.T) {
 	if len(tools) != 2 {
 		t.Fatalf("tools = %+v", tools)
 	}
-	if !tools[0].ReadOnly || tools[0].Name != "search_docs" {
+	if !tools[0].ReadOnly || tools[0].Name != "search_docs" || tools[0].Owner != "search" {
 		t.Fatalf("tool 0 = %+v", tools[0])
 	}
-	if tools[1].ReadOnly || tools[1].Name != "mutate" {
-		t.Fatalf("an absent readOnlyHint must mean not read-only: %+v", tools[1])
+	if tools[1].ReadOnly || tools[1].Name != "mutate" || tools[1].Owner != "" {
+		t.Fatalf("an absent readOnlyHint must mean not read-only and an absent _meta no owner: %+v", tools[1])
 	}
 
 	text, isErr, err := src.Call(ctx, "mutate", json.RawMessage(`{"a":1}`))

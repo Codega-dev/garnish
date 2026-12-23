@@ -1,10 +1,9 @@
 package pages
 
 import (
-	"reflect"
-
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/widgetschema"
+	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
@@ -70,7 +69,7 @@ func enumSelectedIndex(f widgetschema.Field, node *models.NodeJSON, live core.Wi
 		}
 	}
 	if live != nil {
-		if cur, ok := asInt64(reflectIntValue(f.Get(live))); ok {
+		if cur, ok := enumIntValue(f.Get(live)); ok {
 			for i, opt := range f.EnumOptions {
 				if opt.Value == cur {
 					return i
@@ -81,28 +80,19 @@ func enumSelectedIndex(f widgetschema.Field, node *models.NodeJSON, live core.Wi
 	return 0
 }
 
-// asInt64 coerces the numeric shapes a value can take into an int64.
-func asInt64(v any) (int64, bool) {
-	switch n := v.(type) {
-	case int64:
+// enumIntValue returns v as an int64 when v's dynamic type is an integer
+// type the schema or catalog names (covering named enum types whose
+// underlying type is an integer). The cards-owned FontArchetype is not in
+// the generated schema, so it has its own case. Returns (0, false)
+// otherwise — callers treat that as "unknown".
+func enumIntValue(v any) (int64, bool) {
+	if n, ok := widgetschema.EnumInt(v); ok {
 		return n, true
-	case int:
-		return int64(n), true
-	case float64:
+	}
+	if n, ok := v.(cards.FontArchetype); ok {
 		return int64(n), true
 	}
 	return 0, false
-}
-
-// reflectIntValue returns v as an int64 when v's dynamic type is an
-// integer kind (covering named enum types whose underlying type is int).
-// Returns (0, false) otherwise — callers treat that as "unknown".
-func reflectIntValue(v any) any {
-	rv := reflect.ValueOf(v)
-	if rv.IsValid() && rv.Kind() >= reflect.Int && rv.Kind() <= reflect.Int64 {
-		return rv.Int()
-	}
-	return nil
 }
 
 // --- prop / live-value accessors -------------------------------------------

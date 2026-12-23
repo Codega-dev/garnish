@@ -2,13 +2,13 @@ package cards
 
 import (
 	"fmt"
-	"reflect"
 	"strconv"
 	"strings"
 
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/windowconfig"
 	"example.com/garnish/app/nodeops"
+	"example.com/garnish/app/propvalue"
 	"example.com/garnish/app/sourcetrip"
 	"example.com/garnish/app/widgetschema"
 	"github.com/ricochet2200/glimmer/catalog"
@@ -1258,7 +1258,7 @@ func (in *Inspector) OnPropertyEdited(ev inputs.PropertyEdited) {
 			label = v
 		default:
 			for _, o := range spec.Options {
-				if reflect.DeepEqual(o.Value, ev.Value) {
+				if propvalue.Equal(o.Value, ev.Value) {
 					label = o.Label
 					break
 				}
@@ -1891,7 +1891,7 @@ func (in *Inspector) setProp(name string, v any) {
 			for _, cf := range catalog.CommonFields() {
 				if cf.Name == name {
 					for _, o := range cf.Options {
-						if reflect.DeepEqual(o.Value, v) {
+						if propvalue.Equal(o.Value, v) {
 							label = o.Label
 						}
 					}

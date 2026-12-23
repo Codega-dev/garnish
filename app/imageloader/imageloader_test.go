@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,13 +28,18 @@ func TestLoad_LocalFile(t *testing.T) {
 	if err := os.WriteFile(p, want, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := New(nil)
+	r := New(nil, func() string { return dir })
 	var got []byte
 	var gotErr error
 	r.Load(filepath.ToSlash(p), func(b []byte, e error) { got, gotErr = b, e })
 	// Local reads are synchronous — no Poll needed.
 	if gotErr != nil || string(got) != string(want) {
 		t.Fatalf("local load: got %q err %v", got, gotErr)
+	}
+	// Relative path resolves against the root.
+	r.Load("pic.png", func(b []byte, e error) { got, gotErr = b, e })
+	if gotErr != nil || string(got) != string(want) {
+		t.Fatalf("relative load: got %q err %v", got, gotErr)
 	}
 }
 
@@ -104,6 +110,123 @@ func TestLoad_OmniNilBackendErrors(t *testing.T) {
 
 // drain polls until done delivers (or fails the test). HTTP fetches run on a
 // goroutine, so we poll a few times.
+func TestLoad_LocalRefused(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	x := filepath.Join(outside, "x.png")
+	if err := os.WriteFile(x, []byte("X"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(dir, "in.png")
+	if err := os.WriteFile(inside, []byte("IN"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []string{
+		"../x.png",
+		filepath.ToSlash(filepath.Join(outside, "x.png")),
+	}
+	for _, src := range cases {
+		r := New(nil, func() string { return dir })
+		calls := 0
+		var gotErr error
+		r.Load(src, func(_ []byte, e error) { calls++; gotErr = e })
+		if calls != 1 {
+			t.Errorf("%s: done called %d times, want 1", src, calls)
+		}
+		if gotErr == nil {
+			t.Errorf("%s: expected refusal, got nil", src)
+			continue
+		}
+		if !strings.Contains(gotErr.Error(), src) {
+			t.Errorf("%s: error %q does not name the path", src, gotErr)
+		}
+		if !strings.Contains(strings.ToLower(gotErr.Error()), "outside the project") {
+			t.Errorf("%s: error %q does not say outside the project", src, gotErr)
+		}
+	}
+
+	link := filepath.Join(dir, "link.png")
+	if err := os.Symlink(filepath.Join(outside, "x.png"), link); err != nil {
+		t.Skip("cannot create symlinks on this system")
+	}
+	r := New(nil, func() string { return dir })
+	calls := 0
+	var gotErr error
+	r.Load("link.png", func(_ []byte, e error) { calls++; gotErr = e })
+	if calls != 1 {
+		t.Errorf("symlink: done called %d times, want 1", calls)
+	}
+	if gotErr == nil {
+		t.Error("symlink: expected refusal, got nil")
+	}
+}
+
+func TestLoad_LocalNoRoot(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "pic.png")
+	if err := os.WriteFile(p, []byte("PNG"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	abs := filepath.ToSlash(p)
+	for _, r := range []*Resolver{New(nil), New(nil, func() string { return "" })} {
+		for _, src := range []string{"pic.png", abs} {
+			calls := 0
+			var gotErr error
+			r.Load(src, func(_ []byte, e error) { calls++; gotErr = e })
+			if calls != 1 {
+				t.Errorf("src %s: done called %d times, want 1", src, calls)
+			}
+			if gotErr == nil {
+				t.Errorf("src %s: expected refusal with no root", src)
+			}
+		}
+	}
+}
+
+func TestLoad_LocalRootChanges(t *testing.T) {
+	dir1 := t.TempDir()
+	dir2 := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir1, "a.png"), []byte("A"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir2, "b.png"), []byte("B"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := dir1
+	r := New(nil, func() string { return root })
+	var got []byte
+	var gotErr error
+	r.Load("a.png", func(b []byte, e error) { got, gotErr = b, e })
+	if gotErr != nil || string(got) != "A" {
+		t.Fatalf("first root: got %q err %v", got, gotErr)
+	}
+	root = dir2
+	r.Load("b.png", func(b []byte, e error) { got, gotErr = b, e })
+	if gotErr != nil || string(got) != "B" {
+		t.Fatalf("second root: got %q err %v", got, gotErr)
+	}
+	r.Load("a.png", func(b []byte, e error) { got, gotErr = b, e })
+	if gotErr == nil {
+		t.Fatal("expected refusal after root change")
+	}
+}
+
+func TestLoad_LocalTooLarge(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "big.png")
+	data := make([]byte, maxImageBytes+1)
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := New(nil, func() string { return dir })
+	var gotErr error
+	r.Load("big.png", func(_ []byte, e error) { gotErr = e })
+	if gotErr == nil {
+		t.Fatal("expected refusal for oversized file")
+	}
+}
+
 func drain(t *testing.T, r *Resolver, done <-chan []byte) []byte {
 	t.Helper()
 	var got []byte

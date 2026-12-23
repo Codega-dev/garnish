@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"os"
 
+	"example.com/garnish/app/atomicfile"
+
 	goimports "golang.org/x/tools/imports"
 )
 
@@ -32,5 +34,5 @@ func CleanImports(path string) error {
 	if bytes.Equal(src, cleaned) {
 		return nil
 	}
-	return os.WriteFile(path, cleaned, 0o644)
+	return atomicfile.Write(path, cleaned, 0o644)
 }

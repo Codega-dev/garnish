@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -779,7 +778,7 @@ func firstLabel(labels []string) string {
 // back to the saved state reads clean.
 func (c *Canvas) applySnapshot(snap *models.Document) {
 	c.Reset(snap)
-	c.dirty = !reflect.DeepEqual(c.doc, c.savedSnap)
+	c.dirty = !c.doc.Equal(c.savedSnap)
 	if c.onMutate != nil {
 		c.onMutate()
 	}

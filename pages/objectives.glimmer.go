@@ -18,6 +18,10 @@ import (
 // definition, helpers, comments, imports you've added) is preserved.
 func (objectives *Objectives) Build() {
 	objectives.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	ObjectivesLoading := inputs.NewCard("ObjectivesLoading")
+	ObjectivesLoading.SetHeadline("Loading objectives…")
+	ObjectivesLoading.SetSupporting("Fetching the live objectives from the server.")
+	objectives.AddChild(ObjectivesLoading)
 	ObjectivesEmpty := inputs.NewCard("ObjectivesEmpty")
 	ObjectivesEmpty.SetVisible(false)
 	ObjectivesEmpty.SetHeadline("No objectives yet")
@@ -70,9 +74,12 @@ const objectivesPageSize = 100
 
 // bindData wires this page's dataset to its card host — the same GraphQL
 // client the bugs page uses (dataset plus bindData), ordered missed,
-// active, met. The host hides itself until a load succeeds, so a failed
-// load shows the error state with Retry and only a successful load with no
-// rows shows the empty state.
+// active, met. Build() shows the declared loading state until the first load
+// finishes: wireCards hides it on success and showLoadError hides it on
+// failure, and it stays hidden afterwards, including during a Retry or a
+// change-driven reload. The host hides itself until a load succeeds, so a
+// failed load shows the error state with Retry and only a successful load
+// with no rows shows the empty state.
 //
 // A load pages through the source until a page comes back short; only one
 // load runs at a time (the source keeps a single paging cursor), and a

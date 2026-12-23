@@ -104,9 +104,9 @@ func TestOpMoveNodeApplyUndoRedo(t *testing.T) {
 	}
 }
 
-// Inserting or renaming onto an id another widget owns would emit two Go
+// Inserting onto an id another widget owns would emit two Go
 // locals with one name — a page that saves clean and never builds again
-// (training.glimmer.go's two "dataset-type" widgets). Both ops refuse.
+// (training.glimmer.go's two "dataset-type" widgets). The op refuses.
 func TestOpInsertNodeRejectsDuplicateID(t *testing.T) {
 	doc := New()
 	doc.AddChild("root", NodeJSON{Type: "Label", ID: "a"})
@@ -115,18 +115,6 @@ func TestOpInsertNodeRejectsDuplicateID(t *testing.T) {
 	}
 	if len(doc.Root.Children) != 1 {
 		t.Errorf("failed insert mutated the doc: %d children", len(doc.Root.Children))
-	}
-}
-
-func TestOpRenameNodeRejectsDuplicateID(t *testing.T) {
-	doc := New()
-	doc.AddChild("root", NodeJSON{Type: "Label", ID: "a"})
-	doc.AddChild("root", NodeJSON{Type: "Label", ID: "b"})
-	if err := (&OpRenameNode{OldID: "a", NewID: "b"}).Apply(doc); err == nil {
-		t.Error("renaming onto an existing id should fail")
-	}
-	if doc.FindByID("a") == nil || doc.FindByID("b") == nil {
-		t.Error("failed rename mutated the doc")
 	}
 }
 

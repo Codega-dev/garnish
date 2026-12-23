@@ -3,6 +3,7 @@ package collab
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"example.com/garnish/internal/testwait"
 	"sync"
 	"testing"
@@ -116,9 +117,38 @@ func (f *fakeRelay) publishedCount() int {
 	return f.published
 }
 
+// savedFile is an in-memory stand-in for the document an FS backs: saves
+// update it and ReadSaved reads it back on any goroutine.
+type savedFile struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+func (f *savedFile) set(b []byte) {
+	f.mu.Lock()
+	f.data = append([]byte(nil), b...)
+	f.mu.Unlock()
+}
+
+func (f *savedFile) read(done func([]byte, error)) {
+	f.mu.Lock()
+	b := append([]byte(nil), f.data...)
+	f.mu.Unlock()
+	done(b, nil)
+}
+
 // pair opens two editors over one snapshot (stable shared IDs) with live
 // sessions on the relay. Cleanup closes both sessions.
 func pair(t *testing.T, relay Relay, src string) (*editors.Editor, *Session, *editors.Editor, *Session) {
+	t.Helper()
+	saved := &savedFile{}
+	saved.set([]byte(src))
+	return pairOn(t, relay, src, saved)
+}
+
+// pairOn is pair with a caller-owned saved file backing both sessions'
+// ReadSaved.
+func pairOn(t *testing.T, relay Relay, src string, saved *savedFile) (*editors.Editor, *Session, *editors.Editor, *Session) {
 	t.Helper()
 	edA := editors.NewEditorFromSource("a", src, editors.MarkdownFlavor{})
 	edB := editors.NewEditorFromSource("b", src, editors.MarkdownFlavor{})
@@ -135,8 +165,8 @@ func pair(t *testing.T, relay Relay, src string) (*editors.Editor, *Session, *ed
 	logB := editors.NewMergeOpLog(edB.Doc)
 	edB.OpLog = logB
 	fl := editors.MarkdownFlavor{}
-	sessA := New(Config{DocID: "n.md", Editor: edA, Log: logA, Relay: relay, PeerID: "uA", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true})
-	sessB := New(Config{DocID: "n.md", Editor: edB, Log: logB, Relay: relay, PeerID: "uB", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true})
+	sessA := New(Config{DocID: "n.md", Editor: edA, Log: logA, Relay: relay, PeerID: "uA", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true, ReadSaved: saved.read})
+	sessB := New(Config{DocID: "n.md", Editor: edB, Log: logB, Relay: relay, PeerID: "uB", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true, ReadSaved: saved.read})
 	ctx := context.Background()
 	sessA.Start(ctx)
 	sessB.Start(ctx)
@@ -223,7 +253,8 @@ func TestOpWithoutActorIsDropped(t *testing.T) {
 		ed := editors.NewEditorFromSource("b", "hello", editors.MarkdownFlavor{})
 		mlog := editors.NewMergeOpLog(ed.Doc)
 		ed.OpLog = mlog
-		sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, AllowUnstampedPeers: allow})
+		sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, AllowUnstampedPeers: allow,
+			ReadSaved: func(done func([]byte, error)) { done([]byte("saved"), nil) }})
 		leaf := editors.LeavesInOrder(ed.Doc)[0]
 		op := &editors.OpInsertText{NodeID: leaf.NodeID(), Offset: 0, Text: "X", AuthorID: "uA", Stamp: 42}
 		data, err := editors.MarshalOp(op)
@@ -240,6 +271,7 @@ func TestOpWithoutActorIsDropped(t *testing.T) {
 		}
 		sess.onEvent(Event{Channel: sess.Channel(), Payload: raw})
 		ed.Update()
+		ed.Update() // the saved-file read completes on a later remote drain
 	}
 
 	// Default: unstamped op and hello are dropped without touching log state.
@@ -257,9 +289,13 @@ func TestOpWithoutActorIsDropped(t *testing.T) {
 	if got := len(sess.log.History()); got != 0 {
 		t.Fatalf("unstamped op touched log history: %d entries", got)
 	}
-	deliver(t, ed, sess, encodeHello(5, map[string]uint64{"uA": 1}))
+	deliver(t, ed, sess, encodeHello(5, savedHash([]byte("saved")), map[string]uint64{"uA": 1}))
 	if got := sess.log.Epoch(); got != 0 {
 		t.Fatalf("unstamped hello adopted epoch %d by default", got)
+	}
+	deliver(t, ed, sess, encodeEpoch(6, savedHash([]byte("saved"))))
+	if got := sess.log.Epoch(); got != 0 {
+		t.Fatalf("unstamped epoch adopted epoch %d by default", got)
 	}
 
 	// AllowUnstampedPeers restores the accepting test/dev behaviour.
@@ -268,19 +304,26 @@ func TestOpWithoutActorIsDropped(t *testing.T) {
 	if got := serialize(ed); got != "Xhello" {
 		t.Fatalf("unstamped op with option on = %q, want %q", got, "Xhello")
 	}
-	deliver(t, ed, sess, encodeHello(5, nil))
+	deliver(t, ed, sess, encodeHello(5, savedHash([]byte("saved")), nil))
 	if got := sess.log.Epoch(); got != 5 {
 		t.Fatalf("unstamped hello with option on epoch = %d, want 5", got)
+	}
+	deliver(t, ed, sess, encodeEpoch(6, savedHash([]byte("saved"))))
+	if got := sess.log.Epoch(); got != 6 {
+		t.Fatalf("unstamped epoch with option on epoch = %d, want 6", got)
 	}
 }
 
 func TestSession_EpochSaveAndAdopt(t *testing.T) {
 	relay := newFakeRelay("")
-	edA, sessA, edB, sessB := pair(t, relay, "hello")
+	saved := &savedFile{}
+	saved.set([]byte("hello"))
+	edA, sessA, edB, sessB := pairOn(t, relay, "hello", saved)
 	insertAt(t, edA, 5, "!")
 	settle(t, edA, edB)
 
-	sessA.OnSaved()
+	saved.set([]byte("hello!"))
+	sessA.OnSaved([]byte("hello!"))
 	// Epoch announcement is async (sender loop + subscription); poll
 	// until B adopts, like settle.
 	testwait.UntilDo(t, 10*time.Second, "both sessions to adopt epoch 1", func() {
@@ -331,7 +374,9 @@ func TestSession_HelloCatchUp(t *testing.T) {
 	logC := editors.NewMergeOpLog(edC.Doc)
 	edC.OpLog = logC
 	fl := editors.MarkdownFlavor{}
-	sessC := New(Config{DocID: "n.md", Editor: edC, Log: logC, Relay: relay, PeerID: "uC", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true})
+	saved := &savedFile{}
+	saved.set([]byte("?hello!"))
+	sessC := New(Config{DocID: "n.md", Editor: edC, Log: logC, Relay: relay, PeerID: "uC", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true, ReadSaved: saved.read})
 	sessC.Start(context.Background())
 	t.Cleanup(sessC.Close)
 	if got := settle(t, edA, edB, edC); got != "?hello!" {
@@ -397,7 +442,8 @@ func TestSession_HealthyConnectionStaysLive(t *testing.T) {
 	mlog := editors.NewMergeOpLog(ed.Doc)
 	ed.OpLog = mlog
 	fl := editors.MarkdownFlavor{}
-	sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, Relay: relay, PeerID: "uA", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true})
+	sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, Relay: relay, PeerID: "uA", Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true,
+		ReadSaved: func(done func([]byte, error)) { done([]byte("hello"), nil) }})
 	ctx := context.Background()
 	sess.Start(ctx)
 	t.Cleanup(sess.Close)
@@ -445,5 +491,250 @@ func TestSession_HealthyConnectionStaysLive(t *testing.T) {
 	sess.standDownCheck(time.Now().Add(time.Hour))
 	if !sess.Live() {
 		t.Fatalf("reconnected session stood down on connect age")
+	}
+}
+
+func TestSession_UnprovenEpochLeavesHistory(t *testing.T) {
+	ed := editors.NewEditorFromSource("b", "hello", editors.MarkdownFlavor{})
+	mlog := editors.NewMergeOpLog(ed.Doc)
+	ed.OpLog = mlog
+	saved := []byte("saved-bytes")
+	var readErr error
+	sess := New(Config{
+		DocID: "n.md", Editor: ed, Log: mlog, AllowUnstampedPeers: true,
+		ReadSaved: func(done func([]byte, error)) {
+			if readErr != nil {
+				done(nil, readErr)
+				return
+			}
+			done(saved, nil)
+		},
+	})
+	insertAt(t, ed, 5, "!")
+	ed.Update()
+	hist := len(mlog.History())
+	if hist == 0 {
+		t.Fatalf("setup: no local history")
+	}
+	deliver := func(payload map[string]any) {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		sess.onEvent(Event{Channel: sess.Channel(), Payload: raw})
+		ed.Update()
+		ed.Update() // the saved-file read completes on a later remote drain
+	}
+	wrong := savedHash([]byte("other"))
+	deliver(encodeHello(1, wrong, nil))
+	deliver(encodeEpoch(1, wrong))
+	deliver(encodeEpoch(1<<60, wrong))
+	deliver(map[string]any{"kind": "epoch", "epoch": 2})
+	deliver(map[string]any{"kind": "hello", "epoch": 2, "vv": map[string]uint64{}})
+	if got := mlog.Epoch(); got != 0 {
+		t.Fatalf("unproven message adopted epoch %d", got)
+	}
+	if got := len(mlog.History()); got != hist {
+		t.Fatalf("unproven message changed history: %d -> %d", hist, got)
+	}
+	readErr = errors.New("unreadable")
+	deliver(encodeEpoch(3, savedHash(saved)))
+	if got := mlog.Epoch(); got != 0 {
+		t.Fatalf("failed read adopted epoch %d", got)
+	}
+	if got := len(mlog.History()); got != hist {
+		t.Fatalf("failed read changed history: %d -> %d", hist, got)
+	}
+	// The next announcement with a matching hash tries again and succeeds.
+	readErr = nil
+	deliver(encodeEpoch(3, savedHash(saved)))
+	if got := mlog.Epoch(); got != 3 {
+		t.Fatalf("proven epoch not adopted: got %d, want 3", got)
+	}
+	if got := len(mlog.History()); got != 0 {
+		t.Fatalf("adopted epoch kept history: %d entries", got)
+	}
+}
+
+func TestSession_NoReaderRefusesEpoch(t *testing.T) {
+	ed := editors.NewEditorFromSource("b", "hello", editors.MarkdownFlavor{})
+	mlog := editors.NewMergeOpLog(ed.Doc)
+	ed.OpLog = mlog
+	sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, AllowUnstampedPeers: true})
+	raw, err := json.Marshal(encodeEpoch(1, savedHash([]byte("hello"))))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	sess.onEvent(Event{Channel: sess.Channel(), Payload: raw})
+	ed.Update()
+	if got := mlog.Epoch(); got != 0 {
+		t.Fatalf("epoch adopted with no saved-file reader: %d", got)
+	}
+}
+
+func TestSession_SaveDuringEpochRead(t *testing.T) {
+	ed := editors.NewEditorFromSource("b", "hello", editors.MarkdownFlavor{})
+	mlog := editors.NewMergeOpLog(ed.Doc)
+	ed.OpLog = mlog
+	var readDone func([]byte, error)
+	sess := New(Config{
+		DocID: "n.md", Editor: ed, Log: mlog, AllowUnstampedPeers: true,
+		ReadSaved: func(done func([]byte, error)) { readDone = done },
+	})
+	deliver := func(payload map[string]any) {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		sess.onEvent(Event{Channel: sess.Channel(), Payload: raw})
+		ed.Update()
+		ed.Update() // the saved-file read completes on a later remote drain
+	}
+	// Establish epoch 1 with a known hash first.
+	deliver(encodeEpoch(1, savedHash([]byte("one"))))
+	if readDone == nil {
+		t.Fatalf("no saved-file read started")
+	}
+	readDone([]byte("one"), nil)
+	ed.Update()
+	if got := mlog.Epoch(); got != 1 {
+		t.Fatalf("epoch = %d, want 1", got)
+	}
+	insertAt(t, ed, 5, "!")
+	ed.Update()
+
+	// Start a read for epoch 2 and save locally while it is pending.
+	deliver(encodeEpoch(2, savedHash([]byte("two"))))
+	cb := readDone
+	readDone = nil
+	if cb == nil {
+		t.Fatalf("no saved-file read started for epoch 2")
+	}
+	sess.OnSaved([]byte("local"))
+	ed.Update()
+	if got := mlog.Epoch(); got != 2 {
+		t.Fatalf("local save epoch = %d, want 2", got)
+	}
+	insertAt(t, ed, 5, "?")
+	ed.Update()
+	hist := len(mlog.History())
+	if hist == 0 {
+		t.Fatalf("setup: no local post-save history")
+	}
+	cb([]byte("two"), nil)
+	ed.Update()
+	if got := mlog.Epoch(); got != 2 {
+		t.Fatalf("stale read changed epoch to %d", got)
+	}
+	if got := len(mlog.History()); got != hist {
+		t.Fatalf("stale read dropped history: %d -> %d", hist, got)
+	}
+	sess.mu.Lock()
+	gotHash := sess.epochHash
+	sess.mu.Unlock()
+	if want := savedHash([]byte("local")); gotHash != want {
+		t.Fatalf("epoch hash = %q, want local %q", gotHash, want)
+	}
+}
+
+func TestSession_HighestEpochCheckedAfterRead(t *testing.T) {
+	ed := editors.NewEditorFromSource("b", "hello", editors.MarkdownFlavor{})
+	mlog := editors.NewMergeOpLog(ed.Doc)
+	ed.OpLog = mlog
+	var reads []func([]byte, error)
+	sess := New(Config{
+		DocID: "n.md", Editor: ed, Log: mlog, AllowUnstampedPeers: true,
+		ReadSaved: func(done func([]byte, error)) { reads = append(reads, done) },
+	})
+	deliver := func(payload map[string]any) {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		sess.onEvent(Event{Channel: sess.Channel(), Payload: raw})
+		ed.Update()
+		ed.Update() // the saved-file read completes on a later remote drain
+	}
+	deliver(encodeEpoch(1, savedHash([]byte("one"))))
+	if len(reads) != 1 {
+		t.Fatalf("reads = %d, want 1", len(reads))
+	}
+	deliver(encodeEpoch(3, savedHash([]byte("three"))))
+	deliver(encodeEpoch(2, savedHash([]byte("two"))))
+	if len(reads) != 1 {
+		t.Fatalf("second read started while one in flight: %d", len(reads))
+	}
+	reads[0]([]byte("one"), nil)
+	ed.Update()
+	if got := mlog.Epoch(); got != 1 {
+		t.Fatalf("epoch after first read = %d, want 1", got)
+	}
+	if len(reads) != 2 {
+		t.Fatalf("pending highest epoch not read: reads = %d, want 2", len(reads))
+	}
+	reads[1]([]byte("three"), nil)
+	ed.Update()
+	if got := mlog.Epoch(); got != 3 {
+		t.Fatalf("epoch after pending read = %d, want 3", got)
+	}
+}
+
+func TestSession_LateJoinerAdoptsSavedEpoch(t *testing.T) {
+	relay := newFakeRelay("")
+	saved := &savedFile{}
+	saved.set([]byte("hello!"))
+	edA, sessA, edB, sessB := pairOn(t, relay, "hello!", saved)
+	sessA.OnSaved([]byte("hello!"))
+	testwait.UntilDo(t, 10*time.Second, "both sessions to adopt epoch 1", func() {
+		edA.Update()
+		edB.Update()
+	}, func() bool {
+		return sessA.log.Epoch() == 1 && sessB.log.Epoch() == 1
+	})
+
+	// C starts late on the saved file, at epoch 0; a hello from an
+	// epoch-1 peer carries the hash that lets C verify and adopt it.
+	edC := editors.NewEditorFromSource("c", "hello!", editors.MarkdownFlavor{})
+	logC := editors.NewMergeOpLog(edC.Doc)
+	edC.OpLog = logC
+	fl := editors.MarkdownFlavor{}
+	sessC := New(Config{
+		DocID: "n.md", Editor: edC, Log: logC, Relay: relay, PeerID: "uC",
+		Flavor: fl, ResolveEmbed: fl.EmbedFactory, AllowUnstampedPeers: true,
+		ReadSaved: saved.read,
+	})
+	sessC.Start(context.Background())
+	t.Cleanup(sessC.Close)
+	testwait.UntilDo(t, 10*time.Second, "late joiner to adopt epoch 1", func() {
+		edA.Update()
+		edB.Update()
+		edC.Update()
+	}, func() bool {
+		return sessC.log.Epoch() == 1
+	})
+}
+
+func TestSession_SaveThenOtherTypesConverges(t *testing.T) {
+	relay := newFakeRelay("")
+	saved := &savedFile{}
+	saved.set([]byte("hello"))
+	edA, sessA, edB, sessB := pairOn(t, relay, "hello", saved)
+	// B is typing before the save; A sees it in the saved snapshot.
+	insertAt(t, edB, 0, "?")
+	if got := settle(t, edA, edB); got != "?hello" {
+		t.Fatalf("pre-save tree = %q, want %q", got, "?hello")
+	}
+	saved.set([]byte("?hello"))
+	sessA.OnSaved([]byte("?hello"))
+	testwait.UntilDo(t, 10*time.Second, "both sessions to adopt epoch 1", func() {
+		edA.Update()
+		edB.Update()
+	}, func() bool {
+		return sessA.log.Epoch() == 1 && sessB.log.Epoch() == 1
+	})
+	// B keeps typing after the save; both agree on the text.
+	insertAt(t, edB, 6, "!")
+	if got := settle(t, edA, edB); got != "?hello!" {
+		t.Fatalf("post-save tree = %q, want %q", got, "?hello!")
 	}
 }

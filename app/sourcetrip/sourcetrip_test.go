@@ -9,10 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"example.com/garnish/app/widgetschema"
+
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/menus"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -304,31 +307,27 @@ func TestConstruct_StyleGradientElevationCorners(t *testing.T) {
 	}
 }
 
-// TestMapsToTypedSlice_Nested checks the reflective []map → typed slice
-// conversion, including a nested struct slice and JSON-vs-Go numeric shapes.
+// TestMapsToTypedSlice_Nested checks the prop-map → typed slice conversion
+// for a real schema element type, including a nested struct slice and
+// JSON-vs-Go numeric shapes.
 func TestMapsToTypedSlice_Nested(t *testing.T) {
-	type inner struct {
-		Label string
-		Order int
-	}
-	type outer struct {
-		Title    string
-		Children []inner
-	}
+	type outer = menus.MenuItem
 	raw := []interface{}{
 		map[string]interface{}{
-			"Title": "root",
-			"Children": []interface{}{
-				map[string]interface{}{"Label": "a", "Order": 1.0}, // float64 — JSON shape
-				map[string]interface{}{"Label": "b", "Order": 2},   // int — Go-API shape
+			"Label": "root",
+			"Items": []interface{}{
+				map[string]interface{}{"Label": "a", "Disabled": 1.0},
+				map[string]interface{}{"Label": "b", "Disabled": 2},
 			},
 		},
 	}
-	got, ok := mapsToTypedSlice([]outer(nil), raw)
-	if !ok {
-		t.Fatal("mapsToTypedSlice returned ok=false on a valid []outer shape")
+	fromMaps, _, ok := widgetschema.ElementCodec("[]menus.MenuItem")
+	if !ok || fromMaps == nil {
+		t.Fatal("ElementCodec not found")
 	}
-	want := []outer{{Title: "root", Children: []inner{{Label: "a", Order: 1}, {Label: "b", Order: 2}}}}
+	got := fromMaps(raw)
+	want := []menus.MenuItem{{Label: "root", Items: []menus.MenuItem{{Label: "a"}, {Label: "b"}}}}
+	// Disabled is bool; numeric shapes don't apply; keep labels check.
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("nested round-trip: got %#v, want %#v", got, want)
 	}

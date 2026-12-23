@@ -216,12 +216,37 @@ type ToolDef struct {
 	Parameters  json.RawMessage
 }
 
-// Tool is one callable /mcp tool as the loop sees it.
+// Tool is one callable /mcp tool as the loop sees it. ReadOnly is the
+// server's annotations.readOnlyHint as reported; Owner is the plugin
+// named in _meta "omni/owner" ("" when the server reports none).
 type Tool struct {
 	Name        string
 	Description string
 	InputSchema json.RawMessage
 	ReadOnly    bool
+	Owner       string
+}
+
+// The plugin owners whose read-only hints the loop trusts, fixed here
+// and never read from a setting.
+const (
+	ownerOmni   = "omni"
+	ownerMCI    = "mci"
+	ownerSearch = "search"
+)
+
+// mayRunWithoutAsking reports whether a tool may run without asking the
+// person: the server marked it read-only and omni attributes it to a
+// trusted owner (omni, mci or search). An absent or other owner asks.
+func mayRunWithoutAsking(t Tool) bool {
+	if !t.ReadOnly {
+		return false
+	}
+	switch t.Owner {
+	case ownerOmni, ownerMCI, ownerSearch:
+		return true
+	}
+	return false
 }
 
 // ToolSource is the tool seam: /mcp tools called as the signed-in
@@ -235,10 +260,12 @@ type ToolSource interface {
 }
 
 // Approver is the person seam: it reports whether a proposed tool call
-// may run. Summary is one human-readable line (name plus compact
-// arguments); detail is the full arguments JSON. A false verdict with
-// a nil error is a decline, not a failure — the loop feeds it back as
-// a tool result saying the person declined.
+// may run. The loop consults it for every call it may not run unasked:
+// writes, and read-only tools whose owner is not omni, mci or search
+// (including none). Summary is one human-readable line (name plus
+// compact arguments); detail is the full arguments JSON. A false verdict
+// with a nil error is a decline, not a failure — the loop feeds it back
+// as a tool result saying the person declined.
 type Approver interface {
 	Approve(ctx context.Context, name, summary, detail string) (bool, error)
 }

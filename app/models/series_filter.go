@@ -2,11 +2,15 @@ package models
 
 import (
 	"encoding/json"
-	"reflect"
 	"strconv"
 	"strings"
 
+	"github.com/ricochet2200/glimmer/data"
+	"github.com/ricochet2200/glimmer/diagram"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/predicate"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // SeriesFilterCanonical builds the stored filter for one equality slice:
@@ -629,14 +633,35 @@ func lowerSeriesLeaf(n predicate.Node) (map[string]any, bool) {
 }
 
 // seriesWidgetValue reads a live widget output as comparison text: JSON
-// scalars directly, any other string-kind value (a Tree's key type)
-// through its text. Anything else fails the leaf.
+// scalars directly, any other named string-kind value (a Tree's key type,
+// a file ref, a theme token) through its text. Anything else fails the leaf.
 func seriesWidgetValue(v any) (string, bool) {
 	if s, ok := seriesScalar(v); ok {
 		return s, true
 	}
-	if rv := reflect.ValueOf(v); rv.Kind() == reflect.String {
-		return rv.String(), true
+	switch s := v.(type) {
+	case data.Key:
+		return string(s), true
+	case diagram.Kind:
+		return string(s), true
+	case diagram.ParticipantKind:
+		return string(s), true
+	case diagram.Shape:
+		return string(s), true
+	case diagram.XYOrientation:
+		return string(s), true
+	case editors.MetaExportFlag:
+		return string(s), true
+	case editors.MetaFieldType:
+		return string(s), true
+	case editors.MetaStandard:
+		return string(s), true
+	case files.Ref:
+		return string(s), true
+	case theme.ColorToken:
+		return string(s), true
+	case theme.DimToken:
+		return string(s), true
 	}
 	return "", false
 }
