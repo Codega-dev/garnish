@@ -179,6 +179,9 @@ func (s *MCPSource) listTools(ctx context.Context) ([]Tool, error) {
 			Name        string          `json:"name"`
 			Description string          `json:"description"`
 			InputSchema json.RawMessage `json:"inputSchema"`
+			Meta        *struct {
+				OmniOwner string `json:"omni/owner"`
+			} `json:"_meta"`
 			Annotations *struct {
 				ReadOnlyHint bool `json:"readOnlyHint"`
 			} `json:"annotations"`
@@ -190,6 +193,9 @@ func (s *MCPSource) listTools(ctx context.Context) ([]Tool, error) {
 	tools := make([]Tool, 0, len(out.Tools))
 	for _, t := range out.Tools {
 		tool := Tool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema}
+		if t.Meta != nil {
+			tool.Owner = t.Meta.OmniOwner
+		}
 		if t.Annotations != nil {
 			tool.ReadOnly = t.Annotations.ReadOnlyHint
 		}

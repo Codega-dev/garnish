@@ -222,6 +222,7 @@ type Tool struct {
 	Description string
 	InputSchema json.RawMessage
 	ReadOnly    bool
+	Owner       string
 }
 
 // ToolSource is the tool seam: /mcp tools called as the signed-in
