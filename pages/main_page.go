@@ -441,7 +441,17 @@ func windowTitleForDir(dir string) string {
 	return filepath.Base(dir)
 }
 
-// RefreshWindowTitle refreshes the open project's identity on both of its
+// ProjectRoot reports the open project's directory, the same value the
+// designer holds; "" when no designer or no project is open. Exposed so
+// callers (e.g. cmd/garnish) can hand a project-root function to the image
+// loader.
+func (s *MainPage) ProjectRoot() string {
+	if s == nil || s.designer == nil {
+		return ""
+	}
+	return s.designer.ProjectRoot()
+}
+
 // surfaces: the top bar's project button and, through ApplyWindowTitle, the
 // OS window title. The title half is a no-op without the hook. Exported so
 // the launcher refreshes after installing the hook — the constructor runs

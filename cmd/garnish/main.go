@@ -416,7 +416,12 @@ func main() {
 		// backend. Built here (post-sign-in) so the omni backend captures the
 		// per-user data token; re-runs on re-auth pick up a fresh one.
 		omniFS, _, _ := cards.NewFileSource(cards.SourceOmniFiles)
-		res := imageloader.New(omniFS)
+		res := imageloader.New(omniFS, func() string {
+			if mp, ok := g.mw.Root.(*pages.MainPage); ok && mp != nil {
+				return mp.ProjectRoot()
+			}
+			return ""
+		})
 		inputs.SetDefaultImageLoader(res.Load, res)
 
 		shell := pages.NewMainPageWithProject(startupProject)
