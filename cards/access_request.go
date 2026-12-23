@@ -132,7 +132,11 @@ func (card *AccessRequestCard) SetRecordID(id string) {
 			card.say("load failed: " + err.Error())
 			return
 		}
-		card.SetRequest(*req, nil)
+		targets, err := client.ExtendTargets(context.Background(), *req)
+		card.SetRequest(*req, targets)
+		if err != nil {
+			card.say("roles not loaded: " + err.Error())
+		}
 	}()
 }
 

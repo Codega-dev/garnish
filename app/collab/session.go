@@ -2,6 +2,8 @@ package collab
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log"
 	"sync"
@@ -64,6 +66,10 @@ type Config struct {
 	PeerID       string
 	Flavor       editors.Flavor
 	ResolveEmbed func(kind string, attrs map[string]any) editors.EmbedRenderer
+	// ReadSaved reads the document's saved bytes; done may run on any
+	// goroutine. A hello or epoch announcement is adopted only when its hash
+	// matches these bytes. Nil refuses every remote epoch.
+	ReadSaved func(done func([]byte, error))
 	// AllowUnstampedPeers accepts relay deliveries with no server-stamped
 	// actor. Off by default: production relays always stamp, so only tests
 	// and the development relay may enable it.
@@ -101,20 +107,34 @@ type Session struct {
 	connected bool
 	lastDrop  time.Time
 
+	closed            bool
+	epochHash         string
+	epochReadInFlight bool
+	pendingEpoch      inbound
+	pendingEpochSet   bool
+	refusedEpoch      map[epochRef]struct{}
+
 	unstampedLogged sync.Once
+}
+
+// epochRef identifies one refused epoch announcement for log-once tracking.
+type epochRef struct {
+	epoch  uint64
+	sender string
 }
 
 // New binds (but does not start) a Session. Start hooks the log and, when
 // a Relay is configured, resolves identity and opens the transport.
 func New(cfg Config) *Session {
 	return &Session{
-		cfg:     cfg,
-		channel: "doc." + cfg.DocID,
-		ed:      cfg.Editor,
-		log:     cfg.Log,
-		seen:    map[opKey]struct{}{},
-		peers:   map[string]time.Time{},
-		sendQ:   make(chan map[string]any, sendQueueDepth),
+		cfg:          cfg,
+		channel:      "doc." + cfg.DocID,
+		ed:           cfg.Editor,
+		log:          cfg.Log,
+		seen:         map[opKey]struct{}{},
+		peers:        map[string]time.Time{},
+		refusedEpoch: map[epochRef]struct{}{},
+		sendQ:        make(chan map[string]any, sendQueueDepth),
 	}
 }
 
@@ -203,25 +223,36 @@ func (s *Session) Start(ctx context.Context) {
 func (s *Session) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closed = true
 	if s.cancel != nil {
 		s.cancel()
 	}
 }
 
 // OnSaved compacts into a new epoch and announces it, on the UI thread
-// (hosts call it from any thread — typically the save-write callback).
-// Peers adopt the epoch and drop pre-save causality state.
-func (s *Session) OnSaved() {
+// (hosts call it from any thread — typically the save-write callback), with
+// the hash of the bytes that were saved. Peers adopt the epoch only when the
+// saved file proves the hash, and drop pre-save causality state.
+func (s *Session) OnSaved(saved []byte) {
+	hash := savedHash(saved)
 	s.ed.PostRemote(func() {
 		epoch := s.log.BeginNewEpoch()
 		s.mu.Lock()
 		s.seen = map[opKey]struct{}{}
+		s.epochHash = hash
 		live := s.live
 		s.mu.Unlock()
 		if live {
-			s.enqueue(encodeEpoch(epoch))
+			s.enqueue(encodeEpoch(epoch, hash))
 		}
 	})
+}
+
+// savedHash is the hex-coded SHA-256 of the saved bytes, the proof carried in
+// hello and epoch messages.
+func savedHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // onLocalOp fans one authoring-replica op toward the relay. Runs on the
@@ -453,14 +484,14 @@ func (s *Session) handleHello(in inbound) {
 	if in.actor != "" {
 		s.notePeer(in.actor)
 	}
-	if in.epoch > s.log.Epoch() {
-		s.log.AdoptEpoch(in.epoch)
-		s.mu.Lock()
-		s.seen = map[opKey]struct{}{}
-		s.mu.Unlock()
-		// Fresh (empty) vector: advertise it so peers resend what we
-		// missed across the epoch jump.
-		s.sendHello()
+	if in.epoch != s.log.Epoch() {
+		if in.epoch > s.log.Epoch() {
+			s.considerEpoch(in)
+		} else {
+			// We are ahead: advertise our epoch (and its saved-file hash)
+			// so the lagging peer can verify it and catch up.
+			s.sendHello()
+		}
 		return
 	}
 	// Same-epoch history is the resend pool (epoch changes wipe it).
@@ -495,15 +526,105 @@ func (s *Session) handleHello(in inbound) {
 	}
 }
 
-// handleEpoch adopts a save announcement newer than ours.
+// handleEpoch adopts a save announcement newer than ours once the saved
+// file proves its hash. Unstamped messages drop before any read.
 func (s *Session) handleEpoch(in inbound) {
-	if in.epoch > s.log.Epoch() {
-		s.log.AdoptEpoch(in.epoch)
-		s.mu.Lock()
-		s.seen = map[opKey]struct{}{}
-		s.mu.Unlock()
-		s.sendHello()
+	if !s.acceptActor(in) {
+		return
 	}
+	s.considerEpoch(in)
+}
+
+// considerEpoch starts the saved-file proof for a message that names an
+// epoch newer than ours (or queues it behind the one read already running).
+// A refusal leaves the merge log's epoch and history untouched.
+func (s *Session) considerEpoch(in inbound) {
+	if !s.acceptActor(in) {
+		return
+	}
+	if in.epoch <= s.log.Epoch() {
+		return
+	}
+	if s.cfg.ReadSaved == nil {
+		s.refuseEpoch(in, "no saved-file reader")
+		return
+	}
+	if in.hash == "" {
+		s.refuseEpoch(in, "no saved-file hash")
+		return
+	}
+	s.mu.Lock()
+	if s.epochReadInFlight {
+		if !s.pendingEpochSet || in.epoch > s.pendingEpoch.epoch {
+			s.pendingEpoch = in
+			s.pendingEpochSet = true
+		}
+		s.mu.Unlock()
+		return
+	}
+	s.epochReadInFlight = true
+	s.mu.Unlock()
+	s.beginEpochRead(in)
+}
+
+// beginEpochRead reads the saved file for in; completion returns to the UI
+// thread where finishEpochRead compares the hash and adopts.
+func (s *Session) beginEpochRead(in inbound) {
+	s.cfg.ReadSaved(func(data []byte, err error) {
+		s.ed.PostRemote(func() { s.finishEpochRead(in, data, err) })
+	})
+}
+
+// finishEpochRead checks a completed read: epochs are compared again because
+// a local save may have moved ours while the read was in flight, the session
+// may have closed, and the saved bytes must hash to the announced hash.
+// Then the highest epoch heard meanwhile is checked.
+func (s *Session) finishEpochRead(in inbound, data []byte, err error) {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return
+	}
+	if in.epoch > s.log.Epoch() {
+		switch {
+		case err != nil:
+			s.refuseEpoch(in, "read saved file: "+err.Error())
+		case savedHash(data) != in.hash:
+			s.refuseEpoch(in, "saved-file hash mismatch")
+		default:
+			if s.log.AdoptEpoch(in.epoch) {
+				s.mu.Lock()
+				s.seen = map[opKey]struct{}{}
+				s.epochHash = in.hash
+				s.mu.Unlock()
+				s.sendHello()
+			}
+		}
+	}
+	s.mu.Lock()
+	s.epochReadInFlight = false
+	next := s.pendingEpoch
+	hasNext := s.pendingEpochSet
+	s.pendingEpoch = inbound{}
+	s.pendingEpochSet = false
+	s.mu.Unlock()
+	if hasNext && next.epoch > s.log.Epoch() {
+		s.considerEpoch(next)
+	}
+}
+
+// refuseEpoch logs a refused epoch once per epoch number and sender.
+func (s *Session) refuseEpoch(in inbound, reason string) {
+	key := epochRef{epoch: in.epoch, sender: in.actor}
+	s.mu.Lock()
+	if _, ok := s.refusedEpoch[key]; ok {
+		s.mu.Unlock()
+		return
+	}
+	s.refusedEpoch[key] = struct{}{}
+	s.mu.Unlock()
+	log.Printf("collab: %s: refuse epoch %d from %q: %s", s.channel, in.epoch, in.actor, reason)
 }
 
 // sendHello advertises liveness plus (epoch, vector). Runs on the UI
@@ -511,11 +632,12 @@ func (s *Session) handleEpoch(in inbound) {
 func (s *Session) sendHello() {
 	s.mu.Lock()
 	live := s.live
+	hash := s.epochHash
 	s.mu.Unlock()
 	if !live {
 		return
 	}
-	s.enqueue(encodeHello(s.log.Epoch(), s.log.VersionVector()))
+	s.enqueue(encodeHello(s.log.Epoch(), hash, s.log.VersionVector()))
 }
 
 // notePeer records liveness, pruning stale peers.
