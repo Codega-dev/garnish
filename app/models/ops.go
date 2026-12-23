@@ -265,26 +265,6 @@ func (o *OpDeleteNode) Inverse(state any) undo.Op {
 
 func (o *OpDeleteNode) Label() string { return "Delete widget" }
 
-// OpRenameNode renames a widget (changes its ID) and updates all references.
-type OpRenameNode struct {
-	OldID string
-	NewID string
-}
-
-func (o *OpRenameNode) Apply(state any) error {
-	doc := state.(*Document)
-	node := doc.FindByID(o.OldID)
-	if node == nil {
-		return fmt.Errorf("OpRenameNode: node %q not found", o.OldID)
-	}
-	if o.NewID != o.OldID && doc.HasID(o.NewID) {
-		return fmt.Errorf("OpRenameNode: node %q already exists", o.NewID)
-	}
-	node.ID = o.NewID
-	// TODO: update wires that reference this node
-	return nil
-}
-
 // Helper function to find a node's parent.
 func findParentByID(root NodeJSON, targetID string) *NodeJSON {
 	for i := range root.Children {

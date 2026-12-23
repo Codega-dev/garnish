@@ -563,7 +563,14 @@ func (d *Designer) populatePalette(slot core.Widget) {
 	if !ok || chrome == nil {
 		panic("designer page missing the declared palette card")
 	}
-	d.paletteTypes = bindPalette(chrome, d.registry)
+	d.paletteTypes = bindPalette(chrome, d.registry, d.emitNote)
+}
+
+// emitNote hands n to the shell on the Designer's next frame: Wire runs
+// before the shell subscribes, and a Publisher does not replay what it
+// published to nobody, so publishing here would drop the note.
+func (d *Designer) emitNote(n notify.Note) {
+	d.postUI(func() { d.statusChanged.Publish(n) })
 }
 
 // bindPalette binds the declared palette chrome card to the widget rows
@@ -581,26 +588,60 @@ func (d *Designer) populatePalette(slot core.Widget) {
 // matching entries, so a search hit drags onto the canvas exactly like
 // an unfiltered row. Clearing the search restores the full collapsed
 // palette.
-func bindPalette(chrome *cards.Palette, reg *catalog.Registry) []string {
+//
+// Project widget files that fail to load are reported once, through sink
+// (nil drops the report), with their paths and the first line of each error.
+func bindPalette(chrome *cards.Palette, reg *catalog.Registry, sink notify.Func) []string {
 	allSections := GlimmerSections(reg)
 	var widgetSecs, cardSecs, pageSecs []projectwidgets.ProjectSection
+	var skipped []projectwidgets.LoadError
 	if root, err := os.Getwd(); err == nil {
-		if secs, err := projectwidgets.LoadProjectWidgets(root, reg); err == nil {
+		if secs, sk, err := projectwidgets.LoadProjectWidgets(root, reg); err == nil {
 			widgetSecs = secs
+			skipped = append(skipped, sk...)
 		}
-		if secs, err := projectwidgets.LoadProjectCards(root, reg); err == nil {
+		if secs, sk, err := projectwidgets.LoadProjectCards(root, reg); err == nil {
 			cardSecs = secs
+			skipped = append(skipped, sk...)
 		}
-		if secs, err := projectwidgets.LoadProjectPages(root, reg); err == nil {
+		if secs, sk, err := projectwidgets.LoadProjectPages(root, reg); err == nil {
 			pageSecs = secs
+			skipped = append(skipped, sk...)
 		}
 	}
+	notifySkippedProjectWidgets(sink, skipped)
 	customSection, hasCustom := CustomPaletteSection(widgetSecs, cardSecs, pageSecs)
 	rows := &paletteRows{sections: allSections, custom: customSection, hasCustom: hasCustom}
 	types := PaletteWidgetTypeNames(reg, widgetSecs, cardSecs, pageSecs)
 	chrome.SetWidgetTypes(types)
 	bindPaletteRows(chrome, reg, rows)
 	return types
+}
+
+// skippedProjectWidgetsTopic is the notify topic of the load report; a later
+// load's report replaces the earlier one.
+const skippedProjectWidgetsTopic = "project-widgets:load"
+
+// notifySkippedProjectWidgets tells the user which project widget files
+// could not be loaded, with the first line of each file's error, in one
+// Note per load. Nothing is posted when every file loaded.
+func notifySkippedProjectWidgets(sink notify.Func, skipped []projectwidgets.LoadError) {
+	if sink == nil || len(skipped) == 0 {
+		return
+	}
+	var b strings.Builder
+	b.WriteString("Project widget files could not be loaded:")
+	for _, s := range skipped {
+		line := ""
+		if s.Err != nil {
+			line, _, _ = strings.Cut(s.Err.Error(), "\n")
+		}
+		b.WriteString("\n" + s.Path)
+		if line != "" {
+			b.WriteString(": " + line)
+		}
+	}
+	sink.Error(skippedProjectWidgetsTopic, b.String())
 }
 
 // bindPaletteRows binds rows as the palette Tree's source, gives each

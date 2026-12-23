@@ -1331,12 +1331,25 @@ func (s *MainPage) bindThemeUndoRedo() {
 	if !ok || tp == nil {
 		return
 	}
+	notifyFn := s.env.Notify
 	_, _ = s.commands.Handle(tp, "edit.undo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
-		themestate.Undo()
+		ok, err := themestate.Undo()
+		if ok {
+			notifyFn.Clear(undoTopic)
+		} else {
+			notifyFn.Info(undoTopic, "Nothing to undo.")
+		}
+		reportThemeSaveErrorTo(notifyFn, err)
 		return action.Result{}, nil
 	}})
 	_, _ = s.commands.Handle(tp, "edit.redo", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
-		themestate.Redo()
+		ok, err := themestate.Redo()
+		if ok {
+			notifyFn.Clear(redoTopic)
+		} else {
+			notifyFn.Info(redoTopic, "Nothing to redo.")
+		}
+		reportThemeSaveErrorTo(notifyFn, err)
 		return action.Result{}, nil
 	}})
 }
@@ -1368,6 +1381,7 @@ func (s *MainPage) SetFonts(env *fontstore.Env) {
 	// pick saves its token but never loads the face (looks unsaved).
 	if tp, ok := core.FindByID(s, "theme-page").(*ThemePage); ok {
 		tp.SetFonts(env)
+		tp.SetNotify(s.env.Notify)
 	}
 	render.CustomFaceResolver = env.Registry.Face
 }

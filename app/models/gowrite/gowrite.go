@@ -32,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 
+	"example.com/garnish/app/atomicfile"
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/datasetio"
@@ -673,7 +674,7 @@ func Save(path string, doc *models.Document, reg *catalog.Registry) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, out, 0o644); err != nil {
+	if err := atomicfile.Write(path, out, 0o644); err != nil {
 		return err
 	}
 	// The receiver struct embeds the root's base: the default *core.BaseWidget,
@@ -2650,7 +2651,7 @@ func scaffoldSibling(glimmerPath, baseKey string) error {
 	if err != nil {
 		out = b.Bytes()
 	}
-	return os.WriteFile(siblingPath, out, 0o644)
+	return atomicfile.Write(siblingPath, out, 0o644)
 }
 
 // rootBaseSpec describes the embedded base type a scaffolded receiver struct

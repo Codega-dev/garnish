@@ -1,10 +1,15 @@
 package pages
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
+
+	"example.com/garnish/app/notify"
+	"example.com/garnish/app/projectwidgets"
 )
 
 func writeTreeFile(t *testing.T, path string) {
@@ -89,5 +94,52 @@ func TestReadGlimmerOnly_NewFileAppearsOnNextListing(t *testing.T) {
 	writeTreeFile(t, filepath.Join(root, "empty", "deeper", "new.glimmer.go"))
 	if got := listedNames(t, root); !equalNames(got, []string{"empty"}) {
 		t.Fatalf("after adding a file, listing = %v, want [empty]", got)
+	}
+}
+
+// TestNotifySkippedProjectWidgets: one Note per load names every skipped file
+// with the first line of its error; a clean load posts nothing.
+func TestNotifySkippedProjectWidgets(t *testing.T) {
+	var got []notify.Note
+	sink := notify.Func(func(n notify.Note) { got = append(got, n) })
+
+	notifySkippedProjectWidgets(sink, nil)
+	if len(got) != 0 {
+		t.Fatalf("clean load posted %+v", got)
+	}
+	notifySkippedProjectWidgets(sink, []projectwidgets.LoadError{
+		{Path: "/p/widgets/Bad.glimmer.go", Err: errors.New("line one\nline two")},
+		{Path: "/p/cards/x/Worse.glimmer.go", Err: errors.New("boom")},
+	})
+	if len(got) != 1 || got[0].Kind != notify.Error {
+		t.Fatalf("want one Error note, got %+v", got)
+	}
+	for _, want := range []string{"/p/widgets/Bad.glimmer.go: line one", "/p/cards/x/Worse.glimmer.go: boom"} {
+		if !strings.Contains(got[0].Text, want) {
+			t.Errorf("note %q lacks %q", got[0].Text, want)
+		}
+	}
+	if strings.Contains(got[0].Text, "line two") {
+		t.Errorf("note %q carries more than the first error line", got[0].Text)
+	}
+}
+
+// TestDesignerDefersNotesToTheNextFrame: Wire raises the load report before
+// the shell subscribes, so the report must reach a listener that subscribes
+// afterwards, once, when the Designer's next frame drains its queue.
+func TestDesignerDefersNotesToTheNextFrame(t *testing.T) {
+	d := &Designer{}
+	notifySkippedProjectWidgets(notify.Func(d.emitNote), []projectwidgets.LoadError{
+		{Path: "/p/widgets/Bad.glimmer.go", Err: errors.New("boom")},
+	})
+	var got []notify.Note
+	d.SubscribeNotified(func(n notify.Note) { got = append(got, n) })
+	d.drainUI()
+	if len(got) != 1 || !strings.Contains(got[0].Text, "/p/widgets/Bad.glimmer.go: boom") {
+		t.Fatalf("subscriber got %+v, want the load report", got)
+	}
+	d.drainUI()
+	if len(got) != 1 {
+		t.Fatalf("report repeated on a later frame: %+v", got)
 	}
 }

@@ -42,7 +42,7 @@ func writeWidget(t *testing.T, dir, filename string) {
 // projects that just don't have a widgets/ folder yet.
 func TestLoadProjectWidgets_NoWidgetsDir(t *testing.T) {
 	root := t.TempDir()
-	secs, err := LoadProjectWidgets(root, catalog.New())
+	secs, _, err := LoadProjectWidgets(root, catalog.New())
 	if err != nil {
 		t.Fatalf("expected no error for missing widgets/, got %v", err)
 	}
@@ -62,7 +62,7 @@ func TestLoadProjectWidgets_TopLevelFiles(t *testing.T) {
 	}
 	writeWidget(t, widgets, "Hello.glimmer.go")
 
-	secs, err := LoadProjectWidgets(root, catalog.New())
+	secs, _, err := LoadProjectWidgets(root, catalog.New())
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestLoadProjectWidgets_Subfolders(t *testing.T) {
 	writeWidget(t, forms, "Contact.glimmer.go")
 	writeWidget(t, widgets, "Toolbar.glimmer.go")
 
-	secs, err := LoadProjectWidgets(root, catalog.New())
+	secs, _, err := LoadProjectWidgets(root, catalog.New())
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestLoadProjectWidgets_IgnoresUnrelatedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	secs, err := LoadProjectWidgets(root, catalog.New())
+	secs, _, err := LoadProjectWidgets(root, catalog.New())
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestLoadProjectWidgets_IgnoresUnrelatedFiles(t *testing.T) {
 // folder is not an error.
 func TestLoadProjectCards_TopLevelFiles(t *testing.T) {
 	root := t.TempDir()
-	if secs, err := LoadProjectCards(root, catalog.New()); err != nil || secs != nil {
+	if secs, _, err := LoadProjectCards(root, catalog.New()); err != nil || secs != nil {
 		t.Fatalf("missing cards/ = %v, %v, want nil, nil", secs, err)
 	}
 	cards := filepath.Join(root, CardsDirName)
@@ -150,7 +150,7 @@ func TestLoadProjectCards_TopLevelFiles(t *testing.T) {
 	}
 	writeWidget(t, cards, "Hello.glimmer.go")
 
-	secs, err := LoadProjectCards(root, catalog.New())
+	secs, _, err := LoadProjectCards(root, catalog.New())
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -166,6 +166,57 @@ func TestLoadProjectCards_TopLevelFiles(t *testing.T) {
 	}
 }
 
+// TestLoaderReportsMalformedWidget confirms a malformed .glimmer.go file is
+// skipped but reported with its path and a non-empty error, and that files
+// in nested directories report with their full path.
+func TestLoaderReportsMalformedWidget(t *testing.T) {
+	root := t.TempDir()
+	widgets := filepath.Join(root, WidgetsDirName)
+	if err := os.Mkdir(widgets, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeWidget(t, widgets, "Good.glimmer.go")
+	badPath := filepath.Join(widgets, "Bad.glimmer.go")
+	if err := os.WriteFile(badPath, []byte("this is not valid Go"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(widgets, "nested")
+	if err := os.MkdirAll(nested, 0755); err != nil {
+		t.Fatal(err)
+	}
+	deepBad := filepath.Join(nested, "DeepBad.glimmer.go")
+	if err := os.WriteFile(deepBad, []byte("also bad"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	secs, skipped, err := LoadProjectWidgets(root, catalog.New())
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(secs) != 1 || len(secs[0].Widgets) != 1 || secs[0].Widgets[0].Name != "Good" {
+		t.Fatalf("expected only Good widget, got %+v", secs)
+	}
+	if len(skipped) != 2 {
+		t.Fatalf("expected 2 skipped files, got %d: %+v", len(skipped), skipped)
+	}
+	paths := map[string]bool{}
+	for _, s := range skipped {
+		if s.Path == "" {
+			t.Errorf("skipped entry has empty path: %+v", s)
+		}
+		if s.Err == nil || s.Err.Error() == "" {
+			t.Errorf("skipped entry has empty error: %+v", s)
+		}
+		paths[s.Path] = true
+	}
+	if !paths[badPath] {
+		t.Errorf("Bad.glimmer.go not reported: %v", paths)
+	}
+	if !paths[deepBad] {
+		t.Errorf("nested DeepBad.glimmer.go not reported with full path: %v", paths)
+	}
+}
+
 // TestLoadProjectWidgets_SkipsParseFailures confirms a malformed .glimmer.go
 // file doesn't break the whole palette — it's silently dropped.
 func TestLoadProjectWidgets_SkipsParseFailures(t *testing.T) {
@@ -178,7 +229,7 @@ func TestLoadProjectWidgets_SkipsParseFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(widgets, "Bad.glimmer.go"), []byte("this is not valid Go"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	secs, err := LoadProjectWidgets(root, catalog.New())
+	secs, _, err := LoadProjectWidgets(root, catalog.New())
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
