@@ -101,8 +101,8 @@ The three reasons, in the order they bite:
 
 **Test files are not checked, on purpose.** A `_test.go` file is not shipped:
 a test may compare against `reflect.DeepEqual` to pin a hand-written helper
-(`app/models/equal.go` is exactly that shape), and none of that lands in the
-binary. Review mutants (`*_mut.go`, `*_mut_<op>.go`) are skipped for the same
+(`app/models` keeps `Equal`, a hand-written comparison whose contract is
+`reflect.DeepEqual`), and none of that lands in the binary. Review mutants (`*_mut.go`, `*_mut_<op>.go`) are skipped for the same
 reason the shared walk skips them — they are temporary defect carriers for
 live adjudication, never shipped.
 
