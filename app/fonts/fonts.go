@@ -1,4 +1,4 @@
-// Package fonts embeds the nine bundled variable-font TTF files and exposes
+// Package fonts embeds the eight bundled variable-font TTF files and exposes
 // them by family name so fontstore can register them at startup without a
 // network call or Google Fonts API key.
 //
@@ -7,12 +7,13 @@ package fonts
 
 import _ "embed"
 
-// Bundled lists the nine curated family names in display order.
-// Names match Google Fonts family names exactly.
+// Bundled lists the bundled family names in display order. Names match Google
+// Fonts family names exactly. The curated family Roboto Slab
+// (fontstore.Curated) is not bundled: the file once kept for it was a saved
+// web page, not a font. It is available when the font catalog is.
 var Bundled = []string{
 	"Roboto Flex",
 	"Montserrat",
-	"Roboto Slab",
 	"Roboto Mono",
 	"Oswald",
 	"Playfair Display",
@@ -26,9 +27,6 @@ var robotoFlex []byte
 
 //go:embed montserrat.ttf
 var montserrat []byte
-
-//go:embed roboto-slab.ttf
-var robotoSlab []byte
 
 //go:embed roboto-mono.ttf
 var robotoMono []byte
@@ -52,7 +50,6 @@ var caveat []byte
 var Files = map[string][]byte{
 	"Roboto Flex":      robotoFlex,
 	"Montserrat":       montserrat,
-	"Roboto Slab":      robotoSlab,
 	"Roboto Mono":      robotoMono,
 	"Oswald":           oswald,
 	"Playfair Display": playfairDisplay,
