@@ -139,3 +139,22 @@ func TestAccessAddPeopleNoRolesMessage(t *testing.T) {
 		t.Error("role list visible when the group has no roles")
 	}
 }
+
+func TestAccessAddPeoplePrepareReasons(t *testing.T) {
+	b := NewAccessAddPeople()
+	addPeopleFixture(b)
+
+	if _, reason := b.prepare(); reason == "" {
+		t.Error("prepare with no entry returned no reason")
+	}
+	b.entries.SetValues([]string{"bea@acme.example"})
+	b.onEntriesChanged()
+	if _, reason := b.prepare(); reason == "" {
+		t.Error("prepare with no role returned no reason")
+	}
+	b.entries.SetValues([]string{"lee"})
+	b.onEntriesChanged()
+	if _, reason := b.prepare(); !strings.Contains(reason, "email address") {
+		t.Errorf("prepare with an invalid entry = %q, want the accepted-entry reason", reason)
+	}
+}

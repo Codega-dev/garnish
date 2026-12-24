@@ -34,19 +34,59 @@ words live in `app/access` so the page only wires them.
 - A connection-managed member here has no remove action and shows a lock
   icon whose tooltip names the sync connection and says to remove it in the
   identity provider. Members from above are read-only and have no action.
+- The "Add people" button (the primary action on the people composite) opens
+  a dialog titled "Add people to <group path>" for the selected group. Its
+  body has a ChipInput for email addresses or `@domain` entries (validator
+  `access.ParseEntry`), the group's roles as a radio list (exception roles
+  left out, each role with deny rules wearing a "Has deny rules" warning
+  chip), a "What happens" area, and a status label.
+- The "What happens" area lists the `Line` of every planned step in order,
+  followed by `access.ReachSentence` for the group, then, when the chosen
+  role carries deny rules, "<Role> has deny rules. They override every other
+  role these people hold." The plan is recomputed whenever the entries or
+  the role change. A group with no roles shows "This group has no roles yet."
+  in place of the role list.
+- The dialog's actions are "Cancel" and "Add people". Confirming with no
+  entry, no role, or an invalid entry shows the reason on the status label
+  and writes nothing. On success the dialog closes and the people list
+  reloads; on a server refusal the dialog stays open showing the server's
+  reason, and any steps already written stay written.
+- A planned step is one per entry: an address with an account gets a
+  membership now (their open sessions end and they sign in again), an
+  account already holding that role here changes nothing, an address with no
+  account gets an allow sign-up rule for the exact address, and `@domain`
+  gets an allow sign-up rule for the domain (people who already have an
+  account are not changed). A deny sign-up rule matching the address or its
+  domain (or `*`) at the target group, an ancestor, or with no group blocks
+  an entry with no account. An existing allow rule for the same group and
+  address or domain is updated to the chosen role instead of creating a
+  second rule, and its line says "(replaces <old role>)" when the role
+  differs.
 
 ## Data it reads and writes
 
-- The omni `groups`, `memberships`, `users`, `groupRoles` and
-  `rolePermissions` tables through the `app/access` GraphQL client
-  (`ListGroups`, `ListMemberships`, `DeleteMembership`), built from
-  `appsettings.ServerURL` and `appsettings.DataToken()`.
+- The omni `groups`, `memberships`, `users`, `groupRoles`,
+  `rolePermissions` and `signupRules` tables through the `app/access`
+  GraphQL client (`ListGroups`, `ListMemberships`, `DeleteMembership`,
+  `FindAccounts`, `ListSignupRules`, `CreateMembership`,
+  `CreateSignupRule`, `UpdateSignupRuleRole`, `Apply`), built from
+  `appsettings.ServerURL` and `appsettings.DataToken()`. The Add people
+  dialog also reads the group's roles with `accessrequests.Client.ListRoles`.
 - `ListGroups` leaves out `kind = personal` groups. `ListMemberships`
   resolves each membership's user (name, email, kind, disabled), role
   (name, origin, and whether any `deny` rule exists) and group.
   `RoleException` is true when the role's origin is set; `RoleDenies` is
   true when a deny rule exists. `Origin` is the membership origin, empty for
   a person-granted membership and `connection:<name>` for a sync-managed one.
+- `FindAccounts` matches user rows by a list of email addresses.
+  `ListSignupRules` reads rules for the given groups plus the global rules
+  with no group and resolves each rule's role name.
+  `CreateMembership` writes one `memberships` row; `CreateSignupRule` writes
+  `signupRules` with `groupId`, `domain` (the exact address or bare domain),
+  `effect: "allow"` and `roleId`; `UpdateSignupRuleRole` changes the role of
+  an existing rule. `Apply` runs planned steps in order, skips
+  `StepAlreadyMember` and `StepBlocked`, returns the steps it wrote, and
+  stops at the first server refusal naming the entry it belongs to.
 - `DeleteMembership` deletes only the confirmed membership id. A server
   refusal returns its reason and the page shows it on the alert without
   reloading the rows.
@@ -63,3 +103,9 @@ words live in `app/access` so the page only wires them.
 - Error: load and removal failures surface on the page's `access-alert`
   `NotificationList`; a removed membership reloads the selected group, and
   a refusal changes nothing.
+- Add people dialog: loading its roles, memberships and sign-up rules leaves
+  the "What happens" area at the reach sentence until the role list arrives;
+  a group with no roles hides the radio list and shows "This group has no
+  roles yet." Confirm refusals stay in the dialog's status label; a server
+  refusal during Apply leaves already-written steps written and keeps the
+  dialog open with the server's reason.
