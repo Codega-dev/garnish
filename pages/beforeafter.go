@@ -10,6 +10,7 @@ import (
 	"example.com/garnish/app/bugfeed"
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/databinding"
+	"example.com/garnish/app/fixevidence"
 	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/projectwidgets"
@@ -107,6 +108,27 @@ func (page *ticketDetail) maybeFetchFix(id, kind string) {
 // can poke, neither edits.
 func stageBeforeAfter(hostID, id string, row map[string]any) core.Widget {
 	ticketID := databinding.AsString(gqlsource.RecordValue(row, "id"))
+	if ticketID == "" {
+		ticketID = id
+	}
+	if tickets.NormalizeKind(row) == "bugs" {
+		state, stateID := beforeAfterRowState(row)
+		data := beforeAfterRowData(row)
+		if rec, ok := fixevidence.Decode(data); ok {
+			block := NewFixEvidence(hostID + "-fix-evidence")
+			block.SetRecord(rec, ticketID, state, stateID)
+			return block
+		}
+		if state == "fix_proposed" || state == "applied" {
+			patch := ""
+			if raw, ok := data["patch"].(string); ok {
+				patch = raw
+			}
+			block := NewFixEvidence(hostID + "-fix-evidence")
+			block.SetEmptyForm(patch, ticketID, state, stateID)
+			return block
+		}
+	}
 	component := databinding.AsString(gqlsource.RecordValue(row, "component"))
 	p := NewBeforeAfterPair(hostID + "-pair")
 	note := p.Note()
@@ -210,6 +232,37 @@ func stageAfter(id, component string, fix fixset.Fix) (core.Widget, []sourcetrip
 		return w, nil
 	}
 	return stagedNote(id+"-note", "The fix did not build a preview."), nil
+}
+
+// beforeAfterRowData reads the row's data side-channel as a map, accepting
+// either a decoded object or its JSON string form. A missing or malformed
+// value yields nil (evidence and patch both read as absent).
+func beforeAfterRowData(row map[string]any) map[string]any {
+	switch raw := gqlsource.RecordValue(row, "data").(type) {
+	case map[string]any:
+		return raw
+	case string:
+		if raw == "" {
+			return nil
+		}
+		var data map[string]any
+		if err := json.Unmarshal([]byte(raw), &data); err != nil {
+			return nil
+		}
+		return data
+	}
+	return nil
+}
+
+// beforeAfterRowState reads the bug's normalized workflow state name and its
+// state id (used to look up the human transitions out of that state).
+func beforeAfterRowState(row map[string]any) (state, stateID string) {
+	state = tickets.NormalizeState(row)
+	stateID = databinding.AsString(gqlsource.RecordValue(row, "stateId"))
+	if stateID == "" {
+		stateID = databinding.AsString(gqlsource.RecordValue(row, "state.id"))
+	}
+	return state, stateID
 }
 
 // suggestionOf reads a label suggestion from the scope row: the widget id

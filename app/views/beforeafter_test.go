@@ -23,7 +23,7 @@ func beforeAfterTestDoc() *Doc {
 // without it the node cannot name the widget to stage with no error
 // anywhere.
 func TestBeforeAfterColumns_ScopeProjection(t *testing.T) {
-	want := []string{"component"}
+	want := []string{"component", "data", "stateId", "state.name"}
 	if got := BeforeAfterColumns(beforeAfterTestDoc(), "root"); !reflect.DeepEqual(got, want) {
 		t.Errorf("root columns = %v, want %v", got, want)
 	}
