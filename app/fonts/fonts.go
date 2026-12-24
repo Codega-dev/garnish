@@ -1,7 +1,7 @@
 // Package fonts exposes the bundled design-font families and their on-demand
 // asset paths.
 //
-// The desktop build embeds the eight variable-font TTF files and registers
+// The desktop build embeds the nine variable-font TTF files and registers
 // them at startup without a network call. The browser (js/wasm) build does
 // not embed them: Files is empty there and each family is fetched on first
 // use from its own origin, under the name returned by AssetPath.
@@ -11,12 +11,11 @@
 package fonts
 
 // Bundled lists the bundled family names in display order. Names match Google
-// Fonts family names exactly. The curated family Roboto Slab
-// (fontstore.Curated) is not bundled: the file once kept for it was a saved
-// web page, not a font. It is available when the font catalog is.
+// Fonts family names exactly. The order follows fontstore.Curated.
 var Bundled = []string{
 	"Roboto Flex",
 	"Montserrat",
+	"Roboto Slab",
 	"Roboto Mono",
 	"Oswald",
 	"Playfair Display",
@@ -39,6 +38,7 @@ type fontAsset struct {
 var fontAssets = map[string]fontAsset{
 	"Roboto Flex":      {"roboto-flex", "9b523f7d8259"},
 	"Montserrat":       {"montserrat", "0f7b311b2f32"},
+	"Roboto Slab":      {"roboto-slab", "786ae1924774"},
 	"Roboto Mono":      {"roboto-mono", "66a80e79d17e"},
 	"Oswald":           {"oswald", "5b38c246e255"},
 	"Playfair Display": {"playfair-display", "c40f2293766a"},

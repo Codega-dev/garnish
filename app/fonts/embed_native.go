@@ -10,6 +10,9 @@ var robotoFlex []byte
 //go:embed montserrat.ttf
 var montserrat []byte
 
+//go:embed roboto-slab.ttf
+var robotoSlab []byte
+
 //go:embed roboto-mono.ttf
 var robotoMono []byte
 
@@ -34,6 +37,7 @@ var caveat []byte
 var Files = map[string][]byte{
 	"Roboto Flex":      robotoFlex,
 	"Montserrat":       montserrat,
+	"Roboto Slab":      robotoSlab,
 	"Roboto Mono":      robotoMono,
 	"Oswald":           oswald,
 	"Playfair Display": playfairDisplay,

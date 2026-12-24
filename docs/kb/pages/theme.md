@@ -73,7 +73,7 @@ store.
   runs `populate` to seed every declared role and advanced token from
   `themestate.Logical()`, and `SetFonts` attaches the font store when it
   arrives. Before the store is attached, bundled families still work. In
-  the browser build the eight bundled design fonts are not embedded: each
+  the browser build the nine bundled design fonts are not embedded: each
   is fetched from its own origin on first use (app/fonts.AssetPath), so a
   screen that never draws in that family never downloads it.
 - Empty: missing or unconfigured tokens fall back to the shipped theme

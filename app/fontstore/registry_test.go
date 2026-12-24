@@ -152,7 +152,7 @@ func TestFaceRegistry_OneParsePerCut(t *testing.T) {
 	if err := reg.Register("Roboto Flex", raw); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	// Cuts parse lazily on first use, never at registration: eight bundled
+	// Cuts parse lazily on first use, never at registration: nine bundled
 	// families register at start-up and most are never drawn.
 	if len(reg.sources) != 0 {
 		t.Fatalf("sources parsed at registration: got %d, want 0", len(reg.sources))
