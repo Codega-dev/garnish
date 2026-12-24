@@ -119,8 +119,8 @@ func (l *Live) StartDrag() *dnd.Payload { return &dnd.Payload{Type: LiveMime} }
 		t.Errorf("shared-const flow must be clean, got %+v", findingsIn(got, "live.go"))
 	}
 	for _, f := range got {
-		if f.Severity != Advisory {
-			t.Errorf("dnd-dead-target must be advisory, got %v", f.Severity)
+		if f.Severity != Blocking {
+			t.Errorf("dnd-dead-target must be blocking, got %v", f.Severity)
 		}
 	}
 }

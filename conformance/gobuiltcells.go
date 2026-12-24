@@ -28,8 +28,8 @@ var goBuiltCellsWidgetPkgs = []string{
 // `// conformance:ignore go-built-cells <reason>` on its own line or the line
 // above.
 //
-// The cards/refscreens/ scratch tree is out of scope (skipped via
-// isRefscreenKey), like the spacing rules.
+// Tracked reference screens under cards/refscreens/ are scanned like any other
+// Consumer code.
 //
 // Three shapes are flagged, all in a non-shot, non-test Consumer file
 // whose directory holds at least one .glimmer.go: inside a .glimmer.go only
@@ -55,9 +55,6 @@ var goBuiltCellsWidgetPkgs = []string{
 func CheckGoBuiltCells(cfg Config) []Finding {
 	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
 		if f.Tier != Consumer || cfg.exempt(ruleGoBuiltCells, f.Key) {
-			return nil
-		}
-		if isRefscreenKey(f.Key) {
 			return nil
 		}
 		if strings.HasSuffix(f.Key, "_shot.go") ||

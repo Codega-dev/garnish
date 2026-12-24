@@ -152,11 +152,27 @@ func saveTo(st kvStore, s Settings) error {
 		return err
 	}
 	p := Path()
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// MkdirAll leaves an existing directory's mode alone: tighten garnish's
+	// own config directory when an older build created it 0755. Never chmod
+	// a directory above it (the "." fallback is the working directory).
+	if dir != "." && dir != string(filepath.Separator) {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() && info.Mode().Perm() != 0o700 {
+			if err := os.Chmod(dir, 0o700); err != nil {
+				return err
+			}
+		}
+	}
 	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	// WriteFile applies the mode only when it creates tmp; tighten a
+	// temporary file an interrupted save left behind.
+	if err := os.Chmod(tmp, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, p)

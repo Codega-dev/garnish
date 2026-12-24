@@ -27,8 +27,8 @@ Out of scope:
 - **The bare `.Subscribe(`** of a `core.Publisher` — not a widget signal;
   only the generated `Subscribe<Name>` forms count.
 
-`cards/refscreens/` (untracked scratch work present only in the owner's
-checkout) is out of scope for this rule: never listed, edited or counted.
+Tracked reference screens under `cards/refscreens/` are scanned like any other
+Consumer code; they currently have no hand-wiring sites.
 
 ## Backlog and escalation
 
@@ -45,9 +45,9 @@ file with no entry, or past its count, is Blocking with the
 New code wires in the `.glimmer.go` from the start — there is no entry to
 add, and a file leaves the map when its subscriptions become wires.
 
-`TestHandWiringBacklogShrinkOnly` logs an entry whose count fell (prune it)
-and fails for an entry whose file no longer exists (a backlog entry for a
-deleted file excuses nothing). A rise is already a Blocking finding from
+`TestHandWiringBacklogShrinkOnly` fails for an entry whose count fell (lower
+the entry) and for an entry whose file no longer exists (a backlog entry for
+a deleted file excuses nothing). A rise is already a Blocking finding from
 `CheckHandWiring` itself, so `TestConformance` fails on it.
 
 ## Ignore directive
@@ -63,8 +63,7 @@ for the pre-existing backlog above.
 ## Relation to `dual-wiring` and wire-config
 
 - **`dual-wiring`** shares this rule's scope (`handWiringScope`: `pages/`
-  or `cards/`, never `widgets/`). It fires where `hand-wiring` alone stays
-  advisory: a `(widget, signal)` subscribed in BOTH the designer doc (its
+  or `cards/`, never `widgets/`). It is Blocking: a `(widget, signal)` subscribed in BOTH the designer doc (its
   `.glimmer.go` wires, parsed by `goread`) and hand-written code. Either
   side alone is legal — a designer wire is the ideal, a lone code
   subscription is `hand-wiring`'s advisory territory — but together they

@@ -8,9 +8,9 @@ import (
 
 // TestCompareAdvisory pins the ratchet comparison on fixtures: an equal
 // population passes quietly, a group counted past its entry (or with no
-// entry at all) fails naming the rule and the key, a fallen group is a
-// note to lower the entry, and a baseline entry naming a rule that does
-// not exist fails.
+// entry at all) fails naming the rule and the key, a fallen group fails
+// telling the reader to lower the entry, and a baseline entry naming a rule
+// that does not exist fails.
 func TestCompareAdvisory(t *testing.T) {
 	t.Run("equal passes", func(t *testing.T) {
 		found := map[string]map[string]int{"gofmt": {"garnish/pages/a.go": 2}}
@@ -52,25 +52,25 @@ func TestCompareAdvisory(t *testing.T) {
 			t.Fatalf("unlisted rule: want 1 problem, got %v", problems)
 		}
 	})
-	t.Run("fallen count is a note", func(t *testing.T) {
+	t.Run("fallen count fails to lower the entry", func(t *testing.T) {
 		found := map[string]map[string]int{"gofmt": {"garnish/pages/a.go": 1}}
 		baseline := map[string]map[string]int{"gofmt": {"garnish/pages/a.go": 2}}
 		problems, notes := compareAdvisory(found, baseline)
-		if len(problems) != 0 {
-			t.Errorf("fallen: want no problems, got %v", problems)
+		if len(notes) != 0 {
+			t.Errorf("fallen: want no notes, got %v", notes)
 		}
-		if len(notes) != 1 || !strings.Contains(notes[0], "lower the entry") {
-			t.Errorf("fallen: want 1 note to lower the entry, got %v", notes)
+		if len(problems) != 1 || !strings.Contains(problems[0], "lower the entry") {
+			t.Errorf("fallen: want 1 problem to lower the entry, got %v", problems)
 		}
 	})
-	t.Run("vanished group is a note", func(t *testing.T) {
+	t.Run("vanished group fails to lower the entry", func(t *testing.T) {
 		baseline := map[string]map[string]int{"gofmt": {"garnish/pages/a.go": 2}}
 		problems, notes := compareAdvisory(map[string]map[string]int{}, baseline)
-		if len(problems) != 0 {
-			t.Errorf("vanished: want no problems, got %v", problems)
+		if len(notes) != 0 {
+			t.Errorf("vanished: want no notes, got %v", notes)
 		}
-		if len(notes) != 1 || !strings.Contains(notes[0], "garnish/pages/a.go") {
-			t.Errorf("vanished: want 1 note naming the key, got %v", notes)
+		if len(problems) != 1 || !strings.Contains(problems[0], "garnish/pages/a.go") {
+			t.Errorf("vanished: want 1 problem naming the key, got %v", problems)
 		}
 	})
 	t.Run("baseline rule that does not exist fails", func(t *testing.T) {
@@ -90,10 +90,10 @@ func TestCompareAdvisory(t *testing.T) {
 
 // TestCollectAdvisorySkipsOwnCeiling pins the collector the ratchet test
 // shares: findings from the rules that carry their own ceiling never reach
-// the baseline comparison, whatever their count. Blocking findings and
-// refscreens scratch work are not counted either, and keys follow the
-// baseline form (repo-relative slash paths, verbatim for non-absolute
-// files).
+// the baseline comparison, whatever their count. Blocking findings are not
+// counted either, and keys follow the baseline form (repo-relative slash
+// paths, verbatim for non-absolute files). Tracked reference screens are
+// ordinary files now, so their advisory findings count like any other.
 func TestCollectAdvisorySkipsOwnCeiling(t *testing.T) {
 	findings := []Finding{
 		{File: "/repo/garnish/pages/a.go", Rule: "gofmt", Severity: Advisory},
@@ -107,7 +107,7 @@ func TestCollectAdvisorySkipsOwnCeiling(t *testing.T) {
 		{File: "/repo/garnish/pages/i.go", Rule: "gofmt", Severity: Blocking},
 	}
 	want := map[string]map[string]int{
-		"gofmt": {"garnish/pages/a.go": 1, "garnish/pages/b.go": 1},
+		"gofmt": {"garnish/pages/a.go": 1, "garnish/pages/b.go": 1, "garnish/cards/refscreens/h.go": 1},
 	}
 	if got := collectAdvisory(findings, "/repo"); !reflect.DeepEqual(got, want) {
 		t.Errorf("collectAdvisory = %v, want %v", got, want)

@@ -54,10 +54,10 @@ func TestCheckCustomSpacing_ignoreCommentSuppresses(t *testing.T) {
 		"bad.go": "package w\n" +
 			"import \"github.com/ricochet2200/glimmer/render\"\n" +
 			"var a = render.Box{Left: 8}\n" + // line 3: flagged
-			"var b = render.Box{Left: 8} // conformance:ignore custom-spacing — optical alignment\n" + // line 4: trailing override
-			"// conformance:ignore custom-spacing — intentional\n" +
+			"var b = render.Box{Left: 8} // conformance:ignore custom-spacing -- optical alignment\n" + // line 4: trailing override
+			"// conformance:ignore custom-spacing -- intentional\n" +
 			"var c = render.Box{Left: 8}\n" + // line 6: standalone override above
-			"var d = render.Box{Left: 8} // conformance:ignore magic-geometry — wrong rule\n", // line 7: flagged
+			"var d = render.Box{Left: 8} // conformance:ignore magic-geometry -- wrong rule\n", // line 7: flagged
 	})
 
 	got := CheckCustomSpacing(cfg)
@@ -98,7 +98,8 @@ func TestCheckCustomSpacing_goOnly(t *testing.T) {
 // as spacing and whose value is a non-zero integer literal is raw pixels
 // behind a name. A Mult/Multiple/Units suffix already speaks in Space
 // multiples, a zero is the no-spacing sentinel, the ignore directive and the
-// generated-file and refscreens skips silence the rule, and anything else
+// generated-file skip silences the rule, reference screens are scanned like
+// any other tracked code, and anything else
 // (a call, a float, an unmarked name) is not a named spacing constant.
 func TestCustomSpacingNamedConstants(t *testing.T) {
 	cfg := fixtureRoot(t, Framework, map[string]string{
@@ -122,8 +123,8 @@ func TestCustomSpacingNamedConstants(t *testing.T) {
 			"\t_ = pad\n" +
 			"}\n",
 		"ignored.go": "package w\n" +
-			"const gapFoo = 8 // conformance:ignore custom-spacing deliberate\n" +
-			"// conformance:ignore custom-spacing deliberate\n" +
+			"const gapFoo = 8 // conformance:ignore custom-spacing -- deliberate\n" +
+			"// conformance:ignore custom-spacing -- deliberate\n" +
 			"var gapBar = 8\n",
 		"gen.glimmer.go":              "package w\nconst padGen = 8\n",
 		"cards/refscreens/scratch.go": "package w\nconst padScratch = 8\n",
@@ -151,10 +152,13 @@ func TestCustomSpacingNamedConstants(t *testing.T) {
 			t.Errorf("messages %q miss %q", joined, want)
 		}
 	}
-	for _, name := range []string{"good.go", "ignored.go", "gen.glimmer.go", "scratch.go"} {
+	for _, name := range []string{"good.go", "ignored.go", "gen.glimmer.go"} {
 		if n := len(findingsIn(got, name)); n != 0 {
 			t.Errorf("%s: want 0 findings, got %d: %+v", name, n, findingsIn(got, name))
 		}
+	}
+	if n := len(findingsIn(got, "scratch.go")); n != 1 {
+		t.Errorf("scratch.go (cards/refscreens reference screen): want 1 finding, got %d: %+v", n, findingsIn(got, "scratch.go"))
 	}
 }
 

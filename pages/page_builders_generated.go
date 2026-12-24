@@ -50,9 +50,6 @@ func init() {
 	projectwidgets.Builders["Files"] = func() core.Widget { return NewFiles() }
 	projectwidgets.BuilderQualifiers["Files"] = "pages"
 	projectwidgets.BuilderSourcePaths["Files"] = "pages/files.glimmer.go"
-	projectwidgets.Builders["FilesEditor"] = func() core.Widget { return NewFilesEditor() }
-	projectwidgets.BuilderQualifiers["FilesEditor"] = "pages"
-	projectwidgets.BuilderSourcePaths["FilesEditor"] = "pages/files_editor.glimmer.go"
 	projectwidgets.Builders["GpuQueue"] = func() core.Widget { return NewGpuQueue() }
 	projectwidgets.BuilderQualifiers["GpuQueue"] = "pages"
 	projectwidgets.BuilderSourcePaths["GpuQueue"] = "pages/gpu_queue.glimmer.go"
@@ -125,9 +122,6 @@ func init() {
 	projectwidgets.Builders["UmlFilterPanel"] = func() core.Widget { return NewUmlFilterPanel() }
 	projectwidgets.BuilderQualifiers["UmlFilterPanel"] = "pages"
 	projectwidgets.BuilderSourcePaths["UmlFilterPanel"] = "pages/uml_filter_panel.glimmer.go"
-	projectwidgets.Builders["VariantsMock"] = func() core.Widget { return NewVariantsMock() }
-	projectwidgets.BuilderQualifiers["VariantsMock"] = "pages"
-	projectwidgets.BuilderSourcePaths["VariantsMock"] = "pages/variants_mock.glimmer.go"
 	projectwidgets.Builders["Wiki"] = func() core.Widget { return NewWiki() }
 	projectwidgets.BuilderQualifiers["Wiki"] = "pages"
 	projectwidgets.BuilderSourcePaths["Wiki"] = "pages/wiki.glimmer.go"

@@ -230,7 +230,7 @@ func (s *MainPage) watchVoiceUndo() {
 	if canvas == nil {
 		return
 	}
-	// conformance:ignore hand-wiring the active canvas is a runtime selection; no designer wire can target it
+	// conformance:ignore hand-wiring -- the active canvas is a runtime selection; no designer wire can target it
 	s.voiceUndoUnsub = canvas.SubscribeMutated(func() { s.dismissVoiceCaption() })
 }
 

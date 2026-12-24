@@ -10,9 +10,9 @@ import (
 func TestEmitBindData_FuncSourceContainerStampsTemplate(t *testing.T) {
 	types := map[string]string{"lanes": "Container", "title": "TextInput", "rm": "Button"}
 	datasets := []models.Dataset{{
-		Name:       "lanes",
-		Target:     "lanes",
-		SourceFunc: &models.FuncSource{Recv: "BoardBindPanel", Name: "LanesSource"},
+		Name:         "lanes",
+		Target:       "lanes",
+		SourceFunc:   &models.FuncSource{Recv: "BoardBindPanel", Name: "LanesSource"},
 		ItemBindings: []models.RecordFieldBinding{{Target: "title", Column: "title", Field: "Text"}},
 	}}
 	got, err := EmitBindData(datasets, containerContextWithTemplate(types))
@@ -40,11 +40,11 @@ func TestEmitBindData_FuncSourceContainerWires(t *testing.T) {
 		return "\t\trm.SubscribeClicked(func() { p.RemoveLane(string(rowData.Key)) })\n", nil
 	}
 	datasets := []models.Dataset{{
-		Name:       "lanes",
-		Target:     "lanes",
-		SourceFunc: &models.FuncSource{Recv: "BoardBindPanel", Name: "LanesSource"},
+		Name:         "lanes",
+		Target:       "lanes",
+		SourceFunc:   &models.FuncSource{Recv: "BoardBindPanel", Name: "LanesSource"},
 		ItemBindings: []models.RecordFieldBinding{{Target: "title", Column: "title", Field: "Text"}},
-		ItemWires:   []models.ItemWire{{Sender: "rm", Signal: "Clicked", Method: "RemoveLane", PassKey: true}},
+		ItemWires:    []models.ItemWire{{Sender: "rm", Signal: "Clicked", Method: "RemoveLane", PassKey: true}},
 	}}
 	got, err := EmitBindData(datasets, bc)
 	if err != nil {

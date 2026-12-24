@@ -6,16 +6,16 @@ package conformance
 func ruleTable() []Rule {
 	return []Rule{
 		// cellcompose.go
-		Rule{Name: ruleComposedCell, Severity: Advisory, Check: CheckComposedCell},
+		Rule{Name: ruleComposedCell, Severity: Blocking, Check: CheckComposedCell},
 		// childhost.go
 		Rule{Name: ruleChildHost, Severity: Blocking, Check: CheckChildHostContract},
 		// colors.go
 		Rule{Name: ruleRawColor, Severity: Blocking, Check: CheckRawColors},
 		// compose.go
-		Rule{Name: ruleCompose, Severity: Advisory, Check: CheckComposeDontRepaint},
+		Rule{Name: ruleCompose, Severity: Blocking, Check: CheckComposeDontRepaint},
 		// dnd.go
 		Rule{Name: ruleDndContract, Severity: Blocking, Check: CheckDndContract},
-		Rule{Name: ruleDndDeadTarget, Severity: Advisory, Check: CheckDndDeadTarget},
+		Rule{Name: ruleDndDeadTarget, Severity: Blocking, Check: CheckDndDeadTarget},
 		// docinvariant.go
 		Rule{Name: ruleDocInvariant, Severity: Blocking, Check: CheckDocInvariants},
 		// drawing.go
@@ -25,7 +25,7 @@ func ruleTable() []Rule {
 		// gobuiltcells.go
 		Rule{Name: ruleGoBuiltCells, Severity: Blocking, RLWeight: 0.10, Check: CheckGoBuiltCells},
 		// gofmt.go
-		Rule{Name: ruleGofmt, Severity: Advisory, Check: CheckGofmt},
+		Rule{Name: ruleGofmt, Severity: Blocking, Check: CheckGofmt},
 		// handcompose.go
 		Rule{Name: ruleHandCompose, Severity: Blocking, Check: CheckHandCompose},
 		// iconbutton.go
@@ -53,7 +53,7 @@ func ruleTable() []Rule {
 		// statelayer.go
 		Rule{Name: ruleStateLayer, Severity: Blocking, Check: CheckStateLayerOpacity},
 		// tabreinvent.go
-		Rule{Name: ruleTabReinvent, Severity: Advisory, Check: CheckTabReinvent},
+		Rule{Name: ruleTabReinvent, Severity: Blocking, Check: CheckTabReinvent},
 		// unknownicon.go
 		Rule{Name: ruleUnknownIcon, Severity: Blocking, RLWeight: 0.10, Check: CheckUnknownIcon},
 		// unknowntoken.go
@@ -67,15 +67,20 @@ func ruleTable() []Rule {
 		// and are converted over time, so unlisted or grown files block while
 		// listed files at or under their count stay advisory.
 		Rule{Name: ruleWireConfig, Severity: Advisory, RLWeight: 0.0, Check: CheckWireConfig},
+		// suppressions.go
+		// Blocking: a directive that names no real rule, or omits the reason,
+		// suppresses nothing it can be judged on, and a suppression past its
+		// budget is a finding someone chose to hide rather than fix.
+		Rule{Name: ruleSuppressionReason, Severity: Blocking, Check: CheckSuppressionReason},
+		Rule{Name: ruleIgnoreBudget, Severity: Blocking, Check: CheckIgnoreBudget},
 		// wiring.go
 		// Advisory: pages legitimately hand-wire what the wire model cannot yet
 		// express (multi-statement handlers, non-widget event sources), so this
 		// surfaces the population for migration rather than gating CI on it.
 		Rule{Name: ruleHandWiring, Severity: Advisory, Check: CheckHandWiring},
-		Rule{Name: ruleDeadRecordScope, Severity: Advisory, Check: CheckDeadRecordScope},
-		// Advisory: dual ownership is always a bug (one gesture, two handlers),
-		// but the rule only fires where it can prove both owners, and existing
-		// pages may already carry brackets the fix loop has not burnt down.
-		Rule{Name: ruleDualWiring, Severity: Advisory, Check: CheckDualWiring},
+		Rule{Name: ruleDeadRecordScope, Severity: Blocking, Check: CheckDeadRecordScope},
+		// Blocking: dual ownership is always a bug (one gesture, two handlers),
+		// and the rule only fires where it can prove both owners.
+		Rule{Name: ruleDualWiring, Severity: Blocking, Check: CheckDualWiring},
 	}
 }

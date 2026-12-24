@@ -4,8 +4,8 @@ Two conformance rules reject names that compile, render, and then misbehave
 without a single finding anywhere. Both are registered Blocking (RLWeight
 0.10) and both honour `// conformance:ignore <rule> <reason>`.
 `unknown-color-token` covers every root and every file including
-`*.glimmer.go`; `unknown-variant` covers the same but leaves out
-`cards/refscreens/` (untracked owner scratch), which no rule reads.
+`*.glimmer.go`; `unknown-variant` covers the same roots, including the
+tracked reference screens under `cards/refscreens/`.
 
 Rule names: `unknown-color-token`, `unknown-variant`.
 
@@ -86,8 +86,8 @@ The check reads the init-time registry only. A variant registered only at run
 time by the app (a designer-authored custom variant) cannot be known
 statically: carry it on a `// conformance:ignore unknown-variant <reason>`
 line, say why, and say so in the hand-off if the live tree turns one up.
-`cards/refscreens/` (untracked owner scratch) is out of scope, and the rule
-never reads it.
+Tracked reference screens under `cards/refscreens/` are read like any other
+tracked Go code.
 
 ## Gate
 

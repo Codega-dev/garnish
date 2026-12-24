@@ -134,6 +134,12 @@ func DefaultRLWeights() map[string]float64 {
 		// vs produced payloads): precise enough to gate CI as advisory, but
 		// heuristic enough to stay out of the reward.
 		ruleDndDeadTarget: 0.0,
+		// A suppression directive is metadata about the check, not the widget:
+		// a malformed one (unknown rule, no reason) or one past its budget is
+		// a housekeeping defect a person fixes, never something the reward
+		// should teach a widget-writing policy about.
+		ruleSuppressionReason: 0.0,
+		ruleIgnoreBudget:      0.0,
 		// doc-invariant is high-precision but trivially satisfiable — the check
 		// is the presence of a literal "**invariant:**" substring, so rewarding
 		// it teaches a policy to emit the token, not to state an invariant.

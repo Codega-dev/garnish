@@ -53,6 +53,23 @@ exact and fix what it then finds; do not remove it, loosen it, or lower its
 severity. Offer to remove a check only with evidence that it never caught
 anything.
 
+## Ignoring a finding
+
+A line-level exception is a comment on the finding's line or on the line above:
+
+    // conformance:ignore <rule>[,<rule>...] -- <reason>
+
+Only the comma-separated names before the `--` are rule names; the reason is
+free text and is never matched, so a reason that happens to name another rule
+silences nothing extra. There is no catch-all: a line exempt from several rules
+names each of them. Each name must be a rule in the index below, the reason is
+required, and the number of directives per rule is capped at the rule's budget
+(see [suppressions.md](suppressions.md); the budget only goes down).
+
+File-level exemptions (`Config.Exemptions`) remain the mechanism for a
+pre-existing backlog; the directive is the escape hatch for one intentionally
+off-spec line, and the reason travels with the code.
+
 ## Rule index
 
 | Rule | Severity | Where it runs | Scope | Check | Backlog | Page |
@@ -65,18 +82,18 @@ anything.
 | `chip-contrast` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckChipContrast` | empty | [page-check-gate.md](page-check-gate.md) |
 | `claims-offered-height` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckClaimsOfferedHeight` | listed | [runtime/claimsheight.go](../../../conformance/runtime/claimsheight.go) |
 | `clipping` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckClippingAll` | listed | [runtime/clipping.go](../../../conformance/runtime/clipping.go) |
-| `compose-not-repaint` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposeDontRepaint` | empty | [compose-not-repaint.md](compose-not-repaint.md) |
-| `composed-cell` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposedCell` | empty | [composed-cell.md](composed-cell.md) |
+| `compose-not-repaint` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposeDontRepaint` | empty | [compose-not-repaint.md](compose-not-repaint.md) |
+| `composed-cell` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckComposedCell` | empty | [composed-cell.md](composed-cell.md) |
 | `custom-spacing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckCustomSpacing` | listed | [spacing.md](spacing.md) |
-| `dead-record-scope` | Advisory | static | `garnish/...` | `conformance:CheckDeadRecordScope` | empty | [dead-record-scope.md](dead-record-scope.md) |
+| `dead-record-scope` | Blocking | static | `garnish/...` | `conformance:CheckDeadRecordScope` | empty | [dead-record-scope.md](dead-record-scope.md) |
 | `dnd-contract` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndContract` | empty | [dnd.md](dnd.md) |
-| `dnd-dead-target` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndDeadTarget` | empty | [dnd.md](dnd.md) |
+| `dnd-dead-target` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndDeadTarget` | empty | [dnd.md](dnd.md) |
 | `doc-invariant` | Blocking | static | `glimmer/...` | `conformance:CheckDocInvariants` | listed | [package-docs.md](package-docs.md) |
-| `dual-wiring` | Advisory | static | `garnish/pages/...`, `garnish/cards/...` | `conformance:CheckDualWiring` | empty | [hand-wiring.md](hand-wiring.md) |
+| `dual-wiring` | Blocking | static | `garnish/pages/...`, `garnish/cards/...` | `conformance:CheckDualWiring` | empty | [hand-wiring.md](hand-wiring.md) |
 | `empty-container` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckEmptyContainer` | listed | [page-check-gate.md](page-check-gate.md) |
 | `field-fuzz` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckFieldFuzzAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
 | `go-built-cells` | Blocking | static | `garnish/...` | `conformance:CheckGoBuiltCells` | empty | [go-built-cells.md](go-built-cells.md) |
-| `gofmt` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | empty | [gofmt.md](gofmt.md) |
+| `gofmt` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | empty | [gofmt.md](gofmt.md) |
 | `hand-compose` | Blocking | static | `garnish/...` | `conformance:CheckHandCompose` | listed | [hand-compose.md](hand-compose.md) |
 | `hand-drawing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckHandDrawing` | listed | [hand-drawing.md](hand-drawing.md) |
 | `hand-wiring` | Advisory + ceiling | static | `garnish/pages/...`, `garnish/cards/...` | `conformance:CheckHandWiring` | listed | [hand-wiring.md](hand-wiring.md) |
@@ -85,9 +102,10 @@ anything.
 | `icon-first-action` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconFirstAction` | empty | [buttons.md](buttons.md) |
 | `icon-needs-label` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconNeedsLabel` | empty | [buttons.md](buttons.md) |
 | `icon-unresolved` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconUnresolved` | empty | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
+| `ignore-directive-budget` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckIgnoreBudget` | listed | [suppressions.md](suppressions.md) |
 | `leaky-import` | Blocking | static | `glimmer/...` | `conformance:CheckLeakyImports` | empty | [framework-discipline.md](framework-discipline.md) |
 | `literal-shape-role` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckLiteralShapeRole` | listed | [literal-shape-role.md](literal-shape-role.md) |
-| `magic-geometry` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMagicGeometry` | empty | [magic-geometry.md](magic-geometry.md) |
+| `magic-geometry` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMagicGeometry` | listed | [magic-geometry.md](magic-geometry.md) |
 | `make-constructor` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckMakeConstructor` | empty | [framework-discipline.md](framework-discipline.md) |
 | `min-size-floor` | Advisory | runtime | `glimmer/...` | `conformance/runtime:CheckMinSizeFloor` | listed | [runtime/sizehints.go](../../../conformance/runtime/sizehints.go) |
 | `named-spacing` | Advisory + ceiling | static | `glimmer/...`, `garnish/...` | `conformance:CheckNamedSpacing` | listed | [spacing.md](spacing.md) |
@@ -104,7 +122,8 @@ anything.
 | `single-active-signal` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckSingleActiveSignal` | empty | [single_active.go](../../../conformance/single_active.go) |
 | `single-primary` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckSinglePrimary` | empty | [buttons.md](buttons.md) |
 | `state-layer-opacity` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckStateLayerOpacity` | empty | [statelayer.go](../../../conformance/statelayer.go) |
-| `tab-reinvent` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckTabReinvent` | empty | [tabreinvent.go](../../../conformance/tabreinvent.go) |
+| `suppression-has-a-reason` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckSuppressionReason` | empty | [suppressions.md](suppressions.md) |
+| `tab-reinvent` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckTabReinvent` | empty | [tabreinvent.go](../../../conformance/tabreinvent.go) |
 | `text-contrast` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTextContrast` | listed | [page-check-gate.md](page-check-gate.md) |
 | `text-truncation` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTextTruncation` | empty | [page-check-gate.md](page-check-gate.md) |
 | `touching-buttons` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTouchingButtons` | empty | [page-check-gate.md](page-check-gate.md) |
@@ -116,6 +135,71 @@ anything.
 | `variant-style-field` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckVariantStyleField` | listed | [variants.go](../../../conformance/variants.go) |
 | `widget-overlap` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckWidgetOverlap` | empty | [page-check-gate.md](page-check-gate.md) |
 | `wire-config` | Advisory + ceiling | static | `garnish/...` | `conformance:CheckWireConfig` | listed | [wire-config.md](wire-config.md) |
+
+## Gate index
+
+These are the repository-wide gates the conformance suite runs besides the
+per-rule checks above: each row names a gate in plain words, the Go test that
+implements it, and what it holds. `TestRulesDocListsEveryGate` compares this
+table with `Gates()` in `conformance/gates.go` and checks that every named
+test exists, so a new gate cannot be left out of the registry or this index.
+
+| Gate | Test | What it holds |
+|---|---|---|
+| main conformance suite | `TestConformance` | runs every static rule over the real tree and fails on any Blocking finding |
+| advisory ratchet | `TestAdvisoryFindingsNeverRise` | advisory (rule, file) counts equal `advisoryBaseline` exactly |
+| exemption hygiene | `TestExemptionsAreNotStale` | every file exemption still suppresses a live finding and names a declared rule |
+| exact ceilings | `TestCeilingsEqualCounts` | every ceiling and per-file backlog count equals its live count exactly |
+| exempt directories | `TestNoExemptTrackedDirectory` | an exempt directory with tracked Go files states a non-untracked reason |
+| gofmt backlog | `TestGofmtBacklogExact` | the gofmt backlog is the exact set of unformatted off-limits files |
+| package docs | `TestEveryGarnishPackageHasADocInvariant` | every garnish package has a `doc.go` with an `**invariant:**` line |
+| binary invariants | `TestEveryCmdPackageStatesAnInvariant` | every `cmd/<name>` binary states an invariant in `main.go` |
+| scan completeness | `TestEveryWidgetBuilderIsScanned` | every widget-building file sits under a scan root or is listed with a reason |
+| glimmer round trip | `TestGlimmerFilesRoundTrip` | every `.glimmer.go` file survives a parse and re-emit byte-identically |
+| round trip feature set | `TestRoundTripFixedSetCoversEmitterFeatures` | the fixed round-trip corpus covers the emitter's feature set |
+| browser build deps | `TestBrowserBuildDeps` | the browser build keeps its dependency boundary |
+| browser build compiles | `TestBrowserBuildCompiles` | the webapp build compiles for js/wasm |
+| browser build link | `TestBrowserBuildLink` | the linked browser binary has no reflective method lookup and stays within its size budget |
+| browser reflect callers | `TestReflectMethodCallers` | no reflective method lookup is linked into the browser binary |
+| no runtime reflect | `TestNoRuntimeReflectOnTheRealRepository` | no non-test garnish file imports `reflect` |
+| no runtime reflect exemptions | `TestNoRuntimeReflectHasNoExemption` | the reflect rule has no exemption and no backlog |
+| browser go flags | `TestBrowserGoFlags` | the browser build passes its required Go flags |
+| glyph coverage | `TestGarnishGlyphConformance` | every non-test garnish string literal uses runes the bundled font draws |
+| glyph backlog hygiene | `TestGarnishGlyphBacklogEntriesAreLive` | every glyph backlog entry still flags a live literal |
+| claude md pointer | `TestClaudeMdIsAPointer` | `CLAUDE.md` stays a pointer to `docs/kb/index.md` with resolvable paths |
+| legacy token | `TestNoLegacyNameInSource` | no source or doc names the retired ground token |
+| retired segmented forms | `TestNoGarnishReferenceToRetiredSegmentedForms` | nothing references the retired segmented widget forms |
+| docs links | `TestDocsLinksResolve` | every relative markdown link and anchor under `docs/` resolves |
+| docs paths | `TestDocsPathsExist` | every inline-code repository path under `docs/kb` exists |
+| tool pages | `TestEveryToolHasAPage` | every `cmd/` tool has a page under `docs/kb/tools/` or an exclusion reason |
+| page specs | `TestEveryPageHasASpec` | every registered application page has a spec under `docs/kb/pages/` |
+| plan statuses | `TestPlansCarryAStatus` | every plan document carries a `Status:` line |
+| rules doc coverage | `TestRulesDocListsEveryRule` | every registered rule is listed in the Rule index |
+| rules doc links | `TestRulesDocLinksResolve` | every relative link in `rules.md` resolves |
+| rule index backlog | `TestRuleIndexBacklog` | a rule with backlog entries says `listed` in the Rule index |
+| rule index parses | `TestRuleIndexParses` | the Rule index has exactly one row per `AllRuleNames` entry |
+| rule index scope and check | `TestRuleIndexScopeAndCheck` | each Rule index row's Scope and Check name real locations |
+| rule index severity | `TestRuleIndexSeverityMatchesRegistry` | each Rule index Severity matches its registered rule |
+| rule index pages | `TestRuleIndexPages` | each Rule index Page links its rule page |
+| rule table order | `TestRuleTableOrder` | `Rules()` keeps its stable registration order |
+| no init registers rules | `TestNoInitRegistersRules` | no `init` registers a rule or check (browser link boundary) |
+| reward weights | `TestRLWeightsCoverEveryRule` | `DefaultRLWeights` is in bijection with `AllRuleNames` |
+| rule names declared once | `TestRuleNamesAreDeclaredOnce` | every rule-name constant reaches `AllRuleNames` |
+| pathological corpus | `TestEveryRuleSurvivesPathologicalSource` | every rule survives legal pathological Go source and keeps the finding invariant |
+| framework discipline | `TestFrameworkDisciplineCoversEveryGlimmerPackage` | every glimmer package is covered by the framework-wide discipline rules |
+| page-check sweep | `TestEveryDesignedPageIsPageChecked` | every designed page is checked and its sweep counts match `sweepBacklog` exactly |
+| live card sweep | `TestRegisteredCardsPassLivePageChecks` | every registered card is built and its live counts match `liveBacklog` exactly |
+| button rule gate | `TestButtonRulesGate` | the two Blocking button rules match `buttonRuleBacklog` exactly |
+| preview parity sweep | `TestRegisteredCardsMatchTheirPreview` | each built preview matches the compiled materialization under `parityBacklog` exactly |
+| preview parity panels | `TestPreviewParitySweepCoversTheBindPanels` | every bind panel is covered by the preview-parity sweep |
+| page rule index backlog | `TestPageRuleIndexBacklog` | a pagecheck rule with backlog entries says `listed` in the Rule index |
+| pages live sweep | `TestRegisteredPagesPassLivePageChecks` | every registered page builds live and its counts match `pagesLiveBacklog` exactly |
+| pages live sweep coverage | `TestRegisteredPagesLiveSweepBuildsMostPages` | at least 25 pages build headless |
+| rule index all backlogs | `TestRuleIndexBacklogAllBacklogs` | the Rule index Backlog column matches every backlog across packages |
+| designer save loses nothing | `TestDesignerSaveLosesNothing` | a designer save of a `.glimmer.go` loses nothing |
+| every glimmer file round trips | `TestEveryGlimmerFileRoundTripsByteIdentically` | every `.glimmer.go` round-trips byte-identically |
+| changed glimmer files pass | `TestChangedGlimmerFilesPassTheFullGate` | modified `.glimmer.go` files pass the full round-trip gate |
+| gate index coverage | `TestRulesDocListsEveryGate` | the Gate index matches `Gates()` and every registered test exists |
 
 ## Repository-hygiene tests
 
@@ -182,21 +266,21 @@ position, or says open where no fixing plan has landed.
 | State layers from `render` constants | `state-layer-opacity` | Blocking | none found | No gap found; no page needed |
 | One active signal per state | `single-active-signal` | Blocking | none found | No gap found; no page needed |
 | Anti-alias curved edges | `hand-drawing` (per-pixel `Set`/`SetRGBA`, both tiers) | Blocking | only the per-pixel form is detected | Partial: `hand-drawing.md` landed, and the rule now also covers the import-gated painting shapes (`render.Draw*`, `vector.*`, ebiten paint, `canvas.Surface`); the curve-form gap the page names remains |
-| Compose, don't repaint | `hand-drawing` (garnish: no direct drawing), `compose-not-repaint`, `tab-reinvent`, `composed-cell` | Blocking / Advisory | `hand-drawing` did not see `canvas.Surface` painting; the other three are Advisory heuristics | Partial: `hand-drawing.md` covers the garnish Blocking direction including `canvas.Surface`; `compose-not-repaint`, `tab-reinvent` and `composed-cell` stay Advisory heuristics by design |
+| Compose, don't repaint | `hand-drawing` (garnish: no direct drawing), `compose-not-repaint`, `tab-reinvent`, `composed-cell` | Blocking | `hand-drawing` did not see `canvas.Surface` painting | Partial: `hand-drawing.md` covers the garnish Blocking direction including `canvas.Surface`; `compose-not-repaint`, `tab-reinvent` and `composed-cell` are Blocking |
 | Elevation is semi-flat; responsive is fit or swap | none | n/a | no rule found; judgement | open: no rule; judgement |
 | A container routes every child method | `child-host-contract` | Blocking | none found | No gap found; no page needed |
 | Constructors are `New*`, never `Make*` | none | n/a | `Make*` was unchecked (a production `Make*` is invisible to the catalog and runtime rules) | `framework-discipline.md` landed: `make-constructor` is Blocking |
 | Package init order must not depend on file-name order | none | n/a | no rule found; would need a cross-file `init` analysis | open: no rule; would need a cross-file `init` analysis |
 | Widgets own their size hints | `min-size-floor` (runtime) | Advisory | 48 findings, no ratchet | Partial: `advisory-ratchet.md` counts it in the baseline so it cannot grow silently; no per-rule ratchet; the clipping check lays each widget out at or above its declared minimum, so a finding names a missing or too-small minimum; claims-offered-height fails a widget whose Measure reports the height it is offered; min-size-floor skips overlay catalog entries (dialogs, menus, tooltips), like clipping and claims-offered-height, because the system positions them in the overlay pass and no parent can shrink them |
 | Buttons: one primary, icons where the glyph is known | six button page rules | Advisory | run by per-page tests only; no sweep gated; the icon vocabulary is a short list | `buttons.md` landed with two of the six rules Blocking, plus `page-check-gate.md` (gate and full sweep); the icon vocabulary stays short by owner choice |
-| No dead controls | `dnd-dead-target`, `dead-record-scope` | Advisory | covers two narrow shapes only; judgement otherwise | Partial: `dnd.md` landed; wider dead-control detection stays judgement (open) |
+| No dead controls | `dnd-dead-target`, `dead-record-scope` | Blocking | covers two narrow shapes only; judgement otherwise | Partial: `dnd.md` landed; wider dead-control detection stays judgement (open) |
 | Collections expose `SetSource` | `unbound-view` (page), glimmer `TestTreeBindingsConformance` | Advisory / Blocking | on a built widget none; in the document tier, for a file with no live builder, the `FindByID` excuse remains | `page-check-live.md`: built widgets are judged by source, visibility and content |
 | Never filter, search or sort a partial set | none | n/a | judgement | open: judgement |
 | No leaky abstractions; no runtime reflection | `leaky-import`, `no-runtime-reflect` | Blocking | `no-runtime-reflect` scanned only the ten widget packages, and only at Framework tier — garnish was documented as exempt, and a second rule policed the consumer side by looking for reflective method lookups | `framework-discipline.md` landed: `leaky-import` and `no-runtime-reflect` run over every glimmer package via `FrameworkWideConfig`, and `no-runtime-reflect` now covers every non-test Go file of garnish by walking the repository (no roots list, no exemption, no backlog). The consumer-side rule is gone: it needed a reflect import to fire, which the whole-tree rule already forbids, and its reason is recorded on the reflect section of `framework-discipline.md` |
 | garnish concepts never move into glimmer | `leaky-import` (the other direction) | Blocking | one direction only by design | By design one direction only; `framework-discipline.md` records the boundary |
 | Hand-drawing is a hard gate (garnish) | `hand-drawing` | Blocking | see "Compose, don't repaint" | `hand-drawing.md` landed (hard gate, Blocking) |
-| Hand-compose is a hard gate | `hand-compose` | Blocking above the ceiling | scope was `widgets/ cards/ pages/`; `Row.Cells` built in Go and `StartAdornment = inputs.New...` were invisible | `hand-compose.md` landed with scope over every consumer file; the `Row.Cells` / `StartAdornment` shapes moved to `go-built-cells.md` |
-| Wires belong in the file | `hand-wiring`, `dual-wiring`, `dead-record-scope` | Advisory | `pages/` only; no ceiling; constant configuration in `wire()` was invisible | `hand-wiring.md` landed (scope now `pages/` and `cards/`, per-file ceiling) and `wire-config.md` landed (constant configuration in `wire()`); gap closed |
+| Hand-compose is a hard gate | `hand-compose` | Blocking above the ceiling | scope was `widgets/ cards/ pages/`; `Row.Cells` built in Go and `StartAdornment = inputs.New...` were invisible; the rule saw only `AddChild`/`InsertChild`/`RemoveChild` while other attaching methods passed unseen | `hand-compose.md` landed with scope over every consumer file; the `Row.Cells` / `StartAdornment` shapes moved to `go-built-cells.md`; the method-switch gap is closed — the rule derives glimmer's whole child-attaching API from its source (`SetChildren`, `ClearChildren`, `SetContent`, `DetachChild`/`DetachChildren`, `AddTab`, `AddPage`, `AddAction`, `SetTrailing`, ...) and records the 199 findings added by the widening across 64 files as exact per-file counts in `conformance/handcompose_backlog.go` (`handComposeFindingsBacklog`) |
+| Wires belong in the file | `hand-wiring`, `dual-wiring`, `dead-record-scope` | Advisory / Blocking | `pages/` only; no ceiling; constant configuration in `wire()` was invisible | `hand-wiring.md` landed (scope now `pages/` and `cards/`, per-file ceiling) and `wire-config.md` landed (constant configuration in `wire()`); gap closed |
 | A designer save loses nothing | `TestDesignerSaveLosesNothing`, `TestEveryGlimmerFileRoundTripsByteIdentically` | Blocking, full tier only | carried drops were free; `-short` ran six fixed files; `glimmer-roundtrip -w` bypassed the gate | `docs/kb/designer/roundtrip-write.md` and `docs/kb/designer/roundtrip-gates.md` landed: refusal instead of a lossy rewrite, a drop budget, and a changed-files stand-in for `-short`; gap closed |
 | Page composition (clipping, truncation, contrast, nesting, ...) | the page rules in `conformance/pagecheck` | Advisory | judged a designer preview only, first tab only, own parts exempt, no gate | `page-check-live.md`, `page-check-gate.md` and `preview-parity.md` landed: a live tier, every tab and state walked, a sweep with a backlog; still Advisory by design (no gate); preview-parity compares each registered card's file with its constructor and its backlog is empty; pages are also judged as built, by the sweep in package pages |
 

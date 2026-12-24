@@ -29,7 +29,6 @@ var allPages = []pageCase{
 	{name: "files", path: "files.glimmer.go", rootType: "Files"},
 	{name: "models", path: "models.glimmer.go", rootType: "Models"},
 	{name: "settings", path: "settings.glimmer.go", rootType: "Settings"},
-	{name: "variants_mock", path: "variants_mock.glimmer.go", rootType: "VariantsMock"},
 	{name: "wiki", path: "wiki.glimmer.go", rootType: "Wiki"},
 }
 

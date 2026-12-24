@@ -23,6 +23,13 @@ the UML page instead.
   effect).
 - **Roles:** a tree over `groupRoles` (name, template, origin).
 
+Every edit writes the whole settings file immediately, so the form and
+the on-disk file agree. Because the file holds the API key, the native
+build writes it with mode `0600` inside its `garnish` configuration
+directory created with mode `0700`; an existing file or directory with
+wider permissions is tightened on the next save. Windows restricts access
+through the per-user profile directory rather than mode bits.
+
 ## What it reads and writes
 
 - Reads and writes `appsettings.Settings` (server URL, API key, schema path,

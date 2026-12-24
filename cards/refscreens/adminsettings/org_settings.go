@@ -88,6 +88,7 @@ func (s *OrgSettings) NavSource() inputs.DataSource {
 // field). Every signal subscription is in Build's Wires.
 func (s *OrgSettings) wire() {
 	if slug, ok := core.FindByID(s, "settings-slug").(*inputs.TextInput); ok {
+		// conformance:ignore go-built-cells -- reference screen wire(): StartAdornment has no .glimmer.go statement form the reader can model
 		slug.StartAdornment = inputs.NewLabel("", "app.example.com/")
 	}
 	s.pickNav()

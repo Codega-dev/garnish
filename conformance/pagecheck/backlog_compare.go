@@ -9,10 +9,11 @@ import (
 // compareToBacklog compares actual per-file per-rule finding counts against
 // the shrink-only backlog. existing names every designed file
 // (repo-relative) present on disk, distinguishing a file whose findings fell
-// to zero from a file that no longer exists. It returns problem lines
-// (failures: a count above its entry, a finding with no entry, or an entry
-// for a vanished file) and note lines (fallen counts to burn down: logged,
-// never failed).
+// to zero from a file that no longer exists. It returns problem lines: a
+// count above its entry, a finding with no entry, an entry for a vanished
+// file, and a count below its entry (exact match — lower the entry when the
+// count falls). The notes slice is kept for signature compatibility and is
+// always empty.
 func CompareToBacklog(found, backlog map[string]map[string]int, existing map[string]bool) (problems, notes []string) {
 	for file, rules := range found {
 		want, ok := backlog[file]
@@ -27,7 +28,7 @@ func CompareToBacklog(found, backlog map[string]map[string]int, existing map[str
 			} else if n > w {
 				problems = append(problems, fmt.Sprintf("%s [%s]: count rose %d -> %d — fix the page", file, rule, w, n))
 			} else if n < w {
-				notes = append(notes, fmt.Sprintf("%s [%s]: count fell %d -> %d — lower the entry (burn down)", file, rule, w, n))
+				problems = append(problems, fmt.Sprintf("%s [%s]: count fell %d -> %d — lower the entry to %d (burn down)", file, rule, w, n, n))
 			}
 		}
 	}
@@ -36,7 +37,7 @@ func CompareToBacklog(found, backlog map[string]map[string]int, existing map[str
 			// Rules in the backlog with no current finding fell to zero.
 			for rule, w := range rules {
 				if _, ok := found[file][rule]; !ok {
-					notes = append(notes, fmt.Sprintf("%s [%s]: no finding remains (was %d) — lower or delete the entry (burn down)", file, rule, w))
+					problems = append(problems, fmt.Sprintf("%s [%s]: no finding remains (was %d) — delete the entry (burn down)", file, rule, w))
 				}
 			}
 			continue
@@ -46,7 +47,7 @@ func CompareToBacklog(found, backlog map[string]map[string]int, existing map[str
 			continue
 		}
 		for rule, w := range rules {
-			notes = append(notes, fmt.Sprintf("%s [%s]: no finding remains (was %d) — lower or delete the entry (burn down)", file, rule, w))
+			problems = append(problems, fmt.Sprintf("%s [%s]: no finding remains (was %d) — delete the entry (burn down)", file, rule, w))
 		}
 	}
 	sort.Strings(problems)

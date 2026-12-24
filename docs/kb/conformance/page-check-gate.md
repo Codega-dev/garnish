@@ -47,10 +47,10 @@ against the shrink-only `pagesLiveBacklog`
 or raise an entry; a page leaves the map by fixing the page.
 
 Comparison is the pure function `compareToBacklog(found, backlog, existing)`:
-a count above its entry, or a finding with no entry, fails with the findings
-printed (capped at five per file-rule); a fallen count is logged ("lower the
-entry"), never failed; an entry for a file that no longer exists fails
-(delete it). A file that does not parse must be listed in `sweepUnparsed`
+a count above its entry, a finding with no entry, a count below its entry
+(fail with "lower the entry") and an entry for a file that no longer exists
+(or that now has no finding) all fail, with the findings printed (capped at
+five per file-rule). A file that does not parse must be listed in `sweepUnparsed`
 with a reason; an unlisted parse failure fails, and a listed file that now
 parses fails ("remove it").
 
@@ -73,9 +73,9 @@ Never add or raise an entry. The live tier's `empty-container` and
 `unbound-view` entries were seeded once, on the day the sibling-lookup
 excuse was retired for built widgets (owner decision 2026-12-03), and that
 seeding does not repeat. A file leaves the map by fixing the page; when
-a count falls, lower or delete the entry. `cards/refscreens/` (untracked
-scratch work beside `cards/`, never committed) is out of scope: it is not
-listed, and the sweep flags it when present in a checkout that carries it.
+a count falls, lower or delete the entry. Tracked reference screens under
+`cards/refscreens/` are swept like any other `cards/` pages, so any page
+finding there is listed by its exact count or fixed.
 Directories named `testdata` are skipped by the walk and never listed.
 
 ## The `-short` changed-files tier

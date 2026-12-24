@@ -50,7 +50,19 @@ func DefaultConfig(glimmerSrc, garnishRoot string) Config {
 			Dir: filepath.Join(garnishRoot, p), RepoRoot: garnishRoot, Repo: "garnish", Tier: Consumer,
 		})
 	}
-	return Config{Roots: roots, Exemptions: defaultExemptions()}
+	// cmd/ holds the application's main and the repository's Go tools; the
+	// rules that apply to any garnish Go code (formatting, raw type, raw
+	// colour, named spacing, hand-wiring where widgets are built, ...) scan
+	// it like every other Consumer root. A tool that is deliberately not UI
+	// code is excluded per rule with a reason, never by dropping cmd/.
+	roots = append(roots, Root{
+		Dir: filepath.Join(garnishRoot, "cmd"), RepoRoot: garnishRoot, Repo: "garnish", Tier: Consumer,
+	})
+	return Config{
+		Roots:            roots,
+		Exemptions:       defaultExemptions(),
+		CompositionCalls: handComposeCallsFromSource(glimmerSrc),
+	}
 }
 
 // customSpacingBacklog is the pre-existing layout-gap / BorderWidth backlog,
@@ -70,6 +82,18 @@ func customSpacingBacklog() []string {
 	}
 }
 
+// defaultCustomSpacingExemptions is the custom-spacing rule's exemption list:
+// the pre-existing glimmer backlog plus the widget-shots screenshot harness,
+// a command-line tool rather than UI code whose scene/layout gap literals are
+// fixed screenshot geometry (excluded per rule with this reason).
+func defaultCustomSpacingExemptions() []string {
+	return append(customSpacingBacklog(),
+		"cmd/widget-shots/dnd_shots.go",
+		"cmd/widget-shots/hidden_shots.go",
+		"cmd/widget-shots/main.go",
+	)
+}
+
 // defaultExemptions ports the glimmer gate's shrink-only exemption lists, keyed
 // by rule. New violations may not be added — fix them or move the constants
 // into themes/build.go. Runtime keys (min-size-floor, clipping) are widget
@@ -83,6 +107,13 @@ func defaultExemptions() map[string][]string {
 	return map[string][]string{
 		ruleRawColor: {
 			"inputs/colorutil.go", // swatch-cursor tones + transparency checkerboard
+			// Command-line shot and diagnostic harnesses are tools, not UI code:
+			// they paint test imagery (heatmap overlays, screenshot surface
+			// fills and ghost tints) whose colours are deliberately fixed for
+			// visual comparison, not themeable app chrome.
+			"cmd/dnd-region-shots/main.go",  // drop-region heatmap overlay palette
+			"cmd/widget-shots/dnd_shots.go", // 50% white drag-ghost tint for the screenshot
+			"cmd/widget-shots/main.go",      // screenshot surface fill fallback before a theme installs
 		},
 		ruleHandDrawing: {
 			// The designer canvas is a legitimate compositor — it blits the
@@ -97,6 +128,19 @@ func defaultExemptions() map[string][]string {
 			// surface; it is not a widget repainting itself. Exempted
 			// 2026-11-27 when the scan widened to app/ UI packages.
 			"app/pagedesign/thumb.go",
+			// Command-line screenshot/diagnostic harnesses draw their test
+			// imagery offscreen: heatmap overlays over a rendered canvas, a
+			// CPU page rasterizer's output image, and widget-shot surface fills
+			// and ghost compositing. They are tools, not widget UI code.
+			"cmd/dnd-region-shots/main.go",
+			"cmd/page-render/main.go",
+			"cmd/widget-shots/dnd_shots.go",
+			"cmd/widget-shots/main.go",
+		},
+		// The drop-region heatmap harness draws its diagnostic rounded outline
+		// with a fixed pixel radius (not UI geometry); a tool, not UI code.
+		ruleMagicGeometry: {
+			"cmd/dnd-region-shots/main.go",
 		},
 		// custom-spacing's old render.Box entries were fixed by the 2026-08-01
 		// conformance-fixes merge, and *.glimmer.go files are now skipped by
@@ -105,7 +149,7 @@ func defaultExemptions() map[string][]string {
 		// the rule widened to layout constructor gaps and Style.BorderWidth.
 		// (magic-geometry's tree.go entry was burnt down by the Plan 137
 		// styling-rules pass, so that rule carries no exemptions.)
-		ruleCustomSpacing: customSpacingBacklog(),
+		ruleCustomSpacing: defaultCustomSpacingExemptions(),
 		RuleCatalogDrift: {
 			// Stage displays a widget tree the caller hands it at a size the
 			// caller chooses — it has no meaning without both, so a palette

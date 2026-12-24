@@ -206,6 +206,7 @@ func taskRow(t task) inputs.Row {
 		HasKids: len(t.Kids) > 0,
 		Icon:    statusIcon[t.Status],
 		Texts:   []string{t.Name, subs, "", "", "", "", overdue(t), t.Priority, "", comments},
+		// conformance:ignore go-built-cells -- reference screen sample row: avatar cells are built from row data and no CellTemplate expresses them
 		Cells: []core.Widget{
 			nil, nil, nil,
 			assigneeAvatar(t.Assignees, 0), assigneeAvatar(t.Assignees, 1),

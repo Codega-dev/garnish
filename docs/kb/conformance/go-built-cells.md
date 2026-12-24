@@ -17,8 +17,9 @@ Scope: Consumer-tier files (`cards/`, `pages/`, `widgets/`) that are not
 `*_shot.go` or `_test.go`, and whose directory contains at least one
 `*.glimmer.go`. Only then is the plain `.go` file a companion the scope
 reads; directories with no `.glimmer.go` stage programmatic UI by design and
-stay out of scope. The `cards/refscreens/` scratch tree is out of scope and
-is not scanned (skipped via `isRefscreenKey`, like the spacing rules).
+stay out of scope. Tracked reference screens under `cards/refscreens/` are
+scanned like any other Consumer tree; their two pre-existing
+`startAdornment` / row-`Cells` sites carry reason-bearing ignore directives.
 
 Three shapes are flagged, all in such a companion file:
 
@@ -83,8 +84,8 @@ gate until its cells move into a `CellTemplate`.
 `go test ./conformance/ -run 'TestCheckGoBuiltCells'` covers the flagged
 forms, the not-flagged forms (nil `Cells`, directory without a
 `.glimmer.go`, the `.glimmer.go` itself, `_shot.go`, `_test.go`, local
-variable), the `cards/refscreens/` skip
-(`TestCheckGoBuiltCells_skipsRefscreens`), the ignore directive, and that
+variable), the reference-screens scan
+(`TestCheckGoBuiltCells_scansRefscreens`), the ignore directive, and that
 every finding is Blocking (`TestCheckGoBuiltCells_everyFindingBlocks`).
 The full-tier `go test ./conformance/...` run proves the live tree has
 no finding.

@@ -4,17 +4,21 @@
 (`conformance/config_default.go`): ten glimmer widget packages at Framework
 tier (`dialogs`, `dock`, `editors`, `files`, `graphs`, `inputs`, `menus`,
 `uml`, `datetime`, `charts`) and garnish code at Consumer tier. The garnish
-side is `widgets/`, `cards/`, `pages/` plus eight `app/` UI packages:
+side is `widgets/`, `cards/`, `pages/`, `cmd/` plus eight `app/` UI packages:
 
 Rule names: `scan`.
 
 - `app/omniblocks`, `app/pagedesign`, `app/discussion`,
   `app/server/gqlsource`, `app/runsfeed`, `app/ticketchat`, `app/chatloop`,
-  `app/savedfilters` (`garnishAppUIPkgs`).
+  `app/savedfilters` (`garnishAppUIPkgs`), and `cmd/` (the application main
+  and every command tool; a tool that is deliberately not UI code is
+  excluded per rule with a reason in `defaultExemptions()`).
 
 These hold widget-building or widget-adapting UI code that lives under
 `app/` by layering. Every other `app/` package is designer plumbing or data
 and is named, with a reason, in `conformance/scan_complete_backlog.go`.
+`cards/refscreens/` is tracked reference material and is scanned like any
+other `cards/` code; its findings live in the exact backlogs.
 
 ## What the walk skips
 
@@ -25,18 +29,20 @@ parsed whatever its build tags, including `shots`-tagged files and
 directories, `_test.go` files, and review-mutant files (`*_mut.go`,
 `*_mut_<op>.go` — temporary defect carriers, never shipped).
 
-The hand-compose rule additionally ignores `*.glimmer.go` files (the
-sanctioned home for composition), `*_shot.go` scaffolding, and
-`widgets/canvas.go` (the designer canvas, the legitimate compositor).
+The hand-compose rule scans `*.glimmer.go` files too (only `Build()` and the
+generated `bindData` may compose there) and no longer exempts `*_shot.go`
+scaffolding — those findings are counted in its findings backlog. Only
+`widgets/canvas.go` stays whole-file exempt with a written reason: the
+designer canvas builds the edited document's widgets from runtime data.
 
 ## The completeness test
 
 Widening the roots only helps if a new package that builds widgets cannot
 escape the scan. `TestEveryWidgetBuilderIsScanned`
 (`conformance/scan_complete_test.go`) walks the garnish repo root, skipping
-`.git`, `testdata`, `docs`, `cmd`, `conformance`, `design-bundle`,
-`research_notes`, `reports`, `web`, colon-named directories, and every
-directory under a `DefaultConfig` root, and parses each remaining non-test
+`.git`, `testdata`, `docs`, `conformance`, `research_notes`, `reports`,
+`web`, colon-named directories, and every directory under a `DefaultConfig`
+root (which now includes `cmd/`), and parses each remaining non-test
 `.go` file. A file builds widgets when it contains a call
 `<pkg>.New<Upper>...(` whose qualifier resolves (via the file's imports, or
 the widget package's own base name, which covers the binding emitters whose

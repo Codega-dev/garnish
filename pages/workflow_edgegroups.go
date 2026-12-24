@@ -27,7 +27,7 @@ const edgeGroupT = 0.08
 // themselves (see EdgeWidget.Clearance), so it holds the same gap
 // relative to the card at every zoom. Deliberately world-space, not
 // theme spacing: it scales with zoom by design.
-const edgeNodeGap = 4 // conformance:ignore custom-spacing world-space chrome gap, scales with zoom by design
+const edgeNodeGap = 4 // conformance:ignore custom-spacing -- world-space chrome gap, scales with zoom by design
 
 // edgeGroupGap is the resting pixel gap between badges inside one edge
 // group. Badge buttons are Icon-variant at Small density, so each
@@ -35,7 +35,7 @@ const edgeNodeGap = 4 // conformance:ignore custom-spacing world-space chrome ga
 // gap between glyphs. Kept tight (diagram adornments, not touch rails).
 // Deliberately world-space, not theme spacing: it scales with zoom by
 // design.
-const edgeGroupGap = 4 // conformance:ignore custom-spacing world-space badge gap, scales with zoom by design
+const edgeGroupGap = 4 // conformance:ignore custom-spacing -- world-space badge gap, scales with zoom by design
 
 // outcomeIcon maps an outcome word to its badge glyph and tone: green
 // check for success, red x for failure, dark-amber warning triangle for

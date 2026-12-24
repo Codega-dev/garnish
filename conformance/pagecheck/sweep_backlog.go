@@ -19,12 +19,10 @@ package pagecheck
 // 125 findings in 41 files; the three pages that did not parse headless then
 // were listed in sweepUnparsed instead), burnt down since. The two Blocking button rules
 // (single-primary, icon-button-tooltip) match TestButtonRulesGate's
-// buttonRuleBacklog entry for entry; cards/refscreens/ (untracked scratch
-// work the owner keeps beside cards/, never committed) is out of scope: the
-// sweep walks cards/ recursively like any other directory, so such scratch
-// pages are flagged when present, and are fixed or removed there, never
-// listed here. Directories named testdata are skipped by the walk and never
-// listed here either.
+// buttonRuleBacklog entry for entry. Tracked reference screens under
+// cards/refscreens/ are swept like any other cards/ directory, so a page
+// finding there is listed here by its exact count or fixed. Directories named
+// testdata are skipped by the walk and never listed here either.
 var sweepBacklog = map[string]map[string]int{}
 
 // sweepUnparsed lists the designed pages that do not parse headless, with
@@ -46,10 +44,8 @@ var sweepUnparsed = map[string]string{}
 // binding the slot with SetSource or declaring it hidden. The bind panels
 // were added the same way on the day they joined the sweep.
 var liveBacklog = map[string]map[string]int{
-	"cards/bind_filter_panel.glimmer.go":      {"empty-container": 1},
-	"cards/board_bind_panel.glimmer.go":       {"unbound-view": 1},
-	"cards/buttongroup_bind_panel.glimmer.go": {"unbound-view": 1},
-	"cards/training_adopting.glimmer.go":      {"empty-container": 1},
-	"cards/training_spec.glimmer.go":          {"empty-container": 1},
-	"cards/training_training.glimmer.go":      {"empty-container": 1},
+	"cards/bind_filter_panel.glimmer.go": {"empty-container": 1},
+	"cards/training_adopting.glimmer.go": {"empty-container": 1},
+	"cards/training_spec.glimmer.go":     {"empty-container": 1},
+	"cards/training_training.glimmer.go": {"empty-container": 1},
 }

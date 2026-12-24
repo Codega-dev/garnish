@@ -147,7 +147,7 @@ const (
 	// spring in the preview so the two read as distinct. Deliberately
 	// fixed preview px, not theme spacing: the preview paints in screen
 	// px by design, and 4 matches Space(1) at the default base.
-	edgeAlignSpringGapPx = 4 // conformance:ignore custom-spacing fixed preview px, not theme spacing
+	edgeAlignSpringGapPx = 4 // conformance:ignore custom-spacing -- fixed preview px, not theme spacing
 )
 
 func newDragGhostWidget(w, h int) *dragGhostWidget {
@@ -2339,7 +2339,7 @@ func (c *Canvas) isDropTarget(nodeID string) bool {
 // without an edge-escape heuristic (see resolveDrop / drop-region doc §4.4).
 // Deliberately fixed px, not theme spacing: it is hit slop — the drop region
 // must stay grabbable at any zoom and any theme — not an inset.
-const dragFramePad = 16 // conformance:ignore custom-spacing hit-slop drop region, must not scale with the theme
+const dragFramePad = 16 // conformance:ignore custom-spacing -- hit-slop drop region, must not scale with the theme
 
 // effectivePadder is a widget that reports the padding it lays its children out
 // with. A glimmer Container owns its padding (Variant-derived + per-instance
@@ -2838,7 +2838,7 @@ func (c *Canvas) computeDropGhostWithSize(parentID string, naturalW, naturalH, i
 	// spacing is the screen-px gap computeDropGhostWithSize leaves between
 	// document siblings when placing the drop ghost. Deliberately fixed, not
 	// theme spacing: the canvas lays the preview out in screen px by design.
-	const spacing = 8 // conformance:ignore custom-spacing screen-px canvas layout gap, not theme spacing
+	const spacing = 8 // conformance:ignore custom-spacing -- screen-px canvas layout gap, not theme spacing
 	if index < 0 {
 		index = 0
 	}
@@ -4604,7 +4604,7 @@ func drawHiddenAffordance(screen canvas.Surface, r render.Rect) {
 // for the hidden-node affordance so it reads differently from the solid
 // Primary selection ring and the dashed Primary-hover drop affordances.
 func drawDashedRect(screen canvas.Surface, r render.Rect, col color.RGBA) {
-	const dash, gap = 6, 4 // conformance:ignore custom-spacing dash-pattern rhythm, not spacing
+	const dash, gap = 6, 4 // conformance:ignore custom-spacing -- dash-pattern rhythm, not spacing
 	right, bottom := r.X+r.W, r.Y+r.H
 	for x := r.X; x < right; x += dash + gap {
 		w := dash

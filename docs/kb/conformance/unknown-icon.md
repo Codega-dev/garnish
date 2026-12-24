@@ -49,5 +49,4 @@ those files, so no literal is reported by both.
 `go build ./... && go vet ./... && go test -short ./...`, then
 `go test ./conformance/... ./pages/...` once without `-short`. The rule is
 Blocking with an empty backlog: a scan of the tracked garnish tree finds
-exactly one hit (`pages/variants_mock.glimmer.go`'s `"list"`, fixed to
-`"view_list"`), and the live tree is clean after it.
+no hits, and the live tree is clean.

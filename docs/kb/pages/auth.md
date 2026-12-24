@@ -52,6 +52,35 @@ left to the content), so the full-width sign-in buttons span the card, not the
 page. This keeps the one Filled primary inside the `button-area-budget` share
 at 1000x700, in both the startup page and the gate embedded in the shell.
 
+## Native sign-in callback
+
+On the native (loopback) build, `startLogin` binds a one-shot listener on
+`127.0.0.1:0` and opens the browser at omni's `/auth/<connection>/login` with
+`redirect=http://127.0.0.1:<port>/cb/<nonce>`, where `<nonce>` is a fresh
+random value (at least 128 bits from `crypto/rand`, URL-safe) generated per
+attempt. Only a request to that exact `/cb/<nonce>` path carrying a non-empty
+`token` completes the sign-in; any other path (including bare `/cb`) answers
+404 and cannot cancel the attempt. The listener checks the `Host` header
+against its own `127.0.0.1:<port>` to block DNS rebinding.
+
+On success the attempt finishes with the token and the callback answers
+`303 See Other` to `/done/<nonce>` on the same listener, which serves the
+"You're signed in" page with no token in its URL; both responses carry
+`Cache-Control: no-store` and `Referrer-Policy: no-referrer`. The listener
+stays up long enough to serve that follow-up page and otherwise keeps the
+existing five-minute overall timeout.
+
+## Web sign-in callback
+
+In the browser build the omni OAuth callback returns to the app with the
+minted key in the URL fragment (`#token=…`), which never reaches the
+server. The page script stores it only when this tab started the sign-in
+(the per-tab `garnish_sso_attempt` flag in `sessionStorage` is set);
+a `#token=` arriving without that flag is scrubbed from the URL and is not
+stored, so a shared link cannot replace the viewer's key. A `?token=`
+query parameter is ignored and scrubbed. External links open with
+`noopener,noreferrer`.
+
 ## The connections list and its retries
 
 The gate fetches `/auth/connections` from `Update`. A failure keeps the

@@ -1,11 +1,25 @@
 # hand-compose: data rows stamp, conditional structure declares, the rest is counted
 
 The `hand-compose` conformance rule keeps hand-built composition visible to
-the designer: child-list mutations (`AddChild` / `InsertChild` /
-`RemoveChild`) belong in the designer-owned `.glimmer.go` `Build()`.
+the designer: every child-attaching method glimmer exposes belongs in the
+designer-owned `.glimmer.go` `Build()` (or the generated `bindData`). The
+method set is derived from glimmer's source at test time (`GLIMMER_SRC`):
+every exported method whose parameters take `core.Widget` or a slice of one
+and attach, replace or remove a child — `AddChild`, `InsertChild`,
+`RemoveChild`, `SetChildren`, `ClearChildren`, `DetachChild`,
+`DetachChildren`, `SetContent`, `SetTrailing`, `AddTab`, `AddPage`,
+`AddAction`, `Add`/`AddAt` on a grid layout, and any new attaching method
+glimmer adds — minus a short explicit list of non-composition methods
+(`SetSource` is the sanctioned data-row seam; pure setters take no widget).
 A genuinely dynamic add carries
 `// hand-compose: dynamic <reason> YYYY-MM-DD` on its own line or the line
 above; a marker without a date does not silence the rule.
+
+The method-set widening surfaced 199 pre-existing composition findings
+across 64 files. They are recorded as exact per-file counts in
+`conformance/handcompose_backlog.go` (`handComposeFindingsBacklog`) and stay
+Advisory within their entry; no production call site was moved in the
+widening task.
 
 ## Gate: every unmarked site blocks
 
@@ -16,40 +30,51 @@ above; a marker without a date does not silence the rule.
   (`PrintSection`, `WikiDialogRoot`, `ConditionNameCell`, …) is therefore
   no longer compliant: "declared once as a card" means a card with its own
   `.glimmer.go` `Build()`, not a Go function that calls `AddChild`.
-- **Every unmarked composition site blocks** — in every consumer file, at
-  every count. There is no advisory branch and no shrink-only map of
-  pre-existing unconverted files: new code composes in a `.glimmer.go` from
-  the start; there is no entry to add.
+- **Every unmarked composition site blocks**, except the exact baseline for
+  the sites that existed when the method set widened. `handComposeFindingsBacklog`
+  lists those 199 sites across 64 files by exact per-file count: a file's
+  findings within its entry stay Advisory, while a finding in an unlisted
+  file or past its entry is Blocking. `TestHandComposeFindingsBacklogExact`
+  fails on an unlisted finding, on a count that rose, and on a stale or
+  too-high entry. The map may only shrink; new code composes in a
+  `.glimmer.go` from the start and never adds an entry.
 - The rule allows only document-driven composition (section
-  **Document-driven composition** below), the runtime swap
-  `Container.SetContent` / `Card.SetContent` (section **Content chosen at
-  runtime** below), composition inside `Build()` and the generated
-  `bindData` of a `.glimmer.go`, and genuinely dynamic adds carrying the
-  dated `// hand-compose: dynamic <reason> YYYY-MM-DD` marker. Those
-  markers are counted in the shrink-only `conformance/handcompose_backlog.go`
-  map (`TestHandComposeBacklogShrinkOnly` fails if a file's count rises or
-  a file appears that is not listed); the backlog may only shrink and never
-  takes a new file. `data` and `conditional` markers name a fix, not an
-  exemption, and block.
-- **Receivers are type-checked** (2026-12-05): only a call on a value that
-  implements glimmer's `core.Widget` is composition; `models.Document.AddChild`
-  (a model edit) is not reported. A receiver whose type cannot be resolved is
-  still reported. Only directories with in-scope files (not `.glimmer.go`,
-  `*_shot.go` or `widgets/canvas.go`) are loaded for the type check. The type
-  check is compiled out of the browser build: the js build stubs it
-  (`conformance/handcompose_types_js.go`), so every call stays flagged there.
-- **Inside a `.glimmer.go` only `Build()` and the generated `bindData` compose** (2026-12-05). A template or helper function in the `.glimmer.go` that calls `AddChild` is flagged like one in a plain `.go`: the designer reads `Build()` only.
+  **Document-driven composition** below), composition inside `Build()` and
+  the generated `bindData` of a `.glimmer.go`, and genuinely dynamic adds
+  carrying the dated `// hand-compose: dynamic <reason> YYYY-MM-DD` marker.
+  Those markers are counted in the shrink-only `handComposeBacklog` map in
+  `conformance/handcompose_backlog.go` (`TestHandComposeBacklogShrinkOnly`
+  fails if a file's count rises or falls, or a file appears that is not
+  listed). `data` and `conditional` markers name a fix, not an exemption,
+  and block. `SetContent` is an attaching method too and is covered.
+- **Receivers and method signatures are type-checked** (2026-12-05):
+  composition is a call whose selected method is one of the derived
+  attaching methods and whose signature takes `core.Widget` (or a slice of
+  it), so `models.Document.AddChild` (a model edit) and same-named methods
+  such as `time.Time.Add` or `FileExplorer.SetRoot(string)` are not
+  reported. A call whose selection cannot be resolved is still reported.
+  Directories with in-scope files (not `.glimmer.go` or `widgets/canvas.go`)
+  are loaded for the type check, with the `shots` build tag enabled so the
+  shot scenes resolve too. The type check is compiled out of the browser
+  build: the js build stubs it (`conformance/handcompose_types_js.go`), so
+  every call stays flagged there.
+- **Whole-file exemptions:** only `widgets/canvas.go` remains exempt, with a
+  written reason in `handComposeExemptFiles`: the designer canvas builds the
+  edited document's widgets from runtime data, so a line count would be
+  meaningless. The old `*_shot.go` whole-file exemption is gone; shot scenes
+  are counted in the findings backlog like every other file.
+- **Inside a `.glimmer.go` only `Build()` and the generated `bindData` compose** (2026-12-05). A template or helper function in the `.glimmer.go` that calls any attaching method is flagged like one in a plain `.go`: the designer reads `Build()` only.
 
 The "Blocking is precise, not blanket" deviation recorded below is
 superseded by this section.
 
 ## Converting a file off hand-built composition
 
-Done when the file has **zero** unmarked composition sites: its tree is
-declared in a `.glimmer.go` `Build()` and the plain `.go` keeps only
-behaviour. Content that is genuinely chosen at runtime is not a
-conversion site: it swaps through `Container.SetContent` — see
-**Content chosen at runtime** below.
+Done when the file has **zero** unmarked composition sites (or only its
+exact findings-backlog baseline): its tree is declared in a `.glimmer.go`
+`Build()` and the plain `.go` keeps only behaviour. Runtime content is
+composition too — declare the alternatives, stamp rows through `SetSource`,
+or mark a genuinely dynamic swap — see **Content chosen at runtime** below.
 
 1. **Read first.** glimmer `../glimmer/docs/kb/glimmer-files-and-catalog.md` (the
    `.glimmer.go` form: Build + Wires + Data, and the `SetSource` seam for
@@ -61,7 +86,9 @@ conversion site: it swaps through `Container.SetContent` — see
    `cards/column_schema_form.go` + `cards/column_schema_form.glimmer.go`.
 2. **Inventory the sites.** `go test ./conformance -run 'TestConformance$' -v
    2>&1 | grep hand-compose | grep <file>` lists each `AddChild` /
-   `InsertChild` / `RemoveChild`. Classify each one:
+   `InsertChild` / `RemoveChild` (and any other attaching method from the
+   derived set: `SetContent`, `SetChildren`, `AddTab`, `AddAction`, ...).
+   Classify each one:
    - *static structure* → declare it in `Build()`;
    - *conditional structure* (sometimes hidden) → declare it in `Build()`,
      toggle with `SetVisible` from the wiring;
@@ -179,14 +206,16 @@ plan points:
 
 ## Gate
 
-`conformance/handcompose_backlog.go` holds the shrink-only `file →
-count` map of the remaining `dynamic` markers
-(`TestHandComposeBacklogShrinkOnly` fails if a file's count rises or a
-file appears that is not listed, and passes with a note to remove the
-entry if a count falls). `hand-compose` is blocking for precise
-violations (`data`/`conditional` markers, backlog growth);
-`docs/kb/conventions.md` lists it alongside `hand-drawing` as a hard
-gate.
+`conformance/handcompose_backlog.go` holds both shrink-only `file → count`
+maps: `handComposeBacklog` for the remaining `dynamic` markers
+(`TestHandComposeBacklogShrinkOnly` fails if a file's count rises or falls,
+or a file appears that is not listed) and `handComposeFindingsBacklog` for
+the 199 composition findings surfaced by the widened method set
+(`TestHandComposeFindingsBacklogExact` fails on an unlisted finding or a
+stale or too-high entry). `hand-compose` is blocking for precise violations
+(`data`/`conditional` markers, findings in an unlisted file or above its
+entry, backlog growth); `docs/kb/conventions.md` lists it alongside
+`hand-drawing` as a hard gate.
 
 ## Classification table (2026-10-16, 86 sites)
 
@@ -361,18 +390,24 @@ constructor line; deleted with the same cleanup.)
 
 ## Gate
 
-`conformance/handcompose_backlog.go` holds the shrink-only `file →
-count` map of the remaining `dynamic` markers
-(`TestHandComposeBacklogShrinkOnly` fails if a file's count rises or a
-file appears that is not listed, and passes with a note to remove the
-entry if a count falls). `hand-compose` is blocking for precise
-violations (`data`/`conditional` markers, backlog growth);
+`conformance/handcompose_backlog.go` holds the shrink-only `file → count`
+map of the remaining `dynamic` markers (`handComposeBacklog`,
+`TestHandComposeBacklogShrinkOnly` fails if a file's count rises or falls, or
+a file appears that is not listed) and the exact per-file baseline of the
+199 findings added by the widened attaching-method set
+(`handComposeFindingsBacklog`, `TestHandComposeFindingsBacklogExact` fails on
+an unlisted finding or a stale or too-high entry). `hand-compose` is blocking
+for precise violations (`data`/`conditional` markers, findings in an unlisted
+file or above its entry, backlog growth);
 
 ## Content chosen at runtime
 
-Owner rule (2026-12-07): content is chosen at runtime. There is no
-widget dedicated to it: runtime-chosen content swaps through
-`Container.SetContent` on a Container declared in `Build()`. Five rules:
+Owner rule (2026-12-07), updated by the method-set widening: content is
+chosen at runtime. There is no widget dedicated to it: runtime-chosen
+content swaps through `Container.SetContent` on a Container declared in
+`Build()` — and `SetContent` is itself an attaching method the rule now
+reports, so each call site is declared, stamped or marked dynamic. Five
+rules:
 
 1. **Known alternatives** (kind views, steps, tabs, a note against content):
    declare each real alternative in `Build()`, the default visible, the rest
@@ -381,18 +416,20 @@ widget dedicated to it: runtime-chosen content swaps through
 3. **A widget known only at runtime:** a `Container` declared in `Build()`,
    filled with `Container.SetContent(w)` (`Card.SetContent` for a card body).
    Page and card code never `AddChild` / `RemoveChild` for it. `SetContent`
-   is the one sanctioned runtime swap — this check never reports it.
+   mounts a widget later, so it is covered by this rule too: the call needs
+   a dated `// hand-compose: dynamic` marker when the content is genuinely
+   unknowable at declaration, or the content is declared/stamped instead.
 4. **Empty until runtime:** `Build()` declares an `EmptyState` widget (honest
-   text) as that Container's child; `SetContent` replaces it. Container has
-   no EmptyTitle/EmptyHint fields.
+   text) as that Container's child; a runtime `SetContent` replacing it is
+   covered like rule 3. Container has no EmptyTitle/EmptyHint fields.
 5. **No fake sample content:** designers show the real default or an honest
    empty state — no "sample" Label, no fabricated Button, no `.sample` ids.
 
 `SetContent(w)` removes every earlier child through `RemoveChild` (each is
 unmounted and unparented, not parked), so swapping unmounts the previous
 child: hold no reference expecting it to survive. A hand-written
-`RemoveChild` + `AddChild` pair on one host is still flagged — swap through
-`SetContent` instead.
+`RemoveChild` + `AddChild` pair on one host is flagged, and `SetContent`
+itself is now an attaching call the rule reports, not an exemption.
 
 ## Document-driven composition
 

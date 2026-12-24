@@ -910,4 +910,3 @@ func TestApplySchemaProps_TreeShapeRoundTrip(t *testing.T) {
 
 // (The reflective []map → typed-struct-slice conversion, including the
 // nested-slice case, is now in internal/sourcetrip; tested there.)
-
