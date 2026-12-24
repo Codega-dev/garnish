@@ -126,7 +126,7 @@ func (s *localFontsState) attach(fp *inputs.FontPicker) {
 	handler := func() { go s.request() }
 	s.footers[fp] = handler
 	s.mu.Unlock()
-	fp.SubscribeFooterAction(handler)
+	localfonts.BindFooter(fp, handler)
 	s.updateFooter(fp)
 }
 
