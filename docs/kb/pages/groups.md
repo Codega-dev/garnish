@@ -9,8 +9,7 @@ Add button's group creation, per-row delete, inline insert/edit mutations and
 the initial connection.
 
 <!-- Repo-side source for the server page garnish/pages/groups.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## What the user can do
 

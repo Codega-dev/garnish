@@ -11,8 +11,7 @@ plugin views are display-only by contract, and this view takes input
 (picks, pins, answers, revised briefs).
 
 <!-- Repo-side source for the server page garnish/pages/page-design.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## The loop
 

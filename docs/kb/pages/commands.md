@@ -11,8 +11,7 @@ shortcuts, palette picks, layouts and agent turns without argument
 plumbing.
 
 <!-- Repo-side source for the server page garnish/pages/commands.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Declare, scope, enabled, bind
 

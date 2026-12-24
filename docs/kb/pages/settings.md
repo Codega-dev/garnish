@@ -7,8 +7,7 @@ ask-before-fetching-feature-suggestions switch. Schema preview/apply lives on
 the UML page instead.
 
 <!-- Repo-side source for the server page garnish/pages/settings.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Tabs
 

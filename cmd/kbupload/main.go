@@ -18,13 +18,26 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
-	"example.com/omni/platform"
 	"github.com/ricochet2200/glimmer/files"
 )
 
 // opTimeout bounds how long one FilesFS round-trip may run without reporting
 // completion. It is a variable so tests can shorten it.
 var opTimeout = 90 * time.Second
+
+// fileStore is the part of *omnifs.FilesFS kbupload uses; tests substitute a
+// fake.
+type fileStore interface {
+	Poll()
+	ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error))
+	WriteFile(p string, data []byte, done func(error))
+}
+
+// openStore builds the wiki Files store. It is a variable so tests can swap in
+// a fake.
+var openStore = func(cfg appsettings.Settings) fileStore {
+	return omnifs.NewFilesFS(gql.New(cfg.ServerURL, cfg.DataToken()))
+}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, appsettings.Load))
@@ -33,17 +46,15 @@ func main() {
 // run parses args, performs the requested upload or stale listing, and returns
 // the process exit code. It is the testable entry point behind main.
 func run(args []string, stdout, stderr io.Writer, loadSettings func() appsettings.Settings) int {
-	// Usage: kbupload -root <sourceDir> [-dest /prefix] [-list-stale]
+	// Usage: kbupload -root <sourceDir> [-list-stale]
 	// Uploads every .md under root, plus images in "<page>.assets" folders, to
-	// the Files store under dest (default "/"). e.g.
-	// kbupload -root ../omni/docs/kb -dest /omni puts index.md at /omni/index.md.
-	// The dest prefix is a LOGICAL wiki path and is shell-agnostic:
-	// normalizeDestPrefix undoes Git Bash's MSYS mangling of a leading "/".
+	// the wiki folder named by the last part of the Go module's path. Below that
+	// folder each page keeps its path from the repository's docs/kb. e.g.
+	// kbupload -root docs/kb/pages puts pages/theme.md at /garnish/pages/theme.md.
 	flags := flag.NewFlagSet("kbupload", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	root := flags.String("root", "", "source directory of markdown files (required)")
-	dest := flags.String("dest", "/", "destination prefix in the wiki Files store")
-	listStale := flags.Bool("list-stale", false, "print server pages under -dest with no local file; changes nothing on the server")
+	root := flags.String("root", "", "source directory inside docs/kb (required)")
+	listStale := flags.Bool("list-stale", false, "print server pages under the repository's folder with no local file; changes nothing on the server")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -57,12 +68,18 @@ func run(args []string, stdout, stderr io.Writer, loadSettings func() appsetting
 		flags.Usage()
 		return 2
 	}
-	destPrefix := normalizeDestPrefix(*dest, platform.GitBashExePath())
 
-	rels, err := collectPages(*root)
+	loc, pages, err := planUpload(*root)
 	if err != nil {
 		fmt.Fprintln(stderr, "kbupload:", err)
 		return 1
+	}
+	destPrefix := "/" + loc.folder
+	fmt.Fprintf(stdout, "wiki folder: %s\n", destPrefix)
+
+	localRels := make([]string, len(pages))
+	for i, pg := range pages {
+		localRels[i] = pg.dstRel
 	}
 
 	cfg := loadSettings()
@@ -70,10 +87,10 @@ func run(args []string, stdout, stderr io.Writer, loadSettings func() appsetting
 		fmt.Fprintln(stderr, "kbupload: no data token in garnish settings")
 		return 1
 	}
-	fsys := omnifs.NewFilesFS(gql.New(cfg.ServerURL, cfg.DataToken()))
+	fsys := openStore(cfg)
 
 	if *listStale {
-		return printStale(fsys, destPrefix, rels, stdout, stderr)
+		return printStale(fsys, destPrefix, localRels, stdout, stderr)
 	}
 
 	// Prime the cache once. A single ReadDir lists the WHOLE files+folders tree
@@ -88,12 +105,105 @@ func run(args []string, stdout, stderr io.Writer, loadSettings func() appsetting
 		return 1
 	}
 
-	uploaded, failed := uploadPages(fsys, *root, destPrefix, rels, stdout)
+	uploaded, failed := uploadPages(fsys, *root, destPrefix, pages, stdout)
 	fmt.Fprintf(stdout, "\n%d uploaded, %d failed\n", uploaded, failed)
 	if failed > 0 {
 		return 1
 	}
 	return 0
+}
+
+// repoLocation is where -root sits inside the Go module whose docs/kb holds it.
+type repoLocation struct {
+	moduleRoot string // directory holding go.mod
+	modulePath string // module directive value
+	folder     string // wiki folder name: the last part of the module path
+	rootRel    string // slash path from docs/kb to root; "" when root is docs/kb
+}
+
+// page is one local file and its path relative to the repository's wiki folder.
+type page struct {
+	src    string // slash path relative to -root
+	dstRel string // slash path relative to the wiki folder
+}
+
+// planUpload resolves root's module and collects its pages with their wiki
+// paths relative to the repository's folder.
+func planUpload(root string) (repoLocation, []page, error) {
+	loc, err := locateRoot(root)
+	if err != nil {
+		return repoLocation{}, nil, err
+	}
+	rels, err := collectPages(root)
+	if err != nil {
+		return repoLocation{}, nil, err
+	}
+	pages := make([]page, len(rels))
+	for i, rel := range rels {
+		pages[i] = page{src: rel, dstRel: path.Join(loc.rootRel, rel)}
+	}
+	return loc, pages, nil
+}
+
+// locateRoot finds the go.mod above root, takes the last part of its module
+// path as the wiki folder, and requires root to be docs/kb or below it.
+func locateRoot(root string) (repoLocation, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return repoLocation{}, fmt.Errorf("root %q: %w", root, err)
+	}
+	abs = filepath.Clean(abs)
+	dir := abs
+	var moduleRoot string
+	for {
+		info, err := os.Stat(filepath.Join(dir, "go.mod"))
+		if err == nil && !info.IsDir() {
+			moduleRoot = dir
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return repoLocation{}, fmt.Errorf("root %q is not inside a Go module (no go.mod found above it)", root)
+		}
+		dir = parent
+	}
+	modulePath, err := readModulePath(filepath.Join(moduleRoot, "go.mod"))
+	if err != nil {
+		return repoLocation{}, err
+	}
+	folder := path.Base(modulePath)
+	if folder == "." || folder == "/" || folder == "" {
+		return repoLocation{}, fmt.Errorf("module path %q in %s has no folder name", modulePath, filepath.Join(moduleRoot, "go.mod"))
+	}
+	rel, err := filepath.Rel(moduleRoot, abs)
+	if err != nil {
+		return repoLocation{}, fmt.Errorf("root %q: %w", root, err)
+	}
+	relSlash := filepath.ToSlash(rel)
+	if relSlash != "docs/kb" && !strings.HasPrefix(relSlash, "docs/kb/") {
+		return repoLocation{}, fmt.Errorf("root %q is outside docs/kb in module %s (%s)", root, modulePath, moduleRoot)
+	}
+	rootRel := strings.TrimPrefix(relSlash, "docs/kb")
+	rootRel = strings.TrimPrefix(rootRel, "/")
+	return repoLocation{moduleRoot: moduleRoot, modulePath: modulePath, folder: folder, rootRel: rootRel}, nil
+}
+
+// readModulePath returns the module path from a go.mod file.
+func readModulePath(gomod string) (string, error) {
+	data, err := os.ReadFile(gomod)
+	if err != nil {
+		return "", fmt.Errorf("reading %s: %w", gomod, err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == "module" {
+			return strings.Trim(fields[1], `"`), nil
+		}
+	}
+	return "", fmt.Errorf("%s has no module directive", gomod)
 }
 
 // collectPages walks root and returns the slash-relative paths of every
@@ -137,7 +247,7 @@ func collectPages(root string) ([]string, error) {
 
 // prime fetches the whole server tree once so WriteFile can resolve folders
 // and find existing rows from the cache. Any failure of that listing is fatal.
-func prime(fsys *omnifs.FilesFS) error {
+func prime(fsys fileStore) error {
 	var lerr error
 	if err := pump(func(done func()) {
 		fsys.ReadDir("/", "", func(_ []files.FileEntry, e error) { lerr = e; done() })
@@ -152,10 +262,10 @@ func prime(fsys *omnifs.FilesFS) error {
 
 // uploadPages attempts every page and returns the number the server confirmed
 // and the number that failed. Failure of one page does not stop the rest.
-func uploadPages(fsys *omnifs.FilesFS, root, destPrefix string, rels []string, stdout io.Writer) (uploaded, failed int) {
-	for _, rel := range rels {
-		dst := path.Join(destPrefix, rel)
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+func uploadPages(fsys fileStore, root, destPrefix string, pages []page, stdout io.Writer) (uploaded, failed int) {
+	for _, pg := range pages {
+		dst := path.Join(destPrefix, pg.dstRel)
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(pg.src)))
 		if err != nil {
 			fmt.Fprintf(stdout, "  FAIL %-32s read: %v\n", dst, err)
 			failed++
@@ -174,7 +284,7 @@ func uploadPages(fsys *omnifs.FilesFS, root, destPrefix string, rels []string, s
 
 // uploadPage uploads one page. It returns nil only after the server confirmed
 // the write; a timeout, non-success status or other error is returned.
-func uploadPage(fsys *omnifs.FilesFS, dst string, data []byte) error {
+func uploadPage(fsys fileStore, dst string, data []byte) error {
 	var werr error
 	if err := pump(func(done func()) {
 		fsys.WriteFile(dst, data, func(e error) { werr = e; done() })
@@ -185,8 +295,9 @@ func uploadPage(fsys *omnifs.FilesFS, dst string, data []byte) error {
 }
 
 // printStale prints server pages under destPrefix that have no local file in
-// rels. It only reads from the server and returns 0 unless listing failed.
-func printStale(fsys *omnifs.FilesFS, destPrefix string, rels []string, stdout, stderr io.Writer) int {
+// rels (paths relative to destPrefix). It only reads from the server and
+// returns 0 unless listing failed.
+func printStale(fsys fileStore, destPrefix string, rels []string, stdout, stderr io.Writer) int {
 	local := make(map[string]bool, len(rels))
 	for _, rel := range rels {
 		local[rel] = true
@@ -209,7 +320,7 @@ func printStale(fsys *omnifs.FilesFS, destPrefix string, rels []string, stdout, 
 // the human destination prefix. Folder FS paths on the server carry id-based
 // ltree labels, so the destination folder is located by walking folder names
 // from the root and paths are rebuilt from those human names.
-func serverFilesUnder(fsys *omnifs.FilesFS, destPrefix string) ([]string, error) {
+func serverFilesUnder(fsys fileStore, destPrefix string) ([]string, error) {
 	entries, err := readDirPump(fsys, "/")
 	if err != nil {
 		return nil, err
@@ -263,7 +374,7 @@ func serverFilesUnder(fsys *omnifs.FilesFS, destPrefix string) ([]string, error)
 }
 
 // readDirPump reads one server directory through the FilesFS callback queue.
-func readDirPump(fsys *omnifs.FilesFS, p string) ([]files.FileEntry, error) {
+func readDirPump(fsys fileStore, p string) ([]files.FileEntry, error) {
 	var entries []files.FileEntry
 	var derr error
 	if err := pump(func(done func()) {
@@ -275,71 +386,6 @@ func readDirPump(fsys *omnifs.FilesFS, p string) ([]files.FileEntry, error) {
 		return nil, err
 	}
 	return entries, derr
-}
-
-// normalizeDestPrefix turns the CLI dest-prefix argument into a clean logical
-// wiki path ("/", "/designer", …) regardless of the shell it was typed in.
-//
-// Git Bash's MSYS layer rewrites a leading "/" passed to an external program
-// into the Git install root: "/" becomes "C:/Program Files/Git" and "/designer"
-// becomes "C:/Program Files/Git/designer". Left alone, that uploads the whole
-// tree under a bogus "C:/Program Files/Git/…" folder. PowerShell and cmd pass
-// "/" through untouched. We detect the drive-letter mangling and strip the
-// install root so every shell produces the same destination.
-//
-// exePath is Git Bash's EXEPATH value (the Git program dir), passed in by the
-// caller; "" means unknown.
-func normalizeDestPrefix(arg, exePath string) string {
-	p := windowsSlashes(strings.TrimSpace(arg))
-	if isWindowsAbs(p) {
-		p = stripInstallRoot(p, exePath)
-	}
-	return "/" + strings.Trim(p, "/")
-}
-
-// windowsSlashes turns a Windows path's backslashes into slashes. Not
-// filepath.ToSlash: that converts only on a Windows host, and these are
-// Windows paths (Git Bash's mangled prefix, its EXEPATH) whatever host reads
-// them — under WSL or Linux the backslashes stayed and no root ever matched.
-func windowsSlashes(p string) string { return strings.ReplaceAll(p, `\`, "/") }
-
-// isWindowsAbs reports whether p looks like a Windows drive-rooted path
-// ("C:/…") — which a logical wiki prefix never is, so its presence means the
-// shell mangled a leading "/".
-func isWindowsAbs(p string) bool {
-	return len(p) >= 3 && p[1] == ':' && (p[2] == '/' || p[2] == '\\') &&
-		((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z'))
-}
-
-// stripInstallRoot removes the MSYS/Git install root that a mangled leading "/"
-// expanded to, recovering the intended logical path. exePath is Git Bash's
-// EXEPATH value, passed in by the caller ("" when unknown), pointing at the Git
-// program dir ("…/Git/bin" or "…/Git"); a leading "/" maps to that dir or its
-// parent, so both are tried (longest first). If the root can't be identified
-// the prefix is treated as the wiki root — a drive path is never a valid
-// destination — with a hint to avoid the leading slash.
-func stripInstallRoot(p, exePath string) string {
-	exe := windowsSlashes(strings.TrimRight(exePath, "/\\"))
-	var roots []string
-	if exe != "" {
-		roots = append(roots, exe, path.Dir(exe)) // "…/Git/bin", then "…/Git"
-	}
-	lp := strings.ToLower(p)
-	for _, r := range roots {
-		lr := strings.ToLower(r)
-		if lr == "" || lr == "." {
-			continue
-		}
-		if lp == lr {
-			return "" // arg was exactly "/"
-		}
-		if strings.HasPrefix(lp, lr+"/") {
-			return p[len(lr):] // arg was "/x/y…"
-		}
-	}
-	fmt.Fprintf(os.Stderr, "kbupload: ignoring shell-mangled prefix %q; uploading to wiki root.\n"+
-		"  tip: pass the prefix WITHOUT a leading slash (e.g. \"designer\") so Git Bash won't rewrite it.\n", p)
-	return ""
 }
 
 // uploadable reports whether a file belongs in the wiki upload set: any
@@ -361,7 +407,7 @@ func uploadable(p string) bool {
 // the "UI" goroutine) until the callback fires or opTimeout elapses. A timeout
 // is returned as an error; the operation's own error is read by the caller
 // through the callback.
-func pump(start func(done func()), fsys *omnifs.FilesFS) error {
+func pump(start func(done func()), fsys fileStore) error {
 	ch := make(chan struct{}, 1)
 	start(func() {
 		select {

@@ -8,8 +8,7 @@ workflow state shows in which lane, and that a ticket moves by dragging
 — every legal move its own drop target.
 
 <!-- Repo-side source for the server page garnish/pages/board.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Data
 
