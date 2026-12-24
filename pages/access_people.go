@@ -29,9 +29,9 @@ type AccessPeople struct {
 	confirm    *dialogs.Dialog
 	confirmMsg *inputs.Label
 
-	// OnError reports a load or removal failure (the page shows it on its
+	// onError reports a load or removal failure (the page shows it on its
 	// alert strip).
-	OnError func(string)
+	onError func(string)
 
 	client     func() (*access.Client, error)
 	groupID    string
@@ -93,15 +93,15 @@ func NewAccessPeople() *AccessPeople {
 	return p
 }
 
-// SetGroups supplies the loaded group list (the Access page already read it
+// setGroups supplies the loaded group list (the Access page already read it
 // for its tree), so ShowGroup only has to fetch memberships.
-func (p *AccessPeople) SetGroups(groups []access.Group) {
+func (p *AccessPeople) setGroups(groups []access.Group) {
 	p.groups = append([]access.Group(nil), groups...)
 }
 
-// SetData fixes the groups and members for a test or a staged preview;
+// setData fixes the groups and members for a test or a staged preview;
 // ShowGroup then renders from this data instead of talking to the server.
-func (p *AccessPeople) SetData(groups []access.Group, members []access.Member) {
+func (p *AccessPeople) setData(groups []access.Group, members []access.Member) {
 	p.hasFixed = true
 	p.fixedGroup = append([]access.Group(nil), groups...)
 	p.fixedMem = append([]access.Member(nil), members...)
@@ -305,7 +305,7 @@ func (p *AccessPeople) confirmRemove() {
 }
 
 func (p *AccessPeople) fail(msg string) {
-	if p.OnError != nil {
-		p.OnError(msg)
+	if p.onError != nil {
+		p.onError(msg)
 	}
 }

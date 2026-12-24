@@ -60,7 +60,7 @@ func NewAccess() *Access {
 		return access.New(cfg.ServerURL, cfg.DataToken())
 	}
 	if page.people != nil {
-		page.people.OnError = page.fail
+		page.people.onError = page.fail
 	}
 	page.load()
 	return page
@@ -93,7 +93,7 @@ func (p *Access) showGroups(groups []access.Group) {
 	sort.SliceStable(visible, func(i, j int) bool { return visible[i].Path < visible[j].Path })
 	p.groups = visible
 	if p.people != nil {
-		p.people.SetGroups(visible)
+		p.people.setGroups(visible)
 	}
 	if len(visible) == 0 {
 		p.nodes = nil

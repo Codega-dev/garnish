@@ -21,7 +21,7 @@ func accessPeopleFixture() *AccessPeople {
 		{MembershipID: "sibling", UserID: "u4", Name: "Sam", Email: "sam@acme.test", Kind: "human", GroupID: "support", GroupName: "Support", RoleName: "viewer"},
 	}
 	p := NewAccessPeople()
-	p.SetData(groups, members)
+	p.setData(groups, members)
 	return p
 }
 
