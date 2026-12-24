@@ -91,10 +91,10 @@ func sweepLivePages(t *testing.T) (found map[string]map[string]int, msgs map[str
 // pages/*.glimmer.go whose Build receiver is a registered project widget, it
 // builds the widget with its own constructor and judges the compiled tree
 // with pagecheck.CheckWidget at the default page size, comparing the
-// per-file per-rule counts against the shrink-only pagesLiveBacklog with the
-// same contract as the other sweeps (over or unlisted fails, fallen is
-// logged, a vanished entry fails). A constructor that panics headless is
-// skipped with a log line, never a pass by silence.
+// per-file per-rule counts against the exact pagesLiveBacklog with the same
+// contract as the other sweeps (over, unlisted, fallen and vanished all
+// fail, telling the reader to lower or delete the entry). A constructor that
+// panics headless is skipped with a log line, never a pass by silence.
 func TestRegisteredPagesPassLivePageChecks(t *testing.T) {
 	prev := theme.Active()
 	theme.SetTheme(themes.Light())

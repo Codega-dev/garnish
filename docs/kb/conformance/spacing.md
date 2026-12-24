@@ -51,8 +51,8 @@ A name ending in `Mult`, `Multiple` or `Units` already speaks in Space
 multiples (`annotationNotePadMult = 2` resolves through `tk.Space`) and is
 carved out. Generated `*.glimmer.go` files are skipped wholesale — the
 designer's generator emits their literals, so the fix belongs in the
-generator (`gowrite`), never in its output — and `cards/refscreens/`
-scratch work is out of scope.
+generator (`gowrite`), never in its output. Tracked reference screens under
+`cards/refscreens/` are scanned like any other Go code.
 
 An intentionally fixed value opts out at the line:
 
@@ -86,7 +86,8 @@ inset has no role), a role constant (`Space(theme.GapUnitTight)` already
 names its job), and any other integer (a Fixed size, a column count —
 not a role value). Unlike `custom-spacing`, generated `.glimmer.go` files
 stay in scope: a bare count in generated output is still a role the
-generator should have named. `cards/refscreens/` is out of scope, and
+generator should have named. Tracked reference screens under `cards/refscreens/`
+are in scope and listed in the exact backlog, and
 `// conformance:ignore named-spacing <reason>` (on the line or above)
 skips a finding that must stay a count.
 

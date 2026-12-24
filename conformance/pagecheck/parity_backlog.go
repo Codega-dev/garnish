@@ -11,7 +11,9 @@ package pagecheck
 // count falls.
 //
 // Seeded from a real run: run
+//
 //	go test ./conformance/pagecheck -run TestRegisteredCardsMatchTheirPreview -v
+//
 // and copy each reported file's finding count in, grouped with a one-line
 // reason per group of the form "preview differs from compiled: reader or
 // materializer bug, convert by fixing it".

@@ -244,12 +244,12 @@ func (p *ChatTabsPanel) makeSession(id string) (core.Widget, *inputs.Chat) {
 	if p.filePicker != nil {
 		panel.SetFilePicker(p.filePicker)
 	}
-	// conformance:ignore hand-wiring tab panel built per session by the factory; no designer wire can target it
+	// conformance:ignore hand-wiring -- tab panel built per session by the factory; no designer wire can target it
 	panel.SubscribeTicketOpenRequested(func(id, kind string) {
 		p.ticketOpen.Publish(chatTabsTicketOpen{id: id, kind: kind})
 	})
 	chat := panel.Chat()
-	// conformance:ignore hand-wiring tab panel built per session by the factory; no designer wire can target it
+	// conformance:ignore hand-wiring -- tab panel built per session by the factory; no designer wire can target it
 	panel.SubscribeBuiltinSessionOpened(func(sessID, title string) {
 		p.onSessionOpened(chat, sessID, title)
 	})
@@ -482,7 +482,7 @@ func (p *ChatTabsPanel) openRenameDialog(chat *inputs.Chat) {
 
 	cancel := inputs.NewButton(p.ID()+".rename.cancel", "Cancel")
 	cancel.SetVariant(theme.ButtonText)
-	// conformance:ignore hand-wiring dialog built per request for one tab; no designer wire can target it
+	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
 	cancel.SubscribeClicked(func() { dlg.Close() })
 
 	doRename := func() {
@@ -500,9 +500,9 @@ func (p *ChatTabsPanel) openRenameDialog(chat *inputs.Chat) {
 	}
 	rename := inputs.NewButton(p.ID()+".rename.rename", "Rename")
 	rename.SetVariant(theme.ButtonFilled)
-	// conformance:ignore hand-wiring dialog built per request for one tab; no designer wire can target it
+	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
 	rename.SubscribeClicked(doRename)
-	// conformance:ignore hand-wiring dialog built per request for one tab; no designer wire can target it
+	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
 	input.SubscribeSubmitted(doRename)
 
 	dlg.AddAction(cancel)
@@ -529,12 +529,12 @@ func (p *ChatTabsPanel) openArchiveDialog(chat *inputs.Chat) {
 
 	cancel := inputs.NewButton(p.ID()+".archive.cancel", "Cancel")
 	cancel.SetVariant(theme.ButtonText)
-	// conformance:ignore hand-wiring dialog built per request for one tab; no designer wire can target it
+	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
 	cancel.SubscribeClicked(func() { dlg.Close() })
 
 	archive := inputs.NewButton(p.ID()+".archive.archive", "Archive")
 	archive.SetVariant(theme.ButtonFilled)
-	// conformance:ignore hand-wiring dialog built per request for one tab; no designer wire can target it
+	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
 	archive.SubscribeClicked(func() {
 		dlg.Close()
 		p.archiveSession(chat, p.tabs.SessionKey(chat))

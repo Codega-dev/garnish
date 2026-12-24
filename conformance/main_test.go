@@ -20,7 +20,8 @@ import (
 func TestMain(m *testing.M) {
 	if cwd, err := os.Getwd(); err == nil {
 		garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
-		go handComposeNonWidget(collectComposeDirs(DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)))
+		cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
+		go handComposeNonWidget(collectComposeDirs(cfg), cfg.CompositionCalls)
 	}
 	os.Exit(m.Run())
 }

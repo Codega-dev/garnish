@@ -67,7 +67,7 @@ func fixtureDocument() *models.Document {
 		},
 		ShownGroups: []string{"frag:mci"},
 		ShownTables: []string{"t1"},
-		Pinned:       []string{"t1", "d1"},
+		Pinned:      []string{"t1", "d1"},
 		EdgeWaypoints: []models.EdgeWaypoints{
 			{FromNodeID: "t1", ToNodeID: "d1", FromAnchor: "owner_id",
 				Points: []models.NodePosition{{X: 100, Y: 200}, {X: 150, Y: 200}}},

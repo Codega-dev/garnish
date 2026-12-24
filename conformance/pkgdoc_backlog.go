@@ -9,8 +9,8 @@ package conformance
 // removed, so the list can only shrink.
 //
 // Keys are repo-relative with forward slashes (RepoRoot="../garnish" yields
-// "app/models/goread"). cards/refscreens/ is untracked scratch work present
-// only in the owner's checkout and is out of scope: it is never listed here.
+// "app/models/goread"). Tracked reference screens under cards/refscreens/ have
+// their own doc.go per package and pass the gate, so they are not listed here.
 //
 // Seeded 2026-11-27 from a full-tree walk: 60 packages without a doc.go and
 // 1 (app/discussion) whose doc.go carries no **invariant:** line.

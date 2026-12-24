@@ -8,15 +8,17 @@ func TestRuleBacklogCounts(t *testing.T) {
 	}
 
 	exemptions := defaultExemptions()
-	for _, rule := range []string{"hand-compose", "doc-invariant", "scan"} {
+	for _, rule := range []string{"hand-compose", "doc-invariant", "scan", "ignore-directive-budget"} {
 		want := len(exemptions[rule]) + len(advisoryBaseline[rule])
 		switch rule {
 		case "hand-compose":
-			want += len(handComposeBacklog)
+			want += len(handComposeBacklog) + len(handComposeFindingsBacklog)
 		case "doc-invariant":
 			want += len(pkgDocBacklog) + len(cmdInvariantBacklog)
 		case "scan":
 			want += len(unscannedWidgetBuilders)
+		case "ignore-directive-budget":
+			want += len(ignoreBudget)
 		}
 		if got := RuleBacklog(rule); got != want {
 			t.Errorf("RuleBacklog(%q) = %d, want %d", rule, got, want)

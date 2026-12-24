@@ -17,18 +17,19 @@ package conformance
 // pass.
 //
 // Keys are repo-relative with forward slashes (RepoRoot="../garnish" yields
-// "cards/foo.go"). cards/refscreens/ (untracked scratch work) is out of
-// scope and never listed here.
+// "cards/foo.go"). Tracked reference screens under cards/refscreens/ are
+// scanned like any other code and listed by their exact counts below.
 var wireConfigBacklog = map[string]int{
-	"cards/access_request.go":      5,
-	"cards/bind_filter_panel.go":   5,
-	"cards/bind_row.go":            7,
-	"cards/bind_source_panel.go":   2,
-	"cards/column_display_form.go": 3,
-	"cards/design_board.go":        12,
-	"cards/gpu_rule_form.go":       6,
-	"cards/inspector.go":           9,
-	"cards/options_form.go":        4,
+	"cards/refscreens/adminsettings/members.go": 1,
+	"cards/access_request.go":                   5,
+	"cards/bind_filter_panel.go":                5,
+	"cards/bind_row.go":                         7,
+	"cards/bind_source_panel.go":                2,
+	"cards/column_display_form.go":              3,
+	"cards/design_board.go":                     12,
+	"cards/gpu_rule_form.go":                    6,
+	"cards/inspector.go":                        9,
+
 	"cards/page_design.go":         15,
 	"cards/review_panel.go":        2,
 	"cards/variants.go":            1,
@@ -38,7 +39,7 @@ var wireConfigBacklog = map[string]int{
 	"pages/models_labels.go":       7,
 	"pages/new_page_dialog.go":     2,
 	"pages/plugins.go":             3,
-	"pages/project_dialog.go":      4,
+	"pages/project_dialog.go":      3,
 	"pages/saved_views.go":         1,
 	"pages/settings.go":            2,
 	"pages/training.go":            3,

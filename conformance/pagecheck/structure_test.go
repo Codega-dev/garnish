@@ -722,5 +722,3 @@ func TestThemePageFontCardColorFieldsLabeled(t *testing.T) {
 		}
 	}
 }
-
-

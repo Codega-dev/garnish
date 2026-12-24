@@ -44,8 +44,8 @@ var layoutGapArgs = map[string][]int{
 //
 // Generated *.glimmer.go files are skipped wholesale: the designer's code
 // generator emits their literals, so the fix belongs in the generator
-// (gowrite), never in its output. cards/refscreens/ scratch work is out of
-// scope and skipped the same way.
+// (gowrite), never in its output. Tracked reference screens under
+// cards/refscreens/ are scanned like any other code.
 //
 // Go only: the matcher is AST-based and walkFiles already yields .go files,
 // but the rule re-checks the suffix so a future caller passing a synthetic
@@ -68,9 +68,6 @@ func CheckCustomSpacing(cfg Config) []Finding {
 			return nil
 		}
 		if cfg.exempt(ruleCustomSpacing, f.Key) || strings.HasSuffix(f.Key, ".glimmer.go") {
-			return nil
-		}
-		if isRefscreenKey(f.Key) {
 			return nil
 		}
 		var out []Finding
@@ -99,13 +96,6 @@ func CheckCustomSpacing(cfg Config) []Finding {
 		out = append(out, checkSpacingConstants(f)...)
 		return out
 	})
-}
-
-// isRefscreenKey reports whether a repo-relative exemption key is under the
-// cards/refscreens/ scratch tree: untracked owner scratch work that no rule
-// reads.
-func isRefscreenKey(key string) bool {
-	return key == "cards/refscreens" || strings.HasPrefix(key, "cards/refscreens/")
 }
 
 // spacingNameWords are the name fragments that mark a declaration as

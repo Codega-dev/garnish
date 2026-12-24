@@ -54,7 +54,7 @@ func handWiringScope(key string) bool {
 // a core.Publisher is not a widget signal and is ignored; only the
 // generated `Subscribe<Name>` forms count.
 //
-// A `// conformance:ignore hand-wiring <reason>` directive on the
+// A `// conformance:ignore hand-wiring -- <reason>` directive on the
 // subscription's own line or the line above silences exactly that line, for
 // a subscription the wire model cannot express (a non-widget event source,
 // a multi-statement handler).

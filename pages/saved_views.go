@@ -154,7 +154,7 @@ func (p *SavedViewsPage) Wire() {
 		}
 		p.load()
 	}
-	// conformance:ignore hand-wiring appsettings key-change is a non-widget event source; no wire can express it
+	// conformance:ignore hand-wiring -- appsettings key-change is a non-widget event source; no wire can express it
 	p.AddUnmountCancel(appsettings.SubscribeKeyChanged(func() {
 		p.post(p.loadAfterKeyChange)
 	}))

@@ -23,9 +23,49 @@ var handComposeMarkerDate = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
 // Build), not an exemption, so they are rejected as blocking findings.
 var handComposeMarkerKind = regexp.MustCompile(`hand-compose:\s*(dynamic|data|conditional)\b`)
 
-// handComposeCalls are the child-list mutations that belong in the
-// designer-owned .glimmer.go Build().
-var handComposeCalls = map[string]bool{"AddChild": true, "InsertChild": true, "RemoveChild": true}
+// handComposeExemptFiles are the whole-file exemptions kept for hand-compose:
+// each file's purpose is to build widgets from data at run time, so a
+// per-line backlog count would be meaningless there. Every other previously
+// path-excluded file (the *_shot.go scenes) is scanned and counted in
+// handComposeFindingsBacklog like any other file.
+var handComposeExemptFiles = map[string]string{
+	"widgets/canvas.go": "the designer canvas itself — the legitimate compositor the hand-drawing exemption already recognises; its drag-preview and document-mount machinery builds widgets from the edited document's data at run time, not from static structure",
+}
+
+// handComposeCallSet returns the child-attaching method set for cfg,
+// deriving it from the glimmer source root when DefaultConfig or a test
+// helper did not already supply it.
+func handComposeCallSet(cfg Config) map[string]bool {
+	if cfg.CompositionCalls != nil {
+		return cfg.CompositionCalls
+	}
+	for _, root := range cfg.Roots {
+		if root.Tier == Framework && root.RepoRoot != "" {
+			return handComposeCallsFromSource(root.RepoRoot)
+		}
+	}
+	// No glimmer source to derive from (a hand-built Config with no Framework
+	// root and no CompositionCalls): fall back to the three original names plus the
+	// parameterless mutations, so the rule never goes silent.
+	fallback := map[string]bool{"AddChild": true, "InsertChild": true, "RemoveChild": true}
+	for name := range handComposeNoParamCalls {
+		fallback[name] = true
+	}
+	return fallback
+}
+
+// handComposeExempt reports whether key is one of the whole-file exemptions.
+func handComposeExempt(key string) bool {
+	if _, ok := handComposeExemptFiles[key]; ok {
+		return true
+	}
+	for k := range handComposeExemptFiles {
+		if strings.HasSuffix(key, "/"+k) {
+			return true
+		}
+	}
+	return false
+}
 
 // glimmerDeclaredRanges returns the [Pos, End) ranges of the methods a
 // .glimmer.go may compose in: Build (the declared tree) and the generated
@@ -58,6 +98,7 @@ func inRanges(p token.Pos, ranges [][2]token.Pos) bool {
 func inDeclared(p token.Pos, ranges [][2]token.Pos) bool {
 	return inRanges(p, ranges)
 }
+
 // CheckHandCompose flags child-list mutations written by hand in a consumer
 // file outside the designer-owned .glimmer.go. Inside a .glimmer.go only
 // Build() and the generated bindData may compose; a helper there is as
@@ -67,40 +108,45 @@ func inDeclared(p token.Pos, ranges [][2]token.Pos) bool {
 // move the child into Build() in the .glimmer.go. A genuinely dynamic add
 // (late-arriving panels, programmatic mounts) carries
 // `// hand-compose: dynamic <reason> YYYY-MM-DD` on its own line or the line
-// above; a marker without a date does not silence the rule. A runtime content
-// swap through `SetContent` (`Container.SetContent`, `Card.SetContent` for a
-// card body) is the one sanctioned form and is never reported.
+// above; a marker without a date does not silence the rule.
+//
+// The method set is glimmer's child-attaching API derived from its source:
+// every exported method taking core.Widget or a slice of one that mounts,
+// replaces or removes a child (AddChild, InsertChild, RemoveChild,
+// SetChildren, ClearChildren, DetachChild, DetachChildren, SetContent,
+// SetTrailing, AddTab, AddPage, AddAction, Add/AddAt, ...), minus the short
+// explicit non-composition list in handcompose_methods.go. SetSource is the
+// sanctioned data-row seam and is not composition.
 //
 // A call whose receiver type-checks as something other than a core.Widget
 // (a models.Document edit) is not composition and is not reported; a
 // receiver whose type cannot be resolved is.
 //
-// Severity: every unmarked composition site is BLOCKING, in every consumer
-// file — there is no advisory branch and no shrink-only map of unconverted
-// files: a plain file composes in its .glimmer.go Build() from the start.
+// Severity: an unmarked composition site in a file with no findings-backlog
+// entry, or beyond its entry, is BLOCKING; a listed file's findings within
+// its exact entry stay Advisory until the entry is burnt down. The findings
+// backlog (handComposeFindingsBacklog) records the sites surfaced when the
+// method set widened from three names to glimmer's whole attaching API, and
+// fails on an unlisted finding or a stale/too-high entry.
 //   - `data` and `conditional` markers are BLOCKING — they name a fix the
 //     author has not done (stamp the rows through SetSource with a slice
 //     source; declare the structure in Build and toggle with SetVisible).
-//   - The dated `dynamic` markers are the only exemption: they are counted
+//   - The dated `dynamic` markers are the exemption: they are counted
 //     by conformance/handcompose_backlog.go, a shrink-only file → count
-//     map. The count must only fall.
+//     map. The count may only fall.
 //
-// Every consumer file is in scope — cards/ as much as pages/ and widgets/:
-// a card is designer-visible UI like any page. Two populations are out of
-// scope by path. A *_shot.go file stages bug
-// evidence: it builds whichever scene the finding at hand needs, so its tree
-// is conditional by construction and there is no static declaration to lift.
-// widgets/canvas.go is the designer canvas itself — the legitimate compositor
-// the hand-drawing exemption already recognises — whose drag-preview and
-// document-mount machinery is dynamic by nature.
+// Every consumer file is in scope — cards/ as much as pages/ and widgets/.
+// The *_shot.go scene files are counted in the samples backlog too. Only
+// widgets/canvas.go stays whole-file exempt (see handComposeExemptFiles):
+// it builds the edited document's widgets from runtime data.
 func CheckHandCompose(cfg Config) []Finding {
-	nonWidget := handComposeNonWidget(collectComposeDirs(cfg))
+	calls := handComposeCallSet(cfg)
+	nonWidget := handComposeNonWidget(collectComposeDirs(cfg), calls)
 	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
 		if f.Tier != Consumer || cfg.exempt(ruleHandCompose, f.Key) {
 			return nil
 		}
-		if strings.HasSuffix(f.Key, "_shot.go") ||
-			strings.HasSuffix(f.Key, "widgets/canvas.go") {
+		if handComposeExempt(f.Key) {
 			return nil
 		}
 		var declared [][2]token.Pos
@@ -147,7 +193,7 @@ func CheckHandCompose(cfg Config) []Finding {
 		})
 		for _, call := range allCalls {
 			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || !handComposeCalls[sel.Sel.Name] {
+			if !ok || !calls[sel.Sel.Name] {
 				continue
 			}
 			if len(declared) > 0 && inRanges(call.Pos(), declared) {
@@ -170,23 +216,43 @@ func CheckHandCompose(cfg Config) []Finding {
 				Message: "hand-built composition: ." + sel.Sel.Name + "(…) outside the .glimmer.go is invisible to the designer — declare the child in Build(), or mark a truly dynamic add with // hand-compose: dynamic <reason> YYYY-MM-DD",
 			})
 		}
+		if len(unmarked) > 0 {
+			allowance, listed := handComposeFindingsBacklog[f.Key]
+			if !listed {
+				allowance = 0
+			}
+			for i := range unmarked {
+				if i < allowance {
+					unmarked[i].Severity = Advisory
+					continue
+				}
+				unmarked[i].Severity = Blocking
+				if listed {
+					unmarked[i].Message = handComposeFindingsBacklogPrefix + unmarked[i].Message
+				}
+			}
+		}
 		return append(out, unmarked...)
 	})
 }
 
 // collectComposeDirs returns the directories of the Consumer-tier roots'
-// .go files that contain one of the three composition-call names — the
-// directories whose receiver types the hand-compose narrowing needs
+// .go files that contain one of the derived composition-call names — the
+// directories whose method selections the hand-compose narrowing needs
 // resolved. The walk mirrors walkFiles' file skips (testdata/, _test.go,
-// mutants) plus the path-scope skips CheckHandCompose applies before it
-// reads nonWidget — names ending in .glimmer.go, _shot.go, or a
-// slash-normalised path ending in widgets/canvas.go. Dropping them is safe
-// because nonWidget is consulted only for scanned files: those files never
-// contribute a finding, so a directory whose only composition calls sit in
-// them needs no type check. Directories outside a Go module are dropped by
-// load, so a fixture temp dir neither consumes the resolver's once nor is
-// recorded.
+// mutants) plus the skips CheckHandCompose applies before it reads
+// nonWidget: names ending in .glimmer.go and a slash-normalised path ending
+// in widgets/canvas.go. Dropping them is safe because nonWidget is consulted
+// only for scanned files: those files never contribute a finding, so a
+// directory whose only composition calls sit in them needs no type check.
+// Directories outside a Go module are dropped by load, so a fixture temp dir
+// neither consumes the resolver's once nor is recorded.
 func collectComposeDirs(cfg Config) []string {
+	calls := handComposeCallSet(cfg)
+	names := make([]string, 0, len(calls))
+	for name := range calls {
+		names = append(names, name)
+	}
 	var dirs []string
 	seen := map[string]bool{}
 	for _, root := range cfg.Roots {
@@ -207,24 +273,27 @@ func collectComposeDirs(cfg Config) []string {
 			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || isMutantFile(name) {
 				return nil
 			}
-			if strings.HasSuffix(name, ".glimmer.go") || strings.HasSuffix(name, "_shot.go") ||
-				strings.HasSuffix(filepath.ToSlash(path), "widgets/canvas.go") {
+			if strings.HasSuffix(name, ".glimmer.go") || strings.HasSuffix(filepath.ToSlash(path), "widgets/canvas.go") {
 				return nil
 			}
 			src, err := os.ReadFile(path)
 			if err != nil {
 				return nil
 			}
-			for _, call := range []string{"AddChild", "InsertChild", "RemoveChild"} {
-				if !bytes.Contains(src, []byte(call)) {
-					continue
+			hit := false
+			for _, call := range names {
+				if bytes.Contains(src, []byte("."+call+"(")) {
+					hit = true
+					break
 				}
-				dir := filepath.Dir(path)
-				if !seen[dir] {
-					seen[dir] = true
-					dirs = append(dirs, dir)
-				}
-				break
+			}
+			if !hit {
+				return nil
+			}
+			dir := filepath.Dir(path)
+			if !seen[dir] {
+				seen[dir] = true
+				dirs = append(dirs, dir)
 			}
 			return nil
 		})

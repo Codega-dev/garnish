@@ -25,7 +25,7 @@ func ruleTable() []Rule {
 		// gobuiltcells.go
 		Rule{Name: ruleGoBuiltCells, Severity: Blocking, RLWeight: 0.10, Check: CheckGoBuiltCells},
 		// gofmt.go
-		Rule{Name: ruleGofmt, Severity: Advisory, Check: CheckGofmt},
+		Rule{Name: ruleGofmt, Severity: Blocking, Check: CheckGofmt},
 		// handcompose.go
 		Rule{Name: ruleHandCompose, Severity: Blocking, Check: CheckHandCompose},
 		// iconbutton.go
@@ -67,6 +67,12 @@ func ruleTable() []Rule {
 		// and are converted over time, so unlisted or grown files block while
 		// listed files at or under their count stay advisory.
 		Rule{Name: ruleWireConfig, Severity: Advisory, RLWeight: 0.0, Check: CheckWireConfig},
+		// suppressions.go
+		// Blocking: a directive that names no real rule, or omits the reason,
+		// suppresses nothing it can be judged on, and a suppression past its
+		// budget is a finding someone chose to hide rather than fix.
+		Rule{Name: ruleSuppressionReason, Severity: Blocking, Check: CheckSuppressionReason},
+		Rule{Name: ruleIgnoreBudget, Severity: Blocking, Check: CheckIgnoreBudget},
 		// wiring.go
 		// Advisory: pages legitimately hand-wire what the wire model cannot yet
 		// express (multi-statement handlers, non-widget event sources), so this

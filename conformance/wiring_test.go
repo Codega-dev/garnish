@@ -137,7 +137,7 @@ func TestCheckHandWiring_IgnoreDirective(t *testing.T) {
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/c.go": "package cards\n" +
 			"func (c *C) wire(tree Tree) {\n" +
-			"\t// conformance:ignore hand-wiring non-widget event source\n" +
+			"\t// conformance:ignore hand-wiring -- non-widget event source\n" +
 			"\ttree.SubscribeRowClicked(func(ev E) { c.show(ev) })\n" +
 			"\ttree.SubscribeActivated(func(ev E) { c.show(ev) })\n" +
 			"}\n",
@@ -206,7 +206,7 @@ func TestHandWiringBacklogShrinkOnly(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(garnishRoot, filepath.FromSlash(file))); os.IsNotExist(err) {
 				t.Errorf("%s: listed in handWiringBacklog but the file no longer exists — remove the entry", file)
 			} else {
-				t.Logf("%s: hand-wiring sites fell %d -> %d — lower or remove the handWiringBacklog entry", file, want, n)
+				t.Errorf("%s: hand-wiring sites fell %d -> %d — lower the handWiringBacklog entry to %d", file, want, n, n)
 			}
 		}
 	}

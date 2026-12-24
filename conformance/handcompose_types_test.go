@@ -9,7 +9,7 @@ import "testing"
 // process start, see main_test.go) may be writing concurrently. Serial on
 // purpose: it must not race the parallel real-tree tests' resolver load.
 func TestHandComposeNonWidget_nonModuleDirsReturnNil(t *testing.T) {
-	if got := handComposeNonWidget([]string{t.TempDir()}); got != nil {
+	if got := handComposeNonWidget([]string{t.TempDir()}, map[string]bool{"AddChild": true}); got != nil {
 		t.Fatalf("handComposeNonWidget(non-module dir) = %v, want nil", got)
 	}
 }

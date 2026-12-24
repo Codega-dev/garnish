@@ -93,6 +93,10 @@ type Config struct {
 	Roots      []Root
 	Exemptions map[string][]string
 	Enabled    map[string]bool
+	// CompositionCalls is the set of method names that mount, replace or
+	// remove a child widget. DefaultConfig derives it from glimmer's source
+	// so a new attaching method there is covered without editing garnish.
+	CompositionCalls map[string]bool
 }
 
 // exempt reports whether key is excused from rule.

@@ -799,7 +799,7 @@ func (u *Uml) autoArrange() {
 // fitPadding is the world-space margin ZoomToFit leaves around the diagram.
 // Deliberately fixed world-space px, not theme spacing: it scales with zoom
 // by design, and theme insets are screen-space.
-const fitPadding = 40 // conformance:ignore custom-spacing world-space diagram margin, not theme spacing
+const fitPadding = 40 // conformance:ignore custom-spacing -- world-space diagram margin, not theme spacing
 
 // frameDiagram fits the whole diagram in view, deferring to runPendingFit when
 // the canvas has not been measured yet.

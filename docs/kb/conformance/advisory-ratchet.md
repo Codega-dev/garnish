@@ -14,11 +14,11 @@ and growth in either place fails a test:
   `rule → file → count` map. `TestAdvisoryFindingsNeverRise`
   (`conformance/advisory_ratchet_test.go`) runs the same collection as
   `TestConformance` and fails for every advisory (rule, file) group
-  counted past its entry (a missing entry counts as zero). A group counted
-  below its entry is logged so the entry gets lowered; a baseline entry
-  naming a rule that does not exist, or a file that is gone, fails.
-- **`conformance/ceilings_test.go`** — `TestShrinkOnlyListsDoNotGrow`
-  pins the shrink-only lists: per-rule entry counts for every
+  counted past its entry (a missing entry counts as zero), and also fails
+  when a group falls below its entry so the entry gets lowered; a baseline
+  entry naming a rule that does not exist, or a file that is gone, fails.
+- **`conformance/ceilings_test.go`** — `TestCeilingsEqualCounts`
+  pins the shrink-only lists to exact live counts: per-rule entry counts for every
   `defaultExemptions()` rule, `len(customSpacingBacklog())`,
   `len(handComposeBacklog)` and its sum of counts. A list larger than
   its ceiling fails; a smaller one logs. Growth now needs two edits in two
@@ -35,15 +35,15 @@ double-count them.
 Keys are the finding's file relative to the directory that holds both
 repos (slash form, e.g. `garnish/pages/designs.go`,
 `glimmer/dock/floating.go`); a finding whose `File` is not an absolute
-path is keyed verbatim. `cards/refscreens/` (untracked scratch work
-present only in the owner's checkout) is out of scope: never listed, and
-findings under it are not counted.
+path is keyed verbatim. Tracked reference screens under `cards/refscreens/`
+are ordinary files now: their advisory findings are counted and listed like
+any other file's.
 
 ## Burning an entry down
 
 1. Fix the finding (or, if the rule is wrong, change the rule) — never add
    an entry or raise a count.
-2. Re-run `TestAdvisoryFindingsNeverRise`: the group now logs
+2. Re-run `TestAdvisoryFindingsNeverRise`: the group now fails with
    `fell N -> M — lower the entry`.
 3. Lower the entry to the new count (delete it at zero). The same run
    fails if the file is gone, so a deleted file's entry cannot linger.

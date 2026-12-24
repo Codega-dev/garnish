@@ -11,19 +11,20 @@ package conformance
 // CheckRawType keeps a file's findings Advisory while their count is at or
 // under its entry; findings in a file with no entry, or beyond its entry,
 // are re-stamped Blocking. TestRawTypeBacklogShrinkOnly (in rawtype_test.go)
-// logs entries whose count fell so they get pruned, and fails on an entry
-// whose file no longer exists. Never add an entry.
+// fails on an entry whose count fell (lower the entry) and on an entry whose
+// file no longer exists. Never add an entry.
 //
 // What makes the rule fully Blocking is the owner landing a bold role: then
 // the executor of that work converts these sites to Typography and deletes
 // this map and the escalation.
 var rawTypeBacklog = map[string]int{
 	// constant weights: the type scale has no bold role at these sizes (owner
-	// decision). The overline preview's 600 (styleOverlineRole) is the one
-	// site counted; the header name, pill and badge weights carry a
-	// wire-config ignore whose reason names raw-type, which ignoredOnLine
-	// reads as a raw-type directive too.
-	"cards/font_card.go": 1,
+	// decision). Four sites: the overline preview's 600 (styleOverlineRole),
+	// and the header name (600), pill (600) and badge (500) weights. The last
+	// three used to hide behind a wire-config ignore whose reason named
+	// raw-type; once a directive counted only the rule it names, they surfaced
+	// as the raw-type debt they always were.
+	"cards/font_card.go": 4,
 	// constant weights: the type scale has no bold role at these sizes. A group
 	// header pinned 600.
 	"pages/theme_page.go": 1,

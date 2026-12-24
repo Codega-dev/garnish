@@ -10,8 +10,8 @@ import (
 
 // TestNoLegacyNameInSource pins glimmer's 2026-11 rename of the ground token
 // (SurfaceContainer → SurfaceDim, theme.LegacyColorToken) on the garnish
-// side: no non-test .go file, nothing under docs/ and nothing under
-// cards/refscreens/ names the retired token. Only the two migration sites may:
+// side: no non-test .go file (cards/refscreens/ reference screens included)
+// and nothing under docs/ names the retired token. Only the two migration sites may:
 // app/themestate/themestate.go (a saved theme.json's old key) and
 // conformance/unknowntoken.go (the rule's rename hint). The retired name is
 // never reused, so a mention anywhere else is an unmigrated reference.
@@ -56,7 +56,7 @@ func TestNoLegacyNameInSource(t *testing.T) {
 			}
 			return nil
 		}
-		inDocs := strings.HasPrefix(rel, "docs/") || strings.HasPrefix(rel, "cards/refscreens/")
+		inDocs := strings.HasPrefix(rel, "docs/")
 		switch {
 		case inDocs:
 			scan(rel, path)

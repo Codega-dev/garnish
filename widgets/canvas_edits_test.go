@@ -6,20 +6,20 @@ import (
 	"testing"
 
 	"example.com/garnish/app/canvasedit"
-	"example.com/garnish/app/models"
 	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/models"
 	"github.com/ricochet2200/glimmer/core"
+	_ "github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
-	_ "github.com/ricochet2200/glimmer/inputs"
 )
 
 func TestCanvasNodeAt(t *testing.T) {
 	c := newTestCanvas(t)
 	c.Base().SetLayout(layout.NewVerticalLayout(0))
 	c.doc.Root.Children = []models.NodeJSON{{
-		Type: "Container",
-		ID:   "row",
+		Type:  "Container",
+		ID:    "row",
 		Props: map[string]interface{}{"layout": "Horizontal", "spacing": 8},
 		Children: []models.NodeJSON{
 			{Type: "TextInput", ID: "a"},

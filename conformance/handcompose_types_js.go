@@ -7,4 +7,4 @@ package conformance
 // not have (see TestBrowserBuildDeps, and app/models/variantio/check_js.go
 // for the same pattern). With no type information nothing is recorded
 // non-widget, so every call stays flagged — the rule's safe direction.
-func handComposeNonWidget(dirs []string) map[string]map[int]bool { return nil }
+func handComposeNonWidget(dirs []string, calls map[string]bool) map[string]map[int]bool { return nil }

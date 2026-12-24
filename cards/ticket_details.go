@@ -138,7 +138,7 @@ func NewTicketDetails() *TicketDetails {
 
 	// meta source is wired in bindData, beside the field source.
 	if d.description != nil {
-		// conformance:ignore wire-config — Flavor is not a catalog field and ticket_details.glimmer.go has no round-trip drop budget
+		// conformance:ignore wire-config -- Flavor is not a catalog field and ticket_details.glimmer.go has no round-trip drop budget
 		d.description.SetFlavor(editors.MarkdownFlavor{})
 	}
 

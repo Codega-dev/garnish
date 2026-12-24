@@ -90,8 +90,8 @@ file with an unregistered receiver, and the skipped files are logged.
 
 Per-file finding counts are compared with `parityBacklog`
 (`conformance/pagecheck/parity_backlog.go`, keys are repo-relative files):
-a rise, or any finding with no entry, fails; a fall logs a line telling the
-reader to prune the entry; an entry whose file is gone fails. The backlog is
+a rise, any finding with no entry, a fall (lower the entry) and an entry
+whose file is gone each fail. The backlog is
 empty: every finding the comparison can judge is fixed in its file, and
 what the file cannot declare (a nested card's visibility, skipped above)
 is not judged, so the sweep reports nothing. Never add an entry.

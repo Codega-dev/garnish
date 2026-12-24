@@ -13,8 +13,8 @@ package conformance
 // Every entry is pre-existing debt with the same fix: convert by moving the
 // handler into a page method and connecting it as a wire in Build().
 //
-// cards/refscreens/ (untracked scratch work) is out of scope: it is never
-// listed, edited or counted here.
+// Tracked reference screens under cards/refscreens/ are scanned like any other
+// code; they currently have no hand-wiring sites, so they are not listed here.
 //
 // Keys are repo-relative with forward slashes (RepoRoot="../garnish" yields
 // "cards/design_board.go").
@@ -68,7 +68,6 @@ var handWiringBacklog = map[string]int{
 	"cards/ticket_chat_panel.go":           6,
 	"cards/ticket_discussion.go":           8,
 	"cards/ticket_runs_panel.go":           4,
-	"cards/toolbar_content_panel.go":       0,
 	"cards/training_adopting.go":           1,
 	"cards/training_holdout.go":            1,
 	"cards/training_misfits.go":            1,
