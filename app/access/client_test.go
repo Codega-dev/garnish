@@ -23,7 +23,9 @@ type stubServer struct {
 	users       []map[string]any
 	roles       []map[string]any
 	denies      []map[string]any
+	signupRules []map[string]any
 	refusal     string
+	refuseOn    string
 }
 
 func newStub(t *testing.T) (*stubServer, *Client) {
@@ -40,6 +42,9 @@ func newStub(t *testing.T) (*stubServer, *Client) {
 		s.queries = append(s.queries, req.Query)
 		s.vars = append(s.vars, req.Variables)
 		refusal := s.refusal
+		if refusal == "" && s.refuseOn != "" && strings.Contains(req.Query, s.refuseOn) {
+			refusal = "server refused " + s.refuseOn
+		}
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if refusal != "" {
@@ -48,8 +53,16 @@ func newStub(t *testing.T) (*stubServer, *Client) {
 		}
 		q := req.Query
 		switch {
+		case strings.Contains(q, "createMemberships"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"createMemberships": map[string]any{"id": "m-new"}}})
+		case strings.Contains(q, "createSignupRules"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"createSignupRules": map[string]any{"id": "sr-new"}}})
+		case strings.Contains(q, "updateSignupRules"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"updateSignupRules": map[string]any{"id": "sr-new"}}})
 		case strings.Contains(q, "deleteMemberships"):
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"deleteMemberships": true}})
+		case strings.Contains(q, "signupRules("):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"signupRules": s.signupRules}})
 		case strings.Contains(q, "memberships("):
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"memberships": s.memberships}})
 		case strings.Contains(q, "users("):
@@ -139,5 +152,166 @@ func TestClientDeleteMembershipAndRefusal(t *testing.T) {
 	err := c.DeleteMembership(context.Background(), "m1")
 	if err == nil || err.Error() != s.refusal {
 		t.Fatalf("refusal = %v, want %q", err, s.refusal)
+	}
+}
+
+func TestClientApplySendsStepMutationsAndSkipsNoOps(t *testing.T) {
+	s, c := newStub(t)
+	sales := Group{ID: "sales", Name: "Sales", Path: "system.acme.sales", Kind: "user"}
+	in := PlanInput{
+		Entries: []Entry{
+			{Address: "lee@acme.example"},
+			{Address: "ada@acme.example"},
+			{Address: "bea@acme.example"},
+			{Address: "carl@blocked.example"},
+			{Domain: "acme.example"},
+		},
+		Group:    sales,
+		RoleID:   "r-ed",
+		RoleName: "editor",
+		Accounts: []Account{
+			{ID: "u1", Name: "Lee", Email: "lee@acme.example"},
+			{ID: "u2", Name: "Ada", Email: "ada@acme.example"},
+		},
+		Memberships: []Member{{UserID: "u2", GroupID: "sales", RoleID: "r-ed", RoleName: "editor"}},
+		Groups:      testGroups,
+		Rules: []SignupRule{
+			{ID: "d1", GroupID: "acme", Domain: "blocked.example", Effect: "deny"},
+		},
+	}
+	steps := PlanAdd(in)
+	wantKinds := []StepKind{StepMembership, StepAlreadyMember, StepInvite, StepBlocked, StepDomainRule}
+	if len(steps) != len(wantKinds) {
+		t.Fatalf("PlanAdd = %+v, want %d steps", steps, len(wantKinds))
+	}
+	for i, want := range wantKinds {
+		if steps[i].Kind != want {
+			t.Fatalf("step %d kind = %q, want %q", i, steps[i].Kind, want)
+		}
+	}
+
+	done, err := c.Apply(context.Background(), steps)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if len(done) != 3 {
+		t.Fatalf("done = %+v, want membership, invite and domain rule only", done)
+	}
+	s.mu.Lock()
+	queries := append([]string(nil), s.queries...)
+	s.mu.Unlock()
+	if len(queries) != 3 {
+		t.Fatalf("sent %d mutations, want 3: %v", len(queries), queries)
+	}
+	if !strings.Contains(queries[0], "createMemberships") ||
+		!strings.Contains(queries[0], `"u1"`) || !strings.Contains(queries[0], `"sales"`) || !strings.Contains(queries[0], `"r-ed"`) {
+		t.Errorf("membership mutation = %s", queries[0])
+	}
+	if !strings.Contains(queries[1], "createSignupRules") ||
+		!strings.Contains(queries[1], `"bea@acme.example"`) ||
+		!strings.Contains(queries[1], `effect: "allow"`) || !strings.Contains(queries[1], `"r-ed"`) {
+		t.Errorf("invite mutation = %s", queries[1])
+	}
+	if !strings.Contains(queries[2], "createSignupRules") ||
+		!strings.Contains(queries[2], `"acme.example"`) ||
+		!strings.Contains(queries[2], `effect: "allow"`) || !strings.Contains(queries[2], `"r-ed"`) {
+		t.Errorf("domain mutation = %s", queries[2])
+	}
+	for _, q := range queries {
+		if strings.Contains(q, "u2") || strings.Contains(q, "carl@blocked.example") {
+			t.Errorf("no-op entry produced a mutation: %s", q)
+		}
+	}
+}
+
+func TestClientApplyUpdatesExistingAllowRule(t *testing.T) {
+	s, c := newStub(t)
+	sales := Group{ID: "sales", Name: "Sales", Path: "system.acme.sales", Kind: "user"}
+	steps := PlanAdd(PlanInput{
+		Entries:  []Entry{{Address: "bea@acme.example"}},
+		Group:    sales,
+		RoleID:   "r-ed",
+		RoleName: "editor",
+		Rules: []SignupRule{
+			{ID: "rule-1", GroupID: "sales", Domain: "bea@acme.example", Effect: "allow", RoleID: "r-view", RoleName: "viewer"},
+		},
+	})
+	if len(steps) != 1 || steps[0].RuleID != "rule-1" {
+		t.Fatalf("plan = %+v, want update of rule-1", steps)
+	}
+	if _, err := c.Apply(context.Background(), steps); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	s.mu.Lock()
+	queries := append([]string(nil), s.queries...)
+	s.mu.Unlock()
+	if len(queries) != 1 || !strings.Contains(queries[0], "updateSignupRules") ||
+		!strings.Contains(queries[0], `"rule-1"`) || !strings.Contains(queries[0], `"r-ed"`) {
+		t.Fatalf("queries = %v, want one updateSignupRules of rule-1 to r-ed", queries)
+	}
+	if strings.Contains(queries[0], "createSignupRules") {
+		t.Errorf("existing rule was created again: %s", queries[0])
+	}
+}
+
+func TestClientApplyRefusalNamesEntryAndKeepsDone(t *testing.T) {
+	s, c := newStub(t)
+	sales := Group{ID: "sales", Name: "Sales", Path: "system.acme.sales", Kind: "user"}
+	steps := PlanAdd(PlanInput{
+		Entries: []Entry{
+			{Address: "lee@acme.example"},
+			{Address: "bea@acme.example"},
+		},
+		Group:    sales,
+		RoleID:   "r-ed",
+		RoleName: "editor",
+		Accounts: []Account{{ID: "u1", Name: "Lee", Email: "lee@acme.example"}},
+	})
+	s.refuseOn = "createSignupRules"
+	done, err := c.Apply(context.Background(), steps)
+	if err == nil {
+		t.Fatal("Apply succeeded, want server refusal")
+	}
+	if !strings.Contains(err.Error(), "bea@acme.example") || !strings.Contains(err.Error(), "server refused createSignupRules") {
+		t.Errorf("error = %q, want the entry and the server's reason", err)
+	}
+	if len(done) != 1 || done[0].Kind != StepMembership {
+		t.Fatalf("done = %+v, want the membership written before the refusal", done)
+	}
+}
+
+func TestClientFindAccountsAndListSignupRules(t *testing.T) {
+	s, c := newStub(t)
+	s.users = []map[string]any{
+		{"id": "u1", "name": "Lee", "email": "lee@acme.example", "kind": "human"},
+	}
+	s.signupRules = []map[string]any{
+		{"id": "sr1", "groupId": "sales", "domain": "acme.example", "effect": "allow", "roleId": "r-ed"},
+		{"id": "sr2", "groupId": nil, "domain": "*", "effect": "deny", "roleId": nil},
+	}
+	s.roles = []map[string]any{
+		{"id": "r-ed", "name": "editor"},
+	}
+
+	accounts, err := c.FindAccounts(context.Background(), []string{"lee@acme.example"})
+	if err != nil {
+		t.Fatalf("FindAccounts: %v", err)
+	}
+	if len(accounts) != 1 || accounts[0].ID != "u1" || accounts[0].Name != "Lee" || accounts[0].Email != "lee@acme.example" {
+		t.Fatalf("accounts = %+v, want u1 Lee", accounts)
+	}
+
+	rules, err := c.ListSignupRules(context.Background(), []string{"sales"})
+	if err != nil {
+		t.Fatalf("ListSignupRules: %v", err)
+	}
+	if len(rules) != 2 {
+		t.Fatalf("rules = %+v, want 2", rules)
+	}
+	if rules[0].ID != "sr2" || rules[0].Effect != "deny" || rules[0].GroupID != "" {
+		t.Errorf("global rule = %+v", rules[0])
+	}
+	if rules[1].ID != "sr1" || rules[1].RoleID != "r-ed" || rules[1].RoleName != "editor" {
+		t.Errorf("sales rule = %+v, want role name resolved", rules[1])
 	}
 }
