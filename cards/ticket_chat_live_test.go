@@ -6,6 +6,7 @@ package cards
 // the harness behind "type in the chat and watch what happens".
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"image"
 	"image/png"
 	"io"
@@ -143,17 +144,15 @@ func TestTicketChatPanel_LiveSendReply(t *testing.T) {
 
 	close(thread.postWait)
 	replied := false
-	for i := 0; i < 500 && !replied; i++ {
-		p.Update()
+	testwait.UntilDo(t, 5*time.Second, "the sent message to land", p.Update, func() bool {
 		for _, m := range p.Chat().Messages() {
 			if m.ID == "c-mine" {
 				replied = true
+				return true
 			}
 		}
-		if !replied {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+		return false
+	})
 	shotPanel(t, outDir, "replied.png", p)
 	if !replied {
 		t.Fatalf("user message never landed: %+v", p.Chat().Messages())

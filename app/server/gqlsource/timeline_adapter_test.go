@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"testing"
 	"time"
@@ -110,14 +111,9 @@ func TestTimelineAdapterFeedsTimeline(t *testing.T) {
 	tl := inputs.NewTimeline("feed")
 	tl.SetSource(adapter)
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		tl.Update()
-		if len(tl.Events()) == 2 {
-			break
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 5*time.Second, "two timeline events", tl.Update, func() bool {
+		return len(tl.Events()) == 2
+	})
 	events := tl.Events()
 	if len(events) != 2 {
 		t.Fatalf("expected 2 events, got %d", len(events))

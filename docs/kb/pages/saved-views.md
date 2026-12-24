@@ -5,8 +5,7 @@ AI client wrote as text and stored in omni's `SavedViews` table. The person
 opens Data, then Views, picks one, and sees it, with no designer chrome.
 
 <!-- Repo-side source for the server page garnish/pages/saved-views.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Shape
 

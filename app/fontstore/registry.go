@@ -41,8 +41,9 @@ var SharedSourceProvider func(cut Cut, fontBytes []byte) *canvas.FaceSource
 // are cached per cut and finished faces per key, so a new size or weight
 // never re-parses the file.
 //
-// **invariant:** Register is the only mutator; Face is safe to call
-// concurrently from any goroutine after Register returns.
+// **invariant:** Register, RegisterItalic and RegisterBundled are the only
+// ways to add a font; Face is safe to call concurrently from any goroutine
+// after they return.
 type FaceRegistry struct {
 	mu    sync.RWMutex
 	raw   map[string][]byte  // family (lower) → upright font bytes (CPU faces + the GPU provider)
@@ -128,11 +129,17 @@ func (r *FaceRegistry) registerCut(family string, fontBytes []byte, italic bool)
 	}
 	// Validate the bytes are a usable font by parsing them once (cgo-free);
 	// the parsed source is dropped — the registry parses each cut lazily
-	// on its first Face call instead of keeping all nine bundled families
-	// parsed at start-up.
+	// on its first Face call.
 	if _, err := canvas.ParseFaceSource(fontBytes); err != nil {
 		return err
 	}
+	r.store(key, fontBytes, italic)
+	return nil
+}
+
+// store keeps fontBytes as a cut of the family with normalised name key,
+// unless that cut is already registered. It does not check the bytes.
+func (r *FaceRegistry) store(key string, fontBytes []byte, italic bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// Fonts finish downloading on background goroutines; text drawn in the
@@ -154,7 +161,7 @@ func (r *FaceRegistry) registerCut(family string, fontBytes []byte, italic bool)
 				}
 			}
 		}
-		return nil
+		return
 	}
 	if _, dup := r.raw[key]; !dup {
 		r.raw[key] = fontBytes
@@ -169,7 +176,6 @@ func (r *FaceRegistry) registerCut(family string, fontBytes []byte, italic bool)
 			r.slnt[key] = min
 		}
 	}
-	return nil
 }
 
 // Face resolves spec to a canvas.Face: a canvas.DualFace whose CPU half
@@ -343,9 +349,14 @@ func (r *FaceRegistry) HasItalic(family string) bool {
 // RegisterBundled registers pre-loaded font bytes (e.g. from go:embed) into
 // the registry. It is synchronous and requires no network call. Families
 // already registered are silently skipped.
+//
+// The bytes are not validated: parsing all the bundled fonts took about
+// 0.3 s of the browser build's start, and each parses anyway on its first
+// Face call. TestBundledFontsParse in app/fonts checks the embedded files
+// instead. Bytes that arrive at run time go through Register.
 func (r *FaceRegistry) RegisterBundled(files map[string][]byte) {
 	for family, b := range files {
-		_ = r.Register(family, b)
+		r.store(normKey(family), b, false)
 	}
 }
 

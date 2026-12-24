@@ -16,6 +16,7 @@ import (
 
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -109,17 +110,7 @@ func newImageAssetServer(t *testing.T, assets map[string][]byte) string {
 
 func pumpImageUntil(t *testing.T, desc string, pump func(), cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if pump != nil {
-			pump()
-		}
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", desc)
+	testwait.UntilDo(t, 5*time.Second, desc, pump, cond)
 }
 
 // TestOversizedImageIsRefused drives both server decode paths with a PNG

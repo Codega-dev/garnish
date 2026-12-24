@@ -2,6 +2,7 @@ package cards
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -73,14 +74,7 @@ func updateAll(w core.Widget) {
 
 func pumpUntil(t *testing.T, p *TicketRunsPanel, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatal("condition never held")
-		}
-		updateAll(p)
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 5*time.Second, "condition", func() { updateAll(p) }, cond)
 }
 
 func loadedRuns(t *testing.T, inFlight bool) *TicketRunsPanel {

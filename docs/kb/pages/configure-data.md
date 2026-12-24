@@ -10,8 +10,7 @@ Which binding flow a widget opens is decided by the widget's own catalog
 declaration, not by a list of type names here.
 
 <!-- Repo-side source for the server page garnish/pages/configure-data.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload.
+     Edit HERE and push with kbupload.
      The sibling folder configure-data/ holds the golden screens. -->
 
 ## Do not extend this wizard

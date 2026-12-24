@@ -28,7 +28,7 @@ var measuresZeroWhenDropped = map[string]string{
 	"BaseWidget":     "the empty base type — nothing to render",
 	"Dialog":         "modal overlay; its body paints in an overlay pass, not inline",
 	"Drawer":         "slide-out panel; hidden until Open",
-	"ImageDialog":    "modal overlay; Editor.OpenImageDialog opens it on one image embed, and it paints only while shown",
+	"ImageDialog":    "modal overlay; Editor.OpenImageDialog opens it bound to one image embed, and it paints only while shown",
 	"LinkDialog":     "modal overlay; Editor.OpenLinkDialog opens it on the editor's selection, and it paints only while shown",
 	"Menu":           "popup; paints only while open",
 	"MenuBar":        "menu-bar host; empty (0 width) until menus are added via API — no scalar prop to seed",

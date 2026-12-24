@@ -7,8 +7,7 @@ the dumb tables — `workflowStates`, `workflowTransitions`,
 kinds without understanding any of them.
 
 <!-- Repo-side source for the server page garnish/pages/workflow.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Data
 

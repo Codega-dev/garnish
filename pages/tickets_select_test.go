@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"os"
 	"path/filepath"
 	"testing"
@@ -238,18 +239,10 @@ func TestSelectTicket_DescriptorProxyReports(t *testing.T) {
 	}
 	btn.TriggerClick()
 
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		page.drain()
+	testwait.UntilDo(t, 3*time.Second, "the proxied command to report on the notice line", page.drain, func() bool {
 		notice, _ := core.FindByID(page, "desc-proxykind-notice").(*inputs.Label)
-		if notice != nil && notice.Text == "recorded" {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("proxied command never reported on the notice line")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return notice != nil && notice.Text == "recorded"
+	})
 }
 
 // A kind whose plugin serves a panel doc renders through a descriptor
@@ -439,21 +432,16 @@ func TestFolderPanels_UpgradesFallbackToDescriptor(t *testing.T) {
 	page.selectTicket("s-1")
 	// The re-read happens on the UI goroutine: drain until the showing
 	// selection upgrades from base to the folder panel's face.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		page.drain()
-		if gv, _ := core.FindByID(page, "desc-folderkind").(*cards.GlimmerView); gv != nil {
-			if cur := page.currentView(); cur == tickets.View(gv) {
-				if core.FindByID(gv, "desc-folderkind/default-face") != nil {
-					return
-				}
-			}
+	testwait.UntilDo(t, 10*time.Second, "the showing selection to upgrade to the folder face", page.drain, func() bool {
+		gv, _ := core.FindByID(page, "desc-folderkind").(*cards.GlimmerView)
+		if gv == nil {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("showing selection never upgraded to the folder face")
+		if cur := page.currentView(); cur != tickets.View(gv) {
+			return false
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return core.FindByID(gv, "desc-folderkind/default-face") != nil
+	})
 }
 
 // errLoadBoom fails a stubbed source: the retry test counts attempts,
@@ -482,17 +470,9 @@ func TestFolderPanels_FallbackRetriesStaleLoad(t *testing.T) {
 	t.Cleanup(func() { ticketChatAutoConnect = prevAuto })
 
 	page := NewTickets()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		page.drain()
-		if calls >= 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("mount load never ran")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, "the mount load to run", page.drain, func() bool {
+		return calls >= 1
+	})
 	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
 	if tree == nil {
 		t.Fatal("no Tree1 on the page")
@@ -502,17 +482,9 @@ func TestFolderPanels_FallbackRetriesStaleLoad(t *testing.T) {
 		{Label: "u", Record: map[string]any{"id": "u-1", "kind": "unknownkind", "title": "U1"}},
 	}})
 	page.selectTicket("u-1")
-	deadline = time.Now().Add(10 * time.Second)
-	for {
-		page.drain()
-		if calls >= 2 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("fallback selection never retried the failed load")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, "the fallback selection to retry the failed load", page.drain, func() bool {
+		return calls >= 2
+	})
 }
 
 // writeTicketDetailsPanelFile authors one folder panel file that places
@@ -604,32 +576,35 @@ func TestSelectTicket_ViewFileHostsTicketDetails(t *testing.T) {
 		{Label: "d", Record: map[string]any{"id": "d-1", "kind": "detailkind", "title": "Detail Title 1"}},
 	}})
 
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	testwait.UntilDo(t, 10*time.Second, "the view file's TicketDetails part to show the selected ticket", func() {
 		page.drain()
 		page.selectTicket("d-1")
 		page.drain()
-		if gv, _ := core.FindByID(page, "desc-detailkind").(*cards.GlimmerView); gv != nil {
-			if cur := page.currentView(); cur == tickets.View(gv) {
-				if td := ticketDetailsPart(gv); td != nil {
-					title, _ := core.FindByID(td, "td-title").(*inputs.Label)
-					after, _ := core.FindByID(gv, "desc-detailkind/after").(*inputs.Label)
-					if title != nil && title.Text == "Detail Title 1" && after != nil {
-						tdParent, tdIdx := childIndexOf(gv, td)
-						afterParent, afterIdx := childIndexOf(gv, after)
-						if tdParent != nil && tdParent == afterParent && tdIdx < afterIdx {
-							return
-						}
-						t.Fatalf("details part (child %d) does not precede the after label (child %d) in their host", tdIdx, afterIdx)
-					}
-				}
-			}
+	}, func() bool {
+		gv, _ := core.FindByID(page, "desc-detailkind").(*cards.GlimmerView)
+		if gv == nil {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("view file's TicketDetails part never showed the selected ticket")
+		if cur := page.currentView(); cur != tickets.View(gv) {
+			return false
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		td := ticketDetailsPart(gv)
+		if td == nil {
+			return false
+		}
+		title, _ := core.FindByID(td, "td-title").(*inputs.Label)
+		after, _ := core.FindByID(gv, "desc-detailkind/after").(*inputs.Label)
+		if title == nil || title.Text != "Detail Title 1" || after == nil {
+			return false
+		}
+		tdParent, tdIdx := childIndexOf(gv, td)
+		afterParent, afterIdx := childIndexOf(gv, after)
+		if tdParent != nil && tdParent == afterParent && tdIdx < afterIdx {
+			return true
+		}
+		t.Fatalf("details part (child %d) does not precede the after label (child %d) in their host", tdIdx, afterIdx)
+		return false
+	})
 }
 
 // A kind with both a compiled view and a served view file shows the
@@ -665,21 +640,18 @@ func TestSelectTicket_ViewFileOverridesCompiledView(t *testing.T) {
 		{Label: "o", Record: map[string]any{"id": "o-1", "kind": "overridekind", "title": "O1"}},
 	}})
 
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	testwait.UntilDo(t, 10*time.Second, "the view file's face to override the compiled view", func() {
 		page.drain()
 		page.selectTicket("o-1")
 		page.drain()
-		if gv, _ := core.FindByID(page, "desc-overridekind").(*cards.GlimmerView); gv != nil {
-			if cur := page.currentView(); cur == tickets.View(gv) {
-				if core.FindByID(gv, "desc-overridekind/file-face") != nil {
-					return
-				}
-			}
+	}, func() bool {
+		gv, _ := core.FindByID(page, "desc-overridekind").(*cards.GlimmerView)
+		if gv == nil {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("selection never showed the view file's face over the compiled view")
+		if cur := page.currentView(); cur != tickets.View(gv) {
+			return false
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return core.FindByID(gv, "desc-overridekind/file-face") != nil
+	})
 }

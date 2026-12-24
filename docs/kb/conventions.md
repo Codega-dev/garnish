@@ -305,6 +305,18 @@ Not covered: a value read through `RecordValue` / `FormatRecordValue` into a
 card's label or an input stays raw, because an input bound to that value writes
 the text back.
 
+## Tests find files from `os.Getwd()`/`GLIMMER_SRC`, never `runtime.Caller`
+
+mci's gates build with `-trimpath`, where `runtime.Caller` returns a path
+that is not on disk, so a test that resolves files through it scans a
+missing directory and can pass without checking anything. Tests take the
+repository root as the parent of `os.Getwd()` and the glimmer checkout
+from `GLIMMER_SRC` when set, else `<garnish root>/../glimmer`, and a test
+that scans a directory fails when that directory is missing or holds no
+`.go` files. `TestConformanceTestsNeverCallRuntimeCaller`
+(`conformance/no_runtime_caller_test.go`) holds the conformance package to
+this; bug 7eaa4c97-72b5-4823-a00a-3d061194953f.
+
 ## Test the opened page
 
 A UI test opens the page through the real frame loop, as

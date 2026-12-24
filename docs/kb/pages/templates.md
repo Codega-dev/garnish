@@ -8,8 +8,7 @@ a detail form for the selected seed ticket. Saving writes the seed file;
 instantiate creates live tickets on the server.
 
 <!-- Repo-side source for the server page garnish/pages/templates.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## What the user can do
 
@@ -45,9 +44,11 @@ instantiate creates live tickets on the server.
 - Loading: `Wire` attaches the project root, toast sink and server client,
   then `refreshPicker` loads the template list; selecting a template rebuilds
   the tree from the seed.
-- Empty: with no templates the picker is empty and no tree rows show; with no
-  row selected the detail form is cleared (`clearDetail`); an empty template
-  name reports "Type a template name first.".
+- Empty: a missing `template-seeds` folder, or the browser build, which has no
+  file system, means no templates and no message. With no templates the picker
+  is empty and no tree rows show; with no row selected the detail form is
+  cleared (`clearDetail`); an empty template name reports "Type a template
+  name first.".
 - Error: rejected seed files are named in the alert (`noteRejected`); an
   invalid save is rejected by `templateseeds.Save` and reported; instantiate
   reports "not connected", a missing group, an assignee override or a server

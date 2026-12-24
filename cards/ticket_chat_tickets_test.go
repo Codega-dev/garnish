@@ -3,6 +3,7 @@ package cards
 import (
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -116,10 +117,9 @@ func TestTicketChatPanel_BuiltinTurnShowsFiledTicket(t *testing.T) {
 	q := stripPanel(t, "tcp-strip-quiet", quiet, inputs.ChatChunk{Text: "just talk"})
 	composerSend(t, q, "hello")
 	waitBuiltin(t, q, func() bool { return transcriptHas(q, inputs.ChatRoleAssistant, "just talk") && !q.Chat().Busy() })
-	for i := 0; i < 20; i++ {
-		q.Update()
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.StaysDo(t, 100*time.Millisecond, "a quiet turn not to open tickets or query", q.Update, func() bool {
+		return !q.Tickets().IsVisible() && quiet.loadCount() == 0
+	})
 	if q.Tickets().IsVisible() || quiet.loadCount() != 0 {
 		t.Fatalf("quiet turn: visible=%v loads=%d, want hidden and no query", q.Tickets().IsVisible(), quiet.loadCount())
 	}

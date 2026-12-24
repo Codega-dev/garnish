@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"example.com/garnish/internal/testwait"
 	"strings"
 	"testing"
 	"time"
@@ -587,14 +588,9 @@ func waitGenerate(t *testing.T, d *NewPageDialog, got *GenerateRequest) {
 // waitGenerateDone drains until the in-flight filing settles.
 func waitGenerateDone(t *testing.T, d *NewPageDialog) {
 	t.Helper()
-	for i := 0; i < 200; i++ {
-		d.Update()
-		if !d.generating {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("filing never settled")
+	testwait.UntilDo(t, time.Second, "filing to settle", d.Update, func() bool {
+		return !d.generating
+	})
 }
 
 // noNomination stubs the expert path off: these tests exercise the
@@ -714,14 +710,9 @@ func TestNewPageDialog_FooterEmphasis(t *testing.T) {
 // waitClarify drains posted chat results until the turn settles.
 func waitClarify(t *testing.T, d *NewPageDialog) {
 	t.Helper()
-	for i := 0; i < 200; i++ {
-		d.Update()
-		if !d.clarifying {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("chat turn never settled")
+	testwait.UntilDo(t, time.Second, "chat turn to settle", d.Update, func() bool {
+		return !d.clarifying
+	})
 }
 
 // TestNewPageDialog_NoIconButtonTooltipFindings pins the dialog clean of

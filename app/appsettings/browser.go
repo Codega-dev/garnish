@@ -12,12 +12,18 @@ import (
 // browser keys off one capability function.
 func InBrowser() bool { return inBrowser }
 
-// kvStore is the browser's localStorage, abstracted so native tests can
-// supply a map. A missing key reads "".
-type kvStore interface {
+// KVStore is the browser's localStorage, abstracted so native tests can
+// supply a map. A missing key reads "", and setting "" removes the key. Set
+// returns the browser's refusal to store a value (a full storage).
+type KVStore interface {
 	Get(key string) string
-	Set(key string, value string)
+	Set(key string, value string) error
 }
+
+// BrowserStore returns the browser build's localStorage, or nil in the
+// native build, where garnish keeps its state in files. Other packages that
+// persist state (app/themestate) go through it, so there is one wrapper.
+func BrowserStore() KVStore { return browserStore() }
 
 // Local storage keys for the browser build. The first is read by
 // web/index.html (its KEY constant), so its name is fixed.
@@ -91,7 +97,7 @@ func applyBrowserPrefs(s Settings, raw string) Settings {
 // loadFrom reads settings through st when non-nil (the browser: origin,
 // credentials and prefs from localStorage, never a file) and through the
 // settings file when nil (the native build, verbatim what Load did).
-func loadFrom(st kvStore, origin string) Settings {
+func loadFrom(st KVStore, origin string) Settings {
 	if st != nil {
 		s := Defaults()
 		if q := queryURLForOrigin(origin); q != "" {
@@ -104,7 +110,7 @@ func loadFrom(st kvStore, origin string) Settings {
 		// profile that stored one under an older build drops the secret.
 		// Delete this line (and the key constant) once no browser profile
 		// can still hold the key.
-		st.Set(tokenStorageKey, "")
+		_ = st.Set(tokenStorageKey, "")
 		s = applyBrowserPrefs(s, st.Get(prefsStorageKey))
 		return s
 	}
@@ -137,15 +143,15 @@ func loadFrom(st kvStore, origin string) Settings {
 
 // saveTo persists settings through st when non-nil (the browser: the
 // per-user API key under its localStorage key plus the preferences as one
-// garnish_prefs JSON value, returning nil and never touching the file
-// system) and through the settings file when nil (the native build,
+// garnish_prefs JSON value, never touching the file system) and through the settings file when nil (the native build,
 // verbatim what Save did). It never writes the retired operator-token
 // key.
-func saveTo(st kvStore, s Settings) error {
+func saveTo(st KVStore, s Settings) error {
 	if st != nil {
-		st.Set(apiKeyStorageKey, s.APIKey)
-		st.Set(prefsStorageKey, encodeBrowserPrefs(s))
-		return nil
+		if err := st.Set(apiKeyStorageKey, s.APIKey); err != nil {
+			return err
+		}
+		return st.Set(prefsStorageKey, encodeBrowserPrefs(s))
 	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {

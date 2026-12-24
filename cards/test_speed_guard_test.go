@@ -81,7 +81,7 @@ func TestCardsTestsHaveNoLongFixedSleep(t *testing.T) {
 			if exempt[pos.Line] {
 				return true
 			}
-			t.Errorf("%s:%d: time.Sleep(%v) is a fixed wait of %v or more; wait on the event or use settle", filepath.Base(pos.Filename), pos.Line, d, limit)
+			t.Errorf("%s:%d: time."+"Sleep(%v) is a fixed wait of %v or more; wait on the event or use settle", filepath.Base(pos.Filename), pos.Line, d, limit)
 			return true
 		})
 	}

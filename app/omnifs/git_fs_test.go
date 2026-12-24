@@ -3,6 +3,7 @@ package omnifs
 import (
 	"encoding/base64"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -69,15 +70,10 @@ func (m *mockGitServer) worktreeFor(op string) string {
 }
 
 // pollUntil drives any Poller's delivery queue until cond holds or it times out.
-func pollUntil(p interface{ Poll() }, cond func() bool) bool {
-	for i := 0; i < 400; i++ {
-		p.Poll()
-		if cond() {
-			return true
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	return false
+func pollUntil(t *testing.T, p interface{ Poll() }, cond func() bool) bool {
+	t.Helper()
+	testwait.UntilDo(t, 2*time.Second, "poller condition", p.Poll, cond)
+	return true
 }
 
 func newTestGitFS(t *testing.T) (*GitPluginFS, *mockGitServer) {
@@ -95,7 +91,7 @@ func TestGitPluginFS_ReadDir(t *testing.T) {
 		}
 		got, done = e, true
 	})
-	if !pollUntil(g, func() bool { return done }) {
+	if !pollUntil(t, g, func() bool { return done }) {
 		t.Fatal("ReadDir did not deliver")
 	}
 	if len(got) != 2 || got[0].Name != "src" || !got[0].IsDir || got[0].Path != "/src" ||
@@ -113,7 +109,7 @@ func TestGitPluginFS_WriteForksAndRidesWorktree(t *testing.T) {
 		}
 		wrote = true
 	})
-	if !pollUntil(g, func() bool { return wrote }) {
+	if !pollUntil(t, g, func() bool { return wrote }) {
 		t.Fatal("WriteFile did not deliver")
 	}
 	if string(m.lastWrite) != "body" {
@@ -126,7 +122,7 @@ func TestGitPluginFS_WriteForksAndRidesWorktree(t *testing.T) {
 	// A subsequent ref-less read targets that draft.
 	read := false
 	g.ReadFile("/a.md", "", func(_ []byte, err error) { read = err == nil })
-	if !pollUntil(g, func() bool { return read }) {
+	if !pollUntil(t, g, func() bool { return read }) {
 		t.Fatal("ReadFile did not deliver")
 	}
 	if m.worktreeFor("read") != "draft-1" {
@@ -144,7 +140,7 @@ func TestGitPluginFS_RefsListsWorktrees(t *testing.T) {
 		}
 		refs, done = r, true
 	})
-	if !pollUntil(g, func() bool { return done }) {
+	if !pollUntil(t, g, func() bool { return done }) {
 		t.Fatal("Refs did not deliver")
 	}
 	// Default branch ("") first, then the worktree ids.

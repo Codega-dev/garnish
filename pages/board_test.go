@@ -3,6 +3,7 @@ package pages
 import (
 	"bytes"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"math"
 	"net/http"
@@ -446,18 +447,10 @@ func newBoardWithFake(t *testing.T, fake *boardFake) *Board {
 func pumpBoard(t *testing.T, board *Board, what string, cond func() bool) {
 	t.Helper()
 	kb := boardKanban(t, board)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	testwait.UntilDo(t, 10*time.Second, "the board to "+what, func() {
 		kb.Update()
 		board.Update()
-		if cond() {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("board did not %s in time", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	}, cond)
 }
 
 func boardKanban(t *testing.T, board *Board) *inputs.Kanban {
@@ -1458,14 +1451,17 @@ func TestBoard_CardChangedFollowsTheMinute(t *testing.T) {
 	})
 	// Let the first fetches settle, so the count below is steady.
 	settled := len(boardScopeQueries(fake))
-	for i := 0; i < 20; i++ {
+	testwait.Quiet(t, 100*time.Millisecond, "the first fetches to settle", func() {
 		kb.Update()
 		board.Update()
-		time.Sleep(5 * time.Millisecond)
-		if n := len(boardScopeQueries(fake)); n != settled {
-			settled, i = n, 0
+	}, func() bool {
+		n := len(boardScopeQueries(fake))
+		if n == settled {
+			return false
 		}
-	}
+		settled = n
+		return true
+	})
 	tile, _ := core.FindByID(board, "Board1.card.queued.t1").(*inputs.Card)
 	if tile == nil {
 		t.Fatal("t1 tile not found")
@@ -1474,11 +1470,12 @@ func TestBoard_CardChangedFollowsTheMinute(t *testing.T) {
 	pumpBoard(t, board, "move t1's Changed caption on", func() bool {
 		return boardCaption(board, "t1") == "13m"
 	})
-	for i := 0; i < 10; i++ {
+	testwait.StaysDo(t, 50*time.Millisecond, "the minute's turn not to request tickets", func() {
 		kb.Update()
 		board.Update()
-		time.Sleep(5 * time.Millisecond)
-	}
+	}, func() bool {
+		return len(boardScopeQueries(fake)) == settled
+	})
 	if n := len(boardScopeQueries(fake)); n != settled {
 		t.Errorf("the minute's turn made %d tickets request(s), want none", n-settled)
 	}
@@ -1494,14 +1491,17 @@ func settleBoard(t *testing.T, board *Board, fake *boardFake) {
 	t.Helper()
 	kb := boardKanban(t, board)
 	tq, eq := len(boardScopeQueries(fake)), len(boardExtrasQueries(fake))
-	for i := 0; i < 30; i++ {
+	testwait.Quiet(t, 150*time.Millisecond, "board queries to settle", func() {
 		kb.Update()
 		board.Update()
-		time.Sleep(5 * time.Millisecond)
-		if n, m := len(boardScopeQueries(fake)), len(boardExtrasQueries(fake)); n != tq || m != eq {
-			tq, eq, i = n, m, 0
+	}, func() bool {
+		n, m := len(boardScopeQueries(fake)), len(boardExtrasQueries(fake))
+		if n == tq && m == eq {
+			return false
 		}
-	}
+		tq, eq = n, m
+		return true
+	})
 }
 
 // TestBoard_ExtrasOneRequestPerLoad: loading the page makes exactly one

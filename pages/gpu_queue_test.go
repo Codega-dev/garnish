@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"image"
 	"io"
 	"math"
@@ -623,18 +624,7 @@ func (s *gpuStubServer) calls(path string) []map[string]any {
 // findChild, never a fataling helper such as childByLabel.
 func pumpGPU(t *testing.T, g *GpuQueue, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		g.Update()
-		if cond() {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	g.Update()
-	if !cond() {
-		t.Fatalf("condition not reached; status = %q", g.status)
-	}
+	testwait.UntilDo(t, 5*time.Second, "condition", g.Update, cond)
 }
 
 // A rule save posts the WHOLE list: the untouched rules ride along beside
@@ -843,7 +833,9 @@ func TestGPUPagePollLifecycle(t *testing.T) {
 // show (OnAppear).
 func TestGPUQueueConstructionFetchesNothing(t *testing.T) {
 	g := newGPUPageForTest(t, gpuqueue.View{})
-	time.Sleep(100 * time.Millisecond)
+	testwait.Stays(t, 100*time.Millisecond, "constructing the page not to start work", func() bool {
+		return len(g.pendingUI) == 0 && g.pollStop == nil
+	})
 	if n := len(g.pendingUI); n != 0 {
 		t.Errorf("constructing the page queued %d UI closures; a fetch started on its own", n)
 	}

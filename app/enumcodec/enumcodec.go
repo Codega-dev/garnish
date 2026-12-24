@@ -75,6 +75,8 @@ func init() {
 	// category). It is a designer-editable enum on three fields — the
 	// position axis and both value axes — so it needs a codec to round-trip.
 	register[charts.ScaleKind]("charts.ScaleKind")
+	register[charts.FlowAlign]("charts.FlowAlign")
+	register[charts.LinkColorMode]("charts.LinkColorMode")
 	register[inputs.AccordionIconPosition]("inputs.AccordionIconPosition")
 	register[inputs.DrawerAnchor]("inputs.DrawerAnchor")
 	register[inputs.DrawerVariant]("inputs.DrawerVariant")

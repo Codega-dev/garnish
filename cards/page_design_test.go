@@ -2,6 +2,7 @@ package cards
 
 import (
 	"context"
+	"example.com/garnish/internal/testwait"
 	"image"
 	"strings"
 	"sync"
@@ -196,12 +197,7 @@ func testPageView(t *testing.T, b pagedesign.Bundle) (*PageDesignView, *fakePage
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 200 && !cond(); i++ {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !cond() {
-		t.Fatal("condition never held")
-	}
+	testwait.Until(t, time.Second, "condition", cond)
 }
 
 // waitPump is waitFor for results a goroutine posts to the UI thread: the

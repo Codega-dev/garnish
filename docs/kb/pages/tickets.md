@@ -11,8 +11,7 @@ watching running work on a kanban board instead, see the [Board
 page](board.md).
 
 <!-- Repo-side source for the server page garnish/pages/tickets.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Inclusion
 

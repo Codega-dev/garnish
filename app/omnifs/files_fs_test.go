@@ -3,6 +3,7 @@ package omnifs
 import (
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -250,15 +251,10 @@ func testItoaFs(n int) string {
 	return string(b)
 }
 
-func pump(fs *FilesFS, cond func() bool) bool {
-	for i := 0; i < 400; i++ {
-		fs.Poll()
-		if cond() {
-			return true
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	return false
+func pump(t *testing.T, fs *FilesFS, cond func() bool) bool {
+	t.Helper()
+	testwait.UntilDo(t, 2*time.Second, "files fs condition", fs.Poll, cond)
+	return true
 }
 
 func newTestFilesFS(t *testing.T) (*FilesFS, *mockFilesServer) {
@@ -288,7 +284,7 @@ func readDir(t *testing.T, fs *FilesFS, p string) []files.FileEntry {
 		}
 		got, done = e, true
 	})
-	if !pump(fs, func() bool { return done }) {
+	if !pump(t, fs, func() bool { return done }) {
 		t.Fatalf("ReadDir(%q) did not deliver", p)
 	}
 	return got
@@ -323,7 +319,7 @@ func TestFilesFS_WriteIntoFolderSetsFolderAndAppears(t *testing.T) {
 		}
 		wrote = true
 	})
-	if !pump(fs, func() bool { return wrote }) {
+	if !pump(t, fs, func() bool { return wrote }) {
 		t.Fatal("WriteFile did not deliver")
 	}
 	r := m.findByFolderName("docs", "new.md")
@@ -352,7 +348,7 @@ func TestFilesFS_ReadDownloads(t *testing.T) {
 		}
 		data, done = b, true
 	})
-	if !pump(fs, func() bool { return done }) {
+	if !pump(t, fs, func() bool { return done }) {
 		t.Fatal("ReadFile did not deliver")
 	}
 	if string(data) != "the guide" {
@@ -374,7 +370,7 @@ func TestFilesFS_UploadInheritsParentGroup(t *testing.T) {
 		}
 		wrote = true
 	})
-	if !pump(fs, func() bool { return wrote }) {
+	if !pump(t, fs, func() bool { return wrote }) {
 		t.Fatal("WriteFile did not deliver")
 	}
 	r := m.findByFolderName("docs/reports", "new.md")
@@ -397,7 +393,7 @@ func TestFilesFS_PostUploadCloudinary(t *testing.T) {
 		}
 		wrote = true
 	})
-	if !pump(fs, func() bool { return wrote }) {
+	if !pump(t, fs, func() bool { return wrote }) {
 		t.Fatal("WriteFile did not deliver")
 	}
 	r := m.findByFolderName("", "pic.png")
@@ -427,7 +423,7 @@ func TestFilesFS_AttachReferenceFromPicker(t *testing.T) {
 		}
 		attached = true
 	})
-	if !pump(fs, func() bool { return attached }) {
+	if !pump(t, fs, func() bool { return attached }) {
 		t.Fatal("AttachReference did not deliver")
 	}
 	if gotPickerType != "google-drive" {
@@ -449,7 +445,7 @@ func TestFilesFS_AttachReferenceNoPickerErrors(t *testing.T) {
 	fs, _ := newTestFilesFS(t)
 	var gotErr error
 	fs.AttachReference("drive", "", func(err error) { gotErr = err })
-	if !pump(fs, func() bool { return gotErr != nil }) {
+	if !pump(t, fs, func() bool { return gotErr != nil }) {
 		t.Fatal("AttachReference with no picker should report an error")
 	}
 }
@@ -470,7 +466,7 @@ func TestFilesFS_AttachReferenceMultipleFiles(t *testing.T) {
 		gotErr = err
 		attached = true
 	})
-	if !pump(fs, func() bool { return attached }) {
+	if !pump(t, fs, func() bool { return attached }) {
 		t.Fatal("AttachReference did not deliver")
 	}
 	if gotErr == nil {
@@ -499,7 +495,7 @@ func TestFilesFS_AttachReferenceFolderExpansion(t *testing.T) {
 		}
 		attached = true
 	})
-	if !pump(fs, func() bool { return attached }) {
+	if !pump(t, fs, func() bool { return attached }) {
 		t.Fatal("AttachReference did not deliver")
 	}
 	if m.findByFolderName("docs/invoices/2024", "report.pdf") == nil {
@@ -520,7 +516,7 @@ func TestFilesFS_AttachReferenceEmptyPickIsNoop(t *testing.T) {
 		}
 		attached = true
 	})
-	if !pump(fs, func() bool { return attached }) {
+	if !pump(t, fs, func() bool { return attached }) {
 		t.Fatal("AttachReference did not deliver")
 	}
 }
@@ -536,7 +532,7 @@ func TestFilesFS_MkdirCreatesFolder(t *testing.T) {
 		}
 		made = true
 	})
-	if !pump(fs, func() bool { return made }) {
+	if !pump(t, fs, func() bool { return made }) {
 		t.Fatal("Mkdir did not deliver")
 	}
 	// The new (empty) folder is a real Folders row, so it shows at root...

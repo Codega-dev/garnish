@@ -66,7 +66,6 @@ var pkgDocBacklog = map[string]string{
 	"conformance/pagecheck":   "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"conformance/runtime":     "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"internal/ltree":          "pre-existing: no doc.go yet; write the invariant and delete the entry",
-	"models":                  "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"pages/models":            "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"pkg/icons":               "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"pkg/icons/material":      "pre-existing: no doc.go yet; write the invariant and delete the entry",

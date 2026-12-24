@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/atomicfile"
 
 	"github.com/ricochet2200/glimmer/render"
@@ -55,7 +56,7 @@ type state struct {
 	chrome EditorChrome
 }
 
-// persisted is the on-disk shape: the Tokens (flattened, so a file written
+// persisted is the stored shape, in the file and in the browser alike: the Tokens (flattened, so a file written
 // before EditorChrome existed still loads) plus the editor chrome.
 type persisted struct {
 	theme.Tokens
@@ -91,20 +92,29 @@ var (
 	ready              bool
 	undoStack          []state
 	redoStack          []state
-	lastKey            string    // coalescing key of the most recent edit
-	lastAt             time.Time // time of the most recent edit
-	storePath          string    // "" disables persistence (tests, headless tools)
+	lastKey            string              // coalescing key of the most recent edit
+	lastAt             time.Time           // time of the most recent edit
+	storePath          string              // the theme file; "" when there is none (tests, headless tools, the browser)
+	browser            appsettings.KVStore // the browser build's store, used instead of storePath; nil elsewhere
 	pendingLoadProblem string
 )
 
+// browserKey is the localStorage key holding the theme in the browser build,
+// which has no file system. A damaged value moves to browserKey plus a
+// .damaged-<timestamp> suffix.
+const browserKey = "garnish_theme"
+
 // EnablePersistence points themestate at a JSON file under the user config dir
-// so every edit is saved immediately and reloaded by the next Init. The app
-// calls this once at startup *before* Init; tools and tests that skip it stay
-// purely in memory (no file is read or written).
+// (in the browser build: at the garnish_theme key of localStorage, holding the
+// same JSON) so every edit is saved immediately and reloaded by the next Init.
+// The app calls this once at startup *before* Init; tools and tests that skip
+// it stay purely in memory (nothing is read or written).
 func EnablePersistence() {
 	mu.Lock()
 	defer mu.Unlock()
-	storePath = defaultStorePath()
+	if browser = appsettings.BrowserStore(); browser == nil {
+		storePath = defaultStorePath()
+	}
 }
 
 // defaultStorePath is <user-config-dir>/garnish/theme.json, mirroring
@@ -117,16 +127,19 @@ func defaultStorePath() string {
 	return filepath.Join(dir, "garnish", "theme.json")
 }
 
-// persist writes the current logical tokens to storePath. A disabled store is a
-// no-op. IO/encode errors are returned to the caller; internal callers that
+// persist writes the current logical tokens to the browser store or, without
+// one, to storePath. A disabled store is a no-op. IO/encode errors are returned to the caller; internal callers that
 // cannot surface them discard the result. Caller holds mu.
 func persist() error {
-	if storePath == "" {
+	if browser == nil && storePath == "" {
 		return nil
 	}
 	data, err := json.MarshalIndent(persisted{Tokens: logical, EditorChrome: chrome, TypeScale: currentTypeScale, ColorRecipe: currentColorRecipe}, "", "  ")
 	if err != nil {
 		return err
+	}
+	if browser != nil {
+		return browser.Set(browserKey, string(data))
 	}
 	if err := os.MkdirAll(filepath.Dir(storePath), 0o755); err != nil {
 		return err
@@ -143,25 +156,22 @@ func persist() error {
 // Unmarshalling into the fully-derived base means a Tokens field added since the
 // file was written keeps its built-in default rather than zeroing out. A missing
 // file leaves base untouched. A file that exists but cannot be read or parsed
-// is renamed aside with a .damaged-<timestamp> suffix, the base is loaded, and a
-// pending load problem is recorded so the user can be told. Caller holds mu.
+// is moved aside with a .damaged-<timestamp> suffix, the base is loaded, and a
+// pending load problem is recorded so the user can be told. All of this holds
+// for the browser's stored value as it does for the file. Caller holds mu.
 func loadPersisted(base theme.Tokens, baseChrome EditorChrome) (theme.Tokens, EditorChrome) {
-	if storePath == "" {
+	data, err := readStore()
+	if err != nil {
+		reportDamagedStore(err)
 		return base, baseChrome
 	}
-	data, err := os.ReadFile(storePath)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			damaged := renameDamagedStore()
-			pendingLoadProblem = fmt.Sprintf("the saved theme could not be read (%v); the damaged copy is at %s", err, damaged)
-		}
+	if data == nil {
 		return base, baseChrome
 	}
 	data = migrateLegacyKeys(data)
 	p := persisted{Tokens: base, EditorChrome: baseChrome}
 	if err := json.Unmarshal(data, &p); err != nil {
-		damaged := renameDamagedStore()
-		pendingLoadProblem = fmt.Sprintf("the saved theme could not be read (%v); the damaged copy is at %s", err, damaged)
+		reportDamagedStore(err)
 		return base, baseChrome
 	}
 	// Migration: a file written before the base size moved to 18 carries
@@ -178,11 +188,47 @@ func loadPersisted(base theme.Tokens, baseChrome EditorChrome) (theme.Tokens, Ed
 	return p.Tokens, p.EditorChrome
 }
 
-// renameDamagedStore moves the current store aside with a .damaged-<timestamp>
-// suffix so a later save cannot overwrite it. It returns the destination path
-// (or the original path if the rename failed).
-func renameDamagedStore() string {
-	dst := storePath + ".damaged-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+// readStore returns the saved theme's JSON, or nil when persistence is off or
+// nothing has been saved. Caller holds mu.
+func readStore() ([]byte, error) {
+	if browser != nil {
+		if v := browser.Get(browserKey); v != "" {
+			return []byte(v), nil
+		}
+		return nil, nil
+	}
+	if storePath == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(storePath)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// reportDamagedStore moves the unreadable store aside and records the load
+// problem to tell the user, naming the copy's path only where there is a file.
+// Caller holds mu.
+func reportDamagedStore(cause error) {
+	suffix := ".damaged-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if browser != nil {
+		// Only a stored copy lets the original go; a refused one (a full
+		// storage) leaves the value in place until the next theme edit.
+		if browser.Set(browserKey+suffix, browser.Get(browserKey)) == nil {
+			_ = browser.Set(browserKey, "")
+		}
+		pendingLoadProblem = fmt.Sprintf("the saved theme could not be read (%v); a copy of it is kept in this browser's storage", cause)
+		return
+	}
+	pendingLoadProblem = fmt.Sprintf("the saved theme could not be read (%v); the damaged copy is at %s", cause, renameDamagedStore(suffix))
+}
+
+// renameDamagedStore moves the theme file aside under the given suffix so a
+// later save cannot overwrite it. It returns the destination path (or the
+// original path if the rename failed).
+func renameDamagedStore(suffix string) string {
+	dst := storePath + suffix
 	if err := os.Rename(storePath, dst); err != nil {
 		return storePath
 	}
