@@ -9,8 +9,7 @@ and patches the user's diagram edits into the draft the server receives.
 and imports the schema on appear.
 
 <!-- Repo-side source for the server page garnish/pages/uml.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## What the user can do
 

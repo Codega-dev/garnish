@@ -4,8 +4,7 @@ The Files page is the explorer plus editor tabs over the omni Files store.
 Prose tabs (Markdown, DOCX) carry a comment margin beside the sheet.
 
 <!-- Repo-side source for the server page garnish/pages/files.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Comment margin
 

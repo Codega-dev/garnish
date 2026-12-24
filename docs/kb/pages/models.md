@@ -10,8 +10,7 @@ entailment rows. `NewModels` builds the page and binds the Runs sources;
 `pendingUI`.
 
 <!-- Repo-side source for the server page garnish/pages/models.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## What the user can do
 

@@ -5,8 +5,7 @@ designed for it. A person who just made a table through an AI client
 opens Data, picks it, and works in it like a spreadsheet.
 
 <!-- Repo-side source for the server page garnish/pages/data-browser.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Shape
 

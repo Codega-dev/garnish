@@ -26,8 +26,7 @@ rows; the Tree rules the two apart with a line a step stronger than the
 row dividers.
 
 <!-- Repo-side source for the server page garnish/pages/plugins.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Verdict and switch
 

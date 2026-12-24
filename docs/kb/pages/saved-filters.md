@@ -7,8 +7,7 @@ filter, saves the live query under a name, and picks which of their
 filters is the default the table opens with.
 
 <!-- Repo-side source for the server page garnish/pages/saved-filters.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Where the store is installed
 
