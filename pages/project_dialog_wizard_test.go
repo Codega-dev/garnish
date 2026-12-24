@@ -7,20 +7,21 @@ import (
 	"testing"
 
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// TestProjectDialogWizardSteps pins the stepper shape: four steps in
-// Project/Layout/Theme/Plugins order with the first active, Back disabled
+// TestProjectDialogWizardSteps pins the stepper shape: three steps in
+// Project/Layout/Theme order with the first active, Back disabled
 // and Next enabled at open.
 func TestProjectDialogWizardSteps(t *testing.T) {
 	d := NewProjectDialog()
-	if got := d.StepCount(); got != 4 {
-		t.Fatalf("StepCount = %d, want 4", got)
+	if got := d.StepCount(); got != 3 {
+		t.Fatalf("StepCount = %d, want 3", got)
 	}
-	want := []string{"Project", "Layout", "Theme", "Plugins"}
+	want := []string{"Project", "Layout", "Theme"}
 	for i, label := range want {
 		if got := d.stepper.StepLabel(i); got != label {
 			t.Errorf("step %d label = %q, want %q", i, got, label)
@@ -40,15 +41,13 @@ func TestProjectDialogWizardNav(t *testing.T) {
 	d := NewProjectDialog()
 	d.goNext()
 	d.goNext()
-	d.goNext()
-	if got := d.ActiveStep(); got != 3 {
-		t.Fatalf("ActiveStep = %d, want 3", got)
+	if got := d.ActiveStep(); got != 2 {
+		t.Fatalf("ActiveStep = %d, want 2", got)
 	}
 	d.goNext() // clamped at the end
-	if got := d.ActiveStep(); got != 3 {
-		t.Fatalf("ActiveStep after over-Next = %d, want 3", got)
+	if got := d.ActiveStep(); got != 2 {
+		t.Fatalf("ActiveStep after over-Next = %d, want 2", got)
 	}
-	d.goBack()
 	d.goBack()
 	d.goBack()
 	d.goBack() // clamped at the start
@@ -150,53 +149,35 @@ func TestPickerDirSeed(t *testing.T) {
 	}
 }
 
-// TestProjectDialogPluginSelection pins the Plugins step: the checkbox
-// offers every core omni plugin and the selection follows display order.
-func TestProjectDialogPluginSelection(t *testing.T) {
-	d := NewProjectDialog()
-	if len(CorePlugins) != 10 {
-		t.Fatalf("len(CorePlugins) = %d, want 10", len(CorePlugins))
-	}
-	d.plugins.Selected = map[int]bool{1: true, 8: true}
-	got := d.PluginSelection()
-	if len(got) != 2 || got[0] != "chat" || got[1] != "search" {
-		t.Fatalf("PluginSelection = %q, want [chat search]", got)
-	}
-}
-
-// TestCreateNewProjectWithOptions_Plugins scaffolds a project with two
-// plugins and checks each gets a page stub, the manifest records them, and
-// the shell references the generated pages.
-func TestCreateNewProjectWithOptions_Plugins(t *testing.T) {
+// TestCreateNewProjectWithOptions_NoPluginPages confirms a new project has no
+// plugin page stub and no configs/plugins.json, and the scaffolded project
+// still builds.
+func TestCreateNewProjectWithOptions_NoPluginPages(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "proj")
-	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindBootstrap, Plugins: []string{"search", "wiki"}}
+	opts := ProjectOptions{Shell: models.LayoutRailName(), Kind: ProjectKindBootstrap}
 	if err := CreateNewProjectWithOptions(dir, opts); err != nil {
 		t.Fatalf("CreateNewProjectWithOptions: %v", err)
 	}
-	for _, slug := range []string{"search", "wiki"} {
-		stub, err := os.ReadFile(filepath.Join(dir, "pages", "plugin_"+slug+".go"))
-		if err != nil {
-			t.Fatalf("read plugin stub %s: %v", slug, err)
-		}
-		if !strings.Contains(string(stub), pluginType(slug)) {
-			t.Errorf("plugin stub %s missing type %q", slug, pluginType(slug))
-		}
+	if _, err := os.Stat(filepath.Join(dir, "configs", "plugins.json")); err == nil {
+		t.Errorf("configs/plugins.json exists, want absent")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("stat plugins.json: %v", err)
 	}
-	manifest, err := os.ReadFile(filepath.Join(dir, "configs", "plugins.json"))
+	entries, err := os.ReadDir(filepath.Join(dir, "pages"))
 	if err != nil {
-		t.Fatalf("read plugins.json: %v", err)
+		t.Fatalf("read pages dir: %v", err)
 	}
-	if !strings.Contains(string(manifest), "search") || !strings.Contains(string(manifest), "wiki") {
-		t.Errorf("plugins.json missing selections: %s", manifest)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "plugin_") {
+			t.Errorf("unexpected plugin page stub: %s", e.Name())
+		}
 	}
 	shell, err := os.ReadFile(filepath.Join(dir, "pages", "main_widget.glimmer.go"))
 	if err != nil {
 		t.Fatalf("read scaffolded layout: %v", err)
 	}
-	for _, slug := range []string{"search", "wiki"} {
-		if !strings.Contains(string(shell), "New"+pluginType(slug)+"()") {
-			t.Errorf("shell missing plugin page %q", pluginType(slug))
-		}
+	if strings.Contains(string(shell), "plugin_") {
+		t.Errorf("shell references plugin pages: %s", shell)
 	}
 }
 
@@ -346,5 +327,96 @@ func TestCreateNewProjectWithOptions_Theme(t *testing.T) {
 	}
 	if !strings.Contains(string(main), "ApplyProjectTheme()") {
 		t.Error("main.go missing ApplyProjectTheme call")
+	}
+}
+
+// TestOpenProject_LegacyPluginFiles confirms a folder carrying the pre-removal
+// plugin artifacts (configs/plugins.json and pages/plugin_*.go) still opens
+// without an error.
+func TestOpenProject_LegacyPluginFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "proj")
+	pagesDir := filepath.Join(dir, "pages")
+	if err := os.MkdirAll(pagesDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "configs"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	stub := `package pages
+
+import (
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+)
+
+// PluginSearchPage is the search omni plugin page, generated by the New
+// Project wizard's Plugins step. TODO: wire its client to configs/plugins.json.
+type PluginSearchPage struct {
+	*core.BaseWidget
+}
+
+// NewPluginSearchPage creates and returns a new PluginSearchPage.
+func NewPluginSearchPage() *PluginSearchPage {
+	p := &PluginSearchPage{BaseWidget: core.NewBaseWidget("plugin-search")}
+	p.Build()
+	return p
+}
+
+// Build lays out the Search plugin page.
+func (p *PluginSearchPage) Build() {
+	p.SetLayout(layout.NewVerticalLayout(8))
+	p.AddChild(inputs.NewLabel("plugin-search-title", "Search"))
+}
+`
+	if err := os.WriteFile(filepath.Join(pagesDir, "plugin_search.go"), []byte(stub), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mainWidget := `package pages
+
+import (
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+)
+
+type MainWidget struct {
+	*core.BaseWidget
+}
+
+func NewMainWidget() *MainWidget {
+	mw := &MainWidget{BaseWidget: core.NewBaseWidget("main")}
+	mw.Build()
+	return mw
+}
+
+func (mainWidget *MainWidget) Build() {
+	mainWidget.SetLayout(layout.NewVerticalLayout(0))
+	main_shell := inputs.NewAppShell("main-shell")
+	plugin_search := NewPluginSearchPage()
+	main_shell.AddPage("Search", "extension", plugin_search)
+	mainWidget.AddChild(main_shell)
+}
+`
+	if err := os.WriteFile(filepath.Join(pagesDir, "main_widget.glimmer.go"), []byte(mainWidget), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "configs", "plugins.json"), []byte(`{"plugins":["search"]}`+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteProjectMarker(dir, "Proj", "pages/main_widget.glimmer.go"); err != nil {
+		t.Fatal(err)
+	}
+
+	d := newTestDesigner(t)
+	var notes []notify.Note
+	d.OpenProject(dir, notify.Func(func(n notify.Note) { notes = append(notes, n) }))
+	for _, n := range notes {
+		if n.Kind == notify.Error {
+			t.Fatalf("OpenProject reported error: %s", n.Text)
+		}
+	}
+	if got := d.ProjectRoot(); got != dir {
+		t.Fatalf("ProjectRoot = %q, want %q (notes %v)", got, dir, notes)
 	}
 }

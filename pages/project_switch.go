@@ -60,7 +60,6 @@ func (s *MainPage) wireProjectSwitch(notifyFn notify.Func) {
 // server the content came from. Mirrors confirmSwitchProject's Save /
 // Discard / Cancel shape.
 func (s *MainPage) confirmSwitchProjectEditors(continueOpen func()) {
-	b := s.Bounds()
 	dlg := dialogs.NewDialog("project-switch-editors-confirm")
 	dlg.Title = "Switch project without saving?"
 	dlg.SetParent(s)
@@ -100,7 +99,7 @@ func (s *MainPage) confirmSwitchProjectEditors(continueOpen func()) {
 	dlg.AddAction(cancel)
 	dlg.AddAction(discard)
 	dlg.AddAction(save)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(s))
 }
 
 // applyProjectServer retargets server-bound state after a switch

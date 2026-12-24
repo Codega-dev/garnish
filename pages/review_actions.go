@@ -99,7 +99,6 @@ func (r *Models) zoomPreview() {
 		r.setStatus("nothing to preview")
 		return
 	}
-	b := r.Bounds()
 	dlg := dialogs.NewDialog("review-zoom")
 	dlg.Title = "Native size — candidate vs baseline"
 	dlg.MaxWidthVariant = dialogs.DialogMaxWidthXL
@@ -119,7 +118,7 @@ func (r *Models) zoomPreview() {
 	closeBtn.SetVariant(theme.ButtonText)
 	closeBtn.SubscribeClicked(func() { dlg.Close() })
 	dlg.AddAction(closeBtn)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(r))
 }
 
 // setTrainingActionsVisible shows the question row through the panel and

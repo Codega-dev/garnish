@@ -71,6 +71,23 @@ func statCardCurrencyShot() core.Widget {
 func shotTable() []shot {
 	shots := []shot{
 		{name: "garnish-palette", w: 280, h: 480, make: buildPalette},
+		{name: "garnish-project-dialog", w: 720, h: 560, make: func() core.Widget {
+			return pages.NewProjectDialog()
+		}},
+		{name: "garnish-project-dialog-layout", w: 720, h: 560, make: func() core.Widget {
+			d := pages.NewProjectDialog()
+			if st, ok := core.FindByID(d, "project-dialog-stepper").(*inputs.Stepper); ok {
+				st.SetActiveStep(1)
+			}
+			return d
+		}},
+		{name: "garnish-project-dialog-theme", w: 720, h: 560, make: func() core.Widget {
+			d := pages.NewProjectDialog()
+			if st, ok := core.FindByID(d, "project-dialog-stepper").(*inputs.Stepper); ok {
+				st.SetActiveStep(2)
+			}
+			return d
+		}},
 		{name: "garnish-palette-accordion", w: 260, h: 340, make: paletteShot([]pages.PaletteSection{{
 			Title: "Inputs",
 			Entries: []pages.PaletteEntry{
