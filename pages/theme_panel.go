@@ -615,10 +615,20 @@ func baseFontField() intField {
 // migration that would let this move.
 func fontPreviewRenderRow(opts []fontOption) func(canvas.Surface, render.Rect, int, string) {
 	return func(dst canvas.Surface, rect render.Rect, idx int, label string) {
-		if idx < 0 || idx >= len(opts) {
+		if idx < 0 {
 			return
 		}
-		o := opts[idx]
+		var o fontOption
+		switch {
+		case idx < len(opts):
+			o = opts[idx]
+		case len(opts) > 0:
+			// A row appended after the picker was seeded (an installed
+			// family): draw its own name in its own face.
+			o = fontOption{label: label, family: opts[0].family, custom: label}
+		default:
+			return
+		}
 		render.DrawFontPreview(dst, label, rect, theme.Active().Tokens.OnSurface, o.family, o.custom, render.UIEm())
 	}
 }

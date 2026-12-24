@@ -103,7 +103,7 @@ func (f *Files) SetFonts(env *fontstore.Env) {
 			client = localfonts.Default
 		}
 		f.localFonts = newLocalFontsState(client, f.notify)
-		f.localFonts.start()
+		go f.localFonts.start()
 	}
 }
 

@@ -57,9 +57,17 @@ func installFontLoader(reg *fontstore.FaceRegistry) {
 			return data, nil
 		}
 		if localfonts.Supported() {
-			if data, err := localfonts.Default.Load(context.Background(), family, hasAsset, download); err == nil {
-				return data, nil
+			data, err := localfonts.Default.Load(context.Background(), family, hasAsset, download)
+			if err == nil && !hasAsset {
+				// A family without an asset resolves from the installed
+				// files: register its italic file as the italic cut too.
+				go func() {
+					if ib, ierr := localfonts.Default.LoadItalic(context.Background(), family, false); ierr == nil {
+						_ = reg.RegisterItalic(family, ib)
+					}
+				}()
 			}
+			return data, err
 		}
 		return download(family)
 	})

@@ -78,7 +78,7 @@ func (p *ThemePage) SetFonts(env *fontstore.Env) {
 		wireFontPickerStore(fp, env)
 		p.localFonts.attach(fp)
 	})
-	p.localFonts.start()
+	go p.localFonts.start()
 }
 
 // SetNotify wires the shell's toast sink into the Theme page so a failed
