@@ -1,10 +1,11 @@
 package pages
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
+	"bytes"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +15,6 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/notify"
-	"example.com/garnish/app/servernotices"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/nav"
@@ -116,59 +116,9 @@ func newServerNoticesShell(t *testing.T) *MainPage {
 		router.HandleRoute("tickets", s.ticketsRoute)
 		router.HandleRoute("wiki", s.wikiRoute)
 	}
-	// Wire the same dismiss/action handlers newMainPage installs, so the
-	// tests exercise them without building a full shell.
-	if list, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); list != nil {
-		list.SubscribeDismissed(func(ev inputs.RowActivated) {
-			key := string(ev.Key)
-			if !strings.HasPrefix(key, "server:") {
-				return
-			}
-			if s.serverNoticesSource == nil {
-				return
-			}
-			id := strings.TrimPrefix(key, "server:")
-			ctx := s.serverNoticesCtx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			src := s.serverNoticesSource
-			go func() {
-				if err := servernotices.Dismiss(ctx, src, id); err != nil {
-					s.postUI(func() {
-						if s.env.Notify != nil {
-							s.env.Notify.Error("server-notice:"+id, "notice could not be dismissed")
-						}
-					})
-				}
-			}()
-		})
-		list.SubscribeActionTapped(func(ev inputs.RowActivated) {
-			key := string(ev.Key)
-			if !strings.HasPrefix(key, "server:") {
-				return
-			}
-			if s.serverNoticesSource == nil {
-				return
-			}
-			id := strings.TrimPrefix(key, "server:")
-			ctx := s.serverNoticesCtx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			src := s.serverNoticesSource
-			go func() {
-				_ = servernotices.Dismiss(ctx, src, id)
-			}()
-			if l, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); l != nil {
-				l.Remove(key)
-			}
-			if s.serverNoticesShown != nil {
-				delete(s.serverNoticesShown, key)
-				delete(s.serverNoticesMarked, key)
-			}
-		})
-	}
+	// Use the production wiring so the tests exercise the same handlers
+	// newMainPage installs.
+	s.wireServerNotices()
 	if appsettings.Load().HasDataToken() {
 		s.startServerNotices()
 	}
@@ -367,7 +317,7 @@ func TestServerNotices_SignOutClearsThem(t *testing.T) {
 	cfg := appsettings.Load()
 	cfg.APIKey = ""
 	_ = appsettings.Save(cfg)
-	s.stopServerNotices()
+	s.refreshAuthGate()
 	pumpServerFrames(s, 10)
 	if len(mainToasts(t, s)) != 0 {
 		t.Fatalf("toasts after sign-out = %d, want 0", len(mainToasts(t, s)))
@@ -380,10 +330,23 @@ func TestServerNotices_UnreadableIsQuiet(t *testing.T) {
 	g.mu.Lock()
 	g.fail = true
 	g.mu.Unlock()
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(prev) })
 	seedTestSettings(t, appsettings.Settings{ServerURL: g.srv.URL, APIKey: "user-key"})
 	s := newServerNoticesShell(t)
 	pumpServerFrames(s, 20)
 	if len(mainToasts(t, s)) != 0 {
 		t.Fatalf("toasts = %d, want 0", len(mainToasts(t, s)))
+	}
+	n := 0
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if strings.Contains(line, "server notifications unavailable") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("log lines = %d, want 1; got %q", n, buf.String())
 	}
 }

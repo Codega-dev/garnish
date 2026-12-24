@@ -228,6 +228,22 @@ Persistent means the toast outlives `AutoHideDuration` and waits for the
 person to dismiss it or for the next note on the same Topic; Info and
 Success expire on their own like every other toast.
 
+**Server notifications.** Signed-in people also see their omni Notifications
+as toasts in `main-toasts`, under keys `server:<notification id>`, so they
+never collide with garnish's own Topics. They carry the row's title, body and
+severity, plus an action button when the row has an `actionLabel` or
+`actionUrl` (an `actionUrl` with no label uses `Open`). `warning` and
+`error` stay until closed; `info` and `success` time out like garnish's own
+and are marked read once shown, so they do not reappear at the next sign-in.
+Closing a toast dismisses the row on the server (a failed dismiss shows
+garnish's ordinary error toast saying the notice could not be dismissed);
+its action button routes to `actionUrl` through the shell's router and then
+dismisses the row. A row dismissed elsewhere (another window, or the server)
+removes its toast. Closing one of garnish's own toasts writes nothing to the
+server. If notifications cannot be read (older server, no permission, no
+connection) the shell shows nothing for them and logs one line per failure
+streak.
+
 **The Topic rule.** A Topic names one subject as `operation:subject`
 (`save:` plus the path, `open:` plus the file, `schema:` plus the table);
 `pages/host_env.go` holds the operation halves. A later note with the same

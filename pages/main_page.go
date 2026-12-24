@@ -433,59 +433,7 @@ func newMainPage(startupProject string) *MainPage {
 
 	// Server notices: closing or acting on a toast dismisses its row; garnish's
 	// own toasts carry no server: key and write nothing.
-	if list, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); list != nil {
-		list.SubscribeDismissed(func(ev inputs.RowActivated) {
-			key := string(ev.Key)
-			if !strings.HasPrefix(key, "server:") {
-				return
-			}
-			src := s.serverNoticesSource
-			if src == nil {
-				return
-			}
-			id := strings.TrimPrefix(key, "server:")
-			ctx := s.serverNoticesCtx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			go func() {
-				if err := servernotices.Dismiss(ctx, src, id); err != nil {
-					s.postUI(func() {
-						if s.env.Notify != nil {
-							s.env.Notify.Error("server-notice:"+id, "notice could not be dismissed")
-						}
-					})
-				}
-			}()
-		})
-		list.SubscribeActionTapped(func(ev inputs.RowActivated) {
-			key := string(ev.Key)
-			if !strings.HasPrefix(key, "server:") {
-				return
-			}
-			src := s.serverNoticesSource
-			if src == nil {
-				return
-			}
-			id := strings.TrimPrefix(key, "server:")
-			ctx := s.serverNoticesCtx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			go func() {
-				if err := servernotices.Dismiss(ctx, src, id); err != nil {
-					log.Printf("garnish: dismissing server notice %s: %v", id, err)
-				}
-			}()
-			if l, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); l != nil {
-				l.Remove(key)
-			}
-			if s.serverNoticesShown != nil {
-				delete(s.serverNoticesShown, key)
-				delete(s.serverNoticesMarked, key)
-			}
-		})
-	}
+	s.wireServerNotices()
 	// The bar's mic, its caption and the history popover wire before
 	// presence: the first applyPresence delivery is what shows or hides the
 	// surface with the controller's lifetime.
@@ -833,6 +781,67 @@ func (s *MainPage) refreshAuthGate() {
 	}
 }
 
+// wireServerNotices registers the main-toasts handlers that turn closing and
+// acting on a server notice into a server-side dismiss. Garnish's own toasts
+// carry no "server:" key and write nothing. Called once during boot.
+func (s *MainPage) wireServerNotices() {
+	list, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
+	if list == nil {
+		return
+	}
+	list.SubscribeDismissed(func(ev inputs.RowActivated) {
+		key := string(ev.Key)
+		if !strings.HasPrefix(key, "server:") {
+			return
+		}
+		src := s.serverNoticesSource
+		if src == nil {
+			return
+		}
+		id := strings.TrimPrefix(key, "server:")
+		ctx := s.serverNoticesCtx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		go func() {
+			if err := servernotices.Dismiss(ctx, src, id); err != nil {
+				s.postUI(func() {
+					if s.env.Notify != nil {
+						s.env.Notify.Error("server-notice:"+id, "notice could not be dismissed")
+					}
+				})
+			}
+		}()
+	})
+	list.SubscribeActionTapped(func(ev inputs.RowActivated) {
+		key := string(ev.Key)
+		if !strings.HasPrefix(key, "server:") {
+			return
+		}
+		src := s.serverNoticesSource
+		if src == nil {
+			return
+		}
+		id := strings.TrimPrefix(key, "server:")
+		ctx := s.serverNoticesCtx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		go func() {
+			if err := servernotices.Dismiss(ctx, src, id); err != nil {
+				log.Printf("garnish: dismissing server notice %s: %v", id, err)
+			}
+		}()
+		if l, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); l != nil {
+			l.Remove(key)
+		}
+		if s.serverNoticesShown != nil {
+			delete(s.serverNoticesShown, key)
+			delete(s.serverNoticesMarked, key)
+		}
+	})
+}
+
 // startServerNotices builds the per-user Notifications feed and starts showing
 // its open rows as toasts in main-toasts. A no-op when no server is
 // configured or the person is not signed in.
@@ -914,11 +923,18 @@ func (s *MainPage) handleServerNoticesPage(page inputs.Page, err error) {
 	current := map[string]bool{}
 	for _, row := range page.Items {
 		notice := servernotices.FromRecord(row.Record)
-		if !servernotices.IsOpen(notice) {
+		key := "server:" + notice.ID
+		// A dismissed row is gone: drop its toast. (The server filters
+		// these out, but a fake/older server may still return them.)
+		if notice.DismissedAt != "" {
 			continue
 		}
-		key := "server:" + notice.ID
 		current[key] = true
+		if !servernotices.IsOpen(notice) {
+			// Read info/success already shown: keep the toast alive until
+			// it times out; only open rows become new toasts.
+			continue
+		}
 		if !s.serverNoticesShown[key] {
 			actionLabel := notice.ActionLabel
 			actionURL := notice.ActionURL
