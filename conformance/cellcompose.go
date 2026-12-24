@@ -14,8 +14,8 @@ const ruleComposedCell = "composed-cell"
 // state handling that manual text layout reimplements. Exported painters
 // (Tree itself, labels, overlays) are legitimate renderers and out of scope;
 // the rule reads the cell trio (Draw+Measure on an unexported type beside
-// SetCellFor) exactly, so a decorative painter sharing a file with a tree
-// can still trip it — Advisory, not Blocking, for that reason.
+// SetCellFor) exactly. Blocking: the real tree carries no findings, so the
+// shape is unambiguous in practice.
 func CheckComposedCell(cfg Config) []Finding {
 	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
 		if cfg.exempt(ruleComposedCell, f.Key) {
@@ -63,7 +63,7 @@ func CheckComposedCell(cfg Config) []Finding {
 				continue
 			}
 			out = append(out, Finding{
-				File: f.Abs, Line: f.line(drawPos[name].Pos()), Rule: ruleComposedCell, Severity: Advisory,
+				File: f.Abs, Line: f.line(drawPos[name].Pos()), Rule: ruleComposedCell, Severity: Blocking,
 				Message: "custom-drawn tree cell — compose a Label (IconName for the glyph) and a Container instead of Draw+Measure; keeps ellipsis, tint, and state handling",
 			})
 		}

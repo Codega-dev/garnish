@@ -2,7 +2,7 @@
 
 A persisted record binding must name at least one field (`dead-record-scope`).
 
-**Severity:** Advisory.
+**Severity:** Blocking.
 
 **Scope:** `garnish/...`.
 
@@ -11,8 +11,8 @@ A persisted record binding must name at least one field (`dead-record-scope`).
 ## Why
 
 A `models.RecordBinding{…}` descriptor without a `Fields` entry re-fetches a
-row on every key change and shows none of it. The rule is Advisory because a
-scope is legitimately field-less mid-configuration, but it must not survive to
+row on every key change and shows none of it. The rule is Blocking because a
+scope is legitimately field-less only mid-configuration and must not survive to
 a commit. It sits beside the wiring rules in
 [hand-wiring.md](hand-wiring.md).
 

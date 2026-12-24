@@ -35,6 +35,9 @@ func TestCheckTabReinvent_flagsButtonsDrivingStack(t *testing.T) {
 	if n := len(findingsIn(got, "tabs.go")); n != 1 {
 		t.Errorf("hand-rolled tabs: want 1 finding, got %d: %+v", n, findingsIn(got, "tabs.go"))
 	}
+	if fs := findingsIn(got, "tabs.go"); len(fs) == 1 && fs[0].Severity != Blocking {
+		t.Errorf("tab-reinvent must be Blocking, got %v", fs[0].Severity)
+	}
 	for _, name := range []string{"real.go", "single.go", "buttons.go"} {
 		if n := len(findingsIn(got, name)); n != 0 {
 			t.Errorf("%s: want 0 findings, got %d: %+v", name, n, findingsIn(got, name))

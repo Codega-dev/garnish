@@ -9,7 +9,7 @@ const inputsImport = "github.com/ricochet2200/glimmer/inputs"
 var composeConstructors = map[string]bool{"NewImage": true, "NewLabel": true}
 var clickHandlers = map[string]bool{"OnMouseDown": true, "OnMouseUp": true, "OnClick": true, "OnPress": true}
 
-// CheckComposeDontRepaint (advisory) flags a bare inputs.Image / inputs.Label
+// CheckComposeDontRepaint flags a bare inputs.Image / inputs.Label
 // that has a click handler assigned — a hand-rolled button that loses ripple,
 // focus ring, and theme reactivity. Compose a Button instead (use the Icon
 // variant for an icon-only button). The var must be initialized from
@@ -44,7 +44,7 @@ func CheckComposeDontRepaint(cfg Config) []Finding {
 			if sel, ok := assign.Lhs[0].(*ast.SelectorExpr); ok {
 				if id, ok := sel.X.(*ast.Ident); ok && bare[id.Name] && clickHandlers[sel.Sel.Name] {
 					out = append(out, Finding{
-						File: f.Abs, Line: f.line(sel.Pos()), Rule: ruleCompose, Severity: Advisory,
+						File: f.Abs, Line: f.line(sel.Pos()), Rule: ruleCompose, Severity: Blocking,
 						Message: "inputs.Image/Label with " + sel.Sel.Name + " set is a hand-rolled button — compose a Button (Icon variant for icon-only; keeps ripple, focus ring, theming)",
 					})
 				}

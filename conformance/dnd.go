@@ -273,7 +273,7 @@ func rootForFile(cfg Config, abs string) Root {
 	return best
 }
 
-// CheckDndDeadTarget (advisory) flags an accepted MIME no drag source
+// CheckDndDeadTarget flags an accepted MIME no drag source
 // produces: every MIME literal returned from an AcceptedTypes body (or
 // passed to NewDropTarget) must appear in a Payload{Type: …} literal, a
 // NewDraggable call, or share a const with one, somewhere in the scanned
@@ -430,7 +430,7 @@ func CheckDndDeadTarget(cfg Config) []Finding {
 		}
 		seen[posKey] = true
 		out = append(out, Finding{
-			File: a.file, Line: a.line, Rule: ruleDndDeadTarget, Severity: Advisory,
+			File: a.file, Line: a.line, Rule: ruleDndDeadTarget, Severity: Blocking,
 			Message: "accepted drag MIME " + strconv.Quote(a.token) + " is never produced by any Payload{Type: …}, NewDraggable or shared const in the scanned roots" +
 				" — a drop target nothing can drop onto. Implement the missing drag source or remove the type",
 		})
