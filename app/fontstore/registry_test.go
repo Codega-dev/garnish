@@ -3,6 +3,7 @@ package fontstore
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"image"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/fonts"
+	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/canvas"
 )
 
@@ -394,6 +396,7 @@ func TestFaceRegistry_LoadOnFirstUse_SingleFlight(t *testing.T) {
 		<-release
 		return nil, errors.New("boom")
 	})
+	var returned atomic.Int32
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
@@ -402,10 +405,15 @@ func TestFaceRegistry_LoadOnFirstUse_SingleFlight(t *testing.T) {
 			if f := reg.Face(spec("F", 16, 400, false)); f != nil {
 				t.Errorf("Face returned non-nil before load finished")
 			}
+			returned.Add(1)
 		}()
 	}
 	<-started
-	time.Sleep(50 * time.Millisecond)
+	// Face must not block: every caller returns while the load is
+	// still held, so wait on the return count, not on a timer.
+	testwait.Until(t, 5*time.Second, "all concurrent Face calls to return", func() bool {
+		return returned.Load() == 20
+	})
 	close(release)
 	wg.Wait()
 	mu.Lock()
@@ -432,13 +440,9 @@ func TestFaceRegistry_LoadOnFirstUse_SuccessRegisters(t *testing.T) {
 		t.Fatal("first Face should be nil before the load finishes")
 	}
 	<-done
-	for i := 0; i < 100; i++ {
-		if f := reg.Face(spec("Montserrat", 16, 400, false)); f != nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("Face still nil after successful load")
+	testwait.Until(t, 5*time.Second, "Montserrat face after load", func() bool {
+		return reg.Face(spec("Montserrat", 16, 400, false)) != nil
+	})
 }
 
 // TestFaceRegistry_LoadFailure_NotRetriedWithin30s pins the 30-second backoff
@@ -454,9 +458,23 @@ func TestFaceRegistry_LoadFailure_NotRetriedWithin30s(t *testing.T) {
 		return nil, ErrNoAsset
 	})
 	reg.Face(spec("Nope", 16, 400, false))
-	time.Sleep(100 * time.Millisecond)
+	// Wait until the first load has run and the failure has been
+	// recorded (the backoff entry that suppresses retries).
+	testwait.Until(t, 5*time.Second, "first load to fail and be recorded", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if calls != 1 {
+			return false
+		}
+		_, recorded := reg.failedAt["nope"]
+		return recorded
+	})
 	reg.Face(spec("Nope", 16, 400, false))
-	time.Sleep(100 * time.Millisecond)
+	testwait.Stays(t, 100*time.Millisecond, "loader not called again within backoff", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls == 1
+	})
 	mu.Lock()
 	defer mu.Unlock()
 	if calls != 1 {
