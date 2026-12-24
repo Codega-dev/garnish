@@ -8,6 +8,7 @@ import (
 
 	"example.com/garnish/app/localfs"
 	"example.com/garnish/app/notify"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -81,16 +82,14 @@ func TestFiles_OpenErrorWithoutAlertReportsToShell(t *testing.T) {
 // file — and the Clear retires any earlier failure note on the topic.
 func TestFiles_OpenSuccessSendsNoText(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "a.md"), []byte("# A"), 0o644); err != nil {
+	md := filepath.Join(dir, "a.md")
+	if err := os.WriteFile(md, []byte("# A"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	fe := unmountAtEnd(t, NewFilesEditor())
-	fe.UseFS(localfs.New(), filepath.ToSlash(dir))
-	var notes []notify.Note
-	fe.Wire(notify.Func(func(n notify.Note) { notes = append(notes, n) }))
+	f, notes := newWiredFiles(t, dir)
 
-	fe.openPath(filepath.ToSlash(filepath.Join(dir, "a.md")))
-	for _, n := range notes {
+	f.openFileEntry(files.FileEntry{Path: filepath.ToSlash(md), Name: filepath.Base(md)})
+	for _, n := range *notes {
 		if n.Text != "" {
 			t.Errorf("open note = %+v, want no text", n)
 		}
