@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"reflect"
 	"strings"
@@ -243,19 +244,11 @@ func (h *harness) speak() {
 
 func (h *harness) waitEvents(t *testing.T, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	testwait.Until(t, 5*time.Second, fmt.Sprintf("%d events", n), func() bool {
 		h.mu.Lock()
-		got := len(h.events)
-		h.mu.Unlock()
-		if got >= n {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %d events; have %d", n, got)
-		}
-		time.Sleep(time.Millisecond)
-	}
+		defer h.mu.Unlock()
+		return len(h.events) >= n
+	})
 }
 
 func (h *harness) eventSlice() []Event {
@@ -576,7 +569,14 @@ func TestShortTapIsDropped(t *testing.T) {
 	h.clock.Advance(100 * time.Millisecond)
 	h.ctrl.KeyUp()
 
-	time.Sleep(20 * time.Millisecond)
+	testwait.Stays(t, 20*time.Millisecond, "a short tap not to publish Thinking", func() bool {
+		for _, ev := range h.eventSlice() {
+			if ev.State == Thinking {
+				return false
+			}
+		}
+		return true
+	})
 	evs := h.eventSlice()
 	for _, ev := range evs {
 		if ev.State == Thinking {

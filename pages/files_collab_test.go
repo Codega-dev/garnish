@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -138,13 +139,9 @@ func TestFiles_CollabAttachSaveEpoch(t *testing.T) {
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	base := relay.publishedCount()
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 5}, "!")
-	deadline := time.Now().Add(10 * time.Second)
-	for relay.publishedCount() <= base {
-		if time.Now().After(deadline) {
-			t.Fatalf("edit never published")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.Until(t, 10*time.Second, "the edit to be published", func() bool {
+		return relay.publishedCount() > base
+	})
 
 	// Save compacts into epoch 1 (OnSaved runs on the UI thread drain).
 	ed.OnSave(path, ed.Source())

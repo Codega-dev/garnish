@@ -3,6 +3,7 @@ package cards
 import (
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -195,10 +196,9 @@ func TestDesignTicketPanel_RoutesByHowTheDesignIsMade(t *testing.T) {
 		if !p.page.Base().IsVisible() || p.board.Base().IsVisible() {
 			t.Fatal("a page-model design does not open the page view")
 		}
-		for i := 0; i < 20; i++ {
-			p.update()
-			time.Sleep(2 * time.Millisecond)
-		}
+		testwait.StaysDo(t, 40*time.Millisecond, "mci.design.bundle not to be asked for a page-model design", p.update, func() bool {
+			return asked.Load() == 0
+		})
 		if asked.Load() != 0 {
 			t.Fatal("mci.design.bundle was asked for a page-model design")
 		}
@@ -269,10 +269,9 @@ func TestDesignTicketPanel_SecondPageDesignOpens(t *testing.T) {
 	<-loaded
 	// The late a-2 result is posted at some point after the load returns;
 	// pump long enough that it would have landed.
-	for i := 0; i < 50; i++ {
-		p.update()
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.StaysDo(t, 100*time.Millisecond, "a late result for a-2 not to replace b-2", p.update, func() bool {
+		return p.page.TicketID() == "b-2"
+	})
 	if got := p.page.TicketID(); got != "b-2" {
 		t.Fatalf("page view shows %q after a late result for a-2, want b-2", got)
 	}
@@ -293,10 +292,9 @@ func TestDesignTicketPanel_LateResultAfterClearIsDropped(t *testing.T) {
 	p.SetRecordID("")
 	close(release)
 	<-loaded
-	for i := 0; i < 50; i++ {
-		p.update()
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.StaysDo(t, 100*time.Millisecond, "a late result for the cleared ticket not to show", p.update, func() bool {
+		return p.page.TicketID() == "" && !p.page.Base().IsVisible() && p.base.Base().IsVisible()
+	})
 	if p.page.TicketID() != "" || p.page.Base().IsVisible() || !p.base.Base().IsVisible() {
 		t.Fatalf("cleared panel shows %q (page visible %v)", p.page.TicketID(), p.page.Base().IsVisible())
 	}

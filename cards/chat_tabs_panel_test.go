@@ -3,6 +3,7 @@ package cards
 import (
 	"context"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"sync"
 	"testing"
 	"time"
@@ -116,13 +117,7 @@ func newTabsRig(t *testing.T, id, scope string, store *tabsFakeStore) *tabsRig {
 // waitTabs pumps the panel until cond holds, failing on timeout.
 func waitTabs(t *testing.T, p *ChatTabsPanel, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 500 && !cond(); i++ {
-		p.Update()
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !cond() {
-		t.Fatal("timed out waiting for tab state")
-	}
+	testwait.UntilDo(t, 5*time.Second, "tab state", p.Update, cond)
 }
 
 // keyedChats maps each tab's key to its chat.

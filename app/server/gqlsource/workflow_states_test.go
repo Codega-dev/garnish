@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"testing"
 	"time"
@@ -27,10 +28,7 @@ func statesFixture(t *testing.T) *WorkflowStateIDs {
 	if got := w.States(); got != nil {
 		t.Fatalf("States before load = %v, want nil while loading", got)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !w.Drain() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "fetch to complete", w.Drain)
 	if !w.loaded {
 		t.Fatal("fetch did not complete")
 	}

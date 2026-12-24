@@ -2,6 +2,7 @@ package databinding
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"io"
 	"net/http"
@@ -90,19 +91,7 @@ func newDetailForm() *detailForm {
 // OnUpdate — so nothing arrives without frames.
 func (f *detailForm) pump(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		f.scope.Update()
-		if cond() {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	f.scope.Update()
-	if !cond() {
-		t.Fatalf("condition never held: title=%q owner=%q archived=%v",
-			f.title.Text, f.owner.Text, f.archived.SwitchOn())
-	}
+	testwait.UntilDo(t, 2*time.Second, "condition to hold", f.scope.Update, cond)
 }
 
 // bindForm wires the form the way the emitter does. key may be nil for a scope
@@ -291,19 +280,9 @@ func TestRecordE2E_AForeignKeyFieldShowsTheNameOnceItsOptionsLand(t *testing.T) 
 
 	SetRecordID(scope, "b-1")
 
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		scope.Update()
-		if assignee.Selected >= 0 && assignee.Options()[assignee.Selected] == "Grace" {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	shown := "<nothing selected>"
-	if assignee.Selected >= 0 {
-		shown = assignee.Options()[assignee.Selected]
-	}
-	t.Fatalf("the assignee combo shows %s, want Grace — the id never resolved against the option list", shown)
+	testwait.UntilDo(t, 3*time.Second, "the assignee option list to resolve Grace", scope.Update, func() bool {
+		return assignee.Selected >= 0 && assignee.Options()[assignee.Selected] == "Grace"
+	})
 }
 
 // The symptom when the option source is missing, pinned so it is diagnosable
@@ -341,11 +320,9 @@ func TestRecordE2E_AForeignKeyFieldWithNoOptionsRendersBlank(t *testing.T) {
 	t.Cleanup(func() { DetachRecord(scope) })
 
 	SetRecordID(scope, "b-1")
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && applied < 2 {
-		scope.Update()
-		time.Sleep(time.Millisecond)
-	}
+	testwait.UntilDo(t, 2*time.Second, "the row to reach Apply", scope.Update, func() bool {
+		return applied >= 2
+	})
 
 	// The value DID arrive — the binding is working.
 	if applied < 2 {
@@ -405,11 +382,9 @@ func TestRecordE2E_AWorkflowFieldOffersTransitionsAndShowsItsState(t *testing.T)
 	t.Cleanup(func() { DetachRecord(scope) })
 
 	SetRecordID(scope, "b-1")
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && len(state.Options()) == 0 {
-		scope.Update()
-		time.Sleep(time.Millisecond)
-	}
+	testwait.UntilDo(t, 3*time.Second, "the workflow transition options to load", scope.Update, func() bool {
+		return len(state.Options()) > 0
+	})
 
 	opts := state.Options()
 	if len(opts) != 2 {
@@ -506,14 +481,9 @@ func TestRecordE2E_RapidRowChangesSettleOnTheCurrentRow(t *testing.T) {
 	f.pump(t, func() bool { return f.title.Text == "row t-4" })
 
 	// Keep pumping: any straggler for an abandoned id must not take over.
-	deadline := time.Now().Add(300 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		f.scope.Update()
-		if got := f.title.Text; got != "row t-4" {
-			t.Fatalf("title = %q — a response for an abandoned row replaced the current one", got)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testwait.StaysDo(t, 300*time.Millisecond, "an abandoned row not to replace the current one", f.scope.Update, func() bool {
+		return f.title.Text == "row t-4"
+	})
 }
 
 // Removing the form from the tree releases its binding, so a page that has been

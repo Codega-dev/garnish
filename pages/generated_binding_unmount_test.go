@@ -17,6 +17,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -138,19 +139,17 @@ func TestGeneratedBinding_UnmountCancelsTheWatchContext(t *testing.T) {
 // installed, so a row here means the binding really is wired.
 func firstBindingRow(t *testing.T, tree *inputs.Tree) *inputs.TreeNode {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		tree.Update()
+	var found *inputs.TreeNode
+	testwait.UntilDo(t, 3*time.Second, "the page to page the server's row in", tree.Update, func() bool {
 		for _, n := range tree.VisibleNodes() {
 			if n.Record != nil {
-				return n
+				found = n
+				return true
 			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for the page to page the server's row in")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+		return false
+	})
+	return found
 }
 
 // bindingSub is one subscription connection this page's watch opened, and

@@ -258,6 +258,23 @@ func inList(ids []string) string {
 	return "[" + strings.Join(q, ",") + "]"
 }
 
+// distinctIDs collects the non-empty distinct values of keys across rows, in
+// first-seen order.
+func distinctIDs(rows []map[string]any, keys ...string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range rows {
+		for _, k := range keys {
+			v := str(r, k)
+			if v != "" && !seen[v] {
+				seen[v] = true
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
 // rows runs one list query and returns its rows.
 func (s *TicketSource) rows(ctx context.Context, root, doc string) ([]map[string]any, error) {
 	raw, err := s.exec.Execute(ctx, doc, nil)
@@ -335,6 +352,30 @@ func (s *TicketSource) fetch(ctx context.Context, ticketID string) ([]inputs.Com
 		groups:   map[string]map[string]any{},
 		me:       s.meID,
 	}
+	// The ticket's own group is needed both for its name and as the path base
+	// of a descendant audience group, so read it before the filtered groups
+	// query.
+	ticketRows, err := s.rows(ctx, "tickets", `{ tickets(filter:{id:{_eq:`+quote(ticketID)+`}}) { id groupId } }`)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(ticketRows) > 0 {
+		sd.ticketGp = str(ticketRows[0], "groupId")
+	}
+	userIDs := distinctIDs(comments, "authorId", "resolvedBy")
+	groupIDs := distinctIDs(comments, "audienceGroupId")
+	if sd.ticketGp != "" {
+		found := false
+		for _, id := range groupIDs {
+			if id == sd.ticketGp {
+				found = true
+				break
+			}
+		}
+		if !found {
+			groupIDs = append(groupIDs, sd.ticketGp)
+		}
+	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var firstErr error
@@ -378,28 +419,27 @@ func (s *TicketSource) fetch(ctx context.Context, ticketID string) ([]inputs.Com
 			}
 		}
 	})
-	run("users", `{ users { id name email kind } }`, false, func(r []map[string]any) {
-		// Author display names only: `me` (the Mine comparison) is the
-		// signed-in viewer, resolved once in fetch — never the first
-		// human on this list.
-		for _, u := range r {
-			name := str(u, "name")
-			if name == "" {
-				name = str(u, "email")
+	if len(userIDs) > 0 {
+		run("users", `{ users(filter:{id:{_in:`+inList(userIDs)+`}}) { id name email } }`, false, func(r []map[string]any) {
+			// Author display names only: `me` (the Mine comparison) is the
+			// signed-in viewer, resolved once in fetch — never the first
+			// human on this list.
+			for _, u := range r {
+				name := str(u, "name")
+				if name == "" {
+					name = str(u, "email")
+				}
+				sd.users[str(u, "id")] = name
 			}
-			sd.users[str(u, "id")] = name
-		}
-	})
-	run("groups", `{ groups { id name path } }`, false, func(r []map[string]any) {
-		for _, g := range r {
-			sd.groups[str(g, "id")] = g
-		}
-	})
-	run("tickets", `{ tickets(filter:{id:{_eq:`+quote(ticketID)+`}}) { id groupId } }`, false, func(r []map[string]any) {
-		if len(r) > 0 {
-			sd.ticketGp = str(r[0], "groupId")
-		}
-	})
+		})
+	}
+	if len(groupIDs) > 0 {
+		run("groups", `{ groups(filter:{id:{_in:`+inList(groupIDs)+`}}) { id name path } }`, false, func(r []map[string]any) {
+			for _, g := range r {
+				sd.groups[str(g, "id")] = g
+			}
+		})
+	}
 	wg.Wait()
 	if firstErr != nil {
 		return nil, nil, firstErr

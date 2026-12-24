@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"math"
 	"net/http"
 	"strings"
@@ -37,19 +38,16 @@ func queryFrames(t *testing.T, s *FunnelSource) ([]data.Frame, error) {
 	}
 	ch := make(chan result, 1)
 	s.QueryFrames(data.SeriesQuery{}, func(fr []data.Frame, err error) { ch <- result{fr, err} })
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		s.Poll()
+	var r result
+	testwait.UntilDo(t, 5*time.Second, "QueryFrames to deliver", s.Poll, func() bool {
 		select {
-		case r := <-ch:
-			return r.frames, r.err
+		case r = <-ch:
+			return true
 		default:
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("QueryFrames never delivered")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	})
+	return r.frames, r.err
 }
 
 func TestFunnelSource_QueryRoundTrip(t *testing.T) {

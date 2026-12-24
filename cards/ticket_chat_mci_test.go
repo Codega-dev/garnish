@@ -3,6 +3,7 @@ package cards
 import (
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -145,18 +146,13 @@ const mciReadyPresence = `{"connected":true,"status":"ready","lastSeenAt":"2026-
 func waitThread(t *testing.T, p *TicketChatPanel, want int) []string {
 	t.Helper()
 	var texts []string
-	for i := 0; i < 500; i++ {
-		p.Update()
+	testwait.UntilDo(t, 5*time.Second, "the thread to load", p.Update, func() bool {
 		texts = nil
 		for _, m := range p.Chat().Messages() {
 			texts = append(texts, m.Text)
 		}
-		if len(texts) >= want {
-			return texts
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("thread has %d messages, want %d: %v", len(texts), want, texts)
+		return len(texts) >= want
+	})
 	return texts
 }
 
@@ -184,19 +180,17 @@ func TestTicketChatPanel_QuestionAnsweredByMCI(t *testing.T) {
 	}
 	answered := false
 	var texts []string
-	for i := 0; i < 500 && !answered; i++ {
-		p.Update()
+	testwait.UntilDo(t, 5*time.Second, "the mci answer to arrive", p.Update, func() bool {
 		texts = nil
 		for _, m := range p.Chat().Messages() {
 			texts = append(texts, m.Text)
 			if strings.Contains(m.Text, "the model says hi") {
 				answered = true
+				return true
 			}
 		}
-		if !answered {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+		return false
+	})
 	if !answered {
 		t.Fatalf("thread has no mci answer: %v", texts)
 	}
@@ -266,17 +260,15 @@ func TestTicketChatPanel_MCIAnswerFailureSurfaces(t *testing.T) {
 
 	p.send(gql.New(srv.URL, ""), "why?")
 	found := false
-	for i := 0; i < 500 && !found; i++ {
-		p.Update()
+	testwait.UntilDo(t, 5*time.Second, "the failed answer to surface", p.Update, func() bool {
 		for _, m := range p.Chat().Messages() {
 			if strings.Contains(m.Text, "couldn't answer") {
 				found = true
+				return true
 			}
 		}
-		if !found {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+		return false
+	})
 	if !found {
 		t.Fatal("failed answer produced no visible error")
 	}
@@ -368,23 +360,22 @@ func TestTicketChatPanel_SendFailureKeepsThread(t *testing.T) {
 
 	p.send(gql.New(srv.URL, ""), "hello")
 	marked := false
-	for i := 0; i < 500 && !marked; i++ {
-		p.Update()
+	testwait.UntilDo(t, 5*time.Second, "the failed post to be marked", p.Update, func() bool {
 		for _, m := range p.Chat().Messages() {
 			if strings.Contains(m.Text, "hello") && strings.Contains(m.Text, "not sent") {
 				marked = true
+				return true
 			}
 			// A background re-page can sweep the optimistic echo before
 			// the failure lands; send() then surfaces the same failure
 			// as a system line instead of an in-place mark.
 			if strings.Contains(m.Text, "Post failed") {
 				marked = true
+				return true
 			}
 		}
-		if !marked {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+		return false
+	})
 	if !marked {
 		t.Fatal("failed post neither kept nor marked the echo")
 	}
@@ -476,13 +467,10 @@ func TestTicketChatPanel_SendRevivesTornDownBinding(t *testing.T) {
 
 	p.send(gql.New(srv.URL, ""), "back again")
 	rebound := false
-	for i := 0; i < 500 && !rebound; i++ {
-		p.Update()
+	testwait.UntilDo(t, 5*time.Second, "the revived send to re-page the thread", p.Update, func() bool {
 		rebound = len(p.Chat().Messages()) >= 2
-		if !rebound {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+		return rebound
+	})
 	if !rebound {
 		t.Fatal("revived send never re-paged the thread")
 	}
@@ -556,6 +544,9 @@ func TestTicketChatPanel_SendEchoesInstantlyAndReconciles(t *testing.T) {
 		p.Update()
 		return len(p.Chat().Messages()) >= 2
 	})
+	testwait.StaysDo(t, 20*time.Millisecond, "the initial thread to settle", p.Update, func() bool {
+		return len(p.Chat().Messages()) >= 2
+	})
 
 	p.send(gql.New(srv.URL, ""), "echo me")
 	p.Update()
@@ -571,8 +562,7 @@ func TestTicketChatPanel_SendEchoesInstantlyAndReconciles(t *testing.T) {
 
 	close(release)
 	done := false
-	for i := 0; i < 500 && !done; i++ {
-		p.Update()
+	testwait.UntilDo(t, 5*time.Second, "the echo to reconcile", p.Update, func() bool {
 		msgs = p.Chat().Messages()
 		copies := 0
 		for _, m := range msgs {
@@ -581,10 +571,8 @@ func TestTicketChatPanel_SendEchoesInstantlyAndReconciles(t *testing.T) {
 			}
 		}
 		done = !p.Chat().Busy() && copies == 1
-		if !done {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+		return done
+	})
 	if !done {
 		t.Fatalf("echo never reconciled: busy=%v msgs=%+v", p.Chat().Busy(), p.Chat().Messages())
 	}
@@ -624,26 +612,27 @@ func TestTicketChatPanel_ThreadErrorSurfacesOnce(t *testing.T) {
 	p.SetTicketID("t-1")
 	p.Connect()
 	found := 0
-	for i := 0; i < 500; i++ {
-		p.Update()
+	testwait.UntilDo(t, 5*time.Second, "the thread error line to surface", p.Update, func() bool {
 		found = 0
 		for _, m := range p.Chat().Messages() {
 			if m.Role == inputs.ChatRoleSystem && strings.Contains(m.Text, "Couldn't load thread") {
 				found++
 			}
 		}
-		if found > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return found > 0
+	})
 	if found != 1 {
 		t.Fatalf("thread error lines = %d, want exactly 1: %+v", found, p.Chat().Messages())
 	}
-	for i := 0; i < 20; i++ {
-		p.Update()
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.StaysDo(t, 100*time.Millisecond, "the thread error not to spam", p.Update, func() bool {
+		n := 0
+		for _, m := range p.Chat().Messages() {
+			if m.Role == inputs.ChatRoleSystem && strings.Contains(m.Text, "Couldn't load thread") {
+				n++
+			}
+		}
+		return n == 1
+	})
 	found = 0
 	for _, m := range p.Chat().Messages() {
 		if m.Role == inputs.ChatRoleSystem && strings.Contains(m.Text, "Couldn't load thread") {

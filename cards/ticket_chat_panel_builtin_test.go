@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"runtime"
 	"sort"
@@ -263,13 +264,7 @@ func composerSend(t *testing.T, p *TicketChatPanel, text string) {
 // waitBuiltin pumps the panel until cond holds, failing on timeout.
 func waitBuiltin(t *testing.T, p *TicketChatPanel, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 500 && !cond(); i++ {
-		p.Update()
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !cond() {
-		t.Fatal("timed out waiting for built-in flow")
-	}
+	testwait.UntilDo(t, 5*time.Second, "built-in flow", p.Update, cond)
 }
 
 func backendCombo(t *testing.T, p *TicketChatPanel) *inputs.ComboBox {
@@ -737,7 +732,9 @@ func TestTicketChatPanel_PluginNeedsSchemaShowsStatus(t *testing.T) {
 		t.Errorf("line %q says not installed", line)
 	}
 	waitBuiltin(t, p, func() bool { return !p.Chat().Busy() })
-	time.Sleep(50 * time.Millisecond)
+	testwait.StaysDo(t, 50*time.Millisecond, "the built-in loop not to run", p.Update, func() bool {
+		return svc.callCount() == 0 && !p.Chat().Busy()
+	})
 	p.Update()
 	if got := svc.callCount(); got != 0 {
 		t.Errorf("built-in loop ran %d times, want 0", got)

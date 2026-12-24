@@ -2,6 +2,7 @@ package ticketboard
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -101,25 +102,15 @@ func child(parent, category string) map[string]any {
 // waitDrain waits until the cache reports new answers.
 func waitDrain(t *testing.T, e *Extras, what string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !e.Drain() {
-		if time.Now().After(deadline) {
-			t.Fatalf("extras did not %s in time", what)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "extras to "+what, e.Drain)
 }
 
 // waitRequests waits until the fake has seen n requests.
 func waitRequests(t *testing.T, f *extrasFake, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for len(f.requests()) < n {
-		if time.Now().After(deadline) {
-			t.Fatalf("fake saw %d extras request(s), want %d", len(f.requests()), n)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, fmt.Sprintf("the fake to see %d extras request(s)", n), func() bool {
+		return len(f.requests()) >= n
+	})
 }
 
 // settle lets any stray request arrive before a count is checked.
@@ -262,19 +253,11 @@ func TestExtras_NeverTwoAtOnce(t *testing.T) {
 	f.mu.Unlock()
 	close(gate)
 	waitRequests(t, f, 2)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	testwait.Until(t, 5*time.Second, "the follow-up request to land", func() bool {
 		e.mu.Lock()
-		busy := e.inflight
-		e.mu.Unlock()
-		if !busy {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the follow-up request never landed")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+		defer e.mu.Unlock()
+		return !e.inflight
+	})
 	settle()
 	reqs := f.requests()
 	if len(reqs) != 2 {
@@ -330,7 +313,9 @@ func TestExtras_FailureKeepsAnswersAndDoesNotLoop(t *testing.T) {
 	f.mu.Unlock()
 	e.Refresh()
 	waitRequests(t, f, 2)
-	time.Sleep(200 * time.Millisecond)
+	testwait.Stays(t, 200*time.Millisecond, "a failed request not to be retried on its own", func() bool {
+		return len(f.requests()) == 2
+	})
 	if n := len(f.requests()); n != 2 {
 		t.Fatalf("a failed request was retried on its own: %d requests, want 2", n)
 	}
@@ -382,20 +367,14 @@ func TestBoardExtrasWrappedAuthError(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("wrapped auth error did not trigger the auth-fail hook")
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
+	testwait.Until(t, 2*time.Second, "the extras request to finish", func() bool {
 		e.mu.Lock()
-		inflight := e.inflight
-		e.mu.Unlock()
-		if !inflight {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("extras request did not finish")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond)
+		defer e.mu.Unlock()
+		return !e.inflight
+	})
+	testwait.Stays(t, 50*time.Millisecond, "the auth-fail hook to be called once", func() bool {
+		return calls.Load() == 1
+	})
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("auth-fail hook called %d times, want 1", got)
 	}

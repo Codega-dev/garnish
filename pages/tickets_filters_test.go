@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -84,9 +85,7 @@ func stateTestServer() *httptest.Server {
 func waitLoaded(t *testing.T, states *gqlsource.WorkflowStateIDs) {
 	t.Helper()
 	states.Matching("category", "open") // kick the fetch
-	for i := 0; i < 500 && !states.Drain(); i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "the workflow states to load", states.Drain)
 }
 
 // TestStateInclusionRead resolves to the open-category states only, and

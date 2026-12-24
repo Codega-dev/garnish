@@ -50,7 +50,7 @@ Optional sidecars in the same root:
 * `cards/` — project-local pure-composition cards (repeatable units and
   row templates; flattened into the `Custom` palette section with
   `pages/` and `widgets/`).
-* `models/` — per-table `<name>.go` files; win over `doc.Tables` on open.
+* `models/*.go` — per-table `<name>.go` files; win over `doc.Tables` on open.
 * `variants_gen.go` (`app/models/variantio: FileName`) — project-wide
   variants, registered under owner `project:<dir>` and unregistered
   on switch (`pages/doc_io.go: loadProjectVariants`). Where each

@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"net/http"
 	"strings"
@@ -79,13 +80,9 @@ func newTicketsSource(url string, filter map[string]any) *Source {
 func waitSchema(t *testing.T, s *Source) {
 	t.Helper()
 	probe := predicate.Node{Op: predicate.OpEq, Ref: "title", Val: "x"}
-	deadline := time.Now().Add(3 * time.Second)
-	for !s.SupportsRule(0, probe) {
-		if time.Now().After(deadline) {
-			t.Fatal("introspection never landed")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.Until(t, 3*time.Second, "introspection to land", func() bool {
+		return s.SupportsRule(0, probe)
+	})
 }
 
 func leaf(op, ref string, val any) predicate.Node { return predicate.Node{Op: op, Ref: ref, Val: val} }
@@ -305,14 +302,7 @@ func TestPushdown_BoundTreeFindsEveryMatch(t *testing.T) {
 	tt.SetSource(s)
 	pump := func(until func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
-		for !until() {
-			if time.Now().After(deadline) {
-				t.Fatalf("timed out; visible=%d", len(tt.VisibleNodes()))
-			}
-			tt.Update()
-			time.Sleep(2 * time.Millisecond)
-		}
+		testwait.UntilDo(t, 3*time.Second, "the table to show the expected rows", tt.Update, until)
 	}
 	loaded := func() int {
 		n := 0
@@ -346,14 +336,7 @@ func collectQuery(t *testing.T, a *StringAdapter, s *Source, filter string) []st
 		}
 		got, done = p.Items, true
 	})
-	deadline := time.Now().Add(3 * time.Second)
-	for !done {
-		if time.Now().After(deadline) {
-			t.Fatal("Query never answered")
-		}
-		s.Poll()
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 3*time.Second, "Query to answer", s.Poll, func() bool { return done })
 	return got
 }
 

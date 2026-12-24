@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"strings"
 	"testing"
@@ -77,14 +78,10 @@ func (r *valuesRig) open() *inputs.Popover {
 // wait pumps Poll until the panel's scan has been delivered.
 func (r *valuesRig) wait() {
 	r.t.Helper()
-	for i := 0; i < 1000; i++ {
-		r.ct.pollValues()
-		if p := valuesPanels[r.ct]; p == nil || (p.scanning == scanNone && p.results == nil) {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	r.t.Fatal("scan never delivered")
+	testwait.UntilDo(r.t, 2*time.Second, "scan to be delivered", r.ct.pollValues, func() bool {
+		p := valuesPanels[r.ct]
+		return p == nil || (p.scanning == scanNone && p.results == nil)
+	})
 }
 
 func (r *valuesRig) panel() *valuesPanel { return valuesPanels[r.ct] }

@@ -2,6 +2,7 @@ package gqlsource
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"maps"
 	"net/http"
 	"strings"
@@ -110,16 +111,10 @@ func TestTransitionOptions_RevalidatesStaleEntries(t *testing.T) {
 	if got := tr.For("s-applied"); got != nil {
 		t.Fatalf("first call = %+v, want nil while loading", got)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if got := tr.For("s-applied"); len(got) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("initial fetch never landed")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "initial fetch to land", func() bool {
+		return len(tr.For("s-applied")) == 1
+	})
+	// Let the 20ms TTL expire so the next read revalidates in the background.
 	time.Sleep(40 * time.Millisecond)
 	payload.Store(transitionsJSON)
 	slowRefresh.Store(true)
@@ -129,18 +124,11 @@ func TestTransitionOptions_RevalidatesStaleEntries(t *testing.T) {
 		t.Fatalf("stale entry did not serve while refreshing: %+v", got)
 	}
 	// ... and the refresh converges to the seeded list.
-	deadline = time.Now().Add(5 * time.Second)
-	for {
-		if got := tr.For("s-applied"); len(got) == 2 {
-			if got[1].Label != "Dismiss" {
-				t.Fatalf("refreshed option 1 label = %q, want \"Dismiss\"", got[1].Label)
-			}
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("stale entry never revalidated to the seeded list")
-		}
-		time.Sleep(20 * time.Millisecond)
+	testwait.Until(t, 5*time.Second, "stale entry to revalidate to the seeded list", func() bool {
+		return len(tr.For("s-applied")) == 2
+	})
+	if got := tr.For("s-applied"); got[1].Label != "Dismiss" {
+		t.Fatalf("refreshed option 1 label = %q, want \"Dismiss\"", got[1].Label)
 	}
 }
 
@@ -162,17 +150,23 @@ func TestTransitionOptions_FreshEntriesDoNotRefetch(t *testing.T) {
 	if got := tr.For("s-terminal"); got != nil {
 		t.Fatalf("first call = %+v, want nil while loading", got)
 	}
-	time.Sleep(300 * time.Millisecond)
-	mu.Lock()
-	first := calls
-	mu.Unlock()
+	testwait.Until(t, 5*time.Second, "the fetch request to reach the server", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls >= 1
+	})
+	testwait.Stays(t, 300*time.Millisecond, "one fetch then silence", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls <= 1
+	})
 	for i := 0; i < 50; i++ {
 		tr.For("s-terminal")
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if calls != first || first == 0 {
-		t.Errorf("calls=%d first=%d, want exactly one fetch then silence", calls, first)
+	if calls != 1 {
+		t.Errorf("calls=%d, want exactly one fetch then silence", calls)
 	}
 }
 
@@ -197,16 +191,10 @@ func TestTransitionOptions_WaitingMovesCarryTheGuardMessage(t *testing.T) {
 		moves  []WaitingMove
 		loaded bool
 	)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if state, moves, loaded = tr.Waiting("s-open"); loaded {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("transitions never loaded")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "transitions to load", func() bool {
+		state, moves, loaded = tr.Waiting("s-open")
+		return loaded
+	})
 	if state.Name != "open" || state.Description != "Waiting to be claimed" {
 		t.Errorf("state = %+v, want the from-state's name and description", state)
 	}
@@ -368,13 +356,7 @@ func outOfEach(req gqlRequest, body string) string {
 // waitTransitions polls Drain until a fetch lands.
 func waitTransitions(t *testing.T, tr *TransitionOptions) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !tr.Drain() {
-		if time.Now().After(deadline) {
-			t.Fatal("transitions fetch never landed")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "transitions fetch to land", tr.Drain)
 }
 
 // A board asks for each card's state one at a time; the asks still go out

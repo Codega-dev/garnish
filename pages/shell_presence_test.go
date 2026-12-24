@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"example.com/garnish/internal/testwait"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -283,16 +284,11 @@ func TestPresenceWatcher_StartPollsOffUI(t *testing.T) {
 	})
 	w.Start()
 	defer w.Stop()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
+	testwait.Until(t, 2*time.Second, "the start probe", func() bool {
 		mu.Lock()
-		n := len(delivered)
-		mu.Unlock()
-		if n > 0 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(delivered) > 0
+	})
 	mu.Lock()
 	defer mu.Unlock()
 	if len(delivered) != 1 || !delivered[0] {
