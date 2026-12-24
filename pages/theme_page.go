@@ -13,6 +13,7 @@ import (
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/themes"
@@ -492,6 +493,25 @@ type onColorBinding struct {
 	set func(*theme.Tokens, color.RGBA)
 }
 
+// fitFontCardHeader lifts a FontCard's width cap just far enough for its
+// header row (role name, archetype pill, size badge) to show at the natural
+// width of its text. The cap is FontCardMaxW; a header whose text measures a
+// pixel wider than the card's inner width (the Placeholder card's header is
+// 202 px against 201) would otherwise clip the role name. A card whose header
+// fits keeps the cap, so only the cards that need it widen. It runs from
+// seedThemePageVisuals, after the size badge holds its text, and again on
+// every reseed, so the width follows the badge.
+func fitFontCardHeader(card *garnishcards.FontCard) {
+	head := core.FindByID(card, "fc-head")
+	vl, ok := card.LayoutEngine().(*layout.VerticalLayout)
+	if head == nil || !ok {
+		return
+	}
+	need := head.Measure(render.Constraints{MaxW: 1 << 16, MaxH: 1 << 16}).W +
+		vl.InnerPadding.Left + vl.InnerPadding.Right
+	card.Hints.Max.W = max(garnishcards.FontCardMaxW, need)
+}
+
 // installFontCards seeds and wires the FontCards Build declares — one per
 // spec, resolved by id. Build owns the cards, their order, their archetypes
 // and the wrap layout; this seeds each card from its style and subscribes its
@@ -771,11 +791,13 @@ func seedThemePageVisuals(root core.Widget) {
 	for _, v := range uiTextStyleCatalog() {
 		if c, ok := core.FindByID(root, "theme-font-"+v.id).(*garnishcards.FontCard); ok {
 			c.SetRoleName(v.name)
+			fitFontCardHeader(c)
 		}
 	}
 	for _, v := range editorTextStyleCatalog() {
 		if c, ok := core.FindByID(root, "theme-font-editor-"+v.name).(*garnishcards.FontCard); ok {
 			c.SetRoleName(v.name)
+			fitFontCardHeader(c)
 		}
 	}
 

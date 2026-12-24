@@ -26,7 +26,7 @@ import (
 func (tickets *Tickets) Build() {
 	tickets.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	Splitter2 := inputs.NewSplitter("Splitter2", inputs.SplitterVertical)
-	Splitter2.Ratio = 0.55
+	Splitter2.Ratio = 0.56
 	Splitter2.SetStretch(1, 1)
 	LeftPane := inputs.NewContainer("LeftPane")
 	LeftPane.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
