@@ -19,6 +19,8 @@ import (
 	"example.com/garnish/app/omniblocks"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/app/servernotices"
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/supervise"
 	"example.com/garnish/app/themestate"
@@ -175,6 +177,18 @@ type MainPage struct {
 	// the bar's granted width is below the compact tier — the search
 	// field collapsed to its icon button, the caption stood down.
 	barCompact bool
+
+	// Server notices: a per-user feed of omni Notifications rows, shown as
+	// toasts in main-toasts. Started at sign-in, stopped at sign-out.
+	serverNoticesCtx      context.Context
+	serverNoticesCancel   context.CancelFunc
+	serverNoticesSource   *gqlsource.Source
+	serverNoticesUnsub    func()
+	serverNoticesWatch    func(ctx context.Context, src *gqlsource.Source)
+	serverNoticesShown    map[string]bool
+	serverNoticesMarked   map[string]bool
+	serverNoticesFailures int
+	serverNoticesToken    string
 }
 
 // NewMainPage builds the top-level Garnish widget: it seeds the base
@@ -416,6 +430,7 @@ func newMainPage(startupProject string) *MainPage {
 
 	s.wireSessionRestore(s.shell, designer, notifyFn)
 	s.wireAuthGate()
+
 	// The bar's mic, its caption and the history popover wire before
 	// presence: the first applyPresence delivery is what shows or hides the
 	// surface with the controller's lifetime.
@@ -739,6 +754,16 @@ func (s *MainPage) refreshAuthGate() {
 	if s.shell != nil {
 		s.shell.SetVisible(has)
 	}
+	if has {
+		if s.serverNoticesToken != "" && s.serverNoticesToken != appsettings.Load().DataToken() {
+			s.stopServerNotices()
+		}
+		if s.serverNoticesCancel == nil {
+			s.startServerNotices()
+		}
+	} else {
+		s.stopServerNotices()
+	}
 	if has && flipped {
 		// Signed in just now: resolve the avatar's identity — the name the
 		// bar's avatar menu shows — off the UI thread.
@@ -750,6 +775,215 @@ func (s *MainPage) refreshAuthGate() {
 		// 30-second ticker: the dev tabs should follow the sign-in
 		// without a restart and without a wait.
 		s.presence.Refresh()
+	}
+}
+
+// serverNoticeDismissed turns closing a server-notice toast into a server-side
+// dismiss. Garnish's own toasts carry no "server:" key and write nothing.
+func (s *MainPage) serverNoticeDismissed(ev inputs.RowActivated) {
+	key := string(ev.Key)
+	if !strings.HasPrefix(key, "server:") {
+		return
+	}
+	src := s.serverNoticesSource
+	if src == nil {
+		return
+	}
+	id := strings.TrimPrefix(key, "server:")
+	ctx := s.serverNoticesCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	go func() {
+		if err := servernotices.Dismiss(ctx, src, id); err != nil {
+			s.postUI(func() {
+				if s.env.Notify != nil {
+					s.env.Notify.Error("server-notice:"+id, "notice could not be dismissed")
+				}
+			})
+		}
+	}()
+}
+
+// serverNoticeActionTapped handles an action tap on a server-notice toast:
+// dismiss on the server, open the URL, remove the toast and clear the
+// shown/marked state. Garnish's own toasts carry no "server:" key.
+func (s *MainPage) serverNoticeActionTapped(ev inputs.RowActivated) {
+	key := string(ev.Key)
+	if !strings.HasPrefix(key, "server:") {
+		return
+	}
+	src := s.serverNoticesSource
+	if src == nil {
+		return
+	}
+	id := strings.TrimPrefix(key, "server:")
+	ctx := s.serverNoticesCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	go func() {
+		if err := servernotices.Dismiss(ctx, src, id); err != nil {
+			log.Printf("garnish: dismissing server notice %s: %v", id, err)
+		}
+	}()
+	if l, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); l != nil {
+		l.Remove(key)
+	}
+	if s.serverNoticesShown != nil {
+		delete(s.serverNoticesShown, key)
+		delete(s.serverNoticesMarked, key)
+	}
+}
+
+// startServerNotices builds the per-user Notifications feed and starts showing
+// its open rows as toasts in main-toasts. A no-op when no server is
+// configured or the person is not signed in.
+func (s *MainPage) startServerNotices() {
+	if s.serverNoticesCancel != nil {
+		return
+	}
+	src := servernotices.NewSource()
+	if src == nil {
+		return
+	}
+	s.serverNoticesSource = src
+	s.serverNoticesShown = map[string]bool{}
+	s.serverNoticesMarked = map[string]bool{}
+	s.serverNoticesFailures = 0
+	ctx, cancel := context.WithCancel(context.Background())
+	s.serverNoticesCtx = ctx
+	s.serverNoticesCancel = cancel
+	s.serverNoticesUnsub = src.Changes().Subscribe(func(ch inputs.Change) {
+		if ch.Kind == inputs.ChangeReload {
+			src.Page("", 0, 0, func(page inputs.Page, err error) {
+				s.handleServerNoticesPage(page, err)
+			})
+		}
+	})
+	src.Activate()
+	watch := s.serverNoticesWatch
+	if watch == nil {
+		watch = func(ctx context.Context, src *gqlsource.Source) { src.Watch(ctx) }
+	}
+	go watch(ctx, src)
+	s.serverNoticesToken = appsettings.Load().DataToken()
+}
+
+// stopServerNotices ends the feed and removes its toasts from main-toasts.
+func (s *MainPage) stopServerNotices() {
+	if s.serverNoticesCancel != nil {
+		s.serverNoticesCancel()
+		s.serverNoticesCancel = nil
+	}
+	if s.serverNoticesUnsub != nil {
+		s.serverNoticesUnsub()
+		s.serverNoticesUnsub = nil
+	}
+	list, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
+	if list != nil && s.serverNoticesShown != nil {
+		for key := range s.serverNoticesShown {
+			list.Remove(key)
+		}
+	}
+	s.serverNoticesShown = nil
+	s.serverNoticesMarked = nil
+	s.serverNoticesSource = nil
+	s.serverNoticesCtx = nil
+	s.serverNoticesToken = ""
+}
+
+// handleServerNoticesPage applies one fetched page of notifications to the
+// toast list.
+func (s *MainPage) handleServerNoticesPage(page inputs.Page, err error) {
+	if err != nil {
+		s.serverNoticesFailures++
+		if s.serverNoticesFailures == 1 {
+			log.Printf("garnish: server notifications unavailable: %v", err)
+		}
+		return
+	}
+	s.serverNoticesFailures = 0
+	list, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
+	if list == nil {
+		return
+	}
+	if s.serverNoticesShown == nil {
+		s.serverNoticesShown = map[string]bool{}
+	}
+	if s.serverNoticesMarked == nil {
+		s.serverNoticesMarked = map[string]bool{}
+	}
+	current := map[string]bool{}
+	for _, row := range page.Items {
+		notice := servernotices.FromRecord(row.Record)
+		key := "server:" + notice.ID
+		// A dismissed row is gone: drop its toast. (The server filters
+		// these out, but a fake/older server may still return them.)
+		if notice.DismissedAt != "" {
+			continue
+		}
+		current[key] = true
+		if !servernotices.IsOpen(notice) {
+			// Read info/success already shown: keep the toast alive until
+			// it times out; only open rows become new toasts.
+			continue
+		}
+		if !s.serverNoticesShown[key] {
+			actionLabel := notice.ActionLabel
+			actionURL := notice.ActionURL
+			if actionLabel == "" && actionURL != "" {
+				actionLabel = "Open"
+			}
+			buttonShown := notice.ActionLabel != "" || notice.ActionURL != ""
+			nd := inputs.NoticeData{
+				Title:       notice.Title,
+				Body:        notice.Body,
+				Severity:    serverNoticeSeverity(notice.Severity),
+				Dismissible: true,
+				Persistent:  notice.Severity == "warning" || notice.Severity == "error",
+			}
+			if buttonShown {
+				nd.ActionLabel = actionLabel
+				nd.ActionURL = actionURL
+			}
+			list.Put(key, nd)
+			s.serverNoticesShown[key] = true
+			if (notice.Severity == "info" || notice.Severity == "success") && !s.serverNoticesMarked[key] {
+				s.serverNoticesMarked[key] = true
+				id := notice.ID
+				go func() {
+					ctx := s.serverNoticesCtx
+					if ctx == nil {
+						ctx = context.Background()
+					}
+					src := s.serverNoticesSource
+					if err := servernotices.MarkRead(ctx, src, id); err != nil {
+						log.Printf("garnish: marking server notice %s read: %v", id, err)
+					}
+				}()
+			}
+		}
+	}
+	for key := range s.serverNoticesShown {
+		if !current[key] {
+			list.Remove(key)
+			delete(s.serverNoticesShown, key)
+			delete(s.serverNoticesMarked, key)
+		}
+	}
+}
+
+func serverNoticeSeverity(s string) inputs.NoticeSeverity {
+	switch s {
+	case "success":
+		return inputs.NoticeSuccess
+	case "warning":
+		return inputs.NoticeWarning
+	case "error":
+		return inputs.NoticeError
+	default:
+		return inputs.NoticeInfo
 	}
 }
 
@@ -774,6 +1008,9 @@ func (s *MainPage) Update() {
 	if s.voiceCtrl != nil {
 		x, y := core.CursorPosition()
 		s.voiceCtrl.AddPointer(x, y)
+	}
+	if s.serverNoticesSource != nil {
+		s.serverNoticesSource.Poll()
 	}
 	if appsettings.Load().HasDataToken() != s.gateSignedIn {
 		s.refreshAuthGate()
@@ -1093,6 +1330,7 @@ func (s *MainPage) stopBackground() {
 	}
 	s.stopVoiceController()
 	s.stopVoiceBridge()
+	s.stopServerNotices()
 }
 
 // applyPresence shows or hides the dev-only surfaces for mci's presence.
