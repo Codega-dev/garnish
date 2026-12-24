@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -443,11 +442,11 @@ func (d *Designer) PromptOpenProject(status notify.Func) {
 }
 
 // showNewProjectDialog presents the New Project wizard as a modal. The
-// ProjectDialog content (a Stepper with Project, Layout, Theme, and Plugins
+// ProjectDialog content (a Stepper with Project, Layout, and Theme
 // steps declared in its own pages/project_dialog.glimmer.go) is hosted in a
 // dialogs.Dialog so it gets the backdrop, centering, and ESC-to-dismiss for
-// free. On Create it scaffolds the project — shell layout, theme snapshot,
-// and one page per selected omni plugin — and opens its project.go in a
+// free. On Create it scaffolds the project — shell layout, theme snapshot
+// — and opens its project.go in a
 // canvas tab; Cancel restores the pre-wizard theme and just dismisses.
 func (d *Designer) showNewProjectDialog(status notify.Func) {
 	content := NewProjectDialog()
@@ -464,7 +463,6 @@ func (d *Designer) showNewProjectDialog(status notify.Func) {
 			ServerURL: content.ServerURL(),
 			Theme:     content.ThemeTokens(),
 			HasTheme:  true,
-			Plugins:   content.PluginSelection(),
 		}
 		if err := CreateNewProjectWithOptions(path, opts); err != nil {
 			content.setError("Couldn't create project: " + err.Error())
@@ -489,17 +487,10 @@ func (d *Designer) showNewProjectDialog(status notify.Func) {
 	modal.Show(w, h)
 }
 
-// describeNewProject summarizes what the wizard scaffolded: where, which
-// shell, and how many plugins.
+// describeNewProject summarizes what the wizard scaffolded: where and which
+// shell.
 func describeNewProject(path string, opts ProjectOptions) string {
 	msg := "Project created at " + path + " (" + string(opts.Shell) + ")"
-	if n := len(opts.Plugins); n > 0 {
-		plural := "s"
-		if n == 1 {
-			plural = ""
-		}
-		msg += " with " + strconv.Itoa(n) + " plugin" + plural
-	}
 	return msg
 }
 

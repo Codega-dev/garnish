@@ -171,6 +171,5 @@ func OpenAccessRequests(host core.Widget) {
 	dlg.Title = "Access requests"
 	dlg.SetParent(host)
 	dlg.SetContent(page)
-	b := host.Bounds()
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(host))
 }

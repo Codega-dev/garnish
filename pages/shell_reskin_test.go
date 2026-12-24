@@ -259,7 +259,7 @@ func TestMigrateLegacyRoots(t *testing.T) {
 // between two pages' widgets, so a re-skin has ids and wires to keep.
 func threePageDoc(t *testing.T) (string, *models.Document, *catalog.Registry) {
 	t.Helper()
-	src := shellGlimmerTemplate(models.LayoutRailName(), nil)
+	src := shellGlimmerTemplate(models.LayoutRailName())
 	doc, reg := parseGlimmerSource(t, src)
 	shell := findAppShell(&doc.Root)
 	if shell == nil {

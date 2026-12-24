@@ -55,7 +55,7 @@ Optional sidecars in the same root:
   variants, registered under owner `project:<dir>` and unregistered
   on switch (`pages/doc_io.go: loadProjectVariants`). Where each
   variant is written is below.
-* `configs/server.json | theme.json | plugins.json` — wizard outputs.
+* `configs/server.json | theme.json` — wizard outputs.
   `server.json` doubles as the project's omni binding (see below).
 * `docs/`, `app/`, `cmd/<name>/` — scaffold outputs, not read by open.
 

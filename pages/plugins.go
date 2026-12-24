@@ -683,7 +683,6 @@ func (p *Plugins) confirmStart(name string) {
 // rail routes through here so Stop asks first like Start and Restart do.
 // The id addresses the row; human text shows the row's name.
 func (p *Plugins) confirmStop(id string) {
-	b := p.Bounds()
 	display := p.displayName(id)
 
 	dlg := dialogs.NewDialog("plugin-stop-confirm")
@@ -706,7 +705,7 @@ func (p *Plugins) confirmStop(id string) {
 
 	dlg.AddAction(cancel)
 	dlg.AddAction(confirm)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(p))
 }
 
 // confirmApprove shows the same modal with Approve wording for a pending
@@ -714,7 +713,6 @@ func (p *Plugins) confirmStop(id string) {
 // it up, converge runs on its next start). The id addresses the row;
 // human text shows the row's name.
 func (p *Plugins) confirmApprove(id string) {
-	b := p.Bounds()
 	display := p.displayName(id)
 
 	dlg := dialogs.NewDialog("plugin-approve-confirm")
@@ -737,7 +735,7 @@ func (p *Plugins) confirmApprove(id string) {
 
 	dlg.AddAction(cancel)
 	dlg.AddAction(confirm)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(p))
 }
 
 // confirmReject shows the same modal with Reject wording for a pending
@@ -746,7 +744,6 @@ func (p *Plugins) confirmApprove(id string) {
 // the row hides from the standard list until the admin lifts the
 // rejected filter. The id addresses the row; human text shows the name.
 func (p *Plugins) confirmReject(id string) {
-	b := p.Bounds()
 	display := p.displayName(id)
 
 	dlg := dialogs.NewDialog("plugin-reject-confirm")
@@ -769,7 +766,7 @@ func (p *Plugins) confirmReject(id string) {
 
 	dlg.AddAction(cancel)
 	dlg.AddAction(confirm)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(p))
 }
 
 // confirmUnregister asks before withdrawing a plugin's registration, then
@@ -778,7 +775,6 @@ func (p *Plugins) confirmReject(id string) {
 // waits for approval. This is the fix when an approval is tied to the
 // wrong identity, which no verdict flip can repair.
 func (p *Plugins) confirmUnregister(id string) {
-	b := p.Bounds()
 	display := p.displayName(id)
 
 	dlg := dialogs.NewDialog("plugin-unregister-confirm")
@@ -801,7 +797,7 @@ func (p *Plugins) confirmUnregister(id string) {
 
 	dlg.AddAction(cancel)
 	dlg.AddAction(confirm)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(p))
 }
 
 // unregisterPlugin asks the server to forget row id's registration on a
@@ -853,7 +849,6 @@ func (p *Plugins) displayName(id string) string {
 // The id addresses the row; human text shows the row's name.
 func (p *Plugins) confirmBounce(id, verb string) {
 	cfg := appsettings.Load()
-	b := p.Bounds()
 	display := p.displayName(id)
 
 	dlg := dialogs.NewDialog("plugin-" + strings.ToLower(verb) + "-confirm")
@@ -905,7 +900,7 @@ func (p *Plugins) confirmBounce(id, verb string) {
 
 	dlg.AddAction(cancel)
 	dlg.AddAction(confirm)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(p))
 }
 
 // ── Plugin configuration ───────────────────────────────────────────────

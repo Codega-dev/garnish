@@ -90,8 +90,7 @@ func (page *Tickets) openApprovalForRow(ev inputs.RowActivated) {
 	dlg.Title = "Access request"
 	dlg.SetParent(page)
 	dlg.SetContent(card)
-	b := page.Bounds()
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(page))
 }
 
 // Data bindings — authored in the designer's Configure data wizard. Each Dataset binds a

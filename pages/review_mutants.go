@@ -243,7 +243,6 @@ func (r *Models) mutantRoot(m bugfeed.Mutant) (string, bool) {
 // restartDialog confirms the rebuild: Restart exits with the supervisor's
 // relaunch code, Later leaves the staged files for a manual rebuild.
 func (r *Models) restartDialog(title, body string) {
-	b := r.Bounds()
 	dlg := dialogs.NewDialog("review-restart-confirm")
 	dlg.Title = title
 	dlg.SetParent(r)
@@ -257,7 +256,7 @@ func (r *Models) restartDialog(title, body string) {
 	restart.SubscribeClicked(func() { os.Exit(fixset.RelaunchExitCode) })
 	dlg.AddAction(later)
 	dlg.AddAction(restart)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(r))
 }
 
 // setMutantActionsVisible trades the question row for the preview pair

@@ -163,7 +163,6 @@ func (s *MainPage) SaveAllForClose() (saved int, failures []string, editorFail i
 // dirty bits to clear and exits then; a failed save leaves the dialog open
 // with the failure spelled out.
 func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
-	b := s.Bounds()
 	dlg := dialogs.NewDialog("unsaved-close-confirm")
 	dlg.Title = "Unsaved changes?"
 	dlg.SetParent(s)
@@ -235,13 +234,12 @@ func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 	dlg.AddAction(cancel)
 	dlg.AddAction(discard)
 	dlg.AddAction(save)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(s))
 }
 
 // confirmCloseCanvasTab prompts for a dirty canvas tab: Save writes the tab
 // then closes it, Discard closes without writing, Cancel keeps the tab.
 func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
-	b := d.Bounds()
 	dlg := dialogs.NewDialog("canvas-close-confirm")
 	dlg.Title = "Close without saving?"
 	dlg.SetParent(d)
@@ -282,7 +280,7 @@ func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
 	dlg.AddAction(cancel)
 	dlg.AddAction(discard)
 	dlg.AddAction(save)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(d))
 }
 
 // confirmCloseEditorTab prompts for a dirty file editor tab. The save runs
@@ -291,7 +289,6 @@ func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
 // OnSave means the write is in flight or failed, so the tab auto-closes
 // when its dirty bit clears instead of closing over an unsent write.
 func (f *Files) confirmCloseEditorTab(idx int, path string, ed *editors.Editor) {
-	b := f.Bounds()
 	dlg := dialogs.NewDialog("editor-close-confirm")
 	dlg.Title = "Close without saving?"
 	dlg.SetParent(f)
@@ -336,5 +333,5 @@ func (f *Files) confirmCloseEditorTab(idx int, path string, ed *editors.Editor) 
 	dlg.AddAction(cancel)
 	dlg.AddAction(discard)
 	dlg.AddAction(save)
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(f))
 }

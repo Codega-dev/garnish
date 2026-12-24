@@ -61,11 +61,17 @@
     //    (#token=…) — fragments aren't sent to the server, so it stays out of
     //    access logs. Capture it, persist it, and scrub it from the URL.
     if (location.hash) {
-      const t = new URLSearchParams(location.hash.slice(1)).get("token");
+      const params = new URLSearchParams(location.hash.slice(1));
+      const t = params.get("token");
       if (t) {
-        localStorage.setItem(KEY, t);
-        sessionStorage.removeItem(ATTEMPT);
-        history.replaceState(null, "", location.pathname);
+        if (sessionStorage.getItem(ATTEMPT)) {
+          localStorage.setItem(KEY, t);
+          sessionStorage.removeItem(ATTEMPT);
+        }
+        params.delete("token");
+        const rest = params.toString();
+        history.replaceState(null, "", location.pathname + location.search +
+          (rest ? "#" + rest : ""));
       }
     }
 
@@ -76,7 +82,9 @@
     } else if (sessionStorage.getItem(ATTEMPT)) {
       signInError();                       // came back without a token — don't loop
     } else {
-      sessionStorage.setItem(ATTEMPT, "1");
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      sessionStorage.setItem(ATTEMPT, Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join(""));
       const back = encodeURIComponent(location.origin + "/");
       // SSO runs on the apex: the OAuth callback (OAUTH_REDIRECT_BASE) and its
       // host-only state cookie live there, so login must start there too — app.
