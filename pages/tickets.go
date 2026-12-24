@@ -73,6 +73,9 @@ func NewTickets() *Tickets {
 	page.OnUpdate = page.drain
 	page.startDetail()
 	page.patchKindLabels()
+	fixEvidenceRedraw = func(id, stateID, stateName string) {
+		page.redrawAfterFixMove(id, stateID, stateName)
+	}
 	return page
 }
 
@@ -335,6 +338,47 @@ func (page *ticketDetail) selectTicket(id string) {
 		return
 	}
 	p.SetRow(row)
+}
+
+// redrawAfterFixMove updates the queue row's state to the state a fix
+// decision moved the bug to, then reloads the current view's record scopes
+// (or re-pushes the row for a push-only view) so the detail header and the
+// staged FixEvidence block follow the new state. Runs on the UI goroutine
+// through the page's pump.
+func (page *ticketDetail) redrawAfterFixMove(id, stateID, stateName string) {
+	if id == "" {
+		return
+	}
+	page.enqueue(func() {
+		if row := page.rowOf(id); row != nil {
+			if stateID != "" {
+				row["stateId"] = stateID
+			}
+			if stateName != "" {
+				row["state.name"] = stateName
+				if st, ok := row["state"].(map[string]any); ok && st != nil {
+					st["name"] = stateName
+					if stateID != "" {
+						st["id"] = stateID
+					}
+				} else {
+					st := map[string]any{"name": stateName}
+					if stateID != "" {
+						st["id"] = stateID
+					}
+					row["state"] = st
+				}
+			}
+		}
+		if page.currentID != id {
+			return
+		}
+		page.refreshDetailHeader()
+		if gv, ok := page.currentView().(*cards.GlimmerView); ok {
+			gv.ReloadRecords()
+		}
+		page.selectTicket(id)
+	})
 }
 
 // openTicket shows id from outside the queue — a link or a mention —

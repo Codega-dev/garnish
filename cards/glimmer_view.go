@@ -78,6 +78,11 @@ type GlimmerView struct {
 	// closure refreshes its own scope's hosts the same way.
 	evidence []boundEvidence
 
+	// reloads force-refetches every fetching record scope on Refresh/Reload
+	// so a write outside the view (a ticket transition) pulls the row the
+	// server now holds. Built with the scope bindings, cleared on teardown.
+	reloads []func()
+
 	// details holds every TicketDetails part the mounted doc declares
 	// (a view file places the default ticket view with
 	// NewTicketDetails("details")). The host's own SetRow/SetRecordID
@@ -289,6 +294,22 @@ func (v *GlimmerView) Refresh() {
 	}
 }
 
+// ReloadRecords force-refetches every fetching record scope and clears the
+// staged-node row guard, so the rows the server now holds rebuild the staged
+// blocks even though their ids are unchanged. It is what a ticket action
+// calls after a transition so the state line and the block follow the new
+// state.
+func (v *GlimmerView) ReloadRecords() {
+	for i := range v.evidence {
+		v.evidence[i].staged = ""
+	}
+	for _, reload := range v.reloads {
+		if reload != nil {
+			reload()
+		}
+	}
+}
+
 // reselect remounts the variant doc matching row's workflow state and
 // pushes the row into the fresh scopes. Same-doc rows only update the
 // retained row — repeat selections never rebuild a live tree. A nil row
@@ -336,6 +357,7 @@ func (v *GlimmerView) teardown() {
 	v.seriesFlat = nil
 	v.live = nil
 	v.evidence = nil
+	v.reloads = nil
 	v.details = nil
 	v.content.SetContent(nil)
 }
@@ -554,6 +576,7 @@ func (v *GlimmerView) bindRecord(cfg appsettings.Settings, rec views.DocRecord) 
 		})
 		src.SetAPIKeyFn(func() string { return appsettings.Load().DataToken() })
 		v.polls = append(v.polls, src.Poll)
+		v.reloads = append(v.reloads, src.Reload)
 		databinding.AttachRecord(scope, databinding.BindRecord(databinding.RecordConfig{Source: src, Apply: apply}))
 	}
 	v.scopes = append(v.scopes, scope)
