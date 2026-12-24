@@ -3,7 +3,7 @@
 //
 // It is the bridge between two things that were each complete and unconnected:
 // mci files Bug tickets and drives them through a workflow, and garnish's
-// fixset queue drives the badges. Without this package a bug reaches the queue
+// review badges read them. Without this package a bug reaches the queue
 // only if a person writes JSON by hand.
 //
 // # Where a bug's component comes from

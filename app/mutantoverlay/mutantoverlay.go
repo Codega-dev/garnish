@@ -19,7 +19,7 @@ const marker = "is a REVIEW MUTANT"
 // Stage writes the ticket's mutant source next to its base file, after
 // verifying the base still holds what the ticket was derived from. A
 // moved base or a missing payload is a refusal with a reason, matching the
-// fixgraft discipline of never forcing content onto drifted files.
+// discipline of never forcing content onto drifted files.
 func Stage(root string, m bugfeed.Mutant) error {
 	if m.MutantSrc == "" || m.MutantFile == "" {
 		return fmt.Errorf("ticket %q carries no mutant payload yet (mci backfill pending)", m.Title)

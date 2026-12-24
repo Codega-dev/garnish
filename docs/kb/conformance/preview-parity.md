@@ -74,7 +74,7 @@ runs the comparison. A page package's own test calls it with its
 constructor's result:
 
 ```go
-findings, err := pagecheck.CheckGlimmerFileParity("cards/review_card.glimmer.go", NewReviewCard())
+findings, err := pagecheck.CheckGlimmerFileParity("cards/workflow_state_card.glimmer.go", NewWorkflowStateCard())
 ```
 
 ## The sweep and its empty backlog

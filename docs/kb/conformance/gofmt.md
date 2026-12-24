@@ -31,9 +31,7 @@ Run `gofmt -w` on the file and commit the result.
 - The check does not honour the line directive `// conformance:ignore`.
 - The only file-level exception is `gofmtBacklog` in `conformance/gofmt.go`:
   an exact list reserved solely for unformatted tracked files under the paths
-  this task may not change (`app/supervise/`, `app/fixgraft/`,
-  `app/fixshadow/`, `app/fixset/`, `app/mutantoverlay/`,
-  `internal/fixshadow/`, `pages/review_mutants.go` — packages being removed
-  separately). An unlisted file there fails, and a listed file that is clean
+  this task may not change (`app/mutantoverlay/`,
+  `pages/review_mutants.go`). An unlisted file there fails, and a listed file that is clean
   or gone fails as stale. The list is currently empty because all of those
   files are gofmt-clean.

@@ -60,7 +60,6 @@ var handWiringBacklog = map[string]int{
 	"cards/pluginconfig.go":                1,
 	"cards/print_preview.go":               2,
 	"cards/print_section.go":               1,
-	"cards/review_card.go":                 3,
 	"cards/review_panel.go":                3,
 	"cards/signal_binder.go":               2,
 	"cards/stepper_steps_panel.go":         1,
