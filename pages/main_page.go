@@ -439,7 +439,8 @@ func newMainPage(startupProject string) *MainPage {
 			if !strings.HasPrefix(key, "server:") {
 				return
 			}
-			if s.serverNoticesSource == nil {
+			src := s.serverNoticesSource
+			if src == nil {
 				return
 			}
 			id := strings.TrimPrefix(key, "server:")
@@ -447,16 +448,23 @@ func newMainPage(startupProject string) *MainPage {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			if err := servernotices.Dismiss(ctx, s.serverNoticesSource, id); err != nil {
-				s.env.Notify.Error("server-notice:"+id, "notice could not be dismissed")
-			}
+			go func() {
+				if err := servernotices.Dismiss(ctx, src, id); err != nil {
+					s.postUI(func() {
+						if s.env.Notify != nil {
+							s.env.Notify.Error("server-notice:"+id, "notice could not be dismissed")
+						}
+					})
+				}
+			}()
 		})
 		list.SubscribeActionTapped(func(ev inputs.RowActivated) {
 			key := string(ev.Key)
 			if !strings.HasPrefix(key, "server:") {
 				return
 			}
-			if s.serverNoticesSource == nil {
+			src := s.serverNoticesSource
+			if src == nil {
 				return
 			}
 			id := strings.TrimPrefix(key, "server:")
@@ -464,7 +472,11 @@ func newMainPage(startupProject string) *MainPage {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			_ = servernotices.Dismiss(ctx, s.serverNoticesSource, id)
+			go func() {
+				if err := servernotices.Dismiss(ctx, src, id); err != nil {
+					log.Printf("garnish: dismissing server notice %s: %v", id, err)
+				}
+			}()
 			if l, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); l != nil {
 				l.Remove(key)
 			}
@@ -914,7 +926,6 @@ func (s *MainPage) handleServerNoticesPage(page inputs.Page, err error) {
 				actionLabel = "Open"
 			}
 			buttonShown := notice.ActionLabel != "" || notice.ActionURL != ""
-			_ = buttonShown
 			nd := inputs.NoticeData{
 				Title:       notice.Title,
 				Body:        notice.Body,
@@ -936,7 +947,10 @@ func (s *MainPage) handleServerNoticesPage(page inputs.Page, err error) {
 					if ctx == nil {
 						ctx = context.Background()
 					}
-					_ = servernotices.MarkRead(ctx, s.serverNoticesSource, id)
+					src := s.serverNoticesSource
+					if err := servernotices.MarkRead(ctx, src, id); err != nil {
+						log.Printf("garnish: marking server notice %s read: %v", id, err)
+					}
 				}()
 			}
 		}

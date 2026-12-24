@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
-	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlsource"
 )
 
@@ -48,9 +47,6 @@ func NewSource() *gqlsource.Source {
 	})
 	return src
 }
-
-// Configured reports whether src will talk to a server.
-func Configured(src *gqlsource.Source) bool { return src != nil }
 
 // FromRecord projects a gqlsource row record into a Notice.
 func FromRecord(rec map[string]any) Notice {
@@ -101,9 +97,6 @@ func MarkRead(ctx context.Context, src *gqlsource.Source, id string) error {
 		"readAt": time.Now().UTC().Format(time.RFC3339),
 	})
 }
-
-// Keep gql import used? It may be unused. Use alias.
-var _ = gql.New
 
 func toString(v any) string {
 	if v == nil {
