@@ -124,6 +124,52 @@ page instead of keeping them in view.
 `openTicket`) scrolls `Container1` to the top. Re-selecting the selected
 ticket leaves the scroll where it was (a row click reaches selection twice).
 
+### Fix evidence
+
+A bug's `BeforeAfter` node stages the `FixEvidence` block instead of the old
+before/after component pair. The evidence lives on the bug's `data.evidence`
+object (written by mci; decoded by `app/fixevidence`, version 1) — the
+renderer reads the row's `data`, `stateId` and `state.name` columns through
+`views.BeforeAfterColumns`. It needs **no checkout**: every picture and the
+stored patch are `omni://<path>` paths read through the omni Files source
+(pictures via the default image loader, the patch off the UI goroutine when
+the section is opened), so a reviewer can read a fix on a machine with no
+component source. A `fix_proposed` or `applied` bug with no recorded evidence
+stages the block's empty form: the heading, "No fix evidence was recorded
+for this fix.", `data.patch` as the Diff section when present, and the same
+action row.
+
+The block shows, top to bottom: a heading "Fix evidence"; a line naming the
+repository, the first seven characters of `before_ref` and `after_ref`, and
+`at` as a local date and time; one group per shot with its scene (or file
+name), a caption (`<changed> of <total> pixels changed`, "new picture",
+"picture removed" or "unchanged by this fix", with " (size changed)" and
+the shot note when present) and each existing picture under a small Before
+/ After / Changed label, fit Contain in a wrapping row; "+N more pictures
+not shown" when `shots_omitted` is positive; the checks with a passed or
+failed icon, name and detail; "Tests added" mapping each regression result
+to its text and icon (`fail` and `no_build` passed, `pass` warning,
+`unknown`/missing neutral); the collapsed Diff section summarising
+`<files> file(s), +<added> -<removed>` and loading `omni://<patch_path>`
+read-only in a monospace text view when opened (with "Diff cut at 256 KiB"
+when `patch_truncated`); the record's `note` when present. Sections with
+nothing to show are hidden, never drawn empty.
+
+The action row follows the bug's state and the server's human-drivable
+edges (`gqlsource.TransitionOptions`): a button appears only when its target
+state is among the transitions out of the bug's current state, and the row
+is hidden when neither is offered. In `fix_proposed`, **Approve fix**
+(Filled primary) moves the bug to `fix_approved` at once and **Request
+changes** (Outlined) reveals a multi-line "What is wrong?" field whose Send
+button stays disabled while empty and posts the text as a comment on the bug
+before moving it to `changes_requested`. In `applied`, **Verify** (Filled
+primary) moves it to `implemented`, and **Reject fix** (Outlined) takes the
+same reason-then-comment path to `changes_requested`. While a move is in
+flight the action buttons are disabled; on success the selection is redrawn
+so the state line and the block follow the new state, and on a refusal the
+server's message shows in the page's `tickets-alert` while the buttons come
+back and nothing else changes. Every write runs off the UI goroutine.
+
 ### The default view and the override order
 
 The kind's view resolves in one order — a served view file for the kind
