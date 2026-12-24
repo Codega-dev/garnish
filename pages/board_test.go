@@ -360,12 +360,20 @@ func (f *boardFake) states() any {
 }
 
 // groupedBy serves distinct values: kinds for the kind picker, referenced
-// state ids for the label-keyed state column.
+// state ids for the label-keyed state column, and referenced assignee ids
+// for the label-keyed assignee column.
 func (f *boardFake) groupedBy(q string) any {
 	if strings.Contains(q, "STATE_ID") {
 		groups := []any{}
 		for _, r := range boardRows(f.currentNow()) {
 			groups = append(groups, map[string]any{"key": map[string]any{"stateId": r["stateId"]}})
+		}
+		return map[string]any{"data": map[string]any{"ticketsGroupedBy": groups}}
+	}
+	if strings.Contains(q, "ASSIGNEE_ID") {
+		groups := []any{}
+		for _, r := range boardRows(f.currentNow()) {
+			groups = append(groups, map[string]any{"key": map[string]any{"assigneeId": r["assigneeId"]}})
 		}
 		return map[string]any{"data": map[string]any{"ticketsGroupedBy": groups}}
 	}
@@ -1308,6 +1316,26 @@ func TestBoard_SteadyStateLayoutDirtiesNothing(t *testing.T) {
 		}
 		return n > 0
 	})
+	// Serving the first cards is not settled: the workflow states, the
+	// filter options and the extras request can still land and rebuild
+	// or restyle tiles. Pump until every pending fetch has been applied,
+	// judged by the state the page exposes: the vocabulary and lanes
+	// published, each filter field's options set, the extras answers
+	// re-projected onto the cards (t2's tier caption, t5's progress
+	// text), and no fetch still waiting for the page to ask after it.
+	// The layout passes below then run against a board that has nothing
+	// left to apply. A quiet stretch with no new tickets or extras
+	// request then covers a fetch still in flight when the captions
+	// landed, whose answer re-projects the cards on drain.
+	pumpBoard(t, board, "settle the board", func() bool {
+		text, _ := core.FindByID(board, "Board1.progresstext.t5.progress").(*inputs.Label)
+		return len(kb.Values()) > 0 && len(kb.Columns()) == 4 &&
+			board.kindOptsSet && board.assigneeOptsSet && board.stateOptsSet &&
+			boardCaption(board, "t2") == "mid" && text != nil && text.Text == "3 of 7" &&
+			board.scopeOwn == 0 && !board.extrasStale &&
+			board.extrasFetches == board.adapter.Fetches()
+	})
+	settleBoard(t, board, fake)
 
 	host := inputs.NewContainer("tab-host")
 	host.SetLayout(layout.NewVerticalLayout(0))
