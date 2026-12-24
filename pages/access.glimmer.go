@@ -18,6 +18,7 @@ func (access *Access) Build() {
 	access.SetStretch(1, 1)
 	access_alert := inputs.NewNotificationList("access-alert")
 	catalog.ApplyVariant(access_alert, "NotificationList", "Stack")
+	access_alert.SetVisible(false)
 	access_alert.MaxVisible = 1
 	access_alert.Open = false
 	access.AddChild(access_alert)

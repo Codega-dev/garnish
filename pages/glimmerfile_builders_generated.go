@@ -11,6 +11,8 @@ import (
 // a builder that runs that call. Generated; do not edit.
 func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 	return map[string]func(recvID string) core.Widget{
+		"NewAccess()":         func(recvID string) core.Widget { return NewAccess() },
+		"NewAccessPeople()":   func(recvID string) core.Widget { return NewAccessPeople() },
 		"NewBoard()":          func(recvID string) core.Widget { return NewBoard() },
 		"NewDataBrowser()":    func(recvID string) core.Widget { return NewDataBrowser() },
 		"NewDesigner()":       func(recvID string) core.Widget { return NewDesigner() },

@@ -41,6 +41,9 @@ func NewAccess() *Access {
 	page.Build()
 	page.alert, _ = core.FindByID(page, "access-alert").(*inputs.NotificationList)
 	page.tree, _ = core.FindByID(page, "access-tree").(*inputs.Tree)
+	if page.tree != nil {
+		page.tree.SetRoot(&inputs.TreeNode{Expanded: true})
+	}
 	page.detail, _ = core.FindByID(page, "access-detail").(*inputs.Container)
 	page.title, _ = core.FindByID(page, "access-title").(*inputs.Label)
 	page.reach, _ = core.FindByID(page, "access-reach").(*inputs.Label)

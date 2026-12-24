@@ -17,6 +17,12 @@ import (
 // table, which the preview consults to build opaque glimmer-file children.
 func init() {
 	sourcetrip.RegisterGlimmerFileBuilders("example.com/garnish/pages", GlimmerFileBuilders)
+	projectwidgets.Builders["Access"] = func() core.Widget { return NewAccess() }
+	projectwidgets.BuilderQualifiers["Access"] = "pages"
+	projectwidgets.BuilderSourcePaths["Access"] = "pages/access.glimmer.go"
+	projectwidgets.Builders["AccessPeople"] = func() core.Widget { return NewAccessPeople() }
+	projectwidgets.BuilderQualifiers["AccessPeople"] = "pages"
+	projectwidgets.BuilderSourcePaths["AccessPeople"] = "pages/access_people.glimmer.go"
 	projectwidgets.Builders["AuthGate"] = func() core.Widget { return NewAuthGate() }
 	projectwidgets.BuilderQualifiers["AuthGate"] = "pages"
 	projectwidgets.BuilderSourcePaths["AuthGate"] = "pages/auth_page.glimmer.go"
