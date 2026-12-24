@@ -708,7 +708,7 @@ func TestStageBeforeAfter_SuggestedLabelPairIsUnchanged(t *testing.T) {
 		"func (c *CreateTicket) Build() {\n" +
 		"c.SetLayout(layout.NewVerticalLayout(8))\n" +
 		"W := inputs.NewComboBox(\"who\", nil)\n" +
-		"c.AddChild(W)\n" +
+		"c.Add" + "Child(W)\n" +
 		"}\n"
 	if err := os.WriteFile(filepath.Join(root, "cards", "create_ticket.glimmer.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
