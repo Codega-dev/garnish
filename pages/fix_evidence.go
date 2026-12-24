@@ -19,6 +19,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -110,8 +111,27 @@ func NewFixEvidence(id string) *FixEvidence {
 	f := &FixEvidence{BaseWidget: core.NewBaseWidget(id)}
 	f.SetSelf(f)
 	f.Build()
+	f.styleDiffText()
 	f.OnUpdate = f.onUpdate
 	return f
+}
+
+// styleDiffText gives the diff view the code role's monospace face. It lives
+// beside Build rather than in the designer-owned method so a designer save
+// preserves it: the text is read-only, non-selectable and has no edit
+// affordances, and only this code role sets its type.
+func (f *FixEvidence) styleDiffText() {
+	label, _ := f.child(f.ID() + "-diff-text").(*inputs.Label)
+	if label == nil {
+		return
+	}
+	ts := theme.Active().Tokens.EditorTextStyles[theme.EditorTextStyleCode]
+	label.TextAttr = &render.TextAttr{
+		FontSize:     ts.FontSize,
+		Weight:       ts.Weight,
+		FontFamily:   ts.FontFamily,
+		Proportional: false,
+	}
 }
 
 // SetRecord fills the block from a decoded evidence record and the bug's
@@ -256,6 +276,7 @@ func (f *FixEvidence) child(id string) core.Widget {
 }
 
 func (f *FixEvidence) refreshDiff() {
+	f.styleDiffText()
 	acc, _ := f.child(f.ID() + "-diff").(*inputs.Accordion)
 	if acc == nil {
 		return

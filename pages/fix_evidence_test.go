@@ -578,8 +578,7 @@ func TestFixEvidence_RefusalShowsTheServerMessageAndRestoresButtons(t *testing.T
 
 	host := inputs.NewContainer("host")
 	alert := inputs.NewNotificationList("tickets-alert")
-	host.AddChild(f)
-	host.AddChild(alert)
+	host.SetChildren([]core.Widget{f, alert})
 
 	fwButton(t, f, "-reject").TriggerClick()
 	input, _ := fw(t, f, "-reason-input").(*inputs.TextInput)

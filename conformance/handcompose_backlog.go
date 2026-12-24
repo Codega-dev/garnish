@@ -80,7 +80,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"cards/ticket_runs_panel.go":        2,
 	"cards/validation_chips.go":         1,
 	"pages/access_requests.go":          1,
-	"pages/beforeafter.go":              3,
+	"pages/beforeafter.go":              2,
 	"pages/board_ticket.go":             1,
 	"pages/bugs_shot.go":                37, // runtime bug-evidence compositor, no longer whole-file exempt
 	"pages/color_ramp_shot.go":          4,  // *_shot.go scene, no longer whole-file exempt
