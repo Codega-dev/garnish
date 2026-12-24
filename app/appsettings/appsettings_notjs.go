@@ -4,6 +4,6 @@ package appsettings
 
 const inBrowser = false
 
-func browserStore() kvStore { return nil }
+func browserStore() KVStore { return nil }
 
 func pageOrigin() string { return "" }

@@ -2,6 +2,7 @@ package templateseeds
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -186,13 +187,25 @@ func Save(projectDir, slug string, s Seed) error {
 // List returns the sorted slugs under the project's template-seeds folder.
 // Subdirectories without a readable, valid seed.json are omitted from the
 // slugs and reported in rejected, so one bad template never hides the rest.
+// A missing folder, or a platform without a file system (the browser build),
+// means no templates and nothing rejected.
 func List(projectDir string) (slugs []string, rejected map[string]string) {
+	return list(projectDir, os.Stat)
+}
+
+// list is List with the folder lookup passed in, so a test can fail it the
+// way the browser does. The lookup comes before the read because only it
+// identifies the browser: Stat fails there with ENOSYS, which matches
+// errors.ErrUnsupported, but ReadDir fails with a plain text error about
+// O_DIRECTORY, which matches nothing.
+func list(projectDir string, stat func(string) (os.FileInfo, error)) (slugs []string, rejected map[string]string) {
 	rejected = map[string]string{}
-	entries, err := os.ReadDir(filepath.Join(projectDir, DirName))
+	dir := filepath.Join(projectDir, DirName)
+	if _, err := stat(dir); os.IsNotExist(err) || errors.Is(err, errors.ErrUnsupported) {
+		return nil, rejected
+	}
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, rejected
-		}
 		rejected[""] = "unreadable dir: " + err.Error()
 		return nil, rejected
 	}

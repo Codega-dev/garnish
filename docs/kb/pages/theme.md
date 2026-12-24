@@ -36,6 +36,10 @@ store.
   `themestate.EditTokens`, `themestate.EditTokensCoalesced`,
   `themestate.EditEditorChrome` or the role setters; `themestate.Save` on
   blur persists.
+- The saved theme, one JSON document: `<user config dir>/garnish/theme.json` on
+  the desktop, the `garnish_theme` key of localStorage in the browser build,
+  which has no file system (`themestate.EnablePersistence`). Both load through
+  the same migrations.
 - Font options and faces from `fontstore.Env` (`app/fontstore`), attached
   after the async font catalog load by `MainPage.SetFonts`; font previews use
   the env's `FaceFor`.
@@ -50,6 +54,10 @@ store.
   arrives. Before the store is attached, bundled families still work.
 - Empty: missing or unconfigured tokens fall back to the shipped theme
   defaults; a categorical slot reset restores its default ramp.
+- Error: a saved theme that cannot be read is kept beside the store under a
+  `.damaged-<timestamp>` suffix, the default theme loads, and the user is told
+  once at startup; the message names the file on the desktop and no file in
+  the browser. Nothing saved is not an error.
 - Error: a family that is not in the bundled fonts and cannot be downloaded
   still records the choice in the family token, but its preview renders in
   the fallback face until the font arrives. Out-of-range numeric edits are

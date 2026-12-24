@@ -3,6 +3,7 @@ package templateseeds
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -118,5 +119,28 @@ func TestListMissingDir(t *testing.T) {
 	slugs, rejected := List(t.TempDir())
 	if len(slugs) != 0 || len(rejected) != 0 {
 		t.Fatalf("expected empty, got %v %v", slugs, rejected)
+	}
+}
+
+// TestListWithoutAFileSystem: in the browser build looking up the folder fails
+// with ENOSYS, which means no templates.
+func TestListWithoutAFileSystem(t *testing.T) {
+	slugs, rejected := list(t.TempDir(), func(name string) (os.FileInfo, error) {
+		return nil, &os.PathError{Op: "stat", Path: name, Err: syscall.ENOSYS}
+	})
+	if len(slugs) != 0 || len(rejected) != 0 {
+		t.Errorf("no file system: got %v %v, want nothing", slugs, rejected)
+	}
+}
+
+// TestListReportsAnUnreadableFolder: a template-seeds that exists but cannot
+// be read as a folder is reported, not taken for "no templates".
+func TestListReportsAnUnreadableFolder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, DirName), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, rejected := List(dir); rejected[""] == "" {
+		t.Errorf("an unreadable folder was not reported: %v", rejected)
 	}
 }

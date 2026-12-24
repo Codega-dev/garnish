@@ -150,7 +150,7 @@ func SubscribeKeyChanged(fn func()) func() {
 
 // Save writes s to the settings file, creating the parent directory. In
 // the browser build it writes the credentials and preferences to
-// localStorage instead, returns nil and never touches the file system.
+// localStorage instead and never touches the file system.
 func Save(s Settings) error {
 	prev := Load().APIKey
 	if err := saveTo(browserStore(), s); err != nil {
