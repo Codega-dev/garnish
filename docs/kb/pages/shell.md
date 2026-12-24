@@ -241,6 +241,22 @@ Messages the screen already shows are dropped rather than posted, and a
 failure a page's own alert already carries is reported to the shell only
 when that alert is missing, so one failure is never reported twice.
 
+### Server notifications
+
+omni writes `Notifications` rows for a person (a ticket comment that
+mentions them, a backup warning, and so on). While signed in, garnish loads
+the caller's still-open rows and shows each as a toast in `main-toasts`
+under the key `server:<notification id>`, so they never collide with
+garnish's own topics. `info` and `success` time out like garnish's own
+toasts and are marked read once shown; `warning` and `error` stay until
+closed. Closing a toast dismisses the row on the server; a row dismissed
+elsewhere (another window, or the server itself) removes its toast. A failed
+dismiss shows garnish's ordinary error toast. If the rows cannot be read
+(an older server, no permission, no connection) the shell shows nothing for
+them and logs one line per failure streak; the rest of the shell is
+unaffected. Signing out stops the feed and removes its toasts; signing in as
+someone else shows only that person's notices.
+
 ## Presence of mci and the dev-only surfaces
 
 Objectives, Models (the Training page), GPU and Review (the Models page) read
