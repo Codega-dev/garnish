@@ -12,7 +12,7 @@ import (
 // repository's *_test.go files. It began at 190 and must only go down;
 // polling loops use internal/testwait and deliberate timing checks carry
 // their own reason.
-const sleepsInTestsCeiling = 44
+const sleepsInTestsCeiling = 42
 
 // TestSleepsInTestsCeiling counts time.Sleep call sites in the repository's
 // Go test files and fails when the count rises above the ceiling.

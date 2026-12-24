@@ -11,6 +11,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -30,14 +31,7 @@ func objectivesRows(from, to int) string {
 func objectivesPump(t *testing.T, page *Objectives, what string, cond func() bool) {
 	t.Helper()
 	host := page.cardsHost()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		host.Update()
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, what, host.Update, cond)
 }
 
 // TestObjectivesShowsLoadError: a failed load shows the declared error state
