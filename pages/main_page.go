@@ -431,9 +431,6 @@ func newMainPage(startupProject string) *MainPage {
 	s.wireSessionRestore(s.shell, designer, notifyFn)
 	s.wireAuthGate()
 
-	// Server notices: closing or acting on a toast dismisses its row; garnish's
-	// own toasts carry no server: key and write nothing.
-	s.wireServerNotices()
 	// The bar's mic, its caption and the history popover wire before
 	// presence: the first applyPresence delivery is what shows or hides the
 	// surface with the controller's lifetime.
@@ -781,65 +778,62 @@ func (s *MainPage) refreshAuthGate() {
 	}
 }
 
-// wireServerNotices registers the main-toasts handlers that turn closing and
-// acting on a server notice into a server-side dismiss. Garnish's own toasts
-// carry no "server:" key and write nothing. Called once during boot.
-func (s *MainPage) wireServerNotices() {
-	list, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList)
-	if list == nil {
+// serverNoticeDismissed turns closing a server-notice toast into a server-side
+// dismiss. Garnish's own toasts carry no "server:" key and write nothing.
+func (s *MainPage) serverNoticeDismissed(ev inputs.RowActivated) {
+	key := string(ev.Key)
+	if !strings.HasPrefix(key, "server:") {
 		return
 	}
-	list.SubscribeDismissed(func(ev inputs.RowActivated) {
-		key := string(ev.Key)
-		if !strings.HasPrefix(key, "server:") {
-			return
+	src := s.serverNoticesSource
+	if src == nil {
+		return
+	}
+	id := strings.TrimPrefix(key, "server:")
+	ctx := s.serverNoticesCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	go func() {
+		if err := servernotices.Dismiss(ctx, src, id); err != nil {
+			s.postUI(func() {
+				if s.env.Notify != nil {
+					s.env.Notify.Error("server-notice:"+id, "notice could not be dismissed")
+				}
+			})
 		}
-		src := s.serverNoticesSource
-		if src == nil {
-			return
+	}()
+}
+
+// serverNoticeActionTapped handles an action tap on a server-notice toast:
+// dismiss on the server, open the URL, remove the toast and clear the
+// shown/marked state. Garnish's own toasts carry no "server:" key.
+func (s *MainPage) serverNoticeActionTapped(ev inputs.RowActivated) {
+	key := string(ev.Key)
+	if !strings.HasPrefix(key, "server:") {
+		return
+	}
+	src := s.serverNoticesSource
+	if src == nil {
+		return
+	}
+	id := strings.TrimPrefix(key, "server:")
+	ctx := s.serverNoticesCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	go func() {
+		if err := servernotices.Dismiss(ctx, src, id); err != nil {
+			log.Printf("garnish: dismissing server notice %s: %v", id, err)
 		}
-		id := strings.TrimPrefix(key, "server:")
-		ctx := s.serverNoticesCtx
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		go func() {
-			if err := servernotices.Dismiss(ctx, src, id); err != nil {
-				s.postUI(func() {
-					if s.env.Notify != nil {
-						s.env.Notify.Error("server-notice:"+id, "notice could not be dismissed")
-					}
-				})
-			}
-		}()
-	})
-	list.SubscribeActionTapped(func(ev inputs.RowActivated) {
-		key := string(ev.Key)
-		if !strings.HasPrefix(key, "server:") {
-			return
-		}
-		src := s.serverNoticesSource
-		if src == nil {
-			return
-		}
-		id := strings.TrimPrefix(key, "server:")
-		ctx := s.serverNoticesCtx
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		go func() {
-			if err := servernotices.Dismiss(ctx, src, id); err != nil {
-				log.Printf("garnish: dismissing server notice %s: %v", id, err)
-			}
-		}()
-		if l, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); l != nil {
-			l.Remove(key)
-		}
-		if s.serverNoticesShown != nil {
-			delete(s.serverNoticesShown, key)
-			delete(s.serverNoticesMarked, key)
-		}
-	})
+	}()
+	if l, _ := core.FindByID(s, "main-toasts").(*inputs.NotificationList); l != nil {
+		l.Remove(key)
+	}
+	if s.serverNoticesShown != nil {
+		delete(s.serverNoticesShown, key)
+		delete(s.serverNoticesMarked, key)
+	}
 }
 
 // startServerNotices builds the per-user Notifications feed and starts showing

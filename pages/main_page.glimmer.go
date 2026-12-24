@@ -126,4 +126,6 @@ func (mainPage *MainPage) Build() {
 	topbar_search_icon.SubscribeClicked(func() { mainPage.openPaletteFromSearch() })
 	topbar_voice_mic.SubscribeClicked(func() { mainPage.toggleVoiceHistory() })
 	topbar_voice_undo.SubscribeClicked(func() { mainPage.voiceUndoTapped() })
+	main_toasts.SubscribeDismissed(func(v inputs.RowActivated) { mainPage.serverNoticeDismissed(v) })
+	main_toasts.SubscribeActionTapped(func(v inputs.RowActivated) { mainPage.serverNoticeActionTapped(v) })
 }

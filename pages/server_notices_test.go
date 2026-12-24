@@ -1,9 +1,9 @@
 package pages
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"bytes"
 	"io"
 	"log"
 	"net/http"
@@ -116,9 +116,6 @@ func newServerNoticesShell(t *testing.T) *MainPage {
 		router.HandleRoute("tickets", s.ticketsRoute)
 		router.HandleRoute("wiki", s.wikiRoute)
 	}
-	// Use the production wiring so the tests exercise the same handlers
-	// newMainPage installs.
-	s.wireServerNotices()
 	if appsettings.Load().HasDataToken() {
 		s.startServerNotices()
 	}
