@@ -272,8 +272,11 @@ func TestListStaleWithinRepositoryFolder(t *testing.T) {
 	got := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "wiki folder:") {
+		if line == "" {
 			continue
+		}
+		if !strings.HasPrefix(line, "/") {
+			t.Fatalf("stdout contains non-path line %q", line)
 		}
 		got[line] = true
 	}

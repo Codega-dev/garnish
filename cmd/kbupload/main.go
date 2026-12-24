@@ -82,7 +82,6 @@ func run(args []string, stdout, stderr io.Writer, loadSettings func() appsetting
 		return 1
 	}
 	destPrefix := "/" + loc.folder
-	fmt.Fprintf(stdout, "wiki folder: %s\n", destPrefix)
 
 	localRels := make([]string, len(pages))
 	for i, pg := range pages {
@@ -99,6 +98,8 @@ func run(args []string, stdout, stderr io.Writer, loadSettings func() appsetting
 	if *listStale {
 		return printStale(fsys, destPrefix, localRels, stdout, stderr)
 	}
+
+	fmt.Fprintf(stdout, "wiki folder: %s\n", destPrefix)
 
 	// Prime the cache once. A single ReadDir lists the WHOLE files+folders tree
 	// (FilesFS.ReadDir fetches every row, not just the named directory's, and
