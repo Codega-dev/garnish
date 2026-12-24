@@ -8,8 +8,7 @@ field mapping prefilled by name — and every step reuses the one binding
 dialog (`ConfigureBinding`), never a wizard of its own.
 
 <!-- Repo-side source for the server page garnish/pages/notifications.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## The table
 

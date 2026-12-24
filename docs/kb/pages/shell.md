@@ -13,8 +13,7 @@ A scaffolded project gets the same shape from `pages/main_widget.go`:
 of Home, Settings and any selected plugin pages.
 
 <!-- Repo-side source for the server page garnish/pages/shell.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## The shell widget
 

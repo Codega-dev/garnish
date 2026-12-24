@@ -8,8 +8,7 @@ a detail form for the selected seed ticket. Saving writes the seed file;
 instantiate creates live tickets on the server.
 
 <!-- Repo-side source for the server page garnish/pages/templates.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## What the user can do
 

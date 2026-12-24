@@ -8,8 +8,7 @@ the project-scoped Chat tab. `NewDesigner` builds the layout; `Wire` fills its
 slots and subscribes the canvas, explorer, palette, inspector and connector.
 
 <!-- Repo-side source for the server page garnish/pages/designer.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## What the user can do
 

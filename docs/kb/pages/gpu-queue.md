@@ -9,8 +9,7 @@ names every resource that could run it. Dragging a queued row reorders it
 or moves it to another card; a rule is edited in the pane beside the tree.
 
 <!-- Repo-side source for the server page garnish/pages/gpu-queue.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Where it comes from
 

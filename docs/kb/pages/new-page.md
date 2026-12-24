@@ -6,8 +6,7 @@ dialog, curated page templates) with a search box that ranks the registry,
 plus a Generate flow that files the description as a Task.
 
 <!-- Repo-side source for the server page garnish/pages/new-page.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Every model call is server-side
 

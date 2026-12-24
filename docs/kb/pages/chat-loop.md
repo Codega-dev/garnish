@@ -10,8 +10,7 @@ user-interface code in it — tested entirely against fakes — that
 implements glimmer's `ChatService`.
 
 <!-- Repo-side source for the server page garnish/pages/chat-loop.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## The parts
 
