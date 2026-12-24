@@ -89,7 +89,7 @@ data on the Notice it posts, per [conventions](../conventions.md)).
 
 ## Detail column
 
-`Splitter2` is a vertical splitter (ratio 0.55): the queue list on the left,
+`Splitter2` is a vertical splitter (ratio 0.56): the queue list on the left,
 the detail column (`Container1`) on the right, so a ticket reads beside the
 list instead of below it. The column is one scrolling page: `Container1`
 (`OverflowY = OverflowAuto`) is the only widget in it that scrolls, and
