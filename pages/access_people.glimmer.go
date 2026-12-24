@@ -1,0 +1,130 @@
+// Edit this file visually:
+//
+//	GARNISH_OPEN=pages/access_people.glimmer.go go run ./cmd/garnish
+package pages
+
+import (
+	"strings"
+
+	"example.com/garnish/app/access"
+	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// Build lays out this widget's initial child tree. Garnish reads and
+// rewrites this method in place — anything else in the file (the struct
+// definition, helpers, comments, imports you've added) is preserved.
+func (accessPeople *AccessPeople) Build() {
+	accessPeople.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	accessPeople.SetStretch(1, 1)
+	people_tree := inputs.NewTree("people-tree")
+	people_tree.SetColumns([]inputs.TreeColumn{
+		inputs.TreeColumn{Title: "Person", Sizing: inputs.ColumnStretch, Resizable: true},
+		inputs.TreeColumn{Title: "Role", Sizing: inputs.ColumnContent, Resizable: true},
+		inputs.TreeColumn{Title: "Source", Sizing: inputs.ColumnContent, Resizable: true},
+		inputs.TreeColumn{Title: "", Sizing: inputs.ColumnContent, Align: inputs.ColumnAlignCenter, HideTitle: true, CellType: "action"},
+	})
+	people_tree.SuppressHierarchy = true
+	people_tree.HideRoot = true
+	people_tree.StickyHeader = true
+	people_tree.SetStretch(1, 1)
+	accessPeople.AddChild(people_tree)
+	people_remove_confirm := dialogs.NewDialog("people-remove-confirm")
+	people_remove_confirm.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	people_remove_confirm.Title = "Remove access"
+	people_remove_confirm.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	people_remove_msg := inputs.NewLabel("people-remove-confirm-msg", "")
+	people_remove_msg.Wrap = true
+	people_remove_confirm.AddChild(people_remove_msg)
+	people_remove_actions := inputs.NewContainer("people-remove-actions")
+	people_remove_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	people_remove_actions.SetLayoutCrossAlign(core.AlignEnd)
+	people_remove_spacer := inputs.NewSpacer("people-remove-spacer")
+	people_remove_actions.AddChild(people_remove_spacer)
+	people_remove_cancel := inputs.NewButton("people-remove-cancel", "Cancel")
+	catalog.ApplyVariant(people_remove_cancel, "Button", "Text")
+	people_remove_actions.AddChild(people_remove_cancel)
+	people_remove_ok := inputs.NewButton("people-remove-ok", "Remove")
+	catalog.ApplyVariant(people_remove_ok, "Button", "Filled")
+	people_remove_actions.AddChild(people_remove_ok)
+	people_remove_confirm.AddChild(people_remove_actions)
+	accessPeople.AddChild(people_remove_confirm)
+
+	// Wires
+	people_tree.SubscribeRowAction(func(v inputs.RowActionEvent) { accessPeople.onRowAction(v) })
+	people_remove_cancel.SubscribeClicked(func() { accessPeople.cancelRemove() })
+	people_remove_ok.SubscribeClicked(func() { accessPeople.confirmRemove() })
+}
+
+// cellFor builds the four columns' cells from the member stored on the row.
+// It lives in the designed file so the action button's click wire belongs
+// to the page's own build, never a hand-wiring site in the sibling file.
+func (accessPeople *AccessPeople) cellFor(node *inputs.TreeNode, col int) core.Widget {
+	if node == nil || node.IsSubheader {
+		return nil
+	}
+	m, ok := node.Record["member"].(access.Member)
+	if !ok {
+		if col != 0 || node.Label == "" {
+			return nil
+		}
+		return inputs.NewLabel("people-placeholder", node.Label)
+	}
+	here, _ := node.Record["here"].(bool)
+	switch col {
+	case 0:
+		name := displayName(m)
+		primary := inputs.NewLabel("people-"+m.MembershipID+"-name", name)
+		detail := memberDetail(m)
+		if detail == "" {
+			return primary
+		}
+		secondary := inputs.NewLabel("people-"+m.MembershipID+"-detail", detail)
+		secondary.Typography = theme.UITextStyleCaption
+		return newCellBox("people-"+m.MembershipID+"-person",
+			layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
+			primary, secondary)
+	case 1:
+		tone := inputs.ToneNeutral
+		if m.RoleException {
+			tone = inputs.ToneWarning
+		}
+		role := inputs.NewStatusChip("people-"+m.MembershipID+"-role", m.RoleName, "", tone)
+		if !m.RoleDenies {
+			return role
+		}
+		deny := inputs.NewStatusChip("people-"+m.MembershipID+"-deny", "Has deny rules", "", inputs.ToneWarning)
+		return newCellBox("people-"+m.MembershipID+"-roles",
+			layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
+			role, deny)
+	case 2:
+		text := "Held at " + m.GroupName
+		if here {
+			text = access.SourceWords(m)
+		}
+		source := inputs.NewLabel("people-"+m.MembershipID+"-source", text)
+		if !here || !access.Managed(m) {
+			return source
+		}
+		lock := inputs.NewButton("people-"+m.MembershipID+"-lock", "")
+		lock.SetVariant(theme.ButtonIcon)
+		lock.SetIconName(theme.IconLock)
+		lock.SetTooltip("Managed by the " + strings.TrimPrefix(m.Origin, "connection:") + " sync. Remove it in the identity provider.")
+		return newCellBox("people-"+m.MembershipID+"-source-row",
+			layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
+			source, lock)
+	case 3:
+		if !here || access.Managed(m) {
+			return nil
+		}
+		remove := inputs.NewButton("people-"+m.MembershipID+"-remove", "Remove")
+		remove.SetVariant(theme.ButtonText)
+		remove.SubscribeClicked(func() { accessPeople.askRemove(m) })
+		return remove
+	}
+	return nil
+}

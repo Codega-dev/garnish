@@ -1,0 +1,139 @@
+package pages
+
+import (
+	"testing"
+
+	"example.com/garnish/app/access"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
+func accessPeopleFixture() *AccessPeople {
+	groups := []access.Group{
+		{ID: "sys", Name: "System", Path: "system", Kind: "system"},
+		{ID: "acme", Name: "Acme", Path: "system.acme", Kind: "user"},
+		{ID: "sales", Name: "Sales", Path: "system.acme.sales", Kind: "user"},
+		{ID: "support", Name: "Support", Path: "system.acme.support", Kind: "user"},
+	}
+	members := []access.Member{
+		{MembershipID: "here-hand", UserID: "u1", Name: "Alice", Email: "alice@acme.test", Kind: "human", GroupID: "sales", GroupName: "Sales", RoleName: "editor"},
+		{MembershipID: "here-managed", UserID: "u2", Name: "Rob", Email: "rob@acme.test", Kind: "human", GroupID: "sales", GroupName: "Sales", RoleID: "r2", RoleName: "admin", RoleException: true, RoleDenies: true, Origin: "connection:entra"},
+		{MembershipID: "above", UserID: "u3", Name: "Cara", Email: "cara@acme.test", Kind: "human", GroupID: "acme", GroupName: "Acme", RoleName: "owner"},
+		{MembershipID: "sibling", UserID: "u4", Name: "Sam", Email: "sam@acme.test", Kind: "human", GroupID: "support", GroupName: "Support", RoleName: "viewer"},
+	}
+	p := NewAccessPeople()
+	p.SetData(groups, members)
+	return p
+}
+
+func treeChildLabels(p *AccessPeople) []string {
+	root := p.tree.Root()
+	if root == nil {
+		return nil
+	}
+	out := make([]string, 0, len(root.Children))
+	for _, n := range root.Children {
+		out = append(out, n.Label)
+	}
+	return out
+}
+
+func rowNode(p *AccessPeople, label string) *inputs.TreeNode {
+	root := p.tree.Root()
+	if root == nil {
+		return nil
+	}
+	for _, n := range root.Children {
+		if n.Label == label {
+			return n
+		}
+	}
+	return nil
+}
+
+func TestAccessPeopleTwoSectionsAndEmptyGroup(t *testing.T) {
+	p := accessPeopleFixture()
+	p.ShowGroup("sales")
+	labels := treeChildLabels(p)
+	has := func(want string) bool {
+		for _, got := range labels {
+			if got == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("Members here (2)") {
+		t.Errorf("labels = %v, want section \"Members here (2)\"", labels)
+	}
+	if !has("Reach this group from above (1)") {
+		t.Errorf("labels = %v, want section \"Reach this group from above (1)\"", labels)
+	}
+	if has("Sam") {
+		t.Errorf("labels = %v, sibling-group member leaked in", labels)
+	}
+
+	p.ShowGroup("sys")
+	labels = treeChildLabels(p)
+	if len(labels) != 2 || labels[0] != "Members here (0)" || labels[1] != "Nobody holds a role here yet." {
+		t.Fatalf("empty group labels = %v, want section title and empty message", labels)
+	}
+	for _, got := range labels {
+		if got == "Reach this group from above (0)" {
+			t.Fatalf("empty group rendered an above section: %v", labels)
+		}
+	}
+}
+
+func TestAccessPeopleManagedAndAboveOfferNoRemove(t *testing.T) {
+	p := accessPeopleFixture()
+	p.ShowGroup("sales")
+
+	alice := rowNode(p, "Alice")
+	if alice == nil {
+		t.Fatal("Alice row missing")
+	}
+	if got, ok := p.cellFor(alice, 3).(*inputs.Button); !ok || got.Text != "Remove" {
+		t.Fatalf("hand-added member action = %#v, want Remove button", p.cellFor(alice, 3))
+	}
+
+	rob := rowNode(p, "Rob")
+	if rob == nil {
+		t.Fatal("Rob row missing")
+	}
+	if got := p.cellFor(rob, 3); got != nil {
+		t.Errorf("managed member offered action %#v, want none", got)
+	}
+	box, ok := p.cellFor(rob, 2).(*cellBox)
+	if !ok {
+		t.Fatalf("managed source cell = %#v, want composed source with lock", p.cellFor(rob, 2))
+	}
+	var lock *inputs.Button
+	for _, k := range box.Children() {
+		if b, ok := k.(*inputs.Button); ok {
+			lock = b
+		}
+	}
+	if lock == nil || lock.Tooltip != "Managed by the entra sync. Remove it in the identity provider." {
+		t.Errorf("managed lock = %#v, want tooltip naming the entra sync", lock)
+	}
+
+	cara := rowNode(p, "Cara")
+	if cara == nil {
+		t.Fatal("Cara row missing")
+	}
+	if got := p.cellFor(cara, 3); got != nil {
+		t.Errorf("above member offered action %#v, want none", got)
+	}
+}
+
+func TestAccessPeoplePreAttachedRowsCarryNoCellWidgets(t *testing.T) {
+	// The row nodes are data only: cells come from the declared CellFor
+	// renderer, not from node.Cells assigned in Go.
+	p := accessPeopleFixture()
+	p.ShowGroup("sales")
+	for _, n := range p.tree.Root().Children {
+		if len(n.Cells) != 0 {
+			t.Fatalf("row %q carries hand-built Cells: %v", n.Label, n.Cells)
+		}
+	}
+}
