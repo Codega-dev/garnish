@@ -2,6 +2,7 @@ package cards
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -109,22 +110,13 @@ func restoreTheme(prev *theme.Theme) {
 // on that instead.
 func settle(t *testing.T, pump func()) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		pump()
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.StaysDo(t, 30*time.Millisecond, "no unexpected panel work", pump, func() bool { return true })
 	pump()
 }
 
 func waitPanel(t *testing.T, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 500 && !cond(); i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !cond() {
-		t.Fatal("timed out waiting for panel background flow")
-	}
+	testwait.Until(t, 5*time.Second, "panel background flow", cond)
 }
 
 // TestTicketChatPanel_ConnectBindsThread binds like a host does and

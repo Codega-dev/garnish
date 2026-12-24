@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -173,20 +174,11 @@ func TestToggle_DisableReachesServerAndPersists(t *testing.T) {
 	p.enabledBox.SetChecked(false)
 	p.toggleSelectedPluginEnabled()
 
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		p.drain()
+	testwait.UntilDo(t, 10*time.Second, "the disable to reach the server", p.drain, func() bool {
 		mu.Lock()
-		n := len(disabled)
-		mu.Unlock()
-		if n >= 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("disable never reached the server — the toggle died in page code (selected=%q)", p.selected)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(disabled) >= 1
+	})
 	mu.Lock()
 	got := append([]string(nil), disabled...)
 	mu.Unlock()
@@ -285,19 +277,11 @@ func TestSelectPlugin_RefreshesHeadlessRow(t *testing.T) {
 	if p.selected != "id-ears" {
 		t.Fatalf("selected = %q, want the click recorded", p.selected)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	testwait.Until(t, 5*time.Second, "selecting to re-fetch the headless roster", func() bool {
 		mu.Lock()
-		h := hits
-		mu.Unlock()
-		if h > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("selecting never re-fetched the headless roster")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return hits > 0
+	})
 	if p.selected != "id-ears" {
 		t.Errorf("selected = %q after a failed refresh, want the click kept", p.selected)
 	}

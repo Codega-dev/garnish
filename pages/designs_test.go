@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"flag"
 	"fmt"
 	"image"
@@ -211,12 +212,7 @@ func TestDesigns_LoadsLandOnUIThread(t *testing.T) {
 
 func waitUntil(t *testing.T, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 400 && !cond(); i++ {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !cond() {
-		t.Fatal("condition never held")
-	}
+	testwait.Until(t, 2*time.Second, "condition", cond)
 }
 
 // No New design form remains: no widget id on the page starts with
@@ -696,19 +692,13 @@ func TestDesigns_KindFilterReachesServer(t *testing.T) {
 	}
 	src := gqlsource.NewFromDataset(srv.URL, "test", DesignsTreeDataset, gqlsource.FieldsFromColumns(tree.Columns(), DesignsTreeDataset.Fields()))
 	probe := predicate.Node{Op: predicate.OpEq, Ref: "Kind", Val: "x"}
-	deadline := time.Now().Add(3 * time.Second)
-	for !src.SupportsRule(0, probe) {
-		if time.Now().After(deadline) {
-			t.Fatal("introspection never landed")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.Until(t, 3*time.Second, "introspection to land", func() bool {
+		return src.SupportsRule(0, probe)
+	})
 	tree.SetSource(src)
 	src.Activate()
 	tree.SetColumnFilter(0, inputs.ColumnFilter{Op: inputs.FilterEquals, Value: "page"})
-	deadline = time.Now().Add(3 * time.Second)
-	for {
-		tree.Update()
+	testwait.UntilDo(t, 3*time.Second, "a page query with a designKind PAGE equality", tree.Update, func() bool {
 		mu.Lock()
 		queries := append([]string(nil), seen...)
 		mu.Unlock()
@@ -723,14 +713,11 @@ func TestDesigns_KindFilterReachesServer(t *testing.T) {
 				if !tree.PushdownStatus(1) {
 					t.Fatal("the Kind rule did not push down; the Tree would filter only loaded rows")
 				}
-				return
+				return true
 			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no page query carried a designKind PAGE equality; queries: %v", queries)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+		return false
+	})
 }
 
 func TestDesigns_SitsAfterDesignerOnTheRail(t *testing.T) {

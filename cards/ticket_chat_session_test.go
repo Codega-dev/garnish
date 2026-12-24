@@ -2,6 +2,7 @@ package cards
 
 import (
 	"context"
+	"example.com/garnish/internal/testwait"
 	"strings"
 	"sync"
 	"testing"
@@ -117,13 +118,7 @@ func (f *fakeSessionBackend) sentCount() int {
 // waitSession pumps the panel until cond holds, failing on timeout.
 func waitSession(t *testing.T, p *TicketChatPanel, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 500 && !cond(); i++ {
-		p.Update()
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !cond() {
-		t.Fatal("timed out waiting for session flow")
-	}
+	testwait.UntilDo(t, 5*time.Second, "session flow", p.Update, cond)
 }
 
 // The first send on an unbound panel opens a per-user session, binds its

@@ -2,6 +2,7 @@ package gqlsource
 
 import (
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"net/http"
 	"sync"
@@ -55,24 +56,15 @@ func TestWorkflowStatesRetryAfterFailure(t *testing.T) {
 	w.now = now
 	w.fetchFn = fetch
 
-	waitDrain := func() bool {
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
-			if w.Drain() {
-				return true
-			}
-			time.Sleep(time.Millisecond)
-		}
-		return false
+	waitDrain := func(what string) {
+		testwait.Until(t, 5*time.Second, what, w.Drain)
 	}
 
 	// The first fetch fails: the object is not loaded and lookups stay nil.
 	if got := w.Matching("category", "done"); got != nil {
 		t.Fatalf("before any fetch Matching = %v, want nil", got)
 	}
-	if !waitDrain() {
-		t.Fatal("failed fetch never reported through Drain")
-	}
+	waitDrain("failed fetch to report through Drain")
 	if w.loaded {
 		t.Fatal("failed fetch marked the cache loaded")
 	}
@@ -91,9 +83,7 @@ func TestWorkflowStatesRetryAfterFailure(t *testing.T) {
 	advance(600 * time.Millisecond)
 	setFailing(false)
 	w.Matching("category", "done")
-	if !waitDrain() {
-		t.Fatal("retry fetch never reported through Drain")
-	}
+	waitDrain("retry fetch to report through Drain")
 	if got := fetchCalls(); got != 2 {
 		t.Fatalf("fetches after the back-off = %d, want 2", got)
 	}
@@ -147,23 +137,14 @@ func TestWorkflowStatesAuthFailureOn401(t *testing.T) {
 	authFailed := 0
 	w.SetAuthFailFn(func() { authFailed++ })
 
-	waitDrain := func() bool {
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
-			if w.Drain() {
-				return true
-			}
-			time.Sleep(time.Millisecond)
-		}
-		return false
+	waitDrain := func(what string) {
+		testwait.Until(t, 5*time.Second, what, w.Drain)
 	}
 
 	if got := w.Matching("category", "done"); got != nil {
 		t.Fatalf("before any fetch Matching = %v, want nil", got)
 	}
-	if !waitDrain() {
-		t.Fatal("401 fetch never reported through Drain")
-	}
+	waitDrain("401 fetch to report through Drain")
 	if got := fetchCalls(); got != 1 {
 		t.Fatalf("fetches on 401 = %d, want 1", got)
 	}
@@ -221,15 +202,8 @@ func TestWorkflowStatesBackoffDoublesAndCaps(t *testing.T) {
 		return calls
 	}
 
-	waitDrain := func() bool {
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
-			if w.Drain() {
-				return true
-			}
-			time.Sleep(time.Millisecond)
-		}
-		return false
+	waitDrain := func(what string) {
+		testwait.Until(t, 5*time.Second, what, w.Drain)
 	}
 
 	wantWait := func(failure int) time.Duration {
@@ -247,9 +221,7 @@ func TestWorkflowStatesBackoffDoublesAndCaps(t *testing.T) {
 	for failure := 1; failure <= 8; failure++ {
 		before := fetchCalls()
 		w.Matching("category", "done")
-		if !waitDrain() {
-			t.Fatalf("failure %d: fetch never reported through Drain", failure)
-		}
+		waitDrain(fmt.Sprintf("failure %d: fetch to report through Drain", failure))
 		if got := fetchCalls(); got != before+1 {
 			t.Fatalf("failure %d: fetches = %d, want %d", failure, got, before+1)
 		}

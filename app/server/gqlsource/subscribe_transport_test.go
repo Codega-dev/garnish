@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"strings"
 	"sync"
@@ -199,16 +200,11 @@ func TestPumpConn_NextAndComplete(t *testing.T) {
 	}
 	fake.serverSend(wsMessage{ID: "1", Type: "next", Payload: json.RawMessage(`{"a":1}`)})
 	fake.serverSend(wsMessage{ID: "1", Type: "next", Payload: json.RawMessage(`{"b":2}`)})
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	testwait.Until(t, 2*time.Second, "two payloads in order", func() bool {
 		mu.Lock()
-		n := len(got)
-		mu.Unlock()
-		if n == 2 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(got) == 2
+	})
 	mu.Lock()
 	defer mu.Unlock()
 	if len(got) != 2 || got[0] != `{"a":1}` || got[1] != `{"b":2}` {

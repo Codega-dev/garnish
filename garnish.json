@@ -1,5 +1,5 @@
 {
   "version": 1,
   "name": "garnish",
-  "entry": "pages/assistant.glimmer.go"
+  "entry": "pages/designer.glimmer.go"
 }

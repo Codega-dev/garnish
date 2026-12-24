@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,14 +23,7 @@ import (
 // voice-surface change lands on an Update.
 func pumpUntil(t *testing.T, s *MainPage, pred func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !pred() {
-		s.Update()
-		if time.Now().After(deadline) {
-			t.Fatal("timed out pumping the shell waiting for the voice surface")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, "the voice surface", s.Update, pred)
 }
 
 // voiceMic returns the top bar's mic button.
@@ -366,10 +360,9 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 	// A recording that cannot be transcribed ends on the failure caption:
 	// the error's own text, prefixed. Let the previous command's goroutine
 	// return to Idle first.
-	for i := 0; i < 10; i++ {
-		s.Update()
-		time.Sleep(10 * time.Millisecond)
-	}
+	testwait.StaysDo(t, 100*time.Millisecond, "the previous command to return to idle", s.Update, func() bool {
+		return true
+	})
 	failed.Store(true)
 	go func() { onDown(); time.Sleep(350 * time.Millisecond); onUp() }()
 	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Voice: ears down" })

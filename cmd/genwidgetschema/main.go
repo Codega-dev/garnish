@@ -673,7 +673,7 @@ func collectConfigFields(st *types.Struct, base *types.Named, visited map[*types
 			}
 			continue
 		}
-		if containsCallback(f.Type(), map[*types.Named]bool{}) {
+		if isCallbackBundle(f.Type()) {
 			// Struct fields whose underlying type contains function
 			// fields (e.g. inputs.DesignerHooks: a bundle of
 			// designer-mode callbacks) aren't user-configurable
@@ -834,9 +834,27 @@ func collectMethodFields(named *types.Named, addImport func(*types.Package) stri
 	return out
 }
 
+// dataWithCallback names the data structs that carry one optional callback
+// beside their data. containsCallback alone would take them for callback
+// bundles, so a widget's saved property vanished from the schema when the
+// type gained its callback (inputs.GanttTimescale and TickLabel).
+var dataWithCallback = map[string]bool{
+	"inputs.GanttTimescale": true,
+}
+
+// isCallbackBundle reports whether t is a struct (or pointer to one) that
+// injects behaviour rather than data: it contains a callback and is not named
+// in dataWithCallback.
+func isCallbackBundle(t types.Type) bool {
+	if n := namedFromType(t); n != nil && n.Obj().Pkg() != nil &&
+		dataWithCallback[n.Obj().Pkg().Name()+"."+n.Obj().Name()] {
+		return false
+	}
+	return containsCallback(t, map[*types.Named]bool{})
+}
+
 // containsCallback reports whether t is, or contains, a function-typed
-// field at any nesting depth. Used to skip "callback bundle" structs
-// whose only purpose is to inject behaviour, not data. The visited map
+// field at any nesting depth. The visited map
 // breaks cycles in self-referential types (e.g. parent pointers on
 // widget structs).
 func containsCallback(t types.Type, visited map[*types.Named]bool) bool {

@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"strings"
 	"sync"
@@ -15,16 +16,16 @@ import (
 // the chain source delivers pages and writes only from Poll.
 func polled[T any](t *testing.T, s *ChainSource, ch <-chan T) T {
 	t.Helper()
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		s.Poll()
+	var v T
+	testwait.UntilDo(t, 10*time.Second, "the chain source to deliver", s.Poll, func() bool {
 		select {
-		case v := <-ch:
-			return v
+		case v = <-ch:
+			return true
 		default:
+			return false
 		}
-	}
-	t.Fatal("the chain source never delivered")
-	panic("unreachable")
+	})
+	return v
 }
 
 // chainPage waits for a chained Page (Fetch runs on a worker goroutine)

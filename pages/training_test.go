@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"image"
 	"io"
 	"net/http"
@@ -166,18 +167,10 @@ func useTrainingServer(t *testing.T, srv *trainingServer) (corpus string) {
 // pumpTraining runs frames until cond holds or the deadline passes.
 func pumpTraining(t *testing.T, mw *mainwindow.MainWindow, w, h int, cond func() bool, what string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	testwait.UntilDo(t, 10*time.Second, what, func() {
 		mw.MeasureAndLayout(w, h)
 		mw.UpdateRoot()
-		if cond() {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	}, cond)
 }
 
 // openTraining constructs the page, mounts it in a main window and activates

@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"example.com/garnish/internal/testwait"
 	"os"
 	"runtime"
 	"runtime/pprof"
@@ -177,9 +178,8 @@ func TestShell_IsFreedWhenItsTestEnds(t *testing.T) {
 	// Overwrite that backlog before the sweep asks the GC.
 	flushThemeHooks()
 
-	deadline := time.Now().Add(5 * time.Second)
 	var held []string
-	for {
+	testwait.UntilDo(t, 5*time.Second, "the shells to be released", func() {
 		runtime.GC()
 		held = held[:0]
 		for _, id := range ids {
@@ -187,11 +187,9 @@ func TestShell_IsFreedWhenItsTestEnds(t *testing.T) {
 				held = append(held, id)
 			}
 		}
-		if (len(held) == 0 && runtime.NumGoroutine() <= baseline) || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	}, func() bool {
+		return len(held) == 0 && runtime.NumGoroutine() <= baseline
+	})
 	if len(held) > 0 {
 		t.Errorf("%d of %d shells are still reachable after their tests ended; pages opened in them: %v",
 			len(held), len(ids), held)
