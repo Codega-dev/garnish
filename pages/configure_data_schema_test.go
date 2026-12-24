@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -137,17 +138,7 @@ func (s *schemaTestServer) requestCount() int {
 // ten seconds.
 func waitDesigner(t *testing.T, d *Designer, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		d.Update()
-		if cond() {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 10*time.Second, what, d.Update, cond)
 }
 
 // waitSchemaEdits pumps frames until no schema edit is in flight.
@@ -599,11 +590,9 @@ func TestSchemaEditLeavesUIGoroutineFree(t *testing.T) {
 		t.Fatalf("addSchemaColumn took %v against a held server: it waited on a request", took)
 	}
 	// The edit's first request (the fragment text) is held in the server.
-	for deadline := time.Now().Add(10 * time.Second); s.requestCount() == sent; time.Sleep(2 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the edit sent no request")
-		}
-	}
+	testwait.Until(t, 10*time.Second, "the edit to send its first request", func() bool {
+		return s.requestCount() != sent
+	})
 	for i := 0; i < 5; i++ {
 		heldFrame(t, s, d)
 	}
@@ -636,13 +625,9 @@ func TestSchemaEditLeavesUIGoroutineFree(t *testing.T) {
 			t.Fatal("the edit did not finish in five rounds")
 		}
 		s.releaseRequests()
-		deadline := time.Now().Add(10 * time.Second)
-		for queuedUI(d) == 0 {
-			if time.Now().After(deadline) {
-				t.Fatal("no outcome came back from the server round")
-			}
-			time.Sleep(2 * time.Millisecond)
-		}
+		testwait.Until(t, 10*time.Second, "an outcome to come back from the server round", func() bool {
+			return queuedUI(d) > 0
+		})
 		heldFrame(t, s, d)
 	}
 	s.releaseRequests()

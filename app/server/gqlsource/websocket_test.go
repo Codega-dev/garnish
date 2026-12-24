@@ -277,12 +277,14 @@ func TestPumpSubscriptionContextCancel(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	// A server that completes the handshake then goes silent.
+	subscribed := make(chan struct{})
 	go func() {
 		r := bufio.NewReader(serverEnd)
 		readFrame(r) // connection_init
 		b, _ := json.Marshal(wsMessage{Type: "connection_ack"})
 		_ = writeFrame(serverEnd, opText, b, false)
 		readFrame(r) // subscribe
+		close(subscribed)
 		<-ctx.Done()
 	}()
 
@@ -290,7 +292,11 @@ func TestPumpSubscriptionContextCancel(t *testing.T) {
 	ws := &wsConn{conn: clientEnd, r: bufio.NewReader(clientEnd)}
 	go func() { done <- s.pumpSubscription(ctx, ws) }()
 
-	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-subscribed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("pumpSubscription never subscribed")
+	}
 	cancel()
 	select {
 	case <-done:

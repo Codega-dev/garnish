@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -49,15 +50,7 @@ func testDeps(endpoint string, exec gqlExecutor) deps {
 // queue) until cond holds or the deadline passes.
 func pump(t *testing.T, w *embedWidget, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		w.Update()
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatal("pump: condition not reached before deadline")
+	testwait.UntilDo(t, 3*time.Second, "pump: condition", w.Update, cond)
 }
 
 // recordHost records CommitBody payloads like the editor-side host would.
@@ -597,25 +590,12 @@ func buildBlock(t *testing.T, body string, d deps) *tableEmbed {
 // cond holds or the deadline passes.
 func pumpTree(t *testing.T, e *tableEmbed, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	testwait.UntilDo(t, 3*time.Second, "pumpTree: condition", func() {
 		e.root.Update()
 		if e.tree != nil {
 			e.tree.Update()
 		}
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	rootKids, visible := -1, -1
-	if e.tree != nil {
-		if r := e.tree.Root(); r != nil {
-			rootKids = len(r.Children)
-		}
-		visible = len(e.tree.VisibleNodes())
-	}
-	t.Fatalf("pumpTree: condition not reached before deadline (rootKids=%d visible=%d)", rootKids, visible)
+	}, cond)
 }
 
 func nodeByKey(e *tableEmbed, key string) *inputs.TreeNode {

@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -136,12 +137,11 @@ func TestTicketThread_ConnectsOnSelection(t *testing.T) {
 	if src := thread.Source(); src == nil || src.TicketID() != "t-1" {
 		t.Fatalf("source = %v, want bound to t-1", src)
 	}
-	row := core.FindByID(thread.Discussion(), "ticket-discussion.discussion.c-1.comment-row")
-	for i := 0; i < 500 && row == nil; i++ {
-		page.drain()
-		time.Sleep(10 * time.Millisecond)
+	var row core.Widget
+	testwait.UntilDo(t, 5*time.Second, "the thread to show comment c-1", page.drain, func() bool {
 		row = core.FindByID(thread.Discussion(), "ticket-discussion.discussion.c-1.comment-row")
-	}
+		return row != nil
+	})
 	if row == nil {
 		t.Fatal("the thread never showed comment c-1")
 	}

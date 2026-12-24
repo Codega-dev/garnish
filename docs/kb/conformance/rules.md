@@ -199,6 +199,7 @@ test exists, so a new gate cannot be left out of the registry or this index.
 | designer save loses nothing | `TestDesignerSaveLosesNothing` | a designer save of a `.glimmer.go` loses nothing |
 | every glimmer file round trips | `TestEveryGlimmerFileRoundTripsByteIdentically` | every `.glimmer.go` round-trips byte-identically |
 | changed glimmer files pass | `TestChangedGlimmerFilesPassTheFullGate` | modified `.glimmer.go` files pass the full round-trip gate |
+| no runtime.Caller in conformance tests | `TestConformanceTestsNeverCallRuntimeCaller` | no conformance test calls `runtime.Caller` or `runtime.Callers` (mci gates build with `-trimpath`) |
 | gate index coverage | `TestRulesDocListsEveryGate` | the Gate index matches `Gates()` and every registered test exists |
 
 ## Repository-hygiene tests

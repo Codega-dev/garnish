@@ -2,6 +2,7 @@ package gqlsource
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"testing"
 	"time"
@@ -57,17 +58,7 @@ func TestSeriesSource_QueryRoundTrip(t *testing.T) {
 		got = m
 	})
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		src.Poll()
-		if got != nil {
-			break
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	if got == nil {
-		t.Fatal("Query never delivered")
-	}
+	testwait.UntilDo(t, 5*time.Second, "Query to deliver", src.Poll, func() bool { return got != nil })
 	if len(got["cpu_pct"]) != 2 || got["cpu_pct"][1].V != 18 {
 		t.Errorf("cpu_pct = %+v", got["cpu_pct"])
 	}
@@ -122,14 +113,7 @@ func TestSeriesSource_PluginHealthDoc(t *testing.T) {
 	}
 	delivered := false
 	src.Query(q, func(map[string][]data.SeriesPoint[float64], error) { delivered = true })
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && !delivered {
-		src.Poll()
-		time.Sleep(2 * time.Millisecond)
-	}
-	if !delivered {
-		t.Fatal("Query never delivered")
-	}
+	testwait.UntilDo(t, 5*time.Second, "Query to deliver", src.Poll, func() bool { return delivered })
 
 	if !contains(capturedDoc, "$filter: PluginHealthFilter") {
 		t.Errorf("doc filter type wrong:\n%s", capturedDoc)

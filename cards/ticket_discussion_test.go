@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -172,15 +173,9 @@ func newDiscCard(t *testing.T, fb *fakeDiscBackend) *TicketDiscussion {
 // settleDiscussion pumps the card until its background work is done.
 func settleDiscussion(t *testing.T, p *TicketDiscussion) {
 	t.Helper()
-	for i := 0; i < 500; i++ {
-		p.Update()
-		if p.inflight.Load() == 0 {
-			p.Update()
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("background work never settled")
+	testwait.UntilDo(t, 5*time.Second, "background work to settle", p.Update, func() bool {
+		return p.inflight.Load() == 0
+	})
 }
 
 func modeOf(p *TicketDiscussion, key string) (inputs.DiscussionMode, bool) {

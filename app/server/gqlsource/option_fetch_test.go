@@ -2,6 +2,7 @@ package gqlsource
 
 import (
 	"context"
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -141,10 +142,10 @@ func TestOptionFetch_BoundsConcurrentFetches(t *testing.T) {
 	s := NewDistinctOptionSource(srv.URL, "", nil, "users", []string{"a", "b", "c", "d"})
 	s.Start()
 	wg.Wait()
-	deadline := time.Now().Add(5 * time.Second)
-	for len(s.Poll()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
+	var polled []string
+	testwait.UntilDo(t, 5*time.Second, "distinct options to be polled", func() { polled = s.Poll() }, func() bool {
+		return len(polled) > 0
+	})
 	if p := peak.Load(); p > maxOptionFetches {
 		t.Errorf("peak concurrent option fetches = %d, want <= %d", p, maxOptionFetches)
 	}
@@ -167,10 +168,9 @@ func TestColumnOptions_PrefetchWhenWaitsForReady(t *testing.T) {
 	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() { o.PrefetchWhen(context.Background(), ready); close(done) }()
-	time.Sleep(30 * time.Millisecond)
-	if calls.Load() != 0 {
-		t.Fatal("PrefetchWhen fetched before ready closed")
-	}
+	testwait.Stays(t, 30*time.Millisecond, "PrefetchWhen not to fetch before ready", func() bool {
+		return calls.Load() == 0
+	})
 	close(ready)
 	<-done
 	if got := o.For(0); len(got) != 1 {

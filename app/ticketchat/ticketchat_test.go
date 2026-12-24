@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"io"
 	"net/http"
@@ -90,16 +91,9 @@ func page(t *testing.T, s *TicketChatSource) (data.Page[inputs.ChatMessage], err
 	})
 	// The inner fetch runs on a background goroutine and queues for Poll,
 	// so drain until the callback lands or the wait runs out.
-	for i := 0; i < 500 && !called; i++ {
-		s.Poll()
-		if !called {
-			time.Sleep(10 * time.Millisecond)
-			s.Poll()
-		}
-	}
-	if !called {
-		t.Fatal("Page done callback never fired after Poll")
-	}
+	testwait.UntilDo(t, 5*time.Second, "Page done callback after Poll", s.Poll, func() bool {
+		return called
+	})
 	return got, gotErr
 }
 
@@ -152,15 +146,9 @@ func TestSetTicketRetargetsAndRepages(t *testing.T) {
 	defer unsub()
 
 	s.SetTicket("t-2", "new", "")
-	for i := 0; i < 100 && reloads == 0; i++ {
-		s.Poll()
-		if reloads == 0 {
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	if reloads == 0 {
-		t.Fatal("SetTicket to a new ticket published no reload")
-	}
+	testwait.UntilDo(t, time.Second, "SetTicket to publish a reload", s.Poll, func() bool {
+		return reloads > 0
+	})
 	p, err := page(t, s)
 	if err != nil {
 		t.Fatal(err)
@@ -269,10 +257,9 @@ func TestRefreshRepagesThread(t *testing.T) {
 	s.Poll()
 	base := reloads
 	s.Refresh()
-	for i := 0; i < 500 && reloads == base; i++ {
-		time.Sleep(2 * time.Millisecond)
-		s.Poll()
-	}
+	testwait.UntilDo(t, time.Second, "Refresh to publish a reload", s.Poll, func() bool {
+		return reloads > base
+	})
 	if reloads != base+1 {
 		t.Errorf("reloads = %d after Refresh, want %d", reloads, base+1)
 	}

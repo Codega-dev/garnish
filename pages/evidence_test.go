@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"example.com/garnish/internal/testwait"
 	"os"
 	"path/filepath"
 	"testing"
@@ -65,18 +66,12 @@ const EvidencekindBindings = ` + "`" + `{
 	}})
 	page.selectTicket("b-1")
 
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		page.drain()
-		if gv, _ := core.FindByID(page, "desc-evidencekind").(*cards.GlimmerView); gv != nil {
-			host, _ := core.FindByID(gv, "desc-evidencekind/evidence").(*inputs.Container)
-			if host != nil && len(host.Children()) > 0 {
-				return
-			}
+	testwait.UntilDo(t, 10*time.Second, "the evidence host to stage the finding", page.drain, func() bool {
+		gv, _ := core.FindByID(page, "desc-evidencekind").(*cards.GlimmerView)
+		if gv == nil {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("evidence host never staged the finding")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		host, _ := core.FindByID(gv, "desc-evidencekind/evidence").(*inputs.Container)
+		return host != nil && len(host.Children()) > 0
+	})
 }

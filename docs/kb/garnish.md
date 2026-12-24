@@ -95,16 +95,21 @@ before asking a person. File gaps as tickets; do not guess.
 
 ## Where the kb goes when uploaded
 
-`cmd/kbupload` (`kbupload <sourceDir> [destPrefix]`, default dest `/`)
-mirrors a source tree into the wiki Files store; the server copy is
-replaced wholesale on upload. The mapping, stated once here:
+`cmd/kbupload` (`kbupload -root <sourceDir> [-dest /prefix]`) uploads a
+source tree into the wiki Files store and overwrites pages that already
+exist at the same destination. It does not delete: a page removed or
+renamed locally stays on the server until removed there. `kbupload
+-root <sourceDir> -dest <prefix> -list-stale` only prints server pages
+under the destination that have no local file, so a person can see what
+would need removing; it changes nothing on the server. The mapping,
+stated once here:
 
 | repo | source dir | server root |
 |---|---|---|
 | garnish | `docs/kb/pages` | `garnish/pages` |
 | garnish | `docs/kb/designer` | `garnish/designer` |
-| mci | `docs/kb` | `/` (wiki root, beside scaffolded plugin pages: `go run ../garnish/cmd/kbupload ../mci/docs/kb /`) |
-| omni | `docs/kb` | `/omni` (per the `cmd/kbupload` example: `.../omni/docs/kb /omni`) |
+| mci | `docs/kb` | `/` (wiki root, beside scaffolded plugin pages: `go run ../garnish/cmd/kbupload -root ../mci/docs/kb -dest /`) |
+| omni | `docs/kb` | `/omni` (per the `cmd/kbupload` example: `... -root .../omni/docs/kb -dest /omni`) |
 | glimmer | `docs/kb` | wiki server (prefix not pinned in code; tool default `/`) |
 
 Edit the repo-side markdown and push with `kbupload`; never edit the

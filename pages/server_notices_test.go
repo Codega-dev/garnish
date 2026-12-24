@@ -15,6 +15,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/notify"
+	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/nav"
@@ -73,30 +74,13 @@ func readAll(r *http.Request) ([]byte, error) {
 	return io.ReadAll(r.Body)
 }
 
-// pumpServerNotices drives the shell until at least want toasts show or the
-// deadline passes.
+// pumpServerNotices drives the shell until at least want toasts show, then
+// checks they stay for a few more frames.
 func pumpServerNotices(t *testing.T, s *MainPage, want int, timeout time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		s.Update()
-		if len(mainToasts(t, s)) >= want {
-			for i := 0; i < 5; i++ {
-				s.Update()
-				time.Sleep(5 * time.Millisecond)
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("server notices: got %d toasts, want >= %d", len(mainToasts(t, s)), want)
-}
-
-func pumpServerFrames(s *MainPage, n int) {
-	for i := 0; i < n; i++ {
-		s.Update()
-		time.Sleep(10 * time.Millisecond)
-	}
+	shown := func() bool { return len(mainToasts(t, s)) >= want }
+	testwait.UntilDo(t, timeout, fmt.Sprintf("at least %d server notice toasts", want), s.Update, shown)
+	testwait.StaysDo(t, 25*time.Millisecond, fmt.Sprintf("the %d server notice toasts to stay", want), s.Update, shown)
 }
 
 func (g *serverNoticesGQL) mutations() int {
@@ -195,18 +179,8 @@ func TestServerNotices_ArriveLive(t *testing.T) {
 	if s.serverNoticesSource != nil {
 		s.serverNoticesSource.Reload()
 	}
-	// pump until 1 toast
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		s.Update()
-		if len(mainToasts(t, s)) == 1 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if len(mainToasts(t, s)) != 1 {
-		t.Fatalf("after dismiss toasts = %d, want 1", len(mainToasts(t, s)))
-	}
+	testwait.UntilDo(t, 5*time.Second, "the dismissed notice's toast to go", s.Update,
+		func() bool { return len(mainToasts(t, s)) == 1 })
 }
 
 func TestServerNotices_CloseDismissesOnServer(t *testing.T) {
@@ -231,13 +205,8 @@ func TestServerNotices_CloseDismissesOnServer(t *testing.T) {
 		t.Fatal("close button not found")
 	}
 	btn.TriggerClick()
-	pumpServerFrames(s, 20)
-	if g.mutations() <= before {
-		t.Fatalf("mutations did not increase: before=%d after=%d", before, g.mutations())
-	}
-	if len(mainToasts(t, s)) != 0 {
-		t.Fatalf("toast not removed: %d", len(mainToasts(t, s)))
-	}
+	testwait.UntilDo(t, 5*time.Second, "the close to reach the server and remove the toast", s.Update,
+		func() bool { return g.mutations() > before && len(mainToasts(t, s)) == 0 })
 
 	// garnish toast close sends nothing
 	s.showNote(notifyNoteError())
@@ -256,10 +225,8 @@ func TestServerNotices_CloseDismissesOnServer(t *testing.T) {
 			b.TriggerClick()
 		}
 	}
-	pumpServerFrames(s, 10)
-	if g.mutations() != before2 {
-		t.Fatalf("garnish close sent mutation: before=%d after=%d", before2, g.mutations())
-	}
+	testwait.StaysDo(t, 100*time.Millisecond, "a garnish toast's close to send no mutation", s.Update,
+		func() bool { return g.mutations() == before2 })
 }
 
 func notifyNoteError() notify.Note {
@@ -292,10 +259,8 @@ func TestServerNotices_ActionOpensTheURL(t *testing.T) {
 	if core.FindByID(page, "tickets") == nil {
 		t.Fatalf("active page does not hold tickets widget")
 	}
-	pumpServerFrames(s, 10)
-	if len(mainToasts(t, s)) != 0 {
-		t.Fatalf("toast not dismissed after action: %d", len(mainToasts(t, s)))
-	}
+	testwait.UntilDo(t, 5*time.Second, "the action to dismiss its toast", s.Update,
+		func() bool { return len(mainToasts(t, s)) == 0 })
 }
 
 func TestServerNotices_SignOutClearsThem(t *testing.T) {
@@ -315,10 +280,9 @@ func TestServerNotices_SignOutClearsThem(t *testing.T) {
 	cfg.APIKey = ""
 	_ = appsettings.Save(cfg)
 	s.refreshAuthGate()
-	pumpServerFrames(s, 10)
-	if len(mainToasts(t, s)) != 0 {
-		t.Fatalf("toasts after sign-out = %d, want 0", len(mainToasts(t, s)))
-	}
+	none := func() bool { return len(mainToasts(t, s)) == 0 }
+	testwait.UntilDo(t, 5*time.Second, "sign-out to clear the toasts", s.Update, none)
+	testwait.StaysDo(t, 100*time.Millisecond, "the toasts to stay cleared after sign-out", s.Update, none)
 }
 
 func TestServerNotices_UnreadableIsQuiet(t *testing.T) {
@@ -333,10 +297,8 @@ func TestServerNotices_UnreadableIsQuiet(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(prev) })
 	seedTestSettings(t, appsettings.Settings{ServerURL: g.srv.URL, APIKey: "user-key"})
 	s := newServerNoticesShell(t)
-	pumpServerFrames(s, 20)
-	if len(mainToasts(t, s)) != 0 {
-		t.Fatalf("toasts = %d, want 0", len(mainToasts(t, s)))
-	}
+	testwait.StaysDo(t, 200*time.Millisecond, "an unreadable notifications table to show no toast", s.Update,
+		func() bool { return len(mainToasts(t, s)) == 0 })
 	n := 0
 	for _, line := range strings.Split(buf.String(), "\n") {
 		if strings.Contains(line, "server notifications unavailable") {

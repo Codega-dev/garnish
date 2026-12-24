@@ -534,6 +534,86 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*charts.Chart).Colors },
 				Set: func(w core.Widget, v any) { w.(*charts.Chart).Colors = v.(*charts.ColorScale) },
 			},
+			{Name: "FlowAlign", GoType: "charts.FlowAlign",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(charts.FlowAlign)
+					if !ok {
+						return false
+					}
+					w.(*charts.Chart).SetFlowAlign(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*charts.Chart).FlowAlign() },
+				Set:          func(w core.Widget, v any) { w.(*charts.Chart).SetFlowAlign(v.(charts.FlowAlign)) },
+				MethodBacked: true,
+				EnumOptions:  []EnumOption{{Name: "FlowAlignJustify", Value: 0}, {Name: "FlowAlignLeft", Value: 1}, {Name: "FlowAlignRight", Value: 2}, {Name: "FlowAlignCenter", Value: 3}},
+			},
+			{Name: "LinkColor", GoType: "charts.LinkColorMode",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(charts.LinkColorMode)
+					if !ok {
+						return false
+					}
+					w.(*charts.Chart).SetLinkColor(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*charts.Chart).LinkColor() },
+				Set:          func(w core.Widget, v any) { w.(*charts.Chart).SetLinkColor(v.(charts.LinkColorMode)) },
+				MethodBacked: true,
+				EnumOptions:  []EnumOption{{Name: "LinkColorSource", Value: 0}, {Name: "LinkColorTarget", Value: 1}, {Name: "LinkColorGradient", Value: 2}, {Name: "LinkColorFixed", Value: 3}},
+			},
+			{Name: "LinkFill", GoType: "theme.ColorValue",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(theme.ColorValue)
+					if !ok {
+						return false
+					}
+					w.(*charts.Chart).SetLinkFill(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*charts.Chart).LinkFill() },
+				Set:          func(w core.Widget, v any) { w.(*charts.Chart).SetLinkFill(v.(theme.ColorValue)) },
+				MethodBacked: true,
+			},
+			{Name: "ShowValues", GoType: "bool",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(bool)
+					if !ok {
+						return false
+					}
+					w.(*charts.Chart).SetShowValues(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*charts.Chart).ShowValues() },
+				Set:          func(w core.Widget, v any) { w.(*charts.Chart).SetShowValues(v.(bool)) },
+				MethodBacked: true,
+			},
+			{Name: "ValuePrefix", GoType: "string",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(string)
+					if !ok {
+						return false
+					}
+					w.(*charts.Chart).SetValuePrefix(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*charts.Chart).ValuePrefix() },
+				Set:          func(w core.Widget, v any) { w.(*charts.Chart).SetValuePrefix(v.(string)) },
+				MethodBacked: true,
+			},
+			{Name: "ValueSuffix", GoType: "string",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(string)
+					if !ok {
+						return false
+					}
+					w.(*charts.Chart).SetValueSuffix(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*charts.Chart).ValueSuffix() },
+				Set:          func(w core.Widget, v any) { w.(*charts.Chart).SetValueSuffix(v.(string)) },
+				MethodBacked: true,
+			},
 		},
 	},
 	"*charts.TimeSpanPicker": {
@@ -2007,6 +2087,10 @@ var WidgetRegistry = map[string]TypeSchema{
 			{Name: "TimelineCol", GoType: "int",
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).TimelineCol },
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).TimelineCol = v.(int) },
+			},
+			{Name: "TimelineScale", GoType: "*inputs.GanttTimescale",
+				Get: func(w core.Widget) any { return w.(*files.FileExplorer).TimelineScale },
+				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).TimelineScale = v.(*inputs.GanttTimescale) },
 			},
 			{Name: "GanttOverlay", GoType: "*inputs.GanttOverlayConfig",
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).GanttOverlay },
@@ -5494,6 +5578,10 @@ var WidgetRegistry = map[string]TypeSchema{
 	"*inputs.GanttBar": {
 		TypeName: "*inputs.GanttBar",
 		ConfigFields: []Field{
+			{Name: "Scale", GoType: "*inputs.GanttTimescale",
+				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).Scale },
+				Set: func(w core.Widget, v any) { w.(*inputs.GanttBar).Scale = v.(*inputs.GanttTimescale) },
+			},
 			{Name: "Start", GoType: "time.Time",
 				Get: func(w core.Widget) any { return w.(*inputs.GanttBar).Start },
 				Set: func(w core.Widget, v any) { w.(*inputs.GanttBar).Start = v.(time.Time) },
@@ -8651,6 +8739,10 @@ var WidgetRegistry = map[string]TypeSchema{
 			{Name: "TimelineCol", GoType: "int",
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).TimelineCol },
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).TimelineCol = v.(int) },
+			},
+			{Name: "TimelineScale", GoType: "*inputs.GanttTimescale",
+				Get: func(w core.Widget) any { return w.(*inputs.Tree).TimelineScale },
+				Set: func(w core.Widget, v any) { w.(*inputs.Tree).TimelineScale = v.(*inputs.GanttTimescale) },
 			},
 			{Name: "GanttOverlay", GoType: "*inputs.GanttOverlayConfig",
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).GanttOverlay },

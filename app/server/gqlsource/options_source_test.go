@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"net/http"
 	"strings"
 	"testing"
@@ -39,17 +40,10 @@ func TestDistinctOptionSource_StartWarmsThenReady(t *testing.T) {
 	if _, st := s.Options("plugin"); st != predicate.OptionWarming {
 		t.Fatalf("warming status = %v, want Warming", st)
 	}
-	deadline := time.Now().Add(5 * time.Second)
 	var changed []string
-	for time.Now().Before(deadline) {
-		if changed = s.Poll(); len(changed) == 2 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if len(changed) != 2 {
-		t.Fatalf("poll = %v, want both columns named", changed)
-	}
+	testwait.UntilDo(t, 5*time.Second, "both columns to be named", func() { changed = s.Poll() }, func() bool {
+		return len(changed) == 2
+	})
 	opts, st := s.Options("plugin")
 	if st != predicate.OptionReady {
 		t.Fatalf("ready status = %v, want Ready", st)
@@ -70,13 +64,10 @@ func TestDistinctOptionSource_ErrorFallsBackToFreeText(t *testing.T) {
 	})
 	s := NewDistinctOptionSource(srv.URL, "", nil, "pluginHealth", []string{"plugin"})
 	s.Start()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if len(s.Poll()) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	var polled []string
+	testwait.UntilDo(t, 5*time.Second, "the failed fetch to be polled", func() { polled = s.Poll() }, func() bool {
+		return len(polled) > 0
+	})
 	if _, st := s.Options("plugin"); st != predicate.OptionAbsent {
 		t.Errorf("failed status = %v, want Absent", st)
 	}

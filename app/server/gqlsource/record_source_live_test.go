@@ -1,6 +1,7 @@
 package gqlsource
 
 import (
+	"example.com/garnish/internal/testwait"
 	"fmt"
 	"net/http"
 	"strings"
@@ -26,15 +27,10 @@ func recordJSON(queryField, row string) string {
 // goroutine), so a test has to pump exactly as a bound container does.
 func drainOnce(t *testing.T, s *RecordSource, changes *int, want int) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for *changes < want && time.Now().Before(deadline) {
-		s.Poll()
-		time.Sleep(time.Millisecond)
-	}
+	testwait.UntilDo(t, 2*time.Second, "changes to be published", s.Poll, func() bool {
+		return *changes >= want
+	})
 	s.Poll()
-	if *changes < want {
-		t.Fatalf("only %d change(s) published, want %d", *changes, want)
-	}
 }
 
 // countChanges subscribes a counter to the source's Changes publisher.
@@ -140,21 +136,15 @@ func TestRecordSource_FailedFetchKeepsTheLastRow(t *testing.T) {
 	fail = true
 	errc := make(chan error, 1)
 	s.Fetch(func(err error) { errc <- err })
-	deadline := time.Now().Add(2 * time.Second)
 	var got error
-	for {
-		s.Poll()
+	testwait.UntilDo(t, 2*time.Second, "the failing fetch's done callback", s.Poll, func() bool {
 		select {
 		case got = <-errc:
+			return true
 		default:
-			if time.Now().Before(deadline) {
-				time.Sleep(time.Millisecond)
-				continue
-			}
-			t.Fatal("the failing fetch never reported through its done callback")
+			return false
 		}
-		break
-	}
+	})
 	if got == nil {
 		t.Error("done was called with a nil error for a failed fetch")
 	}
@@ -193,11 +183,10 @@ func TestRecordSource_LateResponseForAnAbandonedIDIsDropped(t *testing.T) {
 
 	once.Do(func() { close(release) })
 	// Give the abandoned fetch time to land and be drained.
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
+	testwait.Stays(t, time.Second, "an abandoned response to be ignored", func() bool {
 		s.Poll()
-		time.Sleep(time.Millisecond)
-	}
+		return s.ID() == "b" && s.Row()["title"] == "the row we are on"
+	})
 
 	if s.ID() != "b" {
 		t.Fatalf("ID() = %q, want b", s.ID())
@@ -249,7 +238,11 @@ func TestRecordSource_SameIDDoesNotRefetchButReloadDoes(t *testing.T) {
 	drainOnce(t, s, changes, 1)
 	s.SetID("t-1")
 	s.SetID("t-1")
-	time.Sleep(20 * time.Millisecond)
+	testwait.Stays(t, 20*time.Millisecond, "no duplicate request for the same id", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return requests == 1
+	})
 	s.Poll()
 
 	mu.Lock()

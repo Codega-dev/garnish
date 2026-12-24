@@ -11,15 +11,17 @@ import (
 	"time"
 
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/server/gqlsource"
 )
 
 // GQLStore is the production Store: a Conversations ticket's comments,
-// turn rows and attachments over GraphQL, plus the turn-row events and
-// chat.<ticket_id> channel subscriptions per Watch. The chat plugin owns
-// the writes: the person's messages, tool results and model replies are
-// comments and turn rows the plugin writes when the loop calls
-// chat.turn.start.
+// turn rows and attachments over GraphQL. One TicketCommentTurns
+// row-events subscription is shared by every Watch on the store and
+// started by the first, stopped by the last; events are batched into one
+// `_in` query and routed to the watchers whose session owns the row. Each
+// Watch still opens its own chat.<ticket_id> channel stream. The chat
+// plugin owns the writes: the person's messages, tool results and model
+// replies are comments and turn rows the plugin writes when the loop
+// calls chat.turn.start.
 var (
 	_ Store        = (*GQLStore)(nil)
 	_ SessionStore = (*GQLStore)(nil)
@@ -27,6 +29,13 @@ var (
 
 type GQLStore struct {
 	gql *gql.Client
+
+	// Test seams; nil uses gql.Client and gqlsource.WatchPayload.
+	exec         Executor
+	payloadWatch payloadWatchFunc
+
+	sharedMu sync.Mutex
+	shared   *sharedTurnWatch
 }
 
 // NewStore builds the production Store over client, which carries the
@@ -653,11 +662,6 @@ func (s *GQLStore) List(ctx context.Context, sessionID string) ([]Row, error) {
 
 const chatTurnEventsQuery = `subscription { ticketCommentTurnsEvents { eventType resourceType resourceID } }`
 
-// Watch implements Store: one TicketCommentTurns row-events subscription
-// plus the ticket stream channel (events(types: ["chat.<ticketID>"])) for
-// the lifetime of ctx, refetching each changed row and delivering it
-// when it belongs to sessionID. Delivery drops (never blocks) when the
-// receiver is behind — the loop's timed refetch recovers the drop.
 // streamBuf accumulates one turn's deltas in seq order: envelopes share
 // the row rewrites' throttle and arrive ordered, but redelivery or a
 // reconnect can repeat or reorder them, so arrivals buffer by seq and
@@ -704,124 +708,24 @@ func (b *streamBuf) add(seq int, delta string) (string, bool) {
 	return b.text, progressed
 }
 
+// Watch implements Store: the store's one shared TicketCommentTurns
+// row-events subscription (started by the first Watch, stopped by the
+// last) delivers changed rows to every watcher whose session owns them,
+// batched into one refetch per short window. Each Watch also opens the
+// ticket stream channel (events(types: ["chat.<ticketID>"])). Delivery
+// drops (never blocks) when the receiver is behind — the loop's timed
+// refetch recovers the drop.
 func (s *GQLStore) Watch(ctx context.Context, sessionID string) <-chan Row {
-	ch := make(chan Row, 16)
-	emit := func(row Row) {
-		select {
-		case ch <- row:
-		case <-ctx.Done():
-		default:
-		}
-	}
-	var mu sync.Mutex
-	bufs := map[string]*streamBuf{}
+	w := newTurnWatcher(ctx, sessionID)
+	shared := s.sharedTurns()
+	shared.add(w)
+	go w.runStreamSubscription(s)
 	go func() {
-		defer close(ch)
-		var wg sync.WaitGroup
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			gqlsource.WatchPayload(ctx, gqlsource.WsEndpoint(s.gql.Endpoint), s.gql.APIKey,
-				chatTurnEventsQuery,
-				func(raw json.RawMessage) {
-					turnID, ok := turnRowEventID(raw)
-					if !ok {
-						return
-					}
-					commentID, ticketID, ok := s.turnComment(ctx, turnID)
-					if !ok || ticketID != sessionID {
-						return
-					}
-					row, err := s.Get(ctx, commentID)
-					if err != nil {
-						return
-					}
-					if row.SessionID != sessionID {
-						return
-					}
-					mu.Lock()
-					b, streaming := bufs[commentID]
-					if streaming {
-						if row.Terminal() {
-							delete(bufs, commentID)
-							mu.Unlock()
-							emit(row)
-							return
-						}
-						if b.text != "" {
-							row.Content = b.text
-						}
-					}
-					mu.Unlock()
-					emit(row)
-				}, nil, nil)
-		}()
-		go func() {
-			defer wg.Done()
-			gqlsource.WatchPayload(ctx, gqlsource.WsEndpoint(s.gql.Endpoint), s.gql.APIKey,
-				gqlsource.ChatStreamQuery(sessionID),
-				func(raw json.RawMessage) {
-					streamID, seq, delta, done, ok := chatStreamEnvelope(raw, sessionID)
-					if !ok {
-						return
-					}
-					if done {
-						row, err := s.Get(ctx, streamID)
-						if err != nil {
-							return
-						}
-						if row.SessionID != sessionID {
-							return
-						}
-						mu.Lock()
-						delete(bufs, streamID)
-						mu.Unlock()
-						emit(row)
-						return
-					}
-					if seq <= 0 {
-						return
-					}
-					mu.Lock()
-					b, has := bufs[streamID]
-					if !has {
-						b = &streamBuf{next: 1, pending: map[int]string{}}
-						bufs[streamID] = b
-					}
-					text, progressed := b.add(seq, delta)
-					mu.Unlock()
-					if !progressed {
-						return
-					}
-					emit(Row{ID: streamID, SessionID: sessionID, Role: "assistant", Status: "streaming", Content: text})
-				}, nil, func() {
-					if ctx.Err() != nil {
-						return
-					}
-					rows, err := s.List(ctx, sessionID)
-					if err != nil {
-						return
-					}
-					mu.Lock()
-					defer mu.Unlock()
-					for _, r := range rows {
-						if r.SessionID != sessionID || r.Terminal() {
-							continue
-						}
-						if b, has := bufs[r.ID]; has && b.text != "" {
-							if len(b.text) > len(r.Content) {
-								r.Content = b.text
-							} else if len(r.Content) > len(b.text) {
-								b.text = r.Content
-							}
-						}
-						emit(r)
-					}
-				})
-		}()
-		wg.Wait()
+		<-ctx.Done()
+		shared.remove(w)
+		w.close()
 	}()
-	return ch
+	return w.ch
 }
 
 const getTurnRefDoc = `query($id: ID!) { ticketCommentTurnsByID(id: $id) { commentId ticketId } }`

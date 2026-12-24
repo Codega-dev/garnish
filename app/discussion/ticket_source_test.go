@@ -2,6 +2,7 @@ package discussion
 
 import (
 	"context"
+	"example.com/garnish/internal/testwait"
 	"strings"
 	"testing"
 	"time"
@@ -175,13 +176,9 @@ func TestTicketSource_LiveUpdate(t *testing.T) {
 		"authorId": "u-alex", "body": "late", "createdAt": "2026-11-01T18:00:00Z", "updatedAt": "2026-11-01T18:00:00Z"})
 	f.mu.Unlock()
 	src.Refresh()
-	for i := 0; i < 400 && reloads == 0; i++ {
-		src.Poll()
-		time.Sleep(5 * time.Millisecond)
-	}
-	if reloads == 0 {
-		t.Fatal("Refresh published no ChangeReload")
-	}
+	testwait.UntilDo(t, 2*time.Second, "Refresh to publish ChangeReload", src.Poll, func() bool {
+		return reloads > 0
+	})
 	got := pageAll(t, src)
 	if len(got) != 5 || got[4].ID != "c7" {
 		t.Errorf("after the update thread = %d rows (last %q), want 5 ending c7", len(got), got[len(got)-1].ID)
@@ -273,13 +270,9 @@ func TestTicketSource_WithoutViewerIsNotMine(t *testing.T) {
 	src.Page("", 0, 100, func(p data.Page[inputs.Comment], err error) {
 		got, gotErr, done = p.Items, err, true
 	})
-	for i := 0; i < 400 && !done; i++ {
-		src.Poll()
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !done {
-		t.Fatal("Page never answered")
-	}
+	testwait.UntilDo(t, 2*time.Second, "Page to answer", src.Poll, func() bool {
+		return done
+	})
 	if gotErr == nil {
 		t.Fatalf("a signed-out key read %d rows with no error; want the viewer failure surfaced", len(got))
 	}
