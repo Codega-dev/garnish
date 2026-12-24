@@ -5,8 +5,7 @@ viewer. Selecting a node loads that page; following a link in the page is
 resolved by its kind.
 
 <!-- Repo-side source for the server page garnish/pages/wiki.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Ask the wiki
 

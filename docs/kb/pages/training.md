@@ -8,8 +8,7 @@ dataset, a corpus, or a model: those are columns of the run, or files
 the run names.
 
 <!-- Repo-side source for the server page garnish/pages/training.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## The run is the subject
 

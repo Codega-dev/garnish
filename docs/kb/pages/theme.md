@@ -8,8 +8,7 @@ control to `app/themestate`. Edits preview live and persist through the theme
 store.
 
 <!-- Repo-side source for the server page garnish/pages/theme.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## What the user can do
 

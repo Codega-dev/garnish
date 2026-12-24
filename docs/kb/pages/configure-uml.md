@@ -8,8 +8,7 @@ wizard asks which fields fill each class box, and which rows connect which
 classes with what kind of UML edge.
 
 <!-- Repo-side source for the server page garnish/pages/configure-uml.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload.
+     Edit HERE and push with kbupload.
      Golden screens live under docs/shots/ (garnish-configure-uml.png,
      garnish-configure-uml-classes.png,
      garnish-configure-uml-associations.png);

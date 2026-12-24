@@ -9,8 +9,7 @@ browser, omni mints a per-user API key, and the app stores it as
 routes through the existing SSO pages (`pages/auth.go`).
 
 <!-- Repo-side source for the server page garnish/pages/auth.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Data traffic is per-user, never operator
 

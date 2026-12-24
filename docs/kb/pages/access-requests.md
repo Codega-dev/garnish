@@ -8,8 +8,7 @@ page serves the admins; the tickets kind filter and the plugins page
 both reach it.
 
 <!-- Repo-side source for the server page garnish/pages/access-requests.md.
-     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
-     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+     Edit HERE and push with kbupload. -->
 
 ## Request access (Groups page)
 
