@@ -3,8 +3,6 @@
 package main
 
 import (
-	"net/url"
-	"strings"
 	"syscall/js"
 
 	"example.com/garnish/app/appsettings"
@@ -14,10 +12,10 @@ import (
 // initBrowser runs at startup in the WASM build. Normally the HTML shell has
 // already captured the SSO token into localStorage before the wasm loaded; this
 // is the fallback for when the wasm is opened with a token still in the URL. It
-// extracts the API key (the omni OAuth callback delivers it in the URL fragment
-// — #token=<key> — for browsers, or the query string for the legacy/loopback
-// flow), saves it, then strips it from the URL so a refresh doesn't re-apply a
-// stale value.
+// applies the same rule as the page script: a URL token is stored only when
+// this tab started a sign-in (the per-tab attempt flag is set). In every case
+// the token is stripped from the URL so a refresh doesn't re-apply a stale
+// value (and so a stray token can't replace the stored key).
 //
 // Ordering invariant: the token strip (replaceState to the bare pathname)
 // runs here, before the app's MainWidget installs the router and calls
@@ -26,42 +24,28 @@ import (
 // #token=<key> carries no route and restores to the first page; a route
 // hash carries no token and restores to its page.
 func initBrowser() {
-	if token := urlToken(); token != "" {
+	loc := js.Global().Get("location")
+	ss := js.Global().Get("sessionStorage")
+
+	attemptVal := ss.Call("getItem", "garnish_sso_attempt")
+	attempt := !attemptVal.IsNull() && !attemptVal.IsUndefined() && attemptVal.String() != ""
+
+	if token := TokenFromURL(loc.Get("hash").String(), loc.Get("search").String(), attempt); token != "" {
 		cfg := appsettings.Load()
 		cfg.APIKey = token
 		_ = appsettings.Save(cfg)
-		loc := js.Global().Get("location")
-		// replaceState with just the pathname drops both the query and fragment.
-		loc.Call("replaceState", nil, "", loc.Get("pathname").String())
+		ss.Call("removeItem", "garnish_sso_attempt")
+	}
+
+	// Scrub any token from the URL (stored or not).
+	hash := loc.Get("hash").String()
+	search := loc.Get("search").String()
+	if tokenFrom(hash) != "" || tokenFrom(search) != "" {
+		js.Global().Get("history").Call("replaceState", nil, "", loc.Get("pathname").String())
 	}
 
 	browser.SetOpener(func(u string) error {
-		js.Global().Call("open", u, "_blank")
+		js.Global().Call("open", u, "_blank", "noopener,noreferrer")
 		return nil
 	})
-}
-
-// urlToken parses token= from the current page URL — the fragment first (the
-// browser SSO delivery, kept out of server logs), then the query string (the
-// legacy/loopback delivery).
-func urlToken() string {
-	loc := js.Global().Get("location")
-	if t := tokenFrom(loc.Get("hash").String()); t != "" {
-		return t
-	}
-	return tokenFrom(loc.Get("search").String())
-}
-
-// tokenFrom pulls the "token" parameter out of a URL query or fragment string
-// (with its leading "?" or "#").
-func tokenFrom(s string) string {
-	s = strings.TrimPrefix(strings.TrimPrefix(s, "?"), "#")
-	if s == "" {
-		return ""
-	}
-	params, err := url.ParseQuery(s)
-	if err != nil {
-		return ""
-	}
-	return params.Get("token")
 }

@@ -2,11 +2,13 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/openurl"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/authconn"
 	"github.com/ricochet2200/glimmer/catalog"
@@ -253,7 +255,7 @@ func (p *AuthPage) Update() {
 	p.inFlight = false
 	p.setSignInEnabled()
 	if res.err != nil {
-		p.setStatus("Sign-in failed: "+res.err.Error(), inputs.NoticeError)
+		p.setStatus(signInFailure(res.err), inputs.NoticeError)
 		return
 	}
 	cfg := appsettings.Load()
@@ -266,6 +268,16 @@ func (p *AuthPage) Update() {
 	if p.onAuthed != nil {
 		p.onAuthed()
 	}
+}
+
+// signInFailure is the status line for a failed sign-in. A server address
+// that is not a web address gets its own message, naming the Settings field
+// to fix; the error is not echoed, as the address can carry a token.
+func signInFailure(err error) string {
+	if errors.Is(err, openurl.ErrNotWebURL) {
+		return "Sign-in failed: the server address in Settings is not a web address. Use one starting with http:// or https://."
+	}
+	return "Sign-in failed: " + err.Error()
 }
 
 // onPrimarySignIn kicks off the loopback flow for the page's primary
