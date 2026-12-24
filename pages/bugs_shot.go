@@ -14,9 +14,9 @@ import (
 	"sync/atomic"
 
 	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/checkout"
 	"example.com/garnish/app/models/goread"
 	"example.com/garnish/app/projectwidgets"
-	"example.com/garnish/app/supervise"
 	"example.com/garnish/cards"
 	"example.com/garnish/conformance/pagecheck"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -396,7 +396,7 @@ func bugCodeExcerpt(sh bugShot, id string, maxRows int) (core.Widget, bool) {
 // bugCodeRoot resolves the checkout a finding's repo names, the way the page
 // stager does: the named root, falling back to garnish.
 func bugCodeRoot(repo string) (string, bool) {
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		return "", false
 	}
@@ -517,7 +517,7 @@ func bugShotFullSize(sh bugShot, id string) (core.Widget, string) {
 	var note string
 
 	if sh.isPageFinding() {
-		roots, err := supervise.Roots()
+		roots, err := checkout.Roots()
 		if err != nil {
 			return nil, "The page source isn't reachable from here, so the picture can't be drawn."
 		}
@@ -528,7 +528,7 @@ func bugShotFullSize(sh bugShot, id string) (core.Widget, string) {
 		w, h := sh.size()
 		stage, note = stagePage(filepath.Join(root, filepath.FromSlash(sh.Path)), sh.Path, w, h, sh, "full-"+id)
 	} else if sh.isGenericPageFinding() {
-		roots, err := supervise.Roots()
+		roots, err := checkout.Roots()
 		if err != nil {
 			return nil, "The page source isn't reachable from here, so the picture can't be drawn."
 		}
@@ -600,7 +600,7 @@ func hasContextMark(w core.Widget) bool {
 // when there is a difference to show, so it is never a control that does
 // nothing.
 func stagePagePair(sh bugShot, w, h int, id string) (core.Widget, string) {
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		return nil, "The page source isn't reachable from here, so the picture can't be drawn. Run garnish from the garnish checkout to see it."
 	}
@@ -645,7 +645,7 @@ func stagePagePair(sh bugShot, w, h int, id string) (core.Widget, string) {
 // no measured size: the check default is what the stager itself uses, so a
 // pointed-at page renders at a size its own widgets were built for.
 func stageGenericPage(sh bugShot, id string) (core.Widget, string) {
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		return nil, "The page source isn't reachable from here, so the picture can't be drawn. Run garnish from the garnish checkout to see it."
 	}

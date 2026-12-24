@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"example.com/garnish/app/bugfeed"
+	"example.com/garnish/app/checkout"
 	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/mutantoverlay"
-	"example.com/garnish/app/supervise"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -75,7 +75,7 @@ func (r *Models) loadMutants() {
 // advisory; the overlay package re-verifies on every write and remove.
 func (r *Models) stagedForPreview() map[string]bool {
 	out := map[string]bool{}
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		return out
 	}
@@ -195,7 +195,7 @@ func (r *Models) previewMutant() {
 // stopPreviewMutant removes every staged mutant file, then asks for the
 // restart that compiles them back out.
 func (r *Models) stopPreviewMutant() {
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		r.setStatus("roots failed: " + err.Error())
 		return
@@ -227,7 +227,7 @@ func (r *Models) stopPreviewMutant() {
 
 // mutantRoot resolves the checkout a ticket's repo names.
 func (r *Models) mutantRoot(m bugfeed.Mutant) (string, bool) {
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		return "", false
 	}
