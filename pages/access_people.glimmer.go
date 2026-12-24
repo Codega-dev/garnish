@@ -22,12 +22,7 @@ func (accessPeople *AccessPeople) Build() {
 	accessPeople.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	accessPeople.SetStretch(1, 1)
 	people_tree := inputs.NewTree("people-tree")
-	people_tree.SetColumns([]inputs.TreeColumn{
-		inputs.TreeColumn{Title: "Person", Sizing: inputs.ColumnStretch, Resizable: true},
-		inputs.TreeColumn{Title: "Role", Sizing: inputs.ColumnContent, Resizable: true},
-		inputs.TreeColumn{Title: "Source", Sizing: inputs.ColumnContent, Resizable: true},
-		inputs.TreeColumn{Title: "", Sizing: inputs.ColumnContent, Align: inputs.ColumnAlignCenter, HideTitle: true, CellType: "action"},
-	})
+	people_tree.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Person", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Role", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Title: "Source", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Sizing: inputs.ColumnContent, HideTitle: true, CellType: "action", Align: inputs.ColumnAlignCenter}})
 	people_tree.SuppressHierarchy = true
 	people_tree.HideRoot = true
 	people_tree.StickyHeader = true
@@ -37,9 +32,9 @@ func (accessPeople *AccessPeople) Build() {
 	people_remove_confirm.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	people_remove_confirm.Title = "Remove access"
 	people_remove_confirm.MaxWidthVariant = dialogs.DialogMaxWidthSM
-	people_remove_msg := inputs.NewLabel("people-remove-confirm-msg", "")
-	people_remove_msg.Wrap = true
-	people_remove_confirm.AddChild(people_remove_msg)
+	people_remove_confirm_msg := inputs.NewLabel("people-remove-confirm-msg", "")
+	people_remove_confirm_msg.Wrap = true
+	people_remove_confirm.AddChild(people_remove_confirm_msg)
 	people_remove_actions := inputs.NewContainer("people-remove-actions")
 	people_remove_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	people_remove_actions.SetLayoutCrossAlign(core.AlignEnd)
