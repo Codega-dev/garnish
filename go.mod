@@ -8,7 +8,7 @@ require (
 	github.com/ricochet2200/ariadne v0.1.0
 	github.com/ricochet2200/glimmer v0.0.0
 	golang.design/x/clipboard v0.7.1
-	golang.org/x/tools v0.44.0
+	golang.org/x/tools v0.52.0
 )
 
 require (
@@ -17,7 +17,7 @@ require (
 	github.com/PuerkitoBio/goquery v1.9.2
 	github.com/go-ole/go-ole v1.3.0
 	github.com/moutend/go-wca v0.3.0
-	golang.org/x/sys v0.43.0
+	golang.org/x/sys v0.49.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -41,22 +41,20 @@ require (
 
 require (
 	example.com/omni v0.0.0
-	github.com/ebitengine/gomobile v0.0.0-20250923094054-ea854a63cce1 // indirect
+	github.com/ebitengine/gomobile v0.0.0-20260820040257-d11f821a26a6 // indirect
 	github.com/ebitengine/hideconsole v1.0.0 // indirect
-	github.com/ebitengine/purego v0.9.0 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/fsnotify/fsnotify v1.10.0 // indirect
-	github.com/go-text/typesetting v0.3.0 // indirect
-	github.com/jezek/xgb v1.1.1 // indirect
-	github.com/rivo/uniseg v0.4.7 // indirect
+	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
 	github.com/yuin/goldmark v1.8.2 // indirect
 	golang.org/x/exp/shiny v0.0.0-20250606033433-dcc06ee1d476 // indirect
-	golang.org/x/image v0.36.0
+	golang.org/x/image v0.47.0
 	golang.org/x/mobile v0.0.0-20250606033058-a2a15c67f36f // indirect
-	golang.org/x/mod v0.35.0 // indirect
-	golang.org/x/net v0.53.0
-	golang.org/x/sync v0.20.0 // indirect
-	golang.org/x/text v0.37.0 // indirect
+	golang.org/x/mod v0.42.0 // indirect
+	golang.org/x/net v0.61.0
+	golang.org/x/sync v0.24.0 // indirect
+	golang.org/x/text v0.43.0 // indirect
 )
 
 // Local development checkout of glimmer. Replace with a real version
@@ -67,7 +65,10 @@ replace github.com/ricochet2200/glimmer => ../glimmer
 // generation pipeline in-process, replacing the previous HTTP genservice
 // hop. Both modules are versioned together.
 
-replace github.com/hajimehoshi/ebiten/v2 => github.com/ricochet2200/ebiten/v2 v2.0.0-20260710120053-5d4f53d7c199
+// The fork adds built-in shader sources generated ahead of time
+// (hajimehoshi/ebiten PR 4135); this line can go once upstream releases
+// with that change.
+replace github.com/hajimehoshi/ebiten/v2 => github.com/ricochet2200/ebiten/v2 v2.0.0-20261223125316-4224c42db4ac
 
 // local checkout until ariadne v0.1.0 is tagged; delete this line then
 replace github.com/ricochet2200/ariadne => ../ariadne
