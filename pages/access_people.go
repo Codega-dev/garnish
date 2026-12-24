@@ -28,6 +28,8 @@ type AccessPeople struct {
 	tree       *inputs.Tree
 	confirm    *dialogs.Dialog
 	confirmMsg *inputs.Label
+	addDialog  *dialogs.Dialog
+	addBody    *AccessAddPeople
 
 	// onError reports a load or removal failure (the page shows it on its
 	// alert strip).
@@ -86,6 +88,8 @@ func NewAccessPeople() *AccessPeople {
 	}
 	p.confirm, _ = core.FindByID(p, "people-remove-confirm").(*dialogs.Dialog)
 	p.confirmMsg, _ = core.FindByID(p, "people-remove-confirm-msg").(*inputs.Label)
+	p.addDialog, _ = core.FindByID(p, "people-add-dialog").(*dialogs.Dialog)
+	p.addBody, _ = core.FindByID(p, "access-add-people").(*AccessAddPeople)
 	p.client = func() (*access.Client, error) {
 		cfg := appsettings.Load()
 		return access.New(cfg.ServerURL, cfg.DataToken())
@@ -302,6 +306,97 @@ func (p *AccessPeople) confirmRemove() {
 		}
 		p.ShowGroup(groupID)
 	}()
+}
+
+func (p *AccessPeople) allGroups() []access.Group {
+	if len(p.groups) > 0 {
+		return p.groups
+	}
+	return p.fixedGroup
+}
+
+func (p *AccessPeople) groupByID(id string) (access.Group, bool) {
+	for _, g := range p.allGroups() {
+		if g.ID == id {
+			return g, true
+		}
+	}
+	return access.Group{}, false
+}
+
+func (p *AccessPeople) openAdd() {
+	if p.addDialog == nil || p.addBody == nil {
+		return
+	}
+	group, ok := p.groupByID(p.groupID)
+	if !ok {
+		return
+	}
+	groups := p.allGroups()
+	path := accessTitle(groups, group.ID)
+	if path == "" {
+		path = group.Name
+	}
+	if path == "" {
+		path = group.Path
+	}
+	p.addDialog.Title = "Add people to " + path
+	if p.hasFixed {
+		p.addBody.openFixed(group, groups, nil, nil, p.fixedMem, nil)
+	} else {
+		p.addBody.open(group, groups)
+	}
+	p.addDialog.Show(pickerBounds(p))
+}
+
+func (p *AccessPeople) cancelAdd() {
+	if p.addDialog != nil {
+		p.addDialog.Close()
+	}
+	if p.addBody != nil {
+		p.addBody.setStatus("")
+	}
+}
+
+func (p *AccessPeople) confirmAdd() {
+	if p.addBody == nil {
+		return
+	}
+	steps, reason := p.addBody.prepare()
+	if reason != "" {
+		p.addBody.setStatus(reason)
+		return
+	}
+	p.addBody.setStatus("")
+	if p.hasFixed {
+		p.closeAdd()
+		p.render(p.fixedGroup, p.fixedMem)
+		return
+	}
+	client, err := p.client()
+	if err != nil {
+		p.addBody.setStatus(err.Error())
+		return
+	}
+	body := p.addBody
+	groupID := p.groupID
+	go func() {
+		if _, err := client.Apply(context.Background(), steps); err != nil {
+			body.setStatus(err.Error())
+			return
+		}
+		p.closeAdd()
+		p.ShowGroup(groupID)
+	}()
+}
+
+func (p *AccessPeople) closeAdd() {
+	if p.addDialog != nil {
+		p.addDialog.Close()
+	}
+	if p.addBody != nil {
+		p.addBody.setStatus("")
+	}
 }
 
 func (p *AccessPeople) fail(msg string) {

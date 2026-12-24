@@ -5,6 +5,7 @@ import (
 
 	"example.com/garnish/app/access"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 func accessPeopleFixture() *AccessPeople {
@@ -135,5 +136,49 @@ func TestAccessPeoplePreAttachedRowsCarryNoCellWidgets(t *testing.T) {
 		if len(n.Cells) != 0 {
 			t.Fatalf("row %q carries hand-built Cells: %v", n.Label, n.Cells)
 		}
+	}
+}
+
+func TestAccessPeopleAddPeopleButtonAndEmptyConfirmWritesNothing(t *testing.T) {
+	p := accessPeopleFixture()
+	p.ShowGroup("sales")
+
+	// The page itself carries exactly one button labelled "Add people", and
+	// it is the primary (Filled) action.
+	var addButtons []*inputs.Button
+	for _, w := range p.Children() {
+		if b, ok := w.(*inputs.Button); ok && b.Text == "Add people" {
+			addButtons = append(addButtons, b)
+		}
+	}
+	if len(addButtons) != 1 {
+		t.Fatalf("page Add people buttons = %d, want exactly 1", len(addButtons))
+	}
+	if addButtons[0].Variant != theme.ButtonFilled {
+		t.Errorf("Add people button variant = %v, want Filled (the page's single primary button)", addButtons[0].Variant)
+	}
+
+	p.openAdd()
+	if p.addDialog.Title != "Add people to Acme / Sales" {
+		t.Errorf("dialog title = %q, want %q", p.addDialog.Title, "Add people to Acme / Sales")
+	}
+	if !p.addDialog.IsOpen() {
+		t.Fatal("Add people dialog did not open")
+	}
+
+	before := append([]access.Member(nil), p.fixedMem...)
+	p.confirmAdd()
+	if p.addBody.status.Text == "" {
+		t.Error("confirming with no entry left the status empty, want a reason")
+	}
+	if !p.addDialog.IsOpen() {
+		t.Error("dialog closed on a refused confirm")
+	}
+	if len(p.fixedMem) != len(before) {
+		t.Errorf("members changed = %d, want unchanged %d", len(p.fixedMem), len(before))
+	}
+	p.cancelAdd()
+	if p.addDialog.IsOpen() {
+		t.Error("cancel did not close the dialog")
 	}
 }

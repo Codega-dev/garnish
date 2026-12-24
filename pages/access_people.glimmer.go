@@ -28,6 +28,9 @@ func (accessPeople *AccessPeople) Build() {
 	people_tree.StickyHeader = true
 	people_tree.SetStretch(1, 1)
 	accessPeople.AddChild(people_tree)
+	people_add := inputs.NewButton("people-add", "Add people")
+	catalog.ApplyVariant(people_add, "Button", "Filled")
+	accessPeople.AddChild(people_add)
 	people_remove_confirm := dialogs.NewDialog("people-remove-confirm")
 	people_remove_confirm.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	people_remove_confirm.Title = "Remove access"
@@ -48,11 +51,33 @@ func (accessPeople *AccessPeople) Build() {
 	people_remove_actions.AddChild(people_remove_ok)
 	people_remove_confirm.AddChild(people_remove_actions)
 	accessPeople.AddChild(people_remove_confirm)
+	people_add_dialog := dialogs.NewDialog("people-add-dialog")
+	people_add_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	people_add_dialog.Title = "Add people"
+	people_add_dialog.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	access_add_people := NewAccessAddPeople()
+	people_add_dialog.AddChild(access_add_people)
+	people_add_actions := inputs.NewContainer("people-add-actions")
+	people_add_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	people_add_actions.SetLayoutCrossAlign(core.AlignEnd)
+	people_add_spacer := inputs.NewSpacer("people-add-spacer")
+	people_add_actions.AddChild(people_add_spacer)
+	people_add_cancel := inputs.NewButton("people-add-cancel", "Cancel")
+	catalog.ApplyVariant(people_add_cancel, "Button", "Text")
+	people_add_actions.AddChild(people_add_cancel)
+	people_add_ok := inputs.NewButton("people-add-ok", "Add people")
+	catalog.ApplyVariant(people_add_ok, "Button", "Filled")
+	people_add_actions.AddChild(people_add_ok)
+	people_add_dialog.AddChild(people_add_actions)
+	accessPeople.AddChild(people_add_dialog)
 
 	// Wires
 	people_tree.SubscribeRowAction(func(v inputs.RowActionEvent) { accessPeople.onRowAction(v) })
+	people_add.SubscribeClicked(func() { accessPeople.openAdd() })
 	people_remove_cancel.SubscribeClicked(func() { accessPeople.cancelRemove() })
 	people_remove_ok.SubscribeClicked(func() { accessPeople.confirmRemove() })
+	people_add_cancel.SubscribeClicked(func() { accessPeople.cancelAdd() })
+	people_add_ok.SubscribeClicked(func() { accessPeople.confirmAdd() })
 }
 
 // cellFor builds the four columns' cells from the member stored on the row.

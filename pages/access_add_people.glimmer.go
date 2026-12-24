@@ -16,8 +16,8 @@ import (
 func (accessAddPeople *AccessAddPeople) Build() {
 	accessAddPeople.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	access_add_people_entries := inputs.NewChipInput("access-add-people-entries")
-	access_add_people_entries.SetLabel("People")
 	access_add_people_entries.SetHelperText("Email, or @domain for everyone at a domain")
+	access_add_people_entries.SetLabel("People")
 	accessAddPeople.AddChild(access_add_people_entries)
 	access_add_people_no_roles := inputs.NewLabel("access-add-people-no-roles", "This group has no roles yet.")
 	access_add_people_no_roles.SetVisible(false)
@@ -37,6 +37,6 @@ func (accessAddPeople *AccessAddPeople) Build() {
 	accessAddPeople.AddChild(access_add_people_status)
 
 	// Wires
-	access_add_people_entries.SubscribeChanged(func(v []string) { accessAddPeople.onEntriesChanged() })
+	access_add_people_entries.SubscribeChanged(func(_ []string) { accessAddPeople.onEntriesChanged() })
 	access_add_people_roles.SubscribeChanged(func(v inputs.RadioChangeEvent) { accessAddPeople.onRoleChanged(v) })
 }
