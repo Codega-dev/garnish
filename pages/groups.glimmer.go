@@ -296,8 +296,7 @@ func (groups *Groups) requestDialog(groupID, groupName string, roles []accessreq
 	})
 	dlg.AddAction(cancel)
 	dlg.AddAction(submit)
-	b := groups.Bounds()
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(groups))
 }
 
 func (groups *Groups) fileRoleRequest(dlg *dialogs.Dialog, status *inputs.Label, groupID, roleID, roleName string) {
@@ -527,6 +526,5 @@ func (groups *Groups) foldDialog(client *accessrequests.Client, exception access
 	})
 	dlg.AddAction(cancel)
 	dlg.AddAction(confirm)
-	b := groups.Bounds()
-	dlg.Show(b.W, b.H)
+	dlg.Show(pickerBounds(groups))
 }
