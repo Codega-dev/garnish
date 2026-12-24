@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 
-	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/localfonts"
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
@@ -35,7 +34,13 @@ func mergedFontNames(design, installed []string) []string {
 		}
 	}
 	sorted := append([]string(nil), installed...)
-	sort.Strings(sorted)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		a, b := strings.ToLower(sorted[i]), strings.ToLower(sorted[j])
+		if a != b {
+			return a < b
+		}
+		return sorted[i] < sorted[j]
+	})
 	for _, n := range sorted {
 		k := strings.ToLower(n)
 		if !seen[k] {
@@ -56,11 +61,17 @@ type localFontsState struct {
 	families []string
 	pickers  []*inputs.FontPicker
 	attached map[*inputs.FontPicker]bool
+	footers  map[*inputs.FontPicker]func()
 	changes  core.Publisher[data.Change[string]]
 }
 
 func newLocalFontsState(client *localfonts.Client, notifyFn notify.Func) *localFontsState {
-	return &localFontsState{client: client, notify: notifyFn, attached: map[*inputs.FontPicker]bool{}}
+	return &localFontsState{
+		client:   client,
+		notify:   notifyFn,
+		attached: map[*inputs.FontPicker]bool{},
+		footers:  map[*inputs.FontPicker]func(){},
+	}
 }
 
 // start reads only the permission state; when granted it loads the
@@ -93,23 +104,12 @@ func (s *localFontsState) loadFamilies() {
 	pickers := append([]*inputs.FontPicker(nil), s.pickers...)
 	s.mu.Unlock()
 	for _, fp := range pickers {
+		if fp.HasSource() {
+			continue
+		}
 		fp.SetOptions(mergedFontNames(fp.Options(), fams))
 	}
 	s.changes.Publish(data.Change[string]{Kind: data.ChangeReload})
-}
-
-// refreshOptions re-applies the installed families to every attached
-// picker, preserving each picker's current design options.
-func (s *localFontsState) refreshOptions() {
-	s.mu.Lock()
-	fams := append([]string(nil), s.families...)
-	pickers := append([]*inputs.FontPicker(nil), s.pickers...)
-	s.mu.Unlock()
-	for _, fp := range pickers {
-		if len(fams) > 0 {
-			fp.SetOptions(mergedFontNames(fp.Options(), fams))
-		}
-	}
 }
 
 func (s *localFontsState) attach(fp *inputs.FontPicker) {
@@ -123,8 +123,10 @@ func (s *localFontsState) attach(fp *inputs.FontPicker) {
 	}
 	s.attached[fp] = true
 	s.pickers = append(s.pickers, fp)
+	handler := func() { go s.request() }
+	s.footers[fp] = handler
 	s.mu.Unlock()
-	fp.SubscribeFooterAction(func() { s.request() })
+	fp.SubscribeFooterAction(handler)
 	s.updateFooter(fp)
 }
 
@@ -149,28 +151,9 @@ func (s *localFontsState) refreshFooters() {
 }
 
 // request shows the permission prompt. On refusal it shows one toast
-// and removes the footer action.
+// and removes the footer action. It runs off the UI goroutine (the
+// footer action handler starts it in a goroutine).
 func (s *localFontsState) request() {
-	go func() {
-		p, err := s.client.Request(context.Background())
-		if err != nil {
-			p = localfonts.PermissionDenied
-		}
-		s.mu.Lock()
-		s.state = p
-		s.mu.Unlock()
-		if p == localfonts.PermissionDenied {
-			s.notify.Warning("localfonts", localFontBlockedText)
-		}
-		if p == localfonts.PermissionGranted {
-			s.loadFamilies()
-		}
-		s.refreshFooters()
-	}()
-}
-
-// requestSync is the testable synchronous form of request.
-func (s *localFontsState) requestSync() {
 	p, err := s.client.Request(context.Background())
 	if err != nil {
 		p = localfonts.PermissionDenied
@@ -189,12 +172,16 @@ func (s *localFontsState) requestSync() {
 
 // combinedFontSource merges a design-font source with installed families.
 type combinedFontSource struct {
-	base    *fontstore.Source
+	base    data.QuerySource[string]
 	state   *localFontsState
 	changes core.Publisher[data.Change[string]]
 }
 
-func newCombinedFontSource(base *fontstore.Source, state *localFontsState) *combinedFontSource {
+// combinedAllLimit asks the wrapped source for its whole matching list so
+// the merge can page over design and installed families together.
+const combinedAllLimit = 1 << 30
+
+func newCombinedFontSource(base data.QuerySource[string], state *localFontsState) *combinedFontSource {
 	c := &combinedFontSource{base: base, state: state}
 	state.changes.Subscribe(func(data.Change[string]) {
 		c.changes.Publish(data.Change[string]{Kind: data.ChangeReload})
@@ -204,12 +191,15 @@ func newCombinedFontSource(base *fontstore.Source, state *localFontsState) *comb
 
 func (c *combinedFontSource) Changes() *core.Publisher[data.Change[string]] { return &c.changes }
 
+// Query merges the design source's matches with the installed families
+// that match filter, design first then installed alphabetically, and
+// pages over the merged list so Total is the merged count.
 func (c *combinedFontSource) Query(filter string, offset, limit int, done func(data.Page[string], error)) {
 	if c.base == nil {
-		done(data.Page[string]{Items: nil, Total: 0}, nil)
+		done(data.Page[string]{}, nil)
 		return
 	}
-	c.base.Query(filter, offset, limit, func(p data.Page[string], err error) {
+	c.base.Query(filter, 0, combinedAllLimit, func(p data.Page[string], err error) {
 		if err != nil {
 			done(p, err)
 			return
@@ -217,23 +207,27 @@ func (c *combinedFontSource) Query(filter string, offset, limit int, done func(d
 		c.state.mu.Lock()
 		fams := append([]string(nil), c.state.families...)
 		c.state.mu.Unlock()
-		installed := fams[:0]
+		q := strings.ToLower(filter)
+		installed := make([]string, 0, len(fams))
 		for _, f := range fams {
-			if filter == "" || strings.Contains(strings.ToLower(f), strings.ToLower(filter)) {
+			if q == "" || strings.Contains(strings.ToLower(f), q) {
 				installed = append(installed, f)
 			}
 		}
 		merged := mergedFontNames(p.Items, installed)
-		if offset < len(merged) {
-			end := offset + limit
-			if end > len(merged) {
-				end = len(merged)
-			}
-			merged = merged[offset:end]
-		} else {
-			merged = nil
+		total := len(merged)
+		if offset < 0 {
+			offset = 0
 		}
-		done(data.Page[string]{Items: merged, Total: len(merged)}, nil)
+		if offset >= total {
+			done(data.Page[string]{Total: total}, nil)
+			return
+		}
+		end := total
+		if limit >= 0 && limit < total-offset {
+			end = offset + limit
+		}
+		done(data.Page[string]{Items: merged[offset:end], Total: total}, nil)
 	})
 }
 

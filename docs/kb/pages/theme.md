@@ -19,6 +19,17 @@ store.
   `installEditorTypoCards`, `wireFontCard`). Font pickers list bundled and
   catalog fonts; picking a non-bundled family downloads and registers it
   before the choice is written (`wireFontPickerStore`, `SetFonts`).
+- Use fonts installed on the computer (`app/localfonts`, `pages/localfonts.go`):
+  when the browser offers `queryLocalFonts` and permission is still prompt,
+  every picker shows the footer action "Use fonts from this computer".
+  Activating it asks for permission. Once granted, installed families are
+  merged into every picker after the design fonts, alphabetically and without
+  case-insensitive duplicates; typing filters both. Picking an installed
+  family stores its name in the theme like any other family pick and renders
+  it in its own face; the choice is not sent anywhere. When permission is
+  denied the action is absent, and a refusal shows one toast: "Fonts on this
+  computer are blocked for this site. You can allow them in the browser's site
+  settings."
 - Edit editor chrome colours and dimensions through `themestate`
   (`installEditorChrome`, `EditEditorChrome`).
 - Adjust the advanced spacing, sizing, motion and shape tokens, including the
@@ -42,6 +53,17 @@ store.
 - Font options and faces from `fontstore.Env` (`app/fontstore`), attached
   after the async font catalog load by `MainPage.SetFonts`; font previews use
   the env's `FaceFor`.
+- Installed family names and font bytes through `app/localfonts`. At start
+  only the permission state is read (never a prompt); if it is granted the
+  installed list loads in the background and open pages update without a
+  reload. Font bytes and family names are never sent to a server, logged or
+  written to storage. For a family with an on-demand asset (`fonts.AssetPath`)
+  a local copy is used only when it is a variable font with a `wght` axis, so
+  a design renders the same on every machine; otherwise the asset downloads.
+  A family without an asset uses its installed upright file closest to
+  regular weight and registers its italic file when present. An unreadable or
+  unparseable local file is skipped and the download is tried when there is
+  one.
 - Theme preview rendering calls `PreviewThemePage(root)`, which reseeds the
   page's visual tiles without editing saved tokens.
 
@@ -62,5 +84,8 @@ store.
   the browser. Nothing saved is not an error.
 - Error: a family that is not in the bundled fonts and cannot be downloaded
   still records the choice in the family token, but its preview renders in
-  the fallback face until the font arrives. Out-of-range numeric edits are
-  clamped or ignored by the token setter rather than writing invalid tokens.
+  the fallback face until the font arrives. A theme that names an installed
+  family shows the fallback face on a computer that does not have it, as for
+  any unknown family. A refused local-fonts prompt shows the blocked toast
+  once and removes the footer action. Out-of-range numeric edits are clamped
+  or ignored by the token setter rather than writing invalid tokens.

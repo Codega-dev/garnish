@@ -81,13 +81,11 @@ func (b *jsBackend) Fonts(ctx context.Context) ([]Font, error) {
 }
 
 func (b *jsBackend) File(ctx context.Context, f Font) ([]byte, error) {
-	// Re-query and match the face; blob() is per FontData.
-	fonts, err := b.Fonts(ctx)
-	if err != nil {
-		return nil, err
+	if !b.Supported() {
+		return nil, ErrUnavailable
 	}
-	_ = fonts
-	// queryLocalFonts again, find matching entry by fullName.
+	// queryLocalFonts returns FontData entries whose blob() carries the
+	// file; match the face in one query.
 	v, err := awaitPromise(js.Global().Call("queryLocalFonts"))
 	if err != nil {
 		return nil, err
@@ -123,9 +121,7 @@ func blobBytes(blob js.Value) ([]byte, error) {
 	n := buf.Get("byteLength").Int()
 	arr := js.Global().Get("Uint8Array").New(buf)
 	out := make([]byte, n)
-	for i := 0; i < n; i++ {
-		out[i] = byte(arr.Index(i).Int())
-	}
+	js.CopyBytesToGo(out, arr)
 	return out, nil
 }
 
