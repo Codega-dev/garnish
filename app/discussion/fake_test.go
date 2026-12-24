@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -43,7 +44,46 @@ func exportName(root string) string {
 	return strings.ToUpper(root[:1]) + root[1:]
 }
 
-var rootRE = regexp.MustCompile(`^\s*(?:query\s*)?\{\s*(\w+)`)
+var (
+	rootRE   = regexp.MustCompile(`^\s*(?:query\s*)?\{\s*(\w+)`)
+	idInRE   = regexp.MustCompile(`\bid\s*:\s*\{\s*_in\s*:\s*\[([^\]]*)\]`)
+	quotedRE = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
+)
+
+// idInFilter returns the ids of an `id: {_in: [...]}` filter in query.
+func idInFilter(query string) ([]string, bool) {
+	m := idInRE.FindStringSubmatch(query)
+	if m == nil {
+		return nil, false
+	}
+	var ids []string
+	for _, q := range quotedRE.FindAllStringSubmatch(m[1], -1) {
+		if s, err := strconv.Unquote(`"` + q[1] + `"`); err == nil {
+			ids = append(ids, s)
+		}
+	}
+	return ids, true
+}
+
+// filterByIDIn applies an `id: {_in: [...]}` filter to rows, as omni does; a
+// query without that filter keeps every seeded row.
+func filterByIDIn(query string, rows []map[string]any) []map[string]any {
+	ids, ok := idInFilter(query)
+	if !ok {
+		return rows
+	}
+	keep := map[string]bool{}
+	for _, id := range ids {
+		keep[id] = true
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		if id, _ := r["id"].(string); keep[id] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
 
 // fakeOmni serves list queries from canned rows keyed by root field and
 // records every query document.
@@ -75,6 +115,7 @@ func newFakeOmni(t *testing.T) *fakeOmni {
 			rows = f.rows[root]
 		}
 		f.mu.Unlock()
+		rows = filterByIDIn(req.Query, rows)
 		if rows == nil {
 			rows = []map[string]any{}
 		}
