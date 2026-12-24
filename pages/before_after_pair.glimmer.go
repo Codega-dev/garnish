@@ -35,7 +35,4 @@ func (beforeAfterPair *BeforeAfterPair) Build() {
 	after_note := inputs.NewLabel(beforeAfterPair.ID()+"-after-note", "No proposed fix for this ticket.")
 	after_note.SetVisible(false)
 	beforeAfterPair.AddChild(after_note)
-	drops_note := inputs.NewLabel(beforeAfterPair.ID()+"-drops-note", "")
-	drops_note.SetVisible(false)
-	beforeAfterPair.AddChild(drops_note)
 }

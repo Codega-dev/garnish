@@ -332,7 +332,6 @@ func (page *ticketDetail) selectTicket(id string) {
 	spec, _ := tickets.Lookup(kind)
 	p := page.showViewFor(kind)
 	page.clearExcept(p)
-	page.maybeFetchFix(id, kind)
 	if tickets.NeedsFetch(spec, kind) {
 		p.SetRecordID(id)
 		return
@@ -456,7 +455,6 @@ func (page *Tickets) selectTicketRow(ev inputs.RowActivated) {
 			spec, _ := tickets.Lookup(kind)
 			p := page.showViewFor(kind)
 			page.clearExcept(p)
-			page.maybeFetchFix(id, kind)
 			if tickets.NeedsFetch(spec, kind) {
 				// The event row is anchor-only; fetch the typed view.
 				p.SetRecordID(id)

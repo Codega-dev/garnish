@@ -1,17 +1,13 @@
 package pages
 
 import (
-	"context"
 	"encoding/json"
-	"log"
 	"os"
 	"sync"
 
-	"example.com/garnish/app/bugfeed"
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/fixevidence"
-	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/review"
@@ -43,61 +39,6 @@ func pairRegistry() *catalog.Registry {
 		pairReg = reg
 	})
 	return pairReg
-}
-
-// fixCache remembers each ticket's proposed fix across selections of one
-// run: fixes keyed by ticket id, ids with a fetch in flight (never
-// fetched twice at once), and ids already sent back for changes (the
-// status write fires once per ticket per run, never per poll).
-var fixCache = struct {
-	sync.Mutex
-	fixes     map[string]fixset.Fix
-	pending   map[string]bool
-	requested map[string]bool
-}{fixes: map[string]fixset.Fix{}, pending: map[string]bool{}, requested: map[string]bool{}}
-
-// maybeFetchFix starts one background fetch of the ticket's proposed fix.
-// Only bugs rows link fixes today (bugfeed serves them); anything else
-// renders its before side with a note. Cached and in-flight ids never
-// refetch — a selection costs at most the same class of query the typed
-// fetch already spends. On arrival the showing selection re-drives when
-// it is still current, so the pair lands without another click.
-func (page *ticketDetail) maybeFetchFix(id, kind string) {
-	if id == "" || kind != "bugs" {
-		return
-	}
-	fixCache.Lock()
-	if _, ok := fixCache.fixes[id]; ok {
-		fixCache.Unlock()
-		return
-	}
-	if fixCache.pending[id] {
-		fixCache.Unlock()
-		return
-	}
-	fixCache.pending[id] = true
-	fixCache.Unlock()
-	go func() {
-		fix, ok, err := bugfeed.FixFor(context.Background(), bugfeed.FromAppSettings(), id)
-		fixCache.Lock()
-		delete(fixCache.pending, id)
-		if err == nil && ok {
-			fixCache.fixes[id] = fix
-		}
-		fixCache.Unlock()
-		if err != nil {
-			log.Printf("tickets: fix fetch for %s failed: %v", id, err)
-			return
-		}
-		if !ok {
-			return
-		}
-		page.enqueue(func() {
-			if page.currentID == id {
-				page.selectTicket(id)
-			}
-		})
-	}()
 }
 
 // stageBeforeAfter renders one ticket's before/after pair into host from
@@ -137,7 +78,6 @@ func stageBeforeAfter(hostID, id string, row map[string]any) core.Widget {
 	afterLabel := p.AfterLabel()
 	after := p.After()
 	afterNote := p.AfterNote()
-	dropsNote := p.DropsNote()
 	if component == "" {
 		note.SetVisible(true)
 		beforeLabel.SetVisible(false)
@@ -145,37 +85,19 @@ func stageBeforeAfter(hostID, id string, row map[string]any) core.Widget {
 		return p
 	}
 	before.SetContent(stageBefore(p.ID()+"-before-content", component))
-	fixCache.Lock()
-	fix, ok := fixCache.fixes[ticketID]
-	fixCache.Unlock()
-	if !ok || ticketID == "" {
-		// No fetched fix — but a label suggestion stages the same way:
-		// the component rebuilt with the filer's guess applied, so the
-		// triager compares the input bare against the input labeled
-		// instead of imagining the difference.
-		if widgetID, label := suggestionOf(row); widgetID != "" && label != "" {
-			if w := stageSuggestedLabel(p.ID()+"-after-content", component, widgetID, label); w != nil {
-				afterLabel.SetText("After (suggested label)")
-				afterLabel.SetVisible(true)
-				after.SetVisible(true)
-				after.SetContent(w)
-				return p
-			}
-		}
-		afterNote.SetVisible(true)
-		return p
-	}
-	w, drops := stageAfter(p.ID()+"-after-content", component, fix)
-	afterLabel.SetVisible(true)
-	after.SetVisible(true)
-	after.SetContent(w)
-	if len(drops) > 0 {
-		dropsNote.SetText("The fix changes code outside the declarative layout (" + dropReport(drops) + ") — sent back for changes.")
-		dropsNote.SetVisible(true)
-		if shouldRequestChanges(row, ticketID) {
-			requestChangesAsync(ticketID)
+	// A label suggestion stages the same way: the component rebuilt with the
+	// filer's guess applied, so the triager compares the input bare against
+	// the input labeled instead of imagining the difference.
+	if widgetID, label := suggestionOf(row); widgetID != "" && label != "" {
+		if w := stageSuggestedLabel(p.ID()+"-after-content", component, widgetID, label); w != nil {
+			afterLabel.SetText("After (suggested label)")
+			afterLabel.SetVisible(true)
+			after.SetVisible(true)
+			after.SetContent(w)
+			return p
 		}
 	}
+	afterNote.SetVisible(true)
 	return p
 }
 
@@ -196,42 +118,6 @@ func stageBefore(id, component string) core.Widget {
 		return w
 	}
 	return stagedNote(id+"-note", "No component — nothing to stage.")
-}
-
-// stageAfter builds the after side: the before source with the fix files
-// overlaid. It returns the drops the overlay parse skipped — non-empty
-// means the fix smuggled code past the declarative subset and must never
-// stage silently. A fix that names no file of this component is an
-// ordinary miss, not drops.
-func stageAfter(id, component string, fix fixset.Fix) (core.Widget, []sourcetrip.Drop) {
-	abs, ok := resolveComponentFile(component)
-	if !ok {
-		return stagedNote(id+"-note", "No declarative source — the fix needs a build to compare."), nil
-	}
-	afterSrc, matched := overlayFix(abs, fix)
-	if !matched {
-		return stagedNote(id+"-note", "The fix touches no file of this component."), nil
-	}
-	doc, drops, err := parseStaged(pairRegistry(), abs, afterSrc)
-	if err != nil {
-		return stagedNote(id+"-note", "The fix did not parse."), nil
-	}
-	if len(drops) > 0 {
-		return stagedNote(id+"-note", "The fix changes code outside the declarative layout."), drops
-	}
-	// The overlaid tree must render as parsed, not as constructed: a
-	// project widget's constructor would rebuild the pre-fix children
-	// and drop the overlay, so the after root mounts as a plain
-	// container with prefixed ids instead. The prefix is constant: the
-	// root id already scopes the tree to its host.
-	after := *doc
-	after.Root.Type = "Container"
-	after.Root.ID = id + "-after-root"
-	prefixNodeIDs(&after.Root, "after/")
-	if w := cards.Materialize(pairRegistry(), &after); w != nil {
-		return w, nil
-	}
-	return stagedNote(id+"-note", "The fix did not build a preview."), nil
 }
 
 // beforeAfterRowData reads the row's data side-channel as a map, accepting
@@ -383,42 +269,6 @@ func constructDefault(id, component string) (w core.Widget, ok bool) {
 	}
 	w = sourcetrip.Construct(entry.ConstructKey(), id, reg.DefaultProps(name))
 	return w, w != nil
-}
-
-// shouldRequestChanges reports whether a drops-gated fix sends its ticket
-// back: a ticket id to write, a state other than the target (no write
-// for a ticket already sent back), and no earlier request this run.
-func shouldRequestChanges(row map[string]any, ticketID string) bool {
-	if ticketID == "" {
-		return false
-	}
-	if tickets.NormalizeState(row) == "changes_requested" {
-		return false
-	}
-	fixCache.Lock()
-	defer fixCache.Unlock()
-	return !fixCache.requested[ticketID]
-}
-
-// requestChangesAsync records the parser's verdict against the store: the
-// fix is uninterpretable, so the ticket goes back with its finding still
-// open. It marks the ticket first, so the write fires once per run even
-// if the store is unreachable. Failures log — the slot already shows why.
-func requestChangesAsync(ticketID string) {
-	fixCache.Lock()
-	if fixCache.requested[ticketID] {
-		fixCache.Unlock()
-		return
-	}
-	fixCache.requested[ticketID] = true
-	fixCache.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), bugfeed.Timeout)
-		defer cancel()
-		if err := bugfeed.FromAppSettings().Decide(ctx, ticketID, false); err != nil {
-			log.Printf("tickets: requesting changes on %s failed: %v", ticketID, err)
-		}
-	}()
 }
 
 // stagedNote explains an unstageable side instead of leaving a blank.

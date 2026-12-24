@@ -60,8 +60,3 @@ func (p *BeforeAfterPair) After() *inputs.Container {
 func (p *BeforeAfterPair) AfterNote() *inputs.Label {
 	return pairWidgetOf[*inputs.Label](p, p.ID()+"-after-note")
 }
-
-// DropsNote returns the drops note.
-func (p *BeforeAfterPair) DropsNote() *inputs.Label {
-	return pairWidgetOf[*inputs.Label](p, p.ID()+"-drops-note")
-}
