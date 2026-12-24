@@ -38,6 +38,7 @@ func (fixEvidence *FixEvidence) Build() {
 	fixEvidence.AddChild(empty)
 
 	shots := inputs.NewContainer(fixEvidence.ID() + "-shots")
+	shots.SetVariant(theme.ContainerPlain)
 	shots.SetLayout(layout.NewVerticalLayout(tk.Space(theme.GapUnitDefault)))
 	shots.SetVisible(false)
 	fixEvidence.AddChild(shots)
@@ -49,6 +50,7 @@ func (fixEvidence *FixEvidence) Build() {
 	fixEvidence.AddChild(omitted)
 
 	checks := inputs.NewContainer(fixEvidence.ID() + "-checks")
+	checks.SetVariant(theme.ContainerPlain)
 	checks.SetLayout(layout.NewVerticalLayout(tk.Space(theme.GapUnitTight)))
 	checks.SetVisible(false)
 	fixEvidence.AddChild(checks)
@@ -59,6 +61,7 @@ func (fixEvidence *FixEvidence) Build() {
 	fixEvidence.AddChild(testsHeading)
 
 	tests := inputs.NewContainer(fixEvidence.ID() + "-tests")
+	tests.SetVariant(theme.ContainerPlain)
 	tests.SetLayout(layout.NewVerticalLayout(tk.Space(theme.GapUnitTight)))
 	tests.SetVisible(false)
 	fixEvidence.AddChild(tests)
@@ -67,6 +70,7 @@ func (fixEvidence *FixEvidence) Build() {
 	diff.SetExpanded(false)
 	diff.SetVisible(false)
 	diffBody := inputs.NewContainer(fixEvidence.ID() + "-diff-body")
+	diffBody.SetVariant(theme.ContainerPlain)
 	diffBody.SetLayout(layout.NewVerticalLayout(tk.Space(theme.GapUnitTight)))
 	diffText := inputs.NewLabel(fixEvidence.ID()+"-diff-text", "")
 	codeStyle := tk.EditorTextStyles[theme.EditorTextStyleCode]
@@ -96,6 +100,7 @@ func (fixEvidence *FixEvidence) Build() {
 	fixEvidence.AddChild(note)
 
 	reason := inputs.NewContainer(fixEvidence.ID() + "-reason")
+	reason.SetVariant(theme.ContainerPlain)
 	reason.SetLayout(layout.NewVerticalLayout(tk.Space(theme.GapUnitTight)))
 	reason.SetVisible(false)
 	reasonInput := inputs.NewTextInput(fixEvidence.ID() + "-reason-input")
@@ -112,6 +117,7 @@ func (fixEvidence *FixEvidence) Build() {
 	fixEvidence.AddChild(reason)
 
 	actions := inputs.NewContainer(fixEvidence.ID() + "-actions")
+	actions.SetVariant(theme.ContainerPlain)
 	actions.SetLayout(layout.NewHorizontalLayout(tk.Space(theme.GapUnitTight)))
 	actions.SetVisible(false)
 	actionsSpacer := inputs.NewLabel(fixEvidence.ID()+"-actions-spacer", "")
@@ -179,6 +185,7 @@ func (fixEvidence *FixEvidence) bindData() {
 				shot := fixEvidence.record.Shots[next]
 				next++
 				group := inputs.NewContainer(fmt.Sprintf("%s-shot-%d", fixEvidence.ID(), idx))
+				group.SetVariant(theme.ContainerPlain)
 				group.SetLayout(layout.NewVerticalLayout(tk.Space(theme.GapUnitTight)))
 				scene := shot.Scene
 				if strings.TrimSpace(scene) == "" {
@@ -218,12 +225,14 @@ func (fixEvidence *FixEvidence) bindData() {
 				}
 				if hasPicture {
 					row := inputs.NewContainer(fmt.Sprintf("%s-shot-%d-pictures", fixEvidence.ID(), idx))
+					row.SetVariant(theme.ContainerPlain)
 					row.SetLayout(layout.NewWrapLayout(tk.Space(theme.GapUnitTight), tk.Space(theme.GapUnitTight)))
 					for _, p := range pictures {
 						if p.path == "" {
 							continue
 						}
 						cell := inputs.NewContainer(fmt.Sprintf("%s-shot-%d-picture-%s", fixEvidence.ID(), idx, strings.ToLower(p.label)))
+						cell.SetVariant(theme.ContainerPlain)
 						cell.SetLayout(layout.NewVerticalLayout(tk.Space(theme.GapUnitTight)))
 						small := inputs.NewLabel(fmt.Sprintf("%s-shot-%d-picture-%s-label", fixEvidence.ID(), idx, strings.ToLower(p.label)), p.label)
 						small.Typography = theme.UITextStyleCaption
@@ -264,6 +273,7 @@ func (fixEvidence *FixEvidence) bindData() {
 				check := fixEvidence.record.Checks[next]
 				next++
 				row := inputs.NewContainer(fmt.Sprintf("%s-check-%d", fixEvidence.ID(), idx))
+				row.SetVariant(theme.ContainerPlain)
 				row.SetLayout(layout.NewHorizontalLayout(tk.Space(theme.GapUnitTight)))
 				icon := inputs.NewLabel(fmt.Sprintf("%s-check-%d-icon", fixEvidence.ID(), idx), "")
 				if check.Passed {
@@ -311,6 +321,7 @@ func (fixEvidence *FixEvidence) bindData() {
 				test := fixEvidence.record.Tests[next]
 				next++
 				row := inputs.NewContainer(fmt.Sprintf("%s-test-%d", fixEvidence.ID(), idx))
+				row.SetVariant(theme.ContainerPlain)
 				row.SetLayout(layout.NewHorizontalLayout(tk.Space(theme.GapUnitTight)))
 				iconName, tone, result := testRegression(test.Regression)
 				icon := inputs.NewLabel(fmt.Sprintf("%s-test-%d-icon", fixEvidence.ID(), idx), "")

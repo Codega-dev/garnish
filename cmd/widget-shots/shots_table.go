@@ -102,6 +102,7 @@ func shotTable() []shot {
 		{name: "garnish-inspector-descendants", w: 360, h: 1700, make: garnishcards.InspectorDescendantsShot},
 		{name: "garnish-plugin-config", w: 1000, h: 900, make: garnishcards.PluginConfigShot},
 		{name: "garnish-color-ramps", w: 1000, h: 700, make: pages.ColorRampShot},
+		{name: "garnish-fix-evidence", w: 600, h: 600, make: pages.FixEvidenceShot},
 		{name: "garnish-review-popover", w: 380, h: 260, make: pages.ReviewPopoverShot},
 		{name: "garnish-review-question", w: 380, h: 220, make: pages.ReviewQuestionShot},
 		{name: "garnish-review-popover-before", w: 380, h: 260, make: pages.ReviewPopoverBeforeShot},
