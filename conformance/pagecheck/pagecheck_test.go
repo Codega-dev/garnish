@@ -99,19 +99,19 @@ func TestCheckGlimmerFile_PluginCardNoEmptyContainer(t *testing.T) {
 	}
 }
 
-// TestCheckGlimmerFile_FilesEditorNoEmptyContainer is the regression for bug
-// 7305be2e: the files editor's toolbar held two empty groups and the paper
+// TestCheckGlimmerFile_EditorFixtureNoEmptyContainer is the regression for bug
+// 7305be2e: the editor fixture's toolbar held two empty groups and the paper
 // column was padded by four empty spacer containers, which tripped
-// empty-container and ragged-width. The page was fixed (the groups removed,
+// empty-container and ragged-width. The fixture was fixed (the groups removed,
 // the padding moved onto the paper column's style), not the rules weakened.
-func TestCheckGlimmerFile_FilesEditorNoEmptyContainer(t *testing.T) {
-	findings, err := CheckGlimmerFile("../../pages/files_editor.glimmer.go", DefaultPageW, DefaultPageH)
+func TestCheckGlimmerFile_EditorFixtureNoEmptyContainer(t *testing.T) {
+	findings, err := CheckGlimmerFile("testdata/files_editor.glimmer.go", DefaultPageW, DefaultPageH)
 	if err != nil {
 		t.Fatalf("CheckGlimmerFile: %v", err)
 	}
 	for _, f := range findings {
 		if f.Rule == conformance.RuleEmptyContainer || f.Rule == conformance.RuleRaggedWidth {
-			t.Errorf("%s finding on the files editor: %+v", f.Rule, f)
+			t.Errorf("%s finding on the editor fixture: %+v", f.Rule, f)
 		}
 	}
 }
@@ -158,18 +158,18 @@ func TestCheckGlimmerFile_FilesPageNoIconButtonTooltip(t *testing.T) {
 	}
 }
 
-// TestCheckGlimmerFile_FilesEditorButtonAreaBudget is the regression for bug
+// TestCheckGlimmerFile_EditorFixtureButtonAreaBudget is the regression for bug
 // 2ad70194: Post and Reply were both Filled and together covered 2.0% of the
 // page; Reply is repeated per thread, so it steps down to Text and Post stays
 // the rail's one primary.
-func TestCheckGlimmerFile_FilesEditorButtonAreaBudget(t *testing.T) {
-	findings, err := CheckGlimmerFile("../../pages/files_editor.glimmer.go", DefaultPageW, DefaultPageH)
+func TestCheckGlimmerFile_EditorFixtureButtonAreaBudget(t *testing.T) {
+	findings, err := CheckGlimmerFile("testdata/files_editor.glimmer.go", DefaultPageW, DefaultPageH)
 	if err != nil {
 		t.Fatalf("CheckGlimmerFile: %v", err)
 	}
 	for _, f := range findings {
 		if f.Rule == conformance.RuleButtonAreaBudget {
-			t.Errorf("button-area-budget finding on the files editor: %+v", f)
+			t.Errorf("button-area-budget finding on the editor fixture: %+v", f)
 		}
 	}
 }

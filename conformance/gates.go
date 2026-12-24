@@ -72,6 +72,7 @@ func Gates() []Gate {
 		{"designer save loses nothing", "cmd/glimmer-roundtrip", "TestDesignerSaveLosesNothing", "a designer save of a .glimmer.go loses nothing"},
 		{"every glimmer file round trips", "cmd/glimmer-roundtrip", "TestEveryGlimmerFileRoundTripsByteIdentically", "every .glimmer.go round-trips byte-identically"},
 		{"changed glimmer files pass", "cmd/glimmer-roundtrip", "TestChangedGlimmerFilesPassTheFullGate", "modified .glimmer.go files pass the full round-trip gate"},
+		{"no runtime.Caller in conformance tests", "conformance", "TestConformanceTestsNeverCallRuntimeCaller", "no conformance test calls runtime.Caller or runtime.Callers (mci gates build with -trimpath)"},
 		{"gate index coverage", "conformance", "TestRulesDocListsEveryGate", "the Gate index matches Gates() and every registered test exists"},
 	}
 }

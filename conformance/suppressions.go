@@ -32,7 +32,7 @@ const (
 // (SubscribeMutated on the canvas chosen at runtime).
 var ignoreBudget = map[string]int{
 	"custom-spacing": 7,
-	"go-built-cells": 3,
+	"go-built-cells": 2,
 	"hand-wiring":    12,
 	"wire-config":    6,
 }

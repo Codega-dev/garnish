@@ -146,7 +146,7 @@ func TestFaceRegistry_OneParsePerCut(t *testing.T) {
 	if err := reg.Register("Roboto Flex", raw); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	// Cuts parse lazily on first use, never at registration: nine bundled
+	// Cuts parse lazily on first use, never at registration: eight bundled
 	// families register at start-up and most are never drawn.
 	if len(reg.sources) != 0 {
 		t.Fatalf("sources parsed at registration: got %d, want 0", len(reg.sources))
@@ -321,5 +321,35 @@ func TestFaceRegistry_RejectsBadBytes(t *testing.T) {
 	}
 	if err := reg.RegisterItalic("Bad", []byte("not a font")); err == nil {
 		t.Error("RegisterItalic should reject unparsable bytes")
+	}
+}
+
+// TestRegisterBundledDoesNotParse: bundled bytes are stored as they are, with
+// only the slant axis probed, while Register still refuses bytes that are not
+// a font.
+func TestRegisterBundledDoesNotParse(t *testing.T) {
+	notAFont := []byte("not a font")
+	reg := NewFaceRegistry()
+	reg.RegisterBundled(map[string][]byte{
+		"Unparsed":    notAFont,
+		"Roboto Flex": fonts.Files["Roboto Flex"],
+	})
+	if !reg.Has("Unparsed") {
+		t.Error("RegisterBundled parsed the bytes: the unparseable family was refused")
+	}
+	if len(reg.sources) != 0 {
+		t.Errorf("RegisterBundled left %d parsed sources, want 0", len(reg.sources))
+	}
+	if _, ok := reg.slnt["roboto flex"]; !ok {
+		t.Error("RegisterBundled lost Roboto Flex's slant axis")
+	}
+	if reg.Face(spec("Roboto Flex", 16, 400, false)) == nil {
+		t.Error("a bundled family does not resolve to a face")
+	}
+	if err := reg.Register("Downloaded", notAFont); err == nil || reg.Has("Downloaded") {
+		t.Errorf("Register accepted bytes that are not a font (err = %v)", err)
+	}
+	if err := reg.RegisterItalic("Downloaded", notAFont); err == nil || reg.HasItalic("Downloaded") {
+		t.Errorf("RegisterItalic accepted bytes that are not a font (err = %v)", err)
 	}
 }

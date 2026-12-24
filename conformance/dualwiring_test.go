@@ -90,6 +90,11 @@ func (d *Demo) useField() {
 	if len(got) != 2 {
 		t.Fatalf("findings = %+v, want exactly the btn1.Clicked + box1.Changed collisions", got)
 	}
+	for _, f := range got {
+		if f.Severity != Blocking {
+			t.Errorf("dual-wiring must be Blocking, got %v", f.Severity)
+		}
+	}
 	msgs := got[0].Message + "\n" + got[1].Message
 	for _, want := range []string{"btn1.Clicked", "box1.Changed", "demo.glimmer.go"} {
 		if !strings.Contains(msgs, want) {

@@ -4,7 +4,7 @@ A clickable image or label must be composed as a Button, never built as a
 bare `inputs.Image` or `inputs.Label` with a click handler
 (`compose-not-repaint`).
 
-**Severity:** Advisory.
+**Severity:** Blocking.
 
 **Scope:** `glimmer/...`, `garnish/...`.
 

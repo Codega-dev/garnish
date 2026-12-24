@@ -71,7 +71,7 @@ func CheckTabReinvent(cfg Config) []Finding {
 		var out []Finding
 		for _, node := range stacked {
 			out = append(out, Finding{
-				File: f.Abs, Line: f.line(node.Pos()), Rule: ruleTabReinvent, Severity: Advisory,
+				File: f.Abs, Line: f.line(node.Pos()), Rule: ruleTabReinvent, Severity: Blocking,
 				Message: "hand-rolled tabs: buttons drive a StackedWidget instead of a TabView — compose inputs.TabView (AddTab) so the strip keeps its underline, focus ring, and theming",
 			})
 		}

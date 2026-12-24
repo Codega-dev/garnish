@@ -437,12 +437,12 @@ a different type does not count: `ComboBox.Selected` is not `Checkbox.Selected`,
 
     go test ./app/widgetschema -run TestGapFieldSavedUses -v
 
-It scanned **185** `*.glimmer.go` files; **9** of the 159 rows have a saved use:
+It scanned **184** `*.glimmer.go` files; **9** of the 159 rows have a saved use:
 
 | Row | Kind | Files | Where |
 |---|---|---|---|
 | Button.Menu | dedicated path | 3 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:35` — `btn.Menu = []menus.MenuItem{…}`; `cards/refscreens/hrprofile/hrprofile.glimmer.go:76` — `hrp_request.Menu = …`; `cards/refscreens/issuetracker/issue_detail.glimmer.go:133` — `issue_more.Menu = …` |
-| ButtonGroup.SwitchOn | alias | 4 | `pages/variants_mock.glimmer.go:110,144`, `cards/review_panel.glimmer.go:37`, `cards/refscreens/paydash/paydash.glimmer.go:36` and `cards/refscreens/adminsettings/org_settings.glimmer.go:173` — `SetSwitchOn(true)` |
+| ButtonGroup.SwitchOn | alias | 3 | `cards/review_panel.glimmer.go:37`, `cards/refscreens/paydash/paydash.glimmer.go:36` and `cards/refscreens/adminsettings/org_settings.glimmer.go:173` — `SetSwitchOn(true)` |
 | Checkbox.Selected | not a property | 1 | `app/sourcetrip/testdata/modelled_shapes.glimmer.go:45` — `check.Selected = map[int]bool{0: true}` |
 | Dialog.Content | dedicated path | 2 | `pages/tickets.glimmer.go:92` and `pages/groups.glimmer.go:271,487` — `SetContent(…)` |
 | Kanban.CardMapping | dedicated path | 1 | `cards/refscreens/issuetracker/issue_board.glimmer.go:159` — `board_kanban.SetCardMapping(…)` |

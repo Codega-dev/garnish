@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// fakeStore is a map-backed kvStore so the browser load/save paths can be
+// fakeStore is a map-backed KVStore so the browser load/save paths can be
 // tested natively without localStorage.
 type fakeStore struct {
 	m map[string]string
@@ -16,12 +16,13 @@ func newFakeStore() *fakeStore { return &fakeStore{m: map[string]string{}} }
 
 func (f *fakeStore) Get(key string) string { return f.m[key] }
 
-func (f *fakeStore) Set(key, value string) {
+func (f *fakeStore) Set(key, value string) error {
 	if value == "" {
 		delete(f.m, key)
-		return
+		return nil
 	}
 	f.m[key] = value
+	return nil
 }
 
 // isolateSettingsDir points the config dir at a fresh temp dir, like

@@ -11,8 +11,7 @@ Prose tabs (Markdown, DOCX) carry a comment margin beside the sheet.
 
 The margin is a glimmer `inputs.Discussion` (widget: glimmer
 `../glimmer/docs/kb/widgets/display/discussion/index.md`) over the editor's own
-`editors.CommentStore`, mounted by `Files.mountComments` (and by
-`FilesEditor.bindComments`). It
+`editors.CommentStore`, mounted by `Files.bindComments`. It
 replaces the old `cards.CommentPanel`, which is deleted.
 
 - **Rows** come from `app/discussion.EditorSource`: each thread is a root

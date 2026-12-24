@@ -27,7 +27,7 @@ Scope: every glimmer widget package (Framework tier) and garnish's own
 plumbing through constructors and callbacks rather than the catalog widget
 contract, so they are out of this rule's writ.
 
-## dnd-dead-target (Advisory): every accepted MIME has a producer
+## dnd-dead-target (Blocking): every accepted MIME has a producer
 
 Every MIME literal returned from an `AcceptedTypes` body (or passed to
 `NewDropTarget`) must appear in a `Payload{Type: …}` literal, a
@@ -43,11 +43,10 @@ acceptances (`return d.mimes`) are skipped, not flagged.
 
 `dnd-contract` is Blocking with RL weight 0.15 — the AST reads the method
 set exactly, like `child-host`, and the bug it catches is silent at runtime.
-`dnd-dead-target` is Advisory with RL weight 0.0 — a cross-package flow
+`dnd-dead-target` is Blocking with RL weight 0.0 — a cross-package flow
 reading precise enough to gate CI, but heuristic enough to stay out of the
 reward. Unit tests in `conformance/dnd_test.go` cover the shapes: a
 four-method target is flagged, a complete proved target is clean, a bare
-`StartDrag` needs the `DragSource` proof, an unproduced MIME is flagged
-advisory. Exemption key for both rules: the repo-relative file path (an
+`StartDrag` needs the `DragSource` proof, an unproduced MIME is flagged. Exemption key for both rules: the repo-relative file path (an
 exempted file is skipped wholesale); `TestExemptionsAreNotStale` fails on an
 entry the rule no longer fires on, so exemptions cannot outlive the work.

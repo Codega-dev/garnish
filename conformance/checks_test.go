@@ -137,13 +137,13 @@ func TestCheckComposeDontRepaint(t *testing.T) {
 	})
 	got := CheckComposeDontRepaint(cfg)
 	if n := len(findingsIn(got, "bad.go")); n != 1 {
-		t.Errorf("bad.go: hand-rolled button must flag (advisory), got %d: %+v", n, got)
+		t.Errorf("bad.go: hand-rolled button must flag, got %d: %+v", n, got)
 	}
 	if n := len(findingsIn(got, "good.go")); n != 0 {
 		t.Errorf("good.go: composing Button must not flag, got %d", n)
 	}
-	if len(got) > 0 && got[0].Severity != Advisory {
-		t.Errorf("compose findings must be Advisory, got %v", got[0].Severity)
+	if len(got) > 0 && got[0].Severity != Blocking {
+		t.Errorf("compose findings must be Blocking, got %v", got[0].Severity)
 	}
 }
 
@@ -177,6 +177,9 @@ func TestCheckGofmt(t *testing.T) {
 	got := CheckGofmt(cfg)
 	if n := len(findingsIn(got, "bad.go")); n != 1 {
 		t.Errorf("bad.go: non-gofmt file must flag, got %d", n)
+	}
+	if fs := findingsIn(got, "bad.go"); len(fs) == 1 && fs[0].Severity != Blocking {
+		t.Errorf("gofmt must be Blocking, got %v", fs[0].Severity)
 	}
 	if n := len(findingsIn(got, "good.go")); n != 0 {
 		t.Errorf("good.go: gofmt-clean must not flag, got %d", n)

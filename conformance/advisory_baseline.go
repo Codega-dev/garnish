@@ -96,7 +96,6 @@ var advisoryBaseline = map[string]map[string]int{
 		"glimmer/inputs/ruleeditor.go":          1,
 		"glimmer/uml/diagram.go":                1,
 	},
-	"dual-wiring": {},
 	"icon-button-content": {
 		"glimmer/files/open_file_dialog.glimmer.go": 4,
 	},

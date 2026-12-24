@@ -8,10 +8,6 @@ package pages
 // was added. Never add or raise an entry. The map is exact: a page whose
 // count falls fails until the entry is lowered or deleted.
 var pagesLiveBacklog = map[string]map[string]int{
-	"files_editor.glimmer.go": {
-		"clipping":          1,
-		"redundant-nesting": 1,
-	},
 	"gpu_queue.glimmer.go":  {"clipping": 1},
 	"models.glimmer.go":     {"unbound-view": 2},
 	"settings.glimmer.go":   {"redundant-nesting": 1},
