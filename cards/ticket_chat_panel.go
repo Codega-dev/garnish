@@ -203,6 +203,11 @@ type TicketChatPanel struct {
 	// for: fetch errors surface once per binding as a transcript system line
 	// so a dead thread says why instead of showing blank gray.
 	threadErrFor string
+	// pendingFailedPost holds the failure line for a post that failed
+	// while a re-page was in flight: the re-page rebuilds the transcript
+	// from the server rows, sweeping the marked echo or the system line
+	// in the same Update. Update restores it after the chat drains.
+	pendingFailedPost string
 
 	// actionReg is the application's action registry for local chat
 	// actions: the `/` popup rows (via Chat.SetActions) and the action
@@ -287,8 +292,26 @@ drained:
 	if p.chat != nil {
 		p.chat.Update()
 	}
+	p.restoreFailedPost()
 	p.reportThreadError()
 	p.updateTickets()
+}
+
+// restoreFailedPost re-appends the failure line for a post whose mark was
+// swept by a re-page that landed in the same Update. It runs after the
+// chat drained, so the line lands on the rebuilt transcript instead of
+// being swept with the next one; a line already present is left alone.
+func (p *TicketChatPanel) restoreFailedPost() {
+	line := p.pendingFailedPost
+	if line == "" || p.chat == nil {
+		return
+	}
+	for _, m := range p.chat.Messages() {
+		if m.Text == line || strings.Contains(m.Text, "not sent") {
+			return
+		}
+	}
+	p.chat.AppendMessage(inputs.ChatRoleSystem, line)
 }
 
 // reportThreadError posts the thread's fetch failure once per binding. Runs
@@ -659,8 +682,14 @@ func (p *TicketChatPanel) send(exec *gql.Client, text string) {
 			if err == nil {
 				return
 			}
+			// A re-page may land later in this Update and rebuild
+			// the transcript, sweeping the marked echo or the
+			// system line just appended. Hold the fallback line
+			// for restoreFailedPost, which re-appends after the
+			// chat drains when neither survived.
+			p.pendingFailedPost = "Post failed: " + err.Error()
 			if !p.markEchoFailed(echoID, text, err) {
-				p.chat.AppendMessage(inputs.ChatRoleSystem, "Post failed: "+err.Error())
+				p.chat.AppendMessage(inputs.ChatRoleSystem, p.pendingFailedPost)
 			}
 		})
 	}()
@@ -1072,6 +1101,7 @@ func (p *TicketChatPanel) teardown() {
 	p.header = nil
 	p.title, p.desc = "", ""
 	p.sessionMode = false
+	p.pendingFailedPost = ""
 	p.chat.SetBusy(false)
 }
 
