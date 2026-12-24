@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/pagedesign"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -145,6 +146,11 @@ func TestPageDesignView_Goldens(t *testing.T) {
 
 func renderPageDesignGolden(t *testing.T, dark bool) image.Image {
 	t.Helper()
+	// The view prints times in the machine's own zone, so the zone is part
+	// of the picture: fix it to the one the goldens were written in.
+	prevZone := time.Local
+	time.Local = time.FixedZone("golden", -4*3600)
+	t.Cleanup(func() { time.Local = prevZone })
 	prev := theme.Active()
 	if dark {
 		theme.SetTheme(themes.Dark())
