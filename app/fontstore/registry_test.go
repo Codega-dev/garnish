@@ -1,6 +1,10 @@
 package fontstore
 
 import (
+	"errors"
+	"sync"
+	"time"
+
 	"image"
 	"image/color"
 	"testing"
@@ -351,5 +355,120 @@ func TestRegisterBundledDoesNotParse(t *testing.T) {
 	}
 	if err := reg.RegisterItalic("Downloaded", notAFont); err == nil || reg.HasItalic("Downloaded") {
 		t.Errorf("RegisterItalic accepted bytes that are not a font (err = %v)", err)
+	}
+}
+
+// TestFaceRegistry_LoadOnFirstUse_ReturnsNilImmediately pins that a miss with a
+// loader returns nil at once and never blocks the caller (Face runs on every
+// text draw).
+func TestFaceRegistry_LoadOnFirstUse_ReturnsNilImmediately(t *testing.T) {
+	reg := NewFaceRegistry()
+	release := make(chan struct{})
+	reg.SetLoader(func(family string) ([]byte, error) {
+		<-release
+		return nil, errors.New("boom")
+	})
+	start := time.Now()
+	if f := reg.Face(spec("Some Family", 16, 400, false)); f != nil {
+		t.Fatalf("Face returned non-nil on first use: %v", f)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("Face blocked on load")
+	}
+	close(release)
+}
+
+// TestFaceRegistry_LoadOnFirstUse_SingleFlight pins that many concurrent
+// Face calls for one family start at most one load.
+func TestFaceRegistry_LoadOnFirstUse_SingleFlight(t *testing.T) {
+	reg := NewFaceRegistry()
+	var calls int
+	var mu sync.Mutex
+	started := make(chan struct{})
+	release := make(chan struct{})
+	reg.SetLoader(func(family string) ([]byte, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		close(started)
+		<-release
+		return nil, errors.New("boom")
+	})
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if f := reg.Face(spec("F", 16, 400, false)); f != nil {
+				t.Errorf("Face returned non-nil before load finished")
+			}
+		}()
+	}
+	<-started
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("loader called %d times, want 1", calls)
+	}
+}
+
+// TestFaceRegistry_LoadOnFirstUse_SuccessRegisters pins that after a successful
+// load, Face returns a face for that family.
+func TestFaceRegistry_LoadOnFirstUse_SuccessRegisters(t *testing.T) {
+	raw, ok := fonts.Files["Montserrat"]
+	if !ok || len(raw) == 0 {
+		t.Skip("bundled Montserrat bytes missing")
+	}
+	reg := NewFaceRegistry()
+	done := make(chan struct{})
+	reg.SetLoader(func(family string) ([]byte, error) {
+		defer close(done)
+		return raw, nil
+	})
+	if f := reg.Face(spec("Montserrat", 16, 400, false)); f != nil {
+		t.Fatal("first Face should be nil before the load finishes")
+	}
+	<-done
+	for i := 0; i < 100; i++ {
+		if f := reg.Face(spec("Montserrat", 16, 400, false)); f != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("Face still nil after successful load")
+}
+
+// TestFaceRegistry_LoadFailure_NotRetriedWithin30s pins the 30-second backoff
+// and final handling for non-retryable failures.
+func TestFaceRegistry_LoadFailure_NotRetriedWithin30s(t *testing.T) {
+	reg := NewFaceRegistry()
+	var calls int
+	var mu sync.Mutex
+	reg.SetLoader(func(family string) ([]byte, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return nil, ErrNoAsset
+	})
+	reg.Face(spec("Nope", 16, 400, false))
+	time.Sleep(100 * time.Millisecond)
+	reg.Face(spec("Nope", 16, 400, false))
+	time.Sleep(100 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("loader called %d times within backoff, want 1", calls)
+	}
+}
+
+// TestFaceRegistry_NoLoader_NothingStarted pins the legacy behaviour when no
+// loader is installed.
+func TestFaceRegistry_NoLoader_NothingStarted(t *testing.T) {
+	reg := NewFaceRegistry()
+	if f := reg.Face(spec("X", 16, 400, false)); f != nil {
+		t.Fatalf("Face returned non-nil for unregistered family without loader: %v", f)
 	}
 }

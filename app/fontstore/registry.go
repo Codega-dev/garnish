@@ -31,10 +31,6 @@ var GPUFaceProvider func(cut Cut, spec canvas.FaceSpec, fontBytes []byte) canvas
 // The registry treats it as a final failure: it is never retried.
 var ErrNoAsset = errors.New("fontstore: no on-demand asset for family")
 
-// ErrFinal is an alias for ErrNoAsset, for callers that think in terms of
-// final (non-retryable) failures.
-var ErrFinal = ErrNoAsset
-
 // SharedSourceProvider returns the CPU source for a cut's bytes without
 // parsing them again: the live app builds it over the go-text font ebiten
 // already parsed (see cmd/garnish), saving a second full parse per custom
@@ -169,6 +165,11 @@ func (r *FaceRegistry) store(key string, fontBytes []byte, italic bool) {
 	// Fonts finish downloading on background goroutines; text drawn in the
 	// family's fallback face changes once the cut lands, so the window must
 	// draw again (core.MarkFrameDirty is atomic, safe off the UI thread).
+	// MarkFrameDirty bumps the frame generation, which is what
+	// LayoutIfChanged keys on, so the host re-measures, re-lays out and
+	// re-draws text instead of repainting it at the old width. It is the
+	// existing glimmer invalidation mechanism; no separate layout-dirty
+	// signal exists.
 	defer core.MarkFrameDirty()
 	if italic {
 		if r.rawIt == nil {
@@ -236,14 +237,12 @@ func (r *FaceRegistry) maybeStartLoad(family, key string, load func(string) ([]b
 	r.loading[key] = true
 	go func() {
 		b, err := load(family)
-		r.loadMu.Lock()
-		delete(r.loading, key)
-		r.loadMu.Unlock()
 
 		if err != nil {
 			r.loadMu.Lock()
+			delete(r.loading, key)
 			r.failedAt[key] = time.Now()
-			if errors.Is(err, ErrNoAsset) || errors.Is(err, ErrFinal) {
+			if errors.Is(err, ErrNoAsset) {
 				r.final[key] = true
 			}
 			needLog := !r.failLog[key]
@@ -256,8 +255,12 @@ func (r *FaceRegistry) maybeStartLoad(family, key string, load func(string) ([]b
 			}
 			return
 		}
-		if err := r.Register(family, b); err != nil {
-			r.loadMu.Lock()
+
+		regErr := r.Register(family, b)
+
+		r.loadMu.Lock()
+		delete(r.loading, key)
+		if regErr != nil {
 			r.failedAt[key] = time.Now()
 			needLog := !r.failLog[key]
 			if needLog {
@@ -265,9 +268,11 @@ func (r *FaceRegistry) maybeStartLoad(family, key string, load func(string) ([]b
 			}
 			r.loadMu.Unlock()
 			if needLog {
-				log.Printf("fontstore: register failed for %q: %v", family, err)
+				log.Printf("fontstore: register failed for %q: %v", family, regErr)
 			}
+			return
 		}
+		r.loadMu.Unlock()
 	}()
 }
 
