@@ -316,7 +316,6 @@ func (g *game) setZoom(z float64) {
 }
 
 func main() {
-
 	// Collect sooner. Measured on the ticket board, same build, thirty
 	// seconds after start:
 	//
