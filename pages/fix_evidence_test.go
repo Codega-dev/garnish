@@ -13,6 +13,7 @@ import (
 
 	"example.com/garnish/app/fixevidence"
 	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -124,17 +125,7 @@ func fwButton(t *testing.T, f *FixEvidence, suffix string) *inputs.Button {
 
 func waitFixEvidence(t *testing.T, f *FixEvidence, what string, done func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		f.Update()
-		if done() {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.UntilDo(t, 5*time.Second, what, func() { f.Update() }, done)
 }
 
 func walkFixEvidence(w core.Widget, fn func(core.Widget)) {
