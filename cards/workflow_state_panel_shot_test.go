@@ -11,7 +11,6 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
-	"github.com/ricochet2200/glimmer/themes"
 )
 
 // TestWorkflowStatePanel_ShotBuilds exercises the shot fixture itself: the
