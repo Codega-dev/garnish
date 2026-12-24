@@ -12,24 +12,23 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
-	"github.com/ricochet2200/glimmer/files"
 )
 
 // fakeStore is an in-memory fileStore. Callbacks run synchronously; Poll is a
 // no-op.
 type fakeStore struct {
-	dirs   map[string][]files.FileEntry
+	dirs   map[string][]fileEntry
 	writes []string
 	data   map[string][]byte
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{dirs: map[string][]files.FileEntry{}, data: map[string][]byte{}}
+	return &fakeStore{dirs: map[string][]fileEntry{}, data: map[string][]byte{}}
 }
 
 func (f *fakeStore) Poll() {}
 
-func (f *fakeStore) ReadDir(p string, _ files.Ref, done func([]files.FileEntry, error)) {
+func (f *fakeStore) ReadDir(p string, _ fileRef, done func([]fileEntry, error)) {
 	done(f.dirs[p], nil)
 }
 
@@ -250,19 +249,19 @@ func TestListStaleWithinRepositoryFolder(t *testing.T) {
 	writeKbFile(t, module, "pages/theme.md", "# theme\n")
 
 	store := newFakeStore()
-	store.dirs["/"] = []files.FileEntry{
+	store.dirs["/"] = []fileEntry{
 		{Name: "garnish", Path: "id-garnish", IsDir: true},
 		{Name: "glimmer", Path: "id-glimmer", IsDir: true},
 	}
-	store.dirs["/id-garnish"] = []files.FileEntry{
+	store.dirs["/id-garnish"] = []fileEntry{
 		{Name: "pages", Path: "id-pages", IsDir: true},
 		{Name: "stale.md", Path: "id-stale"},
 	}
-	store.dirs["/id-pages"] = []files.FileEntry{
+	store.dirs["/id-pages"] = []fileEntry{
 		{Name: "theme.md", Path: "id-theme"},
 		{Name: "old.md", Path: "id-old"},
 	}
-	store.dirs["/id-glimmer"] = []files.FileEntry{
+	store.dirs["/id-glimmer"] = []fileEntry{
 		{Name: "index.md", Path: "id-glimmer-index"},
 	}
 

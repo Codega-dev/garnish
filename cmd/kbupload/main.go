@@ -25,11 +25,18 @@ import (
 // completion. It is a variable so tests can shorten it.
 var opTimeout = 90 * time.Second
 
+// fileRef and fileEntry alias the glimmer files types the store callbacks use,
+// so tests can build a fake store without importing glimmer.
+type (
+	fileRef   = files.Ref
+	fileEntry = files.FileEntry
+)
+
 // fileStore is the part of *omnifs.FilesFS kbupload uses; tests substitute a
 // fake.
 type fileStore interface {
 	Poll()
-	ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error))
+	ReadDir(p string, ref fileRef, done func([]fileEntry, error))
 	WriteFile(p string, data []byte, done func(error))
 }
 
