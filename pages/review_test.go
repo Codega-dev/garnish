@@ -149,7 +149,7 @@ func TestReviewMutants_RestartDialogQuitsInsteadOfRelaunching(t *testing.T) {
 	var got int = -1
 	quitGarnish = func(code int) { got = code }
 	r := NewModels()
-	btn := r.restartDialog("Preview?", "Staged. Start garnish again to build with the mutant.")
+	btn := r.restartDialog("Preview?", "Staged. Start garnish again to build with or without the mutant.")
 	if btn == nil {
 		t.Fatal("restart button not found")
 	}

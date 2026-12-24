@@ -187,7 +187,7 @@ func (r *Models) previewMutant() {
 	r.renderMutantCard()
 	r.restartDialog(
 		"Preview "+shortMutantTitle(m)+"?",
-		fmt.Sprintf("Staged %s against base %s. Restart to rebuild with the defect live.", m.MutantFile, shortBaseRef(m.BaseRef)),
+		fmt.Sprintf("Staged %s against base %s. Start garnish again to build with the mutant.", m.MutantFile, shortBaseRef(m.BaseRef)),
 	)
 }
 
@@ -221,7 +221,7 @@ func (r *Models) stopPreviewMutant() {
 		r.setStatus("nothing staged")
 		return
 	}
-	r.restartDialog("Stop preview?", "Removed the staged mutant file(s). Restart to rebuild clean.")
+	r.restartDialog("Stop preview?", "Removed the staged mutant file(s). Start garnish again to build without the mutant.")
 }
 
 // mutantRoot resolves the checkout a ticket's repo names.
