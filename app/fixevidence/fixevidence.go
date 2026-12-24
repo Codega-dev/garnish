@@ -2,7 +2,6 @@ package fixevidence
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 )
 
@@ -231,10 +230,6 @@ func asInt(v any) int {
 	case json.Number:
 		i, _ := n.Int64()
 		return int(i)
-	case string:
-		if i, err := strconv.Atoi(strings.TrimSpace(n)); err == nil {
-			return i
-		}
 	}
 	return 0
 }
