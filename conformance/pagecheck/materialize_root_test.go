@@ -17,22 +17,22 @@ import (
 func TestMaterialize_RegisteredRootIsBuiltFromTheFile(t *testing.T) {
 	reg := catalog.New()
 	projectwidgets.RegisterAll(reg)
-	doc, err := goread.ParseLenient("../../cards/review_card.glimmer.go", reg)
+	doc, err := goread.ParseLenient("../../cards/workflow_state_card.glimmer.go", reg)
 	if err != nil {
-		t.Fatalf("ParseLenient(review_card): %v", err)
+		t.Fatalf("ParseLenient(workflow_state_card): %v", err)
 	}
 	w := cards.Materialize(reg, doc)
 	if w == nil {
 		t.Fatal("Materialize returned nil")
 	}
-	if _, ok := w.(*cards.ReviewCard); ok {
-		t.Fatalf("Materialize returned *cards.ReviewCard, want a *core.BaseWidget shell filled from the file")
+	if _, ok := w.(*cards.WorkflowStateCard); ok {
+		t.Fatalf("Materialize returned *cards.WorkflowStateCard, want a *core.BaseWidget shell filled from the file")
 	}
 	if _, ok := w.(*core.BaseWidget); !ok {
 		t.Fatalf("Materialize returned %T, want *core.BaseWidget", w)
 	}
-	if got := core.FindByID(w, "compare"); got == nil {
-		t.Error(`no widget with id "compare" (shell was not filled from the document's children)`)
+	if got := core.FindByID(w, "state-card"); got == nil {
+		t.Error(`no widget with id "state-card" (shell was not filled from the document's children)`)
 	}
 }
 

@@ -17,7 +17,6 @@ import (
 	"example.com/garnish/app/models/gowrite"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectwidgets"
-	"example.com/garnish/app/supervise"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
@@ -324,53 +323,6 @@ func TestRefreshWindowTitle_LauncherSequence(t *testing.T) {
 }
 
 // --- MainPage boot + cross-page command routing -----------------------------
-
-// TestMainPage_BuildReportAlert: a supervised graft build with skipped
-// fixes raises the main-page alert at launch; a downgraded checkout build
-// raises it with the preview-degraded wording and no compiler text; a
-// plain checkout build — or no report at all — leaves it closed.
-func TestMainPage_BuildReportAlert(t *testing.T) {
-	alertOf := func(s *MainPage) *inputs.NotificationList {
-		t.Helper()
-		a, ok := core.FindByID(s, "Alert1").(*inputs.NotificationList)
-		if !ok || a == nil {
-			t.Fatalf("Alert1 not found in shell")
-		}
-		return a
-	}
-
-	oldArgs := os.Args
-	t.Cleanup(func() { os.Args = oldArgs })
-
-	os.Args = []string{"garnish", supervise.ReportFlag + supervise.BuildReport{From: "graft", Fixes: 2, Notices: []string{"1 fix skipped (no commit recorded)."}}.Encode()}
-	s := newTestShell(t)
-	a := alertOf(s)
-	if !a.Open {
-		t.Fatal("graft build with skipped fixes should raise the launch alert")
-	}
-	if !strings.Contains(a.BodyText(), "grafted onto your checkout") {
-		t.Errorf("alert body = %q", a.BodyText())
-	}
-
-	os.Args = []string{"garnish", supervise.ReportFlag + supervise.BuildReport{From: "checkout", Downgrade: "pages/tickets.go:1:1: boom"}.Encode()}
-	s = newTestShell(t)
-	a = alertOf(s)
-	if !a.Open {
-		t.Fatal("downgraded checkout build should raise the launch alert")
-	}
-	if !strings.Contains(a.BodyText(), "Some widget previews have build errors") {
-		t.Errorf("downgrade alert body = %q", a.BodyText())
-	}
-	if strings.Contains(a.BodyText(), "boom") {
-		t.Errorf("downgrade alert leaks the build error: %q", a.BodyText())
-	}
-
-	os.Args = []string{"garnish"}
-	s = newTestShell(t)
-	if a := alertOf(s); a.Open {
-		t.Error("plain launch should leave the alert closed")
-	}
-}
 
 // TestMainPage_BootFindsAllSubPagesAndNavRail is the boot-time canary:
 // the shell constructor must locate every sub-page widget it needs to wire and the

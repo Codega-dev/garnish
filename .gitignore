@@ -51,10 +51,6 @@ tmp/
 # Generated Claude Design bundle (cmd/design-bundle output) — regenerate, don't track.
 /design-bundle/
 
-# Generated pre-fix widget packages (app/fixshadow) — rewritten every sync.
-internal/fixshadow/gen/fix_*/
-internal/fixshadow/gen/registry_gen.go
-
 # Review debris: patch files kept beside the tree and crash dumps. Never track.
 *.patch
 *.stackdump

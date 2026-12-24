@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"example.com/garnish/app/session"
-	"example.com/garnish/app/supervise"
 )
 
 // seedStartupProject creates a minimal project dir with a garnish.json
@@ -115,10 +114,10 @@ func TestResolveStartupProject_Unknown(t *testing.T) {
 	}
 }
 
-// TestParseStartupProject_IgnoresBuildReport confirms the supervisor's
-// build report argument never reads as the startup project.
-func TestParseStartupProject_IgnoresBuildReport(t *testing.T) {
-	args := []string{supervise.ReportFlag + "{\"from\":\"graft\"}", "myproj"}
+// TestParseStartupProject_IgnoresLeadingDashFlag confirms a leading-dash
+// argument is not taken for a project path.
+func TestParseStartupProject_IgnoresLeadingDashFlag(t *testing.T) {
+	args := []string{"--some-flag", "myproj"}
 	if got := ParseStartupProject(args); got != "myproj" {
 		t.Errorf("got %q want %q", got, "myproj")
 	}

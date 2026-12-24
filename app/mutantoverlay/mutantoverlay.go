@@ -1,13 +1,14 @@
 package mutantoverlay
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"example.com/garnish/app/bugfeed"
-	"example.com/garnish/app/fixgraft"
 )
 
 // marker is the provenance line every staged mutant file carries (emitted
@@ -23,12 +24,21 @@ func Stage(root string, m bugfeed.Mutant) error {
 	if m.MutantSrc == "" || m.MutantFile == "" {
 		return fmt.Errorf("ticket %q carries no mutant payload yet (mci backfill pending)", m.Title)
 	}
+	if err := checkInside(root, m.MutantFile); err != nil {
+		return err
+	}
+	if !strings.HasSuffix(m.MutantFile, ".go") || !isMutantName(filepath.Base(filepath.Clean(m.MutantFile))) {
+		return fmt.Errorf("refusing to stage %s: not a mutant-named .go file", m.MutantFile)
+	}
 	baseRel := mutantBaseFile(m)
+	if err := checkInside(root, baseRel); err != nil {
+		return err
+	}
 	base, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(baseRel)))
 	if err != nil {
 		return fmt.Errorf("reading base file %s: %w", baseRel, err)
 	}
-	if m.BaseHash != "" && fixgraft.Hash(base) != m.BaseHash {
+	if m.BaseHash != "" && hashContent(base) != m.BaseHash {
 		return fmt.Errorf("base file %s moved since the ticket was filed (want %s) — mci rebase pending", baseRel, shortHash(m.BaseHash))
 	}
 	dst := filepath.Join(root, filepath.FromSlash(m.MutantFile))
@@ -47,6 +57,12 @@ func Stage(root string, m bugfeed.Mutant) error {
 func Revert(root string, m bugfeed.Mutant) error {
 	if m.MutantFile == "" {
 		return fmt.Errorf("ticket %q names no mutant file", m.Title)
+	}
+	if err := checkInside(root, m.MutantFile); err != nil {
+		return err
+	}
+	if !strings.HasSuffix(m.MutantFile, ".go") || !isMutantName(filepath.Base(filepath.Clean(m.MutantFile))) {
+		return fmt.Errorf("refusing to remove %s: not a mutant-named .go file", m.MutantFile)
 	}
 	dst := filepath.Join(root, filepath.FromSlash(m.MutantFile))
 	raw, err := os.ReadFile(dst)
@@ -128,6 +144,29 @@ func mutantBaseFile(m bugfeed.Mutant) string {
 func isMutantName(name string) bool {
 	base := strings.TrimSuffix(name, ".go")
 	return strings.HasSuffix(base, "_mut") || strings.Contains(base, "_mut_")
+}
+
+// checkInside refuses a path that is absolute or leaves root after Clean.
+func checkInside(root, p string) error {
+	if filepath.IsAbs(p) || filepath.IsAbs(filepath.FromSlash(p)) {
+		return fmt.Errorf("refusing path %s: absolute paths are outside the checkout", p)
+	}
+	clean := filepath.Clean(filepath.FromSlash(p))
+	rel, err := filepath.Rel(root, filepath.Join(root, clean))
+	if err != nil {
+		return fmt.Errorf("refusing path %s: %w", p, err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("refusing path %s: leaves the checkout root", p)
+	}
+	return nil
+}
+
+const hashPrefix = "sha256:"
+
+func hashContent(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hashPrefix + hex.EncodeToString(sum[:])
 }
 
 func shortHash(h string) string {

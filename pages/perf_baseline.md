@@ -72,7 +72,6 @@ Taken from the `elapsed` field of each top-level `pass`/`fail` action in the
 | 27 | TestShellPresence_AbsentAtStartHidesDevTabsAndHotkey | 0.25 |
 | 28 | TestPluginsPage_RosterFillsThePage | 0.23 |
 | 29 | TestDesigner_InspectorSwatchSurvivesMutationMidPick | 0.22 |
-| 30 | TestMainPage_BuildReportAlert | 0.21 |
 | 31 | TestDesigner_RenameCanvasFileRejectsCollision | 0.20 |
 | 32 | TestBoard_CardChangedFollowsTheMinute | 0.18 |
 | 33 | TestInspectorGear_ClickWithHandDrift_RealLoop | 0.18 |

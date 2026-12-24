@@ -8,7 +8,6 @@ import (
 
 	"example.com/garnish/app/bugfeed"
 	"example.com/garnish/app/checkout"
-	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/mutantoverlay"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -240,9 +239,13 @@ func (r *Models) mutantRoot(m bugfeed.Mutant) (string, bool) {
 	return "", false
 }
 
-// restartDialog confirms the rebuild: Restart exits with the supervisor's
-// relaunch code, Later leaves the staged files for a manual rebuild.
-func (r *Models) restartDialog(title, body string) {
+// quitGarnish exits the process; a test replaces it to observe the code.
+var quitGarnish = func(code int) { os.Exit(code) }
+
+// restartDialog confirms quitting so the person can start garnish again to
+// build with or without the mutant. Later leaves the staged files for a
+// manual rebuild.
+func (r *Models) restartDialog(title, body string) *inputs.Button {
 	dlg := dialogs.NewDialog("review-restart-confirm")
 	dlg.Title = title
 	dlg.SetParent(r)
@@ -253,10 +256,11 @@ func (r *Models) restartDialog(title, body string) {
 	later.SubscribeClicked(func() { dlg.Close() })
 	restart := inputs.NewButton("review-restart-now", "Restart now")
 	restart.SetVariant(theme.ButtonFilled)
-	restart.SubscribeClicked(func() { os.Exit(fixset.RelaunchExitCode) })
+	restart.SubscribeClicked(func() { quitGarnish(0) })
 	dlg.AddAction(later)
 	dlg.AddAction(restart)
 	dlg.Show(pickerBounds(r))
+	return restart
 }
 
 // setMutantActionsVisible trades the question row for the preview pair

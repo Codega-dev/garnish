@@ -2,7 +2,7 @@ package pagecheck
 
 // parityBacklog is the shrink-only map of preview-parity finding counts by
 // repo-relative file with forward slashes (e.g.
-// "cards/review_card.glimmer.go"), matching the sweepRel style the sweep
+// "cards/workflow_state_card.glimmer.go"), matching the sweepRel style the sweep
 // reports in. The test (TestRegisteredCardsMatchTheirPreview in
 // parity_sweep_test.go) fails if a file's count rises or a finding appears
 // that is not listed, logs a fallen count for pruning, and fails for an

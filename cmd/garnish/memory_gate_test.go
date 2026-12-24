@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"example.com/garnish/app/fixset"
 )
 
 // TestMemoryBudget runs the real program against the memory budget: it builds
@@ -56,7 +54,7 @@ func TestMemoryBudget(t *testing.T) {
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll config: %v", err)
 	}
-	cmd := exec.Command(bin, "--memory-gate", "--project", repoRoot, fixset.SupervisorFlag)
+	cmd := exec.Command(bin, "--memory-gate", "--project", repoRoot)
 	cmd.Dir = repoRoot
 	cmd.Env = withEnv(os.Environ(), map[string]string{
 		"APPDATA":         cfgDir,
