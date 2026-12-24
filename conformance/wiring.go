@@ -119,7 +119,7 @@ func CheckHandWiring(cfg Config) []Finding {
 // a `models.RecordBinding{…}` descriptor without a Fields entry re-fetches a
 // row on every key change and shows none of it. Either bind fields (the
 // inspector's "Bind field" combo on widgets inside the scope) or remove the
-// scope. Advisory because a scope is legitimately field-less mid-configuration;
+// scope. Blocking: a scope is legitimately field-less only mid-configuration;
 // it must not survive to a commit.
 func CheckDeadRecordScope(cfg Config) []Finding {
 	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
@@ -152,7 +152,7 @@ func CheckDeadRecordScope(cfg Config) []Finding {
 				}
 			}
 			out = append(out, Finding{
-				File: f.Abs, Line: f.line(pos), Rule: ruleDeadRecordScope, Severity: Advisory,
+				File: f.Abs, Line: f.line(pos), Rule: ruleDeadRecordScope, Severity: Blocking,
 				Message: "record scope binds no fields — it fetches a row nobody displays; bind fields in the inspector (\"Bind field\" on widgets inside the scope) or remove the scope",
 			})
 			return true
@@ -266,7 +266,7 @@ func checkDualWiringDir(files []parsedFile) []Finding {
 					continue
 				}
 				out = append(out, Finding{
-					File: cf.Abs, Line: sub.line, Rule: ruleDualWiring, Severity: Advisory,
+					File: cf.Abs, Line: sub.line, Rule: ruleDualWiring, Severity: Blocking,
 					Message: fmt.Sprintf("dual ownership: %s.%s is wired in %s and subscribed in code — one gesture fires both; keep the designer wire (or the code subscription) and remove the other",
 						sub.widgetID, sub.signal, base),
 				})

@@ -172,6 +172,9 @@ func TestCheckDeadRecordScope_flagsFieldlessBinding(t *testing.T) {
 	if n := len(findingsIn(got, "hollow.glimmer.go")); n != 1 {
 		t.Errorf("hollow scope: want 1 finding, got %d: %+v", n, findingsIn(got, "hollow.glimmer.go"))
 	}
+	if fs := findingsIn(got, "hollow.glimmer.go"); len(fs) == 1 && fs[0].Severity != Blocking {
+		t.Errorf("dead-record-scope must be Blocking, got %v", fs[0].Severity)
+	}
 	for _, name := range []string{"live.glimmer.go", "other.go"} {
 		if n := len(findingsIn(got, name)); n != 0 {
 			t.Errorf("%s: want 0 findings, got %d: %+v", name, n, findingsIn(got, name))

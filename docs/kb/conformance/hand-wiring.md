@@ -63,8 +63,7 @@ for the pre-existing backlog above.
 ## Relation to `dual-wiring` and wire-config
 
 - **`dual-wiring`** shares this rule's scope (`handWiringScope`: `pages/`
-  or `cards/`, never `widgets/`). It fires where `hand-wiring` alone stays
-  advisory: a `(widget, signal)` subscribed in BOTH the designer doc (its
+  or `cards/`, never `widgets/`). It is Blocking: a `(widget, signal)` subscribed in BOTH the designer doc (its
   `.glimmer.go` wires, parsed by `goread`) and hand-written code. Either
   side alone is legal — a designer wire is the ideal, a lone code
   subscription is `hand-wiring`'s advisory territory — but together they

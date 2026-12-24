@@ -29,6 +29,9 @@ func TestCheckComposedCell_flagsPaintedCell(t *testing.T) {
 	if n := len(findingsIn(got, "cell.go")); n != 1 {
 		t.Errorf("painted cell: want 1 finding, got %d: %+v", n, findingsIn(got, "cell.go"))
 	}
+	if got := findingsIn(got, "cell.go"); len(got) == 1 && got[0].Severity != Blocking {
+		t.Errorf("composed-cell must be Blocking, got %v", got[0].Severity)
+	}
 	for _, name := range []string{"composed.go", "exported.go", "drawonly.go"} {
 		if n := len(findingsIn(got, name)); n != 0 {
 			t.Errorf("%s: want 0 findings, got %d: %+v", name, n, findingsIn(got, name))

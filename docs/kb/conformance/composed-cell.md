@@ -4,7 +4,7 @@ A custom Tree cell must be composed from a Label, an Image and a Container,
 never hand-painted by an unexported type with its own `Draw` and `Measure`
 (`composed-cell`).
 
-**Severity:** Advisory.
+**Severity:** Blocking.
 
 **Scope:** `glimmer/...`, `garnish/...`.
 
@@ -16,7 +16,7 @@ A composed Label (with `IconName` for the glyph), Image and Container keeps
 ellipsis, tint and state handling that manual text layout reimplements.
 Exported painters (Tree itself, labels, overlays) are legitimate renderers and
 out of scope. The rule reads the cell trio exactly, so a decorative painter
-sharing a file with a tree can still trip it, which is why it is Advisory. See
+sharing a file with a tree can still trip it; the real tree carries no findings, so it is Blocking. See
 [go-built-cells.md](go-built-cells.md) for the related rule on cells built in
 Go.
 

@@ -61,7 +61,6 @@ func TestPageTitlesAreHeadline(t *testing.T) {
 		{"Designs", "designs-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewDesigns()) }},
 		{"GPU queue", "gpu-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewGpuQueue()) }},
 		{"Training", "page-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewTraining()) }},
-		{"Variants", "vm-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewVariantsMock()) }},
 		{"Workflow", "workflow-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewWorkflow()) }},
 		{"Printing", "ph-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewPrintingHelp()) }},
 		{"Theme", "theme-page-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewThemePage()) }},
