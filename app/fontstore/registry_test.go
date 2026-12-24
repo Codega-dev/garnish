@@ -461,13 +461,17 @@ func TestFaceRegistry_LoadFailure_NotRetriedWithin30s(t *testing.T) {
 	// Wait until the first load has run and the failure has been
 	// recorded (the backoff entry that suppresses retries).
 	testwait.Until(t, 5*time.Second, "first load to fail and be recorded", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		if calls != 1 {
+		// failedAt is written by the load goroutine under loadMu, so
+		// read it under the same lock; calls is guarded by mu.
+		reg.loadMu.Lock()
+		_, recorded := reg.failedAt["nope"]
+		reg.loadMu.Unlock()
+		if !recorded {
 			return false
 		}
-		_, recorded := reg.failedAt["nope"]
-		return recorded
+		mu.Lock()
+		defer mu.Unlock()
+		return calls == 1
 	})
 	reg.Face(spec("Nope", 16, 400, false))
 	testwait.Stays(t, 100*time.Millisecond, "loader not called again within backoff", func() bool {

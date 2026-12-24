@@ -303,7 +303,13 @@ drained:
 // being swept with the next one; a line already present is left alone.
 func (p *TicketChatPanel) restoreFailedPost() {
 	line := p.pendingFailedPost
-	if line == "" || p.chat == nil {
+	if line == "" {
+		return
+	}
+	// One-shot: the restore is for this Update only. Clear the hold
+	// now so a later re-page cannot resurrect a stale failure line.
+	p.pendingFailedPost = ""
+	if p.chat == nil {
 		return
 	}
 	for _, m := range p.chat.Messages() {
