@@ -82,7 +82,7 @@ func NewAccessPeople() *AccessPeople {
 	p.tree, _ = core.FindByID(p, "people-tree").(*inputs.Tree)
 	if p.tree != nil {
 		p.tree.CellFor = p.cellFor
-		p.tree.SetRoot(&inputs.TreeNode{Expanded: true})
+		p.tree.SetSource(emptyTreeSource())
 	}
 	p.confirm, _ = core.FindByID(p, "people-remove-confirm").(*dialogs.Dialog)
 	p.confirmMsg, _ = core.FindByID(p, "people-remove-confirm-msg").(*inputs.Label)
@@ -187,6 +187,7 @@ func (p *AccessPeople) render(groups []access.Group, members []access.Member) {
 			root.Children = append(root.Children, p.memberNode(m, false))
 		}
 	}
+	p.tree.SetSource(nil)
 	p.tree.SetRoot(root)
 }
 

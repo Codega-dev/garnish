@@ -35,6 +35,13 @@ type Access struct {
 	nodes      map[string]*inputs.TreeNode
 }
 
+// emptyTreeSource gives a constructed Tree a data source before its first
+// load, so the live page sweep sees a bound collection rather than an
+// unbound view. The first render swaps it for the static group tree.
+func emptyTreeSource() inputs.DataSource {
+	return &inputs.SliceSource[struct{}]{}
+}
+
 // NewAccess builds the Access page and loads the group list.
 func NewAccess() *Access {
 	page := &Access{BaseWidget: core.NewBaseWidget("access")}
@@ -42,7 +49,7 @@ func NewAccess() *Access {
 	page.alert, _ = core.FindByID(page, "access-alert").(*inputs.NotificationList)
 	page.tree, _ = core.FindByID(page, "access-tree").(*inputs.Tree)
 	if page.tree != nil {
-		page.tree.SetRoot(&inputs.TreeNode{Expanded: true})
+		page.tree.SetSource(emptyTreeSource())
 	}
 	page.detail, _ = core.FindByID(page, "access-detail").(*inputs.Container)
 	page.title, _ = core.FindByID(page, "access-title").(*inputs.Label)
@@ -91,6 +98,7 @@ func (p *Access) showGroups(groups []access.Group) {
 	if len(visible) == 0 {
 		p.nodes = nil
 		if p.tree != nil {
+			p.tree.SetSource(nil)
 			p.tree.SetRoot(&inputs.TreeNode{Expanded: true})
 		}
 		if p.detail != nil {
@@ -139,6 +147,7 @@ func (p *Access) renderTree(groups []access.Group) {
 	}
 	p.nodes = nodes
 	if p.tree != nil {
+		p.tree.SetSource(nil)
 		p.tree.SetRoot(root)
 	}
 }
