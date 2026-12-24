@@ -14,6 +14,7 @@ import (
 	"example.com/garnish/app/discussion"
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/imagestore"
+	"example.com/garnish/app/localfonts"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/omniblocks"
 	"example.com/garnish/app/omnifs"
@@ -69,7 +70,8 @@ type Files struct {
 	// fonts is the Google Fonts environment. nil when no API key is configured
 	// or while the catalog is still loading. The font picker appears in the
 	// toolbar only for font-aware flavors (SupportsFonts) when this is set.
-	fonts *fontstore.Env
+	fonts      *fontstore.Env
+	localFonts *localFontsState
 }
 
 // UseFS overrides the storage backend and explorer root before Wire. Tests
@@ -95,6 +97,14 @@ func (f *Files) UseCollab(relay collab.Relay, exec collab.Executor) {
 // picker, but that's acceptable — they're typically opened after startup.
 func (f *Files) SetFonts(env *fontstore.Env) {
 	f.fonts = env
+	if f.localFonts == nil {
+		client := localFontsClient
+		if client == nil {
+			client = localfonts.Default
+		}
+		f.localFonts = newLocalFontsState(client, f.notify)
+		f.localFonts.start()
+	}
 }
 
 // binaryExts is the blocklist of file extensions the file explorer hides:
@@ -571,7 +581,13 @@ func (f *Files) bindToolbar(tb *editors.EditorToolbar, ed *editors.Editor) {
 	tb.SetEditor(ed)
 	if ed.Flavor != nil && ed.Flavor.SupportsFonts() && f.fonts != nil {
 		picker := inputs.NewFontPicker(ed.ID() + "-font-picker")
-		picker.SetQuerySource(fontstore.NewSource(f.fonts.Catalog)) // full Google-Fonts search
+		base := fontstore.NewSource(f.fonts.Catalog)
+		if f.localFonts != nil {
+			picker.SetQuerySource(newCombinedFontSource(base, f.localFonts))
+			f.localFonts.attach(picker)
+		} else {
+			picker.SetQuerySource(base) // full Google-Fonts search
+		}
 		// Previews render at regular weight: the picker shows the
 		// typeface, not its marks.
 		picker.FaceFor = func(family string, emPx float64) canvas.Face {
@@ -579,6 +595,19 @@ func (f *Files) bindToolbar(tb *editors.EditorToolbar, ed *editors.Editor) {
 		}
 		picker.SubscribeSelect(func(ev inputs.FontSelectEvent) {
 			family, ready := ev.Family, ev.Ready
+			if f.localFonts != nil && !f.fonts.Registry.Has(family) {
+				// An installed family: load its local files.
+				go func() {
+					defer ready()
+					if data, err := f.localFonts.client.Load(context.Background(), family, false, nil); err == nil {
+						_ = f.fonts.Registry.Register(family, data)
+					}
+					if ib, err := f.localFonts.client.LoadItalic(context.Background(), family, false); err == nil {
+						_ = f.fonts.Registry.RegisterItalic(family, ib)
+					}
+				}()
+				return
+			}
 			if f.fonts.Registry.Has(family) {
 				// Upright known, but the slanted cut may still be
 				// missing: fetch it in the background — synthesis

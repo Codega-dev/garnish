@@ -810,6 +810,17 @@ type fontOption struct {
 // fonts (Google fonts the host loads via fontstore). A custom pick renders
 // through render.CustomFaceResolver, falling back to its family until the face
 // finishes loading.
+// pickFontOption returns the option matching name, or a custom-font
+// option carrying the installed family name.
+func pickFontOption(opts []fontOption, name string) fontOption {
+	for _, o := range opts {
+		if o.label == name {
+			return o
+		}
+	}
+	return fontOption{label: name, family: render.FamilySans, custom: name}
+}
+
 func fontOptions() []fontOption {
 	opts := []fontOption{
 		{render.FamilySans.TypefaceName(), render.FamilySans, ""},
