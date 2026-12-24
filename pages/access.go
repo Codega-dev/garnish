@@ -33,6 +33,7 @@ type Access struct {
 	groups     []access.Group
 	selectedID string
 	nodes      map[string]*inputs.TreeNode
+	loaded     bool
 }
 
 // emptyTreeSource gives a constructed Tree a data source before its first
@@ -42,7 +43,8 @@ func emptyTreeSource() inputs.DataSource {
 	return &inputs.SliceSource[struct{}]{}
 }
 
-// NewAccess builds the Access page and loads the group list.
+// NewAccess builds the Access page and defers the group load to the first
+// time the page is shown.
 func NewAccess() *Access {
 	page := &Access{BaseWidget: core.NewBaseWidget("access")}
 	page.Build()
@@ -60,22 +62,28 @@ func NewAccess() *Access {
 		return access.New(cfg.ServerURL, cfg.DataToken())
 	}
 	if page.people != nil {
-		page.people.onError = page.fail
+		page.people.onError = page.showFailure
 	}
-	page.load()
+	page.OnAppear = func() {
+		if page.loaded {
+			return
+		}
+		page.loaded = true
+		page.loadGroups()
+	}
 	return page
 }
 
-func (p *Access) load() {
+func (p *Access) loadGroups() {
 	client, err := p.client()
 	if err != nil {
-		p.fail(err.Error())
+		p.showFailure(err.Error())
 		return
 	}
 	go func() {
 		groups, err := client.ListGroups(context.Background())
 		if err != nil {
-			p.fail(err.Error())
+			p.showFailure(err.Error())
 			return
 		}
 		p.showGroups(groups)
@@ -233,7 +241,7 @@ func accessTitle(groups []access.Group, id string) string {
 	return strings.Join(names, " / ")
 }
 
-func (p *Access) fail(msg string) {
+func (p *Access) showFailure(msg string) {
 	if p.alert == nil {
 		return
 	}

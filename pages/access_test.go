@@ -45,7 +45,7 @@ func TestAccessEmptyServerHidesPeople(t *testing.T) {
 
 func TestAccessFailedLoadShowsAlert(t *testing.T) {
 	p := NewAccess()
-	p.fail("server refused the group list")
+	p.showFailure("server refused the group list")
 	if !p.alert.Open || p.alert.BodyText() != "server refused the group list" {
 		t.Fatalf("alert Open=%v body=%q, want open with reason", p.alert.Open, p.alert.BodyText())
 	}
