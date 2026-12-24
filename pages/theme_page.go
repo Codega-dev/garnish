@@ -149,22 +149,8 @@ func wireFontPickerStore(fp *inputs.FontPicker, env *fontstore.Env) {
 	}
 	fp.SubscribeSelect(func(ev inputs.FontSelectEvent) {
 		family, ready := ev.Family, ev.Ready
-		// Installed families load from the local client when the
-		// registry does not know them and the catalog has no entry.
-		if family != "" && !env.Registry.Has(family) && localFontsClient != nil && localFontsClient.Supported() {
-			_, inCatalog := EntryByFamilySafe(env.Catalog, family)
-			if !inCatalog {
-				go func() {
-					defer ready()
-					if data, err := localFontsClient.Load(context.Background(), family, false, nil); err == nil {
-						_ = env.Registry.Register(family, data)
-					}
-					if ib, err := localFontsClient.LoadItalic(context.Background(), family, false); err == nil {
-						_ = env.Registry.RegisterItalic(family, ib)
-					}
-				}()
-				return
-			}
+		if loadInstalledFamily(localFontsClient, env, family, ready) {
+			return
 		}
 		// ready() is what publishes Changed → wireFontCard writes the family
 		// token. It must ALWAYS run so the choice persists, even when the face

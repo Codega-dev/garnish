@@ -107,12 +107,25 @@ func blobBytes(blob js.Value) ([]byte, error) {
 	// Use FileReader to read the blob as an ArrayBuffer.
 	fr := js.Global().Get("FileReader").New()
 	done := make(chan js.Value, 1)
+	finish := func(v js.Value) {
+		select {
+		case done <- v:
+		default:
+		}
+	}
 	onLoad := js.FuncOf(func(_ js.Value, args []js.Value) any {
-		done <- fr.Get("result")
+		finish(fr.Get("result"))
+		return nil
+	})
+	onFail := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		finish(js.Null())
 		return nil
 	})
 	fr.Set("onload", onLoad)
+	fr.Set("onerror", onFail)
+	fr.Set("onabort", onFail)
 	defer onLoad.Release()
+	defer onFail.Release()
 	fr.Call("readAsArrayBuffer", blob)
 	buf := <-done
 	if buf.Type() != js.TypeObject {

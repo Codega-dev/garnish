@@ -136,13 +136,7 @@ func (c *Client) Start(ctx context.Context) {
 
 // loadFamilies refreshes the cached family list.
 func (c *Client) loadFamilies(ctx context.Context) {
-	fams, err := c.Families(ctx)
-	if err != nil {
-		return
-	}
-	c.mu.Lock()
-	c.families, c.loaded = fams, true
-	c.mu.Unlock()
+	_, _ = c.Families(ctx) // Families refreshes the cache on success
 }
 
 // CachedFamilies returns the families loaded by Start, if any.
@@ -183,6 +177,9 @@ func (c *Client) Families(ctx context.Context) ([]string, error) {
 		out = append(out, f.Family)
 	}
 	sort.Strings(out)
+	c.mu.Lock()
+	c.families, c.loaded = out, true
+	c.mu.Unlock()
 	return out, nil
 }
 

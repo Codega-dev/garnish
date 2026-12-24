@@ -595,22 +595,8 @@ func (f *Files) bindToolbar(tb *editors.EditorToolbar, ed *editors.Editor) {
 		}
 		picker.SubscribeSelect(func(ev inputs.FontSelectEvent) {
 			family, ready := ev.Family, ev.Ready
-			if family != "" && f.localFonts != nil && f.localFonts.client.Supported() && !f.fonts.Registry.Has(family) {
-				// An installed family: load its local files. A catalog
-				// family that is not installed yet falls through to the
-				// download path below.
-				if _, inCatalog := EntryByFamilySafe(f.fonts.Catalog, family); !inCatalog {
-					go func() {
-						defer ready()
-						if data, err := f.localFonts.client.Load(context.Background(), family, false, nil); err == nil {
-							_ = f.fonts.Registry.Register(family, data)
-						}
-						if ib, err := f.localFonts.client.LoadItalic(context.Background(), family, false); err == nil {
-							_ = f.fonts.Registry.RegisterItalic(family, ib)
-						}
-					}()
-					return
-				}
+			if f.localFonts != nil && loadInstalledFamily(f.localFonts.client, f.fonts, family, ready) {
+				return
 			}
 			if f.fonts.Registry.Has(family) {
 				// Upright known, but the slanted cut may still be

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 
+	"example.com/garnish/app/fonts"
+	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/localfonts"
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
@@ -232,3 +234,45 @@ func (c *combinedFontSource) Query(filter string, offset, limit int, done func(d
 }
 
 var _ data.QuerySource[string] = (*combinedFontSource)(nil)
+
+// loadInstalledFamily handles a font pick for a family the browser may hold
+// locally. It reports whether it took over the pick (and will call ready).
+// A family with an AssetPath uses a local file only when it is a variable
+// font with a wght axis; otherwise the registry loader downloads the asset
+// on first use. A family without one is taken from the installed files, and
+// only when it is actually installed; catalog families that are not installed
+// fall through to the download path.
+func loadInstalledFamily(client *localfonts.Client, env *fontstore.Env, family string, ready func()) bool {
+	if client == nil || env == nil || family == "" || !client.Supported() || env.Registry.Has(family) {
+		return false
+	}
+	_, hasAsset := fonts.AssetPath(family)
+	if !hasAsset {
+		installed := false
+		for _, n := range client.CachedFamilies() {
+			if strings.EqualFold(n, family) {
+				installed = true
+				break
+			}
+		}
+		if !installed {
+			return false
+		}
+	}
+	var download func(string) ([]byte, error)
+	if !hasAsset && env.Catalog != nil && env.Cache != nil {
+		download = func(f string) ([]byte, error) {
+			return env.Catalog.Download(context.Background(), f, env.Cache)
+		}
+	}
+	go func() {
+		defer ready()
+		if data, err := client.Load(context.Background(), family, hasAsset, download); err == nil {
+			_ = env.Registry.Register(family, data)
+		}
+		if ib, err := client.LoadItalic(context.Background(), family, hasAsset); err == nil {
+			_ = env.Registry.RegisterItalic(family, ib)
+		}
+	}()
+	return true
+}
