@@ -108,7 +108,7 @@ func TestPageTitlesAreHeadline(t *testing.T) {
 			}
 		}
 		for _, v := range models.AppShellVariants() {
-			if strings.Contains(shellGlimmerTemplate(v.Kind, nil), "UITextStyleHeadline") {
+			if strings.Contains(shellGlimmerTemplate(v.Kind), "UITextStyleHeadline") {
 				t.Errorf("generated-project %s shell template uses Headline; the project template is unchanged", v.Kind)
 			}
 		}
