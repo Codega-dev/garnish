@@ -21,11 +21,13 @@ const (
 
 // Client talks to one omni server's GraphQL endpoint for the Access page:
 // groups, memberships, the users and group roles behind them, their deny
-// rules, and deleting one membership.
+// rules, and deleting one membership, plus the /access/add-people REST
+// route for adding people.
 type Client struct {
-	GQL    string // GraphQL endpoint, e.g. http://host:8080/query
-	APIKey string
-	HTTP   *http.Client
+	GQL     string // GraphQL endpoint, e.g. http://host:8080/query
+	BaseURL string // server origin, e.g. http://host:8080
+	APIKey  string
+	HTTP    *http.Client
 }
 
 // New derives a client from the app-settings server URL (which points at
@@ -39,9 +41,10 @@ func New(serverURL, apiKey string) (*Client, error) {
 		return nil, fmt.Errorf("access: server URL %q needs a scheme and host", serverURL)
 	}
 	return &Client{
-		GQL:    u.String(),
-		APIKey: apiKey,
-		HTTP:   &http.Client{Timeout: clientTimeout},
+		GQL:     u.String(),
+		BaseURL: u.Scheme + "://" + u.Host,
+		APIKey:  apiKey,
+		HTTP:    &http.Client{Timeout: clientTimeout},
 	}, nil
 }
 
@@ -541,167 +544,6 @@ func (c *Client) DeleteMembership(ctx context.Context, membershipID string) erro
 		`mutation($id: ID!){ deleteMemberships(id: $id) }`,
 		map[string]any{"id": membershipID})
 	return err
-}
-
-// FindAccounts returns the user rows whose email matches one of addresses.
-func (c *Client) FindAccounts(ctx context.Context, addresses []string) ([]Account, error) {
-	if len(addresses) == 0 {
-		return nil, nil
-	}
-	data, err := c.query(ctx,
-		`{ users(filter: {email: {_in: [`+quoteList(addresses)+`]}}) { id name email kind } }`, nil)
-	if err != nil {
-		return nil, err
-	}
-	var rows struct {
-		Users []map[string]any `json:"users"`
-	}
-	if err := json.Unmarshal(data, &rows); err != nil {
-		return nil, fmt.Errorf("access: decode accounts: %w", err)
-	}
-	out := make([]Account, 0, len(rows.Users))
-	for _, u := range rows.Users {
-		out = append(out, Account{
-			ID:    asString(u["id"]),
-			Name:  asString(u["name"]),
-			Email: asString(u["email"]),
-			Kind:  asString(u["kind"]),
-		})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Email != out[j].Email {
-			return out[i].Email < out[j].Email
-		}
-		return out[i].ID < out[j].ID
-	})
-	return out, nil
-}
-
-// ListSignupRules returns the sign-up rules for the given groups and the
-// global rules with no group, with each rule's role name resolved.
-func (c *Client) ListSignupRules(ctx context.Context, groupIDs []string) ([]SignupRule, error) {
-	filter := `{groupId: {_is_null: true}}`
-	if len(groupIDs) > 0 {
-		filter = `{_or: [{groupId: {_in: [` + quoteList(groupIDs) + `]}}, {groupId: {_is_null: true}}]}`
-	}
-	data, err := c.query(ctx,
-		`{ signupRules(filter: `+filter+`) { id groupId domain effect roleId } }`, nil)
-	if err != nil {
-		return nil, err
-	}
-	var rows struct {
-		SignupRules []map[string]any `json:"signupRules"`
-	}
-	if err := json.Unmarshal(data, &rows); err != nil {
-		return nil, fmt.Errorf("access: decode signup rules: %w", err)
-	}
-	roleIDs := uniqueField(rows.SignupRules, "roleId")
-	roleNames := map[string]string{}
-	if len(roleIDs) > 0 {
-		data, err := c.query(ctx,
-			`{ groupRoles(filter: {id: {_in: [`+quoteList(roleIDs)+`]}}) { id name } }`, nil)
-		if err != nil {
-			return nil, err
-		}
-		var rrows struct {
-			GroupRoles []map[string]any `json:"groupRoles"`
-		}
-		if err := json.Unmarshal(data, &rrows); err != nil {
-			return nil, fmt.Errorf("access: decode signup rule roles: %w", err)
-		}
-		for _, r := range rrows.GroupRoles {
-			roleNames[asString(r["id"])] = asString(r["name"])
-		}
-	}
-	out := make([]SignupRule, 0, len(rows.SignupRules))
-	for _, r := range rows.SignupRules {
-		rid := asString(r["roleId"])
-		out = append(out, SignupRule{
-			ID:       asString(r["id"]),
-			GroupID:  asString(r["groupId"]),
-			Domain:   asString(r["domain"]),
-			Effect:   asString(r["effect"]),
-			RoleID:   rid,
-			RoleName: roleNames[rid],
-		})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].GroupID != out[j].GroupID {
-			return out[i].GroupID < out[j].GroupID
-		}
-		if out[i].Domain != out[j].Domain {
-			return out[i].Domain < out[j].Domain
-		}
-		if out[i].Effect != out[j].Effect {
-			return out[i].Effect < out[j].Effect
-		}
-		return out[i].ID < out[j].ID
-	})
-	return out, nil
-}
-
-// CreateMembership adds a membership of userID in groupID holding roleID.
-func (c *Client) CreateMembership(ctx context.Context, groupID, userID, roleID string) error {
-	_, err := c.query(ctx,
-		`mutation { createMemberships(input: {userId: `+gqlStr(userID)+`, groupId: `+gqlStr(groupID)+`, groupRoleId: `+gqlStr(roleID)+`}) { id } }`,
-		nil)
-	return err
-}
-
-// CreateSignupRule adds an allow sign-up rule enrolling domain (an exact
-// address or a bare email domain) into roleID in groupID.
-func (c *Client) CreateSignupRule(ctx context.Context, groupID, domain, roleID string) error {
-	_, err := c.query(ctx,
-		`mutation { createSignupRules(input: {groupId: `+gqlStr(groupID)+`, domain: `+gqlStr(domain)+`, effect: "allow", roleId: `+gqlStr(roleID)+`}) { id } }`,
-		nil)
-	return err
-}
-
-// UpdateSignupRuleRole changes an existing sign-up rule's role.
-func (c *Client) UpdateSignupRuleRole(ctx context.Context, ruleID, roleID string) error {
-	_, err := c.query(ctx,
-		`mutation { updateSignupRules(id: `+gqlStr(ruleID)+`, input: {roleId: `+gqlStr(roleID)+`}) { id } }`,
-		nil)
-	return err
-}
-
-// Apply carries out the planned steps in order. Already-member and blocked
-// steps are skipped. done reports the steps actually written, in order:
-// steps already written stay written and are returned when a later step is
-// refused, with the refusal naming the entry it belongs to.
-func (c *Client) Apply(ctx context.Context, steps []Step) (done []Step, err error) {
-	for _, s := range steps {
-		switch s.Kind {
-		case StepAlreadyMember, StepBlocked:
-			continue
-		case StepMembership:
-			if err := c.CreateMembership(ctx, s.GroupID, s.AccountID, s.RoleID); err != nil {
-				return done, fmt.Errorf("%s: %w", s.Entry.String(), err)
-			}
-		case StepInvite, StepDomainRule:
-			if s.RuleID != "" {
-				if err := c.UpdateSignupRuleRole(ctx, s.RuleID, s.RoleID); err != nil {
-					return done, fmt.Errorf("%s: %w", s.Entry.String(), err)
-				}
-			} else {
-				domain := s.Domain
-				if domain == "" {
-					if s.Entry.IsDomain() {
-						domain = s.Entry.Domain
-					} else {
-						domain = s.Entry.Address
-					}
-				}
-				if err := c.CreateSignupRule(ctx, s.GroupID, domain, s.RoleID); err != nil {
-					return done, fmt.Errorf("%s: %w", s.Entry.String(), err)
-				}
-			}
-		default:
-			continue
-		}
-		done = append(done, s)
-	}
-	return done, nil
 }
 
 func quoteList(ids []string) string {
