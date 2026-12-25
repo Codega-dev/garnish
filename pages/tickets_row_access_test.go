@@ -126,9 +126,15 @@ func TestTickets_ListFollowsRowAccess(t *testing.T) {
 	testwait.UntilDo(t, 5*time.Second, "two rows to page in", func() {
 		tree.Update()
 		page.Layout(render.Rect{W: 1400, H: 700})
-		tree.Refresh()
 	}, func() bool {
-		nodes = tree.VisibleNodes()
+		// The tree also lists a record-less sentinel row (loading /
+		// load-more); count only the ticket rows.
+		nodes = nodes[:0]
+		for _, n := range tree.VisibleNodes() {
+			if len(n.Record) > 0 {
+				nodes = append(nodes, n)
+			}
+		}
 		return len(nodes) == 2
 	})
 	byKey := map[string]*inputs.TreeNode{}
@@ -165,8 +171,8 @@ func TestTickets_ListFollowsRowAccess(t *testing.T) {
 
 	// Empty `moves`: the State cell renders as text, and bindData's
 	// descriptor offers nothing. The one-move row offers exactly s-done.
-	if lbl, ok := cellOf(tree, n1, 4).(*inputs.Label); !ok || lbl.Text != "Needs verification" {
-		t.Errorf("t1 State cell = %T (text %q), want a *Label showing \"Needs verification\"", cellOf(tree, n1, 4), cellText(cellOf(tree, n1, 4)))
+	if lbl, ok := cellOf(tree, n1, 4).(*inputs.Label); !ok || lbl.Text != "Needs Verification" {
+		t.Errorf("t1 State cell = %T (text %q), want a *Label showing \"Needs Verification\"", cellOf(tree, n1, 4), cellText(cellOf(tree, n1, 4)))
 	}
 	if dd := tree.Designer.CellDropdownFor(n1, 4); dd == nil || len(dd.Options) != 0 {
 		t.Errorf("t1 State dropdown = %+v, want zero options (empty moves)", dd)
@@ -178,6 +184,8 @@ func TestTickets_ListFollowsRowAccess(t *testing.T) {
 	if dd := tree.Designer.CellDropdownFor(n2, 4); len(dd.Options) != 1 || dd.Options[0].Value != "s-done" {
 		t.Errorf("t2 State dropdown = %+v, want exactly s-done", dd)
 	}
+	tree.Update()
+	page.Layout(render.Rect{W: 1400, H: 700})
 	if _, ok := cellOf(tree, n2, 4).(*inputs.ComboBox); !ok {
 		t.Errorf("t2 State cell = %T, want a *ComboBox", cellOf(tree, n2, 4))
 	}
