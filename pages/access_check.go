@@ -330,7 +330,15 @@ func (b *AccessCheck) showAnswer(seq int, e access.Explanation, resource, action
 	if g, ok := b.groupBy[groupID]; ok {
 		groupName = g.Name
 	}
-	verdict, steps := access.ExplainLines(e, b.person, resource, action, groupName)
+	groupNameFor := func(path string) string {
+		for _, g := range b.groups {
+			if g.Path == path {
+				return g.Name
+			}
+		}
+		return ""
+	}
+	verdict, steps := access.ExplainLines(e, b.person, resource, action, groupName, groupNameFor)
 	if b.verdict != nil {
 		b.verdict.SetText(verdict)
 	}
@@ -338,7 +346,7 @@ func (b *AccessCheck) showAnswer(seq int, e access.Explanation, resource, action
 	switch e.Verdict {
 	case "yes":
 		tone = inputs.ToneSuccess
-	case "depends_on_row":
+	case "depends":
 		tone = inputs.ToneWarning
 	default:
 		tone = inputs.ToneError

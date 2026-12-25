@@ -17,29 +17,41 @@ import (
 // roles that count, the rules that match, and whether the rows are in
 // reach.
 type Explanation struct {
-	Verdict         string        `json:"verdict"`
-	Why             string        `json:"why"`
-	Roles           []ExplainRole `json:"roles"`
-	Rules           []ExplainRule `json:"rules"`
-	RowsInReach     bool          `json:"rows_in_reach"`
-	Scoped          bool          `json:"scoped"`
-	AccountDisabled bool          `json:"account_disabled"`
-	Group           string        `json:"group"`
-	GroupName       string        `json:"group_name"`
+	Verdict    string        `json:"verdict"`
+	Reason     string        `json:"reason"`
+	AnchoredAt string        `json:"anchored_at"`
+	Roles      []ExplainRole `json:"roles"`
+	Rules      []ExplainRule `json:"rules"`
+	Rows       ExplainRows   `json:"rows"`
+}
+
+// ExplainRows is the rows part of an Explanation: whether the resource
+// is split by group, whether its rows are visible, and the role and
+// group path the rows are seen through.
+type ExplainRows struct {
+	Scoped           bool   `json:"scoped"`
+	Visible          bool   `json:"visible"`
+	ThroughRole      string `json:"through_role"`
+	ThroughGroupPath string `json:"through_group_path"`
 }
 
 // ExplainRole is one role the account holds, with whether it reaches the
 // group the question is about.
 type ExplainRole struct {
-	Role    string `json:"role"`
-	Group   string `json:"group"`
-	Reaches bool   `json:"reaches"`
+	RoleID    string `json:"role_id"`
+	RoleName  string `json:"role_name"`
+	GroupID   string `json:"group_id"`
+	GroupPath string `json:"group_path"`
+	Origin    string `json:"origin"`
+	Reaches   bool   `json:"reaches"`
 }
 
 // ExplainRule is one rule matching the question.
 type ExplainRule struct {
+	RoleID      string `json:"role_id"`
+	RoleName    string `json:"role_name"`
+	GroupPath   string `json:"group_path"`
 	Effect      string `json:"effect"`
-	Role        string `json:"role"`
 	Conditional bool   `json:"conditional"`
 }
 
@@ -147,17 +159,30 @@ func ActionVerb(action string) string {
 
 // ExplainLines renders an Explanation as a verdict sentence and the three
 // numbered steps. groupName names the group the question is about.
-func ExplainLines(e Explanation, name, resource, action, groupName string) (string, []ExplainStep) {
+// groupNameFor maps an ltree group path to a display name; when omitted
+// or when it returns "", the path's last segment is used.
+func ExplainLines(e Explanation, name, resource, action, groupName string, groupNameFor ...func(string) string) (string, []ExplainStep) {
 	verb := ActionVerb(action)
+	lookup := func(path string) string {
+		if len(groupNameFor) > 0 && groupNameFor[0] != nil {
+			if n := groupNameFor[0](path); n != "" {
+				return n
+			}
+		}
+		if i := strings.LastIndex(path, "."); i >= 0 {
+			return path[i+1:]
+		}
+		return path
+	}
 	var verdict string
 	switch e.Verdict {
 	case "yes":
 		verdict = fmt.Sprintf("Yes. %s can %s %s in %s.", name, verb, resource, groupName)
-	case "depends_on_row":
+	case "depends":
 		verdict = fmt.Sprintf("It depends on the row. %s can %s some %s in %s.", name, verb, resource, groupName)
 	default:
 		why := ""
-		switch e.Why {
+		switch e.Reason {
 		case "deny_rule":
 			why = "a deny rule wins"
 		case "no_rule":
@@ -170,20 +195,20 @@ func ExplainLines(e Explanation, name, resource, action, groupName string) (stri
 		verdict = fmt.Sprintf("No. %s cannot %s %s in %s: %s.", name, verb, resource, groupName, why)
 	}
 	steps := []ExplainStep{
-		{Title: fmt.Sprintf("Roles %s holds", name), Lines: explainRoleLines(e.Roles)},
+		{Title: fmt.Sprintf("Roles %s holds", name), Lines: explainRoleLines(e.Roles, lookup)},
 		{Title: fmt.Sprintf("Rules about %s %s", verb, resource), Lines: explainRuleLines(e.Rules)},
-		{Title: fmt.Sprintf("Rows in %s", groupName), Lines: explainRowLines(e, name, groupName)},
+		{Title: fmt.Sprintf("Rows in %s", groupName), Lines: explainRowLines(e, name, groupName, lookup)},
 	}
 	return verdict, steps
 }
 
-func explainRoleLines(roles []ExplainRole) []string {
+func explainRoleLines(roles []ExplainRole, lookup func(string) string) []string {
 	if len(roles) == 0 {
 		return []string{"Holds no role in any group."}
 	}
 	lines := make([]string, 0, len(roles))
 	for _, r := range roles {
-		line := fmt.Sprintf("%s, held at %s", r.Role, r.Group)
+		line := fmt.Sprintf("%s, held at %s", r.RoleName, lookup(r.GroupPath))
 		if !r.Reaches {
 			line += " (does not count for this)"
 		}
@@ -206,7 +231,7 @@ func explainRuleLines(rules []ExplainRule) []string {
 		} else {
 			hasAllow = true
 		}
-		line := fmt.Sprintf("%s, from %s", kind, r.Role)
+		line := fmt.Sprintf("%s, from %s", kind, r.RoleName)
 		if r.Conditional {
 			line += " (only for some rows)"
 		}
@@ -218,17 +243,12 @@ func explainRuleLines(rules []ExplainRule) []string {
 	return lines
 }
 
-func explainRowLines(e Explanation, name, groupName string) []string {
-	if !e.Scoped {
+func explainRowLines(e Explanation, name, groupName string, lookup func(string) string) []string {
+	if !e.Rows.Scoped {
 		return []string{"This is not split by group."}
 	}
-	if !e.RowsInReach {
+	if !e.Rows.Visible {
 		return []string{fmt.Sprintf("Holds no role at %s or above it, so rows there do not exist for %s.", groupName, name)}
 	}
-	for _, r := range e.Roles {
-		if r.Reaches {
-			return []string{fmt.Sprintf("Sees rows in %s through %s at %s.", groupName, r.Role, r.Group)}
-		}
-	}
-	return []string{fmt.Sprintf("Holds no role at %s or above it, so rows there do not exist for %s.", groupName, name)}
+	return []string{fmt.Sprintf("Sees rows in %s through %s at %s.", groupName, e.Rows.ThroughRole, lookup(e.Rows.ThroughGroupPath))}
 }

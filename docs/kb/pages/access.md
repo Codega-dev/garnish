@@ -89,11 +89,16 @@ live in `app/access` so the pages only wire them.
   the three numbered steps are asked again whenever one of the three
   inputs changes. With "What" empty the area reads "Choose what to
   check." The verdict line is success tone for yes, error tone for no,
-  warning tone for depends-on-the-row, and a refusal shows the
-  server's sentence in place of the verdict (steps cleared). The
-  steps are `access.ExplainLines` over the `POST /access/explain`
-  answer: roles held, rules about the verb and resource, and rows in
-  the group.
+  warning tone for depends (reason `depends_on_row`), and a refusal
+  shows the server's sentence in place of the verdict (steps cleared).
+  The steps are `access.ExplainLines` over the `POST /access/explain`
+  answer: `verdict` (`yes`/`no`/`depends`), `reason` (`allowed`,
+  `deny_rule`, `no_rule`, `rows_out_of_reach`, `account_disabled`,
+  `depends_on_row`), `anchored_at`, `roles` (`role_id`, `role_name`,
+  `group_id`, `group_path`, `origin`, `reaches`), `rules` (`role_id`,
+  `role_name`, `group_path`, `effect`, `conditional`) and nested
+  `rows` (`scoped`, `visible`, `through_role`, `through_group_path`).
+  Group paths are ltree paths rendered as group names.
 - A server step is one per entry: `membership` for an address with an
   account (their open sessions end and they sign in again), `already_member`
   for an account already holding that role here, `invite` for an address

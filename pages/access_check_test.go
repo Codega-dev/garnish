@@ -21,9 +21,10 @@ func checkStubClient(t *testing.T) *access.Client {
 		if r.URL.Path == "/access/explain" {
 			_, _ = io.Copy(io.Discard, r.Body)
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"verdict": "yes", "why": "", "scoped": true, "rows_in_reach": true,
-				"roles": []map[string]any{{"role": "editor", "group": "Sales", "reaches": true}},
-				"rules": []map[string]any{{"effect": "allow", "role": "editor", "conditional": false}},
+				"verdict": "yes", "reason": "allowed", "anchored_at": "system.acme.sales",
+				"rows":  map[string]any{"scoped": true, "visible": true, "through_role": "editor", "through_group_path": "system.acme.sales"},
+				"roles": []map[string]any{{"role_id": "r1", "role_name": "editor", "group_id": "sales", "group_path": "system.acme.sales", "origin": "", "reaches": true}},
+				"rules": []map[string]any{{"role_id": "r1", "role_name": "editor", "group_path": "system.acme.sales", "effect": "allow", "conditional": false}},
 			})
 			return
 		}
