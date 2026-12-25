@@ -83,11 +83,7 @@ func (l *NotesList) SetNotes(rows []NoteRow) {
 	l.src.Reseed(rows)
 	n := len(rows)
 	if l.caption != nil {
-		if n > 0 {
-			l.caption.SetText(countOf(n, "open note"))
-		} else {
-			l.caption.SetText("")
-		}
+		l.caption.SetText(countOf(n, "open note"))
 		l.caption.Base().SetVisible(n > 0)
 	}
 	if l.rowsBox != nil {

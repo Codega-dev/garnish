@@ -21,6 +21,7 @@ import (
 func (notesList *NotesList) Build() {
 	notesList.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	notesList.SetStretch(1, 1)
+	notesList.SetMinSize(theme.Active().Tokens.Space(12), theme.Active().Tokens.Space(12))
 	design_notes_caption := inputs.NewLabel("design-notes-caption", "")
 	design_notes_caption.SetVisible(false)
 	design_notes_caption.Typography = theme.UITextStyleCaption

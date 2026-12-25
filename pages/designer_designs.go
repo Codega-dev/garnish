@@ -152,6 +152,7 @@ func (d *Designer) populateSideTabs() {
 		d.sideTabs.SetTabHidden(d.sideTabs.RailLen()-1, true)
 	}
 	d.notesList, _ = core.FindByID(d, "design-notes").(*cards.NotesList)
+	d.watchNotesActivated()
 	if idx := d.sideNotesIndex(); idx >= 0 {
 		d.sideTabs.SetTabHidden(idx, true)
 	}

@@ -113,7 +113,17 @@ func (designer *Designer) Build() {
 	// Wires
 	designs_list.SubscribeDesignActivated(func(v cards.DesignRow) { designer.designActivated(v) })
 	designs_list.SubscribeNewDesignRequested(func() { designer.showNewDesignTab() })
-	design_notes.SubscribeNoteActivated(func(v cards.NoteRow) { designer.noteActivated(v) })
+}
+
+// watchNotesActivated connects the Notes tab's row activation to the active
+// design's note jump. It lives in this designer-owned file with the page's
+// other wires.
+func (designer *Designer) watchNotesActivated() func() {
+	list, _ := core.FindByID(designer, "design-notes").(*cards.NotesList)
+	if list == nil {
+		return func() {}
+	}
+	return list.SubscribeNoteActivated(func(v cards.NoteRow) { designer.noteActivated(v) })
 }
 
 // watchDesignNotes subscribes fn to panel's notes-changed signal. It lives
