@@ -61,8 +61,8 @@ func TestApplyChangesOrderAndRefusal(t *testing.T) {
 	cat := BuildCatalog(CatalogInput{Tables: []SchemaTable{{Name: "Invoices", Fragment: "core"}}})
 	before := GridFromRules(cat, []Rule{{ID: "rp-1", Resource: "invoices", Action: "read", Effect: "allow"}})
 	after := cloneTestGrid(before)
-	after.Cells[CellKeyFor("invoices", "read")] = Cell{State: CellDeny}
-	after.Cells[CellKeyFor("invoices", "write")] = Cell{State: CellAllow}
+	after.Resolved[CellKeyFor("invoices", "read")] = Cell{State: CellDeny}
+	after.Resolved[CellKeyFor("invoices", "write")] = Cell{State: CellAllow}
 	changes := DiffRules(before, after)
 	if len(changes) != 2 || changes[0].Kind != ChangeUpdate || changes[1].Kind != ChangeCreate {
 		t.Fatalf("changes = %+v, want update then create", changes)
@@ -87,9 +87,9 @@ func TestApplyChangesOrderAndRefusal(t *testing.T) {
 }
 
 func cloneTestGrid(g Grid) Grid {
-	cells := make(map[CellKey]Cell, len(g.Cells))
-	for k, v := range g.Cells {
+	cells := make(map[CellKey]Cell, len(g.Resolved))
+	for k, v := range g.Resolved {
 		cells[k] = v
 	}
-	return Grid{Catalog: g.Catalog, Cells: cells, Rules: append([]Rule(nil), g.Rules...), Other: append([]Rule(nil), g.Other...)}
+	return Grid{Catalog: g.Catalog, Resolved: cells, Rules: append([]Rule(nil), g.Rules...), Other: append([]Rule(nil), g.Other...)}
 }

@@ -4,6 +4,10 @@
 package pages
 
 import (
+	"fmt"
+	"strings"
+
+	"example.com/garnish/app/access"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -84,4 +88,132 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_switch.SubscribeChanged(func(v int) { accessRoleEditor.onSwitch(v) })
 	editor_discard.SubscribeClicked(func() { accessRoleEditor.discard() })
 	editor_save.SubscribeClicked(func() { accessRoleEditor.save() })
+}
+
+func (e *AccessRoleEditor) cellButton(r access.Row, action, section string) core.Widget {
+	has := false
+	for _, a := range r.Actions {
+		if a == action {
+			has = true
+		}
+	}
+	if !has {
+		return inputs.NewLabel("editor-empty-"+r.Resource+"-"+action, "")
+	}
+	cell, _ := e.edited.CellFor(r.Resource, action)
+	b := inputs.NewButton("editor-cell-"+r.Resource+"-"+action, "")
+	b.SetVariant(theme.ButtonText)
+	switch cell.State {
+	case access.CellAllow:
+		b.SetIconName(theme.IconCheck)
+	case access.CellDeny:
+		b.SetIconName(theme.IconClose)
+		b.SetTooltip("deny")
+	}
+	if cell.Conditional {
+		b.SetTooltip("if")
+	}
+	b.SubscribeClicked(func() { e.selectCell(r, action, section) })
+	return b
+}
+
+func (e *AccessRoleEditor) render() {
+	if e.title != nil {
+		e.title.SetText(e.detail_.Name)
+	}
+	if e.chips != nil {
+		kids := []core.Widget{
+			inputs.NewStatusChip("editor-chip-group", "Role in "+e.groupPath, "", inputs.ToneNeutral),
+			inputs.NewStatusChip("editor-chip-held", fmt.Sprintf("Held by %d people", e.detail_.MemberCount), "", inputs.ToneNeutral),
+		}
+		if e.detail_.Template != "" {
+			kids = append(kids, inputs.NewStatusChip("editor-chip-template", "From template "+e.detail_.Template, "", inputs.ToneNeutral))
+		}
+		// hand-compose: dynamic role grid stamped from server data at run time 2026-12-25
+		e.chips.SetChildren(kids)
+		e.chips.SetVisible(true)
+	}
+	if e.templateMsg != nil {
+		if e.detail_.Template != "" {
+			e.templateMsg.SetText("This role comes from a module template. Enabling the module again resets its rules to the template.")
+			e.templateMsg.SetVisible(true)
+		} else {
+			e.templateMsg.SetVisible(false)
+		}
+	}
+	ro := e.readOnlyReason()
+	if e.readonlyMsg != nil {
+		if ro != "" {
+			e.readonlyMsg.SetText(ro)
+			e.readonlyMsg.SetVisible(true)
+		} else {
+			e.readonlyMsg.SetVisible(false)
+		}
+	}
+	if e.discardBtn != nil {
+		e.discardBtn.SetVisible(ro == "")
+	}
+	if e.saveBtn != nil {
+		e.saveBtn.SetVisible(ro == "")
+	}
+	if e.switchGroup != nil {
+		e.switchGroup.SetVisible(ro == "" && e.selected != nil)
+	}
+	e.renderGrid()
+	e.renderDetail()
+	e.renderSummary()
+	e.renderStatus()
+}
+
+func (e *AccessRoleEditor) renderGrid() {
+	if e.grid == nil {
+		return
+	}
+	kids := make([]core.Widget, 0, len(e.catalog.Sections)*2)
+	for _, s := range e.catalog.Sections {
+		kids = append(kids, inputs.NewLabel("editor-section-"+strings.ToLower(s.Name), s.Name))
+		actions := sectionActions(s)
+		headerKids := []core.Widget{inputs.NewLabel("editor-hdr-res-"+strings.ToLower(s.Name), "Resource")}
+		for _, a := range actions {
+			headerKids = append(headerKids, inputs.NewLabel("editor-hdr-"+a+"-"+strings.ToLower(s.Name), access.ColumnTitle(s.Name, a)))
+		}
+		header := inputs.NewContainer("editor-hdr-" + strings.ToLower(s.Name))
+		header.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+		// hand-compose: dynamic role grid stamped from server data at run time 2026-12-25
+		header.SetChildren(headerKids)
+		kids = append(kids, header)
+		for _, r := range s.Rows {
+			rowKids := []core.Widget{inputs.NewLabel("editor-label-"+r.Resource, r.Label)}
+			for _, a := range actions {
+				rowKids = append(rowKids, e.cellButton(r, a, s.Name))
+			}
+			row := inputs.NewContainer("editor-row-" + r.Resource)
+			row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+			// hand-compose: dynamic role grid stamped from server data at run time 2026-12-25
+			row.SetChildren(rowKids)
+			kids = append(kids, row)
+		}
+	}
+	if len(e.edited.Other) > 0 {
+		kids = append(kids, inputs.NewLabel("editor-section-other", "Other rules"))
+		for _, ru := range e.edited.Other {
+			kids = append(kids, inputs.NewLabel("editor-other-"+ru.ID, ru.Resource+" "+ru.Action+" "+ru.Effect))
+		}
+	}
+	// hand-compose: dynamic role grid stamped from server data at run time 2026-12-25
+	e.grid.SetChildren(kids)
+	e.grid.SetVisible(true)
+}
+
+func (e *AccessRoleEditor) renderSummary() {
+	if e.summary == nil {
+		return
+	}
+	kids := make([]core.Widget, 0, len(access.Summary(e.edited)))
+	for _, s := range access.Summary(e.edited) {
+		kids = append(kids, inputs.NewLabel("editor-summary-line", s))
+	}
+	// hand-compose: dynamic role grid stamped from server data at run time 2026-12-25
+	e.summary.SetChildren(kids)
+	e.summary.SetVisible(true)
 }

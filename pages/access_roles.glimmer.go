@@ -4,6 +4,9 @@
 package pages
 
 import (
+	"fmt"
+
+	"example.com/garnish/app/access"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -78,4 +81,43 @@ func (accessRoles *AccessRoles) Build() {
 	roles_new_ok.SubscribeClicked(func() { accessRoles.confirmNew() })
 	roles_delete_cancel.SubscribeClicked(func() { accessRoles.cancelDelete() })
 	roles_delete_ok.SubscribeClicked(func() { accessRoles.confirmDelete() })
+}
+
+func (p *AccessRoles) cellFor(node *inputs.TreeNode, col int) core.Widget {
+	if node == nil || node.IsSubheader {
+		return nil
+	}
+	r, ok := node.Record["role"].(access.RoleSummary)
+	if !ok {
+		return nil
+	}
+	switch col {
+	case 0:
+		return inputs.NewLabel("roles-"+r.ID+"-name", r.Name)
+	case 1:
+		if r.Template == "" {
+			return nil
+		}
+		return inputs.NewStatusChip("roles-"+r.ID+"-template", "Template "+r.Template, "", inputs.ToneNeutral)
+	case 2:
+		return inputs.NewLabel("roles-"+r.ID+"-held", fmt.Sprintf("%d", r.MemberCount))
+	case 3:
+		if !r.HasDeny {
+			return nil
+		}
+		return inputs.NewStatusChip("roles-"+r.ID+"-deny", "Has deny rules", "", inputs.ToneWarning)
+	case 4:
+		open := inputs.NewButton("roles-"+r.ID+"-open", "Open")
+		open.SetVariant(theme.ButtonText)
+		open.SubscribeClicked(func() { p.openRole(r) })
+		if r.MemberCount > 0 || r.Managed() {
+			return open
+		}
+		del := inputs.NewButton("roles-"+r.ID+"-delete", "Delete")
+		del.SetVariant(theme.ButtonText)
+		del.SubscribeClicked(func() { p.askDelete(r) })
+		return newCellBox("roles-"+r.ID+"-actions",
+			layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)), open, del)
+	}
+	return nil
 }

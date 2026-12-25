@@ -90,12 +90,12 @@ func TestGridFromRules(t *testing.T) {
 }
 
 func edited(g Grid, resource, action string, state CellState) Grid {
-	cells := make(map[CellKey]Cell, len(g.Cells))
-	for k, v := range g.Cells {
+	cells := make(map[CellKey]Cell, len(g.Resolved))
+	for k, v := range g.Resolved {
 		cells[k] = v
 	}
-	g.Cells = cells
-	g.Cells[CellKeyFor(resource, action)] = Cell{State: state}
+	g.Resolved = cells
+	g.Resolved[CellKeyFor(resource, action)] = Cell{State: state}
 	return g
 }
 

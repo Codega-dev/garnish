@@ -189,10 +189,10 @@ func CellKeyFor(resource, action string) CellKey { return CellKey{Resource: reso
 // Grid is a catalog's cells resolved from a set of rules, plus the rules
 // themselves and the rules outside the catalog.
 type Grid struct {
-	Catalog Catalog
-	Cells   map[CellKey]Cell
-	Rules   []Rule
-	Other   []Rule
+	Catalog  Catalog
+	Resolved map[CellKey]Cell
+	Rules    []Rule
+	Other    []Rule
 }
 
 // CellFor returns the cell for a resource/action, and whether the catalog
@@ -201,7 +201,7 @@ func (g Grid) CellFor(resource, action string) (Cell, bool) {
 	if !g.hasCell(resource, action) {
 		return Cell{}, false
 	}
-	if c, ok := g.Cells[CellKeyFor(resource, action)]; ok {
+	if c, ok := g.Resolved[CellKeyFor(resource, action)]; ok {
 		return c, true
 	}
 	return Cell{State: CellNone}, true
@@ -226,14 +226,14 @@ func (g Grid) hasCell(resource, action string) bool {
 // GridFromRules resolves rules onto the catalog: deny wins over allow in
 // a cell, and a rule outside the catalog goes to the Other rules section.
 func GridFromRules(cat Catalog, rules []Rule) Grid {
-	g := Grid{Catalog: cat, Cells: map[CellKey]Cell{}, Rules: append([]Rule(nil), rules...)}
+	g := Grid{Catalog: cat, Resolved: map[CellKey]Cell{}, Rules: append([]Rule(nil), rules...)}
 	for _, r := range rules {
 		if !g.hasCell(r.Resource, r.Action) {
 			g.Other = append(g.Other, r)
 			continue
 		}
 		k := CellKeyFor(r.Resource, r.Action)
-		c := g.Cells[k]
+		c := g.Resolved[k]
 		if r.Conditional {
 			c.Conditional = true
 		}
@@ -242,7 +242,7 @@ func GridFromRules(cat Catalog, rules []Rule) Grid {
 		} else if c.State != CellDeny {
 			c.State = CellAllow
 		}
-		g.Cells[k] = c
+		g.Resolved[k] = c
 	}
 	return g
 }
@@ -270,8 +270,8 @@ func DiffRules(before, after Grid) []Change {
 		for _, r := range s.Rows {
 			for _, a := range r.Actions {
 				k := CellKeyFor(r.Resource, a)
-				b, _ := before.Cells[k]
-				af, ok := after.Cells[k]
+				b, _ := before.Resolved[k]
+				af, ok := after.Resolved[k]
 				if !ok {
 					continue
 				}
