@@ -28,6 +28,9 @@ func (proseTabPane *ProseTabPane) Build() {
 	canvas.Fill = theme.ColorValue{Token: "SurfaceDim"}
 	canvas.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitLg), Top: theme.Active().Tokens.Space(theme.InsetUnitLg), Right: theme.Active().Tokens.Space(theme.InsetUnitLg), Bottom: theme.Active().Tokens.Space(theme.InsetUnitLg)}})
 	canvas.SetStretch(1, 1)
+	meta := editors.NewMetaPanel(proseTabPane.ID() + "-meta")
+	meta.SetVisible(false)
+	canvas.AddChild(meta)
 	doc := editors.NewEditor(proseTabPane.ID()+"-doc", nil)
 	doc.Fill = theme.ColorValue{Token: "Surface"}
 	doc.SetStretch(1, 1)

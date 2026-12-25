@@ -33,6 +33,11 @@ func (page *Page) Build() {
 	files_editors_slot := core.NewBaseWidget("files-editors-slot")
 	files_editors_slot.SetLayout(layout.NewVerticalLayout(0))
 	files_editors_slot.SetStretch(4, 0)
+	docpage_header := inputs.NewContainer("docpage-header")
+	catalog.ApplyVariant(docpage_header, "Container", "Plain")
+	docpage_header.SetLayout(layout.NewVerticalLayout(0))
+	docpage_header.SetVisible(false)
+	files_editors_slot.AddChild(docpage_header)
 	files_editors_title := inputs.NewLabel("files-editors-title", "Double-click a file in the explorer to open it")
 	files_editors_slot.AddChild(files_editors_title)
 	file_browser_alert := inputs.NewNotificationList("file-browser-alert")
@@ -44,4 +49,7 @@ func (page *Page) Build() {
 	files_editors_slot.AddChild(files_editors_tabs)
 	files_page_outer.AddChild(files_editors_slot)
 	page.AddChild(files_page_outer)
+
+	// Wires
+	files_editors_tabs.SubscribeTabChanged(func(_ int) { page.tabChanged() })
 }

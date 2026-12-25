@@ -22,6 +22,60 @@ other text file as plain text. It hides binary files. `Rebind` points a wired
 page at another backend; close the tabs first (`CloseAllEditors`), because an
 open tab saves through whatever backend the page has when it saves.
 
+## Hooks
+
+Set `Page.Options` before `Wire`. Every field is optional.
+
+| Field | What it does | Default |
+|---|---|---|
+| `ExtraRoots` | adds explorer roots after the backend's own | none |
+| `Openers` | builds the tab for a file extension | the page's own editors |
+| `CollabChannel` | names the relay channel for a path | `doc.` and the path |
+| `Reviews` | stores comments and suggestions | they last as long as the tab |
+| `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel | the page's settings, panel hidden |
+| `OnActivePath` | hears which path is in front, `""` for none | nothing |
+
+And on the page itself:
+
+- `OpenPath` opens a path from outside, for example from a deep link. Before
+  `Wire` it waits.
+- `Header` is a hidden container above the tabs for the host's own widgets.
+- `SetEditable` turns editing off and on for the whole page while it runs. Off
+  writes nothing and keeps unsaved edits in their tabs.
+- `SaveAll` sends one batch when the backend is a `files.Batcher`: either every
+  tab is saved or none is, and each tab reports its own error. With any other
+  backend each tab saves by itself, and one failure does not stop the others.
+- `FocusedEditor` and `SaveAll` are what a host binds its Save commands to. A
+  host that binds Undo checks `Editable` first: the editor's own `Undo` does
+  not.
+
+### The channel and the document it names
+
+A session has three things that must name the same document: the channel, the
+backend's path, and the saved bytes. When a peer announces a save, the others
+read the file back through the page's backend and compare its hash with the
+announced one, and they refuse the save when it differs. So a host that puts a
+draft id in the channel must give the page a backend that reads that draft. A
+backend that changes the bytes as it writes them makes every such check fail.
+
+### Comments and suggestions
+
+Suggestions are marks on the text, so co-editors see them as they are made.
+Comments are not part of the text and do not reach co-editors. Neither is in
+the markdown file: without a `ReviewStore` both are gone when the tab closes.
+
+With a `ReviewStore`, the page loads the state after a markdown file opens and
+saves it after a thread changes and after the file is saved. A `.docx` file
+carries its own comments and does not use the store. `Save` names the version
+the state was edited from, and the store merges. That version moves only when
+the editor holds what the store answered with, so a merge never takes another
+person's thread for a deleted one.
+
+Nothing is stored yet. The two calls that read and write an editor's review
+state wait for glimmer's review API and go in `reviewCodec`
+(`docpage/review.go`). Until then a page with a store says so in a message and
+never calls `Save`, which could overwrite what is stored.
+
 ## No designer packages
 
 `docpage` reaches neither the document model nor the widget catalog.
@@ -65,8 +119,9 @@ replaced `cards.CommentPanel`.
   tints every open attached thread through `SetMarkHighlights` (the panel's old
   `jumpTo` / `syncHighlights`, now `EditorSource.Jump` / `SyncHighlights`).
   Editing the document republishes, so statuses stay honest.
-- **Persistence** is unchanged: session-local, with DOCX tabs seeded from the
-  flavor. A live collab session re-signs the source with the vouched peer id
+- **Persistence** is session-local unless the host sets a `ReviewStore` (see
+  [Comments and suggestions](#comments-and-suggestions)), with DOCX tabs seeded
+  from the flavor. A live collab session re-signs the source with the vouched peer id
   (`EditorSource.SetAuthor`).
 
 ## Editor toolbar font picker

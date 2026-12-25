@@ -1,5 +1,7 @@
 package docpage
 
+import "sort"
+
 // This file is the page's half of the unsaved-changes flow: what is dirty. The
 // prompt a dirty tab shows when it closes is confirmCloseEditorTab. A host that
 // guards its window adds HasUnsavedChanges and DirtyEditorPaths to its own.
@@ -23,5 +25,6 @@ func (p *Page) DirtyEditorPaths() []string {
 			out = append(out, path)
 		}
 	}
+	sort.Strings(out)
 	return out
 }

@@ -35,10 +35,16 @@ const replySep = ".r"
 // fresh, and every mutation (or editor change, which can orphan an anchor)
 // republishes ChangeReload.
 type EditorSource struct {
-	store   *editors.CommentStore
-	ed      *editors.Editor
-	author  string
-	changes core.Publisher[data.Change[inputs.Comment]]
+	// OnThreadsChanged, when set, runs after a thread is opened, answered,
+	// resolved or reopened here. It does not run for an edit to the text or
+	// for SetStore, so a host can save on it.
+	OnThreadsChanged func()
+
+	store    *editors.CommentStore
+	ed       *editors.Editor
+	author   string
+	readOnly bool
+	changes  core.Publisher[data.Change[inputs.Comment]]
 }
 
 var _ inputs.DiscussionSource = (*EditorSource)(nil)
@@ -79,6 +85,18 @@ func (s *EditorSource) SetAuthor(author string) {
 	}
 	s.author = author
 	s.Reload()
+}
+
+// SetReadOnly turns commenting off (true) or on. While it is off, Add, Reply
+// and SetOpen do nothing; the threads still show and Jump still works.
+func (s *EditorSource) SetReadOnly(on bool) { s.readOnly = on }
+
+// threadsChanged republishes the set after a change made here.
+func (s *EditorSource) threadsChanged() {
+	s.Reload()
+	if s.OnThreadsChanged != nil {
+		s.OnThreadsChanged()
+	}
 }
 
 // Changes is the broadcast point the bound Discussion watches.
@@ -173,7 +191,7 @@ func Modes() []inputs.DiscussionMode {
 // Add opens a thread on the editor's selection (or the whole document when
 // onDocument) and returns its id; "" when there is nothing to anchor to.
 func (s *EditorSource) Add(onDocument bool, text string) string {
-	if s.store == nil || s.ed == nil || strings.TrimSpace(text) == "" {
+	if s.readOnly || s.store == nil || s.ed == nil || strings.TrimSpace(text) == "" {
 		return ""
 	}
 	anchor := editors.AnchorForRange(s.ed.Doc, s.ed.Selection)
@@ -182,26 +200,26 @@ func (s *EditorSource) Add(onDocument bool, text string) string {
 	}
 	th := s.store.Add(anchor, s.author, text)
 	s.SyncHighlights()
-	s.Reload()
+	s.threadsChanged()
 	return th.ID
 }
 
 // Reply appends a follow-up to the thread id (or the thread of a reply id).
 func (s *EditorSource) Reply(id, text string) {
 	th := s.threadOf(id)
-	if th == nil || strings.TrimSpace(text) == "" {
+	if s.readOnly || th == nil || strings.TrimSpace(text) == "" {
 		return
 	}
 	s.store.Reply(th.ID, s.author, text, time.Now().Unix())
-	s.Reload()
+	s.threadsChanged()
 }
 
 // SetOpen resolves (false) or reopens (true) a thread.
 func (s *EditorSource) SetOpen(id string, open bool) {
-	if th := s.threadOf(id); th != nil {
+	if th := s.threadOf(id); th != nil && !s.readOnly {
 		s.store.SetOpen(th.ID, open)
 		s.SyncHighlights()
-		s.Reload()
+		s.threadsChanged()
 	}
 }
 

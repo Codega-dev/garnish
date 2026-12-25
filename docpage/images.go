@@ -103,7 +103,7 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 			// onto the same snapshot harmlessly.
 			ed.PostRemote(func() {
 				if !ed.IsDirty() {
-					ed.Reload(src)
+					p.reloadKeepingReview(docPath, ed, src)
 				}
 			})
 		}

@@ -50,15 +50,20 @@ var (
 	errNoExecutor = errors.New("collab: no executor for identity resolution")
 )
 
-// Config builds a Session. DocID keys the channel (`doc.`+DocID — the
-// file path in Files); Editor and Log are the bound pair (Log mutates
+// Config builds a Session. DocID names the document (the file path in the
+// document page) and, unless Channel says otherwise, keys the channel
+// (`doc.`+DocID); Editor and Log are the bound pair (Log mutates
 // Editor.Doc); Relay nil means local-only (merge log still tracks, no
 // transport). PeerID skips server identity resolution (tests, or a host
 // that already resolved it); Exec serves the users query when PeerID is
 // empty. Flavor + ResolveEmbed rebuild inbound node subtrees (nil flavor
 // falls back to generic shells; nil resolver keeps placeholder embeds).
 type Config struct {
-	DocID        string
+	DocID string
+	// Channel is the relay channel; "" means `doc.`+DocID. A host whose paths
+	// name more than one document (a draft and the published page) gives each
+	// its own channel, and a ReadSaved that reads the same one back.
+	Channel      string
 	Editor       *editors.Editor
 	Log          *editors.MergeOpLog
 	Relay        Relay
@@ -126,9 +131,13 @@ type epochRef struct {
 // New binds (but does not start) a Session. Start hooks the log and, when
 // a Relay is configured, resolves identity and opens the transport.
 func New(cfg Config) *Session {
+	channel := cfg.Channel
+	if channel == "" {
+		channel = "doc." + cfg.DocID
+	}
 	return &Session{
 		cfg:          cfg,
-		channel:      "doc." + cfg.DocID,
+		channel:      channel,
 		ed:           cfg.Editor,
 		log:          cfg.Log,
 		seen:         map[opKey]struct{}{},

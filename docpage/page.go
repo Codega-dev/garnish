@@ -33,8 +33,9 @@ import (
 // The shell topics the page's messages go out on: the operation, then the path.
 // A failure and the success that replaces it share one topic.
 const (
-	saveTopic = "save:"
-	openTopic = "open:"
+	saveTopic   = "save:"
+	openTopic   = "open:"
+	reviewTopic = "review:"
 )
 
 // Page is the document page: a file explorer beside a strip of editor tabs,
@@ -46,9 +47,11 @@ const (
 // **invariant:** openEditors and editorByPath are always mutually
 // consistent: a path present in one is present in both. Dirty tracking
 // is delegated to each editor's IsDirty(); no parallel baseline map.
-// **invariant:** collabSessions keys are a subset of editorByPath keys:
-// a session exists only for an open editor, and closing the tab closes
-// the session.
+// **invariant:** collabSessions keys and reviews keys are subsets of
+// editorByPath keys: a session or a review sync exists only for an open editor,
+// and closing the tab ends both.
+// **invariant:** while editing is off the page writes nothing to the backend,
+// and no key or command in it changes a document; co-editors' changes arrive.
 type Page struct {
 	*core.BaseWidget
 	// Options are the host's hooks. Set them before Wire; the zero value is a
@@ -81,6 +84,21 @@ type Page struct {
 	// toolbar only for font-aware flavors (SupportsFonts) when this is set.
 	fonts      *fontstore.Env
 	localFonts *localfonts.PickerState
+	// reviews is the ReviewStore's side of each open markdown tab, keyed by
+	// path; codec reads and writes the state it carries.
+	reviews map[string]*reviewSync
+	codec   reviewCodec
+	// readOnly is SetEditable(false); edits holds the explorer's editing hooks
+	// meanwhile.
+	readOnly bool
+	edits    *explorerEdits
+	// activePath is the path last given to Options.OnActivePath. tabsMoving
+	// is set while a tab is added or removed, when tab indices and
+	// openEditors disagree.
+	activePath string
+	tabsMoving bool
+	// opening holds paths OpenPath was given before Wire.
+	opening []string
 }
 
 // UseFS sets the storage backend that opens and saves go through, and the root
@@ -152,8 +170,10 @@ func New() *Page {
 		openEditors:    map[string]int{},
 		editorByPath:   map[string]*editors.Editor{},
 		collabSessions: map[string]*collab.Session{},
+		codec:          noReviewCodec{},
 	}
 	p.Build()
+	p.OnUpdate = p.hideCommentActions
 	return p
 }
 
@@ -196,7 +216,7 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	if p.fs == nil {
 		p.UseFS(files.NewMemFS(), "/")
 	}
-	fe.SetFS(p.fs)
+	p.bindExplorer(fe)
 	// Surface any FS operation failure — a failed create / rename / delete, or
 	// a listing / connection error — in the inline alert. Without this the op
 	// vanishes silently and the user can't tell why nothing happened. The
@@ -214,12 +234,20 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	fe.NewFileBase = "untitled"
 	fe.SetRoots(p.explorerRoots())
 	fe.SubscribeOpenFile(p.openFileEntry)
+	for _, file := range p.opening {
+		p.OpenPath(file)
+	}
+	p.opening = nil
 }
 
 // OpenPath opens the file at path, as the backend names it, in an editor tab;
 // a file that is already open has its tab selected. A read or parse failure
-// shows in the page's alert.
+// shows in the page's alert. Before Wire it waits for Wire.
 func (p *Page) OpenPath(file string) {
+	if p.editorsTabs == nil {
+		p.opening = append(p.opening, file)
+		return
+	}
 	p.openFileEntry(files.FileEntry{Path: file, Name: path.Base(file)})
 }
 
@@ -245,6 +273,11 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 			p.showOpenError(e.Path, "couldn't read file: "+rerr.Error())
 			return
 		}
+		// Opened twice before the first read came back: one tab is enough.
+		if idx, found := p.openEditors[e.Path]; found {
+			tabs.Select(idx)
+			return
+		}
 		// Building the editor parses the document; a malformed file
 		// shouldn't silently fail (or crash the app) — recover and
 		// surface it so the user sees why the file didn't open.
@@ -263,6 +296,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 			return
 		}
 		p.clearOpenError(e.Path) // a prior failure's alert shouldn't linger
+		p.tabsMoving = true
 		idx := tabs.Stack().Count()
 		tabs.AddTab(path.Base(e.Path), view)
 		tabs.Select(idx)
@@ -273,7 +307,13 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		tabs.SetTabBadge(idx, dot)
 		p.openEditors[e.Path] = idx
 		p.editorByPath[e.Path] = ed
+		p.tabsMoving = false
+		p.guardUndo(ed)
+		if p.readOnly {
+			p.applyEditable(e.Path)
+		}
 		p.attachCollab(e.Path, ed)
+		p.openReview(e.Path, ed)
 		// Dirty-dot tracking rides the editor's dirtyChanged publisher
 		// instead of recomputing Source() != baseline on every keystroke.
 		ed.SubscribeDirtyChanged(func(dirty bool) {
@@ -287,7 +327,44 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		if titleW := core.FindByID(p, "files-editors-title"); titleW != nil {
 			titleW.Base().SetVisible(false)
 		}
+		p.tabChanged()
 	})
+}
+
+// ActivePath returns the path of the tab in front, "" when none is open.
+func (p *Page) ActivePath() string {
+	if p.editorsTabs == nil {
+		return ""
+	}
+	for file, idx := range p.openEditors {
+		if idx == p.editorsTabs.Active() {
+			return file
+		}
+	}
+	return ""
+}
+
+// tabChanged tells the host when the tab in front is on another path.
+func (p *Page) tabChanged() {
+	if p.tabsMoving {
+		return
+	}
+	now := p.ActivePath()
+	if now == p.activePath {
+		return
+	}
+	p.activePath = now
+	if p.Options.OnActivePath != nil {
+		p.Options.OnActivePath(now)
+	}
+}
+
+// Header is an empty, hidden container above the editor tabs, for the host's
+// own widgets (a draft bar): fill it with SetContent and show it with
+// SetVisible.
+func (p *Page) Header() *inputs.Container {
+	c, _ := core.FindByID(p, "docpage-header").(*inputs.Container)
+	return c
 }
 
 // explorerRoots returns the page's top-level folders: the storage root, plus
@@ -327,13 +404,20 @@ func (p *Page) openEditorForPath(path, src string) (core.Widget, *editors.Editor
 		fl := editors.MarkdownFlavor{OnLoadImage: onLoad, StrikeCompletedTasks: true}
 		pane := NewProseTabPane(id)
 		ed := pane.Editor()
+		ed.Path = path
+		WireImagePaste(ed)
+		if p.Options.ConfigureMarkdown != nil {
+			p.Options.ConfigureMarkdown(MarkdownSetup{Path: path, Flavor: &fl, Editor: ed, Meta: pane.Meta()})
+		}
 		ed.SetFlavor(fl)
 		ed.Reload(src)
+		if pane.Meta().IsVisible() {
+			pane.Meta().Bind(ed)
+		}
 		// A formatting toolbar (Bold / Italic / headings / lists / image /
 		// table) rides above markdown tabs, same as the old standalone
 		// editor showed. The comment margin rides beside it.
 		p.Adopt(path, ed, pane.Toolbar())
-		WireImagePaste(ed)
 		prefetch(ed, src)
 		p.bindComments(pane.Comments(), ed)
 		return pane, ed
@@ -610,17 +694,22 @@ func commentAuthor() string {
 }
 
 // attachCollab swaps a newly opened editor onto a MergeOpLog and opens a
-// sync session when collab is enabled (UseCollab). With no relay the editor keeps its LocalOpLog and the save path
-// is untouched. Sessions resolve the peer ID at Start (bounded); failure
-// degrades to local-only, never to half-connected publishing.
+// sync session when collab is enabled (UseCollab). With no relay the editor
+// keeps its LocalOpLog and the save path is untouched. Sessions resolve the
+// peer ID at Start (bounded); failure degrades to local-only, never to
+// half-connected publishing.
 func (p *Page) attachCollab(path string, ed *editors.Editor) {
 	if p.collabRelay == nil || ed == nil || ed.Doc == nil {
 		return
 	}
 	mlog := editors.NewMergeOpLog(ed.Doc)
 	ed.OpLog = mlog
+	channel := "" // the session's own default, "doc." and the path
+	if p.Options.CollabChannel != nil {
+		channel = p.Options.CollabChannel(path)
+	}
 	sess := collab.New(collab.Config{
-		DocID: path, Editor: ed, Log: mlog,
+		DocID: path, Channel: channel, Editor: ed, Log: mlog,
 		Relay: p.collabRelay, Exec: p.collabExec,
 		Flavor: ed.Flavor, ResolveEmbed: collabEmbedFactory(ed.Flavor),
 		ReadSaved: func(done func([]byte, error)) {
@@ -727,6 +816,10 @@ func (p *Page) confirmCloseEditorTab(idx int, path string, ed *editors.Editor) {
 	dlg.AddAction(cancel)
 	dlg.AddAction(discard)
 	dlg.AddAction(save)
+	if p.readOnly {
+		save.SetVisible(false)
+		body.SetText("\"" + path + "\" has unsaved changes, and editing is off. Discard them?")
+	}
 	dlg.OpenIn(p)
 }
 
@@ -744,8 +837,10 @@ func (p *Page) removeEditorTab(idx int) {
 			break
 		}
 	}
+	p.tabsMoving = true
 	p.editorsTabs.RemoveTab(idx)
 	if closedPath != "" {
+		p.closeReview(closedPath)
 		delete(p.openEditors, closedPath)
 		delete(p.editorByPath, closedPath)
 		if s, ok := p.collabSessions[closedPath]; ok {
@@ -758,6 +853,8 @@ func (p *Page) removeEditorTab(idx int) {
 			p.openEditors[path] = i - 1
 		}
 	}
+	p.tabsMoving = false
+	p.tabChanged()
 }
 
 // removeEditorTabByPath drops the tab open on path, if any. The async save
@@ -774,44 +871,62 @@ func (p *Page) removeEditorTabByPath(path string) {
 // persistEditor is the editor.OnSave callback: write src to disk under
 // path, then MarkSaved on success so the editor clears its dirty flag and
 // the tab's dirty dot via SubscribeDirtyChanged. Toast reporting matches
-// the file.save command behavior. .docx tabs save through the
-// flavor's binary channel (SaveDocx); dirty tracking still rides the
-// markdown Source proxy, which is deterministic for a given tree.
+// the file.save command behavior. While editing is off it writes nothing.
 func (p *Page) persistEditor(path, src string) {
 	if p.fs == nil {
 		return
 	}
-	if ed, ok := p.editorByPath[path]; ok {
-		if df, ok := ed.Flavor.(*docx.DocxFlavor); ok {
-			data, err := df.SaveDocx(ed.Doc)
-			if err != nil {
-				p.notify.Error(saveTopic+path, "Save failed: "+err.Error())
-				return
-			}
-			p.fs.WriteFile(path, data, func(err error) { p.afterWrite(path, data, err) })
-			return
-		}
+	if p.readOnly {
+		p.notify.Warning(saveTopic+path, "Editing is off, so "+path+" was not saved")
+		return
 	}
-	data := []byte(src)
+	data, err := p.fileBytes(path, src)
+	if err != nil {
+		p.saveFailed(path, err)
+		return
+	}
 	p.fs.WriteFile(path, data, func(err error) { p.afterWrite(path, data, err) })
 }
 
-// afterWrite clears the dirty flag and reports the result after a save write
-// completes, shared by the text and .docx save paths. data is the saved byte
-// content, used to prove the new epoch to collab peers.
+// fileBytes is what a save of src writes to path. .docx tabs save through the
+// flavor's binary channel (SaveDocx); dirty tracking still rides the markdown
+// Source proxy, which is deterministic for a given tree.
+func (p *Page) fileBytes(path, src string) ([]byte, error) {
+	if ed, ok := p.editorByPath[path]; ok {
+		if df, ok := ed.Flavor.(*docx.DocxFlavor); ok {
+			return df.SaveDocx(ed.Doc)
+		}
+	}
+	return []byte(src), nil
+}
+
+// afterWrite clears the dirty flag and reports the result after one file's
+// save write completes.
 func (p *Page) afterWrite(path string, data []byte, err error) {
 	if err != nil {
-		p.notify.Error(saveTopic+path, "Save failed: "+err.Error())
+		p.saveFailed(path, err)
 		return
 	}
 	if ed, ok := p.editorByPath[path]; ok {
 		ed.MarkSaved()
 	}
-	// A successful save compacts the session into a new epoch (announced
-	// to peers); the dirty dot already cleared via MarkSaved above.
+	p.wasSaved(path, data)
+}
+
+func (p *Page) saveFailed(path string, err error) {
+	p.notify.Error(saveTopic+path, "Save failed: "+err.Error())
+}
+
+// wasSaved follows up a save whose tab is already marked clean. data is the
+// saved byte content, used to prove the new epoch to collab peers.
+func (p *Page) wasSaved(path string, data []byte) {
+	// A successful save compacts the session into a new epoch (announced to
+	// peers).
 	if s, ok := p.collabSessions[path]; ok {
 		s.OnSaved(data)
 	}
+	// Suggestions are marks on the text that was just saved without them.
+	p.saveReview(path)
 	p.notify.Success(saveTopic+path, "Saved "+path)
 }
 
@@ -833,19 +948,77 @@ func (p *Page) FocusedEditor() (string, *editors.Editor) {
 	return "", nil
 }
 
-// SaveAll saves every dirty open editor tab via its OnSave callback and
-// returns (succeeded, failed). Success is determined by re-checking
-// IsDirty after OnSave returns: persistEditor only calls MarkSaved on a
-// successful os.WriteFile, and the editor invariant guarantees MarkSaved
-// is the only path that clears dirty — so a still-dirty editor after
-// OnSave is a save that failed (the failure already surfaced through
-// its toast). Clean editors are skipped to avoid spurious writes.
+// SaveAll saves every dirty open editor tab and returns (succeeded, failed).
+// When the backend is a files.Batcher one batch carries them all, and either
+// every tab is saved or none is; otherwise each tab saves through its OnSave
+// callback, and one failure does not stop the others. Success is determined
+// by re-checking IsDirty afterwards: only a successful write marks an editor
+// saved, so one that is still dirty is a save that failed (the failure already
+// surfaced through its toast) or is still on its way. Clean editors are
+// skipped to avoid spurious writes.
 func (p *Page) SaveAll() (succeeded, failed int) {
+	if b, ok := p.fs.(files.Batcher); ok && !p.readOnly {
+		return p.saveAllBatch(b)
+	}
 	for _, ed := range p.editorByPath {
 		if !ed.IsDirty() || ed.OnSave == nil {
 			continue
 		}
 		ed.OnSave(ed.Path, ed.Source())
+		if ed.IsDirty() {
+			failed++
+		} else {
+			succeeded++
+		}
+	}
+	return succeeded, failed
+}
+
+// saveAllBatch is SaveAll over a backend that writes several files as one
+// change. A tab whose document cannot be encoded reports that and stays out of
+// the batch.
+func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
+	type sent struct {
+		ed  *editors.Editor
+		src string
+	}
+	var ops []files.BatchOp
+	tabs := map[string]sent{}
+	var dirty []*editors.Editor
+	for _, path := range p.DirtyEditorPaths() {
+		ed := p.editorByPath[path]
+		if ed.OnSave == nil {
+			continue
+		}
+		dirty = append(dirty, ed)
+		src := ed.Source()
+		data, err := p.fileBytes(path, src)
+		if err != nil {
+			p.saveFailed(path, err)
+			continue
+		}
+		ops = append(ops, files.BatchOp{Kind: files.BatchWrite, Path: path, Data: data})
+		tabs[path] = sent{ed, src}
+	}
+	if len(ops) > 0 {
+		b.WriteBatch(ops, func(r files.BatchResult) {
+			for _, op := range ops {
+				if r.Err != nil {
+					err := r.PathErrs[op.Path]
+					if err == nil {
+						err = fmt.Errorf("no file was saved: %w", r.Err)
+					}
+					p.saveFailed(op.Path, err)
+					continue
+				}
+				// The text that was sent, not what the editor holds now: an
+				// edit typed while the batch was out stays unsaved.
+				tabs[op.Path].ed.MarkSavedAs(tabs[op.Path].src)
+				p.wasSaved(op.Path, op.Data)
+			}
+		})
+	}
+	for _, ed := range dirty {
 		if ed.IsDirty() {
 			failed++
 		} else {
@@ -872,11 +1045,11 @@ func (p *Page) CloseAllEditors() {
 // only then rebind. Call UseCollab first when the relay changes with it.
 func (p *Page) Rebind(fs files.FS, root string) {
 	p.UseFS(fs, root)
-	fe, ok := core.FindByID(p, "files-page-explorer").(*files.FileExplorer)
-	if !ok || fe == nil {
+	fe := p.explorer()
+	if fe == nil {
 		return
 	}
-	fe.SetFS(fs)
+	p.bindExplorer(fe)
 	fe.SetRoots(p.explorerRoots())
 }
 
