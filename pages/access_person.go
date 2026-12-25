@@ -25,8 +25,13 @@ type AccessPerson struct {
 	name          *inputs.Label
 	email         *inputs.Label
 	chips         *inputs.Container
-	access        *inputs.Container
-	signin        *inputs.Container
+	kindChip      *inputs.Chip
+	stateChip     *inputs.Chip
+	noAccess      *inputs.Label
+	access        *inputs.Tree
+	accessSrc     *inputs.SliceSource[accessMembershipRow]
+	signin        *inputs.Tree
+	signinSrc     *inputs.SliceSource[accessSigninRow]
 	signinTitle   *inputs.Label
 	account       *inputs.Container
 	accountTitle  *inputs.Label
@@ -56,8 +61,31 @@ func NewAccessPerson() *AccessPerson {
 	b.name, _ = core.FindByID(b, "access-person-name").(*inputs.Label)
 	b.email, _ = core.FindByID(b, "access-person-email").(*inputs.Label)
 	b.chips, _ = core.FindByID(b, "access-person-chips").(*inputs.Container)
-	b.access, _ = core.FindByID(b, "access-person-access").(*inputs.Container)
-	b.signin, _ = core.FindByID(b, "access-person-signin").(*inputs.Container)
+	b.kindChip, _ = core.FindByID(b, "access-person-kind").(*inputs.Chip)
+	b.stateChip, _ = core.FindByID(b, "access-person-state").(*inputs.Chip)
+	b.noAccess, _ = core.FindByID(b, "access-person-no-access").(*inputs.Label)
+	b.access, _ = core.FindByID(b, "access-person-access").(*inputs.Tree)
+	b.signin, _ = core.FindByID(b, "access-person-signin").(*inputs.Tree)
+	if b.access != nil {
+		b.access.CellFor = b.accessCellFor
+		b.accessSrc = &inputs.SliceSource[accessMembershipRow]{
+			Key: func(r accessMembershipRow) inputs.RowKey { return inputs.RowKey(r.key) },
+			Row: func(r accessMembershipRow) inputs.Row {
+				return inputs.Row{Key: inputs.RowKey(r.key), Label: r.label, Record: map[string]any{"row": r}}
+			},
+		}
+		b.access.SetSource(b.accessSrc)
+	}
+	if b.signin != nil {
+		b.signin.CellFor = b.signinCellFor
+		b.signinSrc = &inputs.SliceSource[accessSigninRow]{
+			Key: func(r accessSigninRow) inputs.RowKey { return inputs.RowKey(r.key) },
+			Row: func(r accessSigninRow) inputs.Row {
+				return inputs.Row{Key: inputs.RowKey(r.key), Label: r.label, Record: map[string]any{"row": r}}
+			},
+		}
+		b.signin.SetSource(b.signinSrc)
+	}
 	b.signinTitle, _ = core.FindByID(b, "access-person-signin-title").(*inputs.Label)
 	b.account, _ = core.FindByID(b, "access-person-account").(*inputs.Container)
 	b.accountTitle, _ = core.FindByID(b, "access-person-account-title").(*inputs.Label)
@@ -107,6 +135,84 @@ func (b *AccessPerson) setPerson(p access.Person) {
 	b.render(p)
 }
 
+type accessMembershipRow struct {
+	key   string
+	label string
+	m     access.Member
+}
+
+type accessSigninRow struct {
+	key     string
+	label   string
+	kind    string // "identity", "key", or "grant"
+	keyName access.APIKey
+}
+
+func (b *AccessPerson) accessCellFor(node *inputs.TreeNode, col int) core.Widget {
+	if node == nil || node.Record == nil {
+		return nil
+	}
+	r, ok := node.Record["row"].(accessMembershipRow)
+	if !ok {
+		return nil
+	}
+	m := r.m
+	switch col {
+	case 0:
+		return inputs.NewLabel("access-person-membership-"+m.MembershipID+"-group", r.label)
+	case 1:
+		tone := inputs.ToneNeutral
+		if m.RoleException {
+			tone = inputs.ToneWarning
+		}
+		role := inputs.NewStatusChip("access-person-membership-"+m.MembershipID+"-role", m.RoleName, "", tone)
+		if !m.RoleDenies {
+			return role
+		}
+		deny := inputs.NewStatusChip("access-person-membership-"+m.MembershipID+"-deny", "Has deny rules", "", inputs.ToneWarning)
+		return newCellBox("access-person-membership-"+m.MembershipID+"-roles",
+			layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
+			role, deny)
+	case 2:
+		return inputs.NewLabel("access-person-membership-"+m.MembershipID+"-source", access.SourceWords(m))
+	}
+	return nil
+}
+
+func (b *AccessPerson) signinCellFor(node *inputs.TreeNode, col int) core.Widget {
+	if node == nil || node.Record == nil {
+		return nil
+	}
+	r, ok := node.Record["row"].(accessSigninRow)
+	if !ok {
+		return nil
+	}
+	switch col {
+	case 0:
+		return inputs.NewLabel(r.key+"-label", r.label)
+	case 1:
+		if r.kind != "key" {
+			return nil
+		}
+		revoke := inputs.NewButton("access-person-key-"+r.keyName.ID+"-revoke", "Revoke")
+		revoke.SetVariant(theme.ButtonText)
+		revoke.SubscribeClicked(func() { b.signin.FireRowAction(col, node) })
+		return revoke
+	}
+	return nil
+}
+
+func (b *AccessPerson) onKeyAction(ev inputs.RowActionEvent) {
+	if ev.Row.Node == nil || ev.Row.Node.Record == nil {
+		return
+	}
+	r, ok := ev.Row.Node.Record["row"].(accessSigninRow)
+	if !ok || r.kind != "key" {
+		return
+	}
+	b.askRevoke(r.keyName)
+}
+
 func kindLabel(kind string) string {
 	switch kind {
 	case "service":
@@ -129,20 +235,19 @@ func (b *AccessPerson) render(p access.Person) {
 	}
 	if b.chips != nil {
 		b.chips.SetVisible(true)
-		b.chips.ClearChildren()
-		b.chips.AddChild(inputs.NewStatusChip("access-person-kind", kindLabel(p.Kind), "", inputs.ToneNeutral))
+	}
+	if b.kindChip != nil {
+		b.kindChip.SetText(kindLabel(p.Kind))
+	}
+	if b.stateChip != nil {
 		state := "Active"
 		if p.Disabled {
 			state = "Disabled"
 		}
-		b.chips.AddChild(inputs.NewStatusChip("access-person-state", state, "", inputs.ToneNeutral))
+		b.stateChip.SetText(state)
 	}
-	if b.access != nil {
-		b.access.SetVisible(true)
-		b.access.ClearChildren()
-		if len(p.Memberships) == 0 {
-			b.access.AddChild(inputs.NewLabel("access-person-no-access", "Holds no role in any group."))
-		}
+	if b.accessSrc != nil {
+		rows := make([]accessMembershipRow, 0, len(p.Memberships))
 		for _, m := range p.Memberships {
 			gp := m.GroupName
 			if m.GroupPath != "" {
@@ -152,46 +257,37 @@ func (b *AccessPerson) render(p access.Person) {
 				}
 				gp = strings.Join(segs, " / ")
 			}
-			tone := inputs.ToneNeutral
-			if m.RoleException {
-				tone = inputs.ToneWarning
-			}
-			kids := []core.Widget{
-				inputs.NewLabel("access-person-membership-"+m.MembershipID+"-group", gp),
-				inputs.NewStatusChip("access-person-membership-"+m.MembershipID+"-role", m.RoleName, "", tone),
-			}
-			if m.RoleDenies {
-				kids = append(kids, inputs.NewStatusChip("access-person-membership-"+m.MembershipID+"-deny", "Has deny rules", "", inputs.ToneWarning))
-			}
-			kids = append(kids, inputs.NewLabel("access-person-membership-"+m.MembershipID+"-source", access.SourceWords(m)))
-			b.access.AddChild(newCellBox("access-person-membership-"+m.MembershipID,
-				layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)), kids...))
+			rows = append(rows, accessMembershipRow{key: "access-person-membership-" + m.MembershipID, label: gp, m: m})
 		}
+		b.accessSrc.Items = rows
+		b.accessSrc.Reload()
+	}
+	if b.noAccess != nil {
+		b.noAccess.SetVisible(len(p.Memberships) == 0)
+	}
+	if b.access != nil {
+		b.access.SetVisible(true)
 	}
 	// Sign-in: identities, keys, grants. Hide unavailable lists.
-	if b.signin != nil {
-		b.signin.ClearChildren()
+	if b.signinSrc != nil {
+		var rows []accessSigninRow
 		if p.IdentitiesAvailable {
 			for _, id := range p.Identities {
-				b.signin.AddChild(inputs.NewLabel("access-person-identity-"+id.Provider, fmt.Sprintf("%s — %s", id.Provider, id.Created)))
+				rows = append(rows, accessSigninRow{key: "access-person-identity-" + id.Provider, label: fmt.Sprintf("%s — %s", id.Provider, id.Created), kind: "identity"})
 			}
 		}
 		if p.KeysAvailable {
 			for _, k := range p.Keys {
-				revoke := inputs.NewButton("access-person-key-"+k.ID+"-revoke", "Revoke")
-				revoke.SetVariant(theme.ButtonText)
-				key := k
-				revoke.SubscribeClicked(func() { b.askRevoke(key) })
-				b.signin.AddChild(newCellBox("access-person-key-"+k.ID,
-					layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
-					inputs.NewLabel("access-person-key-"+k.ID+"-name", k.Name), revoke))
+				rows = append(rows, accessSigninRow{key: "access-person-key-" + k.ID, label: k.Name, kind: "key", keyName: k})
 			}
 		}
 		if p.GrantsAvailable {
 			for _, g := range p.Grants {
-				b.signin.AddChild(inputs.NewLabel("access-person-grant-"+g.ClientName, fmt.Sprintf("%s — %s", g.ClientName, g.Created)))
+				rows = append(rows, accessSigninRow{key: "access-person-grant-" + g.ClientName, label: fmt.Sprintf("%s — %s", g.ClientName, g.Created), kind: "grant"})
 			}
 		}
+		b.signinSrc.Items = rows
+		b.signinSrc.Reload()
 	}
 	anySignin := p.IdentitiesAvailable || p.KeysAvailable || p.GrantsAvailable
 	if b.signinTitle != nil {

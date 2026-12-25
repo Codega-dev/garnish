@@ -48,12 +48,18 @@ func TestAccessPersonHidesKeysAndAccountWhenKeysUnavailable(t *testing.T) {
 		t.Error("sign-in section hidden, want shown (identities and grants available)")
 	}
 	// No key rows rendered.
-	for _, w := range b.signin.Children() {
-		if box, ok := w.(*cellBox); ok {
-			for _, k := range box.Children() {
-				if btn, ok := k.(*inputs.Button); ok && btn.Text == "Revoke" {
-					t.Error("key row rendered when keys unavailable")
-				}
+	if b.signinSrc == nil {
+		t.Fatal("no sign-in source")
+	}
+	for _, r := range b.signinSrc.Items {
+		if r.kind == "key" {
+			t.Error("key row in sign-in source when keys unavailable")
+		}
+	}
+	for _, n := range b.signin.VisibleNodes() {
+		if w := b.signinCellFor(n, 1); w != nil {
+			if btn, ok := w.(*inputs.Button); ok && btn.Text == "Revoke" {
+				t.Error("key row rendered when keys unavailable")
 			}
 		}
 	}
@@ -68,17 +74,13 @@ func TestAccessPersonShowsKeysAndAccountWhenAvailable(t *testing.T) {
 		t.Errorf("account button = %q, want Disable account", b.accountButton.Text)
 	}
 	found := false
-	for _, w := range b.signin.Children() {
-		if box, ok := w.(*cellBox); ok {
-			for _, k := range box.Children() {
-				if btn, ok := k.(*inputs.Button); ok && btn.Text == "Revoke" {
-					found = true
-				}
-			}
+	for _, n := range b.signin.VisibleNodes() {
+		if btn, ok := b.signinCellFor(n, 1).(*inputs.Button); ok && btn.Text == "Revoke" {
+			found = true
 		}
 	}
 	if !found {
-		t.Error("no Revoke button when keys available")
+		t.Error("no Revoke row action when keys available")
 	}
 }
 
@@ -92,13 +94,7 @@ func TestAccessPersonButtonReadsEnableForDisabled(t *testing.T) {
 func TestAccessPersonNoMembership(t *testing.T) {
 	b := NewAccessPerson()
 	b.setPerson(access.Person{ID: "u2", Name: "No Role", Kind: "human", KeysAvailable: true})
-	found := false
-	for _, w := range b.access.Children() {
-		if l, ok := w.(*inputs.Label); ok && l.Text == "Holds no role in any group." {
-			found = true
-		}
-	}
-	if !found {
+	if b.noAccess == nil || !b.noAccess.IsVisible() || b.noAccess.Text != "Holds no role in any group." {
 		t.Error("missing 'Holds no role in any group.'")
 	}
 }

@@ -27,21 +27,36 @@ func (accessPerson *AccessPerson) Build() {
 	access_person_chips := inputs.NewContainer("access-person-chips")
 	access_person_chips.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	access_person_chips.SetVisible(false)
+	access_person_kind := inputs.NewChip("access-person-kind", "")
+	catalog.ApplyVariant(access_person_kind, "Chip", "Outlined")
+	access_person_chips.AddChild(access_person_kind)
+	access_person_state := inputs.NewChip("access-person-state", "")
+	catalog.ApplyVariant(access_person_state, "Chip", "Outlined")
+	access_person_chips.AddChild(access_person_state)
 	access_person_header.AddChild(access_person_chips)
 	accessPerson.AddChild(access_person_header)
 	access_person_access_title := inputs.NewLabel("access-person-access-title", "Access")
 	access_person_access_title.Typography = theme.UITextStyleTitle
 	accessPerson.AddChild(access_person_access_title)
-	access_person_access := inputs.NewContainer("access-person-access")
-	access_person_access.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	access_person_no_access := inputs.NewLabel("access-person-no-access", "Holds no role in any group.")
+	access_person_no_access.SetVisible(false)
+	accessPerson.AddChild(access_person_no_access)
+	access_person_access := inputs.NewTree("access-person-access")
+	access_person_access.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Group", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Role", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Title: "Source", Sizing: inputs.ColumnContent, Resizable: true}})
 	access_person_access.SetVisible(false)
+	access_person_access.SuppressHierarchy = true
+	access_person_access.SuppressHeader = true
+	access_person_access.HideRoot = true
 	accessPerson.AddChild(access_person_access)
 	access_person_signin_title := inputs.NewLabel("access-person-signin-title", "Sign-in")
 	access_person_signin_title.Typography = theme.UITextStyleTitle
 	accessPerson.AddChild(access_person_signin_title)
-	access_person_signin := inputs.NewContainer("access-person-signin")
-	access_person_signin.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	access_person_signin := inputs.NewTree("access-person-signin")
+	access_person_signin.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Sign-in", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Sizing: inputs.ColumnContent, HideTitle: true, CellType: "action", Align: inputs.ColumnAlignCenter}})
 	access_person_signin.SetVisible(false)
+	access_person_signin.SuppressHierarchy = true
+	access_person_signin.SuppressHeader = true
+	access_person_signin.HideRoot = true
 	accessPerson.AddChild(access_person_signin)
 	access_person_account_title := inputs.NewLabel("access-person-account-title", "Account")
 	access_person_account_title.Typography = theme.UITextStyleTitle
@@ -77,6 +92,7 @@ func (accessPerson *AccessPerson) Build() {
 	accessPerson.AddChild(access_person_confirm)
 
 	// Wires
+	access_person_signin.SubscribeRowAction(func(v inputs.RowActionEvent) { accessPerson.onKeyAction(v) })
 	access_person_account_button.SubscribeClicked(func() { accessPerson.askToggleAccount() })
 	access_person_confirm_cancel.SubscribeClicked(func() { accessPerson.cancelConfirm() })
 	access_person_confirm_ok.SubscribeClicked(func() { accessPerson.confirmPending() })
