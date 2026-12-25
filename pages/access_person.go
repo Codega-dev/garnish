@@ -72,8 +72,8 @@ func NewAccessPerson() *AccessPerson {
 	return b
 }
 
-// Load loads one user id.
-func (b *AccessPerson) Load(userID string) {
+// fetchPerson loads one user id.
+func (b *AccessPerson) fetchPerson(userID string) {
 	b.userID = userID
 	b.loaded = false
 	if b.status != nil {
@@ -292,7 +292,7 @@ func (b *AccessPerson) confirmPending() {
 		if b.onChanged != nil {
 			b.onChanged()
 		}
-		b.Load(b.userID)
+		b.fetchPerson(b.userID)
 	}()
 }
 

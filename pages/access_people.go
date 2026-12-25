@@ -252,7 +252,7 @@ func (p *AccessPeople) openPerson(m access.Member) {
 	if p.hasFixed {
 		p.personBody.setPerson(personFromMember(m))
 	} else {
-		p.personBody.Load(m.UserID)
+		p.personBody.fetchPerson(m.UserID)
 	}
 	p.personDialog.Show(pickerBounds(p))
 }
