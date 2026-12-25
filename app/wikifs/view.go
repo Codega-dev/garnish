@@ -78,7 +78,7 @@ func (v *View) single(op files.BatchOp, done func(error)) {
 
 // WriteBatch implements files.Batcher; see WikiFS.WriteBatch.
 func (v *View) WriteBatch(ops []files.BatchOp, done func(files.BatchResult)) {
-	v.w.writeBatch(v.ref, ops, done)
+	v.WriteBatchReviewed(ops, nil, func(r files.BatchResult, _ SaveResult) { done(r) })
 }
 
 // Mkdir implements files.FS; see WikiFS.Mkdir.

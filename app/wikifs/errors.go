@@ -199,8 +199,11 @@ type SaveResult struct {
 	Created  bool
 	Pushed   bool
 	Versions map[string]string
-	// ReviewError says why the pages' comments did not follow a move, "" when
-	// they did or there were none. The pages themselves are saved.
+	// Reviews are the comments and suggestions of the pages whose reviews the
+	// save changed or moved, by path, as stored after it.
+	Reviews map[string]ReviewState
+	// ReviewError says why no review was written, "" when they were or there was
+	// nothing to write. The pages themselves are saved.
 	ReviewError string
 	Diagnostics []FileFindings
 	Counts      Counts

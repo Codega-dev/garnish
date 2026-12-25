@@ -2,6 +2,7 @@ package wikifs
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,7 +23,8 @@ type writeJob struct {
 	ops     []files.BatchOp
 	message string
 	known   map[string]string // FS path → version; absent = never read
-	done    func(files.BatchResult)
+	reviews map[string]ReviewUpdate
+	done    func(files.BatchResult, SaveResult)
 }
 
 // WriteFile implements files.FS: see WriteBatch.
@@ -64,11 +66,11 @@ func (w *WikiFS) single(op files.BatchOp, done func(error)) {
 // transport or *PluginError failure. PathErrs names the ops at fault, when
 // known.
 func (w *WikiFS) WriteBatch(ops []files.BatchOp, done func(files.BatchResult)) {
-	w.writeBatch(w.Draft(), ops, done)
+	w.writeBatch(w.Draft(), ops, nil, func(r files.BatchResult, _ SaveResult) { done(r) })
 }
 
-// writeBatch is WriteBatch into draft.
-func (w *WikiFS) writeBatch(draft files.Ref, ops []files.BatchOp, done func(files.BatchResult)) {
+// writeBatch is WriteBatch into draft, with the changes to the pages' reviews.
+func (w *WikiFS) writeBatch(draft files.Ref, ops []files.BatchOp, reviews map[string]ReviewUpdate, done func(files.BatchResult, SaveResult)) {
 	ops = slices.Clone(ops)
 	for i := range ops {
 		ops[i].Data = bytes.Clone(ops[i].Data)
@@ -91,7 +93,7 @@ func (w *WikiFS) writeBatch(draft files.Ref, ops []files.BatchOp, done func(file
 			if res.Err != nil {
 				w.errs.Publish(res.Err)
 			}
-			done(res)
+			done(res, SaveResult{})
 		})
 	}
 	if draft == "" {
@@ -104,7 +106,10 @@ func (w *WikiFS) writeBatch(draft files.Ref, ops []files.BatchOp, done func(file
 			return
 		}
 	}
-	j := &writeJob{conn: w.conn, draft: draft, ops: ops, message: msg, known: map[string]string{}, done: done}
+	j := &writeJob{conn: w.conn, draft: draft, ops: ops, message: msg, known: map[string]string{}, reviews: map[string]ReviewUpdate{}, done: done}
+	for p, u := range reviews {
+		j.reviews[cleanPath(p)] = u
+	}
 	for k, st := range w.pages {
 		if k.ref == draft && st.version != "" {
 			j.known[k.path] = st.version
@@ -462,6 +467,10 @@ type wireFile struct {
 	Base   string `json:"base_version"`
 	// MovedFrom makes the page's comments follow it. An older plugin ignores it.
 	MovedFrom string `json:"moved_from,omitempty"`
+	// Review is a change to the page's comments and suggestions, read at
+	// ReviewVersion.
+	Review        json.RawMessage `json:"review,omitempty"`
+	ReviewVersion string          `json:"review_version,omitempty"`
 }
 
 type wireDelete struct {
@@ -481,11 +490,12 @@ type saveAnswer struct {
 		Base    string `json:"base_version"`
 		Current string `json:"current_version"`
 	} `json:"stale"`
-	Head        string         `json:"head"`
-	ReviewError string         `json:"review_error"`
-	NewErrors   []Finding      `json:"new_errors"`
-	Diagnostics []FileFindings `json:"diagnostics"`
-	Counts      Counts         `json:"counts"`
+	Head        string                 `json:"head"`
+	Reviews     map[string]ReviewState `json:"reviews"`
+	ReviewError string                 `json:"review_error"`
+	NewErrors   []Finding              `json:"new_errors"`
+	Diagnostics []FileFindings         `json:"diagnostics"`
+	Counts      Counts                 `json:"counts"`
 }
 
 // run performs one job on the worker goroutine.
@@ -507,6 +517,9 @@ func (w *WikiFS) run(j *writeJob) {
 			// The plugin takes only a page that this save deletes.
 			if o := pl.pages[st.movedFrom]; o != nil && o.removed && o.server {
 				f.MovedFrom = strings.TrimPrefix(st.movedFrom, "/")
+			}
+			if u, ok := j.reviews[p]; ok {
+				f.Review, f.ReviewVersion = u.Review, u.Base
 			}
 			writes = append(writes, f)
 		case st.server:
@@ -542,7 +555,7 @@ func (w *WikiFS) run(j *writeJob) {
 func (w *WikiFS) fail(j *writeJob, res files.BatchResult) {
 	w.enqueue(func() {
 		w.errs.Publish(res.Err)
-		j.done(res)
+		j.done(res, SaveResult{})
 	})
 }
 
@@ -610,10 +623,13 @@ func fsPaths(errs []Finding, diags []FileFindings) {
 // the worker, so the next queued save is based on this one.
 func (w *WikiFS) succeed(j *writeJob, pl *plan, ans saveAnswer) {
 	result := SaveResult{Draft: ans.Draft, Commit: ans.Commit, Created: ans.Created, Pushed: ans.Pushed,
-		Versions: map[string]string{}, Diagnostics: ans.Diagnostics, Counts: ans.Counts, ReviewError: ans.ReviewError}
+		Versions: map[string]string{}, Diagnostics: ans.Diagnostics, Counts: ans.Counts, ReviewError: ans.ReviewError, Reviews: map[string]ReviewState{}}
 	fsPaths(nil, result.Diagnostics)
 	for p, v := range ans.Versions {
 		result.Versions["/"+p] = v
+	}
+	for p, st := range ans.Reviews {
+		result.Reviews["/"+p] = st
 	}
 
 	w.mu.Lock()
@@ -639,7 +655,7 @@ func (w *WikiFS) succeed(j *writeJob, pl *plan, ans saveAnswer) {
 		if len(result.Versions) > 0 {
 			w.saves.Publish(result)
 		}
-		j.done(files.BatchResult{})
+		j.done(files.BatchResult{}, result)
 	})
 	if same {
 		w.publishLocked(j.draft, change)
