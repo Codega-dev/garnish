@@ -105,49 +105,88 @@ func (s *Source) tableSchemaFor() *tableSchema {
 	return nil
 }
 
-// schemaKnown applies a cached schema to this Source, without fetching:
-// the first page uses the access answer only when introspection has
-// already landed (a prior Source for the same endpoint and query, or a
-// rule check that started it). Otherwise the query stays byte for byte
-// the one sent today and the background path still learns `_access`.
-// Caller holds s.mu.
-func (s *Source) schemaKnown() {
-	if s.schema.schema != nil || s.query == "" {
-		return
+// accessKnown reports whether the row type carries `_access`, fetching
+// only the one `__type` probe synchronously when the answer is not
+// already known. The first page therefore selects `_access` when the
+// server has it; a server without the field reports false and the query
+// stays byte for byte the one sent today. The probe's answer is shared
+// through accessCache (a second Source for the same endpoint and query
+// does not refetch) and through a known table schema, which already
+// learned it. Callers must not hold s.mu: the probe is a network
+// round-trip. Synchronous probes are serialised by schemaMu; the
+// background full introspection may run concurrently — both may store
+// the same answer, and a failed probe is not cached, so a later page
+// retries.
+func (s *Source) accessKnown() bool {
+	s.schemaMu.Lock()
+	defer s.schemaMu.Unlock()
+	s.mu.Lock()
+	if s.schema.schema != nil {
+		has := s.schema.schema.hasAccess
+		s.mu.Unlock()
+		return has
 	}
-	if v, ok := schemaCache.Load(endpointKey(s.endpoint, s.query)); ok {
-		s.schema.schema = v.(*tableSchema)
+	if s.accessProbed {
+		has := s.accessOK
+		s.mu.Unlock()
+		return has
 	}
+	s.mu.Unlock()
+	if v, ok := accessCache.Load(endpointKey(s.endpoint, s.query)); ok {
+		s.mu.Lock()
+		s.accessProbed, s.accessOK = true, v.(bool)
+		s.mu.Unlock()
+		return v.(bool)
+	}
+	has := rowTypeHasAccess(context.Background(), s, s.query)
+	if has {
+		// A negative answer may be a server that does not answer the
+		// probe at all; only a positive one is safe to share, since
+		// sharing a false could hide a field the server does carry.
+		accessCache.Store(endpointKey(s.endpoint, s.query), true)
+	}
+	s.mu.Lock()
+	s.accessProbed, s.accessOK = true, has
+	s.mu.Unlock()
+	return has
 }
+
+// rowTypeHasAccess probes whether the row type named after query
+// carries `_access`. The row type is named after the query field
+// (tickets → Ticket). A probe that cannot be answered reports false.
+func rowTypeHasAccess(ctx context.Context, s *Source, query string) bool {
+	raw, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(),
+		`query RowType($f: String!) { __type(name: $f) { fields { name } } }`,
+		map[string]any{"f": rowTypeName(query)})
+	if err != nil {
+		return false
+	}
+	var resp struct {
+		Type *struct {
+			Fields []struct {
+				Name string `json:"name"`
+			} `json:"fields"`
+		} `json:"__type"`
+	}
+	if json.Unmarshal(raw, &resp) != nil || resp.Type == nil {
+		return false
+	}
+	for _, f := range resp.Type.Fields {
+		if f.Name == "_access" {
+			return true
+		}
+	}
+	return false
+}
+
+var accessCache sync.Map // endpoint+"\x00"+query → bool
 
 // introspectTable learns query's filter and order schema in two requests:
 // the root field's argument types, then both input types' fields.
 func introspectTable(ctx context.Context, s *Source, query string) (*tableSchema, error) {
 	const rootQ = `{ __schema { queryType { fields { name args { name type { name kind ofType { name kind ofType { name kind } } } } } } } }`
-	// Learn whether the row type carries `_access` in the same pass: the
-	// row type is named after the query field (tickets → Ticket). A server
-	// without the field (or a probe that cannot be answered) reports
-	// hasAccess false and the query stays byte for byte the one sent today.
-	accessOK := false
-	if raw, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(),
-		`query RowType($f: String!) { __type(name: $f) { fields { name } } }`,
-		map[string]any{"f": rowTypeName(query)}); err == nil {
-		var resp struct {
-			Type *struct {
-				Fields []struct {
-					Name string `json:"name"`
-				} `json:"fields"`
-			} `json:"__type"`
-		}
-		if json.Unmarshal(raw, &resp) == nil && resp.Type != nil {
-			for _, f := range resp.Type.Fields {
-				if f.Name == "_access" {
-					accessOK = true
-					break
-				}
-			}
-		}
-	}
+	// Learn whether the row type carries `_access` in the same pass.
+	accessOK := rowTypeHasAccess(ctx, s, query)
 	raw, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(), rootQ, nil)
 	if err != nil {
 		return nil, err

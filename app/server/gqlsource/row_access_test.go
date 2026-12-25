@@ -5,14 +5,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
-
-	"example.com/garnish/internal/testwait"
 
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/predicate"
 )
 
 // accessSchemaServer answers the introspection the first page consults:
@@ -57,11 +53,7 @@ func TestSource_AsksForRowAccess(t *testing.T) {
 		{Name: "title", Column: inputs.TreeColumn{Title: "Title"}},
 		{Name: "stateId", Column: inputs.TreeColumn{Title: "State"}},
 	}})
-	// Prime the cached schema, as a rule check or a prior Source would.
-	_ = s.SupportsRule(0, leaf(predicate.OpEq, "title", "x"))
-	testwait.Until(t, 3*time.Second, "introspection to land", func() bool {
-		return s.schema.schema != nil
-	})
+	// No priming: the first page must learn `_access` itself.
 	page, err := fetch(t, s, "", 0, 0)
 	if err != nil {
 		t.Fatalf("fetch: %v", err)

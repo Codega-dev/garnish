@@ -141,6 +141,9 @@ type Source struct {
 	ruleFilter   map[string]any  // the bound Tree's rules, lowered (SetRules); ANDed with filter
 	sortOverride *OrderClause    // the bound Tree's sort (SetSort), ahead of orderBy
 	schema       schemaState     // the table's filter/order schema (pushdown.go)
+	schemaMu     sync.Mutex      // serialises the synchronous `_access` probe (pushdown.go)
+	accessProbed bool            // the `_access` probe has answered for this Source
+	accessOK     bool            // the probe found `_access` on the row type
 	suspended    bool            // when true, Page yields no rows (master-detail SkipQuery)
 	dormant      bool            // true until Activate(); defers fetches and Watch connection
 	dormantCh    chan struct{}   // closed by Activate(); Watch blocks on it
@@ -895,12 +898,13 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 		s.enqueue(done, inputs.Page{Total: streamingTotal}, err)
 		return
 	}
-	s.schemaKnown()
-	if s.schema.schema != nil && s.schema.schema.hasAccess {
+	s.mu.Unlock()
+	if s.accessKnown() {
+		s.mu.Lock()
 		s.queryText = buildQuery(s.query, s.fieldNames, s.extraFields, s.effectiveFilterLocked(), s.effectiveOrderLocked(), true)
 		queryText = s.queryText
+		s.mu.Unlock()
 	}
-	s.mu.Unlock()
 
 	lim := limit
 	if lim <= 0 {
