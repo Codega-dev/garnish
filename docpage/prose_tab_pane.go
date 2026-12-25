@@ -43,10 +43,11 @@ type ProseTabPane struct {
 func NewProseTabPane(id string) *ProseTabPane {
 	p := &ProseTabPane{BaseWidget: core.NewBaseWidget(id)}
 	p.Build()
-	// The margin is narrow, and the count beside its filter as long as it is.
+	// The margin is narrow, and the count beside its filter can need two lines.
 	if count, ok := core.FindByID(p, id+"-comments.thread-count").(*inputs.Label); ok {
 		count.Wrap = true
 		count.SetStretch(1, 0)
+		core.FindByID(p, id+"-comments.thread-bar").Base().SetLayoutCrossAlign(core.AlignCenter)
 	}
 	p.OnUpdate = func() {
 		p.syncSuggestions()
