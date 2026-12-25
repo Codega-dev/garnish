@@ -24,6 +24,7 @@ type AccessRoles struct {
 	*core.BaseWidget
 
 	tree      *inputs.Tree
+	treeSrc   *inputs.SliceSource[accessRoleRow]
 	newDialog *dialogs.Dialog
 	newInput  *inputs.TextInput
 	newErr    *inputs.Label
@@ -41,6 +42,28 @@ type AccessRoles struct {
 	pending  access.RoleSummary
 }
 
+// accessRoleRow is one row of the roles tree: a section subheader or a role.
+type accessRoleRow struct {
+	key       string
+	label     string
+	subheader bool
+	role      access.RoleSummary
+}
+
+func (r accessRoleRow) keyOf() inputs.RowKey {
+	if r.subheader {
+		return inputs.RowKey(r.key)
+	}
+	return inputs.RowKey(r.role.ID)
+}
+
+func (r accessRoleRow) toRow() inputs.Row {
+	if r.subheader {
+		return inputs.Row{Key: inputs.RowKey(r.key), Label: r.label, Subheader: true}
+	}
+	return inputs.Row{Key: inputs.RowKey(r.role.ID), Label: r.role.Name, NoDelete: true, Record: map[string]any{"role": r.role}}
+}
+
 // NewAccessRoles builds the roles composite.
 func NewAccessRoles() *AccessRoles {
 	p := &AccessRoles{BaseWidget: core.NewBaseWidget("access-roles")}
@@ -48,7 +71,11 @@ func NewAccessRoles() *AccessRoles {
 	p.tree, _ = core.FindByID(p, "roles-tree").(*inputs.Tree)
 	if p.tree != nil {
 		p.tree.CellFor = p.cellFor
-		p.tree.SetSource(emptyTreeSource())
+		p.treeSrc = &inputs.SliceSource[accessRoleRow]{
+			Key: func(r accessRoleRow) inputs.RowKey { return r.keyOf() },
+			Row: func(r accessRoleRow) inputs.Row { return r.toRow() },
+		}
+		p.tree.SetSource(p.treeSrc)
 	}
 	p.newDialog, _ = core.FindByID(p, "roles-new-dialog").(*dialogs.Dialog)
 	p.newInput, _ = core.FindByID(p, "roles-new-input").(*inputs.TextInput)
@@ -109,23 +136,20 @@ func (p *AccessRoles) render(roles []access.RoleSummary) {
 			regular = append(regular, r)
 		}
 	}
-	root := &inputs.TreeNode{Expanded: true}
-	root.Children = append(root.Children, &inputs.TreeNode{Label: "Roles", IsSubheader: true})
+	items := []accessRoleRow{{key: "section:roles", label: "Roles", subheader: true}}
 	for _, r := range regular {
-		root.Children = append(root.Children, roleNode(r))
+		items = append(items, accessRoleRow{label: r.Name, role: r})
 	}
 	if len(exceptions) > 0 {
-		root.Children = append(root.Children, &inputs.TreeNode{Label: "Exceptions", IsSubheader: true})
+		items = append(items, accessRoleRow{key: "section:exceptions", label: "Exceptions", subheader: true})
 		for _, r := range exceptions {
-			root.Children = append(root.Children, roleNode(r))
+			items = append(items, accessRoleRow{label: r.Name, role: r})
 		}
 	}
-	p.tree.SetSource(nil)
-	p.tree.SetRoot(root)
-}
-
-func roleNode(r access.RoleSummary) *inputs.TreeNode {
-	return &inputs.TreeNode{Label: r.Name, NoDelete: true, Record: map[string]any{"role": r}}
+	if p.treeSrc != nil {
+		p.treeSrc.Items = items
+		p.treeSrc.Reload()
+	}
 }
 
 func (p *AccessRoles) openRole(r access.RoleSummary) {

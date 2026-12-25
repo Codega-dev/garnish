@@ -35,13 +35,12 @@ type Access struct {
 	client     func() (*access.Client, error)
 	groups     []access.Group
 	selectedID string
-	nodes      map[string]*inputs.TreeNode
 	loaded     bool
 }
 
 // emptyTreeSource gives a constructed Tree a data source before its first
 // load, so the live page sweep sees a bound collection rather than an
-// unbound view. The first render swaps it for the static group tree.
+// unbound view. The first render swaps it for the group-tree source.
 func emptyTreeSource() inputs.DataSource {
 	return &inputs.SliceSource[struct{}]{}
 }
@@ -140,10 +139,8 @@ func (p *Access) showGroups(groups []access.Group) {
 		p.people.setGroups(visible)
 	}
 	if len(visible) == 0 {
-		p.nodes = nil
 		if p.tree != nil {
-			p.tree.SetSource(nil)
-			p.tree.SetRoot(&inputs.TreeNode{Expanded: true})
+			p.tree.SetSource(emptyTreeSource())
 		}
 		if p.detail != nil {
 			p.detail.SetVisible(false)
@@ -156,43 +153,55 @@ func (p *Access) showGroups(groups []access.Group) {
 	}
 	p.renderTree(visible)
 	// With no group selected the first group is selected.
-	if p.selectedID == "" {
+	if p.selectedID == "" && p.tree != nil {
 		first := visible[0]
-		if node := p.nodes[first.ID]; node != nil && p.tree != nil {
-			p.tree.Select(node)
+		for _, node := range p.tree.VisibleNodes() {
+			if p.tree.RowKeyOf(node) == inputs.RowKey(first.ID) {
+				p.tree.Select(node)
+				break
+			}
 		}
 	}
 }
 
 func (p *Access) renderTree(groups []access.Group) {
-	root := &inputs.TreeNode{Expanded: true}
-	nodes := map[string]*inputs.TreeNode{}
-	for _, g := range groups {
-		n := &inputs.TreeNode{
-			Label:    g.Name,
-			Expanded: true,
-			Record:   map[string]any{"id": g.ID, "name": g.Name, "path": g.Path},
-		}
-		nodes[g.ID] = n
+	if p.tree == nil {
+		return
 	}
+	top := make([]access.Group, 0, len(groups))
 	for _, g := range groups {
-		n := nodes[g.ID]
-		parent := p.parentGroup(groups, g)
-		if parent == "" {
-			root.Children = append(root.Children, n)
-			continue
+		if p.parentGroup(groups, g) == "" {
+			top = append(top, g)
 		}
-		pn := nodes[parent]
-		if pn == nil {
-			root.Children = append(root.Children, n)
-			continue
-		}
-		pn.Children = append(pn.Children, n)
 	}
-	p.nodes = nodes
-	if p.tree != nil {
-		p.tree.SetSource(nil)
-		p.tree.SetRoot(root)
+	kids := func(g access.Group) []access.Group {
+		var out []access.Group
+		for _, cand := range groups {
+			if p.parentGroup(groups, cand) == g.ID {
+				out = append(out, cand)
+			}
+		}
+		return out
+	}
+	p.tree.SetSource(&inputs.SliceSource[access.Group]{
+		Items: top,
+		Key:   func(g access.Group) inputs.RowKey { return inputs.RowKey(g.ID) },
+		Row: func(g access.Group) inputs.Row {
+			return inputs.Row{
+				Key:     inputs.RowKey(g.ID),
+				Label:   g.Name,
+				HasKids: len(kids(g)) > 0,
+				Record:  map[string]any{"id": g.ID, "name": g.Name, "path": g.Path},
+			}
+		},
+		Kids: kids,
+	})
+	// Expand every group with children, parents before children: groups
+	// are in Path order, so a parent always precedes its children.
+	for _, g := range groups {
+		if len(kids(g)) > 0 {
+			p.tree.ExpandKey(inputs.RowKey(g.ID))
+		}
 	}
 }
 
@@ -284,6 +293,6 @@ func (p *Access) showFailure(msg string) {
 	if p.alert == nil {
 		return
 	}
-	p.alert.SetBody(msg)
+	p.alert.Set(inputs.NoticeData{Body: msg, Dismissible: true})
 	p.alert.Show()
 }

@@ -23,12 +23,8 @@ func rolesFixture() *AccessRoles {
 func TestAccessRolesSections(t *testing.T) {
 	p := rolesFixture()
 	p.ShowGroup("g1")
-	root := p.tree.Root()
-	if root == nil {
-		t.Fatal("no tree root")
-	}
 	var labels []string
-	for _, n := range root.Children {
+	for _, n := range p.tree.VisibleNodes() {
 		labels = append(labels, n.Label)
 	}
 	if len(labels) < 2 || labels[0] != "Roles" {
@@ -67,7 +63,7 @@ func TestAccessRolesDeleteOnlyUnmanagedEmpty(t *testing.T) {
 	check := func(id, want string) {
 		// Find node by record id.
 		var node *inputs.TreeNode
-		for _, n := range p.tree.Root().Children {
+		for _, n := range p.tree.VisibleNodes() {
 			if r, ok := n.Record["role"].(access.RoleSummary); ok && r.ID == id {
 				node = n
 			}
@@ -91,4 +87,41 @@ func TestAccessRolesDeleteOnlyUnmanagedEmpty(t *testing.T) {
 	check("r2", "delete")
 	check("r1", "open-only") // held by 3
 	check("r5", "open-only") // omni-managed
+}
+
+func TestAccessRolesReloadsRows(t *testing.T) {
+	p := NewAccessRoles()
+	p.groupID = "g1"
+	wantLabels := func(want []string) {
+		var labels []string
+		for _, n := range p.tree.VisibleNodes() {
+			labels = append(labels, n.Label)
+		}
+		if len(labels) != len(want) {
+			t.Fatalf("labels = %v, want %v", labels, want)
+		}
+		for i, w := range want {
+			if labels[i] != w {
+				t.Fatalf("labels = %v, want %v", labels, want)
+			}
+		}
+	}
+
+	p.setData([]access.RoleSummary{
+		{ID: "r1", GroupID: "g1", Name: "editor", Template: "mci/editor", MemberCount: 3},
+		{ID: "r2", GroupID: "g1", Name: "viewer", MemberCount: 0},
+		{ID: "r3", GroupID: "g1", Name: "exception-one", Origin: "ticket-1", MemberCount: 1},
+	})
+	p.ShowGroup("g1")
+	wantLabels([]string{"Roles", "editor", "viewer", "Exceptions", "exception-one"})
+
+	p.setData([]access.RoleSummary{
+		{ID: "r2", GroupID: "g1", Name: "viewer", MemberCount: 0},
+	})
+	p.ShowGroup("g1")
+	wantLabels([]string{"Roles", "viewer"})
+
+	p.setData(nil)
+	p.ShowGroup("g1")
+	wantLabels([]string{"Roles"})
 }
