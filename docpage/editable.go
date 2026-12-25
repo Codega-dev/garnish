@@ -49,6 +49,7 @@ func (p *Page) applyEditable(path string) {
 		v.Toolbar().SetVisible(on)
 	}
 	if v, ok := view.(interface{ Comments() *inputs.Discussion }); ok {
+		on := p.canComment()
 		d := v.Comments()
 		if c := core.FindByID(d, d.ID()+".comment-composer"); c != nil {
 			c.Base().SetVisible(on)
@@ -57,6 +58,23 @@ func (p *Page) applyEditable(path string) {
 			src.SetReadOnly(!on)
 			src.Reload() // rows rebuilt with their links showing
 		}
+	}
+}
+
+// canComment reports whether a comment written now would be signed by a known
+// person on a page that may be edited.
+func (p *Page) canComment() bool {
+	return !p.readOnly && (p.Options.Author == nil || p.Options.Author() != "")
+}
+
+// AuthorChanged signs the open documents' next comments as Options.Author now
+// answers. A host calls it when the person signs in, out or changes.
+func (p *Page) AuthorChanged() {
+	for path := range p.editorByPath {
+		if src := p.commentSrcs["editor-"+path+"-comments"]; src != nil {
+			src.SetAuthor(p.commentAuthor())
+		}
+		p.applyEditable(path)
 	}
 }
 
@@ -79,7 +97,7 @@ func (p *Page) guardUndo(ed *editors.Editor) {
 // while editing is off. The discussion widget rebuilds its rows whenever they
 // change and has no read-only mode, so this runs every frame.
 func (p *Page) hideCommentActions() {
-	if !p.readOnly || p.editorsTabs == nil {
+	if p.canComment() || p.editorsTabs == nil {
 		return
 	}
 	i := p.editorsTabs.Active()
@@ -109,6 +127,9 @@ type explorerEdits struct {
 	remove             func(es []files.FileEntry) error
 	move               func(srcs []files.FileEntry, destDir string) error
 }
+
+// Explorer is the page's file explorer, for a host that follows its rows.
+func (p *Page) Explorer() *files.FileExplorer { return p.explorer() }
 
 func (p *Page) explorer() *files.FileExplorer {
 	fe, _ := core.FindByID(p, "files-page-explorer").(*files.FileExplorer)
@@ -143,6 +164,9 @@ func (p *Page) applyExplorerEditable() {
 // editing hooks afresh.
 func (p *Page) bindExplorer(fe *files.FileExplorer) {
 	fe.SetFS(p.fs)
+	if p.Options.ConfigureExplorer != nil {
+		p.Options.ConfigureExplorer(fe)
+	}
 	p.edits = nil
 	p.applyExplorerEditable()
 }

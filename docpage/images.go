@@ -32,12 +32,13 @@ type ImageFetcher interface {
 // editor so the images appear. How a ref resolves against the document is the
 // backend's business.
 type storeImageLoader struct {
-	mu    sync.Mutex
-	cache map[string]image.Image
+	mu     sync.Mutex
+	cache  map[string]image.Image
+	absent map[string]bool // asked for, and not there
 }
 
 func newStoreImageLoader() *storeImageLoader {
-	return &storeImageLoader{cache: map[string]image.Image{}}
+	return &storeImageLoader{cache: map[string]image.Image{}, absent: map[string]bool{}}
 }
 
 func (l *storeImageLoader) Load(ref string) image.Image {
@@ -49,6 +50,41 @@ func (l *storeImageLoader) Load(ref string) image.Image {
 	return l.cache[ref]
 }
 
+func (l *storeImageLoader) put(ref string, img image.Image) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cache[ref] = img
+	delete(l.absent, ref)
+}
+
+// CacheImage gives the tab open on docPath the bytes of an image the host has
+// just stored, so ref shows as soon as it is inserted. It does nothing for a
+// tab whose images come from the local disk.
+func (p *Page) CacheImage(docPath, ref string, data []byte) error {
+	l := p.images[docPath]
+	if l == nil {
+		return nil
+	}
+	img, err := canvas.DecodeImage(data)
+	if err != nil {
+		return err
+	}
+	l.put(ref, img)
+	return nil
+}
+
+// ImageMissing reports whether the backend was asked for ref on the page open
+// at docPath and had no such image.
+func (p *Page) ImageMissing(docPath, ref string) bool {
+	l := p.images[docPath]
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.absent[ref]
+}
+
 // ImageLoader returns the OnLoadImage hook for a document at docPath, and
 // prefetch, which an opener calls once the document is loaded into its editor.
 // The hook is store-backed when the backend is an ImageFetcher, and prefetch
@@ -57,6 +93,10 @@ func (l *storeImageLoader) Load(ref string) image.Image {
 func (p *Page) ImageLoader(docPath string) (load func(string) image.Image, prefetch func(ed *editors.Editor, src string)) {
 	if _, ok := p.fs.(ImageFetcher); ok {
 		sl := newStoreImageLoader()
+		if p.images == nil {
+			p.images = map[string]*storeImageLoader{}
+		}
+		p.images[docPath] = sl
 		return sl.Load, func(ed *editors.Editor, src string) { p.prefetchDocImages(ed, docPath, src, sl) }
 	}
 	return markdownloader.New(docPath).Load, func(*editors.Editor, string) {}
@@ -93,6 +133,9 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 				loader.cache[ref] = img
 				gotAny = true
 			}
+		}
+		for _, ref := range refs {
+			loader.absent[ref] = loader.cache[ref] == nil
 		}
 		loader.mu.Unlock()
 		if gotAny {

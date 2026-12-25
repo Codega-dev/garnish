@@ -99,6 +99,11 @@ type Page struct {
 	tabsMoving bool
 	// opening holds paths OpenPath was given before Wire.
 	opening []string
+	// images holds each open tab's image cache, for a backend that fetches
+	// images. backend counts the backends the page has had: a read that comes
+	// back after a switch belongs to none of the tabs.
+	images  map[string]*storeImageLoader
+	backend int
 }
 
 // UseFS sets the storage backend that opens and saves go through, and the root
@@ -107,6 +112,7 @@ type Page struct {
 func (p *Page) UseFS(fs files.FS, root string) {
 	p.fs = fs
 	p.fsRoot = root
+	p.backend++
 }
 
 // UseCollab enables live sync for subsequently opened editors over relay,
@@ -198,6 +204,7 @@ func (p *Page) Wire(notifyFn notify.Func) {
 		return
 	}
 	p.editorsTabs = tabs
+	p.applyLabels()
 	p.alert, _ = core.FindByID(p, "file-browser-alert").(*inputs.NotificationList)
 	if p.alert != nil {
 		p.alert.Hide()
@@ -240,6 +247,34 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	p.opening = nil
 }
 
+// applyLabels puts the host's words in place of the page's own.
+func (p *Page) applyLabels() {
+	set := func(id, text string) {
+		if l, ok := core.FindByID(p, id).(*inputs.Label); ok && text != "" {
+			l.SetText(text)
+		}
+	}
+	set("files-explorer-title", p.Options.Labels.Explorer)
+	set("files-editors-title", p.Options.Labels.Prompt)
+}
+
+// tabTitle is what the tab of file says.
+func (p *Page) tabTitle(file string) string {
+	if p.Options.TabTitle != nil {
+		if t := p.Options.TabTitle(file); t != "" {
+			return t
+		}
+	}
+	return path.Base(file)
+}
+
+// RefreshTitles asks Options.TabTitle again for every open tab.
+func (p *Page) RefreshTitles() {
+	for file, idx := range p.openEditors {
+		p.editorsTabs.SetTabLabel(idx, p.tabTitle(file))
+	}
+}
+
 // OpenPath opens the file at path, as the backend names it, in an editor tab;
 // a file that is already open has its tab selected. A read or parse failure
 // shows in the page's alert. Before Wire it waits for Wire.
@@ -268,9 +303,15 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 	}
 	// Read the file through the FS (async-shaped; inline for localfs,
 	// deferred for a remote FS). The tab materialises in the callback.
+	backend := p.backend
 	p.fs.ReadFile(e.Path, "", func(data []byte, rerr error) {
+		if p.backend != backend {
+			return
+		}
 		if rerr != nil {
-			p.showOpenError(e.Path, "couldn't read file: "+rerr.Error())
+			if p.Options.OnOpenError == nil || !p.Options.OnOpenError(e.Path, rerr) {
+				p.showOpenError(e.Path, "couldn't read file: "+rerr.Error())
+			}
 			return
 		}
 		// Opened twice before the first read came back: one tab is enough.
@@ -298,7 +339,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		p.clearOpenError(e.Path) // a prior failure's alert shouldn't linger
 		p.tabsMoving = true
 		idx := tabs.Stack().Count()
-		tabs.AddTab(path.Base(e.Path), view)
+		tabs.AddTab(p.tabTitle(e.Path), view)
 		tabs.Select(idx)
 		dot := inputs.NewBadge(tabs.ID() + "_dirty_" + strconv.Itoa(idx))
 		dot.SetDot()
@@ -309,7 +350,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		p.editorByPath[e.Path] = ed
 		p.tabsMoving = false
 		p.guardUndo(ed)
-		if p.readOnly {
+		if p.readOnly || !p.canComment() {
 			p.applyEditable(e.Path)
 		}
 		p.attachCollab(e.Path, ed)
@@ -375,6 +416,9 @@ func (p *Page) explorerRoots() []files.Root {
 	label := path.Base(p.fsRoot)
 	if p.fsRoot == "/" || label == "" {
 		label = p.fsRoot
+	}
+	if p.Options.Labels.Root != "" {
+		label = p.Options.Labels.Root
 	}
 	roots := []files.Root{{Path: p.fsRoot, Label: label}}
 	if p.Options.ExtraRoots != nil {
@@ -676,7 +720,7 @@ func (p *Page) bindToolbar(tb *editors.EditorToolbar, ed *editors.Editor) {
 // by widget id so a live collab session can re-sign it.
 func (p *Page) bindComments(d *inputs.Discussion, ed *editors.Editor) {
 	src := discussion.NewEditorSource(nil, ed)
-	src.SetAuthor(commentAuthor())
+	src.SetAuthor(p.commentAuthor())
 	src.Bind(d)
 	if p.commentSrcs == nil {
 		p.commentSrcs = map[string]*discussion.EditorSource{}
@@ -684,9 +728,12 @@ func (p *Page) bindComments(d *inputs.Discussion, ed *editors.Editor) {
 	p.commentSrcs[d.ID()] = src
 }
 
-// commentAuthor signs new threads and replies: the OS user, falling back
-// to a stub. Phase 5 replaces this with the server-vouched actor ID.
-func commentAuthor() string {
+// commentAuthor signs new threads and replies: the host's signed-in person, or
+// on a host that names none the OS user, falling back to a stub.
+func (p *Page) commentAuthor() string {
+	if p.Options.Author != nil {
+		return p.Options.Author()
+	}
 	if u, err := user.Current(); err == nil && u.Username != "" {
 		return u.Username
 	}
@@ -708,16 +755,35 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 	if p.Options.CollabChannel != nil {
 		channel = p.Options.CollabChannel(path)
 	}
+	peer := "" // the session asks the server
+	if p.Options.Author != nil {
+		peer = p.Options.Author()
+	}
+	adopt := func() {}
 	sess := collab.New(collab.Config{
 		DocID: path, Channel: channel, Editor: ed, Log: mlog,
-		Relay: p.collabRelay, Exec: p.collabExec,
+		Relay: p.collabRelay, Exec: p.collabExec, PeerID: peer,
 		Flavor: ed.Flavor, ResolveEmbed: collabEmbedFactory(ed.Flavor),
 		ReadSaved: func(done func([]byte, error)) {
 			if p.fs == nil {
 				done(nil, fmt.Errorf("no files backend"))
 				return
 			}
+			if peeker, ok := p.fs.(SavedPeeker); ok {
+				peeker.PeekFile(path, func(data []byte, take func(), err error) {
+					adopt = take
+					done(data, err)
+				})
+				return
+			}
 			p.fs.ReadFile(path, "", done)
+		},
+		OnAdopted: func(saved []byte) {
+			adopt()
+			// What is unsaved now is what this editor has beyond the file.
+			if _, binary := ed.Flavor.(*docx.DocxFlavor); !binary {
+				ed.MarkSavedAs(string(saved))
+			}
 		},
 	})
 	if p.collabSessions == nil {
@@ -843,6 +909,7 @@ func (p *Page) removeEditorTab(idx int) {
 		p.closeReview(closedPath)
 		delete(p.openEditors, closedPath)
 		delete(p.editorByPath, closedPath)
+		delete(p.images, closedPath)
 		if s, ok := p.collabSessions[closedPath]; ok {
 			s.Close()
 			delete(p.collabSessions, closedPath)
@@ -868,10 +935,69 @@ func (p *Page) removeEditorTabByPath(path string) {
 	p.removeEditorTab(idx)
 }
 
-// persistEditor is the editor.OnSave callback: write src to disk under
-// path, then MarkSaved on success so the editor clears its dirty flag and
-// the tab's dirty dot via SubscribeDirtyChanged. Toast reporting matches
-// the file.save command behavior. While editing is off it writes nothing.
+// ClosePath closes the tab open on path, without asking about unsaved edits.
+func (p *Page) ClosePath(path string) { p.removeEditorTabByPath(path) }
+
+// SavePath saves the tab open on path, as its toolbar's Save button does.
+func (p *Page) SavePath(path string) {
+	if ed := p.editorByPath[path]; ed != nil && ed.OnSave != nil {
+		ed.OnSave(ed.Path, ed.Source())
+	}
+}
+
+// Reload reads the file open on path again and puts it in its tab, for a host
+// that hears it changed. An editor with unsaved edits is left alone, also when
+// they were typed while the read was out. Co-editing starts afresh on the text
+// that was read.
+func (p *Page) Reload(path string) {
+	ed := p.editorByPath[path]
+	if ed == nil || ed.IsDirty() {
+		return
+	}
+	if _, binary := ed.Flavor.(*docx.DocxFlavor); binary {
+		return
+	}
+	backend := p.backend
+	p.fs.ReadFile(path, "", func(data []byte, err error) {
+		if err != nil || p.backend != backend || p.editorByPath[path] != ed || ed.IsDirty() || string(data) == ed.Source() {
+			return
+		}
+		live := p.collabSessions[path]
+		if live != nil {
+			live.Close()
+			delete(p.collabSessions, path)
+		}
+		y := ed.ScrollOffset()
+		p.reloadKeepingReview(path, ed, string(data))
+		ed.SetScrollOffset(y)
+		if l := p.images[path]; l != nil {
+			p.prefetchDocImages(ed, path, string(data), l)
+		}
+		if live != nil {
+			p.attachCollab(path, ed)
+		}
+	})
+}
+
+// CoEditors is how many other people are in the document open on path.
+func (p *Page) CoEditors(path string) int {
+	s := p.collabSessions[path]
+	if s == nil {
+		return 0
+	}
+	n := 0
+	for _, peer := range s.Peers() {
+		if peer != s.PeerID() {
+			n++
+		}
+	}
+	return n
+}
+
+// persistEditor is the editor.OnSave callback: write src to disk under path,
+// then record what was sent as saved, so the tab's dirty dot clears unless
+// something was typed meanwhile. Toast reporting matches the file.save command
+// behavior. While editing is off it writes nothing.
 func (p *Page) persistEditor(path, src string) {
 	if p.fs == nil {
 		return
@@ -885,7 +1011,12 @@ func (p *Page) persistEditor(path, src string) {
 		p.saveFailed(path, err)
 		return
 	}
-	p.fs.WriteFile(path, data, func(err error) { p.afterWrite(path, data, err) })
+	ed := p.editorByPath[path]
+	var sent editors.SavePoint
+	if ed != nil {
+		sent = ed.SavePoint()
+	}
+	p.fs.WriteFile(path, data, func(err error) { p.afterWrite(path, data, ed, sent, err) })
 }
 
 // fileBytes is what a save of src writes to path. .docx tabs save through the
@@ -900,15 +1031,15 @@ func (p *Page) fileBytes(path, src string) ([]byte, error) {
 	return []byte(src), nil
 }
 
-// afterWrite clears the dirty flag and reports the result after one file's
-// save write completes.
-func (p *Page) afterWrite(path string, data []byte, err error) {
+// afterWrite follows up one file's save: sent is what ed held when the write
+// was made, and is what counts as saved. An edit typed since stays unsaved.
+func (p *Page) afterWrite(path string, data []byte, ed *editors.Editor, sent editors.SavePoint, err error) {
 	if err != nil {
 		p.saveFailed(path, err)
 		return
 	}
-	if ed, ok := p.editorByPath[path]; ok {
-		ed.MarkSaved()
+	if ed != nil {
+		ed.MarkSavedAt(sent)
 	}
 	p.wasSaved(path, data)
 }
@@ -979,8 +1110,8 @@ func (p *Page) SaveAll() (succeeded, failed int) {
 // the batch.
 func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 	type sent struct {
-		ed  *editors.Editor
-		src string
+		ed *editors.Editor
+		at editors.SavePoint
 	}
 	var ops []files.BatchOp
 	tabs := map[string]sent{}
@@ -991,14 +1122,14 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 			continue
 		}
 		dirty = append(dirty, ed)
-		src := ed.Source()
-		data, err := p.fileBytes(path, src)
+		at := ed.SavePoint()
+		data, err := p.fileBytes(path, at.Source)
 		if err != nil {
 			p.saveFailed(path, err)
 			continue
 		}
 		ops = append(ops, files.BatchOp{Kind: files.BatchWrite, Path: path, Data: data})
-		tabs[path] = sent{ed, src}
+		tabs[path] = sent{ed, at}
 	}
 	if len(ops) > 0 {
 		b.WriteBatch(ops, func(r files.BatchResult) {
@@ -1013,7 +1144,7 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 				}
 				// The text that was sent, not what the editor holds now: an
 				// edit typed while the batch was out stays unsaved.
-				tabs[op.Path].ed.MarkSavedAs(tabs[op.Path].src)
+				tabs[op.Path].ed.MarkSavedAt(tabs[op.Path].at)
 				p.wasSaved(op.Path, op.Data)
 			}
 		})
