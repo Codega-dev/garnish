@@ -44,6 +44,5 @@ var wireConfigBacklog = map[string]int{
 	"pages/settings.go":            2,
 	"pages/training.go":            3,
 	"pages/uml.go":                 2,
-	"pages/wiki.go":                1,
 	"pages/workflow.go":            2,
 }
