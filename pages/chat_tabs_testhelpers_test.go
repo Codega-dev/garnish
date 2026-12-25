@@ -6,33 +6,33 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/app/chatloop"
 	"example.com/garnish/cards"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/core"
 )
 
-// chatTabFakeStore is the in-memory chatloop.SessionStore a ChatTabsPanel
+// chatTabFakeStore is the in-memory omnichat.ConversationStore a ChatTabsPanel
 // test sets before Start so the tab restore runs synchronously on an empty
 // scope: exactly one unkeyed New chat tab, no server.
 type chatTabFakeStore struct{}
 
-func (chatTabFakeStore) ListSessions(context.Context) ([]chatloop.Session, error) {
+func (chatTabFakeStore) List(context.Context) ([]omnichat.Conversation, error) {
 	return nil, nil
 }
 
-func (chatTabFakeStore) ListOpenSessions(context.Context, string) ([]chatloop.Session, error) {
+func (chatTabFakeStore) ListOpen(context.Context, string) ([]omnichat.Conversation, error) {
 	return nil, nil
 }
 
-func (chatTabFakeStore) SetSessionOpen(context.Context, string, string, int) error {
+func (chatTabFakeStore) SetOpen(context.Context, string, string, int) error {
 	return nil
 }
 
-func (chatTabFakeStore) RenameSession(context.Context, string, string) error {
+func (chatTabFakeStore) Rename(context.Context, string, string) error {
 	return nil
 }
 
-func (chatTabFakeStore) ArchiveSession(context.Context, string) error {
+func (chatTabFakeStore) Archive(context.Context, string) error {
 	return nil
 }
 

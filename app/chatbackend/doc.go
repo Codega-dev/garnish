@@ -6,4 +6,8 @@
 // tiers list of the chat.models handler (ModelsTiers), the one
 // remaining use of that handler. The turn loop itself lives in
 // glimmer's llmchat and omni's omnichat; nothing here runs a turn.
+//
+// **invariant:** every effect runs as the signed-in person — the
+// Transport carries the *gql.Client's credential, and nothing here
+// escalates.
 package chatbackend

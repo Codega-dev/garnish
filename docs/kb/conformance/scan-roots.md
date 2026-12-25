@@ -9,7 +9,7 @@ side is `widgets/`, `cards/`, `pages/`, `docpage/`, `wikipage/`, `cmd/` plus eig
 Rule names: `scan`.
 
 - `app/omniblocks`, `app/pagedesign`, `app/discussion`,
-  `app/server/gqlsource`, `app/runsfeed`, `app/ticketchat`, `app/chatloop`,
+  `app/server/gqlsource`, `app/runsfeed`, `app/ticketchat`, `app/chatbackend`,
   `app/savedfilters` (`garnishAppUIPkgs`), and `cmd/` (the application main
   and every command tool; a tool that is deliberately not UI code is
   excluded per rule with a reason in `defaultExemptions()`).

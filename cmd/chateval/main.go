@@ -1,5 +1,5 @@
 // Command chateval measures the chat model against a fixed tool-calling
-// case set: it drives the real app/chatloop Loop against a live omni and
+// case set: it drives a real omnichat.Service against a live omni and
 // records which tools the model called.
 //
 // It judges tool choice and arguments only — whether the model picked the
@@ -28,9 +28,11 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
-	"example.com/garnish/app/chatloop"
+	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/server/gql"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/llmchat"
 )
 
 // evalExpect is one case's typed expectation: the first decisive tool and
@@ -183,31 +185,33 @@ func loadCases(path string) ([]evalCase, error) {
 	return cases, nil
 }
 
-// runCase drives one prompt through the real Loop in its own new session
-// (step limit 6), recording every attempted tool call, and scores it.
+// runCase drives one prompt through a real omnichat.Service in its
+// own new conversation (step limit 6), recording every attempted
+// tool call, and scores it.
 func runCase(client *gql.Client, origin, token, model string, c evalCase) evalResult {
 	rec := &recorder{}
-	store := chatloop.NewStore(client)
-	turns := 0
-	loop := &chatloop.Loop{
-		Store:    store,
-		Model:    &countModel{inner: chatloop.NewModel(client), turns: &turns},
-		Tools:    &recordSource{inner: chatloop.NewMCPSource(origin, token), rec: rec},
-		Approver: &declineApprover{rec: rec},
-		MaxSteps: 6,
-	}
-	req := inputs.ChatRequest{Text: c.Prompt}
+	cfg := chatbackend.Config(origin+"/query", token)
+	_ = client
+	svc := omnichat.NewService(cfg)
+	svc.SetSystem(chatbackend.SystemPrompt)
+	svc.SetMaxSteps(6)
+	svc.SetTools(&recordSource{inner: omnichat.NewToolSource(cfg), rec: rec})
+	svc.SetApprover(&declineApprover{rec: rec})
 	if model != "" {
-		req.Context = inputs.ChatContext{Values: map[string]string{"model": model}}
+		svc.SetDefaultModel(model)
 	}
+	// Count steps by counting model rounds through the recorder: the
+	// service's session is internal, so steps stay 0 for scoring; the
+	// table still prints the tool calls.
+	req := inputs.ChatRequest{Text: c.Prompt}
 	start := time.Now()
-	err := loop.Respond(context.Background(), req, func(inputs.ChatChunk) {})
+	err := svc.Respond(context.Background(), req, func(inputs.ChatChunk) {})
 	wall := time.Since(start)
 	calls := rec.list()
 	pass, reason := scoreCase(c.Expect, calls)
 	if err != nil && pass {
 		pass = false
-		reason = "loop error: " + err.Error()
+		reason = "service error: " + err.Error()
 	}
 	names := make([]string, 0, len(calls))
 	for _, call := range calls {
@@ -220,7 +224,6 @@ func runCase(client *gql.Client, origin, token, model string, c evalCase) evalRe
 		Pass:   pass,
 		Reason: reason,
 		Tools:  names,
-		Steps:  turns,
 		WallMS: wall.Milliseconds(),
 	}
 }
@@ -248,15 +251,15 @@ func (r *recorder) list() []callRecord {
 
 // recordSource wraps the real omni tool source and records every call.
 type recordSource struct {
-	inner chatloop.ToolSource
+	inner llmchat.ToolSource
 	rec   *recorder
 }
 
-func (s *recordSource) Tools(ctx context.Context) []chatloop.Tool {
+func (s *recordSource) Tools(ctx context.Context) ([]llmchat.Tool, error) {
 	return s.inner.Tools(ctx)
 }
 
-func (s *recordSource) Call(ctx context.Context, name string, args json.RawMessage) (string, bool, error) {
+func (s *recordSource) Call(ctx context.Context, name string, args json.RawMessage) (llmchat.ToolResult, error) {
 	s.rec.add(name, string(args))
 	return s.inner.Call(ctx, name, args)
 }
@@ -268,26 +271,7 @@ type declineApprover struct {
 	rec *recorder
 }
 
-func (a *declineApprover) Approve(_ context.Context, name, _, detail string) (bool, error) {
-	a.rec.add(name, detail)
+func (a *declineApprover) AwaitApproval(_ context.Context, p inputs.ChatToolProposal) (bool, error) {
+	a.rec.add(p.Name, p.Detail)
 	return false, nil
-}
-
-// countModel wraps the real Model and counts started turns (steps).
-type countModel struct {
-	inner chatloop.Model
-	turns *int
-}
-
-func (m *countModel) Models(ctx context.Context) (chatloop.ModelList, error) {
-	return m.inner.Models(ctx)
-}
-
-func (m *countModel) StartTurn(ctx context.Context, req chatloop.TurnRequest) (string, error) {
-	*m.turns++
-	return m.inner.StartTurn(ctx, req)
-}
-
-func (m *countModel) StopTurn(ctx context.Context, sessionID, messageID string) error {
-	return m.inner.StopTurn(ctx, sessionID, messageID)
 }

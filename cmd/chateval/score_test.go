@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/ricochet2200/glimmer/inputs"
 	"strings"
 	"testing"
 
-	"example.com/garnish/app/chatloop"
+	"github.com/ricochet2200/glimmer/llmchat"
 )
 
 // TestScoreToolMatch passes when the expected tool was called.
@@ -126,7 +127,7 @@ func TestDeclinedWriteCountsAsCalled(t *testing.T) {
 	inner := &failTools{}
 	src := &recordSource{inner: inner, rec: rec}
 
-	allow, err := approver.Approve(context.Background(), "mutate", "mutate {...}", `{"query":"mutation { createTickets }"}`)
+	allow, err := approver.AwaitApproval(context.Background(), inputs.ChatToolProposal{Name: "mutate", Detail: `{"query":"mutation { createTickets }"}`})
 	if err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
@@ -155,7 +156,7 @@ func TestDeclinedWriteCountsAsCalled(t *testing.T) {
 func TestRecordSourceRecordsActualCalls(t *testing.T) {
 	rec := &recorder{}
 	src := &recordSource{inner: &failTools{text: "ok"}, rec: rec}
-	if _, _, err := src.Call(context.Background(), "search_find", json.RawMessage(`{"query":"x"}`)); err != nil {
+	if _, err := src.Call(context.Background(), "search_find", json.RawMessage(`{"query":"x"}`)); err != nil {
 		t.Fatalf("Call: %v", err)
 	}
 	calls := rec.list()
@@ -171,9 +172,9 @@ type failTools struct {
 	text   string
 }
 
-func (f *failTools) Tools(context.Context) []chatloop.Tool { return nil }
+func (f *failTools) Tools(context.Context) ([]llmchat.Tool, error) { return nil, nil }
 
-func (f *failTools) Call(_ context.Context, name string, _ json.RawMessage) (string, bool, error) {
+func (f *failTools) Call(_ context.Context, name string, _ json.RawMessage) (llmchat.ToolResult, error) {
 	f.called = true
-	return f.text, false, nil
+	return llmchat.ToolResult{Text: f.text}, nil
 }

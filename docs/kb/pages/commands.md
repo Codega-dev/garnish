@@ -75,7 +75,7 @@ Chat tab lists the actions available from the chat widget (via
 `Chat.SetActions`, fed from `HostEnv.Commands`): a `/id args` line
 parses through `action.ParseArgs` and runs through the registry, with
 the result or error as a system row — service and Send never see it. The
-model reaches the same actions as tools: `app/chatloop`'s action source
+model reaches the same actions as tools: glimmer's `llmchat` action source
 names each available action (dots as underscores) with a JSON schema
 from its parameters, runs the call on the UI goroutine, and asks the
 person first every time. Data operations are not actions on either

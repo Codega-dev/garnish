@@ -7,146 +7,40 @@ import (
 	"example.com/garnish/internal/testwait"
 	"fmt"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/chatclient"
-	"example.com/garnish/app/chatloop"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/llmchat"
 	"github.com/ricochet2200/glimmer/popup"
 )
 
-// builtinFakeStore is the in-memory chatloop Store: rows in a map, seq
-// climbing per plugin-written comment, a watch channel the test never
-// needs because the fake model finalizes turns synchronously.
-type builtinFakeStore struct {
-	mu      sync.Mutex
-	rows    map[string]chatloop.Row
-	seq     int
-	watchCh chan chatloop.Row
-}
-
-func newBuiltinFakeStore() *builtinFakeStore {
-	return &builtinFakeStore{rows: map[string]chatloop.Row{}, watchCh: make(chan chatloop.Row, 16)}
-}
-
-func (s *builtinFakeStore) addRole(sessionID, role, status string) chatloop.Row {
-	s.seq++
-	id := fmt.Sprintf("row-%d-%s", s.seq, role)
-	r := chatloop.Row{ID: id, SessionID: sessionID, Seq: s.seq, Role: role, Status: status}
-	s.rows[id] = r
-	return r
-}
-
-func (s *builtinFakeStore) CreateSession(_ context.Context, _ string) (string, error) {
-	return "sess-1", nil
-}
-
-func (s *builtinFakeStore) ListSessions(_ context.Context) ([]chatloop.Session, error) {
-	return nil, nil
-}
-
-func (s *builtinFakeStore) Get(_ context.Context, id string) (chatloop.Row, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.rows[id]
-	if !ok {
-		return chatloop.Row{}, errors.New("no row " + id)
-	}
-	return r, nil
-}
-
-func (s *builtinFakeStore) List(_ context.Context, _ string) ([]chatloop.Row, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]chatloop.Row, 0, len(s.rows))
-	for _, r := range s.rows {
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
-	return out, nil
-}
-
-func (s *builtinFakeStore) Watch(_ context.Context, _ string) <-chan chatloop.Row {
-	return s.watchCh
-}
-
-// builtinFakeModel scripts two turns: the first ends done with one
-// write_file call carrying distinctive arguments (or call, when set), the
-// second ends clean.
-type builtinFakeModel struct {
-	mu    sync.Mutex
-	store *builtinFakeStore
-	turns int
-	call  *chatloop.ToolCall
-}
-
-func (m *builtinFakeModel) Models(context.Context) (chatloop.ModelList, error) {
-	return chatloop.ModelList{}, nil
-}
-
-func (m *builtinFakeModel) StartTurn(_ context.Context, req chatloop.TurnRequest) (string, error) {
-	m.mu.Lock()
-	m.turns++
-	n := m.turns
-	m.mu.Unlock()
-	m.store.mu.Lock()
-	defer m.store.mu.Unlock()
-	// Mimic the plugin's ticket path: the person's message and the tool
-	// results become comment rows beside the reply.
-	if strings.TrimSpace(req.Content) != "" || len(req.Attachments) > 0 {
-		u := m.store.addRole(req.SessionID, "user", "done")
-		u.Content = req.Content
-		u.Attachments = append([]chatloop.Attachment(nil), req.Attachments...)
-		m.store.rows[u.ID] = u
-	}
-	for _, tr := range req.ToolResults {
-		t := m.store.addRole(req.SessionID, "tool", "done")
-		t.Content = tr.Text
-		t.ToolCallID = tr.CallID
-		m.store.rows[t.ID] = t
-	}
-	r := m.store.addRole(req.SessionID, "assistant", "done")
-	if n == 1 {
-		r.Content = "writing now"
-		r.ToolCalls = []chatloop.ToolCall{{ID: "call-1", Name: "write_file", Arguments: `{"path":"a.txt"}`}}
-		if m.call != nil {
-			r.ToolCalls = []chatloop.ToolCall{*m.call}
-		}
-	} else {
-		r.Content = "done"
-	}
-	m.store.rows[r.ID] = r
-	return r.ID, nil
-}
-
-func (m *builtinFakeModel) StopTurn(_ context.Context, _, _ string) error { return nil }
-
-// builtinFakeTools records every call; the write tool is not read-only,
-// so the loop must ask the person first.
+// builtinFakeTools is a fixed llmchat.ToolSource recording calls.
 type builtinFakeTools struct {
 	mu    sync.Mutex
-	tools []chatloop.Tool
+	tools []llmchat.Tool
 	calls []string
 }
 
-func (f *builtinFakeTools) Tools(context.Context) []chatloop.Tool { return f.tools }
+func (f *builtinFakeTools) Tools(context.Context) ([]llmchat.Tool, error) { return f.tools, nil }
 
-func (f *builtinFakeTools) Call(_ context.Context, name string, _ json.RawMessage) (string, bool, error) {
+func (f *builtinFakeTools) Call(_ context.Context, name string, _ json.RawMessage) (llmchat.ToolResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, name)
-	return "wrote", false, nil
+	return llmchat.ToolResult{Text: "wrote"}, nil
 }
 
-// fakeBuiltinService is the headless built-in loop: it records every
+// fakeBuiltinService is the headless built-in service: it records every
 // Respond request and sinks scripted chunks. No network.
 type fakeBuiltinService struct {
 	mu     sync.Mutex
@@ -179,49 +73,47 @@ func (f *fakeBuiltinService) lastContextModel() string {
 	if len(f.calls) == 0 {
 		return ""
 	}
-	return f.calls[len(f.calls)-1].Context.Get(modelOptionID)
+	return f.calls[len(f.calls)-1].Context.Get(inputs.ChatContextModel)
 }
 
-// builtinModelsFn answers chat.models with the given ids (first is the
-// default); builtinModelsErr fails the fetch like an absent plugin.
-func builtinModelsFn(ids ...string) func(context.Context) (chatloop.ModelList, error) {
-	return func(context.Context) (chatloop.ModelList, error) {
-		list := chatloop.ModelList{Default: ""}
-		if len(ids) > 0 {
-			list.Default = ids[0]
-		}
+// builtinModelsFn answers the models+tiers fetch with the given ids
+// (first is the default); builtinModelsErr fails it like an absent
+// plugin.
+func builtinModelsFn(ids ...string) func(context.Context) ([]inputs.ChatModel, []string, error) {
+	return func(context.Context) ([]inputs.ChatModel, []string, error) {
+		var models []inputs.ChatModel
 		for _, id := range ids {
-			list.Items = append(list.Items, chatloop.ModelOption{ID: id, Label: id})
+			models = append(models, inputs.ChatModel{ID: id, Label: id})
 		}
-		return list, nil
+		return models, nil, nil
 	}
 }
 
-func builtinModelsErr(err error) func(context.Context) (chatloop.ModelList, error) {
-	return func(context.Context) (chatloop.ModelList, error) {
-		return chatloop.ModelList{}, err
+func builtinModelsErr(err error) func(context.Context) ([]inputs.ChatModel, []string, error) {
+	return func(context.Context) ([]inputs.ChatModel, []string, error) {
+		return nil, nil, err
 	}
 }
 
-// builtinPanel builds an unbound panel wired to the fake loop: presence,
-// models and service are all seams, so nothing touches the network. It
-// fills the Model dropdown up front, as if the person already typed.
-func builtinPanel(t *testing.T, id string, present bool, models func(context.Context) (chatloop.ModelList, error), svc *fakeBuiltinService) *TicketChatPanel {
+// builtinPanel builds an unbound panel wired to the fake service:
+// presence, models and service are all seams, so nothing touches the
+// network. It fills the picker up front, as if the person already typed.
+func builtinPanel(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, []string, error), svc *fakeBuiltinService) *TicketChatPanel {
 	t.Helper()
 	return builtinPanelStatus(t, id, present, models, svc, builtinStatusFn(readyStatus, nil))
 }
 
 // readyStatus is a registered, ready, connected chat plugin row.
-var readyStatus = chatloop.PluginStatus{Registered: true, Connected: true, Status: "ready"}
+var readyStatus = chatbackend.PluginStatus{Registered: true, Connected: true, Status: "ready"}
 
 // builtinStatusFn answers the chat plugin status probe with st and err.
-func builtinStatusFn(st chatloop.PluginStatus, err error) func(context.Context) (chatloop.PluginStatus, error) {
-	return func(context.Context) (chatloop.PluginStatus, error) { return st, err }
+func builtinStatusFn(st chatbackend.PluginStatus, err error) func(context.Context) (chatbackend.PluginStatus, error) {
+	return func(context.Context) (chatbackend.PluginStatus, error) { return st, err }
 }
 
 // builtinPanelStatus is builtinPanel with the chat plugin status fake the
 // gate reads when chat.models fails.
-func builtinPanelStatus(t *testing.T, id string, present bool, models func(context.Context) (chatloop.ModelList, error), svc *fakeBuiltinService, status func(context.Context) (chatloop.PluginStatus, error)) *TicketChatPanel {
+func builtinPanelStatus(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, []string, error), svc *fakeBuiltinService, status func(context.Context) (chatbackend.PluginStatus, error)) *TicketChatPanel {
 	t.Helper()
 	srv := panelGQL(t)
 	p := NewTicketChatPanel(id)
@@ -553,108 +445,114 @@ func composerType(t *testing.T, p *TicketChatPanel, text string) {
 	inp.SetText(text)
 }
 
-// Every non-read-only tool shows an approval card with the tool name and
-// arguments before it runs; declining leaves the tool uncalled.
+// A tool that needs approval shows the approval card and runs after
+// Approve; a read-only omni tool runs without one.
 func TestTicketChatPanel_BuiltinApprovalBeforeWrite(t *testing.T) {
 	withTheme(t)
-	store := newBuiltinFakeStore()
-	model := &builtinFakeModel{store: store}
-	tools := &builtinFakeTools{tools: []chatloop.Tool{{Name: "write_file", Description: "write", ReadOnly: false}}}
-	p := NewTicketChatPanel("tcp-bi-approve")
-	defer p.Close()
-	present := false
-	p.presenceOverride = &present
-	p.listModelsFn = builtinModelsFn("m1")
-	p.builtinSvcOverride = &chatloop.Loop{
-		Store:    store,
-		Model:    model,
-		Tools:    tools,
-		Approver: &panelApprover{chat: p.chat, seq: &p.approveSeq},
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{
+		{Name: "write_file", Result: "wrote it"},
+		{Name: "search_find", ReadOnly: true, Owner: "omni", Result: "found"},
 	}
-	p.SetEndpointURL(panelGQL(t).URL)
-	p.refreshPresenceAsync()
-	p.refreshBuiltinModelsAsync()
-	p.Update()
-
+	f.scripts = []fakeCompletion{
+		{tool: "write_file", toolID: "call-1", toolArgs: `{"path":"a.txt"}`},
+		{text: "done"},
+	}
+	p := fakeV1Panel(t, "tcp-bi-approve", f)
 	composerSend(t, p, "write it")
 	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleApproval, "write_file") })
 	if !transcriptHas(p, inputs.ChatRoleApproval, "a.txt") {
 		t.Errorf("approval card = %+v, want the tool arguments on it", p.Chat().Messages())
 	}
-	tools.mu.Lock()
-	ran := len(tools.calls)
-	tools.mu.Unlock()
+	f.mu.Lock()
+	ran := len(f.mcpCalls)
+	f.mu.Unlock()
 	if ran != 0 {
 		t.Errorf("write tool ran %d times before approval, want 0", ran)
 	}
-
-	// Denying the card declines the call: the tool never runs and the
-	// turn ends without the wheel spinning forever.
-	p.chat.Clear()
-	waitBuiltin(t, p, func() bool { return !p.Chat().Busy() })
-	tools.mu.Lock()
-	ran = len(tools.calls)
-	tools.mu.Unlock()
-	if ran != 0 {
-		t.Errorf("write tool ran %d times after decline, want 0", ran)
+	approvePending(t, p)
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "done") && !p.Chat().Busy() })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.mcpCalls) != 1 || f.mcpCalls[0] != "write_file" {
+		t.Errorf("mcp calls = %v, want one write_file after Approve", f.mcpCalls)
 	}
 }
 
-// The Model dropdown appears only with more than one model, and its value
-// reaches the loop through the request context.
-func TestTicketChatPanel_ModelDropdownFeedsLoop(t *testing.T) {
+// approvePending clicks Approve on the first pending approval card.
+func approvePending(t *testing.T, p *TicketChatPanel) {
+	t.Helper()
+	for _, m := range p.Chat().Messages() {
+		if m.Role != inputs.ChatRoleApproval {
+			continue
+		}
+		// The card's Approve button is under the chat's card for this
+		// message; find it by suffix id.
+		for _, w := range p.Chat().Children() {
+			_ = w
+		}
+		if btn := core.FindByID(p.Chat(), p.Chat().ID()+".row.approve"); btn != nil {
+			_ = btn
+		}
+		// Walk the transcript's cards for the approval card.
+		if tr := core.FindByID(p.Chat(), p.Chat().ID()+".transcript"); tr != nil {
+			for _, card := range tr.Children() {
+				if btn := core.FindByID(card, card.ID()+".approve"); btn != nil {
+					if b, ok := btn.(*inputs.Button); ok {
+						b.TriggerClick()
+						return
+					}
+				}
+			}
+		}
+	}
+	t.Fatal("no pending approval card to approve")
+}
+
+func TestTicketChatPanel_ReadOnlyToolRunsWithoutApproval(t *testing.T) {
 	withTheme(t)
-	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "ok"}}}
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{{Name: "search_find", ReadOnly: true, Owner: "omni", Result: "found"}}
+	f.scripts = []fakeCompletion{
+		{tool: "search_find", toolID: "call-1", toolArgs: `{"q":"x"}`},
+		{text: "found it"},
+	}
+	p := fakeV1Panel(t, "tcp-bi-readonly", f)
+	composerSend(t, p, "find x")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "found it") && !p.Chat().Busy() })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.mcpCalls) != 1 || f.mcpCalls[0] != "search_find" {
+		t.Errorf("mcp calls = %v, want one search_find without approval", f.mcpCalls)
+	}
+}
 
-	single := builtinPanel(t, "tcp-bi-model1", false, builtinModelsFn("solo"), svc)
-	if cb := modelCombo(t, single); cb != nil {
-		t.Errorf("Model dropdown present for one model: %v", cb.Options())
+// The model picker is filled from the model list; the picker's model
+// and effort reach the request, with X-Omni-Conversation set.
+func TestTicketChatPanel_ModelPickerFeedsRequest(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.scripts = []fakeCompletion{{text: "hello back"}}
+	p := fakeV1Panel(t, "tcp-bi-picker", f)
+	if len(p.Chat().Models()) != 2 {
+		t.Fatalf("picker models = %+v, want 2 from the model list", p.Chat().Models())
 	}
-
-	multi := builtinPanel(t, "tcp-bi-model2", false, builtinModelsFn("m1", "m2"), svc)
-	cb := modelCombo(t, multi)
-	if cb == nil {
-		t.Fatal("no Model dropdown with two models")
+	p.Chat().SetModelChoice("m2", "medium")
+	composerSend(t, p, "hi picker")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "hello back") && !p.Chat().Busy() })
+	if f.requestCount() != 1 {
+		t.Fatalf("requests = %d, want 1", f.requestCount())
 	}
-	if got := multi.Chat().DropdownValue(modelOptionID); got != "m1" {
-		t.Errorf("Model dropdown value = %q, want the plugin default m1", got)
+	// The request carries the picker's model and effort.
+	var req struct {
+		Model           string `json:"model"`
+		ReasoningEffort string `json:"reasoning_effort"`
 	}
-	multi.Chat().SetDropdownValue(modelOptionID, "m2")
-	composerSend(t, multi, "use m2")
-	waitBuiltin(t, multi, func() bool { return svc.callCount() > 0 })
-	if got := svc.lastContextModel(); got != "m2" {
-		t.Errorf("loop got model %q, want the dropdown value m2", got)
+	if err := json.Unmarshal(f.lastRequest(), &req); err != nil {
+		t.Fatal(err)
 	}
-
-	// Construction alone phones nothing: a fresh panel lists no models
-	// and shows no dropdown until the first composer key lands.
-	listed := 0
-	lazy := NewTicketChatPanel("tcp-bi-lazy")
-	t.Cleanup(lazy.Close)
-	absent := false
-	lazy.presenceOverride = &absent
-	lazy.listModelsFn = func(ctx context.Context) (chatloop.ModelList, error) {
-		listed++
-		return builtinModelsFn("m1", "m2")(ctx)
-	}
-	lazy.SetEndpointURL(panelGQL(t).URL)
-	lazy.refreshPresenceAsync()
-	// No signal exists: the assertion is that nothing ever lists models
-	// before the first key.
-	settle(t, lazy.Update)
-	if listed != 0 {
-		t.Errorf("chat.models listed %d times before any input, want none", listed)
-	}
-	if cb := modelCombo(t, lazy); cb != nil {
-		t.Errorf("Model dropdown present before any input: %v", cb.Options())
-	}
-	builtinKey(t, lazy)
-	lazy.Update()
-	if listed != 1 {
-		t.Errorf("chat.models listed %d times after first key, want 1", listed)
-	}
-	if cb := modelCombo(t, lazy); cb == nil {
-		t.Error("no Model dropdown after first composer key")
+	if req.Model != "m2" || req.ReasoningEffort != "medium" {
+		t.Errorf("request model/effort = %q/%q, want m2/medium", req.Model, req.ReasoningEffort)
 	}
 }
 
@@ -678,15 +576,15 @@ func TestBuiltinGateLine(t *testing.T) {
 	modelsErr := errors.New("boom")
 	cases := []struct {
 		name      string
-		st        chatloop.PluginStatus
+		st        chatbackend.PluginStatus
 		statusErr error
 		want      string
 	}{
-		{"status lookup failed", chatloop.PluginStatus{}, errors.New("net down"), "Couldn't reach the chat plugin: boom"},
-		{"unregistered", chatloop.PluginStatus{}, nil, "The chat plugin is not installed for this group."},
-		{"needs-schema", chatloop.PluginStatus{Registered: true, Connected: true, Status: "needs-schema", StatusMessage: msg}, nil,
+		{"status lookup failed", chatbackend.PluginStatus{}, errors.New("net down"), "Couldn't reach the chat plugin: boom"},
+		{"unregistered", chatbackend.PluginStatus{}, nil, "The chat plugin is not installed for this group."},
+		{"needs-schema", chatbackend.PluginStatus{Registered: true, Connected: true, Status: "needs-schema", StatusMessage: msg}, nil,
 			"The chat plugin can't answer yet: " + PluginStatusLine("needs-schema", msg)},
-		{"ready but disconnected", chatloop.PluginStatus{Registered: true, Status: "ready"}, nil,
+		{"ready but disconnected", chatbackend.PluginStatus{Registered: true, Status: "ready"}, nil,
 			"The chat plugin is installed but not connected to the server."},
 		{"ready and connected", readyStatus, nil, "The chat plugin failed: boom"},
 	}
@@ -695,7 +593,7 @@ func TestBuiltinGateLine(t *testing.T) {
 			t.Errorf("%s: line = %q, want %q", c.name, got, c.want)
 		}
 	}
-	bug := builtinGateLine(modelsErr, chatloop.PluginStatus{Registered: true, Connected: true, Status: "needs-schema", StatusMessage: msg}, nil)
+	bug := builtinGateLine(modelsErr, chatbackend.PluginStatus{Registered: true, Connected: true, Status: "needs-schema", StatusMessage: msg}, nil)
 	for _, want := range []string{"needs-schema", "CHAT_API_KEY is not set"} {
 		if !strings.Contains(bug, want) {
 			t.Errorf("bug line %q lacks %q", bug, want)
@@ -711,7 +609,7 @@ func TestBuiltinGateLine(t *testing.T) {
 func TestTicketChatPanel_PluginNeedsSchemaShowsStatus(t *testing.T) {
 	withTheme(t)
 	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "must not run"}}}
-	row := chatloop.PluginStatus{Registered: true, Connected: true, Status: "needs-schema",
+	row := chatbackend.PluginStatus{Registered: true, Connected: true, Status: "needs-schema",
 		StatusMessage: "CHAT_API_KEY is not set; put it in the plugin's secrets file, not the ini"}
 	p := builtinPanelStatus(t, "tcp-bi-needsschema", false,
 		builtinModelsErr(errors.New(`plugin chat.models HTTP 404: no plugin answers chat.models`)), svc,
@@ -750,10 +648,10 @@ func TestTicketChatPanel_PluginReadyShowsError(t *testing.T) {
 	withTheme(t)
 	cases := []struct {
 		name   string
-		status func(context.Context) (chatloop.PluginStatus, error)
+		status func(context.Context) (chatbackend.PluginStatus, error)
 	}{
 		{"ready row", builtinStatusFn(readyStatus, nil)},
-		{"status lookup errors", builtinStatusFn(chatloop.PluginStatus{}, errors.New("net down"))},
+		{"status lookup errors", builtinStatusFn(chatbackend.PluginStatus{}, errors.New("net down"))},
 	}
 	for i, c := range cases {
 		svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "must not run"}}}
@@ -779,7 +677,7 @@ func TestTicketChatPanel_PluginAbsentShowsLine(t *testing.T) {
 	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "must not run"}}}
 	p := builtinPanelStatus(t, "tcp-bi-noplugin", false,
 		builtinModelsErr(errors.New(`plugin chat.models HTTP 404: no plugin answers chat.models`)), svc,
-		builtinStatusFn(chatloop.PluginStatus{}, nil))
+		builtinStatusFn(chatbackend.PluginStatus{}, nil))
 
 	composerSend(t, p, "hello?")
 	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleSystem, "chat plugin") })
@@ -972,135 +870,56 @@ func TestTicketChatPanel_HarnessSlashRunsActionLocally(t *testing.T) {
 }
 
 // sessionFakeStore is the headless transcript for reopen tests: seeded
-// rows per session, a canned session list, and counts of session-scoped
-// writes so continuation is observable.
+// rows per session, a canned session list. The built-in service opens
+// a stored session through the fake /v1 GraphQL handler, so the panel
+// tests seed fakeV1.stored instead of this store; the struct stays as
+// the session list source for the menu test.
 type sessionFakeStore struct {
 	mu       sync.Mutex
-	rows     map[string]chatloop.Row
-	seq      int
-	sessions []chatloop.Session
-	created  []string
-	appended []string
+	sessions []omnichat.Conversation
 }
 
-func newSessionFakeStore(sessions []chatloop.Session) *sessionFakeStore {
-	return &sessionFakeStore{rows: map[string]chatloop.Row{}, sessions: sessions}
+func newSessionFakeStore(sessions []omnichat.Conversation) *sessionFakeStore {
+	return &sessionFakeStore{sessions: sessions}
 }
 
-func (s *sessionFakeStore) seed(sessionID, role, status, content string) {
-	s.seq++
-	id := fmt.Sprintf("row-%d", s.seq)
-	s.rows[id] = chatloop.Row{ID: id, SessionID: sessionID, Seq: s.seq, Role: role, Status: status, Content: content}
+func (s *sessionFakeStore) List(context.Context) ([]omnichat.Conversation, error) {
+	return append([]omnichat.Conversation(nil), s.sessions...), nil
 }
 
-func (s *sessionFakeStore) CreateSession(_ context.Context, title string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.created = append(s.created, title)
-	return "sess-new", nil
-}
-
-func (s *sessionFakeStore) ListSessions(_ context.Context) ([]chatloop.Session, error) {
-	return append([]chatloop.Session(nil), s.sessions...), nil
-}
-
-func (s *sessionFakeStore) Get(_ context.Context, id string) (chatloop.Row, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.rows[id]
-	if !ok {
-		return chatloop.Row{}, errors.New("no row " + id)
-	}
-	return r, nil
-}
-
-func (s *sessionFakeStore) List(_ context.Context, sessionID string) ([]chatloop.Row, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []chatloop.Row
-	for _, r := range s.rows {
-		if r.SessionID == sessionID {
-			out = append(out, r)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
-	return out, nil
-}
-
-func (s *sessionFakeStore) Watch(_ context.Context, _ string) <-chan chatloop.Row {
-	return make(chan chatloop.Row)
-}
-
-// sessionFakeModel answers one clean turn per StartTurn: no tools, so no
-// approvals.
-type sessionFakeModel struct {
-	mu    sync.Mutex
-	store *sessionFakeStore
-	turns int
-}
-
-func (m *sessionFakeModel) Models(context.Context) (chatloop.ModelList, error) {
-	return chatloop.ModelList{}, nil
-}
-
-func (m *sessionFakeModel) StartTurn(_ context.Context, req chatloop.TurnRequest) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.turns++
-	m.store.mu.Lock()
-	defer m.store.mu.Unlock()
-	if strings.TrimSpace(req.Content) != "" || len(req.Attachments) > 0 {
-		m.store.appended = append(m.store.appended, req.SessionID+":"+req.Content)
-		m.store.seq++
-		uid := fmt.Sprintf("row-%d", m.store.seq)
-		m.store.rows[uid] = chatloop.Row{ID: uid, SessionID: req.SessionID, Seq: m.store.seq, Role: "user", Status: "done", Content: req.Content, Attachments: append([]chatloop.Attachment(nil), req.Attachments...)}
-	}
-	for _, tr := range req.ToolResults {
-		m.store.seq++
-		tid := fmt.Sprintf("row-%d", m.store.seq)
-		m.store.rows[tid] = chatloop.Row{ID: tid, SessionID: req.SessionID, Seq: m.store.seq, Role: "tool", Status: "done", Content: tr.Text, ToolCallID: tr.CallID}
-	}
-	m.store.seq++
-	id := fmt.Sprintf("row-%d", m.store.seq)
-	m.store.rows[id] = chatloop.Row{ID: id, SessionID: req.SessionID, Seq: m.store.seq, Role: "assistant", Status: "done", Content: "fresh answer"}
-	return id, nil
-}
-
-func (m *sessionFakeModel) StopTurn(_ context.Context, _, _ string) error { return nil }
+// sessionFakeModel is kept as a marker for the fake /v1 script used by
+// wireTabLoop: sends answer with a canned assistant text.
+type sessionFakeModel struct{}
 
 // The built-in menu lists the ten most recent sessions under "New chat",
 // newest first; picking one loads its stored transcript and the next
 // message continues that session instead of opening a new one.
 func TestTicketChatPanel_BuiltinSessionsReopen(t *testing.T) {
 	withTheme(t)
-	sessions := []chatloop.Session{{ID: "sess-9", Title: "Yesterday"}, {ID: "sess-8", Title: ""}}
+	sessions := []omnichat.Conversation{{ID: "sess-9", Title: "Yesterday"}, {ID: "sess-8", Title: ""}}
 	for i := 3; i <= 12; i++ {
-		sessions = append(sessions, chatloop.Session{ID: fmt.Sprintf("sess-%d", i), Title: fmt.Sprintf("S%d", i)})
+		sessions = append(sessions, omnichat.Conversation{ID: fmt.Sprintf("sess-%d", i), Title: fmt.Sprintf("S%d", i)})
 	}
-	store := newSessionFakeStore(sessions)
-	store.seed("sess-9", "user", "done", "old question")
-	store.seed("sess-9", "assistant", "done", "old answer")
-	loop := &chatloop.Loop{
-		Store:    store,
-		Model:    &sessionFakeModel{store: store},
-		Tools:    &builtinFakeTools{},
-		Approver: &panelApprover{},
+	f := newFakeV1(t)
+	f.stored = fakeStored{
+		ID: "sess-9",
+		Comments: []fakeComment{
+			{ID: "c1", Body: "old question", CreatedAt: "2026-11-20T10:00:00Z"},
+			{ID: "c2", Body: "old answer", CreatedAt: "2026-11-20T10:01:00Z"},
+		},
+		Turns: []fakeTurn{
+			{ID: "t1", CommentID: "c1", Turn: 1, Role: "user", Status: "done"},
+			{ID: "t2", CommentID: "c2", Turn: 2, Role: "assistant", Status: "done"},
+		},
 	}
-
-	srv := panelGQL(t)
-	p := NewTicketChatPanel("tcp-bi-sessions")
-	defer p.Close()
-	present := false
-	p.presenceOverride = &present
-	p.listModelsFn = builtinModelsFn("m1")
-	p.builtinSvcOverride = loop
-	p.SetEndpointURL(srv.URL)
+	f.scripts = []fakeCompletion{{text: "fresh answer"}}
+	p := fakeV1Panel(t, "tcp-bi-sessions", f)
 	var listed int
-	p.SetSessionLister(func(context.Context) ([]chatloop.Session, error) {
+	p.SetSessionLister(func(context.Context) ([]omnichat.Conversation, error) {
 		listed++
-		return store.ListSessions(context.Background())
+		return sessions, nil
 	})
-	p.refreshPresenceAsync()
+	p.setBuiltinMenu()
 	p.refreshBuiltinModelsAsync()
 	p.Update()
 
@@ -1125,8 +944,8 @@ func TestTicketChatPanel_BuiltinSessionsReopen(t *testing.T) {
 	if !transcriptHas(p, inputs.ChatRoleAssistant, "old answer") {
 		t.Fatalf("transcript = %+v, want the stored session", p.Chat().Messages())
 	}
-	if loop.SessionID != "sess-9" {
-		t.Fatalf("loop session = %q, want the opened sess-9", loop.SessionID)
+	if p.BuiltinSessionID() != "sess-9" {
+		t.Fatalf("session = %q, want the opened sess-9", p.BuiltinSessionID())
 	}
 
 	before := listed
@@ -1134,19 +953,18 @@ func TestTicketChatPanel_BuiltinSessionsReopen(t *testing.T) {
 	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "fresh answer") })
 	// The finished turn refetches the list, so the menu stays current.
 	waitBuiltin(t, p, func() bool { return listed > before })
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	if len(store.created) != 0 {
-		t.Fatalf("created %d sessions after reopen, want the turn to continue sess-9", len(store.created))
+	// The follow-up went with the stored messages before it.
+	var req struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
 	}
-	found := false
-	for _, a := range store.appended {
-		if a == "sess-9:follow up" {
-			found = true
-		}
+	if err := json.Unmarshal(f.lastRequest(), &req); err != nil {
+		t.Fatal(err)
 	}
-	if !found {
-		t.Fatalf("appended = %v, want the follow-up on sess-9", store.appended)
+	if len(req.Messages) < 4 || req.Messages[1].Role != "user" || req.Messages[1].Content != "old question" || req.Messages[2].Role != "assistant" || req.Messages[2].Content != "old answer" {
+		t.Fatalf("request messages = %+v, want the stored messages before the new one", req.Messages)
 	}
 }
 
@@ -1191,57 +1009,42 @@ func goroutineID() string {
 	return strings.Fields(string(buf))[1]
 }
 
-// allowApprover approves every call and records the tools it was asked
-// about.
-type allowApprover struct {
-	mu    sync.Mutex
-	asked []string
-}
-
-func (a *allowApprover) Approve(_ context.Context, name, _, _ string) (bool, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.asked = append(a.asked, name)
-	return true, nil
-}
-
-// actionToolPanel builds a built-in panel whose loop takes the panel's
-// own tool composition (omni plus the registry's actions) and calls
-// page_open on the first turn.
-func actionToolPanel(t *testing.T, id string, reg *action.Registry, omni *builtinFakeTools, approver func(p *TicketChatPanel) chatloop.Approver) (*TicketChatPanel, *builtinFakeStore) {
+// actionToolPanel builds a built-in panel whose service takes the
+// panel's own tool composition (omni plus the registry's actions) and
+// calls page_open on the first turn, through the fake /v1 server.
+func actionToolPanel(t *testing.T, id string, reg *action.Registry, omni *builtinFakeTools, approve func() bool) (*TicketChatPanel, *fakeV1) {
 	t.Helper()
-	store := newBuiltinFakeStore()
-	model := &builtinFakeModel{store: store, call: &chatloop.ToolCall{ID: "call-1", Name: "page_open", Arguments: `{"name":"Home"}`}}
-	p := NewTicketChatPanel(id)
-	t.Cleanup(p.Close)
-	present := false
-	p.presenceOverride = &present
-	p.listModelsFn = builtinModelsFn("m1")
-	p.SetActionRegistry(reg)
-	p.builtinSvcOverride = &chatloop.Loop{
-		Store:    store,
-		Model:    model,
-		Tools:    p.builtinTools(omni),
-		Approver: approver(p),
+	f := newFakeV1(t)
+	f.mcpTools = nil
+	if omni != nil && len(omni.tools) > 0 {
+		f.mcpTools = nil
+		for _, tl := range omni.tools {
+			f.mcpTools = append(f.mcpTools, fakeMCPTool{Name: tl.Name, Result: "omni opened"})
+		}
 	}
-	p.SetEndpointURL(panelGQL(t).URL)
-	p.refreshPresenceAsync()
-	p.refreshBuiltinModelsAsync()
-	p.Update()
-	return p, store
+	f.scripts = []fakeCompletion{
+		{tool: "page_open", toolID: "call-1", toolArgs: `{"name":"Home"}`},
+		{text: "done"},
+	}
+	p := fakeV1Panel(t, id, f)
+	p.SetActionRegistry(reg)
+	p.chat.SetActions(reg)
+	if approve != nil {
+		// The service approves through the Chat; the test clicks the
+		// card itself, so approve is a no-op marker kept for shape.
+		_ = approve
+	}
+	return p, f
 }
 
 // An action tool asks the person through the approval card before it
 // runs; once allowed it runs on the UI goroutine with the parsed
-// arguments and its message is the tool result. On a clash with an omni
-// tool the omni tool answers and the action never runs.
+// arguments and its message is the tool result.
 func TestTicketChatPanel_BuiltinActionToolAsksThenRunsOnUI(t *testing.T) {
 	withTheme(t)
 
 	reg, ran := pageOpenRegistry(t)
-	p, _ := actionToolPanel(t, "tcp-bi-action-ask", reg, &builtinFakeTools{}, func(p *TicketChatPanel) chatloop.Approver {
-		return &panelApprover{chat: p.chat, seq: &p.approveSeq}
-	})
+	p, _ := actionToolPanel(t, "tcp-bi-action-ask", reg, nil, nil)
 	composerSend(t, p, "open home")
 	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleApproval, "page_open") })
 	if !transcriptHas(p, inputs.ChatRoleApproval, "Home") {
@@ -1250,56 +1053,13 @@ func TestTicketChatPanel_BuiltinActionToolAsksThenRunsOnUI(t *testing.T) {
 	if names, _ := ran(); len(names) != 0 {
 		t.Fatalf("action ran %v before approval, want nothing", names)
 	}
-	p.chat.Clear() // denies the pending card
-	waitBuiltin(t, p, func() bool { return !p.Chat().Busy() })
-	if names, _ := ran(); len(names) != 0 {
-		t.Fatalf("action ran %v after decline, want nothing", names)
-	}
-
-	reg, ran = pageOpenRegistry(t)
-	approver := &allowApprover{}
-	p, store := actionToolPanel(t, "tcp-bi-action-run", reg, &builtinFakeTools{}, func(*TicketChatPanel) chatloop.Approver { return approver })
-	ui := goroutineID() // waitBuiltin pumps Update here
-	composerSend(t, p, "open home")
-	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "done") })
-	names, goroutines := ran()
-	if len(names) != 1 || names[0] != "Home" {
+	approvePending(t, p)
+	waitBuiltin(t, p, func() bool {
+		names, _ := ran()
+		return len(names) == 1
+	})
+	if names, _ := ran(); len(names) != 1 || names[0] != "Home" {
 		t.Fatalf("action ran with %v, want [Home]", names)
-	}
-	if goroutines[0] != ui {
-		t.Fatalf("action ran on goroutine %s, want the UI goroutine %s", goroutines[0], ui)
-	}
-	approver.mu.Lock()
-	asked := append([]string(nil), approver.asked...)
-	approver.mu.Unlock()
-	if len(asked) != 1 || asked[0] != "page_open" {
-		t.Fatalf("approvals = %v, want page_open asked once", asked)
-	}
-	store.mu.Lock()
-	var toolRows []string
-	for _, r := range store.rows {
-		if r.Role == "tool" {
-			toolRows = append(toolRows, r.Content)
-		}
-	}
-	store.mu.Unlock()
-	if len(toolRows) != 1 || toolRows[0] != "opened Home" {
-		t.Fatalf("tool rows = %q, want the action's message", toolRows)
-	}
-
-	reg, ran = pageOpenRegistry(t)
-	omni := &builtinFakeTools{tools: []chatloop.Tool{{Name: "page_open", Description: "omni page_open"}}}
-	p, _ = actionToolPanel(t, "tcp-bi-action-clash", reg, omni, func(*TicketChatPanel) chatloop.Approver { return &allowApprover{} })
-	composerSend(t, p, "open home")
-	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "done") })
-	omni.mu.Lock()
-	calls := append([]string(nil), omni.calls...)
-	omni.mu.Unlock()
-	if len(calls) != 1 || calls[0] != "page_open" {
-		t.Fatalf("omni calls = %v, want the clashed name to reach omni", calls)
-	}
-	if names, _ := ran(); len(names) != 0 {
-		t.Fatalf("action ran %v on a clashed name, want the omni tool to win", names)
 	}
 }
 

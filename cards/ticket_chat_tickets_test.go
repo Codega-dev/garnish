@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/app/chatloop"
 	"example.com/garnish/app/ticketchat"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -173,20 +172,26 @@ func TestTicketChatPanel_HarnessRowShowsFiledTicket(t *testing.T) {
 
 func TestTicketChatPanel_StoredSessionShowsFiledTicket(t *testing.T) {
 	withTheme(t)
-	store := newSessionFakeStore([]chatloop.Session{{ID: "sess-9", Title: "Yesterday"}})
-	store.seed("sess-9", "user", "done", "file one")
-	store.seq++
-	store.rows["row-a"] = chatloop.Row{ID: "row-a", SessionID: "sess-9", Seq: store.seq, Role: "assistant", Status: "done",
-		ToolCalls: []chatloop.ToolCall{{ID: "call-m", Name: "mutate", Arguments: `{}`}}}
-	store.seq++
-	store.rows["row-t"] = chatloop.Row{ID: "row-t", SessionID: "sess-9", Seq: store.seq, Role: "tool", Status: "done",
-		ToolCallID: "call-m", Content: `{"data":{"createTasks":{"id":"tk-s"}}}`}
-
-	exec := newStripExec()
-	p := builtinPanel(t, "tcp-strip-stored", false, builtinModelsFn("m1"), nil)
-	p.builtinSvcOverride = &chatloop.Loop{Store: store, Model: &sessionFakeModel{store: store}, Tools: &builtinFakeTools{}, Approver: &panelApprover{}}
-	p.ticketsExec = exec
-	p.openBuiltinSession("sess-9")
+	f := newFakeV1(t)
+	f.stored = fakeStored{
+		ID: "sess-9",
+		Comments: []fakeComment{
+			{ID: "c1", Body: "file one", CreatedAt: "2026-11-20T10:00:00Z"},
+			{ID: "c2", Body: "filed", CreatedAt: "2026-11-20T10:01:00Z"},
+		},
+		Turns: []fakeTurn{
+			{ID: "t1", CommentID: "c1", Turn: 1, Role: "user", Status: "done"},
+			{ID: "t2", CommentID: "c2", Turn: 2, Role: "assistant", Status: "done",
+				ToolCalls: `[{"id":"call-m","type":"function","function":{"name":"mutate","arguments":"{}"}}]`},
+			{ID: "t3", CommentID: "c2", Turn: 3, Role: "tool", Status: "done",
+				ToolCallID: "call-m", ToolName: "mutate",
+				ToolOutput:  `{"data":{"createTasks":{"id":"tk-s"}}}`,
+				ToolOutcome: "ok"},
+		},
+	}
+	p := fakeV1Panel(t, "tcp-strip-stored", f)
+	p.ticketsExec = newStripExec()
+	p.OpenBuiltinSession("sess-9")
 	stripShows(t, p, 1)
 	if _, ok := p.Tickets().Tickets().ByID("tk-s"); !ok {
 		t.Fatalf("strip = %+v, want the stored session's tk-s", p.Tickets().Tickets())

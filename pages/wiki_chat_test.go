@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"example.com/garnish/app/chatloop"
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/cards"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -85,24 +85,24 @@ type wikiChatCountingStore struct {
 	listed int
 }
 
-func (s *wikiChatCountingStore) ListSessions(context.Context) ([]chatloop.Session, error) {
+func (s *wikiChatCountingStore) List(context.Context) ([]omnichat.Conversation, error) {
 	return nil, nil
 }
 
-func (s *wikiChatCountingStore) ListOpenSessions(context.Context, string) ([]chatloop.Session, error) {
+func (s *wikiChatCountingStore) ListOpen(context.Context, string) ([]omnichat.Conversation, error) {
 	s.listed++
 	return nil, nil
 }
 
-func (s *wikiChatCountingStore) SetSessionOpen(context.Context, string, string, int) error {
+func (s *wikiChatCountingStore) SetOpen(context.Context, string, string, int) error {
 	return nil
 }
 
-func (s *wikiChatCountingStore) RenameSession(context.Context, string, string) error {
+func (s *wikiChatCountingStore) Rename(context.Context, string, string) error {
 	return nil
 }
 
-func (s *wikiChatCountingStore) ArchiveSession(context.Context, string) error {
+func (s *wikiChatCountingStore) Archive(context.Context, string) error {
 	return nil
 }
 

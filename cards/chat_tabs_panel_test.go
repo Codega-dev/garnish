@@ -8,21 +8,21 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/app/chatloop"
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/chattickets"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// tabsFakeStore is the in-memory chatloop.SessionStore for ChatTabsPanel
+// tabsFakeStore is the in-memory omnichat.ConversationStore for ChatTabsPanel
 // tests: canned opens per scope, a canned recent list, and a record of
 // every write so marking open, renames and archives are observable.
 type tabsFakeStore struct {
 	mu        sync.Mutex
-	opens     map[string][]chatloop.Session
-	recents   []chatloop.Session
+	opens     map[string][]omnichat.Conversation
+	recents   []omnichat.Conversation
 	setOpens  []tabsSetOpenCall
 	renames   []tabsRenameCall
 	archived  []string
@@ -43,43 +43,43 @@ type tabsRenameCall struct {
 }
 
 func newTabsFakeStore() *tabsFakeStore {
-	return &tabsFakeStore{opens: map[string][]chatloop.Session{}}
+	return &tabsFakeStore{opens: map[string][]omnichat.Conversation{}}
 }
 
-func (s *tabsFakeStore) ListSessions(context.Context) ([]chatloop.Session, error) {
+func (s *tabsFakeStore) List(context.Context) ([]omnichat.Conversation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.listCalls++
 	if s.listErr != nil {
 		return nil, s.listErr
 	}
-	return append([]chatloop.Session(nil), s.recents...), nil
+	return append([]omnichat.Conversation(nil), s.recents...), nil
 }
 
-func (s *tabsFakeStore) ListOpenSessions(_ context.Context, scope string) ([]chatloop.Session, error) {
+func (s *tabsFakeStore) ListOpen(_ context.Context, scope string) ([]omnichat.Conversation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.openErr != nil {
 		return nil, s.openErr
 	}
-	return append([]chatloop.Session(nil), s.opens[scope]...), nil
+	return append([]omnichat.Conversation(nil), s.opens[scope]...), nil
 }
 
-func (s *tabsFakeStore) SetSessionOpen(_ context.Context, id, scope string, order int) error {
+func (s *tabsFakeStore) SetOpen(_ context.Context, id, scope string, order int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.setOpens = append(s.setOpens, tabsSetOpenCall{id: id, scope: scope, order: order})
 	return nil
 }
 
-func (s *tabsFakeStore) RenameSession(_ context.Context, id, title string) error {
+func (s *tabsFakeStore) Rename(_ context.Context, id, title string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.renames = append(s.renames, tabsRenameCall{id: id, title: title})
 	return nil
 }
 
-func (s *tabsFakeStore) ArchiveSession(_ context.Context, id string) error {
+func (s *tabsFakeStore) Archive(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.archived = append(s.archived, id)
@@ -129,18 +129,19 @@ func keyedChats(p *ChatTabsPanel) map[string]*inputs.Chat {
 	return out
 }
 
-// wireTabLoop points a tab panel at the headless loop transport: the panel
-// builds its own loop from the profile in force, over fakes, so sends
-// create sessions without reaching a server.
-func wireTabLoop(t *testing.T, panel *TicketChatPanel, store *sessionFakeStore, model *sessionFakeModel) {
+// wireTabLoop points a tab panel at the fake /v1 server: sends create
+// sessions without reaching a real server.
+func wireTabLoop(t *testing.T, panel *TicketChatPanel, _ *sessionFakeStore, _ *sessionFakeModel) {
 	t.Helper()
 	present := false
 	panel.presenceOverride = &present
-	panel.listModelsFn = builtinModelsFn("m1")
-	panel.builtinTransport = func() (chatloop.Store, chatloop.Model, chatloop.ToolSource) {
-		return store, model, &builtinFakeTools{}
+	f := newFakeV1(t)
+	f.scripts = []fakeCompletion{{text: "fresh answer"}}
+	panel.builtinConfigFn = func(endpoint, token string) omnichat.Config {
+		return fakeV1Config(endpoint, token, f)
 	}
-	panel.SetEndpointURL(panelGQL(t).URL)
+	panel.SetEndpointURL(f.server.URL + "/query")
+	panel.SetAPIToken("tok")
 	panel.refreshPresenceAsync()
 	panel.refreshBuiltinModelsAsync()
 	panel.Update()
@@ -174,7 +175,7 @@ func clickHistoryItem(t *testing.T, p *ChatTabsPanel, label string) {
 func TestChatTabsPanelStartRestoresOpenTabs(t *testing.T) {
 	withTheme(t)
 	store := newTabsFakeStore()
-	store.opens["design"] = []chatloop.Session{
+	store.opens["design"] = []omnichat.Conversation{
 		{ID: "s1", Title: "First", TabOrder: 1},
 		{ID: "s2", Title: "", TabOrder: 2},
 	}
@@ -200,10 +201,10 @@ func TestChatTabsPanelStartRestoresOpenTabs(t *testing.T) {
 	if len(panels) != 2 {
 		t.Fatalf("panels = %d, want 2", len(panels))
 	}
-	if got := panels[0].BuiltinSessionID(); got != "s1" {
+	if got := panels[0].builtinSessionID; got != "s1" {
 		t.Errorf("panel 0 session = %q, want s1", got)
 	}
-	if got := panels[1].BuiltinSessionID(); got != "s2" {
+	if got := panels[1].builtinSessionID; got != "s2" {
 		t.Errorf("panel 1 session = %q, want s2", got)
 	}
 }
@@ -271,14 +272,14 @@ func TestChatTabsPanelSessionOpenedKeysAndPersists(t *testing.T) {
 		t.Fatalf("panels = %d, want 1", len(panels))
 	}
 	loopStore := newSessionFakeStore(nil)
-	wireTabLoop(t, panels[0], loopStore, &sessionFakeModel{store: loopStore})
+	wireTabLoop(t, panels[0], loopStore, &sessionFakeModel{})
 
 	chat := r.p.Tabs().Sessions()[0]
 	composerSend(t, panels[0], "hello charts")
 	waitTabs(t, r.p, func() bool { return r.p.Tabs().SessionKey(chat) != "" })
 
-	if got := r.p.Tabs().SessionKey(chat); got != "sess-new" {
-		t.Errorf("tab key = %q, want sess-new", got)
+	if got := r.p.Tabs().SessionKey(chat); got != "conv-1" {
+		t.Errorf("tab key = %q, want conv-1", got)
 	}
 	if got := r.p.Tabs().SessionTitle(chat); got == "" || got == "New chat" {
 		t.Errorf("tab title = %q, want the session's title", got)
@@ -289,8 +290,8 @@ func TestChatTabsPanelSessionOpenedKeysAndPersists(t *testing.T) {
 		t.Fatalf("SetSessionOpen calls = %d, want 1", len(store.setOpens))
 	}
 	call := store.setOpens[0]
-	if call.id != "sess-new" || call.scope != "design" || call.order != 1 {
-		t.Errorf("SetSessionOpen = %+v, want {sess-new design 1}", call)
+	if call.id != "conv-1" || call.scope != "design" || call.order != 1 {
+		t.Errorf("SetSessionOpen = %+v, want {conv-1 design 1}", call)
 	}
 }
 
@@ -299,7 +300,7 @@ func TestChatTabsPanelSessionOpenedKeysAndPersists(t *testing.T) {
 func TestChatTabsPanelCloseMarksClosedAndKeepsOneTab(t *testing.T) {
 	withTheme(t)
 	store := newTabsFakeStore()
-	store.opens["design"] = []chatloop.Session{{ID: "s1", Title: "First", TabOrder: 1}}
+	store.opens["design"] = []omnichat.Conversation{{ID: "s1", Title: "First", TabOrder: 1}}
 	r := newTabsRig(t, "ctp-close", "design", store)
 
 	chat := r.p.Tabs().Sessions()[0]
@@ -326,7 +327,7 @@ func TestChatTabsPanelCloseMarksClosedAndKeepsOneTab(t *testing.T) {
 func TestChatTabsPanelHistoryOpensOrSelects(t *testing.T) {
 	withTheme(t)
 	store := newTabsFakeStore()
-	store.recents = []chatloop.Session{
+	store.recents = []omnichat.Conversation{
 		{ID: "s1", Title: "First"},
 		{ID: "s2", Title: "Second"},
 	}
@@ -379,7 +380,7 @@ func TestChatTabsPanelRenameKeepsPersonsTitle(t *testing.T) {
 	chat := r.p.Tabs().Sessions()[0]
 	panels := r.p.Panels()
 	loopStore := newSessionFakeStore(nil)
-	wireTabLoop(t, panels[0], loopStore, &sessionFakeModel{store: loopStore})
+	wireTabLoop(t, panels[0], loopStore, &sessionFakeModel{})
 
 	r.p.openRenameDialog(chat)
 	input, ok := core.FindByID(r.p.renameDlg, r.p.ID()+".rename.input").(*inputs.TextInput)
@@ -408,12 +409,12 @@ func TestChatTabsPanelRenameKeepsPersonsTitle(t *testing.T) {
 	defer store.mu.Unlock()
 	found := false
 	for _, rn := range store.renames {
-		if rn.id == "sess-new" && rn.title == "My chat" {
+		if rn.id == "conv-1" && rn.title == "My chat" {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("RenameSession calls = %+v, want sess-new renamed to My chat", store.renames)
+		t.Errorf("RenameSession calls = %+v, want conv-1 renamed to My chat", store.renames)
 	}
 }
 
@@ -423,8 +424,8 @@ func TestChatTabsPanelRenameKeepsPersonsTitle(t *testing.T) {
 func TestChatTabsPanelArchiveRemovesSessionAndTab(t *testing.T) {
 	withTheme(t)
 	store := newTabsFakeStore()
-	store.opens["design"] = []chatloop.Session{{ID: "s1", Title: "First", TabOrder: 1}}
-	store.recents = []chatloop.Session{{ID: "s1", Title: "First"}}
+	store.opens["design"] = []omnichat.Conversation{{ID: "s1", Title: "First", TabOrder: 1}}
+	store.recents = []omnichat.Conversation{{ID: "s1", Title: "First"}}
 	r := newTabsRig(t, "ctp-archive", "design", store)
 
 	for _, item := range r.p.Tabs().HistoryMenu() {
@@ -480,8 +481,8 @@ func TestChatTabsPanelArchiveRemovesSessionAndTab(t *testing.T) {
 func TestChatTabsPanelSetScopeSwapsTabsWithoutClosingSessions(t *testing.T) {
 	withTheme(t)
 	store := newTabsFakeStore()
-	store.opens["a"] = []chatloop.Session{{ID: "sa", Title: "A chat", TabOrder: 1}}
-	store.opens["b"] = []chatloop.Session{{ID: "sb", Title: "B chat", TabOrder: 2}}
+	store.opens["a"] = []omnichat.Conversation{{ID: "sa", Title: "A chat", TabOrder: 1}}
+	store.opens["b"] = []omnichat.Conversation{{ID: "sb", Title: "B chat", TabOrder: 2}}
 	r := newTabsRig(t, "ctp-scope", "a", store)
 
 	r.p.SetScope("b")
