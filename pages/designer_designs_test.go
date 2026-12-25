@@ -82,6 +82,9 @@ func TestDesigner_OpenDesignTabDeduplicates(t *testing.T) {
 	if d.canvasTabs.HeaderButton(d.canvasTabs.Active()).Text != "stat-tile" {
 		t.Fatalf("design tab title = %q, want stat-tile", d.canvasTabs.HeaderButton(d.canvasTabs.Active()).Text)
 	}
+	if got := d.canvasTabs.HeaderButton(d.canvasTabs.Active()).IconName; got != "widgets" {
+		t.Fatalf("design tab icon = %q, want widgets (the widget kind icon)", got)
+	}
 	if d.ActiveDesign() != panel {
 		t.Fatal("ActiveDesign is not the opened panel")
 	}
@@ -333,5 +336,79 @@ func TestDesigner_PollOnlyActiveDesignTab(t *testing.T) {
 	}
 	if !b.Board().Running() {
 		t.Fatal("active board no longer running after the refresh landed")
+	}
+	// Both panels' queued results land: the poll pumps every open design
+	// tab, so a bundle the inactive panel fetched off the UI thread still
+	// reaches its board even though it was not polled.
+	bundleA := runningBundle("a-1", "alpha")
+	a.Board().SetClient(&countingDesignClient{mu: map[string]int{}, b: bundleA})
+	a.Board().SetBundle("a-1", bundleA)
+	b.Board().SetClient(&countingDesignClient{mu: map[string]int{}, b: runningBundle("b-1", "beta")})
+	b.Board().SetBundle("b-1", runningBundle("b-1", "beta"))
+	for _, p := range []*cards.DesignTicketPanel{a, b} {
+		id := ""
+		if p == a {
+			id = "a-1"
+		} else {
+			id = "b-1"
+		}
+		p.SetRecordID(id)
+		testwait.Until(t, 2*time.Second, "queued results land on both panels", func() bool {
+			d.pumpDesignTabs()
+			return p.Opened(id) && p.Board().Base().IsVisible() && p.Board().Ticket().TicketID == id
+		})
+	}
+}
+
+// A list reload keeps the open design: the tree follows its source without
+// a Designer rebuild, and the active design tab keeps showing its design.
+func TestDesigner_DesignListReloadKeepsOpenDesign(t *testing.T) {
+	d := newTestDesigner(t)
+	panel := openOfflineDesign(t, d, "w-1", designTestRow("w-1", "stat-tile", "widget", "review"), designs.Bundle{})
+	panel.SetRecordID("w-1")
+	testwait.Until(t, 2*time.Second, "design opened", func() bool {
+		d.pumpDesignTabs()
+		return panel.Opened("w-1")
+	})
+	left, _ := core.FindByID(d, "designer-left-tabs").(*inputs.TabView)
+	list := core.FindByID(left.Stack().PageAt(1), "designs-list")
+	if list == nil {
+		t.Fatal("designs-list is not under the Designs tab")
+	}
+	tree, _ := core.FindByID(list, "designs-tree").(*inputs.Tree)
+	if tree == nil {
+		t.Fatal("no designs-tree in the Designer")
+	}
+	src := &inputs.SliceSource[inputs.Row]{
+		Items: []inputs.Row{
+			{Key: "w-1", Label: "widget",
+				Texts:  []string{"widget", "stat-tile", "review"},
+				Record: designTestRow("w-1", "stat-tile", "widget", "review")},
+		},
+		Key: func(r inputs.Row) inputs.RowKey { return r.Key },
+		Row: func(r inputs.Row) inputs.Row { return r },
+	}
+	tree.SetSource(src)
+	tree.Update()
+	src.Append(inputs.Row{Key: "c-1", Label: "card",
+		Texts:  []string{"card", "invoice-card", "designing"},
+		Record: designTestRow("c-1", "invoice-card", "card", "designing")})
+	src.Reload()
+	tree.Update()
+	found := false
+	for _, n := range tree.VisibleNodes() {
+		if n.Record != nil && n.Texts[1] == "invoice-card" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the row the source published never reached the tree")
+	}
+	if d.ActiveDesign() != panel {
+		t.Fatal("a list reload changed the active design tab")
+	}
+	d.pumpDesignTabs()
+	if !panel.Opened("w-1") {
+		t.Fatal("the open design w-1 no longer shows after a list reload")
 	}
 }

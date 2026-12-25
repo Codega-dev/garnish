@@ -2,17 +2,22 @@ package cards
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/designs"
 	"example.com/garnish/app/pagedesign"
 	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/predicate"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/selection"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/themes"
@@ -162,6 +167,111 @@ func TestDesignsList_Publishes(t *testing.T) {
 	}
 	if btn.IconName != "comment" {
 		t.Fatalf("button icon = %q, want comment", btn.IconName)
+	}
+}
+
+// The saved-filter store is installed under the stable key
+// pages.Designs/designs-tree, so filters saved before the list moved into
+// the Designer keep working.
+func TestDesignsList_SavedFilterStoreInstalled(t *testing.T) {
+	var seenScope string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query string         `json:"query"`
+			Vars  map[string]any `json:"variables"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if s, ok := req.Vars["scope"].(string); ok {
+			seenScope = s
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+			"viewer":                  map[string]any{"id": "u-viewer"},
+			"savedTreeFilterAccess":   map[string]any{"groups": []any{}},
+			"savedTreeFilters":        []any{},
+			"savedTreeFilterDefaults": []any{},
+		}})
+	}))
+	t.Cleanup(srv.Close)
+	if err := appsettings.Save(appsettings.Settings{ServerURL: srv.URL + "/query", APIKey: "test-token"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = appsettings.Save(appsettings.Settings{}) })
+	theme.SetTheme(themes.Light())
+	list := NewDesignsList()
+	tree, _ := core.FindByID(list, "designs-tree").(*inputs.Tree)
+	if tree == nil {
+		t.Fatal("no designs-tree")
+	}
+	if !tree.HasSavedFilterStore() {
+		t.Fatal("the designs-tree lost its saved-filter store")
+	}
+	testwait.Until(t, 5*time.Second, "saved-filter list requested under pages.Designs/designs-tree", func() bool {
+		tree.Update()
+		return seenScope == "pages.Designs/designs-tree"
+	})
+	if seenScope != "pages.Designs/designs-tree" {
+		t.Fatalf("saved-filter scope = %q, want pages.Designs/designs-tree", seenScope)
+	}
+}
+
+// The Kind column carries the three value icons, and a laid-out row of each
+// kind gets its icon cell.
+func TestDesignsList_KindColumnValueIcons(t *testing.T) {
+	prev := theme.Active()
+	theme.SetTheme(themes.Light())
+	t.Cleanup(func() { theme.SetTheme(prev) })
+	list := NewDesignsList()
+	tree, _ := core.FindByID(list, "designs-tree").(*inputs.Tree)
+	if tree == nil {
+		t.Fatal("no designs-tree")
+	}
+	want := []inputs.ValueIcon{
+		{Value: "page", Icon: "description"},
+		{Value: "widget", Icon: "widgets"},
+		{Value: "card", Icon: "label"},
+	}
+	if tree.Columns()[0].Title != "Kind" {
+		t.Fatalf("column 0 = %q, want Kind", tree.Columns()[0].Title)
+	}
+	got := tree.Columns()[0].ValueIcons
+	if len(got) != len(want) {
+		t.Fatalf("Kind value icons = %+v, want page/widget/card", got)
+	}
+	for i := range want {
+		if got[i].Value != want[i].Value || got[i].Icon != want[i].Icon {
+			t.Fatalf("Kind value icons = %+v, want %+v", got, want)
+		}
+	}
+	tree.SetSource(nil)
+	row := func(id, designKind string) *inputs.TreeNode {
+		return &inputs.TreeNode{Label: designKind,
+			Texts:  []string{designKind, id, "review"},
+			Record: listRecord(id, id, designKind, "review")}
+	}
+	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
+		row("p-1", "page"), row("w-1", "widget"), row("c-1", "card")}})
+	const w, h = 1400, 900
+	tree.Measure(render.Constraints{MaxW: w, MaxH: h})
+	tree.Layout(render.Rect{W: w, H: h})
+	icons := map[string]bool{}
+	var walk func(cw core.Widget)
+	walk = func(cw core.Widget) {
+		if lbl, ok := cw.(*inputs.Label); ok && lbl.IconName != "" {
+			icons[lbl.IconName] = true
+		}
+		for _, ch := range cw.Children() {
+			walk(ch)
+		}
+	}
+	walk(tree)
+	for _, e := range want {
+		if !icons[e.Icon] {
+			t.Fatalf("no %q icon cell under the tree, have %v", e.Icon, icons)
+		}
+		if theme.Active().Icons.Get(e.Icon, theme.Active().Tokens.Space(theme.IconUnitSm)) == nil {
+			t.Fatalf("icon %q does not resolve in the active theme", e.Icon)
+		}
 	}
 }
 
