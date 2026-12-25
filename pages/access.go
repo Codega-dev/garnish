@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 
 	"example.com/garnish/app/access"
 	"example.com/garnish/app/appsettings"
@@ -36,6 +37,12 @@ type Access struct {
 	groups     []access.Group
 	selectedID string
 	loaded     bool
+
+	// alertMu serializes showFailure: loads run on background goroutines
+	// (loadGroups, AccessPeople.loadMembers, ...) and two may fail at
+	// once. NotificationList.Set writes its arrivals map unsynchronized,
+	// so concurrent calls crash the process with "concurrent map writes".
+	alertMu sync.Mutex
 }
 
 // emptyTreeSource gives a constructed Tree a data source before its first
@@ -293,6 +300,8 @@ func (p *Access) showFailure(msg string) {
 	if p.alert == nil {
 		return
 	}
+	p.alertMu.Lock()
+	defer p.alertMu.Unlock()
 	p.alert.Set(inputs.NoticeData{Body: msg, Dismissible: true})
 	p.alert.Show()
 }
