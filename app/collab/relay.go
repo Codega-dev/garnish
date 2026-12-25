@@ -3,6 +3,7 @@ package collab
 import (
 	"context"
 	"encoding/json"
+	"errors"
 )
 
 // Executor is the narrow GraphQL surface publishing needs;
@@ -25,13 +26,19 @@ type Event struct {
 // ephemeral pub/sub; tests substitute an in-memory fake.
 type Relay interface {
 	// Publish fans payload to live subscribers of channel (fire-and-
-	// forget: zero subscribers is not an error).
+	// forget: zero subscribers is not an error). An error that matches
+	// ErrRefused says that this person may not publish there.
 	Publish(ctx context.Context, channel string, payload map[string]any) error
-	// Watch delivers channel events to onEvent and fires onConnect after
-	// every (re)subscribe. It blocks until ctx is cancelled, reconnecting
-	// after any drop. Both callbacks run on the pump goroutine: they must
+	// Watch delivers channel events to onEvent and fires onConnect each time
+	// the server has accepted the subscription, after every (re)connect. It
+	// blocks until ctx is cancelled, reconnecting after any drop, and then
+	// returns nil. A refused subscription ends it: it returns an error that
+	// matches ErrRefused and asks no more. Both callbacks run on the pump goroutine: they must
 	// only decode and enqueue, never touch UI-thread state.
 	// onDisconnect fires once after each connection that fired onConnect
 	// ends, on the pump goroutine under the same rules.
-	Watch(ctx context.Context, channel string, onEvent func(Event), onConnect func(), onDisconnect func())
+	Watch(ctx context.Context, channel string, onEvent func(Event), onConnect func(), onDisconnect func()) error
 }
+
+// ErrRefused marks what the server does not allow this person on a channel.
+var ErrRefused = errors.New("collab: the server does not allow this channel")

@@ -3,9 +3,12 @@ package gqlrelay
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strconv"
 
 	"example.com/garnish/app/collab"
+	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlws"
 )
 
@@ -29,6 +32,10 @@ func (r *Relay) Publish(ctx context.Context, channel string, payload map[string]
 		"type":    channel,
 		"payload": payload,
 	})
+	var refused *gql.GraphQLError
+	if errors.As(err, &refused) && gqlws.NotAuthorized(refused.Message) {
+		return fmt.Errorf("%w: %s", collab.ErrRefused, refused.Message)
+	}
 	return err
 }
 
@@ -40,14 +47,18 @@ func docEventsQuery(channel string) string {
 }
 
 // Watch implements collab.Relay.
-func (r *Relay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), onDisconnect func()) {
-	gqlws.WatchPayload(ctx, gqlws.Endpoint(r.Endpoint), r.APIKey,
+func (r *Relay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), onDisconnect func()) error {
+	err := gqlws.WatchChannel(ctx, gqlws.Endpoint(r.Endpoint), r.APIKey,
 		docEventsQuery(channel),
 		func(raw json.RawMessage) {
 			if ev, ok := decodeEvent(raw, channel); ok {
 				onEvent(ev)
 			}
 		}, onConnect, onDisconnect)
+	if msg, no := gqlws.Refusal(err); no {
+		return fmt.Errorf("%w: %s", collab.ErrRefused, msg)
+	}
+	return err
 }
 
 // decodeEvent extracts our channel event from a subscription "next"

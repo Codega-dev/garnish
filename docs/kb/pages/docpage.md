@@ -73,6 +73,16 @@ check then reads the file without making its version the base of the next write,
 and the backend hears when the session has proven that the editor holds it. A
 backend that changes the bytes as it writes them makes every such check fail.
 
+### When co-editing is not allowed
+
+A server may refuse a person the channel. omni has no message for accepting a
+subscription, only an `error` for refusing one, so a session counts as live once a
+ping sent behind the subscribe is answered and no error has come shortly after
+(`gqlws.WatchChannel`). A refusal, to listen or to publish, is final for that session:
+it asks and publishes no more, and the document is edited as by one person. The page
+says once, as a passing message, that others' edits appear when they save. A dropped
+connection is not a refusal: it is made again, and edits made meanwhile go out then.
+
 ### Comments and suggestions
 
 Suggestions are marks on the text, so co-editors see them as they are made.

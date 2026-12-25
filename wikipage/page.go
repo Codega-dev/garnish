@@ -220,6 +220,7 @@ func (p *Page) Retarget(b Binding) {
 		p.bind = b
 		p.wiki.SetToken(b.Token)
 		p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+		p.applyMode() // the next documents co-edit with the new token
 		if p.started {
 			p.listen()
 			p.refresh()

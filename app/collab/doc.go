@@ -17,8 +17,12 @@
 // op it did not observe through its own log's OnRemote fan-out, so each
 // op enters the channel exactly once per authoring replica. The session
 // stays live while the subscription is up and stands down only after the
-// transport reports a drop that is not repaired within the window, or
-// after never connecting.
+// transport reports a drop that is not repaired within the window.
+//
+// **invariant:** a session is live only once the server has accepted its
+// subscription. A channel the server refuses, for reading or for publishing, is
+// given up for good: the session asks and publishes no more and the editor is
+// edited alone.
 //
 // **invariant:** the merge log's history is dropped only by a local save or
 // by an epoch the saved file proves (the message's SHA-256 of the saved bytes

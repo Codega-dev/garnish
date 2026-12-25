@@ -91,10 +91,14 @@ the draft.
 
 ## Live updates
 
-Changes by others arrive with `wiki.changed`. When the subscription cannot be held, or
+Changes by others arrive with `wiki.changed`. When the server refuses the subscription
+(which is final until the page has another server or person), it cannot be held, or
 the event about a save made here does not come within a few seconds, the bar says that
 live updates are off. The page then looks for changes itself when a page comes to the
 front and after each save.
+
+Co-editing needs a grant on `doc.wiki.*`, which editors and publishers have. A reader
+opens no such session. Without the grant drafts are edited alone.
 
 ## Editing
 

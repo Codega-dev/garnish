@@ -449,8 +449,9 @@ func TestLeavingWithUnstoredComments(t *testing.T) {
 // hear of changes, and finds them when it opens and saves pages.
 func TestWithoutLiveUpdates(t *testing.T) {
 	for name, set := range map[string]func(*wikifake.Server){
-		"refused": func(s *wikifake.Server) { s.Subs.Drop(true) },
-		"silent":  func(s *wikifake.Server) { s.Quiet = true },
+		"no connection": func(s *wikifake.Server) { s.Subs.Drop(true) },
+		"refused":       func(s *wikifake.Server) { s.Subs.Deny("not authorized to subscribe channel:wiki.changed") },
+		"silent":        func(s *wikifake.Server) { s.Quiet = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := open(t, setup{srv: set})
@@ -478,6 +479,9 @@ func TestWithoutLiveUpdates(t *testing.T) {
 			})
 			if n := r.notice(); n != "" {
 				t.Errorf("notice %q", n)
+			}
+			if name == "refused" && r.srv.Subs.Opened() != 1 {
+				t.Errorf("asked %d times after a refusal", r.srv.Subs.Opened())
 			}
 		})
 	}

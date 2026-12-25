@@ -102,12 +102,13 @@ func (m memRelay) Publish(_ context.Context, channel string, payload map[string]
 	return nil
 }
 
-func (m memRelay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), _ func()) {
+func (m memRelay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), _ func()) error {
 	m.mu.Lock()
 	m.subs[channel] = append(m.subs[channel], onEvent)
 	m.mu.Unlock()
 	onConnect()
 	<-ctx.Done()
+	return nil
 }
 
 func (m memRelay) watchers(channel string) int {
@@ -124,6 +125,20 @@ func (m memRelay) channels() []string {
 		out = append(out, c)
 	}
 	return out
+}
+
+// A reader co-edits nothing, in a draft either.
+func TestReadersOpenNoCoEditing(t *testing.T) {
+	relay := memRelay{mu: &sync.Mutex{}, subs: map[string][]func(collab.Event){}, who: "u1"}
+	r := open(t, setup{bind: func(b *Binding) { b.Relay = relay }, srv: func(s *wikifake.Server) {
+		s.Access = map[string]any{"read": true, "edit": false, "publish": false}
+	}})
+	r.draft("d1")
+	r.page("/about.md")
+	r.quiet(100 * time.Millisecond)
+	if got := relay.channels(); len(got) != 0 {
+		t.Errorf("channels = %q", got)
+	}
 }
 
 // Two people in one draft: typing travels, and when one saves the other neither

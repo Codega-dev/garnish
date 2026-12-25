@@ -81,6 +81,7 @@ type Page struct {
 	collabRelay    collab.Relay
 	collabExec     collab.Executor
 	collabSessions map[string]*collab.Session
+	toldAlone      bool // editingAlone has spoken
 	// fonts is the Google Fonts environment. nil when no API key is configured
 	// or while the catalog is still loading. The font picker appears in the
 	// toolbar only for font-aware flavors (SupportsFonts) when this is set.
@@ -130,6 +131,15 @@ func (p *Page) UseFS(fs files.FS, root string) {
 func (p *Page) UseCollab(relay collab.Relay, exec collab.Executor) {
 	p.collabRelay = relay
 	p.collabExec = exec
+}
+
+// editingAlone says, once, that co-editing is not allowed here.
+// Nothing is wrong: every document works as it does for one person.
+func (p *Page) editingAlone() {
+	if !p.toldAlone {
+		p.toldAlone = true
+		p.notify.Info("co-editing", "Others' edits appear when they save.")
+	}
 }
 
 // SetFonts wires in the font environment after async catalog loading completes.
@@ -804,6 +814,7 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 			}
 			p.fs.ReadFile(path, "", done)
 		},
+		OnRefused: p.editingAlone,
 		OnAdopted: func(saved []byte) {
 			adopt()
 			// What is unsaved now is what this editor has beyond the file.
@@ -817,10 +828,10 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 	}
 	p.collabSessions[path] = sess
 	sess.Start(context.Background())
-	// A live session vouches the author: promote the comment margin from
-	// the OS-username default so threads and ops sign one identity.
-	// Plain/toolbared tabs have no margin — the lookup simply misses.
-	if sess.Live() {
+	// A session that knows who the person is vouches the author: promote the
+	// comment margin from the OS-username default so threads and ops sign one
+	// identity. Plain/toolbared tabs have no margin — the lookup simply misses.
+	if sess.PeerID() != "" {
 		if src := p.commentSrcs["editor-"+path+"-comments"]; src != nil {
 			src.SetAuthor(sess.PeerID())
 		}

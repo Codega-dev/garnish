@@ -14,6 +14,7 @@ import (
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
@@ -26,6 +27,7 @@ type fakeCollabRelay struct {
 	mu        sync.Mutex
 	subs      map[string][]func(collab.Event)
 	published []map[string]any
+	refuse    error
 }
 
 func (f *fakeCollabRelay) Publish(_ context.Context, channel string, payload map[string]any) error {
@@ -47,12 +49,16 @@ func (f *fakeCollabRelay) publishAs(actor, channel string, payload map[string]an
 	return nil
 }
 
-func (f *fakeCollabRelay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), onDisconnect func()) {
+func (f *fakeCollabRelay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), onDisconnect func()) error {
+	if f.refuse != nil {
+		return f.refuse
+	}
 	f.mu.Lock()
 	f.subs[channel] = append(f.subs[channel], onEvent)
 	f.mu.Unlock()
 	onConnect()
 	<-ctx.Done()
+	return nil
 }
 
 func (f *fakeCollabRelay) publishedCount() int {
@@ -132,9 +138,7 @@ func TestFiles_CollabAttachSaveEpoch(t *testing.T) {
 	if !ok {
 		t.Fatalf("OpLog = %T, want *MergeOpLog", ed.OpLog)
 	}
-	if !sess.Live() {
-		t.Fatalf("session not live")
-	}
+	testwait.Until(t, 10*time.Second, "the session to be live", sess.Live)
 	if ed.Author != "u9" {
 		t.Fatalf("author = %q, want vouched u9", ed.Author)
 	}
@@ -161,5 +165,45 @@ func TestFiles_CollabAttachSaveEpoch(t *testing.T) {
 	f.removeEditorTab(0)
 	if len(f.collabSessions) != 0 {
 		t.Fatalf("session survived tab close")
+	}
+}
+
+// The server does not allow co-editing here: documents open, are edited and saved
+// as by one person, and the page says so once and quietly.
+func TestRefusedCoEditing(t *testing.T) {
+	mem := files.NewMemFS()
+	_ = mem.Seed(map[string]string{"/a.md": "hello", "/b.txt": "x"})
+	relay := &fakeCollabRelay{subs: map[string][]func(collab.Event){}, refuse: fmt.Errorf("%w: not authorized to subscribe channel:doc.*", collab.ErrRefused)}
+	p := unmountAtEnd(t, New())
+	p.UseFS(mem, "/")
+	p.UseCollab(relay, stubCollabExec{})
+	var notes []notify.Note
+	p.Wire(func(n notify.Note) { notes = append(notes, n) })
+	t.Cleanup(p.CloseAllEditors)
+	for _, f := range []string{"/a.md", "/b.txt"} {
+		p.OpenPath(f)
+		pumpEditors(t, "the refusal of "+f, []*Page{p}, p.collabSessions[f].Refused)
+	}
+	ed := p.EditorAt("/a.md")
+	ed.Update()
+	typeInto(t, ed, "new ")
+	ed.Undo()
+	typeInto(t, ed, "newer ")
+	p.SaveAll()
+	ed.Update()
+	if got := read(t, mem, "/a.md"); got != "newer hello" || p.HasUnsavedChanges() || relay.publishedCount() != 0 {
+		t.Errorf("saved %q, unsaved %v, published %d", got, p.HasUnsavedChanges(), relay.publishedCount())
+	}
+	said := 0
+	for _, n := range notes {
+		if n.Topic == "co-editing" {
+			said++
+			if n.Kind != notify.Info || n.Text != "Others' edits appear when they save." {
+				t.Errorf("note = %+v", n)
+			}
+		}
+	}
+	if said != 1 {
+		t.Errorf("said so %d times", said)
 	}
 }
