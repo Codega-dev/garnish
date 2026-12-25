@@ -302,16 +302,13 @@ func DiffRules(before, after Grid) []Change {
 		for _, r := range s.Rows {
 			for _, a := range r.Actions {
 				k := CellKeyFor(r.Resource, a)
-				b, bok := before.Resolved[k]
+				b, _ := before.Resolved[k]
 				af, ok := after.Resolved[k]
 				if !ok {
 					continue
 				}
 				if b.Conditional && !ConditionsAllowed(s.Name, a) {
 					continue
-				}
-				if !bok && b.State == CellNone && af.State == CellNone && !conditionEqual(b.Condition, af.Condition) {
-					// Unreachable in practice; kept for completeness.
 				}
 				if b.State == af.State && conditionEqual(b.Condition, af.Condition) {
 					continue

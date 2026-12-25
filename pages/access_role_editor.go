@@ -58,6 +58,11 @@ type AccessRoleEditor struct {
 	edited      access.Grid
 	selected    *access.Row
 	selectedAct string
+	// condEditing is true only once the user has started editing a
+	// condition for the currently selected cell (a change event from
+	// the editor). It gates the incomplete check so an untouched
+	// unconditioned cell never blocks Save.
+	condEditing bool
 	hasFixed    bool
 	fixed       *editorFixture
 }
@@ -152,6 +157,7 @@ func (e *AccessRoleEditor) show(cat access.Catalog, d access.RoleDetail, path st
 	e.edited = cloneGrid(e.original)
 	e.selected = nil
 	e.selectedAct = ""
+	e.condEditing = false
 	e.render()
 }
 
@@ -190,11 +196,13 @@ func sectionActions(s access.Section) []string {
 func (e *AccessRoleEditor) selectCell(r access.Row, action, section string) {
 	e.selected = &r
 	e.selectedAct = action
+	e.condEditing = false
 	e.renderDetail()
 }
 
 func (e *AccessRoleEditor) renderDetail() {
 	if e.selected == nil {
+		e.condEditing = false
 		if e.detail != nil {
 			e.detail.SetText("")
 		}
@@ -206,6 +214,15 @@ func (e *AccessRoleEditor) renderDetail() {
 		}
 		if e.condHost != nil {
 			e.condHost.SetVisible(false)
+		}
+		if e.ruleEditor != nil {
+			e.ruleEditor.SetVisible(false)
+		}
+		if e.condLabel != nil {
+			e.condLabel.SetVisible(false)
+		}
+		if e.condAlways != nil {
+			e.condAlways.SetVisible(false)
 		}
 		if e.condBlock != nil {
 			e.condBlock.SetVisible(false)
@@ -245,6 +262,7 @@ func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
 	editable := e.readOnlyReason() == "" && access.ConditionsAllowed(section, e.selectedAct) &&
 		(cell.State == access.CellAllow || cell.State == access.CellDeny)
 	if !editable {
+		e.condEditing = false
 		e.condHost.SetVisible(false)
 		if e.ruleEditor != nil {
 			e.ruleEditor.SetVisible(false)
@@ -270,7 +288,11 @@ func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
 		return
 	}
 	if cell.Multi {
+		e.condEditing = false
 		e.condHost.SetVisible(false)
+		if e.ruleEditor != nil {
+			e.ruleEditor.SetVisible(false)
+		}
 		if e.condBlock != nil {
 			e.condBlock.SetText("This cell has several rules. Choose its effect to replace them with one.")
 			e.condBlock.SetVisible(true)
@@ -282,6 +304,25 @@ func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
 	}
 	t, _ := e.conditionTable(e.selected.Resource)
 	if e.ruleEditor == nil {
+		return
+	}
+	// Only a stored condition (or one the user has started editing)
+	// gets an editor. An unconditioned cell shows the always text
+	// alone: seeding a blank leaf would make it look incomplete.
+	if cell.Condition == nil && !e.condEditing {
+		e.ruleEditor.SetVisible(false)
+		if e.condLabel != nil {
+			e.condLabel.SetVisible(false)
+		}
+		if e.condAlways != nil {
+			always := "Always allowed."
+			if cell.State == access.CellDeny {
+				always = "Always denied."
+			}
+			e.condAlways.SetText(always + " Add a condition to narrow it.")
+			e.condAlways.SetVisible(true)
+		}
+		e.condHost.SetVisible(true)
 		return
 	}
 	e.ruleEditor.SetSchema(access.ConditionSchema(t))
@@ -297,16 +338,7 @@ func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
 		e.condLabel.SetVisible(true)
 	}
 	if e.condAlways != nil {
-		if cell.Condition == nil && !cell.Conditional {
-			always := "Always allowed."
-			if cell.State == access.CellDeny {
-				always = "Always denied."
-			}
-			e.condAlways.SetText(always + " Add a condition to narrow it.")
-			e.condAlways.SetVisible(true)
-		} else {
-			e.condAlways.SetVisible(false)
-		}
+		e.condAlways.SetVisible(false)
 	}
 	e.ruleEditor.SetVisible(true)
 	e.condHost.SetVisible(true)
@@ -316,6 +348,7 @@ func (e *AccessRoleEditor) onConditionChanged(n predicate.Node) {
 	if e.selected == nil || e.ruleEditor == nil {
 		return
 	}
+	e.condEditing = true
 	e.ruleEditor.CommitPendingText()
 	n = e.ruleEditor.Node()
 	cell, _ := e.edited.CellFor(e.selected.Resource, e.selectedAct)
@@ -338,7 +371,7 @@ func (e *AccessRoleEditor) onConditionChanged(n predicate.Node) {
 }
 
 func (e *AccessRoleEditor) renderConditionBlock() {
-	if e.ruleEditor == nil || e.selected == nil || e.readOnlyReason() != "" {
+	if e.ruleEditor == nil || e.selected == nil || e.readOnlyReason() != "" || !e.condEditing {
 		return
 	}
 	cell, _ := e.edited.CellFor(e.selected.Resource, e.selectedAct)
@@ -357,7 +390,7 @@ func (e *AccessRoleEditor) renderConditionBlock() {
 }
 
 func (e *AccessRoleEditor) conditionIncomplete() bool {
-	if e.ruleEditor != nil && e.selected != nil && e.readOnlyReason() == "" {
+	if e.ruleEditor != nil && e.selected != nil && e.readOnlyReason() == "" && e.condEditing {
 		return !e.ruleEditor.Complete()
 	}
 	return false
@@ -398,6 +431,7 @@ func (e *AccessRoleEditor) onSwitch(idx int) {
 	if state == access.CellNone {
 		cell.Condition = nil
 		cell.Conditional = false
+		e.condEditing = false
 	}
 	cell.State = state
 	e.edited.Resolved[access.CellKeyFor(e.selected.Resource, e.selectedAct)] = cell
@@ -431,6 +465,7 @@ func (e *AccessRoleEditor) goBack() {
 func (e *AccessRoleEditor) discard() {
 	e.edited = cloneGrid(e.original)
 	e.selected = nil
+	e.condEditing = false
 	e.render()
 }
 

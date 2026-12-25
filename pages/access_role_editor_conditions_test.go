@@ -100,7 +100,18 @@ func TestEditorSaveBlockedWhenIncomplete(t *testing.T) {
 	if e.ruleEditor == nil {
 		t.Fatal("no editor")
 	}
-	// Fresh editor is a blank leaf: incomplete.
+	// An untouched unconditioned cell shows only the always text, no
+	// editor, and Save is not blocked.
+	if e.ruleEditor.IsVisible() {
+		t.Fatal("unconditioned cell shows a RuleEditor")
+	}
+	if e.condAlways == nil || !e.condAlways.IsVisible() ||
+		e.condAlways.Text != "Always allowed. Add a condition to narrow it." {
+		t.Fatalf("always text = %q visible=%v", e.condAlways.Text, e.condAlways.IsVisible())
+	}
+	// Start editing: a blank leaf is incomplete and blocks Save.
+	e.condEditing = true
+	e.ruleEditor.SetVisible(true)
 	if e.ruleEditor.Complete() {
 		t.Fatal("blank editor reported complete")
 	}
