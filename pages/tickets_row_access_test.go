@@ -1,92 +1,203 @@
 package pages
 
 import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 )
 
-// TestTickets_ListFollowsRowAccess: the tickets list follows `_access`.
-// A row whose `writable` lacks `assigneeId` shows the Assignee cell as
-// text; a row with empty `moves` shows State as text; a row with one id
-// in `moves` offers exactly that move.
+// rowAccessServer answers the tickets list (two rows, both carrying
+// `_access`) and the introspection the first page consults, and the
+// workflowStates / workflowTransitions lookups bindData's caches make.
+// A plain HTTP server is enough: bindData's watch dials the derived
+// ws:// endpoint, fails and retries in the background, which does not
+// affect the page's rows.
+func rowAccessServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &req)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(req.Query, "__type"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"__type": map[string]any{"fields": []map[string]any{
+					{"name": "id"}, {"name": "title"}, {"name": "_access"},
+				}},
+			}})
+		case strings.Contains(req.Query, "__schema"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"__schema": map[string]any{"queryType": map[string]any{"fields": []any{}}},
+			}})
+		case strings.Contains(req.Query, "workflowTransitions"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"workflowTransitions": []map[string]any{{
+					"fromStateId": "s-verify", "toStateId": "s-done", "name": "Verify",
+					"roles": []string{"kind:human"}, "guard": "",
+					"toState":   map[string]any{"name": "verified", "description": "checked by a person"},
+					"fromState": map[string]any{"name": "needs_verification", "description": "A person checks the result"},
+				}},
+			}})
+		case strings.Contains(req.Query, "workflowStates"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"workflowStates": []map[string]any{{
+					"id": "s-verify", "category": "open", "stateType": "human", "turn": "human",
+					"name": "needs_verification", "ticketKind": "tasks",
+				}},
+			}})
+		case strings.Contains(req.Query, "users"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"users": []map[string]any{{"id": "u-1", "name": "Rick", "email": "rick@example.com"}},
+			}})
+		case strings.Contains(req.Query, "query Page"):
+			rows := []map[string]any{
+				{
+					"id": "t1", "kind": "tasks", "title": "One", "stateId": "s-verify",
+					"state":      map[string]any{"name": "needs_verification"},
+					"assigneeId": "u-1", "assignee": map[string]any{"name": "Rick"},
+					"ownerUserId": "u-1", "ownerUser": map[string]any{"name": "Rick"},
+					"createdAt": "2026-01-01T00:00:00Z",
+					"_access": map[string]any{
+						"writable": []any{"title"}, "delete": true, "moves": []any{},
+					},
+				},
+				{
+					"id": "t2", "kind": "tasks", "title": "Two", "stateId": "s-verify",
+					"state":      map[string]any{"name": "needs_verification"},
+					"assigneeId": "u-1", "assignee": map[string]any{"name": "Rick"},
+					"ownerUserId": "u-1", "ownerUser": map[string]any{"name": "Rick"},
+					"createdAt": "2026-01-01T00:00:00Z",
+					"_access": map[string]any{
+						"writable": []any{"assigneeId", "stateId"}, "delete": true, "moves": []any{"s-done"},
+					},
+				},
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"tickets": rows}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestTickets_ListFollowsRowAccess: the page is built through its
+// emitted bindData against a server whose rows carry `_access`, so the
+// FieldAccess on each TreeNode comes from the source (step 3) and the
+// dropdowns come from bindData's own CellDropdownFor. A row whose
+// `writable` lacks `assigneeId` shows the Assignee cell as text; a row
+// with empty `moves` shows State as text; a row with one id in `moves`
+// offers exactly that move.
 func TestTickets_ListFollowsRowAccess(t *testing.T) {
+	srv := rowAccessServer(t)
+	seedTestSettings(t, appsettings.Settings{ServerURL: srv.URL, APIKey: "test-token"})
 	page := newTicketsForLayout(t)
 	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
-	tree.SetSource(nil)
-	srv := transitionsByState(t)
-	tr := gqlsource.NewTransitionOptions(srv.URL, "", srv.Client())
-	page.ticketTransitions = tr
+	if tree == nil {
+		t.Fatal("tickets page has no Tree1")
+	}
+	src, ok := tree.Source().(*gqlsource.Source)
+	if !ok || src == nil {
+		t.Fatal("the emitted bindData installed no gqlsource.Source")
+	}
+	// Wake the source the way the page's own OnAppear does, and page
+	// from the top: Refresh issues the first page; Update then pumps
+	// the source's Poll until the rows land.
+	src.Activate()
+	tree.Refresh()
 
-	root := &inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
-		{Label: "no-assignee", Record: map[string]any{
-			"id": "t1", "kind": "tasks", "title": "One", "stateId": "s-verify",
-			"state":      map[string]any{"name": "needs_verification"},
-			"assigneeId": "u-1", "assignee": map[string]any{"name": "Rick"},
-			"_access": map[string]any{
-				"writable": []any{"title"}, "delete": true, "moves": []any{},
-			},
-		}},
-		{Label: "one-move", Record: map[string]any{
-			"id": "t2", "kind": "tasks", "title": "Two", "stateId": "s-verify",
-			"state":      map[string]any{"name": "needs_verification"},
-			"assigneeId": "u-1", "assignee": map[string]any{"name": "Rick"},
-			"_access": map[string]any{
-				"writable": []any{"assigneeId", "stateId"}, "delete": true, "moves": []any{"s-done"},
-			},
-		}},
-	}}
-	tree.SetRoot(root)
-
-	// The page's own dropdown hook, over the stub cache, narrowed by
-	// AllowedMoves: the Assignee column reads a record without assigneeId
-	// in writable, so its cell is read; the State column offers only the
-	// move in `moves`.
-	ddFor := func(n *inputs.TreeNode, col int) *inputs.CellDropdown {
-		switch col {
-		case 2:
-			return &inputs.CellDropdown{Options: []inputs.ComboOption{{Value: "u-1", Label: "Rick"}}, Value: "u-1", Display: "Rick"}
-		case 4:
-			cur := gqlsource.FormatRecordValue(n.Record, "stateId")
-			opts := gqlsource.AllowedMoves(n.Record, tr.For(cur))
-			return &inputs.CellDropdown{Options: gqlsource.ComboOptions(opts), Value: cur, Display: gqlsource.StateLabel(gqlsource.FormatRecordValue(n.Record, "state.name"))}
-		}
-		return nil
-	}
-	tree.Designer.CellDropdownFor = ddFor
-
-	nodes := tree.VisibleNodes()
-	if len(nodes) != 2 {
-		t.Fatalf("visible nodes = %d, want 2", len(nodes))
-	}
-	// Row access (as the source fills it) makes the Assignee cell read:
-	// with assigneeId out of `writable`, the field access is read, so
-	// the cell renders as text rather than a dropdown.
-	nodes[0].FieldAccess = map[string]core.Access{"assignee.name": core.AccessRead}
-	nodes[0].Access = core.AccessWrite
-	if got := tree.Designer.CellDropdownFor(nodes[0], 2); got == nil {
-		t.Fatal("no dropdown descriptor for the Assignee cell")
-	}
-	// The descriptor alone is not the cell: a read field renders the
-	// dropdown as text through the Tree's read-only gate, which the
-	// descriptor's Display carries.
-	if got := tree.Designer.CellDropdownFor(nodes[0], 2); got.Display != "Rick" {
-		t.Errorf("Assignee descriptor display = %q, want \"Rick\" (the text the read cell shows)", got.Display)
-	}
-	// The State column offers nothing for the empty-moves row.
-	if got := tree.Designer.CellDropdownFor(nodes[0], 4); len(got.Options) != 0 {
-		t.Errorf("empty moves offered %v, want no options", got.Options)
-	}
-	// The one-move row offers exactly s-done, once the transitions land.
-	testwait.Until(t, 5*time.Second, "transitions for s-verify", func() bool {
-		return len(tr.For("s-verify")) == 1 && tr.For("s-verify")[0].Value == "s-done"
+	var nodes []*inputs.TreeNode
+	testwait.UntilDo(t, 5*time.Second, "two rows to page in", func() {
+		tree.Update()
+		page.Layout(render.Rect{W: 1400, H: 700})
+		tree.Refresh()
+	}, func() bool {
+		nodes = tree.VisibleNodes()
+		return len(nodes) == 2
 	})
-	got := tree.Designer.CellDropdownFor(nodes[1], 4)
-	if len(got.Options) != 1 || got.Options[0].Value != "s-done" {
-		t.Errorf("one-move State options = %+v, want exactly s-done", got.Options)
+	byKey := map[string]*inputs.TreeNode{}
+	for _, n := range nodes {
+		byKey[gqlsource.FormatRecordValue(n.Record, "id")] = n
 	}
+	n1, n2 := byKey["t1"], byKey["t2"]
+	if n1 == nil || n2 == nil {
+		t.Fatalf("visible rows = %v, want t1 and t2", nodes)
+	}
+	// The source filled the field access from `_access` itself: t1's
+	// assignee column is read (assigneeId not in writable), t2's is write.
+	if got := n1.FieldAccess["assignee.name"]; got != core.AccessRead {
+		t.Errorf("t1 assignee.name access = %v, want read (assigneeId not in writable)", got)
+	}
+	if got := n2.FieldAccess["assignee.name"]; got != core.AccessWrite {
+		t.Errorf("t2 assignee.name access = %v, want write (assigneeId in writable)", got)
+	}
+	if n1.Access != core.AccessWrite || n2.Access != core.AccessWrite {
+		t.Errorf("row accesses = %v / %v, want write (both writable non-empty)", n1.Access, n2.Access)
+	}
+	if n1.NoDelete || n2.NoDelete {
+		t.Errorf("NoDelete = %v / %v, want false (delete true)", n1.NoDelete, n2.NoDelete)
+	}
+
+	// The real cell: a read Assignee cell renders as a *Label showing the
+	// name, not a ComboBox; the writable one renders a ComboBox.
+	if lbl, ok := cellOf(tree, n1, 2).(*inputs.Label); !ok || lbl.Text != "Rick" {
+		t.Errorf("t1 Assignee cell = %T (text %q), want a *Label showing \"Rick\"", cellOf(tree, n1, 2), cellText(cellOf(tree, n1, 2)))
+	}
+	if _, ok := cellOf(tree, n2, 2).(*inputs.ComboBox); !ok {
+		t.Errorf("t2 Assignee cell = %T, want a *ComboBox", cellOf(tree, n2, 2))
+	}
+
+	// Empty `moves`: the State cell renders as text, and bindData's
+	// descriptor offers nothing. The one-move row offers exactly s-done.
+	if lbl, ok := cellOf(tree, n1, 4).(*inputs.Label); !ok || lbl.Text != "Needs verification" {
+		t.Errorf("t1 State cell = %T (text %q), want a *Label showing \"Needs verification\"", cellOf(tree, n1, 4), cellText(cellOf(tree, n1, 4)))
+	}
+	if dd := tree.Designer.CellDropdownFor(n1, 4); dd == nil || len(dd.Options) != 0 {
+		t.Errorf("t1 State dropdown = %+v, want zero options (empty moves)", dd)
+	}
+	testwait.UntilDo(t, 5*time.Second, "the transitions to land", tree.Update, func() bool {
+		dd := tree.Designer.CellDropdownFor(n2, 4)
+		return dd != nil && len(dd.Options) == 1
+	})
+	if dd := tree.Designer.CellDropdownFor(n2, 4); len(dd.Options) != 1 || dd.Options[0].Value != "s-done" {
+		t.Errorf("t2 State dropdown = %+v, want exactly s-done", dd)
+	}
+	if _, ok := cellOf(tree, n2, 4).(*inputs.ComboBox); !ok {
+		t.Errorf("t2 State cell = %T, want a *ComboBox", cellOf(tree, n2, 4))
+	}
+}
+
+// cellOf returns the Tree's cached cell for (node, col), by the cell id
+// the Tree gives it ("<TreeID>-cell-<node ptr>-<col>").
+func cellOf(tree *inputs.Tree, node *inputs.TreeNode, col int) core.Widget {
+	id := fmt.Sprintf("%s-cell-%p-%d", tree.ID(), node, col)
+	for _, w := range tree.Children() {
+		if w.ID() == id {
+			return w
+		}
+	}
+	return nil
+}
+
+func cellText(w core.Widget) string {
+	if lbl, ok := w.(*inputs.Label); ok {
+		return lbl.Text
+	}
+	return ""
 }
