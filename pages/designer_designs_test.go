@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,8 +31,8 @@ func openOfflineDesign(t *testing.T, d *Designer, id string, row map[string]any,
 	if panel == nil {
 		t.Fatal("no active design panel after OpenDesignTab")
 	}
-	panel.BundleForID = func(context.Context, string) (pagedesign.Bundle, bool) { return pagedesign.Bundle{}, false }
-	panel.DesignBundleFor = func(context.Context, string) (designs.Bundle, bool) { return b, true }
+	panel.SetBundleForID(func(context.Context, string) (pagedesign.Bundle, bool) { return pagedesign.Bundle{}, false })
+	panel.SetDesignBundleFor(func(context.Context, string) (designs.Bundle, bool) { return b, true })
 	return panel
 }
 
@@ -285,13 +286,25 @@ func (c designApproveClient) Approve(context.Context, string, string) (pagedesig
 }
 
 type countingDesignClient struct {
-	mu map[string]int
-	b  designs.Bundle
+	mu sync.Mutex
+	// counts is guarded by mu: Bundle runs on the goroutine Refresh
+	// starts, the test reads on its own goroutine.
+	counts map[string]int
+	b      designs.Bundle
 }
 
 func (c *countingDesignClient) Bundle(_ context.Context, id string) (designs.Bundle, error) {
-	c.mu[id]++
+	c.mu.Lock()
+	c.counts[id]++
+	c.mu.Unlock()
 	return c.b, nil
+}
+
+// calls reports how many times Bundle was called for id.
+func (c *countingDesignClient) calls(id string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.counts[id]
 }
 func (c *countingDesignClient) Revise(context.Context, string, string, string) (string, error) {
 	return "", nil
@@ -303,8 +316,8 @@ func TestDesigner_PollOnlyActiveDesignTab(t *testing.T) {
 	d := newTestDesigner(t)
 	a := openOfflineDesign(t, d, "a-1", designTestRow("a-1", "alpha", "widget", "designing"), runningBundle("a-1", "alpha"))
 	b := openOfflineDesign(t, d, "b-1", designTestRow("b-1", "beta", "widget", "designing"), runningBundle("b-1", "beta"))
-	ca := &countingDesignClient{mu: map[string]int{}, b: runningBundle("a-1", "alpha")}
-	cb := &countingDesignClient{mu: map[string]int{}, b: runningBundle("b-1", "beta")}
+	ca := &countingDesignClient{counts: map[string]int{}, b: runningBundle("a-1", "alpha")}
+	cb := &countingDesignClient{counts: map[string]int{}, b: runningBundle("b-1", "beta")}
 	a.Board().SetClient(ca)
 	b.Board().SetClient(cb)
 	// Land the initial boards (both running) so RefreshRunning can fire.
@@ -329,10 +342,10 @@ func TestDesigner_PollOnlyActiveDesignTab(t *testing.T) {
 	d.pumpDesignTabs()
 	testwait.Until(t, 2*time.Second, "active tab refreshed", func() bool {
 		d.pumpDesignTabs()
-		return cb.mu["b-1"] > 0
+		return cb.calls("b-1") > 0
 	})
-	if ca.mu["a-1"] != 0 {
-		t.Fatalf("inactive tab refreshed %d times, want 0", ca.mu["a-1"])
+	if ca.calls("a-1") != 0 {
+		t.Fatalf("inactive tab refreshed %d times, want 0", ca.calls("a-1"))
 	}
 	if !b.Board().Running() {
 		t.Fatal("active board no longer running after the refresh landed")
@@ -341,9 +354,9 @@ func TestDesigner_PollOnlyActiveDesignTab(t *testing.T) {
 	// tab, so a bundle the inactive panel fetched off the UI thread still
 	// reaches its board even though it was not polled.
 	bundleA := runningBundle("a-1", "alpha")
-	a.Board().SetClient(&countingDesignClient{mu: map[string]int{}, b: bundleA})
+	a.Board().SetClient(&countingDesignClient{counts: map[string]int{}, b: bundleA})
 	a.Board().SetBundle("a-1", bundleA)
-	b.Board().SetClient(&countingDesignClient{mu: map[string]int{}, b: runningBundle("b-1", "beta")})
+	b.Board().SetClient(&countingDesignClient{counts: map[string]int{}, b: runningBundle("b-1", "beta")})
 	b.Board().SetBundle("b-1", runningBundle("b-1", "beta"))
 	for _, p := range []*cards.DesignTicketPanel{a, b} {
 		id := ""

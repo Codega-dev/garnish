@@ -281,14 +281,14 @@ func TestDesignTicketPanel_LateADropped(t *testing.T) {
 	panel := NewDesignTicketPanel()
 	blocked := make(chan struct{})
 	var once sync.Once
-	panel.BundleForID = func(_ context.Context, id string) (pagedesign.Bundle, bool) {
+	panel.SetBundleForID(func(_ context.Context, id string) (pagedesign.Bundle, bool) {
 		if id == "a-1" {
 			once.Do(func() { <-blocked })
 			return pagedesign.Bundle{Ticket: "a-1", Alts: []pagedesign.Alternative{{ID: "alt1"}}}, true
 		}
 		return pagedesign.Bundle{Ticket: "b-1", Alts: []pagedesign.Alternative{{ID: "alt1"}}}, true
-	}
-	panel.DesignBundleFor = func(context.Context, string) (designs.Bundle, bool) { return designs.Bundle{}, false }
+	})
+	panel.SetDesignBundleFor(func(context.Context, string) (designs.Bundle, bool) { return designs.Bundle{}, false })
 	panel.SetRecordID("a-1")
 	panel.SetRecordID("b-1")
 	testwait.Until(t, 2*time.Second, "B lands", func() bool {

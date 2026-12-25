@@ -74,6 +74,41 @@ type DesignTicketPanel struct {
 // hosted.
 func (p *DesignTicketPanel) post(fn func()) { p.q.post(fn) }
 
+// SetBundleForID installs the BundleForID loader. It takes p.mu so an
+// in-flight fetch goroutine never reads the field while a setter writes it.
+func (p *DesignTicketPanel) SetBundleForID(f func(ctx context.Context, ticketID string) (pagedesign.Bundle, bool)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.BundleForID = f
+}
+
+// SetDesignBundleFor installs the DesignBundleFor loader under p.mu.
+func (p *DesignTicketPanel) SetDesignBundleFor(f func(ctx context.Context, ticketID string) (designs.Bundle, bool)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.DesignBundleFor = f
+}
+
+// bundleForID returns the current BundleForID loader, or the live one.
+func (p *DesignTicketPanel) bundleForID() func(ctx context.Context, ticketID string) (pagedesign.Bundle, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.BundleForID != nil {
+		return p.BundleForID
+	}
+	return liveBundleForID
+}
+
+// designBundleFor returns the current DesignBundleFor loader, or the live one.
+func (p *DesignTicketPanel) designBundleFor() func(ctx context.Context, ticketID string) (designs.Bundle, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.DesignBundleFor != nil {
+		return p.DesignBundleFor
+	}
+	return liveDesignBundleForID
+}
+
 // update runs the posted functions, then the halves' own, so a hidden half
 // still lands its results.
 func (p *DesignTicketPanel) update() {
@@ -136,10 +171,7 @@ func (p *DesignTicketPanel) SetRecordID(id string) {
 		databinding.SetRecordRow(p, nil)
 		return
 	}
-	load := p.BundleForID
-	if load == nil {
-		load = liveBundleForID
-	}
+	load := p.bundleForID()
 	want := strings.TrimSpace(id)
 	p.mu.Lock()
 	p.rowID = want
@@ -179,11 +211,7 @@ func (p *DesignTicketPanel) selected(id string) bool {
 // thread; a selection that moved on discards the late result when the
 // posted function runs.
 func (p *DesignTicketPanel) fetchBoards(ctx context.Context, id string) {
-	load := p.DesignBundleFor
-	if load == nil {
-		load = liveDesignBundleForID
-	}
-	b, ok := load(ctx, id)
+	b, ok := p.designBundleFor()(ctx, id)
 	if !ok {
 		p.post(func() { p.showBare(id) })
 		return

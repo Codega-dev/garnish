@@ -22,7 +22,7 @@ func TestDesignTicketPanel_OpenNotesBoardOrderAndRemove(t *testing.T) {
 	p := NewDesignTicketPanel()
 	poster := &fakePoster{}
 	p.Board().SetPoster(poster)
-	p.DesignBundleFor = func(context.Context, string) (designs.Bundle, bool) { return b, true }
+	p.SetDesignBundleFor(func(context.Context, string) (designs.Bundle, bool) { return b, true })
 
 	var seen [][]NoteRow
 	p.SubscribeNotesChanged(func() { seen = append(seen, p.OpenNotes()) })
