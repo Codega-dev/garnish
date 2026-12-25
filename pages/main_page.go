@@ -420,10 +420,11 @@ func newMainPage(startupProject string) *MainPage {
 	}
 	// One router over the shell answers app URLs ("#/…"): a notification's
 	// button and a document's app link both call nav.Open, which needs an
-	// installed router. Restore is not called: the session restore below
-	// already puts the person back where they were.
+	// installed router. It also keeps the URL naming what is showing, which
+	// Restore reads back below.
+	var router *nav.Router
 	if s.shell != nil {
-		router := nav.New(s.shell)
+		router = nav.New(s.shell)
 		nav.SetDefault(router)
 		router.HandleRoute("tickets", s.ticketsRoute)
 		router.HandleRoute("wiki", s.wikiRoute)
@@ -436,6 +437,12 @@ func newMainPage(startupProject string) *MainPage {
 	s.wireProjectMenu()
 
 	s.wireSessionRestore(s.shell, designer, notifyFn)
+	// After the session, so a URL that names a page wins over the saved
+	// destination. In the browser the URL is what survives a refresh (there
+	// is no session file); on the desktop there is no URL and this does nothing.
+	if router != nil {
+		router.Restore()
+	}
 	s.wireAuthGate()
 
 	// The bar's mic, its caption and the history popover wire before
