@@ -54,7 +54,7 @@ func TestDesignerSideTabs_DeclaresAllFiveTabs(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"Chat", "Connect", "Inspector", "New design", "Variants", "Widgets"}
+	want := []string{"Chat", "Connect", "Inspector", "New design", "Notes", "Variants", "Widgets"}
 	got := append([]string(nil), labels...)
 	sort.Strings(got)
 	if len(got) != len(want) {
@@ -68,8 +68,8 @@ func TestDesignerSideTabs_DeclaresAllFiveTabs(t *testing.T) {
 	// NOTE: compared as a set, not in order — the rail order is
 	// user-editable through the designer's own tab reorder, so pinning an
 	// exact sequence here would break on the next legitimate rearrange.
-	if len(tabs.Children) != 6 {
-		t.Fatalf("side-tabs has %d children, want 6 (one slot per tab)", len(tabs.Children))
+	if len(tabs.Children) != 7 {
+		t.Fatalf("side-tabs has %d children, want 7 (one slot per tab)", len(tabs.Children))
 	}
 	// No variant pin: overflow pans automatically on every TabView shape, so
 	// the file must not carry a Scrollable opt-in (the variant no longer
@@ -92,8 +92,8 @@ func TestDesignerSideTabs_LiveStripScrollable(t *testing.T) {
 	if tabs.Variant() != inputs.TabVariantStandard {
 		t.Fatalf("live side-tabs variant = %v, want the Standard default (overflow is automatic, no opt-in)", tabs.Variant())
 	}
-	if tabs.RailLen() != 6 {
-		t.Fatalf("live side-tabs rail holds %d tabs, want 6", tabs.RailLen())
+	if tabs.RailLen() != 7 {
+		t.Fatalf("live side-tabs rail holds %d tabs, want 7", tabs.RailLen())
 	}
 }
 

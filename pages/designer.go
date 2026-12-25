@@ -167,6 +167,14 @@ type Designer struct {
 	// sideTabs is the right-hand strip (canvas-page-side-tabs). nil until
 	// populateSideTabs runs during Wire.
 	sideTabs *inputs.TabView
+	// notesList is the Notes tab's cards.NotesList index, resolved in
+	// populateSideTabs.
+	notesList *cards.NotesList
+	// notesPanel is the active design panel the Notes tab follows, and
+	// notesUnsub drops its notes-changed subscription when the active
+	// design changes. UI goroutine only.
+	notesPanel *cards.DesignTicketPanel
+	notesUnsub func()
 	// designTabs tracks the open design tabs by design id, in tab order;
 	// a tab's page is the *cards.DesignTicketPanel for the id.
 	designTabs map[string]*cards.DesignTicketPanel

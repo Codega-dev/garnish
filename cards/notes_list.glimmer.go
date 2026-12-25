@@ -22,8 +22,8 @@ func (notesList *NotesList) Build() {
 	notesList.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	notesList.SetStretch(1, 1)
 	design_notes_caption := inputs.NewLabel("design-notes-caption", "")
-	design_notes_caption.Typography = theme.UITextStyleCaption
 	design_notes_caption.SetVisible(false)
+	design_notes_caption.Typography = theme.UITextStyleCaption
 	notesList.AddChild(design_notes_caption)
 	design_notes_rows := inputs.NewContainer("design-notes-rows")
 	catalog.ApplyVariant(design_notes_rows, "Container", "Plain")
@@ -47,7 +47,6 @@ func (notesList *NotesList) Build() {
 	design_notes_empty.Wrap = true
 	notesList.AddChild(design_notes_empty)
 
-	// Data
 	notesList.bindData()
 }
 

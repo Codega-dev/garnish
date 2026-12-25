@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"example.com/garnish/app/sourcetrip"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -40,6 +41,18 @@ func init() {
 		Fields:      []catalog.FieldSpec{},
 		Signals: []catalog.SignalEntry{
 			{Name: "NoteActivated", ParamType: "NoteRow"},
+		},
+	})
+	// The no-arg constructor is a project-widget shape: registration lets
+	// goread/gowrite emit and parse cards.NewNotesList() with no id arg.
+	sourcetrip.RegisterProjectWidget("NotesList", sourcetrip.ProjectWidget{
+		Qualifier: "cards",
+		Build:     func(string) core.Widget { return NewNotesList() },
+		EmitGoCall: func(varName, _, targetPkg string) string {
+			if targetPkg == "cards" {
+				return varName + " := NewNotesList()"
+			}
+			return varName + " := cards.NewNotesList()"
 		},
 	})
 }

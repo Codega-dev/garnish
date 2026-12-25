@@ -89,6 +89,11 @@ func (designer *Designer) Build() {
 	variants := cards.NewVariants()
 	variants_slot.AddChild(variants)
 	canvas_page_side_tabs.AddTab("Variants", variants_slot)
+	notes_slot := core.NewBaseWidget("notes-slot")
+	notes_slot.SetLayout(layout.NewVerticalLayout(0))
+	design_notes := cards.NewNotesList()
+	notes_slot.AddChild(design_notes)
+	canvas_page_side_tabs.AddTab("Notes", notes_slot)
 	Container1 := inputs.NewContainer("Container1")
 	Container1.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	Chat1 := cards.NewChatTabsPanel("Chat1")
@@ -108,4 +113,14 @@ func (designer *Designer) Build() {
 	// Wires
 	designs_list.SubscribeDesignActivated(func(v cards.DesignRow) { designer.designActivated(v) })
 	designs_list.SubscribeNewDesignRequested(func() { designer.showNewDesignTab() })
+	design_notes.SubscribeNoteActivated(func(v cards.NoteRow) { designer.noteActivated(v) })
+}
+
+// watchDesignNotes subscribes fn to panel's notes-changed signal. It lives
+// in this designer-owned file with the page's other wires.
+func (designer *Designer) watchDesignNotes(panel *cards.DesignTicketPanel, fn func()) func() {
+	if panel == nil || fn == nil {
+		return func() {}
+	}
+	return panel.SubscribeNotesChanged(fn)
 }

@@ -145,19 +145,73 @@ func (d *Designer) designActivated(row map[string]any) {
 // tab until a new-design request shows it. The hide is runtime state, not
 // declared in Build: the emitter does not model SetTabHidden. The
 // designs-list subscriptions live in Build() as wires; this only resolves
-// the strip handle.
+// the strip handle and the Notes tab's list card.
 func (d *Designer) populateSideTabs() {
 	if w, ok := core.FindByID(d, "canvas-page-side-tabs").(*inputs.TabView); ok && w != nil {
 		d.sideTabs = w
 		d.sideTabs.SetTabHidden(d.sideTabs.RailLen()-1, true)
 	}
+	d.notesList, _ = core.FindByID(d, "design-notes").(*cards.NotesList)
+	if idx := d.sideNotesIndex(); idx >= 0 {
+		d.sideTabs.SetTabHidden(idx, true)
+	}
+}
+
+// sideNotesIndex returns the header index of the strip's Notes tab, -1
+// when the strip has none.
+func (d *Designer) sideNotesIndex() int {
+	if d.sideTabs == nil {
+		return -1
+	}
+	for i := 0; i < d.sideTabs.RailLen(); i++ {
+		if btn := d.sideTabs.HeaderButton(i); btn != nil && btn.Text == "Notes" {
+			return i
+		}
+	}
+	return -1
+}
+
+// refreshDesignNotes shows the active design's open notes in the Notes tab
+// and its count badge, and follows that panel's notes-changed signal. With
+// no active design the list and badge are empty.
+func (d *Designer) refreshDesignNotes() {
+	panel := d.ActiveDesign()
+	if panel != d.notesPanel {
+		if d.notesUnsub != nil {
+			d.notesUnsub()
+			d.notesUnsub = nil
+		}
+		d.notesPanel = panel
+		if panel != nil {
+			d.notesUnsub = d.watchDesignNotes(panel, func() { d.refreshDesignNotes() })
+		}
+	}
+	var rows []cards.NoteRow
+	if panel != nil {
+		rows = panel.OpenNotes()
+	}
+	if d.notesList != nil {
+		d.notesList.SetNotes(rows)
+	}
+	if idx := d.sideNotesIndex(); idx >= 0 {
+		d.sideTabs.SetTabBadgeCount(idx, len(rows))
+	}
+}
+
+// noteActivated jumps to a note picked in the Notes tab: the active design
+// selects that board or alternative and opens its mark's note box.
+func (d *Designer) noteActivated(row cards.NoteRow) {
+	if panel := d.ActiveDesign(); panel != nil {
+		panel.ShowNote(row.Alt, row.Mark)
+	}
 }
 
 // syncSideTabsForActiveTab applies the strip rule for the active tab:
 // with a design tab active the Inspector, Widgets, Connect and Variants
-// tabs are hidden and Chat is selected if a hidden tab was selected;
-// with a file tab or no tab the four are shown again, leaving the
-// selected tab alone.
+// tabs are hidden, the Notes tab is shown and Chat is selected if a hidden
+// tab was selected; with a file tab or no tab the four show again and
+// Notes hides (selecting Chat if Notes was active), leaving any other
+// selected tab alone. The Notes list and badge follow the active design.
 func (d *Designer) syncSideTabsForActiveTab() {
 	if d.sideTabs == nil {
 		return
@@ -171,6 +225,7 @@ func (d *Designer) syncSideTabsForActiveTab() {
 		}
 	}
 	wasHidden := false
+	notesWasHidden := false
 	for i := 0; i < d.sideTabs.RailLen(); i++ {
 		btn := d.sideTabs.HeaderButton(i)
 		if btn == nil {
@@ -186,11 +241,24 @@ func (d *Designer) syncSideTabsForActiveTab() {
 			} else {
 				d.sideTabs.SetTabHidden(i, false)
 			}
+		case "Notes":
+			if designActive {
+				d.sideTabs.SetTabHidden(i, false)
+			} else {
+				if d.sideTabs.Active() == i {
+					notesWasHidden = true
+				}
+				d.sideTabs.SetTabHidden(i, true)
+			}
 		}
 	}
 	if designActive && wasHidden && chatIdx >= 0 {
 		d.sideTabs.Select(chatIdx)
 	}
+	if !designActive && notesWasHidden && chatIdx >= 0 {
+		d.sideTabs.Select(chatIdx)
+	}
+	d.refreshDesignNotes()
 }
 
 // showNewDesignTab shows the strip's New design tab and selects it; it
