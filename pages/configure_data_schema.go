@@ -266,6 +266,7 @@ func (d *Designer) postUI(fn func()) {
 func (d *Designer) frame() {
 	d.drainUI()
 	d.reapSchemaConfirm()
+	d.pumpDesignTabs()
 }
 
 // drainUI runs the closures posted since the last frame, on the UI

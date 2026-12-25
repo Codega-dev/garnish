@@ -92,6 +92,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/configure_data_modal.go":     2,
 	"pages/configure_data_schema.go":    9,
 	"pages/designer.go":                 1,
+	"pages/designer_designs.go":         1,
 	"pages/designer_wiring.go":          1,
 	"pages/files.go":                    1,
 	"pages/gpu_queue.go":                1,

@@ -62,9 +62,9 @@ func (d *Designer) Wire(registry *catalog.Registry) {
 	}
 	d.populateExplorer(
 		mustWidget("explorer-slot"),
-		mustWidget("explorer-title").(*inputs.Label),
 		mustWidget("file-explorer").(*files.FileExplorer),
 	)
+	d.populateSideTabs()
 	d.populateCanvasTabs(mustWidget("canvas-slot"))
 	d.populatePalette(mustWidget("palette-slot"))
 	d.populateInspector(mustWidget("inspector-slot"))
@@ -83,14 +83,13 @@ func (d *Designer) Wire(registry *catalog.Registry) {
 }
 
 // populateExplorer fills the canvas page's file browser.
-func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe *files.FileExplorer) {
+func (d *Designer) populateExplorer(slot core.Widget, fe *files.FileExplorer) {
 	tok := theme.Active().Tokens
 	bg := tok.SurfaceDim
 	slot.SetStyle(&render.Style{
 		BackgroundColor: &bg,
 		Padding:         render.Box{Left: tok.Space(2), Top: tok.Space(2), Right: tok.Space(2), Bottom: tok.Space(2)},
 	})
-	stylePaneTitle(titleLbl)
 	root, err := os.Getwd()
 	if err != nil {
 		root = "."
@@ -921,6 +920,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 	if c == nil {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
+		d.syncSideTabsForActiveTab()
 		return
 	}
 	d.canvas = c
@@ -938,6 +938,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 	d.warnStaleBindings()
 	d.refreshConnector(c.Selected())
 	d.refreshVariants(d.currentSelectedNode())
+	d.syncSideTabsForActiveTab()
 }
 
 // refreshClickFuncNames re-scans the open project for same-package nullary
@@ -1168,12 +1169,20 @@ func (d *Designer) removeCanvasTab(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
+	if panel, ok := d.canvasTabs.Stack().PageAt(idx).(*cards.DesignTicketPanel); ok && panel != nil {
+		for id, p := range d.designTabs {
+			if p == panel {
+				delete(d.designTabs, id)
+			}
+		}
+	}
 	d.canvasTabs.RemoveTab(idx)
 	if d.canvasTabs.Stack().Count() == 0 {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
 	}
 	d.syncCanvasPlaceholder()
+	d.syncSideTabsForActiveTab()
 }
 
 // syncCanvasPlaceholder shows the declared empty-canvas label exactly while

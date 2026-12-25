@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"context"
 
@@ -162,6 +163,16 @@ type Designer struct {
 	// schemaEditsBusy holds the DSL tables with a schema edit in flight
 	// (configure_data_schema.go). UI goroutine only.
 	schemaEditsBusy map[string]bool
+
+	// sideTabs is the right-hand strip (canvas-page-side-tabs). nil until
+	// populateSideTabs runs during Wire.
+	sideTabs *inputs.TabView
+	// designTabs tracks the open design tabs by design id, in tab order;
+	// a tab's page is the *cards.DesignTicketPanel for the id.
+	designTabs map[string]*cards.DesignTicketPanel
+	// lastDesignPoll bounds how often an active running design tab is
+	// re-read. UI goroutine only.
+	lastDesignPoll time.Time
 
 	// uiQueue holds work handed back to the UI goroutine by postUI, run by
 	// drainUI from OnUpdate. uiMu guards it: postUI is called from other

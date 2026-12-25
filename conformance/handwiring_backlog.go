@@ -88,6 +88,7 @@ var handWiringBacklog = map[string]int{
 	"pages/configure_data_schema.go":        11,
 	"pages/data_source_picker.go":           4,
 	"pages/designer_rename.go":              1,
+	"pages/designer_designs.go":             2,
 	"pages/designer_wiring.go":              7,
 	"pages/files.go":                        6,
 	"pages/gpu_queue.go":                    8,

@@ -7,6 +7,22 @@ palette, the properties inspector, the variants and data-binding panels, and
 the project-scoped Chat tab. `NewDesigner` builds the layout; `Wire` fills its
 slots and subscribes the canvas, explorer, palette, inspector and connector.
 
+The left pane is a TabView (`designer-left-tabs`): Files, the file
+explorer, and Designs, the `cards.DesignsList` card. The centre strip
+holds two kinds of tab: file tabs, whose page is a `*widgets.Canvas`, and
+design tabs, whose page is a `*cards.DesignTicketPanel` opened with
+`OpenDesignTab(id, row)`; `ActiveDesign()` reports the active design
+tab's panel, nil on a file tab or with no tab open. A design tab behaves
+as "no canvas open" for file commands, and its page design view's
+`OnOpenCanvas` opens the approved source as a file tab. Every open
+design tab is pumped each frame; only the active one is polled, at most
+every 3 s while its round runs. The right-hand strip follows the active
+tab: on a design tab the Inspector, Widgets, Connect and Variants tabs
+are hidden and Chat is selected if a hidden tab was selected; on a file
+tab or with no tab the four show again. The strip's last tab, `New
+design`, holds the design-intake chat (`designs-chat`); it is hidden
+until the list's New design button shows and selects it.
+
 <!-- Repo-side source for the server page garnish/pages/designer.md.
      Edit HERE and push with kbupload. -->
 
@@ -30,6 +46,9 @@ slots and subscribes the canvas, explorer, palette, inspector and connector.
   `PreviewPath`).
 - Use the Chat tab (`Chat1`, a `ChatTabsPanel`) scoped to the open project;
   its tabs persist under the project's designer scope.
+- Browse the designs list in the left pane's Designs tab and open a design
+  as a centre tab (`OpenDesignTab`); start a new design from the list's
+  New design button, which opens the strip's New design tab.
 
 ## Data it reads and writes
 
@@ -52,7 +71,10 @@ slots and subscribes the canvas, explorer, palette, inspector and connector.
   UI thread and reports through the status toast.
 - Empty: with no canvas tab open, `canvas` is nil and the declared
   `canvasPlaceholder` label shows; Save, Save As, Undo, Redo and Export report
-  "Nothing to save.", "Nothing to undo." and similar instead of failing.
+  "Nothing to save.", "Nothing to undo." and similar instead of failing. A
+  design tab active is the same state for file commands: `canvas` is nil,
+  the active-document event is empty, and the inspector, connector and
+  variants panels show their no-selection state.
 - Error: a file that cannot be parsed or read leaves the tab unopened and
   surfaces the reason in the designer alert banner (`openAlert`) and status
   note; a failed save or export reports the error without marking the canvas

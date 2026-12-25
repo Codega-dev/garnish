@@ -48,10 +48,14 @@ var exemptionCeiling = map[string]int{
 const (
 	customSpacingLenCeiling = 2
 
-	handComposeBacklogLenCeiling         = 8
-	handComposeBacklogSumCeiling         = 20
-	handComposeFindingsBacklogLenCeiling = 68
-	handComposeFindingsBacklogSumCeiling = 222
+	handComposeBacklogLenCeiling = 8
+	handComposeBacklogSumCeiling = 20
+	// +1 for the design-tab AddTab in pages/designer_designs.go: a design
+	// tab is opened at run time from the designs list, so the tab strip is
+	// the live home, not a declared tree; the site carries an entry in
+	// handComposeFindingsBacklog (Epic 1200.1, step 3).
+	handComposeFindingsBacklogLenCeiling = 69
+	handComposeFindingsBacklogSumCeiling = 223
 )
 
 // actualShrinkSizes reads the live shrink-only lists into the same key

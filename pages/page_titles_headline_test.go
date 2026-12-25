@@ -40,7 +40,7 @@ func headlineLineHeight() int {
 
 // TestPageTitlesAreHeadline pins the page-title role: the topmost heading of
 // every shipped page reads Headline and measures at least Headline's line
-// height, while dialog titles, section headings, the Designs page's inner view
+// height, while dialog titles, section headings, the design views' inner
 // headers and the generated-project template keep the roles they had.
 func TestPageTitlesAreHeadline(t *testing.T) {
 	theme.SetTheme(themes.Light())
@@ -58,7 +58,6 @@ func TestPageTitlesAreHeadline(t *testing.T) {
 	}{
 		{"Access requests", "ar-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewAccessRequests()) }},
 		{"Sign in", "auth-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewAuthPage(func() {})) }},
-		{"Designs", "designs-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewDesigns()) }},
 		{"GPU queue", "gpu-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewGpuQueue()) }},
 		{"Training", "page-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewTraining()) }},
 		{"Workflow", "workflow-title", func(t *testing.T) core.Widget { return unmountAtEnd(t, NewWorkflow()) }},
