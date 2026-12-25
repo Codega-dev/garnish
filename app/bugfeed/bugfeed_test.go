@@ -274,17 +274,6 @@ func TestWaiting_CountsQuestionsAndVerifies(t *testing.T) {
 	}
 }
 
-func TestProposedFixes_KeepsOnlyFixProposed(t *testing.T) {
-	fixes := ProposedFixes([]Bug{
-		{ID: "a", State: StateNeedsAnswer, Patch: "d"},
-		{ID: "b", State: StateFixProposed, Patch: "d"},
-		{ID: "c", State: StateApplied, Patch: "d"},
-	})
-	if len(fixes) != 1 || fixes[0].BugID != "b" {
-		t.Errorf("ProposedFixes = %v, want only b", fixes)
-	}
-}
-
 // Answering a bug in needs_answer drives the ticket's state machine — that is the whole point of
 // talking to the server rather than leaving answers in a file nobody reads.
 func TestAnswer_DrivesTheBugStateMachine(t *testing.T) {
@@ -325,9 +314,6 @@ func TestNilClient_ReadsInertButRefusesToSwallowAWrite(t *testing.T) {
 	if err := feed.Answer(context.Background(), "b1", true); err == nil {
 		t.Error("Answer with no client reported success; it must say it could not be recorded")
 	}
-	if err := feed.Decide(context.Background(), "b1", true); err == nil {
-		t.Error("Decide with no client reported success; it must say it could not be recorded")
-	}
 }
 
 // mci's titles are statements; the card asks them.
@@ -351,35 +337,6 @@ func TestOpen_SaysWhenTheWorkflowIsMissing(t *testing.T) {
 	_, err := feed.Open(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "seeded") {
 		t.Errorf("err = %v, want it to name the unseeded workflow", err)
-	}
-}
-
-// Deciding a proposed fix moves the ticket, and neither verdict is a terminal:
-// keeping still owes an apply and a verification, dropping leaves the bug open
-// with its fix sent back. A drop that landed in `dismissed` would close a bug
-// nobody decided was unreal.
-func TestDecide_KeepApprovesAndDropSendsBackWithoutClosing(t *testing.T) {
-	for _, tc := range []struct {
-		keep bool
-		want string
-	}{{true, "s-approved"}, {false, "s-changes"}} {
-		f := &fakeOmni{states: states()}
-		feed := Feed{C: f.start(t)}
-		if err := feed.Decide(context.Background(), "bug-1", tc.keep); err != nil {
-			t.Fatalf("Decide(keep=%v): %v", tc.keep, err)
-		}
-		var got map[string]any
-		for i, q := range f.asked {
-			if strings.Contains(q, "updateBugs") {
-				got = f.vars[i]
-			}
-		}
-		if got == nil {
-			t.Fatalf("Decide(keep=%v) sent no updateBugs mutation", tc.keep)
-		}
-		if got["s"] != tc.want {
-			t.Errorf("Decide(keep=%v) moved the bug to %v, want %s", tc.keep, got["s"], tc.want)
-		}
 	}
 }
 
@@ -458,57 +415,6 @@ func TestTransition_UnknownStateMovesNothing(t *testing.T) {
 	}
 	if len(f.plugins) != 0 {
 		t.Errorf("plugin calls = %v, want none", f.plugins)
-	}
-}
-
-// The producer writes its fix into the bug's data as JSON, and this package
-// decodes it. Nothing type-checks that seam — mci and garnish never import each
-// other — so the shape is asserted here exactly as mci emits it, field names
-// included. A renamed key would otherwise show up as a queue that quietly stops
-// being buildable.
-func TestFixFiles_DecodesTheShapeTheProducerWrites(t *testing.T) {
-	// As it arrives from the GraphQL jsonb column: decoded JSON, not typed.
-	var data map[string]any
-	raw := `{"files":[
-	  {"path":"glimmer/inputs/alert.go","baseHash":"sha256:abc","content":"package inputs\n"},
-	  {"path":"glimmer/inputs/badge.go","baseHash":"","content":"package inputs\n\nvar B = 1\n"}
-	]}`
-	if err := json.Unmarshal([]byte(raw), &data); err != nil {
-		t.Fatal(err)
-	}
-
-	got := fixFiles(data)
-	if len(got) != 2 {
-		t.Fatalf("decoded %d files, want 2: %+v", len(got), got)
-	}
-	if got[0].Path != "glimmer/inputs/alert.go" || got[0].BaseHash != "sha256:abc" {
-		t.Errorf("first file = %+v, want the path and base hash the producer wrote", got[0])
-	}
-	if got[0].Content != "package inputs\n" {
-		t.Errorf("content = %q, want it decoded verbatim — a fix is compiled from these bytes", got[0].Content)
-	}
-	// An empty base hash is meaningful: it says the fix CREATES this file.
-	if got[1].BaseHash != "" {
-		t.Errorf("second file's base hash = %q, want it preserved as empty", got[1].BaseHash)
-	}
-}
-
-// A malformed or missing entry must leave the rest of the queue readable — the
-// worker may be mid-write, or still on the commit transport.
-func TestFixFiles_ToleratesAMissingOrMalformedEntry(t *testing.T) {
-	if got := fixFiles(map[string]any{}); got != nil {
-		t.Errorf("no files key yielded %+v, want nil", got)
-	}
-	if got := fixFiles(map[string]any{"files": "not a list"}); got != nil {
-		t.Errorf("a malformed entry yielded %+v, want nil rather than a failure", got)
-	}
-	// A pathless entry cannot be staged against anything, so it is dropped.
-	var data map[string]any
-	if err := json.Unmarshal([]byte(`{"files":[{"content":"x"}]}`), &data); err != nil {
-		t.Fatal(err)
-	}
-	if got := fixFiles(data); len(got) != 0 {
-		t.Errorf("a pathless file survived: %+v", got)
 	}
 }
 

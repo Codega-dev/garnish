@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"example.com/garnish/app/bugfeed"
-	"example.com/garnish/app/fixgraft"
 )
 
 // Stage writes the payload only when the base still matches; Revert removes
@@ -24,7 +23,7 @@ func TestStageAndRevert(t *testing.T) {
 		Path:       "switch.go",
 		MutantFile: "inputs/switch_mut_focusmissing.go",
 		MutantSrc:  "package inputs\n// is a REVIEW MUTANT\n",
-		BaseHash:   fixgraft.Hash(base),
+		BaseHash:   hashContent(base),
 	}
 	if err := Stage(root, m); err != nil {
 		t.Fatalf("Stage: %v", err)
@@ -77,5 +76,53 @@ func TestRevertRefusesForeignFile(t *testing.T) {
 	}
 	if _, err := os.Stat(foreign); err != nil {
 		t.Fatal("foreign file must survive a refused revert")
+	}
+}
+
+// Refusal tests: paths outside the checkout, non-mutant names, base outside.
+func refusalMutant() bugfeed.Mutant {
+	return bugfeed.Mutant{Title: "t", Path: "switch.go", MutantFile: "inputs/switch_mut_x.go", MutantSrc: "package inputs\n// is a REVIEW MUTANT\n", BaseHash: "sha256:deadbeef"}
+}
+
+func TestStage_RefusesPathOutsideCheckout(t *testing.T) {
+	root := t.TempDir()
+	m := refusalMutant()
+	m.MutantFile = "../outside_mut_x.go"
+	if err := Stage(root, m); err == nil {
+		t.Fatal("Stage accepted a path outside the checkout")
+	}
+	m.MutantFile = "/abs/switch_mut_x.go"
+	if err := Stage(root, m); err == nil {
+		t.Fatal("Stage accepted an absolute path")
+	}
+}
+
+func TestStage_RefusesNonMutantName(t *testing.T) {
+	root := t.TempDir()
+	m := refusalMutant()
+	m.MutantFile = "inputs/switch.go"
+	if err := Stage(root, m); err == nil {
+		t.Fatal("Stage accepted a non-mutant name")
+	}
+}
+
+func TestStage_RefusesBasePathOutsideCheckout(t *testing.T) {
+	root := t.TempDir()
+	m := refusalMutant()
+	m.Path = "../base.go"
+	if err := Stage(root, m); err == nil {
+		t.Fatal("Stage accepted a base path outside the checkout")
+	}
+}
+
+func TestRevert_RefusesPathOutsideCheckout(t *testing.T) {
+	root := t.TempDir()
+	m := bugfeed.Mutant{Title: "t", MutantFile: "../outside_mut_x.go"}
+	if err := Revert(root, m); err == nil {
+		t.Fatal("Revert accepted a path outside the checkout")
+	}
+	m.MutantFile = "inputs/plain.go"
+	if err := Revert(root, m); err == nil {
+		t.Fatal("Revert accepted a non-mutant name")
 	}
 }

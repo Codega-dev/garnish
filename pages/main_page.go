@@ -22,7 +22,6 @@ import (
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/servernotices"
 	"example.com/garnish/app/session"
-	"example.com/garnish/app/supervise"
 	"example.com/garnish/app/themestate"
 	"example.com/garnish/app/voice"
 	"example.com/garnish/app/voicecmd"
@@ -437,7 +436,6 @@ func newMainPage(startupProject string) *MainPage {
 	s.wireVoiceControl()
 	s.wirePresence()
 	s.RefreshWindowTitle()
-	s.wireBuildReport()
 	s.installShortcuts()
 	return s
 }
@@ -482,32 +480,6 @@ func (s *MainPage) RefreshWindowTitle() {
 		return
 	}
 	s.ApplyWindowTitle(windowTitleForDir(dir))
-}
-
-// wireBuildReport surfaces the supervisor's build report in the main-page
-// alert at launch: which roots the window was built from and anything
-// about that assembly that could mislead (fixes skipped from the graft, a
-// fallback after a failed review build). Silent when there is nothing to
-// say — a plain checkout build, or a GUI launched any way but supervised,
-// never raises the alert.
-func (s *MainPage) wireBuildReport() {
-	alert := s.env.Alert
-	if alert == nil {
-		return
-	}
-	rep, ok := supervise.DecodeReport()
-	if !ok {
-		return
-	}
-	level, body := rep.AlertContent()
-	switch level {
-	case "error":
-		alert.ShowError(body)
-	case "warning":
-		alert.ShowWarning(body)
-	case "info":
-		alert.ShowInfo(body)
-	}
 }
 
 // showNote puts a Note into the main-toasts toast list Build() installed:

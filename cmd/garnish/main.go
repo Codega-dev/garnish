@@ -19,7 +19,6 @@ import (
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/imageloader"
 	"example.com/garnish/app/session"
-	"example.com/garnish/app/supervise"
 	"example.com/garnish/app/themestate"
 	"example.com/garnish/cards"
 	"example.com/garnish/pages"
@@ -318,15 +317,6 @@ func (g *game) setZoom(z float64) {
 }
 
 func main() {
-	// Started from a source checkout, garnish is its own supervisor first: it
-	// syncs the fix queue, builds, and runs itself as a child, so the review
-	// loop's before/after toggle has something that can actually rebuild. Run
-	// anywhere else and this declines, and the loop hides itself. One binary
-	// either way — nobody should have to know which of two to launch.
-	if code, supervised := supervise.Maybe(os.Args[1:]); supervised {
-		os.Exit(code)
-	}
-
 	// Collect sooner. Measured on the ticket board, same build, thirty
 	// seconds after start:
 	//

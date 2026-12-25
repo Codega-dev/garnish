@@ -12,12 +12,12 @@ import (
 // stages the before side with a note instead of an empty pair.
 const BeforeAfterType = "BeforeAfter"
 
-// BeforeAfterColumns lists the record column the BeforeAfter nodes inside
-// scope (or scope itself) read — the row's component column, the
-// cross-kind contract every ticket file already binds — so a fetching
-// scope carries it in its projection. A doc with no BeforeAfter nodes
-// yields nothing. The fix itself arrives out of band (the ticket's
-// proposed fix, fetched by the host), never through the row.
+// BeforeAfterColumns lists the record columns the BeforeAfter nodes inside
+// scope (or scope itself) read — the row's component column, the bug's data
+// side-channel (holding data.evidence and data.patch), and the bug's state
+// (its id and name, deciding the offered actions) — so a fetching scope
+// carries them in its projection. A doc with no BeforeAfter nodes yields
+// nothing.
 func BeforeAfterColumns(doc *Doc, scope string) []string {
 	if doc == nil || scope == "" {
 		return nil
@@ -41,5 +41,5 @@ func BeforeAfterColumns(doc *Doc, scope string) []string {
 	if !found {
 		return nil
 	}
-	return []string{"component"}
+	return []string{"component", "data", "stateId", "state.name"}
 }

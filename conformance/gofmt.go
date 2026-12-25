@@ -26,12 +26,7 @@ var gofmtBacklog = map[string]bool{}
 // packages that are being removed separately). Only unformatted files under
 // these paths could live in gofmtBacklog.
 var gofmtOffLimitsPaths = []string{
-	"app/supervise/",
-	"app/fixgraft/",
-	"app/fixshadow/",
-	"app/fixset/",
 	"app/mutantoverlay/",
-	"internal/fixshadow/",
 	"pages/review_mutants.go",
 }
 

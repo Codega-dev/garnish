@@ -311,8 +311,7 @@ reloads once when mci appears.
 - `app/session` for the per-project active page, document and chat tab;
   written on page and document changes and restored at boot.
 - The open project's canvas documents, through the Designer page.
-- `notify.Note` values through the shell toasts; the optional build report
-  decoded from `app/supervise` at launch.
+- `notify.Note` values through the shell toasts.
 - mci presence through the presence watcher, and the glimmer `nav` router for
   app URLs.
 

@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"example.com/garnish/app/catalog"
-	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/glimmervariantsrc"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/goread"
@@ -96,47 +95,10 @@ func isFile(path string) bool {
 	return err == nil && !st.IsDir()
 }
 
-// overlayFix applies the ticket's fix files onto one declarative source:
-// the fix file whose path names the same file wins, and its content
-// replaces the disk content. Anything else — no fix, no matching file,
-// empty content — is an ordinary miss.
-func overlayFix(baseAbs string, fix fixset.Fix) ([]byte, bool) {
-	base := filepath.ToSlash(baseAbs)
-	for _, f := range fix.Files {
-		fp := strings.TrimPrefix(filepath.ToSlash(f.Path), "/")
-		if fp == "" || f.Content == "" {
-			continue
-		}
-		if strings.HasSuffix(base, "/"+fp) {
-			return []byte(f.Content), true
-		}
-		// Worktrees check out the repo under a different directory name
-		// (garnish-plan-plan31 vs garnish), so the fix path's leading repo
-		// segment never matches the on-disk prefix. Fall back to the path
-		// past the repo name — the in-repo tail is what identifies the file.
-		if i := strings.Index(fp, "/"); i >= 0 {
-			if tail := fp[i+1:]; tail != "" && strings.HasSuffix(base, "/"+tail) {
-				return []byte(f.Content), true
-			}
-		}
-	}
-	return nil, false
-}
-
 // parseStaged parses declarative source the way the roundtrip gate does,
 // reporting what it skipped. A non-empty drops list with a nil error is
 // exactly the case that must never stage silently: the file compiles and
 // renders, and the renderer would show something the fix did not mean.
 func parseStaged(reg *catalog.Registry, filename string, src []byte) (*models.Document, []sourcetrip.Drop, error) {
 	return goread.ParseSourceWithDrops(filename, src, reg)
-}
-
-// dropReport renders skipped statements for a note or a log line: shape,
-// reason, and source position each.
-func dropReport(drops []sourcetrip.Drop) string {
-	parts := make([]string, 0, len(drops))
-	for _, d := range drops {
-		parts = append(parts, fmt.Sprintf("%s [%s] at %s", d.Stmt, d.Reason, d.Pos))
-	}
-	return strings.Join(parts, "; ")
 }

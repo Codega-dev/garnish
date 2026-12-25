@@ -3,7 +3,7 @@
 //
 // It is the bridge between two things that were each complete and unconnected:
 // mci files Bug tickets and drives them through a workflow, and garnish's
-// fixset queue drives the badges. Without this package a bug reaches the queue
+// review badges read them. Without this package a bug reaches the queue
 // only if a person writes JSON by hand.
 //
 // # Where a bug's component comes from
@@ -70,7 +70,6 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
-	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlpage"
 )
@@ -140,21 +139,7 @@ type Bug struct {
 	Path      string
 	Rule      string
 	Patch     string
-	// SHA is the commit the proposed fix lives on, recorded by the producer.
-	// A review build materializes file contents from it (see
-	// app/fixgraft), and an approval lands those contents.
-	SHA string
-	// Files is the fix as CONTENT, when the producer records it that way: what
-	// each touched file should contain, and what it contained when drafted. It
-	// supersedes SHA, and a fix carrying it needs no shared object database — so
-	// the producer no longer has to be the same machine as the reviewer.
-	Files []fixset.File
-	// Scene is the widget-state name the finding was seen in, from the
-	// producer's shot list. It is what lets the review preview show the widget
-	// as the finding saw it rather than in its default state.
-	Scene string
-	// Shots is the producer's full shot list (data.shots). Guards on
-	// visual evidence read it; Scene above is just the first name.
+	// Shots is the producer's full shot list (data.shots).
 	Shots []string
 }
 
@@ -242,10 +227,7 @@ func (f Feed) Open(ctx context.Context) ([]Bug, error) {
 			// finding, and a patch is overwritten on every re-propose.
 			Rule:  str(b.Data, "rule"),
 			Patch: str(b.Data, "patch"),
-			SHA:   str(b.Data, "fixSha"),
-			Scene: firstScene(b.Data),
 			Shots: shotList(b.Data),
-			Files: fixFiles(b.Data),
 		})
 	}
 	return out, nil
@@ -305,19 +287,6 @@ func (f Feed) Answer(ctx context.Context, bugID string, yes bool) error {
 	return f.Transition(ctx, bugID, StateDismissed)
 }
 
-// Decide records a human's verdict on a PROPOSED fix: keeping approves it for
-// the worker to apply, dropping sends it back with the finding still open.
-//
-// Neither terminal is "done". A kept fix still has to be applied and then
-// verified, and a dropped one is a bug that is still real — which is why drop
-// lands in changes_requested rather than dismissed.
-func (f Feed) Decide(ctx context.Context, bugID string, keep bool) error {
-	if keep {
-		return f.Transition(ctx, bugID, StateFixApproved)
-	}
-	return f.Transition(ctx, bugID, StateChangesRequested)
-}
-
 // stateNames maps workflow state id → name for the bug kind.
 func (f Feed) stateNames(ctx context.Context) (map[string]string, error) {
 	var resp struct {
@@ -370,21 +339,8 @@ func str(m map[string]any, key string) string {
 	return s
 }
 
-// firstScene reads the producer's shot list and returns the first name. The
-// audit records every shot a widget has; the first is the one its report and
-// ticket already name, and one configured state is what the preview can show.
-func firstScene(data map[string]any) string {
-	shots, _ := data["shots"].([]any)
-	for _, s := range shots {
-		if name, _ := s.(string); name != "" {
-			return name
-		}
-	}
-	return ""
-}
-
 // shotList reads the producer's full shot list. Tolerates a missing or
-// malformed entry by returning nothing — same contract as fixFiles.
+// malformed entry by returning nothing.
 func shotList(data map[string]any) []string {
 	raw, ok := data["shots"].([]any)
 	if !ok {
@@ -394,36 +350,6 @@ func shotList(data map[string]any) []string {
 	for _, s := range raw {
 		if name, _ := s.(string); name != "" {
 			out = append(out, name)
-		}
-	}
-	return out
-}
-
-// fixFiles reads the content form of a proposed fix out of the side-channel.
-//
-// It tolerates a missing or malformed entry by returning nothing rather than by
-// failing: a producer mid-write, or one still on the commit transport, must
-// leave the rest of the queue readable. A fix with neither files nor a commit
-// can still be READ on the ticket; it just cannot be built.
-func fixFiles(data map[string]any) []fixset.File {
-	raw, ok := data["files"]
-	if !ok {
-		return nil
-	}
-	// Re-encoded and decoded into the typed shape rather than walked by hand, so
-	// there is one place to change when the shape does and no silent field drops.
-	blob, err := json.Marshal(raw)
-	if err != nil {
-		return nil
-	}
-	var files []fixset.File
-	if err := json.Unmarshal(blob, &files); err != nil {
-		return nil
-	}
-	var out []fixset.File
-	for _, f := range files {
-		if f.Path != "" {
-			out = append(out, f)
 		}
 	}
 	return out

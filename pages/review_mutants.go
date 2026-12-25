@@ -7,9 +7,8 @@ import (
 	"time"
 
 	"example.com/garnish/app/bugfeed"
-	"example.com/garnish/app/fixset"
+	"example.com/garnish/app/checkout"
 	"example.com/garnish/app/mutantoverlay"
-	"example.com/garnish/app/supervise"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -75,7 +74,7 @@ func (r *Models) loadMutants() {
 // advisory; the overlay package re-verifies on every write and remove.
 func (r *Models) stagedForPreview() map[string]bool {
 	out := map[string]bool{}
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		return out
 	}
@@ -188,14 +187,14 @@ func (r *Models) previewMutant() {
 	r.renderMutantCard()
 	r.restartDialog(
 		"Preview "+shortMutantTitle(m)+"?",
-		fmt.Sprintf("Staged %s against base %s. Restart to rebuild with the defect live.", m.MutantFile, shortBaseRef(m.BaseRef)),
+		fmt.Sprintf("Staged %s against base %s. Start garnish again to build with the mutant.", m.MutantFile, shortBaseRef(m.BaseRef)),
 	)
 }
 
 // stopPreviewMutant removes every staged mutant file, then asks for the
 // restart that compiles them back out.
 func (r *Models) stopPreviewMutant() {
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		r.setStatus("roots failed: " + err.Error())
 		return
@@ -222,12 +221,12 @@ func (r *Models) stopPreviewMutant() {
 		r.setStatus("nothing staged")
 		return
 	}
-	r.restartDialog("Stop preview?", "Removed the staged mutant file(s). Restart to rebuild clean.")
+	r.restartDialog("Stop preview?", "Removed the staged mutant file(s). Start garnish again to build without the mutant.")
 }
 
 // mutantRoot resolves the checkout a ticket's repo names.
 func (r *Models) mutantRoot(m bugfeed.Mutant) (string, bool) {
-	roots, err := supervise.Roots()
+	roots, err := checkout.Roots()
 	if err != nil {
 		return "", false
 	}
@@ -240,9 +239,13 @@ func (r *Models) mutantRoot(m bugfeed.Mutant) (string, bool) {
 	return "", false
 }
 
-// restartDialog confirms the rebuild: Restart exits with the supervisor's
-// relaunch code, Later leaves the staged files for a manual rebuild.
-func (r *Models) restartDialog(title, body string) {
+// quitGarnish exits the process; a test replaces it to observe the code.
+var quitGarnish = func(code int) { os.Exit(code) }
+
+// restartDialog confirms quitting so the person can start garnish again to
+// build with or without the mutant. Later leaves the staged files for a
+// manual rebuild.
+func (r *Models) restartDialog(title, body string) *inputs.Button {
 	dlg := dialogs.NewDialog("review-restart-confirm")
 	dlg.Title = title
 	dlg.SetParent(r)
@@ -253,10 +256,11 @@ func (r *Models) restartDialog(title, body string) {
 	later.SubscribeClicked(func() { dlg.Close() })
 	restart := inputs.NewButton("review-restart-now", "Restart now")
 	restart.SetVariant(theme.ButtonFilled)
-	restart.SubscribeClicked(func() { os.Exit(fixset.RelaunchExitCode) })
+	restart.SubscribeClicked(func() { quitGarnish(0) })
 	dlg.AddAction(later)
 	dlg.AddAction(restart)
 	dlg.Show(pickerBounds(r))
+	return restart
 }
 
 // setMutantActionsVisible trades the question row for the preview pair

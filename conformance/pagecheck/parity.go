@@ -103,7 +103,7 @@ func CheckPreviewParity(compiled core.Widget, doc *models.Document, reg *catalog
 // without leaking across files, with project widgets resolved the way the
 // live app resolves them (see CheckGlimmerFile). A page package's own test
 // is expected to call it with its constructor's result, e.g.
-// findings, err := pagecheck.CheckGlimmerFileParity("cards/review_card.glimmer.go", NewReviewCard()).
+// findings, err := pagecheck.CheckGlimmerFileParity("cards/workflow_state_card.glimmer.go", NewWorkflowStateCard()).
 func CheckGlimmerFileParity(path string, compiled core.Widget) ([]conformance.Finding, error) {
 	reg := catalog.New()
 	projectwidgets.RegisterAll(reg)

@@ -4,23 +4,10 @@ package pages
 
 import (
 	"example.com/garnish/app/adjudication"
-	"example.com/garnish/app/fixset"
-	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 )
 
-// This file stages the review card shots for the widget-shots harness:
-// the popover faces and the panel faces the Review page shows, through
-// the same builders the app calls so the shots cannot drift from it.
-
-// ReviewQuestionShot stages the suggestion face — the question asked before any
-// code exists.
-func ReviewQuestionShot() core.Widget {
-	card := cards.NewReviewCard()
-	card.AskQuestion("Is the handle too small to grab comfortably?")
-	return card
-}
-
+// This file stages the review panel shots for the widget-shots harness.
 // ReviewPanelShot stages the extracted review panel the way the app shows
 // it: through a Review, with the production extras applied and a live
 // evidence pair on screen. Built through the same path the app renders, so
@@ -66,21 +53,4 @@ func ReviewPanelTextShot() core.Widget {
 		Rules: []string{"raw-color", "empty-widget"},
 	})
 	return core.FindByID(r, "review-card")
-}
-
-// ReviewPopoverShot stages the review card for the shot harness, through the
-// same builder the app calls.
-func ReviewPopoverShot() core.Widget { return ReviewCardFor(demoReviewFix(), true) }
-
-// ReviewPopoverBeforeShot is the other face: the build with the fix withdrawn,
-// where the only thing left to do is go back to it.
-func ReviewPopoverBeforeShot() core.Widget { return ReviewCardFor(demoReviewFix(), false) }
-
-// demoReviewFix is the stand-in queue entry the shots render.
-func demoReviewFix() fixset.Fix {
-	return fixset.Fix{
-		BugID:   "demo",
-		Path:    "inputs/container.go",
-		Summary: "Replace the bare pixel value with a Space multiple",
-	}
 }

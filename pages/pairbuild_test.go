@@ -3,13 +3,10 @@ package pages
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"example.com/garnish/app/catalog"
-	"example.com/garnish/app/fixset"
 	"example.com/garnish/app/projectwidgets"
-	"example.com/garnish/app/sourcetrip"
 )
 
 func pairTestReg(t *testing.T) *catalog.Registry {
@@ -43,24 +40,6 @@ func TestResolveComponentFile(t *testing.T) {
 	}
 }
 
-// The fix file naming the widget's source wins; anything else misses.
-func TestOverlayFix_MatchesByTail(t *testing.T) {
-	fix := fixset.Fix{BugID: "b-1", Files: []fixset.File{
-		{Path: "other/thing.go", Content: "wrong"},
-		{Path: "garnish/widgets/create_ticket.glimmer.go", Content: "after"},
-	}}
-	after, ok := overlayFix(filepath.Join("x", "garnish", "widgets", "create_ticket.glimmer.go"), fix)
-	if !ok || string(after) != "after" {
-		t.Errorf("overlay = %q, %v, want the matching file's content", after, ok)
-	}
-	if _, ok := overlayFix("/x/widgets/other.glimmer.go", fix); ok {
-		t.Error("unrelated source matched")
-	}
-	if _, ok := overlayFix("/x/garnish/widgets/create_ticket.glimmer.go", fixset.Fix{}); ok {
-		t.Error("fix with no files matched")
-	}
-}
-
 // A clean declarative source parses with no drops; a smuggled custom
 // setter parses but drops — the exact gate the pair stages behind.
 func TestParseStaged_DropsGate(t *testing.T) {
@@ -91,15 +70,5 @@ func (c *Smuggled) Build() {
 		t.Fatalf("smuggled source should parse, got err: %v", err)
 	} else if len(drops) == 0 {
 		t.Fatal("smuggled setter parsed with no drops — the gate would stage it silently")
-	}
-}
-
-func TestDropReport_NamesShapeAndReason(t *testing.T) {
-	got := dropReport([]sourcetrip.Drop{{Stmt: "SetNoSuchProp(…)", Reason: sourcetrip.DropBadValue}})
-	if !strings.Contains(got, "SetNoSuchProp") || !strings.Contains(got, string(sourcetrip.DropBadValue)) {
-		t.Errorf("report = %q, want shape and reason", got)
-	}
-	if got := dropReport(nil); got != "" {
-		t.Errorf("empty report = %q, want blank", got)
 	}
 }

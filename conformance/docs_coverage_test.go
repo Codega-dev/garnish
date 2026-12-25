@@ -17,10 +17,6 @@ import (
 // docs/kb/tools/, with a reason. The fix-review loop is being retired, so the
 // supervisor packages get no page. Every cmd/ directory currently has one.
 var toolPageExclusions = map[string]string{
-	"app/supervise":     "being removed",
-	"app/fixgraft":      "being removed",
-	"app/fixset":        "being removed",
-	"app/fixshadow":     "being removed",
 	"app/mutantoverlay": "being removed",
 }
 
