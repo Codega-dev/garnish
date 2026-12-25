@@ -100,7 +100,7 @@ func (b *AccessAddPeople) open(group access.Group, groups []access.Group) {
 		b.entries.SetValues(nil)
 	}
 	b.setStatus("")
-	b.setRoles(nil)
+	b.fillRoleList(nil)
 	if b.noRoles != nil {
 		b.noRoles.SetVisible(false)
 	}
@@ -124,7 +124,7 @@ func (b *AccessAddPeople) openFixed(group access.Group, groups []access.Group, r
 		b.entries.SetValues(nil)
 	}
 	b.setStatus("")
-	b.setRoles(roles)
+	b.fillRoleList(roles)
 	b.recompute()
 }
 
@@ -177,14 +177,14 @@ func (b *AccessAddPeople) load() {
 		}
 		b.memberships = memberships
 		b.rules = rules
-		b.setRoles(roles)
+		b.fillRoleList(roles)
 	}()
 }
 
-// setRoles replaces the role radio list: exception roles are left out, and a
+// fillRoleList replaces the role radio list: exception roles are left out, and a
 // role carrying deny rules gets a "Has deny rules" warning chip in its card.
 // With no roles at all the "no roles yet" line replaces the list.
-func (b *AccessAddPeople) setRoles(roles []accessrequests.Role) {
+func (b *AccessAddPeople) fillRoleList(roles []accessrequests.Role) {
 	filtered := make([]accessrequests.Role, 0, len(roles))
 	for _, r := range roles {
 		if r.Exception() {
