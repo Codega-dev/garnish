@@ -29,8 +29,8 @@ const (
 )
 
 // handWiringScope reports whether key is designer-visible UI whose signal
-// subscriptions belong in a .glimmer.go: pages/, cards/ or docpage/ (the page
-// pages/files.go mounts). A garnish widget
+// subscriptions belong in a .glimmer.go: pages/, cards/, docpage/ (the page
+// pages/files.go mounts) or wikipage/ (the wiki client on it). A garnish widget
 // subscribing to its own composed children is internal composition, not page
 // behaviour, and stays out of scope.
 func handWiringScope(key string) bool {
@@ -38,7 +38,18 @@ func handWiringScope(key string) bool {
 		return false
 	}
 	return strings.Contains(key, "pages/") || strings.Contains(key, "cards/") ||
-		strings.HasPrefix(key, "docpage/")
+		strings.HasPrefix(key, "docpage/") || strings.HasPrefix(key, "wikipage/")
+}
+
+// importsAs reports whether name is a package f imports.
+func importsAs(f *ast.File, name string) bool {
+	for _, imp := range f.Imports {
+		p := strings.Trim(imp.Path.Value, `"`)
+		if imp.Name != nil && imp.Name.Name == name || imp.Name == nil && p[strings.LastIndex(p, "/")+1:] == name {
+			return true
+		}
+	}
+	return false
 }
 
 // CheckHandWiring flags widget-signal subscriptions written by hand in a
@@ -53,8 +64,9 @@ func handWiringScope(key string) bool {
 // page. A garnish *widget* subscribing to its own composed children is
 // internal composition, not page behaviour, and stays legal. A *_shot.go
 // file stages bug evidence and is out of scope. The bare `.Subscribe(` of
-// a core.Publisher is not a widget signal and is ignored; only the
-// generated `Subscribe<Name>` forms count.
+// a core.Publisher is not a widget signal and is ignored, and neither is a
+// function of an imported package; only the generated `Subscribe<Name>` forms
+// count.
 //
 // A `// conformance:ignore hand-wiring -- <reason>` directive on the
 // subscription's own line or the line above silences exactly that line, for
@@ -89,6 +101,11 @@ func CheckHandWiring(cfg Config) []Finding {
 			}
 			name := sel.Sel.Name
 			if !strings.HasPrefix(name, "Subscribe") || name == "Subscribe" {
+				return true
+			}
+			// A signal belongs to a widget; browser.SubscribeHistoryChanged is a
+			// function of a package, which no wire could name.
+			if x, ok := sel.X.(*ast.Ident); ok && importsAs(f.AST, x.Name) {
 				return true
 			}
 			line := f.line(sel.Sel.Pos())

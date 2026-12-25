@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/app/server/gqlws"
 )
 
 const (
@@ -195,12 +196,12 @@ func (s *GQLStore) sharedTurns() *sharedTurnWatch {
 }
 
 func (s *GQLStore) runWatchPayload(ctx context.Context, subQuery string, onNext func(json.RawMessage), onConnect, onDrop func()) {
-	wsURL := gqlsource.WsEndpoint(s.gql.Endpoint)
+	wsURL := gqlws.Endpoint(s.gql.Endpoint)
 	if s.payloadWatch != nil {
 		s.payloadWatch(ctx, wsURL, s.gql.APIKey, subQuery, onNext, onConnect, onDrop)
 		return
 	}
-	gqlsource.WatchPayload(ctx, wsURL, s.gql.APIKey, subQuery, onNext, onConnect, onDrop)
+	gqlws.WatchPayload(ctx, wsURL, s.gql.APIKey, subQuery, onNext, onConnect, onDrop)
 }
 
 func (s *GQLStore) execute(ctx context.Context, doc string, vars map[string]any) (json.RawMessage, error) {

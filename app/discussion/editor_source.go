@@ -39,6 +39,9 @@ type EditorSource struct {
 	// resolved or reopened here. It does not run for an edit to the text or
 	// for SetStore, so a host can save on it.
 	OnThreadsChanged func()
+	// NameOf is the name shown for an author id. Nil, or an empty answer, shows
+	// the id.
+	NameOf func(id string) string
 
 	store    *editors.CommentStore
 	ed       *editors.Editor
@@ -91,6 +94,23 @@ func (s *EditorSource) SetAuthor(author string) {
 // and SetOpen do nothing; the threads still show and Jump still works.
 func (s *EditorSource) SetReadOnly(on bool) { s.readOnly = on }
 
+func (s *EditorSource) name(id string) string {
+	if s.NameOf != nil {
+		if n := s.NameOf(id); n != "" {
+			return n
+		}
+	}
+	return id
+}
+
+// Count is the number of threads.
+func (s *EditorSource) Count() int {
+	if s.store == nil {
+		return 0
+	}
+	return len(s.store.Threads())
+}
+
 // threadsChanged republishes the set after a change made here.
 func (s *EditorSource) threadsChanged() {
 	s.Reload()
@@ -126,7 +146,8 @@ func (s *EditorSource) rows() []inputs.Comment {
 		for i, rp := range th.Replies {
 			var c inputs.Comment
 			c.ID, c.ParentID, c.Body = fmt.Sprintf("%s%s%d", th.ID, replySep, i), th.ID, rp.Text
-			c.Author.Name, c.Author.Initials = rp.Author, Initials(rp.Author)
+			c.Author.Name = s.name(rp.Author)
+			c.Author.Initials = Initials(c.Author.Name)
 			c.Mine = rp.Author == s.author
 			if rp.At > 0 {
 				c.At = time.Unix(rp.At, 0)
@@ -141,7 +162,8 @@ func (s *EditorSource) rows() []inputs.Comment {
 func (s *EditorSource) rootOf(th *editors.CommentThread) inputs.Comment {
 	var c inputs.Comment
 	c.ID, c.Body = th.ID, th.Text
-	c.Author.Name, c.Author.Initials = th.Author, Initials(th.Author)
+	c.Author.Name = s.name(th.Author)
+	c.Author.Initials = Initials(c.Author.Name)
 	c.Mine = th.Author == s.author
 	if th.At > 0 {
 		c.At = time.Unix(th.At, 0)

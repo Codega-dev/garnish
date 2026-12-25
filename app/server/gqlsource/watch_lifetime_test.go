@@ -3,63 +3,27 @@
 package gqlsource
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
-	"example.com/garnish/internal/testwait"
-	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"example.com/garnish/internal/testwait"
+	"example.com/garnish/internal/wstest"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
 // quietSubServer accepts subscriptions and keeps each one open, answering
-// pings and sending no events, until the client hangs up. It reports how many
-// subscriptions are open now and how many were ever opened.
-func quietSubServer(t *testing.T) (wsURL string, open, opened *atomic.Int32) {
+// pings and sending no events, until the client hangs up.
+func quietSubServer(t *testing.T) (wsURL string, subs *wstest.Server) {
 	t.Helper()
-	open, opened = &atomic.Int32{}, &atomic.Int32{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, _, err := w.(http.Hijacker).Hijack()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_, _ = conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-			"Sec-WebSocket-Accept: " + wsAcceptKey(r.Header.Get("Sec-WebSocket-Key")) + "\r\n\r\n"))
-		br := bufio.NewReader(conn)
-		readFrame(br) // connection_init
-		b, _ := json.Marshal(wsMessage{Type: "connection_ack"})
-		_ = writeFrame(conn, opText, b, false)
-		readFrame(br) // subscribe
-		opened.Add(1)
-		open.Add(1)
-		defer open.Add(-1)
-		for {
-			_, op, payload, err := readFrame(br)
-			if err != nil {
-				return
-			}
-			if op == opPing {
-				_ = writeFrame(conn, opPong, payload, false)
-				continue
-			}
-			if op == opText {
-				var m wsMessage
-				if err := json.Unmarshal(payload, &m); err == nil && m.Type == "ping" {
-					b, _ := json.Marshal(wsMessage{Type: "pong"})
-					_ = writeFrame(conn, opText, b, false)
-				}
-			}
-		}
-	}))
+	subs = &wstest.Server{}
+	srv := httptest.NewServer(subs)
 	t.Cleanup(srv.Close)
-	return "ws" + strings.TrimPrefix(srv.URL, "http"), open, opened
+	t.Cleanup(func() { subs.Drop(true) })
+	return "ws" + strings.TrimPrefix(srv.URL, "http"), subs
 }
 
 // waitFor polls cond, collecting between polls, for up to five seconds.
@@ -75,7 +39,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // cannot linger in the caller's frame.
 //
 //go:noinline
-func startDroppedWatch(t *testing.T, wsURL string, activate bool, open *atomic.Int32) <-chan struct{} {
+func startDroppedWatch(t *testing.T, wsURL string, activate bool, subs *wstest.Server) <-chan struct{} {
 	t.Helper()
 	done := make(chan struct{})
 	s := &Source{dormant: true, dormantCh: make(chan struct{}), wsURL: wsURL, subQuery: "subscription { x }"}
@@ -88,7 +52,7 @@ func startDroppedWatch(t *testing.T, wsURL string, activate bool, open *atomic.I
 	}()
 	if activate {
 		s.Activate()
-		waitFor(t, "the activated source to open its subscription", func() bool { return open.Load() == 1 })
+		waitFor(t, "the activated source to open its subscription", func() bool { return subs.Open() == 1 })
 	}
 	// The source must stay referenced until here: waitFor collects, and a
 	// source dropped while its subscription is still connecting is, rightly,
@@ -107,8 +71,7 @@ func startDroppedWatch(t *testing.T, wsURL string, activate bool, open *atomic.I
 // A source nothing else references must stop watching: dormant (the page was
 // never opened) and active (the subscription is connected) alike.
 func TestWatch_EndsWhenItsSourceIsDropped(t *testing.T) {
-	shrinkClientLiveness(t)
-	wsURL, open, _ := quietSubServer(t)
+	wsURL, subs := quietSubServer(t)
 
 	for _, tc := range []struct {
 		name     string
@@ -118,7 +81,7 @@ func TestWatch_EndsWhenItsSourceIsDropped(t *testing.T) {
 		{"active", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			done := startDroppedWatch(t, wsURL, tc.activate, open)
+			done := startDroppedWatch(t, wsURL, tc.activate, subs)
 			waitFor(t, "Watch to end after its source is dropped", func() bool {
 				select {
 				case <-done:
@@ -127,7 +90,7 @@ func TestWatch_EndsWhenItsSourceIsDropped(t *testing.T) {
 					return false
 				}
 			})
-			waitFor(t, "subscriptions to close after the watch ended", func() bool { return open.Load() == 0 })
+			waitFor(t, "subscriptions to close after the watch ended", func() bool { return subs.Open() == 0 })
 		})
 	}
 }
@@ -136,8 +99,7 @@ func TestWatch_EndsWhenItsSourceIsDropped(t *testing.T) {
 // end the watch of a source something still holds, and events must still
 // reach it.
 func TestWatch_KeepsWatchingASourceInUse(t *testing.T) {
-	shrinkClientLiveness(t)
-	wsURL, open, _ := quietSubServer(t)
+	wsURL, subs := quietSubServer(t)
 
 	s := &Source{dormant: true, dormantCh: make(chan struct{}), wsURL: wsURL, subQuery: "subscription { x }"}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -159,7 +121,7 @@ func TestWatch_KeepsWatchingASourceInUse(t *testing.T) {
 
 	// Active, across collections.
 	s.Activate()
-	waitFor(t, "the subscription to open", func() bool { return open.Load() == 1 })
+	waitFor(t, "the subscription to open", func() bool { return subs.Open() == 1 })
 	testwait.StaysDo(t, 50*time.Millisecond, "Watch to keep an active source in use", runtime.GC, func() bool {
 		select {
 		case <-done:
@@ -168,9 +130,19 @@ func TestWatch_KeepsWatchingASourceInUse(t *testing.T) {
 			return true
 		}
 	})
-	if open.Load() != 1 {
-		t.Fatalf("open subscriptions = %d, want 1", open.Load())
+	if subs.Open() != 1 {
+		t.Fatalf("open subscriptions = %d, want 1", subs.Open())
 	}
+
+	// An event is a reload.
+	reloads := 0
+	s.Changes().Subscribe(func(c inputs.Change) {
+		if c.Kind == inputs.ChangeReload {
+			reloads++
+		}
+	})
+	subs.Event("x", nil)
+	testwait.UntilDo(t, 5*time.Second, "the event to reach the source", s.Poll, func() bool { return reloads == 1 })
 
 	// Cancelling the caller's context still ends it.
 	cancel()

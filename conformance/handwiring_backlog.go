@@ -47,7 +47,7 @@ var handWiringBacklog = map[string]int{
 	"cards/field_conditions.go":            4,
 	"cards/fieldeditors.go":                8,
 	"cards/file_browser.go":                5,
-	"cards/font_card.go":                   4,
+	"cards/font_card.go":                   3,
 	"cards/glimmer_view.go":                9,
 	"cards/gpu_rule_form.go":               2,
 	"cards/graph_bind_panel.go":            3,

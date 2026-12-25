@@ -6,7 +6,7 @@ import (
 	"strconv"
 
 	"example.com/garnish/app/collab"
-	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/app/server/gqlws"
 )
 
 // publishMutation is omni's ephemeral publish (subscriptions-and-events):
@@ -41,7 +41,7 @@ func docEventsQuery(channel string) string {
 
 // Watch implements collab.Relay.
 func (r *Relay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), onDisconnect func()) {
-	gqlsource.WatchPayload(ctx, gqlsource.WsEndpoint(r.Endpoint), r.APIKey,
+	gqlws.WatchPayload(ctx, gqlws.Endpoint(r.Endpoint), r.APIKey,
 		docEventsQuery(channel),
 		func(raw json.RawMessage) {
 			if ev, ok := decodeEvent(raw, channel); ok {

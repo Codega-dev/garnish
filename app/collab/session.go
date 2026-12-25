@@ -75,6 +75,10 @@ type Config struct {
 	// goroutine. A hello or epoch announcement is adopted only when its hash
 	// matches these bytes. Nil refuses every remote epoch.
 	ReadSaved func(done func([]byte, error))
+	// OnAdopted hears, on the UI goroutine, that a peer's save was adopted: the
+	// bytes ReadSaved read are the ones the peer announced, and this document
+	// holds everything in them. May be nil.
+	OnAdopted func(saved []byte)
 	// AllowUnstampedPeers accepts relay deliveries with no server-stamped
 	// actor. Off by default: production relays always stamp, so only tests
 	// and the development relay may enable it.
@@ -607,6 +611,9 @@ func (s *Session) finishEpochRead(in inbound, data []byte, err error) {
 				s.seen = map[opKey]struct{}{}
 				s.epochHash = in.hash
 				s.mu.Unlock()
+				if s.cfg.OnAdopted != nil {
+					s.cfg.OnAdopted(data)
+				}
 				s.sendHello()
 			}
 		}

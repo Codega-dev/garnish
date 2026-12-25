@@ -1,4 +1,4 @@
-package gqlsource
+package gqlws
 
 import (
 	"context"
@@ -633,7 +633,7 @@ func TestRunner_ResyncRule(t *testing.T) {
 		wait: func(ctx context.Context, d time.Duration) bool { return true },
 		logf: func(string, ...any) {},
 	}
-	// Mirror watchSubscription's resync: reload after every subscribe past
+	// Mirror Watch's resync: reload after every subscribe past
 	// the first dial attempt.
 	origDial := r.dial
 	var dialCount int

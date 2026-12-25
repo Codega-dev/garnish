@@ -1,0 +1,68 @@
+package wikipage
+
+import (
+	"example.com/garnish/app/collab"
+	"example.com/garnish/app/notify"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/nav"
+)
+
+// Binding is the server a Page shows and who is signed in to it.
+type Binding struct {
+	// Endpoint is the server's GraphQL URL ("https://omni.example/query").
+	Endpoint string
+	Token    string
+	Viewer   Viewer
+	// Relay carries co-editing. Nil means drafts are edited alone.
+	Relay collab.Relay
+}
+
+// Viewer is the signed-in person, as the server knows them (app/viewer). An
+// empty ID means nobody is known yet: comments then cannot be written, and
+// nothing is attributed to anyone else instead.
+type Viewer struct {
+	ID   string
+	Name string
+}
+
+// Options are what a host sets once, before Wire. Every field is optional.
+type Options struct {
+	// Notify shows the page's passing messages.
+	Notify notify.Func
+	// ChatPanel builds the panel of the "Ask the wiki" drawer, the first time it
+	// is opened. Nil hides the button.
+	ChatPanel func() core.Widget
+	// Routes gives every page an address. Nil means pages have none.
+	Routes *Routes
+	// ServedView shows one of the plugin's own screens (drafts, history,
+	// signatures) from its glimmer source. Nil, or an error, shows wikipage's
+	// own version of that screen, which has the same fields and buttons.
+	ServedView func(kind, source string, commands map[string]func()) (ServedView, error)
+	// SigningProof has the person sign in again and answers the proof
+	// (POST /auth/sign/... on the server). It is called each time they press
+	// Sign, and the proof is used for that one call. Nil leaves Sign disabled.
+	SigningProof func(done func(proof string, err error))
+	// SaveFile stores a file the person asked for. Nil asks where to save it on
+	// the desktop and downloads it in the browser.
+	SaveFile func(name string, data []byte, done func(error))
+}
+
+// ServedView is a mounted screen: its widget, which SetRow fills.
+type ServedView interface {
+	core.Widget
+	SetRow(row map[string]any)
+}
+
+// Routes says where the wiki's pages are among the application's addresses.
+type Routes struct {
+	// Prefix is the first part of every page's address: with "wiki" the page
+	// /guides/setup.md is "#/wiki/guides/setup/". With "" the wiki owns every
+	// address ("#/guides/setup/"), which is for an application that is only a
+	// wiki; Router is not used then.
+	Prefix string
+	// Router is the application's router. The page registers Prefix on it and
+	// leaves every other address alone. Required with a Prefix.
+	Router *nav.Router
+	// Raise brings the wiki to the front when an address opens a page of it.
+	Raise func()
+}

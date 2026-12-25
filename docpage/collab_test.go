@@ -29,6 +29,10 @@ type fakeCollabRelay struct {
 }
 
 func (f *fakeCollabRelay) Publish(_ context.Context, channel string, payload map[string]any) error {
+	return f.publishAs("", channel, payload)
+}
+
+func (f *fakeCollabRelay) publishAs(actor, channel string, payload map[string]any) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -38,7 +42,7 @@ func (f *fakeCollabRelay) Publish(_ context.Context, channel string, payload map
 	handlers := append([]func(collab.Event){}, f.subs[channel]...)
 	f.mu.Unlock()
 	for _, h := range handlers {
-		h(collab.Event{Channel: channel, Payload: raw})
+		h(collab.Event{Channel: channel, Payload: raw, Actor: actor})
 	}
 	return nil
 }

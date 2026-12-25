@@ -4,7 +4,7 @@
 (`conformance/config_default.go`): ten glimmer widget packages at Framework
 tier (`dialogs`, `dock`, `editors`, `files`, `graphs`, `inputs`, `menus`,
 `uml`, `datetime`, `charts`) and garnish code at Consumer tier. The garnish
-side is `widgets/`, `cards/`, `pages/`, `docpage/`, `cmd/` plus eight `app/` UI packages:
+side is `widgets/`, `cards/`, `pages/`, `docpage/`, `wikipage/`, `cmd/` plus eight `app/` UI packages:
 
 Rule names: `scan`.
 

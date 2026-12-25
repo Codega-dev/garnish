@@ -2,7 +2,9 @@ package docpage
 
 import (
 	"testing"
+	"time"
 
+	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/mainwindow"
 )
@@ -42,4 +44,17 @@ func equalStrings(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// pumpEditors runs the pages' open editors, whose posted work waits for a
+// frame, until cond holds.
+func pumpEditors(t *testing.T, what string, pages []*Page, cond func() bool) {
+	t.Helper()
+	testwait.UntilDo(t, 5*time.Second, what, func() {
+		for _, p := range pages {
+			for _, ed := range p.editorByPath {
+				ed.Update()
+			}
+		}
+	}, cond)
 }

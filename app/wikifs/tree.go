@@ -25,18 +25,24 @@ type treeNode struct {
 	Title    string     `json:"title"`
 	Hidden   bool       `json:"hidden"`
 	Children []treeNode `json:"children"`
+	Page     string     `json:"page"`          // a folder's own page, repo path
+	Shadowed string     `json:"shadowed_page"` // its index.md, when _index.md wins
 }
 
 // dirListing is one folder: its rows in the plugin's order and its own page.
 type dirListing struct {
-	entries []files.FileEntry
-	page    string // FS path, "" when the folder has none
+	entries  []files.FileEntry
+	page     string // FS path, "" when the folder has none
+	shadowed string // FS path of a second folder page that shows nowhere, or ""
 }
 
 // wikiTree is one ref's parsed tree. It is immutable once built.
 type wikiTree struct {
 	dirs  map[string]*dirListing // by FS dir path
 	pages []Page
+	// complete says every folder page is named: dirs' page and shadowed are the
+	// whole truth. An older plugin's tree is not.
+	complete bool
 }
 
 // treeState caches one ref's tree.
@@ -81,9 +87,12 @@ func (t *wikiTree) add(dir string, depth int, nodes []treeNode) {
 		}
 		p := path.Join(dir, name)
 		sub := &dirListing{}
-		if n.Slug != "" {
-			sub.page = "/" + n.Slug + ".md"
-			t.pages = append(t.pages, newPage(n.Slug, n.Title, n.Hidden))
+		if slug := n.pageSlug(); slug != "" {
+			sub.page = "/" + slug + ".md"
+			t.pages = append(t.pages, newPage(slug, n.Title, n.Hidden))
+		}
+		if n.Shadowed != "" {
+			sub.shadowed = cleanPath(n.Shadowed)
 		}
 		t.dirs[p] = sub
 		l.entries = append(l.entries, files.FileEntry{Path: p, Name: name, IsDir: true, Label: n.Title, Dimmed: n.Hidden})
@@ -91,10 +100,29 @@ func (t *wikiTree) add(dir string, depth int, nodes []treeNode) {
 	}
 }
 
+// pageSlug is the slug of a folder node's own page, or "".
+func (n treeNode) pageSlug() string {
+	if n.Page != "" {
+		return Slug(n.Page)
+	}
+	return n.Slug
+}
+
+// namesPages reports whether any node carries the fields that name folder
+// pages, and whether any has a folder page and lacks them.
+func namesPages(nodes []treeNode) (yes, no bool) {
+	for _, n := range nodes {
+		y, o := namesPages(n.Children)
+		yes = yes || y || n.Page != ""
+		no = no || o || (n.Page == "" && isIndex(n.Slug))
+	}
+	return yes, no
+}
+
 // folderName is the path segment of a folder node: from its own slug, else from
 // any page beneath it (the node carries only a title).
 func folderName(n treeNode, depth int) string {
-	if parts := strings.Split(n.Slug, "/"); n.Slug != "" && len(parts) > depth {
+	if parts := strings.Split(n.pageSlug(), "/"); n.pageSlug() != "" && len(parts) > depth {
 		return parts[depth]
 	}
 	for _, c := range n.Children {
@@ -105,20 +133,39 @@ func folderName(n treeNode, depth int) string {
 	return ""
 }
 
-// fetchTree reads ref's tree from the server, hidden pages included, and the
-// root folder page, which the plugin's tree leaves out.
+// fetchTree reads ref's tree from the server, hidden pages included.
+//
+// The root folder page is in the answer. When it is not, there is none, or the
+// plugin is an older one that leaves it out: nothing in such an answer names a
+// folder page, so the two possible names are asked for.
 func (w *WikiFS) fetchTree(c conn, ref files.Ref) (*wikiTree, error) {
 	var out struct {
 		Nodes []treeNode `json:"nodes"`
+		Root  *treeNode  `json:"root"`
 	}
 	if err := w.call(c, "tree", map[string]any{"draft": string(ref), "include_hidden": true}, &out); err != nil {
 		return nil, err
 	}
 	root := &dirListing{}
 	t := &wikiTree{dirs: map[string]*dirListing{"/": root}}
-	for _, name := range []string{"_index", "index"} {
+	yes, no := namesPages(out.Nodes)
+	t.complete = w.isModern(c, (yes || out.Root != nil) && !no)
+	if out.Root != nil {
+		if slug := out.Root.pageSlug(); slug != "" {
+			root.page = "/" + slug + ".md"
+			t.pages = append(t.pages, newPage(slug, out.Root.Title, out.Root.Hidden))
+		}
+		if out.Root.Shadowed != "" {
+			root.shadowed = cleanPath(out.Root.Shadowed)
+		}
+	}
+	names := []string{"_index", "index"}
+	if t.complete {
+		names = nil
+	}
+	for _, name := range names {
 		pg, err := w.readPage(c, ref, name+".md")
-		if errors.Is(err, fs.ErrNotExist) {
+		if pageMissing(err) {
 			continue
 		}
 		if err != nil {
@@ -130,6 +177,28 @@ func (w *WikiFS) fetchTree(c conn, ref files.Ref) (*wikiTree, error) {
 	}
 	t.add("/", 0, out.Nodes)
 	return t, nil
+}
+
+// isModern remembers that the server on c names folder pages: once one of its
+// trees has, an answer that shows none has none.
+func (w *WikiFS) isModern(c conn, seen bool) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if c.epoch != w.conn.epoch {
+		return seen
+	}
+	w.modern = w.modern || seen
+	return w.modern
+}
+
+// pageMissing reports whether err says that a page probed by name does not
+// exist. Only a plugin old enough to need the probe says so without a code.
+func pageMissing(err error) bool {
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	var pe *PluginError
+	return errors.As(err, &pe) && pe.Code != codeNotAllowed && strings.Contains(pe.Message, "page not found")
 }
 
 // loadTree hands ref's tree to deliver from Poll, fetching it at most once at a
@@ -265,11 +334,12 @@ func (w *WikiFS) listing(t *wikiTree, ref files.Ref, dir string) ([]files.FileEn
 
 // Mkdir implements files.FS. git has no empty folders, so the folder is held in
 // memory, listed for the current draft until a page is written in it.
-func (w *WikiFS) Mkdir(p string, done func(error)) {
+func (w *WikiFS) Mkdir(p string, done func(error)) { w.mkdir(w.Draft(), p, done) }
+
+func (w *WikiFS) mkdir(ref files.Ref, p string, done func(error)) {
 	dir := cleanPath(p)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	ref := w.draft
 	var err error
 	switch st := w.trees[ref]; {
 	case ref == "":
@@ -284,10 +354,10 @@ func (w *WikiFS) Mkdir(p string, done func(error)) {
 			w.errs.Publish(err)
 		}
 		done(err)
-		if err == nil {
-			w.changes.Publish(files.FSChange{Kind: files.FSChangeReload})
-		}
 	})
+	if err == nil {
+		w.publishLocked(ref, files.FSChange{Kind: files.FSChangeReload})
+	}
 }
 
 // FolderPage returns the path of a folder's own page in the ref last listed.

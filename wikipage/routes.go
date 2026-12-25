@@ -1,0 +1,276 @@
+package wikipage
+
+import (
+	"net/url"
+	"strings"
+
+	"example.com/garnish/app/wikifs"
+	"github.com/ricochet2200/glimmer/browser"
+	"github.com/ricochet2200/glimmer/files"
+)
+
+// An address is "#/<prefix>/<clean URL of the page>", then "?draft=<id>" for a
+// page of a draft, then "#<heading>". Pages are found the way links are, so an
+// address keeps working in its older forms: "#/wiki/<slug>" too.
+
+// navigator is the part of nav.Router the page uses. soloRouter is one for an
+// application that is only this wiki.
+type navigator interface {
+	Go(url string) error
+	Current() string
+	Back() bool
+	Forward() bool
+}
+
+// place is what an address names.
+type place struct {
+	ref    files.Ref
+	href   string // the page as a link from the root
+	anchor string
+}
+
+// escapeSegment escapes s so that it holds none of "/?#%" and spaces.
+func escapeSegment(s string) string { return url.PathEscape(s) }
+
+// address formats the address of a page of ref.
+func address(prefix string, ref files.Ref, pagePath, anchor string) string {
+	var b strings.Builder
+	b.WriteString("#")
+	if prefix != "" {
+		b.WriteString("/" + escapeSegment(prefix))
+	}
+	for i, seg := range strings.Split(wikifs.CleanURL(wikifs.Slug(pagePath)), "/") {
+		if i > 0 {
+			b.WriteString("/")
+		}
+		b.WriteString(escapeSegment(seg))
+	}
+	if ref != "" {
+		b.WriteString("?draft=" + url.QueryEscape(string(ref)))
+	}
+	if anchor != "" {
+		b.WriteString("#" + url.PathEscape(anchor))
+	}
+	return b.String()
+}
+
+// parsePlace reads what follows the prefix of an address, percent-decoded once
+// already when decoded is true (nav.Router does that).
+func parsePlace(rest string, decoded bool) place {
+	un := func(s string) string {
+		if decoded {
+			return s
+		}
+		if d, err := url.PathUnescape(s); err == nil {
+			return d
+		}
+		return s
+	}
+	var pl place
+	body, anchor, _ := strings.Cut(rest, "#")
+	body, query, _ := strings.Cut(body, "?")
+	if q, err := url.ParseQuery(query); err == nil {
+		pl.ref = files.Ref(q.Get("draft"))
+	}
+	if a, err := url.PathUnescape(anchor); err == nil {
+		anchor = a
+	}
+	pl.href, pl.anchor = "/"+strings.TrimLeft(un(body), "/"), anchor
+	return pl
+}
+
+// Address is the address of a page of the draft shown, "" when the host gave
+// the wiki no addresses.
+func (p *Page) Address(pagePath, anchor string) string {
+	if p.opts.Routes == nil {
+		return ""
+	}
+	return address(p.opts.Routes.Prefix, p.ref, pagePath, anchor)
+}
+
+// Back and Forward move through the pages visited. False means there is nowhere
+// to go.
+func (p *Page) Back() bool { return p.nav != nil && p.nav.Back() }
+
+// Forward is Back the other way.
+func (p *Page) Forward() bool { return p.nav != nil && p.nav.Forward() }
+
+func (p *Page) wireRoutes() {
+	r := p.opts.Routes
+	switch {
+	case r == nil:
+	case r.Prefix == "":
+		solo := newSoloRouter(func(rest string) { p.follow(parsePlace(rest, false)) })
+		p.nav = solo
+		p.unroute = append(p.unroute, solo.close)
+	case r.Router != nil:
+		p.nav = r.Router
+		p.unroute = append(p.unroute, r.Router.HandleRoute(r.Prefix, func(rest []string) error {
+			if !p.following {
+				if r.Raise != nil {
+					r.Raise()
+				}
+				if !p.started && p.wired {
+					p.started = true
+					p.load()
+				}
+				p.follow(parsePlace(strings.Join(rest, "/"), true))
+			}
+			return nil
+		}))
+	}
+}
+
+// routeAtStart opens the page the browser's address names when the wiki owns
+// every address. With a Prefix the host's router restores the address.
+func (p *Page) routeAtStart() bool {
+	if solo, ok := p.nav.(*soloRouter); ok {
+		return solo.restore()
+	}
+	return false
+}
+
+// addressChanged gives the page in front its address, unless the address
+// already stands for it.
+func (p *Page) addressChanged(pagePath, anchor string) {
+	if p.nav == nil || pagePath == "" || p.following || p.atPath == pagePath && p.atAnchor == anchor && !p.newRef {
+		return
+	}
+	p.newRef = false
+	p.atPath, p.atAnchor = pagePath, anchor
+	p.following = true
+	_ = p.nav.Go(p.Address(pagePath, anchor))
+	p.following = false
+}
+
+// follow opens what an address names. The draft changes first, after the
+// question about unsaved text.
+func (p *Page) follow(pl place) {
+	if pl.ref != p.ref {
+		p.guard(func() {
+			p.useRef(pl.ref)
+			p.newRef = false
+			p.checkDraft()
+			p.followHere(pl)
+		}, func() {
+			// They stayed, so the address goes back to where they are.
+			p.newRef = true
+			p.addressChanged(p.active, "")
+		})
+		return
+	}
+	p.followHere(pl)
+}
+
+func (p *Page) followHere(pl place) {
+	ref := p.ref
+	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
+		if p.ref != ref {
+			return
+		}
+		pagePath, ok := resolveHref("/_index.md", pl.href, pages)
+		if !ok {
+			// An address from before the pages owned them all.
+			if old, was := strings.CutPrefix(pl.href, "/wiki/"); was {
+				pagePath, ok = resolveHref("/_index.md", "/"+old, pages)
+			}
+		}
+		if !ok {
+			pagePath = guessPath("/_index.md", pl.href)
+		}
+		p.atPath, p.atAnchor = pagePath, pl.anchor
+		if !ok && err == nil {
+			p.showMissing(pagePath)
+			return
+		}
+		p.openPath(pagePath, pl.anchor)
+	})
+}
+
+// soloRouter moves between a wiki's own addresses, for an application with no
+// other pages: a stack of its own, mirrored in the browser's history.
+//
+// **invariant:** open runs only for an address other than the current one.
+type soloRouter struct {
+	open          func(rest string)
+	current       string
+	back, forward []string
+	unsubscribe   func()
+}
+
+func newSoloRouter(open func(rest string)) *soloRouter {
+	r := &soloRouter{open: open}
+	r.unsubscribe = browser.SubscribeHistoryChanged(r.arrived)
+	return r
+}
+
+func (r *soloRouter) close() { r.unsubscribe() }
+
+// Current implements navigator.
+func (r *soloRouter) Current() string { return r.current }
+
+// Go implements navigator: it records url. The page is already open, or the
+// caller opens it.
+func (r *soloRouter) Go(url string) error {
+	if url == r.current {
+		return nil
+	}
+	if r.current != "" {
+		r.back = append(r.back, r.current)
+	}
+	r.forward, r.current = nil, url
+	browser.PushHistory(url)
+	return nil
+}
+
+func (r *soloRouter) travel(from, to *[]string) bool {
+	if len(*from) == 0 {
+		return false
+	}
+	url := (*from)[len(*from)-1]
+	*from = (*from)[:len(*from)-1]
+	*to = append(*to, r.current)
+	r.current = url
+	browser.ReplaceHistory(url)
+	r.open(strings.TrimPrefix(url, "#"))
+	return true
+}
+
+// Back implements navigator.
+func (r *soloRouter) Back() bool { return r.travel(&r.back, &r.forward) }
+
+// Forward implements navigator.
+func (r *soloRouter) Forward() bool { return r.travel(&r.forward, &r.back) }
+
+// arrived follows the browser: its Back and Forward, and a typed address.
+func (r *soloRouter) arrived(url string) {
+	if url == "" || url == r.current {
+		return
+	}
+	switch {
+	case len(r.back) > 0 && r.back[len(r.back)-1] == url:
+		r.back = r.back[:len(r.back)-1]
+		r.forward = append(r.forward, r.current)
+	case len(r.forward) > 0 && r.forward[len(r.forward)-1] == url:
+		r.forward = r.forward[:len(r.forward)-1]
+		r.back = append(r.back, r.current)
+	default:
+		if r.current != "" {
+			r.back = append(r.back, r.current)
+		}
+		r.forward = nil
+	}
+	r.current = url
+	r.open(strings.TrimPrefix(url, "#"))
+}
+
+// restore opens the browser's address, if it has one.
+func (r *soloRouter) restore() bool {
+	url := browser.Current()
+	if url == "" {
+		return false
+	}
+	r.current = url
+	r.open(strings.TrimPrefix(url, "#"))
+	return true
+}

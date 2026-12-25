@@ -32,12 +32,17 @@ type ImageFetcher interface {
 // editor so the images appear. How a ref resolves against the document is the
 // backend's business.
 type storeImageLoader struct {
-	mu    sync.Mutex
-	cache map[string]image.Image
+	mu     sync.Mutex
+	cache  map[string]image.Image
+	absent map[string]bool // asked for, and not there
+	// waiting is set while the document's images are being fetched, and anchor
+	// is the heading asked for meanwhile. Both belong to the UI goroutine.
+	waiting bool
+	anchor  string
 }
 
 func newStoreImageLoader() *storeImageLoader {
-	return &storeImageLoader{cache: map[string]image.Image{}}
+	return &storeImageLoader{cache: map[string]image.Image{}, absent: map[string]bool{}}
 }
 
 func (l *storeImageLoader) Load(ref string) image.Image {
@@ -49,6 +54,41 @@ func (l *storeImageLoader) Load(ref string) image.Image {
 	return l.cache[ref]
 }
 
+func (l *storeImageLoader) put(ref string, img image.Image) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cache[ref] = img
+	delete(l.absent, ref)
+}
+
+// CacheImage gives the tab open on docPath the bytes of an image the host has
+// just stored, so ref shows as soon as it is inserted. It does nothing for a
+// tab whose images come from the local disk.
+func (p *Page) CacheImage(docPath, ref string, data []byte) error {
+	l := p.images[docPath]
+	if l == nil {
+		return nil
+	}
+	img, err := canvas.DecodeImage(data)
+	if err != nil {
+		return err
+	}
+	l.put(ref, img)
+	return nil
+}
+
+// ImageMissing reports whether the backend was asked for ref on the page open
+// at docPath and had no such image.
+func (p *Page) ImageMissing(docPath, ref string) bool {
+	l := p.images[docPath]
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.absent[ref]
+}
+
 // ImageLoader returns the OnLoadImage hook for a document at docPath, and
 // prefetch, which an opener calls once the document is loaded into its editor.
 // The hook is store-backed when the backend is an ImageFetcher, and prefetch
@@ -57,6 +97,10 @@ func (l *storeImageLoader) Load(ref string) image.Image {
 func (p *Page) ImageLoader(docPath string) (load func(string) image.Image, prefetch func(ed *editors.Editor, src string)) {
 	if _, ok := p.fs.(ImageFetcher); ok {
 		sl := newStoreImageLoader()
+		if p.images == nil {
+			p.images = map[string]*storeImageLoader{}
+		}
+		p.images[docPath] = sl
 		return sl.Load, func(ed *editors.Editor, src string) { p.prefetchDocImages(ed, docPath, src, sl) }
 	}
 	return markdownloader.New(docPath).Load, func(*editors.Editor, string) {}
@@ -85,6 +129,7 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 	if len(refs) == 0 {
 		return
 	}
+	loader.waiting = true
 	fetcher.FetchDocRelativeAsync(context.Background(), docPath, refs, func(blobs map[string][]byte) {
 		gotAny := false
 		loader.mu.Lock()
@@ -94,7 +139,11 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 				gotAny = true
 			}
 		}
+		for _, ref := range refs {
+			loader.absent[ref] = loader.cache[ref] == nil
+		}
 		loader.mu.Unlock()
+		ed.PostRemote(func() { loader.waiting = false })
 		if gotAny {
 			// Reload repoints the doc and must run on the UI thread
 			// (this callback is background). The dirty check rides along
@@ -102,8 +151,13 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 			// deterministic IDs, so a collab session's merge state resets
 			// onto the same snapshot harmlessly.
 			ed.PostRemote(func() {
-				if !ed.IsDirty() {
-					p.reloadKeepingReview(docPath, ed, src)
+				if ed.IsDirty() || p.editorByPath[docPath] != ed {
+					return
+				}
+				y := ed.ScrollOffset()
+				p.reloadKeepingReview(docPath, ed, src)
+				if loader.anchor == "" || !ed.ScrollToAnchor(loader.anchor) {
+					ed.SetScrollOffset(y)
 				}
 			})
 		}

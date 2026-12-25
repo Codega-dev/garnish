@@ -24,8 +24,8 @@ func garnishRoot(t *testing.T) string {
 }
 
 // designedPageFiles returns every *.glimmer.go under the garnish cards/,
-// docpage/, pages/ and widgets/ directories, recursively, skipping directories
-// named testdata. Roots default to those four directories; passing explicit roots
+// docpage/, pages/, widgets/ and wikipage/ directories, recursively, skipping directories
+// named testdata. Roots default to those five directories; passing explicit roots
 // scans them instead (used by the unit test over a temp tree). The result is
 // absolute and sorted.
 func designedPageFiles(t *testing.T, roots ...string) []string {
@@ -37,6 +37,7 @@ func designedPageFiles(t *testing.T, roots ...string) []string {
 			filepath.Join(root, "docpage"),
 			filepath.Join(root, "pages"),
 			filepath.Join(root, "widgets"),
+			filepath.Join(root, "wikipage"),
 		}
 	}
 	var out []string
@@ -86,7 +87,7 @@ func garnishRel(t *testing.T, path string) string {
 // (clipping, text-truncation, unbound-view, empty-container, widget-overlap,
 // off-grid-spacing and the six button rules, among others): it runs
 // CheckGlimmerFile at the default page size over every designed page — every
-// *.glimmer.go under cards/, docpage/, pages/ and widgets/, recursively — and compares
+// *.glimmer.go under cards/, docpage/, pages/, widgets/ and wikipage/, recursively — and compares
 // the per-file per-rule finding counts against the shrink-only sweepBacklog
 // (sweep_backlog.go):
 //

@@ -191,6 +191,9 @@ Read the project README first for what garnish is; then:
 - **[docpage](pages/docpage.md)** — the package behind the Files page, which
   other applications import: its hooks, and the rule that it reaches no
   designer package.
+- **[wikipage](pages/wikipage.md)** — the wiki client on docpage, which other
+  applications import: drafts, saves and merges, checks, links, images,
+  signatures, addresses, and what a host supplies.
 - **[New page](pages/new-page.md)** — the New Page dialog: starting-point
   cards, server-side clarify and feature nomination, and page creation.
 - **[Shell (MainWidget)](pages/shell.md)** — the GUI entry point and its

@@ -1,0 +1,572 @@
+package wikipage
+
+import (
+	"bytes"
+	"errors"
+	"image"
+	"image/png"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/garnish/app/notify"
+	"example.com/garnish/app/wikifs"
+	"example.com/garnish/internal/wikifake"
+	"github.com/ricochet2200/glimmer/browser"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
+// Findings of the server appear as you type, with a fix that works, and an
+// answer about older text never lands.
+func TestChecksAsYouType(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	ed := r.ed()
+	ed.SetSource(doc("About us", "See [tools](/guides/tols/)."))
+	r.until("the finding", func() bool { return r.p.bar.pill.Errors() == 1 })
+	req := r.srv.Requests("validate")
+	last := req[len(req)-1].Body
+	sent := last["files"].([]any)[0].(map[string]any)
+	if last["draft"] != "d1" || sent["path"] != "about.md" || !strings.Contains(sent["source"].(string), "/guides/tols/") || !strings.Contains(sent["source"].(string), "title: About us") {
+		t.Errorf("checked %v", last)
+	}
+	d := ed.Diagnostics[0]
+	if d.WholeFile || len(d.Fixes) != 1 {
+		t.Fatalf("finding = %+v, want it on the link with a fix", d)
+	}
+	d.Fixes[0].Apply(ed)
+	contains(t, "fixed", ed.Source(), "](/guides/tools/)")
+	r.until("no finding", func() bool { return r.p.bar.pill.Errors() == 0 })
+
+	// A slow answer about a text that has changed since is dropped.
+	reached, release := make(chan struct{}, 9), make(chan struct{})
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, body map[string]any) {
+			if op == "validate" && strings.Contains(body["files"].([]any)[0].(map[string]any)["source"].(string), "/old/") {
+				reached <- struct{}{}
+				<-release
+			}
+		}
+	})
+	ed.SetSource(doc("About us", "[a](/old/)"))
+	r.typeText("x ") // setting a source asks for no check; typing does
+	r.until("the slow check", func() bool { return len(reached) > 0 })
+	ed.SetSource(doc("About us", "[a](/new1/) [b](/new2/)"))
+	r.typeText("y ")
+	r.until("the newer findings", func() bool { return r.p.bar.pill.Errors() == 2 })
+	close(release)
+	r.quiet(150 * time.Millisecond)
+	if r.p.bar.pill.Errors() != 2 {
+		t.Error("the old answer replaced the new one")
+	}
+}
+
+// ValidateNow runs on the UI goroutine, after a quick fix: it must not wait for
+// the server.
+func TestChecksNeverBlockTheWindow(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	start, before := time.Now(), len(r.srv.Requests("validate"))
+	r.ed().ValidateNow()
+	if d := time.Since(start); d > 300*time.Millisecond || len(r.srv.Requests("validate")) != before {
+		t.Errorf("ValidateNow took %s", d)
+	}
+}
+
+func TestNothingIsCheckedWhileReading(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Pages[""]["about.md"] = doc("About us", "[x](/none/)") }})
+	r.page("/about.md")
+	r.quiet(1300 * time.Millisecond)
+	if n := len(r.srv.Requests("validate")); n != 0 {
+		t.Errorf("%d checks of a published page", n)
+	}
+}
+
+func TestAFailedCheckIsNoError(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	stop := r.refuse("validate", http.StatusBadGateway, "", "resting")
+	defer stop()
+	r.typeText("x ")
+	r.until("the word about it", func() bool {
+		return slices.ContainsFunc(r.ed().Diagnostics, func(d editors.Diagnostic) bool { return strings.Contains(d.Message, "resting") })
+	})
+	if r.p.bar.pill.Errors()+r.p.bar.pill.Warnings() != 0 {
+		t.Error("it counts as a problem of the page")
+	}
+}
+
+func metaPanel(r *rig, path string) *editors.MetaPanel {
+	return core.FindByID(r.p, "editor-"+path+"-meta").(*editors.MetaPanel)
+}
+
+// The settings form comes from the server's schema: folder fields on folder
+// pages only, and what the schema does not know stays byte for byte.
+func TestPageSettings(t *testing.T) {
+	const src = "---\ntitle: About us   # our name\nlayout: {wide: yes}\nweight: 3\n---\n\nWho we are.\n"
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Pages["d1"]["about.md"] = src }})
+	r.draft("d1")
+	r.until("the schema", func() bool { return r.p.schema != nil })
+	r.page("/about.md")
+	page := metaPanel(r, "/about.md")
+	page.SetExpanded(true)
+	r.frame()
+	if page.FieldWidget("bookCollapseSection") != nil || page.FieldWidget("owner") == nil || page.FieldWidget("version") != nil {
+		t.Error("the form of a page has the wrong fields")
+	}
+	r.page("/guides/_index.md")
+	folder := metaPanel(r, "/guides/_index.md")
+	folder.SetExpanded(true)
+	r.frame()
+	if folder.FieldWidget("bookCollapseSection") == nil {
+		t.Error("the form of a folder lacks its own field")
+	}
+	if n := len(r.srv.Requests("meta_schema")); n != 1 {
+		t.Errorf("the schema was read %d times", n)
+	}
+	// Opening changed nothing.
+	if ed := r.p.docs.EditorAt("/about.md"); ed.IsDirty() || !strings.HasPrefix(ed.Source(), src[:strings.Index(src, "\n\n")]) {
+		t.Errorf("opened as %q", ed.Source())
+	}
+	ed := r.p.docs.EditorAt("/about.md")
+	ed.SetMetaValue("weight", editors.MetaValue{Kind: editors.MetaNumber, Num: 4})
+	r.p.SaveAll()
+	r.until("the save", func() bool { return !r.p.HasUnsavedChanges() })
+	saved, _ := r.srv.Page("d1", "about.md")
+	contains(t, "saved", saved, "title: About us   # our name\nlayout: {wide: yes}\nweight: 4\n")
+}
+
+func TestLinkSuggestionsAndChecks(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/guides/tools.md")
+	l := linker{r.p, "/guides/tools.md"}
+	targets := func(q string) string {
+		var out []string
+		for _, s := range l.SuggestLinks(q, 20) {
+			out = append(out, s.Target)
+		}
+		return strings.Join(out, " ")
+	}
+	for q, want := range map[string]string{
+		"":          "/ /about/ /guides/ /guides/setup/ /guides/tools/",
+		"/guides/s": "/guides/setup/",
+		"US":        "/about/",
+		"setup":     "/guides/setup/",
+		"nothing":   "",
+	} {
+		if got := targets(q); got != want {
+			t.Errorf("suggest %q = %q, want %q", q, got, want)
+		}
+	}
+	if got := l.SuggestLinks("", 2); len(got) != 2 {
+		t.Errorf("limit ignored: %d", len(got))
+	}
+	// The headings of a page that is not open are read once, and then offered.
+	r.until("the headings", func() bool { return targets("/guides/setup/#") == "/guides/setup/#next-steps" })
+	for target, want := range map[string]string{
+		"/about/": "", "about": "", "../about.md": "", "/": "", "setup/": "", "#/tickets/1": "", "https://x.example": "", "mailto:a@b": "",
+		"mailto:ab": "That email address has no @.", "/nope/": "No page at /nope/.", "/guides/setup/#next-steps": "", "files/x.zip": "",
+		"/guides/setup/#none": "No heading #none on that page.",
+	} {
+		if got := l.CheckLink(target); got != want {
+			t.Errorf("CheckLink(%q) = %q, want %q", target, got, want)
+		}
+	}
+	if fl := r.ed().Flavor.(editors.MarkdownFlavor); fl.Links == nil {
+		t.Error("the editor has no link source")
+	}
+}
+
+func TestHeadingFragments(t *testing.T) {
+	d := editors.MarkdownFlavor{}.Parse("# Notes\n\n## Q & A: now\n\n# Notes\n\n> # Größe\n")
+	var got []string
+	for _, h := range headingsIn(d) {
+		got = append(got, h.slug)
+	}
+	want := []string{"notes", "q--a-now", "notes-1", "größe"}
+	if !slices.Equal(got, want) {
+		t.Errorf("fragments = %q, want %q", got, want)
+	}
+	// They are the ones the editor scrolls to.
+	ed := editors.NewEditorFromSource("e", "# Notes\n\n## Q & A: now\n\n# Notes\n\n> # Größe\n", editors.MarkdownFlavor{})
+	defer ed.Close()
+	for _, s := range got {
+		if !ed.ScrollToAnchor(s) {
+			t.Errorf("the editor knows no heading %q", s)
+		}
+	}
+}
+
+// A link opens its page in a tab, at its heading; other links go to the
+// browser.
+func TestFollowingLinks(t *testing.T) {
+	var opened []string
+	browser.SetOpener(func(u string) error { opened = append(opened, u); return nil })
+	defer browser.SetOpener(nil)
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages[""]["guides/setup.md"] = doc("Setup guide", strings.Repeat("Text.\n\n", 80)+"## Next steps\n\nEnd.\n\n"+strings.Repeat("More.\n\n", 80))
+	}})
+	r.page("/guides/tools.md")
+	r.p.followLink("/guides/tools.md", core.ClassifyLink("/guides/setup/#next-steps"))
+	r.showing("/guides/setup.md")
+	r.until("the heading", func() bool { return r.ed().ScrollOffset() > 200 })
+	if got := r.p.docs.OpenPaths(); len(got) < 2 {
+		t.Errorf("tabs = %q, want a new one", got)
+	}
+	r.p.followLink("/guides/setup.md", core.ClassifyLink("tools.md"))
+	r.showing("/guides/tools.md")
+	r.p.followLink("/guides/tools.md", core.ClassifyLink("../about/"))
+	r.showing("/about.md")
+	r.p.followLink("/about.md", core.ClassifyLink("https://example.com/x"))
+	if !slices.Equal(opened, []string{"https://example.com/x"}) {
+		t.Errorf("opened %q", opened)
+	}
+	r.p.followLink("/about.md", core.ClassifyLink("/gone/"))
+	r.until("the notice", func() bool { return strings.Contains(r.notice(), "no page at /gone/") })
+	// In a chat answer: from the root, before or after the page is shown.
+	r.p.OpenHref("/guides/setup#next-steps")
+	r.showing("/guides/setup.md")
+}
+
+func TestClickingInTheExplorer(t *testing.T) {
+	r := open(t, setup{})
+	r.showing("/_index.md")
+	fe := r.p.docs.Explorer()
+	r.until("the rows", func() bool { return len(fe.VisibleNodes()) == 3 })
+	r.row(fe.Tree, "Guides")
+	r.showing("/guides/_index.md")
+	r.until("the folder to open", func() bool { return len(fe.VisibleNodes()) == 5 })
+	r.row(fe.Tree, "Tools")
+	r.showing("/guides/tools.md")
+	r.row(fe.Tree, "Home")
+	r.showing("/_index.md")
+}
+
+func picture(t *testing.T) []byte {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func images(ed *editors.Editor) []string {
+	var out []string
+	for _, l := range editors.LeavesInOrder(ed.Doc) {
+		if e, ok := l.(*editors.EmbedNode); ok && e.Kind() == "image" {
+			u, _ := e.Attr("url").(string)
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// A pasted image is stored first and then inserted, with the name the wiki gave
+// it; a failure inserts nothing.
+func TestPastingAnImage(t *testing.T) {
+	data := picture(t)
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Images["images/about.png"] = []byte("another") }})
+	r.draft("d1")
+	r.page("/about.md")
+	ed := r.ed()
+	ed.OnClipboardImage = func() ([]byte, string, bool) { return data, "png", true }
+	insert := func() { _, _ = ed.OnInsertImage(data, "png") }
+	insert()
+	if len(images(ed)) != 0 || r.note("image:/about.md").Kind != notify.Progress {
+		t.Fatal("inserted before it was stored")
+	}
+	r.until("the image", func() bool { return len(images(ed)) == 1 })
+	if got := images(ed)[0]; got != "images/about_1.png" {
+		t.Errorf("reference = %q, want the one the wiki answered", got)
+	}
+	if r.note("image:/about.md").Kind != notify.Success {
+		t.Errorf("note = %+v", r.note("image:/about.md"))
+	}
+	if ed.Flavor.(editors.MarkdownFlavor).OnLoadImage("images/about_1.png") == nil {
+		t.Error("the new image does not show")
+	}
+	r.srv.With(func() {
+		if !bytes.Equal(r.srv.Images["images/about_1.png"], data) {
+			t.Error("the wiki holds other bytes")
+		}
+	})
+	stop := r.refuse("image.save", http.StatusBadGateway, "", "no room")
+	insert()
+	r.until("the failure", func() bool { return r.note("image:/about.md").Kind == notify.Error })
+	contains(t, "note", r.note("image:/about.md").Text, "not added", "no room")
+	stop()
+	if len(images(ed)) != 1 {
+		t.Error("a failed image was inserted")
+	}
+	if _, err := ed.OnInsertImage(make([]byte, maxUpload+1), "png"); err == nil || errors.Is(err, errUploading) {
+		t.Errorf("too large: %v", err)
+	}
+	// Several at once share one staging folder.
+	made := 0
+	for _, q := range r.srv.Requests("query") {
+		if s, _ := q.Body["query"].(string); strings.Contains(s, "createFolders") {
+			made++
+		}
+	}
+	if made != 2 {
+		t.Errorf("%d folders made, want .wiki-images and uploads once", made)
+	}
+}
+
+// An image kept inside the page is replaced by the stored one, not doubled.
+func TestStoringAnInlineImage(t *testing.T) {
+	data := picture(t)
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	ed := r.ed()
+	ed.InsertImageBlock(dataURLOf(data), "")
+	_, _ = ed.OnInsertImage(data, "png")
+	r.until("the stored image", func() bool { return slices.Equal(images(ed), []string{"images/about.png"}) })
+}
+
+func dataURLOf(b []byte) string { return "data:image/png;base64," + b64(b) }
+
+func TestImagesShow(t *testing.T) {
+	data := picture(t)
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages[""]["about.md"] = doc("About us", "![a](images/a.png)\n\n![b](images/none.png)")
+		s.Images["images/a.png"] = data
+	}})
+	r.page("/about.md")
+	load := func(ref string) image.Image { return r.ed().Flavor.(editors.MarkdownFlavor).OnLoadImage(ref) }
+	r.until("the image", func() bool { return load("images/a.png") != nil })
+	r.until("the missing one", func() bool { return imageHost{r.p, "/about.md"}.ImageMissing("images/none.png") })
+}
+
+func TestNewPages(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/guides/setup.md")
+	r.menu("New page…")
+	contains(t, "where", r.text("wiki-new-where"), "Guides")
+	r.press("wiki-new-ok")
+	contains(t, "error", r.text("wiki-new-error"), "title")
+	r.p.input("wiki-new-title").SetText("Q: what now?")
+	stop := r.refuse("save_many", http.StatusBadGateway, "", "disk full")
+	r.press("wiki-new-ok")
+	r.until("the failure", func() bool { return strings.Contains(r.text("wiki-new-error"), "disk full") })
+	stop()
+	r.press("wiki-new-ok")
+	r.showing("/guides/q-what-now.md")
+	src, _ := r.srv.Page("d1", "guides/q-what-now.md")
+	if src != "---\ntitle: \"Q: what now?\"\n---\n\n" {
+		t.Errorf("created %q", src)
+	}
+	if !r.ed().Editable() || r.isOpen("wiki-new-dialog") {
+		t.Error("the new page is not open for writing")
+	}
+	// A folder comes with its page. The explorer's button asks the same way.
+	fe := r.p.docs.Explorer()
+	if fe.OnNewFolder != nil || !fe.OnNewFileRequested("/guides") {
+		t.Fatal("the explorer makes files of its own")
+	}
+	r.p.input("wiki-new-title").SetText("How to")
+	r.press("wiki-new-folder")
+	r.press("wiki-new-ok")
+	r.showing("/guides/how-to/_index.md")
+}
+
+func TestYAMLText(t *testing.T) {
+	for in, want := range map[string]string{
+		"Setup guide": "Setup guide", "Größe (neu)": "Größe (neu)", "1.10": `"1.10"`, "yes": `"yes"`, "a: b": `"a: b"`,
+		"- x": `"- x"`, `say "hi"`: `"say \"hi\""`, "a #b": `"a #b"`, "R&D <x>": `"R&D <x>"`, "x ": `"x "`,
+	} {
+		if got := yamlText(in); got != want {
+			t.Errorf("yamlText(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+func entry(path, label string, dir bool) files.FileEntry {
+	return files.FileEntry{Path: path, Name: path[strings.LastIndex(path, "/")+1:], Label: label, IsDir: dir}
+}
+
+// Renaming a page changes the links to it in the same save, and nothing else on
+// the pages that hold them.
+func TestRenameChangesTheLinks(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/guides/setup.md")
+	_ = r.p.renameEntry(entry("/guides/setup.md", "Setup guide", false), "start")
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	contains(t, "question", r.text("wiki-ask-body"), "“setup” on Welcome", "“setup guide” on Tools", "“here” on Tools")
+	r.press("wiki-ask-ok")
+	r.showing("/guides/start.md")
+	tools, _ := r.srv.Page("d1", "guides/tools.md")
+	if tools != doc("Tools", "See the [setup guide](/guides/start/#next-steps) and again [here](/guides/start/).") {
+		t.Errorf("tools.md = %q", tools)
+	}
+	if _, still := r.srv.Page("d1", "guides/setup.md"); still || len(r.srv.Requests("save_many")) != 1 {
+		t.Errorf("old page %v, %d saves", still, len(r.srv.Requests("save_many")))
+	}
+	if slices.Contains(r.p.docs.OpenPaths(), "/guides/setup.md") {
+		t.Error("the old page's tab is open")
+	}
+	r.until("the open page with the new link", func() bool { return strings.Contains(r.p.docs.EditorAt("/_index.md").Source(), "/guides/start/") })
+}
+
+func TestDeleteTakesTheLinksOut(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/guides/setup.md", "Setup guide", false)})
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.press("wiki-ask-cancel")
+	r.quiet(50 * time.Millisecond)
+	if len(r.srv.Requests("save_many")) != 0 {
+		t.Fatal("Cancel deleted")
+	}
+	_ = r.p.deleteEntries([]files.FileEntry{entry("/guides/setup.md", "Setup guide", false)})
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.press("wiki-ask-ok")
+	r.until("it to go", func() bool { return r.note(moveTopic).Kind == notify.Success })
+	tools, _ := r.srv.Page("d1", "guides/tools.md")
+	if tools != doc("Tools", "See the setup guide and again here.") {
+		t.Errorf("tools.md = %q", tools)
+	}
+}
+
+func TestMovesThatCannotBe(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages["d1"]["signed.md"] = "---\ntitle: Signed\nsigned:\n  - email: a@b\n---\n\nx\n"
+		s.Pages["d1"]["pic.md"] = doc("Pic", "![x](images/x.png)")
+	}})
+	r.draft("d1")
+	r.p.moveEntries([]files.FileEntry{entry("/signed.md", "Signed", false)}, "/guides")
+	r.until("the reason", func() bool { return strings.Contains(r.note(moveTopic).Text, "signed") })
+	r.p.moveEntries([]files.FileEntry{entry("/pic.md", "Pic", false)}, "/guides")
+	r.until("the reason", func() bool { return strings.Contains(r.note(moveTopic).Text, "images cannot move") })
+	if len(r.srv.Requests("save_many")) != 0 {
+		t.Error("something was sent")
+	}
+	r.page("/about.md")
+	r.typeText("mine ")
+	r.p.moveEntries([]files.FileEntry{entry("/about.md", "About us", false)}, "/guides")
+	r.until("the reason", func() bool { return strings.Contains(r.note(moveTopic).Text, "Save or discard") })
+	contains(t, "text", r.ed().Source(), "mine ")
+}
+
+func TestMovingAFolder(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	_ = r.p.renameEntry(entry("/guides", "Guides", true), "help")
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.press("wiki-ask-ok")
+	r.until("the answer", func() bool { return r.note(moveTopic).Text != "" })
+	// tools.md links to setup.md by its old address; both moved, so the server
+	// refuses, and the person hears which page has to change first.
+	if n := r.note(moveTopic); n.Kind != notify.Error || !strings.Contains(n.Text, "/help/tools.md") {
+		t.Errorf("note = %+v", n)
+	}
+}
+
+func TestRewriteLinks(t *testing.T) {
+	one := func(target string, line, occ int) wikifs.InboundLink {
+		return wikifs.InboundLink{Target: target, Line: line, Occurrence: occ}
+	}
+	to := func(wikifs.InboundLink) string { return "/new/" }
+	gone := func(wikifs.InboundLink) string { return "" }
+	for _, c := range []struct {
+		name, src string
+		links     []wikifs.InboundLink
+		to        func(wikifs.InboundLink) string
+		want      string
+	}{
+		{"plain", "a [x](/old/) b", []wikifs.InboundLink{one("/old/", 1, 0)}, to, "a [x](/new/) b"},
+		{"second of two", "[x](/old/) [y](/old/)", []wikifs.InboundLink{one("/old/", 1, 0), one("/old/", 1, 1)}, to, "[x](/new/) [y](/new/)"},
+		{"not a longer address", "[x](/old/er/) [y](/old/)", []wikifs.InboundLink{one("/old/", 1, 0)}, to, "[x](/old/er/) [y](/new/)"},
+		{"title and brackets", `[a [b] c](</old/> "T")`, []wikifs.InboundLink{one("/old/", 1, 0)}, to, `[a [b] c](</new/> "T")`},
+		{"image beside it", "![p](/old/) [y](/old/)", []wikifs.InboundLink{one("/old/", 1, 0)}, to, "![p](/old/) [y](/new/)"},
+		{"definition", "[x][r]\n\n[r]: /old/\n", []wikifs.InboundLink{one("/old/", 3, 0)}, to, "[x][r]\n\n[r]: /new/\n"},
+		{"unlink", "see [**the** old](/old/ \"T\").", []wikifs.InboundLink{one("/old/", 1, 0)}, gone, "see **the** old."},
+		{"other text untouched", "/old/ `[x](/old/x)`\r\n[y](/old/)\r\n", []wikifs.InboundLink{one("/old/", 2, 0)}, to, "/old/ `[x](/old/x)`\r\n[y](/new/)\r\n"},
+	} {
+		got, err := rewriteLinks(c.src, c.links, c.to)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q, %v; want %q", c.name, got, err, c.want)
+		}
+	}
+	for _, c := range []struct {
+		src  string
+		link wikifs.InboundLink
+		to   func(wikifs.InboundLink) string
+	}{
+		{"no link", one("/old/", 1, 0), to}, {"[x](/old/)", one("/old/", 9, 0), to}, {"[r]: /old/", one("/old/", 1, 0), gone},
+	} {
+		if got, err := rewriteLinks(c.src, []wikifs.InboundLink{c.link}, c.to); err == nil {
+			t.Errorf("%q gave %q, want an error", c.src, got)
+		}
+	}
+}
+
+func TestFindingAPage(t *testing.T) {
+	r := open(t, setup{})
+	r.until("the pages", func() bool { return len(r.p.pages()) == 5 })
+	r.menu("Find a page…")
+	r.p.input("wiki-find-query").SetText("guid")
+	r.p.findPages("guid")
+	if got := r.rows("wiki-find-list"); len(got) != 3 || got[0] != "Guides  ·  /guides/" {
+		t.Errorf("found %q, want titles that start with it first", got)
+	}
+	r.p.findPages("zzz")
+	contains(t, "note", r.text("wiki-find-note"), "No page matches")
+}
+
+func TestPDF(t *testing.T) {
+	var name string
+	var data []byte
+	save := func(n string, b []byte, done func(error)) { name, data = n, b; done(nil) }
+	r := open(t, setup{opts: Options{SaveFile: save}, srv: func(s *wikifake.Server) { s.PDFBytes = []byte("%PDF server") }})
+	r.draft("d1")
+	r.page("/about.md")
+	r.menu("Save as PDF…")
+	r.until("the server's PDF", func() bool { return string(data) == "%PDF server" })
+	if name != "Page.pdf" {
+		t.Errorf("name = %q", name)
+	}
+	// Text that is not saved, or a server without PDFs: drawn here.
+	r.typeText("mine ")
+	data = nil
+	r.menu("Save as PDF…")
+	if !bytes.HasPrefix(data, []byte("%PDF-")) || name != "About us.pdf" {
+		t.Errorf("drew %d bytes as %q", len(data), name)
+	}
+	r.srv.With(func() { r.srv.PDFBytes = nil })
+	r.p.openPath("/guides/setup.md", "")
+	r.showing("/guides/setup.md")
+	data = nil
+	r.menu("Save as PDF…")
+	r.until("the PDF drawn here", func() bool { return bytes.HasPrefix(data, []byte("%PDF-")) })
+}
+
+func TestAskTheWiki(t *testing.T) {
+	built := 0
+	r := open(t, setup{opts: Options{ChatPanel: func() core.Widget { built++; return inputs.NewLabel("the-chat", "Ask me") }}})
+	r.showing("/_index.md")
+	if built != 0 {
+		t.Fatal("the chat was built before anybody asked")
+	}
+	r.press("wiki-ask")
+	r.press("wiki-ask")
+	r.press("wiki-ask")
+	r.quiet(400 * time.Millisecond)
+	if built != 1 || r.widget("the-chat").Bounds().W == 0 {
+		t.Errorf("built %d times, bounds %+v", built, r.widget("the-chat").Bounds())
+	}
+	plain := open(t, setup{})
+	if plain.visible("wiki-ask") {
+		t.Error("the button shows without a panel")
+	}
+}

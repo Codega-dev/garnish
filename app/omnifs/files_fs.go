@@ -218,6 +218,23 @@ func (f *FilesFS) UploadBytes(ctx context.Context, folder, filename, mimeType st
 	return up.ID, nil
 }
 
+// UploadToFolder is UploadBytes into a folder that is reused: the folders are read
+// first when they are not known yet, since a folder not known to exist would be
+// made a second time.
+func (f *FilesFS) UploadToFolder(ctx context.Context, folder, filename, mimeType string, data []byte) (string, error) {
+	f.mu.Lock()
+	known := f.folders != nil
+	f.mu.Unlock()
+	if !known {
+		res, err := f.list(ctx)
+		if err != nil {
+			return "", err
+		}
+		f.cache(res)
+	}
+	return f.UploadBytes(ctx, folder, filename, mimeType, data)
+}
+
 // Mkdir creates the directory (and any missing ancestors) as Folders rows.
 func (f *FilesFS) Mkdir(p string, done func(error)) {
 	folder := folderOf(p)

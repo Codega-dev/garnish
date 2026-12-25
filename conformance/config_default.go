@@ -17,8 +17,9 @@ var glimmerWidgetPkgs = []string{
 // garnish composes glimmer widgets. Generic painting belongs in glimmer;
 // domain widgets with their own Draw stay here (a widget does its own
 // painting, a card is pure composition — see docs/kb/pages/plugin-views.md).
-// docpage is the document page the Files page mounts, held to the same rules.
-var garnishWidgetPkgs = []string{"widgets", "cards", "pages", "docpage"}
+// docpage is the document page the Files page mounts, and wikipage the wiki
+// client on top of it; both are held to the same rules.
+var garnishWidgetPkgs = []string{"widgets", "cards", "pages", "docpage", "wikipage"}
 
 // garnishAppUIPkgs are the app/ packages scanned at Consumer tier. These hold
 // widget-building or widget-adapting UI code that lives under app/ by

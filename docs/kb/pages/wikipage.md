@@ -1,0 +1,104 @@
+# garnish / pages / wikipage
+
+`wikipage` is a complete wiki client over omni's wiki plugin: the pages in an
+explorer and editor tabs ([docpage](docpage.md) on `app/wikifs`), and a bar for
+the draft being edited. An application imports it without the designer. garnish's
+own [Wiki page](wiki.md) is an older one that this replaces.
+
+<!-- Repo-side source for the server page garnish/pages/wikipage.md.
+     Edit HERE and push with kbupload. -->
+
+## Using it
+
+```go
+p := wikipage.New(wikipage.Options{Notify: notifyFn, Routes: &wikipage.Routes{}})
+p.Wire(wikipage.Binding{Endpoint: endpoint, Token: token,
+    Viewer: wikipage.Viewer{ID: viewerID, Name: name},
+    Relay: &gqlrelay.Relay{Exec: client, Endpoint: endpoint, APIKey: token}})
+```
+
+The page asks the server for nothing before it is first shown, or before an
+address or `OpenHref` opens a page of it. `Retarget` moves it to another server
+or person: everything starts afresh, so a host asks about `HasUnsavedChanges`
+first. A new token for the same person on the same server keeps the tabs.
+
+## What the host supplies
+
+| Option | What it is for | Without it |
+|---|---|---|
+| `Notify` | passing messages | none show |
+| `ChatPanel` | the "Ask the wiki" drawer | no button |
+| `Routes` | an address for every page | no addresses |
+| `ServedView` | draws the plugin's own drafts, history and signatures screens | the page's own, with the same ids, columns and commands |
+| `SigningProof` | has the person sign in again and answers the proof | Sign is off and says why |
+| `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
+
+The person is always the `Viewer` of the binding: comments and co-edits carry
+their id. With no id comments cannot be written, and nobody else's is used.
+
+## Drafts
+
+Published pages are read only. Edit asks for a draft to open or a new one.
+Changing the draft changes the explorer, every read, every write and the
+co-editing channel in one place (`Page.useRef`), after the question about unsaved
+text. After a publish or a discard the published pages show again and the
+draft's tabs are closed.
+
+What a person may do comes from `wiki.access`. Until it answers, and when it
+fails, the page is read only and says why. It is advice: a refusal by the server
+shows as one.
+
+The bar shows what stands between the draft and its publication: errors, missing
+signatures and pending suggestions. A refused publish lists the pages at fault,
+and each opens.
+
+## Saving
+
+Save and Save all go out as one `wiki.save_many`. Typed text leaves a tab only
+after a save that succeeded, or after the person chose to drop it.
+
+- **Somebody changed the page first.** The text stays, with an offer to merge or
+  to show theirs. A merge starts from the version the text was written from. A
+  place both sides changed holds both texts until one is taken, and the page is
+  not sent while any is left.
+- **The change would add errors.** They are listed above the page.
+- **The page was deleted.** It can be saved as a new page.
+
+An open page follows the draft: a change by somebody else loads when nothing was
+typed here, and shows as a notice when something was. A co-editor's save arrives
+through co-editing instead.
+
+## Editing
+
+- **Checks** run on the server as the person types (`wiki.validate` with the
+  unsaved text), with quick fixes. They are off while reading.
+- **Page settings** are a form from `wiki.meta_schema`. Keys it does not know stay
+  as they are, byte for byte.
+- **Links** complete to pages and headings, and are inserted as clean URLs.
+- **Images** are stored first and inserted when that is done, with the name the
+  wiki gave them. The plugin stores images only for pages that are published.
+- **New pages** ask for a title; the server names the file.
+- **Rename, move and delete** list the links into the page and change them in the
+  same save. A signed page, or one whose images lie beside it, does not move.
+
+## Addresses
+
+`#/<folder>/<page>/`, `#/<folder>/`, `#/`, a heading after `#`, and a draft as
+`?draft=<id>` before it. `Routes.Prefix` puts them under a part of their own
+(`#/wiki/…`) through the application's router, and leaves every other address
+alone; without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
+way. An address that leads nowhere says so, and offers to find or create a page.
+
+## Signing
+
+`wiki.sign` needs a signing proof: the person signs in again
+(`POST /auth/sign/email/start`, then `/complete` with the emailed code, or
+`/auth/sign/oidc/start` and a browser), and the proof goes in the
+`X-Omni-Signing-Proof` header of that one call. garnish has no such dialog yet,
+so it leaves `SigningProof` unset. The state, withdrawing and asking for
+signatures work.
+
+## See also
+
+- [docpage](docpage.md) — the document page inside.
+- [Wiki](wiki.md) — garnish's own page, until it is replaced.

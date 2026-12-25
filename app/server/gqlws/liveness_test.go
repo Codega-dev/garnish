@@ -1,6 +1,6 @@
 //go:build !js
 
-package gqlsource
+package gqlws
 
 import (
 	"bufio"
@@ -153,7 +153,7 @@ func TestWatch_ReloadsAfterEveryReconnect(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go watchSubscription(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), "", "subscription { x }", func() { reloads.Add(1) })
+	go Watch(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), "", "subscription { x }", func() { reloads.Add(1) })
 
 	testwait.Until(t, 5*time.Second, "Watch to keep re-dialing", func() bool {
 		return connections.Load() >= 4
