@@ -483,6 +483,11 @@ func (s *Source) lowerRule(ts *tableSchema, n predicate.Node) (map[string]any, b
 
 // lowerLeaf translates one comparison.
 func (s *Source) lowerLeaf(ts *tableSchema, n predicate.Node) (map[string]any, bool) {
+	// A field-to-field comparison (ValRef) cannot lower to a where-clause
+	// on one column; leave it for the compiled Program, like a map Val.
+	if n.ValRef != "" {
+		return nil, false
+	}
 	key, relation, ok := s.columnFilterKey(n.Ref)
 	if !ok {
 		return nil, false

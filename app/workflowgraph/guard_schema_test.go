@@ -10,14 +10,14 @@ import (
 // state's guards validate: the ticket namespace is open server-side, so
 // the panel must seed what storage contains instead of flagging it.
 func TestGuardSchemaForSeedsStoredRefs(t *testing.T) {
-	guard := `v2:{"op":"and","args":[{"op":"not_empty","ref":"ticket.premise"},{"op":"eq","ref":"ticket.status","val":"open"}]}`
+	guard := `v2:{"op":"and","args":[{"op":"not_empty","ref":"ticket.premise"},{"op":"eq","ref":"data.region","val":"open"}]}`
 	s := GuardSchemaFor([]string{guard})
 	v := s.Field
 	if _, ok := v("ticket.premise"); !ok {
 		t.Error("stored ref ticket.premise must validate")
 	}
-	if _, ok := v("ticket.status"); !ok {
-		t.Error("curated ref ticket.status must validate")
+	if _, ok := v("data.region"); !ok {
+		t.Error("stored ref data.region must validate")
 	}
 	if _, ok := v("ticket.ownr"); ok {
 		t.Error("fresh typo ticket.ownr must still flag invalid")

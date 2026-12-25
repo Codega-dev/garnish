@@ -111,24 +111,17 @@ func renameConditionRefs(when, oldID, newID string) string {
 		return when
 	}
 	changed := false
-	var walk func(n *predicate.Node)
-	walk = func(n *predicate.Node) {
-		if rest, ok := strings.CutPrefix(n.Ref, oldID+"."); ok {
-			n.Ref = newID + "." + rest
+	mapped := predicate.MapRefs(n, func(ref string) string {
+		if rest, ok := strings.CutPrefix(ref, oldID+"."); ok {
 			changed = true
+			return newID + "." + rest
 		}
-		for i := range n.Args {
-			walk(&n.Args[i])
-		}
-		if n.Arg != nil {
-			walk(n.Arg)
-		}
-	}
-	walk(&n)
+		return ref
+	})
 	if !changed {
 		return when
 	}
-	return n.Canonical()
+	return mapped.Canonical()
 }
 
 // cloneConditions deep-copies the condition list.

@@ -186,21 +186,11 @@ func IsPerRowField(reg *catalog.Registry, nodeType, field string) bool {
 // conditionRefs lists the refs a field's conditions read, deduped, sorted.
 func conditionRefs(rows []glimcat.Conditional) []string {
 	seen := map[string]bool{}
-	var walk func(n predicate.Node)
-	walk = func(n predicate.Node) {
-		if n.Ref != "" {
-			seen[n.Ref] = true
-		}
-		for _, a := range n.Args {
-			walk(a)
-		}
-		if n.Arg != nil {
-			walk(*n.Arg)
-		}
-	}
 	for _, r := range rows {
 		if n, err := predicate.Decode(r.When); err == nil {
-			walk(n)
+			for _, ref := range predicate.Refs(n) {
+				seen[ref] = true
+			}
 		}
 	}
 	out := make([]string, 0, len(seen))

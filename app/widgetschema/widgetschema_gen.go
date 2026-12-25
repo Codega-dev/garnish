@@ -4612,6 +4612,19 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set:          func(w core.Widget, v any) { w.(*inputs.ComboBox).SetFill(v.(theme.ColorValue)) },
 				MethodBacked: true,
 			},
+			{Name: "FooterAction", GoType: "string",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(string)
+					if !ok {
+						return false
+					}
+					w.(*inputs.ComboBox).SetFooterAction(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.ComboBox).FooterAction() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.ComboBox).SetFooterAction(v.(string)) },
+				MethodBacked: true,
+			},
 			{Name: "HelperText", GoType: "string",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.(string)
@@ -11194,6 +11207,9 @@ func isZero_predicate_Node(x predicate.Node) bool {
 		return false
 	}
 	if !(x.Val == nil) {
+		return false
+	}
+	if !(x.ValRef == "") {
 		return false
 	}
 	if !(x.Msg == "") {

@@ -11,15 +11,19 @@ import (
 // same namespace in omni/workflow.
 func GuardSchema() predicate.Schema {
 	return predicate.SliceSchema([]predicate.Field{
-		{Ref: "ticket.status", Label: "Ticket status", Kind: predicate.KindChoice, Group: "Ticket"},
-		{Ref: "ticket.owner", Label: "Ticket owner", Kind: predicate.KindText, Group: "Ticket"},
-		{Ref: "ticket.priority", Label: "Priority", Kind: predicate.KindChoice, Group: "Ticket"},
-		{Ref: "data.amount", Label: "Amount", Kind: predicate.KindNumber, Group: "Data"},
-		{Ref: "actor.kind", Label: "Actor kind", Kind: predicate.KindChoice, Group: "Actor"},
+		{Ref: "ticket.ownerUserId", Label: "Ticket owner user id", Kind: predicate.KindText, Group: "Ticket"},
+		{Ref: "ticket.assigneeId", Label: "Ticket assignee id", Kind: predicate.KindText, Group: "Ticket"},
+		{Ref: "ticket.parentId", Label: "Ticket parent id", Kind: predicate.KindText, Group: "Ticket"},
+		{Ref: "ticket.title", Label: "Ticket title", Kind: predicate.KindText, Group: "Ticket"},
+		{Ref: "actor.kind", Label: "Actor kind", Kind: predicate.KindChoice, Group: "Actor", Options: []predicate.Option{
+			{Value: "human", Label: "Human"},
+			{Value: "plugin", Label: "Plugin"},
+			{Value: "service", Label: "Service"},
+		}},
 		{Ref: "actor.id", Label: "Actor id", Kind: predicate.KindText, Group: "Actor"},
 		{Ref: "actor.email", Label: "Actor email", Kind: predicate.KindText, Group: "Actor"},
-		{Ref: "history.count", Label: "History count", Kind: predicate.KindNumber, Group: "History"},
-		{Ref: "links.count", Label: "Links count", Kind: predicate.KindNumber, Group: "Links"},
+		{Ref: "actor.agent", Label: "Actor agent", Kind: predicate.KindText, Group: "Actor"},
+		{Ref: "links.blocked_by_open", Label: "Links blocked by open", Kind: predicate.KindNumber, Group: "Links"},
 	})
 }
 
@@ -53,24 +57,7 @@ func GuardSchemaFor(guards []string) predicate.Schema {
 }
 
 func collectRefs(n predicate.Node) []string {
-	var out []string
-	var walk func(e predicate.Node)
-	walk = func(e predicate.Node) {
-		switch e.Op {
-		case predicate.OpAnd, predicate.OpOr:
-			for _, a := range e.Args {
-				walk(a)
-			}
-		case predicate.OpNot:
-			if e.Arg != nil {
-				walk(*e.Arg)
-			}
-		default:
-			out = append(out, e.Ref)
-		}
-	}
-	walk(n)
-	return out
+	return predicate.Refs(n)
 }
 
 // RouteSchemaName is the registry name for RouteSchema: the routing rows'

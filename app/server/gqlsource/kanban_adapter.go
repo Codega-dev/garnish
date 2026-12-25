@@ -638,7 +638,7 @@ func splitKanbanWhere(where predicate.Node) []predicate.Node {
 
 // kanbanWhereEmpty reports a zero filter: no constraint.
 func kanbanWhereEmpty(n predicate.Node) bool {
-	return n.Op == "" && n.Ref == "" && len(n.Args) == 0 && n.Arg == nil && n.Val == nil && n.Msg == ""
+	return n.Op == "" && n.Ref == "" && n.ValRef == "" && len(n.Args) == 0 && n.Arg == nil && n.Val == nil && n.Msg == ""
 }
 
 // pushedSig canonicalises a pushed set for change detection.

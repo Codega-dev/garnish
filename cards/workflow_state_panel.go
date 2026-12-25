@@ -724,7 +724,7 @@ func routeWhenReady(n predicate.Node) bool {
 				ready = false
 			}
 		default:
-			if strings.TrimSpace(e.Ref) == "" || !routeHasValue(e.Val) {
+			if strings.TrimSpace(e.Ref) == "" || (!routeHasValue(e.Val) && strings.TrimSpace(e.ValRef) == "") {
 				ready = false
 			}
 		}

@@ -453,7 +453,7 @@ func valueRefShape(v any) (widget, field string, ok bool) {
 // leaves never read as a slice - they ride the filter expression.
 func SingleSeriesSlice(filter string) (column, value string, ok bool) {
 	n, err := DecodeSeriesFilter(filter)
-	if err != nil || n.Op != predicate.OpEq || strings.TrimSpace(n.Ref) == "" {
+	if err != nil || n.Op != predicate.OpEq || strings.TrimSpace(n.Ref) == "" || n.ValRef != "" {
 		return "", "", false
 	}
 	v, ok := seriesScalar(n.Val)
@@ -571,11 +571,17 @@ func seriesLeafBlank(n predicate.Node) bool {
 		if strings.TrimSpace(n.Ref) == "" {
 			return true
 		}
+		if n.ValRef != "" {
+			return false
+		}
 		vals, ok := seriesValList(n.Val)
 		return !ok || len(vals) == 0
 	default:
 		if strings.TrimSpace(n.Ref) == "" {
 			return true
+		}
+		if n.ValRef != "" {
+			return false
 		}
 		v, ok := seriesScalar(n.Val)
 		return !ok || strings.TrimSpace(v) == ""
@@ -589,6 +595,9 @@ func seriesLeafBlank(n predicate.Node) bool {
 func lowerSeriesLeaf(n predicate.Node) (map[string]any, bool) {
 	ref := strings.TrimSpace(n.Ref)
 	if ref == "" {
+		return nil, false
+	}
+	if n.ValRef != "" {
 		return nil, false
 	}
 	switch n.Op {
