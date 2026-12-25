@@ -1,0 +1,219 @@
+// Command wiki-e2e runs the wiki pages against a real omni server.
+//
+//	go run ./cmd/wiki-e2e [-omni ../omni] [-shots folder] [-run pattern]
+//
+// It has omni's own end-to-end test set up a server with its auth, git and wiki
+// plugins, a repository and people of every role (TestWikiE2EHold in omni's
+// cmd/omni), and then runs garnish's tests with the build tag wikireal against it:
+// TestRealWiki in wikipage and TestRealWikiEntry in pages. omni's test needs a
+// Postgres server it may create databases on, see OMNI_E2E_DATABASE_URL there.
+//
+// **invariant:** nothing is left behind, whatever happens. The tests run in a home
+// folder of their own inside a temporary one. omni's test ends when it is told to,
+// or when this program is gone, and its janitor then removes its processes,
+// databases and files.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"example.com/garnish/internal/wikireal"
+)
+
+func main() {
+	omni := flag.String("omni", omniDir(), "omni's checkout ($OMNI_SRC)")
+	shots := flag.String("shots", "", "an existing folder for pictures of the pages")
+	run := flag.String("run", "^TestRealWiki", "which tests, as go test -run takes them")
+	flag.Parse()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := e2e(ctx, *omni, *shots, *run); err != nil {
+		fmt.Fprintln(os.Stderr, "wiki-e2e:", err)
+		os.Exit(1)
+	}
+}
+
+func omniDir() string {
+	if d := os.Getenv("OMNI_SRC"); d != "" {
+		return d
+	}
+	return filepath.Join("..", "omni")
+}
+
+const (
+	setUpWithin = 5 * time.Minute  // a server, from the built programs
+	testsWithin = 10 * time.Minute // one package's tests
+	endWithin   = time.Minute      // the server, once told
+)
+
+func e2e(ctx context.Context, omni, shots, run string) (err error) {
+	began := time.Now()
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if omni, err = filepath.Abs(omni); err != nil {
+		return err
+	}
+	if shots != "" {
+		if shots, err = filepath.Abs(shots); err != nil {
+			return err
+		}
+		if st, err := os.Stat(shots); err != nil || !st.IsDir() {
+			return fmt.Errorf("-shots %s: no such folder", shots)
+		}
+	}
+	tmp, err := os.MkdirTemp("", "garnish-wiki-e2e-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
+	bin := func(name string) string { return filepath.Join(tmp, name+".test") }
+	if err := build(ctx, []*exec.Cmd{
+		in(omni, "go", "test", "-c", "-tags", "e2e", "-o", bin("omni"), "./cmd/omni"),
+		in(root, "go", "test", "-c", "-tags", "wikireal", "-o", bin("wikipage"), "./wikipage"),
+		in(root, "go", "test", "-c", "-tags", "wikireal", "-o", bin("pages"), "./pages"),
+	}); err != nil {
+		return err
+	}
+	fmt.Printf("built in %v\n", time.Since(began).Round(time.Second))
+
+	details, stopServer, err := hold(ctx, bin("omni"), omni, tmp)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, stopServer(err != nil)) }()
+	fmt.Printf("the server is up after %v\n", time.Since(began).Round(time.Second))
+
+	home := filepath.Join(tmp, "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		return err
+	}
+	env := append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
+		wikireal.Env+"="+details, wikireal.ShotsEnv+"="+shots)
+	for _, pkg := range []string{"wikipage", "pages"} {
+		cmd := exec.CommandContext(ctx, bin(pkg), "-test.run", run, "-test.v", "-test.count=1", "-test.timeout", testsWithin.String())
+		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = filepath.Join(root, pkg), env, os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w", pkg, err)
+		}
+	}
+	fmt.Printf("done after %v\n", time.Since(began).Round(time.Second))
+	return nil
+}
+
+func in(dir, name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	return cmd
+}
+
+// build runs cmds at the same time.
+func build(ctx context.Context, cmds []*exec.Cmd) error {
+	errs := make([]error, len(cmds))
+	var wg sync.WaitGroup
+	for i, cmd := range cmds {
+		wg.Go(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			if out, err := cmd.CombinedOutput(); err != nil {
+				errs[i] = fmt.Errorf("%s: %w\n%s", strings.Join(cmd.Args, " "), err, out)
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(append(errs, ctx.Err())...)
+}
+
+// hold starts omni's test and waits for the file it writes. stop has it end and
+// waits until it has cleaned up; with failed it shows the end of its log.
+func hold(ctx context.Context, test, omni, tmp string) (details string, stop func(failed bool) error, err error) {
+	details = filepath.Join(tmp, "server.json")
+	logFile := filepath.Join(tmp, "omni.log")
+	out, err := os.Create(logFile)
+	if err != nil {
+		return "", nil, err
+	}
+	defer out.Close()
+	cmd := exec.Command(test, "-test.run", "^TestWikiE2EHold$", "-test.v", "-test.timeout", "40m")
+	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Join(omni, "cmd", "omni"), out, out
+	cmd.Env = append(os.Environ(), "OMNI_E2E_HOLD="+details)
+	cmd.SysProcAttr = ownGroup() // Ctrl-C is for this program, which then ends it
+	if err := cmd.Start(); err != nil {
+		return "", nil, err
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	log := func() string {
+		raw, _ := os.ReadFile(logFile)
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		return strings.Join(lines[max(0, len(lines)-60):], "\n")
+	}
+	stop = func(failed bool) error {
+		if failed {
+			fmt.Fprintf(os.Stderr, "--- the end of omni's log\n%s\n", log())
+		}
+		if askToStop(details) != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM) // its janitor cleans up all the same
+		}
+		select {
+		case err := <-ended:
+			if err != nil && !failed {
+				return fmt.Errorf("omni's side: %w\n%s", err, log())
+			}
+			return nil
+		case <-time.After(endWithin):
+			_ = cmd.Process.Kill()
+			return errors.New("omni's side did not end when told to")
+		}
+	}
+	for limit := time.After(setUpWithin); ; {
+		if _, err := os.Stat(details); err == nil {
+			return details, stop, nil
+		}
+		select {
+		case err := <-ended:
+			return "", nil, fmt.Errorf("omni's side ended before the server was up: %w\n%s", errors.Join(err, errors.New("no connection details")), log())
+		case <-limit:
+			return "", nil, errors.Join(errors.New("the server was not up in time"), stop(true))
+		case <-ctx.Done():
+			return "", nil, errors.Join(ctx.Err(), stop(false))
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func askToStop(details string) error {
+	var s wikireal.Server
+	raw, err := os.ReadFile(details)
+	if err == nil {
+		err = json.Unmarshal(raw, &s)
+	}
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPost, s.Control+"/stop", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.Secret)
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	return res.Body.Close()
+}

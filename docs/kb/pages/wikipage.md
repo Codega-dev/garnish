@@ -50,6 +50,8 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
+The explorer marks the row of the page in front. Times show in the person's own zone.
+
 What a person may do comes from `wiki.access`. Until it answers, and when it
 fails, the page is read only and says why. It is advice: a refusal by the server
 shows as one.
@@ -131,7 +133,7 @@ opens no such session. Without the grant drafts are edited alone.
 ## Images
 
 No grant on the Files store is needed: images travel by short links the plugin answers
-([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md#images-without-a-grant-on-files)).
+([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)).
 
 - **Showing one:** `wiki.image.read` answers a link, which is read at once. A link that
   is over or refused is asked for again, once. An image that a co-editor puts in is
@@ -176,3 +178,4 @@ Somebody a page names whose account has no name cannot sign. The dialog says so
 
 - [docpage](docpage.md) — the document page inside.
 - [Wiki](wiki.md) — garnish's page, a host of this one.
+- [wiki-e2e](../tools/wiki-e2e.md) — runs this page against a real omni server.
