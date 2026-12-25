@@ -36,6 +36,7 @@ var handComposeNonComposition = map[string]string{
 	"BindContainer":      "tells a grid layout which container owns it; layout attachment, not a child",
 	"AddReveal":          "adds a widget to a stage's second-paint list; annotation, not child composition",
 	"RevealChild":        "scrolls or reveals an already-attached child; it does not attach one",
+	"Showing":            "tells the router which app URL a page now shows; attaches nothing",
 	"Measure":            "layout measurement over already-owned children",
 	"Arrange":            "layout placement over already-owned children",
 	"MinSize":            "layout minimum-size query over already-owned children",
