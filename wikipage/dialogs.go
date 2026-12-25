@@ -242,7 +242,7 @@ func (p *Page) draftPicked(n *inputs.TreeNode) {
 				p.label("wiki-drafts-note", "This draft could not be read: "+plain(err))
 				return
 			}
-			p.label("wiki-drafts-note", strings.Join(draftStatus(d), " · "))
+			p.label("wiki-drafts-note", strings.Join(p.draftStatus(d), " · "))
 			p.find("wiki-drafts-view").SetVisible(true)
 			p.review.draftView.SetRow(p.draftText(row))
 		})

@@ -487,6 +487,35 @@ func TestWithoutLiveUpdates(t *testing.T) {
 	}
 }
 
+// The bar says how many suggestions are left as the margins count them, a
+// replacement once, as soon as every page that has any is open.
+func TestTheBarCountsSuggestions(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.PutReview("d1", "about.md", "u2", editors.Review{Suggestions: []editors.ReviewSuggestion{
+			{ID: "s1", Kind: editors.ReviewDelete, By: "u2", Anchor: editors.ReviewAnchor{Before: "Who ", Quote: "we", After: " are."}},
+			{ID: "s2", Kind: editors.ReviewInsert, Text: "they", By: "u2", Anchor: editors.ReviewAnchor{Before: "Who we", After: " are."}}}})
+		s.PutReview("d1", "guides/tools.md", "u2", editors.Review{Suggestions: []editors.ReviewSuggestion{
+			{ID: "s3", Kind: editors.ReviewInsert, Text: "First ", By: "u2", Anchor: editors.ReviewAnchor{After: "See the"}}}})
+	}})
+	r.draft("d1")
+	says := func(want string) {
+		t.Helper()
+		r.until(want, func() bool { return strings.HasSuffix(r.text("wiki-status"), " · "+want) })
+	}
+	says("Suggestions to settle")
+	r.page("/about.md")
+	says("Suggestions to settle")
+	r.page("/guides/tools.md")
+	says("2 suggestions to settle")
+	margin(r.p, "suggestion:s3.row-proposal-reject").(*inputs.Button).TriggerClick()
+	says("1 suggestion to settle")
+	// Accepted, the text has it and the store does not know yet.
+	r.page("/about.md")
+	margin(r.p, "suggestion:s1.row-proposal-accept").(*inputs.Button).TriggerClick()
+	r.p.SaveAll()
+	r.until("none to be left", func() bool { return r.text("wiki-status") == "No errors" })
+}
+
 // Without a grant to read accounts, as with the wiki's own roles, a person still
 // sees their own name, and never another's.
 func TestOwnName(t *testing.T) {

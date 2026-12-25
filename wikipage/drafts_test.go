@@ -67,11 +67,11 @@ func TestTheBarCountsWhatIsLeft(t *testing.T) {
 	if got := r.text("wiki-status"); got != "2 errors · 1 signature missing · Suggestions to settle" {
 		t.Errorf("status = %q", got)
 	}
-	if got := strings.Join(draftStatus(wikifs.Draft{Error: "x"}), ""); got != "Not checked" {
+	if got := strings.Join(New(Options{}).draftStatus(wikifs.Draft{Error: "x"}), ""); got != "Not checked" {
 		t.Errorf("an unread draft says %q", got)
 	}
 	n := 0
-	got := strings.Join(draftStatus(wikifs.Draft{Errors: &n, Signatures: &wikifs.SignatureCounts{Needed: true}, Review: &wikifs.ReviewCounts{Unreadable: 1}}), ", ")
+	got := strings.Join(New(Options{}).draftStatus(wikifs.Draft{Errors: &n, Signatures: &wikifs.SignatureCounts{Needed: true}, Review: &wikifs.ReviewCounts{Unreadable: 1}}), ", ")
 	if got != "No errors, Signed, 1 unreadable review" {
 		t.Errorf("status = %q", got)
 	}

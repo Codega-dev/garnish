@@ -3,7 +3,11 @@
 package wikipage
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/png"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -44,7 +48,7 @@ var Scenes = map[string]func(*Stage){
 		ed := s.p.docs.EditorAt("/guides/setup.md")
 		ed.SetSuggesting(true)
 		ed.InsertText(s.at(ed, "Read", 0), "First ")
-		s.until(func() bool { return !s.p.HasUnsavedChanges() })
+		s.until(func() bool { return !s.p.HasUnsavedChanges() && strings.Contains(s.p.statusText(), "3 suggestions") })
 		ed.NextSuggestion(-1)
 	},
 	"comments": func(s *Stage) {
@@ -65,6 +69,27 @@ var Scenes = map[string]func(*Stage){
 		s.srv.With(func() { s.srv.Access = map[string]any{"read": true, "edit": false, "publish": false} })
 		s.reviewed()
 		s.page("d1", "/guides/setup.md")
+	},
+	"picture": func(s *Stage) {
+		s.page("d1", "/about.md")
+		s.srv.With(func() {
+			s.srv.Answer = func(op string, _ map[string]any) (int, any, bool) {
+				return 502, map[string]any{"code": "", "message": "the repository is busy"}, op == "image.save"
+			}
+		})
+		var data bytes.Buffer
+		_ = png.Encode(&data, image.NewGray(image.Rect(0, 0, 2, 2)))
+		_, _ = s.p.docs.EditorAt("/about.md").OnInsertImage(data.Bytes(), "png")
+		s.until(func() bool { return s.p.pictureNotice() != nil })
+	},
+	"cannot-sign": func(s *Stage) {
+		signs := maps.Clone(sceneSigns)
+		signs["can_sign"] = false
+		signs["cannot_sign"] = map[string]any{"reason": "no_name", "message": "your account has no name", "pages": []any{"about.md", "guides/setup.md"}}
+		s.srv.With(func() { s.srv.Signs = signs })
+		s.page("d1", "/about.md")
+		s.p.openSignatures()
+		s.until(func() bool { return s.p.review.signView != nil })
 	},
 	"not-stored": func(s *Stage) {
 		s.srv.With(func() { s.srv.ReviewDown = "the server is busy" })

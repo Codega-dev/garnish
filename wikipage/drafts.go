@@ -141,7 +141,7 @@ func (p *Page) openEdit() {
 	options := []inputs.ComboOption{{Value: newDraftPick, Label: "New draft"}}
 	for _, d := range p.drafts {
 		if d.ID != p.ref {
-			options = append(options, inputs.ComboOption{Value: string(d.ID), Label: d.Name, Detail: strings.Join(draftStatus(d), " · ")})
+			options = append(options, inputs.ComboOption{Value: string(d.ID), Label: d.Name, Detail: strings.Join(p.draftStatus(d), " · ")})
 		}
 	}
 	pick := p.lookup("wiki-edit-pick").(*inputs.ComboBox)

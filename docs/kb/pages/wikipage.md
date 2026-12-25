@@ -62,7 +62,8 @@ The published listing and its search leave hidden pages out, as `wiki.tree` does
 hidden page opens by its address. In a draft hidden pages are listed dimmed.
 
 The bar shows what stands between the draft and its publication: errors, missing
-signatures and pending suggestions. What it says of errors includes the page in
+signatures and pending suggestions, with their number once every page that has any is
+open (the server counts both halves of a replacement, a page counts one). What it says of errors includes the page in
 front as it stands, which is what the badge beside it counts: errors in unsaved
 text, or older ones that are published already and do not stop the draft. A page
 that is read again is checked again and keeps its count until then. A refused publish lists the pages at fault,

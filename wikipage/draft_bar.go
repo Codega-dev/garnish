@@ -264,7 +264,7 @@ func (p *Page) statusText() string {
 		}
 		if d := p.draftRow(p.ref); d != nil {
 			parts = append(parts, p.errorsText(*d))
-			parts = append(parts, draftStatus(*d)[1:]...)
+			parts = append(parts, p.draftStatus(*d)[1:]...)
 		} else if !p.draftsIn {
 			parts = append(parts, "Loading…")
 		}
@@ -275,7 +275,7 @@ func (p *Page) statusText() string {
 // errorsText is one statement about errors, of the draft as it is saved and of
 // the page in front as it stands, which the badge beside it counts.
 func (p *Page) errorsText(d wikifs.Draft) string {
-	saved := draftStatus(d)[0]
+	saved := p.draftStatus(d)[0]
 	n := p.bar.pill.Errors()
 	p.errorsShown = n
 	ed := p.docs.EditorAt(p.active)
@@ -296,7 +296,7 @@ func (p *Page) errorsText(d wikifs.Draft) string {
 }
 
 // draftStatus says what stands between a draft and its publication, errors first.
-func draftStatus(d wikifs.Draft) []string {
+func (p *Page) draftStatus(d wikifs.Draft) []string {
 	var out []string
 	switch {
 	case d.Errors == nil:
@@ -318,15 +318,28 @@ func draftStatus(d wikifs.Draft) []string {
 	}
 	if r := d.Review; r != nil {
 		if r.Suggestions > 0 {
-			// Without a number: the server counts the halves of a replacement, and
-			// the page shows it as one.
-			out = append(out, "Suggestions to settle")
+			out = append(out, p.suggestionsText(d.ID, r.Suggestions))
 		}
 		if r.Unreadable > 0 {
 			out = append(out, count(r.Unreadable, "unreadable review"))
 		}
 	}
 	return out
+}
+
+// suggestionsText says how many suggestions of a draft are to be settled. The
+// server counts the two halves of a replacement, which a page shows as one, so the
+// number is known when there is only one or when every page that has any is open.
+// Otherwise the text has none.
+func (p *Page) suggestionsText(ref files.Ref, items int) string {
+	if items > 1 {
+		stored, shown, ok := p.docs.StoredSuggestions()
+		if ref != p.ref || !ok || stored != items {
+			return "Suggestions to settle"
+		}
+		items = shown
+	}
+	return count(items, "suggestion") + " to settle"
 }
 
 func count(n int, what string) string {
