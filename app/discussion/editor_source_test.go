@@ -145,3 +145,43 @@ func TestEditorSource_EditorChangeReloads(t *testing.T) {
 		t.Error("editor change published no reload")
 	}
 }
+
+// OnThreadsChanged runs for what is done to the threads, and for nothing else.
+func TestEditorSource_OnThreadsChanged(t *testing.T) {
+	ed, src, _ := editorFixture(t)
+	n := 0
+	src.OnThreadsChanged = func() { n++ }
+	ed.InsertText(editors.FirstPosition(ed.Doc), "typed ")
+	src.SetStore(editors.NewCommentStore())
+	src.Reload()
+	if n != 0 {
+		t.Fatalf("ran %d times with no thread touched", n)
+	}
+	id := src.Add(true, "one")
+	src.Reply(id, "two")
+	src.SetOpen(id, false)
+	src.Reply(id, " ") // nothing to say, nothing changed
+	if n != 3 {
+		t.Errorf("ran %d times for an add, a reply and a resolve; want 3", n)
+	}
+}
+
+func TestEditorSource_ReadOnly(t *testing.T) {
+	ed, src, _ := editorFixture(t)
+	id := src.Add(true, "one")
+	src.SetReadOnly(true)
+	src.Reply(id, "two")
+	src.SetOpen(id, false)
+	if got := src.Add(true, "three"); got != "" {
+		t.Errorf("Add returned %q while read-only", got)
+	}
+	th := ed.Comments.Threads()
+	if len(th) != 1 || len(th[0].Replies) != 0 || !th[0].Open {
+		t.Errorf("threads = %+v, want the first one untouched", th[0])
+	}
+	src.SetReadOnly(false)
+	src.Reply(id, "two")
+	if len(th[0].Replies) != 1 {
+		t.Error("commenting did not come back")
+	}
+}

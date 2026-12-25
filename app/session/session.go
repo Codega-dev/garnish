@@ -19,6 +19,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"example.com/garnish/app/userconfig"
 )
 
 // State is the persisted place-marker.
@@ -195,11 +197,8 @@ func (s State) ProjectRestorable() bool {
 
 // Path is the session file location: <user-config-dir>/garnish/session.json,
 // mirroring app/appsettings. A platform with no resolvable config dir falls
-// back to the working dir.
+// back to the working dir. Under `go test` it is a temp file unless the test
+// redirected the config dir (see userconfig.Path).
 func Path() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "garnish-session.json"
-	}
-	return filepath.Join(dir, "garnish", "session.json")
+	return userconfig.Path("session.json", "garnish-session.json")
 }

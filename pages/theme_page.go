@@ -28,6 +28,10 @@ const (
 	themePairTileH = 48
 )
 
+// localFontsClient is the client the Theme page's pickers consult; tests
+// replace it.
+var localFontsClient = localfonts.Default
+
 // ThemePage is the full-page Theme editor reached from the main navigation
 // rail. Build (theme_page.glimmer.go) declares the page chrome plus every
 // editable token as a widget with a stable id (designer-arrangeable): the color
@@ -43,7 +47,7 @@ const (
 type ThemePage struct {
 	*core.BaseWidget
 	fonts       *fontstore.Env
-	localFonts  *localFontsState
+	localFonts  *localfonts.PickerState
 	localClient *localfonts.Client
 	notifyFn    notify.Func
 }
@@ -73,13 +77,13 @@ func (p *ThemePage) SetFonts(env *fontstore.Env) {
 			client = localfonts.Default
 		}
 		p.localClient = client
-		p.localFonts = newLocalFontsState(client, p.notifyFn)
+		p.localFonts = localfonts.NewPickerState(client, p.notifyFn)
 	}
 	walkFontPickers(p, func(fp *inputs.FontPicker) {
 		wireFontPickerStore(fp, env)
-		p.localFonts.attach(fp)
+		p.localFonts.Attach(fp)
 	})
-	go p.localFonts.start()
+	go p.localFonts.Start()
 }
 
 // SetNotify wires the shell's toast sink into the Theme page so a failed
@@ -89,7 +93,7 @@ func (p *ThemePage) SetNotify(fn notify.Func) {
 	themeNotify = fn
 	p.notifyFn = fn
 	if p.localFonts != nil {
-		p.localFonts.notify = fn
+		p.localFonts.SetNotify(fn)
 	}
 }
 
@@ -138,7 +142,7 @@ func EntryByFamilySafe(c *fontstore.Catalog, family string) (fontstore.Entry, bo
 
 // wireFontPickerStore connects a picker to the font store: row previews in the
 // font's own face (FaceFor) and a download-on-select hook that registers a Google
-// font before firing Changed (mirrors the editor toolbar picker in files.go).
+// font before firing Changed (mirrors the editor toolbar picker in docpage).
 // Until Changed fires, wireFontCard never writes the family token — so this is
 // also what lets a non-bundled pick reach persistence.
 func wireFontPickerStore(fp *inputs.FontPicker, env *fontstore.Env) {
@@ -150,7 +154,7 @@ func wireFontPickerStore(fp *inputs.FontPicker, env *fontstore.Env) {
 	}
 	fp.SubscribeSelect(func(ev inputs.FontSelectEvent) {
 		family, ready := ev.Family, ev.Ready
-		if loadInstalledFamily(localFontsClient, env, family, ready) {
+		if localfonts.LoadInstalledFamily(localFontsClient, env, family, ready) {
 			return
 		}
 		// ready() is what publishes Changed → wireFontCard writes the family

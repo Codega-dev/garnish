@@ -147,7 +147,7 @@ func TestCheckGlimmerFile_NewPageDialogNoActionRun(t *testing.T) {
 // relative path matters: the sibling lookup derives from it, as the
 // production scan does.
 func TestCheckGlimmerFile_FilesPageNoIconButtonTooltip(t *testing.T) {
-	findings, err := CheckGlimmerFile("../../pages/files.glimmer.go", DefaultPageW, DefaultPageH)
+	findings, err := CheckGlimmerFile("../../docpage/page.glimmer.go", DefaultPageW, DefaultPageH)
 	if err != nil {
 		t.Fatalf("CheckGlimmerFile: %v", err)
 	}

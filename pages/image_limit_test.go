@@ -18,7 +18,6 @@ import (
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/canvas"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 )
 
@@ -113,10 +112,10 @@ func pumpImageUntil(t *testing.T, desc string, pump func(), cond func() bool) {
 	testwait.UntilDo(t, 5*time.Second, desc, pump, cond)
 }
 
-// TestOversizedImageIsRefused drives both server decode paths with a PNG
-// header declaring 60000 x 60000: the wiki prefetch and the Files-store
-// document prefetch must refuse it (leaving the placeholder) while a small
-// companion image on the same page still decodes.
+// TestOversizedImageIsRefused drives the wiki decode path with a PNG
+// header declaring 60000 x 60000: the wiki prefetch must refuse it (leaving the
+// placeholder) while a small companion image on the same page still decodes.
+// The Files-store document prefetch has the same test in package docpage.
 func TestOversizedImageIsRefused(t *testing.T) {
 	if _, err := canvas.DecodeImage(oversizedPNGHeader()); !errors.Is(err, canvas.ErrImageTooLarge) {
 		t.Fatalf("oversized header must be refused by the image limit, got %v", err)
@@ -144,26 +143,6 @@ func TestOversizedImageIsRefused(t *testing.T) {
 		w.imgMu.Unlock()
 		if bigCached || w.loadImage("big.png") != nil {
 			t.Fatal("oversized wiki image must be refused and stay a placeholder")
-		}
-	})
-
-	t.Run("files", func(t *testing.T) {
-		ffs := omnifs.NewFilesFS(cl)
-		f := &Files{BaseWidget: core.NewBaseWidget("files"), fs: ffs}
-		loader := newStoreImageLoader()
-		src := "![good](good.png)\n\n![big](big.png)\n"
-		ed := editors.NewEditorFromSource("files-ed", src, editors.MarkdownFlavor{})
-		f.prefetchDocImages(ed, "page.md", src, loader)
-		pumpImageUntil(t, "files good image", ffs.Poll, func() bool {
-			loader.mu.Lock()
-			defer loader.mu.Unlock()
-			return loader.cache["good.png"] != nil
-		})
-		loader.mu.Lock()
-		_, bigCached := loader.cache["big.png"]
-		loader.mu.Unlock()
-		if bigCached || loader.Load("big.png") != nil {
-			t.Fatal("oversized Files-store image must be refused and stay a placeholder")
 		}
 	})
 }

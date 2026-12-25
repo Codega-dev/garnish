@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"example.com/garnish/internal/testconfig"
 )
 
 func TestDataToken(t *testing.T) {
@@ -31,10 +33,7 @@ func TestHasDataToken(t *testing.T) {
 // build (with a superAdminToken line) loads without error, and the next
 // Save writes the file without the retired key.
 func TestLegacyOperatorTokenDropped(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	dir := testconfig.Redirect(t)
 	body := `{"serverURL":"https://example.com/query","superAdminToken":"old-secret","apiKey":"user-key"}`
 	cfgDir := filepath.Join(dir, "garnish")
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
@@ -64,10 +63,7 @@ func TestLegacyOperatorTokenDropped(t *testing.T) {
 
 // TestClaimletURLRoundTrip: a saved claimlet address survives Load.
 func TestClaimletURLRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	testconfig.Redirect(t)
 	if err := Save(Settings{ClaimletURL: "http://claimlet.example:9000"}); err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +78,7 @@ func TestClaimletURLRoundTrip(t *testing.T) {
 // TestGoogleFontsAPIKeyRoundTrip: a saved Google Fonts key survives Load,
 // and a fresh install has none.
 func TestGoogleFontsAPIKeyRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	testconfig.Redirect(t)
 	if err := Save(Settings{GoogleFontsAPIKey: "fonts-key"}); err != nil {
 		t.Fatal(err)
 	}
@@ -99,10 +92,7 @@ func TestGoogleFontsAPIKeyRoundTrip(t *testing.T) {
 
 // TestCorpusDirRoundTrip: a saved corpus directory override survives Load.
 func TestCorpusDirRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	testconfig.Redirect(t)
 	if err := Save(Settings{CorpusDir: "/srv/corpus/train"}); err != nil {
 		t.Fatal(err)
 	}

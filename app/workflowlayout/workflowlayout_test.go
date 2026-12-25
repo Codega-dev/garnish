@@ -1,19 +1,13 @@
 package workflowlayout
 
-import "testing"
+import (
+	"testing"
 
-// redirectConfig points os.UserConfigDir at a temp dir on both Windows
-// (%AppData%) and XDG platforms so the test never reads or writes the real
-// user file.
-func redirectConfig(t *testing.T) {
-	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("AppData", dir)
-}
+	"example.com/garnish/internal/testconfig"
+)
 
 func TestLoad_DefaultsWhenMissing(t *testing.T) {
-	redirectConfig(t)
+	testconfig.Redirect(t)
 	l := Load()
 	if l.Nodes == nil {
 		t.Fatalf("Load should return a non-nil Nodes map for a missing file")
@@ -24,7 +18,7 @@ func TestLoad_DefaultsWhenMissing(t *testing.T) {
 }
 
 func TestSaveLoad_RoundTrip(t *testing.T) {
-	redirectConfig(t)
+	testconfig.Redirect(t)
 	hidden := false
 	in := Layout{
 		Nodes:           map[string]Pt{"Designer": {X: 10, Y: 20}, "Files": {X: 300, Y: 0}},

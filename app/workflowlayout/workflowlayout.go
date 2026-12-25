@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"example.com/garnish/app/userconfig"
 )
 
 // Pt is a world-space point (graph coordinates, independent of pan/zoom).
@@ -75,11 +77,8 @@ func Save(l Layout) error {
 
 // Path is the layout file location:
 // <user-config-dir>/garnish/workflow-layout.json. A platform with no
-// resolvable config dir falls back to the working dir.
+// resolvable config dir falls back to the working dir. Under `go test` it is a
+// temp file unless the test redirected the config dir (see userconfig.Path).
 func Path() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "garnish-workflow-layout.json"
-	}
-	return filepath.Join(dir, "garnish", "workflow-layout.json")
+	return userconfig.Path("workflow-layout.json", "garnish-workflow-layout.json")
 }

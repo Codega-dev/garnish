@@ -1,6 +1,6 @@
 // Package collab syncs open file editors across garnish instances over
 // omni's ephemeral pub/sub: each open document gets a Session bound to a
-// `doc.<path>` channel. Local ops publish through the relay; remote ops
+// `doc.<path>` channel, or to the one its host names. Local ops publish through the relay; remote ops
 // arrive on the subscription and apply into the editor's MergeOpLog on the
 // UI thread (via Editor.PostRemote — the doc is never touched
 // off-thread). Epoch announcements ride the same channel (epoch-on-save

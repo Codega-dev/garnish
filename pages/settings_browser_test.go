@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/internal/testconfig"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -95,10 +96,7 @@ func TestSettings_DesktopShowsEveryControl(t *testing.T) {
 // before the settings reset runs (cleanups are LIFO, so the redirect and
 // seed are registered in that order). t.Setenv rules out t.Parallel.
 func TestSettings_BrowserSignOutStillWorks(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)         // windows
-	t.Setenv("XDG_CONFIG_HOME", dir) // linux
-	t.Setenv("HOME", dir)            // darwin
+	testconfig.Redirect(t)
 
 	theme.SetTheme(themes.Light())
 	seedTestSettings(t, appsettings.Settings{

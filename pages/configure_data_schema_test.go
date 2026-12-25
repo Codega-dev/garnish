@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testconfig"
 	"example.com/garnish/internal/testwait"
 	"net/http"
 	"net/http/httptest"
@@ -186,10 +187,7 @@ func lastNote(notes []notify.Note, topic string) (notify.Note, bool) {
 // in an isolated config directory.
 func useSchemaTestServer(t *testing.T, s *schemaTestServer) {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	dir := testconfig.Redirect(t)
 	settings := map[string]string{
 		"serverURL": s.URL + "/query",
 		"apiKey":    "test-token",
@@ -290,10 +288,7 @@ func TestAlterableFragmentGating(t *testing.T) {
 // Without a data token there is no listing and no action — never a dead
 // control.
 func TestSchemaFragmentsNoToken(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	testconfig.Redirect(t)
 	d := newTestDesigner(t)
 	if frags := d.schemaFragments(); len(frags) != 0 {
 		t.Fatalf("fragments = %v, want none without a token", frags)

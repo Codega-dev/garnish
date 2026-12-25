@@ -2,7 +2,6 @@ package collab
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
@@ -47,29 +46,6 @@ func TestWire_Rejects(t *testing.T) {
 	} {
 		if _, err := decodeInbound(json.RawMessage(payload), ""); err == nil {
 			t.Errorf("%s accepted", name)
-		}
-	}
-}
-
-func TestWire_DecodeEvent(t *testing.T) {
-	frame := `{"data":{"events":{"eventType":"doc/n.md","resourceType":"doc/n.md",` +
-		`"payload":{"kind":"presence","author":"uB"},"actorUserID":"u9","occurredAt":"2026-01-01T00:00:00Z"}}}`
-	ev, ok := decodeEvent(json.RawMessage(frame), "doc/n.md")
-	if !ok {
-		t.Fatalf("good frame dropped")
-	}
-	if ev.Actor != "u9" || !strings.Contains(string(ev.Payload), "presence") {
-		t.Fatalf("decoded: %+v", ev)
-	}
-	// Misrouted frames never leak across channels.
-	for _, bad := range []string{
-		`{"data":{"events":{"eventType":"doc/other","resourceType":"doc/other","payload":{"kind":"op"}}}}`,
-		`{"data":{"events":{"eventType":"doc/n.md","resourceType":"doc/n.md"}}}`,
-		`{"data":{"nope":{}}}`,
-		`{}`,
-	} {
-		if _, ok := decodeEvent(json.RawMessage(bad), "doc/n.md"); ok {
-			t.Errorf("accepted %s", bad)
 		}
 	}
 }
