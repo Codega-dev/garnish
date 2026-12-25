@@ -27,15 +27,12 @@
 # guard conformance/browser_link_test.go).
 set -euo pipefail
 
-# Budget: the 2026-12-19 build was 88240284 bytes; budget = that + 5%,
+# Budget: the 2026-12-24 build was 86846546 bytes; budget = that + 5%,
 # rounded up to a whole MiB. Raise it only after finding what grew.
-# 2026-12-19 raise (from 83886080, the 2026-11-25 build of 79020293 + 5%):
-# glimmer's mermaid diagrams in the markdown editor (editors/embed_diagram.go
-# pulls in diagram, diagram/mermaid and diagram/view, 5.7 MB) and front matter
-# (go.yaml.in/yaml/v3); the owner chose to ship them in the browser build.
-# This is the ceiling for the raw wasm in bytes; the check exists so growth
-# is a decision someone makes.
-SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-93323264}"
+# 2026-12-24 lower (fonts no longer embedded in the wasm; fetched on first
+# use): raw wasm fell from 90796194 to 86846546 bytes (~3.9 MB), so the
+# ceiling drops with it.
+SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-91226112}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${1:-${REPO_ROOT}/web/dist}"
@@ -89,6 +86,22 @@ echo "==> Copying wasm_exec.js + index.html (pointing at ${WASM_NAME})"
 cp "${WASM_EXEC}" "${OUT_DIR}/wasm_exec.js"
 sed "s/garnish\.wasm/${WASM_NAME}/g" "${REPO_ROOT}/web/index.html" > "${OUT_DIR}/index.html"
 
+# Copy the bundled design fonts under their on-demand asset names (base.hash.ttf)
+# so the browser build can fetch each on first use. Hashes are the first 12 hex
+# digits of the file's SHA-256, matching app/fonts.AssetPath.
+echo "==> Copying bundled fonts to ${OUT_DIR}/fonts/"
+mkdir -p "${OUT_DIR}/fonts"
+for src in "${REPO_ROOT}/app/fonts"/*.ttf; do
+    [ -e "${src}" ] || continue
+    base="$(basename "${src}" .ttf)"
+    hash="$(sha256sum "${src}" | cut -c1-12)"
+    name="${base}.${hash}.ttf"
+    cp "${src}" "${OUT_DIR}/fonts/${name}"
+    if command -v brotli >/dev/null; then
+        brotli -q 11 -f -k -o "${OUT_DIR}/fonts/${name}.br" "${OUT_DIR}/fonts/${name}"
+    fi
+done
+
 # Precompress the wasm with Brotli. omni serves <name>.wasm.br with
 # Content-Encoding: br when the browser accepts it. Built once here, never
 # on the fly. -q 11 is max ratio.
@@ -106,6 +119,8 @@ fi
 
 echo "==> Web app assembled in ${OUT_DIR}:"
 ls -la "${OUT_DIR}"
+echo "==> Fonts:"
+ls -la "${OUT_DIR}/fonts"
 echo
 echo "Next: publish the built app in ${OUT_DIR} through the omni MCP server:"
 echo "  1. Call app_upload with the files under ${OUT_DIR}; it returns one upload address per file."
