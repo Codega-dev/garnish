@@ -25,6 +25,9 @@ const (
 	// publishTimeout bounds one relay publish; the shared client default
 	// is 30s, far too long to hold head-of-line behind a wedged server.
 	publishTimeout = 15 * time.Second
+	// joinWait is how long a newcomer waits for the tree of somebody who is
+	// there before it takes part with its own.
+	joinWait = 3 * time.Second
 	// peerTimeout retires presence peers unseen this long (same window
 	// mcipresence uses for plugin-heartbeat freshness).
 	peerTimeout = 90 * time.Second
@@ -124,6 +127,13 @@ type Session struct {
 	refusedEpoch      map[epochRef]struct{}
 
 	unstampedLogged sync.Once
+
+	// joining is true from the opening until this peer has another's tree, has
+	// edited, or has waited joinWait: its tree is the file's then, and may be
+	// replaced. joinedAt is the version vector that came with the tree. Under
+	// mu.
+	joining  bool
+	joinedAt map[string]uint64
 }
 
 // epochRef identifies one refused epoch announcement for log-once tracking.
@@ -148,6 +158,7 @@ func New(cfg Config) *Session {
 		peers:        map[string]time.Time{},
 		refusedEpoch: map[epochRef]struct{}{},
 		sendQ:        make(chan map[string]any, sendQueueDepth),
+		joining:      true,
 	}
 }
 
@@ -223,8 +234,12 @@ func (s *Session) Start(ctx context.Context) {
 	// Backlog: ops authored between open and resolution missed the
 	// fan-out window (OnRemote hooked after); history replays them.
 	for _, op := range s.log.History() {
+		s.joining = false // it was edited before the session began
 		s.markSeen(op)
 		s.enqueueMust(opEnvelopeOf(op))
+	}
+	if s.joining {
+		time.AfterFunc(joinWait, func() { s.ed.PostRemote(s.stopJoining) })
 	}
 	go s.sendLoop()
 	go s.cfg.Relay.Watch(s.ctx, s.channel, s.onEvent, s.onConnect, s.onDisconnect)
@@ -252,7 +267,9 @@ func (s *Session) OnSaved(saved []byte) {
 		epoch := s.log.BeginNewEpoch()
 		s.mu.Lock()
 		s.seen = map[opKey]struct{}{}
+		s.joinedAt = nil
 		s.epochHash = hash
+		s.joining = false
 		live := s.live
 		s.mu.Unlock()
 		if live {
@@ -286,6 +303,19 @@ func (s *Session) onLocalOp(op editors.Op) {
 	}
 	s.markSeen(op)
 	s.enqueue(encodeOp(data))
+	s.stopJoining()
+}
+
+// stopJoining makes this peer take part with the tree it has, and asks the
+// others for what it has missed.
+func (s *Session) stopJoining() {
+	s.mu.Lock()
+	was := s.joining && !s.closed
+	s.joining = false
+	s.mu.Unlock()
+	if was {
+		s.sendHello()
+	}
 }
 
 // opEnvelopeOf marshals for backlog replay; failures drop that op from
@@ -439,6 +469,8 @@ func (s *Session) handle(in inbound) {
 		s.handleEpoch(in)
 	case kindPresence:
 		s.notePeer(in.peer)
+	case kindTree:
+		s.handleTree(in)
 	}
 }
 
@@ -474,6 +506,7 @@ func (s *Session) handleOp(in inbound) {
 	key := opKey{author: op.Author(), stamp: op.LTS()}
 	s.mu.Lock()
 	_, dup := s.seen[key]
+	dup = dup || op.LTS() <= s.joinedAt[op.Author()] // it is in the tree already
 	if !dup {
 		s.seen[key] = struct{}{}
 	}
@@ -496,6 +529,10 @@ func (s *Session) handleHello(in inbound) {
 	}
 	if in.actor != "" {
 		s.notePeer(in.actor)
+	}
+	if in.join {
+		s.welcome(in.peer)
+		return
 	}
 	if in.epoch != s.log.Epoch() {
 		if in.epoch > s.log.Epoch() {
@@ -537,6 +574,52 @@ func (s *Session) handleHello(in inbound) {
 	if resent {
 		s.sendHello()
 	}
+}
+
+// welcome gives a newcomer this peer's tree. Of two newcomers the one with the
+// lower id does, so that one tree is taken and not two exchanged.
+func (s *Session) welcome(newcomer string) {
+	s.mu.Lock()
+	me, joining := s.peerID, s.joining
+	s.mu.Unlock()
+	if newcomer == me || joining && newcomer < me {
+		return
+	}
+	tree, err := s.ed.DocSnapshot()
+	if err != nil {
+		log.Printf("collab: %s: snapshot: %v", s.channel, err)
+		return
+	}
+	s.enqueue(encodeTree(newcomer, savedHash([]byte(s.ed.SavedSource())), tree))
+}
+
+// handleTree takes the tree of somebody who was there first, if this peer still
+// waits for one and both opened the same saved text.
+func (s *Session) handleTree(in inbound) {
+	s.mu.Lock()
+	mine := s.joining && in.to == s.peerID
+	s.mu.Unlock()
+	if !mine || !s.acceptActor(in) {
+		return
+	}
+	if in.hash != savedHash([]byte(s.ed.SavedSource())) {
+		s.stopJoining()
+		return
+	}
+	if err := s.ed.AdoptSnapshot([]byte(in.tree), s.cfg.ResolveEmbed); err != nil {
+		log.Printf("collab: %s: the tree of %q was not taken: %v", s.channel, in.actor, err)
+		s.stopJoining()
+		return
+	}
+	s.mu.Lock()
+	s.joining = false
+	s.joinedAt = s.log.VersionVector()
+	if s.log.Epoch() > 0 {
+		s.epochHash = in.hash
+	}
+	s.mu.Unlock()
+	s.notePeer(in.actor)
+	s.sendHello()
 }
 
 // handleEpoch adopts a save announcement newer than ours once the saved
@@ -609,6 +692,7 @@ func (s *Session) finishEpochRead(in inbound, data []byte, err error) {
 			if s.log.AdoptEpoch(in.epoch) {
 				s.mu.Lock()
 				s.seen = map[opKey]struct{}{}
+				s.joinedAt = nil
 				s.epochHash = in.hash
 				s.mu.Unlock()
 				if s.cfg.OnAdopted != nil {
@@ -649,8 +733,13 @@ func (s *Session) sendHello() {
 	s.mu.Lock()
 	live := s.live
 	hash := s.epochHash
+	joining, me := s.joining, s.peerID
 	s.mu.Unlock()
 	if !live {
+		return
+	}
+	if joining {
+		s.enqueue(encodeJoin(me, s.log.Epoch(), hash, s.log.VersionVector()))
 		return
 	}
 	s.enqueue(encodeHello(s.log.Epoch(), hash, s.log.VersionVector()))
