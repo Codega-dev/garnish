@@ -123,6 +123,9 @@ func (p *Page) notice() *notice {
 	if n := p.problems[p.active]; n != nil {
 		return n
 	}
+	if n := p.pictureNotice(); n != nil {
+		return n
+	}
 	if p.general != nil {
 		return p.general
 	}

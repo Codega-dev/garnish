@@ -270,6 +270,36 @@ func TestSignaturesWithoutAProof(t *testing.T) {
 	}
 }
 
+// Somebody a page names whose account has no name learns that they cannot sign,
+// and is never asked to sign in again for it.
+func TestAnAccountWithoutANameCannotSign(t *testing.T) {
+	proofs := 0
+	r := open(t, setup{opts: Options{SigningProof: func(func(string, error)) { proofs++ }}, srv: func(s *wikifake.Server) {
+		s.Signs = signState(false)
+		s.Signs["cannot_sign"] = map[string]any{"reason": "no_name", "message": "your account has no name", "pages": []any{"about.md"}}
+	}})
+	r.draft("d1")
+	r.menu("Signatures…")
+	r.until("the state", func() bool { return r.visible("wiki-sign-view") })
+	contains(t, "note", r.text("wiki-sign-note"), "You cannot sign “About us”", "no name", "administrator")
+	sign := r.widget("wiki-signatures-sign").(*inputs.Button)
+	if sign.Enabled || r.visible("wiki-signatures-title") {
+		t.Error("the dialog offers to sign")
+	}
+	r.press("wiki-signatures-sign")
+	r.p.sign()
+	if proofs != 0 || r.isOpen("wiki-ask-dialog") || len(r.srv.Requests("sign")) != 0 {
+		t.Error("the person was asked to sign in again")
+	}
+	// Another reason is told in the server's words; nobody waits for them: nothing is.
+	c := &wikifs.CannotSign{Reason: "other", Message: "the moon is full", Pages: []string{"/about.md"}}
+	contains(t, "another reason", r.p.cannotSign(wikifs.SignatureState{CannotSign: c}), "the moon is full")
+	c.Pages = nil
+	if got := r.p.cannotSign(wikifs.SignatureState{CannotSign: c}); got != "" {
+		t.Errorf("with nothing to sign: %q", got)
+	}
+}
+
 // With one, pressing Sign asks, fetches a proof for that call, sends exactly
 // the caller's pages, and keeps nothing.
 func TestSigningTakesAFreshProofEachTime(t *testing.T) {

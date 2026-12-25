@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -293,17 +291,32 @@ type SignaturePage struct {
 	} `json:"signed"`
 }
 
+// ReasonNoName is the CannotSign.Reason of an account without a name, which a
+// signature needs.
+const ReasonNoName = "no_name"
+
+// CannotSign is why somebody a page names cannot sign it. Message is the
+// server's; a client tests Reason. Pages are FS paths.
+type CannotSign struct {
+	Reason  string   `json:"reason"`
+	Message string   `json:"message"`
+	Pages   []string `json:"pages"`
+}
+
 // SignatureState is a draft's wiki.signatures.state. Row is the whole answer,
 // for the plugin's served view.
 type SignatureState struct {
-	Available bool            `json:"available"`
-	Message   string          `json:"message"`
-	Requested bool            `json:"requested"`
-	Satisfied bool            `json:"satisfied"`
-	CanSign   bool            `json:"can_sign"`
-	LastTitle string          `json:"last_title"`
-	Pages     []SignaturePage `json:"pages"`
-	Row       map[string]any  `json:"-"`
+	Available bool   `json:"available"`
+	Message   string `json:"message"`
+	Requested bool   `json:"requested"`
+	Satisfied bool   `json:"satisfied"`
+	CanSign   bool   `json:"can_sign"`
+	// CannotSign says why the caller cannot sign the Pages that wait for them. It
+	// is nil when nothing about the caller stands in the way.
+	CannotSign *CannotSign     `json:"cannot_sign"`
+	LastTitle  string          `json:"last_title"`
+	Pages      []SignaturePage `json:"pages"`
+	Row        map[string]any  `json:"-"`
 }
 
 // Signatures reads who has signed a draft and who still has to.
@@ -318,6 +331,11 @@ func (w *WikiFS) Signatures(ref files.Ref, done func(SignatureState, error)) {
 		}
 		for i := range s.Pages {
 			s.Pages[i].Path = cleanPath(s.Pages[i].Path)
+		}
+		if s.CannotSign != nil {
+			for i, p := range s.CannotSign.Pages {
+				s.CannotSign.Pages[i] = cleanPath(p)
+			}
 		}
 		done(s, err)
 	})
@@ -381,7 +399,8 @@ func (w *WikiFS) Sign(ref files.Ref, title string, pages []SignaturePage, proof 
 
 // StoreImage puts an uploaded file (a confirmed Files id) into the draft as an
 // image of page p, and answers the reference the page must use, which differs
-// from image when that name was taken (wiki.image.save).
+// from image when that name was taken (wiki.image.save). It is for a plugin that
+// AddImage says has no links.
 func (v *View) StoreImage(p, image, fileID string, done func(ref string, err error)) {
 	if v.ref == "" {
 		v.w.enqueue(func() { done("", ErrNoDraft) })
@@ -453,35 +472,4 @@ func (w *WikiFS) readPDF(ctx context.Context, c conn, ref files.Ref, rel string)
 	}
 	data, err := w.readStored(ctx, c, a.FileID, maxPDFBytes)
 	return a.Name, data, err
-}
-
-// readStored reads a file of the Files store as the caller.
-func (w *WikiFS) readStored(ctx context.Context, c conn, id string, limit int64) ([]byte, error) {
-	raw, err := gql.New(c.base+"/query", c.token).Execute(ctx, `query($id: ID!) { filesDownloadURL(id: $id) }`, map[string]any{"id": id})
-	if err != nil {
-		return nil, fmt.Errorf("wiki file: %w", err)
-	}
-	var link struct {
-		URL string `json:"filesDownloadURL"`
-	}
-	if err := json.Unmarshal(raw, &link); err != nil {
-		return nil, fmt.Errorf("wiki file: %w", err)
-	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, link.URL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("wiki file: %w", err)
-	}
-	resp, err := w.http.Do(hr)
-	if err != nil {
-		return nil, fmt.Errorf("wiki file: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("wiki file: %s", resp.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err == nil && int64(len(b)) > limit {
-		err = fmt.Errorf("wiki file: larger than %d bytes", limit)
-	}
-	return b, err
 }

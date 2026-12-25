@@ -106,7 +106,7 @@ const maxImageBytes = 25 << 20
 const imageReads = 6
 
 // FetchDocRelativeAsync reads the images a page shows, by the references the
-// page uses, at this ref (wiki.image.read, then the file as the caller). done
+// page uses, at this ref (wiki.image.read, then the link it answers). done
 // runs once, on a background goroutine, with the bytes of those that were
 // found; an address that is no path (icon:, data:, https:) is not asked about. On
 // a wiki that is only read (ErrReadOnlyStore) the pages are files of the Files
@@ -148,20 +148,6 @@ func (v *View) FetchDocRelativeAsync(ctx context.Context, docPath string, refs [
 		}
 		done(out)
 	}()
-}
-
-// readImage reads one page image, nil when the page names a file that is not
-// there.
-func (w *WikiFS) readImage(ctx context.Context, c conn, ref files.Ref, slug, image string) ([]byte, error) {
-	var at struct {
-		FileID  string `json:"file_id"`
-		Missing bool   `json:"missing"`
-	}
-	req := map[string]any{"slug": slug, "ref": image, "draft": string(ref)}
-	if err := w.call(c, "image.read", req, &at); err != nil || at.Missing || at.FileID == "" {
-		return nil, err
-	}
-	return w.readStored(ctx, c, at.FileID, maxImageBytes)
 }
 
 // Peeked is a page as Peek read it. Adopt makes Version the base of the next

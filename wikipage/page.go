@@ -90,9 +90,12 @@ type Page struct {
 
 	people    map[string]string // names by user id, "" when asked and not known
 	askPeople []string
+	askMe     bool           // the person's own name is wanted
 	moves     []*movedReview // pages whose comments have yet to follow them
 	// atSuggestion is the page to show the first suggestion of once it is open.
 	atSuggestion string
+	pictures     []*picture // being stored, or waiting to be tried again
+	sending      *picture
 	errorsShown  int // errors of the page in front, as the bar last said
 
 	live     liveState
@@ -294,7 +297,7 @@ func (p *Page) connect(b Binding) {
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
 	p.timers, p.moves = nil, nil
-	p.people, p.askPeople = map[string]string{}, nil
+	p.people, p.askPeople, p.askMe = map[string]string{}, nil, false
 	p.docs.DropReviews()
 	p.closeReviews()
 	p.useRef("")
@@ -323,6 +326,7 @@ func (p *Page) load() {
 	p.loadSchema()
 	p.loadPages()
 	p.listen()
+	p.sync() // it says that it loads
 }
 
 func (p *Page) close() {
@@ -350,6 +354,7 @@ func (p *Page) useRef(ref files.Ref) {
 	p.problems, p.missing, p.general = map[string]*notice{}, nil, nil
 	p.newRef, p.opening = true, opening{}
 	p.reading, p.wanted = map[string]bool{}, ""
+	p.pictures, p.sending = nil, nil
 	p.metas, p.heads = map[string]*editors.MetaPanel{}, map[string][]heading{}
 	p.applyMode()
 	p.unlisted = nil

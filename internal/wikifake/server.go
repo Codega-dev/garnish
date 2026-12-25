@@ -55,16 +55,24 @@ type Server struct {
 	// ReadOnly answers as the plugin does over its server backend, which only
 	// reads: what needs more is refused, and Images are files of the Files store.
 	ReadOnly bool
-	PDFBytes []byte // wiki.pdf's file; nil: the handler is not served
-	Quiet    bool   // publish no events
+	// OldImages answers images as the plugin did before it had links: by Files ids,
+	// for people with a grant on Files, and only for published pages.
+	OldImages bool
+	// DeadLinks is how many of the next uses of a link are refused, as after its time.
+	DeadLinks int
+	PDFBytes  []byte // wiki.pdf's file; nil: the handler is not served
+	Quiet     bool   // publish no events
 	// Reviews are the stored reviews: draft → page → JSON. Now is the clock their
 	// times come from; it moves on by a second with each change.
 	Reviews map[string]map[string]string
 	Now     int64
 	// Users names the person behind each token; Token is "u1".
 	Users map[string]string
-	// Names are people's names by user id.
+	// Names are people's names by user id. Nil is a person whose role has no grant
+	// on Users, as the wiki's own roles have none: they are told only their own.
 	Names map[string]string
+	// OwnNames are the names of the people behind the tokens, by user id.
+	OwnNames map[string]string
 	// ReviewDown, when set, is why reviews cannot be written: the review handlers
 	// fail, and a save answers it as review_error.
 	ReviewDown string
@@ -76,6 +84,7 @@ type Server struct {
 	log     []Request
 	blobs   map[string]string // version → source
 	uploads map[string][]byte
+	tickets map[string]ticket // uploads by link, by their secret
 	next    int
 }
 
@@ -90,6 +99,7 @@ func New(pages map[string]string) *Server {
 		Images:  map[string][]byte{},
 		blobs:   map[string]string{},
 		uploads: map[string][]byte{},
+		tickets: map[string]ticket{},
 		Reviews: map[string]map[string]string{},
 		Now:     1_798_000_000,
 		Users:   map[string]string{Token: "u1"},
@@ -164,6 +174,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/subscriptions":
 		s.Subs.ServeHTTP(w, r)
 		return
+	case strings.HasPrefix(r.URL.Path, linkPath):
+		s.useLink(w, r)
+		return
 	case strings.HasPrefix(r.URL.Path, "/blob/"):
 		s.mu.Lock()
 		id := strings.TrimPrefix(r.URL.Path, "/blob/")
@@ -191,8 +204,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	caller := s.Users[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+	// omni looks at the grants before it asks the plugin, and an old role has none
+	// for a new handler.
+	old := s.OldImages && op == "image.upload"
 	s.mu.Unlock()
-	if caller == "" {
+	if caller == "" || old {
 		http.Error(w, "not authorized to invoke "+op, http.StatusForbidden)
 		return
 	}
@@ -208,7 +224,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if plugin {
 			body, after = s.handle(op, req, caller)
 		} else {
-			body = map[string]any{"data": s.query(str(req, "query"), req)}
+			q := str(req, "query")
+			if what := s.notGranted(q); what != "" {
+				body = map[string]any{"data": nil, "errors": []any{map[string]any{"message": "not authorized to " + what}}}
+			} else {
+				body = map[string]any{"data": s.query(q, req, caller)}
+			}
 		}
 		if ref, no := body.(refusal); no {
 			status, body = http.StatusBadGateway, map[string]string{"code": ref.code, "message": ref.message}
@@ -255,8 +276,26 @@ func strs(m map[string]any, k string) []string {
 	return out
 }
 
+// notGranted is what a wiki role may not do of a GraphQL document, "" when it may
+// all of it. The roles have no grant outside the wiki.
+func (s *Server) notGranted(q string) string {
+	files := s.OldImages || s.ReadOnly || s.PDFBytes != nil
+	switch {
+	case strings.Contains(q, "users("):
+		if s.Names == nil {
+			return "read Users"
+		}
+	case strings.Contains(q, "viewer"), files:
+	case strings.Contains(q, "groups"):
+		return "read Groups"
+	default:
+		return "read Files"
+	}
+	return ""
+}
+
 // query answers the Files store's GraphQL.
-func (s *Server) query(q string, req map[string]any) map[string]any {
+func (s *Server) query(q string, req map[string]any, caller string) map[string]any {
 	vars, _ := req["variables"].(map[string]any)
 	switch {
 	case strings.Contains(q, "filesDownloadURL"):
@@ -274,7 +313,7 @@ func (s *Server) query(q string, req map[string]any) map[string]any {
 	case strings.Contains(q, "groups"):
 		return map[string]any{"groups": []any{map[string]any{"id": "g1"}}}
 	case strings.Contains(q, "viewer"):
-		return map[string]any{"viewer": map[string]any{"id": "u1"}}
+		return map[string]any{"viewer": map[string]any{"id": caller, "name": s.OwnNames[caller]}}
 	case strings.Contains(q, "users("):
 		out := []any{}
 		for _, id := range strs(vars, "ids") {
@@ -407,9 +446,15 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		if s.Images[file] == nil {
 			return map[string]any{"path": file, "missing": true}, nil
 		}
-		return map[string]any{"path": file, "file_id": file}, nil
+		out := map[string]any{"path": file, "file_id": file}
+		if !s.OldImages {
+			out["url"], out["expires_at"] = s.link("get", file), s.linkEnd()
+		}
+		return out, nil
+	case "image.upload":
+		return s.uploadLink(req, caller), nil
 	case "image.save":
-		return s.saveImage(draft, req)
+		return s.saveImage(draft, req, caller)
 	case "pdf":
 		if s.PDFBytes != nil {
 			return map[string]any{"file_id": "the.pdf", "name": "Page.pdf"}, nil
@@ -455,20 +500,6 @@ func imagePath(slug, ref string) string {
 		return "static" + ref
 	}
 	return path.Join(path.Dir(slug), ref)
-}
-
-func (s *Server) saveImage(draft string, req map[string]any) (any, func()) {
-	if _, ok := s.Pages[""][str(req, "slug")+".md"]; !ok {
-		return refusal{"NOT_FOUND", "wiki: page not found: " + str(req, "slug")}, nil
-	}
-	ref := str(req, "ref")
-	ext := path.Ext(ref)
-	for n := 1; s.Images[imagePath(str(req, "slug"), ref)] != nil; n++ {
-		ref = strings.TrimSuffix(str(req, "ref"), ext) + "_" + strconv.Itoa(n) + ext
-	}
-	file := imagePath(str(req, "slug"), ref)
-	s.Images[file] = s.uploads[str(req, "file_id")]
-	return map[string]any{"draft": draft, "path": file, "ref": ref, "written": true}, func() { s.announce(draft, file) }
 }
 
 func (s *Server) pagePath(branch map[string]string, req map[string]any) map[string]any {

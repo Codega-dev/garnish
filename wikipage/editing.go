@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"mime"
 	"path"
 	"strings"
-	"time"
 
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/docpage"
@@ -113,127 +111,6 @@ func hostDiagnostics(found []wikifs.Finding) []editors.HostDiagnostic {
 		out = append(out, d)
 	}
 	return out
-}
-
-// errUploading is the editor's answer to an image: it is inserted when the wiki
-// has stored it, and not before.
-var errUploading = errors.New("the image is being stored, and appears when that is done")
-
-// maxUpload is the largest image the plugin takes.
-const maxUpload = 25 << 20
-
-// imageStaging is where the plugin expects uploads, and clears them.
-const imageStaging = ".wiki-images/uploads"
-
-// insertImage stores an image that was pasted, dropped or picked, and then
-// inserts it with the reference the wiki gave it, after the block the caret was
-// in. When storing fails nothing is inserted. An image kept inside the page as
-// a data: address becomes the stored one instead.
-func (p *Page) insertImage(file string, ed *editors.Editor, data []byte, ext string) (string, error) {
-	fail := func(text string) {
-		p.opts.Notify.Error("image:"+file, "The image was not added: "+text)
-	}
-	if !p.canEdit() {
-		return "", errors.New("this page is read only")
-	}
-	if len(data) > maxUpload {
-		fail("it is larger than 25 MB")
-		return "", errors.New("the image is larger than 25 MB")
-	}
-	ext = strings.TrimPrefix(strings.ToLower(ext), ".")
-	stem := strings.TrimSuffix(path.Base(file), ".md")
-	if isFolderPage(file) {
-		if stem = path.Base(path.Dir(file)); stem == "/" {
-			stem = "home"
-		}
-	}
-	name := stem + "." + ext
-	view, store := p.view, p.store
-	block := topBlock(ed)
-	inline := inlineImage(ed, data)
-	p.opts.Notify.Progress("image:"+file, "Storing the image…")
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		id, err := store.UploadToFolder(ctx, imageStaging, name, mime.TypeByExtension("."+ext), data)
-		p.post(func() {
-			if p.view != view || p.docs.EditorAt(file) != ed {
-				p.opts.Notify.Clear("image:" + file)
-				return
-			}
-			if err != nil {
-				fail(err.Error())
-				return
-			}
-			view.StoreImage(file, "images/"+name, id, func(ref string, err error) {
-				if p.view != view || p.docs.EditorAt(file) != ed {
-					p.opts.Notify.Clear("image:" + file)
-					return
-				}
-				if err != nil {
-					fail(imageRefused(err))
-					return
-				}
-				if err := p.docs.CacheImage(file, ref, data); err != nil {
-					p.opts.Notify.Warning("image:"+file, "The image is stored, but it cannot be shown here: "+err.Error())
-				} else {
-					p.opts.Notify.Success("image:"+file, "Added the image")
-				}
-				if inline != "" && ed.ReplaceImageAddress(inline, ref) > 0 {
-					return
-				}
-				insertAfter(ed, block, ref)
-			})
-		})
-	}()
-	return "", errUploading
-}
-
-func imageRefused(err error) string {
-	var pe *wikifs.PluginError
-	if errors.As(err, &pe) && pe.Code == "NOT_FOUND" {
-		return "the server stores images only for pages that are already published"
-	}
-	return plain(err)
-}
-
-// topBlock is the block of the document the caret is in, "" when there is none.
-func topBlock(ed *editors.Editor) string {
-	for _, b := range ed.Doc.Children() {
-		if editors.FindNode(b, ed.Selection.Focus.NodeID) != nil {
-			return b.NodeID()
-		}
-	}
-	return ""
-}
-
-// inlineImage is the data: address of an image of the document that holds
-// exactly data, "" when none does.
-func inlineImage(ed *editors.Editor, data []byte) string {
-	for _, leaf := range editors.LeavesInOrder(ed.Doc) {
-		if u, _ := leaf.Attr("url").(string); strings.HasPrefix(u, "data:") && dataURL(u) == string(data) {
-			return u
-		}
-	}
-	return ""
-}
-
-// insertAfter inserts an image after the block it was meant for, and leaves the
-// caret where the person has put it since.
-func insertAfter(ed *editors.Editor, block, ref string) {
-	here := ed.Selection
-	moved := topBlock(ed) != block
-	if b := editors.FindNode(ed.Doc, block); b != nil && moved {
-		at := editors.Position{NodeID: block}
-		if leaves := editors.LeavesInOrder(b); len(leaves) > 0 {
-			at.NodeID = leaves[0].NodeID()
-		}
-		ed.Selection = editors.Range{Anchor: at, Focus: at}
-	}
-	ed.InsertImageBlock(ref, "")
-	if moved && editors.FindNode(ed.Doc, here.Focus.NodeID) != nil {
-		ed.Selection = here
-	}
 }
 
 // imageHost answers the image dialog of the page at path.

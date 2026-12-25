@@ -486,3 +486,23 @@ func TestWithoutLiveUpdates(t *testing.T) {
 		})
 	}
 }
+
+// Without a grant to read accounts, as with the wiki's own roles, a person still
+// sees their own name, and never another's.
+func TestOwnName(t *testing.T) {
+	const me, other = "6f1c2a34-0000-4000-8000-0000000000aa", "6f1c2a34-0000-4000-8000-0000000000bb"
+	r := open(t, setup{bind: func(b *Binding) { b.Viewer = Viewer{ID: me} }, srv: func(s *wikifake.Server) {
+		s.Users = map[string]string{wikifake.Token: me}
+		s.OwnNames = map[string]string{me: "Ada Moss"}
+	}})
+	if got := r.p.personName(me); got != "You" {
+		t.Errorf("before the answer: %q", got)
+	}
+	r.p.personName(other)
+	r.until("the name", func() bool { return r.p.personName(me) == "Ada Moss" })
+	r.until("both questions", func() bool { return len(r.srv.Requests("query")) == 2 })
+	r.quiet(50 * time.Millisecond)
+	if got := r.p.personName(other); got != nobodyKnown {
+		t.Errorf("the other is %q", got)
+	}
+}

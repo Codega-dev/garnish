@@ -400,6 +400,10 @@ func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
 	if !s.Available {
 		notes = append(notes, "Signing is not set up on this server. "+s.Message)
 	}
+	cannot := p.cannotSign(s)
+	if cannot != "" {
+		notes = append(notes, cannot)
+	}
 	if s.CanSign && p.opts.SigningProof == nil {
 		notes = append(notes, noSigning)
 	}
@@ -409,6 +413,8 @@ func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
 		b.SetEnabled(on)
 		tip := ""
 		switch {
+		case cannot != "":
+			tip = cannot
 		case !s.CanSign:
 			tip = "Nothing here waits for your signature"
 		case p.opts.SigningProof == nil:
@@ -425,11 +431,28 @@ func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
 	}
 }
 
+// cannotSign says why the person cannot sign pages that wait for them, "" when
+// nothing about them stands in the way or no page does wait.
+func (p *Page) cannotSign(s wikifs.SignatureState) string {
+	c := s.CannotSign
+	if c == nil || len(c.Pages) == 0 {
+		return ""
+	}
+	if c.Reason != wikifs.ReasonNoName {
+		return "You cannot sign: " + c.Message + "."
+	}
+	names := make([]string, len(c.Pages))
+	for i, pg := range c.Pages {
+		names[i] = p.PageTitle(pg)
+	}
+	return "You cannot sign " + andList(names) + " yet: your account has no name, and a signature needs one. Ask an administrator to add your name."
+}
+
 // mySignatures are the pages of the draft the signed-in person has signed. The
 // server's answer names people by address and name, not by id, so this can only
 // offer to withdraw; the server takes back nobody else's.
 func (p *Page) mySignatures() []string {
-	name := strings.TrimSpace(p.bind.Viewer.Name)
+	name := strings.TrimSpace(p.myName())
 	var out []string
 	for _, pg := range p.review.signs.Pages {
 		for _, s := range pg.Signed {

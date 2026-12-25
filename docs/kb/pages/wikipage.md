@@ -36,9 +36,11 @@ keeps its tabs, and an address waits until there is a token.
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
-their id. With no id comments cannot be written, and nobody else's is used. Other
-people's names are asked of the server by id; until they are in, and for an id it does
-not know, the page says Somebody.
+their id. With no id comments cannot be written, and nobody else's is used. The
+person's own name is asked of the server when the host does not give it. Other
+people's names are asked by id; until they are in, and for an id it does not know, the
+page says Somebody. The wiki's roles hold no grant to read accounts, so with them
+alone everybody else is Somebody: a role with `read users` beside them shows names.
 
 ## Drafts
 
@@ -120,10 +122,33 @@ opens no such session. Without the grant drafts are edited alone.
   as they are, byte for byte.
 - **Links** complete to pages and headings, and are inserted as clean URLs.
 - **Images** are stored first and inserted when that is done, with the name the
-  wiki gave them. The plugin stores images only for pages that are published.
+  wiki gave them; see [Images](#images).
 - **New pages** ask for a title; the server names the file.
 - **Rename, move and delete** list the links into the page and change them in the
   same save. A signed page, or one whose images lie beside it, does not move.
+
+## Images
+
+No grant on the Files store is needed: images travel by short links the plugin answers
+([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md#images-without-a-grant-on-files)).
+
+- **Showing one:** `wiki.image.read` answers a link, which is read at once. A link that
+  is over or refused is asked for again, once. An image that a co-editor puts in is
+  read when it arrives.
+- **Adding one** (pasted, dropped, or picked in the image dialog): `wiki.image.upload`
+  answers a link, the bytes go there, and `wiki.image.save` commits them. When the
+  plugin does not accept the upload it is sent once more. Several go one at a time and
+  stand in the page in their order. One that takes the place of an image kept inside
+  the page, or of a missing one that is selected, replaces it.
+- **invariant:** a link goes with no credential, is used once, and is in no field, log
+  or message.
+- **When it fails** nothing is inserted. The picture stays while the page is open, and
+  the bar offers to try again or to leave it out.
+- PNG, JPEG, GIF, WebP and BMP up to 25 MiB are taken, told by their content. SVG and
+  anything else is refused in words before a request is made. The file picker of
+  glimmer's editor still lists SVG files.
+- A plugin from before links, or a role without the new handler, gets the picture
+  through the Files store as before, which takes a grant there.
 
 ## Addresses
 
@@ -142,6 +167,9 @@ way. An address that leads nowhere says so, and offers to find or create a page.
 `X-Omni-Signing-Proof` header of that one call. garnish has no such dialog yet,
 so it leaves `SigningProof` unset. The state, withdrawing and asking for
 signatures work.
+
+Somebody a page names whose account has no name cannot sign. The dialog says so
+(`cannot_sign`) with Sign off, so nobody signs in again for nothing.
 
 ## See also
 

@@ -3,7 +3,9 @@ package docpage
 import (
 	"context"
 	"image"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -11,6 +13,10 @@ import (
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/editors"
 )
+
+// elsewhereRe matches an address that is no file beside the document: one with a
+// scheme, another host, or a heading.
+var elsewhereRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*:|//|#)`)
 
 // imageRefRe captures the URL of a markdown image, ![alt](url).
 var imageRefRe = regexp.MustCompile(`!\[[^\]]*\]\(([^)\s]+)`)
@@ -35,6 +41,9 @@ type storeImageLoader struct {
 	mu     sync.Mutex
 	cache  map[string]image.Image
 	absent map[string]bool // asked for, and not there
+	// late are the images the document has shown since it was fetched, which
+	// nobody has asked for: a co-editor put them in, or an undo brought them back.
+	late map[string]bool
 	// waiting is set while the document's images are being fetched, and anchor
 	// is the heading asked for meanwhile. Both belong to the UI goroutine.
 	waiting bool
@@ -42,7 +51,7 @@ type storeImageLoader struct {
 }
 
 func newStoreImageLoader() *storeImageLoader {
-	return &storeImageLoader{cache: map[string]image.Image{}, absent: map[string]bool{}}
+	return &storeImageLoader{cache: map[string]image.Image{}, absent: map[string]bool{}, late: map[string]bool{}}
 }
 
 func (l *storeImageLoader) Load(ref string) image.Image {
@@ -51,7 +60,69 @@ func (l *storeImageLoader) Load(ref string) image.Image {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.cache[ref] == nil && !l.absent[ref] && ref != "" && !elsewhereRe.MatchString(ref) {
+		l.late[ref] = true
+	}
 	return l.cache[ref]
+}
+
+// takeLate answers the late images, once.
+func (l *storeImageLoader) takeLate() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.late) == 0 {
+		return nil
+	}
+	refs := slices.Sorted(maps.Keys(l.late))
+	clear(l.late)
+	return refs
+}
+
+// keep caches what was fetched of refs, and remembers the others as not there.
+// It reports whether anything can be shown.
+func (l *storeImageLoader) keep(refs []string, blobs map[string][]byte) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	got := false
+	for ref, b := range blobs {
+		if img, err := canvas.DecodeImage(b); err == nil {
+			l.cache[ref], got = img, true
+		}
+	}
+	for _, ref := range refs {
+		l.absent[ref] = l.cache[ref] == nil
+		delete(l.late, ref)
+	}
+	return got
+}
+
+// fetchLateImages asks the backend for images that came into the open documents
+// after they were opened, and draws them when they are in.
+func (p *Page) fetchLateImages() {
+	fetcher, ok := p.fs.(ImageFetcher)
+	if !ok {
+		return
+	}
+	for docPath, l := range p.images {
+		ed := p.editorByPath[docPath]
+		if ed == nil || l.waiting {
+			continue
+		}
+		refs := l.takeLate()
+		if len(refs) == 0 {
+			continue
+		}
+		l.waiting = true
+		fetcher.FetchDocRelativeAsync(context.Background(), docPath, refs, func(blobs map[string][]byte) {
+			got := l.keep(refs, blobs)
+			ed.PostRemote(func() {
+				l.waiting = false
+				if got && p.editorByPath[docPath] == ed {
+					p.redrawImages(ed, blobs)
+				}
+			})
+		})
+	}
 }
 
 func (l *storeImageLoader) put(ref string, img image.Image) {
@@ -59,6 +130,7 @@ func (l *storeImageLoader) put(ref string, img image.Image) {
 	defer l.mu.Unlock()
 	l.cache[ref] = img
 	delete(l.absent, ref)
+	delete(l.late, ref)
 }
 
 // CacheImage gives the tab open on docPath the bytes of an image the host has
@@ -131,18 +203,7 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 	}
 	loader.waiting = true
 	fetcher.FetchDocRelativeAsync(context.Background(), docPath, refs, func(blobs map[string][]byte) {
-		gotAny := false
-		loader.mu.Lock()
-		for ref, b := range blobs {
-			if img, err := canvas.DecodeImage(b); err == nil {
-				loader.cache[ref] = img
-				gotAny = true
-			}
-		}
-		for _, ref := range refs {
-			loader.absent[ref] = loader.cache[ref] == nil
-		}
-		loader.mu.Unlock()
+		gotAny := loader.keep(refs, blobs)
 		ed.PostRemote(func() { loader.waiting = false })
 		if gotAny {
 			// Reload repoints the doc and must run on the UI thread

@@ -137,7 +137,7 @@ These splits keep that true. Do not undo them:
   `editors.RegisterFenceEmbed`.
 
 A remote backend that also implements `docpage.ImageFetcher` serves a
-document's relative images. For any other backend the page reads them from the
+document's relative images, also those that come into the text later from a co-editor. For any other backend the page reads them from the
 local disk.
 
 ## Comment margin
