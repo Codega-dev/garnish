@@ -34,6 +34,7 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
 | `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel | the page's settings, panel hidden |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
+| `OnDirty` | hears that a document's text starts or stops differing from what is saved | nothing |
 | `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
 | `Author` | the signed-in person's id, who signs comments and co-edits | the operating system's user |
 | `AuthorName` | the name shown for an author's id | the id |

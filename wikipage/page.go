@@ -91,6 +91,7 @@ type Page struct {
 	moves     []*movedReview // pages whose comments have yet to follow them
 	// atSuggestion is the page to show the first suggestion of once it is open.
 	atSuggestion string
+	errorsShown  int // errors of the page in front, as the bar last said
 
 	live     liveState
 	stopLive context.CancelFunc
@@ -198,6 +199,7 @@ func (p *Page) Wire(b Binding) {
 		Author:            func() string { return p.bind.Viewer.ID },
 		AuthorName:        p.personName,
 		OnReviewStatus:    p.sync,
+		OnDirty:           func(string) { p.sync() }, // errorsText
 		TabTitle:          p.PageTitle,
 		Labels: docpage.Labels{Explorer: "Pages", Root: "Home",
 			Prompt: "Choose a page to open it."},
@@ -646,6 +648,9 @@ func (p *Page) poll() {
 	}
 	p.wiki.Poll()
 	p.lookUpPeople()
+	if p.ref != "" && p.bar != nil && p.bar.pill.Errors() != p.errorsShown {
+		p.sync() // errorsText
+	}
 	now := time.Now()
 	var due []func()
 	p.timers = slices.DeleteFunc(p.timers, func(t timer) bool {

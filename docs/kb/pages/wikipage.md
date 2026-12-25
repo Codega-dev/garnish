@@ -50,8 +50,14 @@ What a person may do comes from `wiki.access`. Until it answers, and when it
 fails, the page is read only and says why. It is advice: a refusal by the server
 shows as one.
 
+The published listing and its search leave hidden pages out, as `wiki.tree` does; a
+hidden page opens by its address. In a draft hidden pages are listed dimmed.
+
 The bar shows what stands between the draft and its publication: errors, missing
-signatures and pending suggestions. A refused publish lists the pages at fault,
+signatures and pending suggestions. What it says of errors includes the page in
+front as it stands, which is what the badge beside it counts: errors in unsaved
+text, or older ones that are published already and do not stop the draft. A page
+that is read again is checked again and keeps its count until then. A refused publish lists the pages at fault,
 and each opens. One refused for suggestions goes to the first of them.
 
 ## Saving

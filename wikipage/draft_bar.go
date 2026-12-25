@@ -260,7 +260,8 @@ func (p *Page) statusText() string {
 			parts = append(parts, "You can comment")
 		}
 		if d := p.draftRow(p.ref); d != nil {
-			parts = append(parts, draftStatus(*d)...)
+			parts = append(parts, p.errorsText(*d))
+			parts = append(parts, draftStatus(*d)[1:]...)
 		} else if !p.draftsIn {
 			parts = append(parts, "Loading…")
 		}
@@ -268,7 +269,30 @@ func (p *Page) statusText() string {
 	return strings.Join(parts, " · ")
 }
 
-// draftStatus says what stands between a draft and its publication.
+// errorsText is one statement about errors, of the draft as it is saved and of
+// the page in front as it stands, which the badge beside it counts.
+func (p *Page) errorsText(d wikifs.Draft) string {
+	saved := draftStatus(d)[0]
+	n := p.bar.pill.Errors()
+	p.errorsShown = n
+	ed := p.docs.EditorAt(p.active)
+	switch {
+	case n == 0 || ed == nil:
+		return saved
+	case !ed.IsDirty() && d.Errors != nil && *d.Errors > 0:
+		return saved
+	case !ed.IsDirty() && d.Errors != nil:
+		// The published page has them too, so they do not stop a publish.
+		return count(n, "older error") + " on this page"
+	case !ed.IsDirty():
+		return count(n, "error") + " on this page"
+	case d.Errors != nil && *d.Errors > 0:
+		return count(n, "error") + " in your unsaved text, " + itoa(*d.Errors) + " in the saved draft"
+	}
+	return count(n, "error") + " in your unsaved text"
+}
+
+// draftStatus says what stands between a draft and its publication, errors first.
 func draftStatus(d wikifs.Draft) []string {
 	var out []string
 	switch {

@@ -394,6 +394,9 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 				b.SetVisible(dirty)
 				tabs.Repaint()
 			}
+			if p.Options.OnDirty != nil {
+				p.Options.OnDirty(e.Path)
+			}
 		})
 		// The "Double-click a file..." prompt is only useful while no
 		// editor tab is open; hide it once the first file opens.

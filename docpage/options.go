@@ -33,6 +33,9 @@ type Options struct {
 	// OnActivePath runs when another tab comes to the front, with its path; ""
 	// means no tab is open.
 	OnActivePath func(path string)
+	// OnDirty runs when the text of path starts or stops differing from what is
+	// saved.
+	OnDirty func(path string)
 	// OnOpenError hears that a file could not be opened. True means the host
 	// shows it; false, or nil, leaves it to the page's alert.
 	OnOpenError func(path string, err error) bool

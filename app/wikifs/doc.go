@@ -8,9 +8,9 @@
 // reads at that same ref. A page is written only against the version the host
 // read under the draft's ref: read a page with that ref before saving it.
 //
-// The listing is the plugin's: its order, its titles as labels, hidden pages
-// dimmed. A folder's own page (_index.md) labels the folder and is opened
-// through WikiFS.FolderPage.
+// The listing is the plugin's: its order, its titles as labels. Hidden pages are
+// dimmed in a draft and left out of the published listing. A folder's own page
+// (_index.md) labels the folder and is opened through WikiFS.FolderPage.
 //
 // A host that shows one draft at a time binds its explorer and its editors to
 // WikiFS.At of that draft: a files.FS whose listing, reads and writes all name
