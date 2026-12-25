@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/ricochet2200/glimmer/predicate"
 )
 
 // CatalogInput is what BuildCatalog needs from the server: the schema's
@@ -13,6 +15,9 @@ type CatalogInput struct {
 	Tables   []SchemaTable
 	Plugins  []PluginHandlers
 	Channels []ChannelDecl
+	// ConditionTables maps a lower-cased table name to its condition
+	// table (columns), when loaded.
+	ConditionTables map[string]ConditionTable
 }
 
 // SchemaTable is one table or ticket kind of the server schema.
@@ -52,6 +57,8 @@ type Section struct {
 // Catalog is the rows the role grid can show, in four sections.
 type Catalog struct {
 	Sections []Section
+	// Tables maps a lower-cased table name to its condition table.
+	Tables map[string]ConditionTable
 }
 
 // ColumnTitle returns the column title for an action in a section.
@@ -149,6 +156,7 @@ func BuildCatalog(in CatalogInput) Catalog {
 		{Resource: "schema", Label: "schema", Actions: []string{"write"}},
 		{Resource: "sharedfilters", Label: "sharedfilters", Actions: []string{"write"}},
 	}})
+	cat.Tables = in.ConditionTables
 	return cat
 }
 
@@ -159,6 +167,8 @@ type Rule struct {
 	Action      string
 	Effect      string // "allow" or "deny"
 	Conditional bool
+	// Condition is the stored predicate, nil for an unconditional rule.
+	Condition *predicate.Node
 }
 
 // CellState is a grid cell's resolved state.
@@ -170,11 +180,14 @@ const (
 	CellDeny
 )
 
-// Cell is one grid cell's resolved state plus whether any rule behind it
-// carries a condition.
+// Cell is one grid cell's resolved state plus the condition of its rule,
+// when exactly one rule backs it.
 type Cell struct {
 	State       CellState
 	Conditional bool
+	Condition   *predicate.Node
+	// Multi reports more than one stored rule backs this cell.
+	Multi bool
 }
 
 // CellKey identifies one grid cell by resource and action.
@@ -193,6 +206,9 @@ type Grid struct {
 	Resolved map[CellKey]Cell
 	Rules    []Rule
 	Other    []Rule
+	// Tables maps a resource (lower-cased table name) to its condition
+	// table, when the caller loaded columns. Nil when unknown.
+	Tables map[string]ConditionTable
 }
 
 // CellFor returns the cell for a resource/action, and whether the catalog
@@ -226,16 +242,24 @@ func (g Grid) hasCell(resource, action string) bool {
 // GridFromRules resolves rules onto the catalog: deny wins over allow in
 // a cell, and a rule outside the catalog goes to the Other rules section.
 func GridFromRules(cat Catalog, rules []Rule) Grid {
-	g := Grid{Catalog: cat, Resolved: map[CellKey]Cell{}, Rules: append([]Rule(nil), rules...)}
+	g := Grid{Catalog: cat, Resolved: map[CellKey]Cell{}, Rules: append([]Rule(nil), rules...), Tables: cat.Tables}
+	counts := map[CellKey]int{}
 	for _, r := range rules {
 		if !g.hasCell(r.Resource, r.Action) {
 			g.Other = append(g.Other, r)
 			continue
 		}
 		k := CellKeyFor(r.Resource, r.Action)
+		counts[k]++
 		c := g.Resolved[k]
-		if r.Conditional {
+		if r.Conditional || r.Condition != nil {
 			c.Conditional = true
+		}
+		if counts[k] == 1 {
+			c.Condition = cloneNode(r.Condition)
+		} else {
+			c.Multi = true
+			c.Condition = nil
 		}
 		if r.Effect == "deny" {
 			c.State = CellDeny
@@ -254,6 +278,11 @@ type Change struct {
 	Resource string
 	Action   string
 	Effect   string // "allow" or "deny"; empty for delete
+	// Condition is the condition to store. HasCondition distinguishes a
+	// stored condition from clearing it: with HasCondition false a write
+	// stores null.
+	Condition    *predicate.Node
+	HasCondition bool
 }
 
 const (
@@ -263,22 +292,28 @@ const (
 )
 
 // DiffRules returns the writes turning before into after, in catalog
-// order. Untouched cells produce no change; Conditional cells never do.
+// order. Untouched cells produce no change. A cell whose condition
+// changed (only, or with its state) produces an update carrying the new
+// condition, or clearing it when emptied; a cell whose state changed but
+// whose condition was not edited keeps its stored condition.
 func DiffRules(before, after Grid) []Change {
 	var out []Change
 	for _, s := range before.Catalog.Sections {
 		for _, r := range s.Rows {
 			for _, a := range r.Actions {
 				k := CellKeyFor(r.Resource, a)
-				b, _ := before.Resolved[k]
+				b, bok := before.Resolved[k]
 				af, ok := after.Resolved[k]
 				if !ok {
 					continue
 				}
-				if b.Conditional || af.Conditional {
+				if b.Conditional && !ConditionsAllowed(s.Name, a) {
 					continue
 				}
-				if b.State == af.State {
+				if !bok && b.State == CellNone && af.State == CellNone && !conditionEqual(b.Condition, af.Condition) {
+					// Unreachable in practice; kept for completeness.
+				}
+				if b.State == af.State && conditionEqual(b.Condition, af.Condition) {
 					continue
 				}
 				var held []Rule
@@ -287,21 +322,30 @@ func DiffRules(before, after Grid) []Change {
 						held = append(held, ru)
 					}
 				}
+				condChanged := !conditionEqual(b.Condition, af.Condition)
 				if len(held) == 0 {
 					if af.State != CellNone {
-						out = append(out, Change{Kind: ChangeCreate, Resource: r.Resource, Action: a, Effect: effectOf(af.State)})
+						out = append(out, Change{Kind: ChangeCreate, Resource: r.Resource, Action: a, Effect: effectOf(af.State), Condition: cloneNode(af.Condition), HasCondition: af.Condition != nil})
 					}
 					continue
 				}
 				if len(held) == 1 && af.State != CellNone {
-					out = append(out, Change{Kind: ChangeUpdate, RuleID: held[0].ID, Resource: r.Resource, Action: a, Effect: effectOf(af.State)})
+					ch := Change{Kind: ChangeUpdate, RuleID: held[0].ID, Resource: r.Resource, Action: a, Effect: effectOf(af.State)}
+					if condChanged {
+						ch.Condition = cloneNode(af.Condition)
+						ch.HasCondition = af.Condition != nil
+					} else {
+						ch.Condition = cloneNode(held[0].Condition)
+						ch.HasCondition = held[0].Condition != nil
+					}
+					out = append(out, ch)
 					continue
 				}
 				for _, ru := range held {
 					out = append(out, Change{Kind: ChangeDelete, RuleID: ru.ID, Resource: r.Resource, Action: a})
 				}
 				if af.State != CellNone {
-					out = append(out, Change{Kind: ChangeCreate, Resource: r.Resource, Action: a, Effect: effectOf(af.State)})
+					out = append(out, Change{Kind: ChangeCreate, Resource: r.Resource, Action: a, Effect: effectOf(af.State), Condition: cloneNode(af.Condition), HasCondition: af.Condition != nil})
 				}
 			}
 		}
@@ -353,12 +397,14 @@ func displayResource(r Row) string {
 }
 
 // Summary renders one sentence per action with an allow (resources in
-// catalog order), then one per deny, then the empty-grid line.
+// catalog order), then one per deny, then the empty-grid line. A cell
+// with a condition gets its own sentence restating the condition after
+// "when"; a legacy conditional cell without a stored node keeps
+// "(with a condition)".
 func Summary(g Grid) []string {
 	var allows []string
 	var denies []string
 	for _, s := range g.Catalog.Sections {
-		// Preserve row order; group by action within the section.
 		actions := []string{}
 		seen := map[string]bool{}
 		for _, r := range s.Rows {
@@ -374,6 +420,10 @@ func Summary(g Grid) []string {
 			for _, r := range s.Rows {
 				c, ok := g.CellFor(r.Resource, a)
 				if !ok || c.State != CellAllow {
+					continue
+				}
+				if c.Condition != nil {
+					allows = append(allows, fmt.Sprintf("Can %s %s when %s.", verbFor(s.Name, a), displayResource(r), summarizeCondition(c.Condition, conditionSchemaFor(g, r.Resource))))
 					continue
 				}
 				name := displayResource(r)
@@ -392,7 +442,11 @@ func Summary(g Grid) []string {
 				if !ok || c.State != CellDeny {
 					continue
 				}
-				denies = append(denies, fmt.Sprintf("Can never %s %s, whatever other roles say.", verbFor(s.Name, a), displayResource(r)))
+				line := fmt.Sprintf("Can never %s %s", verbFor(s.Name, a), displayResource(r))
+				if c.Condition != nil {
+					line += " when " + summarizeCondition(c.Condition, conditionSchemaFor(g, r.Resource))
+				}
+				denies = append(denies, line+", whatever other roles say.")
 			}
 		}
 	}
@@ -400,6 +454,16 @@ func Summary(g Grid) []string {
 		return []string{"This role allows nothing."}
 	}
 	return append(allows, denies...)
+}
+
+func conditionSchemaFor(g Grid, resource string) predicate.Schema {
+	if g.Tables == nil {
+		return nil
+	}
+	if t, ok := g.Tables[resource]; ok {
+		return ConditionSchema(t)
+	}
+	return nil
 }
 
 // RoleSummary is one GroupRoles row with its member count and deny flag.

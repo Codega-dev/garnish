@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"example.com/garnish/app/server/schemaadmin"
+	"github.com/ricochet2200/glimmer/predicate"
 )
 
 // LoadCatalogInputs reads the schema fragments (their DSL), the plugins'
@@ -30,6 +31,14 @@ func (c *Client) LoadCatalogInputs(ctx context.Context, schema *schemaadmin.Clie
 		}
 		for _, td := range resp.Tables {
 			in.Tables = append(in.Tables, SchemaTable{Name: td.Name, IsTicket: td.IsTicket, Fragment: f.Name})
+			ct := ConditionTable{Name: td.Name}
+			for _, fd := range td.Fields {
+				ct.Columns = append(ct.Columns, TableColumn{Name: fd.Name, Type: fd.Type, EnumValues: fd.EnumValues})
+			}
+			if in.ConditionTables == nil {
+				in.ConditionTables = map[string]ConditionTable{}
+			}
+			in.ConditionTables[strings.ToLower(td.Name)] = ct
 		}
 		for _, ch := range parseChannels(f.DSL) {
 			in.Channels = append(in.Channels, ch)
@@ -208,12 +217,20 @@ func (c *Client) LoadRole(ctx context.Context, roleID string) (RoleDetail, error
 		return RoleDetail{}, fmt.Errorf("access: decode role rules: %w", err)
 	}
 	for _, ru := range rrows.RolePermissions {
+		var cond *predicate.Node
+		if raw, ok := ru["conditions"].(map[string]any); ok {
+			var n predicate.Node
+			if b, err := json.Marshal(raw); err == nil && json.Unmarshal(b, &n) == nil {
+				cond = &n
+			}
+		}
 		detail.Rules = append(detail.Rules, Rule{
 			ID:          asString(ru["id"]),
 			Resource:    asString(ru["resource"]),
 			Action:      asString(ru["action"]),
 			Effect:      asString(ru["effect"]),
 			Conditional: ru["conditions"] != nil,
+			Condition:   cond,
 		})
 	}
 	mdata, err := c.query(ctx,
@@ -238,13 +255,23 @@ func (c *Client) ApplyChanges(ctx context.Context, roleID string, changes []Chan
 		var e error
 		switch ch.Kind {
 		case ChangeCreate:
+			input := map[string]any{"groupRoleId": roleID, "resource": ch.Resource, "action": ch.Action, "effect": ch.Effect}
+			if ch.HasCondition {
+				input["conditions"] = ch.Condition
+			}
 			_, e = c.query(ctx,
 				`mutation($input: RolePermissionsCreateInput!){ createRolePermissions(input: $input){ id } }`,
-				map[string]any{"input": map[string]any{"groupRoleId": roleID, "resource": ch.Resource, "action": ch.Action, "effect": ch.Effect}})
+				map[string]any{"input": input})
 		case ChangeUpdate:
+			input := map[string]any{"effect": ch.Effect}
+			if ch.HasCondition {
+				input["conditions"] = ch.Condition
+			} else {
+				input["conditions"] = nil
+			}
 			_, e = c.query(ctx,
 				`mutation($id: ID!, $input: RolePermissionsUpdateInput!){ updateRolePermissions(id: $id, input: $input){ id } }`,
-				map[string]any{"id": ch.RuleID, "input": map[string]any{"effect": ch.Effect}})
+				map[string]any{"id": ch.RuleID, "input": input})
 		case ChangeDelete:
 			_, e = c.query(ctx, `mutation($id: ID!){ deleteRolePermissions(id: $id) }`,
 				map[string]any{"id": ch.RuleID})
