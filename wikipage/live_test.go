@@ -110,6 +110,12 @@ func (m memRelay) Watch(ctx context.Context, channel string, onEvent func(collab
 	<-ctx.Done()
 }
 
+func (m memRelay) watchers(channel string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.subs[channel])
+}
+
 func (m memRelay) channels() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -156,7 +162,7 @@ func TestCoEditingADraft(t *testing.T) {
 	p.OpenDraft("d1")
 	both("the draft", func() bool { return p.ref == "d1" && p.active != "" })
 	p.openPath("/about.md", "")
-	both("both on the page", func() bool { return p.active == "/about.md" && len(relay.subs["doc.wiki.d1/about.md"]) == 2 })
+	both("both on the page", func() bool { return p.active == "/about.md" && relay.watchers("doc.wiki.d1/about.md") == 2 })
 	a.typeText("One. ")
 	both("the text to travel", func() bool { return strings.Contains(p.docs.EditorAt("/about.md").Source(), "One. Who we are.") })
 	a.p.SaveAll()

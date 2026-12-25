@@ -198,7 +198,7 @@ func TestDraftsDialog(t *testing.T) {
 	}})
 	r.until("the drafts", func() bool { return r.p.draftsIn })
 	r.menu("Drafts…")
-	r.until("the details", func() bool { return r.visible("wiki-drafts-view") && r.text("wiki-drafts-name") == "My draft" })
+	r.until("the details", func() bool { return r.p.review.draftView != nil && r.text("wiki-drafts-name") == "My draft" })
 	contains(t, "pages", r.text("wiki-drafts-pages"), "About us")
 	contains(t, "comments", r.text("wiki-drafts-comments"), "please look")
 	contains(t, "people", r.text("wiki-drafts-who"), "ada@example.com", "2026-12-20 09:30")
