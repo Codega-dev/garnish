@@ -105,6 +105,11 @@ func cloneNode(n *predicate.Node) *predicate.Node {
 	return &cp
 }
 
+// SummarizeCondition renders a condition in plain words for a table.
+func SummarizeCondition(n *predicate.Node, table ConditionTable) string {
+	return summarizeCondition(n, ConditionSchema(table))
+}
+
 // summarizeCondition renders a condition in plain words using schema labels.
 func summarizeCondition(n *predicate.Node, s predicate.Schema) string {
 	if n == nil {

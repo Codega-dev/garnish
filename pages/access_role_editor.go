@@ -10,6 +10,7 @@ import (
 	"example.com/garnish/app/server/schemaadmin"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/predicate"
 )
 
 // AccessRoleEditor edits one role's rules on a grid: one block per
@@ -32,6 +33,11 @@ type AccessRoleEditor struct {
 	detail      *inputs.Label
 	switchGroup *inputs.ButtonGroup
 	condMsg     *inputs.Label
+	condHost    *inputs.Container
+	ruleEditor  *inputs.RuleEditor
+	condLabel   *inputs.Label
+	condAlways  *inputs.Label
+	condBlock   *inputs.Label
 	summary     *inputs.Container
 	status      *inputs.Label
 	errLabel    *inputs.Label
@@ -75,6 +81,11 @@ func NewAccessRoleEditor() *AccessRoleEditor {
 	e.detail, _ = core.FindByID(e, "editor-detail").(*inputs.Label)
 	e.switchGroup, _ = core.FindByID(e, "editor-switch").(*inputs.ButtonGroup)
 	e.condMsg, _ = core.FindByID(e, "editor-conditional").(*inputs.Label)
+	e.condHost, _ = core.FindByID(e, "editor-condition").(*inputs.Container)
+	e.ruleEditor, _ = core.FindByID(e, "editor-rule-editor").(*inputs.RuleEditor)
+	e.condLabel, _ = core.FindByID(e, "editor-condition-label").(*inputs.Label)
+	e.condAlways, _ = core.FindByID(e, "editor-condition-always").(*inputs.Label)
+	e.condBlock, _ = core.FindByID(e, "editor-condition-blocked").(*inputs.Label)
 	e.summary, _ = core.FindByID(e, "editor-summary").(*inputs.Container)
 	e.status, _ = core.FindByID(e, "editor-status").(*inputs.Label)
 	e.errLabel, _ = core.FindByID(e, "editor-error").(*inputs.Label)
@@ -149,7 +160,7 @@ func cloneGrid(g access.Grid) access.Grid {
 	for k, v := range g.Resolved {
 		cells[k] = v
 	}
-	return access.Grid{Catalog: g.Catalog, Resolved: cells, Rules: append([]access.Rule(nil), g.Rules...), Other: append([]access.Rule(nil), g.Other...)}
+	return access.Grid{Catalog: g.Catalog, Resolved: cells, Rules: append([]access.Rule(nil), g.Rules...), Other: append([]access.Rule(nil), g.Other...), Tables: g.Tables}
 }
 
 func (e *AccessRoleEditor) readOnlyReason() string {
@@ -193,6 +204,12 @@ func (e *AccessRoleEditor) renderDetail() {
 		if e.switchGroup != nil {
 			e.switchGroup.SetVisible(e.readOnlyReason() == "")
 		}
+		if e.condHost != nil {
+			e.condHost.SetVisible(false)
+		}
+		if e.condBlock != nil {
+			e.condBlock.SetVisible(false)
+		}
 		return
 	}
 	section := sectionFor(e.catalog, e.selected.Resource)
@@ -201,14 +218,149 @@ func (e *AccessRoleEditor) renderDetail() {
 	}
 	cell, _ := e.edited.CellFor(e.selected.Resource, e.selectedAct)
 	if e.condMsg != nil {
-		e.condMsg.SetVisible(cell.Conditional && e.readOnlyReason() == "")
+		e.condMsg.SetVisible(cell.Conditional && !access.ConditionsAllowed(section, e.selectedAct) && e.readOnlyReason() == "")
 	}
 	if e.switchGroup != nil {
-		e.switchGroup.SetVisible(!cell.Conditional && e.readOnlyReason() == "")
-		if !cell.Conditional {
+		blocked := cell.Conditional && !access.ConditionsAllowed(section, e.selectedAct)
+		e.switchGroup.SetVisible(e.readOnlyReason() == "" && !blocked)
+		if !blocked {
 			e.switchGroup.Select(stateIndex(cell.State))
 		}
 	}
+	e.renderCondition(section, cell)
+}
+
+func (e *AccessRoleEditor) conditionTable(resource string) (access.ConditionTable, bool) {
+	if e.catalog.Tables == nil {
+		return access.ConditionTable{}, false
+	}
+	t, ok := e.catalog.Tables[resource]
+	return t, ok
+}
+
+func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
+	if e.condHost == nil {
+		return
+	}
+	editable := e.readOnlyReason() == "" && access.ConditionsAllowed(section, e.selectedAct) &&
+		(cell.State == access.CellAllow || cell.State == access.CellDeny)
+	if !editable {
+		e.condHost.SetVisible(false)
+		if e.ruleEditor != nil {
+			e.ruleEditor.SetVisible(false)
+		}
+		if e.condBlock != nil {
+			e.condBlock.SetVisible(false)
+		}
+		if e.readOnlyReason() != "" && cell.Condition != nil {
+			if t, ok := e.conditionTable(e.selected.Resource); ok {
+				if e.condLabel != nil {
+					e.condLabel.SetText("Only when " + access.SummarizeCondition(cell.Condition, t))
+				}
+				if e.ruleEditor != nil {
+					e.ruleEditor.SetVisible(false)
+				}
+				if e.condAlways != nil {
+					e.condAlways.SetVisible(false)
+				}
+				e.condHost.SetVisible(true)
+				return
+			}
+		}
+		return
+	}
+	if cell.Multi {
+		e.condHost.SetVisible(false)
+		if e.condBlock != nil {
+			e.condBlock.SetText("This cell has several rules. Choose its effect to replace them with one.")
+			e.condBlock.SetVisible(true)
+		}
+		return
+	}
+	if e.condBlock != nil {
+		e.condBlock.SetVisible(false)
+	}
+	t, _ := e.conditionTable(e.selected.Resource)
+	if e.ruleEditor == nil {
+		return
+	}
+	e.ruleEditor.SetSchema(access.ConditionSchema(t))
+	e.ruleEditor.SetVariant(inputs.RulePanel)
+	e.ruleEditor.SetAllowMsg(false)
+	if cell.Condition != nil {
+		e.ruleEditor.SetNode(*cell.Condition)
+	} else {
+		e.ruleEditor.SetNode(predicate.Node{Op: predicate.OpEq})
+	}
+	if e.condLabel != nil {
+		e.condLabel.SetText("Only when")
+		e.condLabel.SetVisible(true)
+	}
+	if e.condAlways != nil {
+		if cell.Condition == nil && !cell.Conditional {
+			always := "Always allowed."
+			if cell.State == access.CellDeny {
+				always = "Always denied."
+			}
+			e.condAlways.SetText(always + " Add a condition to narrow it.")
+			e.condAlways.SetVisible(true)
+		} else {
+			e.condAlways.SetVisible(false)
+		}
+	}
+	e.ruleEditor.SetVisible(true)
+	e.condHost.SetVisible(true)
+}
+
+func (e *AccessRoleEditor) onConditionChanged(n predicate.Node) {
+	if e.selected == nil || e.ruleEditor == nil {
+		return
+	}
+	e.ruleEditor.CommitPendingText()
+	n = e.ruleEditor.Node()
+	cell, _ := e.edited.CellFor(e.selected.Resource, e.selectedAct)
+	if !e.ruleEditor.Complete() {
+		cell.Condition = nil
+	} else {
+		nc := n
+		cell.Condition = &nc
+	}
+	if cell.Condition != nil {
+		cell.Conditional = true
+	} else {
+		cell.Conditional = false
+	}
+	e.edited.Resolved[access.CellKeyFor(e.selected.Resource, e.selectedAct)] = cell
+	e.renderGrid()
+	e.renderSummary()
+	e.renderStatus()
+	e.renderConditionBlock()
+}
+
+func (e *AccessRoleEditor) renderConditionBlock() {
+	if e.ruleEditor == nil || e.selected == nil || e.readOnlyReason() != "" {
+		return
+	}
+	cell, _ := e.edited.CellFor(e.selected.Resource, e.selectedAct)
+	if cell.Multi {
+		return
+	}
+	if e.condBlock == nil {
+		return
+	}
+	if !e.ruleEditor.Complete() {
+		e.condBlock.SetText("This condition is incomplete: give every field a value.")
+		e.condBlock.SetVisible(true)
+	} else {
+		e.condBlock.SetVisible(false)
+	}
+}
+
+func (e *AccessRoleEditor) conditionIncomplete() bool {
+	if e.ruleEditor != nil && e.selected != nil && e.readOnlyReason() == "" {
+		return !e.ruleEditor.Complete()
+	}
+	return false
 }
 
 func stateIndex(s access.CellState) int {
@@ -237,20 +389,22 @@ func (e *AccessRoleEditor) onSwitch(idx int) {
 		return
 	}
 	cell, _ := e.edited.CellFor(e.selected.Resource, e.selectedAct)
-	if cell.Conditional {
-		return
-	}
 	state := access.CellNone
 	if idx == 1 {
 		state = access.CellAllow
 	} else if idx == 2 {
 		state = access.CellDeny
 	}
-	// Preserve Conditional flag (none here) and set the state.
-	e.edited.Resolved[access.CellKeyFor(e.selected.Resource, e.selectedAct)] = access.Cell{State: state}
+	if state == access.CellNone {
+		cell.Condition = nil
+		cell.Conditional = false
+	}
+	cell.State = state
+	e.edited.Resolved[access.CellKeyFor(e.selected.Resource, e.selectedAct)] = cell
 	e.renderGrid()
 	e.renderSummary()
 	e.renderStatus()
+	e.renderDetail()
 }
 
 func (e *AccessRoleEditor) renderStatus() {
@@ -282,6 +436,14 @@ func (e *AccessRoleEditor) discard() {
 
 func (e *AccessRoleEditor) save() {
 	if e.readOnlyReason() != "" {
+		return
+	}
+	if e.conditionIncomplete() {
+		e.renderConditionBlock()
+		if e.condBlock != nil {
+			e.condBlock.SetText("Save is blocked: this condition is incomplete. Give every field a value.")
+			e.condBlock.SetVisible(true)
+		}
 		return
 	}
 	client, err := e.client()

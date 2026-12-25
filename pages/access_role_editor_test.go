@@ -46,7 +46,7 @@ func TestEditorConditionalCell(t *testing.T) {
 	if e.switchGroup.IsVisible() {
 		t.Fatal("conditional cell shows a switch")
 	}
-	if !e.condMsg.IsVisible() || e.condMsg.Text != "This rule has a condition. It cannot be changed here yet." {
+	if !e.condMsg.IsVisible() || e.condMsg.Text != "This rule has a condition. It is kept as it is." {
 		t.Fatalf("conditional msg = %q visible=%v", e.condMsg.Text, e.condMsg.IsVisible())
 	}
 }

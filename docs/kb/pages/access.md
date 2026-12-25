@@ -104,14 +104,28 @@ live in `app/access` so the pages only wire them.
   conditional rule, and empty non-selectable cells where the row has no
   such action. Clicking a cell selects it; the area below shows
   "<Resource>: <column title>" and a No rule / Allow / Deny segmented
-  switch — a conditional cell shows instead "This rule has a condition.
-  It cannot be changed here yet." Summary sentences and a status line
-  ("No unsaved changes." / "Unsaved changes. Saving ends the open sessions
-  of the <n> people who hold this role; they sign in again.") sit under
-  the grid; "Discard" and the primary "Save" apply `DiffRules`, and a
-  refusal shows the server's reason, how many changes landed first, and
-  reloads the role. `system_admin` and `plugin:`/`request:` roles open
-  read-only with a line saying why.
+  switch. For a Data cell whose action accepts a condition (`write`,
+  `delete`, `transition`, `assign`, `change_owner`) and whose effect is
+  Allow or Deny, a "Only when" area shows a `RuleEditor` at Panel density
+  over the table's `ConditionSchema` (row columns, `actor.id` as "The
+  person", `actor.kind`); with no condition it reads "Always allowed." /
+  "Always denied. Add a condition to narrow it." An incomplete condition
+  blocks Save with a reason beside the editor. A cell holding several
+  stored rules shows "This cell has several rules. Choose its effect to
+  replace them with one." instead; a cell where a condition is not
+  allowed shows no condition area, and a conditional one keeps its rule
+  with "This rule has a condition. It is kept as it is." Read-only roles
+  show the condition in plain words and no editor. Editing a condition
+  marks the role dirty and updates the summary at once. Summary
+  sentences restate a condition in plain words ("Can edit invoices when
+  amount is at most 50000 and owner user id is The person."). A status
+  line ("No unsaved changes." / "Unsaved changes. Saving ends the open
+  sessions of the <n> people who hold this role; they sign in again.")
+  sits under the grid; "Discard" and the primary "Save" apply
+  `DiffRules` (condition-only changes write an update; emptying a
+  condition stores null), and a refusal shows the server's reason, how
+  many changes landed first, and reloads the role. `system_admin` and
+  `plugin:`/`request:` roles open read-only with a line saying why.
 
 ## Data it reads and writes
 
@@ -135,8 +149,11 @@ live in `app/access` so the pages only wire them.
   plugin handlers, declared non-open channels and `schema` /
   `sharedfilters`; `GridFromRules` resolves deny-over-allow and puts
   out-of-catalog rules in "Other rules"; `DiffRules` turns an edited grid
-  into creates / effect updates / deletes (untouched and conditional
-  cells produce nothing); `Summary` renders the allow and deny sentences.
+  into creates / effect updates / deletes, carrying the condition on
+  condition-only changes and storing null when one is cleared;
+  `ConditionsAllowed` and `ConditionSchema` govern which cells take a
+  condition and what refs it may name; `Summary` renders the allow and
+  deny sentences, restating conditions in plain words.
   The client (`app/access/roles_client.go`) loads the catalog inputs
   (schema fragments via `schemaadmin`, plugins), a role with its rules
   and member count, applies changes in order stopping at the first

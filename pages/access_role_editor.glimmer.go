@@ -12,6 +12,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/predicate"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -56,10 +57,27 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_switch.AddButton("editor_switch_btn_1", "Allow")
 	editor_switch.AddButton("editor_switch_btn_2", "Deny")
 	accessRoleEditor.AddChild(editor_switch)
-	editor_conditional := inputs.NewLabel("editor-conditional", "This rule has a condition. It cannot be changed here yet.")
+	editor_conditional := inputs.NewLabel("editor-conditional", "This rule has a condition. It is kept as it is.")
 	editor_conditional.SetVisible(false)
 	editor_conditional.Wrap = true
 	accessRoleEditor.AddChild(editor_conditional)
+	editor_condition := inputs.NewContainer("editor-condition")
+	editor_condition.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	editor_condition.SetVisible(false)
+	editor_condition_label := inputs.NewLabel("editor-condition-label", "Only when")
+	editor_condition.AddChild(editor_condition_label)
+	editor_rule_editor := inputs.NewRuleEditor("editor-rule-editor", nil, predicate.Node{})
+	catalog.ApplyVariant(editor_rule_editor, "RuleEditor", "Panel")
+	editor_rule_editor.SetAllowMsg(false)
+	editor_condition.AddChild(editor_rule_editor)
+	editor_condition_always := inputs.NewLabel("editor-condition-always", "")
+	editor_condition_always.SetVisible(false)
+	editor_condition.AddChild(editor_condition_always)
+	accessRoleEditor.AddChild(editor_condition)
+	editor_condition_blocked := inputs.NewLabel("editor-condition-blocked", "")
+	editor_condition_blocked.SetVisible(false)
+	editor_condition_blocked.Wrap = true
+	accessRoleEditor.AddChild(editor_condition_blocked)
 	editor_summary := inputs.NewContainer("editor-summary")
 	editor_summary.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	editor_summary.SetVisible(false)
@@ -84,6 +102,7 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	accessRoleEditor.AddChild(editor_actions)
 
 	// Wires
+	editor_rule_editor.SubscribeChanged(func(v predicate.Node) { accessRoleEditor.onConditionChanged(v) })
 	editor_back.SubscribeClicked(func() { accessRoleEditor.goBack() })
 	editor_switch.SubscribeChanged(func(v int) { accessRoleEditor.onSwitch(v) })
 	editor_discard.SubscribeClicked(func() { accessRoleEditor.discard() })
