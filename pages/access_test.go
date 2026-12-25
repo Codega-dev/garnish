@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"example.com/garnish/app/access"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
 func TestAccessTitle(t *testing.T) {
@@ -41,6 +43,27 @@ func TestAccessEmptyServerHidesPeople(t *testing.T) {
 	if p.detail.IsVisible() {
 		t.Fatal("empty server left the people area visible")
 	}
+}
+
+func TestAccessTabs(t *testing.T) {
+	p := NewAccess()
+	if p.tabs == nil {
+		t.Fatal("Access has no TabView")
+	}
+	// The tab strip's buttons carry the tab labels.
+	var labels []string
+	for _, w := range p.tabs.Children() {
+		if b, ok := w.(*inputs.Button); ok {
+			labels = append(labels, b.Label.Text)
+		}
+	}
+	if len(labels) != 2 || labels[0] != "People" || labels[1] != "Roles" {
+		t.Fatalf("tab labels = %v, want [People Roles]", labels)
+	}
+	if p.people == nil || p.roles == nil || p.editor == nil {
+		t.Fatal("Access missing people/roles/editor composites")
+	}
+	_ = core.FindByID
 }
 
 func TestAccessFailedLoadShowsAlert(t *testing.T) {

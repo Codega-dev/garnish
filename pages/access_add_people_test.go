@@ -1,8 +1,12 @@
 package pages
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
+
+	"example.com/garnish/internal/testwait"
 
 	"example.com/garnish/app/access"
 	"example.com/garnish/app/accessrequests"
@@ -22,13 +26,7 @@ func addPeopleFixture(b *AccessAddPeople) {
 		{ID: "r-ed", GroupID: "sales", Name: "editor", HasDeny: true, Denies: []string{"delete ticket"}},
 		{ID: "r-exc", GroupID: "sales", Name: "exception role", Origin: "ticket-1"},
 	}
-	accounts := []access.Account{
-		{ID: "u1", Name: "Lee", Email: "lee@acme.example", Kind: "human"},
-	}
-	memberships := []access.Member{
-		{MembershipID: "m1", UserID: "u1", GroupID: "sales", RoleID: "r-view", RoleName: "viewer"},
-	}
-	b.openFixed(group, groups, roles, accounts, memberships, nil)
+	b.openFixed(group, groups, roles)
 }
 
 func splitted(s string) []string {
@@ -38,18 +36,29 @@ func splitted(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-func TestAccessAddPeoplePlansLinesAndDenySentence(t *testing.T) {
+func TestAccessAddPeoplePreviewLinesFromServerSteps(t *testing.T) {
 	b := NewAccessAddPeople()
 	addPeopleFixture(b)
-
+	b.addFn = func(ctx context.Context, groupID, roleID string, entries []string, dryRun bool) (access.AddPeopleResult, error) {
+		if !dryRun {
+			t.Error("preview used a real call")
+		}
+		return access.AddPeopleResult{Steps: []access.ServerStep{
+			{Entry: "lee@acme.example", Kind: "membership"},
+			{Entry: "bea@acme.example", Kind: "invite"},
+		}}, nil
+	}
 	b.entries.SetValues([]string{"lee@acme.example", "bea@acme.example"})
 	b.onEntriesChanged()
 	b.roles.SetValue("editor")
 	b.onRoleChanged(inputs.RadioChangeEvent{Index: 1, Value: "editor"})
-
+	// Wait for the debounced dry run.
+	testwait.Until(t, 5*time.Second, "preview lines", func() bool {
+		return strings.Contains(b.what.Text, "lee@acme.example has an account")
+	})
 	lines := splitted(b.what.Text)
 	want := []string{
-		"Lee has an account and gets editor now. Their open sessions end and they sign in again.",
+		"lee@acme.example has an account and gets editor now. Their open sessions end and they sign in again.",
 		"bea@acme.example has not signed in yet and gets editor at first sign-in.",
 		access.ReachSentence([]access.Group{
 			{ID: "sys", Name: "System", Path: "system", Kind: "system"},
@@ -70,12 +79,11 @@ func TestAccessAddPeoplePlansLinesAndDenySentence(t *testing.T) {
 	// Another role without deny rules drops the deny-rules sentence.
 	b.roles.SetValue("viewer")
 	b.onRoleChanged(inputs.RadioChangeEvent{Index: 0, Value: "viewer"})
-	lines = splitted(b.what.Text)
-	if len(lines) != 3 {
-		t.Fatalf("viewer lines = %q, want two plan lines and the reach sentence", lines)
-	}
+	testwait.Until(t, 5*time.Second, "deny sentence dropped", func() bool {
+		return !strings.Contains(b.what.Text, "has deny rules")
+	})
 	if strings.Contains(b.what.Text, "has deny rules") {
-		t.Errorf("viewer plan shows deny sentence: %q", b.what.Text)
+		t.Errorf("viewer preview shows deny sentence: %q", b.what.Text)
 	}
 }
 
@@ -93,7 +101,6 @@ func TestAccessAddPeopleRoleListLeavesOutExceptionsAndMarksDeny(t *testing.T) {
 		t.Error("no-roles line is visible with roles defined")
 	}
 
-	// The deny role carries a small warning chip; the plain role does not.
 	viewI := -1
 	for i, o := range b.roles.Options {
 		if o == "viewer" {
@@ -128,7 +135,7 @@ func TestAccessAddPeopleNoRolesMessage(t *testing.T) {
 		{ID: "sys", Name: "System", Path: "system", Kind: "system"},
 		{ID: "sales", Name: "Sales", Path: "system.sales", Kind: "user"},
 	}
-	b.openFixed(groups[1], groups, nil, nil, nil, nil)
+	b.openFixed(groups[1], groups, nil)
 	if b.noRoles.Text != "This group has no roles yet." {
 		t.Errorf("no roles label = %q, want the no-roles message", b.noRoles.Text)
 	}
@@ -144,17 +151,26 @@ func TestAccessAddPeoplePrepareReasons(t *testing.T) {
 	b := NewAccessAddPeople()
 	addPeopleFixture(b)
 
-	if _, reason := b.prepare(); reason == "" {
-		t.Error("prepare with no entry returned no reason")
+	if _, _, _, reason := b.prepareAdd(); reason == "" {
+		t.Error("prepareAdd with no entry returned no reason")
 	}
 	b.entries.SetValues([]string{"bea@acme.example"})
 	b.onEntriesChanged()
-	if _, reason := b.prepare(); reason == "" {
-		t.Error("prepare with no role returned no reason")
+	if _, _, _, reason := b.prepareAdd(); reason == "" {
+		t.Error("prepareAdd with no role returned no reason")
 	}
 	b.entries.SetValues([]string{"lee"})
 	b.onEntriesChanged()
-	if _, reason := b.prepare(); !strings.Contains(reason, "email address") {
-		t.Errorf("prepare with an invalid entry = %q, want the accepted-entry reason", reason)
+	if _, _, _, reason := b.prepareAdd(); !strings.Contains(reason, "email address") {
+		t.Errorf("prepareAdd with an invalid entry = %q, want the accepted-entry reason", reason)
+	}
+	// Valid input returns group, role and entries.
+	b.entries.SetValues([]string{"bea@acme.example"})
+	b.onEntriesChanged()
+	b.roles.SetValue("viewer")
+	b.onRoleChanged(inputs.RadioChangeEvent{Index: 0, Value: "viewer"})
+	gid, rid, entries, reason := b.prepareAdd()
+	if reason != "" || gid != "sales" || rid != "r-view" || len(entries) != 1 || entries[0] != "bea@acme.example" {
+		t.Errorf("prepareAdd = %q %q %v %q, want sales r-view [bea@acme.example] \"\"", gid, rid, entries, reason)
 	}
 }

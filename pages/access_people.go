@@ -376,7 +376,7 @@ func (p *AccessPeople) openAdd() {
 	}
 	p.addDialog.Title = "Add people to " + path
 	if p.hasFixed {
-		p.addBody.openFixed(group, groups, nil, nil, p.fixedMem, nil)
+		p.addBody.openFixed(group, groups, nil)
 	} else {
 		p.addBody.open(group, groups)
 	}
@@ -396,13 +396,28 @@ func (p *AccessPeople) confirmAdd() {
 	if p.addBody == nil {
 		return
 	}
-	steps, reason := p.addBody.prepare()
+	groupID, roleID, entries, reason := p.addBody.prepareAdd()
 	if reason != "" {
 		p.addBody.setStatus(reason)
 		return
 	}
 	p.addBody.setStatus("")
 	if p.hasFixed {
+		if p.addBody.addFn == nil {
+			p.closeAdd()
+			p.render(p.fixedGroup, p.fixedMem)
+			return
+		}
+		// Route through the injectable add function so page tests can
+		// observe the call; never skip it.
+		res, err := p.addBody.addFn(context.Background(), groupID, roleID, entries, false)
+		if err != nil {
+			p.addBody.setStatus(err.Error())
+			return
+		}
+		if !res.Written {
+			return
+		}
 		p.closeAdd()
 		p.render(p.fixedGroup, p.fixedMem)
 		return
@@ -413,10 +428,13 @@ func (p *AccessPeople) confirmAdd() {
 		return
 	}
 	body := p.addBody
-	groupID := p.groupID
 	go func() {
-		if _, err := client.Apply(context.Background(), steps); err != nil {
+		res, err := client.AddPeople(context.Background(), groupID, roleID, entries, false)
+		if err != nil {
 			body.setStatus(err.Error())
+			return
+		}
+		if !res.Written {
 			return
 		}
 		p.closeAdd()

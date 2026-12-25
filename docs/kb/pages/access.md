@@ -3,11 +3,14 @@
 The Access page is the group tree and the people of a group. `Access`
 (`pages/access.go`, laid out by `pages/access.glimmer.go`) hosts the alert
 strip, the group tree on the leading side, and the selected group's path
-title, reach sentence and `AccessPeople` composite on the other side.
-`AccessPeople` (`pages/access_people.go`, laid out by
+title, reach sentence and a `TabView` ("People" / "Roles") on the other
+side. `AccessPeople` (`pages/access_people.go`, laid out by
 `pages/access_people.glimmer.go`) shows who holds a role here and who
-reaches this group from above. The reach rules, ancestor split and source
-words live in `app/access` so the page only wires them.
+reaches this group from above; `AccessRoles` (`pages/access_roles.go`)
+lists the group's roles and opens `AccessRoleEditor`
+(`pages/access_role_editor.go`) for one. The reach rules, ancestor split,
+source words and the role grid (catalog, grid resolution, diff, summary)
+live in `app/access` so the pages only wire them.
 
 <!-- Repo-side source for the server page garnish/pages/access.md.
      Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
@@ -40,17 +43,20 @@ words live in `app/access` so the page only wires them.
   `access.ParseEntry`), the group's roles as a radio list (exception roles
   left out, each role with deny rules wearing a "Has deny rules" warning
   chip), a "What happens" area, and a status label.
-- The "What happens" area lists the `Line` of every planned step in order,
-  followed by `access.ReachSentence` for the group, then, when the chosen
-  role carries deny rules, "<Role> has deny rules. They override every other
-  role these people hold." The plan is recomputed whenever the entries or
-  the role change. A group with no roles shows "This group has no roles yet."
-  in place of the role list.
+- The "What happens" area lists one `access.StepLine` per server step from
+  a dry run of `POST /access/add-people`, followed by `access.ReachSentence`
+  for the group, then, when the chosen role carries deny rules, "<Role> has
+  deny rules. They override every other role these people hold." The dry run
+  is asked again when the entries or the role change, at most once per
+  settled change, and the previous lines stay shown while it is pending. A
+  group with no roles shows "This group has no roles yet." in place of the
+  role list.
 - The dialog's actions are "Cancel" and "Add people". Confirming with no
   entry, no role, or an invalid entry shows the reason on the status label
-  and writes nothing. On success the dialog closes and the people list
-  reloads; on a server refusal the dialog stays open showing the server's
-  reason, and any steps already written stay written.
+  and writes nothing. Otherwise the real `AddPeople` call (dry run false)
+  goes out; when the answer has `written` true the dialog closes and the
+  people list reloads. On any error, including a 400 or 403 refusal, the
+  dialog stays open showing the server's sentence.
 - Every member row (both sections) has an "Open" action opening the
   person dialog (`AccessPerson`, `pages/access_person.go` laid out by
   `pages/access_person.glimmer.go`) titled with the person's name. The
@@ -88,42 +94,70 @@ words live in `app/access` so the page only wires them.
   steps are `access.ExplainLines` over the `POST /access/explain`
   answer: roles held, rules about the verb and resource, and rows in
   the group.
-- A planned step is one per entry: an address with an account gets a
-  membership now (their open sessions end and they sign in again), an
-  account already holding that role here changes nothing, an address with no
-  account gets an allow sign-up rule for the exact address, and `@domain`
-  gets an allow sign-up rule for the domain (people who already have an
-  account are not changed). A deny sign-up rule matching the address or its
-  domain (or `*`) at the target group, an ancestor, or with no group blocks
-  an entry with no account. An existing allow rule for the same group and
-  address or domain is updated to the chosen role instead of creating a
-  second rule, and its line says "(replaces <old role>)" when the role
-  differs.
+- A server step is one per entry: `membership` for an address with an
+  account (their open sessions end and they sign in again), `already_member`
+  for an account already holding that role here, `invite` for an address
+  with no account (an allow sign-up rule for the exact address), and
+  `domain_rule` for `@domain` (an allow sign-up rule for the domain;
+  people who already have an account are not changed). A `blocked` step
+  with reason `deny_rule` is stopped by a deny sign-up rule, and with
+  reason `cannot_add` the address belongs to a service or plugin account.
+  An invite or domain rule that replaces an existing allow rule's role
+  ends with "(replaces <old role>)". Steps carry no display name; the
+  dialog always uses the entered address.
+- The "Roles" tab lists the selected group's roles in two sections,
+  "Roles" and "Exceptions" (origin set; omitted when empty): name, a
+  "Template <template>" chip when set, the member count and a "Has deny
+  rules" chip. "Open" opens the role editor in place; "Delete" is offered
+  only for a role nobody holds that omni does not manage (name starting
+  `plugin:` or `request:`), after confirmation. "New role" asks for a
+  name; an empty name, `system_admin`, or a `plugin:`/`request:` name is
+  refused beside the field.
+- The role editor shows the role name, chips "Role in <group path>",
+  "Held by <n> people" and "From template <template>", the template
+  reset line for template roles, and the grid: one block per catalog
+  section (Data, Handlers, Channels, Special) with only that section's
+  columns, allow/deny marks (deny in the error tone), "if" for a
+  conditional rule, and empty non-selectable cells where the row has no
+  such action. Clicking a cell selects it; the area below shows
+  "<Resource>: <column title>" and a No rule / Allow / Deny segmented
+  switch — a conditional cell shows instead "This rule has a condition.
+  It cannot be changed here yet." Summary sentences and a status line
+  ("No unsaved changes." / "Unsaved changes. Saving ends the open sessions
+  of the <n> people who hold this role; they sign in again.") sit under
+  the grid; "Discard" and the primary "Save" apply `DiffRules`, and a
+  refusal shows the server's reason, how many changes landed first, and
+  reloads the role. `system_admin` and `plugin:`/`request:` roles open
+  read-only with a line saying why.
 
 ## Data it reads and writes
 
-- The omni `groups`, `memberships`, `users`, `groupRoles`,
-  `rolePermissions` and `signupRules` tables through the `app/access`
-  GraphQL client (`ListGroups`, `ListMemberships`, `DeleteMembership`,
-  `FindAccounts`, `ListSignupRules`, `CreateMembership`,
-  `CreateSignupRule`, `UpdateSignupRuleRole`, `Apply`), built from
+- The omni `groups`, `memberships`, `users`, `groupRoles` and
+  `rolePermissions` tables through the `app/access` GraphQL client
+  (`ListGroups`, `ListMemberships`, `DeleteMembership`), built from
   `appsettings.ServerURL` and `appsettings.DataToken()`. The Add people
-  dialog also reads the group's roles with `accessrequests.Client.ListRoles`.
+  dialog also reads the group's roles with `accessrequests.Client.ListRoles`
+  and adds people through `access.Client.AddPeople` — `POST
+  /access/add-people` with `group_id`, `role_id`, `entries` and `dry_run` —
+  which returns `written` and the server's steps. A 400 or 403 refusal
+  comes back as an error whose text is the server's sentence.
 - `ListGroups` leaves out `kind = personal` groups. `ListMemberships`
   resolves each membership's user (name, email, kind, disabled), role
   (name, origin, and whether any `deny` rule exists) and group.
   `RoleException` is true when the role's origin is set; `RoleDenies` is
   true when a deny rule exists. `Origin` is the membership origin, empty for
   a person-granted membership and `connection:<name>` for a sync-managed one.
-- `FindAccounts` matches user rows by a list of email addresses.
-  `ListSignupRules` reads rules for the given groups plus the global rules
-  with no group and resolves each rule's role name.
-  `CreateMembership` writes one `memberships` row; `CreateSignupRule` writes
-  `signupRules` with `groupId`, `domain` (the exact address or bare domain),
-  `effect: "allow"` and `roleId`; `UpdateSignupRuleRole` changes the role of
-  an existing rule. `Apply` runs planned steps in order, skips
-  `StepAlreadyMember` and `StepBlocked`, returns the steps it wrote, and
-  stops at the first server refusal naming the entry it belongs to.
+- The role model (`app/access/roles.go`) is pure: `BuildCatalog` over
+  schema tables (fragment-grouped; ticket kinds get the seven actions),
+  plugin handlers, declared non-open channels and `schema` /
+  `sharedfilters`; `GridFromRules` resolves deny-over-allow and puts
+  out-of-catalog rules in "Other rules"; `DiffRules` turns an edited grid
+  into creates / effect updates / deletes (untouched and conditional
+  cells produce nothing); `Summary` renders the allow and deny sentences.
+  The client (`app/access/roles_client.go`) loads the catalog inputs
+  (schema fragments via `schemaadmin`, plugins), a role with its rules
+  and member count, applies changes in order stopping at the first
+  refusal, and creates/deletes roles.
 - `DeleteMembership` deletes only the confirmed membership id. A server
   refusal returns its reason and the page shows it on the alert without
   reloading the rows.
@@ -155,9 +189,9 @@ words live in `app/access` so the page only wires them.
 - Error: load and removal failures surface on the page's `access-alert`
   `NotificationList`; a removed membership reloads the selected group, and
   a refusal changes nothing.
-- Add people dialog: loading its roles, memberships and sign-up rules leaves
-  the "What happens" area at the reach sentence until the role list arrives;
-  a group with no roles hides the radio list and shows "This group has no
-  roles yet." Confirm refusals stay in the dialog's status label; a server
-  refusal during Apply leaves already-written steps written and keeps the
-  dialog open with the server's reason.
+- Add people dialog: loading its roles leaves the "What happens" area at
+  the reach sentence until the role list arrives; a group with no roles
+  hides the radio list and shows "This group has no roles yet." A pending
+  dry run keeps the previous lines. Confirm refusals stay in the dialog's
+  status label; a 400 or 403 refusal from the real call keeps the dialog
+  open with the server's sentence.
