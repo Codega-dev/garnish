@@ -34,7 +34,9 @@ first. A new token for the same person on the same server keeps the tabs.
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
-their id. With no id comments cannot be written, and nobody else's is used.
+their id. With no id comments cannot be written, and nobody else's is used. Other
+people's names are asked of the server by id; until they are in, and for an id it does
+not know, the page says Somebody.
 
 ## Drafts
 
@@ -50,7 +52,7 @@ shows as one.
 
 The bar shows what stands between the draft and its publication: errors, missing
 signatures and pending suggestions. A refused publish lists the pages at fault,
-and each opens.
+and each opens. One refused for suggestions goes to the first of them.
 
 ## Saving
 
@@ -67,6 +69,32 @@ after a save that succeeded, or after the person chose to drop it.
 An open page follows the draft: a change by somebody else loads when nothing was
 typed here, and shows as a notice when something was. A co-editor's save arrives
 through co-editing instead.
+
+## Comments and suggested edits
+
+Only drafts have them (`wiki.review.*`; the rules are
+[omni's](../../../../omni/docs/kb/plugins/wiki/wiki.md#comments-and-suggested-edits)).
+How the page keeps them in step is docpage's
+([Comments and suggestions](docpage.md#comments-and-suggestions)); here the store is
+the draft.
+
+- An editor's changes go through `wiki.review.write`, a reader's through
+  `wiki.review.comment`. A reader in a draft comments, answers, and closes or removes
+  their own threads, on text they cannot change. The published pages have no margin.
+- A save of a page carries what changed in its review in the same `wiki.save_many`.
+  With `review_error` the pages are saved and the reviews are sent until they are too.
+- A comment, answer or suggestion by somebody else reaches an open page with the
+  `wiki.changed` event.
+- A page that moves takes its comments along. When the save could not move them they
+  are sent after it, and the page counts as unsaved until they have arrived.
+- Leaving a draft or the page with comments that cannot be stored asks first.
+
+## Live updates
+
+Changes by others arrive with `wiki.changed`. When the subscription cannot be held, or
+the event about a save made here does not come within a few seconds, the bar says that
+live updates are off. The page then looks for changes itself when a page comes to the
+front and after each save.
 
 ## Editing
 

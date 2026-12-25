@@ -101,7 +101,7 @@ func (p *Page) checkDraft() {
 		return
 	}
 	text := "This draft is gone: somebody published or discarded it."
-	if p.docs.HasUnsavedChanges() {
+	if p.unsavedText() {
 		text += " Your unsaved text is still in its tabs, so copy what you need before you leave."
 	}
 	p.general = &notice{severity: inputs.NoticeWarning, text: text,
@@ -202,6 +202,7 @@ func (p *Page) startEditing() {
 func (p *Page) finished(ref files.Ref) {
 	delete(p.created, ref)
 	if p.ref == ref {
+		p.docs.DropReviews() // its comments went with it
 		p.showRef("")
 	}
 	p.wiki.ServerChanged(wikifs.Change{})
@@ -216,13 +217,13 @@ func (p *Page) publishDraft(ref files.Ref) {
 		return
 	}
 	name := p.draftName(ref)
-	if ref == p.ref && p.docs.HasUnsavedChanges() {
+	if ref == p.ref && p.unsavedText() {
 		p.askFirst(question{title: "Save before publishing?", body: "These pages have unsaved text:\n" + p.unsavedList() + "\nOnly what is saved is published.",
 			ok: "Save and publish", onOK: func() { p.saveThen(func() { p.sendPublish(ref) }) }})
 		return
 	}
 	p.askFirst(question{title: "Publish “" + name + "”?", body: "Everybody will see its pages, and the draft is closed.",
-		ok: "Publish", onOK: func() { p.sendPublish(ref) }})
+		ok: "Publish", onOK: func() { p.leave(func() { p.sendPublish(ref) }, nil) }})
 }
 
 func (p *Page) sendPublish(ref files.Ref) {
@@ -248,6 +249,9 @@ func (p *Page) sendPublish(ref files.Ref) {
 			return
 		}
 		p.closeReviews()
+		if err == nil && r.Status == wikifs.StatusUnresolved && len(r.Suggestions) > 0 && !p.unsavedText() {
+			p.firstSuggestion(ref, r.Suggestions[0].Path)
+		}
 		p.general = p.refusedPublish(ref, r, err)
 		p.sync()
 	})
@@ -280,13 +284,16 @@ func (p *Page) refusedPublish(ref files.Ref, r wikifs.PublishResult, err error) 
 		}
 		n.actions = append(n.actions, noticeAction{"Signatures…", p.openSignatures})
 	case r.Status == wikifs.StatusUnresolved:
-		n.text = "The draft was not published. Accept or decline the suggested edits first: publishing would lose them."
+		n.text = "The draft was not published. Accept or reject the suggested edits first: publishing would lose them."
+		if pages := suggestionsOn(r.Suggestions); len(pages) > 0 {
+			n.actions = append(n.actions, noticeAction{"Show the first", func() { p.firstSuggestion(ref, pages[0]) }})
+		}
 		for _, s := range r.Suggestions {
 			if s.Unreadable {
 				add(s.Path, "its comments and suggestions could not be read, so there may be some")
 				continue
 			}
-			add(s.Path, count(s.Count, "suggestion"))
+			n.rows = append(n.rows, noticeRow{p.PageTitle(s.Path) + ": suggested edits", func() { p.firstSuggestion(ref, s.Path) }})
 		}
 	case r.Status == wikifs.StatusConflict:
 		n.text = "The draft was not published. These pages were also changed since on the published side, in the same places."
@@ -325,7 +332,7 @@ func (p *Page) opener(ref files.Ref, pagePath string) func() {
 func (p *Page) discard(ref files.Ref) {
 	name := p.draftName(ref)
 	body := "Its changes are deleted. This cannot be undone."
-	if ref == p.ref && p.docs.HasUnsavedChanges() {
+	if ref == p.ref && p.unsavedText() {
 		body = "Its changes are deleted, with the text you have not saved. This cannot be undone."
 	}
 	p.askFirst(question{title: "Discard “" + name + "”?", body: body, ok: "Discard draft", onOK: func() { p.sendDiscard(ref, false) }})
@@ -407,15 +414,17 @@ func (p *Page) askDismissed() {
 	}
 }
 
-// guard runs next once no unsaved text would be lost by it: at once, after a
-// save that succeeded, or after the person chose to discard the text.
+// guard runs next once nothing unsaved would be lost by it: at once, after a
+// save that succeeded, or after the person chose to discard the text or the
+// comments.
 func (p *Page) guard(next, cancel func()) {
-	if !p.docs.HasUnsavedChanges() {
-		next()
+	after := func() { p.leave(next, cancel) }
+	if !p.unsavedText() {
+		after()
 		return
 	}
 	p.askFirst(question{title: "Save your changes?", body: "These pages have unsaved text:\n" + p.unsavedList(),
-		ok: "Save", other: "Discard changes", onOK: func() { p.saveThen(next) }, onOther: next, cancel: cancel})
+		ok: "Save", other: "Discard changes", onOK: func() { p.saveThen(after) }, onOther: after, cancel: cancel})
 }
 
 func (p *Page) unsavedList() string {
@@ -431,7 +440,7 @@ func (p *Page) unsavedList() string {
 func (p *Page) saveThen(next func()) {
 	p.SaveAll()
 	p.settled = func() {
-		if p.docs.HasUnsavedChanges() {
+		if p.unsavedText() {
 			p.sync()
 			return
 		}

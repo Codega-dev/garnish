@@ -64,7 +64,7 @@ func TestTheBarCountsWhatIsLeft(t *testing.T) {
 		d.Review = map[string]any{"comments_open": 4, "suggestions": 3}
 	}})
 	r.draft("d1")
-	if got := r.text("wiki-status"); got != "2 errors · 1 signature missing · 3 suggestions" {
+	if got := r.text("wiki-status"); got != "2 errors · 1 signature missing · Suggestions to settle" {
 		t.Errorf("status = %q", got)
 	}
 	if got := strings.Join(draftStatus(wikifs.Draft{Error: "x"}), ""); got != "Not checked" {
@@ -111,7 +111,7 @@ func TestRefusedPublishes(t *testing.T) {
 		{"invalid", map[string]any{"status": "invalid", "new_errors": []any{map[string]any{"path": "about.md", "message": "This links nowhere."}}}, "1 problem to fix", []string{"About us: This links nowhere."}},
 		{"unsigned", map[string]any{"status": "unsigned", "unsigned": []any{map[string]any{"path": "about.md", "missing": []any{"qa@x"}}}}, "1 page still to be signed", []string{"About us: waiting for qa@x"}},
 		{"unresolved", map[string]any{"status": "unresolved", "suggestions": []any{map[string]any{"path": "about.md", "count": 2}, map[string]any{"path": "guides/setup.md", "count": 0, "unreadable": true}}},
-			"suggested edits", []string{"About us: 2 suggestions", "Setup guide: its comments and suggestions could not be read, so there may be some"}},
+			"suggested edits", []string{"About us: suggested edits", "Setup guide: its comments and suggestions could not be read, so there may be some"}},
 		{"conflict", map[string]any{"status": "conflict", "files": []any{map[string]any{"path": "about.md"}}}, "also changed since", []string{"About us: changed on both sides"}},
 		{"moved", map[string]any{"status": "moved"}, "somebody saved to it", nil},
 		{"trunk_moved", map[string]any{"status": "trunk_moved"}, "Try again", nil},
@@ -138,7 +138,7 @@ func TestRefusedPublishes(t *testing.T) {
 	r.press("wiki-publish")
 	r.press("wiki-ask-ok")
 	r.until("the row", func() bool { return len(r.rows("wiki-notice-list")) == 1 })
-	r.row(r.widget("wiki-notice-list").(*inputs.Tree), "About us: 2 suggestions")
+	r.row(r.widget("wiki-notice-list").(*inputs.Tree), "About us: suggested edits")
 	r.showing("/about.md")
 	stop := r.refuse("draft.publish", http.StatusBadGateway, "NOT_ALLOWED", "publishers only")
 	r.press("wiki-publish")

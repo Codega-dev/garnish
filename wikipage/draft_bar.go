@@ -216,7 +216,7 @@ func (p *Page) menuItems() []menus.MenuItem {
 	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
 	if p.canEdit() {
 		items = append(items, menus.MenuItem{Label: "New page…", IconName: theme.IconAdd, OnClick: func() { p.openNew(p.folderInFront(), "", false) }},
-			menus.MenuItem{Label: "Save all", Disabled: !p.docs.HasUnsavedChanges(), OnClick: p.SaveAll})
+			menus.MenuItem{Label: "Save all", Disabled: !p.unsavedText(), OnClick: p.SaveAll})
 	}
 	items = append(items, sep)
 	if p.active != "" {
@@ -239,8 +239,11 @@ func (p *Page) menuItems() []menus.MenuItem {
 // statusText is how the draft shown is doing, in a few words.
 func (p *Page) statusText() string {
 	var parts []string
-	if p.offline {
-		parts = append(parts, "Connection lost, trying again")
+	if text := p.live.text(); text != "" {
+		parts = append(parts, text)
+	}
+	if text := p.reviewsWaiting(); text != "" {
+		parts = append(parts, text)
 	}
 	switch {
 	case !p.accessIn && p.started:
@@ -249,9 +252,12 @@ func (p *Page) statusText() string {
 		parts = append(parts, "Edit opens a draft")
 	case p.ref == "":
 		parts = append(parts, "Read only")
+		if p.accessErr == nil && len(p.drafts) > 0 {
+			parts = append(parts, "Open a draft to comment")
+		}
 	default:
 		if !p.access.Edit {
-			parts = append(parts, "Read only")
+			parts = append(parts, "You can comment")
 		}
 		if d := p.draftRow(p.ref); d != nil {
 			parts = append(parts, draftStatus(*d)...)
@@ -285,7 +291,9 @@ func draftStatus(d wikifs.Draft) []string {
 	}
 	if r := d.Review; r != nil {
 		if r.Suggestions > 0 {
-			out = append(out, count(r.Suggestions, "suggestion"))
+			// Without a number: the server counts the halves of a replacement, and
+			// the page shows it as one.
+			out = append(out, "Suggestions to settle")
 		}
 		if r.Unreadable > 0 {
 			out = append(out, count(r.Unreadable, "unreadable review"))

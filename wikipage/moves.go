@@ -135,7 +135,13 @@ func (p *Page) findLinks(c *change) {
 		paths = append(paths, pg)
 	}
 	slices.Sort(paths)
+	waiting := p.docs.ReviewStatus().Paths
 	for _, pg := range paths {
+		if slices.Contains(waiting, pg) {
+			p.docs.FlushReviews()
+			p.opts.Notify.Error(moveTopic, "The comments on “"+p.PageTitle(pg)+"” are still being stored. Try again in a moment.")
+			return
+		}
 		if ed := p.docs.EditorAt(pg); ed != nil && ed.IsDirty() {
 			p.opts.Notify.Error(moveTopic, "Save or discard your changes to “"+p.PageTitle(pg)+"” first.")
 			return
@@ -256,6 +262,9 @@ func (p *Page) apply(c *change, first []files.BatchOp) {
 			return
 		}
 		p.savedPages()
+		if c.verb == "move" && p.wiki.LastSave().ReviewError != "" {
+			p.followMoves(view, c.pages)
+		}
 		front := p.active
 		for from, to := range c.pages {
 			if p.docs.EditorAt(from) == nil {

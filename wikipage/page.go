@@ -86,7 +86,13 @@ type Page struct {
 	review  reviewDialogs
 	chat    core.Widget
 
-	offline  bool
+	people    map[string]string // names by user id, "" when asked and not known
+	askPeople []string
+	moves     []*movedReview // pages whose comments have yet to follow them
+	// atSuggestion is the page to show the first suggestion of once it is open.
+	atSuggestion string
+
+	live     liveState
 	stopLive context.CancelFunc
 	timers   []timer
 
@@ -111,6 +117,7 @@ func New(opts Options) *Page {
 		created:    map[files.Ref]bool{},
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
+		people:     map[string]string{},
 	}
 	p.SetSelf(p)
 	p.Build()
@@ -189,13 +196,9 @@ func (p *Page) Wire(b Binding) {
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
 		Author:            func() string { return p.bind.Viewer.ID },
-		AuthorName: func(id string) string {
-			if id == p.bind.Viewer.ID {
-				return p.bind.Viewer.Name
-			}
-			return "" // nobody else's name is known here
-		},
-		TabTitle: p.PageTitle,
+		AuthorName:        p.personName,
+		OnReviewStatus:    p.sync,
+		TabTitle:          p.PageTitle,
 		Labels: docpage.Labels{Explorer: "Pages", Root: "Home",
 			Prompt: "Choose a page to open it."},
 	}
@@ -247,7 +250,9 @@ func (p *Page) connect(b Binding) {
 	p.created = map[files.Ref]bool{}
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
-	p.timers = nil
+	p.timers, p.moves = nil, nil
+	p.people, p.askPeople = map[string]string{}, nil
+	p.docs.DropReviews()
 	p.closeReviews()
 	p.useRef("")
 }
@@ -326,6 +331,7 @@ func (p *Page) applyMode() {
 		p.docs.UseCollab(nil, nil)
 	}
 	p.docs.SetEditable(on)
+	p.docs.SetCommenting(p.ref != "" && p.accessIn && p.accessErr == nil)
 }
 
 // channel is the co-editing channel of a page: the draft, escaped so that it
@@ -418,8 +424,12 @@ func (p *Page) PageTitle(pagePath string) string {
 // (docpage.Page.FocusedEditor, SaveAll).
 func (p *Page) Docs() *docpage.Page { return p.docs }
 
-// HasUnsavedChanges reports whether a tab holds text that is not saved.
-func (p *Page) HasUnsavedChanges() bool { return p.docs.HasUnsavedChanges() }
+// HasUnsavedChanges reports whether a tab holds text that is not saved, or a
+// comment or suggestion is not stored.
+func (p *Page) HasUnsavedChanges() bool { return p.docs.HasUnsavedChanges() || len(p.moves) > 0 }
+
+// unsavedText reports whether a tab holds text that is not saved.
+func (p *Page) unsavedText() bool { return len(p.docs.DirtyEditorPaths()) > 0 }
 
 // Draft is the draft shown, "" for the published pages.
 func (p *Page) Draft() files.Ref { return p.ref }
@@ -476,6 +486,8 @@ func (p *Page) activeChanged(pagePath string) {
 		}
 		p.docs.ScrollTo(pagePath, anchor)
 		p.addressChanged(pagePath, anchor)
+		p.goToSuggestion()
+		p.lookAgain(pagePath)
 	}
 	p.sync()
 }
@@ -632,6 +644,7 @@ func (p *Page) poll() {
 		fn()
 	}
 	p.wiki.Poll()
+	p.lookUpPeople()
 	now := time.Now()
 	var due []func()
 	p.timers = slices.DeleteFunc(p.timers, func(t timer) bool {
@@ -644,7 +657,7 @@ func (p *Page) poll() {
 	for _, fn := range due {
 		fn()
 	}
-	if p.settled != nil && len(p.saving) == 0 {
+	if p.settled != nil && len(p.saving) == 0 && !p.docs.ReviewStatus().Busy {
 		fn := p.settled
 		p.settled = nil
 		fn()

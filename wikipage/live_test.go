@@ -25,7 +25,7 @@ func TestReconnect(t *testing.T) {
 	r := open(t, setup{})
 	r.draft("d1")
 	r.page("/about.md")
-	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 && r.p.live.was })
 	r.srv.Subs.Drop(true)
 	r.srv.With(func() { r.srv.Pages["d1"]["about.md"] = doc("About us", "Changed unseen.") })
 	r.until("the word about it", func() bool { return strings.Contains(r.text("wiki-status"), "Connection lost") })
@@ -149,6 +149,7 @@ func TestCoEditingADraft(t *testing.T) {
 		t.Helper()
 		a.until(what, func() bool {
 			p.Update()
+			p.docs.Update()
 			if fe := p.docs.Explorer(); fe != nil {
 				fe.Update()
 			}
