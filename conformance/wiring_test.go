@@ -129,6 +129,25 @@ func TestCheckHandWiring_BacklogEscalation(t *testing.T) {
 	}
 }
 
+// TestCheckHandWiring_PackageFunction: a function of an imported package is no
+// widget signal, whatever the package is called here; a widget with the name of
+// a package that is not imported still is one.
+func TestCheckHandWiring_PackageFunction(t *testing.T) {
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"cards/c.go": "package cards\n" +
+			"import (\n\t\"x/browser\"\n\tset \"x/appsettings\"\n)\n" +
+			"func (c *C) wire(tree Tree) {\n" +
+			"\tbrowser.SubscribeHistoryChanged(c.arrived)\n" +
+			"\tset.SubscribeKeyChanged(c.key)\n" +
+			"\tappsettings.SubscribeRowClicked(c.show)\n" +
+			"}\n",
+	})
+	fs := findingsIn(CheckHandWiring(cfg), "c.go")
+	if len(fs) != 1 || !strings.Contains(fs[0].Message, "SubscribeRowClicked") {
+		t.Errorf("findings = %+v, want the widget's alone", fs)
+	}
+}
+
 // TestCheckHandWiring_IgnoreDirective pins the escape hatch: a
 // `// conformance:ignore hand-wiring` directive on the line above silences
 // exactly that subscription site, for a subscription the wire model cannot

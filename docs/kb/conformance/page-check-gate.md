@@ -29,7 +29,7 @@ shrink-only count per file, failure on a rise.
 ## The gate
 
 `TestEveryDesignedPageIsPageChecked` (`conformance/pagecheck/sweep_gate_test.go`)
-walks every `*.glimmer.go` under `cards/`, `docpage/`, `pages/` and `widgets/`
+walks every `*.glimmer.go` under `cards/`, `docpage/`, `pages/`, `widgets/` and `wikipage/`
 recursively (`filepath.WalkDir`, skipping directories named `testdata`;
 fail if it found none), runs `CheckGlimmerFile` at the default page size on
 each, and counts findings per file per rule. `TestRegisteredCardsPassLivePageChecks`
@@ -85,7 +85,7 @@ page (about a minute), so under `-short` both sweeps run only the
 `.glimmer.go` files git reports as modified or untracked:
 `changedGlimmerFiles(t)` (`conformance/pagecheck/changed_test.go`) reads
 `git status --porcelain=v1 -uall` plus `git diff --name-only HEAD`, keeps
-paths under `cards/`, `docpage/`, `pages/`, `widgets/` that still exist, and `t.Skip`s
+paths under `cards/`, `docpage/`, `pages/`, `widgets/`, `wikipage/` that still exist, and `t.Skip`s
 when git is unavailable. Comparison is against the backlog entries for those
 files only; a new file has no entry, so any finding fails it. On a clean
 checkout the set is empty and the test passes at once.
