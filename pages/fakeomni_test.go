@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/server/schemaadmin"
+	"example.com/garnish/internal/testconfig"
 )
 
 // A stand-in omni server, so the page-open tests exercise the real fetch →
@@ -193,10 +194,7 @@ func baseType(tok string) string {
 // session, so a test never opens whatever document the developer last had open.
 func useFakeOmni(t *testing.T, f *fakeOmni) {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)         // windows
-	t.Setenv("XDG_CONFIG_HOME", dir) // linux
-	t.Setenv("HOME", dir)            // darwin
+	dir := testconfig.Redirect(t)
 
 	settings := map[string]string{
 		"serverURL": f.URL + "/query",

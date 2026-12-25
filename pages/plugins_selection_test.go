@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testconfig"
 	"example.com/garnish/internal/testwait"
 	"io"
 	"net/http"
@@ -205,10 +206,7 @@ func TestToggle_DisableReachesServerAndPersists(t *testing.T) {
 // needing the schema-mock server.
 func pointSettingsAt(t *testing.T, url string) {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	dir := testconfig.Redirect(t)
 	body, err := json.Marshal(map[string]string{
 		"serverURL": url + "/query",
 		"apiKey":    "test-token",

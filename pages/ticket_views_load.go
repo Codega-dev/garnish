@@ -110,7 +110,9 @@ var viewReloadInterval = 30 * time.Second
 // them on the UI goroutine. A failed load is silent — compiled views
 // already render.
 func (page *ticketDetail) loadTicketViews() {
-	if TicketViewSource == nil {
+	// Read once, here: the goroutine must call the source that was checked.
+	source := TicketViewSource
+	if source == nil {
 		return
 	}
 	page.pmu.Lock()
@@ -119,7 +121,7 @@ func (page *ticketDetail) loadTicketViews() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		docs, err := TicketViewSource(ctx)
+		docs, err := source(ctx)
 		if err != nil {
 			log.Printf("tickets: view load failed: %v", err)
 			return

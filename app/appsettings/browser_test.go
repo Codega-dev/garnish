@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"example.com/garnish/internal/testconfig"
 )
 
 // fakeStore is a map-backed KVStore so the browser load/save paths can be
@@ -25,15 +27,11 @@ func (f *fakeStore) Set(key, value string) error {
 	return nil
 }
 
-// isolateSettingsDir points the config dir at a fresh temp dir, like
-// path_test.go does, so file-backed assertions never touch the developer's
+// isolateSettingsDir points the config dir at a fresh temp dir, so file-backed assertions never touch the developer's
 // real settings or the shared per-process test file.
 func isolateSettingsDir(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	testconfig.Redirect(t)
 }
 
 func TestQueryURLForOrigin(t *testing.T) {

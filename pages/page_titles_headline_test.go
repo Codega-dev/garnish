@@ -7,6 +7,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/models"
 	"example.com/garnish/cards"
+	"example.com/garnish/internal/testconfig"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
@@ -19,10 +20,7 @@ import (
 // nothing on the network.
 func isolatePageEnv(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	testconfig.Redirect(t)
 	cfg := appsettings.Load()
 	cfg.CorpusDir = t.TempDir()
 	if err := appsettings.Save(cfg); err != nil {

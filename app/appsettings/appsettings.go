@@ -14,14 +14,12 @@ package appsettings
 
 import (
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/ricochet2200/glimmer/core"
+
+	"example.com/garnish/app/userconfig"
 )
 
 // Settings is the app-global configuration garnish persists between runs.
@@ -162,61 +160,10 @@ func Save(s Settings) error {
 	return nil
 }
 
-// testDir is this test process's own, new settings directory. It is never
-// named by the process id: ids are reused (they restart at a reboot and in
-// every PID namespace) and the directory outlives the process, so a test then
-// loaded the API key another package's test had saved days before.
-//
-// Every package's tests can come here and few have a TestMain, so no process
-// removes its own. Each one removes those that are over a day old instead.
-var testDir = sync.OnceValue(func() string {
-	removeStaleTestDirs(os.TempDir(), time.Now().Add(-24*time.Hour))
-	dir, err := os.MkdirTemp("", testDirPrefix)
-	if err != nil {
-		panic(err)
-	}
-	return dir
-})
-
-const testDirPrefix = "garnish-test-"
-
-// removeStaleTestDirs deletes the settings directories in tmp that earlier test
-// processes left and that were last changed before the given time.
-func removeStaleTestDirs(tmp string, before time.Time) {
-	dirs, _ := filepath.Glob(filepath.Join(tmp, testDirPrefix+"*"))
-	for _, d := range dirs {
-		if fi, err := os.Lstat(d); err == nil && fi.IsDir() && fi.ModTime().Before(before) {
-			_ = os.RemoveAll(d)
-		}
-	}
-}
-
-// startConfigDir is the config dir the process started with. A gate may run
-// with HOME itself under the temp dir; that is no redirection by a test, and
-// honouring it shared one settings file between every package's tests.
-var startConfigDir, _ = os.UserConfigDir()
-
 // Path is the settings file location: <user-config-dir>/garnish/settings.json.
 // A platform with no resolvable config dir falls back to the working dir.
-//
-// Under `go test` the path is a per-process temp file instead. The Settings
-// page saves on every toggle and auth saves on sign-in, so a test that drives
-// either would otherwise overwrite the developer's real settings with
-// defaults (it did: the WSL copy lost its server URL and keys on 2026-10-16).
-// The one exception: a config dir redirected away from the one the process
-// started with is honoured, wherever it lies, so a test that seeds its own
-// config dir reads and writes there.
+// Under `go test` it is a temp file unless the test redirected the config dir
+// (see userconfig.Path).
 func Path() string {
-	dir, err := os.UserConfigDir()
-	if testing.Testing() && (err != nil || dir == startConfigDir) {
-		// A test that redirected the config dir away from the one the
-		// process started with (t.Setenv of APPDATA / XDG_CONFIG_HOME /
-		// HOME, as the fake-omni helper does) keeps its seeded file; an
-		// unresolvable or unchanged config dir gets a per-process temp file.
-		return filepath.Join(testDir(), "settings.json")
-	}
-	if err != nil {
-		return "garnish-settings.json"
-	}
-	return filepath.Join(dir, "garnish", "settings.json")
+	return userconfig.Path("settings.json", "garnish-settings.json")
 }

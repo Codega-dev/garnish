@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/models"
+	"example.com/garnish/internal/testconfig"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/uml"
@@ -17,10 +18,7 @@ import (
 // while still exercising the real fetch-arming path.
 func isolateAppSettings(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)         // windows
-	t.Setenv("XDG_CONFIG_HOME", dir) // linux
-	t.Setenv("HOME", dir)            // darwin
+	testconfig.Redirect(t)
 }
 
 // umlStatus reads the toolbar status line the page writes through setDSLStatus.

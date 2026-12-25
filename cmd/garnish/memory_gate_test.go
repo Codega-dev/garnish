@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"example.com/garnish/internal/testconfig"
 )
 
 // TestMemoryBudget runs the real program against the memory budget: it builds
@@ -49,18 +51,12 @@ func TestMemoryBudget(t *testing.T) {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 
-	// Isolate the run from the developer's settings, session and theme.
-	cfgDir := filepath.Join(tmp, "config")
-	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll config: %v", err)
-	}
+	// Isolate the run from the developer's settings, session and theme. The
+	// child inherits the redirected environment; the build above keeps the
+	// real one, and so its caches.
+	testconfig.Redirect(t)
 	cmd := exec.Command(bin, "--memory-gate", "--project", repoRoot)
 	cmd.Dir = repoRoot
-	cmd.Env = withEnv(os.Environ(), map[string]string{
-		"APPDATA":         cfgDir,
-		"XDG_CONFIG_HOME": cfgDir,
-		"HOME":            cfgDir,
-	})
 
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -127,22 +123,4 @@ func TestMemoryBudget(t *testing.T) {
 		t.Errorf("go held %d MB exceeds budget %d MB — see docs/kb/tools/perf.md",
 			reading.goHeldMB, goHeldBudgetMB)
 	}
-}
-
-// withEnv returns base with each override applied (replacing the existing
-// entry or appending it).
-func withEnv(base []string, overrides map[string]string) []string {
-	out := make([]string, 0, len(base)+len(overrides))
-	for _, kv := range base {
-		if i := strings.Index(kv, "="); i >= 0 {
-			if _, ok := overrides[kv[:i]]; ok {
-				continue
-			}
-		}
-		out = append(out, kv)
-	}
-	for k, v := range overrides {
-		out = append(out, k+"="+v)
-	}
-	return out
 }
