@@ -20,6 +20,15 @@ var (
 	// ErrImagesNotMoved refuses a move that would break image links: only
 	// pages can be moved, images stay where they are.
 	ErrImagesNotMoved = errors.New("wiki: images cannot be moved with a page, so the move would break image links")
+	// ErrSigned refuses a move of a published page that was signed: its
+	// signatures are about the page at its old place, and a page may not bring
+	// them along.
+	ErrSigned = errors.New("wiki: the page is signed, so it cannot be moved")
+	// ErrServerSwitched answers a call that was out when the server changed.
+	ErrServerSwitched = errors.New("wiki: the server changed meanwhile")
+	// ErrNotServed marks a *PluginError for a handler the server does not have,
+	// because the plugin is older or not running.
+	ErrNotServed = errors.New("wiki: the server does not offer this")
 	// ErrNotPage refuses a write of something that is not a .md page.
 	ErrNotPage = errors.New("wiki: only .md pages can be written")
 	// ErrNotUTF8 refuses bytes that are not UTF-8, which would be altered.
@@ -51,6 +60,8 @@ func (e *PluginError) Is(target error) bool {
 	switch target {
 	case fs.ErrNotExist:
 		return e.Code == codeNotFound
+	case ErrNotServed:
+		return e.Status == http.StatusServiceUnavailable
 	case fs.ErrPermission:
 		return e.Status == http.StatusForbidden || e.Code == codeNotAllowed
 	}
@@ -183,11 +194,14 @@ func (e *InvalidError) Is(target error) bool {
 // version, "" for a removed page. Pushed false means the commit has not reached
 // the origin yet.
 type SaveResult struct {
-	Draft       string
-	Commit      string
-	Created     bool
-	Pushed      bool
-	Versions    map[string]string
+	Draft    string
+	Commit   string
+	Created  bool
+	Pushed   bool
+	Versions map[string]string
+	// ReviewError says why the pages' comments did not follow a move, "" when
+	// they did or there were none. The pages themselves are saved.
+	ReviewError string
 	Diagnostics []FileFindings
 	Counts      Counts
 }

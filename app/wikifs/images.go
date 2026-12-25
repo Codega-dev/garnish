@@ -16,6 +16,26 @@ var (
 	schemeRe    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
 )
 
+// hasSignedBlock reports whether a page's front matter holds the signed: key
+// that a publish writes.
+func hasSignedBlock(source []byte) bool {
+	text := strings.TrimPrefix(string(source), "\ufeff")
+	first, rest, _ := strings.Cut(text, "\n")
+	if strings.TrimRight(first, " \t\r") != "---" {
+		return false
+	}
+	for line := range strings.Lines(rest) {
+		line = strings.TrimRight(line, " \t\r\n")
+		if line == "---" || line == "..." {
+			return false
+		}
+		if line == "signed:" || strings.HasPrefix(line, "signed: ") {
+			return true
+		}
+	}
+	return false
+}
+
 // brokenByMove reports whether moving a page from repo path oldPath to newPath
 // would make an image address in source lead elsewhere. Images do not move, so
 // only addresses relative to the page's folder can break.

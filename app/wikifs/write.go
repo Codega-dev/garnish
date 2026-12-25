@@ -56,7 +56,8 @@ func (w *WikiFS) single(op files.BatchOp, done func(error)) {
 // the new path keeps the old base, so saving that copy is refused. A folder
 // rename or remove covers every page beneath it, folder pages included. Only
 // pages move: a move that would break an image address is refused with
-// ErrImagesNotMoved, and other files in a moved folder stay where they are.
+// ErrImagesNotMoved, one of a signed page with ErrSigned, and other files in a
+// moved folder stay where they are. A moved page's comments go with it.
 //
 // **On error:** ErrNoDraft (nothing sent), ErrNotPage, ErrNotUTF8,
 // fs.ErrNotExist, fs.ErrExist, *StaleError, *MovedError, *InvalidError, or a
@@ -197,6 +198,9 @@ type planned struct {
 	// carried marks a rename target: remember is what to keep for it.
 	carried  bool
 	remember string
+	// movedFrom is the FS path this page had before the batch, for the
+	// comments that follow it; "" when it is not a move.
+	movedFrom string
 }
 
 // plan turns a job's ops into one change per page.
@@ -325,7 +329,7 @@ func (pl *plan) remove(p, owner string) error {
 	if err := pl.settle(p, st); err != nil {
 		return err
 	}
-	st.owner, st.data, st.removed, st.carried = owner, nil, true, false
+	st.owner, st.data, st.removed, st.carried, st.movedFrom = owner, nil, true, false, ""
 	return nil
 }
 
@@ -345,9 +349,13 @@ func (pl *plan) write(p, owner string, data []byte) *planned {
 func (pl *plan) rename(from, to, owner string) error {
 	var data []byte
 	var fresh, remember string
+	origin := from
 	st := pl.pages[from]
 	if st != nil {
 		data, remember = st.data, st.remember
+		if !st.server {
+			origin = st.movedFrom
+		}
 	}
 	if st == nil {
 		pg, err := pl.read(from)
@@ -368,6 +376,9 @@ func (pl *plan) rename(from, to, owner string) error {
 			remember = answered
 		}
 	}
+	if hasSignedBlock(data) {
+		return &fs.PathError{Op: "rename", Path: from, Err: ErrSigned}
+	}
 	if brokenByMove(string(data), strings.TrimPrefix(from, "/"), strings.TrimPrefix(to, "/")) {
 		return &fs.PathError{Op: "rename", Path: from, Err: ErrImagesNotMoved}
 	}
@@ -378,7 +389,7 @@ func (pl *plan) rename(from, to, owner string) error {
 	case st == nil:
 		pl.pages[from] = &planned{owner: owner, server: true, base: fresh, removed: true}
 	default:
-		st.owner, st.data, st.removed, st.carried = owner, nil, true, false
+		st.owner, st.data, st.removed, st.carried, st.movedFrom = owner, nil, true, false, ""
 	}
 	// A new path is a create (base ""), unless this batch removed it first.
 	dst := pl.pages[to]
@@ -387,7 +398,7 @@ func (pl *plan) rename(from, to, owner string) error {
 		pl.pages[to] = dst
 	}
 	dst.owner, dst.data, dst.removed = owner, data, false
-	dst.carried, dst.remember = true, remember
+	dst.carried, dst.remember, dst.movedFrom = true, remember, origin
 	return nil
 }
 
@@ -449,6 +460,8 @@ type wireFile struct {
 	Path   string `json:"path"`
 	Source string `json:"source"`
 	Base   string `json:"base_version"`
+	// MovedFrom makes the page's comments follow it. An older plugin ignores it.
+	MovedFrom string `json:"moved_from,omitempty"`
 }
 
 type wireDelete struct {
@@ -469,6 +482,7 @@ type saveAnswer struct {
 		Current string `json:"current_version"`
 	} `json:"stale"`
 	Head        string         `json:"head"`
+	ReviewError string         `json:"review_error"`
 	NewErrors   []Finding      `json:"new_errors"`
 	Diagnostics []FileFindings `json:"diagnostics"`
 	Counts      Counts         `json:"counts"`
@@ -489,7 +503,12 @@ func (w *WikiFS) run(j *writeJob) {
 		st, rel := pl.pages[p], strings.TrimPrefix(p, "/")
 		switch {
 		case !st.removed:
-			writes = append(writes, wireFile{rel, string(st.data), st.base})
+			f := wireFile{Path: rel, Source: string(st.data), Base: st.base}
+			// The plugin takes only a page that this save deletes.
+			if o := pl.pages[st.movedFrom]; o != nil && o.removed && o.server {
+				f.MovedFrom = strings.TrimPrefix(st.movedFrom, "/")
+			}
+			writes = append(writes, f)
 		case st.server:
 			deletes = append(deletes, wireDelete{rel, st.base})
 		}
@@ -591,7 +610,7 @@ func fsPaths(errs []Finding, diags []FileFindings) {
 // the worker, so the next queued save is based on this one.
 func (w *WikiFS) succeed(j *writeJob, pl *plan, ans saveAnswer) {
 	result := SaveResult{Draft: ans.Draft, Commit: ans.Commit, Created: ans.Created, Pushed: ans.Pushed,
-		Versions: map[string]string{}, Diagnostics: ans.Diagnostics, Counts: ans.Counts}
+		Versions: map[string]string{}, Diagnostics: ans.Diagnostics, Counts: ans.Counts, ReviewError: ans.ReviewError}
 	fsPaths(nil, result.Diagnostics)
 	for p, v := range ans.Versions {
 		result.Versions["/"+p] = v

@@ -2,14 +2,9 @@ package wikifs
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
 	"strings"
 	"sync"
 
-	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
 )
@@ -147,31 +142,49 @@ func (w *WikiFS) readImage(ctx context.Context, c conn, ref files.Ref, slug, ima
 	if err := w.call(c, "image.read", req, &at); err != nil || at.Missing || at.FileID == "" {
 		return nil, err
 	}
-	raw, err := gql.New(c.base+"/query", c.token).Execute(ctx, `query($id: ID!) { filesDownloadURL(id: $id) }`, map[string]any{"id": at.FileID})
-	if err != nil {
-		return nil, fmt.Errorf("wiki image: %w", err)
-	}
-	var link struct {
-		URL string `json:"filesDownloadURL"`
-	}
-	if err := json.Unmarshal(raw, &link); err != nil {
-		return nil, fmt.Errorf("wiki image: %w", err)
-	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, link.URL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("wiki image: %w", err)
-	}
-	resp, err := w.http.Do(hr)
-	if err != nil {
-		return nil, fmt.Errorf("wiki image: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("wiki image: %s", resp.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
-	if err == nil && len(b) > maxImageBytes {
-		err = fmt.Errorf("wiki image: larger than %d bytes", maxImageBytes)
-	}
-	return b, err
+	return w.readStored(ctx, c, at.FileID, maxImageBytes)
+}
+
+// PeekFile reads the page at p without making the version it read the base of
+// the next write; adopt does that, for a host that knows its copy holds what
+// was read. adopt does nothing once a newer read or write of the page is known.
+// Both run from Poll.
+func (v *View) PeekFile(p string, done func(data []byte, adopt func(), err error)) {
+	w, key := v.w, pageKey{v.ref, cleanPath(p)}
+	w.mu.Lock()
+	c := w.conn
+	w.seq++
+	seq := w.seq
+	w.mu.Unlock()
+	go func() {
+		pg, err := w.readPage(c, v.ref, strings.TrimPrefix(key.path, "/"))
+		w.enqueue(func() {
+			if err == nil && !w.bound(c) {
+				err = ErrServerSwitched
+			}
+			if err != nil {
+				done(nil, func() {}, err)
+				return
+			}
+			done([]byte(pg.Source), func() {
+				w.mu.Lock()
+				defer w.mu.Unlock()
+				if st := w.pages[key]; c.epoch == w.conn.epoch && (st == nil || st.seq < seq) {
+					w.pages[key] = &pageState{seq: seq, data: []byte(pg.Source), version: pg.Version, head: pg.Head}
+				}
+			}, nil)
+		})
+	}()
+}
+
+// BaseVersion is the version the next write of p is based on, and whether one
+// is remembered.
+func (v *View) BaseVersion(p string) (string, bool) { return v.w.BaseVersion(p, v.ref) }
+
+// Forget drops what is remembered of p, so that the next write of it creates
+// the page: for a page that was deleted while it was open here.
+func (v *View) Forget(p string) {
+	v.w.mu.Lock()
+	defer v.w.mu.Unlock()
+	delete(v.w.pages, pageKey{v.ref, cleanPath(p)})
 }

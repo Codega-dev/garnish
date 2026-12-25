@@ -37,6 +37,8 @@ type fake struct {
 	old bool
 	// images are the files wiki.image.read finds, by repo path.
 	images map[string][]byte
+	// header, when set, sees each call's headers.
+	header func(op string, h http.Header)
 }
 
 type request struct {
@@ -81,6 +83,9 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.log = append(f.log, request{op, req})
+	if f.header != nil {
+		f.header(op, r.Header)
+	}
 	status, out, ok := 0, any(nil), false
 	if f.answer != nil {
 		status, out, ok = f.answer(op, req)
