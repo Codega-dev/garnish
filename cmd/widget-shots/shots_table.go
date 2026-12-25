@@ -9,6 +9,7 @@ import (
 	"example.com/garnish/app/databinding"
 	garnishcards "example.com/garnish/cards"
 	"example.com/garnish/pages"
+	"example.com/garnish/wikipage"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -63,6 +64,16 @@ func statCardCurrencyShot() core.Widget {
 	card.SetContent(body)
 	card.SetStretch(1, 1)
 	return card
+}
+
+// wikiShot is one scene of the wiki client (wikipage.Scenes).
+func wikiShot(name string, w, h int, dark bool) shot {
+	s := shot{name: "wikipage-" + name, w: w, h: h, dark: dark, overlay: wikipage.SceneOverlay,
+		make: func() core.Widget { return wikipage.Scene(name, w, h) }}
+	if dark {
+		s.name += "-dark"
+	}
+	return s
 }
 
 // shotTable returns every widget shot the tool can render. Hoisted from
@@ -362,6 +373,20 @@ func shotTable() []shot {
 		{name: "garnish-dnd-grid-append", w: 660, h: 200, make: buildDndGridAppend},
 		{name: "garnish-dnd-grid-second-row", w: 520, h: 240, make: buildDndGridSecondRow},
 		{name: "garnish-dnd-grid-into-column", w: 660, h: 200, make: buildDndGridIntoColumn},
+	}
+
+	// The wiki client, whole, over the in-memory plugin: each state a person can
+	// be in, and the main ones on the dark theme too.
+	const wikiW, wikiH = 1180, 760
+	for _, name := range []string{"loading", "reader", "published", "draft", "stale", "clash", "findings", "refused",
+		"missing", "signatures", "drafts", "history", "new-page", "edit", "links"} {
+		shots = append(shots, wikiShot(name, wikiW, wikiH, false))
+	}
+	narrow := wikiShot("draft", 860, 640, false)
+	narrow.name += "-narrow"
+	shots = append(shots, narrow)
+	for _, name := range []string{"reader", "draft", "stale", "clash", "findings", "signatures"} {
+		shots = append(shots, wikiShot(name, wikiW, wikiH, true))
 	}
 
 	// Route the drag-and-drop scenes into the DnD wiki section's asset folder
