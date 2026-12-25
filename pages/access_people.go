@@ -94,9 +94,6 @@ func NewAccessPeople() *AccessPeople {
 	p.addBody, _ = core.FindByID(p, "access-add-people").(*AccessAddPeople)
 	p.personDialog, _ = core.FindByID(p, "people-person-dialog").(*dialogs.Dialog)
 	p.personBody, _ = core.FindByID(p, "access-person").(*AccessPerson)
-	if p.personDialog != nil {
-		p.personDialog.SubscribeDismissed(func() { p.ShowGroup(p.groupID) })
-	}
 	p.client = func() (*access.Client, error) {
 		cfg := appsettings.Load()
 		return access.New(cfg.ServerURL, cfg.DataToken())
@@ -256,6 +253,8 @@ func (p *AccessPeople) openPerson(m access.Member) {
 	}
 	p.personDialog.Show(pickerBounds(p))
 }
+
+func (p *AccessPeople) personDismissed() { p.ShowGroup(p.groupID) }
 
 func (p *AccessPeople) closePerson() {
 	if p.personDialog != nil {

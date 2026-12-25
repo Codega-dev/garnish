@@ -79,6 +79,7 @@ func (accessPeople *AccessPeople) Build() {
 	accessPeople.AddChild(people_person_dialog)
 
 	// Wires
+	people_person_dialog.SubscribeDismissed(func() { accessPeople.personDismissed() })
 	people_tree.SubscribeRowAction(func(v inputs.RowActionEvent) { accessPeople.onRowAction(v) })
 	people_add.SubscribeClicked(func() { accessPeople.openAdd() })
 	people_remove_cancel.SubscribeClicked(func() { accessPeople.cancelRemove() })
