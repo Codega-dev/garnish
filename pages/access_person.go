@@ -406,6 +406,9 @@ func (b *AccessPerson) showStatus(msg string) {
 
 // openCheck opens the Check access dialog for the loaded person,
 // preselecting the first group in their memberships and "Wants to" view.
+// The "In group" choice is every group the caller can see (ListGroups),
+// so groups the person holds no role in can be checked too; memberships
+// are only the fallback when that list cannot be read.
 func (b *AccessPerson) openCheck() {
 	if b.checkDialog == nil || b.checkBody == nil {
 		return
@@ -414,6 +417,20 @@ func (b *AccessPerson) openCheck() {
 	if len(b.person.Memberships) > 0 {
 		preselect = b.person.Memberships[0].GroupID
 	}
+	groups := b.membershipGroups()
+	if client, err := b.client(); err == nil {
+		if visible, lerr := client.ListGroups(context.Background()); lerr == nil {
+			groups = visible
+		}
+	}
+	b.checkDialog.Title = "Check access for " + b.person.Name
+	b.checkBody.open(b.userID, b.person.Name, groups, preselect)
+	b.checkDialog.Show(pickerBounds(b))
+}
+
+// membershipGroups builds the dialog's group list from the person's own
+// memberships (the fallback when ListGroups cannot be read).
+func (b *AccessPerson) membershipGroups() []access.Group {
 	groups := make([]access.Group, 0, len(b.person.Memberships))
 	seen := map[string]bool{}
 	for _, m := range b.person.Memberships {
@@ -423,9 +440,7 @@ func (b *AccessPerson) openCheck() {
 		seen[m.GroupID] = true
 		groups = append(groups, access.Group{ID: m.GroupID, Name: m.GroupName, Path: m.GroupPath})
 	}
-	b.checkDialog.Title = "Check access for " + b.person.Name
-	b.checkBody.open(b.userID, b.person.Name, groups, preselect)
-	b.checkDialog.Show(pickerBounds(b))
+	return groups
 }
 
 func (b *AccessPerson) closeCheck() {

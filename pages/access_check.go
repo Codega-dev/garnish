@@ -45,6 +45,11 @@ type AccessCheck struct {
 	groups  []access.Group
 	groupBy map[string]access.Group
 	seq     int
+	// suggestSeq is bumped only by open, never by ask, so changing an input
+	// does not drop suggestions still in flight. It is read and written
+	// only from UI-thread code; a load goroutine hands its result back
+	// through pendingUI.
+	suggestSeq int
 
 	pendingUI chan func()
 	whatSrc   *data.Strings
@@ -101,6 +106,7 @@ func (b *AccessCheck) post(fn func()) { b.pendingUI <- fn }
 // suggestions the caller can read.
 func (b *AccessCheck) open(userID, name string, groups []access.Group, preselectGroup string) {
 	b.seq++
+	b.suggestSeq++
 	b.userID = userID
 	b.person = name
 	if b.name != nil {
@@ -157,17 +163,13 @@ func (b *AccessCheck) fillGroupList() {
 	}
 }
 
-// groupDisplayPath renders a group's path with its last segment replaced
-// by the group name.
+// groupDisplayPath renders a group by its path (its name when it has no
+// path), so the "In group" choice is the group's path.
 func groupDisplayPath(g access.Group, all []access.Group) string {
-	if g.Path == "" {
-		return g.Name
+	if g.Path != "" {
+		return g.Path
 	}
-	segs := strings.Split(g.Path, ".")
-	if g.Name != "" {
-		segs[len(segs)-1] = g.Name
-	}
-	return strings.Join(segs, " / ")
+	return g.Name
 }
 
 // selectGroup picks the option for groupID without asking again; the
@@ -182,36 +184,46 @@ func (b *AccessCheck) selectGroup(groupID string) {
 }
 
 func (b *AccessCheck) loadSuggestions() {
-	seq := b.seq
+	seq := b.suggestSeq
 	go func() {
 		client, err := b.client()
 		if err != nil {
-			b.post(func() { b.setLoadError(err.Error()) })
+			b.post(func() { b.applyLoadError(seq, err.Error()) })
 			return
 		}
 		resources, err := client.ListResources(context.Background())
 		if err != nil {
-			b.post(func() { b.setLoadError(err.Error()) })
+			b.post(func() { b.applyLoadError(seq, err.Error()) })
 			return
 		}
-		if b.seq != seq {
-			return
-		}
-		b.post(func() {
-			if b.seq != seq {
-				return
-			}
-			if b.whatSrc != nil {
-				b.whatSrc.SetAll(resources)
-			}
-			if b.what != nil {
-				current := b.what.Value()
-				if current != "" {
-					b.what.SetValue(current)
-				}
-			}
-		})
+		b.post(func() { b.applySuggestions(seq, resources) })
 	}()
+}
+
+// applySuggestions fills the "What" suggestions, unless a newer open has
+// superseded this load. Runs on the UI thread.
+func (b *AccessCheck) applySuggestions(seq int, resources []string) {
+	if b.suggestSeq != seq {
+		return
+	}
+	if b.whatSrc != nil {
+		b.whatSrc.SetAll(resources)
+	}
+	if b.what != nil {
+		current := b.what.Value()
+		if current != "" {
+			b.what.SetValue(current)
+		}
+	}
+}
+
+// applyLoadError shows a load failure, unless a newer open has superseded
+// this load. Runs on the UI thread.
+func (b *AccessCheck) applyLoadError(seq int, msg string) {
+	if b.suggestSeq != seq {
+		return
+	}
+	b.setLoadError(msg)
 }
 
 func (b *AccessCheck) setLoadError(msg string) {

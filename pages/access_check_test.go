@@ -50,7 +50,7 @@ func TestAccessCheckShowsChooseWhatBeforeResource(t *testing.T) {
 	if b.verdict.Text != "Choose what to check." {
 		t.Fatalf("verdict = %q, want Choose what to check.", b.verdict.Text)
 	}
-	if b.group.Value() != "system / acme / Sales" {
+	if b.group.Value() != "system.acme.sales" {
 		t.Fatalf("group = %q, want preselected Sales path", b.group.Value())
 	}
 	if b.action.Value() != "view" {
@@ -81,6 +81,25 @@ func TestAccessCheckShowsVerdictAndStepsAfterAnswer(t *testing.T) {
 	}
 	if b.step3T.Text != "3. Rows in Sales" || !strings.Contains(b.step3.Text, "Sees rows in Sales through editor at Sales.") {
 		t.Fatalf("step 3 = %q / %q", b.step3T.Text, b.step3.Text)
+	}
+}
+
+func TestAccessCheckSuggestionsSurviveAsk(t *testing.T) {
+	b := NewAccessCheck()
+	b.client = func() (*access.Client, error) { return checkStubClient(t), nil }
+	b.open("u1", "Ada", []access.Group{{ID: "sales", Name: "Sales", Path: "system.acme.sales"}}, "sales")
+	// Changing an input (ask) must not drop suggestions still in flight:
+	// ask bumps seq but not suggestSeq, so the load still applies.
+	b.what.SetValue("invoices")
+	b.ask()
+	drainCheck(t, b, "resource suggestions after ask", func() bool { return len(b.whatSrc.All()) > 0 })
+	if got := b.what.Options(); len(got) != 2 || got[0] != "invoices" || got[1] != "settings" {
+		t.Fatalf("resource options = %v, want distinct sorted invoices, settings", got)
+	}
+	// A superseded load (older open) does not overwrite.
+	b.applySuggestions(b.suggestSeq-1, []string{"stale"})
+	if got := b.what.Options(); len(got) != 2 || got[0] != "invoices" {
+		t.Fatalf("stale suggestions overwrote: %v", got)
 	}
 }
 
