@@ -15,6 +15,7 @@ import (
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/nav"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -291,6 +292,11 @@ func (page *ticketDetail) setCurrent(id string) {
 		}
 	}
 	page.currentID = id
+	// The Tickets page keeps its ticket in the app URL; the Board's dialog
+	// shares this detail but is not a place a URL opens.
+	if tp, ok := page.host.(*Tickets); ok {
+		nav.Showing(tp, ticketAppURL(id))
+	}
 	page.selectedPub.Publish(id)
 	page.repointTicketChat(id)
 }
