@@ -52,6 +52,8 @@ type tableSchema struct {
 	filter map[string]filterColumn
 	// order holds the order-field enum values (OrderEnumValue spelling).
 	order map[string]bool
+	// hasAccess reports whether the row type carries `_access`.
+	hasAccess bool
 }
 
 // filterColumn describes one column's filter input type.
@@ -103,10 +105,49 @@ func (s *Source) tableSchemaFor() *tableSchema {
 	return nil
 }
 
+// schemaKnown applies a cached schema to this Source, without fetching:
+// the first page uses the access answer only when introspection has
+// already landed (a prior Source for the same endpoint and query, or a
+// rule check that started it). Otherwise the query stays byte for byte
+// the one sent today and the background path still learns `_access`.
+// Caller holds s.mu.
+func (s *Source) schemaKnown() {
+	if s.schema.schema != nil || s.query == "" {
+		return
+	}
+	if v, ok := schemaCache.Load(endpointKey(s.endpoint, s.query)); ok {
+		s.schema.schema = v.(*tableSchema)
+	}
+}
+
 // introspectTable learns query's filter and order schema in two requests:
 // the root field's argument types, then both input types' fields.
 func introspectTable(ctx context.Context, s *Source, query string) (*tableSchema, error) {
 	const rootQ = `{ __schema { queryType { fields { name args { name type { name kind ofType { name kind ofType { name kind } } } } } } } }`
+	// Learn whether the row type carries `_access` in the same pass: the
+	// row type is named after the query field (tickets → Ticket). A server
+	// without the field (or a probe that cannot be answered) reports
+	// hasAccess false and the query stays byte for byte the one sent today.
+	accessOK := false
+	if raw, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(),
+		`query RowType($f: String!) { __type(name: $f) { fields { name } } }`,
+		map[string]any{"f": rowTypeName(query)}); err == nil {
+		var resp struct {
+			Type *struct {
+				Fields []struct {
+					Name string `json:"name"`
+				} `json:"fields"`
+			} `json:"__type"`
+		}
+		if json.Unmarshal(raw, &resp) == nil && resp.Type != nil {
+			for _, f := range resp.Type.Fields {
+				if f.Name == "_access" {
+					accessOK = true
+					break
+				}
+			}
+		}
+	}
 	raw, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(), rootQ, nil)
 	if err != nil {
 		return nil, err
@@ -141,7 +182,7 @@ func introspectTable(ctx context.Context, s *Source, query string) (*tableSchema
 			}
 		}
 	}
-	ts := &tableSchema{filter: map[string]filterColumn{}, order: map[string]bool{}}
+	ts := &tableSchema{filter: map[string]filterColumn{}, order: map[string]bool{}, hasAccess: accessOK}
 	if filterType == "" && orderType == "" {
 		return ts, nil
 	}
@@ -388,7 +429,7 @@ func (s *Source) QueryPage(rule predicate.Node, offset, limit int, done func(inp
 		}
 		rows := make([]inputs.Row, 0, len(rowsRaw))
 		for _, r := range rowsRaw {
-			rows = append(rows, s.buildRow(r))
+			rows = append(rows, s.fillRowAccess(s.buildRow(r)))
 		}
 		s.enqueue(done, inputs.Page{Items: rows, Total: streamingTotal}, nil)
 	}()
@@ -445,7 +486,8 @@ func (s *Source) effectiveOrderLocked() []OrderClause {
 // rebuildQueryLocked re-renders the page query from the current filter,
 // rules and order. Caller holds s.mu.
 func (s *Source) rebuildQueryLocked() {
-	s.queryText = buildQuery(s.query, s.fieldNames, s.extraFields, s.effectiveFilterLocked(), s.effectiveOrderLocked())
+	hasAccess := s.schema.schema != nil && s.schema.schema.hasAccess
+	s.queryText = buildQuery(s.query, s.fieldNames, s.extraFields, s.effectiveFilterLocked(), s.effectiveOrderLocked(), hasAccess)
 }
 
 // lowerRule translates a rule into a `<Table>Filter` object, or reports

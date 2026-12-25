@@ -236,7 +236,7 @@ func emitDropdownCells(ds models.Dataset, base, targetVar string) string {
 				fkPath = c.FilterSource.FKField
 			}
 			fmt.Fprintf(&b, "\t\t\tcur := gqlsource.FormatRecordValue(n.Record, %s)\n", strconv.Quote(fkPath))
-			fmt.Fprintf(&b, "\t\t\topts := %s.For(cur)\n", transVar)
+			fmt.Fprintf(&b, "\t\t\topts := gqlsource.AllowedMoves(n.Record, %s.For(cur))\n", transVar)
 			fmt.Fprintf(&b, "\t\t\treturn &inputs.CellDropdown{Options: gqlsource.ComboOptions(opts), Value: cur, Display: gqlsource.StateLabel(gqlsource.FormatRecordValue(n.Record, %s)), Disabled: opts == nil}\n",
 				strconv.Quote(c.Field))
 		case c.FilterSource != nil && c.FilterSource.Kind == "relation":

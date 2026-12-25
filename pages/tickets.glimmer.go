@@ -189,7 +189,7 @@ func (page *Tickets) bindData() {
 			return &inputs.CellDropdown{Options: gqlsource.ComboOptions(tree1ColumnOptions.For(3)), Value: gqlsource.FormatRecordValue(n.Record, "ownerUserId"), Display: gqlsource.FormatRecordValue(n.Record, "ownerUser.name")}
 		case 4:
 			cur := gqlsource.FormatRecordValue(n.Record, "stateId")
-			opts := tree1Transitions.For(cur)
+			opts := gqlsource.AllowedMoves(n.Record, tree1Transitions.For(cur))
 			return &inputs.CellDropdown{Options: gqlsource.ComboOptions(opts), Value: cur, Display: gqlsource.StateLabel(gqlsource.FormatRecordValue(n.Record, "state.name")), Disabled: opts == nil, BulkPrompt: "Choose a move…", BulkNone: "No common move"}
 		}
 		return nil

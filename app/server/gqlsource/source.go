@@ -81,6 +81,11 @@ type Config struct {
 	// a dotted column absent here cannot be filtered by the query, so the
 	// Tree filters it in memory over the complete row set instead.
 	RelationKeys map[string]string
+
+	// writeFields, when set by NewFromDataset, is the write field per Field
+	// (index-aligned), following datasetio's writeFieldFor rule. Nil for a
+	// direct New caller, which then falls back to each field's own name.
+	writeFields []string
 }
 
 // OrderClause is one orderBy entry: a camelCase column-enum name (e.g.
@@ -123,6 +128,7 @@ type Source struct {
 	fields      []Field
 	fieldNames  []string // selection set passed to buildQuery; cached for SetFilter
 	extraFields []string // extra selections beyond columns (dropdown machine values); cached for SetFilter
+	writeFields []string // per-field write field, index-aligned with fields (see writeFieldsFor)
 	orderBy     []OrderClause
 	pageSize    int
 	http        *http.Client
@@ -254,7 +260,33 @@ func NewFromDataset(endpoint, apiKey string, ds models.Dataset, fields []Field) 
 		OrderBy:      orderBy,
 		ExtraFields:  append(append(dropdownExtraFields(ds), funcColumnArgs(ds)...), textPartFields(fields)...),
 		RelationKeys: relationKeys(ds),
+		writeFields:  writeFieldsFor(ds, fields),
 	})
+}
+
+// writeFieldsFor returns the write field per Field, index-aligned: the
+// relation dropdown's foreign-key field for a relation column (its display
+// path is dotted, the commit is the FK), else the column's own field — the
+// same rule datasetio's writeFieldFor applies. Fields past the dataset's
+// columns keep their own name; a column with no field writes nothing.
+func writeFieldsFor(ds models.Dataset, fields []Field) []string {
+	out := make([]string, len(fields))
+	for i, f := range fields {
+		if i < len(ds.Columns) {
+			c := ds.Columns[i]
+			switch {
+			case c.Field == "":
+				out[i] = ""
+			case c.Dropdown != "" && c.FilterSource != nil && c.FilterSource.Kind == "relation" && c.FilterSource.FKField != "":
+				out[i] = c.FilterSource.FKField
+			default:
+				out[i] = c.Field
+			}
+			continue
+		}
+		out[i] = f.Name
+	}
+	return out
 }
 
 // textPartFields returns the deduped row fields every column's TextParts read.
@@ -392,6 +424,7 @@ func New(cfg Config) *Source {
 		subQuery:    subQuery,
 		fields:      fields,
 		fieldNames:  names,
+		writeFields: append([]string(nil), cfg.writeFields...),
 		extraFields: append([]string(nil), cfg.ExtraFields...),
 		orderBy:     append([]OrderClause(nil), cfg.OrderBy...),
 		filter:      cloneFilter(cfg.Filter),
@@ -852,12 +885,20 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 	}
 	off := s.nextOff
 	// Snapshot under the lock: SetFilter, SetRules and SetSort rewrite the
-	// query text from the UI goroutine while this page is in flight.
+	// query text from the UI goroutine while this page is in flight. The
+	// first page probes whether the row type carries `_access` and rebuilds
+	// the query to select it, so the first fetch already carries the answer;
+	// a server without the field keeps the query byte for byte.
 	queryText := s.queryText
 	if err := decodeInvalidQuery(queryText); err != nil {
 		s.mu.Unlock()
 		s.enqueue(done, inputs.Page{Total: streamingTotal}, err)
 		return
+	}
+	s.schemaKnown()
+	if s.schema.schema != nil && s.schema.schema.hasAccess {
+		s.queryText = buildQuery(s.query, s.fieldNames, s.extraFields, s.effectiveFilterLocked(), s.effectiveOrderLocked(), true)
+		queryText = s.queryText
 	}
 	s.mu.Unlock()
 
@@ -888,7 +929,7 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 		}
 		rows := make([]inputs.Row, 0, len(rowsRaw))
 		for _, r := range rowsRaw {
-			rows = append(rows, s.buildRow(r))
+			rows = append(rows, s.fillRowAccess(s.buildRow(r)))
 		}
 		s.mu.Lock()
 		s.nextOff = off + len(rows)

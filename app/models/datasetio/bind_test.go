@@ -393,9 +393,9 @@ func TestEmitBindData_ActionAndDropdownCells(t *testing.T) {
 		// dropdown cell factory
 		"bugs_tree.Designer.CellDropdownFor = func(n *inputs.TreeNode, col int) *inputs.CellDropdown {",
 		"bugsTransitions := gqlsource.NewTransitionOptions(",
-		`gqlsource.ComboOptions(bugsColumnOptions.For(1))`,           // enum severity
-		`Value: gqlsource.FormatRecordValue(n.Record, "assigneeId")`, // relation commits FK id
-		"opts := bugsTransitions.For(cur)",                           // transitions per-row
+		`gqlsource.ComboOptions(bugsColumnOptions.For(1))`,                   // enum severity
+		`Value: gqlsource.FormatRecordValue(n.Record, "assigneeId")`,         // relation commits FK id
+		"opts := gqlsource.AllowedMoves(n.Record, bugsTransitions.For(cur))", // transitions per-row, narrowed by _access
 		// The cell shows the current state spelled the way the states in its
 		// own dropdown are — raw here would read "fix_proposed" beside a list
 		// offering "Fix Proposed".
