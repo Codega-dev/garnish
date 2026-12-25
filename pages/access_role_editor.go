@@ -11,7 +11,6 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/predicate"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // AccessRoleEditor edits one role's rules on a grid: one block per
@@ -93,12 +92,7 @@ func NewAccessRoleEditor() *AccessRoleEditor {
 	e.condLabel, _ = core.FindByID(e, "editor-condition-label").(*inputs.Label)
 	e.condAlways, _ = core.FindByID(e, "editor-condition-always").(*inputs.Label)
 	e.condBlock, _ = core.FindByID(e, "editor-condition-blocked").(*inputs.Label)
-	e.condAddBtn = inputs.NewButton("editor-condition-add", "Add a condition")
-	e.condAddBtn.SetVariant(theme.ButtonText)
-	e.condAddBtn.SubscribeClicked(func() { e.startCondition() })
-	if e.condHost != nil {
-		e.condHost.AddChild(e.condAddBtn)
-	}
+	e.condAddBtn, _ = core.FindByID(e, "editor-condition-add").(*inputs.Button)
 	e.summary, _ = core.FindByID(e, "editor-summary").(*inputs.Container)
 	e.status, _ = core.FindByID(e, "editor-status").(*inputs.Label)
 	e.errLabel, _ = core.FindByID(e, "editor-error").(*inputs.Label)

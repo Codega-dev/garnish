@@ -73,6 +73,9 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_condition_always := inputs.NewLabel("editor-condition-always", "")
 	editor_condition_always.SetVisible(false)
 	editor_condition.AddChild(editor_condition_always)
+	editor_condition_add := inputs.NewButton("editor-condition-add", "Add a condition")
+	catalog.ApplyVariant(editor_condition_add, "Button", "Text")
+	editor_condition.AddChild(editor_condition_add)
 	accessRoleEditor.AddChild(editor_condition)
 	editor_condition_blocked := inputs.NewLabel("editor-condition-blocked", "")
 	editor_condition_blocked.SetVisible(false)
@@ -105,6 +108,7 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_rule_editor.SubscribeChanged(func(v predicate.Node) { accessRoleEditor.onConditionChanged(v) })
 	editor_back.SubscribeClicked(func() { accessRoleEditor.goBack() })
 	editor_switch.SubscribeChanged(func(v int) { accessRoleEditor.onSwitch(v) })
+	editor_condition_add.SubscribeClicked(func() { accessRoleEditor.startCondition() })
 	editor_discard.SubscribeClicked(func() { accessRoleEditor.discard() })
 	editor_save.SubscribeClicked(func() { accessRoleEditor.save() })
 }
