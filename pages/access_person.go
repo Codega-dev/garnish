@@ -39,6 +39,9 @@ type AccessPerson struct {
 	status        *inputs.Label
 	confirm       *dialogs.Dialog
 	confirmMsg    *inputs.Label
+	checkButton   *inputs.Button
+	checkDialog   *dialogs.Dialog
+	checkBody     *AccessCheck
 
 	client func() (*access.Client, error)
 
@@ -93,6 +96,9 @@ func NewAccessPerson() *AccessPerson {
 	b.status, _ = core.FindByID(b, "access-person-status").(*inputs.Label)
 	b.confirm, _ = core.FindByID(b, "access-person-confirm").(*dialogs.Dialog)
 	b.confirmMsg, _ = core.FindByID(b, "access-person-confirm-msg").(*inputs.Label)
+	b.checkButton, _ = core.FindByID(b, "access-person-check").(*inputs.Button)
+	b.checkDialog, _ = core.FindByID(b, "access-person-check-dialog").(*dialogs.Dialog)
+	b.checkBody, _ = core.FindByID(b, "access-check").(*AccessCheck)
 	b.client = func() (*access.Client, error) {
 		cfg := appsettings.Load()
 		return access.New(cfg.ServerURL, cfg.DataToken())
@@ -395,5 +401,35 @@ func (b *AccessPerson) confirmPending() {
 func (b *AccessPerson) showStatus(msg string) {
 	if b.status != nil {
 		b.status.SetText(msg)
+	}
+}
+
+// openCheck opens the Check access dialog for the loaded person,
+// preselecting the first group in their memberships and "Wants to" view.
+func (b *AccessPerson) openCheck() {
+	if b.checkDialog == nil || b.checkBody == nil {
+		return
+	}
+	preselect := ""
+	if len(b.person.Memberships) > 0 {
+		preselect = b.person.Memberships[0].GroupID
+	}
+	groups := make([]access.Group, 0, len(b.person.Memberships))
+	seen := map[string]bool{}
+	for _, m := range b.person.Memberships {
+		if m.GroupID == "" || seen[m.GroupID] {
+			continue
+		}
+		seen[m.GroupID] = true
+		groups = append(groups, access.Group{ID: m.GroupID, Name: m.GroupName, Path: m.GroupPath})
+	}
+	b.checkDialog.Title = "Check access for " + b.person.Name
+	b.checkBody.open(b.userID, b.person.Name, groups, preselect)
+	b.checkDialog.Show(pickerBounds(b))
+}
+
+func (b *AccessPerson) closeCheck() {
+	if b.checkDialog != nil {
+		b.checkDialog.Close()
 	}
 }

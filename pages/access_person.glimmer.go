@@ -90,10 +90,30 @@ func (accessPerson *AccessPerson) Build() {
 	access_person_confirm_actions.AddChild(access_person_confirm_ok)
 	access_person_confirm.AddChild(access_person_confirm_actions)
 	accessPerson.AddChild(access_person_confirm)
+	access_person_check := inputs.NewButton("access-person-check", "Check access")
+	accessPerson.AddChild(access_person_check)
+	access_person_check_dialog := dialogs.NewDialog("access-person-check-dialog")
+	access_person_check_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	access_person_check_dialog.Title = "Check access"
+	access_person_check_dialog.MaxWidthVariant = dialogs.DialogMaxWidthMD
+	access_check := NewAccessCheck()
+	access_person_check_dialog.AddChild(access_check)
+	access_person_check_actions := inputs.NewContainer("access-person-check-actions")
+	access_person_check_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	access_person_check_actions.SetLayoutCrossAlign(core.AlignEnd)
+	access_person_check_spacer := inputs.NewSpacer("access-person-check-spacer")
+	access_person_check_actions.AddChild(access_person_check_spacer)
+	access_person_check_close := inputs.NewButton("access-person-check-close", "Close")
+	catalog.ApplyVariant(access_person_check_close, "Button", "Text")
+	access_person_check_actions.AddChild(access_person_check_close)
+	access_person_check_dialog.AddChild(access_person_check_actions)
+	accessPerson.AddChild(access_person_check_dialog)
 
 	// Wires
 	access_person_signin.SubscribeRowAction(func(v inputs.RowActionEvent) { accessPerson.onKeyAction(v) })
 	access_person_account_button.SubscribeClicked(func() { accessPerson.askToggleAccount() })
 	access_person_confirm_cancel.SubscribeClicked(func() { accessPerson.cancelConfirm() })
 	access_person_confirm_ok.SubscribeClicked(func() { accessPerson.confirmPending() })
+	access_person_check.SubscribeClicked(func() { accessPerson.openCheck() })
+	access_person_check_close.SubscribeClicked(func() { accessPerson.closeCheck() })
 }

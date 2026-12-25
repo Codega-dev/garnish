@@ -148,3 +148,33 @@ func TestAccessPersonDisableSendsUpdateUsers(t *testing.T) {
 }
 
 var _ = core.NewBaseWidget
+
+func TestAccessPersonHasCheckAccessButton(t *testing.T) {
+	b := personFixture(true, false)
+	if b.checkButton == nil || b.checkButton.Text != "Check access" {
+		t.Fatalf("check button = %v", b.checkButton)
+	}
+	if b.checkDialog == nil || b.checkBody == nil {
+		t.Fatal("check dialog or body missing")
+	}
+	b.openCheck()
+	if b.checkDialog.Title != "Check access for Ada" {
+		t.Fatalf("dialog title = %q", b.checkDialog.Title)
+	}
+	if !b.checkDialog.IsOpen() {
+		t.Fatal("check dialog not open")
+	}
+	if b.checkBody.group.Value() != "system / acme / Sales" {
+		t.Fatalf("preselected group = %q", b.checkBody.group.Value())
+	}
+	if b.checkBody.action.Value() != "view" {
+		t.Fatalf("action = %q, want view", b.checkBody.action.Value())
+	}
+	if b.checkBody.verdict.Text != "Choose what to check." {
+		t.Fatalf("verdict = %q", b.checkBody.verdict.Text)
+	}
+	b.closeCheck()
+	if b.checkDialog.IsOpen() {
+		t.Fatal("check dialog still open after Close")
+	}
+}
