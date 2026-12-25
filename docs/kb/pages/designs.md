@@ -166,7 +166,18 @@ whose bundle has no boards yet shows the base fields.
 
 ## Annotations on boards
 
-A note is written on its mark; there is no annotations panel.
+A note is written on its mark. The right-hand strip's `Notes` tab
+(`cards.NotesList`, root id `design-notes`) is an index of the active
+design's open notes: while a design tab is active it lists every open note
+across its boards or alternatives in board (or alternative) order and then
+mark order — the mark number, the text ("No text yet" in the caption style
+when empty) and where it is (the board's title on a board design; on a page
+design the widget id for a widget note and "Whole preview" for a preview
+note) — and the tab carries a count badge of the open notes, none at zero.
+Activating a row selects that board or alternative and opens the note box
+on that mark, exactly as clicking the mark does. The tab only lists and
+jumps: it has no text input, Resolve or filter, and writing stays on the
+mark.
 
 - **Drawing** a mark (Pen, Arrow or Box) opens the note box — an
   `AnnotationNote` card (`cards/annotation_note.glimmer.go`: caption,

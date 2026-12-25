@@ -156,8 +156,15 @@ view's `AnnotationNote` in a popover anchored at the mark's badge, with
 the focus in its input; clicking a mark opens its note; Save or Enter
 stores it, Remove settles it, a click outside saves a non-empty text and
 discards an empty new mark, Escape discards, Erase on a stored mark
-removes it. There is no annotations panel, scope chip, Open / All filter
-or composer.
+removes it. The right-hand strip's `Notes` tab lists the page design's open
+notes while its design tab is active (see [designs](designs.md),
+"Annotations on boards"): each row names the mark number, the note's text
+("No text yet" when empty) and where — the widget id for a widget note,
+"Whole preview" for a preview note — in alternative order then mark order,
+with a count badge of the open notes on the tab, none at zero. Activating a
+row selects that alternative and opens its mark's note box. The tab only
+lists and jumps: there is no scope chip, Open / All filter, composer or
+Resolve button, and a note is still written on its mark.
 
 Notes are stored with their widget scope; the page model does not act on
 them (the revise text carries the instruction):

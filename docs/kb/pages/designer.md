@@ -18,10 +18,14 @@ as "no canvas open" for file commands, and its page design view's
 design tab is pumped each frame; only the active one is polled, at most
 every 3 s while its round runs. The right-hand strip follows the active
 tab: on a design tab the Inspector, Widgets, Connect and Variants tabs
-are hidden and Chat is selected if a hidden tab was selected; on a file
-tab or with no tab the four show again. The strip's last tab, `New
-design`, holds the design-intake chat (`designs-chat`); it is hidden
-until the list's New design button shows and selects it.
+are hidden, the Notes tab (`design-notes`, the `cards.NotesList` index of
+the active design's open notes with a count badge of them) is shown, and
+Chat is selected if a hidden tab was selected; on a file tab or with no
+tab the four show again and Notes hides (selecting Chat if Notes was
+active). Activating a Notes row selects that board or alternative and
+opens the note box on its mark in the active design tab. The strip's last
+tab, `New design`, holds the design-intake chat (`designs-chat`); it is
+hidden until the list's New design button shows and selects it.
 
 <!-- Repo-side source for the server page garnish/pages/designer.md.
      Edit HERE and push with kbupload. -->
