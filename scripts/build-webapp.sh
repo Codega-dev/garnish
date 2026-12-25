@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-webapp.sh — compile the garnish designer to WebAssembly and assemble the
-# static web app (index.html + garnish.<hash>.wasm + .br + wasm_exec.js) into an
-# output directory.
+# static web app (index.html + garnish.<hash>.wasm + .br + wasm_exec.js +
+# voice-capture.<hash>.js + fonts/) into an output directory.
 #
 # The output is published through the omni MCP server with the `app_upload`
 # and `app_publish` tools (the signed-in session is the caller; no API key is
@@ -85,6 +85,14 @@ echo "==> Fingerprinted wasm: ${WASM_NAME}"
 echo "==> Copying wasm_exec.js + index.html (pointing at ${WASM_NAME})"
 cp "${WASM_EXEC}" "${OUT_DIR}/wasm_exec.js"
 sed "s/garnish\.wasm/${WASM_NAME}/g" "${REPO_ROOT}/web/index.html" > "${OUT_DIR}/index.html"
+
+# Copy the voice capture worklet under its content-hashed name, matching
+# app/voice.captureWorkletPath. It must be a file of its own: the page's
+# Content-Security-Policy refuses scripts from blob: URLs.
+echo "==> Copying the voice capture worklet"
+WORKLET_SRC="${REPO_ROOT}/app/voice/voice-capture.js"
+WORKLET_HASH="$(sha256sum "${WORKLET_SRC}" | cut -c1-12)"
+cp "${WORKLET_SRC}" "${OUT_DIR}/voice-capture.${WORKLET_HASH}.js"
 
 # Copy the bundled design fonts under their on-demand asset names (base.hash.ttf)
 # so the browser build can fetch each on first use. Hashes are the first 12 hex

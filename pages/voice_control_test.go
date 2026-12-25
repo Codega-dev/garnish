@@ -195,8 +195,7 @@ func TestVoiceCaptionUndoUndoes(t *testing.T) {
 }
 
 // The ended kinds post the table's text: no_fit and unclear carry the
-// sentence the controller said, chat carries Sent to the chat., and an
-// error carries its own text. None of them carries an action — the Undo
+// sentence the controller said, and chat carries Sent to the chat. None of them carries an action — the Undo
 // button belongs to the edits kind alone, and history is a mic click.
 func TestVoiceCaptionKinds(t *testing.T) {
 	fake := &fakePresenceCheck{}
@@ -235,15 +234,39 @@ func TestVoiceCaptionKinds(t *testing.T) {
 			}
 		})
 	}
-	t.Run("error", func(t *testing.T) {
-		s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Err: errors.New("ears down")})
-		if got := voiceCaptionBody(t, s); got != "Voice: ears down" {
-			t.Errorf("caption = %q, want %q", got, "Voice: ears down")
-		}
-		if voiceUndoShown(t, s) {
-			t.Error("the error caption carries an Undo button")
-		}
-	})
+}
+
+// A failed command is an error toast and leaves nothing on the bar, so a long
+// error never pushes the bar's layout around. It stays until closed, and the
+// next recording takes it away.
+func TestVoiceErrorIsAToast(t *testing.T) {
+	fake := &fakePresenceCheck{}
+	installFakePresence(t, fake)
+	s := newTestShell(t)
+	s.voiceCaptionTTL = time.Hour
+	s.setVoiceMicShown(true)
+	pumpFrames(t, s, 5)
+
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Thinking, Heard: "make the button big"})
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Err: errors.New("voice: ears down")})
+	pumpFrames(t, s, 5)
+
+	if got := voiceCaptionBody(t, s); got != "" {
+		t.Errorf("caption after an error = %q, want none", got)
+	}
+	if voiceUndoShown(t, s) {
+		t.Error("an error shows the Undo button")
+	}
+	got := mainToasts(t, s)
+	if len(got) != 1 || got[0].Body != "Voice: ears down" || got[0].Severity != inputs.NoticeError {
+		t.Fatalf("toasts after an error = %+v, want one error saying %q", got, "Voice: ears down")
+	}
+
+	s.voiceEvent(voicecmd.Event{State: voicecmd.Listening})
+	pumpFrames(t, s, 5)
+	if got := mainToasts(t, s); len(got) != 0 {
+		t.Errorf("toasts after the next recording started = %+v, want none", got)
+	}
 }
 
 // Clicking the mic toggles the history popover below the bar: the
@@ -311,9 +334,9 @@ func TestVoiceHistoryPopover(t *testing.T) {
 	}
 }
 
-// Controller events no longer write the shell's message surface: the bar's
-// mic and caption carry the voice surface, and main-toasts keeps whatever
-// it held before.
+// A command that works writes nothing to the shell's message surface: the
+// bar's mic and caption carry it, and main-toasts keeps whatever it held
+// before.
 func TestVoiceEventsKeepShellToastsUntouched(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
@@ -324,7 +347,6 @@ func TestVoiceEventsKeepShellToastsUntouched(t *testing.T) {
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Listening})
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Thinking, Heard: "make the button big"})
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Kind: "edits", Said: "Made the button big."})
-	s.voiceEvent(voicecmd.Event{State: voicecmd.Idle, Err: errors.New("ears down")})
 	pumpFrames(t, s, 10)
 
 	got := mainToasts(t, s)

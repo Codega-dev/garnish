@@ -357,13 +357,16 @@ func TestVoiceSurfaceFollowsEvents(t *testing.T) {
 		t.Fatalf("noted history = %d rows in %d calls, want 2 rows in 1 call", len(noted), len(noted))
 	}
 
-	// A recording that cannot be transcribed ends on the failure caption:
-	// the error's own text, prefixed. Let the previous command's goroutine
+	// A recording that cannot be transcribed ends on an error toast: the
+	// error's own text, prefixed. Let the previous command's goroutine
 	// return to Idle first.
 	testwait.StaysDo(t, 100*time.Millisecond, "the previous command to return to idle", s.Update, func() bool {
 		return true
 	})
 	failed.Store(true)
 	go func() { onDown(); time.Sleep(350 * time.Millisecond); onUp() }()
-	pumpUntil(t, s, func() bool { return voiceCaptionBody(t, s) == "Voice: ears down" })
+	pumpUntil(t, s, func() bool {
+		toasts := mainToasts(t, s)
+		return len(toasts) == 1 && toasts[0].Body == "Voice: ears down"
+	})
 }

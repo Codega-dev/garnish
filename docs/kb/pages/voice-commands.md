@@ -36,6 +36,12 @@ events arrive on the UI goroutine, but the controller's `KeyDown` and
 handlers hand the calls to a worker that keeps their order, the same
 rendezvous the hotkey's message-loop goroutine waits on.
 
+In the browser the microphone's samples come through an AudioWorklet,
+`app/voice/voice-capture.js`. `scripts/build-webapp.sh` ships it as
+`voice-capture.<hash>.js` beside the wasm. It cannot load from a `blob:`
+URL: omni's Content-Security-Policy for the app allows scripts from the
+app's own origin only.
+
 ## The bar surface
 
 The voice surface is the top bar's mic — an **icon button**
@@ -57,14 +63,16 @@ release F8 to send`; a `Thinking` event keeps the light on, swaps the
 glyph for the theme's registered sync icon — a progress glyph, not the
 mic — and posts the heard sentence as a caption (`Heard: <Heard>`)
 when the event carries one. Any other event puts the light and the mic
-glyph back. The shell toasts carry no voice text.
+glyph back.
 
 Each outcome arrives as one **caption** on the bar's caption label: the
 sentence the controller said, one caption at a time — a new caption
 replaces the showing one — and it expires on its own after ten
-seconds. A failed command's caption reads `Voice: <error>`, the
-controller's own error words; the label carries no severity, so the
-error is named in the text. The edits kind raises the **Undo** button
+seconds. A failed command posts no caption: it takes the showing one
+down and puts an error toast reading `Voice: <error>` in the shell's
+notification list (`main-toasts`, topic `voice:`), so a long error never
+moves the bar. The toast stays until it is closed or the next recording
+starts. The edits kind raises the **Undo** button
 beside the caption; tapping it runs the `edit.undo` verb through the
 same command path Ctrl+Z uses — the focused widget as the caller, so a
 focus-aware handler resolves it the same way — and the undo's own

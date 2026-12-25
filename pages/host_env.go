@@ -135,6 +135,9 @@ const (
 	unsavedTopic = "unsaved:"
 	// docxTopic refuses to open a DOCX as plain text.
 	docxTopic = "docx:"
+	// voiceTopic is a voice command that failed; the next recording takes the
+	// message away.
+	voiceTopic = "voice:"
 )
 
 // topicOr falls back to def when topic is empty, so a caller that names no

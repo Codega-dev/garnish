@@ -2,15 +2,17 @@ package pages
 
 // Voice control lives on the top bar: a mic button that records while the
 // hold key is down, a caption beside it for what each command said, and a
-// history popover opened from the mic. The status line carries no voice
-// text — the mic's checked treatment is the listening indicator and the
-// caption is the outcome.
+// history popover opened from the mic. The mic's checked treatment is the
+// listening indicator and the caption is the outcome; a failure is a shell
+// toast instead, because an error's text is too long for the bar.
 
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/voicecmd"
 	"example.com/garnish/cards"
@@ -124,8 +126,9 @@ func (s *MainPage) setVoiceTooltip(listening bool) {
 // table: the mic lights while the command records and thinks — the mic
 // glyph while it records, a progress glyph while it thinks, a Heard
 // caption with it — and the ended event posts the outcome caption: the
-// edits kind carrying its Undo button, chat the sentence sent, an error
-// its own text. The controller publishes through RunOnUI, so this runs on
+// edits kind carrying its Undo button, chat the sentence sent. An error
+// goes to the shell's toasts and stays there until it is closed or the next
+// recording starts. The controller publishes through RunOnUI, so this runs on
 // the UI goroutine and may touch widgets directly.
 func (s *MainPage) voiceEvent(ev voicecmd.Event) {
 	switch ev.State {
@@ -133,6 +136,7 @@ func (s *MainPage) voiceEvent(ev voicecmd.Event) {
 		s.setVoiceListening(true)
 		s.setVoiceMicIcon(voiceMicIcon)
 		s.setVoiceTooltip(true)
+		notify.Func(s.showNote).Clear(voiceTopic)
 		return
 	case voicecmd.Thinking:
 		s.setVoiceListening(true)
@@ -147,7 +151,11 @@ func (s *MainPage) voiceEvent(ev voicecmd.Event) {
 	s.setVoiceMicIcon(voiceMicIcon)
 	s.setVoiceTooltip(false)
 	if ev.Err != nil {
-		s.showVoiceCaption("Voice: "+ev.Err.Error(), false)
+		s.dismissVoiceCaption()
+		// The voice package prefixes its errors with its own name; the toast
+		// says it once.
+		text := strings.TrimPrefix(ev.Err.Error(), "voice: ")
+		notify.Func(s.showNote).Error(voiceTopic, "Voice: "+text)
 		return
 	}
 	if ev.Said == "" {
