@@ -11,6 +11,7 @@ import (
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -81,7 +82,8 @@ func composer(p *Page, path string) core.Widget {
 // it gives none.
 func TestCommentsAreSignedByTheHostsPerson(t *testing.T) {
 	who := ""
-	p, _, _ := memPage(t, map[string]string{"/a.md": "hello"}, Options{Author: func() string { return who }})
+	p, _, _ := memPage(t, map[string]string{"/a.md": "hello"}, Options{Author: func() string { return who },
+		AuthorName: func(id string) string { return map[string]string{"user-7": "Ada"}[id] }})
 	p.OpenPath("/a.md")
 	src := p.commentSrcs["editor-/a.md-comments"]
 	if id := src.Add(true, "nobody"); id != "" || composer(p, "/a.md").Base().IsVisible() {
@@ -95,6 +97,11 @@ func TestCommentsAreSignedByTheHostsPerson(t *testing.T) {
 	if th := p.EditorAt("/a.md").Comments.Threads(); len(th) != 1 || th[0].Author != "user-7" {
 		t.Errorf("threads = %+v, want one by user-7", th)
 	}
+	src.Page("", 0, 9, func(pg data.Page[inputs.Comment], _ error) {
+		if len(pg.Items) != 1 || pg.Items[0].Author.Name != "Ada" {
+			t.Errorf("shown = %+v, want the name", pg.Items)
+		}
+	})
 }
 
 func TestLabelsAndTabTitles(t *testing.T) {
@@ -279,4 +286,57 @@ type stampingRelay struct {
 
 func (r stampingRelay) Publish(_ context.Context, channel string, payload map[string]any) error {
 	return r.publishAs(r.who, channel, payload)
+}
+
+// A table keeps its own editing, which goes with the page's, also for a table
+// that arrives in a page already open.
+func TestATableIsReadOnlyWithThePage(t *testing.T) {
+	const grid = "| A |\n|---|\n| b |\n"
+	p, mem, _ := memPage(t, map[string]string{"/a.md": grid}, Options{})
+	p.SetEditable(false)
+	p.OpenPath("/a.md")
+	access := func() core.Access {
+		for _, l := range editors.LeavesInOrder(p.EditorAt("/a.md").Doc) {
+			if e, ok := l.(*editors.EmbedNode); ok && e.Kind() == "table" {
+				return e.Renderer.(editors.InteractiveEmbed).Widget().Base().Access()
+			}
+		}
+		t.Fatal("no table in the document")
+		return 0
+	}
+	if access() != core.AccessRead {
+		t.Error("the table can be edited on a read-only page")
+	}
+	p.SetEditable(true)
+	if access() != core.AccessWrite {
+		t.Error("the table stayed read-only")
+	}
+	p.SetEditable(false)
+	mem.WriteFile("/a.md", []byte("New.\n\n"+grid), func(error) {})
+	p.Reload("/a.md")
+	p.OnUpdate()
+	if access() != core.AccessRead {
+		t.Error("a table that arrived later can be edited")
+	}
+}
+
+// A reader's empty comment margin takes no room.
+func TestAnEmptyMarginHidesWhileReading(t *testing.T) {
+	p, _, _ := memPage(t, map[string]string{"/a.md": "hello"}, Options{})
+	p.OpenPath("/a.md")
+	margin := core.FindByID(p, "editor-/a.md-comments")
+	p.SetEditable(false)
+	p.OnUpdate()
+	if margin.Base().IsVisible() {
+		t.Error("the empty margin shows")
+	}
+	p.EditorAt("/a.md").Comments.Add(editors.AnchorForDoc(p.EditorAt("/a.md").Doc), "u", "hi")
+	p.OnUpdate()
+	if !margin.Base().IsVisible() {
+		t.Error("a margin with a comment is hidden")
+	}
+	p.SetEditable(true)
+	if !margin.Base().IsVisible() {
+		t.Error("the margin stayed hidden")
+	}
 }

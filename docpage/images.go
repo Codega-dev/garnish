@@ -35,6 +35,10 @@ type storeImageLoader struct {
 	mu     sync.Mutex
 	cache  map[string]image.Image
 	absent map[string]bool // asked for, and not there
+	// waiting is set while the document's images are being fetched, and anchor
+	// is the heading asked for meanwhile. Both belong to the UI goroutine.
+	waiting bool
+	anchor  string
 }
 
 func newStoreImageLoader() *storeImageLoader {
@@ -125,6 +129,7 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 	if len(refs) == 0 {
 		return
 	}
+	loader.waiting = true
 	fetcher.FetchDocRelativeAsync(context.Background(), docPath, refs, func(blobs map[string][]byte) {
 		gotAny := false
 		loader.mu.Lock()
@@ -138,6 +143,7 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 			loader.absent[ref] = loader.cache[ref] == nil
 		}
 		loader.mu.Unlock()
+		ed.PostRemote(func() { loader.waiting = false })
 		if gotAny {
 			// Reload repoints the doc and must run on the UI thread
 			// (this callback is background). The dirty check rides along
@@ -145,8 +151,13 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 			// deterministic IDs, so a collab session's merge state resets
 			// onto the same snapshot harmlessly.
 			ed.PostRemote(func() {
-				if !ed.IsDirty() {
-					p.reloadKeepingReview(docPath, ed, src)
+				if ed.IsDirty() || p.editorByPath[docPath] != ed {
+					return
+				}
+				y := ed.ScrollOffset()
+				p.reloadKeepingReview(docPath, ed, src)
+				if loader.anchor == "" || !ed.ScrollToAnchor(loader.anchor) {
+					ed.SetScrollOffset(y)
 				}
 			})
 		}

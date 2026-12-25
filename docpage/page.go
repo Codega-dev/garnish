@@ -721,6 +721,7 @@ func (p *Page) bindToolbar(tb *editors.EditorToolbar, ed *editors.Editor) {
 func (p *Page) bindComments(d *inputs.Discussion, ed *editors.Editor) {
 	src := discussion.NewEditorSource(nil, ed)
 	src.SetAuthor(p.commentAuthor())
+	src.NameOf = p.Options.AuthorName
 	src.Bind(d)
 	if p.commentSrcs == nil {
 		p.commentSrcs = map[string]*discussion.EditorSource{}
@@ -933,6 +934,20 @@ func (p *Page) removeEditorTabByPath(path string) {
 		return
 	}
 	p.removeEditorTab(idx)
+}
+
+// ScrollTo brings the heading that fragment names to the top of the document
+// open on path. Asked for as a document opens, it holds until the document's
+// images are in, which move the text.
+func (p *Page) ScrollTo(path, fragment string) {
+	ed := p.editorByPath[path]
+	if ed == nil || fragment == "" {
+		return
+	}
+	if p.images[path] != nil && p.images[path].waiting {
+		p.images[path].anchor = fragment
+	}
+	ed.ScrollToAnchor(fragment)
 }
 
 // ClosePath closes the tab open on path, without asking about unsaved edits.

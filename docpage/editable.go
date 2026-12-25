@@ -8,6 +8,7 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // SetEditable turns editing on or off for the whole page, at any time. It
@@ -39,6 +40,7 @@ func (p *Page) applyEditable(path string) {
 		return
 	}
 	ed.SetEditable(on)
+	p.tableAccess(ed)
 	if p.editorsTabs == nil {
 		return
 	}
@@ -51,6 +53,7 @@ func (p *Page) applyEditable(path string) {
 	if v, ok := view.(interface{ Comments() *inputs.Discussion }); ok {
 		on := p.canComment()
 		d := v.Comments()
+		d.SetVisible(true) // hideCommentActions hides it when there is nothing in it
 		if c := core.FindByID(d, d.ID()+".comment-composer"); c != nil {
 			c.Base().SetVisible(on)
 		}
@@ -93,9 +96,10 @@ func (p *Page) guardUndo(ed *editors.Editor) {
 	}
 }
 
-// hideCommentActions hides the Reply and Resolve links of the comment rows
-// while editing is off. The discussion widget rebuilds its rows whenever they
-// change and has no read-only mode, so this runs every frame.
+// hideCommentActions hides what comments offer that cannot be done now: the
+// Reply and Resolve links, and the whole margin while it is empty. The
+// discussion widget rebuilds its rows whenever they change and has no read-only
+// mode, so this runs every frame.
 func (p *Page) hideCommentActions() {
 	if p.canComment() || p.editorsTabs == nil {
 		return
@@ -104,8 +108,60 @@ func (p *Page) hideCommentActions() {
 	if i < 0 || i >= p.editorsTabs.Stack().Count() {
 		return
 	}
+	p.tableAccess(p.editorByPath[p.ActivePath()])
 	if v, ok := p.editorsTabs.Stack().PageAt(i).(interface{ Comments() *inputs.Discussion }); ok {
-		hideRowActions(v.Comments())
+		d := v.Comments()
+		hideRowActions(d)
+		if src := p.commentSrcs[d.ID()]; src != nil {
+			d.SetVisible(src.Count() > 0)
+		}
+	}
+}
+
+// tableAccess brings the tables of a document in line with the page's switch.
+// A table in the text is a widget of its own that does not ask the editor
+// whether it may be edited; read access takes its cell editing and its add
+// buttons away. Text that arrives later brings tables of its own, so this runs
+// every frame while editing is off.
+func (p *Page) tableAccess(ed *editors.Editor) {
+	if ed == nil || ed.Doc == nil {
+		return
+	}
+	want := core.AccessWrite
+	if p.readOnly {
+		want = core.AccessRead
+	}
+	for _, l := range editors.LeavesInOrder(ed.Doc) {
+		e, ok := l.(*editors.EmbedNode)
+		if !ok || e.Kind() != "table" {
+			continue
+		}
+		ie, ok := e.Renderer.(editors.InteractiveEmbed)
+		if !ok {
+			continue
+		}
+		table, ok := ie.Widget().(*inputs.Tree)
+		if !ok {
+			continue
+		}
+		// The button that adds a column follows neither the table's access nor,
+		// when it is drawn, its own visibility: it goes without its glyph.
+		for _, c := range table.AllChildren() {
+			if b, ok := c.(*inputs.Button); ok && strings.HasSuffix(b.ID(), "-add-col") && b.OwnVisible() == p.readOnly {
+				b.SetVisible(!p.readOnly)
+				glyph := theme.IconAdd
+				if p.readOnly {
+					glyph = ""
+				}
+				b.SetStartIcon(glyph)
+			}
+		}
+		if table.Access() != want {
+			table.SetAccess(want)
+			if b := table.Bounds(); b.W > 0 {
+				table.Layout(b) // the editor keeps its placing until its text changes
+			}
+		}
 	}
 }
 

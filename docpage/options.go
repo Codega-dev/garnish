@@ -41,6 +41,9 @@ type Options struct {
 	// cannot be written; AuthorChanged tells the page to ask again. Nil signs
 	// with the operating system's user, which is right only for local files.
 	Author func() string
+	// AuthorName is the name shown beside a comment for its author's id. Nil,
+	// or an empty answer, shows the id.
+	AuthorName func(id string) string
 	// ConfigureExplorer runs each time the explorer is bound to a backend, after
 	// its editing hooks are set, so a host can replace or clear them.
 	ConfigureExplorer func(*files.FileExplorer)
