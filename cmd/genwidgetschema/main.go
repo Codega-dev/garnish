@@ -152,6 +152,13 @@ var skipConfigFields = map[string]bool{
 	// that also swaps the layer recipe — a generic string field would set the
 	// name without applying the recipe.
 	"VariantName": true,
+	// Models is Chat's model list ([]inputs.ChatModel). It comes from the server
+	// the chat talks to, so a saved page must not carry one, and there is no
+	// editor for it.
+	"Models": true,
+	// FooterContent is the widget a host pins under ComboBox's open list, built
+	// anew while the list is open. A saved page has no place for it.
+	"FooterContent": true,
 	// render.Style's token-binding slots carry a theme.ColorRef string that the
 	// color editor sets via its "Link to token" mode, not a raw string the
 	// inspector should expose as a text field. The token round-trips through the
