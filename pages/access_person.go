@@ -77,7 +77,7 @@ func NewAccessPerson() *AccessPerson {
 		b.access.SetSource(b.accessSrc)
 	}
 	if b.signin != nil {
-		b.signin.CellFor = b.signinCellFor
+		b.signin.Designer.CellFromType = b.signinActionCell
 		b.signinSrc = &inputs.SliceSource[accessSigninRow]{
 			Key: func(r accessSigninRow) inputs.RowKey { return inputs.RowKey(r.key) },
 			Row: func(r accessSigninRow) inputs.Row {
@@ -179,27 +179,27 @@ func (b *AccessPerson) accessCellFor(node *inputs.TreeNode, col int) core.Widget
 	return nil
 }
 
-func (b *AccessPerson) signinCellFor(node *inputs.TreeNode, col int) core.Widget {
+func (b *AccessPerson) signinActionCell(node *inputs.TreeNode, col int, typeName string) core.Widget {
+	if typeName != "action" {
+		return nil
+	}
 	if node == nil || node.Record == nil {
 		return nil
 	}
 	r, ok := node.Record["row"].(accessSigninRow)
-	if !ok {
+	if !ok || r.kind != "key" {
 		return nil
 	}
-	switch col {
-	case 0:
-		return inputs.NewLabel(r.key+"-label", r.label)
-	case 1:
-		if r.kind != "key" {
-			return nil
+	revoke := inputs.NewButton("access-person-key-"+r.keyName.ID+"-revoke", "Revoke")
+	revoke.SetVariant(theme.ButtonText)
+	prev := revoke.Base().OnClick
+	revoke.Base().OnClick = func(ev *core.MouseEvent) {
+		if prev != nil {
+			prev(ev)
 		}
-		revoke := inputs.NewButton("access-person-key-"+r.keyName.ID+"-revoke", "Revoke")
-		revoke.SetVariant(theme.ButtonText)
-		revoke.SubscribeClicked(func() { b.signin.FireRowAction(col, node) })
-		return revoke
+		b.signin.FireRowAction(col, node)
 	}
-	return nil
+	return revoke
 }
 
 func (b *AccessPerson) onKeyAction(ev inputs.RowActionEvent) {

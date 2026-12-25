@@ -57,7 +57,7 @@ func TestAccessPersonHidesKeysAndAccountWhenKeysUnavailable(t *testing.T) {
 		}
 	}
 	for _, n := range b.signin.VisibleNodes() {
-		if w := b.signinCellFor(n, 1); w != nil {
+		if w := b.signinActionCell(n, 1, "action"); w != nil {
 			if btn, ok := w.(*inputs.Button); ok && btn.Text == "Revoke" {
 				t.Error("key row rendered when keys unavailable")
 			}
@@ -75,7 +75,7 @@ func TestAccessPersonShowsKeysAndAccountWhenAvailable(t *testing.T) {
 	}
 	found := false
 	for _, n := range b.signin.VisibleNodes() {
-		if btn, ok := b.signinCellFor(n, 1).(*inputs.Button); ok && btn.Text == "Revoke" {
+		if btn, ok := b.signinActionCell(n, 1, "action").(*inputs.Button); ok && btn.Text == "Revoke" {
 			found = true
 		}
 	}
