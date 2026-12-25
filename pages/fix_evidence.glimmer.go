@@ -161,7 +161,11 @@ func (fixEvidence *FixEvidence) bindData() {
 				group.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 				scene := shot.Scene
 				if strings.TrimSpace(scene) == "" {
-					scene = path.Base(firstShotPath(shot.ChangedPath, shot.AfterPath, shot.BeforePath))
+					if strings.TrimSpace(shot.Name) != "" {
+						scene = path.Base(shot.Name)
+					} else {
+						scene = path.Base(firstShotPath(shot.ChangedPath, shot.AfterPath, shot.BeforePath))
+					}
 					if scene == "." || scene == "/" {
 						scene = ""
 					}

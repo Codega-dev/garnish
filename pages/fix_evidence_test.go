@@ -148,45 +148,54 @@ func TestFixEvidence_ShowsShotsChecksTestsAndDiff(t *testing.T) {
 		patchPathCh <- path
 		done([]byte("diff --git a/x b/x\n+ok\n"), nil)
 	}
-	rec := fixevidence.Record{
-		Version:   1,
-		Repo:      "glimmer",
-		BeforeRef: "1a2b3c4d5e6f",
-		AfterRef:  "5d6e7f8a9b0c",
-		At:        "2026-12-22T09:14:00Z",
-		Shots: []fixevidence.Shot{
-			{
-				Scene:       "badge-small",
-				Status:      "changed",
-				Changed:     212,
-				Total:       43200,
-				BeforePath:  "shots/before.png",
-				AfterPath:   "shots/after.png",
-				ChangedPath: "shots/changed.png",
+	data := map[string]any{"evidence": map[string]any{
+		"version":    1,
+		"source":     "epic",
+		"repo":       "glimmer",
+		"before_ref": "1a2b3c4d5e6f",
+		"after_ref":  "5d6e7f8a9b0c",
+		"at":         "2026-12-22T09:14:00Z",
+		"shots": []any{
+			map[string]any{
+				"name": "docs/shots/badge-small.png", "scene": "badge-small", "status": "changed",
+				"before": "shots/before.png", "after": "shots/after.png", "diff": "shots/changed.png",
+				"changed_pixels": 212, "total_pixels": 43200,
 			},
-			{
-				Scene:       "textinput-outlined",
-				Status:      "unchanged",
-				SizeChanged: true,
-				Note:        "kept its size",
-				AfterPath:   "shots/unchanged-after.png",
+			map[string]any{
+				"name": "docs/shots/textinput-outlined.png", "scene": "textinput-outlined", "status": "unchanged",
+				"size_changed": true, "note": "kept its size", "after": "shots/unchanged-after.png",
 			},
-			{Scene: "added-card", Status: "added", AfterPath: "shots/added.png"},
-			{Scene: "removed-row", Status: "removed", BeforePath: "shots/removed.png"},
+			map[string]any{"name": "docs/shots/added-card.png", "scene": "added-card", "status": "added", "after": "shots/added.png"},
+			map[string]any{"name": "docs/shots/removed-row.png", "scene": "removed-row", "status": "removed", "before": "shots/removed.png"},
 		},
-		ShotsOmitted: 3,
-		Checks: []fixevidence.Check{
-			{Name: "judge", Passed: true, Detail: "Epic 1140 was accepted"},
-			{Name: "gates", Passed: false, Detail: "vet failed"},
+		"shots_omitted": 3,
+		"checks": []any{
+			map[string]any{"name": "judge", "ok": true, "detail": "Epic 1140 was accepted"},
+			map[string]any{"name": "gates", "ok": false, "detail": "vet failed"},
 		},
-		Tests: []fixevidence.Test{
-			{Name: "inputs:TestBadgeLabelFitsSmall", Regression: "fail"},
-			{Name: "inputs:TestBadgeToolbar", Regression: "no_build"},
-			{Name: "inputs:TestBadgeTooltip", Regression: "pass"},
-			{Name: "inputs:TestBadgeUnknown", Regression: "unknown"},
+		"tests_added": []any{
+			"inputs:TestBadgeLabelFitsSmall",
+			"inputs:TestBadgeToolbar",
+			"inputs:TestBadgeTooltip",
+			"inputs:TestBadgeUnknown",
 		},
-		Diff: fixevidence.Diff{Files: 3, Added: 25, Removed: 4, PatchPath: "bugs/1/fix.patch", PatchTruncated: true},
-		Note: "the diff is complete",
+		"regression": []any{
+			map[string]any{"test": "inputs:TestBadgeLabelFitsSmall", "before": "fail", "after": "pass", "detail": ""},
+			map[string]any{"test": "inputs:TestBadgeToolbar", "before": "no_build", "after": "pass", "detail": ""},
+			map[string]any{"test": "inputs:TestBadgeTooltip", "before": "pass", "after": "pass", "detail": ""},
+		},
+		"diff": map[string]any{"files": 3, "added": 25, "removed": 4, "patch_path": "bugs/1/fix.patch", "patch_truncated": true},
+		"note": "the diff is complete",
+	}}
+	rec, ok := fixevidence.Decode(data)
+	if !ok {
+		t.Fatal("Decode refused a contract-shaped data.evidence record")
+	}
+	if len(rec.Tests) != 4 || rec.Tests[0].Name != "inputs:TestBadgeLabelFitsSmall" || rec.Tests[0].Regression != "fail" || rec.Tests[0].After != "pass" {
+		t.Fatalf("decoded tests = %+v", rec.Tests)
+	}
+	if rec.Tests[3].Regression != "" {
+		t.Errorf("test without regression entry Regression = %q, want empty", rec.Tests[3].Regression)
 	}
 	f.SetRecord(rec, "bug-1", "fix_proposed", "st-proposed")
 
@@ -333,11 +342,14 @@ func TestFixEvidence_NeedsNoCheckout(t *testing.T) {
 		"data": map[string]any{"evidence": map[string]any{
 			"version": 1,
 			"shots": []any{map[string]any{
-				"scene":        "badge-small",
-				"status":       "changed",
-				"before_path":  "shots/before.png",
-				"after_path":   "shots/after.png",
-				"changed_path": "shots/changed.png",
+				"name":           "docs/shots/badge-small.png",
+				"scene":          "badge-small",
+				"status":         "changed",
+				"before":         "shots/before.png",
+				"after":          "shots/after.png",
+				"diff":           "shots/changed.png",
+				"changed_pixels": 212,
+				"total_pixels":   43200,
 			}},
 		}},
 	}

@@ -7,9 +7,13 @@ import (
 
 // Record is the stored fix evidence for one bug: what the before/after
 // pictures, the checks, the added tests and the diff showed when the fix
-// was produced.
+// was produced. It decodes the data.evidence version 1 contract: shots
+// carry name/scene/status/before/after/diff/changed_pixels/total_pixels,
+// checks carry name/ok/detail, and the added tests are the tests_added
+// strings joined with the regression entries by test name.
 type Record struct {
 	Version      int     `json:"version"`
+	Source       string  `json:"source"`
 	Repo         string  `json:"repo"`
 	BeforeRef    string  `json:"before_ref"`
 	AfterRef     string  `json:"after_ref"`
@@ -26,6 +30,7 @@ type Record struct {
 // added, removed or unchanged. The three paths are omni Files paths when
 // present; the view shows only the pictures that exist.
 type Shot struct {
+	Name        string
 	Scene       string
 	Status      string
 	Changed     int
@@ -44,11 +49,14 @@ type Check struct {
 	Detail string
 }
 
-// Test is one test the fix added, with its regression result: fail,
-// no_build, pass or unknown.
+// Test is one test the fix added, with its regression result: the
+// regression entry's before value (fail, no_build, pass or unknown),
+// plus that entry's after and detail values.
 type Test struct {
 	Name       string
 	Regression string
+	After      string
+	Detail     string
 }
 
 // Diff summarises the fix's patch and names the stored patch file.
@@ -81,6 +89,7 @@ func Decode(data map[string]any) (Record, bool) {
 
 	rec := Record{}
 	rec.Version = 1
+	rec.Source = asString(obj["source"])
 	rec.Repo = asString(obj["repo"])
 	rec.BeforeRef = asString(obj["before_ref"])
 	rec.AfterRef = asString(obj["after_ref"])
@@ -106,15 +115,7 @@ func Decode(data map[string]any) (Record, bool) {
 			rec.Checks = append(rec.Checks, decodeCheck(m))
 		}
 	}
-	if items, ok := obj["tests"].([]any); ok {
-		for _, item := range items {
-			m, ok := item.(map[string]any)
-			if !ok || m == nil {
-				continue
-			}
-			rec.Tests = append(rec.Tests, decodeTest(m))
-		}
-	}
+	rec.Tests = decodeTests(obj)
 
 	if d, ok := obj["diff"].(map[string]any); ok && d != nil {
 		rec.Diff = decodeDiff(d)
@@ -125,21 +126,18 @@ func Decode(data map[string]any) (Record, bool) {
 }
 
 func decodeShot(m map[string]any) Shot {
-	s := Shot{Scene: asString(m["scene"])}
-	s.Status = firstString(m, "status", "kind", "change", "result", "state")
-	s.Status = strings.ToLower(strings.TrimSpace(s.Status))
-	s.Total = asInt(m["total"])
-	s.SizeChanged = asBool(m["size_changed"])
-	s.Note = asString(m["note"])
-	s.BeforePath = firstString(m, "before_path", "before", "before_image", "before_file")
-	s.AfterPath = firstString(m, "after_path", "after", "after_image", "after_file")
-	s.ChangedPath = firstString(m, "changed_path", "diff_path", "changed_image", "diff", "changed_file")
-	s.Changed = asInt(m["changed"])
-	if s.Changed == 0 {
-		if path, ok := m["changed"].(string); ok && s.ChangedPath == "" {
-			s.ChangedPath = path
-		}
+	s := Shot{
+		Name:        asString(m["name"]),
+		Scene:       asString(m["scene"]),
+		SizeChanged: asBool(m["size_changed"]),
+		Note:        asString(m["note"]),
+		BeforePath:  asString(m["before"]),
+		AfterPath:   asString(m["after"]),
+		ChangedPath: asString(m["diff"]),
+		Changed:     asInt(m["changed_pixels"]),
+		Total:       asInt(m["total_pixels"]),
 	}
+	s.Status = strings.ToLower(strings.TrimSpace(asString(m["status"])))
 	if s.Status == "" {
 		switch {
 		case s.Changed > 0 || s.ChangedPath != "":
@@ -156,53 +154,81 @@ func decodeShot(m map[string]any) Shot {
 }
 
 func decodeCheck(m map[string]any) Check {
-	c := Check{
+	return Check{
 		Name:   asString(m["name"]),
+		Passed: asBool(m["ok"]),
 		Detail: asString(m["detail"]),
 	}
-	if v, ok := m["passed"]; ok {
-		c.Passed = asBool(v)
-	} else if v, ok := m["ok"]; ok {
-		c.Passed = asBool(v)
-	} else if v, ok := m["success"]; ok {
-		c.Passed = asBool(v)
-	}
-	return c
 }
 
-func decodeTest(m map[string]any) Test {
-	reg := firstString(m, "regression", "result", "status", "outcome")
-	reg = strings.ToLower(strings.TrimSpace(reg))
-	reg = strings.ReplaceAll(reg, "-", "_")
-	return Test{Name: asString(m["name"]), Regression: reg}
+// decodeTests joins the tests_added strings with the regression entries
+// by test name. One Test is built per tests_added string, in order,
+// with Regression, After and Detail from its regression entry (empty
+// when no entry matches); then a Test is appended for each regression
+// entry whose test is not in tests_added.
+func decodeTests(obj map[string]any) []Test {
+	type regressionEntry struct {
+		test   string
+		before string
+		after  string
+		detail string
+	}
+	var entries []regressionEntry
+	if items, ok := obj["regression"].([]any); ok {
+		for _, item := range items {
+			m, ok := item.(map[string]any)
+			if !ok || m == nil {
+				continue
+			}
+			entries = append(entries, regressionEntry{
+				test:   asString(m["test"]),
+				before: strings.ToLower(strings.TrimSpace(asString(m["before"]))),
+				after:  asString(m["after"]),
+				detail: asString(m["detail"]),
+			})
+		}
+	}
+	byTest := make(map[string]regressionEntry)
+	for _, e := range entries {
+		if _, seen := byTest[e.test]; !seen {
+			byTest[e.test] = e
+		}
+	}
+	var tests []Test
+	seen := make(map[string]bool)
+	if items, ok := obj["tests_added"].([]any); ok {
+		for _, item := range items {
+			name, ok := item.(string)
+			if !ok {
+				continue
+			}
+			seen[name] = true
+			t := Test{Name: name}
+			if e, ok := byTest[name]; ok {
+				t.Regression = e.before
+				t.After = e.after
+				t.Detail = e.detail
+			}
+			tests = append(tests, t)
+		}
+	}
+	for _, e := range entries {
+		if seen[e.test] {
+			continue
+		}
+		tests = append(tests, Test{Name: e.test, Regression: e.before, After: e.after, Detail: e.detail})
+	}
+	return tests
 }
 
 func decodeDiff(m map[string]any) Diff {
 	return Diff{
-		Files:          asInt(firstValue(m, "files", "files_changed")),
-		Added:          asInt(firstValue(m, "added", "additions")),
-		Removed:        asInt(firstValue(m, "removed", "deletions")),
-		PatchPath:      firstString(m, "patch_path", "patch"),
-		PatchTruncated: asBool(firstValue(m, "patch_truncated", "truncated")),
+		Files:          asInt(m["files"]),
+		Added:          asInt(m["added"]),
+		Removed:        asInt(m["removed"]),
+		PatchPath:      asString(m["patch_path"]),
+		PatchTruncated: asBool(m["patch_truncated"]),
 	}
-}
-
-func firstValue(m map[string]any, keys ...string) any {
-	for _, k := range keys {
-		if v, ok := m[k]; ok && v != nil {
-			return v
-		}
-	}
-	return nil
-}
-
-func firstString(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if s := asString(m[k]); s != "" {
-			return s
-		}
-	}
-	return ""
 }
 
 func asString(v any) string {
