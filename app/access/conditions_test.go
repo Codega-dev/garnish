@@ -2,7 +2,6 @@ package access
 
 import (
 	"encoding/json"
-	"reflect"
 	"testing"
 
 	"github.com/ricochet2200/glimmer/predicate"
@@ -117,5 +116,4 @@ func TestDiffRulesConditionOnlyAndClearing(t *testing.T) {
 	if len(changes) != 1 || changes[0].Kind != ChangeUpdate || changes[0].HasCondition || changes[0].Condition != nil {
 		t.Fatalf("clearing change = %+v, want one update storing null", changes)
 	}
-	_ = reflect.DeepEqual
 }

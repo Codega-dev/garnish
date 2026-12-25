@@ -75,6 +75,18 @@ func TestEditorConditionSavesAcceptanceText(t *testing.T) {
 	if e.ruleEditor == nil {
 		t.Fatal("no editor")
 	}
+	// Start from the unconditioned cell through the Add control, the way
+	// a user would: the editor appears only after startCondition.
+	if e.ruleEditor.IsVisible() {
+		t.Fatal("unconditioned cell shows a RuleEditor before Add")
+	}
+	if e.condAddBtn == nil || !e.condAddBtn.IsVisible() {
+		t.Fatal("unconditioned cell shows no Add a condition control")
+	}
+	e.startCondition()
+	if !e.ruleEditor.IsVisible() {
+		t.Fatal("Add a condition did not reveal the RuleEditor")
+	}
 	n := predicate.Node{Op: predicate.OpAnd, Args: []predicate.Node{
 		{Op: predicate.OpLte, Ref: "row.amount", Val: "50000"},
 		{Op: predicate.OpEq, Ref: "row.owner_user_id", Val: predicate.RefValue("actor.id")},
@@ -109,9 +121,12 @@ func TestEditorSaveBlockedWhenIncomplete(t *testing.T) {
 		e.condAlways.Text != "Always allowed. Add a condition to narrow it." {
 		t.Fatalf("always text = %q visible=%v", e.condAlways.Text, e.condAlways.IsVisible())
 	}
-	// Start editing: a blank leaf is incomplete and blocks Save.
-	e.condEditing = true
-	e.ruleEditor.SetVisible(true)
+	// Start editing through the Add control, as a user would: a blank
+	// leaf is incomplete and blocks Save.
+	e.startCondition()
+	if !e.ruleEditor.IsVisible() {
+		t.Fatal("Add a condition did not reveal the RuleEditor")
+	}
 	if e.ruleEditor.Complete() {
 		t.Fatal("blank editor reported complete")
 	}

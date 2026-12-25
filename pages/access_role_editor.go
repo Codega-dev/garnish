@@ -11,6 +11,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/predicate"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // AccessRoleEditor edits one role's rules on a grid: one block per
@@ -38,6 +39,7 @@ type AccessRoleEditor struct {
 	condLabel   *inputs.Label
 	condAlways  *inputs.Label
 	condBlock   *inputs.Label
+	condAddBtn  *inputs.Button
 	summary     *inputs.Container
 	status      *inputs.Label
 	errLabel    *inputs.Label
@@ -91,6 +93,12 @@ func NewAccessRoleEditor() *AccessRoleEditor {
 	e.condLabel, _ = core.FindByID(e, "editor-condition-label").(*inputs.Label)
 	e.condAlways, _ = core.FindByID(e, "editor-condition-always").(*inputs.Label)
 	e.condBlock, _ = core.FindByID(e, "editor-condition-blocked").(*inputs.Label)
+	e.condAddBtn = inputs.NewButton("editor-condition-add", "Add a condition")
+	e.condAddBtn.SetVariant(theme.ButtonText)
+	e.condAddBtn.SubscribeClicked(func() { e.startCondition() })
+	if e.condHost != nil {
+		e.condHost.AddChild(e.condAddBtn)
+	}
 	e.summary, _ = core.FindByID(e, "editor-summary").(*inputs.Container)
 	e.status, _ = core.FindByID(e, "editor-status").(*inputs.Label)
 	e.errLabel, _ = core.FindByID(e, "editor-error").(*inputs.Label)
@@ -227,6 +235,9 @@ func (e *AccessRoleEditor) renderDetail() {
 		if e.condBlock != nil {
 			e.condBlock.SetVisible(false)
 		}
+		if e.condAddBtn != nil {
+			e.condAddBtn.SetVisible(false)
+		}
 		return
 	}
 	section := sectionFor(e.catalog, e.selected.Resource)
@@ -255,6 +266,22 @@ func (e *AccessRoleEditor) conditionTable(resource string) (access.ConditionTabl
 	return t, ok
 }
 
+// startCondition reveals the editor for an unconditioned cell, seeding it
+// with a blank leaf so the user can build a condition.
+func (e *AccessRoleEditor) startCondition() {
+	if e.selected == nil || e.readOnlyReason() != "" || e.ruleEditor == nil {
+		return
+	}
+	section := sectionFor(e.catalog, e.selected.Resource)
+	cell, _ := e.edited.CellFor(e.selected.Resource, e.selectedAct)
+	if !access.ConditionsAllowed(section, e.selectedAct) || cell.Multi ||
+		(cell.State != access.CellAllow && cell.State != access.CellDeny) {
+		return
+	}
+	e.condEditing = true
+	e.renderCondition(section, cell)
+}
+
 func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
 	if e.condHost == nil {
 		return
@@ -264,6 +291,9 @@ func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
 	if !editable {
 		e.condEditing = false
 		e.condHost.SetVisible(false)
+		if e.condAddBtn != nil {
+			e.condAddBtn.SetVisible(false)
+		}
 		if e.ruleEditor != nil {
 			e.ruleEditor.SetVisible(false)
 		}
@@ -290,6 +320,9 @@ func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
 	if cell.Multi {
 		e.condEditing = false
 		e.condHost.SetVisible(false)
+		if e.condAddBtn != nil {
+			e.condAddBtn.SetVisible(false)
+		}
 		if e.ruleEditor != nil {
 			e.ruleEditor.SetVisible(false)
 		}
@@ -322,8 +355,14 @@ func (e *AccessRoleEditor) renderCondition(section string, cell access.Cell) {
 			e.condAlways.SetText(always + " Add a condition to narrow it.")
 			e.condAlways.SetVisible(true)
 		}
+		if e.condAddBtn != nil {
+			e.condAddBtn.SetVisible(true)
+		}
 		e.condHost.SetVisible(true)
 		return
+	}
+	if e.condAddBtn != nil {
+		e.condAddBtn.SetVisible(false)
 	}
 	e.ruleEditor.SetSchema(access.ConditionSchema(t))
 	e.ruleEditor.SetVariant(inputs.RulePanel)
@@ -373,6 +412,9 @@ func (e *AccessRoleEditor) onConditionChanged(n predicate.Node) {
 func (e *AccessRoleEditor) renderConditionBlock() {
 	if e.ruleEditor == nil || e.selected == nil || e.readOnlyReason() != "" || !e.condEditing {
 		return
+	}
+	if e.condAddBtn != nil {
+		e.condAddBtn.SetVisible(false)
 	}
 	cell, _ := e.edited.CellFor(e.selected.Resource, e.selectedAct)
 	if cell.Multi {
