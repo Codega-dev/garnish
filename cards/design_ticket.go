@@ -64,6 +64,10 @@ type DesignTicketPanel struct {
 	// thread only.
 	openedID string
 	q        uiQueue // results of the fetch goroutines, drained on the UI thread
+	// notesPub tells subscribers the shown design's notes changed when a
+	// ticket change lands on the base view (the design halves publish
+	// their own changes through the annotator).
+	notesPub core.Publisher[struct{}]
 }
 
 // post hands fn to the UI thread; OnUpdate drains it wherever the panel is
@@ -232,6 +236,62 @@ func (p *DesignTicketPanel) ShowPageRound(id string, b pagedesign.Bundle) {
 // Board returns the board design half, so tests and the host can drive it.
 func (p *DesignTicketPanel) Board() *DesignBoardView { return p.board }
 
+// OpenNotes returns the open notes of the design the panel shows, across
+// every board or alternative, ordered by the view's tab or alternative
+// order and then by mark. It is empty when the panel shows no design or a
+// design through the base view. UI thread only.
+func (p *DesignTicketPanel) OpenNotes() []NoteRow {
+	if p == nil {
+		return nil
+	}
+	if p.page != nil && p.page.Base().IsVisible() {
+		return p.page.openNotes()
+	}
+	if p.board != nil && p.board.Base().IsVisible() {
+		return p.board.openNotes()
+	}
+	return nil
+}
+
+// SubscribeNotesChanged registers fn to run on the UI thread after every
+// change to the stored notes (saved, edited, removed, settled) and after
+// every bundle load or ticket change. It returns the unsubscribe handle.
+func (p *DesignTicketPanel) SubscribeNotesChanged(fn func()) func() {
+	if p == nil || fn == nil {
+		return func() {}
+	}
+	var unsubs []func()
+	if p.page != nil {
+		unsubs = append(unsubs, p.page.notesChangedPub.Subscribe(func(struct{}) { fn() }))
+	}
+	if p.board != nil {
+		unsubs = append(unsubs, p.board.notesChangedPub.Subscribe(func(struct{}) { fn() }))
+	}
+	unsubs = append(unsubs, p.notesPub.Subscribe(func(struct{}) { fn() }))
+	return func() {
+		for _, u := range unsubs {
+			u()
+		}
+	}
+}
+
+// ShowNote selects the board's tab (or the alternative) alt, then opens
+// mark's note box exactly as a click on the mark does. It returns false,
+// changing nothing, when no open note has that alt and mark (or the panel
+// shows no design). UI thread only.
+func (p *DesignTicketPanel) ShowNote(alt string, mark int) bool {
+	if p == nil {
+		return false
+	}
+	if p.page != nil && p.page.Base().IsVisible() {
+		return p.page.showNote(alt, mark)
+	}
+	if p.board != nil && p.board.Base().IsVisible() {
+		return p.board.showNote(alt, mark)
+	}
+	return false
+}
+
 // RefreshRunning reloads the board view's bundle while a round runs, so
 // the round's landing replaces the progress.
 func (p *DesignTicketPanel) RefreshRunning() {
@@ -297,8 +357,11 @@ func (p *DesignTicketPanel) showBase(row map[string]any) {
 	p.base.Base().SetVisible(true)
 	p.page.Base().SetVisible(false)
 	p.board.Base().SetVisible(false)
-	if row == nil {
+	if row == nil && p.board != nil {
+		// Clearing the board clears its annotator, which publishes.
 		p.board.SetBundle("", designs.Bundle{})
+	} else {
+		p.notesPub.Publish(struct{}{})
 	}
 	p.Repaint()
 }
