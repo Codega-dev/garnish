@@ -1,11 +1,17 @@
 package fontstore
 
 import (
+	"errors"
+	"sync"
+	"sync/atomic"
+	"time"
+
 	"image"
 	"image/color"
 	"testing"
 
 	"example.com/garnish/app/fonts"
+	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/canvas"
 )
 
@@ -146,7 +152,7 @@ func TestFaceRegistry_OneParsePerCut(t *testing.T) {
 	if err := reg.Register("Roboto Flex", raw); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	// Cuts parse lazily on first use, never at registration: eight bundled
+	// Cuts parse lazily on first use, never at registration: nine bundled
 	// families register at start-up and most are never drawn.
 	if len(reg.sources) != 0 {
 		t.Fatalf("sources parsed at registration: got %d, want 0", len(reg.sources))
@@ -351,5 +357,140 @@ func TestRegisterBundledDoesNotParse(t *testing.T) {
 	}
 	if err := reg.RegisterItalic("Downloaded", notAFont); err == nil || reg.HasItalic("Downloaded") {
 		t.Errorf("RegisterItalic accepted bytes that are not a font (err = %v)", err)
+	}
+}
+
+// TestFaceRegistry_LoadOnFirstUse_ReturnsNilImmediately pins that a miss with a
+// loader returns nil at once and never blocks the caller (Face runs on every
+// text draw).
+func TestFaceRegistry_LoadOnFirstUse_ReturnsNilImmediately(t *testing.T) {
+	reg := NewFaceRegistry()
+	release := make(chan struct{})
+	reg.SetLoader(func(family string) ([]byte, error) {
+		<-release
+		return nil, errors.New("boom")
+	})
+	start := time.Now()
+	if f := reg.Face(spec("Some Family", 16, 400, false)); f != nil {
+		t.Fatalf("Face returned non-nil on first use: %v", f)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("Face blocked on load")
+	}
+	close(release)
+}
+
+// TestFaceRegistry_LoadOnFirstUse_SingleFlight pins that many concurrent
+// Face calls for one family start at most one load.
+func TestFaceRegistry_LoadOnFirstUse_SingleFlight(t *testing.T) {
+	reg := NewFaceRegistry()
+	var calls int
+	var mu sync.Mutex
+	started := make(chan struct{})
+	release := make(chan struct{})
+	reg.SetLoader(func(family string) ([]byte, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		close(started)
+		<-release
+		return nil, errors.New("boom")
+	})
+	var returned atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if f := reg.Face(spec("F", 16, 400, false)); f != nil {
+				t.Errorf("Face returned non-nil before load finished")
+			}
+			returned.Add(1)
+		}()
+	}
+	<-started
+	// Face must not block: every caller returns while the load is
+	// still held, so wait on the return count, not on a timer.
+	testwait.Until(t, 5*time.Second, "all concurrent Face calls to return", func() bool {
+		return returned.Load() == 20
+	})
+	close(release)
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("loader called %d times, want 1", calls)
+	}
+}
+
+// TestFaceRegistry_LoadOnFirstUse_SuccessRegisters pins that after a successful
+// load, Face returns a face for that family.
+func TestFaceRegistry_LoadOnFirstUse_SuccessRegisters(t *testing.T) {
+	raw, ok := fonts.Files["Montserrat"]
+	if !ok || len(raw) == 0 {
+		t.Skip("bundled Montserrat bytes missing")
+	}
+	reg := NewFaceRegistry()
+	done := make(chan struct{})
+	reg.SetLoader(func(family string) ([]byte, error) {
+		defer close(done)
+		return raw, nil
+	})
+	if f := reg.Face(spec("Montserrat", 16, 400, false)); f != nil {
+		t.Fatal("first Face should be nil before the load finishes")
+	}
+	<-done
+	testwait.Until(t, 5*time.Second, "Montserrat face after load", func() bool {
+		return reg.Face(spec("Montserrat", 16, 400, false)) != nil
+	})
+}
+
+// TestFaceRegistry_LoadFailure_NotRetriedWithin30s pins the 30-second backoff
+// and final handling for non-retryable failures.
+func TestFaceRegistry_LoadFailure_NotRetriedWithin30s(t *testing.T) {
+	reg := NewFaceRegistry()
+	var calls int
+	var mu sync.Mutex
+	reg.SetLoader(func(family string) ([]byte, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return nil, ErrNoAsset
+	})
+	reg.Face(spec("Nope", 16, 400, false))
+	// Wait until the first load has run and the failure has been
+	// recorded (the backoff entry that suppresses retries).
+	testwait.Until(t, 5*time.Second, "first load to fail and be recorded", func() bool {
+		// failedAt is written by the load goroutine under loadMu, so
+		// read it under the same lock; calls is guarded by mu.
+		reg.loadMu.Lock()
+		_, recorded := reg.failedAt["nope"]
+		reg.loadMu.Unlock()
+		if !recorded {
+			return false
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return calls == 1
+	})
+	reg.Face(spec("Nope", 16, 400, false))
+	testwait.Stays(t, 100*time.Millisecond, "loader not called again within backoff", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls == 1
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("loader called %d times within backoff, want 1", calls)
+	}
+}
+
+// TestFaceRegistry_NoLoader_NothingStarted pins the legacy behaviour when no
+// loader is installed.
+func TestFaceRegistry_NoLoader_NothingStarted(t *testing.T) {
+	reg := NewFaceRegistry()
+	if f := reg.Face(spec("X", 16, 400, false)); f != nil {
+		t.Fatalf("Face returned non-nil for unregistered family without loader: %v", f)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"image/color"
 
 	"example.com/garnish/app/fontstore"
+	"example.com/garnish/app/localfonts"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/themestate"
 	garnishcards "example.com/garnish/cards"
@@ -12,6 +13,7 @@ import (
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/themes"
@@ -40,7 +42,10 @@ const (
 // subscribed.
 type ThemePage struct {
 	*core.BaseWidget
-	fonts *fontstore.Env
+	fonts       *fontstore.Env
+	localFonts  *localFontsState
+	localClient *localfonts.Client
+	notifyFn    notify.Func
 }
 
 // NewThemePage builds the page chrome and wires the runtime behavior.
@@ -62,7 +67,19 @@ func (p *ThemePage) SetFonts(env *fontstore.Env) {
 		return
 	}
 	p.fonts = env
-	walkFontPickers(p, func(fp *inputs.FontPicker) { wireFontPickerStore(fp, env) })
+	if p.localFonts == nil {
+		client := localFontsClient
+		if client == nil {
+			client = localfonts.Default
+		}
+		p.localClient = client
+		p.localFonts = newLocalFontsState(client, p.notifyFn)
+	}
+	walkFontPickers(p, func(fp *inputs.FontPicker) {
+		wireFontPickerStore(fp, env)
+		p.localFonts.attach(fp)
+	})
+	go p.localFonts.start()
 }
 
 // SetNotify wires the shell's toast sink into the Theme page so a failed
@@ -70,6 +87,10 @@ func (p *ThemePage) SetFonts(env *fontstore.Env) {
 // replace the earlier toast instead of stacking.
 func (p *ThemePage) SetNotify(fn notify.Func) {
 	themeNotify = fn
+	p.notifyFn = fn
+	if p.localFonts != nil {
+		p.localFonts.notify = fn
+	}
 }
 
 // reportThemeSaveError shows a failed theme save through the shell's toast
@@ -107,6 +128,14 @@ func walkFontPickers(w core.Widget, fn func(*inputs.FontPicker)) {
 	}
 }
 
+// EntryByFamilySafe looks a family up in a possibly-nil catalog.
+func EntryByFamilySafe(c *fontstore.Catalog, family string) (fontstore.Entry, bool) {
+	if c == nil {
+		return fontstore.Entry{}, false
+	}
+	return c.EntryByFamily(family)
+}
+
 // wireFontPickerStore connects a picker to the font store: row previews in the
 // font's own face (FaceFor) and a download-on-select hook that registers a Google
 // font before firing Changed (mirrors the editor toolbar picker in files.go).
@@ -121,6 +150,9 @@ func wireFontPickerStore(fp *inputs.FontPicker, env *fontstore.Env) {
 	}
 	fp.SubscribeSelect(func(ev inputs.FontSelectEvent) {
 		family, ready := ev.Family, ev.Ready
+		if loadInstalledFamily(localFontsClient, env, family, ready) {
+			return
+		}
 		// ready() is what publishes Changed → wireFontCard writes the family
 		// token. It must ALWAYS run so the choice persists, even when the face
 		// can't be loaded (no catalog/cache) — the pick then renders as the
@@ -461,6 +493,25 @@ type onColorBinding struct {
 	set func(*theme.Tokens, color.RGBA)
 }
 
+// fitFontCardHeader lifts a FontCard's width cap just far enough for its
+// header row (role name, archetype pill, size badge) to show at the natural
+// width of its text. The cap is FontCardMaxW; a header whose text measures a
+// pixel wider than the card's inner width (the Placeholder card's header is
+// 202 px against 201) would otherwise clip the role name. A card whose header
+// fits keeps the cap, so only the cards that need it widen. It runs from
+// seedThemePageVisuals, after the size badge holds its text, and again on
+// every reseed, so the width follows the badge.
+func fitFontCardHeader(card *garnishcards.FontCard) {
+	head := core.FindByID(card, "fc-head")
+	vl, ok := card.LayoutEngine().(*layout.VerticalLayout)
+	if head == nil || !ok {
+		return
+	}
+	need := head.Measure(render.Constraints{MaxW: 1 << 16, MaxH: 1 << 16}).W +
+		vl.InnerPadding.Left + vl.InnerPadding.Right
+	card.Hints.Max.W = max(garnishcards.FontCardMaxW, need)
+}
+
 // installFontCards seeds and wires the FontCards Build declares — one per
 // spec, resolved by id. Build owns the cards, their order, their archetypes
 // and the wrap layout; this seeds each card from its style and subscribes its
@@ -631,13 +682,9 @@ func wireFontCard(card *garnishcards.FontCard, key string, fopts []fontOption, d
 				}
 				return
 			}
-			for _, o := range fopts {
-				if o.label == name {
-					reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { setFamily(tk, o) }))
-					reseed()
-					return
-				}
-			}
+			o := pickFontOption(fopts, name)
+			reportThemeSaveError(themestate.EditTokens(func(tk *theme.Tokens) { setFamily(tk, o) }))
+			reseed()
 		})
 	}
 	if cf := card.ColorField(); cf != nil {
@@ -744,11 +791,13 @@ func seedThemePageVisuals(root core.Widget) {
 	for _, v := range uiTextStyleCatalog() {
 		if c, ok := core.FindByID(root, "theme-font-"+v.id).(*garnishcards.FontCard); ok {
 			c.SetRoleName(v.name)
+			fitFontCardHeader(c)
 		}
 	}
 	for _, v := range editorTextStyleCatalog() {
 		if c, ok := core.FindByID(root, "theme-font-editor-"+v.name).(*garnishcards.FontCard); ok {
 			c.SetRoleName(v.name)
+			fitFontCardHeader(c)
 		}
 	}
 

@@ -2,9 +2,11 @@ package fontstore
 
 import (
 	"context"
+	"errors"
 	"log"
 	"math"
 	"sync"
+	"time"
 
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
@@ -24,6 +26,10 @@ import (
 // satisfying italic via synthesis over upright bytes; the provider passes
 // it through to the GPU face so both backends shear.
 var GPUFaceProvider func(cut Cut, spec canvas.FaceSpec, fontBytes []byte) canvas.Face
+
+// ErrNoAsset is returned by loaders for families with no on-demand asset.
+// The registry treats it as a final failure: it is never retried.
+var ErrNoAsset = errors.New("fontstore: no on-demand asset for family")
 
 // SharedSourceProvider returns the CPU source for a cut's bytes without
 // parsing them again: the live app builds it over the go-text font ebiten
@@ -59,6 +65,16 @@ type FaceRegistry struct {
 	// never goes stale.
 	sources map[Cut]*canvas.FaceSource
 	faces   map[faceKey]canvas.Face
+	// loader, when set, fetches a family's bytes on first use. Face
+	// returns nil immediately and starts the load on a background
+	// goroutine; success goes through Register.
+	loader   func(string) ([]byte, error)
+	loaderMu sync.RWMutex
+	loadMu   sync.Mutex
+	loading  map[string]bool
+	failedAt map[string]time.Time
+	final    map[string]bool
+	failLog  map[string]bool
 }
 
 // Cut names one parsed-source cache entry: the normalised family plus
@@ -89,9 +105,13 @@ type faceKey struct {
 // NewFaceRegistry returns an empty registry.
 func NewFaceRegistry() *FaceRegistry {
 	return &FaceRegistry{
-		raw:     make(map[string][]byte),
-		sources: make(map[Cut]*canvas.FaceSource),
-		faces:   make(map[faceKey]canvas.Face),
+		raw:      make(map[string][]byte),
+		sources:  make(map[Cut]*canvas.FaceSource),
+		faces:    make(map[faceKey]canvas.Face),
+		loading:  make(map[string]bool),
+		failedAt: make(map[string]time.Time),
+		final:    make(map[string]bool),
+		failLog:  make(map[string]bool),
 	}
 }
 
@@ -145,6 +165,11 @@ func (r *FaceRegistry) store(key string, fontBytes []byte, italic bool) {
 	// Fonts finish downloading on background goroutines; text drawn in the
 	// family's fallback face changes once the cut lands, so the window must
 	// draw again (core.MarkFrameDirty is atomic, safe off the UI thread).
+	// MarkFrameDirty bumps the frame generation, which is what
+	// LayoutIfChanged keys on, so the host re-measures, re-lays out and
+	// re-draws text instead of repainting it at the old width. It is the
+	// existing glimmer invalidation mechanism; no separate layout-dirty
+	// signal exists.
 	defer core.MarkFrameDirty()
 	if italic {
 		if r.rawIt == nil {
@@ -178,6 +203,79 @@ func (r *FaceRegistry) store(key string, fontBytes []byte, italic bool) {
 	}
 }
 
+// SetLoader installs a function used to fetch a family's bytes on first use.
+// Passing nil clears the loader and restores the previous (no on-demand
+// loading) behaviour. Safe to call from any goroutine.
+func (r *FaceRegistry) SetLoader(load func(string) ([]byte, error)) {
+	r.loaderMu.Lock()
+	defer r.loaderMu.Unlock()
+	r.loader = load
+}
+
+// loaderFunc returns the currently installed loader, if any.
+func (r *FaceRegistry) loaderFunc() func(string) ([]byte, error) {
+	r.loaderMu.RLock()
+	defer r.loaderMu.RUnlock()
+	return r.loader
+}
+
+// maybeStartLoad schedules a background load for family unless one is already
+// running, the family is a final failure, or it failed recently (within
+// 30 seconds). It never blocks the caller.
+func (r *FaceRegistry) maybeStartLoad(family, key string, load func(string) ([]byte, error)) {
+	r.loadMu.Lock()
+	defer r.loadMu.Unlock()
+	if r.loading[key] {
+		return
+	}
+	if r.final[key] {
+		return
+	}
+	if t, ok := r.failedAt[key]; ok && time.Since(t) < 30*time.Second {
+		return
+	}
+	r.loading[key] = true
+	go func() {
+		b, err := load(family)
+
+		if err != nil {
+			r.loadMu.Lock()
+			delete(r.loading, key)
+			r.failedAt[key] = time.Now()
+			if errors.Is(err, ErrNoAsset) {
+				r.final[key] = true
+			}
+			needLog := !r.failLog[key]
+			if needLog {
+				r.failLog[key] = true
+			}
+			r.loadMu.Unlock()
+			if needLog {
+				log.Printf("fontstore: load failed for %q: %v", family, err)
+			}
+			return
+		}
+
+		regErr := r.Register(family, b)
+
+		r.loadMu.Lock()
+		delete(r.loading, key)
+		if regErr != nil {
+			r.failedAt[key] = time.Now()
+			needLog := !r.failLog[key]
+			if needLog {
+				r.failLog[key] = true
+			}
+			r.loadMu.Unlock()
+			if needLog {
+				log.Printf("fontstore: register failed for %q: %v", family, regErr)
+			}
+			return
+		}
+		r.loadMu.Unlock()
+	}()
+}
+
 // Face resolves spec to a canvas.Face: a canvas.DualFace whose CPU half
 // is a pure-Go go-text face (so the real custom font renders on a
 // headless CPU surface and measures identically), plus — when the app
@@ -192,6 +290,16 @@ func (r *FaceRegistry) store(key string, fontBytes []byte, italic bool) {
 func (r *FaceRegistry) Face(spec canvas.FaceSpec) canvas.Face {
 	spec = spec.Normalized()
 	key := normKey(spec.Family)
+
+	if load := r.loaderFunc(); load != nil {
+		r.mu.RLock()
+		_, ok := r.raw[key]
+		r.mu.RUnlock()
+		if !ok {
+			r.maybeStartLoad(spec.Family, key, load)
+			return nil
+		}
+	}
 
 	r.mu.RLock()
 	_, ok := r.raw[key]

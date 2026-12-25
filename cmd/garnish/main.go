@@ -176,6 +176,7 @@ func (g *game) applyPendingFonts() {
 		return
 	}
 	if env.Registry != nil {
+		installFontLoader(env.Registry)
 		env.Registry.RegisterBundled(fonts.Files)
 	}
 	shell.SetFonts(env)
@@ -389,6 +390,7 @@ func main() {
 	// Register bundled fonts globally before building any page so the sign-in
 	// gate — shown before the shell exists — has glyphs to render with.
 	bundledEnv := fontstore.NewBundledEnv(fonts.Files)
+	installFontLoader(bundledEnv.Registry)
 	render.CustomFaceResolver = bundledEnv.Registry.Face
 
 	mw := mainwindow.NewMainWindow(nil)

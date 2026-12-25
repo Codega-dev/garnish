@@ -28,3 +28,30 @@ replaces the old `cards.CommentPanel`, which is deleted.
 - **Persistence** is unchanged: session-local, with DOCX tabs seeded from the
   flavor. A live collab session re-signs the source with the vouched peer id
   (`EditorSource.SetAuthor`).
+
+## Editor toolbar font picker
+
+When a flavor reports `SupportsFonts` and a font environment is available,
+`Files.bindToolbar` adds a `FontPicker` as the first toolbar command. It reads
+the design families from a `fontstore.Source` and, when the browser offers
+`queryLocalFonts`, merges the computer's installed fonts through
+`pages/localfonts.go`'s combined source: design fonts first, then installed
+families alphabetically without case-insensitive duplicates, with typing
+filtering both. Picking an installed family loads its local upright (closest to
+regular) and italic bytes, registers the face, and writes the family to the
+editor run like any other pick; it is never sent to a server, logged or stored.
+
+- **Permission.** At start only the permission state is read, never a prompt.
+  When the feature exists and permission is prompt, the picker shows the
+  footer action "Use fonts from this computer"; activating it asks the browser
+  for permission. If granted, installed families appear without a reload. The
+  action is absent when the feature is missing or permission is granted or
+  denied; a refusal shows one toast ("Fonts on this computer are blocked for
+  this site. You can allow them in the browser's site settings.").
+- **Asset families.** A local copy of a family with an on-demand asset
+  (`fonts.AssetPath`) is used only when it is a variable font with a `wght`
+  axis; a static copy is skipped and the asset downloads. An unreadable or
+  unparseable local file is skipped and the download is tried when there is
+  one.
+- **Fallback.** A file that names an installed family missing on the current
+  computer renders in the fallback face until a font for it is available.
