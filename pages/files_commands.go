@@ -30,7 +30,7 @@ func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, notif
 		_, _ = reg.Handle(nil, id, h)
 	}
 	bindBoth("file.save", func() {
-		if path, ed := f.FocusedEditor(); ed != nil {
+		if path, ed := f.docs.FocusedEditor(); ed != nil {
 			if ed.OnSave != nil {
 				ed.OnSave(path, ed.Source())
 			}
@@ -40,7 +40,7 @@ func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, notif
 	})
 	bindBoth("file.saveAll", func() {
 		saved, failures := designer.SaveAllCanvases()
-		editorOK, editorFail := f.SaveAll()
+		editorOK, editorFail := f.docs.SaveAll()
 		saved += editorOK
 		msg := formatSaveAllRollup(saved, failures, editorFail)
 		if len(failures) > 0 || editorFail > 0 {
@@ -53,14 +53,14 @@ func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, notif
 	// file editor owns focus the keystroke targets ITS history; otherwise
 	// it falls through to the canvas.
 	bindBoth("edit.undo", func() {
-		if _, ed := f.FocusedEditor(); ed != nil {
+		if _, ed := f.docs.FocusedEditor(); ed != nil {
 			ed.Undo()
 			return
 		}
 		designer.Undo(notifyFn)
 	})
 	bindBoth("edit.redo", func() {
-		if _, ed := f.FocusedEditor(); ed != nil {
+		if _, ed := f.docs.FocusedEditor(); ed != nil {
 			ed.Redo()
 			return
 		}

@@ -44,9 +44,8 @@ func TestActionFocus_FileSaveRoutesByFocus(t *testing.T) {
 			if f == nil {
 				t.Fatal("files page not found")
 			}
-			f.UseFS(localfs.New(), filepath.ToSlash(dir))
-			_, ed := f.openEditorForPath(editorPath, "first\n")
-			f.editorByPath[editorPath] = ed
+			f.docs.UseFS(localfs.New(), filepath.ToSlash(dir))
+			ed := openMountedEditor(t, s, f, editorPath)
 			leaf := editors.LeavesInOrder(ed.Doc)[0]
 			ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "edited ")
 

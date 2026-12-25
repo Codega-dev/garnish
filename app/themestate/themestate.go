@@ -24,6 +24,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/atomicfile"
+	"example.com/garnish/app/userconfig"
 
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
@@ -119,12 +120,10 @@ func EnablePersistence() {
 
 // defaultStorePath is <user-config-dir>/garnish/theme.json, mirroring
 // appsettings.Path(); falls back to the working dir when no config dir resolves.
+// Under `go test` it is a temp file unless the test redirected the config dir
+// (see userconfig.Path).
 func defaultStorePath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "garnish-theme.json"
-	}
-	return filepath.Join(dir, "garnish", "theme.json")
+	return userconfig.Path("theme.json", "garnish-theme.json")
 }
 
 // persist writes the current logical tokens to the browser store or, without

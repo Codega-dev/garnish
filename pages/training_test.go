@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"example.com/garnish/internal/testconfig"
 	"example.com/garnish/internal/testwait"
 	"image"
 	"io"
@@ -388,10 +389,7 @@ func TestTraining_OpeningWritesNothingToDisk(t *testing.T) {
 // With no server configured there is one banner and no run is invented.
 func TestTraining_NoServerIsOneBanner(t *testing.T) {
 	theme.SetTheme(themes.Light())
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	testconfig.Redirect(t)
 	cfg := appsettings.Load()
 	cfg.CorpusDir = t.TempDir()
 	if err := appsettings.Save(cfg); err != nil {

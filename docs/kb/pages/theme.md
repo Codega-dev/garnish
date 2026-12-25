@@ -19,7 +19,7 @@ store.
   `installEditorTypoCards`, `wireFontCard`). Font pickers list bundled and
   catalog fonts; picking a non-bundled family downloads and registers it
   before the choice is written (`wireFontPickerStore`, `SetFonts`).
-- Use fonts installed on the computer (`app/localfonts`, `pages/localfonts.go`):
+- Use fonts installed on the computer (`app/localfonts`):
   when the browser offers `queryLocalFonts` and permission is still prompt,
   every picker shows the footer action "Use fonts from this computer".
   Activating it asks for permission. Once granted, installed families are

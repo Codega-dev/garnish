@@ -1,0 +1,68 @@
+package wikifs
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"example.com/garnish/app/server/gql"
+)
+
+// maxAnswer bounds one plugin answer.
+const maxAnswer = 32 << 20
+
+// call POSTs req to /plugin/wiki.<op> on c and decodes the answer into out
+// (nil discards it).
+//
+// **On error:** a wrapped transport or decode failure, or a *PluginError for a
+// non-2xx answer.
+func (w *WikiFS) call(c conn, op string, req, out any) error {
+	handler := "wiki." + op
+	body, err := json.Marshal(req)
+	if err != nil {
+		return fmt.Errorf("%s: %w", handler, err)
+	}
+	resp, err := gql.DoRateLimited(context.Background(), w.http, func() (*http.Request, error) {
+		r, err := http.NewRequest(http.MethodPost, c.base+"/plugin/"+handler, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		r.Header.Set("Content-Type", "application/json")
+		if c.token != "" {
+			r.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		return r, nil
+	})
+	if err != nil {
+		return fmt.Errorf("%s: %w", handler, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	if err != nil {
+		return fmt.Errorf("%s: %w", handler, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		e := &PluginError{Handler: handler, Status: resp.StatusCode}
+		var coded struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &coded) == nil && coded.Message != "" {
+			e.Code, e.Message = coded.Code, coded.Message
+		} else {
+			e.Message = strings.TrimSpace(string(raw[:min(len(raw), 4096)]))
+		}
+		return e
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("%s: unreadable answer: %w", handler, err)
+	}
+	return nil
+}

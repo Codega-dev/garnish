@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
-	"example.com/garnish/app/discussion"
+	"example.com/garnish/app/discussion/ticketsource"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/ticketchat"
@@ -74,7 +74,7 @@ type TicketDiscussion struct {
 	OpenFile func(fileID, name string)
 
 	ticketID  string
-	src       *discussion.TicketSource
+	src       *ticketsource.TicketSource
 	stopWatch context.CancelFunc
 
 	groupID   string
@@ -119,7 +119,7 @@ func NewTicketDiscussion(id string) *TicketDiscussion {
 func (p *TicketDiscussion) Discussion() *inputs.Discussion { return p.disc }
 
 // Source returns the bound ticket source, nil when unbound.
-func (p *TicketDiscussion) Source() *discussion.TicketSource { return p.src }
+func (p *TicketDiscussion) Source() *ticketsource.TicketSource { return p.src }
 
 // Close tears the live source down. Idempotent.
 func (p *TicketDiscussion) Close() { p.teardown() }
@@ -284,7 +284,7 @@ func (p *TicketDiscussion) Connect() {
 		return
 	}
 	be := p.client()
-	src := discussion.NewTicketSource(discussion.Config{Endpoint: endpoint, APIKey: token, Exec: be, TicketID: id})
+	src := ticketsource.NewTicketSource(ticketsource.Config{Endpoint: endpoint, APIKey: token, Exec: be, TicketID: id})
 	src.SetAuthFailFn(func() {
 		p.post(func() { p.fail("Server rejected the token (401) — check the API token in app settings.") })
 	})

@@ -37,7 +37,7 @@ Everything that names a person goes through it: a filed bug or task's
 owner (`app/bugintake`, `app/taskintake`), the runs feed's "mine", a
 page-design annotation's author (`cards/page_design_annotate.go`), the
 ticket thread's posted-comment author (`cards/ticket_discussion.go`) and
-the `Mine` flag on every row of it (`app/discussion`), the top bar's
+the `Mine` flag on every row of it (`app/discussion/ticketsource`), the top bar's
 avatar name (`pages/top_bar.go`), and the author id every live-collab
 session publishes under (`app/collab`).
 

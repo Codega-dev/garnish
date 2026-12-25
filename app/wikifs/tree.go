@@ -1,0 +1,345 @@
+package wikifs
+
+import (
+	"errors"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/ricochet2200/glimmer/files"
+)
+
+// Page is one page of a tree, for a link picker.
+type Page struct {
+	Path   string // FS path, "/dir/page.md"
+	Title  string
+	Slug   string // "dir/page"
+	URL    string // clean URL, "/dir/page/"
+	Hidden bool
+}
+
+// treeNode mirrors the plugin's PageNode.
+type treeNode struct {
+	Slug     string     `json:"slug"`
+	Title    string     `json:"title"`
+	Hidden   bool       `json:"hidden"`
+	Children []treeNode `json:"children"`
+}
+
+// dirListing is one folder: its rows in the plugin's order and its own page.
+type dirListing struct {
+	entries []files.FileEntry
+	page    string // FS path, "" when the folder has none
+}
+
+// wikiTree is one ref's parsed tree. It is immutable once built.
+type wikiTree struct {
+	dirs  map[string]*dirListing // by FS dir path
+	pages []Page
+}
+
+// treeState caches one ref's tree.
+//
+// **invariant:** tree is the last one received; fresh says it may answer a
+// read. gen advances with every invalidation.
+type treeState struct {
+	tree   *wikiTree
+	fresh  bool
+	gen    int
+	flight *flight
+}
+
+// flight is one shared fetch and the calls waiting on it.
+type flight struct{ waiters []func(*wikiTree, error) }
+
+// isIndex reports whether a slug names a folder page.
+func isIndex(slug string) bool {
+	b := path.Base(slug)
+	return b == "_index" || b == "index"
+}
+
+func newPage(slug, title string, hidden bool) Page {
+	return Page{Path: "/" + slug + ".md", Title: title, Slug: slug, URL: CleanURL(slug), Hidden: hidden}
+}
+
+// add files the nodes into dir, the FS folder at depth path segments deep.
+func (t *wikiTree) add(dir string, depth int, nodes []treeNode) {
+	l := t.dirs[dir]
+	for _, n := range nodes {
+		folder := len(n.Children) > 0 || n.Slug == "" || isIndex(n.Slug)
+		if !folder {
+			name := path.Base(n.Slug) + ".md"
+			p := path.Join(dir, name)
+			l.entries = append(l.entries, files.FileEntry{Path: p, Name: name, Label: n.Title, Dimmed: n.Hidden})
+			t.pages = append(t.pages, newPage(n.Slug, n.Title, n.Hidden))
+			continue
+		}
+		name := folderName(n, depth)
+		if name == "" {
+			continue
+		}
+		p := path.Join(dir, name)
+		sub := &dirListing{}
+		if n.Slug != "" {
+			sub.page = "/" + n.Slug + ".md"
+			t.pages = append(t.pages, newPage(n.Slug, n.Title, n.Hidden))
+		}
+		t.dirs[p] = sub
+		l.entries = append(l.entries, files.FileEntry{Path: p, Name: name, IsDir: true, Label: n.Title, Dimmed: n.Hidden})
+		t.add(p, depth+1, n.Children)
+	}
+}
+
+// folderName is the path segment of a folder node: from its own slug, else from
+// any page beneath it (the node carries only a title).
+func folderName(n treeNode, depth int) string {
+	if parts := strings.Split(n.Slug, "/"); n.Slug != "" && len(parts) > depth {
+		return parts[depth]
+	}
+	for _, c := range n.Children {
+		if s := folderName(c, depth); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+// fetchTree reads ref's tree from the server, hidden pages included, and the
+// root folder page, which the plugin's tree leaves out.
+func (w *WikiFS) fetchTree(c conn, ref files.Ref) (*wikiTree, error) {
+	var out struct {
+		Nodes []treeNode `json:"nodes"`
+	}
+	if err := w.call(c, "tree", map[string]any{"draft": string(ref), "include_hidden": true}, &out); err != nil {
+		return nil, err
+	}
+	root := &dirListing{}
+	t := &wikiTree{dirs: map[string]*dirListing{"/": root}}
+	for _, name := range []string{"_index", "index"} {
+		pg, err := w.readPage(c, ref, name+".md")
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		root.page = "/" + name + ".md"
+		t.pages = append(t.pages, newPage(name, pg.Title, pg.Hidden))
+		break
+	}
+	t.add("/", 0, out.Nodes)
+	return t, nil
+}
+
+// loadTree hands ref's tree to deliver from Poll, fetching it at most once at a
+// time.
+func (w *WikiFS) loadTree(ref files.Ref, deliver func(*wikiTree, error)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	st := w.trees[ref]
+	if st == nil {
+		st = &treeState{}
+		w.trees[ref] = st
+	}
+	switch {
+	case st.fresh:
+		w.queueTreeLocked(ref, st, []func(*wikiTree, error){deliver}, st.tree, nil)
+	case st.flight != nil:
+		st.flight.waiters = append(st.flight.waiters, deliver)
+	default:
+		st.flight = &flight{waiters: []func(*wikiTree, error){deliver}}
+		w.startFlightLocked(ref, st.flight)
+	}
+}
+
+// startFlightLocked fetches for f. An answer for a flight that was replaced is
+// dropped. **Requires:** mu held.
+func (w *WikiFS) startFlightLocked(ref files.Ref, f *flight) {
+	c := w.conn
+	go func() {
+		t, err := w.fetchTree(c, ref)
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		st := w.trees[ref]
+		if st.flight != f {
+			return
+		}
+		st.flight = nil
+		if err == nil {
+			st.tree, st.fresh = t, true
+		}
+		w.queueTreeLocked(ref, st, f.waiters, t, err)
+	}()
+}
+
+// queueTreeLocked queues the delivery of an answer. If the tree was invalidated
+// before Poll ran it, the waiters ask again. **Requires:** mu held.
+func (w *WikiFS) queueTreeLocked(ref files.Ref, st *treeState, waiters []func(*wikiTree, error), t *wikiTree, err error) {
+	gen := st.gen
+	w.queue = append(w.queue, func() {
+		w.mu.Lock()
+		outdated := st.gen != gen
+		w.mu.Unlock()
+		if outdated {
+			for _, d := range waiters {
+				w.loadTree(ref, d)
+			}
+			return
+		}
+		if err != nil {
+			w.errs.Publish(err)
+		}
+		for _, d := range waiters {
+			d(t, err)
+		}
+	})
+}
+
+// invalidateLocked marks ref's tree out of date and replaces any fetch in
+// flight, which may have read the old state. **Requires:** mu held.
+func (w *WikiFS) invalidateLocked(ref files.Ref) {
+	st := w.trees[ref]
+	if st == nil {
+		return
+	}
+	st.gen++
+	st.fresh = false
+	if st.flight != nil {
+		st.flight = &flight{waiters: st.flight.waiters}
+		w.startFlightLocked(ref, st.flight)
+	}
+}
+
+// ReadDir implements files.FS. Folders are listed with their page's title; the
+// folder page itself is left out (see FolderPage). A file's Size is not known.
+func (w *WikiFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error)) {
+	dir := cleanPath(p)
+	w.mu.Lock()
+	w.listed = ref
+	w.mu.Unlock()
+	w.loadTree(ref, func(t *wikiTree, err error) {
+		if err != nil {
+			done(nil, err)
+			return
+		}
+		entries, ok := w.listing(t, ref, dir)
+		if !ok {
+			err = &fs.PathError{Op: "readdir", Path: dir, Err: fs.ErrNotExist}
+			w.errs.Publish(err)
+			done(nil, err)
+			return
+		}
+		done(entries, nil)
+	})
+}
+
+// listing is dir's rows plus its pending folders; false when there is no such
+// folder. A pending folder the tree now has is no longer pending.
+func (w *WikiFS) listing(t *wikiTree, ref files.Ref, dir string) ([]files.FileEntry, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.folders[ref] = slices.DeleteFunc(w.folders[ref], func(f string) bool { return t.dirs[f] != nil })
+	l := t.dirs[dir]
+	entries := []files.FileEntry{}
+	if l != nil {
+		entries = append(entries, l.entries...)
+	}
+	known := l != nil
+	seen := map[string]bool{}
+	for _, f := range w.folders[ref] {
+		known = known || f == dir || strings.HasPrefix(f, dirPrefix(dir))
+		rest, under := strings.CutPrefix(f, dirPrefix(dir))
+		if !under {
+			continue
+		}
+		name, _, _ := strings.Cut(rest, "/")
+		child := path.Join(dir, name)
+		if !seen[name] && t.dirs[child] == nil {
+			seen[name] = true
+			entries = append(entries, files.FileEntry{Path: child, Name: name, IsDir: true})
+		}
+	}
+	return entries, known
+}
+
+// Mkdir implements files.FS. git has no empty folders, so the folder is held in
+// memory, listed for the current draft until a page is written in it.
+func (w *WikiFS) Mkdir(p string, done func(error)) {
+	dir := cleanPath(p)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ref := w.draft
+	var err error
+	switch st := w.trees[ref]; {
+	case ref == "":
+		err = ErrNoDraft
+	case slices.Contains(w.folders[ref], dir), st != nil && st.fresh && st.tree.dirs[dir] != nil:
+		err = &fs.PathError{Op: "mkdir", Path: dir, Err: fs.ErrExist}
+	default:
+		w.folders[ref] = append(w.folders[ref], dir)
+	}
+	w.queue = append(w.queue, func() {
+		if err != nil {
+			w.errs.Publish(err)
+		}
+		done(err)
+		if err == nil {
+			w.changes.Publish(files.FSChange{Kind: files.FSChangeReload})
+		}
+	})
+}
+
+// FolderPage returns the path of a folder's own page in the ref last listed.
+// false when it has none, or that tree is not loaded.
+func (w *WikiFS) FolderPage(p string) (string, bool) {
+	w.mu.Lock()
+	ref := w.listed
+	w.mu.Unlock()
+	return w.FolderPageAt(p, ref)
+}
+
+// FolderPageAt is FolderPage for one ref.
+func (w *WikiFS) FolderPageAt(p string, ref files.Ref) (string, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if st := w.trees[ref]; st != nil && st.tree != nil {
+		if l := st.tree.dirs[cleanPath(p)]; l != nil && l.page != "" {
+			return l.page, true
+		}
+	}
+	return "", false
+}
+
+// CachedPages returns the pages of ref's last received tree, folder pages and
+// the root page included, without any request. false when none was received.
+func (w *WikiFS) CachedPages(ref files.Ref) ([]Page, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if st := w.trees[ref]; st != nil && st.tree != nil {
+		return slices.Clone(st.tree.pages), true
+	}
+	return nil, false
+}
+
+// LoadPages is CachedPages after fetching the tree if it is out of date.
+func (w *WikiFS) LoadPages(ref files.Ref, done func([]Page, error)) {
+	w.loadTree(ref, func(t *wikiTree, err error) {
+		if err != nil {
+			done(nil, err)
+			return
+		}
+		done(slices.Clone(t.pages), nil)
+	})
+}
+
+// cleanPath normalises an FS path to "/a/b".
+func cleanPath(p string) string { return path.Clean("/" + p) }
+
+// dirPrefix is what every path inside FS folder dir starts with.
+func dirPrefix(dir string) string {
+	if dir == "/" {
+		return "/"
+	}
+	return dir + "/"
+}

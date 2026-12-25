@@ -12,8 +12,7 @@ package conformance
 // "app/models/goread"). Tracked reference screens under cards/refscreens/ have
 // their own doc.go per package and pass the gate, so they are not listed here.
 //
-// Seeded 2026-11-27 from a full-tree walk: 60 packages without a doc.go and
-// 1 (app/discussion) whose doc.go carries no **invariant:** line.
+// Seeded 2026-11-27 from a full-tree walk.
 var pkgDocBacklog = map[string]string{
 	"app/appsettings":         "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/authstate":           "pre-existing: no doc.go yet; write the invariant and delete the entry",
@@ -23,7 +22,6 @@ var pkgDocBacklog = map[string]string{
 	"app/chatclient":          "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/chattickets":         "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/designtokens":        "pre-existing: no doc.go yet; write the invariant and delete the entry",
-	"app/discussion":          "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/enumcodec":           "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/fonts":               "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/glimmervariantsrc":   "pre-existing: no doc.go yet; write the invariant and delete the entry",

@@ -160,6 +160,14 @@ type MainPage struct {
 	// startupProject is the --project override (name or path) parsed in
 	// cmd/garnish. Empty means "restore the session".
 	startupProject string
+	// sessionRestored gates the main-shell PageChanged wire (shellPageChanged):
+	// set by wireSessionRestore immediately after session.Load(), so changes
+	// made while the app boots cannot overwrite the session about to be
+	// restored, while the restore's own shell.Select still saves.
+	sessionRestored bool
+	// saveSessionHook substitutes saveSession in tests for shellPageChanged;
+	// nil calls saveSession directly.
+	saveSessionHook func()
 	// gateSignedIn mirrors appsettings at the last gate refresh: true while
 	// a per-user API key is stored (rail visible), false while the sign-in
 	// gate owns the window. Update polls for external changes (SSO save,
@@ -412,10 +420,11 @@ func newMainPage(startupProject string) *MainPage {
 	}
 	// One router over the shell answers app URLs ("#/…"): a notification's
 	// button and a document's app link both call nav.Open, which needs an
-	// installed router. Restore is not called: the session restore below
-	// already puts the person back where they were.
+	// installed router. It also keeps the URL naming what is showing, which
+	// Restore reads back below.
+	var router *nav.Router
 	if s.shell != nil {
-		router := nav.New(s.shell)
+		router = nav.New(s.shell)
 		nav.SetDefault(router)
 		router.HandleRoute("tickets", s.ticketsRoute)
 		router.HandleRoute("wiki", s.wikiRoute)
@@ -428,6 +437,12 @@ func newMainPage(startupProject string) *MainPage {
 	s.wireProjectMenu()
 
 	s.wireSessionRestore(s.shell, designer, notifyFn)
+	// After the session, so a URL that names a page wins over the saved
+	// destination. In the browser the URL is what survives a refresh (there
+	// is no session file); on the desktop there is no URL and this does nothing.
+	if router != nil {
+		router.Restore()
+	}
 	s.wireAuthGate()
 
 	// The bar's mic, its caption and the history popover wire before
@@ -650,15 +665,32 @@ func (s *MainPage) saveSession() {
 	}
 }
 
+// shellPageChanged is the main-shell PageChanged wire in Build(): it saves
+// the session on a destination change, but only once wireSessionRestore has
+// loaded the session (sessionRestored). Before that, boot-time changes must
+// not overwrite the session about to be restored.
+func (s *MainPage) shellPageChanged(int) {
+	if !s.sessionRestored {
+		return
+	}
+	if s.saveSessionHook != nil {
+		s.saveSessionHook()
+		return
+	}
+	s.saveSession()
+}
+
 func (s *MainPage) wireSessionRestore(shell *inputs.AppShell, designer *Designer, notifyFn notify.Func) {
 	if shell == nil || designer == nil {
 		return
 	}
-	// Read before subscribing: the restore below, and any change the app makes
-	// while booting, must not overwrite what we are about to restore from.
+	// Read before subscribing: the page-change save is now the main-shell
+	// PageChanged wire in Build() (shellPageChanged), gated until the session
+	// has been loaded — the restore below, and any change the app makes while
+	// booting, must not overwrite what we are about to restore from.
 	saved := session.Load()
+	s.sessionRestored = true
 
-	shell.SubscribePageChanged(func(int) { s.saveSession() })
 	designer.SubscribeActiveDocChanged(func(*models.Document, string) { s.saveSession() })
 
 	// The --project override wins over the session so two windows can sit
@@ -1595,7 +1627,7 @@ func (s *MainPage) SetFonts(env *fontstore.Env) {
 	s.Fonts = env
 	s.env.Fonts = env
 	if s.filesPage != nil {
-		s.filesPage.SetFonts(env)
+		s.filesPage.docs.SetFonts(env)
 	}
 	// The Theme page's font cards need the store too, or a non-bundled family
 	// pick saves its token but never loads the face (looks unsaved).

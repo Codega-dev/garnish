@@ -60,6 +60,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"cmd/widget-shots/shots_table.go":   3,
 	"app/omniblocks/embed.go":           2,
 	"app/pagedesign/thumb.go":           1,
+	"docpage/page.go":                   5, // moved with the code from pages/files.go (1) and pages/unsaved.go (4)
 	"cards/bind_source_panel.go":        1,
 	"cards/chat_tabs_panel.go":          6,
 	"cards/design_board.go":             2,
@@ -93,7 +94,6 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/configure_data_schema.go":    9,
 	"pages/designer.go":                 1,
 	"pages/designer_wiring.go":          1,
-	"pages/files.go":                    1,
 	"pages/gpu_queue.go":                1,
 	"pages/groups.glimmer.go":           6, // .glimmer.go helpers outside Build/bindData
 	"pages/inspector.go":                1,
@@ -116,7 +116,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/uml.go":                      6,
 	"pages/uml_filter.go":               2,
 	"pages/uml_palette.go":              1,
-	"pages/unsaved.go":                  12,
+	"pages/unsaved.go":                  8,
 	"pages/wiki_drafts.go":              1,
 	"pages/wiki_history.go":             1,
 	"pages/wizard_shell.go":             2,

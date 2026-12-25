@@ -25,8 +25,8 @@ a decision someone made, and an empty `doc.go` is not.
 
 Both lists are shrink-only: never add an entry.
 
-- `conformance/pkgdoc_backlog.go` (`pkgDocBacklog`): the 61 pre-existing
-  package violators (60 without a `doc.go`, 1 whose `doc.go` lacks the line).
+- `conformance/pkgdoc_backlog.go` (`pkgDocBacklog`): the pre-existing
+  package violators, all without a `doc.go`.
 - `conformance/pkgdoc_backlog.go` (`cmdInvariantBacklog`): the 19
   pre-existing binaries with no package or `func main` invariant.
 

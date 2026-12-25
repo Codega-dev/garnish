@@ -40,13 +40,13 @@ func (s *MainPage) wireProjectSwitch(notifyFn notify.Func) {
 	_, _ = s.commands.Handle(nil, "project.open", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
 		continueOpen := func() {
 			if s.filesPage != nil {
-				s.filesPage.CloseAllEditors()
+				s.filesPage.docs.CloseAllEditors()
 			}
 			if s.designer != nil {
 				s.designer.PromptOpenProject(notifyFn)
 			}
 		}
-		if s.filesPage != nil && s.filesPage.HasUnsavedChanges() {
+		if s.filesPage != nil && s.filesPage.docs.HasUnsavedChanges() {
 			s.confirmSwitchProjectEditors(continueOpen)
 			return action.Result{}, nil
 		}
@@ -86,9 +86,9 @@ func (s *MainPage) confirmSwitchProjectEditors(continueOpen func()) {
 			continueOpen()
 			return
 		}
-		saved, failures := s.filesPage.SaveAll()
+		saved, failures := s.filesPage.docs.SaveAll()
 		_ = saved
-		if s.filesPage.HasUnsavedChanges() {
+		if s.filesPage.docs.HasUnsavedChanges() {
 			body.SetText("Could not save everything (" + formatSaveAllRollup(saved, nil, failures) + "). Discard & switch anyway, or Cancel and fix it.")
 			return
 		}
@@ -115,7 +115,7 @@ func (s *MainPage) applyProjectServer(dir string, notifyFn notify.Func) {
 		wiki.Retarget(gql.ClientFromAppSettings())
 	}
 	if s.filesPage != nil {
-		if len(s.filesPage.openEditors) == 0 {
+		if len(s.filesPage.docs.OpenPaths()) == 0 {
 			s.filesPage.RetargetServer()
 		} else {
 			notifyFn.Warning("editor-tabs", "Editor tabs still show the previous server; reopen them to browse "+url)

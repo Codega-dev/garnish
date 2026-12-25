@@ -1,0 +1,84 @@
+package gqlrelay
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+
+	"example.com/garnish/app/collab"
+	"example.com/garnish/app/server/gqlsource"
+)
+
+// publishMutation is omni's ephemeral publish (subscriptions-and-events):
+// type is both eventType and resourceType on the wire; the actor stamps
+// from the verified identity, never the client.
+const publishMutation = `mutation($type: String!, $payload: JSON) { publish(type: $type, payload: $payload) }`
+
+// Relay is the production collab.Relay over omni's ephemeral pub/sub. Publish
+// goes through the Executor (plain HTTP POST); Watch runs the shared
+// graphql-transport-ws pump against the endpoint's subscriptions URL.
+type Relay struct {
+	Exec     collab.Executor
+	Endpoint string
+	APIKey   string
+}
+
+// Publish implements collab.Relay.
+func (r *Relay) Publish(ctx context.Context, channel string, payload map[string]any) error {
+	_, err := r.Exec.Execute(ctx, publishMutation, map[string]any{
+		"type":    channel,
+		"payload": payload,
+	})
+	return err
+}
+
+// docEventsQuery subscribes to exactly one ephemeral channel. The channel
+// is JSON-quoted into the query text (paths carry slashes and may carry
+// quotes); actorUserID vouches authorship on receipt.
+func docEventsQuery(channel string) string {
+	return `subscription { events(types: [` + strconv.Quote(channel) + `]) { eventType resourceType payload actorUserID occurredAt } }`
+}
+
+// Watch implements collab.Relay.
+func (r *Relay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), onDisconnect func()) {
+	gqlsource.WatchPayload(ctx, gqlsource.WsEndpoint(r.Endpoint), r.APIKey,
+		docEventsQuery(channel),
+		func(raw json.RawMessage) {
+			if ev, ok := decodeEvent(raw, channel); ok {
+				onEvent(ev)
+			}
+		}, onConnect, onDisconnect)
+}
+
+// decodeEvent extracts our channel event from a subscription "next"
+// payload (`{"data":{"events":{eventType, resourceType, payload,
+// actorUserID, ...}}}`). It accepts the global `events` field and drops
+// anything addressed elsewhere: a shared socket must never leak another
+// channel's traffic into this session.
+func decodeEvent(raw json.RawMessage, channel string) (collab.Event, bool) {
+	var frame struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &frame); err != nil || frame.Data == nil {
+		return collab.Event{}, false
+	}
+	next, ok := frame.Data["events"]
+	if !ok {
+		return collab.Event{}, false
+	}
+	var ev struct {
+		EventType   string          `json:"eventType"`
+		Resource    string          `json:"resourceType"`
+		Payload     json.RawMessage `json:"payload"`
+		ActorUserID string          `json:"actorUserID"`
+	}
+	if err := json.Unmarshal(next, &ev); err != nil {
+		return collab.Event{}, false
+	}
+	// The publish type is both eventType and resourceType on the wire;
+	// require both to match so a misrouted frame can't inject.
+	if ev.EventType != channel || ev.Resource != channel || len(ev.Payload) == 0 {
+		return collab.Event{}, false
+	}
+	return collab.Event{Channel: channel, Payload: ev.Payload, Actor: ev.ActorUserID}, true
+}

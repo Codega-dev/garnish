@@ -122,36 +122,3 @@ func decodeInbound(payload json.RawMessage, actor string) (inbound, error) {
 	}
 	return in, nil
 }
-
-// decodeEvent extracts our channel event from a subscription "next"
-// payload (`{"data":{"events":{eventType, resourceType, payload,
-// actorUserID, ...}}}`). It accepts the global `events` field and drops
-// anything addressed elsewhere: a shared socket must never leak another
-// channel's traffic into this session.
-func decodeEvent(raw json.RawMessage, channel string) (Event, bool) {
-	var frame struct {
-		Data map[string]json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &frame); err != nil || frame.Data == nil {
-		return Event{}, false
-	}
-	next, ok := frame.Data["events"]
-	if !ok {
-		return Event{}, false
-	}
-	var ev struct {
-		EventType   string          `json:"eventType"`
-		Resource    string          `json:"resourceType"`
-		Payload     json.RawMessage `json:"payload"`
-		ActorUserID string          `json:"actorUserID"`
-	}
-	if err := json.Unmarshal(next, &ev); err != nil {
-		return Event{}, false
-	}
-	// The publish type is both eventType and resourceType on the wire;
-	// require both to match so a misrouted frame can't inject.
-	if ev.EventType != channel || ev.Resource != channel || len(ev.Payload) == 0 {
-		return Event{}, false
-	}
-	return Event{Channel: channel, Payload: ev.Payload, Actor: ev.ActorUserID}, true
-}

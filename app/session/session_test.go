@@ -5,16 +5,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"example.com/garnish/internal/testconfig"
 )
 
-// redirectConfig points os.UserConfigDir at a temp dir on both Windows
-// (%AppData%) and XDG platforms so a test never reads or writes the real user
-// file. Mirrors app/workflowlayout's helper.
+// redirectConfig points the config dir at a temp dir and turns persistence on
+// for the test.
 func redirectConfig(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("AppData", dir)
+	testconfig.Redirect(t)
 	enabled = true
 	t.Cleanup(func() { enabled = false })
 }
@@ -22,9 +21,7 @@ func redirectConfig(t *testing.T) {
 // Persistence is opt-in precisely so the pages tests, which build the whole
 // shell, can't read or clobber a developer's real session file.
 func TestDisabled_TouchesNothing(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("AppData", dir)
+	testconfig.Redirect(t)
 
 	if err := Save(State{Tab: 2, Document: "x.go"}); err != nil {
 		t.Fatal(err)

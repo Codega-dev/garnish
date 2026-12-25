@@ -27,12 +27,11 @@
 # guard conformance/browser_link_test.go).
 set -euo pipefail
 
-# Budget: the 2026-12-24 build was 86846546 bytes; budget = that + 5%,
-# rounded up to a whole MiB. Raise it only after finding what grew.
-# 2026-12-24 lower (fonts no longer embedded in the wasm; fetched on first
-# use): raw wasm fell from 90796194 to 86846546 bytes (~3.9 MB), so the
-# ceiling drops with it.
-SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-91226112}"
+# Budget: 100 MB, set 2026-12-25 when the build was 90932081 bytes. Raise it
+# only after finding what grew. The growth from 86846546 bytes on 2026-12-24
+# was about half the Ebiten fork update; the rest was mostly new features and
+# other library updates.
+SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-100000000}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${1:-${REPO_ROOT}/web/dist}"

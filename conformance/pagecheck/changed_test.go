@@ -12,7 +12,7 @@ import (
 // changedGlimmerFiles returns the absolute paths of the designed pages git
 // reports as modified or untracked: `git status --porcelain=v1 -uall` plus
 // `git diff --name-only HEAD`, keeping paths ending in .glimmer.go under
-// cards/, pages/ or widgets/ that still exist on disk, sorted. It skips the
+// cards/, docpage/, pages/ or widgets/ that still exist on disk, sorted. It skips the
 // test when git is not available. The -short tiers of the page-check sweeps
 // run only these files, so a new page is checked by the loop gate
 // (`go test -short ./...`).
@@ -36,7 +36,7 @@ func changedGlimmerFiles(t *testing.T) []string {
 		if !strings.HasSuffix(slash, ".glimmer.go") {
 			return
 		}
-		if !(strings.HasPrefix(slash, "cards/") || strings.HasPrefix(slash, "pages/") || strings.HasPrefix(slash, "widgets/")) {
+		if !(strings.HasPrefix(slash, "cards/") || strings.HasPrefix(slash, "docpage/") || strings.HasPrefix(slash, "pages/") || strings.HasPrefix(slash, "widgets/")) {
 			return
 		}
 		if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(slash))); err != nil || fi.IsDir() {

@@ -335,7 +335,7 @@ typed `CallSetter`), `field X` (bare assignment), or tree-shape element rows.
 | FAB.NormalStyle | `*render.Style` | field NormalStyle | style | inputs | per-state render.Style slot |
 | FAB.PressStyle | `*render.Style` | field PressStyle | style | inputs | per-state render.Style slot |
 | FAB.TextAttr | `*render.TextAttr` | field TextAttr | style | inputs | render.TextAttr text styling, edited with Style |
-| FileExplorer.Mutator | `inputs.RowMutator` | field Mutator | not a property | files | host row-mutation interface; behaviour, not data |
+| FileExplorer.Mutator | `inputs.RowMutator` | field Mutator + SetMutator() | not a property | files | host row-mutation interface; behaviour, not data |
 | FileExplorer.ReadOnly | `bool` | field ReadOnly + SetReadOnly() | miss | files | Tree catalog has ReadOnly but FileExplorer's embedded-Tree field list omits it; glimmer declaration owed |
 | FileExplorer.Ref | `files.Ref` | Ref()/SetRef() | not a property | files | current folder location; runtime navigation |
 | FileExplorer.RowOffset | `int` | field RowOffset | not a property | files | scroll position; transient UI state, reset on load |
@@ -414,7 +414,7 @@ typed `CallSetter`), `field X` (bare assignment), or tree-shape element rows.
 | ToolTip.Actions | `[]core.Widget` | field Actions | dedicated path | inputs | child widget slot; saved as a child node in the tree, not a prop |
 | Tree.Columns | `[]inputs.TreeColumn` | Columns()/SetColumns() | dedicated path | inputs | columns authored by the data wizard table binding |
 | Tree.CondRules | `[]inputs.CondRule` | CondRules()/SetCondRules() | not a property | inputs | derived from the PerRow field conditions garnish persists; saving it would duplicate them |
-| Tree.Mutator | `inputs.RowMutator` | field Mutator | not a property | inputs | host row-mutation interface; behaviour, not data |
+| Tree.Mutator | `inputs.RowMutator` | field Mutator + SetMutator() | not a property | inputs | host row-mutation interface; behaviour, not data |
 | Tree.Page | `int` | Page()/SetPage() | not a property | inputs | current page; transient UI state, reset on load |
 | Tree.Root | `*inputs.TreeNode` | Root()/SetRoot() | not a property | inputs | row data from the data binding |
 | Tree.RowOffset | `int` | field RowOffset | not a property | inputs | scroll position; transient UI state, reset on load |

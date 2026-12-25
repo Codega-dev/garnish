@@ -22,6 +22,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/nav"
 )
 
 // Wiki is the root widget defined by wiki.glimmer.go. Build() (in that
@@ -55,6 +56,8 @@ type Wiki struct {
 	// call) only reads the cache; prefetchImages fills it off-thread then reloads.
 	fs      *omnifs.FilesFS
 	curSlug string
+	// curAnchor is the heading curSlug was opened at, "" for the top.
+	curAnchor string
 	// linkAnchor is the heading fragment a cross-page link asked for ("page#
 	// heading"): the next loadPage consumes it, so a page opened by hand in
 	// the sidebar never inherits a fragment from an earlier link.
@@ -184,6 +187,8 @@ func (w *Wiki) loadPage(editor *editors.Editor, slug string) {
 	w.curSlug = slug
 	anchor := w.linkAnchor
 	w.linkAnchor = ""
+	w.curAnchor = anchor
+	nav.Showing(w, wikiPageAppURL(slug))
 	w.client.callAsync("wiki.page", map[string]any{"slug": slug}, func(raw []byte, err error) {
 		if err != nil {
 			editor.Reload("# Couldn't load page\n\n" + err.Error())
@@ -460,6 +465,17 @@ func (w *Wiki) loadTree(tree *inputs.Tree, editor *editors.Editor) {
 		if prevSlug != "" {
 			if n := w.nodeForSlug(prevSlug); n != nil {
 				tree.Select(n) // fires SubscribeSelectionChanged → reloads the body
+			}
+			return
+		}
+		// A page opened before the first tree arrived (an app URL at
+		// startup) has no selected node yet: select it now, keeping its
+		// heading. A folder's slug resolves to its folder page only here.
+		if w.curSlug != "" {
+			slug := w.resolveSlug(w.curSlug)
+			if n := w.nodeForSlug(slug); n != nil {
+				w.curSlug, w.linkAnchor = slug, w.curAnchor
+				tree.Select(n)
 			}
 		}
 	})
