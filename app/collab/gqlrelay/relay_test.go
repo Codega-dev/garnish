@@ -1,4 +1,4 @@
-package collab
+package gqlrelay
 
 import (
 	"bufio"
@@ -16,12 +16,13 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/app/collab"
 	"example.com/garnish/app/server/gql"
 )
 
-// TestGQLRelay_PublishShape pins the mutation the relay speaks: omni's
+// TestRelay_PublishShape pins the mutation the relay speaks: omni's
 // ephemeral publish with type + JSON payload (subscriptions-and-events).
-func TestGQLRelay_PublishShape(t *testing.T) {
+func TestRelay_PublishShape(t *testing.T) {
 	var gotQuery string
 	var gotVars map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +38,7 @@ func TestGQLRelay_PublishShape(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	relay := &GQLRelay{Exec: gql.New(srv.URL, "k"), Endpoint: srv.URL, APIKey: "k"}
+	relay := &Relay{Exec: gql.New(srv.URL, "k"), Endpoint: srv.URL, APIKey: "k"}
 	payload := map[string]any{"kind": "presence", "author": "uA"}
 	if err := relay.Publish(context.Background(), "doc/n.md", payload); err != nil {
 		t.Fatalf("publish: %v", err)
@@ -71,7 +72,7 @@ func TestDocEventsQuery(t *testing.T) {
 // wireServer is a scripted graphql-transport-ws peer over a real socket:
 // it runs the HTTP upgrade, answers connection_init, captures the
 // subscribe query, and pushes scripted next payloads. It exercises the
-// production dial/handshake/framing path (GQLRelay.Watch) with no omni.
+// production dial/handshake/framing path (Relay.Watch) with no omni.
 type wireServer struct {
 	t        *testing.T
 	ln       net.Listener
@@ -240,21 +241,21 @@ func readClientFrame(r *bufio.Reader) ([]byte, error) {
 	return payload, nil
 }
 
-// TestGQLRelay_WatchLiveWire drives the production subscription path
+// TestRelay_WatchLiveWire drives the production subscription path
 // (dial, handshake, framing, event decode, connect callback) against a
 // scripted socket peer: the subscribe query carries the channel, and a
 // pushed event arrives decoded with its actor.
-func TestGQLRelay_WatchLiveWire(t *testing.T) {
+func TestRelay_WatchLiveWire(t *testing.T) {
 	srv := newWireServer(t)
-	relay := &GQLRelay{Endpoint: "http://" + srv.ln.Addr().String() + "/query", APIKey: "k"}
+	relay := &Relay{Endpoint: "http://" + srv.ln.Addr().String() + "/query", APIKey: "k"}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	var mu sync.Mutex
-	var events []Event
+	var events []collab.Event
 	connected := make(chan struct{}, 4)
 	disconnected := make(chan struct{}, 4)
-	go relay.Watch(ctx, "doc/n.md", func(ev Event) {
+	go relay.Watch(ctx, "doc/n.md", func(ev collab.Event) {
 		mu.Lock()
 		events = append(events, ev)
 		mu.Unlock()
@@ -293,5 +294,28 @@ func TestGQLRelay_WatchLiveWire(t *testing.T) {
 	case <-disconnected:
 	case <-time.After(10 * time.Second):
 		t.Fatalf("onDisconnect never fired after cancel")
+	}
+}
+
+func TestWire_DecodeEvent(t *testing.T) {
+	frame := `{"data":{"events":{"eventType":"doc/n.md","resourceType":"doc/n.md",` +
+		`"payload":{"kind":"presence","author":"uB"},"actorUserID":"u9","occurredAt":"2026-01-01T00:00:00Z"}}}`
+	ev, ok := decodeEvent(json.RawMessage(frame), "doc/n.md")
+	if !ok {
+		t.Fatalf("good frame dropped")
+	}
+	if ev.Actor != "u9" || !strings.Contains(string(ev.Payload), "presence") {
+		t.Fatalf("decoded: %+v", ev)
+	}
+	// Misrouted frames never leak across channels.
+	for _, bad := range []string{
+		`{"data":{"events":{"eventType":"doc/other","resourceType":"doc/other","payload":{"kind":"op"}}}}`,
+		`{"data":{"events":{"eventType":"doc/n.md","resourceType":"doc/n.md"}}}`,
+		`{"data":{"nope":{}}}`,
+		`{}`,
+	} {
+		if _, ok := decodeEvent(json.RawMessage(bad), "doc/n.md"); ok {
+			t.Errorf("accepted %s", bad)
+		}
 	}
 }

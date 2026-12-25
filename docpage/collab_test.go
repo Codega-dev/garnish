@@ -1,4 +1,4 @@
-package pages
+package docpage
 
 import (
 	"context"
@@ -82,7 +82,7 @@ func TestFiles_CollabAttachSaveEpoch(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
-	f := NewFiles()
+	f := New()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	relay := &fakeCollabRelay{subs: map[string][]func(collab.Event){}}
 	f.UseCollab(relay, stubCollabExec{})

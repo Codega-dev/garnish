@@ -1,4 +1,4 @@
-package pages
+package docpage
 
 import (
 	"github.com/ricochet2200/glimmer/core"
@@ -6,7 +6,7 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// ProseTabPane is the pane card the Files page mounts for a prose tab
+// ProseTabPane is the pane card the page mounts for a prose tab
 // (markdown, .docx): a formatting toolbar above a recessed canvas that
 // carries the document as a paper sheet, with a fixed-width comment
 // margin beside it. The static shape (toolbar, canvas, editor, comments)

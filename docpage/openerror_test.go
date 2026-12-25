@@ -1,4 +1,4 @@
-package pages
+package docpage
 
 import (
 	"os"
@@ -15,14 +15,14 @@ import (
 // newWiredFiles builds a Files page wired over root (chdir'd so the
 // explorer roots there), with every shell note collected. Returns the page
 // and the collected notes.
-func newWiredFiles(t *testing.T, root string) (*Files, *[]notify.Note) {
+func newWiredFiles(t *testing.T, root string) (*Page, *[]notify.Note) {
 	t.Helper()
 	prev, _ := os.Getwd()
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
-	f := unmountAtEnd(t, NewFiles())
+	f := unmountAtEnd(t, New())
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	var notes []notify.Note
 	f.Wire(notify.Func(func(n notify.Note) { notes = append(notes, n) }))

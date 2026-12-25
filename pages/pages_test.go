@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"example.com/garnish/app/catalog"
@@ -112,6 +113,12 @@ func TestPages_ParseRoundTripsToTemp(t *testing.T) {
 			tmp := filepath.Join(t.TempDir(), filepath.Base(p.path))
 			if data, err := os.ReadFile(p.path); err == nil {
 				_ = os.WriteFile(tmp, data, 0o644)
+			}
+			// The page's own .go file goes along: goread looks a bare
+			// constructor up in the package beside the file it reads.
+			sibling := strings.TrimSuffix(p.path, ".glimmer.go") + ".go"
+			if data, err := os.ReadFile(sibling); err == nil {
+				_ = os.WriteFile(filepath.Join(filepath.Dir(tmp), sibling), data, 0o644)
 			}
 			out, err := gowrite.Build(tmp, doc, reg, "pages")
 			if err != nil {

@@ -1,6 +1,6 @@
 //go:build integration
 
-package discussion
+package ticketsource
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 
 // TestTicketSourceLive loads one existing ticket's comments from a running
 // dev omni (OMNI_URL, default http://localhost:8080/query) with OMNI_API_KEY or the stored
-// garnish API key. Run: go test -tags integration -run TestTicketSourceLive -v ./app/discussion/
+// garnish API key. Run: go test -tags integration -run TestTicketSourceLive -v ./app/discussion/ticketsource/
 func TestTicketSourceLive(t *testing.T) {
 	url := os.Getenv("OMNI_URL")
 	if url == "" {

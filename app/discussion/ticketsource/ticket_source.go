@@ -1,4 +1,4 @@
-package discussion
+package ticketsource
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"example.com/garnish/app/discussion"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/viewer"
@@ -186,7 +187,7 @@ func (s *TicketSource) Page(_ data.Key, offset, limit int, done func(data.Page[i
 		s.mu.Lock()
 		rows := s.cache
 		s.mu.Unlock()
-		done(window(rows, offset, limit), nil)
+		done(discussion.Window(rows, offset, limit), nil)
 		return
 	}
 	if strings.TrimSpace(id) == "" {
@@ -213,7 +214,7 @@ func (s *TicketSource) Page(_ data.Key, offset, limit int, done func(data.Page[i
 				done(data.Page[inputs.Comment]{Total: -1}, err)
 				return
 			}
-			done(window(rows, 0, limit), nil)
+			done(discussion.Window(rows, 0, limit), nil)
 		})
 	}()
 }
@@ -236,16 +237,6 @@ func (s *TicketSource) AttachmentFileID(commentID, name string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.files[commentID+"\x00"+name]
-}
-
-func window(rows []inputs.Comment, offset, limit int) data.Page[inputs.Comment] {
-	total := len(rows)
-	offset = max(0, min(offset, total))
-	end := total
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-	return data.Page[inputs.Comment]{Items: append([]inputs.Comment(nil), rows[offset:end]...), Total: total}
 }
 
 func quote(s string) string { return strconv.Quote(s) }
@@ -509,7 +500,7 @@ func commentFrom(row map[string]any, sd side) inputs.Comment {
 		if c.Author.Name == "" {
 			c.Author.Name = "Unknown"
 		}
-		c.Author.Initials = Initials(c.Author.Name)
+		c.Author.Initials = discussion.Initials(c.Author.Name)
 		c.Mine = authorID != "" && authorID == sd.me
 	}
 
@@ -582,22 +573,6 @@ func anchorKind(k string) inputs.AnchorKind {
 		return inputs.AnchorWidget
 	}
 	return inputs.AnchorNone
-}
-
-// Initials renders a name as up to two uppercase letters ("Ada Lovelace" →
-// "AL").
-func Initials(name string) string {
-	got := ""
-	for _, w := range strings.Fields(name) {
-		for _, r := range w {
-			got += strings.ToUpper(string(r))
-			break
-		}
-		if len([]rune(got)) == 2 {
-			break
-		}
-	}
-	return got
 }
 
 // humanSize renders a byte count ("240 KB"); a non-number passes through.

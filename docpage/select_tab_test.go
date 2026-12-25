@@ -1,4 +1,4 @@
-package pages
+package docpage
 
 import (
 	"os"
@@ -31,7 +31,7 @@ func TestFiles_DoubleClickAlreadyOpenSelectsItsTab(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
-	f := NewFiles()
+	f := New()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	fe := core.FindByID(f, "files-page-explorer").(*files.FileExplorer)
@@ -94,7 +94,7 @@ func TestFiles_DoubleClickAlreadyOpen_ThroughDispatcher(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
-	f := NewFiles()
+	f := New()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	fe := core.FindByID(f, "files-page-explorer").(*files.FileExplorer)

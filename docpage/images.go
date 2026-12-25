@@ -1,24 +1,36 @@
-package pages
+package docpage
 
 import (
 	"context"
 	"image"
+	"regexp"
 	"strings"
 	"sync"
 
 	"example.com/garnish/app/markdownloader"
-	"example.com/garnish/app/omnifs"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/editors"
 )
 
-// storeImageLoader backs a markdown / glimmerdoc editor's OnLoadImage when the
-// document lives in the remote omni Files store (markdownloader handles the
+// imageRefRe captures the URL of a markdown image, ![alt](url).
+var imageRefRe = regexp.MustCompile(`!\[[^\]]*\]\(([^)\s]+)`)
+
+// ImageFetcher is what a remote files.FS implements so a document's relative
+// image references load from it. Without it the page reads images from the
+// local disk beside the document.
+//
+// **invariant:** done runs once, with the bytes of the refs that resolved,
+// keyed by the ref as given.
+type ImageFetcher interface {
+	FetchDocRelativeAsync(ctx context.Context, docPath string, refs []string, done func(map[string][]byte))
+}
+
+// storeImageLoader backs an editor's OnLoadImage when the document lives in a
+// backend that fetches images itself (ImageFetcher; markdownloader handles the
 // local-disk case). Load is a UI-thread cache read keyed by the raw ![]() ref;
 // prefetchDocImages fills the cache off-thread from the store, then reloads the
-// editor so the images appear. The document's own store path is the server's
-// UUID ltree, so refs resolve by NAME relative to the doc's folder — that walk
-// lives in omnifs.FilesFS.FetchDocRelative.
+// editor so the images appear. How a ref resolves against the document is the
+// backend's business.
 type storeImageLoader struct {
 	mu    sync.Mutex
 	cache map[string]image.Image
@@ -37,26 +49,26 @@ func (l *storeImageLoader) Load(ref string) image.Image {
 	return l.cache[ref]
 }
 
-// markdownImageLoader returns the OnLoadImage hook for a document at docPath: a
-// store-backed loader when files live in the remote Files store, else the
-// local-disk markdownloader (tests / local dev roots). The returned
-// *storeImageLoader is non-nil only in the store case, signalling the caller to
-// prefetch the document's images.
-func (f *Files) markdownImageLoader(docPath string) (func(string) image.Image, *storeImageLoader) {
-	if _, ok := f.fs.(*omnifs.FilesFS); ok {
+// ImageLoader returns the OnLoadImage hook for a document at docPath, and
+// prefetch, which an opener calls once the document is loaded into its editor.
+// The hook is store-backed when the backend is an ImageFetcher, and prefetch
+// then fetches the document's images and reloads the editor so they appear;
+// else it reads the local disk and prefetch does nothing.
+func (p *Page) ImageLoader(docPath string) (load func(string) image.Image, prefetch func(ed *editors.Editor, src string)) {
+	if _, ok := p.fs.(ImageFetcher); ok {
 		sl := newStoreImageLoader()
-		return sl.Load, sl
+		return sl.Load, func(ed *editors.Editor, src string) { p.prefetchDocImages(ed, docPath, src, sl) }
 	}
-	return markdownloader.New(docPath).Load, nil
+	return markdownloader.New(docPath).Load, func(*editors.Editor, string) {}
 }
 
-// prefetchDocImages fetches a document's local image refs from the Files store
+// prefetchDocImages fetches a document's local image refs from the backend
 // off the UI thread, decodes and caches them, then reloads the editor so its
 // (once-resolved) image embeds pick them up. The reload is skipped when the user
 // has started editing (IsDirty), so it never discards unsaved changes; a
 // freshly-opened file is not dirty, so its images appear on first load.
-func (f *Files) prefetchDocImages(ed *editors.Editor, docPath, src string, loader *storeImageLoader) {
-	ffs, ok := f.fs.(*omnifs.FilesFS)
+func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader *storeImageLoader) {
+	fetcher, ok := p.fs.(ImageFetcher)
 	if !ok {
 		return
 	}
@@ -73,7 +85,7 @@ func (f *Files) prefetchDocImages(ed *editors.Editor, docPath, src string, loade
 	if len(refs) == 0 {
 		return
 	}
-	ffs.FetchDocRelativeAsync(context.Background(), docPath, refs, func(blobs map[string][]byte) {
+	fetcher.FetchDocRelativeAsync(context.Background(), docPath, refs, func(blobs map[string][]byte) {
 		gotAny := false
 		loader.mu.Lock()
 		for ref, b := range blobs {

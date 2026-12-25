@@ -1,4 +1,4 @@
-package pages
+package localfonts
 
 import (
 	"context"
@@ -7,44 +7,37 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/app/fonts"
-	"example.com/garnish/app/fontstore"
-	"example.com/garnish/app/localfonts"
 	"example.com/garnish/app/notify"
-	"example.com/garnish/app/themestate"
-	garnishcards "example.com/garnish/cards"
 	"example.com/garnish/internal/testwait"
-	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 type fakeLocalBackend struct {
 	mu        sync.Mutex
 	supported bool
-	perm      localfonts.Permission
+	perm      Permission
 	requests  int
-	fonts     []localfonts.Font
+	fonts     []Font
 	files     map[string][]byte
 	requested chan struct{}
 }
 
 func (f *fakeLocalBackend) Supported() bool { return f.supported }
 
-func (f *fakeLocalBackend) Permission(context.Context) (localfonts.Permission, error) {
+func (f *fakeLocalBackend) Permission(context.Context) (Permission, error) {
 	if !f.supported {
-		return localfonts.PermissionDenied, localfonts.ErrUnavailable
+		return PermissionDenied, ErrUnavailable
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.perm, nil
 }
 
-func (f *fakeLocalBackend) Request(context.Context) (localfonts.Permission, error) {
+func (f *fakeLocalBackend) Request(context.Context) (Permission, error) {
 	if !f.supported {
-		return localfonts.PermissionDenied, localfonts.ErrUnavailable
+		return PermissionDenied, ErrUnavailable
 	}
 	f.mu.Lock()
 	f.requests++
@@ -60,22 +53,22 @@ func (f *fakeLocalBackend) Request(context.Context) (localfonts.Permission, erro
 	return perm, nil
 }
 
-func (f *fakeLocalBackend) Fonts(context.Context) ([]localfonts.Font, error) {
+func (f *fakeLocalBackend) Fonts(context.Context) ([]Font, error) {
 	if !f.supported {
-		return nil, localfonts.ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]localfonts.Font(nil), f.fonts...), nil
+	return append([]Font(nil), f.fonts...), nil
 }
 
-func (f *fakeLocalBackend) File(_ context.Context, ft localfonts.Font) ([]byte, error) {
+func (f *fakeLocalBackend) File(_ context.Context, ft Font) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.files[ft.FullName], nil
 }
 
-func (f *fakeLocalBackend) setPerm(p localfonts.Permission) {
+func (f *fakeLocalBackend) setPerm(p Permission) {
 	f.mu.Lock()
 	f.perm = p
 	f.mu.Unlock()
@@ -121,19 +114,19 @@ func (f *fakeDesignSource) Query(filter string, offset, limit int, done func(dat
 func TestFooterActionOnlyPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		supported bool
-		perm      localfonts.Permission
+		perm      Permission
 		want      bool
 	}{
-		{true, localfonts.PermissionPrompt, true},
-		{true, localfonts.PermissionGranted, false},
-		{true, localfonts.PermissionDenied, false},
-		{false, localfonts.PermissionPrompt, false},
+		{true, PermissionPrompt, true},
+		{true, PermissionGranted, false},
+		{true, PermissionDenied, false},
+		{false, PermissionPrompt, false},
 	} {
 		fb := &fakeLocalBackend{supported: tc.supported, perm: tc.perm}
-		s := newLocalFontsState(localfonts.NewClient(fb), nil)
-		s.start()
+		s := NewPickerState(NewClient(fb), nil)
+		s.Start()
 		fp := inputs.NewFontPicker("fp")
-		s.attach(fp)
+		s.Attach(fp)
 		if (fp.FooterAction() != "") != tc.want {
 			t.Errorf("supported=%v perm=%v footer=%q want present=%v", tc.supported, tc.perm, fp.FooterAction(), tc.want)
 		}
@@ -144,21 +137,21 @@ func TestFooterActionOnlyPrompt(t *testing.T) {
 }
 
 func TestDesktopDefaultShowsNoFooter(t *testing.T) {
-	s := newLocalFontsState(localfonts.Default, nil)
-	s.start()
+	s := NewPickerState(Default, nil)
+	s.Start()
 	fp := inputs.NewFontPicker("fp")
-	s.attach(fp)
+	s.Attach(fp)
 	if fp.FooterAction() != "" {
 		t.Fatalf("desktop build shows footer action %q", fp.FooterAction())
 	}
 }
 
 func TestFooterActivationMakesOneRequest(t *testing.T) {
-	fb := &fakeLocalBackend{supported: true, perm: localfonts.PermissionPrompt, requested: make(chan struct{}, 1)}
-	s := newLocalFontsState(localfonts.NewClient(fb), nil)
-	s.start()
+	fb := &fakeLocalBackend{supported: true, perm: PermissionPrompt, requested: make(chan struct{}, 1)}
+	s := NewPickerState(NewClient(fb), nil)
+	s.Start()
 	fp := inputs.NewFontPicker("fp")
-	s.attach(fp)
+	s.Attach(fp)
 	if fp.FooterAction() != localFontFooterLabel {
 		t.Fatalf("footer missing at prompt: %q", fp.FooterAction())
 	}
@@ -166,7 +159,7 @@ func TestFooterActivationMakesOneRequest(t *testing.T) {
 	if handler == nil {
 		t.Fatal("no footer handler registered with the picker")
 	}
-	fb.setPerm(localfonts.PermissionGranted)
+	fb.setPerm(PermissionGranted)
 	handler()
 	select {
 	case <-fb.requested:
@@ -182,12 +175,12 @@ func TestFooterActivationMakesOneRequest(t *testing.T) {
 }
 
 func TestFooterRefusalToastOnceRemovesAction(t *testing.T) {
-	fb := &fakeLocalBackend{supported: true, perm: localfonts.PermissionPrompt, requested: make(chan struct{}, 1)}
+	fb := &fakeLocalBackend{supported: true, perm: PermissionPrompt, requested: make(chan struct{}, 1)}
 	notes := make(chan notify.Note, 4)
-	s := newLocalFontsState(localfonts.NewClient(fb), func(n notify.Note) { notes <- n })
-	s.start()
+	s := NewPickerState(NewClient(fb), func(n notify.Note) { notes <- n })
+	s.Start()
 	fp := inputs.NewFontPicker("fp")
-	s.attach(fp)
+	s.Attach(fp)
 	if fp.FooterAction() != localFontFooterLabel {
 		t.Fatalf("footer missing at prompt: %q", fp.FooterAction())
 	}
@@ -195,7 +188,7 @@ func TestFooterRefusalToastOnceRemovesAction(t *testing.T) {
 	if handler == nil {
 		t.Fatal("no footer handler registered with the picker")
 	}
-	fb.setPerm(localfonts.PermissionDenied)
+	fb.setPerm(PermissionDenied)
 	handler()
 	select {
 	case <-fb.requested:
@@ -238,22 +231,22 @@ func TestMergedFontNamesOrderAndDedup(t *testing.T) {
 }
 
 func TestCombinedSourceOrderFilterBothAndPaging(t *testing.T) {
-	fb := &fakeLocalBackend{supported: true, perm: localfonts.PermissionGranted, fonts: []localfonts.Font{
+	fb := &fakeLocalBackend{supported: true, perm: PermissionGranted, fonts: []Font{
 		{Family: "Zeta Local"},
 		{Family: "Local Serif"},
 		{Family: "Alpha Local"},
 		{Family: "roboto flex"},
 		{Family: "alpha local"}, // duplicate of Alpha Local, case-insensitive
 	}}
-	s := newLocalFontsState(localfonts.NewClient(fb), nil)
-	s.start()
+	s := NewPickerState(NewClient(fb), nil)
+	s.Start()
 	testwait.Until(t, 2*time.Second, "installed families to load", func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return len(s.families) == 4
 	})
 	base := &fakeDesignSource{names: []string{"Roboto Flex", "Local Design", "Playfair Display"}}
-	src := newCombinedFontSource(base, s)
+	src := NewCombinedSource(base, s)
 
 	query := func(filter string, offset, limit int) data.Page[string] {
 		t.Helper()
@@ -305,14 +298,14 @@ func TestCombinedSourceOrderFilterBothAndPaging(t *testing.T) {
 }
 
 func TestCombinedPickerListsAndFiltersBoth(t *testing.T) {
-	fb := &fakeLocalBackend{supported: true, perm: localfonts.PermissionGranted, fonts: []localfonts.Font{
+	fb := &fakeLocalBackend{supported: true, perm: PermissionGranted, fonts: []Font{
 		{Family: "Zeta Local"},
 		{Family: "Local Serif"},
 		{Family: "Alpha Local"},
 		{Family: "roboto flex"},
 	}}
-	s := newLocalFontsState(localfonts.NewClient(fb), nil)
-	s.start()
+	s := NewPickerState(NewClient(fb), nil)
+	s.Start()
 	testwait.Until(t, 2*time.Second, "installed families to load", func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -320,7 +313,7 @@ func TestCombinedPickerListsAndFiltersBoth(t *testing.T) {
 	})
 	base := &fakeDesignSource{names: []string{"Roboto Flex", "Local Design", "Playfair Display"}}
 	fp := inputs.NewFontPicker("fp")
-	fp.SetQuerySource(newCombinedFontSource(base, s))
+	fp.SetQuerySource(NewCombinedSource(base, s))
 
 	fp.Trigger().SetText("local")
 	wantFiltered := []string{"Local Design", "Alpha Local", "Local Serif", "Zeta Local"}
@@ -338,58 +331,5 @@ func TestCombinedPickerListsAndFiltersBoth(t *testing.T) {
 	})
 	if got := fp.Options(); strings.Join(got, "|") != strings.Join(wantAll, "|") {
 		t.Fatalf("unfiltered picker options = %v, want %v", got, wantAll)
-	}
-}
-
-func TestPickInstalledFamilyWritesThemeAndResolvesFace(t *testing.T) {
-	raw, ok := fonts.Files["Roboto Flex"]
-	if !ok || len(raw) == 0 {
-		t.Skip("no embedded fonts")
-	}
-	themestate.Init()
-	t.Cleanup(themestate.Init)
-	oldClient := localFontsClient
-	t.Cleanup(func() { localFontsClient = oldClient })
-	fb := &fakeLocalBackend{
-		supported: true,
-		perm:      localfonts.PermissionGranted,
-		fonts: []localfonts.Font{{
-			Family: "Local Serif", FullName: "Local Serif Regular", Style: "Regular",
-		}},
-		files: map[string][]byte{"Local Serif Regular": raw},
-	}
-	localFontsClient = localfonts.NewClient(fb)
-
-	root := unmountAtEnd(t, NewThemePage())
-	env := fontstore.NewBundledEnv(fonts.Files)
-	root.SetFonts(env)
-
-	card, ok := core.FindByID(root, "theme-font-Body").(*garnishcards.FontCard)
-	if !ok {
-		t.Fatal("Body FontCard missing")
-	}
-	fp := card.FamilyPicker()
-	if fp == nil {
-		t.Fatal("Body FontCard has no family picker")
-	}
-	testwait.Until(t, 2*time.Second, "installed family to reach the picker", func() bool {
-		for _, o := range fp.Options() {
-			if o == "Local Serif" {
-				return true
-			}
-		}
-		return false
-	})
-
-	fp.Trigger().SetText("Local Serif")
-	fp.CommitPendingText()
-	testwait.Until(t, 3*time.Second, "the picked installed family to be written to the theme", func() bool {
-		return themestate.Logical().UITextStyles[theme.UITextStyleBody].FontFamily == "Local Serif"
-	})
-	if got := themestate.Logical().UITextStyles[theme.UITextStyleBody].FontFamily; got != "Local Serif" {
-		t.Fatalf("Body FontFamily = %q, want Local Serif", got)
-	}
-	if face := env.Registry.Face(canvas.FaceSpec{Family: "Local Serif", SizePx: 16, Weight: 400}); face == nil {
-		t.Fatal("installed family resolved to a nil face")
 	}
 }

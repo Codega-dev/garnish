@@ -1,4 +1,4 @@
-package pages
+package docpage
 
 import (
 	"testing"
@@ -19,7 +19,7 @@ func TestFiles_CommentMarginIsDiscussionOverTheStore(t *testing.T) {
 	t.Cleanup(func() { theme.SetTheme(prev) })
 	ed := editors.NewEditorFromSource("ed", "hello brave new world", editors.MarkdownFlavor{})
 	defer ed.Close()
-	f := &Files{}
+	f := &Page{}
 
 	p := NewProseTabPane("editor-a.md")
 	f.bindComments(p.Comments(), ed)

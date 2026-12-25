@@ -274,7 +274,7 @@ column's `Container1` does the scrolling. A comment that arrives while the
 composer is in view keeps the composer in view after the next layout; one
 that arrives while the reader is higher up the page moves nothing.
 
-- **Rows** come from `app/discussion.TicketSource`: one live query over the
+- **Rows** come from `app/discussion/ticketsource`: one live query over the
   ticket's `ticketComments` (ordered by the `CREATED_AT` enum value of
   `orderBy`, which omni's schema takes upper-case, kept live by the same
   subscription plumbing the chat used), joined client-side with

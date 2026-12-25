@@ -1,4 +1,4 @@
-package pages
+package docpage
 
 import (
 	"os"
@@ -39,7 +39,7 @@ func TestFiles_DoubleClickGoFileAddsTab(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
-	f := NewFiles()
+	f := New()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	feW := core.FindByID(f, "files-page-explorer")
@@ -104,7 +104,7 @@ func TestFiles_DocxOpenAndSaveRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f := NewFiles()
+	f := New()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	var notes []notify.Note
 	f.Wire(notify.Func(func(n notify.Note) { notes = append(notes, n) }))
@@ -172,7 +172,7 @@ func TestFiles_DocxLiveFenceRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f := NewFiles()
+	f := New()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 
@@ -244,7 +244,7 @@ func TestFiles_DocxFenceSnapshotEdges(t *testing.T) {
 		t.Fatalf("seed SaveDocx: %v", err)
 	}
 	docPath := filepath.Join(root, "snap.docx")
-	f := NewFiles()
+	f := New()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	_, ed, err := f.buildDocxEditorTab(docPath, data)

@@ -1,7 +1,7 @@
 // Edit this file visually:
 //
-//	GARNISH_OPEN=pages/prose_tab_pane.glimmer.go go run ./cmd/garnish
-package pages
+//	GARNISH_OPEN=docpage/prose_tab_pane.glimmer.go go run ./cmd/garnish
+package docpage
 
 import (
 	"github.com/ricochet2200/glimmer/core"

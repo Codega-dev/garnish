@@ -19,6 +19,8 @@ package conformance
 // Keys are repo-relative with forward slashes (RepoRoot="../garnish" yields
 // "cards/design_board.go").
 var handWiringBacklog = map[string]int{
+	// docpage/ - moved with the code from pages/files.go and pages/unsaved.go.
+	"docpage/page.go": 10,
 	// cards/ - designer-visible UI, same as pages/ (66 files).
 	"cards/annotation_note.go":             3,
 	"cards/background_selector.go":         5,
@@ -89,7 +91,6 @@ var handWiringBacklog = map[string]int{
 	"pages/data_source_picker.go":           4,
 	"pages/designer_rename.go":              1,
 	"pages/designer_wiring.go":              7,
-	"pages/files.go":                        6,
 	"pages/gpu_queue.go":                    8,
 	"pages/groups.go":                       2,
 	"pages/inspector.go":                    9,
@@ -124,7 +125,7 @@ var handWiringBacklog = map[string]int{
 	"pages/uml_filter.go":                   1,
 	"pages/uml_palette.go":                  5,
 	"pages/uml_pins.go":                     1,
-	"pages/unsaved.go":                      11,
+	"pages/unsaved.go":                      7,
 	"pages/wiki.go":                         2,
 	"pages/wiki_drafts.go":                  2,
 	"pages/wiki_history.go":                 2,

@@ -94,7 +94,7 @@ func (s *EditorSource) Page(_ data.Key, offset, limit int, done func(data.Page[i
 	if done == nil {
 		return
 	}
-	done(window(s.rows(), offset, limit), nil)
+	done(Window(s.rows(), offset, limit), nil)
 }
 
 func (s *EditorSource) rows() []inputs.Comment {

@@ -1595,7 +1595,7 @@ func (s *MainPage) SetFonts(env *fontstore.Env) {
 	s.Fonts = env
 	s.env.Fonts = env
 	if s.filesPage != nil {
-		s.filesPage.SetFonts(env)
+		s.filesPage.docs.SetFonts(env)
 	}
 	// The Theme page's font cards need the store too, or a non-bundled family
 	// pick saves its token but never loads the face (looks unsaved).

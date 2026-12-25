@@ -1,4 +1,4 @@
-package pages
+package docpage
 
 import (
 	"os"
@@ -57,7 +57,7 @@ func TestFiles_DoubleClickRoutingSecondFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
-	f := NewFiles()
+	f := New()
 	f.UseFS(localfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	mw := newTestWindow(t, f)

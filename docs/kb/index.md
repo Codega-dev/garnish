@@ -188,6 +188,9 @@ Read the project README first for what garnish is; then:
   detected, and what opening one re-roots.
 - **[Files](pages/files.md)** — the explorer and editor tabs over the omni
   Files store, with a comment margin beside prose editors.
+- **[docpage](pages/docpage.md)** — the package behind the Files page, which
+  other applications import: its hooks, and the rule that it reaches no
+  designer package.
 - **[New page](pages/new-page.md)** — the New Page dialog: starting-point
   cards, server-side clarify and feature nomination, and page creation.
 - **[Shell (MainWidget)](pages/shell.md)** — the GUI entry point and its

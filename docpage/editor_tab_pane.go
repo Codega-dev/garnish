@@ -1,11 +1,11 @@
-package pages
+package docpage
 
 import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 )
 
-// EditorTabPane is the pane card the Files page mounts for a code or
+// EditorTabPane is the pane card the page mounts for a code or
 // rich-text tab: a formatting toolbar above the document editor. The
 // static shape (toolbar, editor) is declared in
 // editor_tab_pane.glimmer.go Build(); every child id derives from the

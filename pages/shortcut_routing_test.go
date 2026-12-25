@@ -10,7 +10,6 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
-	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -56,8 +55,8 @@ func keyboard(t *testing.T, root core.Widget) (func(w core.Widget), func(mods co
 func openMountedEditor(t *testing.T, s *MainPage, f *Files, filePath string) *editors.Editor {
 	t.Helper()
 	s.Layout(render.Rect{X: 0, Y: 0, W: 1200, H: 800})
-	f.openFileEntry(files.FileEntry{Path: filePath, Name: filepath.Base(filePath)})
-	ed := f.editorByPath[filePath]
+	f.docs.OpenPath(filePath)
+	ed := f.docs.EditorAt(filePath)
 	if ed == nil {
 		t.Fatalf("opening %q did not register an editor", filePath)
 	}
@@ -90,7 +89,7 @@ func TestShortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas(t *testing.T) 
 	if f == nil {
 		t.Fatal("files page not found in the shell")
 	}
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.docs.UseFS(localfs.New(), filepath.ToSlash(root))
 	// Open the file through the explorer's own open path, so the editor is
 	// mounted in the shell (the dispatcher drops focus on an unattached
 	// widget), built with the real OnSave (persistEditor), and registered
@@ -136,7 +135,7 @@ func TestShortcuts_SaveCommand_PrefersTheFocusedEditorOverTheCanvas(t *testing.T
 	if f == nil {
 		t.Fatal("files page not found in the shell")
 	}
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.docs.UseFS(localfs.New(), filepath.ToSlash(root))
 	ed := openMountedEditor(t, s, f, filePath)
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "edited ")
@@ -231,7 +230,7 @@ func TestShortcuts_CtrlZ_FileEditorWithHistoryKeepsTheKey(t *testing.T) {
 	if f == nil {
 		t.Fatal("files page not found in the shell")
 	}
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.docs.UseFS(localfs.New(), filepath.ToSlash(root))
 	ed := openMountedEditor(t, s, f, filePath)
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "X")
