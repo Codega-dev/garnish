@@ -27,7 +27,10 @@ type Access struct {
 	detail *inputs.Container
 	title  *inputs.Label
 	reach  *inputs.Label
+	tabs   *inputs.TabView
 	people *AccessPeople
+	roles  *AccessRoles
+	editor *AccessRoleEditor
 
 	client     func() (*access.Client, error)
 	groups     []access.Group
@@ -57,12 +60,45 @@ func NewAccess() *Access {
 	page.title, _ = core.FindByID(page, "access-title").(*inputs.Label)
 	page.reach, _ = core.FindByID(page, "access-reach").(*inputs.Label)
 	page.people, _ = core.FindByID(page, "access-people").(*AccessPeople)
+	page.tabs, _ = core.FindByID(page, "access-tabs").(*inputs.TabView)
+	page.roles, _ = core.FindByID(page, "access-roles").(*AccessRoles)
+	page.editor, _ = core.FindByID(page, "access-role-editor").(*AccessRoleEditor)
 	page.client = func() (*access.Client, error) {
 		cfg := appsettings.Load()
 		return access.New(cfg.ServerURL, cfg.DataToken())
 	}
 	if page.people != nil {
 		page.people.onError = page.showFailure
+	}
+	if page.roles != nil {
+		page.roles.onError = page.showFailure
+		page.roles.onOpen = func(r access.RoleSummary) {
+			if page.editor != nil {
+				if page.tabs != nil {
+					page.tabs.SetVisible(false)
+				}
+				page.editor.SetVisible(true)
+				path := ""
+				for _, g := range page.groups {
+					if g.ID == r.GroupID {
+						path = g.Path
+					}
+				}
+				page.editor.Open(r.ID, path)
+			}
+		}
+	}
+	if page.editor != nil {
+		page.editor.onError = page.showFailure
+		page.editor.onBack = func() {
+			page.editor.SetVisible(false)
+			if page.tabs != nil {
+				page.tabs.SetVisible(true)
+			}
+			if page.roles != nil && page.selectedID != "" {
+				page.roles.ShowGroup(page.selectedID)
+			}
+		}
 	}
 	page.OnAppear = func() {
 		if page.loaded {
@@ -201,6 +237,9 @@ func (p *Access) selectGroup(node *inputs.TreeNode) {
 	}
 	if p.people != nil {
 		p.people.ShowGroup(id)
+	}
+	if p.roles != nil {
+		p.roles.ShowGroup(id)
 	}
 }
 

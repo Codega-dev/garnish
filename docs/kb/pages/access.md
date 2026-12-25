@@ -3,11 +3,14 @@
 The Access page is the group tree and the people of a group. `Access`
 (`pages/access.go`, laid out by `pages/access.glimmer.go`) hosts the alert
 strip, the group tree on the leading side, and the selected group's path
-title, reach sentence and `AccessPeople` composite on the other side.
-`AccessPeople` (`pages/access_people.go`, laid out by
+title, reach sentence and a `TabView` ("People" / "Roles") on the other
+side. `AccessPeople` (`pages/access_people.go`, laid out by
 `pages/access_people.glimmer.go`) shows who holds a role here and who
-reaches this group from above. The reach rules, ancestor split and source
-words live in `app/access` so the page only wires them.
+reaches this group from above; `AccessRoles` (`pages/access_roles.go`)
+lists the group's roles and opens `AccessRoleEditor`
+(`pages/access_role_editor.go`) for one. The reach rules, ancestor split,
+source words and the role grid (catalog, grid resolution, diff, summary)
+live in `app/access` so the pages only wire them.
 
 <!-- Repo-side source for the server page garnish/pages/access.md.
      Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
@@ -71,6 +74,30 @@ words live in `app/access` so the page only wires them.
   <key name>? Anything using it stops working." A refusal shows the
   server's reason in the dialog and changes nothing; success reloads
   the view. Closing the dialog reloads the people list.
+- The "Roles" tab lists the selected group's roles in two sections,
+  "Roles" and "Exceptions" (origin set; omitted when empty): name, a
+  "Template <template>" chip when set, the member count and a "Has deny
+  rules" chip. "Open" opens the role editor in place; "Delete" is offered
+  only for a role nobody holds that omni does not manage (name starting
+  `plugin:` or `request:`), after confirmation. "New role" asks for a
+  name; an empty name, `system_admin`, or a `plugin:`/`request:` name is
+  refused beside the field.
+- The role editor shows the role name, chips "Role in <group path>",
+  "Held by <n> people" and "From template <template>", the template
+  reset line for template roles, and the grid: one block per catalog
+  section (Data, Handlers, Channels, Special) with only that section's
+  columns, allow/deny marks (deny in the error tone), "if" for a
+  conditional rule, and empty non-selectable cells where the row has no
+  such action. Clicking a cell selects it; the area below shows
+  "<Resource>: <column title>" and a No rule / Allow / Deny segmented
+  switch — a conditional cell shows instead "This rule has a condition.
+  It cannot be changed here yet." Summary sentences and a status line
+  ("No unsaved changes." / "Unsaved changes. Saving ends the open sessions
+  of the <n> people who hold this role; they sign in again.") sit under
+  the grid; "Discard" and the primary "Save" apply `DiffRules`, and a
+  refusal shows the server's reason, how many changes landed first, and
+  reloads the role. `system_admin` and `plugin:`/`request:` roles open
+  read-only with a line saying why.
 - A planned step is one per entry: an address with an account gets a
   membership now (their open sessions end and they sign in again), an
   account already holding that role here changes nothing, an address with no
@@ -107,6 +134,17 @@ words live in `app/access` so the page only wires them.
   an existing rule. `Apply` runs planned steps in order, skips
   `StepAlreadyMember` and `StepBlocked`, returns the steps it wrote, and
   stops at the first server refusal naming the entry it belongs to.
+- The role model (`app/access/roles.go`) is pure: `BuildCatalog` over
+  schema tables (fragment-grouped; ticket kinds get the seven actions),
+  plugin handlers, declared non-open channels and `schema` /
+  `sharedfilters`; `GridFromRules` resolves deny-over-allow and puts
+  out-of-catalog rules in "Other rules"; `DiffRules` turns an edited grid
+  into creates / effect updates / deletes (untouched and conditional
+  cells produce nothing); `Summary` renders the allow and deny sentences.
+  The client (`app/access/roles_client.go`) loads the catalog inputs
+  (schema fragments via `schemaadmin`, plugins), a role with its rules
+  and member count, applies changes in order stopping at the first
+  refusal, and creates/deletes roles.
 - `DeleteMembership` deletes only the confirmed membership id. A server
   refusal returns its reason and the page shows it on the alert without
   reloading the rows.

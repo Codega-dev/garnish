@@ -177,15 +177,20 @@ type Cell struct {
 	Conditional bool
 }
 
-type cellKey struct {
-	resource, action string
+// CellKey identifies one grid cell by resource and action.
+type CellKey struct {
+	Resource string
+	Action   string
 }
+
+// CellKeyFor returns the map key for a resource/action cell.
+func CellKeyFor(resource, action string) CellKey { return CellKey{Resource: resource, Action: action} }
 
 // Grid is a catalog's cells resolved from a set of rules, plus the rules
 // themselves and the rules outside the catalog.
 type Grid struct {
 	Catalog Catalog
-	Cells   map[cellKey]Cell
+	Cells   map[CellKey]Cell
 	Rules   []Rule
 	Other   []Rule
 }
@@ -196,7 +201,7 @@ func (g Grid) CellFor(resource, action string) (Cell, bool) {
 	if !g.hasCell(resource, action) {
 		return Cell{}, false
 	}
-	if c, ok := g.Cells[cellKey{resource, action}]; ok {
+	if c, ok := g.Cells[CellKeyFor(resource, action)]; ok {
 		return c, true
 	}
 	return Cell{State: CellNone}, true
@@ -221,13 +226,13 @@ func (g Grid) hasCell(resource, action string) bool {
 // GridFromRules resolves rules onto the catalog: deny wins over allow in
 // a cell, and a rule outside the catalog goes to the Other rules section.
 func GridFromRules(cat Catalog, rules []Rule) Grid {
-	g := Grid{Catalog: cat, Cells: map[cellKey]Cell{}, Rules: append([]Rule(nil), rules...)}
+	g := Grid{Catalog: cat, Cells: map[CellKey]Cell{}, Rules: append([]Rule(nil), rules...)}
 	for _, r := range rules {
 		if !g.hasCell(r.Resource, r.Action) {
 			g.Other = append(g.Other, r)
 			continue
 		}
-		k := cellKey{r.Resource, r.Action}
+		k := CellKeyFor(r.Resource, r.Action)
 		c := g.Cells[k]
 		if r.Conditional {
 			c.Conditional = true
@@ -264,7 +269,7 @@ func DiffRules(before, after Grid) []Change {
 	for _, s := range before.Catalog.Sections {
 		for _, r := range s.Rows {
 			for _, a := range r.Actions {
-				k := cellKey{r.Resource, a}
+				k := CellKeyFor(r.Resource, a)
 				b, _ := before.Cells[k]
 				af, ok := after.Cells[k]
 				if !ok {

@@ -42,8 +42,16 @@ func (access *Access) Build() {
 	access_reach := inputs.NewLabel("access-reach", "")
 	access_reach.Wrap = true
 	access_detail.AddChild(access_reach)
+	access_tabs := inputs.NewTabView("access-tabs")
+	access_tabs.SetStretch(1, 1)
 	access_people := NewAccessPeople()
-	access_detail.AddChild(access_people)
+	access_tabs.AddTab("People", access_people)
+	access_roles := NewAccessRoles()
+	access_tabs.AddTab("Roles", access_roles)
+	access_editor := NewAccessRoleEditor()
+	access_editor.SetVisible(false)
+	access_detail.AddChild(access_tabs)
+	access_detail.AddChild(access_editor)
 	access_split.AddChild(access_detail)
 	access.AddChild(access_split)
 
