@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/internal/testwait"
+
 	"example.com/garnish/app/access"
 	"example.com/garnish/app/appsettings"
 	"github.com/ricochet2200/glimmer/core"
@@ -292,14 +294,7 @@ func newAddPeopleServer(t *testing.T, refuse int, refuseMsg string) *addPeopleSe
 
 func waitForAddPeople(t *testing.T, cond func() bool, what string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	testwait.Until(t, 5*time.Second, what, cond)
 }
 
 func openAddPeopleDialog(t *testing.T, srv *addPeopleServer) *AccessPeople {

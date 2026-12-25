@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/internal/testwait"
+
 	"example.com/garnish/app/access"
 	"example.com/garnish/app/accessrequests"
 	"github.com/ricochet2200/glimmer/core"
@@ -51,12 +53,9 @@ func TestAccessAddPeoplePreviewLinesFromServerSteps(t *testing.T) {
 	b.roles.SetValue("editor")
 	b.onRoleChanged(inputs.RadioChangeEvent{Index: 1, Value: "editor"})
 	// Wait for the debounced dry run.
-	for i := 0; i < 50; i++ {
-		if strings.Contains(b.what.Text, "lee@acme.example has an account") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "preview lines", func() bool {
+		return strings.Contains(b.what.Text, "lee@acme.example has an account")
+	})
 	lines := splitted(b.what.Text)
 	want := []string{
 		"lee@acme.example has an account and gets editor now. Their open sessions end and they sign in again.",
@@ -80,12 +79,9 @@ func TestAccessAddPeoplePreviewLinesFromServerSteps(t *testing.T) {
 	// Another role without deny rules drops the deny-rules sentence.
 	b.roles.SetValue("viewer")
 	b.onRoleChanged(inputs.RadioChangeEvent{Index: 0, Value: "viewer"})
-	for i := 0; i < 50; i++ {
-		if !strings.Contains(b.what.Text, "has deny rules") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testwait.Until(t, 5*time.Second, "deny sentence dropped", func() bool {
+		return !strings.Contains(b.what.Text, "has deny rules")
+	})
 	if strings.Contains(b.what.Text, "has deny rules") {
 		t.Errorf("viewer preview shows deny sentence: %q", b.what.Text)
 	}
