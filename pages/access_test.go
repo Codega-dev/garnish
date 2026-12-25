@@ -37,11 +37,54 @@ func TestAccessTitle(t *testing.T) {
 func TestAccessEmptyServerHidesPeople(t *testing.T) {
 	p := NewAccess()
 	p.showGroups(nil)
-	if root := p.tree.Root(); root == nil || len(root.Children) != 0 {
-		t.Fatalf("empty server tree root = %+v, want an empty tree", root)
+	if p.tree.Source() == nil {
+		t.Fatal("empty server left the tree with no source")
+	}
+	if len(p.tree.VisibleNodes()) != 0 {
+		t.Fatalf("empty server tree visible nodes = %d, want 0", len(p.tree.VisibleNodes()))
 	}
 	if p.detail.IsVisible() {
 		t.Fatal("empty server left the people area visible")
+	}
+	if p.selectedID != "" {
+		t.Fatalf("empty server selectedID = %q, want empty", p.selectedID)
+	}
+}
+
+func TestAccessGroupTreeFromSource(t *testing.T) {
+	p := NewAccess()
+	p.showGroups([]access.Group{
+		{ID: "sales", Name: "Sales", Path: "system.acme.sales"},
+		{ID: "acme", Name: "Acme", Path: "system.acme"},
+		{ID: "personal", Name: "Personal", Path: "system.personal", Kind: "personal"},
+		{ID: "system", Name: "System", Path: "system"},
+		{ID: "toporg", Name: "Top Org", Path: "toporg"},
+	})
+	if p.tree.Source() == nil {
+		t.Fatal("group tree has no source")
+	}
+	var labels []string
+	for _, node := range p.tree.VisibleNodes() {
+		labels = append(labels, node.Label)
+	}
+	want := []string{"System", "Acme", "Sales", "Top Org"}
+	if len(labels) != len(want) {
+		t.Fatalf("visible labels = %v, want %v", labels, want)
+	}
+	for i, w := range want {
+		if labels[i] != w {
+			t.Fatalf("visible labels = %v, want %v", labels, want)
+		}
+	}
+	if p.selectedID != "system" {
+		t.Fatalf("selectedID = %q, want %q", p.selectedID, "system")
+	}
+	sel := p.tree.SelectedNode()
+	if sel == nil {
+		t.Fatal("tree has no selected node")
+	}
+	if sel.Record["id"] != "system" {
+		t.Fatalf("selected node record id = %v, want %q", sel.Record["id"], "system")
 	}
 }
 

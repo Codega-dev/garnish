@@ -77,6 +77,28 @@ live in `app/access` so the pages only wire them.
   <key name>? Anything using it stops working." A refusal shows the
   server's reason in the dialog and changes nothing; success reloads
   the view. Closing the dialog reloads the people list.
+- The person dialog's "Check access" button opens a dialog titled
+  "Check access for <name>" whose body (`AccessCheck`,
+  `pages/access_check.go`, laid out by `pages/access_check.glimmer.go`)
+  shows the person's name, a "Wants to" choice of the eight verbs, a
+  "What" combo box (free-solo text, suggesting the distinct `resource`
+  values of the `rolePermissions` rows the caller can read) and an
+  "In group" choice of the groups the caller can see, by path. The
+  group is preselected to the first group in the person's memberships
+  and "Wants to" to view; "Close" is the only action. The verdict and
+  the three numbered steps are asked again whenever one of the three
+  inputs changes. With "What" empty the area reads "Choose what to
+  check." The verdict line is success tone for yes, error tone for no,
+  warning tone for depends (reason `depends_on_row`), and a refusal
+  shows the server's sentence in place of the verdict (steps cleared).
+  The steps are `access.ExplainLines` over the `POST /access/explain`
+  answer: `verdict` (`yes`/`no`/`depends`), `reason` (`allowed`,
+  `deny_rule`, `no_rule`, `rows_out_of_reach`, `account_disabled`,
+  `depends_on_row`), `anchored_at`, `roles` (`role_id`, `role_name`,
+  `group_id`, `group_path`, `origin`, `reaches`), `rules` (`role_id`,
+  `role_name`, `group_path`, `effect`, `conditional`) and nested
+  `rows` (`scoped`, `visible`, `through_role`, `through_group_path`).
+  Group paths are ltree paths rendered as group names.
 - A server step is one per entry: `membership` for an address with an
   account (their open sessions end and they sign in again), `already_member`
   for an account already holding that role here, `invite` for an address
@@ -171,6 +193,11 @@ live in `app/access` so the pages only wire them.
   marks that list as not available without failing the others.
   `SetDisabled` writes `updateUsers`; `RevokeKey` writes
   `deleteApiKeys`.
+- `Explain` POSTs `{user_id, resource, action, group_id}` to
+  `/access/explain` and returns the typed `Explanation`; a 403 or 404
+  comes back as an error carrying the server's sentence.
+  `ListResources` returns the distinct `resource` values of
+  `rolePermissions` rows the caller can read.
 
 ## States
 

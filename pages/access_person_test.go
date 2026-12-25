@@ -148,3 +148,61 @@ func TestAccessPersonDisableSendsUpdateUsers(t *testing.T) {
 }
 
 var _ = core.NewBaseWidget
+
+func TestAccessPersonHasCheckAccessButton(t *testing.T) {
+	b := personFixture(true, false)
+	if b.checkButton == nil || b.checkButton.Text != "Check access" {
+		t.Fatalf("check button = %v", b.checkButton)
+	}
+	if b.checkDialog == nil || b.checkBody == nil {
+		t.Fatal("check dialog or body missing")
+	}
+	b.openCheck()
+	if b.checkDialog.Title != "Check access for Ada" {
+		t.Fatalf("dialog title = %q", b.checkDialog.Title)
+	}
+	if !b.checkDialog.IsOpen() {
+		t.Fatal("check dialog not open")
+	}
+	if b.checkBody.group.Value() != "system.acme.sales" {
+		t.Fatalf("preselected group = %q", b.checkBody.group.Value())
+	}
+	if b.checkBody.action.Value() != "view" {
+		t.Fatalf("action = %q, want view", b.checkBody.action.Value())
+	}
+	if b.checkBody.verdict.Text != "Choose what to check." {
+		t.Fatalf("verdict = %q", b.checkBody.verdict.Text)
+	}
+	b.closeCheck()
+	if b.checkDialog.IsOpen() {
+		t.Fatal("check dialog still open after Close")
+	}
+}
+
+func TestAccessPersonCheckOffersAllCallerVisibleGroups(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"groups": []map[string]any{
+			{"id": "acme", "name": "Acme", "path": "system.acme", "kind": "user"},
+			{"id": "sales", "name": "Sales", "path": "system.acme.sales", "kind": "user"},
+			{"id": "legal", "name": "Legal", "path": "system.acme.legal", "kind": "user"},
+			{"id": "p1", "name": "Ada", "path": "system.acme.ada", "kind": "personal"},
+		}}})
+	}))
+	t.Cleanup(srv.Close)
+	client, err := access.New(srv.URL+"/query", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := personFixture(true, false) // membership only in Sales
+	b.client = func() (*access.Client, error) { return client, nil }
+	b.openCheck()
+	opts := b.checkBody.group.Options()
+	if len(opts) != 3 || opts[0] != "system.acme" || opts[1] != "system.acme.legal" || opts[2] != "system.acme.sales" {
+		t.Fatalf("group options = %v, want all caller-visible groups by path", opts)
+	}
+	if b.checkBody.group.Value() != "system.acme.sales" {
+		t.Fatalf("preselected group = %q, want first membership", b.checkBody.group.Value())
+	}
+	b.closeCheck()
+}

@@ -113,6 +113,22 @@ func (c *Client) query(ctx context.Context, document string, vars map[string]any
 	return gr.Data, nil
 }
 
+// ListResources returns the distinct resource values of the
+// rolePermissions rows the caller can read, sorted.
+func (c *Client) ListResources(ctx context.Context) ([]string, error) {
+	data, err := c.query(ctx, `{ rolePermissions { resource } }`, nil)
+	if err != nil {
+		return nil, err
+	}
+	var rows struct {
+		RolePermissions []map[string]any `json:"rolePermissions"`
+	}
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return nil, fmt.Errorf("access: decode rolePermissions: %w", err)
+	}
+	return uniqueField(rows.RolePermissions, "resource"), nil
+}
+
 // ListGroups returns every group the caller can see, leaving out personal
 // groups (kind = personal).
 func (c *Client) ListGroups(ctx context.Context) ([]Group, error) {
