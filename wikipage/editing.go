@@ -189,12 +189,13 @@ func (p *Page) createPage() {
 		if !end(err) {
 			return
 		}
+		heard := p.live.heard
 		view.WriteFile(file, []byte("---\ntitle: "+yamlText(title)+"\n---\n\n"), func(err error) {
 			if !end(err) {
 				return
 			}
 			ok.SetEnabled(true)
-			p.savedPages()
+			p.savedPages(heard)
 			p.closeNew()
 			p.openPath(file, "")
 		})

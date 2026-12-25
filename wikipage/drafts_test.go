@@ -1,12 +1,16 @@
 package wikipage
 
 import (
+	"bytes"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/internal/wikifake"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -385,4 +389,76 @@ func TestServedViews(t *testing.T) {
 	r.press("wiki-drafts-close")
 	r.menu("Page history…")
 	r.until("the page's own screen", func() bool { return r.p.lookup("wiki-history-message") != nil && r.visible("wiki-history-view") })
+}
+
+// Two lists are on their way and the older answer comes last: it changes nothing.
+func TestAnOvertakenListOfDraftsIsDropped(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	first, held := make(chan struct{}), true
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			wait := false
+			r.srv.With(func() { wait = held && op == "drafts.list"; held = held && !wait })
+			if wait {
+				<-first
+			}
+		}
+	})
+	asked := len(r.srv.Requests("drafts.list"))
+	r.p.loadDrafts()
+	r.until("the first question", func() bool { return len(r.srv.Requests("drafts.list")) == asked+1 })
+	r.srv.With(func() { r.srv.Drafts["d1"].Errors = 3 })
+	r.p.loadDrafts()
+	r.until("the second answer", func() bool { return r.text("wiki-status") == "3 errors" })
+	close(first)
+	r.quiet(100 * time.Millisecond)
+	if got := r.text("wiki-status"); got != "3 errors" {
+		t.Errorf("the older answer won: %q", got)
+	}
+}
+
+// Times show in the person's zone, whatever zone the server wrote them in.
+func TestTimes(t *testing.T) {
+	was := zone
+	zone = time.FixedZone("here", 2*3600)
+	t.Cleanup(func() { zone = was })
+	for in, want := range map[string]string{
+		"2026-12-25T22:37:38Z":      "2026-12-26 00:37",
+		"2026-12-25T18:39:53-04:00": "2026-12-26 00:39",
+		"yesterday":                 "yesterday",
+		"":                          "",
+	} {
+		if got := shortTime(in); got != want {
+			t.Errorf("%q shows as %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The bar shows the name of the draft that is open, not of the one before it.
+func TestTheBarNamesTheDraft(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages["d0"] = maps.Clone(s.Pages[""])
+		s.Drafts["d0"] = &wikifake.Draft{Name: "New season"}
+	}})
+	name := func() []byte {
+		r.frame()
+		surf := canvas.NewCPUSurface(r.w, r.h)
+		r.mw.DrawSurface(surf)
+		b := r.p.bar.pick.Bounds()
+		var out []byte
+		for y := b.Y; y < b.Y+b.H; y++ {
+			out = append(out, surf.Image().Pix[surf.Image().PixOffset(b.X, y):surf.Image().PixOffset(b.X+b.W, y)]...)
+		}
+		return out
+	}
+	r.draft("d0")
+	before := name()
+	r.p.sendPublish("d0")
+	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" && len(r.p.drafts) == 1 })
+	name()
+	r.draft("d1") // in the same place of the list
+	if bytes.Equal(name(), before) {
+		t.Error("the bar still names the draft that was published")
+	}
 }

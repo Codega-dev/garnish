@@ -107,6 +107,10 @@ func (p *Page) sync() {
 	}
 	b.pick.SetOptionPairs(options)
 	b.pick.SetValue(value)
+	// A ComboBox takes a new value into its picture as it is laid out. One that is
+	// set between a layout and the draw after it, as here, would never show: the bar
+	// would go on naming the draft that was open before.
+	b.pick.Layout(b.pick.Bounds())
 	b.status.SetText(p.statusText())
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit)
 	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)

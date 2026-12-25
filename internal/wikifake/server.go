@@ -241,15 +241,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	out, _ := json.Marshal(body)
 	hold := s.Hold
 	s.mu.Unlock()
+	if after != nil {
+		after() // the plugin announces a change before it answers
+	}
 	if hold != nil {
 		hold(op, req)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(out)
-	if after != nil {
-		after()
-	}
 }
 
 func str(m map[string]any, k string) string { v, _ := m[k].(string); return v }

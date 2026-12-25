@@ -246,6 +246,7 @@ func Scene(name string, w, h int) *Page {
 	if name == "loading" {
 		s.srv.Hold = func(string, map[string]any) { <-answer }
 	}
+	zone = time.UTC // a picture is the same everywhere
 	unpin := clock.Set(clock.Fixed(time.Unix(s.srv.Now+7200, 0)))
 	s.p.AddUnmountCancel(func() { unpin(); close(answer); s.srv.Close() })
 	s.frame()

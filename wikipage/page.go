@@ -57,6 +57,8 @@ type Page struct {
 	draftsIn   bool
 	created    map[files.Ref]bool // made here, maybe not listed yet
 	draftsSoon bool
+	// draftsAsked counts the lists asked for, and draftsGot is the latest in.
+	draftsAsked, draftsGot int
 
 	active   string             // the page in front
 	problems map[string]*notice // by page, about saving it
@@ -96,6 +98,7 @@ type Page struct {
 	atSuggestion string
 	pictures     []*picture // being stored, or waiting to be tried again
 	sending      *picture
+	rowsSeen     int // rows of the explorer, as last looked at
 	errorsShown  int // errors of the page in front, as the bar last said
 
 	live     liveState
@@ -292,7 +295,7 @@ func (p *Page) connect(b Binding) {
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
 	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
-	p.drafts, p.draftsErr, p.draftsIn = nil, nil, false
+	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
 	p.created = map[files.Ref]bool{}
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
@@ -433,9 +436,33 @@ func (p *Page) loadPages() {
 				actions: []noticeAction{{"Try again", func() { p.general = nil; p.refresh() }}}}
 		} else {
 			p.docs.RefreshTitles()
+			p.markRow()
 		}
 		p.sync()
 	})
+}
+
+// markRow selects the row of the page in front in the explorer, when it has one
+// there. A choice of several rows is the person's and stays.
+func (p *Page) markRow() {
+	fe := p.docs.Explorer()
+	if p.active == "" || fe == nil || len(fe.SelectedNodes()) > 1 {
+		return
+	}
+	for _, n := range fe.VisibleNodes() {
+		e, ok := fe.EntryForNode(n)
+		if ok && e.IsDir {
+			e.Path, ok = p.wiki.FolderPageAt(e.Path, p.ref)
+		}
+		if ok && e.Path == p.active {
+			if !fe.IsSelected(n) {
+				fe.ClearSelection()
+				fe.Tree.Select(n)
+			}
+			return
+		}
+	}
+	fe.ClearSelection()
 }
 
 // refresh reads everything again: after a reconnect, and on request.
@@ -528,6 +555,7 @@ func (p *Page) activeChanged(pagePath string) {
 		}
 	}
 	p.active = pagePath
+	p.markRow()
 	ed := p.docs.EditorAt(pagePath)
 	p.bar.follow(ed, p.schema)
 	if ed != nil {
@@ -698,6 +726,16 @@ func (p *Page) poll() {
 	}
 	p.wiki.Poll()
 	p.lookUpPeople()
+	// A folder that opens can bring the row of the page in front into view. A row
+	// somebody has gone to with the keyboard stays theirs.
+	if fe := p.docs.Explorer(); fe != nil {
+		if n := len(fe.VisibleNodes()); n != p.rowsSeen {
+			p.rowsSeen = n
+			if len(fe.SelectedNodes()) == 0 {
+				p.markRow()
+			}
+		}
+	}
 	if p.ref != "" && p.bar != nil && p.bar.pill.Errors() != p.errorsShown {
 		p.sync() // errorsText
 	}

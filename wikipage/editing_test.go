@@ -487,3 +487,31 @@ func TestAskTheWiki(t *testing.T) {
 		t.Error("the button shows without a panel")
 	}
 }
+
+// The row of the page in front is the one selected in the explorer, however the
+// page came there.
+func TestTheExplorerFollowsThePage(t *testing.T) {
+	r := open(t, setup{})
+	r.showing("/_index.md")
+	fe := r.p.docs.Explorer()
+	r.until("the rows", func() bool { return len(fe.VisibleNodes()) == 3 })
+	marked := func() string {
+		out := ""
+		for _, n := range fe.SelectedNodes() {
+			out += n.Label
+		}
+		return out
+	}
+	r.page("/guides/tools.md")
+	r.until("no row, while the folder is closed", func() bool { return marked() == "" })
+	for _, n := range fe.VisibleNodes() {
+		if n.Label == "Guides" {
+			fe.Tree.ToggleExpand(n)
+		}
+	}
+	r.until("its row", func() bool { return marked() == "Tools" })
+	r.page("/about.md")
+	r.until("the other's row", func() bool { return marked() == "About us" })
+	r.draft("d1")
+	r.until("the row in the draft", func() bool { return marked() == "About us" })
+}

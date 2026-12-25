@@ -84,14 +84,29 @@ func follow(w core.Widget) {
 	w.Base().OnClick(ev)
 }
 
+// at is the place off runes into text, which may run over several leaves of a
+// block.
 func at(t *testing.T, ed *editors.Editor, text string, off int) editors.Position {
 	t.Helper()
-	for _, l := range editors.LeavesInOrder(ed.Doc) {
-		if i := strings.Index(l.Text(), text); i >= 0 {
-			return editors.Position{NodeID: l.NodeID(), Offset: len([]rune(l.Text()[:i])) + off}
+	for _, b := range ed.Doc.Children() {
+		all := ""
+		leaves := editors.LeavesInOrder(b)
+		for _, l := range leaves {
+			all += l.Text()
+		}
+		i := strings.Index(all, text)
+		if i < 0 {
+			continue
+		}
+		left := len([]rune(all[:i])) + off
+		for n, l := range leaves {
+			if left < l.RuneCount() || left == l.RuneCount() && (off > 0 || n == len(leaves)-1) {
+				return editors.Position{NodeID: l.NodeID(), Offset: left}
+			}
+			left -= l.RuneCount()
 		}
 	}
-	t.Fatalf("no %q on the page", text)
+	t.Fatalf("no %q on the page, which says %q", text, ed.Source())
 	return editors.Position{}
 }
 

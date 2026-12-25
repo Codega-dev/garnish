@@ -169,12 +169,14 @@ func TestAPictureThatCouldNotBeStored(t *testing.T) {
 func TestAnUploadIsSentOnceMore(t *testing.T) {
 	r := about(t, nil)
 	forget := 1
-	r.srv.Hold = func(op string, _ map[string]any) {
-		if op == "image.upload" && forget > 0 {
-			forget--
-			r.srv.With(func() { r.srv.DeadLinks = 1 })
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			if op == "image.upload" && forget > 0 {
+				forget--
+				r.srv.With(func() { r.srv.DeadLinks = 1 })
+			}
 		}
-	}
+	})
 	_, _ = r.ed().OnInsertImage(pngOf(t, 1), "png")
 	r.until("the image", func() bool { return len(images(r.ed())) == 1 })
 	if n := len(r.srv.Requests("image.upload")); n != 2 {

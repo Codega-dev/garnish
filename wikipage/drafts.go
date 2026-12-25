@@ -42,13 +42,18 @@ func (p *Page) button(id string) *inputs.Button {
 }
 
 // loadDrafts reads the list of drafts. One answer serves several calls made
-// close together (soonDrafts).
+// close together (soonDrafts). The server can answer a later question first, when
+// a change has it check a draft for the earlier one: an answer that something newer
+// has overtaken is dropped.
 func (p *Page) loadDrafts() {
 	w := p.wiki
+	p.draftsAsked++
+	n := p.draftsAsked
 	w.Drafts(func(list []wikifs.Draft, err error) {
-		if p.wiki != w {
+		if p.wiki != w || n < p.draftsGot {
 			return
 		}
+		p.draftsGot = n
 		p.draftsErr, p.draftsIn = err, true
 		if err == nil {
 			p.drafts = list

@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
@@ -275,12 +276,18 @@ func (p *Page) draftText(row map[string]any) map[string]any {
 	return out
 }
 
-// shortTime turns "2026-12-20T09:30:00Z" into "2026-12-20 09:30".
+// zone is the time zone times show in: the person's. The server answers some in
+// UTC and some in its own zone.
+var zone = time.Local
+
+// shortTime turns "2026-12-20T09:30:00Z" into "2026-12-20 09:30", in zone. What is
+// no time stays as it is.
 func shortTime(s string) string {
-	if len(s) >= 16 && s[10] == 'T' {
-		return s[:10] + " " + s[11:16]
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return s
 	}
-	return s
+	return t.In(zone).Format("2006-01-02 15:04")
 }
 
 // showButton shows or hides a button of a screen, by the id the plugin's

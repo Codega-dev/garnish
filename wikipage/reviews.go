@@ -34,9 +34,10 @@ func (f *pageFS) SaveReview(p string, c docpage.ReviewChange, done func(docpage.
 		f.p.post(func() { done(docpage.ReviewState{}, err) })
 		return
 	}
+	heard := f.p.live.heard
 	f.SendReview(p, u, f.p.access.Edit, func(st wikifs.ReviewState, err error) {
 		if err == nil {
-			f.p.expectNews()
+			f.p.expectNews(heard)
 			f.p.soonDrafts()
 		}
 		done(reviewState(st, err))
