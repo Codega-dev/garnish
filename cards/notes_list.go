@@ -4,8 +4,6 @@ import (
 	"strconv"
 	"strings"
 
-	"example.com/garnish/app/sourcetrip"
-	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -27,34 +25,6 @@ type NotesList struct {
 	empty     *inputs.Label
 	src       *noteRowsSource
 	activated core.Publisher[NoteRow]
-}
-
-func init() {
-	catalog.Register(catalog.Widget{
-		Name:        "NotesList",
-		Summary:     "The open notes of the active design: a count caption and one clickable row per note (mark, text or No text yet, where); activating a row publishes NoteActivated.",
-		Category:    "",
-		Constructor: "NewNotesList",
-		Qualifier:   "cards",
-		ImportPath:  "example.com/garnish/cards",
-		New:         func(string) core.Widget { return NewNotesList() },
-		Fields:      []catalog.FieldSpec{},
-		Signals: []catalog.SignalEntry{
-			{Name: "NoteActivated", ParamType: "NoteRow"},
-		},
-	})
-	// The no-arg constructor is a project-widget shape: registration lets
-	// goread/gowrite emit and parse cards.NewNotesList() with no id arg.
-	sourcetrip.RegisterProjectWidget("NotesList", sourcetrip.ProjectWidget{
-		Qualifier: "cards",
-		Build:     func(string) core.Widget { return NewNotesList() },
-		EmitGoCall: func(varName, _, targetPkg string) string {
-			if targetPkg == "cards" {
-				return varName + " := NewNotesList()"
-			}
-			return varName + " := cards.NewNotesList()"
-		},
-	})
 }
 
 // NewNotesList constructs the card: Build() installs the designer-defined
