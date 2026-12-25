@@ -26,6 +26,7 @@ type AccessPeople struct {
 	*core.BaseWidget
 
 	tree         *inputs.Tree
+	peopleSrc    *inputs.SliceSource[peopleRow]
 	confirm      *dialogs.Dialog
 	confirmMsg   *inputs.Label
 	addDialog    *dialogs.Dialog
@@ -79,6 +80,36 @@ func (b *cellBox) Draw(s canvas.Surface) {
 	core.DrawChildrenClipped(s, b.Bounds(), b.kids)
 }
 
+// peopleRow is one stamped row in the people tree: a section subheader, the
+// empty-group message, or a member. The key is assigned at render time so
+// rows stay unique even when the same user appears in both sections.
+type peopleRow struct {
+	key       string
+	label     string
+	detail    string
+	subheader bool
+	disabled  bool
+	noDelete  bool
+	member    access.Member
+	hasMember bool
+	here      bool
+}
+
+func (r peopleRow) row() inputs.Row {
+	row := inputs.Row{
+		Key:       inputs.RowKey(r.key),
+		Label:     r.label,
+		Detail:    r.detail,
+		Subheader: r.subheader,
+		Disabled:  r.disabled,
+		NoDelete:  r.noDelete,
+	}
+	if r.hasMember {
+		row.Record = map[string]any{"member": r.member, "here": r.here}
+	}
+	return row
+}
+
 // NewAccessPeople builds the people composite and installs its cell renderer.
 func NewAccessPeople() *AccessPeople {
 	p := &AccessPeople{BaseWidget: core.NewBaseWidget("access-people")}
@@ -86,7 +117,11 @@ func NewAccessPeople() *AccessPeople {
 	p.tree, _ = core.FindByID(p, "people-tree").(*inputs.Tree)
 	if p.tree != nil {
 		p.tree.CellFor = p.cellFor
-		p.tree.SetSource(emptyTreeSource())
+		p.peopleSrc = &inputs.SliceSource[peopleRow]{
+			Key: func(r peopleRow) inputs.RowKey { return inputs.RowKey(r.key) },
+			Row: func(r peopleRow) inputs.Row { return r.row() },
+		}
+		p.tree.SetSource(p.peopleSrc)
 	}
 	p.confirm, _ = core.FindByID(p, "people-remove-confirm").(*dialogs.Dialog)
 	p.confirmMsg, _ = core.FindByID(p, "people-remove-confirm-msg").(*inputs.Label)
@@ -164,48 +199,33 @@ func (p *AccessPeople) loadMembers(client *access.Client, groups []access.Group,
 }
 
 func (p *AccessPeople) render(groups []access.Group, members []access.Member) {
-	if p.tree == nil {
+	if p.tree == nil || p.peopleSrc == nil {
 		return
 	}
 	p.groups = groups
 	p.members = members
 	here, above := access.Split(members, groups, p.groupID)
-	root := &inputs.TreeNode{Expanded: true}
-	root.Children = append(root.Children, &inputs.TreeNode{
-		Label:       fmt.Sprintf("Members here (%d)", len(here)),
-		IsSubheader: true,
-	})
+	rows := make([]peopleRow, 0, len(here)+len(above)+2)
+	key := func() string {
+		k := fmt.Sprintf("row-%d", len(rows))
+		return k
+	}
+	rows = append(rows, peopleRow{key: key(), label: fmt.Sprintf("Members here (%d)", len(here)), subheader: true})
 	if len(here) == 0 {
-		root.Children = append(root.Children, &inputs.TreeNode{
-			Label:    "Nobody holds a role here yet.",
-			Disabled: true,
-			NoDelete: true,
-		})
+		rows = append(rows, peopleRow{key: key(), label: "Nobody holds a role here yet.", disabled: true, noDelete: true})
 	} else {
 		for _, m := range here {
-			root.Children = append(root.Children, p.memberNode(m, true))
+			rows = append(rows, peopleRow{key: key(), label: displayName(m), detail: memberDetail(m), noDelete: true, member: m, hasMember: true, here: true})
 		}
 	}
 	if len(above) > 0 {
-		root.Children = append(root.Children, &inputs.TreeNode{
-			Label:       fmt.Sprintf("Reach this group from above (%d)", len(above)),
-			IsSubheader: true,
-		})
+		rows = append(rows, peopleRow{key: key(), label: fmt.Sprintf("Reach this group from above (%d)", len(above)), subheader: true})
 		for _, m := range above {
-			root.Children = append(root.Children, p.memberNode(m, false))
+			rows = append(rows, peopleRow{key: key(), label: displayName(m), detail: memberDetail(m), noDelete: true, member: m, hasMember: true, here: false})
 		}
 	}
-	p.tree.SetSource(nil)
-	p.tree.SetRoot(root)
-}
-
-func (p *AccessPeople) memberNode(m access.Member, here bool) *inputs.TreeNode {
-	return &inputs.TreeNode{
-		Label:    displayName(m),
-		Detail:   memberDetail(m),
-		NoDelete: true,
-		Record:   map[string]any{"member": m, "here": here},
-	}
+	p.peopleSrc.Items = rows
+	p.peopleSrc.Reload()
 }
 
 func displayName(m access.Member) string {

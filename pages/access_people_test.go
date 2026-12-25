@@ -38,23 +38,16 @@ func accessPeopleFixture() *AccessPeople {
 }
 
 func treeChildLabels(p *AccessPeople) []string {
-	root := p.tree.Root()
-	if root == nil {
-		return nil
-	}
-	out := make([]string, 0, len(root.Children))
-	for _, n := range root.Children {
+	nodes := p.tree.VisibleNodes()
+	out := make([]string, 0, len(nodes))
+	for _, n := range nodes {
 		out = append(out, n.Label)
 	}
 	return out
 }
 
 func rowNode(p *AccessPeople, label string) *inputs.TreeNode {
-	root := p.tree.Root()
-	if root == nil {
-		return nil
-	}
-	for _, n := range root.Children {
+	for _, n := range p.tree.VisibleNodes() {
 		if n.Label == label {
 			return n
 		}
@@ -169,9 +162,53 @@ func TestAccessPeoplePreAttachedRowsCarryNoCellWidgets(t *testing.T) {
 	// renderer, not from node.Cells assigned in Go.
 	p := accessPeopleFixture()
 	p.ShowGroup("sales")
-	for _, n := range p.tree.Root().Children {
+	for _, n := range p.tree.VisibleNodes() {
 		if len(n.Cells) != 0 {
 			t.Fatalf("row %q carries hand-built Cells: %v", n.Label, n.Cells)
+		}
+	}
+}
+
+func TestAccessPeopleRowsStampThroughSource(t *testing.T) {
+	p := accessPeopleFixture()
+	p.ShowGroup("sales")
+	if p.tree.Source() == nil {
+		t.Fatal("people tree source is nil, want a bound SliceSource")
+	}
+	if p.tree.Root() != nil {
+		t.Fatal("people tree Root() is non-nil, want rows stamped through the source")
+	}
+	wantSales := []string{"Members here (2)", "Alice", "Rob", "Reach this group from above (1)", "Cara"}
+	if got := treeChildLabels(p); len(got) != len(wantSales) {
+		t.Fatalf("sales labels = %v, want %v", got, wantSales)
+	} else {
+		for i, want := range wantSales {
+			if got[i] != want {
+				t.Fatalf("sales labels = %v, want %v", got, wantSales)
+			}
+		}
+	}
+
+	p.ShowGroup("sys")
+	wantSys := []string{"Members here (0)", "Nobody holds a role here yet."}
+	if got := treeChildLabels(p); len(got) != len(wantSys) {
+		t.Fatalf("sys labels = %v, want %v", got, wantSys)
+	} else {
+		for i, want := range wantSys {
+			if got[i] != want {
+				t.Fatalf("sys labels = %v, want %v", got, wantSys)
+			}
+		}
+	}
+
+	p.ShowGroup("sales")
+	if got := treeChildLabels(p); len(got) != len(wantSales) {
+		t.Fatalf("sales again labels = %v, want %v", got, wantSales)
+	} else {
+		for i, want := range wantSales {
+			if got[i] != want {
+				t.Fatalf("sales again labels = %v, want %v", got, wantSales)
+			}
 		}
 	}
 }
@@ -310,7 +347,7 @@ func openAddPeopleDialog(t *testing.T, srv *addPeopleServer) *AccessPeople {
 		{ID: "sales", Name: "Sales", Path: "system.acme.sales", Kind: "user"},
 	})
 	p.ShowGroup("sales")
-	waitForAddPeople(t, func() bool { return p.tree.Root() != nil }, "people tree")
+	waitForAddPeople(t, func() bool { return len(p.tree.VisibleNodes()) > 0 }, "people tree")
 	p.openAdd()
 	if !p.addDialog.IsOpen() {
 		t.Fatal("dialog did not open")
