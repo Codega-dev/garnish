@@ -26,8 +26,14 @@ var (
 	ErrNotUTF8 = errors.New("wiki: the page is not valid UTF-8")
 )
 
+// The refusal codes this package acts on (omni's plugin contract).
+const (
+	codeNotFound   = "NOT_FOUND"
+	codeNotAllowed = "NOT_ALLOWED"
+)
+
 // PluginError is a non-2xx answer from the server. It matches fs.ErrNotExist
-// for a missing page and fs.ErrPermission for a refusal.
+// for a missing page (code NOT_FOUND) and fs.ErrPermission for a refusal.
 type PluginError struct {
 	Handler string
 	Status  int
@@ -44,9 +50,9 @@ func (e *PluginError) Error() string {
 func (e *PluginError) Is(target error) bool {
 	switch target {
 	case fs.ErrNotExist:
-		return strings.Contains(e.Message, "page not found")
+		return e.Code == codeNotFound
 	case fs.ErrPermission:
-		return e.Status == http.StatusForbidden || e.Code == "NOT_ALLOWED"
+		return e.Status == http.StatusForbidden || e.Code == codeNotAllowed
 	}
 	return false
 }

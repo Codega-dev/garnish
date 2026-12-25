@@ -1,7 +1,9 @@
 package wikifs
 
 import (
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -11,8 +13,46 @@ import (
 )
 
 // ChangeSubscription is the GraphQL subscription a host opens to hear that
-// trunk moved; it needs a subscribe grant on channel:git.changed.
-const ChangeSubscription = `subscription { events(types: ["git.changed"]) { eventType payload occurredAt } }`
+// published pages or a draft changed; it needs a subscribe grant on
+// channel:wiki.changed. DecodeChange reads its payloads.
+const ChangeSubscription = `subscription { events(types: ["wiki.changed"]) { eventType payload } }`
+
+// Change is one wiki.changed event. Draft "" is the published pages. Paths are
+// the FS paths that changed; nil means "not known, or too many to list".
+type Change struct {
+	Draft files.Ref
+	Head  string
+	Paths []string
+}
+
+// DecodeChange reads one payload of ChangeSubscription. It is false for
+// anything else, a payload that names no draft included.
+func DecodeChange(raw json.RawMessage) (Change, bool) {
+	var frame struct {
+		Data struct {
+			Events *struct {
+				EventType string `json:"eventType"`
+				Payload   *struct {
+					Draft *string  `json:"draft"`
+					Head  string   `json:"head"`
+					Paths []string `json:"paths"`
+				} `json:"payload"`
+			} `json:"events"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &frame) != nil || frame.Data.Events == nil {
+		return Change{}, false
+	}
+	ev := frame.Data.Events
+	if ev.EventType != "wiki.changed" || ev.Payload == nil || ev.Payload.Draft == nil {
+		return Change{}, false
+	}
+	c := Change{Draft: files.Ref(*ev.Payload.Draft), Head: ev.Payload.Head}
+	for _, p := range ev.Payload.Paths {
+		c.Paths = append(c.Paths, cleanPath(p))
+	}
+	return c, true
+}
 
 // Compile-time interface assertions.
 var (
@@ -69,6 +109,8 @@ type WikiFS struct {
 	seq      uint64
 	queue    []func() // awaiting Poll
 	trees    map[files.Ref]*treeState
+	views    map[files.Ref]*View
+	modern   bool // the bound plugin names folder pages in its tree
 	pages    map[pageKey]*pageState
 	folders  map[files.Ref][]string // pending empty folders, in creation order
 	names    map[files.Ref]string   // draft names from the last drafts list
@@ -102,6 +144,7 @@ func (w *WikiFS) reset() {
 	w.folders = map[files.Ref][]string{}
 	w.names = map[files.Ref]string{}
 	w.lastSave = SaveResult{}
+	w.modern = false
 	if w.trees == nil {
 		w.trees = map[files.Ref]*treeState{}
 	}
@@ -120,7 +163,7 @@ func (w *WikiFS) SetServer(serverURL, token string) {
 		st.tree = nil
 		w.invalidateLocked(ref)
 	}
-	w.publishChangeLocked(files.FSChange{Kind: files.FSChangeReload})
+	w.publishAllLocked()
 }
 
 // SetDraft makes ref the draft writes land in; "" refuses writes.
@@ -196,19 +239,18 @@ func (w *WikiFS) Refresh() {
 	for ref := range w.trees {
 		w.invalidateLocked(ref)
 	}
-	w.publishChangeLocked(files.FSChange{Kind: files.FSChangeReload})
+	w.publishAllLocked()
 }
 
-// ServerChanged is Refresh for a git.changed event. The plugin reloads its
-// trunk pages on the same event, so it is first asked to reload (wiki.refresh),
-// which keeps the next listing from being the old one; a caller without that
-// right just refreshes. Safe from any goroutine; returns at once.
-func (w *WikiFS) ServerChanged() {
-	c := w.current()
-	go func() {
-		_ = w.call(c, "refresh", map[string]any{}, nil)
-		w.Refresh()
-	}()
+// ServerChanged is Refresh for the pages one wiki.changed event names: that
+// draft's cached tree is dropped and its listings reload. The plugin publishes
+// the event only once it answers the new state, so nothing else is needed. Safe
+// from any goroutine.
+func (w *WikiFS) ServerChanged(c Change) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.invalidateLocked(c.Draft)
+	w.publishLocked(c.Draft, files.FSChange{Kind: files.FSChangeReload})
 }
 
 // Poll runs the callbacks queued by finished operations. Call it on the UI
@@ -235,7 +277,30 @@ func (w *WikiFS) enqueue(fn func()) {
 	w.mu.Unlock()
 }
 
-// publishChangeLocked queues a change broadcast. **Requires:** mu held.
-func (w *WikiFS) publishChangeLocked(c files.FSChange) {
-	w.queue = append(w.queue, func() { w.changes.Publish(c) })
+// publishLocked queues the news of a change at ref, for Changes and for ref's
+// View. **Requires:** mu held.
+func (w *WikiFS) publishLocked(ref files.Ref, c files.FSChange) {
+	v := w.views[ref]
+	w.queue = append(w.queue, func() {
+		w.changes.Publish(c)
+		if v != nil {
+			v.changes.Publish(c)
+		}
+	})
+}
+
+// publishAllLocked queues a reload of every ref. **Requires:** mu held.
+func (w *WikiFS) publishAllLocked() {
+	c := files.FSChange{Kind: files.FSChangeReload}
+	views := make([]*View, 0, len(w.views))
+	for _, v := range w.views {
+		views = append(views, v)
+	}
+	slices.SortFunc(views, func(a, b *View) int { return strings.Compare(string(a.ref), string(b.ref)) })
+	w.queue = append(w.queue, func() {
+		w.changes.Publish(c)
+		for _, v := range views {
+			v.changes.Publish(c)
+		}
+	})
 }

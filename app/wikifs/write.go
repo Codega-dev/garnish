@@ -63,6 +63,11 @@ func (w *WikiFS) single(op files.BatchOp, done func(error)) {
 // transport or *PluginError failure. PathErrs names the ops at fault, when
 // known.
 func (w *WikiFS) WriteBatch(ops []files.BatchOp, done func(files.BatchResult)) {
+	w.writeBatch(w.Draft(), ops, done)
+}
+
+// writeBatch is WriteBatch into draft.
+func (w *WikiFS) writeBatch(draft files.Ref, ops []files.BatchOp, done func(files.BatchResult)) {
 	ops = slices.Clone(ops)
 	for i := range ops {
 		ops[i].Data = bytes.Clone(ops[i].Data)
@@ -88,7 +93,7 @@ func (w *WikiFS) WriteBatch(ops []files.BatchOp, done func(files.BatchResult)) {
 			done(res)
 		})
 	}
-	if w.draft == "" {
+	if draft == "" {
 		refuse(files.BatchResult{Err: ErrNoDraft})
 		return
 	}
@@ -98,9 +103,9 @@ func (w *WikiFS) WriteBatch(ops []files.BatchOp, done func(files.BatchResult)) {
 			return
 		}
 	}
-	j := &writeJob{conn: w.conn, draft: w.draft, ops: ops, message: msg, known: map[string]string{}, done: done}
+	j := &writeJob{conn: w.conn, draft: draft, ops: ops, message: msg, known: map[string]string{}, done: done}
 	for k, st := range w.pages {
-		if k.ref == w.draft && st.version != "" {
+		if k.ref == draft && st.version != "" {
 			j.known[k.path] = st.version
 		}
 	}
@@ -208,8 +213,9 @@ func (pl *plan) read(p string) (pageAnswer, error) {
 	return pl.w.readPage(pl.j.conn, pl.j.draft, strings.TrimPrefix(p, "/"))
 }
 
-// under lists the pages beneath folder dir as the ops so far leave them. Both
-// folder page names are probed: the tree shows at most one and omits the root's.
+// under lists the pages beneath folder dir as the ops so far leave them, both
+// folder pages of a folder that has two included. A tree that does not name
+// them all (an older plugin's) is completed by asking for each name.
 func (pl *plan) under(dir string) ([]string, error) {
 	t, err := pl.w.fetchTree(pl.j.conn, pl.j.draft)
 	if err != nil {
@@ -225,7 +231,14 @@ func (pl *plan) under(dir string) ([]string, error) {
 		if d != dir && !strings.HasPrefix(d, dirPrefix(dir)) {
 			continue
 		}
-		for _, name := range []string{"_index.md", "index.md"} {
+		if s := t.dirs[d].shadowed; s != "" {
+			found[s] = true
+		}
+		names := []string{"_index.md", "index.md"}
+		if t.complete {
+			names = nil
+		}
+		for _, name := range names {
 			p := path.Join(d, name)
 			if found[p] {
 				continue
@@ -233,7 +246,7 @@ func (pl *plan) under(dir string) ([]string, error) {
 			switch _, err := pl.read(p); {
 			case err == nil:
 				found[p] = true
-			case !errors.Is(err, fs.ErrNotExist):
+			case !pageMissing(err):
 				return nil, err
 			}
 		}
@@ -608,10 +621,10 @@ func (w *WikiFS) succeed(j *writeJob, pl *plan, ans saveAnswer) {
 			w.saves.Publish(result)
 		}
 		j.done(files.BatchResult{})
-		if same {
-			w.changes.Publish(change)
-		}
 	})
+	if same {
+		w.publishLocked(j.draft, change)
+	}
 }
 
 // remember stores the new base of every touched page (unless the server has

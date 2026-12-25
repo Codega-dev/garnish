@@ -32,6 +32,11 @@ type fake struct {
 	// answer, when set, may replace an answer; ok false means handle normally.
 	answer func(op string, req map[string]any) (status int, body any, ok bool)
 	token  string
+	// old answers as a plugin did before its tree named folder pages and a
+	// missing page had a code.
+	old bool
+	// images are the files wiki.image.read finds, by repo path.
+	images map[string][]byte
 }
 
 type request struct {
@@ -53,6 +58,12 @@ func newFake(t *testing.T, trunk map[string]string) *fake {
 }
 
 func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
+	if p, ok := strings.CutPrefix(r.URL.Path, "/blob/"); ok {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		_, _ = w.Write(f.images[p])
+		return
+	}
 	op := strings.TrimPrefix(r.URL.Path, "/plugin/wiki.")
 	raw, _ := io.ReadAll(r.Body)
 	req := map[string]any{}
@@ -61,6 +72,12 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+f.token {
 		f.mu.Unlock()
 		http.Error(w, "not authorized to invoke wiki."+op, http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == "/query" {
+		id := str(req["variables"].(map[string]any), "id")
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"filesDownloadURL": f.url + "/blob/" + id}})
 		return
 	}
 	f.log = append(f.log, request{op, req})
@@ -107,12 +124,29 @@ func (f *fake) handle(op string, req map[string]any) (int, any) {
 	}
 	switch op {
 	case "tree":
-		return 200, map[string]any{"nodes": nodes(branch, "")}
+		out := map[string]any{"nodes": f.nodes(branch, "")}
+		if page, title, hidden, _ := folderPage(branch, ""); page != "" && !f.old {
+			out["root"] = map[string]any{"slug": strings.TrimSuffix(page, ".md"), "title": title, "hidden": hidden, "page": page}
+		}
+		return 200, out
+	case "image.read":
+		p := path.Join(path.Dir(str(req, "slug")), str(req, "ref"))
+		if r := str(req, "ref"); strings.HasPrefix(r, "/") {
+			p = "static" + r
+		}
+		if _, ok := f.images[p]; !ok {
+			return 200, map[string]any{"path": p, "missing": true}
+		}
+		return 200, map[string]any{"path": p, "file_id": p}
 	case "page":
 		p := str(req, "path")
 		src, ok := branch[p]
 		if !ok {
-			return refusal("wiki: page not found: " + strings.TrimSuffix(p, ".md"))
+			status, body := refusal("wiki: page not found: " + strings.TrimSuffix(p, ".md"))
+			if !f.old {
+				body = map[string]string{"code": "NOT_FOUND", "message": "wiki: page not found: " + p}
+			}
+			return status, body
 		}
 		title, hidden := front(src)
 		return 200, map[string]any{"title": title, "body": src, "path": p, "source": src,
@@ -128,9 +162,25 @@ func (f *fake) handle(op string, req map[string]any) (int, any) {
 	return refusal("unknown " + op)
 }
 
-// nodes is the plugin's editor tree: folders carry their index page's slug and
-// title, the root index is left out, and entries sort by title.
-func nodes(branch map[string]string, dir string) []map[string]any {
+// folderPage is the page of folder dir ("" or "a/"): its _index.md, else its
+// index.md, which is shadowed when both exist.
+func folderPage(branch map[string]string, dir string) (page, title string, hidden bool, shadowed string) {
+	for _, name := range []string{"_index.md", "index.md"} {
+		src, ok := branch[dir+name]
+		switch {
+		case ok && page == "":
+			page = dir + name
+			title, hidden = front(src)
+		case ok:
+			shadowed = dir + name
+		}
+	}
+	return page, title, hidden, shadowed
+}
+
+// nodes is the plugin's editor tree: folders carry their own page's slug and
+// title, and entries sort by title.
+func (f *fake) nodes(branch map[string]string, dir string) []map[string]any {
 	var out []map[string]any
 	dirs := map[string]bool{}
 	for p, src := range branch {
@@ -149,11 +199,14 @@ func nodes(branch map[string]string, dir string) []map[string]any {
 	}
 	for name := range dirs {
 		n := map[string]any{"slug": "", "title": name, "collapsed": true,
-			"children": nodes(branch, dir+name+"/")}
-		for _, index := range []string{"index", "_index"} {
-			if src, ok := branch[dir+name+"/"+index+".md"]; ok {
-				title, hidden := front(src)
-				n["slug"], n["title"], n["hidden"] = dir+name+"/"+index, title, hidden
+			"children": f.nodes(branch, dir+name+"/")}
+		if page, title, hidden, shadowed := folderPage(branch, dir+name+"/"); page != "" {
+			n["slug"], n["title"], n["hidden"] = strings.TrimSuffix(page, ".md"), title, hidden
+			if !f.old {
+				n["page"] = page
+				if shadowed != "" {
+					n["shadowed_page"] = shadowed
+				}
 			}
 		}
 		out = append(out, n)
