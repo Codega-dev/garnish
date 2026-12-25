@@ -11,7 +11,7 @@ page was the migration that ended the hand-written `showBug`).
 ## Scope
 
 In scope is every consumer file whose path contains `pages/` or `cards/`, or
-starts with `docpage/` (the page `pages/files.go` mounts): a card is designer-visible UI exactly like a page. Until the rule widened, only
+starts with `docpage/` (the page `pages/files.go` mounts) or `wikipage/` (the wiki client on it): a card is designer-visible UI exactly like a page. Until the rule widened, only
 paths containing `pages/` were checked, so `cards/` (66 files, on the order
 of 280 sites) was never checked.
 

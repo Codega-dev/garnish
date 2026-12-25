@@ -1,6 +1,6 @@
 //go:build js
 
-package gqlsource
+package gqlws
 
 import (
 	"context"
@@ -52,7 +52,7 @@ func dialTransport(ctx context.Context, wsURL, apiKey string, handshake time.Dur
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				ctorErr = fmt.Errorf("gqlsource: dialing %s: %v", wsURL, r)
+				ctorErr = fmt.Errorf("gqlws: dialing %s: %v", wsURL, r)
 			}
 		}()
 		ws = js.Global().Get("WebSocket").New(wsURL, "graphql-transport-ws")
@@ -78,11 +78,11 @@ func dialTransport(ctx context.Context, wsURL, apiKey string, handshake time.Dur
 	c.onErr = js.FuncOf(func(this js.Value, args []js.Value) any {
 		c.mu.Lock()
 		if c.doneErr == nil {
-			c.doneErr = fmt.Errorf("gqlsource: dialing %s: websocket error", wsURL)
+			c.doneErr = fmt.Errorf("gqlws: dialing %s: websocket error", wsURL)
 		}
 		c.mu.Unlock()
 		select {
-		case failCh <- fmt.Errorf("gqlsource: dialing %s: websocket error", wsURL):
+		case failCh <- fmt.Errorf("gqlws: dialing %s: websocket error", wsURL):
 		default:
 		}
 		c.finishClose()
@@ -98,11 +98,11 @@ func dialTransport(ctx context.Context, wsURL, apiKey string, handshake time.Dur
 		}
 		c.mu.Lock()
 		if c.doneErr == nil {
-			c.doneErr = fmt.Errorf("gqlsource: dialing %s: closed with code %d", wsURL, code)
+			c.doneErr = fmt.Errorf("gqlws: dialing %s: closed with code %d", wsURL, code)
 		}
 		c.mu.Unlock()
 		select {
-		case failCh <- fmt.Errorf("gqlsource: dialing %s: closed with code %d", wsURL, code):
+		case failCh <- fmt.Errorf("gqlws: dialing %s: closed with code %d", wsURL, code):
 		default:
 		}
 		c.finishClose()
@@ -118,7 +118,7 @@ func dialTransport(ctx context.Context, wsURL, apiKey string, handshake time.Dur
 		if data.Type() == js.TypeString {
 			c.queue = append(c.queue, []byte(data.String()))
 		} else if c.pendingErr == nil {
-			c.pendingErr = fmt.Errorf("gqlsource: websocket binary frame unsupported")
+			c.pendingErr = fmt.Errorf("gqlws: websocket binary frame unsupported")
 		}
 		c.mu.Unlock()
 		select {
@@ -143,10 +143,10 @@ func dialTransport(ctx context.Context, wsURL, apiKey string, handshake time.Dur
 		return nil, err
 	case <-ctx.Done():
 		c.close()
-		return nil, fmt.Errorf("gqlsource: dialing %s: %v", wsURL, ctx.Err())
+		return nil, fmt.Errorf("gqlws: dialing %s: %v", wsURL, ctx.Err())
 	case <-timer.C:
 		c.close()
-		return nil, fmt.Errorf("gqlsource: dialing %s: no open within %s", wsURL, handshake)
+		return nil, fmt.Errorf("gqlws: dialing %s: no open within %s", wsURL, handshake)
 	}
 }
 
@@ -182,7 +182,7 @@ func (c *jsConn) readMessage() ([]byte, error) {
 			if doneErr != nil {
 				return nil, doneErr
 			}
-			return nil, fmt.Errorf("gqlsource: websocket closed")
+			return nil, fmt.Errorf("gqlws: websocket closed")
 		default:
 		}
 		c.mu.Unlock()
@@ -199,18 +199,18 @@ func (c *jsConn) readMessage() ([]byte, error) {
 func (c *jsConn) writeText(data []byte) error {
 	select {
 	case <-c.done:
-		return fmt.Errorf("gqlsource: websocket closed")
+		return fmt.Errorf("gqlws: websocket closed")
 	default:
 	}
 	// WebSocket.OPEN is 1.
 	if v := c.ws.Get("readyState"); !v.IsUndefined() && v.Int() != 1 {
-		return fmt.Errorf("gqlsource: websocket not open")
+		return fmt.Errorf("gqlws: websocket not open")
 	}
 	var callErr error
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				callErr = fmt.Errorf("gqlsource: websocket send: %v", r)
+				callErr = fmt.Errorf("gqlws: websocket send: %v", r)
 			}
 		}()
 		c.ws.Call("send", string(data))

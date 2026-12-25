@@ -12,14 +12,20 @@
 // dimmed. A folder's own page (_index.md) labels the folder and is opened
 // through WikiFS.FolderPage.
 //
-// Change notices: the git plugin publishes git.changed when trunk moves (a
-// publish or a pull), never for a draft save. A host that can subscribe
-// (ChangeSubscription) calls WikiFS.ServerChanged on each event and on each
-// reconnect; any host may call WikiFS.Refresh.
+// A host that shows one draft at a time binds its explorer and its editors to
+// WikiFS.At of that draft: a files.FS whose listing, reads and writes all name
+// the same draft, so they cannot drift apart.
 //
-// **invariant:** wikifs imports glimmer's core and files, the server client's
-// rate-limit helper, and the standard library only; never pages, cards,
-// widgets or the designer.
+// Change notices: the plugin publishes wiki.changed when what it answers has
+// changed, for the published pages and for each draft. A host that can
+// subscribe (ChangeSubscription) passes each event to WikiFS.ServerChanged. The
+// event has no replay, so it calls WikiFS.Refresh after each reconnect.
+//
+// An older plugin answers a tree without root, page and shadowed_page; the
+// folder pages it does not name are then asked for one by one.
+//
+// **invariant:** wikifs imports glimmer's core and files, the server client,
+// and the standard library only; never pages, cards, widgets or the designer.
 // **invariant:** nothing is written without a current draft, so trunk is never
 // written and no draft is forked implicitly.
 // **invariant:** a page's bytes go to and come from the plugin unchanged; bytes

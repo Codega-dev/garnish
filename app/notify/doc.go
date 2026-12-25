@@ -74,6 +74,15 @@ func (f Func) Error(topic, text string) {
 	f(Note{Topic: topic, Kind: Error, Text: text})
 }
 
+// Progress posts a Progress Note on topic: work is running, and its outcome
+// comes on the same topic.
+func (f Func) Progress(topic, text string) {
+	if f == nil {
+		return
+	}
+	f(Note{Topic: topic, Kind: Progress, Text: text})
+}
+
 // Clear removes the message on topic by posting an empty Text Note.
 func (f Func) Clear(topic string) {
 	if f == nil {

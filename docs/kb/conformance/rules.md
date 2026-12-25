@@ -89,14 +89,14 @@ off-spec line, and the reason travels with the code.
 | `dnd-contract` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndContract` | empty | [dnd.md](dnd.md) |
 | `dnd-dead-target` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckDndDeadTarget` | empty | [dnd.md](dnd.md) |
 | `doc-invariant` | Blocking | static | `glimmer/...` | `conformance:CheckDocInvariants` | listed | [package-docs.md](package-docs.md) |
-| `dual-wiring` | Blocking | static | `garnish/pages/...`, `garnish/cards/...`, `garnish/docpage/...` | `conformance:CheckDualWiring` | empty | [hand-wiring.md](hand-wiring.md) |
+| `dual-wiring` | Blocking | static | `garnish/pages/...`, `garnish/cards/...`, `garnish/docpage/...`, `garnish/wikipage/...` | `conformance:CheckDualWiring` | empty | [hand-wiring.md](hand-wiring.md) |
 | `empty-container` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckEmptyContainer` | listed | [page-check-gate.md](page-check-gate.md) |
 | `field-fuzz` | Blocking | runtime | `glimmer/...` | `conformance/runtime:CheckFieldFuzzAll` | empty | [runtime/runtime.go](../../../conformance/runtime/runtime.go) |
 | `go-built-cells` | Blocking | static | `garnish/...` | `conformance:CheckGoBuiltCells` | empty | [go-built-cells.md](go-built-cells.md) |
 | `gofmt` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckGofmt` | empty | [gofmt.md](gofmt.md) |
 | `hand-compose` | Blocking | static | `garnish/...` | `conformance:CheckHandCompose` | listed | [hand-compose.md](hand-compose.md) |
 | `hand-drawing` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckHandDrawing` | listed | [hand-drawing.md](hand-drawing.md) |
-| `hand-wiring` | Advisory + ceiling | static | `garnish/pages/...`, `garnish/cards/...`, `garnish/docpage/...` | `conformance:CheckHandWiring` | listed | [hand-wiring.md](hand-wiring.md) |
+| `hand-wiring` | Advisory + ceiling | static | `garnish/pages/...`, `garnish/cards/...`, `garnish/docpage/...`, `garnish/wikipage/...` | `conformance:CheckHandWiring` | listed | [hand-wiring.md](hand-wiring.md) |
 | `icon-button-content` | Advisory | static | `glimmer/...`, `garnish/...` | `conformance:CheckIconButtonContent` | listed | [icon-button-content.md](icon-button-content.md) |
 | `icon-button-tooltip` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconButtonTooltip` | listed | [buttons.md](buttons.md) |
 | `icon-first-action` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckIconFirstAction` | empty | [buttons.md](buttons.md) |

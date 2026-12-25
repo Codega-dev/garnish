@@ -21,7 +21,7 @@ func TestDialogsAreSizedToTheScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := filepath.Dir(wd)
-	for _, dir := range []string{"app", "cards", "cmd", "docpage", "pages"} {
+	for _, dir := range []string{"app", "cards", "cmd", "docpage", "pages", "wikipage"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return err
