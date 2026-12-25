@@ -69,6 +69,16 @@ not make. Verifying a batch is Edit, State, Verify, Apply. A selection with
 no shared verb reads "No common move": unlike the old page button, the
 panel does not apply a move to the eligible rows and skip the rest.
 
+Row access narrows both dropdowns. The source asks the server what the
+caller may change on each row (`_access`) and fills the row's field
+access; a column whose write field (the foreign key for a relation
+column) is not in `writable` shows as text, so Assignee and Owner stop
+being live for rows the caller may not reassign. The State dropdown
+wraps the transitions cache's `For` in `gqlsource.AllowedMoves`, so it
+offers only the moves in the row's `moves`; a row with an empty `moves`
+shows State as text. A row fetched without `_access` is left as before.
+See [data binding](../designer/data-binding.md)'s row access section.
+
 Each write goes through `Tree1.Mutator`, the same path as a row's own
 dropdown, then the list reloads so a ticket that left the open-category
 inclusion drops out. A failed write is reported by bindData's own `Update`
