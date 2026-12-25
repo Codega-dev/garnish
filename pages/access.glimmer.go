@@ -48,10 +48,10 @@ func (access *Access) Build() {
 	access_tabs.AddTab("People", access_people)
 	access_roles := NewAccessRoles()
 	access_tabs.AddTab("Roles", access_roles)
-	access_editor := NewAccessRoleEditor()
-	access_editor.SetVisible(false)
 	access_detail.AddChild(access_tabs)
-	access_detail.AddChild(access_editor)
+	access_role_editor := NewAccessRoleEditor()
+	access_role_editor.SetVisible(false)
+	access_detail.AddChild(access_role_editor)
 	access_split.AddChild(access_detail)
 	access.AddChild(access_split)
 

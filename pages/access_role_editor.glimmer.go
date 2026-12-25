@@ -68,7 +68,6 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_condition.AddChild(editor_condition_label)
 	editor_rule_editor := inputs.NewRuleEditor("editor-rule-editor", nil, predicate.Node{})
 	catalog.ApplyVariant(editor_rule_editor, "RuleEditor", "Panel")
-	editor_rule_editor.SetAllowMsg(false)
 	editor_condition.AddChild(editor_rule_editor)
 	editor_condition_always := inputs.NewLabel("editor-condition-always", "")
 	editor_condition_always.SetVisible(false)
