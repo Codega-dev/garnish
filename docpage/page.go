@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/discussion"
@@ -85,9 +87,16 @@ type Page struct {
 	fonts      *fontstore.Env
 	localFonts *localfonts.PickerState
 	// reviews is the ReviewStore's side of each open markdown tab, keyed by
-	// path; codec reads and writes the state it carries.
-	reviews map[string]*reviewSync
-	codec   reviewCodec
+	// path, and finishing that of closed ones with something still to store.
+	reviews   map[string]*reviewSync
+	finishing []*reviewSync
+	// posted is work for the next frame, the only state another goroutine
+	// touches.
+	postedMu sync.Mutex
+	posted   []func()
+	now      func() time.Time
+	// commenting is SetCommenting(true).
+	commenting bool
 	// readOnly is SetEditable(false); edits holds the explorer's editing hooks
 	// meanwhile.
 	readOnly bool
@@ -176,10 +185,13 @@ func New() *Page {
 		openEditors:    map[string]int{},
 		editorByPath:   map[string]*editors.Editor{},
 		collabSessions: map[string]*collab.Session{},
-		codec:          noReviewCodec{},
+		now:            time.Now,
 	}
 	p.Build()
-	p.OnUpdate = p.hideCommentActions
+	p.OnUpdate = func() {
+		p.pollReviews()
+		p.syncMargin()
+	}
 	return p
 }
 
@@ -304,7 +316,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 	// Read the file through the FS (async-shaped; inline for localfs,
 	// deferred for a remote FS). The tab materialises in the callback.
 	backend := p.backend
-	p.fs.ReadFile(e.Path, "", func(data []byte, rerr error) {
+	p.readBoth(e.Path, func(data []byte, rerr error, store ReviewStore, st ReviewState, reviewErr error) {
 		if p.backend != backend {
 			return
 		}
@@ -350,11 +362,21 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		p.editorByPath[e.Path] = ed
 		p.tabsMoving = false
 		p.guardUndo(ed)
-		if p.readOnly || !p.canComment() {
-			p.applyEditable(e.Path)
-		}
+		p.signEdits(ed)
+		// The review first: peers who go live hold the same tree.
+		p.openReview(e.Path, ed, store, st, reviewErr)
 		p.attachCollab(e.Path, ed)
-		p.openReview(e.Path, ed)
+		p.applyEditable(e.Path)
+		if src := p.CommentSource(e.Path); src != nil {
+			src.OnText = func() {
+				if v := p.paneOf(e.Path); v != nil {
+					v.suggestionsChanged()
+				}
+				if p.collabSessions[e.Path] == nil { // else the merge log tells
+					p.suggestionsTouched(e.Path)
+				}
+			}
+		}
 		// Dirty-dot tracking rides the editor's dirtyChanged publisher
 		// instead of recomputing Source() != baseline on every keystroke.
 		ed.SubscribeDirtyChanged(func(dirty bool) {
@@ -722,6 +744,7 @@ func (p *Page) bindComments(d *inputs.Discussion, ed *editors.Editor) {
 	src := discussion.NewEditorSource(nil, ed)
 	src.SetAuthor(p.commentAuthor())
 	src.NameOf = p.Options.AuthorName
+	src.OnRefused = func(why string) { p.notify.Warning(refusedTopic+ed.Path, why) }
 	src.Bind(d)
 	if p.commentSrcs == nil {
 		p.commentSrcs = map[string]*discussion.EditorSource{}
@@ -752,6 +775,8 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 	}
 	mlog := editors.NewMergeOpLog(ed.Doc)
 	ed.OpLog = mlog
+	// The log tells of edits made here, and not of those that arrive.
+	mlog.OnRemote(func(editors.Op) { p.post(func() { p.suggestionsTouched(path) }) })
 	channel := "" // the session's own default, "doc." and the path
 	if p.Options.CollabChannel != nil {
 		channel = p.Options.CollabChannel(path)
@@ -973,9 +998,18 @@ func (p *Page) Reload(path string) {
 		return
 	}
 	backend := p.backend
-	p.fs.ReadFile(path, "", func(data []byte, err error) {
-		if err != nil || p.backend != backend || p.editorByPath[path] != ed || ed.IsDirty() || string(data) == ed.Source() {
+	p.readBoth(path, func(data []byte, err error, store ReviewStore, st ReviewState, reviewErr error) {
+		if err != nil || p.backend != backend || p.editorByPath[path] != ed || ed.IsDirty() {
 			return
+		}
+		if string(data) == ed.Source() {
+			p.RefreshReview(path)
+			return
+		}
+		review := &st
+		if store == nil || reviewErr != nil {
+			review = nil
+			p.RefreshReview(path)
 		}
 		live := p.collabSessions[path]
 		if live != nil {
@@ -983,7 +1017,7 @@ func (p *Page) Reload(path string) {
 			delete(p.collabSessions, path)
 		}
 		y := ed.ScrollOffset()
-		p.reloadKeepingReview(path, ed, string(data))
+		p.reloadWith(path, ed, string(data), review)
 		ed.SetScrollOffset(y)
 		if l := p.images[path]; l != nil {
 			p.prefetchDocImages(ed, path, string(data), l)
@@ -1031,6 +1065,21 @@ func (p *Page) persistEditor(path, src string) {
 	if ed != nil {
 		sent = ed.SavePoint()
 	}
+	if s := p.reviewStore(); s != nil && ed != nil {
+		points := map[string]editors.SavePoint{path: sent}
+		reviews := p.reviewsToSave(points)
+		s.WriteReviewed([]files.BatchOp{{Kind: files.BatchWrite, Path: path, Data: data}}, reviews, func(r files.BatchResult, states map[string]ReviewState, reviewErr error) {
+			err := r.Err
+			if one := r.PathErrs[path]; one != nil {
+				err = one
+			}
+			p.afterWrite(path, data, ed, sent, err)
+			if err == nil {
+				p.reviewsSaved(points, reviews, states, reviewErr)
+			}
+		})
+		return
+	}
 	p.fs.WriteFile(path, data, func(err error) { p.afterWrite(path, data, ed, sent, err) })
 }
 
@@ -1071,8 +1120,6 @@ func (p *Page) wasSaved(path string, data []byte) {
 	if s, ok := p.collabSessions[path]; ok {
 		s.OnSaved(data)
 	}
-	// Suggestions are marks on the text that was just saved without them.
-	p.saveReview(path)
 	p.notify.Success(saveTopic+path, "Saved "+path)
 }
 
@@ -1147,7 +1194,11 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 		tabs[path] = sent{ed, at}
 	}
 	if len(ops) > 0 {
-		b.WriteBatch(ops, func(r files.BatchResult) {
+		points := map[string]editors.SavePoint{}
+		for path, t := range tabs {
+			points[path] = t.at
+		}
+		finish := func(r files.BatchResult) {
 			for _, op := range ops {
 				if r.Err != nil {
 					err := r.PathErrs[op.Path]
@@ -1162,7 +1213,18 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 				tabs[op.Path].ed.MarkSavedAt(tabs[op.Path].at)
 				p.wasSaved(op.Path, op.Data)
 			}
-		})
+		}
+		if s := p.reviewStore(); s != nil {
+			reviews := p.reviewsToSave(points)
+			s.WriteReviewed(ops, reviews, func(r files.BatchResult, states map[string]ReviewState, reviewErr error) {
+				finish(r)
+				if r.Err == nil {
+					p.reviewsSaved(points, reviews, states, reviewErr)
+				}
+			})
+		} else {
+			b.WriteBatch(ops, finish)
+		}
 	}
 	for _, ed := range dirty {
 		if ed.IsDirty() {
@@ -1207,6 +1269,15 @@ func (p *Page) OpenPaths() []string {
 	}
 	sort.Slice(out, func(i, j int) bool { return p.openEditors[out[i]] < p.openEditors[out[j]] })
 	return out
+}
+
+// CommentSource is what the comment margin of the document open on path shows,
+// nil when it has none.
+func (p *Page) CommentSource(path string) *discussion.EditorSource {
+	if p.editorByPath[path] == nil {
+		return nil
+	}
+	return p.commentSrcs["editor-"+path+"-comments"]
 }
 
 // EditorAt returns the editor open on path, or nil.

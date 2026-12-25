@@ -24,9 +24,9 @@ type Options struct {
 	// documents (a draft and the published page), put what tells them apart in
 	// the channel, and give the page a backend that reads that same document.
 	CollabChannel func(path string) string
-	// Reviews stores the comments and suggestions on markdown documents. Nil
-	// keeps them in the tab, and they are gone when it closes.
-	Reviews ReviewStore
+	// OnReviewStatus runs when Page.ReviewStatus may have changed: a comment or
+	// suggestion waits to be stored, is stored, or could not be.
+	OnReviewStatus func()
 	// ConfigureMarkdown runs for each markdown file as it opens, before the
 	// text is parsed.
 	ConfigureMarkdown func(MarkdownSetup)
