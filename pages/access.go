@@ -293,6 +293,6 @@ func (p *Access) showFailure(msg string) {
 	if p.alert == nil {
 		return
 	}
-	p.alert.SetBody(msg)
+	p.alert.Set(inputs.NoticeData{Body: msg, Dismissible: true})
 	p.alert.Show()
 }
