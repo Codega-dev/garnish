@@ -24,8 +24,13 @@ type stubServer struct {
 	roles       []map[string]any
 	denies      []map[string]any
 	signupRules []map[string]any
+	identities  []map[string]any
+	apiKeys     []map[string]any
+	grants      []map[string]any
+	clients     []map[string]any
 	refusal     string
 	refuseOn    string
+	refuseExtra map[string]string
 }
 
 func newStub(t *testing.T) (*stubServer, *Client) {
@@ -45,6 +50,11 @@ func newStub(t *testing.T) (*stubServer, *Client) {
 		if refusal == "" && s.refuseOn != "" && strings.Contains(req.Query, s.refuseOn) {
 			refusal = "server refused " + s.refuseOn
 		}
+		for k, v := range s.refuseExtra {
+			if refusal == "" && strings.Contains(req.Query, k) {
+				refusal = v
+			}
+		}
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if refusal != "" {
@@ -61,6 +71,18 @@ func newStub(t *testing.T) (*stubServer, *Client) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"updateSignupRules": map[string]any{"id": "sr-new"}}})
 		case strings.Contains(q, "deleteMemberships"):
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"deleteMemberships": true}})
+		case strings.Contains(q, "updateUsers"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"updateUsers": map[string]any{"id": "u1"}}})
+		case strings.Contains(q, "deleteApiKeys"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"deleteApiKeys": true}})
+		case strings.Contains(q, "oAuthIdentities("):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"oAuthIdentities": s.identities}})
+		case strings.Contains(q, "apiKeys("):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"apiKeys": s.apiKeys}})
+		case strings.Contains(q, "oAuthGrants("):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"oAuthGrants": s.grants}})
+		case strings.Contains(q, "oAuthClients("):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"oAuthClients": s.clients}})
 		case strings.Contains(q, "signupRules("):
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"signupRules": s.signupRules}})
 		case strings.Contains(q, "memberships("):
@@ -313,5 +335,64 @@ func TestClientFindAccountsAndListSignupRules(t *testing.T) {
 	}
 	if rules[1].ID != "sr1" || rules[1].RoleID != "r-ed" || rules[1].RoleName != "editor" {
 		t.Errorf("sales rule = %+v, want role name resolved", rules[1])
+	}
+}
+
+func TestClientPersonRefusesKeysAndGrants(t *testing.T) {
+	s, c := newStub(t)
+	s.users = []map[string]any{
+		{"id": "u1", "name": "Ada", "email": "ada@acme.test", "kind": "human", "disabled": false, "createdAt": "2026-01-01T00:00:00Z"},
+	}
+	s.memberships = []map[string]any{
+		{"id": "m1", "userId": "u1", "groupId": "sales", "groupRoleId": "r1", "origin": nil},
+	}
+	s.roles = []map[string]any{{"id": "r1", "name": "editor"}}
+	s.groups = []map[string]any{{"id": "sales", "name": "Sales", "path": "system.acme.sales"}}
+	s.identities = []map[string]any{{"provider": "google", "createdAt": "2026-01-02T00:00:00Z"}}
+	s.refuseExtra = map[string]string{
+		"apiKeys(":     "apiKeys not available",
+		"oAuthGrants(": "oAuthGrants not available",
+	}
+	p, err := c.Person(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("Person: %v", err)
+	}
+	if p.Name != "Ada" || p.Email != "ada@acme.test" || p.Kind != "human" || p.Disabled || p.Created == "" {
+		t.Errorf("account = %+v", p)
+	}
+	if len(p.Memberships) != 1 || p.Memberships[0].GroupName != "Sales" || p.Memberships[0].RoleName != "editor" {
+		t.Errorf("memberships = %+v", p.Memberships)
+	}
+	if !p.IdentitiesAvailable || len(p.Identities) != 1 || p.Identities[0].Provider != "google" {
+		t.Errorf("identities = %+v available=%v", p.Identities, p.IdentitiesAvailable)
+	}
+	if p.KeysAvailable {
+		t.Error("KeysAvailable = true, want false when apiKeys refused")
+	}
+	if p.GrantsAvailable {
+		t.Error("GrantsAvailable = true, want false when oAuthGrants refused")
+	}
+	for _, q := range s.queries {
+		for _, bad := range []string{"keyHash", "refreshHash", "codeHash"} {
+			if strings.Contains(q, bad) {
+				t.Errorf("query selects forbidden field %s: %s", bad, q)
+			}
+		}
+	}
+}
+
+func TestClientSetDisabledAndRevokeKey(t *testing.T) {
+	s, c := newStub(t)
+	if err := c.SetDisabled(context.Background(), "u1", true); err != nil {
+		t.Fatalf("SetDisabled: %v", err)
+	}
+	if len(s.vars) == 0 || s.vars[len(s.vars)-1]["id"] != "u1" || s.vars[len(s.vars)-1]["disabled"] != true {
+		t.Fatalf("updateUsers vars = %v, want id u1 disabled true", s.vars)
+	}
+	if err := c.RevokeKey(context.Background(), "k1"); err != nil {
+		t.Fatalf("RevokeKey: %v", err)
+	}
+	if len(s.vars) == 0 || s.vars[len(s.vars)-1]["id"] != "k1" {
+		t.Fatalf("deleteApiKeys vars = %v, want id k1", s.vars)
 	}
 }
