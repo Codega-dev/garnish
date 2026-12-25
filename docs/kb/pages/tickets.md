@@ -140,14 +140,17 @@ action row.
 
 The block shows, top to bottom: a heading "Fix evidence"; a line naming the
 repository, the first seven characters of `before_ref` and `after_ref`, and
-`at` as a local date and time; one group per shot with its scene (or file
-name), a caption (`<changed> of <total> pixels changed`, "new picture",
-"picture removed" or "unchanged by this fix", with " (size changed)" and
-the shot note when present) and each existing picture under a small Before
-/ After / Changed label, fit Contain in a wrapping row; "+N more pictures
-not shown" when `shots_omitted` is positive; the checks with a passed or
-failed icon, name and detail; "Tests added" mapping each regression result
-to its text and icon (`fail` and `no_build` passed, `pass` warning,
+`at` as a local date and time; one group per shot with its scene, falling
+back to the base name of the shot's `name` when it has no scene (and only
+then to a picture path), a caption (`<changed_pixels> of <total_pixels>
+pixels changed`, "new picture", "picture removed" or "unchanged by this
+fix", with " (size changed)" and the shot note when present) and each
+existing picture under a small Before / After / Changed label, fit Contain
+in a wrapping row; "+N more pictures not shown" when `shots_omitted` is
+positive; the checks with a passed or failed icon, name and detail (from
+`ok`); "Tests added" mapping each `tests_added` name joined with its
+`regression` entry by test name — the entry's `before` value — to its text
+and icon (`fail` and `no_build` passed, `pass` warning,
 `unknown`/missing neutral); the collapsed Diff section summarising
 `<files> file(s), +<added> -<removed>` and loading `omni://<patch_path>`
 read-only in a monospace text view when opened (with "Diff cut at 256 KiB"

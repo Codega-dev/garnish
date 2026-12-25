@@ -50,6 +50,7 @@ func FixEvidenceShot() core.Widget {
 		At:        "2026-12-22T09:14:00Z",
 		Shots: []fixevidence.Shot{
 			{
+				Name:        "docs/shots/badge-small.png",
 				Scene:       "badge-small",
 				Status:      "changed",
 				Changed:     212,
@@ -59,6 +60,7 @@ func FixEvidenceShot() core.Widget {
 				ChangedPath: "fix-evidence/changed.png",
 			},
 			{
+				Name:      "docs/shots/textinput-outlined.png",
 				Scene:     "textinput-outlined",
 				Status:    "unchanged",
 				AfterPath: "fix-evidence/after.png",
