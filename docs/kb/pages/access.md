@@ -1,0 +1,219 @@
+# garnish / pages / access
+
+The Access page is the group tree and the people of a group. `Access`
+(`pages/access.go`, laid out by `pages/access.glimmer.go`) hosts the alert
+strip, the group tree on the leading side, and the selected group's path
+title, reach sentence and a `TabView` ("People" / "Roles") on the other
+side. `AccessPeople` (`pages/access_people.go`, laid out by
+`pages/access_people.glimmer.go`) shows who holds a role here and who
+reaches this group from above; `AccessRoles` (`pages/access_roles.go`)
+lists the group's roles and opens `AccessRoleEditor`
+(`pages/access_role_editor.go`) for one. The reach rules, ancestor split,
+source words and the role grid (catalog, grid resolution, diff, summary)
+live in `app/access` so the pages only wire them.
+
+<!-- Repo-side source for the server page garnish/pages/access.md.
+     Edit HERE and push with kbupload (root docs/kb/pages, dest prefix
+     "garnish/pages"); the server copy is replaced wholesale on upload. -->
+
+## What the user can do
+
+- Browse the group hierarchy by path, names only, with the Tree's filter
+  box; personal groups are left out.
+- Select a group to see its path as a title (names joined by " / ", leaving
+  out `system` unless `system` itself is selected), what a role held there
+  reaches, and its people. The first group is selected when nothing is
+  selected yet.
+- Read the selected group's members in two sections: "Members here (n)" and,
+  when non-empty, "Reach this group from above (n)". A member row shows the
+  person (email as secondary text; a service or plugin account shows its
+  kind instead), the role as a small chip (warning tone for an exception
+  role, with a second "Has deny rules" chip when the role carries deny
+  rules), and the source ("Added by hand", `<name> sync`, or "Held at
+  <group name>" for someone reaching from above).
+- Remove a hand-added member here after confirming the exact consequence
+  ("Remove <role> from <name> in <group>? Their open sessions end and they
+  sign in again."); the membership is deleted and the group reloads.
+- A connection-managed member here has no remove action and shows a lock
+  icon whose tooltip names the sync connection and says to remove it in the
+  identity provider. Members from above are read-only and have no action.
+- The "Add people" button (the primary action on the people composite) opens
+  a dialog titled "Add people to <group path>" for the selected group. Its
+  body has a ChipInput for email addresses or `@domain` entries (validator
+  `access.ParseEntry`), the group's roles as a radio list (exception roles
+  left out, each role with deny rules wearing a "Has deny rules" warning
+  chip), a "What happens" area, and a status label.
+- The "What happens" area lists one `access.StepLine` per server step from
+  a dry run of `POST /access/add-people`, followed by `access.ReachSentence`
+  for the group, then, when the chosen role carries deny rules, "<Role> has
+  deny rules. They override every other role these people hold." The dry run
+  is asked again when the entries or the role change, at most once per
+  settled change, and the previous lines stay shown while it is pending. A
+  group with no roles shows "This group has no roles yet." in place of the
+  role list.
+- The dialog's actions are "Cancel" and "Add people". Confirming with no
+  entry, no role, or an invalid entry shows the reason on the status label
+  and writes nothing. Otherwise the real `AddPeople` call (dry run false)
+  goes out; when the answer has `written` true the dialog closes and the
+  people list reloads. On any error, including a 400 or 403 refusal, the
+  dialog stays open showing the server's sentence.
+- Every member row (both sections) has an "Open" action opening the
+  person dialog (`AccessPerson`, `pages/access_person.go` laid out by
+  `pages/access_person.glimmer.go`) titled with the person's name. The
+  dialog shows the header (name, email, kind chip "Person" /
+  "Service account" / "Plugin", "Active" or "Disabled"), an "Access"
+  section with one row per membership across all groups (group path
+  names joined by " / ", role chip with the exception and "Has deny
+  rules" marks, `access.SourceWords`; "Holds no role in any group."
+  when there are none), a "Sign-in" section with linked identities,
+  API keys (row action "Revoke") and AI client grants, and an
+  "Account" section with one button: "Disable account" for an active
+  account, "Enable account" for a disabled one. A list that is not
+  available is hidden, and when all three are hidden the whole
+  "Sign-in" section is hidden. The "Account" button is shown only when
+  the API keys list was available (the same root grant gates both).
+  Disable asks "Disable <name>? They can no longer sign in, and their
+  sessions and API keys stop working."; revoke asks "Revoke the key
+  <key name>? Anything using it stops working." A refusal shows the
+  server's reason in the dialog and changes nothing; success reloads
+  the view. Closing the dialog reloads the people list.
+- The person dialog's "Check access" button opens a dialog titled
+  "Check access for <name>" whose body (`AccessCheck`,
+  `pages/access_check.go`, laid out by `pages/access_check.glimmer.go`)
+  shows the person's name, a "Wants to" choice of the eight verbs, a
+  "What" combo box (free-solo text, suggesting the distinct `resource`
+  values of the `rolePermissions` rows the caller can read) and an
+  "In group" choice of the groups the caller can see, by path. The
+  group is preselected to the first group in the person's memberships
+  and "Wants to" to view; "Close" is the only action. The verdict and
+  the three numbered steps are asked again whenever one of the three
+  inputs changes. With "What" empty the area reads "Choose what to
+  check." The verdict line is success tone for yes, error tone for no,
+  warning tone for depends (reason `depends_on_row`), and a refusal
+  shows the server's sentence in place of the verdict (steps cleared).
+  The steps are `access.ExplainLines` over the `POST /access/explain`
+  answer: `verdict` (`yes`/`no`/`depends`), `reason` (`allowed`,
+  `deny_rule`, `no_rule`, `rows_out_of_reach`, `account_disabled`,
+  `depends_on_row`), `anchored_at`, `roles` (`role_id`, `role_name`,
+  `group_id`, `group_path`, `origin`, `reaches`), `rules` (`role_id`,
+  `role_name`, `group_path`, `effect`, `conditional`) and nested
+  `rows` (`scoped`, `visible`, `through_role`, `through_group_path`).
+  Group paths are ltree paths rendered as group names.
+- A server step is one per entry: `membership` for an address with an
+  account (their open sessions end and they sign in again), `already_member`
+  for an account already holding that role here, `invite` for an address
+  with no account (an allow sign-up rule for the exact address), and
+  `domain_rule` for `@domain` (an allow sign-up rule for the domain;
+  people who already have an account are not changed). A `blocked` step
+  with reason `deny_rule` is stopped by a deny sign-up rule, and with
+  reason `cannot_add` the address belongs to a service or plugin account.
+  An invite or domain rule that replaces an existing allow rule's role
+  ends with "(replaces <old role>)". Steps carry no display name; the
+  dialog always uses the entered address.
+- The "Roles" tab lists the selected group's roles in two sections,
+  "Roles" and "Exceptions" (origin set; omitted when empty): name, a
+  "Template <template>" chip when set, the member count and a "Has deny
+  rules" chip. "Open" opens the role editor in place; "Delete" is offered
+  only for a role nobody holds that omni does not manage (name starting
+  `plugin:` or `request:`), after confirmation. "New role" asks for a
+  name; an empty name, `system_admin`, or a `plugin:`/`request:` name is
+  refused beside the field.
+- The role editor shows the role name, chips "Role in <group path>",
+  "Held by <n> people" and "From template <template>", the template
+  reset line for template roles, and the grid: one block per catalog
+  section (Data, Handlers, Channels, Special) with only that section's
+  columns, allow/deny marks (deny in the error tone), "if" for a
+  conditional rule, and empty non-selectable cells where the row has no
+  such action. Clicking a cell selects it; the area below shows
+  "<Resource>: <column title>" and a No rule / Allow / Deny segmented
+  switch. For a Data cell whose action accepts a condition (`write`,
+  `delete`, `transition`, `assign`, `change_owner`) and whose effect is
+  Allow or Deny, a "Only when" area shows a `RuleEditor` at Panel density
+  over the table's `ConditionSchema` (row columns, `actor.id` as "The
+  person", `actor.kind`); with no condition it reads "Always allowed." /
+  "Always denied. Add a condition to narrow it." An incomplete condition
+  blocks Save with a reason beside the editor. A cell holding several
+  stored rules shows "This cell has several rules. Choose its effect to
+  replace them with one." instead; a cell where a condition is not
+  allowed shows no condition area, and a conditional one keeps its rule
+  with "This rule has a condition. It is kept as it is." Read-only roles
+  show the condition in plain words and no editor. Editing a condition
+  marks the role dirty and updates the summary at once. Summary
+  sentences restate a condition in plain words ("Can edit invoices when
+  amount is at most 50000 and owner user id is The person."). A status
+  line ("No unsaved changes." / "Unsaved changes. Saving ends the open
+  sessions of the <n> people who hold this role; they sign in again.")
+  sits under the grid; "Discard" and the primary "Save" apply
+  `DiffRules` (condition-only changes write an update; emptying a
+  condition stores null), and a refusal shows the server's reason, how
+  many changes landed first, and reloads the role. `system_admin` and
+  `plugin:`/`request:` roles open read-only with a line saying why.
+
+## Data it reads and writes
+
+- The omni `groups`, `memberships`, `users`, `groupRoles` and
+  `rolePermissions` tables through the `app/access` GraphQL client
+  (`ListGroups`, `ListMemberships`, `DeleteMembership`), built from
+  `appsettings.ServerURL` and `appsettings.DataToken()`. The Add people
+  dialog also reads the group's roles with `accessrequests.Client.ListRoles`
+  and adds people through `access.Client.AddPeople` — `POST
+  /access/add-people` with `group_id`, `role_id`, `entries` and `dry_run` —
+  which returns `written` and the server's steps. A 400 or 403 refusal
+  comes back as an error whose text is the server's sentence.
+- `ListGroups` leaves out `kind = personal` groups. `ListMemberships`
+  resolves each membership's user (name, email, kind, disabled), role
+  (name, origin, and whether any `deny` rule exists) and group.
+  `RoleException` is true when the role's origin is set; `RoleDenies` is
+  true when a deny rule exists. `Origin` is the membership origin, empty for
+  a person-granted membership and `connection:<name>` for a sync-managed one.
+- The role model (`app/access/roles.go`) is pure: `BuildCatalog` over
+  schema tables (fragment-grouped; ticket kinds get the seven actions),
+  plugin handlers, declared non-open channels and `schema` /
+  `sharedfilters`; `GridFromRules` resolves deny-over-allow and puts
+  out-of-catalog rules in "Other rules"; `DiffRules` turns an edited grid
+  into creates / effect updates / deletes, carrying the condition on
+  condition-only changes and storing null when one is cleared;
+  `ConditionsAllowed` and `ConditionSchema` govern which cells take a
+  condition and what refs it may name; `Summary` renders the allow and
+  deny sentences, restating conditions in plain words.
+  The client (`app/access/roles_client.go`) loads the catalog inputs
+  (schema fragments via `schemaadmin`, plugins), a role with its rules
+  and member count, applies changes in order stopping at the first
+  refusal, and creates/deletes roles.
+- `DeleteMembership` deletes only the confirmed membership id. A server
+  refusal returns its reason and the page shows it on the alert without
+  reloading the rows.
+- `Person` loads one account (name, email, kind, disabled, created),
+  its memberships across all groups as `[]Member`, its linked
+  identities (`oAuthIdentities`: provider, created), its API keys
+  (`apiKeys`: id, name, last used, expires; never a key or hash) and
+  its non-revoked AI client grants (`oAuthGrants` with the client's
+  registered name from `oAuthClients`, created, expires). Each of the
+  four lists is fetched separately, and a server refusal of one list
+  marks that list as not available without failing the others.
+  `SetDisabled` writes `updateUsers`; `RevokeKey` writes
+  `deleteApiKeys`.
+- `Explain` POSTs `{user_id, resource, action, group_id}` to
+  `/access/explain` and returns the typed `Explanation`; a 403 or 404
+  comes back as an error carrying the server's sentence.
+  `ListResources` returns the distinct `resource` values of
+  `rolePermissions` rows the caller can read.
+
+## States
+
+- Loading: `NewAccess` loads the group list; a failed load shows the
+  server's reason on the closed-until-needed alert strip. The detail side
+  starts hidden until there are groups.
+- Empty: an empty server leaves the tree empty and hides the people area.
+  A group with no members here shows "Members here (0)" and "Nobody holds a
+  role here yet."; its above section appears only when someone reaches it
+  from an ancestor.
+- Error: load and removal failures surface on the page's `access-alert`
+  `NotificationList`; a removed membership reloads the selected group, and
+  a refusal changes nothing.
+- Add people dialog: loading its roles leaves the "What happens" area at
+  the reach sentence until the role list arrives; a group with no roles
+  hides the radio list and shows "This group has no roles yet." A pending
+  dry run keeps the previous lines. Confirm refusals stay in the dialog's
+  status label; a 400 or 403 refusal from the real call keeps the dialog
+  open with the server's sentence.

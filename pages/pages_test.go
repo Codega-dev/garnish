@@ -30,6 +30,12 @@ var allPages = []pageCase{
 	{name: "models", path: "models.glimmer.go", rootType: "Models"},
 	{name: "settings", path: "settings.glimmer.go", rootType: "Settings"},
 	{name: "wiki", path: "wiki.glimmer.go", rootType: "Wiki"},
+	{name: "access_add_people", path: "access_add_people.glimmer.go", rootType: "AccessAddPeople"},
+	{name: "access_check", path: "access_check.glimmer.go", rootType: "AccessCheck"},
+	{name: "access_person", path: "access_person.glimmer.go", rootType: "AccessPerson"},
+	{name: "access_people", path: "access_people.glimmer.go", rootType: "AccessPeople"},
+	{name: "access_roles", path: "access_roles.glimmer.go", rootType: "AccessRoles"},
+	{name: "access_role_editor", path: "access_role_editor.glimmer.go", rootType: "AccessRoleEditor"},
 }
 
 // TestPages_GoreadParses: each .glimmer.go file must be parseable by goread,

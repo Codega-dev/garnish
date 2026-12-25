@@ -1308,6 +1308,27 @@ func TestBoard_SteadyStateLayoutDirtiesNothing(t *testing.T) {
 		}
 		return n > 0
 	})
+	// The first card can show from an early fetch while the lane scope, a
+	// later settled fetch and the extras answer are still in flight; a
+	// reload landing around the passes would move bounds and dirty the
+	// tree. Wait for the board's own bookkeeping to settle — the scoped
+	// fetch landed and the extras answer was reprojected — then pump a
+	// stretch of quiet frames before sampling layout.
+	testwait.UntilDo(t, 10*time.Second, "the board to settle", func() {
+		kb.Update()
+		board.Update()
+	}, func() bool {
+		if !board.statesSet || board.scopeKey == "" || board.scopeOwn != 0 || board.extrasStale {
+			return false
+		}
+		if board.adapter == nil || board.extras == nil {
+			return false
+		}
+		n := board.adapter.Fetches()
+		return n > board.extrasFrom && n == board.extrasFetches &&
+			boardCaption(board, "t2") == "mid"
+	})
+	settleBoard(t, board, fake)
 
 	host := inputs.NewContainer("tab-host")
 	host.SetLayout(layout.NewVerticalLayout(0))

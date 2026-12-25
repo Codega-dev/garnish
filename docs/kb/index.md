@@ -174,6 +174,9 @@ Read the project README first for what garnish is; then:
 - **[Voice commands](pages/voice-commands.md)** — the hold-to-speak
   hotkey: transcribe, the pointer-mark rule, the four answer kinds,
   the designer's surface seam, and the project's chat session.
+- **[Access](pages/access.md)** — the group tree and the people of a
+  group: who holds a role here, who reaches from above, source and sync
+  lock, and removing a hand-added membership.
 - **[Access requests](pages/access-requests.md)** — one list and one
   approve/deny card for human and plugin access: requesting a role or
   grants, approving with a blast-radius line, denying with a reason,
