@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/access"
 	"example.com/garnish/app/accessrequests"
@@ -14,16 +15,18 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
+const previewDebounce = 100 * time.Millisecond
+
 // AccessAddPeople is the body of the Add people dialog: a ChipInput for email
 // addresses or @domain entries, the group's radio role list (exception roles
 // left out, each role carrying a "Has deny rules" warning chip when it has
-// deny rules), a "What happens" area listing the planned step lines, the
-// group's reach sentence and, when the chosen role has deny rules, the
-// deny-rules sentence, plus a status label.
+// deny rules), a "What happens" area listing the server's dry-run step
+// lines, the group's reach sentence and, when the chosen role has deny
+// rules, the deny-rules sentence, plus a status label.
 //
-// **invariant:** the plan is pure over the loaded accounts, memberships,
-// rules and group list; it is recomputed whenever entries or the role change,
-// and nothing is written until Apply.
+// **invariant:** the preview is a dry run against the server; the dialog
+// writes nothing until confirm sends the real call. While a preview
+// request is pending the previous lines stay shown.
 type AccessAddPeople struct {
 	*core.BaseWidget
 
@@ -35,20 +38,22 @@ type AccessAddPeople struct {
 
 	client      func() (*access.Client, error)
 	rolesClient func() (*accessrequests.Client, error)
+	// addFn, when set, performs the add-people call instead of the
+	// client's (tests inject it; fixed mode routes through it).
+	addFn func(ctx context.Context, groupID, roleID string, entries []string, dryRun bool) (access.AddPeopleResult, error)
 
-	group       access.Group
-	groups      []access.Group
-	roleList    []accessrequests.Role
-	accounts    []access.Account
-	memberships []access.Member
-	rules       []access.SignupRule
-	steps       []access.Step
+	group    access.Group
+	groups   []access.Group
+	roleList []accessrequests.Role
 
-	fixed bool
-	seq   int
-
-	accountSeq int
-	entryErr   string
+	fixed         bool
+	seq           int
+	entryErr      string
+	previewSeq    int
+	previewTimer  *time.Timer
+	previewSteps  []access.ServerStep
+	previewKey    string
+	previewActive bool
 }
 
 // NewAccessAddPeople builds the Add people dialog body, installs the entry
@@ -83,18 +88,14 @@ func NewAccessAddPeople() *AccessAddPeople {
 	return b
 }
 
-// open resets the body for one group and loads its roles, memberships and
-// sign-up rules from the server.
+// open resets the body for one group and loads its roles from the server.
 func (b *AccessAddPeople) open(group access.Group, groups []access.Group) {
 	b.fixed = false
 	b.seq++
-	b.accountSeq++
 	b.group = group
 	b.groups = append([]access.Group(nil), groups...)
-	b.accounts = nil
-	b.memberships = nil
-	b.rules = nil
-	b.steps = nil
+	b.previewSteps = nil
+	b.previewKey = ""
 	b.entryErr = ""
 	if b.entries != nil {
 		b.entries.SetValues(nil)
@@ -104,34 +105,30 @@ func (b *AccessAddPeople) open(group access.Group, groups []access.Group) {
 	if b.noRoles != nil {
 		b.noRoles.SetVisible(false)
 	}
-	b.recompute()
+	b.renderStatic()
 	b.load()
 }
 
-// openFixed resets the body for one group from already-loaded data (a test or
-// staged preview). It does not talk to the server.
-func (b *AccessAddPeople) openFixed(group access.Group, groups []access.Group, roles []accessrequests.Role, accounts []access.Account, memberships []access.Member, rules []access.SignupRule) {
+// openFixed resets the body for one group from already-loaded roles (a test
+// or staged preview). It does not talk to the server.
+func (b *AccessAddPeople) openFixed(group access.Group, groups []access.Group, roles []accessrequests.Role) {
 	b.fixed = true
 	b.seq++
-	b.accountSeq++
 	b.group = group
 	b.groups = append([]access.Group(nil), groups...)
-	b.accounts = append([]access.Account(nil), accounts...)
-	b.memberships = append([]access.Member(nil), memberships...)
-	b.rules = append([]access.SignupRule(nil), rules...)
+	b.previewSteps = nil
+	b.previewKey = ""
 	b.entryErr = ""
 	if b.entries != nil {
 		b.entries.SetValues(nil)
 	}
 	b.setStatus("")
 	b.fillRoleList(roles)
-	b.recompute()
 }
 
 func (b *AccessAddPeople) load() {
 	seq := b.seq
 	group := b.group
-	groups := append([]access.Group(nil), b.groups...)
 	go func() {
 		rc, err := b.rolesClient()
 		if err != nil {
@@ -147,36 +144,9 @@ func (b *AccessAddPeople) load() {
 			}
 			return
 		}
-		ac, err := b.client()
-		if err != nil {
-			if b.seq == seq {
-				b.fail(err.Error())
-			}
-			return
-		}
-		ids := []string{group.ID}
-		for _, a := range access.Ancestors(groups, group.ID) {
-			ids = append(ids, a.ID)
-		}
-		memberships, err := ac.ListMemberships(context.Background(), ids)
-		if err != nil {
-			if b.seq == seq {
-				b.fail(err.Error())
-			}
-			return
-		}
-		rules, err := ac.ListSignupRules(context.Background(), ids)
-		if err != nil {
-			if b.seq == seq {
-				b.fail(err.Error())
-			}
-			return
-		}
 		if b.seq != seq {
 			return
 		}
-		b.memberships = memberships
-		b.rules = rules
 		b.fillRoleList(roles)
 	}()
 }
@@ -194,7 +164,7 @@ func (b *AccessAddPeople) fillRoleList(roles []accessrequests.Role) {
 	}
 	b.roleList = filtered
 	if b.roles == nil {
-		b.recompute()
+		b.renderStatic()
 		return
 	}
 	b.roles.OptionWidgets = nil
@@ -208,7 +178,7 @@ func (b *AccessAddPeople) fillRoleList(roles []accessrequests.Role) {
 		if b.noRoles != nil {
 			b.noRoles.SetVisible(true)
 		}
-		b.recompute()
+		b.renderStatic()
 		return
 	}
 	if b.noRoles != nil {
@@ -233,59 +203,18 @@ func (b *AccessAddPeople) fillRoleList(roles []accessrequests.Role) {
 		b.roles.OptionWidgets[i] = row
 		row.SetParent(b.roles)
 	}
-	b.recompute()
+	b.renderStatic()
 }
 
 func (b *AccessAddPeople) onEntriesChanged() {
 	b.setStatus("")
 	b.entryErr = ""
-	b.recompute()
-	if b.fixed {
-		return
-	}
-	b.lookupAccounts()
+	b.requestPreview()
 }
 
 func (b *AccessAddPeople) onRoleChanged(v inputs.RadioChangeEvent) {
 	b.setStatus("")
-	b.recompute()
-}
-
-func (b *AccessAddPeople) lookupAccounts() {
-	entries, _ := b.parsedEntries()
-	seen := map[string]bool{}
-	var addrs []string
-	for _, e := range entries {
-		if e.IsDomain() || seen[e.Address] {
-			continue
-		}
-		seen[e.Address] = true
-		addrs = append(addrs, e.Address)
-	}
-	b.accountSeq++
-	seq := b.accountSeq
-	if len(addrs) == 0 {
-		b.accounts = nil
-		b.recompute()
-		return
-	}
-	go func() {
-		client, err := b.client()
-		if err != nil {
-			b.fail(err.Error())
-			return
-		}
-		accounts, err := client.FindAccounts(context.Background(), addrs)
-		if err != nil {
-			b.fail(err.Error())
-			return
-		}
-		if b.accountSeq != seq {
-			return
-		}
-		b.accounts = accounts
-		b.recompute()
-	}()
+	b.requestPreview()
 }
 
 func (b *AccessAddPeople) parsedEntries() ([]access.Entry, error) {
@@ -316,30 +245,99 @@ func (b *AccessAddPeople) selectedRole() *accessrequests.Role {
 	return &r
 }
 
-func (b *AccessAddPeople) recompute() {
-	entries, _ := b.parsedEntries()
+// requestPreview asks the server for a dry run of the current entries and
+// role, at most once per settled change. While a request is pending the
+// previous lines stay shown.
+func (b *AccessAddPeople) requestPreview() {
+	entries, err := b.parsedEntries()
 	role := b.selectedRole()
-	var steps []access.Step
-	if role != nil {
-		steps = access.PlanAdd(access.PlanInput{
-			Entries:     entries,
-			Group:       b.group,
-			RoleID:      role.ID,
-			RoleName:    role.Name,
-			Accounts:    b.accounts,
-			Memberships: b.memberships,
-			Groups:      b.groups,
-			Rules:       b.rules,
-		})
+	if err != nil || len(entries) == 0 || role == nil {
+		// No valid preview input: drop any stale steps but keep the
+		// reach and deny sentences.
+		if len(b.previewSteps) > 0 {
+			b.previewSteps = nil
+			b.previewKey = ""
+			b.renderStatic()
+		}
+		return
 	}
-	b.steps = steps
-	b.renderWhat(steps, role)
+	strs := make([]string, len(entries))
+	for i, e := range entries {
+		strs[i] = e.String()
+	}
+	key := b.group.ID + "\x00" + role.ID + "\x00" + strings.Join(strs, "\x00")
+	if key == b.previewKey && b.previewActive {
+		return
+	}
+	b.previewKey = key
+	if b.previewTimer != nil {
+		b.previewTimer.Stop()
+	}
+	b.previewTimer = time.AfterFunc(previewDebounce, func() {
+		b.runPreview(strs, role)
+	})
 }
 
-func (b *AccessAddPeople) renderWhat(steps []access.Step, role *accessrequests.Role) {
-	lines := make([]string, 0, len(steps)+2)
-	for _, s := range steps {
-		lines = append(lines, s.Line)
+func (b *AccessAddPeople) runPreview(entries []string, role *accessrequests.Role) {
+	// Re-check the key still matches the current input.
+	curEntries, err := b.parsedEntries()
+	curRole := b.selectedRole()
+	if err != nil || curRole == nil || curRole.ID != role.ID {
+		return
+	}
+	cur := make([]string, len(curEntries))
+	for i, e := range curEntries {
+		cur[i] = e.String()
+	}
+	if strings.Join(cur, "\x00") != strings.Join(entries, "\x00") {
+		return
+	}
+	b.previewSeq++
+	seq := b.previewSeq
+	b.previewActive = true
+	if b.fixed {
+		if b.addFn == nil {
+			b.previewActive = false
+			return
+		}
+		res, err := b.addFn(context.Background(), b.group.ID, role.ID, entries, true)
+		if seq != b.previewSeq {
+			return
+		}
+		b.previewActive = false
+		if err != nil {
+			return
+		}
+		b.previewSteps = res.Steps
+		b.renderStatic()
+		return
+	}
+	go func() {
+		client, err := b.client()
+		if err != nil {
+			if seq == b.previewSeq {
+				b.previewActive = false
+			}
+			return
+		}
+		res, err := client.AddPeople(context.Background(), b.group.ID, role.ID, entries, true)
+		if seq != b.previewSeq {
+			return
+		}
+		b.previewActive = false
+		if err != nil {
+			return
+		}
+		b.previewSteps = res.Steps
+		b.renderStatic()
+	}()
+}
+
+func (b *AccessAddPeople) renderStatic() {
+	role := b.selectedRole()
+	lines := make([]string, 0, len(b.previewSteps)+2)
+	for _, s := range b.previewSteps {
+		lines = append(lines, access.StepLine(s, roleNameOf(role)))
 	}
 	if reach := access.ReachSentence(b.groups, b.group.ID); reach != "" {
 		lines = append(lines, reach)
@@ -352,46 +350,46 @@ func (b *AccessAddPeople) renderWhat(steps []access.Step, role *accessrequests.R
 	}
 }
 
-// prepare validates the dialog and returns the steps to apply. A non-empty
-// reason means nothing should be written and the status line shows it.
-func (b *AccessAddPeople) prepare() ([]access.Step, string) {
+func roleNameOf(r *accessrequests.Role) string {
+	if r == nil {
+		return ""
+	}
+	return r.Name
+}
+
+// prepareAdd validates the dialog and returns the group ID, role ID and
+// entry strings for the real call, or a reason. A non-empty reason means
+// nothing should be written and the status line shows it.
+func (b *AccessAddPeople) prepareAdd() (groupID, roleID string, entries []string, reason string) {
 	if b.entries == nil {
-		return nil, "Add at least one email address or @domain."
+		return "", "", nil, "Add at least one email address or @domain."
 	}
 	if b.entries.Invalid() {
-		reason := b.entryErr
-		if reason == "" {
-			reason = "That entry is not an email address or @domain."
+		r := b.entryErr
+		if r == "" {
+			r = "That entry is not an email address or @domain."
 		}
-		return nil, reason
+		return "", "", nil, r
 	}
 	if len(b.entries.Values()) == 0 {
-		return nil, "Add at least one email address or @domain."
+		return "", "", nil, "Add at least one email address or @domain."
 	}
-	entries, err := b.parsedEntries()
+	parsed, err := b.parsedEntries()
 	if err != nil {
-		return nil, err.Error()
+		return "", "", nil, err.Error()
 	}
 	role := b.selectedRole()
 	if role == nil {
 		if len(b.roleList) == 0 {
-			return nil, "This group has no roles yet."
+			return "", "", nil, "This group has no roles yet."
 		}
-		return nil, "Choose a role."
+		return "", "", nil, "Choose a role."
 	}
-	steps := access.PlanAdd(access.PlanInput{
-		Entries:     entries,
-		Group:       b.group,
-		RoleID:      role.ID,
-		RoleName:    role.Name,
-		Accounts:    b.accounts,
-		Memberships: b.memberships,
-		Groups:      b.groups,
-		Rules:       b.rules,
-	})
-	b.steps = steps
-	b.renderWhat(steps, role)
-	return steps, ""
+	strs := make([]string, len(parsed))
+	for i, e := range parsed {
+		strs[i] = e.String()
+	}
+	return b.group.ID, role.ID, strs, ""
 }
 
 func (b *AccessAddPeople) setStatus(msg string) {

@@ -1,9 +1,17 @@
 package pages
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/access"
+	"example.com/garnish/app/appsettings"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -207,5 +215,176 @@ func TestAccessPeopleAddPeopleButtonAndEmptyConfirmWritesNothing(t *testing.T) {
 	p.cancelAdd()
 	if p.addDialog.IsOpen() {
 		t.Error("cancel did not close the dialog")
+	}
+}
+
+type addPeopleServer struct {
+	*httptest.Server
+	mu        sync.Mutex
+	queries   []string
+	addCalls  []map[string]any
+	refuse    int
+	refuseMsg string
+}
+
+func newAddPeopleServer(t *testing.T, refuse int, refuseMsg string) *addPeopleServer {
+	t.Helper()
+	s := &addPeopleServer{refuse: refuse, refuseMsg: refuseMsg}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/access/add-people" {
+			var m map[string]any
+			_ = json.Unmarshal(body, &m)
+			s.mu.Lock()
+			s.addCalls = append(s.addCalls, m)
+			s.mu.Unlock()
+			if refuse != 0 && m["dry_run"] == false {
+				w.WriteHeader(refuse)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": refuseMsg})
+				return
+			}
+			entries, _ := m["entries"].([]any)
+			steps := make([]map[string]any, 0, len(entries))
+			for i, e := range entries {
+				kind := "invite"
+				if i == 0 {
+					kind = "membership"
+				}
+				steps = append(steps, map[string]any{"entry": e, "kind": kind})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"written": m["dry_run"] != true, "steps": steps})
+			return
+		}
+		var req struct {
+			Query string `json:"query"`
+		}
+		_ = json.Unmarshal(body, &req)
+		s.mu.Lock()
+		s.queries = append(s.queries, req.Query)
+		s.mu.Unlock()
+		q := req.Query
+		switch {
+		case strings.Contains(q, "groupRoles"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"groupRoles": []map[string]any{
+				{"id": "r-view", "groupId": "sales", "name": "viewer"},
+				{"id": "r-ed", "groupId": "sales", "name": "editor"},
+			}}})
+		case strings.Contains(q, "rolePermissions"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"rolePermissions": []map[string]any{
+				{"groupRoleId": "r-ed", "resource": "tickets", "action": "delete"},
+			}}})
+		case strings.Contains(q, "memberships"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"memberships": []map[string]any{}}})
+		case strings.Contains(q, "groups"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"groups": []map[string]any{
+				{"id": "sys", "name": "System", "path": "system", "kind": "system"},
+				{"id": "acme", "name": "Acme", "path": "system.acme", "kind": "user"},
+				{"id": "sales", "name": "Sales", "path": "system.acme.sales", "kind": "user"},
+			}}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{}})
+		}
+	}))
+	t.Cleanup(s.Server.Close)
+	return s
+}
+
+func waitForAddPeople(t *testing.T, cond func() bool, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func openAddPeopleDialog(t *testing.T, srv *addPeopleServer) *AccessPeople {
+	t.Helper()
+	if err := appsettings.Save(appsettings.Settings{ServerURL: srv.URL + "/query", APIKey: "token-1"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = appsettings.Save(appsettings.Settings{}) })
+	p := NewAccessPeople()
+	p.setGroups([]access.Group{
+		{ID: "sys", Name: "System", Path: "system", Kind: "system"},
+		{ID: "acme", Name: "Acme", Path: "system.acme", Kind: "user"},
+		{ID: "sales", Name: "Sales", Path: "system.acme.sales", Kind: "user"},
+	})
+	p.ShowGroup("sales")
+	waitForAddPeople(t, func() bool { return p.tree.Root() != nil }, "people tree")
+	p.openAdd()
+	if !p.addDialog.IsOpen() {
+		t.Fatal("dialog did not open")
+	}
+	waitForAddPeople(t, func() bool {
+		return len(p.addBody.roles.Options) == 2 && p.addBody.roles.Options[0] == "editor"
+	}, "role list")
+	return p
+}
+
+func TestAccessPeopleAddPeopleServerDrivenConfirm(t *testing.T) {
+	srv := newAddPeopleServer(t, 0, "")
+	p := openAddPeopleDialog(t, srv)
+	p.addBody.entries.SetValues([]string{"lee@acme.example", "bea@acme.example"})
+	p.addBody.onEntriesChanged()
+	p.addBody.roles.SetValue("editor")
+	p.addBody.onRoleChanged(inputs.RadioChangeEvent{Index: 0, Value: "editor"})
+	waitForAddPeople(t, func() bool {
+		return strings.Contains(p.addBody.what.Text, "lee@acme.example has an account and gets editor now") &&
+			strings.Contains(p.addBody.what.Text, "bea@acme.example has not signed in yet and gets editor at first sign-in")
+	}, "preview lines")
+	// One line per server step, followed by the reach sentence.
+	lines := strings.Split(p.addBody.what.Text, "\n")
+	if len(lines) < 3 || !strings.Contains(lines[2], "A role held here reaches Sales only") {
+		t.Fatalf("what lines = %v, want two step lines then the reach sentence", lines)
+	}
+	p.confirmAdd()
+	waitForAddPeople(t, func() bool { return !p.addDialog.IsOpen() }, "dialog close on written")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if len(srv.addCalls) != 2 {
+		t.Fatalf("add-people calls = %v, want one dry run and one real call", srv.addCalls)
+	}
+	if srv.addCalls[0]["dry_run"] != true || srv.addCalls[1]["dry_run"] != false {
+		t.Fatalf("dry_run flags = %v, want true then false", srv.addCalls)
+	}
+	if srv.addCalls[1]["group_id"] != "sales" || srv.addCalls[1]["role_id"] != "r-ed" {
+		t.Fatalf("real call = %v, want sales r-ed", srv.addCalls[1])
+	}
+	for _, q := range srv.queries {
+		if strings.Contains(q, "users") || strings.Contains(q, "createMemberships") || strings.Contains(q, "createSignupRules") {
+			t.Errorf("forbidden GraphQL request in add flow: %s", q)
+		}
+	}
+}
+
+func TestAccessPeopleAddPeopleRefusalsKeepDialogOpen(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		msg    string
+	}{
+		{http.StatusBadRequest, "invalid entry \"x\""},
+		{http.StatusForbidden, "you cannot add people here"},
+	} {
+		t.Run(tc.msg, func(t *testing.T) {
+			srv := newAddPeopleServer(t, tc.status, tc.msg)
+			p := openAddPeopleDialog(t, srv)
+			p.addBody.entries.SetValues([]string{"lee@acme.example"})
+			p.addBody.onEntriesChanged()
+			p.addBody.roles.SetValue("editor")
+			p.addBody.onRoleChanged(inputs.RadioChangeEvent{Index: 0, Value: "editor"})
+			waitForAddPeople(t, func() bool {
+				return strings.Contains(p.addBody.what.Text, "lee@acme.example has an account")
+			}, "preview line")
+			p.confirmAdd()
+			waitForAddPeople(t, func() bool { return p.addBody.status.Text == tc.msg }, "refusal status")
+			if !p.addDialog.IsOpen() {
+				t.Error("dialog closed on refusal")
+			}
+		})
 	}
 }
