@@ -25,11 +25,13 @@ import (
 type AccessPeople struct {
 	*core.BaseWidget
 
-	tree       *inputs.Tree
-	confirm    *dialogs.Dialog
-	confirmMsg *inputs.Label
-	addDialog  *dialogs.Dialog
-	addBody    *AccessAddPeople
+	tree         *inputs.Tree
+	confirm      *dialogs.Dialog
+	confirmMsg   *inputs.Label
+	addDialog    *dialogs.Dialog
+	addBody      *AccessAddPeople
+	personDialog *dialogs.Dialog
+	personBody   *AccessPerson
 
 	// onError reports a load or removal failure (the page shows it on its
 	// alert strip).
@@ -90,6 +92,11 @@ func NewAccessPeople() *AccessPeople {
 	p.confirmMsg, _ = core.FindByID(p, "people-remove-confirm-msg").(*inputs.Label)
 	p.addDialog, _ = core.FindByID(p, "people-add-dialog").(*dialogs.Dialog)
 	p.addBody, _ = core.FindByID(p, "access-add-people").(*AccessAddPeople)
+	p.personDialog, _ = core.FindByID(p, "people-person-dialog").(*dialogs.Dialog)
+	p.personBody, _ = core.FindByID(p, "access-person").(*AccessPerson)
+	if p.personDialog != nil {
+		p.personDialog.SubscribeDismissed(func() { p.ShowGroup(p.groupID) })
+	}
 	p.client = func() (*access.Client, error) {
 		cfg := appsettings.Load()
 		return access.New(cfg.ServerURL, cfg.DataToken())
@@ -234,6 +241,34 @@ func (p *AccessPeople) onRowAction(ev inputs.RowActionEvent) {
 		return
 	}
 	p.askRemove(m)
+}
+
+func (p *AccessPeople) openPerson(m access.Member) {
+	if p.personDialog == nil || p.personBody == nil {
+		return
+	}
+	p.personDialog.Title = displayName(m)
+	p.personBody.onChanged = func() { p.ShowGroup(p.groupID) }
+	if p.hasFixed {
+		p.personBody.setPerson(personFromMember(m))
+	} else {
+		p.personBody.Load(m.UserID)
+	}
+	p.personDialog.Show(pickerBounds(p))
+}
+
+func (p *AccessPeople) closePerson() {
+	if p.personDialog != nil {
+		p.personDialog.Close()
+	}
+	p.ShowGroup(p.groupID)
+}
+
+func personFromMember(m access.Member) access.Person {
+	return access.Person{
+		ID: m.UserID, Name: m.Name, Email: m.Email, Kind: m.Kind, Disabled: m.Disabled,
+		Memberships: []access.Member{m}, IdentitiesAvailable: false, KeysAvailable: false, GrantsAvailable: false,
+	}
 }
 
 func (p *AccessPeople) groupNameFor(id string) string {

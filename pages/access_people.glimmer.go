@@ -70,6 +70,13 @@ func (accessPeople *AccessPeople) Build() {
 	people_add_actions.AddChild(people_add_ok)
 	people_add_dialog.AddChild(people_add_actions)
 	accessPeople.AddChild(people_add_dialog)
+	people_person_dialog := dialogs.NewDialog("people-person-dialog")
+	people_person_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	people_person_dialog.Title = "Person"
+	people_person_dialog.MaxWidthVariant = dialogs.DialogMaxWidthMD
+	access_person := NewAccessPerson()
+	people_person_dialog.AddChild(access_person)
+	accessPeople.AddChild(people_person_dialog)
 
 	// Wires
 	people_tree.SubscribeRowAction(func(v inputs.RowActionEvent) { accessPeople.onRowAction(v) })
@@ -138,13 +145,18 @@ func (accessPeople *AccessPeople) cellFor(node *inputs.TreeNode, col int) core.W
 			layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
 			source, lock)
 	case 3:
+		open := inputs.NewButton("people-"+m.MembershipID+"-open", "Open")
+		open.SetVariant(theme.ButtonText)
+		open.SubscribeClicked(func() { accessPeople.openPerson(m) })
 		if !here || access.Managed(m) {
-			return nil
+			return open
 		}
 		remove := inputs.NewButton("people-"+m.MembershipID+"-remove", "Remove")
 		remove.SetVariant(theme.ButtonText)
 		remove.SubscribeClicked(func() { accessPeople.askRemove(m) })
-		return remove
+		return newCellBox("people-"+m.MembershipID+"-actions",
+			layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
+			open, remove)
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/access"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -93,16 +94,17 @@ func TestAccessPeopleManagedAndAboveOfferNoRemove(t *testing.T) {
 	if alice == nil {
 		t.Fatal("Alice row missing")
 	}
-	if got, ok := p.cellFor(alice, 3).(*inputs.Button); !ok || got.Text != "Remove" {
-		t.Fatalf("hand-added member action = %#v, want Remove button", p.cellFor(alice, 3))
+	aliceActions := findButtons(p.cellFor(alice, 3))
+	if !hasButtonText(aliceActions, "Open") || !hasButtonText(aliceActions, "Remove") {
+		t.Fatalf("hand-added member actions = %v, want Open and Remove", aliceActions)
 	}
 
 	rob := rowNode(p, "Rob")
 	if rob == nil {
 		t.Fatal("Rob row missing")
 	}
-	if got := p.cellFor(rob, 3); got != nil {
-		t.Errorf("managed member offered action %#v, want none", got)
+	if got := findButtons(p.cellFor(rob, 3)); len(got) != 1 || got[0].Text != "Open" {
+		t.Errorf("managed member actions = %v, want Open only", got)
 	}
 	box, ok := p.cellFor(rob, 2).(*cellBox)
 	if !ok {
@@ -122,9 +124,34 @@ func TestAccessPeopleManagedAndAboveOfferNoRemove(t *testing.T) {
 	if cara == nil {
 		t.Fatal("Cara row missing")
 	}
-	if got := p.cellFor(cara, 3); got != nil {
-		t.Errorf("above member offered action %#v, want none", got)
+	if got := findButtons(p.cellFor(cara, 3)); len(got) != 1 || got[0].Text != "Open" {
+		t.Errorf("above member actions = %v, want Open only", got)
 	}
+}
+
+func findButtons(w core.Widget) []*inputs.Button {
+	if b, ok := w.(*inputs.Button); ok {
+		return []*inputs.Button{b}
+	}
+	if box, ok := w.(*cellBox); ok {
+		var out []*inputs.Button
+		for _, k := range box.Children() {
+			if b, ok := k.(*inputs.Button); ok {
+				out = append(out, b)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func hasButtonText(bs []*inputs.Button, text string) bool {
+	for _, b := range bs {
+		if b.Text == text {
+			return true
+		}
+	}
+	return false
 }
 
 func TestAccessPeoplePreAttachedRowsCarryNoCellWidgets(t *testing.T) {

@@ -26,6 +26,9 @@ func init() {
 	projectwidgets.Builders["AccessPeople"] = func() core.Widget { return NewAccessPeople() }
 	projectwidgets.BuilderQualifiers["AccessPeople"] = "pages"
 	projectwidgets.BuilderSourcePaths["AccessPeople"] = "pages/access_people.glimmer.go"
+	projectwidgets.Builders["AccessPerson"] = func() core.Widget { return NewAccessPerson() }
+	projectwidgets.BuilderQualifiers["AccessPerson"] = "pages"
+	projectwidgets.BuilderSourcePaths["AccessPerson"] = "pages/access_person.glimmer.go"
 	projectwidgets.Builders["AuthGate"] = func() core.Widget { return NewAuthGate() }
 	projectwidgets.BuilderQualifiers["AuthGate"] = "pages"
 	projectwidgets.BuilderSourcePaths["AuthGate"] = "pages/auth_page.glimmer.go"

@@ -31,6 +31,8 @@ var allPages = []pageCase{
 	{name: "settings", path: "settings.glimmer.go", rootType: "Settings"},
 	{name: "wiki", path: "wiki.glimmer.go", rootType: "Wiki"},
 	{name: "access_add_people", path: "access_add_people.glimmer.go", rootType: "AccessAddPeople"},
+	{name: "access_person", path: "access_person.glimmer.go", rootType: "AccessPerson"},
+	{name: "access_people", path: "access_people.glimmer.go", rootType: "AccessPeople"},
 }
 
 // TestPages_GoreadParses: each .glimmer.go file must be parseable by goread,

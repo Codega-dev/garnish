@@ -1,0 +1,303 @@
+package pages
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"example.com/garnish/app/access"
+	"example.com/garnish/app/appsettings"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// AccessPerson is the dialog body for one account: header, memberships
+// across all groups, sign-in methods / API keys / AI client grants, and
+// the enable/disable account action. A list that is not available is
+// hidden; the Account button appears only when the keys list was
+// available.
+type AccessPerson struct {
+	*core.BaseWidget
+
+	name          *inputs.Label
+	email         *inputs.Label
+	chips         *inputs.Container
+	access        *inputs.Container
+	signin        *inputs.Container
+	signinTitle   *inputs.Label
+	account       *inputs.Container
+	accountTitle  *inputs.Label
+	accountButton *inputs.Button
+	status        *inputs.Label
+	confirm       *dialogs.Dialog
+	confirmMsg    *inputs.Label
+
+	client func() (*access.Client, error)
+
+	userID string
+	person access.Person
+	loaded bool
+
+	// pending: "disable"/"enable" or a key id for revoke.
+	pendingKind string
+	pendingKey  access.APIKey
+	// onRefusal reports a write refusal to the host page (status label).
+	onRefusal func(string)
+	// onChanged reports a successful change to the host page.
+	onChanged func()
+}
+
+func NewAccessPerson() *AccessPerson {
+	b := &AccessPerson{BaseWidget: core.NewBaseWidget("access-person")}
+	b.Build()
+	b.name, _ = core.FindByID(b, "access-person-name").(*inputs.Label)
+	b.email, _ = core.FindByID(b, "access-person-email").(*inputs.Label)
+	b.chips, _ = core.FindByID(b, "access-person-chips").(*inputs.Container)
+	b.access, _ = core.FindByID(b, "access-person-access").(*inputs.Container)
+	b.signin, _ = core.FindByID(b, "access-person-signin").(*inputs.Container)
+	b.signinTitle, _ = core.FindByID(b, "access-person-signin-title").(*inputs.Label)
+	b.account, _ = core.FindByID(b, "access-person-account").(*inputs.Container)
+	b.accountTitle, _ = core.FindByID(b, "access-person-account-title").(*inputs.Label)
+	b.accountButton, _ = core.FindByID(b, "access-person-account-button").(*inputs.Button)
+	b.status, _ = core.FindByID(b, "access-person-status").(*inputs.Label)
+	b.confirm, _ = core.FindByID(b, "access-person-confirm").(*dialogs.Dialog)
+	b.confirmMsg, _ = core.FindByID(b, "access-person-confirm-msg").(*inputs.Label)
+	b.client = func() (*access.Client, error) {
+		cfg := appsettings.Load()
+		return access.New(cfg.ServerURL, cfg.DataToken())
+	}
+	return b
+}
+
+// Load loads one user id.
+func (b *AccessPerson) Load(userID string) {
+	b.userID = userID
+	b.loaded = false
+	if b.status != nil {
+		b.status.SetText("")
+	}
+	go func() {
+		client, err := b.client()
+		if err != nil {
+			if b.status != nil {
+				b.status.SetText(err.Error())
+			}
+			return
+		}
+		p, err := client.Person(context.Background(), userID)
+		if err != nil {
+			if b.status != nil {
+				b.status.SetText(err.Error())
+			}
+			return
+		}
+		if b.userID == userID {
+			b.render(p)
+		}
+	}()
+}
+
+// setPerson renders a Person directly (tests).
+func (b *AccessPerson) setPerson(p access.Person) {
+	b.person = p
+	b.loaded = true
+	b.render(p)
+}
+
+func kindLabel(kind string) string {
+	switch kind {
+	case "service":
+		return "Service account"
+	case "plugin":
+		return "Plugin"
+	default:
+		return "Person"
+	}
+}
+
+func (b *AccessPerson) render(p access.Person) {
+	b.person = p
+	b.loaded = true
+	if b.name != nil {
+		b.name.SetText(p.Name)
+	}
+	if b.email != nil {
+		b.email.SetText(p.Email)
+	}
+	if b.chips != nil {
+		b.chips.SetVisible(true)
+		b.chips.ClearChildren()
+		b.chips.AddChild(inputs.NewStatusChip("access-person-kind", kindLabel(p.Kind), "", inputs.ToneNeutral))
+		state := "Active"
+		if p.Disabled {
+			state = "Disabled"
+		}
+		b.chips.AddChild(inputs.NewStatusChip("access-person-state", state, "", inputs.ToneNeutral))
+	}
+	if b.access != nil {
+		b.access.SetVisible(true)
+		b.access.ClearChildren()
+		if len(p.Memberships) == 0 {
+			b.access.AddChild(inputs.NewLabel("access-person-no-access", "Holds no role in any group."))
+		}
+		for _, m := range p.Memberships {
+			gp := m.GroupName
+			if m.GroupPath != "" {
+				segs := strings.Split(m.GroupPath, ".")
+				if len(segs) > 0 && m.GroupName != "" {
+					segs[len(segs)-1] = m.GroupName
+				}
+				gp = strings.Join(segs, " / ")
+			}
+			tone := inputs.ToneNeutral
+			if m.RoleException {
+				tone = inputs.ToneWarning
+			}
+			kids := []core.Widget{
+				inputs.NewLabel("access-person-membership-"+m.MembershipID+"-group", gp),
+				inputs.NewStatusChip("access-person-membership-"+m.MembershipID+"-role", m.RoleName, "", tone),
+			}
+			if m.RoleDenies {
+				kids = append(kids, inputs.NewStatusChip("access-person-membership-"+m.MembershipID+"-deny", "Has deny rules", "", inputs.ToneWarning))
+			}
+			kids = append(kids, inputs.NewLabel("access-person-membership-"+m.MembershipID+"-source", access.SourceWords(m)))
+			b.access.AddChild(newCellBox("access-person-membership-"+m.MembershipID,
+				layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)), kids...))
+		}
+	}
+	// Sign-in: identities, keys, grants. Hide unavailable lists.
+	if b.signin != nil {
+		b.signin.ClearChildren()
+		if p.IdentitiesAvailable {
+			for _, id := range p.Identities {
+				b.signin.AddChild(inputs.NewLabel("access-person-identity-"+id.Provider, fmt.Sprintf("%s — %s", id.Provider, id.Created)))
+			}
+		}
+		if p.KeysAvailable {
+			for _, k := range p.Keys {
+				revoke := inputs.NewButton("access-person-key-"+k.ID+"-revoke", "Revoke")
+				revoke.SetVariant(theme.ButtonText)
+				key := k
+				revoke.SubscribeClicked(func() { b.askRevoke(key) })
+				b.signin.AddChild(newCellBox("access-person-key-"+k.ID,
+					layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
+					inputs.NewLabel("access-person-key-"+k.ID+"-name", k.Name), revoke))
+			}
+		}
+		if p.GrantsAvailable {
+			for _, g := range p.Grants {
+				b.signin.AddChild(inputs.NewLabel("access-person-grant-"+g.ClientName, fmt.Sprintf("%s — %s", g.ClientName, g.Created)))
+			}
+		}
+	}
+	anySignin := p.IdentitiesAvailable || p.KeysAvailable || p.GrantsAvailable
+	if b.signinTitle != nil {
+		b.signinTitle.SetVisible(anySignin)
+	}
+	if b.signin != nil {
+		b.signin.SetVisible(anySignin)
+	}
+	// Account section only when keys available.
+	showAccount := p.KeysAvailable
+	if b.accountTitle != nil {
+		b.accountTitle.SetVisible(showAccount)
+	}
+	if b.account != nil {
+		b.account.SetVisible(showAccount)
+	}
+	if showAccount && b.accountButton != nil {
+		if p.Disabled {
+			b.accountButton.SetText("Enable account")
+		} else {
+			b.accountButton.SetText("Disable account")
+		}
+	}
+}
+
+func (b *AccessPerson) askToggleAccount() {
+	if !b.loaded || !b.person.KeysAvailable {
+		return
+	}
+	b.pendingKey = access.APIKey{}
+	if b.person.Disabled {
+		b.pendingKind = "enable"
+		if b.confirmMsg != nil {
+			b.confirmMsg.SetText(fmt.Sprintf("Enable %s? They can sign in again.", b.person.Name))
+		}
+	} else {
+		b.pendingKind = "disable"
+		if b.confirmMsg != nil {
+			b.confirmMsg.SetText(fmt.Sprintf("Disable %s? They can no longer sign in, and their sessions and API keys stop working.", b.person.Name))
+		}
+	}
+	if b.confirm != nil {
+		b.confirm.Show(pickerBounds(b))
+	}
+}
+
+func (b *AccessPerson) askRevoke(k access.APIKey) {
+	b.pendingKind = "revoke"
+	b.pendingKey = k
+	if b.confirmMsg != nil {
+		b.confirmMsg.SetText(fmt.Sprintf("Revoke the key %s? Anything using it stops working.", k.Name))
+	}
+	if b.confirm != nil {
+		b.confirm.Show(pickerBounds(b))
+	}
+}
+
+func (b *AccessPerson) cancelConfirm() {
+	b.pendingKind = ""
+	b.pendingKey = access.APIKey{}
+	if b.confirm != nil {
+		b.confirm.Close()
+	}
+}
+
+func (b *AccessPerson) confirmPending() {
+	kind := b.pendingKind
+	key := b.pendingKey
+	b.pendingKind = ""
+	b.pendingKey = access.APIKey{}
+	if b.confirm != nil {
+		b.confirm.Close()
+	}
+	if kind == "" {
+		return
+	}
+	client, err := b.client()
+	if err != nil {
+		b.showStatus(err.Error())
+		return
+	}
+	go func() {
+		switch kind {
+		case "disable":
+			err = client.SetDisabled(context.Background(), b.userID, true)
+		case "enable":
+			err = client.SetDisabled(context.Background(), b.userID, false)
+		case "revoke":
+			err = client.RevokeKey(context.Background(), key.ID)
+		}
+		if err != nil {
+			b.showStatus(err.Error())
+			if b.onRefusal != nil {
+				b.onRefusal(err.Error())
+			}
+			return
+		}
+		if b.onChanged != nil {
+			b.onChanged()
+		}
+		b.Load(b.userID)
+	}()
+}
+
+func (b *AccessPerson) showStatus(msg string) {
+	if b.status != nil {
+		b.status.SetText(msg)
+	}
+}

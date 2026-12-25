@@ -51,6 +51,26 @@ words live in `app/access` so the page only wires them.
   and writes nothing. On success the dialog closes and the people list
   reloads; on a server refusal the dialog stays open showing the server's
   reason, and any steps already written stay written.
+- Every member row (both sections) has an "Open" action opening the
+  person dialog (`AccessPerson`, `pages/access_person.go` laid out by
+  `pages/access_person.glimmer.go`) titled with the person's name. The
+  dialog shows the header (name, email, kind chip "Person" /
+  "Service account" / "Plugin", "Active" or "Disabled"), an "Access"
+  section with one row per membership across all groups (group path
+  names joined by " / ", role chip with the exception and "Has deny
+  rules" marks, `access.SourceWords`; "Holds no role in any group."
+  when there are none), a "Sign-in" section with linked identities,
+  API keys (row action "Revoke") and AI client grants, and an
+  "Account" section with one button: "Disable account" for an active
+  account, "Enable account" for a disabled one. A list that is not
+  available is hidden, and when all three are hidden the whole
+  "Sign-in" section is hidden. The "Account" button is shown only when
+  the API keys list was available (the same root grant gates both).
+  Disable asks "Disable <name>? They can no longer sign in, and their
+  sessions and API keys stop working."; revoke asks "Revoke the key
+  <key name>? Anything using it stops working." A refusal shows the
+  server's reason in the dialog and changes nothing; success reloads
+  the view. Closing the dialog reloads the people list.
 - A planned step is one per entry: an address with an account gets a
   membership now (their open sessions end and they sign in again), an
   account already holding that role here changes nothing, an address with no
@@ -90,6 +110,16 @@ words live in `app/access` so the page only wires them.
 - `DeleteMembership` deletes only the confirmed membership id. A server
   refusal returns its reason and the page shows it on the alert without
   reloading the rows.
+- `Person` loads one account (name, email, kind, disabled, created),
+  its memberships across all groups as `[]Member`, its linked
+  identities (`oAuthIdentities`: provider, created), its API keys
+  (`apiKeys`: id, name, last used, expires; never a key or hash) and
+  its non-revoked AI client grants (`oAuthGrants` with the client's
+  registered name from `oAuthClients`, created, expires). Each of the
+  four lists is fetched separately, and a server refusal of one list
+  marks that list as not available without failing the others.
+  `SetDisabled` writes `updateUsers`; `RevokeKey` writes
+  `deleteApiKeys`.
 
 ## States
 

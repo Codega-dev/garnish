@@ -1,0 +1,83 @@
+// Edit this file visually:
+//
+//	GARNISH_OPEN=pages/access_person.glimmer.go go run ./cmd/garnish
+package pages
+
+import (
+	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// Build lays out this widget's initial child tree. Garnish reads and
+// rewrites this method in place — anything else in the file (the struct
+// definition, helpers, comments, imports you've added) is preserved.
+func (accessPerson *AccessPerson) Build() {
+	accessPerson.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	access_person_header := inputs.NewContainer("access-person-header")
+	access_person_header.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	access_person_name := inputs.NewLabel("access-person-name", "")
+	access_person_name.Typography = theme.UITextStyleTitle
+	access_person_header.AddChild(access_person_name)
+	access_person_email := inputs.NewLabel("access-person-email", "")
+	access_person_header.AddChild(access_person_email)
+	access_person_chips := inputs.NewContainer("access-person-chips")
+	access_person_chips.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	access_person_chips.SetVisible(false)
+	access_person_header.AddChild(access_person_chips)
+	accessPerson.AddChild(access_person_header)
+	access_person_access_title := inputs.NewLabel("access-person-access-title", "Access")
+	access_person_access_title.Typography = theme.UITextStyleTitle
+	accessPerson.AddChild(access_person_access_title)
+	access_person_access := inputs.NewContainer("access-person-access")
+	access_person_access.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	access_person_access.SetVisible(false)
+	accessPerson.AddChild(access_person_access)
+	access_person_signin_title := inputs.NewLabel("access-person-signin-title", "Sign-in")
+	access_person_signin_title.Typography = theme.UITextStyleTitle
+	accessPerson.AddChild(access_person_signin_title)
+	access_person_signin := inputs.NewContainer("access-person-signin")
+	access_person_signin.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	access_person_signin.SetVisible(false)
+	accessPerson.AddChild(access_person_signin)
+	access_person_account_title := inputs.NewLabel("access-person-account-title", "Account")
+	access_person_account_title.Typography = theme.UITextStyleTitle
+	accessPerson.AddChild(access_person_account_title)
+	access_person_account := inputs.NewContainer("access-person-account")
+	access_person_account.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	access_person_status := inputs.NewLabel("access-person-status", "")
+	access_person_status.Typography = theme.UITextStyleCaption
+	access_person_account.AddChild(access_person_status)
+	access_person_account_button := inputs.NewButton("access-person-account-button", "Disable account")
+	catalog.ApplyVariant(access_person_account_button, "Button", "Filled")
+	access_person_account.AddChild(access_person_account_button)
+	accessPerson.AddChild(access_person_account)
+	access_person_confirm := dialogs.NewDialog("access-person-confirm")
+	access_person_confirm.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	access_person_confirm.Title = "Confirm"
+	access_person_confirm.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	access_person_confirm_msg := inputs.NewLabel("access-person-confirm-msg", "")
+	access_person_confirm_msg.Wrap = true
+	access_person_confirm.AddChild(access_person_confirm_msg)
+	access_person_confirm_actions := inputs.NewContainer("access-person-confirm-actions")
+	access_person_confirm_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	access_person_confirm_actions.SetLayoutCrossAlign(core.AlignEnd)
+	access_person_confirm_spacer := inputs.NewSpacer("access-person-confirm-spacer")
+	access_person_confirm_actions.AddChild(access_person_confirm_spacer)
+	access_person_confirm_cancel := inputs.NewButton("access-person-confirm-cancel", "Cancel")
+	catalog.ApplyVariant(access_person_confirm_cancel, "Button", "Text")
+	access_person_confirm_actions.AddChild(access_person_confirm_cancel)
+	access_person_confirm_ok := inputs.NewButton("access-person-confirm-ok", "Confirm")
+	catalog.ApplyVariant(access_person_confirm_ok, "Button", "Filled")
+	access_person_confirm_actions.AddChild(access_person_confirm_ok)
+	access_person_confirm.AddChild(access_person_confirm_actions)
+	accessPerson.AddChild(access_person_confirm)
+
+	// Wires
+	access_person_account_button.SubscribeClicked(func() { accessPerson.askToggleAccount() })
+	access_person_confirm_cancel.SubscribeClicked(func() { accessPerson.cancelConfirm() })
+	access_person_confirm_ok.SubscribeClicked(func() { accessPerson.confirmPending() })
+}
