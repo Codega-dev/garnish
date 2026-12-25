@@ -2290,6 +2290,14 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).GridEdit = v.(bool) },
 			},
 			{Name: "Mutator", GoType: "inputs.RowMutator",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(inputs.RowMutator)
+					if !ok {
+						return false
+					}
+					w.(*files.FileExplorer).SetMutator(x)
+					return true
+				},
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).Mutator },
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).Mutator = v.(inputs.RowMutator) },
 			},
@@ -8955,6 +8963,14 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).GridEdit = v.(bool) },
 			},
 			{Name: "Mutator", GoType: "inputs.RowMutator",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(inputs.RowMutator)
+					if !ok {
+						return false
+					}
+					w.(*inputs.Tree).SetMutator(x)
+					return true
+				},
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).Mutator },
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).Mutator = v.(inputs.RowMutator) },
 			},
@@ -11144,6 +11160,9 @@ func isZero_inputs_TreeNode(x inputs.TreeNode) bool {
 	if !(x.HasUnloadedChildren == false) {
 		return false
 	}
+	if !(x.Dimmed == false) {
+		return false
+	}
 	if !(x.IsSubheader == false) {
 		return false
 	}
@@ -12805,6 +12824,9 @@ func fromMap_inputs_TreeNode(m map[string]any) inputs.TreeNode {
 	if raw, ok := m["HasUnloadedChildren"]; ok {
 		x.HasUnloadedChildren = conv_bool(raw)
 	}
+	if raw, ok := m["Dimmed"]; ok {
+		x.Dimmed = conv_bool(raw)
+	}
 	if raw, ok := m["IsSubheader"]; ok {
 		x.IsSubheader = conv_bool(raw)
 	}
@@ -12848,6 +12870,7 @@ func toMap_inputs_TreeNode(x inputs.TreeNode) map[string]any {
 	}
 	m["Record"] = x.Record
 	m["HasUnloadedChildren"] = x.HasUnloadedChildren
+	m["Dimmed"] = x.Dimmed
 	m["IsSubheader"] = x.IsSubheader
 	m["Icon"] = x.Icon
 	m["IsSeparator"] = x.IsSeparator
