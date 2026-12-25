@@ -42,18 +42,21 @@ type Server struct {
 	URL  string // the origin
 	Subs wstest.Server
 
-	mu       sync.Mutex
-	srv      *httptest.Server
-	Pages    map[string]map[string]string // draft ("" published) → path → source
-	Drafts   map[string]*Draft
-	Access   map[string]any // wiki.access's answer
-	Schema   string         // wiki.meta_schema's answer
-	History  []map[string]any
-	Signs    map[string]any // wiki.signatures.state's answer
-	Views    []map[string]string
-	Images   map[string][]byte // by repo path, every draft alike
-	PDFBytes []byte            // wiki.pdf's file; nil: the handler is not served
-	Quiet    bool              // publish no events
+	mu      sync.Mutex
+	srv     *httptest.Server
+	Pages   map[string]map[string]string // draft ("" published) → path → source
+	Drafts  map[string]*Draft
+	Access  map[string]any // wiki.access's answer
+	Schema  string         // wiki.meta_schema's answer
+	History []map[string]any
+	Signs   map[string]any // wiki.signatures.state's answer
+	Views   []map[string]string
+	Images  map[string][]byte // by repo path, every draft alike
+	// ReadOnly answers as the plugin does over its server backend, which only
+	// reads: what needs more is refused, and Images are files of the Files store.
+	ReadOnly bool
+	PDFBytes []byte // wiki.pdf's file; nil: the handler is not served
+	Quiet    bool   // publish no events
 	// Reviews are the stored reviews: draft → page → JSON. Now is the clock their
 	// times come from; it moves on by a second with each change.
 	Reviews map[string]map[string]string
@@ -281,7 +284,23 @@ func (s *Server) query(q string, req map[string]any) map[string]any {
 		}
 		return map[string]any{"users": out}
 	}
-	return map[string]any{"files": []any{}, "folders": []any{}}
+	files, folders := []any{}, []any{}
+	if s.ReadOnly {
+		seen := map[string]bool{"": true}
+		for name := range s.Images {
+			at := ""
+			segs := strings.Split(name, "/")
+			for _, seg := range segs[:len(segs)-1] {
+				up := at
+				if at = path.Join(at, seg); !seen[at] {
+					seen[at] = true
+					folders = append(folders, map[string]any{"id": at, "parentId": up, "name": seg})
+				}
+			}
+			files = append(files, map[string]any{"id": name, "folderId": at, "filename": path.Base(name), "confirmedAt": "2026-12-01T00:00:00Z"})
+		}
+	}
+	return map[string]any{"files": files, "folders": folders}
 }
 
 func (s *Server) handle(op string, req map[string]any, caller string) (any, func()) {
@@ -293,6 +312,15 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 	p := str(req, "path")
 	if p == "" && str(req, "slug") != "" {
 		p = str(req, "slug") + ".md"
+	}
+	if s.ReadOnly {
+		switch op {
+		case "tree", "page", "meta_schema", "page_path", "inbound", "views.describe", "pdf":
+		case "access":
+			return map[string]any{"read": true, "edit": false, "publish": false}, nil
+		default:
+			return refusal{"HANDLER_ERROR", `wiki: this needs the git backend: the store has no "drafts" capability`}, nil
+		}
 	}
 	switch op {
 	case "tree":

@@ -38,6 +38,17 @@ var (
 	_ files.Batcher = (*pageFS)(nil)
 )
 
+// ReadDir implements files.FS. The explorer lists the root as soon as it is wired;
+// until the page starts that waits.
+func (f *pageFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error)) {
+	list := func() { f.View.ReadDir(p, ref, done) }
+	if !f.p.started {
+		f.p.unlisted = append(f.p.unlisted, list)
+		return
+	}
+	list()
+}
+
 // WriteFile implements files.FS.
 func (f *pageFS) WriteFile(p string, data []byte, done func(error)) {
 	f.WriteBatch([]files.BatchOp{{Kind: files.BatchWrite, Path: p, Data: data}}, func(r files.BatchResult) {
@@ -167,6 +178,10 @@ func plain(err error) string {
 		return count(len(invalid.NewErrors), "problem") + " to fix first"
 	case errors.Is(err, wikifs.ErrMoved):
 		return "the draft was changed at the same moment"
+	case errors.Is(err, wikifs.ErrReadOnlyStore):
+		return "this wiki is kept where its pages can only be read"
+	case errors.Is(err, wikifs.ErrSignedOut):
+		return "nobody is signed in"
 	case errors.Is(err, wikifs.ErrNoDraft):
 		return "published pages are changed in a draft"
 	case errors.Is(err, wikifs.ErrNotServed):

@@ -29,6 +29,12 @@ var (
 	// ErrNotServed marks a *PluginError for a handler the server does not have,
 	// because the plugin is older or not running.
 	ErrNotServed = errors.New("wiki: the server does not offer this")
+	// ErrReadOnlyStore marks a *PluginError for what the wiki cannot do because its
+	// pages are kept where the plugin only reads (its server backend): it has no
+	// drafts, no history and no image names of its own.
+	ErrReadOnlyStore = errors.New("wiki: the wiki's pages are kept where they can only be read")
+	// ErrSignedOut answers every call while there is no token. Nothing was sent.
+	ErrSignedOut = errors.New("wiki: nobody is signed in")
 	// ErrNotPage refuses a write of something that is not a .md page.
 	ErrNotPage = errors.New("wiki: only .md pages can be written")
 	// ErrNotUTF8 refuses bytes that are not UTF-8, which would be altered.
@@ -62,6 +68,9 @@ func (e *PluginError) Is(target error) bool {
 		return e.Code == codeNotFound
 	case ErrNotServed:
 		return e.Status == http.StatusServiceUnavailable
+	case ErrReadOnlyStore:
+		// The plugin gives this no code; the words are its errDraftsNeedGit.
+		return e.Status == http.StatusBadGateway && strings.Contains(e.Message, "needs the git backend")
 	case fs.ErrPermission:
 		return e.Status == http.StatusForbidden || e.Code == codeNotAllowed
 	}

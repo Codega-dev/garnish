@@ -77,6 +77,8 @@ type Page struct {
 	atAnchor  string
 	newRef    bool            // the draft changed since the address was given
 	opening   opening         // the page last asked for while it is read, and the heading wanted in it
+	early     *place          // an address that came while nobody was signed in
+	unlisted  []func()        // folders the explorer asked for before the page started
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
@@ -140,6 +142,13 @@ func New(opts Options) *Page {
 	return p
 }
 
+// SetOptions replaces the options given to New, for a host whose layout builds
+// the page before the host knows them. Call it before Wire.
+func (p *Page) SetOptions(o Options) {
+	p.opts = o
+	p.sync()
+}
+
 // newWikiDocs is the document page as page.glimmer.go declares it.
 func newWikiDocs() *docpage.Page { return docpage.New() }
 
@@ -188,7 +197,9 @@ func (p *Page) find(id string) *core.BaseWidget {
 	return w.Base()
 }
 
-// Wire binds the page to its server. Call it once, before the page is shown.
+// Wire binds the page to its server. Call it once, before the page is shown. While
+// the binding has no token nobody is signed in: the page asks the server for
+// nothing, and an address waits until Retarget brings one.
 func (p *Page) Wire(b Binding) {
 	p.docs.Options = docpage.Options{
 		CollabChannel:     p.channel,
@@ -215,9 +226,19 @@ func (p *Page) Wire(b Binding) {
 
 // Retarget binds the page to another server, person or token. A new token for
 // the same person on the same server keeps every tab. Anything else starts
-// afresh: the tabs close, so a host asks about HasUnsavedChanges first.
+// afresh: the tabs close, so a host calls Leave first. Without a token the person
+// has signed out: everything stops and the tabs stay for when they are back.
 func (p *Page) Retarget(b Binding) {
 	old := p.bind
+	if b.Token == "" && old.Token != "" {
+		p.bind.Token, p.bind.Relay = "", nil
+		p.wiki.SetToken("")
+		if p.stopLive != nil {
+			p.stopLive()
+			p.stopLive = nil
+		}
+		return
+	}
 	if b.Endpoint == old.Endpoint && b.Viewer.ID == old.Viewer.ID && old.Viewer.ID != "" {
 		p.bind = b
 		p.wiki.SetToken(b.Token)
@@ -226,15 +247,34 @@ func (p *Page) Retarget(b Binding) {
 		if p.started {
 			p.listen()
 			p.refresh()
+			p.followEarly()
 		}
 		return
 	}
 	p.connect(b)
-	if p.started {
+	if p.started && b.Token != "" {
 		p.load()
-		p.openHome()
+		if !p.followEarly() {
+			p.openHome()
+		}
 	}
 }
+
+// followEarly opens the address that came while nobody was signed in.
+func (p *Page) followEarly() bool {
+	pl := p.early
+	p.early = nil
+	if pl != nil {
+		p.follow(*pl)
+	}
+	return pl != nil
+}
+
+// Leave runs next once nothing unsaved would be lost by leaving the wiki: at
+// once, after a save that succeeded, or after the person chose to discard what is
+// not saved. cancel, which may be nil, runs when they stay. The questions show in
+// the page, so a host raises it first.
+func (p *Page) Leave(next, cancel func()) { p.guard(next, cancel) }
 
 // SetViewer names the signed-in person, for a host that learns who it is after
 // Wire.
@@ -263,12 +303,16 @@ func (p *Page) connect(b Binding) {
 // start asks the server for everything the page shows, the first time it is
 // needed.
 func (p *Page) start() {
-	if p.started || !p.wired {
+	if p.started || !p.wired || p.bind.Token == "" {
 		return
 	}
 	p.started = true
+	for _, list := range p.unlisted {
+		list()
+	}
+	p.unlisted = nil
 	p.load()
-	if !p.routeAtStart() {
+	if !p.followEarly() && !p.routeAtStart() {
 		p.openHome()
 	}
 }
@@ -308,6 +352,7 @@ func (p *Page) useRef(ref files.Ref) {
 	p.reading, p.wanted = map[string]bool{}, ""
 	p.metas, p.heads = map[string]*editors.MetaPanel{}, map[string][]heading{}
 	p.applyMode()
+	p.unlisted = nil
 	backend := &pageFS{View: p.view, p: p}
 	if p.wired {
 		p.docs.Rebind(backend, "/")

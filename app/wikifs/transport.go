@@ -27,6 +27,9 @@ func (w *WikiFS) call(c conn, op string, req, out any) error {
 // callWith is call under ctx, with extra request headers.
 func (w *WikiFS) callWith(ctx context.Context, c conn, op string, header map[string]string, req, out any) error {
 	handler := "wiki." + op
+	if c.token == "" {
+		return fmt.Errorf("%s: %w", handler, ErrSignedOut)
+	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return fmt.Errorf("%s: %w", handler, err)
@@ -40,9 +43,7 @@ func (w *WikiFS) callWith(ctx context.Context, c conn, op string, header map[str
 		for k, v := range header {
 			r.Header.Set(k, v)
 		}
-		if c.token != "" {
-			r.Header.Set("Authorization", "Bearer "+c.token)
-		}
+		r.Header.Set("Authorization", "Bearer "+c.token)
 		return r, nil
 	})
 	if err != nil {
