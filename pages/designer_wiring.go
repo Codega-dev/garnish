@@ -769,6 +769,15 @@ func (d *Designer) populateCanvasTabs(slot core.Widget) {
 	d.OpenCanvasTab("")
 }
 
+// addCanvasTab appends a tab to the canvas strip and returns its index.
+// It is the single AddTab site for the strip: file tabs (OpenCanvasTab)
+// and design tabs (OpenDesignTab) both go through it.
+func (d *Designer) addCanvasTab(label string, page core.Widget) int {
+	idx := d.canvasTabs.Stack().Count()
+	d.canvasTabs.AddTab(label, page)
+	return idx
+}
+
 // OpenCanvasTab opens path in a new canvas tab. If a tab is already open
 // for path, it activates that tab instead. Pass "" for an untitled tab.
 // Publishes raiseRequested so listeners (typically MainPage) can surface
@@ -884,7 +893,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 		}
 		return cellFieldOptions(cols, schemaFields)
 	}
-	d.canvasTabs.AddTab(canvasTabLabel(path), c)
+	d.addCanvasTab(canvasTabLabel(path), c)
 	dot := inputs.NewBadge(d.canvasTabs.ID() + "_dirty_" + strconv.Itoa(idx))
 	dot.SetDot()
 	dot.SetColor(theme.Active().Tokens.Primary)

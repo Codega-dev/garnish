@@ -6,6 +6,12 @@ import (
 	"github.com/ricochet2200/glimmer/predicate"
 )
 
+// DesignRow is a designs-list row's record: the map[string]any the
+// DesignActivated signal delivers. An alias, so the catalog's signal
+// declaration can name the payload type (gowrite qualifies bare type
+// names with the sender's package).
+type DesignRow = map[string]any
+
 // DesignsList is the designs list card: the New design button and the
 // designs tree, moved from the former Designs destination into the
 // Designer's left pane. It reads the typed designs table (kind, name,
@@ -21,8 +27,9 @@ type DesignsList struct {
 }
 
 // NewDesignsList constructs the card: Build() installs the designer-defined
-// layout (button, tree, bindings). The New design button is declared at its
-// label's width at the leading edge (SetStretch(0, 0) in Build).
+// layout (button, tree, bindings). The New design button keeps its label's
+// width at the leading edge: no SetStretch call, so its stretch weight is
+// the default zero.
 func NewDesignsList() *DesignsList {
 	list := &DesignsList{BaseWidget: core.NewBaseWidget("designs-list")}
 	list.Build()
@@ -40,6 +47,12 @@ func (l *DesignsList) SubscribeDesignActivated(fn func(row map[string]any)) func
 // design button is pressed. Returns an unsubscribe handle.
 func (l *DesignsList) SubscribeNewDesignRequested(fn func()) func() {
 	return l.newRequested.Subscribe(func(struct{}) { fn() })
+}
+
+// requestNew publishes a new-design request for the host to show the
+// design-intake chat.
+func (l *DesignsList) requestNew() {
+	l.newRequested.Publish(struct{}{})
 }
 
 // rowActivated publishes the clicked row's record for the host to open.

@@ -49,6 +49,8 @@ func (designer *Designer) Build() {
 	designer_left_designs := core.NewBaseWidget("designer-left-designs")
 	designer_left_designs.SetLayout(layout.NewVerticalLayout(0))
 	designer_left_designs.SetStretch(1, 1)
+	// Wires: a design row activation opens its design tab; a New design
+	// request shows the strip's New design tab.
 	designs_list := cards.NewDesignsList()
 	designer_left_designs.AddChild(designs_list)
 	designer_left_tabs.AddTab("Designs", designer_left_designs)
@@ -102,4 +104,8 @@ func (designer *Designer) Build() {
 	canvas_page_center.AddChild(canvas_page_side_tabs)
 	canvas_page_outer.AddChild(canvas_page_center)
 	designer.AddChild(canvas_page_outer)
+
+	// Wires
+	designs_list.SubscribeDesignActivated(func(v cards.DesignRow) { designer.designActivated(v) })
+	designs_list.SubscribeNewDesignRequested(func() { designer.showNewDesignTab() })
 }

@@ -24,5 +24,9 @@ func init() {
 		ImportPath:  "example.com/garnish/cards",
 		New:         func(string) core.Widget { return NewDesignsList() },
 		Fields:      []catalog.FieldSpec{},
+		Signals: []catalog.SignalEntry{
+			{Name: "DesignActivated", ParamType: "DesignRow"},
+			{Name: "NewDesignRequested"},
+		},
 	})
 }

@@ -66,12 +66,11 @@ func (d *Designer) OpenDesignTab(id string, row map[string]any) {
 	if pv := panel.Page(); pv != nil {
 		pv.OnOpenCanvas = d.OpenCanvasTab
 	}
-	idx := d.canvasTabs.Stack().Count()
 	name := designRowName(row)
 	if name == "" {
 		name = "Design"
 	}
-	d.canvasTabs.AddTab(name, panel)
+	idx := d.addCanvasTab(name, panel)
 	if kind, ok := row["designKind"].(string); ok {
 		if icon := designKindIcon(kind); icon != "" {
 			d.canvasTabs.SetTabIcon(idx, icon)
@@ -144,16 +143,13 @@ func (d *Designer) designActivated(row map[string]any) {
 
 // populateSideTabs resolves the right-hand strip and hides its New design
 // tab until a new-design request shows it. The hide is runtime state, not
-// declared in Build: the emitter does not model SetTabHidden.
+// declared in Build: the emitter does not model SetTabHidden. The
+// designs-list subscriptions live in Build() as wires; this only resolves
+// the strip handle.
 func (d *Designer) populateSideTabs() {
 	if w, ok := core.FindByID(d, "canvas-page-side-tabs").(*inputs.TabView); ok && w != nil {
 		d.sideTabs = w
 		d.sideTabs.SetTabHidden(d.sideTabs.RailLen()-1, true)
-	}
-	list, _ := core.FindByID(d, "designs-list").(*cards.DesignsList)
-	if list != nil {
-		list.SubscribeDesignActivated(d.designActivated)
-		list.SubscribeNewDesignRequested(func() { d.showNewDesignTab() })
 	}
 }
 

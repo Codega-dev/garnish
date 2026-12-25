@@ -33,7 +33,6 @@ func (designsList *DesignsList) Build() {
 	designs_open_chat := inputs.NewButton("designs-open-chat", "New design")
 	catalog.ApplyVariant(designs_open_chat, "Button", "Outlined")
 	designs_open_chat.SetIconName("comment")
-	designs_open_chat.SetStretch(0, 0)
 	designs_list_head.AddChild(designs_open_chat)
 	designs_list_head_spacer := inputs.NewSpacer("designs-list-head-spacer")
 	designs_list_head_spacer.SetStretch(1, 0)
@@ -54,7 +53,7 @@ func (designsList *DesignsList) Build() {
 	// Wires
 	designs_tree.SubscribeRowClicked(func(v inputs.RowActivated) { designsList.rowActivated(v) })
 	designs_tree.SubscribeActivated(func(v inputs.RowActivated) { designsList.rowActivated(v) })
-	designs_open_chat.SubscribeClicked(func() { designsList.newRequested.Publish(struct{}{}) })
+	designs_open_chat.SubscribeClicked(func() { designsList.requestNew() })
 
 	designsList.bindData()
 }
