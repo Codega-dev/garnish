@@ -634,8 +634,9 @@ func TestWorkflowStatePanel_RoutesStampOneRowPerDraft(t *testing.T) {
 
 // typeRouteWhen edits a stamped row's when-editor the way an operator
 // does: type a field label into the condition's field picker and commit
-// it, then type the operand into its value field. The editor publishes
-// Changed, which the row's wire lands in the draft.
+// it, then type the operand into its value segment, committing it
+// through the value combo as an operator does with Enter. The editor
+// publishes Changed, which the row's wire lands in the draft.
 func typeRouteWhen(t *testing.T, ed *inputs.RuleEditor, field, value string) {
 	t.Helper()
 	if ed == nil {
@@ -648,6 +649,11 @@ func typeRouteWhen(t *testing.T, ed *inputs.RuleEditor, field, value string) {
 		}
 		f.Trigger().SetText(field)
 		f.CommitPendingText()
+	}
+	if cb := findDescendant[*inputs.ComboBox](ed, "-value-"); cb != nil {
+		cb.Trigger().SetText(value)
+		cb.CommitPendingText()
+		return
 	}
 	v := findDescendant[*inputs.TextInput](ed, "-value-")
 	if v == nil {
