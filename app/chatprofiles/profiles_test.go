@@ -7,22 +7,22 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/garnish/app/chatloop"
+	"github.com/ricochet2200/glimmer/llmchat"
 )
 
 // listSource is a fixed tool list; it records nothing.
 type listSource []string
 
-func (s listSource) Tools(context.Context) []chatloop.Tool {
-	out := make([]chatloop.Tool, 0, len(s))
+func (s listSource) Tools(context.Context) ([]llmchat.Tool, error) {
+	out := make([]llmchat.Tool, 0, len(s))
 	for _, n := range s {
-		out = append(out, chatloop.Tool{Name: n})
+		out = append(out, llmchat.Tool{Name: n})
 	}
-	return out
+	return out, nil
 }
 
-func (s listSource) Call(context.Context, string, json.RawMessage) (string, bool, error) {
-	return "ok", false, nil
+func (s listSource) Call(context.Context, string, json.RawMessage) (llmchat.ToolResult, error) {
+	return llmchat.ToolResult{Text: "ok"}, nil
 }
 
 // omniFixture stands in for omni's /mcp: tools a profile keeps and
@@ -36,9 +36,13 @@ var omniFixture = listSource{
 // actionFixture stands in for the application's actions.
 var actionFixture = listSource{"view_open", "file_save"}
 
-func names(src chatloop.ToolSource) map[string]bool {
+func names(src llmchat.ToolSource) map[string]bool {
 	out := map[string]bool{}
-	for _, t := range src.Tools(context.Background()) {
+	tools, err := src.Tools(context.Background())
+	if err != nil {
+		return out
+	}
+	for _, t := range tools {
 		out[t.Name] = true
 	}
 	return out

@@ -2,7 +2,7 @@
 // development time: which seat the model runs in, the system prompt,
 // which of omni's tools are offered, whether the application's own
 // actions are offered, and the step limit. A profile is data — a fixed
-// table in Go — that the chat panel turns into a chatloop.Loop; nothing
+// table in Go — that the chat panel turns into an omnichat.Service; nothing
 // here has user-interface code in it.
 //
 // Four profiles exist, in this order: "assistant" (today's ordinary
