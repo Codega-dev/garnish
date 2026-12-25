@@ -14,7 +14,7 @@ import (
 // leanPackages are the garnish packages other applications import. Each must
 // reach no designer package. Add a package here when it gets its first
 // importer outside garnish.
-var leanPackages = []string{"docpage"}
+var leanPackages = []string{"docpage", "app/collab/gqlrelay", "app/wikifs"}
 
 // designerPackages are the garnish packages a lean package may not reach, each
 // standing for itself and everything below it. The first group is the user

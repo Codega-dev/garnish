@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"example.com/garnish/app/server/gqlws"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 )
@@ -97,7 +98,7 @@ func NewAggregateSource(cfg AggregateConfig) *AggregateSource {
 		fn:        fn,
 		column:    cfg.Column,
 		queryText: buildAggregateQuery(cfg.Query, fn, cfg.Column, filter),
-		wsURL:     wsEndpoint(cfg.Endpoint),
+		wsURL:     gqlws.Endpoint(cfg.Endpoint),
 		subQuery:  aggregateSubQuery(cfg.Query),
 		http:      httpc,
 		filter:    filter,
@@ -167,7 +168,7 @@ func (s *AggregateSource) Watch(ctx context.Context) {
 	defer stop()
 	wsURL, apiKey, subQuery := s.wsURL, s.apiKey, s.subQuery
 	s = nil
-	watchSubscription(ctx, wsURL, apiKey, subQuery, func() {
+	gqlws.Watch(ctx, wsURL, apiKey, subQuery, func() {
 		if src := ref.Value(); src != nil {
 			src.Reload()
 		}

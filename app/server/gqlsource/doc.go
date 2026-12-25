@@ -13,15 +13,8 @@
 //
 // Children and Columns are the query side. Watch is the live side: it holds
 // a GraphQL subscription open over a WebSocket and republishes every change
-// the backend reports to Changes() as a ChangeReload. The live side runs
-// the graphql-transport-ws protocol over a wsTransport: the hand-rolled
-// raw-socket client natively (see wsConn in websocket.go) and the browser's
-// WebSocket under GOOS=js (see jsConn in websocket_js.go).
-//
-// **invariant:** the protocol, liveness and reconnect logic is build-neutral
-// and tested natively.
-// **invariant:** a subscription that cannot connect is logged once per
-// failure streak.
+// the backend reports to Changes() as a ChangeReload. The connection itself
+// (protocol, liveness, reconnect) is package app/server/gqlws.
 //
 // Execute is the write side: it runs an arbitrary GraphQL operation
 // (typically a create/delete mutation) against the same endpoint, so a

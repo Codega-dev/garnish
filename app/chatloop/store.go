@@ -30,7 +30,7 @@ var (
 type GQLStore struct {
 	gql *gql.Client
 
-	// Test seams; nil uses gql.Client and gqlsource.WatchPayload.
+	// Test seams; nil uses gql.Client and gqlws.WatchPayload.
 	exec         Executor
 	payloadWatch payloadWatchFunc
 

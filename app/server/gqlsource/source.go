@@ -15,6 +15,7 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/propvalue"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/server/gqlws"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/timefmt"
@@ -375,7 +376,7 @@ func New(cfg Config) *Source {
 		names[i] = f.Name
 	}
 	queryText, queryErr := buildQueryChecked(cfg.Query, names, cfg.ExtraFields, cfg.Filter, cfg.OrderBy)
-	wsURL := wsEndpoint(cfg.Endpoint)
+	wsURL := gqlws.Endpoint(cfg.Endpoint)
 	subQuery := fmt.Sprintf("subscription { %sEvents { eventType } }", cfg.Query)
 	if queryErr != nil {
 		// A subscription is another request carrying the table name; keep the

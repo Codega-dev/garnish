@@ -84,12 +84,12 @@ lists its whole dependency closure, natively and for the browser, and names the
 import chain when a designer package gets in. Add a package to `leanPackages`
 there when another application starts to import it.
 
-Three splits keep that true. Do not undo them:
+These splits keep that true. Do not undo them:
 
-- `app/collab/gqlrelay` holds the relay over omni's pub/sub, apart from
-  `app/collab`, because its subscription pump is in `app/server/gqlsource`.
-  A host that uses this relay links `gqlsource`, and with it `app/models` and
-  `app/catalog`.
+- `app/server/gqlws` holds the subscription pump (websocket, reconnect,
+  liveness), apart from `app/server/gqlsource`, whose data sources bring in
+  `app/models` and `app/catalog`. `app/collab/gqlrelay`, the relay over omni's
+  pub/sub, is on that pump, so a host can use it without them.
 - `app/discussion/ticketsource` holds the ticket thread's source, apart from
   `app/discussion`, for the same reason.
 - The Go editor, the GlimmerDoc editor with its live widgets, and the table
