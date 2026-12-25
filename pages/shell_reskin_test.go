@@ -401,8 +401,8 @@ func switchMainShellNav(t *testing.T, doc *models.Document, nav string) *models.
 func TestReskin_MainPageExtractsPages(t *testing.T) {
 	doc := parseMainPageDoc(t)
 	pages := mainShellPages(t, doc)
-	if len(pages) != 17 {
-		t.Fatalf("main-shell holds %d pages, want 17: %v", len(pages), pages)
+	if len(pages) != 18 {
+		t.Fatalf("main-shell holds %d pages, want 18: %v", len(pages), pages)
 	}
 	for _, want := range []string{"designer", "uml", "files"} {
 		found := false

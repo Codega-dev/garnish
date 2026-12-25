@@ -11,7 +11,7 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// mainShellPageSpecs are the seventeen pages main-shell holds, in order, with
+// mainShellPageSpecs are the eighteen pages main-shell holds, in order, with
 // the destination title and icon each carries.
 var mainShellPageSpecs = []struct{ id, title, icon string }{
 	{"designer", "Designer", "design_services"},
@@ -31,6 +31,7 @@ var mainShellPageSpecs = []struct{ id, title, icon string }{
 	{"workflow", "Workflow", "account_tree"},
 	{"templates", "Templates", "content_copy"},
 	{"data-browser", "Data", "dashboard"},
+	{"access", "Access", "groups"},
 }
 
 // assertShellChromePlacement checks that root's main-shell carries the
@@ -64,7 +65,7 @@ func TestMainShell_ChromePlacementOnBareBuild(t *testing.T) {
 	assertShellChromePlacement(t, bareShell(t))
 }
 
-// The window is one AppShell in the Rail chrome holding the seventeen pages,
+// The window is one AppShell in the Rail chrome holding the eighteen pages,
 // with no top bar and no rail TabView beside it.
 func TestMainShell_IsTheRailAppShell(t *testing.T) {
 	s := bareShell(t)

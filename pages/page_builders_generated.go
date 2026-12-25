@@ -17,6 +17,27 @@ import (
 // table, which the preview consults to build opaque glimmer-file children.
 func init() {
 	sourcetrip.RegisterGlimmerFileBuilders("example.com/garnish/pages", GlimmerFileBuilders)
+	projectwidgets.Builders["Access"] = func() core.Widget { return NewAccess() }
+	projectwidgets.BuilderQualifiers["Access"] = "pages"
+	projectwidgets.BuilderSourcePaths["Access"] = "pages/access.glimmer.go"
+	projectwidgets.Builders["AccessAddPeople"] = func() core.Widget { return NewAccessAddPeople() }
+	projectwidgets.BuilderQualifiers["AccessAddPeople"] = "pages"
+	projectwidgets.BuilderSourcePaths["AccessAddPeople"] = "pages/access_add_people.glimmer.go"
+	projectwidgets.Builders["AccessCheck"] = func() core.Widget { return NewAccessCheck() }
+	projectwidgets.BuilderQualifiers["AccessCheck"] = "pages"
+	projectwidgets.BuilderSourcePaths["AccessCheck"] = "pages/access_check.glimmer.go"
+	projectwidgets.Builders["AccessPeople"] = func() core.Widget { return NewAccessPeople() }
+	projectwidgets.BuilderQualifiers["AccessPeople"] = "pages"
+	projectwidgets.BuilderSourcePaths["AccessPeople"] = "pages/access_people.glimmer.go"
+	projectwidgets.Builders["AccessPerson"] = func() core.Widget { return NewAccessPerson() }
+	projectwidgets.BuilderQualifiers["AccessPerson"] = "pages"
+	projectwidgets.BuilderSourcePaths["AccessPerson"] = "pages/access_person.glimmer.go"
+	projectwidgets.Builders["AccessRoleEditor"] = func() core.Widget { return NewAccessRoleEditor() }
+	projectwidgets.BuilderQualifiers["AccessRoleEditor"] = "pages"
+	projectwidgets.BuilderSourcePaths["AccessRoleEditor"] = "pages/access_role_editor.glimmer.go"
+	projectwidgets.Builders["AccessRoles"] = func() core.Widget { return NewAccessRoles() }
+	projectwidgets.BuilderQualifiers["AccessRoles"] = "pages"
+	projectwidgets.BuilderSourcePaths["AccessRoles"] = "pages/access_roles.glimmer.go"
 	projectwidgets.Builders["AuthGate"] = func() core.Widget { return NewAuthGate() }
 	projectwidgets.BuilderQualifiers["AuthGate"] = "pages"
 	projectwidgets.BuilderSourcePaths["AuthGate"] = "pages/auth_page.glimmer.go"

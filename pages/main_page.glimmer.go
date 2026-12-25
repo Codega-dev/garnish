@@ -116,6 +116,8 @@ func (mainPage *MainPage) Build() {
 	main_shell.AddPage("Templates", "content_copy", templates)
 	data_browser := NewDataBrowser()
 	main_shell.AddPage("Data", "dashboard", data_browser)
+	access := NewAccess()
+	main_shell.AddPage("Access", "groups", access)
 	mainPage.AddChild(main_shell)
 	main_toasts := inputs.NewNotificationList("main-toasts")
 	catalog.ApplyVariant(main_toasts, "NotificationList", "Toasts Light")
