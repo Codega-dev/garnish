@@ -145,11 +145,23 @@ func (w *WikiFS) readImage(ctx context.Context, c conn, ref files.Ref, slug, ima
 	return w.readStored(ctx, c, at.FileID, maxImageBytes)
 }
 
-// PeekFile reads the page at p without making the version it read the base of
-// the next write; adopt does that, for a host that knows its copy holds what
-// was read. adopt does nothing once a newer read or write of the page is known.
-// Both run from Poll.
+// Peeked is a page as Peek read it. Adopt makes Version the base of the next
+// write, for a host that knows its copy holds what was read; it does nothing
+// once a newer read or write of the page is known.
+type Peeked struct {
+	Data    []byte
+	Version string
+	Adopt   func()
+}
+
+// PeekFile is Peek without the version, as docpage asks for it.
 func (v *View) PeekFile(p string, done func(data []byte, adopt func(), err error)) {
+	v.Peek(p, func(pk Peeked, err error) { done(pk.Data, pk.Adopt, err) })
+}
+
+// Peek reads the page at p without making the version it read the base of the
+// next write.
+func (v *View) Peek(p string, done func(Peeked, error)) {
 	w, key := v.w, pageKey{v.ref, cleanPath(p)}
 	w.mu.Lock()
 	c := w.conn
@@ -163,16 +175,16 @@ func (v *View) PeekFile(p string, done func(data []byte, adopt func(), err error
 				err = ErrServerSwitched
 			}
 			if err != nil {
-				done(nil, func() {}, err)
+				done(Peeked{Adopt: func() {}}, err)
 				return
 			}
-			done([]byte(pg.Source), func() {
+			done(Peeked{Data: []byte(pg.Source), Version: pg.Version, Adopt: func() {
 				w.mu.Lock()
 				defer w.mu.Unlock()
 				if st := w.pages[key]; c.epoch == w.conn.epoch && (st == nil || st.seq < seq) {
 					w.pages[key] = &pageState{seq: seq, data: []byte(pg.Source), version: pg.Version, head: pg.Head}
 				}
-			}, nil)
+			}}, nil)
 		})
 	}()
 }

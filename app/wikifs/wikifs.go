@@ -166,6 +166,14 @@ func (w *WikiFS) SetServer(serverURL, token string) {
 	w.publishAllLocked()
 }
 
+// SetToken replaces the token of the bound server, for a person who signed in
+// again: everything remembered stays. Safe from any goroutine.
+func (w *WikiFS) SetToken(token string) {
+	w.mu.Lock()
+	w.conn.token = token
+	w.mu.Unlock()
+}
+
 // SetDraft makes ref the draft writes land in; "" refuses writes.
 func (w *WikiFS) SetDraft(ref files.Ref) {
 	w.mu.Lock()

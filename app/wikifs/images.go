@@ -1,6 +1,7 @@
 package wikifs
 
 import (
+	"bytes"
 	"net/url"
 	"path"
 	"regexp"
@@ -19,7 +20,7 @@ var (
 // hasSignedBlock reports whether a page's front matter holds the signed: key
 // that a publish writes.
 func hasSignedBlock(source []byte) bool {
-	text := strings.TrimPrefix(string(source), "\ufeff")
+	text := string(bytes.TrimPrefix(source, []byte{0xEF, 0xBB, 0xBF})) // a byte order mark
 	first, rest, _ := strings.Cut(text, "\n")
 	if strings.TrimRight(first, " \t\r") != "---" {
 		return false
