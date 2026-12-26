@@ -18,10 +18,9 @@ import (
 	"github.com/ricochet2200/glimmer/themes"
 )
 
-// gridTestFixture builds an editor over tables from two fragments, one
-// ticket kind, a plugin handler and a channel, with condition columns
-// on the first table.
-func gridTestFixture(rules []access.Rule) *AccessRoleEditor {
+// editorFixtureData builds the catalog and role detail shared by the
+// standalone gridTestFixture and the real-shell layout helper.
+func editorFixtureData(rules []access.Rule) (access.Catalog, access.RoleDetail) {
 	tables := []access.SchemaTable{
 		{Name: "Invoices", Fragment: "core"},
 		{Name: "Customers", Fragment: "core"},
@@ -42,10 +41,71 @@ func gridTestFixture(rules []access.Rule) *AccessRoleEditor {
 			},
 		}},
 	})
+	return cat, access.RoleDetail{ID: "r1", GroupID: "g1", Name: "editor", MemberCount: 2, Template: "standard", Rules: rules}
+}
+
+// gridTestFixture builds an editor over tables from two fragments, one
+// ticket kind, a plugin handler and a channel, with condition columns
+// on the first table.
+func gridTestFixture(rules []access.Rule) *AccessRoleEditor {
+	cat, detail := editorFixtureData(rules)
 	e := NewAccessRoleEditor()
-	e.setFixture(cat, access.RoleDetail{ID: "r1", GroupID: "g1", Name: "editor", MemberCount: 2, Template: "standard", Rules: rules}, "system.acme")
+	e.setFixture(cat, detail, "system.acme")
 	e.Open("r1", "system.acme")
 	return e
+}
+
+// shellEditor opens the role editor in the real shell at 1400x900, staged
+// with the gridTestFixture catalog and rules, and lays the window out.
+// When selectWrite is set, the invoices write cell is selected before the
+// final layout, so the condition row is shown. The editor returned is
+// laid out inside the shell (1240x712), not at the full viewport.
+func shellEditor(t *testing.T, rules []access.Rule, selectWrite bool) *AccessRoleEditor {
+	t.Helper()
+	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1/query", APIKey: "token-1"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = appsettings.Save(appsettings.Settings{}) })
+	shell := newTestShell(t)
+	mw := newTestWindow(t, shell)
+	mw.MeasureAndLayout(1400, 900)
+	rail := mainShellOf(t, shell)
+	idx := railIndexOf(rail, "access")
+	if idx < 0 {
+		t.Fatal("no access page in rail")
+	}
+	rail.Select(idx)
+	page, _ := core.FindByID(shell, "access").(*Access)
+	if page == nil || page.editor == nil {
+		t.Fatal("access page or editor missing")
+	}
+	cat, detail := editorFixtureData(rules)
+	page.editor.setFixture(cat, detail, "system.acme")
+	page.groups = []access.Group{{ID: "g1", Name: "Acme", Path: "system.acme"}}
+	page.editor.groups = page.groups
+	page.editor.groupID = "g1"
+	if page.tree != nil {
+		page.tree.SetVisible(false)
+	}
+	if page.tabs != nil {
+		page.tabs.SetVisible(false)
+	}
+	page.editor.SetVisible(true)
+	page.editor.Open("r1", "system.acme")
+	if selectWrite {
+		for _, s := range page.editor.catalog.Sections {
+			for _, r := range s.Rows {
+				if r.Resource == "invoices" {
+					page.editor.selectCell(r, "write", s.Name)
+				}
+			}
+		}
+	}
+	for i := 0; i < 5; i++ {
+		mw.UpdateRoot()
+		mw.MeasureAndLayout(1400, 900)
+	}
+	return page.editor
 }
 
 // layoutEditorAt lays the editor out at an arbitrary viewport.
@@ -70,8 +130,6 @@ func makeEditorNode(resource, label, section string, actions []string) *inputs.T
 	n.Record = map[string]any{"row": access.Row{Resource: resource, Label: label, Actions: actions}, "section": section}
 	return n
 }
-
-var _ = makeEditorNode
 
 // assertEditorColumns checks the shared column sizing on editor-data.
 func assertEditorColumns(t *testing.T, e *AccessRoleEditor) {
@@ -111,16 +169,18 @@ func assertEditorColumns(t *testing.T, e *AccessRoleEditor) {
 }
 
 func TestEditorAllColumnsFit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real-shell version; the standalone column checks run under -short")
+	}
 	cond := predicate.Node{Op: predicate.OpAnd, Args: []predicate.Node{
 		{Op: predicate.OpLte, Ref: "row.amount", Val: "50000"},
 		{Op: predicate.OpEq, Ref: "row.owner_user_id", Val: predicate.RefValue("actor.id")},
 	}}
-	e := gridTestFixture([]access.Rule{
+	e := shellEditor(t, []access.Rule{
 		{ID: "1", Resource: "invoices", Action: "write", Effect: "allow", Conditional: true, Condition: &cond},
 		{ID: "2", Resource: "invoices", Action: "delete", Effect: "deny"},
 		{ID: "3", Resource: "customers", Action: "write", Effect: "deny"},
-	})
-	layoutEditor(e)
+	}, false)
 	assertEditorColumns(t, e)
 }
 
@@ -598,10 +658,16 @@ func TestEditorOwnerColumnReachableWhenNarrow(t *testing.T) {
 }
 
 func TestEditorGridHeight(t *testing.T) {
-	e := gridTestFixture([]access.Rule{
+	if testing.Short() {
+		t.Skip("real-shell version; TestEditorControlsStayOnScreenStandalone covers the -short tier")
+	}
+	e := shellEditor(t, []access.Rule{
 		{ID: "1", Resource: "invoices", Action: "write", Effect: "allow"},
-	})
-	layoutEditor(e)
+	}, false)
+	tmpl := core.FindByID(e, "editor-template")
+	if tmpl == nil || !tmpl.Base().IsVisible() {
+		t.Fatal("template note not visible")
+	}
 	grid := core.FindByID(e, "editor-grid")
 	if grid.Bounds().H < 560 {
 		t.Fatalf("editor-grid height %d, want at least 560", grid.Bounds().H)
@@ -626,25 +692,19 @@ func TestEditorGridHeight(t *testing.T) {
 }
 
 func TestEditorConditionRowFits(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real-shell version; the standalone column checks run under -short")
+	}
 	theme.SetTheme(themes.Light())
 	cond := predicate.Node{Op: predicate.OpAnd, Args: []predicate.Node{
 		{Op: predicate.OpLte, Ref: "row.amount", Val: "50000"},
 		{Op: predicate.OpEq, Ref: "row.owner_user_id", Val: predicate.RefValue("actor.id")},
 	}}
-	e := gridTestFixture([]access.Rule{
+	e := shellEditor(t, []access.Rule{
 		{ID: "1", Resource: "invoices", Action: "write", Effect: "allow", Conditional: true, Condition: &cond},
 		{ID: "2", Resource: "invoices", Action: "delete", Effect: "deny"},
 		{ID: "3", Resource: "customers", Action: "write", Effect: "deny"},
-	})
-	for _, s := range e.catalog.Sections {
-		for _, r := range s.Rows {
-			if r.Resource == "invoices" {
-				e.selectCell(r, "write", s.Name)
-			}
-		}
-	}
-	layoutEditor(e)
-	layoutEditor(e)
+	}, true)
 	assertEditorColumns(t, e)
 	ruleEditor := core.FindByID(e, "editor-rule-editor")
 	if ruleEditor == nil || !ruleEditor.Base().IsVisible() {
@@ -667,6 +727,20 @@ func TestEditorConditionRowFits(t *testing.T) {
 	}
 }
 
+// selectRow selects one cell of the editor's fixture by resource and action.
+func selectRow(t *testing.T, e *AccessRoleEditor, resource, action string) {
+	t.Helper()
+	for _, s := range e.catalog.Sections {
+		for _, r := range s.Rows {
+			if r.Resource == resource {
+				e.selectCell(r, action, s.Name)
+				return
+			}
+		}
+	}
+	t.Fatalf("row %q not in catalog", resource)
+}
+
 func TestEditorSelectedCellFill(t *testing.T) {
 	theme.SetTheme(themes.Light())
 	e := gridTestFixture([]access.Rule{
@@ -680,38 +754,41 @@ func TestEditorSelectedCellFill(t *testing.T) {
 	if denyUnsel.Fill == (color.RGBA{}) {
 		t.Fatal("unselected deny cell has no fill")
 	}
-	for _, s := range e.catalog.Sections {
-		for _, r := range s.Rows {
-			if r.Resource == "invoices" {
-				e.selectCell(r, "read", s.Name)
-			}
-		}
+	// Selecting a cell refreshes the tables (renderGrid), so a settled
+	// tree is flagged for repaint when the selection moves on: the old
+	// cell loses its fill and the new one gains it on the next paint.
+	tr := e.trees["editor-data"]
+	core.ClearSubtreeRepaint(tr)
+	selectRow(t, e, "invoices", "read")
+	if !tr.Base().NeedsRepaint() {
+		t.Fatal("selecting a cell did not refresh editor-data")
 	}
 	selAllow := style(1)
 	if selAllow.Fill == emptyUnsel.Fill || selAllow.Fill == denyUnsel.Fill {
 		t.Fatalf("selected allow fill %+v not distinct", selAllow.Fill)
 	}
-	for _, s := range e.catalog.Sections {
-		for _, r := range s.Rows {
-			if r.Resource == "invoices" {
-				e.selectCell(r, "write", s.Name)
-			}
-		}
+	if selAllow.Fill == (color.RGBA{}) {
+		t.Fatal("selected allow cell has no fill")
+	}
+	core.ClearSubtreeRepaint(tr)
+	selectRow(t, e, "invoices", "write")
+	if !tr.Base().NeedsRepaint() {
+		t.Fatal("moving the selection did not refresh editor-data")
 	}
 	selEmpty := style(2)
 	if selEmpty.Fill == emptyUnsel.Fill {
 		t.Fatal("selected empty cell fill unchanged")
 	}
-	for _, s := range e.catalog.Sections {
-		for _, r := range s.Rows {
-			if r.Resource == "invoices" {
-				e.selectCell(r, "delete", s.Name)
-			}
-		}
+	if selEmpty.Fill == (color.RGBA{}) {
+		t.Fatal("selected empty cell has no fill")
 	}
+	selectRow(t, e, "invoices", "delete")
 	selDeny := style(3)
 	if selDeny.Fill == denyUnsel.Fill {
 		t.Fatal("selected deny cell keeps unselected deny fill")
+	}
+	if selDeny.Fill == (color.RGBA{}) {
+		t.Fatal("selected deny cell has no fill")
 	}
 	if got := style(1); got.Fill != allowUnsel.Fill {
 		t.Fatalf("previous cell fill %+v, want restored %+v", got.Fill, allowUnsel.Fill)

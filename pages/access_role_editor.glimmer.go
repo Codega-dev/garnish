@@ -72,7 +72,7 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_grid.OverflowY = inputs.OverflowAuto
 	editor_grid.SetStretch(1, 1)
 	editor_data := inputs.NewTree("editor-data")
-	editor_data.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Data", Sizing: inputs.ColumnStretch, MinWidth: 160, Resizable: true}, inputs.TreeColumn{Title: "View", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Edit", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Delete", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Live updates", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Move", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Assign", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Owner", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}})
+	editor_data.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Data", Sizing: inputs.ColumnStretch, MinWidth: 160, Resizable: true}, inputs.TreeColumn{Title: "View", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Edit", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Delete", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Live updates", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Move", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Assign", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Owner", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_data.SuppressHierarchy = true
 	editor_data.WrapHeader = true
 	editor_data.HideRoot = true
@@ -80,17 +80,17 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_data.OverflowX = inputs.OverflowAuto
 	editor_grid.AddChild(editor_data)
 	editor_handlers := inputs.NewTree("editor-handlers")
-	editor_handlers.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Handlers", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Run", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}})
+	editor_handlers.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Handlers", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Run", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_handlers.SuppressHierarchy = true
 	editor_handlers.HideRoot = true
 	editor_grid.AddChild(editor_handlers)
 	editor_channels := inputs.NewTree("editor-channels")
-	editor_channels.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Channels", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Publish", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Listen", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}})
+	editor_channels.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Channels", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Publish", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Listen", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_channels.SuppressHierarchy = true
 	editor_channels.HideRoot = true
 	editor_grid.AddChild(editor_channels)
 	editor_special := inputs.NewTree("editor-special")
-	editor_special.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Special", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Allow", Sizing: inputs.ColumnFixed, Width: 88, Resizable: true, Align: inputs.ColumnAlignCenter}})
+	editor_special.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Special", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Allow", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_special.SuppressHierarchy = true
 	editor_special.HideRoot = true
 	editor_grid.AddChild(editor_special)

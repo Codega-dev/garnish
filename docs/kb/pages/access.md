@@ -156,7 +156,7 @@ live in `app/access` so the pages only wire them.
   (Handlers, Run), `editor-channels` (Channels, Publish / Listen),
   `editor-special` (Special, Allow) — each sizing to its rows so the
   outer container scrolls, with the column titles as the header. Every
-  action column is fixed at the shared 88 px width in every table, with
+   action column is fixed at the shared 84 px width in every table, with
   the name column of `editor-data` growing and floored at 160 px and
   "Live updates" wrapping its header onto two lines. In narrow windows
   `editor-data` scrolls sideways (`OverflowAuto`) with its first column
