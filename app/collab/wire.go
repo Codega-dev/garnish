@@ -1,162 +1,147 @@
 package collab
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strconv"
+
+	"github.com/ricochet2200/glimmer/editors"
 )
+
+// wireVersion counts the changes to the messages below that an older garnish
+// cannot follow.
+const wireVersion = 1
+
+// ChannelName is the relay channel that people who co-edit on base meet on: base,
+// and behind it the version of the merge engine and of the messages. A build that
+// speaks another version uses another channel and never hears this one: each would miss
+// edits of the other and then save over them (editors.ErrOtherVersion). They see each
+// other's work when it is saved. A grant on a channel names the start of it
+// (`doc.wiki.*`), so it holds for both.
+func ChannelName(base string) string {
+	return base + "#e" + strconv.Itoa(editors.EngineVersion) + "." + strconv.Itoa(wireVersion)
+}
 
 // Wire message kinds exchanged on a doc channel. Every message is a JSON
-// object with a "kind" discriminator; op envelopes travel as strings so
-// the relay never parses them.
+// object with a "kind" discriminator, and "from" is the session that sent it.
+// Op envelopes travel as strings so the relay never parses them.
 const (
-	kindOp       = "op"
-	kindHello    = "hello"
-	kindEpoch    = "epoch"
-	kindPresence = "presence"
-	kindTree     = "tree"
+	// kindOps carries edits: those the sender has just made, for everybody; or,
+	// with "to", whatever that session has said it lacks, whoever wrote it.
+	kindOps = "ops"
+	// kindHello says what the sender has: the document its ops count from
+	// (editors.MergeOpLog.Origin), the version vector, the epoch and the hash of
+	// the file its text was last saved in or read from. Whoever has more, answers.
+	kindHello = "hello"
+	// kindEpoch announces a save, with the hash of the bytes that were written and
+	// the version vector they cover.
+	kindEpoch = "epoch"
+	// kindTree gives a session the whole document (editors.Editor.DocSnapshot),
+	// with what a hello says about it.
+	kindTree = "tree"
+	// kindBye says that the sender has closed the document.
+	kindBye = "bye"
 )
 
-// opMessage carries one marshaled op. The envelope string already holds
-// author, stamp, base, and epoch; data stays opaque to the relay.
-type opMessage struct {
-	Kind string `json:"kind"`
-	Op   string `json:"op"`
+// message is every kind of message. Origin is in hex: the relay's server reads
+// numbers as float64, and an origin has 64 bits. Since is when the document of that
+// origin was first opened, in milliseconds.
+type message struct {
+	Kind   string            `json:"kind"`
+	From   string            `json:"from"`
+	To     string            `json:"to,omitempty"`
+	Ops    []string          `json:"ops,omitempty"`
+	Origin string            `json:"origin,omitempty"`
+	Since  int64             `json:"since,omitempty"`
+	Epoch  uint64            `json:"epoch,omitempty"`
+	Hash   string            `json:"hash,omitempty"`
+	VV     map[string]uint64 `json:"vv,omitempty"`
+	// Want is the origin of a document the sender would take over: its own is for
+	// a file that has been replaced.
+	Want string `json:"want,omitempty"`
+	// Apart says that the sender cannot take over another document, since what was
+	// written in its own does not go together with it.
+	Apart bool `json:"apart,omitempty"`
+	// Left is the origin of the document the sender had before it took over this one,
+	// and Brought what was done there and is written into this one, by the sender or by
+	// those before it, for those who come from there next.
+	Left    string            `json:"left,omitempty"`
+	Brought map[string]uint64 `json:"brought,omitempty"`
+	Tree    string            `json:"tree,omitempty"` // base64
 }
 
-// helloMessage advertises liveness plus sync state: newcomers learn the
-// epoch and which ops they missed; live peers resend what the vector
-// shows as missing.
-//
-// Join is set by a peer that has just opened the document and changed nothing;
-// From is its id. Somebody who is already there answers with a treeMessage. A
-// peer built before Join existed answers with ops, as to any hello.
-type helloMessage struct {
-	Kind  string            `json:"kind"`
-	Epoch uint64            `json:"epoch"`
-	Hash  string            `json:"hash,omitempty"`
-	VV    map[string]uint64 `json:"vv"`
-	Join  bool              `json:"join,omitempty"`
-	From  string            `json:"from,omitempty"`
-}
-
-// treeMessage gives the document as the sender has it (editors.DocSnapshot) to
-// the peer To, who asked with a joining hello. Hash is of the sender's saved
-// text: the tree is of use only to someone who opened that same text.
-type treeMessage struct {
-	Kind string `json:"kind"`
-	To   string `json:"to"`
-	Hash string `json:"hash"`
-	Tree string `json:"tree"`
-}
-
-// epochMessage announces a save: the sender compacted into a new epoch
-// and receivers must adopt it (dropping pre-save causality state).
-type epochMessage struct {
-	Kind  string `json:"kind"`
-	Epoch uint64 `json:"epoch"`
-	Hash  string `json:"hash,omitempty"`
-}
-
-// presenceMessage is a lightweight heartbeat; the author is informational
-// (the server-stamped actor is authoritative for ops, not presence).
-type presenceMessage struct {
-	Kind   string `json:"kind"`
-	Author string `json:"author"`
-}
-
-// encodeOp builds the publish payload for one marshaled op.
-func encodeOp(envelope []byte) map[string]any {
-	return map[string]any{"kind": kindOp, "op": string(envelope)}
-}
-
-// encodeHello builds the publish payload advertising epoch, the saved-file
-// hash of that epoch, and vector.
-func encodeHello(epoch uint64, hash string, vv map[string]uint64) map[string]any {
-	return map[string]any{"kind": kindHello, "epoch": epoch, "hash": hash, "vv": vv}
-}
-
-// encodeJoin builds the hello of a peer that has just opened the document.
-func encodeJoin(from string, epoch uint64, hash string, vv map[string]uint64) map[string]any {
-	m := encodeHello(epoch, hash, vv)
-	m["join"], m["from"] = true, from
-	return m
-}
-
-// encodeTree builds the answer to a joining peer.
-func encodeTree(to, hash string, tree []byte) map[string]any {
-	return map[string]any{"kind": kindTree, "to": to, "hash": hash, "tree": string(tree)}
-}
-
-// encodeEpoch builds the save-announcement payload carrying the saved-file hash.
-func encodeEpoch(epoch uint64, hash string) map[string]any {
-	return map[string]any{"kind": kindEpoch, "epoch": epoch, "hash": hash}
-}
-
-// encodePresence builds the heartbeat payload.
-func encodePresence(author string) map[string]any {
-	return map[string]any{"kind": kindPresence, "author": author}
+// payload is m as the relay takes it.
+func (m message) payload() map[string]any {
+	raw, err := json.Marshal(m)
+	if err != nil { // strings and numbers
+		panic(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		panic(err)
+	}
+	return out
 }
 
 // inbound is one decoded channel message with its server-stamped actor.
 type inbound struct {
-	kind  string
-	op    string
-	epoch uint64
-	hash  string
-	vv    map[string]uint64
-	peer  string
-	actor string
-	join  bool   // a joining hello, from peer
-	to    string // whom a tree is for
-	tree  string
+	message
+	origin uint64
+	want   uint64
+	left   uint64
+	tree   []byte
+	actor  string
 }
+
+func originName(o uint64) string { return strconv.FormatUint(o, 16) }
 
 // decodeInbound parses a relay payload object into an inbound message.
 // Unknown kinds and malformed bodies fail: the caller drops them.
 func decodeInbound(payload json.RawMessage, actor string) (inbound, error) {
-	var base struct {
-		Kind string `json:"kind"`
-	}
-	if err := json.Unmarshal(payload, &base); err != nil {
+	in := inbound{actor: actor}
+	if err := json.Unmarshal(payload, &in.message); err != nil {
 		return inbound{}, fmt.Errorf("collab: message: %w", err)
 	}
-	in := inbound{kind: base.Kind, actor: actor}
-	switch base.Kind {
-	case kindOp:
-		var m opMessage
-		if err := json.Unmarshal(payload, &m); err != nil {
-			return inbound{}, fmt.Errorf("collab: op: %w", err)
+	switch in.Kind {
+	case kindBye, kindOps, kindHello, kindEpoch, kindTree:
+	default:
+		return inbound{}, fmt.Errorf("collab: unknown kind %q", in.Kind)
+	}
+	if in.From == "" {
+		return inbound{}, fmt.Errorf("collab: %s: from nobody", in.Kind)
+	}
+	if in.Kind == kindOps {
+		if len(in.Ops) == 0 {
+			return inbound{}, fmt.Errorf("collab: ops: empty")
 		}
-		if m.Op == "" {
-			return inbound{}, fmt.Errorf("collab: op: empty envelope")
+		return in, nil
+	}
+	if in.Kind == kindBye {
+		return in, nil
+	}
+	var err error
+	if in.origin, err = strconv.ParseUint(in.Origin, 16, 64); err != nil {
+		return inbound{}, fmt.Errorf("collab: %s: origin: %w", in.Kind, err)
+	}
+	if in.Want != "" {
+		if in.want, err = strconv.ParseUint(in.Want, 16, 64); err != nil {
+			return inbound{}, fmt.Errorf("collab: %s: want: %w", in.Kind, err)
 		}
-		in.op = m.Op
-	case kindHello:
-		var m helloMessage
-		if err := json.Unmarshal(payload, &m); err != nil {
-			return inbound{}, fmt.Errorf("collab: hello: %w", err)
+	}
+	if in.Left != "" {
+		if in.left, err = strconv.ParseUint(in.Left, 16, 64); err != nil {
+			return inbound{}, fmt.Errorf("collab: %s: left: %w", in.Kind, err)
 		}
-		in.epoch, in.hash, in.vv, in.join, in.peer = m.Epoch, m.Hash, m.VV, m.Join, m.From
-	case kindTree:
-		var m treeMessage
-		if err := json.Unmarshal(payload, &m); err != nil {
+	}
+	if in.Kind == kindTree {
+		if in.tree, err = base64.StdEncoding.DecodeString(in.Tree); err != nil {
 			return inbound{}, fmt.Errorf("collab: tree: %w", err)
 		}
-		in.to, in.hash, in.tree = m.To, m.Hash, m.Tree
-	case kindEpoch:
-		var m epochMessage
-		if err := json.Unmarshal(payload, &m); err != nil {
-			return inbound{}, fmt.Errorf("collab: epoch: %w", err)
+		if len(in.tree) == 0 || in.To == "" {
+			return inbound{}, fmt.Errorf("collab: tree: nothing in it, or for nobody")
 		}
-		in.epoch, in.hash = m.Epoch, m.Hash
-	case kindPresence:
-		var m presenceMessage
-		if err := json.Unmarshal(payload, &m); err != nil {
-			return inbound{}, fmt.Errorf("collab: presence: %w", err)
-		}
-		in.peer = m.Author
-	default:
-		return inbound{}, fmt.Errorf("collab: unknown kind %q", base.Kind)
+		in.Tree = ""
 	}
 	return in, nil
 }
