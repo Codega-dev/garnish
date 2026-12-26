@@ -82,7 +82,7 @@ func e2e(ctx context.Context, omni, shots, run string, command []string) (err er
 	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
 	bin := func(name string) string { return filepath.Join(tmp, name+".test") }
 	builds := []*exec.Cmd{in(omni, "go", "test", "-c", "-tags", "e2e", "-o", bin("omni"), "./cmd/omni")}
-	packages := []string{"wikipage", "pages"}
+	packages := []string{"pages", "wikipage"} // wikipage's ends with the server's wiki changed for good
 	if len(command) > 0 {
 		packages = nil
 	}

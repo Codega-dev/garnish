@@ -68,6 +68,7 @@ func TestRealWiki(t *testing.T) {
 		{"signing a page", (*story).signs},
 		{"omni restarts", (*story).restarts},
 		{"signing out and in", (*story).signsOutAndIn},
+		{"a second language and a guide", (*story).speaks}, // the last: the wiki is another one after it
 	} {
 		if !t.Run(step.name, func(t *testing.T) { s.at(t); step.do(s) }) {
 			t.Fatal("the later steps need this one") // each builds on the one before
@@ -992,4 +993,49 @@ func (s *story) signsOutAndIn() {
 	r.until("the second question", func() bool { return strings.Contains(r.text("wiki-ask-body"), "was made by "+s.srv.People["eli"].Name) })
 	r.press("wiki-ask-ok")
 	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" })
+}
+
+func (s *story) speaks() {
+	for file, text := range map[string]string{
+		"en/_index.md": doc("Crew", "See the [ropes](/ropes/)."), "de/_index.md": doc("Mannschaft", "Siehe [Taue](/ropes/) und [Farbe](/paint/)."),
+		"en/ropes.md": doc("Ropes", "Coil them."), "de/ropes-de.md": doc("Taue", "Aufrollen."),
+		"en/paint.md": doc("Paint", "Blue."),
+		"en/book.md":  doc("Crew book", "For all."), "de/book.md": doc("Handbuch", "Für alle."),
+		"books/book.manifest": "# On board\n/ropes.md\n## Colours\npaint.md\n",
+	} {
+		s.srv.Push(file, text)
+	}
+	s.srv.Speak("en,de")
+	browser.SetHistory(&fakeHistory{url: "#/", fn: func(string) {}})
+	r := s.enter("rita", solo())
+	together(r)
+	r.showing("/en/_index.md")
+	r.until("the guide", func() bool { return r.listed() == "Home/ Crew book/" })
+	r.click("Crew book", "/en/book.md")
+	r.expand("On board")
+	r.until("its section", func() bool { return strings.Contains(r.listed(), "On board/ Ropes Colours/") })
+	r.click("Ropes", "/en/ropes.md")
+	r.shot("guide")
+
+	r.choose("Deutsch")
+	r.showing("/de/ropes-de.md")
+	r.until("the German guide", func() bool { return strings.HasPrefix(r.listed(), "Home/ Handbuch/") })
+	r.page("/de/_index.md")
+	x, y := r.point("Farbe", 2) // nobody translated it
+	r.clickAt(x, y)
+	r.showing("/en/paint.md")
+	r.until("the word about it", func() bool { return strings.Contains(r.notice(), "not translated") })
+	r.shot("not-translated")
+
+	r.page("/de/ropes-de.md")
+	var name string
+	var data []byte
+	r.p.opts.SaveFile = func(n string, b []byte, done func(error)) { name, data = n, b; done(nil) }
+	r.pick("Save “Handbuch” as PDF…")
+	r.until("the printed guide", func() bool { return data != nil })
+	if !bytes.HasPrefix(data, []byte("%PDF-")) || name != "Handbuch.pdf" {
+		s.Errorf("%d bytes as %q", len(data), name)
+	}
+	r.choose("English") // the choice is kept for whoever comes next
+	r.showing("/en/ropes.md")
 }

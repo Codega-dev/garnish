@@ -105,6 +105,20 @@ func (s *Server) SignIn(who string) string {
 	return s.control(http.MethodPost, "/signin", url.Values{"who": {who}}, "")
 }
 
+// Push commits a file to the published branch past the wiki, as somebody working in the
+// repository does.
+func (s *Server) Push(file, text string) {
+	s.t.Helper()
+	s.control(http.MethodPost, "/push", url.Values{"path": {file}}, text)
+}
+
+// Speak starts the wiki again with language folders, the default first, and returns when
+// it answers. What it serves is another wiki from then on.
+func (s *Server) Speak(folders string) {
+	s.t.Helper()
+	s.control(http.MethodPost, "/languages", url.Values{"folders": {folders}}, "")
+}
+
 // PublishApp publishes the built web app in dir (an absolute path), which the server
 // then has at "/".
 func (s *Server) PublishApp(dir string) {
