@@ -178,7 +178,7 @@ func TestCoEditingADraft(t *testing.T) {
 	p.OpenDraft("d1")
 	both("the draft", func() bool { return p.ref == "d1" && p.active != "" })
 	p.openPath("/about.md", "")
-	both("both on the page", func() bool { return p.active == "/about.md" && relay.watchers("doc.wiki.d1/about.md") == 2 })
+	both("both on the page", func() bool { return p.active == "/about.md" && relay.watchers("doc.wiki.d1/about.md#e3") == 2 })
 	a.typeText("One. ")
 	both("the text to travel", func() bool { return strings.Contains(p.docs.EditorAt("/about.md").Source(), "One. Who we are.") })
 	a.p.SaveAll()
