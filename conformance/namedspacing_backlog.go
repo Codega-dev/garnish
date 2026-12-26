@@ -55,7 +55,6 @@ var namedSpacingBacklog = map[string]int{
 	"files/file_explorer_edit.go":                            2,
 	"inputs/button.go":                                       1,
 	"inputs/buttonstyles.go":                                 10,
-	"inputs/colorfield.go":                                   1,
 	"inputs/condition.go":                                    1,
 	"inputs/filter_editor.go":                                1,
 	"inputs/menu_avatar_cell.go":                             1,
