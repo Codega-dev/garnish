@@ -451,6 +451,34 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 	}
 }
 
+// TestHandComposeTicketsShotClean pins that pages/tickets_shot.go has no
+// hand-compose findings: its settle loops bound themselves with time.Since
+// instead of the time.Time.Add deadline calls the composition-call set
+// would otherwise flag.
+func TestHandComposeTicketsShotClean(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
+
+	target := filepath.Join(garnishRoot, "pages", "tickets_shot.go")
+	for _, f := range CheckHandCompose(cfg) {
+		if f.File == target {
+			t.Errorf("hand-compose finding in %s: %+v", target, f)
+		}
+	}
+	src, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), ".Add(") {
+		t.Errorf("%s contains a .Add( call", target)
+	}
+}
+
 // composeCallLine returns the 1-based line of the first line of path
 // containing want.
 func composeCallLine(t *testing.T, path, want string) int {
