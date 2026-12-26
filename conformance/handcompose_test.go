@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -440,6 +441,53 @@ func composeCallLine(t *testing.T, path, want string) int {
 	}
 	t.Fatalf("%s: no line contains %q", path, want)
 	return 0
+}
+
+// TestHandComposeSkipsStringSetBody pins that a string-argument SetBody is
+// not composition: Notice.SetBody(string) mounts no child, so
+// wikipage/links.go's n.SetBody(msg) must not be reported even though
+// SetBody is in the call set because Accordion.SetBody takes core.Widget.
+// The line is found by the call text, not a fixed number. The signature
+// check itself is pinned too: a method taking core.Widget stays reportable,
+// so Accordion.SetBody stays in the rule's reach.
+func TestHandComposeSkipsStringSetBody(t *testing.T) {
+	if testing.Short() {
+		t.Skip("TestHandComposeSkipsStringSetBody loads the real tree; full-tier only")
+	}
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	glimmerSrc := os.Getenv("GLIMMER_SRC")
+	if glimmerSrc == "" {
+		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
+	}
+	links := filepath.Join(garnishRoot, "wikipage", "links.go")
+	line := composeCallLine(t, links, "n.SetBody(msg)")
+
+	for _, f := range CheckHandCompose(DefaultConfig(glimmerSrc, garnishRoot)) {
+		if f.Rule == ruleHandCompose && f.File == links && f.Line == line {
+			t.Errorf("string-argument SetBody at %s:%d reported: %+v", links, line, f)
+		}
+	}
+
+	// The other direction of composeMethodSignature: a method whose
+	// parameters include core.Widget is composition (Accordion.SetBody).
+	pkg := types.NewPackage("github.com/ricochet2200/glimmer/core", "core")
+	widget := types.NewNamed(types.NewTypeName(0, pkg, "Widget", nil), nil, nil)
+	sig := types.NewSignatureType(nil, nil, nil,
+		types.NewTuple(types.NewParam(0, pkg, "w", widget)), types.NewTuple(), false)
+	fn := types.NewFunc(0, pkg, "SetBody", sig)
+	if !composeMethodSignature(fn, "SetBody", widget) {
+		t.Error("composeMethodSignature(SetBody(core.Widget)) = false, want true — Accordion.SetBody must stay reportable")
+	}
+	stringSig := types.NewSignatureType(nil, nil, nil,
+		types.NewTuple(types.NewParam(0, pkg, "body", types.Typ[types.String])), types.NewTuple(), false)
+	if composeMethodSignature(types.NewFunc(0, pkg, "SetBody", stringSig), "SetBody", widget) {
+		t.Error("composeMethodSignature(SetBody(string)) = true, want false — Notice.SetBody must not be composition")
+	}
 }
 
 // TestHandComposeSetContentIsCovered pins that SetContent is now part of
