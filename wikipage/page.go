@@ -117,8 +117,9 @@ type Page struct {
 type opening struct{ path, anchor string }
 
 type timer struct {
-	at time.Time
-	fn func()
+	start time.Time
+	wait  time.Duration
+	fn    func()
 }
 
 // New builds the page, not yet bound to a server.
@@ -788,7 +789,7 @@ func (p *Page) poll() {
 	now := time.Now()
 	var due []func()
 	p.timers = slices.DeleteFunc(p.timers, func(t timer) bool {
-		if t.at.After(now) {
+		if now.Sub(t.start) < t.wait {
 			return false
 		}
 		due = append(due, t.fn)
@@ -822,5 +823,5 @@ func (p *Page) post(fn func()) {
 
 // after runs fn on the UI goroutine once d has passed.
 func (p *Page) after(d time.Duration, fn func()) {
-	p.timers = append(p.timers, timer{time.Now().Add(d), fn})
+	p.timers = append(p.timers, timer{start: time.Now(), wait: d, fn: fn})
 }
