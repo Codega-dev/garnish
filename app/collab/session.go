@@ -139,6 +139,7 @@ type Session struct {
 
 	// What follows is the UI thread's alone (sync.go).
 	syncState
+	unhook func() // has the editor, which may outlive the session, forget it
 
 	// now and after are the clock; a test puts its own in.
 	now   func() time.Time
@@ -266,7 +267,7 @@ func (s *Session) join(person, own string) {
 	s.ed.Author = person
 	s.log.SetReplica(s.id)
 	s.log.OnRemote(s.onLocalOp)
-	s.ed.SubscribeUndoRefused(func() {
+	s.unhook = s.ed.SubscribeUndoRefused(func() {
 		if s.cfg.OnUndoRefused != nil {
 			s.cfg.OnUndoRefused()
 		}
@@ -300,8 +301,11 @@ func (s *Session) refuse(err error) {
 }
 
 // Close ends the session. What was written before goes out still, for closeWait at
-// the most; nothing is heard any more. Idempotent.
+// the most; nothing is heard any more. Idempotent. Called on the UI thread.
 func (s *Session) Close() {
+	if s.unhook != nil {
+		s.unhook()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {

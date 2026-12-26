@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"example.com/garnish/internal/testwait"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -249,23 +250,51 @@ func TestSession_LoopbackConverges(t *testing.T) {
 	}
 }
 
+// skipAnUndo has b take part of what a wrote out for good, and a undo it.
+func skipAnUndo(t *testing.T, a, b *editors.Editor) {
+	t.Helper()
+	leaf := editors.LeavesInOrder(a.Doc)[0]
+	insertAt(t, a, 3, " two")
+	a.SplitNode(editors.Position{NodeID: leaf.NodeID(), Offset: 3})
+	settle(t, a, b)
+	b.SplitNode(editors.Position{NodeID: editors.LeavesInOrder(b.Doc)[1].NodeID(), Offset: 1})
+	b.Undo()
+	b.OpLog.Apply(&editors.OpRemoveNode{NodeID: b.Doc.Children()[1].NodeID(), AuthorID: "uB"})
+	before := settle(t, a, b)
+	a.Undo()
+	if got := settle(t, a, b); got != before {
+		t.Errorf("%q is now %q", before, got)
+	}
+}
+
 // An undo that would take somebody else's writing away is skipped, and the host hears
 // of it, so that it can tell the person.
 func TestSession_SkippedUndoIsTold(t *testing.T) {
 	edA, sessA, edB, _ := pair(t, newFakeRelay(""), "one")
 	skipped := 0
 	sessA.cfg.OnUndoRefused = func() { skipped++ }
-	leaf := editors.LeavesInOrder(edA.Doc)[0]
-	insertAt(t, edA, 3, " two")
-	edA.SplitNode(editors.Position{NodeID: leaf.NodeID(), Offset: 3})
-	settle(t, edA, edB)
-	edB.SplitNode(editors.Position{NodeID: editors.LeavesInOrder(edB.Doc)[1].NodeID(), Offset: 1})
-	edB.Undo()
-	edB.OpLog.Apply(&editors.OpRemoveNode{NodeID: edB.Doc.Children()[1].NodeID(), AuthorID: "uB"})
-	before := settle(t, edA, edB)
-	edA.Undo()
-	if got := settle(t, edA, edB); skipped != 1 || got != before {
-		t.Errorf("told %d times; %q is now %q", skipped, before, got)
+	skipAnUndo(t, edA, edB)
+	if skipped != 1 {
+		t.Errorf("told %d times, want once", skipped)
+	}
+}
+
+// A page that is read anew goes on in its editor with a new session. The closed one
+// tells of no skipped undo any more, or the person would be told twice.
+func TestSession_ClosedOneTellsOfNoSkippedUndo(t *testing.T) {
+	edA, old, edB, _ := pair(t, newFakeRelay(""), "one")
+	var told []string
+	old.cfg.OnUndoRefused = func() { told = append(told, "old") }
+	old.Close()
+	cfg := old.cfg
+	cfg.OnUndoRefused = func() { told = append(told, "new") }
+	sess := New(cfg)
+	sess.Start(context.Background())
+	t.Cleanup(sess.Close)
+	testwait.Until(t, 10*time.Second, "the new session to be live", sess.Live)
+	skipAnUndo(t, edA, edB)
+	if !slices.Equal(told, []string{"new"}) {
+		t.Errorf("told by %q, want by the new session alone", told)
 	}
 }
 
