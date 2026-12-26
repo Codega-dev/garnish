@@ -118,36 +118,59 @@ live in `app/access` so the pages only wire them.
   `plugin:` or `request:`), after confirmation. "New role" asks for a
   name; an empty name, `system_admin`, or a `plugin:`/`request:` name is
   refused beside the field.
-- The role editor shows the role name, chips "Role in <group path>",
-  "Held by <n> people" and "From template <template>", the template
-  reset line for template roles, and the grid: one block per catalog
-  section (Data, Handlers, Channels, Special) with only that section's
-  columns, allow/deny marks (deny in the error tone), "if" for a
-  conditional rule, and empty non-selectable cells where the row has no
-  such action. Clicking a cell selects it; the area below shows
-  "<Resource>: <column title>" and a No rule / Allow / Deny segmented
-  switch. For a Data cell whose action accepts a condition (`write`,
-  `delete`, `transition`, `assign`, `change_owner`) and whose effect is
-  Allow or Deny, a "Only when" area shows a `RuleEditor` at Panel density
-  over the table's `ConditionSchema` (row columns, `actor.id` as "The
-  person", `actor.kind`); with no condition it reads "Always allowed." /
-  "Always denied. Add a condition to narrow it." An incomplete condition
-  blocks Save with a reason beside the editor. A cell holding several
-  stored rules shows "This cell has several rules. Choose its effect to
-  replace them with one." instead; a cell where a condition is not
-  allowed shows no condition area, and a conditional one keeps its rule
-  with "This rule has a condition. It is kept as it is." Read-only roles
-  show the condition in plain words and no editor. Editing a condition
-  marks the role dirty and updates the summary at once. Summary
-  sentences restate a condition in plain words ("Can edit invoices when
-  amount is at most 50000 and owner user id is The person."). A status
-  line ("No unsaved changes." / "Unsaved changes. Saving ends the open
-  sessions of the <n> people who hold this role; they sign in again.")
-  sits under the grid; "Discard" and the primary "Save" apply
-  `DiffRules` (condition-only changes write an update; emptying a
-  condition stores null), and a refusal shows the server's reason, how
-  many changes landed first, and reloads the role. `system_admin` and
-  `plugin:`/`request:` roles open read-only with a line saying why.
+- The role editor shows the role name, chips "Role in <group names
+  joined by " / ">" (as the Access page title shows the group, a path
+  segment standing in when a name is unknown), "Held by <n> people" and
+  "From template <template>", and the template reset line for template
+  roles. While the editor is open the Access page hides its group tree
+  (`access-tree`) so the editor body has the full width, and shows it
+  again on Back. Under the header the editor body holds, on the leading
+  side, `editor-grid` (a scrolling container, `OverflowAuto`) and, on
+  the trailing side, the `editor-side` panel (about 420 px, itself
+  scrolling). The grid holds one `inputs.Tree` per catalog section —
+  `editor-data` (Data, View / Edit / Delete / Live updates / Move /
+  Assign / Owner), `editor-handlers` (Handlers, Run), `editor-channels`
+  (Channels, Publish / Listen), `editor-special` (Special, Allow) — each
+  sizing to its rows so the outer container scrolls, with the column
+  titles as the header and every action column fixed-width, centred and
+  the same width in every table. Rows are grouped by `Row.Group` in
+  first-seen order with one subheader row per group; a table with no
+  rows is hidden. Rules outside the catalog appear as `editor-other`
+  (resource, action, effect) under a caption note, hidden when there are
+  none. Each cell is an icon button: horizontal rule for no rule, check
+  for allow, close for deny (the cell filled with the theme's error
+  container colour), a caption "if" for a conditional rule and "several"
+  when several rules back the cell; a cell the row does not offer shows
+  nothing. The selected cell's button is checked; clicking a cell
+  selects it and never leaves it unchecked. The side panel holds, in
+  order, the detail line ("Select a cell to change it." when nothing is
+  selected), the No rule / Allow / Deny segmented switch, the
+  condition area, and the "What this role can do" summary — one wrapping
+  label joining `access.Summary` lines. For a Data cell whose action
+  accepts a condition (`write`, `delete`, `transition`, `assign`,
+  `change_owner`) and whose effect is Allow or Deny, a "Only when" area
+  shows a `RuleEditor` at Panel density over the table's
+  `ConditionSchema` (row columns, `actor.id` as "the person doing it",
+  `actor.kind` as "their kind of account"); with no condition it reads
+  "Always allowed." / "Always denied. Add a condition to narrow it." An
+  incomplete condition blocks Save with a reason beside the editor. A
+  cell holding several stored rules shows "This cell has several rules.
+  Choose its effect to replace them with one." instead; a cell where a
+  condition is not allowed shows no condition area, and a conditional
+  one keeps its rule with "This rule has a condition. It is kept as it
+  is." Read-only roles show the condition in plain words and no editor.
+  Editing a condition marks the role dirty and updates the summary at
+  once. Summary sentences restate a condition in plain words ("Can edit
+  invoices when amount is at most 50000 and owner user id is the person
+  doing it."). A pinned footer holds the status line ("No unsaved
+  changes." / "Unsaved changes. Saving ends the open sessions of the <n>
+  people who hold this role; they sign in again."), an error label,
+  "Discard" and the primary "Save", which apply `DiffRules`
+  (condition-only changes write an update; emptying a condition stores
+  null); a refusal shows the server's reason, how many changes landed
+  first, and reloads the role. `system_admin` and `plugin:`/`request:`
+  roles open read-only with a line saying why. The Special rows are
+  labelled "Schema changes" and "Shared filters".
 
 ## Data it reads and writes
 

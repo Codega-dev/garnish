@@ -50,8 +50,8 @@ func ConditionSchema(table ConditionTable) predicate.Schema {
 		fields = append(fields, f)
 	}
 	fields = append(fields,
-		predicate.Field{Ref: "actor.id", Label: "The person", Kind: predicate.KindText, AsValue: true},
-		predicate.Field{Ref: "actor.kind", Label: "Account kind", Kind: predicate.KindChoice, Options: []predicate.Option{
+		predicate.Field{Ref: "actor.id", Label: "the person doing it", Kind: predicate.KindText, AsValue: true},
+		predicate.Field{Ref: "actor.kind", Label: "their kind of account", Kind: predicate.KindChoice, Options: []predicate.Option{
 			{Value: "human", Label: "human"},
 			{Value: "plugin", Label: "plugin"},
 			{Value: "service", Label: "service"},

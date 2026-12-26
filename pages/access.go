@@ -83,6 +83,9 @@ func NewAccess() *Access {
 				if page.tabs != nil {
 					page.tabs.SetVisible(false)
 				}
+				if page.tree != nil {
+					page.tree.SetVisible(false)
+				}
 				page.editor.SetVisible(true)
 				path := ""
 				for _, g := range page.groups {
@@ -90,6 +93,8 @@ func NewAccess() *Access {
 						path = g.Path
 					}
 				}
+				page.editor.groups = page.groups
+				page.editor.groupID = r.GroupID
 				page.editor.Open(r.ID, path)
 			}
 		}
@@ -98,6 +103,9 @@ func NewAccess() *Access {
 		page.editor.onError = page.showFailure
 		page.editor.onBack = func() {
 			page.editor.SetVisible(false)
+			if page.tree != nil {
+				page.tree.SetVisible(true)
+			}
 			if page.tabs != nil {
 				page.tabs.SetVisible(true)
 			}

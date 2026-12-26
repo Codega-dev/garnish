@@ -45,8 +45,11 @@ func TestConditionSchema(t *testing.T) {
 		t.Fatalf("row.status options = %+v", f.Options)
 	}
 	f, ok = s.Field("actor.id")
-	if !ok || f.Label != "The person" || f.Kind != predicate.KindText || !f.AsValue {
-		t.Fatalf("actor.id = %+v ok=%v, want The person text AsValue", f, ok)
+	if !ok || f.Label != "the person doing it" || f.Kind != predicate.KindText || !f.AsValue {
+		t.Fatalf("actor.id = %+v ok=%v, want the person doing it text AsValue", f, ok)
+	}
+	if f, ok = s.Field("actor.kind"); !ok || f.Label != "their kind of account" {
+		t.Fatalf("actor.kind = %+v ok=%v, want their kind of account", f, ok)
 	}
 	f, ok = s.Field("actor.kind")
 	if !ok || f.Kind != predicate.KindChoice || len(f.Options) != 3 ||
@@ -80,7 +83,7 @@ func TestSummaryWithConditions(t *testing.T) {
 		{ID: "1", Resource: "invoices", Action: "write", Effect: "allow",
 			Condition: condNode(t, `{"op":"and","args":[{"op":"lte","ref":"row.amount","val":"50000"},{"op":"eq","ref":"row.owner_user_id","val":{"ref":"actor.id"}}]}`)},
 	}))
-	if want := "Can edit invoices when amount is at most 50000 and owner user id is The person."; len(got) != 1 || got[0] != want {
+	if want := "Can edit invoices when amount is at most 50000 and owner user id is the person doing it."; len(got) != 1 || got[0] != want {
 		t.Fatalf("allow summary = %v, want %q", got, want)
 	}
 	got = Summary(GridFromRules(cat, []Rule{

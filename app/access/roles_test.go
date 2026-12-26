@@ -61,6 +61,9 @@ func TestBuildCatalog(t *testing.T) {
 	if len(sp.Rows) != 2 || sp.Rows[0].Resource != "schema" || sp.Rows[1].Resource != "sharedfilters" {
 		t.Fatalf("Special = %+v", sp.Rows)
 	}
+	if sp.Rows[0].Label != "Schema changes" || sp.Rows[1].Label != "Shared filters" {
+		t.Fatalf("Special labels = %q, %q, want Schema changes, Shared filters", sp.Rows[0].Label, sp.Rows[1].Label)
+	}
 	for _, r := range sp.Rows {
 		if !reflect.DeepEqual(r.Actions, []string{"write"}) {
 			t.Fatalf("Special %s actions = %v", r.Resource, r.Actions)
