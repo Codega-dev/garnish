@@ -12,6 +12,7 @@ import (
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
@@ -241,16 +242,29 @@ func (r *rig) rows(id string) []string {
 	return out
 }
 
-// press clicks a widget where it is on the screen.
+// press clicks a button as a person would: once it is on, and where it is by then.
 func (r *rig) press(id string) {
 	r.Helper()
 	r.frame()
+	if b, ok := r.widget(id).(*inputs.Button); ok {
+		// Not IsEnabled: a button that SetEnabled turned off still answers yes to it.
+		r.until(id+" to be on", func() bool { return b.Enabled })
+	}
+	r.tap(id)
+}
+
+// tap clicks a widget where it is on the screen, whether it is on or off.
+func (r *rig) tap(id string) {
+	r.Helper()
+	r.frame() // what changed last has its place now
 	w := r.widget(id)
 	if !r.visible(id) {
 		r.Fatalf("%s is hidden", id)
 	}
-	if b, ok := w.(*inputs.Button); ok { // a person waits while it is greyed out
-		r.until(id+" to be on", b.IsEnabled)
+	for in := w; in != nil; in = in.Parent() {
+		if d, ok := in.(*dialogs.Dialog); ok && !d.IsOpen() {
+			r.Fatalf("%s is in the dialog %s, which is closed", id, d.ID())
+		}
 	}
 	b := w.Bounds()
 	if b.W == 0 || b.H == 0 {

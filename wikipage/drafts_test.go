@@ -294,7 +294,7 @@ func TestAnAccountWithoutANameCannotSign(t *testing.T) {
 	if sign.Enabled || r.visible("wiki-signatures-title") {
 		t.Error("the dialog offers to sign")
 	}
-	r.press("wiki-signatures-sign")
+	r.tap("wiki-signatures-sign")
 	r.p.sign()
 	if proofs != 0 || r.isOpen("wiki-ask-dialog") || len(r.srv.Requests("sign")) != 0 {
 		t.Error("the person was asked to sign in again")
@@ -329,10 +329,9 @@ func (r *rig) signatures() {
 	r.until("the state", func() bool { return r.visible("wiki-sign-view") })
 }
 
-// signs presses Sign, once it is on, and answers the question.
+// signs presses Sign and answers the question.
 func (r *rig) signs() {
 	r.Helper()
-	r.until("Sign to be on", func() bool { return r.widget("wiki-signatures-sign").(*inputs.Button).Enabled })
 	r.press("wiki-signatures-sign")
 	r.press("wiki-ask-ok")
 }
@@ -398,7 +397,7 @@ func TestTheSignaturesWaitUntilTheyAreReadAgain(t *testing.T) {
 	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
 	r.signatures()
 	r.signs()
-	r.press("wiki-signatures-sign") // not twice either
+	r.tap("wiki-signatures-sign") // not twice either
 	read, reads := make(chan struct{}), len(r.srv.Requests("signatures.state"))
 	r.srv.With(func() {
 		r.srv.Hold = func(op string, _ map[string]any) {
@@ -411,7 +410,10 @@ func TestTheSignaturesWaitUntilTheyAreReadAgain(t *testing.T) {
 	r.until("the state to be asked for", func() bool { return len(r.srv.Requests("signatures.state")) > reads })
 	contains(t, "note", r.text("wiki-sign-note"), "You signed 1 page.")
 	for _, id := range []string{"wiki-signatures-sign", "wiki-signatures-withdraw", "wiki-signatures-request"} {
-		r.press(id)
+		if r.widget(id).(*inputs.Button).Enabled {
+			t.Errorf("%s looks as if a press did something", id)
+		}
+		r.tap(id)
 		if r.isOpen("wiki-ask-dialog") {
 			t.Errorf("%s runs on the old state", id)
 			r.press("wiki-ask-cancel")
