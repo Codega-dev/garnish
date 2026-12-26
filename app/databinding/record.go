@@ -410,6 +410,8 @@ func (b *RecordBinding) recordValue(f RecordFieldWrite, value any) {
 	if b.source != nil {
 		if setter, ok := b.source.(interface{ SetRowValue(string, any) }); ok {
 			setter.SetRowValue(f.WriteField, value)
+		} else if row := b.source.Row(); row != nil {
+			row[f.WriteField] = value
 		}
 	}
 }

@@ -32,9 +32,14 @@ type RecordBinding struct {
 }
 
 // RecordFieldBinding binds one child widget to a column of the scope's record.
-// In Phase 1 the binding is read-only: the fetched value populates the widget
-// through its catalog BindInput (reflection-free). Later phases add write-back,
-// staging the widget's changes into a buffered update.
+// The fetched value populates the widget through its catalog BindInput
+// (reflection-free). A field the person can change writes back: the binding
+// listens for the widget's change and commits that one field through the
+// record source's Update, and the row's `_access` sets the widget's access
+// (write when its write field is writable, read otherwise; a field with no
+// write field is always read). A change the binding itself caused by
+// applying a row writes nothing, and a refused write re-applies the stored
+// row so the input shows the old value again.
 type RecordFieldBinding struct {
 	Target string // the field widget's id (the scope container or a descendant)
 	Column string // the record column path this widget shows (e.g. "title")

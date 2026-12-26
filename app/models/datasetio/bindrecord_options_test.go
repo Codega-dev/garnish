@@ -143,3 +143,32 @@ func TestRecordRoundTrip_OptionSourceSurvives(t *testing.T) {
 		t.Errorf("source = %+v, want %+v", got, want)
 	}
 }
+
+// Every record binding gets write-back and access with no opt-in: the
+// foreign-key field writes its FK through the record source's Update and
+// subscribes to the ComboBox's change, and each field's access follows the
+// row's _access. A property-addressed field (title) writes nothing — it
+// feeds a catalog property, not an update-input column — but still gets
+// access.
+func TestEmitBindRecords_WriteBackAndAccess(t *testing.T) {
+	types := map[string]string{"bug": "Container", "title": "Label", "assignee": "ComboBox"}
+	got, err := EmitBindRecords([]models.RecordBinding{fkBinding()}, bindContext(types))
+	if err != nil {
+		t.Fatalf("EmitBindRecords: %v", err)
+	}
+	parseRecordBody(t, got)
+	for _, want := range []string{
+		`Write: func(ctx context.Context, id string, fields map[string]any) error { return bugRec.Update(ctx, id, fields) }`,
+		`{WriteField: "assigneeId", Read: func() any { return assignee.Value() }, Subscribe: func(notify func()) func() { return assignee.SubscribeChanged(func(inputs.ComboChangeEvent) { notify() }) }}`,
+		`title.SetAccess(databinding.RecordFieldAccess(row, "title", false))`,
+		`assignee.SetAccess(databinding.RecordFieldAccess(row, "assigneeId", false))`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "WriteField:") != 1 {
+		t.Errorf("write-back fields = %d, want 1 (only the foreign key):\n%s",
+			strings.Count(got, "WriteField:"), got)
+	}
+}
