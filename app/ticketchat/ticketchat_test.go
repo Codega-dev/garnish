@@ -59,6 +59,8 @@ func (f *fakeGQL) handler(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, req.Query)
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case strings.Contains(req.Query, "__type"):
+		_, _ = io.WriteString(w, `{"data":{"__type":{"fields":[{"name":"id"},{"name":"body"}]}}}`)
 	case strings.Contains(req.Query, "ticketCommentTurns"):
 		if f.turnsErr {
 			_, _ = io.WriteString(w, `{"errors":[{"message":"turns unavailable"}]}`)
