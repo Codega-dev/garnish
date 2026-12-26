@@ -1,6 +1,7 @@
 package databinding
 
 import (
+	"context"
 	"encoding/json"
 	"example.com/garnish/internal/testwait"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -506,4 +508,71 @@ func TestRecordE2E_UnmountingTheFormReleasesItsBinding(t *testing.T) {
 	}
 	// Driving what is left is a no-op rather than a crash.
 	SetRecordID(f.scope, "t-1")
+}
+
+// A change made while the row is still loading stays: the answer that was on
+// its way carries the value from before it, so it is asked for again.
+func TestRecordE2E_AChangeDuringTheFetchIsNotUndone(t *testing.T) {
+	var mu sync.Mutex
+	owner := "u-1"
+	asked, answer := make(chan struct{}, 8), make(chan struct{}, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), "__type") {
+			fmt.Fprint(w, `{"data":{"__type":{"fields":[{"name":"id"}]}}}`)
+			return
+		}
+		mu.Lock()
+		row := fmt.Sprintf(`{"data":{"ticketsByID":{"id":"t-1","ownerId":%q}}}`, owner)
+		mu.Unlock()
+		asked <- struct{}{}
+		<-answer
+		fmt.Fprint(w, row)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(answer) })
+
+	combo := inputs.NewComboBox("owner", nil)
+	combo.SetOptionPairs([]inputs.ComboOption{{Value: "u-1", Label: "Ada"}, {Value: "u-2", Label: "Grace"}})
+	src := gqlsource.NewRecord(gqlsource.RecordConfig{Endpoint: srv.URL, Query: "tickets", Fields: []string{"ownerId"}})
+	stored := make(chan struct{})
+	var notify func()
+	b := BindRecord(RecordConfig{
+		Source: src,
+		Apply:  func(row map[string]any) { combo.SetValue(AsString(row["ownerId"])) },
+		Write: func(_ context.Context, _ string, fields map[string]any) error {
+			<-stored
+			mu.Lock()
+			defer mu.Unlock()
+			owner = AsString(fields["ownerId"])
+			return nil
+		},
+		Fields: []RecordFieldWrite{{
+			WriteField: "ownerId",
+			Read:       func() any { return combo.Value() },
+			Subscribe:  func(n func()) func() { notify = n; return func() {} },
+		}},
+	})
+	t.Cleanup(b.Close)
+	b.SetID("t-1")
+	b.ApplyRow(map[string]any{"id": "t-1", "ownerId": "u-1"})
+	<-asked // the fetch has read the old owner
+
+	combo.SetValue("u-2")
+	notify() // SetValue alone tells nobody, a person's pick does
+	answer <- struct{}{}
+	testwait.Stays(t, 100*time.Millisecond, "the change shown while it is being stored", func() bool {
+		src.Poll()
+		return combo.Value() == "u-2"
+	})
+	close(stored)
+	testwait.UntilDo(t, 2*time.Second, "the row to be asked for again", src.Poll, func() bool { return len(asked) > 0 })
+	answer <- struct{}{}
+	testwait.UntilDo(t, 2*time.Second, "the new answer", src.Poll, func() bool { return src.Row() != nil })
+	if got := combo.Value(); got != "u-2" {
+		t.Errorf("after the new answer the owner shows %q", got)
+	}
+	if got := AsString(b.Row()["ownerId"]); got != "u-2" {
+		t.Errorf("the row holds %q", got)
+	}
 }
