@@ -183,17 +183,23 @@ func (h *Host) begin(ctx context.Context) (end func(), err error) {
 	}
 }
 
-// SignIn brings the copy of the person with that id, who has that token. Another
-// person's goes first, as with SignOut and with that person's own token. It blocks.
+// SignIn brings the copy of the person who has that token; who finds out their id.
+// Another person's copy goes first, as with SignOut and with that person's own token. It
+// blocks.
 //
 // **On error:** State.NoCopy says it too. projectfs.ErrOtherTab: another tab of this
 // browser has the copy; close it and call again.
-func (h *Host) SignIn(ctx context.Context, user, token string) error {
+func (h *Host) SignIn(ctx context.Context, token string, who func(ctx context.Context, token string) (string, error)) error {
 	end, err := h.begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer end()
+	user, err := who(ctx, token)
+	if err != nil {
+		h.update(func() { h.state.NoCopy = err })
+		return err
+	}
 	if h.State().User == user {
 		h.update(func() { h.state.NoCopy, h.token = nil, token })
 		return nil
@@ -575,9 +581,10 @@ func (h *Host) Do(fn func(*projectsync.Engine) error) error {
 	return fn(o.engine)
 }
 
-// Save runs fn, which writes files of the project, as one step for the engine
-// (projectsync.Engine.Exclusive) and has them sent soon. The UI may call it.
-func (h *Host) Save(fn func() error) error {
+// Exclusive runs fn, which reads or writes files of the project, as one step for the
+// engine (projectsync.Engine.Exclusive), and has what it wrote sent soon. The UI may call
+// it.
+func (h *Host) Exclusive(fn func() error) error {
 	h.mu.Lock()
 	o := h.open
 	h.mu.Unlock()

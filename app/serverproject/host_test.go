@@ -15,6 +15,7 @@ import (
 
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
+	"example.com/garnish/app/viewer"
 	"example.com/garnish/internal/fakeomni"
 	"example.com/garnish/internal/testwait"
 )
@@ -116,9 +117,13 @@ func (r *rig) must(err error) {
 	}
 }
 
+func is(user string) func(context.Context, string) (string, error) {
+	return func(context.Context, string) (string, error) { return user, nil }
+}
+
 func (r *rig) in(user string) *rig {
 	r.t.Helper()
-	r.must(r.SignIn(bg, user, "token of "+user))
+	r.must(r.SignIn(bg, "token of "+user, is(user)))
 	return r
 }
 
@@ -130,7 +135,7 @@ func (r *rig) openAt(folder string) *rig {
 
 func (r *rig) edit(folder, text string) {
 	r.t.Helper()
-	r.must(r.Save(func() error { return os.WriteFile(filepath.Join(r.Dir(folder), "page"), []byte(text), 0o644) }))
+	r.must(r.Exclusive(func() error { return os.WriteFile(filepath.Join(r.Dir(folder), "page"), []byte(text), 0o644) }))
 }
 
 func (r *rig) page(folder string) string {
@@ -241,7 +246,7 @@ func TestSignIn_AnotherPerson(t *testing.T) {
 func TestSignIn_OtherTab(t *testing.T) {
 	r := newRig(t)
 	r.shelf.busy = projectfs.ErrOtherTab
-	if err := r.SignIn(bg, "ann", "x"); !errors.Is(err, projectfs.ErrOtherTab) || r.State().Line().Text != "Open in another tab" {
+	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, projectfs.ErrOtherTab) || r.State().Line().Text != "Open in another tab" {
 		t.Errorf("%v, %+v", err, r.State().Line())
 	}
 	if err := r.Open(bg, "a", nil); !errors.Is(err, ErrNoCopy) {
@@ -432,6 +437,47 @@ func TestLine(t *testing.T) {
 	} {
 		if got := c.state.Line(); got.Text != c.text || got.Tone != c.tone {
 			t.Errorf("%+v: %+v, want %q", c.state.Sync, got, c.text)
+		}
+	}
+}
+
+func TestWho_WorksOffline(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "sub", "viewer.json")
+	calls := 0
+	online := func(context.Context) (string, error) { calls++; return "ann", nil }
+	offline := func(context.Context) (string, error) { return "", errors.New("no answer") }
+	nobody := func(context.Context) (string, error) { return "", viewer.ErrNoViewer }
+	if id, err := Who(bg, file, "key-1", offline); id != "" || !errors.Is(err, projectsync.ErrOffline) {
+		t.Errorf("unknown: %q, %v", id, err)
+	}
+	if id, err := Who(bg, file, "key-1", online); id != "ann" || err != nil || calls != 1 {
+		t.Errorf("asked: %q, %v", id, err)
+	}
+	if id, err := Who(bg, file, "key-1", offline); id != "ann" || err != nil {
+		t.Errorf("offline: %q, %v", id, err)
+	}
+	if id, err := Who(bg, file, "key-2", offline); id != "" || err == nil {
+		t.Errorf("another key: %q, %v", id, err)
+	}
+	if _, err := Who(bg, file, "key-1", nobody); !errors.Is(err, projectsync.ErrSignedOut) {
+		t.Errorf("a key that is not taken: %v", err)
+	}
+	if b, _ := os.ReadFile(file); strings.Contains(string(b), "key-1") {
+		t.Error("the key itself is in the file")
+	}
+}
+
+func TestChanges(t *testing.T) {
+	long := "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
+	for _, c := range []struct{ a, b, want string }{
+		{"a\n", "a\n", ""},
+		{"", "a\nb\n", "+ a\n+ b\n"},
+		{"a\nb\n", "", "- a\n- b\n"},
+		{long, strings.Replace(long, "5\n", "five\n", 1), "  3\n  4\n- 5\n+ five\n  6\n  7\n"},
+		{long, "0\n" + long + "10\n", "+ 0\n  1\n  2\n…\n  8\n  9\n+ 10\n"},
+	} {
+		if got := Changes(c.a, c.b); got != c.want {
+			t.Errorf("%q to %q:\n%s", c.a, c.b, got)
 		}
 	}
 }
