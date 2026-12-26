@@ -77,7 +77,7 @@ constructor's result:
 findings, err := pagecheck.CheckGlimmerFileParity("cards/workflow_state_card.glimmer.go", NewWorkflowStateCard())
 ```
 
-## The sweep and its empty backlog
+## The sweep and its backlog
 
 `TestRegisteredCardsMatchTheirPreview`
 (`conformance/pagecheck/parity_sweep_test.go`, full tier — skipped under
@@ -91,10 +91,12 @@ file with an unregistered receiver, and the skipped files are logged.
 Per-file finding counts are compared with `parityBacklog`
 (`conformance/pagecheck/parity_backlog.go`, keys are repo-relative files):
 a rise, any finding with no entry, a fall (lower the entry) and an entry
-whose file is gone each fail. The backlog is
-empty: every finding the comparison can judge is fixed in its file, and
-what the file cannot declare (a nested card's visibility, skipped above)
-is not judged, so the sweep reports nothing. Never add an entry.
+whose file is gone each fail. The backlog lists the one seeded file
+(`cards/access_request.glimmer.go`: 2 — `cardCurrent` and `cardStatus`
+are hidden by the constructor's empty state but declared shown in
+`Build()`; declaring them hidden there is the fix, not a new entry).
+What the file cannot declare (a nested card's visibility, skipped above)
+is not judged. Never add an entry.
 
 ## Known blind spot: the pages package
 
