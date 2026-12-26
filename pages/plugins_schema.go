@@ -169,7 +169,7 @@ func (p *Plugins) applyPluginSchema(name, dsl string, allowDestructive bool) {
 		var res schemaadmin.Result
 		client, err := schemaadmin.New(cfg.ServerURL, cfg.DataToken())
 		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), schemaPlanTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), schemaadmin.ApplyTimeout)
 			defer cancel()
 			res, err = client.ApplyInFragment(ctx, dsl, name, allowDestructive)
 		}
