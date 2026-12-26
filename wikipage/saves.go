@@ -89,6 +89,7 @@ func (f *pageFS) WriteReviewed(ops []files.BatchOp, reviews map[string]docpage.R
 		}
 		states := map[string]docpage.ReviewState{}
 		for file, st := range saved.Reviews {
+			p.meet(st.People)
 			if got, err := reviewState(st, nil); err == nil {
 				states[file] = got
 			}

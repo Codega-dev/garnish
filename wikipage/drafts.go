@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"path"
@@ -352,8 +353,8 @@ func (p *Page) sendDiscard(ref files.Ref, anyones bool) {
 		}
 		if errors.Is(err, fs.ErrPermission) && !anyones && p.access.Publish {
 			owner := "somebody else"
-			if d := p.draftRow(ref); d != nil && d.Creator != "" {
-				owner = d.Creator
+			if d := p.draftRow(ref); d != nil {
+				owner = cmp.Or(d.CreatorName, d.Creator, owner)
 			}
 			p.askFirst(question{title: "Discard a draft that is not yours?", body: "“" + name + "” was made by " + owner + ". Its changes are deleted for everybody. This cannot be undone.",
 				ok: "Discard their draft", onOK: func() { p.sendDiscard(ref, true) }})

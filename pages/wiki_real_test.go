@@ -149,6 +149,20 @@ func TestRealWikiEntry(t *testing.T) {
 		l, _ := core.FindByID(w, "wiki-drafts-name").(*inputs.Label)
 		return l != nil && l.Text == "From garnish"
 	})
+	var shown []string
+	var read func(core.Widget)
+	read = func(at core.Widget) {
+		if l, ok := at.(*inputs.Label); ok {
+			shown = append(shown, l.Text)
+		}
+		for _, c := range at.Children() {
+			read(c)
+		}
+	}
+	read(visible("wiki-drafts-served"))
+	if all := strings.Join(shown, " "); !strings.Contains(all, srv.People["eli"].Name) || strings.Contains(all, "@") {
+		t.Errorf("the drafts screen calls Eli something else: %q", all)
+	}
 	settled := func() {
 		for range 30 {
 			frame()

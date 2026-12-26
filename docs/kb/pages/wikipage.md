@@ -38,9 +38,10 @@ keeps its tabs, and an address waits until there is a token.
 The person is always the `Viewer` of the binding: comments and co-edits carry
 their id. With no id comments cannot be written, and nobody else's is used. The
 person's own name is asked of the server when the host does not give it. Other
-people's names are asked by id; until they are in, and for an id it does not know, the
-page says Somebody. The wiki's roles hold no grant to read accounts, so with them
-alone everybody else is Somebody: a role with `read users` beside them shows names.
+people's names come from the plugin with each review (`people`) and draft
+(`creator_name`), so nobody needs a grant to read accounts. An account without a name
+is shown as Unnamed person. An id the plugin does not name (the account is gone, or the
+plugin is from before it sent names) is shown as Somebody.
 
 ## Drafts
 

@@ -90,10 +90,9 @@ type Page struct {
 	review  reviewDialogs
 	chat    core.Widget
 
-	people    map[string]string // names by user id, "" when asked and not known
-	askPeople []string
-	askMe     bool           // the person's own name is wanted
-	moves     []*movedReview // pages whose comments have yet to follow them
+	people map[string]string // names by user id, "" for an account without one
+	askMe  bool              // the person's own name is wanted
+	moves  []*movedReview    // pages whose comments have yet to follow them
 	// atSuggestion is the page to show the first suggestion of once it is open.
 	atSuggestion string
 	pictures     []*picture // being stored, or waiting to be tried again
@@ -300,7 +299,7 @@ func (p *Page) connect(b Binding) {
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
 	p.timers, p.moves = nil, nil
-	p.people, p.askPeople, p.askMe = map[string]string{}, nil, false
+	p.people, p.askMe = map[string]string{}, false
 	p.docs.DropReviews()
 	p.closeReviews()
 	p.useRef("")
@@ -725,7 +724,7 @@ func (p *Page) poll() {
 		fn()
 	}
 	p.wiki.Poll()
-	p.lookUpPeople()
+	p.lookUpMe()
 	// A folder that opens can bring the row of the page in front into view. A row
 	// somebody has gone to with the keyboard stays theirs.
 	if fe := p.docs.Explorer(); fe != nil {

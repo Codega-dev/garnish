@@ -140,9 +140,10 @@ var Scenes = map[string]func(*Stage){
 	"drafts": func(s *Stage) {
 		s.srv.With(func() {
 			s.srv.Pages["d1"]["about.md"] = sceneDoc("About us", "Changed.")
-			s.srv.Drafts["d1"].Comments = "2026-12-21 09:12 ada@example.com: Please check the numbers on About us."
+			s.srv.Drafts["d1"].CreatorName = "Ada Moss"
+			s.srv.Drafts["d1"].Comments = "2026-12-21 09:12 Ada Moss: Please check the numbers on About us."
 			s.srv.Pages["d2"] = map[string]string{}
-			s.srv.Drafts["d2"] = &wikifake.Draft{Name: "Winter schedule", Creator: "bob@example.com", Errors: 1}
+			s.srv.Drafts["d2"] = &wikifake.Draft{Name: "Winter schedule", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
 		})
 		s.page("d1", "/about.md")
 		s.p.openDrafts()

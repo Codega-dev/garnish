@@ -1,6 +1,7 @@
 package wikifake
 
 import (
+	"cmp"
 	"crypto/sha1" //nolint:gosec // git blob ids
 	"encoding/json"
 	"fmt"
@@ -24,6 +25,7 @@ const Token = "tok"
 // Draft is one draft's row beside its pages.
 type Draft struct {
 	Name, Creator string
+	CreatorName   string // of their account, "" when it has none
 	Errors        int
 	Signatures    map[string]any // the row's signatures, nil when none are needed
 	Review        map[string]any // the row's review
@@ -68,11 +70,12 @@ type Server struct {
 	Now     int64
 	// Users names the person behind each token; Token is "u1".
 	Users map[string]string
-	// Names are people's names by user id. Nil is a person whose role has no grant
-	// on Users, as the wiki's own roles have none: they are told only their own.
+	// Names are the accounts' names by user id, "" for an account without one. The
+	// answers with a review name the people in it, as the plugin does; nobody may
+	// read Users beyond asking who they are, as with the wiki's own roles.
 	Names map[string]string
-	// OwnNames are the names of the people behind the tokens, by user id.
-	OwnNames map[string]string
+	// NoNames answers reviews as the plugin did before it named people.
+	NoNames bool
 	// ReviewDown, when set, is why reviews cannot be written: the review handlers
 	// fail, and a save answers it as review_error.
 	ReviewDown string
@@ -279,9 +282,7 @@ func (s *Server) notGranted(q string) string {
 	files := s.OldImages || s.ReadOnly
 	switch {
 	case strings.Contains(q, "users("):
-		if s.Names == nil {
-			return "read Users"
-		}
+		return "read Users"
 	case strings.Contains(q, "viewer"), files:
 	case strings.Contains(q, "groups"):
 		return "read Groups"
@@ -310,15 +311,7 @@ func (s *Server) query(q string, req map[string]any, caller string) map[string]a
 	case strings.Contains(q, "groups"):
 		return map[string]any{"groups": []any{map[string]any{"id": "g1"}}}
 	case strings.Contains(q, "viewer"):
-		return map[string]any{"viewer": map[string]any{"id": caller, "name": s.OwnNames[caller]}}
-	case strings.Contains(q, "users("):
-		out := []any{}
-		for _, id := range strs(vars, "ids") {
-			if n := s.Names[id]; n != "" {
-				out = append(out, map[string]any{"id": id, "name": n})
-			}
-		}
-		return map[string]any{"users": out}
+		return map[string]any{"viewer": map[string]any{"id": caller, "name": s.Names[caller]}}
 	}
 	files, folders := []any{}, []any{}
 	if s.ReadOnly {
@@ -479,7 +472,7 @@ func (s *Server) row(id string) map[string]any {
 		}
 	}
 	slices.Sort(pages)
-	row := map[string]any{"id": id, "name": d.Name, "creator": d.Creator, "assignee": "", "created": "2026-12-20T09:30:00Z",
+	row := map[string]any{"id": id, "name": d.Name, "creator": d.Creator, "creator_name": cmp.Or(d.CreatorName, d.Creator), "assignee": "", "assignee_name": "", "created": "2026-12-20T09:30:00Z",
 		"updated": "2026-12-21T14:05:00Z", "head": "h", "pages": pages, "errors": d.Errors, "pushed": true, "signatures": nil, "review": nil}
 	if d.Signatures != nil {
 		row["signatures"] = d.Signatures

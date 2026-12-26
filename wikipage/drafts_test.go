@@ -156,7 +156,7 @@ func TestRefusedPublishes(t *testing.T) {
 }
 
 func TestDiscard(t *testing.T) {
-	r := open(t, setup{})
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Drafts["d1"].CreatorName = "Ada Moss" }})
 	r.draft("d1")
 	r.typeText("mine ")
 	r.menu("Discard this draft…")
@@ -170,7 +170,7 @@ func TestDiscard(t *testing.T) {
 	r.menu("Discard this draft…")
 	r.press("wiki-ask-ok")
 	r.until("the second question", func() bool {
-		return r.isOpen("wiki-ask-dialog") && strings.Contains(r.text("wiki-ask-body"), "ada@example.com")
+		return r.isOpen("wiki-ask-dialog") && strings.Contains(r.text("wiki-ask-body"), "was made by Ada Moss.")
 	})
 	stop()
 	r.press("wiki-ask-ok")
@@ -198,7 +198,7 @@ func TestDraftsDialog(t *testing.T) {
 		s.Pages["d1"]["about.md"] = doc("About us", "Changed.")
 		s.Drafts["d1"].Comments = "2026-12-21 ada: please look"
 		s.Pages["d2"] = map[string]string{}
-		s.Drafts["d2"] = &wikifake.Draft{Name: "Second", Creator: "bob@example.com", Errors: 1}
+		s.Drafts["d2"] = &wikifake.Draft{Name: "Second", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
 	}})
 	r.until("the drafts", func() bool { return r.p.draftsIn })
 	r.menu("Drafts…")
@@ -209,6 +209,9 @@ func TestDraftsDialog(t *testing.T) {
 	r.row(r.widget("wiki-drafts-list").(*inputs.Tree), "Second")
 	r.until("the other draft", func() bool { return r.text("wiki-drafts-name") == "Second" })
 	contains(t, "note", r.text("wiki-drafts-note"), "1 error")
+	if got := r.text("wiki-drafts-who"); !strings.HasPrefix(got, "Made by Bob Hale, ") || strings.Contains(got, "@") {
+		t.Errorf("who made it: %q", got)
+	}
 	r.until("its buttons", func() bool { return r.widget("wiki-drafts-discard").Bounds().W > 0 })
 	r.press("wiki-drafts-discard")
 	r.press("wiki-ask-ok")

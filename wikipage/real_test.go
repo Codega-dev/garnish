@@ -80,6 +80,13 @@ type story struct {
 	draft                files.Ref
 }
 
+// signedBy waits for the margin to name who wrote in it, and nobody else.
+func (r *rig) signedBy(names ...string) {
+	r.Helper()
+	slices.Sort(names)
+	r.until("the margin to be signed by "+strings.Join(names, ", "), func() bool { return slices.Equal(signed(r.p), names) })
+}
+
 // at hands the story to a step: its failures are the step's.
 func (s *story) at(t *testing.T) {
 	s.T, s.srv = t, s.srv.In(t)
@@ -378,7 +385,7 @@ func (s *story) startsADraft() {
 	r.until("the draft", func() bool { return r.p.ref != "" && r.p.active != "" && r.ed().Editable() })
 	s.draft = r.p.ref
 	r.until("it in the list", func() bool { return r.p.draftRow(s.draft) != nil })
-	if d := r.p.draftRow(s.draft); d.Creator != s.srv.People["eli"].Email || d.Name != "New season" {
+	if d := r.p.draftRow(s.draft); d.CreatorName != s.srv.People["eli"].Name || d.Name != "New season" {
 		s.Errorf("the draft is %+v", d)
 	}
 	r.click("Guides", "/guides/_index.md")
@@ -701,6 +708,9 @@ func (s *story) review() {
 	eli.until("everything to be stored", func() bool {
 		return !eli.p.HasUnsavedChanges() && !emma.p.HasUnsavedChanges() && !rita.p.HasUnsavedChanges()
 	})
+	for _, r := range []*rig{eli, emma, rita} {
+		r.signedBy(me["rita"].Name, me["emma"].Name)
+	}
 	eli.shot("4-editor-suggestions-and-comments")
 	rita.shot("5-reader-comments")
 }
@@ -852,6 +862,10 @@ func (s *story) cannotSign() {
 	}
 	pat.shot("7-cannot-sign")
 	pat.p.closeReviews()
+	pat.compose("Which boats?")
+	pat.signedBy("You")
+	eli.page("/policies/pilots.md")
+	eli.signedBy(noName)
 }
 
 func (s *story) restarts() {
@@ -912,7 +926,7 @@ func (s *story) signsOutAndIn() {
 	}
 	r.pick("Discard this draft…") // Eli's, so she is asked twice
 	r.press("wiki-ask-ok")
-	r.until("the second question", func() bool { return strings.Contains(r.text("wiki-ask-body"), s.srv.People["eli"].Email) })
+	r.until("the second question", func() bool { return strings.Contains(r.text("wiki-ask-body"), "was made by "+s.srv.People["eli"].Name) })
 	r.press("wiki-ask-ok")
 	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" })
 }

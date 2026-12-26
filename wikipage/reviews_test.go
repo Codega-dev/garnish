@@ -142,7 +142,7 @@ func suggestedOn(ed *editors.Editor) string {
 // suggestion reach the other's open editor while they are typing in it, and cost
 // them nothing.
 func TestCommentsReachAnOpenPage(t *testing.T) {
-	r := open(t, setup{srv: func(s *wikifake.Server) { s.Names = map[string]string{} }})
+	r := open(t, setup{})
 	ben := join(r, "u2", "Ben", nil)
 	r.on(ben, "/about.md")
 	theirs := edOf(ben.p)
@@ -531,22 +531,69 @@ func TestTheBarCountsSuggestions(t *testing.T) {
 	r.until("none to be left", func() bool { return r.text("wiki-status") == "No errors" })
 }
 
-// Without a grant to read accounts, as with the wiki's own roles, a person still
-// sees their own name, and never another's.
-func TestOwnName(t *testing.T) {
-	const me, other = "6f1c2a34-0000-4000-8000-0000000000aa", "6f1c2a34-0000-4000-8000-0000000000bb"
+// signed are the names beside the comments and suggestions in the margin of the page
+// in front, sorted, each once.
+func signed(p *Page) []string {
+	var out []string
+	var walk func(core.Widget)
+	walk = func(w core.Widget) {
+		if l, ok := w.(*inputs.Label); ok && strings.HasSuffix(l.ID(), ".row-author") {
+			out = append(out, l.Text)
+		}
+		for _, c := range w.Children() {
+			walk(c)
+		}
+	}
+	walk(core.FindByID(p, "editor-"+p.active+"-comments"))
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// The wiki's roles let nobody read accounts: the names of others come with the
+// review, and a person's own is theirs to ask for.
+func TestNames(t *testing.T) {
+	const me, bea, nameless, gone = "6f1c2a34-0000-4000-8000-0000000000aa", "6f1c2a34-0000-4000-8000-0000000000bb",
+		"6f1c2a34-0000-4000-8000-0000000000cc", "6f1c2a34-0000-4000-8000-0000000000dd"
+	const page = "about.md"
+	comment := func(id string) editors.Review {
+		return editors.Review{Comments: []editors.ReviewThread{{ID: id, Open: true, Text: "Hm", Anchor: editors.ReviewAnchor{Block: "doc"}}}}
+	}
 	r := open(t, setup{bind: func(b *Binding) { b.Viewer = Viewer{ID: me} }, srv: func(s *wikifake.Server) {
 		s.Users = map[string]string{wikifake.Token: me}
-		s.OwnNames = map[string]string{me: "Ada Moss"}
+		s.Names = map[string]string{me: "Ada Moss", bea: "Bea Lund", nameless: ""}
 	}})
 	if got := r.p.personName(me); got != "You" {
 		t.Errorf("before the answer: %q", got)
 	}
-	r.p.personName(other)
-	r.until("the name", func() bool { return r.p.personName(me) == "Ada Moss" })
-	r.until("both questions", func() bool { return len(r.srv.Requests("query")) == 2 })
-	r.quiet(50 * time.Millisecond)
-	if got := r.p.personName(other); got != nobodyKnown {
-		t.Errorf("the other is %q", got)
+	r.until("my name", func() bool { return r.p.personName(me) == "Ada Moss" })
+	r.srv.PutReview("d1", page, bea, comment("c1"))
+	r.draft("d1")
+	r.page("/" + page)
+	names := func(want ...string) {
+		t.Helper()
+		slices.Sort(want)
+		r.until("the names "+strings.Join(want, ", "), func() bool { return slices.Equal(signed(r.p), want) })
 	}
+	names("Bea Lund")
+	// Somebody new comes with an event, and with the answer to one's own comment.
+	r.srv.PutReview("d1", page, nameless, comment("c2"))
+	names("Bea Lund", noName)
+	r.srv.PutReview("d1", page, gone, comment("c3"))
+	names("Bea Lund", noName, nobodyKnown)
+	r.srv.With(func() { r.srv.Names[bea] = "Bea Lund-Moss" })
+	write(r.p, "Mine")
+	names("Ada Moss", "Bea Lund-Moss", noName, nobodyKnown)
+	if got := r.srv.Requests("query"); len(got) != 1 || !strings.Contains(got[0].Body["query"].(string), "viewer") {
+		t.Errorf("asked %v, and only who I am is mine to ask", got)
+	}
+}
+
+// A plugin from before it named people: everybody else is Somebody.
+func TestNamesFromAnOlderPlugin(t *testing.T) {
+	const bea = "6f1c2a34-0000-4000-8000-0000000000bb"
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.NoNames, s.Names = true, map[string]string{bea: "Bea Lund"} }})
+	r.srv.PutReview("d1", "about.md", bea, editors.Review{Comments: []editors.ReviewThread{{ID: "c1", Open: true, Text: "Hm", Anchor: editors.ReviewAnchor{Block: "doc"}}}})
+	r.draft("d1")
+	r.page("/about.md")
+	r.until("the comment", func() bool { return slices.Equal(signed(r.p), []string{nobodyKnown}) })
 }

@@ -2,16 +2,18 @@ package wikifs
 
 import "github.com/ricochet2200/glimmer/files"
 
-// Draft is one open draft. Errors, Signatures and Review are nil when the
+// Draft is one open draft. CreatorName is what to call who made it, "" from a
+// plugin too old to say; Creator is their email address or user id. Errors, Signatures and Review are nil when the
 // server could not work them out, or is too old to say.
 type Draft struct {
-	ID         files.Ref        `json:"id"`
-	Name       string           `json:"name"`
-	Creator    string           `json:"creator"`
-	Errors     *int             `json:"errors"` // new errors that keep it from being published
-	Error      string           `json:"error"`  // why it could not be read or checked
-	Signatures *SignatureCounts `json:"signatures"`
-	Review     *ReviewCounts    `json:"review"`
+	ID          files.Ref        `json:"id"`
+	Name        string           `json:"name"`
+	Creator     string           `json:"creator"`
+	CreatorName string           `json:"creator_name"`
+	Errors      *int             `json:"errors"` // new errors that keep it from being published
+	Error       string           `json:"error"`  // why it could not be read or checked
+	Signatures  *SignatureCounts `json:"signatures"`
+	Review      *ReviewCounts    `json:"review"`
 }
 
 // SignatureCounts say how far a draft's signatures are. AnyOf is how many pages
