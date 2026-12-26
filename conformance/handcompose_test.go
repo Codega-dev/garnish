@@ -295,6 +295,32 @@ func TestHandComposeFindingsBacklogExact(t *testing.T) {
 	}
 }
 
+// TestHandCompose_AuthPageTimeAddNotReported: AuthPage's connections retry
+// waits with time.Time.Sub, not a child-attaching call, so the real tree
+// must yield no hand-compose finding in pages/auth.go even when the type
+// check cannot resolve a selection.
+func TestHandCompose_AuthPageTimeAddNotReported(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd)
+	glimmerSrc := os.Getenv("GLIMMER_SRC")
+	if glimmerSrc == "" {
+		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
+	}
+	for _, f := range CheckHandCompose(DefaultConfig(glimmerSrc, garnishRoot)) {
+		rel, err := filepath.Rel(garnishRoot, f.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.ToSlash(rel) == "pages/auth.go" {
+			t.Errorf("pages/auth.go: unexpected hand-compose finding: %s", f.Message)
+		}
+	}
+}
+
 // TestHandComposeDocumentDrivenAllowed: document-driven composition is not
 // reported.
 func TestHandComposeDocumentDrivenAllowed(t *testing.T) {
