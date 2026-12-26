@@ -62,6 +62,21 @@ type detailFakeKind struct {
 	typ  string // "Epics"
 }
 
+// forgetDetailCaches drops every introspection entry cached for endpoint, so
+// a fake starting on a reused 127.0.0.1 port never inherits an earlier test's
+// field lists.
+func forgetDetailCaches(endpoint string) {
+	detailRootCache.Delete(endpoint)
+	detailOrderCache.Delete(endpoint)
+	prefix := endpoint + "\x00"
+	detailFieldCache.Range(func(k, _ any) bool {
+		if key, ok := k.(string); ok && strings.HasPrefix(key, prefix) {
+			detailFieldCache.Delete(key)
+		}
+		return true
+	})
+}
+
 func newDetailFake(t *testing.T) *detailFake {
 	t.Helper()
 	f := &detailFake{
@@ -79,8 +94,12 @@ func newDetailFake(t *testing.T) *detailFake {
 		{Name: "name", Type: "String", Kind: "SCALAR"},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	// Registered before srv.Close, so cleanups run LIFO: the server closes
+	// first, then the endpoint's cache entries are forgotten.
+	t.Cleanup(func() { forgetDetailCaches(srv.URL) })
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
+	forgetDetailCaches(srv.URL)
 	return f
 }
 
