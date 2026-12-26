@@ -130,7 +130,8 @@ no file gives, and edits go by those.
 `TestLeanPackagesReachNoDesignerPackage` (`conformance/lean_closure_test.go`)
 lists its whole dependency closure, natively and for the browser, and names the
 import chain when a designer package gets in. Add a package to `leanPackages`
-there when another application starts to import it.
+there when another application starts to import it. The check itself is package
+`conformance/lean`, so that such an application can run it on its own program.
 
 These splits keep that true. Do not undo them:
 
