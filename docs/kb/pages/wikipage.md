@@ -67,8 +67,8 @@ person is bound.
 In a window narrower than `core.BreakpointSm` one part of the page shows at a time
 (see [docpage](docpage.md)), and:
 
-- the Drafts and Page history dialogs have their list above the rest, and with Find they
-  take the width there is;
+- the dialogs take the width there is, and Drafts and Page history have their list above
+  the rest;
 - "Ask the wiki" is in the ⋮ menu, so that the draft's name keeps its room. The chat
   covers the page, with a button that closes it, and a link to a page closes it too.
 

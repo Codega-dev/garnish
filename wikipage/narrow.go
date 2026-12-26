@@ -2,6 +2,7 @@ package wikipage
 
 import (
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
@@ -9,13 +10,16 @@ import (
 )
 
 // phone is the page in a window as narrow as a phone's: the chat covers the page while
-// it is open, and a dialog with a list beside what it lists has the one above the other.
+// it is open, and the dialogs take the window's width, with a list above what it lists
+// and not beside it.
 //
-// **invariant:** the sizes the page is built with are kept in wide, and it gets them back.
+// **invariant:** the sizes the page is built with are kept in sheet, wide and widths, and
+// it gets them back.
 type phone struct {
 	on, covered bool
 	sheet       int
 	wide        map[core.Widget]core.SizeHints
+	widths      []dialogs.DialogMaxWidth // of the dialogs, as in modals
 }
 
 // Layout implements core.Widget.
@@ -43,7 +47,15 @@ func (p *Page) arrange(w int, narrow bool) {
 		for _, d := range []string{"wiki-drafts", "wiki-history"} {
 			p.stack(d, narrow)
 		}
-		p.dialog("wiki-find-dialog").FullWidth = narrow
+		for i, d := range p.modals {
+			d.FullWidth = narrow
+			if narrow {
+				ph.widths = append(ph.widths[:i], d.MaxWidthVariant)
+				d.MaxWidthVariant = dialogs.DialogMaxWidthNone // the window is the limit
+			} else {
+				d.MaxWidthVariant = ph.widths[i]
+			}
+		}
 	}
 	if narrow {
 		sheet.Size = w
@@ -76,7 +88,6 @@ func (p *Page) stack(dialog string, narrow bool) {
 			w.Base().Hints = p.phone.wide[w]
 		}
 	}
-	p.dialog(dialog + "-dialog").FullWidth = narrow
 }
 
 // uncover closes a chat that covers the page, for what is about to show there.

@@ -123,7 +123,7 @@ func TestNarrowChat(t *testing.T) {
 	r.showing("/_index.md")
 	covered := func() bool {
 		b := r.widget("wiki-chat-sheet").Bounds()
-		return b.X == 0 && b.W == r.w && !r.p.docs.IsVisible()
+		return b.X == 0 && b.W == r.w && !r.p.docs.IsVisible() && r.p.docs.Narrow()
 	}
 	r.w = 390
 	r.until("the narrow bar", func() bool { return r.visible("wiki-show-pages") })

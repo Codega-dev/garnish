@@ -51,7 +51,9 @@ func (p *Page) Show(part Part) {
 
 // Layout implements core.Widget.
 func (p *Page) Layout(r render.Rect) {
-	p.arrange(r.W > 0 && float64(r.W) < float64(core.BreakpointSm)*render.UIScale())
+	if r.W > 0 { // without room, as under a chat that covers it, it stays as it was
+		p.arrange(float64(r.W) < float64(core.BreakpointSm)*render.UIScale())
+	}
 	p.BaseWidget.Layout(r)
 }
 
