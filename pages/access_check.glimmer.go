@@ -30,21 +30,27 @@ func (accessCheck *AccessCheck) Build() {
 	access_check_verdict.Wrap = true
 	accessCheck.AddChild(access_check_verdict)
 	access_check_step1_title := inputs.NewLabel("access-check-step1-title", "1. Roles")
+	access_check_step1_title.SetVisible(false)
 	access_check_step1_title.Typography = theme.UITextStyleTitle
 	accessCheck.AddChild(access_check_step1_title)
 	access_check_step1 := inputs.NewLabel("access-check-step1", "")
+	access_check_step1.SetVisible(false)
 	access_check_step1.Wrap = true
 	accessCheck.AddChild(access_check_step1)
 	access_check_step2_title := inputs.NewLabel("access-check-step2-title", "2. Rules")
+	access_check_step2_title.SetVisible(false)
 	access_check_step2_title.Typography = theme.UITextStyleTitle
 	accessCheck.AddChild(access_check_step2_title)
 	access_check_step2 := inputs.NewLabel("access-check-step2", "")
+	access_check_step2.SetVisible(false)
 	access_check_step2.Wrap = true
 	accessCheck.AddChild(access_check_step2)
 	access_check_step3_title := inputs.NewLabel("access-check-step3-title", "3. Rows")
+	access_check_step3_title.SetVisible(false)
 	access_check_step3_title.Typography = theme.UITextStyleTitle
 	accessCheck.AddChild(access_check_step3_title)
 	access_check_step3 := inputs.NewLabel("access-check-step3", "")
+	access_check_step3.SetVisible(false)
 	access_check_step3.Wrap = true
 	accessCheck.AddChild(access_check_step3)
 
