@@ -222,6 +222,37 @@ func TestReviewChangesDuringASave(t *testing.T) {
 	}
 }
 
+// Undo brings a rejected suggestion back even while the rejection is on its way
+// to the store, and the store has it again after it.
+func TestReviewUndoOfARejectionBeingStored(t *testing.T) {
+	st := state("v1")
+	st.Review.Suggestions = []editors.ReviewSuggestion{{ID: "s1", Kind: editors.ReviewInsert, Text: "really ", By: "ben", At: 1, Updated: 1, Anchor: editors.ReviewAnchor{Block: "hello", After: "hello"}}}
+	b := newBench(t, "hello", st)
+	shown := b.ed().Suggestions()
+	if len(shown) != 1 {
+		t.Fatalf("%d suggestions", len(shown))
+	}
+	b.ed().RejectSuggestion(shown[0].IDs...)
+	b.wait(reviewPause)
+	reject := b.lastSave(1)
+	b.ed().Undo()
+	st = with(st, reject.change, "v2")
+	reject.done(st, nil)
+	b.frame()
+	if len(b.ed().Suggestions()) != 1 {
+		t.Fatal("the answer took back the undo")
+	}
+	b.wait(reviewPause)
+	if st = with(st, b.lastSave(2).change, "v3"); len(st.Review.Suggestions) != 1 {
+		t.Fatalf("the store has %+v", st.Review)
+	}
+	b.fs.saves[1].done(st, nil)
+	b.frame()
+	if len(b.ed().Suggestions()) != 1 || b.p.HasUnsavedChanges() {
+		t.Errorf("%d suggestions, unsaved %v", len(b.ed().Suggestions()), b.p.HasUnsavedChanges())
+	}
+}
+
 // A call that fails is made again, later each time, and the person is told until
 // it is done.
 func TestReviewRetries(t *testing.T) {
