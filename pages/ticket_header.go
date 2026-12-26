@@ -80,6 +80,12 @@ func (page *ticketDetail) applyHeaderExtras(row map[string]any) {
 		waiting.SetText(wt)
 		waiting.SetVisible(wt != "")
 	}
+	// After a change the row's names lag its ids; follow them.
+	if row != nil {
+		if rid, _ := row["id"].(string); rid != "" && rid == page.currentID {
+			page.syncHeaderNames(row, page.rowOf(page.currentID))
+		}
+	}
 	// The runs panel's in-flight state follows the header's own state.
 	if page.runs != nil && page.stateIDs != nil && row != nil {
 		stateID := databinding.AsString(gqlsource.RecordValue(row, "stateId"))
@@ -118,13 +124,19 @@ func (page *ticketDetail) headerScope() core.Widget {
 }
 
 // headerChanged runs when the header's row comes to rest on a different
-// value: the owner's held row follows the change, so the list row and the
-// board's card show it without a reload.
+// value. The binding publishes it from its write goroutine after a write
+// lands, so the work is queued for the UI goroutine (drain), where the held
+// row and the labels may be touched: the owner's held row follows the
+// change, so the list row and the board's card show it without a reload.
 func (page *ticketDetail) headerChanged() {
+	page.enqueue(page.applyHeaderChange)
+}
+
+func (page *ticketDetail) applyHeaderChange() {
 	if page.header == nil || page.currentID == "" {
 		return
 	}
-	row := page.header.Row()
+	row := page.headerRowFor(page.currentID)
 	if row == nil {
 		return
 	}
@@ -132,23 +144,104 @@ func (page *ticketDetail) headerChanged() {
 	page.headerRowUpdate(row)
 }
 
+// headerRowFor is the header record's row when it is the row of id: right
+// after a selection change the binding still holds the previous ticket's row
+// until the new one lands, and that row must not be shown or copied for id.
+func (page *ticketDetail) headerRowFor(id string) map[string]any {
+	if page.header == nil || id == "" {
+		return nil
+	}
+	row := page.header.Row()
+	if row == nil {
+		return nil
+	}
+	if rid, _ := row["id"].(string); rid != id {
+		return nil
+	}
+	return row
+}
+
 // headerRowNow is the row the header shows: its own record's, or until that
 // record's fetch lands the row the host already holds for the selection.
 func (page *ticketDetail) headerRowNow() map[string]any {
-	if page.header == nil {
+	if page.header == nil || page.currentID == "" {
 		return nil
 	}
-	if row := page.header.Row(); row != nil {
+	if row := page.headerRowFor(page.currentID); row != nil {
 		return row
-	}
-	if page.currentID == "" {
-		return nil
 	}
 	return page.rowOf(page.currentID)
 }
 
+// headerOptionLabel is the label the combo shows for value, "" when the
+// combo has no such option.
+func headerOptionLabel(c *inputs.ComboBox, value string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	if value == "" {
+		return "", true
+	}
+	labels, values := c.Options(), c.OptionValues()
+	for i, v := range values {
+		if v == value && i < len(labels) {
+			return labels[i], true
+		}
+	}
+	return "", false
+}
+
+// syncHeaderNames brings the display names (state.name, assignee.name,
+// ownerUser.name) in line with the ids the row now holds. The binding's
+// write-back records only the id it wrote, so after a successful change the
+// row still carries the old names; the list's cells and the board's card
+// render those names, and the State trigger renders state.name.
+func (page *ticketDetail) syncHeaderNames(row map[string]any, held map[string]any) {
+	set := func(key, name string) {
+		row[key] = name
+		if held != nil {
+			held[key] = name
+		}
+	}
+	for _, f := range []struct{ id, name, widget string }{
+		{"assigneeId", "assignee.name", headerAssignee},
+		{"ownerUserId", "ownerUser.name", headerOwner},
+	} {
+		combo, _ := core.FindByID(page.host, f.widget).(*inputs.ComboBox)
+		id := databinding.AsString(gqlsource.RecordValue(row, f.id))
+		if name, ok := headerOptionLabel(combo, id); ok && name != databinding.AsString(gqlsource.RecordValue(row, f.name)) {
+			set(f.name, name)
+		}
+	}
+	stateID := databinding.AsString(gqlsource.RecordValue(row, "stateId"))
+	if stateID == "" || page.ticketTransitions == nil {
+		return
+	}
+	info, _, loaded := page.ticketTransitions.Waiting(stateID)
+	if !loaded || info.Name == "" {
+		return
+	}
+	if info.Name != databinding.AsString(gqlsource.RecordValue(row, "state.name")) {
+		set("state.name", info.Name)
+		if st, ok := row["state"].(map[string]any); ok && st != nil {
+			st["name"], st["id"] = info.Name, stateID
+		}
+		if held != nil {
+			if st, ok := held["state"].(map[string]any); ok && st != nil {
+				st["name"], st["id"] = info.Name, stateID
+			}
+		}
+	}
+	if combo, _ := core.FindByID(page.host, headerState).(*inputs.ComboBox); combo != nil && page.headerStateName != info.Name {
+		page.headerStateName = info.Name
+		combo.RenderValue = gqlsource.ConstLabel(gqlsource.StateLabel(info.Name))
+		combo.Repaint()
+	}
+}
+
 // headerRowUpdate copies the header row's writeable values into the row the
-// host already holds for the selected ticket, when it holds one.
+// host already holds for the selected ticket, when it holds one, with the
+// display names that go with them.
 func (page *ticketDetail) headerRowUpdate(row map[string]any) {
 	held := page.rowOf(page.currentID)
 	if held == nil {
@@ -159,27 +252,16 @@ func (page *ticketDetail) headerRowUpdate(row map[string]any) {
 			held[f] = v
 		}
 	}
-	if name := databinding.AsString(gqlsource.RecordValue(row, "state.name")); name != "" {
-		held["state.name"] = name
-		if st, ok := held["state"].(map[string]any); ok && st != nil {
-			st["name"] = name
-			if id := databinding.AsString(gqlsource.RecordValue(row, "stateId")); id != "" {
-				st["id"] = id
-			}
-		}
-	}
-	if name := databinding.AsString(gqlsource.RecordValue(row, "assignee.name")); name != "" {
-		held["assignee.name"] = name
-	}
-	if name := databinding.AsString(gqlsource.RecordValue(row, "ownerUser.name")); name != "" {
-		held["ownerUser.name"] = name
-	}
+	page.syncHeaderNames(row, held)
 }
 
 // headerWriteError reports a refused header change in the host's alert. The
 // binding has already restored the input to the old value.
 func (page *ticketDetail) headerWriteError(e databinding.RecordWriteError) {
-	if page.reportHeaderError != nil {
-		page.reportHeaderError(e)
+	if page.reportHeaderError == nil {
+		return
 	}
+	// The binding publishes a refusal from its write goroutine; the alert is
+	// the UI goroutine's.
+	page.enqueue(func() { page.reportHeaderError(e) })
 }

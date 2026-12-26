@@ -266,9 +266,13 @@ func TestTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T) {
 		return assignee.Value() == "u-1"
 	})
 	alert, _ := core.FindByID(page, "tickets-alert").(*inputs.NotificationList)
-	if alert == nil || !strings.Contains(alert.BodyText(), "assigneeId is not writable for this ticket") {
-		t.Fatalf("alert body = %q, want the server's sentence", alert.BodyText())
+	if alert == nil {
+		t.Fatal("no tickets alert")
 	}
+	// The refusal reaches the alert on the UI goroutine, at the next frame.
+	pumpHeader(t, page, func() bool {
+		return strings.Contains(alert.BodyText(), "assigneeId is not writable for this ticket")
+	})
 }
 
 func TestTicketHeader_StateWithNoMovesIsReadAndShowsStateName(t *testing.T) {
@@ -297,9 +301,9 @@ func TestTicketHeader_ListRowFollowsSuccessfulChange(t *testing.T) {
 	})
 	assignee := headerCombo(t, page, "ticket-detail-assignee")
 	pickCombo(t, assignee, "u-9")
-	testwait.Until(t, 5*time.Second, "the list row to follow the change", func() bool {
+	pumpHeader(t, page, func() bool {
 		row := page.listRowOf("t-1")
-		return row != nil && row["assigneeId"] == "u-9"
+		return row != nil && row["assigneeId"] == "u-9" && row["assignee.name"] == "Grace"
 	})
 }
 
@@ -371,7 +375,11 @@ func TestBoardTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T)
 		return assignee.Value() == "u1"
 	})
 	alert, _ := core.FindByID(board, "board-alert").(*inputs.NotificationList)
-	if alert == nil || !strings.Contains(alert.BodyText(), "assigneeId is not writable for this ticket") {
-		t.Fatalf("alert body = %q, want the server's sentence", alert.BodyText())
+	if alert == nil {
+		t.Fatal("no board alert")
 	}
+	pumpBoard(t, board, "the refusal's sentence in the alert", func() bool {
+		ticket.drain()
+		return strings.Contains(alert.BodyText(), "assigneeId is not writable for this ticket")
+	})
 }

@@ -272,7 +272,7 @@ func ticketsDetailShot(readOnly bool) core.Widget {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		page.refreshDetailHeader()
-		if l, _ := core.FindByID(page, "ticket-detail-state").(*inputs.Label); l != nil && strings.Contains(l.Text, "Waiting to be claimed") {
+		if l, _ := core.FindByID(page, "ticket-detail-description").(*inputs.Label); l != nil && strings.Contains(l.Text, "Waiting to be claimed") {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

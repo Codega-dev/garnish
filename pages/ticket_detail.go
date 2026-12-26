@@ -89,6 +89,10 @@ type ticketDetail struct {
 	// reportHeaderError shows a refused header change in the host's
 	// alert; the Tickets page and the Board's ticket dialog set it.
 	reportHeaderError func(databinding.RecordWriteError)
+
+	// headerStateName is the raw state name the State input's trigger shows,
+	// so a change of state refreshes the trigger once.
+	headerStateName string
 }
 
 // startDetail loads the kinds' view files, mounts the comments thread and
