@@ -153,34 +153,72 @@ func headerLabel(t *testing.T, page core.Widget, id string) *inputs.Label {
 
 // pickCombo drives a combo the way a person does: open it, move the
 // keyboard cursor to the option, and commit it.
+//
+// The dropdown shows options in display (sorted by label) order, not
+// insertion order, so the target sits at one end of that order only when
+// it is the alphabetically first or last label. The cursor starts on the
+// current selection and each arrow key steps one row in display order,
+// so walk from the current value to the target: step toward it and
+// commit once it is reached. Committing from an extreme first (End,
+// then Home) instead would commit a different option on the first try
+// and fire a second write-back for the target, and the two writes can
+// land in either order — the earlier one wins and the pick is lost.
 func pickCombo(t *testing.T, c *inputs.ComboBox, value string) {
 	t.Helper()
-	idx := -1
-	for i, v := range c.OptionValues() {
-		if v == value {
-			idx = i
+	labels := c.Options()
+	values := c.OptionValues()
+	if len(labels) != len(values) {
+		t.Fatalf("combo %q options/labels mismatch (%v / %v)", c.ID(), labels, values)
+	}
+	// Display order: case-insensitive label order, stable on ties.
+	order := make([]int, len(labels))
+	for i := range order {
+		order[i] = i
+	}
+	for i := 1; i < len(order); i++ {
+		for j := i; j > 0 && strings.ToLower(labels[order[j]]) < strings.ToLower(labels[order[j-1]]); j-- {
+			order[j], order[j-1] = order[j-1], order[j]
 		}
 	}
-	if idx < 0 {
-		t.Fatalf("combo %q has no option %q (options %v)", c.ID(), value, c.OptionValues())
+	pos := make(map[int]int, len(order))
+	for p, idx := range order {
+		pos[idx] = p
+	}
+	target, current := -1, -1
+	for i, v := range values {
+		if v == value {
+			target = i
+		}
+		if v == c.Value() {
+			current = i
+		}
+	}
+	if target < 0 {
+		t.Fatalf("combo %q has no option %q (options %v)", c.ID(), value, values)
 	}
 	c.SetBounds(render.Rect{X: 0, Y: 0, W: 200, H: 36})
 	c.Open()
 	if !c.Expanded() {
 		t.Fatalf("combo %q did not open", c.ID())
 	}
-	// The dropdown shows options in display (sorted) order, not insertion
-	// order, so commit from each extreme: End lands on the last row, Home
-	// on the first.
-	for _, key := range []core.Key{core.KeyEnd, core.KeyHome} {
-		c.OnKeyDown(&core.KeyEvent{Key: key})
-		c.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
-		if c.Value() == value {
-			return
+	if current >= 0 && pos[target] != pos[current] {
+		key := core.KeyArrowDown
+		if pos[target] < pos[current] {
+			key = core.KeyArrowUp
 		}
-		c.Open()
+		for p := pos[current]; p != pos[target]; {
+			c.OnKeyDown(&core.KeyEvent{Key: key})
+			if key == core.KeyArrowDown {
+				p++
+			} else {
+				p--
+			}
+		}
 	}
-	t.Fatalf("combo %q never committed %q (value %q)", c.ID(), value, c.Value())
+	c.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+	if c.Value() != value {
+		t.Fatalf("combo %q never committed %q (value %q)", c.ID(), value, c.Value())
+	}
 }
 
 func TestTicketHeader_FollowsRowAccess(t *testing.T) {
@@ -265,7 +303,7 @@ func TestTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T) {
 	})
 	assignee := headerCombo(t, page, "ticket-detail-assignee")
 	pickCombo(t, assignee, "u-9")
-	testwait.Until(t, 5*time.Second, "the refusal to restore the value", func() bool {
+	testwait.UntilDo(t, 5*time.Second, "the refusal to restore the value", page.headerScope().Update, func() bool {
 		return assignee.Value() == "u-1"
 	})
 	alert, _ := core.FindByID(page, "tickets-alert").(*inputs.NotificationList)
@@ -445,21 +483,19 @@ func TestBoardTicketHeader_RecordFollowsSuccessfulChange(t *testing.T) {
 	}
 	pickCombo(t, headerCombo(t, ticket, "ticket-detail-assignee"), "u2")
 	// The board's held record follows: the name the card renders reads
-	// the nested assignee.name, and the id follows with it.
-	testwait.UntilDo(t, 5*time.Second, "the board record to follow the change", func() {
+	// the nested assignee.name, and the id follows with it. Pump the
+	// same way pumpBoard does — kanban and board, plus the header and
+	// the ticket's drain — so the write-back's Changed and any board
+	// walk land on the UI goroutine, with pumpBoard's 10-second budget.
+	testwait.UntilDo(t, 10*time.Second, "the board record to follow the change", func() {
 		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
 			header.Update()
 		}
 		ticket.drain()
+		kb.Update()
 		board.Update()
 	}, func() bool {
 		row := board.ticketRow("t4")
-		if row != nil && gqlsource.FormatRecordValue(row, "assigneeId") != "u2" {
-			t.Logf("DEBUG board row assigneeId=%q name=%q headerRow=%v headerId=%q currentID=%q pending=%d",
-				gqlsource.FormatRecordValue(row, "assigneeId"),
-				gqlsource.FormatRecordValue(row, "assignee.name"),
-				ticket.header.Row(), ticket.header.ID(), ticket.currentID, len(ticket.pending))
-		}
 		return row != nil &&
 			gqlsource.FormatRecordValue(row, "assignee.name") == "bot@example.com" &&
 			gqlsource.FormatRecordValue(row, "assigneeId") == "u2"
@@ -495,8 +531,25 @@ func TestBoardTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T)
 		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
 			header.Update()
 		}
-		return ticket.header.Row() != nil &&
+		// The pushed board row satisfies Row() != nil before the header's
+		// own by-id fetch lands; only the fetched row carries _access.
+		// Picking before the fetch lands lets it supersede the pushed row
+		// after the write and lose the change.
+		row := ticket.header.Row()
+		return row != nil && row["_access"] != nil &&
 			len(headerCombo(t, ticket, "ticket-detail-assignee").OptionValues()) == 2
+	})
+	// The fetch landed and cleared the pushed row, but a pending write
+	// may still be in flight. Wait for the record source to settle so
+	// the pick below writes into the fetched row, not the pushed one.
+	testwait.UntilDo(t, 5*time.Second, "the header fetch to settle", func() {
+		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		ticket.drain()
+	}, func() bool {
+		row := ticket.header.Row()
+		return row != nil && row["_access"] != nil
 	})
 	assignee := headerCombo(t, ticket, "ticket-detail-assignee")
 	if assignee.Value() != "u1" {
@@ -505,7 +558,7 @@ func TestBoardTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T)
 	// The fake refuses assignee writes with the server's sentence; pick
 	// another assignee through the header's real write path.
 	pickCombo(t, assignee, "u2")
-	testwait.Until(t, 5*time.Second, "the refusal to restore the value", func() bool {
+	testwait.UntilDo(t, 5*time.Second, "the refusal to restore the value", ticket.headerScope().Update, func() bool {
 		return assignee.Value() == "u1"
 	})
 	alert, _ := core.FindByID(board, "board-alert").(*inputs.NotificationList)
