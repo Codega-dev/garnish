@@ -601,6 +601,24 @@ func (s *story) coEdit() {
 	if a.ed().Source() != b.ed().Source() {
 		s.Errorf("they see\n%q\n%q", a.ed().Source(), b.ed().Source())
 	}
+	// Each takes back their own, whoever wrote last.
+	both := func(what string, has, not string) {
+		s.Helper()
+		a.until(what, func() bool {
+			src := a.ed().Source()
+			return src == b.ed().Source() && strings.Contains(src, has) && !strings.Contains(src, not)
+		})
+	}
+	a.key(core.KeyZ, primary)
+	both("Eli's undo", " or so.", "Now: ")
+	b.key(core.KeyZ, primary)
+	both("Emma's undo", "High water", " or so")
+	b.key(core.KeyZ, primary, core.KeyShift)
+	a.key(core.KeyZ, primary, core.KeyShift)
+	a.until("both to have it again", func() bool {
+		src := a.ed().Source()
+		return src == b.ed().Source() && strings.Contains(src, "Now: High water") && strings.Contains(src, " or so.")
+	})
 	// Eli puts in an image, and Emma sees it.
 	a.ed().OnClipboardImage = func() ([]byte, string, bool) { return chart(200, 50, color.RGBA{190, 90, 70, 255}), "png", true }
 	x, y := a.point("Now: ", 2)
@@ -617,6 +635,13 @@ func (s *story) coEdit() {
 	if src, _ := s.srv.Source(string(s.draft), page); src != a.ed().Source()+"\n" || a.notice() != "" {
 		s.Errorf("saved %q, Eli has %q and is told %q", src, a.ed().Source(), a.notice())
 	}
+	// What was written before the save can be taken back after it, at both.
+	b.clickAt(b.point(" or so", 2)) // the menu had the focus
+	b.key(core.KeyZ, primary)
+	both("Emma's undo after the save", "Now: High water", " or so")
+	b.key(core.KeyZ, primary, core.KeyShift)
+	both("Emma's redo", " or so.", "\x00")
+	a.until("nothing to be unsaved", func() bool { return !a.p.HasUnsavedChanges() && !b.p.HasUnsavedChanges() })
 }
 
 func (s *story) merges() {
@@ -668,7 +693,7 @@ func (s *story) merges() {
 	}
 	r.action("Take theirs here")
 	r.until("it to be settled", func() bool { return r.notice() == "" })
-	r.pick("Save all")
+	// All of it is theirs, so there is nothing to save.
 	r.until("the page to be as saved", func() bool { return !r.p.HasUnsavedChanges() && len(r.p.saving) == 0 && r.notice() == "" })
 	if got, _ := s.srv.Source(string(s.draft), "guides/watch.md"); !strings.Contains(got, "great light on.") || strings.Contains(got, "small") {
 		s.Errorf("the merged page is %q", got)

@@ -22,7 +22,9 @@ type Options struct {
 	// CollabChannel names the relay channel a document co-edits on. Nil, or an
 	// empty answer, means "doc." and the path. When one path can name several
 	// documents (a draft and the published page), put what tells them apart in
-	// the channel, and give the page a backend that reads that same document.
+	// the channel, and give the page a backend that reads that same document. The
+	// protocol's version goes behind the name (collab.ChannelName), so a grant must be
+	// for what a name starts with.
 	CollabChannel func(path string) string
 	// OnReviewStatus runs when Page.ReviewStatus may have changed: a comment or
 	// suggestion waits to be stored, is stored, or could not be.

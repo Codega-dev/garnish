@@ -322,7 +322,7 @@ func (p *Page) merge(file string) {
 				return
 			}
 			pk.Adopt()
-			p.docs.FileRead(file, pk.Data)
+			p.docs.MarkSavedAs(file, pk.Data)
 			delete(p.problems, file)
 			if len(res.MetaClashes) > 0 || ed.UnresolvedClashes() > 0 {
 				p.problems[file] = p.clashNotice(file)
@@ -459,7 +459,11 @@ func (p *Page) clashesChanged(file string, ed *editors.Editor) bool {
 	}
 	if ed.UnresolvedClashes() == 0 {
 		delete(p.problems, file)
-		p.opts.Notify.Success("merge:"+file, "Everything is settled. Save the page to keep it.")
+		if ed.IsDirty() {
+			p.opts.Notify.Success("merge:"+file, "Everything is settled. Save the page to keep it.")
+		} else {
+			p.opts.Notify.Success("merge:"+file, "Everything is settled, and the page is as it is saved.")
+		}
 		p.sync()
 		return false
 	}

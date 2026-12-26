@@ -82,6 +82,10 @@ type Config struct {
 	// now on: the server does not allow the channel, or what was written here does
 	// not go together with what the others have. May be nil.
 	OnRefused func()
+	// OnUndoRefused hears, on the UI goroutine, that Undo or Redo skipped a step:
+	// taking it back would have lost what somebody else has written there since. The
+	// person sees nothing happen and is to be told. May be nil.
+	OnUndoRefused func()
 }
 
 // Session syncs one open document over a Relay. All log/editor mutation
@@ -207,6 +211,10 @@ func (s *Session) Peers() []string {
 	return out
 }
 
+// Others is how many other sessions have the document open, this person's own other
+// windows among them. Called on the UI thread.
+func (s *Session) Others() int { return len(s.peers) }
+
 // Start hooks the log's broadcast fan-out and, when a Relay is
 // configured, resolves the peer ID and opens sender + subscriber loops. The
 // session is live once the server has accepted the subscription.
@@ -258,6 +266,11 @@ func (s *Session) join(person, own string) {
 	s.ed.Author = person
 	s.log.SetReplica(s.id)
 	s.log.OnRemote(s.onLocalOp)
+	s.ed.SubscribeUndoRefused(func() {
+		if s.cfg.OnUndoRefused != nil {
+			s.cfg.OnUndoRefused()
+		}
+	})
 }
 
 // writtenBy reports whether author, of an op or a message, is one of person's.

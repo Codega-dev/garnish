@@ -249,6 +249,26 @@ func TestSession_LoopbackConverges(t *testing.T) {
 	}
 }
 
+// An undo that would take somebody else's writing away is skipped, and the host hears
+// of it, so that it can tell the person.
+func TestSession_SkippedUndoIsTold(t *testing.T) {
+	edA, sessA, edB, _ := pair(t, newFakeRelay(""), "one")
+	skipped := 0
+	sessA.cfg.OnUndoRefused = func() { skipped++ }
+	leaf := editors.LeavesInOrder(edA.Doc)[0]
+	insertAt(t, edA, 3, " two")
+	edA.SplitNode(editors.Position{NodeID: leaf.NodeID(), Offset: 3})
+	settle(t, edA, edB)
+	edB.SplitNode(editors.Position{NodeID: editors.LeavesInOrder(edB.Doc)[1].NodeID(), Offset: 1})
+	edB.Undo()
+	edB.OpLog.Apply(&editors.OpRemoveNode{NodeID: edB.Doc.Children()[1].NodeID(), AuthorID: "uB"})
+	before := settle(t, edA, edB)
+	edA.Undo()
+	if got := settle(t, edA, edB); skipped != 1 || got != before {
+		t.Errorf("told %d times; %q is now %q", skipped, before, got)
+	}
+}
+
 func TestSession_AuthorVerification(t *testing.T) {
 	relay := newFakeRelay("uA")
 	edA, _, edB, sB := pair(t, relay, "hello")
