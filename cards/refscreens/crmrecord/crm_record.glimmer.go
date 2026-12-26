@@ -170,7 +170,7 @@ func (crmRecord *CrmRecord) Build() {
 	crm_page.AddChild(crm_path)
 	crm_body := inputs.NewContainer("crm-body")
 	catalog.ApplyVariant(crm_body, "Container", "Plain")
-	crm_body.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(2)))
+	crm_body.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(3)))
 	crm_body.SetStretch(1, 1)
 	crm_left := inputs.NewContainer("crm-left")
 	catalog.ApplyVariant(crm_left, "Container", "Outlined")
