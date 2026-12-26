@@ -421,8 +421,10 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 
 	fence := filepath.Join(garnishRoot, "pages", "configure_data_fence.go")
 	inspector := filepath.Join(garnishRoot, "pages", "inspector_record.go")
+	images := filepath.Join(garnishRoot, "wikipage", "wikifake", "images.go")
 	fenceLine := composeCallLine(t, fence, `doc.AddChild("root"`)
 	inspectorLine := composeCallLine(t, inspector, "doc.AddChild(stepperID")
+	imagesLine := composeCallLine(t, images, "time.Now().Add(linkLife)")
 
 	got := CheckHandCompose(cfg)
 	for _, f := range got {
@@ -432,12 +434,15 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 		if f.File == inspector && f.Line == inspectorLine {
 			t.Errorf("models.Document edit at %s:%d reported: %+v", inspector, f.Line, f)
 		}
+		if f.File == images && f.Line == imagesLine {
+			t.Errorf("time.Time.Add at %s:%d reported: %+v", images, f.Line, f)
+		}
 	}
 	// The signature check itself, on the real tree: the resolver
 	// type-checks the whole pages package (with the shots tag), so
 	// bugs_shot.go's col.AddChild — col is an *inputs.Container — must not
-	// be recorded non-widget, while the two models.Document edits above must
-	// be.
+	// be recorded non-widget, while the two models.Document edits and
+	// images.go's time.Time.Add above must be.
 	shot := filepath.Join(garnishRoot, "pages", "bugs_shot.go")
 	shotLine := composeCallLine(t, shot, "col.AddChild(")
 	nonWidget := handComposeNonWidget(collectComposeDirs(cfg), cfg.CompositionCalls)
@@ -449,6 +454,9 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 	}
 	if !nonWidget[inspector][inspectorLine] {
 		t.Errorf("models.Document edit at %s:%d not recorded non-widget", inspector, inspectorLine)
+	}
+	if !nonWidget[images][imagesLine] {
+		t.Errorf("time.Time.Add at %s:%d not recorded non-widget", images, imagesLine)
 	}
 }
 
@@ -771,6 +779,101 @@ func TestCheckHandCompose_gqlsourceTimeAddNotReported(t *testing.T) {
 	for _, f := range CheckHandCompose(cfg) {
 		if f.Rule == ruleHandCompose && f.File == path {
 			t.Errorf("hand-compose finding in %s (time.Now().Add at line %d): %+v", path, line, f)
+		}
+	}
+}
+
+// TestCheckHandCompose_skipsStringSetBody pins the signature narrowing for
+// SetBody: a SetBody(string) call (Notice.SetBody) is recorded non-widget
+// while a SetBody(core.Widget) call (Accordion.SetBody) is not. The
+// once-per-process cache means a fixture module cannot go through
+// CheckHandCompose, so the resolver is asked directly. The fixture dir is
+// passed uncleaned (containing "..") so the recording must still be found
+// under the finding's normalised file path.
+func TestCheckHandCompose_skipsStringSetBody(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	glimmerRoot := filepath.Join(garnishRoot, "..", "glimmer")
+
+	dir := t.TempDir()
+	// Copy garnish's go.sum so the load works offline.
+	sum, err := os.ReadFile(filepath.Join(garnishRoot, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The indirect requires the resolver needs are the ones glimmer's
+	// inputs package pulls in; copying garnish's go.sum alone is not enough
+	// for a readonly go.mod.
+	goMod := "module example.com/fixture\n\ngo 1.27.0\n\n" +
+		"require github.com/ricochet2200/glimmer v0.0.0\n\n" +
+		"require (\n\tgithub.com/go-text/typesetting v0.3.5 // indirect\n\tgolang.org/x/image v0.47.0 // indirect\n\tgolang.org/x/sys v0.49.0 // indirect\n)\n\n" +
+		"replace github.com/ricochet2200/glimmer => " + glimmerRoot + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := `package fixture
+
+import (
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
+type textBody struct{}
+
+func (t *textBody) SetBody(body string) {}
+
+func show(n *textBody, acc *inputs.Accordion, w core.Widget) {
+	n.SetBody("hello")
+	acc.SetBody(w)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "fixture.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stringLine := composeCallLine(t, filepath.Join(dir, "fixture.go"), `n.SetBody("hello")`)
+	widgetLine := composeCallLine(t, filepath.Join(dir, "fixture.go"), "acc.SetBody(w)")
+
+	// Uncleaned form: the module root reached through "..".
+	unclean := filepath.Join(dir, "sub", "..")
+	nonWidget := resolveComposeReceiverTypes([]string{unclean}, map[string]bool{"SetBody": true})
+	if nonWidget == nil {
+		t.Fatal("resolveComposeReceiverTypes returned nil for the fixture module")
+	}
+	key := normalizeComposePath(filepath.Join(dir, "fixture.go"))
+	if !nonWidget[key][stringLine] {
+		t.Errorf("SetBody(string) at %s:%d not recorded non-widget (keys: %v)", key, stringLine, nonWidget)
+	}
+	if nonWidget[key][widgetLine] {
+		t.Errorf("SetBody(core.Widget) at %s:%d recorded non-widget — widget-attaching calls must stay flagged", key, widgetLine)
+	}
+}
+
+// TestHandComposeDraftBarNotReported pins that wikipage/draft_bar.go's
+// text.SetBody(n.text) — Notice.SetBody(string) — is not reported, with a
+// cleaned root and with an uncleaned one (filepath.Join(garnishRoot,
+// "conformance", ".."), not passed through filepath.Clean).
+func TestHandComposeDraftBarNotReported(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	path := filepath.Join(garnishRoot, "wikipage", "draft_bar.go")
+	line := composeCallLine(t, path, "text.SetBody(n.text)")
+
+	for _, root := range []string{garnishRoot, filepath.Join(garnishRoot, "conformance", "..")} {
+		cfg := DefaultConfig(filepath.Join(root, "..", "glimmer"), root)
+		for _, f := range CheckHandCompose(cfg) {
+			if f.Rule == ruleHandCompose && normalizeComposePath(f.File) == normalizeComposePath(path) && f.Line == line {
+				t.Errorf("hand-compose finding at %s:%d for root %q: %+v", path, line, root, f)
+			}
 		}
 	}
 }

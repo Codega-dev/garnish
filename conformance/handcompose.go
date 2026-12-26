@@ -205,7 +205,7 @@ func CheckHandCompose(cfg Config) []Finding {
 			if silenced[line] || silenced[line-1] {
 				continue
 			}
-			if nonWidget[f.Abs][line] {
+			if nonWidget[normalizeComposePath(f.Abs)][line] {
 				continue
 			}
 			if stdlibRootedReceiver(sel.X, f.AST.Imports) {
