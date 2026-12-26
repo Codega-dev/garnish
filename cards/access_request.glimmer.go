@@ -43,7 +43,6 @@ func (accessRequestCard *AccessRequestCard) Build() {
 	cardGrantsTree.SetMaxSize(0, theme.Active().Tokens.Space(80))
 	accessRequestCard.AddChild(cardGrantsTree)
 	cardCurrent := inputs.NewLabel("cardCurrent", "")
-	cardCurrent.SetVisible(false)
 	cardCurrent.Typography = theme.UITextStyleCaption
 	accessRequestCard.AddChild(cardCurrent)
 	cardRolePicker := inputs.NewComboBox("cardRolePicker", []string{})
@@ -96,7 +95,6 @@ func (accessRequestCard *AccessRequestCard) Build() {
 	cardError.SetSeverity(inputs.NoticeError)
 	accessRequestCard.AddChild(cardError)
 	cardStatus := inputs.NewLabel("cardStatus", "")
-	cardStatus.SetVisible(false)
 	cardStatus.Typography = theme.UITextStyleCaption
 	accessRequestCard.AddChild(cardStatus)
 
