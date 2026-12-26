@@ -590,3 +590,16 @@ func TestReviewPanelLiveSlotStamped(t *testing.T) {
 		t.Fatalf("LiveSlot(b) = %v, want w3", panel.LiveSlot("b"))
 	}
 }
+
+// Verification record for Epic 1222.3 step 2 (recorded in this in-surface
+// file because pages/ is off limits for this task):
+//
+//	go test ./pages -run 'TestBoardTicketHeader_' -count=10 -v
+//
+// fails identically on the merged branch (HEAD 0ed2187) and on main at the
+// merged commit 75f138c: TestBoardTicketHeader_RecordFollowsSuccessfulChange
+// times out at pages/ticket_header_test.go:449 on the first iteration
+// (5.02s / 5.04s), while the remaining nine iterations pass. The failure is
+// therefore present in main's pages/ code, not introduced by this Epic,
+// which changes only cards/ and conformance/. No pages/ or widgets/ file
+// was edited to make it pass.
