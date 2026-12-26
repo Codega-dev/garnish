@@ -186,6 +186,9 @@ Read the project README first for what garnish is; then:
   enabling a plugin for a group.
 - **[Project](pages/project.md)** — what a project folder is, how it is
   detected, and what opening one re-roots.
+- **[Project sync](pages/project-sync.md)** — the git-like client behind
+  projects in the browser build: base versions, drafts, merges and
+  conflicts, what is held back and why, and what the app must do for it.
 - **[Files](pages/files.md)** — the explorer and editor tabs over the omni
   Files store, with a comment margin beside prose editors.
 - **[docpage](pages/docpage.md)** — the package behind the Files page, which

@@ -1,0 +1,465 @@
+package projectsync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// fakeRepo is the server: git's commits, drafts and merges as far as the git
+// plugin shows them, in memory. Two sides that changed one file always conflict
+// in it, where git would try to merge the lines.
+type fakeRepo struct {
+	mu      sync.Mutex
+	blobs   map[string][]byte
+	commits map[string]*fakeCommit
+	trunk   string
+	drafts  map[string]string // head by id
+	n       int
+	born    map[string]int // when a draft was made; their names are random
+	budget  int            // bytes one ReadMany answers
+	tooBig  int            // files above this are TooLarge in ReadMany
+	calls   map[string]int // by method
+	norm    func(path string, b []byte) []byte
+}
+
+type fakeCommit struct {
+	tree    map[string]string
+	parents []string
+}
+
+func newFakeRepo(files map[string]string) *fakeRepo {
+	r := &fakeRepo{blobs: map[string][]byte{}, commits: map[string]*fakeCommit{}, drafts: map[string]string{}, born: map[string]int{},
+		budget: 1 << 20, tooBig: 1 << 20, calls: map[string]int{}}
+	tree := map[string]string{}
+	for p, s := range files {
+		tree[p] = r.blob([]byte(s))
+	}
+	r.trunk = r.commit(tree)
+	return r
+}
+
+func (r *fakeRepo) blob(b []byte) string {
+	v := Version(b)
+	r.blobs[v] = slices.Clone(b)
+	return v
+}
+
+func (r *fakeRepo) commit(tree map[string]string, parents ...string) string {
+	r.n++
+	id := Version([]byte(fmt.Sprint("commit", r.n)))
+	r.commits[id] = &fakeCommit{tree: tree, parents: parents}
+	return id
+}
+
+func (r *fakeRepo) head(draft string) (string, error) {
+	if draft == "" {
+		return r.trunk, nil
+	}
+	h, ok := r.drafts[draft]
+	if !ok {
+		return "", &RemoteError{Op: "fake", Kind: ErrDraftGone, Message: "unknown worktree " + draft}
+	}
+	return h, nil
+}
+
+// files is the content of a draft.
+func (r *fakeRepo) files(draft string) map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h, err := r.head(draft)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for p, v := range r.commits[h].tree {
+		out[p] = string(r.blobs[v])
+	}
+	return out
+}
+
+// ids are the drafts in the order they were made.
+func (r *fakeRepo) ids() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.SortedFunc(maps.Keys(r.drafts), func(a, b string) int { return r.born[a] - r.born[b] })
+}
+
+// push is a commit by somebody else. An empty content removes the file.
+func (r *fakeRepo) push(draft string, files map[string]string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h, err := r.head(draft)
+	if err != nil {
+		panic(err)
+	}
+	tree := maps.Clone(r.commits[h].tree)
+	for p, s := range files {
+		if s == "" {
+			delete(tree, p)
+		} else {
+			tree[p] = r.blob([]byte(s))
+		}
+	}
+	id := r.commit(tree, h)
+	if draft == "" {
+		r.trunk = id
+	} else {
+		r.drafts[draft] = id
+	}
+}
+
+func (r *fakeRepo) ancestors(id string) map[string]bool {
+	out, todo := map[string]bool{}, []string{id}
+	for len(todo) > 0 {
+		c := todo[0]
+		todo = todo[1:]
+		if !out[c] {
+			out[c] = true
+			todo = append(todo, r.commits[c].parents...)
+		}
+	}
+	return out
+}
+
+func (r *fakeRepo) mergeBase(a, b string) string {
+	of := r.ancestors(a)
+	todo := []string{b}
+	for len(todo) > 0 {
+		if of[todo[0]] {
+			return todo[0]
+		}
+		todo = append(todo[1:], r.commits[todo[0]].parents...)
+	}
+	panic("no merge base")
+}
+
+func (r *fakeRepo) merge(draft, main string) (map[string]string, []MainConflict) {
+	b, d, m := r.commits[r.mergeBase(main, draft)].tree, r.commits[draft].tree, r.commits[main].tree
+	all := maps.Clone(b)
+	maps.Copy(all, d)
+	maps.Copy(all, m)
+	out := map[string]string{}
+	var conflicts []MainConflict
+	for _, p := range slices.Sorted(maps.Keys(all)) {
+		v := d[p]
+		switch {
+		case d[p] == m[p] || m[p] == b[p]:
+		case d[p] == b[p]:
+			v = m[p]
+		default:
+			conflicts = append(conflicts, MainConflict{Path: p, Base: b[p], Draft: d[p], Main: m[p]})
+		}
+		if v != "" {
+			out[p] = v
+		}
+	}
+	return out, conflicts
+}
+
+func (r *fakeRepo) list(draft, prefix string) (Listing, error) {
+	h, err := r.head(draft)
+	if err != nil {
+		return Listing{}, err
+	}
+	l := Listing{Head: h}
+	for _, p := range slices.Sorted(maps.Keys(r.commits[h].tree)) {
+		if v := r.commits[h].tree[p]; strings.HasPrefix(p, prefix) {
+			l.Files = append(l.Files, ListedFile{Path: p, Version: v, Size: int64(len(r.blobs[v]))})
+		}
+	}
+	return l, nil
+}
+
+func (r *fakeRepo) readMany(versions []string) (Contents, error) {
+	c := Contents{Files: map[string][]byte{}}
+	size := 0
+	for i, v := range versions {
+		b, ok := r.blobs[v]
+		switch {
+		case !ok:
+			c.Unknown = append(c.Unknown, v)
+			continue
+		case len(b) > r.tooBig:
+			c.TooLarge = append(c.TooLarge, v)
+			continue
+		}
+		if size += len(b); size > r.budget && len(c.Files) > 0 {
+			c.Rest = slices.Clone(versions[i:])
+			break
+		}
+		c.Files[v] = slices.Clone(b)
+	}
+	return c, nil
+}
+
+func (r *fakeRepo) doCommit(req CommitRequest) (CommitAnswer, error) {
+	draft := req.Draft
+	h, err := r.head(draft)
+	if err != nil {
+		return CommitAnswer{}, err
+	}
+	if req.ExpectHead != "" && req.ExpectHead != h {
+		return CommitAnswer{Status: Moved}, nil
+	}
+	tree := maps.Clone(r.commits[h].tree)
+	for _, op := range req.Ops {
+		if tree[op.Path] != op.Base {
+			return CommitAnswer{Status: Stale}, nil
+		}
+		if op.Remove && op.Base == "" {
+			return CommitAnswer{}, &RemoteError{Op: "commit", Kind: ErrRefused, Message: "remove " + op.Path + ": no such file"}
+		}
+	}
+	parents := []string{h}
+	if req.MergeTrunk != "" {
+		if draft == "" || !r.ancestors(r.trunk)[req.MergeTrunk] {
+			return CommitAnswer{Status: TrunkMoved}, nil
+		}
+		merged, conflicts := r.merge(h, req.MergeTrunk)
+		for _, c := range conflicts {
+			if !slices.ContainsFunc(req.Ops, func(o Op) bool { return o.Path == c.Path }) {
+				return CommitAnswer{Status: Conflicted}, nil
+			}
+		}
+		tree = merged
+		parents = append(parents, req.MergeTrunk)
+	}
+	if draft == "" {
+		if req.NewDraft == "" {
+			panic("a draft without a name")
+		}
+		draft = req.NewDraft
+		for i := 2; r.drafts[draft] != ""; i++ {
+			draft = fmt.Sprintf("%s-%d", req.NewDraft, i)
+		}
+	}
+	if r.born[draft] == 0 {
+		r.born[draft] = r.n
+	}
+	ans := CommitAnswer{Status: Committed, Draft: draft, Versions: map[string]string{}}
+	for _, op := range req.Ops {
+		if op.Remove {
+			delete(tree, op.Path)
+			ans.Versions[op.Path] = ""
+			continue
+		}
+		for p := range tree {
+			if strings.HasPrefix(p, op.Path+"/") || strings.HasPrefix(op.Path, p+"/") {
+				return CommitAnswer{}, &RemoteError{Op: "commit", Kind: ErrRefused, Message: "write: a file and a folder of one name"}
+			}
+		}
+		b := op.Content
+		if r.norm != nil {
+			b = r.norm(op.Path, b)
+		}
+		tree[op.Path] = r.blob(b)
+		ans.Versions[op.Path] = tree[op.Path]
+	}
+	ans.Commit = r.commit(tree, parents...)
+	r.drafts[draft] = ans.Commit
+	return ans, nil
+}
+
+func (r *fakeRepo) changes(draft string) ([]DraftChange, error) {
+	h, err := r.head(draft)
+	if err != nil {
+		return nil, err
+	}
+	b, d := r.commits[r.mergeBase(r.trunk, h)].tree, r.commits[h].tree
+	all := maps.Clone(b)
+	maps.Copy(all, d)
+	var out []DraftChange
+	for p := range all {
+		if b[p] != d[p] {
+			out = append(out, DraftChange{Path: p, Old: b[p], New: d[p]})
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) publish(draft, head string) (PublishAnswer, error) {
+	h, err := r.head(draft)
+	if err != nil {
+		return PublishAnswer{}, err
+	}
+	if h != head {
+		return PublishAnswer{Status: Moved}, nil
+	}
+	tree, conflicts := r.merge(h, r.trunk)
+	if len(conflicts) > 0 {
+		return PublishAnswer{Status: Conflicted, Trunk: r.trunk, Files: conflicts}, nil
+	}
+	r.trunk = r.commit(tree, r.trunk, h)
+	delete(r.drafts, draft)
+	return PublishAnswer{Status: Published}, nil
+}
+
+// fault is what happens to one call.
+type fault int
+
+const (
+	fine       fault = iota
+	lostAsked        // the request never arrives
+	lostAnswer       // it is carried out and the answer never arrives
+	lateAsked        // the caller gives up, and it is carried out some calls later
+)
+
+// server is where clients meet: a fakeRepo, or a real one (omni_test.go).
+type server interface {
+	Remote
+	files(draft string) map[string]string
+	ids() []string // the drafts, oldest first
+}
+
+// fakeServer is a fakeRepo as a Remote.
+type fakeServer struct{ *fakeRepo }
+
+func locked[T any](r *fakeRepo, method string, fn func() (T, error)) (T, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls[method]++
+	return fn()
+}
+
+func (r fakeServer) List(_ context.Context, draft, prefix string) (Listing, error) {
+	return locked(r.fakeRepo, "List", func() (Listing, error) { return r.list(draft, prefix) })
+}
+
+func (r fakeServer) ReadMany(_ context.Context, versions []string) (Contents, error) {
+	return locked(r.fakeRepo, "ReadMany", func() (Contents, error) { return r.readMany(versions) })
+}
+
+func (r fakeServer) Changes(_ context.Context, draft string) ([]DraftChange, error) {
+	return locked(r.fakeRepo, "Changes", func() ([]DraftChange, error) { return r.changes(draft) })
+}
+
+func (r fakeServer) Commit(_ context.Context, req CommitRequest) (CommitAnswer, error) {
+	return locked(r.fakeRepo, "Commit", func() (CommitAnswer, error) { return r.doCommit(req) })
+}
+
+func (r fakeServer) Drafts(context.Context) ([]Draft, error) {
+	return locked(r.fakeRepo, "Drafts", func() ([]Draft, error) {
+		var out []Draft
+		for id := range r.drafts {
+			out = append(out, Draft{ID: id, Updated: time.Unix(int64(r.born[id]), 0)})
+		}
+		return out, nil
+	})
+}
+
+func (r fakeServer) DeleteDraft(_ context.Context, draft string) error {
+	_, err := locked(r.fakeRepo, "DeleteDraft", func() (int, error) {
+		_, err := r.head(draft)
+		if draft == "" {
+			err = errors.New("the main version is no draft")
+		}
+		delete(r.drafts, draft)
+		return 0, err
+	})
+	return err
+}
+
+func (r fakeServer) Publish(_ context.Context, draft, head, _ string) (PublishAnswer, error) {
+	return locked(r.fakeRepo, "Publish", func() (PublishAnswer, error) { return r.publish(draft, head) })
+}
+
+// faulty is one client's way to a Remote.
+type faulty struct {
+	to       Remote
+	fault    func(method string) fault // nil: fine
+	during   func(method string)       // runs while a call is out
+	err      error                     // answered to everything
+	late     []func()
+	atDelete func(draft string) // runs before a draft is deleted
+	log      func(format string, args ...any)
+}
+
+func call[T any](r *faulty, ctx context.Context, method string, fn func(context.Context) (T, error)) (T, error) {
+	var zero T
+	if ctx.Err() != nil {
+		return zero, ctx.Err()
+	}
+	f := fine
+	if r.fault != nil {
+		f = r.fault(method)
+	}
+	if r.err != nil {
+		return zero, r.err
+	}
+	offline := &RemoteError{Op: method, Kind: ErrOffline, Message: "injected"}
+	switch f {
+	case lostAsked:
+		return zero, offline
+	case lateAsked:
+		r.late = append(r.late, func() {
+			out, err := fn(context.Background())
+			if r.log != nil && method != "List" && method != "ReadMany" {
+				r.log("a late %s arrives: %+v, %v", method, out, err)
+			}
+		})
+		return zero, offline
+	}
+	if r.during != nil {
+		r.during(method)
+	}
+	out, err := fn(ctx)
+	if r.during != nil {
+		r.during(method)
+	}
+	if ctx.Err() != nil {
+		return zero, ctx.Err()
+	}
+	if f == lostAnswer {
+		return zero, offline
+	}
+	return out, err
+}
+
+// arrive carries out the requests that were late.
+func (r *faulty) arrive() {
+	late := r.late
+	r.late = nil
+	for _, fn := range late {
+		fn()
+	}
+}
+
+func (r *faulty) List(ctx context.Context, draft, prefix string) (Listing, error) {
+	return call(r, ctx, "List", func(ctx context.Context) (Listing, error) { return r.to.List(ctx, draft, prefix) })
+}
+
+func (r *faulty) ReadMany(ctx context.Context, versions []string) (Contents, error) {
+	return call(r, ctx, "ReadMany", func(ctx context.Context) (Contents, error) { return r.to.ReadMany(ctx, versions) })
+}
+
+func (r *faulty) Changes(ctx context.Context, draft string) ([]DraftChange, error) {
+	return call(r, ctx, "Changes", func(ctx context.Context) ([]DraftChange, error) { return r.to.Changes(ctx, draft) })
+}
+
+func (r *faulty) Commit(ctx context.Context, req CommitRequest) (CommitAnswer, error) {
+	return call(r, ctx, "Commit", func(ctx context.Context) (CommitAnswer, error) { return r.to.Commit(ctx, req) })
+}
+
+func (r *faulty) Drafts(ctx context.Context) ([]Draft, error) {
+	return call(r, ctx, "Drafts", func(ctx context.Context) ([]Draft, error) { return r.to.Drafts(ctx) })
+}
+
+func (r *faulty) DeleteDraft(ctx context.Context, draft string) error {
+	_, err := call(r, ctx, "DeleteDraft", func(ctx context.Context) (int, error) {
+		if r.atDelete != nil {
+			r.atDelete(draft)
+		}
+		return 0, r.to.DeleteDraft(ctx, draft)
+	})
+	return err
+}
+
+func (r *faulty) Publish(ctx context.Context, draft, head, msg string) (PublishAnswer, error) {
+	return call(r, ctx, "Publish", func(ctx context.Context) (PublishAnswer, error) { return r.to.Publish(ctx, draft, head, msg) })
+}

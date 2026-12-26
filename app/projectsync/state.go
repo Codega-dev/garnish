@@ -1,0 +1,226 @@
+package projectsync
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+// stateFormat is the version of the state file's form.
+const stateFormat = 1
+
+// state is what the engine must remember. It is written before anything that
+// relies on it happens, so a crash leaves a file from which the rest follows.
+type state struct {
+	Format  int    `json:"format"`
+	Server  string `json:"server"`
+	Project string `json:"project"`
+	// Draft is the draft the folder follows, "" for the main version.
+	Draft string `json:"draft"`
+	// NewDraft is the name of a draft that was asked for and not confirmed.
+	NewDraft string `json:"new_draft,omitempty"`
+	// Head is the server's commit the folder is level with; "" when some file
+	// is behind or that is not known.
+	Head string `json:"head,omitempty"`
+	// Loaded: the project was there completely once.
+	Loaded bool `json:"loaded"`
+	// Hold is set when the draft went away: these changes (by fingerprint) wait
+	// for the person to go on, by editing or by Flush.
+	Hold  string                `json:"hold,omitempty"`
+	Files map[string]*fileState `json:"files"`
+	// Main are the files the draft changed.
+	Main map[string]mainFile `json:"main,omitempty"`
+	// MainConflicts are what stopped the last Publish.
+	MainConflicts map[string]*mainConflict `json:"main_conflicts,omitempty"`
+}
+
+// mainFile is a file a draft changed: its version in the main version the draft
+// started from, and in the draft ("" = no such file).
+type mainFile struct {
+	Old string `json:"old,omitempty"`
+	New string `json:"new,omitempty"`
+}
+
+// fileState is what is known of one file.
+type fileState struct {
+	// Base is the server's version the local file was last level with, "" when
+	// there was no file. The file has changed when its version is another.
+	Base string `json:"base,omitempty"`
+	// Alias is a local version the server stored as Base (its line ends made
+	// uniform, say): not a change either.
+	Alias string `json:"alias,omitempty"`
+	// Large: the server's file is too large to load; it is not on the disk.
+	Large bool `json:"large,omitempty"`
+	// Next: the engine is about to replace the local file. If it is found to
+	// have version Next.Local, that happened and Base is Next.Base.
+	Next *nextState `json:"next,omitempty"`
+	// Sent are versions that were sent with Base and whose answer never came.
+	// When the server has one of them it is this folder's own work.
+	Sent []string `json:"sent,omitempty"`
+	// Drop is a local version ("" = no file) the person gave up: the server's
+	// takes its place.
+	Drop *string `json:"drop,omitempty"`
+	// Gone: the person confirmed that the missing file was deleted.
+	Gone     bool      `json:"gone,omitempty"`
+	Conflict *conflict `json:"conflict,omitempty"`
+}
+
+type nextState struct {
+	Local string `json:"local"`
+	Base  string `json:"base"`
+}
+
+// conflict is a file that waits for the person: Mine and Theirs are the
+// versions that could not be merged, "" for a deleted file.
+type conflict struct {
+	Mine   string `json:"mine"`
+	Theirs string `json:"theirs"`
+	Why    string `json:"why"`
+}
+
+// mainConflict is a conflict between the draft and the main version. Pick is
+// the side the person chose, for exactly these versions.
+type mainConflict struct {
+	Base  string `json:"base"`
+	Draft string `json:"draft"`
+	Main  string `json:"main"`
+	Why   string `json:"why"`
+	Pick  Side   `json:"pick,omitempty"`
+}
+
+// empty reports whether f says nothing.
+func (f *fileState) empty() bool {
+	return f.Base == "" && f.Alias == "" && !f.Large && f.Next == nil && len(f.Sent) == 0 &&
+		f.Drop == nil && !f.Gone && f.Conflict == nil
+}
+
+// clean reports whether a local file of version v has no change to send.
+func (f *fileState) clean(v string) bool { return v == f.Base || f.Alias != "" && v == f.Alias }
+
+// errNoState: there is no state file, or none that can be read.
+var errNoState = errors.New("projectsync: no usable state")
+
+// loadState reads the state at p, or the one before it (p+".bak") when p is
+// missing or damaged. A state one step old is safe: what it does not know the
+// server says.
+//
+// raw is what the file at p held, nil when the state came from the other one.
+//
+// **On error:** errNoState, or an error of the disk.
+func loadState(p string) (st *state, raw []byte, err error) {
+	for _, name := range []string{p, p + ".bak"} {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return nil, nil, fmt.Errorf("projectsync: %w", err)
+		}
+		var st state
+		if json.Unmarshal(raw, &st) != nil || st.Format == 0 || st.Files == nil {
+			continue
+		}
+		if st.Format > stateFormat {
+			return nil, nil, fmt.Errorf("projectsync: %s was written by a newer version of this program", name)
+		}
+		for p, f := range st.Files {
+			if f == nil || unsafePath(p) != "" {
+				delete(st.Files, p)
+			}
+		}
+		if st.Main == nil {
+			st.Main = map[string]mainFile{}
+		}
+		if st.MainConflicts == nil {
+			st.MainConflicts = map[string]*mainConflict{}
+		}
+		if name != p {
+			raw = nil
+		}
+		return &st, raw, nil
+	}
+	return nil, nil, errNoState
+}
+
+// stateFile writes a state, keeping the one before.
+type stateFile struct {
+	path string
+	last []byte
+	fail func() error // for tests: the machine stopped before the write
+}
+
+// save writes st if it differs from what was written last.
+//
+// **Ensures:** at every moment p or p+".bak" is a whole state.
+func (s *stateFile) save(st *state) error {
+	for p, f := range st.Files {
+		if f.empty() {
+			delete(st.Files, p)
+		}
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return fmt.Errorf("projectsync: %w", err)
+	}
+	if bytes.Equal(raw, s.last) {
+		return nil
+	}
+	if s.fail != nil {
+		if err := s.fail(); err != nil {
+			return err
+		}
+	}
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("projectsync: state: %w", err)
+	}
+	tmp, err := writeTemp(dir, raw, 0o600)
+	if err != nil {
+		return fmt.Errorf("projectsync: state: %w", err)
+	}
+	// A state that cannot be read must not take the good one's place.
+	if s.last != nil {
+		if err := os.Rename(s.path, s.path+".bak"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			_ = os.Remove(tmp)
+			return fmt.Errorf("projectsync: state: %w", err)
+		}
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("projectsync: state: %w", err)
+	}
+	s.last = raw
+	return nil
+}
+
+// syncDisk makes writeTemp wait until the bytes are on the disk. The browser's
+// file system has no such step. Tests turn it off.
+var syncDisk = runtime.GOOS != "js"
+
+// writeTemp writes data to a new temporary file in dir.
+func writeTemp(dir string, data []byte, mode fs.FileMode) (string, error) {
+	f, err := os.CreateTemp(dir, tempPrefix+"*")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if err == nil && syncDisk {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), mode)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}

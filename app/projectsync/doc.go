@@ -1,0 +1,41 @@
+// Package projectsync keeps a project folder level with a draft on an omni
+// server's git repository. It is what the browser build has instead of a folder
+// on a disk: everything else opens, scans and saves files with os.*, and an
+// Engine sends what changed and fetches what others changed. It is a small git
+// client without git: a folder on whatever file system os sees, a Remote, and a
+// state file outside the folder.
+//
+//	remote := projectsync.NewHTTPRemote(connection)
+//	projects, err := projectsync.Projects(ctx, remote, "")
+//	e, err := projectsync.Open(ctx, projectsync.Config{Root: …, State: …, Server: …,
+//		Project: projects[0].Folder, Remote: remote, Busy: …})
+//	go e.Run(ctx)
+//
+// Every file has a base, the server's version (a git blob id) it was last level
+// with. A file whose version differs from its base has changed here; a server's
+// version that differs from it has changed there; both is a merge, and what
+// cannot be merged is a conflict that waits for Resolve. The main version is
+// never written to but by Publish; the first change makes a draft.
+//
+// What stays on this machine: .git, .DS_Store, the temporary files the app's own
+// writers make, and new files a .gitignore of the repository excludes
+// (Status.Ignored). The server refuses the latter, and with them the commit they
+// are in. A file that is on the server already is sent whatever .gitignore says.
+// Links and special files are left alone and listed in Status.Unsendable.
+//
+// Changes too large for one message to the server go in several commits to the
+// draft, in an order that leaves the draft usable after each of them, and
+// Status.Waiting lists the rest until the last one is in. Publish starts only
+// after that. One file too large for a message is never sent; it is Unsendable.
+//
+// **invariant:** no path through the engine loses a local change without the
+// person choosing so (Resolve with Theirs, ResolveMissing, DiscardDraft).
+// **invariant:** every write to the server names the version it replaces.
+// **invariant:** a local file is replaced only while it has exactly the version
+// that was fetched, merged or given up, checked in the same step as the
+// replacement (Config.Swap).
+// **invariant:** the state file says what is about to happen before it happens,
+// so a stop at any moment, and an answer that never came, are understood later.
+// **invariant:** an empty or missing folder is never read as "delete
+// everything", see Status.Missing.
+package projectsync

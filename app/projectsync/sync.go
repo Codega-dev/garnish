@@ -1,0 +1,801 @@
+package projectsync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Pull fetches what others changed and merges it into the folder. It blocks.
+// Local changes stay local; Run or Flush sends them.
+//
+// **On error:** the Remote's or the disk's; what was fetched so far stays and
+// the rest comes with the next call.
+func (e *Engine) Pull(ctx context.Context) error {
+	return e.do(ctx, PhaseFetching, func(ctx context.Context) error {
+		if err := e.scan(); err != nil {
+			return err
+		}
+		return e.pull(ctx, false)
+	})
+}
+
+// Flush sends every change now and returns nil when the server has all of them.
+// It blocks.
+//
+// When it finds the draft gone it says so once and holds the changes; the next
+// Flush makes a new draft of them.
+//
+// **On error:** the Remote's, or an *UnsentError with what is left and why.
+func (e *Engine) Flush(ctx context.Context) error {
+	return e.do(ctx, PhaseSending, e.flush)
+}
+
+func (e *Engine) flush(ctx context.Context) error {
+	if err := e.settle(ctx); err != nil {
+		return err
+	}
+	e.st.Hold = ""
+	e.refused = map[string]string{}
+	if err := e.sendAll(ctx); err != nil {
+		return err
+	}
+	return e.unsent()
+}
+
+// unsent is an *UnsentError for what is not on the server, or nil.
+func (e *Engine) unsent() error {
+	c := e.changes()
+	if len(c.waiting) == 0 {
+		return nil
+	}
+	err := &UnsentError{}
+	for _, p := range c.waiting {
+		why := c.why[p]
+		if why == "" {
+			why = "it has just changed"
+			if e.st.Hold != "" {
+				why = ErrDraftGone.Error()
+			}
+		}
+		err.Files = append(err.Files, FileNote{p, why})
+	}
+	return err
+}
+
+// listing is a List of the whole scope at one commit.
+type listing struct {
+	head  string
+	files map[string]ListedFile
+}
+
+// list lists the scope in draft. With skip set, it answers nil when the draft is
+// at that commit.
+func (e *Engine) list(ctx context.Context, draft, skip string) (*listing, error) {
+	prefixes := e.disk.scope.prefixes()
+	for try := 0; ; try++ {
+		if try == 3 {
+			prefixes = []string{""} // the draft moves faster than several calls
+		}
+		out := &listing{files: map[string]ListedFile{}}
+		level := true
+		for i, prefix := range prefixes {
+			l, err := e.cfg.Remote.List(ctx, draft, prefix)
+			if err != nil {
+				return nil, err
+			}
+			if i == 0 {
+				if skip != "" && l.Head == skip {
+					return nil, nil
+				}
+				out.head = l.Head
+			}
+			if l.Head != out.head {
+				level = false
+				break
+			}
+			for _, f := range l.Files {
+				if e.disk.scope.has(f.Path) {
+					out.files[f.Path] = f
+				}
+			}
+		}
+		if level {
+			return out, nil
+		}
+	}
+}
+
+// pull makes the folder level with the draft. full lists even when the draft
+// has not moved.
+func (e *Engine) pull(ctx context.Context, full bool) error {
+	if err := e.findNewDraft(ctx); err != nil {
+		return err
+	}
+	skip := e.st.Head
+	if full || e.server == nil {
+		skip = ""
+	}
+	l, err := e.list(ctx, e.st.Draft, skip)
+	if errors.Is(err, ErrDraftGone) {
+		return e.draftGone(ctx, err)
+	}
+	if err != nil || l == nil {
+		return err
+	}
+	drafted := map[string]mainFile{}
+	if e.st.Draft != "" {
+		cs, err := e.cfg.Remote.Changes(ctx, e.st.Draft)
+		if errors.Is(err, ErrDraftGone) {
+			return e.draftGone(ctx, err)
+		}
+		if err != nil {
+			return err
+		}
+		for _, c := range cs {
+			drafted[c.Path] = mainFile{Old: c.Old, New: c.New}
+		}
+	}
+	// The calls took their time; what was saved meanwhile is a change.
+	if err := e.scan(); err != nil {
+		return err
+	}
+	err = e.reconcile(ctx, l)
+	e.learnMain(drafted)
+	return err
+}
+
+// learnMain takes over what the draft changed, for the files that are here in the
+// version it speaks of. The draft may have merged the main version meanwhile; for
+// a file that did not get here yet, that newer main version is not where the
+// local file comes from.
+func (e *Engine) learnMain(drafted map[string]mainFile) {
+	for p := range e.st.Main {
+		if _, ok := drafted[p]; !ok && e.level(p, e.server[p].Version) {
+			delete(e.st.Main, p)
+		}
+	}
+	for p, m := range drafted {
+		if _, known := e.st.Main[p]; !known || e.level(p, m.New) {
+			e.st.Main[p] = m
+		}
+	}
+}
+
+// level reports whether the local file comes from version v. Files outside the
+// project have no local side to be behind.
+func (e *Engine) level(p, v string) bool {
+	if !e.disk.scope.has(p) {
+		return true
+	}
+	f := e.st.Files[p]
+	return f == nil && v == "" || f != nil && f.Base == v
+}
+
+// findNewDraft settles whether a draft whose creation was never answered exists,
+// and goes on in it if so.
+func (e *Engine) findNewDraft(ctx context.Context) error {
+	if e.st.Draft != "" || e.st.NewDraft == "" {
+		return nil
+	}
+	_, err := e.cfg.Remote.List(ctx, e.st.NewDraft, "go.")
+	if errors.Is(err, ErrDraftGone) {
+		return nil // the name stays: the request may still arrive
+	}
+	if err != nil {
+		return err
+	}
+	e.follow(e.st.NewDraft)
+	return e.save()
+}
+
+// follow makes draft the one the folder goes by. The files stay as they are
+// until the next pull; their bases tell what is a change.
+func (e *Engine) follow(draft string) {
+	e.st.Draft, e.st.NewDraft, e.st.Head, e.st.Hold = draft, "", "", ""
+	e.st.Main, e.st.MainConflicts = map[string]mainFile{}, map[string]*mainConflict{}
+	e.server = nil
+}
+
+// draftGone goes on without a draft that was published or discarded elsewhere.
+// What the draft had changed counts as changed here, against the main version it
+// came from, unless the main version has it: nothing is dropped because somebody
+// else dropped it.
+//
+// **Ensures:** with nil the folder follows the main version. If the draft was
+// discarded and nothing here was unsent, its changes are held (state.Hold), so
+// that not every open window brings a discarded draft back by itself.
+func (e *Engine) draftGone(ctx context.Context, cause error) error {
+	ds, err := e.cfg.Remote.Drafts(ctx)
+	if err != nil {
+		return err
+	}
+	for _, d := range ds {
+		if d.ID == e.st.Draft {
+			return cause // it is there; the server is in some trouble
+		}
+	}
+	// Paths outside the scope matter for telling a published draft.
+	all, err := e.cfg.Remote.List(ctx, "", "")
+	if err != nil {
+		return err
+	}
+	main := map[string]string{}
+	for _, f := range all.Files {
+		main[f.Path] = f.Version
+	}
+	unsent := len(e.changes().waiting) > 0
+	// The server does not say what became of a draft. It was published if the main
+	// version has left behind every version the draft replaced. If it even has one
+	// of the draft's, then where it differs somebody chose so when publishing.
+	published, landed := true, false
+	whole := true // all of the draft had got here
+	for p, m := range e.st.Main {
+		whole = whole && e.level(p, m.New)
+		published = published && main[p] != m.Old
+		landed = landed || m.New != "" && main[p] == m.New
+	}
+	for p, m := range e.st.Main {
+		if published && landed {
+			break // the files go on from the draft's versions
+		}
+		if !e.disk.scope.has(p) || unsafePath(p) != "" || neverSyncedPath(p) {
+			continue
+		}
+		f := e.fileOf(p)
+		if f.Base == main[p] || f.Large {
+			continue
+		}
+		if f.Base != m.New && f.Base == m.Old {
+			continue // the draft's file never got here
+		}
+		if f.Base != m.New {
+			m.Old = "" // where the local file comes from is not known: both added it
+		}
+		if m.New == "" && !whole {
+			// The file may have moved, and to where never got here: it comes back.
+			none := ""
+			*f = fileState{Base: m.Old, Drop: &none}
+			continue
+		}
+		*f = fileState{Base: m.Old, Gone: m.New == "", Drop: f.Drop}
+	}
+	e.follow("")
+	if !published && !unsent {
+		e.st.Hold = holdAll
+	}
+	if err := e.save(); err != nil {
+		return err
+	}
+	l := &listing{head: all.Head, files: map[string]ListedFile{}}
+	for _, f := range all.Files {
+		if e.disk.scope.has(f.Path) {
+			l.files[f.Path] = f
+		}
+	}
+	return e.reconcile(ctx, l)
+}
+
+// holdAll is state.Hold until the changes that are held are known.
+const holdAll = "*"
+
+// step is one file to write (or remove), and what holds once that is done.
+type step struct {
+	path   string
+	expect string // the local version that may be replaced
+	data   []byte
+	remove bool
+	then   fileState
+}
+
+// reconcile brings the folder level with l. For each file it compares the
+// version here, the server's, and the base both come from:
+//
+//   - the server's is the base: nothing to fetch; a local change waits to be sent;
+//   - the local one is the base: the server's takes its place;
+//   - both are the same: that is the new base;
+//   - all differ: they are merged, or it is a conflict.
+//
+// **Ensures:** a local version is only replaced if it was the base, was merged
+// into what replaces it, or was given up by the person (Drop). Head is l's when
+// every file is level, or in a conflict that knows l's version.
+func (e *Engine) reconcile(ctx context.Context, l *listing) error {
+	e.filter(l)
+	e.server, e.blocked = l.files, map[string]string{}
+	e.st.Head = "" // until all of l is here
+	level := true
+	var removes []step
+	var merges []string
+	fetch := map[string][]string{} // paths by the version they need
+	expect := map[string]string{}
+	take := func(p, v string, s ListedFile) {
+		if s.Version == "" {
+			removes = append(removes, step{path: p, expect: v, remove: true})
+		} else if s.Size > e.cfg.MaxFile {
+			removes = append(removes, step{path: p, expect: v, remove: true, then: fileState{Base: s.Version, Large: true}})
+		} else {
+			fetch[s.Version] = append(fetch[s.Version], p)
+			expect[p] = v
+		}
+	}
+	for _, p := range e.paths(l.files) {
+		s := l.files[p]
+		v, known := e.disk.version(p)
+		if !known {
+			base := ""
+			if f := e.st.Files[p]; f != nil {
+				base = f.Base
+			}
+			if base != s.Version {
+				level = false
+				if why := e.disk.oddity(p); why != "" {
+					e.blocked[p] = why
+				}
+			}
+			continue
+		}
+		f := e.fileOf(p)
+		if f.Large {
+			if v == "" && s.Version != "" && (s.Version == f.Base || s.Size > e.cfg.MaxFile) {
+				*f = fileState{Base: s.Version, Large: true}
+				continue
+			}
+			// It fits now, or somebody made a file here without having seen that
+			// one: both added it.
+			*f = fileState{}
+		}
+		if f.Drop != nil {
+			if *f.Drop == v && v != s.Version {
+				take(p, v, s)
+				continue
+			}
+			if *f.Drop == "" {
+				*f = fileState{} // made anew by somebody who has not seen the server's
+			}
+			f.Drop = nil
+		}
+		if f.Conflict == nil && slices.Contains(f.Sent, s.Version) && s.Version != f.Base {
+			// Sent from here, though the answer was lost: the local file goes on
+			// from it.
+			*f = fileState{Base: s.Version}
+		}
+		switch {
+		case v == s.Version:
+			*f = fileState{Base: s.Version}
+		case s.Version == f.Base:
+			f.Conflict = nil
+		case f.clean(v):
+			take(p, v, s)
+		case f.Conflict != nil && f.Conflict.Mine == v && f.Conflict.Theirs == s.Version:
+		case v == "":
+			f.Conflict = &conflict{Mine: v, Theirs: s.Version, Why: whyDeleted}
+		case s.Version == "":
+			f.Conflict = &conflict{Mine: v, Theirs: s.Version, Why: whyDeletedOut}
+		case s.Size > e.cfg.MaxFile:
+			f.Conflict = &conflict{Mine: v, Theirs: s.Version, Why: whyLarge}
+		case f.Base == "":
+			f.Conflict = &conflict{Mine: v, Theirs: s.Version, Why: whyBothAdded}
+		default:
+			merges = append(merges, p)
+		}
+	}
+	e.toLoad, e.loaded = len(expect), 0
+	defer func() { e.toLoad, e.loaded = 0, 0 }()
+
+	// Removals first: what comes may need the place.
+	ok, err := e.apply(removes)
+	level = level && ok
+	if err != nil {
+		return err
+	}
+	err = readAll(ctx, e.cfg.Remote, sortedKeys(fetch), func(c Contents) error {
+		var steps []step
+		for _, v := range sortedKeys(c.Files) {
+			for _, p := range fetch[v] {
+				steps = append(steps, step{path: p, expect: expect[p], data: c.Files[v], then: fileState{Base: v}})
+			}
+		}
+		for _, v := range c.TooLarge {
+			for _, p := range fetch[v] {
+				steps = append(steps, step{path: p, expect: expect[p], remove: true, then: fileState{Base: v, Large: true}})
+			}
+		}
+		for _, v := range c.Unknown {
+			for _, p := range fetch[v] {
+				e.blocked[p], level = "the server cannot find its content", false
+			}
+		}
+		ok, err := e.apply(steps)
+		level = level && ok
+		e.loaded += len(steps)
+		if e.toLoad > len(steps) {
+			e.tell(e.pub.last().Phase)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	ok, err = e.mergeFiles(ctx, merges)
+	if err != nil {
+		return err
+	}
+	if level && ok {
+		e.st.Head = l.head
+	}
+	e.st.Loaded = true
+	if e.st.Hold == holdAll {
+		e.st.Hold = e.changes().fingerprint()
+	}
+	return e.save()
+}
+
+// filter takes out of l what this machine does not get, and notes why.
+func (e *Engine) filter(l *listing) {
+	e.skipped = nil
+	paths := sortedKeys(l.files)
+	clash := caseClashes(paths)
+	if len(clash) > 0 && !e.disk.foldsCase() {
+		clash = nil
+	}
+	for _, p := range paths {
+		why := unsafePath(p)
+		if why == "" && clash[p] {
+			why = "this disk takes its name for that of another file"
+		}
+		if why == "" && !neverSyncedPath(p) {
+			continue
+		}
+		delete(l.files, p)
+		if why != "" {
+			e.skipped = append(e.skipped, FileNote{p, why})
+		}
+	}
+}
+
+// apply writes steps to the folder. The state first says what is about to
+// happen, so a crash in between is understood at the next Open.
+//
+// **Ensures:** false when a file could not be replaced: the app holds edits for
+// it, it changed meanwhile, or something is in its place.
+// **On error:** the disk's, after everything else was tried.
+func (e *Engine) apply(steps []step) (bool, error) {
+	if len(steps) == 0 {
+		return true, nil
+	}
+	all := true
+	for _, s := range steps {
+		if !s.remove || s.expect != "" {
+			next := &nextState{Base: s.then.Base}
+			if !s.remove {
+				next.Local = Version(s.data)
+			}
+			if !s.then.Large { // a crash before that: it is simply fetched again
+				e.fileOf(s.path).Next = next
+			}
+		}
+	}
+	if err := e.save(); err != nil {
+		for _, s := range steps {
+			e.fileOf(s.path).Next = nil
+		}
+		return false, err
+	}
+	var failed error
+	var changed []FileChange
+	for _, s := range steps {
+		f := e.fileOf(s.path)
+		f.Next = nil
+		if e.cfg.Busy(s.path) {
+			all = false
+			continue
+		}
+		done, err := e.disk.replace(s.path, s.expect, s.data, s.remove)
+		switch {
+		case err != nil:
+			all = false
+			e.blocked[s.path] = err.Error()
+			if !errors.Is(err, errInTheWay) && failed == nil {
+				failed = fmt.Errorf("projectsync: %s: %w", s.path, err)
+			}
+		case !done:
+			all = false
+		default:
+			*f = s.then
+			if !s.remove || s.expect != "" {
+				changed = append(changed, FileChange{Path: s.path, Removed: s.remove})
+			}
+		}
+	}
+	err := e.save()
+	e.change(changed)
+	if failed != nil {
+		err = failed
+	}
+	return all, err
+}
+
+// mergeFiles merges the server's version into each of paths, or makes it a
+// conflict.
+//
+// **Ensures:** false when a file could not be written now.
+func (e *Engine) mergeFiles(ctx context.Context, paths []string) (bool, error) {
+	need := map[string]bool{}
+	level := true
+	paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+		busy := e.cfg.Busy(p) // its next save is merged
+		level = level && !busy
+		if !busy {
+			need[e.st.Files[p].Base], need[e.server[p].Version] = true, true
+		}
+		return busy
+	})
+	content := map[string][]byte{}
+	err := readAll(ctx, e.cfg.Remote, sortedKeys(need), func(c Contents) error {
+		for v, b := range c.Files {
+			content[v] = b
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	var steps []step
+	for _, p := range paths {
+		f := e.st.Files[p]
+		theirs := e.server[p].Version
+		v, _ := e.disk.version(p)
+		mine, same := e.disk.read(p, v)
+		if !same {
+			level = false // saved again just now
+			continue
+		}
+		baseText, haveBase := content[f.Base]
+		theirText, haveTheirs := content[theirs]
+		var merged []byte
+		why := whyNoBase
+		switch {
+		case !haveTheirs:
+			why = whyLarge
+		case haveBase:
+			merged, why = merge(p, baseText, mine, theirText)
+		}
+		switch {
+		case why != "":
+			f.Conflict = &conflict{Mine: v, Theirs: theirs, Why: why}
+		case Version(merged) == v:
+			*f = fileState{Base: theirs} // theirs is in it already; still to be sent
+		default:
+			steps = append(steps, step{path: p, expect: v, data: merged, then: fileState{Base: theirs}})
+		}
+	}
+	ok, err := e.apply(steps)
+	return level && ok, err
+}
+
+// sendAll sends what can be sent, in as many commits as it takes, merging
+// first what others changed.
+//
+// **Requires:** the folder was scanned just now.
+// **On error:** the Remote's or the disk's; what was not sent stays a change.
+func (e *Engine) sendAll(ctx context.Context) error {
+	if err := e.findNewDraft(ctx); err != nil {
+		return err
+	}
+	refused := 0 // commits in a row that came too late
+	raced := 0   // pulls that met with a save
+	for round := 0; round < 1000; round++ {
+		c := e.changes()
+		if len(c.send) == 0 {
+			break
+		}
+		if e.st.Hold == holdAll || e.st.Hold == c.fingerprint() {
+			return nil
+		}
+		e.st.Hold = ""
+		if e.st.Head == "" || e.server == nil {
+			if err := e.pull(ctx, true); err != nil {
+				return err
+			}
+			if c = e.changes(); e.st.Hold != "" {
+				return nil
+			}
+			if raced < 3 && slices.ContainsFunc(c.send, func(ch change) bool { return e.server[ch.path].Version != ch.base }) {
+				raced++
+				continue
+			}
+		}
+		// What a pull could not bring level is not sent.
+		c.send = slices.DeleteFunc(c.send, func(ch change) bool { return e.server[ch.path].Version != ch.base })
+		if len(c.send) == 0 {
+			break
+		}
+		status, err := e.sendPart(ctx, firstPart(c.send, e.cfg.MaxSend), len(c.send), refused < 3)
+		if errors.Is(err, ErrDraftGone) {
+			err = e.draftGone(ctx, err)
+		}
+		if err != nil {
+			return err
+		}
+		if refused++; status == Committed {
+			refused = 0
+		}
+		if refused > 0 {
+			if refused == 10 {
+				return &RemoteError{Op: "git.commit", Kind: ErrOffline, Message: "others change the same files all the time"}
+			}
+			if err := e.pull(ctx, true); err != nil {
+				return err
+			}
+		}
+		if err := e.scan(); err != nil {
+			return err
+		}
+	}
+	if e.st.Draft != "" && e.st.Head == "" {
+		return e.pull(ctx, true)
+	}
+	return nil
+}
+
+// sendPart sends one commit. of is how many files wait in all. exact demands
+// that the draft is where this folder knows it, so that afterwards the folder is
+// level with the new commit; without it only the files' bases are checked, which
+// always gets through in the end.
+//
+// **Ensures:** the state names what is sent, and a new draft's name, before the
+// request goes out, so a lost answer is recognised (findNewDraft, reconcile).
+// It answers Committed, Stale or Moved; Stale also when the files changed on the
+// disk under it.
+func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact bool) (string, error) {
+	req := CommitRequest{Draft: e.st.Draft}
+	sent := part[:0:0]
+	for _, c := range part {
+		op := Op{Path: c.path, Base: c.base, Remove: c.version == ""}
+		if !op.Remove {
+			b, same := e.disk.read(c.path, c.version)
+			if !same {
+				continue // saved again just now: the next round has it
+			}
+			op.Content = b
+		}
+		req.Ops = append(req.Ops, op)
+		sent = append(sent, c)
+	}
+	if len(sent) == 0 {
+		return Committed, nil
+	}
+	if e.st.Draft == "" {
+		if e.st.NewDraft == "" {
+			e.st.NewDraft = e.newDraftName()
+		}
+		req.NewDraft = e.st.NewDraft
+	} else if exact {
+		req.ExpectHead = e.st.Head
+	}
+	req.Message = message(sent, of)
+	for _, c := range sent {
+		f := e.fileOf(c.path)
+		if !slices.Contains(f.Sent, c.version) {
+			f.Sent = append(f.Sent[max(0, len(f.Sent)-20):], c.version)
+		}
+	}
+	if err := e.save(); err != nil {
+		return "", err
+	}
+	ans, err := e.cfg.Remote.Commit(ctx, req)
+	if errors.Is(err, ErrRefused) && e.setAside(sent, err) {
+		return Committed, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if ans.Status != Committed {
+		return Stale, nil
+	}
+	if e.st.Draft == "" {
+		if ans.Draft != req.NewDraft {
+			// The name was taken, and only this folder knows it: the first request
+			// got through after all. Go on in that draft and take back its twin.
+			_, err := e.cfg.Remote.List(ctx, req.NewDraft, "go.")
+			if err == nil {
+				if err := e.cfg.Remote.DeleteDraft(ctx, ans.Draft); err != nil && !errors.Is(err, ErrDraftGone) {
+					return "", err
+				}
+				e.follow(req.NewDraft)
+				return Stale, nil
+			}
+			if !errors.Is(err, ErrDraftGone) {
+				return "", err
+			}
+		}
+		server := e.server
+		e.follow(ans.Draft)
+		e.server = server // the draft started from the main version
+	}
+	e.st.Head = ""
+	if req.ExpectHead != "" {
+		e.st.Head = ans.Commit
+	}
+	for i, c := range sent {
+		got, ok := ans.Versions[c.path]
+		if !ok {
+			got = c.version
+		}
+		m, ok := e.st.Main[c.path]
+		if !ok {
+			m.Old = c.base
+		} else if m.New != c.base {
+			m.Old = ""
+		}
+		m.New = got
+		e.st.Main[c.path] = m
+		f := e.fileOf(c.path)
+		*f = fileState{Base: got}
+		if got != c.version {
+			f.Alias = c.version // stored otherwise than sent, by a rule of the repository
+		}
+		if got == "" {
+			delete(e.server, c.path)
+		} else {
+			e.server[c.path] = ListedFile{Path: c.path, Version: got, Size: int64(len(req.Ops[i].Content))}
+		}
+	}
+	return Committed, e.save()
+}
+
+// setAside handles a refusal that is about single files, so that they do not
+// keep the others back. It reports false when it is not.
+func (e *Engine) setAside(sent []change, err error) bool {
+	var re *RemoteError
+	if !errors.As(err, &re) {
+		return false
+	}
+	if strings.Contains(re.Message, "nothing to commit: the changes match trunk") {
+		// To the server these files are what it has (line ends, say).
+		for _, c := range sent {
+			f := e.fileOf(c.path)
+			f.Alias, f.Sent = c.version, nil
+		}
+		return true
+	}
+	// Longest names first, each taken out of the text, so that "b.txt" is not
+	// found in "a b.txt".
+	text, found := re.Message, false
+	byLength := slices.SortedFunc(slices.Values(sent), func(a, b change) int { return len(b.path) - len(a.path) })
+	for _, c := range byLength {
+		named := regexp.MustCompile("(^|[\\s\"'])" + regexp.QuoteMeta(c.path) + "($|[\\s\"':])")
+		if named.MatchString(text) {
+			text = named.ReplaceAllString(text, "$1$2")
+			e.refused[c.path+" "+c.version] = re.Message
+			found = true
+		}
+	}
+	return found
+}
+
+// message is the commit message for part of the changes, of how many in all.
+func message(sent []change, of int) string {
+	verb := "Update"
+	if len(sent) == 1 {
+		c := sent[0]
+		switch {
+		case c.version == "":
+			verb = "Remove"
+		case c.base == "":
+			verb = "Add"
+		}
+	}
+	m := verb + " " + path.Base(sent[0].path)
+	if len(sent) > 1 {
+		m = fmt.Sprintf("%s and %d more", m, len(sent)-1)
+	}
+	if of > len(sent) {
+		m += fmt.Sprintf(" (%d more to follow)", of-len(sent))
+	}
+	return m
+}

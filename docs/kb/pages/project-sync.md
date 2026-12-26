@@ -1,0 +1,85 @@
+# garnish / pages / project sync
+
+How a project folder stays level with a git repository on an omni server
+when there is no git beside it: the browser build. Everything that opens,
+scans and saves a project uses `os.*` and knows nothing of this. The engine
+is `app/projectsync`, a package with no user-interface code in it. Its API is
+in its godoc; the plan it is part of is
+[browser-projects](../../plans/browser-projects.md).
+
+<!-- Repo-side source for the server page garnish/pages/project-sync.md.
+     Edit HERE and push with kbupload. -->
+
+## The model
+
+- The folder follows one **draft** of the repository, or the main version.
+  The first change makes a draft; only Publish writes the main version.
+- Each file has a **base**: the server's version (a git blob id) it was last
+  level with. Local version ≠ base: changed here. Server's version ≠ base:
+  changed there. Both: merged by lines, or a **conflict** that waits for a
+  person. A conflict holds back its own file, never the others.
+- A **state file** outside the folder remembers draft and bases. It says what
+  is about to happen before it happens: which versions are being sent, what a
+  new draft will be called, which file is being replaced. That is how a lost
+  answer or a closed tab is understood later.
+
+What must always hold is in the package comment as `**invariant:**` lines.
+The first is the point of the package: nothing a person saved is lost unless
+that person chose so.
+
+## What is not obvious
+
+- **Nobody has to report a change.** `NotifyChanged` only makes it faster; the
+  folder is searched every few seconds, and wholly read when it is opened.
+- **Merges can break a file without a clash.** A merged `.go` file must parse
+  and declare no name twice, and JSON must stay JSON, or it is a conflict.
+  Bytes that are not text are never merged.
+- **Missing files are suspicious in numbers.** An empty folder at opening is
+  loaded again. Later, when all files are gone or ten and more than half, they
+  wait in `Status.Missing` until `ResolveMissing` says which it was. Files that
+  only moved do not count.
+- **A send may be several commits.** One message to the plugin holds 8 MiB, so
+  a larger set of changes goes in parts, in an order that leaves the draft
+  usable after each. The rest stays in `Status.Waiting`, and Publish starts
+  only after the last one.
+- **`.gitignore` counts.** The server refuses a new file the repository
+  ignores, and the whole commit with it. So such files stay here and are listed
+  in `Status.Ignored`. The `.gitignore` files above the project are loaded for
+  this, as `go.mod` and `go.sum` are.
+- **A draft can vanish.** Published by somebody else: the folder goes on with
+  the main version. Discarded by somebody else: the draft's changes stay here
+  as changes, and are held until the person edits something or sends, so that
+  a forgotten window does not bring the draft back.
+
+## What the app has to do
+
+- **One root folder per project and server.** Files above the project's folder
+  would otherwise be taken for another project's. `Open` refuses a state file
+  of another project (`ErrOtherProject`).
+- **`Busy(path)`** answers true while a tab holds unsaved edits. That file is
+  not replaced until the save, which is then merged.
+- **`OnFiles`** says which files the engine changed. A clean tab reloads. A tab
+  that got edits in the instant after `Busy` was asked must merge the new file
+  into them; saving over it would take back what others wrote.
+- **`Config.Swap`** replaces a file only if it is still the one that was
+  looked at. A file system that can do both in one step must supply it. In the
+  browser every `os.*` call lets other goroutines run, so without it a save in
+  between two calls is lost.
+- Calls that block run on their own goroutine, never the UI's.
+
+## Testing it
+
+`go test ./app/projectsync` plays random histories: several people on shared
+drafts, saves at every moment of a call, lost and late requests, stops
+anywhere. Every line written has its own mark, and every mark must be there in
+the end unless somebody removed it. A change to the engine is trusted after
+more of them than the default:
+
+    go test ./app/projectsync -run Random -timeout 60m -projectsync.seeds 2000
+
+A failure names its seed. Play it again with `-projectsync.from SEED
+-projectsync.seeds 1 -projectsync.mark MARK` to see where the lost mark was
+after each step.
+
+`TestOmni` does the same against omni's real git plugin, from the omni checkout
+beside this one (or `OMNI_SRC`). It is skipped with `-short` and without omni.
