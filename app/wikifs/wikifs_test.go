@@ -1,6 +1,7 @@
 package wikifs
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -576,17 +577,145 @@ func TestAFailureIsReportedAndARetryLosesNothing(t *testing.T) {
 	}
 }
 
-func TestServerChangedReloadsThePluginThenTheTree(t *testing.T) {
+func TestServerChangedReloadsThatRef(t *testing.T) {
 	f, w := open(t)
 	readDir(t, w, "/", "")
+	readDir(t, w, "/", "d1")
 	f.set("", "new.md", doc("New", "n"))
-	var reloads int
-	w.Changes().Subscribe(func(files.FSChange) { reloads++ })
-	w.ServerChanged()
-	pump(t, w, "reload", func() bool { return reloads == 1 })
+	var all, trunk, draft int
+	w.Changes().Subscribe(func(files.FSChange) { all++ })
+	w.At("").Changes().Subscribe(func(files.FSChange) { trunk++ })
+	w.At("d1").Changes().Subscribe(func(files.FSChange) { draft++ })
+
+	ev, ok := DecodeChange(json.RawMessage(`{"data":{"events":{"eventType":"wiki.changed","payload":{"draft":"","head":"abc","paths":["new.md"]}}}}`))
+	if !ok || ev.Draft != "" || ev.Head != "abc" || !slices.Equal(ev.Paths, []string{"/new.md"}) {
+		t.Fatalf("DecodeChange = %+v, %v", ev, ok)
+	}
+	w.ServerChanged(ev)
+	w.Poll()
+	if all != 1 || trunk != 1 || draft != 0 {
+		t.Errorf("changes heard: all %d, trunk %d, draft %d; want 1, 1, 0", all, trunk, draft)
+	}
 	got, _ := readDir(t, w, "/", "")
-	if !strings.Contains(rows(got), "new.md") || len(f.requests("refresh")) != 1 {
+	if !strings.Contains(rows(got), "new.md") {
 		t.Errorf("root = %s", rows(got))
+	}
+	readDir(t, w, "/", "d1")
+	if n := len(f.requests("tree")); n != 3 {
+		t.Errorf("%d tree requests, want the draft's kept", n)
+	}
+	if len(f.requests("refresh")) != 0 {
+		t.Error("asked the plugin to reload")
+	}
+	// Refresh, for a reconnect, is every ref.
+	w.Refresh()
+	w.Poll()
+	if trunk != 2 || draft != 1 {
+		t.Errorf("after Refresh: trunk %d, draft %d", trunk, draft)
+	}
+	for _, bad := range []string{
+		`{}`, `nope`, `{"data":{"events":{"eventType":"git.changed","payload":{"draft":""}}}}`,
+		`{"data":{"events":{"eventType":"wiki.changed","payload":null}}}`,
+		`{"data":{"events":{"eventType":"wiki.changed","payload":{}}}}`,
+	} {
+		if _, ok := DecodeChange(json.RawMessage(bad)); ok {
+			t.Errorf("decoded %s", bad)
+		}
+	}
+}
+
+// The tree names every folder page, so nothing is probed; an older plugin's
+// does not, and gives the same result through probes.
+func TestFolderPagesWithAndWithoutTheTreeNamingThem(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		f, w := open(t)
+		f.with(func() { f.old = old })
+		f.set("d1", "guides/index.md", doc("Second page", "i"))
+		for dir, want := range map[string]string{"/": "/_index.md", "/guides": "/guides/_index.md"} {
+			readDir(t, w, "/", "d1")
+			if got, ok := w.FolderPageAt(dir, "d1"); !ok || got != want {
+				t.Errorf("old=%v: page of %s = %q, want %q", old, dir, got, want)
+			}
+		}
+		if n := len(f.requests("page")); (n == 0) == old {
+			t.Errorf("old=%v: %d pages probed", old, n)
+		}
+		if err := errOf(t, w, func(done func(error)) { w.At("d1").Rename("/guides", "/help", done) }); err != nil {
+			t.Fatal(err)
+		}
+		if f.branch("d1")["help/index.md"] == "" {
+			t.Errorf("old=%v: the second folder page did not move", old)
+		}
+		if _, err := readFile(t, w, "/none.md", "d1"); errors.Is(err, fs.ErrNotExist) == old {
+			t.Errorf("old=%v: missing page = %v", old, err)
+		}
+	}
+}
+
+// A modern wiki with no folder page anywhere is probed once, not on each load.
+func TestNoFolderPages(t *testing.T) {
+	f := newFake(t, map[string]string{"_index.md": doc("Home", "h"), "a.md": doc("A", "a")})
+	w := New(f.url, f.token)
+	readDir(t, w, "/", "")
+	f.with(func() { delete(f.branches[""], "_index.md") })
+	w.Refresh()
+	readDir(t, w, "/", "")
+	if _, ok := w.FolderPageAt("/", ""); ok || len(f.requests("page")) != 0 {
+		t.Errorf("root page %v, %d probes", ok, len(f.requests("page")))
+	}
+}
+
+func TestAViewStaysAtItsRef(t *testing.T) {
+	f, w := open(t)
+	w.SetDraft("")
+	f.set("d1", "a.md", doc("A", "draft text"))
+	trunk, draft := w.At(""), w.At("d1")
+	if w.At("d1") != draft || draft.Ref() != "d1" {
+		t.Error("At does not answer the same view")
+	}
+	var r result[[]byte]
+	draft.ReadFile("/a.md", "", r.set) // the ref a page passes when it knows none
+	if b, err := r.wait(t, w); err != nil || !strings.Contains(string(b), "draft text") {
+		t.Errorf("read %q, %v", b, err)
+	}
+	if err := errOf(t, w, func(done func(error)) { draft.WriteFile("/a.md", []byte(doc("A", "saved")), done) }); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.branch("d1")["a.md"], "saved") || strings.Contains(f.branch("")["a.md"], "saved") {
+		t.Error("the write did not land in the draft alone")
+	}
+	for what, call := range map[string]func(func(error)){
+		"write": func(done func(error)) { trunk.WriteFile("/a.md", []byte("x"), done) },
+		"mkdir": func(done func(error)) { trunk.Mkdir("/n", done) },
+		"rm":    func(done func(error)) { trunk.Remove("/a.md", done) },
+	} {
+		if err := errOf(t, w, call); !errors.Is(err, ErrNoDraft) {
+			t.Errorf("%s on the published pages: %v", what, err)
+		}
+	}
+}
+
+func TestImagesOfAPage(t *testing.T) {
+	f, w := open(t)
+	f.with(func() {
+		f.images = map[string][]byte{"guides/images/x.png": []byte("X"), "static/images/s.png": []byte("S")}
+	})
+	got := make(chan map[string][]byte, 2)
+	w.At("d1").FetchDocRelativeAsync(t.Context(), "/guides/setup.md",
+		[]string{"images/x.png", "/images/s.png", "images/none.png", "icon:home", "data:image/png;base64,AA", "https://h/x.png"},
+		func(m map[string][]byte) { got <- m })
+	m := <-got
+	if len(m) != 2 || string(m["images/x.png"]) != "X" || string(m["/images/s.png"]) != "S" {
+		t.Errorf("images = %q", m)
+	}
+	reqs := f.requests("image.read")
+	if len(reqs) != 3 {
+		t.Fatalf("%d images asked for, want the three paths", len(reqs))
+	}
+	for _, r := range reqs {
+		if r["slug"] != "guides/setup" || r["draft"] != "d1" {
+			t.Errorf("request = %v", r)
+		}
 	}
 }
 

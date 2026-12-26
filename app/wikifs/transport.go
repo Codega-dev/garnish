@@ -21,17 +21,25 @@ const maxAnswer = 32 << 20
 // **On error:** a wrapped transport or decode failure, or a *PluginError for a
 // non-2xx answer.
 func (w *WikiFS) call(c conn, op string, req, out any) error {
+	return w.callWith(context.Background(), c, op, nil, req, out)
+}
+
+// callWith is call under ctx, with extra request headers.
+func (w *WikiFS) callWith(ctx context.Context, c conn, op string, header map[string]string, req, out any) error {
 	handler := "wiki." + op
 	body, err := json.Marshal(req)
 	if err != nil {
 		return fmt.Errorf("%s: %w", handler, err)
 	}
-	resp, err := gql.DoRateLimited(context.Background(), w.http, func() (*http.Request, error) {
-		r, err := http.NewRequest(http.MethodPost, c.base+"/plugin/"+handler, bytes.NewReader(body))
+	resp, err := gql.DoRateLimited(ctx, w.http, func() (*http.Request, error) {
+		r, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/plugin/"+handler, bytes.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
 		r.Header.Set("Content-Type", "application/json")
+		for k, v := range header {
+			r.Header.Set(k, v)
+		}
 		if c.token != "" {
 			r.Header.Set("Authorization", "Bearer "+c.token)
 		}

@@ -33,6 +33,42 @@ type Options struct {
 	// OnActivePath runs when another tab comes to the front, with its path; ""
 	// means no tab is open.
 	OnActivePath func(path string)
+	// OnOpenError hears that a file could not be opened. True means the host
+	// shows it; false, or nil, leaves it to the page's alert.
+	OnOpenError func(path string, err error) bool
+	// Author answers the id of the signed-in person, who signs new comments and
+	// co-edits under that id. While it answers "", nobody is known and comments
+	// cannot be written; AuthorChanged tells the page to ask again. Nil signs
+	// with the operating system's user, which is right only for local files.
+	Author func() string
+	// AuthorName is the name shown beside a comment for its author's id. Nil,
+	// or an empty answer, shows the id.
+	AuthorName func(id string) string
+	// ConfigureExplorer runs each time the explorer is bound to a backend, after
+	// its editing hooks are set, so a host can replace or clear them.
+	ConfigureExplorer func(*files.FileExplorer)
+	// TabTitle names a tab. Nil, or an empty answer, is the file's name.
+	TabTitle func(path string) string
+	// Labels replaces the page's own words.
+	Labels Labels
+}
+
+// Labels are words of the page a host may replace. An empty one keeps the
+// page's own.
+type Labels struct {
+	Explorer string // the heading above the explorer ("Files")
+	Root     string // the explorer's root row (the root path)
+	Prompt   string // what shows while no tab is open
+}
+
+// SavedPeeker is what a backend with save versions implements, so that checking
+// a co-editor's save does not by itself make the saved version the base of the
+// next write. adopt does that; the page calls it once the editor is known to
+// hold what was read.
+//
+// **invariant:** done and adopt run on the UI goroutine; done runs once.
+type SavedPeeker interface {
+	PeekFile(path string, done func(data []byte, adopt func(), err error))
 }
 
 // MarkdownSetup is one markdown editor as it opens. The page has already set

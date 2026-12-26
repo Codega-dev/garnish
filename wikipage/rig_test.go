@@ -1,0 +1,300 @@
+package wikipage
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/garnish/app/notify"
+	"example.com/garnish/internal/testwait"
+	"example.com/garnish/internal/wikifake"
+	"github.com/ricochet2200/glimmer/browser"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dispatch"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/mainwindow"
+	"github.com/ricochet2200/glimmer/theme"
+	"github.com/ricochet2200/glimmer/themes"
+)
+
+func doc(title, body string) string { return "---\ntitle: " + title + "\n---\n\n" + body + "\n" }
+
+// site is the published wiki most tests start from.
+func site() map[string]string {
+	return map[string]string{
+		"_index.md":        doc("Welcome", "Start with the [setup](/guides/setup/)."),
+		"about.md":         doc("About us", "Who we are."),
+		"guides/_index.md": doc("Guides", "All guides."),
+		"guides/setup.md":  doc("Setup guide", "Do this first.\n\n## Next steps\n\nRead [about us](/about/)."),
+		"guides/tools.md":  doc("Tools", "See the [setup guide](/guides/setup/#next-steps) and again [here](/guides/setup/)."),
+	}
+}
+
+// rig is a Page in a window of its own, over the fake plugin, driven a frame at
+// a time with a pointer that is hit-tested as the real one is.
+type rig struct {
+	*testing.T
+	srv   *wikifake.Server
+	p     *Page
+	mw    *mainwindow.MainWindow
+	in    *dispatch.ScriptInput
+	notes []notify.Note
+	w, h  int
+}
+
+type setup struct {
+	pages map[string]string
+	srv   func(*wikifake.Server)
+	opts  Options
+	bind  func(*Binding)
+	hash  string // the browser's address at the start
+	early func(*Page)
+}
+
+// fakeHistory is a browser's history.
+type fakeHistory struct {
+	url    string
+	pushed []string
+	fn     func(string)
+}
+
+func (h *fakeHistory) Current() string  { return h.url }
+func (h *fakeHistory) Push(u string)    { h.url = u; h.pushed = append(h.pushed, u) }
+func (h *fakeHistory) Replace(u string) { h.url = u }
+func (h *fakeHistory) arrive(u string)  { h.url = u; h.fn(u) }
+func (h *fakeHistory) OnChange(fn func(string)) func() {
+	h.fn = fn
+	return func() { h.fn = func(string) {} }
+}
+
+func open(t *testing.T, s setup) *rig {
+	t.Helper()
+	if s.pages == nil {
+		s.pages = site()
+	}
+	srv := wikifake.New(s.pages)
+	if s.srv != nil {
+		s.srv(srv)
+	}
+	r := &rig{T: t, srv: srv, w: 1280, h: 820}
+	s.opts.Notify = func(n notify.Note) { r.notes = append(r.notes, n) }
+	r.p = New(s.opts)
+	b := Binding{Endpoint: srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}}
+	if s.bind != nil {
+		s.bind(&b)
+	}
+	r.p.Wire(b)
+	if s.early != nil {
+		s.early(r.p)
+	}
+	theme.SetTheme(themes.Light())
+	r.mw = mainwindow.NewMainWindow(r.p)
+	r.in = dispatch.NewScriptInput()
+	prev := dispatch.SetInputSource(r.in)
+	t.Cleanup(func() {
+		r.p.docs.CloseAllEditors()
+		core.FireUnmount(r.p)
+		r.mw.Close()
+		dispatch.SetInputSource(prev)
+		srv.Close()
+	})
+	r.frame()
+	return r
+}
+
+// history installs a fake browser history for the test.
+func history(t *testing.T, url string) *fakeHistory {
+	h := &fakeHistory{url: url, fn: func(string) {}}
+	browser.SetHistory(h)
+	t.Cleanup(func() { browser.SetHistory(nil) })
+	return h
+}
+
+func (r *rig) frame() {
+	r.mw.MeasureAndLayout(r.w, r.h)
+	r.mw.UpdateRoot()
+	r.in.NextFrame()
+}
+
+func (r *rig) until(what string, cond func() bool) {
+	r.Helper()
+	testwait.UntilDo(r, 10*time.Second, what, r.frame, cond)
+}
+
+// quiet runs frames for a while, for something that must not happen.
+func (r *rig) quiet(d time.Duration) {
+	testwait.StaysDo(r, d, "", r.frame, func() bool { return true })
+}
+
+func (r *rig) showing(path string) {
+	r.Helper()
+	r.until("the page "+path, func() bool { return r.p.active == path })
+}
+
+func (r *rig) ed() *editors.Editor {
+	r.Helper()
+	ed := r.p.docs.EditorAt(r.p.active)
+	if ed == nil {
+		r.Fatalf("no editor on %q", r.p.active)
+	}
+	return ed
+}
+
+func (r *rig) typeText(s string) {
+	r.Helper()
+	ed := r.ed()
+	leaves := editors.LeavesInOrder(ed.Doc)
+	ed.InsertText(editors.Position{NodeID: leaves[0].NodeID()}, s)
+	if !ed.IsDirty() {
+		r.Fatalf("typing %q left the page clean", s)
+	}
+}
+
+func (r *rig) widget(id string) core.Widget {
+	r.Helper()
+	w := r.p.lookup(id)
+	if w == nil {
+		r.Fatalf("no widget %q", id)
+	}
+	return w
+}
+
+func (r *rig) visible(id string) bool {
+	for w := r.widget(id); w != nil; w = w.Parent() {
+		if !w.Base().IsVisible() {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *rig) text(id string) string {
+	r.Helper()
+	switch w := r.widget(id).(type) {
+	case *inputs.Label:
+		return w.Text
+	case *inputs.Notice:
+		return w.BodyText()
+	}
+	r.Fatalf("%s has no text", id)
+	return ""
+}
+
+// notice is what the bar says, "" when it says nothing.
+func (r *rig) notice() string {
+	if !r.visible("wiki-notice") {
+		return ""
+	}
+	return r.text("wiki-notice-text")
+}
+
+func (r *rig) rows(id string) []string {
+	var out []string
+	if root := r.widget(id).(*inputs.Tree).Root(); root != nil {
+		for _, c := range root.Children {
+			out = append(out, c.Label)
+		}
+	}
+	return out
+}
+
+// press clicks a widget where it is on the screen.
+func (r *rig) press(id string) {
+	r.Helper()
+	r.frame()
+	w := r.widget(id)
+	if !r.visible(id) {
+		r.Fatalf("%s is hidden", id)
+	}
+	b := w.Bounds()
+	if b.W == 0 || b.H == 0 {
+		r.Fatalf("%s has no size", id)
+	}
+	r.clickAt(b.X+b.W/2, b.Y+b.H/2)
+}
+
+func (r *rig) clickAt(x, y int) {
+	r.in.X, r.in.Y = x, y
+	r.frame()
+	r.in.SetButton(core.MouseButtonLeft, true)
+	r.frame()
+	r.in.SetButton(core.MouseButtonLeft, false)
+	r.frame()
+	r.frame()
+}
+
+// row clicks the row of a tree that says label.
+func (r *rig) row(tree *inputs.Tree, label string) {
+	r.Helper()
+	r.frame()
+	for i, n := range tree.VisibleNodes() {
+		if n.Label == label {
+			b := tree.Bounds()
+			r.clickAt(b.X+b.W/2, b.Y+tree.RowOffset-tree.ScrollY+i*tree.RowHeightPx()+tree.RowHeightPx()/2)
+			return
+		}
+	}
+	r.Fatalf("no row %q", label)
+}
+
+func (r *rig) action(label string) {
+	r.Helper()
+	for _, id := range []string{"wiki-notice-first", "wiki-notice-second", "wiki-notice-third"} {
+		if b := r.widget(id).(*inputs.Button); r.visible(id) && b.Label.Text == label {
+			r.press(id)
+			return
+		}
+	}
+	r.Fatalf("no action %q beside %q", label, r.notice())
+}
+
+func (r *rig) menu(label string) {
+	r.Helper()
+	for _, it := range r.p.menuItems() {
+		if it.Label == label {
+			if it.Disabled {
+				r.Fatalf("%q is off", label)
+			}
+			it.OnClick()
+			r.frame()
+			return
+		}
+	}
+	r.Fatalf("no menu item %q", label)
+}
+
+func (r *rig) note(topic string) notify.Note {
+	for i := len(r.notes) - 1; i >= 0; i-- {
+		if r.notes[i].Topic == topic {
+			return r.notes[i]
+		}
+	}
+	return notify.Note{}
+}
+
+func (r *rig) isOpen(dialog string) bool { return r.p.dialog(dialog).IsOpen() }
+
+// draft opens a draft and waits for its front page.
+func (r *rig) draft(ref files.Ref) {
+	r.Helper()
+	r.until("the rights and drafts", func() bool { return r.p.accessIn && r.p.draftsIn })
+	r.p.OpenDraft(ref)
+	r.until("the draft", func() bool { return r.p.ref == ref && r.p.active != "" })
+}
+
+func (r *rig) page(path string) {
+	r.Helper()
+	r.p.openPath(path, "")
+	r.showing(path)
+}
+
+func contains(t *testing.T, what, got string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("%s = %q, want %q in it", what, got, w)
+		}
+	}
+}

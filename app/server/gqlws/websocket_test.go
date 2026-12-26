@@ -1,6 +1,6 @@
 //go:build !js
 
-package gqlsource
+package gqlws
 
 import (
 	"bufio"
@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/ricochet2200/glimmer/inputs"
 )
 
 func TestWSAcceptKey(t *testing.T) {
@@ -151,7 +149,7 @@ func TestDialWebSocketBadAccept(t *testing.T) {
 	}
 }
 
-func TestWsEndpoint(t *testing.T) {
+func TestEndpoint(t *testing.T) {
 	cases := map[string]string{
 		// /query is rewritten to /subscriptions on the codegen server.
 		"http://host/query":        "ws://host/subscriptions",
@@ -162,8 +160,8 @@ func TestWsEndpoint(t *testing.T) {
 		"http://host/other":        "ws://host/other",
 	}
 	for in, want := range cases {
-		if got := wsEndpoint(in); got != want {
-			t.Errorf("wsEndpoint(%q) = %q, want %q", in, got, want)
+		if got := Endpoint(in); got != want {
+			t.Errorf("Endpoint(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -204,35 +202,27 @@ func fakeSubServer(t *testing.T, conn net.Conn, nextCount int) {
 	send(wsMessage{ID: subscriptionID, Type: "complete"})
 }
 
-func TestPumpSubscription(t *testing.T) {
+func TestPumpConn_Raw(t *testing.T) {
 	clientEnd, serverEnd := net.Pipe()
 	defer clientEnd.Close()
 
-	s := New(Config{Query: "users"})
 	got := 0
-	s.Changes().Subscribe(func(c inputs.Change) {
-		if c.Kind == inputs.ChangeReload {
-			got++
-		}
-	})
 
 	go fakeSubServer(t, serverEnd, 2)
 
 	ws := &wsConn{conn: clientEnd, r: bufio.NewReader(clientEnd)}
-	err := s.pumpSubscription(context.Background(), ws)
+	err := pumpConn(context.Background(), ws, "", "subscription { x }", func(json.RawMessage) { got++ }, nil)
 	if err == nil {
-		t.Fatal("expected pumpSubscription to end with the complete message")
+		t.Fatal("expected the pump to end with the complete message")
 	}
-	s.Poll()
 	if got != 2 {
-		t.Errorf("published %d ChangeReload, want 2", got)
+		t.Errorf("onNext ran %d times, want 2", got)
 	}
 }
 
-func TestPumpSubscriptionRespondsToProtocolPing(t *testing.T) {
+func TestPumpConn_RawRespondsToProtocolPing(t *testing.T) {
 	clientEnd, serverEnd := net.Pipe()
 	defer clientEnd.Close()
-	s := New(Config{Query: "users"})
 
 	pongType := make(chan string, 1)
 	go func() {
@@ -257,7 +247,7 @@ func TestPumpSubscriptionRespondsToProtocolPing(t *testing.T) {
 	}()
 
 	ws := &wsConn{conn: clientEnd, r: bufio.NewReader(clientEnd)}
-	_ = s.pumpSubscription(context.Background(), ws)
+	_ = pumpConn(context.Background(), ws, "", "subscription { x }", nil, nil)
 
 	select {
 	case typ := <-pongType:
@@ -269,11 +259,10 @@ func TestPumpSubscriptionRespondsToProtocolPing(t *testing.T) {
 	}
 }
 
-func TestPumpSubscriptionContextCancel(t *testing.T) {
+func TestPumpConn_RawContextCancel(t *testing.T) {
 	clientEnd, serverEnd := net.Pipe()
 	defer clientEnd.Close()
 	defer serverEnd.Close()
-	s := New(Config{Query: "users"})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	// A server that completes the handshake then goes silent.
@@ -290,18 +279,18 @@ func TestPumpSubscriptionContextCancel(t *testing.T) {
 
 	done := make(chan error, 1)
 	ws := &wsConn{conn: clientEnd, r: bufio.NewReader(clientEnd)}
-	go func() { done <- s.pumpSubscription(ctx, ws) }()
+	go func() { done <- pumpConn(ctx, ws, "", "subscription { x }", nil, nil) }()
 
 	select {
 	case <-subscribed:
 	case <-time.After(2 * time.Second):
-		t.Fatal("pumpSubscription never subscribed")
+		t.Fatal("the pump never subscribed")
 	}
 	cancel()
 	select {
 	case <-done:
-		// pumpSubscription returned after the context was cancelled — good.
+		// the pump returned after the context was cancelled — good.
 	case <-time.After(2 * time.Second):
-		t.Fatal("pumpSubscription did not return after context cancellation")
+		t.Fatal("the pump did not return after context cancellation")
 	}
 }

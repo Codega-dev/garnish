@@ -1,0 +1,673 @@
+package wikipage
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"example.com/garnish/app/omnifs"
+	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/wikifs"
+	"example.com/garnish/docpage"
+	"github.com/ricochet2200/glimmer/browser"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
+	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
+)
+
+// Page is the wiki client. Build one with New, give it its server with Wire,
+// and mount it; it asks the server for nothing before it is first shown, or
+// before an address opens a page of it. Every method runs on the UI goroutine.
+//
+// **invariant:** ref, view, the write target, the explorer, the editable switch
+// and the co-editing channel change only in useRef, together.
+// **invariant:** posted is the only state another goroutine touches.
+type Page struct {
+	*core.BaseWidget
+	opts Options
+	docs *docpage.Page
+	bar  *DraftBar
+	// modals are the dialogs Build declares, on their shelf.
+	modals []*dialogs.Dialog
+
+	bind    Binding
+	wiki    *wikifs.WikiFS
+	view    *wikifs.View
+	store   *omnifs.FilesFS // uploads
+	ref     files.Ref       // the draft shown, "" for the published pages
+	wired   bool
+	started bool
+
+	access    wikifs.Access
+	accessErr error
+	accessIn  bool // access, or accessErr, is the server's answer
+
+	drafts     []wikifs.Draft
+	draftsErr  error
+	draftsIn   bool
+	created    map[files.Ref]bool // made here, maybe not listed yet
+	draftsSoon bool
+
+	active   string             // the page in front
+	problems map[string]*notice // by page, about saving it
+	general  *notice            // about the draft or the wiki
+	missing  *notice            // an address that leads nowhere
+	saving   map[string]int     // saves out, by page
+	settled  func()             // runs when no save is out
+	checks   atomic.Bool        // validation as you type is on
+
+	schema *editors.MetaSchema
+	groups []string
+	metas  map[string]*editors.MetaPanel
+	heads  map[string][]heading // headings of pages asked about
+
+	nav       navigator
+	following bool   // an address is being opened
+	atPath    string // the page and heading the current address stands for
+	atAnchor  string
+	newRef    bool            // the draft changed since the address was given
+	opening   opening         // the page last asked for while it is read, and the heading wanted in it
+	reading   map[string]bool // pages asked for and not open yet
+	wanted    string          // the page last asked for
+	unroute   []func()
+
+	ask     askState
+	creates string // the folder the New dialog creates in
+	review  reviewDialogs
+	chat    core.Widget
+
+	offline  bool
+	stopLive context.CancelFunc
+	timers   []timer
+
+	mu     sync.Mutex
+	posted []func()
+}
+
+type opening struct{ path, anchor string }
+
+type timer struct {
+	at time.Time
+	fn func()
+}
+
+// New builds the page, not yet bound to a server.
+func New(opts Options) *Page {
+	p := &Page{
+		BaseWidget: core.NewBaseWidget("wikipage"),
+		opts:       opts,
+		problems:   map[string]*notice{},
+		saving:     map[string]int{},
+		created:    map[files.Ref]bool{},
+		metas:      map[string]*editors.MetaPanel{},
+		heads:      map[string][]heading{},
+	}
+	p.SetSelf(p)
+	p.Build()
+	for _, c := range p.Children() {
+		if d, ok := c.(*docpage.Page); ok {
+			p.docs = d
+		}
+	}
+	for _, c := range core.FindByID(p, "wiki-dialogs").Children() {
+		if d, ok := c.(*dialogs.Dialog); ok {
+			p.modals = append(p.modals, d)
+		}
+	}
+	p.bar = newDraftBar(p)
+	stamp(p.docs.Header(), p.bar)
+	p.docs.Header().SetVisible(true)
+	p.AddUnmountCancel(p.close)
+	p.sync()
+	return p
+}
+
+// newWikiDocs is the document page as page.glimmer.go declares it.
+func newWikiDocs() *docpage.Page { return docpage.New() }
+
+// dialogShelf holds the dialogs Build declares. It takes no room and is never
+// shown. An open dialog has its place on the screen, which a parent that laid
+// out its children would take from it, so the shelf lays out none.
+//
+// **invariant:** Layout never reaches a child.
+type dialogShelf struct{ *core.BaseWidget }
+
+func newDialogShelf() *dialogShelf {
+	s := &dialogShelf{core.NewBaseWidget("wiki-dialogs")}
+	s.SetSelf(s)
+	s.SetVisible(false)
+	return s
+}
+
+// Measure implements core.Widget.
+func (s *dialogShelf) Measure(render.Constraints) render.Size { return render.Size{} }
+
+// Layout implements core.Widget.
+func (s *dialogShelf) Layout(r render.Rect) { s.SetBounds(r) }
+
+// stamp shows w, which is built at run time, as the one item of c.
+func stamp(c *inputs.Container, w core.Widget) {
+	c.SetSource(data.NewStringsRows(data.NewStrings(w.ID())), func() (core.Widget, func(data.Row)) {
+		return w, func(data.Row) {}
+	})
+}
+
+// lookup finds a widget of the page or of one of its dialogs.
+func (p *Page) lookup(id string) core.Widget {
+	for _, d := range p.modals {
+		if w := core.FindByID(d, id); w != nil {
+			return w
+		}
+	}
+	return core.FindByID(p, id)
+}
+
+func (p *Page) find(id string) *core.BaseWidget {
+	w := p.lookup(id)
+	if w == nil {
+		return core.NewBaseWidget(id)
+	}
+	return w.Base()
+}
+
+// Wire binds the page to its server. Call it once, before the page is shown.
+func (p *Page) Wire(b Binding) {
+	p.docs.Options = docpage.Options{
+		CollabChannel:     p.channel,
+		ConfigureMarkdown: p.configureEditor,
+		ConfigureExplorer: p.configureExplorer,
+		OnActivePath:      p.activeChanged,
+		OnOpenError:       p.openFailed,
+		Author:            func() string { return p.bind.Viewer.ID },
+		AuthorName: func(id string) string {
+			if id == p.bind.Viewer.ID {
+				return p.bind.Viewer.Name
+			}
+			return "" // nobody else's name is known here
+		},
+		TabTitle: p.PageTitle,
+		Labels: docpage.Labels{Explorer: "Pages", Root: "Home",
+			Prompt: "Choose a page to open it."},
+	}
+	p.docs.SetEditable(false)
+	p.connect(b)
+	p.docs.Wire(p.opts.Notify)
+	p.wired = true
+	p.docs.Explorer().OnClick = p.explorerClicked
+	p.wireRoutes()
+	p.sync()
+}
+
+// Retarget binds the page to another server, person or token. A new token for
+// the same person on the same server keeps every tab. Anything else starts
+// afresh: the tabs close, so a host asks about HasUnsavedChanges first.
+func (p *Page) Retarget(b Binding) {
+	old := p.bind
+	if b.Endpoint == old.Endpoint && b.Viewer.ID == old.Viewer.ID && old.Viewer.ID != "" {
+		p.bind = b
+		p.wiki.SetToken(b.Token)
+		p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+		if p.started {
+			p.listen()
+			p.refresh()
+		}
+		return
+	}
+	p.connect(b)
+	if p.started {
+		p.load()
+		p.openHome()
+	}
+}
+
+// SetViewer names the signed-in person, for a host that learns who it is after
+// Wire.
+func (p *Page) SetViewer(v Viewer) {
+	p.bind.Viewer = v
+	p.docs.AuthorChanged()
+}
+
+// connect binds a server and shows its published pages.
+func (p *Page) connect(b Binding) {
+	p.bind = b
+	p.wiki = wikifs.New(b.Endpoint, b.Token)
+	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
+	p.drafts, p.draftsErr, p.draftsIn = nil, nil, false
+	p.created = map[files.Ref]bool{}
+	p.schema, p.groups = nil, nil
+	p.settled, p.saving = nil, map[string]int{}
+	p.timers = nil
+	p.closeReviews()
+	p.useRef("")
+}
+
+// start asks the server for everything the page shows, the first time it is
+// needed.
+func (p *Page) start() {
+	if p.started || !p.wired {
+		return
+	}
+	p.started = true
+	p.load()
+	if !p.routeAtStart() {
+		p.openHome()
+	}
+}
+
+func (p *Page) load() {
+	p.loadAccess()
+	p.loadDrafts()
+	p.loadSchema()
+	p.loadPages()
+	p.listen()
+}
+
+func (p *Page) close() {
+	if p.stopLive != nil {
+		p.stopLive()
+		p.stopLive = nil
+	}
+	for _, fn := range p.unroute {
+		fn()
+	}
+	p.unroute = nil
+	for _, d := range p.modals {
+		d.Close()
+		core.FireUnmount(d)
+	}
+}
+
+// useRef shows ref: the one place where the explorer, the reads, the write
+// target and the channel change. Open tabs close without a question, so callers
+// go through guard.
+func (p *Page) useRef(ref files.Ref) {
+	p.docs.CloseAllEditors()
+	p.ref, p.view = ref, p.wiki.At(ref)
+	p.wiki.SetDraft(ref)
+	p.problems, p.missing, p.general = map[string]*notice{}, nil, nil
+	p.newRef, p.opening = true, opening{}
+	p.reading, p.wanted = map[string]bool{}, ""
+	p.metas, p.heads = map[string]*editors.MetaPanel{}, map[string][]heading{}
+	p.applyMode()
+	backend := &pageFS{View: p.view, p: p}
+	if p.wired {
+		p.docs.Rebind(backend, "/")
+	} else {
+		p.docs.UseFS(backend, "/")
+	}
+	if p.started {
+		p.loadPages()
+	}
+	p.sync()
+}
+
+// canEdit reports whether pages may be edited here and now.
+func (p *Page) canEdit() bool { return p.ref != "" && p.access.Edit }
+
+// applyMode turns editing, the checks and co-editing on or off for the draft
+// and the person.
+func (p *Page) applyMode() {
+	on := p.canEdit()
+	p.checks.Store(on)
+	if on {
+		p.docs.UseCollab(p.bind.Relay, gql.New(p.bind.Endpoint, p.bind.Token))
+	} else {
+		p.docs.UseCollab(nil, nil)
+	}
+	p.docs.SetEditable(on)
+}
+
+// channel is the co-editing channel of a page: the draft, escaped so that it
+// holds no "/", then the page's path, which starts with one.
+func (p *Page) channel(pagePath string) string { return channelFor(p.ref, pagePath) }
+
+func channelFor(ref files.Ref, pagePath string) string {
+	return "doc.wiki." + escapeSegment(string(ref)) + pagePath
+}
+
+// loadAccess asks what the person may do. Until the answer, and after a
+// failure, they may only read.
+func (p *Page) loadAccess() {
+	w := p.wiki
+	w.Access(func(a wikifs.Access, err error) {
+		could := p.canEdit()
+		p.access, p.accessErr, p.accessIn = a, err, true
+		if errors.Is(err, wikifs.ErrServerSwitched) {
+			return
+		}
+		p.applyMode()
+		if !could && p.canEdit() {
+			// The tabs opened for reading, without settings or co-editing.
+			active, open := p.active, p.docs.OpenPaths()
+			p.docs.CloseAllEditors()
+			for _, o := range open {
+				p.docs.OpenPath(o)
+			}
+			if active != "" {
+				p.docs.OpenPath(active)
+			}
+		}
+		p.sync()
+	})
+}
+
+// loadPages reads the page list of the draft shown, for titles and links.
+func (p *Page) loadPages() {
+	ref := p.ref
+	p.wiki.LoadPages(ref, func(_ []wikifs.Page, err error) {
+		if p.ref != ref {
+			return
+		}
+		if err != nil {
+			p.general = &notice{severity: inputs.NoticeError, text: "The list of pages could not be loaded: " + plain(err),
+				actions: []noticeAction{{"Try again", func() { p.general = nil; p.refresh() }}}}
+		} else {
+			p.docs.RefreshTitles()
+		}
+		p.sync()
+	})
+}
+
+// refresh reads everything again: after a reconnect, and on request.
+func (p *Page) refresh() {
+	p.wiki.Refresh()
+	p.loadAccess()
+	p.loadDrafts()
+	if p.schema == nil {
+		p.loadSchema()
+	}
+	p.loadPages()
+	p.checkOpen(p.docs.OpenPaths())
+}
+
+// pages are the pages of the draft shown, as last listed.
+func (p *Page) pages() []wikifs.Page {
+	list, _ := p.wiki.CachedPages(p.ref)
+	return list
+}
+
+// PageTitle is a page's title, or for a page not listed its name.
+func (p *Page) PageTitle(pagePath string) string {
+	for _, pg := range p.pages() {
+		if pg.Path == pagePath && pg.Title != "" {
+			return pg.Title
+		}
+	}
+	base := strings.TrimSuffix(path.Base(pagePath), ".md")
+	if base == "_index" || base == "index" {
+		if dir := path.Dir(pagePath); dir != "/" {
+			return path.Base(dir)
+		}
+		return "Home"
+	}
+	return base
+}
+
+// Docs is the document page inside, for a host that binds its commands to it
+// (docpage.Page.FocusedEditor, SaveAll).
+func (p *Page) Docs() *docpage.Page { return p.docs }
+
+// HasUnsavedChanges reports whether a tab holds text that is not saved.
+func (p *Page) HasUnsavedChanges() bool { return p.docs.HasUnsavedChanges() }
+
+// Draft is the draft shown, "" for the published pages.
+func (p *Page) Draft() files.Ref { return p.ref }
+
+// openHome opens the wiki's front page, if it has one, without giving it an
+// address of its own.
+func (p *Page) openHome() {
+	ref := p.ref
+	p.wiki.LoadPages(ref, func([]wikifs.Page, error) {
+		if p.ref != ref || p.active != "" || p.missing != nil || p.opening.path != "" {
+			return
+		}
+		if home, ok := p.wiki.FolderPageAt("/", ref); ok {
+			p.atPath, p.atAnchor, p.newRef = home, "", false
+			p.openPath(home, "")
+		}
+	})
+}
+
+// openPath opens a page in a tab, at a heading when anchor names one.
+func (p *Page) openPath(pagePath, anchor string) {
+	p.missing = nil
+	if p.docs.EditorAt(pagePath) == nil {
+		p.opening = opening{pagePath, anchor}
+		p.reading[pagePath], p.wanted = true, pagePath
+		p.docs.OpenPath(pagePath)
+		return
+	}
+	p.wanted = pagePath
+	p.docs.OpenPath(pagePath)
+	p.docs.ScrollTo(pagePath, anchor)
+	p.addressChanged(pagePath, anchor)
+	p.sync()
+}
+
+// activeChanged follows the tab in front.
+func (p *Page) activeChanged(pagePath string) {
+	if late := p.reading[pagePath]; late {
+		delete(p.reading, pagePath)
+		if pagePath != p.wanted && p.docs.EditorAt(p.wanted) != nil {
+			p.docs.OpenPath(p.wanted) // it was asked for later, and came first
+			return
+		}
+	}
+	p.active = pagePath
+	ed := p.docs.EditorAt(pagePath)
+	p.bar.follow(ed, p.schema)
+	if ed != nil {
+		p.missing = nil
+		anchor := ""
+		if p.opening.path == pagePath {
+			anchor = p.opening.anchor
+			p.opening = opening{}
+		}
+		p.docs.ScrollTo(pagePath, anchor)
+		p.addressChanged(pagePath, anchor)
+	}
+	p.sync()
+}
+
+// openFailed takes a page that could not be opened.
+func (p *Page) openFailed(pagePath string, err error) bool {
+	p.opening = opening{}
+	delete(p.reading, pagePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		p.showMissing(pagePath)
+		return true
+	}
+	p.missing = &notice{severity: inputs.NoticeError, text: "This page could not be opened: " + plain(err),
+		actions: []noticeAction{{"Try again", func() { p.openPath(pagePath, "") }}}}
+	p.sync()
+	return true
+}
+
+// showMissing says that nothing is at pagePath, and offers what to do.
+func (p *Page) showMissing(pagePath string) {
+	where := "among the published pages"
+	if p.ref != "" {
+		where = "in the draft “" + p.draftName(p.ref) + "”"
+	}
+	n := &notice{severity: inputs.NoticeWarning, text: "There is no page at " + wikifs.CleanURL(wikifs.Slug(pagePath)) + " " + where + "."}
+	n.actions = append(n.actions, noticeAction{"Find a page", func() { p.openFind(lastWords(pagePath)) }})
+	if p.canEdit() {
+		n.actions = append(n.actions, noticeAction{"Create it", func() {
+			dir := path.Dir(pagePath)
+			if isFolderPage(pagePath) && dir != "/" {
+				p.openNew(path.Dir(dir), lastWords(pagePath), true)
+				return
+			}
+			p.openNew(dir, lastWords(pagePath), false)
+		}})
+	} else if p.access.Edit {
+		n.actions = append(n.actions, noticeAction{"Create it in a draft", p.openEdit})
+	}
+	if p.active == "" {
+		n.actions = append(n.actions, noticeAction{"Open the front page", func() { p.OpenHref("/") }})
+	}
+	p.missing = n
+	p.sync()
+}
+
+func isFolderPage(pagePath string) bool {
+	b := path.Base(pagePath)
+	return b == "_index.md" || b == "index.md"
+}
+
+// lastWords guesses a title from a path: "/guides/set-up.md" is "Set up".
+func lastWords(pagePath string) string {
+	s := strings.TrimSuffix(path.Base(pagePath), ".md")
+	if isFolderPage(pagePath) {
+		s = path.Base(path.Dir(pagePath))
+	}
+	s = strings.TrimSpace(strings.ReplaceAll(s, "-", " "))
+	if s == "" || s == "/" {
+		return ""
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[:1])) + string(r[1:])
+}
+
+// explorerClicked opens the page of the explorer row that was clicked: a file,
+// or a folder's own page. The explorer opens and closes the folder itself, on
+// the press, and a click that selects several rows opens none.
+func (p *Page) explorerClicked(ev *core.MouseEvent) {
+	fe := p.docs.Explorer()
+	i, rows := fe.RowAt(ev.Pos), fe.VisibleNodes()
+	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) {
+		return
+	}
+	e, ok := fe.EntryForNode(rows[i])
+	if !ok {
+		return
+	}
+	if !e.IsDir {
+		p.openPath(e.Path, "")
+		return
+	}
+	if own, ok := p.wiki.FolderPageAt(e.Path, p.ref); ok {
+		p.openPath(own, "")
+	}
+}
+
+// configureExplorer replaces the explorer's editing commands, which know files
+// and not pages.
+func (p *Page) configureExplorer(fe *files.FileExplorer) {
+	fe.OnNewFileRequested = func(parent string) bool {
+		p.openNew(parent, "", false)
+		return true
+	}
+	fe.OnNewFolder = nil // the New page dialog makes folders too
+	fe.OnRename = p.renameEntry
+	fe.OnMove = p.moveEntries
+	fe.OnDelete = p.deleteEntries
+}
+
+// followLink opens a link followed in the page at from: another page in a tab,
+// anything else in the browser. App addresses and headings of the same page
+// are the editor's own business.
+func (p *Page) followLink(from string, target core.LinkTarget) {
+	switch target.Kind {
+	case core.LinkExternal:
+		if err := browser.OpenURL(target.Href); err != nil {
+			p.opts.Notify.Error("link:"+target.Href, "The link could not be opened: "+err.Error())
+		}
+	case core.LinkInternal:
+		p.openHrefFrom(from, target.Href)
+	}
+}
+
+// OpenHref opens the page an internal link names, written from the root: a
+// clean URL, a slug or a path, with a heading after "#".
+func (p *Page) OpenHref(href string) {
+	p.start()
+	p.openHrefFrom("/_index.md", href)
+}
+
+func (p *Page) openHrefFrom(from, href string) {
+	ref := p.ref
+	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
+		if p.ref != ref {
+			return
+		}
+		pagePath, ok := resolveHref(from, href, pages)
+		switch {
+		case ok:
+			p.openPath(pagePath, wikifs.AnchorFromHref(href))
+		case err != nil:
+			p.openPath(guessPath(from, href), wikifs.AnchorFromHref(href))
+		default:
+			p.showMissing(guessPath(from, href))
+		}
+	})
+}
+
+// Update runs what background work left for the UI goroutine.
+func (p *Page) Update() {
+	p.start()
+	p.poll()
+}
+
+func (p *Page) poll() {
+	if p.wiki == nil {
+		return
+	}
+	p.mu.Lock()
+	q := p.posted
+	p.posted = nil
+	p.mu.Unlock()
+	for _, fn := range q {
+		fn()
+	}
+	p.wiki.Poll()
+	now := time.Now()
+	var due []func()
+	p.timers = slices.DeleteFunc(p.timers, func(t timer) bool {
+		if t.at.After(now) {
+			return false
+		}
+		due = append(due, t.fn)
+		return true
+	})
+	for _, fn := range due {
+		fn()
+	}
+	if p.settled != nil && len(p.saving) == 0 {
+		fn := p.settled
+		p.settled = nil
+		fn()
+	}
+	// An open dialog has no parent to lay it out again, and does so itself only
+	// when its height changes: rows that arrive in a list of fixed height would
+	// stay without a place.
+	for _, d := range p.modals {
+		if d.IsOpen() {
+			d.Update() // first, since it finds a new height by the last layout
+			d.Layout(d.Bounds())
+		}
+	}
+}
+
+// post queues fn for the next frame. Safe from any goroutine.
+func (p *Page) post(fn func()) {
+	p.mu.Lock()
+	p.posted = append(p.posted, fn)
+	p.mu.Unlock()
+}
+
+// after runs fn on the UI goroutine once d has passed.
+func (p *Page) after(d time.Duration, fn func()) {
+	p.timers = append(p.timers, timer{time.Now().Add(d), fn})
+}

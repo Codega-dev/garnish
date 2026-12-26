@@ -130,4 +130,5 @@ func (mainPage *MainPage) Build() {
 	topbar_voice_undo.SubscribeClicked(func() { mainPage.voiceUndoTapped() })
 	main_toasts.SubscribeDismissed(func(v inputs.RowActivated) { mainPage.serverNoticeDismissed(v) })
 	main_toasts.SubscribeActionTapped(func(v inputs.RowActivated) { mainPage.serverNoticeActionTapped(v) })
+	main_shell.SubscribePageChanged(func(v int) { mainPage.shellPageChanged(v) })
 }

@@ -1,6 +1,6 @@
 //go:build !js
 
-package gqlsource
+package gqlws
 
 import (
 	"bufio"
@@ -33,6 +33,9 @@ const (
 // wsMagic is the RFC 6455 GUID a server concatenates with the client key to
 // form the Sec-WebSocket-Accept value.
 const wsMagic = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+// maxResponse bounds one frame read into memory; a larger one is refused.
+const maxResponse = 8 << 20 // 8 MiB
 
 // wsCloseTimeout bounds the courtesy close-frame write during teardown so
 // close never blocks when the peer has stopped reading.
@@ -77,7 +80,7 @@ func dialTransport(ctx context.Context, wsURL, apiKey string, handshake time.Dur
 func dialWebSocket(ctx context.Context, rawURL string, extra http.Header, handshake time.Duration) (*wsConn, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("gqlsource: bad websocket URL %q: %w", rawURL, err)
+		return nil, fmt.Errorf("gqlws: bad websocket URL %q: %w", rawURL, err)
 	}
 	useTLS := u.Scheme == "wss"
 	host := u.Host
@@ -96,7 +99,7 @@ func dialWebSocket(ctx context.Context, rawURL string, extra http.Header, handsh
 		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", host)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("gqlsource: dialing %s: %w", rawURL, err)
+		return nil, fmt.Errorf("gqlws: dialing %s: %w", rawURL, err)
 	}
 	_ = conn.SetDeadline(time.Now().Add(handshake))
 
@@ -109,21 +112,21 @@ func dialWebSocket(ctx context.Context, rawURL string, extra http.Header, handsh
 
 	if err := writeUpgradeRequest(conn, u, key, extra); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("gqlsource: websocket handshake: %w", err)
+		return nil, fmt.Errorf("gqlws: websocket handshake: %w", err)
 	}
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodGet})
 	if err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("gqlsource: reading handshake response: %w", err)
+		return nil, fmt.Errorf("gqlws: reading handshake response: %w", err)
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols {
 		conn.Close()
-		return nil, fmt.Errorf("gqlsource: websocket upgrade refused: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("gqlws: websocket upgrade refused: HTTP %d", resp.StatusCode)
 	}
 	if resp.Header.Get("Sec-WebSocket-Accept") != wsAcceptKey(key) {
 		conn.Close()
-		return nil, fmt.Errorf("gqlsource: websocket handshake: bad Sec-WebSocket-Accept")
+		return nil, fmt.Errorf("gqlws: websocket handshake: bad Sec-WebSocket-Accept")
 	}
 	_ = conn.SetDeadline(time.Time{}) // handshake done — clear the deadline
 	return &wsConn{conn: conn, r: br}, nil
@@ -190,14 +193,14 @@ func (c *wsConn) readMessage() ([]byte, error) {
 		case opPong:
 			// keepalive acknowledgement — nothing to do
 		case opClose:
-			return nil, fmt.Errorf("gqlsource: websocket closed by server")
+			return nil, fmt.Errorf("gqlws: websocket closed by server")
 		case opText, opBinary, opContinuation:
 			msg = append(msg, payload...)
 			if fin {
 				return msg, nil
 			}
 		default:
-			return nil, fmt.Errorf("gqlsource: unexpected websocket opcode %#x", opcode)
+			return nil, fmt.Errorf("gqlws: unexpected websocket opcode %#x", opcode)
 		}
 	}
 }
@@ -307,7 +310,7 @@ func readFrame(r *bufio.Reader) (fin bool, opcode byte, payload []byte, err erro
 		length = int64(binary.BigEndian.Uint64(ext[:]))
 	}
 	if length < 0 || length > maxResponse {
-		return false, 0, nil, fmt.Errorf("gqlsource: websocket frame too large (%d bytes)", length)
+		return false, 0, nil, fmt.Errorf("gqlws: websocket frame too large (%d bytes)", length)
 	}
 
 	var mask [4]byte

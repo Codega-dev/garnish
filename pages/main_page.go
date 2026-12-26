@@ -160,6 +160,14 @@ type MainPage struct {
 	// startupProject is the --project override (name or path) parsed in
 	// cmd/garnish. Empty means "restore the session".
 	startupProject string
+	// sessionRestored gates the main-shell PageChanged wire (shellPageChanged):
+	// set by wireSessionRestore immediately after session.Load(), so changes
+	// made while the app boots cannot overwrite the session about to be
+	// restored, while the restore's own shell.Select still saves.
+	sessionRestored bool
+	// saveSessionHook substitutes saveSession in tests for shellPageChanged;
+	// nil calls saveSession directly.
+	saveSessionHook func()
 	// gateSignedIn mirrors appsettings at the last gate refresh: true while
 	// a per-user API key is stored (rail visible), false while the sign-in
 	// gate owns the window. Update polls for external changes (SSO save,
@@ -657,15 +665,32 @@ func (s *MainPage) saveSession() {
 	}
 }
 
+// shellPageChanged is the main-shell PageChanged wire in Build(): it saves
+// the session on a destination change, but only once wireSessionRestore has
+// loaded the session (sessionRestored). Before that, boot-time changes must
+// not overwrite the session about to be restored.
+func (s *MainPage) shellPageChanged(int) {
+	if !s.sessionRestored {
+		return
+	}
+	if s.saveSessionHook != nil {
+		s.saveSessionHook()
+		return
+	}
+	s.saveSession()
+}
+
 func (s *MainPage) wireSessionRestore(shell *inputs.AppShell, designer *Designer, notifyFn notify.Func) {
 	if shell == nil || designer == nil {
 		return
 	}
-	// Read before subscribing: the restore below, and any change the app makes
-	// while booting, must not overwrite what we are about to restore from.
+	// Read before subscribing: the page-change save is now the main-shell
+	// PageChanged wire in Build() (shellPageChanged), gated until the session
+	// has been loaded — the restore below, and any change the app makes while
+	// booting, must not overwrite what we are about to restore from.
 	saved := session.Load()
+	s.sessionRestored = true
 
-	shell.SubscribePageChanged(func(int) { s.saveSession() })
 	designer.SubscribeActiveDocChanged(func(*models.Document, string) { s.saveSession() })
 
 	// The --project override wins over the session so two windows can sit

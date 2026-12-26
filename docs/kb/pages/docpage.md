@@ -34,6 +34,12 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `Reviews` | stores comments and suggestions | they last as long as the tab |
 | `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel | the page's settings, panel hidden |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
+| `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
+| `Author` | the signed-in person's id, who signs comments and co-edits | the operating system's user |
+| `AuthorName` | the name shown for an author's id | the id |
+| `ConfigureExplorer` | changes the explorer's editing hooks each time it is bound | the backend's own |
+| `TabTitle` | names a tab | the file's name |
+| `Labels` | the words above the explorer, on its root and where no tab is open | Files, the root path, a hint |
 
 And on the page itself:
 
@@ -45,6 +51,12 @@ And on the page itself:
 - `SaveAll` sends one batch when the backend is a `files.Batcher`: either every
   tab is saved or none is, and each tab reports its own error. With any other
   backend each tab saves by itself, and one failure does not stop the others.
+- A save marks saved what it sent. An edit typed while the request is out stays
+  unsaved, and closing the tab asks about it.
+- `SavePath`, `ClosePath` and `Reload` act on one open file. `Reload` reads it
+  again and leaves a tab with unsaved edits alone.
+- `CacheImage` gives an open document the bytes of an image the host has just
+  stored; `ImageMissing` tells which of its images the backend does not have.
 - `FocusedEditor` and `SaveAll` are what a host binds its Save commands to. A
   host that binds Undo checks `Editable` first: the editor's own `Undo` does
   not.
@@ -56,6 +68,9 @@ backend's path, and the saved bytes. When a peer announces a save, the others
 read the file back through the page's backend and compare its hash with the
 announced one, and they refuse the save when it differs. So a host that puts a
 draft id in the channel must give the page a backend that reads that draft. A
+backend whose writes are based on a version also implements `SavedPeeker`: the
+check then reads the file without making its version the base of the next write,
+and the backend hears when the session has proven that the editor holds it. A
 backend that changes the bytes as it writes them makes every such check fail.
 
 ### Comments and suggestions
@@ -84,12 +99,12 @@ lists its whole dependency closure, natively and for the browser, and names the
 import chain when a designer package gets in. Add a package to `leanPackages`
 there when another application starts to import it.
 
-Three splits keep that true. Do not undo them:
+These splits keep that true. Do not undo them:
 
-- `app/collab/gqlrelay` holds the relay over omni's pub/sub, apart from
-  `app/collab`, because its subscription pump is in `app/server/gqlsource`.
-  A host that uses this relay links `gqlsource`, and with it `app/models` and
-  `app/catalog`.
+- `app/server/gqlws` holds the subscription pump (websocket, reconnect,
+  liveness), apart from `app/server/gqlsource`, whose data sources bring in
+  `app/models` and `app/catalog`. `app/collab/gqlrelay`, the relay over omni's
+  pub/sub, is on that pump, so a host can use it without them.
 - `app/discussion/ticketsource` holds the ticket thread's source, apart from
   `app/discussion`, for the same reason.
 - The Go editor, the GlimmerDoc editor with its live widgets, and the table

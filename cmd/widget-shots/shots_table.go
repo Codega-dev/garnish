@@ -9,6 +9,7 @@ import (
 	"example.com/garnish/app/databinding"
 	garnishcards "example.com/garnish/cards"
 	"example.com/garnish/pages"
+	"example.com/garnish/wikipage"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -63,6 +64,11 @@ func statCardCurrencyShot() core.Widget {
 	card.SetContent(body)
 	card.SetStretch(1, 1)
 	return card
+}
+
+// wikiScene builds one scene of the wiki client (wikipage.Scenes).
+func wikiScene(name string, w, h int) func() core.Widget {
+	return func() core.Widget { return wikipage.Scene(name, w, h) }
 }
 
 // shotTable returns every widget shot the tool can render. Hoisted from
@@ -363,6 +369,33 @@ func shotTable() []shot {
 		{name: "garnish-dnd-grid-second-row", w: 520, h: 240, make: buildDndGridSecondRow},
 		{name: "garnish-dnd-grid-into-column", w: 660, h: 200, make: buildDndGridIntoColumn},
 	}
+
+	// The wiki client, whole, over the in-memory plugin: each state a person can
+	// be in, and the main ones on the dark theme too.
+	shots = append(shots,
+		shot{name: "wikipage-loading", w: 1180, h: 760, make: wikiScene("loading", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-reader", w: 1180, h: 760, make: wikiScene("reader", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-published", w: 1180, h: 760, make: wikiScene("published", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-draft", w: 1180, h: 760, make: wikiScene("draft", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-stale", w: 1180, h: 760, make: wikiScene("stale", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-clash", w: 1180, h: 760, make: wikiScene("clash", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-findings", w: 1180, h: 760, make: wikiScene("findings", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-refused", w: 1180, h: 760, make: wikiScene("refused", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-missing", w: 1180, h: 760, make: wikiScene("missing", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-signatures", w: 1180, h: 760, make: wikiScene("signatures", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-drafts", w: 1180, h: 760, make: wikiScene("drafts", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-history", w: 1180, h: 760, make: wikiScene("history", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-new-page", w: 1180, h: 760, make: wikiScene("new-page", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-edit", w: 1180, h: 760, make: wikiScene("edit", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-links", w: 1180, h: 760, make: wikiScene("links", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-draft-narrow", w: 860, h: 640, make: wikiScene("draft", 860, 640), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-reader-dark", w: 1180, h: 760, dark: true, make: wikiScene("reader", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-draft-dark", w: 1180, h: 760, dark: true, make: wikiScene("draft", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-stale-dark", w: 1180, h: 760, dark: true, make: wikiScene("stale", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-clash-dark", w: 1180, h: 760, dark: true, make: wikiScene("clash", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-findings-dark", w: 1180, h: 760, dark: true, make: wikiScene("findings", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-signatures-dark", w: 1180, h: 760, dark: true, make: wikiScene("signatures", 1180, 760), overlay: wikipage.SceneOverlay},
+	)
 
 	// Route the drag-and-drop scenes into the DnD wiki section's asset folder
 	// (relative to outDir=docs/shots) so the wiki copy is the single source of

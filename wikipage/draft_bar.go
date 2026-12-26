@@ -1,0 +1,304 @@
+package wikipage
+
+import (
+	"strconv"
+	"strings"
+
+	"example.com/garnish/app/wikifs"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/menus"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// publishedPick stands for the published pages in the draft picker, whose
+// options need a value.
+const publishedPick = "\x00published"
+
+// DraftBar is the strip above the tabs: which draft is shown and how it is
+// doing, what can be done with it, and one notice at a time about the page or
+// the draft. Its shape is declared in draft_bar.glimmer.go.
+//
+// **invariant:** the bar holds no state of its own; show draws the Page's.
+type DraftBar struct {
+	*core.BaseWidget
+	page    *Page
+	pick    *inputs.ComboBox
+	status  *inputs.Label
+	pill    *editors.DiagnosticsPill
+	menu    *inputs.Menu
+	shown   *notice
+	buttons [3]*inputs.Button
+}
+
+// notice is one message in the bar, with rows that lead somewhere and up to
+// three things to do about it.
+type notice struct {
+	severity inputs.NoticeSeverity
+	text     string
+	rows     []noticeRow
+	actions  []noticeAction
+	clash    bool // it stands until every clash is settled
+}
+
+type noticeRow struct {
+	text string
+	open func()
+}
+
+type noticeAction struct {
+	label string
+	run   func()
+}
+
+func newDraftBar(p *Page) *DraftBar {
+	b := &DraftBar{BaseWidget: core.NewBaseWidget("wiki-draft-bar"), page: p}
+	b.SetSelf(b)
+	b.Build()
+	b.pick, _ = core.FindByID(b, "wiki-draft-pick").(*inputs.ComboBox)
+	b.status, _ = core.FindByID(b, "wiki-status").(*inputs.Label)
+	b.pill, _ = core.FindByID(b, "wiki-problems").(*editors.DiagnosticsPill)
+	for i, id := range []string{"wiki-notice-first", "wiki-notice-second", "wiki-notice-third"} {
+		b.buttons[i], _ = core.FindByID(b, id).(*inputs.Button)
+	}
+	b.menu = inputs.NewMenu("wiki-more-menu", nil)
+	return b
+}
+
+// follow shows the problems of the page in front.
+func (b *DraftBar) follow(ed *editors.Editor, schema *editors.MetaSchema) {
+	b.pill.Bind(ed)
+	if schema == nil {
+		return
+	}
+	labels := map[string]string{}
+	for _, f := range schema.Fields {
+		labels[f.Key] = f.Label
+	}
+	b.pill.SetFieldLabels(labels)
+}
+
+func (b *DraftBar) button(id string) *inputs.Button {
+	w, _ := core.FindByID(b, id).(*inputs.Button)
+	return w
+}
+
+// sync shows the page's state: the picker, the status, the buttons and the
+// notice that matters most.
+func (p *Page) sync() {
+	b := p.bar
+	if b == nil {
+		return
+	}
+	options := []inputs.ComboOption{{Value: publishedPick, Label: "Published pages"}}
+	known := p.ref == ""
+	for _, d := range p.drafts {
+		options = append(options, inputs.ComboOption{Value: string(d.ID), Label: d.Name})
+		known = known || d.ID == p.ref
+	}
+	value := publishedPick
+	if p.ref != "" {
+		value = string(p.ref)
+		if !known {
+			options = append(options, inputs.ComboOption{Value: value, Label: p.draftName(p.ref)})
+		}
+	}
+	b.pick.SetOptionPairs(options)
+	b.pick.SetValue(value)
+	b.status.SetText(p.statusText())
+	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit)
+	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
+	b.button("wiki-ask").SetVisible(p.opts.ChatPanel != nil)
+	b.show(p.notice())
+	b.Repaint()
+}
+
+// notice is the message that matters most now.
+func (p *Page) notice() *notice {
+	if p.missing != nil {
+		return p.missing
+	}
+	if n := p.problems[p.active]; n != nil {
+		return n
+	}
+	if p.general != nil {
+		return p.general
+	}
+	if p.accessErr != nil {
+		return &notice{severity: inputs.NoticeWarning, text: "You can only read for now: what you may do here could not be found out (" + plain(p.accessErr) + ").",
+			actions: []noticeAction{{"Try again", p.loadAccess}}}
+	}
+	return nil
+}
+
+func (b *DraftBar) show(n *notice) {
+	b.shown = n
+	box := core.FindByID(b, "wiki-notice")
+	box.Base().SetVisible(n != nil)
+	if n == nil {
+		return
+	}
+	text := core.FindByID(b, "wiki-notice-text").(*inputs.Notice)
+	text.SetSeverity(n.severity)
+	text.SetBody(n.text)
+	list := core.FindByID(b, "wiki-notice-list").(*inputs.Tree)
+	list.SetVisible(len(n.rows) > 0)
+	rows := make([]string, len(n.rows))
+	for i, r := range n.rows {
+		rows[i] = r.text
+	}
+	setRows(list, rows)
+	for i, btn := range b.buttons {
+		btn.SetVisible(i < len(n.actions))
+		if i < len(n.actions) {
+			btn.SetText(n.actions[i].label)
+		}
+	}
+	core.FindByID(b, "wiki-notice-actions").Base().SetVisible(len(n.actions) > 0)
+}
+
+// setRows fills a flat list.
+func setRows(t *inputs.Tree, labels []string) {
+	root := &inputs.TreeNode{Label: "root", Expanded: true}
+	for _, l := range labels {
+		root.Children = append(root.Children, &inputs.TreeNode{Label: l})
+	}
+	t.SetRoot(root)
+}
+
+// rowOf is the place of a node among its list's rows, or -1.
+func rowOf(t *inputs.Tree, n *inputs.TreeNode) int {
+	if root := t.Root(); root != nil && n != nil {
+		for i, c := range root.Children {
+			if c == n {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func (b *DraftBar) noticeRow(ev inputs.RowActivated) {
+	list := core.FindByID(b, "wiki-notice-list").(*inputs.Tree)
+	if i := rowOf(list, ev.Node); b.shown != nil && i >= 0 && i < len(b.shown.rows) && b.shown.rows[i].open != nil {
+		b.shown.rows[i].open()
+	}
+}
+
+func (b *DraftBar) noticeAction(i int) {
+	if b.shown != nil && i < len(b.shown.actions) {
+		b.shown.actions[i].run()
+	}
+}
+
+func (b *DraftBar) picked(ev inputs.ComboChangeEvent) {
+	ref := files.Ref(b.pick.Value())
+	if ref == publishedPick {
+		ref = ""
+	}
+	b.page.OpenDraft(ref)
+}
+
+func (b *DraftBar) edit()    { b.page.openEdit() }
+func (b *DraftBar) publish() { b.page.publish() }
+func (b *DraftBar) ask()     { b.page.toggleChat() }
+
+func (b *DraftBar) more() {
+	b.menu.SetItems(b.page.menuItems())
+	b.menu.ShowAnchored(b.button("wiki-more"))
+}
+
+// menuItems are the actions that apply now.
+func (p *Page) menuItems() []menus.MenuItem {
+	sep := menus.MenuItem{}
+	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
+	if p.canEdit() {
+		items = append(items, menus.MenuItem{Label: "New page…", IconName: theme.IconAdd, OnClick: func() { p.openNew(p.folderInFront(), "", false) }},
+			menus.MenuItem{Label: "Save all", Disabled: !p.docs.HasUnsavedChanges(), OnClick: p.SaveAll})
+	}
+	items = append(items, sep)
+	if p.active != "" {
+		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory},
+			menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
+	}
+	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.openDrafts})
+	if p.ref != "" {
+		items = append(items, menus.MenuItem{Label: "Signatures…", OnClick: p.openSignatures})
+	}
+	if p.access.Edit {
+		items = append(items, sep, menus.MenuItem{Label: "New draft…", OnClick: p.openEdit})
+		if p.ref != "" {
+			items = append(items, menus.MenuItem{Label: "Discard this draft…", OnClick: func() { p.discard(p.ref) }})
+		}
+	}
+	return items
+}
+
+// statusText is how the draft shown is doing, in a few words.
+func (p *Page) statusText() string {
+	var parts []string
+	if p.offline {
+		parts = append(parts, "Connection lost, trying again")
+	}
+	switch {
+	case !p.accessIn && p.started:
+		parts = append(parts, "Loading…")
+	case p.ref == "" && p.access.Edit:
+		parts = append(parts, "Edit opens a draft")
+	case p.ref == "":
+		parts = append(parts, "Read only")
+	default:
+		if !p.access.Edit {
+			parts = append(parts, "Read only")
+		}
+		if d := p.draftRow(p.ref); d != nil {
+			parts = append(parts, draftStatus(*d)...)
+		} else if !p.draftsIn {
+			parts = append(parts, "Loading…")
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+// draftStatus says what stands between a draft and its publication.
+func draftStatus(d wikifs.Draft) []string {
+	var out []string
+	switch {
+	case d.Errors == nil:
+		out = append(out, "Not checked")
+	case *d.Errors == 0:
+		out = append(out, "No errors")
+	default:
+		out = append(out, count(*d.Errors, "error"))
+	}
+	if s := d.Signatures; s != nil && s.Needed {
+		switch n := s.People + s.AnyOf; {
+		case !s.Waiting:
+			out = append(out, "Signed")
+		case n > 0:
+			out = append(out, count(n, "signature")+" missing")
+		default:
+			out = append(out, "Signatures missing")
+		}
+	}
+	if r := d.Review; r != nil {
+		if r.Suggestions > 0 {
+			out = append(out, count(r.Suggestions, "suggestion"))
+		}
+		if r.Unreadable > 0 {
+			out = append(out, count(r.Unreadable, "unreadable review"))
+		}
+	}
+	return out
+}
+
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return itoa(n) + " " + what + "s"
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
