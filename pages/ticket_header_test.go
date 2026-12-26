@@ -1,0 +1,364 @@
+package pages
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/internal/testwait"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
+)
+
+// headerTestServer answers the header record's by-id query for one ticket
+// with the given row, the users option list, and (through the transitions
+// server) the human moves. Updates are recorded, or refused when refuse is
+// set, with the server's sentence.
+type headerServer struct {
+	*httptest.Server
+	mu      sync.Mutex
+	updates []map[string]any
+	refuse  bool
+}
+
+func headerTestServer(t *testing.T, row string) *headerServer {
+	t.Helper()
+	h := &headerServer{}
+	h.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &req)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(req.Query, "updateTickets"):
+			h.mu.Lock()
+			if in, ok := req.Variables["input"].(map[string]any); ok {
+				h.updates = append(h.updates, in)
+			}
+			refuse := h.refuse
+			h.mu.Unlock()
+			if refuse {
+				_, _ = w.Write([]byte(`{"errors":[{"message":"assigneeId is not writable for this ticket"}]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"updateTickets":{"id":"t-1"}}}`))
+		case strings.Contains(req.Query, "__type"):
+			_, _ = w.Write([]byte(`{"data":{"__type":{"fields":[{"name":"_access"}]}}}`))
+		case strings.Contains(req.Query, "ticketsByID"):
+			_, _ = w.Write([]byte(`{"data":{"ticketsByID":` + row + `}}`))
+		case strings.Contains(req.Query, "workflowTransitions"):
+			_, _ = w.Write([]byte(`{"data":{"workflowTransitions":[{"fromStateId":"s-open","toStateId":"s-processing","name":"Claim","roles":["kind:plugin"],"guard":"","toState":{"name":"processing","description":"being worked"},"fromState":{"name":"open","description":"Waiting to be claimed"}}]}}`))
+		case strings.Contains(req.Query, "users("):
+			_, _ = w.Write([]byte(`{"data":{"users":[
+				{"id":"u-1","name":"Ada","email":"ada@example.com"},
+				{"id":"u-9","name":"Grace","email":"grace@example.com"}]}}`))
+		default:
+			_, _ = w.Write([]byte(`{"data":{}}`))
+		}
+	}))
+	t.Cleanup(h.Server.Close)
+	return h
+}
+
+func (h *headerServer) lastUpdate() map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.updates) == 0 {
+		return nil
+	}
+	return h.updates[len(h.updates)-1]
+}
+
+func (h *headerServer) updateCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.updates)
+}
+
+// headerRow is the row the header's record fetch answers with: an open
+// ticket whose caller may write assigneeId only, with no moves.
+const headerRowJSON = `{"id":"t-1","kind":"tasks","title":"Header title","stateId":"s-open",` +
+	`"state":{"name":"open","description":"Waiting to be claimed"},` +
+	`"assigneeId":"u-1","assignee":{"name":"Ada","email":"ada@example.com"},` +
+	`"ownerUserId":"u-1","ownerUser":{"name":"Ada","email":"ada@example.com"},` +
+	`"_access":{"writable":["assigneeId"],"delete":false,"moves":[]}}`
+
+// headerPage builds the Tickets page over headerTestServer's row and the
+// transitions server, then selects t-1 from a queue row that carries the
+// same anchor values. The header's source points at the test server, so
+// its fetch lands on the row above.
+func headerPage(t *testing.T, srv *headerServer) *Tickets {
+	t.Helper()
+	seedTestSettings(t, appsettings.Settings{ServerURL: srv.URL, APIKey: "test-token"})
+	page := newTicketsForLayout(t)
+	page.ticketTransitions = gqlsource.NewTransitionOptions(srv.URL, "", srv.Client())
+	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
+	tree.SetSource(nil)
+	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
+		{Label: "t", Record: map[string]any{
+			"id": "t-1", "kind": "tasks", "title": "Header title",
+			"stateId": "s-open", "state": map[string]any{"name": "open"},
+			"assigneeId": "u-1", "assignee": map[string]any{"name": "Ada"},
+			"ownerUserId": "u-1", "ownerUser": map[string]any{"name": "Ada"},
+			"_access": map[string]any{
+				"writable": []any{"assigneeId"}, "delete": false, "moves": []any{},
+			},
+		}},
+	}})
+	page.selectTicket("t-1")
+	return page
+}
+
+// pumpHeader pumps the header's source until cond holds.
+func pumpHeader(t *testing.T, page *Tickets, cond func() bool) {
+	t.Helper()
+	testwait.UntilDo(t, 5*time.Second, "the header to settle", func() {
+		if header, _ := core.FindByID(page, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		page.Update()
+		page.refreshDetailHeader()
+	}, cond)
+}
+
+func headerCombo(t *testing.T, page core.Widget, id string) *inputs.ComboBox {
+	t.Helper()
+	c, _ := core.FindByID(page, id).(*inputs.ComboBox)
+	if c == nil {
+		t.Fatalf("no combo %q", id)
+	}
+	return c
+}
+
+func headerLabel(t *testing.T, page core.Widget, id string) *inputs.Label {
+	t.Helper()
+	l, _ := core.FindByID(page, id).(*inputs.Label)
+	if l == nil {
+		t.Fatalf("no label %q", id)
+	}
+	return l
+}
+
+// pickCombo drives a combo the way a person does: open it, move the
+// keyboard cursor to the option, and commit it.
+func pickCombo(t *testing.T, c *inputs.ComboBox, value string) {
+	t.Helper()
+	idx := -1
+	for i, v := range c.OptionValues() {
+		if v == value {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatalf("combo %q has no option %q (options %v)", c.ID(), value, c.OptionValues())
+	}
+	c.SetBounds(render.Rect{X: 0, Y: 0, W: 200, H: 36})
+	c.Open()
+	if !c.Expanded() {
+		t.Fatalf("combo %q did not open", c.ID())
+	}
+	c.OnKeyDown(&core.KeyEvent{Key: core.KeyHome})
+	for i := 0; i < idx; i++ {
+		c.OnKeyDown(&core.KeyEvent{Key: core.KeyArrowDown})
+	}
+	c.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+}
+
+func TestTicketHeader_FollowsRowAccess(t *testing.T) {
+	srv := headerTestServer(t, headerRowJSON)
+	page := headerPage(t, srv)
+	pumpHeader(t, page, func() bool {
+		return headerLabel(t, page, "ticket-detail-title").Text == "Header title"
+	})
+	if got := headerLabel(t, page, "ticket-detail-title").Text; got != "Header title" {
+		t.Fatalf("title = %q, want the ticket's title", got)
+	}
+	state := headerCombo(t, page, "ticket-detail-state")
+	assignee := headerCombo(t, page, "ticket-detail-assignee")
+	owner := headerCombo(t, page, "ticket-detail-owner")
+	if assignee.Access() != core.AccessWrite {
+		t.Errorf("assignee access = %v, want AccessWrite", assignee.Access())
+	}
+	if state.Access() != core.AccessRead {
+		t.Errorf("state access = %v, want AccessRead (no moves)", state.Access())
+	}
+	if owner.Access() != core.AccessRead {
+		t.Errorf("owner access = %v, want AccessRead (not writable)", owner.Access())
+	}
+	// The current state shows as the picker's trigger, never as an option.
+	if got := state.RenderValue(nil); got != "Open" {
+		t.Errorf("state trigger = %q, want the state's name Open", got)
+	}
+	if assignee.Value() != "u-1" || owner.Value() != "u-1" {
+		t.Errorf("people values = %q/%q, want u-1/u-1", assignee.Value(), owner.Value())
+	}
+	pickCombo(t, assignee, "u-9")
+	testwait.Until(t, 5*time.Second, "the assignee update to be sent", func() bool {
+		return srv.updateCount() == 1
+	})
+	got := srv.lastUpdate()
+	if !reflect.DeepEqual(got, map[string]any{"assigneeId": "u-9"}) {
+		t.Errorf("update input = %v, want exactly {assigneeId: u-9}", got)
+	}
+}
+
+func TestTicketHeader_ShowsStateOfTicketOutsideTheList(t *testing.T) {
+	srv := headerTestServer(t, headerRowJSON)
+	page := headerPage(t, srv)
+	// The list holds no row for t-1 now: the header's own record still
+	// shows the ticket's state, title and people.
+	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
+	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: nil})
+	pumpHeader(t, page, func() bool {
+		return headerLabel(t, page, "ticket-detail-title").Text == "Header title" &&
+			headerCombo(t, page, "ticket-detail-assignee").Value() == "u-1"
+	})
+	if got := headerLabel(t, page, "ticket-detail-title").Text; got != "Header title" {
+		t.Fatalf("title = %q, want the fetched ticket's title", got)
+	}
+	if got := headerCombo(t, page, "ticket-detail-state").RenderValue(nil); got != "Open" {
+		t.Errorf("state trigger = %q, want Open from the header's own record", got)
+	}
+	if got := headerCombo(t, page, "ticket-detail-assignee").Value(); got != "u-1" {
+		t.Errorf("assignee = %q, want u-1 from the header's own record", got)
+	}
+	if got := headerLabel(t, page, "ticket-detail-description").Text; got != "Waiting to be claimed" {
+		t.Errorf("description = %q, want the state's description", got)
+	}
+}
+
+func TestTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T) {
+	srv := headerTestServer(t, headerRowJSON)
+	srv.refuse = true
+	page := headerPage(t, srv)
+	pumpHeader(t, page, func() bool {
+		return headerLabel(t, page, "ticket-detail-title").Text == "Header title"
+	})
+	pumpHeader(t, page, func() bool {
+		return len(headerCombo(t, page, "ticket-detail-assignee").OptionValues()) == 2
+	})
+	assignee := headerCombo(t, page, "ticket-detail-assignee")
+	pickCombo(t, assignee, "u-9")
+	testwait.Until(t, 5*time.Second, "the refusal to restore the value", func() bool {
+		return assignee.Value() == "u-1"
+	})
+	alert, _ := core.FindByID(page, "tickets-alert").(*inputs.NotificationList)
+	if alert == nil || !strings.Contains(alert.BodyText(), "assigneeId is not writable for this ticket") {
+		t.Fatalf("alert body = %q, want the server's sentence", alert.BodyText())
+	}
+}
+
+func TestTicketHeader_StateWithNoMovesIsReadAndShowsStateName(t *testing.T) {
+	srv := headerTestServer(t, headerRowJSON)
+	page := headerPage(t, srv)
+	pumpHeader(t, page, func() bool {
+		return headerLabel(t, page, "ticket-detail-title").Text == "Header title"
+	})
+	state := headerCombo(t, page, "ticket-detail-state")
+	if state.Access() != core.AccessRead {
+		t.Errorf("state access = %v, want AccessRead with no allowed moves", state.Access())
+	}
+	if got := state.RenderValue(nil); got != "Open" {
+		t.Errorf("state trigger = %q, want the state's name Open", got)
+	}
+}
+
+func TestTicketHeader_ListRowFollowsSuccessfulChange(t *testing.T) {
+	srv := headerTestServer(t, headerRowJSON)
+	page := headerPage(t, srv)
+	pumpHeader(t, page, func() bool {
+		return headerLabel(t, page, "ticket-detail-title").Text == "Header title"
+	})
+	pumpHeader(t, page, func() bool {
+		return len(headerCombo(t, page, "ticket-detail-assignee").OptionValues()) == 2
+	})
+	assignee := headerCombo(t, page, "ticket-detail-assignee")
+	pickCombo(t, assignee, "u-9")
+	testwait.Until(t, 5*time.Second, "the list row to follow the change", func() bool {
+		row := page.listRowOf("t-1")
+		return row != nil && row["assigneeId"] == "u-9"
+	})
+}
+
+func TestTicketHeader_OrderHeaderRunsKindView(t *testing.T) {
+	srv := headerTestServer(t, headerRowJSON)
+	page := headerPage(t, srv)
+	page.selectTicket("t-1")
+	cont, _ := core.FindByID(page, "Container1").(*inputs.Container)
+	if cont == nil {
+		t.Fatal("no Container1")
+	}
+	var visible []string
+	for _, kid := range cont.Children() {
+		if kid.Base().IsVisible() {
+			visible = append(visible, kid.ID())
+		}
+	}
+	if len(visible) == 0 || visible[0] != "ticket-detail-header" {
+		t.Fatalf("first visible child = %v, want ticket-detail-header first", visible)
+	}
+	body, _ := core.FindByID(page, "ticket-detail-body").(*inputs.Container)
+	if body == nil {
+		t.Fatal("no ticket-detail-body")
+	}
+	ids := make([]string, 0, len(body.Children()))
+	for _, kid := range body.Children() {
+		ids = append(ids, kid.ID())
+	}
+	if len(ids) < 2 || ids[0] != "ticket-runs" || ids[1] != "ticket-kind-view" {
+		t.Fatalf("body children = %v, want ticket-runs then ticket-kind-view", ids)
+	}
+}
+
+func TestBoardTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T) {
+	fake := newBoardFake(t)
+	fake.refuseMoves = true
+	board := newBoardWithFake(t, fake)
+	kb := boardKanban(t, board)
+	pumpBoard(t, board, "serve the needs_person card", func() bool {
+		return len(kb.ColumnCards("needs-me")) > 0
+	})
+	board.openTicket("t4")
+	ticket := board.ticket
+	if ticket == nil {
+		t.Fatal("no ticket dialog")
+	}
+	pumpBoard(t, board, "the dialog header to show the ticket", func() bool {
+		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		ticket.refreshDetailHeader()
+		return headerLabel(t, ticket, "ticket-detail-title").Text == "Epic 445.2 — review"
+	})
+	assignee := headerCombo(t, ticket, "ticket-detail-assignee")
+	if assignee.Value() != "u1" {
+		t.Fatalf("assignee = %q, want the board row's u1", assignee.Value())
+	}
+	// The board's write path is the header's own; stage a refusal through
+	// it and pick another assignee.
+	ticket.headerWriteOverride = func(ctx context.Context, id string, fields map[string]any) error {
+		return errors.New("assigneeId is not writable for this ticket")
+	}
+	pickCombo(t, assignee, "u2")
+	testwait.Until(t, 5*time.Second, "the refusal to restore the value", func() bool {
+		return assignee.Value() == "u1"
+	})
+	alert, _ := core.FindByID(board, "board-alert").(*inputs.NotificationList)
+	if alert == nil || !strings.Contains(alert.BodyText(), "assigneeId is not writable for this ticket") {
+		t.Fatalf("alert body = %q, want the server's sentence", alert.BodyText())
+	}
+}

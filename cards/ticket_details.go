@@ -97,6 +97,14 @@ type TicketDetails struct {
 	// so a re-pushed anchor row does not wipe the fetched detail.
 	fullRow   map[string]any
 	fullForID string
+
+	// headShown is false when the host shows the title and people above
+	// this view: the card hides its own title row and leaves Assignee and
+	// Owner out of its meta rows. Defaults true (a card placed on its own).
+	headShown bool
+	// headRow is the last row rendered, so applyHeadShown can re-render
+	// the meta when the head setting flips.
+	headRow map[string]any
 }
 
 var _ tickets.View = (*TicketDetails)(nil)
@@ -119,8 +127,35 @@ type templateField struct {
 // The static skeleton (title, template, grids, long-text host, description,
 // empty-fields fold) lives in ticket_details.glimmer.go; this wires the
 // declared controls.
+// SetHeadShown hides (false) or shows (true) the card's own head: its title
+// row, and the Assignee and Owner rows of its meta. A host that shows the
+// ticket's title and people above the view (the detail column's header)
+// calls it with false; a view placed on its own keeps both. Call it after
+// construction; the next render applies it.
+func (d *TicketDetails) SetHeadShown(shown bool) {
+	d.headShown = shown
+	d.applyHeadShown()
+}
+
+// applyHeadShown hides or shows the title row and, for the people rows,
+// re-renders the meta from the last row. A card that never had SetHeadShown
+// called keeps its head.
+func (d *TicketDetails) applyHeadShown() {
+	if d.title == nil {
+		return
+	}
+	if d.headShown {
+		d.title.Base().SetVisible(true)
+	} else {
+		d.title.Base().SetVisible(false)
+	}
+	if d.headRow != nil {
+		d.renderMeta(d.headRow)
+	}
+}
+
 func NewTicketDetails() *TicketDetails {
-	d := &TicketDetails{BaseWidget: core.NewBaseWidget("ticket-details")}
+	d := &TicketDetails{BaseWidget: core.NewBaseWidget("ticket-details"), headShown: true}
 	d.Build()
 	d.title, _ = core.FindByID(d, "td-title").(*inputs.Label)
 	d.template, _ = core.FindByID(d, "td-template").(*inputs.Label)
@@ -362,6 +397,7 @@ func (d *TicketDetails) syncStatus() {
 // placeholder and empties the fetched parts.
 func (d *TicketDetails) applyRow(row map[string]any) {
 	if row == nil {
+		d.headRow = nil
 		d.fullRow, d.fullForID = nil, ""
 		d.templateName = ""
 		d.renderHeader(nil)
@@ -372,6 +408,7 @@ func (d *TicketDetails) applyRow(row map[string]any) {
 		return
 	}
 	merged := d.mergedRow(row)
+	d.headRow = merged
 	d.renderHeader(merged)
 	if name := detailString(merged, "templateName"); name != "" {
 		d.templateName = name
@@ -424,6 +461,9 @@ func (d *TicketDetails) renderHeader(row map[string]any) {
 		}
 	}
 	d.title.SetText(title)
+	if !d.headShown {
+		d.title.Base().SetVisible(false)
+	}
 }
 
 func (d *TicketDetails) renderTemplate() {
@@ -441,7 +481,7 @@ func (d *TicketDetails) renderTemplate() {
 // Unassigned. An empty grid takes no space.
 func (d *TicketDetails) renderMeta(row map[string]any) {
 	var rows []detailRow
-	if row != nil {
+	if row != nil && d.headShown {
 		if d.loaded || detailHasPerson(row, "assignee") {
 			rows = append(rows, detailRow{Label: "Assignee", Value: detailPeople(row, "assignee")})
 		}

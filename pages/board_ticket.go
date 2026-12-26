@@ -3,6 +3,7 @@ package pages
 import (
 	"time"
 
+	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/tickets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -115,6 +116,9 @@ func newBoardTicket(board *Board) *BoardTicket {
 	}
 	t.host, t.owner, t.rowOf = column, board, board.ticketRow
 	t.ticketTransitions, t.stateIDs = board.transitions, board.states
+	t.reportHeaderError = func(e databinding.RecordWriteError) {
+		board.reportBoardWriteError("", e.Err)
+	}
 	t.startDetail()
 	column.OnUpdate = t.drain
 	press := t.dlg.OnMouseDown

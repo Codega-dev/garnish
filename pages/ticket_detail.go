@@ -1,10 +1,12 @@
 package pages
 
 import (
+	"context"
 	"sync"
 	"time"
 
 	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/tickets"
 	"example.com/garnish/app/views"
@@ -81,6 +83,18 @@ type ticketDetail struct {
 
 	// runs lists the selected ticket's plan runs at the top of the body.
 	runs *cards.TicketRunsPanel
+
+	// header is the detail column header's record binding, wired by
+	// wireHeader; headerSrc is its record source, which the owner may
+	// replace or point at a test server.
+	header    *databinding.RecordBinding
+	headerSrc *gqlsource.RecordSource
+	// reportHeaderError shows a refused header change in the host's
+	// alert; the Tickets page and the Board's ticket dialog set it.
+	reportHeaderError func(databinding.RecordWriteError)
+	// headerWriteOverride, when set, replaces the header's write-back:
+	// tests install a fake server through it.
+	headerWriteOverride func(ctx context.Context, id string, fields map[string]any) error
 }
 
 // startDetail loads the kinds' view files, mounts the comments thread and

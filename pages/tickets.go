@@ -8,6 +8,7 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/tickets"
@@ -64,6 +65,9 @@ func (page *ticketDetail) SubscribeTicketSelected(fn func(string)) func() {
 func NewTickets() *Tickets {
 	page := &Tickets{BaseWidget: core.NewBaseWidget("tickets")}
 	page.host, page.owner, page.rowOf = page, page, page.listRowOf
+	page.reportHeaderError = func(e databinding.RecordWriteError) {
+		page.reportTicketWriteError("", e.Err)
+	}
 	// The page fills the viewport its host gives it. Nothing above it in
 	// main_page's tab column stretches it, so without this the page takes its
 	// CONTENT's height — which the old two-column layout satisfied by accident

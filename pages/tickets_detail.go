@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"slices"
 	"strings"
 
 	"example.com/garnish/app/server/gqlsource"
@@ -25,12 +24,13 @@ func (page *ticketDetail) threadHost() *inputs.Container {
 func (page *ticketDetail) wireDetail() {
 	page.showDetail(false)
 	page.runs, _ = core.FindByID(page.host, "ticket-runs").(*cards.TicketRunsPanel)
+	page.wireHeader()
 	page.SubscribeTicketSelected(func(id string) {
 		page.showDetail(id != "")
 		if page.runs != nil {
 			page.runs.SetRecordID(id)
 		}
-		page.refreshDetailHeader()
+		page.headerRow()
 	})
 }
 
@@ -50,43 +50,27 @@ func waitingText(humanMoves int, moves []gqlsource.WaitingMove) string {
 	return strings.Join(lines, "\n")
 }
 
-// refreshDetailHeader writes the state line and the waiting line for the
-// selected ticket from its queue row and the transitions cache. It is cheap
-// and idempotent (labels ignore unchanged text), so it runs on every
-// frame (drain). A selected ticket the table does not hold leaves the header as it
-// was.
+// refreshDetailHeader re-renders the header from the row its own record
+// holds: the state, the state's description and the waiting line come from
+// the header's record, not from the list's row, so a ticket the list does
+// not hold shows its own state. It is cheap and idempotent, so it runs on
+// every frame (drain).
 func (page *ticketDetail) refreshDetailHeader() {
-	state, _ := core.FindByID(page.host, "ticket-detail-state").(*inputs.Label)
-	waiting, _ := core.FindByID(page.host, "ticket-detail-waiting").(*inputs.Label)
-	if state == nil || waiting == nil || page.currentID == "" {
+	if page.header == nil {
 		return
 	}
-	row := page.rowOf(page.currentID)
+	row := page.header.Row()
 	if row == nil {
 		return
 	}
-	stateID := gqlsource.FormatRecordValue(row, "stateId")
-	text := "State: " + gqlsource.StateLabel(gqlsource.FormatRecordValue(row, "state.name"))
-	var moves []gqlsource.WaitingMove
-	humanMoves, loaded := 0, false
-	if page.ticketTransitions != nil {
-		info, mv, ok := page.ticketTransitions.Waiting(stateID)
-		moves, loaded = mv, ok
-		humanMoves = len(page.ticketTransitions.For(stateID))
-		if info.Description != "" {
-			text += " · " + info.Description
-		}
-	}
-	state.SetText(text)
-	if page.runs != nil && page.stateIDs != nil {
-		page.runs.SetTicketInFlight(slices.Contains(page.stateIDs.Matching("category", "in_progress"), stateID))
-	}
-	wt := ""
-	if loaded {
-		wt = waitingText(humanMoves, moves)
-	}
-	waiting.SetText(wt)
-	waiting.SetVisible(wt != "")
+	header, _ := core.FindByID(page.host, "ticket-detail-header").(*inputs.Container)
+	title, _ := core.FindByID(header, headerTitle).(*inputs.Label)
+	state, _ := core.FindByID(header, headerState).(*inputs.ComboBox)
+	assignee, _ := core.FindByID(header, headerAssignee).(*inputs.ComboBox)
+	owner, _ := core.FindByID(header, headerOwner).(*inputs.ComboBox)
+	description, _ := core.FindByID(header, headerDescription).(*inputs.Label)
+	waiting, _ := core.FindByID(header, headerWaiting).(*inputs.Label)
+	page.applyHeaderRow(row, title, state, assignee, owner, description, waiting)
 }
 
 func (page *ticketDetail) showDetail(selected bool) {
