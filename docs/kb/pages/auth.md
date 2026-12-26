@@ -53,7 +53,11 @@ at 1000x700, in both the startup page and the gate embedded in the shell.
 
 ## Native sign-in callback
 
-On the native (loopback) build, `startLogin` binds a one-shot listener on
+The flow is package `app/signin`, which any application on garnish's packages can use
+(`signin.Start`); `app/userstore` keeps small values such as the key for one that has no
+settings of garnish's kind.
+
+On the native (loopback) build, `signin.Start` binds a one-shot listener on
 `127.0.0.1:0` and opens the browser at omni's `/auth/<connection>/login` with
 `redirect=http://127.0.0.1:<port>/cb/<nonce>`, where `<nonce>` is a fresh
 random value (at least 128 bits from `crypto/rand`, URL-safe) generated per
@@ -77,7 +81,10 @@ server. The page script stores it only when this tab started the sign-in
 (the per-tab `garnish_sso_attempt` flag in `sessionStorage` is set);
 a `#token=` arriving without that flag is scrubbed from the URL and is not
 stored, so a shared link cannot replace the viewer's key. A `?token=`
-query parameter is ignored and scrubbed. External links open with
+query parameter is ignored and scrubbed. A sign-in button in the running app sets
+the same flag (`signin.Start`). An application with text that is not saved asks for
+`KeepPage`: the sign-in then has a window of its own, and the page script there stores
+the key and closes it. garnish does not. External links open with
 `noopener,noreferrer`.
 
 ## The connections list and its retries

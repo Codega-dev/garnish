@@ -10,7 +10,10 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +23,8 @@ import (
 	"example.com/garnish/app/collab/gqlrelay"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/internal/wikireal"
+	"example.com/garnish/app/signin"
+	"example.com/garnish/wikipage/wikireal"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
@@ -61,6 +65,7 @@ func TestRealWiki(t *testing.T) {
 		{"publishing is refused, then done", (*story).publishes},
 		{"a rename takes comments and links along", (*story).renames},
 		{"an account without a name cannot sign", (*story).cannotSign},
+		{"signing a page", (*story).signs},
 		{"omni restarts", (*story).restarts},
 		{"signing out and in", (*story).signsOutAndIn},
 	} {
@@ -866,6 +871,64 @@ func (s *story) cannotSign() {
 	pat.signedBy("You")
 	eli.page("/policies/pilots.md")
 	eli.signedBy(noName)
+}
+
+// signs has Emma sign natively: the program opens the browser, which stands here as a
+// command that writes the address down and a client that fills the provider's form.
+func (s *story) signs() {
+	if s.srv.People["emma"].Password == "" {
+		s.Skip("the omni is from before the passwords were told")
+	}
+	emma, bin := s.emma, s.TempDir()
+	asked := filepath.Join(bin, "address")
+	for _, name := range []string{"open", "xdg-open"} {
+		script := "#!/bin/sh\nprintf %s \"$1\" > '" + asked + ".part' && mv '" + asked + ".part' '" + asked + "'\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			s.Fatal(err)
+		}
+	}
+	s.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	key := s.srv.People["emma"].Key
+	emma.p.opts.SigningProof = func(done func(string, error)) func() {
+		return signin.Prove(signin.ProofRequest{App: "wiki-e2e", Origin: strings.TrimSuffix(s.srv.Endpoint, "/query"), Key: key}, done)
+	}
+	s.srv.Must("eli", "save_many", map[string]any{"draft": string(s.draft), "message": "Anchors", "files": []any{map[string]any{"path": "policies/anchors.md", "base_version": "",
+		"source": "---\ntitle: Anchors\nsignatures:\n  - " + s.srv.People["emma"].Email + "\n---\n\nTwo at least.\n"}}}, nil)
+	s.srv.Must("eli", "signatures.request", map[string]any{"draft": string(s.draft)}, nil)
+	emma.chooseDraft(s.draft, "/policies/anchors.md")
+	emma.pick("Signatures…")
+	// signIn signs who in with the browser that the program opened.
+	signIn := func(who string) {
+		s.Helper()
+		var address []byte
+		emma.until("the browser", func() bool { address, _ = os.ReadFile(asked); return address != nil })
+		_ = os.Remove(asked)
+		jar, _ := cookiejar.New(nil)
+		browser := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+		form, err := browser.Get(string(address))
+		if err != nil {
+			s.Fatal(err)
+		}
+		form.Body.Close()
+		back, err := browser.PostForm(form.Request.URL.String(), url.Values{"email": {s.srv.People[who].Email}, "password": {s.srv.People[who].Password}})
+		if err != nil {
+			s.Fatal(err)
+		}
+		back.Body.Close()
+	}
+	for _, c := range []struct{ who, says string }{{"eli", "Nothing was signed"}, {"emma", "You signed 1 page."}} {
+		emma.until("Sign", func() bool {
+			b, ok := emma.p.lookup("wiki-signatures-sign").(*inputs.Button)
+			return ok && b.Enabled
+		})
+		emma.widget("wiki-signatures-title").(*inputs.TextInput).SetText("Harbour master")
+		emma.press("wiki-signatures-sign")
+		emma.press("wiki-ask-ok")
+		signIn(c.who)
+		emma.until("how it ended after "+c.who+" signed in", func() bool { return strings.HasPrefix(emma.text("wiki-sign-note"), c.says) })
+	}
+	emma.shot("8-signed")
+	emma.p.closeReviews()
 }
 
 func (s *story) restarts() {

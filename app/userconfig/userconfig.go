@@ -19,19 +19,23 @@ import (
 // 2026-10-16). The one exception: a config dir redirected away from the one
 // the process started with is honoured, wherever it lies, so a test that seeds
 // its own config dir reads and writes there.
-func Path(name, fallback string) string {
+func Path(name, fallback string) string { return PathFor("garnish", name, fallback) }
+
+// PathFor is Path for another application on garnish's packages: its files lie in
+// the folder app, and never beside garnish's.
+func PathFor(app, name, fallback string) string {
 	dir, err := os.UserConfigDir()
 	if testing.Testing() && (err != nil || dir == startConfigDir) {
 		// A test that redirected the config dir away from the one the
 		// process started with (internal/testconfig) keeps its seeded file;
 		// an unresolvable or unchanged config dir gets a per-process temp
 		// file.
-		return filepath.Join(testDir(), name)
+		return filepath.Join(testDir(), app, name)
 	}
 	if err != nil {
 		return fallback
 	}
-	return filepath.Join(dir, "garnish", name)
+	return filepath.Join(dir, app, name)
 }
 
 // testDir is this test process's own, new config directory. It is never

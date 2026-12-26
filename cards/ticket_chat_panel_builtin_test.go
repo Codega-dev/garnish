@@ -15,6 +15,7 @@ import (
 
 	"example.com/garnish/app/chatclient"
 	"example.com/garnish/app/chatloop"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
@@ -569,7 +570,7 @@ func TestTicketChatPanel_BuiltinApprovalBeforeWrite(t *testing.T) {
 		Store:    store,
 		Model:    model,
 		Tools:    tools,
-		Approver: &panelApprover{chat: p.chat, seq: &p.approveSeq},
+		Approver: chatpanel.NewApprover(p.chat, &p.approveSeq),
 	}
 	p.SetEndpointURL(panelGQL(t).URL)
 	p.refreshPresenceAsync()
@@ -1084,7 +1085,7 @@ func TestTicketChatPanel_BuiltinSessionsReopen(t *testing.T) {
 		Store:    store,
 		Model:    &sessionFakeModel{store: store},
 		Tools:    &builtinFakeTools{},
-		Approver: &panelApprover{},
+		Approver: &chatpanel.Approver{},
 	}
 
 	srv := panelGQL(t)
@@ -1240,7 +1241,7 @@ func TestTicketChatPanel_BuiltinActionToolAsksThenRunsOnUI(t *testing.T) {
 
 	reg, ran := pageOpenRegistry(t)
 	p, _ := actionToolPanel(t, "tcp-bi-action-ask", reg, &builtinFakeTools{}, func(p *TicketChatPanel) chatloop.Approver {
-		return &panelApprover{chat: p.chat, seq: &p.approveSeq}
+		return chatpanel.NewApprover(p.chat, &p.approveSeq)
 	})
 	composerSend(t, p, "open home")
 	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleApproval, "page_open") })

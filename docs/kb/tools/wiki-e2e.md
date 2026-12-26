@@ -9,6 +9,16 @@ with its auth, git and wiki plugins.
 go run ./cmd/wiki-e2e [-omni ../omni] [-shots folder] [-run pattern]
 ```
 
+Another application on [wikipage](../pages/wikipage.md) runs its own tests on the same
+server by giving a command, from its own folder:
+
+```
+go run example.com/garnish/cmd/wiki-e2e [-omni ../omni] [-shots folder] go test -tags wikireal ./...
+```
+
+The command gets this program's environment, with the file of the server's details in
+`GARNISH_WIKI_E2E`. garnish's own tests do not run then.
+
 `-omni` is omni's checkout, defaulting to `../omni`. It takes about two
 minutes. omni's side needs a Postgres server on which it may create databases, named
 by `OMNI_E2E_DATABASE_URL`; its default is a local one.
@@ -26,8 +36,8 @@ by `OMNI_E2E_DATABASE_URL`; its default is a local one.
    screen that the plugin serves.
 
 Both tests have the build tag `wikireal`, and skip without a server. Their steps build
-on each other, so the first that fails ends the test. `internal/wikireal` is their way
-to the server.
+on each other, so the first that fails ends the test. `wikipage/wikireal` is their way
+to the server, and that of other applications.
 
 ## Reads and writes
 
@@ -38,7 +48,7 @@ is killed. Local ports only.
 
 ## When it finds a fault
 
-A fault in garnish gets a test against `internal/wikifake` too, after the fake has been
+A fault in garnish gets a test against `wikipage/wikifake` too, after the fake has been
 made to do what the real server did. So the fake announces a change before it answers
 the call, gives a caller the grants of a wiki role and no others, and refuses a link
 that is over the way omni does.

@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"example.com/garnish/app/chatloop"
-	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/app/chattickets"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -78,7 +79,7 @@ func (f *stripExec) Execute(_ context.Context, doc string, vars map[string]any) 
 func filingChunk(id string) inputs.ChatChunk {
 	return inputs.ChatChunk{Text: "filed it", Rows: []inputs.ChatMessage{{
 		ID: "tool-" + id, Role: inputs.ChatRoleTool, Text: "mutate",
-		Meta: map[string]string{"status": "done", ticketchat.MetaFiled: id},
+		Meta: map[string]string{"status": "done", chattickets.MetaFiled: id},
 	}}}
 }
 
@@ -184,7 +185,7 @@ func TestTicketChatPanel_StoredSessionShowsFiledTicket(t *testing.T) {
 
 	exec := newStripExec()
 	p := builtinPanel(t, "tcp-strip-stored", false, builtinModelsFn("m1"), nil)
-	p.builtinSvcOverride = &chatloop.Loop{Store: store, Model: &sessionFakeModel{store: store}, Tools: &builtinFakeTools{}, Approver: &panelApprover{}}
+	p.builtinSvcOverride = &chatloop.Loop{Store: store, Model: &sessionFakeModel{store: store}, Tools: &builtinFakeTools{}, Approver: &chatpanel.Approver{}}
 	p.ticketsExec = exec
 	p.openBuiltinSession("sess-9")
 	stripShows(t, p, 1)

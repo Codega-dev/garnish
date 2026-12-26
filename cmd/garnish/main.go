@@ -18,6 +18,7 @@ import (
 	"example.com/garnish/app/fonts"
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/imageloader"
+	"example.com/garnish/app/osclipboard"
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/themestate"
 	"example.com/garnish/cards"
@@ -343,7 +344,7 @@ func main() {
 	// not read the GARNISH_MEMORY_GATE environment variable.
 	memoryGate := memoryGateRequested(os.Args[1:])
 
-	initClipboard()
+	osclipboard.Install()
 	initBrowser()
 	// themestate owns the active theme as an editable, scale-independent
 	// source of truth; Init activates it at the current UI scale.

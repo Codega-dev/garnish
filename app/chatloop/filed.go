@@ -10,7 +10,7 @@ import (
 const filedTool = "mutate"
 
 // filedIDs reads the ids a tool call created, for its row's
-// Meta[ticketchat.MetaFiled]. Only a mutate result counts, and only one
+// Meta[chattickets.MetaFiled]. Only a mutate result counts, and only one
 // that parses as JSON with a data object (omni returns the whole GraphQL
 // result, {"data": {"createTasks": {"id": "…"}}}): every field of data
 // whose name starts with "create" gives the id of the object it holds, or

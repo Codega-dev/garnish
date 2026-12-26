@@ -29,6 +29,9 @@ type Person struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 	Key   string `json:"key"`
+	// Password is theirs at the test's sign-in provider, whose page asks for the
+	// email address and it. "" with an omni from before it was told.
+	Password string `json:"password"`
 }
 
 // Server is the server and its people.
@@ -100,6 +103,13 @@ func (s *Server) StartOmni() { s.t.Helper(); s.control(http.MethodPost, "/omni/s
 func (s *Server) SignIn(who string) string {
 	s.t.Helper()
 	return s.control(http.MethodPost, "/signin", url.Values{"who": {who}}, "")
+}
+
+// PublishApp publishes the built web app in dir (an absolute path), which the server
+// then has at "/".
+func (s *Server) PublishApp(dir string) {
+	s.t.Helper()
+	s.control(http.MethodPost, "/app", url.Values{"dir": {dir}}, "")
 }
 
 // Published is a file of the published branch, as the repository has it.

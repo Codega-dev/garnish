@@ -109,7 +109,7 @@ func liveBacklogProblems(t *testing.T) []string {
 	// Dynamic-marker backlog: same scan the backlog test runs, now including
 	// cmd/ since the scan roots cover it.
 	markers := map[string]int{}
-	for _, top := range []string{"cards", "widgets", "pages", "docpage", "wikipage", "cmd"} {
+	for _, top := range []string{"cards", "widgets", "pages", "docpage", "wikipage", "chatpanel", "cmd"} {
 		root := filepath.Join(garnishRoot, top)
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {

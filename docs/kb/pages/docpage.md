@@ -130,7 +130,8 @@ no file gives, and edits go by those.
 `TestLeanPackagesReachNoDesignerPackage` (`conformance/lean_closure_test.go`)
 lists its whole dependency closure, natively and for the browser, and names the
 import chain when a designer package gets in. Add a package to `leanPackages`
-there when another application starts to import it.
+there when another application starts to import it. The check itself is package
+`conformance/lean`, so that such an application can run it on its own program.
 
 These splits keep that true. Do not undo them:
 
@@ -147,6 +148,14 @@ These splits keep that true. Do not undo them:
 A remote backend that also implements `docpage.ImageFetcher` serves a
 document's relative images, also those that come into the text later from a co-editor. For any other backend the page reads them from the
 local disk.
+
+## Narrow windows
+
+Below `core.BreakpointSm` (600 units, a phone) there is no room side by side, so the
+page shows the document, the file list or the comments at the full width
+(`Page.Show(Part)`). The list has a button that closes it, and opening a document shows
+it. The host offers the way there, in its bar: `Narrow()` says when, and
+`HasComments()` whether there are any or could be. [wikipage](wikipage.md) does so.
 
 ## Comment margin
 

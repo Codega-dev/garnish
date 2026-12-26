@@ -11,6 +11,7 @@ import (
 	"example.com/garnish/app/openurl"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/authconn"
+	"example.com/garnish/app/signin"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -22,7 +23,7 @@ import (
 // AuthPage is garnish's startup sign-in gate. When no per-user credential is
 // stored, cmd/garnish shows this full-screen page; each OIDC connection gets
 // its own "Sign in with …" button running the omni SSO loopback flow (native
-// only — see startLogin), storing the minted per-user API key in appsettings,
+// only — see package signin), storing the minted per-user API key in appsettings,
 // and calling onAuthed so the shell can take over. Email-OTP connections
 // render as a note only — the code form is not this client.
 //
@@ -64,17 +65,19 @@ type authResult struct {
 }
 
 // DesktopAuthSupported reports whether the sign-in flow exists in this
-// build. It does in both: natively as a loopback listener
-// (auth_native.go), in the browser as a same-tab redirect (auth_js.go).
-func DesktopAuthSupported() bool { return desktopAuthSupported }
+// build. It does in both: natively as a loopback listener, in the browser as a
+// same-tab redirect (package signin).
+func DesktopAuthSupported() bool { return true }
 
-// beginLogin starts the platform sign-in flow: startLogin, which natively
+// beginLogin starts the platform sign-in flow: signin.Start, which natively
 // binds the loopback listener and opens the system browser at omni's
 // /auth/<connection>/login. It is a variable only so the package's tests can
 // replace it — a test that clicks a sign-in button must never open a real
 // browser at a live server (each stray tab is a login that fails with a stale
 // state cookie, or, if completed, mints an orphan 90-day API key).
-var beginLogin = startLogin
+var beginLogin = func(origin, connection string, onToken func(key string, err error)) {
+	signin.Start(signin.Request{App: "garnish", Origin: origin, Connection: connection}, onToken)
+}
 
 // authClock is the clock the connections retry waits against. A variable
 // only so tests can set the time, as clock in gqlsource is.

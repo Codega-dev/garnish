@@ -1,6 +1,6 @@
 // Package chattickets reads the tickets a chat transcript names, and their
 // children. The ids come from the transcript itself: a row's
-// Meta["filed"] (ticketchat.MetaFiled) lists the tickets it filed — mci
+// Meta["filed"] (MetaFiled) lists the tickets it filed — mci
 // writes it on harness rows, and the built-in loop writes it on a mutate
 // tool row whose result created rows. Children (epic steps under an epic,
 // epics under a program) are reached through parent_id rather than being
@@ -349,4 +349,19 @@ func build(named []string, rows []row, states map[string]state, epics map[string
 		set.Roots = append(set.Roots, node(id, 0))
 	}
 	return set
+}
+
+// MetaFiled is the ChatMessage.Meta key listing, comma-joined, the ticket
+// ids the message filed. Split it with FiledIDs.
+const MetaFiled = "filed"
+
+// FiledIDs reads a message's filed ticket ids from its Meta.
+func FiledIDs(meta map[string]string) []string {
+	var out []string
+	for _, id := range strings.Split(meta[MetaFiled], ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
 }

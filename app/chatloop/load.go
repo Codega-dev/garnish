@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/app/chattickets"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -12,7 +12,7 @@ import (
 // panel can show an earlier session. Thinking rides its own row above
 // the answer it produced (the stored thinking column, ID suffixed the
 // way follow sinks it); tool rows carry their call id and a done
-// status, plus Meta[ticketchat.MetaFiled] when the call was a mutate whose
+// status, plus Meta[chattickets.MetaFiled] when the call was a mutate whose
 // stored result created rows (filedIDs). An empty SessionID loads nothing — a panel with no session
 // has no transcript.
 func (l *Loop) Load(ctx context.Context) ([]inputs.ChatMessage, error) {
@@ -63,7 +63,7 @@ func (l *Loop) Load(ctx context.Context) ([]inputs.ChatMessage, error) {
 			results = append(results, r.Content)
 			meta := map[string]string{"status": "done", "tool_call_id": r.ToolCallID}
 			if ids := filedIDs(callNames[r.ToolCallID], r.Content); len(ids) > 0 {
-				meta[ticketchat.MetaFiled] = strings.Join(ids, ",")
+				meta[chattickets.MetaFiled] = strings.Join(ids, ",")
 			}
 			out = append(out, inputs.ChatMessage{
 				ID:   r.ID,

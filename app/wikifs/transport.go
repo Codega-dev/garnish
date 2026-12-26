@@ -55,6 +55,9 @@ func (w *WikiFS) callWith(ctx context.Context, c conn, op string, header map[str
 		return fmt.Errorf("%s: %w", handler, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode == http.StatusUnauthorized {
+			w.tokenRefused(c.token)
+		}
 		e := &PluginError{Handler: handler, Status: resp.StatusCode}
 		var coded struct {
 			Code    string `json:"code"`

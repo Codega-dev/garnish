@@ -1,4 +1,6 @@
-package pages
+//go:build !js
+
+package signin
 
 import (
 	"io"
@@ -69,7 +71,7 @@ func TestLoopbackCallbackNeedsNonce(t *testing.T) {
 
 	var calls atomic.Int32
 	done := make(chan struct{}, 4)
-	startLogin("http://example.com", "google", func(key string, err error) {
+	Start(Request{App: "riki", Origin: "http://example.com", Connection: "google"}, func(key string, err error) {
 		calls.Add(1)
 		done <- struct{}{}
 	})
@@ -154,7 +156,7 @@ func TestLoopbackCallbackLeavesNoTokenURL(t *testing.T) {
 
 	done := make(chan struct{})
 	var gotKey string
-	startLogin("http://example.com", "google", func(key string, err error) {
+	Start(Request{App: "riki", Origin: "http://example.com", Connection: "google"}, func(key string, err error) {
 		gotKey = key
 		close(done)
 	})
@@ -218,7 +220,7 @@ func TestLoopbackCallbackLeavesNoTokenURL(t *testing.T) {
 	if resp2.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Errorf("follow-up Referrer-Policy = %q", resp2.Header.Get("Referrer-Policy"))
 	}
-	if !strings.Contains(string(body), "You're signed in") {
+	if !strings.Contains(string(body), "You&#39;re signed in. Close this tab and return to riki.") {
 		t.Fatalf("follow-up body missing signed-in page")
 	}
 

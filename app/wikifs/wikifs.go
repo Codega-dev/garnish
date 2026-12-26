@@ -101,6 +101,7 @@ type WikiFS struct {
 	changes core.Publisher[files.FSChange]
 	errs    core.Publisher[error]
 	saves   core.Publisher[SaveResult]
+	refused core.Publisher[struct{}]
 
 	mu       sync.Mutex
 	conn     conn
@@ -206,6 +207,19 @@ func (w *WikiFS) SubscribeError(fn func(error)) func() { return w.errs.Subscribe
 // SubscribeSaved registers fn for every accepted save, with its diagnostics.
 // It runs before that save's done.
 func (w *WikiFS) SubscribeSaved(fn func(SaveResult)) func() { return w.saves.Subscribe(fn) }
+
+// Refused tells of a call that the server refused because it does not take the bound
+// token (401): it is over, or was revoked.
+func (w *WikiFS) Refused() *core.Publisher[struct{}] { return &w.refused }
+
+// tokenRefused queues the news that the server refused token, while it is bound.
+func (w *WikiFS) tokenRefused(token string) {
+	w.enqueue(func() {
+		if w.current().token == token {
+			w.refused.Publish(struct{}{})
+		}
+	})
+}
 
 // LastSave returns the latest accepted save, the zero value when none.
 func (w *WikiFS) LastSave() SaveResult {

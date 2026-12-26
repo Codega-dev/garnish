@@ -2,6 +2,7 @@ package wikipage
 
 import (
 	"bytes"
+	"errors"
 	"maps"
 	"net/http"
 	"strings"
@@ -9,7 +10,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/wikifs"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -281,7 +282,7 @@ func TestSignaturesWithoutAProof(t *testing.T) {
 // and is never asked to sign in again for it.
 func TestAnAccountWithoutANameCannotSign(t *testing.T) {
 	proofs := 0
-	r := open(t, setup{opts: Options{SigningProof: func(func(string, error)) { proofs++ }}, srv: func(s *wikifake.Server) {
+	r := open(t, setup{opts: Options{SigningProof: func(func(string, error)) func() { proofs++; return nil }}, srv: func(s *wikifake.Server) {
 		s.Signs = signState(false)
 		s.Signs["cannot_sign"] = map[string]any{"reason": "no_name", "message": "your account has no name", "pages": []any{"about.md"}}
 	}})
@@ -293,7 +294,7 @@ func TestAnAccountWithoutANameCannotSign(t *testing.T) {
 	if sign.Enabled || r.visible("wiki-signatures-title") {
 		t.Error("the dialog offers to sign")
 	}
-	r.press("wiki-signatures-sign")
+	r.tap("wiki-signatures-sign")
 	r.p.sign()
 	if proofs != 0 || r.isOpen("wiki-ask-dialog") || len(r.srv.Requests("sign")) != 0 {
 		t.Error("the person was asked to sign in again")
@@ -307,55 +308,167 @@ func TestAnAccountWithoutANameCannotSign(t *testing.T) {
 	}
 }
 
-// With one, pressing Sign asks, fetches a proof for that call, sends exactly
-// the caller's pages, and keeps nothing.
-func TestSigningTakesAFreshProofEachTime(t *testing.T) {
-	proofs := 0
-	fail := false
-	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) },
-		opts: Options{SigningProof: func(done func(string, error)) {
-			if fail {
-				done("", nil)
-				return
-			}
-			proofs++
-			done("proof-"+itoa(proofs), nil)
-		}}})
+// prover is a host whose person signs in again when the test says so.
+type prover struct {
+	done    []func(string, error) // one for each time it was asked
+	stopped int
+}
+
+func (h *prover) options() Options {
+	return Options{SigningProof: func(done func(string, error)) func() {
+		h.done = append(h.done, done)
+		return func() { h.stopped++ }
+	}}
+}
+
+// signatures opens the dialog about a draft that waits for the person.
+func (r *rig) signatures() {
+	r.Helper()
 	r.draft("d1")
 	r.menu("Signatures…")
 	r.until("the state", func() bool { return r.visible("wiki-sign-view") })
+}
+
+// signs presses Sign and answers the question.
+func (r *rig) signs() {
+	r.Helper()
+	r.press("wiki-signatures-sign")
+	r.press("wiki-ask-ok")
+}
+
+func (r *rig) said(want string) {
+	r.Helper()
+	r.until("the words "+want, func() bool { return strings.Contains(r.text("wiki-sign-note"), want) })
+}
+
+// With one, pressing Sign asks, fetches a proof for that call, sends exactly
+// the caller's pages, and keeps nothing.
+func TestSigningTakesAFreshProofEachTime(t *testing.T) {
+	host := &prover{}
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
+	r.signatures()
 	r.press("wiki-signatures-sign")
 	contains(t, "question", r.text("wiki-ask-body"), "QA lead", "About us")
 	if strings.Contains(r.text("wiki-ask-body"), "Setup") {
 		t.Error("the question names a page that is not this person's to sign")
 	}
-	if proofs != 0 {
-		t.Fatal("a proof was fetched before the person confirmed")
-	}
 	r.press("wiki-ask-cancel")
-	if proofs != 0 || len(r.srv.Requests("sign")) != 0 {
-		t.Fatal("Cancel signed")
+	if len(host.done) != 0 || len(r.srv.Requests("sign")) != 0 {
+		t.Fatal("a proof was fetched before the person confirmed, or Cancel signed")
 	}
 	for i := 1; i <= 2; i++ {
-		r.press("wiki-signatures-sign")
-		r.press("wiki-ask-ok")
-		r.until("the signature", func() bool { return len(r.srv.Requests("sign")) == i && !r.p.review.signing })
-		req := r.srv.Requests("sign")[i-1]
-		if got := req.Header.Get(wikifs.SigningHeader); got != "proof-"+itoa(i) {
+		r.signs()
+		if len(host.done) != i {
+			t.Fatalf("%d proofs asked for, want %d", len(host.done), i)
+		}
+		contains(t, "note", r.text("wiki-sign-note"), "Sign in again in the window")
+		go host.done[i-1]("proof-"+itoa(i), nil) // it comes from another goroutine
+		r.said("You signed 1 page.")
+		reqs := r.srv.Requests("sign")
+		if len(reqs) != i {
+			t.Fatalf("%d calls, want %d", len(reqs), i)
+		}
+		if got := reqs[i-1].Header.Get(wikifs.SigningHeader); got != "proof-"+itoa(i) {
 			t.Errorf("call %d carried %q", i, got)
 		}
-		pages, _ := req.Body["pages"].([]any)
-		if len(pages) != 1 || pages[0].(map[string]any)["fingerprint"] != "v1:aa" || req.Body["title"] != "QA lead" {
-			t.Errorf("signed %v", req.Body)
+		pages, _ := reqs[i-1].Body["pages"].([]any)
+		if len(pages) != 1 || pages[0].(map[string]any)["fingerprint"] != "v1:aa" || reqs[i-1].Body["title"] != "QA lead" {
+			t.Errorf("signed %v", reqs[i-1].Body)
 		}
 	}
-	fail = true
-	r.press("wiki-signatures-sign")
-	r.press("wiki-ask-ok")
-	r.until("the refusal", func() bool { return strings.Contains(r.text("wiki-sign-note"), "Nothing was signed") })
+	r.signs()
+	host.done[2]("", errors.New("the browser blocked the window"))
+	r.said("Nothing was signed: the browser blocked the window.")
 	if len(r.srv.Requests("sign")) != 2 {
 		t.Error("signed without a proof")
 	}
+	stop := r.refuse("sign", http.StatusForbidden, "SIGNING_PROOF_EXPIRED", "the signing proof has expired")
+	defer stop()
+	r.signs()
+	host.done[3]("proof-4", nil)
+	r.said("Nothing was signed: too much time went by")
+}
+
+// After a signature the state is read again. Until it is there a press would be
+// about what has just changed, and the screen moves under the pointer when it comes:
+// the commands are off.
+func TestTheSignaturesWaitUntilTheyAreReadAgain(t *testing.T) {
+	host := &prover{}
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
+	r.signatures()
+	r.signs()
+	r.tap("wiki-signatures-sign") // not twice either
+	read, reads := make(chan struct{}), len(r.srv.Requests("signatures.state"))
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			if op == "signatures.state" {
+				<-read
+			}
+		}
+	})
+	host.done[0]("proof-1", nil)
+	r.until("the state to be asked for", func() bool { return len(r.srv.Requests("signatures.state")) > reads })
+	contains(t, "note", r.text("wiki-sign-note"), "You signed 1 page.")
+	for _, id := range []string{"wiki-signatures-sign", "wiki-signatures-withdraw", "wiki-signatures-request"} {
+		if r.widget(id).(*inputs.Button).Enabled {
+			t.Errorf("%s looks as if a press did something", id)
+		}
+		r.tap(id)
+		if r.isOpen("wiki-ask-dialog") {
+			t.Errorf("%s runs on the old state", id)
+			r.press("wiki-ask-cancel")
+		}
+	}
+	r.p.sign()
+	r.p.withdraw()
+	r.p.requestSignatures()
+	if r.isOpen("wiki-ask-dialog") {
+		t.Error("a command runs on the old state")
+	}
+	close(read)
+	r.said("You signed 1 page.")
+	r.signs()
+	if len(host.done) != 2 {
+		t.Errorf("%d proofs were asked for, want 2", len(host.done))
+	}
+}
+
+// The person can give up waiting, and what comes after that is dropped.
+func TestStopWaitingForTheSignIn(t *testing.T) {
+	host := &prover{}
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
+	r.signatures()
+	if r.visible("wiki-sign-stop") {
+		t.Error("there is something to stop before Sign")
+	}
+	r.signs()
+	r.press("wiki-sign-stop")
+	r.said("Nothing was signed.")
+	host.done[0]("late", nil)
+	r.signs() // it can start again
+	if host.stopped != 1 || len(r.srv.Requests("sign")) != 0 {
+		t.Errorf("stopped %d times, signed %d", host.stopped, len(r.srv.Requests("sign")))
+	}
+	// Another server or person ends it too.
+	r.p.Retarget(Binding{Endpoint: r.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u2"}})
+	host.done[1]("theirs", nil)
+	r.quiet(50 * time.Millisecond)
+	if host.stopped != 2 || len(r.srv.Requests("sign")) != 0 {
+		t.Errorf("somebody else's signature: stopped %d times, signed %d", host.stopped, len(r.srv.Requests("sign")))
+	}
+}
+
+// With the dialog closed a message says how the signature ended.
+func TestSigningGoesOnWithTheDialogClosed(t *testing.T) {
+	host := &prover{}
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
+	r.signatures()
+	r.signs()
+	r.press("wiki-sign-close")
+	host.done[0]("proof-1", nil)
+	r.until("the message", func() bool { return r.note("wiki-sign").Text == "You signed 1 page." })
+	r.menu("Signatures…")
+	r.until("Sign to be on", func() bool { return r.widget("wiki-signatures-sign").(*inputs.Button).Enabled })
 }
 
 // servedStub is a host's drawing of one of the plugin's screens.

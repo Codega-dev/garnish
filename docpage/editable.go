@@ -132,7 +132,7 @@ func (p *Page) guardUndo(ed *editors.Editor) {
 }
 
 // syncMargin hides the comment margin of the tab in front while it is empty and
-// nobody can write in it, and keeps its tables in line with the page's switch. It
+// nobody can write in it, or a narrow page shows something else, and keeps its tables in line with the page's switch. It
 // runs every frame: comments and tables arrive with text from elsewhere.
 func (p *Page) syncMargin() {
 	if p.editorsTabs == nil {
@@ -148,7 +148,8 @@ func (p *Page) syncMargin() {
 	if v, ok := p.editorsTabs.Stack().PageAt(i).(*ProseTabPane); ok {
 		d := v.Comments()
 		if src := p.commentSrcs[d.ID()]; src != nil {
-			if show := p.role() >= discussion.RoleComment || src.Count() > 0; show != d.OwnVisible() {
+			p.narrow.comments = p.role() >= discussion.RoleComment || src.Count() > 0
+			if show := p.narrow.comments && (!p.narrow.on || p.narrow.part == PartComments); show != d.OwnVisible() {
 				d.SetVisible(show)
 			}
 		}

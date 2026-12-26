@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/clock"
 	"github.com/ricochet2200/glimmer/core"
@@ -137,6 +137,14 @@ var Scenes = map[string]func(*Stage){
 		s.p.openSignatures()
 		s.until(func() bool { return s.p.review.signView != nil })
 	},
+	"signing": func(s *Stage) {
+		s.srv.With(func() { s.srv.Signs = sceneSigns })
+		s.p.opts.SigningProof = func(func(string, error)) func() { return func() {} }
+		s.page("d1", "/about.md")
+		s.p.openSignatures()
+		s.until(func() bool { return s.p.review.signView != nil })
+		s.p.sendSignature("d1", "QA lead", nil)
+	},
 	"drafts": func(s *Stage) {
 		s.srv.With(func() {
 			s.srv.Pages["d1"]["about.md"] = sceneDoc("About us", "Changed.")
@@ -148,6 +156,22 @@ var Scenes = map[string]func(*Stage){
 		s.page("d1", "/about.md")
 		s.p.openDrafts()
 		s.until(func() bool { return s.p.review.draftView != nil && s.p.find("wiki-drafts-view").IsVisible() })
+	},
+	"find": func(s *Stage) {
+		s.page("", "/about.md")
+		s.p.Find("setup")
+	},
+	"chat": func(s *Stage) {
+		s.page("", "/about.md")
+		s.p.OfferChat(func() core.Widget {
+			chat := inputs.NewChat("chat")
+			chat.SetPlaceholder("Ask the wiki…")
+			chat.SetStretch(1, 1)
+			chat.AppendMessage(inputs.ChatRoleUser, "How long does the setup take?")
+			chat.AppendMessage(inputs.ChatRoleAssistant, "About ten minutes, says the [setup guide](/guides/setup/).")
+			return chat
+		})
+		s.p.toggleChat()
 	},
 	"history": func(s *Stage) {
 		s.srv.With(func() {

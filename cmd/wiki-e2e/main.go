@@ -1,12 +1,17 @@
 // Command wiki-e2e runs the wiki pages against a real omni server.
 //
 //	go run ./cmd/wiki-e2e [-omni ../omni] [-shots folder] [-run pattern]
+//	go run example.com/garnish/cmd/wiki-e2e [-omni ../omni] [-shots folder] command...
 //
 // It has omni's own end-to-end test set up a server with its auth, git and wiki
 // plugins, a repository and people of every role (TestWikiE2EHold in omni's
 // cmd/omni), and then runs garnish's tests with the build tag wikireal against it:
 // TestRealWiki in wikipage and TestRealWikiEntry in pages. omni's test needs a
 // Postgres server it may create databases on, see OMNI_E2E_DATABASE_URL there.
+//
+// With a command it runs that instead, for another application on wikipage: here, in
+// this program's own environment, with the server's details in GARNISH_WIKI_E2E
+// (package wikireal reads them).
 //
 // **invariant:** nothing is left behind, whatever happens. The tests run in a home
 // folder of their own inside a temporary one. omni's test ends when it is told to,
@@ -30,7 +35,7 @@ import (
 	"syscall"
 	"time"
 
-	"example.com/garnish/internal/wikireal"
+	"example.com/garnish/wikipage/wikireal"
 	"example.com/omni/platform"
 )
 
@@ -41,7 +46,7 @@ func main() {
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := e2e(ctx, *omni, *shots, *run); err != nil {
+	if err := e2e(ctx, *omni, *shots, *run, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "wiki-e2e:", err)
 		os.Exit(1)
 	}
@@ -53,7 +58,7 @@ const (
 	endWithin   = time.Minute      // the server, once told
 )
 
-func e2e(ctx context.Context, omni, shots, run string) (err error) {
+func e2e(ctx context.Context, omni, shots, run string, command []string) (err error) {
 	began := time.Now()
 	root, err := os.Getwd()
 	if err != nil {
@@ -76,11 +81,15 @@ func e2e(ctx context.Context, omni, shots, run string) (err error) {
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
 	bin := func(name string) string { return filepath.Join(tmp, name+".test") }
-	if err := build(ctx, []*exec.Cmd{
-		in(omni, "go", "test", "-c", "-tags", "e2e", "-o", bin("omni"), "./cmd/omni"),
-		in(root, "go", "test", "-c", "-tags", "wikireal", "-o", bin("wikipage"), "./wikipage"),
-		in(root, "go", "test", "-c", "-tags", "wikireal", "-o", bin("pages"), "./pages"),
-	}); err != nil {
+	builds := []*exec.Cmd{in(omni, "go", "test", "-c", "-tags", "e2e", "-o", bin("omni"), "./cmd/omni")}
+	packages := []string{"wikipage", "pages"}
+	if len(command) > 0 {
+		packages = nil
+	}
+	for _, pkg := range packages {
+		builds = append(builds, in(root, "go", "test", "-c", "-tags", "wikireal", "-o", bin(pkg), "./"+pkg))
+	}
+	if err := build(ctx, builds); err != nil {
 		return err
 	}
 	fmt.Printf("built in %v\n", time.Since(began).Round(time.Second))
@@ -92,13 +101,22 @@ func e2e(ctx context.Context, omni, shots, run string) (err error) {
 	defer func() { err = errors.Join(err, stopServer(err != nil)) }()
 	fmt.Printf("the server is up after %v\n", time.Since(began).Round(time.Second))
 
+	theirs := []string{wikireal.Env + "=" + details, wikireal.ShotsEnv + "=" + shots}
+	if len(command) > 0 {
+		cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+		cmd.Env, cmd.Stdout, cmd.Stderr = append(platform.Environ(), theirs...), os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w", command[0], err)
+		}
+		fmt.Printf("done after %v\n", time.Since(began).Round(time.Second))
+		return nil
+	}
 	home := filepath.Join(tmp, "home")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		return err
 	}
-	env := append(platform.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
-		wikireal.Env+"="+details, wikireal.ShotsEnv+"="+shots)
-	for _, pkg := range []string{"wikipage", "pages"} {
+	env := append(append(platform.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache")), theirs...)
+	for _, pkg := range packages {
 		cmd := exec.CommandContext(ctx, bin(pkg), "-test.run", run, "-test.v", "-test.count=1", "-test.timeout", testsWithin.String())
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = filepath.Join(root, pkg), env, os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {

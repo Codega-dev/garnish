@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/collab"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 )
 

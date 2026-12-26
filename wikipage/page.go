@@ -89,6 +89,7 @@ type Page struct {
 	creates string // the folder the New dialog creates in
 	review  reviewDialogs
 	chat    core.Widget
+	phone   phone
 
 	people map[string]string // names by user id, "" for an account without one
 	askMe  bool              // the person's own name is wanted
@@ -103,6 +104,8 @@ type Page struct {
 	live     liveState
 	stopLive context.CancelFunc
 	timers   []timer
+
+	refused core.Publisher[struct{}]
 
 	mu     sync.Mutex
 	posted []func()
@@ -151,6 +154,16 @@ func New(opts Options) *Page {
 // the page before the host knows them. Call it before Wire.
 func (p *Page) SetOptions(o Options) {
 	p.opts = o
+	p.sync()
+}
+
+// OfferChat gives the page its "Ask the wiki" panel, or takes it away with nil, for a
+// host that learns only from the server whether there is one: Options.ChatPanel, later.
+func (p *Page) OfferChat(build func() core.Widget) {
+	if build == nil {
+		p.dropChat()
+	}
+	p.opts.ChatPanel = build
 	p.sync()
 }
 
@@ -288,10 +301,21 @@ func (p *Page) SetViewer(v Viewer) {
 	p.docs.AuthorChanged()
 }
 
+// Refused tells of a call that the server refused because it does not take the
+// binding's token: it is over, or was revoked. Package wikihost makes sure and tells
+// the application.
+func (p *Page) Refused() *core.Publisher[struct{}] { return &p.refused }
+
+// Find asks for a page by its title or address, starting from query.
+func (p *Page) Find(query string) { p.openFind(query) }
+
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
+	p.dropSigning()
+	p.dropChat() // it shows what the person before asked
 	p.bind = b
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
+	p.wiki.Refused().Subscribe(p.refused.Publish)
 	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
 	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
@@ -332,6 +356,7 @@ func (p *Page) load() {
 }
 
 func (p *Page) close() {
+	p.dropSigning()
 	if p.stopLive != nil {
 		p.stopLive()
 		p.stopLive = nil
@@ -685,6 +710,7 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 // clean URL, a slug or a path, with a heading after "#".
 func (p *Page) OpenHref(href string) {
 	p.start()
+	p.uncover()
 	p.openHrefFrom("/_index.md", href)
 }
 
@@ -725,6 +751,12 @@ func (p *Page) poll() {
 	}
 	p.wiki.Poll()
 	p.lookUpMe()
+	if n, c := p.docs.Narrow(), p.docs.HasComments(); p.bar != nil && (n != p.bar.narrow || c != p.bar.comments) {
+		if p.bar.comments = c; n != p.bar.narrow {
+			p.bar.arrange(n)
+		}
+		p.sync()
+	}
 	// A folder that opens can bring the row of the page in front into view. A row
 	// somebody has gone to with the keyboard stays theirs.
 	if fe := p.docs.Explorer(); fe != nil {
