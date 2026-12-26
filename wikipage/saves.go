@@ -486,6 +486,7 @@ func (p *Page) savedPages(heard int) {
 	for file := range r.Versions {
 		delete(p.heads, file)
 	}
+	clear(p.langs)
 	if !r.Pushed {
 		p.opts.Notify.Info("wiki-push", "Saved on the wiki. It has not reached the repository yet.")
 	}

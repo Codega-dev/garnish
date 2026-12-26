@@ -48,6 +48,7 @@ host.
 | `Routes` | an address for every page | no addresses |
 | `ServedView` | draws the plugin's own drafts, history and signatures screens | the page's own, with the same ids, columns and commands |
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
+| `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
@@ -69,8 +70,35 @@ In a window narrower than `core.BreakpointSm` one part of the page shows at a ti
 
 - the dialogs take the width there is, and Drafts and Page history have their list above
   the rest;
+- the choice of languages is a picture without a name, and beside Publish it is in the ⋮
+  menu;
 - "Ask the wiki" is in the ⋮ menu, so that the draft's name keeps its room. The chat
   covers the page, with a button that closes it, and a link to a page closes it too.
+
+## Languages
+
+A wiki with a folder per language
+([omni's rules](../../../../omni/docs/kb/plugins/wiki/wiki.md#languages)) is shown in one
+at a time. The bar has a button that names it, and its menu the others, each in itself;
+in a wiki with one language there is no button.
+
+- **The page list** is the language's own, without its folder. A new page or a move to
+  the top goes into that folder. A page nobody translated is not listed.
+- **Switching** takes the page in front along: to its translation, or to the default
+  language's page when there is none, and the bar says so. Unsaved text stays in its tab,
+  and a draft stays open.
+- **A page in another language than the chosen one**, reached by a link or an address,
+  says so and offers its translation when there is one. The list stays as it is.
+- **An older translation** (its source changed after it did) says so in the bar, and in
+  the menu of languages.
+- **The choice** is remembered on this computer or in this browser. Until there is one the
+  browser's or the system's preferred languages count, then the wiki's default.
+- **Links** are offered without the language where they lead to the page without it, so
+  that a translated page can keep them.
+
+The languages of a page are asked for once it is in front (`wiki.languages`), and not at
+all in a wiki with one. A role from before that handler loses the notices and, on
+switching, the way to the translation: the front page of the language is shown then.
 
 ## Drafts
 

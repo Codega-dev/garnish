@@ -45,6 +45,9 @@ type Options struct {
 	// for the person: it follows "Nothing was signed: ". cancel gives up waiting,
 	// for the button that lets them. Nil leaves Sign disabled.
 	SigningProof func(done func(proof string, err error)) (cancel func())
+	// App names the application, in lower case: what a person chose is kept under it
+	// (app/userstore). "" is "garnish".
+	App string
 	// SaveFile stores a file the person asked for. Nil asks where to save it on
 	// the desktop and downloads it in the browser.
 	SaveFile func(name string, data []byte, done func(error))

@@ -25,6 +25,7 @@ type treeNode struct {
 	Title    string     `json:"title"`
 	Hidden   bool       `json:"hidden"`
 	Children []treeNode `json:"children"`
+	Folder   string     `json:"folder"`        // a folder's path, absent from an older plugin
 	Page     string     `json:"page"`          // a folder's own page, repo path
 	Shadowed string     `json:"shadowed_page"` // its index.md, when _index.md wins
 }
@@ -43,6 +44,28 @@ type wikiTree struct {
 	// complete says every folder page is named: dirs' page and shadowed are the
 	// whole truth. An older plugin's tree is not.
 	complete bool
+	// lang is the language the tree is in and langs are all the wiki has, the default
+	// first; none in a wiki with one language.
+	lang  string
+	langs []Language
+}
+
+// home is the folder that "/" shows: the language's own in a wiki with languages.
+func (t *wikiTree) home() string {
+	for _, l := range t.langs {
+		if l.Code == t.lang {
+			return l.Folder
+		}
+	}
+	return "/"
+}
+
+// dir is what t has of the folder at p. The language's own folder is "/".
+func (t *wikiTree) dir(p string) *dirListing {
+	if p == t.home() {
+		p = "/"
+	}
+	return t.dirs[p]
 }
 
 // treeState caches one ref's tree and where its links lead.
@@ -77,16 +100,19 @@ func (t *wikiTree) add(dir string, depth int, nodes []treeNode) {
 		folder := len(n.Children) > 0 || n.Slug == "" || isIndex(n.Slug)
 		if !folder {
 			name := path.Base(n.Slug) + ".md"
-			p := path.Join(dir, name)
+			p := "/" + n.Slug + ".md"
 			l.entries = append(l.entries, files.FileEntry{Path: p, Name: name, Label: n.Title, Dimmed: n.Hidden})
 			t.pages = append(t.pages, newPage(n.Slug, n.Title, n.Hidden))
 			continue
 		}
-		name := folderName(n, depth)
-		if name == "" {
-			continue
+		p := cleanPath(n.Folder)
+		if n.Folder == "" {
+			name := folderName(n, depth)
+			if name == "" {
+				continue
+			}
+			p = path.Join(dir, name)
 		}
-		p := path.Join(dir, name)
 		sub := &dirListing{}
 		if slug := n.pageSlug(); slug != "" {
 			sub.page = "/" + slug + ".md"
@@ -96,7 +122,7 @@ func (t *wikiTree) add(dir string, depth int, nodes []treeNode) {
 			sub.shadowed = cleanPath(n.Shadowed)
 		}
 		t.dirs[p] = sub
-		l.entries = append(l.entries, files.FileEntry{Path: p, Name: name, IsDir: true, Label: n.Title, Dimmed: n.Hidden})
+		l.entries = append(l.entries, files.FileEntry{Path: p, Name: path.Base(p), IsDir: true, Label: n.Title, Dimmed: n.Hidden})
 		t.add(p, depth+1, n.Children)
 	}
 }
@@ -134,23 +160,39 @@ func folderName(n treeNode, depth int) string {
 	return ""
 }
 
-// fetchTree reads ref's tree from the server, hidden pages included.
+// fetchTree reads ref's tree from the server, hidden pages included: the language's
+// that is chosen, or with whole every folder as it is.
 //
 // The root folder page is in the answer. When it is not, there is none, or the
 // plugin is an older one that leaves it out: nothing in such an answer names a
 // folder page, so the two possible names are asked for.
-func (w *WikiFS) fetchTree(c conn, ref files.Ref) (*wikiTree, error) {
+func (w *WikiFS) fetchTree(c conn, ref files.Ref, lang string, whole bool) (*wikiTree, error) {
 	var out struct {
-		Nodes []treeNode `json:"nodes"`
-		Root  *treeNode  `json:"root"`
+		Nodes     []treeNode `json:"nodes"`
+		Root      *treeNode  `json:"root"`
+		Lang      string     `json:"lang"`
+		Languages []Language `json:"languages"`
 	}
-	if err := w.call(c, "tree", map[string]any{"draft": string(ref), "include_hidden": true}, &out); err != nil {
+	req := map[string]any{"draft": string(ref), "include_hidden": true}
+	if lang != "" {
+		req["lang"] = lang
+	}
+	if whole {
+		req["files"] = true
+	}
+	if err := w.call(c, "tree", req, &out); err != nil {
 		return nil, err
 	}
 	root := &dirListing{}
 	t := &wikiTree{dirs: map[string]*dirListing{"/": root}}
+	if !whole {
+		t.lang, t.langs = out.Lang, out.Languages
+		for i := range t.langs {
+			t.langs[i].Folder = cleanPath(t.langs[i].Folder)
+		}
+	}
 	yes, no := namesPages(out.Nodes)
-	t.complete = w.isModern(c, (yes || out.Root != nil) && !no)
+	t.complete = w.isModern(c, (yes || out.Root != nil || len(out.Languages) > 0) && !no)
 	if out.Root != nil {
 		if slug := out.Root.pageSlug(); slug != "" {
 			root.page = "/" + slug + ".md"
@@ -232,9 +274,9 @@ func (w *WikiFS) treeLocked(ref files.Ref) *treeState {
 // startFlightLocked fetches for f. An answer for a flight that was replaced is
 // dropped. **Requires:** mu held.
 func (w *WikiFS) startFlightLocked(ref files.Ref, f *flight) {
-	c := w.conn
+	c, lang := w.conn, w.lang
 	go func() {
-		t, err := w.fetchTree(c, ref)
+		t, err := w.fetchTree(c, ref, lang, false)
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		st := w.trees[ref]
@@ -243,7 +285,7 @@ func (w *WikiFS) startFlightLocked(ref files.Ref, f *flight) {
 		}
 		st.flight = nil
 		if err == nil {
-			st.tree, st.fresh = t, true
+			st.tree, st.fresh, w.menu = t, true, *t
 		}
 		w.queueTreeLocked(ref, st, f.waiters, t, err)
 	}()
@@ -334,12 +376,18 @@ func (w *WikiFS) listing(t *wikiTree, ref files.Ref, dir string) ([]files.FileEn
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.folders[ref] = slices.DeleteFunc(w.folders[ref], func(f string) bool { return t.dirs[f] != nil })
+	if dir == t.home() {
+		dir = "/"
+	}
 	l := t.dirs[dir]
 	entries := []files.FileEntry{}
 	if l != nil && ref != "" {
 		entries = append(entries, l.entries...)
 	} else if l != nil {
 		entries = append(entries, t.shown(dir)...)
+	}
+	if dir == "/" {
+		dir = t.home() // where what is made in it goes
 	}
 	known := l != nil
 	seen := map[string]bool{}
@@ -371,7 +419,7 @@ func (w *WikiFS) mkdir(ref files.Ref, p string, done func(error)) {
 	switch st := w.trees[ref]; {
 	case ref == "":
 		err = ErrNoDraft
-	case slices.Contains(w.folders[ref], dir), st != nil && st.fresh && st.tree.dirs[dir] != nil:
+	case slices.Contains(w.folders[ref], dir), st != nil && st.fresh && st.tree.dir(dir) != nil:
 		err = &fs.PathError{Op: "mkdir", Path: dir, Err: fs.ErrExist}
 	default:
 		w.folders[ref] = append(w.folders[ref], dir)
@@ -401,7 +449,7 @@ func (w *WikiFS) FolderPageAt(p string, ref files.Ref) (string, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if st := w.trees[ref]; st != nil && st.tree != nil {
-		if l := st.tree.dirs[cleanPath(p)]; l != nil && l.page != "" {
+		if l := st.tree.dir(cleanPath(p)); l != nil && l.page != "" {
 			return l.page, true
 		}
 	}

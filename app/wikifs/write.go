@@ -226,7 +226,7 @@ func (pl *plan) read(p string) (pageAnswer, error) {
 // folder pages of a folder that has two included. A tree that does not name
 // them all (an older plugin's) is completed by asking for each name.
 func (pl *plan) under(dir string) ([]string, error) {
-	t, err := pl.w.fetchTree(pl.j.conn, pl.j.draft)
+	t, err := pl.w.fetchTree(pl.j.conn, pl.j.draft, "", true)
 	if err != nil {
 		return nil, err
 	}
@@ -640,8 +640,7 @@ func (w *WikiFS) succeed(j *writeJob, pl *plan, ans saveAnswer) {
 	if same {
 		if len(j.ops) == 1 && j.ops[0].Kind == files.BatchWrite {
 			p := cleanPath(j.ops[0].Path)
-			if st := w.trees[j.draft]; st != nil && st.tree != nil && !isIndex(strings.TrimSuffix(p, ".md")) &&
-				slices.ContainsFunc(st.tree.pages, func(pg Page) bool { return pg.Path == p }) {
+			if st := w.trees[j.draft]; st != nil && st.tree != nil && !isIndex(strings.TrimSuffix(p, ".md")) && st.tree.lists(path.Dir(p), p) {
 				change = files.FSChange{Kind: files.FSChangeWrite, Path: p}
 			}
 		}

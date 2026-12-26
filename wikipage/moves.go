@@ -39,7 +39,7 @@ func (p *Page) renameEntry(e files.FileEntry, name string) error {
 
 // moveEntries is the explorer's drag of rows onto a folder.
 func (p *Page) moveEntries(es []files.FileEntry, dir string) error {
-	p.relocate(es, func(e files.FileEntry) string { return path.Join(dir, path.Base(e.Path)) })
+	p.relocate(es, func(e files.FileEntry) string { return path.Join(p.folderShown(dir), path.Base(e.Path)) })
 	return nil
 }
 
@@ -215,7 +215,7 @@ func (p *Page) rewrite(c *change, links []wikifs.InboundLink) {
 					if to == "" {
 						return ""
 					}
-					target := wikifs.CleanURL(wikifs.Slug(to))
+					target := p.wiki.LinkTo(l.From, to)
 					if a := wikifs.AnchorFromHref(l.Target); a != "" {
 						target += "#" + a
 					}

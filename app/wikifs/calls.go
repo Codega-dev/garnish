@@ -227,11 +227,11 @@ func (w *WikiFS) Inbound(ref files.Ref, paths []string, done func([]InboundLink,
 	})
 }
 
-// PagesUnder lists every page beneath folder dir at ref, folder pages included,
-// from the current tree.
+// PagesUnder lists every page beneath folder dir at ref, folder pages included. A
+// tree that is one language's need not have them all, so then the whole one is read.
 func (w *WikiFS) PagesUnder(ref files.Ref, dir string, done func([]string, error)) {
 	dir = cleanPath(dir)
-	w.loadTree(ref, func(t *wikiTree, err error) {
+	under := func(t *wikiTree, err error) {
 		if err != nil {
 			done(nil, err)
 			return
@@ -249,6 +249,22 @@ func (w *WikiFS) PagesUnder(ref files.Ref, dir string, done func([]string, error
 		}
 		slices.Sort(out)
 		done(out, nil)
+	}
+	w.loadTree(ref, func(t *wikiTree, err error) {
+		if err != nil || t.whole() {
+			under(t, err)
+			return
+		}
+		c := w.current()
+		go func() {
+			all, err := w.fetchTree(c, ref, "", true)
+			w.enqueue(func() {
+				if !w.bound(c) {
+					err = ErrServerSwitched
+				}
+				under(all, err)
+			})
+		}()
 	})
 }
 

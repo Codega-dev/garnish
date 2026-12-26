@@ -44,9 +44,9 @@ func (l linker) SuggestLinks(query string, limit int) []editors.LinkSuggestion {
 	q := strings.ToLower(strings.TrimSpace(query))
 	var starts, rest []editors.LinkSuggestion
 	for _, pg := range l.p.pages() {
-		s := editors.LinkSuggestion{Target: pg.URL, Title: pg.Title}
+		s := editors.LinkSuggestion{Target: l.p.wiki.LinkTo(l.path, pg.Path), Title: pg.Title}
 		switch {
-		case strings.HasPrefix(strings.ToLower(pg.URL), q):
+		case strings.HasPrefix(strings.ToLower(s.Target), q), strings.HasPrefix(strings.ToLower(pg.URL), q):
 			starts = append(starts, s)
 		case strings.Contains(strings.ToLower(pg.URL), q), strings.Contains(strings.ToLower(pg.Title), q):
 			rest = append(rest, s)
@@ -255,22 +255,29 @@ func resolveHref(from, href string, pages []wikifs.Page) (string, bool) {
 	return "", false
 }
 
+// listedTarget is resolveHref for a page the link surely leads to.
+func (p *Page) listedTarget(from, href string, pages []wikifs.Page) (string, bool) {
+	at, ok := resolveHref(from, href, pages)
+	return at, ok && p.wiki.SureLink(from, at)
+}
+
 // linkTarget is the page a link written in the page at from leads to, as far as it is
 // known here: from the list of pages, else from the server's earlier answer. known
 // with "" is a link that leads nowhere.
 func (p *Page) linkTarget(from, href string) (pagePath string, known bool) {
-	if at, ok := resolveHref(from, href, p.pages()); ok {
+	if at, ok := p.listedTarget(from, href, p.pages()); ok {
 		return at, true
 	}
 	return p.wiki.LinkTarget(p.ref, from, href)
 }
 
 // resolve finds the page a link written in the page at from leads to, asking the
-// server when pages, the list of them, does not have it. done runs unless another draft is shown by then.
+// server when pages, the list of them, does not have it. done runs unless another draft
+// is shown by then.
 //
 // **On a link that leads to no page:** fs.ErrNotExist.
 func (p *Page) resolve(from, href string, pages []wikifs.Page, done func(pagePath string, err error)) {
-	if at, ok := resolveHref(from, href, pages); ok {
+	if at, ok := p.listedTarget(from, href, pages); ok {
 		done(at, nil)
 		return
 	}

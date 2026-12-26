@@ -201,20 +201,20 @@ func (p *Page) followHere(pl place) {
 		if p.ref != ref {
 			return
 		}
-		guess := guessPath("/_index.md", pl.href)
+		guess := guessPath(p.frontPage(), pl.href)
 		if err != nil {
 			show(guess, false)
 			return
 		}
 		// An address from before the pages owned them all.
 		old, was := strings.CutPrefix(pl.href, "/wiki/")
-		if _, ok := resolveHref("/_index.md", pl.href, pages); !ok && was {
-			if pagePath, ok := resolveHref("/_index.md", "/"+old, pages); ok {
+		if _, ok := resolveHref(p.frontPage(), pl.href, pages); !ok && was {
+			if pagePath, ok := resolveHref(p.frontPage(), "/"+old, pages); ok {
 				show(pagePath, false)
 				return
 			}
 		}
-		p.resolve("/_index.md", pl.href, pages, func(pagePath string, err error) {
+		p.resolve(p.frontPage(), pl.href, pages, func(pagePath string, err error) {
 			if err != nil {
 				show(guess, errors.Is(err, fs.ErrNotExist))
 				return

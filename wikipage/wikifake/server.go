@@ -82,6 +82,8 @@ type Server struct {
 	// Languages are the language folders (WIKI_LANGUAGE_FOLDERS), the default first;
 	// none for a wiki with one language.
 	Languages []string
+	// Older are the translations that have not changed since their source did.
+	Older []string
 	// NoLinks answers wiki.page as the plugin did before it followed links.
 	NoLinks bool
 	// Answer may replace an answer; ok false means the usual one.
@@ -353,7 +355,7 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 	}
 	if s.ReadOnly {
 		switch op {
-		case "tree", "page", "meta_schema", "page_path", "inbound", "views.describe", "pdf":
+		case "tree", "page", "languages", "meta_schema", "page_path", "inbound", "views.describe", "pdf":
 		case "access":
 			return map[string]any{"read": true, "edit": false, "publish": false}, nil
 		default:
@@ -362,12 +364,13 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 	}
 	switch op {
 	case "tree":
-		out := map[string]any{"nodes": nodes(branch, "")}
-		if page := folderPage(branch, ""); page != "" {
-			title, hidden := front(branch[page])
-			out["root"] = map[string]any{"slug": strings.TrimSuffix(page, ".md"), "title": title, "hidden": hidden, "page": page}
+		files, _ := req["files"].(bool)
+		return s.tree(branch, str(req, "lang"), files), nil
+	case "languages":
+		if _, ok := branch[p]; !ok {
+			return refusal{"NOT_FOUND", "wiki: page not found: " + p}, nil
 		}
-		return out, nil
+		return s.languages(branch, p), nil
 	case "page":
 		if href := str(req, "link"); href != "" && !s.NoLinks {
 			if p = s.target(branch, str(req, "from"), href); p == "" {
@@ -578,15 +581,19 @@ func nodes(branch map[string]string, dir string) []map[string]any {
 		}
 	}
 	for name := range dirs {
-		n := map[string]any{"slug": "", "title": name, "collapsed": true, "children": nodes(branch, dir+name+"/")}
+		n := map[string]any{"slug": "", "title": name, "folder": dir + name, "collapsed": true, "children": nodes(branch, dir+name+"/")}
 		if page := folderPage(branch, dir+name+"/"); page != "" {
 			title, hidden := front(branch[page])
 			n["slug"], n["title"], n["hidden"], n["page"] = strings.TrimSuffix(page, ".md"), title, hidden, page
 		}
 		out = append(out, n)
 	}
-	slices.SortFunc(out, func(a, b map[string]any) int { return strings.Compare(a["title"].(string), b["title"].(string)) })
+	slices.SortFunc(out, byTitle)
 	return out
+}
+
+func byTitle(a, b map[string]any) int {
+	return strings.Compare(a["title"].(string), b["title"].(string))
 }
 
 // link is one [text](target) of a page.

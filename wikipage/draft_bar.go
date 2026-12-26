@@ -30,10 +30,12 @@ type DraftBar struct {
 	status   *inputs.Label
 	pill     *editors.DiagnosticsPill
 	menu     *inputs.Menu
+	langs    *inputs.Menu
 	shown    *notice
 	buttons  [3]*inputs.Button
 	narrow   bool // the page shows one part at a time, see arrange
 	comments bool // the document in front can have some
+	crowded  bool // no room for the languages, which are in the menu then
 	pickW    int  // the picker's width on a wide page
 }
 
@@ -67,7 +69,9 @@ func newDraftBar(p *Page) *DraftBar {
 	for i, id := range []string{"wiki-notice-first", "wiki-notice-second", "wiki-notice-third"} {
 		b.buttons[i], _ = core.FindByID(b, id).(*inputs.Button)
 	}
+	b.button("wiki-language").SetStartIcon("language") // the designed file only has icons in place of a text
 	b.menu = inputs.NewMenu("wiki-more-menu", nil)
+	b.langs = inputs.NewMenu("wiki-language-menu", nil)
 	return b
 }
 
@@ -148,6 +152,15 @@ func (p *Page) sync() {
 	below := core.FindByID(b, "wiki-status-below").(*inputs.Label)
 	below.SetText(text)
 	below.SetVisible(b.narrow && text != "")
+	langs, lang := p.languages()
+	pick := b.button("wiki-language")
+	b.crowded = len(langs) > 1 && b.narrow && p.ref != "" && p.access.Publish
+	pick.SetVisible(len(langs) > 1 && !b.crowded)
+	pick.SetTooltip("Language: " + p.languageName(lang))
+	if pick.SetText(p.languageName(lang)); b.narrow {
+		pick.SetText("")
+	}
+	p.askLanguages()
 	b.button("wiki-show-comments").SetVisible(b.narrow && b.comments)
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit)
 	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
@@ -174,7 +187,7 @@ func (p *Page) notice() *notice {
 		return &notice{severity: inputs.NoticeWarning, text: "You can only read for now: what you may do here could not be found out (" + plain(p.accessErr) + ").",
 			actions: []noticeAction{{"Try again", p.loadAccess}}}
 	}
-	return nil
+	return p.languageNotice()
 }
 
 func (b *DraftBar) show(n *notice) {
@@ -249,6 +262,16 @@ func (b *DraftBar) edit()    { b.page.openEdit() }
 func (b *DraftBar) publish() { b.page.publish() }
 func (b *DraftBar) ask()     { b.page.toggleChat() }
 
+// language opens the choice of languages, below the button it is asked for with.
+func (b *DraftBar) language() {
+	at := "wiki-language"
+	if b.crowded {
+		at = "wiki-more"
+	}
+	b.langs.SetItems(b.page.languageItems())
+	b.langs.ShowAnchored(b.button(at))
+}
+
 func (b *DraftBar) more() {
 	b.menu.SetItems(b.page.menuItems())
 	b.menu.ShowAnchored(b.button("wiki-more"))
@@ -260,6 +283,10 @@ func (p *Page) menuItems() []menus.MenuItem {
 	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
 	if p.opts.ChatPanel != nil && p.bar.narrow {
 		items = append(items, menus.MenuItem{Label: "Ask the wiki", OnClick: p.toggleChat})
+	}
+	if p.bar.crowded {
+		_, now := p.languages()
+		items = append(items, menus.MenuItem{Label: "Language: " + p.languageName(now) + "…", IconName: "language", OnClick: p.bar.language})
 	}
 	if p.canEdit() {
 		items = append(items, menus.MenuItem{Label: "New page…", IconName: theme.IconAdd, OnClick: func() { p.openNew(p.folderInFront(), "", false) }},
@@ -290,6 +317,9 @@ func (p *Page) statusText() string {
 		parts = append(parts, text)
 	}
 	if text := p.reviewsWaiting(); text != "" {
+		parts = append(parts, text)
+	}
+	if text := p.olderText(); text != "" {
 		parts = append(parts, text)
 	}
 	switch {

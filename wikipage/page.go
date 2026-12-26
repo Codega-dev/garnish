@@ -71,7 +71,8 @@ type Page struct {
 	schema *editors.MetaSchema
 	groups []string
 	metas  map[string]*editors.MetaPanel
-	heads  map[string][]heading // headings of pages asked about
+	heads  map[string][]heading      // headings of pages asked about
+	langs  map[string]*pageLanguages // of pages asked about
 	// linkTyped is the link target to ask the server about when no other follows it.
 	linkTyped string
 
@@ -130,6 +131,7 @@ func New(opts Options) *Page {
 		created:    map[files.Ref]bool{},
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
+		langs:      map[string]*pageLanguages{},
 		people:     map[string]string{},
 	}
 	p.SetSelf(p)
@@ -317,6 +319,7 @@ func (p *Page) connect(b Binding) {
 	p.dropChat() // it shows what the person before asked
 	p.bind = b
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
+	p.wiki.SetLanguage(p.wantedLanguage())
 	p.wiki.Refused().Subscribe(p.refused.Publish)
 	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
@@ -384,7 +387,7 @@ func (p *Page) useRef(ref files.Ref) {
 	p.newRef, p.opening = true, opening{}
 	p.reading, p.wanted = map[string]bool{}, ""
 	p.pictures, p.sending = nil, nil
-	p.metas, p.heads = map[string]*editors.MetaPanel{}, map[string][]heading{}
+	p.metas, p.heads, p.langs = map[string]*editors.MetaPanel{}, map[string][]heading{}, map[string]*pageLanguages{}
 	p.applyMode()
 	p.unlisted = nil
 	backend := &pageFS{View: p.view, p: p}
@@ -509,12 +512,15 @@ func (p *Page) pages() []wikifs.Page {
 	return list
 }
 
-// PageTitle is a page's title, or for a page not listed its name.
+// PageTitle is a page's title, or for a page neither listed nor read its name.
 func (p *Page) PageTitle(pagePath string) string {
 	for _, pg := range p.pages() {
 		if pg.Path == pagePath && pg.Title != "" {
 			return pg.Title
 		}
+	}
+	if t := p.wiki.ReadTitle(pagePath, p.ref); t != "" {
+		return t
 	}
 	base := strings.TrimSuffix(path.Base(pagePath), ".md")
 	if base == "_index" || base == "index" {
@@ -713,14 +719,19 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 func (p *Page) OpenHref(href string) {
 	p.start()
 	p.uncover()
-	p.openHrefFrom("/_index.md", href)
+	p.openHrefFrom("", href)
 }
 
+// openHrefFrom opens the page a link leads to when it is written in the page at from,
+// "" for the front page.
 func (p *Page) openHrefFrom(from, href string) {
 	ref := p.ref
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref {
 			return
+		}
+		if from == "" {
+			from = p.frontPage()
 		}
 		anchor := wikifs.AnchorFromHref(href)
 		if err != nil {

@@ -34,6 +34,11 @@ func (draftBar *DraftBar) Build() {
 	wiki_draft_pick := inputs.NewComboBox("wiki-draft-pick", []string{})
 	wiki_draft_pick.SetFixedSize(theme.Active().Tokens.Space(55), 0)
 	wiki_bar.AddChild(wiki_draft_pick)
+	wiki_language := inputs.NewButton("wiki-language", "")
+	catalog.ApplyVariant(wiki_language, "Button", "Text")
+	wiki_language.SetVisible(false)
+	wiki_language.SetTooltip("Language")
+	wiki_bar.AddChild(wiki_language)
 	wiki_status := inputs.NewLabel("wiki-status", "")
 	wiki_status.Typography = theme.UITextStyleCaption
 	wiki_status.Wrap = true
@@ -107,6 +112,7 @@ func (draftBar *DraftBar) Build() {
 	wiki_show_pages.SubscribeClicked(func() { draftBar.showPages() })
 	wiki_show_comments.SubscribeClicked(func() { draftBar.showComments() })
 	wiki_draft_pick.SubscribeChanged(func(v inputs.ComboChangeEvent) { draftBar.picked(v) })
+	wiki_language.SubscribeClicked(func() { draftBar.language() })
 	wiki_edit.SubscribeClicked(func() { draftBar.edit() })
 	wiki_publish.SubscribeClicked(func() { draftBar.publish() })
 	wiki_ask.SubscribeClicked(func() { draftBar.ask() })

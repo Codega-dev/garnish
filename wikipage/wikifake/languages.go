@@ -56,3 +56,66 @@ func (s *Server) fileAt(branch map[string]string, p string) string {
 	}
 	return ""
 }
+
+// names are the languages' names, in themselves.
+var names = map[string]string{"en": "English", "de": "Deutsch", "fr": "Français"}
+
+// tree is wiki.tree's answer: the menu of the language wanted, or every folder.
+func (s *Server) tree(branch map[string]string, want string, files bool) map[string]any {
+	out := map[string]any{"nodes": nodes(branch, "")}
+	root := func(dirs ...string) {
+		for _, dir := range dirs {
+			if page := folderPage(branch, dir); page != "" {
+				title, hidden := front(branch[page])
+				out["root"] = map[string]any{"slug": strings.TrimSuffix(page, ".md"), "title": title, "hidden": hidden, "page": page}
+				return
+			}
+		}
+	}
+	if len(s.Languages) == 0 {
+		root("")
+		return out
+	}
+	lang := s.Languages[0]
+	for _, w := range strings.Split(want, ",") {
+		if slices.Contains(s.Languages, w) {
+			lang = w
+			break
+		}
+	}
+	langs := []any{}
+	for _, code := range s.Languages {
+		langs = append(langs, map[string]any{"code": code, "name": names[code], "folder": code})
+	}
+	out["lang"], out["languages"] = lang, langs
+	if files {
+		root("")
+		return out
+	}
+	rest := []map[string]any{}
+	for _, n := range nodes(branch, "") {
+		if f, _ := n["folder"].(string); !slices.Contains(s.Languages, f) {
+			rest = append(rest, n)
+		}
+	}
+	list := append(nodes(branch, lang+"/"), rest...)
+	slices.SortFunc(list, byTitle)
+	out["nodes"] = list
+	root(lang+"/", s.Languages[0]+"/", "")
+	return out
+}
+
+// languages is wiki.languages' answer for the page at p.
+func (s *Server) languages(branch map[string]string, p string) map[string]any {
+	lang, list := s.language(p), []any{}
+	if lang != "" {
+		at := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(p, lang+"/"), ".md"), "-"+lang)
+		at = strings.TrimSuffix(strings.TrimSuffix("/"+at, "/_index"), "/index")
+		for _, code := range s.Languages {
+			if file := s.fileAt(branch, path.Join(code, at)); file != "" {
+				list = append(list, map[string]any{"code": code, "path": file, "older": code != s.Languages[0] && slices.Contains(s.Older, file)})
+			}
+		}
+	}
+	return map[string]any{"path": p, "lang": lang, "languages": list}
+}

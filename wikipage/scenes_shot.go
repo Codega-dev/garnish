@@ -131,6 +131,23 @@ var Scenes = map[string]func(*Stage){
 		s.p.OpenHref("/guides/instal/")
 		s.until(func() bool { return s.p.missing != nil })
 	},
+	"language": func(s *Stage) {
+		s.srv.With(func() { s.srv.Older = []string{"de/tides.md"} })
+		s.inGerman()
+		s.page("", "/de/tides.md")
+		s.until(func() bool { return s.p.olderText() != "" })
+	},
+	"language-menu": func(s *Stage) {
+		s.srv.With(func() { s.srv.Older = []string{"de/tides.md"} })
+		s.page("", "/en/tides.md")
+		s.until(func() bool { l := s.p.langs[s.p.active]; return l != nil && l.in })
+		s.p.bar.language()
+	},
+	"not-translated": func(s *Stage) {
+		s.inGerman()
+		s.page("d1", "/en/ropes.md")
+		s.until(func() bool { return s.p.languageNotice() != nil })
+	},
 	"signatures": func(s *Stage) {
 		s.srv.With(func() { s.srv.Signs = sceneSigns })
 		s.page("d1", "/about.md")
@@ -254,8 +271,36 @@ type Stage struct {
 	w, h int
 }
 
+// inGerman shows the wiki in German, as after a choice that is not kept.
+func (s *Stage) inGerman() {
+	s.p.wiki.SetLanguage("de")
+	s.p.loadPages()
+	s.until(func() bool { _, now := s.p.languages(); return now == "de" })
+}
+
+// languageScenes are the scenes of a wiki in three languages.
+var languageScenes = []string{"language", "language-menu", "not-translated"}
+
+func scenePagesInLanguages() map[string]string {
+	return map[string]string{
+		"en/_index.md":        sceneDoc("Harbour", "Start with the [tides](/tides/)."),
+		"en/tides.md":         sceneDoc("Tides", "Twice a day the water comes and goes.\n\n## High water\n\nAt noon today."),
+		"en/ropes.md":         sceneDoc("Ropes", "Coil them after use."),
+		"en/boats/_index.md":  sceneDoc("Wooden boats", "All boats."),
+		"en/boats/dory.md":    sceneDoc("Dory", "A small boat."),
+		"de/_index.md":        sceneDoc("Hafen", "Zuerst die [Gezeiten](/tides/)."),
+		"de/tides.md":         sceneDoc("Gezeiten", "Zweimal am Tag kommt und geht das Wasser. Siehe [Taue](/ropes/).\n\n## Hochwasser\n\nHeute Mittag."),
+		"de/harbourmaster.md": sceneDoc("Hafenmeister", "Im Haus am Kai."),
+		"de/lamps.md":         sceneDoc("Ampeln", "Rot und grün."),
+		"de/boats/_index.md":  sceneDoc("Holzboote", "Alle Boote."),
+		"de/boats/dory.md":    sceneDoc("Dory", "Ein kleines Boot."),
+		"fr/_index.md":        sceneDoc("Port", "Le port."),
+	}
+}
+
 // Scene builds the page in the named state, w by h pixels.
 func Scene(name string, w, h int) *Page {
+	systemLanguages = func() string { return "" } // a picture is the same everywhere
 	pages := map[string]string{
 		"_index.md":        sceneDoc("Welcome", "Start with the [setup guide](/guides/setup/)."),
 		"about.md":         sceneDoc("About us", "Who we are."),
@@ -265,7 +310,13 @@ func Scene(name string, w, h int) *Page {
 		"guides/tools.md":  sceneDoc("Tools", "See the [setup guide](/guides/setup/#next-steps)."),
 		"guides/secret.md": "---\ntitle: Not ready yet\nhidden: true\n---\n\nHidden.\n",
 	}
-	s := &Stage{p: New(Options{ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
+	if slices.Contains(languageScenes, name) {
+		pages = scenePagesInLanguages()
+	}
+	s := &Stage{p: New(Options{App: "garnish-shots", ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
+	if slices.Contains(languageScenes, name) {
+		s.srv.Languages = []string{"en", "de", "fr"}
+	}
 	s.p.Wire(Binding{Endpoint: s.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}})
 	answer := make(chan struct{})
 	if name == "loading" {
@@ -289,6 +340,9 @@ func SceneOverlay(w core.Widget, surf canvas.Surface) {
 		if d.IsOpen() {
 			d.DrawOverlay(surf)
 		}
+	}
+	if m := w.(*Page).bar.langs; m.IsOpen() {
+		m.DrawOverlay(surf)
 	}
 	dispatch.SetFocus(nil)
 }

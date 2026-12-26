@@ -106,6 +106,8 @@ type WikiFS struct {
 	mu       sync.Mutex
 	conn     conn
 	draft    files.Ref
+	lang     string    // the languages the person wants, best first; see SetLanguage
+	menu     wikiTree  // the last tree in: its languages
 	listed   files.Ref // ref of the latest ReadDir, what an explorer shows
 	seq      uint64
 	queue    []func() // awaiting Poll
@@ -113,6 +115,7 @@ type WikiFS struct {
 	views    map[files.Ref]*View
 	modern   bool // the bound plugin names folder pages in its tree
 	pages    map[pageKey]*pageState
+	titles   map[pageKey]string     // of the pages read, for those the tree does not list
 	folders  map[files.Ref][]string // pending empty folders, in creation order
 	names    map[files.Ref]string   // draft names from the last drafts list
 	jobs     []*writeJob
@@ -142,6 +145,7 @@ func serverBase(u string) string {
 func (w *WikiFS) reset() {
 	w.draft, w.listed = "", ""
 	w.pages = map[pageKey]*pageState{}
+	w.titles = map[pageKey]string{}
 	w.folders = map[files.Ref][]string{}
 	w.names = map[files.Ref]string{}
 	w.lastSave = SaveResult{}
