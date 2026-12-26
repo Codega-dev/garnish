@@ -23,20 +23,14 @@ func TestHandComposeNonWidget_nonModuleDirsReturnNil(t *testing.T) {
 // cache is keyed by the tree and its source files, not once per process: a
 // second module-rooted tree at a different absolute path resolves after the
 // first, and a time.Time.Add line added to an already-resolved file resolves
-// on the next call.
+// on the next call. Each tree is a self-contained module that replaces
+// glimmer with a tiny temp copy, so the test touches neither the repository's
+// tracked tree nor its sibling checkouts.
 func TestHandComposeNonWidget_reresolvesChangedTree(t *testing.T) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
-	glimmerRoot := os.Getenv("GLIMMER_SRC")
-	if glimmerRoot == "" {
-		glimmerRoot = filepath.Join(garnishRoot, "..", "glimmer")
-	}
 	calls := map[string]bool{"Add": true}
+	widget := writeComposeWidgetModule(t)
 
-	tree1 := writeComposeModule(t, garnishRoot, glimmerRoot)
+	tree1 := writeComposeModule(t, widget, "example.com/handcomposefixture/one")
 	file1 := filepath.Join(tree1, "images.go")
 	writeComposeSource(t, file1, composeTreeSource)
 	line1 := composeCallLine(t, file1, "time.Now().Add(linkLife)")
@@ -44,7 +38,7 @@ func TestHandComposeNonWidget_reresolvesChangedTree(t *testing.T) {
 		t.Fatalf("first tree: time.Time.Add at %s:%d not recorded non-widget", file1, line1)
 	}
 
-	tree2 := writeComposeModule(t, garnishRoot, glimmerRoot)
+	tree2 := writeComposeModule(t, widget, "example.com/handcomposefixture/two")
 	file2 := filepath.Join(tree2, "images.go")
 	writeComposeSource(t, file2, composeTreeSource)
 	line2 := composeCallLine(t, file2, "time.Now().Add(linkLife)")
@@ -86,48 +80,48 @@ func linkEnd() time.Time {
 }
 `
 
-// writeComposeModule builds a temp Go module that replaces glimmer and
-// garnish with the absolute checkouts and reuses garnish's go.sum. It
-// writes only under t.TempDir().
-func writeComposeModule(t *testing.T, garnishRoot, glimmerRoot string) string {
+const composeWidgetSource = `package core
+
+type Widget interface {
+	Draw()
+}
+`
+
+// writeComposeWidgetModule writes a minimal module at
+// github.com/ricochet2200/glimmer whose core package defines Widget, so
+// packages.Load resolves the receiver fixture without any sibling checkout.
+func writeComposeWidgetModule(t *testing.T) string {
+	t.Helper()
+	dir := canonicalTempDir(t)
+	writeComposeSource(t, filepath.Join(dir, "go.mod"), "module github.com/ricochet2200/glimmer\n\ngo 1.21\n")
+	core := filepath.Join(dir, "core")
+	if err := os.MkdirAll(core, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeComposeSource(t, filepath.Join(core, "widget.go"), composeWidgetSource)
+	return dir
+}
+
+// writeComposeModule builds a temp module with the given path that replaces
+// glimmer with widget and contains no other dependencies. It writes only
+// under t.TempDir().
+func writeComposeModule(t *testing.T, widget, modulePath string) string {
+	t.Helper()
+	dir := canonicalTempDir(t)
+	mod := "module " + modulePath + "\n\ngo 1.21\n\n" +
+		"require github.com/ricochet2200/glimmer v0.0.0\n\n" +
+		"replace github.com/ricochet2200/glimmer => " + filepath.ToSlash(widget) + "\n"
+	writeComposeSource(t, filepath.Join(dir, "go.mod"), mod)
+	return dir
+}
+
+// canonicalTempDir returns a fresh temp directory with symlinks resolved so
+// Go's reported source paths match the paths the test looks up.
+func canonicalTempDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	raw, err := os.ReadFile(filepath.Join(garnishRoot, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var b strings.Builder
-	for _, line := range strings.Split(string(raw), "\n") {
-		switch {
-		case strings.HasPrefix(line, "module "):
-			b.WriteString("module example.com/handcomposefixture\n")
-		case strings.Contains(line, "=> ../"):
-			idx := strings.Index(line, "=>")
-			target := strings.TrimSpace(line[idx+2:])
-			abs := filepath.Join(garnishRoot, filepath.FromSlash(target))
-			if target == "../glimmer" {
-				abs = glimmerRoot
-			}
-			b.WriteString(line[:idx])
-			b.WriteString("=> ")
-			b.WriteString(filepath.ToSlash(abs))
-			b.WriteByte('\n')
-		default:
-			b.WriteString(line)
-			b.WriteByte('\n')
-		}
-	}
-	b.WriteString("\nrequire example.com/garnish v0.0.0\n")
-	b.WriteString("replace example.com/garnish => " + filepath.ToSlash(garnishRoot) + "\n")
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(b.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	sum, err := os.ReadFile(filepath.Join(garnishRoot, "go.sum"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); err != nil {
-		t.Fatal(err)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
 	}
 	return dir
 }
