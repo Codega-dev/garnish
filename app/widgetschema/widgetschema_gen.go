@@ -2027,6 +2027,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).RowPadV },
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).RowPadV = v.(int) },
 			},
+			{Name: "SeparatorPadV", GoType: "int",
+				Get: func(w core.Widget) any { return w.(*files.FileExplorer).SeparatorPadV },
+				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).SeparatorPadV = v.(int) },
+			},
 			{Name: "CellPad", GoType: "int",
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).CellPad },
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).CellPad = v.(int) },
@@ -3542,19 +3546,6 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set:          func(w core.Widget, v any) { w.(*inputs.Chat).SetComposerBarAccessory(v.(core.Widget)) },
 				MethodBacked: true,
 			},
-			{Name: "Models", GoType: "[]inputs.ChatModel",
-				CallSetter: func(w core.Widget, v any) bool {
-					x, ok := v.([]inputs.ChatModel)
-					if !ok {
-						return false
-					}
-					w.(*inputs.Chat).SetModels(x)
-					return true
-				},
-				Get:          func(w core.Widget) any { return w.(*inputs.Chat).Models() },
-				Set:          func(w core.Widget, v any) { w.(*inputs.Chat).SetModels(v.([]inputs.ChatModel)) },
-				MethodBacked: true,
-			},
 			{Name: "Placeholder", GoType: "string",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.(string)
@@ -4644,19 +4635,6 @@ var WidgetRegistry = map[string]TypeSchema{
 				},
 				Get:          func(w core.Widget) any { return w.(*inputs.ComboBox).FooterAction() },
 				Set:          func(w core.Widget, v any) { w.(*inputs.ComboBox).SetFooterAction(v.(string)) },
-				MethodBacked: true,
-			},
-			{Name: "FooterContent", GoType: "core.Widget",
-				CallSetter: func(w core.Widget, v any) bool {
-					x, ok := v.(core.Widget)
-					if !ok {
-						return false
-					}
-					w.(*inputs.ComboBox).SetFooterContent(x)
-					return true
-				},
-				Get:          func(w core.Widget) any { return w.(*inputs.ComboBox).FooterContent() },
-				Set:          func(w core.Widget, v any) { w.(*inputs.ComboBox).SetFooterContent(v.(core.Widget)) },
 				MethodBacked: true,
 			},
 			{Name: "HelperText", GoType: "string",
@@ -8726,6 +8704,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).RowPadV },
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).RowPadV = v.(int) },
 			},
+			{Name: "SeparatorPadV", GoType: "int",
+				Get: func(w core.Widget) any { return w.(*inputs.Tree).SeparatorPadV },
+				Set: func(w core.Widget, v any) { w.(*inputs.Tree).SeparatorPadV = v.(int) },
+			},
 			{Name: "CellPad", GoType: "int",
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).CellPad },
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).CellPad = v.(int) },
@@ -9498,8 +9480,6 @@ func GoTypeOf(v any) string {
 		return "[]files.FileFilter"
 	case []files.Place:
 		return "[]files.Place"
-	case []inputs.ChatModel:
-		return "[]inputs.ChatModel"
 	case []inputs.ComboChip:
 		return "[]inputs.ComboChip"
 	case []inputs.CondRule:
@@ -9622,8 +9602,6 @@ func GoTypeOf(v any) string {
 		return "inputs.CellEditor"
 	case inputs.CellTemplate:
 		return "inputs.CellTemplate"
-	case inputs.ChatModel:
-		return "inputs.ChatModel"
 	case inputs.ChatVariant:
 		return "inputs.ChatVariant"
 	case inputs.ChipSize:
@@ -10408,8 +10386,6 @@ func IsZero(v any) bool {
 		return x == nil
 	case []files.Place:
 		return x == nil
-	case []inputs.ChatModel:
-		return x == nil
 	case []inputs.ComboChip:
 		return x == nil
 	case []inputs.CondRule:
@@ -10532,8 +10508,6 @@ func IsZero(v any) bool {
 		return isZero_inputs_CellEditor(x)
 	case inputs.CellTemplate:
 		return isZero_inputs_CellTemplate(x)
-	case inputs.ChatModel:
-		return isZero_inputs_ChatModel(x)
 	case inputs.ChatVariant:
 		return x == 0
 	case inputs.ChipSize:
@@ -10916,25 +10890,6 @@ func isZero_inputs_CellTemplate(x inputs.CellTemplate) bool {
 		return false
 	}
 	if !(x.Props == nil) {
-		return false
-	}
-	return true
-}
-
-func isZero_inputs_ChatModel(x inputs.ChatModel) bool {
-	if !(x.ID == "") {
-		return false
-	}
-	if !(x.Label == "") {
-		return false
-	}
-	if !(x.Group == "") {
-		return false
-	}
-	if !(x.Efforts == nil) {
-		return false
-	}
-	if !(x.DefaultEffort == "") {
 		return false
 	}
 	return true
