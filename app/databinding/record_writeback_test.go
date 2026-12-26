@@ -177,10 +177,7 @@ func TestRecordWriteBack_ApplyingARowWritesNothing(t *testing.T) {
 	src.Deliver(map[string]any{"id": "t-1", "title": "Dropdown hangs"})
 	// A settled Apply fires no write; give the write goroutine a chance to
 	// (incorrectly) run, then assert silence.
-	time.Sleep(50 * time.Millisecond)
-	if n := rec.numCalls(); n != 0 {
-		t.Fatalf("%d updates from applying a row, want 0", n)
-	}
+	testwait.Stays(t, 50*time.Millisecond, "no update from applying a row", func() bool { return rec.numCalls() == 0 })
 }
 
 // Access follows the row's _access: a listed write field is write, a
