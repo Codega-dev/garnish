@@ -423,17 +423,33 @@ func TestBoardTicketHeader_RecordFollowsSuccessfulChange(t *testing.T) {
 		return ticket.header.Row() != nil &&
 			len(headerCombo(t, ticket, "ticket-detail-assignee").OptionValues()) == 2
 	})
+	// Wait until the header's own by-id fetch has landed before picking:
+	// the pushed board row carries no _access, only the fetched row
+	// does. A fetch still in flight when the pick is made can land after
+	// the write-back and supersede it, re-applying the pre-change row
+	// and restoring the old assignee.
+	pumpBoard(t, board, "the header's own fetch to land", func() bool {
+		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		return ticket.header.Row() != nil &&
+			ticket.header.Row()["_access"] != nil
+	})
 	if got := gqlsource.FormatRecordValue(board.ticketRow("t4"), "assignee.name"); got != "Rick" {
 		t.Fatalf("board record assignee.name before = %q, want Rick", got)
 	}
 	pickCombo(t, headerCombo(t, ticket, "ticket-detail-assignee"), "u2")
 	// The board's held record follows: the name the card renders reads
-	// the nested assignee.name, and the id follows with it.
-	testwait.UntilDo(t, 5*time.Second, "the board record to follow the change", func() {
+	// the nested assignee.name, and the id follows with it. Pump the
+	// same way pumpBoard does — kanban and board, plus the header and
+	// the ticket's drain — so the write-back's Changed and any board
+	// walk land on the UI goroutine, with pumpBoard's 10-second budget.
+	testwait.UntilDo(t, 10*time.Second, "the board record to follow the change", func() {
 		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
 			header.Update()
 		}
 		ticket.drain()
+		kb.Update()
 		board.Update()
 	}, func() bool {
 		row := board.ticketRow("t4")
