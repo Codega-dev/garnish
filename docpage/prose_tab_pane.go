@@ -133,7 +133,6 @@ func (p *ProseTabPane) syncSuggestions() {
 	p.part("").Base().SetVisible(p.offered && len(list) > 0)
 	note := p.part("-note").(*inputs.Notice)
 	note.SetVisible(p.offered && ed.Suggesting)
-	note.SetBody(editors.SuggestingNote)
 	if len(list) == 0 {
 		return
 	}

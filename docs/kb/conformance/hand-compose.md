@@ -408,6 +408,13 @@ child: hold no reference expecting it to survive. A hand-written
 `RemoveChild` + `AddChild` pair on one host is flagged, and `SetContent`
 itself is now an attaching call the rule reports, not an exemption.
 
+A composition-named call whose receiver is rooted at a standard-library
+package (for example `time.Now().Add`) is not reported: the root identifier
+of the receiver names a standard-library import of the file, so the call is
+on a library value, not a widget. The check is syntactic, so it holds
+without type information — including in the browser build, where receiver
+types are not resolved.
+
 ## Document-driven composition
 
 An `AddChild` / `InsertChild` call is **document-driven**, and is not
