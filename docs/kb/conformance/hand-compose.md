@@ -55,9 +55,24 @@ widening task.
   reported. A call whose selection cannot be resolved is still reported.
   Directories with in-scope files (not `.glimmer.go` or `widgets/canvas.go`)
   are loaded for the type check, with the `shots` build tag enabled so the
-  shot scenes resolve too. The type check is compiled out of the browser
+  shot scenes resolve too. The type-check result is cached per module root,
+  directory set and source fingerprint (the non-test `.go` files in those
+  directories, by path, size and modification time), plus the composition-call
+  set, so repeated in-process scans (such as mci's over another worktree or
+  after an edit) re-resolve when the tree or its files change. The type check
+  is compiled out of the browser
   build: the js build stubs it (`conformance/handcompose_types_js.go`), so
   every call stays flagged there.
+  - 2026-12-26: the non-widget map's keys and the lookup's keys are both
+    normalised to one cleaned, absolute, symlink-resolved form
+    (`normalizeComposePath`): the resolver keys by the `packages` loader's
+    `pos.Filename` while the lookup used the WalkDir path built from
+    `cfg.Roots`, so a relative or `..`-carrying `garnishRoot` made a recorded
+    `SetBody(string)` call such as `Notice.SetBody` miss the lookup and stay
+    flagged. `TestCheckHandCompose_skipsStringSetBody` and
+    `TestHandComposeDraftBarNotReported` cover the uncleaned form. The
+    fixture test has to call `resolveComposeReceiverTypes` directly while
+    the once-per-process cache in `composeReceiverTypes.load` remains.
 - **Whole-file exemptions:** only `widgets/canvas.go` remains exempt, with a
   written reason in `handComposeExemptFiles`: the designer canvas builds the
   edited document's widgets from runtime data, so a line count would be
