@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"testing"
 
@@ -24,6 +25,7 @@ func gridTestFixture(rules []access.Rule) *AccessRoleEditor {
 	tables := []access.SchemaTable{
 		{Name: "Invoices", Fragment: "core"},
 		{Name: "Customers", Fragment: "core"},
+		{Name: "Products", Fragment: "core"},
 		{Name: "AccessRequests", IsTicket: true, Fragment: "core"},
 		{Name: "Notes", Fragment: "acme"},
 	}
@@ -41,9 +43,85 @@ func gridTestFixture(rules []access.Rule) *AccessRoleEditor {
 		}},
 	})
 	e := NewAccessRoleEditor()
-	e.setFixture(cat, access.RoleDetail{ID: "r1", GroupID: "g1", Name: "editor", MemberCount: 2, Rules: rules}, "system.acme")
+	e.setFixture(cat, access.RoleDetail{ID: "r1", GroupID: "g1", Name: "editor", MemberCount: 2, Template: "standard", Rules: rules}, "system.acme")
 	e.Open("r1", "system.acme")
 	return e
+}
+
+// layoutEditorAt lays the editor out at an arbitrary viewport.
+func layoutEditorAt(e *AccessRoleEditor, w, h int) {
+	e.Measure(render.Constraints{MaxW: w, MaxH: h})
+	e.Layout(render.Rect{X: 0, Y: 0, W: w, H: h})
+}
+
+// editorNodeFor finds the visible data row for a resource.
+func editorNodeFor(e *AccessRoleEditor, resource string) *inputs.TreeNode {
+	for _, n := range dataRows(e) {
+		if r, ok := n.Record["row"].(access.Row); ok && r.Resource == resource {
+			return n
+		}
+	}
+	return nil
+}
+
+// makeEditorNode builds a synthetic node for cellStyleFor tests.
+func makeEditorNode(resource, label, section string, actions []string) *inputs.TreeNode {
+	n := &inputs.TreeNode{Label: label}
+	n.Record = map[string]any{"row": access.Row{Resource: resource, Label: label, Actions: actions}, "section": section}
+	return n
+}
+
+var _ = makeEditorNode
+
+// assertEditorColumns checks the shared column sizing on editor-data.
+func assertEditorColumns(t *testing.T, e *AccessRoleEditor) {
+	t.Helper()
+	tr := e.trees["editor-data"]
+	widths := tr.ColumnWidths()
+	if len(widths) != 8 {
+		t.Fatalf("editor-data columns = %d, want 8", len(widths))
+	}
+	sum := 0
+	for _, w := range widths {
+		sum += w
+	}
+	if sum > tr.Bounds().W {
+		t.Fatalf("column widths sum %d exceeds table width %d", sum, tr.Bounds().W)
+	}
+	if widths[0] < 160 {
+		t.Fatalf("name column width %d, want at least 160", widths[0])
+	}
+	for i := 1; i < 8; i++ {
+		if widths[i] != widths[1] {
+			t.Fatalf("action column %d width %d != %d", i, widths[i], widths[1])
+		}
+		if widths[i] < 72 || widths[i] > 96 {
+			t.Fatalf("action column %d width %d outside 72..96", i, widths[i])
+		}
+	}
+	for _, label := range []string{"Customers", "Invoices", "Products", "AccessRequests"} {
+		lab := findEditorLabel(e, label)
+		if lab == nil {
+			t.Fatalf("label %q not found", label)
+		}
+		if lab.Bounds().W < render.MeasureUITextWidth(label) {
+			t.Fatalf("label %q width %d < text width %d", label, lab.Bounds().W, render.MeasureUITextWidth(label))
+		}
+	}
+}
+
+func TestEditorAllColumnsFit(t *testing.T) {
+	cond := predicate.Node{Op: predicate.OpAnd, Args: []predicate.Node{
+		{Op: predicate.OpLte, Ref: "row.amount", Val: "50000"},
+		{Op: predicate.OpEq, Ref: "row.owner_user_id", Val: predicate.RefValue("actor.id")},
+	}}
+	e := gridTestFixture([]access.Rule{
+		{ID: "1", Resource: "invoices", Action: "write", Effect: "allow", Conditional: true, Condition: &cond},
+		{ID: "2", Resource: "invoices", Action: "delete", Effect: "deny"},
+		{ID: "3", Resource: "customers", Action: "write", Effect: "deny"},
+	})
+	layoutEditor(e)
+	assertEditorColumns(t, e)
 }
 
 func layoutEditor(e *AccessRoleEditor) {
@@ -477,5 +555,165 @@ func TestEditorControlsStayOnScreenStandalone(t *testing.T) {
 	}
 	if e.grid.OverflowY != inputs.OverflowAuto {
 		t.Fatalf("editor-grid OverflowY = %v, want OverflowAuto", e.grid.OverflowY)
+	}
+}
+
+func TestEditorOwnerColumnReachableWhenNarrow(t *testing.T) {
+	e := gridTestFixture(nil)
+	layoutEditorAt(e, 900, 700)
+	tr := e.trees["editor-data"]
+	widths := tr.ColumnWidths()
+	sum := 0
+	for _, w := range widths {
+		sum += w
+	}
+	if sum <= tr.Bounds().W {
+		t.Fatalf("columns fit at 900px (sum %d <= width %d); narrow case not exercised", sum, tr.Bounds().W)
+	}
+	maxX := tr.TotalColumnsWidth() - tr.Bounds().W
+	if maxX <= 0 {
+		t.Fatalf("horizontal scroll range = %d, want positive", maxX)
+	}
+	tr.SetScrollOffset(maxX, 0)
+	rows := tr.VisibleNodes()
+	idx := -1
+	for i, n := range rows {
+		if !n.IsSubheader {
+			if r, ok := n.Record["row"].(access.Row); ok && r.Resource == "invoices" {
+				idx = i
+			}
+		}
+	}
+	if idx < 0 {
+		t.Fatal("invoices row not visible")
+	}
+	owner := tr.CellRect(idx, 7)
+	if owner.W == 0 || owner.X < tr.Bounds().X || owner.Right() > tr.Bounds().Right() {
+		t.Fatalf("owner cell %+v outside table bounds %+v", owner, tr.Bounds())
+	}
+	name := tr.CellRect(idx, 0)
+	if name.X != tr.Bounds().X {
+		t.Fatalf("name cell X %d, want table left edge %d", name.X, tr.Bounds().X)
+	}
+}
+
+func TestEditorGridHeight(t *testing.T) {
+	e := gridTestFixture([]access.Rule{
+		{ID: "1", Resource: "invoices", Action: "write", Effect: "allow"},
+	})
+	layoutEditor(e)
+	grid := core.FindByID(e, "editor-grid")
+	if grid.Bounds().H < 560 {
+		t.Fatalf("editor-grid height %d, want at least 560", grid.Bounds().H)
+	}
+	centres := map[string]int{}
+	for _, id := range []string{"editor-back", "editor-title", "editor-chips"} {
+		w := core.FindByID(e, id)
+		if w == nil || w.Bounds().H <= 0 {
+			t.Fatalf("%s missing or has no height", id)
+		}
+		centres[id] = w.Bounds().Y + w.Bounds().H/2
+	}
+	for _, id := range []string{"editor-title", "editor-chips"} {
+		if d := centres[id] - centres["editor-back"]; d < -4 || d > 4 {
+			t.Fatalf("%s centre differs from editor-back by %d px", id, d)
+		}
+	}
+	save := core.FindByID(e, "editor-save")
+	if save.Bounds().Y < 0 || save.Bounds().Bottom() > 900 || save.Bounds().Right() > 1400 {
+		t.Fatalf("editor-save bounds %+v outside 1400x900", save.Bounds())
+	}
+}
+
+func TestEditorConditionRowFits(t *testing.T) {
+	theme.SetTheme(themes.Light())
+	cond := predicate.Node{Op: predicate.OpAnd, Args: []predicate.Node{
+		{Op: predicate.OpLte, Ref: "row.amount", Val: "50000"},
+		{Op: predicate.OpEq, Ref: "row.owner_user_id", Val: predicate.RefValue("actor.id")},
+	}}
+	e := gridTestFixture([]access.Rule{
+		{ID: "1", Resource: "invoices", Action: "write", Effect: "allow", Conditional: true, Condition: &cond},
+		{ID: "2", Resource: "invoices", Action: "delete", Effect: "deny"},
+		{ID: "3", Resource: "customers", Action: "write", Effect: "deny"},
+	})
+	for _, s := range e.catalog.Sections {
+		for _, r := range s.Rows {
+			if r.Resource == "invoices" {
+				e.selectCell(r, "write", s.Name)
+			}
+		}
+	}
+	layoutEditor(e)
+	layoutEditor(e)
+	assertEditorColumns(t, e)
+	ruleEditor := core.FindByID(e, "editor-rule-editor")
+	if ruleEditor == nil || !ruleEditor.Base().IsVisible() {
+		t.Fatal("rule editor not visible for conditional write cell")
+	}
+	var walk func(w core.Widget)
+	walk = func(w core.Widget) {
+		if w.Base().IsVisible() && w.Bounds().Right() > ruleEditor.Bounds().Right() {
+			t.Errorf("descendant %s right edge %d past rule editor right edge %d", w.ID(), w.Bounds().Right(), ruleEditor.Bounds().Right())
+		}
+		for _, c := range w.Children() {
+			walk(c)
+		}
+	}
+	for _, c := range ruleEditor.Children() {
+		walk(c)
+	}
+	if e.condHost.IsVisible() && e.ruleEditor != nil && !e.ruleEditor.IsVisible() {
+		t.Fatal("condition host visible but rule editor hidden")
+	}
+}
+
+func TestEditorSelectedCellFill(t *testing.T) {
+	theme.SetTheme(themes.Light())
+	e := gridTestFixture([]access.Rule{
+		{ID: "1", Resource: "invoices", Action: "read", Effect: "allow"},
+		{ID: "2", Resource: "invoices", Action: "delete", Effect: "deny"},
+	})
+	inv := makeEditorNode("invoices", "Invoices", "Data", []string{"read", "write", "delete", "subscribe"})
+	style := func(col int) inputs.TreeCellStyle { return e.cellStyleFor(inv, col) }
+	allowUnsel, emptyUnsel, denyUnsel := style(1), style(2), style(3)
+	t.Logf("unselected: allow=%+v empty=%+v deny=%+v", allowUnsel, emptyUnsel, denyUnsel)
+	if denyUnsel.Fill == (color.RGBA{}) {
+		t.Fatal("unselected deny cell has no fill")
+	}
+	for _, s := range e.catalog.Sections {
+		for _, r := range s.Rows {
+			if r.Resource == "invoices" {
+				e.selectCell(r, "read", s.Name)
+			}
+		}
+	}
+	selAllow := style(1)
+	if selAllow.Fill == emptyUnsel.Fill || selAllow.Fill == denyUnsel.Fill {
+		t.Fatalf("selected allow fill %+v not distinct", selAllow.Fill)
+	}
+	for _, s := range e.catalog.Sections {
+		for _, r := range s.Rows {
+			if r.Resource == "invoices" {
+				e.selectCell(r, "write", s.Name)
+			}
+		}
+	}
+	selEmpty := style(2)
+	if selEmpty.Fill == emptyUnsel.Fill {
+		t.Fatal("selected empty cell fill unchanged")
+	}
+	for _, s := range e.catalog.Sections {
+		for _, r := range s.Rows {
+			if r.Resource == "invoices" {
+				e.selectCell(r, "delete", s.Name)
+			}
+		}
+	}
+	selDeny := style(3)
+	if selDeny.Fill == denyUnsel.Fill {
+		t.Fatal("selected deny cell keeps unselected deny fill")
+	}
+	if got := style(1); got.Fill != allowUnsel.Fill {
+		t.Fatalf("previous cell fill %+v, want restored %+v", got.Fill, allowUnsel.Fill)
 	}
 }
