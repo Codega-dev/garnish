@@ -153,34 +153,72 @@ func headerLabel(t *testing.T, page core.Widget, id string) *inputs.Label {
 
 // pickCombo drives a combo the way a person does: open it, move the
 // keyboard cursor to the option, and commit it.
+//
+// The dropdown shows options in display (sorted by label) order, not
+// insertion order, so the target sits at one end of that order only when
+// it is the alphabetically first or last label. The cursor starts on the
+// current selection and each arrow key steps one row in display order,
+// so walk from the current value to the target: step toward it and
+// commit once it is reached. Committing from an extreme first (End,
+// then Home) instead would commit a different option on the first try
+// and fire a second write-back for the target, and the two writes can
+// land in either order — the earlier one wins and the pick is lost.
 func pickCombo(t *testing.T, c *inputs.ComboBox, value string) {
 	t.Helper()
-	idx := -1
-	for i, v := range c.OptionValues() {
-		if v == value {
-			idx = i
+	labels := c.Options()
+	values := c.OptionValues()
+	if len(labels) != len(values) {
+		t.Fatalf("combo %q options/labels mismatch (%v / %v)", c.ID(), labels, values)
+	}
+	// Display order: case-insensitive label order, stable on ties.
+	order := make([]int, len(labels))
+	for i := range order {
+		order[i] = i
+	}
+	for i := 1; i < len(order); i++ {
+		for j := i; j > 0 && strings.ToLower(labels[order[j]]) < strings.ToLower(labels[order[j-1]]); j-- {
+			order[j], order[j-1] = order[j-1], order[j]
 		}
 	}
-	if idx < 0 {
-		t.Fatalf("combo %q has no option %q (options %v)", c.ID(), value, c.OptionValues())
+	pos := make(map[int]int, len(order))
+	for p, idx := range order {
+		pos[idx] = p
+	}
+	target, current := -1, -1
+	for i, v := range values {
+		if v == value {
+			target = i
+		}
+		if v == c.Value() {
+			current = i
+		}
+	}
+	if target < 0 {
+		t.Fatalf("combo %q has no option %q (options %v)", c.ID(), value, values)
 	}
 	c.SetBounds(render.Rect{X: 0, Y: 0, W: 200, H: 36})
 	c.Open()
 	if !c.Expanded() {
 		t.Fatalf("combo %q did not open", c.ID())
 	}
-	// The dropdown shows options in display (sorted) order, not insertion
-	// order, so commit from each extreme: End lands on the last row, Home
-	// on the first.
-	for _, key := range []core.Key{core.KeyEnd, core.KeyHome} {
-		c.OnKeyDown(&core.KeyEvent{Key: key})
-		c.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
-		if c.Value() == value {
-			return
+	if current >= 0 && pos[target] != pos[current] {
+		key := core.KeyArrowDown
+		if pos[target] < pos[current] {
+			key = core.KeyArrowUp
 		}
-		c.Open()
+		for p := pos[current]; p != pos[target]; {
+			c.OnKeyDown(&core.KeyEvent{Key: key})
+			if key == core.KeyArrowDown {
+				p++
+			} else {
+				p--
+			}
+		}
 	}
-	t.Fatalf("combo %q never committed %q (value %q)", c.ID(), value, c.Value())
+	c.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+	if c.Value() != value {
+		t.Fatalf("combo %q never committed %q (value %q)", c.ID(), value, c.Value())
+	}
 }
 
 func TestTicketHeader_FollowsRowAccess(t *testing.T) {
