@@ -27,6 +27,9 @@ garnish has no way to have them do that. Who must sign and who has is shown.
 
 ## Who is signed in
 
+Package `wikipage/wikihost` binds the page to the server and the person
+([wikipage](wikipage.md#using-it)).
+
 While nobody is signed in the page asks the server for nothing; an address that
 arrives meanwhile opens after the sign-in. Signing out keeps the tabs. When the same
 person signs in again, or gets a new token, their unsaved text is still there. Another
@@ -62,7 +65,8 @@ The editor hands these to the router garnish installs at startup (`nav.SetDefaul
 ## Ask the wiki
 
 **Ask the wiki** opens a sheet on the right with a `ChatTabsPanel` in the `Wiki`
-profile: answers from the wiki's pages, with sources. The panel is made when the sheet
+profile: answers from the wiki's pages, with sources. Another application shows
+`chatpanel.Wiki` there instead ([chat loop](chat-loop.md#a-chat-in-another-application)). The panel is made when the sheet
 is first opened, so opening the Wiki starts no chat traffic. Its tabs are kept under
 the scope `wiki`: a conversation stays open across visits and can be renamed, archived
 or reopened from the history menu.

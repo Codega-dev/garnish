@@ -10,7 +10,10 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +23,8 @@ import (
 	"example.com/garnish/app/collab/gqlrelay"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/internal/wikireal"
+	"example.com/garnish/app/signin"
+	"example.com/garnish/wikipage/wikireal"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
@@ -61,8 +65,10 @@ func TestRealWiki(t *testing.T) {
 		{"publishing is refused, then done", (*story).publishes},
 		{"a rename takes comments and links along", (*story).renames},
 		{"an account without a name cannot sign", (*story).cannotSign},
+		{"signing a page", (*story).signs},
 		{"omni restarts", (*story).restarts},
 		{"signing out and in", (*story).signsOutAndIn},
+		{"a second language and a guide", (*story).speaks}, // the last: the wiki is another one after it
 	} {
 		if !t.Run(step.name, func(t *testing.T) { s.at(t); step.do(s) }) {
 			t.Fatal("the later steps need this one") // each builds on the one before
@@ -868,6 +874,64 @@ func (s *story) cannotSign() {
 	eli.signedBy(noName)
 }
 
+// signs has Emma sign natively: the program opens the browser, which stands here as a
+// command that writes the address down and a client that fills the provider's form.
+func (s *story) signs() {
+	if s.srv.People["emma"].Password == "" {
+		s.Skip("the omni is from before the passwords were told")
+	}
+	emma, bin := s.emma, s.TempDir()
+	asked := filepath.Join(bin, "address")
+	for _, name := range []string{"open", "xdg-open"} {
+		script := "#!/bin/sh\nprintf %s \"$1\" > '" + asked + ".part' && mv '" + asked + ".part' '" + asked + "'\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			s.Fatal(err)
+		}
+	}
+	s.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	key := s.srv.People["emma"].Key
+	emma.p.opts.SigningProof = func(done func(string, error)) func() {
+		return signin.Prove(signin.ProofRequest{App: "wiki-e2e", Origin: strings.TrimSuffix(s.srv.Endpoint, "/query"), Key: key}, done)
+	}
+	s.srv.Must("eli", "save_many", map[string]any{"draft": string(s.draft), "message": "Anchors", "files": []any{map[string]any{"path": "policies/anchors.md", "base_version": "",
+		"source": "---\ntitle: Anchors\nsignatures:\n  - " + s.srv.People["emma"].Email + "\n---\n\nTwo at least.\n"}}}, nil)
+	s.srv.Must("eli", "signatures.request", map[string]any{"draft": string(s.draft)}, nil)
+	emma.chooseDraft(s.draft, "/policies/anchors.md")
+	emma.pick("Signatures…")
+	// signIn signs who in with the browser that the program opened.
+	signIn := func(who string) {
+		s.Helper()
+		var address []byte
+		emma.until("the browser", func() bool { address, _ = os.ReadFile(asked); return address != nil })
+		_ = os.Remove(asked)
+		jar, _ := cookiejar.New(nil)
+		browser := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+		form, err := browser.Get(string(address))
+		if err != nil {
+			s.Fatal(err)
+		}
+		form.Body.Close()
+		back, err := browser.PostForm(form.Request.URL.String(), url.Values{"email": {s.srv.People[who].Email}, "password": {s.srv.People[who].Password}})
+		if err != nil {
+			s.Fatal(err)
+		}
+		back.Body.Close()
+	}
+	for _, c := range []struct{ who, says string }{{"eli", "Nothing was signed"}, {"emma", "You signed 1 page."}} {
+		emma.until("Sign", func() bool {
+			b, ok := emma.p.lookup("wiki-signatures-sign").(*inputs.Button)
+			return ok && b.Enabled
+		})
+		emma.widget("wiki-signatures-title").(*inputs.TextInput).SetText("Harbour master")
+		emma.press("wiki-signatures-sign")
+		emma.press("wiki-ask-ok")
+		signIn(c.who)
+		emma.until("how it ended after "+c.who+" signed in", func() bool { return strings.HasPrefix(emma.text("wiki-sign-note"), c.says) })
+	}
+	emma.shot("8-signed")
+	emma.p.closeReviews()
+}
+
 func (s *story) restarts() {
 	eli, emma, rita := s.eli, s.emma, s.rita
 	together(eli, emma, rita, s.pat)
@@ -929,4 +993,49 @@ func (s *story) signsOutAndIn() {
 	r.until("the second question", func() bool { return strings.Contains(r.text("wiki-ask-body"), "was made by "+s.srv.People["eli"].Name) })
 	r.press("wiki-ask-ok")
 	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" })
+}
+
+func (s *story) speaks() {
+	for file, text := range map[string]string{
+		"en/_index.md": doc("Crew", "See the [ropes](/ropes/)."), "de/_index.md": doc("Mannschaft", "Siehe [Taue](/ropes/) und [Farbe](/paint/)."),
+		"en/ropes.md": doc("Ropes", "Coil them."), "de/ropes-de.md": doc("Taue", "Aufrollen."),
+		"en/paint.md": doc("Paint", "Blue."),
+		"en/book.md":  doc("Crew book", "For all."), "de/book.md": doc("Handbuch", "Für alle."),
+		"books/book.manifest": "# On board\n/ropes.md\n## Colours\npaint.md\n",
+	} {
+		s.srv.Push(file, text)
+	}
+	s.srv.Speak("en,de")
+	browser.SetHistory(&fakeHistory{url: "#/", fn: func(string) {}})
+	r := s.enter("rita", solo())
+	together(r)
+	r.showing("/en/_index.md")
+	r.until("the guide", func() bool { return r.listed() == "Home/ Crew book/" })
+	r.click("Crew book", "/en/book.md")
+	r.expand("On board")
+	r.until("its section", func() bool { return strings.Contains(r.listed(), "On board/ Ropes Colours/") })
+	r.click("Ropes", "/en/ropes.md")
+	r.shot("guide")
+
+	r.choose("Deutsch")
+	r.showing("/de/ropes-de.md")
+	r.until("the German guide", func() bool { return strings.HasPrefix(r.listed(), "Home/ Handbuch/") })
+	r.page("/de/_index.md")
+	x, y := r.point("Farbe", 2) // nobody translated it
+	r.clickAt(x, y)
+	r.showing("/en/paint.md")
+	r.until("the word about it", func() bool { return strings.Contains(r.notice(), "not translated") })
+	r.shot("not-translated")
+
+	r.page("/de/ropes-de.md")
+	var name string
+	var data []byte
+	r.p.opts.SaveFile = func(n string, b []byte, done func(error)) { name, data = n, b; done(nil) }
+	r.pick("Save “Handbuch” as PDF…")
+	r.until("the printed guide", func() bool { return data != nil })
+	if !bytes.HasPrefix(data, []byte("%PDF-")) || name != "Handbuch.pdf" {
+		s.Errorf("%d bytes as %q", len(data), name)
+	}
+	r.choose("English") // the choice is kept for whoever comes next
+	r.showing("/en/ropes.md")
 }

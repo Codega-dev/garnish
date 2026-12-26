@@ -431,6 +431,32 @@ itself is a Tree setting in the inspector (`ShowTotals`, `TotalsLabel`, with
 `ActionsReveal` and the `Empty*` fields); see glimmer's
 `../glimmer/docs/kb/widgets/inputs/tree/totals.md`.
 
+## Record bindings: write-back and access
+
+A record binding fills its field widgets from one row and, since Epic
+1190.3, writes back. Every record binding gets this — no opt-in, no
+per-binding switch.
+
+**Write-back.** For every bound field whose target widget has a bind output
+with a change subscription, the generated binding listens for the change. A
+change made by the person writes that one field — the field's write field
+(the `writeFieldFor` rule: a relation field commits its foreign key, a
+dotted display path or a function writes nothing) and the new value — through
+`RecordSource.Update`, off the UI goroutine. A change the binding itself
+caused by applying a row writes nothing. On success the scope's row takes
+the new value and `SubscribeRecordChanged` listeners hear it. On failure the
+stored row is applied again, so the input shows the old value, and the
+failure is published through `SubscribeRecordWriteFailed` with the field and
+the server's message — the refusal rule: a refused edit never leaves the
+input showing a value the server did not accept.
+
+**Access.** After each row is applied, each bound field's widget is set with
+`SetAccess`: write when its write field is in the row's `writable`, read
+otherwise; a bound field with no write field is always read; when the row
+carries no `_access`, a field with a write field is write. A transitions
+field offers only `gqlsource.AllowedMoves` (the moves the row allows) and is
+read when none is left.
+
 ## Status (2026-12-09)
 
 Bug 9799e95a: Derived and record-scope clauses the page sets now show in the

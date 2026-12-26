@@ -21,7 +21,7 @@ func (historyDetail *HistoryDetail) Build() {
 	historyDetail.AddChild(wiki_history_message)
 	wiki_history_diff := editors.NewEditor("wiki-history-diff", nil)
 	wiki_history_diff.SetEditable(false)
-	wiki_history_diff.SetFixedSize(0, 400)
 	wiki_history_diff.SetStretch(1, 0)
+	wiki_history_diff.SetFixedSize(0, theme.Active().Tokens.Space(100))
 	historyDetail.AddChild(wiki_history_diff)
 }

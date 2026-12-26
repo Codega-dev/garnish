@@ -9,7 +9,7 @@ import (
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/discussion"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"

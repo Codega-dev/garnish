@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -39,7 +39,10 @@ func TestSignedOut(t *testing.T) {
 		t.Errorf("draft = %q", r.p.Draft())
 	}
 	// Signing out keeps the text, and asks for nothing more.
-	r.until("the page to be editable", func() bool { return r.ed().Editable() })
+	r.until("the page to be editable", func() bool {
+		ed := r.p.docs.EditorAt(r.p.active) // none while it opens again, with the rights that came after it
+		return ed != nil && ed.Editable()
+	})
 	r.typeText("mine ")
 	out := bound
 	out.Token = ""

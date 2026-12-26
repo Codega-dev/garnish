@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/app/chattickets"
 	"example.com/garnish/app/ticketchat"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -77,7 +79,7 @@ func (f *stripExec) Execute(_ context.Context, doc string, vars map[string]any) 
 func filingChunk(id string) inputs.ChatChunk {
 	return inputs.ChatChunk{Text: "filed it", Rows: []inputs.ChatMessage{{
 		ID: "tool-" + id, Role: inputs.ChatRoleTool, Text: "mutate",
-		Meta: map[string]string{"status": "done", ticketchat.MetaFiled: id},
+		Meta: map[string]string{"status": "done", chattickets.MetaFiled: id},
 	}}}
 }
 
@@ -96,6 +98,22 @@ func stripShows(t *testing.T, p *TicketChatPanel, want int) {
 	waitBuiltin(t, p, func() bool {
 		return p.Tickets().IsVisible() && p.Tickets().Tickets().Count() == want
 	})
+}
+
+// The key omnichat stamps on a mutate tool row, live and stored, is the one
+// the strip reads (chattickets.MetaFiled): the loop that wrote it moved
+// from garnish to omnichat, and the strip must keep seeing its rows.
+func TestOmnichatFiledKeyIsTheStripsKey(t *testing.T) {
+	if omnichat.MetaFiled != chattickets.MetaFiled {
+		t.Fatalf("omnichat.MetaFiled = %q, chattickets.MetaFiled = %q, want the same key", omnichat.MetaFiled, chattickets.MetaFiled)
+	}
+	msg := inputs.ChatMessage{Meta: map[string]string{omnichat.MetaFiled: "tk-1,tk-2"}}
+	if got := transcriptFiledIDs([]inputs.ChatMessage{msg}); strings.Join(got, ",") != "tk-1,tk-2" {
+		t.Fatalf("transcriptFiledIDs = %q, want tk-1,tk-2", got)
+	}
+	if !chunkFiles(inputs.ChatChunk{Rows: []inputs.ChatMessage{msg}}) {
+		t.Fatal("chunkFiles = false for a chunk carrying omnichat's filed key")
+	}
 }
 
 // A live mutate tool row fills the strip from Meta["filed"].
@@ -284,6 +302,42 @@ func TestTicketChatPanel_StaleLoadDropped(t *testing.T) {
 	if p.Tickets().IsVisible() || p.Tickets().Tickets().Count() != 0 {
 		t.Fatalf("a load started before New chat landed: visible=%v count=%d",
 			p.Tickets().IsVisible(), p.Tickets().Tickets().Count())
+	}
+}
+
+func TestTicketChatPanel_TicketsSettleWindow(t *testing.T) {
+	withTheme(t)
+	p := stripPanel(t, "tcp-strip-settle", newStripExec())
+	defer p.Close()
+
+	src := ticketchat.New(ticketchat.Config{Endpoint: "http://unused/query", TicketID: "t-1"})
+	defer src.Close()
+	p.watchTicketsOf(src)
+
+	// (a) Binding arms the window.
+	if p.ticketsChangedAt.IsZero() {
+		t.Fatal("watchTicketsOf left ticketsChangedAt zero, want the window armed")
+	}
+
+	// (b) Within the window, updateTickets refreshes but leaves it armed.
+	p.ticketsChangedAt = time.Now()
+	p.updateTickets()
+	if p.ticketsChangedAt.IsZero() {
+		t.Fatal("updateTickets disarmed the window inside ticketsSettle")
+	}
+
+	// (c) Past the window, a single updateTickets disarms it.
+	p.ticketsChangedAt = time.Now().Add(-ticketsSettle - time.Second)
+	p.updateTickets()
+	if !p.ticketsChangedAt.IsZero() {
+		t.Fatalf("updateTickets left ticketsChangedAt = %v after the window, want zero", p.ticketsChangedAt)
+	}
+
+	// (d) teardown disarms it.
+	p.ticketsChangedAt = time.Now()
+	p.teardown()
+	if !p.ticketsChangedAt.IsZero() {
+		t.Fatalf("teardown left ticketsChangedAt = %v, want zero", p.ticketsChangedAt)
 	}
 }
 

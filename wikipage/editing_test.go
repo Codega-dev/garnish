@@ -11,7 +11,7 @@ import (
 
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/wikifs"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -170,13 +170,14 @@ func TestLinkSuggestionsAndChecks(t *testing.T) {
 	r.until("the headings", func() bool { return targets("/guides/setup/#") == "/guides/setup/#next-steps" })
 	for target, want := range map[string]string{
 		"/about/": "", "about": "", "../about.md": "", "/": "", "setup/": "", "#/tickets/1": "", "https://x.example": "", "mailto:a@b": "",
-		"mailto:ab": "That email address has no @.", "/nope/": "No page at /nope/.", "/guides/setup/#next-steps": "", "files/x.zip": "",
+		"mailto:ab": "That email address has no @.", "/guides/setup/#next-steps": "", "files/x.zip": "",
 		"/guides/setup/#none": "No heading #none on that page.",
 	} {
 		if got := l.CheckLink(target); got != want {
 			t.Errorf("CheckLink(%q) = %q, want %q", target, got, want)
 		}
 	}
+	r.until("the server's word on a page that is not listed", func() bool { return l.CheckLink("/nope/") == "No page at /nope/." })
 	if fl := r.ed().Flavor.(editors.MarkdownFlavor); fl.Links == nil {
 		t.Error("the editor has no link source")
 	}
@@ -485,6 +486,41 @@ func TestAskTheWiki(t *testing.T) {
 	plain := open(t, setup{})
 	if plain.visible("wiki-ask") {
 		t.Error("the button shows without a panel")
+	}
+}
+
+// What a person asked goes with them, and so does the panel when the host takes the
+// offer back.
+func TestTheChatGoesWithThePerson(t *testing.T) {
+	built, gone := 0, 0
+	r := open(t, setup{})
+	r.showing("/_index.md")
+	r.p.OfferChat(func() core.Widget {
+		built++
+		w := inputs.NewLabel("the-chat", "Ask me")
+		w.AddUnmountCancel(func() { gone++ })
+		return w
+	})
+	there := func() bool { return core.FindByID(r.p, "the-chat") != nil }
+	r.press("wiki-ask")
+	r.until("the chat", there)
+	same := r.p.bind
+	same.Token = "a new key"
+	r.p.Retarget(same)
+	if gone != 0 || !there() {
+		t.Error("the chat went with a new key for the same person")
+	}
+	other := r.p.bind
+	other.Token, other.Viewer = "another's", Viewer{ID: "somebody else"}
+	r.p.Retarget(other)
+	if gone != 1 || there() || !r.visible("wiki-ask") {
+		t.Errorf("another person: gone %d, still there %v, button %v", gone, there(), r.visible("wiki-ask"))
+	}
+	r.press("wiki-ask")
+	r.until("their own chat", there)
+	r.p.OfferChat(nil)
+	if built != 2 || gone != 2 || there() || r.visible("wiki-ask") {
+		t.Errorf("offer taken back: built %d, gone %d, still there %v, button %v", built, gone, there(), r.visible("wiki-ask"))
 	}
 }
 

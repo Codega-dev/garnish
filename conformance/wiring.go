@@ -30,7 +30,7 @@ const (
 
 // handWiringScope reports whether key is designer-visible UI whose signal
 // subscriptions belong in a .glimmer.go: pages/, cards/, docpage/ (the page
-// pages/files.go mounts) or wikipage/ (the wiki client on it). A garnish widget
+// pages/files.go mounts), wikipage/ (the wiki client on it) or chatpanel/. A garnish widget
 // subscribing to its own composed children is internal composition, not page
 // behaviour, and stays out of scope.
 func handWiringScope(key string) bool {
@@ -38,7 +38,8 @@ func handWiringScope(key string) bool {
 		return false
 	}
 	return strings.Contains(key, "pages/") || strings.Contains(key, "cards/") ||
-		strings.HasPrefix(key, "docpage/") || strings.HasPrefix(key, "wikipage/")
+		strings.HasPrefix(key, "docpage/") || strings.HasPrefix(key, "wikipage/") ||
+		strings.HasPrefix(key, "chatpanel/")
 }
 
 // importsAs reports whether name is a package f imports.

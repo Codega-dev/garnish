@@ -77,6 +77,24 @@ func (m *KanbanTransitionMoves) MoveTargets(card data.Key) []inputs.KanbanMoveTa
 	if len(targets) == 0 {
 		return nil
 	}
+	// A card with a `_access` answer is offered only the moves in its
+	// record's `moves`; a record with no answer keeps every legal edge.
+	if acc, ok := AccessOf(record); ok {
+		allowed := map[string]bool{}
+		for _, mv := range acc.Moves {
+			allowed[mv] = true
+		}
+		filtered := targets[:0]
+		for _, tg := range targets {
+			if allowed[tg.StateID] {
+				filtered = append(filtered, tg)
+			}
+		}
+		targets = filtered
+	}
+	if len(targets) == 0 {
+		return nil
+	}
 	out := make([]inputs.KanbanMoveTarget, 0, len(targets))
 	for _, tg := range targets {
 		label := tg.Verb + " → " + StateLabel(tg.StateName)

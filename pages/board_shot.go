@@ -96,13 +96,22 @@ func boardShotTicketRows() []data.Row {
 	ticket := func(key, kind, title, state, assignee string, ago time.Duration) data.Row {
 		c := classes[state]
 		changed := boardShotNow.Add(-ago).Format(time.RFC3339)
+		assigneeID, ownerID := "u-rick", "u-rick"
+		if assignee == "" {
+			assigneeID = "u-grace"
+		}
 		record := map[string]any{
-			"kind":      kind,
-			"title":     title,
-			"state":     map[string]any{"name": state, "category": c[0], "stateType": c[1], "turn": c[2]},
-			"assignee":  map[string]any{"name": assignee},
-			"createdAt": boardShotNow.Add(-ago - 3*24*time.Hour).Format(time.RFC3339),
-			"updatedAt": changed,
+			"id":          key,
+			"kind":        kind,
+			"title":       title,
+			"state":       map[string]any{"name": state, "category": c[0], "stateType": c[1], "turn": c[2]},
+			"stateId":     "st-" + state,
+			"assigneeId":  assigneeID,
+			"assignee":    map[string]any{"name": assignee, "email": "rick@example.com"},
+			"ownerUserId": ownerID,
+			"ownerUser":   map[string]any{"name": "Rick", "email": "rick@example.com"},
+			"createdAt":   boardShotNow.Add(-ago - 3*24*time.Hour).Format(time.RFC3339),
+			"updatedAt":   changed,
 		}
 		if kind == "epictasks" && len(key) >= 4 {
 			if title, ok := parents[key[:4]]; ok {

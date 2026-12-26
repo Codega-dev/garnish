@@ -16,6 +16,7 @@ func InvalidateSchema(endpoint, query string) {
 		return
 	}
 	schemaCache.Delete(endpointKey(endpoint, query))
+	accessCache.Delete(endpointKey(endpoint, query))
 }
 
 // endpointKey is the schemaCache key for one endpoint and list query.

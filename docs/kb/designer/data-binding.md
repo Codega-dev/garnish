@@ -19,6 +19,28 @@ live DSL through `/schema/dsl` and `/schema/describe` — with the local
 `.dsl` as the offline fallback. A name the server cannot see is never
 stripped; it is corrected on the next connected edit.
 
+## Row access
+
+`gqlsource.Source` asks the server what the caller may change on each row.
+When the row type carries `_access { writable delete moves }`, the source
+learns that through the introspection it already does for filter and order
+push-down, cached the same way, and adds `_access` to the selection; a
+server without the field gets the query byte for byte as before. When a row
+carries the answer, the source fills the `data.Row`: each bound column's
+`FieldAccess` is write when the column's write field — the foreign key for
+a relation column, the field itself otherwise — is in `writable` and read
+otherwise; a column with no write field is read; an empty `writable` makes
+the row read; `delete` false sets `NoDelete`. A row with no answer is left
+as before. The Tree renders a read column as text and a read row with no
+delete affordance, so a column the caller may not change is not live.
+
+Transitions dropdowns narrow the same way: the emitter wraps a transitions
+cache's `For(cur)` in `gqlsource.AllowedMoves(n.Record, …)`, keeping only
+the options whose value is in the row's `moves` (unchanged when the record
+carries no `_access`). A board's `KanbanTransitionMoves` offers a card
+only the moves in its record's `moves`, and a card with an empty
+`writable` is read-only and cannot be dragged.
+
 ## Columns
 
 The Columns step ticks the fields the widget shows, in order. Each column

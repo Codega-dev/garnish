@@ -36,6 +36,9 @@ type Options struct {
 	// OnDirty runs when the text of path starts or stops differing from what is
 	// saved.
 	OnDirty func(path string)
+	// RowFile is the file that a row of the explorer opens, for a backend whose rows are
+	// not the files they open; "" for none. Nil means the row's own path.
+	RowFile func(e files.FileEntry) string
 	// OnOpenError hears that a file could not be opened. True means the host
 	// shows it; false, or nil, leaves it to the page's alert.
 	OnOpenError func(path string, err error) bool

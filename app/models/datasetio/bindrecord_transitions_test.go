@@ -47,6 +47,14 @@ func TestEmitBindRecords_TransitionsAreDerivedPerRow(t *testing.T) {
 	if !strings.Contains(apply, "bugTrans.For(stateCur)") {
 		t.Errorf("the transition list is not derived from the row inside Apply:\n%s", got)
 	}
+	// The list is narrowed to the moves the row's _access allows.
+	if !strings.Contains(apply, "gqlsource.AllowedMoves(row, bugTrans.For(stateCur))") {
+		t.Errorf("the transition list is not narrowed by the row's moves:\n%s", got)
+	}
+	// And its access is read when the row offers no moves.
+	if !strings.Contains(got, `state.SetAccess(databinding.RecordFieldAccess(row, "stateId", true))`) {
+		t.Errorf("the transitions field's access is not moves-aware:\n%s", got)
+	}
 	// And it must NOT also be fetched once at bind time.
 	if strings.Contains(got, "LoadOptions(gqlsource.ValueQuery{Table: \"workflowStates\"") {
 		t.Errorf("a workflow-state field emitted a fixed list of every state:\n%s", got)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/wikifs"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -477,4 +478,17 @@ func (p *Page) toggleChat() {
 		p.chat.Base().SetStretch(1, 1)
 		stamp(p.lookup("wiki-chat-slot").(*inputs.Container), p.chat)
 	}
+}
+
+// dropChat closes the drawer and lets the panel in it go. The next one asked for is
+// built anew.
+func (p *Page) dropChat() {
+	if p.chat == nil {
+		return
+	}
+	old := p.chat
+	p.chat = nil
+	p.lookup("wiki-chat-sheet").(*inputs.Drawer).Open = false
+	p.lookup("wiki-chat-slot").(*inputs.Container).SetSource(nil, nil)
+	core.FireUnmount(old)
 }

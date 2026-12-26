@@ -3542,6 +3542,19 @@ var WidgetRegistry = map[string]TypeSchema{
 				Set:          func(w core.Widget, v any) { w.(*inputs.Chat).SetComposerBarAccessory(v.(core.Widget)) },
 				MethodBacked: true,
 			},
+			{Name: "Models", GoType: "[]inputs.ChatModel",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.([]inputs.ChatModel)
+					if !ok {
+						return false
+					}
+					w.(*inputs.Chat).SetModels(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.Chat).Models() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.Chat).SetModels(v.([]inputs.ChatModel)) },
+				MethodBacked: true,
+			},
 			{Name: "Placeholder", GoType: "string",
 				CallSetter: func(w core.Widget, v any) bool {
 					x, ok := v.(string)
@@ -4631,6 +4644,19 @@ var WidgetRegistry = map[string]TypeSchema{
 				},
 				Get:          func(w core.Widget) any { return w.(*inputs.ComboBox).FooterAction() },
 				Set:          func(w core.Widget, v any) { w.(*inputs.ComboBox).SetFooterAction(v.(string)) },
+				MethodBacked: true,
+			},
+			{Name: "FooterContent", GoType: "core.Widget",
+				CallSetter: func(w core.Widget, v any) bool {
+					x, ok := v.(core.Widget)
+					if !ok {
+						return false
+					}
+					w.(*inputs.ComboBox).SetFooterContent(x)
+					return true
+				},
+				Get:          func(w core.Widget) any { return w.(*inputs.ComboBox).FooterContent() },
+				Set:          func(w core.Widget, v any) { w.(*inputs.ComboBox).SetFooterContent(v.(core.Widget)) },
 				MethodBacked: true,
 			},
 			{Name: "HelperText", GoType: "string",
@@ -9472,6 +9498,8 @@ func GoTypeOf(v any) string {
 		return "[]files.FileFilter"
 	case []files.Place:
 		return "[]files.Place"
+	case []inputs.ChatModel:
+		return "[]inputs.ChatModel"
 	case []inputs.ComboChip:
 		return "[]inputs.ComboChip"
 	case []inputs.CondRule:
@@ -9526,6 +9554,8 @@ func GoTypeOf(v any) string {
 		return "charts.ScaleKind"
 	case color.RGBA:
 		return "color.RGBA"
+	case core.Access:
+		return "core.Access"
 	case core.SizeHints:
 		return "core.SizeHints"
 	case core.StackAlign:
@@ -9592,6 +9622,8 @@ func GoTypeOf(v any) string {
 		return "inputs.CellEditor"
 	case inputs.CellTemplate:
 		return "inputs.CellTemplate"
+	case inputs.ChatModel:
+		return "inputs.ChatModel"
 	case inputs.ChatVariant:
 		return "inputs.ChatVariant"
 	case inputs.ChipSize:
@@ -9770,6 +9802,8 @@ func GoTypeOf(v any) string {
 		return "map[int]bool"
 	case map[string]any:
 		return "map[string]interface {}"
+	case map[string]core.Access:
+		return "map[string]core.Access"
 	case menus.MenuItem:
 		return "menus.MenuItem"
 	case predicate.Node:
@@ -9859,6 +9893,8 @@ func EnumInt(v any) (int64, bool) {
 	case charts.LinkColorMode:
 		return int64(x), true
 	case charts.ScaleKind:
+		return int64(x), true
+	case core.Access:
 		return int64(x), true
 	case core.StackAlign:
 		return int64(x), true
@@ -10099,6 +10135,8 @@ func EnumOf(goType string, n int64) (any, bool) {
 		return charts.LinkColorMode(n), true
 	case "charts.ScaleKind":
 		return charts.ScaleKind(n), true
+	case "core.Access":
+		return core.Access(n), true
 	case "core.StackAlign":
 		return core.StackAlign(n), true
 	case "datetime.CalendarView":
@@ -10370,6 +10408,8 @@ func IsZero(v any) bool {
 		return x == nil
 	case []files.Place:
 		return x == nil
+	case []inputs.ChatModel:
+		return x == nil
 	case []inputs.ComboChip:
 		return x == nil
 	case []inputs.CondRule:
@@ -10424,6 +10464,8 @@ func IsZero(v any) bool {
 		return x == 0
 	case color.RGBA:
 		return x == (color.RGBA{})
+	case core.Access:
+		return x == 0
 	case core.SizeHints:
 		return x == (core.SizeHints{})
 	case core.StackAlign:
@@ -10490,6 +10532,8 @@ func IsZero(v any) bool {
 		return isZero_inputs_CellEditor(x)
 	case inputs.CellTemplate:
 		return isZero_inputs_CellTemplate(x)
+	case inputs.ChatModel:
+		return isZero_inputs_ChatModel(x)
 	case inputs.ChatVariant:
 		return x == 0
 	case inputs.ChipSize:
@@ -10667,6 +10711,8 @@ func IsZero(v any) bool {
 	case map[int]bool:
 		return x == nil
 	case map[string]any:
+		return x == nil
+	case map[string]core.Access:
 		return x == nil
 	case menus.MenuItem:
 		return isZero_menus_MenuItem(x)
@@ -10875,6 +10921,25 @@ func isZero_inputs_CellTemplate(x inputs.CellTemplate) bool {
 	return true
 }
 
+func isZero_inputs_ChatModel(x inputs.ChatModel) bool {
+	if !(x.ID == "") {
+		return false
+	}
+	if !(x.Label == "") {
+		return false
+	}
+	if !(x.Group == "") {
+		return false
+	}
+	if !(x.Efforts == nil) {
+		return false
+	}
+	if !(x.DefaultEffort == "") {
+		return false
+	}
+	return true
+}
+
 func isZero_inputs_CondRule(x inputs.CondRule) bool {
 	if !(x.Column == 0) {
 		return false
@@ -11003,6 +11068,9 @@ func isZero_inputs_KanbanCard(x inputs.KanbanCard) bool {
 		return false
 	}
 	if !(x.Values == nil) {
+		return false
+	}
+	if !(x.Access == 0) {
 		return false
 	}
 	return true
@@ -11181,6 +11249,12 @@ func isZero_inputs_TreeNode(x inputs.TreeNode) bool {
 	if !(x.NoDelete == false) {
 		return false
 	}
+	if !(x.Access == 0) {
+		return false
+	}
+	if !(x.FieldAccess == nil) {
+		return false
+	}
 	return true
 }
 
@@ -11325,6 +11399,14 @@ func ConvertLike(like, v any) (any, bool) {
 		}
 		if x, ok := v.(float64); ok {
 			return charts.ScaleKind(x), true
+		}
+		return nil, false
+	case core.Access:
+		if x, ok := v.(int); ok {
+			return core.Access(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return core.Access(x), true
 		}
 		return nil, false
 	case core.StackAlign:
@@ -12518,6 +12600,14 @@ func conv_bool(v any) bool {
 	return zero
 }
 
+func conv_core_Access(v any) core.Access {
+	if n, ok := coerceUintAny(v); ok {
+		return core.Access(n)
+	}
+	var zero core.Access
+	return zero
+}
+
 func conv_core_Widget(v any) core.Widget {
 	x, _ := v.(core.Widget)
 	return x
@@ -12566,6 +12656,11 @@ func conv_int(v any) int {
 
 func conv_map_string_any(v any) map[string]any {
 	x, _ := v.(map[string]any)
+	return x
+}
+
+func conv_map_string_core_Access(v any) map[string]core.Access {
+	x, _ := v.(map[string]core.Access)
 	return x
 }
 
@@ -12845,6 +12940,12 @@ func fromMap_inputs_TreeNode(m map[string]any) inputs.TreeNode {
 	if raw, ok := m["NoDelete"]; ok {
 		x.NoDelete = conv_bool(raw)
 	}
+	if raw, ok := m["Access"]; ok {
+		x.Access = conv_core_Access(raw)
+	}
+	if raw, ok := m["FieldAccess"]; ok {
+		x.FieldAccess = conv_map_string_core_Access(raw)
+	}
 	return x
 }
 
@@ -12877,6 +12978,8 @@ func toMap_inputs_TreeNode(x inputs.TreeNode) map[string]any {
 	m["IsPlaceholder"] = x.IsPlaceholder
 	m["Disabled"] = x.Disabled
 	m["NoDelete"] = x.NoDelete
+	m["Access"] = x.Access
+	m["FieldAccess"] = x.FieldAccess
 	return m
 }
 

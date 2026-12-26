@@ -112,6 +112,7 @@ type Page struct {
 	// openEditors disagree.
 	activePath string
 	tabsMoving bool
+	narrow     narrowState
 	// opening holds paths OpenPath was given before Wire.
 	opening []string
 	// images holds each open tab's image cache, for a backend that fetches
@@ -269,7 +270,7 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	fe.Filter = func(e files.FileEntry) bool { return !isBinaryFile(e.Name) }
 	fe.NewFileBase = "untitled"
 	fe.SetRoots(p.explorerRoots())
-	fe.SubscribeOpenFile(p.openFileEntry)
+	fe.SubscribeOpenFile(p.openRow)
 	for _, file := range p.opening {
 		p.OpenPath(file)
 	}
@@ -315,17 +316,30 @@ func (p *Page) OpenPath(file string) {
 	p.openFileEntry(files.FileEntry{Path: file, Name: path.Base(file)})
 }
 
-// openFileEntry opens the explorer row e in an editor tab: it selects the
+// openRow opens the file of the explorer's row e.
+func (p *Page) openRow(e files.FileEntry) {
+	if p.Options.RowFile != nil {
+		file := p.Options.RowFile(e)
+		if file == "" {
+			return
+		}
+		e = files.FileEntry{Path: file, Name: path.Base(file)}
+	}
+	p.openFileEntry(e)
+}
+
+// openFileEntry opens the file e in an editor tab: it selects the
 // existing tab when e is already open, otherwise reads the file through p.fs,
 // builds the editor tab, mounts it in the editors TabView and registers it in
-// openEditors / editorByPath. It is the explorer's open-file handler, and
-// tests call it directly to stage a mounted editor. Wire must have run first
+// openEditors / editorByPath. Tests
+// call it directly to stage a mounted editor. Wire must have run first
 // (it sets editorsTabs).
 func (p *Page) openFileEntry(e files.FileEntry) {
 	tabs := p.editorsTabs
 	if e.IsDir || tabs == nil {
 		return
 	}
+	p.Show(PartDocument)
 	if idx, found := p.openEditors[e.Path]; found {
 		tabs.Select(idx)
 		return
@@ -438,6 +452,7 @@ func (p *Page) tabChanged() {
 		return
 	}
 	p.activePath = now
+	p.Show(PartDocument)
 	if p.Options.OnActivePath != nil {
 		p.Options.OnActivePath(now)
 	}

@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"example.com/garnish/app/notify"
+	"example.com/garnish/internal/testconfig"
 	"example.com/garnish/internal/testwait"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
@@ -77,17 +79,27 @@ func (h *fakeHistory) OnChange(fn func(string)) func() {
 
 func open(t *testing.T, s setup) *rig {
 	t.Helper()
+	testconfig.Redirect(t) // what a person chooses is kept there
 	if s.pages == nil {
 		s.pages = site()
 	}
-	srv := wikifake.New(s.pages)
+	r := &rig{T: t, srv: wikifake.New(s.pages), w: 1280, h: 820}
+	t.Cleanup(r.srv.Close)
 	if s.srv != nil {
-		s.srv(srv)
+		s.srv(r.srv)
 	}
-	r := &rig{T: t, srv: srv, w: 1280, h: 820}
+	r.start(s)
+	return r
+}
+
+func init() { systemLanguages = func() string { return "" } } // whatever this computer's are
+
+// start opens the wiki of r.srv in a window.
+func (r *rig) start(s setup) {
+	r.Helper()
 	s.opts.Notify = func(n notify.Note) { r.notes = append(r.notes, n) }
 	r.p = New(s.opts)
-	b := Binding{Endpoint: srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}}
+	b := Binding{Endpoint: r.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}}
 	if s.bind != nil {
 		s.bind(&b)
 	}
@@ -100,15 +112,13 @@ func open(t *testing.T, s setup) *rig {
 	r.mw = mainwindow.NewMainWindow(r.p)
 	r.in = dispatch.NewScriptInput()
 	prev := dispatch.SetInputSource(r.in)
-	t.Cleanup(func() {
+	r.Cleanup(func() {
 		r.p.docs.CloseAllEditors()
 		core.FireUnmount(r.p)
 		r.mw.Close()
 		dispatch.SetInputSource(prev)
-		srv.Close()
 	})
 	r.frame()
-	return r
 }
 
 // history installs a fake browser history for the test.
@@ -233,21 +243,35 @@ func (r *rig) notice() string {
 
 func (r *rig) rows(id string) []string {
 	var out []string
-	if root := r.widget(id).(*inputs.Tree).Root(); root != nil {
-		for _, c := range root.Children {
-			out = append(out, c.Label)
-		}
+	for _, n := range r.widget(id).(*inputs.Tree).VisibleNodes() {
+		out = append(out, n.Label)
 	}
 	return out
 }
 
-// press clicks a widget where it is on the screen.
+// press clicks a button as a person would: once it is on, and where it is by then.
 func (r *rig) press(id string) {
 	r.Helper()
 	r.frame()
+	if b, ok := r.widget(id).(*inputs.Button); ok {
+		// Not IsEnabled: a button that SetEnabled turned off still answers yes to it.
+		r.until(id+" to be on", func() bool { return b.Enabled })
+	}
+	r.tap(id)
+}
+
+// tap clicks a widget where it is on the screen, whether it is on or off.
+func (r *rig) tap(id string) {
+	r.Helper()
+	r.frame() // what changed last has its place now
 	w := r.widget(id)
 	if !r.visible(id) {
 		r.Fatalf("%s is hidden", id)
+	}
+	for in := w; in != nil; in = in.Parent() {
+		if d, ok := in.(*dialogs.Dialog); ok && !d.IsOpen() {
+			r.Fatalf("%s is in the dialog %s, which is closed", id, d.ID())
+		}
 	}
 	b := w.Bounds()
 	if b.W == 0 || b.H == 0 {
@@ -323,6 +347,31 @@ func (r *rig) draft(ref files.Ref) {
 	r.until("the rights and drafts", func() bool { return r.p.accessIn && r.p.draftsIn })
 	r.p.OpenDraft(ref)
 	r.until("the draft", func() bool { return r.p.ref == ref && r.p.active != "" })
+}
+
+// rowsOf are the rows of the page list that say label.
+func (r *rig) rowsOf(label string) []files.FileEntry {
+	r.Helper()
+	fe := r.p.docs.Explorer()
+	var out []files.FileEntry
+	r.until("the row "+label, func() bool {
+		for _, n := range fe.VisibleNodes() {
+			e, ok := fe.EntryForNode(n)
+			if ok && n.Label == label {
+				out = []files.FileEntry{e}
+			} else if ok && e.IsDir && !n.Expanded {
+				fe.Tree.ToggleExpand(n)
+			}
+		}
+		return out != nil
+	})
+	return out
+}
+
+// has reports whether a draft on the server has the page.
+func (r *rig) has(draft, file string) (ok bool) {
+	r.srv.With(func() { _, ok = r.srv.Pages[draft][file] })
+	return ok
 }
 
 func (r *rig) page(path string) {

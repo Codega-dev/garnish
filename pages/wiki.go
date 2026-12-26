@@ -1,25 +1,21 @@
 package pages
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"time"
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/chatprofiles"
-	"example.com/garnish/app/collab/gqlrelay"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/omniblocks"
 	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/viewer"
 	"example.com/garnish/app/views"
 	"example.com/garnish/cards"
 	"example.com/garnish/wikipage"
+	"example.com/garnish/wikipage/wikihost"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/nav"
 )
@@ -32,38 +28,22 @@ import (
 //
 // **invariant:** page is the page Build mounted; Wiki keeps no wiki state of its
 // own.
-// **invariant:** the page is bound to a person only when the server has said who
-// the token is, never to a guess.
 type Wiki struct {
 	*core.BaseWidget
 	page *wikipage.Page
 	reg  *catalog.Registry
 	// openTicket raises a ticket the chat links to; the main page sets it.
 	openTicket func(id, kind string)
-	notify     notify.Func
 
-	bound wikipage.Binding // what the page has
-	want  wikiServer       // what it should have
-
-	ctx    context.Context // ends when the page is unmounted
-	mu     sync.Mutex
-	posted []func()
+	host *wikihost.Host // from Wire on
 }
-
-// wikiServer is a server and the token for it.
-type wikiServer struct{ endpoint, token string }
-
-// wikiAskAgain is how long after a failed lookup of the person it is tried again.
-var wikiAskAgain = 5 * time.Second
 
 // newWikiPage is the wiki client as wiki.glimmer.go declares it.
 func newWikiPage() *wikipage.Page { return wikipage.New(wikipage.Options{}) }
 
 // NewWiki builds the Wiki page, not yet bound to a server.
 func NewWiki() *Wiki {
-	ctx, stop := context.WithCancel(context.Background())
-	w := &Wiki{BaseWidget: core.NewBaseWidget("wiki"), ctx: ctx}
-	w.AddUnmountCancel(stop)
+	w := &Wiki{BaseWidget: core.NewBaseWidget("wiki")}
 	w.Build()
 	for _, c := range w.Children() {
 		if p, ok := c.(*wikipage.Page); ok {
@@ -80,103 +60,25 @@ func NewWiki() *Wiki {
 // answers "#/wiki" addresses, and raise brings the page forward for one; without a
 // router pages have no address.
 func (w *Wiki) Wire(client *gql.Client, router *nav.Router, raise func(), notifyFn notify.Func) {
-	w.notify = notifyFn
 	o := wikipage.Options{Notify: notifyFn, ChatPanel: w.chatPanel, ServedView: w.servedView}
 	if router != nil {
 		o.Routes = &wikipage.Routes{Prefix: "wiki", Router: router, Raise: raise}
 	}
 	w.page.SetOptions(o)
-	w.want = wikiServer{client.Endpoint, client.APIKey}
-	w.bound = w.binding(wikipage.Viewer{})
-	w.page.Wire(w.bound)
-	w.identify()
+	w.host = wikihost.Wire(w.page, client, wikihost.Options{Notify: notifyFn})
+	w.AddUnmountCancel(w.host.Close)
 }
 
 // Retarget binds the page to client's server and token, after a project switch, a
 // sign-in or a sign-out. The same person on the same server keeps every tab;
 // anyone or anywhere else starts afresh, so the main page calls Leave first.
-func (w *Wiki) Retarget(client *gql.Client) {
-	next := wikiServer{client.Endpoint, client.APIKey}
-	if next == w.want {
-		return
-	}
-	w.want = next
-	switch {
-	case next.token == "":
-		w.bound.Token = ""
-		w.page.Retarget(w.bound)
-	case next.endpoint != w.bound.Endpoint || w.bound.Viewer.ID == "":
-		w.rebind(wikipage.Viewer{})
-		w.identify()
-	default:
-		// Another token for this server. Who it is decides whether the tabs stay.
-		w.identify()
-	}
-}
+func (w *Wiki) Retarget(client *gql.Client) { w.host.Retarget(client) }
 
-func (w *Wiki) binding(v wikipage.Viewer) wikipage.Binding {
-	client := gql.New(w.want.endpoint, w.want.token)
-	return wikipage.Binding{Endpoint: w.want.endpoint, Token: w.want.token, Viewer: v,
-		Relay: &gqlrelay.Relay{Exec: client, Endpoint: w.want.endpoint, APIKey: w.want.token}}
-}
-
-func (w *Wiki) rebind(v wikipage.Viewer) {
-	w.bound = w.binding(v)
-	w.page.Retarget(w.bound)
-}
-
-// identify asks the server who the token is, until it says.
-func (w *Wiki) identify() {
-	who := w.want
-	if who.token == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(w.ctx, 30*time.Second)
-		defer cancel()
-		id, err := viewer.ID(ctx, gql.New(who.endpoint, who.token))
-		if err != nil && !errors.Is(err, viewer.ErrNoViewer) {
-			select {
-			case <-w.ctx.Done():
-			case <-time.After(wikiAskAgain):
-			}
-		}
-		w.post(func() {
-			if w.want != who || w.ctx.Err() != nil {
-				return
-			}
-			v := wikipage.Viewer{ID: id}
-			switch {
-			case err != nil && !errors.Is(err, viewer.ErrNoViewer):
-				w.identify()
-			case w.bound.Token == who.token && w.bound.Viewer.ID == "":
-				w.bound.Viewer = v // the page has shown this server from the start
-				w.page.SetViewer(v)
-			default:
-				if w.bound.Viewer != v && w.page.HasUnsavedChanges() {
-					w.notify.Warning("wiki-person", "Text in the Wiki that somebody else had not saved was dropped when you signed in.")
-				}
-				w.rebind(v)
-			}
-		})
-	}()
-}
-
-// Update runs what the lookup left for the UI goroutine.
+// Update runs what the host has for the UI goroutine.
 func (w *Wiki) Update() {
-	w.mu.Lock()
-	q := w.posted
-	w.posted = nil
-	w.mu.Unlock()
-	for _, fn := range q {
-		fn()
+	if w.host != nil {
+		w.host.Update()
 	}
-}
-
-func (w *Wiki) post(fn func()) {
-	w.mu.Lock()
-	w.posted = append(w.posted, fn)
-	w.mu.Unlock()
 }
 
 // chatPanel builds the "Ask the wiki" panel: the Wiki chat profile, whose tabs are

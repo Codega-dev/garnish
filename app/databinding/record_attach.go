@@ -113,3 +113,16 @@ func SubscribeRecordChanged(w core.Widget, fn func()) func() {
 	}
 	return ch.Subscribe(func(struct{}) { fn() })
 }
+
+// SubscribeRecordWriteFailed registers fn to run when a write-back for w's
+// record scope is refused by the server. The stored row has already been
+// re-applied (the input shows the old value) before fn runs, so fn reports
+// the failure — the field and the server's message — rather than repairing
+// anything. A widget with no scope never fires, and its handle is a no-op.
+func SubscribeRecordWriteFailed(w core.Widget, fn func(RecordWriteError)) func() {
+	ch := RecordFor(w).WriteFailed()
+	if ch == nil || fn == nil {
+		return func() {}
+	}
+	return ch.Subscribe(func(e RecordWriteError) { fn(e) })
+}

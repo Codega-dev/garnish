@@ -194,6 +194,8 @@ Read the project README first for what garnish is; then:
 - **[wikipage](pages/wikipage.md)** — the wiki client on docpage, which other
   applications import: drafts, saves and merges, checks, links, images,
   signatures, addresses, and what a host supplies.
+- **[chatpanel](pages/chat-loop.md#a-chat-in-another-application)** — the chat with the
+  assistant as a panel other applications import.
 - **[New page](pages/new-page.md)** — the New Page dialog: starting-point
   cards, server-side clarify and feature nomination, and page creation.
 - **[Shell (MainWidget)](pages/shell.md)** — the GUI entry point and its

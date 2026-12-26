@@ -24,15 +24,31 @@ unsaved text and comments. A new token for the same person on the same server ke
 tabs. A binding with no token means nobody is signed in: the page asks for nothing,
 keeps its tabs, and an address waits until there is a token.
 
+Most hosts let package `wikipage/wikihost` do that, as garnish's own page does:
+
+```go
+h := wikihost.Wire(p, gql.New(endpoint, token), wikihost.Options{Notify: notifyFn, Refused: signIn})
+```
+
+It asks the server who the token is and binds the page to that person, brings the
+co-editing relay, and tells by `Retarget` whether a new token is the same person's.
+`Refused` runs when the server takes the token no more (a call was answered 401 and
+the server says the same when asked who it is). The host then has the person sign in;
+their text waits in the tabs. `Update` runs once a frame.
+
+`Find` opens the page's own search by title and address, for a search field of the
+host.
+
 ## What the host supplies
 
 | Option | What it is for | Without it |
 |---|---|---|
 | `Notify` | passing messages | none show |
-| `ChatPanel` | the "Ask the wiki" drawer | no button |
+| `ChatPanel`, or `OfferChat` once the host knows | the "Ask the wiki" drawer | no button |
 | `Routes` | an address for every page | no addresses |
 | `ServedView` | draws the plugin's own drafts, history and signatures screens | the page's own, with the same ids, columns and commands |
-| `SigningProof` | has the person sign in again and answers the proof | Sign is off and says why |
+| `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
+| `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
@@ -43,6 +59,68 @@ people's names come from the plugin with each review (`people`) and draft
 is shown as Unnamed person. An id the plugin does not name (the account is gone, or the
 plugin is from before it sent names) is shown as Somebody.
 
+A host that learns only from the server whether there is a chat calls `OfferChat`, with
+nil to take it away. The panel is dropped, and its conversation with it, when another
+person is bound.
+
+## On a phone
+
+In a window narrower than `core.BreakpointSm` one part of the page shows at a time
+(see [docpage](docpage.md)), and:
+
+- the dialogs take the width there is, and Drafts and Page history have their list above
+  the rest;
+- the choice of languages is a picture without a name, and beside Publish it is in the ⋮
+  menu;
+- "Ask the wiki" is in the ⋮ menu, so that the draft's name keeps its room. The chat
+  covers the page, with a button that closes it, and a link to a page closes it too.
+
+## Languages
+
+A wiki with a folder per language
+([omni's rules](../../../../omni/docs/kb/plugins/wiki/wiki.md#languages)) is shown in one
+at a time. The bar has a button that names it, and its menu the others, each in itself;
+in a wiki with one language there is no button.
+
+- **The page list** is the language's own, without its folder. A new page or a move to
+  the top goes into that folder. A page nobody translated is not listed.
+- **Switching** takes the page in front along: to its translation, or to the default
+  language's page when there is none, and the bar says so. Unsaved text stays in its tab,
+  and a draft stays open.
+- **A page in another language than the chosen one**, reached by a link or an address,
+  says so and offers its translation when there is one. The list stays as it is.
+- **An older translation** (its source changed after it did) says so in the bar, and in
+  the menu of languages.
+- **The choice** is remembered on this computer or in this browser. Until there is one the
+  browser's or the system's preferred languages count, then the wiki's default.
+- **Links** are offered without the language where they lead to the page without it, so
+  that a translated page can keep them.
+
+The languages of a page are asked for once it is in front (`wiki.languages`), and not at
+all in a wiki with one. A role from before that handler loses the notices and, on
+switching, the way to the translation: the front page of the language is shown then.
+
+## Guides
+
+In a wiki with guide files
+([omni's rules](../../../../omni/docs/kb/plugins/wiki/wiki.md#guide-files)) the page list
+is the guides: their sections and pages in their order, in the language shown.
+
+- **A section with a page of its own** opens it, as a folder does. A page that is in the
+  list twice opens from both rows, and the one that was clicked is marked.
+- **In a draft** a last row, "Not in a guide", has the other pages in their folders.
+  Readers get to those by a search, a link or an address.
+- **What a guide has stays where it is.** Its sections cannot be renamed, moved or
+  deleted here, and a page in a guide can be deleted but not moved: the guide names it by
+  its file, and guides are changed in the repository. The page says so.
+- **A new page** made in a section goes beside the section's first page, and is not in
+  the guide until its file has it. The dialog says so.
+- **Save "..." as PDF…** in the menu prints each guide that has the page in front, whole
+  and as it is saved, in the language shown.
+- **invariant:** the rows of a guide have paths of their own (`app/wikifs/guides.go`).
+  None reaches the server, a save or a tab: `WikiFS.RowPage` and `RowFolder` turn them
+  into pages and folders first.
+
 ## Drafts
 
 Published pages are read only. Edit asks for a draft to open or a new one.
@@ -51,7 +129,8 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
-The explorer marks the row of the page in front. Times show in the person's own zone.
+The explorer marks the row of the page in front. Times show in the person's own zone,
+and the page history names who saved each version.
 
 What a person may do comes from `wiki.access`. Until it answers, and when it
 fails, the page is read only and says why. It is advice: a refusal by the server
@@ -124,7 +203,11 @@ opens no such session. Without the grant drafts are edited alone.
   unsaved text), with quick fixes. They are off while reading.
 - **Page settings** are a form from `wiki.meta_schema`. Keys it does not know stay
   as they are, byte for byte.
-- **Links** complete to pages and headings, and are inserted as clean URLs.
+- **Links** complete to pages and headings, and are inserted as clean URLs. One that the
+  list of pages does not answer (another language's page, a file that ends in its
+  language) is asked of the server, which knows the wiki's rules: when it is followed,
+  or in the link dialog once the target stays as it is. A link is asked about once until
+  the pages change, and none is asked about because a page opens.
 - **Images** are stored first and inserted when that is done, with the name the
   wiki gave them; see [Images](#images).
 - **New pages** ask for a title; the server names the file.
@@ -173,12 +256,32 @@ way. An address that leads nowhere says so, and offers to find or create a page.
 
 ## Signing
 
-`wiki.sign` needs a signing proof: the person signs in again
-(`POST /auth/sign/email/start`, then `/complete` with the emailed code, or
-`/auth/sign/oidc/start` and a browser), and the proof goes in the
-`X-Omni-Signing-Proof` header of that one call. garnish has no such dialog yet,
-so it leaves `SigningProof` unset. The state, withdrawing and asking for
-signatures work.
+`wiki.sign` needs a signing proof: a word of the server that the person signed in just
+now, for one call. **Sign** asks what is about to be signed, then has the host's
+`SigningProof` get one, and sends it in the `X-Omni-Signing-Proof` header of that call.
+Most hosts use `signin.Prove`:
+
+```go
+SigningProof: func(done func(string, error)) func() {
+    return signin.Prove(signin.ProofRequest{App: "mywiki", Origin: origin, Key: key, Connection: connection}, done)
+},
+```
+
+It has the person sign in again at the identity provider, in the system's browser or, for
+an application in the browser, in a window of its own, so the page and its text stay. The
+page the application is loaded from needs the few lines of script that `app/signin`'s
+package comment asks for; riki's `web/index.html` has them. The server's list of allowed
+redirects has to name that page, as for signing in. A code by email is not offered.
+
+- While it waits the dialog says so and has **Stop waiting**. Nothing can tell that the
+  person closed the window: at some providers an open one looks closed to the page.
+- When the dialog was closed meanwhile, a message says how it ended.
+- Until the signatures have been read again after a change, their buttons are off.
+- **invariant:** a proof is used once and kept nowhere. One that came after Stop waiting,
+  or for another person or server, is dropped.
+
+Without `SigningProof` Sign is off and says why; the state, withdrawing and asking for
+signatures work. garnish itself leaves it unset.
 
 Somebody a page names whose account has no name cannot sign. The dialog says so
 (`cannot_sign`) with Sign off, so nobody signs in again for nothing.

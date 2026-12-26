@@ -227,11 +227,11 @@ func (w *WikiFS) Inbound(ref files.Ref, paths []string, done func([]InboundLink,
 	})
 }
 
-// PagesUnder lists every page beneath folder dir at ref, folder pages included,
-// from the current tree.
+// PagesUnder lists every page beneath folder dir at ref, folder pages included. A
+// tree that is one language's need not have them all, so then the whole one is read.
 func (w *WikiFS) PagesUnder(ref files.Ref, dir string, done func([]string, error)) {
 	dir = cleanPath(dir)
-	w.loadTree(ref, func(t *wikiTree, err error) {
+	under := func(t *wikiTree, err error) {
 		if err != nil {
 			done(nil, err)
 			return
@@ -249,6 +249,22 @@ func (w *WikiFS) PagesUnder(ref files.Ref, dir string, done func([]string, error
 		}
 		slices.Sort(out)
 		done(out, nil)
+	}
+	w.loadTree(ref, func(t *wikiTree, err error) {
+		if err != nil || t.whole() {
+			under(t, err)
+			return
+		}
+		c := w.current()
+		go func() {
+			all, err := w.fetchTree(c, ref, "", true)
+			w.enqueue(func() {
+				if !w.bound(c) {
+					err = ErrServerSwitched
+				}
+				under(all, err)
+			})
+		}()
 	})
 }
 
@@ -263,6 +279,7 @@ func (v *View) PageVersion(p, version string, done func(string, error)) {
 type Revision struct {
 	Sha     string `json:"sha"`
 	Date    string `json:"date"`
+	Author  string `json:"author"` // "" from a plugin that does not say
 	Message string `json:"message"`
 	Diff    string `json:"diff"`
 }
@@ -441,25 +458,16 @@ const maxPDFBytes = 256 << 20
 //
 // **On a plugin from before that:** an error, since it wants to be told the group.
 func (v *View) PDF(p string, done func(name string, data []byte, err error)) {
-	w, c := v.w, v.w.current()
-	go func() {
-		name, data, err := w.readPDF(context.Background(), c, v.ref, strings.TrimPrefix(cleanPath(p), "/"))
-		w.enqueue(func() {
-			if err == nil && !w.bound(c) {
-				err = ErrServerSwitched
-			}
-			done(name, data, err)
-		})
-	}()
+	v.pdf(map[string]any{"path": strings.TrimPrefix(cleanPath(p), "/"), "draft": string(v.ref)}, done)
 }
 
-func (w *WikiFS) readPDF(ctx context.Context, c conn, ref files.Ref, rel string) (string, []byte, error) {
+func (w *WikiFS) readPDF(ctx context.Context, c conn, target map[string]any) (string, []byte, error) {
 	for again := true; ; again = false {
 		var a struct {
 			Name string `json:"name"`
 			URL  string `json:"url"`
 		}
-		if err := w.callWith(ctx, c, "pdf", nil, map[string]any{"path": rel, "draft": string(ref)}, &a); err != nil {
+		if err := w.callWith(ctx, c, "pdf", nil, target, &a); err != nil {
 			return "", nil, err
 		}
 		if a.URL == "" {

@@ -328,6 +328,112 @@ func TestReviewPanel_DecisionGroupHasNoPrimary(t *testing.T) {
 	}
 }
 
+// The premise label is declared in Build, ahead of the alert: SetPremise
+// and HidePremise only write it, so the panel's child count never changes.
+func TestReviewPanel_Premise(t *testing.T) {
+	panel := NewReviewPanel()
+	kids := panel.Children()
+	if len(kids) == 0 || kids[0].ID() != "review-premise" {
+		t.Fatalf("first child = %v, want review-premise", childIDList(kids))
+	}
+	lbl, ok := core.FindByID(panel, "review-premise").(*inputs.Label)
+	if !ok {
+		t.Fatal("no review-premise label in the tree")
+	}
+	if lbl.Base().IsVisible() {
+		t.Error("review-premise starts visible, want hidden")
+	}
+	panel.SetPremise("x")
+	if got := panel.PremiseText(); got != "x" {
+		t.Errorf("PremiseText() = %q, want %q", got, "x")
+	}
+	if !lbl.Base().IsVisible() {
+		t.Error("review-premise hidden after SetPremise")
+	}
+	if got := panel.Children(); len(got) != len(kids) || got[0].ID() != "review-premise" {
+		t.Fatalf("children after SetPremise = %v, want first child review-premise, count %d", childIDList(got), len(kids))
+	}
+	panel.SetPremise("y")
+	if got := panel.Children(); len(got) != len(kids) {
+		t.Fatalf("children after second SetPremise = %v, want count %d (no second premise child)", childIDList(got), len(kids))
+	}
+	panel.HidePremise()
+	if got := panel.PremiseText(); got != "" {
+		t.Errorf("PremiseText() = %q after HidePremise, want empty", got)
+	}
+	if lbl.Base().IsVisible() {
+		t.Error("review-premise still visible after HidePremise")
+	}
+}
+
+// ShowMessage reaches the banner through ShowInfo.
+func TestReviewPanel_ShowMessage(t *testing.T) {
+	panel := NewReviewPanel()
+	panel.ShowMessage("m")
+	if got := panel.MessageText(); got != "m" {
+		t.Errorf("MessageText() = %q, want %q", got, "m")
+	}
+	if !panel.MessageVisible() {
+		t.Error("MessageVisible() = false after ShowMessage, want true")
+	}
+}
+
+// SetEvidence mounts exactly one widget in review-evidence, unmounts the
+// previous one on replacement, and restores the image pair when cleared.
+func TestReviewPanel_SetEvidenceMountsAndUnmounts(t *testing.T) {
+	panel := NewReviewPanel()
+	w := inputs.NewLabel("ev-1", "first")
+	panel.SetEvidence(w)
+	kids := panelEvidenceChildren(t, panel)
+	if len(kids) != 1 || kids[0] != w {
+		t.Fatalf("evidence children = %v, want only ev-1", childIDList(kids))
+	}
+	if w.Parent() == nil {
+		t.Fatal("ev-1 parent is nil after SetEvidence")
+	}
+	w2 := inputs.NewLabel("ev-2", "second")
+	panel.SetEvidence(w2)
+	if w.Parent() != nil {
+		t.Errorf("replaced ev-1 parent = %v, want nil after unmount", w.Parent())
+	}
+	kids = panelEvidenceChildren(t, panel)
+	if len(kids) != 1 || kids[0] != w2 {
+		t.Fatalf("evidence children = %v, want only ev-2", childIDList(kids))
+	}
+	panel.SetEvidence(nil)
+	if kids := panelEvidenceChildren(t, panel); len(kids) != 0 {
+		t.Fatalf("evidence children = %v, want none after SetEvidence(nil)", childIDList(kids))
+	}
+	if imgs, ok := core.FindByID(panel, "review-images").(*inputs.Container); !ok || !imgs.Base().IsVisible() {
+		t.Error("review-images not visible after SetEvidence(nil)")
+	}
+	if ev, ok := core.FindByID(panel, "review-evidence").(*inputs.Container); !ok || ev.Base().IsVisible() {
+		t.Error("review-evidence still visible after SetEvidence(nil)")
+	}
+}
+
+// Setting a live slot to the widget it already holds leaves it mounted.
+func TestReviewPanel_SetLiveSlotSameWidgetStaysMounted(t *testing.T) {
+	panel := NewReviewPanel()
+	w := inputs.NewLabel("live-a", "live")
+	panel.SetLiveSlot("a", w)
+	panel.SetLiveSlot("a", w)
+	if got := panel.LiveSlot("a"); got != w {
+		t.Fatalf("LiveSlot(a) = %v, want the same widget", got)
+	}
+	host, ok := core.FindByID(panel, "review-live-a").(*inputs.Container)
+	if !ok {
+		t.Fatal("no review-live-a container in the tree")
+	}
+	if w.Parent() != core.Widget(host) {
+		t.Errorf("live-a parent = %v, want the review-live-a host", w.Parent())
+	}
+	kids := host.Children()
+	if len(kids) != 1 || kids[0] != w {
+		t.Fatalf("review-live-a children = %v, want only live-a", childIDList(kids))
+	}
+}
+
 // The live hosts and evidence slot start hidden: they only hold content some
 // of the time, so a fresh card must not render three empty containers.
 func TestReviewPanel_SlotsStartHidden(t *testing.T) {
@@ -350,3 +456,150 @@ func TestReviewPanel_SlotsStartHidden(t *testing.T) {
 		t.Error("review-live-a not visible after SetLiveSlot")
 	}
 }
+
+func TestReviewPanelPremiseDeclaredInBuild(t *testing.T) {
+	panel := NewReviewPanel()
+	lbl, ok := core.FindByID(panel, "review-premise").(*inputs.Label)
+	if !ok {
+		t.Fatal("no review-premise label right after NewReviewPanel")
+	}
+	if lbl.Wrap != true {
+		t.Error("review-premise Wrap = false, want true")
+	}
+	kids := panel.Children()
+	if len(kids) == 0 || kids[0] != core.Widget(lbl) {
+		t.Fatalf("first child = %v, want review-premise label", kids)
+	}
+	if lbl.Base().IsVisible() {
+		t.Error("review-premise visible right after NewReviewPanel, want hidden")
+	}
+	before := len(kids)
+	panel.SetPremise("x")
+	if panel.PremiseText() != "x" {
+		t.Errorf("PremiseText() = %q, want %q", panel.PremiseText(), "x")
+	}
+	if !lbl.Base().IsVisible() {
+		t.Error("review-premise hidden after SetPremise, want visible")
+	}
+	if got := len(panel.Children()); got != before {
+		t.Errorf("child count = %d after SetPremise, want %d (unchanged)", got, before)
+	}
+	panel.HidePremise()
+	if lbl.Base().IsVisible() {
+		t.Error("review-premise visible after HidePremise, want hidden")
+	}
+	if panel.PremiseText() != "" {
+		t.Errorf("PremiseText() = %q after HidePremise, want %q", panel.PremiseText(), "")
+	}
+}
+
+func TestReviewPanelEvidenceSlotStamped(t *testing.T) {
+	panel := NewReviewPanel()
+	host, ok := core.FindByID(panel, "review-evidence").(*inputs.Container)
+	if !ok {
+		t.Fatal("no review-evidence container in the tree")
+	}
+	images, ok := core.FindByID(panel, "review-images").(*inputs.Container)
+	if !ok {
+		t.Fatal("no review-images container in the tree")
+	}
+	w1 := inputs.NewLabel("ev-1", "first")
+	panel.SetEvidence(w1)
+	kids := host.Children()
+	if len(kids) != 1 || kids[0] != core.Widget(w1) {
+		t.Fatalf("evidence children = %v, want [w1]", childIDList(kids))
+	}
+	if !host.Base().IsVisible() {
+		t.Error("review-evidence hidden after SetEvidence(w1), want visible")
+	}
+	if images.Base().IsVisible() {
+		t.Error("review-images visible after SetEvidence(w1), want hidden")
+	}
+	w2 := inputs.NewLabel("ev-2", "second")
+	panel.SetEvidence(w2)
+	kids = host.Children()
+	if len(kids) != 1 || kids[0] != core.Widget(w2) {
+		t.Fatalf("evidence children = %v, want [w2]", childIDList(kids))
+	}
+	if w1.Parent() != nil {
+		t.Error("replaced evidence widget still parented, want unparented")
+	}
+	panel.SetEvidence(nil)
+	if kids := host.Children(); len(kids) != 0 {
+		t.Fatalf("evidence children = %v, want none after SetEvidence(nil)", childIDList(kids))
+	}
+	if host.Base().IsVisible() {
+		t.Error("review-evidence visible after SetEvidence(nil), want hidden")
+	}
+	if !images.Base().IsVisible() {
+		t.Error("review-images hidden after SetEvidence(nil), want visible")
+	}
+}
+
+func TestReviewPanelLiveSlotStamped(t *testing.T) {
+	panel := NewReviewPanel()
+	host, ok := core.FindByID(panel, "review-live-a").(*inputs.Container)
+	if !ok {
+		t.Fatal("no review-live-a container in the tree")
+	}
+	img, ok := core.FindByID(panel, "review-img-a").(*inputs.Image)
+	if !ok {
+		t.Fatal("no review-img-a in the tree")
+	}
+	w1 := inputs.NewLabel("live-a-1", "first")
+	panel.SetLiveSlot("a", w1)
+	if panel.LiveSlot("a") != core.Widget(w1) {
+		t.Fatalf("LiveSlot(a) = %v, want w1", panel.LiveSlot("a"))
+	}
+	if kids := host.Children(); len(kids) != 1 || kids[0] != core.Widget(w1) {
+		t.Fatalf("review-live-a children = %v, want [w1]", childIDList(kids))
+	}
+	if !host.Base().IsVisible() {
+		t.Error("review-live-a hidden after SetLiveSlot(a, w1), want visible")
+	}
+	if img.Base().IsVisible() {
+		t.Error("review-img-a visible after SetLiveSlot(a, w1), want hidden")
+	}
+	w2 := inputs.NewLabel("live-a-2", "second")
+	panel.SetLiveSlot("a", w2)
+	if panel.LiveSlot("a") != core.Widget(w2) {
+		t.Fatalf("LiveSlot(a) = %v, want w2", panel.LiveSlot("a"))
+	}
+	if kids := host.Children(); len(kids) != 1 || kids[0] != core.Widget(w2) {
+		t.Fatalf("review-live-a children = %v, want [w2]", childIDList(kids))
+	}
+	if w1.Parent() != nil {
+		t.Error("replaced live widget still parented, want unparented")
+	}
+	panel.SetLiveSlot("a", nil)
+	if panel.LiveSlot("a") != nil {
+		t.Fatalf("LiveSlot(a) = %v, want nil after clear", panel.LiveSlot("a"))
+	}
+	if kids := host.Children(); len(kids) != 0 {
+		t.Fatalf("review-live-a children = %v, want none after clear", childIDList(kids))
+	}
+	if host.Base().IsVisible() {
+		t.Error("review-live-a visible after SetLiveSlot(a, nil), want hidden")
+	}
+	if !img.Base().IsVisible() {
+		t.Error("review-img-a hidden after SetLiveSlot(a, nil), want visible")
+	}
+	w3 := inputs.NewLabel("live-b-1", "b")
+	panel.SetLiveSlot("b", w3)
+	if panel.LiveSlot("b") != core.Widget(w3) {
+		t.Fatalf("LiveSlot(b) = %v, want w3", panel.LiveSlot("b"))
+	}
+}
+
+// Verification record for Epic 1222.3 step 2 (recorded in this in-surface
+// file because pages/ is off limits for this task):
+//
+//	go test ./pages -run 'TestBoardTicketHeader_' -count=10 -v
+//
+// fails identically on the merged branch (HEAD 0ed2187) and on main at the
+// merged commit 75f138c: TestBoardTicketHeader_RecordFollowsSuccessfulChange
+// times out at pages/ticket_header_test.go:449 on the first iteration
+// (5.02s / 5.04s), while the remaining nine iterations pass. The failure is
+// therefore present in main's pages/ code, not introduced by this Epic,
+// which changes only cards/ and conformance/. No pages/ or widgets/ file
+// was edited to make it pass.

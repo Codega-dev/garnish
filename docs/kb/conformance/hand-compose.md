@@ -57,7 +57,20 @@ widening task.
   are loaded for the type check, with the `shots` build tag enabled so the
   shot scenes resolve too. The type check is compiled out of the browser
   build: the js build stubs it (`conformance/handcompose_types_js.go`), so
-  every call stays flagged there.
+  every call stays flagged there. The resolved types are cached by the
+  scanned dirs, the call set and the content of their non-test `.go`
+  files, and resolved again when any of them changes, so a long-lived
+  caller such as mci's sweep sees current line numbers.
+  - 2026-12-26: the non-widget map's keys and the lookup's keys are both
+    normalised to one cleaned, absolute, symlink-resolved form
+    (`normalizeComposePath`): the resolver keys by the `packages` loader's
+    `pos.Filename` while the lookup used the WalkDir path built from
+    `cfg.Roots`, so a relative or `..`-carrying `garnishRoot` made a recorded
+    `SetBody(string)` call such as `Notice.SetBody` miss the lookup and stay
+    flagged. `TestCheckHandCompose_skipsStringSetBody` and
+    `TestHandComposeDraftBarNotReported` cover the uncleaned form. The
+    fixture test has to call `resolveComposeReceiverTypes` directly while
+    the content-keyed cache in `composeReceiverTypes.lookup` remains.
 - **Whole-file exemptions:** only `widgets/canvas.go` remains exempt, with a
   written reason in `handComposeExemptFiles`: the designer canvas builds the
   edited document's widgets from runtime data, so a line count would be
@@ -402,6 +415,13 @@ unmounted and unparented, not parked), so swapping unmounts the previous
 child: hold no reference expecting it to survive. A hand-written
 `RemoveChild` + `AddChild` pair on one host is flagged, and `SetContent`
 itself is now an attaching call the rule reports, not an exemption.
+
+A composition-named call whose receiver is rooted at a standard-library
+package (for example `time.Now().Add`) is not reported: the root identifier
+of the receiver names a standard-library import of the file, so the call is
+on a library value, not a widget. The check is syntactic, so it holds
+without type information — including in the browser build, where receiver
+types are not resolved.
 
 ## Document-driven composition
 
