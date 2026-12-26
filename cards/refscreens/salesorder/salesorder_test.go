@@ -362,3 +362,18 @@ func TestCancelDiscardsEdits(t *testing.T) {
 		t.Errorf("Cancel left caption %q dirty=%v", got, o.dirty)
 	}
 }
+
+// TestSalesOrderCancelIsText: the footer Cancel buttons beside a Filled Save
+// are Text, per the button rules — Cancel is the quiet dismissal.
+func TestSalesOrderCancelIsText(t *testing.T) {
+	o := NewSalesOrder()
+	for _, id := range []string{"so-top-cancel", "so-bottom-cancel"} {
+		btn, ok := core.FindByID(o, id).(*inputs.Button)
+		if !ok {
+			t.Fatalf("%s is not a *inputs.Button", id)
+		}
+		if btn.Variant != theme.ButtonText {
+			t.Errorf("%s Variant = %v, want Text", id, btn.Variant)
+		}
+	}
+}
