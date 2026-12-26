@@ -281,7 +281,8 @@ func (w *WikiFS) invalidateLocked(ref files.Ref) {
 }
 
 // ReadDir implements files.FS. Folders are listed with their page's title; the
-// folder page itself is left out (see FolderPage). A file's Size is not known.
+// folder page itself is left out (see FolderPage), and in the published pages
+// hidden ones are too. A file's Size is not known.
 func (w *WikiFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error)) {
 	dir := cleanPath(p)
 	w.mu.Lock()
@@ -303,6 +304,22 @@ func (w *WikiFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, e
 	})
 }
 
+// shown is dir's rows as a reader of the published pages gets them: without
+// hidden pages, folders whose own page is hidden, and folders with no page of
+// their own and nothing to show. It is what wiki.tree answers without
+// include_hidden. The tree itself keeps them all, since a link to a hidden page
+// opens it.
+func (t *wikiTree) shown(dir string) []files.FileEntry {
+	l := t.dirs[dir]
+	if l == nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(l.entries), func(e files.FileEntry) bool {
+		sub := t.dirs[e.Path]
+		return e.Dimmed || e.IsDir && (sub == nil || sub.page == "") && len(t.shown(e.Path)) == 0
+	})
+}
+
 // listing is dir's rows plus its pending folders; false when there is no such
 // folder. A pending folder the tree now has is no longer pending.
 func (w *WikiFS) listing(t *wikiTree, ref files.Ref, dir string) ([]files.FileEntry, bool) {
@@ -311,8 +328,10 @@ func (w *WikiFS) listing(t *wikiTree, ref files.Ref, dir string) ([]files.FileEn
 	w.folders[ref] = slices.DeleteFunc(w.folders[ref], func(f string) bool { return t.dirs[f] != nil })
 	l := t.dirs[dir]
 	entries := []files.FileEntry{}
-	if l != nil {
+	if l != nil && ref != "" {
 		entries = append(entries, l.entries...)
+	} else if l != nil {
+		entries = append(entries, t.shown(dir)...)
 	}
 	known := l != nil
 	seen := map[string]bool{}

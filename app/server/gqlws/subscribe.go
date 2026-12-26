@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -44,12 +45,12 @@ var (
 // rewritten by tests while a connection of an earlier test may still be
 // winding down, and goroutines reading them directly raced with that.
 type subTiming struct {
-	reconnect, reconnectMax, ping, pong, handshake time.Duration
+	reconnect, reconnectMax, ping, pong, handshake, settle time.Duration
 }
 
 func currentTiming() subTiming {
 	return subTiming{reconnect: subReconnectDelay, reconnectMax: subReconnectMax,
-		ping: wsPingInterval, pong: wsPongWait, handshake: wsHandshakeTimeout}
+		ping: wsPingInterval, pong: wsPongWait, handshake: wsHandshakeTimeout, settle: acceptSettle}
 }
 
 // subscriptionID is the graphql-transport-ws operation id; the source
@@ -90,6 +91,17 @@ func (e subscriptionRefusedError) Error() string {
 	return "gqlws: subscription refused: " + e.msg
 }
 
+// Refusal is the server's message in err when err is a refused subscription.
+func Refusal(err error) (string, bool) {
+	var r subscriptionRefusedError
+	ok := errors.As(err, &r)
+	return r.msg, ok
+}
+
+// NotAuthorized reports whether a message of the server's says that the caller
+// has no grant for what was asked ("not authorized to subscribe channel:…").
+func NotAuthorized(msg string) bool { return strings.Contains(msg, "not authorized") }
+
 // newRefusedError builds the refusal error from an "error" message payload.
 func newRefusedError(payload json.RawMessage) error {
 	msg := ""
@@ -129,7 +141,7 @@ func Watch(ctx context.Context, wsURL, apiKey, subQuery string, onNext func()) {
 		dialCount++
 		return origDial(ctx, wsURL, apiKey)
 	}
-	r.run(ctx, wsURL, apiKey, subQuery,
+	_ = r.run(ctx, wsURL, apiKey, subQuery, // nil: only a WatchChannel is refused for good
 		func(json.RawMessage) { onNext() },
 		func() {
 			if dialCount > 1 {
@@ -151,8 +163,66 @@ type subscriptionRunner struct {
 	// onDrop fires once after each subscribed connection ends; nil allowed.
 	// Set by WatchPayload, never by Watch.
 	onDrop func()
+	// onAccept, when set, fires once the server has let the subscription stand
+	// (see acceptance), and onDrop then follows only connections it fired for.
+	// Set by WatchChannel.
+	onAccept func()
 	// timing is fixed when the runner is built; run fills in a zero one.
 	timing subTiming
+}
+
+// acceptSettle is how long after the first answered ping a subscription still
+// counts as undecided. A var so tests can shrink it.
+var acceptSettle = 250 * time.Millisecond
+
+// acceptance decides that the server has accepted a subscription. The protocol
+// has no message for it: omni answers a subscribe it refuses with "error" and one
+// it accepts with nothing until the first event. So a ping goes out right behind
+// the subscribe, and the subscription counts as accepted when the pong is back and
+// no error has come by acceptSettle later (the server writes the error from another
+// goroutine, so the pong can overtake it), or when an event arrives.
+//
+// **invariant:** fn runs at most once, and never after end.
+type acceptance struct {
+	mu    sync.Mutex
+	fn    func()
+	done  bool // fn has run
+	ended bool
+	timer *time.Timer
+}
+
+func (a *acceptance) accept() {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.done && !a.ended {
+		a.done = true
+		a.fn()
+	}
+}
+
+func (a *acceptance) pong(settle time.Duration) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.done && !a.ended && a.timer == nil {
+		a.timer = time.AfterFunc(settle, a.accept)
+	}
+}
+
+// end stops waiting and reports whether the subscription had been accepted.
+func (a *acceptance) end() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ended = true
+	if a.timer != nil {
+		a.timer.Stop()
+	}
+	return a.done
 }
 
 // newSubscriptionRunner builds the runner with production values.
@@ -187,7 +257,9 @@ func newSubscriptionRunner() subscriptionRunner {
 // subReconnectMax and logs one line on the first failure of each streak; a
 // healthy attempt (subscribed, not refused) resets the streak and waits
 // subReconnectDelay. Ending because ctx was cancelled is never logged.
-func (r subscriptionRunner) run(ctx context.Context, wsURL, apiKey, subQuery string, onNext func(json.RawMessage), onSubscribed func()) {
+// **invariant:** with onAccept set a refusal is final: run returns it. A server
+// error that comes after acceptance and is no missing grant is a drop.
+func (r subscriptionRunner) run(ctx context.Context, wsURL, apiKey, subQuery string, onNext func(json.RawMessage), onSubscribed func()) error {
 	if r.timing == (subTiming{}) {
 		r.timing = currentTiming()
 	}
@@ -195,22 +267,35 @@ func (r subscriptionRunner) run(ctx context.Context, wsURL, apiKey, subQuery str
 	for ctx.Err() == nil {
 		t, err := r.dial(ctx, wsURL, apiKey)
 		var pumpErr error
+		var accepted *acceptance
 		subscribed := false
+		if r.onAccept != nil {
+			accepted = &acceptance{fn: r.onAccept}
+		}
 		if err == nil {
-			pumpErr = pumpTimed(ctx, t, r.timing, apiKey, subQuery, onNext, func() {
+			pumpErr = pumpAccepted(ctx, t, r.timing, apiKey, subQuery, onNext, func() {
 				subscribed = true
 				if onSubscribed != nil {
 					onSubscribed()
 				}
-			})
+			}, accepted)
 		} else {
 			pumpErr = err
+		}
+		if accepted != nil {
+			subscribed = accepted.end()
+			if msg, no := Refusal(pumpErr); no && ctx.Err() == nil && (!subscribed || NotAuthorized(msg)) {
+				if subscribed && r.onDrop != nil {
+					r.onDrop()
+				}
+				return pumpErr
+			}
 		}
 		if subscribed && r.onDrop != nil {
 			r.onDrop()
 		}
 		if ctx.Err() != nil {
-			return
+			return nil
 		}
 		var refused subscriptionRefusedError
 		isRefused := errors.As(pumpErr, &refused)
@@ -218,7 +303,7 @@ func (r subscriptionRunner) run(ctx context.Context, wsURL, apiKey, subQuery str
 		if healthy {
 			failures = 0
 			if !r.wait(ctx, r.timing.reconnect) {
-				return
+				return nil
 			}
 			continue
 		}
@@ -231,9 +316,10 @@ func (r subscriptionRunner) run(ctx context.Context, wsURL, apiKey, subQuery str
 		}
 		failures++
 		if !r.wait(ctx, d) {
-			return
+			return nil
 		}
 	}
+	return nil
 }
 
 // pumpConn runs the graphql-transport-ws exchange over an open transport:
@@ -253,6 +339,12 @@ func pumpConn(ctx context.Context, t wsTransport, apiKey, subQuery string, onNex
 
 // pumpTimed is pumpConn with the waits given.
 func pumpTimed(ctx context.Context, t wsTransport, timing subTiming, apiKey, subQuery string, onNext func(json.RawMessage), onSubscribed func()) error {
+	return pumpAccepted(ctx, t, timing, apiKey, subQuery, onNext, onSubscribed, nil)
+}
+
+// pumpAccepted is pumpTimed that finds out whether the subscription is accepted,
+// when accepted is not nil.
+func pumpAccepted(ctx context.Context, t wsTransport, timing subTiming, apiKey, subQuery string, onNext func(json.RawMessage), onSubscribed func(), accepted *acceptance) error {
 	// Closing the transport unblocks the read loop when ctx is cancelled.
 	stop := make(chan struct{})
 	defer close(stop)
@@ -336,6 +428,15 @@ func pumpTimed(ctx context.Context, t wsTransport, timing subTiming, apiKey, sub
 		onSubscribed()
 	}
 
+	if accepted != nil {
+		if err := protoSend(t, wsMessage{Type: "ping"}); err != nil {
+			if timedOut.Load() {
+				return timeoutErr()
+			}
+			return err
+		}
+	}
+
 	arm(timing.pong)
 	// Protocol keepalive: pings out, any message back keeps the link alive.
 	// A failed write closes the transport, which ends the read loop.
@@ -365,6 +466,7 @@ func pumpTimed(ctx context.Context, t wsTransport, timing subTiming, apiKey, sub
 		arm(timing.pong)
 		switch msg.Type {
 		case "next":
+			accepted.accept()
 			if onNext != nil {
 				onNext(msg.Payload)
 			}
@@ -376,7 +478,7 @@ func pumpTimed(ctx context.Context, t wsTransport, timing subTiming, apiKey, sub
 				return err
 			}
 		case "pong":
-			// Re-armed above; nothing else to do.
+			accepted.pong(timing.settle) // re-armed above
 		case "complete":
 			return fmt.Errorf("gqlws: subscription %s", msg.Type)
 		case "error":
@@ -446,5 +548,18 @@ func Endpoint(httpURL string) string {
 func WatchPayload(ctx context.Context, wsURL, apiKey, subQuery string, onNext func(json.RawMessage), onConnect func(), onDrop func()) {
 	r := newSubscriptionRunner()
 	r.onDrop = onDrop
-	r.run(ctx, wsURL, apiKey, subQuery, onNext, onConnect)
+	_ = r.run(ctx, wsURL, apiKey, subQuery, onNext, onConnect) // nil, as in Watch
+}
+
+// WatchChannel is WatchPayload for a channel the caller may have no grant for.
+// onAccept fires when the server has let the subscription stand, after every
+// (re)connect, and not merely when it was asked (see acceptance); onDrop follows
+// each connection it fired for. A refusal is final: WatchChannel returns it, for
+// Refusal to read, and does not ask again. It returns nil when ctx ends.
+//
+// The callbacks run one at a time, off the UI goroutine.
+func WatchChannel(ctx context.Context, wsURL, apiKey, subQuery string, onNext func(json.RawMessage), onAccept, onDrop func()) error {
+	r := newSubscriptionRunner()
+	r.onAccept, r.onDrop = onAccept, onDrop
+	return r.run(ctx, wsURL, apiKey, subQuery, onNext, nil)
 }

@@ -7,6 +7,7 @@ import (
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/nav"
 )
 
 // An address is "#/<prefix>/<clean URL of the page>", then "?draft=<id>" for a
@@ -104,21 +105,43 @@ func (p *Page) wireRoutes() {
 		p.nav = solo
 		p.unroute = append(p.unroute, solo.close)
 	case r.Router != nil:
-		p.nav = r.Router
+		p.nav = hostRouter{r.Router, p}
 		p.unroute = append(p.unroute, r.Router.HandleRoute(r.Prefix, func(rest []string) error {
-			if !p.following {
-				if r.Raise != nil {
-					r.Raise()
-				}
-				if !p.started && p.wired {
-					p.started = true
-					p.load()
-				}
-				p.follow(parsePlace(strings.Join(rest, "/"), true))
+			if r.Raise != nil {
+				r.Raise()
 			}
+			// The page remembers the address as it was written: a changed form
+			// would be a second entry in the history.
+			at := "#/" + escapeSegment(r.Prefix)
+			for _, seg := range rest {
+				at += "/" + escapeSegment(seg)
+			}
+			r.Router.Showing(p, at)
+			pl := parsePlace(strings.Join(rest, "/"), true)
+			if !p.started || p.bind.Token == "" {
+				p.early = &pl
+				p.start()
+				return nil
+			}
+			p.follow(pl)
 			return nil
 		}))
 	}
+}
+
+// hostRouter is an application's router as the wiki uses it: the page tells what
+// it shows (nav.Router.Showing), so while another page of the application is in
+// front the address stays that page's, and going back to the wiki finds the page
+// that was open.
+type hostRouter struct {
+	*nav.Router
+	page *Page
+}
+
+// Go implements navigator.
+func (h hostRouter) Go(url string) error {
+	h.Showing(h.page, url)
+	return nil
 }
 
 // routeAtStart opens the page the browser's address names when the wiki owns

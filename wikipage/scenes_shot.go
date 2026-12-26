@@ -3,15 +3,19 @@
 package wikipage
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"example.com/garnish/internal/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
+	"github.com/ricochet2200/glimmer/clock"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -33,6 +37,45 @@ var Scenes = map[string]func(*Stage){
 		s.page("d1", "/guides/setup.md")
 		s.until(func() bool { return s.p.schema != nil })
 		core.FindByID(s.p, "editor-/guides/setup.md-meta").(*editors.MetaPanel).SetExpanded(true)
+	},
+	"suggesting": func(s *Stage) {
+		s.reviewed()
+		s.page("d1", "/guides/setup.md")
+		ed := s.p.docs.EditorAt("/guides/setup.md")
+		ed.SetSuggesting(true)
+		ed.InsertText(s.at(ed, "Read", 0), "First ")
+		s.until(func() bool { return !s.p.HasUnsavedChanges() })
+		ed.NextSuggestion(-1)
+	},
+	"comments": func(s *Stage) {
+		s.reviewed()
+		s.page("d1", "/guides/setup.md")
+		s.p.docs.CommentSource("/guides/setup.md").SetFilter("comments")
+		s.until(func() bool { return core.FindByID(s.p, "editor-/guides/setup.md-comments.c1.row-reply") != nil })
+		reply := core.FindByID(s.p, "editor-/guides/setup.md-comments.c1.row-reply")
+		reply.Base().OnClick(&core.MouseEvent{Button: core.MouseButtonLeft})
+		core.FindByID(s.p, "editor-/guides/setup.md-comments.c1.inline-text").(*inputs.TextInput).SetText("I will time it again on")
+	},
+	"orphans": func(s *Stage) {
+		s.reviewed()
+		s.srv.With(func() { s.srv.Pages["d1"]["guides/setup.md"] = sceneDoc("Setup guide", "Rewritten from the start.") })
+		s.page("d1", "/guides/setup.md")
+	},
+	"reader-comments": func(s *Stage) {
+		s.srv.With(func() { s.srv.Access = map[string]any{"read": true, "edit": false, "publish": false} })
+		s.reviewed()
+		s.page("d1", "/guides/setup.md")
+	},
+	"not-stored": func(s *Stage) {
+		s.srv.With(func() { s.srv.ReviewDown = "the server is busy" })
+		s.page("d1", "/about.md")
+		s.p.docs.CommentSource("/about.md").Add(true, "Who wrote this?")
+		s.until(func() bool { return s.p.docs.ReviewStatus().Failed != nil })
+	},
+	"not-live": func(s *Stage) {
+		s.srv.Subs.Drop(true)
+		s.page("d1", "/about.md")
+		s.until(func() bool { return !s.p.live.on() })
 	},
 	"stale": staleScene,
 	"clash": func(s *Stage) {
@@ -105,6 +148,36 @@ var Scenes = map[string]func(*Stage){
 	},
 }
 
+// Two people who are not looking at the page now.
+const sceneBen, sceneCleo = "6f1c2a34-0000-4000-8000-00000000be00", "6f1c2a34-0000-4000-8000-00000000c1e0"
+
+// reviewed gives the draft's setup guide comments and suggestions by two people.
+func (s *Stage) reviewed() {
+	quote := func(before, text, after string) editors.ReviewAnchor {
+		return editors.ReviewAnchor{Before: before, Quote: text, After: after}
+	}
+	s.srv.With(func() { s.srv.Names = map[string]string{sceneBen: "Ben Berg", sceneCleo: "Cleo Diaz"} })
+	const page = "guides/setup.md"
+	s.srv.PutReview("d1", page, sceneBen, editors.Review{
+		Comments: []editors.ReviewThread{{ID: "c1", Text: "Is it still ten? It took me twenty.", Open: true, Anchor: quote("It takes about ", "ten minutes", ".")}},
+		Suggestions: []editors.ReviewSuggestion{
+			{ID: "s1", Kind: editors.ReviewDelete, By: sceneBen, Anchor: quote("Do this ", "first", ". It takes about")},
+			{ID: "s2", Kind: editors.ReviewInsert, Text: "before anything else", By: sceneBen, Anchor: quote("Do this first", "", ". It takes about")},
+			{ID: "s3", Kind: editors.ReviewDelete, By: sceneCleo, Anchor: quote("It takes ", "about ", "ten minutes")}}})
+	s.srv.PutReview("d1", page, sceneCleo, editors.Review{Comments: []editors.ReviewThread{
+		{ID: "c1", Open: true, Text: "Is it still ten? It took me twenty.", Anchor: quote("It takes about ", "ten minutes", "."), Replies: []editors.ReviewReply{{ID: "r1", Text: "Fifteen for me, with the new scale."}}},
+		{ID: "c2", Open: true, Text: "This page needs a picture.", Anchor: editors.ReviewAnchor{Block: "doc"}}}})
+}
+
+func (s *Stage) at(ed *editors.Editor, text string, off int) editors.Position {
+	for _, l := range editors.LeavesInOrder(ed.Doc) {
+		if i := strings.Index(l.Text(), text); i >= 0 {
+			return editors.Position{NodeID: l.NodeID(), Offset: len([]rune(l.Text()[:i])) + off}
+		}
+	}
+	panic("wikipage: no " + text + " in the scene")
+}
+
 func staleScene(s *Stage) {
 	s.srv.With(func() { s.srv.Quiet = true })
 	s.page("d1", "/about.md")
@@ -148,7 +221,8 @@ func Scene(name string, w, h int) *Page {
 	if name == "loading" {
 		s.srv.Hold = func(string, map[string]any) { <-answer }
 	}
-	s.p.AddUnmountCancel(func() { close(answer); s.srv.Close() })
+	unpin := clock.Set(clock.Fixed(time.Unix(s.srv.Now+7200, 0)))
+	s.p.AddUnmountCancel(func() { unpin(); close(answer); s.srv.Close() })
 	s.frame()
 	Scenes[name](s)
 	s.p.Draw(canvas.NewCPUSurface(w, h)) // some widgets make their parts as they are drawn
@@ -191,7 +265,8 @@ func (s *Stage) frame() {
 func (s *Stage) until(cond func() bool) {
 	for end := time.Now().Add(20 * time.Second); !cond(); time.Sleep(2 * time.Millisecond) {
 		if time.Now().After(end) {
-			panic("wikipage: a scene did not come about")
+			panic(fmt.Sprintf("wikipage: a scene did not come about: page %q of %q, wanted %q, reading %v, opening %+v, access %v, notice %+v",
+				s.p.active, s.p.ref, s.p.wanted, s.p.reading, s.p.opening, s.p.accessIn, s.p.notice()))
 		}
 		s.frame()
 	}

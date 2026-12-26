@@ -77,6 +77,8 @@ type Page struct {
 	atAnchor  string
 	newRef    bool            // the draft changed since the address was given
 	opening   opening         // the page last asked for while it is read, and the heading wanted in it
+	early     *place          // an address that came while nobody was signed in
+	unlisted  []func()        // folders the explorer asked for before the page started
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
@@ -86,7 +88,14 @@ type Page struct {
 	review  reviewDialogs
 	chat    core.Widget
 
-	offline  bool
+	people    map[string]string // names by user id, "" when asked and not known
+	askPeople []string
+	moves     []*movedReview // pages whose comments have yet to follow them
+	// atSuggestion is the page to show the first suggestion of once it is open.
+	atSuggestion string
+	errorsShown  int // errors of the page in front, as the bar last said
+
+	live     liveState
 	stopLive context.CancelFunc
 	timers   []timer
 
@@ -111,6 +120,7 @@ func New(opts Options) *Page {
 		created:    map[files.Ref]bool{},
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
+		people:     map[string]string{},
 	}
 	p.SetSelf(p)
 	p.Build()
@@ -130,6 +140,13 @@ func New(opts Options) *Page {
 	p.AddUnmountCancel(p.close)
 	p.sync()
 	return p
+}
+
+// SetOptions replaces the options given to New, for a host whose layout builds
+// the page before the host knows them. Call it before Wire.
+func (p *Page) SetOptions(o Options) {
+	p.opts = o
+	p.sync()
 }
 
 // newWikiDocs is the document page as page.glimmer.go declares it.
@@ -180,7 +197,9 @@ func (p *Page) find(id string) *core.BaseWidget {
 	return w.Base()
 }
 
-// Wire binds the page to its server. Call it once, before the page is shown.
+// Wire binds the page to its server. Call it once, before the page is shown. While
+// the binding has no token nobody is signed in: the page asks the server for
+// nothing, and an address waits until Retarget brings one.
 func (p *Page) Wire(b Binding) {
 	p.docs.Options = docpage.Options{
 		CollabChannel:     p.channel,
@@ -189,13 +208,10 @@ func (p *Page) Wire(b Binding) {
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
 		Author:            func() string { return p.bind.Viewer.ID },
-		AuthorName: func(id string) string {
-			if id == p.bind.Viewer.ID {
-				return p.bind.Viewer.Name
-			}
-			return "" // nobody else's name is known here
-		},
-		TabTitle: p.PageTitle,
+		AuthorName:        p.personName,
+		OnReviewStatus:    p.sync,
+		OnDirty:           func(string) { p.sync() }, // errorsText
+		TabTitle:          p.PageTitle,
 		Labels: docpage.Labels{Explorer: "Pages", Root: "Home",
 			Prompt: "Choose a page to open it."},
 	}
@@ -210,25 +226,55 @@ func (p *Page) Wire(b Binding) {
 
 // Retarget binds the page to another server, person or token. A new token for
 // the same person on the same server keeps every tab. Anything else starts
-// afresh: the tabs close, so a host asks about HasUnsavedChanges first.
+// afresh: the tabs close, so a host calls Leave first. Without a token the person
+// has signed out: everything stops and the tabs stay for when they are back.
 func (p *Page) Retarget(b Binding) {
 	old := p.bind
+	if b.Token == "" && old.Token != "" {
+		p.bind.Token, p.bind.Relay = "", nil
+		p.wiki.SetToken("")
+		if p.stopLive != nil {
+			p.stopLive()
+			p.stopLive = nil
+		}
+		return
+	}
 	if b.Endpoint == old.Endpoint && b.Viewer.ID == old.Viewer.ID && old.Viewer.ID != "" {
 		p.bind = b
 		p.wiki.SetToken(b.Token)
 		p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+		p.applyMode() // the next documents co-edit with the new token
 		if p.started {
 			p.listen()
 			p.refresh()
+			p.followEarly()
 		}
 		return
 	}
 	p.connect(b)
-	if p.started {
+	if p.started && b.Token != "" {
 		p.load()
-		p.openHome()
+		if !p.followEarly() {
+			p.openHome()
+		}
 	}
 }
+
+// followEarly opens the address that came while nobody was signed in.
+func (p *Page) followEarly() bool {
+	pl := p.early
+	p.early = nil
+	if pl != nil {
+		p.follow(*pl)
+	}
+	return pl != nil
+}
+
+// Leave runs next once nothing unsaved would be lost by leaving the wiki: at
+// once, after a save that succeeded, or after the person chose to discard what is
+// not saved. cancel, which may be nil, runs when they stay. The questions show in
+// the page, so a host raises it first.
+func (p *Page) Leave(next, cancel func()) { p.guard(next, cancel) }
 
 // SetViewer names the signed-in person, for a host that learns who it is after
 // Wire.
@@ -247,7 +293,9 @@ func (p *Page) connect(b Binding) {
 	p.created = map[files.Ref]bool{}
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
-	p.timers = nil
+	p.timers, p.moves = nil, nil
+	p.people, p.askPeople = map[string]string{}, nil
+	p.docs.DropReviews()
 	p.closeReviews()
 	p.useRef("")
 }
@@ -255,12 +303,16 @@ func (p *Page) connect(b Binding) {
 // start asks the server for everything the page shows, the first time it is
 // needed.
 func (p *Page) start() {
-	if p.started || !p.wired {
+	if p.started || !p.wired || p.bind.Token == "" {
 		return
 	}
 	p.started = true
+	for _, list := range p.unlisted {
+		list()
+	}
+	p.unlisted = nil
 	p.load()
-	if !p.routeAtStart() {
+	if !p.followEarly() && !p.routeAtStart() {
 		p.openHome()
 	}
 }
@@ -300,6 +352,7 @@ func (p *Page) useRef(ref files.Ref) {
 	p.reading, p.wanted = map[string]bool{}, ""
 	p.metas, p.heads = map[string]*editors.MetaPanel{}, map[string][]heading{}
 	p.applyMode()
+	p.unlisted = nil
 	backend := &pageFS{View: p.view, p: p}
 	if p.wired {
 		p.docs.Rebind(backend, "/")
@@ -326,6 +379,7 @@ func (p *Page) applyMode() {
 		p.docs.UseCollab(nil, nil)
 	}
 	p.docs.SetEditable(on)
+	p.docs.SetCommenting(p.ref != "" && p.accessIn && p.accessErr == nil)
 }
 
 // channel is the co-editing channel of a page: the draft, escaped so that it
@@ -418,8 +472,12 @@ func (p *Page) PageTitle(pagePath string) string {
 // (docpage.Page.FocusedEditor, SaveAll).
 func (p *Page) Docs() *docpage.Page { return p.docs }
 
-// HasUnsavedChanges reports whether a tab holds text that is not saved.
-func (p *Page) HasUnsavedChanges() bool { return p.docs.HasUnsavedChanges() }
+// HasUnsavedChanges reports whether a tab holds text that is not saved, or a
+// comment or suggestion is not stored.
+func (p *Page) HasUnsavedChanges() bool { return p.docs.HasUnsavedChanges() || len(p.moves) > 0 }
+
+// unsavedText reports whether a tab holds text that is not saved.
+func (p *Page) unsavedText() bool { return len(p.docs.DirtyEditorPaths()) > 0 }
 
 // Draft is the draft shown, "" for the published pages.
 func (p *Page) Draft() files.Ref { return p.ref }
@@ -476,6 +534,8 @@ func (p *Page) activeChanged(pagePath string) {
 		}
 		p.docs.ScrollTo(pagePath, anchor)
 		p.addressChanged(pagePath, anchor)
+		p.goToSuggestion()
+		p.lookAgain(pagePath)
 	}
 	p.sync()
 }
@@ -632,6 +692,10 @@ func (p *Page) poll() {
 		fn()
 	}
 	p.wiki.Poll()
+	p.lookUpPeople()
+	if p.ref != "" && p.bar != nil && p.bar.pill.Errors() != p.errorsShown {
+		p.sync() // errorsText
+	}
 	now := time.Now()
 	var due []func()
 	p.timers = slices.DeleteFunc(p.timers, func(t timer) bool {
@@ -644,7 +708,7 @@ func (p *Page) poll() {
 	for _, fn := range due {
 		fn()
 	}
-	if p.settled != nil && len(p.saving) == 0 {
+	if p.settled != nil && len(p.saving) == 0 && !p.docs.ReviewStatus().Busy {
 		fn := p.settled
 		p.settled = nil
 		fn()

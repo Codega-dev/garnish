@@ -1,17 +1,15 @@
 package pages
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
 
-	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/internal/testwait"
+	"example.com/garnish/internal/wikifake"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/nav"
 )
 
@@ -49,17 +47,19 @@ func withURL(t *testing.T, url string) *urlHistory {
 // rail page and the wiki page it names are open, with no new history entry.
 func TestRefreshReturnsToWikiPage(t *testing.T) {
 	h := withURL(t, "#/wiki/setup/install")
+	srv := fakeWiki(t)
+	seedTestSettings(t, appsettings.Settings{ServerURL: srv.Endpoint(), APIKey: wikifake.Token})
 	s := newTestShell(t)
-	wp := core.FindByID(s, "wiki").(*Wiki)
-	if core.FindByID(s.shell.PageAt(s.shell.Active()), "wiki") != core.Widget(wp) {
+	if core.FindByID(s.shell.PageAt(s.shell.Active()), "wiki") != core.Widget(s.wikiPage) {
 		t.Fatalf("active page = %d, want the one holding the Wiki", s.shell.Active())
 	}
-	if wp.curSlug != "setup/install" {
-		t.Errorf("wiki page = %q, want setup/install", wp.curSlug)
-	}
+	testwait.UntilDo(t, 10*time.Second, "the wiki page", s.wikiPage.page.Update, func() bool {
+		return s.wikiPage.page.Docs().EditorAt("/setup/install.md") != nil
+	})
 	if want := []string{"#/wiki/setup/install"}; !slices.Equal(h.entries, want) {
 		t.Errorf("history = %v, want %v", h.entries, want)
 	}
+	s.wikiPage.page.Docs().CloseAllEditors()
 }
 
 // Picking tickets puts each in the URL, a repeated selection does not, and
@@ -117,37 +117,51 @@ func TestRefreshReturnsToEveryRailPage(t *testing.T) {
 	}
 }
 
-// A wiki page opened from the URL loads before the page tree. When the tree
-// arrives, its sidebar entry is selected, a folder's slug resolves to its
-// folder page, and the heading it was opened at is kept.
-func TestWikiSelectsURLPageWhenTreeArrives(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/plugin/wiki.tree":
-			_, _ = w.Write([]byte(`{"nodes":[{"title":"Setup","slug":"setup/_index"}]}`))
-		case "/plugin/wiki.page":
-			_, _ = w.Write([]byte(`{"body":"# Setup\n\n## Steps\n"}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	w := unmountAtEnd(t, NewWiki())
-	w.Wire(gql.New(srv.URL+"/query", "test-token"))
-	tree := core.FindByID(w, "wikiTree").(*inputs.Tree)
-
-	w.OpenHref("/setup#steps")
-	if w.curSlug != "setup" {
-		t.Fatalf("before the tree: page = %q, want setup", w.curSlug)
+// A folder's address opens the folder's page, and the heading it was opened at is
+// found once the page is in.
+func TestWikiFolderAddressWithHeading(t *testing.T) {
+	withURL(t, "")
+	host := &wikiHost{}
+	router := nav.New(host)
+	r := newWikiRig(t, router)
+	host.page = r.Wiki
+	if err := router.Go("#/wiki/setup#steps"); err != nil {
+		t.Fatal(err)
 	}
-	tree.OnAppear()
-	testwait.UntilDo(t, 10*time.Second, "the tree to arrive", w.Update, func() bool {
-		return tree.SelectedNode() != nil
+	r.until("the heading", func() bool {
+		ed := r.ed("/setup/_index.md")
+		return ed != nil && ed.ScrollOffset() > 200
 	})
-	if got := w.nodeSlug[tree.SelectedNode()]; got != "setup/_index" || w.curSlug != got {
-		t.Errorf("selected %q, page %q, want setup/_index for both", got, w.curSlug)
+	if router.Current() != "#/wiki/setup%23steps" && router.Current() != "#/wiki/setup#steps" {
+		t.Errorf("address = %q", router.Current())
 	}
-	if w.curAnchor != "steps" {
-		t.Errorf("heading = %q, want steps", w.curAnchor)
+}
+
+// wikiHost is an application of one page.
+type wikiHost struct{ page core.Widget }
+
+func (h *wikiHost) PageCount() int {
+	if h.page == nil {
+		return 0
+	}
+	return 1
+}
+func (h *wikiHost) PageAt(int) core.Widget                { return h.page }
+func (h *wikiHost) Active() int                           { return 0 }
+func (h *wikiHost) Select(int)                            {}
+func (h *wikiHost) SubscribePageChanged(func(int)) func() { return func() {} }
+
+// A page link of a chat answer becomes the address that opens the page.
+func TestWikiAppURL(t *testing.T) {
+	for href, want := range map[string]string{
+		"/setup/install/":      "#/wiki/setup/install",
+		"/setup/install#steps": "#/wiki/setup/install#steps",
+		"install.md":           "#/wiki/install",
+		"/":                    "#/wiki/",
+		"git://repo/x":         "",
+	} {
+		if got := wikiAppURL(href); got != want {
+			t.Errorf("wikiAppURL(%q) = %q, want %q", href, got, want)
+		}
 	}
 }

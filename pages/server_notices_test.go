@@ -98,7 +98,6 @@ func newServerNoticesShell(t *testing.T) *MainPage {
 		router := nav.New(s.shell)
 		nav.SetDefault(router)
 		router.HandleRoute("tickets", s.ticketsRoute)
-		router.HandleRoute("wiki", s.wikiRoute)
 	}
 	if appsettings.Load().HasDataToken() {
 		s.startServerNotices()

@@ -2,9 +2,15 @@ package wikifs
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"path"
+	"slices"
 	"strings"
 	"sync"
 
+	"example.com/garnish/app/omnifs"
+	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
 )
@@ -78,7 +84,7 @@ func (v *View) single(op files.BatchOp, done func(error)) {
 
 // WriteBatch implements files.Batcher; see WikiFS.WriteBatch.
 func (v *View) WriteBatch(ops []files.BatchOp, done func(files.BatchResult)) {
-	v.w.writeBatch(v.ref, ops, done)
+	v.WriteBatchReviewed(ops, nil, func(r files.BatchResult, _ SaveResult) { done(r) })
 }
 
 // Mkdir implements files.FS; see WikiFS.Mkdir.
@@ -102,7 +108,9 @@ const imageReads = 6
 // FetchDocRelativeAsync reads the images a page shows, by the references the
 // page uses, at this ref (wiki.image.read, then the file as the caller). done
 // runs once, on a background goroutine, with the bytes of those that were
-// found; an address that is no path (icon:, data:, https:) is not asked about.
+// found; an address that is no path (icon:, data:, https:) is not asked about. On
+// a wiki that is only read (ErrReadOnlyStore) the pages are files of the Files
+// store, and so are the images beside them.
 func (v *View) FetchDocRelativeAsync(ctx context.Context, docPath string, refs []string, done func(map[string][]byte)) {
 	c := v.w.current()
 	slug := Slug(cleanPath(docPath))
@@ -110,6 +118,7 @@ func (v *View) FetchDocRelativeAsync(ctx context.Context, docPath string, refs [
 		var mu sync.Mutex
 		out := map[string][]byte{}
 		var wg sync.WaitGroup
+		beside := map[string]string{} // Files name → ref, on a store that is only read
 		slots := make(chan struct{}, imageReads)
 		for _, ref := range refs {
 			if ref == "" || strings.HasPrefix(ref, "//") || strings.HasPrefix(ref, "#") || schemeRe.MatchString(ref) {
@@ -119,14 +128,24 @@ func (v *View) FetchDocRelativeAsync(ctx context.Context, docPath string, refs [
 			slots <- struct{}{}
 			go func() {
 				defer func() { <-slots; wg.Done() }()
-				if b, err := v.w.readImage(ctx, c, v.ref, slug, ref); err == nil && len(b) > 0 {
-					mu.Lock()
+				b, err := v.w.readImage(ctx, c, v.ref, slug, ref)
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case errors.Is(err, ErrReadOnlyStore):
+					beside[path.Join(path.Dir(slug), ref)] = ref
+				case err == nil && len(b) > 0:
 					out[ref] = b
-					mu.Unlock()
 				}
 			}()
 		}
 		wg.Wait()
+		if len(beside) > 0 {
+			store := omnifs.NewFilesFS(gql.New(c.base+"/query", c.token))
+			for name, b := range store.FetchByNamePaths(ctx, slices.Collect(maps.Keys(beside))) {
+				out[beside[name]] = b
+			}
+		}
 		done(out)
 	}()
 }

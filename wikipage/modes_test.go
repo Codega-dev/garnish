@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"example.com/garnish/internal/testwait"
 	"example.com/garnish/internal/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
@@ -35,6 +37,9 @@ func TestAsksNothingBeforeItIsShown(t *testing.T) {
 	p := New(Options{})
 	p.Wire(Binding{Endpoint: srv.Endpoint(), Token: wikifake.Token})
 	defer core.FireUnmount(p)
+	testwait.StaysDo(t, 50*time.Millisecond, "nothing asked", func() {}, func() bool {
+		return len(srv.Requests("tree"))+len(srv.Requests("page")) == 0
+	})
 	for _, op := range []string{"access", "tree", "drafts.list", "page", "query"} {
 		if n := len(srv.Requests(op)); n != 0 {
 			t.Errorf("%d calls of %s", n, op)
