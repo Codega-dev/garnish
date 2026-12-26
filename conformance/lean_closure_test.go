@@ -22,6 +22,7 @@ const garnishModule = "example.com/garnish"
 // every package in leanPackages, natively and for the browser, and fails with
 // the import chain when a designer package is in it.
 func TestLeanPackagesReachNoDesignerPackage(t *testing.T) {
+	t.Parallel()
 	root := browserModuleRoot(t)
 	for _, pkg := range leanPackages {
 		for _, build := range []struct {

@@ -153,8 +153,8 @@ func BuildCatalog(in CatalogInput) Catalog {
 		cat.Sections = append(cat.Sections, Section{Name: "Channels", Rows: channelRows})
 	}
 	cat.Sections = append(cat.Sections, Section{Name: "Special", Rows: []Row{
-		{Resource: "schema", Label: "schema", Actions: []string{"write"}},
-		{Resource: "sharedfilters", Label: "sharedfilters", Actions: []string{"write"}},
+		{Resource: "schema", Label: "Schema changes", Actions: []string{"write"}},
+		{Resource: "sharedfilters", Label: "Shared filters", Actions: []string{"write"}},
 	}})
 	cat.Tables = in.ConditionTables
 	return cat

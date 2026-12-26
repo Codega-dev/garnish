@@ -25,25 +25,35 @@ import (
 type AccessRoleEditor struct {
 	*core.BaseWidget
 
-	title       *inputs.Label
-	chips       *inputs.Container
-	templateMsg *inputs.Label
-	readonlyMsg *inputs.Label
-	grid        *inputs.Container
-	detail      *inputs.Label
-	switchGroup *inputs.ButtonGroup
-	condMsg     *inputs.Label
-	condHost    *inputs.Container
-	ruleEditor  *inputs.RuleEditor
-	condLabel   *inputs.Label
-	condAlways  *inputs.Label
-	condBlock   *inputs.Label
-	condAddBtn  *inputs.Button
-	summary     *inputs.Container
-	status      *inputs.Label
-	errLabel    *inputs.Label
-	discardBtn  *inputs.Button
-	saveBtn     *inputs.Button
+	title        *inputs.Label
+	chips        *inputs.Container
+	chipGroup    *inputs.Chip
+	chipHeld     *inputs.Chip
+	chipTemplate *inputs.Chip
+	templateMsg  *inputs.Label
+	readonlyMsg  *inputs.Label
+	grid         *inputs.Container
+	detail       *inputs.Label
+	switchGroup  *inputs.ButtonGroup
+	condMsg      *inputs.Label
+	condHost     *inputs.Container
+	ruleEditor   *inputs.RuleEditor
+	condLabel    *inputs.Label
+	condAlways   *inputs.Label
+	condBlock    *inputs.Label
+	condAddBtn   *inputs.Button
+	summary      *inputs.Label
+	summaryTitle *inputs.Label
+	status       *inputs.Label
+	errLabel     *inputs.Label
+	discardBtn   *inputs.Button
+	saveBtn      *inputs.Button
+	otherNote    *inputs.Label
+
+	trees     map[string]*inputs.Tree
+	sources   map[string]*inputs.SliceSource[editorGridRow]
+	otherTree *inputs.Tree
+	otherSrc  *inputs.SliceSource[editorOtherRow]
 
 	onError func(string)
 	onBack  func()
@@ -54,6 +64,8 @@ type AccessRoleEditor struct {
 	roleID      string
 	detail_     access.RoleDetail
 	groupPath   string
+	groupID     string
+	groups      []access.Group
 	catalog     access.Catalog
 	original    access.Grid
 	edited      access.Grid
@@ -66,6 +78,35 @@ type AccessRoleEditor struct {
 	condEditing bool
 	hasFixed    bool
 	fixed       *editorFixture
+}
+
+// editorGridRow is one stamped row in a section table: a group
+// subheader or a catalog row.
+type editorGridRow struct {
+	key       string
+	label     string
+	subheader bool
+	row       access.Row
+	section   string
+	hasRow    bool
+}
+
+func (r editorGridRow) row_() inputs.Row {
+	row := inputs.Row{Key: inputs.RowKey(r.key), Label: r.label, Subheader: r.subheader}
+	if r.hasRow {
+		row.Record = map[string]any{"row": r.row, "section": r.section}
+	}
+	return row
+}
+
+// editorOtherRow is one rule outside the catalog in editor-other.
+type editorOtherRow struct {
+	key  string
+	rule access.Rule
+}
+
+func (r editorOtherRow) row_() inputs.Row {
+	return inputs.Row{Key: inputs.RowKey(r.key), Label: r.rule.Resource, Record: map[string]any{"other": r.rule}}
 }
 
 // editorFixture stages a catalog, role and member count for tests.
@@ -81,6 +122,9 @@ func NewAccessRoleEditor() *AccessRoleEditor {
 	e.Build()
 	e.title, _ = core.FindByID(e, "editor-title").(*inputs.Label)
 	e.chips, _ = core.FindByID(e, "editor-chips").(*inputs.Container)
+	e.chipGroup, _ = core.FindByID(e, "editor-chip-group").(*inputs.Chip)
+	e.chipHeld, _ = core.FindByID(e, "editor-chip-held").(*inputs.Chip)
+	e.chipTemplate, _ = core.FindByID(e, "editor-chip-template").(*inputs.Chip)
 	e.templateMsg, _ = core.FindByID(e, "editor-template").(*inputs.Label)
 	e.readonlyMsg, _ = core.FindByID(e, "editor-readonly").(*inputs.Label)
 	e.grid, _ = core.FindByID(e, "editor-grid").(*inputs.Container)
@@ -93,11 +137,37 @@ func NewAccessRoleEditor() *AccessRoleEditor {
 	e.condAlways, _ = core.FindByID(e, "editor-condition-always").(*inputs.Label)
 	e.condBlock, _ = core.FindByID(e, "editor-condition-blocked").(*inputs.Label)
 	e.condAddBtn, _ = core.FindByID(e, "editor-condition-add").(*inputs.Button)
-	e.summary, _ = core.FindByID(e, "editor-summary").(*inputs.Container)
+	e.summary, _ = core.FindByID(e, "editor-summary").(*inputs.Label)
+	e.summaryTitle, _ = core.FindByID(e, "editor-summary-title").(*inputs.Label)
 	e.status, _ = core.FindByID(e, "editor-status").(*inputs.Label)
 	e.errLabel, _ = core.FindByID(e, "editor-error").(*inputs.Label)
 	e.discardBtn, _ = core.FindByID(e, "editor-discard").(*inputs.Button)
 	e.saveBtn, _ = core.FindByID(e, "editor-save").(*inputs.Button)
+	e.otherNote, _ = core.FindByID(e, "editor-other-note").(*inputs.Label)
+	e.trees = map[string]*inputs.Tree{}
+	e.sources = map[string]*inputs.SliceSource[editorGridRow]{}
+	for _, id := range []string{"editor-data", "editor-handlers", "editor-channels", "editor-special"} {
+		if tr, ok := core.FindByID(e, id).(*inputs.Tree); ok {
+			e.trees[id] = tr
+			tr.CellFor = e.cellFor
+			tr.CellStyleFor = e.cellStyleFor
+			src := &inputs.SliceSource[editorGridRow]{
+				Key: func(r editorGridRow) inputs.RowKey { return inputs.RowKey(r.key) },
+				Row: func(r editorGridRow) inputs.Row { return r.row_() },
+			}
+			e.sources[id] = src
+			tr.SetSource(src)
+		}
+	}
+	if tr, ok := core.FindByID(e, "editor-other").(*inputs.Tree); ok {
+		e.otherTree = tr
+		tr.CellFor = e.cellFor
+		e.otherSrc = &inputs.SliceSource[editorOtherRow]{
+			Key: func(r editorOtherRow) inputs.RowKey { return inputs.RowKey(r.key) },
+			Row: func(r editorOtherRow) inputs.Row { return r.row_() },
+		}
+		tr.SetSource(e.otherSrc)
+	}
 	e.client = func() (*access.Client, error) {
 		cfg := appsettings.Load()
 		return access.New(cfg.ServerURL, cfg.DataToken())
@@ -163,6 +233,134 @@ func (e *AccessRoleEditor) show(cat access.Catalog, d access.RoleDetail, path st
 	e.render()
 }
 
+func (e *AccessRoleEditor) render() {
+	if e.title != nil {
+		e.title.SetText(e.detail_.Name)
+	}
+	if e.chips != nil {
+		e.chips.SetVisible(true)
+	}
+	if e.chipGroup != nil {
+		e.chipGroup.SetText("Role in " + e.groupDisplay())
+		e.chipGroup.SetVisible(true)
+	}
+	if e.chipHeld != nil {
+		e.chipHeld.SetText(fmt.Sprintf("Held by %d people", e.detail_.MemberCount))
+		e.chipHeld.SetVisible(true)
+	}
+	if e.chipTemplate != nil {
+		if e.detail_.Template != "" {
+			e.chipTemplate.SetText("From template " + e.detail_.Template)
+			e.chipTemplate.SetVisible(true)
+		} else {
+			e.chipTemplate.SetVisible(false)
+		}
+	}
+	if e.templateMsg != nil {
+		if e.detail_.Template != "" {
+			e.templateMsg.SetText("This role comes from a module template. Enabling the module again resets its rules to the template.")
+			e.templateMsg.SetVisible(true)
+		} else {
+			e.templateMsg.SetVisible(false)
+		}
+	}
+	ro := e.readOnlyReason()
+	if e.readonlyMsg != nil {
+		if ro != "" {
+			e.readonlyMsg.SetText(ro)
+			e.readonlyMsg.SetVisible(true)
+		} else {
+			e.readonlyMsg.SetVisible(false)
+		}
+	}
+	if e.discardBtn != nil {
+		e.discardBtn.SetVisible(ro == "")
+	}
+	if e.saveBtn != nil {
+		e.saveBtn.SetVisible(ro == "")
+	}
+	if e.switchGroup != nil {
+		e.switchGroup.SetVisible(ro == "" && e.selected != nil)
+	}
+	e.renderGrid()
+	e.renderDetail()
+	e.renderSummary()
+	e.renderStatus()
+}
+
+// groupDisplay renders the editor's group path the way the Access page
+// title shows it: names joined by " / ", with a path segment standing in
+// when its name is unknown. The editor knows only the path, so segments
+// after the first are looked up from the page's group list when the
+// editor is driven through Access; standalone fixtures pass a path whose
+// segments are already names, or the raw path is shown segment-wise.
+func (e *AccessRoleEditor) groupDisplay() string {
+	if e.groups != nil {
+		return accessTitle(e.groups, e.groupID)
+	}
+	if e.groupPath == "" {
+		return ""
+	}
+	if strings.Contains(e.groupPath, " / ") {
+		return e.groupPath
+	}
+	// A dotted path with no group list: keep the segments verbatim but
+	// drop a leading "system" segment, matching accessTitle.
+	segments := strings.Split(e.groupPath, ".")
+	if len(segments) > 1 && segments[0] == "system" {
+		segments = segments[1:]
+	}
+	return strings.Join(segments, " / ")
+}
+
+func (e *AccessRoleEditor) renderGrid() {
+	for _, s := range e.catalog.Sections {
+		id := "editor-" + strings.ToLower(s.Name)
+		tr, ok := e.trees[id]
+		src, ok2 := e.sources[id]
+		if !ok || !ok2 {
+			continue
+		}
+		rows := make([]editorGridRow, 0, len(s.Rows)+1)
+		lastGroup := ""
+		for _, r := range s.Rows {
+			if r.Group != "" && r.Group != lastGroup {
+				rows = append(rows, editorGridRow{key: fmt.Sprintf("%s-group-%s", id, r.Group), label: r.Group, subheader: true})
+				lastGroup = r.Group
+			}
+			rows = append(rows, editorGridRow{key: fmt.Sprintf("%s-%s", id, r.Resource), label: r.Label, row: r, section: s.Name, hasRow: true})
+		}
+		src.Items = rows
+		src.Reload()
+		tr.SetVisible(len(s.Rows) > 0)
+	}
+	if e.grid != nil {
+		e.grid.SetVisible(true)
+	}
+	if e.otherSrc != nil {
+		rows := make([]editorOtherRow, 0, len(e.edited.Other))
+		for _, ru := range e.edited.Other {
+			rows = append(rows, editorOtherRow{key: "editor-other-" + ru.ID, rule: ru})
+		}
+		e.otherSrc.Items = rows
+		e.otherSrc.Reload()
+	}
+	if e.otherTree != nil {
+		e.otherTree.SetVisible(len(e.edited.Other) > 0)
+	}
+	if e.otherNote != nil {
+		e.otherNote.SetVisible(len(e.edited.Other) > 0)
+	}
+}
+
+func (e *AccessRoleEditor) renderSummary() {
+	if e.summary == nil {
+		return
+	}
+	e.summary.SetText(strings.Join(access.Summary(e.edited), "\n"))
+	e.summary.SetVisible(true)
+}
+
 func cloneGrid(g access.Grid) access.Grid {
 	cells := make(map[access.CellKey]access.Cell, len(g.Resolved))
 	for k, v := range g.Resolved {
@@ -199,6 +397,7 @@ func (e *AccessRoleEditor) selectCell(r access.Row, action, section string) {
 	e.selected = &r
 	e.selectedAct = action
 	e.condEditing = false
+	e.renderGrid()
 	e.renderDetail()
 }
 
@@ -206,7 +405,7 @@ func (e *AccessRoleEditor) renderDetail() {
 	if e.selected == nil {
 		e.condEditing = false
 		if e.detail != nil {
-			e.detail.SetText("")
+			e.detail.SetText("Select a cell to change it.")
 		}
 		if e.condMsg != nil {
 			e.condMsg.SetVisible(false)
@@ -453,6 +652,15 @@ func sectionFor(cat access.Catalog, resource string) string {
 	return ""
 }
 
+func (e *AccessRoleEditor) refreshTrees() {
+	for _, tr := range e.trees {
+		tr.Refresh()
+	}
+	if e.otherTree != nil {
+		e.otherTree.Refresh()
+	}
+}
+
 func (e *AccessRoleEditor) onSwitch(idx int) {
 	if e.selected == nil || e.readOnlyReason() != "" {
 		return
@@ -472,6 +680,7 @@ func (e *AccessRoleEditor) onSwitch(idx int) {
 	cell.State = state
 	e.edited.Resolved[access.CellKeyFor(e.selected.Resource, e.selectedAct)] = cell
 	e.renderGrid()
+	e.refreshTrees()
 	e.renderSummary()
 	e.renderStatus()
 	e.renderDetail()

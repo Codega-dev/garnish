@@ -14,13 +14,9 @@ import (
 // definition, helpers, comments, imports you've added) is preserved.
 func (accessCheck *AccessCheck) Build() {
 	accessCheck.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
-	access_check_name := inputs.NewLabel("access-check-name", "")
-	access_check_name.Typography = theme.UITextStyleTitle
-	accessCheck.AddChild(access_check_name)
-	access_check_wants_title := inputs.NewLabel("access-check-wants-title", "Wants to")
-	access_check_wants_title.Typography = theme.UITextStyleTitle
-	accessCheck.AddChild(access_check_wants_title)
-	access_check_action := inputs.NewRadioButton("access-check-action", []string{"view", "edit", "delete", "get live updates for", "run", "move", "assign", "change the owner of"})
+	access_check_action := inputs.NewComboBox("access-check-action", []string{"view", "edit", "delete", "get live updates for", "run", "move", "assign", "change the owner of"})
+	access_check_action.SortOptions = false
+	access_check_action.SetLabel("Wants to")
 	accessCheck.AddChild(access_check_action)
 	access_check_what := inputs.NewComboBox("access-check-what", []string{})
 	access_check_what.SetComboVariant(inputs.ComboFreeSolo)
@@ -30,6 +26,7 @@ func (accessCheck *AccessCheck) Build() {
 	access_check_group.SetLabel("In group")
 	accessCheck.AddChild(access_check_group)
 	access_check_verdict := inputs.NewLabel("access-check-verdict", "Choose what to check.")
+	access_check_verdict.Typography = theme.UITextStyleTitle
 	access_check_verdict.Wrap = true
 	accessCheck.AddChild(access_check_verdict)
 	access_check_step1_title := inputs.NewLabel("access-check-step1-title", "1. Roles")
@@ -52,7 +49,7 @@ func (accessCheck *AccessCheck) Build() {
 	accessCheck.AddChild(access_check_step3)
 
 	// Wires
-	access_check_action.SubscribeChanged(func(v inputs.RadioChangeEvent) { accessCheck.onActionChanged(v) })
+	access_check_action.SubscribeChanged(func(v inputs.ComboChangeEvent) { accessCheck.onActionChanged(v) })
 	access_check_what.SubscribeChanged(func(v inputs.ComboChangeEvent) { accessCheck.onWhatChanged(v) })
 	access_check_group.SubscribeChanged(func(v inputs.ComboChangeEvent) { accessCheck.onGroupChanged(v) })
 }

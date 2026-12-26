@@ -19,9 +19,6 @@ func (accessPerson *AccessPerson) Build() {
 	accessPerson.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	access_person_header := inputs.NewContainer("access-person-header")
 	access_person_header.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
-	access_person_name := inputs.NewLabel("access-person-name", "")
-	access_person_name.Typography = theme.UITextStyleTitle
-	access_person_header.AddChild(access_person_name)
 	access_person_email := inputs.NewLabel("access-person-email", "")
 	access_person_header.AddChild(access_person_email)
 	access_person_chips := inputs.NewContainer("access-person-chips")
@@ -35,6 +32,9 @@ func (accessPerson *AccessPerson) Build() {
 	access_person_chips.AddChild(access_person_state)
 	access_person_header.AddChild(access_person_chips)
 	accessPerson.AddChild(access_person_header)
+	access_person_check := inputs.NewButton("access-person-check", "Check access")
+	catalog.ApplyVariant(access_person_check, "Button", "Outlined")
+	accessPerson.AddChild(access_person_check)
 	access_person_access_title := inputs.NewLabel("access-person-access-title", "Access")
 	access_person_access_title.Typography = theme.UITextStyleTitle
 	accessPerson.AddChild(access_person_access_title)
@@ -52,7 +52,7 @@ func (accessPerson *AccessPerson) Build() {
 	access_person_signin_title.Typography = theme.UITextStyleTitle
 	accessPerson.AddChild(access_person_signin_title)
 	access_person_signin := inputs.NewTree("access-person-signin")
-	access_person_signin.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Sign-in", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Sizing: inputs.ColumnContent, HideTitle: true, CellType: "action", Align: inputs.ColumnAlignCenter}})
+	access_person_signin.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Sign-in", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Details", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Sizing: inputs.ColumnContent, HideTitle: true, CellType: "action", Align: inputs.ColumnAlignCenter}})
 	access_person_signin.SetVisible(false)
 	access_person_signin.SuppressHierarchy = true
 	access_person_signin.SuppressHeader = true
@@ -67,7 +67,7 @@ func (accessPerson *AccessPerson) Build() {
 	access_person_status.Typography = theme.UITextStyleCaption
 	access_person_account.AddChild(access_person_status)
 	access_person_account_button := inputs.NewButton("access-person-account-button", "Disable account")
-	catalog.ApplyVariant(access_person_account_button, "Button", "Filled")
+	catalog.ApplyVariant(access_person_account_button, "Button", "Outlined")
 	access_person_account.AddChild(access_person_account_button)
 	accessPerson.AddChild(access_person_account)
 	access_person_confirm := dialogs.NewDialog("access-person-confirm")
@@ -90,8 +90,6 @@ func (accessPerson *AccessPerson) Build() {
 	access_person_confirm_actions.AddChild(access_person_confirm_ok)
 	access_person_confirm.AddChild(access_person_confirm_actions)
 	accessPerson.AddChild(access_person_confirm)
-	access_person_check := inputs.NewButton("access-person-check", "Check access")
-	accessPerson.AddChild(access_person_check)
 	access_person_check_dialog := dialogs.NewDialog("access-person-check-dialog")
 	access_person_check_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	access_person_check_dialog.Title = "Check access"

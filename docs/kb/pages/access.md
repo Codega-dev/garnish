@@ -27,10 +27,11 @@ live in `app/access` so the pages only wire them.
 - Read the selected group's members in two sections: "Members here (n)" and,
   when non-empty, "Reach this group from above (n)". A member row shows the
   person (email as secondary text; a service or plugin account shows its
-  kind instead), the role as a small chip (warning tone for an exception
-  role, with a second "Has deny rules" chip when the role carries deny
-  rules), and the source ("Added by hand", `<name> sync`, or "Held at
-  <group name>" for someone reaching from above).
+  kind instead), a neutral "Disabled" status chip beside the name when the
+  account is disabled, the role as a small chip (warning tone for an
+  exception role, with a second "Has deny rules" chip when the role
+  carries deny rules), and the source ("Added by hand", `<name> sync`, or
+  "Held at <group name>" for someone reaching from above).
 - Remove a hand-added member here after confirming the exact consequence
   ("Remove <role> from <name> in <group>? Their open sessions end and they
   sign in again."); the membership is deleted and the group reloads.
@@ -60,35 +61,51 @@ live in `app/access` so the pages only wire them.
 - Every member row (both sections) has an "Open" action opening the
   person dialog (`AccessPerson`, `pages/access_person.go` laid out by
   `pages/access_person.glimmer.go`) titled with the person's name. The
-  dialog shows the header (name, email, kind chip "Person" /
-  "Service account" / "Plugin", "Active" or "Disabled"), an "Access"
-  section with one row per membership across all groups (group path
-  names joined by " / ", role chip with the exception and "Has deny
-  rules" marks, `access.SourceWords`; "Holds no role in any group."
-  when there are none), a "Sign-in" section with linked identities,
-  API keys (row action "Revoke") and AI client grants, and an
-  "Account" section with one button: "Disable account" for an active
-  account, "Enable account" for a disabled one. A list that is not
-  available is hidden, and when all three are hidden the whole
-  "Sign-in" section is hidden. The "Account" button is shown only when
-  the API keys list was available (the same root grant gates both).
-  Disable asks "Disable <name>? They can no longer sign in, and their
-  sessions and API keys stop working."; revoke asks "Revoke the key
-  <key name>? Anything using it stops working." A refusal shows the
-  server's reason in the dialog and changes nothing; success reloads
-  the view. Closing the dialog reloads the people list.
+  name appears once, in the dialog title; the body starts with the
+  email and the two chips (kind "Person" / "Service account" /
+  "Plugin", "Active" or "Disabled"), then an Outlined "Check access"
+  button, then an "Access" section with one row per membership across
+  all groups (group display text: names joined by " / ", the root
+  `system` left out unless it is the group itself, the path's last
+  segment for a group the page does not know; role chip with the
+  exception and "Has deny rules" marks, `access.SourceWords`; "Holds
+  no role in any group." when there are none), then a "Sign-in"
+  section and an "Account" section with one Outlined button:
+  "Disable account" for an active account, "Enable account" for a
+  disabled one. The "Sign-in" table has three labelled parts through
+  subheader rows, in order: "Sign-in methods", "API keys" and "AI
+  clients". A part whose list could not be read is left out; a part
+  read and empty shows its subheader and one disabled "None" row. A
+  middle column carries the dates as calendar dates (`timefmt`):
+  "Linked <date>" for a sign-in method, "Last used <date>" (or
+  "Never used") and "Expires <date>" for an API key, "Granted <date>"
+  and "Expires <date>" for an AI client; a timestamp `timefmt` does
+  not recognise is shown as it came. Revoke is offered on API keys
+  only. A list that is not available is hidden, and when all three
+  are hidden the whole "Sign-in" section is hidden. The "Account"
+  button is shown only when the API keys list was available (the
+  same root grant gates both). Disable asks "Disable <name>? They
+  can no longer sign in, and their sessions and API keys stop
+  working."; revoke asks "Revoke the key <key name>? Anything using
+  it stops working." A refusal shows the server's reason in the
+  dialog and changes nothing; success reloads the view. Closing the
+  dialog reloads the people list.
 - The person dialog's "Check access" button opens a dialog titled
   "Check access for <name>" whose body (`AccessCheck`,
   `pages/access_check.go`, laid out by `pages/access_check.glimmer.go`)
-  shows the person's name, a "Wants to" choice of the eight verbs, a
-  "What" combo box (free-solo text, suggesting the distinct `resource`
-  values of the `rolePermissions` rows the caller can read) and an
-  "In group" choice of the groups the caller can see, by path. The
-  group is preselected to the first group in the person's memberships
-  and "Wants to" to view; "Close" is the only action. The verdict and
-  the three numbered steps are asked again whenever one of the three
-  inputs changes. With "What" empty the area reads "Choose what to
-  check." The verdict line is success tone for yes, error tone for no,
+  has a compact form: a "Wants to" `ComboBox` with the eight verbs
+  (view, edit, delete, get live updates for, run, move, assign,
+  change the owner of), a "What" combo box (free-solo text, suggesting
+  the distinct `resource` values of the `rolePermissions` rows the
+  caller can read) and an "In group" choice of the groups the caller
+  can see, shown as display text ("Acme / Sales" style, never a
+  dotted path; two groups that would read the same carry their dotted
+  path in parentheses). The group is preselected to the first group
+  in the person's memberships and "Wants to" to view; "Close" is the
+  only action. The verdict and the three numbered steps are asked
+  again whenever one of the three inputs changes. With "What" empty
+  the area reads "Choose what to check." The verdict label uses the
+  Title text style, with success tone for yes, error tone for no,
   warning tone for depends (reason `depends_on_row`), and a refusal
   shows the server's sentence in place of the verdict (steps cleared).
   The steps are `access.ExplainLines` over the `POST /access/explain`
@@ -118,36 +135,59 @@ live in `app/access` so the pages only wire them.
   `plugin:` or `request:`), after confirmation. "New role" asks for a
   name; an empty name, `system_admin`, or a `plugin:`/`request:` name is
   refused beside the field.
-- The role editor shows the role name, chips "Role in <group path>",
-  "Held by <n> people" and "From template <template>", the template
-  reset line for template roles, and the grid: one block per catalog
-  section (Data, Handlers, Channels, Special) with only that section's
-  columns, allow/deny marks (deny in the error tone), "if" for a
-  conditional rule, and empty non-selectable cells where the row has no
-  such action. Clicking a cell selects it; the area below shows
-  "<Resource>: <column title>" and a No rule / Allow / Deny segmented
-  switch. For a Data cell whose action accepts a condition (`write`,
-  `delete`, `transition`, `assign`, `change_owner`) and whose effect is
-  Allow or Deny, a "Only when" area shows a `RuleEditor` at Panel density
-  over the table's `ConditionSchema` (row columns, `actor.id` as "The
-  person", `actor.kind`); with no condition it reads "Always allowed." /
-  "Always denied. Add a condition to narrow it." An incomplete condition
-  blocks Save with a reason beside the editor. A cell holding several
-  stored rules shows "This cell has several rules. Choose its effect to
-  replace them with one." instead; a cell where a condition is not
-  allowed shows no condition area, and a conditional one keeps its rule
-  with "This rule has a condition. It is kept as it is." Read-only roles
-  show the condition in plain words and no editor. Editing a condition
-  marks the role dirty and updates the summary at once. Summary
-  sentences restate a condition in plain words ("Can edit invoices when
-  amount is at most 50000 and owner user id is The person."). A status
-  line ("No unsaved changes." / "Unsaved changes. Saving ends the open
-  sessions of the <n> people who hold this role; they sign in again.")
-  sits under the grid; "Discard" and the primary "Save" apply
-  `DiffRules` (condition-only changes write an update; emptying a
-  condition stores null), and a refusal shows the server's reason, how
-  many changes landed first, and reloads the role. `system_admin` and
-  `plugin:`/`request:` roles open read-only with a line saying why.
+- The role editor shows the role name, chips "Role in <group names
+  joined by " / ">" (as the Access page title shows the group, a path
+  segment standing in when a name is unknown), "Held by <n> people" and
+  "From template <template>", and the template reset line for template
+  roles. While the editor is open the Access page hides its group tree
+  (`access-tree`) so the editor body has the full width, and shows it
+  again on Back. Under the header the editor body holds, on the leading
+  side, `editor-grid` (a scrolling container, `OverflowAuto`) and, on
+  the trailing side, the `editor-side` panel (about 420 px, itself
+  scrolling). The grid holds one `inputs.Tree` per catalog section —
+  `editor-data` (Data, View / Edit / Delete / Live updates / Move /
+  Assign / Owner), `editor-handlers` (Handlers, Run), `editor-channels`
+  (Channels, Publish / Listen), `editor-special` (Special, Allow) — each
+  sizing to its rows so the outer container scrolls, with the column
+  titles as the header and every action column fixed-width, centred and
+  the same width in every table. Rows are grouped by `Row.Group` in
+  first-seen order with one subheader row per group; a table with no
+  rows is hidden. Rules outside the catalog appear as `editor-other`
+  (resource, action, effect) under a caption note, hidden when there are
+  none. Each cell is an icon button: horizontal rule for no rule, check
+  for allow, close for deny (the cell filled with the theme's error
+  container colour), a caption "if" for a conditional rule and "several"
+  when several rules back the cell; a cell the row does not offer shows
+  nothing. The selected cell's button is checked; clicking a cell
+  selects it and never leaves it unchecked. The side panel holds, in
+  order, the detail line ("Select a cell to change it." when nothing is
+  selected), the No rule / Allow / Deny segmented switch, the
+  condition area, and the "What this role can do" summary — one wrapping
+  label joining `access.Summary` lines. For a Data cell whose action
+  accepts a condition (`write`, `delete`, `transition`, `assign`,
+  `change_owner`) and whose effect is Allow or Deny, a "Only when" area
+  shows a `RuleEditor` at Panel density over the table's
+  `ConditionSchema` (row columns, `actor.id` as "the person doing it",
+  `actor.kind` as "their kind of account"); with no condition it reads
+  "Always allowed." / "Always denied. Add a condition to narrow it." An
+  incomplete condition blocks Save with a reason beside the editor. A
+  cell holding several stored rules shows "This cell has several rules.
+  Choose its effect to replace them with one." instead; a cell where a
+  condition is not allowed shows no condition area, and a conditional
+  one keeps its rule with "This rule has a condition. It is kept as it
+  is." Read-only roles show the condition in plain words and no editor.
+  Editing a condition marks the role dirty and updates the summary at
+  once. Summary sentences restate a condition in plain words ("Can edit
+  invoices when amount is at most 50000 and owner user id is the person
+  doing it."). A pinned footer holds the status line ("No unsaved
+  changes." / "Unsaved changes. Saving ends the open sessions of the <n>
+  people who hold this role; they sign in again."), an error label,
+  "Discard" and the primary "Save", which apply `DiffRules`
+  (condition-only changes write an update; emptying a condition stores
+  null); a refusal shows the server's reason, how many changes landed
+  first, and reloads the role. `system_admin` and `plugin:`/`request:`
+  roles open read-only with a line saying why. The Special rows are
+  labelled "Schema changes" and "Shared filters".
 
 ## Data it reads and writes
 

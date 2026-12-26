@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	goruntime "runtime"
+
 	"example.com/garnish/conformance"
 	"example.com/garnish/conformance/runtime"
 
@@ -107,6 +109,7 @@ func realTreeCollection(t *testing.T) (garnishRoot string, findings []conformanc
 // for the real-tree collection, it runs at most once per process, and
 // every caller gets the same findings slice.
 func TestRealTreeCollectionRunsOnce(t *testing.T) {
+	t.Parallel()
 	_, findings1 := realTreeCollection(t)
 	_, findings2 := realTreeCollection(t)
 	if realTree.runs != 1 {
@@ -136,6 +139,11 @@ func runAllConcurrently(cfg conformance.Config) []conformance.Finding {
 	var static []conformance.Finding
 	var rt []conformance.Finding
 	var wg sync.WaitGroup
+	// Bound the rule goroutines to the number of CPUs: spawning one
+	// goroutine per rule (36) plus the runtime rules oversubscribes the
+	// parse cache's lock and the file reads, and the collection measured
+	// slower with every rule free-running than with a bounded pool.
+	pool := make(chan struct{}, goruntime.NumCPU())
 	for i, name := range names {
 		one := cfg
 		one.Enabled = map[string]bool{}
@@ -149,6 +157,8 @@ func runAllConcurrently(cfg conformance.Config) []conformance.Finding {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			pool <- struct{}{}
+			defer func() { <-pool }()
 			parts[i] = conformance.RunAll(one)
 		}()
 	}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 const ruleGofmt = "gofmt"
@@ -43,6 +44,65 @@ func underGofmtOffLimits(rel string) bool {
 		}
 	}
 	return false
+}
+
+// gofmtClean is the process-wide cache of gofmt results keyed by absolute
+// path and guarded by the file's bytes: a file is re-formatted only when its
+// content changed since the last check, so the collection's CheckGofmt and
+// TestGofmtBacklogExact share one format pass per file content. At most one
+// entry per path, like the parse cache.
+var gofmtClean struct {
+	sync.Mutex
+	m map[string]*gofmtEntry
+}
+
+type gofmtEntry struct {
+	done  chan struct{}
+	src   []byte
+	clean bool
+	ok    bool // false when format.Source errored: callers skip such files
+	ready bool
+}
+
+// gofmtIsClean reports whether src is gofmt-clean, reusing the cached
+// result for byte-equal content. ok is false when format.Source could not
+// parse src (a syntax-error file); callers skip those files, as they did
+// before the cache, instead of reporting them as unformatted.
+func gofmtIsClean(path string, src []byte) (clean, ok bool) {
+	for {
+		gofmtClean.Lock()
+		if e, ok := gofmtClean.m[path]; ok {
+			if !e.ready {
+				done := e.done
+				gofmtClean.Unlock()
+				<-done
+				continue
+			}
+			if bytes.Equal(e.src, src) {
+				clean, ok := e.clean, e.ok
+				gofmtClean.Unlock()
+				return clean, ok
+			}
+		}
+		e := &gofmtEntry{done: make(chan struct{})}
+		if gofmtClean.m == nil {
+			gofmtClean.m = map[string]*gofmtEntry{}
+		}
+		gofmtClean.m[path] = e
+		gofmtClean.Unlock()
+
+		formatted, err := format.Source(src)
+		ok := err == nil
+		clean := ok && bytes.Equal(formatted, src)
+		gofmtClean.Lock()
+		e.src = src
+		e.clean = clean
+		e.ok = ok
+		e.ready = true
+		close(e.done)
+		gofmtClean.Unlock()
+		return clean, ok
+	}
 }
 
 // CheckGofmt flags every tracked Go file in the configuration's repository
@@ -85,11 +145,11 @@ func CheckGofmt(cfg Config) []Finding {
 			if err != nil {
 				continue
 			}
-			formatted, err := format.Source(src)
-			if err != nil {
-				continue
+			clean, ok := gofmtIsClean(abs, src)
+			if !ok {
+				continue // parse failure: reported by the scanner, not here
 			}
-			if !bytes.Equal(formatted, src) {
+			if !clean {
 				out = append(out, Finding{
 					File: abs, Line: 1, Rule: ruleGofmt, Severity: Blocking,
 					Message: "not gofmt-clean — run gofmt -w",

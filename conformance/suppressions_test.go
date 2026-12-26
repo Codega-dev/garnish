@@ -107,6 +107,7 @@ func TestSuppressionNamesItsRule(t *testing.T) {
 // note to lower the budget. A budget key naming no rule fails too, so a renamed
 // rule cannot leave a ceiling behind that caps nothing.
 func TestIgnoreDirectiveBudget(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

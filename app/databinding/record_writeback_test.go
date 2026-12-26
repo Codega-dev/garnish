@@ -205,3 +205,52 @@ func TestRecordFieldAccess_FollowsWritable(t *testing.T) {
 		t.Errorf("transitions with no moves access = %v, want read", got)
 	}
 }
+
+// Two quick changes reach the server in the order they were made, however slow
+// the first is.
+func TestRecordWriteBack_QuickChangesStayInOrder(t *testing.T) {
+	src := &fakeFetcher{}
+	var mu sync.Mutex
+	var stored []any
+	value, notify := "", func() {}
+	slow := make(chan struct{})
+	b := BindRecord(RecordConfig{
+		Source: src,
+		Key:    func() string { return "t-1" },
+		Apply:  func(map[string]any) {},
+		Write: func(_ context.Context, _ string, fields map[string]any) error {
+			if fields["assigneeId"] == "u-1" {
+				<-slow
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			stored = append(stored, fields["assigneeId"])
+			return nil
+		},
+		Fields: []RecordFieldWrite{{
+			WriteField: "assigneeId",
+			Read:       func() any { return value },
+			Subscribe:  func(n func()) func() { notify = n; return func() {} },
+		}},
+	})
+	defer b.Close()
+	src.Deliver(map[string]any{"id": "t-1", "assigneeId": ""})
+	for _, v := range []string{"u-1", "u-9"} {
+		value = v
+		notify()
+	}
+	testwait.Stays(t, 20*time.Millisecond, "the second change waiting for the first", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(stored) == 0
+	})
+	close(slow)
+	testwait.Until(t, 2*time.Second, "both changes", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(stored) == 2
+	})
+	if stored[1] != "u-9" {
+		t.Errorf("stored in the order %v", stored)
+	}
+}

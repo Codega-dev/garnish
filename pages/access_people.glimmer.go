@@ -108,14 +108,24 @@ func (accessPeople *AccessPeople) cellFor(node *inputs.TreeNode, col int) core.W
 		name := displayName(m)
 		primary := inputs.NewLabel("people-"+m.MembershipID+"-name", name)
 		detail := memberDetail(m)
-		if detail == "" {
-			return primary
+		var kids []core.Widget
+		if detail != "" {
+			secondary := inputs.NewLabel("people-"+m.MembershipID+"-detail", detail)
+			secondary.Typography = theme.UITextStyleCaption
+			kids = append(kids, primary, secondary)
+		} else {
+			kids = append(kids, primary)
 		}
-		secondary := inputs.NewLabel("people-"+m.MembershipID+"-detail", detail)
-		secondary.Typography = theme.UITextStyleCaption
+		if m.Disabled {
+			chip := inputs.NewStatusChip("people-"+m.MembershipID+"-disabled", "Disabled", "", inputs.ToneNeutral)
+			kids = append(kids, chip)
+		}
+		if len(kids) == 1 {
+			return kids[0]
+		}
 		return newCellBox("people-"+m.MembershipID+"-person",
 			layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)),
-			primary, secondary)
+			kids...)
 	case 1:
 		tone := inputs.ToneNeutral
 		if m.RoleException {

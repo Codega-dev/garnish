@@ -3,7 +3,6 @@
 package wikipage
 
 import (
-	"cmp"
 	"strings"
 
 	"example.com/omni/platform"
@@ -11,15 +10,6 @@ import (
 
 // preferredLanguages is the one of the environment ("de_AT.UTF-8" is "de_AT").
 func preferredLanguages() string {
-	at, _, _ := strings.Cut(cmp.Or(envValue("LC_ALL"), envValue("LC_MESSAGES"), envValue("LANG")), ".")
+	at, _, _ := strings.Cut(platform.Locale(), ".")
 	return at
-}
-
-func envValue(key string) string {
-	for _, kv := range platform.Environ() {
-		if v, ok := strings.CutPrefix(kv, key+"="); ok {
-			return v
-		}
-	}
-	return ""
 }

@@ -35,6 +35,27 @@ scaffolding — those findings are counted in its findings backlog. Only
 `widgets/canvas.go` stays whole-file exempt with a written reason: the
 designer canvas builds the edited document's widgets from runtime data.
 
+## Parse-once cache
+
+`walkFiles` parses each file once per process. The parse result (the
+`*token.FileSet` and `*ast.File`) is cached process-wide by the file's
+absolute path and reused only when the source bytes read on a later walk
+are byte-equal to the cached ones; a changed file is re-parsed and the
+entry replaced, so at most one entry per path ever exists. Concurrent
+walks of the same path and content parse it only once — waiters receive
+the leader's result. The shared AST, FileSet and source bytes are
+read-only: every `walkFiles` callback treats them as such. Read and
+parse errors still surface as the same `scan` Blocking findings.
+
+Measured 2026-12-26, `go test -short -json -count=1 ./conformance`,
+package-level `Elapsed` (seconds), five runs each:
+
+- Baseline (before the parse-once cache): 41.83, 45.518, 38.176,
+  32.937, 39.831 — median 39.831.
+- Final (parse-once cache, bounded collection pool, TestMain priming of
+  the gofmt and dual-wiring caches): 9.044, 8.922, 9.326, 9.692, 10.012 —
+  median 9.326.
+
 ## The completeness test
 
 Widening the roots only helps if a new package that builds widgets cannot
