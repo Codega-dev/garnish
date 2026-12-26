@@ -141,7 +141,7 @@ func (page *Page) Build() {
 	wiki_find_list.HideRoot = true
 	wiki_find_list.OverflowY = inputs.OverflowAuto
 	wiki_find_list.MinimalChrome = true
-	wiki_find_list.SetFixedSize(0, 320)
+	wiki_find_list.SetFixedSize(0, theme.Active().Tokens.Space(80))
 	wiki_find_list.SetStretch(1, 0)
 	wiki_find_dialog.AddChild(wiki_find_list)
 	wiki_find_note := inputs.NewLabel("wiki-find-note", "")
@@ -172,13 +172,13 @@ func (page *Page) Build() {
 	wiki_drafts_list.HideRoot = true
 	wiki_drafts_list.OverflowY = inputs.OverflowAuto
 	wiki_drafts_list.MinimalChrome = true
-	wiki_drafts_list.SetFixedSize(260, 440)
+	wiki_drafts_list.SetFixedSize(theme.Active().Tokens.Space(65), theme.Active().Tokens.Space(110))
 	wiki_drafts_row.AddChild(wiki_drafts_list)
 	wiki_drafts_side := inputs.NewContainer("wiki-drafts-side")
 	catalog.ApplyVariant(wiki_drafts_side, "Container", "Plain")
 	wiki_drafts_side.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	wiki_drafts_side.OverflowY = inputs.OverflowAuto
-	wiki_drafts_side.SetFixedSize(480, 440)
+	wiki_drafts_side.SetFixedSize(theme.Active().Tokens.Space(120), theme.Active().Tokens.Space(110))
 	wiki_drafts_note := inputs.NewLabel("wiki-drafts-note", "")
 	wiki_drafts_note.Wrap = true
 	wiki_drafts_side.AddChild(wiki_drafts_note)
@@ -214,13 +214,13 @@ func (page *Page) Build() {
 	wiki_history_list.HideRoot = true
 	wiki_history_list.OverflowY = inputs.OverflowAuto
 	wiki_history_list.MinimalChrome = true
-	wiki_history_list.SetFixedSize(320, 480)
+	wiki_history_list.SetFixedSize(theme.Active().Tokens.Space(80), theme.Active().Tokens.Space(120))
 	wiki_history_row.AddChild(wiki_history_list)
 	wiki_history_side := inputs.NewContainer("wiki-history-side")
 	catalog.ApplyVariant(wiki_history_side, "Container", "Plain")
 	wiki_history_side.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	wiki_history_side.OverflowY = inputs.OverflowAuto
-	wiki_history_side.SetFixedSize(560, 480)
+	wiki_history_side.SetFixedSize(theme.Active().Tokens.Space(140), theme.Active().Tokens.Space(120))
 	wiki_history_note := inputs.NewLabel("wiki-history-note", "")
 	wiki_history_note.Wrap = true
 	wiki_history_side.AddChild(wiki_history_note)

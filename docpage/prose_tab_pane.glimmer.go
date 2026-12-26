@@ -79,7 +79,7 @@ func (proseTabPane *ProseTabPane) Build() {
 	canvas.AddChild(doc)
 	row.AddChild(canvas)
 	comments := inputs.NewDiscussion(proseTabPane.ID() + "-comments")
-	comments.SetFixedSize(320, 0)
+	comments.SetFixedSize(theme.Active().Tokens.Space(80), 0)
 	comments.SetStretch(0, 1)
 	row.AddChild(comments)
 	proseTabPane.AddChild(row)
