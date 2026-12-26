@@ -115,16 +115,16 @@ for src in "${REPO_ROOT}/app/fonts"/*.ttf; do
     name="${base}.${hash}.ttf"
     cp "${src}" "${OUT_DIR}/fonts/${name}"
     if command -v brotli >/dev/null; then
-        brotli -q 11 -f -k -o "${OUT_DIR}/fonts/${name}.br" "${OUT_DIR}/fonts/${name}"
+        brotli -q "${BROTLI_QUALITY:-11}" -f -k -o "${OUT_DIR}/fonts/${name}.br" "${OUT_DIR}/fonts/${name}"
     fi
 done
 
 # Precompress the wasm with Brotli. omni serves <name>.wasm.br with
 # Content-Encoding: br when the browser accepts it. Built once here, never
-# on the fly. -q 11 is max ratio.
+# on the fly. BROTLI_QUALITY=1 is for a build nobody downloads.
 if command -v brotli >/dev/null; then
-    echo "==> Brotli-compressing ${WASM_NAME} (-q 11)…"
-    brotli -q 11 -f -k -o "${OUT_DIR}/${WASM_NAME}.br" "${OUT_DIR}/${WASM_NAME}"
+    echo "==> Brotli-compressing ${WASM_NAME} (-q ${BROTLI_QUALITY:-11})…"
+    brotli -q "${BROTLI_QUALITY:-11}" -f -k -o "${OUT_DIR}/${WASM_NAME}.br" "${OUT_DIR}/${WASM_NAME}"
     BR_SIZE="$(wc -c < "${OUT_DIR}/${WASM_NAME}.br")"
     BR_SIZE="${BR_SIZE//[[:space:]]/}"
     BR_MIB="$(awk "BEGIN {printf \"%.1f\", ${BR_SIZE} / 1048576}")"

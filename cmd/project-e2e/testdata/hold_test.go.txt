@@ -1,0 +1,111 @@
+//go:build e2e
+
+package main
+
+// Laid over omni's cmd/omni by garnish's cmd/project-e2e for the build of its tests
+// (go test -overlay): nothing of it is ever in omni's checkout. It uses the rig of
+// TestWikiE2E and holds as TestWikiE2EHold does, with these differences: the
+// repository also has the files of a folder, the git plugin is enabled for the group
+// too, people have its roles beside the wiki's, and the details say where the bare
+// repository is.
+
+import (
+	"encoding/json"
+	"io/fs"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// gitRoles is who gets which role of the git plugin. Olga has an account and no role.
+var gitRoles = map[string]string{"rita": "git_reader", "eli": "git_writer", "emma": "git_writer", "pat": "git_writer"}
+
+func TestProjectE2EHold(t *testing.T) {
+	file, seed := os.Getenv("PROJECT_E2E_HOLD"), os.Getenv("PROJECT_E2E_SEED")
+	if file == "" {
+		t.Skip("for garnish's cmd/project-e2e")
+	}
+	parent := os.Getppid()
+	repo := harbour()
+	err := filepath.WalkDir(seed, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(p)
+		rel, _ := filepath.Rel(seed, p)
+		repo[filepath.ToSlash(rel)] = string(raw)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	in := newE2EEnv(t).newInstall(t, repo)
+	o := operate(t, in)
+	o.newGroup("Harbour")
+	o.enable()
+	o.idp.calls("eli@example.test", "Eli Mole")
+	o.idp.calls("emma@example.test", "Emma Reed")
+	w := newWorld(t, o)
+
+	// As an administrator does it: enable the plugin, then give people its roles.
+	if err := o.op.post("/plugins/enable", obj{"id": o.plugin(o.op, "git").ID, "group_id": o.group}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	var out struct{ GroupRoles []struct{ ID, Name string } }
+	o.graph(`query($g: UUID!) { groupRoles(filter: {groupId: {_eq: $g}}) { id name } }`, obj{"g": o.group}, &out)
+	roles := map[string]string{}
+	for _, r := range out.GroupRoles {
+		roles[r.Name] = r.ID
+	}
+	people := map[string]*person{"rita": w.rita, "eli": w.eli, "emma": w.emma, "pat": w.pat, "olga": w.olga}
+	held := struct {
+		heldServer
+		Origin string `json:"origin"`
+	}{Origin: in.origin}
+	held.People = map[string]heldPerson{}
+	for name, p := range people {
+		if role := gitRoles[name]; role != "" {
+			if err := o.op.post("/access/add-people", obj{"group_id": o.group, "role_id": roles[role], "entries": []string{p.email}}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		held.People[name] = heldPerson{ID: p.id, Email: p.email, Name: w.nameOf(p), Key: p.key, Password: p.password()}
+	}
+
+	jobs := make(chan func())
+	held.Secret = randomText()
+	control := httptest.NewServer(w.holdControl(held.Secret, jobs))
+	defer control.Close()
+	held.Endpoint, held.Control = w.base+"/query", control.URL
+	raw, err := json.Marshal(held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := file + ".part" // nobody reads half of it
+	t.Cleanup(func() { _ = os.Remove(part); _ = os.Remove(file) })
+	if err := os.WriteFile(part, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(part, file); err != nil {
+		t.Fatal(err)
+	}
+	over := time.After(35 * time.Minute)
+	for {
+		select {
+		case job := <-jobs:
+			if job == nil {
+				return // told to stop
+			}
+			job()
+		case <-over:
+			t.Fatal("nobody said stop")
+		case <-time.After(time.Second):
+			if os.Getppid() != parent {
+				return // the program this was started for is gone
+			}
+		}
+	}
+}

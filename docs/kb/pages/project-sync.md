@@ -84,3 +84,6 @@ after each step.
 
 `TestOmni` does the same against omni's real git plugin, from the omni checkout
 beside this one (or `OMNI_SRC`). It is skipped with `-short` and without omni.
+
+`TestReal` runs it over the network, against a whole omni server with people and
+roles; [project-e2e](../tools/project-e2e.md) starts that.

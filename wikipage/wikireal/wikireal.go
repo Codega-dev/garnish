@@ -69,6 +69,9 @@ type Server struct {
 	Control  string            `json:"control"`
 	Secret   string            `json:"secret"`
 	People   map[string]Person `json:"people"`
+	// Origin is the bare repository's folder, for reading what is in it. Only
+	// cmd/project-e2e tells it.
+	Origin string `json:"origin,omitempty"`
 
 	t testing.TB
 }
