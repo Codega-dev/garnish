@@ -31,10 +31,11 @@ import (
 	"time"
 
 	"example.com/garnish/internal/wikireal"
+	"example.com/omni/platform"
 )
 
 func main() {
-	omni := flag.String("omni", omniDir(), "omni's checkout ($OMNI_SRC)")
+	omni := flag.String("omni", filepath.Join("..", "omni"), "omni's checkout")
 	shots := flag.String("shots", "", "an existing folder for pictures of the pages")
 	run := flag.String("run", "^TestRealWiki", "which tests, as go test -run takes them")
 	flag.Parse()
@@ -44,13 +45,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "wiki-e2e:", err)
 		os.Exit(1)
 	}
-}
-
-func omniDir() string {
-	if d := os.Getenv("OMNI_SRC"); d != "" {
-		return d
-	}
-	return filepath.Join("..", "omni")
 }
 
 const (
@@ -102,7 +96,7 @@ func e2e(ctx context.Context, omni, shots, run string) (err error) {
 	if err := os.Mkdir(home, 0o700); err != nil {
 		return err
 	}
-	env := append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
+	env := append(platform.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
 		wikireal.Env+"="+details, wikireal.ShotsEnv+"="+shots)
 	for _, pkg := range []string{"wikipage", "pages"} {
 		cmd := exec.CommandContext(ctx, bin(pkg), "-test.run", run, "-test.v", "-test.count=1", "-test.timeout", testsWithin.String())
@@ -151,7 +145,7 @@ func hold(ctx context.Context, test, omni, tmp string) (details string, stop fun
 	defer out.Close()
 	cmd := exec.Command(test, "-test.run", "^TestWikiE2EHold$", "-test.v", "-test.timeout", "40m")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Join(omni, "cmd", "omni"), out, out
-	cmd.Env = append(os.Environ(), "OMNI_E2E_HOLD="+details)
+	cmd.Env = append(platform.Environ(), "OMNI_E2E_HOLD="+details)
 	cmd.SysProcAttr = ownGroup() // Ctrl-C is for this program, which then ends it
 	if err := cmd.Start(); err != nil {
 		return "", nil, err
