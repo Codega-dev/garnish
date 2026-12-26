@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 )
 
 func linked(t *testing.T, set func(*wikifake.Server)) (*wikifake.Server, *WikiFS) {

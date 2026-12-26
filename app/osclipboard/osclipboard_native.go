@@ -1,6 +1,6 @@
 //go:build !js
 
-package main
+package osclipboard
 
 import (
 	gocb "github.com/atotto/clipboard"
@@ -38,7 +38,8 @@ func (osClipboard) GetImage() ([]byte, string, bool) {
 	return b, "png", true // golang.design always hands back PNG-encoded bytes
 }
 
-func initClipboard() {
+// Install makes the system's clipboard glimmer's. Call it once, before the window opens.
+func Install() {
 	clipboard.SetClipboardAPI(osClipboard{})
 	// Init can fail on a headless host (no display server); image paste
 	// then stays disabled while text paste keeps working.
