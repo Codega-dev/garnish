@@ -106,12 +106,13 @@ func (page *ticketDetail) headerRow() {
 		databinding.SetRecordRow(page.headerScope(), nil)
 		return
 	}
+	// Point the header's scope at the id first: SetID drops a pushed row, so
+	// the push goes after it. With a held row the fetch supersedes the push
+	// when it lands; without one the fetch is the only source.
+	databinding.SetRecordID(page.headerScope(), page.currentID)
 	if row := page.rowOf(page.currentID); row != nil {
 		databinding.SetRecordRow(page.headerScope(), row)
 	}
-	// Point the header's scope at the id so its own fetch lands: with a held
-	// row it supersedes the push, without one it is the only source.
-	databinding.SetRecordID(page.headerScope(), page.currentID)
 }
 
 // headerScope is the header container the binding is attached to.

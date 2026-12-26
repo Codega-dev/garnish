@@ -144,10 +144,11 @@ func (d *TicketDetails) applyHeadShown() {
 	if d.title == nil {
 		return
 	}
-	if d.headShown {
-		d.title.Base().SetVisible(true)
-	} else {
-		d.title.Base().SetVisible(false)
+	d.title.Base().SetVisible(d.headShown)
+	// The head container also holds the template's name; it is the title row
+	// the host's header replaces, so it goes with the title.
+	if head := core.FindByID(d, "td-head"); head != nil {
+		head.Base().SetVisible(d.headShown)
 	}
 	if d.headRow != nil {
 		d.renderMeta(d.headRow)
