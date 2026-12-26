@@ -899,12 +899,6 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 		return
 	}
 	s.mu.Unlock()
-	if s.accessKnown() {
-		s.mu.Lock()
-		s.queryText = buildQuery(s.query, s.fieldNames, s.extraFields, s.effectiveFilterLocked(), s.effectiveOrderLocked(), true)
-		queryText = s.queryText
-		s.mu.Unlock()
-	}
 
 	lim := limit
 	if lim <= 0 {
@@ -912,6 +906,14 @@ func (s *Source) Page(parent inputs.RowKey, offset, limit int, done func(inputs.
 	}
 
 	go func() {
+		// The probe is a network round-trip: it runs here, off the
+		// caller's goroutine.
+		if s.accessKnown() {
+			s.mu.Lock()
+			s.queryText = buildQuery(s.query, s.fieldNames, s.extraFields, s.effectiveFilterLocked(), s.effectiveOrderLocked(), true)
+			queryText = s.queryText
+			s.mu.Unlock()
+		}
 		rowsRaw, err := fetchPage(context.Background(), s.http, s.endpoint, s.resolveKey(),
 			s.query, queryText, lim, off)
 		if err != nil {

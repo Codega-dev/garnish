@@ -1,6 +1,8 @@
 package gqlsource
 
 import (
+	"strings"
+
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -11,6 +13,10 @@ import (
 // capitalisation typeRoot uses for mutations.
 func rowTypeName(query string) string {
 	root := typeRoot(query)
+	if strings.Contains(query, "_") {
+		// typeRoot leaves a prefixed table's name as written.
+		return root
+	}
 	if len(root) > 1 && root[len(root)-1] == 's' {
 		root = root[:len(root)-1]
 	}
@@ -33,9 +39,6 @@ func (s *Source) fillRowAccess(row inputs.Row) inputs.Row {
 	}
 	fa := make(map[string]core.Access, len(s.fields))
 	for i, f := range s.fields {
-		if f.Name == "" {
-			continue
-		}
 		wf := f.Name
 		if i < len(s.writeFields) {
 			wf = s.writeFields[i]

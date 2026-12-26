@@ -18,7 +18,7 @@ import (
 	"github.com/ricochet2200/glimmer/render"
 )
 
-// rowAccessServer answers the tickets list (two rows, both carrying
+// rowAccessServer answers the tickets list (three rows, all carrying
 // `_access`) and the introspection the first page consults, and the
 // workflowStates / workflowTransitions lookups bindData's caches make.
 // A plain HTTP server is enough: bindData's watch dials the derived
@@ -87,6 +87,18 @@ func rowAccessServer(t *testing.T) *httptest.Server {
 						"writable": []any{"assigneeId", "stateId"}, "delete": true, "moves": []any{"s-done"},
 					},
 				},
+				{
+					// stateId is writable but no move is allowed now: only
+					// the empty `moves` makes State read.
+					"id": "t3", "kind": "tasks", "title": "Three", "stateId": "s-verify",
+					"state":      map[string]any{"name": "needs_verification"},
+					"assigneeId": "u-1", "assignee": map[string]any{"name": "Rick"},
+					"ownerUserId": "u-1", "ownerUser": map[string]any{"name": "Rick"},
+					"createdAt": "2026-01-01T00:00:00Z",
+					"_access": map[string]any{
+						"writable": []any{"assigneeId", "stateId"}, "delete": true, "moves": []any{},
+					},
+				},
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"tickets": rows}})
 		default:
@@ -122,29 +134,38 @@ func TestTickets_ListFollowsRowAccess(t *testing.T) {
 	src.Activate()
 	tree.Refresh()
 
-	var nodes []*inputs.TreeNode
-	testwait.UntilDo(t, 5*time.Second, "two rows to page in", func() {
-		tree.Update()
-		page.Layout(render.Rect{W: 1400, H: 700})
-	}, func() bool {
+	// The page may be fetched more than once (Activate and Refresh both
+	// ask), and each answer replaces the TreeNodes: resolve the rows by id
+	// from the tree each time instead of holding nodes across a re-page.
+	resolve := func() (n1, n2, n3 *inputs.TreeNode, count int) {
+		byKey := map[string]*inputs.TreeNode{}
 		// The tree also lists a record-less sentinel row (loading /
 		// load-more); count only the ticket rows.
-		nodes = nodes[:0]
 		for _, n := range tree.VisibleNodes() {
 			if len(n.Record) > 0 {
-				nodes = append(nodes, n)
+				byKey[gqlsource.FormatRecordValue(n.Record, "id")] = n
+				count++
 			}
 		}
-		return len(nodes) == 2
+		return byKey["t1"], byKey["t2"], byKey["t3"], count
+	}
+	pump := func() {
+		tree.Update()
+		page.Layout(render.Rect{W: 1400, H: 700})
+	}
+	// Settled: three rows, the transitions landed (t2's State is a
+	// ComboBox) and the Assignee cells built.
+	testwait.UntilDo(t, 5*time.Second, "three rows and their cells to settle", pump, func() bool {
+		n1, n2, n3, count := resolve()
+		if count != 3 || n1 == nil || n2 == nil || n3 == nil {
+			return false
+		}
+		_, a := cellOf(tree, n2, 4).(*inputs.ComboBox)
+		_, b := cellOf(tree, n2, 2).(*inputs.ComboBox)
+		_, c := cellOf(tree, n1, 2).(*inputs.Label)
+		return a && b && c
 	})
-	byKey := map[string]*inputs.TreeNode{}
-	for _, n := range nodes {
-		byKey[gqlsource.FormatRecordValue(n.Record, "id")] = n
-	}
-	n1, n2 := byKey["t1"], byKey["t2"]
-	if n1 == nil || n2 == nil {
-		t.Fatalf("visible rows = %v, want t1 and t2", nodes)
-	}
+	n1, n2, n3, _ := resolve()
 	// The source filled the field access from `_access` itself: t1's
 	// assignee column is read (assigneeId not in writable), t2's is write.
 	if got := n1.FieldAccess["assignee.name"]; got != core.AccessRead {
@@ -177,15 +198,16 @@ func TestTickets_ListFollowsRowAccess(t *testing.T) {
 	if dd := tree.Designer.CellDropdownFor(n1, 4); dd == nil || len(dd.Options) != 0 {
 		t.Errorf("t1 State dropdown = %+v, want zero options (empty moves)", dd)
 	}
-	testwait.UntilDo(t, 5*time.Second, "the transitions to land", tree.Update, func() bool {
-		dd := tree.Designer.CellDropdownFor(n2, 4)
-		return dd != nil && len(dd.Options) == 1
-	})
+	// t3 has stateId writable: its empty moves alone take the options away.
+	if got := n3.FieldAccess["state.name"]; got != core.AccessWrite {
+		t.Errorf("t3 state.name access = %v, want write (stateId in writable)", got)
+	}
+	if dd := tree.Designer.CellDropdownFor(n3, 4); dd == nil || len(dd.Options) != 0 {
+		t.Errorf("t3 State dropdown = %+v, want zero options (empty moves)", dd)
+	}
 	if dd := tree.Designer.CellDropdownFor(n2, 4); len(dd.Options) != 1 || dd.Options[0].Value != "s-done" {
 		t.Errorf("t2 State dropdown = %+v, want exactly s-done", dd)
 	}
-	tree.Update()
-	page.Layout(render.Rect{W: 1400, H: 700})
 	if _, ok := cellOf(tree, n2, 4).(*inputs.ComboBox); !ok {
 		t.Errorf("t2 State cell = %T, want a *ComboBox", cellOf(tree, n2, 4))
 	}

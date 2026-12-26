@@ -106,7 +106,7 @@ func TestRowAccess_Mapping(t *testing.T) {
 			{Name: "title"},
 			{Name: "assignee.name"},
 			{Name: "ownerUser.name"},
-			{Name: ""}, // computed column: no write field
+			{Name: "total"}, // computed column: no write field
 		},
 		writeFields: []string{"title", "assigneeId", "ownerUserId", ""},
 	}
@@ -125,6 +125,9 @@ func TestRowAccess_Mapping(t *testing.T) {
 	}
 	if row.FieldAccess["ownerUser.name"] != core.AccessRead {
 		t.Errorf("ownerUser.name access = %v, want read (ownerUserId not in writable)", row.FieldAccess["ownerUser.name"])
+	}
+	if got, ok := row.FieldAccess["total"]; !ok || got != core.AccessRead {
+		t.Errorf("computed column access = %v (present %v), want read", got, ok)
 	}
 	if row.Access != core.AccessWrite {
 		t.Errorf("row access = %v, want write (writable non-empty)", row.Access)
