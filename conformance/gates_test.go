@@ -130,6 +130,7 @@ func testFuncExists(t *testing.T, root, pkgDir, name string) bool {
 // TestClaudeMd*, TestRLWeights*, TestRuleNames*, TestRuleTableOrder) to be
 // registered, so a new gate cannot be left out of the registry or the index.
 func TestRulesDocListsEveryGate(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(rulesDocPath(t))
 	if err != nil {
 		t.Fatal(err)

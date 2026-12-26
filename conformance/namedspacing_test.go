@@ -110,6 +110,7 @@ func TestNamedSpacingFlagsRoleValues(t *testing.T) {
 // on an entry above the count, and on an entry whose file is clean or
 // missing — then runs the same comparison against the real tree.
 func TestNamedSpacingBacklogShrinkOnly(t *testing.T) {
+	t.Parallel()
 	always := func(string) bool { return true }
 	never := func(string) bool { return false }
 

@@ -582,6 +582,7 @@ func TestHandComposeSetContentIsCovered(t *testing.T) {
 // newly covered attaching method is reported in a fixture, and SetSource —
 // the sanctioned data-row seam — is not.
 func TestHandComposeSeesEveryCompositionCall(t *testing.T) {
+	t.Parallel()
 	calls := testCompositionCalls(t)
 	newlyCovered := []string{
 		"SetChildren", "ClearChildren", "DetachChild", "DetachChildren",
@@ -815,6 +816,7 @@ func TestCheckHandCompose_gqlsourceTimeAddNotReported(t *testing.T) {
 // passed uncleaned (containing "..") so the recording must still be found
 // under the finding's normalised file path.
 func TestCheckHandCompose_skipsStringSetBody(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

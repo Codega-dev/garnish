@@ -1,8 +1,6 @@
 package conformance
 
 import (
-	"bytes"
-	"go/format"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +12,7 @@ import (
 // files and every Go file in the repository root, not only the files under a
 // config root and not only non-test source.
 func TestCheckGofmtIncludesTestsAndOutsideRoots(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name, src string) {
 		t.Helper()
@@ -77,6 +76,7 @@ func TestCheckGofmtBacklogSuppressesListed(t *testing.T) {
 // change must be listed there, any unformatted file elsewhere must be fixed,
 // and a listed entry that is clean or gone is stale and fails.
 func TestGofmtBacklogExact(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -92,15 +92,12 @@ func TestGofmtBacklogExact(t *testing.T) {
 			continue
 		}
 		rel = filepath.ToSlash(rel)
-		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		src, err := os.ReadFile(abs)
 		if err != nil {
 			continue
 		}
-		formatted, err := format.Source(src)
-		if err != nil {
-			continue
-		}
-		if !bytes.Equal(formatted, src) {
+		if !gofmtIsClean(abs, src) {
 			unformatted[rel] = true
 		}
 	}

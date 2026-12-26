@@ -17,12 +17,17 @@ import (
 // directory set resolves separately. The glimmer path has no effect on
 // the result — collectComposeDirs walks only the Consumer roots under
 // garnishRoot. If os.Getwd fails, skip the priming and still run the
-// tests.
+// tests. The same background start warms the gofmt and dual-wiring
+// caches: their cold passes (formatting every tracked file, parsing
+// every .glimmer.go doc) otherwise fall on the critical path of the
+// first real-tree collection.
 func TestMain(m *testing.M) {
 	if cwd, err := os.Getwd(); err == nil {
 		garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
 		cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
 		go handComposeNonWidget(collectComposeDirs(cfg), cfg.CompositionCalls)
+		go CheckGofmt(cfg)
+		go CheckDualWiring(cfg)
 	}
 	os.Exit(m.Run())
 }
