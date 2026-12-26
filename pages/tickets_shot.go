@@ -85,7 +85,10 @@ func shotTaskRowJSON() string {
 		"objective":     "The detail column sits beside the list and shows the ticket's state, what it waits for, its plan runs and its comments.",
 		"acceptance":    "1. the list and the column share the page's selection\n2. the state and waiting lines read from the workflow\n3. the shot is committed",
 		"description":   shotTaskDescription,
+		"ownerUserId":   "u-rick",
 		"ownerUser":     map[string]any{"name": "Rick", "email": "rick@example.com"},
+		"assigneeId":    "u-rick",
+		"assignee":      map[string]any{"name": "Rick", "email": "rick@example.com"},
 		"createdAt":     "2026-10-27T09:40:00Z",
 		"updatedAt":     "2026-12-10T16:05:00Z",
 		"blockedReason": "",
@@ -174,6 +177,10 @@ func shotTaskServer() *httptest.Server {
 			fmt.Fprint(w, `{"data":{"__type":null}}`)
 		case strings.Contains(req.Query, "tasksByID"):
 			_, _ = io.WriteString(w, shotTaskRowJSON())
+		case strings.Contains(req.Query, "users("):
+			// The header's Assignee and Owner pickers read their
+			// options from the users list, so the shot serves it.
+			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-rick","name":"Rick","email":"rick@example.com"},{"id":"u-grace","name":"Grace","email":"grace@example.com"}]}}`)
 		default:
 			fmt.Fprint(w, `{"data":{}}`)
 		}
@@ -226,7 +233,9 @@ func ticketsDetailShot(readOnly bool) core.Widget {
 		return &inputs.TreeNode{Label: kind,
 			Texts: []string{kind, title, "", "Rick", state, "2026-10-27"},
 			Record: map[string]any{"id": id, "kind": kind, "title": title, "description": desc,
-				"stateId": "s-" + stateName, "state": map[string]any{"name": stateName}}}
+				"stateId": "s-" + stateName, "state": map[string]any{"name": stateName},
+				"assigneeId": "u-rick", "assignee": map[string]any{"name": "Rick", "email": "rick@example.com"},
+				"ownerUserId": "u-rick", "ownerUser": map[string]any{"name": "Rick", "email": "rick@example.com"}}}
 	}
 	open := row("t-open", "tasks", shotTaskTitle, "Open", "open", shotTaskDescription)
 	if readOnly {

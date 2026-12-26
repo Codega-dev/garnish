@@ -80,7 +80,9 @@ func (page *ticketDetail) applyHeaderExtras(row map[string]any) {
 		waiting.SetText(wt)
 		waiting.SetVisible(wt != "")
 	}
-	// After a change the row's names lag its ids; follow them.
+	// The row's names follow its ids after a change; the sync itself
+	// converges (it writes only what differs), so re-running it on each
+	// apply is a no-op once the names are current.
 	if row != nil {
 		if rid, _ := row["id"].(string); rid != "" && rid == page.currentID {
 			page.syncHeaderNames(row, page.rowOf(page.currentID))
@@ -111,6 +113,7 @@ func (page *ticketDetail) headerRow() {
 	// when it lands; without one the fetch is the only source.
 	databinding.SetRecordID(page.headerScope(), page.currentID)
 	if row := page.rowOf(page.currentID); row != nil {
+		page.lastStateID = databinding.AsString(gqlsource.RecordValue(row, "stateId"))
 		databinding.SetRecordRow(page.headerScope(), row)
 	}
 }
@@ -141,8 +144,13 @@ func (page *ticketDetail) applyHeaderChange() {
 	if row == nil {
 		return
 	}
+	// The sync resolves a changed state from page.lastStateID (the
+	// previous state), so advance it only after the sync ran.
 	page.applyHeaderExtras(row)
 	page.headerRowUpdate(row)
+	if sid := databinding.AsString(gqlsource.RecordValue(row, "stateId")); sid != "" {
+		page.lastStateID = sid
+	}
 }
 
 // headerRowFor is the header record's row when it is the row of id: right
@@ -174,75 +182,102 @@ func (page *ticketDetail) headerRowNow() map[string]any {
 	return page.rowOf(page.currentID)
 }
 
-// headerOptionLabel is the label the combo shows for value, "" when the
-// combo has no such option.
-func headerOptionLabel(c *inputs.ComboBox, value string) (string, bool) {
+// headerOptions converts a combo's current option pairs into the
+// gqlsource.Option list OptionLabel reads, so a label lookup goes through
+// the same helper the list's own edit path uses.
+func headerOptions(c *inputs.ComboBox) []gqlsource.Option {
 	if c == nil {
-		return "", false
-	}
-	if value == "" {
-		return "", true
+		return nil
 	}
 	labels, values := c.Options(), c.OptionValues()
+	opts := make([]gqlsource.Option, 0, len(values))
 	for i, v := range values {
-		if v == value && i < len(labels) {
-			return labels[i], true
+		label := v
+		if i < len(labels) {
+			label = labels[i]
 		}
+		opts = append(opts, gqlsource.Option{Value: v, Label: label})
+	}
+	return opts
+}
+
+// stateNameFor resolves a state id's raw name from the transitions cache:
+// the new state's name comes from the previous state's transition targets
+// (the moves the person picked from), falling back to the state's own
+// Waiting entry once it has loaded.
+func (page *ticketDetail) stateNameFor(prevID, stateID string) (string, bool) {
+	if page.ticketTransitions == nil || stateID == "" {
+		return "", false
+	}
+	if prevID != "" && prevID != stateID {
+		for _, tg := range page.ticketTransitions.Targets(prevID) {
+			if tg.StateID == stateID && tg.StateName != "" {
+				return tg.StateName, true
+			}
+		}
+	}
+	if info, _, loaded := page.ticketTransitions.Waiting(stateID); loaded && info.Name != "" {
+		return info.Name, true
 	}
 	return "", false
 }
 
 // syncHeaderNames brings the display names (state.name, assignee.name,
 // ownerUser.name) in line with the ids the row now holds. The binding's
-// write-back records only the id it wrote, so after a successful change the
-// row still carries the old names; the list's cells and the board's card
-// render those names, and the State trigger renders state.name.
+// write-back records only the id it wrote, so after a successful change
+// the row still carries the old names; the list's cells and the board's
+// card render those names, and the State trigger renders state.name.
+//
+// Every write goes through gqlsource.SetRecordValue on the same nested
+// paths RecordValue/FormatRecordValue read — never a flat dotted key —
+// and each write is guarded by a RecordValue comparison, so the sync
+// converges: once the nested values are equal it writes nothing. Labels
+// come from the same option lists the list uses: the header combos'
+// loaded users options, and the state's name from the transitions cache.
 func (page *ticketDetail) syncHeaderNames(row map[string]any, held map[string]any) {
-	set := func(key, name string) {
-		row[key] = name
-		if held != nil {
-			held[key] = name
+	setName := func(path, name string) {
+		// Write to whichever records the caller's row and the host's
+		// held row name; the same map reached twice writes once, and
+		// the RecordValue guard keeps a repeat call a no-op.
+		if databinding.AsString(gqlsource.RecordValue(row, path)) != name {
+			gqlsource.SetRecordValue(row, path, name)
+		}
+		if held != nil && databinding.AsString(gqlsource.RecordValue(held, path)) != name {
+			gqlsource.SetRecordValue(held, path, name)
 		}
 	}
-	for _, f := range []struct{ id, name, widget string }{
+	for _, f := range []struct{ id, path, widget string }{
 		{"assigneeId", "assignee.name", headerAssignee},
 		{"ownerUserId", "ownerUser.name", headerOwner},
 	} {
-		combo, _ := core.FindByID(page.host, f.widget).(*inputs.ComboBox)
 		id := databinding.AsString(gqlsource.RecordValue(row, f.id))
-		if name, ok := headerOptionLabel(combo, id); ok && name != databinding.AsString(gqlsource.RecordValue(row, f.name)) {
-			set(f.name, name)
+		if id == "" {
+			continue
 		}
+		combo, _ := core.FindByID(page.host, f.widget).(*inputs.ComboBox)
+		name := gqlsource.OptionLabel(headerOptions(combo), id)
+		if name == id {
+			// The combo has no such option yet (options still warming);
+			// leave the row as it is rather than writing the id as a
+			// name. The next apply retries.
+			continue
+		}
+		setName(f.path, name)
 	}
 	stateID := databinding.AsString(gqlsource.RecordValue(row, "stateId"))
-	if stateID == "" || page.ticketTransitions == nil {
-		return
-	}
-	info, _, loaded := page.ticketTransitions.Waiting(stateID)
-	if !loaded || info.Name == "" {
-		return
-	}
-	if info.Name != databinding.AsString(gqlsource.RecordValue(row, "state.name")) {
-		set("state.name", info.Name)
-		if st, ok := row["state"].(map[string]any); ok && st != nil {
-			st["name"], st["id"] = info.Name, stateID
+	if name, ok := page.stateNameFor(page.lastStateID, stateID); ok {
+		setName("state.name", name)
+		if combo, _ := core.FindByID(page.host, headerState).(*inputs.ComboBox); combo != nil && page.headerStateName != name {
+			page.headerStateName = name
+			combo.RenderValue = gqlsource.ConstLabel(gqlsource.StateLabel(name))
+			combo.Repaint()
 		}
-		if held != nil {
-			if st, ok := held["state"].(map[string]any); ok && st != nil {
-				st["name"], st["id"] = info.Name, stateID
-			}
-		}
-	}
-	if combo, _ := core.FindByID(page.host, headerState).(*inputs.ComboBox); combo != nil && page.headerStateName != info.Name {
-		page.headerStateName = info.Name
-		combo.RenderValue = gqlsource.ConstLabel(gqlsource.StateLabel(info.Name))
-		combo.Repaint()
 	}
 }
 
-// headerRowUpdate copies the header row's writeable values into the row the
-// host already holds for the selected ticket, when it holds one, with the
-// display names that go with them.
+// headerRowUpdate copies the header row's writeable values into the row
+// the host already holds for the selected ticket, when it holds one, with
+// the display names that go with them.
 func (page *ticketDetail) headerRowUpdate(row map[string]any) {
 	held := page.rowOf(page.currentID)
 	if held == nil {
@@ -250,10 +285,29 @@ func (page *ticketDetail) headerRowUpdate(row map[string]any) {
 	}
 	for _, f := range []string{"stateId", "assigneeId", "ownerUserId"} {
 		if v, ok := row[f]; ok {
-			held[f] = v
+			gqlsource.SetRecordValue(held, f, v)
 		}
 	}
 	page.syncHeaderNames(row, held)
+	page.refreshHeldViews()
+}
+
+// refreshHeldViews makes the held list and board re-render from the rows
+// the sync just updated: the tickets Tree invalidates the Assignee, Owner
+// and State columns so their dropdown cells re-read the nested names,
+// and the board re-projects its cards from its held records.
+func (page *ticketDetail) refreshHeldViews() {
+	if tp, ok := page.host.(*Tickets); ok {
+		if tree, _ := core.FindByID(tp, "Tree1").(*inputs.Tree); tree != nil {
+			for _, col := range []int{2, 3, 4} {
+				tree.InvalidateColumnCells(col)
+			}
+		}
+		return
+	}
+	if b, ok := page.owner.(*Board); ok && b.adapter != nil {
+		b.adapter.Reproject()
+	}
 }
 
 // headerWriteError reports a refused header change in the host's alert. The

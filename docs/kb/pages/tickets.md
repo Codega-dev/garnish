@@ -119,8 +119,11 @@ everything inside takes its content height. It holds, top to bottom:
   write-back and access follow the row's `_access` (State also needs a
   move), a refused change restores the old value and shows the server's
   sentence in the host's alert, and a successful change updates the row the
-  host already holds, so the list row and the board's card follow without a
-  reload. `refreshDetailHeader` re-renders the header from the row its own
+  host already holds — ids and their nested display names
+  (`assignee.name`, `ownerUser.name`, `state.name`) — and invalidates the
+  list's Assignee, Owner and State cells (or re-projects the board's
+  cards), so the list row and the board's card follow without a reload.
+  `refreshDetailHeader` re-renders the header from the row its own
   record holds, on selection and on each tree update.
 - **Body** (`ticket-detail-body`) — the Runs panel and then the declared
   Container `ticket-kind-view`, whose default child is `base-ticket`; the

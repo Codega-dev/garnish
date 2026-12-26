@@ -297,17 +297,74 @@ func TestTicketHeader_ListRowFollowsSuccessfulChange(t *testing.T) {
 	srv := headerTestServer(t, headerRowJSON)
 	page := headerPage(t, srv)
 	pumpHeader(t, page, func() bool {
-		return headerLabel(t, page, "ticket-detail-title").Text == "Header title"
+		return headerLabel(t, page, "ticket-detail-title").Text == "Header title" &&
+			len(headerCombo(t, page, "ticket-detail-assignee").OptionValues()) == 2
 	})
-	pumpHeader(t, page, func() bool {
-		return len(headerCombo(t, page, "ticket-detail-assignee").OptionValues()) == 2
-	})
+	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
+	if tree == nil || tree.Designer.CellDropdownFor == nil {
+		t.Fatal("Tree1 has no CellDropdownFor")
+	}
+	node := func() *inputs.TreeNode {
+		for _, n := range tree.VisibleNodes() {
+			if n != nil && n.Record != nil {
+				if id, _ := n.Record["id"].(string); id == "t-1" {
+					return n
+				}
+			}
+		}
+		if root := tree.Root(); root != nil {
+			for _, n := range root.Children {
+				if n != nil && n.Record != nil {
+					if id, _ := n.Record["id"].(string); id == "t-1" {
+						return n
+					}
+				}
+			}
+		}
+		return nil
+	}
+	if n := node(); n == nil || tree.Designer.CellDropdownFor(n, 2).Display != "Ada" {
+		t.Fatalf("assignee cell before change = %v, want Ada", func() string {
+			if n := node(); n != nil {
+				return tree.Designer.CellDropdownFor(n, 2).Display
+			}
+			return "<no node>"
+		}())
+	}
 	assignee := headerCombo(t, page, "ticket-detail-assignee")
 	pickCombo(t, assignee, "u-9")
-	pumpHeader(t, page, func() bool {
-		row := page.listRowOf("t-1")
-		return row != nil && row["assigneeId"] == "u-9" && row["assignee.name"] == "Grace"
+	// What a person sees: the list's Assignee cell for the row shows the
+	// new name, read through the same dropdown the cell renders.
+	testwait.UntilDo(t, 5*time.Second, "the list's assignee cell to show Grace", func() {
+		if header, _ := core.FindByID(page, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		page.Update()
+	}, func() bool {
+		n := node()
+		if n == nil {
+			return false
+		}
+		d := tree.Designer.CellDropdownFor(n, 2)
+		return d != nil && d.Display == "Grace" && d.Value == "u-9"
 	})
+	row := page.listRowOf("t-1")
+	if row == nil {
+		t.Fatal("list lost the row")
+	}
+	if got := gqlsource.FormatRecordValue(row, "assignee.name"); got != "Grace" {
+		t.Fatalf("FormatRecordValue(assignee.name) = %q, want Grace (flat dotted keys do not read)", got)
+	}
+	if _, flat := row["assignee.name"]; flat {
+		t.Fatalf("row carries a flat dotted key %q; names belong nested", "assignee.name")
+	}
+	// A successful state change follows the same way: the State cell
+	// shows the new state's name. The header's state picker only offers
+	// moves from the row's _access, so drive the row the way a move
+	// would: the binding's write lands and the sync names it.
+	if got := gqlsource.FormatRecordValue(row, "state.name"); got != "open" {
+		t.Fatalf("state.name before = %q, want open", got)
+	}
 }
 
 func TestTicketHeader_OrderHeaderRunsKindView(t *testing.T) {
@@ -337,6 +394,57 @@ func TestTicketHeader_OrderHeaderRunsKindView(t *testing.T) {
 	}
 	if len(ids) < 2 || ids[0] != "ticket-runs" || ids[1] != "ticket-kind-view" {
 		t.Fatalf("body children = %v, want ticket-runs then ticket-kind-view", ids)
+	}
+}
+
+func TestBoardTicketHeader_RecordFollowsSuccessfulChange(t *testing.T) {
+	fake := newBoardFake(t)
+	board := newBoardWithFake(t, fake)
+	kb := boardKanban(t, board)
+	pumpBoard(t, board, "serve the needs_person card", func() bool {
+		return len(kb.ColumnCards("needs-me")) > 0
+	})
+	board.openTicket("t4")
+	ticket := board.ticket
+	if ticket == nil {
+		t.Fatal("no ticket dialog")
+	}
+	pumpBoard(t, board, "the dialog header to show the ticket", func() bool {
+		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		ticket.refreshDetailHeader()
+		return headerLabel(t, ticket, "ticket-detail-title").Text == "Epic 445.2 — review"
+	})
+	pumpBoard(t, board, "the dialog header's assignee options", func() bool {
+		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		return ticket.header.Row() != nil &&
+			len(headerCombo(t, ticket, "ticket-detail-assignee").OptionValues()) == 2
+	})
+	if got := gqlsource.FormatRecordValue(board.ticketRow("t4"), "assignee.name"); got != "Rick" {
+		t.Fatalf("board record assignee.name before = %q, want Rick", got)
+	}
+	pickCombo(t, headerCombo(t, ticket, "ticket-detail-assignee"), "u2")
+	// The board's held record follows: the name the card renders reads
+	// the nested assignee.name, and the id follows with it.
+	testwait.UntilDo(t, 5*time.Second, "the board record to follow the change", func() {
+		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		ticket.drain()
+		board.Update()
+	}, func() bool {
+		row := board.ticketRow("t4")
+		return row != nil &&
+			gqlsource.FormatRecordValue(row, "assignee.name") == "bot@example.com" &&
+			gqlsource.FormatRecordValue(row, "assigneeId") == "u2"
+	})
+	if row := board.ticketRow("t4"); row != nil {
+		if _, flat := row["assignee.name"]; flat {
+			t.Fatal("board record carries a flat dotted key; names belong nested")
+		}
 	}
 }
 

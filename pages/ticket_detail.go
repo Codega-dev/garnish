@@ -93,6 +93,12 @@ type ticketDetail struct {
 	// headerStateName is the raw state name the State input's trigger shows,
 	// so a change of state refreshes the trigger once.
 	headerStateName string
+
+	// lastStateID is the state id the header last synced, captured on
+	// selection and after each successful change. A state change resolves
+	// the new state's name from the previous state's transition targets,
+	// so the previous id has to survive until the sync runs.
+	lastStateID string
 }
 
 // startDetail loads the kinds' view files, mounts the comments thread and
