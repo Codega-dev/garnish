@@ -72,6 +72,8 @@ type Page struct {
 	groups []string
 	metas  map[string]*editors.MetaPanel
 	heads  map[string][]heading // headings of pages asked about
+	// linkTyped is the link target to ask the server about when no other follows it.
+	linkTyped string
 
 	nav       navigator
 	following bool   // an address is being opened
@@ -720,15 +722,21 @@ func (p *Page) openHrefFrom(from, href string) {
 		if p.ref != ref {
 			return
 		}
-		pagePath, ok := resolveHref(from, href, pages)
-		switch {
-		case ok:
-			p.openPath(pagePath, wikifs.AnchorFromHref(href))
-		case err != nil:
-			p.openPath(guessPath(from, href), wikifs.AnchorFromHref(href))
-		default:
-			p.showMissing(guessPath(from, href))
+		anchor := wikifs.AnchorFromHref(href)
+		if err != nil {
+			p.openPath(guessPath(from, href), anchor)
+			return
 		}
+		p.resolve(from, href, pages, func(pagePath string, err error) {
+			switch {
+			case err == nil:
+				p.openPath(pagePath, anchor)
+			case errors.Is(err, fs.ErrNotExist):
+				p.showMissing(guessPath(from, href))
+			default: // reading it says what is wrong
+				p.openPath(guessPath(from, href), anchor)
+			}
+		})
 	})
 }
 

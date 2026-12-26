@@ -79,6 +79,11 @@ type Server struct {
 	// ReviewDown, when set, is why reviews cannot be written: the review handlers
 	// fail, and a save answers it as review_error.
 	ReviewDown string
+	// Languages are the language folders (WIKI_LANGUAGE_FOLDERS), the default first;
+	// none for a wiki with one language.
+	Languages []string
+	// NoLinks answers wiki.page as the plugin did before it followed links.
+	NoLinks bool
 	// Answer may replace an answer; ok false means the usual one.
 	Answer func(op string, req map[string]any) (status int, body any, ok bool)
 	// Hold runs before an answer is sent, outside the lock.
@@ -364,6 +369,11 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		}
 		return out, nil
 	case "page":
+		if href := str(req, "link"); href != "" && !s.NoLinks {
+			if p = s.target(branch, str(req, "from"), href); p == "" {
+				return refusal{"NOT_FOUND", "wiki: no page at " + href}, nil
+			}
+		}
 		src, ok := branch[p]
 		if v := str(req, "version"); v != "" {
 			src, ok = s.blob(v)
@@ -419,7 +429,7 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 	case "page_path":
 		return s.pagePath(branch, req), nil
 	case "inbound":
-		return map[string]any{"links": inbound(branch, strs(req, "paths"))}, nil
+		return map[string]any{"links": s.inbound(branch, strs(req, "paths"))}, nil
 	case "history":
 		if _, ok := branch[p]; !ok {
 			return refusal{"NOT_FOUND", "wiki: page not found: " + p}, nil
@@ -602,32 +612,14 @@ func links(src string) []link {
 	return out
 }
 
-// target is the page a link leads to, "" when there is none.
-func target(branch map[string]string, from, href string) string {
-	href, _, _ = strings.Cut(href, "#")
-	if href == "" {
-		return from
-	}
-	s := strings.Trim(strings.TrimSuffix(href, ".md"), "/")
-	if !strings.HasPrefix(href, "/") {
-		s = path.Join(path.Dir(from), s)
-	}
-	for _, c := range []string{s + ".md", path.Join(s, "_index.md"), path.Join(s, "index.md")} {
-		if _, ok := branch[c]; ok {
-			return c
-		}
-	}
-	return ""
-}
-
-func inbound(branch map[string]string, paths []string) []map[string]any {
+func (s *Server) inbound(branch map[string]string, paths []string) []map[string]any {
 	out := []map[string]any{}
 	for _, from := range slices.Sorted(maps.Keys(branch)) {
 		if slices.Contains(paths, from) {
 			continue
 		}
 		for _, l := range links(branch[from]) {
-			if to := target(branch, from, l.target); slices.Contains(paths, to) {
+			if to := s.target(branch, from, l.target); slices.Contains(paths, to) {
 				out = append(out, map[string]any{"from": from, "to": to, "target": l.target, "occurrence": l.occurrence, "line": l.line, "text": l.text})
 			}
 		}
@@ -636,7 +628,7 @@ func inbound(branch map[string]string, paths []string) []map[string]any {
 }
 
 // findings checks one page as it would be in branch.
-func findings(branch map[string]string, p string) []map[string]any {
+func (s *Server) findings(branch map[string]string, p string) []map[string]any {
 	src := branch[p]
 	out := []map[string]any{}
 	if t, _ := front(src); t == "" {
@@ -644,7 +636,7 @@ func findings(branch map[string]string, p string) []map[string]any {
 			"anchor": map[string]any{"kind": "key", "key": "title"}, "fixes": nil, "new": true})
 	}
 	for _, l := range links(src) {
-		if target(branch, p, l.target) != "" {
+		if s.target(branch, p, l.target) != "" {
 			continue
 		}
 		f := map[string]any{"severity": "error", "message": "This links to " + l.target + ", which doesn't exist.", "code": "broken_link", "line": l.line,
@@ -675,7 +667,7 @@ func (s *Server) validate(branch map[string]string, req map[string]any) map[stri
 		after[str(f, "path")] = str(f, "source")
 	}
 	for _, f := range list(req, "files") {
-		files = append(files, map[string]any{"path": str(f, "path"), "findings": findings(after, str(f, "path"))})
+		files = append(files, map[string]any{"path": str(f, "path"), "findings": s.findings(after, str(f, "path"))})
 	}
 	return map[string]any{"head": "h", "trunk": "t", "files": files, "counts": map[string]int{}}
 }
@@ -731,11 +723,11 @@ func (s *Server) save(draft string, branch map[string]string, req map[string]any
 	for _, p := range slices.Sorted(maps.Keys(after)) {
 		had := map[string]bool{}
 		if _, ok := branch[p]; ok {
-			for _, f := range findings(branch, p) {
+			for _, f := range s.findings(branch, p) {
 				had[f["message"].(string)] = true
 			}
 		}
-		for _, f := range findings(after, p) {
+		for _, f := range s.findings(after, p) {
 			if !had[f["message"].(string)] {
 				f["path"] = p
 				fresh = append(fresh, f)

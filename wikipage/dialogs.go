@@ -341,6 +341,9 @@ func (p *Page) openHistory() {
 			rows := make([]string, len(list))
 			for i, r := range list {
 				first, _, _ := strings.Cut(r.Message, "\n")
+				if r.Author != "" {
+					first = r.Author + " · " + first
+				}
 				rows[i] = strings.TrimSpace(shortTime(r.Date) + "  " + first)
 			}
 			setRows(p.historyList(), rows)
@@ -360,7 +363,11 @@ func (p *Page) revisionPicked(n *inputs.TreeNode) {
 	}
 	r := p.review.revisions[i]
 	p.find("wiki-history-view").SetVisible(true)
-	p.review.historyView.SetRow(map[string]any{"message": strings.TrimSpace(r.Message) + "\n" + shortTime(r.Date), "diff": r.Diff})
+	when := shortTime(r.Date)
+	if r.Author != "" {
+		when += " by " + r.Author
+	}
+	p.review.historyView.SetRow(map[string]any{"message": strings.TrimSpace(r.Message) + "\n" + when, "diff": r.Diff})
 }
 
 // noSigning is why Sign is off where the host cannot have the person sign in

@@ -170,13 +170,14 @@ func TestLinkSuggestionsAndChecks(t *testing.T) {
 	r.until("the headings", func() bool { return targets("/guides/setup/#") == "/guides/setup/#next-steps" })
 	for target, want := range map[string]string{
 		"/about/": "", "about": "", "../about.md": "", "/": "", "setup/": "", "#/tickets/1": "", "https://x.example": "", "mailto:a@b": "",
-		"mailto:ab": "That email address has no @.", "/nope/": "No page at /nope/.", "/guides/setup/#next-steps": "", "files/x.zip": "",
+		"mailto:ab": "That email address has no @.", "/guides/setup/#next-steps": "", "files/x.zip": "",
 		"/guides/setup/#none": "No heading #none on that page.",
 	} {
 		if got := l.CheckLink(target); got != want {
 			t.Errorf("CheckLink(%q) = %q, want %q", target, got, want)
 		}
 	}
+	r.until("the server's word on a page that is not listed", func() bool { return l.CheckLink("/nope/") == "No page at /nope/." })
 	if fl := r.ed().Flavor.(editors.MarkdownFlavor); fl.Links == nil {
 		t.Error("the editor has no link source")
 	}

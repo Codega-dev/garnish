@@ -263,6 +263,7 @@ func (v *View) PageVersion(p, version string, done func(string, error)) {
 type Revision struct {
 	Sha     string `json:"sha"`
 	Date    string `json:"date"`
+	Author  string `json:"author"` // "" from a plugin that does not say
 	Message string `json:"message"`
 	Diff    string `json:"diff"`
 }

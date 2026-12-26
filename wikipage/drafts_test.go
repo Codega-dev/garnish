@@ -222,13 +222,16 @@ func TestDraftsDialog(t *testing.T) {
 func TestHistoryDialog(t *testing.T) {
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		s.History = []map[string]any{
-			{"sha": "abc", "date": "2026-12-21T10:00:00Z", "message": "Second change\n\nMore", "diff": "-old\n+new"},
+			{"sha": "abc", "date": "2026-12-21T10:00:00Z", "author": "Ada Lovelace", "message": "Second change\n\nMore", "diff": "-old\n+new"},
 			{"sha": "def", "date": "2026-12-20T10:00:00Z", "message": "First change", "diff": "+old"}}
 	}})
 	r.showing("/_index.md")
 	r.menu("Page history…")
 	r.until("the log", func() bool { return len(r.rows("wiki-history-list")) == 2 })
-	contains(t, "message", r.text("wiki-history-message"), "Second change")
+	contains(t, "message", r.text("wiki-history-message"), "Second change", "2026-12-21 10:00 by Ada Lovelace")
+	if got := r.rows("wiki-history-list")[0]; got != "2026-12-21 10:00  Ada Lovelace · Second change" {
+		t.Errorf("the row says %q", got)
+	}
 	r.row(r.widget("wiki-history-list").(*inputs.Tree), "2026-12-20 10:00  First change")
 	contains(t, "message", r.text("wiki-history-message"), "First change")
 	r.press("wiki-history-close")

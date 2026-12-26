@@ -1,6 +1,8 @@
 package wikipage
 
 import (
+	"errors"
+	"io/fs"
 	"net/url"
 	"strings"
 
@@ -187,26 +189,38 @@ func (p *Page) follow(pl place) {
 
 func (p *Page) followHere(pl place) {
 	ref := p.ref
-	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
-		if p.ref != ref {
-			return
-		}
-		pagePath, ok := resolveHref("/_index.md", pl.href, pages)
-		if !ok {
-			// An address from before the pages owned them all.
-			if old, was := strings.CutPrefix(pl.href, "/wiki/"); was {
-				pagePath, ok = resolveHref("/_index.md", "/"+old, pages)
-			}
-		}
-		if !ok {
-			pagePath = guessPath("/_index.md", pl.href)
-		}
+	show := func(pagePath string, missing bool) {
 		p.atPath, p.atAnchor = pagePath, pl.anchor
-		if !ok && err == nil {
+		if missing {
 			p.showMissing(pagePath)
 			return
 		}
 		p.openPath(pagePath, pl.anchor)
+	}
+	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
+		if p.ref != ref {
+			return
+		}
+		guess := guessPath("/_index.md", pl.href)
+		if err != nil {
+			show(guess, false)
+			return
+		}
+		// An address from before the pages owned them all.
+		old, was := strings.CutPrefix(pl.href, "/wiki/")
+		if _, ok := resolveHref("/_index.md", pl.href, pages); !ok && was {
+			if pagePath, ok := resolveHref("/_index.md", "/"+old, pages); ok {
+				show(pagePath, false)
+				return
+			}
+		}
+		p.resolve("/_index.md", pl.href, pages, func(pagePath string, err error) {
+			if err != nil {
+				show(guess, errors.Is(err, fs.ErrNotExist))
+				return
+			}
+			show(pagePath, false)
+		})
 	})
 }
 

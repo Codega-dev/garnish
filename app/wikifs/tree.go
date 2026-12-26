@@ -45,15 +45,16 @@ type wikiTree struct {
 	complete bool
 }
 
-// treeState caches one ref's tree.
+// treeState caches one ref's tree and where its links lead.
 //
 // **invariant:** tree is the last one received; fresh says it may answer a
-// read. gen advances with every invalidation.
+// read. gen advances with every invalidation, which forgets the links.
 type treeState struct {
 	tree   *wikiTree
 	fresh  bool
 	gen    int
 	flight *flight
+	links  map[linkKey]*linkAnswer
 }
 
 // flight is one shared fetch and the calls waiting on it.
@@ -206,11 +207,7 @@ func pageMissing(err error) bool {
 func (w *WikiFS) loadTree(ref files.Ref, deliver func(*wikiTree, error)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	st := w.trees[ref]
-	if st == nil {
-		st = &treeState{}
-		w.trees[ref] = st
-	}
+	st := w.treeLocked(ref)
 	switch {
 	case st.fresh:
 		w.queueTreeLocked(ref, st, []func(*wikiTree, error){deliver}, st.tree, nil)
@@ -220,6 +217,16 @@ func (w *WikiFS) loadTree(ref files.Ref, deliver func(*wikiTree, error)) {
 		st.flight = &flight{waiters: []func(*wikiTree, error){deliver}}
 		w.startFlightLocked(ref, st.flight)
 	}
+}
+
+// treeLocked is ref's state, made when there is none. **Requires:** mu held.
+func (w *WikiFS) treeLocked(ref files.Ref) *treeState {
+	st := w.trees[ref]
+	if st == nil {
+		st = &treeState{}
+		w.trees[ref] = st
+	}
+	return st
 }
 
 // startFlightLocked fetches for f. An answer for a flight that was replaced is
@@ -274,6 +281,7 @@ func (w *WikiFS) invalidateLocked(ref files.Ref) {
 	}
 	st.gen++
 	st.fresh = false
+	st.links = nil
 	if st.flight != nil {
 		st.flight = &flight{waiters: st.flight.waiters}
 		w.startFlightLocked(ref, st.flight)

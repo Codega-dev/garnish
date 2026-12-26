@@ -176,8 +176,8 @@ var Scenes = map[string]func(*Stage){
 	"history": func(s *Stage) {
 		s.srv.With(func() {
 			s.srv.History = []map[string]any{
-				{"sha": "abc", "date": "2026-12-21T10:00:00Z", "message": "Say when to start", "diff": "@@ -5 +5 @@\n-Do this.\n+Do this first."},
-				{"sha": "def", "date": "2026-12-18T16:30:00Z", "message": "Add the setup guide", "diff": "+Do this."}}
+				{"sha": "abc", "date": "2026-12-21T10:00:00Z", "author": "Ada Lovelace", "message": "Say when to start", "diff": "@@ -5 +5 @@\n-Do this.\n+Do this first."},
+				{"sha": "def", "date": "2026-12-18T16:30:00Z", "author": "Grace Hopper", "message": "Add the setup guide", "diff": "+Do this."}}
 		})
 		s.page("", "/guides/setup.md")
 		s.p.openHistory()

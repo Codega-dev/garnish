@@ -1,19 +1,25 @@
 package wikipage
 
 import (
+	"errors"
+	"io/fs"
 	"net/url"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"example.com/garnish/app/wikifs"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/overlay"
 )
 
 // linker offers and checks link targets for the page at path, from the page
-// list the wiki holds in memory.
+// list the wiki holds in memory. What the list does not say is asked of the server.
 type linker struct {
 	p    *Page
 	path string
@@ -62,8 +68,11 @@ func cut(list []editors.LinkSuggestion, limit int) []editors.LinkSuggestion {
 func (l linker) headings(before, frag string, limit int) []editors.LinkSuggestion {
 	target := l.path
 	if strings.TrimSpace(before) != "" {
-		var ok bool
-		if target, ok = resolveHref(l.path, before, l.p.pages()); !ok {
+		var known bool
+		if target, known = l.p.linkTarget(l.path, before); !known {
+			l.p.wiki.ResolveLink(l.p.ref, l.path, before, func(string, error) {})
+		}
+		if target == "" {
 			return nil
 		}
 	}
@@ -77,7 +86,9 @@ func (l linker) headings(before, frag string, limit int) []editors.LinkSuggestio
 	return cut(out, limit)
 }
 
-// CheckLink says what is wrong with a link target, "" when nothing is.
+// CheckLink says what is wrong with a link target, "" when nothing is known to be.
+// A page that only the server can find is asked about when the target stays as it is
+// for a moment, and the open dialog then says what came of it.
 func (l linker) CheckLink(target string) string {
 	t := strings.TrimSpace(target)
 	if t == "" {
@@ -95,14 +106,17 @@ func (l linker) CheckLink(target string) string {
 	before, frag, _ := strings.Cut(t, "#")
 	pagePath := l.path
 	if before != "" {
-		pages := l.p.pages()
-		if pages == nil {
+		if l.p.pages() == nil {
 			return ""
 		}
-		var ok bool
-		if pagePath, ok = resolveHref(l.path, before, pages); !ok {
+		var known bool
+		if pagePath, known = l.p.linkTarget(l.path, before); pagePath == "" {
 			if ext := path.Ext(strings.TrimSuffix(before, "/")); ext != "" && ext != ".md" {
 				return "" // a file, which the server's check knows about
+			}
+			if !known {
+				l.askSoon(target)
+				return ""
 			}
 			return "No page at " + before + "."
 		}
@@ -120,6 +134,43 @@ func (l linker) CheckLink(target string) string {
 		}
 	}
 	return "No heading #" + frag + " on that page."
+}
+
+// linkPause is how long a link target must stay as it is before the server is asked
+// about it.
+const linkPause = 300 * time.Millisecond
+
+// askSoon asks the server where target leads, unless another is typed first.
+func (l linker) askSoon(target string) {
+	p, view := l.p, l.p.view
+	p.linkTyped = target
+	p.after(linkPause, func() {
+		if p.view != view || p.linkTyped != target {
+			return
+		}
+		p.linkTyped = ""
+		before, _, _ := strings.Cut(strings.TrimSpace(target), "#")
+		p.wiki.ResolveLink(p.ref, l.path, before, func(_ string, err error) {
+			if p.view == view && (err == nil || errors.Is(err, fs.ErrNotExist)) {
+				l.sayInDialog(target)
+			}
+		})
+	})
+}
+
+// sayInDialog puts what CheckLink now says of target into the link dialog that is
+// open on it, which itself asks only when the target changes.
+func (l linker) sayInDialog(target string) {
+	msg := l.CheckLink(target)
+	for _, w := range overlay.Widgets() {
+		field, _ := core.FindByID(w, "link-dialog.target").(*inputs.ComboBox)
+		n, _ := core.FindByID(w, "link-dialog.notice").(*inputs.Notice)
+		if msg != "" && field != nil && n != nil && field.Value() == target {
+			n.SetSeverity(inputs.NoticeWarning)
+			n.SetBody(msg)
+			n.SetVisible(true)
+		}
+	}
 }
 
 // heading is one heading of a page: its text and the fragment that names it.
@@ -202,6 +253,33 @@ func resolveHref(from, href string, pages []wikifs.Page) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// linkTarget is the page a link written in the page at from leads to, as far as it is
+// known here: from the list of pages, else from the server's earlier answer. known
+// with "" is a link that leads nowhere.
+func (p *Page) linkTarget(from, href string) (pagePath string, known bool) {
+	if at, ok := resolveHref(from, href, p.pages()); ok {
+		return at, true
+	}
+	return p.wiki.LinkTarget(p.ref, from, href)
+}
+
+// resolve finds the page a link written in the page at from leads to, asking the
+// server when pages, the list of them, does not have it. done runs unless another draft is shown by then.
+//
+// **On a link that leads to no page:** fs.ErrNotExist.
+func (p *Page) resolve(from, href string, pages []wikifs.Page, done func(pagePath string, err error)) {
+	if at, ok := resolveHref(from, href, pages); ok {
+		done(at, nil)
+		return
+	}
+	view := p.view
+	p.wiki.ResolveLink(p.ref, from, href, func(at string, err error) {
+		if p.view == view {
+			done(at, err)
+		}
+	})
 }
 
 func hrefCandidates(from, href string) []string {

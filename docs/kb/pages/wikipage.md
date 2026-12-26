@@ -80,7 +80,8 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
-The explorer marks the row of the page in front. Times show in the person's own zone.
+The explorer marks the row of the page in front. Times show in the person's own zone,
+and the page history names who saved each version.
 
 What a person may do comes from `wiki.access`. Until it answers, and when it
 fails, the page is read only and says why. It is advice: a refusal by the server
@@ -153,7 +154,11 @@ opens no such session. Without the grant drafts are edited alone.
   unsaved text), with quick fixes. They are off while reading.
 - **Page settings** are a form from `wiki.meta_schema`. Keys it does not know stay
   as they are, byte for byte.
-- **Links** complete to pages and headings, and are inserted as clean URLs.
+- **Links** complete to pages and headings, and are inserted as clean URLs. One that the
+  list of pages does not answer (another language's page, a file that ends in its
+  language) is asked of the server, which knows the wiki's rules: when it is followed,
+  or in the link dialog once the target stays as it is. A link is asked about once until
+  the pages change, and none is asked about because a page opens.
 - **Images** are stored first and inserted when that is done, with the name the
   wiki gave them; see [Images](#images).
 - **New pages** ask for a title; the server names the file.
