@@ -16,7 +16,6 @@ import (
 	"example.com/garnish/app/mcipresence"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/ticketchat"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
@@ -429,7 +428,7 @@ func (p *TicketChatPanel) liveSessions(ctx context.Context) ([]chatloop.Session,
 	if endpoint == "" {
 		return nil, nil
 	}
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		return nil, nil
 	}
 	return chatloop.NewStore(gql.New(endpoint, token)).ListSessions(ctx)
@@ -691,7 +690,7 @@ func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
 	if endpoint == "" {
 		return
 	}
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		return
 	}
 	go func() {
@@ -963,7 +962,7 @@ func (g *builtinGate) setLoop(loop inputs.ChatService, endpoint, token string) {
 // nothing.
 func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token string, list chatloop.ModelList, ok bool) {
 	endpoint, token = p.resolveEndpointToken()
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		p.post(func() {
 			p.chat.AppendMessage(inputs.ChatRoleSystem, "Sign in to chat — open app settings and connect your account.")
 		})

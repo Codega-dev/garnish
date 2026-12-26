@@ -459,7 +459,7 @@ nothing. Both glimmer files declare it (`chat_tickets.glimmer.go` the
 strip, `ticket_chat_panel.glimmer.go` its docking).
 
 The ids come from the transcript, not a link query: every row's
-`Meta["filed"]` (`ticketchat.MetaFiled`, comma-joined ids). Two writers,
+`Meta["filed"]` (`chattickets.MetaFiled`, comma-joined ids). Two writers,
 one key:
 
 - **mci (harness backend)** stamps the `filed` column of a comment's

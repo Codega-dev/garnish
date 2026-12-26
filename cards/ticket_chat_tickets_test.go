@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/chatloop"
-	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/app/chattickets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -78,7 +78,7 @@ func (f *stripExec) Execute(_ context.Context, doc string, vars map[string]any) 
 func filingChunk(id string) inputs.ChatChunk {
 	return inputs.ChatChunk{Text: "filed it", Rows: []inputs.ChatMessage{{
 		ID: "tool-" + id, Role: inputs.ChatRoleTool, Text: "mutate",
-		Meta: map[string]string{"status": "done", ticketchat.MetaFiled: id},
+		Meta: map[string]string{"status": "done", chattickets.MetaFiled: id},
 	}}}
 }
 

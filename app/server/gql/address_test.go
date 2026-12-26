@@ -1,4 +1,4 @@
-package ticketchat
+package gql
 
 import "testing"
 

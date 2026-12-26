@@ -8,7 +8,6 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/chatloop"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/ticketchat"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -648,7 +647,7 @@ func (p *ChatTabsPanel) archiveSession(chat *inputs.Chat, key string) {
 // liveStore builds the production session store over app settings,
 // resolved the way TicketChatPanel.liveSessions does.
 func (p *ChatTabsPanel) liveStore() chatloop.SessionStore {
-	endpoint := ticketchat.NormalizeEndpoint(appsettings.Load().ServerURL)
+	endpoint := gql.NormalizeEndpoint(appsettings.Load().ServerURL)
 	token := appsettings.Load().DataToken()
 	return chatloop.NewStore(gql.New(endpoint, token))
 }

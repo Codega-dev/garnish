@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/app/chattickets"
 	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -534,7 +535,7 @@ func TestPageJoinsCommentDetailsAndResolution(t *testing.T) {
 	if m.Role != inputs.ChatRoleSystem || m.Meta["action"] != "open_new_page" || m.Meta["brief"] != "b" {
 		t.Errorf("system = %+v", m)
 	}
-	if got := FiledIDs(m.Meta); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+	if got := chattickets.FiledIDs(m.Meta); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Errorf("FiledIDs = %v, want [a b]", got)
 	}
 }
@@ -573,11 +574,11 @@ func TestThrottleCoalescesBursts(t *testing.T) {
 // a comment filed; a comment that filed nothing carries no key.
 func TestMessageFromRecordCarriesFiledIDs(t *testing.T) {
 	m := messageFromRecord("c-f", "Filed Task a", map[string]any{}, &commentDetails{Role: "system", Filed: "a b"})
-	if got := FiledIDs(m.Meta); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+	if got := chattickets.FiledIDs(m.Meta); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Errorf("FiledIDs = %v, want [a b]", got)
 	}
 	plain := messageFromRecord("c-p", "hi", map[string]any{}, &commentDetails{Role: "user"})
-	if _, ok := plain.Meta[MetaFiled]; ok {
+	if _, ok := plain.Meta[chattickets.MetaFiled]; ok {
 		t.Errorf("plain message Meta = %v, want no filed key", plain.Meta)
 	}
 }
@@ -681,7 +682,7 @@ func TestTurnFactsOverrideDetails(t *testing.T) {
 	if m.Meta["action"] != "open_new_page" || m.Meta["brief"] != "a brief" {
 		t.Errorf("meta = %v, want action and brief from the details row", m.Meta)
 	}
-	if got := FiledIDs(m.Meta); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+	if got := chattickets.FiledIDs(m.Meta); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Errorf("FiledIDs = %v, want [a b] from the details row", got)
 	}
 	a := messageFromRows("c-2", "Approve rm?", map[string]any{"resolution": "accepted"}, d, &commentTurn{

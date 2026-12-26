@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/app/chattickets"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -355,7 +355,7 @@ func (l *Loop) follow(ctx context.Context, sessionID, messageID string, sink fun
 // chunkRows builds one turn's sunk rows so far: the thinking row, the
 // assistant text row, and one row per tool call (running until its
 // outcome lands, then carrying the ids it created under
-// Meta[ticketchat.MetaFiled]). Ids are the transcript row ids — the assistant row
+// Meta[chattickets.MetaFiled]). Ids are the transcript row ids — the assistant row
 // id, the thinking suffix of it, and the model's call ids — so every
 // chunk updates the same widget rows in place.
 func chunkRows(messageID string, row Row, outcomes map[string]toolOutcome) []inputs.ChatMessage {
@@ -388,7 +388,7 @@ func chunkRows(messageID string, row Row, outcomes map[string]toolOutcome) []inp
 			// Every chunk rebuilds the row's Meta whole, so the filed key
 			// rides each one after the call, not only the first.
 			if len(o.filed) > 0 {
-				meta[ticketchat.MetaFiled] = strings.Join(o.filed, ",")
+				meta[chattickets.MetaFiled] = strings.Join(o.filed, ",")
 			}
 		}
 		rows = append(rows, inputs.ChatMessage{

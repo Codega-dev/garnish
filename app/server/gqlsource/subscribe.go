@@ -3,7 +3,6 @@ package gqlsource
 import (
 	"context"
 	"runtime"
-	"strconv"
 	"weak"
 
 	"example.com/garnish/app/server/gqlws"
@@ -76,14 +75,4 @@ func (s *Source) publishReload() {
 	s.exhausted = false
 	s.pending = append(s.pending, pendingResult{change: &inputs.Change{Kind: inputs.ChangeReload}})
 	s.mu.Unlock()
-}
-
-// ChatStreamQuery builds the session stream subscription for one chat
-// session: the ephemeral channel chat.<sessionID> the plugin's worker
-// publishes its chunk envelopes on. It rides alongside the
-// ChatMessages row-events subscription — the channel is live progress,
-// the row is the transcript truth — so a watcher opens both and
-// reconciles the stream against a row refetch on its terminal envelope.
-func ChatStreamQuery(sessionID string) string {
-	return `subscription { events(types: [` + strconv.Quote("chat."+sessionID) + `]) { eventType resourceType payload actorUserID occurredAt } }`
 }

@@ -17,7 +17,6 @@ import (
 	"example.com/garnish/app/discussion/ticketsource"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/ticketchat"
 	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -248,9 +247,9 @@ func (p *TicketDiscussion) client() ticketDiscussionBackend {
 }
 
 func (p *TicketDiscussion) resolveEndpointToken() (endpoint, token string) {
-	endpoint = ticketchat.NormalizeEndpoint(strings.TrimSpace(p.endpoint))
+	endpoint = gql.NormalizeEndpoint(strings.TrimSpace(p.endpoint))
 	if endpoint == "" {
-		endpoint = ticketchat.NormalizeEndpoint(appsettings.Load().ServerURL)
+		endpoint = gql.NormalizeEndpoint(appsettings.Load().ServerURL)
 	}
 	token = strings.TrimSpace(p.token)
 	if token == "" {
