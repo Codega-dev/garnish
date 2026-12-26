@@ -27,6 +27,9 @@ garnish has no way to have them do that. Who must sign and who has is shown.
 
 ## Who is signed in
 
+Package `wikipage/wikihost` binds the page to the server and the person
+([wikipage](wikipage.md#using-it)).
+
 While nobody is signed in the page asks the server for nothing; an address that
 arrives meanwhile opens after the sign-in. Signing out keeps the tabs. When the same
 person signs in again, or gets a new token, their unsaved text is still there. Another

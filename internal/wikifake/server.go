@@ -208,7 +208,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// for a new handler.
 	old := s.OldImages && op == "image.upload"
 	s.mu.Unlock()
-	if caller == "" || old {
+	if caller == "" {
+		http.Error(w, "auth: unknown token", http.StatusUnauthorized)
+		return
+	}
+	if old {
 		http.Error(w, "not authorized to invoke "+op, http.StatusForbidden)
 		return
 	}

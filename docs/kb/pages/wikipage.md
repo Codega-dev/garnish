@@ -24,6 +24,21 @@ unsaved text and comments. A new token for the same person on the same server ke
 tabs. A binding with no token means nobody is signed in: the page asks for nothing,
 keeps its tabs, and an address waits until there is a token.
 
+Most hosts let package `wikipage/wikihost` do that, as garnish's own page does:
+
+```go
+h := wikihost.Wire(p, gql.New(endpoint, token), wikihost.Options{Notify: notifyFn, Refused: signIn})
+```
+
+It asks the server who the token is and binds the page to that person, brings the
+co-editing relay, and tells by `Retarget` whether a new token is the same person's.
+`Refused` runs when the server takes the token no more (a call was answered 401 and
+the server says the same when asked who it is). The host then has the person sign in;
+their text waits in the tabs. `Update` runs once a frame.
+
+`Find` opens the page's own search by title and address, for a search field of the
+host.
+
 ## What the host supplies
 
 | Option | What it is for | Without it |

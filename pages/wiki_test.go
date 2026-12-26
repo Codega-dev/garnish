@@ -96,12 +96,12 @@ func (r *wikiRig) draftWithText(text string) *editors.Editor {
 // the tabs with their text; signing out asks the server for nothing more.
 func TestWikiFollowsThePerson(t *testing.T) {
 	r := newWikiRig(t, nil)
-	r.until("the person", func() bool { return r.bound.Viewer.ID == "u1" })
+	r.until("the person", func() bool { return r.host.Bound().Viewer.ID == "u1" })
 	ed := r.draftWithText("mine ")
 
 	r.srv.With(func() { r.srv.Users["tok-2"], r.srv.Users["tok-3"] = "u1", "u1" })
 	r.Retarget(gql.New(r.srv.Endpoint(), "tok-2"))
-	r.until("the new token", func() bool { return r.bound.Token == "tok-2" })
+	r.until("the new token", func() bool { return r.host.Bound().Token == "tok-2" })
 	if r.ed("/_index.md") != ed || !r.page.HasUnsavedChanges() {
 		t.Fatal("a new token of the same person closed their tab")
 	}
@@ -115,7 +115,7 @@ func TestWikiFollowsThePerson(t *testing.T) {
 		t.Errorf("%d requests while nobody is signed in", got-n)
 	}
 	r.Retarget(gql.New(r.srv.Endpoint(), "tok-3"))
-	r.until("the sign-in", func() bool { return r.bound.Token == "tok-3" })
+	r.until("the sign-in", func() bool { return r.host.Bound().Token == "tok-3" })
 	if r.ed("/_index.md") != ed || !strings.Contains(ed.Source(), "mine ") {
 		t.Error("the text was lost by signing in again")
 	}

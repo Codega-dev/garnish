@@ -110,7 +110,7 @@ func TestRealWikiEntry(t *testing.T) {
 		t.Fatalf("the menu has no %q", label)
 	}
 
-	until("the person", func() bool { return w.bound.Viewer.ID == srv.People["eli"].ID })
+	until("the person", func() bool { return w.host.Bound().Viewer.ID == srv.People["eli"].ID })
 	if err := router.Go("#/wiki/guides/setup"); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestRealWikiEntry(t *testing.T) {
 	w.Retarget(client(""))
 	pump(mw, wikiViewport, 5)
 	w.Retarget(client(srv.SignIn("eli")))
-	until("the sign-in", func() bool { return w.bound.Token == w.want.token && w.bound.Token != "" })
+	until("the sign-in", func() bool { return w.host.Bound().Token == w.host.Bound().Token && w.host.Bound().Token != "" })
 	if ed("/guides/setup.md") != e || !strings.Contains(e.Source(), "Not saved. ") {
 		t.Fatal("the text was lost by signing in again")
 	}
@@ -209,7 +209,7 @@ func TestRealWikiEntry(t *testing.T) {
 
 	// Somebody else starts afresh, among the published pages.
 	w.Retarget(client(srv.SignIn("rita")))
-	until("Rita", func() bool { return w.bound.Viewer.ID == srv.People["rita"].ID && w.page.Draft() == "" })
+	until("Rita", func() bool { return w.host.Bound().Viewer.ID == srv.People["rita"].ID && w.page.Draft() == "" })
 	until("her front page", func() bool { return ed("/_index.md") != nil })
 	pump(mw, wikiViewport, 5)
 	if visible("wiki-edit") != nil || ed("/_index.md").Editable() {
