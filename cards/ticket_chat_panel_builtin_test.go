@@ -927,6 +927,30 @@ func TestTicketChatPanel_BuiltinSlashListsActions(t *testing.T) {
 	}
 }
 
+// Switching builtin → harness → builtin must not drop the action rows:
+// SetActionRegistry binds the registry once and it stays bound through
+// backend switches, so after the round trip `/` still lists only the
+// actions.
+func TestTicketChatPanel_BackendSwitchKeepsActionRows(t *testing.T) {
+	withTheme(t)
+	pd := dispatch.SetActiveDispatcher(dispatch.NewDispatcher())
+	t.Cleanup(func() { dispatch.SetActiveDispatcher(pd) })
+	dispatch.ActiveDispatcher().AttachPopupLayer(popup.NewLayer())
+	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "hi"}}}
+	p := builtinPanel(t, "tcp-backend-switch", true, builtinModelsFn("m1"), svc)
+	p.SetActionRegistry(builtinActionRegistry(t))
+	p.Update()
+
+	p.setBackend(backendHarness)
+	p.setBackend(backendBuiltin)
+	p.Update()
+
+	p.Chat().SetComposerText("/")
+	if got := slashPopupLabels(t, p); strings.Join(got, ",") != "/file.save,/ping" {
+		t.Fatalf("popup rows = %q, want the registry's actions only", got)
+	}
+}
+
 // The harness backend lists the actions too, followed by mci's commands;
 // a "/id" line runs locally instead of opening an mci session.
 func TestTicketChatPanel_HarnessSlashRunsActionLocally(t *testing.T) {

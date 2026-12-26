@@ -208,14 +208,15 @@ func (p *TicketChatPanel) rewireForBackend() {
 
 // ensureBuiltin binds the chatloop service with the omni tool source,
 // installs the built-in menu, and refreshes the option bar. Stop and
-// clear travel the widget's service path — no harness subscriptions. The
-// chat keeps the application's action registry in both backends: here the
-// `/` popup lists the actions (stale harness command rows are dropped so
-// only actions remain); in harness the same rows list first, followed by
-// mci's commands, as glimmer's chat merges them.
+// clear travel the widget's service path — no harness subscriptions.
+// SetActionRegistry binds the application's action registry once; it
+// stays bound through backend switches, and this function does not
+// re-bind it. Here the `/` popup lists the actions (stale harness
+// command rows are dropped so only actions remain); in harness the same
+// rows list first, followed by mci's commands, as glimmer's chat merges
+// them.
 func (p *TicketChatPanel) ensureBuiltin() {
 	p.chat.SetService(p.builtinService())
-	p.chat.SetActions(p.actionReg)
 	p.chat.SetCompletionItems(nil)
 	p.chat.SetCompletionSupplier(nil)
 	p.setBuiltinMenu()
@@ -223,11 +224,12 @@ func (p *TicketChatPanel) ensureBuiltin() {
 }
 
 // ensureHarness detaches the service so the Send path runs, and restores
-// the harness menu with its mci completion supplier. The action registry
-// stays bound so `/` lists the actions first, then mci's commands.
+// the harness menu with its mci completion supplier. SetActionRegistry
+// binds the application's action registry once; it stays bound through
+// backend switches, and this function does not re-bind it. So `/` lists
+// the actions first, then mci's commands.
 func (p *TicketChatPanel) ensureHarness() {
 	p.chat.SetService(nil)
-	p.chat.SetActions(p.actionReg)
 	p.chat.SetCompletionSupplier(p.loadCommands)
 	p.setSessionMenu()
 	p.refreshDropdowns()

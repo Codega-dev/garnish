@@ -31,7 +31,8 @@ import (
 // (the per-frame tick); the callback goroutine never touches widgets directly.
 //
 // **invariant:** the connections list is fetched at most once successfully,
-// and after a failure no sooner than connRetryDelay of the failure count.
+// and after a failure the next fetch waits connRetryDelay of the failure
+// count measured from that failed fetch.
 type AuthPage struct {
 	*core.BaseWidget
 	card      *inputs.Container
@@ -48,11 +49,11 @@ type AuthPage struct {
 	connections []authconn.Connection // last applied /auth/connections list
 	connLoading bool                  // a fetch is in flight
 	connLoaded  bool                  // a fetch has succeeded
-	// connFailures counts consecutive failed fetches and connRetryAt is the
-	// earliest instant of the next fetch after failures; both are touched
-	// only by Update on the UI goroutine, so they need no lock.
+	// connFailures counts consecutive failed fetches and connFailedAt is the
+	// instant of the most recent failed fetch; both are touched only by Update
+	// on the UI goroutine, so they need no lock.
 	connFailures int
-	connRetryAt  time.Time
+	connFailedAt time.Time
 	primaryConn  string                                   // oidc[0].Name from the last SetConnections; "" while unknown
 	extraSrc     *inputs.SliceSource[authconn.Connection] // one row per OIDC connection beyond the first
 	extraBox     *inputs.Container                        // auth-extra-signin, shown while it has rows
@@ -233,7 +234,7 @@ func (p *AuthPage) Update() {
 		loading = false
 		p.mu.Unlock()
 		p.connFailures++
-		p.connRetryAt = authClock().Add(connRetryDelay(p.connFailures))
+		p.connFailedAt = authClock()
 		if p.connFailures == 1 {
 			log.Printf("garnish: sign-in options unavailable (%v); retrying, the wait doubles up to %s", conn.err, connRetryMax)
 		}
@@ -248,7 +249,7 @@ func (p *AuthPage) Update() {
 		p.SetConnections(conn.conns)
 		conn = nil
 	}
-	if !loaded && !loading && !authClock().Before(p.connRetryAt) {
+	if !loaded && !loading && (p.connFailures == 0 || authClock().Sub(p.connFailedAt) >= connRetryDelay(p.connFailures)) {
 		p.loadConnections()
 	}
 	if res == nil {
