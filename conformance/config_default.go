@@ -203,11 +203,6 @@ func defaultExemptions() map[string][]string {
 		// whole-widget containment walk.
 		RuleClipping: {
 			"Tree", // NewTable/NewList are *Tree variants, not entries of their own
-			// TODO(glimmer): NewStepper declares no Hints.Min, so the clipping
-			// probe lays its Starter rail out narrower than the rail's natural
-			// width (250px) and a step node escapes. Fix upstream by giving
-			// NewStepper a minimum sized to its rail; remove this entry then.
-			"Stepper",
 		},
 		// Keyed by widget Name (runtime check). These fill their host's height
 		// by design: a full-bleed scrim and a side drawer spanning its host.

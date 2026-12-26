@@ -23,7 +23,4 @@ package pagecheck
 // unlisted and its log is the seed. (The backlog counts below are the only
 // thing a verifier cannot derive from this diff without executing the
 // sweep.)
-var parityBacklog = map[string]int{
-	// preview differs from compiled: reader or materializer bug, convert by fixing it
-	"cards/access_request.glimmer.go": 2,
-}
+var parityBacklog = map[string]int{}
