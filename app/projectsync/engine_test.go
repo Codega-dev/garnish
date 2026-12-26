@@ -406,6 +406,34 @@ func TestDraftGone_HalfHere(t *testing.T) {
 	same(t, "draft", repo.files(onlyDraft(t, repo)), map[string]string{"a": "a", "b": "B"})
 }
 
+// A folder is lost while a file is in a conflict, and the draft is discarded: the
+// file was not deleted.
+func TestLostFolder_WithAConflict(t *testing.T) {
+	start := map[string]string{"a": "a", "b": "b"}
+	repo := newFakeRepo(start)
+	c := newClient(t, repo, "").open()
+	c.write("a", "A")
+	c.flush()
+	d := onlyDraft(t, repo)
+	repo.push(d, one("b", "theirs"))
+	c.write("b", "mine")
+	c.pull()
+	if n := len(c.e.Status().Conflicts); n != 1 {
+		t.Fatalf("%d conflicts", n)
+	}
+	c.close()
+	if err := os.RemoveAll(c.cfg.Root); err != nil {
+		t.Fatal(err)
+	}
+	delete(repo.drafts, d)
+	c.open()
+	same(t, "folder", c.files(), start)
+	c.flush()
+	if len(repo.drafts) != 0 {
+		t.Errorf("sent %v", repo.files(onlyDraft(t, repo)))
+	}
+}
+
 // A folder that was lost is loaded again also when its draft is gone by then.
 func TestLostFolder_AndItsDraft(t *testing.T) {
 	repo := newFakeRepo(map[string]string{"a": "a", "b": "b"})

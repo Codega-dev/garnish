@@ -284,9 +284,9 @@ func (e *Engine) restoreLost(older bool) {
 	}
 	for p, f := range e.st.Files {
 		if v, known := e.disk.version(p); known && v == "" && (f.Base != "" || len(f.Sent) > 0) &&
-			!f.Large && !f.Gone && f.Conflict == nil {
+			!f.Large && !f.Gone && (f.Conflict == nil || f.Conflict.Mine != "") {
 			none := ""
-			f.Drop = &none
+			f.Drop, f.Conflict = &none, nil
 			e.st.Head = ""
 		}
 	}
