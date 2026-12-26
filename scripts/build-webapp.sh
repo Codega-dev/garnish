@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-webapp.sh — compile the garnish designer to WebAssembly and assemble the
 # static web app (index.html + garnish.<hash>.wasm + .br + wasm_exec.js +
-# voice-capture.<hash>.js + fonts/) into an output directory.
+# projectfs.<hash>.js + voice-capture.<hash>.js + fonts/) into an output directory.
 #
 # The output is published through the omni MCP server with the `app_upload`
 # and `app_publish` tools (the signed-in session is the caller; no API key is
@@ -83,9 +83,17 @@ WASM_NAME="garnish.${HASH}.wasm"
 mv "${OUT_DIR}/garnish.wasm" "${OUT_DIR}/${WASM_NAME}"
 echo "==> Fingerprinted wasm: ${WASM_NAME}"
 
-echo "==> Copying wasm_exec.js + index.html (pointing at ${WASM_NAME})"
+# The browser's file system goes under a content-hashed name too: the server lets
+# browsers cache every .js file for a year.
+PROJECTFS_SRC="${REPO_ROOT}/web/projectfs.js"
+PROJECTFS_HASH="$(sha256sum "${PROJECTFS_SRC}" | cut -c1-12)"
+PROJECTFS_NAME="projectfs.${PROJECTFS_HASH}.js"
+
+echo "==> Copying wasm_exec.js, ${PROJECTFS_NAME} + index.html (pointing at ${WASM_NAME})"
 cp "${WASM_EXEC}" "${OUT_DIR}/wasm_exec.js"
-sed "s/garnish\.wasm/${WASM_NAME}/g" "${REPO_ROOT}/web/index.html" > "${OUT_DIR}/index.html"
+cp "${PROJECTFS_SRC}" "${OUT_DIR}/${PROJECTFS_NAME}"
+sed -e "s/garnish\.wasm/${WASM_NAME}/g" -e "s/projectfs\.js/${PROJECTFS_NAME}/g" \
+    "${REPO_ROOT}/web/index.html" > "${OUT_DIR}/index.html"
 
 # Copy the voice capture worklet under its content-hashed name, matching
 # app/voice.captureWorkletPath. It must be a file of its own: the page's

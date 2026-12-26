@@ -1,0 +1,38 @@
+// The life of a browser with tabs, for TestPhase of kept_js_test.go. open(options)
+// opens a tab, tab.run(test, phase) runs the Go program in it to its end, and
+// tab.close() closes it at once.
+export async function scenario(open) {
+  const first = await open()
+  await first.run('TestFiles|TestWhatIsNotMounted')
+  await first.run('TestPhase', 'write')
+
+  const second = await open()
+  await second.run('TestPhase', 'other tab')
+  await first.close()
+  await second.close()
+
+  const third = await open()
+  await third.run('TestPhase', 'rename')
+  await third.close()
+
+  const fourth = await open()
+  await fourth.run('TestPhase', 'renamed')
+  await fourth.run('TestPhase', 'order')
+  await fourth.run('TestPhase', 'large')
+  await fourth.close()
+
+  const fifth = await open()
+  await fifth.run('TestPhase', 'larger')
+  await fifth.run('TestPhase', 'erase')
+  await fifth.run('TestPhase', 'erased')
+  await fifth.close()
+
+  const full = await open({ full: true }) // another browser, with little room for this site
+  await full.run('TestPhase', 'full')
+  await full.close()
+
+  const bare = await open({ bare: true }) // without IndexedDB and Web Locks
+  await bare.run('TestFiles|TestWhatIsNotMounted')
+  await bare.run('TestPhase', 'memory')
+  await bare.close()
+}
