@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -295,6 +296,32 @@ func TestHandComposeFindingsBacklogExact(t *testing.T) {
 	}
 }
 
+// TestHandCompose_AuthPageTimeAddNotReported: AuthPage's connections retry
+// waits with time.Time.Sub, not a child-attaching call, so the real tree
+// must yield no hand-compose finding in pages/auth.go even when the type
+// check cannot resolve a selection.
+func TestHandCompose_AuthPageTimeAddNotReported(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd)
+	glimmerSrc := os.Getenv("GLIMMER_SRC")
+	if glimmerSrc == "" {
+		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
+	}
+	for _, f := range CheckHandCompose(DefaultConfig(glimmerSrc, garnishRoot)) {
+		rel, err := filepath.Rel(garnishRoot, f.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.ToSlash(rel) == "pages/auth.go" {
+			t.Errorf("pages/auth.go: unexpected hand-compose finding: %s", f.Message)
+		}
+	}
+}
+
 // TestHandComposeDocumentDrivenAllowed: document-driven composition is not
 // reported.
 func TestHandComposeDocumentDrivenAllowed(t *testing.T) {
@@ -425,6 +452,34 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 	}
 }
 
+// TestHandComposeTicketsShotClean pins that pages/tickets_shot.go has no
+// hand-compose findings: its settle loops bound themselves with time.Since
+// instead of the time.Time.Add deadline calls the composition-call set
+// would otherwise flag.
+func TestHandComposeTicketsShotClean(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
+
+	target := filepath.Join(garnishRoot, "pages", "tickets_shot.go")
+	for _, f := range CheckHandCompose(cfg) {
+		if f.File == target {
+			t.Errorf("hand-compose finding in %s: %+v", target, f)
+		}
+	}
+	src, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(src), ".Add(") {
+		t.Errorf("%s contains a .Add( call", target)
+	}
+}
+
 // composeCallLine returns the 1-based line of the first line of path
 // containing want.
 func composeCallLine(t *testing.T, path, want string) int {
@@ -440,6 +495,53 @@ func composeCallLine(t *testing.T, path, want string) int {
 	}
 	t.Fatalf("%s: no line contains %q", path, want)
 	return 0
+}
+
+// TestHandComposeSkipsStringSetBody pins that a string-argument SetBody is
+// not composition: Notice.SetBody(string) mounts no child, so
+// wikipage/links.go's n.SetBody(msg) must not be reported even though
+// SetBody is in the call set because Accordion.SetBody takes core.Widget.
+// The line is found by the call text, not a fixed number. The signature
+// check itself is pinned too: a method taking core.Widget stays reportable,
+// so Accordion.SetBody stays in the rule's reach.
+func TestHandComposeSkipsStringSetBody(t *testing.T) {
+	if testing.Short() {
+		t.Skip("TestHandComposeSkipsStringSetBody loads the real tree; full-tier only")
+	}
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	glimmerSrc := os.Getenv("GLIMMER_SRC")
+	if glimmerSrc == "" {
+		glimmerSrc = filepath.Join(garnishRoot, "..", "glimmer")
+	}
+	links := filepath.Join(garnishRoot, "wikipage", "links.go")
+	line := composeCallLine(t, links, "n.SetBody(msg)")
+
+	for _, f := range CheckHandCompose(DefaultConfig(glimmerSrc, garnishRoot)) {
+		if f.Rule == ruleHandCompose && f.File == links && f.Line == line {
+			t.Errorf("string-argument SetBody at %s:%d reported: %+v", links, line, f)
+		}
+	}
+
+	// The other direction of composeMethodSignature: a method whose
+	// parameters include core.Widget is composition (Accordion.SetBody).
+	pkg := types.NewPackage("github.com/ricochet2200/glimmer/core", "core")
+	widget := types.NewNamed(types.NewTypeName(0, pkg, "Widget", nil), nil, nil)
+	sig := types.NewSignatureType(nil, nil, nil,
+		types.NewTuple(types.NewParam(0, pkg, "w", widget)), types.NewTuple(), false)
+	fn := types.NewFunc(0, pkg, "SetBody", sig)
+	if !composeMethodSignature(fn, "SetBody", widget) {
+		t.Error("composeMethodSignature(SetBody(core.Widget)) = false, want true — Accordion.SetBody must stay reportable")
+	}
+	stringSig := types.NewSignatureType(nil, nil, nil,
+		types.NewTuple(types.NewParam(0, pkg, "body", types.Typ[types.String])), types.NewTuple(), false)
+	if composeMethodSignature(types.NewFunc(0, pkg, "SetBody", stringSig), "SetBody", widget) {
+		t.Error("composeMethodSignature(SetBody(string)) = true, want false — Notice.SetBody must not be composition")
+	}
 }
 
 // TestHandComposeSetContentIsCovered pins that SetContent is now part of
@@ -614,5 +716,61 @@ func TestCheckHandCompose_glimmerFileHelpersAreFlagged(t *testing.T) {
 	got2 := byRule(CheckHandCompose(cfg2), ruleHandCompose)
 	if n := len(findingsIn(got2, "pkgbuild.glimmer.go")); n != 1 {
 		t.Errorf("pkgbuild.glimmer.go: want 1 finding, got %d: %+v", n, findingsIn(got2, "pkgbuild.glimmer.go"))
+	}
+}
+
+// TestCheckHandCompose_skipsStdlibRootedReceivers pins the syntactic
+// standard-library skip: a composition-named call whose receiver is rooted at
+// a standard-library package (time.Now().Add) is not composition, even when
+// receiver types cannot be resolved — the fixture does not type-check, so it
+// reproduces the browser and no-type-info path. A call rooted at a plain
+// local (host.Add) is still reported.
+func TestCheckHandCompose_skipsStdlibRootedReceivers(t *testing.T) {
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"pages/clock.go": "package pages\n\n" +
+			"import \"time\"\n\n" +
+			"func (p *P) tick(d time.Duration, host Host, w Widget) {\n" +
+			"\t_ = time.Now().Add(d)\n" +
+			"\thost.Add(w)\n" +
+			"}\n",
+	})
+
+	got := findingsIn(CheckHandCompose(cfg), "clock.go")
+	if len(got) != 1 {
+		t.Fatalf("clock.go: want exactly 1 finding (host.Add), got %d: %+v", len(got), got)
+	}
+	src := "package pages\n\nimport \"time\"\n\nfunc (p *P) tick(d time.Duration, host Host, w Widget) {\n\t_ = time.Now().Add(d)\n\thost.Add(w)\n}\n"
+	lines := strings.Split(src, "\n")
+	hostLine := 0
+	for i, l := range lines {
+		if strings.Contains(l, "host.Add(w)") {
+			hostLine = i + 1
+		}
+	}
+	if got[0].Line != hostLine {
+		t.Errorf("want the finding on the host.Add line %d, got line %d: %+v", hostLine, got[0].Line, got[0])
+	}
+}
+
+// TestCheckHandCompose_gqlsourceTimeAddNotReported pins that the real-tree
+// scan does not report time.Now().Add(wait) in
+// app/server/gqlsource/source.go: Add is in the composition-call set, but
+// the receiver is rooted at the standard-library time package.
+func TestCheckHandCompose_gqlsourceTimeAddNotReported(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
+
+	path := filepath.Join(garnishRoot, "app", "server", "gqlsource", "source.go")
+	line := composeCallLine(t, path, "time.Now().Add(wait)")
+
+	for _, f := range CheckHandCompose(cfg) {
+		if f.Rule == ruleHandCompose && f.File == path {
+			t.Errorf("hand-compose finding in %s (time.Now().Add at line %d): %+v", path, line, f)
+		}
 	}
 }

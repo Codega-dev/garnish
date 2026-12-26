@@ -454,6 +454,9 @@ func TestTicketDiscussion_FailedSendShowsAlert(t *testing.T) {
 	if !p.alert.Base().IsVisible() {
 		t.Error("a failed send showed no alert")
 	}
+	if !strings.Contains(p.alert.BodyText(), "relay refused") {
+		t.Errorf("alert body = %q, want it to contain the error %q", p.alert.BodyText(), "relay refused")
+	}
 }
 
 // View original resolves comms.message.raw and hands the file to the opener.
