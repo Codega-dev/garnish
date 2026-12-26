@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -56,6 +57,10 @@ type boardFake struct {
 	// closed, so a test can apply the saved layout before the states
 	// arrive.
 	statesGate chan struct{}
+	// ticketsGate, when non-nil, holds the tickets list answer until
+	// closed, so a test can watch the board while its first load is in
+	// flight.
+	ticketsGate chan struct{}
 	// unscopedRow, when set, makes a tickets request with no lane scope
 	// (no stateId clause, as the page sends before the states arrive)
 	// also return t9, a ticket no lane collects — the extra rows a real
@@ -221,6 +226,9 @@ func (f *boardFake) answer(req boardRequest) any {
 	case strings.Contains(q, "updateTickets"):
 		return f.update(req)
 	case strings.Contains(q, "query Page("):
+		if f.ticketsGate != nil {
+			<-f.ticketsGate
+		}
 		f.mu.Lock()
 		f.ticketsQueries = append(f.ticketsQueries, q)
 		unscoped := f.unscopedRow && !strings.Contains(q, "stateId:")
@@ -769,6 +777,60 @@ func TestBoard_DesignerTreeHoldsNoWiring(t *testing.T) {
 	}
 	if kb.HasSavedFilterStore() {
 		t.Error("designer tree has a saved-filter store; wiring belongs in wireBoard, not Build")
+	}
+}
+
+// TestBoard_LanesLoadUntilTicketsAnswer: with the tickets reply held,
+// once the lanes exist and the board has appeared, no lane shows a
+// "No cards" label and every lane's body holds the two loading
+// placeholders; after the reply is released and the page pumped, no
+// lane has a loading placeholder and the reply's ticket is in the lane
+// that collects its state.
+func TestBoard_LanesLoadUntilTicketsAnswer(t *testing.T) {
+	fake := newBoardFake(t)
+	fake.ticketsGate = make(chan struct{})
+	board := newBoardWithFake(t, fake)
+	kb := boardKanban(t, board)
+
+	pumpBoard(t, board, "show default lanes", func() bool {
+		return len(kb.Columns()) == 4
+	})
+	// newBoardWithFake fired Appear, so the board is in flight on its
+	// first load: the held tickets reply has not answered yet.
+	pumpBoard(t, board, "show loading lanes", func() bool {
+		for _, col := range kb.Columns() {
+			lane := "Board1.col." + string(col.Key)
+			if core.FindByID(board, lane+".colempty") != nil {
+				return false
+			}
+			body, _ := core.FindByID(board, lane+".colbody").(core.Widget)
+			if body == nil {
+				return false
+			}
+			for i := 0; i < 2; i++ {
+				if core.FindByID(body, lane+".colload."+strconv.Itoa(i)) == nil {
+					return false
+				}
+			}
+		}
+		return true
+	})
+	if len(kb.Cards()) != 0 {
+		t.Fatalf("cards = %d while the tickets reply is held, want none", len(kb.Cards()))
+	}
+
+	close(fake.ticketsGate)
+	pumpBoard(t, board, "serve the reply's cards", func() bool {
+		for _, col := range kb.Columns() {
+			if core.FindByID(board, "Board1.col."+string(col.Key)+".colload.0") != nil {
+				return false
+			}
+		}
+		return len(kb.ColumnCards("working")) == 2
+	})
+	// t2 is a working ticket: its tile is in the Working lane.
+	if core.FindByID(board, "Board1.card.working.t2") == nil {
+		t.Error("tile for t2 not in the working lane after the reply")
 	}
 }
 

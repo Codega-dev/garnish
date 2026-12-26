@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestNewDerivesOrigin checks the client keeps only scheme+host from the
@@ -203,5 +204,36 @@ func TestPlanInFragmentSendsFragment(t *testing.T) {
 	}
 	if applyBody.Fragment != "group:G" || !applyBody.AllowDestructive || applyBody.DSL == "" {
 		t.Fatalf("apply body = %+v, want DSL + Fragment + AllowDestructive", applyBody)
+	}
+}
+
+// deadlineTransport records how long each request was given.
+type deadlineTransport struct{ left time.Duration }
+
+func (d *deadlineTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	at, _ := r.Context().Deadline()
+	d.left = time.Until(at)
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+}
+
+// The server can hold an apply for up to 10 minutes while a backup finishes,
+// and drops the change if the caller hangs up, so an apply is given longer
+// than that. A plan keeps the short limit.
+func TestApplyWaitsLongerThanABackup(t *testing.T) {
+	c, err := New("http://omni.test/query", "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &deadlineTransport{}
+	c.HTTP.Transport = tr
+
+	if _, err := c.Apply(t.Context(), "x", false); err != nil || tr.left <= 10*time.Minute {
+		t.Errorf("Apply: err %v, given %v, want over 10m", err, tr.left)
+	}
+	if _, err := c.ApplyInFragment(t.Context(), "x", "git", false); err != nil || tr.left <= 10*time.Minute {
+		t.Errorf("ApplyInFragment: err %v, given %v, want over 10m", err, tr.left)
+	}
+	if _, err := c.Plan(t.Context(), "x"); err != nil || tr.left > defaultTimeout {
+		t.Errorf("Plan: err %v, given %v, want at most %v", err, tr.left, defaultTimeout)
 	}
 }

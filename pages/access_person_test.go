@@ -14,6 +14,8 @@ import (
 	"example.com/garnish/app/access"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/mainwindow"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -315,6 +317,117 @@ func TestAccessPersonHasCheckAccessButton(t *testing.T) {
 	if b.checkDialog.IsOpen() {
 		t.Fatal("check dialog still open after Close")
 	}
+}
+
+// stableDialogBounds runs frames until the dialog bounds are the same for
+// two consecutive frames and returns them.
+func stableDialogBounds(t *testing.T, mw *mainwindow.MainWindow, dlg core.Widget) render.Rect {
+	t.Helper()
+	prev := dlg.Bounds()
+	for i := 0; i < 40; i++ {
+		accessDialogFrame(mw)
+		cur := dlg.Bounds()
+		if cur == prev {
+			return cur
+		}
+		prev = cur
+	}
+	t.Fatalf("dialog bounds never stabilised, last %+v", prev)
+	return prev
+}
+
+func TestAccessCheckDialogWidthSteady(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/access/explain" {
+			_, _ = io.Copy(io.Discard, r.Body)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"verdict": "yes", "reason": "allowed", "anchored_at": "system.acme.sales",
+				"rows":  map[string]any{"scoped": true, "visible": true, "through_role": "editor", "through_group_path": "system.acme.sales"},
+				"roles": []map[string]any{{"role_id": "r1", "role_name": "editor", "group_id": "sales", "group_path": "system.acme.sales", "origin": "", "reaches": true}},
+				"rules": []map[string]any{{"role_id": "r1", "role_name": "editor", "group_path": "system.acme.sales", "effect": "allow", "conditional": false}},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+			"groups": []map[string]any{
+				{"id": "acme", "name": "Acme", "path": "system.acme", "kind": "user"},
+				{"id": "sales", "name": "Sales", "path": "system.acme.sales", "kind": "user"},
+			},
+			"rolePermissions": []map[string]any{{"resource": "invoices"}},
+		}})
+	}))
+	t.Cleanup(srv.Close)
+
+	// Bare Access page in its own window at the dialog viewport, the
+	// pattern TestAccessClosedDialogsTakeNoRoom uses: the invariant is
+	// about the dialog's layout, and a second full shell would bust the
+	// -short shell-build budget.
+	page := NewAccess()
+	page.loaded = true
+	groups := []access.Group{
+		{ID: "sys", Name: "System", Path: "system", Kind: "system"},
+		{ID: "acme", Name: "Acme", Path: "system.acme", Kind: "user"},
+		{ID: "sales", Name: "Sales", Path: "system.acme.sales", Kind: "user"},
+	}
+	member := access.Member{
+		MembershipID: "here-hand", UserID: "u1", Name: "Alice", Email: "alice@acme.test",
+		Kind: "human", GroupID: "sales", GroupName: "Sales", GroupPath: "system.acme.sales",
+		RoleName: "editor",
+	}
+	page.people.setData(groups, []access.Member{member})
+	page.roles.setData([]access.RoleSummary{{ID: "r-sales", GroupID: "sales", Name: "viewer", MemberCount: 0}})
+	page.showGroups(groups)
+	var salesNode *inputs.TreeNode
+	for _, node := range page.tree.VisibleNodes() {
+		if node.Record != nil && node.Record["id"] == "sales" {
+			salesNode = node
+			break
+		}
+	}
+	if salesNode == nil {
+		t.Fatal("sales group not visible in access tree")
+	}
+	page.tree.Select(salesNode)
+	mw := newTestWindow(t, page)
+	accessDialogFrames(mw, 5)
+
+	personBody := page.people.personBody
+	if personBody == nil {
+		t.Fatal("access-people has no person body")
+	}
+	client := func() (*access.Client, error) { return access.New(srv.URL+"/query", "token-1") }
+	personBody.client = client
+	if personBody.checkBody != nil {
+		personBody.checkBody.client = client
+	}
+	page.people.openPerson(member)
+	personBody.openCheck()
+	before := stableDialogBounds(t, mw, personBody.checkDialog)
+
+	body := personBody.checkBody
+	if body == nil {
+		t.Fatal("check dialog has no body")
+	}
+	body.what.SetValue("invoices")
+	body.ask()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		accessDialogFrame(mw)
+		body.Update()
+		if strings.HasPrefix(body.verdict.Text, "Yes.") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("verdict never showed, got %q", body.verdict.Text)
+		}
+	}
+	after := stableDialogBounds(t, mw, personBody.checkDialog)
+	if after.W != before.W || after.X != before.X {
+		t.Errorf("dialog width/X moved from %+v to %+v after answer", before, after)
+	}
+	personBody.closeCheck()
+	page.people.closePerson()
 }
 
 func TestAccessPersonCheckOffersAllCallerVisibleGroups(t *testing.T) {

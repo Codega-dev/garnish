@@ -8,6 +8,7 @@ import (
 
 	"example.com/garnish/app/accessrequests"
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/models/datasetio"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -119,15 +120,27 @@ func (plugins *Plugins) openPluginRequest() {
 			return
 		}
 		plugins.enqueue(func() {
-			card := cards.NewAccessRequestCard()
+			dlg, _ := core.FindByID(plugins, "plugin-request-dialog").(*dialogs.Dialog)
+			if dlg == nil {
+				return
+			}
+			card, _ := core.FindByID(dlg, "access-request-card").(*cards.AccessRequestCard)
+			if card == nil {
+				return
+			}
 			card.SetRecordID(sum.OpenRequestID)
-			dlg := dialogs.NewDialog("plugin-access-request")
-			dlg.Title = "Access request for " + name
-			dlg.SetParent(plugins)
-			dlg.SetContent(card)
 			dlg.Show(pickerBounds(plugins))
 		})
 	}()
+}
+
+// pluginRequestDecided closes the request's dialog and reads the plugin's
+// access again, so the tab stops offering the request.
+func (plugins *Plugins) pluginRequestDecided() {
+	if dlg, _ := core.FindByID(plugins, "plugin-request-dialog").(*dialogs.Dialog); dlg != nil {
+		dlg.Close()
+	}
+	plugins.refreshAccessTab()
 }
 
 // openEnableDialog opens "Enable for group…": it picks a group the caller
@@ -281,4 +294,27 @@ func previewCount(n int) string {
 		return "1 template"
 	}
 	return fmt.Sprintf("%d templates", n)
+}
+
+func init() {
+	datasetio.RegisterFunc(datasetio.FuncDef{
+		Name:    "pluginTrustWord",
+		Args:    []string{"string"},
+		Returns: "string",
+		GoName:  "pluginTrustWord",
+		Call: func(args []any) (any, error) {
+			v, _ := args[0].(string)
+			return pluginTrustWord(v), nil
+		},
+	})
+}
+
+// pluginTrustWord says the plugin's verdict beside its Enabled switch. An
+// approved plugin may connect; its permissions are a separate request, so
+// "approved" there read as if that request had been approved too.
+func pluginTrustWord(verdict string) string {
+	if verdict == "approved" {
+		return "trusted"
+	}
+	return verdict
 }

@@ -20,15 +20,19 @@ import (
 func (accessRoleEditor *AccessRoleEditor) Build() {
 	accessRoleEditor.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	accessRoleEditor.SetStretch(1, 1)
+	editor_header := inputs.NewContainer("editor-header")
+	catalog.ApplyVariant(editor_header, "Container", "Plain")
+	editor_header.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	editor_header.SetLayoutCrossAlign(core.AlignCenter)
 	editor_back := inputs.NewButton("editor-back", "Back to roles")
 	catalog.ApplyVariant(editor_back, "Button", "Text")
-	accessRoleEditor.AddChild(editor_back)
-	editor_header := inputs.NewContainer("editor-header")
-	editor_header.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	editor_header.AddChild(editor_back)
 	editor_title := inputs.NewLabel("editor-title", "")
 	editor_title.Typography = theme.UITextStyleTitle
+	editor_title.SetStretch(1, 0)
 	editor_header.AddChild(editor_title)
 	editor_chips := inputs.NewContainer("editor-chips")
+	catalog.ApplyVariant(editor_chips, "Container", "Plain")
 	editor_chips.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	editor_chips.SetVisible(false)
 	editor_chip_group := inputs.NewChip("editor-chip-group", "")
@@ -58,30 +62,35 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_readonly.Wrap = true
 	accessRoleEditor.AddChild(editor_readonly)
 	editor_body := inputs.NewContainer("editor-body")
+	catalog.ApplyVariant(editor_body, "Container", "Plain")
 	editor_body.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	editor_body.SetStretch(1, 1)
 	editor_grid := inputs.NewContainer("editor-grid")
+	catalog.ApplyVariant(editor_grid, "Container", "Plain")
 	editor_grid.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	editor_grid.SetVisible(false)
 	editor_grid.OverflowY = inputs.OverflowAuto
 	editor_grid.SetStretch(1, 1)
 	editor_data := inputs.NewTree("editor-data")
-	editor_data.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Data", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "View", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Edit", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Delete", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Live updates", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Move", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Assign", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Owner", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}})
+	editor_data.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Data", Sizing: inputs.ColumnStretch, MinWidth: 160, Resizable: true}, inputs.TreeColumn{Title: "View", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Edit", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Delete", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Live updates", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Move", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Assign", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Owner", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_data.SuppressHierarchy = true
+	editor_data.WrapHeader = true
 	editor_data.HideRoot = true
+	editor_data.SetFrozenCols(1)
+	editor_data.OverflowX = inputs.OverflowAuto
 	editor_grid.AddChild(editor_data)
 	editor_handlers := inputs.NewTree("editor-handlers")
-	editor_handlers.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Handlers", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Run", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}})
+	editor_handlers.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Handlers", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Run", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_handlers.SuppressHierarchy = true
 	editor_handlers.HideRoot = true
 	editor_grid.AddChild(editor_handlers)
 	editor_channels := inputs.NewTree("editor-channels")
-	editor_channels.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Channels", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Publish", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Listen", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}})
+	editor_channels.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Channels", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Publish", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Listen", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_channels.SuppressHierarchy = true
 	editor_channels.HideRoot = true
 	editor_grid.AddChild(editor_channels)
 	editor_special := inputs.NewTree("editor-special")
-	editor_special.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Special", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Allow", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}})
+	editor_special.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Special", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Allow", Sizing: inputs.ColumnFixed, Width: 84, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_special.SuppressHierarchy = true
 	editor_special.HideRoot = true
 	editor_grid.AddChild(editor_special)
@@ -97,10 +106,11 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_grid.AddChild(editor_other)
 	editor_body.AddChild(editor_grid)
 	editor_side := inputs.NewContainer("editor-side")
+	catalog.ApplyVariant(editor_side, "Container", "Plain")
 	editor_side.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	editor_side.OverflowY = inputs.OverflowAuto
 	editor_side.SetStretch(0, 1)
-	editor_side.SetFixedSize(theme.Active().Tokens.Space(105), 0)
+	editor_side.SetFixedSize(theme.Active().Tokens.Space(110), 0)
 	editor_detail := inputs.NewLabel("editor-detail", "Select a cell to change it.")
 	editor_detail.Typography = theme.UITextStyleTitle
 	editor_detail.Wrap = true
@@ -116,6 +126,7 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_conditional.Wrap = true
 	editor_side.AddChild(editor_conditional)
 	editor_condition := inputs.NewContainer("editor-condition")
+	catalog.ApplyVariant(editor_condition, "Container", "Plain")
 	editor_condition.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	editor_condition.SetVisible(false)
 	editor_condition_label := inputs.NewLabel("editor-condition-label", "Only when")
@@ -144,6 +155,7 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_body.AddChild(editor_side)
 	accessRoleEditor.AddChild(editor_body)
 	editor_footer := inputs.NewContainer("editor-footer")
+	catalog.ApplyVariant(editor_footer, "Container", "Plain")
 	editor_footer.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	editor_status := inputs.NewLabel("editor-status", "")
 	editor_status.Wrap = true
@@ -202,7 +214,8 @@ func (e *AccessRoleEditor) cellFor(node *inputs.TreeNode, col int) core.Widget {
 	return e.cellButton(r, actions[col-1], section)
 }
 
-// cellStyleFor fills deny cells with the theme's error container colour.
+// cellStyleFor fills deny cells with the theme's error container colour
+// and the selected cell with a state-layer fill over the surface.
 func (e *AccessRoleEditor) cellStyleFor(node *inputs.TreeNode, col int) inputs.TreeCellStyle {
 	if node == nil || node.IsSubheader || col <= 0 {
 		return inputs.TreeCellStyle{}
@@ -219,6 +232,10 @@ func (e *AccessRoleEditor) cellStyleFor(node *inputs.TreeNode, col int) inputs.T
 	action := actions[col-1]
 	if !rowOffers(r, action) {
 		return inputs.TreeCellStyle{}
+	}
+	if e.selected != nil && e.selected.Resource == r.Resource && e.selectedAct == action {
+		tok := theme.Active().Tokens
+		return inputs.TreeCellStyle{Fill: render.ApplyStateLayer(tok.Surface, tok.Primary, render.StateSelectedOpacity)}
 	}
 	cell, _ := e.edited.CellFor(r.Resource, action)
 	if cell.State != access.CellDeny {

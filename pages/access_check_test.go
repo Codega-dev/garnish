@@ -12,6 +12,7 @@ import (
 	"example.com/garnish/internal/testwait"
 
 	"example.com/garnish/app/access"
+	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -216,6 +217,34 @@ func TestAccessCheckSuggestionsSurviveAsk(t *testing.T) {
 	if got := b.what.Options(); len(got) != 2 || got[0] != "invoices" {
 		t.Fatalf("stale suggestions overwrote: %v", got)
 	}
+}
+
+func assertCheckStepsVisible(t *testing.T, b *AccessCheck, want bool) {
+	t.Helper()
+	for _, l := range []*inputs.Label{b.step1T, b.step1, b.step2T, b.step2, b.step3T, b.step3} {
+		if l == nil {
+			t.Fatal("step widget is nil")
+		}
+		if l.IsVisible() != want {
+			t.Errorf("step %q visible = %v, want %v", l.Text, l.IsVisible(), want)
+		}
+	}
+}
+
+func TestAccessCheckStepsHiddenUntilAnswer(t *testing.T) {
+	b := NewAccessCheck()
+	b.client = func() (*access.Client, error) { return checkStubClient(t), nil }
+	b.open("u1", "Ada", []access.Group{{ID: "sales", Name: "Sales", Path: "system.acme.sales"}}, "sales")
+	assertCheckStepsVisible(t, b, false)
+	drainCheck(t, b, "resource suggestions", func() bool { return len(b.whatSrc.All()) > 0 })
+	b.what.SetValue("invoices")
+	b.ask()
+	drainCheck(t, b, "verdict", func() bool { return strings.HasPrefix(b.verdict.Text, "Yes.") })
+	assertCheckStepsVisible(t, b, true)
+	b.seq++
+	seq := b.seq
+	b.showRefusal(seq, "no access to this group")
+	assertCheckStepsVisible(t, b, false)
 }
 
 func TestAccessCheckRefusalClearsSteps(t *testing.T) {
