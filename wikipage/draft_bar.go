@@ -216,30 +216,52 @@ func (b *DraftBar) show(n *notice) {
 	core.FindByID(b, "wiki-notice-actions").Base().SetVisible(len(n.actions) > 0)
 }
 
-// setRows fills a flat list.
+// setRows fills a flat list through the Tree's source seam, one row per
+// label. Cols is left nil so the Tree keeps its declared columns.
 func setRows(t *inputs.Tree, labels []string) {
-	root := &inputs.TreeNode{Label: "root", Expanded: true}
-	for _, l := range labels {
-		root.Children = append(root.Children, &inputs.TreeNode{Label: l})
+	items := make([]int, len(labels))
+	for i := range items {
+		items[i] = i
 	}
-	t.SetRoot(root)
+	t.SetSource(&inputs.SliceSource[int]{
+		Items: items,
+		Key:   func(i int) inputs.RowKey { return inputs.RowKey(strconv.Itoa(i)) },
+		Row: func(i int) inputs.Row {
+			return inputs.Row{Key: inputs.RowKey(strconv.Itoa(i)), Label: labels[i]}
+		},
+	})
 }
 
-// rowOf is the place of a node among its list's rows, or -1.
+// rowOf is the place of a node among its list's rows, or -1 for a nil or
+// unknown node. The index comes from the source's RowKey, not from Root.
 func rowOf(t *inputs.Tree, n *inputs.TreeNode) int {
-	if root := t.Root(); root != nil && n != nil {
-		for i, c := range root.Children {
-			if c == n {
-				return i
-			}
-		}
+	if t == nil || n == nil {
+		return -1
 	}
-	return -1
+	return indexOfKey(t.RowKeyOf(n))
+}
+
+// indexOfKey turns a row key made by setRows back into its index.
+func indexOfKey(key inputs.RowKey) int {
+	if key == "" {
+		return -1
+	}
+	i, err := strconv.Atoi(string(key))
+	if err != nil || i < 0 {
+		return -1
+	}
+	return i
+}
+
+// selectRow selects the i-th visible row, if there is one.
+func selectRow(t *inputs.Tree, i int) {
+	if nodes := t.VisibleNodes(); i >= 0 && i < len(nodes) {
+		t.Select(nodes[i])
+	}
 }
 
 func (b *DraftBar) noticeRow(ev inputs.RowActivated) {
-	list := core.FindByID(b, "wiki-notice-list").(*inputs.Tree)
-	if i := rowOf(list, ev.Node); b.shown != nil && i >= 0 && i < len(b.shown.rows) && b.shown.rows[i].open != nil {
+	if i := indexOfKey(ev.Key); b.shown != nil && i >= 0 && i < len(b.shown.rows) && b.shown.rows[i].open != nil {
 		b.shown.rows[i].open()
 	}
 }
