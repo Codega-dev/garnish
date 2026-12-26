@@ -13,6 +13,10 @@ import (
 func (reviewPanel *ReviewPanel) Build() {
 	reviewPanel.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	reviewPanel.OverflowY = inputs.OverflowAuto
+	review_premise := inputs.NewLabel("review-premise", "")
+	review_premise.Wrap = true
+	review_premise.SetVisible(false)
+	reviewPanel.AddChild(review_premise)
 	Alert3 := inputs.NewNotificationList("Alert3")
 	catalog.ApplyVariant(Alert3, "NotificationList", "Stack")
 	Alert3.MaxVisible = 1
