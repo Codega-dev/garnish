@@ -52,10 +52,11 @@ func main() {
 	h := flag.Int("h", 700, "page height in px")
 	dark := flag.Bool("dark", false, "render on the dark theme (default light)")
 	layoutOut := flag.String("layout", "", "also write the layout map (JSON [{id,x,y,w,h,type}]) to this path")
+	samples := flag.String("samples", "", "JSON file of sample rows keyed by widget id; each value an array of rows, each row an array of strings in column order")
 	flag.Parse()
 
 	if flag.NArg() != 1 {
-		log.Fatalf("usage: page-render [-o out.png] [-w N] [-h N] [-dark] [-layout out.json] page.glimmer.go")
+		log.Fatalf("usage: page-render [-o out.png] [-w N] [-h N] [-dark] [-layout out.json] [-samples samples.json] page.glimmer.go")
 	}
 	src := flag.Arg(0)
 
@@ -65,7 +66,7 @@ func main() {
 		theme.SetTheme(themes.Light())
 	}
 
-	img, rects, err := renderPage(src, *w, *h)
+	img, rects, err := renderPageWithSamples(src, *w, *h, *samples)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -91,6 +92,14 @@ func main() {
 // active theme, returning the picture and the layout map of every widget
 // with an id.
 func renderPage(src string, w, h int) (image.Image, []LayoutRect, error) {
+	return renderPageWithSamples(src, w, h, "")
+}
+
+// renderPageWithSamples is renderPage with an optional -samples file: when
+// samplesPath is non-empty, the named Trees are filled with the given rows
+// before PreviewTree runs, so Preview leaves them alone and the picture
+// shows the caller's data instead of placeholders.
+func renderPageWithSamples(src string, w, h int, samplesPath string) (image.Image, []LayoutRect, error) {
 	reg := catalog.New()
 	// Garnish's own widgets and cards (cards.NewTrainingSpec, …) resolve
 	// through this registration; without it only glimmer catalog widgets
@@ -105,6 +114,12 @@ func renderPage(src string, w, h int) (image.Image, []LayoutRect, error) {
 	root := materialize(reg, &doc.Root, &ws)
 	if root == nil {
 		return nil, nil, fmt.Errorf("materialize %s: no widget for root type %q", src, doc.Root.Type)
+	}
+
+	if samplesPath != "" {
+		if err := applySamples(root, samplesPath); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	// PreviewTree fills data-driven widgets with sample rows so the page reads
