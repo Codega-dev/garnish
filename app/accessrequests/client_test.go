@@ -427,6 +427,44 @@ func TestPluginSummarySplitsGrantedPending(t *testing.T) {
 	}
 }
 
+// A plugin that also needs its schema applied has an open request its status
+// message does not name. The Access tab hides "View open request" without an
+// id, so the summary finds the request by the plugin's account.
+func TestPluginSummaryFindsRequestWhileNeedsSchema(t *testing.T) {
+	f, c := newFake(t)
+	f.plugins = []map[string]any{{
+		"name": "git", "status": "needs-schema", "identity": "u-git",
+		"statusMessage":       "GIT_REPO_URL is required",
+		"declaredPermissions": `[{"resource":"files","action":"read"}]`,
+	}}
+	request := func(id, state, principal, origin string) map[string]any {
+		return map[string]any{"id": id, "state": map[string]any{"name": state},
+			"principalId": principal, "origin": origin}
+	}
+	f.tickets = []map[string]any{
+		request("req-old", "approved", "u-git", "plugin"),
+		request("req-other", "requested", "u-wiki", "plugin"),
+		request("req-human", "requested", "u-git", "human"),
+		request("req-git", "requested", "u-git", "plugin"),
+	}
+	sum, err := c.PluginSummary(t.Context(), "git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.OpenRequestID != "req-git" {
+		t.Errorf("OpenRequestID = %q, want req-git", sum.OpenRequestID)
+	}
+
+	f.tickets = f.tickets[:3]
+	sum, err = c.PluginSummary(t.Context(), "git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.OpenRequestID != "" {
+		t.Errorf("OpenRequestID = %q with none open, want none", sum.OpenRequestID)
+	}
+}
+
 func TestListGroups(t *testing.T) {
 	f, c := newFake(t)
 	f.groups = []map[string]any{{"id": "g1", "name": "acme"}}

@@ -30,6 +30,12 @@ const (
 	maxBody        = 8 << 20 // 8 MiB
 )
 
+// ApplyTimeout bounds one schema apply. The server may first wait for a
+// database backup, up to 10 minutes by default (OMNI_BACKUP_TIMEOUT), and it
+// abandons the change when the caller hangs up. So an apply waits longer
+// than that, and callers give its context at least this long.
+const ApplyTimeout = 12 * time.Minute
+
 // Step is one migration operation the server would run (plan) or ran (apply).
 type Step struct {
 	Description string `json:"description"`
@@ -279,7 +285,7 @@ type FKRef struct {
 // must be true for the server to run any data-dropping step; without it a
 // destructive plan is refused (HTTP 423), surfaced here as an error.
 func (c *Client) Apply(ctx context.Context, dsl string, allowDestructive bool) (Result, error) {
-	return c.post(ctx, "/schema/apply", request{DSL: dsl, AllowDestructive: allowDestructive})
+	return c.forApply().post(ctx, "/schema/apply", request{DSL: dsl, AllowDestructive: allowDestructive})
 }
 
 // ApplyInFragment runs the migration for a DSL that replaces exactly the
@@ -287,7 +293,14 @@ func (c *Client) Apply(ctx context.Context, dsl string, allowDestructive bool) (
 // must be true for the server to run any data-dropping step, and then only
 // after the caller confirmed the planned steps.
 func (c *Client) ApplyInFragment(ctx context.Context, dsl, fragment string, allowDestructive bool) (Result, error) {
-	return c.post(ctx, "/schema/apply", request{DSL: dsl, Fragment: fragment, AllowDestructive: allowDestructive})
+	return c.forApply().post(ctx, "/schema/apply", request{DSL: dsl, Fragment: fragment, AllowDestructive: allowDestructive})
+}
+
+// forApply is the client with an apply's longer time limit.
+func (c *Client) forApply() *Client {
+	hc := *c.HTTP
+	hc.Timeout = ApplyTimeout
+	return &Client{BaseURL: c.BaseURL, Token: c.Token, HTTP: &hc}
 }
 
 type request struct {
