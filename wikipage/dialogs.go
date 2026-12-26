@@ -51,7 +51,12 @@ func (p *Page) findList() *inputs.Tree {
 }
 
 func (p *Page) findPages(query string) {
-	p.review.found = matching(p.pages(), query)
+	pages := p.pages()
+	if p.ref == "" {
+		// As in the explorer: hidden pages of the published wiki open by link.
+		pages = slices.DeleteFunc(slices.Clone(pages), func(pg wikifs.Page) bool { return pg.Hidden })
+	}
+	p.review.found = matching(pages, query)
 	rows := make([]string, len(p.review.found))
 	for i, pg := range p.review.found {
 		rows[i] = pg.Title + "  ·  " + pg.URL

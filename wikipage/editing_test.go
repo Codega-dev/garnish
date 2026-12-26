@@ -543,6 +543,10 @@ func TestPDF(t *testing.T) {
 	if !bytes.HasPrefix(data, []byte("%PDF-")) || name != "About us.pdf" {
 		t.Errorf("drew %d bytes as %q", len(data), name)
 	}
+	// Its text is text: fonts embedded with their characters, and no picture of it.
+	if !bytes.Contains(data, []byte("/Identity-H")) || !bytes.Contains(data, []byte("ToUnicode")) || bytes.Contains(data, []byte("/DCTDecode")) {
+		t.Error("the text in the PDF cannot be selected")
+	}
 	r.srv.With(func() { r.srv.PDFBytes = nil })
 	r.p.openPath("/guides/setup.md", "")
 	r.showing("/guides/setup.md")

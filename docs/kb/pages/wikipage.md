@@ -2,8 +2,8 @@
 
 `wikipage` is a complete wiki client over omni's wiki plugin: the pages in an
 explorer and editor tabs ([docpage](docpage.md) on `app/wikifs`), and a bar for
-the draft being edited. An application imports it without the designer. garnish's
-own [Wiki page](wiki.md) is an older one that this replaces.
+the draft being edited. An application imports it without the designer. garnish
+mounts it as its [Wiki page](wiki.md).
 
 <!-- Repo-side source for the server page garnish/pages/wikipage.md.
      Edit HERE and push with kbupload. -->
@@ -19,8 +19,10 @@ p.Wire(wikipage.Binding{Endpoint: endpoint, Token: token,
 
 The page asks the server for nothing before it is first shown, or before an
 address or `OpenHref` opens a page of it. `Retarget` moves it to another server
-or person: everything starts afresh, so a host asks about `HasUnsavedChanges`
-first. A new token for the same person on the same server keeps the tabs.
+or person: everything starts afresh, so a host calls `Leave` first, which asks about
+unsaved text and comments. A new token for the same person on the same server keeps the
+tabs. A binding with no token means nobody is signed in: the page asks for nothing,
+keeps its tabs, and an address waits until there is a token.
 
 ## What the host supplies
 
@@ -34,7 +36,9 @@ first. A new token for the same person on the same server keeps the tabs.
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
-their id. With no id comments cannot be written, and nobody else's is used.
+their id. With no id comments cannot be written, and nobody else's is used. Other
+people's names are asked of the server by id; until they are in, and for an id it does
+not know, the page says Somebody.
 
 ## Drafts
 
@@ -48,9 +52,19 @@ What a person may do comes from `wiki.access`. Until it answers, and when it
 fails, the page is read only and says why. It is advice: a refusal by the server
 shows as one.
 
+A wiki whose store the plugin only reads (its server backend) has no drafts, history or
+image handler. The page is then read only, and images beside a page are read from the
+Files store by name.
+
+The published listing and its search leave hidden pages out, as `wiki.tree` does; a
+hidden page opens by its address. In a draft hidden pages are listed dimmed.
+
 The bar shows what stands between the draft and its publication: errors, missing
-signatures and pending suggestions. A refused publish lists the pages at fault,
-and each opens.
+signatures and pending suggestions. What it says of errors includes the page in
+front as it stands, which is what the badge beside it counts: errors in unsaved
+text, or older ones that are published already and do not stop the draft. A page
+that is read again is checked again and keeps its count until then. A refused publish lists the pages at fault,
+and each opens. One refused for suggestions goes to the first of them.
 
 ## Saving
 
@@ -67,6 +81,36 @@ after a save that succeeded, or after the person chose to drop it.
 An open page follows the draft: a change by somebody else loads when nothing was
 typed here, and shows as a notice when something was. A co-editor's save arrives
 through co-editing instead.
+
+## Comments and suggested edits
+
+Only drafts have them (`wiki.review.*`; the rules are
+[omni's](../../../../omni/docs/kb/plugins/wiki/wiki.md#comments-and-suggested-edits)).
+How the page keeps them in step is docpage's
+([Comments and suggestions](docpage.md#comments-and-suggestions)); here the store is
+the draft.
+
+- An editor's changes go through `wiki.review.write`, a reader's through
+  `wiki.review.comment`. A reader in a draft comments, answers, and closes or removes
+  their own threads, on text they cannot change. The published pages have no margin.
+- A save of a page carries what changed in its review in the same `wiki.save_many`.
+  With `review_error` the pages are saved and the reviews are sent until they are too.
+- A comment, answer or suggestion by somebody else reaches an open page with the
+  `wiki.changed` event.
+- A page that moves takes its comments along. When the save could not move them they
+  are sent after it, and the page counts as unsaved until they have arrived.
+- Leaving a draft or the page with comments that cannot be stored asks first.
+
+## Live updates
+
+Changes by others arrive with `wiki.changed`. When the server refuses the subscription
+(which is final until the page has another server or person), it cannot be held, or
+the event about a save made here does not come within a few seconds, the bar says that
+live updates are off. The page then looks for changes itself when a page comes to the
+front and after each save.
+
+Co-editing needs a grant on `doc.wiki.*`, which editors and publishers have. A reader
+opens no such session. Without the grant drafts are edited alone.
 
 ## Editing
 
@@ -86,7 +130,8 @@ through co-editing instead.
 `#/<folder>/<page>/`, `#/<folder>/`, `#/`, a heading after `#`, and a draft as
 `?draft=<id>` before it. `Routes.Prefix` puts them under a part of their own
 (`#/wiki/…`) through the application's router, and leaves every other address
-alone; without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
+alone; while another page of the application is in front, the address stays that
+page's. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
 way. An address that leads nowhere says so, and offers to find or create a page.
 
 ## Signing
@@ -101,4 +146,4 @@ signatures work.
 ## See also
 
 - [docpage](docpage.md) — the document page inside.
-- [Wiki](wiki.md) — garnish's own page, until it is replaced.
+- [Wiki](wiki.md) — garnish's page, a host of this one.

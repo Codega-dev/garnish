@@ -231,9 +231,12 @@ func resolveBarName(endpoint, token string) string {
 // signOutFromBar clears the stored credential — the Settings page's sign-out,
 // offered from the bar. The main page's per-frame poll picks the lost token
 // up and raises the sign-in gate; the bar and rail come down with it. No key
-// material is ever shown — the menu says who, the bar says nothing else.
+// material is ever shown — the menu says who, the bar says nothing else. The Wiki
+// asks about unsaved text first, which cannot be saved afterwards.
 func (s *MainPage) signOutFromBar() {
-	cfg := appsettings.Load()
-	cfg.APIKey = ""
-	_ = appsettings.Save(cfg)
+	s.leaveWiki(func() {
+		cfg := appsettings.Load()
+		cfg.APIKey = ""
+		_ = appsettings.Save(cfg)
+	})
 }

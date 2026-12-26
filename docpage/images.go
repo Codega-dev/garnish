@@ -147,19 +147,51 @@ func (p *Page) prefetchDocImages(ed *editors.Editor, docPath, src string, loader
 		if gotAny {
 			// Reload repoints the doc and must run on the UI thread
 			// (this callback is background). The dirty check rides along
-			// so it reads settled state. Same src re-parses to identical
-			// deterministic IDs, so a collab session's merge state resets
-			// onto the same snapshot harmlessly.
+			// so it reads settled state.
 			ed.PostRemote(func() {
 				if ed.IsDirty() || p.editorByPath[docPath] != ed {
 					return
 				}
+				if p.reviews[docPath] != nil || p.collabSessions[docPath] != nil {
+					// A reload would number the nodes afresh, and peers and
+					// suggestions go by those.
+					p.redrawImages(ed, blobs)
+					if loader.anchor != "" {
+						ed.ScrollToAnchor(loader.anchor)
+					}
+					return
+				}
 				y := ed.ScrollOffset()
-				p.reloadKeepingReview(docPath, ed, src)
+				ed.Reload(src)
 				if loader.anchor == "" || !ed.ScrollToAnchor(loader.anchor) {
 					ed.SetScrollOffset(y)
 				}
 			})
 		}
 	})
+}
+
+// redrawImages has every image, and table, of the document that shows one of the
+// refs in blobs load it again.
+func (p *Page) redrawImages(ed *editors.Editor, blobs map[string][]byte) {
+	fl, ok := ed.Flavor.(editors.MarkdownFlavor)
+	if !ok {
+		return
+	}
+	for _, l := range editors.LeavesInOrder(ed.Doc) {
+		eb, ok := l.(*editors.EmbedNode)
+		if !ok {
+			continue
+		}
+		shows := eb.Kind() == "table"
+		if url, _ := eb.Attr("url").(string); blobs[url] != nil {
+			shows = true
+		}
+		if !shows {
+			continue
+		}
+		if r := fl.EmbedFactory(eb.Kind(), eb.Attrs()); r != nil {
+			ed.RebuildEmbedRenderer(eb.NodeID(), r)
+		}
+	}
 }

@@ -25,14 +25,15 @@ const (
 	// publishTimeout bounds one relay publish; the shared client default
 	// is 30s, far too long to hold head-of-line behind a wedged server.
 	publishTimeout = 15 * time.Second
+	// joinWait is how long a newcomer waits for the tree of somebody who is
+	// there before it takes part with its own.
+	joinWait = 3 * time.Second
 	// peerTimeout retires presence peers unseen this long (same window
 	// mcipresence uses for plugin-heartbeat freshness).
 	peerTimeout = 90 * time.Second
-	// connectGrace stands a never-connected session down this long after
-	// Start; connectStale stands down a disconnected session this long
-	// since the subscription dropped without a reconnect. Both feed
-	// standDownDue, watched by the session watchdog.
-	connectGrace = 30 * time.Second
+	// connectStale stands down a disconnected session this long
+	// since the subscription dropped without a reconnect (standDownDue, watched
+	// by the session watchdog).
 	connectStale = 120 * time.Second
 )
 
@@ -83,6 +84,9 @@ type Config struct {
 	// actor. Off by default: production relays always stamp, so only tests
 	// and the development relay may enable it.
 	AllowUnstampedPeers bool
+	// OnRefused hears, on the UI goroutine, that the server does not allow the
+	// channel. The editor is edited alone from then on. May be nil.
+	OnRefused func()
 }
 
 // Session syncs one open document over a Relay. All log/editor mutation
@@ -103,16 +107,19 @@ type Session struct {
 
 	mu      sync.Mutex
 	started bool
-	live    bool
+	live    bool // the server has accepted the subscription
+	refused bool // it does not allow the channel, which is final
 	peerID  string
 	seen    map[opKey]struct{}
 	peers   map[string]time.Time
-	sendQ   chan map[string]any
-	// startedAt/connected/lastDrop drive the watchdog: a transport that
+	sendQ   chan outgoing
+	// unsent are ops made here that never reached the relay: made while there was
+	// no connection, or lost with one.
+	unsent map[opKey]struct{}
+	// connected/lastDrop drive the watchdog: a transport that
 	// stays dark (dead server) stands down to local-only instead
 	// of publishing into the void. A subscribed session never stands down;
 	// the window runs from the last reported drop.
-	startedAt time.Time
 	connected bool
 	lastDrop  time.Time
 
@@ -124,6 +131,19 @@ type Session struct {
 	refusedEpoch      map[epochRef]struct{}
 
 	unstampedLogged sync.Once
+
+	// joining is true from the opening until this peer has another's tree, has
+	// edited, or has waited joinWait: its tree is the file's then, and may be
+	// replaced. joinedAt is the version vector that came with the tree. Under
+	// mu.
+	joining  bool
+	joinedAt map[string]uint64
+}
+
+// outgoing is one message on its way; op names the op in it, for one that is.
+type outgoing struct {
+	payload map[string]any
+	op      *opKey
 }
 
 // epochRef identifies one refused epoch announcement for log-once tracking.
@@ -145,9 +165,11 @@ func New(cfg Config) *Session {
 		ed:           cfg.Editor,
 		log:          cfg.Log,
 		seen:         map[opKey]struct{}{},
+		unsent:       map[opKey]struct{}{},
 		peers:        map[string]time.Time{},
 		refusedEpoch: map[epochRef]struct{}{},
-		sendQ:        make(chan map[string]any, sendQueueDepth),
+		sendQ:        make(chan outgoing, sendQueueDepth),
+		joining:      true,
 	}
 }
 
@@ -166,12 +188,20 @@ func (s *Session) PeerID() string {
 	return s.peerID
 }
 
-// Live reports whether the transport is up (identity resolved, loops
-// running). A local-only session still tracks its merge log exactly.
+// Live reports whether the server has accepted the subscription and the
+// connection is up. A local-only session still tracks its merge log exactly.
 func (s *Session) Live() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.live
+}
+
+// Refused reports whether the server does not allow the channel. That is final
+// for the session: it asks and publishes no more.
+func (s *Session) Refused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refused
 }
 
 // Peers lists authors with recent presence, for future UI.
@@ -186,7 +216,8 @@ func (s *Session) Peers() []string {
 }
 
 // Start hooks the log's broadcast fan-out and, when a Relay is
-// configured, resolves the peer ID and opens sender + subscriber loops.
+// configured, resolves the peer ID and opens sender + subscriber loops. The
+// session is live once the server has accepted the subscription.
 // Resolution failure degrades to local-only (exact local editing, no
 // sync) rather than half-connected publishing the relay can't vouch.
 func (s *Session) Start(ctx context.Context) {
@@ -196,7 +227,6 @@ func (s *Session) Start(ctx context.Context) {
 		return
 	}
 	s.started = true
-	s.startedAt = time.Now()
 	s.mu.Unlock()
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	s.log.OnRemote(func(op editors.Op) { s.onLocalOp(op) })
@@ -214,21 +244,45 @@ func (s *Session) Start(ctx context.Context) {
 	}
 	s.mu.Lock()
 	s.peerID = peerID
-	s.live = true
 	s.mu.Unlock()
 	// Author under the vouched ID from here on, so receivers' author
 	// checks pass. Pre-resolution local ops keep their earlier author;
 	// the backlog publish below carries them regardless.
 	s.ed.Author = peerID
 	// Backlog: ops authored between open and resolution missed the
-	// fan-out window (OnRemote hooked after); history replays them.
+	// fan-out window (OnRemote hooked after). They go out once live.
 	for _, op := range s.log.History() {
-		s.markSeen(op)
-		s.enqueueMust(opEnvelopeOf(op))
+		s.joining = false // it was edited before the session began
+		s.unsent[keyOf(op)] = struct{}{}
 	}
 	go s.sendLoop()
-	go s.cfg.Relay.Watch(s.ctx, s.channel, s.onEvent, s.onConnect, s.onDisconnect)
+	go func() {
+		if err := s.cfg.Relay.Watch(s.ctx, s.channel, s.onEvent, s.onConnect, s.onDisconnect); errors.Is(err, ErrRefused) {
+			s.refuse(err)
+		}
+	}()
 	go s.watchdog()
+}
+
+func keyOf(op editors.Op) opKey { return opKey{author: op.Author(), stamp: op.LTS()} }
+
+// refuse ends co-editing for good: nothing more is asked or published, and the
+// editor goes on alone. It runs on any goroutine.
+func (s *Session) refuse(err error) {
+	s.mu.Lock()
+	first := !s.refused && !s.closed
+	s.refused, s.live, s.joining = true, false, false
+	s.peers = map[string]time.Time{}
+	s.unsent = map[opKey]struct{}{}
+	s.cancel()
+	s.mu.Unlock()
+	if !first {
+		return
+	}
+	log.Printf("collab: %s: editing alone: %v", s.channel, err)
+	if s.cfg.OnRefused != nil {
+		s.ed.PostRemote(s.cfg.OnRefused)
+	}
 }
 
 // Close stops the transport loops; the log fan-out hook becomes a no-op.
@@ -252,7 +306,10 @@ func (s *Session) OnSaved(saved []byte) {
 		epoch := s.log.BeginNewEpoch()
 		s.mu.Lock()
 		s.seen = map[opKey]struct{}{}
+		s.unsent = map[opKey]struct{}{} // they are in the saved text
+		s.joinedAt = nil
 		s.epochHash = hash
+		s.joining = false
 		live := s.live
 		s.mu.Unlock()
 		if live {
@@ -276,16 +333,40 @@ func (s *Session) onLocalOp(op editors.Op) {
 	live := s.live
 	closed := s.ctx == nil || s.ctx.Err() != nil
 	s.mu.Unlock()
-	if !live || closed {
-		return
-	}
-	data, err := editors.MarshalOp(op)
-	if err != nil {
-		log.Printf("collab: %s: marshal local op: %v", s.channel, err)
+	if closed {
 		return
 	}
 	s.markSeen(op)
-	s.enqueue(encodeOp(data))
+	if !live {
+		// It goes out when the connection is there. Until then this peer has a
+		// tree of its own, which nobody's may replace.
+		s.mu.Lock()
+		s.unsent[keyOf(op)], s.joining = struct{}{}, false
+		s.mu.Unlock()
+		return
+	}
+	s.enqueueOp(op)
+	s.stopJoining()
+}
+
+// stopJoining makes this peer take part with the tree it has, and asks the
+// others for what it has missed.
+func (s *Session) stopJoining() {
+	s.mu.Lock()
+	was := s.joining && !s.closed
+	s.joining = false
+	s.mu.Unlock()
+	if was {
+		s.sendHello()
+	}
+}
+
+// enqueueOp queues an op for the relay.
+func (s *Session) enqueueOp(op editors.Op) {
+	if payload := opEnvelopeOf(op); payload != nil {
+		key := keyOf(op)
+		s.queue(outgoing{payload, &key})
+	}
 }
 
 // opEnvelopeOf marshals for backlog replay; failures drop that op from
@@ -308,26 +389,21 @@ func (s *Session) markSeen(op editors.Op) {
 	s.mu.Unlock()
 }
 
-// enqueueMust queues a payload, dropping nils (failed marshals) and
-// blocking on a full queue (backpressure, never silent loss for peers).
-func (s *Session) enqueueMust(payload map[string]any) {
-	if payload == nil {
-		return
-	}
-	s.enqueue(payload)
-}
-
 // enqueue queues a payload for the sender loop.
-func (s *Session) enqueue(payload map[string]any) {
+func (s *Session) enqueue(payload map[string]any) { s.queue(outgoing{payload: payload}) }
+
+// queue blocks while the queue is full: backpressure, never silent loss for
+// peers.
+func (s *Session) queue(m outgoing) {
 	select {
-	case s.sendQ <- payload:
+	case s.sendQ <- m:
 	case <-s.ctx.Done():
 	}
 }
 
 // sendLoop publishes queued payloads until the session closes. Publish
-// failures log and drop (fire-and-forget relay contract); gaps heal via
-// hello catch-up, which replays from log history.
+// failures log and drop (fire-and-forget relay contract); an op among them goes
+// out again after the next connect. A refusal ends the session's co-editing.
 func (s *Session) sendLoop() {
 	for {
 		select {
@@ -335,9 +411,18 @@ func (s *Session) sendLoop() {
 			return
 		case msg := <-s.sendQ:
 			ctx, cancel := context.WithTimeout(s.ctx, publishTimeout)
-			err := s.cfg.Relay.Publish(ctx, s.channel, msg)
+			err := s.cfg.Relay.Publish(ctx, s.channel, msg.payload)
 			cancel()
+			if errors.Is(err, ErrRefused) {
+				s.refuse(err)
+				return
+			}
 			if err != nil {
+				if msg.op != nil {
+					s.mu.Lock()
+					s.unsent[*msg.op] = struct{}{}
+					s.mu.Unlock()
+				}
 				log.Printf("collab: %s: publish: %v", s.channel, err)
 			}
 		}
@@ -350,10 +435,36 @@ func (s *Session) sendLoop() {
 // standing Watch keeps retrying underneath, so no reopen is needed).
 func (s *Session) onConnect() {
 	s.mu.Lock()
+	first := !s.live && s.lastDrop.IsZero()
 	s.connected = true
 	s.live = true
+	joining := s.joining
 	s.mu.Unlock()
-	s.ed.PostRemote(func() { s.sendHello() })
+	if joining && first {
+		time.AfterFunc(joinWait, func() { s.ed.PostRemote(s.stopJoining) })
+	}
+	s.ed.PostRemote(func() {
+		s.sendUnsent()
+		s.sendHello()
+	})
+}
+
+// sendUnsent publishes the ops made here that no peer can have. Runs on the UI
+// thread (reads log state).
+func (s *Session) sendUnsent() {
+	s.mu.Lock()
+	waiting := s.unsent
+	s.unsent = map[opKey]struct{}{}
+	s.mu.Unlock()
+	if len(waiting) == 0 {
+		return
+	}
+	for _, op := range s.log.History() {
+		if _, ok := waiting[keyOf(op)]; ok {
+			s.markSeen(op)
+			s.enqueueOp(op)
+		}
+	}
 }
 
 // onDisconnect fires after each connection that fired onConnect ends, on
@@ -367,30 +478,21 @@ func (s *Session) onDisconnect() {
 }
 
 // standDownDue reports whether a live session's transport has stayed dark
-// long enough to stand down to local-only: never connected past the grace
-// window (unreachable server), or dropped past it (the subscription ended
-// and no reconnect repaired it in time). A connected session never stands
-// down, no matter how long the subscription has been up.
+// long enough to stand down to local-only: dropped past the window, when no
+// reconnect repaired it in time. A connected session never stands
+// down, no matter how long the subscription has been up, and one the server has
+// not accepted yet is not live.
 // Pure function of its inputs for testability; the watchdog calls it
 // under the mutex.
-func standDownDue(live, connected bool, startedAt, lastDrop, now time.Time) bool {
-	if !live {
-		return false
-	}
-	if connected {
-		return false
-	}
-	if lastDrop.IsZero() {
-		return now.Sub(startedAt) > connectGrace
-	}
-	return now.Sub(lastDrop) > connectStale
+func standDownDue(live, connected bool, lastDrop, now time.Time) bool {
+	return live && !connected && now.Sub(lastDrop) > connectStale
 }
 
 // standDownCheck evaluates the watchdog once at now: a due session goes
 // local-only. Extracted so tests can drive it without the 10 s ticker.
 func (s *Session) standDownCheck(now time.Time) {
 	s.mu.Lock()
-	due := standDownDue(s.live, s.connected, s.startedAt, s.lastDrop, now)
+	due := standDownDue(s.live, s.connected, s.lastDrop, now)
 	if due {
 		s.live = false
 	}
@@ -439,6 +541,8 @@ func (s *Session) handle(in inbound) {
 		s.handleEpoch(in)
 	case kindPresence:
 		s.notePeer(in.peer)
+	case kindTree:
+		s.handleTree(in)
 	}
 }
 
@@ -474,6 +578,7 @@ func (s *Session) handleOp(in inbound) {
 	key := opKey{author: op.Author(), stamp: op.LTS()}
 	s.mu.Lock()
 	_, dup := s.seen[key]
+	dup = dup || op.LTS() <= s.joinedAt[op.Author()] // it is in the tree already
 	if !dup {
 		s.seen[key] = struct{}{}
 	}
@@ -496,6 +601,10 @@ func (s *Session) handleHello(in inbound) {
 	}
 	if in.actor != "" {
 		s.notePeer(in.actor)
+	}
+	if in.join {
+		s.welcome(in.peer)
+		return
 	}
 	if in.epoch != s.log.Epoch() {
 		if in.epoch > s.log.Epoch() {
@@ -531,12 +640,58 @@ func (s *Session) handleHello(in inbound) {
 			}
 		}
 		s.markSeen(op)
-		s.enqueueMust(opEnvelopeOf(op))
+		s.enqueueOp(op)
 		resent = true
 	}
 	if resent {
 		s.sendHello()
 	}
+}
+
+// welcome gives a newcomer this peer's tree. Of two newcomers the one with the
+// lower id does, so that one tree is taken and not two exchanged.
+func (s *Session) welcome(newcomer string) {
+	s.mu.Lock()
+	me, joining := s.peerID, s.joining
+	s.mu.Unlock()
+	if newcomer == me || joining && newcomer < me {
+		return
+	}
+	tree, err := s.ed.DocSnapshot()
+	if err != nil {
+		log.Printf("collab: %s: snapshot: %v", s.channel, err)
+		return
+	}
+	s.enqueue(encodeTree(newcomer, savedHash([]byte(s.ed.SavedSource())), tree))
+}
+
+// handleTree takes the tree of somebody who was there first, if this peer still
+// waits for one and both opened the same saved text.
+func (s *Session) handleTree(in inbound) {
+	s.mu.Lock()
+	mine := s.joining && in.to == s.peerID
+	s.mu.Unlock()
+	if !mine || !s.acceptActor(in) {
+		return
+	}
+	if in.hash != savedHash([]byte(s.ed.SavedSource())) {
+		s.stopJoining()
+		return
+	}
+	if err := s.ed.AdoptSnapshot([]byte(in.tree), s.cfg.ResolveEmbed); err != nil {
+		log.Printf("collab: %s: the tree of %q was not taken: %v", s.channel, in.actor, err)
+		s.stopJoining()
+		return
+	}
+	s.mu.Lock()
+	s.joining = false
+	s.joinedAt = s.log.VersionVector()
+	if s.log.Epoch() > 0 {
+		s.epochHash = in.hash
+	}
+	s.mu.Unlock()
+	s.notePeer(in.actor)
+	s.sendHello()
 }
 
 // handleEpoch adopts a save announcement newer than ours once the saved
@@ -609,6 +764,7 @@ func (s *Session) finishEpochRead(in inbound, data []byte, err error) {
 			if s.log.AdoptEpoch(in.epoch) {
 				s.mu.Lock()
 				s.seen = map[opKey]struct{}{}
+				s.joinedAt = nil
 				s.epochHash = in.hash
 				s.mu.Unlock()
 				if s.cfg.OnAdopted != nil {
@@ -649,8 +805,13 @@ func (s *Session) sendHello() {
 	s.mu.Lock()
 	live := s.live
 	hash := s.epochHash
+	joining, me := s.joining, s.peerID
 	s.mu.Unlock()
 	if !live {
+		return
+	}
+	if joining {
+		s.enqueue(encodeJoin(me, s.log.Epoch(), hash, s.log.VersionVector()))
 		return
 	}
 	s.enqueue(encodeHello(s.log.Epoch(), hash, s.log.VersionVector()))
