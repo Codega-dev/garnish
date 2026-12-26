@@ -969,6 +969,11 @@ func TestLargeFiles(t *testing.T) {
 	if u := c.e.Status().Unsendable; len(u) != 1 || u[0].Path != "huge" {
 		t.Errorf("Unsendable = %v", u)
 	}
+	c.cfg.MaxSend = 1 << 20 // one commit could take it, but nobody would load it again
+	c.open()
+	if err := c.e.Flush(bg); !errors.As(err, &unsent) || len(unsent.Files) != 1 || unsent.Files[0].Path != "huge" {
+		t.Fatalf("Flush = %v", err)
+	}
 	got := repo.files(onlyDraft(t, repo))
 	if len(got) != 9 || got["big"] != big || repo.calls["Commit"] < 3 {
 		t.Errorf("%d files in the draft after %d commits", len(got), repo.calls["Commit"])

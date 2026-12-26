@@ -114,7 +114,7 @@ func (e *Engine) changes() *changeSet {
 			gone = append(gone, ch)
 			continue
 		}
-		if why := e.refused[p+" "+v]; why != "" || wireSize(ch) > e.cfg.MaxSend {
+		if why := e.refused[p+" "+v]; why != "" || ch.size > e.cfg.MaxFile || wireSize(ch) > e.cfg.MaxSend {
 			if why == "" {
 				why = "it is too large to send"
 			}
