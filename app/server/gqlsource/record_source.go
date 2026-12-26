@@ -49,6 +49,11 @@ type RecordSource struct {
 	pendingOpts []func()
 	watched     []*TransitionOptions
 	changes     core.Publisher[struct{}]
+	// accessProbed / accessOK mirror Source's `_access` probe (pushdown.go):
+	// whether the row type carries `_access`, learned once per source. A
+	// probe that fails transiently is not remembered, so a later fetch retries.
+	accessProbed bool
+	accessOK     bool
 }
 
 // recordResult is one queued fetch outcome awaiting Poll. A zero value (empty
@@ -148,7 +153,6 @@ func (s *RecordSource) Fetch(done func(error)) {
 	s.mu.Lock()
 	id := s.id
 	key := s.resolveKey()
-	query := buildRecordQuery(s.query, s.fields)
 	s.mu.Unlock()
 	if id == "" {
 		if done != nil {
@@ -159,6 +163,10 @@ func (s *RecordSource) Fetch(done func(error)) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
+		// Probe (once) whether the row type carries `_access`, so the fetch
+		// selects it when the server has it and stays byte-for-byte the plain
+		// query when it doesn't — same rule as Source.Page.
+		query := buildRecordQuery(s.query, s.fields, s.accessKnown(ctx))
 		row, err := fetchRecord(ctx, s.http, s.endpoint, key, query, s.query, id)
 		s.mu.Lock()
 		s.pending = append(s.pending, recordResult{id: id, row: row, err: err, done: done})
@@ -288,10 +296,87 @@ func ConstLabel(s string) func([]int) string {
 
 // buildRecordQuery assembles the single-row query in the engine's by-id shape:
 // <query>ByID(id: $id) { id …fields }. id is always selected (buildSelection
-// prepends it), since it is the record's key.
-func buildRecordQuery(queryField string, fields []string) string {
+// prepends it), since it is the record's key. When withAccess is set the row's
+// `_access { writable delete moves }` is selected too — only when the row type
+// carries it, per accessKnown.
+func buildRecordQuery(queryField string, fields []string, withAccess ...bool) string {
+	if len(withAccess) > 0 && withAccess[0] {
+		fields = append(append([]string{}, fields...), "_access { writable delete moves }")
+	}
 	return fmt.Sprintf("query($id: ID!) { %sByID(id: $id) { %s } }",
 		queryField, buildSelection(fields))
+}
+
+// accessKnown reports whether the row type carries `_access`, probing once
+// and remembering the answer. It is called from the fetch goroutine, never
+// the UI goroutine. A failed probe is not remembered, so a later fetch retries.
+func (s *RecordSource) accessKnown(ctx context.Context) bool {
+	s.mu.Lock()
+	if s.accessProbed {
+		ok := s.accessOK
+		s.mu.Unlock()
+		return ok
+	}
+	s.mu.Unlock()
+	if v, ok := accessCache.Load(endpointKey(s.endpoint, s.query)); ok {
+		s.mu.Lock()
+		s.accessProbed, s.accessOK = true, v.(bool)
+		s.mu.Unlock()
+		return v.(bool)
+	}
+	has, answered := rowTypeHasAccessRecord(ctx, s)
+	if !answered {
+		return false
+	}
+	accessCache.Store(endpointKey(s.endpoint, s.query), has)
+	s.mu.Lock()
+	s.accessProbed, s.accessOK = true, has
+	s.mu.Unlock()
+	return has
+}
+
+// rowTypeHasAccessRecord is rowTypeHasAccess for a RecordSource, whose probe
+// needs only the source's endpoint, key and HTTP client.
+func rowTypeHasAccessRecord(ctx context.Context, s *RecordSource) (has, answered bool) {
+	raw, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(),
+		`query RowType($f: String!) { __type(name: $f) { fields { name } } }`,
+		map[string]any{"f": rowTypeName(s.query)})
+	if err != nil {
+		return false, false
+	}
+	var resp struct {
+		Type *struct {
+			Fields []struct {
+				Name string `json:"name"`
+			} `json:"fields"`
+		} `json:"__type"`
+	}
+	if json.Unmarshal(raw, &resp) != nil {
+		return false, false
+	}
+	if resp.Type == nil {
+		return false, true
+	}
+	for _, f := range resp.Type.Fields {
+		if f.Name == "_access" {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// Update edits the row with id, building the engine's update<T>(id: ID!, input:
+// <T>UpdateInput!) mutation from the list query field — the same generic update
+// Source.Update sends. fields is the partial set of changed columns (a record
+// write-back passes the one field it changed).
+func (s *RecordSource) Update(ctx context.Context, id string, fields map[string]any) error {
+	if err := ValidateGraphQLName("table", s.query); err != nil {
+		return err
+	}
+	t := typeRoot(s.query)
+	q := fmt.Sprintf("mutation($id: ID!, $input: %sUpdateInput!){ update%s(id: $id, input: $input){ id } }", t, t)
+	_, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(), q, map[string]any{"id": id, "input": fields})
+	return err
 }
 
 // fetchRecord runs the by-id query and returns the row's fields. A nil row (no
