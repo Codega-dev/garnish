@@ -54,6 +54,12 @@ And on the page itself:
   backend each tab saves by itself, and one failure does not stop the others.
 - A save marks saved what it sent. An edit typed while the request is out stays
   unsaved, and closing the tab asks about it.
+- A save leaves the end of the file as it was. A markdown editor's text never
+  has the file's final newline, so the page remembers how each open file ended
+  and puts that back; a page that had no text yet ends in one newline. The rule
+  is in `app/filetext`, and nothing else converts between a file and its text. A
+  host that compares the two asks `HoldsFile`, and one that reads a file by
+  itself says so with `FileRead` or `MarkSavedAs`.
 - `SavePath`, `ClosePath` and `Reload` act on one open file. `Reload` reads it
   again and leaves a tab with unsaved edits alone.
 - `CacheImage` gives an open document the bytes of an image the host has just
@@ -67,7 +73,9 @@ And on the page itself:
 A session has three things that must name the same document: the channel, the
 backend's path, and the saved bytes. When a peer announces a save, the others
 read the file back through the page's backend and compare its hash with the
-announced one, and they refuse the save when it differs. So a host that puts a
+announced one, and they refuse the save when it differs. Every hash is of the
+file's bytes, final newline and all, and never of the editor's text
+(`collab.Config.SavedBytes`). So a host that puts a
 draft id in the channel must give the page a backend that reads that draft. A
 backend whose writes are based on a version also implements `SavedPeeker`: the
 check then reads the file without making its version the base of the next write,

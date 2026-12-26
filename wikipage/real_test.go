@@ -608,7 +608,7 @@ func (s *story) coEdit() {
 	b.pick("Save all")
 	b.saved()
 	a.until("Eli's page to be saved too", func() bool { return !a.p.HasUnsavedChanges() })
-	if src, _ := s.srv.Source(string(s.draft), page); src != a.ed().Source() || a.notice() != "" {
+	if src, _ := s.srv.Source(string(s.draft), page); src != a.ed().Source()+"\n" || a.notice() != "" {
 		s.Errorf("saved %q, Eli has %q and is told %q", src, a.ed().Source(), a.notice())
 	}
 }
