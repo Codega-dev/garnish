@@ -31,7 +31,7 @@ func checkClaimsOfferedHeight(cfg conformance.Config, widgets []glimcat.Widget, 
 		}
 		h1, h2, ok, starterErr := measureOffered(w)
 		if starterErr != nil {
-			out = append(out, starterFinding(conformance.RuleClaimsHeight, w, starterErr)...)
+			out = append(out, starterFinding(conformance.RuleClaimsHeight, conformance.Blocking, w, starterErr, loc)...)
 			continue
 		}
 		if !ok {
@@ -79,7 +79,7 @@ func measureOffered(w glimcat.Widget) (h1, h2 int, ok bool, starterErr error) {
 	}()
 	widget, err := constructWithStarter(w, "claims-height-"+w.Name)
 	if err != nil {
-		return 0, 0, false, err
+		return 0, 0, false, starterError(err)
 	}
 	h1, h2, ok = measureHeights(widget)
 	return h1, h2, ok, nil

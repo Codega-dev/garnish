@@ -80,7 +80,7 @@ func staleNameEntry(cfg conformance.Config, byName map[string]glimcat.Widget, ru
 	case conformance.RuleMinSize:
 		findings = checkMinSizeFloor(cfg.WithoutExemptions(), []glimcat.Widget{e}, nil)
 	case conformance.RuleClipping:
-		findings = CheckClipping(w, e.Name)
+		findings = checkClippingPreviewed(w, e.Name)
 	default:
 		return nil
 	}

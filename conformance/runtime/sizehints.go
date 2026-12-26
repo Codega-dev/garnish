@@ -40,7 +40,7 @@ func checkMinSizeFloor(cfg conformance.Config, widgets []glimcat.Widget, loc map
 		}
 		sz, ok, starterErr := measureTiny(w)
 		if starterErr != nil {
-			out = append(out, starterFinding(conformance.RuleMinSize, w, starterErr)...)
+			out = append(out, starterFinding(conformance.RuleMinSize, conformance.Advisory, w, starterErr, loc)...)
 			continue
 		}
 		if !ok {
@@ -74,7 +74,7 @@ func measureTiny(w glimcat.Widget) (sz render.Size, ok bool, starterErr error) {
 	}()
 	widget, err := constructWithStarter(w, "min-size-"+w.Name)
 	if err != nil {
-		return render.Size{}, false, err
+		return render.Size{}, false, starterError(err)
 	}
 	sz = widget.Measure(render.Constraints{MinW: 0, MinH: 0, MaxW: 1, MaxH: 1})
 	return sz, true, nil
