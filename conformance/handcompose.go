@@ -120,7 +120,9 @@ func inDeclared(p token.Pos, ranges [][2]token.Pos) bool {
 //
 // A call whose receiver type-checks as something other than a core.Widget
 // (a models.Document edit) is not composition and is not reported; a
-// receiver whose type cannot be resolved is.
+// receiver whose type cannot be resolved is. A call whose receiver is rooted
+// at a standard-library package (time.Now().Add) is not composition either,
+// and that holds even when receiver types cannot be resolved.
 //
 // Severity: an unmarked composition site in a file with no findings-backlog
 // entry, or beyond its entry, is BLOCKING; a listed file's findings within
@@ -206,6 +208,9 @@ func CheckHandCompose(cfg Config) []Finding {
 			if nonWidget[f.Abs][line] {
 				continue
 			}
+			if stdlibRootedReceiver(sel.X, f.AST.Imports) {
+				continue
+			}
 			if sel.Sel.Name == "AddChild" || sel.Sel.Name == "InsertChild" {
 				if fn := enclosingHandComposeFunc(funcs, call); fn != nil && documentDriven(fn, call, f) {
 					continue
@@ -234,6 +239,67 @@ func CheckHandCompose(cfg Config) []Finding {
 		}
 		return append(out, unmarked...)
 	})
+}
+
+// receiverRootIdent returns the root *ast.Ident of expr, stepping through
+// CallExpr.Fun, SelectorExpr.X, ParenExpr.X, IndexExpr.X and
+// IndexListExpr.X. Any other node means no root identifier.
+func receiverRootIdent(expr ast.Expr) *ast.Ident {
+	for {
+		switch e := expr.(type) {
+		case *ast.Ident:
+			return e
+		case *ast.CallExpr:
+			expr = e.Fun
+		case *ast.SelectorExpr:
+			expr = e.X
+		case *ast.ParenExpr:
+			expr = e.X
+		case *ast.IndexExpr:
+			expr = e.X
+		case *ast.IndexListExpr:
+			expr = e.X
+		default:
+			return nil
+		}
+	}
+}
+
+// stdlibImportLocalNames returns the set of local names bound by
+// standard-library imports in imports. The local name is the explicit import
+// name if there is one, otherwise the last element of the import path.
+// Blank and dot imports bind no name and are skipped. An import is
+// standard library when the first element of its path (the part before the
+// first "/") contains no ".".
+func stdlibImportLocalNames(imports []*ast.ImportSpec) map[string]bool {
+	names := map[string]bool{}
+	for _, imp := range imports {
+		path := strings.Trim(imp.Path.Value, `"`)
+		if first, _, _ := strings.Cut(path, "/"); strings.Contains(first, ".") {
+			continue
+		}
+		if imp.Name != nil {
+			if imp.Name.Name == "_" || imp.Name.Name == "." {
+				continue
+			}
+			names[imp.Name.Name] = true
+			continue
+		}
+		names[path[strings.LastIndex(path, "/")+1:]] = true
+	}
+	return names
+}
+
+// stdlibRootedReceiver reports whether the root identifier of expr names a
+// standard-library package imported by the file. Such a call (time.Now().Add)
+// is not composition, and the check is syntactic, so it holds even when
+// receiver types cannot be resolved.
+func stdlibRootedReceiver(expr ast.Expr, imports []*ast.ImportSpec) bool {
+	root := receiverRootIdent(expr)
+	if root == nil {
+		return false
+	}
+	return stdlibImportLocalNames(imports)[root.Name]
 }
 
 // collectComposeDirs returns the directories of the Consumer-tier roots'
