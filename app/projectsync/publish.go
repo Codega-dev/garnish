@@ -182,7 +182,7 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 				mc.Why = whyNoBase
 				break
 			}
-			op.Content, mc.Why = merge(f.Path, base, content[f.Draft], content[f.Main])
+			op.Content, mc.Why = Merge(f.Path, base, content[f.Draft], content[f.Main])
 		}
 		if mc.Why != "" {
 			open.Files = append(open.Files, FileNote{f.Path, mc.Why + " (in this draft and in the main version)"})

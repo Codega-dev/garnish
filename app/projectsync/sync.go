@@ -562,7 +562,7 @@ func (e *Engine) mergeFiles(ctx context.Context, paths []string) (bool, error) {
 		case !haveTheirs:
 			why = whyLarge
 		case haveBase:
-			merged, why = merge(p, baseText, mine, theirText)
+			merged, why = Merge(p, baseText, mine, theirText)
 		}
 		switch {
 		case why != "":
@@ -588,6 +588,7 @@ func (e *Engine) sendAll(ctx context.Context) error {
 	}
 	refused := 0 // commits in a row that came too late
 	raced := 0   // pulls that met with a save
+	torn := 0    // commits that did
 	for round := 0; round < 1000; round++ {
 		c := e.changes()
 		if len(c.send) == 0 {
@@ -614,12 +615,19 @@ func (e *Engine) sendAll(ctx context.Context) error {
 		if len(c.send) == 0 {
 			break
 		}
-		status, err := e.sendPart(ctx, firstPart(c.send, e.cfg.MaxSend), len(c.send), refused < 3)
+		status, err := e.sendPart(ctx, firstPart(c.send, e.cfg.MaxSend), len(c.send), refused < 3, torn < 5)
 		if errors.Is(err, ErrDraftGone) {
 			err = e.draftGone(ctx, err)
 		}
 		if err != nil {
 			return err
+		}
+		if status == tornSave {
+			torn++
+			if err := e.settle(ctx); err != nil {
+				return err
+			}
+			continue
 		}
 		if refused++; status == Committed {
 			refused = 0
@@ -632,7 +640,7 @@ func (e *Engine) sendAll(ctx context.Context) error {
 				return err
 			}
 		}
-		if err := e.scan(); err != nil {
+		if err := e.settle(ctx); err != nil {
 			return err
 		}
 	}
@@ -647,24 +655,18 @@ func (e *Engine) sendAll(ctx context.Context) error {
 // level with the new commit; without it only the files' bases are checked, which
 // always gets through in the end.
 //
+// whole demands that every file still is as it was scanned: else a save came in
+// between, and what goes out would be half of it.
+//
 // **Ensures:** the state names what is sent, and a new draft's name, before the
 // request goes out, so a lost answer is recognised (findNewDraft, reconcile).
-// It answers Committed, Stale or Moved; Stale also when the files changed on the
-// disk under it.
-func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact bool) (string, error) {
+// It answers Committed, Stale, Moved, or tornSave when whole was not to be had and
+// nothing was sent.
+func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, whole bool) (string, error) {
 	req := CommitRequest{Draft: e.st.Draft}
-	sent := part[:0:0]
-	for _, c := range part {
-		op := Op{Path: c.path, Base: c.base, Remove: c.version == ""}
-		if !op.Remove {
-			b, same := e.disk.read(c.path, c.version)
-			if !same {
-				continue // saved again just now: the next round has it
-			}
-			op.Content = b
-		}
-		req.Ops = append(req.Ops, op)
-		sent = append(sent, c)
+	sent := e.readPart(&req, part)
+	if len(sent) < len(part) && whole {
+		return tornSave, nil
 	}
 	if len(sent) == 0 {
 		return Committed, nil
@@ -746,6 +748,29 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact bool
 		}
 	}
 	return Committed, e.save()
+}
+
+// tornSave is an answer of sendPart.
+const tornSave = "torn"
+
+// readPart puts part into req, without the files that were saved again since the
+// scan, and returns what it put there.
+func (e *Engine) readPart(req *CommitRequest, part []change) (sent []change) {
+	e.disk.mu.Lock()
+	defer e.disk.mu.Unlock()
+	for _, c := range part {
+		op := Op{Path: c.path, Base: c.base, Remove: c.version == ""}
+		if !op.Remove {
+			b, same := e.disk.read(c.path, c.version)
+			if !same {
+				continue
+			}
+			op.Content = b
+		}
+		req.Ops = append(req.Ops, op)
+		sent = append(sent, c)
+	}
+	return sent
 }
 
 // setAside handles a refusal that is about single files, so that they do not

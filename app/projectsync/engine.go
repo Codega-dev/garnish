@@ -49,6 +49,10 @@ type Config struct {
 	// replacing would be lost.
 	Swap func(tmp, path string, old fs.FileInfo) (bool, error)
 
+	// OnStatus has the terms of Engine.OnStatus, and is called from the start, so
+	// that it sees the files arrive while Open loads them. Nil: nobody listens.
+	OnStatus func(Status)
+
 	// MaxFile is the size up to which files are loaded and sent (default 5 MiB,
 	// the server's own limit for one answer).
 	MaxFile int64
@@ -161,6 +165,7 @@ type Engine struct {
 	retry   time.Time
 
 	poke     chan struct{}
+	refresh  chan struct{}
 	noted    noted
 	visible  chan bool
 	pub      publisher
@@ -192,8 +197,45 @@ var open sync.Map
 // server's when the project cannot be loaded; there is no engine, what was
 // loaded stays for the next try.
 func Open(ctx context.Context, cfg Config) (*Engine, error) {
-	if cfg.Remote == nil || cfg.Root == "" || cfg.State == "" {
-		return nil, errors.New("projectsync: Root, State and Remote are required")
+	if cfg.Remote == nil {
+		return nil, errors.New("projectsync: Remote is required")
+	}
+	e, err := openFolder(cfg)
+	if err != nil {
+		return nil, err
+	}
+	err = e.do(ctx, PhaseOpening, func(ctx context.Context) error {
+		err := e.pull(ctx, true)
+		if err != nil && e.st.Loaded && ctx.Err() == nil {
+			e.note(err)
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		e.Close()
+		return nil, err
+	}
+	return e, nil
+}
+
+// Unsent lists the files of a project that is not open whose changes are not on
+// the server, by path. It asks no server (cfg needs no Remote).
+//
+// **On error:** as Open; there may be changes then.
+func Unsent(cfg Config) ([]string, error) {
+	e, err := openFolder(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer e.Close()
+	return e.changes().waiting, nil
+}
+
+// openFolder is the part of Open that needs no server.
+func openFolder(cfg Config) (*Engine, error) {
+	if cfg.Root == "" || cfg.State == "" {
+		return nil, errors.New("projectsync: Root and State are required")
 	}
 	if cfg.Project != "" && unsafePath(cfg.Project) != "" {
 		return nil, fmt.Errorf("projectsync: %q is not a folder of the repository", cfg.Project)
@@ -213,19 +255,22 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 		return nil, ErrAlreadyOpen
 	}
 	e := &Engine{
-		cfg: cfg, op: make(chan struct{}, 1), poke: make(chan struct{}, 1), visible: make(chan bool, 1),
+		cfg: cfg, op: make(chan struct{}, 1), poke: make(chan struct{}, 1), refresh: make(chan struct{}, 1), visible: make(chan bool, 1),
 		blocked: map[string]string{}, refused: map[string]string{}, file: stateFile{path: cfg.State},
 		disk: newDisk(cfg.Root, scope{cfg.Project}, cfg.Settle, cfg.Swap),
 	}
 	e.ctx, e.stop = context.WithCancel(context.Background())
-	if err := e.load(ctx); err != nil {
+	if cfg.OnStatus != nil {
+		e.OnStatus(cfg.OnStatus)
+	}
+	if err := e.load(); err != nil {
 		e.Close()
 		return nil, err
 	}
 	return e, nil
 }
 
-func (e *Engine) load(ctx context.Context) error {
+func (e *Engine) load() error {
 	st, raw, err := loadState(e.cfg.State)
 	fresh := errors.Is(err, errNoState)
 	switch {
@@ -247,17 +292,7 @@ func (e *Engine) load(ctx context.Context) error {
 	}
 	e.finishWrites()
 	e.restoreLost(!fresh && raw == nil)
-	if err := e.save(); err != nil {
-		return err
-	}
-	return e.do(ctx, PhaseOpening, func(ctx context.Context) error {
-		err := e.pull(ctx, true)
-		if err != nil && e.st.Loaded && ctx.Err() == nil {
-			e.note(err)
-			return nil
-		}
-		return err
-	})
+	return e.save()
 }
 
 // finishWrites settles what a crash left open: a file that has the version the
@@ -400,6 +435,27 @@ func (e *Engine) NotifyChanged() {
 	}
 }
 
+// Exclusive runs fn, which reads or writes files of the folder, as one step for
+// the engine: meanwhile it neither looks at the folder nor writes in it. So what
+// fn writes is sent together, and a file fn has just read is still the same when
+// it writes it. fn is short and calls no method of the engine but NotifyChanged.
+// Exclusive waits at most for a look at the folder, never for the server, so the
+// UI may call it.
+func (e *Engine) Exclusive(fn func() error) error {
+	e.disk.mu.Lock()
+	defer e.disk.mu.Unlock()
+	return fn()
+}
+
+// Refresh has Run ask the server for changes now instead of at the next round,
+// if anybody is looking (SetVisible). It returns at once.
+func (e *Engine) Refresh() {
+	select {
+	case e.refresh <- struct{}{}:
+	default:
+	}
+}
+
 // SetVisible says whether anybody is looking. Hidden, the server is not asked
 // for changes by others; coming back asks at once. It returns at once. An
 // engine starts visible.
@@ -451,6 +507,9 @@ func (e *Engine) Run(ctx context.Context) {
 			}
 			visible = v
 			continue
+		case <-e.refresh:
+			pullAt = time.Now()
+			continue
 		case <-e.poke:
 			// The last change starts the clock again, but not for ever.
 			e.noted.mu.Lock()
@@ -470,7 +529,7 @@ func (e *Engine) Run(ctx context.Context) {
 			e.noted.first = time.Time{}
 			e.noted.mu.Unlock()
 			_ = e.do(ctx, PhaseSending, func(ctx context.Context) error {
-				if err := e.scan(); err != nil {
+				if err := e.settle(ctx); err != nil {
 					return err
 				}
 				return e.sendAll(ctx)

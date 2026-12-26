@@ -96,10 +96,16 @@ func (c *client) remove(p string) {
 func (c *client) files() map[string]string {
 	out := map[string]string{}
 	err := filepath.WalkDir(c.cfg.Root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+		if errors.Is(err, fs.ErrNotExist) || err == nil && !d.Type().IsRegular() {
+			return nil // a file that Run has just renamed or removed
+		}
+		if err != nil {
 			return err
 		}
 		b, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		rel, _ := filepath.Rel(c.cfg.Root, p)
 		out[filepath.ToSlash(rel)] = string(b)
 		return err
