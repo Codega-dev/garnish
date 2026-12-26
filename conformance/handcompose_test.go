@@ -394,8 +394,10 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 
 	fence := filepath.Join(garnishRoot, "pages", "configure_data_fence.go")
 	inspector := filepath.Join(garnishRoot, "pages", "inspector_record.go")
+	images := filepath.Join(garnishRoot, "wikipage", "wikifake", "images.go")
 	fenceLine := composeCallLine(t, fence, `doc.AddChild("root"`)
 	inspectorLine := composeCallLine(t, inspector, "doc.AddChild(stepperID")
+	imagesLine := composeCallLine(t, images, "time.Now().Add(linkLife)")
 
 	got := CheckHandCompose(cfg)
 	for _, f := range got {
@@ -405,12 +407,15 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 		if f.File == inspector && f.Line == inspectorLine {
 			t.Errorf("models.Document edit at %s:%d reported: %+v", inspector, f.Line, f)
 		}
+		if f.File == images && f.Line == imagesLine {
+			t.Errorf("time.Time.Add at %s:%d reported: %+v", images, f.Line, f)
+		}
 	}
 	// The signature check itself, on the real tree: the resolver
 	// type-checks the whole pages package (with the shots tag), so
 	// bugs_shot.go's col.AddChild — col is an *inputs.Container — must not
-	// be recorded non-widget, while the two models.Document edits above must
-	// be.
+	// be recorded non-widget, while the two models.Document edits and
+	// images.go's time.Time.Add above must be.
 	shot := filepath.Join(garnishRoot, "pages", "bugs_shot.go")
 	shotLine := composeCallLine(t, shot, "col.AddChild(")
 	nonWidget := handComposeNonWidget(collectComposeDirs(cfg), cfg.CompositionCalls)
@@ -422,6 +427,9 @@ func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
 	}
 	if !nonWidget[inspector][inspectorLine] {
 		t.Errorf("models.Document edit at %s:%d not recorded non-widget", inspector, inspectorLine)
+	}
+	if !nonWidget[images][imagesLine] {
+		t.Errorf("time.Time.Add at %s:%d not recorded non-widget", images, imagesLine)
 	}
 }
 
