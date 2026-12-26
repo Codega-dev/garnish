@@ -68,7 +68,6 @@ var handComposeFindingsBacklog = map[string]int{
 	"cards/options_form.go":             2,
 	"cards/page_design.go":              3,
 	"cards/page_design_annotator.go":    1,
-	"cards/review_panel.go":             3,
 	"cards/staged.go":                   2,
 	"cards/ticket_chat_panel.go":        1,
 	"cards/ticket_runs_panel.go":        2,
