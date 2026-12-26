@@ -133,6 +133,12 @@ type ReviewAction struct {
 // index, by design — so a host can advance on any answer without caring
 // which one it was.
 func (panel *ReviewPanel) SetActions(actions []ReviewAction) {
+	panel.rebuildActions(actions)
+}
+
+// rebuildActions rebuilds the action group from the caller's buttons. It is
+// unexported so the wrappers can install a row without a .SetActions( call.
+func (panel *ReviewPanel) rebuildActions(actions []ReviewAction) {
 	g := panel.actionGroup
 	if g == nil {
 		return
@@ -240,16 +246,13 @@ func (panel *ReviewPanel) Alert() *inputs.NotificationList { return panel.alert 
 // file predates it; the Review page binds its ask service to it.
 func (panel *ReviewPanel) Chat() *inputs.Chat { return panel.chat }
 
-// ShowMessage shows an informational message in the panel banner. It uses
-// SetBody so the rendered label stays in sync — a direct Body write sizes
-// the banner but leaves the text stale.
+// ShowMessage shows an informational message in the panel banner, through
+// ShowInfo so the rendered label stays in sync.
 func (panel *ReviewPanel) ShowMessage(msg string) {
 	if panel.alert == nil {
 		return
 	}
-	panel.alert.SetSeverity(inputs.NoticeInfo)
-	panel.alert.SetBody(msg)
-	panel.alert.Show()
+	panel.alert.ShowInfo(msg)
 }
 
 // ShowError shows an error message in the panel banner.
@@ -575,28 +578,28 @@ func itoa(i int) string {
 
 // SetTrainingActions installs the visual question row.
 func (panel *ReviewPanel) SetTrainingActions(left, right, next func()) {
-	panel.SetActions(TrainingActions(left, right, next))
+	panel.rebuildActions(TrainingActions(left, right, next))
 }
 
 // SetMutantActions installs the preview pair row.
 func (panel *ReviewPanel) SetMutantActions(preview, stop, next func()) {
-	panel.SetActions(MutantActions(preview, stop, next))
+	panel.rebuildActions(MutantActions(preview, stop, next))
 }
 
 // SetClaimActions installs the claim row.
 func (panel *ReviewPanel) SetClaimActions(keep func(), relabel func(idx int), drop, prev, next func(), names []string) {
-	panel.SetActions(ClaimActions(keep, relabel, drop, prev, next, names))
+	panel.rebuildActions(ClaimActions(keep, relabel, drop, prev, next, names))
 }
 
 // SetTextActions installs the SFT decide row.
 func (panel *ReviewPanel) SetTextActions(keep, toReal, toFP, drop, prev, next func()) {
-	panel.SetActions(TextActions(keep, toReal, toFP, drop, prev, next))
+	panel.rebuildActions(TextActions(keep, toReal, toFP, drop, prev, next))
 }
 
 // SetTicketDecision labels the decision pair for the ticket workflow state,
 // or clears it when nobody decides here.
 func (panel *ReviewPanel) SetTicketDecision(state string, decide func(yes bool)) {
-	panel.SetActions(TicketDecisionActions(state, decide))
+	panel.rebuildActions(TicketDecisionActions(state, decide))
 }
 
 // SetFinding is the single text entry: finding, oracle, votes. Callers use
@@ -613,15 +616,12 @@ func (panel *ReviewPanel) SetFinding(finding, oracle, votes string) {
 	}
 }
 
-// SetPremise writes the evidence premise label above the card body, creating
-// it once when missing (claims and text modes share one label), and shows it.
+// SetPremise writes the evidence premise label declared in Build, and shows
+// it. No-op when the label is missing.
 func (panel *ReviewPanel) SetPremise(s string) {
 	lbl, ok := core.FindByID(panel, "review-premise").(*inputs.Label)
 	if !ok {
-		lbl = inputs.NewLabel("review-premise", "")
-		lbl.Wrap = true
-		kids := append([]core.Widget{lbl}, panel.Children()...)
-		panel.Base().SetChildren(kids)
+		return
 	}
 	lbl.SetText(s)
 	lbl.Base().SetVisible(true)
