@@ -38,7 +38,6 @@ var exemptionCeiling = map[string]int{
 	"catalog-drift":         1,
 	"children-draw-pairing": 1,
 	"redundant-chrome":      1,
-	"literal-shape-role":    1,
 	"min-size-floor":        13,
 	"clipping":              1,
 	"claims-offered-height": 2,
