@@ -121,9 +121,11 @@ func e2e(ctx context.Context, omni, shots, run string, command []string) (err er
 		}
 		handoff = wikireal.HandoffFile(dir)
 	} else {
-		own, err := platform.UserCacheDir()
-		if err != nil {
-			return err
+		var own string
+		if runtime.GOOS == "windows" || runtime.GOOS == "plan9" {
+			if own, err = platform.UserCacheDir(); err != nil {
+				return err
+			}
 		}
 		handoff = wikireal.HandoffFile(childrenCacheDir(runtime.GOOS, home, own))
 	}
