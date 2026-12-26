@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"example.com/garnish/internal/testwait"
 )
 
 // omni answers as the server's /auth/ routes do.
@@ -219,16 +221,14 @@ func TestProveCancelled(t *testing.T) {
 	to := back(t, get(t, "browser", opened))
 	cancel()
 	cancel()
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+	testwait.Until(t, 5*time.Second, "nothing to listen", func() bool {
 		res, err := http.Get(to + "?signing_proof=late")
-		if err != nil {
-			break
+		if err == nil {
+			res.Body.Close()
 		}
-		res.Body.Close()
-		if time.Now().After(end) {
-			t.Fatal("it still listens")
-		}
-	}
+		return err != nil
+	})
+
 	if len(over) != 0 {
 		t.Errorf("told %+v", <-over)
 	}
