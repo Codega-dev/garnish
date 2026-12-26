@@ -16,12 +16,19 @@ import (
 // New Project wizard writes it for existing-server projects); projects
 // without one use the global appsettings ServerURL.
 //
+// The browser build talks to the server its page came from, whatever a project
+// says: that server holds the project itself (app/serverproject), and the page's
+// content security policy lets it reach no other.
+//
 // The bearer still comes from app settings in all cases — one SSO identity
 // across servers — so a per-server operator token is not supported.
 
 var (
 	projectMu  sync.RWMutex
 	projectDir string
+
+	// projectsBind is false in the browser build. Tests set it to pose as that.
+	projectsBind = !appsettings.InBrowser()
 )
 
 // SetProjectDir binds subsequent server resolution to dir's
@@ -40,10 +47,10 @@ func ProjectDir() string {
 }
 
 // ServerURLForProject reads dir's server binding. Empty when the file is
-// missing, unreadable, invalid, or blank — the caller falls back to the
-// app-global setting.
+// missing, unreadable, invalid, or blank, and always in the browser build —
+// the caller falls back to the app-global setting.
 func ServerURLForProject(dir string) string {
-	if dir == "" {
+	if dir == "" || !projectsBind {
 		return ""
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "configs", "server.json"))

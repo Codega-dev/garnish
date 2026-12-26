@@ -1,0 +1,161 @@
+package serverproject
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"example.com/garnish/app/projectfs"
+	"example.com/garnish/app/projectsync"
+)
+
+// Explain says in plain words what an error of this package, app/projectsync or
+// app/projectfs means for the person, "" for nil and for what they canceled.
+func Explain(err error) string {
+	var remote *projectsync.RemoteError
+	var unsent *projectsync.UnsentError
+	var busy *projectsync.BusyError
+	switch {
+	case err == nil, errors.Is(err, context.Canceled):
+		return ""
+	case errors.As(err, &busy):
+		return "Save or close " + names(busy.Paths) + " first: there are edits that are not saved."
+	case errors.As(err, &unsent):
+		return unsentText(unsent.Files)
+	case errors.Is(err, projectfs.ErrOtherTab):
+		return "This browser has your projects open in another tab. Close that tab, then try again."
+	case errors.As(err, &remote) && strings.Contains(remote.Message, "no plugin registered") && !errors.Is(err, projectsync.ErrTooOld):
+		return "This server keeps no projects: its git plugin is not installed or not running."
+	case errors.Is(err, projectsync.ErrTooOld):
+		return "The git plugin of this server is too old for projects in the browser. Whoever runs the server has to update it."
+	case errors.Is(err, projectsync.ErrSignedOut):
+		return "The server no longer accepts your sign-in. Sign out and in again."
+	case errors.Is(err, projectsync.ErrDenied):
+		return "Your account may not do this with the projects on this server. Ask whoever runs it for access to the git plugin."
+	case errors.Is(err, projectsync.ErrDraftGone):
+		return "Somebody published or discarded this draft. Your changes are kept here."
+	case errors.Is(err, projectsync.ErrOffline):
+		return "The server does not answer at the moment."
+	case errors.Is(err, projectsync.ErrRefused) && remote != nil:
+		return "The server refused: " + remote.Message
+	case errors.Is(err, projectsync.ErrNothingToPublish):
+		return "There is nothing to publish."
+	case errors.Is(err, projectsync.ErrNoConflict):
+		return "This conflict is settled already."
+	case errors.Is(err, ErrExists):
+		return "The repository has a folder of this name already. Choose another name."
+	case errors.Is(err, ErrNoCopy):
+		return "This browser has no place for projects at the moment."
+	case errors.Is(err, context.DeadlineExceeded):
+		return "The server took too long to answer."
+	}
+	return err.Error()
+}
+
+func unsentText(files []projectsync.FileNote) string {
+	var parts []string
+	for i, f := range files {
+		if i == 3 {
+			parts = append(parts, fmt.Sprintf("and %d more", len(files)-i))
+			break
+		}
+		parts = append(parts, f.Path+": "+f.Why)
+	}
+	return Count(len(files), "file") + " must be settled first. " + strings.Join(parts, "; ") + "."
+}
+
+func names(paths []string) string {
+	if len(paths) > 3 {
+		return strings.Join(paths[:3], ", ") + fmt.Sprintf(" and %d more", len(paths)-3)
+	}
+	return strings.Join(paths, ", ")
+}
+
+// Count is n and a noun: "1 file", "2 files".
+func Count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// Tone is how much a Line asks for the person's attention.
+type Tone int
+
+// The tones.
+const (
+	Calm    Tone = iota
+	Working      // it will pass
+	Warning      // the person has to know, or to do something
+)
+
+// Line is where the open project stands, for the status beside its name.
+type Line struct {
+	Text string // a few words
+	Why  string // a sentence, may be ""
+	Tone Tone
+}
+
+// Line sums the state up. Its Text is "" when there is nothing to say: nobody is signed
+// in, or no project is open and none is being opened.
+func (s State) Line() Line {
+	y := s.Sync
+	waiting := Count(len(y.Waiting), "change") + " waiting"
+	switch {
+	case s.Opening != nil && s.Opening.ToLoad > 0:
+		return Line{fmt.Sprintf("Loading %d of %d", s.Opening.Loaded, s.Opening.ToLoad), "Loading " + title(s.Opening.Folder), Working}
+	case s.Opening != nil:
+		return Line{"Opening…", "Opening " + title(s.Opening.Folder), Working}
+	case errors.Is(s.NoCopy, projectfs.ErrOtherTab):
+		return Line{"Open in another tab", Explain(s.NoCopy), Warning}
+	case s.NoCopy != nil:
+		return Line{"No projects", Explain(s.NoCopy), Warning}
+	case s.Project == nil:
+		return Line{}
+	case s.Unstored:
+		return Line{Count(len(y.Waiting), "change") + " only in this tab", "This browser stores nothing at the moment" + because(s.Storage) + ". Do not close the tab before the changes are sent.", Warning}
+	case len(y.Conflicts) > 0:
+		return Line{Count(len(y.Conflicts), "conflict"), "Somebody else changed the same files. Choose for each which version stays.", Warning}
+	case len(y.Missing) > 0:
+		return Line{Count(len(y.Missing), "missing file"), "Many files disappeared at once. Say whether they are to be deleted.", Warning}
+	case errors.Is(y.Err, projectsync.ErrDraftGone):
+		return Line{"The draft is gone", Explain(y.Err), Warning}
+	case errors.Is(y.Err, projectsync.ErrDenied) && len(y.Waiting) > 0:
+		return Line{"Not allowed to save", "Your account may read this project but not change it. The changes stay in this browser.", Warning}
+	case y.Phase == projectsync.PhasePublishing:
+		return Line{"Publishing…", "", Working}
+	case y.Phase == projectsync.PhaseSending && y.Err == nil && len(y.Waiting) > 0:
+		return Line{"Sending…", "", Working}
+	case y.Err != nil && len(y.Waiting) > 0:
+		return Line{waiting, Explain(y.Err) + " The changes are kept in this browser and sent as soon as it can be done.", Warning}
+	case len(y.Unsendable) > 0:
+		return Line{Count(len(y.Unsendable), "file") + " not sent", y.Unsendable[0].Path + ": " + y.Unsendable[0].Why, Warning}
+	case len(y.Waiting) > 0:
+		return Line{"Sending…", waiting, Working}
+	}
+	why := ""
+	if y.Err != nil {
+		why = Explain(y.Err) + " You see the project as this browser had it last."
+	} else if s.Storage != nil {
+		why = "This browser stores nothing at the moment" + because(s.Storage) + ", but everything is on the server."
+	}
+	if y.Draft == "" {
+		return Line{"Main version", why, Calm}
+	}
+	return Line{"Saved to draft " + y.Draft, why, Calm}
+}
+
+func because(err error) string {
+	if err == nil {
+		return ""
+	}
+	return " (" + err.Error() + ")"
+}
+
+func title(folder string) string {
+	if folder == "" {
+		return "the project"
+	}
+	return folder
+}
