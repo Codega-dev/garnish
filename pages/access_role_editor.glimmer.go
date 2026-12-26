@@ -14,14 +14,6 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// editorActionColumnWidth is the fixed width of every action column in
-// every section table, wide enough for "Live updates".
-const editorActionColumnWidth = 120
-
-func editorActionColumn(title string) inputs.TreeColumn {
-	return inputs.TreeColumn{Title: title, Sizing: inputs.ColumnFixed, Width: editorActionColumnWidth, Align: inputs.ColumnAlignCenter, Resizable: true}
-}
-
 // Build lays out this widget's initial child tree. Garnish reads and
 // rewrites this method in place — anything else in the file (the struct
 // definition, helpers, comments, imports you've added) is preserved.
@@ -42,18 +34,18 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_chip_group := inputs.NewChip("editor-chip-group", "")
 	editor_chip_group.SetChipVariant(inputs.ChipSoft)
 	editor_chip_group.SetChipSize(inputs.ChipSizeSmall)
-	editor_chip_group.Color = inputs.ToneNeutral.WidgetColor()
+	editor_chip_group.Color = inputs.WidgetColorDefault
 	editor_chips.AddChild(editor_chip_group)
 	editor_chip_held := inputs.NewChip("editor-chip-held", "")
 	editor_chip_held.SetChipVariant(inputs.ChipSoft)
 	editor_chip_held.SetChipSize(inputs.ChipSizeSmall)
-	editor_chip_held.Color = inputs.ToneNeutral.WidgetColor()
+	editor_chip_held.Color = inputs.WidgetColorDefault
 	editor_chips.AddChild(editor_chip_held)
 	editor_chip_template := inputs.NewChip("editor-chip-template", "")
 	editor_chip_template.SetVisible(false)
 	editor_chip_template.SetChipVariant(inputs.ChipSoft)
 	editor_chip_template.SetChipSize(inputs.ChipSizeSmall)
-	editor_chip_template.Color = inputs.ToneNeutral.WidgetColor()
+	editor_chip_template.Color = inputs.WidgetColorDefault
 	editor_chips.AddChild(editor_chip_template)
 	editor_header.AddChild(editor_chips)
 	accessRoleEditor.AddChild(editor_header)
@@ -74,41 +66,24 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_grid.OverflowY = inputs.OverflowAuto
 	editor_grid.SetStretch(1, 1)
 	editor_data := inputs.NewTree("editor-data")
+	editor_data.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Data", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "View", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Edit", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Delete", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Live updates", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Move", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Assign", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Owner", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_data.SuppressHierarchy = true
 	editor_data.HideRoot = true
-	editor_data.SetColumns([]inputs.TreeColumn{
-		{Title: "Data", Sizing: inputs.ColumnStretch, Resizable: true},
-		editorActionColumn("View"), editorActionColumn("Edit"), editorActionColumn("Delete"),
-		editorActionColumn("Live updates"), editorActionColumn("Move"), editorActionColumn("Assign"), editorActionColumn("Owner"),
-	})
-	editor_data.SetSource(&inputs.SliceSource[editorGridRow]{})
 	editor_grid.AddChild(editor_data)
 	editor_handlers := inputs.NewTree("editor-handlers")
+	editor_handlers.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Handlers", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Run", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_handlers.SuppressHierarchy = true
 	editor_handlers.HideRoot = true
-	editor_handlers.SetColumns([]inputs.TreeColumn{
-		{Title: "Handlers", Sizing: inputs.ColumnStretch, Resizable: true},
-		editorActionColumn("Run"),
-	})
-	editor_handlers.SetSource(&inputs.SliceSource[editorGridRow]{})
 	editor_grid.AddChild(editor_handlers)
 	editor_channels := inputs.NewTree("editor-channels")
+	editor_channels.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Channels", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Publish", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}, inputs.TreeColumn{Title: "Listen", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_channels.SuppressHierarchy = true
 	editor_channels.HideRoot = true
-	editor_channels.SetColumns([]inputs.TreeColumn{
-		{Title: "Channels", Sizing: inputs.ColumnStretch, Resizable: true},
-		editorActionColumn("Publish"), editorActionColumn("Listen"),
-	})
-	editor_channels.SetSource(&inputs.SliceSource[editorGridRow]{})
 	editor_grid.AddChild(editor_channels)
 	editor_special := inputs.NewTree("editor-special")
+	editor_special.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Special", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Allow", Sizing: inputs.ColumnFixed, Width: 120, Resizable: true, Align: inputs.ColumnAlignCenter}})
 	editor_special.SuppressHierarchy = true
 	editor_special.HideRoot = true
-	editor_special.SetColumns([]inputs.TreeColumn{
-		{Title: "Special", Sizing: inputs.ColumnStretch, Resizable: true},
-		editorActionColumn("Allow"),
-	})
-	editor_special.SetSource(&inputs.SliceSource[editorGridRow]{})
 	editor_grid.AddChild(editor_special)
 	editor_other_note := inputs.NewLabel("editor-other-note", "Rules about things not listed above. They are kept as they are.")
 	editor_other_note.SetVisible(false)
@@ -119,7 +94,6 @@ func (accessRoleEditor *AccessRoleEditor) Build() {
 	editor_other.SetVisible(false)
 	editor_other.SuppressHierarchy = true
 	editor_other.HideRoot = true
-	editor_other.SetSource(&inputs.SliceSource[editorOtherRow]{})
 	editor_grid.AddChild(editor_other)
 	editor_body.AddChild(editor_grid)
 	editor_side := inputs.NewContainer("editor-side")
