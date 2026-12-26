@@ -23,12 +23,13 @@ import (
 // then by line.
 //
 // The cache is keyed by the sorted set of module directories under
-// resolution plus a fingerprint of the non-test .go files directly in
-// each of those directories (path, size and modification time). A call
-// whose key differs from the cached entry for that directory set — a
-// different directory set, or an edited source file — resolves again, so
-// the line-keyed result always follows the source it describes. At most
-// one entry is kept per directory set.
+// resolution, the sorted composition-call names, and a fingerprint of
+// the non-test .go files directly in each of those directories (path,
+// size and modification time). A call whose key differs from a cached
+// entry — a different directory set, a different call set, or an edited
+// source file — resolves again, so the line-keyed result always follows
+// the source it describes. At most one entry is kept per directory set
+// and call set.
 //
 // The resolver runs the `go` command through golang.org/x/tools/go/packages,
 // which a browser has no `go` command for — so this file is compiled out of
@@ -44,7 +45,8 @@ type composeReceiverTypes struct {
 	// resolve is the resolver for this value; nil means
 	// resolveComposeReceiverTypes. Tests replace it on values they own.
 	resolve func(dirs []string, calls map[string]bool) map[string]map[int]bool
-	// entries holds at most one entry per sorted module-directory set.
+	// entries holds at most one entry per sorted module-directory set and
+	// call set.
 	entries map[string]*composeCacheEntry
 }
 
@@ -58,8 +60,9 @@ type composeCacheEntry struct {
 }
 
 // load resolves the receiver types of the composition calls under dirs,
-// reusing a cached resolution only when the sorted module-directory set
-// and the fingerprint of its non-test .go files are unchanged. It reports
+// reusing a cached resolution only when the sorted module-directory set,
+// the sorted call names and the fingerprint of its non-test .go files are
+// unchanged. It reports
 // whether at least one dir was inside a Go module. Directories outside a
 // Go module can never be type-checked and are dropped before keying: when
 // every dir is dropped, load returns false without reading or writing the
@@ -70,6 +73,7 @@ func (c *composeReceiverTypes) load(dirs []string, calls map[string]bool) (map[s
 	seen := map[string]bool{}
 	var moduleDirs []string
 	for _, dir := range dirs {
+		dir = normalizeComposePath(dir)
 		if seen[dir] || composeModuleRoot(dir) == "" {
 			continue
 		}
@@ -81,7 +85,10 @@ func (c *composeReceiverTypes) load(dirs []string, calls map[string]bool) (map[s
 	}
 	sort.Strings(moduleDirs)
 	fingerprint := composeFingerprint(moduleDirs)
-	key := strings.Join(moduleDirs, "\x00")
+	// The entry key carries the sorted call names so the same directory
+	// set resolved for a different call set does not reuse a result
+	// computed for other names.
+	key := strings.Join(moduleDirs, "\x00") + "\x00" + strings.Join(sortedCallNames(calls), "\x00")
 
 	c.mu.Lock()
 	if c.entries == nil {
@@ -104,6 +111,17 @@ func (c *composeReceiverTypes) load(dirs []string, calls map[string]bool) (map[s
 	entry.result = resolve(moduleDirs, calls)
 	close(entry.done)
 	return entry.result, true
+}
+
+// sortedCallNames returns the call names in sorted order, so the cache key
+// does not depend on map iteration order.
+func sortedCallNames(calls map[string]bool) []string {
+	names := make([]string, 0, len(calls))
+	for name := range calls {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // composeFingerprint returns a string identifying the non-test .go files
@@ -148,7 +166,8 @@ func composeFingerprint(dirs []string) string {
 // handComposeNonWidget returns the composition call sites under dirs whose
 // receiver type-checked as something other than a glimmer core.Widget (a
 // model edit, not widget composition), resolving them when the cached
-// entry for the directory set no longer matches the current sources.
+// entry for the directory set and call set no longer matches the current
+// sources.
 // A nil result means nothing was recorded: every call stays flagged. When
 // no dir is inside a Go module, load drops the whole set and this returns
 // nil without reading or writing the cache.
@@ -243,10 +262,11 @@ func resolveComposeReceiverTypes(dirs []string, calls map[string]bool) map[strin
 					return true
 				}
 				pos := pkg.Fset.Position(sel.Sel.Pos())
-				if out[pos.Filename] == nil {
-					out[pos.Filename] = map[int]bool{}
+				key := normalizeComposePath(pos.Filename)
+				if out[key] == nil {
+					out[key] = map[int]bool{}
 				}
-				out[pos.Filename][pos.Line] = true
+				out[key][pos.Line] = true
 				return true
 			})
 		}
@@ -314,6 +334,26 @@ func composeWidgetType(pkgs []*packages.Package) types.Type {
 		}
 	}
 	return nil
+}
+
+// normalizeComposePath returns the one form both sides of the nonWidget
+// lookup use: a cleaned, absolute, symlink-resolved path. The resolver keys
+// by packages' pos.Filename (absolute, from the module root) while
+// CheckHandCompose looks up parsedFile.Abs, the WalkDir path built from
+// cfg.Roots — a relative or ".."-carrying garnishRoot makes those differ, so
+// a recorded non-widget call (Notice.SetBody(string)) stayed flagged. EvalSymlinks
+// also folds a root reached through a symlink. A path that cannot be made
+// absolute or resolved falls back to its cleaned form.
+func normalizeComposePath(p string) string {
+	if !filepath.IsAbs(p) {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	}
+	return filepath.Clean(p)
 }
 
 // composeModuleRoot walks up from dir to the go.mod that roots its module,

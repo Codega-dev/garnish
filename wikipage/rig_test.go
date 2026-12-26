@@ -243,10 +243,8 @@ func (r *rig) notice() string {
 
 func (r *rig) rows(id string) []string {
 	var out []string
-	if root := r.widget(id).(*inputs.Tree).Root(); root != nil {
-		for _, c := range root.Children {
-			out = append(out, c.Label)
-		}
+	for _, n := range r.widget(id).(*inputs.Tree).VisibleNodes() {
+		out = append(out, n.Label)
 	}
 	return out
 }
