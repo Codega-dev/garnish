@@ -320,6 +320,7 @@ func (p *Page) merge(file string) {
 				return
 			}
 			pk.Adopt()
+			p.docs.FileRead(file, pk.Data)
 			delete(p.problems, file)
 			if len(res.MetaClashes) > 0 || ed.UnresolvedClashes() > 0 {
 				p.problems[file] = p.clashNotice(file)
@@ -531,7 +532,7 @@ func (p *Page) checkPage(file string, wait bool) {
 			return
 		}
 		base, known := view.BaseVersion(file)
-		if err == nil && (pk.Version == base || ed.IsDirty() || ed.Source() == string(pk.Data) || p.docs.CoEditors(file) > 0) {
+		if err == nil && (pk.Version == base || ed.IsDirty() || p.docs.HoldsFile(file, pk.Data) || p.docs.CoEditors(file) > 0) {
 			// The text stays, so its comments are read by themselves. Otherwise
 			// they come with the new text, or an accepted suggestion would show as
 			// taken back in between.
@@ -545,10 +546,10 @@ func (p *Page) checkPage(file string, wait bool) {
 		case p.saving[file] > 0:
 			later()
 			return
-		case ed.Source() == string(pk.Data):
+		case p.docs.HoldsFile(file, pk.Data):
 			// The same text by another way: a co-editor saved it, or our own save.
 			pk.Adopt()
-			ed.MarkSavedAs(string(pk.Data))
+			p.docs.MarkSavedAs(file, pk.Data)
 			delete(p.problems, file)
 		case wait && p.docs.CoEditors(file) > 0:
 			later() // their edits reach this tab by co-editing

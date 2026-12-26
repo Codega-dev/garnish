@@ -80,6 +80,10 @@ type Config struct {
 	// bytes ReadSaved read are the ones the peer announced, and this document
 	// holds everything in them. May be nil.
 	OnAdopted func(saved []byte)
+	// SavedBytes is the file that a save of text writes, for a host whose files
+	// hold more than the editor's text (a final newline). Every hash is of these
+	// bytes. Nil means the text itself.
+	SavedBytes func(text string) []byte
 	// AllowUnstampedPeers accepts relay deliveries with no server-stamped
 	// actor. Off by default: production relays always stamp, so only tests
 	// and the development relay may enable it.
@@ -316,6 +320,16 @@ func (s *Session) OnSaved(saved []byte) {
 			s.enqueue(encodeEpoch(epoch, hash))
 		}
 	})
+}
+
+// baselineHash is the savedHash of the file this editor's text was last saved
+// in or read from.
+func (s *Session) baselineHash() string {
+	text := s.ed.SavedSource()
+	if s.cfg.SavedBytes != nil {
+		return savedHash(s.cfg.SavedBytes(text))
+	}
+	return savedHash([]byte(text))
 }
 
 // savedHash is the hex-coded SHA-256 of the saved bytes, the proof carried in
@@ -662,7 +676,7 @@ func (s *Session) welcome(newcomer string) {
 		log.Printf("collab: %s: snapshot: %v", s.channel, err)
 		return
 	}
-	s.enqueue(encodeTree(newcomer, savedHash([]byte(s.ed.SavedSource())), tree))
+	s.enqueue(encodeTree(newcomer, s.baselineHash(), tree))
 }
 
 // handleTree takes the tree of somebody who was there first, if this peer still
@@ -674,7 +688,7 @@ func (s *Session) handleTree(in inbound) {
 	if !mine || !s.acceptActor(in) {
 		return
 	}
-	if in.hash != savedHash([]byte(s.ed.SavedSource())) {
+	if in.hash != s.baselineHash() {
 		s.stopJoining()
 		return
 	}

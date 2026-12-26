@@ -15,6 +15,7 @@ import (
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/discussion"
+	"example.com/garnish/app/filetext"
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/imagestore"
 	"example.com/garnish/app/localfonts"
@@ -52,6 +53,8 @@ const (
 // **invariant:** collabSessions keys and reviews keys are subsets of
 // editorByPath keys: a session or a review sync exists only for an open editor,
 // and closing the tab ends both.
+// **invariant:** an editor's text and its file's bytes are compared and
+// converted by HoldsFile, MarkSavedAs and fileBytes only (see app/filetext).
 // **invariant:** while editing is off the page writes nothing to the backend,
 // and no key or command in it changes a document; co-editors' changes arrive.
 type Page struct {
@@ -63,8 +66,10 @@ type Page struct {
 	commentSrcs  map[string]*discussion.EditorSource
 	openEditors  map[string]int
 	editorByPath map[string]*editors.Editor
-	editorsTabs  *inputs.TabView
-	notify       notify.Func
+	// endings is how the file of each open tab ended when it was last read.
+	endings     map[string]filetext.Ending
+	editorsTabs *inputs.TabView
+	notify      notify.Func
 	// fs is the backend the explorer + open/save are expressed against.
 	// The host sets it through UseFS or Rebind. fsRoot is the explorer's root
 	// path for that backend ("/" for a remote store; the working dir for a
@@ -194,6 +199,7 @@ func New() *Page {
 		BaseWidget:     core.NewBaseWidget("docpage"),
 		openEditors:    map[string]int{},
 		editorByPath:   map[string]*editors.Editor{},
+		endings:        map[string]filetext.Ending{},
 		collabSessions: map[string]*collab.Session{},
 		now:            time.Now,
 	}
@@ -371,6 +377,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		tabs.SetTabBadge(idx, dot)
 		p.openEditors[e.Path] = idx
 		p.editorByPath[e.Path] = ed
+		p.FileRead(e.Path, data)
 		p.tabsMoving = false
 		p.guardUndo(ed)
 		p.signEdits(ed)
@@ -818,13 +825,12 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 			}
 			p.fs.ReadFile(path, "", done)
 		},
-		OnRefused: p.editingAlone,
+		SavedBytes: func(text string) []byte { return filetext.Join(ed.Flavor, text, p.endings[path]) },
+		OnRefused:  p.editingAlone,
 		OnAdopted: func(saved []byte) {
 			adopt()
 			// What is unsaved now is what this editor has beyond the file.
-			if _, binary := ed.Flavor.(*docx.DocxFlavor); !binary {
-				ed.MarkSavedAs(string(saved))
-			}
+			p.MarkSavedAs(path, saved)
 		},
 	})
 	if p.collabSessions == nil {
@@ -950,6 +956,7 @@ func (p *Page) removeEditorTab(idx int) {
 		p.closeReview(closedPath)
 		delete(p.openEditors, closedPath)
 		delete(p.editorByPath, closedPath)
+		delete(p.endings, closedPath)
 		delete(p.images, closedPath)
 		if s, ok := p.collabSessions[closedPath]; ok {
 			s.Close()
@@ -1017,7 +1024,9 @@ func (p *Page) Reload(path string) {
 		if err != nil || p.backend != backend || p.editorByPath[path] != ed || ed.IsDirty() {
 			return
 		}
-		if string(data) == ed.Source() {
+		same := p.HoldsFile(path, data)
+		p.FileRead(path, data)
+		if same {
 			p.RefreshReview(path)
 			return
 		}
@@ -1098,14 +1107,49 @@ func (p *Page) persistEditor(path, src string) {
 	p.fs.WriteFile(path, data, func(err error) { p.afterWrite(path, data, ed, sent, err) })
 }
 
-// fileBytes is what a save of src writes to path. .docx tabs save through the
-// flavor's binary channel (SaveDocx); dirty tracking still rides the markdown
-// Source proxy, which is deterministic for a given tree.
+// FileRead notes that the file open on path is data now, for a host that read
+// it by itself and leaves the editor's text as it is. The next save ends the
+// file as data does.
+func (p *Page) FileRead(path string, data []byte) {
+	if ed := p.editorByPath[path]; ed != nil {
+		_, p.endings[path] = filetext.Split(ed.Flavor, data)
+	}
+}
+
+// HoldsFile reports whether the editor open on path holds the text of data, a
+// version of its file.
+func (p *Page) HoldsFile(path string, data []byte) bool {
+	ed := p.editorByPath[path]
+	return ed != nil && filetext.Holds(ed.Flavor, ed.Source(), data)
+}
+
+// MarkSavedAs notes that the file open on path is data now, by somebody else's
+// save, and that what the editor has beyond it is what is unsaved.
+func (p *Page) MarkSavedAs(path string, data []byte) {
+	ed := p.editorByPath[path]
+	if ed == nil {
+		return
+	}
+	if _, binary := ed.Flavor.(*docx.DocxFlavor); binary {
+		return
+	}
+	text, end := filetext.Split(ed.Flavor, data)
+	if p.HoldsFile(path, data) {
+		text = ed.Source()
+	}
+	p.endings[path] = end
+	ed.MarkSavedAs(text)
+}
+
+// fileBytes is what a save of src writes to path: src, and the end the file had.
+// .docx tabs save through the flavor's binary channel (SaveDocx); dirty tracking
+// still rides the markdown Source proxy, which is deterministic for a given tree.
 func (p *Page) fileBytes(path, src string) ([]byte, error) {
 	if ed, ok := p.editorByPath[path]; ok {
 		if df, ok := ed.Flavor.(*docx.DocxFlavor); ok {
 			return df.SaveDocx(ed.Doc)
 		}
+		return filetext.Join(ed.Flavor, src, p.endings[path]), nil
 	}
 	return []byte(src), nil
 }
