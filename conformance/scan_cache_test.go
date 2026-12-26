@@ -24,10 +24,8 @@ func TestWalkFilesParsesEachFileOnce(t *testing.T) {
 	}
 	cfg := Config{Roots: []Root{{Dir: dir, RepoRoot: dir, Repo: "fixture", Tier: Framework}}}
 
-	// Count only parses of this fixture: reset, walk twice, expect exactly
-	// one parse per file (other tests may share the process, but each walk
-	// here is serial and the fixture paths are unique to this test).
-	parseCount.Store(0)
+	// Assert per fixture path: other tests share the process, so only
+	// this test's unique temp-dir paths can prove parse-once.
 	collect := func() map[string]string {
 		seen := map[string]string{}
 		walkFiles(cfg, func(_ Config, f parsedFile) []Finding {
@@ -38,8 +36,10 @@ func TestWalkFilesParsesEachFileOnce(t *testing.T) {
 	}
 	first := collect()
 	second := collect()
-	if got := parseCount.Load(); got != 2 {
-		t.Fatalf("two walks parsed %d times, want 2 (once per file)", got)
+	for _, name := range []string{"a.go", "b.go"} {
+		if got := parseCountFor(filepath.Join(dir, name)); got != 1 {
+			t.Fatalf("two walks parsed %s %d times, want 1", name, got)
+		}
 	}
 	if len(first) != 2 || len(second) != 2 {
 		t.Fatalf("walks saw %v then %v, want 2 files each", first, second)
@@ -51,7 +51,6 @@ func TestWalkFilesParsesEachFileOnce(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte(newSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	parseCount.Store(0)
 	var decls int
 	walkFiles(cfg, func(_ Config, f parsedFile) []Finding {
 		if filepath.Base(f.Abs) == "a.go" {
@@ -59,33 +58,76 @@ func TestWalkFilesParsesEachFileOnce(t *testing.T) {
 		}
 		return nil
 	})
-	if got := parseCount.Load(); got != 1 {
-		t.Fatalf("after rewrite, walk parsed %d times, want 1 (only a.go)", got)
+	if got := parseCountFor(filepath.Join(dir, "a.go")); got != 2 {
+		t.Fatalf("after rewrite, a.go parsed %d times total, want 2 (once per content)", got)
+	}
+	if got := parseCountFor(filepath.Join(dir, "b.go")); got != 1 {
+		t.Fatalf("after rewrite, b.go parsed %d times total, want 1 (unchanged)", got)
 	}
 	if decls != 2 {
 		t.Fatalf("rewritten a.go: AST has %d decls, want 2", decls)
 	}
 }
 
-// TestWalkFilesParseCacheConcurrent parses the same path from several
-// goroutines at once and expects a single parse.
-func TestWalkFilesParseCacheConcurrent(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package w\n\nvar A = 1\n"), 0o644); err != nil {
-		t.Fatal(err)
+// TestCheckGofmtSkipsUnparseable pins that a file format.Source cannot
+// parse is skipped by CheckGofmt (the scan rule reports it), not flagged
+// as not gofmt-clean — the gofmt cache must preserve the format-error skip.
+func TestCheckGofmtSkipsUnparseable(t *testing.T) {
+	cfg := fixtureRoot(t, Consumer, map[string]string{
+		"broken.go":  "package w\n\nvar = \n",
+		"unfmt.go":   "package w\nvar b=2\n",
+		"clean.go":   "package w\n\nvar c = 3\n",
+		"alsofmt.go": "package w\nvar d=4\n",
+	})
+	got := byRule(CheckGofmt(cfg), ruleGofmt)
+	if n := len(findingsIn(got, "broken.go")); n != 0 {
+		t.Errorf("unparseable broken.go must be skipped, got %d: %+v", n, got)
 	}
-	cfg := Config{Roots: []Root{{Dir: dir, RepoRoot: dir, Repo: "fixture", Tier: Framework}}}
-	parseCount.Store(0)
+	if n := len(findingsIn(got, "unfmt.go")); n != 1 {
+		t.Errorf("unfmt.go must flag once, got %d: %+v", n, got)
+	}
+	// Second call exercises the cached result for the same content.
+	got = byRule(CheckGofmt(cfg), ruleGofmt)
+	if n := len(findingsIn(got, "broken.go")); n != 0 {
+		t.Errorf("cached: unparseable broken.go must still be skipped, got %d: %+v", n, got)
+	}
+	if n := len(findingsIn(got, "unfmt.go")); n != 1 {
+		t.Errorf("cached: unfmt.go must still flag once, got %d: %+v", n, got)
+	}
+}
+
+// TestWalkFilesParseCacheConcurrent parses the same path from several
+// goroutines at once and expects a single parse. It drives a fresh cache
+// directly so the global parseCount (shared with other tests running in
+// this process) cannot pollute the assertion.
+func TestWalkFilesParseCacheConcurrent(t *testing.T) {
+	c := parseCache{m: map[string]*parseEntry{}}
+	src := []byte("package w\n\nvar A = 1\n")
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			walkFiles(cfg, func(_ Config, f parsedFile) []Finding { return nil })
+			if _, _, err := c.parseFileCached("/fixture/a.go", src); err != nil {
+				t.Error(err)
+			}
 		}()
 	}
 	wg.Wait()
-	if got := parseCount.Load(); got != 1 {
-		t.Fatalf("8 concurrent walks parsed %d times, want 1", got)
+	if got := c.parses.Load(); got != 1 {
+		t.Fatalf("8 concurrent parses of one path/content parsed %d times, want 1", got)
+	}
+	// Same content hits the cache; different content parses once more.
+	if _, _, err := c.parseFileCached("/fixture/a.go", src); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.parses.Load(); got != 1 {
+		t.Fatalf("byte-equal re-read parsed again: %d parses, want 1", got)
+	}
+	if _, _, err := c.parseFileCached("/fixture/a.go", []byte("package w\n\nvar A = 2\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.parses.Load(); got != 2 {
+		t.Fatalf("changed content parsed %d times total, want 2", got)
 	}
 }

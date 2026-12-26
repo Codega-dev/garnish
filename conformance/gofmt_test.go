@@ -97,7 +97,11 @@ func TestGofmtBacklogExact(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		if !gofmtIsClean(abs, src) {
+		clean, ok := gofmtIsClean(abs, src)
+		if !ok {
+			continue
+		}
+		if !clean {
 			unformatted[rel] = true
 		}
 	}

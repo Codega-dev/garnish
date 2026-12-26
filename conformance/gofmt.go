@@ -60,12 +60,15 @@ type gofmtEntry struct {
 	done  chan struct{}
 	src   []byte
 	clean bool
+	ok    bool // false when format.Source errored: callers skip such files
 	ready bool
 }
 
 // gofmtIsClean reports whether src is gofmt-clean, reusing the cached
-// result for byte-equal content.
-func gofmtIsClean(path string, src []byte) bool {
+// result for byte-equal content. ok is false when format.Source could not
+// parse src (a syntax-error file); callers skip those files, as they did
+// before the cache, instead of reporting them as unformatted.
+func gofmtIsClean(path string, src []byte) (clean, ok bool) {
 	for {
 		gofmtClean.Lock()
 		if e, ok := gofmtClean.m[path]; ok {
@@ -76,9 +79,9 @@ func gofmtIsClean(path string, src []byte) bool {
 				continue
 			}
 			if bytes.Equal(e.src, src) {
-				clean := e.clean
+				clean, ok := e.clean, e.ok
 				gofmtClean.Unlock()
-				return clean
+				return clean, ok
 			}
 		}
 		e := &gofmtEntry{done: make(chan struct{})}
@@ -89,14 +92,16 @@ func gofmtIsClean(path string, src []byte) bool {
 		gofmtClean.Unlock()
 
 		formatted, err := format.Source(src)
-		clean := err == nil && bytes.Equal(formatted, src)
+		ok := err == nil
+		clean := ok && bytes.Equal(formatted, src)
 		gofmtClean.Lock()
 		e.src = src
 		e.clean = clean
+		e.ok = ok
 		e.ready = true
 		close(e.done)
 		gofmtClean.Unlock()
-		return clean
+		return clean, ok
 	}
 }
 
@@ -140,7 +145,11 @@ func CheckGofmt(cfg Config) []Finding {
 			if err != nil {
 				continue
 			}
-			if !gofmtIsClean(abs, src) {
+			clean, ok := gofmtIsClean(abs, src)
+			if !ok {
+				continue // parse failure: reported by the scanner, not here
+			}
+			if !clean {
 				out = append(out, Finding{
 					File: abs, Line: 1, Rule: ruleGofmt, Severity: Blocking,
 					Message: "not gofmt-clean — run gofmt -w",

@@ -58,11 +58,18 @@ func repoRel(root Root, path string) string {
 // they wait, then parse their own content and replace the entry.
 //
 // The cached AST, FileSet and Src are read-only: every walkFiles callback
-// must treat them as such. (Verified for all callbacks when the cache was
-// added; a callback that mutates them would corrupt the shared parse.)
+// must treat them as such. Audited when the cache was added, and again on
+// the fix-up: all callbacks only read f.AST / f.Fset / f.Src — ast.Inspect
+// and range reads, f.line / f.Fset.Position, strings.Split(string(f.Src))
+// (a copy), ignoredOnLine reading f.AST.Comments. No callback assigns into
+// an AST node, appends to Decls/Imports/Comments, adds a file to the
+// FileSet, or writes f.Src; the only assignments in the walkFiles callers
+// are into their own local maps/slices. A mutation would corrupt the
+// shared parse for every later walk of the same content.
 type parseCache struct {
-	mu sync.Mutex
-	m  map[string]*parseEntry
+	mu     sync.Mutex
+	m      map[string]*parseEntry
+	parses atomic.Int64 // actual parser.ParseFile calls through this cache
 }
 
 type parseEntry struct {
@@ -77,6 +84,19 @@ type parseEntry struct {
 // parseCount counts actual parser.ParseFile calls made through the cache;
 // tests reset it and read it to prove a file parses once per content.
 var parseCount atomic.Int64
+
+// parsePathCounts counts parses per path, so a test can assert on its own
+// fixture paths without interference from other tests sharing the process.
+var parsePathCounts struct {
+	sync.Mutex
+	m map[string]int
+}
+
+func parseCountFor(path string) int {
+	parsePathCounts.Lock()
+	defer parsePathCounts.Unlock()
+	return parsePathCounts.m[path]
+}
 
 // parseCacheGlobal is the process-wide cache.
 var parseCacheGlobal = parseCache{m: map[string]*parseEntry{}}
@@ -117,6 +137,13 @@ func (c *parseCache) parseFileCached(path string, src []byte) (*token.FileSet, *
 		fset := token.NewFileSet()
 		af, err := parser.ParseFile(fset, path, src, parser.ParseComments)
 		parseCount.Add(1)
+		c.parses.Add(1)
+		parsePathCounts.Lock()
+		if parsePathCounts.m == nil {
+			parsePathCounts.m = map[string]int{}
+		}
+		parsePathCounts.m[path]++
+		parsePathCounts.Unlock()
 		// Publish under the lock, then close: the close's happens-before
 		// edge makes the fields visible to waiters.
 		c.mu.Lock()

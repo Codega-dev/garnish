@@ -62,7 +62,13 @@ func dualDocParse(path string) *models.Document {
 		dualDocCache.m[path] = e
 		dualDocCache.Unlock()
 
-		doc, _ := goread.ParseSource(path, src, catalog.New())
+		// ParseLenient (the previous call) is Parse over the file on disk,
+		// i.e. ParseSource over these same bytes; a parse error yields no
+		// document, so callers keep skipping unreadable .glimmer.go files.
+		doc, err := goread.ParseSource(path, src, catalog.New())
+		if err != nil {
+			doc = nil
+		}
 		dualDocCache.Lock()
 		e.src = src
 		e.doc = doc
