@@ -27,10 +27,12 @@
 # guard conformance/browser_link_test.go).
 set -euo pipefail
 
-# Budget: 100 MB, set 2026-12-25 when the build was 90932081 bytes. Raise it
-# only after finding what grew. The growth from 86846546 bytes on 2026-12-24
-# was about half the Ebiten fork update; the rest was mostly new features and
-# other library updates.
+# Budget: 100 MB (100000000 bytes), set 2026-12-25. Raise it only after
+# finding what grew. The 2026-12-24 build was 86846546 bytes; the growth
+# since was about half the Ebiten fork update, the rest mostly new features
+# and other library updates (the 2026-12-25 build was 90932081 bytes).
+# The Go 1.27 / x/tools v0.54.0 bump did not grow it: 91300352 bytes before
+# the bump, 91300328 bytes after — both inside this budget.
 SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-100000000}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
