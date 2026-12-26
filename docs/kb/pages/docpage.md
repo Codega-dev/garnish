@@ -84,7 +84,7 @@ and the backend hears when the session has proven that the editor holds it. A
 backend that changes the bytes as it writes them makes every such check fail.
 
 The name on the wire ends with the version of the protocol,
-`doc.wiki.d1/about.md#e3.1` (`collab.ChannelName`): glimmer's merge engine, then the
+`doc.wiki.d1/about.md#e4.1` (`collab.ChannelName`): glimmer's merge engine, then the
 messages. People whose builds differ there do not co-edit, and see each other's work when
 it is saved. A grant names what a channel starts with (`doc.wiki.*`), so it holds for
 every version.
