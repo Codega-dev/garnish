@@ -1,8 +1,8 @@
 // This file primes the process-wide hand-compose receiver-type cache so
 // the packages.Load overlaps the serial tests: the four real-tree tests
-// all block on the single load, and parallel tests start only after every
-// serial test has finished, so without this prime the load cannot begin
-// before then.
+// all share the content-keyed cache's single in-flight resolution, and
+// parallel tests start only after every serial test has finished, so
+// without this prime the load cannot begin before then.
 package conformance
 
 import (
