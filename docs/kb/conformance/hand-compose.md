@@ -57,7 +57,10 @@ widening task.
   are loaded for the type check, with the `shots` build tag enabled so the
   shot scenes resolve too. The type check is compiled out of the browser
   build: the js build stubs it (`conformance/handcompose_types_js.go`), so
-  every call stays flagged there.
+  every call stays flagged there. The resolved types are cached by the
+  scanned dirs, the call set and the content of their non-test `.go`
+  files, and resolved again when any of them changes, so a long-lived
+  caller such as mci's sweep sees current line numbers.
 - **Whole-file exemptions:** only `widgets/canvas.go` remains exempt, with a
   written reason in `handComposeExemptFiles`: the designer canvas builds the
   edited document's widgets from runtime data, so a line count would be
