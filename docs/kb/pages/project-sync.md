@@ -38,8 +38,9 @@ that person chose so.
   loaded again. Later, when all files are gone or ten and more than half, they
   wait in `Status.Missing` until `ResolveMissing` says which it was. Files that
   only moved do not count.
-- **A send may be several commits.** One message to the plugin holds 8 MiB, so
-  a larger set of changes goes in parts, in an order that leaves the draft
+- **A send may be several commits.** One message to the plugin holds 8 MiB,
+  and it stages files one by one within 30 s, so a larger set of changes, or more
+  than 200 files, goes in parts, in an order that leaves the draft
   usable after each. The rest stays in `Status.Waiting`, and Publish starts
   only after the last one.
 - **`.gitignore` counts.** The server refuses a new file the repository

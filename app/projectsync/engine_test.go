@@ -1020,6 +1020,18 @@ func TestLargeFiles(t *testing.T) {
 	}
 }
 
+func TestManyFiles(t *testing.T) {
+	repo := newFakeRepo(one("a", "a"))
+	c := newClient(t, repo, "").open()
+	for i := range 2*partFiles + 1 {
+		c.write(fmt.Sprintf("d/%d", i), fmt.Sprint(i))
+	}
+	c.flush()
+	if n := len(repo.files(onlyDraft(t, repo))); n != 2*partFiles+2 || repo.calls["Commit"] != 3 {
+		t.Errorf("%d files in the draft after %d commits", n, repo.calls["Commit"])
+	}
+}
+
 func TestFileAndFolderOfOneName(t *testing.T) {
 	repo := newFakeRepo(map[string]string{"x": "file", "d/f": "in d", "k": "k"})
 	c := newClient(t, repo, "").open()

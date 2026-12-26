@@ -254,11 +254,16 @@ func wireSize(c change) int64 {
 	return int64(base64.StdEncoding.EncodedLen(int(c.size))) + 6*int64(len(c.path)) + 200
 }
 
-// firstPart is as much of send as fits one commit.
+// partFiles is how many files one commit takes. The plugin stages them one by one, at
+// some 20 to 40 ms each on a slow machine, has 30 s for a call and lets nobody else in
+// meanwhile.
+const partFiles = 200
+
+// firstPart is as much of send as one commit takes.
 func firstPart(send []change, limit int64) []change {
 	size := int64(2000) // the rest of the message
 	for i, c := range send {
-		if size += wireSize(c); size > limit && i > 0 {
+		if size += wireSize(c); i == partFiles || size > limit && i > 0 {
 			return send[:i]
 		}
 	}
