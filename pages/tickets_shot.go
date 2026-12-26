@@ -226,31 +226,47 @@ func ticketsDetailShot(readOnly bool) core.Widget {
 	page.ticketTransitions = gqlsource.NewTransitionOptions(srv.URL, "", srv.Client())
 
 	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
-	tree.SetSource(nil)
 	// Columns: Type (headerless kind icon, from Label), Name, Assignee,
-	// Owner, State, Created At.
-	row := func(id, kind, title, state, stateName, desc string) *inputs.TreeNode {
-		return &inputs.TreeNode{Label: kind,
-			Texts: []string{kind, title, "", "Rick", state, "2026-10-27"},
-			Record: map[string]any{"id": id, "kind": kind, "title": title, "description": desc,
-				"stateId": "s-" + stateName, "state": map[string]any{"name": stateName},
-				"assigneeId": "u-rick", "assignee": map[string]any{"name": "Rick", "email": "rick@example.com"},
-				"ownerUserId": "u-rick", "ownerUser": map[string]any{"name": "Rick", "email": "rick@example.com"}}}
+	// Owner, State, Created At. The rows are data, fed through a slice
+	// source so the list pages them like any other source.
+	type shotTicket struct {
+		id, kind, title, state, stateName, desc string
 	}
-	open := row("t-open", "tasks", shotTaskTitle, "Open", "open", shotTaskDescription)
-	if readOnly {
-		// The header's record reads the anchor row the list holds, so the
-		// read-only `_access` rides on the row the list already shows.
-		open.Record["_access"] = map[string]any{
-			"writable": []any{}, "delete": false, "moves": []any{},
+	tree.SetSource(&inputs.SliceSource[shotTicket]{
+		Items: []shotTicket{
+			{"t-1", "requirements", "Filter suggests only tickets the table can show", "Needs Verification", "needs_verification", ""},
+			{"t-open", "tasks", shotTaskTitle, "Open", "open", shotTaskDescription},
+			{"t-3", "bugs", "Chat links open in the browser", "Done", "done", ""},
+		},
+		Key: func(t shotTicket) inputs.RowKey { return inputs.RowKey(t.id) },
+		Row: func(t shotTicket) inputs.Row {
+			record := map[string]any{"id": t.id, "kind": t.kind, "title": t.title, "description": t.desc,
+				"stateId": "s-" + t.stateName, "state": map[string]any{"name": t.stateName},
+				"assigneeId": "u-rick", "assignee": map[string]any{"name": "Rick", "email": "rick@example.com"},
+				"ownerUserId": "u-rick", "ownerUser": map[string]any{"name": "Rick", "email": "rick@example.com"}}
+			if readOnly && t.id == "t-open" {
+				// The header's record reads the anchor row the list holds,
+				// so the read-only `_access` rides on the row the list
+				// already shows.
+				record["_access"] = map[string]any{
+					"writable": []any{}, "delete": false, "moves": []any{},
+				}
+			}
+			return inputs.Row{Key: inputs.RowKey(t.id), Label: t.kind,
+				Texts:  []string{t.kind, t.title, "", "Rick", t.state, "2026-10-27"},
+				Record: record}
+		},
+	})
+	var open *inputs.TreeNode
+	for _, n := range tree.VisibleNodes() {
+		if id, _ := n.Record["id"].(string); id == "t-open" {
+			open = n
+			break
 		}
 	}
-	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
-		row("t-1", "requirements", "Filter suggests only tickets the table can show", "Needs Verification", "needs_verification", ""),
-		open,
-		row("t-3", "bugs", "Chat links open in the browser", "Done", "done", ""),
-	}})
-	tree.Select(open)
+	if open != nil {
+		tree.Select(open)
+	}
 	page.selectTicket("t-open")
 	cards.StageTicketRunsShot(page.runs, "t-open")
 	// The detail column's background read answers from a local server, so the

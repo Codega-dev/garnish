@@ -102,7 +102,7 @@ func matching(pages []wikifs.Page, query string) []wikifs.Page {
 }
 
 func (p *Page) openFound(ev inputs.RowActivated) {
-	if i := rowOf(p.findList(), ev.Node); i >= 0 && i < len(p.review.found) {
+	if i := indexOfKey(ev.Key); i >= 0 && i < len(p.review.found) {
 		p.dialog("wiki-find-dialog").Close()
 		p.openPath(p.review.found[i].Path, "")
 	}
@@ -219,7 +219,7 @@ func (p *Page) reviewDrafts() {
 		p.label("wiki-drafts-note", "There are no drafts.")
 	default:
 		p.label("wiki-drafts-note", "")
-		list.Select(list.Root().Children[max(at, 0)])
+		selectRow(list, max(at, 0))
 		return
 	}
 	p.find("wiki-drafts-view").SetVisible(false)
@@ -347,7 +347,7 @@ func (p *Page) openHistory() {
 				rows[i] = strings.TrimSpace(shortTime(r.Date) + "  " + first)
 			}
 			setRows(p.historyList(), rows)
-			p.historyList().Select(p.historyList().Root().Children[0])
+			selectRow(p.historyList(), 0)
 		})
 	})
 }
