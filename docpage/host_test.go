@@ -235,7 +235,7 @@ func TestACoEditorsSaveIsAdoptedOnlyWhenProven(t *testing.T) {
 	settle("both live", func() bool {
 		relay.mu.Lock()
 		defer relay.mu.Unlock()
-		return len(relay.subs["doc./a.md"]) == 2
+		return len(relay.subs["doc./a.md#e3"]) == 2
 	})
 	typeInto(t, a.EditorAt("/a.md"), "hi ")
 	settle("the edit to travel", func() bool { return b.EditorAt("/a.md").Source() == "hi hello" })

@@ -13,6 +13,7 @@ import (
 // a pages/main_page*.go file. It reads the shared real-tree collection, so
 // the collection still runs only once per process.
 func TestMainPageHasNoBlockingHandWiring(t *testing.T) {
+	t.Parallel()
 	garnishRoot, findings := realTreeCollection(t)
 	for _, f := range findings {
 		if f.Rule != "hand-wiring" || f.Severity != conformance.Blocking {

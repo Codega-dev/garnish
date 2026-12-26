@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -9,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 // RuleScan is the pseudo-rule the walk reports a file it could not read or
@@ -41,6 +44,120 @@ func repoRel(root Root, path string) string {
 	return filepath.ToSlash(rel)
 }
 
+// parseCache is the process-wide parse cache behind walkFiles. One entry per
+// absolute path holds the source bytes it was parsed from and the resulting
+// FileSet and AST. An entry is reused only when the bytes read on a later
+// walk are byte-equal to the cached ones; a changed file is re-parsed and the
+// entry replaced, so at most one entry per path ever exists and memory stays
+// bounded by the tree.
+//
+// Concurrent walks of the same path with the same content parse it only once:
+// the first caller (the leader) parses and publishes its result; callers that
+// arrive while it is in flight wait on done and receive the leader's result.
+// Waiters that read different bytes than the leader's do not share the parse:
+// they wait, then parse their own content and replace the entry.
+//
+// The cached AST, FileSet and Src are read-only: every walkFiles callback
+// must treat them as such. Audited when the cache was added, and again on
+// the fix-up: all callbacks only read f.AST / f.Fset / f.Src — ast.Inspect
+// and range reads, f.line / f.Fset.Position, strings.Split(string(f.Src))
+// (a copy), ignoredOnLine reading f.AST.Comments. No callback assigns into
+// an AST node, appends to Decls/Imports/Comments, adds a file to the
+// FileSet, or writes f.Src; the only assignments in the walkFiles callers
+// are into their own local maps/slices. A mutation would corrupt the
+// shared parse for every later walk of the same content.
+type parseCache struct {
+	mu     sync.Mutex
+	m      map[string]*parseEntry
+	parses atomic.Int64 // actual parser.ParseFile calls through this cache
+}
+
+type parseEntry struct {
+	done  chan struct{} // closed once the leader's parse has completed
+	src   []byte
+	fset  *token.FileSet
+	af    *ast.File
+	err   error
+	ready bool // set under mu once done is closed and the fields above are published
+}
+
+// parseCount counts actual parser.ParseFile calls made through the cache;
+// tests reset it and read it to prove a file parses once per content.
+var parseCount atomic.Int64
+
+// parsePathCounts counts parses per path, so a test can assert on its own
+// fixture paths without interference from other tests sharing the process.
+var parsePathCounts struct {
+	sync.Mutex
+	m map[string]int
+}
+
+func parseCountFor(path string) int {
+	parsePathCounts.Lock()
+	defer parsePathCounts.Unlock()
+	return parsePathCounts.m[path]
+}
+
+// parseCacheGlobal is the process-wide cache.
+var parseCacheGlobal = parseCache{m: map[string]*parseEntry{}}
+
+// parseFileCached returns the parsed form of src at path, reusing the cached
+// parse when the cached source bytes are byte-equal to src. On a parse error
+// it returns the error (and the fset, matching parser.ParseFile's behaviour of
+// returning a possibly non-nil file with the error). A failed parse is
+// retained, keyed by its bytes, so concurrent walkers of the same broken
+// content share one parse; a walk with changed bytes never matches, so a
+// fixed file is re-parsed.
+func (c *parseCache) parseFileCached(path string, src []byte) (*token.FileSet, *ast.File, error) {
+	for {
+		c.mu.Lock()
+		if e, ok := c.m[path]; ok {
+			if !e.ready {
+				// In flight: wait for the leader, then re-check — the
+				// entry may have been replaced by a newer leader.
+				done := e.done
+				c.mu.Unlock()
+				<-done
+				continue
+			}
+			if bytes.Equal(e.src, src) {
+				fset, af, err := e.fset, e.af, e.err
+				c.mu.Unlock()
+				return fset, af, err
+			}
+			// Cached content differs: fall through and re-parse,
+			// replacing the entry below.
+		}
+		// Become the leader: install an in-flight entry so concurrent
+		// callers for this path wait, then parse outside the lock.
+		e := &parseEntry{done: make(chan struct{})}
+		c.m[path] = e
+		c.mu.Unlock()
+
+		fset := token.NewFileSet()
+		af, err := parser.ParseFile(fset, path, src, parser.ParseComments)
+		parseCount.Add(1)
+		c.parses.Add(1)
+		parsePathCounts.Lock()
+		if parsePathCounts.m == nil {
+			parsePathCounts.m = map[string]int{}
+		}
+		parsePathCounts.m[path]++
+		parsePathCounts.Unlock()
+		// Publish under the lock, then close: the close's happens-before
+		// edge makes the fields visible to waiters.
+		c.mu.Lock()
+		e.src = src
+		e.fset = fset
+		e.af = af
+		e.err = err
+		e.ready = true
+		close(e.done)
+		c.mu.Unlock()
+		return fset, af, err
+	}
+}
+
 // isMutantFile reports whether name is a review-mutant file:
 // <widget>_mut.go or <widget>_mut_<operator>.go.
 func isMutantFile(name string) bool {
@@ -52,6 +169,12 @@ func isMutantFile(name string) bool {
 // cfg.Roots and calls fn for each. fn returns findings; walkFiles aggregates
 // them. Parse and read errors surface as Blocking findings (a file the suite
 // cannot read is a problem, not a silent skip).
+//
+// Each file is read on every walk, but the parse is reused from the
+// process-wide parseCache when the newly read bytes are byte-equal to the
+// cached ones, so repeated walks over the same tree parse each file once
+// per distinct content. The AST, FileSet and Src handed to fn are shared
+// with other walks: fn must treat them as read-only.
 //
 // fn is responsible for exemption filtering (it has cfg + f.Key), so a rule can
 // decide whether an exemption suppresses the whole file or just one line.
@@ -88,8 +211,7 @@ func walkFiles(cfg Config, fn func(cfg Config, f parsedFile) []Finding) []Findin
 					Message: fmt.Sprintf("read error: %v", err)})
 				return nil
 			}
-			fset := token.NewFileSet()
-			af, err := parser.ParseFile(fset, path, src, parser.ParseComments)
+			fset, af, err := parseCacheGlobal.parseFileCached(path, src)
 			if err != nil {
 				out = append(out, Finding{File: path, Rule: RuleScan, Severity: Blocking,
 					Message: fmt.Sprintf("parse error: %v", err)})

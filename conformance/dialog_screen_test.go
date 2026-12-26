@@ -16,6 +16,7 @@ import (
 // are smaller than the window, so the scrim stops short and the dialog sits
 // off centre. Use Dialog.OpenIn(host), or pickerBounds(host) in pages.
 func TestDialogsAreSizedToTheScreen(t *testing.T) {
+	t.Parallel()
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

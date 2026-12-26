@@ -130,6 +130,7 @@ func ceilingProblems(actual, ceiling map[string]int) (problems, notes []string) 
 // and smaller fails telling the reader to lower the number (a note is not
 // enough). Reads the live tree and writes nothing; no theme, env or cwd.
 func TestCeilingsEqualCounts(t *testing.T) {
+	t.Parallel()
 	problems, _ := ceilingProblems(actualShrinkSizes(), ceilingSizes())
 	for _, p := range problems {
 		t.Error(p)
