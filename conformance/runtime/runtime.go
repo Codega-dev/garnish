@@ -58,7 +58,11 @@ func CheckPurityAll(cfg conformance.Config) []conformance.Finding {
 		if e.New == nil || cfg.Exempt(conformance.RulePurity, e.Name) {
 			continue
 		}
-		w, ok := constructSafe(e, "purity-"+e.Name)
+		w, ok, starterErr := constructSafe(e, "purity-"+e.Name)
+		if starterErr != nil {
+			out = append(out, stampLoc(starterFinding(conformance.RulePurity, e, starterErr), e, loc)...)
+			continue
+		}
 		if !ok {
 			continue
 		}
@@ -67,15 +71,48 @@ func CheckPurityAll(cfg conformance.Config) []conformance.Finding {
 	return out
 }
 
-// constructSafe builds a widget, recovering a panicking constructor (reported
-// as ok=false rather than crashing the whole suite).
-func constructSafe(e glimcat.Widget, id string) (w core.Widget, ok bool) {
+// constructWithStarter builds a catalog widget the way every host now does:
+// e.New(id), then glimmer's catalog.ApplyStarter (the widget's Starter
+// content — e.g. BadgeOverlay's bell host), then core.PreviewTree for sample
+// content. A panicking constructor is recovered into err, as is an
+// ApplyStarter failure (unknown Starter field or child), so callers can
+// report it instead of swallowing it. A widget with no registry entry (test
+// fixtures) skips the Starter step.
+func constructWithStarter(e glimcat.Widget, id string) (w core.Widget, err error) {
 	defer func() {
-		if recover() != nil {
-			w, ok = nil, false
+		if r := recover(); r != nil {
+			w, err = nil, fmt.Errorf("constructing %s (%s): %v", e.Name, e.Constructor, r)
 		}
 	}()
-	return e.New(id), true
+	w = e.New(id)
+	if _, registered := glimcat.Get(e.Name); registered {
+		if err := glimcat.ApplyStarter(w, e.Name); err != nil {
+			return nil, err
+		}
+	}
+	core.PreviewTree(w)
+	return w, nil
+}
+
+// constructSafe builds a widget through constructWithStarter, recovering a
+// panicking constructor (reported as ok=false rather than crashing the whole
+// suite). A Starter error is returned separately so callers report it as a
+// finding instead of skipping the widget silently.
+// starterFinding turns a Starter (or construction) error into a finding so a
+// broken Starter is reported, not swallowed. Callers stamp the location.
+func starterFinding(rule string, e glimcat.Widget, err error) []conformance.Finding {
+	return []conformance.Finding{{
+		Rule: rule, Severity: conformance.Blocking,
+		Message: fmt.Sprintf("widget %s (%s) cannot be built with its Starter: %v", e.Name, e.Constructor, err),
+	}}
+}
+
+func constructSafe(e glimcat.Widget, id string) (w core.Widget, ok bool, starterErr error) {
+	w, starterErr = constructWithStarter(e, id)
+	if starterErr != nil {
+		return nil, false, starterErr
+	}
+	return w, true, nil
 }
 
 // CheckPurity verifies the core/layout invariant "Measure must be pure" and its
@@ -130,7 +167,11 @@ func CheckFieldFuzzAll(cfg conformance.Config) []conformance.Finding {
 		if e.New == nil || cfg.Exempt(conformance.RuleFieldFuzz, e.Name) {
 			continue
 		}
-		w, ok := constructSafe(e, "fuzz-"+e.Name)
+		w, ok, starterErr := constructSafe(e, "fuzz-"+e.Name)
+		if starterErr != nil {
+			out = append(out, stampLoc(starterFinding(conformance.RuleFieldFuzz, e, starterErr), e, loc)...)
+			continue
+		}
 		if !ok {
 			continue
 		}

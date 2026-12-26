@@ -96,7 +96,11 @@ func CheckClippingAll(cfg conformance.Config) []conformance.Finding {
 		if e.New == nil || e.Overlay || cfg.Exempt(conformance.RuleClipping, e.Name) {
 			continue
 		}
-		w, ok := constructSafe(e, "clipping-"+e.Name)
+		w, ok, starterErr := constructSafe(e, "clipping-"+e.Name)
+		if starterErr != nil {
+			out = append(out, stampLoc(starterFinding(conformance.RuleClipping, e, starterErr), e, loc)...)
+			continue
+		}
 		if !ok {
 			continue
 		}

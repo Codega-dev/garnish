@@ -5,7 +5,6 @@ import (
 
 	"example.com/garnish/conformance"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -39,7 +38,11 @@ func checkMinSizeFloor(cfg conformance.Config, widgets []glimcat.Widget, loc map
 		if w.New == nil || w.Overlay || cfg.Exempt(conformance.RuleMinSize, w.Name) {
 			continue
 		}
-		sz, ok := measureTiny(w)
+		sz, ok, starterErr := measureTiny(w)
+		if starterErr != nil {
+			out = append(out, starterFinding(conformance.RuleMinSize, w, starterErr)...)
+			continue
+		}
 		if !ok {
 			continue
 		}
@@ -59,18 +62,20 @@ func checkMinSizeFloor(cfg conformance.Config, widgets []glimcat.Widget, loc map
 	return out
 }
 
-// measureTiny constructs the widget and measures it with a 1x1 max constraint.
-// Sample content is seeded first, as the clipping check does, so a
-// content-sized widget is measured as it looks with content.
-// ok=false if construction or measurement panics.
-func measureTiny(w glimcat.Widget) (sz render.Size, ok bool) {
+// measureTiny constructs the widget (Starter applied, via
+// constructWithStarter) and measures it with a 1x1 max constraint.
+// ok=false if construction or measurement panics; starterErr reports a
+// Starter failure so the caller reports it as a finding.
+func measureTiny(w glimcat.Widget) (sz render.Size, ok bool, starterErr error) {
 	defer func() {
 		if r := recover(); r != nil {
-			ok = false
+			sz, ok, starterErr = render.Size{}, false, nil
 		}
 	}()
-	widget := w.New("min-size-" + w.Name)
-	core.PreviewTree(widget)
+	widget, err := constructWithStarter(w, "min-size-"+w.Name)
+	if err != nil {
+		return render.Size{}, false, err
+	}
 	sz = widget.Measure(render.Constraints{MinW: 0, MinH: 0, MaxW: 1, MaxH: 1})
-	return sz, true
+	return sz, true, nil
 }
