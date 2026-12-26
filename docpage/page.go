@@ -201,6 +201,7 @@ func New() *Page {
 	p.OnUpdate = func() {
 		p.pollReviews()
 		p.syncMargin()
+		p.fetchLateImages()
 	}
 	return p
 }

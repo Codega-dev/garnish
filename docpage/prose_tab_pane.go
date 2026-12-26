@@ -8,6 +8,7 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/prompts"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // ProseTabPane is the pane card the page mounts for a prose tab
@@ -42,8 +43,36 @@ type ProseTabPane struct {
 func NewProseTabPane(id string) *ProseTabPane {
 	p := &ProseTabPane{BaseWidget: core.NewBaseWidget(id)}
 	p.Build()
-	p.OnUpdate = p.syncSuggestions
+	// The margin is narrow, and the count beside its filter can need two lines.
+	if count, ok := core.FindByID(p, id+"-comments.thread-count").(*inputs.Label); ok {
+		count.Wrap = true
+		count.SetStretch(1, 0)
+		core.FindByID(p, id+"-comments.thread-bar").Base().SetLayoutCrossAlign(core.AlignCenter)
+	}
+	p.OnUpdate = func() {
+		p.syncSuggestions()
+		p.fitCanvas()
+	}
 	return p
+}
+
+// fitCanvas has the canvas scroll while the open front-matter panel leaves the
+// document less height than it can be shown in; its foot would be cut off. The rest
+// of the time only the document scrolls.
+func (p *ProseTabPane) fitCanvas() {
+	canvas := core.FindByID(p, p.ID()+"-canvas").(*inputs.Container)
+	meta, doc := p.Meta(), p.Editor()
+	want := inputs.OverflowDefault
+	if meta.IsVisible() && doc.IsVisible() {
+		pad := 2 * theme.Active().Tokens.Space(theme.InsetUnitLg)
+		if room := canvas.Bounds().H; room > 0 && meta.Bounds().H+doc.Hints.Min.H+pad > room {
+			want = inputs.OverflowAuto
+		}
+	}
+	if canvas.OverflowY != want {
+		canvas.OverflowY = want
+		canvas.Repaint()
+	}
 }
 
 // Toolbar resolves the pane's toolbar by id.

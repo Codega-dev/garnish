@@ -22,7 +22,10 @@ func (f *pageFS) HasReviews() bool { return f.Ref() != "" }
 
 // LoadReview implements docpage.ReviewStore.
 func (f *pageFS) LoadReview(p string, done func(docpage.ReviewState, error)) {
-	f.ReadReview(p, func(st wikifs.ReviewState, err error) { done(reviewState(st, err)) })
+	f.ReadReview(p, func(st wikifs.ReviewState, err error) {
+		f.p.meet(st.People)
+		done(reviewState(st, err))
+	})
 }
 
 // SaveReview implements docpage.ReviewStore. An editor's change goes through the
@@ -34,11 +37,13 @@ func (f *pageFS) SaveReview(p string, c docpage.ReviewChange, done func(docpage.
 		f.p.post(func() { done(docpage.ReviewState{}, err) })
 		return
 	}
+	heard := f.p.live.heard
 	f.SendReview(p, u, f.p.access.Edit, func(st wikifs.ReviewState, err error) {
 		if err == nil {
-			f.p.expectNews()
+			f.p.expectNews(heard)
 			f.p.soonDrafts()
 		}
+		f.p.meet(st.People)
 		done(reviewState(st, err))
 	})
 }

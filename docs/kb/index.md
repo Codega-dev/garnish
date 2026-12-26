@@ -206,3 +206,6 @@ Read the project README first for what garnish is; then:
   memory diagnostic: what it prints, what a healthy window looks like, what
   each memory number means when it is large, and the two shell memory budget
   tests.
+- **[wiki-e2e](tools/wiki-e2e.md)** — runs the wiki pages against a real omni
+  server that omni's own test sets up: how to run it, what it goes through, and
+  what to do with a fault it finds.

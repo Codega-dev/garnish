@@ -11,10 +11,13 @@ import (
 // in glimmer's saved form (editors.Review), which this package passes on unread.
 // Only drafts have reviews.
 
-// ReviewState is a page's stored review. Version is "" when it has none.
+// ReviewState is a page's stored review. Version is "" when it has none. People are
+// the names of those who wrote what is in it, by user id, "" for an account without
+// a name; who is not there has no account, or could not be looked up.
 type ReviewState struct {
-	Version string          `json:"version"`
-	Review  json.RawMessage `json:"review"`
+	Version string            `json:"version"`
+	Review  json.RawMessage   `json:"review"`
+	People  map[string]string `json:"people"`
 }
 
 // ReviewUpdate is a change to a page's review. The plugin merges it into what is

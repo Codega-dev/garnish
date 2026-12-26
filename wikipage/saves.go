@@ -74,7 +74,7 @@ func (f *pageFS) WriteReviewed(ops []files.BatchOp, reviews map[string]docpage.R
 			blocked[op.Path] = errClashes
 		}
 	}
-	saving := p.saving
+	saving, heard := p.saving, p.live.heard
 	for _, op := range ops {
 		saving[op.Path]++
 	}
@@ -85,10 +85,11 @@ func (f *pageFS) WriteReviewed(ops []files.BatchOp, reviews map[string]docpage.R
 			}
 		}
 		if p.view == f.View {
-			r = p.saveEnded(ops, r)
+			r = p.saveEnded(ops, r, heard)
 		}
 		states := map[string]docpage.ReviewState{}
 		for file, st := range saved.Reviews {
+			p.meet(st.People)
 			if got, err := reviewState(st, nil); err == nil {
 				states[file] = got
 			}
@@ -131,13 +132,14 @@ func (t told) Error() string { return t.text }
 func (t told) Unwrap() error { return t.cause }
 
 // saveEnded turns a save's result into what the person is told, and into the
-// notice of each page at fault. The typed text stays in its tabs either way.
-func (p *Page) saveEnded(ops []files.BatchOp, r files.BatchResult) files.BatchResult {
+// notice of each page at fault. The typed text stays in its tabs either way. heard
+// is as for expectNews.
+func (p *Page) saveEnded(ops []files.BatchOp, r files.BatchResult, heard int) files.BatchResult {
 	if r.Err == nil {
 		for _, op := range ops {
 			delete(p.problems, op.Path)
 		}
-		p.savedPages()
+		p.savedPages(heard)
 		p.sync()
 		return r
 	}
@@ -236,6 +238,7 @@ func (p *Page) goTo(f wikifs.Finding) {
 	if ed := p.docs.EditorAt(f.Path); ed != nil {
 		for _, d := range ed.Diagnostics {
 			if d.Message == f.Message && ed.ActivateDiagnostic(d) {
+				ed.AcceptFocus() // to type there
 				return
 			}
 		}
@@ -476,8 +479,8 @@ func (p *Page) fieldLabel(key string) string {
 }
 
 // savedPages follows the save that was just accepted, before the tabs hear of
-// it.
-func (p *Page) savedPages() {
+// it. heard is as for expectNews.
+func (p *Page) savedPages(heard int) {
 	r := p.wiki.LastSave()
 	for file := range r.Versions {
 		delete(p.heads, file)
@@ -485,7 +488,7 @@ func (p *Page) savedPages() {
 	if !r.Pushed {
 		p.opts.Notify.Info("wiki-push", "Saved on the wiki. It has not reached the repository yet.")
 	}
-	p.expectNews()
+	p.expectNews(heard)
 	p.soonDrafts()
 	p.loadPages()
 	if !p.live.on() {

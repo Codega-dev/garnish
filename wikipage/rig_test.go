@@ -1,6 +1,8 @@
 package wikipage
 
 import (
+	"cmp"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +44,10 @@ type rig struct {
 	in    *dispatch.ScriptInput
 	notes []notify.Note
 	w, h  int
+	// with are the windows of other people, which run on while this one waits.
+	with []*rig
+	// patience is how long until waits; 0 is ten seconds.
+	patience time.Duration
 }
 
 type setup struct {
@@ -89,6 +95,7 @@ func open(t *testing.T, s setup) *rig {
 	if s.early != nil {
 		s.early(r.p)
 	}
+	zone = time.UTC // whatever this computer's is
 	theme.SetTheme(themes.Light())
 	r.mw = mainwindow.NewMainWindow(r.p)
 	r.in = dispatch.NewScriptInput()
@@ -113,19 +120,53 @@ func history(t *testing.T, url string) *fakeHistory {
 }
 
 func (r *rig) frame() {
+	// Each window has a pointer, keys, focus and popups of its own.
+	dispatch.SetInputSource(r.in)
+	dispatch.SetActiveDispatcher(r.mw.Dispatcher())
 	r.mw.MeasureAndLayout(r.w, r.h)
 	r.mw.UpdateRoot()
 	r.in.NextFrame()
 }
 
+// step is a frame here and in the windows of the others.
+func (r *rig) step() {
+	for _, o := range r.with {
+		o.frame()
+	}
+	r.frame()
+}
+
 func (r *rig) until(what string, cond func() bool) {
 	r.Helper()
-	testwait.UntilDo(r, 10*time.Second, what, r.frame, cond)
+	limit := cmp.Or(r.patience, 10*time.Second)
+	last := time.Now().Add(limit - 100*time.Millisecond)
+	testwait.UntilDo(r, limit, what, r.step, func() bool {
+		if cond() {
+			return true
+		}
+		if time.Now().After(last) {
+			last = last.Add(time.Hour)
+			r.Log("about to give up; " + r.state())
+		}
+		return false
+	})
+}
+
+// state is what everybody's windows show, for a test that fails.
+func (r *rig) state() string {
+	all := "the windows show"
+	for _, o := range append([]*rig{r}, r.with...) {
+		all += fmt.Sprintf("\n%q of draft %q, notice %q, status %q", o.p.active, o.p.ref, o.notice(), o.text("wiki-status"))
+		if ed := o.p.docs.EditorAt(o.p.active); ed != nil {
+			all += fmt.Sprintf(", text %q", ed.Source())
+		}
+	}
+	return all
 }
 
 // quiet runs frames for a while, for something that must not happen.
 func (r *rig) quiet(d time.Duration) {
-	testwait.StaysDo(r, d, "", r.frame, func() bool { return true })
+	testwait.StaysDo(r, d, "", r.step, func() bool { return true })
 }
 
 func (r *rig) showing(path string) {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -262,7 +263,37 @@ func (s *Server) reviewAnswer(draft, page string) map[string]any {
 		return map[string]any{"version": "", "review": json.RawMessage(`{"v":1,"comments":[],"suggestions":[],"removed":{}}`)}
 	}
 	s.blobs[Version(raw)] = raw
-	return map[string]any{"version": Version(raw), "review": json.RawMessage(raw)}
+	out := map[string]any{"version": Version(raw), "review": json.RawMessage(raw)}
+	if people := s.peopleIn(raw); len(people) > 0 && !s.NoNames {
+		out["people"] = people
+	}
+	return out
+}
+
+var userID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+
+// peopleIn names who wrote what is in a review, as the plugin does: "" for an
+// account without a name, and nothing for an id that is nobody's.
+func (s *Server) peopleIn(raw string) map[string]string {
+	var r editors.Review
+	_ = json.Unmarshal([]byte(raw), &r) // written here
+	ids := []string{}
+	for _, t := range r.Comments {
+		ids = append(ids, t.Author)
+		for _, a := range t.Replies {
+			ids = append(ids, a.Author)
+		}
+	}
+	for _, g := range r.Suggestions {
+		ids = append(ids, g.By)
+	}
+	out := map[string]string{}
+	for _, id := range ids {
+		if name, known := s.Names[id]; known && userID.MatchString(id) {
+			out[id] = name
+		}
+	}
+	return out
 }
 
 // applyReviews carries out the review writes of one request, all or none, and

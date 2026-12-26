@@ -33,6 +33,9 @@ var (
 	// pages are kept where the plugin only reads (its server backend): it has no
 	// drafts, no history and no image names of its own.
 	ErrReadOnlyStore = errors.New("wiki: the wiki's pages are kept where they can only be read")
+	// ErrNoImageLinks answers AddImage on a plugin from before image links, or for
+	// somebody whose role is from before them. Nothing was sent.
+	ErrNoImageLinks = errors.New("wiki: the server takes no images by link")
 	// ErrSignedOut answers every call while there is no token. Nothing was sent.
 	ErrSignedOut = errors.New("wiki: nobody is signed in")
 	// ErrNotPage refuses a write of something that is not a .md page.

@@ -463,10 +463,12 @@ func TestSaveAllWithoutABatcherSavesEachTab(t *testing.T) {
 type fetchFS struct {
 	*files.MemFS
 	blobs   map[string][]byte
+	asked   [][]string
 	deliver func()
 }
 
-func (f *fetchFS) FetchDocRelativeAsync(_ context.Context, _ string, _ []string, done func(map[string][]byte)) {
+func (f *fetchFS) FetchDocRelativeAsync(_ context.Context, _ string, refs []string, done func(map[string][]byte)) {
+	f.asked = append(f.asked, refs)
 	f.deliver = func() { done(f.blobs) }
 }
 

@@ -135,6 +135,39 @@ func (p *Page) openReview(path string, ed *editors.Editor, store ReviewStore, st
 	r.loaded, r.held, r.version = true, st.Review, st.Version
 	ed.LoadReview(st.Review)
 	src.SetStore(ed.Comments)
+	if len(st.Review.Suggestions) > 0 {
+		p.reviewsChanged()
+	}
+}
+
+// StoredSuggestions counts the pending suggestions the store holds for the open
+// documents: items as the store counts them, and shown as the margins show them,
+// where a replacement's two halves are one. ok is false while a text has settled
+// one that is not saved yet: it cannot be told then what it was part of.
+func (p *Page) StoredSuggestions() (items, shown int, ok bool) {
+	for _, r := range p.reviews {
+		stored := map[string]bool{}
+		for _, s := range r.held.Suggestions {
+			stored[s.ID] = true
+		}
+		if len(stored) == 0 {
+			continue
+		}
+		items += len(stored)
+		for _, s := range r.ed.Suggestions() {
+			n := len(stored)
+			for _, id := range s.IDs {
+				delete(stored, id)
+			}
+			if len(stored) < n {
+				shown++
+			}
+		}
+		if len(stored) > 0 {
+			return 0, 0, false
+		}
+	}
+	return items, shown, true
 }
 
 // isMarkdownPath reports whether the page's own markdown editor opens file.

@@ -394,6 +394,8 @@ func shotTable() []shot {
 		shot{name: "wikipage-reader-comments", w: 1180, h: 760, make: wikiScene("reader-comments", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-not-stored", w: 1180, h: 760, make: wikiScene("not-stored", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-not-live", w: 1180, h: 760, make: wikiScene("not-live", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-picture", w: 1180, h: 760, make: wikiScene("picture", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-cannot-sign", w: 1180, h: 760, make: wikiScene("cannot-sign", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-draft-narrow", w: 860, h: 640, make: wikiScene("draft", 860, 640), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-reader-dark", w: 1180, h: 760, dark: true, make: wikiScene("reader", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-draft-dark", w: 1180, h: 760, dark: true, make: wikiScene("draft", 1180, 760), overlay: wikipage.SceneOverlay},

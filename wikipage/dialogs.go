@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
@@ -242,7 +243,7 @@ func (p *Page) draftPicked(n *inputs.TreeNode) {
 				p.label("wiki-drafts-note", "This draft could not be read: "+plain(err))
 				return
 			}
-			p.label("wiki-drafts-note", strings.Join(draftStatus(d), " · "))
+			p.label("wiki-drafts-note", strings.Join(p.draftStatus(d), " · "))
 			p.find("wiki-drafts-view").SetVisible(true)
 			p.review.draftView.SetRow(p.draftText(row))
 		})
@@ -275,12 +276,18 @@ func (p *Page) draftText(row map[string]any) map[string]any {
 	return out
 }
 
-// shortTime turns "2026-12-20T09:30:00Z" into "2026-12-20 09:30".
+// zone is the time zone times show in: the person's. The server answers some in
+// UTC and some in its own zone.
+var zone = time.Local
+
+// shortTime turns "2026-12-20T09:30:00Z" into "2026-12-20 09:30", in zone. What is
+// no time stays as it is.
 func shortTime(s string) string {
-	if len(s) >= 16 && s[10] == 'T' {
-		return s[:10] + " " + s[11:16]
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return s
 	}
-	return s
+	return t.In(zone).Format("2006-01-02 15:04")
 }
 
 // showButton shows or hides a button of a screen, by the id the plugin's
@@ -400,6 +407,10 @@ func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
 	if !s.Available {
 		notes = append(notes, "Signing is not set up on this server. "+s.Message)
 	}
+	cannot := p.cannotSign(s)
+	if cannot != "" {
+		notes = append(notes, cannot)
+	}
 	if s.CanSign && p.opts.SigningProof == nil {
 		notes = append(notes, noSigning)
 	}
@@ -409,6 +420,8 @@ func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
 		b.SetEnabled(on)
 		tip := ""
 		switch {
+		case cannot != "":
+			tip = cannot
 		case !s.CanSign:
 			tip = "Nothing here waits for your signature"
 		case p.opts.SigningProof == nil:
@@ -425,11 +438,28 @@ func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
 	}
 }
 
+// cannotSign says why the person cannot sign pages that wait for them, "" when
+// nothing about them stands in the way or no page does wait.
+func (p *Page) cannotSign(s wikifs.SignatureState) string {
+	c := s.CannotSign
+	if c == nil || len(c.Pages) == 0 {
+		return ""
+	}
+	if c.Reason != wikifs.ReasonNoName {
+		return "You cannot sign: " + c.Message + "."
+	}
+	names := make([]string, len(c.Pages))
+	for i, pg := range c.Pages {
+		names[i] = p.PageTitle(pg)
+	}
+	return "You cannot sign " + andList(names) + " yet: your account has no name, and a signature needs one. Ask an administrator to add your name."
+}
+
 // mySignatures are the pages of the draft the signed-in person has signed. The
 // server's answer names people by address and name, not by id, so this can only
 // offer to withdraw; the server takes back nobody else's.
 func (p *Page) mySignatures() []string {
-	name := strings.TrimSpace(p.bind.Viewer.Name)
+	name := strings.TrimSpace(p.myName())
 	var out []string
 	for _, pg := range p.review.signs.Pages {
 		for _, s := range pg.Signed {
