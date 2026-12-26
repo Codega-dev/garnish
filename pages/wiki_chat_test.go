@@ -124,7 +124,35 @@ func TestWikiChatStartsOnce(t *testing.T) {
 
 // Opening the Wiki page the way the shell does lays out the Ask the wiki
 // button and leaves the chat sheet closed, with no chat built yet.
+//
+// Under -short a standalone NewWiki lays the same sheet out without a full
+// shell, so the -short shell budget holds.
 func TestWikiPageOpensWithAskButton(t *testing.T) {
+	if testing.Short() {
+		// A wired wiki page alone in a window, as wikiRig builds it: the
+		// ask button is laid out once the front page loads, with no full
+		// shell, so the -short shell budget holds.
+		r := newWikiRig(t, nil)
+		page := core.Widget(r.Wiki)
+		ask, ok := core.FindByID(page, "wiki-ask").(*inputs.Button)
+		if !ok {
+			t.Fatalf("wiki-ask = %T, want *inputs.Button", core.FindByID(page, "wiki-ask"))
+		}
+		if b := ask.Bounds(); b.W == 0 || b.H == 0 {
+			t.Fatalf("wiki-ask laid-out rect = %+v, want non-empty", b)
+		}
+		sheet, ok := core.FindByID(page, "wiki-chat-sheet").(*inputs.Drawer)
+		if !ok {
+			t.Fatalf("wiki-chat-sheet = %T, want *inputs.Drawer", core.FindByID(page, "wiki-chat-sheet"))
+		}
+		if sheet.Open {
+			t.Fatal("wiki-chat-sheet is open when the Wiki page first opens")
+		}
+		if got := core.FindByID(page, "wiki-chat"); got != nil {
+			t.Fatalf("wiki-chat = %v when the Wiki page first opens, want no chat yet", got)
+		}
+		return
+	}
 	_, page, _ := openPage(t, "wiki")
 	ask, ok := core.FindByID(page, "wiki-ask").(*inputs.Button)
 	if !ok {
