@@ -128,9 +128,8 @@ func (page *ticketDetail) headerScope() core.Widget {
 }
 
 // headerChanged runs when the header's row comes to rest on a different
-// value. The binding publishes it from its write goroutine after a write
-// lands, so the work is queued for the UI goroutine (drain), where the held
-// row and the labels may be touched: the owner's held row follows the
+// value. The work is queued for the next drain, after the binding has finished
+// with its row: the owner's held row follows the
 // change, so the list row and the board's card show it without a reload.
 func (page *ticketDetail) headerChanged() {
 	page.enqueue(page.applyHeaderChange)
@@ -316,7 +315,6 @@ func (page *ticketDetail) headerWriteError(e databinding.RecordWriteError) {
 	if page.reportHeaderError == nil {
 		return
 	}
-	// The binding publishes a refusal from its write goroutine; the alert is
-	// the UI goroutine's.
+	// Queued like headerChanged, so both reach the host in the same drain.
 	page.enqueue(func() { page.reportHeaderError(e) })
 }

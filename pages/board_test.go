@@ -46,6 +46,9 @@ type boardFake struct {
 	ticketsQueries []string
 	// updates records every updateTickets input.
 	updates []map[string]any
+	// assignees holds the accepted assignee changes by ticket id, which the
+	// by-id query answers with.
+	assignees map[string]string
 	// extrasQueries records every board extras request (tiers and
 	// children, ticketboard.Extras).
 	extrasQueries []boardRequest
@@ -291,6 +294,11 @@ func (f *boardFake) ticketByID(req boardRequest) any {
 		assigneeID, _ := r["assigneeId"].(string)
 		assignee, _ := r["assignee"].(map[string]any)
 		ownerID := assigneeID
+		f.mu.Lock()
+		if to, ok := f.assignees[id]; ok {
+			assigneeID = to
+		}
+		f.mu.Unlock()
 		owner := assignee
 		if assignee == nil {
 			owner = map[string]any{"name": "", "email": ""}
@@ -487,6 +495,13 @@ func (f *boardFake) update(req boardRequest) any {
 			}
 		}
 		return map[string]any{"errors": []any{map[string]any{"message": f.refuseErr}}}
+	}
+	if to, ok := input["assigneeId"].(string); ok {
+		if f.assignees == nil {
+			f.assignees = map[string]string{}
+		}
+		id, _ := req.Variables["id"].(string)
+		f.assignees[id] = to
 	}
 	return map[string]any{"data": map[string]any{"updateTickets": map[string]any{"id": "t4"}}}
 }

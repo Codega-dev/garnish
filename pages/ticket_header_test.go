@@ -265,7 +265,7 @@ func TestTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T) {
 	})
 	assignee := headerCombo(t, page, "ticket-detail-assignee")
 	pickCombo(t, assignee, "u-9")
-	testwait.Until(t, 5*time.Second, "the refusal to restore the value", func() bool {
+	testwait.UntilDo(t, 5*time.Second, "the refusal to restore the value", page.headerScope().Update, func() bool {
 		return assignee.Value() == "u-1"
 	})
 	alert, _ := core.FindByID(page, "tickets-alert").(*inputs.NotificationList)
@@ -454,12 +454,6 @@ func TestBoardTicketHeader_RecordFollowsSuccessfulChange(t *testing.T) {
 		board.Update()
 	}, func() bool {
 		row := board.ticketRow("t4")
-		if row != nil && gqlsource.FormatRecordValue(row, "assigneeId") != "u2" {
-			t.Logf("DEBUG board row assigneeId=%q name=%q headerRow=%v headerId=%q currentID=%q pending=%d",
-				gqlsource.FormatRecordValue(row, "assigneeId"),
-				gqlsource.FormatRecordValue(row, "assignee.name"),
-				ticket.header.Row(), ticket.header.ID(), ticket.currentID, len(ticket.pending))
-		}
 		return row != nil &&
 			gqlsource.FormatRecordValue(row, "assignee.name") == "bot@example.com" &&
 			gqlsource.FormatRecordValue(row, "assigneeId") == "u2"
@@ -505,7 +499,7 @@ func TestBoardTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T)
 	// The fake refuses assignee writes with the server's sentence; pick
 	// another assignee through the header's real write path.
 	pickCombo(t, assignee, "u2")
-	testwait.Until(t, 5*time.Second, "the refusal to restore the value", func() bool {
+	testwait.UntilDo(t, 5*time.Second, "the refusal to restore the value", ticket.headerScope().Update, func() bool {
 		return assignee.Value() == "u1"
 	})
 	alert, _ := core.FindByID(board, "board-alert").(*inputs.NotificationList)
