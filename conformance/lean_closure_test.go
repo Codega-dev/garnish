@@ -14,7 +14,7 @@ import (
 // reach no designer package. Add a package here when it gets its first
 // importer outside garnish.
 var leanPackages = []string{"docpage", "wikipage", "wikipage/wikihost", "app/collab/gqlrelay", "app/wikifs",
-	"app/server/authconn", "app/signin", "app/userstore"}
+	"app/server/authconn", "app/signin", "app/userstore", "chatpanel"}
 
 const garnishModule = "example.com/garnish"
 

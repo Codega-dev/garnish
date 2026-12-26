@@ -185,7 +185,8 @@ otherwise "Ask about the project…".
 
 ## ChatTabsPanel: chat sessions as tabs
 
-`cards.ChatTabsPanel` is a thin host with no chat logic of its own: every
+`cards.ChatTabsPanel` is `chatpanel.Tabbed`, which keeps conversations as tabs, around
+garnish's own panel. It is a thin host with no chat logic of its own: every
 tab is a whole `TicketChatPanel` in built-in mode (`SetHostedInTabs(true)`),
 so the model picker, the tickets strip, the loop, tool approval and
 attachments are the tab panel's, unchanged. The host only keys tabs to
@@ -243,6 +244,18 @@ empty Category, the `Profile` feature, the `Assistant`, `Planning`,
 `DesignIntake` and `Wiki` variants — and `app/projectwidgets.registerChatTabsPanel`
 checks it resolves to that cards entry, so the variant line survives a
 designer save.
+
+### A chat in another application
+
+The package `chatpanel` reaches no designer package. `Tabbed` takes a factory for its
+tabs, and `Panel` is the tab for a program that is not garnish: one conversation through
+the same loop and store, with no choice of a model, no tickets strip and no pictures.
+`Wiki` is `Tabbed` around `Panel` with the `Wiki` profile, under the scope `wiki`, so the
+same conversations are open in garnish's Wiki page and in another wiki client. A card
+that asks for leave says what a wiki tool does in words, where garnish's shows the call.
+
+`Offered` asks `chat.models` as the person. No plugin, one that is not ready and a person
+without the role are all a no, and the application then shows no button and no error.
 
 ### The assistant's controls
 

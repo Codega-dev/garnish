@@ -6,6 +6,7 @@ import (
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -106,29 +107,8 @@ func NewReviewPanel() *ReviewPanel {
 		sw.SetStretch(0, 0)
 		sw.SetSwitchOn(true)
 	}
-	setChatComposerTooltips(panel.chat)
+	chatpanel.ComposerTooltips(panel.chat)
 	return panel
-}
-
-// setChatComposerTooltips names a hosted Chat's composer icon buttons: they
-// carry no text, so each needs a tooltip saying what it does. It runs in the
-// constructor, so the headless button-rules sweep reads the tooltip state it
-// sets rather than glimmer's unset default.
-func setChatComposerTooltips(chat *inputs.Chat) {
-	if chat == nil {
-		return
-	}
-	tips := map[string]string{
-		"plus":    "Add",
-		"compact": "Compact",
-		"stop":    "Stop",
-		"send":    "Send",
-	}
-	for suffix, tip := range tips {
-		if b, ok := core.FindByID(chat, chat.ID()+".composer."+suffix).(*inputs.Button); ok && b != nil {
-			b.SetTooltip(tip)
-		}
-	}
 }
 
 // ReviewAction is one caller-specified decision button: what it says, what

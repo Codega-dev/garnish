@@ -18,6 +18,7 @@ import (
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -250,7 +251,7 @@ func NewTicketChatPanel(id string) *TicketChatPanel {
 	p.SetSelf(p)
 	p.Build()
 	p.chat, _ = core.FindByID(p, p.ID()+".chat").(*inputs.Chat)
-	setChatComposerTooltips(p.chat)
+	chatpanel.ComposerTooltips(p.chat)
 	// The ticket picker is mounted here, not in Build(): a widget handed to
 	// a slot is wiring, which the designer does not model.
 	p.chat.SetComposerAccessory(NewChatTickets(p.ID() + ".tickets"))

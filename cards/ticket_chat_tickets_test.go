@@ -14,6 +14,7 @@ import (
 
 	"example.com/garnish/app/chatloop"
 	"example.com/garnish/app/chattickets"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -184,7 +185,7 @@ func TestTicketChatPanel_StoredSessionShowsFiledTicket(t *testing.T) {
 
 	exec := newStripExec()
 	p := builtinPanel(t, "tcp-strip-stored", false, builtinModelsFn("m1"), nil)
-	p.builtinSvcOverride = &chatloop.Loop{Store: store, Model: &sessionFakeModel{store: store}, Tools: &builtinFakeTools{}, Approver: &panelApprover{}}
+	p.builtinSvcOverride = &chatloop.Loop{Store: store, Model: &sessionFakeModel{store: store}, Tools: &builtinFakeTools{}, Approver: &chatpanel.Approver{}}
 	p.ticketsExec = exec
 	p.openBuiltinSession("sess-9")
 	stripShows(t, p, 1)

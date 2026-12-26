@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"example.com/garnish/app/chatloop"
@@ -16,6 +15,7 @@ import (
 	"example.com/garnish/app/mcipresence"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
@@ -792,7 +792,7 @@ func (p *TicketChatPanel) newBuiltinLoop(endpoint, token string) *chatloop.Loop 
 		Store:    store,
 		Model:    model,
 		Tools:    p.builtinTools(omni),
-		Approver: &panelApprover{chat: p.chat, seq: &p.approveSeq},
+		Approver: chatpanel.NewApprover(p.chat, &p.approveSeq),
 		System:   prof.System,
 		Tier:     prof.Tier,
 		MaxSteps: prof.MaxSteps,
@@ -978,27 +978,6 @@ func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token stri
 		return "", "", chatloop.ModelList{}, false
 	}
 	return endpoint, token, list, true
-}
-
-// panelApprover asks the person through the hosted chat's approval card:
-// one Approve/Deny row carrying the tool name, the one-line summary and
-// the full arguments as detail. Only tools the loop may not run unasked
-// reach here — writes, and read-only tools whose owner is not omni, mci
-// or search (including none).
-type panelApprover struct {
-	chat *inputs.Chat
-	seq  *int64
-}
-
-// Approve implements chatloop.Approver.
-func (a *panelApprover) Approve(ctx context.Context, name, summary, detail string) (bool, error) {
-	id := fmt.Sprintf("panel-approval-%d", atomic.AddInt64(a.seq, 1))
-	return a.chat.AwaitApproval(ctx, inputs.ChatToolProposal{
-		ID:      id,
-		Name:    name,
-		Summary: summary,
-		Detail:  detail,
-	})
 }
 
 // openBuiltinSession is the unexported spelling kept for in-package

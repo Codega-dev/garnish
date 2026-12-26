@@ -65,7 +65,8 @@ The editor hands these to the router garnish installs at startup (`nav.SetDefaul
 ## Ask the wiki
 
 **Ask the wiki** opens a sheet on the right with a `ChatTabsPanel` in the `Wiki`
-profile: answers from the wiki's pages, with sources. The panel is made when the sheet
+profile: answers from the wiki's pages, with sources. Another application shows
+`chatpanel.Wiki` there instead ([chat loop](chat-loop.md#a-chat-in-another-application)). The panel is made when the sheet
 is first opened, so opening the Wiki starts no chat traffic. Its tabs are kept under
 the scope `wiki`: a conversation stays open across visits and can be renamed, archived
 or reopened from the history menu.
