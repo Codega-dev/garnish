@@ -2504,7 +2504,15 @@ func cardRowMap(row pluginConfigRow) map[string]any {
 // openAccessRequests opens the approvals page over this one. It is a method
 // so the glimmer file's Clicked wire is the reader's `recv.Method()` shape;
 // a bare function call there would be dropped on the next designer save.
-func (p *Plugins) openAccessRequests() { OpenAccessRequests(p) }
+func (p *Plugins) openAccessRequests() {
+	dlg, _ := core.FindByID(p, "access-requests-dialog").(*dialogs.Dialog)
+	page, _ := core.FindByID(p, "access-requests").(*AccessRequests)
+	if dlg == nil || page == nil {
+		return
+	}
+	page.refresh()
+	dlg.Show(pickerBounds(p))
+}
 
 // rowNeedsSchema reports whether the plugin announced a schema proposal the
 // operator has not applied yet: the server reports it as status needs-schema.

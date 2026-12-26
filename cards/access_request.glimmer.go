@@ -36,19 +36,26 @@ func (accessRequestCard *AccessRequestCard) Build() {
 	cardGrantsTree.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Resource"}, inputs.TreeColumn{Title: "Action"}})
 	cardGrantsTree.SetVisible(false)
 	cardGrantsTree.SuppressHierarchy = true
+	cardGrantsTree.HideRoot = true
+	cardGrantsTree.OverflowY = inputs.OverflowAuto
+	cardGrantsTree.StickyHeader = true
 	cardGrantsTree.SetStretch(1, 0)
+	cardGrantsTree.SetMaxSize(0, theme.Active().Tokens.Space(80))
 	accessRequestCard.AddChild(cardGrantsTree)
 	cardCurrent := inputs.NewLabel("cardCurrent", "")
 	cardCurrent.Typography = theme.UITextStyleCaption
 	accessRequestCard.AddChild(cardCurrent)
 	cardRolePicker := inputs.NewComboBox("cardRolePicker", []string{})
 	cardRolePicker.SetVisible(false)
+	cardRolePicker.SetLabel("Role")
+	cardRolePicker.SetPlaceholder("Choose a role")
 	accessRequestCard.AddChild(cardRolePicker)
 	cardBlast := inputs.NewLabel("cardBlast", "")
 	cardBlast.SetVisible(false)
 	cardBlast.Typography = theme.UITextStyleCaption
 	accessRequestCard.AddChild(cardBlast)
 	cardModes := inputs.NewContainer("cardModes")
+	catalog.ApplyVariant(cardModes, "Container", "Plain")
 	cardModes.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	cardModes.SetVisible(false)
 	btnApproveMembership := inputs.NewButton("btnApproveMembership", "Approve")
@@ -56,7 +63,7 @@ func (accessRequestCard *AccessRequestCard) Build() {
 	btnApproveMembership.SetVisible(false)
 	cardModes.AddChild(btnApproveMembership)
 	btnExtend := inputs.NewButton("btnExtend", "Add to role")
-	catalog.ApplyVariant(btnExtend, "Button", "Text")
+	catalog.ApplyVariant(btnExtend, "Button", "Filled")
 	btnExtend.SetVisible(false)
 	cardModes.AddChild(btnExtend)
 	btnNewRole := inputs.NewButton("btnNewRole", "Create exception role")
@@ -80,14 +87,19 @@ func (accessRequestCard *AccessRequestCard) Build() {
 	cardComments.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Author"}, inputs.TreeColumn{Title: "Comment"}})
 	cardComments.SetVisible(false)
 	cardComments.SuppressHierarchy = true
+	cardComments.HideRoot = true
 	cardComments.SetStretch(1, 0)
 	accessRequestCard.AddChild(cardComments)
+	cardError := inputs.NewNotice("cardError", "")
+	cardError.SetVisible(false)
+	cardError.SetSeverity(inputs.NoticeError)
+	accessRequestCard.AddChild(cardError)
 	cardStatus := inputs.NewLabel("cardStatus", "")
 	cardStatus.Typography = theme.UITextStyleCaption
 	accessRequestCard.AddChild(cardStatus)
 
 	// Wires
-	btnApproveMembership.SubscribeClicked(func() { accessRequestCard.approveMembership() })
+	btnApproveMembership.SubscribeClicked(func() { accessRequestCard.approveDirect() })
 	btnExtend.SubscribeClicked(func() { accessRequestCard.approveExtend() })
 	btnNewRole.SubscribeClicked(func() { accessRequestCard.approveNewRole() })
 	btnDeny.SubscribeClicked(func() { accessRequestCard.beginDeny() })

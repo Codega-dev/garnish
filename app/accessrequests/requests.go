@@ -31,6 +31,7 @@ func (c *Client) ListRequests(ctx context.Context, state string) ([]Request, err
 		}
 		out = append(out, req)
 	}
+	c.namePlugins(ctx, out)
 	return out, nil
 }
 
@@ -53,7 +54,9 @@ func (c *Client) GetRequest(ctx context.Context, id string) (*Request, error) {
 	if len(rows.Requests) == 0 {
 		return nil, fmt.Errorf("accessrequests: unknown request")
 	}
-	req := requestFromRow(rows.Requests[0])
+	named := []Request{requestFromRow(rows.Requests[0])}
+	c.namePlugins(ctx, named)
+	req := named[0]
 	comments, err := c.requestComments(ctx, id)
 	if err != nil {
 		return nil, err
@@ -66,31 +69,76 @@ func (c *Client) GetRequest(ctx context.Context, id string) (*Request, error) {
 // origin columns belong to the AccessRequests kind, so the read goes through
 // its own accessRequests field: the shared tickets field has none of them
 // and the server refuses the whole query. state is a relation, read by name.
-const requestFields = `id groupId title state { name } principalId groupRoleId grants origin`
+const requestFields = `id groupId title state { name } principalId groupRoleId grants origin ` +
+	`principal { name email } group { name } groupRole { name }`
 
 func requestFromRow(t map[string]any) Request {
 	raw := jsonText(t["grants"])
 	state, _ := t["state"].(map[string]any)
+	principal, _ := t["principal"].(map[string]any)
+	group, _ := t["group"].(map[string]any)
+	role, _ := t["groupRole"].(map[string]any)
+	who := asString(principal["name"])
+	if strings.TrimSpace(who) == "" {
+		who = asString(principal["email"])
+	}
 	return Request{
 		ID:          asString(t["id"]),
 		GroupID:     asString(t["groupId"]),
+		GroupName:   asString(group["name"]),
 		Title:       asString(t["title"]),
 		State:       asString(state["name"]),
 		PrincipalID: asString(t["principalId"]),
+		Principal:   who,
 		RoleID:      asString(t["groupRoleId"]),
+		RoleName:    asString(role["name"]),
 		GrantsRaw:   raw,
 		Grants:      parseGrants(raw),
 		Origin:      asString(t["origin"]),
 	}
 }
 
-// ExtendTargets lists the roles a grants request can be added to: the
-// request's own group's roles, exception roles left out. A role request, or
-// one with no group, has none. Every opener of the approval card loads them
-// here: without targets the card hides "Add to role", the only way to
-// approve a plugin's request.
+// namePlugins fills PluginName on the plugin requests: the plugin whose
+// account filed each one. A caller who may not read the plugins keeps the
+// names empty, and the rows show their titles.
+func (c *Client) namePlugins(ctx context.Context, reqs []Request) {
+	var ids []string
+	for _, r := range reqs {
+		if r.Plugin() && r.PrincipalID != "" {
+			ids = append(ids, gqlStr(r.PrincipalID))
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	data, err := c.query(ctx,
+		`{ plugins(filter: {identity: {_in: [`+strings.Join(ids, ",")+`]}}) { name identity } }`, nil)
+	if err != nil {
+		return
+	}
+	var rows struct {
+		Plugins []map[string]any `json:"plugins"`
+	}
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return
+	}
+	names := map[string]string{}
+	for _, p := range rows.Plugins {
+		names[asString(p["identity"])] = asString(p["name"])
+	}
+	for i, r := range reqs {
+		if r.Plugin() {
+			reqs[i].PluginName = names[r.PrincipalID]
+		}
+	}
+}
+
+// ExtendTargets lists the roles a person's grants request can be added to:
+// the request's own group's roles, exception roles left out. A role request,
+// or one with no group, has none. A plugin request has none either: it only
+// ever goes to the plugin's own role, which ApprovePlugin finds.
 func (c *Client) ExtendTargets(ctx context.Context, r Request) ([]Role, error) {
-	if r.Shape() != "grants" || strings.TrimSpace(r.GroupID) == "" {
+	if r.Plugin() || r.Shape() != "grants" || strings.TrimSpace(r.GroupID) == "" {
 		return nil, nil
 	}
 	roles, err := c.ListRoles(ctx, r.GroupID)

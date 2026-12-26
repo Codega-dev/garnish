@@ -40,6 +40,10 @@ The server's refusal in the plugin's own log uses the same two words:
 - `plugin is not approved; subscriptions are refused until an administrator approves it`
 - `plugin is disabled; subscriptions are refused until an administrator enables it`
 
+The detail header says `trusted` for an approved plugin, beside the Enabled
+switch: whether it may connect is one question, and its permissions are
+another, asked in an access request ([access-requests](access-requests.md)).
+
 So "not approved" means press Approve, and "disabled" means tick Enabled. The
 verdict wins when both apply.
 
