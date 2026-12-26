@@ -1152,6 +1152,43 @@ func TestTicketDetails_TextSitsUnderHeading(t *testing.T) {
 	}
 }
 
+// TestTicketDetails_FakeStartsWithEmptyCaches proves forgetDetailCaches
+// removes every entry cached for an endpoint — the root fields, the field
+// order and each type's field list — while keeping another endpoint's
+// entries. A stale Epics field list with no notes/review is exactly what a
+// reused 127.0.0.1 port handed a later test before the fakes cleared the
+// caches.
+func TestTicketDetails_FakeStartsWithEmptyCaches(t *testing.T) {
+	fake := newDetailFake(t)
+	endpoint := fake.url
+	detailRootCache.Store(endpoint, map[string]detailRootField{})
+	detailOrderCache.Store(endpoint, map[string][]string{})
+	detailFieldCache.Store(endpoint+"\x00"+"Epics", []detailFieldInfo{
+		field("id", "UUID", "SCALAR"),
+		field("status", "String", "SCALAR"),
+	})
+	other := endpoint + "-other"
+	detailFieldCache.Store(other+"\x00"+"Epics", []detailFieldInfo{
+		field("notes", "String", "SCALAR"),
+		field("review", "String", "SCALAR"),
+	})
+
+	forgetDetailCaches(endpoint)
+
+	if _, ok := detailRootCache.Load(endpoint); ok {
+		t.Error("detailRootCache still holds an entry for the endpoint")
+	}
+	if _, ok := detailOrderCache.Load(endpoint); ok {
+		t.Error("detailOrderCache still holds an entry for the endpoint")
+	}
+	if _, ok := detailFieldCache.Load(endpoint + "\x00" + "Epics"); ok {
+		t.Error("detailFieldCache still holds an Epics entry for the endpoint")
+	}
+	if _, ok := detailFieldCache.Load(other + "\x00" + "Epics"); !ok {
+		t.Error("forgetDetailCaches dropped an entry for a different endpoint")
+	}
+}
+
 // widgetID names a widget for failure messages.
 func widgetID(w core.Widget) string {
 	if b, ok := w.(interface{ ID() string }); ok {
