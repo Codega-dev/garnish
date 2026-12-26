@@ -28,9 +28,9 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_header.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_detail_header.SetVisible(false)
 	ticket_detail_title := inputs.NewLabel("ticket-detail-title", "")
+	ticket_detail_title.SetSelectable(true)
 	ticket_detail_title.Typography = theme.UITextStyleTitle
 	ticket_detail_title.Wrap = true
-	ticket_detail_title.SetSelectable(true)
 	ticket_detail_title.SetStretch(1, 0)
 	ticket_detail_header.AddChild(ticket_detail_title)
 	ticket_detail_fields := inputs.NewContainer("ticket-detail-fields")
@@ -39,10 +39,10 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_state_field.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_detail_state_field.SetStretch(1, 0)
 	ticket_detail_state_label := inputs.NewLabel("ticket-detail-state-label", "State")
-	ticket_detail_state_label.Typography = theme.UITextStyleLabel
 	ticket_detail_state_label.TextColor = theme.ColorValue{Token: "OnSurfaceVariant"}
+	ticket_detail_state_label.Typography = theme.UITextStyleLabel
 	ticket_detail_state_field.AddChild(ticket_detail_state_label)
-	ticket_detail_state := inputs.NewComboBox("ticket-detail-state", nil)
+	ticket_detail_state := inputs.NewComboBox("ticket-detail-state", []string{})
 	ticket_detail_state.SetStretch(1, 0)
 	ticket_detail_state_field.AddChild(ticket_detail_state)
 	ticket_detail_fields.AddChild(ticket_detail_state_field)
@@ -50,10 +50,10 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_assignee_field.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_detail_assignee_field.SetStretch(1, 0)
 	ticket_detail_assignee_label := inputs.NewLabel("ticket-detail-assignee-label", "Assignee")
-	ticket_detail_assignee_label.Typography = theme.UITextStyleLabel
 	ticket_detail_assignee_label.TextColor = theme.ColorValue{Token: "OnSurfaceVariant"}
+	ticket_detail_assignee_label.Typography = theme.UITextStyleLabel
 	ticket_detail_assignee_field.AddChild(ticket_detail_assignee_label)
-	ticket_detail_assignee := inputs.NewComboBox("ticket-detail-assignee", nil)
+	ticket_detail_assignee := inputs.NewComboBox("ticket-detail-assignee", []string{})
 	ticket_detail_assignee.SetStretch(1, 0)
 	ticket_detail_assignee_field.AddChild(ticket_detail_assignee)
 	ticket_detail_fields.AddChild(ticket_detail_assignee_field)
@@ -61,10 +61,10 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_owner_field.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_detail_owner_field.SetStretch(1, 0)
 	ticket_detail_owner_label := inputs.NewLabel("ticket-detail-owner-label", "Owner")
-	ticket_detail_owner_label.Typography = theme.UITextStyleLabel
 	ticket_detail_owner_label.TextColor = theme.ColorValue{Token: "OnSurfaceVariant"}
+	ticket_detail_owner_label.Typography = theme.UITextStyleLabel
 	ticket_detail_owner_field.AddChild(ticket_detail_owner_label)
-	ticket_detail_owner := inputs.NewComboBox("ticket-detail-owner", nil)
+	ticket_detail_owner := inputs.NewComboBox("ticket-detail-owner", []string{})
 	ticket_detail_owner.SetStretch(1, 0)
 	ticket_detail_owner_field.AddChild(ticket_detail_owner)
 	ticket_detail_fields.AddChild(ticket_detail_owner_field)

@@ -192,12 +192,25 @@ func shotDetailSettled(d *cards.TicketDetails) bool {
 }
 
 // TicketsDetailShot is the Tickets page with static rows and one open Task
-// selected: the detail column beside the list with its state line, waiting
-// line, Runs table above the body, Comments heading the thread, and the
+// selected: the detail column beside the list, its header with the title and
+// the State, Assignee and Owner inputs, the state's description and waiting
+// line, the Runs table above the body, Comments heading the thread, and the
 // ticket's fetched fields and description loaded from a local server. It goes
 // through the page's own selection and the panel's own setters; only the
 // network is replaced by local servers.
 func TicketsDetailShot() core.Widget {
+	return ticketsDetailShot(false)
+}
+
+// TicketsDetailReadShot is TicketsDetailShot for a person whose `_access`
+// gives the selected ticket no writable fields and no moves: the header
+// still shows the title, the state's description and the waiting line, but
+// State, Assignee and Owner all sit at read access.
+func TicketsDetailReadShot() core.Widget {
+	return ticketsDetailShot(true)
+}
+
+func ticketsDetailShot(readOnly bool) core.Widget {
 	TicketViewSource = nil
 	ticketChatAutoConnect = false
 	page := NewTickets()
@@ -216,6 +229,13 @@ func TicketsDetailShot() core.Widget {
 				"stateId": "s-" + stateName, "state": map[string]any{"name": stateName}}}
 	}
 	open := row("t-open", "tasks", shotTaskTitle, "Open", "open", shotTaskDescription)
+	if readOnly {
+		// The header's record reads the anchor row the list holds, so the
+		// read-only `_access` rides on the row the list already shows.
+		open.Record["_access"] = map[string]any{
+			"writable": []any{}, "delete": false, "moves": []any{},
+		}
+	}
 	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
 		row("t-1", "requirements", "Filter suggests only tickets the table can show", "Needs Verification", "needs_verification", ""),
 		open,

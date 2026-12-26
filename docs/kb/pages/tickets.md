@@ -107,11 +107,19 @@ everything inside takes its content height. It holds, top to bottom:
 - **Empty hint** (`ticket-detail-empty`) — shown until a ticket is selected;
   the header, body and thread are hidden then. `wireDetail` swaps them on
   `SubscribeTicketSelected` (`showDetail`).
-- **Header** (`ticket-detail-header`) — a state line ("State: Open ·
-  *the state's description*") and, when the state has moves a person does not
-  drive, a waiting line. `refreshDetailHeader` writes both from the selected
-  queue row and the shared `TransitionOptions` cache, on selection and on each
-  tree update (so a State edit or a late fetch lands).
+- **Header** (`ticket-detail-header`) — a record scope over `tickets`, keyed
+  by the selected ticket's id (`wireHeader` in `pages/ticket_header.go`), so
+  the header reads its own row and a ticket the list does not hold shows its
+  own state. It holds, in order: the title; one row with three labelled
+  inputs — State (the allowed transitions), Assignee and Owner (the `users`
+  options, name with email as fallback); the state's description when it has
+  one; and the waiting line. The inputs are bound with the record binding:
+  write-back and access follow the row's `_access` (State also needs a
+  move), a refused change restores the old value and shows the server's
+  sentence in the host's alert, and a successful change updates the row the
+  host already holds, so the list row and the board's card follow without a
+  reload. `refreshDetailHeader` re-renders the header from the row its own
+  record holds, on selection and on each tree update.
 - **Body** (`ticket-detail-body`) — the Runs panel and then the declared
   Container `ticket-kind-view`, whose default child is `base-ticket`; the
   selected kind's view is placed in it through `SetContent`. Switching
@@ -191,7 +199,11 @@ file always overrides its compiled view. The fallback is the default view,
 the anchor people, parent and times), fetches the kind's full row in the
 background, and lays the kind's fields out schema-first, in the order the
 kind's `ticket` block declares them in the schema text (snake_case columns
-mapped to the GraphQL camelCase names), humanized. When the schema text
+mapped to the GraphQL camelCase names), humanized. The detail column calls
+`SetHeadShown(false)` on it, so its own title row and its Assignee and
+Owner meta rows stay out — the header above the body already shows them;
+a view file that places `NewTicketDetails()` on its own never calls it
+and keeps both. When the schema text
 cannot be read or parsed, the server's order is kept and no error is shown.
 The field rules: anchor columns, JSON payloads, list,
 relation and argument-taking fields, and audit bookkeeping never show as
@@ -219,17 +231,17 @@ declares after it render below it.
 
 ### The waiting line
 
-Text, not a control: nothing in it is clickable and the State dropdown is
-unchanged. `TransitionOptions.Waiting(stateID)` returns the state's name and
-description and the transitions out of it that no human may drive (a `roles`
-list of only `kind:plugin`), each with the messages of its v2 guard's
-leaves. When no move is available to a person from the state, the line reads
-"Nothing for you to do: this moves on by itself." When exactly one automatic
-move exists and it has conditions, a second line follows: "Waits until: "
-plus those conditions joined with "; ". A state a person can move shows no
-waiting line. The state line above the view reads "State: <display name> ·
-<the state's description>". A transition's verb never appears in the waiting
-line.
+Text, not a control: nothing in it is clickable. `TransitionOptions.Waiting(stateID)`
+returns the state's name and description and the transitions out of it that
+no human may drive (a `roles` list of only `kind:plugin`), each with the
+messages of its v2 guard's leaves. When no move is available to a person
+from the state, the line reads "Nothing for you to do: this moves on by
+itself." When exactly one automatic move exists and it has conditions, a
+second line follows: "Waits until: " plus those conditions joined with
+"; ". A state a person can move shows no waiting line. The state's
+description shows above the waiting line, under the header's State,
+Assignee and Owner inputs. A transition's verb never appears in the
+waiting line.
 
 ### Runs
 
@@ -252,8 +264,11 @@ from omni Files (`omnifs.NewFilesFS(...).ReadFile`) into a read-only plain-text
 editor in a dialog — plain text because a transcript is not authored markdown
 and must not be linted; a read failure shows its error in the dialog.
 
-Shots: `garnish-tickets-detail`, `garnish-board-ticket`,
-`garnish-ticket-details` and `garnish-ticket-runs-panel`
+Shots: `garnish-tickets-detail` (the header with its State, Assignee and
+Owner inputs), `garnish-tickets-detail-read` (the same ticket for a person
+whose `writable` and `moves` are empty, so all three inputs sit at read
+access), `garnish-board-ticket` (the same header in the board's ticket
+dialog), `garnish-ticket-details` and `garnish-ticket-runs-panel`
 (`go run -tags shots ./cmd/widget-shots -filter garnish-ticket`).
 
 ## Designs: the page design view
