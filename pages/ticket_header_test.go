@@ -420,8 +420,25 @@ func TestBoardTicketHeader_RecordFollowsSuccessfulChange(t *testing.T) {
 		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
 			header.Update()
 		}
-		return ticket.header.Row() != nil &&
+		// The pushed board row satisfies Row() != nil before the header's
+		// own by-id fetch lands; only the fetched row carries _access.
+		// Picking before the fetch lands lets it supersede the pushed row
+		// after the write and lose the change.
+		row := ticket.header.Row()
+		return row != nil && row["_access"] != nil &&
 			len(headerCombo(t, ticket, "ticket-detail-assignee").OptionValues()) == 2
+	})
+	// The fetch landed and cleared the pushed row, but a pending write
+	// may still be in flight. Wait for the record source to settle so
+	// the pick below writes into the fetched row, not the pushed one.
+	testwait.UntilDo(t, 5*time.Second, "the header fetch to settle", func() {
+		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		ticket.drain()
+	}, func() bool {
+		row := ticket.header.Row()
+		return row != nil && row["_access"] != nil
 	})
 	if got := gqlsource.FormatRecordValue(board.ticketRow("t4"), "assignee.name"); got != "Rick" {
 		t.Fatalf("board record assignee.name before = %q, want Rick", got)
@@ -437,6 +454,12 @@ func TestBoardTicketHeader_RecordFollowsSuccessfulChange(t *testing.T) {
 		board.Update()
 	}, func() bool {
 		row := board.ticketRow("t4")
+		if row != nil && gqlsource.FormatRecordValue(row, "assigneeId") != "u2" {
+			t.Logf("DEBUG board row assigneeId=%q name=%q headerRow=%v headerId=%q currentID=%q pending=%d",
+				gqlsource.FormatRecordValue(row, "assigneeId"),
+				gqlsource.FormatRecordValue(row, "assignee.name"),
+				ticket.header.Row(), ticket.header.ID(), ticket.currentID, len(ticket.pending))
+		}
 		return row != nil &&
 			gqlsource.FormatRecordValue(row, "assignee.name") == "bot@example.com" &&
 			gqlsource.FormatRecordValue(row, "assigneeId") == "u2"
