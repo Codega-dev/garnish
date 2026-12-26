@@ -83,11 +83,9 @@ type ticketDetail struct {
 	// runs lists the selected ticket's plan runs at the top of the body.
 	runs *cards.TicketRunsPanel
 
-	// header is the detail column header's record binding, wired by
-	// wireHeader; headerSrc is its record source, which the owner may
-	// replace or point at a test server.
-	header    *databinding.RecordBinding
-	headerSrc *gqlsource.RecordSource
+	// header is the detail column header's record binding, declared by the
+	// column's bindRecords and reached by wireHeader.
+	header *databinding.RecordBinding
 	// reportHeaderError shows a refused header change in the host's
 	// alert; the Tickets page and the Board's ticket dialog set it.
 	reportHeaderError func(databinding.RecordWriteError)

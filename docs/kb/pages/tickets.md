@@ -108,8 +108,10 @@ everything inside takes its content height. It holds, top to bottom:
   the header, body and thread are hidden then. `wireDetail` swaps them on
   `SubscribeTicketSelected` (`showDetail`).
 - **Header** (`ticket-detail-header`) — a record scope over `tickets`, keyed
-  by the selected ticket's id (`wireHeader` in `pages/ticket_header.go`), so
-  the header reads its own row and a ticket the list does not hold shows its
+  by the selected ticket's id: the binding is declared in
+  `ticket_column.glimmer.go` (`bindRecords`) and
+  `wireHeader` in `pages/ticket_header.go` only follows its change and
+  refusal into the host, so the header reads its own row and a ticket the list does not hold shows its
   own state. It holds, in order: the title; one row with three labelled
   inputs — State (the allowed transitions), Assignee and Owner (the `users`
   options, name with email as fallback); the state's description when it has
@@ -200,7 +202,8 @@ the anchor people, parent and times), fetches the kind's full row in the
 background, and lays the kind's fields out schema-first, in the order the
 kind's `ticket` block declares them in the schema text (snake_case columns
 mapped to the GraphQL camelCase names), humanized. The detail column calls
-`SetHeadShown(false)` on it, so its own title row and its Assignee and
+`SetHeadShown(false)` on it (from `NewTicketColumn`: the glimmer file keeps
+only `SetVisible` on a project card), so its own title row and its Assignee and
 Owner meta rows stay out — the header above the body already shows them;
 a view file that places `NewTicketDetails()` on its own never calls it
 and keeps both. When the schema text

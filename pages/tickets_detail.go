@@ -59,18 +59,11 @@ func (page *ticketDetail) refreshDetailHeader() {
 	if page.header == nil {
 		return
 	}
-	row := page.header.Row()
+	row := page.headerRowNow()
 	if row == nil {
 		return
 	}
-	header, _ := core.FindByID(page.host, "ticket-detail-header").(*inputs.Container)
-	title, _ := core.FindByID(header, headerTitle).(*inputs.Label)
-	state, _ := core.FindByID(header, headerState).(*inputs.ComboBox)
-	assignee, _ := core.FindByID(header, headerAssignee).(*inputs.ComboBox)
-	owner, _ := core.FindByID(header, headerOwner).(*inputs.ComboBox)
-	description, _ := core.FindByID(header, headerDescription).(*inputs.Label)
-	waiting, _ := core.FindByID(header, headerWaiting).(*inputs.Label)
-	page.applyHeaderRow(row, title, state, assignee, owner, description, waiting)
+	page.applyHeaderExtras(row)
 }
 
 func (page *ticketDetail) showDetail(selected bool) {

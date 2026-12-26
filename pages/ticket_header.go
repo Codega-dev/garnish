@@ -1,11 +1,8 @@
 package pages
 
 import (
-	"context"
-
 	"slices"
 
-	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/core"
@@ -24,94 +21,27 @@ const (
 	headerWaiting     = "ticket-detail-waiting"
 )
 
-// wireHeader installs the header's record binding on the detail column's
-// header container: a gqlsource record source over tickets, keyed by the
-// selected ticket's id, whose Apply renders the title and the three
-// labelled inputs and whose Write/Access/Fields are the record binding's
-// own write-back and access. It runs once, from wireDetail, after the
-// column's Build has declared the header. The caller owns the alert: a
-// refused change is reported through headerWriteError, which the Tickets
-// page and the Board's ticket dialog both supply.
+// wireHeader reaches the record binding the column's own bindRecords
+// declared on the header container (ticket_column.glimmer.go): a record
+// scope over tickets whose Apply renders the title, State, Assignee and
+// Owner and whose write-back and access are the binding's own. It runs once,
+// from wireDetail, after the column's Build. What stays here is what the
+// declaration cannot say: following the binding's change and refusal into
+// the host (the list's row, the alert) and the waiting line. The caller owns
+// the alert: a refused change is reported through headerWriteError, which
+// the Tickets page and the Board's ticket dialog both supply.
 func (page *ticketDetail) wireHeader() {
 	if page.header != nil {
 		return
 	}
-	header, _ := core.FindByID(page.host, "ticket-detail-header").(*inputs.Container)
+	header := page.headerScope()
 	if header == nil {
 		return
 	}
-	title, _ := core.FindByID(header, headerTitle).(*inputs.Label)
-	state, _ := core.FindByID(header, headerState).(*inputs.ComboBox)
-	assignee, _ := core.FindByID(header, headerAssignee).(*inputs.ComboBox)
-	owner, _ := core.FindByID(header, headerOwner).(*inputs.ComboBox)
-	description, _ := core.FindByID(header, headerDescription).(*inputs.Label)
-	waiting, _ := core.FindByID(header, headerWaiting).(*inputs.Label)
-
-	cfg := appsettings.Load()
-	src := gqlsource.NewRecord(gqlsource.RecordConfig{
-		Endpoint: cfg.ServerURL, APIKey: cfg.DataToken(), Query: "tickets",
-		Fields: []string{
-			"title", "stateId", "state.name", "state.description",
-			"assigneeId", "assignee.name", "assignee.email",
-			"ownerUserId", "ownerUser.name", "ownerUser.email",
-		},
-	})
-	src.SetAPIKeyFn(func() string { return appsettings.Load().DataToken() })
-	header.OnUpdate = src.Poll
-	page.headerSrc = src
-	if page.ticketTransitions != nil {
-		src.WatchTransitions(page.ticketTransitions)
+	page.header = databinding.RecordFor(header)
+	if page.header == nil {
+		return
 	}
-	src.LoadOptions(gqlsource.ValueQuery{Table: "users", LabelField: "name", Fallback: "email"}, func(o []gqlsource.Option) {
-		assignee.SetOptionPairs(gqlsource.ComboOptions(o))
-	})
-	src.LoadOptions(gqlsource.ValueQuery{Table: "users", LabelField: "name", Fallback: "email"}, func(o []gqlsource.Option) {
-		owner.SetOptionPairs(gqlsource.ComboOptions(o))
-	})
-
-	b := databinding.AttachRecord(header, databinding.BindRecord(databinding.RecordConfig{
-		Source: src,
-		Key:    func() string { return page.currentID },
-		SubscribeKey: func(notify func()) func() {
-			return page.selectedPub.Subscribe(func(string) { notify() })
-		},
-		Apply: func(row map[string]any) {
-			page.applyHeaderRow(row, title, state, assignee, owner, description, waiting)
-		},
-		Write: func(ctx context.Context, id string, fields map[string]any) error {
-			return src.Update(ctx, id, fields)
-		},
-		Fields: []databinding.RecordFieldWrite{
-			{
-				WriteField:  "stateId",
-				Transitions: true,
-				Read:        func() any { return state.Value() },
-				Subscribe: func(notify func()) func() {
-					return state.SubscribeChanged(func(inputs.ComboChangeEvent) { notify() })
-				},
-			},
-			{
-				WriteField: "assigneeId",
-				Read:       func() any { return assignee.Value() },
-				Subscribe: func(notify func()) func() {
-					return assignee.SubscribeChanged(func(inputs.ComboChangeEvent) { notify() })
-				},
-			},
-			{
-				WriteField: "ownerUserId",
-				Read:       func() any { return owner.Value() },
-				Subscribe: func(notify func()) func() {
-					return owner.SubscribeChanged(func(inputs.ComboChangeEvent) { notify() })
-				},
-			},
-		},
-		Access: func(row map[string]any) {
-			state.SetAccess(databinding.RecordFieldAccess(row, "stateId", true))
-			assignee.SetAccess(databinding.RecordFieldAccess(row, "assigneeId", false))
-			owner.SetAccess(databinding.RecordFieldAccess(row, "ownerUserId", false))
-		},
-	}))
-	page.header = b
 	databinding.SubscribeRecordWriteFailed(header, func(e databinding.RecordWriteError) {
 		page.headerWriteError(e)
 	})
@@ -120,30 +50,13 @@ func (page *ticketDetail) wireHeader() {
 	})
 }
 
-// applyHeaderRow renders one fetched or pushed row into the header: the
-// title, the state picker (current state as its trigger, the allowed moves
-// as its options), the assignee and owner pickers, the state's description
-// and the waiting line. A nil row blanks every field.
-func (page *ticketDetail) applyHeaderRow(row map[string]any, title *inputs.Label, state, assignee, owner *inputs.ComboBox, description, waiting *inputs.Label) {
-	if title != nil {
-		title.SetText(databinding.AsString(gqlsource.RecordValue(row, "title")))
-	}
-	if state != nil {
-		cur := databinding.AsString(gqlsource.RecordValue(row, "stateId"))
-		if page.ticketTransitions != nil {
-			state.SetOptionPairs(gqlsource.ComboOptions(gqlsource.AllowedMoves(row, page.ticketTransitions.For(cur))))
-		} else {
-			state.SetOptionPairs(nil)
-		}
-		state.RenderValue = gqlsource.ConstLabel(gqlsource.StateLabel(gqlsource.FormatRecordValue(row, "state.name")))
-		state.SetValue(cur)
-	}
-	if assignee != nil {
-		assignee.SetValue(databinding.AsString(gqlsource.RecordValue(row, "assigneeId")))
-	}
-	if owner != nil {
-		owner.SetValue(databinding.AsString(gqlsource.RecordValue(row, "ownerUserId")))
-	}
+// applyHeaderExtras renders what the record declaration does not: the
+// state's description (shown only when it has one, falling back to the
+// transitions cache when a pushed row lacks it), the waiting line, and the
+// runs panel's in-flight state. A nil row blanks them.
+func (page *ticketDetail) applyHeaderExtras(row map[string]any) {
+	description, _ := core.FindByID(page.host, headerDescription).(*inputs.Label)
+	waiting, _ := core.FindByID(page.host, headerWaiting).(*inputs.Label)
 	if description != nil {
 		text := databinding.AsString(gqlsource.RecordValue(row, "state.description"))
 		if text == "" && row != nil && page.ticketTransitions != nil {
@@ -189,18 +102,18 @@ func (page *ticketDetail) headerRow() {
 	}
 	if row := page.rowOf(page.currentID); row != nil {
 		databinding.SetRecordRow(page.headerScope(), row)
-		return
 	}
-	// No held row: point the header's source at the id so the fetch
-	// lands on its own record.
-	if page.headerSrc != nil {
-		page.headerSrc.SetID(page.currentID)
-	}
+	// Point the header's scope at the id so its own fetch lands: with a held
+	// row it supersedes the push, without one it is the only source.
+	databinding.SetRecordID(page.headerScope(), page.currentID)
 }
 
 // headerScope is the header container the binding is attached to.
 func (page *ticketDetail) headerScope() core.Widget {
 	h, _ := core.FindByID(page.host, "ticket-detail-header").(*inputs.Container)
+	if h == nil {
+		return nil
+	}
 	return h
 }
 
@@ -215,7 +128,23 @@ func (page *ticketDetail) headerChanged() {
 	if row == nil {
 		return
 	}
+	page.applyHeaderExtras(row)
 	page.headerRowUpdate(row)
+}
+
+// headerRowNow is the row the header shows: its own record's, or until that
+// record's fetch lands the row the host already holds for the selection.
+func (page *ticketDetail) headerRowNow() map[string]any {
+	if page.header == nil {
+		return nil
+	}
+	if row := page.header.Row(); row != nil {
+		return row
+	}
+	if page.currentID == "" {
+		return nil
+	}
+	return page.rowOf(page.currentID)
 }
 
 // headerRowUpdate copies the header row's writeable values into the row the

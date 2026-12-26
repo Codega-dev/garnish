@@ -254,8 +254,11 @@ func TestTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T) {
 	pumpHeader(t, page, func() bool {
 		return headerLabel(t, page, "ticket-detail-title").Text == "Header title"
 	})
+	// The refusal restores the record's stored row, so the header's own fetch
+	// must have landed before the change is made.
 	pumpHeader(t, page, func() bool {
-		return len(headerCombo(t, page, "ticket-detail-assignee").OptionValues()) == 2
+		return page.header.Row() != nil &&
+			len(headerCombo(t, page, "ticket-detail-assignee").OptionValues()) == 2
 	})
 	assignee := headerCombo(t, page, "ticket-detail-assignee")
 	pickCombo(t, assignee, "u-9")
@@ -354,7 +357,8 @@ func TestBoardTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T)
 		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
 			header.Update()
 		}
-		return len(headerCombo(t, ticket, "ticket-detail-assignee").OptionValues()) == 2
+		return ticket.header.Row() != nil &&
+			len(headerCombo(t, ticket, "ticket-detail-assignee").OptionValues()) == 2
 	})
 	assignee := headerCombo(t, ticket, "ticket-detail-assignee")
 	if assignee.Value() != "u1" {
