@@ -41,7 +41,7 @@ func TestDistinctOptionSource_StartWarmsThenReady(t *testing.T) {
 		t.Fatalf("warming status = %v, want Warming", st)
 	}
 	var changed []string
-	testwait.UntilDo(t, 5*time.Second, "both columns to be named", func() { changed = s.Poll() }, func() bool {
+	testwait.UntilDo(t, 5*time.Second, "both columns to be named", func() { changed = append(changed, s.Poll()...) }, func() bool {
 		return len(changed) == 2
 	})
 	opts, st := s.Options("plugin")
