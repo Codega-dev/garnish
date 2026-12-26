@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"example.com/omni/platform"
 )
 
 const (
@@ -41,10 +43,22 @@ type Server struct {
 	t testing.TB
 }
 
+// envValue reads a plumbing variable cmd/wiki-e2e set for its child tests,
+// from the inherited environment through platform, the only package allowed
+// to read it.
+func envValue(key string) string {
+	for _, kv := range platform.Environ() {
+		if v, ok := strings.CutPrefix(kv, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
 // Open reads the connection details, and skips the test when there are none.
 func Open(t testing.TB) *Server {
 	t.Helper()
-	file := os.Getenv(Env)
+	file := envValue(Env)
 	if file == "" {
 		t.Skipf("needs a real omni server: go run ./cmd/wiki-e2e (%s names no file)", Env)
 	}
@@ -161,7 +175,7 @@ func (s *Server) Source(draft, file string) (source, version string) {
 
 // ShotFile is where a picture of the given name goes, "" when none are wanted.
 func ShotFile(name string) string {
-	dir := os.Getenv(ShotsEnv)
+	dir := envValue(ShotsEnv)
 	if dir == "" {
 		return ""
 	}
