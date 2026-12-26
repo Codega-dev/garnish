@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"slices"
 	"strings"
 	"testing"
 
@@ -275,6 +276,42 @@ func TestImagesOfTheHost(t *testing.T) {
 	}
 	if p.CacheImage("/a.md", "x.png", []byte("no image")) == nil || p.CacheImage("/closed.md", "x.png", nil) != nil {
 		t.Error("CacheImage: want an error for bad bytes and nothing for a closed page")
+	}
+}
+
+// An image that comes into an open document, as a co-editor's does, is fetched and
+// drawn, also while the text has unsaved edits, and asked for once.
+func TestAnImageThatCameLater(t *testing.T) {
+	data := tinyPNG(t)
+	f := &fetchFS{MemFS: files.NewMemFS()}
+	if err := f.Seed(map[string]string{"/a.md": "Text."}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := pageOver(t, f, Options{})
+	p.OpenPath("/a.md")
+	p.OnUpdate()
+	if f.deliver != nil {
+		t.Fatal("asked for the images of a page without any")
+	}
+	ed := p.EditorAt("/a.md")
+	load := ed.Flavor.(editors.MarkdownFlavor).OnLoadImage
+	ed.InsertImageBlock("images/late.png", "")
+	for _, ref := range []string{"images/late.png", "https://h/x.png", "icon:home", ""} {
+		load(ref) // as drawing it does
+	}
+	p.OnUpdate()
+	if len(f.asked) != 1 || !slices.Equal(f.asked[0], []string{"images/late.png"}) {
+		t.Fatalf("asked for %q", f.asked)
+	}
+	f.blobs = map[string][]byte{"images/late.png": data}
+	f.deliver()
+	ed.Update()
+	if load("images/late.png") == nil || !ed.IsDirty() {
+		t.Error("the image does not show, or the edits are gone")
+	}
+	p.OnUpdate()
+	if len(f.asked) != 1 {
+		t.Errorf("asked again: %q", f.asked)
 	}
 }
 

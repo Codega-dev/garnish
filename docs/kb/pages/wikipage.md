@@ -36,9 +36,12 @@ keeps its tabs, and an address waits until there is a token.
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
-their id. With no id comments cannot be written, and nobody else's is used. Other
-people's names are asked of the server by id; until they are in, and for an id it does
-not know, the page says Somebody.
+their id. With no id comments cannot be written, and nobody else's is used. The
+person's own name is asked of the server when the host does not give it. Other
+people's names come from the plugin with each review (`people`) and draft
+(`creator_name`), so nobody needs a grant to read accounts. An account without a name
+is shown as Unnamed person. An id the plugin does not name (the account is gone, or the
+plugin is from before it sent names) is shown as Somebody.
 
 ## Drafts
 
@@ -47,6 +50,8 @@ Changing the draft changes the explorer, every read, every write and the
 co-editing channel in one place (`Page.useRef`), after the question about unsaved
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
+
+The explorer marks the row of the page in front. Times show in the person's own zone.
 
 What a person may do comes from `wiki.access`. Until it answers, and when it
 fails, the page is read only and says why. It is advice: a refusal by the server
@@ -60,7 +65,8 @@ The published listing and its search leave hidden pages out, as `wiki.tree` does
 hidden page opens by its address. In a draft hidden pages are listed dimmed.
 
 The bar shows what stands between the draft and its publication: errors, missing
-signatures and pending suggestions. What it says of errors includes the page in
+signatures and pending suggestions, with their number once every page that has any is
+open (the server counts both halves of a replacement, a page counts one). What it says of errors includes the page in
 front as it stands, which is what the badge beside it counts: errors in unsaved
 text, or older ones that are published already and do not stop the draft. A page
 that is read again is checked again and keeps its count until then. A refused publish lists the pages at fault,
@@ -120,10 +126,41 @@ opens no such session. Without the grant drafts are edited alone.
   as they are, byte for byte.
 - **Links** complete to pages and headings, and are inserted as clean URLs.
 - **Images** are stored first and inserted when that is done, with the name the
-  wiki gave them. The plugin stores images only for pages that are published.
+  wiki gave them; see [Images](#images).
 - **New pages** ask for a title; the server names the file.
 - **Rename, move and delete** list the links into the page and change them in the
   same save. A signed page, or one whose images lie beside it, does not move.
+
+## Images
+
+No grant on the Files store is needed: images travel by short links the plugin answers
+([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)).
+
+- **Showing one:** `wiki.image.read` answers a link, which is read at once. A link that
+  is over or refused is asked for again, once. An image that a co-editor puts in is
+  read when it arrives.
+- **Adding one** (pasted, dropped, or picked in the image dialog): `wiki.image.upload`
+  answers a link, the bytes go there, and `wiki.image.save` commits them. When the
+  plugin does not accept the upload it is sent once more. Several go one at a time and
+  stand in the page in their order. One that takes the place of an image kept inside
+  the page, or of a missing one that is selected, replaces it.
+- **invariant:** a link goes with no credential, is used once, and is in no field, log
+  or message.
+- **When it fails** nothing is inserted. The picture stays while the page is open, and
+  the bar offers to try again or to leave it out.
+- PNG, JPEG, GIF, WebP and BMP up to 25 MiB are taken, told by their content. SVG and
+  anything else is refused in words before a request is made. The file picker of
+  glimmer's editor still lists SVG files.
+- A plugin from before links, or a role without the new handler, gets the picture
+  through the Files store as before, which takes a grant there.
+
+## PDFs
+
+Save as PDF asks the plugin for a page as it is saved (`wiki.pdf`), and reads it by the
+short link in the answer; no grant on the Files store or on groups is needed. That is
+the normal way, because the plugin's PDF has the wiki's branding and the signatures, and
+is the archived file when a published page has one. The page draws a PDF itself only for
+text that is not saved, and when the server cannot make one.
 
 ## Addresses
 
@@ -143,7 +180,11 @@ way. An address that leads nowhere says so, and offers to find or create a page.
 so it leaves `SigningProof` unset. The state, withdrawing and asking for
 signatures work.
 
+Somebody a page names whose account has no name cannot sign. The dialog says so
+(`cannot_sign`) with Sign off, so nobody signs in again for nothing.
+
 ## See also
 
 - [docpage](docpage.md) — the document page inside.
 - [Wiki](wiki.md) — garnish's page, a host of this one.
+- [wiki-e2e](../tools/wiki-e2e.md) — runs this page against a real omni server.

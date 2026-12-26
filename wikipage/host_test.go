@@ -61,7 +61,7 @@ func TestAWikiThatIsOnlyRead(t *testing.T) {
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		s.ReadOnly = true
 		s.Pages[""]["guides/setup.md"] = doc("Setup guide", "Look:\n\n![Plan](setup.assets/plan.png)\n\n[About](/about/)")
-		s.Images["guides/setup.assets/plan.png"] = picture(t)
+		s.Images["guides/setup.assets/plan.png"] = pngOf(t, 1)
 	}})
 	r.showing("/_index.md")
 	r.page("/guides/setup.md")

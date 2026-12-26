@@ -219,6 +219,7 @@ func (w *Wiki) servedView(kind, source string, commands map[string]func()) (wiki
 		projectwidgets.RegisterAll(w.reg)
 	}
 	v := cards.NewGlimmerView("wiki-" + kind + "-served")
+	v.FitContent() // it stands in a dialog, which has the height of what is in it
 	scope := views.NewScope(viewCommands(w), v)
 	for id, run := range commands {
 		scope.Bind(id, func([]any) { run() })

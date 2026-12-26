@@ -9,14 +9,13 @@ import (
 	"example.com/garnish/app/wikifs"
 )
 
-const (
-	// lostAfter is how long the connection may be gone before the bar says so: a
-	// short drop mends itself unseen.
-	lostAfter = 3 * time.Second
-	// newsAfter is how long the event about a save made here may take. When it
-	// does not come, nobody else's will either.
-	newsAfter = 5 * time.Second
-)
+// lostAfter is how long the connection may be gone before the bar says so: a
+// short drop mends itself unseen.
+const lostAfter = 3 * time.Second
+
+// newsAfter is how long the event about a save made here may take. When it does
+// not come, nobody else's will either.
+var newsAfter = 5 * time.Second
 
 // liveState is how hearing about changes by others is doing. Without it the page
 // works as before and looks for changes itself: when a page comes to the front
@@ -110,10 +109,10 @@ func (p *Page) listen() {
 }
 
 // expectNews is called after a save made here, which the server announces like
-// anybody's.
-func (p *Page) expectNews() {
-	ctx, heard := p.stopLive, p.live.heard
-	if ctx == nil || !p.live.on() {
+// anybody's. heard is live.heard from before it was sent: the server announces a
+// save first and answers it then, so its event is often here before the answer.
+func (p *Page) expectNews(heard int) {
+	if p.stopLive == nil || !p.live.on() || p.live.heard != heard {
 		return
 	}
 	w := p.wiki

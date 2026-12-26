@@ -2,9 +2,7 @@ package wikipage
 
 import (
 	"bytes"
-	"errors"
 	"image"
-	"image/png"
 	"net/http"
 	"slices"
 	"strings"
@@ -249,93 +247,8 @@ func TestClickingInTheExplorer(t *testing.T) {
 	r.showing("/_index.md")
 }
 
-func picture(t *testing.T) []byte {
-	var b bytes.Buffer
-	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
-		t.Fatal(err)
-	}
-	return b.Bytes()
-}
-
-func images(ed *editors.Editor) []string {
-	var out []string
-	for _, l := range editors.LeavesInOrder(ed.Doc) {
-		if e, ok := l.(*editors.EmbedNode); ok && e.Kind() == "image" {
-			u, _ := e.Attr("url").(string)
-			out = append(out, u)
-		}
-	}
-	return out
-}
-
-// A pasted image is stored first and then inserted, with the name the wiki gave
-// it; a failure inserts nothing.
-func TestPastingAnImage(t *testing.T) {
-	data := picture(t)
-	r := open(t, setup{srv: func(s *wikifake.Server) { s.Images["images/about.png"] = []byte("another") }})
-	r.draft("d1")
-	r.page("/about.md")
-	ed := r.ed()
-	ed.OnClipboardImage = func() ([]byte, string, bool) { return data, "png", true }
-	insert := func() { _, _ = ed.OnInsertImage(data, "png") }
-	insert()
-	if len(images(ed)) != 0 || r.note("image:/about.md").Kind != notify.Progress {
-		t.Fatal("inserted before it was stored")
-	}
-	r.until("the image", func() bool { return len(images(ed)) == 1 })
-	if got := images(ed)[0]; got != "images/about_1.png" {
-		t.Errorf("reference = %q, want the one the wiki answered", got)
-	}
-	if r.note("image:/about.md").Kind != notify.Success {
-		t.Errorf("note = %+v", r.note("image:/about.md"))
-	}
-	if ed.Flavor.(editors.MarkdownFlavor).OnLoadImage("images/about_1.png") == nil {
-		t.Error("the new image does not show")
-	}
-	r.srv.With(func() {
-		if !bytes.Equal(r.srv.Images["images/about_1.png"], data) {
-			t.Error("the wiki holds other bytes")
-		}
-	})
-	stop := r.refuse("image.save", http.StatusBadGateway, "", "no room")
-	insert()
-	r.until("the failure", func() bool { return r.note("image:/about.md").Kind == notify.Error })
-	contains(t, "note", r.note("image:/about.md").Text, "not added", "no room")
-	stop()
-	if len(images(ed)) != 1 {
-		t.Error("a failed image was inserted")
-	}
-	if _, err := ed.OnInsertImage(make([]byte, maxUpload+1), "png"); err == nil || errors.Is(err, errUploading) {
-		t.Errorf("too large: %v", err)
-	}
-	// Several at once share one staging folder.
-	made := 0
-	for _, q := range r.srv.Requests("query") {
-		if s, _ := q.Body["query"].(string); strings.Contains(s, "createFolders") {
-			made++
-		}
-	}
-	if made != 2 {
-		t.Errorf("%d folders made, want .wiki-images and uploads once", made)
-	}
-}
-
-// An image kept inside the page is replaced by the stored one, not doubled.
-func TestStoringAnInlineImage(t *testing.T) {
-	data := picture(t)
-	r := open(t, setup{})
-	r.draft("d1")
-	r.page("/about.md")
-	ed := r.ed()
-	ed.InsertImageBlock(dataURLOf(data), "")
-	_, _ = ed.OnInsertImage(data, "png")
-	r.until("the stored image", func() bool { return slices.Equal(images(ed), []string{"images/about.png"}) })
-}
-
-func dataURLOf(b []byte) string { return "data:image/png;base64," + b64(b) }
-
 func TestImagesShow(t *testing.T) {
-	data := picture(t)
+	data := pngOf(t, 1)
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		s.Pages[""]["about.md"] = doc("About us", "![a](images/a.png)\n\n![b](images/none.png)")
 		s.Images["images/a.png"] = data
@@ -573,4 +486,32 @@ func TestAskTheWiki(t *testing.T) {
 	if plain.visible("wiki-ask") {
 		t.Error("the button shows without a panel")
 	}
+}
+
+// The row of the page in front is the one selected in the explorer, however the
+// page came there.
+func TestTheExplorerFollowsThePage(t *testing.T) {
+	r := open(t, setup{})
+	r.showing("/_index.md")
+	fe := r.p.docs.Explorer()
+	r.until("the rows", func() bool { return len(fe.VisibleNodes()) == 3 })
+	marked := func() string {
+		out := ""
+		for _, n := range fe.SelectedNodes() {
+			out += n.Label
+		}
+		return out
+	}
+	r.page("/guides/tools.md")
+	r.until("no row, while the folder is closed", func() bool { return marked() == "" })
+	for _, n := range fe.VisibleNodes() {
+		if n.Label == "Guides" {
+			fe.Tree.ToggleExpand(n)
+		}
+	}
+	r.until("its row", func() bool { return marked() == "Tools" })
+	r.page("/about.md")
+	r.until("the other's row", func() bool { return marked() == "About us" })
+	r.draft("d1")
+	r.until("the row in the draft", func() bool { return marked() == "About us" })
 }

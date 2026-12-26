@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"path"
@@ -42,13 +43,18 @@ func (p *Page) button(id string) *inputs.Button {
 }
 
 // loadDrafts reads the list of drafts. One answer serves several calls made
-// close together (soonDrafts).
+// close together (soonDrafts). The server can answer a later question first, when
+// a change has it check a draft for the earlier one: an answer that something newer
+// has overtaken is dropped.
 func (p *Page) loadDrafts() {
 	w := p.wiki
+	p.draftsAsked++
+	n := p.draftsAsked
 	w.Drafts(func(list []wikifs.Draft, err error) {
-		if p.wiki != w {
+		if p.wiki != w || n < p.draftsGot {
 			return
 		}
+		p.draftsGot = n
 		p.draftsErr, p.draftsIn = err, true
 		if err == nil {
 			p.drafts = list
@@ -141,7 +147,7 @@ func (p *Page) openEdit() {
 	options := []inputs.ComboOption{{Value: newDraftPick, Label: "New draft"}}
 	for _, d := range p.drafts {
 		if d.ID != p.ref {
-			options = append(options, inputs.ComboOption{Value: string(d.ID), Label: d.Name, Detail: strings.Join(draftStatus(d), " · ")})
+			options = append(options, inputs.ComboOption{Value: string(d.ID), Label: d.Name, Detail: strings.Join(p.draftStatus(d), " · ")})
 		}
 	}
 	pick := p.lookup("wiki-edit-pick").(*inputs.ComboBox)
@@ -347,8 +353,8 @@ func (p *Page) sendDiscard(ref files.Ref, anyones bool) {
 		}
 		if errors.Is(err, fs.ErrPermission) && !anyones && p.access.Publish {
 			owner := "somebody else"
-			if d := p.draftRow(ref); d != nil && d.Creator != "" {
-				owner = d.Creator
+			if d := p.draftRow(ref); d != nil {
+				owner = cmp.Or(d.CreatorName, d.Creator, owner)
 			}
 			p.askFirst(question{title: "Discard a draft that is not yours?", body: "“" + name + "” was made by " + owner + ". Its changes are deleted for everybody. This cannot be undone.",
 				ok: "Discard their draft", onOK: func() { p.sendDiscard(ref, true) }})

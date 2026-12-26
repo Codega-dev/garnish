@@ -249,7 +249,7 @@ func (p *Page) reloadAll(by map[string][]wikifs.InboundLink) {
 // apply saves the change with the pages whose links it rewrote, then follows it
 // in the open tabs.
 func (p *Page) apply(c *change, first []files.BatchOp) {
-	view := p.view
+	view, heard := p.view, p.live.heard
 	view.WriteBatch(append(slices.Clone(first), c.ops...), func(r files.BatchResult) {
 		if p.view != view {
 			return
@@ -261,7 +261,7 @@ func (p *Page) apply(c *change, first []files.BatchOp) {
 			p.moveFailed(c, r.Err)
 			return
 		}
-		p.savedPages()
+		p.savedPages(heard)
 		if c.verb == "move" && p.wiki.LastSave().ReviewError != "" {
 			p.followMoves(view, c.pages)
 		}

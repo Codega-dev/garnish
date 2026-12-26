@@ -84,14 +84,29 @@ func follow(w core.Widget) {
 	w.Base().OnClick(ev)
 }
 
+// at is the place off runes into text, which may run over several leaves of a
+// block.
 func at(t *testing.T, ed *editors.Editor, text string, off int) editors.Position {
 	t.Helper()
-	for _, l := range editors.LeavesInOrder(ed.Doc) {
-		if i := strings.Index(l.Text(), text); i >= 0 {
-			return editors.Position{NodeID: l.NodeID(), Offset: len([]rune(l.Text()[:i])) + off}
+	for _, b := range ed.Doc.Children() {
+		all := ""
+		leaves := editors.LeavesInOrder(b)
+		for _, l := range leaves {
+			all += l.Text()
+		}
+		i := strings.Index(all, text)
+		if i < 0 {
+			continue
+		}
+		left := len([]rune(all[:i])) + off
+		for n, l := range leaves {
+			if left < l.RuneCount() || left == l.RuneCount() && (off > 0 || n == len(leaves)-1) {
+				return editors.Position{NodeID: l.NodeID(), Offset: left}
+			}
+			left -= l.RuneCount()
 		}
 	}
-	t.Fatalf("no %q on the page", text)
+	t.Fatalf("no %q on the page, which says %q", text, ed.Source())
 	return editors.Position{}
 }
 
@@ -127,7 +142,7 @@ func suggestedOn(ed *editors.Editor) string {
 // suggestion reach the other's open editor while they are typing in it, and cost
 // them nothing.
 func TestCommentsReachAnOpenPage(t *testing.T) {
-	r := open(t, setup{srv: func(s *wikifake.Server) { s.Names = map[string]string{} }})
+	r := open(t, setup{})
 	ben := join(r, "u2", "Ben", nil)
 	r.on(ben, "/about.md")
 	theirs := edOf(ben.p)
@@ -485,4 +500,100 @@ func TestWithoutLiveUpdates(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The bar says how many suggestions are left as the margins count them, a
+// replacement once, as soon as every page that has any is open.
+func TestTheBarCountsSuggestions(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.PutReview("d1", "about.md", "u2", editors.Review{Suggestions: []editors.ReviewSuggestion{
+			{ID: "s1", Kind: editors.ReviewDelete, By: "u2", Anchor: editors.ReviewAnchor{Before: "Who ", Quote: "we", After: " are."}},
+			{ID: "s2", Kind: editors.ReviewInsert, Text: "they", By: "u2", Anchor: editors.ReviewAnchor{Before: "Who we", After: " are."}}}})
+		s.PutReview("d1", "guides/tools.md", "u2", editors.Review{Suggestions: []editors.ReviewSuggestion{
+			{ID: "s3", Kind: editors.ReviewInsert, Text: "First ", By: "u2", Anchor: editors.ReviewAnchor{After: "See the"}}}})
+	}})
+	r.draft("d1")
+	says := func(want string) {
+		t.Helper()
+		r.until(want, func() bool { return strings.HasSuffix(r.text("wiki-status"), " · "+want) })
+	}
+	says("Suggestions to settle")
+	r.page("/about.md")
+	says("Suggestions to settle")
+	r.page("/guides/tools.md")
+	says("2 suggestions to settle")
+	margin(r.p, "suggestion:s3.row-proposal-reject").(*inputs.Button).TriggerClick()
+	says("1 suggestion to settle")
+	// Accepted, the text has it and the store does not know yet.
+	r.page("/about.md")
+	margin(r.p, "suggestion:s1.row-proposal-accept").(*inputs.Button).TriggerClick()
+	r.p.SaveAll()
+	r.until("none to be left", func() bool { return r.text("wiki-status") == "No errors" })
+}
+
+// signed are the names beside the comments and suggestions in the margin of the page
+// in front, sorted, each once.
+func signed(p *Page) []string {
+	var out []string
+	var walk func(core.Widget)
+	walk = func(w core.Widget) {
+		if l, ok := w.(*inputs.Label); ok && strings.HasSuffix(l.ID(), ".row-author") {
+			out = append(out, l.Text)
+		}
+		for _, c := range w.Children() {
+			walk(c)
+		}
+	}
+	walk(core.FindByID(p, "editor-"+p.active+"-comments"))
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// The wiki's roles let nobody read accounts: the names of others come with the
+// review, and a person's own is theirs to ask for.
+func TestNames(t *testing.T) {
+	const me, bea, nameless, gone = "6f1c2a34-0000-4000-8000-0000000000aa", "6f1c2a34-0000-4000-8000-0000000000bb",
+		"6f1c2a34-0000-4000-8000-0000000000cc", "6f1c2a34-0000-4000-8000-0000000000dd"
+	const page = "about.md"
+	comment := func(id string) editors.Review {
+		return editors.Review{Comments: []editors.ReviewThread{{ID: id, Open: true, Text: "Hm", Anchor: editors.ReviewAnchor{Block: "doc"}}}}
+	}
+	r := open(t, setup{bind: func(b *Binding) { b.Viewer = Viewer{ID: me} }, srv: func(s *wikifake.Server) {
+		s.Users = map[string]string{wikifake.Token: me}
+		s.Names = map[string]string{me: "Ada Moss", bea: "Bea Lund", nameless: ""}
+	}})
+	if got := r.p.personName(me); got != "You" {
+		t.Errorf("before the answer: %q", got)
+	}
+	r.until("my name", func() bool { return r.p.personName(me) == "Ada Moss" })
+	r.srv.PutReview("d1", page, bea, comment("c1"))
+	r.draft("d1")
+	r.page("/" + page)
+	names := func(want ...string) {
+		t.Helper()
+		slices.Sort(want)
+		r.until("the names "+strings.Join(want, ", "), func() bool { return slices.Equal(signed(r.p), want) })
+	}
+	names("Bea Lund")
+	// Somebody new comes with an event, and with the answer to one's own comment.
+	r.srv.PutReview("d1", page, nameless, comment("c2"))
+	names("Bea Lund", noName)
+	r.srv.PutReview("d1", page, gone, comment("c3"))
+	names("Bea Lund", noName, nobodyKnown)
+	r.srv.With(func() { r.srv.Names[bea] = "Bea Lund-Moss" })
+	write(r.p, "Mine")
+	names("Ada Moss", "Bea Lund-Moss", noName, nobodyKnown)
+	if got := r.srv.Requests("query"); len(got) != 1 || !strings.Contains(got[0].Body["query"].(string), "viewer") {
+		t.Errorf("asked %v, and only who I am is mine to ask", got)
+	}
+}
+
+// A plugin from before it named people: everybody else is Somebody.
+func TestNamesFromAnOlderPlugin(t *testing.T) {
+	const bea = "6f1c2a34-0000-4000-8000-0000000000bb"
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.NoNames, s.Names = true, map[string]string{bea: "Bea Lund"} }})
+	r.srv.PutReview("d1", "about.md", bea, editors.Review{Comments: []editors.ReviewThread{{ID: "c1", Open: true, Text: "Hm", Anchor: editors.ReviewAnchor{Block: "doc"}}}})
+	r.draft("d1")
+	r.page("/about.md")
+	r.until("the comment", func() bool { return slices.Equal(signed(r.p), []string{nobodyKnown}) })
 }

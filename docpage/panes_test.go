@@ -7,6 +7,7 @@ import (
 
 	"example.com/garnish/app/localfs"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
@@ -145,5 +146,65 @@ func TestFilesPromptHidesOnFirstOpen(t *testing.T) {
 	f.closeEditorTab(0)
 	if got := tabs.Stack().Count(); got != 0 {
 		t.Fatalf("want 0 tabs after closing both, got %d", got)
+	}
+}
+
+// laidOut runs frames of a pane w by h pixels until its layout has settled.
+func laidOut(p *ProseTabPane, w, h int) {
+	for range 4 {
+		p.Measure(render.Constraints{MaxW: w, MaxH: h})
+		p.Layout(render.Rect{W: w, H: h})
+		p.OnUpdate()
+	}
+}
+
+// The count beside the margin's filter is whole, however long it is.
+func TestTheMarginsCountFits(t *testing.T) {
+	f := &Page{}
+	view, ed := f.openEditorForPath("b.md", "Some words here.")
+	defer ed.Close()
+	p := unmountAtEnd(t, view.(*ProseTabPane))
+	for range 3 {
+		ed.Comments.Add(editors.AnchorForDoc(ed.Doc), "u", "hi")
+	}
+	f.commentSrcs["editor-b.md-comments"].Reload()
+	p.Comments().SetFilters([]inputs.ComboOption{{Label: "All"}, {Value: "c", Label: "Comments"}})
+	p.Comments().Update()
+	if !core.FindByID(p, "editor-b.md-comments.thread-bar").Base().IsVisible() {
+		t.Fatal("the margin shows no filter")
+	}
+	count := core.FindByID(p, "editor-b.md-comments.thread-count").(*inputs.Label)
+	for _, text := range []string{"3 comments", "3 comments, 3 suggestions", "128 comments, 256 suggestions"} {
+		count.SetText(text)
+		for _, w := range []int{500, 700, 860, 1600} {
+			laidOut(p, w, 600)
+			b, m := count.Bounds(), p.Comments().Bounds()
+			if b.W <= 0 || b.X+b.W > m.X+m.W || b.H < count.Measure(render.Constraints{MaxW: b.W}).H {
+				t.Errorf("%q in a pane of %d: the count has %v of the margin's %v", text, w, b, m)
+			}
+		}
+	}
+}
+
+// With the front-matter panel open in a small window the document's foot can be
+// scrolled to; with room for both, no scrollbar takes any.
+func TestASmallPaneScrolls(t *testing.T) {
+	f := &Page{}
+	view, ed := f.openEditorForPath("b.md", "Text.")
+	defer ed.Close()
+	p := unmountAtEnd(t, view.(*ProseTabPane))
+	canvas := core.FindByID(p, "editor-b.md-canvas").(*inputs.Container)
+	p.Meta().SetVisible(true)
+	p.Meta().Base().SetFixedSize(0, 300)
+	if laidOut(p, 900, 360); !canvas.ScrollsY() {
+		t.Error("the foot of the document is cut off")
+	}
+	if laidOut(p, 900, 900); canvas.ScrollsY() {
+		t.Error("the pane scrolls with room for everything")
+	}
+	laidOut(p, 900, 360)
+	p.Meta().SetVisible(false)
+	if laidOut(p, 900, 360); canvas.ScrollsY() {
+		t.Error("the pane scrolls without the panel")
 	}
 }

@@ -1,12 +1,16 @@
 package wikipage
 
 import (
+	"bytes"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/internal/wikifake"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -67,11 +71,11 @@ func TestTheBarCountsWhatIsLeft(t *testing.T) {
 	if got := r.text("wiki-status"); got != "2 errors · 1 signature missing · Suggestions to settle" {
 		t.Errorf("status = %q", got)
 	}
-	if got := strings.Join(draftStatus(wikifs.Draft{Error: "x"}), ""); got != "Not checked" {
+	if got := strings.Join(New(Options{}).draftStatus(wikifs.Draft{Error: "x"}), ""); got != "Not checked" {
 		t.Errorf("an unread draft says %q", got)
 	}
 	n := 0
-	got := strings.Join(draftStatus(wikifs.Draft{Errors: &n, Signatures: &wikifs.SignatureCounts{Needed: true}, Review: &wikifs.ReviewCounts{Unreadable: 1}}), ", ")
+	got := strings.Join(New(Options{}).draftStatus(wikifs.Draft{Errors: &n, Signatures: &wikifs.SignatureCounts{Needed: true}, Review: &wikifs.ReviewCounts{Unreadable: 1}}), ", ")
 	if got != "No errors, Signed, 1 unreadable review" {
 		t.Errorf("status = %q", got)
 	}
@@ -152,7 +156,7 @@ func TestRefusedPublishes(t *testing.T) {
 }
 
 func TestDiscard(t *testing.T) {
-	r := open(t, setup{})
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Drafts["d1"].CreatorName = "Ada Moss" }})
 	r.draft("d1")
 	r.typeText("mine ")
 	r.menu("Discard this draft…")
@@ -166,7 +170,7 @@ func TestDiscard(t *testing.T) {
 	r.menu("Discard this draft…")
 	r.press("wiki-ask-ok")
 	r.until("the second question", func() bool {
-		return r.isOpen("wiki-ask-dialog") && strings.Contains(r.text("wiki-ask-body"), "ada@example.com")
+		return r.isOpen("wiki-ask-dialog") && strings.Contains(r.text("wiki-ask-body"), "was made by Ada Moss.")
 	})
 	stop()
 	r.press("wiki-ask-ok")
@@ -194,7 +198,7 @@ func TestDraftsDialog(t *testing.T) {
 		s.Pages["d1"]["about.md"] = doc("About us", "Changed.")
 		s.Drafts["d1"].Comments = "2026-12-21 ada: please look"
 		s.Pages["d2"] = map[string]string{}
-		s.Drafts["d2"] = &wikifake.Draft{Name: "Second", Creator: "bob@example.com", Errors: 1}
+		s.Drafts["d2"] = &wikifake.Draft{Name: "Second", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
 	}})
 	r.until("the drafts", func() bool { return r.p.draftsIn })
 	r.menu("Drafts…")
@@ -205,6 +209,9 @@ func TestDraftsDialog(t *testing.T) {
 	r.row(r.widget("wiki-drafts-list").(*inputs.Tree), "Second")
 	r.until("the other draft", func() bool { return r.text("wiki-drafts-name") == "Second" })
 	contains(t, "note", r.text("wiki-drafts-note"), "1 error")
+	if got := r.text("wiki-drafts-who"); !strings.HasPrefix(got, "Made by Bob Hale, ") || strings.Contains(got, "@") {
+		t.Errorf("who made it: %q", got)
+	}
 	r.until("its buttons", func() bool { return r.widget("wiki-drafts-discard").Bounds().W > 0 })
 	r.press("wiki-drafts-discard")
 	r.press("wiki-ask-ok")
@@ -267,6 +274,36 @@ func TestSignaturesWithoutAProof(t *testing.T) {
 	}
 	if len(r.srv.Requests("sign")) != 0 {
 		t.Error("something was signed")
+	}
+}
+
+// Somebody a page names whose account has no name learns that they cannot sign,
+// and is never asked to sign in again for it.
+func TestAnAccountWithoutANameCannotSign(t *testing.T) {
+	proofs := 0
+	r := open(t, setup{opts: Options{SigningProof: func(func(string, error)) { proofs++ }}, srv: func(s *wikifake.Server) {
+		s.Signs = signState(false)
+		s.Signs["cannot_sign"] = map[string]any{"reason": "no_name", "message": "your account has no name", "pages": []any{"about.md"}}
+	}})
+	r.draft("d1")
+	r.menu("Signatures…")
+	r.until("the state", func() bool { return r.visible("wiki-sign-view") })
+	contains(t, "note", r.text("wiki-sign-note"), "You cannot sign “About us”", "no name", "administrator")
+	sign := r.widget("wiki-signatures-sign").(*inputs.Button)
+	if sign.Enabled || r.visible("wiki-signatures-title") {
+		t.Error("the dialog offers to sign")
+	}
+	r.press("wiki-signatures-sign")
+	r.p.sign()
+	if proofs != 0 || r.isOpen("wiki-ask-dialog") || len(r.srv.Requests("sign")) != 0 {
+		t.Error("the person was asked to sign in again")
+	}
+	// Another reason is told in the server's words; nobody waits for them: nothing is.
+	c := &wikifs.CannotSign{Reason: "other", Message: "the moon is full", Pages: []string{"/about.md"}}
+	contains(t, "another reason", r.p.cannotSign(wikifs.SignatureState{CannotSign: c}), "the moon is full")
+	c.Pages = nil
+	if got := r.p.cannotSign(wikifs.SignatureState{CannotSign: c}); got != "" {
+		t.Errorf("with nothing to sign: %q", got)
 	}
 }
 
@@ -355,4 +392,76 @@ func TestServedViews(t *testing.T) {
 	r.press("wiki-drafts-close")
 	r.menu("Page history…")
 	r.until("the page's own screen", func() bool { return r.p.lookup("wiki-history-message") != nil && r.visible("wiki-history-view") })
+}
+
+// Two lists are on their way and the older answer comes last: it changes nothing.
+func TestAnOvertakenListOfDraftsIsDropped(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	first, held := make(chan struct{}), true
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			wait := false
+			r.srv.With(func() { wait = held && op == "drafts.list"; held = held && !wait })
+			if wait {
+				<-first
+			}
+		}
+	})
+	asked := len(r.srv.Requests("drafts.list"))
+	r.p.loadDrafts()
+	r.until("the first question", func() bool { return len(r.srv.Requests("drafts.list")) == asked+1 })
+	r.srv.With(func() { r.srv.Drafts["d1"].Errors = 3 })
+	r.p.loadDrafts()
+	r.until("the second answer", func() bool { return r.text("wiki-status") == "3 errors" })
+	close(first)
+	r.quiet(100 * time.Millisecond)
+	if got := r.text("wiki-status"); got != "3 errors" {
+		t.Errorf("the older answer won: %q", got)
+	}
+}
+
+// Times show in the person's zone, whatever zone the server wrote them in.
+func TestTimes(t *testing.T) {
+	was := zone
+	zone = time.FixedZone("here", 2*3600)
+	t.Cleanup(func() { zone = was })
+	for in, want := range map[string]string{
+		"2026-12-25T22:37:38Z":      "2026-12-26 00:37",
+		"2026-12-25T18:39:53-04:00": "2026-12-26 00:39",
+		"yesterday":                 "yesterday",
+		"":                          "",
+	} {
+		if got := shortTime(in); got != want {
+			t.Errorf("%q shows as %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The bar shows the name of the draft that is open, not of the one before it.
+func TestTheBarNamesTheDraft(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages["d0"] = maps.Clone(s.Pages[""])
+		s.Drafts["d0"] = &wikifake.Draft{Name: "New season"}
+	}})
+	name := func() []byte {
+		r.frame()
+		surf := canvas.NewCPUSurface(r.w, r.h)
+		r.mw.DrawSurface(surf)
+		b := r.p.bar.pick.Bounds()
+		var out []byte
+		for y := b.Y; y < b.Y+b.H; y++ {
+			out = append(out, surf.Image().Pix[surf.Image().PixOffset(b.X, y):surf.Image().PixOffset(b.X+b.W, y)]...)
+		}
+		return out
+	}
+	r.draft("d0")
+	before := name()
+	r.p.sendPublish("d0")
+	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" && len(r.p.drafts) == 1 })
+	name()
+	r.draft("d1") // in the same place of the list
+	if bytes.Equal(name(), before) {
+		t.Error("the bar still names the draft that was published")
+	}
 }

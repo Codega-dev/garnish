@@ -74,7 +74,7 @@ func (f *pageFS) WriteReviewed(ops []files.BatchOp, reviews map[string]docpage.R
 			blocked[op.Path] = errClashes
 		}
 	}
-	saving := p.saving
+	saving, heard := p.saving, p.live.heard
 	for _, op := range ops {
 		saving[op.Path]++
 	}
@@ -85,10 +85,11 @@ func (f *pageFS) WriteReviewed(ops []files.BatchOp, reviews map[string]docpage.R
 			}
 		}
 		if p.view == f.View {
-			r = p.saveEnded(ops, r)
+			r = p.saveEnded(ops, r, heard)
 		}
 		states := map[string]docpage.ReviewState{}
 		for file, st := range saved.Reviews {
+			p.meet(st.People)
 			if got, err := reviewState(st, nil); err == nil {
 				states[file] = got
 			}
@@ -131,13 +132,14 @@ func (t told) Error() string { return t.text }
 func (t told) Unwrap() error { return t.cause }
 
 // saveEnded turns a save's result into what the person is told, and into the
-// notice of each page at fault. The typed text stays in its tabs either way.
-func (p *Page) saveEnded(ops []files.BatchOp, r files.BatchResult) files.BatchResult {
+// notice of each page at fault. The typed text stays in its tabs either way. heard
+// is as for expectNews.
+func (p *Page) saveEnded(ops []files.BatchOp, r files.BatchResult, heard int) files.BatchResult {
 	if r.Err == nil {
 		for _, op := range ops {
 			delete(p.problems, op.Path)
 		}
-		p.savedPages()
+		p.savedPages(heard)
 		p.sync()
 		return r
 	}
@@ -236,6 +238,7 @@ func (p *Page) goTo(f wikifs.Finding) {
 	if ed := p.docs.EditorAt(f.Path); ed != nil {
 		for _, d := range ed.Diagnostics {
 			if d.Message == f.Message && ed.ActivateDiagnostic(d) {
+				ed.AcceptFocus() // to type there
 				return
 			}
 		}
@@ -317,6 +320,7 @@ func (p *Page) merge(file string) {
 				return
 			}
 			pk.Adopt()
+			p.docs.FileRead(file, pk.Data)
 			delete(p.problems, file)
 			if len(res.MetaClashes) > 0 || ed.UnresolvedClashes() > 0 {
 				p.problems[file] = p.clashNotice(file)
@@ -476,8 +480,8 @@ func (p *Page) fieldLabel(key string) string {
 }
 
 // savedPages follows the save that was just accepted, before the tabs hear of
-// it.
-func (p *Page) savedPages() {
+// it. heard is as for expectNews.
+func (p *Page) savedPages(heard int) {
 	r := p.wiki.LastSave()
 	for file := range r.Versions {
 		delete(p.heads, file)
@@ -485,7 +489,7 @@ func (p *Page) savedPages() {
 	if !r.Pushed {
 		p.opts.Notify.Info("wiki-push", "Saved on the wiki. It has not reached the repository yet.")
 	}
-	p.expectNews()
+	p.expectNews(heard)
 	p.soonDrafts()
 	p.loadPages()
 	if !p.live.on() {
@@ -528,7 +532,7 @@ func (p *Page) checkPage(file string, wait bool) {
 			return
 		}
 		base, known := view.BaseVersion(file)
-		if err == nil && (pk.Version == base || ed.IsDirty() || ed.Source() == string(pk.Data) || p.docs.CoEditors(file) > 0) {
+		if err == nil && (pk.Version == base || ed.IsDirty() || p.docs.HoldsFile(file, pk.Data) || p.docs.CoEditors(file) > 0) {
 			// The text stays, so its comments are read by themselves. Otherwise
 			// they come with the new text, or an accepted suggestion would show as
 			// taken back in between.
@@ -542,10 +546,10 @@ func (p *Page) checkPage(file string, wait bool) {
 		case p.saving[file] > 0:
 			later()
 			return
-		case ed.Source() == string(pk.Data):
+		case p.docs.HoldsFile(file, pk.Data):
 			// The same text by another way: a co-editor saved it, or our own save.
 			pk.Adopt()
-			ed.MarkSavedAs(string(pk.Data))
+			p.docs.MarkSavedAs(file, pk.Data)
 			delete(p.problems, file)
 		case wait && p.docs.CoEditors(file) > 0:
 			later() // their edits reach this tab by co-editing

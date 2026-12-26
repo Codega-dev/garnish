@@ -9,6 +9,7 @@ import (
 	"example.com/garnish/app/notify"
 	"example.com/garnish/internal/wikifake"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/inputs"
 )
 
 // refuse answers one handler with a failure until the returned func runs.
@@ -271,4 +272,22 @@ func TestOthersSavesReachOpenPages(t *testing.T) {
 	// Another draft's change is no news here.
 	r.action("Merge their changes")
 	r.until("the merge", func() bool { return r.notice() == "" || strings.Contains(r.notice(), "both changed") })
+}
+
+// A click on a finding puts the caret at it, ready to type.
+func TestAFindingLeadsToItsPlace(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	ed := r.ed()
+	ed.SetSource(doc("About us", "See [more](/nowhere/)."))
+	r.p.SaveAll()
+	r.until("the findings", func() bool { return r.notice() != "" && r.p.bar.pill.Errors() == 1 })
+	rows := r.rows("wiki-notice-list")
+	r.row(r.widget("wiki-notice-list").(*inputs.Tree), rows[0])
+	r.in.Type("x")
+	r.frame()
+	if !strings.Contains(ed.Source(), "x") {
+		t.Errorf("typed after the click, the page is %q", ed.Source())
+	}
 }

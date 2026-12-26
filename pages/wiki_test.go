@@ -209,6 +209,21 @@ func TestWikiDrawsThePluginsScreens(t *testing.T) {
 	if _, err := r.servedView("drafts", "no go code", commands); err == nil {
 		t.Error("a source that is no screen was drawn")
 	}
+	// It stands in a dialog that gives it the height it asks for: all of the screen's.
+	lines := "\td.SetLayout(layout.NewVerticalLayout(0))\n\troot.SetLayout(layout.NewVerticalLayout(0))\n"
+	for i := range 12 {
+		lines += fmt.Sprintf("\tline%[1]d := inputs.NewLabel(\"d-line-%[1]d\", \"Text\")\n\troot.AddChild(line%[1]d)\n", i)
+	}
+	source := strings.Replace(wikiDraftsScreen, "glimmer/inputs\"\n", "glimmer/inputs\"\n\t\"github.com/ricochet2200/glimmer/layout\"\n", 1)
+	tall, err := r.servedView("drafts", strings.Replace(source, "\tpublish := ", lines+"\tpublish := ", 1), commands)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := unmountAtEnd(t, core.Widget(tall))
+	free := render.Constraints{MaxW: 400}
+	if got, screen := tw.Measure(free).H, core.FindByID(tw, "d-root").Measure(free).H; got < screen {
+		t.Errorf("the view asks for %d of the %d its screen is high", got, screen)
+	}
 
 	dir := filepath.Join(t.TempDir(), "wiki")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

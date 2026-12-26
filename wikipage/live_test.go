@@ -196,3 +196,32 @@ func TestCoEditingADraft(t *testing.T) {
 		t.Errorf("the second save was refused: %q", p.notice().text)
 	}
 }
+
+// The server announces a save before it answers it. That event counts as the news
+// of the save, and does not leave the page waiting for another.
+func TestTheEventComesBeforeTheAnswer(t *testing.T) {
+	was := newsAfter
+	newsAfter = 100 * time.Millisecond
+	t.Cleanup(func() { newsAfter = was })
+	r := open(t, setup{})
+	r.draft("d1")
+	r.until("the events", func() bool { return r.p.live.was })
+	answer := make(chan struct{})
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			if op == "save_many" {
+				<-answer
+			}
+		}
+	})
+	heard := r.p.live.heard
+	r.typeText("one ")
+	r.p.SaveAll()
+	r.until("the event", func() bool { return r.p.live.heard > heard })
+	close(answer)
+	r.until("the answer", func() bool { return !r.p.HasUnsavedChanges() })
+	r.quiet(300 * time.Millisecond)
+	if !r.p.live.on() {
+		t.Errorf("the bar says %q", r.text("wiki-status"))
+	}
+}
