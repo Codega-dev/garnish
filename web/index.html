@@ -47,6 +47,8 @@
 <body>
   <div id="loader"><div id="mark">Garnish</div></div>
 
+  <!-- Go's file system in memory and IndexedDB; before wasm_exec.js, which stubs it out otherwise. -->
+  <script src="projectfs.js"></script>
   <script src="wasm_exec.js"></script>
   <script>
     "use strict";
@@ -97,8 +99,10 @@
 
     function startApp() {
       const go = new Go();
-      WebAssembly.instantiateStreaming(fetch("garnish.wasm"), go.importObject)
-        .then(result => { go.run(result.instance); revealWhenReady(); })
+      Object.assign(go.env, projectfs.env);
+      // projectfs.ready: the files in /home are read while the app starts.
+      Promise.all([WebAssembly.instantiateStreaming(fetch("garnish.wasm"), go.importObject), projectfs.ready])
+        .then(([result]) => { go.run(result.instance); revealWhenReady(); })
         .catch(err => { fail("Failed to load: " + err); console.error(err); });
     }
 

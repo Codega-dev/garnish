@@ -10,10 +10,14 @@
 package imagestore
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"example.com/garnish/app/projectfs"
 )
 
 // Local returns an OnInsertImage function that writes image bytes to an
@@ -22,7 +26,8 @@ import (
 // the doc and the filesystem image loader resolves it against the doc's
 // directory. docPath is read lazily (a func) so a doc saved after opening
 // stores into the right place. An untitled doc (empty path) falls back to
-// a temp directory and an absolute path.
+// a temp directory and an absolute path. In the browser both are errors for a
+// doc outside projectfs.Root: only this tab would have the image.
 func Local(docPath func() string) func(data []byte, ext string) (string, error) {
 	return func(data []byte, ext string) (string, error) {
 		if ext == "" {
@@ -31,6 +36,9 @@ func Local(docPath func() string) func(data []byte, ext string) (string, error) 
 		name := fmt.Sprintf("img-%d.%s", time.Now().UnixNano(), ext)
 
 		dp := docPath()
+		if projectfs.Supported() && !strings.HasPrefix(dp, projectfs.Root+"/") {
+			return "", errors.New("the browser has no folder for this document's images")
+		}
 		if dp == "" {
 			// Untitled buffer: no doc directory to anchor against.
 			dir := filepath.Join(os.TempDir(), "garnish-images")

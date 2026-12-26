@@ -186,6 +186,9 @@ Read the project README first for what garnish is; then:
   enabling a plugin for a group.
 - **[Project](pages/project.md)** — what a project folder is, how it is
   detected, and what opening one re-roots.
+- **[projectfs](pages/projectfs.md)** — the browser build's file system: which folders
+  there are, what is kept in IndexedDB, mounting a person's repository, and what
+  happens where the browser lacks something.
 - **[Files](pages/files.md)** — the explorer and editor tabs over the omni
   Files store, with a comment margin beside prose editors.
 - **[docpage](pages/docpage.md)** — the package behind the Files page, which
