@@ -676,6 +676,30 @@ func TestCheckHandCompose_skipsStdlibRootedReceivers(t *testing.T) {
 	}
 }
 
+// TestCheckHandCompose_authNotificationSetBodyNotReported pins that a
+// narrower directory set filling the cache first does not hide the
+// non-widget SetBody call in pages/auth.go: pages-only resolution must
+// not poison the full-config scan, whose SetBody on a
+// *inputs.NotificationList (string, not core.Widget) is not composition.
+func TestCheckHandCompose_authNotificationSetBodyNotReported(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd)
+	cfg := DefaultConfig(filepath.Join(garnishRoot, "..", "glimmer"), garnishRoot)
+	// Fill the cache with a set holding only garnish's pages directory,
+	// the narrow set a single-root RunAll would use.
+	handComposeNonWidget([]string{filepath.Join(garnishRoot, "pages")}, cfg.CompositionCalls)
+	auth := filepath.Join(garnishRoot, "pages", "auth.go")
+	for _, f := range CheckHandCompose(cfg) {
+		if f.Rule == ruleHandCompose && f.File == auth {
+			t.Errorf("hand-compose finding in %s: %+v", auth, f)
+		}
+	}
+}
+
 // TestCheckHandCompose_gqlsourceTimeAddNotReported pins that the real-tree
 // scan does not report time.Now().Add(wait) in
 // app/server/gqlsource/source.go: Add is in the composition-call set, but
