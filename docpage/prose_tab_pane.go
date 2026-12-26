@@ -35,6 +35,10 @@ type ProseTabPane struct {
 		suggesting bool
 		stale      bool
 	}
+	// narrow is what arrange did last; margin is the comments' width when they are
+	// beside the document.
+	narrow bool
+	margin int
 }
 
 // NewProseTabPane builds a prose tab pane: an unbound toolbar above a

@@ -149,6 +149,14 @@ A remote backend that also implements `docpage.ImageFetcher` serves a
 document's relative images, also those that come into the text later from a co-editor. For any other backend the page reads them from the
 local disk.
 
+## Narrow windows
+
+Below `core.BreakpointSm` (600 units, a phone) there is no room side by side, so the
+page shows the document, the file list or the comments at the full width
+(`Page.Show(Part)`). The list has a button that closes it, and opening a document shows
+it. The host offers the way there, in its bar: `Narrow()` says when, and
+`HasComments()` whether there are any or could be. [wikipage](wikipage.md) does so.
+
 ## Comment margin
 
 The margin is a glimmer `inputs.Discussion` (widget: glimmer

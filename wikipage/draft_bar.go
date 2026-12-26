@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"example.com/garnish/app/wikifs"
+	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
@@ -21,16 +22,19 @@ const publishedPick = "\x00published"
 // doing, what can be done with it, and one notice at a time about the page or
 // the draft. Its shape is declared in draft_bar.glimmer.go.
 //
-// **invariant:** the bar holds no state of its own; show draws the Page's.
+// **invariant:** the bar holds no state of the wiki; show draws the Page's.
 type DraftBar struct {
 	*core.BaseWidget
-	page    *Page
-	pick    *inputs.ComboBox
-	status  *inputs.Label
-	pill    *editors.DiagnosticsPill
-	menu    *inputs.Menu
-	shown   *notice
-	buttons [3]*inputs.Button
+	page     *Page
+	pick     *inputs.ComboBox
+	status   *inputs.Label
+	pill     *editors.DiagnosticsPill
+	menu     *inputs.Menu
+	shown    *notice
+	buttons  [3]*inputs.Button
+	narrow   bool // the page shows one part at a time, see arrange
+	comments bool // the document in front can have some
+	pickW    int  // the picker's width on a wide page
 }
 
 // notice is one message in the bar, with rows that lead somewhere and up to
@@ -80,6 +84,31 @@ func (b *DraftBar) follow(ed *editors.Editor, schema *editors.MetaSchema) {
 	b.pill.SetFieldLabels(labels)
 }
 
+// arrange fits the bar to a narrow page: a button for each part that has no room
+// beside the document, a picker that takes what is left, and the status below.
+func (b *DraftBar) arrange(narrow bool) {
+	b.narrow = narrow
+	b.button("wiki-show-pages").SetVisible(narrow)
+	b.status.SetVisible(!narrow)
+	h := &b.pick.Hints
+	if narrow {
+		b.pickW = h.Max.W
+		h.Min.W, h.Max.W = 0, 0
+		b.pick.SetStretch(1, 0)
+	} else {
+		h.Min.W, h.Max.W = b.pickW, b.pickW
+		b.pick.SetStretch(0, 0)
+	}
+}
+
+// turnTo shows a part of a narrow page, or the document again.
+func (b *DraftBar) turnTo(part docpage.Part) {
+	if b.page.docs.Shown() == part {
+		part = docpage.PartDocument
+	}
+	b.page.docs.Show(part)
+}
+
 func (b *DraftBar) button(id string) *inputs.Button {
 	w, _ := core.FindByID(b, id).(*inputs.Button)
 	return w
@@ -111,7 +140,12 @@ func (p *Page) sync() {
 	// set between a layout and the draw after it, as here, would never show: the bar
 	// would go on naming the draft that was open before.
 	b.pick.Layout(b.pick.Bounds())
-	b.status.SetText(p.statusText())
+	text := p.statusText()
+	b.status.SetText(text)
+	below := core.FindByID(b, "wiki-status-below").(*inputs.Label)
+	below.SetText(text)
+	below.SetVisible(b.narrow && text != "")
+	b.button("wiki-show-comments").SetVisible(b.narrow && b.comments)
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit)
 	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
 	b.button("wiki-ask").SetVisible(p.opts.ChatPanel != nil)

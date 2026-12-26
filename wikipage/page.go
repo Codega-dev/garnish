@@ -738,6 +738,12 @@ func (p *Page) poll() {
 	}
 	p.wiki.Poll()
 	p.lookUpMe()
+	if n, c := p.docs.Narrow(), p.docs.HasComments(); p.bar != nil && (n != p.bar.narrow || c != p.bar.comments) {
+		if p.bar.comments = c; n != p.bar.narrow {
+			p.bar.arrange(n)
+		}
+		p.sync()
+	}
 	// A folder that opens can bring the row of the page in front into view. A row
 	// somebody has gone to with the keyboard stays theirs.
 	if fe := p.docs.Explorer(); fe != nil {

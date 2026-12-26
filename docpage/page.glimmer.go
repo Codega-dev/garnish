@@ -25,8 +25,21 @@ func (page *Page) Build() {
 	files_explorer_slot := core.NewBaseWidget("files-explorer-slot")
 	files_explorer_slot.SetLayout(layout.NewVerticalLayout(0))
 	files_explorer_slot.SetStretch(0, 1)
+	files_explorer_bar := inputs.NewContainer("files-explorer-bar")
+	catalog.ApplyVariant(files_explorer_bar, "Container", "Plain")
+	files_explorer_bar.SetLayout(layout.NewHorizontalLayout(0))
+	files_explorer_bar.SetLayoutCrossAlign(core.AlignCenter)
+	files_explorer_bar.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitMd), Top: theme.Active().Tokens.Space(theme.GapUnitTight), Right: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.GapUnitTight)}})
 	files_explorer_title := inputs.NewLabel("files-explorer-title", "Files")
-	files_explorer_slot.AddChild(files_explorer_title)
+	files_explorer_title.SetStretch(1, 0)
+	files_explorer_bar.AddChild(files_explorer_title)
+	files_explorer_close := inputs.NewButton("files-explorer-close", "")
+	catalog.ApplyVariant(files_explorer_close, "Button", "Icon")
+	files_explorer_close.SetIconName("close")
+	files_explorer_close.SetTooltip("Close the list")
+	files_explorer_close.SetVisible(false)
+	files_explorer_bar.AddChild(files_explorer_close)
+	files_explorer_slot.AddChild(files_explorer_bar)
 	files_page_explorer := files.NewFileExplorer("files-page-explorer")
 	files_page_explorer.Resizable = false
 	files_page_explorer.SetStretch(1, 1)
@@ -54,5 +67,6 @@ func (page *Page) Build() {
 	page.AddChild(files_page_outer)
 
 	// Wires
+	files_explorer_close.SubscribeClicked(func() { page.Show(PartDocument) })
 	files_editors_tabs.SubscribeTabChanged(func(_ int) { page.tabChanged() })
 }

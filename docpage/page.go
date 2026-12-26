@@ -112,6 +112,7 @@ type Page struct {
 	// openEditors disagree.
 	activePath string
 	tabsMoving bool
+	narrow     narrowState
 	// opening holds paths OpenPath was given before Wire.
 	opening []string
 	// images holds each open tab's image cache, for a backend that fetches
@@ -326,6 +327,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 	if e.IsDir || tabs == nil {
 		return
 	}
+	p.Show(PartDocument)
 	if idx, found := p.openEditors[e.Path]; found {
 		tabs.Select(idx)
 		return
@@ -438,6 +440,7 @@ func (p *Page) tabChanged() {
 		return
 	}
 	p.activePath = now
+	p.Show(PartDocument)
 	if p.Options.OnActivePath != nil {
 		p.Options.OnActivePath(now)
 	}
