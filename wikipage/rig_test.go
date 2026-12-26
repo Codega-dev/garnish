@@ -249,6 +249,9 @@ func (r *rig) press(id string) {
 	if !r.visible(id) {
 		r.Fatalf("%s is hidden", id)
 	}
+	if b, ok := w.(*inputs.Button); ok { // a person waits while it is greyed out
+		r.until(id+" to be on", b.IsEnabled)
+	}
 	b := w.Bounds()
 	if b.W == 0 || b.H == 0 {
 		r.Fatalf("%s has no size", id)
