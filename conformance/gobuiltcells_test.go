@@ -25,6 +25,7 @@ const goBuiltCellsFlagged = "package p\n\n" +
 // a .glimmer.go; the nil forms, the ignore directive, a constructor kept in
 // a local, and every out-of-scope path stay silent.
 func TestCheckGoBuiltCells_flagsBoundWidgets(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		// The designer-owned file: marker of scope and itself out of scope,
 		// even carrying a Cells element.
@@ -104,6 +105,7 @@ func TestCheckGoBuiltCells_flagsBoundWidgets(t *testing.T) {
 // screens are scanned like any other tracked tree: a file there carrying the
 // flagged trio yields 3 findings, as does the same file outside that tree.
 func TestCheckGoBuiltCells_scansRefscreens(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/refscreens/tasklist/tasklist.glimmer.go": "package p\n",
 		"cards/refscreens/tasklist/tasklist.go":         goBuiltCellsFlagged,
@@ -125,6 +127,7 @@ func TestCheckGoBuiltCells_scansRefscreens(t *testing.T) {
 // finding is Blocking: cells are declared up front, and there is no backlog
 // that could demit a file to advisory.
 func TestCheckGoBuiltCells_everyFindingBlocks(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/p/p.glimmer.go": "package p\n",
 		"cards/p/old.go": "package p\n\n" +

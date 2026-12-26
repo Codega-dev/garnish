@@ -144,6 +144,7 @@ func TestCeilingsEqualCounts(t *testing.T) {
 // ceiling passes quietly, one over fails naming the list, under fails telling
 // the reader to lower the ceiling, and a list with no ceiling entry fails.
 func TestCeilingProblems(t *testing.T) {
+	t.Parallel()
 	t.Run("at ceiling passes", func(t *testing.T) {
 		problems, notes := ceilingProblems(
 			map[string]int{"handComposeBacklog.len": 8},

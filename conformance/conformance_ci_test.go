@@ -25,8 +25,8 @@ import (
 // findings fail; advisory findings are logged. glimmer source is resolved via
 // GLIMMER_SRC (default: sibling ../glimmer).
 func TestConformance(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	garnishRoot, findings := realTreeCollection(t)
 
 	byRule := map[string][2]int{} // rule -> [blocking, advisory]

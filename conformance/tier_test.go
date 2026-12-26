@@ -11,6 +11,7 @@ import (
 // everything else — including trees with no resolvable module — gets the
 // aggressive Consumer tier.
 func TestTierForDir_SelectsTierByModule(t *testing.T) {
+	t.Parallel()
 	writeMod := func(t *testing.T, dir, module string) {
 		t.Helper()
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -49,6 +50,7 @@ func TestTierForDir_SelectsTierByModule(t *testing.T) {
 // TestTierForDir_UnknownTreeIsConsumer pins the safe default: a directory
 // with no go.mod anywhere above it is never under-checked.
 func TestTierForDir_UnknownTreeIsConsumer(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// A bare go.mod with no module directive is unresolvable too.
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("// no module here\n"), 0o644); err != nil {

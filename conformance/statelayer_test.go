@@ -3,6 +3,7 @@ package conformance
 import "testing"
 
 func TestCheckStateLayerOpacity_flagsAndPasses(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go": "package w\n" +
 			"func paint(col any) { _ = inputs.WithOpacity(col, 0.08) }\n",

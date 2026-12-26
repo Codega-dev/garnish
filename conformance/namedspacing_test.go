@@ -28,6 +28,7 @@ type P struct{}
 // integers are not role values, and refscreens reference screens stays out of
 // scope.
 func TestNamedSpacingFlagsRoleValues(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"gap.go": "package w\n" +
 			"import \"github.com/ricochet2200/glimmer/layout\"\n" +

@@ -89,6 +89,7 @@ func glyphHitUnderColonDir(garnishRoot string, h testutil.GlyphHit) bool {
 // is garnishGlyphBacklog, which is itself checked live by
 // TestGarnishGlyphBacklogEntriesAreLive.
 func TestGarnishGlyphConformance(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("TestGarnishGlyphConformance scans every non-test Go string literal in garnish and is " +
 			"full-tier only")
@@ -120,6 +121,7 @@ func TestGarnishGlyphConformance(t *testing.T) {
 // directions: an entry whose file is gone, or whose rune the scan no longer
 // flags at that path, fails so the list cannot outlive the work it excuses.
 func TestGarnishGlyphBacklogEntriesAreLive(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("TestGarnishGlyphBacklogEntriesAreLive sweeps the real tree and is full-tier only")
 	}
@@ -161,6 +163,7 @@ func TestGarnishGlyphBacklogEntriesAreLive(t *testing.T) {
 // temp tree holding a file with an envelope rune is reported with its rune,
 // while the same literal under a skipped directory is not.
 func TestGarnishGlyphGateSeesAPlantedLiteral(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name, src string) {
 		t.Helper()

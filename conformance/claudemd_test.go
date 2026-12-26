@@ -14,6 +14,7 @@ var claudeMdListItem = regexp.MustCompile(`^\s*([-*+]|\d+\.)\s`)
 // the rules live in the knowledge base, and this test stops the file from
 // growing a rule list again.
 func TestClaudeMdIsAPointer(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

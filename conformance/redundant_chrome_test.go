@@ -5,6 +5,7 @@ import (
 )
 
 func TestCheckRedundantChrome(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go": `package w
 

@@ -3,6 +3,7 @@ package conformance
 import "testing"
 
 func TestScore_weightsAndExclusions(t *testing.T) {
+	t.Parallel()
 	w := DefaultRLWeights()
 
 	if s := Score(nil, w); s != 1.0 {
@@ -35,6 +36,7 @@ func TestScore_weightsAndExclusions(t *testing.T) {
 // the run is worth nothing rather than nearly everything — the score floors at
 // 0 whatever else the candidate got right.
 func TestScore_unparseableSourceIsAHardZero(t *testing.T) {
+	t.Parallel()
 	w := DefaultRLWeights()
 	if s := Score([]Finding{{Rule: RuleScan}}, w); s != 0 {
 		t.Errorf("a scan failure must score 0, got %v", s)
@@ -45,6 +47,7 @@ func TestScore_unparseableSourceIsAHardZero(t *testing.T) {
 // a caller scoring with a narrow profile is scoring what it chose, and the old
 // wildcard would tax it for the rules it did not.
 func TestScore_unknownRuleIsFree(t *testing.T) {
+	t.Parallel()
 	if s := Score([]Finding{{Rule: "a-rule-from-the-future"}}, DefaultRLWeights()); s != 1.0 {
 		t.Errorf("an unweighted rule must not be charged, got %v", s)
 	}

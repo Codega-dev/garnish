@@ -23,6 +23,7 @@ const vocabPreamble = "package w\n\nimport (\n\t\"github.com/ricochet2200/glimme
 // define; every "skip" case must stay legal, because flagging it would push
 // widget code away from the variable and literal forms that are correct.
 func TestUnknownColorToken_Forms(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		body string
@@ -80,6 +81,7 @@ func TestUnknownColorToken_Forms(t *testing.T) {
 // *.glimmer.go (a designer save deletes the bad statement there), while a
 // *_test.go never reports (the shared walk skips test files).
 func TestUnknownColorToken_GeneratedFilesStayInScope(t *testing.T) {
+	t.Parallel()
 	for _, tier := range []Tier{Framework, Consumer} {
 		tier := tier
 		t.Run(tier.String(), func(t *testing.T) {
@@ -101,6 +103,7 @@ func TestUnknownColorToken_GeneratedFilesStayInScope(t *testing.T) {
 // directive on the line above (or trailing on the finding's own line)
 // suppresses the finding, with the reason travelling with the code.
 func TestUnknownColorToken_Ignored(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"above.go":    vocabPreamble + "// conformance:ignore unknown-color-token -- run-time theme, registered at startup\nvar _ = theme.ColorValue{Token: \"Tertiary\"}\n",
 		"trailing.go": vocabPreamble + "var _ = theme.ColorValue{Token: \"Tertiary\"} // conformance:ignore unknown-color-token -- run-time theme\n",
@@ -118,6 +121,7 @@ func TestUnknownColorToken_Ignored(t *testing.T) {
 // checked statically; anything else may resolve at run time and is skipped,
 // never guessed.
 func TestUnknownVariant_Forms(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		body string
@@ -169,6 +173,7 @@ func TestUnknownVariant_Forms(t *testing.T) {
 // like the token rule, covers *.glimmer.go (a bad name there survives the
 // round trip untouched) while *_test.go stays out of scope.
 func TestUnknownVariant_GeneratedFilesStayInScope(t *testing.T) {
+	t.Parallel()
 	for _, tier := range []Tier{Framework, Consumer} {
 		tier := tier
 		t.Run(tier.String(), func(t *testing.T) {
@@ -190,6 +195,7 @@ func TestUnknownVariant_GeneratedFilesStayInScope(t *testing.T) {
 // case: a designer-authored custom variant registered at startup is unknown
 // to the init-time registry, so the line carries its reason with it.
 func TestUnknownVariant_Ignored(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"above.go":    vocabPreamble + "func f(b any) {\n// conformance:ignore unknown-variant -- custom variant, registered by the app at startup\ncatalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\")\n}\n",
 		"trailing.go": vocabPreamble + "func f(b any) { catalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\") } // conformance:ignore unknown-variant -- custom variant\n",
@@ -208,6 +214,7 @@ func TestUnknownVariant_Ignored(t *testing.T) {
 // fix harness reads back: the valid-token list after "valid tokens: " is
 // exactly theme.AllColorTokens, so the rule cannot drift from the theme.
 func TestUnknownColorTokenMessageListsValidTokens(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"x.go": vocabPreamble + "var _ = theme.ColorValue{Token: \"Tertiary\"}\n",
 	})
@@ -240,6 +247,7 @@ func TestUnknownColorTokenMessageListsValidTokens(t *testing.T) {
 // finding names the base and the variants that do exist, so the fix has
 // somewhere to go without opening the catalog.
 func TestUnknownVariantMessageNamesValidVariants(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"x.go": vocabPreamble + "func f(b any) { catalog.ApplyVariant(b, \"Button\", \"NoSuchVariant\") }\n",
 	})
@@ -260,6 +268,7 @@ func TestUnknownVariantMessageNamesValidVariants(t *testing.T) {
 // BackgroundColorToken) and the literal argument of ColorRef / ColorRefPtr.
 // A token name and a swatch display name ("Surface Dim") are valid.
 func TestUnknownTokenRefStrings(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, body string
 		want       int
@@ -300,6 +309,7 @@ func TestUnknownTokenRefStrings(t *testing.T) {
 // is still unknown to the rule — source must name the new token — and that its
 // finding names the replacement, in each spelling the rule checks.
 func TestLegacyTokenHint(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		`var _ = theme.ColorValue{Token: "SurfaceContainer"}`,
 		`var _ = Style{BackgroundColorToken: "token:Theme/SurfaceContainer"}`,
@@ -328,6 +338,7 @@ func TestLegacyTokenHint(t *testing.T) {
 // widget, field and value, leaving the file on disk untouched. The rule is the
 // static early warning; the save refusal is the guarantee nothing is dropped.
 func TestUnknownTokenRefusedByDesigner(t *testing.T) {
+	t.Parallel()
 	src := "package probe\n\nimport (\n\t\"github.com/ricochet2200/glimmer/core\"\n\t\"github.com/ricochet2200/glimmer/inputs\"\n\t\"github.com/ricochet2200/glimmer/theme\"\n)\n\ntype Probe struct{ *core.BaseWidget }\n\nfunc (p *Probe) Build() {\n\tx := inputs.NewLabel(\"x\")\n\tx.TextColor = theme.ColorValue{Token: \"Tertiary\"}\n\tp.AddChild(x)\n}\n"
 	dir := t.TempDir()
 	abs := filepath.Join(dir, "probe.glimmer.go")

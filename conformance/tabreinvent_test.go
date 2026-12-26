@@ -3,6 +3,7 @@ package conformance
 import "testing"
 
 func TestCheckTabReinvent_flagsButtonsDrivingStack(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/tabs.go": "package pages\n\nimport inputs \"github.com/ricochet2200/glimmer/inputs\"\n\n" +
 			"func build() {\n" +
@@ -46,6 +47,7 @@ func TestCheckTabReinvent_flagsButtonsDrivingStack(t *testing.T) {
 }
 
 func TestCheckTabReinvent_skipsDrawerShellIconButtons(t *testing.T) {
+	t.Parallel()
 	const head = "package pages\n\nimport (\n" +
 		"\tcatalog \"github.com/ricochet2200/glimmer/catalog\"\n" +
 		"\tinputs \"github.com/ricochet2200/glimmer/inputs\"\n" +

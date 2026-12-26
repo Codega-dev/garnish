@@ -12,6 +12,7 @@ import (
 // telling the reader to lower the entry, and a baseline entry naming a rule
 // that does not exist fails.
 func TestCompareAdvisory(t *testing.T) {
+	t.Parallel()
 	t.Run("equal passes", func(t *testing.T) {
 		found := map[string]map[string]int{"gofmt": {"garnish/pages/a.go": 2}}
 		baseline := map[string]map[string]int{"gofmt": {"garnish/pages/a.go": 2}}
@@ -95,6 +96,7 @@ func TestCompareAdvisory(t *testing.T) {
 // paths, verbatim for non-absolute files). Tracked reference screens are
 // ordinary files now, so their advisory findings count like any other.
 func TestCollectAdvisorySkipsOwnCeiling(t *testing.T) {
+	t.Parallel()
 	findings := []Finding{
 		{File: "/repo/garnish/pages/a.go", Rule: "gofmt", Severity: Advisory},
 		{File: "garnish/pages/b.go", Rule: "gofmt", Severity: Advisory},
@@ -118,6 +120,7 @@ func TestCollectAdvisorySkipsOwnCeiling(t *testing.T) {
 // an executor worktree named garnish-plan-task-* keys identically to the
 // owner checkout named garnish, so one baseline holds everywhere.
 func TestAdvisoryKeyNormalisesWorktree(t *testing.T) {
+	t.Parallel()
 	f := Finding{File: "/repo/garnish-plan-task-fb2acde5-125/pages/a.go", Rule: "gofmt", Severity: Advisory}
 	if got := advisoryKey(f, "/repo"); got != "garnish/pages/a.go" {
 		t.Errorf("advisoryKey worktree = %q, want %q", got, "garnish/pages/a.go")

@@ -22,6 +22,7 @@ func (w *%s) Draw(s canvas.Surface) {
 `
 
 func TestCheckHandDrawing_canvasSurface(t *testing.T) {
+	t.Parallel()
 	// Consumer tier (cards/ and pages/): every painting method on a
 	// canvas.Surface is flagged, once per call.
 	cfg := fixtureRoot(t, Consumer, map[string]string{

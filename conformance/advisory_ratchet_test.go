@@ -28,8 +28,8 @@ import (
 // runtime rule), key that rule by rule name alone (key "*" in
 // advisory_baseline.go) and say so in a comment.
 func TestAdvisoryFindingsNeverRise(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	garnishRoot, findings := realTreeCollection(t)
 
 	problems, notes := conformance.CheckAdvisoryBaseline(findings, garnishRoot)

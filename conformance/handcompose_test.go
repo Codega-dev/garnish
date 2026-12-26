@@ -10,6 +10,7 @@ import (
 )
 
 func TestCheckHandCompose_flagsAddChildOutsideGlimmer(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		// Hand file in pages/: a child the designer cannot see.
 		"pages/drift.go": "package pages\n\n" +
@@ -85,6 +86,7 @@ func TestCheckHandCompose_flagsAddChildOutsideGlimmer(t *testing.T) {
 // so each reports exactly once as a BLOCKING finding on the marker line
 // (the composition it claims stays silent).
 func TestCheckHandCompose_rejectsDataAndConditionalMarkers(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/data.go": "package pages\n\n" +
 			"func (p *P) build(host Host) {\n" +
@@ -143,6 +145,7 @@ func TestCheckHandCompose_rejectsDataAndConditionalMarkers(t *testing.T) {
 // no shrink-only map of unconverted files that could demit a site to
 // advisory.
 func TestCheckHandCompose_unmarkedSiteBlocks(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/old.go": "package cards\n\n" +
 			"func (c *C) build(host Host) {\n" +
@@ -186,8 +189,8 @@ func TestCheckHandCompose_unmarkedSiteBlocks(t *testing.T) {
 // that is not listed, and passes (with a note to remove the entry) if
 // a count falls.
 func TestHandComposeBacklogShrinkOnly(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -325,6 +328,7 @@ func TestHandCompose_AuthPageTimeAddNotReported(t *testing.T) {
 // TestHandComposeDocumentDrivenAllowed: document-driven composition is not
 // reported.
 func TestHandComposeDocumentDrivenAllowed(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/dd1.go": "package pages\n\n" +
 			"import \"example.com/garnish/app/models\"\n\n" +
@@ -371,6 +375,7 @@ func TestHandComposeDocumentDrivenAllowed(t *testing.T) {
 // TestHandComposeLiteralNodeStillFlagged: a node built from a composite
 // literal inside the function is never node-rooted.
 func TestHandComposeLiteralNodeStillFlagged(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/lit.go": "package pages\n\n" +
 			"import \"example.com/garnish/app/models\"\n\n" +
@@ -387,6 +392,7 @@ func TestHandComposeLiteralNodeStillFlagged(t *testing.T) {
 
 // TestHandComposeNonNodeArgumentStillFlagged: a non-node argument stays flagged.
 func TestHandComposeNonNodeArgumentStillFlagged(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/non.go": "package pages\n\n" +
 			"import \"example.com/garnish/app/models\"\n\n" +
@@ -410,8 +416,8 @@ func TestHandComposeNonNodeArgumentStillFlagged(t *testing.T) {
 // the two models.Document lines must be. The fixture tests above pass
 // unmodified: their fixtures do not type-check, so they stay flagged.
 func TestCheckHandCompose_skipsNonWidgetReceivers(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -513,10 +519,10 @@ func composeCallLine(t *testing.T, path, want string) int {
 // check itself is pinned too: a method taking core.Widget stays reportable,
 // so Accordion.SetBody stays in the rule's reach.
 func TestHandComposeSkipsStringSetBody(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("TestHandComposeSkipsStringSetBody loads the real tree; full-tier only")
 	}
-	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -556,6 +562,7 @@ func TestHandComposeSkipsStringSetBody(t *testing.T) {
 // the derived attaching-method set: swapping content at runtime is
 // composition too, so the old sanctioned-swap gap is closed.
 func TestHandComposeSetContentIsCovered(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/swap.go": "package pages\n\n" +
 			"func (p *P) show(host Host, w Widget) {\n" +
@@ -652,6 +659,7 @@ func TestHandComposeSeesEveryCompositionCall(t *testing.T) {
 // those files never needs a type check. A *_shot.go file is now in scope and
 // its directory is returned.
 func TestCollectComposeDirs_skipsOutOfScopeFiles(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"a/only.glimmer.go": "package a\n\n" +
 			"func (p *P) Build(host Host) {\n" +
@@ -682,6 +690,7 @@ func TestCollectComposeDirs_skipsOutOfScopeFiles(t *testing.T) {
 // .glimmer.go only Build() (with receiver) and the generated bindData compose;
 // a helper or a receiverless Build there is flagged like one in a plain file.
 func TestCheckHandCompose_glimmerFileHelpersAreFlagged(t *testing.T) {
+	t.Parallel()
 	src := "package pages\n\n" +
 		"func (p *P) Build() {\n" +
 		"\thost.AddChild(mkLabel())\n" +
@@ -735,6 +744,7 @@ func TestCheckHandCompose_glimmerFileHelpersAreFlagged(t *testing.T) {
 // reproduces the browser and no-type-info path. A call rooted at a plain
 // local (host.Add) is still reported.
 func TestCheckHandCompose_skipsStdlibRootedReceivers(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/clock.go": "package pages\n\n" +
 			"import \"time\"\n\n" +

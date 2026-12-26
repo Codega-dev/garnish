@@ -23,6 +23,7 @@ var toolPageExclusions = map[string]string{
 // TestEveryToolHasAPage checks that each directory under cmd/ either has a
 // page under docs/kb/tools/ or an entry in toolPageExclusions with a reason.
 func TestEveryToolHasAPage(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -208,6 +209,7 @@ func shellRegisteredPageTypes(t *testing.T, root string) []string {
 // spec under docs/kb/pages/. The page list is derived from the shell's own
 // page registry (pages/main_page.glimmer.go), not kept by hand.
 func TestEveryPageHasASpec(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -229,6 +231,7 @@ func TestEveryPageHasASpec(t *testing.T) {
 // TestPlansCarryAStatus checks that every plan document under docs/plans/
 // carries a Status: line near the top.
 func TestPlansCarryAStatus(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

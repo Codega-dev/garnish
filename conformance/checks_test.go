@@ -6,6 +6,7 @@ import (
 )
 
 func TestCheckLeakyImports(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":  "package w\nimport _ \"example.com/garnish/app/models\"\n",
 		"good.go": "package w\nimport _ \"github.com/ricochet2200/glimmer/core\"\n",
@@ -28,6 +29,7 @@ func TestCheckLeakyImports(t *testing.T) {
 }
 
 func TestCheckHandDrawing_framework(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		// Per-pixel Set(x,y,c) is banned in glimmer too.
 		"bad.go": "package w\nfunc paint(img interface{ Set(a, b, c any) }) { img.Set(1, 2, nil) }\n",
@@ -44,6 +46,7 @@ func TestCheckHandDrawing_framework(t *testing.T) {
 }
 
 func TestCheckHandDrawing_consumer(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"draw.go":    "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nfunc d(s any) { render.DrawRoundedFilled(s, render.Rect{}, 8, nil) }\n",
 		"fill.go":    "package w\nfunc d(img interface{ Fill(c any) }) { img.Fill(nil) }\n",
@@ -62,6 +65,7 @@ func TestCheckHandDrawing_consumer(t *testing.T) {
 }
 
 func TestCheckChildrenDrawPairing(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":     "package w\ntype Box struct{}\nfunc (b *Box) Children() []int { return nil }\n",
 		"good.go":    "package w\ntype Panel struct{}\nfunc (p *Panel) Children() []int { return nil }\nfunc (p *Panel) Draw(s any) {}\n",
@@ -78,6 +82,7 @@ func TestCheckChildrenDrawPairing(t *testing.T) {
 }
 
 func TestCheckNoRuntimeReflect(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":     "package w\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
 		"good.go":    "package w\nfunc eq(a, b []int) bool { return len(a) == len(b) }\n",
@@ -109,6 +114,7 @@ func TestCheckNoRuntimeReflect(t *testing.T) {
 }
 
 func TestCheckMagicGeometry(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":      "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nfunc d(s any) { render.DrawRoundedFilled(s, render.Rect{}, 8, nil) }\n",
 		"good.go":     "package w\nimport (\n\t\"github.com/ricochet2200/glimmer/render\"\n\t\"github.com/ricochet2200/glimmer/theme\"\n)\nfunc d(s any, w, h int) { render.DrawRoundedFilled(s, render.Rect{}, theme.ShapeRadius(render.Soft, w, h), nil) }\n",
@@ -131,6 +137,7 @@ func TestCheckMagicGeometry(t *testing.T) {
 }
 
 func TestCheckComposeDontRepaint(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"bad.go":  "package w\nimport \"github.com/ricochet2200/glimmer/inputs\"\nfunc build() {\n\timg := inputs.NewImage(\"i\", nil)\n\timg.OnMouseDown = func() {}\n}\n",
 		"good.go": "package w\nimport \"github.com/ricochet2200/glimmer/inputs\"\nfunc build() { b := inputs.NewButton(\"b\", \"\"); _ = b }\n",
@@ -148,6 +155,7 @@ func TestCheckComposeDontRepaint(t *testing.T) {
 }
 
 func TestCheckVariantStyleField(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":  "package w\n\ntype Chip struct{ Variant int }\n",
 		"good.go": "package w\n\ntype Chip2 struct {\n\tVariant int\n\tFill    theme.ColorValue\n}\n",
@@ -170,6 +178,7 @@ func TestCheckVariantStyleField(t *testing.T) {
 }
 
 func TestCheckGofmt(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":  "package w\nvar x=1\n",
 		"good.go": "package w\n\nvar x = 1\n",
@@ -187,6 +196,7 @@ func TestCheckGofmt(t *testing.T) {
 }
 
 func TestCheckCatalogCompleteness(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"widget.go": "package w\nfunc NewBadge(id string) *Badge { return nil }\nfunc NewChip(id string) *Chip { return nil }\ntype Badge struct{}\ntype Chip struct{}\n",
 		"helper.go": "package w\nfunc NewThing() *Thing { return nil }\ntype Thing struct{}\n",

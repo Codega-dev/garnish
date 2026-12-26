@@ -59,6 +59,7 @@ func dualFindings(t *testing.T, files map[string]string) []Finding {
 // wireShell pattern) must each report once, at the code site, naming
 // both owners.
 func TestDualWiring_BothOwnersFlagged(t *testing.T) {
+	t.Parallel()
 	got := dualFindings(t, map[string]string{
 		"pages/demo.glimmer.go": dualDemoGlimmer,
 		"pages/demo.go": `package pages
@@ -114,6 +115,7 @@ func (d *Demo) useField() {
 // TestDualWiring_DesignerOnlyClean pins the legal ideal: wires with no
 // code subscription are exactly what the designer wants.
 func TestDualWiring_DesignerOnlyClean(t *testing.T) {
+	t.Parallel()
 	got := dualFindings(t, map[string]string{
 		"pages/demo.glimmer.go": dualDemoGlimmer,
 		"pages/demo.go":         "package pages\n\ntype Demo struct{}\n",
@@ -126,6 +128,7 @@ func TestDualWiring_DesignerOnlyClean(t *testing.T) {
 // TestDualWiring_CodeOnlyClean pins the other legal side: a lone code
 // subscription is hand-wiring's advisory territory, never dual ownership.
 func TestDualWiring_CodeOnlyClean(t *testing.T) {
+	t.Parallel()
 	glimmer := `package pages
 
 import (
@@ -170,6 +173,7 @@ func (s *Solo) wire() {
 // subscription on an ID the doc never declares (stamped roster rows carry
 // generated IDs no designer wire can target) cannot collide.
 func TestDualWiring_StampedIDsIgnored(t *testing.T) {
+	t.Parallel()
 	got := dualFindings(t, map[string]string{
 		"pages/demo.glimmer.go": dualDemoGlimmer,
 		"pages/demo.go": `package pages
@@ -198,6 +202,7 @@ func (d *Demo) wireRow() {
 // a subscription on something the resolver cannot trace to a literal
 // widget ID (a parameter, a range variable) is skipped, never guessed.
 func TestDualWiring_UnresolvedReceiverIgnored(t *testing.T) {
+	t.Parallel()
 	got := dualFindings(t, map[string]string{
 		"pages/demo.glimmer.go": dualDemoGlimmer,
 		"pages/demo.go": `package pages
@@ -222,6 +227,7 @@ func drive(btn *inputs.Button) {
 // subscription cannot scope to one action-column case, so it overlaps
 // every case the designer wires — including the cased one.
 func TestDualWiring_CasedWireStillFlagged(t *testing.T) {
+	t.Parallel()
 	glimmer := `package pages
 
 import (
@@ -279,6 +285,7 @@ func (c *Cased) wire() {
 // designer wire and code subscription share a (widget, signal) reports,
 // exactly like a page.
 func TestDualWiring_CardsAreInScope(t *testing.T) {
+	t.Parallel()
 	glimmer := strings.Replace(dualDemoGlimmer, "package pages", "package cards", 1)
 	got := dualFindings(t, map[string]string{
 		"cards/demo.glimmer.go": glimmer,
@@ -314,8 +321,8 @@ func (d *Demo) wireLocal() {
 // rule: the plugins page's header chrome is designer-owned now, with no
 // code subscription left on ButtonGroup1 or Checkbox1.
 func TestDualWiring_PluginsPageClean(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	cfg := Config{Roots: []Root{{Dir: "../pages", RepoRoot: "..", Repo: "garnish", Tier: Consumer}}}
 	var ours []Finding
 	for _, f := range byRule(CheckDualWiring(cfg), ruleDualWiring) {

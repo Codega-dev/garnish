@@ -17,6 +17,7 @@ import (
 // reading or writing the process-wide cache — which a real-tree load
 // (primed at process start, see main_test.go) may be writing concurrently.
 func TestHandComposeNonWidget_nonModuleDirsReturnNil(t *testing.T) {
+	t.Parallel()
 	if got := handComposeNonWidget([]string{t.TempDir()}, map[string]bool{"AddChild": true}); got != nil {
 		t.Fatalf("handComposeNonWidget(non-module dir) = %v, want nil", got)
 	}
@@ -35,6 +36,7 @@ func composeModuleDir(t *testing.T) string {
 }
 
 func TestComposeReceiverTypes_sameKeyResolvesOnce(t *testing.T) {
+	t.Parallel()
 	dir := composeModuleDir(t)
 	var calls atomic.Int32
 	c := &composeReceiverTypes{resolve: func(dirs []string, _ map[string]bool) map[string]map[int]bool {
@@ -88,6 +90,7 @@ func TestComposeReceiverTypes_sourceChangeResolvesAgain(t *testing.T) {
 }
 
 func TestComposeReceiverTypes_dirSetsKeyedSeparately(t *testing.T) {
+	t.Parallel()
 	a := composeModuleDir(t)
 	b := composeModuleDir(t)
 	var calls atomic.Int32
@@ -109,6 +112,7 @@ func TestComposeReceiverTypes_dirSetsKeyedSeparately(t *testing.T) {
 }
 
 func TestComposeReceiverTypes_concurrentSameKeyShareOneRun(t *testing.T) {
+	t.Parallel()
 	dir := composeModuleDir(t)
 	var calls atomic.Int32
 	var entered atomic.Int32
@@ -154,6 +158,7 @@ func TestComposeReceiverTypes_concurrentSameKeyShareOneRun(t *testing.T) {
 }
 
 func TestComposeReceiverTypes_nonModuleDirsSkipResolver(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	c := &composeReceiverTypes{resolve: func(dirs []string, _ map[string]bool) map[string]map[int]bool {
 		calls.Add(1)
@@ -176,6 +181,7 @@ func TestComposeReceiverTypes_nonModuleDirsSkipResolver(t *testing.T) {
 // glimmer with a tiny temp copy, so the test touches neither the repository's
 // tracked tree nor its sibling checkouts.
 func TestHandComposeNonWidget_reresolvesChangedTree(t *testing.T) {
+	t.Parallel()
 	calls := map[string]bool{"Add": true}
 	widget := writeComposeWidgetModule(t)
 
@@ -319,6 +325,7 @@ func (r *countingResolver) count() int {
 }
 
 func TestHandComposeNonWidget_reusesCacheForSameKey(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeGoModule(t, dir)
 	writeGoFile(t, dir, "x.go", "package x\n")
@@ -342,6 +349,7 @@ func TestHandComposeNonWidget_reusesCacheForSameKey(t *testing.T) {
 }
 
 func TestHandComposeNonWidget_reresolvesWhenContentChanges(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeGoModule(t, dir)
 	path := filepath.Join(dir, "x.go")
@@ -387,6 +395,7 @@ func TestHandComposeNonWidget_reresolvesWhenContentChanges(t *testing.T) {
 }
 
 func TestHandComposeNonWidget_reresolvesWhenCallsChange(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeGoModule(t, dir)
 	writeGoFile(t, dir, "x.go", "package x\n")
@@ -400,6 +409,7 @@ func TestHandComposeNonWidget_reresolvesWhenCallsChange(t *testing.T) {
 }
 
 func TestHandComposeNonWidget_reresolvesWhenDirsChange(t *testing.T) {
+	t.Parallel()
 	dir1 := t.TempDir()
 	writeGoModule(t, dir1)
 	writeGoFile(t, dir1, "x.go", "package x\n")
@@ -416,6 +426,7 @@ func TestHandComposeNonWidget_reresolvesWhenDirsChange(t *testing.T) {
 }
 
 func TestHandComposeNonWidget_ignoresTestFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeGoModule(t, dir)
 	writeGoFile(t, dir, "x.go", "package x\n")
@@ -432,6 +443,7 @@ func TestHandComposeNonWidget_ignoresTestFiles(t *testing.T) {
 }
 
 func TestHandComposeNonWidget_nilResolveRecordsNothing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeGoModule(t, dir)
 	writeGoFile(t, dir, "x.go", "package x\n")
@@ -446,6 +458,7 @@ func TestHandComposeNonWidget_nilResolveRecordsNothing(t *testing.T) {
 }
 
 func TestHandComposeNonWidget_concurrentSameKeyResolvesOnce(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeGoModule(t, dir)
 	writeGoFile(t, dir, "x.go", "package x\n")

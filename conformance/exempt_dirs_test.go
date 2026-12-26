@@ -56,6 +56,7 @@ func underExemptDir(rel, key string) bool {
 // (the cards/refscreens exemption was removed), and the remaining exempt
 // directories each carry an explicit non-untracked reason.
 func TestNoExemptTrackedDirectory(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

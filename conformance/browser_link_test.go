@@ -97,6 +97,7 @@ func reflectMethodCallers(r io.Reader) []string {
 }
 
 func TestReflectMethodCallers(t *testing.T) {
+	t.Parallel()
 	fixture := "main.main <ReflectMethod> -> reflect.Value.MethodByName\n" +
 		"main.main <ReflectMethod> -> reflect.Value.Method\n" +
 		"main.main -> fmt.Println\n"
@@ -107,6 +108,7 @@ func TestReflectMethodCallers(t *testing.T) {
 }
 
 func TestBrowserGoFlags(t *testing.T) {
+	t.Parallel()
 	flags := browserGoFlags(t, browserModuleRoot(t))
 	var trim bool
 	var ld, tags []string
@@ -135,6 +137,7 @@ func TestBrowserGoFlags(t *testing.T) {
 // the two things nothing else gates: no reflective method lookup, and size
 // against the budget. Skipped under -short (it links the whole binary).
 func TestBrowserBuildLink(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("skipped in -short: links the whole browser build")
 	}
