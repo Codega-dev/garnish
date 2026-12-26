@@ -14,9 +14,9 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// AccessCheck is the body of the Check access dialog: the person's name,
-// what they want to do, what it is about and which group it is in, then
-// the verdict and the three numbered steps. The answer is asked again
+// AccessCheck is the body of the Check access dialog: what the person
+// wants to do, what it is about and which group it is in, then the
+// verdict and the three numbered steps. The answer is asked again
 // whenever one of the three inputs changes.
 //
 // **invariant:** background loaders marshal every widget update and every
@@ -26,8 +26,7 @@ import (
 type AccessCheck struct {
 	*core.BaseWidget
 
-	name    *inputs.Label
-	action  *inputs.RadioButton
+	action  *inputs.ComboBox
 	what    *inputs.ComboBox
 	group   *inputs.ComboBox
 	verdict *inputs.Label
@@ -60,8 +59,7 @@ type AccessCheck struct {
 func NewAccessCheck() *AccessCheck {
 	b := &AccessCheck{BaseWidget: core.NewBaseWidget("access-check"), pendingUI: make(chan func(), 64)}
 	b.Build()
-	b.name, _ = core.FindByID(b, "access-check-name").(*inputs.Label)
-	b.action, _ = core.FindByID(b, "access-check-action").(*inputs.RadioButton)
+	b.action, _ = core.FindByID(b, "access-check-action").(*inputs.ComboBox)
 	b.what, _ = core.FindByID(b, "access-check-what").(*inputs.ComboBox)
 	b.group, _ = core.FindByID(b, "access-check-group").(*inputs.ComboBox)
 	b.verdict, _ = core.FindByID(b, "access-check-verdict").(*inputs.Label)
@@ -109,9 +107,6 @@ func (b *AccessCheck) open(userID, name string, groups []access.Group, preselect
 	b.suggestSeq++
 	b.userID = userID
 	b.person = name
-	if b.name != nil {
-		b.name.SetText(name)
-	}
 	b.groups = append([]access.Group(nil), groups...)
 	b.groupBy = map[string]access.Group{}
 	for _, g := range b.groups {
@@ -141,7 +136,7 @@ func (b *AccessCheck) resetAnswer() {
 }
 
 // fillGroupList replaces the "In group" options with the visible groups,
-// by path, preserving the current selection when it still exists.
+// by display text, preserving the current selection when it still exists.
 func (b *AccessCheck) fillGroupList() {
 	if b.group == nil {
 		return
@@ -150,7 +145,7 @@ func (b *AccessCheck) fillGroupList() {
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Path < ordered[j].Path })
 	opts := make([]string, 0, len(ordered))
 	for _, g := range ordered {
-		opts = append(opts, groupDisplayPath(g, b.groups))
+		opts = append(opts, groupOptionText(g, b.groups))
 	}
 	current := b.group.Value()
 	if b.groupSrc != nil {
@@ -163,13 +158,23 @@ func (b *AccessCheck) fillGroupList() {
 	}
 }
 
-// groupDisplayPath renders a group by its path (its name when it has no
-// path), so the "In group" choice is the group's path.
-func groupDisplayPath(g access.Group, all []access.Group) string {
-	if g.Path != "" {
-		return g.Path
+// groupOptionText is the "In group" option for g: its display text, with
+// the dotted path in parentheses added to both when another known group
+// would read the same. Picking an option still resolves to the right
+// group id, since ask matches the same text.
+func groupOptionText(g access.Group, all []access.Group) string {
+	text := groupDisplayText(all, g)
+	ambiguous := false
+	for _, other := range all {
+		if other.ID != g.ID && groupDisplayText(all, other) == text {
+			ambiguous = true
+			break
+		}
 	}
-	return g.Name
+	if ambiguous && g.Path != "" {
+		return text + " (" + g.Path + ")"
+	}
+	return text
 }
 
 // selectGroup picks the option for groupID without asking again; the
@@ -179,7 +184,7 @@ func (b *AccessCheck) selectGroup(groupID string) {
 		return
 	}
 	if g, ok := b.groupBy[groupID]; ok {
-		b.group.SetValue(groupDisplayPath(g, b.groups))
+		b.group.SetValue(groupOptionText(g, b.groups))
 	}
 }
 
@@ -233,7 +238,7 @@ func (b *AccessCheck) setLoadError(msg string) {
 	}
 }
 
-func (b *AccessCheck) onActionChanged(v inputs.RadioChangeEvent) { b.ask() }
+func (b *AccessCheck) onActionChanged(v inputs.ComboChangeEvent) { b.ask() }
 func (b *AccessCheck) onWhatChanged(v inputs.ComboChangeEvent)   { b.ask() }
 func (b *AccessCheck) onGroupChanged(v inputs.ComboChangeEvent)  { b.ask() }
 
@@ -250,7 +255,7 @@ func (b *AccessCheck) ask() {
 	groupID := ""
 	if b.group != nil {
 		for _, g := range b.groups {
-			if groupDisplayPath(g, b.groups) == b.group.Value() {
+			if groupOptionText(g, b.groups) == b.group.Value() {
 				groupID = g.ID
 				break
 			}

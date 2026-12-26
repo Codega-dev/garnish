@@ -18,9 +18,9 @@ import (
 
 // AccessPerson is the dialog body for one account: header, memberships
 // across all groups, sign-in methods / API keys / AI client grants, and
-// the enable/disable account action. A list that is not available is
-// hidden; the Account button appears only when the keys list was
-// available.
+// the enable/disable account action. The name appears once, in the
+// dialog title. A list that is not available is hidden; the Account
+// button appears only when the keys list was available.
 type AccessPerson struct {
 	*core.BaseWidget
 

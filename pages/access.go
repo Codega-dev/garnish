@@ -280,8 +280,27 @@ func accessTitle(groups []access.Group, id string) string {
 // accessTitle uses: the names of the path's prefixes, joined by " / ",
 // with the root "system" left out unless it is the group itself. A
 // prefix the given groups do not know falls back to the path's own
-// segment.
+// segment. A group the given groups do not know at all — by id — reads
+// as the path's last segment.
 func groupDisplayText(groups []access.Group, target access.Group) string {
+	if target.ID != "" {
+		known := false
+		for _, g := range groups {
+			if g.ID == target.ID {
+				known = true
+				break
+			}
+		}
+		if !known {
+			if i := strings.LastIndex(target.Path, "."); i >= 0 {
+				return target.Path[i+1:]
+			}
+			if target.Path != "" {
+				return target.Path
+			}
+			return target.Name
+		}
+	}
 	if target.Path == "" {
 		if target.Name != "" {
 			return target.Name

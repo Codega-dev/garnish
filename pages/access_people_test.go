@@ -157,6 +157,49 @@ func hasButtonText(bs []*inputs.Button, text string) bool {
 	return false
 }
 
+func TestAccessPeopleDisabledMarker(t *testing.T) {
+	p := NewAccessPeople()
+	p.setData(
+		[]access.Group{{ID: "sales", Name: "Sales", Path: "system.acme.sales"}},
+		[]access.Member{
+			{MembershipID: "dis", UserID: "u1", Name: "Dee", Email: "dee@acme.test", Kind: "human", GroupID: "sales", GroupName: "Sales", RoleName: "editor", Disabled: true},
+			{MembershipID: "en", UserID: "u2", Name: "Eve", Email: "eve@acme.test", Kind: "human", GroupID: "sales", GroupName: "Sales", RoleName: "editor"},
+		},
+	)
+	p.ShowGroup("sales")
+	var disabledChip, enabledChip *inputs.Chip
+	for _, n := range p.tree.VisibleNodes() {
+		if n.Label == "Dee" {
+			box, ok := p.cellFor(n, 0).(*cellBox)
+			if !ok {
+				t.Fatalf("disabled member person cell = %#v, want composed cell", p.cellFor(n, 0))
+			}
+			for _, k := range box.Children() {
+				if c, ok := k.(*inputs.Chip); ok && c.ID() == "people-dis-disabled" {
+					disabledChip = c
+				}
+			}
+		}
+		if n.Label == "Eve" {
+			box, ok := p.cellFor(n, 0).(*cellBox)
+			if !ok {
+				t.Fatalf("enabled member person cell = %#v, want composed cell", p.cellFor(n, 0))
+			}
+			for _, k := range box.Children() {
+				if c, ok := k.(*inputs.Chip); ok && c.ID() == "people-en-disabled" {
+					enabledChip = c
+				}
+			}
+		}
+	}
+	if disabledChip == nil || disabledChip.Text != "Disabled" {
+		t.Fatalf("disabled member chip = %#v, want chip with text Disabled", disabledChip)
+	}
+	if enabledChip != nil {
+		t.Errorf("enabled member has a Disabled chip: %#v", enabledChip)
+	}
+}
+
 func TestAccessPeoplePreAttachedRowsCarryNoCellWidgets(t *testing.T) {
 	// The row nodes are data only: cells come from the declared CellFor
 	// renderer, not from node.Cells assigned in Go.

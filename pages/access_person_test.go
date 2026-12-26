@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"example.com/garnish/app/access"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 func personFixture(keysAvailable bool, disabled bool) *AccessPerson {
@@ -91,6 +93,142 @@ func TestAccessPersonButtonReadsEnableForDisabled(t *testing.T) {
 	}
 }
 
+func TestAccessPersonSigninPartsAndDates(t *testing.T) {
+	b := NewAccessPerson()
+	b.setPerson(access.Person{
+		ID: "u1", Name: "Ada", Email: "ada@acme.test", Kind: "human",
+		IdentitiesAvailable: true,
+		Identities:          []access.Identity{{Provider: "google", Created: "2026-01-02T00:00:00Z"}},
+		KeysAvailable:       true,
+		Keys: []access.APIKey{
+			{ID: "k1", Name: "ci"},
+			{ID: "k2", Name: "laptop", LastUsed: "2026-01-03T00:00:00Z", Expires: "2027-01-04T00:00:00Z"},
+		},
+		GrantsAvailable: true,
+		Grants:          []access.OAuthGrant{{ClientName: "AI client", Created: "2026-01-04T00:00:00Z"}},
+	})
+	var labels []string
+	for _, r := range b.signinSrc.Items {
+		labels = append(labels, r.label)
+	}
+	wantHeads := []string{"Sign-in methods", "API keys", "AI clients"}
+	for _, h := range wantHeads {
+		found := false
+		for _, l := range labels {
+			if l == h {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("sign-in labels = %v, want subheader %q", labels, h)
+		}
+	}
+	idx := func(s string) int {
+		for i, l := range labels {
+			if l == s {
+				return i
+			}
+		}
+		return -1
+	}
+	if !(idx("Sign-in methods") < idx("API keys") && idx("API keys") < idx("AI clients")) {
+		t.Fatalf("subheader order = %v", labels)
+	}
+	var details []string
+	for _, r := range b.signinSrc.Items {
+		if r.detail != "" {
+			details = append(details, r.detail)
+		}
+	}
+	joined := strings.Join(details, " ")
+	if !strings.Contains(joined, "Never used") {
+		t.Errorf("details = %v, want Never used", details)
+	}
+	if !strings.Contains(joined, "Expires ") {
+		t.Errorf("details = %v, want an Expires date", details)
+	}
+	for _, r := range b.signinSrc.Items {
+		for _, s := range []string{r.label, r.detail} {
+			if matched, _ := regexp.MatchString(`\d{4}-\d{2}-\d{2}T`, s); matched {
+				t.Errorf("raw timestamp %q visible in sign-in row", s)
+			}
+		}
+	}
+	// A part read and empty shows its subheader and a "None" row.
+	b.setPerson(access.Person{
+		ID: "u2", Name: "Bea", Kind: "human",
+		IdentitiesAvailable: true,
+		Identities:          []access.Identity{{Provider: "google", Created: "2026-01-02T00:00:00Z"}},
+		KeysAvailable:       true,
+		GrantsAvailable:     true,
+		Grants:              []access.OAuthGrant{{ClientName: "AI client", Created: "2026-01-04T00:00:00Z"}},
+	})
+	foundAPI, foundNone := false, false
+	for _, r := range b.signinSrc.Items {
+		if r.label == "API keys" {
+			foundAPI = true
+		}
+		if r.label == "None" {
+			foundNone = true
+		}
+	}
+	if !foundAPI || !foundNone {
+		t.Errorf("empty keys labels = %v, want API keys subheader and None row", b.signinSrc.Items)
+	}
+}
+
+func TestAccessPersonGroupNames(t *testing.T) {
+	b := NewAccessPerson()
+	b.setGroups([]access.Group{
+		{ID: "sys", Name: "System", Path: "system"},
+		{ID: "acme", Name: "Acme", Path: "system.acme"},
+		{ID: "sales", Name: "Sales", Path: "system.acme.sales"},
+	})
+	b.setPerson(access.Person{
+		ID: "u1", Name: "Ada", Kind: "human",
+		Memberships: []access.Member{
+			{MembershipID: "m1", UserID: "u1", GroupID: "sales", GroupName: "Sales", GroupPath: "system.acme.sales", RoleName: "editor"},
+			{MembershipID: "m2", UserID: "u1", GroupID: "unknown", GroupName: "", GroupPath: "system.acme.unknown.deep", RoleName: "viewer"},
+		},
+	})
+	if len(b.accessSrc.Items) != 2 {
+		t.Fatalf("access rows = %v", b.accessSrc.Items)
+	}
+	if got := b.accessSrc.Items[0].label; got != "Acme / Sales" {
+		t.Errorf("known group label = %q, want Acme / Sales", got)
+	}
+	if got := b.accessSrc.Items[1].label; got != "deep" {
+		t.Errorf("unknown group label = %q, want last path segment deep", got)
+	}
+}
+
+func TestAccessPersonButtons(t *testing.T) {
+	b := NewAccessPerson()
+	checkIdx, accessIdx := -1, -1
+	for i, w := range b.Children() {
+		if w.ID() == "access-person-check" {
+			checkIdx = i
+		}
+		if w.ID() == "access-person-access-title" {
+			accessIdx = i
+		}
+	}
+	if checkIdx < 0 || accessIdx < 0 || checkIdx >= accessIdx {
+		t.Fatalf("child order: check at %d, access title at %d", checkIdx, accessIdx)
+	}
+	// Directly under the header: the header is the first child.
+	if checkIdx != 1 {
+		t.Fatalf("check button child index = %d, want 1 (directly under header)", checkIdx)
+	}
+	if b.checkButton.Variant == theme.ButtonFilled {
+		t.Error("access-person-check uses Filled variant")
+	}
+	if b.accountButton.Variant == theme.ButtonFilled {
+		t.Error("access-person-account-button uses Filled variant")
+	}
+}
+
 func TestAccessPersonNoMembership(t *testing.T) {
 	b := NewAccessPerson()
 	b.setPerson(access.Person{ID: "u2", Name: "No Role", Kind: "human", KeysAvailable: true})
@@ -164,7 +302,7 @@ func TestAccessPersonHasCheckAccessButton(t *testing.T) {
 	if !b.checkDialog.IsOpen() {
 		t.Fatal("check dialog not open")
 	}
-	if b.checkBody.group.Value() != "system.acme.sales" {
+	if b.checkBody.group.Value() != "acme / Sales" {
 		t.Fatalf("preselected group = %q", b.checkBody.group.Value())
 	}
 	if b.checkBody.action.Value() != "view" {
@@ -198,10 +336,10 @@ func TestAccessPersonCheckOffersAllCallerVisibleGroups(t *testing.T) {
 	b.client = func() (*access.Client, error) { return client, nil }
 	b.openCheck()
 	opts := b.checkBody.group.Options()
-	if len(opts) != 3 || opts[0] != "system.acme" || opts[1] != "system.acme.legal" || opts[2] != "system.acme.sales" {
-		t.Fatalf("group options = %v, want all caller-visible groups by path", opts)
+	if len(opts) != 3 || opts[0] != "Acme" || opts[1] != "Acme / Legal" || opts[2] != "Acme / Sales" {
+		t.Fatalf("group options = %v, want all caller-visible groups by display text", opts)
 	}
-	if b.checkBody.group.Value() != "system.acme.sales" {
+	if b.checkBody.group.Value() != "Acme / Sales" {
 		t.Fatalf("preselected group = %q, want first membership", b.checkBody.group.Value())
 	}
 	b.closeCheck()
