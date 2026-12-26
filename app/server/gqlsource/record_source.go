@@ -32,6 +32,8 @@ type RecordConfig struct {
 //
 // **invariant:** Row returns the most recently fetched row for the current id,
 // or nil before the first successful fetch and after SetID("") clears it.
+// **invariant:** a fetch that overlapped a write (HoldFetches) is never
+// applied: it may carry the value from before the write, so it is made again.
 // **invariant:** ID is the id last passed to SetID — the id a write-back
 // Update targets — regardless of whether a fetch has completed.
 type RecordSource struct {
@@ -54,6 +56,12 @@ type RecordSource struct {
 	// probe that fails transiently is not remembered, so a later fetch retries.
 	accessProbed bool
 	accessOK     bool
+	// writing counts the writes under way and writes the ones ever begun; see
+	// HoldFetches.
+	writing int
+	writes  int
+	// finished holds the outcomes of writes awaiting Poll.
+	finished []func()
 }
 
 // recordResult is one queued fetch outcome awaiting Poll. A zero value (empty
@@ -63,11 +71,14 @@ type RecordSource struct {
 // id is the record the outcome is FOR, not necessarily the one the source is on
 // now: fetches run concurrently and land in completion order, so a slow answer
 // for a row the user has already moved off can arrive last. Poll compares.
+//
+// writes is the source's count of writes when the fetch was sent.
 type recordResult struct {
-	id   string
-	row  map[string]any
-	err  error
-	done func(error)
+	id     string
+	row    map[string]any
+	err    error
+	done   func(error)
+	writes int
 }
 
 // NewRecord builds a RecordSource from cfg. HTTP falls back to a 30s client.
@@ -157,12 +168,29 @@ func (s *RecordSource) SetRowValue(field string, value any) {
 	}
 }
 
+// HoldFetches marks a write to the current row as under way until finish is
+// called, from any goroutine, with what to do about its outcome; the next Poll
+// does it, on the UI goroutine. A fetch sent before that may answer with the
+// value the write replaced, so Poll holds such an answer back and, once no
+// write is under way, fetches again instead of applying it.
+func (s *RecordSource) HoldFetches() (finish func(outcome func())) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writing++
+	s.writes++
+	return func(outcome func()) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.finished = append(s.finished, outcome)
+	}
+}
+
 // Fetch asynchronously loads the current id; done (optional) fires on Poll with
 // the fetch error (nil on success). A no-op — done invoked immediately — when
 // no id is set.
 func (s *RecordSource) Fetch(done func(error)) {
 	s.mu.Lock()
-	id := s.id
+	id, writes := s.id, s.writes
 	key := s.resolveKey()
 	s.mu.Unlock()
 	if id == "" {
@@ -180,7 +208,7 @@ func (s *RecordSource) Fetch(done func(error)) {
 		query := buildRecordQuery(s.query, s.fields, s.accessKnown(ctx))
 		row, err := fetchRecord(ctx, s.http, s.endpoint, key, query, s.query, id)
 		s.mu.Lock()
-		s.pending = append(s.pending, recordResult{id: id, row: row, err: err, done: done})
+		s.pending = append(s.pending, recordResult{id: id, row: row, err: err, done: done, writes: writes})
 		s.mu.Unlock()
 	}()
 }
@@ -202,8 +230,17 @@ func (s *RecordSource) Poll() {
 	opts := s.pendingOpts
 	s.pendingOpts = nil
 	watched := s.watched
+	finished := s.finished
+	s.finished = nil
 	current := s.id
 	s.mu.Unlock()
+	for _, outcome := range finished {
+		outcome()
+		s.mu.Lock()
+		s.writing--
+		s.writes++ // a fetch sent during the write is as doubtful
+		s.mu.Unlock()
+	}
 	// A transitions cache answers per current-state id, so its first answer for
 	// a row always arrives after that row did. Draining it here folds it into
 	// the same "re-apply the row" step the option lists use — the scope has one
@@ -235,6 +272,17 @@ func (s *RecordSource) Poll() {
 		}
 		if r.err == nil && r.id == current {
 			s.mu.Lock()
+			if r.id != "" && r.writes != s.writes {
+				hold := s.writing > 0
+				if hold {
+					s.pending = append(s.pending, r)
+				}
+				s.mu.Unlock()
+				if !hold {
+					s.Fetch(r.done)
+				}
+				continue
+			}
 			s.row = r.row
 			s.mu.Unlock()
 			s.changes.Publish(struct{}{})

@@ -181,6 +181,9 @@ type RecordBinding struct {
 	writeUnsubs []func()
 	// write is the configured write-back, kept for the subscription handlers.
 	write func(ctx context.Context, id string, fields map[string]any) error
+	// writeQueue holds the write under way and those waiting for it. Guarded
+	// by mu.
+	writeQueue []func()
 	// access sets field access after each applied row.
 	access func(row map[string]any)
 }
@@ -382,7 +385,8 @@ func (b *RecordBinding) installWriteBack(fields []RecordFieldWrite) {
 }
 
 // onFieldChanged handles one field's change subscription. It runs on the UI
-// goroutine (the widget's publisher); the write itself goes to a goroutine.
+// goroutine (the widget's publisher); the write itself goes to a goroutine,
+// after the binding's earlier writes.
 func (b *RecordBinding) onFieldChanged(f RecordFieldWrite) {
 	b.mu.Lock()
 	if b.applying {
@@ -395,16 +399,51 @@ func (b *RecordBinding) onFieldChanged(f RecordFieldWrite) {
 		return
 	}
 	value := f.Read()
-	go func() {
+	// A fetch already under way may carry the value this change replaces, so
+	// the source holds it back from here until the row has the outcome, which
+	// it delivers on the UI goroutine. A source that does neither gets the
+	// outcome on the write goroutine.
+	finish := func(outcome func()) { outcome() }
+	if h, ok := b.source.(interface{ HoldFetches() func(func()) }); ok {
+		finish = h.HoldFetches()
+	}
+	b.enqueueWrite(func() {
+		var err error
 		if b.write != nil {
-			err := b.write(context.Background(), id, map[string]any{f.WriteField: value})
+			err = b.write(context.Background(), id, map[string]any{f.WriteField: value})
+		}
+		finish(func() {
 			if err != nil {
 				b.restoreRow(f, err)
 				return
 			}
+			b.recordValue(f, value)
+			b.changed.Publish(struct{}{})
+		})
+	})
+}
+
+// enqueueWrite runs write after the ones before it, off the UI goroutine: two
+// quick changes sent side by side could reach the server in either order, and
+// the older one would win.
+func (b *RecordBinding) enqueueWrite(write func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.writeQueue = append(b.writeQueue, write)
+	if len(b.writeQueue) > 1 {
+		return
+	}
+	go func() {
+		for next := write; next != nil; {
+			next()
+			b.mu.Lock()
+			b.writeQueue = b.writeQueue[1:]
+			next = nil
+			if len(b.writeQueue) > 0 {
+				next = b.writeQueue[0]
+			}
+			b.mu.Unlock()
 		}
-		b.recordValue(f, value)
-		b.changed.Publish(struct{}{})
 	}()
 }
 
