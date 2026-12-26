@@ -3,6 +3,7 @@ package wikifs
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -137,9 +138,21 @@ func TestAddingAnImage(t *testing.T) {
 	// Neither a refused link nor one that leads nowhere is told in the error.
 	srv.With(func() { srv.DeadLinks = 2 })
 	_, err := addX(t, w, "/guides/setup.md")
+	// A loopback server that drops each connection without replying: the
+	// link leads nowhere, yet the request fails at once. A closed port
+	// can hang instead of being refused in a sandbox, so no 127.0.0.1:1.
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hj.Hijack(); err == nil {
+				_ = conn.Close()
+				return
+			}
+		}
+	}))
+	t.Cleanup(dead.Close)
 	srv.With(func() {
 		srv.Answer = func(op string, _ map[string]any) (int, any, bool) {
-			return 200, map[string]any{"upload": "u", "url": "http://127.0.0.1:1/_local/files/x?sig=secret", "method": http.MethodPut}, op == "image.upload"
+			return 200, map[string]any{"upload": "u", "url": dead.URL + "/_local/files/x?sig=secret", "method": http.MethodPut}, op == "image.upload"
 		}
 	})
 	_, nowhere := addX(t, w, "/guides/setup.md")

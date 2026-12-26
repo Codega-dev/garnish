@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"slices"
@@ -574,8 +575,20 @@ func TestAFailureIsReportedAndARetryLosesNothing(t *testing.T) {
 	readFile(t, w, "/a.md", "d1")
 	errOf(t, w, func(done func(error)) { w.Mkdir("/pending", done) })
 
+	// Offline: a loopback server that drops each connection without replying,
+	// so every request fails at once with a transport error. A closed port
+	// can hang instead of being refused in a sandbox, so no 127.0.0.1:1.
+	offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hj.Hijack(); err == nil {
+				_ = conn.Close()
+				return
+			}
+		}
+	}))
+	t.Cleanup(offline.Close)
 	w.mu.Lock()
-	w.conn.base = "http://127.0.0.1:1"
+	w.conn.base = offline.URL
 	w.mu.Unlock()
 	if _, err := readDir(t, w, "/", "d1"); err == nil {
 		t.Error("listing succeeded offline")
