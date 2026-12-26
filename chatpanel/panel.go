@@ -32,6 +32,7 @@ type Panel struct {
 	profile chatprofiles.Profile
 
 	session string // the conversation on the server, "" before the first question
+	reopen  string // the conversation a rebuilt service opens before it answers
 	svc     *omnichat.Service
 	loopOn  gql.Client // the server and the key loop has
 	opened  core.Publisher[omnichat.Conversation]
@@ -89,13 +90,21 @@ func (p *Panel) Respond(ctx context.Context, req inputs.ChatRequest, sink func(i
 		}
 	}
 	var svc *omnichat.Service
+	reopen := ""
 	ready := make(chan struct{})
 	p.post(func() {
 		svc = p.current()
+		reopen, p.reopen = p.reopen, ""
 		close(ready)
 	})
 	select {
 	case <-ready:
+		// A rebuilt service learns the conversation only through Open.
+		if reopen != "" {
+			if _, err := svc.Open(ctx, reopen); err != nil {
+				return err
+			}
+		}
 		ts := chatbackend.NewTurnSink(sink)
 		err := svc.Respond(ctx, req, ts.Sink)
 		if err == nil {
@@ -117,6 +126,7 @@ func (p *Panel) current() *omnichat.Service {
 	p.loopOn = gql.Client{Endpoint: c.Endpoint, APIKey: c.APIKey}
 	cfg := chatbackend.Config(c.Endpoint, c.APIKey)
 	svc := omnichat.NewService(cfg)
+	p.reopen = p.session // the conversation goes on in the new service
 	system := p.profile.System
 	if system == "" {
 		system = chatbackend.SystemPrompt
@@ -143,6 +153,7 @@ func (p *Panel) OpenBuiltinSession(id string) {
 	p.chat.Clear()
 	p.session, p.svc = id, nil
 	svc := p.current()
+	p.reopen = "" // opened below
 	p.chat.SetBusy(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 30*time.Second)

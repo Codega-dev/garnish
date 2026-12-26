@@ -94,9 +94,28 @@ func ask(t *testing.T, p *Panel, q inputs.ChatRequest) error {
 
 // After another sign-in the conversation goes on, as whoever is signed in now.
 func TestAConversationOutlivesAKey(t *testing.T) {
-	url, keys := answering(t, 403, `{"code":"FORBIDDEN","message":"no"}`)
+	var mu sync.Mutex
+	seen := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen += strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") + " "
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/query") { // the stored conversation: empty
+			_, _ = w.Write([]byte(`{"data":{"ticketComments":[],"ticketCommentTurns":[]}}`))
+			return
+		}
+		w.WriteHeader(403)
+		_, _ = w.Write([]byte(`{"code":"FORBIDDEN","message":"no"}`))
+	}))
+	defer srv.Close()
+	keys := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return seen
+	}
 	key := "first"
-	p := NewPanel("p", chatprofiles.Wiki, func() *gql.Client { return gql.New(url, key) })
+	p := NewPanel("p", chatprofiles.Wiki, func() *gql.Client { return gql.New(srv.URL+"/query", key) })
 	defer p.Close()
 	p.session = "conversation"
 	if err := ask(t, p, inputs.ChatRequest{}); err == nil {
@@ -106,12 +125,16 @@ func TestAConversationOutlivesAKey(t *testing.T) {
 	if p.current() != first {
 		t.Error("another service for the same key")
 	}
+	if first.ConversationID() != "conversation" {
+		t.Errorf("the first service is on %q", first.ConversationID())
+	}
 	key = "second"
 	_ = ask(t, p, inputs.ChatRequest{})
-	if p.svc == first || p.session != "conversation" {
-		t.Errorf("the service was kept: %v, its conversation %q", p.svc == first, p.session)
+	if p.svc == first || p.svc.ConversationID() != p.session || p.session != "conversation" {
+		t.Errorf("the service was kept: %v, its conversation %q, the panel's %q",
+			p.svc == first, p.svc.ConversationID(), p.session)
 	}
-	if got := keys(); !strings.Contains(got, "first") || !strings.HasSuffix(got, "second ") {
+	if got := keys(); !strings.Contains(got, "first") || !strings.Contains(got, "second ") {
 		t.Errorf("keys used: %s", got)
 	}
 }
