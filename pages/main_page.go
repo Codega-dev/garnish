@@ -27,6 +27,7 @@ import (
 	"example.com/garnish/app/voicecmd"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/action"
+	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/command"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -436,13 +437,7 @@ func newMainPage(startupProject string) *MainPage {
 	s.wireTopBar()
 	s.wireProjectMenu()
 
-	s.wireSessionRestore(s.shell, designer, notifyFn)
-	// After the session, so a URL that names a page wins over the saved
-	// destination. In the browser the URL is what survives a refresh (there
-	// is no session file); on the desktop there is no URL and this does nothing.
-	if router != nil {
-		router.Restore()
-	}
+	restoreSessionThenURL(router, func() { s.wireSessionRestore(s.shell, designer, notifyFn) })
 	s.wireAuthGate()
 
 	// The bar's mic, its caption and the history popover wire before
@@ -657,6 +652,19 @@ func (s *MainPage) leaveWiki(next func()) {
 	}
 	s.raiseWiki()
 	s.wikiPage.page.Leave(next, nil)
+}
+
+// restoreSessionThenURL runs restoreSession, then goes to the page that the browser's
+// URL named before, so a link wins over the saved destination, whose page has replaced
+// the URL by then. On the desktop there is no URL and only the session counts.
+func restoreSessionThenURL(router *nav.Router, restoreSession func()) {
+	url := browser.Current()
+	restoreSession()
+	if router == nil || url == "" {
+		return
+	}
+	browser.ReplaceHistory(url)
+	router.Restore()
 }
 
 // wireSessionRestore keeps the developer's place across a restart: it records
