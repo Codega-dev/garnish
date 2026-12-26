@@ -16,8 +16,13 @@ server by giving a command, from its own folder:
 go run example.com/garnish/cmd/wiki-e2e [-omni ../omni] [-shots folder] go test -tags wikireal ./...
 ```
 
-The command gets this program's environment, with the file of the server's details in
-`GARNISH_WIKI_E2E`. garnish's own tests do not run then.
+The command gets this program's environment. garnish's own tests do not run then.
+
+Once the server is up, this program writes a handoff file at
+`<user cache dir>/garnish-wiki-e2e/server.json`, holding the path of the file
+with the server's details in `details` and the folder for pictures of the
+pages in `shots`. `wikipage/wikireal` reads it, and skips when it is absent.
+It is removed when this program ends.
 
 `-omni` is omni's checkout, defaulting to `../omni`. It takes about two
 minutes. omni's side needs a Postgres server on which it may create databases, named
@@ -36,7 +41,7 @@ by `OMNI_E2E_DATABASE_URL`; its default is a local one.
    each other's names, and a reader's PDF is the wiki's own. At the end the wiki gets a
    second language and a guide, which a reader switches between, follows and prints. So this test is the last.
 
-Both tests have the build tag `wikireal`, and skip without a server. Their steps build
+Both tests have the build tag `wikireal`, and skip when the handoff file is absent. Their steps build
 on each other, so the first that fails ends the test. `wikipage/wikireal` is their way
 to the server, and that of other applications.
 
