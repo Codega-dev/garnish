@@ -141,8 +141,24 @@ func TestWatch_KeepsWatchingASourceInUse(t *testing.T) {
 			reloads++
 		}
 	})
+	// Deliver the reload Activate queued before sending the event, so only
+	// the event's reload can be counted below; otherwise one Poll could
+	// deliver both and reloads would go 0→2, never hitting == 1.
+	s.Poll()
+	reloads = 0
 	subs.Event("x", nil)
-	testwait.UntilDo(t, 5*time.Second, "the event to reach the source", s.Poll, func() bool { return reloads == 1 })
+	testwait.Until(t, 5*time.Second, "the event to reach the source", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.pending) == 1
+	})
+	s.Poll()
+	if reloads != 1 {
+		t.Fatalf("reloads = %d, want 1", reloads)
+	}
+	if subs.Opened() != 1 {
+		t.Fatalf("opened subscriptions = %d, want 1", subs.Opened())
+	}
 
 	// Cancelling the caller's context still ends it.
 	cancel()
