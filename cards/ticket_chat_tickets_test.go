@@ -118,9 +118,10 @@ func TestOmnichatFiledKeyIsTheStripsKey(t *testing.T) {
 	}
 }
 
-// A live mutate result parses the ids from its data fields (every
-// field carrying an id, lists included, duplicates collapsed) and
-// stamps them on the tool row.
+// A live mutate result parses only create… fields' ids (lists
+// included, duplicates collapsed) and stamps them on the tool row;
+// update… fields file nothing (main's filed.go create-only rule,
+// carried in chatbackend.FiledTools over omnichat's all-fields key).
 func TestTicketChatPanel_LiveMutateRowCarriesFiledKey(t *testing.T) {
 	withTheme(t)
 	f := newFakeV1(t)
@@ -135,7 +136,7 @@ func TestTicketChatPanel_LiveMutateRowCarriesFiledKey(t *testing.T) {
 	approvePending(t, p)
 	waitBuiltin(t, p, func() bool {
 		for _, m := range p.Chat().Messages() {
-			if m.Role == inputs.ChatRoleTool && m.Meta != nil && m.Meta[chattickets.MetaFiled] == "tk-a,tk-b,tk-no" {
+			if m.Role == inputs.ChatRoleTool && m.Meta != nil && m.Meta[chattickets.MetaFiled] == "tk-a,tk-b" {
 				return true
 			}
 		}

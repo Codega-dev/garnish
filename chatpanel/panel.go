@@ -126,7 +126,7 @@ func (p *Panel) current() *omnichat.Service {
 	if p.profile.Tier != "" {
 		svc.SetDefaultModel("strong")
 	}
-	svc.SetTools(chatbackend.SortedTools(p.profile.Tools(omnichat.NewToolSource(cfg), nil)))
+	svc.SetTools(chatbackend.FiledTools(chatbackend.SortedTools(p.profile.Tools(omnichat.NewToolSource(cfg), nil))))
 	svc.SetApprover(&Approver{Chat: p.chat, seq: &p.asked, says: p.says})
 	chatbackend.WatchSessionOpened(svc, func(id, title string) {
 		p.post(func() {
@@ -157,7 +157,7 @@ func (p *Panel) OpenBuiltinSession(id string) {
 				p.chat.AppendMessage(inputs.ChatRoleSystem, "This conversation could not be loaded: "+err.Error())
 				return
 			}
-			for _, m := range chatbackend.AugmentLoaded(messages) {
+			for _, m := range chatbackend.NormalizeFiled(chatbackend.AugmentLoaded(messages)) {
 				p.chat.SetMessage(p.chat.AppendMessage(m.Role, m.Text), m)
 			}
 		})

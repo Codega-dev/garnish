@@ -540,7 +540,7 @@ func (p *TicketChatPanel) loadBuiltinSession(svc *omnichat.Service, id string) {
 				p.chat.AppendMessage(inputs.ChatRoleSystem, "Couldn't load that conversation: "+err.Error())
 				return
 			}
-			for _, m := range chatbackend.AugmentLoaded(msgs) {
+			for _, m := range chatbackend.NormalizeFiled(chatbackend.AugmentLoaded(msgs)) {
 				idx := p.chat.AppendMessage(m.Role, m.Text)
 				p.chat.SetMessage(idx, m)
 			}
@@ -732,7 +732,7 @@ func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Se
 	if prof.Tier != "" {
 		svc.SetDefaultModel("strong")
 	}
-	svc.SetTools(chatbackend.SortedTools(p.builtinTools(omnichat.NewToolSource(cfg))))
+	svc.SetTools(chatbackend.FiledTools(chatbackend.SortedTools(p.builtinTools(omnichat.NewToolSource(cfg)))))
 	svc.SetApprover(p.chat)
 	// The subscription lives in chatbackend: the service is a runtime
 	// event source, not a widget, and a Subscribe<Signal> written by

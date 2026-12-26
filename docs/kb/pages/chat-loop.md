@@ -448,10 +448,12 @@ one key:
   `data` object: every field whose value is an object or a list of
   objects carrying an `id`, in document order, duplicates collapsed),
   in `History.Rows` for a loaded conversation and in live tool results
-  alike. The parsing rule moved from garnish into omni's
-  `omnichat.filedIDs` unchanged in substance: any field with an `id`
-  counts, not only `create…` names — see "Where main's chat behavior
-  lives".
+  alike. Omni's `omnichat.filedIDs` files ids from every `data` field,
+  but main's rule is create-only: garnish re-derives the key from the
+  result text (`app/chatbackend.FiledIDs`, applied live by
+  `chatbackend.FiledTools` and to stored rows by
+  `chatbackend.NormalizeFiled`), so only `create…` fields file — see
+  "Where main's chat behavior lives".
 
 The strip re-reads the ids after each built-in chunk that carries the
 key, at turn end, after a stored session loads and on the bound
@@ -468,23 +470,37 @@ nothing. A cleared or switched transcript empties the strip.
 Main's changes to the deleted chat package after the merge base, and where each now lives:
 
 - `ticketchat` → `chattickets` and `MetaFiled`/`FiledIDs` (filed.go, load.go,
-  loop.go): (c) pure rename, with one behavior note. The key is
+  loop.go): (c) pure rename for the key and `FiledIDs` reader, with
+  the create-only parsing rule carried as (a). The key is
   `omnichat.MetaFiled` / `chattickets.MetaFiled`; `omnichat.filedIDs`
-  (omni's `omnichat`) extracts the ids from a mutate result and stamps
-  them on live tool results and on `History.Rows`. Garnish's tickets
-  strip reads it via `chattickets.FiledIDs`. The parsing rule is
-  (a): `omnichat.filedIDs` collects ids from every `data` field whose
-  value is an object or list of objects with an `id`, not only
-  `create…` fields as main's version did, so an `update…` field files
-  too. Tests: `cards` `TestTicketChatPanel_LiveMutateRowCarriesFiledKey`
-  (live mutate result with list, duplicate and update fields),
-  `TestTicketChatPanel_StoredMutateRowCarriesFiledKey`,
+  (omni's `omnichat`) stamps ids from every `data` field on live tool
+  results and on `History.Rows`, but main's `filedIDs` filed only
+  `create…` fields. Garnish restores that rule: `app/chatbackend.FiledIDs`
+  re-derives the create-only list from the result text,
+  `chatbackend.FiledTools` applies it to live tool results and
+  `chatbackend.NormalizeFiled` to stored rows, before the strip reads
+  the key via `chattickets.FiledIDs`. (The residual difference —
+  omnichat stamping the all-fields key internally — is (d): only
+  omni's `omnichat.filedIDs` could be changed to create-only, and
+  garnish's filter carries the rule until then.) Tests:
+  `app/chatbackend` `TestFiledIDsCreateOnly`, `TestFiledToolsFiltersMutateOnly`,
+  `TestNormalizeFiledReDerivesMutateRows`; `cards`
+  `TestTicketChatPanel_LiveMutateRowCarriesFiledKey` (live mutate
+  result with list, duplicate and update fields — update files
+  nothing), `TestTicketChatPanel_StoredMutateRowCarriesFiledKey`,
   `TestTicketChatPanel_StoredSessionShowsFiledTicket`,
   `TestTicketChatPanel_TicketsSettleWindow`.
 - `streamQuery` moving out of `gqlsource` into the watch (store_shared_watch.go,
-  stream_test.go): (c) pure move. The `chat.<session>` subscription is now
-  carried by omni's `omnichat` service over the `/v1` stream; the local
-  `streamQuery` helper is gone with the deleted package.
+  stream_test.go): (c) pure move for the helper itself — the local
+  `streamQuery` is gone with the deleted package, and the
+  `chat.<session>` subscription is now carried by omni's `omnichat`
+  service over the `/v1` stream. The stream_test.go ordering and
+  dedupe assertions on the `streamBuf` (envelopes applied in order,
+  duplicates dropped, terminal envelope triggers the refetch) are
+  (d): only omni's `omnichat` could carry them — its `/v1` SSE
+  consumer would need the same in-order, deduping buffer and the
+  terminal-envelope refetch, with tests against that consumer. See
+  also the turn-row watch item below.
 - Loading and saving a session (load.go): (b) already carried by
   `omnichat.Store` (`List`, `ListOpen`, `SetOpen`, `Rename`, `Archive`) and
   `omnichat.Service.Open` / `History.Rows` (omni `omnichat`).
