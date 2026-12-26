@@ -9,7 +9,7 @@ with its auth, git and wiki plugins.
 go run ./cmd/wiki-e2e [-omni ../omni] [-shots folder] [-run pattern]
 ```
 
-`-omni` is omni's checkout (`$OMNI_SRC` when set, else `../omni`). It takes about two
+`-omni` is omni's checkout, defaulting to `../omni`. It takes about two
 minutes. omni's side needs a Postgres server on which it may create databases, named
 by `OMNI_E2E_DATABASE_URL`; its default is a local one.
 
