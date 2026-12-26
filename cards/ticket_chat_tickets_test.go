@@ -98,6 +98,26 @@ func stripShows(t *testing.T, p *TicketChatPanel, want int) {
 	})
 }
 
+// A live mutate tool row fills the strip from Meta["filed"].
+func TestTicketChatPanel_LiveMutateFillsStrip(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{{Name: "mutate", Result: `{"data":{"createTasks":{"id":"tk-live"}}}`}}
+	f.scripts = []fakeCompletion{
+		{tool: "mutate", toolID: "call-m", toolArgs: `{}`},
+		{text: "filed it"},
+	}
+	p := fakeV1Panel(t, "tcp-strip-live", f)
+	p.ticketsExec = newStripExec()
+	composerSend(t, p, "file a ticket")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleApproval, "mutate") })
+	approvePending(t, p)
+	stripShows(t, p, 1)
+	if _, ok := p.Tickets().Tickets().ByID("tk-live"); !ok {
+		t.Fatalf("strip = %+v, want tk-live from the live mutate row", p.Tickets().Tickets())
+	}
+}
+
 func TestTicketChatPanel_BuiltinTurnShowsFiledTicket(t *testing.T) {
 	withTheme(t)
 	exec := newStripExec()

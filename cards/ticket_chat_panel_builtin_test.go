@@ -554,6 +554,11 @@ func TestTicketChatPanel_ModelPickerFeedsRequest(t *testing.T) {
 	if req.Model != "m2" || req.ReasoningEffort != "medium" {
 		t.Errorf("request model/effort = %q/%q, want m2/medium", req.Model, req.ReasoningEffort)
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.convHeaders) != 1 || f.convHeaders[0] != "conv-1" {
+		t.Errorf("X-Omni-Conversation headers = %v, want [conv-1]", f.convHeaders)
+	}
 }
 
 // builtinGateLines counts the system lines in the transcript that mention
@@ -965,6 +970,12 @@ func TestTicketChatPanel_BuiltinSessionsReopen(t *testing.T) {
 	}
 	if len(req.Messages) < 4 || req.Messages[1].Role != "user" || req.Messages[1].Content != "old question" || req.Messages[2].Role != "assistant" || req.Messages[2].Content != "old answer" {
 		t.Fatalf("request messages = %+v, want the stored messages before the new one", req.Messages)
+	}
+	// New chat starts a fresh conversation.
+	p.newBuiltinChat()
+	p.Update()
+	if p.BuiltinSessionID() != "" {
+		t.Fatalf("session after New chat = %q, want empty", p.BuiltinSessionID())
 	}
 }
 

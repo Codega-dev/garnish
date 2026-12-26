@@ -30,7 +30,9 @@ type fakeV1 struct {
 	scripts []fakeCompletion
 	// requests records every chat completion request body.
 	requests []json.RawMessage
-	convSeq  int
+	// convHeaders records the X-Omni-Conversation header of each request.
+	convHeaders []string
+	convSeq     int
 	// created records chat.conversation.create titles.
 	created []string
 
@@ -117,6 +119,7 @@ func (f *fakeV1) chatCompletion(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	f.requests = append(f.requests, body)
+	f.convHeaders = append(f.convHeaders, r.Header.Get("X-Omni-Conversation"))
 	var script fakeCompletion
 	if len(f.scripts) > 0 {
 		script = f.scripts[0]
