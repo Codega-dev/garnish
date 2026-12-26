@@ -60,7 +60,7 @@ type Server struct {
 	OldImages bool
 	// DeadLinks is how many of the next uses of a link are refused, as after its time.
 	DeadLinks int
-	PDFBytes  []byte // wiki.pdf's file; nil: the handler is not served
+	PDFBytes  []byte // wiki.pdf's file, behind a link; nil: the handler is not served
 	Quiet     bool   // publish no events
 	// Reviews are the stored reviews: draft → page → JSON. Now is the clock their
 	// times come from; it moves on by a second with each change.
@@ -184,9 +184,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		if b == nil {
 			b = s.Images[id]
 		}
-		if id == "the.pdf" {
-			b = s.PDFBytes
-		}
 		s.mu.Unlock()
 		_, _ = w.Write(b)
 		return
@@ -279,7 +276,7 @@ func strs(m map[string]any, k string) []string {
 // notGranted is what a wiki role may not do of a GraphQL document, "" when it may
 // all of it. The roles have no grant outside the wiki.
 func (s *Server) notGranted(q string) string {
-	files := s.OldImages || s.ReadOnly || s.PDFBytes != nil
+	files := s.OldImages || s.ReadOnly
 	switch {
 	case strings.Contains(q, "users("):
 		if s.Names == nil {
@@ -457,7 +454,7 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 		return s.saveImage(draft, req, caller)
 	case "pdf":
 		if s.PDFBytes != nil {
-			return map[string]any{"file_id": "the.pdf", "name": "Page.pdf"}, nil
+			return map[string]any{"file_id": pdfID, "url": s.link("get", pdfID), "expires_at": s.linkEnd(), "name": "Page.pdf"}, nil
 		}
 	}
 	return nil, nil

@@ -153,6 +153,14 @@ No grant on the Files store is needed: images travel by short links the plugin a
 - A plugin from before links, or a role without the new handler, gets the picture
   through the Files store as before, which takes a grant there.
 
+## PDFs
+
+Save as PDF asks the plugin for a page as it is saved (`wiki.pdf`), and reads it by the
+short link in the answer; no grant on the Files store or on groups is needed. That is
+the normal way, because the plugin's PDF has the wiki's branding and the signatures, and
+is the archived file when a published page has one. The page draws a PDF itself only for
+text that is not saved, and when the server cannot make one.
+
 ## Addresses
 
 `#/<folder>/<page>/`, `#/<folder>/`, `#/`, a heading after `#`, and a draft as

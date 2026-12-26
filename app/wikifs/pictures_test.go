@@ -75,6 +75,48 @@ func TestAnImageOnAnOlderPlugin(t *testing.T) {
 	}
 }
 
+// A PDF comes by link too: no group is asked for or named, and nothing is read from
+// Files.
+func TestAPDFByLink(t *testing.T) {
+	srv, w := linked(t, func(s *wikifake.Server) { s.PDFBytes = []byte("%PDF") })
+	read := func() (string, error) {
+		t.Helper()
+		var r result[string]
+		w.At("d1").PDF("/guides/setup.md", func(name string, data []byte, err error) { r.set(name+" "+string(data), err) })
+		pump(t, w, "the PDF", func() bool { return r.n > 0 })
+		return r.v, r.err
+	}
+	if got, err := read(); got != "Page.pdf %PDF" || err != nil {
+		t.Fatalf("read %q, %v", got, err)
+	}
+	asked := srv.Requests("pdf")
+	if len(asked) != 1 || asked[0].Body["group_id"] != nil || len(srv.Requests("query")) != 0 {
+		t.Errorf("asked %v, and %d queries", asked, len(srv.Requests("query")))
+	}
+	srv.With(func() { srv.DeadLinks = 1 })
+	if got, err := read(); got != "Page.pdf %PDF" || err != nil || len(srv.Requests("pdf")) != 3 {
+		t.Errorf("after a refused link: %q, %v, asked %d times in all, want 3", got, err, len(srv.Requests("pdf")))
+	}
+	srv.With(func() { srv.DeadLinks = 99 })
+	if _, err := read(); err == nil || strings.Contains(err.Error(), "sig=") {
+		t.Errorf("with every link refused: %v", err)
+	}
+	for _, r := range srv.Requests("link.get") {
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("a link went with %v", r.Header)
+		}
+	}
+	// A plugin from before the links answers only the id in Files.
+	srv.With(func() {
+		srv.Answer = func(op string, _ map[string]any) (int, any, bool) {
+			return 200, map[string]any{"file_id": "the.pdf", "name": "Page.pdf"}, op == "pdf"
+		}
+	})
+	if _, err := read(); err == nil {
+		t.Error("no link, and no error")
+	}
+}
+
 func addX(t *testing.T, w *WikiFS, page string) (string, error) {
 	t.Helper()
 	var r result[string]

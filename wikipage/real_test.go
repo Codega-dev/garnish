@@ -53,6 +53,7 @@ func TestRealWiki(t *testing.T) {
 		{"a pasted image", (*story).pastesAnImage},
 		{"page settings", (*story).changesSettings},
 		{"a refused save and its findings", (*story).isRefused},
+		{"a page as a PDF", (*story).makesPDFs},
 		{"two people type on one page", (*story).coEdit},
 		{"a stale save and its merge", (*story).merges},
 		{"comments and suggestions arrive live", (*story).review},
@@ -550,6 +551,25 @@ func (s *story) isRefused() {
 	}
 	r.action("Save again")
 	r.until("the save", func() bool { return !r.p.HasUnsavedChanges() && r.notice() == "" })
+}
+
+// The wiki's roles have no grant on Files nor on the groups, so all of it comes
+// from the wiki.
+func (s *story) makesPDFs() {
+	for who, r := range map[string]*rig{"rita": s.rita, "eli": s.eli} {
+		page := "/guides/setup.md"
+		r.page(page)
+		var name string
+		var data []byte
+		r.p.opts.SaveFile = func(n string, b []byte, done func(error)) { name, data = n, b; done(nil) }
+		r.pick("Save as PDF…")
+		r.until("the PDF", func() bool { return data != nil })
+		var kept struct{ Name, URL string }
+		s.srv.Must(who, "pdf", map[string]any{"draft": string(r.p.ref), "path": strings.TrimPrefix(page, "/")}, &kept)
+		if !bytes.HasPrefix(data, []byte("%PDF-")) || name != "Setup.pdf" || name != kept.Name || !bytes.Equal(data, s.srv.Fetch(kept.URL)) {
+			s.Errorf("%s got %d bytes as %q, which are not the wiki's %q", who, len(data), name, kept.Name)
+		}
+	}
 }
 
 func (s *story) coEdit() {

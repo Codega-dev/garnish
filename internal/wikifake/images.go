@@ -16,6 +16,9 @@ import (
 // at beyond its being there.
 const linkPath = "/_local/files/"
 
+// pdfID is the Files id of what wiki.pdf makes.
+const pdfID = "the.pdf"
+
 // linkLife is how long a link works.
 const linkLife = 5 * time.Minute
 
@@ -58,7 +61,11 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if op == "get" {
-		_, _ = w.Write(s.Images[id])
+		b := s.Images[id]
+		if id == pdfID {
+			b = s.PDFBytes
+		}
+		_, _ = w.Write(b)
 		return
 	}
 	t, ok := s.tickets[id]

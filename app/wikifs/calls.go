@@ -3,11 +3,11 @@ package wikifs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
-	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/files"
 )
 
@@ -435,8 +435,11 @@ func (w *WikiFS) ServedViews(done func([]ServedView, error)) {
 // maxPDFBytes bounds one PDF read into memory.
 const maxPDFBytes = 256 << 20
 
-// PDF makes the PDF of a page as it is saved, and reads it (wiki.pdf). The
-// plugin stores it in the files of one of the caller's groups.
+// PDF makes the PDF of a page as it is saved, and reads it (wiki.pdf). The plugin
+// keeps it in the files of one of the caller's groups and answers a short link to
+// it, so the caller needs no grant on Files or Groups.
+//
+// **On a plugin from before that:** an error, since it wants to be told the group.
 func (v *View) PDF(p string, done func(name string, data []byte, err error)) {
 	w, c := v.w, v.w.current()
 	go func() {
@@ -451,25 +454,20 @@ func (v *View) PDF(p string, done func(name string, data []byte, err error)) {
 }
 
 func (w *WikiFS) readPDF(ctx context.Context, c conn, ref files.Ref, rel string) (string, []byte, error) {
-	raw, err := gql.New(c.base+"/query", c.token).Execute(ctx, `query { groups(limit: 1) { id } }`, nil)
-	if err != nil {
-		return "", nil, fmt.Errorf("wiki.pdf: %w", err)
+	for again := true; ; again = false {
+		var a struct {
+			Name string `json:"name"`
+			URL  string `json:"url"`
+		}
+		if err := w.callWith(ctx, c, "pdf", nil, map[string]any{"path": rel, "draft": string(ref)}, &a); err != nil {
+			return "", nil, err
+		}
+		if a.URL == "" {
+			return "", nil, errors.New("wiki.pdf: the server answered no link to it")
+		}
+		data, err := w.readLink(ctx, a.URL, maxPDFBytes)
+		if err == nil || !again || errors.Is(err, ErrTooLarge) || ctx.Err() != nil {
+			return a.Name, data, err
+		}
 	}
-	var g struct {
-		Groups []struct {
-			ID string `json:"id"`
-		} `json:"groups"`
-	}
-	if err := json.Unmarshal(raw, &g); err != nil || len(g.Groups) == 0 {
-		return "", nil, fmt.Errorf("wiki.pdf: you are in no group that could hold the file")
-	}
-	var a struct {
-		FileID string `json:"file_id"`
-		Name   string `json:"name"`
-	}
-	if err := w.callWith(ctx, c, "pdf", nil, map[string]any{"path": rel, "draft": string(ref), "group_id": g.Groups[0].ID}, &a); err != nil {
-		return "", nil, err
-	}
-	data, err := w.readStored(ctx, c, a.FileID, maxPDFBytes)
-	return a.Name, data, err
 }

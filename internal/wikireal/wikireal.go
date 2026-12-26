@@ -167,3 +167,18 @@ func ShotFile(name string) string {
 	}
 	return filepath.Join(dir, fmt.Sprintf("%s.png", name))
 }
+
+// Fetch reads a link the wiki answered, as anybody can who has it.
+func (s *Server) Fetch(link string) []byte {
+	s.t.Helper()
+	res, err := (&http.Client{Timeout: time.Minute}).Get(link)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusOK {
+		s.t.Fatalf("a link of the wiki: %s, %v", res.Status, err)
+	}
+	return raw
+}
