@@ -1,26 +1,16 @@
 package gqlsource
 
 import (
-	"strings"
-
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// rowTypeName names the row type a list query returns: the plural field
-// singularised to the engine's type name ("tickets" → "Ticket", "users" →
-// "User"). The engine names types after the table, singular — the same
-// capitalisation typeRoot uses for mutations.
+// rowTypeName names the row type a list query returns. Omni names a row
+// type after its table as written, capitalised ("tickets" -> "Tickets",
+// "workflowStates" -> "WorkflowStates"): the same name typeRoot gives the
+// mutations and the plan-runs probe asks for.
 func rowTypeName(query string) string {
-	root := typeRoot(query)
-	if strings.Contains(query, "_") {
-		// typeRoot leaves a prefixed table's name as written.
-		return root
-	}
-	if len(root) > 1 && root[len(root)-1] == 's' {
-		root = root[:len(root)-1]
-	}
-	return root
+	return typeRoot(query)
 }
 
 // fillRowAccess fills a built row from its record's `_access`, when present:
@@ -109,7 +99,7 @@ func AllowedMoves(record map[string]any, opts []Option) []Option {
 	for _, m := range acc.Moves {
 		allowed[m] = true
 	}
-	out := make([]Option, 0, len(opts))
+	var out []Option
 	for _, o := range opts {
 		if allowed[o.Value] {
 			out = append(out, o)

@@ -27,6 +27,11 @@ func accessSchemaServer(t *testing.T, withAccess bool, page func(req gqlRequest)
 		case strings.Contains(req.Query, "__schema"):
 			return `{"data":{"__schema":{"queryType":{"fields":[]}}}}`, 200
 		case strings.Contains(req.Query, "__type"):
+			// Omni's row type is the capitalised table name, plural: a
+			// probe for any other name finds no type.
+			if req.Variables["f"] != "Tickets" {
+				return `{"data":{"__type":null}}`, 200
+			}
 			return `{"data":{"__type":{"fields":[` + fields + `]}}}`, 200
 		}
 		seen = append(seen, req.Query)
@@ -167,6 +172,13 @@ func TestAllowedMoves(t *testing.T) {
 	}
 	if got := AllowedMoves(map[string]any{"stateId": "s-open"}, opts); len(got) != 3 {
 		t.Fatalf("AllowedMoves without _access = %+v, want opts unchanged", got)
+	}
+	if got := AllowedMoves(rec, nil); got != nil {
+		t.Fatalf("AllowedMoves(rec, nil) = %#v, want nil (still loading)", got)
+	}
+	none := map[string]any{"_access": map[string]any{"writable": []any{"stateId"}, "delete": true, "moves": []any{}}}
+	if got := AllowedMoves(none, opts); got != nil {
+		t.Fatalf("AllowedMoves with empty moves = %#v, want nil", got)
 	}
 	if _, ok := AccessOf(map[string]any{}); ok {
 		t.Error("AccessOf without _access returned true")

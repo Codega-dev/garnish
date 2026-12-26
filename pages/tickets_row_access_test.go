@@ -205,6 +205,13 @@ func TestTickets_ListFollowsRowAccess(t *testing.T) {
 	if dd := tree.Designer.CellDropdownFor(n3, 4); dd == nil || len(dd.Options) != 0 {
 		t.Errorf("t3 State dropdown = %+v, want zero options (empty moves)", dd)
 	}
+	// ...and the rendered cell is text, not a ComboBox: the empty `moves`
+	// alone (stateId is writable) make the State cell read-only.
+	if lbl, ok := cellOf(tree, n3, 4).(*inputs.Label); !ok {
+		t.Errorf("t3 State cell = %T (text %q), want a *Label (empty moves)", cellOf(tree, n3, 4), cellText(cellOf(tree, n3, 4)))
+	} else if lbl.Text == "" {
+		t.Errorf("t3 State label is empty, want the state name")
+	}
 	if dd := tree.Designer.CellDropdownFor(n2, 4); len(dd.Options) != 1 || dd.Options[0].Value != "s-done" {
 		t.Errorf("t2 State dropdown = %+v, want exactly s-done", dd)
 	}
