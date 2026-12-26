@@ -59,7 +59,7 @@ func (proseTabPane *ProseTabPane) Build() {
 	catalog.ApplyVariant(suggest_reject_all, "Button", "Text")
 	suggest.AddChild(suggest_reject_all)
 	proseTabPane.AddChild(suggest)
-	suggest_note := inputs.NewNotice(proseTabPane.ID()+"-suggest-note", "")
+	suggest_note := inputs.NewNotice(proseTabPane.ID()+"-suggest-note", "Suggesting: changes to words and their formatting wait until somebody accepts them. Headings, lists, quotes, tables, code, images and line breaks cannot be suggested and change at once.")
 	suggest_note.SetVisible(false)
 	proseTabPane.AddChild(suggest_note)
 	row := core.NewBaseWidget(proseTabPane.ID() + "-row")
