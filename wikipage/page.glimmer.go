@@ -260,6 +260,10 @@ func (page *Page) Build() {
 	wiki_sign_actions.SetStyle(&render.Style{Padding: render.Box{Top: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.InsetUnitMd)}})
 	wiki_sign_spacer := inputs.NewSpacer("wiki-sign-spacer")
 	wiki_sign_actions.AddChild(wiki_sign_spacer)
+	wiki_sign_stop := inputs.NewButton("wiki-sign-stop", "Stop waiting")
+	catalog.ApplyVariant(wiki_sign_stop, "Button", "Text")
+	wiki_sign_stop.SetVisible(false)
+	wiki_sign_actions.AddChild(wiki_sign_stop)
 	wiki_sign_close := inputs.NewButton("wiki-sign-close", "Close")
 	catalog.ApplyVariant(wiki_sign_close, "Button", "Text")
 	wiki_sign_actions.AddChild(wiki_sign_close)
@@ -287,5 +291,6 @@ func (page *Page) Build() {
 	wiki_find_close.SubscribeClicked(func() { page.closeDialog("wiki-find-dialog") })
 	wiki_drafts_close.SubscribeClicked(func() { page.closeDialog("wiki-drafts-dialog") })
 	wiki_history_close.SubscribeClicked(func() { page.closeDialog("wiki-history-dialog") })
+	wiki_sign_stop.SubscribeClicked(func() { page.stopSigning() })
 	wiki_sign_close.SubscribeClicked(func() { page.closeDialog("wiki-sign-dialog") })
 }

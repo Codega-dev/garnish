@@ -137,6 +137,14 @@ var Scenes = map[string]func(*Stage){
 		s.p.openSignatures()
 		s.until(func() bool { return s.p.review.signView != nil })
 	},
+	"signing": func(s *Stage) {
+		s.srv.With(func() { s.srv.Signs = sceneSigns })
+		s.p.opts.SigningProof = func(func(string, error)) func() { return func() {} }
+		s.page("d1", "/about.md")
+		s.p.openSignatures()
+		s.until(func() bool { return s.p.review.signView != nil })
+		s.p.sendSignature("d1", "QA lead", nil)
+	},
 	"drafts": func(s *Stage) {
 		s.srv.With(func() {
 			s.srv.Pages["d1"]["about.md"] = sceneDoc("About us", "Changed.")

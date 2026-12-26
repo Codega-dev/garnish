@@ -39,9 +39,11 @@ type Options struct {
 	// own version of that screen, which has the same fields and buttons.
 	ServedView func(kind, source string, commands map[string]func()) (ServedView, error)
 	// SigningProof has the person sign in again and answers the proof
-	// (POST /auth/sign/... on the server). It is called each time they press
-	// Sign, and the proof is used for that one call. Nil leaves Sign disabled.
-	SigningProof func(done func(proof string, err error))
+	// (POST /auth/sign/... on the server; signin.Prove does it). It is called each
+	// time they press Sign, and the proof is used for that one call. The error is
+	// for the person: it follows "Nothing was signed: ". cancel gives up waiting,
+	// for the button that lets them. Nil leaves Sign disabled.
+	SigningProof func(done func(proof string, err error)) (cancel func())
 	// SaveFile stores a file the person asked for. Nil asks where to save it on
 	// the desktop and downloads it in the browser.
 	SaveFile func(name string, data []byte, done func(error))

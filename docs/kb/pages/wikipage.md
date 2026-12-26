@@ -47,7 +47,7 @@ host.
 | `ChatPanel` | the "Ask the wiki" drawer | no button |
 | `Routes` | an address for every page | no addresses |
 | `ServedView` | draws the plugin's own drafts, history and signatures screens | the page's own, with the same ids, columns and commands |
-| `SigningProof` | has the person sign in again and answers the proof | Sign is off and says why |
+| `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
@@ -188,12 +188,32 @@ way. An address that leads nowhere says so, and offers to find or create a page.
 
 ## Signing
 
-`wiki.sign` needs a signing proof: the person signs in again
-(`POST /auth/sign/email/start`, then `/complete` with the emailed code, or
-`/auth/sign/oidc/start` and a browser), and the proof goes in the
-`X-Omni-Signing-Proof` header of that one call. garnish has no such dialog yet,
-so it leaves `SigningProof` unset. The state, withdrawing and asking for
-signatures work.
+`wiki.sign` needs a signing proof: a word of the server that the person signed in just
+now, for one call. **Sign** asks what is about to be signed, then has the host's
+`SigningProof` get one, and sends it in the `X-Omni-Signing-Proof` header of that call.
+Most hosts use `signin.Prove`:
+
+```go
+SigningProof: func(done func(string, error)) func() {
+    return signin.Prove(signin.ProofRequest{App: "mywiki", Origin: origin, Key: key, Connection: connection}, done)
+},
+```
+
+It has the person sign in again at the identity provider, in the system's browser or, for
+an application in the browser, in a window of its own, so the page and its text stay. The
+page the application is loaded from needs the few lines of script that `app/signin`'s
+package comment asks for; riki's `web/index.html` has them. The server's list of allowed
+redirects has to name that page, as for signing in. A code by email is not offered.
+
+- While it waits the dialog says so and has **Stop waiting**. Nothing can tell that the
+  person closed the window: at some providers an open one looks closed to the page.
+- When the dialog was closed meanwhile, a message says how it ended.
+- Until the signatures have been read again after a change, their buttons are off.
+- **invariant:** a proof is used once and kept nowhere. One that came after Stop waiting,
+  or for another person or server, is dropped.
+
+Without `SigningProof` Sign is off and says why; the state, withdrawing and asking for
+signatures work. garnish itself leaves it unset.
 
 Somebody a page names whose account has no name cannot sign. The dialog says so
 (`cannot_sign`) with Sign off, so nobody signs in again for nothing.

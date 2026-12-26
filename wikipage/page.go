@@ -300,6 +300,7 @@ func (p *Page) Find(query string) { p.openFind(query) }
 
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
+	p.dropSigning()
 	p.bind = b
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
 	p.wiki.Refused().Subscribe(p.refused.Publish)
@@ -343,6 +344,7 @@ func (p *Page) load() {
 }
 
 func (p *Page) close() {
+	p.dropSigning()
 	if p.stopLive != nil {
 		p.stopLive()
 		p.stopLive = nil
