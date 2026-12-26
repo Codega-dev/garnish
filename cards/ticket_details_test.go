@@ -62,6 +62,21 @@ type detailFakeKind struct {
 	typ  string // "Epics"
 }
 
+// forgetDetailCaches drops every introspection entry cached for endpoint, so
+// a fake starting on a reused 127.0.0.1 port never inherits an earlier test's
+// field lists.
+func forgetDetailCaches(endpoint string) {
+	detailRootCache.Delete(endpoint)
+	detailOrderCache.Delete(endpoint)
+	prefix := endpoint + "\x00"
+	detailFieldCache.Range(func(k, _ any) bool {
+		if key, ok := k.(string); ok && strings.HasPrefix(key, prefix) {
+			detailFieldCache.Delete(key)
+		}
+		return true
+	})
+}
+
 func newDetailFake(t *testing.T) *detailFake {
 	t.Helper()
 	f := &detailFake{
@@ -79,8 +94,12 @@ func newDetailFake(t *testing.T) *detailFake {
 		{Name: "name", Type: "String", Kind: "SCALAR"},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	// Registered before srv.Close, so cleanups run LIFO: the server closes
+	// first, then the endpoint's cache entries are forgotten.
+	t.Cleanup(func() { forgetDetailCaches(srv.URL) })
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
+	forgetDetailCaches(srv.URL)
 	return f
 }
 
@@ -1130,6 +1149,43 @@ func TestTicketDetails_TextSitsUnderHeading(t *testing.T) {
 	}
 	if gap := desc.Bounds().Y - head.Bounds().Bottom(); gap < 0 || gap > 2*unit {
 		t.Errorf("description: heading bottom to text top is %d px, want 0 to %d px (2 Space units)", gap, 2*unit)
+	}
+}
+
+// TestTicketDetails_FakeStartsWithEmptyCaches proves forgetDetailCaches
+// removes every entry cached for an endpoint — the root fields, the field
+// order and each type's field list — while keeping another endpoint's
+// entries. A stale Epics field list with no notes/review is exactly what a
+// reused 127.0.0.1 port handed a later test before the fakes cleared the
+// caches.
+func TestTicketDetails_FakeStartsWithEmptyCaches(t *testing.T) {
+	fake := newDetailFake(t)
+	endpoint := fake.url
+	detailRootCache.Store(endpoint, map[string]detailRootField{})
+	detailOrderCache.Store(endpoint, map[string][]string{})
+	detailFieldCache.Store(endpoint+"\x00"+"Epics", []detailFieldInfo{
+		field("id", "UUID", "SCALAR"),
+		field("status", "String", "SCALAR"),
+	})
+	other := endpoint + "-other"
+	detailFieldCache.Store(other+"\x00"+"Epics", []detailFieldInfo{
+		field("notes", "String", "SCALAR"),
+		field("review", "String", "SCALAR"),
+	})
+
+	forgetDetailCaches(endpoint)
+
+	if _, ok := detailRootCache.Load(endpoint); ok {
+		t.Error("detailRootCache still holds an entry for the endpoint")
+	}
+	if _, ok := detailOrderCache.Load(endpoint); ok {
+		t.Error("detailOrderCache still holds an entry for the endpoint")
+	}
+	if _, ok := detailFieldCache.Load(endpoint + "\x00" + "Epics"); ok {
+		t.Error("detailFieldCache still holds an Epics entry for the endpoint")
+	}
+	if _, ok := detailFieldCache.Load(other + "\x00" + "Epics"); !ok {
+		t.Error("forgetDetailCaches dropped an entry for a different endpoint")
 	}
 }
 
