@@ -167,6 +167,34 @@ func recordWriteFieldFor(f models.RecordFieldBinding) string {
 	return f.Column
 }
 
+// recordWriteOutput resolves the bind output a bound field writes back
+// through. A primary-input field writes through the widget's first output,
+// as before. A property-addressed field writes through the output whose
+// BindInput names the addressed property — the input's Property names the
+// Fields property its setter writes, so that match is the only one whose
+// accessor reads the value the apply wrote. No match (a display-only
+// property like a Label's Text) means the field never writes back.
+func recordWriteOutput(e *catalog.Entry, f models.RecordFieldBinding) *catalog.BindOutput {
+	if e == nil || len(e.Outputs) == 0 {
+		return nil
+	}
+	if f.Field == "" {
+		return &e.Outputs[0]
+	}
+	for _, in := range e.Inputs {
+		if in.Property != f.Field {
+			continue
+		}
+		for i := range e.Outputs {
+			if e.Outputs[i].Field == in.Field {
+				return &e.Outputs[i]
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
 // emitRecordWriteBack renders the Write and Access fields of the record
 // binding's RecordConfig, plus the per-field change subscriptions that drive
 // write-back. Access follows the row's _access: a field whose write field is
@@ -196,18 +224,21 @@ func emitRecordWriteBack(rb models.RecordBinding, recVar string, bc BindContext)
 			accessStmts = append(accessStmts, fmt.Sprintf(
 				"%s.SetAccess(databinding.RecordFieldAccess(row, %s, false))", v, strconv.Quote(wf)))
 		}
-		if wf == "" || f.Func != nil || f.Field != "" || f.FenceKind() != "" {
-			// No write field, or a property-addressed / fence field: no
-			// write-back. A property binding feeds a catalog property, not
-			// a column the update input carries.
+		if wf == "" || f.Func != nil || f.FenceKind() != "" {
+			// No write field, a function, or a fence field: no write-back.
+			// A fence value is wrapped in fence markers on apply, so the
+			// widget's raw text is not the column value. A property-
+			// addressed field (f.Field set) does write back when the
+			// property it names is the widget's bind output — see
+			// recordWriteOutput below.
 			continue
 		}
 		typ := bc.NodeType(f.Target)
 		e := bc.Reg.Get(typ)
-		if e == nil || len(e.Outputs) == 0 || e.Outputs[0].Subscribe == "" {
+		out := recordWriteOutput(e, f)
+		if out == nil || out.Subscribe == "" {
 			continue
 		}
-		out := &e.Outputs[0]
 		// The write sends the widget's current value read through its
 		// BindOutput accessor (the FK id for a relation field, the text
 		// for a text input). The change subscription ignores its payload —

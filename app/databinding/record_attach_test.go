@@ -1,6 +1,7 @@
 package databinding
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/ricochet2200/glimmer/core"
@@ -11,21 +12,47 @@ import (
 // matters when a test asserts what happened at install), and Deliver hands over
 // a row the way a completed fetch would.
 type fakeFetcher struct {
+	mu      sync.RWMutex
 	id      string
 	ids     []string
 	row     map[string]any
 	changes core.Publisher[struct{}]
 }
 
-func (f *fakeFetcher) SetID(id string)                    { f.id = id; f.ids = append(f.ids, id) }
-func (f *fakeFetcher) ID() string                         { return f.id }
-func (f *fakeFetcher) Row() map[string]any                { return f.row }
+func (f *fakeFetcher) SetID(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.id = id
+	f.ids = append(f.ids, id)
+}
+func (f *fakeFetcher) ID() string {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.id
+}
+func (f *fakeFetcher) Row() map[string]any {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.row
+}
 func (f *fakeFetcher) Changes() *core.Publisher[struct{}] { return &f.changes }
+
+// SetRowValue mirrors RecordSource.SetRowValue: the write goroutine commits an
+// accepted value into the stored row under the fake's own lock.
+func (f *fakeFetcher) SetRowValue(field string, value any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.row != nil {
+		f.row[field] = value
+	}
+}
 
 // Deliver simulates a landed fetch: the row becomes current and Changes fires,
 // which is what RecordSource.Poll does on the UI goroutine.
 func (f *fakeFetcher) Deliver(row map[string]any) {
+	f.mu.Lock()
 	f.row = row
+	f.mu.Unlock()
 	f.changes.Publish(struct{}{})
 }
 

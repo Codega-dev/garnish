@@ -171,7 +171,10 @@ type RecordBinding struct {
 	// applying is the guard that tells a change Apply caused (writing a
 	// fetched row into the widgets) from a change the person made: a
 	// subscription fired while applying is not a write-back. Guarded by mu
-	// because a write runs off the UI goroutine.
+	// because a write runs off the UI goroutine. mu also guards pushed:
+	// the write goroutine reads and mutates the stored row (recordValue,
+	// restoreRow) while ApplyRow, SetID and the fetch-landing path touch
+	// it on the UI goroutine.
 	mu       sync.Mutex
 	applying bool
 	// writeUnsubs releases the per-field change subscriptions.
@@ -193,8 +196,11 @@ func (b *RecordBinding) ID() string {
 	if b == nil {
 		return ""
 	}
-	if b.pushed != nil {
-		id, _ := b.pushed["id"].(string)
+	b.mu.Lock()
+	pushed := b.pushed
+	b.mu.Unlock()
+	if pushed != nil {
+		id, _ := pushed["id"].(string)
 		return id
 	}
 	if b.source == nil {
@@ -270,7 +276,9 @@ func (b *RecordBinding) SetID(id string) {
 	if b == nil || b.source == nil {
 		return
 	}
+	b.mu.Lock()
 	b.pushed = nil
+	b.mu.Unlock()
 	b.source.SetID(id)
 	b.changed.Publish(struct{}{})
 }
@@ -287,7 +295,9 @@ func (b *RecordBinding) ApplyRow(row map[string]any) {
 	if b == nil {
 		return
 	}
+	b.mu.Lock()
 	b.pushed = row
+	b.mu.Unlock()
 	b.applyRow(row)
 	b.changed.Publish(struct{}{})
 }
@@ -298,8 +308,11 @@ func (b *RecordBinding) Row() map[string]any {
 	if b == nil {
 		return nil
 	}
-	if b.pushed != nil {
-		return b.pushed
+	b.mu.Lock()
+	pushed := b.pushed
+	b.mu.Unlock()
+	if pushed != nil {
+		return pushed
 	}
 	if b.source == nil {
 		return nil
@@ -325,7 +338,9 @@ func BindRecord(cfg RecordConfig) *RecordBinding {
 	cfg.Source.Changes().Subscribe(func(struct{}) {
 		// A landed fetch is the authority on what the scope shows, so it
 		// supersedes any pushed row rather than being overwritten by one.
+		b.mu.Lock()
 		b.pushed = nil
+		b.mu.Unlock()
 		b.applyRow(cfg.Source.Row())
 		b.changed.Publish(struct{}{})
 	})
@@ -388,25 +403,25 @@ func (b *RecordBinding) onFieldChanged(f RecordFieldWrite) {
 				return
 			}
 		}
-		b.mu.Lock()
-		b.applying = true
-		b.mu.Unlock()
 		b.recordValue(f, value)
-		b.mu.Lock()
-		b.applying = false
-		b.mu.Unlock()
 		b.changed.Publish(struct{}{})
 	}()
 }
 
 // recordValue writes the accepted value into the scope's stored row without
 // touching the widgets: the input already shows it, and the row is what
-// dependents and the next refusal restore from.
+// dependents and the next refusal restore from. It runs on the write
+// goroutine, so it takes mu for pushed; the source's own row is mutated
+// through SetRowValue (locked in the source) when available.
 func (b *RecordBinding) recordValue(f RecordFieldWrite, value any) {
-	if b.pushed != nil {
-		b.pushed[f.WriteField] = value
+	b.mu.Lock()
+	pushed := b.pushed
+	if pushed != nil {
+		pushed[f.WriteField] = value
+		b.mu.Unlock()
 		return
 	}
+	b.mu.Unlock()
 	if b.source != nil {
 		if setter, ok := b.source.(interface{ SetRowValue(string, any) }); ok {
 			setter.SetRowValue(f.WriteField, value)
@@ -418,7 +433,9 @@ func (b *RecordBinding) recordValue(f RecordFieldWrite, value any) {
 
 // restoreRow re-applies the stored row after a refused write and publishes
 // the failure. The stored row still holds the old value, so the input shows
-// it again.
+// it again. The apply runs under the apply guard and reads the stored row
+// under mu, so a UI-goroutine ApplyRow racing the write goroutine cannot
+// tear the row it re-applies.
 func (b *RecordBinding) restoreRow(f RecordFieldWrite, err error) {
 	b.mu.Lock()
 	b.applying = true

@@ -147,9 +147,8 @@ func TestRecordRoundTrip_OptionSourceSurvives(t *testing.T) {
 // Every record binding gets write-back and access with no opt-in: the
 // foreign-key field writes its FK through the record source's Update and
 // subscribes to the ComboBox's change, and each field's access follows the
-// row's _access. A property-addressed field (title) writes nothing — it
-// feeds a catalog property, not an update-input column — but still gets
-// access.
+// row's _access. A property-addressed field whose property is a display-only
+// output (a Label's Text) writes nothing, but still gets access.
 func TestEmitBindRecords_WriteBackAndAccess(t *testing.T) {
 	types := map[string]string{"bug": "Container", "title": "Label", "assignee": "ComboBox"}
 	got, err := EmitBindRecords([]models.RecordBinding{fkBinding()}, bindContext(types))
@@ -170,5 +169,32 @@ func TestEmitBindRecords_WriteBackAndAccess(t *testing.T) {
 	if strings.Count(got, "WriteField:") != 1 {
 		t.Errorf("write-back fields = %d, want 1 (only the foreign key):\n%s",
 			strings.Count(got, "WriteField:"), got)
+	}
+}
+
+// A property-addressed field whose property is the widget's bind output
+// writes back through that output's accessor: a Checkbox bound to a bool
+// column by its Checked property commits the checkedness, not nothing.
+func TestEmitBindRecords_PropertyFieldWritesBack(t *testing.T) {
+	rb := models.RecordBinding{
+		Target: "detail", Op: ops.TableQuery{Field: "plugins"},
+		Fields: []models.RecordFieldBinding{
+			{Target: "enabled", Column: "enabled", Field: "Checked"},
+		},
+	}
+	types := map[string]string{"detail": "Container", "enabled": "Checkbox"}
+	got, err := EmitBindRecords([]models.RecordBinding{rb}, bindContext(types))
+	if err != nil {
+		t.Fatalf("EmitBindRecords: %v", err)
+	}
+	parseRecordBody(t, got)
+	for _, want := range []string{
+		`Write: func(ctx context.Context, id string, fields map[string]any) error { return detailRec.Update(ctx, id, fields) }`,
+		`{WriteField: "enabled", Read: func() any { return enabled.Checked() }, Subscribe: func(notify func()) func() { return enabled.SubscribeChanged(func([]int) { notify() }) }}`,
+		`enabled.SetAccess(databinding.RecordFieldAccess(row, "enabled", false))`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
 	}
 }

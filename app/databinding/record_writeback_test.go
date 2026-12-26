@@ -3,6 +3,7 @@ package databinding
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,8 +17,10 @@ import (
 // the stored value, and applying a row writes nothing. The fake server is
 // the Write closure; the fake fetcher stands in for the record source.
 
-// writeRecorder records the updates the fake server received.
+// writeRecorder records the updates the fake server received. The write
+// goroutine appends while the test polls, so calls is guarded.
 type writeRecorder struct {
+	mu     sync.Mutex
 	calls  []writeCall
 	refuse bool
 }
@@ -31,8 +34,22 @@ func (w *writeRecorder) write(ctx context.Context, id string, fields map[string]
 	if w.refuse {
 		return errors.New("permission denied: assigneeId is not writable")
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.calls = append(w.calls, writeCall{id: id, fields: fields})
 	return nil
+}
+
+func (w *writeRecorder) numCalls() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.calls)
+}
+
+func (w *writeRecorder) firstCall() writeCall {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.calls[0]
 }
 
 func TestRecordWriteBack_SendsOneField(t *testing.T) {
@@ -67,11 +84,11 @@ func TestRecordWriteBack_SendsOneField(t *testing.T) {
 	// fires, as a user pick does (SetValue alone does not publish).
 	combo.SetValue("u-9")
 	notify()
-	testwait.Until(t, 2*time.Second, "one update sent", func() bool { return len(rec.calls) == 1 })
-	if rec.calls[0].id != "t-1" {
-		t.Fatalf("update id = %q, want t-1", rec.calls[0].id)
+	testwait.Until(t, 2*time.Second, "one update sent", func() bool { return rec.numCalls() == 1 })
+	if c := rec.firstCall(); c.id != "t-1" {
+		t.Fatalf("update id = %q, want t-1", c.id)
 	}
-	if got := rec.calls[0].fields; len(got) != 1 || got["assigneeId"] != "u-9" {
+	if got := rec.firstCall().fields; len(got) != 1 || got["assigneeId"] != "u-9" {
 		t.Fatalf("update input = %v, want exactly {assigneeId: u-9}", got)
 	}
 	// Success takes the scope's row to the new value.
@@ -161,8 +178,8 @@ func TestRecordWriteBack_ApplyingARowWritesNothing(t *testing.T) {
 	// A settled Apply fires no write; give the write goroutine a chance to
 	// (incorrectly) run, then assert silence.
 	time.Sleep(50 * time.Millisecond)
-	if len(rec.calls) != 0 {
-		t.Fatalf("%d updates from applying a row, want 0: %v", len(rec.calls), rec.calls)
+	if n := rec.numCalls(); n != 0 {
+		t.Fatalf("%d updates from applying a row, want 0", n)
 	}
 }
 
