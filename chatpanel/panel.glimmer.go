@@ -21,5 +21,5 @@ func (panel *Panel) Build() {
 	panel.AddChild(_chat)
 
 	// Wires
-	_chat.SubscribeLinkActivated(func(_ string, to core.LinkTarget) { panel.follow(to) })
+	_chat.SubscribeLinkActivated(func(v0 string, v1 core.LinkTarget) { panel.follow(v1) })
 }
