@@ -12,15 +12,44 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"example.com/omni/platform"
 )
 
-const (
-	// Env names the file with the connection details, which omni's
-	// TestWikiE2EHold writes.
-	Env = "GARNISH_WIKI_E2E"
-	// ShotsEnv names a folder for pictures of the pages. Without it none are taken.
-	ShotsEnv = "GARNISH_WIKI_E2E_SHOTS"
-)
+// Handoff is what cmd/wiki-e2e writes to the handoff file for the tests: the
+// path of the file with the server's connection details, and the folder for
+// pictures of the pages ("" when none are wanted).
+type Handoff struct {
+	Details string `json:"details"`
+	Shots   string `json:"shots"`
+}
+
+// HandoffFile is the handoff file in a user cache directory.
+func HandoffFile(cacheDir string) string {
+	return filepath.Join(cacheDir, "garnish-wiki-e2e", "server.json")
+}
+
+// readHandoff reads the handoff file in the user's cache directory. ok is
+// false when the cache directory cannot be found or the handoff file does
+// not exist; err is non-nil when the file exists but cannot be read or
+// parsed.
+func readHandoff() (h Handoff, ok bool, err error) {
+	dir, err := platform.UserCacheDir()
+	if err != nil {
+		return Handoff{}, false, nil
+	}
+	raw, err := os.ReadFile(HandoffFile(dir))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Handoff{}, false, nil
+		}
+		return Handoff{}, true, err
+	}
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return Handoff{}, true, err
+	}
+	return h, true, nil
+}
 
 // Person is somebody with an account and one wiki role: rita reads, eli and emma
 // edit, pat publishes and has no name.
@@ -44,13 +73,18 @@ type Server struct {
 	t testing.TB
 }
 
-// Open reads the connection details, and skips the test when there are none.
+// Open reads the connection details from the handoff file, and skips the
+// test when there is no handoff.
 func Open(t testing.TB) *Server {
 	t.Helper()
-	file := os.Getenv(Env)
-	if file == "" {
-		t.Skipf("needs a real omni server: go run ./cmd/wiki-e2e (%s names no file)", Env)
+	h, ok, err := readHandoff()
+	if !ok {
+		t.Skipf("needs a real omni server: go run ./cmd/wiki-e2e (no handoff file)")
 	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := h.Details
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
@@ -185,11 +219,11 @@ func (s *Server) Source(draft, file string) (source, version string) {
 
 // ShotFile is where a picture of the given name goes, "" when none are wanted.
 func ShotFile(name string) string {
-	dir := os.Getenv(ShotsEnv)
-	if dir == "" {
+	h, ok, err := readHandoff()
+	if !ok || err != nil || h.Shots == "" {
 		return ""
 	}
-	return filepath.Join(dir, fmt.Sprintf("%s.png", name))
+	return filepath.Join(h.Shots, fmt.Sprintf("%s.png", name))
 }
 
 // Fetch reads a link the wiki answered, as anybody can who has it.

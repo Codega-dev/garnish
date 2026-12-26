@@ -30,7 +30,7 @@ Set `Page.Options` before `Wire`. Every field is optional.
 |---|---|---|
 | `ExtraRoots` | adds explorer roots after the backend's own | none |
 | `Openers` | builds the tab for a file extension | the page's own editors |
-| `CollabChannel` | names the relay channel for a path | `doc.` and the path |
+| `CollabChannel` | names the relay channel for a path; the version of the edits goes behind it (`collab.ChannelName`) | `doc.` and the path |
 | `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
 | `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel | the page's settings, panel hidden |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |

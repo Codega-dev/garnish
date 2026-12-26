@@ -246,18 +246,28 @@ func (w *WorkflowStateIDs) startFetchLocked() {
 func (w *WorkflowStateIDs) fetch() {
 	rows, err := w.fetchFn(w.httpc, w.endpoint, w.apiKey, w.ticketKinds)
 	now := w.now()
-	var authFail func()
+	var authErr AuthError
+	authFailed := errors.As(err, &authErr)
+	if authFailed {
+		// Told first: whoever hears that this fetch is over can count on the
+		// sign-in signal being out.
+		w.mu.Lock()
+		authFail := w.authFail
+		w.mu.Unlock()
+		if authFail != nil {
+			authFail()
+		}
+	}
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.inflight = false
 	w.ready = true
 	if err != nil {
 		log.Printf("gqlsource: workflow states for %q: %v", w.ticketKinds, err)
 		// A failed fetch is not "no states": keep the previous rows,
 		// stay unloaded so a later lookup retries, and back off.
-		var authErr AuthError
-		if errors.As(err, &authErr) {
+		if authFailed {
 			w.authFailed = true
-			authFail = w.authFail
 		} else {
 			if w.backoff == 0 {
 				w.backoff = workflowStateRetryBase
@@ -269,17 +279,12 @@ func (w *WorkflowStateIDs) fetch() {
 			}
 			w.retryAt = now.Add(w.backoff)
 		}
-		w.mu.Unlock()
-		if authFail != nil {
-			authFail()
-		}
 		return
 	}
 	w.rows = rows
 	w.loaded = true
 	w.backoff = 0
 	w.retryAt = time.Time{}
-	w.mu.Unlock()
 }
 
 // workflowStatesAllQuery and workflowStatesScopedQuery list workflow

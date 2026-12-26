@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,7 +175,7 @@ func newDiscCard(t *testing.T, fb *fakeDiscBackend) *TicketDiscussion {
 func settleDiscussion(t *testing.T, p *TicketDiscussion) {
 	t.Helper()
 	testwait.UntilDo(t, 5*time.Second, "background work to settle", p.Update, func() bool {
-		return p.inflight.Load() == 0
+		return atomic.LoadInt32(&p.inflight) == 0
 	})
 }
 

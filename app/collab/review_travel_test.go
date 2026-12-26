@@ -117,11 +117,11 @@ func TestCommentsDoNotTravelBetweenPeers(t *testing.T) {
 
 // The channel is the document id's own unless the host names one.
 func TestSessionChannel(t *testing.T) {
-	if got := New(Config{DocID: "a.md"}).Channel(); got != "doc.a.md" {
+	if got := New(Config{DocID: "a.md"}).Channel(); got != "doc.a.md#e3" {
 		t.Errorf("default channel = %q", got)
 	}
 	s := New(Config{DocID: "a.md", Channel: "draft7.a.md"})
-	if s.Channel() != "draft7.a.md" || s.DocID() != "a.md" {
+	if s.Channel() != "draft7.a.md#e3" || s.DocID() != "a.md" {
 		t.Errorf("channel = %q, doc = %q", s.Channel(), s.DocID())
 	}
 }
