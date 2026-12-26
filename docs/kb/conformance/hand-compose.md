@@ -57,7 +57,20 @@ widening task.
   are loaded for the type check, with the `shots` build tag enabled so the
   shot scenes resolve too. The type check is compiled out of the browser
   build: the js build stubs it (`conformance/handcompose_types_js.go`), so
-  every call stays flagged there.
+  every call stays flagged there. The resolved types are cached by the
+  scanned dirs, the call set and the content of their non-test `.go`
+  files, and resolved again when any of them changes, so a long-lived
+  caller such as mci's sweep sees current line numbers.
+  - 2026-12-26: the non-widget map's keys and the lookup's keys are both
+    normalised to one cleaned, absolute, symlink-resolved form
+    (`normalizeComposePath`): the resolver keys by the `packages` loader's
+    `pos.Filename` while the lookup used the WalkDir path built from
+    `cfg.Roots`, so a relative or `..`-carrying `garnishRoot` made a recorded
+    `SetBody(string)` call such as `Notice.SetBody` miss the lookup and stay
+    flagged. `TestCheckHandCompose_skipsStringSetBody` and
+    `TestHandComposeDraftBarNotReported` cover the uncleaned form. The
+    fixture test has to call `resolveComposeReceiverTypes` directly while
+    the content-keyed cache in `composeReceiverTypes.lookup` remains.
 - **Whole-file exemptions:** only `widgets/canvas.go` remains exempt, with a
   written reason in `handComposeExemptFiles`: the designer canvas builds the
   edited document's widgets from runtime data, so a line count would be

@@ -14,6 +14,7 @@ import (
 
 	"example.com/garnish/app/chatloop"
 	"example.com/garnish/app/chattickets"
+	"example.com/garnish/app/ticketchat"
 	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -260,6 +261,42 @@ func TestTicketChatPanel_StaleLoadDropped(t *testing.T) {
 	if p.Tickets().IsVisible() || p.Tickets().Tickets().Count() != 0 {
 		t.Fatalf("a load started before New chat landed: visible=%v count=%d",
 			p.Tickets().IsVisible(), p.Tickets().Tickets().Count())
+	}
+}
+
+func TestTicketChatPanel_TicketsSettleWindow(t *testing.T) {
+	withTheme(t)
+	p := stripPanel(t, "tcp-strip-settle", newStripExec())
+	defer p.Close()
+
+	src := ticketchat.New(ticketchat.Config{Endpoint: "http://unused/query", TicketID: "t-1"})
+	defer src.Close()
+	p.watchTicketsOf(src)
+
+	// (a) Binding arms the window.
+	if p.ticketsChangedAt.IsZero() {
+		t.Fatal("watchTicketsOf left ticketsChangedAt zero, want the window armed")
+	}
+
+	// (b) Within the window, updateTickets refreshes but leaves it armed.
+	p.ticketsChangedAt = time.Now()
+	p.updateTickets()
+	if p.ticketsChangedAt.IsZero() {
+		t.Fatal("updateTickets disarmed the window inside ticketsSettle")
+	}
+
+	// (c) Past the window, a single updateTickets disarms it.
+	p.ticketsChangedAt = time.Now().Add(-ticketsSettle - time.Second)
+	p.updateTickets()
+	if !p.ticketsChangedAt.IsZero() {
+		t.Fatalf("updateTickets left ticketsChangedAt = %v after the window, want zero", p.ticketsChangedAt)
+	}
+
+	// (d) teardown disarms it.
+	p.ticketsChangedAt = time.Now()
+	p.teardown()
+	if !p.ticketsChangedAt.IsZero() {
+		t.Fatalf("teardown left ticketsChangedAt = %v, want zero", p.ticketsChangedAt)
 	}
 }
 

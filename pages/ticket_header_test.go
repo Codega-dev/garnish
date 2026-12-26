@@ -458,20 +458,25 @@ func TestBoardTicketHeader_RecordFollowsSuccessfulChange(t *testing.T) {
 		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
 			header.Update()
 		}
-		return ticket.header.Row() != nil &&
+		// The pushed board row satisfies Row() != nil before the header's
+		// own by-id fetch lands; only the fetched row carries _access.
+		// Picking before the fetch lands lets it supersede the pushed row
+		// after the write and lose the change.
+		row := ticket.header.Row()
+		return row != nil && row["_access"] != nil &&
 			len(headerCombo(t, ticket, "ticket-detail-assignee").OptionValues()) == 2
 	})
-	// Wait until the header's own by-id fetch has landed before picking:
-	// the pushed board row carries no _access, only the fetched row
-	// does. A fetch still in flight when the pick is made can land after
-	// the write-back and supersede it, re-applying the pre-change row
-	// and restoring the old assignee.
-	pumpBoard(t, board, "the header's own fetch to land", func() bool {
+	// The fetch landed and cleared the pushed row, but a pending write
+	// may still be in flight. Wait for the record source to settle so
+	// the pick below writes into the fetched row, not the pushed one.
+	testwait.UntilDo(t, 5*time.Second, "the header fetch to settle", func() {
 		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
 			header.Update()
 		}
-		return ticket.header.Row() != nil &&
-			ticket.header.Row()["_access"] != nil
+		ticket.drain()
+	}, func() bool {
+		row := ticket.header.Row()
+		return row != nil && row["_access"] != nil
 	})
 	if got := gqlsource.FormatRecordValue(board.ticketRow("t4"), "assignee.name"); got != "Rick" {
 		t.Fatalf("board record assignee.name before = %q, want Rick", got)
