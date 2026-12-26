@@ -323,13 +323,8 @@ func TestEditorSectionGroups(t *testing.T) {
 
 // TestEditorControlsStayOnScreen drives the real shell: the editor is
 // opened from the Roles tab on a 40-table fixture and the controls that
-// used to be pushed off the window stay inside the viewport. Under -short
-// it is replaced by TestEditorControlsStayOnScreenStandalone, which keeps
-// the same geometry promise on a standalone editor without a full shell.
+// used to be pushed off the window stay inside the viewport.
 func TestEditorControlsStayOnScreen(t *testing.T) {
-	if testing.Short() {
-		t.Skip("full-shell version; -short stand-in is TestEditorControlsStayOnScreenStandalone")
-	}
 	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1/query", APIKey: "token-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -415,67 +410,5 @@ func TestEditorControlsStayOnScreen(t *testing.T) {
 	page.editor.goBack()
 	if page.tree == nil || !page.tree.IsVisible() {
 		t.Fatal("access-tree not visible after Back")
-	}
-}
-
-// TestEditorControlsStayOnScreenStandalone is the -short stand-in for
-// TestEditorControlsStayOnScreen: same 40-table fixture, same viewport,
-// same controls checked inside it — on a standalone editor, which needs no
-// full shell, so the -short shell budget holds.
-func TestEditorControlsStayOnScreenStandalone(t *testing.T) {
-	if !testing.Short() {
-		t.Skip("the full-shell TestEditorControlsStayOnScreen covers this tier")
-	}
-	tables := make([]access.SchemaTable, 0, 40)
-	for i := 0; i < 40; i++ {
-		tables = append(tables, access.SchemaTable{Name: fmt.Sprintf("Table%02d", i), Fragment: "core"})
-	}
-	cat := access.BuildCatalog(access.CatalogInput{
-		Tables: tables,
-		ConditionTables: map[string]access.ConditionTable{"table00": {
-			Name:    "Table00",
-			Columns: []access.TableColumn{{Name: "status", Type: "enum", EnumValues: []string{"open", "paid"}}},
-		}},
-	})
-	e := NewAccessRoleEditor()
-	e.setFixture(cat, access.RoleDetail{ID: "r1", GroupID: "g1", Name: "editor", MemberCount: 1, Rules: []access.Rule{
-		{ID: "1", Resource: "table00", Action: "write", Effect: "allow"},
-	}}, "system.acme")
-	e.groups = []access.Group{{ID: "g1", Name: "Acme", Path: "system.acme"}}
-	e.groupID = "g1"
-	e.SetVisible(true)
-	e.Open("r1", "system.acme")
-	for _, s := range e.catalog.Sections {
-		for _, r := range s.Rows {
-			if r.Resource == "table00" {
-				e.selectCell(r, "write", s.Name)
-			}
-		}
-	}
-	viewport := render.Rect{X: 0, Y: 0, W: 1400, H: 900}
-	layoutEditor(e)
-	inside := func(id string) render.Rect {
-		w := core.FindByID(e, id)
-		if w == nil {
-			t.Fatalf("widget %s not found", id)
-		}
-		b := w.Bounds()
-		if b.H <= 0 || b.X < viewport.X || b.Y < viewport.Y || b.Right() > viewport.Right() || b.Bottom() > viewport.Bottom() {
-			t.Fatalf("%s bounds %+v outside viewport %+v", id, b, viewport)
-		}
-		return b
-	}
-	inside("editor-switch")
-	inside("editor-summary")
-	inside("editor-save")
-	cond := inside("editor-condition")
-	if !e.condHost.IsVisible() {
-		t.Fatal("condition panel not visible for allowed Edit cell")
-	}
-	if cond.H <= 0 {
-		t.Fatal("condition panel has no height")
-	}
-	if e.grid.OverflowY != inputs.OverflowAuto {
-		t.Fatalf("editor-grid OverflowY = %v, want OverflowAuto", e.grid.OverflowY)
 	}
 }
