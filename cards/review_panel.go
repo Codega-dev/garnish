@@ -8,6 +8,7 @@ import (
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
@@ -317,20 +318,65 @@ func (panel *ReviewPanel) SetTitle(title string) {
 	}
 }
 
-// setSingleChild swaps a host container's body for at most one widget: the
-// evicted children unmount exactly as a child-list removal would (FireUnmount,
-// then cut the parent link), and the replacement arrives through SetChildren,
-// so the swap owns no child-list mutation of its own. Nil clears the host.
-func setSingleChild(host *inputs.Container, w core.Widget) {
-	for _, ch := range host.Children() {
-		core.FireUnmount(ch)
-		ch.SetParent(nil)
+// singleWidgetSource is a synchronous one-row (or empty) PagedSource for a
+// host that holds at most one widget. Page fires done inline, so a
+// SetSource call mounts the widget before it returns. The source holds no
+// widget itself: the template returns the widget SetSource was asked to
+// mount, so a fresh source per call keeps a replacement from reusing a
+// stale row.
+type singleWidgetSource struct {
+	present bool
+	changes core.Publisher[data.Change[data.Row]]
+}
+
+// Changes is the broadcast point the binding subscribes to.
+func (s *singleWidgetSource) Changes() *core.Publisher[data.Change[data.Row]] {
+	return &s.changes
+}
+
+// Page returns the single row when present and invokes done synchronously.
+func (s *singleWidgetSource) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
+	if done == nil {
+		return
 	}
+	total := 0
+	if s.present {
+		total = 1
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	var rows []data.Row
+	for i := offset; i < end; i++ {
+		rows = append(rows, data.Row{Key: data.Key("single")})
+	}
+	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
+}
+
+// mountSingleChild stamps w as host's only child through SetSource, or
+// clears the host with SetSource(nil, nil) when w is nil. A widget the host
+// already holds is left mounted untouched.
+func mountSingleChild(host *inputs.Container, w core.Widget) {
 	if w != nil {
-		host.SetChildren([]core.Widget{w})
-	} else {
-		host.SetChildren(nil)
+		for _, ch := range host.Children() {
+			if ch == w {
+				return
+			}
+		}
+		src := &singleWidgetSource{present: true}
+		host.SetSource(src, func() (core.Widget, func(data.Row)) {
+			return w, nil
+		})
+		return
 	}
+	host.SetSource(nil, nil)
 }
 
 // SetEvidence shows staged content in the evidence slot and hides the image
@@ -341,7 +387,7 @@ func (panel *ReviewPanel) SetEvidence(w core.Widget) {
 	if panel.evidence == nil {
 		return
 	}
-	setSingleChild(panel.evidence, w)
+	mountSingleChild(panel.evidence, w)
 	if panel.images != nil {
 		panel.images.Base().SetVisible(w == nil)
 	}
@@ -802,7 +848,7 @@ func (panel *ReviewPanel) SetLiveSlot(slot string, w core.Widget) {
 		return
 	}
 	host.SetLayout(layout.NewVerticalLayout(0))
-	setSingleChild(host, w)
+	mountSingleChild(host, w)
 	host.SetVisible(w != nil)
 	if img, ok := core.FindByID(panel, imgID).(*inputs.Image); ok {
 		img.SetVisible(w == nil)
