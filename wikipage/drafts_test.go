@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/wikifs"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"

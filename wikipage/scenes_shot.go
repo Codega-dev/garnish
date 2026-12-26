@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/clock"
 	"github.com/ricochet2200/glimmer/core"

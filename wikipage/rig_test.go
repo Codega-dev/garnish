@@ -9,7 +9,7 @@ import (
 
 	"example.com/garnish/app/notify"
 	"example.com/garnish/internal/testwait"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"

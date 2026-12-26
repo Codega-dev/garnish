@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/notify"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 )

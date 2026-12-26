@@ -13,7 +13,7 @@ import (
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/internal/testwait"
-	"example.com/garnish/internal/wikireal"
+	"example.com/garnish/wikipage/wikireal"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"

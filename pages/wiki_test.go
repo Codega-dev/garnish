@@ -15,7 +15,7 @@ import (
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/cards"
 	"example.com/garnish/internal/testwait"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
