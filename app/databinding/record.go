@@ -73,6 +73,65 @@ type RecordFieldWrite struct {
 	Subscribe func(notify func()) func()
 }
 
+// RecordFieldAccess reports a bound field widget's access for a row just
+// applied. A field with no write field is always read; a field whose write
+// field is in the row's _access writable is write and one missing from it
+// is read; a row carrying no _access leaves a field with a write field
+// writable. A transitions field is read when the row offers no legal moves.
+func RecordFieldAccess(row map[string]any, writeField string, transitions bool) core.Access {
+	if writeField == "" {
+		return core.AccessRead
+	}
+	acc, ok := AccessOf(row)
+	if !ok {
+		return core.AccessWrite
+	}
+	if transitions && len(acc.Moves) == 0 {
+		return core.AccessRead
+	}
+	for _, f := range acc.Writable {
+		if f == writeField {
+			return core.AccessWrite
+		}
+	}
+	return core.AccessRead
+}
+
+// AccessOf decodes the `_access` object a row carries, or reports false when
+// the record carries no `_access`. It is the databinding view of the
+// gqlsource decode (same shape, no import cycle).
+func AccessOf(record map[string]any) (RowAccess, bool) {
+	raw, ok := record["_access"].(map[string]any)
+	if !ok || raw == nil {
+		return RowAccess{}, false
+	}
+	acc := RowAccess{Delete: raw["delete"] == true}
+	if ws, ok := raw["writable"].([]any); ok {
+		for _, v := range ws {
+			if s, ok := v.(string); ok {
+				acc.Writable = append(acc.Writable, s)
+			}
+		}
+	}
+	if ms, ok := raw["moves"].([]any); ok {
+		for _, v := range ms {
+			if s, ok := v.(string); ok {
+				acc.Moves = append(acc.Moves, s)
+			}
+		}
+	}
+	return acc, true
+}
+
+// RowAccess is the server's per-row answer to what the caller may change on
+// this row: the update-input field names the caller may change, whether the
+// row may be deleted, and the workflow state ids the caller may move it to.
+type RowAccess struct {
+	Writable []string
+	Delete   bool
+	Moves    []string
+}
+
 // RecordWriteError is a failed write-back: the field whose change the server
 // refused, and the server's error. Published through
 // SubscribeRecordWriteFailed; the stored row is re-applied first, so the

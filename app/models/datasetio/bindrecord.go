@@ -122,6 +122,13 @@ func emitRecordBinding(rb models.RecordBinding, bc BindContext) (string, error) 
 		fmt.Fprintf(&b, "\t%s.WatchTransitions(%s)\n", recVar, trans)
 	}
 	b.WriteString(emitRecordFieldOptions(rb, recVar, bc))
+	// Write-back and access: every record binding gets them, no opt-in.
+	// Write sends the one changed field through the record source's Update;
+	// Access sets each field widget from the row's _access after each apply.
+	writeBack, access, err := emitRecordWriteBack(rb, recVar, bc)
+	if err != nil {
+		return "", err
+	}
 	// Attached rather than discarded: the binding is how a host points this
 	// scope at a row (see RecordSetterName), and a local would be unreachable
 	// from the setter method.
@@ -134,8 +141,115 @@ func emitRecordBinding(rb models.RecordBinding, bc BindContext) (string, error) 
 		fmt.Fprintf(&b, "\t\tSubscribeKey: %s,\n", keySub)
 	}
 	fmt.Fprintf(&b, "\t\tApply: %s,\n", apply)
+	if writeBack != "" {
+		b.WriteString(writeBack)
+	}
+	if access != "" {
+		b.WriteString(access)
+	}
 	b.WriteString("\t}))\n")
 	return b.String(), nil
+}
+
+// recordWriteFieldFor is the GraphQL field a record field's change commits
+// to — the record-field twin of writeFieldFor (bind_cells.go), under the
+// same rule: nothing for a function or a display path with no foreign key,
+// the relation's foreign-key field for a relation field, else the column's
+// own (scalar) field. A dotted column ("assignee.name") writes nothing: the
+// value shown is a display path, not a stored column.
+func recordWriteFieldFor(f models.RecordFieldBinding) string {
+	if f.Func != nil || f.Column == "" || strings.Contains(f.Column, ".") {
+		return ""
+	}
+	if f.Options != nil && f.Options.Kind == "relation" && f.Options.FKField != "" {
+		return f.Options.FKField
+	}
+	return f.Column
+}
+
+// emitRecordWriteBack renders the Write and Access fields of the record
+// binding's RecordConfig, plus the per-field change subscriptions that drive
+// write-back. Access follows the row's _access: a field whose write field is
+// in writable is write, otherwise read; a field with no write field is always
+// read; a row with no _access leaves a field with a write field writable. A
+// transitions field offers only the moves the row allows and is read when
+// none is left.
+func emitRecordWriteBack(rb models.RecordBinding, recVar string, bc BindContext) (string, string, error) {
+	var fields []string
+	var accessStmts []string
+	for _, f := range rb.Fields {
+		if f.Target == "" || f.Column == "" && f.Func == nil {
+			continue
+		}
+		v := recordVar(f.Target, bc)
+		wf := recordWriteFieldFor(f)
+		isTrans := models.DropdownKindFor(f.Options) == "transitions"
+		// Access: a nil row blanks the fields; access still applies (a nil
+		// row carries no _access, so a write field stays writable and the
+		// person edits a blank form — the cleared state is not a lockout).
+		if isTrans {
+			accessStmts = append(accessStmts, fmt.Sprintf(
+				"%s.SetAccess(databinding.RecordFieldAccess(row, %s, true))", v, strconv.Quote(wf)))
+		} else if wf == "" {
+			accessStmts = append(accessStmts, fmt.Sprintf("%s.SetAccess(core.AccessRead)", v))
+		} else {
+			accessStmts = append(accessStmts, fmt.Sprintf(
+				"%s.SetAccess(databinding.RecordFieldAccess(row, %s, false))", v, strconv.Quote(wf)))
+		}
+		if wf == "" || f.Func != nil || f.Field != "" || f.FenceKind() != "" {
+			// No write field, or a property-addressed / fence field: no
+			// write-back. A property binding feeds a catalog property, not
+			// a column the update input carries.
+			continue
+		}
+		typ := bc.NodeType(f.Target)
+		e := bc.Reg.Get(typ)
+		if e == nil || len(e.Outputs) == 0 || e.Outputs[0].Subscribe == "" {
+			continue
+		}
+		out := &e.Outputs[0]
+		// The write sends the widget's current value read through its
+		// BindOutput accessor (the FK id for a relation field, the text
+		// for a text input). The change subscription ignores its payload —
+		// the handler re-reads through the accessor.
+		arg := out.EventArg
+		if needsQualifier(arg) {
+			if e.Qualifier != "" {
+				arg = qualifyTypeName(arg, e.Qualifier)
+			}
+		}
+		var cb string
+		if arg == "" {
+			cb = "func() { notify() }"
+		} else {
+			cb = fmt.Sprintf("func(%s) { notify() }", arg)
+		}
+		fields = append(fields, fmt.Sprintf(
+			"\t\t\t{WriteField: %s, Read: func() any { return %s.%s() }, Subscribe: func(notify func()) func() { return %s.%s(%s) }}",
+			strconv.Quote(wf), v, out.Accessor, v, out.Subscribe, cb))
+	}
+	var b strings.Builder
+	if len(fields) > 0 {
+		b.WriteString(fmt.Sprintf("\t\tWrite: func(ctx context.Context, id string, fields map[string]any) error { return %s.Update(ctx, id, fields) },\n", recVar))
+		b.WriteString("\t\tFields: []databinding.RecordFieldWrite{\n")
+		for _, f := range fields {
+			b.WriteString(f + ",\n")
+		}
+		b.WriteString("\t\t},\n")
+	}
+	// The transition picker's access also needs its option list filtered to
+	// the moves the row allows; that happens in Apply (which owns the list),
+	// so Access only sets the widget's access from the same row.
+	if len(accessStmts) > 0 {
+		var ab strings.Builder
+		ab.WriteString("\t\tAccess: func(row map[string]any) {\n")
+		for _, s := range accessStmts {
+			fmt.Fprintf(&ab, "\t\t\t%s\n", s)
+		}
+		ab.WriteString("\t\t},\n")
+		return b.String(), ab.String(), nil
+	}
+	return b.String(), "", nil
 }
 
 // emitRecordFieldOptions renders one LoadOptions call per field bound to a
@@ -382,9 +496,11 @@ func emitRecordApply(rb models.RecordBinding, bc BindContext) (string, []string,
 		// in its own dropdown are.
 		if models.DropdownKindFor(f.Options) == "transitions" {
 			cur := v + "Cur"
+			// The list offers only the moves the row's _access allows; a row
+			// with no _access answer keeps the legal moves as computed.
 			stmts = append(stmts,
 				fmt.Sprintf("%s := %s(gqlsource.RecordValue(row, %s))", cur, coerce, strconv.Quote(f.Column)),
-				fmt.Sprintf("%s.SetOptionPairs(gqlsource.ComboOptions(%s.For(%s)))", v, transitionsVar(rb, bc), cur),
+				fmt.Sprintf("%s.SetOptionPairs(gqlsource.ComboOptions(gqlsource.AllowedMoves(row, %s.For(%s))))", v, transitionsVar(rb, bc), cur),
 				fmt.Sprintf("%s.RenderValue = gqlsource.ConstLabel(gqlsource.StateLabel(gqlsource.FormatRecordValue(row, %s)))", v, strconv.Quote(f.Display)),
 				fmt.Sprintf("%s.%s(%s)", v, in.Setter, cur),
 			)
