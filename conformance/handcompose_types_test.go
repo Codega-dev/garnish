@@ -57,6 +57,7 @@ func TestComposeReceiverTypes_sameKeyResolvesOnce(t *testing.T) {
 }
 
 func TestComposeReceiverTypes_sourceChangeResolvesAgain(t *testing.T) {
+	t.Parallel()
 	dir := composeModuleDir(t)
 	var calls atomic.Int32
 	c := &composeReceiverTypes{resolve: func(dirs []string, _ map[string]bool) map[string]map[int]bool {

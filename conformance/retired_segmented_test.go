@@ -21,6 +21,7 @@ import (
 // regenerates them), so the walk skips them: until then they still carry the
 // old entries.
 func TestNoGarnishReferenceToRetiredSegmentedForms(t *testing.T) {
+	t.Parallel()
 	// A test runs in its package directory; the repository root is its parent
 	// (runtime.Caller is no use under -trimpath, which mci's gates build with).
 	wd, err := os.Getwd()

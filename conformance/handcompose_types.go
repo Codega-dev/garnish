@@ -90,27 +90,44 @@ func (c *composeReceiverTypes) load(dirs []string, calls map[string]bool) (map[s
 	// computed for other names.
 	key := strings.Join(moduleDirs, "\x00") + "\x00" + strings.Join(sortedCallNames(calls), "\x00")
 
-	c.mu.Lock()
-	if c.entries == nil {
-		c.entries = map[string]*composeCacheEntry{}
-	}
-	if entry, ok := c.entries[key]; ok && entry.fingerprint == fingerprint {
-		done := entry.done
+	for {
+		c.mu.Lock()
+		if c.entries == nil {
+			c.entries = map[string]*composeCacheEntry{}
+		}
+		if entry, ok := c.entries[key]; ok {
+			if entry.fingerprint == fingerprint {
+				done := entry.done
+				c.mu.Unlock()
+				<-done
+				return entry.result, true
+			}
+			// A resolution for a different fingerprint is in flight:
+			// wait for it and re-check, so two callers that raced a
+			// source change do not each run packages.Load. A finished
+			// entry is replaced directly below.
+			select {
+			case <-entry.done:
+				// finished: fall through and replace
+			default:
+				done := entry.done
+				c.mu.Unlock()
+				<-done
+				continue
+			}
+		}
+		entry := &composeCacheEntry{fingerprint: fingerprint, done: make(chan struct{})}
+		c.entries[key] = entry
+		resolve := c.resolve
+		if resolve == nil {
+			resolve = resolveComposeReceiverTypes
+		}
 		c.mu.Unlock()
-		<-done
+
+		entry.result = resolve(moduleDirs, calls)
+		close(entry.done)
 		return entry.result, true
 	}
-	entry := &composeCacheEntry{fingerprint: fingerprint, done: make(chan struct{})}
-	c.entries[key] = entry
-	resolve := c.resolve
-	if resolve == nil {
-		resolve = resolveComposeReceiverTypes
-	}
-	c.mu.Unlock()
-
-	entry.result = resolve(moduleDirs, calls)
-	close(entry.done)
-	return entry.result, true
 }
 
 // sortedCallNames returns the call names in sorted order, so the cache key
