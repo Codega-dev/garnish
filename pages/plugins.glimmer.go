@@ -16,6 +16,7 @@ import (
 	"github.com/ricochet2200/glimmer/charts"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -227,6 +228,44 @@ func (plugins *Plugins) Build() {
 	PluginDetail.AddChild(pluginTabs)
 	PluginSplit.AddChild(PluginDetail)
 	plugins.AddChild(PluginSplit)
+	access_requests_dialog := dialogs.NewDialog("access-requests-dialog")
+	access_requests_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	access_requests_dialog.MaxWidthVariant = dialogs.DialogMaxWidthMD
+	access_requests_dialog.FullWidth = true
+	access_requests := NewAccessRequests()
+	access_requests_dialog.AddChild(access_requests)
+	access_requests_dialog_actions := inputs.NewContainer("access-requests-dialog-actions")
+	catalog.ApplyVariant(access_requests_dialog_actions, "Container", "Plain")
+	access_requests_dialog_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	access_requests_dialog_actions_lead := inputs.NewSpacer("access-requests-dialog-actions-lead")
+	access_requests_dialog_actions.AddChild(access_requests_dialog_actions_lead)
+	access_requests_dialog_close := inputs.NewButton("access-requests-dialog-close", "Close")
+	catalog.ApplyVariant(access_requests_dialog_close, "Button", "Text")
+	access_requests_dialog_actions.AddChild(access_requests_dialog_close)
+	access_requests_dialog.AddChild(access_requests_dialog_actions)
+	access_requests_dialog_bottom := inputs.NewSpacer("access-requests-dialog-bottom")
+	access_requests_dialog_bottom.SetFixedSize(0, theme.Active().Tokens.Space(2))
+	access_requests_dialog.AddChild(access_requests_dialog_bottom)
+	plugins.AddChild(access_requests_dialog)
+	plugin_request_dialog := dialogs.NewDialog("plugin-request-dialog")
+	plugin_request_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	plugin_request_dialog.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	plugin_request_dialog.FullWidth = true
+	access_request_card := cards.NewAccessRequestCard()
+	plugin_request_dialog.AddChild(access_request_card)
+	plugin_request_dialog_actions := inputs.NewContainer("plugin-request-dialog-actions")
+	catalog.ApplyVariant(plugin_request_dialog_actions, "Container", "Plain")
+	plugin_request_dialog_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	plugin_request_dialog_actions_lead := inputs.NewSpacer("plugin-request-dialog-actions-lead")
+	plugin_request_dialog_actions.AddChild(plugin_request_dialog_actions_lead)
+	plugin_request_dialog_close := inputs.NewButton("plugin-request-dialog-close", "Close")
+	catalog.ApplyVariant(plugin_request_dialog_close, "Button", "Text")
+	plugin_request_dialog_actions.AddChild(plugin_request_dialog_close)
+	plugin_request_dialog.AddChild(plugin_request_dialog_actions)
+	plugin_request_dialog_bottom := inputs.NewSpacer("plugin-request-dialog-bottom")
+	plugin_request_dialog_bottom.SetFixedSize(0, theme.Active().Tokens.Space(2))
+	plugin_request_dialog.AddChild(plugin_request_dialog_bottom)
+	plugins.AddChild(plugin_request_dialog)
 
 	// Wires
 	Tree1.SubscribeRowClicked(func(v inputs.RowActivated) { databinding.SetRecordID(pluginTabAbout, string(v.Key)) })
@@ -235,6 +274,10 @@ func (plugins *Plugins) Build() {
 	openRequestBtn.SubscribeClicked(func() { plugins.openPluginRequest() })
 	enableGroupBtn.SubscribeClicked(func() { plugins.openEnableDialog() })
 	accessRequestsBtn.SubscribeClicked(func() { plugins.openAccessRequests() })
+	access_requests_dialog.SubscribeDismissed(func() { plugins.refreshAccessTab() })
+	access_requests_dialog_close.SubscribeClicked(func() { access_requests_dialog.Close() })
+	plugin_request_dialog_close.SubscribeClicked(func() { plugin_request_dialog.Close() })
+	access_request_card.SubscribeDecided(func() { plugins.pluginRequestDecided() })
 	ButtonGroup1.SubscribeChanged(func(v int) { plugins.onHeaderAction(v) })
 	Checkbox1.SubscribeChanged(func(_ []int) { plugins.toggleSelectedPluginEnabled() })
 	ButtonGroup1.Button(0).SubscribeClicked(func() { plugins.confirmStart("Start the plugin?") })
@@ -432,7 +475,7 @@ var PluginDetailRecord = models.RecordBinding{
 	Key:    models.RefWidget("Tree1", "selectedRow"),
 	Fields: []models.RecordFieldBinding{
 		{Target: "Checkbox1", Column: "enabled", Field: "Checked"},
-		{Target: "pluginApprovedLabel", Column: "approved", Field: "Text"},
+		{Target: "pluginApprovedLabel", Field: "Text", Func: &models.FuncCall{Func: "pluginTrustWord", Args: []string{"approved"}}},
 	},
 }
 
@@ -478,7 +521,7 @@ func (plugins *Plugins) bindRecords() {
 		},
 		Apply: func(row map[string]any) {
 			databinding.SetWidgetField(Checkbox1, "Checkbox", "Checked", databinding.AsBool(gqlsource.RecordValue(row, "enabled")))
-			databinding.SetWidgetField(pluginApprovedLabel, "Label", "Text", databinding.AsString(gqlsource.RecordValue(row, "approved")))
+			databinding.SetWidgetField(pluginApprovedLabel, "Label", "Text", pluginTrustWord(databinding.AsString(gqlsource.RecordValue(row, "approved"))))
 		},
 		Write: func(ctx context.Context, id string, fields map[string]any) error {
 			return PluginDetailRec.Update(ctx, id, fields)

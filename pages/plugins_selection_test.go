@@ -15,6 +15,7 @@ import (
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models/goread"
+	"example.com/garnish/app/projectwidgets"
 	"example.com/garnish/app/server/gqlsource"
 	"github.com/ricochet2200/glimmer/data"
 )
@@ -229,7 +230,9 @@ func pointSettingsAt(t *testing.T, url string) {
 // selectPlugin. Code never subscribes to Tree1 (dual-wiring would flag
 // it) — the wire is the selection's only owner.
 func TestTreeSelectionWire_ConfiguredInGlimmer(t *testing.T) {
-	doc, err := goread.ParseLenient("plugins.glimmer.go", catalog.New())
+	reg := catalog.New()
+	projectwidgets.RegisterAll(reg)
+	doc, err := goread.ParseLenient("plugins.glimmer.go", reg)
 	if err != nil {
 		t.Fatalf("parse plugins page: %v", err)
 	}

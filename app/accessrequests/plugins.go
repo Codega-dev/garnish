@@ -37,12 +37,11 @@ type Group struct {
 }
 
 // PluginSummary loads one plugin's access summary: the declared manifest
-// from its registration row, the templates it ships, the open request
-// parsed from its status message, and the granted/pending split read off
-// its plugin:<name> role.
+// from its registration row, the templates it ships, its open request, and
+// the granted/pending split read off its plugin:<name> role.
 func (c *Client) PluginSummary(ctx context.Context, pluginName string) (*PluginSummary, error) {
 	data, err := c.query(ctx,
-		`{ plugins(filter: {name: {_eq: `+gqlStr(pluginName)+`}}) { name status statusMessage declaredPermissions declaredRoles } }`, nil)
+		`{ plugins(filter: {name: {_eq: `+gqlStr(pluginName)+`}}) { name status statusMessage identity declaredPermissions declaredRoles } }`, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +62,9 @@ func (c *Client) PluginSummary(ctx context.Context, pluginName string) (*PluginS
 		Declared:      parseGrants(jsonText(p["declaredPermissions"])),
 		Templates:     parseTemplates(jsonText(p["declaredRoles"])),
 		OpenRequestID: parseOpenRequest(asString(p["statusMessage"])),
+	}
+	if sum.OpenRequestID == "" {
+		sum.OpenRequestID = c.openPluginRequestID(ctx, asString(p["identity"]))
 	}
 	held, err := c.roleGrantsByName(ctx, "plugin:"+pluginName)
 	if err != nil {
@@ -111,6 +113,27 @@ func parseTemplates(raw string) []RoleTemplate {
 		return nil
 	}
 	return out
+}
+
+// openPluginRequestID finds the open request the server filed for a
+// plugin's account. The status message links it only while the status is
+// needs-permissions; a needs-schema plugin has a request too, and its
+// message says something else. A caller who may not read the requests gets
+// "", the same as none open, so the rest of the summary still loads.
+func (c *Client) openPluginRequestID(ctx context.Context, identity string) string {
+	if strings.TrimSpace(identity) == "" {
+		return ""
+	}
+	open, err := c.ListRequests(ctx, "requested")
+	if err != nil {
+		return ""
+	}
+	for _, r := range open {
+		if r.Origin == "plugin" && r.PrincipalID == identity {
+			return r.ID
+		}
+	}
+	return ""
 }
 
 // parseOpenRequest reads the open request id the server links in the

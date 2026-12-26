@@ -159,26 +159,70 @@ func TestGrantsRequestNoTargetsHidesExtend(t *testing.T) {
 	}
 }
 
-// A plugin request card offers two actions with the plugin's current
-// grants beside the asked ones: approve extends plugin:<name>, deny
-// drops the request.
-func TestPluginRequestCardTwoActionsWithCurrent(t *testing.T) {
+// A plugin request card offers Approve and Deny and no role to pick: the
+// permissions can only go to the plugin's own role, which the card says.
+func TestPluginRequestCardNeedsNoRole(t *testing.T) {
 	card := newAccessCardForTest(t)
 	card.SetRequest(pluginRequest(), grantTargets())
 
-	for _, id := range []string{"btnExtend", "btnDeny", "cardCurrent"} {
+	for _, id := range []string{"btnApproveMembership", "btnDeny", "cardCurrent"} {
 		w := core.FindByID(card, id)
 		if w == nil || !w.Base().IsVisible() {
 			t.Errorf("%s hidden on a plugin request, want visible", id)
 		}
 	}
-	for _, id := range []string{"btnApproveMembership", "btnNewRole"} {
+	for _, id := range []string{"btnExtend", "cardRolePicker", "btnNewRole"} {
 		if w := core.FindByID(card, id); w != nil && w.Base().IsVisible() {
 			t.Errorf("%s visible on a plugin request, want hidden", id)
 		}
 	}
-	if got := cardLabel(t, card, "cardCurrent").Text; !strings.Contains(got, "holds") {
-		t.Errorf("current-grants ink = %q, want the holds column", got)
+	if got := cardLabel(t, card, "cardCurrent").Text; !strings.Contains(got, "own role") {
+		t.Errorf("ink = %q, want the plugin's own role named", got)
+	}
+}
+
+// A long permission list scrolls inside its table instead of pushing the
+// decision out of the dialog.
+func TestLongGrantListKeepsTheDecisionInView(t *testing.T) {
+	card := newAccessCardForTest(t)
+	req := pluginRequest()
+	for len(req.Grants) < 30 {
+		req.Grants = append(req.Grants, req.Grants[0])
+	}
+	card.SetRequest(req, nil)
+	limit := theme.Active().Tokens.Space(80)
+	sz := card.Measure(render.Constraints{MaxW: 552})
+	card.Layout(render.Rect{W: 552, H: sz.H})
+	if got := core.FindByID(card, "cardGrantsTree").Bounds().H; got > limit {
+		t.Errorf("permission table is %d tall, want at most %d", got, limit)
+	}
+}
+
+// A finished request offers no decision, whatever its shape.
+func TestFinishedRequestOffersNoDecision(t *testing.T) {
+	card := newAccessCardForTest(t)
+	for _, req := range []accessrequests.Request{roleRequest(), grantsRequest(), pluginRequest()} {
+		req.State = accessrequests.StateApproved
+		card.SetRequest(req, grantTargets())
+		if w := core.FindByID(card, "cardModes"); w.Base().IsVisible() {
+			t.Errorf("%s: decisions show on an approved request", req.ID)
+		}
+	}
+}
+
+// The permission and comment tables put each value under its own header:
+// Texts is indexed by column, the first column included.
+func TestRequestTablesFillTheirColumns(t *testing.T) {
+	card := newAccessCardForTest(t)
+	req := grantsRequest()
+	req.Comments = []accessrequests.Comment{{Author: "ada", Body: "for the audit"}}
+	card.SetRequest(req, nil)
+	for id, want := range map[string]string{"cardGrantsTree": "invoices|audit", "cardComments": "ada|for the audit"} {
+		tree, _ := core.FindByID(card, id).(*inputs.Tree)
+		nodes := tree.VisibleNodes()
+		if len(nodes) != 1 || strings.Join(nodes[0].Texts, "|") != want {
+			t.Errorf("%s rows = %v, want one row %q", id, nodes, want)
+		}
 	}
 }
 
