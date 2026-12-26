@@ -61,7 +61,8 @@ var (
 // falls back to generic shells; nil resolver keeps placeholder embeds).
 type Config struct {
 	DocID string
-	// Channel is the relay channel; "" means `doc.`+DocID. A host whose paths
+	// Channel is the relay channel, without what ChannelName adds; "" means
+	// `doc.`+DocID. A host whose paths
 	// name more than one document (a draft and the published page) gives each
 	// its own channel, and a ReadSaved that reads the same one back.
 	Channel      string
@@ -156,6 +157,13 @@ type epochRef struct {
 	sender string
 }
 
+// ChannelName is the relay channel that people who co-edit on base meet on: base,
+// and the version of glimmer's edits behind it (editors.ErrOtherVersion). Two builds
+// that name the parts of a document differently must not hear each other: each would
+// miss edits of the other and then save over them. A grant names what a channel
+// starts with (`doc.wiki.*`), so it holds for every version.
+func ChannelName(base string) string { return base + "#e3" }
+
 // New binds (but does not start) a Session. Start hooks the log and, when
 // a Relay is configured, resolves identity and opens the transport.
 func New(cfg Config) *Session {
@@ -165,7 +173,7 @@ func New(cfg Config) *Session {
 	}
 	return &Session{
 		cfg:          cfg,
-		channel:      channel,
+		channel:      ChannelName(channel),
 		ed:           cfg.Editor,
 		log:          cfg.Log,
 		seen:         map[opKey]struct{}{},

@@ -104,9 +104,9 @@ func TestCollabChannel(t *testing.T) {
 		hook func(string) string
 		want string
 	}{
-		{"default", nil, "doc./a.md"},
-		{"host", func(path string) string { return "draft7." + path }, "draft7./a.md"},
-		{"empty answer", func(string) string { return "" }, "doc./a.md"},
+		{"default", nil, "doc./a.md#e3"},
+		{"host", func(path string) string { return "draft7." + path }, "draft7./a.md#e3"},
+		{"empty answer", func(string) string { return "" }, "doc./a.md#e3"},
 	} {
 		if got := channels(tc.hook); len(got) != 1 || got[0] != tc.want {
 			t.Errorf("%s: channels = %q, want [%s]", tc.name, got, tc.want)
