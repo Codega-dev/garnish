@@ -698,3 +698,98 @@ func TestCheckHandCompose_gqlsourceTimeAddNotReported(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckHandCompose_skipsStringSetBody pins the signature narrowing for
+// SetBody: a SetBody(string) call (Notice.SetBody) is recorded non-widget
+// while a SetBody(core.Widget) call (Accordion.SetBody) is not. The
+// once-per-process cache means a fixture module cannot go through
+// CheckHandCompose, so the resolver is asked directly. The fixture dir is
+// passed uncleaned (containing "..") so the recording must still be found
+// under the finding's normalised file path.
+func TestCheckHandCompose_skipsStringSetBody(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	glimmerRoot := filepath.Join(garnishRoot, "..", "glimmer")
+
+	dir := t.TempDir()
+	// Copy garnish's go.sum so the load works offline.
+	sum, err := os.ReadFile(filepath.Join(garnishRoot, "go.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.sum"), sum, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The indirect requires the resolver needs are the ones glimmer's
+	// inputs package pulls in; copying garnish's go.sum alone is not enough
+	// for a readonly go.mod.
+	goMod := "module example.com/fixture\n\ngo 1.27.0\n\n" +
+		"require github.com/ricochet2200/glimmer v0.0.0\n\n" +
+		"require (\n\tgithub.com/go-text/typesetting v0.3.5 // indirect\n\tgolang.org/x/image v0.47.0 // indirect\n\tgolang.org/x/sys v0.49.0 // indirect\n)\n\n" +
+		"replace github.com/ricochet2200/glimmer => " + glimmerRoot + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := `package fixture
+
+import (
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
+type textBody struct{}
+
+func (t *textBody) SetBody(body string) {}
+
+func show(n *textBody, acc *inputs.Accordion, w core.Widget) {
+	n.SetBody("hello")
+	acc.SetBody(w)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "fixture.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stringLine := composeCallLine(t, filepath.Join(dir, "fixture.go"), `n.SetBody("hello")`)
+	widgetLine := composeCallLine(t, filepath.Join(dir, "fixture.go"), "acc.SetBody(w)")
+
+	// Uncleaned form: the module root reached through "..".
+	unclean := filepath.Join(dir, "sub", "..")
+	nonWidget := resolveComposeReceiverTypes([]string{unclean}, map[string]bool{"SetBody": true})
+	if nonWidget == nil {
+		t.Fatal("resolveComposeReceiverTypes returned nil for the fixture module")
+	}
+	key := normalizeComposePath(filepath.Join(dir, "fixture.go"))
+	if !nonWidget[key][stringLine] {
+		t.Errorf("SetBody(string) at %s:%d not recorded non-widget (keys: %v)", key, stringLine, nonWidget)
+	}
+	if nonWidget[key][widgetLine] {
+		t.Errorf("SetBody(core.Widget) at %s:%d recorded non-widget — widget-attaching calls must stay flagged", key, widgetLine)
+	}
+}
+
+// TestHandComposeDraftBarNotReported pins that wikipage/draft_bar.go's
+// text.SetBody(n.text) — Notice.SetBody(string) — is not reported, with a
+// cleaned root and with an uncleaned one (filepath.Join(garnishRoot,
+// "conformance", ".."), not passed through filepath.Clean).
+func TestHandComposeDraftBarNotReported(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	garnishRoot := filepath.Dir(cwd) // .../garnish/conformance -> .../garnish
+	path := filepath.Join(garnishRoot, "wikipage", "draft_bar.go")
+	line := composeCallLine(t, path, "text.SetBody(n.text)")
+
+	for _, root := range []string{garnishRoot, filepath.Join(garnishRoot, "conformance", "..")} {
+		cfg := DefaultConfig(filepath.Join(root, "..", "glimmer"), root)
+		for _, f := range CheckHandCompose(cfg) {
+			if f.Rule == ruleHandCompose && normalizeComposePath(f.File) == normalizeComposePath(path) && f.Line == line {
+				t.Errorf("hand-compose finding at %s:%d for root %q: %+v", path, line, root, f)
+			}
+		}
+	}
+}
