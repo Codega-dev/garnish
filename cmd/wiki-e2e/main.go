@@ -10,8 +10,13 @@
 // Postgres server it may create databases on, see OMNI_E2E_DATABASE_URL there.
 //
 // With a command it runs that instead, for another application on wikipage: here, in
-// this program's own environment, with the server's details in GARNISH_WIKI_E2E
-// (package wikireal reads them).
+// this program's own environment.
+//
+// Once the server is up, this program writes a handoff file at
+// <user cache dir>/garnish-wiki-e2e/server.json, holding the path of the
+// file with the server's details in "details" and the folder for pictures
+// of the pages in "shots"; package wikireal reads it, and skips when it is
+// absent. The handoff file is removed when this program ends.
 //
 // **invariant:** nothing is left behind, whatever happens. The tests run in a home
 // folder of their own inside a temporary one. omni's test ends when it is told to,
@@ -30,6 +35,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -101,21 +107,40 @@ func e2e(ctx context.Context, omni, shots, run string, command []string) (err er
 	defer func() { err = errors.Join(err, stopServer(err != nil)) }()
 	fmt.Printf("the server is up after %v\n", time.Since(began).Round(time.Second))
 
-	theirs := []string{wikireal.Env + "=" + details, wikireal.ShotsEnv + "=" + shots}
+	home := filepath.Join(tmp, "home")
+	if len(command) == 0 {
+		if err := os.Mkdir(home, 0o700); err != nil {
+			return err
+		}
+	}
+	var handoff string
+	if len(command) > 0 {
+		dir, err := platform.UserCacheDir()
+		if err != nil {
+			return err
+		}
+		handoff = wikireal.HandoffFile(dir)
+	} else {
+		own, err := platform.UserCacheDir()
+		if err != nil {
+			return err
+		}
+		handoff = wikireal.HandoffFile(childrenCacheDir(runtime.GOOS, home, own))
+	}
+	if err := writeHandoff(handoff, wikireal.Handoff{Details: details, Shots: shots}); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.Remove(handoff)) }()
 	if len(command) > 0 {
 		cmd := exec.CommandContext(ctx, command[0], command[1:]...)
-		cmd.Env, cmd.Stdout, cmd.Stderr = append(platform.Environ(), theirs...), os.Stdout, os.Stderr
+		cmd.Env, cmd.Stdout, cmd.Stderr = platform.Environ(), os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("%s: %w", command[0], err)
 		}
 		fmt.Printf("done after %v\n", time.Since(began).Round(time.Second))
 		return nil
 	}
-	home := filepath.Join(tmp, "home")
-	if err := os.Mkdir(home, 0o700); err != nil {
-		return err
-	}
-	env := append(append(platform.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache")), theirs...)
+	env := append(platform.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"))
 	for _, pkg := range packages {
 		cmd := exec.CommandContext(ctx, bin(pkg), "-test.run", run, "-test.v", "-test.count=1", "-test.timeout", testsWithin.String())
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = filepath.Join(root, pkg), env, os.Stdout, os.Stderr
@@ -125,6 +150,32 @@ func e2e(ctx context.Context, omni, shots, run string, command []string) (err er
 	}
 	fmt.Printf("done after %v\n", time.Since(began).Round(time.Second))
 	return nil
+}
+
+// childrenCacheDir is the cache directory the test binaries resolve through
+// Go's os.UserCacheDir, given the HOME and XDG_* values e2e gives them and
+// wiki-e2e's own cache directory.
+func childrenCacheDir(goos, home, own string) string {
+	switch goos {
+	case "darwin", "ios":
+		return filepath.Join(home, "Library", "Caches")
+	case "windows", "plan9":
+		return own
+	default:
+		return filepath.Join(home, ".cache")
+	}
+}
+
+// writeHandoff writes h as JSON at path, creating parent directories.
+func writeHandoff(path string, h wikireal.Handoff) error {
+	raw, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, raw, 0o600)
 }
 
 func in(dir, name string, args ...string) *exec.Cmd {
