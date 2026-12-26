@@ -233,7 +233,7 @@ func (q *keyedQueue) drain(key string) {
 }
 
 func (p *TicketDiscussion) fail(msg string) {
-	p.alert.SetBody(msg)
+	p.alert.Body = msg
 	p.alert.SetVisible(true)
 	p.Repaint()
 }

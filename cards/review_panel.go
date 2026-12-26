@@ -8,6 +8,7 @@ import (
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
@@ -61,6 +62,49 @@ type ReviewPanel struct {
 	// (hidden until shown), so repeated EnsureZoom calls must not stack
 	// a second subscription behind the first.
 	zoomWired bool
+
+	evidenceSlot *singleWidgetSlot
+	liveASlot    *singleWidgetSlot
+	liveBSlot    *singleWidgetSlot
+}
+
+// singleWidgetSlot is a stamped single-widget slot: a Container bound to a
+// zero-or-one-row pickerRowsSource whose item template returns the widget
+// currently assigned to the slot. Setting a widget reseeds the source with
+// one row (nil reseeds it empty); Page completes synchronously, so the
+// host's children reflect the change as soon as the setter returns.
+type singleWidgetSlot struct {
+	host   *inputs.Container
+	src    *pickerRowsSource
+	widget core.Widget
+}
+
+// bind attaches the source binding once.
+func (s *singleWidgetSlot) bind() {
+	if s == nil || s.host == nil || s.src != nil {
+		return
+	}
+	s.src = &pickerRowsSource{}
+	s.host.SetSource(s.src, s.item)
+}
+
+// item is the slot's item template: the single stamped instance is the
+// slot's current widget itself.
+func (s *singleWidgetSlot) item() (core.Widget, func(data.Row)) {
+	if s.widget == nil {
+		return nil, nil
+	}
+	return s.widget, func(data.Row) {}
+}
+
+// set reseeds the slot to w (one row) or empty (nil).
+func (s *singleWidgetSlot) set(w core.Widget) {
+	if s == nil || s.host == nil {
+		return
+	}
+	s.bind()
+	s.widget = w
+	s.src.Reseed(w != nil)
 }
 
 func init() {
@@ -106,6 +150,18 @@ func NewReviewPanel() *ReviewPanel {
 	if sw, ok := core.FindByID(panel, "review-marks").(*inputs.ButtonGroup); ok {
 		sw.SetStretch(0, 0)
 		sw.SetSwitchOn(true)
+	}
+	if panel.evidence != nil {
+		panel.evidenceSlot = &singleWidgetSlot{host: panel.evidence}
+		panel.evidenceSlot.bind()
+	}
+	if host, ok := core.FindByID(panel, "review-live-a").(*inputs.Container); ok {
+		panel.liveASlot = &singleWidgetSlot{host: host}
+		panel.liveASlot.bind()
+	}
+	if host, ok := core.FindByID(panel, "review-live-b").(*inputs.Container); ok {
+		panel.liveBSlot = &singleWidgetSlot{host: host}
+		panel.liveBSlot.bind()
 	}
 	chatpanel.ComposerTooltips(panel.chat)
 	return panel
@@ -314,22 +370,6 @@ func (panel *ReviewPanel) SetTitle(title string) {
 	}
 }
 
-// setSingleChild swaps a host container's body for at most one widget: the
-// evicted children unmount exactly as a child-list removal would (FireUnmount,
-// then cut the parent link), and the replacement arrives through SetChildren,
-// so the swap owns no child-list mutation of its own. Nil clears the host.
-func setSingleChild(host *inputs.Container, w core.Widget) {
-	for _, ch := range host.Children() {
-		core.FireUnmount(ch)
-		ch.SetParent(nil)
-	}
-	if w != nil {
-		host.SetChildren([]core.Widget{w})
-	} else {
-		host.SetChildren(nil)
-	}
-}
-
 // SetEvidence shows staged content in the evidence slot and hides the image
 // pair, or restores the pair when passed nil. It is the swap target hosts
 // use to exchange the panel's body — answering a ticket replaces the staged
@@ -338,7 +378,10 @@ func (panel *ReviewPanel) SetEvidence(w core.Widget) {
 	if panel.evidence == nil {
 		return
 	}
-	setSingleChild(panel.evidence, w)
+	if panel.evidenceSlot == nil {
+		panel.evidenceSlot = &singleWidgetSlot{host: panel.evidence}
+	}
+	panel.evidenceSlot.set(w)
 	if panel.images != nil {
 		panel.images.Base().SetVisible(w == nil)
 	}
@@ -613,15 +656,13 @@ func (panel *ReviewPanel) SetFinding(finding, oracle, votes string) {
 	}
 }
 
-// SetPremise writes the evidence premise label above the card body, creating
-// it once when missing (claims and text modes share one label), and shows it.
+// SetPremise writes the evidence premise label above the card body and shows
+// it. The label is declared in Build; a missing label (a designer renamed it)
+// is a no-op.
 func (panel *ReviewPanel) SetPremise(s string) {
 	lbl, ok := core.FindByID(panel, "review-premise").(*inputs.Label)
 	if !ok {
-		lbl = inputs.NewLabel("review-premise", "")
-		lbl.Wrap = true
-		kids := append([]core.Widget{lbl}, panel.Children()...)
-		panel.Base().SetChildren(kids)
+		return
 	}
 	lbl.SetText(s)
 	lbl.Base().SetVisible(true)
@@ -802,7 +843,17 @@ func (panel *ReviewPanel) SetLiveSlot(slot string, w core.Widget) {
 		return
 	}
 	host.SetLayout(layout.NewVerticalLayout(0))
-	setSingleChild(host, w)
+	if slot == "b" {
+		if panel.liveBSlot == nil {
+			panel.liveBSlot = &singleWidgetSlot{host: host}
+		}
+		panel.liveBSlot.set(w)
+	} else {
+		if panel.liveASlot == nil {
+			panel.liveASlot = &singleWidgetSlot{host: host}
+		}
+		panel.liveASlot.set(w)
+	}
 	host.SetVisible(w != nil)
 	if img, ok := core.FindByID(panel, imgID).(*inputs.Image); ok {
 		img.SetVisible(w == nil)
@@ -811,6 +862,13 @@ func (panel *ReviewPanel) SetLiveSlot(slot string, w core.Widget) {
 
 // LiveSlot returns the live widget hosted in a column, if any.
 func (panel *ReviewPanel) LiveSlot(slot string) core.Widget {
+	if slot == "b" {
+		if panel.liveBSlot != nil {
+			return panel.liveBSlot.widget
+		}
+	} else if panel.liveASlot != nil {
+		return panel.liveASlot.widget
+	}
 	hostID := "review-live-a"
 	if slot == "b" {
 		hostID = "review-live-b"

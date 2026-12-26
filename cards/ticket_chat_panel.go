@@ -100,10 +100,11 @@ type TicketChatPanel struct {
 	ticketsPolledAt time.Time
 	// ticketsRefreshDue asks Update to re-read the ids after the hosted
 	// Chat has drained its queues this frame (a built-in chunk lands there,
-	// not in pendingUI). ticketsCheckUntil keeps re-reading them each frame
+	// not in pendingUI). ticketsChangedAt keeps re-reading them each frame
 	// for a moment after a bound-source change, while its re-page lands.
+	// The zero value means no settle window is armed.
 	ticketsRefreshDue bool
-	ticketsCheckUntil time.Time
+	ticketsChangedAt  time.Time
 	ticketsSrcUnsub   func()
 	// ticketsExec substitutes the loader's GraphQL executor in tests; nil
 	// uses a client over the panel's endpoint and token.
@@ -1104,7 +1105,7 @@ func (p *TicketChatPanel) teardown() {
 		p.ticketsSrcUnsub()
 		p.ticketsSrcUnsub = nil
 	}
-	p.ticketsCheckUntil = time.Time{}
+	p.ticketsChangedAt = time.Time{}
 	p.header = nil
 	p.title, p.desc = "", ""
 	p.sessionMode = false
@@ -1182,10 +1183,10 @@ func (p *TicketChatPanel) watchTicketsOf(src *ticketchat.TicketChatSource) {
 		p.ticketsSrcUnsub()
 	}
 	p.ticketsSrcUnsub = src.Changes().Subscribe(func(data.Change[inputs.ChatMessage]) {
-		p.ticketsCheckUntil = time.Now().Add(ticketsSettle)
+		p.ticketsChangedAt = time.Now()
 	})
 	// Binding re-pages the transcript without a change event.
-	p.ticketsCheckUntil = time.Now().Add(ticketsSettle)
+	p.ticketsChangedAt = time.Now()
 }
 
 // updateTickets is the strip's per-frame step, run by Update after the
@@ -1197,9 +1198,9 @@ func (p *TicketChatPanel) updateTickets() {
 		p.ticketsRefreshDue = false
 		p.refreshTickets()
 	}
-	if !p.ticketsCheckUntil.IsZero() {
-		if time.Now().After(p.ticketsCheckUntil) {
-			p.ticketsCheckUntil = time.Time{}
+	if !p.ticketsChangedAt.IsZero() {
+		if time.Since(p.ticketsChangedAt) > ticketsSettle {
+			p.ticketsChangedAt = time.Time{}
 		}
 		p.refreshTickets()
 	}

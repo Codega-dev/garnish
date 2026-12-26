@@ -261,8 +261,8 @@ func ticketsDetailShot(readOnly bool) core.Widget {
 		d.Client = func() *gql.Client { return gql.New(srvDetail.URL, "shot-key") }
 		d.SetRecordID("")
 		d.SetRow(open.Record)
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
+		start := time.Now()
+		for time.Since(start) < 5*time.Second {
 			d.Update()
 			if shotDetailSettled(d) {
 				break
@@ -278,8 +278,8 @@ func ticketsDetailShot(readOnly bool) core.Widget {
 	// card stays offline (autoconnect is off).
 	page.ticketChat.Discussion().SetSource(inputs.NewSampleCommentSource(time.Now()))
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	start := time.Now()
+	for time.Since(start) < 5*time.Second {
 		page.refreshDetailHeader()
 		if l, _ := core.FindByID(page, "ticket-detail-description").(*inputs.Label); l != nil && strings.Contains(l.Text, "Waiting to be claimed") {
 			break
