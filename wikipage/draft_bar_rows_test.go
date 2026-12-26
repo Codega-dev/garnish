@@ -18,7 +18,8 @@ func TestDraftBarNoticeRows(t *testing.T) {
 		return n
 	}
 	show := func(n *notice) {
-		r.p.bar.show(n)
+		r.p.general = n // sync re-shows the bar's notice on every frame, so keep it
+		r.p.sync()
 		r.frame()
 	}
 
