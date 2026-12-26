@@ -139,11 +139,14 @@ func (p *Page) openNew(folder, title string, asFolder bool) {
 		p.openEdit()
 		return
 	}
-	folder = p.folderShown(folder)
+	folder = p.wiki.RowFolder(folder, p.ref)
 	p.creates = folder
 	where := "It goes at the top level."
 	if folder != p.wiki.HomeFolder() {
 		where = "It goes in “" + p.folderTitle(folder) + "”."
+	}
+	if p.wiki.HasGuides(p.ref) {
+		where += " Until a guide has it, readers find it only by search and by links."
 	}
 	p.label("wiki-new-where", where)
 	p.label("wiki-new-error", "")

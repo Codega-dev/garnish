@@ -45,6 +45,18 @@ func (p *Page) savePDF() {
 	})
 }
 
+// saveGuidePDF saves a whole guide as a PDF, as its pages are saved.
+func (p *Page) saveGuidePDF(g wikifs.Guide) {
+	p.opts.Notify.Progress(pdfTopic, "Making the PDF of “"+g.Title+"”…")
+	p.view.GuidePDF(g, func(name string, data []byte, err error) {
+		if err != nil {
+			p.opts.Notify.Error(pdfTopic, "The PDF was not made: "+plain(err))
+			return
+		}
+		p.keepPDF(name, data)
+	})
+}
+
 func (p *Page) keepPDF(name string, data []byte) {
 	if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"

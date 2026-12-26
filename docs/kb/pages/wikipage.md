@@ -100,6 +100,27 @@ The languages of a page are asked for once it is in front (`wiki.languages`), an
 all in a wiki with one. A role from before that handler loses the notices and, on
 switching, the way to the translation: the front page of the language is shown then.
 
+## Guides
+
+In a wiki with guide files
+([omni's rules](../../../../omni/docs/kb/plugins/wiki/wiki.md#guide-files)) the page list
+is the guides: their sections and pages in their order, in the language shown.
+
+- **A section with a page of its own** opens it, as a folder does. A page that is in the
+  list twice opens from both rows, and the one that was clicked is marked.
+- **In a draft** a last row, "Not in a guide", has the other pages in their folders.
+  Readers get to those by a search, a link or an address.
+- **What a guide has stays where it is.** Its sections cannot be renamed, moved or
+  deleted here, and a page in a guide can be deleted but not moved: the guide names it by
+  its file, and guides are changed in the repository. The page says so.
+- **A new page** made in a section goes beside the section's first page, and is not in
+  the guide until its file has it. The dialog says so.
+- **Save "..." as PDF…** in the menu prints each guide that has the page in front, whole
+  and as it is saved, in the language shown.
+- **invariant:** the rows of a guide have paths of their own (`app/wikifs/guides.go`).
+  None reaches the server, a save or a tab: `WikiFS.RowPage` and `RowFolder` turn them
+  into pages and folders first.
+
 ## Drafts
 
 Published pages are read only. Edit asks for a draft to open or a new one.

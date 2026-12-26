@@ -458,25 +458,16 @@ const maxPDFBytes = 256 << 20
 //
 // **On a plugin from before that:** an error, since it wants to be told the group.
 func (v *View) PDF(p string, done func(name string, data []byte, err error)) {
-	w, c := v.w, v.w.current()
-	go func() {
-		name, data, err := w.readPDF(context.Background(), c, v.ref, strings.TrimPrefix(cleanPath(p), "/"))
-		w.enqueue(func() {
-			if err == nil && !w.bound(c) {
-				err = ErrServerSwitched
-			}
-			done(name, data, err)
-		})
-	}()
+	v.pdf(map[string]any{"path": strings.TrimPrefix(cleanPath(p), "/"), "draft": string(v.ref)}, done)
 }
 
-func (w *WikiFS) readPDF(ctx context.Context, c conn, ref files.Ref, rel string) (string, []byte, error) {
+func (w *WikiFS) readPDF(ctx context.Context, c conn, target map[string]any) (string, []byte, error) {
 	for again := true; ; again = false {
 		var a struct {
 			Name string `json:"name"`
 			URL  string `json:"url"`
 		}
-		if err := w.callWith(ctx, c, "pdf", nil, map[string]any{"path": rel, "draft": string(ref)}, &a); err != nil {
+		if err := w.callWith(ctx, c, "pdf", nil, target, &a); err != nil {
 			return "", nil, err
 		}
 		if a.URL == "" {

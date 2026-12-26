@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/garnish/docpage"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/clock"
@@ -148,6 +149,25 @@ var Scenes = map[string]func(*Stage){
 		s.page("d1", "/en/ropes.md")
 		s.until(func() bool { return s.p.languageNotice() != nil })
 	},
+	"guide": func(s *Stage) {
+		s.open("d1", "/en/deck/ropes.md")
+		fe := s.p.docs.Explorer()
+		for _, row := range [][2]string{{"Crew book", "On board"}, {"On board", "At night"}, {"At night", "The watch"}} {
+			s.until(func() bool {
+				in := false
+				for _, n := range fe.VisibleNodes() {
+					if n.Label == row[0] && !n.Expanded {
+						fe.Tree.ToggleExpand(n)
+					}
+					in = in || n.Label == row[1]
+				}
+				return in
+			})
+		}
+		if s.w < 600 {
+			s.p.docs.Show(docpage.PartFiles)
+		}
+	},
 	"signatures": func(s *Stage) {
 		s.srv.With(func() { s.srv.Signs = sceneSigns })
 		s.page("d1", "/about.md")
@@ -278,8 +298,9 @@ func (s *Stage) inGerman() {
 	s.until(func() bool { _, now := s.p.languages(); return now == "de" })
 }
 
-// languageScenes are the scenes of a wiki in three languages.
-var languageScenes = []string{"language", "language-menu", "not-translated"}
+// languageScenes are the scenes of a wiki in three languages, and the last one's menu is
+// a guide.
+var languageScenes = []string{"language", "language-menu", "not-translated", "guide"}
 
 func scenePagesInLanguages() map[string]string {
 	return map[string]string{
@@ -313,9 +334,25 @@ func Scene(name string, w, h int) *Page {
 	if slices.Contains(languageScenes, name) {
 		pages = scenePagesInLanguages()
 	}
+	if name == "guide" {
+		maps.Copy(pages, map[string]string{
+			"en/crew.md":       sceneDoc("Crew book", "For everybody on board."),
+			"en/visitor.md":    sceneDoc("Visitor guide", "Report at the gate."),
+			"en/deck/ropes.md": sceneDoc("Ropes on deck", "Coil them after use, with the sun.\n\n## Mooring\n\nTwo turns, then a hitch. See the [watch](/deck/watch/)."),
+			"en/deck/watch.md": sceneDoc("The watch", "Two people, four hours."),
+			"en/deck/night.md": sceneDoc("At night", "Lamps on."),
+			"en/deck/fire.md":  sceneDoc("Fire", "Call out first."),
+		})
+	}
 	s := &Stage{p: New(Options{App: "garnish-shots", ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
 	if slices.Contains(languageScenes, name) {
 		s.srv.Languages = []string{"en", "de", "fr"}
+	}
+	if name == "guide" {
+		s.srv.Guides = map[string]string{
+			"books/crew.manifest":    "# On board\ntides.md\ndeck/ropes.md\n## Night\n$ deck/night.md\ndeck/watch.md\n# Safety\ndeck/fire.md\n",
+			"books/visitor.manifest": "tides.md\n",
+		}
 	}
 	s.p.Wire(Binding{Endpoint: s.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}})
 	answer := make(chan struct{})
@@ -378,14 +415,19 @@ func (s *Stage) until(cond func() bool) {
 }
 
 func (s *Stage) page(ref files.Ref, path string) {
+	s.open(ref, path)
+	s.p.docs.Explorer().Tree.ToggleExpand(s.p.docs.Explorer().VisibleNodes()[len(s.p.docs.Explorer().VisibleNodes())-1])
+	s.until(func() bool { return len(s.p.docs.Explorer().VisibleNodes()) > 4 })
+}
+
+// open is page with the folders closed.
+func (s *Stage) open(ref files.Ref, path string) {
 	s.until(func() bool { return s.p.accessIn && s.p.draftsIn && s.p.active != "" })
 	if ref != s.p.ref {
 		s.p.OpenDraft(ref)
 	}
 	s.p.openPath(path, "")
 	s.until(func() bool { return s.p.active == path && s.p.PageTitle(path) != "" && s.p.pages() != nil })
-	s.p.docs.Explorer().Tree.ToggleExpand(s.p.docs.Explorer().VisibleNodes()[len(s.p.docs.Explorer().VisibleNodes())-1])
-	s.until(func() bool { return len(s.p.docs.Explorer().VisibleNodes()) > 4 })
 }
 
 func (s *Stage) typeText(text string) {

@@ -156,11 +156,3 @@ func (p *Page) olderText() string {
 	langs, _ := p.languages()
 	return "This translation is older than the " + p.languageName(langs[0].Code) + " page"
 }
-
-// folderShown is dir, or for the top of the page list the folder it stands for.
-func (p *Page) folderShown(dir string) string {
-	if dir == "/" {
-		return p.wiki.HomeFolder()
-	}
-	return dir
-}

@@ -39,6 +39,7 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `Author` | the signed-in person's id, who signs comments and co-edits | the operating system's user |
 | `AuthorName` | the name shown for an author's id | the id |
 | `ConfigureExplorer` | changes the explorer's editing hooks each time it is bound | the backend's own |
+| `RowFile` | says which file a row of the explorer opens | the row's own path |
 | `TabTitle` | names a tab | the file's name |
 | `Labels` | the words above the explorer, on its root and where no tab is open | Files, the root path, a hint |
 

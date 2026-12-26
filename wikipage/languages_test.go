@@ -16,11 +16,11 @@ func (r *rig) choose(name string) {
 	r.Helper()
 	r.until("the languages", func() bool { return r.visible("wiki-language") })
 	r.press("wiki-language")
-	r.pick(name)
+	r.pickLanguage(name)
 }
 
-// pick clicks a row of the menu of languages, which is open or about to be.
-func (r *rig) pick(name string) {
+// pickLanguage clicks a row of the menu of languages, which is open or about to be.
+func (r *rig) pickLanguage(name string) {
 	r.Helper()
 	m := r.p.bar.langs
 	r.until("the menu", m.IsOpen)
@@ -224,7 +224,7 @@ func TestTheLanguageOnAPhone(t *testing.T) {
 			r.clickAt(b.X+b.W/2, b.Y+b.H/2)
 		}
 	}
-	r.pick("English")
+	r.pickLanguage("English")
 	r.showing("/en/tides.md")
 }
 

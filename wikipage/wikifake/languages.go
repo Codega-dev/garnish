@@ -74,6 +74,9 @@ func (s *Server) tree(branch map[string]string, want string, files bool) map[str
 	}
 	if len(s.Languages) == 0 {
 		root("")
+		if len(s.Guides) > 0 && !files {
+			out["nodes"] = s.guideNodes(branch, "")
+		}
 		return out
 	}
 	lang := s.Languages[0]
@@ -92,6 +95,20 @@ func (s *Server) tree(branch map[string]string, want string, files bool) map[str
 		root("")
 		return out
 	}
+	out["nodes"] = s.folderNodes(branch, lang)
+	if len(s.Guides) > 0 {
+		out["nodes"] = s.guideNodes(branch, lang)
+	}
+	root(lang+"/", s.Languages[0]+"/", "")
+	return out
+}
+
+// folderNodes are the pages of a language, and those outside every language, in their
+// folders.
+func (s *Server) folderNodes(branch map[string]string, lang string) []map[string]any {
+	if lang == "" {
+		return nodes(branch, "")
+	}
 	rest := []map[string]any{}
 	for _, n := range nodes(branch, "") {
 		if f, _ := n["folder"].(string); !slices.Contains(s.Languages, f) {
@@ -100,9 +117,7 @@ func (s *Server) tree(branch map[string]string, want string, files bool) map[str
 	}
 	list := append(nodes(branch, lang+"/"), rest...)
 	slices.SortFunc(list, byTitle)
-	out["nodes"] = list
-	root(lang+"/", s.Languages[0]+"/", "")
-	return out
+	return list
 }
 
 // languages is wiki.languages' answer for the page at p.

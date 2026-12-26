@@ -229,6 +229,7 @@ func (p *Page) Wire(b Binding) {
 		ConfigureExplorer: p.configureExplorer,
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
+		RowFile:           func(e files.FileEntry) string { page, _ := p.wiki.RowPage(e, p.ref); return page },
 		Author:            func() string { return p.bind.Viewer.ID },
 		AuthorName:        p.personName,
 		OnReviewStatus:    p.sync,
@@ -478,12 +479,13 @@ func (p *Page) markRow() {
 	if p.active == "" || fe == nil || len(fe.SelectedNodes()) > 1 {
 		return
 	}
-	for _, n := range fe.VisibleNodes() {
+	// A page in several guides has several rows: the one that was clicked stays.
+	for _, n := range append(slices.Clone(fe.SelectedNodes()), fe.VisibleNodes()...) {
 		e, ok := fe.EntryForNode(n)
-		if ok && e.IsDir {
-			e.Path, ok = p.wiki.FolderPageAt(e.Path, p.ref)
+		if !ok {
+			continue
 		}
-		if ok && e.Path == p.active {
+		if page, ok := p.wiki.RowPage(e, p.ref); ok && page == p.active {
 			if !fe.IsSelected(n) {
 				fe.ClearSelection()
 				fe.Tree.Select(n)
@@ -674,16 +676,10 @@ func (p *Page) explorerClicked(ev *core.MouseEvent) {
 	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) {
 		return
 	}
-	e, ok := fe.EntryForNode(rows[i])
-	if !ok {
-		return
-	}
-	if !e.IsDir {
-		p.openPath(e.Path, "")
-		return
-	}
-	if own, ok := p.wiki.FolderPageAt(e.Path, p.ref); ok {
-		p.openPath(own, "")
+	if e, ok := fe.EntryForNode(rows[i]); ok {
+		if page, ok := p.wiki.RowPage(e, p.ref); ok {
+			p.openPath(page, "")
+		}
 	}
 }
 

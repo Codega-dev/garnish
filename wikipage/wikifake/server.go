@@ -82,6 +82,8 @@ type Server struct {
 	// Languages are the language folders (WIKI_LANGUAGE_FOLDERS), the default first;
 	// none for a wiki with one language.
 	Languages []string
+	// Guides are the guide files by path; none for a wiki whose menu is its folders.
+	Guides map[string]string
 	// Older are the translations that have not changed since their source did.
 	Older []string
 	// NoLinks answers wiki.page as the plugin did before it followed links.
@@ -463,6 +465,9 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 	case "image.save":
 		return s.saveImage(draft, req, caller)
 	case "pdf":
+		if guide := str(req, "guide"); guide != "" && s.Guides[guide] == "" {
+			return refusal{"NOT_FOUND", "wiki: page not found: " + guide}, nil
+		}
 		if s.PDFBytes != nil {
 			return map[string]any{"file_id": pdfID, "url": s.link("get", pdfID), "expires_at": s.linkEnd(), "name": "Page.pdf"}, nil
 		}

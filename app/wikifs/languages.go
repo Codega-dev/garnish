@@ -116,7 +116,7 @@ func (w *WikiFS) PageLanguages(ref files.Ref, p string, done func(PageLanguages,
 }
 
 // whole reports whether t has every page of the wiki.
-func (t *wikiTree) whole() bool { return len(t.langs) == 0 }
+func (t *wikiTree) whole() bool { return len(t.langs) == 0 && len(t.guides) == 0 }
 
 // lists reports whether the page at p is a row of dir under its own path.
 func (t *wikiTree) lists(dir, p string) bool {

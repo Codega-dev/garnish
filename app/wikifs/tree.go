@@ -28,6 +28,8 @@ type treeNode struct {
 	Folder   string     `json:"folder"`        // a folder's path, absent from an older plugin
 	Page     string     `json:"page"`          // a folder's own page, repo path
 	Shadowed string     `json:"shadowed_page"` // its index.md, when _index.md wins
+	Guide    string     `json:"guide"`         // the guide file it was made from
+	Unlisted bool       `json:"unlisted"`      // it holds the pages no guide has
 }
 
 // dirListing is one folder: its rows in the plugin's order and its own page.
@@ -48,6 +50,10 @@ type wikiTree struct {
 	// first; none in a wiki with one language.
 	lang  string
 	langs []Language
+	// rows are the pages of the guides' rows, and guides the guides each page is in
+	// (guides.go).
+	rows   map[string]string
+	guides map[string][]Guide
 }
 
 // home is the folder that "/" shows: the language's own in a wiki with languages.
@@ -97,6 +103,14 @@ func newPage(slug, title string, hidden bool) Page {
 func (t *wikiTree) add(dir string, depth int, nodes []treeNode) {
 	l := t.dirs[dir]
 	for _, n := range nodes {
+		if n.Guide != "" {
+			t.addGuide(l, n)
+			continue
+		}
+		if n.Unlisted {
+			t.addUnlisted(l, n, depth)
+			continue
+		}
 		folder := len(n.Children) > 0 || n.Slug == "" || isIndex(n.Slug)
 		if !folder {
 			name := path.Base(n.Slug) + ".md"
@@ -139,6 +153,10 @@ func (n treeNode) pageSlug() string {
 // pages, and whether any has a folder page and lacks them.
 func namesPages(nodes []treeNode) (yes, no bool) {
 	for _, n := range nodes {
+		if n.Guide != "" { // only a plugin that names them has guides, and any page may be in one
+			yes = true
+			continue
+		}
 		y, o := namesPages(n.Children)
 		yes = yes || y || n.Page != ""
 		no = no || o || (n.Page == "" && isIndex(n.Slug))
@@ -184,7 +202,7 @@ func (w *WikiFS) fetchTree(c conn, ref files.Ref, lang string, whole bool) (*wik
 		return nil, err
 	}
 	root := &dirListing{}
-	t := &wikiTree{dirs: map[string]*dirListing{"/": root}}
+	t := &wikiTree{dirs: map[string]*dirListing{"/": root}, rows: map[string]string{}, guides: map[string][]Guide{}}
 	if !whole {
 		t.lang, t.langs = out.Lang, out.Languages
 		for i := range t.langs {
@@ -415,8 +433,13 @@ func (w *WikiFS) mkdir(ref files.Ref, p string, done func(error)) {
 	dir := cleanPath(p)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if name, ok := strings.CutPrefix(dir, unlistedRow+"/"); ok {
+		dir = path.Join(w.menu.home(), name)
+	}
 	var err error
 	switch st := w.trees[ref]; {
+	case IsGuideRow(dir):
+		err = ErrGuideRow
 	case ref == "":
 		err = ErrNoDraft
 	case slices.Contains(w.folders[ref], dir), st != nil && st.fresh && st.tree.dir(dir) != nil:

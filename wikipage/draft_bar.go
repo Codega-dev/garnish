@@ -296,6 +296,9 @@ func (p *Page) menuItems() []menus.MenuItem {
 	if p.active != "" {
 		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory},
 			menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
+		for _, g := range p.wiki.GuidesOf(p.active, p.ref) {
+			items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
+		}
 	}
 	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.openDrafts})
 	if p.ref != "" {
