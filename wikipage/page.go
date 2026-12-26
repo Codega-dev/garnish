@@ -89,6 +89,7 @@ type Page struct {
 	creates string // the folder the New dialog creates in
 	review  reviewDialogs
 	chat    core.Widget
+	phone   phone
 
 	people map[string]string // names by user id, "" for an account without one
 	askMe  bool              // the person's own name is wanted
@@ -153,6 +154,16 @@ func New(opts Options) *Page {
 // the page before the host knows them. Call it before Wire.
 func (p *Page) SetOptions(o Options) {
 	p.opts = o
+	p.sync()
+}
+
+// OfferChat gives the page its "Ask the wiki" panel, or takes it away with nil, for a
+// host that learns only from the server whether there is one: Options.ChatPanel, later.
+func (p *Page) OfferChat(build func() core.Widget) {
+	if build == nil {
+		p.dropChat()
+	}
+	p.opts.ChatPanel = build
 	p.sync()
 }
 
@@ -301,6 +312,7 @@ func (p *Page) Find(query string) { p.openFind(query) }
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
 	p.dropSigning()
+	p.dropChat() // it shows what the person before asked
 	p.bind = b
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
 	p.wiki.Refused().Subscribe(p.refused.Publish)
@@ -698,6 +710,7 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 // clean URL, a slug or a path, with a heading after "#".
 func (p *Page) OpenHref(href string) {
 	p.start()
+	p.uncover()
 	p.openHrefFrom("/_index.md", href)
 }
 

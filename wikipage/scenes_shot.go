@@ -157,6 +157,22 @@ var Scenes = map[string]func(*Stage){
 		s.p.openDrafts()
 		s.until(func() bool { return s.p.review.draftView != nil && s.p.find("wiki-drafts-view").IsVisible() })
 	},
+	"find": func(s *Stage) {
+		s.page("", "/about.md")
+		s.p.Find("setup")
+	},
+	"chat": func(s *Stage) {
+		s.page("", "/about.md")
+		s.p.OfferChat(func() core.Widget {
+			chat := inputs.NewChat("chat")
+			chat.SetPlaceholder("Ask the wiki…")
+			chat.SetStretch(1, 1)
+			chat.AppendMessage(inputs.ChatRoleUser, "How long does the setup take?")
+			chat.AppendMessage(inputs.ChatRoleAssistant, "About ten minutes, says the [setup guide](/guides/setup/).")
+			return chat
+		})
+		s.p.toggleChat()
+	},
 	"history": func(s *Stage) {
 		s.srv.With(func() {
 			s.srv.History = []map[string]any{

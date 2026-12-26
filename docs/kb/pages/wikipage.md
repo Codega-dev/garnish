@@ -44,7 +44,7 @@ host.
 | Option | What it is for | Without it |
 |---|---|---|
 | `Notify` | passing messages | none show |
-| `ChatPanel` | the "Ask the wiki" drawer | no button |
+| `ChatPanel`, or `OfferChat` once the host knows | the "Ask the wiki" drawer | no button |
 | `Routes` | an address for every page | no addresses |
 | `ServedView` | draws the plugin's own drafts, history and signatures screens | the page's own, with the same ids, columns and commands |
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
@@ -57,6 +57,20 @@ people's names come from the plugin with each review (`people`) and draft
 (`creator_name`), so nobody needs a grant to read accounts. An account without a name
 is shown as Unnamed person. An id the plugin does not name (the account is gone, or the
 plugin is from before it sent names) is shown as Somebody.
+
+A host that learns only from the server whether there is a chat calls `OfferChat`, with
+nil to take it away. The panel is dropped, and its conversation with it, when another
+person is bound.
+
+## On a phone
+
+In a window narrower than `core.BreakpointSm` one part of the page shows at a time
+(see [docpage](docpage.md)), and:
+
+- the Drafts and Page history dialogs have their list above the rest, and with Find they
+  take the width there is;
+- "Ask the wiki" is in the ⋮ menu, so that the draft's name keeps its room. The chat
+  covers the page, with a button that closes it, and a link to a page closes it too.
 
 ## Drafts
 

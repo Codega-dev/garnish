@@ -3,9 +3,12 @@ package wikipage
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 // On a phone the document, the pages and the comments have the whole width in turn,
@@ -65,4 +68,82 @@ func TestNarrow(t *testing.T) {
 	if strings.TrimSpace(r.text("wiki-status")) == "" || r.visible("wiki-show-pages") || comments.Bounds().W != 320 {
 		t.Errorf("the bar or the comments (%v) are still a phone's", comments.Bounds())
 	}
+}
+
+// A phone's dialogs are inside the window with all they hold, and a wide page's are as
+// they were built.
+func TestNarrowDialogs(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	type look struct{ list, side render.Rect }
+	looks := func() map[string]look {
+		out := map[string]look{}
+		for name, show := range map[string]func(){"wiki-drafts": r.p.openDrafts, "wiki-history": r.p.openHistory} {
+			show()
+			r.quiet(300 * time.Millisecond)
+			out[name] = look{r.widget(name + "-list").Bounds(), r.widget(name + "-side").Bounds()}
+			for _, part := range []string{"-list", "-side", "-close"} {
+				if b := r.widget(name + part).Bounds(); b.W <= 0 || b.H <= 0 || b.X < 0 || b.Y < 0 || b.X+b.W > r.w || b.Y+b.H > r.h {
+					t.Errorf("in %dx%d %s is at %+v", r.w, r.h, name+part, b)
+				}
+			}
+			r.press(name + "-close")
+		}
+		return out
+	}
+	r.w, r.h = 1280, 800
+	r.quiet(100 * time.Millisecond)
+	wide := looks()
+	r.w, r.h = 390, 844
+	r.quiet(100 * time.Millisecond)
+	for name, l := range looks() {
+		if l.list.W < 300 || l.side.W != l.list.W || l.side.Y < l.list.Y+l.list.H {
+			t.Errorf("%s has its list at %+v and the rest at %+v", name, l.list, l.side)
+		}
+	}
+	r.p.Find("setup")
+	r.quiet(100 * time.Millisecond)
+	if b := r.widget("wiki-find-query").Bounds(); b.W < 300 || b.X+b.W > r.w {
+		t.Errorf("the search field is at %+v", b)
+	}
+	r.press("wiki-find-close")
+	r.w, r.h = 1280, 800
+	r.quiet(100 * time.Millisecond)
+	for name, l := range looks() {
+		if l != wide[name] {
+			t.Errorf("wide again, %s is %+v and was %+v", name, l, wide[name])
+		}
+	}
+}
+
+// On a phone the chat covers the page: its button is in the menu, it can be closed, and
+// following a link to a page shows the page.
+func TestNarrowChat(t *testing.T) {
+	r := open(t, setup{opts: Options{ChatPanel: func() core.Widget { return inputs.NewLabel("the-chat", "Ask me") }}})
+	r.showing("/_index.md")
+	covered := func() bool {
+		b := r.widget("wiki-chat-sheet").Bounds()
+		return b.X == 0 && b.W == r.w && !r.p.docs.IsVisible()
+	}
+	r.w = 390
+	r.until("the narrow bar", func() bool { return r.visible("wiki-show-pages") })
+	if r.visible("wiki-ask") {
+		t.Error("the button takes the draft picker's room")
+	}
+	r.menu("Ask the wiki")
+	r.until("the chat", covered)
+	r.press("wiki-chat-close")
+	r.until("the page again", func() bool { return !covered() && r.p.docs.IsVisible() && r.ed().Bounds().W > 300 })
+	r.menu("Ask the wiki")
+	r.until("the chat again", covered)
+	r.p.OpenHref("/about/")
+	r.showing("/about.md")
+	r.until("the page it leads to", func() bool { return !covered() && r.p.docs.IsVisible() })
+
+	r.menu("Ask the wiki")
+	r.until("the chat once more", covered)
+	r.w = 1280
+	r.until("both, side by side", func() bool {
+		return r.p.docs.IsVisible() && r.widget("wiki-chat-sheet").Bounds().W == 420 && r.visible("wiki-ask") && !r.visible("wiki-chat-close")
+	})
 }

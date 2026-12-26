@@ -5,6 +5,7 @@ package wikipage
 
 import (
 	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
 
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -26,6 +27,27 @@ func (page *Page) Build() {
 	catalog.ApplyVariant(wiki_chat_sheet, "Drawer", "Persistent")
 	wiki_chat_sheet.Anchor = inputs.DrawerRight
 	wiki_chat_sheet.Size = 420
+	wiki_chat_body := inputs.NewContainer("wiki-chat-body")
+	catalog.ApplyVariant(wiki_chat_body, "Container", "Plain")
+	wiki_chat_body.SetLayout(layout.NewVerticalLayout(0))
+	wiki_chat_body.SetStretch(1, 1)
+	wiki_chat_head := inputs.NewContainer("wiki-chat-head")
+	catalog.ApplyVariant(wiki_chat_head, "Container", "Plain")
+	wiki_chat_head.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	wiki_chat_head.SetLayoutCrossAlign(core.AlignCenter)
+	wiki_chat_head.SetVisible(false)
+	wiki_chat_head.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitMd), Top: theme.Active().Tokens.Space(theme.GapUnitTight), Right: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.GapUnitTight)}})
+	wiki_chat_head.SetStretch(1, 0)
+	wiki_chat_title := inputs.NewLabel("wiki-chat-title", "Ask the wiki")
+	wiki_chat_title.Typography = theme.UITextStyleTitle
+	wiki_chat_title.SetStretch(1, 0)
+	wiki_chat_head.AddChild(wiki_chat_title)
+	wiki_chat_close := inputs.NewButton("wiki-chat-close", "")
+	catalog.ApplyVariant(wiki_chat_close, "Button", "Icon")
+	wiki_chat_close.SetIconName("close")
+	wiki_chat_close.SetTooltip("Back to the page")
+	wiki_chat_head.AddChild(wiki_chat_close)
+	wiki_chat_body.AddChild(wiki_chat_head)
 	wiki_chat_slot := inputs.NewContainer("wiki-chat-slot")
 	catalog.ApplyVariant(wiki_chat_slot, "Container", "Plain")
 	wiki_chat_slot.SetLayout(layout.NewVerticalLayout(0))
@@ -35,7 +57,8 @@ func (page *Page) Build() {
 	wiki_chat_wait.SetHint("The chat is not available here.")
 	wiki_chat_wait.SetStretch(1, 1)
 	wiki_chat_slot.AddChild(wiki_chat_wait)
-	wiki_chat_sheet.AddChild(wiki_chat_slot)
+	wiki_chat_body.AddChild(wiki_chat_slot)
+	wiki_chat_sheet.AddChild(wiki_chat_body)
 	page.AddChild(wiki_chat_sheet)
 	wiki_dialogs := newDialogShelf()
 	wiki_new_dialog := dialogs.NewDialog("wiki-new-dialog")
@@ -272,6 +295,7 @@ func (page *Page) Build() {
 	page.AddChild(wiki_dialogs)
 
 	// Wires
+	wiki_chat_close.SubscribeClicked(func() { page.toggleChat() })
 	wiki_new_title.SubscribeSubmitted(func() { page.createPage() })
 	wiki_new_cancel.SubscribeClicked(func() { page.closeNew() })
 	wiki_new_ok.SubscribeClicked(func() { page.createPage() })

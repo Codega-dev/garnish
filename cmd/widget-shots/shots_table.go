@@ -396,6 +396,7 @@ func shotTable() []shot {
 		shot{name: "wikipage-not-live", w: 1180, h: 760, make: wikiScene("not-live", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-picture", w: 1180, h: 760, make: wikiScene("picture", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-cannot-sign", w: 1180, h: 760, make: wikiScene("cannot-sign", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-signing", w: 1180, h: 760, make: wikiScene("signing", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-draft-narrow", w: 860, h: 640, make: wikiScene("draft", 860, 640), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-reader-dark", w: 1180, h: 760, dark: true, make: wikiScene("reader", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-draft-dark", w: 1180, h: 760, dark: true, make: wikiScene("draft", 1180, 760), overlay: wikipage.SceneOverlay},
@@ -406,6 +407,14 @@ func shotTable() []shot {
 		shot{name: "wikipage-clash-dark", w: 1180, h: 760, dark: true, make: wikiScene("clash", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-findings-dark", w: 1180, h: 760, dark: true, make: wikiScene("findings", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-signatures-dark", w: 1180, h: 760, dark: true, make: wikiScene("signatures", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-signing-dark", w: 1180, h: 760, dark: true, make: wikiScene("signing", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-drafts-phone", w: 390, h: 844, make: wikiScene("drafts", 390, 844), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-drafts-phone-dark", w: 390, h: 844, dark: true, make: wikiScene("drafts", 390, 844), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-history-phone", w: 390, h: 844, make: wikiScene("history", 390, 844), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-history-phone-dark", w: 390, h: 844, dark: true, make: wikiScene("history", 390, 844), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-find-phone", w: 390, h: 844, make: wikiScene("find", 390, 844), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-signatures-phone", w: 390, h: 844, make: wikiScene("signatures", 390, 844), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-chat-phone", w: 390, h: 844, make: wikiScene("chat", 390, 844), overlay: wikipage.SceneOverlay},
 	)
 
 	// Route the drag-and-drop scenes into the DnD wiki section's asset folder

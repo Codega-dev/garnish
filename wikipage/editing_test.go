@@ -488,6 +488,41 @@ func TestAskTheWiki(t *testing.T) {
 	}
 }
 
+// What a person asked goes with them, and so does the panel when the host takes the
+// offer back.
+func TestTheChatGoesWithThePerson(t *testing.T) {
+	built, gone := 0, 0
+	r := open(t, setup{})
+	r.showing("/_index.md")
+	r.p.OfferChat(func() core.Widget {
+		built++
+		w := inputs.NewLabel("the-chat", "Ask me")
+		w.AddUnmountCancel(func() { gone++ })
+		return w
+	})
+	there := func() bool { return core.FindByID(r.p, "the-chat") != nil }
+	r.press("wiki-ask")
+	r.until("the chat", there)
+	same := r.p.bind
+	same.Token = "a new key"
+	r.p.Retarget(same)
+	if gone != 0 || !there() {
+		t.Error("the chat went with a new key for the same person")
+	}
+	other := r.p.bind
+	other.Token, other.Viewer = "another's", Viewer{ID: "somebody else"}
+	r.p.Retarget(other)
+	if gone != 1 || there() || !r.visible("wiki-ask") {
+		t.Errorf("another person: gone %d, still there %v, button %v", gone, there(), r.visible("wiki-ask"))
+	}
+	r.press("wiki-ask")
+	r.until("their own chat", there)
+	r.p.OfferChat(nil)
+	if built != 2 || gone != 2 || there() || r.visible("wiki-ask") {
+		t.Errorf("offer taken back: built %d, gone %d, still there %v, button %v", built, gone, there(), r.visible("wiki-ask"))
+	}
+}
+
 // The row of the page in front is the one selected in the explorer, however the
 // page came there.
 func TestTheExplorerFollowsThePage(t *testing.T) {

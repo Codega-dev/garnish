@@ -30,7 +30,8 @@ type Options struct {
 	// Notify shows the page's passing messages.
 	Notify notify.Func
 	// ChatPanel builds the panel of the "Ask the wiki" drawer, the first time it
-	// is opened. Nil hides the button.
+	// is opened, and again after another person signed in. Nil hides the button.
+	// OfferChat changes it later.
 	ChatPanel func() core.Widget
 	// Routes gives every page an address. Nil means pages have none.
 	Routes *Routes
