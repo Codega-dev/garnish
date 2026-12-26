@@ -278,6 +278,72 @@ func TestFiles(t *testing.T) {
 			ok(t, syscall.Rename(at("c"), at("d"))) // over an empty folder
 			want(t, at("d/b/x"), "x")
 		},
+		"swap": func(t *testing.T, dir string) {
+			at := func(name string) string { return filepath.Join(dir, name) }
+			swap := func(tmp string, old fs.FileInfo) bool {
+				t.Helper()
+				if tmp != "" {
+					write(t, at("tmp"), tmp)
+					tmp = at("tmp")
+				}
+				done, err := Swap(tmp, at("x"), old)
+				ok(t, err)
+				if _, err := os.Stat(at("tmp")); tmp != "" && (err == nil) == done {
+					t.Errorf("swapped %v, and the new file: %v", done, err)
+				}
+				return done
+			}
+			look := func() fs.FileInfo {
+				t.Helper()
+				info, err := os.Lstat(at("x"))
+				ok(t, err)
+				return info
+			}
+			if !swap("one", nil) {
+				t.Error("a new file was not put where there is none")
+			}
+			want(t, at("x"), "one")
+			if swap("two", nil) {
+				t.Error("a file was replaced where there should be none")
+			}
+			old := look()
+			write(t, at("x"), "TWO") // the same size, and perhaps the same millisecond
+			if swap("three", old) {
+				t.Error("a file was replaced that changed meanwhile")
+			}
+			old = look()
+			ok(t, os.Remove(at("x")))
+			if swap("three", old) || swap("", old) {
+				t.Error("a file that is gone was replaced")
+			}
+			write(t, at("x"), "TWO")
+			ok(t, os.Chtimes(at("x"), old.ModTime(), old.ModTime()))
+			if swap("three", old) {
+				t.Error("another file of the same size and time was replaced")
+			}
+			want(t, at("x"), "TWO")
+			if !swap("three", look()) {
+				t.Error("the file as it is was not replaced")
+			}
+			want(t, at("x"), "three")
+			if !swap("", look()) {
+				t.Error("the file as it is was not removed")
+			}
+			if !swap("", nil) {
+				t.Error("no file is no file")
+			}
+			ok(t, os.Mkdir(at("x"), 0o755))
+			if swap("four", nil) || swap("four", look()) {
+				t.Error("a folder was replaced")
+			}
+			ok(t, os.Remove(at("x")))
+			if done, err := Swap(at("no"), at("x"), nil); err == nil || done {
+				t.Errorf("swapped in a file that is not there: %v %v", done, err)
+			}
+			if done, err := Swap("", at("no/x"), nil); err == nil || done {
+				t.Errorf("a folder that is not there: %v %v", done, err)
+			}
+		},
 		"a file removed or renamed while open": func(t *testing.T, dir string) {
 			p := filepath.Join(dir, "x")
 			write(t, p, "abc")

@@ -5,6 +5,7 @@ package projectfs
 import (
 	"context"
 	"errors"
+	"io/fs"
 )
 
 // Supported reports whether there is a file system of the browser.
@@ -30,6 +31,12 @@ func LastError() error { return nil }
 
 // SetUnsent does nothing on native builds.
 func SetUnsent(bool) {}
+
+// SetUnsaved does nothing on native builds.
+func SetUnsaved(bool) {}
+
+// Swap fails with errors.ErrUnsupported on native builds.
+func Swap(string, string, fs.FileInfo) (bool, error) { return false, errors.ErrUnsupported }
 
 // OnChange never calls fn on native builds.
 func OnChange(fn func()) (stop func()) { return func() {} }

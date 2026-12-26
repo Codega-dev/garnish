@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"sync"
+	"syscall"
 	"syscall/js"
 )
 
@@ -80,6 +82,47 @@ func SetUnsent(unsent bool) {
 	if Supported() {
 		script.Call("setUnsent", unsent)
 	}
+}
+
+// SetUnsaved tells whether the app holds edits that are in no file yet, wherever they
+// belong. While it does, closing the tab makes the browser ask first.
+func SetUnsaved(unsaved bool) {
+	if Supported() {
+		script.Call("setUnsaved", unsaved)
+	}
+}
+
+// Swap puts the file at tmp in the place of the one at path, or removes path when tmp is
+// "", if path is still the file that old describes (nil: there is none), and reports
+// whether it was. Looking and replacing are one step: no other os call of this program
+// comes in between, which os.Lstat and os.Rename cannot promise.
+//
+// **Requires:** old comes from os.Lstat or os.Stat of this package's file system.
+// **On error:** nothing changed.
+func Swap(tmp, path string, old fs.FileInfo) (swapped bool, err error) {
+	if !Supported() {
+		return false, errors.ErrUnsupported
+	}
+	was := js.Null()
+	if old != nil {
+		stat, ok := old.Sys().(*syscall.Stat_t)
+		if !ok {
+			return false, &fs.PathError{Op: "swap", Path: path, Err: errors.ErrUnsupported}
+		}
+		was = js.ValueOf(map[string]any{
+			"ino": float64(stat.Ino), "mtimeMs": float64(old.ModTime().UnixMilli()), "size": float64(old.Size()),
+		})
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			thrown, ok := r.(js.Error)
+			if !ok {
+				panic(r)
+			}
+			err = &fs.PathError{Op: "swap", Path: path, Err: thrown}
+		}
+	}()
+	return script.Call("swap", tmp, path, was).Bool(), nil
 }
 
 // OnChange calls fn after something below [Root] changed, once for many changes in a

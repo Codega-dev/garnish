@@ -124,6 +124,11 @@ try {
   tab = await open({ bare: true })
   await tab.run('TestPhase', 'memory', { UNSENT: '1' })
   check(await leaving(tab), 'closing a tab with unsent changes in memory asks')
+  for (const unsaved of ['1', '']) {
+    tab = await open()
+    await tab.run('TestPhase', 'edits', { UNSAVED: unsaved })
+    check(await leaving(tab) === (unsaved === '1'), `edits in no file: closing the tab asks: ${unsaved === '1'}`)
+  }
   if (!process.exitCode) console.log('=== done')
 } catch (e) {
   console.log(e)
