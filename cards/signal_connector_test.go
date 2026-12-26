@@ -11,8 +11,10 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/goread"
 	"example.com/garnish/app/projectmethods"
+	"example.com/garnish/app/sourcetrip"
 	"github.com/ricochet2200/glimmer/canvas"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
@@ -547,6 +549,13 @@ func TestStringArgSlot_WithoutDocKeepsTextEditor(t *testing.T) {
 func TestConnectorRepro_LivePluginsPage(t *testing.T) {
 	useLightTheme()
 	reg := catalog.New()
+	// The page holds the approval card. The package that registers every
+	// project widget imports this one, so its entry is stated here.
+	reg.Register(&catalog.Entry{Type: "AccessRequestCard", Constructor: "NewAccessRequestCard", Qualifier: "cards"})
+	sourcetrip.RegisterProjectWidget("AccessRequestCard", sourcetrip.ProjectWidget{
+		Qualifier: "cards",
+		Build:     func(string) core.Widget { return NewAccessRequestCard() },
+	})
 	doc, err := goread.Parse("../pages/plugins.glimmer.go", reg)
 	if err != nil {
 		t.Fatalf("parse plugins page: %v", err)

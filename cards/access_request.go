@@ -37,9 +37,14 @@ func init() {
 // the row carries no typed columns), SetRecordID loads the full request
 // through the accessrequests client. Either tolerates absence by clearing.
 //
+// Ask opens it on one decision, for a host that already took the click:
+// only that decision's controls show.
+//
 // **invariant:** SetRow(nil) and SetRecordID("") both clear, and every
 // approval/deny round trip runs off the UI thread with the result
-// re-rendered on completion.
+// posted back to it (q, drained by OnUpdate).
+// **invariant:** a finished request offers no decision, and one decision
+// runs at a time (busy).
 type AccessRequestCard struct {
 	*core.BaseWidget
 
@@ -60,7 +65,16 @@ type AccessRequestCard struct {
 	reason   *inputs.TextInput
 	confirm  *inputs.Button
 	comments *inputs.Tree
+	failure  *inputs.Notice
 	status   *inputs.Label
+
+	q       uiQueue // results of the network goroutines, drained on the UI thread
+	ask     AccessAsk
+	asked   bool   // opened by Ask, whose host names the request in its own title
+	wantID  string // the request the last load is for; an older answer is dropped
+	loading bool
+	busy    bool
+	decided core.Publisher[struct{}]
 
 	req     accessrequests.Request
 	targets []accessrequests.Role
@@ -71,8 +85,19 @@ type AccessRequestCard struct {
 	// the target role's member count read just before confirm).
 	client    func() (*accessrequests.Client, error)
 	blastHook func(grants []accessrequests.Grant, roleID, roleName string) (string, error)
-	notify    func(string)
 }
+
+// AccessAsk is the decision a host opens the card on.
+type AccessAsk int
+
+const (
+	// AskReview offers every decision the request allows.
+	AskReview AccessAsk = iota
+	// AskApprove offers only the approval.
+	AskApprove
+	// AskDeny offers only the denial, with its reason field.
+	AskDeny
+)
 
 var _ tickets.View = (*AccessRequestCard)(nil)
 
@@ -82,6 +107,7 @@ var _ tickets.View = (*AccessRequestCard)(nil)
 func NewAccessRequestCard() *AccessRequestCard {
 	card := &AccessRequestCard{BaseWidget: core.NewBaseWidget("access-request-card")}
 	card.Build()
+	card.OnUpdate = card.q.drain
 	card.title, _ = core.FindByID(card, "cardTitle").(*inputs.Label)
 	card.who, _ = core.FindByID(card, "cardWho").(*inputs.Label)
 	card.group, _ = core.FindByID(card, "cardGroup").(*inputs.Label)
@@ -99,6 +125,7 @@ func NewAccessRequestCard() *AccessRequestCard {
 	card.reason, _ = core.FindByID(card, "cardReason").(*inputs.TextInput)
 	card.confirm, _ = core.FindByID(card, "btnDenyConfirm").(*inputs.Button)
 	card.comments, _ = core.FindByID(card, "cardComments").(*inputs.Tree)
+	card.failure, _ = core.FindByID(card, "cardError").(*inputs.Notice)
 	card.status, _ = core.FindByID(card, "cardStatus").(*inputs.Label)
 	databinding.AttachRecord(card, databinding.BindRecord(databinding.RecordConfig{
 		Apply: func(row map[string]any) { card.applyRow(row) },
@@ -116,27 +143,66 @@ func (card *AccessRequestCard) SetRow(row map[string]any) {
 // The fetch runs off the UI thread; a selection that moved on discards
 // the late result.
 func (card *AccessRequestCard) SetRecordID(id string) {
-	if strings.TrimSpace(id) == "" {
+	card.wantID = strings.TrimSpace(id)
+	if card.wantID == "" {
 		databinding.SetRecordRow(card, nil)
 		return
 	}
+	card.load(card.wantID)
+}
+
+// Ask shows one request opened on one decision. The listed row paints at
+// once; the comments and the group's roles follow, and the buttons with
+// them, so nobody approves before a warning on the request has shown.
+func (card *AccessRequestCard) Ask(req accessrequests.Request, ask AccessAsk) {
+	card.ask = ask
+	card.asked = true
+	card.wantID = req.ID
+	card.loading = true
+	card.SetRequest(req, nil)
+	card.load(req.ID)
+}
+
+// SubscribeDecided registers fn to run on the UI thread after the server
+// took a decision: the host closes its dialog and reads its list again.
+func (card *AccessRequestCard) SubscribeDecided(fn func()) func() {
+	return card.decided.Subscribe(func(struct{}) { fn() })
+}
+
+func (card *AccessRequestCard) load(id string) {
 	client, err := card.liveClient()
 	if err != nil {
-		card.say("not connected: " + err.Error())
+		card.fail("Not connected: " + accessrequests.Reason(err))
 		return
 	}
-	want := id
 	go func() {
-		req, err := client.GetRequest(context.Background(), want)
-		if err != nil {
-			card.say("load failed: " + err.Error())
-			return
+		req, err := client.GetRequest(context.Background(), id)
+		var targets []accessrequests.Role
+		var rolesErr error
+		if err == nil {
+			targets, rolesErr = client.ExtendTargets(context.Background(), *req)
 		}
-		targets, err := client.ExtendTargets(context.Background(), *req)
-		card.SetRequest(*req, targets)
-		if err != nil {
-			card.say("roles not loaded: " + err.Error())
-		}
+		card.q.post(func() {
+			if card.wantID != id {
+				return
+			}
+			if err != nil {
+				card.fail("The request did not load: " + accessrequests.Reason(err))
+				return
+			}
+			card.loading = false
+			reason := ""
+			if card.reason != nil {
+				reason = card.reason.Text()
+			}
+			card.SetRequest(*req, targets)
+			if card.reason != nil {
+				card.reason.SetText(reason)
+			}
+			if rolesErr != nil {
+				card.fail("The group's roles did not load: " + accessrequests.Reason(rolesErr))
+			}
+		})
 	}()
 }
 
@@ -183,9 +249,10 @@ func (card *AccessRequestCard) SetRequest(req accessrequests.Request, targets []
 			title = "Access request"
 		}
 		card.title.SetText(title)
+		card.title.Base().SetVisible(!card.asked)
 	}
 	if card.who != nil {
-		card.who.SetText("From: " + displayName(req.Principal, req.PrincipalID))
+		card.who.SetText(whoText(req))
 		card.who.Base().SetVisible(!empty)
 	}
 	if card.group != nil {
@@ -202,6 +269,8 @@ func (card *AccessRequestCard) SetRequest(req accessrequests.Request, targets []
 		card.warn.Open = strings.TrimSpace(warning) != ""
 		card.warn.Base().SetVisible(strings.TrimSpace(warning) != "")
 	}
+	card.fail("")
+	card.say("")
 	card.renderGrants()
 	card.renderModes(targets)
 	card.renderComments()
@@ -212,13 +281,20 @@ func (card *AccessRequestCard) SetRequest(req accessrequests.Request, targets []
 	if card.confirm != nil {
 		card.confirm.Base().SetVisible(false)
 	}
+	if card.ask == AskDeny && !empty && req.Open() && !card.loading {
+		card.beginDeny()
+	}
 	if card.blast != nil {
 		card.blast.SetText("")
 		card.blast.Base().SetVisible(false)
 	}
-	if empty && card.status != nil {
-		card.status.SetText("")
+}
+
+func whoText(req accessrequests.Request) string {
+	if req.Plugin() && req.PluginName != "" {
+		return "From: the " + req.PluginName + " plugin"
 	}
+	return "From: " + displayName(req.Principal, req.PrincipalID)
 }
 
 func displayName(name, id string) string {
@@ -232,16 +308,18 @@ func (card *AccessRequestCard) whatText() string {
 	req := card.req
 	switch {
 	case req.Shape() == "role":
-		return "Asks: join " + displayName(req.RoleName, req.RoleID)
-	case req.Plugin():
-		return fmt.Sprintf("Asks: %d grant(s) for plugin use", len(req.Grants))
+		return "Asks to join the role " + displayName(req.RoleName, req.RoleID)
+	case len(req.Grants) == 1:
+		return "Asks for this permission:"
 	case len(req.Grants) > 0:
-		return fmt.Sprintf("Asks: %d grant(s), no fitting role", len(req.Grants))
+		return fmt.Sprintf("Asks for these %d permissions:", len(req.Grants))
 	default:
-		return "Asks: access"
+		return "Asks for access"
 	}
 }
 
+// renderGrants lists the asked permissions. The table has a height limit and
+// scrolls past it, so the decision under a long list stays in view.
 func (card *AccessRequestCard) renderGrants() {
 	if card.grants == nil {
 		return
@@ -256,7 +334,7 @@ func (card *AccessRequestCard) renderGrants() {
 	for _, g := range req.Grants {
 		root.Children = append(root.Children, &inputs.TreeNode{
 			Label: g.Resource,
-			Texts: []string{g.Action},
+			Texts: []string{g.Resource, g.Action},
 			Record: map[string]any{
 				"resource": g.Resource,
 				"action":   g.Action,
@@ -264,30 +342,31 @@ func (card *AccessRequestCard) renderGrants() {
 		})
 	}
 	card.grants.SetRoot(root)
-	if card.current != nil {
-		if req.Plugin() {
-			card.current.SetText("Plugin holds: see current grants beside the ask")
-			card.current.Base().SetVisible(true)
-		} else {
-			card.current.SetText("")
-			card.current.Base().SetVisible(false)
-		}
-	}
 }
 
 // renderModes shows exactly the actions ModesFor allows. The extend
 // picker appears only when extend is offered; with no target roles it
-// stays hidden rather than disabled — a Fold button with no target roles
-// is hidden, not disabled.
+// stays hidden rather than disabled. A plugin's request has one plain
+// Approve and no picker: it can only go to the plugin's own role.
 func (card *AccessRequestCard) renderModes(targets []accessrequests.Role) {
+	plugin := card.req.Plugin()
+	open := strings.TrimSpace(card.req.ID) != "" && card.req.Open() && !card.loading
 	modes := map[string]bool{}
-	if strings.TrimSpace(card.req.ID) != "" {
+	if open && card.ask != AskDeny {
 		for _, m := range accessrequests.ModesFor(card.req) {
 			modes[m] = true
 		}
 	}
-	setVisible(card.approve, modes[accessrequests.ModeMembership])
-	extend := modes[accessrequests.ModeExtendRole] && len(targets) > 0
+	direct := modes[accessrequests.ModeMembership] || (plugin && modes[accessrequests.ModeExtendRole])
+	setVisible(card.approve, direct)
+	if card.current != nil {
+		card.current.SetText("")
+		if plugin && direct {
+			card.current.SetText("Approving gives them to the plugin's own role.")
+		}
+		card.current.Base().SetVisible(plugin && direct)
+	}
+	extend := !plugin && modes[accessrequests.ModeExtendRole] && len(targets) > 0
 	setVisible(card.extend, extend)
 	if card.picker != nil {
 		card.picker.Base().SetVisible(extend)
@@ -301,7 +380,7 @@ func (card *AccessRequestCard) renderModes(targets []accessrequests.Role) {
 		}
 	}
 	setVisible(card.newRole, modes[accessrequests.ModeNewRole])
-	setVisible(card.deny, len(modes) > 0)
+	setVisible(card.deny, open && card.ask == AskReview)
 	setVisible(card.modes, len(modes) > 0)
 }
 
@@ -317,8 +396,8 @@ func (card *AccessRequestCard) renderComments() {
 	root := &inputs.TreeNode{Expanded: true}
 	for _, m := range card.req.Comments {
 		root.Children = append(root.Children, &inputs.TreeNode{
-			Label: m.Body,
-			Texts: []string{m.Author},
+			Label: m.Author,
+			Texts: []string{m.Author, m.Body},
 			Record: map[string]any{
 				"author": m.Author,
 				"body":   m.Body,
@@ -352,7 +431,7 @@ func (card *AccessRequestCard) onRolePicked(ev inputs.ComboChangeEvent) {
 	card.picked = target.ID
 	line, err := card.blastLine(card.req.Grants, target.ID, target.Name)
 	if err != nil {
-		card.say("count failed: " + err.Error())
+		card.fail("The role's members did not load: " + accessrequests.Reason(err))
 		return
 	}
 	if card.blast != nil {
@@ -376,16 +455,26 @@ func (card *AccessRequestCard) blastFn() func([]accessrequests.Grant, string, st
 	return card.blastHook
 }
 
-// approveMembership approves a role request (the only mode valid for it).
-func (card *AccessRequestCard) approveMembership() {
-	card.runApprove(accessrequests.ModeMembership, "")
+// approveDirect approves a request that leaves nothing to choose: a role
+// request joins its role, a plugin's permissions go to the plugin's role.
+func (card *AccessRequestCard) approveDirect() {
+	req := card.req
+	card.decide("Approving…", "Not approved: ", func(client *accessrequests.Client) error {
+		var err error
+		if req.Plugin() {
+			_, err = client.ApprovePlugin(context.Background(), req)
+		} else {
+			_, err = client.Approve(context.Background(), req, accessrequests.ModeMembership, "")
+		}
+		return err
+	})
 }
 
 // approveExtend approves a grants request onto the picked role: without a
 // pick there is no confirmation, so the click re-states the need.
 func (card *AccessRequestCard) approveExtend() {
 	if strings.TrimSpace(card.picked) == "" {
-		card.say("pick a role first — the blast radius shows before confirmation")
+		card.fail("Pick a role first. The card then says who else holds it.")
 		return
 	}
 	card.runApprove(accessrequests.ModeExtendRole, card.picked)
@@ -397,19 +486,44 @@ func (card *AccessRequestCard) approveNewRole() {
 }
 
 func (card *AccessRequestCard) runApprove(mode, roleID string) {
-	client, err := card.liveClient()
-	if err != nil {
-		card.say("not connected: " + err.Error())
+	req := card.req
+	card.decide("Approving…", "Not approved: ", func(client *accessrequests.Client) error {
+		_, err := client.Approve(context.Background(), req, mode, roleID)
+		return err
+	})
+}
+
+// decide runs one decision off the UI thread and lands its outcome back
+// on it. A click while one is running does nothing. The controls stay
+// after a refusal, so it can be tried again; they go once it is decided.
+func (card *AccessRequestCard) decide(working, refused string, run func(*accessrequests.Client) error) {
+	if card.busy {
 		return
 	}
-	req := card.req
+	client, err := card.liveClient()
+	if err != nil {
+		card.fail("Not connected: " + accessrequests.Reason(err))
+		return
+	}
+	card.busy = true
+	card.fail("")
+	card.say(working)
+	id := card.req.ID
 	go func() {
-		res, err := client.Approve(context.Background(), req, mode, roleID)
-		if err != nil {
-			card.say("approve failed: " + err.Error())
-			return
-		}
-		card.say("approved (" + res.Mode + ")")
+		err := run(client)
+		card.q.post(func() {
+			card.busy = false
+			if card.req.ID != id {
+				return
+			}
+			card.say("")
+			if err != nil {
+				card.fail(refused + accessrequests.Reason(err))
+				return
+			}
+			card.decided.Publish(struct{}{})
+			card.SetRecordID(id)
+		})
 	}()
 }
 
@@ -431,22 +545,13 @@ func (card *AccessRequestCard) confirmDeny() {
 		reason = card.reason.Text()
 	}
 	if strings.TrimSpace(reason) == "" {
-		card.say("deny needs a reason")
-		return
-	}
-	client, err := card.liveClient()
-	if err != nil {
-		card.say("not connected: " + err.Error())
+		card.fail("Write a reason. It is saved on the request as a comment.")
 		return
 	}
 	id := card.req.ID
-	go func() {
-		if err := client.Deny(context.Background(), id, reason); err != nil {
-			card.say("deny failed: " + err.Error())
-			return
-		}
-		card.say("denied")
-	}()
+	card.decide("Denying…", "Not denied: ", func(client *accessrequests.Client) error {
+		return client.Deny(context.Background(), id, reason)
+	})
 }
 
 func (card *AccessRequestCard) liveClient() (*accessrequests.Client, error) {
@@ -457,12 +562,20 @@ func (card *AccessRequestCard) liveClient() (*accessrequests.Client, error) {
 	return accessrequests.New(cfg.ServerURL, cfg.DataToken())
 }
 
+// say shows progress on the quiet line under the card; "" hides it.
 func (card *AccessRequestCard) say(msg string) {
-	if card.notify != nil {
-		card.notify(msg)
+	if card.status == nil {
 		return
 	}
-	if card.status != nil {
-		card.status.SetText(msg)
+	card.status.SetText(msg)
+	card.status.Base().SetVisible(msg != "")
+}
+
+// fail shows what went wrong in the card's error notice; "" hides it.
+func (card *AccessRequestCard) fail(msg string) {
+	if card.failure == nil {
+		return
 	}
+	card.failure.SetBody(msg)
+	card.failure.Base().SetVisible(msg != "")
 }
