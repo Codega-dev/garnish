@@ -146,6 +146,17 @@ func (s *RecordSource) Row() map[string]any {
 // computed fields (a done-state rollup, a resolved_at timestamp).
 func (s *RecordSource) Reload() { s.Fetch(nil) }
 
+// SetRowValue writes one field into the stored row after a write-back the
+// server accepted, so the scope's row takes the new value without a refetch.
+// A no-op when no row is stored yet.
+func (s *RecordSource) SetRowValue(field string, value any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.row != nil {
+		s.row[field] = value
+	}
+}
+
 // Fetch asynchronously loads the current id; done (optional) fires on Poll with
 // the fetch error (nil on success). A no-op — done invoked immediately — when
 // no id is set.

@@ -1,6 +1,11 @@
 package databinding
 
-import "github.com/ricochet2200/glimmer/core"
+import (
+	"context"
+	"sync"
+
+	"github.com/ricochet2200/glimmer/core"
+)
 
 // RecordFetcher is the single-row feed a record binding drives:
 // gqlsource.RecordSource satisfies it. SetID points it at a row id (empty
@@ -31,6 +36,50 @@ type RecordConfig struct {
 	// UI goroutine and must tolerate a nil row (the cleared state) by blanking
 	// the fields.
 	Apply func(row map[string]any)
+	// Write sends one changed field back to the server for the row id — the
+	// write-back half of the binding. Nil when the scope has no write path
+	// (a push-only scope, or a binding generated before write-back); a field
+	// change then updates only the local row, never the server.
+	Write func(ctx context.Context, id string, fields map[string]any) error
+	// Fields declares each bound field's write-back wiring: the write field
+	// (the update-input name) and how to read the widget's current value and
+	// subscribe to its change. A field with no write field (a function, a
+	// display path with no foreign key) is never written back. Empty means
+	// the binding is read-only, as before write-back.
+	Fields []RecordFieldWrite
+	// Access, when set, sets each bound field widget's access from the row
+	// just applied (writable / moves / no _access). It runs on the UI
+	// goroutine after Apply, for every applied row including nil.
+	Access func(row map[string]any)
+}
+
+// RecordFieldWrite is one bound field's write-back wiring. Read returns the
+// widget's current value in the shape the write field takes (the FK id for a
+// relation field); Subscribe registers a change callback and returns an
+// unsubscribe handle. The callback fires for every value change — the
+// binding distinguishes a change the person made from one its own Apply
+// caused with an apply guard, so a change subscription alone is enough.
+type RecordFieldWrite struct {
+	// WriteField is the update-input field the change commits to, or "" for
+	// a field that never writes back.
+	WriteField string
+	// Transitions marks a workflow transition picker: its value is a state
+	// id, and access is read when the row offers no legal moves.
+	Transitions bool
+	// Read returns the widget's current value.
+	Read func() any
+	// Subscribe registers a change callback and returns an unsubscribe
+	// handle. Nil when the widget has no change subscription.
+	Subscribe func(notify func()) func()
+}
+
+// RecordWriteError is a failed write-back: the field whose change the server
+// refused, and the server's error. Published through
+// SubscribeRecordWriteFailed; the stored row is re-applied first, so the
+// input shows the value it had before the edit.
+type RecordWriteError struct {
+	Field string
+	Err   error
 }
 
 // RecordBinding is the live state of a record binding. Close releases the id
@@ -57,6 +106,21 @@ type RecordBinding struct {
 	// filtered on the bug this scope is showing has to reload when the scope
 	// moves, and the source's own Changes only covers the fetch half.
 	changed core.Publisher[struct{}]
+	// writeFailed fires when a write-back is refused; the stored row has
+	// already been re-applied, so listeners report, never repair.
+	writeFailed core.Publisher[RecordWriteError]
+	// applying is the guard that tells a change Apply caused (writing a
+	// fetched row into the widgets) from a change the person made: a
+	// subscription fired while applying is not a write-back. Guarded by mu
+	// because a write runs off the UI goroutine.
+	mu       sync.Mutex
+	applying bool
+	// writeUnsubs releases the per-field change subscriptions.
+	writeUnsubs []func()
+	// write is the configured write-back, kept for the subscription handlers.
+	write func(ctx context.Context, id string, fields map[string]any) error
+	// access sets field access after each applied row.
+	access func(row map[string]any)
 }
 
 // ID reports the row the scope is currently showing — the id it was pointed at,
@@ -101,6 +165,39 @@ func (b *RecordBinding) Close() {
 		b.unsub()
 		b.unsub = nil
 	}
+	for _, unsub := range b.writeUnsubs {
+		unsub()
+	}
+	b.writeUnsubs = nil
+}
+
+// WriteFailed publishes when a write-back is refused. Safe on a nil binding,
+// which never fires.
+func (b *RecordBinding) WriteFailed() *core.Publisher[RecordWriteError] {
+	if b == nil {
+		return nil
+	}
+	return &b.writeFailed
+}
+
+// applyRow runs cfg.Apply under the apply guard and then cfg.Access, so a
+// field change caused by applying the row never writes back, and access
+// follows the row just shown. The guard is released before Access: setting
+// access is not a value write, but a re-entrant change during it must not be
+// mistaken for a person edit either way — Access only sets access.
+func (b *RecordBinding) applyRow(row map[string]any) {
+	if b.apply != nil {
+		b.mu.Lock()
+		b.applying = true
+		b.mu.Unlock()
+		b.apply(row)
+		b.mu.Lock()
+		b.applying = false
+		b.mu.Unlock()
+	}
+	if b.access != nil {
+		b.access(row)
+	}
 }
 
 // SetID points the scope at a row id, the same operation a Key would perform —
@@ -132,9 +229,7 @@ func (b *RecordBinding) ApplyRow(row map[string]any) {
 		return
 	}
 	b.pushed = row
-	if b.apply != nil {
-		b.apply(row)
-	}
+	b.applyRow(row)
 	b.changed.Publish(struct{}{})
 }
 
@@ -163,7 +258,8 @@ func BindRecord(cfg RecordConfig) *RecordBinding {
 	// apply is retained before the no-source return: a scope driven only by
 	// ApplyRow needs the closure and nothing else, and that is the shape a
 	// container's stamped item template has.
-	b := &RecordBinding{source: cfg.Source, apply: cfg.Apply}
+	b := &RecordBinding{source: cfg.Source, apply: cfg.Apply, write: cfg.Write, access: cfg.Access}
+	b.installWriteBack(cfg.Fields)
 	if cfg.Source == nil {
 		return b
 	}
@@ -171,9 +267,7 @@ func BindRecord(cfg RecordConfig) *RecordBinding {
 		// A landed fetch is the authority on what the scope shows, so it
 		// supersedes any pushed row rather than being overwritten by one.
 		b.pushed = nil
-		if cfg.Apply != nil {
-			cfg.Apply(cfg.Source.Row())
-		}
+		b.applyRow(cfg.Source.Row())
 		b.changed.Publish(struct{}{})
 	})
 	push := func() {
@@ -191,8 +285,92 @@ func BindRecord(cfg RecordConfig) *RecordBinding {
 	// belongs reads as data, not as "nothing loaded". A scope waiting on its
 	// host's SetRecordID never gets a row at all, so that placeholder is simply
 	// what the form shows.
-	if cfg.Apply != nil {
-		cfg.Apply(cfg.Source.Row())
-	}
+	b.applyRow(cfg.Source.Row())
 	return b
+}
+
+// installWriteBack subscribes each declared field's change. A change made by
+// the person writes that one field, off the UI goroutine; a change the
+// binding's own Apply caused is dropped by the apply guard. On success the
+// scope's row takes the new value and Changed listeners hear it; on failure
+// the stored row is applied again (restoring the input) and the failure is
+// published with the server's error.
+func (b *RecordBinding) installWriteBack(fields []RecordFieldWrite) {
+	for _, f := range fields {
+		if f.WriteField == "" || f.Subscribe == nil || f.Read == nil {
+			continue
+		}
+		field := f
+		if unsub := field.Subscribe(func() { b.onFieldChanged(field) }); unsub != nil {
+			b.writeUnsubs = append(b.writeUnsubs, unsub)
+		}
+	}
+}
+
+// onFieldChanged handles one field's change subscription. It runs on the UI
+// goroutine (the widget's publisher); the write itself goes to a goroutine.
+func (b *RecordBinding) onFieldChanged(f RecordFieldWrite) {
+	b.mu.Lock()
+	if b.applying {
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Unlock()
+	id := b.ID()
+	if id == "" {
+		return
+	}
+	value := f.Read()
+	go func() {
+		if b.write != nil {
+			err := b.write(context.Background(), id, map[string]any{f.WriteField: value})
+			if err != nil {
+				b.restoreRow(f, err)
+				return
+			}
+		}
+		b.mu.Lock()
+		b.applying = true
+		b.mu.Unlock()
+		b.recordValue(f, value)
+		b.mu.Lock()
+		b.applying = false
+		b.mu.Unlock()
+		b.changed.Publish(struct{}{})
+	}()
+}
+
+// recordValue writes the accepted value into the scope's stored row without
+// touching the widgets: the input already shows it, and the row is what
+// dependents and the next refusal restore from.
+func (b *RecordBinding) recordValue(f RecordFieldWrite, value any) {
+	if b.pushed != nil {
+		b.pushed[f.WriteField] = value
+		return
+	}
+	if b.source != nil {
+		if setter, ok := b.source.(interface{ SetRowValue(string, any) }); ok {
+			setter.SetRowValue(f.WriteField, value)
+		}
+	}
+}
+
+// restoreRow re-applies the stored row after a refused write and publishes
+// the failure. The stored row still holds the old value, so the input shows
+// it again.
+func (b *RecordBinding) restoreRow(f RecordFieldWrite, err error) {
+	b.mu.Lock()
+	b.applying = true
+	b.mu.Unlock()
+	row := b.Row()
+	if b.apply != nil {
+		b.apply(row)
+	}
+	if b.access != nil {
+		b.access(row)
+	}
+	b.mu.Lock()
+	b.applying = false
+	b.mu.Unlock()
+	b.writeFailed.Publish(RecordWriteError{Field: f.WriteField, Err: err})
 }
