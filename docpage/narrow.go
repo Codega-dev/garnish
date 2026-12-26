@@ -25,7 +25,7 @@ type narrowState struct {
 	part Part
 	// comments is whether the document in front has any, or may get some.
 	comments bool
-	wide struct{ ratio, handle, floor float64 }
+	wide     struct{ ratio, handle, floor float64 }
 }
 
 // Narrow reports whether the page shows one part at a time. The host then offers a
@@ -37,6 +37,8 @@ func (p *Page) Shown() Part { return p.narrow.part }
 
 // HasComments reports whether there is anything to show as PartComments.
 func (p *Page) HasComments() bool { return p.narrow.comments }
+
+func (p *Page) showDocument() { p.Show(PartDocument) }
 
 // Show puts a part on a narrow page. Opening a document or going to another tab
 // shows the document. On a wide page every part is there already.

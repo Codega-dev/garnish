@@ -4,7 +4,6 @@
 package wikipage
 
 import (
-	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -28,9 +27,9 @@ func (draftBar *DraftBar) Build() {
 	wiki_bar.SetStretch(1, 0)
 	wiki_show_pages := inputs.NewButton("wiki-show-pages", "")
 	catalog.ApplyVariant(wiki_show_pages, "Button", "Icon")
+	wiki_show_pages.SetVisible(false)
 	wiki_show_pages.SetIconName("menu")
 	wiki_show_pages.SetTooltip("Pages")
-	wiki_show_pages.SetVisible(false)
 	wiki_bar.AddChild(wiki_show_pages)
 	wiki_draft_pick := inputs.NewComboBox("wiki-draft-pick", []string{})
 	wiki_draft_pick.SetFixedSize(theme.Active().Tokens.Space(55), 0)
@@ -56,9 +55,9 @@ func (draftBar *DraftBar) Build() {
 	wiki_bar.AddChild(wiki_ask)
 	wiki_show_comments := inputs.NewButton("wiki-show-comments", "")
 	catalog.ApplyVariant(wiki_show_comments, "Button", "Icon")
+	wiki_show_comments.SetVisible(false)
 	wiki_show_comments.SetIconName("comment")
 	wiki_show_comments.SetTooltip("Comments")
-	wiki_show_comments.SetVisible(false)
 	wiki_bar.AddChild(wiki_show_comments)
 	wiki_more := inputs.NewButton("wiki-more", "")
 	catalog.ApplyVariant(wiki_more, "Button", "Icon")
@@ -67,9 +66,9 @@ func (draftBar *DraftBar) Build() {
 	wiki_bar.AddChild(wiki_more)
 	draftBar.AddChild(wiki_bar)
 	wiki_status_below := inputs.NewLabel("wiki-status-below", "")
+	wiki_status_below.SetVisible(false)
 	wiki_status_below.Typography = theme.UITextStyleCaption
 	wiki_status_below.Wrap = true
-	wiki_status_below.SetVisible(false)
 	wiki_status_below.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitMd), Right: theme.Active().Tokens.Space(theme.InsetUnitMd), Bottom: theme.Active().Tokens.Space(theme.GapUnitTight)}})
 	draftBar.AddChild(wiki_status_below)
 	wiki_notice := inputs.NewContainer("wiki-notice")
@@ -105,8 +104,8 @@ func (draftBar *DraftBar) Build() {
 	draftBar.AddChild(wiki_notice)
 
 	// Wires
-	wiki_show_pages.SubscribeClicked(func() { draftBar.turnTo(docpage.PartFiles) })
-	wiki_show_comments.SubscribeClicked(func() { draftBar.turnTo(docpage.PartComments) })
+	wiki_show_pages.SubscribeClicked(func() { draftBar.showPages() })
+	wiki_show_comments.SubscribeClicked(func() { draftBar.showComments() })
 	wiki_draft_pick.SubscribeChanged(func(v inputs.ComboChangeEvent) { draftBar.picked(v) })
 	wiki_edit.SubscribeClicked(func() { draftBar.edit() })
 	wiki_publish.SubscribeClicked(func() { draftBar.publish() })

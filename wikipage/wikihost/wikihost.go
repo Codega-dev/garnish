@@ -54,7 +54,7 @@ func Wire(page *wikipage.Page, client *gql.Client, o Options) *Host {
 	h := &Host{page: page, opts: o, want: server{client.Endpoint, client.APIKey}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	h.bound = h.binding(wikipage.Viewer{})
-	page.SubscribeRefused(h.identify)
+	page.Refused().Subscribe(func(struct{}) { h.identify() })
 	page.Wire(h.bound)
 	h.identify()
 	return h

@@ -141,8 +141,8 @@ func (page *Page) Build() {
 	wiki_find_list.HideRoot = true
 	wiki_find_list.OverflowY = inputs.OverflowAuto
 	wiki_find_list.MinimalChrome = true
-	wiki_find_list.SetFixedSize(0, theme.Active().Tokens.Space(80))
 	wiki_find_list.SetStretch(1, 0)
+	wiki_find_list.SetFixedSize(0, theme.Active().Tokens.Space(80))
 	wiki_find_dialog.AddChild(wiki_find_list)
 	wiki_find_note := inputs.NewLabel("wiki-find-note", "")
 	wiki_find_note.Typography = theme.UITextStyleCaption

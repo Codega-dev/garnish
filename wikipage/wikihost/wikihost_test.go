@@ -82,13 +82,7 @@ func TestARefusedTokenKeepsTheText(t *testing.T) {
 	r.page.SaveAll()
 	r.until("the news", func() bool { return r.refused > 0 })
 	r.Retarget(r.client(""))
-	for range 20 {
-		r.frame()
-		time.Sleep(time.Millisecond)
-	}
-	if r.refused != 1 {
-		t.Errorf("the application heard it %d times", r.refused)
-	}
+	testwait.StaysDo(t, 20*time.Millisecond, "the news coming once", r.frame, func() bool { return r.refused == 1 })
 	r.Retarget(r.client("again"))
 	r.until("the sign-in", func() bool { return r.Bound().Token == "again" })
 	if r.page.Docs().EditorAt("/_index.md") != ed || !strings.Contains(ed.Source(), "mine ") {

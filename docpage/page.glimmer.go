@@ -35,9 +35,9 @@ func (page *Page) Build() {
 	files_explorer_bar.AddChild(files_explorer_title)
 	files_explorer_close := inputs.NewButton("files-explorer-close", "")
 	catalog.ApplyVariant(files_explorer_close, "Button", "Icon")
+	files_explorer_close.SetVisible(false)
 	files_explorer_close.SetIconName("close")
 	files_explorer_close.SetTooltip("Close the list")
-	files_explorer_close.SetVisible(false)
 	files_explorer_bar.AddChild(files_explorer_close)
 	files_explorer_slot.AddChild(files_explorer_bar)
 	files_page_explorer := files.NewFileExplorer("files-page-explorer")
@@ -67,6 +67,6 @@ func (page *Page) Build() {
 	page.AddChild(files_page_outer)
 
 	// Wires
-	files_explorer_close.SubscribeClicked(func() { page.Show(PartDocument) })
+	files_explorer_close.SubscribeClicked(func() { page.showDocument() })
 	files_editors_tabs.SubscribeTabChanged(func(_ int) { page.tabChanged() })
 }

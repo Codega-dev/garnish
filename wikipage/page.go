@@ -290,12 +290,10 @@ func (p *Page) SetViewer(v Viewer) {
 	p.docs.AuthorChanged()
 }
 
-// SubscribeRefused registers fn for a call that the server refused because it does
-// not take the binding's token: it is over, or was revoked. Package wikihost makes
-// sure and tells the host.
-func (p *Page) SubscribeRefused(fn func()) func() {
-	return p.refused.Subscribe(func(struct{}) { fn() })
-}
+// Refused tells of a call that the server refused because it does not take the
+// binding's token: it is over, or was revoked. Package wikihost makes sure and tells
+// the application.
+func (p *Page) Refused() *core.Publisher[struct{}] { return &p.refused }
 
 // Find asks for a page by its title or address, starting from query.
 func (p *Page) Find(query string) { p.openFind(query) }
@@ -304,7 +302,7 @@ func (p *Page) Find(query string) { p.openFind(query) }
 func (p *Page) connect(b Binding) {
 	p.bind = b
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
-	p.wiki.SubscribeRefused(func() { p.refused.Publish(struct{}{}) })
+	p.wiki.Refused().Subscribe(p.refused.Publish)
 	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
 	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false

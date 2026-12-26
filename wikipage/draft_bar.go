@@ -101,6 +101,9 @@ func (b *DraftBar) arrange(narrow bool) {
 	}
 }
 
+func (b *DraftBar) showPages()    { b.turnTo(docpage.PartFiles) }
+func (b *DraftBar) showComments() { b.turnTo(docpage.PartComments) }
+
 // turnTo shows a part of a narrow page, or the document again.
 func (b *DraftBar) turnTo(part docpage.Part) {
 	if b.page.docs.Shown() == part {
