@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/access"
 	"example.com/garnish/app/appsettings"
@@ -12,6 +13,7 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
+	"github.com/ricochet2200/glimmer/timefmt"
 )
 
 // AccessPerson is the dialog body for one account: header, memberships
@@ -22,7 +24,6 @@ import (
 type AccessPerson struct {
 	*core.BaseWidget
 
-	name          *inputs.Label
 	email         *inputs.Label
 	chips         *inputs.Container
 	kindChip      *inputs.Chip
@@ -48,6 +49,7 @@ type AccessPerson struct {
 	userID string
 	person access.Person
 	loaded bool
+	groups []access.Group
 
 	// pending: "disable"/"enable" or a key id for revoke.
 	pendingKind string
@@ -61,7 +63,6 @@ type AccessPerson struct {
 func NewAccessPerson() *AccessPerson {
 	b := &AccessPerson{BaseWidget: core.NewBaseWidget("access-person")}
 	b.Build()
-	b.name, _ = core.FindByID(b, "access-person-name").(*inputs.Label)
 	b.email, _ = core.FindByID(b, "access-person-email").(*inputs.Label)
 	b.chips, _ = core.FindByID(b, "access-person-chips").(*inputs.Container)
 	b.kindChip, _ = core.FindByID(b, "access-person-kind").(*inputs.Chip)
@@ -80,11 +81,19 @@ func NewAccessPerson() *AccessPerson {
 		b.access.SetSource(b.accessSrc)
 	}
 	if b.signin != nil {
+		b.signin.CellFor = b.signinCellFor
 		b.signin.Designer.CellFromType = b.signinActionCell
 		b.signinSrc = &inputs.SliceSource[accessSigninRow]{
 			Key: func(r accessSigninRow) inputs.RowKey { return inputs.RowKey(r.key) },
 			Row: func(r accessSigninRow) inputs.Row {
-				return inputs.Row{Key: inputs.RowKey(r.key), Label: r.label, Record: map[string]any{"row": r}}
+				return inputs.Row{
+					Key:       inputs.RowKey(r.key),
+					Label:     r.label,
+					Subheader: r.subheader,
+					Disabled:  r.none,
+					Texts:     []string{r.label, r.detail},
+					Record:    map[string]any{"row": r},
+				}
 			},
 		}
 		b.signin.SetSource(b.signinSrc)
@@ -134,6 +143,11 @@ func (b *AccessPerson) fetchPerson(userID string) {
 	}()
 }
 
+// setGroups supplies the groups the page knows for displaying group names.
+func (b *AccessPerson) setGroups(groups []access.Group) {
+	b.groups = append([]access.Group(nil), groups...)
+}
+
 // setPerson renders a Person directly (tests).
 func (b *AccessPerson) setPerson(p access.Person) {
 	b.person = p
@@ -148,10 +162,13 @@ type accessMembershipRow struct {
 }
 
 type accessSigninRow struct {
-	key     string
-	label   string
-	kind    string // "identity", "key", or "grant"
-	keyName access.APIKey
+	key       string
+	label     string
+	kind      string // "identity", "key", or "grant"
+	keyName   access.APIKey
+	detail    string // middle-column text, e.g. "Linked Jan 2, 2026"
+	subheader bool
+	none      bool // disabled "None" row for an empty read part
 }
 
 func (b *AccessPerson) accessCellFor(node *inputs.TreeNode, col int) core.Widget {
@@ -181,6 +198,23 @@ func (b *AccessPerson) accessCellFor(node *inputs.TreeNode, col int) core.Widget
 			role, deny)
 	case 2:
 		return inputs.NewLabel("access-person-membership-"+m.MembershipID+"-source", access.SourceWords(m))
+	}
+	return nil
+}
+
+// signinCellFor renders the first two columns of a sign-in row from its
+// Texts; the third column is the action column handled by signinActionCell.
+// A subheader row paints its own label, so its cells stay nil.
+func (b *AccessPerson) signinCellFor(node *inputs.TreeNode, col int) core.Widget {
+	if node == nil || node.IsSubheader || col > 1 {
+		return nil
+	}
+	key := string(b.signin.RowKeyOf(node))
+	if col == 0 {
+		return inputs.NewLabel("access-person-signin-"+key+"-label", node.Label)
+	}
+	if col < len(node.Texts) && node.Texts[col] != "" {
+		return inputs.NewLabel("access-person-signin-"+key+"-detail", node.Texts[col])
 	}
 	return nil
 }
@@ -230,12 +264,22 @@ func kindLabel(kind string) string {
 	}
 }
 
+// formatServerDate renders a server timestamp as a calendar date, or
+// shows the value as it came when timefmt does not recognise it.
+func formatServerDate(s string) string {
+	if s == "" {
+		return ""
+	}
+	if v, ok := timefmt.Detect(s); ok {
+		return timefmt.FormatDate(v, time.Now())
+	}
+	return s
+}
+
 func (b *AccessPerson) render(p access.Person) {
 	b.person = p
 	b.loaded = true
-	if b.name != nil {
-		b.name.SetText(p.Name)
-	}
+	// The name appears once, in the dialog title set by the host.
 	if b.email != nil {
 		b.email.SetText(p.Email)
 	}
@@ -255,15 +299,7 @@ func (b *AccessPerson) render(p access.Person) {
 	if b.accessSrc != nil {
 		rows := make([]accessMembershipRow, 0, len(p.Memberships))
 		for _, m := range p.Memberships {
-			gp := m.GroupName
-			if m.GroupPath != "" {
-				segs := strings.Split(m.GroupPath, ".")
-				if len(segs) > 0 && m.GroupName != "" {
-					segs[len(segs)-1] = m.GroupName
-				}
-				gp = strings.Join(segs, " / ")
-			}
-			rows = append(rows, accessMembershipRow{key: "access-person-membership-" + m.MembershipID, label: gp, m: m})
+			rows = append(rows, accessMembershipRow{key: "access-person-membership-" + m.MembershipID, label: groupDisplayText(b.groups, access.Group{ID: m.GroupID, Name: m.GroupName, Path: m.GroupPath}), m: m})
 		}
 		b.accessSrc.Items = rows
 		b.accessSrc.Reload()
@@ -274,22 +310,60 @@ func (b *AccessPerson) render(p access.Person) {
 	if b.access != nil {
 		b.access.SetVisible(true)
 	}
-	// Sign-in: identities, keys, grants. Hide unavailable lists.
+	// Sign-in: identities, keys, grants, each under its own subheader.
+	// A part whose list could not be read is left out; a part read and
+	// empty shows its subheader and one disabled "None" row.
 	if b.signinSrc != nil {
 		var rows []accessSigninRow
 		if p.IdentitiesAvailable {
+			rows = append(rows, accessSigninRow{key: "access-person-signin-part-identity", label: "Sign-in methods", subheader: true})
+			if len(p.Identities) == 0 {
+				rows = append(rows, accessSigninRow{key: "access-person-signin-identity-none", label: "None", none: true})
+			}
 			for _, id := range p.Identities {
-				rows = append(rows, accessSigninRow{key: "access-person-identity-" + id.Provider, label: fmt.Sprintf("%s — %s", id.Provider, id.Created), kind: "identity"})
+				detail := ""
+				if d := formatServerDate(id.Created); d != "" {
+					detail = "Linked " + d
+				}
+				rows = append(rows, accessSigninRow{key: "access-person-identity-" + id.Provider, label: id.Provider, kind: "identity", detail: detail})
 			}
 		}
 		if p.KeysAvailable {
+			rows = append(rows, accessSigninRow{key: "access-person-signin-part-key", label: "API keys", subheader: true})
+			if len(p.Keys) == 0 {
+				rows = append(rows, accessSigninRow{key: "access-person-signin-key-none", label: "None", none: true})
+			}
 			for _, k := range p.Keys {
-				rows = append(rows, accessSigninRow{key: "access-person-key-" + k.ID, label: k.Name, kind: "key", keyName: k})
+				var parts []string
+				if k.LastUsed == "" {
+					parts = append(parts, "Never used")
+				} else if d := formatServerDate(k.LastUsed); d != "" {
+					parts = append(parts, "Last used "+d)
+				}
+				if k.Expires != "" {
+					if d := formatServerDate(k.Expires); d != "" {
+						parts = append(parts, "Expires "+d)
+					}
+				}
+				rows = append(rows, accessSigninRow{key: "access-person-key-" + k.ID, label: k.Name, kind: "key", keyName: k, detail: strings.Join(parts, " · ")})
 			}
 		}
 		if p.GrantsAvailable {
+			rows = append(rows, accessSigninRow{key: "access-person-signin-part-grant", label: "AI clients", subheader: true})
+			if len(p.Grants) == 0 {
+				rows = append(rows, accessSigninRow{key: "access-person-signin-grant-none", label: "None", none: true})
+			}
 			for _, g := range p.Grants {
-				rows = append(rows, accessSigninRow{key: "access-person-grant-" + g.ClientName, label: fmt.Sprintf("%s — %s", g.ClientName, g.Created), kind: "grant"})
+				var parts []string
+				if d := formatServerDate(g.Created); d != "" {
+					parts = append(parts, "Granted "+d)
+				}
+				if g.Expires != "" {
+					if d := formatServerDate(g.Expires); d != "" {
+						parts = append(parts, "Expires "+d)
+					}
+				}
+				rows = append(rows, accessSigninRow{key: "access-person-grant-" + g.ClientName, label: g.ClientName, kind: "grant", detail: strings.Join(parts, " · ")})
 			}
 		}
 		b.signinSrc.Items = rows
@@ -316,6 +390,7 @@ func (b *AccessPerson) render(p access.Person) {
 		} else {
 			b.accountButton.SetText("Disable account")
 		}
+		b.accountButton.SetVariant(theme.ButtonOutlined)
 	}
 }
 

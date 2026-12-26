@@ -265,6 +265,7 @@ func (p *AccessPeople) openPerson(m access.Member) {
 		return
 	}
 	p.personDialog.Title = displayName(m)
+	p.personBody.setGroups(p.allGroups())
 	p.personBody.onChanged = func() { p.ShowGroup(p.groupID) }
 	if p.hasFixed {
 		p.personBody.setPerson(personFromMember(m))

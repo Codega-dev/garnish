@@ -268,16 +268,25 @@ func (p *Access) selectGroup(node *inputs.TreeNode) {
 }
 
 func accessTitle(groups []access.Group, id string) string {
-	var target access.Group
-	found := false
 	for _, g := range groups {
 		if g.ID == id {
-			target, found = g, true
-			break
+			return groupDisplayText(groups, g)
 		}
 	}
-	if !found {
-		return ""
+	return ""
+}
+
+// groupDisplayText turns a group into its display text by the rule
+// accessTitle uses: the names of the path's prefixes, joined by " / ",
+// with the root "system" left out unless it is the group itself. A
+// prefix the given groups do not know falls back to the path's own
+// segment.
+func groupDisplayText(groups []access.Group, target access.Group) string {
+	if target.Path == "" {
+		if target.Name != "" {
+			return target.Name
+		}
+		return target.ID
 	}
 	byPath := map[string]string{}
 	for _, g := range groups {
