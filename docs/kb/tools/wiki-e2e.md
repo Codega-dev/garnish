@@ -1,0 +1,44 @@
+# wiki-e2e
+
+`cmd/wiki-e2e` runs the [wiki pages](../pages/wikipage.md) against a real omni server
+with its auth, git and wiki plugins.
+
+## How to run
+
+```
+go run ./cmd/wiki-e2e [-omni ../omni] [-shots folder] [-run pattern]
+```
+
+`-omni` is omni's checkout (`$OMNI_SRC` when set, else `../omni`). It takes about two
+minutes. omni's side needs a Postgres server on which it may create databases, named
+by `OMNI_E2E_DATABASE_URL`; its default is a local one.
+
+## What it does
+
+1. omni's own end-to-end test sets everything up from nothing and holds it
+   (`TestWikiE2EHold`): a database, the server and its plugins, a repository with a few
+   pages, and people who have signed in. Rita reads, Eli and Emma edit, Pat publishes
+   and has no name. It writes where they are to a file that only its owner can read.
+2. `TestRealWiki` (`wikipage`) has the four of them do the whole job of a wiki, each in
+   a window with a pointer and keys of its own. omni restarts in the middle. They see
+   each other's names, and a reader's PDF is the wiki's own.
+3. `TestRealWikiEntry` (`pages`) goes through garnish's own Wiki page, with the drafts
+   screen that the plugin serves.
+
+Both tests have the build tag `wikireal`, and skip without a server. Their steps build
+on each other, so the first that fails ends the test. `internal/wikireal` is their way
+to the server.
+
+## Reads and writes
+
+Writes pictures of the main states to `-shots`, a folder that exists. Everything else
+goes to a temporary folder, the tests' home folder included, and is deleted. omni's
+processes, databases and files go when it is told to stop, and also when this program
+is killed. Local ports only.
+
+## When it finds a fault
+
+A fault in garnish gets a test against `internal/wikifake` too, after the fake has been
+made to do what the real server did. So the fake announces a change before it answers
+the call, gives a caller the grants of a wiki role and no others, and refuses a link
+that is over the way omni does.

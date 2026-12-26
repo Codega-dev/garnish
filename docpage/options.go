@@ -24,15 +24,18 @@ type Options struct {
 	// documents (a draft and the published page), put what tells them apart in
 	// the channel, and give the page a backend that reads that same document.
 	CollabChannel func(path string) string
-	// Reviews stores the comments and suggestions on markdown documents. Nil
-	// keeps them in the tab, and they are gone when it closes.
-	Reviews ReviewStore
+	// OnReviewStatus runs when Page.ReviewStatus may have changed: a comment or
+	// suggestion waits to be stored, is stored, or could not be.
+	OnReviewStatus func()
 	// ConfigureMarkdown runs for each markdown file as it opens, before the
 	// text is parsed.
 	ConfigureMarkdown func(MarkdownSetup)
 	// OnActivePath runs when another tab comes to the front, with its path; ""
 	// means no tab is open.
 	OnActivePath func(path string)
+	// OnDirty runs when the text of path starts or stops differing from what is
+	// saved.
+	OnDirty func(path string)
 	// OnOpenError hears that a file could not be opened. True means the host
 	// shows it; false, or nil, leaves it to the page's alert.
 	OnOpenError func(path string, err error) bool

@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"example.com/garnish/internal/testwait"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/internal/wstest"
 )
 
 // TestRelay_PublishShape pins the mutation the relay speaks: omni's
@@ -169,6 +171,8 @@ func (s *wireServer) serve() {
 		switch m.Type {
 		case "connection_init":
 			send(map[string]any{"type": "connection_ack"})
+		case "ping":
+			send(map[string]any{"type": "pong"})
 		case "subscribe":
 			var sub struct {
 				Query string `json:"query"`
@@ -294,6 +298,35 @@ func TestRelay_WatchLiveWire(t *testing.T) {
 	case <-disconnected:
 	case <-time.After(10 * time.Second):
 		t.Fatalf("onDisconnect never fired after cancel")
+	}
+}
+
+// A missing grant is a refusal, for listening and for publishing; any other
+// failure is not.
+func TestRelay_Refusals(t *testing.T) {
+	answer := `{"errors":[{"message":"not authorized to write channel:doc.*"}]}`
+	subs := &wstest.Server{}
+	subs.Deny("not authorized to subscribe channel:doc.*")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/subscriptions" {
+			subs.ServeHTTP(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer srv.Close()
+	defer subs.Drop(true)
+	relay := &Relay{Exec: gql.New(srv.URL+"/query", "k"), Endpoint: srv.URL + "/query", APIKey: "k"}
+	if err := relay.Publish(context.Background(), "doc.n.md", nil); !errors.Is(err, collab.ErrRefused) {
+		t.Errorf("publish = %v", err)
+	}
+	fired := false
+	if err := relay.Watch(context.Background(), "doc.n.md", nil, func() { fired = true }, nil); !errors.Is(err, collab.ErrRefused) || fired {
+		t.Errorf("watch = %v, connected %v", err, fired)
+	}
+	answer = `{"errors":[{"message":"database is busy"}]}`
+	if err := relay.Publish(context.Background(), "doc.n.md", nil); err == nil || errors.Is(err, collab.ErrRefused) {
+		t.Errorf("a busy server is taken for a refusal: %v", err)
 	}
 }
 

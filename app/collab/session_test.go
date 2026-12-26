@@ -26,6 +26,10 @@ type fakeRelay struct {
 	// actor ("" stands the receiving side's author check down).
 	stamping bool
 	stamps   map[string]string
+	// refuse, when set, is what every Watch ends with, and watched counts them;
+	// refusePublish is what every Publish answers.
+	refuse, refusePublish error
+	watched               int
 }
 
 type fakeSub struct {
@@ -42,6 +46,12 @@ func (f *fakeRelay) Publish(_ context.Context, channel string, payload map[strin
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
+	}
+	f.mu.Lock()
+	no := f.refusePublish
+	f.mu.Unlock()
+	if no != nil {
+		return no
 	}
 	return f.deliver(channel, raw)
 }
@@ -66,12 +76,18 @@ func (f *fakeRelay) deliver(channel string, raw json.RawMessage) error {
 	return nil
 }
 
-func (f *fakeRelay) Watch(ctx context.Context, channel string, onEvent func(Event), onConnect func(), onDisconnect func()) {
+func (f *fakeRelay) Watch(ctx context.Context, channel string, onEvent func(Event), onConnect func(), onDisconnect func()) error {
 	f.mu.Lock()
+	if refuse := f.refuse; refuse != nil {
+		f.watched++
+		f.mu.Unlock()
+		return refuse
+	}
 	f.subs[channel] = append(f.subs[channel], fakeSub{onEvent: onEvent, onConnect: onConnect, onDisconnect: onDisconnect})
 	f.mu.Unlock()
 	onConnect()
 	<-ctx.Done()
+	return nil
 }
 
 // drop reports a transport drop to every subscriber of channel.
@@ -171,9 +187,7 @@ func pairOn(t *testing.T, relay Relay, src string, saved *savedFile) (*editors.E
 	sessA.Start(ctx)
 	sessB.Start(ctx)
 	t.Cleanup(func() { sessA.Close(); sessB.Close() })
-	if !sessA.Live() || !sessB.Live() {
-		t.Fatalf("sessions not live")
-	}
+	testwait.Until(t, 10*time.Second, "both sessions to be live", func() bool { return sessA.Live() && sessB.Live() })
 	return edA, sessA, edB, sessB
 }
 
@@ -404,35 +418,21 @@ func TestSession_LocalOnly(t *testing.T) {
 
 func TestSession_StandDownLogic(t *testing.T) {
 	now := time.Now()
-	// Never connected past grace: stand down (wasm, dead server).
-	if !standDownDue(true, false, now.Add(-time.Hour), time.Time{}, now) {
-		t.Errorf("never-connected past grace should stand down")
-	}
-	// Never connected within grace: stay live (slow handshake).
-	if standDownDue(true, false, now.Add(-time.Second), time.Time{}, now) {
-		t.Errorf("fresh session should stay live")
-	}
-	// Dropped an hour ago without a reconnect: stand down (mid-session death).
-	if !standDownDue(true, false, now.Add(-time.Hour), now.Add(-time.Hour), now) {
-		t.Errorf("stale drop should stand down")
-	}
-	// Dropped a second ago: stay live (inside the window).
-	if standDownDue(true, false, now.Add(-time.Hour), now.Add(-time.Second), now) {
-		t.Errorf("fresh drop should stay live")
-	}
-	// Already local: stay quiet (no flapping).
-	if standDownDue(false, false, now.Add(-time.Hour), time.Time{}, now) {
-		t.Errorf("local-only session must not stand down")
-	}
-	// Connected an hour ago with no drop since: stay live (the regression —
-	// a healthy subscription must never stand down on connect age).
-	if standDownDue(true, true, now.Add(-time.Hour), time.Time{}, now) {
-		t.Errorf("connected session should stay live no matter when it connected")
-	}
-	// Reconnected since an old drop: stay live (the window runs from the
-	// latest drop, and a reconnect clears it).
-	if standDownDue(true, true, now.Add(-time.Hour), now.Add(-time.Hour), now) {
-		t.Errorf("reconnected session should stay live despite an old drop")
+	for _, c := range []struct {
+		what            string
+		live, connected bool
+		lastDrop        time.Time
+		want            bool
+	}{
+		{"dropped an hour ago without a reconnect", true, false, now.Add(-time.Hour), true},
+		{"dropped a second ago", true, false, now.Add(-time.Second), false},
+		{"local already", false, false, time.Time{}, false},
+		{"connected, never dropped", true, true, time.Time{}, false},
+		{"reconnected since an old drop", true, true, now.Add(-time.Hour), false},
+	} {
+		if got := standDownDue(c.live, c.connected, c.lastDrop, now); got != c.want {
+			t.Errorf("%s: stands down %v, want %v", c.what, got, c.want)
+		}
 	}
 }
 
@@ -447,15 +447,7 @@ func TestSession_HealthyConnectionStaysLive(t *testing.T) {
 	ctx := context.Background()
 	sess.Start(ctx)
 	t.Cleanup(sess.Close)
-	if !sess.Live() {
-		t.Fatalf("session not live")
-	}
-	// Wait for the fake's subscriber: onConnect has fired.
-	testwait.Until(t, 10*time.Second, "the relay to see the subscription", func() bool {
-		relay.mu.Lock()
-		defer relay.mu.Unlock()
-		return len(relay.subs[sess.Channel()]) > 0
-	})
+	testwait.Until(t, 10*time.Second, "the session to be live", sess.Live)
 
 	// A healthy connection stays live, no matter how far the clock moves.
 	sess.standDownCheck(time.Now().Add(time.Hour))

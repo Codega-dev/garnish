@@ -61,7 +61,8 @@ type Routes struct {
 	// wiki; Router is not used then.
 	Prefix string
 	// Router is the application's router. The page registers Prefix on it and
-	// leaves every other address alone. Required with a Prefix.
+	// leaves every other address alone. Required with a Prefix. The page must be
+	// in one of the router's pages to have its address shown.
 	Router *nav.Router
 	// Raise brings the wiki to the front when an address opens a page of it.
 	Raise func()

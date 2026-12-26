@@ -3,6 +3,7 @@ package docpage
 import (
 	"strings"
 
+	"example.com/garnish/app/discussion"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/editors"
@@ -13,7 +14,8 @@ import (
 
 // SetEditable turns editing on or off for the whole page, at any time. It
 // starts on. Off makes every editor read-only, hides the toolbars, the comment
-// composer with its Reply and Resolve links, and the explorer's new, rename,
+// composer with its Reply and Resolve links (but see SetCommenting), and the
+// explorer's new, rename,
 // delete and move commands, and writes nothing: a tab with unsaved edits keeps
 // them, and they can be saved once editing is on again. Reading, comments and
 // changes from co-editors keep arriving.
@@ -32,7 +34,35 @@ func (p *Page) SetEditable(on bool) {
 // Editable reports whether the page allows editing; SetEditable changes it.
 func (p *Page) Editable() bool { return !p.readOnly }
 
-// applyEditable brings the tab open on path in line with the page's switch.
+// SetCommenting lets the person comment while editing is off: open threads and
+// replies, and close or remove their own. It is for documents whose comments the
+// backend stores, and does nothing while editing is on.
+func (p *Page) SetCommenting(on bool) {
+	if p.commenting == on {
+		return
+	}
+	p.commenting = on
+	for path := range p.editorByPath {
+		p.applyEditable(path)
+	}
+	p.Repaint()
+}
+
+// role is what the person may do with comments and suggestions. Nobody writes
+// one while it is not known who they are.
+func (p *Page) role() discussion.Role {
+	switch {
+	case p.Options.Author != nil && p.Options.Author() == "":
+		return discussion.RoleRead
+	case !p.readOnly:
+		return discussion.RoleEdit
+	case p.commenting:
+		return discussion.RoleComment
+	}
+	return discussion.RoleRead
+}
+
+// applyEditable brings the tab open on path in line with what the person may do.
 func (p *Page) applyEditable(path string) {
 	on := !p.readOnly
 	ed := p.editorByPath[path]
@@ -40,6 +70,9 @@ func (p *Page) applyEditable(path string) {
 		return
 	}
 	ed.SetEditable(on)
+	if !on {
+		ed.SetSuggesting(false)
+	}
 	p.tableAccess(ed)
 	if p.editorsTabs == nil {
 		return
@@ -50,24 +83,17 @@ func (p *Page) applyEditable(path string) {
 	}); ok {
 		v.Toolbar().SetVisible(on)
 	}
-	if v, ok := view.(interface{ Comments() *inputs.Discussion }); ok {
-		on := p.canComment()
+	if v, ok := view.(*ProseTabPane); ok {
 		d := v.Comments()
-		d.SetVisible(true) // hideCommentActions hides it when there is nothing in it
 		if c := core.FindByID(d, d.ID()+".comment-composer"); c != nil {
-			c.Base().SetVisible(on)
+			c.Base().SetVisible(p.role() >= discussion.RoleComment)
 		}
 		if src := p.commentSrcs[d.ID()]; src != nil {
-			src.SetReadOnly(!on)
-			src.Reload() // rows rebuilt with their links showing
+			src.SetRole(p.role())
 		}
+		v.offerSuggesting(on && p.reviews[path] != nil)
 	}
-}
-
-// canComment reports whether a comment written now would be signed by a known
-// person on a page that may be edited.
-func (p *Page) canComment() bool {
-	return !p.readOnly && (p.Options.Author == nil || p.Options.Author() != "")
+	p.syncMargin()
 }
 
 // AuthorChanged signs the open documents' next comments as Options.Author now
@@ -77,7 +103,16 @@ func (p *Page) AuthorChanged() {
 		if src := p.commentSrcs["editor-"+path+"-comments"]; src != nil {
 			src.SetAuthor(p.commentAuthor())
 		}
+		p.signEdits(p.editorByPath[path])
 		p.applyEditable(path)
+	}
+}
+
+// signEdits has the edits and suggestions made in ed carry the signed-in
+// person's id, on a host that says who that is.
+func (p *Page) signEdits(ed *editors.Editor) {
+	if p.Options.Author != nil && p.Options.Author() != "" {
+		ed.Author = p.Options.Author()
 	}
 }
 
@@ -96,24 +131,26 @@ func (p *Page) guardUndo(ed *editors.Editor) {
 	}
 }
 
-// hideCommentActions hides what comments offer that cannot be done now: the
-// Reply and Resolve links, and the whole margin while it is empty. The
-// discussion widget rebuilds its rows whenever they change and has no read-only
-// mode, so this runs every frame.
-func (p *Page) hideCommentActions() {
-	if p.canComment() || p.editorsTabs == nil {
+// syncMargin hides the comment margin of the tab in front while it is empty and
+// nobody can write in it, and keeps its tables in line with the page's switch. It
+// runs every frame: comments and tables arrive with text from elsewhere.
+func (p *Page) syncMargin() {
+	if p.editorsTabs == nil {
 		return
 	}
 	i := p.editorsTabs.Active()
 	if i < 0 || i >= p.editorsTabs.Stack().Count() {
 		return
 	}
-	p.tableAccess(p.editorByPath[p.ActivePath()])
-	if v, ok := p.editorsTabs.Stack().PageAt(i).(interface{ Comments() *inputs.Discussion }); ok {
+	if p.readOnly {
+		p.tableAccess(p.editorByPath[p.ActivePath()])
+	}
+	if v, ok := p.editorsTabs.Stack().PageAt(i).(*ProseTabPane); ok {
 		d := v.Comments()
-		hideRowActions(d)
 		if src := p.commentSrcs[d.ID()]; src != nil {
-			d.SetVisible(src.Count() > 0)
+			if show := p.role() >= discussion.RoleComment || src.Count() > 0; show != d.OwnVisible() {
+				d.SetVisible(show)
+			}
 		}
 	}
 }
@@ -162,16 +199,6 @@ func (p *Page) tableAccess(ed *editors.Editor) {
 				table.Layout(b) // the editor keeps its placing until its text changes
 			}
 		}
-	}
-}
-
-func hideRowActions(w core.Widget) {
-	for _, c := range w.Children() {
-		if strings.HasSuffix(c.ID(), ".row-actions") {
-			c.Base().SetVisible(false)
-			continue
-		}
-		hideRowActions(c)
 	}
 }
 

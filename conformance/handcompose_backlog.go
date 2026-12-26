@@ -27,13 +27,6 @@ var handComposeBacklog = map[string]int{
 	"cards/print_preview.go": 5,
 	// Pure-Go help page with no .glimmer.go by design.
 	"pages/printing.go": 5,
-	// Programmatic toolbar buttons, installed once by whoever arrives first.
-	"pages/wiki_drafts.go":  1,
-	"pages/wiki_history.go": 1,
-	// Print-dedicated composition plus the programmatic toolbar button.
-	"pages/wiki_print.go": 2,
-	// Programmatic toolbar (bar, status label, save button), installed once.
-	"pages/wiki_save.go": 3,
 	// Dynamic shot fixture in cmd/ (the widget-shots harness), no .glimmer.go.
 	"cmd/widget-shots/shots_table.go": 1,
 }
@@ -117,8 +110,6 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/uml_filter.go":               2,
 	"pages/uml_palette.go":              1,
 	"pages/unsaved.go":                  8,
-	"pages/wiki_drafts.go":              1,
-	"pages/wiki_history.go":             1,
 	"pages/wizard_shell.go":             2,
 	"pages/workflow_edgegroups.go":      1,
 	"widgets/canvas_hooks.go":           1,

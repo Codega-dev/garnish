@@ -33,9 +33,8 @@ func ensureWikiChatVariant(t *testing.T) {
 	})
 }
 
-// The Wiki page's Ask the wiki sheet holds a Wiki-profile chat in a closed
-// Persistent right-hand drawer, and the button sits at the top of the
-// sidebar.
+// The Wiki page's Ask the wiki sheet is a closed Persistent right-hand
+// drawer, and the chat is built lazily: opening the page makes no chat.
 func TestWikiChatSheetHoldsWikiChat(t *testing.T) {
 	theme.SetTheme(themes.Light())
 	ensureWikiChatVariant(t)
@@ -56,31 +55,16 @@ func TestWikiChatSheetHoldsWikiChat(t *testing.T) {
 	if sheet.Size != 420 {
 		t.Fatalf("wiki-chat-sheet size = %d, want 420", sheet.Size)
 	}
-	chat, ok := core.FindByID(wiki, "wiki-chat").(*cards.ChatTabsPanel)
-	if !ok {
-		t.Fatalf("wiki-chat = %T, want *cards.ChatTabsPanel", core.FindByID(wiki, "wiki-chat"))
+	if got := core.FindByID(wiki, "wiki-chat"); got != nil {
+		t.Fatalf("wiki-chat = %v before Ask the wiki is clicked, want no chat yet", got)
 	}
-	if got := chat.Profile(); got != chatprofiles.Wiki {
-		t.Fatalf("wiki-chat profile = %q, want %q", got, chatprofiles.Wiki)
-	}
-	side, ok := core.FindByID(wiki, "SidebarScroll").(*inputs.Container)
-	if !ok {
-		t.Fatalf("SidebarScroll = %T, want *inputs.Container", core.FindByID(wiki, "SidebarScroll"))
-	}
-	kids := side.Children()
-	if len(kids) == 0 || kids[0].ID() != "wiki-ask" {
-		t.Fatalf("SidebarScroll first child = %q, want wiki-ask", firstID(kids))
+	if core.FindByID(wiki, "wiki-ask") == nil {
+		t.Fatal("wiki-ask button is missing")
 	}
 }
 
-func firstID(kids []core.Widget) string {
-	if len(kids) == 0 {
-		return "<none>"
-	}
-	return kids[0].ID()
-}
-
-// wikiChatCountingStore is a SessionStore that counts ListOpenSessions calls.
+// wikiChatCountingStore is the omnichat session store ChatTabsPanel expects,
+// counting ListOpen calls.
 type wikiChatCountingStore struct {
 	listed int
 }
@@ -106,43 +90,40 @@ func (s *wikiChatCountingStore) Archive(context.Context, string) error {
 	return nil
 }
 
-// The first open of the sheet scopes the chat to wiki and starts it once;
-// closing and reopening it neither re-scopes nor restarts the chat.
-func TestWikiAskOpensAndStartsOnce(t *testing.T) {
-	theme.SetTheme(themes.Light())
-	wiki := unmountAtEnd(t, NewWiki())
-	sheet := core.FindByID(wiki, "wiki-chat-sheet").(*inputs.Drawer)
-	chat := core.FindByID(wiki, "wiki-chat").(*cards.ChatTabsPanel)
+// The Wiki chat starts once under the "wiki" scope: the first Start restores
+// through the omnichat store and opens one tab; a second Start does nothing.
+func TestWikiChatStartsOnce(t *testing.T) {
+	chat := cards.NewChatTabsPanel("wiki-chat")
+	chat.SetProfile(chatprofiles.Wiki)
+	chat.SetScope("wiki")
 	store := &wikiChatCountingStore{}
 	chat.SetSessionStore(store)
 
-	wiki.openWikiChat()
-	if !sheet.Open {
-		t.Fatal("first openWikiChat left the sheet closed")
+	chat.Start()
+	if got := chat.Profile(); got != chatprofiles.Wiki {
+		t.Fatalf("wiki-chat profile = %q, want %q", got, chatprofiles.Wiki)
 	}
 	if got := chat.Scope(); got != "wiki" {
-		t.Fatalf("scope after first open = %q, want wiki", got)
+		t.Fatalf("wiki-chat scope = %q, want wiki", got)
 	}
 	if store.listed != 1 {
-		t.Fatalf("ListOpenSessions calls after first open = %d, want 1", store.listed)
+		t.Fatalf("ListOpen calls after first Start = %d, want 1", store.listed)
+	}
+	if got := len(chat.Panels()); got != 1 {
+		t.Fatalf("panels after first Start = %d, want 1", got)
 	}
 
-	wiki.openWikiChat()
-	if sheet.Open {
-		t.Fatal("second openWikiChat left the sheet open")
-	}
-
-	wiki.openWikiChat()
-	if !sheet.Open {
-		t.Fatal("third openWikiChat left the sheet closed")
-	}
+	chat.Start()
 	if store.listed != 1 {
-		t.Fatalf("ListOpenSessions calls after reopening = %d, want 1", store.listed)
+		t.Fatalf("ListOpen calls after second Start = %d, want 1", store.listed)
+	}
+	if got := len(chat.Panels()); got != 1 {
+		t.Fatalf("panels after second Start = %d, want 1", got)
 	}
 }
 
 // Opening the Wiki page the way the shell does lays out the Ask the wiki
-// button and leaves the chat sheet closed.
+// button and leaves the chat sheet closed, with no chat built yet.
 func TestWikiPageOpensWithAskButton(t *testing.T) {
 	_, page, _ := openPage(t, "wiki")
 	ask, ok := core.FindByID(page, "wiki-ask").(*inputs.Button)
@@ -158,5 +139,8 @@ func TestWikiPageOpensWithAskButton(t *testing.T) {
 	}
 	if sheet.Open {
 		t.Fatal("wiki-chat-sheet is open when the Wiki page first opens")
+	}
+	if got := core.FindByID(page, "wiki-chat"); got != nil {
+		t.Fatalf("wiki-chat = %v when the Wiki page first opens, want no chat yet", got)
 	}
 }

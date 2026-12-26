@@ -107,6 +107,10 @@ func (p *Page) sync() {
 	}
 	b.pick.SetOptionPairs(options)
 	b.pick.SetValue(value)
+	// A ComboBox takes a new value into its picture as it is laid out. One that is
+	// set between a layout and the draw after it, as here, would never show: the bar
+	// would go on naming the draft that was open before.
+	b.pick.Layout(b.pick.Bounds())
 	b.status.SetText(p.statusText())
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit)
 	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
@@ -121,6 +125,9 @@ func (p *Page) notice() *notice {
 		return p.missing
 	}
 	if n := p.problems[p.active]; n != nil {
+		return n
+	}
+	if n := p.pictureNotice(); n != nil {
 		return n
 	}
 	if p.general != nil {
@@ -216,7 +223,7 @@ func (p *Page) menuItems() []menus.MenuItem {
 	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
 	if p.canEdit() {
 		items = append(items, menus.MenuItem{Label: "New page…", IconName: theme.IconAdd, OnClick: func() { p.openNew(p.folderInFront(), "", false) }},
-			menus.MenuItem{Label: "Save all", Disabled: !p.docs.HasUnsavedChanges(), OnClick: p.SaveAll})
+			menus.MenuItem{Label: "Save all", Disabled: !p.unsavedText(), OnClick: p.SaveAll})
 	}
 	items = append(items, sep)
 	if p.active != "" {
@@ -239,8 +246,11 @@ func (p *Page) menuItems() []menus.MenuItem {
 // statusText is how the draft shown is doing, in a few words.
 func (p *Page) statusText() string {
 	var parts []string
-	if p.offline {
-		parts = append(parts, "Connection lost, trying again")
+	if text := p.live.text(); text != "" {
+		parts = append(parts, text)
+	}
+	if text := p.reviewsWaiting(); text != "" {
+		parts = append(parts, text)
 	}
 	switch {
 	case !p.accessIn && p.started:
@@ -249,12 +259,16 @@ func (p *Page) statusText() string {
 		parts = append(parts, "Edit opens a draft")
 	case p.ref == "":
 		parts = append(parts, "Read only")
+		if p.accessErr == nil && len(p.drafts) > 0 {
+			parts = append(parts, "Open a draft to comment")
+		}
 	default:
 		if !p.access.Edit {
-			parts = append(parts, "Read only")
+			parts = append(parts, "You can comment")
 		}
 		if d := p.draftRow(p.ref); d != nil {
-			parts = append(parts, draftStatus(*d)...)
+			parts = append(parts, p.errorsText(*d))
+			parts = append(parts, p.draftStatus(*d)[1:]...)
 		} else if !p.draftsIn {
 			parts = append(parts, "Loading…")
 		}
@@ -262,8 +276,31 @@ func (p *Page) statusText() string {
 	return strings.Join(parts, " · ")
 }
 
-// draftStatus says what stands between a draft and its publication.
-func draftStatus(d wikifs.Draft) []string {
+// errorsText is one statement about errors, of the draft as it is saved and of
+// the page in front as it stands, which the badge beside it counts.
+func (p *Page) errorsText(d wikifs.Draft) string {
+	saved := p.draftStatus(d)[0]
+	n := p.bar.pill.Errors()
+	p.errorsShown = n
+	ed := p.docs.EditorAt(p.active)
+	switch {
+	case n == 0 || ed == nil:
+		return saved
+	case !ed.IsDirty() && d.Errors != nil && *d.Errors > 0:
+		return saved
+	case !ed.IsDirty() && d.Errors != nil:
+		// The published page has them too, so they do not stop a publish.
+		return count(n, "older error") + " on this page"
+	case !ed.IsDirty():
+		return count(n, "error") + " on this page"
+	case d.Errors != nil && *d.Errors > 0:
+		return count(n, "error") + " in your unsaved text, " + itoa(*d.Errors) + " in the saved draft"
+	}
+	return count(n, "error") + " in your unsaved text"
+}
+
+// draftStatus says what stands between a draft and its publication, errors first.
+func (p *Page) draftStatus(d wikifs.Draft) []string {
 	var out []string
 	switch {
 	case d.Errors == nil:
@@ -285,13 +322,28 @@ func draftStatus(d wikifs.Draft) []string {
 	}
 	if r := d.Review; r != nil {
 		if r.Suggestions > 0 {
-			out = append(out, count(r.Suggestions, "suggestion"))
+			out = append(out, p.suggestionsText(d.ID, r.Suggestions))
 		}
 		if r.Unreadable > 0 {
 			out = append(out, count(r.Unreadable, "unreadable review"))
 		}
 	}
 	return out
+}
+
+// suggestionsText says how many suggestions of a draft are to be settled. The
+// server counts the two halves of a replacement, which a page shows as one, so the
+// number is known when there is only one or when every page that has any is open.
+// Otherwise the text has none.
+func (p *Page) suggestionsText(ref files.Ref, items int) string {
+	if items > 1 {
+		stored, shown, ok := p.docs.StoredSuggestions()
+		if ref != p.ref || !ok || stored != items {
+			return "Suggestions to settle"
+		}
+		items = shown
+	}
+	return count(items, "suggestion") + " to settle"
 }
 
 func count(n int, what string) string {

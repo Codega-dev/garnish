@@ -23,6 +23,7 @@ import (
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
@@ -159,6 +160,11 @@ func NewGlimmerView(id string) *GlimmerView {
 	v.OnUpdate = v.poll
 	return v
 }
+
+// FitContent has the view measure as large as the screen in it, for a host that
+// gives it the height it asks for, such as a dialog. Without it the view asks only
+// for the room of its placeholder, and fills what its host has.
+func (v *GlimmerView) FitContent() { v.content.SetLayout(layout.NewVerticalLayout(0)) }
 
 // SetNotice shows one human line from a proxied command result, or clears
 // it on empty. The notice persists across SetViewDoc calls.

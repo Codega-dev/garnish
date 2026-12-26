@@ -57,6 +57,7 @@ type MainPage struct {
 	// Fonts may be nil when no Google Fonts API key is configured.
 	Fonts     *fontstore.Env
 	filesPage *Files
+	wikiPage  *Wiki
 	// designer backs the window-close unsaved-changes aggregate
 	// (HasUnsavedChanges / SaveAllForClose); captured at boot alongside
 	// the other page wirings.
@@ -358,7 +359,6 @@ func newMainPage(startupProject string) *MainPage {
 		_, _ = s.commands.Run(context.Background(), from, "file.save", action.EmptyArgs())
 	})
 	uml.SubscribeSchemaApplied(designer.InvalidateSchemaCache)
-	core.FindByID(s, "wiki").(*Wiki).Wire(gql.ClientFromAppSettings())
 	core.FindByID(s, "review").(*Models).Wire()
 
 	// Pages declare their verbs once and bind handlers at their own roots
@@ -427,8 +427,8 @@ func newMainPage(startupProject string) *MainPage {
 		router = nav.New(s.shell)
 		nav.SetDefault(router)
 		router.HandleRoute("tickets", s.ticketsRoute)
-		router.HandleRoute("wiki", s.wikiRoute)
 	}
+	s.wireWiki(router, notifyFn)
 	s.bindThemeUndoRedo()
 
 	// The header chrome (search, voice, avatar) wires before the project
@@ -625,19 +625,38 @@ func (s *MainPage) ticketsRoute(rest []string) error {
 	return fmt.Errorf("no ticket at %q", "#/tickets/"+strings.Join(rest, "/"))
 }
 
-// wikiRoute answers app URLs under #/wiki: it raises the rail page holding the
-// Wiki page and opens the wiki page the rest of the path names, including a
-// heading fragment ("#/wiki/setup/install#steps").
-func (s *MainPage) wikiRoute(rest []string) error {
+// wireWiki binds the Wiki page. It answers app URLs under #/wiki itself
+// ("#/wiki/setup/install#steps"), raising the rail page that holds it.
+func (s *MainPage) wireWiki(router *nav.Router, notifyFn notify.Func) {
 	wp, _ := core.FindByID(s, "wiki").(*Wiki)
 	if wp == nil {
-		return errors.New("no Wiki page")
+		return
 	}
+	s.wikiPage = wp
+	wp.openTicket = func(id, kind string) { _ = s.openInTickets(id, kind, "") }
+	wp.Wire(gql.ClientFromAppSettings(), router, s.raiseWiki, notifyFn)
+	// Another key may be stored without the sign-in gate ever showing.
+	s.AddUnmountCancel(appsettings.SubscribeKeyChanged(func() {
+		wp.post(func() { wp.Retarget(gql.ClientFromAppSettings()) })
+	}))
+}
+
+// raiseWiki selects the rail page holding the Wiki page.
+func (s *MainPage) raiseWiki() {
 	ShellSelectWhere(s.shell, func(w core.Widget) bool {
-		return core.FindByID(w, "wiki") == core.Widget(wp)
+		return core.FindByID(w, "wiki") == core.Widget(s.wikiPage)
 	})
-	wp.OpenHref("/" + strings.Join(rest, "/"))
-	return nil
+}
+
+// leaveWiki runs next once nothing unsaved in the Wiki would be lost by it. The
+// Wiki asks in its own page, so that comes to the front first.
+func (s *MainPage) leaveWiki(next func()) {
+	if s.wikiPage == nil || !s.wikiPage.page.HasUnsavedChanges() {
+		next()
+		return
+	}
+	s.raiseWiki()
+	s.wikiPage.page.Leave(next, nil)
 }
 
 // wireSessionRestore keeps the developer's place across a restart: it records
@@ -757,6 +776,10 @@ func (s *MainPage) refreshAuthGate() {
 	}
 	if s.shell != nil {
 		s.shell.SetVisible(has)
+	}
+	if s.wikiPage != nil {
+		// It has the token of whoever is signed in, and none in between.
+		s.wikiPage.Retarget(gql.ClientFromAppSettings())
 	}
 	if has {
 		if s.serverNoticesToken != "" && s.serverNoticesToken != appsettings.Load().DataToken() {

@@ -27,7 +27,7 @@ widening task.
   `widgets/`. Until 2026-11-14 the rule only scanned paths containing
   `pages/` or `widgets/`, so `cards/` (43 files, 314 sites) was never
   checked. Composition moved into a plain-Go `cards/` helper function
-  (`PrintSection`, `WikiDialogRoot`, `ConditionNameCell`, …) is therefore
+  (`PrintSection`, `ConditionNameCell`, …) is therefore
   no longer compliant: "declared once as a card" means a card with its own
   `.glimmer.go` `Build()`, not a Go function that calls `AddChild`.
 - **Every unmarked composition site blocks**, except the exact baseline for
@@ -176,9 +176,6 @@ converted file feeds the source and counts stamped children).
 | cards/variants_rules.go | 3 | 0 | action cluster declared once as a card (`RuleActionCluster`) |
 | cards/variants_descendants.go | 4 | 0 | same shared card (4-button shape) |
 | pages/inspector_print.go | 3 | 0 | print section assembled once by a card (`PrintSection`) — the section rebuilds per selection, so no single `Build()` owns its content |
-| pages/wiki_drafts.go, wiki_history.go | 2+2 | 1+1 | stale markers deleted; dialog roots assembled by a card (`WikiDialogRoot`); toolbar installs keep adjacent `dynamic` markers |
-| pages/wiki_print.go | 1 (+1 non-grammar) | 2 | non-grammar marker fixed to the grammar and moved adjacent; toolbar install keeps its marker |
-| pages/wiki_save.go | 3 | 3 | toolbar bar/label/save installs, all adjacent and genuine |
 | cards/print_preview.go | 5 | 5 | programmatic pager, no `.glimmer.go` by design |
 | pages/printing.go | 5 | 5 | pure-Go help page, no `.glimmer.go` by design |
 | pages/configure_binding.go | 1 | 1 | step body mounted by the shell |
@@ -362,31 +359,6 @@ structural print override).
 | printing.go:47 | `root.AddChild(ph-overrides)` | dynamic — programmatic page, no `.glimmer.go` by design |
 | printing.go:52 | `root.AddChild(ph-preview)` | dynamic — programmatic page, no `.glimmer.go` by design |
 | printing.go:57 | `p.AddChild(root)` | dynamic — programmatic page, no `.glimmer.go` by design |
-
-### pages/wiki_drafts.go, wiki_history.go, wiki_print.go — stale markers
-
-These markers sit on subscribe/constructor lines and silence nothing (the
-rule only recognises `AddChild` / `InsertChild` / `RemoveChild` on the
-marker line or the next). Deleted.
-
-| site | guarded line | kind |
-|---|---|---|
-| wiki_drafts.go:50 | `btn.SubscribeClicked(...)` | stale |
-| wiki_drafts.go:88 | `d.tree = inputs.NewTree(...)` | stale |
-| wiki_history.go:51 | `btn.SubscribeClicked(...)` | stale |
-| wiki_history.go:91 | `h.tree = inputs.NewTree(...)` | stale |
-| wiki_print.go:94 | `save.SubscribeClicked(...)` | stale |
-
-(`wiki_print.go:36` carries a non-grammar `print-dedicated` marker on a
-constructor line; deleted with the same cleanup.)
-
-### pages/wiki_save.go — 3 sites
-
-| site | guarded composition | kind |
-|---|---|---|
-| wiki_save.go:66 | `host.InsertChild(bar, 0)` — shared toolbar, created once | dynamic — programmatic toolbar, installed once by whoever arrives first |
-| wiki_save.go:83 | `bar.AddChild(l)` — shared status label, created once | dynamic — programmatic toolbar, installed once by whoever arrives first |
-| wiki_save.go:99 | `save.SubscribeClicked(...)` | stale |
 
 ## Gate
 

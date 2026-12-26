@@ -25,7 +25,7 @@ func TestReconnect(t *testing.T) {
 	r := open(t, setup{})
 	r.draft("d1")
 	r.page("/about.md")
-	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 })
+	r.until("the subscription", func() bool { return r.srv.Subs.Open() == 1 && r.p.live.was })
 	r.srv.Subs.Drop(true)
 	r.srv.With(func() { r.srv.Pages["d1"]["about.md"] = doc("About us", "Changed unseen.") })
 	r.until("the word about it", func() bool { return strings.Contains(r.text("wiki-status"), "Connection lost") })
@@ -102,12 +102,13 @@ func (m memRelay) Publish(_ context.Context, channel string, payload map[string]
 	return nil
 }
 
-func (m memRelay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), _ func()) {
+func (m memRelay) Watch(ctx context.Context, channel string, onEvent func(collab.Event), onConnect func(), _ func()) error {
 	m.mu.Lock()
 	m.subs[channel] = append(m.subs[channel], onEvent)
 	m.mu.Unlock()
 	onConnect()
 	<-ctx.Done()
+	return nil
 }
 
 func (m memRelay) watchers(channel string) int {
@@ -124,6 +125,20 @@ func (m memRelay) channels() []string {
 		out = append(out, c)
 	}
 	return out
+}
+
+// A reader co-edits nothing, in a draft either.
+func TestReadersOpenNoCoEditing(t *testing.T) {
+	relay := memRelay{mu: &sync.Mutex{}, subs: map[string][]func(collab.Event){}, who: "u1"}
+	r := open(t, setup{bind: func(b *Binding) { b.Relay = relay }, srv: func(s *wikifake.Server) {
+		s.Access = map[string]any{"read": true, "edit": false, "publish": false}
+	}})
+	r.draft("d1")
+	r.page("/about.md")
+	r.quiet(100 * time.Millisecond)
+	if got := relay.channels(); len(got) != 0 {
+		t.Errorf("channels = %q", got)
+	}
 }
 
 // Two people in one draft: typing travels, and when one saves the other neither
@@ -149,6 +164,7 @@ func TestCoEditingADraft(t *testing.T) {
 		t.Helper()
 		a.until(what, func() bool {
 			p.Update()
+			p.docs.Update()
 			if fe := p.docs.Explorer(); fe != nil {
 				fe.Update()
 			}
@@ -178,5 +194,34 @@ func TestCoEditingADraft(t *testing.T) {
 	both("nothing to refuse", func() bool { return len(p.saving) == 0 })
 	if p.notice() != nil {
 		t.Errorf("the second save was refused: %q", p.notice().text)
+	}
+}
+
+// The server announces a save before it answers it. That event counts as the news
+// of the save, and does not leave the page waiting for another.
+func TestTheEventComesBeforeTheAnswer(t *testing.T) {
+	was := newsAfter
+	newsAfter = 100 * time.Millisecond
+	t.Cleanup(func() { newsAfter = was })
+	r := open(t, setup{})
+	r.draft("d1")
+	r.until("the events", func() bool { return r.p.live.was })
+	answer := make(chan struct{})
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			if op == "save_many" {
+				<-answer
+			}
+		}
+	})
+	heard := r.p.live.heard
+	r.typeText("one ")
+	r.p.SaveAll()
+	r.until("the event", func() bool { return r.p.live.heard > heard })
+	close(answer)
+	r.until("the answer", func() bool { return !r.p.HasUnsavedChanges() })
+	r.quiet(300 * time.Millisecond)
+	if !r.p.live.on() {
+		t.Errorf("the bar says %q", r.text("wiki-status"))
 	}
 }

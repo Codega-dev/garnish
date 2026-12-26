@@ -16,6 +16,5 @@ var pagesLiveBacklog = map[string]map[string]int{
 		"empty-container":     1,
 		"icon-button-tooltip": 1,
 	},
-	"wiki.glimmer.go":     {"unbound-view": 1},
 	"workflow.glimmer.go": {"icon-button-tooltip": 1},
 }

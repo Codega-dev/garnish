@@ -5,8 +5,9 @@ package projectwidgets
 import (
 	"example.com/garnish/app/sourcetrip"
 	cards "example.com/garnish/cards"
+	glb1 "example.com/garnish/wikipage"
 	"github.com/ricochet2200/glimmer/core"
-	glb1 "github.com/ricochet2200/glimmer/inputs"
+	glb2 "github.com/ricochet2200/glimmer/inputs"
 )
 
 // Builders is a name → constructor table for project widgets,
@@ -154,5 +155,6 @@ var DialogBuilders = map[string]bool{}
 // the same real children the designer does.
 func init() {
 	sourcetrip.RegisterGlimmerFileBuilders("example.com/garnish/cards", cards.GlimmerFileBuilders)
-	sourcetrip.RegisterGlimmerFileBuilders("github.com/ricochet2200/glimmer/inputs", glb1.GlimmerFileBuilders)
+	sourcetrip.RegisterGlimmerFileBuilders("example.com/garnish/wikipage", glb1.GlimmerFileBuilders)
+	sourcetrip.RegisterGlimmerFileBuilders("github.com/ricochet2200/glimmer/inputs", glb2.GlimmerFileBuilders)
 }

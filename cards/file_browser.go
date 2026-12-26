@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/filetext"
 	"example.com/garnish/app/omnifs"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
@@ -233,8 +234,9 @@ func (fb *FileBrowser) openFile(e files.FileEntry, anchor string) {
 			ed.MaxContentWidth = proseMeasureWidth
 		}
 		ed.Path = e.Path
+		_, end := filetext.Split(fl, data)
 		ed.OnSave = func(p, src string) {
-			fb.fs.WriteFile(p, []byte(src), func(werr error) {
+			fb.fs.WriteFile(p, filetext.Join(fl, src, end), func(werr error) {
 				if werr == nil {
 					ed.MarkSaved()
 				}

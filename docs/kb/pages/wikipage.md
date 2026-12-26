@@ -2,8 +2,8 @@
 
 `wikipage` is a complete wiki client over omni's wiki plugin: the pages in an
 explorer and editor tabs ([docpage](docpage.md) on `app/wikifs`), and a bar for
-the draft being edited. An application imports it without the designer. garnish's
-own [Wiki page](wiki.md) is an older one that this replaces.
+the draft being edited. An application imports it without the designer. garnish
+mounts it as its [Wiki page](wiki.md).
 
 <!-- Repo-side source for the server page garnish/pages/wikipage.md.
      Edit HERE and push with kbupload. -->
@@ -19,8 +19,10 @@ p.Wire(wikipage.Binding{Endpoint: endpoint, Token: token,
 
 The page asks the server for nothing before it is first shown, or before an
 address or `OpenHref` opens a page of it. `Retarget` moves it to another server
-or person: everything starts afresh, so a host asks about `HasUnsavedChanges`
-first. A new token for the same person on the same server keeps the tabs.
+or person: everything starts afresh, so a host calls `Leave` first, which asks about
+unsaved text and comments. A new token for the same person on the same server keeps the
+tabs. A binding with no token means nobody is signed in: the page asks for nothing,
+keeps its tabs, and an address waits until there is a token.
 
 ## What the host supplies
 
@@ -34,7 +36,12 @@ first. A new token for the same person on the same server keeps the tabs.
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
-their id. With no id comments cannot be written, and nobody else's is used.
+their id. With no id comments cannot be written, and nobody else's is used. The
+person's own name is asked of the server when the host does not give it. Other
+people's names come from the plugin with each review (`people`) and draft
+(`creator_name`), so nobody needs a grant to read accounts. An account without a name
+is shown as Unnamed person. An id the plugin does not name (the account is gone, or the
+plugin is from before it sent names) is shown as Somebody.
 
 ## Drafts
 
@@ -44,13 +51,26 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
+The explorer marks the row of the page in front. Times show in the person's own zone.
+
 What a person may do comes from `wiki.access`. Until it answers, and when it
 fails, the page is read only and says why. It is advice: a refusal by the server
 shows as one.
 
+A wiki whose store the plugin only reads (its server backend) has no drafts, history or
+image handler. The page is then read only, and images beside a page are read from the
+Files store by name.
+
+The published listing and its search leave hidden pages out, as `wiki.tree` does; a
+hidden page opens by its address. In a draft hidden pages are listed dimmed.
+
 The bar shows what stands between the draft and its publication: errors, missing
-signatures and pending suggestions. A refused publish lists the pages at fault,
-and each opens.
+signatures and pending suggestions, with their number once every page that has any is
+open (the server counts both halves of a replacement, a page counts one). What it says of errors includes the page in
+front as it stands, which is what the badge beside it counts: errors in unsaved
+text, or older ones that are published already and do not stop the draft. A page
+that is read again is checked again and keeps its count until then. A refused publish lists the pages at fault,
+and each opens. One refused for suggestions goes to the first of them.
 
 ## Saving
 
@@ -68,6 +88,36 @@ An open page follows the draft: a change by somebody else loads when nothing was
 typed here, and shows as a notice when something was. A co-editor's save arrives
 through co-editing instead.
 
+## Comments and suggested edits
+
+Only drafts have them (`wiki.review.*`; the rules are
+[omni's](../../../../omni/docs/kb/plugins/wiki/wiki.md#comments-and-suggested-edits)).
+How the page keeps them in step is docpage's
+([Comments and suggestions](docpage.md#comments-and-suggestions)); here the store is
+the draft.
+
+- An editor's changes go through `wiki.review.write`, a reader's through
+  `wiki.review.comment`. A reader in a draft comments, answers, and closes or removes
+  their own threads, on text they cannot change. The published pages have no margin.
+- A save of a page carries what changed in its review in the same `wiki.save_many`.
+  With `review_error` the pages are saved and the reviews are sent until they are too.
+- A comment, answer or suggestion by somebody else reaches an open page with the
+  `wiki.changed` event.
+- A page that moves takes its comments along. When the save could not move them they
+  are sent after it, and the page counts as unsaved until they have arrived.
+- Leaving a draft or the page with comments that cannot be stored asks first.
+
+## Live updates
+
+Changes by others arrive with `wiki.changed`. When the server refuses the subscription
+(which is final until the page has another server or person), it cannot be held, or
+the event about a save made here does not come within a few seconds, the bar says that
+live updates are off. The page then looks for changes itself when a page comes to the
+front and after each save.
+
+Co-editing needs a grant on `doc.wiki.*`, which editors and publishers have. A reader
+opens no such session. Without the grant drafts are edited alone.
+
 ## Editing
 
 - **Checks** run on the server as the person types (`wiki.validate` with the
@@ -76,17 +126,49 @@ through co-editing instead.
   as they are, byte for byte.
 - **Links** complete to pages and headings, and are inserted as clean URLs.
 - **Images** are stored first and inserted when that is done, with the name the
-  wiki gave them. The plugin stores images only for pages that are published.
+  wiki gave them; see [Images](#images).
 - **New pages** ask for a title; the server names the file.
 - **Rename, move and delete** list the links into the page and change them in the
   same save. A signed page, or one whose images lie beside it, does not move.
+
+## Images
+
+No grant on the Files store is needed: images travel by short links the plugin answers
+([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)).
+
+- **Showing one:** `wiki.image.read` answers a link, which is read at once. A link that
+  is over or refused is asked for again, once. An image that a co-editor puts in is
+  read when it arrives.
+- **Adding one** (pasted, dropped, or picked in the image dialog): `wiki.image.upload`
+  answers a link, the bytes go there, and `wiki.image.save` commits them. When the
+  plugin does not accept the upload it is sent once more. Several go one at a time and
+  stand in the page in their order. One that takes the place of an image kept inside
+  the page, or of a missing one that is selected, replaces it.
+- **invariant:** a link goes with no credential, is used once, and is in no field, log
+  or message.
+- **When it fails** nothing is inserted. The picture stays while the page is open, and
+  the bar offers to try again or to leave it out.
+- PNG, JPEG, GIF, WebP and BMP up to 25 MiB are taken, told by their content. SVG and
+  anything else is refused in words before a request is made. The file picker of
+  glimmer's editor still lists SVG files.
+- A plugin from before links, or a role without the new handler, gets the picture
+  through the Files store as before, which takes a grant there.
+
+## PDFs
+
+Save as PDF asks the plugin for a page as it is saved (`wiki.pdf`), and reads it by the
+short link in the answer; no grant on the Files store or on groups is needed. That is
+the normal way, because the plugin's PDF has the wiki's branding and the signatures, and
+is the archived file when a published page has one. The page draws a PDF itself only for
+text that is not saved, and when the server cannot make one.
 
 ## Addresses
 
 `#/<folder>/<page>/`, `#/<folder>/`, `#/`, a heading after `#`, and a draft as
 `?draft=<id>` before it. `Routes.Prefix` puts them under a part of their own
 (`#/wiki/…`) through the application's router, and leaves every other address
-alone; without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
+alone; while another page of the application is in front, the address stays that
+page's. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
 way. An address that leads nowhere says so, and offers to find or create a page.
 
 ## Signing
@@ -98,7 +180,11 @@ way. An address that leads nowhere says so, and offers to find or create a page.
 so it leaves `SigningProof` unset. The state, withdrawing and asking for
 signatures work.
 
+Somebody a page names whose account has no name cannot sign. The dialog says so
+(`cannot_sign`) with Sign off, so nobody signs in again for nothing.
+
 ## See also
 
 - [docpage](docpage.md) — the document page inside.
-- [Wiki](wiki.md) — garnish's own page, until it is replaced.
+- [Wiki](wiki.md) — garnish's page, a host of this one.
+- [wiki-e2e](../tools/wiki-e2e.md) — runs this page against a real omni server.

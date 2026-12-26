@@ -66,3 +66,23 @@ func TestFileBrowser_SaveWritesThroughFS(t *testing.T) {
 		t.Fatalf("FS content after save = %q, want %q", got, "rewritten")
 	}
 }
+
+// A save keeps the end of the file as it was.
+func TestFileBrowser_SaveKeepsTheEndOfTheFile(t *testing.T) {
+	fb := newFileBrowser()
+	m := files.NewMemFS()
+	m.Seed(map[string]string{"/a.md": "text\n", "/b.md": "text", "/c.txt": "text\n"})
+	fb.SetFS(m)
+	for i, path := range []string{"/a.md", "/b.md", "/c.txt"} {
+		fb.openFile(files.FileEntry{Path: path, Name: path[1:]}, "")
+		ed := fb.tabs.Stack().PageAt(i).(*editors.Editor)
+		ed.InsertText(editors.FirstPosition(ed.Doc), "new ")
+		ed.OnSave(path, ed.Source())
+		want := map[string]string{"/a.md": "new text\n", "/b.md": "new text", "/c.txt": "new text\n"}[path]
+		m.ReadFile(path, "", func(data []byte, err error) {
+			if err != nil || string(data) != want || ed.IsDirty() {
+				t.Errorf("%s: saved %q (%v), want %q; unsaved %v", path, data, err, want, ed.IsDirty())
+			}
+		})
+	}
+}

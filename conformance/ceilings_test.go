@@ -48,10 +48,10 @@ var exemptionCeiling = map[string]int{
 const (
 	customSpacingLenCeiling = 2
 
-	handComposeBacklogLenCeiling         = 8
-	handComposeBacklogSumCeiling         = 20
-	handComposeFindingsBacklogLenCeiling = 68
-	handComposeFindingsBacklogSumCeiling = 222
+	handComposeBacklogLenCeiling         = 4
+	handComposeBacklogSumCeiling         = 13
+	handComposeFindingsBacklogLenCeiling = 66
+	handComposeFindingsBacklogSumCeiling = 220
 )
 
 // actualShrinkSizes reads the live shrink-only lists into the same key

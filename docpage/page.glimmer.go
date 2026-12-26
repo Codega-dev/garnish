@@ -9,6 +9,8 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // Build lays out this widget's initial child tree. Garnish reads and
@@ -39,6 +41,7 @@ func (page *Page) Build() {
 	docpage_header.SetVisible(false)
 	files_editors_slot.AddChild(docpage_header)
 	files_editors_title := inputs.NewLabel("files-editors-title", "Double-click a file in the explorer to open it")
+	files_editors_title.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitMd), Top: theme.Active().Tokens.Space(theme.InsetUnitSm), Right: theme.Active().Tokens.Space(theme.InsetUnitMd), Bottom: theme.Active().Tokens.Space(theme.InsetUnitSm)}})
 	files_editors_slot.AddChild(files_editors_title)
 	file_browser_alert := inputs.NewNotificationList("file-browser-alert")
 	catalog.ApplyVariant(file_browser_alert, "NotificationList", "Stack")

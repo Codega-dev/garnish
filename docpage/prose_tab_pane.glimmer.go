@@ -4,6 +4,7 @@
 package docpage
 
 import (
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -20,6 +21,47 @@ func (proseTabPane *ProseTabPane) Build() {
 	proseTabPane.SetStretch(1, 1)
 	toolbar := editors.NewUnboundEditorToolbar(proseTabPane.ID() + "-toolbar")
 	proseTabPane.AddChild(toolbar)
+	suggest := inputs.NewContainer(proseTabPane.ID() + "-suggest")
+	catalog.ApplyVariant(suggest, "Container", "Plain")
+	suggest.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	suggest.SetLayoutCrossAlign(core.AlignCenter)
+	suggest.SetVisible(false)
+	suggest.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitMd), Top: theme.Active().Tokens.Space(theme.GapUnitTight), Right: theme.Active().Tokens.Space(theme.InsetUnitMd), Bottom: theme.Active().Tokens.Space(theme.GapUnitTight)}})
+	suggest_count := inputs.NewLabel(proseTabPane.ID()+"-suggest-count", "")
+	suggest_count.Typography = theme.UITextStyleLabel
+	suggest.AddChild(suggest_count)
+	suggest_previous := inputs.NewButton(proseTabPane.ID()+"-suggest-previous", "")
+	catalog.ApplyVariant(suggest_previous, "Button", "Icon")
+	suggest_previous.SetIconName("keyboard_arrow_up")
+	suggest_previous.SetTooltip("Previous suggestion")
+	suggest.AddChild(suggest_previous)
+	suggest_next := inputs.NewButton(proseTabPane.ID()+"-suggest-next", "")
+	catalog.ApplyVariant(suggest_next, "Button", "Icon")
+	suggest_next.SetIconName("keyboard_arrow_down")
+	suggest_next.SetTooltip("Next suggestion")
+	suggest.AddChild(suggest_next)
+	suggest_accept := inputs.NewButton(proseTabPane.ID()+"-suggest-accept", "")
+	catalog.ApplyVariant(suggest_accept, "Button", "Icon")
+	suggest_accept.SetIconName("check")
+	suggest_accept.SetTooltip("Accept the suggestion at the caret")
+	suggest.AddChild(suggest_accept)
+	suggest_reject := inputs.NewButton(proseTabPane.ID()+"-suggest-reject", "")
+	catalog.ApplyVariant(suggest_reject, "Button", "Icon")
+	suggest_reject.SetIconName("close")
+	suggest_reject.SetTooltip("Reject the suggestion at the caret")
+	suggest.AddChild(suggest_reject)
+	suggest_spacer := inputs.NewSpacer(proseTabPane.ID() + "-suggest-spacer")
+	suggest.AddChild(suggest_spacer)
+	suggest_accept_all := inputs.NewButton(proseTabPane.ID()+"-suggest-accept-all", "Accept all…")
+	catalog.ApplyVariant(suggest_accept_all, "Button", "Text")
+	suggest.AddChild(suggest_accept_all)
+	suggest_reject_all := inputs.NewButton(proseTabPane.ID()+"-suggest-reject-all", "Reject all…")
+	catalog.ApplyVariant(suggest_reject_all, "Button", "Text")
+	suggest.AddChild(suggest_reject_all)
+	proseTabPane.AddChild(suggest)
+	suggest_note := inputs.NewNotice(proseTabPane.ID()+"-suggest-note", "")
+	suggest_note.SetVisible(false)
+	proseTabPane.AddChild(suggest_note)
 	row := core.NewBaseWidget(proseTabPane.ID() + "-row")
 	row.SetLayout(layout.NewHorizontalLayout(0))
 	row.SetStretch(1, 1)
@@ -41,4 +83,12 @@ func (proseTabPane *ProseTabPane) Build() {
 	comments.SetStretch(0, 1)
 	row.AddChild(comments)
 	proseTabPane.AddChild(row)
+
+	// Wires
+	suggest_previous.SubscribeClicked(func() { proseTabPane.previousSuggestion() })
+	suggest_next.SubscribeClicked(func() { proseTabPane.nextSuggestion() })
+	suggest_accept.SubscribeClicked(func() { proseTabPane.settleHere(true) })
+	suggest_reject.SubscribeClicked(func() { proseTabPane.settleHere(false) })
+	suggest_accept_all.SubscribeClicked(func() { proseTabPane.settleAll(true) })
+	suggest_reject_all.SubscribeClicked(func() { proseTabPane.settleAll(false) })
 }
