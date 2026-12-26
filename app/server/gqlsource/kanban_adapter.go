@@ -664,7 +664,7 @@ func pushedSig(pushed map[int]predicate.Node) string {
 // chip) or a single value (one chip); anything else leaves the slot empty.
 // Icon and IconLabel read their mapped fields; empty reads leave them empty.
 func ProjectKanbanCard(key data.Key, record map[string]any, m inputs.KanbanCardMapping) inputs.KanbanCard {
-	return inputs.KanbanCard{
+	card := inputs.KanbanCard{
 		Key:       key,
 		Column:    data.Key(FormatRecordValue(record, m.ColumnField)),
 		Title:     FormatRecordValue(record, m.TitleField),
@@ -674,6 +674,12 @@ func ProjectKanbanCard(key data.Key, record map[string]any, m inputs.KanbanCardM
 		Icon:      FormatRecordValue(record, m.IconField),
 		IconLabel: FormatRecordValue(record, m.IconLabelField),
 	}
+	// A board card's row access follows the row's `_access`: an empty
+	// `writable` makes the card read-only, so it cannot be dragged.
+	if acc, ok := AccessOf(record); ok && len(acc.Writable) == 0 {
+		card.Access = core.AccessRead
+	}
+	return card
 }
 
 // stringList reads a chip slot: a list field yields one chip per entry, a

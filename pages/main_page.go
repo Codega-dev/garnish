@@ -637,7 +637,7 @@ func (s *MainPage) wireWiki(router *nav.Router, notifyFn notify.Func) {
 	wp.Wire(gql.ClientFromAppSettings(), router, s.raiseWiki, notifyFn)
 	// Another key may be stored without the sign-in gate ever showing.
 	s.AddUnmountCancel(appsettings.SubscribeKeyChanged(func() {
-		wp.post(func() { wp.Retarget(gql.ClientFromAppSettings()) })
+		wp.host.Post(func() { wp.Retarget(gql.ClientFromAppSettings()) })
 	}))
 }
 

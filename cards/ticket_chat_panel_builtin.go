@@ -15,7 +15,6 @@ import (
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/mcipresence"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/ticketchat"
 	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -213,14 +212,15 @@ func (p *TicketChatPanel) rewireForBackend() {
 
 // ensureBuiltin binds the omnichat service with the omni tool source,
 // installs the built-in menu, and refreshes the option bar. Stop and
-// clear travel the widget's service path — no harness subscriptions. The
-// chat keeps the application's action registry in both backends: here the
-// `/` popup lists the actions (stale harness command rows are dropped so
-// only actions remain); in harness the same rows list first, followed by
-// mci's commands, as glimmer's chat merges them.
+// clear travel the widget's service path — no harness subscriptions.
+// SetActionRegistry binds the application's action registry once; it
+// stays bound through backend switches, and this function does not
+// re-bind it. Here the `/` popup lists the actions (stale harness
+// command rows are dropped so only actions remain); in harness the same
+// rows list first, followed by mci's commands, as glimmer's chat merges
+// them.
 func (p *TicketChatPanel) ensureBuiltin() {
 	p.chat.SetService(p.builtinService())
-	p.chat.SetActions(p.actionReg)
 	p.chat.SetCompletionItems(nil)
 	p.chat.SetCompletionSupplier(nil)
 	p.setBuiltinMenu()
@@ -228,11 +228,12 @@ func (p *TicketChatPanel) ensureBuiltin() {
 }
 
 // ensureHarness detaches the service so the Send path runs, and restores
-// the harness menu with its mci completion supplier. The action registry
-// stays bound so `/` lists the actions first, then mci's commands.
+// the harness menu with its mci completion supplier. SetActionRegistry
+// binds the application's action registry once; it stays bound through
+// backend switches, and this function does not re-bind it. So `/` lists
+// the actions first, then mci's commands.
 func (p *TicketChatPanel) ensureHarness() {
 	p.chat.SetService(nil)
-	p.chat.SetActions(p.actionReg)
 	p.chat.SetCompletionSupplier(p.loadCommands)
 	p.setSessionMenu()
 	p.refreshDropdowns()
@@ -431,7 +432,7 @@ func (p *TicketChatPanel) liveSessions(ctx context.Context) ([]omnichat.Conversa
 	if endpoint == "" {
 		return nil, nil
 	}
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		return nil, nil
 	}
 	return omnichat.NewStore(chatbackend.Config(endpoint, token)).List(ctx)
@@ -539,7 +540,7 @@ func (p *TicketChatPanel) loadBuiltinSession(svc *omnichat.Service, id string) {
 				p.chat.AppendMessage(inputs.ChatRoleSystem, "Couldn't load that conversation: "+err.Error())
 				return
 			}
-			for _, m := range msgs {
+			for _, m := range chatbackend.NormalizeFiled(chatbackend.AugmentLoaded(msgs)) {
 				idx := p.chat.AppendMessage(m.Role, m.Text)
 				p.chat.SetMessage(idx, m)
 			}
@@ -668,7 +669,7 @@ func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
 	if endpoint == "" {
 		return
 	}
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		return
 	}
 	go func() {
@@ -731,7 +732,7 @@ func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Se
 	if prof.Tier != "" {
 		svc.SetDefaultModel("strong")
 	}
-	svc.SetTools(p.builtinTools(omnichat.NewToolSource(cfg)))
+	svc.SetTools(chatbackend.FiledTools(chatbackend.SortedTools(p.builtinTools(omnichat.NewToolSource(cfg)))))
 	svc.SetApprover(p.chat)
 	// The subscription lives in chatbackend: the service is a runtime
 	// event source, not a widget, and a Subscribe<Signal> written by
@@ -874,13 +875,17 @@ func (g *builtinGate) Respond(ctx context.Context, req inputs.ChatRequest, sink 
 			}
 		}
 	}
+	ts := chatbackend.NewTurnSink(sink)
 	filing := func(ch inputs.ChatChunk) {
-		sink(ch)
+		ts.Sink(ch)
 		if chunkFiles(ch) {
 			g.panel.requestTicketsRefresh()
 		}
 	}
 	err = svc.Respond(ctx, req, filing)
+	if err == nil {
+		ts.Finish()
+	}
 	g.panel.post(g.panel.refreshBuiltinSessionsAsync)
 	g.panel.requestTicketsRefresh()
 	return err
@@ -932,7 +937,7 @@ func (g *builtinGate) setService(svc inputs.ChatService, endpoint, token string)
 // ok=false means the turn must send nothing.
 func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token string, models []inputs.ChatModel, tiers []string, ok bool) {
 	endpoint, token = p.resolveEndpointToken()
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		p.post(func() {
 			p.chat.AppendMessage(inputs.ChatRoleSystem, "Sign in to chat — open app settings and connect your account.")
 		})

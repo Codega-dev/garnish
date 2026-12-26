@@ -9,6 +9,8 @@ import (
 )
 
 var (
+	// ErrGuideRow refuses a folder in a guide, which has sections only.
+	ErrGuideRow = errors.New("wiki: a guide has sections, not folders")
 	// ErrNoDraft refuses a write while no draft is set. Nothing was sent.
 	ErrNoDraft = errors.New("wiki: no draft is selected, so nothing can be saved")
 	// ErrStale marks a *StaleError: a page changed since it was read.

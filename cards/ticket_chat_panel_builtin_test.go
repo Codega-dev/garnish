@@ -829,6 +829,30 @@ func TestTicketChatPanel_BuiltinSlashListsActions(t *testing.T) {
 	}
 }
 
+// Switching builtin → harness → builtin must not drop the action rows:
+// SetActionRegistry binds the registry once and it stays bound through
+// backend switches, so after the round trip `/` still lists only the
+// actions.
+func TestTicketChatPanel_BackendSwitchKeepsActionRows(t *testing.T) {
+	withTheme(t)
+	pd := dispatch.SetActiveDispatcher(dispatch.NewDispatcher())
+	t.Cleanup(func() { dispatch.SetActiveDispatcher(pd) })
+	dispatch.ActiveDispatcher().AttachPopupLayer(popup.NewLayer())
+	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "hi"}}}
+	p := builtinPanel(t, "tcp-backend-switch", true, builtinModelsFn("m1"), svc)
+	p.SetActionRegistry(builtinActionRegistry(t))
+	p.Update()
+
+	p.setBackend(backendHarness)
+	p.setBackend(backendBuiltin)
+	p.Update()
+
+	p.Chat().SetComposerText("/")
+	if got := slashPopupLabels(t, p); strings.Join(got, ",") != "/file.save,/ping" {
+		t.Fatalf("popup rows = %q, want the registry's actions only", got)
+	}
+}
+
 // The harness backend lists the actions too, followed by mci's commands;
 // a "/id" line runs locally instead of opening an mci session.
 func TestTicketChatPanel_HarnessSlashRunsActionLocally(t *testing.T) {
@@ -1108,4 +1132,92 @@ func TestTicketChatPanel_RunOnUIAndWaitUsesQueue(t *testing.T) {
 		}
 	}
 	t.Fatal("runOnUIAndWait never returned")
+}
+
+// A search tool result's ## Sources list lands under the final answer,
+// merged in first-seen order and renumbered, without the stored comment
+// changing: the live turn shows the augmented answer.
+func TestTicketChatPanel_SearchSourcesUnderAnswer(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{{Name: "search_find", ReadOnly: true, Owner: "omni",
+		Result: "hits\n## Sources\n\n1. [Alpha](alpha)\n2. [Beta](beta)\n"}}
+	f.scripts = []fakeCompletion{
+		{tool: "search_find", toolID: "call-1", toolArgs: `{"q":"x"}`},
+		{text: "the answer"},
+	}
+	p := fakeV1Panel(t, "tcp-bi-sources", f)
+	composerSend(t, p, "find x")
+	waitBuiltin(t, p, func() bool {
+		return transcriptHas(p, inputs.ChatRoleAssistant, "## Sources") &&
+			transcriptHas(p, inputs.ChatRoleAssistant, "1. [Alpha](alpha)") &&
+			!p.Chat().Busy()
+	})
+}
+
+// The tool list reaches every request sorted by name, so the prompt
+// cache prefix is stable across rounds.
+func TestTicketChatPanel_ToolListSortedInRequests(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{
+		{Name: "zebra", ReadOnly: true, Owner: "omni", Result: "z"},
+		{Name: "alpha", ReadOnly: true, Owner: "omni", Result: "a"},
+		{Name: "mid", ReadOnly: true, Owner: "omni", Result: "m"},
+	}
+	f.scripts = []fakeCompletion{
+		{tool: "alpha", toolID: "call-1", toolArgs: `{}`},
+		{text: "done"},
+	}
+	p := fakeV1Panel(t, "tcp-bi-sorted", f)
+	composerSend(t, p, "go")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "done") && !p.Chat().Busy() })
+	if f.requestCount() != 2 {
+		t.Fatalf("requests = %d, want 2", f.requestCount())
+	}
+	for _, raw := range f.requests {
+		var req struct {
+			Tools []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			t.Fatal(err)
+		}
+		if len(req.Tools) < 3 || req.Tools[0].Function.Name != "alpha" || req.Tools[1].Function.Name != "mid" || req.Tools[2].Function.Name != "zebra" {
+			t.Errorf("tools = %v, want alpha, mid, zebra first", req.Tools)
+		}
+	}
+}
+
+// A stored session shows the sources merged from its tool rows under
+// the final answer.
+func TestTicketChatPanel_StoredSessionShowsSources(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.stored = fakeStored{
+		ID: "sess-sources",
+		Comments: []fakeComment{
+			{ID: "c1", Body: "find x", CreatedAt: "2026-11-20T10:00:00Z"},
+			{ID: "c2", Body: "searched", CreatedAt: "2026-11-20T10:01:00Z"},
+			{ID: "c3", Body: "the answer", CreatedAt: "2026-11-20T10:02:00Z"},
+		},
+		Turns: []fakeTurn{
+			{ID: "t1", CommentID: "c1", Turn: 1, Role: "user", Status: "done"},
+			{ID: "t2", CommentID: "c2", Turn: 2, Role: "assistant", Status: "done",
+				ToolCalls: `[{"id":"call-1","type":"function","function":{"name":"search_find","arguments":"{}"}}]`},
+			{ID: "t3", CommentID: "c2", Turn: 3, Role: "tool", Status: "done",
+				ToolCallID: "call-1", ToolName: "search_find",
+				ToolOutput: "hits\n## Sources\n\n1. [Stored](stored)\n", ToolOutcome: "ok"},
+			{ID: "t4", CommentID: "c3", Turn: 4, Role: "assistant", Status: "done"},
+		},
+	}
+	p := fakeV1Panel(t, "tcp-bi-stored-sources", f)
+	p.OpenBuiltinSession("sess-sources")
+	waitBuiltin(t, p, func() bool {
+		return transcriptHas(p, inputs.ChatRoleAssistant, "## Sources") &&
+			transcriptHas(p, inputs.ChatRoleAssistant, "1. [Stored](stored)")
+	})
 }

@@ -461,6 +461,9 @@ func (plugins *Plugins) bindRecords() {
 		Apply: func(row map[string]any) {
 			databinding.SetWidgetField(pluginAboutMsg, "Label", "Text", databinding.AsString(gqlsource.RecordValue(row, "name")))
 		},
+		Access: func(row map[string]any) {
+			pluginAboutMsg.SetAccess(databinding.RecordFieldAccess(row, "name", false))
+		},
 	}))
 
 	// PluginDetail ← PluginDetailRecord
@@ -476,6 +479,16 @@ func (plugins *Plugins) bindRecords() {
 		Apply: func(row map[string]any) {
 			databinding.SetWidgetField(Checkbox1, "Checkbox", "Checked", databinding.AsBool(gqlsource.RecordValue(row, "enabled")))
 			databinding.SetWidgetField(pluginApprovedLabel, "Label", "Text", databinding.AsString(gqlsource.RecordValue(row, "approved")))
+		},
+		Write: func(ctx context.Context, id string, fields map[string]any) error {
+			return PluginDetailRec.Update(ctx, id, fields)
+		},
+		Fields: []databinding.RecordFieldWrite{
+			{WriteField: "enabled", Read: func() any { return Checkbox1.Checked() }, Subscribe: func(notify func()) func() { return Checkbox1.SubscribeChanged(func([]int) { notify() }) }},
+		},
+		Access: func(row map[string]any) {
+			Checkbox1.SetAccess(databinding.RecordFieldAccess(row, "enabled", false))
+			pluginApprovedLabel.SetAccess(databinding.RecordFieldAccess(row, "approved", false))
 		},
 	}))
 }

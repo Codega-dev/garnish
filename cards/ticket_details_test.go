@@ -62,6 +62,21 @@ type detailFakeKind struct {
 	typ  string // "Epics"
 }
 
+// forgetDetailCaches drops every introspection entry cached for endpoint, so
+// a fake starting on a reused 127.0.0.1 port never inherits an earlier test's
+// field lists.
+func forgetDetailCaches(endpoint string) {
+	detailRootCache.Delete(endpoint)
+	detailOrderCache.Delete(endpoint)
+	prefix := endpoint + "\x00"
+	detailFieldCache.Range(func(k, _ any) bool {
+		if key, ok := k.(string); ok && strings.HasPrefix(key, prefix) {
+			detailFieldCache.Delete(key)
+		}
+		return true
+	})
+}
+
 func newDetailFake(t *testing.T) *detailFake {
 	t.Helper()
 	f := &detailFake{
@@ -79,8 +94,12 @@ func newDetailFake(t *testing.T) *detailFake {
 		{Name: "name", Type: "String", Kind: "SCALAR"},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	// Registered before srv.Close, so cleanups run LIFO: the server closes
+	// first, then the endpoint's cache entries are forgotten.
+	t.Cleanup(func() { forgetDetailCaches(srv.URL) })
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
+	forgetDetailCaches(srv.URL)
 	return f
 }
 
@@ -279,6 +298,53 @@ func detailStringsEqual(got, want []string) bool {
 		}
 	}
 	return true
+}
+
+// SetHeadShown(false) hides the card's own title row and leaves Assignee
+// and Owner out of its meta rows; a card that never had it called shows
+// both.
+func TestTicketDetails_SetHeadShownHidesTitleAndPeople(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["Epics"] = detailAnchorFieldList()
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "title": "Add retry"}
+	row := map[string]any{
+		"id": "d-1", "kind": "epics", "title": "Add retry",
+		"assignee":  map[string]any{"name": "Rick"},
+		"ownerUser": map[string]any{"name": "Sam"},
+	}
+	d := fake.newView()
+	d.SetHeadShown(false)
+	d.SetRow(row)
+	if d.title.Base().IsVisible() {
+		t.Error("title row visible with SetHeadShown(false), want hidden")
+	}
+	if _, ok := detailValueOf(d.shownMeta, "Assignee"); ok {
+		t.Error("Assignee row shown with SetHeadShown(false), want it left out")
+	}
+	if _, ok := detailValueOf(d.shownMeta, "Owner"); ok {
+		t.Error("Owner row shown with SetHeadShown(false), want it left out")
+	}
+	d.SetHeadShown(true)
+	if !d.title.Base().IsVisible() {
+		t.Error("title row hidden after SetHeadShown(true), want shown")
+	}
+	if got, _ := detailValueOf(d.shownMeta, "Assignee"); got != "Rick" {
+		t.Errorf("Assignee after SetHeadShown(true) = %q, want Rick", got)
+	}
+	if got, _ := detailValueOf(d.shownMeta, "Owner"); got != "Sam" {
+		t.Errorf("Owner after SetHeadShown(true) = %q, want Sam", got)
+	}
+	d2 := fake.newView()
+	d2.SetRow(row)
+	if !d2.title.Base().IsVisible() {
+		t.Error("title row hidden on a card that never had SetHeadShown called")
+	}
+	if got, _ := detailValueOf(d2.shownMeta, "Assignee"); got != "Rick" {
+		t.Errorf("Assignee on a card that never had SetHeadShown called = %q, want Rick", got)
+	}
+	if got, _ := detailValueOf(d2.shownMeta, "Owner"); got != "Sam" {
+		t.Errorf("Owner on a card that never had SetHeadShown called = %q, want Sam", got)
+	}
 }
 
 // The anchor part renders at once from the pushed row: title, assignee,
@@ -1083,6 +1149,43 @@ func TestTicketDetails_TextSitsUnderHeading(t *testing.T) {
 	}
 	if gap := desc.Bounds().Y - head.Bounds().Bottom(); gap < 0 || gap > 2*unit {
 		t.Errorf("description: heading bottom to text top is %d px, want 0 to %d px (2 Space units)", gap, 2*unit)
+	}
+}
+
+// TestTicketDetails_FakeStartsWithEmptyCaches proves forgetDetailCaches
+// removes every entry cached for an endpoint — the root fields, the field
+// order and each type's field list — while keeping another endpoint's
+// entries. A stale Epics field list with no notes/review is exactly what a
+// reused 127.0.0.1 port handed a later test before the fakes cleared the
+// caches.
+func TestTicketDetails_FakeStartsWithEmptyCaches(t *testing.T) {
+	fake := newDetailFake(t)
+	endpoint := fake.url
+	detailRootCache.Store(endpoint, map[string]detailRootField{})
+	detailOrderCache.Store(endpoint, map[string][]string{})
+	detailFieldCache.Store(endpoint+"\x00"+"Epics", []detailFieldInfo{
+		field("id", "UUID", "SCALAR"),
+		field("status", "String", "SCALAR"),
+	})
+	other := endpoint + "-other"
+	detailFieldCache.Store(other+"\x00"+"Epics", []detailFieldInfo{
+		field("notes", "String", "SCALAR"),
+		field("review", "String", "SCALAR"),
+	})
+
+	forgetDetailCaches(endpoint)
+
+	if _, ok := detailRootCache.Load(endpoint); ok {
+		t.Error("detailRootCache still holds an entry for the endpoint")
+	}
+	if _, ok := detailOrderCache.Load(endpoint); ok {
+		t.Error("detailOrderCache still holds an entry for the endpoint")
+	}
+	if _, ok := detailFieldCache.Load(endpoint + "\x00" + "Epics"); ok {
+		t.Error("detailFieldCache still holds an Epics entry for the endpoint")
+	}
+	if _, ok := detailFieldCache.Load(other + "\x00" + "Epics"); !ok {
+		t.Error("forgetDetailCaches dropped an entry for a different endpoint")
 	}
 }
 

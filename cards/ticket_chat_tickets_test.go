@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/app/chattickets"
 	"example.com/garnish/app/ticketchat"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -77,7 +79,7 @@ func (f *stripExec) Execute(_ context.Context, doc string, vars map[string]any) 
 func filingChunk(id string) inputs.ChatChunk {
 	return inputs.ChatChunk{Text: "filed it", Rows: []inputs.ChatMessage{{
 		ID: "tool-" + id, Role: inputs.ChatRoleTool, Text: "mutate",
-		Meta: map[string]string{"status": "done", ticketchat.MetaFiled: id},
+		Meta: map[string]string{"status": "done", chattickets.MetaFiled: id},
 	}}}
 }
 
@@ -95,6 +97,82 @@ func stripShows(t *testing.T, p *TicketChatPanel, want int) {
 	t.Helper()
 	waitBuiltin(t, p, func() bool {
 		return p.Tickets().IsVisible() && p.Tickets().Tickets().Count() == want
+	})
+}
+
+// The key omnichat stamps on a mutate tool row, live and stored, is the one
+// the strip reads (chattickets.MetaFiled): the loop that wrote it moved
+// from garnish to omnichat, and the strip must keep seeing its rows. The
+// live and stored paths are exercised end to end below; here the key
+// itself is pinned.
+func TestOmnichatFiledKeyIsTheStripsKey(t *testing.T) {
+	if omnichat.MetaFiled != chattickets.MetaFiled {
+		t.Fatalf("omnichat.MetaFiled = %q, chattickets.MetaFiled = %q, want the same key", omnichat.MetaFiled, chattickets.MetaFiled)
+	}
+	msg := inputs.ChatMessage{Meta: map[string]string{omnichat.MetaFiled: "tk-1,tk-2"}}
+	if got := transcriptFiledIDs([]inputs.ChatMessage{msg}); strings.Join(got, ",") != "tk-1,tk-2" {
+		t.Fatalf("transcriptFiledIDs = %q, want tk-1,tk-2", got)
+	}
+	if !chunkFiles(inputs.ChatChunk{Rows: []inputs.ChatMessage{msg}}) {
+		t.Fatal("chunkFiles = false for a chunk carrying omnichat's filed key")
+	}
+}
+
+// A live mutate result parses only create… fields' ids (lists
+// included, duplicates collapsed) and stamps them on the tool row;
+// update… fields file nothing (main's filed.go create-only rule,
+// carried in chatbackend.FiledTools over omnichat's all-fields key).
+func TestTicketChatPanel_LiveMutateRowCarriesFiledKey(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{{Name: "mutate", Result: `{"data":{"createTasks":[{"id":"tk-a"},{"id":"tk-b"}],"createPlans":{"id":"tk-a"},"updateTasks":{"id":"tk-no"}}}`}}
+	f.scripts = []fakeCompletion{
+		{tool: "mutate", toolID: "call-m", toolArgs: `{}`},
+		{text: "filed it"},
+	}
+	p := fakeV1Panel(t, "tcp-strip-key", f)
+	composerSend(t, p, "file a ticket")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleApproval, "mutate") })
+	approvePending(t, p)
+	waitBuiltin(t, p, func() bool {
+		for _, m := range p.Chat().Messages() {
+			if m.Role == inputs.ChatRoleTool && m.Meta != nil && m.Meta[chattickets.MetaFiled] == "tk-a,tk-b" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// A stored mutate row carries the same key when its session loads.
+func TestTicketChatPanel_StoredMutateRowCarriesFiledKey(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.stored = fakeStored{
+		ID: "sess-key",
+		Comments: []fakeComment{
+			{ID: "c1", Body: "file one", CreatedAt: "2026-11-20T10:00:00Z"},
+			{ID: "c2", Body: "filed", CreatedAt: "2026-11-20T10:01:00Z"},
+		},
+		Turns: []fakeTurn{
+			{ID: "t1", CommentID: "c1", Turn: 1, Role: "user", Status: "done"},
+			{ID: "t2", CommentID: "c2", Turn: 2, Role: "assistant", Status: "done",
+				ToolCalls: `[{"id":"call-m","type":"function","function":{"name":"mutate","arguments":"{}"}}]`},
+			{ID: "t3", CommentID: "c2", Turn: 3, Role: "tool", Status: "done",
+				ToolCallID: "call-m", ToolName: "mutate",
+				ToolOutput:  `{"data":{"createTasks":{"id":"tk-stored"}}}`,
+				ToolOutcome: "ok"},
+		},
+	}
+	p := fakeV1Panel(t, "tcp-strip-stored-key", f)
+	p.OpenBuiltinSession("sess-key")
+	waitBuiltin(t, p, func() bool {
+		for _, m := range p.Chat().Messages() {
+			if m.Role == inputs.ChatRoleTool && m.Meta != nil && m.Meta[chattickets.MetaFiled] == "tk-stored" {
+				return true
+			}
+		}
+		return false
 	})
 }
 
@@ -284,6 +362,42 @@ func TestTicketChatPanel_StaleLoadDropped(t *testing.T) {
 	if p.Tickets().IsVisible() || p.Tickets().Tickets().Count() != 0 {
 		t.Fatalf("a load started before New chat landed: visible=%v count=%d",
 			p.Tickets().IsVisible(), p.Tickets().Tickets().Count())
+	}
+}
+
+func TestTicketChatPanel_TicketsSettleWindow(t *testing.T) {
+	withTheme(t)
+	p := stripPanel(t, "tcp-strip-settle", newStripExec())
+	defer p.Close()
+
+	src := ticketchat.New(ticketchat.Config{Endpoint: "http://unused/query", TicketID: "t-1"})
+	defer src.Close()
+	p.watchTicketsOf(src)
+
+	// (a) Binding arms the window.
+	if p.ticketsChangedAt.IsZero() {
+		t.Fatal("watchTicketsOf left ticketsChangedAt zero, want the window armed")
+	}
+
+	// (b) Within the window, updateTickets refreshes but leaves it armed.
+	p.ticketsChangedAt = time.Now()
+	p.updateTickets()
+	if p.ticketsChangedAt.IsZero() {
+		t.Fatal("updateTickets disarmed the window inside ticketsSettle")
+	}
+
+	// (c) Past the window, a single updateTickets disarms it.
+	p.ticketsChangedAt = time.Now().Add(-ticketsSettle - time.Second)
+	p.updateTickets()
+	if !p.ticketsChangedAt.IsZero() {
+		t.Fatalf("updateTickets left ticketsChangedAt = %v after the window, want zero", p.ticketsChangedAt)
+	}
+
+	// (d) teardown disarms it.
+	p.ticketsChangedAt = time.Now()
+	p.teardown()
+	if !p.ticketsChangedAt.IsZero() {
+		t.Fatalf("teardown left ticketsChangedAt = %v, want zero", p.ticketsChangedAt)
 	}
 }
 

@@ -35,6 +35,10 @@ type ProseTabPane struct {
 		suggesting bool
 		stale      bool
 	}
+	// narrow is what arrange did last; margin is the comments' width when they are
+	// beside the document.
+	narrow bool
+	margin int
 }
 
 // NewProseTabPane builds a prose tab pane: an unbound toolbar above a
@@ -129,7 +133,6 @@ func (p *ProseTabPane) syncSuggestions() {
 	p.part("").Base().SetVisible(p.offered && len(list) > 0)
 	note := p.part("-note").(*inputs.Notice)
 	note.SetVisible(p.offered && ed.Suggesting)
-	note.SetBody(editors.SuggestingNote)
 	if len(list) == 0 {
 		return
 	}

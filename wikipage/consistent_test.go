@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 )
 
 func (r *rig) entries() []string {

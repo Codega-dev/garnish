@@ -52,6 +52,8 @@ type tableSchema struct {
 	filter map[string]filterColumn
 	// order holds the order-field enum values (OrderEnumValue spelling).
 	order map[string]bool
+	// hasAccess reports whether the row type carries `_access`.
+	hasAccess bool
 }
 
 // filterColumn describes one column's filter input type.
@@ -103,10 +105,93 @@ func (s *Source) tableSchemaFor() *tableSchema {
 	return nil
 }
 
+// accessKnown reports whether the row type carries `_access`, fetching
+// only the one `__type` probe when the answer is not already known. Page
+// calls it from its fetch goroutine, never the UI goroutine. The first page therefore selects `_access` when the
+// server has it; a server without the field reports false and the query
+// stays byte for byte the one sent today. The probe's answer is shared
+// through accessCache (a second Source for the same endpoint and query
+// does not refetch) and through a known table schema, which already
+// learned it. Callers must not hold s.mu: the probe is a network
+// round-trip. Synchronous probes are serialised by schemaMu; the
+// background full introspection may run concurrently — both may store
+// the same answer, and a failed probe is not cached, so a later page
+// retries.
+func (s *Source) accessKnown() bool {
+	s.schemaMu.Lock()
+	defer s.schemaMu.Unlock()
+	s.mu.Lock()
+	if s.schema.schema != nil {
+		has := s.schema.schema.hasAccess
+		s.mu.Unlock()
+		return has
+	}
+	if s.accessProbed {
+		has := s.accessOK
+		s.mu.Unlock()
+		return has
+	}
+	s.mu.Unlock()
+	if v, ok := accessCache.Load(endpointKey(s.endpoint, s.query)); ok {
+		s.mu.Lock()
+		s.accessProbed, s.accessOK = true, v.(bool)
+		s.mu.Unlock()
+		return v.(bool)
+	}
+	has, answered := rowTypeHasAccess(context.Background(), s, s.query)
+	if !answered {
+		// A transient failure says nothing about the server: do not
+		// remember it, so a later page probes again.
+		return false
+	}
+	accessCache.Store(endpointKey(s.endpoint, s.query), has)
+	s.mu.Lock()
+	s.accessProbed, s.accessOK = true, has
+	s.mu.Unlock()
+	return has
+}
+
+// rowTypeHasAccess probes whether the row type named after query
+// carries `_access`. The row type is named after the query field
+// (tickets → Ticket). answered is false when the probe failed (transport
+// error, bad JSON); a server that answers but has no such type or field
+// reports has=false, answered=true.
+func rowTypeHasAccess(ctx context.Context, s *Source, query string) (has, answered bool) {
+	raw, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(),
+		`query RowType($f: String!) { __type(name: $f) { fields { name } } }`,
+		map[string]any{"f": rowTypeName(query)})
+	if err != nil {
+		return false, false
+	}
+	var resp struct {
+		Type *struct {
+			Fields []struct {
+				Name string `json:"name"`
+			} `json:"fields"`
+		} `json:"__type"`
+	}
+	if json.Unmarshal(raw, &resp) != nil {
+		return false, false
+	}
+	if resp.Type == nil {
+		return false, true
+	}
+	for _, f := range resp.Type.Fields {
+		if f.Name == "_access" {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+var accessCache sync.Map // endpoint+"\x00"+query → bool
+
 // introspectTable learns query's filter and order schema in two requests:
 // the root field's argument types, then both input types' fields.
 func introspectTable(ctx context.Context, s *Source, query string) (*tableSchema, error) {
 	const rootQ = `{ __schema { queryType { fields { name args { name type { name kind ofType { name kind ofType { name kind } } } } } } } }`
+	// Learn whether the row type carries `_access` in the same pass.
+	accessOK, _ := rowTypeHasAccess(ctx, s, query)
 	raw, err := doGraphQL(ctx, s.http, s.endpoint, s.resolveKey(), rootQ, nil)
 	if err != nil {
 		return nil, err
@@ -141,7 +226,7 @@ func introspectTable(ctx context.Context, s *Source, query string) (*tableSchema
 			}
 		}
 	}
-	ts := &tableSchema{filter: map[string]filterColumn{}, order: map[string]bool{}}
+	ts := &tableSchema{filter: map[string]filterColumn{}, order: map[string]bool{}, hasAccess: accessOK}
 	if filterType == "" && orderType == "" {
 		return ts, nil
 	}
@@ -388,7 +473,7 @@ func (s *Source) QueryPage(rule predicate.Node, offset, limit int, done func(inp
 		}
 		rows := make([]inputs.Row, 0, len(rowsRaw))
 		for _, r := range rowsRaw {
-			rows = append(rows, s.buildRow(r))
+			rows = append(rows, s.fillRowAccess(s.buildRow(r)))
 		}
 		s.enqueue(done, inputs.Page{Items: rows, Total: streamingTotal}, nil)
 	}()
@@ -445,7 +530,8 @@ func (s *Source) effectiveOrderLocked() []OrderClause {
 // rebuildQueryLocked re-renders the page query from the current filter,
 // rules and order. Caller holds s.mu.
 func (s *Source) rebuildQueryLocked() {
-	s.queryText = buildQuery(s.query, s.fieldNames, s.extraFields, s.effectiveFilterLocked(), s.effectiveOrderLocked())
+	hasAccess := s.schema.schema != nil && s.schema.schema.hasAccess
+	s.queryText = buildQuery(s.query, s.fieldNames, s.extraFields, s.effectiveFilterLocked(), s.effectiveOrderLocked(), hasAccess)
 }
 
 // lowerRule translates a rule into a `<Table>Filter` object, or reports

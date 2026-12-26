@@ -55,7 +55,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"app/pagedesign/thumb.go":           1,
 	"docpage/page.go":                   5, // moved with the code from pages/files.go (1) and pages/unsaved.go (4)
 	"cards/bind_source_panel.go":        1,
-	"cards/chat_tabs_panel.go":          6,
+	"chatpanel/tabbed.go":               6, // moved with the code from cards/chat_tabs_panel.go
 	"cards/design_board.go":             2,
 	"cards/domain_nodes_blob.go":        3,
 	"cards/domain_nodes_file.go":        1,
@@ -68,7 +68,6 @@ var handComposeFindingsBacklog = map[string]int{
 	"cards/options_form.go":             2,
 	"cards/page_design.go":              3,
 	"cards/page_design_annotator.go":    1,
-	"cards/review_panel.go":             3,
 	"cards/staged.go":                   2,
 	"cards/ticket_chat_panel.go":        1,
 	"cards/ticket_runs_panel.go":        2,

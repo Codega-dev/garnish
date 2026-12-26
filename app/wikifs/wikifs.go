@@ -101,10 +101,13 @@ type WikiFS struct {
 	changes core.Publisher[files.FSChange]
 	errs    core.Publisher[error]
 	saves   core.Publisher[SaveResult]
+	refused core.Publisher[struct{}]
 
 	mu       sync.Mutex
 	conn     conn
 	draft    files.Ref
+	lang     string    // the languages the person wants, best first; see SetLanguage
+	menu     wikiTree  // the last tree in: its languages
 	listed   files.Ref // ref of the latest ReadDir, what an explorer shows
 	seq      uint64
 	queue    []func() // awaiting Poll
@@ -112,6 +115,7 @@ type WikiFS struct {
 	views    map[files.Ref]*View
 	modern   bool // the bound plugin names folder pages in its tree
 	pages    map[pageKey]*pageState
+	titles   map[pageKey]string     // of the pages read, for those the tree does not list
 	folders  map[files.Ref][]string // pending empty folders, in creation order
 	names    map[files.Ref]string   // draft names from the last drafts list
 	jobs     []*writeJob
@@ -141,6 +145,7 @@ func serverBase(u string) string {
 func (w *WikiFS) reset() {
 	w.draft, w.listed = "", ""
 	w.pages = map[pageKey]*pageState{}
+	w.titles = map[pageKey]string{}
 	w.folders = map[files.Ref][]string{}
 	w.names = map[files.Ref]string{}
 	w.lastSave = SaveResult{}
@@ -206,6 +211,19 @@ func (w *WikiFS) SubscribeError(fn func(error)) func() { return w.errs.Subscribe
 // SubscribeSaved registers fn for every accepted save, with its diagnostics.
 // It runs before that save's done.
 func (w *WikiFS) SubscribeSaved(fn func(SaveResult)) func() { return w.saves.Subscribe(fn) }
+
+// Refused tells of a call that the server refused because it does not take the bound
+// token (401): it is over, or was revoked.
+func (w *WikiFS) Refused() *core.Publisher[struct{}] { return &w.refused }
+
+// tokenRefused queues the news that the server refused token, while it is bound.
+func (w *WikiFS) tokenRefused(token string) {
+	w.enqueue(func() {
+		if w.current().token == token {
+			w.refused.Publish(struct{}{})
+		}
+	})
+}
 
 // LastSave returns the latest accepted save, the zero value when none.
 func (w *WikiFS) LastSave() SaveResult {

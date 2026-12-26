@@ -59,6 +59,7 @@ func (w *WikiFS) deliverRead(c conn, key pageKey, seq uint64, pg pageAnswer, err
 		err = &fs.PathError{Op: "read", Path: key.path, Err: fs.ErrNotExist}
 	case err == nil:
 		data = []byte(pg.Source)
+		w.titles[key] = pg.Title
 		w.pages[key] = &pageState{seq: seq, data: bytes.Clone(data), version: pg.Version, head: pg.Head}
 	}
 	w.mu.Unlock()
@@ -68,4 +69,12 @@ func (w *WikiFS) deliverRead(c conn, key pageKey, seq uint64, pg pageAnswer, err
 		return
 	}
 	done(data, nil)
+}
+
+// ReadTitle is the title the page at p had when ReadFile last read it at ref, "" when
+// it was not read: for a page the tree does not list, as one of another language.
+func (w *WikiFS) ReadTitle(p string, ref files.Ref) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.titles[pageKey{ref, cleanPath(p)}]
 }

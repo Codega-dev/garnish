@@ -71,7 +71,10 @@ type Page struct {
 	schema *editors.MetaSchema
 	groups []string
 	metas  map[string]*editors.MetaPanel
-	heads  map[string][]heading // headings of pages asked about
+	heads  map[string][]heading      // headings of pages asked about
+	langs  map[string]*pageLanguages // of pages asked about
+	// linkTyped is the link target to ask the server about when no other follows it.
+	linkTyped string
 
 	nav       navigator
 	following bool   // an address is being opened
@@ -89,6 +92,7 @@ type Page struct {
 	creates string // the folder the New dialog creates in
 	review  reviewDialogs
 	chat    core.Widget
+	phone   phone
 
 	people map[string]string // names by user id, "" for an account without one
 	askMe  bool              // the person's own name is wanted
@@ -104,6 +108,8 @@ type Page struct {
 	stopLive context.CancelFunc
 	timers   []timer
 
+	refused core.Publisher[struct{}]
+
 	mu     sync.Mutex
 	posted []func()
 }
@@ -111,8 +117,9 @@ type Page struct {
 type opening struct{ path, anchor string }
 
 type timer struct {
-	at time.Time
-	fn func()
+	start time.Time
+	wait  time.Duration
+	fn    func()
 }
 
 // New builds the page, not yet bound to a server.
@@ -125,6 +132,7 @@ func New(opts Options) *Page {
 		created:    map[files.Ref]bool{},
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
+		langs:      map[string]*pageLanguages{},
 		people:     map[string]string{},
 	}
 	p.SetSelf(p)
@@ -151,6 +159,16 @@ func New(opts Options) *Page {
 // the page before the host knows them. Call it before Wire.
 func (p *Page) SetOptions(o Options) {
 	p.opts = o
+	p.sync()
+}
+
+// OfferChat gives the page its "Ask the wiki" panel, or takes it away with nil, for a
+// host that learns only from the server whether there is one: Options.ChatPanel, later.
+func (p *Page) OfferChat(build func() core.Widget) {
+	if build == nil {
+		p.dropChat()
+	}
+	p.opts.ChatPanel = build
 	p.sync()
 }
 
@@ -212,6 +230,7 @@ func (p *Page) Wire(b Binding) {
 		ConfigureExplorer: p.configureExplorer,
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
+		RowFile:           func(e files.FileEntry) string { page, _ := p.wiki.RowPage(e, p.ref); return page },
 		Author:            func() string { return p.bind.Viewer.ID },
 		AuthorName:        p.personName,
 		OnReviewStatus:    p.sync,
@@ -288,10 +307,22 @@ func (p *Page) SetViewer(v Viewer) {
 	p.docs.AuthorChanged()
 }
 
+// Refused tells of a call that the server refused because it does not take the
+// binding's token: it is over, or was revoked. Package wikihost makes sure and tells
+// the application.
+func (p *Page) Refused() *core.Publisher[struct{}] { return &p.refused }
+
+// Find asks for a page by its title or address, starting from query.
+func (p *Page) Find(query string) { p.openFind(query) }
+
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
+	p.dropSigning()
+	p.dropChat() // it shows what the person before asked
 	p.bind = b
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
+	p.wiki.SetLanguage(p.wantedLanguage())
+	p.wiki.Refused().Subscribe(p.refused.Publish)
 	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
 	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
@@ -332,6 +363,7 @@ func (p *Page) load() {
 }
 
 func (p *Page) close() {
+	p.dropSigning()
 	if p.stopLive != nil {
 		p.stopLive()
 		p.stopLive = nil
@@ -357,7 +389,7 @@ func (p *Page) useRef(ref files.Ref) {
 	p.newRef, p.opening = true, opening{}
 	p.reading, p.wanted = map[string]bool{}, ""
 	p.pictures, p.sending = nil, nil
-	p.metas, p.heads = map[string]*editors.MetaPanel{}, map[string][]heading{}
+	p.metas, p.heads, p.langs = map[string]*editors.MetaPanel{}, map[string][]heading{}, map[string]*pageLanguages{}
 	p.applyMode()
 	p.unlisted = nil
 	backend := &pageFS{View: p.view, p: p}
@@ -448,12 +480,13 @@ func (p *Page) markRow() {
 	if p.active == "" || fe == nil || len(fe.SelectedNodes()) > 1 {
 		return
 	}
-	for _, n := range fe.VisibleNodes() {
+	// A page in several guides has several rows: the one that was clicked stays.
+	for _, n := range append(slices.Clone(fe.SelectedNodes()), fe.VisibleNodes()...) {
 		e, ok := fe.EntryForNode(n)
-		if ok && e.IsDir {
-			e.Path, ok = p.wiki.FolderPageAt(e.Path, p.ref)
+		if !ok {
+			continue
 		}
-		if ok && e.Path == p.active {
+		if page, ok := p.wiki.RowPage(e, p.ref); ok && page == p.active {
 			if !fe.IsSelected(n) {
 				fe.ClearSelection()
 				fe.Tree.Select(n)
@@ -482,12 +515,15 @@ func (p *Page) pages() []wikifs.Page {
 	return list
 }
 
-// PageTitle is a page's title, or for a page not listed its name.
+// PageTitle is a page's title, or for a page neither listed nor read its name.
 func (p *Page) PageTitle(pagePath string) string {
 	for _, pg := range p.pages() {
 		if pg.Path == pagePath && pg.Title != "" {
 			return pg.Title
 		}
+	}
+	if t := p.wiki.ReadTitle(pagePath, p.ref); t != "" {
+		return t
 	}
 	base := strings.TrimSuffix(path.Base(pagePath), ".md")
 	if base == "_index" || base == "index" {
@@ -641,16 +677,10 @@ func (p *Page) explorerClicked(ev *core.MouseEvent) {
 	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) {
 		return
 	}
-	e, ok := fe.EntryForNode(rows[i])
-	if !ok {
-		return
-	}
-	if !e.IsDir {
-		p.openPath(e.Path, "")
-		return
-	}
-	if own, ok := p.wiki.FolderPageAt(e.Path, p.ref); ok {
-		p.openPath(own, "")
+	if e, ok := fe.EntryForNode(rows[i]); ok {
+		if page, ok := p.wiki.RowPage(e, p.ref); ok {
+			p.openPath(page, "")
+		}
 	}
 }
 
@@ -685,24 +715,36 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 // clean URL, a slug or a path, with a heading after "#".
 func (p *Page) OpenHref(href string) {
 	p.start()
-	p.openHrefFrom("/_index.md", href)
+	p.uncover()
+	p.openHrefFrom("", href)
 }
 
+// openHrefFrom opens the page a link leads to when it is written in the page at from,
+// "" for the front page.
 func (p *Page) openHrefFrom(from, href string) {
 	ref := p.ref
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref {
 			return
 		}
-		pagePath, ok := resolveHref(from, href, pages)
-		switch {
-		case ok:
-			p.openPath(pagePath, wikifs.AnchorFromHref(href))
-		case err != nil:
-			p.openPath(guessPath(from, href), wikifs.AnchorFromHref(href))
-		default:
-			p.showMissing(guessPath(from, href))
+		if from == "" {
+			from = p.frontPage()
 		}
+		anchor := wikifs.AnchorFromHref(href)
+		if err != nil {
+			p.openPath(guessPath(from, href), anchor)
+			return
+		}
+		p.resolve(from, href, pages, func(pagePath string, err error) {
+			switch {
+			case err == nil:
+				p.openPath(pagePath, anchor)
+			case errors.Is(err, fs.ErrNotExist):
+				p.showMissing(guessPath(from, href))
+			default: // reading it says what is wrong
+				p.openPath(guessPath(from, href), anchor)
+			}
+		})
 	})
 }
 
@@ -725,6 +767,12 @@ func (p *Page) poll() {
 	}
 	p.wiki.Poll()
 	p.lookUpMe()
+	if n, c := p.docs.Narrow(), p.docs.HasComments(); p.bar != nil && (n != p.bar.narrow || c != p.bar.comments) {
+		if p.bar.comments = c; n != p.bar.narrow {
+			p.bar.arrange(n)
+		}
+		p.sync()
+	}
 	// A folder that opens can bring the row of the page in front into view. A row
 	// somebody has gone to with the keyboard stays theirs.
 	if fe := p.docs.Explorer(); fe != nil {
@@ -741,7 +789,7 @@ func (p *Page) poll() {
 	now := time.Now()
 	var due []func()
 	p.timers = slices.DeleteFunc(p.timers, func(t timer) bool {
-		if t.at.After(now) {
+		if now.Sub(t.start) < t.wait {
 			return false
 		}
 		due = append(due, t.fn)
@@ -775,5 +823,5 @@ func (p *Page) post(fn func()) {
 
 // after runs fn on the UI goroutine once d has passed.
 func (p *Page) after(d time.Duration, fn func()) {
-	p.timers = append(p.timers, timer{time.Now().Add(d), fn})
+	p.timers = append(p.timers, timer{start: time.Now(), wait: d, fn: fn})
 }

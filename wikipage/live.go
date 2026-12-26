@@ -141,6 +141,7 @@ func (p *Page) serverChanged(c wikifs.Change) {
 		return
 	}
 	p.loadPages()
+	clear(p.langs) // a source that changed makes its translations older
 	paths := c.Paths
 	if paths == nil {
 		paths = p.docs.OpenPaths()

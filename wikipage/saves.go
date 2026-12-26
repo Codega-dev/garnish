@@ -184,6 +184,8 @@ func plain(err error) string {
 		return "this wiki is kept where its pages can only be read"
 	case errors.Is(err, wikifs.ErrSignedOut):
 		return "nobody is signed in"
+	case errors.Is(err, wikifs.ErrGuideRow):
+		return "a guide has sections, not folders, and they are in its own file"
 	case errors.Is(err, wikifs.ErrNoDraft):
 		return "published pages are changed in a draft"
 	case errors.Is(err, wikifs.ErrNotServed):
@@ -486,6 +488,7 @@ func (p *Page) savedPages(heard int) {
 	for file := range r.Versions {
 		delete(p.heads, file)
 	}
+	clear(p.langs)
 	if !r.Pushed {
 		p.opts.Notify.Info("wiki-push", "Saved on the wiki. It has not reached the repository yet.")
 	}

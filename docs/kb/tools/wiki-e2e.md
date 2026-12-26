@@ -9,7 +9,17 @@ with its auth, git and wiki plugins.
 go run ./cmd/wiki-e2e [-omni ../omni] [-shots folder] [-run pattern]
 ```
 
-`-omni` is omni's checkout (`$OMNI_SRC` when set, else `../omni`). It takes about two
+Another application on [wikipage](../pages/wikipage.md) runs its own tests on the same
+server by giving a command, from its own folder:
+
+```
+go run example.com/garnish/cmd/wiki-e2e [-omni ../omni] [-shots folder] go test -tags wikireal ./...
+```
+
+The command gets this program's environment, with the file of the server's details in
+`GARNISH_WIKI_E2E`. garnish's own tests do not run then.
+
+`-omni` is omni's checkout, defaulting to `../omni`. It takes about two
 minutes. omni's side needs a Postgres server on which it may create databases, named
 by `OMNI_E2E_DATABASE_URL`; its default is a local one.
 
@@ -19,15 +29,16 @@ by `OMNI_E2E_DATABASE_URL`; its default is a local one.
    (`TestWikiE2EHold`): a database, the server and its plugins, a repository with a few
    pages, and people who have signed in. Rita reads, Eli and Emma edit, Pat publishes
    and has no name. It writes where they are to a file that only its owner can read.
-2. `TestRealWiki` (`wikipage`) has the four of them do the whole job of a wiki, each in
-   a window with a pointer and keys of its own. omni restarts in the middle. They see
-   each other's names, and a reader's PDF is the wiki's own.
-3. `TestRealWikiEntry` (`pages`) goes through garnish's own Wiki page, with the drafts
+2. `TestRealWikiEntry` (`pages`) goes through garnish's own Wiki page, with the drafts
    screen that the plugin serves.
+3. `TestRealWiki` (`wikipage`) has the four of them do the whole job of a wiki, each in
+   a window with a pointer and keys of its own. omni restarts in the middle. They see
+   each other's names, and a reader's PDF is the wiki's own. At the end the wiki gets a
+   second language and a guide, which a reader switches between, follows and prints. So this test is the last.
 
 Both tests have the build tag `wikireal`, and skip without a server. Their steps build
-on each other, so the first that fails ends the test. `internal/wikireal` is their way
-to the server.
+on each other, so the first that fails ends the test. `wikipage/wikireal` is their way
+to the server, and that of other applications.
 
 ## Reads and writes
 
@@ -38,7 +49,7 @@ is killed. Local ports only.
 
 ## When it finds a fault
 
-A fault in garnish gets a test against `internal/wikifake` too, after the fake has been
+A fault in garnish gets a test against `wikipage/wikifake` too, after the fake has been
 made to do what the real server did. So the fake announces a change before it answers
 the call, gives a caller the grants of a wiki role and no others, and refuses a link
 that is over the way omni does.
