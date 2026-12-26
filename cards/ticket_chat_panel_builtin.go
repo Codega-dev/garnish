@@ -733,7 +733,10 @@ func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Se
 	}
 	svc.SetTools(p.builtinTools(omnichat.NewToolSource(cfg)))
 	svc.SetApprover(p.chat)
-	svc.SubscribeConversationOpened(func(id, title string) {
+	// The subscription lives in chatbackend: the service is a runtime
+	// event source, not a widget, and a Subscribe<Signal> written by
+	// hand in a cards file would be invisible to the designer.
+	chatbackend.WatchSessionOpened(svc, func(id, title string) {
 		p.post(func() {
 			p.builtinSessionID = id
 			for _, fn := range p.sessionOpenedSubs {

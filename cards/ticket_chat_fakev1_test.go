@@ -43,6 +43,15 @@ type fakeV1 struct {
 
 	// stored is the conversation the GraphQL thread load answers for.
 	stored fakeStored
+
+	// uploads records the presigned-PUT bytes the files flow received.
+	uploads   []uploadedFile
+	uploadSeq int
+}
+
+type uploadedFile struct {
+	ID, Name, MIME string
+	Data           []byte
 }
 
 type fakeCompletion struct {
@@ -99,6 +108,8 @@ func newFakeV1(t *testing.T) *fakeV1 {
 
 func (f *fakeV1) handle(w http.ResponseWriter, r *http.Request) {
 	switch {
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/upload/"):
+		f.uploadPut(w, r)
 	case r.URL.Path == "/v1/models":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(f.modelsData)
@@ -113,6 +124,29 @@ func (f *fakeV1) handle(w http.ResponseWriter, r *http.Request) {
 	default:
 		f.graphql(w, r)
 	}
+}
+
+func (f *fakeV1) uploadPut(w http.ResponseWriter, r *http.Request) {
+	data, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	f.uploads = append(f.uploads, uploadedFile{ID: strings.TrimPrefix(r.URL.Path, "/upload/"), Data: data})
+	f.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
+}
+
+func (f *fakeV1) uploadCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.uploads)
+}
+
+func (f *fakeV1) lastUpload() uploadedFile {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.uploads) == 0 {
+		return uploadedFile{}
+	}
+	return f.uploads[len(f.uploads)-1]
 }
 
 func (f *fakeV1) chatCompletion(w http.ResponseWriter, r *http.Request) {
@@ -248,6 +282,18 @@ func (f *fakeV1) graphql(w http.ResponseWriter, r *http.Request) {
 				t.ID, t.CommentID, t.Turn, t.Role, t.Status, tc, t.ToolCallID, t.ToolName, t.ToolOutput, t.ToolOutcome))
 		}
 		_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[`+strings.Join(rows, ",")+`]}}`)
+	case strings.Contains(req.Query, "requestUploadFiles"):
+		f.mu.Lock()
+		f.uploadSeq++
+		id := fmt.Sprintf("file-%d", f.uploadSeq)
+		f.mu.Unlock()
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"data":{"requestUploadFiles":{"id":%q,"presignedURL":%q,"method":"PUT","headers":[],"formParams":[]}}}`, id, f.server.URL+"/upload/"+id)))
+	case strings.Contains(req.Query, "confirmUploadFiles"):
+		_, _ = w.Write([]byte(`{"data":{"confirmUploadFiles":{"id":"file-1"}}}`))
+	case strings.Contains(req.Query, "createFolders"):
+		_, _ = w.Write([]byte(`{"data":{"createFolders":{"id":"folder-1"}}}`))
+	case strings.Contains(req.Query, "groups"):
+		_, _ = w.Write([]byte(`{"data":{"groups":[{"id":"group-1"}]}}`))
 	case strings.Contains(req.Query, "plugins"):
 		_, _ = io.WriteString(w, `{"data":{"plugins":[{"connected":true,"status":"ready","statusMessage":""}]}}`)
 	case strings.Contains(req.Query, "tickets") && strings.Contains(req.Query, "conversations"):

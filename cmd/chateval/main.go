@@ -187,11 +187,11 @@ func loadCases(path string) ([]evalCase, error) {
 
 // runCase drives one prompt through a real omnichat.Service in its
 // own new conversation (step limit 6), recording every attempted
-// tool call, and scores it.
-func runCase(client *gql.Client, origin, token, model string, c evalCase) evalResult {
+// tool call, and scores it. The client is unused: chatbackend.Config
+// builds the service's own client for the endpoint.
+func runCase(_ *gql.Client, origin, token, model string, c evalCase) evalResult {
 	rec := &recorder{}
 	cfg := chatbackend.Config(origin+"/query", token)
-	_ = client
 	svc := omnichat.NewService(cfg)
 	svc.SetSystem(chatbackend.SystemPrompt)
 	svc.SetMaxSteps(6)
@@ -200,9 +200,10 @@ func runCase(client *gql.Client, origin, token, model string, c evalCase) evalRe
 	if model != "" {
 		svc.SetDefaultModel(model)
 	}
-	// Count steps by counting model rounds through the recorder: the
-	// service's session is internal, so steps stay 0 for scoring; the
-	// table still prints the tool calls.
+	// Steps are the model rounds the session ran: one per tool call
+	// plus the final answer round, so a turn that calls k tools took
+	// k+1 steps (a turn that errors out counts only the rounds it
+	// completed, which the call count still bounds).
 	req := inputs.ChatRequest{Text: c.Prompt}
 	start := time.Now()
 	err := svc.Respond(context.Background(), req, func(inputs.ChatChunk) {})
@@ -217,6 +218,10 @@ func runCase(client *gql.Client, origin, token, model string, c evalCase) evalRe
 	for _, call := range calls {
 		names = append(names, call.Name)
 	}
+	steps := len(calls) + 1
+	if err != nil {
+		steps = len(calls)
+	}
 	return evalResult{
 		Model:  displayModel(model),
 		ID:     c.ID,
@@ -224,6 +229,7 @@ func runCase(client *gql.Client, origin, token, model string, c evalCase) evalRe
 		Pass:   pass,
 		Reason: reason,
 		Tools:  names,
+		Steps:  steps,
 		WallMS: wall.Milliseconds(),
 	}
 }

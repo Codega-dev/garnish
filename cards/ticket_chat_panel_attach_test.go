@@ -2,6 +2,7 @@ package cards
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,10 +112,31 @@ func TestSendImageGoesToService(t *testing.T) {
 	f := newFakeV1(t)
 	f.scripts = []fakeCompletion{{text: "seen it"}}
 	p := fakeV1Panel(t, "att-6", f)
+	pngData := []byte("\x89PNG\r\n\x1a\nxx")
+	p.Chat().Attach(inputs.ChatAttachment{Name: "pic.png", MIME: "image/png", Data: pngData})
 	composerSend(t, p, "look")
 	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "seen it") && !p.Chat().Busy() })
 	if f.requestCount() != 1 {
 		t.Fatalf("requests = %d, want 1", f.requestCount())
+	}
+	if f.uploadCount() != 1 {
+		t.Fatalf("uploads = %d, want 1", f.uploadCount())
+	}
+	if up := f.lastUpload(); up.ID != "file-1" || string(up.Data) != string(pngData) {
+		t.Errorf("upload = %+v, want file-1 with the image bytes", up)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(f.lastRequest(), &body); err != nil {
+		t.Fatal(err)
+	}
+	msgs, ok := body["messages"].([]any)
+	if !ok || len(msgs) == 0 {
+		t.Fatalf("request messages = %v", body["messages"])
+	}
+	last := msgs[len(msgs)-1].(map[string]any)
+	raw, err := json.Marshal(last["content"])
+	if err != nil || !strings.Contains(string(raw), "omni-file:file-1") {
+		t.Errorf("last message content = %s, want an omni-file:file-1 image part", raw)
 	}
 }
 
