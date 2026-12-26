@@ -102,8 +102,12 @@ live in `app/access` so the pages only wire them.
   dotted path; two groups that would read the same carry their dotted
   path in parentheses). The group is preselected to the first group
   in the person's memberships and "Wants to" to view; "Close" is the
-  only action. The verdict and the three numbered steps are asked
-  again whenever one of the three inputs changes. With "What" empty
+  only action. The dialog has one fixed width (`FullWidth` at the
+  `DialogMaxWidthMD` cap) whatever the content, so it does not resize
+  or move when an answer arrives. The verdict and the three numbered steps are asked
+  again whenever one of the three inputs changes. The steps are
+  hidden until an answer supplies them; they appear with the answer.
+  With "What" empty
   the area reads "Choose what to check." The verdict label uses the
   Title text style, with success tone for yes, error tone for no,
   warning tone for depends (reason `depends_on_row`), and a refusal
