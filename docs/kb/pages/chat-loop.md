@@ -36,7 +36,7 @@ servers. Thread mode (a bound ticket) and harness mode (mci, through
   force: system text, step limit, tools, and the hosted `Chat` as
   approver. `cards.ChatTabsPanel` uses `omnichat.Store` for open
   tabs, the history menu, rename and archive, through a small
-  `sessionStore` interface declared in `cards`.
+  `conversationStore` interface declared in `chatpanel` (`tabbed.go`).
 - **garnish `app/chatprofiles`** — the four profiles (assistant,
   planning, design-intake, wiki). A profile's `Tools` returns an
   `llmchat.ToolSource`: omni's tools narrowed by `llmchat.Only`,
@@ -373,7 +373,7 @@ order) read the person's conversations; `SetOpen` and `Rename` update a
 conversation's open state and title; `Archive` moves it to `archived`,
 refused while a turn is streaming. The first `List` for a person in one
 run calls `chat.conversations.import` once and waits for it, so old chats
-are in the list. The panel keeps a small `sessionStore` interface over
+are in the list. The panel keeps a small `conversationStore` interface over
 those calls so tests can substitute a fake.
 
 The panel is registered in glimmer's catalog from garnish
