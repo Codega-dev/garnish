@@ -47,6 +47,7 @@ type composeReceiverTypes struct {
 func (c *composeReceiverTypes) load(dirs []string, calls map[string]bool) bool {
 	var moduleDirs []string
 	for _, dir := range dirs {
+		dir = normalizeComposePath(dir)
 		if composeModuleRoot(dir) != "" {
 			moduleDirs = append(moduleDirs, dir)
 		}
@@ -161,10 +162,11 @@ func resolveComposeReceiverTypes(dirs []string, calls map[string]bool) map[strin
 					return true
 				}
 				pos := pkg.Fset.Position(sel.Sel.Pos())
-				if out[pos.Filename] == nil {
-					out[pos.Filename] = map[int]bool{}
+				key := normalizeComposePath(pos.Filename)
+				if out[key] == nil {
+					out[key] = map[int]bool{}
 				}
-				out[pos.Filename][pos.Line] = true
+				out[key][pos.Line] = true
 				return true
 			})
 		}
@@ -232,6 +234,26 @@ func composeWidgetType(pkgs []*packages.Package) types.Type {
 		}
 	}
 	return nil
+}
+
+// normalizeComposePath returns the one form both sides of the nonWidget
+// lookup use: a cleaned, absolute, symlink-resolved path. The resolver keys
+// by packages' pos.Filename (absolute, from the module root) while
+// CheckHandCompose looks up parsedFile.Abs, the WalkDir path built from
+// cfg.Roots — a relative or ".."-carrying garnishRoot makes those differ, so
+// a recorded non-widget call (Notice.SetBody(string)) stayed flagged. EvalSymlinks
+// also folds a root reached through a symlink. A path that cannot be made
+// absolute or resolved falls back to its cleaned form.
+func normalizeComposePath(p string) string {
+	if !filepath.IsAbs(p) {
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	}
+	return filepath.Clean(p)
 }
 
 // composeModuleRoot walks up from dir to the go.mod that roots its module,
