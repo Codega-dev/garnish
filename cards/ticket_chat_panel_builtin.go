@@ -540,7 +540,7 @@ func (p *TicketChatPanel) loadBuiltinSession(svc *omnichat.Service, id string) {
 				p.chat.AppendMessage(inputs.ChatRoleSystem, "Couldn't load that conversation: "+err.Error())
 				return
 			}
-			for _, m := range msgs {
+			for _, m := range chatbackend.AugmentLoaded(msgs) {
 				idx := p.chat.AppendMessage(m.Role, m.Text)
 				p.chat.SetMessage(idx, m)
 			}
@@ -732,7 +732,7 @@ func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Se
 	if prof.Tier != "" {
 		svc.SetDefaultModel("strong")
 	}
-	svc.SetTools(p.builtinTools(omnichat.NewToolSource(cfg)))
+	svc.SetTools(chatbackend.SortedTools(p.builtinTools(omnichat.NewToolSource(cfg))))
 	svc.SetApprover(p.chat)
 	// The subscription lives in chatbackend: the service is a runtime
 	// event source, not a widget, and a Subscribe<Signal> written by
@@ -875,13 +875,17 @@ func (g *builtinGate) Respond(ctx context.Context, req inputs.ChatRequest, sink 
 			}
 		}
 	}
+	ts := chatbackend.NewTurnSink(sink)
 	filing := func(ch inputs.ChatChunk) {
-		sink(ch)
+		ts.Sink(ch)
 		if chunkFiles(ch) {
 			g.panel.requestTicketsRefresh()
 		}
 	}
 	err = svc.Respond(ctx, req, filing)
+	if err == nil {
+		ts.Finish()
+	}
 	g.panel.post(g.panel.refreshBuiltinSessionsAsync)
 	g.panel.requestTicketsRefresh()
 	return err

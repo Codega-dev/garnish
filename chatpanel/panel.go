@@ -96,7 +96,12 @@ func (p *Panel) Respond(ctx context.Context, req inputs.ChatRequest, sink func(i
 	})
 	select {
 	case <-ready:
-		return svc.Respond(ctx, req, sink)
+		ts := chatbackend.NewTurnSink(sink)
+		err := svc.Respond(ctx, req, ts.Sink)
+		if err == nil {
+			ts.Finish()
+		}
+		return err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -121,7 +126,7 @@ func (p *Panel) current() *omnichat.Service {
 	if p.profile.Tier != "" {
 		svc.SetDefaultModel("strong")
 	}
-	svc.SetTools(p.profile.Tools(omnichat.NewToolSource(cfg), nil))
+	svc.SetTools(chatbackend.SortedTools(p.profile.Tools(omnichat.NewToolSource(cfg), nil)))
 	svc.SetApprover(&Approver{Chat: p.chat, seq: &p.asked, says: p.says})
 	chatbackend.WatchSessionOpened(svc, func(id, title string) {
 		p.post(func() {
@@ -152,7 +157,7 @@ func (p *Panel) OpenBuiltinSession(id string) {
 				p.chat.AppendMessage(inputs.ChatRoleSystem, "This conversation could not be loaded: "+err.Error())
 				return
 			}
-			for _, m := range messages {
+			for _, m := range chatbackend.AugmentLoaded(messages) {
 				p.chat.SetMessage(p.chat.AppendMessage(m.Role, m.Text), m)
 			}
 		})
