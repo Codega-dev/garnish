@@ -166,6 +166,14 @@ func defaultExemptions() map[string][]string {
 			// editor's own pass, so the no-Draw() rule does not apply.
 			"editors/node.go",
 		},
+		ruleLiteralShapeRole: {
+			// Editor embed cards are painted by the document pass, not from a
+			// widget, so there is no w.Shape() to resolve the role from: the
+			// card's outline and its focus ring are fixed-role decorations.
+			// MIGRATE: give the card a shape role (or a widget) and burn this
+			// entry down.
+			"editors/embed_card.go",
+		},
 		ruleRedundantChrome: {
 			// The shared menu paper: rounded surface with vertical-only
 			// padding wrapping full-bleed row highlights. The paper is
