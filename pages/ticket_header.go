@@ -79,9 +79,6 @@ func (page *ticketDetail) wireHeader() {
 			page.applyHeaderRow(row, title, state, assignee, owner, description, waiting)
 		},
 		Write: func(ctx context.Context, id string, fields map[string]any) error {
-			if page.headerWriteOverride != nil {
-				return page.headerWriteOverride(ctx, id, fields)
-			}
 			return src.Update(ctx, id, fields)
 		},
 		Fields: []databinding.RecordFieldWrite{
@@ -149,6 +146,13 @@ func (page *ticketDetail) applyHeaderRow(row map[string]any, title *inputs.Label
 	}
 	if description != nil {
 		text := databinding.AsString(gqlsource.RecordValue(row, "state.description"))
+		if text == "" && row != nil && page.ticketTransitions != nil {
+			// The pushed row rarely carries the state's description; the
+			// transitions cache carries it on the state's fromState.
+			if info, _, loaded := page.ticketTransitions.Waiting(databinding.AsString(gqlsource.RecordValue(row, "stateId"))); loaded {
+				text = info.Description
+			}
+		}
 		description.SetText(text)
 		description.SetVisible(text != "")
 	}

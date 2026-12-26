@@ -81,13 +81,17 @@ func detailLabel(t *testing.T, page *Tickets, id string) (string, bool) {
 }
 
 // settleWaiting re-runs the header refresh until the transitions fetch has
-// landed, as the tree's update pump does each frame.
+// landed, as the tree's update pump does each frame. The state is the
+// header picker's trigger (the state's name) and the description the
+// label under the inputs.
 func settleWaiting(t *testing.T, page *Tickets, want func(state, waiting string) bool) (string, string) {
 	t.Helper()
 	var st, wt string
 	testwait.UntilDo(t, 5*time.Second, "the header to settle", func() {
 		page.refreshDetailHeader()
-		st, _ = detailLabel(t, page, "ticket-detail-state")
+		if c := headerCombo(t, page, "ticket-detail-state"); c.RenderValue != nil {
+			st = c.RenderValue(nil)
+		}
 		wt, _ = detailLabel(t, page, "ticket-detail-waiting")
 	}, func() bool { return want(st, wt) })
 	return st, wt
@@ -135,8 +139,11 @@ func TestTicketsDetail_OpenTaskShowsStateAndWhatItWaitsFor(t *testing.T) {
 	page.selectTicket("t-open")
 
 	state, waiting := settleWaiting(t, page, func(_, w string) bool { return w != "" })
-	if !strings.HasPrefix(state, "State: Open") || !strings.Contains(state, "Waiting to be claimed") {
-		t.Errorf("state line = %q, want \"State: Open · Waiting to be claimed\"", state)
+	if state != "Open" {
+		t.Errorf("state trigger = %q, want the state's name Open", state)
+	}
+	if desc, _ := detailLabel(t, page, "ticket-detail-description"); desc != "Waiting to be claimed" {
+		t.Errorf("state description = %q, want \"Waiting to be claimed\"", desc)
 	}
 	if !strings.Contains(waiting, "Nothing for you to do: this moves on by itself.") {
 		t.Errorf("waiting line = %q, want the no-person-move line", waiting)
@@ -193,7 +200,13 @@ func TestTicketsDetail_NeedsVerificationShowsNoWaitingLine(t *testing.T) {
 	page := ticketsWithRows(t)
 	page.selectTicket("t-verify")
 
-	settleWaiting(t, page, func(s, _ string) bool { return strings.Contains(s, "A person checks the result") })
+	settleWaiting(t, page, func(s, _ string) bool {
+		d, _ := detailLabel(t, page, "ticket-detail-description")
+		return s == "Needs Verification" && d == "A person checks the result"
+	})
+	if desc, _ := detailLabel(t, page, "ticket-detail-description"); desc != "A person checks the result" {
+		t.Errorf("state description = %q, want \"A person checks the result\"", desc)
+	}
 	waiting, vis := detailLabel(t, page, "ticket-detail-waiting")
 	if waiting != "" || vis {
 		t.Errorf("waiting line = %q (visible=%v), want none: only a person moves this ticket", waiting, vis)

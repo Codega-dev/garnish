@@ -1,9 +1,7 @@
 package pages
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -171,18 +169,26 @@ func pickCombo(t *testing.T, c *inputs.ComboBox, value string) {
 	if !c.Expanded() {
 		t.Fatalf("combo %q did not open", c.ID())
 	}
-	c.OnKeyDown(&core.KeyEvent{Key: core.KeyHome})
-	for i := 0; i < idx; i++ {
-		c.OnKeyDown(&core.KeyEvent{Key: core.KeyArrowDown})
+	// The dropdown shows options in display (sorted) order, not insertion
+	// order, so commit from each extreme: End lands on the last row, Home
+	// on the first.
+	for _, key := range []core.Key{core.KeyEnd, core.KeyHome} {
+		c.OnKeyDown(&core.KeyEvent{Key: key})
+		c.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+		if c.Value() == value {
+			return
+		}
+		c.Open()
 	}
-	c.OnKeyDown(&core.KeyEvent{Key: core.KeyEnter})
+	t.Fatalf("combo %q never committed %q (value %q)", c.ID(), value, c.Value())
 }
 
 func TestTicketHeader_FollowsRowAccess(t *testing.T) {
 	srv := headerTestServer(t, headerRowJSON)
 	page := headerPage(t, srv)
 	pumpHeader(t, page, func() bool {
-		return headerLabel(t, page, "ticket-detail-title").Text == "Header title"
+		return headerLabel(t, page, "ticket-detail-title").Text == "Header title" &&
+			len(headerCombo(t, page, "ticket-detail-assignee").OptionValues()) == 2
 	})
 	if got := headerLabel(t, page, "ticket-detail-title").Text; got != "Header title" {
 		t.Fatalf("title = %q, want the ticket's title", got)
@@ -344,15 +350,18 @@ func TestBoardTicketHeader_RefusedChangeRestoresValueAndShowsAlert(t *testing.T)
 		ticket.refreshDetailHeader()
 		return headerLabel(t, ticket, "ticket-detail-title").Text == "Epic 445.2 — review"
 	})
+	pumpBoard(t, board, "the dialog header's assignee options", func() bool {
+		if header, _ := core.FindByID(ticket, "ticket-detail-header").(*inputs.Container); header != nil {
+			header.Update()
+		}
+		return len(headerCombo(t, ticket, "ticket-detail-assignee").OptionValues()) == 2
+	})
 	assignee := headerCombo(t, ticket, "ticket-detail-assignee")
 	if assignee.Value() != "u1" {
 		t.Fatalf("assignee = %q, want the board row's u1", assignee.Value())
 	}
-	// The board's write path is the header's own; stage a refusal through
-	// it and pick another assignee.
-	ticket.headerWriteOverride = func(ctx context.Context, id string, fields map[string]any) error {
-		return errors.New("assigneeId is not writable for this ticket")
-	}
+	// The fake refuses assignee writes with the server's sentence; pick
+	// another assignee through the header's real write path.
 	pickCombo(t, assignee, "u2")
 	testwait.Until(t, 5*time.Second, "the refusal to restore the value", func() bool {
 		return assignee.Value() == "u1"

@@ -281,6 +281,53 @@ func detailStringsEqual(got, want []string) bool {
 	return true
 }
 
+// SetHeadShown(false) hides the card's own title row and leaves Assignee
+// and Owner out of its meta rows; a card that never had it called shows
+// both.
+func TestTicketDetails_SetHeadShownHidesTitleAndPeople(t *testing.T) {
+	fake := newDetailFake(t)
+	fake.types["Epics"] = detailAnchorFieldList()
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "title": "Add retry"}
+	row := map[string]any{
+		"id": "d-1", "kind": "epics", "title": "Add retry",
+		"assignee":  map[string]any{"name": "Rick"},
+		"ownerUser": map[string]any{"name": "Sam"},
+	}
+	d := fake.newView()
+	d.SetHeadShown(false)
+	d.SetRow(row)
+	if d.title.Base().IsVisible() {
+		t.Error("title row visible with SetHeadShown(false), want hidden")
+	}
+	if _, ok := detailValueOf(d.shownMeta, "Assignee"); ok {
+		t.Error("Assignee row shown with SetHeadShown(false), want it left out")
+	}
+	if _, ok := detailValueOf(d.shownMeta, "Owner"); ok {
+		t.Error("Owner row shown with SetHeadShown(false), want it left out")
+	}
+	d.SetHeadShown(true)
+	if !d.title.Base().IsVisible() {
+		t.Error("title row hidden after SetHeadShown(true), want shown")
+	}
+	if got, _ := detailValueOf(d.shownMeta, "Assignee"); got != "Rick" {
+		t.Errorf("Assignee after SetHeadShown(true) = %q, want Rick", got)
+	}
+	if got, _ := detailValueOf(d.shownMeta, "Owner"); got != "Sam" {
+		t.Errorf("Owner after SetHeadShown(true) = %q, want Sam", got)
+	}
+	d2 := fake.newView()
+	d2.SetRow(row)
+	if !d2.title.Base().IsVisible() {
+		t.Error("title row hidden on a card that never had SetHeadShown called")
+	}
+	if got, _ := detailValueOf(d2.shownMeta, "Assignee"); got != "Rick" {
+		t.Errorf("Assignee on a card that never had SetHeadShown called = %q, want Rick", got)
+	}
+	if got, _ := detailValueOf(d2.shownMeta, "Owner"); got != "Sam" {
+		t.Errorf("Owner on a card that never had SetHeadShown called = %q, want Sam", got)
+	}
+}
+
 // The anchor part renders at once from the pushed row: title, assignee,
 // owner and the created time, no query needed.
 func TestTicketDetails_AnchorFieldsFromPushedRow(t *testing.T) {

@@ -193,10 +193,13 @@ func (f *boardFake) answer(req boardRequest) any {
 	case strings.Contains(q, "query BoardExtras"):
 		return f.extras(req)
 	case strings.Contains(q, "ticketsByID"):
-		return map[string]any{"data": map[string]any{"ticketsByID": nil}}
+		return map[string]any{"data": map[string]any{"ticketsByID": f.ticketByID(req)}}
 	case strings.Contains(q, "__schema"):
 		return json.RawMessage(boardSchemaRoot())
 	case strings.Contains(q, "__type"):
+		if strings.Contains(q, "fields { name }") {
+			return json.RawMessage(`{"data":{"__type":{"fields":[{"name":"id"},{"name":"_access"}]}}}`)
+		}
 		return json.RawMessage(boardSchemaTypes())
 	case strings.Contains(q, "workflowTransitions"):
 		return f.transitions(req)
@@ -271,6 +274,59 @@ func boardExtrasQueries(fake *boardFake) []boardRequest {
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	return append([]boardRequest(nil), fake.extrasQueries...)
+}
+
+// ticketByID answers the header record's by-id query for the board's held
+// rows, carrying the anchor the header renders (title, state, people) and
+// the `_access` the record source probes for. Returns nil for an id the
+// board does not hold.
+func (f *boardFake) ticketByID(req boardRequest) any {
+	id, _ := req.Variables["id"].(string)
+	for _, r := range boardRows(f.currentNow()) {
+		if r["id"] != id {
+			continue
+		}
+		stateID, _ := r["stateId"].(string)
+		state, _ := r["state"].(map[string]any)
+		assigneeID, _ := r["assigneeId"].(string)
+		assignee, _ := r["assignee"].(map[string]any)
+		ownerID := assigneeID
+		owner := assignee
+		if assignee == nil {
+			owner = map[string]any{"name": "", "email": ""}
+		}
+		if assignee == nil {
+			assignee = map[string]any{"name": "", "email": ""}
+		}
+		return map[string]any{
+			"id": id, "kind": r["kind"], "title": r["title"],
+			"stateId": stateID,
+			"state": map[string]any{
+				"name": state["name"], "description": boardStateDescription(stateID),
+			},
+			"assigneeId":  assigneeID,
+			"assignee":    map[string]any{"name": assignee["name"], "email": ""},
+			"ownerUserId": ownerID,
+			"ownerUser":   map[string]any{"name": owner["name"], "email": ""},
+			"_access": map[string]any{
+				"writable": []any{"assigneeId", "ownerUserId", "stateId"},
+				"delete":   false,
+				"moves":    []any{"st-working", "st-done-task"},
+			},
+		}
+	}
+	return nil
+}
+
+func boardStateDescription(stateID string) string {
+	for _, st := range boardStates() {
+		if st["id"] == stateID {
+			if d, ok := st["description"].(string); ok {
+				return d
+			}
+		}
+	}
+	return ""
 }
 
 // boardSchemaRoot declares the tickets list query with a filter and an
@@ -425,6 +481,11 @@ func (f *boardFake) update(req boardRequest) any {
 	}
 	f.updates = append(f.updates, input)
 	if f.refuseMoves {
+		if in, ok := req.Variables["input"].(map[string]any); ok {
+			if _, isAssignee := in["assigneeId"]; isAssignee {
+				return map[string]any{"errors": []any{map[string]any{"message": "assigneeId is not writable for this ticket"}}}
+			}
+		}
 		return map[string]any{"errors": []any{map[string]any{"message": f.refuseErr}}}
 	}
 	return map[string]any{"data": map[string]any{"updateTickets": map[string]any{"id": "t4"}}}
@@ -1116,8 +1177,8 @@ func TestBoard_ClickOpensTicketDialog(t *testing.T) {
 		if tk.currentID != "t2" || tk.ticketChat.TicketID() != "t2" {
 			t.Fatalf("round %d: dialog shows %q, thread %q, want t2", round, tk.currentID, tk.ticketChat.TicketID())
 		}
-		if l, _ := core.FindByID(tk.host, "ticket-detail-state").(*inputs.Label); l == nil || !strings.HasPrefix(l.Text, "State: ") {
-			t.Errorf("round %d: no state line in the dialog", round)
+		if st, _ := core.FindByID(tk.host, "ticket-detail-state").(*inputs.ComboBox); st == nil || st.RenderValue == nil || st.RenderValue(nil) != "Working" {
+			t.Errorf("round %d: dialog state picker does not show Working", round)
 		}
 		b := tk.dlg.Bounds()
 		if b.X <= 0 || b.Y <= 0 || b.X+b.W >= 1400 || b.Y+b.H >= 860 {

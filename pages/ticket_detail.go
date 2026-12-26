@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"context"
 	"sync"
 	"time"
 
@@ -92,9 +91,6 @@ type ticketDetail struct {
 	// reportHeaderError shows a refused header change in the host's
 	// alert; the Tickets page and the Board's ticket dialog set it.
 	reportHeaderError func(databinding.RecordWriteError)
-	// headerWriteOverride, when set, replaces the header's write-back:
-	// tests install a fake server through it.
-	headerWriteOverride func(ctx context.Context, id string, fields map[string]any) error
 }
 
 // startDetail loads the kinds' view files, mounts the comments thread and
