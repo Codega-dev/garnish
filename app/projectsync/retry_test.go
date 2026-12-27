@@ -297,3 +297,28 @@ func TestRetry_BetweenTheLookAndTheCommit(t *testing.T) {
 		t.Errorf("Bea took it back: there %q, here %q", there, here)
 	}
 }
+
+// After a second try that was refused, the first may well be there. That is found out soon,
+// and until then nobody says that all is saved, also if she has taken her change back.
+func TestRetry_CountsUntilTheNextLook(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"a": "a\n", "k": "k"})
+	ann := newClient(t, repo, "").open()
+	ann.write("k", "k2")
+	ann.flush()
+	ann.losing(lateAsked)
+	ann.write("a", "a mistake\n")
+	_ = ann.e.Flush(bg)
+	ann.pull() // it is not there
+	ann.retried(func() error { return ann.e.Flush(bg) }, fine)
+	ann.write("a", "a\n")
+	ann.remote.err = &RemoteError{Op: "all", Kind: ErrOffline}
+	_ = ann.e.Pull(bg)
+	if s := ann.e.Status(); s.Saved() || s.sendable == 0 {
+		t.Errorf("status %+v", s)
+	}
+	ann.remote.err = nil
+	ann.flush()
+	if got := repo.files(onlyDraft(t, repo))["a"]; got != "a\n" {
+		t.Errorf("the draft has %q", got)
+	}
+}

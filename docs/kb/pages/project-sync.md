@@ -62,8 +62,7 @@ that person chose so.
   read is an error, and asked for again. Work without a connection makes no conflicts.
 - **An answer settles one try.** The same commit asked for again keeps its id, and only one of
   the tries can get through. "Too late" or "denied" is about the last try: the one before may
-  be the reason, or arrive yet. So the send is kept (`send.Again`) and looked for as before,
-  and the files it was about are sent only to a draft that has not moved since the last look.
+  be the reason, or arrive yet. So the send is kept (`send.Again`) and looked for as before.
   When a first send made the draft after all, the second makes another one, which is deleted
   again. At most 50 sends are kept. The person is asked about the files of the oldest beyond that.
 - **A first send that is lost is sent again if that is harmless.** No draft of the name is

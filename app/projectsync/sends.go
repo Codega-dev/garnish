@@ -33,9 +33,7 @@ type send struct {
 	Absent bool `json:"absent,omitempty"`
 	// Again: the commit was asked for more than once, and nobody knows what became of the
 	// earlier tries. The answer to one try is about that one alone.
-	Again bool `json:"again,omitempty"`
-	was   bool // Absent, before the present try
-
+	Again bool                `json:"again,omitempty"`
 	Files map[string]sentFile `json:"files,omitempty"`
 	// Merge is set for a merge of the main version: the Removals it makes.
 	Merge map[string]string `json:"merge,omitempty"`
@@ -73,7 +71,7 @@ func (e *Engine) asked(ctx context.Context, s *send, message string) (string, er
 	})
 	if i >= 0 {
 		o := e.st.Sends[i]
-		s.ID, o.was, o.Absent, o.Again = o.ID, o.Absent, false, true
+		s.ID, o.Absent, o.Again = o.ID, false, true
 	} else {
 		if s.New {
 			h, err := e.cfg.Remote.Log(ctx, "", ".", 1)
@@ -110,33 +108,17 @@ func (s *send) mark() string { return "[" + s.ID + "]" }
 // what became of all its tries.
 //
 // A commit settles it, as no two tries can get through. Any other answer is about this try
-// alone: an earlier one may be why it came too late, or may arrive yet. Then the send is
-// what it was before this try, and the next look at the draft finds out. A new draft is
-// settled by made, for it may be another one than was asked for.
+// alone: an earlier one may be why it came too late, or may arrive yet. The next look at the
+// draft finds out. A new draft is settled by made, for it may be another one than was asked
+// for.
 func (e *Engine) answered(s *send, ans CommitAnswer, err error) {
 	var re *RemoteError
 	if err != nil && (!errors.As(err, &re) || errors.Is(err, ErrOffline)) {
 		return
 	}
-	i := slices.IndexFunc(e.st.Sends, func(o *send) bool { return o.ID == s.ID })
-	if i < 0 {
-		return
-	}
 	committed := err == nil && ans.Status == Committed
-	switch o := e.st.Sends[i]; {
-	case committed && s.New:
-	case committed || !o.Again:
-		e.st.Sends = slices.Delete(e.st.Sends, i, i+1)
-	default:
-		o.Absent = o.was
-	}
-}
-
-// asksAgain reports whether a send without an answer, to the draft that is followed, was
-// about a file of part.
-func (e *Engine) asksAgain(part []change) bool {
-	return e.st.Draft != "" && slices.ContainsFunc(e.st.Sends, func(s *send) bool {
-		return s.Draft == e.st.Draft && slices.ContainsFunc(part, func(c change) bool { return slices.Contains(s.paths(), c.path) })
+	e.st.Sends = slices.DeleteFunc(e.st.Sends, func(o *send) bool {
+		return o.ID == s.ID && (committed && !s.New || !committed && !o.Again)
 	})
 }
 

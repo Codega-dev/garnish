@@ -810,9 +810,8 @@ func (e *Engine) lacks() bool {
 // sendPart sends one commit. of is how many files wait in all. exact demands
 // that the draft is where this folder knows it, so that afterwards the folder is
 // level with the new commit; without it only the files' bases are checked, which
-// always gets through in the end. A file that an earlier send without an answer was about
-// demands it too: else that one may have landed since the last look, and somebody may have
-// taken it back. When the draft moves, that send is settled, so this ends as well.
+// always gets through in the end. By then no send without an answer is open: the pull after
+// each commit that came too late has settled them.
 //
 // whole demands that every file still is as it was scanned: else a save came in
 // between, and what goes out would be half of it.
@@ -822,7 +821,6 @@ func (e *Engine) lacks() bool {
 // It answers Committed, Stale, Moved, or tornSave when whole was not to be had and
 // nothing was sent.
 func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, whole bool) (string, error) {
-	exact = exact || e.asksAgain(part)
 	if len(e.st.Sends) > 0 && e.st.Draft != "" && exact {
 		// Did one of them get through after all?
 		l, err := e.cfg.Remote.List(ctx, e.st.Draft, "go.")
