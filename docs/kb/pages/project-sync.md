@@ -113,7 +113,11 @@ that person chose so.
   perhaps, or even another file. So `ownTexts` takes the versions from the listings of the two,
   and git's only when that side has such a file (then it is a plain move). It does not look for
   marks, for a person's own file may have some. What the other side did to the moved file is
-  not in git's answer then. It is a question of its own, at the old path. Where a
+  not in git's answer then. It is a question of its own, at the old path. If the other side has
+  a file by now where that path has a folder, the answer cannot be written there: the question
+  stays open, and `Publish` says what to rename. When both sides have moved the file away, git
+  asks about the old path though nobody has anything there. Then `putBack` first commits the
+  file to the draft as it was, which leaves git nothing to ask, and the merge deletes it. Where a
   moved folder has taken a file along, and several of that name may be meant, `Publish` ends
   with an `UnsentError` that says to rename it.
 - **A deletion against the main version takes two commits.** A merge cannot leave a file out,
