@@ -76,6 +76,12 @@
 // after the draft has gone on without it is no longer waited for: it counts as a change by
 // somebody else, and brings back here what the person had taken back meanwhile.
 //
+//   - That second draft is also left over when the person's role may not call git.contains, or
+//     the plugin is too old for expect_head: nothing says then that nobody has worked in it.
+//   - A squash made outside the plugin drops the ids of the sends. A first change without new
+//     contents that was published that way, and then taken back, counts as never sent: it goes
+//     into a new draft, not over the main version.
+//
 // And one of git's: when the draft moves a file, and the main version has changed that file and
 // also has the very same new one, git merges without a question and leaves the change out.
 package projectsync
