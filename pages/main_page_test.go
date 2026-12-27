@@ -299,6 +299,8 @@ func TestInOneShell(t *testing.T) {
 		{"Shortcuts_CtrlY_RedoesTheCanvas", ctrlYRedoesTheCanvas},
 		{"Shortcuts_CtrlZ_FileEditorWithHistoryKeepsTheKey", ctrlZFileEditorWithHistoryKeepsTheKey},
 		{"ActionFocus_FileSaveRoutesByFocus", fileSaveRoutesByFocus},
+		{"Designer_FileActionsTakePathArg", filePathArgsRoundTrip},
+		{"MainPage_HasUnsavedChangesAggregatesDesigner", unsavedChangesAggregateDesigner},
 		{"TopBarProjectMenuStaysOnBrand", topBarProjectMenuStaysOnBrand},
 	} {
 		emptyShell(s)
