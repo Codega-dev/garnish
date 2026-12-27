@@ -262,3 +262,38 @@ func TestRetry_TheDraftWasPublished(t *testing.T) {
 		t.Errorf("drafts %v, here %q", ds, ann.files()["a"])
 	}
 }
+
+// The first try lands and Bea takes it back, both after the last look and before the second
+// try. An open tab keeps another file behind meanwhile, so the folder is not level with the
+// draft. The second try is refused all the same.
+func TestRetry_BetweenTheLookAndTheCommit(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"a": "a\n", "b": "b\n", "k": "k"})
+	ann := newClient(t, repo, "").open()
+	ann.write("k", "k2")
+	ann.flush()
+	d := onlyDraft(t, repo)
+	ann.busy["b"] = true
+	repo.push(d, one("b", "bea's\n"))
+	ann.pull()
+	ann.losing(lateAsked)
+	ann.write("a", "ann's\n")
+	if err := ann.e.Flush(bg); !errors.Is(err, ErrOffline) {
+		t.Fatal(err)
+	}
+	ann.remote.during = func(m string) {
+		if m == "Commit" {
+			ann.remote.during = nil
+			ann.remote.arrive()
+			if got := repo.files(d)["a"]; got != "ann's\n" {
+				t.Errorf("the first try did not land: %q", got)
+			}
+			repo.push(d, one("a", "a\n"))
+		}
+	}
+	_ = ann.e.Flush(bg)
+	ann.busy["b"] = false
+	ann.flush()
+	if there, here := repo.files(d)["a"], ann.files()["a"]; there != "a\n" || here != "a\n" {
+		t.Errorf("Bea took it back: there %q, here %q", there, here)
+	}
+}
