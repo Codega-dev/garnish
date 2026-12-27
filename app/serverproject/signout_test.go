@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -154,6 +155,23 @@ func TestStoredWhenThePageGoes(t *testing.T) {
 			t.Errorf("AddEdits returned, and the browser has %q", stored)
 		}
 	})
+	t.Run("the engine's state", func(t *testing.T) {
+		r := newRig(t).in("ann").openAt("a")
+		var stored atomic.Int32
+		r.shelf.flush = func() error { stored.Add(1); return nil }
+		at := int32(0) // how often until the commit
+		r.omni.Fail(func(op, _ string) (int, string, string) {
+			if op == "git.commit" {
+				at = stored.Load()
+			}
+			return 0, "", ""
+		})
+		r.edit("a", "two\n")
+		r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
+		if at == 0 || stored.Load() <= at {
+			t.Errorf("stored %d times before the commit and %d in all", at, stored.Load())
+		}
+	})
 	t.Run("no room", func(t *testing.T) {
 		r := newRig(t).in("ann").openAt("a")
 		r.hang()
@@ -171,4 +189,21 @@ func TestStoredWhenThePageGoes(t *testing.T) {
 			t.Errorf("with room again: kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 		}
 	})
+}
+
+// Nobody can say what is in a project that cannot be looked at, so it is not erased.
+func TestSignOut_WhenTheLookFails(t *testing.T) {
+	r := newRig(t).in("ann").openAt("a")
+	r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
+	dir := r.Dir("a")
+	r.must(os.Chmod(dir, 0))
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("everything can be read here")
+	}
+	aside := r.shelf.root + "-ann" + dir[len(r.shelf.root):]
+	t.Cleanup(func() { _, _ = os.Chmod(dir, 0o755), os.Chmod(aside, 0o755) })
+	kept, err := r.SignOut(soon(t), false)
+	if err != nil || !kept.Any() || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+	}
 }
