@@ -364,6 +364,9 @@ func (p *person) start() {
 	// deleted it in between.
 	maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return p.midway[r] })
 	clear(p.midway)
+	if len(p.files()) == 0 {
+		clear(p.removed) // an empty folder is loaded again, also when they deleted the last file
+	}
 	if p.stopped != nil {
 		p.cut = true
 		p.forgets()
@@ -950,17 +953,30 @@ func (p *person) resolve() {
 			there := p.w.repo.files(draft)
 			for _, f := range m {
 				// Another version than the one this folder had is not deleted.
-				if st := p.e.st.Files[f]; st != nil && (st.Base == Version([]byte(there[f])) || slices.Contains(st.Sent, Version([]byte(there[f])))) {
+				st := p.e.st.Files[f]
+				if st == nil {
+					continue
+				}
+				var texts []string
+				if v := Version([]byte(there[f])); st.Base == v || slices.Contains(st.Sent, v) {
+					texts = append(texts, there[f])
+				}
+				if r := fakeOf(p.w.repo); r != nil {
+					for _, v := range st.Sent { // a request with it may still be on its way
+						texts = append(texts, r.text(v))
+					}
+				}
+				for _, text := range texts {
 					for m := range marksIn(p.files()[st.Stray]) {
 						p.w.own[m] = p // also what was sent of it and has not arrived yet
 					}
 					here := marksIn(join(p.files()))
-					for m := range marksIn(there[f]) {
+					for m := range marksIn(text) {
 						if here[m] {
 							p.w.own[m] = p
 						}
 					}
-					p.giveUp(there[f], join(p.files()))
+					p.giveUp(text, join(p.files()))
 				}
 			}
 		}
