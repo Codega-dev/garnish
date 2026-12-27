@@ -29,6 +29,7 @@ func (notesList *NotesList) Build() {
 	design_notes_rows := inputs.NewContainer("design-notes-rows")
 	catalog.ApplyVariant(design_notes_rows, "Container", "Plain")
 	design_notes_rows.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
+	design_notes_rows.SetVisible(false)
 	design_notes_rows.SetStretch(1, 1)
 	design_notes_row := inputs.NewCard("design-notes-row")
 	catalog.ApplyVariant(design_notes_row, "Card", "Outlined")

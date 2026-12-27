@@ -37,7 +37,6 @@ func (designer *Designer) Build() {
 	explorer_slot.SetLayout(layout.NewVerticalLayout(0))
 	explorer_slot.SetStretch(0, 1)
 	designer_left_tabs := inputs.NewTabView("designer-left-tabs")
-	designer_left_tabs.Select(0)
 	designer_left_files := core.NewBaseWidget("designer-left-files")
 	designer_left_files.SetLayout(layout.NewVerticalLayout(0))
 	designer_left_files.SetStretch(1, 1)
@@ -109,10 +108,20 @@ func (designer *Designer) Build() {
 	canvas_page_center.AddChild(canvas_page_side_tabs)
 	canvas_page_outer.AddChild(canvas_page_center)
 	designer.AddChild(canvas_page_outer)
+}
 
-	// Wires
-	designs_list.SubscribeDesignActivated(func(v cards.DesignRow) { designer.designActivated(v) })
-	designs_list.SubscribeNewDesignRequested(func() { designer.showNewDesignTab() })
+// watchDesignsList connects the Designs tab's list card to the page: a row
+// activation opens the design's tab and New design shows the strip's New
+// design tab. It lives in this designer-owned file with the page's other
+// wires, outside Build, so a designer save of the declared tree never has to
+// re-read the card's signals.
+func (designer *Designer) watchDesignsList() {
+	list, _ := core.FindByID(designer, "designs-list").(*cards.DesignsList)
+	if list == nil {
+		return
+	}
+	list.SubscribeDesignActivated(func(v cards.DesignRow) { designer.designActivated(v) })
+	list.SubscribeNewDesignRequested(func() { designer.showNewDesignTab() })
 }
 
 // watchNotesActivated connects the Notes tab's row activation to the active

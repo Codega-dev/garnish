@@ -212,6 +212,7 @@ type Designer struct {
 func NewDesigner() *Designer {
 	d := &Designer{BaseWidget: core.NewBaseWidget("designer")}
 	d.Build()
+	d.watchDesignsList()
 	d.OnUpdate = d.frame
 	return d
 }
