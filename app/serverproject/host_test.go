@@ -36,8 +36,15 @@ type shelf struct {
 	unsent bool
 	memory atomic.Bool  // the browser stores nothing
 	busy   error        // what Mount answers
-	flush  func() error // what Flush does, nil for nothing
+	flush  func() error // what Flush does, nil for nothing; set by flushes
 	hangs  atomic.Bool  // Flush never answers
+}
+
+// flushes sets what Flush does from now on. An engine may be running.
+func (s *shelf) flushes(f func() error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.flush = f
 }
 
 func (s *shelf) storage() Storage {
@@ -78,10 +85,13 @@ func (s *shelf) storage() Storage {
 				<-ctx.Done()
 				return ctx.Err()
 			}
-			if s.flush == nil {
+			s.mu.Lock()
+			flush := s.flush
+			s.mu.Unlock()
+			if flush == nil {
 				return nil
 			}
-			return s.flush()
+			return flush()
 		},
 		SetUnsent: func(yes bool) {
 			s.mu.Lock()

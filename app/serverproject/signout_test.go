@@ -147,7 +147,7 @@ func TestStoredWhenThePageGoes(t *testing.T) {
 	t.Run("the engine's state", func(t *testing.T) {
 		r := newRig(t).in("ann").openAt("a")
 		var stored atomic.Int32
-		r.shelf.flush = func() error { stored.Add(1); return nil }
+		r.shelf.flushes(func() error { stored.Add(1); return nil })
 		at := int32(0) // how often until the commit
 		r.omni.Fail(func(op, _ string) (int, string, string) {
 			if op == "git.commit" {
@@ -165,7 +165,7 @@ func TestStoredWhenThePageGoes(t *testing.T) {
 		r := newRig(t).in("ann").openAt("a")
 		r.hang()
 		r.edit("a", "two\n")
-		r.shelf.flush = func() error { return errors.New("the browser's storage is full") }
+		r.shelf.flushes(func() error { return errors.New("the browser's storage is full") })
 		kept, err := r.SignOut(soon(t), false)
 		if kept.Changes != 1 || !errors.Is(err, ErrNotKept) || !strings.Contains(err.Error(), "full") {
 			t.Fatalf("kept %+v, %v", kept, err)
@@ -173,7 +173,7 @@ func TestStoredWhenThePageGoes(t *testing.T) {
 		if s := r.State(); s.User != "ann" || s.Project == nil || r.page("a") != "two\n" {
 			t.Errorf("after the refusal: %+v, %q", s, r.page("a"))
 		}
-		r.shelf.flush = nil
+		r.shelf.flushes(nil)
 		if kept, err := r.SignOut(soon(t), false); kept.Changes != 1 || err != nil || len(r.shelf.erased) > 0 {
 			t.Errorf("with room again: kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 		}
