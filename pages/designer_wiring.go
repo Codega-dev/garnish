@@ -114,7 +114,7 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 		}
 		d.OpenCanvasTab(e.Path)
 	})
-	wireExplorerMutations(fe, "untitled"+docExt)
+	wireExplorerMutations(fe, "untitled"+docExt, d.mayChange)
 	// Explorer renames flow into open canvas tabs through the FileRenamed
 	// signal (see handleExplorerFileRenamed): without this a renamed file
 	// leaves its tab pointing at the old path under the old label.
@@ -133,6 +133,9 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 	}
 	fe.OnNewFile = func(parentDir, name string) error {
 		fullPath := filepath.Join(parentDir, name)
+		if err := d.mayChange(fullPath); err != nil {
+			return err
+		}
 		if !strings.HasSuffix(name, docExt) {
 			f, err := os.Create(fullPath)
 			if err != nil {
@@ -145,6 +148,15 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 	if root != "" {
 		fe.SetRoots(explorerRoots(root, appsettings.Load().ViewDirs))
 	}
+}
+
+// mayChange is mayWrite for the explorer, which does not show why a change was refused.
+func (d *Designer) mayChange(path string) error {
+	err := d.mayWrite(path)
+	if err != nil {
+		d.statusChanged.Publish(notify.Note{Topic: "explorer", Kind: notify.Error, Text: "Not changed: " + err.Error() + "."})
+	}
+	return err
 }
 
 // glimmerExplorerRoot resolves the glimmer subtree shown as the "glimmer"
@@ -1771,7 +1783,9 @@ func (d *Designer) refreshInspector() {
 		if !ok {
 			return false
 		}
-		_ = renameInCompanionGoFile(d.canvas.Path, oldID, newID)
+		if d.mayWrite(d.canvas.Path) == nil {
+			_ = renameInCompanionGoFile(d.canvas.Path, oldID, newID)
+		}
 		// Naming a control after a column is how the record convention is
 		// meant to be used. The panel showing the new binding waits for the
 		// next inspector rebuild rather than forcing one here, because the

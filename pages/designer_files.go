@@ -281,6 +281,53 @@ func (d *Designer) eachCanvas(fn func(i int, c *widgets.Canvas)) {
 // errNoServerProject is for a page that would have no folder to go to.
 var errNoServerProject = errors.New("open a project or create one first")
 
+// errOutside is for a file that would not be part of the project: nothing sends it, and it
+// goes when the person signs out.
+var errOutside = errors.New("this place is not in the project, so nothing would send it to the server. Choose a folder of the project")
+
+// mayWrite refuses, in the browser, a file or folder that is not in the open project,
+// wherever its links and ".." lead. Everything that lets a person say where something is
+// written asks it before it writes.
+func (d *Designer) mayWrite(path string) error {
+	switch {
+	case d.tabs == nil:
+		return nil
+	case d.projectRoot == "":
+		return errNoServerProject
+	case !isBelow(d.projectRoot, path):
+		return errOutside
+	}
+	return nil
+}
+
+// isBelow reports whether path, which need not be there, is in root when links are
+// followed.
+func isBelow(root, path string) bool {
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	full, err := filepath.Abs(path)
+	if err != nil || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return false // after a link ".." leads elsewhere than the text says
+	}
+	rest := ""
+	for {
+		if _, err := os.Lstat(full); err == nil {
+			break
+		}
+		if full == filepath.Dir(full) {
+			return false
+		}
+		full, rest = filepath.Dir(full), filepath.Join(filepath.Base(full), rest)
+	}
+	if full, err = filepath.EvalSymlinks(full); err != nil {
+		return false // a link to nothing: writing would make the file there
+	}
+	rel, err := filepath.Rel(root, filepath.Join(full, rest))
+	return err == nil && rel != "." && filepath.IsLocal(rel)
+}
+
 // desktopOnly says that what starts a program is not to be had here.
 func desktopOnly(what string) string {
 	return what + " needs the desktop app: a browser cannot start programs."
@@ -337,6 +384,9 @@ func (d *Designer) writeCanvas(c *widgets.Canvas, path string) error {
 
 // writeServerCanvas is writeCanvas with a project of the server, see tabFiles.save.
 func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, mine bool) error {
+	if err := d.mayWrite(path); err != nil {
+		return err
+	}
 	merged, err := d.tabs.save(c, path, d.registry, mine)
 	var clash *clashError
 	if errors.As(err, &clash) {

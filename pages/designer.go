@@ -571,6 +571,13 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 		status.Info("save", "Nothing to save.")
 		return
 	}
+	if d.tabs != nil {
+		path = filepath.Clean(path)
+	}
+	if err := d.mayWrite(path); err != nil {
+		status.Error(saveTopic+path, "Not saved: "+err.Error()+".")
+		return
+	}
 	c.Path = path
 	if d.canvasTabs != nil {
 		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
@@ -642,7 +649,10 @@ func (d *Designer) Export(path string, status notify.Func) {
 		status.Error("export:"+path, "Export failed: "+err.Error())
 		return
 	}
-	if err := os.WriteFile(path, src, 0o644); err != nil {
+	if err = d.mayWrite(path); err == nil {
+		err = os.WriteFile(path, src, 0o644)
+	}
+	if err != nil {
 		status.Error("export:"+path, "Export write failed: "+err.Error())
 		return
 	}

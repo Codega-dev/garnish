@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/overlay"
 )
@@ -323,6 +325,8 @@ func TestServerProject_EditsWhileItCloses(t *testing.T) {
 
 	// Closing the project.
 	w.d.OpenCanvasTab(filepath.Join(w.d.projectRoot, "pages/main_widget.glimmer.go"))
+	w.refusesOutside()
+
 	w.edit(homeLabel, "Saved")
 	for word, ask := range map[string]func(){"Close project": w.server.closeProject, "Switch version": w.server.switchVersion,
 		"Switch project": w.server.showOpenDialog, "Create a project": w.server.newProject} {
@@ -571,5 +575,59 @@ func TestServerProject_EditsOfVariants(t *testing.T) {
 	w.until("the page to be sent", func() bool { return w.has(w.draft(), `"Mine"`)() })
 	if got := w.omni.Files(w.draft())["lab/pages/"+variantio.FileName]; got != theirs {
 		t.Errorf("the server has\n%s", got)
+	}
+}
+
+// refusesOutside writes in every way to places that are not in the open project. Nothing
+// would send that, and signing out would erase it.
+func (w *web) refusesOutside() {
+	w.t.Helper()
+	dir, x := w.d.projectRoot, w.d.explorer
+	beside, away, link := filepath.Dir(dir), w.t.TempDir(), filepath.Join(dir, "pages/link")
+	if err := os.Symlink(away, link); err != nil {
+		w.t.Fatal(err)
+	}
+	defer os.Remove(link)
+	list := func() (all []string) {
+		for _, at := range []string{beside, away} {
+			entries, _ := os.ReadDir(at)
+			for _, f := range entries {
+				all = append(all, filepath.Join(at, f.Name()))
+			}
+		}
+		return all
+	}
+	page, before, active := w.tab().Path, list(), w.d.canvasTabs.Active()
+	mine := files.FileEntry{Path: page, Name: filepath.Base(page)}
+	for _, to := range []string{beside, away, link, dir + "/..", dir + "/pages/../.."} {
+		name := to + "/stray" + docExt
+		w.d.SaveAs(name, w.env.Notify)
+		w.d.Export(name, w.env.Notify)
+		_, _, err := w.d.createPage(to, NewPageChoice{Name: "stray", Kind: NewPageBlank})
+		for what, err := range map[string]error{"a page": err, "a file": x.OnNewFile(to, "stray.txt"), "a page's file": x.OnNewFile(to, "stray"+docExt),
+			"a folder": x.OnNewFolder(to, "stray"), "a dialog's folder": pickerMkdir(to, "stray"), "a move": x.OnMove([]files.FileEntry{mine}, to)} {
+			if err == nil {
+				w.t.Errorf("%s in %s is no error", what, to)
+			}
+		}
+	}
+	if err := x.OnRename(mine, "../../stray"+docExt); err == nil {
+		w.t.Error("a rename out of the project is no error")
+	}
+	if got := list(); !slices.Equal(got, before) {
+		w.t.Errorf("written: %q, before %q", got, before)
+	}
+	if w.tab().Path != page || !exists(page) || w.d.canvasTabs.Active() != active {
+		w.t.Errorf("the tab is at %s", w.tab().Path)
+	}
+	if !strings.Contains(w.notes(), "Not saved: this place is not in the project") || strings.Contains(w.notes(), "stray"+docExt+" in this") {
+		w.t.Errorf("notes %q", w.notes())
+	}
+	w.d.SaveAs(dir+"/pages/../pages/main_widget"+docExt, w.env.Notify)
+	if w.tab().Path != page {
+		w.t.Errorf("inside, but at %s", w.tab().Path)
+	}
+	if err := x.OnNewFolder(dir, "inside"); err != nil {
+		w.t.Error(err)
 	}
 }
