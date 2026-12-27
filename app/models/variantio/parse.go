@@ -29,22 +29,27 @@ func Parse(filename string, src []byte) ([]catalog.Variant, error) {
 			continue
 		}
 		for _, stmt := range fn.Body.List {
-			es, ok := stmt.(*ast.ExprStmt)
-			if !ok {
-				continue
+			if lit := registeredLit(stmt); lit != nil {
+				out = append(out, decodeVariant(lit))
 			}
-			call, ok := es.X.(*ast.CallExpr)
-			if !ok || !isSelector(call.Fun, "catalog", "RegisterVariant") || len(call.Args) != 1 {
-				continue
-			}
-			lit, ok := call.Args[0].(*ast.CompositeLit)
-			if !ok {
-				continue
-			}
-			out = append(out, decodeVariant(lit))
 		}
 	}
 	return out, nil
+}
+
+// registeredLit is the literal of a catalog.RegisterVariant(catalog.Variant{…})
+// statement, nil for any other.
+func registeredLit(stmt ast.Stmt) *ast.CompositeLit {
+	es, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return nil
+	}
+	call, ok := es.X.(*ast.CallExpr)
+	if !ok || !isSelector(call.Fun, "catalog", "RegisterVariant") || len(call.Args) != 1 {
+		return nil
+	}
+	lit, _ := call.Args[0].(*ast.CompositeLit)
+	return lit
 }
 
 func decodeVariant(lit *ast.CompositeLit) catalog.Variant {
@@ -55,6 +60,9 @@ func decodeVariant(lit *ast.CompositeLit) catalog.Variant {
 		if kv, ok := elt.(*ast.KeyValueExpr); ok && identName(kv.Key) == "Base" {
 			v.Base = stringLit(kv.Value)
 		}
+	}
+	if w, ok := catalog.Get(v.Base); ok {
+		v.Base = w.Name // as the catalog calls it, when the file has another name of it
 	}
 	for _, elt := range lit.Elts {
 		kv, ok := elt.(*ast.KeyValueExpr)

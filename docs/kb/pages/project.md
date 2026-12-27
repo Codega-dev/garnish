@@ -55,7 +55,7 @@ Optional sidecars in the same root:
 * `models/*.go` — per-table `<name>.go` files; win over `doc.Tables` on open.
 * `variants_gen.go` (`app/models/variantio: FileName`) — project-wide
   variants, registered under owner `project:<dir>` and unregistered
-  on switch (`pages/doc_io.go: loadProjectVariants`). Where each
+  on switch (`pages/doc_variants.go: loadProjectVariants`). Where each
   variant is written is below.
 * `configs/server.json | theme.json` — wizard outputs.
   `server.json` doubles as the project's omni binding (see below).
@@ -86,14 +86,39 @@ Two rules keep every emitted file compiling and loading in its package:
 * **Right home.** `FilterForPackage` drops variants whose base belongs
   elsewhere before emit. A widget package — one that declares the
   constructor of some widget registered in the running binary's catalog
-  (glimmer's `inputs`, `containers`, …; in the designer also garnish's
-  `cards`) — gets a file holding only its own bases' variants, so its
-  init never registers a base the package does not have. Any other
-  package (`pages`, for one) keeps the project-wide overlay model and may
-  hold variants of any base, because the project binary imports every
-  owner and the global catalog resolves them all.
+  (glimmer's `inputs`, `charts`, …; in the designer also garnish's
+  `cards` and `pages`) — gets a file holding only its own bases' variants,
+  so its init never registers a base the package does not have. Any other
+  package keeps the project-wide overlay model and may hold variants of any
+  base, because the project binary imports every owner and the global
+  catalog resolves them all.
 
-Before writing, the save (`pages/doc_io.go: saveProjectVariants` through
+**invariant:** a package is told by its import path, never by its name
+(`variantio.Package`): a project's own `pages` folder is not garnish's. A
+folder with no `go.mod` above it is a project's. A widget outside glimmer
+therefore says its `ImportPath` when it registers.
+
+### What a save changes
+
+A folder's file holds this project's variants and those that the person made
+in this session, or changed of the app's (`pages/doc_variants.go:
+variantsToSave`). The app's own and plugins' are never claimed. Files of older
+versions have copies of the app's own (`FontCard`, `ChatTabsPanel`,
+`TicketChatPanel`, `Timeline/CompactDots`); those stay until somebody deletes them, and
+the app's own definition counts while they are open.
+
+**invariant:** a save writes only the difference between what the app loaded
+and what there is now (`variantio.Update`). Without one the file stays byte for
+byte. What could not be loaded, or is no variant that this version
+understands, stays as it is; the file goes only when nothing is left in it.
+A change that would lose something is refused: of a variant with a
+setting that this version does not know, in a file that does not parse, or
+under a name that a variant which was not loaded has.
+
+The catalog has the variants of one folder at a time. Those of the other
+folders wait in `variantFolders`, so a save of a tab from there still has them.
+
+Before writing, the save (`writeProjectVariants` through
 `variantio.WriteFile`) checks the file type-checks in its target package
 (`variantio.Check`: parse, package-clause match, self-import refusal,
 `go/types` over the file with bare names resolved against the target
@@ -102,8 +127,8 @@ compile the save refuses: nothing is written, any prior file stays, and
 the designer's error toast reads "Save failed: page saved, but its
 variants file was not written: <file>: <reason>". A project with no
 `go.mod` above it has no package to check against, so its file is
-written filtered but unchecked. An empty variant set removes a stale
-file rather than leaving a dead `init()`.
+written filtered but unchecked, as is every file in the browser build,
+which has no `go` command.
 
 ## Detection
 

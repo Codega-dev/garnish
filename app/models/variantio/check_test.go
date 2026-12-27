@@ -33,7 +33,7 @@ func TestCheckAcceptsOwnPackageEmit(t *testing.T) {
 			{Field: "DotSize", Value: theme.DimValue{Literal: 20}},
 		},
 	}}
-	if err := Check(testTargetPackage, testTargetImportPath, testFileName, Emit(testTargetPackage, in)); err != nil {
+	if err := Check(testTargetPackage, testTargetImportPath, testFileName, Emit(Package{testTargetPackage, testTargetImportPath}, in)); err != nil {
 		t.Fatalf("Check refused a valid emit: %v", err)
 	}
 }
@@ -97,13 +97,13 @@ func TestWriteFileWritesAndRemoves(t *testing.T) {
 			{Field: "DotSize", Value: theme.DimValue{Literal: 20}},
 		},
 	}}
-	if err := WriteFile(dir, testFileName, "pages", "example.com/garnish/pages", in); err != nil {
+	if err := WriteFile(dir, testFileName, Package{"pages", "example.com/garnish/pages"}, nil, in); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, testFileName)); err != nil {
 		t.Fatalf("written file missing: %v", err)
 	}
-	if err := WriteFile(dir, testFileName, "pages", "example.com/garnish/pages", nil); err != nil {
+	if err := WriteFile(dir, testFileName, Package{"pages", "example.com/garnish/pages"}, in, nil); err != nil {
 		t.Fatalf("WriteFile empty: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, testFileName)); !os.IsNotExist(err) {
@@ -130,7 +130,7 @@ func TestCheckIgnoresForeignFileInTempRoot(t *testing.T) {
 			{Field: "DotSize", Value: theme.DimValue{Literal: 20}},
 		},
 	}}
-	if err := Check("pages", "example.com/garnish/pages", testFileName, Emit("pages", in)); err != nil {
+	if err := Check("pages", "example.com/garnish/pages", testFileName, Emit(Package{Name: "pages"}, in)); err != nil {
 		t.Fatalf("Check refused a valid emit with a foreign file in the temp root: %v", err)
 	}
 }
@@ -156,7 +156,7 @@ func TestWriteFileUnderUnrelatedModule(t *testing.T) {
 			{Field: "DotSize", Value: theme.DimValue{Literal: 20}},
 		},
 	}}
-	if err := WriteFile(dir, testFileName, "pages", "stray/proj", in); err != nil {
+	if err := WriteFile(dir, testFileName, Package{"pages", "stray/proj"}, nil, in); err != nil {
 		t.Fatalf("WriteFile under an unrelated module: %v", err)
 	}
 	bad := []byte("package pages\n\nimport \"github.com/ricochet2200/glimmer/inputs\"\n\nvar _ = inputs.NoSuchVariant\n")
@@ -183,7 +183,7 @@ func TestWriteFileRefusalWritesNothing(t *testing.T) {
 	}}
 	// A target import path that collides with the file's own catalog import
 	// cannot build; the save must refuse instead of writing.
-	err := WriteFile(dir, testFileName, "pages", "github.com/ricochet2200/glimmer/catalog", in)
+	err := WriteFile(dir, testFileName, Package{"pages", "github.com/ricochet2200/glimmer/catalog"}, nil, in)
 	if err == nil {
 		t.Fatal("WriteFile wrote a file that does not build")
 	}

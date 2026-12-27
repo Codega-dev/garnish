@@ -30,7 +30,7 @@ func TestVariantioConditionalsRoundTrip(t *testing.T) {
 			},
 		},
 	}
-	src := Emit("testpkg", in)
+	src := Emit(Package{Name: "testpkg"}, in)
 	got, err := Parse("variants_gen.go", src)
 	if err != nil {
 		t.Fatalf("Parse: %v\n--- emitted ---\n%s", err, src)
@@ -38,7 +38,7 @@ func TestVariantioConditionalsRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(got, in) {
 		t.Fatalf("round-trip mismatch:\n got: %#v\nwant: %#v", got, in)
 	}
-	again := Emit("testpkg", got)
+	again := Emit(Package{Name: "testpkg"}, got)
 	if string(again) != string(src) {
 		t.Errorf("emit→parse→emit unstable:\n%s\n---\n%s", src, again)
 	}

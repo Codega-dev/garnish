@@ -14,7 +14,6 @@ import (
 	"example.com/garnish/app/models/gowrite"
 	"example.com/garnish/app/models/modelemit"
 	"example.com/garnish/app/models/modelread"
-	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/models/windowconfig"
 )
 
@@ -59,51 +58,6 @@ func openDoc(path string, reg *catalog.Registry) (*models.Document, error) {
 	return doc, nil
 }
 
-// projectOwner tags variants owned by a project's own files: the file-level
-// variant model records every variant under its file owner, so a project
-// switch unregisters only the previous project's set (never another owner's,
-// e.g. an mci plugin's). Single-window designer, so a package var is
-// sufficient session state.
-func projectOwner(projectDir string) string { return "project:" + projectDir }
-
-// loadedVariantsDir tracks the project whose file-level variants are currently
-// registered in the (process-global) catalog. Single-window designer, so a
-// package var is sufficient session state.
-var loadedVariantsDir string
-
-// loadProjectVariants makes the catalog registry reflect projectDir's variants:
-// on a project switch it unregisters only the prior project's owner set, then
-// reads the project-wide variants file (if present) and registers each under
-// this project's owner tag. Malformed or stale entries are skipped (they must
-// not break project open). It also mirrors them onto doc.Variants for callers
-// that still read it. The live catalog registry — not doc.Variants — is the
-// authoritative source the tab edits and the saver persists (so multiple tabs
-// of one project stay consistent).
-func loadProjectVariants(projectDir string, doc *models.Document) {
-	if projectDir != loadedVariantsDir {
-		if loadedVariantsDir != "" {
-			catalog.UnregisterOwner(projectOwner(loadedVariantsDir))
-		}
-		loadedVariantsDir = projectDir
-	}
-	src, err := os.ReadFile(filepath.Join(projectDir, variantio.FileName))
-	if err != nil {
-		return
-	}
-	variants, err := variantio.Parse(variantio.FileName, src)
-	if err != nil {
-		return
-	}
-	owner := projectOwner(projectDir)
-	for i := range variants {
-		if variants[i].Owner == "" {
-			variants[i].Owner = owner
-		}
-	}
-	doc.Variants = variants
-	_ = variantio.RegisterAll(variants)
-}
-
 // saveDoc writes doc to path (.glimmer.go via gowrite, other extensions
 // via garnishemit), then emits the per-Table models/<name>.go files for
 // garnish's own widget binding. Codegen errors are swallowed: a partial
@@ -115,6 +69,18 @@ func loadProjectVariants(projectDir string, doc *models.Document) {
 // codegen-migrate dump that wholesale-rewrote schema/ from a hardcoded preamble
 // is gone — it clobbered the curated delta and resurrected stale framework files.
 func saveDoc(path string, doc *models.Document, reg *catalog.Registry) error {
+	if err := writeDoc(path, doc, reg); err != nil {
+		return err
+	}
+	if hasGoExt(path) {
+		variantsSaved(filepath.Dir(path))
+	}
+	return nil
+}
+
+// writeDoc is saveDoc for a file that may not stay: the app goes on as if the variants
+// were not saved.
+func writeDoc(path string, doc *models.Document, reg *catalog.Registry) error {
 	if hasGoExt(path) {
 		if err := gowrite.Save(path, doc, reg); err != nil {
 			return err
@@ -128,7 +94,7 @@ func saveDoc(path string, doc *models.Document, reg *catalog.Registry) error {
 	projectDir := filepath.Dir(path)
 	_, _ = modelemit.SaveAll(filepath.Join(projectDir, modelsDir), doc)
 	if hasGoExt(path) {
-		if err := saveProjectVariants(projectDir, gowrite.PackageNameFor(path)); err != nil {
+		if err := writeProjectVariants(projectDir, gowrite.PackageNameFor(path)); err != nil {
 			return fmt.Errorf("page saved, but its variants file was not written: %w", err)
 		}
 	}
@@ -154,50 +120,6 @@ func projectRootForDoc(path string) string {
 		return ""
 	}
 	return filepath.Dir(dir)
-}
-
-// saveProjectVariants writes (or removes) the project-wide variants file from
-// the live catalog registry's variants owned by this project — the
-// authoritative, cross-tab-consistent set (not any single tab's stale
-// doc.Variants copy, and never another owner's, e.g. a plugin's). The file
-// lives in the same package as the page files so its init() registers the
-// variants in a built app; an empty set removes any stale file rather than
-// leaving a dead init().
-//
-// The returned error is a refused variants file (variantio.WriteFile: it
-// would not compile in its package, so nothing was written); the page file
-// itself is already saved by then.
-func saveProjectVariants(projectDir, packageName string) error {
-	// Persist this project's set: its tagged variants plus untagged customs
-	// authored in-session (e.g. Variants-tab duplicates, which clear Owner).
-	// Other owners' files (plugins) and built-ins are never claimed here.
-	owned := catalog.OwnerVariants(projectOwner(projectDir))
-	for _, v := range catalog.CustomVariants() {
-		if v.Owner == "" {
-			owned = append(owned, v)
-		}
-	}
-	// WriteFile keeps only this package's own variants (a glimmer package
-	// never receives another package's — see variantio.FilterForPackage),
-	// refuses a file that would not compile there (leaving any prior file
-	// untouched), and removes a stale file when the set is empty.
-	importPath := models.PackageImportPath(filepath.Join(projectDir, variantio.FileName))
-	if importPath == "" {
-		// No go.mod above the project (legacy folder, preview temp dir): no
-		// package to build the file in, so emit filtered but unchecked.
-		path := filepath.Join(projectDir, variantio.FileName)
-		if len(variantio.FilterForPackage(packageName, owned)) == 0 {
-			_ = os.Remove(path)
-			return nil
-		}
-		src, err := variantio.EmitChecked(packageName, owned)
-		if err != nil {
-			return err
-		}
-		_ = os.WriteFile(path, src, 0o644)
-		return nil
-	}
-	return variantio.WriteFile(projectDir, variantio.FileName, packageName, importPath, owned)
 }
 
 // renameInCompanionGoFile updates a hand-authored companion .go file when a

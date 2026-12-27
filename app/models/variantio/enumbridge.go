@@ -61,14 +61,13 @@ func enumPkg(goType string) string {
 }
 
 // emitEnumOverride returns the Go constant expression for an enum field override
-// (e.g. "inputs.OverflowAuto") and records the package it needs imported.
-// When the enum's package is the target package being written (targetPkg),
-// the bare constant name is emitted and no import is recorded: a package
-// may not import itself, so a qualifier naming the file's own package is
-// stripped (the same rule gowrite applies to constructors).
+// (e.g. "inputs.OverflowAuto"). When the enum's package is the target package
+// being written, the bare constant name is emitted: a package may not import
+// itself, so a qualifier naming the file's own package is stripped (the same
+// rule gowrite applies to constructors).
 // ok=false when base.field isn't an enum, or its package/ordinal can't be
 // resolved — the caller then falls back to emitScalar.
-func emitEnumOverride(base string, fo catalog.FieldOverride, pkgs map[string]bool, targetPkg string) (string, bool) {
+func emitEnumOverride(base string, fo catalog.FieldOverride, target Package) (string, bool) {
 	f, ok := enumFieldOf(base, fo.Field)
 	if !ok {
 		return "", false
@@ -88,13 +87,13 @@ func emitEnumOverride(base string, fo catalog.FieldOverride, pkgs map[string]boo
 		return "", false
 	}
 	pkg := enumPkg(f.GoType)
-	if _, known := enumPkgImports[pkg]; !known {
+	path, known := enumPkgImports[pkg]
+	if !known {
 		return "", false // custom-widget enum package — not yet emittable
 	}
-	if pkg == targetPkg {
+	if path == target.ImportPath {
 		return name, true // own package — bare, no import
 	}
-	pkgs[pkg] = true
 	return pkg + "." + name, true
 }
 

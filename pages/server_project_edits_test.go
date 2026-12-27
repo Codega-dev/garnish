@@ -12,6 +12,7 @@ import (
 	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/widgets"
+	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
@@ -134,6 +135,9 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 	c := w.entry()
 	if got := w.text(c, homeLabel); got != "Mine" || !c.IsDirty() || w.untitledText() != "Begun" || w.tabs() != 2 {
 		t.Fatalf("ann has %q, dirty %v, untitled %q, %d tabs", got, c.IsDirty(), w.untitledText(), w.tabs())
+	}
+	if _, ok := glimcat.LookupVariant("Label", "AnnsOwn"); !ok {
+		t.Error("the variant is gone")
 	}
 	if !strings.Contains(w.notes(), "Your edits of main_widget.glimmer.go, an untitled page are back.") {
 		t.Errorf("notes %q", w.notes())
@@ -364,16 +368,17 @@ func (w *web) confirm() *dialogs.Dialog {
 func TestServerProject_EditsOfVariants(t *testing.T) {
 	w := newWeb(t)
 	file := func(summary string) string {
-		src, err := variantio.EmitChecked("screens", []catalog.Variant{{Base: "Label", Name: "AnnsOwn", Summary: summary}})
+		src, err := variantio.EmitChecked(variantio.Package{Name: "screens"}, []catalog.Variant{{Base: "Label", Name: "AnnsOwn", Summary: summary}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(src)
 	}
+	theirs := strings.Replace(file("theirs"), "package screens", "package pages", 1)
 	page := w.omni.Files("")[entryPage]
 	a := strings.Replace(strings.Replace(page, "mainWidget *MainWidget", "mainWidget *A", 1), "package pages", "package screens", 1)
 	w.omni.Push("", map[string]string{"lab/screens/a.glimmer.go": a, "lab/screens/b.glimmer.go": strings.Replace(a, "*A)", "*B)", 1),
-		"lab/screens/" + variantio.FileName: file("server")})
+		"lab/screens/" + variantio.FileName: file("server"), "lab/pages/" + variantio.FileName: theirs})
 	w.signIn("ann")
 	w.openLab()
 	summary := func() string {
@@ -407,7 +412,16 @@ func TestServerProject_EditsOfVariants(t *testing.T) {
 		t.Error("the file is another one without a save")
 	}
 	w.save()
-	if b, _ := os.ReadFile(filepath.Join(dir, variantio.FileName)); !strings.Contains(string(b), `Summary: "mine"`) {
-		t.Errorf("not saved, notes %q", w.notes())
+	if b, _ := os.ReadFile(filepath.Join(dir, variantio.FileName)); string(b) != file("mine") {
+		t.Errorf("notes %q, saved:\n%s", w.notes(), b)
+	}
+
+	// A save of a page beside variants that it does not change sends none.
+	w.d.OpenCanvasTab(filepath.Join(w.d.projectRoot, "pages/main_widget.glimmer.go"))
+	w.edit(homeLabel, "Mine")
+	w.save()
+	w.until("the page to be sent", func() bool { return w.has(w.draft(), `"Mine"`)() })
+	if got := w.omni.Files(w.draft())["lab/pages/"+variantio.FileName]; got != theirs {
+		t.Errorf("the server has\n%s", got)
 	}
 }
