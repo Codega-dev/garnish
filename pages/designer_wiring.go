@@ -751,9 +751,6 @@ func (d *Designer) populateCanvasTabs(slot core.Widget) {
 	}
 	d.canvasTabs = tabs
 	d.canvasPlaceholder, _ = core.FindByID(slot, "designer-placeholder").(*inputs.Label)
-	if _, _, btn := d.linkBar(); btn != nil {
-		btn.SubscribeClicked(d.linkActionFn)
-	}
 	tabs.SubscribeTabChanged(d.activateCanvasTab)
 	// Open files keep stacking tabs onto this strip and there's no
 	// upper bound — once seven or eight files are open the rightmost

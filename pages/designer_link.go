@@ -13,7 +13,6 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -256,39 +255,56 @@ func (d *Designer) lookupDesignFile(panel *cards.DesignTicketPanel) {
 	}()
 }
 
-// showStartDesignDialog opens the Start design dialog for one file.
+// startDesignParts finds the declared Start design dialog and its inputs.
+func (d *Designer) startDesignParts() (*dialogs.Dialog, *inputs.TextInput, *inputs.TextInput, *inputs.Label) {
+	dlg, _ := core.FindByID(d, "start-design-dialog").(*dialogs.Dialog)
+	if dlg == nil {
+		return nil, nil, nil, nil
+	}
+	nameIn, _ := core.FindByID(dlg, "start-design-name").(*inputs.TextInput)
+	briefIn, _ := core.FindByID(dlg, "start-design-brief").(*inputs.TextInput)
+	errLbl, _ := core.FindByID(dlg, "start-design-error").(*inputs.Label)
+	return dlg, nameIn, briefIn, errLbl
+}
+
+// showStartDesignDialog opens the declared Start design dialog for one file.
 func (d *Designer) showStartDesignDialog(repo, file string) {
+	dlg, nameIn, briefIn, errLbl := d.startDesignParts()
+	if dlg == nil {
+		return
+	}
 	base := filepath.Base(filepath.FromSlash(file))
-	name := strings.TrimSuffix(base, ".glimmer.go")
-	body := inputs.NewContainer("start-design-body")
-	body.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
-	nameIn := inputs.NewTextInput("start-design-name")
-	nameIn.SetLabel("Name")
-	nameIn.SetText(name)
-	briefIn := inputs.NewTextInput("start-design-brief")
-	briefIn.SetLabel("Brief")
-	briefIn.Multiline = true
-	briefIn.MinRows = 3
-	briefIn.SetPlaceholder("What is this design for?")
-	errLbl := inputs.NewLabel("start-design-error", "")
-	body.AddChild(nameIn)
-	body.AddChild(briefIn)
-	body.AddChild(errLbl)
-	dlg := dialogs.NewDialog("start-design-dialog")
-	dlg.Title = "Start a design for " + base
-	dlg.SetContent(body)
-	dlg.SetParent(d)
-	cancel := inputs.NewButton("start-design-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-	start := inputs.NewButton("start-design-start", "Start")
-	start.SetVariant(theme.ButtonFilled)
-	start.SubscribeClicked(func() { d.startDesign(dlg, repo, file, nameIn, briefIn, errLbl) })
-	dlg.AddAction(cancel)
-	dlg.AddAction(start)
 	d.linkStartDialog = dlg
+	d.linkStartRepo = repo
+	d.linkStartFile = file
+	dlg.Title = "Start a design for " + base
+	if nameIn != nil {
+		nameIn.SetText(strings.TrimSuffix(base, ".glimmer.go"))
+	}
+	if briefIn != nil {
+		briefIn.SetText("")
+	}
+	if errLbl != nil {
+		errLbl.SetText("")
+	}
 	w, h := pickerBounds(d)
 	dlg.Show(w, h)
+}
+
+// cancelStartDesign closes the Start design dialog.
+func (d *Designer) cancelStartDesign() {
+	if d.linkStartDialog != nil {
+		d.linkStartDialog.Close()
+	}
+}
+
+// confirmStartDesign files the design for the dialog's remembered file.
+func (d *Designer) confirmStartDesign() {
+	dlg, nameIn, briefIn, errLbl := d.startDesignParts()
+	if dlg == nil || nameIn == nil || briefIn == nil || errLbl == nil {
+		return
+	}
+	d.startDesign(dlg, d.linkStartRepo, d.linkStartFile, nameIn, briefIn, errLbl)
 }
 
 // startDesign files the design for the dialog's file, saving a dirty

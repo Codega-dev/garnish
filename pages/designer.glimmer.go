@@ -6,6 +6,7 @@ package pages
 import (
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -118,6 +119,39 @@ func (designer *Designer) Build() {
 	canvas_page_center.AddChild(canvas_page_side_tabs)
 	canvas_page_outer.AddChild(canvas_page_center)
 	designer.AddChild(canvas_page_outer)
+	start_design_dialog := dialogs.NewDialog("start-design-dialog")
+	start_design_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	start_design_dialog.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	start_design_name := inputs.NewTextInput("start-design-name")
+	start_design_name.SetLabel("Name")
+	start_design_dialog.AddChild(start_design_name)
+	start_design_brief := inputs.NewTextInput("start-design-brief")
+	start_design_brief.Multiline = true
+	start_design_brief.MinRows = 3
+	start_design_brief.SetLabel("Brief")
+	start_design_brief.SetPlaceholder("What is this design for?")
+	start_design_dialog.AddChild(start_design_brief)
+	start_design_error := inputs.NewLabel("start-design-error", "")
+	start_design_error.Wrap = true
+	start_design_dialog.AddChild(start_design_error)
+	start_design_actions := inputs.NewContainer("start-design-actions")
+	start_design_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	start_design_actions.SetLayoutCrossAlign(core.AlignEnd)
+	start_design_spacer := inputs.NewSpacer("start-design-spacer")
+	start_design_actions.AddChild(start_design_spacer)
+	start_design_cancel := inputs.NewButton("start-design-cancel", "Cancel")
+	catalog.ApplyVariant(start_design_cancel, "Button", "Text")
+	start_design_actions.AddChild(start_design_cancel)
+	start_design_start := inputs.NewButton("start-design-start", "Start")
+	catalog.ApplyVariant(start_design_start, "Button", "Filled")
+	start_design_actions.AddChild(start_design_start)
+	start_design_dialog.AddChild(start_design_actions)
+	designer.AddChild(start_design_dialog)
+
+	// Wires
+	designer_link_action.SubscribeClicked(func() { designer.linkActionFn() })
+	start_design_cancel.SubscribeClicked(func() { designer.cancelStartDesign() })
+	start_design_start.SubscribeClicked(func() { designer.confirmStartDesign() })
 }
 
 // watchDesignsList connects the Designs tab's list card to the page: a row

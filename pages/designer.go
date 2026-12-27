@@ -199,6 +199,10 @@ type Designer struct {
 	linkDesignUnsub func()
 	// linkStartDialog is the open Start design dialog, if any.
 	linkStartDialog *dialogs.Dialog
+	// linkStartRepo and linkStartFile remember the file the open Start
+	// design dialog was opened for.
+	linkStartRepo string
+	linkStartFile string
 	// linkAction is the bar button's current handler.
 	linkAction func()
 
