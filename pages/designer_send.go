@@ -177,21 +177,30 @@ func (d *Designer) ensureFileNotes() *cards.FileNotes {
 	}
 	fn := cards.NewFileNotes(file, d.canvas.Overlay())
 	fn.SetPoster(cards.LiveAnnotationPoster())
-	if d.fileNotesUnsub == nil {
-		d.fileNotesUnsub = map[int]func(){}
-	}
-	d.fileNotesUnsub[idx] = fn.SubscribeNotesChanged(func() {
+	fn.SetOnNotesChanged(func() {
 		d.postUI(func() {
 			d.refreshFileNotes()
 			d.showSendRow()
 		})
 	})
+	d.bindCanvasOverlayHandlers(fn)
 	d.fileNotes[idx] = fn
 	return fn
 }
 
 // setFileNotesDesign binds the active file tab's notes to the open
 // design and loads its bundle off the UI thread.
+// bindCanvasOverlayHandlers forwards the canvas overlay's stroke events
+// to fn; the Canvas owns the overlay subscriptions.
+func (d *Designer) bindCanvasOverlayHandlers(fn *cards.FileNotes) {
+	if d.canvas == nil {
+		return
+	}
+	d.canvas.SetOnOverlayStroke(fn.HandleStrokeCommitted)
+	d.canvas.SetOnOverlayMark(fn.HandleMarkSelected)
+	d.canvas.SetOnOverlayErase(fn.HandleStrokeErased)
+}
+
 func (d *Designer) setFileNotesDesign(open designs.FileDesign, file string) {
 	if d.canvas == nil {
 		return

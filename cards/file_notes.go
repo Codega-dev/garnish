@@ -47,17 +47,33 @@ func (fn *FileNotes) SetOverlay(overlay *inputs.DrawOverlay) {
 	fn.attachOverlay(overlay)
 }
 
-// attachOverlay wires overlay's stroke signals to the shared annotator
-// and points the annotator at it. Caller holds fn.mu. Installing the
-// same overlay twice is a no-op: the subscriptions must fire once.
+// attachOverlay points the annotator at overlay. Caller holds fn.mu.
+// Event wiring lives on the host: widgets.Canvas subscribes to its own
+// overlay once and forwards events to the FileNotes bound to it (see
+// Canvas.SetOnOverlayStroke and friends), so installing the same overlay
+// twice is a no-op and each event fires exactly once.
 func (fn *FileNotes) attachOverlay(overlay *inputs.DrawOverlay) {
 	if overlay == nil || fn.annotator.overlay == overlay {
 		return
 	}
 	fn.annotator.overlay = overlay
-	overlay.SubscribeStrokeCommitted(func(s inputs.Stroke) { fn.onStrokeCommitted(s) })
-	overlay.SubscribeMarkSelected(func(n int) { fn.onMarkSelected(n) })
-	overlay.SubscribeStrokeErased(func(s inputs.Stroke) { fn.onStrokeErased(s) })
+}
+
+// HandleStrokeCommitted forwards an overlay stroke event to the annotator.
+func (fn *FileNotes) HandleStrokeCommitted(s inputs.Stroke) { fn.onStrokeCommitted(s) }
+
+// HandleMarkSelected forwards an overlay mark-selection event to the annotator.
+func (fn *FileNotes) HandleMarkSelected(n int) { fn.onMarkSelected(n) }
+
+// HandleStrokeErased forwards an overlay stroke-erased event to the annotator.
+func (fn *FileNotes) HandleStrokeErased(s inputs.Stroke) { fn.onStrokeErased(s) }
+
+// SetOnNotesChanged installs fn to run after every change to the stored
+// notes and every ticket change.
+func (fn *FileNotes) SetOnNotesChanged(fnChanged func()) {
+	fn.mu.Lock()
+	defer fn.mu.Unlock()
+	fn.onNotesChanged = fnChanged
 }
 
 // Overlay returns the overlay FileNotes drives.

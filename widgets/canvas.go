@@ -507,13 +507,17 @@ type Canvas struct {
 	// unsaved untitled buffer). Set by the host (Designer) after
 	// construction; the Canvas treats it as opaque metadata so it can
 	// answer "which file am I?" without the host maintaining a parallel map.
-	Path     string
-	overlay  *inputs.DrawOverlay // hosts the document root; see canvas_overlay.go
-	host     *rootOverlayHost    // presents the root at the overlay's size
-	registry *catalog.Registry
-	doc      *models.Document
-	nodes    []*CanvasNode
-	selected string
+	Path              string
+	overlay           *inputs.DrawOverlay // hosts the document root
+	host              *rootOverlayHost    // presents the root at the overlay's size
+	overlaySubscribed bool
+	onStrokeCommitted func(inputs.Stroke)
+	onMarkSelected    func(int)
+	onStrokeErased    func(inputs.Stroke)
+	registry          *catalog.Registry
+	doc               *models.Document
+	nodes             []*CanvasNode
+	selected          string
 	// colOptionsPreview lazily caches a gqlsource.ColumnOptions per data-bound
 	// table node so the column-filter funnel previews the same value-picker the
 	// generated app shows (WYSIWYG). Built from gqlsource.SpecsFromDataset, warmed
@@ -5199,6 +5203,7 @@ func (c *Canvas) rootCanvasNode() *CanvasNode {
 func (c *Canvas) ensureOverlay() {
 	if c.overlay == nil {
 		c.overlay = inputs.NewDrawOverlay("canvas-overlay")
+		c.subscribeOverlayOnce()
 		c.overlay.SetVariant(inputs.DrawOverlayReadOnly)
 		c.host = &rootOverlayHost{BaseWidget: core.NewBaseWidget("canvas-root-host")}
 		c.host.SetSelf(c.host)
@@ -5225,6 +5230,41 @@ func (c *Canvas) ensureOverlay() {
 		c.overlay.SetContent(c.host)
 	}
 }
+
+// subscribeOverlayOnce wires the overlay's stroke signals exactly once,
+// forwarding them to the handlers set with SetOnOverlayStroke etc. The
+// Canvas owns the subscriptions (widgets is outside hand-wiring scope);
+// a FileNotes bound to this overlay reads the forwarded events.
+func (c *Canvas) subscribeOverlayOnce() {
+	if c.overlaySubscribed || c.overlay == nil {
+		return
+	}
+	c.overlaySubscribed = true
+	c.overlay.SubscribeStrokeCommitted(func(s inputs.Stroke) {
+		if c.onStrokeCommitted != nil {
+			c.onStrokeCommitted(s)
+		}
+	})
+	c.overlay.SubscribeMarkSelected(func(n int) {
+		if c.onMarkSelected != nil {
+			c.onMarkSelected(n)
+		}
+	})
+	c.overlay.SubscribeStrokeErased(func(s inputs.Stroke) {
+		if c.onStrokeErased != nil {
+			c.onStrokeErased(s)
+		}
+	})
+}
+
+// SetOnOverlayStroke installs the handler for overlay stroke events.
+func (c *Canvas) SetOnOverlayStroke(fn func(inputs.Stroke)) { c.onStrokeCommitted = fn }
+
+// SetOnOverlayMark installs the handler for overlay mark-selection events.
+func (c *Canvas) SetOnOverlayMark(fn func(int)) { c.onMarkSelected = fn }
+
+// SetOnOverlayErase installs the handler for overlay stroke-erased events.
+func (c *Canvas) SetOnOverlayErase(fn func(inputs.Stroke)) { c.onStrokeErased = fn }
 
 // detachOverlay takes the overlay out of the canvas and drops its
 // content without unmounting either, so Reset can rebuild the tree

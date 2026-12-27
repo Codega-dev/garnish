@@ -938,6 +938,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 	if _, _, ok := linkTarget(c.Path); ok {
 		if fn := d.ensureFileNotes(); fn != nil {
 			fn.SetOverlay(c.Overlay())
+			d.bindCanvasOverlayHandlers(fn)
 			if fn.HasDesign() {
 				d.loadFileNotesBundle(fn.TicketID())
 				d.showSendRow()
