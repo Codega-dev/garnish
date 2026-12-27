@@ -56,6 +56,11 @@ storage never runs on the UI goroutine: there the page would hang.
 **invariant:** a copy is erased only when it is mounted and stored and nothing is in it
 that the server lacks (`Kept`), or when the person agreed to lose that. One that could not
 be read, or that is in memory only, is never erased without a word.
+  What decides between keeping and erasing is a fresh look at the files of every project
+  (`Engine.Unsent`, `projectsync.Unsent`), never the last status: that one is old while a
+  call waits for a server that does not answer. From that look on `Host.Exclusive` refuses
+  what the page would still save (`ErrLeaving`). Signing in as somebody else goes the same
+  way.
 
 ## One shell for each sign-in
 

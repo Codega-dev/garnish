@@ -91,6 +91,8 @@ var (
 	ErrNoCopy = errors.New("this browser has no place for projects at the moment")
 	// ErrNotKept: SignOut would lose changes, because the browser does not store them.
 	ErrNotKept = errors.New("this browser cannot keep the changes")
+	// ErrLeaving: the person is signing out, and what would be saved now might be erased.
+	ErrLeaving = errors.New("you are signing out")
 	// ErrExists: Create was asked for a folder that has files already.
 	ErrExists = errors.New("the repository has a folder of this name already")
 	// ErrAnother: DoOn was asked for a project or a draft that is not open any more.
@@ -112,6 +114,7 @@ type Host struct {
 	changed bool
 	hidden  bool
 	edits   bool   // the copy has Edits
+	leaving bool   // signOut has begun to count
 	stop    func() // the storage's OnStatus
 }
 
@@ -243,7 +246,8 @@ func (k Kept) Any() bool { return k.Changes > 0 || len(k.Ignored) > 0 }
 // copy is stored for the next time they sign in, else it is erased. With lose it is erased
 // in any case. It blocks.
 //
-// **On error:** ErrNotKept: the browser would not store what is kept; nothing was closed.
+// **On error:** ErrNotKept: the browser would not store what is kept. It is all there still,
+// and the project is open, unless a file was written in the very last moment.
 // After another error the copy may still be there.
 func (h *Host) SignOut(ctx context.Context, lose bool) (kept Kept, err error) {
 	end, err := h.begin(ctx)
@@ -260,11 +264,24 @@ func (h *Host) signOut(ctx context.Context, lose bool) (kept Kept, err error) {
 		return Kept{}, nil
 	}
 	h.send(ctx)
-	kept = h.unsent()
-	if kept.Any() && !lose && (h.cfg.Storage.LastError() != nil || !h.cfg.Storage.Persistent()) {
+	// The status is from before the last calls, or from long ago when the server does not
+	// answer. So the files are looked at, and what is saved from here on is refused.
+	h.update(func() { h.leaving = true })
+	defer h.update(func() { h.leaving = false })
+	notKept := func() bool {
+		return kept.Any() && !lose && (h.cfg.Storage.LastError() != nil || !h.cfg.Storage.Persistent())
+	}
+	if kept = h.unsent(); notKept() {
 		return kept, ErrNotKept
 	}
+	last := h.State().Project
 	h.close()
+	if last != nil {
+		// Not everybody who writes files goes through Exclusive.
+		if kept = h.unsent(last.Folder); notKept() {
+			return kept, ErrNotKept
+		}
+	}
 	// What is in memory only is not all that the browser may have of this person.
 	if lose || !kept.Any() && h.cfg.Storage.Persistent() {
 		err = h.cfg.Storage.Erase(ctx)
@@ -296,36 +313,40 @@ func (h *Host) send(ctx context.Context) {
 // unsent finds the files of all projects that the server does not have as they are, and the
 // pages with Edits. A project that cannot be read counts as one, and so does a state that
 // projects.json does not know, or Edits that cannot be read: they are not known to have
-// none.
-func (h *Host) unsent() Kept {
+// none. It looks at the files as they are now, those of the open project too, and cuts a
+// call of its engine short. more are folders that projects.json may not know.
+func (h *Host) unsent(more ...string) Kept {
 	edits, err := h.readEdits()
 	k := Kept{Changes: len(edits)}
 	if err != nil {
 		k.Changes = 1
 	}
-	h.mu.Lock()
-	o := h.open
-	if o != nil {
-		k.Changes += len(h.state.Sync.Waiting)
-		k.Ignored = append(k.Ignored, h.state.Sync.Ignored...)
-	}
-	h.mu.Unlock()
-	states, _ := filepath.Glob(filepath.Join(h.cfg.Storage.Root, "*.json"))
-	unknown := map[string]bool{}
-	for _, file := range states {
-		unknown[file] = file != h.indexFile() && file != h.editsFile()
-	}
-	for _, folder := range h.index().Folders {
-		delete(unknown, h.root(folder)+".json")
-		if o != nil && folder == o.Folder {
-			continue
-		}
-		waiting, ignored, err := projectsync.Unsent(h.syncConfig(folder))
+	count := func(waiting, ignored []string, err error) {
 		if err != nil {
 			k.Changes++
 		}
 		k.Changes += len(waiting)
 		k.Ignored = append(k.Ignored, ignored...)
+	}
+	h.mu.Lock()
+	o := h.open
+	h.mu.Unlock()
+	if o != nil {
+		count(o.engine.Unsent())
+		more = append(more, o.Folder)
+	}
+	states, _ := filepath.Glob(filepath.Join(h.cfg.Storage.Root, "*.json"))
+	unknown := map[string]bool{}
+	for _, file := range states {
+		unknown[file] = file != h.indexFile() && file != h.editsFile()
+	}
+	folders := append(h.index().Folders, more...)
+	slices.Sort(folders)
+	for _, folder := range slices.Compact(folders) {
+		delete(unknown, h.root(folder)+".json")
+		if o == nil || folder != o.Folder {
+			count(projectsync.Unsent(h.syncConfig(folder)))
+		}
 	}
 	for _, yes := range unknown {
 		if yes {
@@ -622,15 +643,29 @@ func (h *Host) DoOn(folder, draft string, fn func(*projectsync.Engine) error) er
 // Exclusive runs fn, which reads or writes files of the project, as one step for the
 // engine (projectsync.Engine.Exclusive), and has what it wrote sent soon. The UI may call
 // it.
+//
+// **On error:** fn's, or ErrLeaving while the person signs out: fn did not run.
 func (h *Host) Exclusive(fn func() error) error {
 	h.mu.Lock()
-	o := h.open
+	o, leaving := h.open, h.leaving
 	h.mu.Unlock()
 	if o == nil {
+		if leaving {
+			return ErrLeaving
+		}
 		return fn()
 	}
 	defer o.engine.NotifyChanged()
-	return o.engine.Exclusive(fn)
+	return o.engine.Exclusive(func() error {
+		// Asked again inside: whoever is let in here is seen by the last look.
+		h.mu.Lock()
+		leaving := h.leaving
+		h.mu.Unlock()
+		if leaving {
+			return ErrLeaving
+		}
+		return fn()
+	})
 }
 
 // SetVisible says whether the page is in front. When it goes away the changes are sent

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -154,6 +155,8 @@ type Engine struct {
 	ctx  context.Context // ends with Close
 	stop context.CancelFunc
 	op   chan struct{} // holds one token; who has it owns the fields below
+	// cut ends the running operation, if there is one.
+	cut atomic.Pointer[context.CancelFunc]
 
 	st      *state
 	file    stateFile
@@ -239,6 +242,34 @@ func Unsent(cfg Config) (waiting, ignored []string, err error) {
 	defer e.Close()
 	c := e.changes()
 	return c.waiting, c.ignored, nil
+}
+
+// Unsent is the function Unsent for a project that is open. It cuts a running call
+// short, looks at the folder and asks no server, so it answers soon also when the server
+// does not. It blocks.
+//
+// **On error:** ErrClosed or the disk's; there may be changes then.
+func (e *Engine) Unsent() (waiting, ignored []string, err error) {
+	for {
+		if cut := e.cut.Load(); cut != nil {
+			(*cut)()
+		}
+		select {
+		case e.op <- struct{}{}:
+			defer func() { <-e.op }()
+			if err := e.scan(); err != nil {
+				return nil, nil, err
+			}
+			if err := e.save(); err != nil {
+				return nil, nil, err
+			}
+			c := e.changes()
+			return c.waiting, c.ignored, nil
+		case <-e.ctx.Done():
+			return nil, nil, ErrClosed
+		case <-time.After(20 * time.Millisecond): // the next one was quicker
+		}
+	}
 }
 
 // openFolder is the part of Open that needs no server.
@@ -366,6 +397,7 @@ func (e *Engine) do(ctx context.Context, ph Phase, fn func(context.Context) erro
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	e.cut.Store(&cancel)
 	defer context.AfterFunc(e.ctx, cancel)()
 	if ph != phaseLooking {
 		e.lastErr = nil
