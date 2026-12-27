@@ -31,7 +31,7 @@ var goBuiltCellsWidgetPkgs = []string{
 // Tracked reference screens under cards/refscreens/ are scanned like any other
 // Consumer code.
 //
-// Three shapes are flagged, all in a non-shot, non-test Consumer file
+// Six shapes are flagged, all in a non-shot, non-test Consumer file
 // whose directory holds at least one .glimmer.go: inside a .glimmer.go only
 // Build() and the generated bindData are exempt, since a helper there is as
 // invisible to the designer as one in a plain file:
@@ -42,16 +42,22 @@ var goBuiltCellsWidgetPkgs = []string{
 //     `append(...)` right-hand side counts — it still lands in Cells);
 //   - an assignment `<x>.<Field> = <pkg>.New<Name>(...)` where <pkg> is the
 //     file's local name for a glimmer widget package and <Field> is any
-//     exported field (the StartAdornment shape).
+//     exported field (the StartAdornment shape);
+//   - an assignment `<x>.CellFor = <expr>` or `<x>.CellFromType = <expr>`
+//     where <expr> is not nil: a cell-builder callback handed to a Tree
+//     in Go, building every cell behind a binding;
+//   - a call `<x>.SetCellFor(<arg>)` where <arg> is not nil: the same
+//     callback through the Tree's setter.
 //
 // Constructor calls alone are deliberately not the signal: hundreds of
 // New* calls sit in directories holding a .glimmer.go, almost all inside
 // functions the page genuinely needs. The signal is where the widget lands.
 //
-// Severity: every finding is BLOCKING — cells are declared up front (a
-// CellTemplate or a stamped container template), and there is no backlog
-// and no advisory branch: a file that builds cells behind a binding fails
-// the gate until its cells move into a CellTemplate.
+// Severity: the three Cells shapes are always BLOCKING. A cell-builder
+// finding within its file's goBuiltCellHookBacklog entry is Advisory;
+// one in a file with no entry, or past its entry, is BLOCKING with a
+// prefix saying the backlog may not grow. The backlog records only the
+// pre-existing hook sites; new code declares its cells up front.
 func CheckGoBuiltCells(cfg Config) []Finding {
 	return walkFiles(cfg, func(cfg Config, f parsedFile) []Finding {
 		if f.Tier != Consumer || cfg.exempt(ruleGoBuiltCells, f.Key) {
@@ -76,11 +82,27 @@ func CheckGoBuiltCells(cfg Config) []Finding {
 		}
 		inDeclared := func(p token.Pos) bool { return inRanges(p, declared) }
 		var flagged []Finding
+		var hooks []Finding
+		addHook := func(line int, msg string) {
+			if ignoredOnLine(f, line, ruleGoBuiltCells) {
+				return
+			}
+			hooks = append(hooks, Finding{
+				File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Blocking,
+				Message: msg,
+			})
+		}
 		ast.Inspect(f.AST, func(n ast.Node) bool {
 			if n != nil && inDeclared(n.Pos()) {
 				return false
 			}
 			switch node := n.(type) {
+			case *ast.CallExpr:
+				sel, ok := node.Fun.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "SetCellFor" || len(node.Args) == 0 || isNilIdent(node.Args[0]) {
+					return true
+				}
+				addHook(f.line(sel.Sel.Pos()), goBuiltCellsHookMessage)
 			case *ast.CompositeLit:
 				for _, el := range node.Elts {
 					kv, ok := el.(*ast.KeyValueExpr)
@@ -117,16 +139,21 @@ func CheckGoBuiltCells(cfg Config) []Finding {
 						continue
 					}
 					line := f.line(sel.Sel.Pos())
-					if ignoredOnLine(f, line, ruleGoBuiltCells) {
-						continue
-					}
 					switch {
+					case sel.Sel.Name == "CellFor" || sel.Sel.Name == "CellFromType":
+						addHook(line, goBuiltCellsHookMessage)
 					case sel.Sel.Name == "Cells":
+						if ignoredOnLine(f, line, ruleGoBuiltCells) {
+							continue
+						}
 						flagged = append(flagged, Finding{
 							File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Blocking,
 							Message: goBuiltCellsMessage,
 						})
 					case isExportedField(sel.Sel.Name) && isWidgetConstructor(rhs, locals):
+						if ignoredOnLine(f, line, ruleGoBuiltCells) {
+							continue
+						}
 						flagged = append(flagged, Finding{
 							File: f.Abs, Line: line, Rule: ruleGoBuiltCells, Severity: Blocking,
 							Message: goBuiltCellsMessage,
@@ -136,14 +163,37 @@ func CheckGoBuiltCells(cfg Config) []Finding {
 			}
 			return true
 		})
-		return flagged
+		allowance, listed := goBuiltCellHookBacklog[f.Key]
+		if !listed {
+			allowance = 0
+		}
+		for i := range hooks {
+			if i < allowance {
+				hooks[i].Severity = Advisory
+				continue
+			}
+			hooks[i].Severity = Blocking
+			if listed {
+				hooks[i].Message = goBuiltCellHookBacklogPrefix + hooks[i].Message
+			}
+		}
+		return append(flagged, hooks...)
 	})
 }
+
+// goBuiltCellHookBacklogPrefix stamps the escalation: a cell-builder
+// finding in a file with a backlog entry, past that entry, is blocking.
+const goBuiltCellHookBacklogPrefix = "above the go-built-cells hook backlog (the backlog may not grow; declare the column's cell as a CellTemplate in the glimmer file) - "
 
 // goBuiltCellsMessage is the fix text every go-built-cells finding carries.
 // It points at CellTemplate (the declarative cell mechanism) and names the
 // ignore-directive escape hatch for a truly custom cell.
 const goBuiltCellsMessage = "widgets built in Go behind a binding are invisible to the designer: declare the cell as a column CellTemplate (a catalog widget bound to row fields) or a stamped container template; mark a truly custom cell with `// conformance:ignore go-built-cells <reason>`"
+
+// goBuiltCellsHookMessage is the fix text for the cell-builder shapes: a
+// callback handed to a Tree in Go builds every cell behind a binding, so the
+// fix is to declare the column's cell as a CellTemplate in the glimmer file.
+const goBuiltCellsHookMessage = "a cell-builder callback handed to a Tree in Go builds every cell behind a binding and is invisible to the designer: declare the column's cell as a CellTemplate in the glimmer file; mark a truly custom cell with `// conformance:ignore go-built-cells <reason>`"
 
 // dirHoldsGlimmerFile reports whether dir (the file's own directory) holds at
 // least one designer-owned .glimmer.go: only then is the plain .go file a

@@ -1,7 +1,9 @@
 # chateval
 
 `cmd/chateval` runs the chat evaluation harness against a case file and
-prints a scored table.
+prints a scored table. It drives an `omnichat.Service` (llmchat's turn
+loop over omni's /v1 and /mcp) against a live omni, declining every
+approval, so cases that expect a write touch no real data.
 
 ## How to run
 
@@ -16,6 +18,6 @@ Flags (from source):
 
 ## Reads and writes
 
-Reads the case file; writes results to stdout and optionally to `-out`. Does
-not need the server.
+Reads the case file; writes results to stdout and optionally to `-out`.
+Needs a live omni and a signed-in credential (app settings).
 

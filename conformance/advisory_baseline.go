@@ -43,11 +43,12 @@ import (
 // compiles; naming them here is harmless, because the collector only skips
 // what a finding names.
 var advisoryOwnCeiling = map[string]bool{
-	"hand-wiring":   true,
-	"hand-compose":  true,
-	"raw-type":      true,
-	"wire-config":   true,
-	"named-spacing": true,
+	"hand-wiring":    true,
+	"hand-compose":   true,
+	"raw-type":       true,
+	"wire-config":    true,
+	"named-spacing":  true,
+	"go-built-cells": true,
 }
 
 // advisoryBaseline is the seeded ratchet: rule name to file key to advisory

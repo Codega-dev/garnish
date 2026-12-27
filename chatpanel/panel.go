@@ -9,12 +9,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"example.com/garnish/app/chatloop"
+	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/server/gql"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/llmchat"
 )
 
 // Panel is one conversation with the assistant, under a chat profile. Its text and the
@@ -30,9 +32,10 @@ type Panel struct {
 	profile chatprofiles.Profile
 
 	session string // the conversation on the server, "" before the first question
-	loop    *chatloop.Loop
+	reopen  string // the conversation a rebuilt service opens before it answers
+	svc     *omnichat.Service
 	loopOn  gql.Client // the server and the key loop has
-	opened  core.Publisher[chatloop.Session]
+	opened  core.Publisher[omnichat.Conversation]
 	asked   int64 // approvals
 	// says puts a call that needs the person's leave in words, "" for the tool's own.
 	says func(tool, arguments string) string
@@ -67,7 +70,7 @@ func (p *Panel) Chat() *inputs.Chat { return p.chat }
 
 // SubscribeBuiltinSessionOpened implements Tab.
 func (p *Panel) SubscribeBuiltinSessionOpened(fn func(id, title string)) func() {
-	return p.opened.Subscribe(func(s chatloop.Session) { fn(s.ID, s.Title) })
+	return p.opened.Subscribe(func(s omnichat.Conversation) { fn(s.ID, s.Title) })
 }
 
 func (p *Panel) follow(to core.LinkTarget) {
@@ -86,15 +89,28 @@ func (p *Panel) Respond(ctx context.Context, req inputs.ChatRequest, sink func(i
 			return errors.New("pictures cannot be sent here")
 		}
 	}
-	var loop *chatloop.Loop
+	var svc *omnichat.Service
+	reopen := ""
 	ready := make(chan struct{})
 	p.post(func() {
-		loop = p.current()
+		svc = p.current()
+		reopen, p.reopen = p.reopen, ""
 		close(ready)
 	})
 	select {
 	case <-ready:
-		return loop.Respond(ctx, req, sink)
+		// A rebuilt service learns the conversation only through Open.
+		if reopen != "" {
+			if _, err := svc.Open(ctx, reopen); err != nil {
+				return err
+			}
+		}
+		ts := chatbackend.NewTurnSink(sink)
+		err := svc.Respond(ctx, req, ts.Sink)
+		if err == nil {
+			ts.Finish()
+		}
+		return err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -102,40 +118,49 @@ func (p *Panel) Respond(ctx context.Context, req inputs.ChatRequest, sink func(i
 
 // current is the loop for the person's key as it is now. After another sign-in the
 // conversation goes on in a loop with the new one.
-func (p *Panel) current() *chatloop.Loop {
+func (p *Panel) current() *omnichat.Service {
 	c := p.client()
-	if p.loop != nil && p.loopOn.Endpoint == c.Endpoint && p.loopOn.APIKey == c.APIKey {
-		return p.loop
+	if p.svc != nil && p.loopOn.Endpoint == c.Endpoint && p.loopOn.APIKey == c.APIKey {
+		return p.svc
 	}
 	p.loopOn = gql.Client{Endpoint: c.Endpoint, APIKey: c.APIKey}
-	tools := chatloop.NewMCPSource(strings.TrimSuffix(c.Endpoint, "/query"), c.APIKey)
-	p.loop = &chatloop.Loop{
-		Store: chatloop.NewStore(c), Model: chatloop.NewModel(c), Tools: p.profile.Tools(tools, nil),
-		System: p.profile.System, Tier: p.profile.Tier, MaxSteps: p.profile.MaxSteps,
-		Approver:  &Approver{Chat: p.chat, seq: &p.asked, says: p.says},
-		SessionID: p.session,
-		SessionOpened: func(id, title string) {
-			p.post(func() {
-				p.session = id
-				p.opened.Publish(chatloop.Session{ID: id, Title: title})
-			})
-		},
+	cfg := chatbackend.Config(c.Endpoint, c.APIKey)
+	svc := omnichat.NewService(cfg)
+	p.reopen = p.session // the conversation goes on in the new service
+	system := p.profile.System
+	if system == "" {
+		system = chatbackend.SystemPrompt
 	}
-	return p.loop
+	svc.SetSystem(system)
+	svc.SetMaxSteps(p.profile.MaxSteps)
+	if p.profile.Tier != "" {
+		svc.SetDefaultModel("strong")
+	}
+	svc.SetTools(chatbackend.FiledTools(chatbackend.SortedTools(p.profile.Tools(omnichat.NewToolSource(cfg), nil))))
+	svc.SetApprover(&Approver{Chat: p.chat, seq: &p.asked, says: p.says})
+	chatbackend.WatchSessionOpened(svc, func(id, title string) {
+		p.post(func() {
+			p.session = id
+			p.opened.Publish(omnichat.Conversation{ID: id, Title: title})
+		})
+	})
+	p.svc = svc
+	return p.svc
 }
 
 // OpenBuiltinSession implements Tab.
 func (p *Panel) OpenBuiltinSession(id string) {
 	p.chat.Clear()
-	p.session, p.loop = id, nil
-	loop := p.current()
+	p.session, p.svc = id, nil
+	svc := p.current()
+	p.reopen = "" // opened below
 	p.chat.SetBusy(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 30*time.Second)
 		defer cancel()
-		messages, err := loop.Load(ctx)
+		messages, err := svc.Open(ctx, id)
 		p.post(func() {
-			if p.loop != loop {
+			if p.svc != svc {
 				return // another was opened meanwhile
 			}
 			p.chat.SetBusy(false)
@@ -143,7 +168,7 @@ func (p *Panel) OpenBuiltinSession(id string) {
 				p.chat.AppendMessage(inputs.ChatRoleSystem, "This conversation could not be loaded: "+err.Error())
 				return
 			}
-			for _, m := range messages {
+			for _, m := range chatbackend.NormalizeFiled(chatbackend.AugmentLoaded(messages)) {
 				p.chat.SetMessage(p.chat.AppendMessage(m.Role, m.Text), m)
 			}
 		})
@@ -186,14 +211,18 @@ type Approver struct {
 	says func(tool, arguments string) string
 }
 
+var _ llmchat.Approver = (*Approver)(nil)
+
 // NewApprover asks in chat. seq counts the cards of that chat.
 func NewApprover(chat *inputs.Chat, seq *int64) *Approver { return &Approver{Chat: chat, seq: seq} }
 
-// Approve implements chatloop.Approver.
-func (a *Approver) Approve(ctx context.Context, name, summary, detail string) (bool, error) {
-	p := inputs.ChatToolProposal{ID: fmt.Sprintf("panel-approval-%d", atomic.AddInt64(a.seq, 1)), Name: name, Summary: summary, Detail: detail}
+// AwaitApproval implements llmchat.Approver.
+func (a *Approver) AwaitApproval(ctx context.Context, p inputs.ChatToolProposal) (bool, error) {
+	if a.seq != nil {
+		p.ID = fmt.Sprintf("panel-approval-%d", atomic.AddInt64(a.seq, 1))
+	}
 	if a.says != nil {
-		if words := a.says(name, detail); words != "" {
+		if words := a.says(p.Name, p.Detail); words != "" {
 			p.Name, p.Summary, p.Detail = words, "", ""
 		}
 	}

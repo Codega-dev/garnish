@@ -5,8 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"example.com/garnish/app/chatloop"
+	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/server/gql"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -51,7 +52,7 @@ type Tabbed struct {
 	// store is the session seam. Nil means the live store over
 	// client; a test sets a fake whose calls run synchronously on the
 	// calling goroutine.
-	store chatloop.SessionStore
+	store conversationStore
 
 	started bool
 	// maxOrder is the highest tab order this panel has used; a newly
@@ -76,6 +77,16 @@ type Tabbed struct {
 	pendingUI chan func()
 
 	asked *dialogs.Dialog // the last question
+}
+
+// conversationStore is the persistence seam for open tabs, the history
+// menu, rename and archive; *omnichat.Store satisfies it.
+type conversationStore interface {
+	List(ctx context.Context) ([]omnichat.Conversation, error)
+	ListOpen(ctx context.Context, scope string) ([]omnichat.Conversation, error)
+	SetOpen(ctx context.Context, id, scope string, order int) error
+	Rename(ctx context.Context, id, title string) error
+	Archive(ctx context.Context, id string) error
 }
 
 // NewTabbed creates an empty tab host whose tabs newTab makes. client answers the server
@@ -147,9 +158,9 @@ func (p *Tabbed) Scope() string { return p.scope }
 
 // SetSessionStore substitutes the session persistence: a test seam. When
 // set, store calls run synchronously on the calling goroutine. Unset, the
-// panel uses chatloop.NewStore over its server, runs each call on its own
+// panel uses omnichat.NewStore over its server, runs each call on its own
 // goroutine with a 15-second timeout, and posts the result back.
-func (p *Tabbed) SetSessionStore(s chatloop.SessionStore) {
+func (p *Tabbed) SetSessionStore(s conversationStore) {
 	p.store = s
 }
 
@@ -271,7 +282,7 @@ func (p *Tabbed) newBlankTab() {
 // goroutine; the fetch itself runs off it unless a test store is set.
 func (p *Tabbed) restore() {
 	if p.store != nil {
-		sessions, err := p.store.ListOpenSessions(context.Background(), p.scope)
+		sessions, err := p.store.ListOpen(context.Background(), p.scope)
 		if err != nil {
 			p.newBlankTab()
 			if active := p.tabs.Active(); active != nil {
@@ -289,7 +300,7 @@ func (p *Tabbed) restore() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		sessions, err := store.ListOpenSessions(ctx, scope)
+		sessions, err := store.ListOpen(ctx, scope)
 		p.post(func() {
 			if scope != p.scope {
 				return
@@ -310,7 +321,7 @@ func (p *Tabbed) restore() {
 
 // applyOpenSessions opens each stored session in order, or one New chat
 // tab when there are none. Must run on the UI goroutine.
-func (p *Tabbed) applyOpenSessions(sessions []chatloop.Session) {
+func (p *Tabbed) applyOpenSessions(sessions []omnichat.Conversation) {
 	if len(sessions) == 0 {
 		p.newBlankTab()
 		return
@@ -337,7 +348,7 @@ func (p *Tabbed) refreshHistory() {
 		return
 	}
 	if p.store != nil {
-		sessions, err := p.store.ListSessions(context.Background())
+		sessions, err := p.store.List(context.Background())
 		if err != nil {
 			if active := p.tabs.Active(); active != nil {
 				p.tabs.ShowError(active, "Couldn't load recent chats: "+err.Error())
@@ -351,7 +362,7 @@ func (p *Tabbed) refreshHistory() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		sessions, err := store.ListSessions(ctx)
+		sessions, err := store.List(ctx)
 		p.post(func() {
 			if err != nil {
 				if active := p.tabs.Active(); active != nil {
@@ -377,7 +388,7 @@ func archiveMenuIcon() string {
 
 // historyItems builds the history menu: one item per recent session, then
 // Archive this chat… for a keyed active tab. Must run on the UI goroutine.
-func (p *Tabbed) historyItems(sessions []chatloop.Session) []menus.MenuItem {
+func (p *Tabbed) historyItems(sessions []omnichat.Conversation) []menus.MenuItem {
 	items := make([]menus.MenuItem, 0, len(sessions)+1)
 	for _, s := range sessions {
 		s := s
@@ -399,7 +410,7 @@ func (p *Tabbed) historyItems(sessions []chatloop.Session) []menus.MenuItem {
 // openHistorySession opens the picked session, or selects its tab when
 // already open. A newly opened tab loads the stored transcript and is
 // marked open under the scope. Must run on the UI goroutine.
-func (p *Tabbed) openHistorySession(s chatloop.Session) {
+func (p *Tabbed) openHistorySession(s omnichat.Conversation) {
 	p.suppressNewTitle = true
 	chat, wasOpen := p.tabs.OpenSession(s.ID, displaySessionTitle(s.Title))
 	p.suppressNewTitle = false
@@ -501,7 +512,7 @@ func (p *Tabbed) openArchiveDialog(chat *inputs.Chat) {
 // the tab it concerns. Must run on the UI goroutine.
 func (p *Tabbed) setSessionOpen(chat *inputs.Chat, id, scope string, order int) {
 	if p.store != nil {
-		if err := p.store.SetSessionOpen(context.Background(), id, scope, order); err != nil {
+		if err := p.store.SetOpen(context.Background(), id, scope, order); err != nil {
 			p.tabs.ShowError(chat, "Couldn't save this chat's tab: "+err.Error())
 		}
 		return
@@ -510,7 +521,7 @@ func (p *Tabbed) setSessionOpen(chat *inputs.Chat, id, scope string, order int) 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := store.SetSessionOpen(ctx, id, scope, order); err != nil {
+		if err := store.SetOpen(ctx, id, scope, order); err != nil {
 			p.post(func() { p.tabs.ShowError(chat, "Couldn't save this chat's tab: "+err.Error()) })
 		}
 	}()
@@ -520,7 +531,7 @@ func (p *Tabbed) setSessionOpen(chat *inputs.Chat, id, scope string, order int) 
 // tab: the concerned tab is already gone. Must run on the UI goroutine.
 func (p *Tabbed) setSessionOpenOnActive(id, scope string, order int) {
 	if p.store != nil {
-		if err := p.store.SetSessionOpen(context.Background(), id, scope, order); err != nil {
+		if err := p.store.SetOpen(context.Background(), id, scope, order); err != nil {
 			if active := p.tabs.Active(); active != nil {
 				p.tabs.ShowError(active, "Couldn't close this chat: "+err.Error())
 			}
@@ -531,7 +542,7 @@ func (p *Tabbed) setSessionOpenOnActive(id, scope string, order int) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := store.SetSessionOpen(ctx, id, scope, order); err != nil {
+		if err := store.SetOpen(ctx, id, scope, order); err != nil {
 			p.post(func() {
 				if active := p.tabs.Active(); active != nil {
 					p.tabs.ShowError(active, "Couldn't close this chat: "+err.Error())
@@ -545,7 +556,7 @@ func (p *Tabbed) setSessionOpenOnActive(id, scope string, order int) {
 // concerns. Must run on the UI goroutine.
 func (p *Tabbed) renameSession(chat *inputs.Chat, id, title string) {
 	if p.store != nil {
-		if err := p.store.RenameSession(context.Background(), id, title); err != nil {
+		if err := p.store.Rename(context.Background(), id, title); err != nil {
 			p.tabs.ShowError(chat, "Couldn't rename this chat: "+err.Error())
 		}
 		return
@@ -554,7 +565,7 @@ func (p *Tabbed) renameSession(chat *inputs.Chat, id, title string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := store.RenameSession(ctx, id, title); err != nil {
+		if err := store.Rename(ctx, id, title); err != nil {
 			p.post(func() { p.tabs.ShowError(chat, "Couldn't rename this chat: "+err.Error()) })
 		}
 	}()
@@ -568,7 +579,7 @@ func (p *Tabbed) archiveSession(chat *inputs.Chat, key string) {
 		return
 	}
 	if p.store != nil {
-		if err := p.store.ArchiveSession(context.Background(), key); err != nil {
+		if err := p.store.Archive(context.Background(), key); err != nil {
 			p.tabs.ShowError(chat, "Couldn't archive this chat: "+err.Error())
 			return
 		}
@@ -581,7 +592,7 @@ func (p *Tabbed) archiveSession(chat *inputs.Chat, key string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := store.ArchiveSession(ctx, key); err != nil {
+		if err := store.Archive(ctx, key); err != nil {
 			p.post(func() { p.tabs.ShowError(chat, "Couldn't archive this chat: "+err.Error()) })
 			return
 		}
@@ -597,7 +608,10 @@ func (p *Tabbed) archiveSession(chat *inputs.Chat, key string) {
 }
 
 // liveStore is the session store on the server.
-func (p *Tabbed) liveStore() chatloop.SessionStore { return chatloop.NewStore(p.client()) }
+func (p *Tabbed) liveStore() *omnichat.Store {
+	c := p.client()
+	return omnichat.NewStore(chatbackend.Config(c.Endpoint, c.APIKey))
+}
 
 // displaySessionTitle is the tab and menu label for a stored title: an
 // empty title shows as Untitled.

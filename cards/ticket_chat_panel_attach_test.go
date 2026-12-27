@@ -2,12 +2,13 @@ package cards
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"example.com/garnish/app/chatloop"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -26,8 +27,8 @@ func attachPanel(t *testing.T, id string) *profileRig {
 	t.Helper()
 	withTheme(t)
 	r := newProfileRig(t, id, "", false, nil)
-	r.p.SetSessionLister(func(context.Context) ([]chatloop.Session, error) {
-		return []chatloop.Session{{ID: "s1", Title: "Old"}}, nil
+	r.p.SetSessionLister(func(context.Context) ([]omnichat.Conversation, error) {
+		return []omnichat.Conversation{{ID: "s1", Title: "Old"}}, nil
 	})
 	return r
 }
@@ -64,17 +65,13 @@ func TestBuiltinMenuHostedInTabsDropsSessions(t *testing.T) {
 	}
 }
 
-func TestAddImageDisabledForTextOnlyModel(t *testing.T) {
+func TestAddImageEnabledWithoutVisionList(t *testing.T) {
 	r := attachPanel(t, "att-4")
 	r.p.SetFilePicker(noopPicker)
-	r.p.applyModels(chatloop.ModelList{Default: "m1", Vision: []string{"m2"}})
+	r.p.applyModels([]inputs.ChatModel{{ID: "m1"}}, nil)
 	it := r.p.Chat().PlusMenu()[0]
-	if !it.Disabled || it.Detail != "m1 does not take images" {
-		t.Errorf("item = %+v, want disabled with detail", it)
-	}
-	r.p.applyModels(chatloop.ModelList{Default: "m1", Vision: []string{"m1"}})
-	if it := r.p.Chat().PlusMenu()[0]; it.Disabled {
-		t.Errorf("item = %+v, want enabled", it)
+	if it.Disabled {
+		t.Errorf("item = %+v, want enabled (no vision list is kept)", it)
 	}
 }
 
@@ -111,51 +108,50 @@ func TestPickedImageIsStaged(t *testing.T) {
 	}
 }
 
-func TestSendRefusesImageForTextOnlyModel(t *testing.T) {
-	r := attachPanel(t, "att-6")
-	r.p.listModelsFn = func(context.Context) (chatloop.ModelList, error) {
-		return chatloop.ModelList{Default: "m1", Items: []chatloop.ModelOption{{ID: "m1"}}, Vision: []string{"m2"}}, nil
+func TestSendImageGoesToService(t *testing.T) {
+	f := newFakeV1(t)
+	f.scripts = []fakeCompletion{{text: "seen it"}}
+	p := fakeV1Panel(t, "att-6", f)
+	pngData := []byte("\x89PNG\r\n\x1a\nxx")
+	p.Chat().Attach(inputs.ChatAttachment{Name: "pic.png", MIME: "image/png", Data: pngData})
+	composerSend(t, p, "look")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "seen it") && !p.Chat().Busy() })
+	if f.requestCount() != 1 {
+		t.Fatalf("requests = %d, want 1", f.requestCount())
 	}
-	g := &builtinGate{panel: r.p}
-	done := make(chan error, 1)
-	go func() {
-		done <- g.Respond(context.Background(), inputs.ChatRequest{
-			Text:        "look",
-			Attachments: []inputs.ChatAttachment{{Name: "a.png", MIME: "image/png", Data: []byte("x")}},
-		}, func(inputs.ChatChunk) {})
-	}()
-	var err error
-	var got bool
-	waitBuiltin(t, r.p, func() bool {
-		if got {
-			return true
-		}
-		select {
-		case err = <-done:
-			got = true
-		default:
-		}
-		return got
-	})
-	want := "m1 does not take images. Remove the image or pick another model."
-	if err == nil || err.Error() != want {
-		t.Errorf("err = %v, want %q", err, want)
+	if f.uploadCount() != 1 {
+		t.Fatalf("uploads = %d, want 1", f.uploadCount())
 	}
-	if n := len(r.model.requests()); n != 0 {
-		t.Errorf("loop ran %d turns", n)
+	if up := f.lastUpload(); up.ID != "file-1" || string(up.Data) != string(pngData) {
+		t.Errorf("upload = %+v, want file-1 with the image bytes", up)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(f.lastRequest(), &body); err != nil {
+		t.Fatal(err)
+	}
+	msgs, ok := body["messages"].([]any)
+	if !ok || len(msgs) == 0 {
+		t.Fatalf("request messages = %v", body["messages"])
+	}
+	last := msgs[len(msgs)-1].(map[string]any)
+	raw, err := json.Marshal(last["content"])
+	if err != nil || !strings.Contains(string(raw), "omni-file:file-1") {
+		t.Errorf("last message content = %s, want an omni-file:file-1 image part", raw)
 	}
 }
 
 func TestBuiltinSessionOpenedPublished(t *testing.T) {
-	r := attachPanel(t, "att-7")
+	f := newFakeV1(t)
+	f.scripts = []fakeCompletion{{text: "hi there"}}
+	p := fakeV1Panel(t, "att-7", f)
 	var gotID, gotTitle string
-	r.p.SubscribeBuiltinSessionOpened(func(id, title string) { gotID, gotTitle = id, title })
-	r.send(t, "hello there", 1)
-	waitBuiltin(t, r.p, func() bool { return gotID != "" })
-	if gotID != "sess-new" || gotTitle == "" {
+	p.SubscribeBuiltinSessionOpened(func(id, title string) { gotID, gotTitle = id, title })
+	composerSend(t, p, "hello there")
+	waitBuiltin(t, p, func() bool { return gotID != "" })
+	if gotID != "conv-1" || gotTitle == "" {
 		t.Errorf("subscriber got %q %q", gotID, gotTitle)
 	}
-	if r.p.BuiltinSessionID() != "sess-new" {
-		t.Errorf("BuiltinSessionID = %q", r.p.BuiltinSessionID())
+	if p.BuiltinSessionID() != "conv-1" {
+		t.Errorf("BuiltinSessionID = %q", p.BuiltinSessionID())
 	}
 }
