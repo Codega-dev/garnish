@@ -19,7 +19,6 @@ package catalog
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 
 	glimcat "github.com/ricochet2200/glimmer/catalog"
@@ -774,7 +773,9 @@ func starterVariantName(widget string, value interface{}) (string, bool) {
 		return "", false
 	}
 	for _, opt := range fs.Options {
-		if reflect.DeepEqual(opt.Value, value) {
+		// Enum option values are comparable scalars (int-based or string
+		// enums), so a plain interface comparison matches DeepEqual here.
+		if opt.Value == value {
 			return opt.Label, true
 		}
 	}
