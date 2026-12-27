@@ -50,8 +50,8 @@ const (
 
 	handComposeBacklogLenCeiling         = 4
 	handComposeBacklogSumCeiling         = 13
-	handComposeFindingsBacklogLenCeiling = 64
-	handComposeFindingsBacklogSumCeiling = 215
+	handComposeFindingsBacklogLenCeiling = 62
+	handComposeFindingsBacklogSumCeiling = 197
 )
 
 // actualShrinkSizes reads the live shrink-only lists into the same key

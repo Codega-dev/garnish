@@ -8,6 +8,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/schemaadmin"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
@@ -109,10 +110,9 @@ func (p *Plugins) reviewPluginSchema(id string) {
 // handed to applyPluginSchema unchanged, byte for byte; allowDestructive
 // is true only for a destructive plan whose "Apply anyway" was pressed.
 func (p *Plugins) showSchemaReview(name, dsl string, plan schemaadmin.Result) {
-	dlg := dialogs.NewDialog("plugin-schema-review")
-	dlg.Title = "Review schema — " + name
-	dlg.SetParent(p)
-
+	p.schemaName = name
+	p.schemaDSL = dsl
+	p.schemaDestructive = plan.Destructive
 	text := "Planned steps:\n" + stepList(plan.Steps)
 	if plan.NoOp {
 		text = "No migration steps — applying records the proposal so the plugin leaves needs-schema."
@@ -120,39 +120,38 @@ func (p *Plugins) showSchemaReview(name, dsl string, plan schemaadmin.Result) {
 	if plan.Destructive {
 		text += "\n\nThis plan includes destructive steps (data loss). The schema change can't be undone."
 	}
-	body := inputs.NewLabel("plugin-schema-review-steps", text)
-	body.Wrap = true
-	body.SetSelectable(true)
-	body.SetMinSize(360, 0)
-	dlg.SetContent(body)
-
-	cancel := inputs.NewButton("plugin-schema-review-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	// conformance:ignore hand-wiring -- the review dialog is built per plan at runtime; its buttons are not part of the designed tree
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	label := "Apply"
-	if plan.Destructive {
-		label = "Apply anyway"
+	if body, ok := core.FindByID(p, "plugin-schema-review-steps").(*inputs.Label); ok {
+		body.SetText(text)
 	}
-	apply := inputs.NewButton("plugin-schema-review-apply", label)
-	if plan.Destructive {
-		errFG := theme.Active().Tokens.Error
-		apply.NormalStyle = &render.Style{TextColor: &errFG}
-		apply.SetVariant(theme.ButtonText)
-	} else {
-		apply.SetVariant(theme.ButtonFilled)
+	if apply, ok := core.FindByID(p, "plugin-schema-review-apply").(*inputs.Button); ok {
+		if plan.Destructive {
+			errFG := theme.Active().Tokens.Error
+			apply.NormalStyle = &render.Style{TextColor: &errFG}
+			apply.SetText("Apply anyway")
+			apply.SetVariant(theme.ButtonText)
+		} else {
+			apply.SetText("Apply")
+			apply.SetVariant(theme.ButtonFilled)
+		}
 	}
-	destructive := plan.Destructive
-	// conformance:ignore hand-wiring -- the review dialog is built per plan at runtime; its buttons are not part of the designed tree
-	apply.SubscribeClicked(func() {
+	if dlg, ok := core.FindByID(p, "plugin-schema-review").(*dialogs.Dialog); ok {
+		dlg.Title = "Review schema — " + name
+		dlg.Show(pickerBounds(p))
+	}
+}
+
+func (p *Plugins) cancelSchemaReview() {
+	if dlg, ok := core.FindByID(p, "plugin-schema-review").(*dialogs.Dialog); ok {
 		dlg.Close()
-		p.applyPluginSchema(name, dsl, destructive)
-	})
+	}
+}
 
-	dlg.AddAction(cancel)
-	dlg.AddAction(apply)
-	dlg.Show(pickerBounds(p))
+func (p *Plugins) doSchemaReviewApply() {
+	name, dsl, destructive := p.schemaName, p.schemaDSL, p.schemaDestructive
+	if dlg, ok := core.FindByID(p, "plugin-schema-review").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+	p.applyPluginSchema(name, dsl, destructive)
 }
 
 // applyPluginSchema applies the proposal as the plugin's fragment, with the
