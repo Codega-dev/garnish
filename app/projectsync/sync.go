@@ -625,7 +625,7 @@ func (e *Engine) sendAll(ctx context.Context) error {
 		if len(c.send) == 0 {
 			break
 		}
-		status, err := e.sendPart(ctx, firstPart(c.send, e.cfg.MaxSend), len(c.send), refused < 3, torn < 5)
+		status, err := e.sendPart(ctx, firstPart(c.send, e.cfg.MaxSend, e.partFiles), len(c.send), refused < 3, torn < 5)
 		if errors.Is(err, ErrDraftGone) {
 			err = e.draftGone(ctx, err)
 		}

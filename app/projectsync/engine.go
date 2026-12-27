@@ -165,12 +165,13 @@ type Engine struct {
 	wait    time.Duration // the pause after it
 	retry   time.Time
 
-	poke     chan struct{}
-	refresh  chan struct{}
-	noted    noted
-	visible  chan bool
-	pub      publisher
-	closeOne sync.Once
+	poke      chan struct{}
+	refresh   chan struct{}
+	partFiles int // the constant, less in some tests
+	noted     noted
+	visible   chan bool
+	pub       publisher
+	closeOne  sync.Once
 }
 
 // noted is when NotifyChanged was called since the last look.
@@ -258,7 +259,7 @@ func openFolder(cfg Config) (*Engine, error) {
 	e := &Engine{
 		cfg: cfg, op: make(chan struct{}, 1), poke: make(chan struct{}, 1), refresh: make(chan struct{}, 1), visible: make(chan bool, 1),
 		blocked: map[string]string{}, refused: map[string]string{}, file: stateFile{path: cfg.State},
-		disk: newDisk(cfg.Root, scope{cfg.Project}, cfg.Settle, cfg.Swap),
+		partFiles: partFiles, disk: newDisk(cfg.Root, scope{cfg.Project}, cfg.Settle, cfg.Swap),
 	}
 	e.ctx, e.stop = context.WithCancel(context.Background())
 	if cfg.OnStatus != nil {
@@ -522,6 +523,7 @@ func (e *Engine) Run(ctx context.Context) {
 				sendAt = limit
 			}
 			e.noted.mu.Unlock()
+			scanAt = time.Now() // so that Status says at once that something waits
 			continue
 		case <-timer.C:
 		}

@@ -39,7 +39,9 @@ func TestRandomHistories(t *testing.T) {
 	for seed := *seedFrom; seed < *seedFrom+n; seed++ {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			newWorld(t, seed, fakeWorld).play(120)
+			w := newWorld(t, seed, fakeWorld)
+			w.parts = int(seed % 4)
+			w.play(120)
 		})
 	}
 }
@@ -77,7 +79,7 @@ func TestRandomLosses(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, seed, fakeWorld)
-			w.losses = lossesOften
+			w.losses, w.parts = lossesOften, int(seed%4)
 			w.play(120)
 		})
 	}
@@ -85,6 +87,7 @@ func TestRandomLosses(t *testing.T) {
 
 type world struct {
 	losses  float64 // chance of a loss at each step
+	parts   int     // the most files in a commit, 0 for the usual limit
 	t       *testing.T
 	rnd     *rand.Rand
 	repo    server
@@ -248,6 +251,9 @@ func (p *person) start() {
 	for i := 0; ; i++ {
 		p.stopped = nil
 		err := p.tryOpen()
+		if err == nil && p.w.parts > 0 {
+			p.e.partFiles = p.w.parts
+		}
 		if err == nil {
 			p.e.file.fail = func() error { return p.stop(0.01) }
 			p.w.log("%s: opened on %q", p.name, p.e.Status().Draft)

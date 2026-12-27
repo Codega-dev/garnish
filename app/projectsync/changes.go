@@ -323,9 +323,10 @@ func wireSize(c change) int64 {
 // meanwhile.
 const partFiles = 200
 
-// firstPart is as much of send as one commit takes, in send's order. What belongs
+// firstPart is as much of send as one commit of at most most files takes, in send's
+// order. What belongs
 // together (units) is not divided, unless it alone is too much for a commit.
-func firstPart(send []change, limit int64) []change {
+func firstPart(send []change, limit int64, most int) []change {
 	const rest = 2000 // the rest of the message
 	size, files := int64(rest), 0
 	fits := func(unit []int) bool {
@@ -333,7 +334,7 @@ func firstPart(send []change, limit int64) []change {
 		for _, i := range unit {
 			add += wireSize(send[i])
 		}
-		if files+len(unit) > partFiles || size+add > limit {
+		if files+len(unit) > most || size+add > limit {
 			return false
 		}
 		size, files = size+add, files+len(unit)

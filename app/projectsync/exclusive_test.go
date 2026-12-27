@@ -134,7 +134,7 @@ func TestFirstPart_KeepsTogether(t *testing.T) {
 	} {
 		var parts []string
 		for send := tc.send; len(send) > 0; {
-			part := firstPart(send, 3*wireSize(change{size: big})+3000)
+			part := firstPart(send, 3*wireSize(change{size: big})+3000, partFiles)
 			var paths []string
 			for _, c := range part {
 				paths = append(paths, c.path)
@@ -194,6 +194,28 @@ func TestRefresh_AsksNowIfAnybodyLooks(t *testing.T) {
 	testwait.Stays(t, 50*time.Millisecond, "nobody looks", func() bool { return text() == "two" })
 	c.e.SetVisible(true)
 	testwait.Until(t, 10*time.Second, "coming back", func() bool { return text() == "three" })
+}
+
+// What was saved a moment ago is not on the server: the app shows that, and sends it
+// when the page is left before its time.
+func TestNotifyChanged_ShowsAtOnce(t *testing.T) {
+	repo := newFakeRepo(one("a.txt", "one"))
+	c := newClient(t, repo, "")
+	c.cfg.Debounce, c.cfg.ScanEvery, c.cfg.PullEvery, c.cfg.Busy = time.Hour, time.Hour, time.Hour, nil
+	c.open()
+	at := func() time.Time { c.e.disk.mu.Lock(); defer c.e.disk.mu.Unlock(); return c.e.disk.at }
+	opened := at()
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan bool)
+	go func() { c.e.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	testwait.Until(t, 10*time.Second, "the first look", func() bool { return at().After(opened) })
+	c.write("a.txt", "two")
+	c.e.NotifyChanged()
+	testwait.Until(t, 10*time.Second, "a.txt waiting", func() bool { return !c.e.Status().Saved() })
+	if len(repo.drafts) != 0 {
+		t.Error("it was sent before its time")
+	}
 }
 
 func TestOpen_TellsHowFarItIs(t *testing.T) {
