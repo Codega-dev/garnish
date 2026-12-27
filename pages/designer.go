@@ -184,6 +184,14 @@ type Designer struct {
 	// linkClient, when set, serves the file↔design link bar instead of
 	// the live client over the app settings. Tests set it to a fake.
 	linkClient linkClient
+	// fileNotes holds the active file tab's FileNotes, keyed by canvas
+	// tab index so each file keeps its own marks. UI goroutine only.
+	fileNotes map[int]*cards.FileNotes
+	// sendClient, when set, serves Send for a round instead of the live
+	// client. Tests set it to a fake.
+	sendClient sendClient
+	// sendShown records the send row's visibility for tests.
+	sendShown bool
 	// linkState, linkPath and linkNextPoll track the open design the
 	// link bar last named, so frame can re-check it while designing or
 	// building. linkShown records the row's visibility for tests.

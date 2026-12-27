@@ -94,6 +94,33 @@ func (fn *FileNotes) Update() { fn.update() }
 // SetPoster installs the ticket-comment path notes write through.
 func (fn *FileNotes) SetPoster(p AnnotationPoster) { fn.annotator.SetPoster(p) }
 
+// LiveAnnotationPoster returns the production AnnotationPoster.
+func LiveAnnotationPoster() AnnotationPoster { return liveAnnotationPoster{} }
+
+// HasDesign reports whether a design ticket is bound.
+func (fn *FileNotes) HasDesign() bool {
+	fn.mu.Lock()
+	defer fn.mu.Unlock()
+	return fn.has
+}
+
+// IsReview reports whether the bound design is in review.
+func (fn *FileNotes) IsReview() bool {
+	fn.mu.Lock()
+	defer fn.mu.Unlock()
+	return fn.has && isReviewState(fn.state)
+}
+
+// SetDesign binds ticketID in state without loading annotations.
+func (fn *FileNotes) SetDesign(ticketID, state string) {
+	fn.mu.Lock()
+	defer fn.mu.Unlock()
+	fn.ticketID = ticketID
+	fn.state = state
+	fn.has = ticketID != ""
+	fn.applyOverlayVariantLocked()
+}
+
 // SetTool sets the overlay's active pointer tool.
 func (fn *FileNotes) SetTool(t inputs.OverlayTool) {
 	if fn.overlay != nil {

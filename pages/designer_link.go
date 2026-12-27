@@ -141,16 +141,24 @@ func (d *Designer) refreshLinkBar() {
 		repo, file, ok := linkTarget(d.canvas.Path)
 		if !ok {
 			d.hideLinkBar()
+			d.clearFileNotes()
 			return
 		}
 		d.lookupFileDesign(repo, file)
 		return
 	}
+	d.hideSendRow()
 	if panel := d.ActiveDesign(); panel != nil {
 		d.lookupDesignFile(panel)
 		return
 	}
 	d.hideLinkBar()
+}
+
+// refreshFileLinkBar is the link lookup Send runs again after a
+// successful round, so the bar and send row follow the new state.
+func (d *Designer) refreshFileLinkBar() {
+	d.refreshLinkBar()
 }
 
 // lookupFileDesign looks up the designs for one file and posts the result
@@ -178,12 +186,14 @@ func (d *Designer) lookupFileDesign(repo, file string) {
 				} else {
 					d.linkState = ""
 				}
+				d.setFileNotesDesign(open, file)
 				return
 			}
 			d.showLinkBar("No design for this file", "Start design", func() {
 				d.showStartDesignDialog(repo, file)
 			})
 			d.linkState = ""
+			d.clearFileNotes()
 		})
 	}()
 }
