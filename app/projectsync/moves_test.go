@@ -143,6 +143,21 @@ func TestMoveToAnIgnoredPlace(t *testing.T) {
 			c.write("a.local", "two")
 			c.failing("")
 		}, false, true},
+		"by way of a new file": {func(c *client) {
+			c.failing("List")
+			c.move("a", "z", "two")
+			_ = c.e.Pull(bg)
+			c.e.disk.files["a"].since = time.Now().Add(-strayTime)
+			c.failing("")
+			c.move("z", "a.local", "")
+		}, false, true},
+		"by way of one that was sent and did not arrive": {func(c *client) {
+			c.losing(lostAsked)
+			c.move("a", "z", "two")
+			_ = c.e.Flush(bg)
+			c.failing("")
+			c.move("z", "a.local", "")
+		}, true, true},
 		"only deleted":                {func(c *client) { c.remove("a") }, false, false},
 		"moved elsewhere":             {func(c *client) { c.move("a", "z", ""); c.write("x.local", "x") }, false, false},
 		"an ignored one goes as well": {func(c *client) { c.remove("a"); c.remove("old.local") }, false, false},

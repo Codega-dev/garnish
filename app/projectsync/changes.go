@@ -130,7 +130,8 @@ const strayTime = time.Minute
 
 // noteStrays marks files that disappeared about when an ignored file came
 // (fileState.Lost, Stray). One may have become the other, edited on the way, so that
-// nothing else tells: then the server's copy is the only one that anybody else has.
+// nothing else tells: then the server's copy is the only one that anybody else has. It may
+// have gone by way of a new file.
 //
 // **Requires:** the folder was scanned just now.
 func (e *Engine) noteStrays() {
@@ -166,10 +167,18 @@ func (e *Engine) noteStrays() {
 	if len(e.strays) == 0 {
 		return
 	}
+	recent := func(p string) bool { return now.Sub(e.disk.files[p].since) < strayTime }
+	// What went may be a new file, which the server does not have yet. It may have been
+	// one of the old ones itself, however long ago that went.
+	further := slices.ContainsFunc(sortedKeys(e.disk.files), func(p string) bool {
+		v, known := e.disk.version(p)
+		f := e.st.Files[p]
+		return known && v == "" && (f == nil || f.Base == "") && recent(p)
+	})
 	for p, f := range e.st.Files {
 		v, known := e.disk.version(p)
-		if !known || v != "" || f.Base == "" || f.Large || f.absent() || f.deleted() || arrived[f.Base] ||
-			now.Sub(e.disk.files[p].since) >= strayTime {
+		if !known || v != "" || f.Base == "" || f.Large || f.absent() || f.Gone || arrived[f.Base] ||
+			f.Conflict != nil && f.Conflict.Mine == "" || !further && (f.deleted() || !recent(p)) {
 			continue
 		}
 		to := sortedKeys(e.strays)

@@ -69,7 +69,8 @@ that person chose so.
   waits, all removals do, but not for one that is too large ever to be sent.
 - **A file that moved to an ignored place is asked about.** Its only copy would be on this
   machine, so the old one is in `Status.Missing` until `ResolveMissing`. Edited on the way,
-  it is known by the time: a file that goes within a minute of an ignored one that comes.
+  it is known by the time: a file that goes within a minute of an ignored one that comes. If
+  that one is a new file, it may have been any file that went before and is still on the server.
   A real deletion in that minute is asked about as well.
 - **A file and a folder of one name** cannot both be on the server. What is here waits, in
   `Status.Unsendable`, until one of them is renamed or deleted. When the draft has one and the

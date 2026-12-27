@@ -776,7 +776,7 @@ func (p *person) resolve() {
 			there := p.w.repo.files(p.e.Status().Draft)
 			for _, f := range m {
 				// Another version than the one this folder had is not deleted.
-				if st := p.e.st.Files[f]; st != nil && st.Base == Version([]byte(there[f])) {
+				if st := p.e.st.Files[f]; st != nil && (st.Base == Version([]byte(there[f])) || slices.Contains(st.Sent, Version([]byte(there[f])))) {
 					here := marksIn(join(p.files()))
 					for m := range marksIn(there[f]) {
 						if here[m] {
