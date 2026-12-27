@@ -26,6 +26,7 @@ type fakeRepo struct {
 	tooBig  int            // files above this are TooLarge in ReadMany
 	most    int            // bytes of content one Commit takes, 0 for any number
 	calls   map[string]int // by method
+	old     bool           // it serves no git.contains and no guarded delete
 	norm    func(path string, b []byte) []byte
 }
 
@@ -361,16 +362,33 @@ func (r fakeServer) Drafts(context.Context) ([]Draft, error) {
 	})
 }
 
-func (r fakeServer) DeleteDraft(_ context.Context, draft string) error {
+func (r fakeServer) DeleteDraft(_ context.Context, draft, head string) error {
 	_, err := locked(r.fakeRepo, "DeleteDraft", func() (int, error) {
-		_, err := r.head(draft)
+		if r.old {
+			return 0, &RemoteError{Op: "fake", Kind: ErrTooOld}
+		}
+		h, err := r.head(draft)
 		if draft == "" {
 			err = errors.New("the main version is no draft")
 		}
-		delete(r.drafts, draft)
+		if err == nil && h != head {
+			err = &RemoteError{Op: "fake", Kind: ErrChangedAgain, Message: "it is at " + h}
+		}
+		if err == nil {
+			delete(r.drafts, draft)
+		}
 		return 0, err
 	})
 	return err
+}
+
+func (r fakeServer) Contains(_ context.Context, commit string) (bool, error) {
+	return locked(r.fakeRepo, "Contains", func() (bool, error) {
+		if r.old {
+			return false, &RemoteError{Op: "fake", Kind: ErrTooOld}
+		}
+		return r.ancestors(r.trunk)[commit], nil
+	})
 }
 
 func (r fakeServer) Publish(_ context.Context, draft, head, _ string) (PublishAnswer, error) {
@@ -384,7 +402,7 @@ type faulty struct {
 	during   func(method string)       // runs while a call is out
 	err      error                     // answered to everything
 	late     []func()
-	atDelete func(draft string) // runs before a draft is deleted
+	atDelete func() func() // asked before a draft is deleted; what it answers runs after
 	log      func(format string, args ...any)
 }
 
@@ -458,14 +476,23 @@ func (r *faulty) Drafts(ctx context.Context) ([]Draft, error) {
 	return call(r, ctx, "Drafts", func(ctx context.Context) ([]Draft, error) { return r.to.Drafts(ctx) })
 }
 
-func (r *faulty) DeleteDraft(ctx context.Context, draft string) error {
+func (r *faulty) DeleteDraft(ctx context.Context, draft, head string) error {
+	deleted := func() {}
+	if r.atDelete != nil {
+		deleted = r.atDelete()
+	}
 	_, err := call(r, ctx, "DeleteDraft", func(ctx context.Context) (int, error) {
-		if r.atDelete != nil {
-			r.atDelete(draft)
+		err := r.to.DeleteDraft(ctx, draft, head)
+		if err == nil {
+			deleted()
 		}
-		return 0, r.to.DeleteDraft(ctx, draft)
+		return 0, err
 	})
 	return err
+}
+
+func (r *faulty) Contains(ctx context.Context, commit string) (bool, error) {
+	return call(r, ctx, "Contains", func(ctx context.Context) (bool, error) { return r.to.Contains(ctx, commit) })
 }
 
 func (r *faulty) Publish(ctx context.Context, draft, head, msg string) (PublishAnswer, error) {

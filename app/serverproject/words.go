@@ -25,6 +25,10 @@ func Explain(err error) string {
 		return unsentText(unsent.Files)
 	case errors.Is(err, projectfs.ErrOtherTab):
 		return "This browser has your projects open in another tab. Close that tab, then try again."
+	case errors.Is(err, projectfs.ErrUnreadable):
+		return "This browser could not read your projects from its storage. Nothing in it was changed. Try again, or reload the page."
+	case errors.Is(err, projectsync.ErrChangedAgain):
+		return "Something changed since this was shown, so nothing was done. Look at it again."
 	case errors.As(err, &remote) && strings.Contains(remote.Message, "no plugin registered") && !errors.Is(err, projectsync.ErrTooOld):
 		return "This server keeps no projects: its git plugin is not installed or not running."
 	case errors.Is(err, projectsync.ErrTooOld):

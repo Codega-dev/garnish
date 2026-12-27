@@ -397,7 +397,13 @@ func TestCreate(t *testing.T) {
 	if err := r.Create(bg, "c", scaffold); !errors.Is(err, ErrExists) {
 		t.Errorf("twice: %v", err)
 	}
-	r.must(r.Do(func(e *projectsync.Engine) error { return e.DiscardDraft(bg) }))
+	r.must(r.Do(func(e *projectsync.Engine) error {
+		shown, err := e.PreviewDiscard(bg)
+		if err != nil {
+			return err
+		}
+		return e.DiscardDraft(bg, shown.Seen)
+	}))
 	r.must(r.Create(bg, "c", scaffold))
 }
 

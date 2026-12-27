@@ -116,6 +116,9 @@ var (
 	ErrNothingToPublish = errors.New("there is nothing to publish")
 	// ErrNoConflict: Resolve was asked for a file that is in no conflict.
 	ErrNoConflict = errors.New("projectsync: the file is in no conflict")
+	// ErrChangedAgain: what the person was shown is no longer how it is, so what
+	// they said about it was not carried out. Show them again.
+	ErrChangedAgain = errors.New("it has changed since it was shown")
 )
 
 // UnsentError is why something that needs everything on the server first did not
@@ -223,16 +226,19 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 }
 
 // Unsent lists the files of a project that is not open whose changes are not on
-// the server, by path. It asks no server (cfg needs no Remote).
+// the server, by path, and apart from them those that never go there because a
+// .gitignore excludes them (Status.Ignored). Whoever deletes the folder deletes
+// the only copy of both. It asks no server (cfg needs no Remote).
 //
 // **On error:** as Open; there may be changes then.
-func Unsent(cfg Config) ([]string, error) {
+func Unsent(cfg Config) (waiting, ignored []string, err error) {
 	e, err := openFolder(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer e.Close()
-	return e.changes().waiting, nil
+	c := e.changes()
+	return c.waiting, c.ignored, nil
 }
 
 // openFolder is the part of Open that needs no server.
@@ -279,7 +285,7 @@ func (e *Engine) load() error {
 	switch {
 	case fresh:
 		st = &state{Format: stateFormat, Server: e.cfg.Server, Project: e.cfg.Project, Draft: e.cfg.Draft,
-			Files: map[string]*fileState{}, Main: map[string]mainFile{}, MainConflicts: map[string]*mainConflict{}}
+			Files: map[string]*fileState{}, Main: map[string]mainFile{}, MainConflicts: map[string]*mainConflict{}, Removals: map[string]string{}}
 	case err != nil:
 		return err
 	case st.Server != e.cfg.Server || st.Project != e.cfg.Project:
@@ -389,7 +395,8 @@ func (e *Engine) note(err error) {
 	var busy *BusyError
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded),
-		errors.As(err, &unsent), errors.As(err, &busy), errors.Is(err, ErrNothingToPublish), errors.Is(err, ErrNoConflict):
+		errors.As(err, &unsent), errors.As(err, &busy), errors.Is(err, ErrNothingToPublish), errors.Is(err, ErrNoConflict),
+		errors.Is(err, ErrChangedAgain):
 		return // an answer to the caller, not a state of things
 	}
 	e.lastErr = err

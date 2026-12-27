@@ -103,8 +103,8 @@ func (c *client) files() map[string]string {
 			return err
 		}
 		b, err := os.ReadFile(p)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+			return nil // or a test has hidden it
 		}
 		rel, _ := filepath.Rel(c.cfg.Root, p)
 		if rel == markerName {
@@ -131,6 +131,24 @@ func (c *client) pull() {
 	if err := c.e.Pull(bg); err != nil {
 		c.t.Fatalf("Pull: %v", err)
 	}
+}
+
+// resolve picks a side of what Compare shows.
+func (c *client) resolve(path string, side Side) error {
+	shown, err := c.e.Compare(bg, path)
+	if err != nil {
+		return err
+	}
+	return c.e.Resolve(bg, path, side, shown.Seen)
+}
+
+// discard agrees to what PreviewDiscard shows.
+func (c *client) discard() error {
+	shown, err := c.e.PreviewDiscard(bg)
+	if err != nil {
+		return err
+	}
+	return c.e.DiscardDraft(bg, shown.Seen)
 }
 
 func same(t testing.TB, what string, got, want map[string]string) {
@@ -287,11 +305,11 @@ func TestConflicts(t *testing.T) {
 					t.Fatal("a conflict changed a file")
 				}
 				c.open() // it survives a restart
-				_, mine, theirs, err := c.e.Compare(bg, tc.path)
-				if err != nil || string(mine) != tc.mine || string(theirs) != tc.theirs {
-					t.Errorf("Compare = %q %q %v", mine, theirs, err)
+				shown, err := c.e.Compare(bg, tc.path)
+				if err != nil || string(shown.Mine) != tc.mine || string(shown.Theirs) != tc.theirs {
+					t.Errorf("Compare = %q, %v", shown, err)
 				}
-				if err := c.e.Resolve(bg, tc.path, side); err != nil {
+				if err := c.resolve(tc.path, side); err != nil {
 					t.Fatalf("Resolve: %v", err)
 				}
 				want := tc.mine
@@ -304,7 +322,7 @@ func TestConflicts(t *testing.T) {
 				if s := c.e.Status(); !s.Saved() || len(s.Conflicts) != 0 {
 					t.Errorf("status = %+v", s)
 				}
-				if err := c.e.Resolve(bg, tc.path, side); !errors.Is(err, ErrNoConflict) {
+				if err := c.resolve(tc.path, side); !errors.Is(err, ErrNoConflict) {
 					t.Errorf("resolving twice: %v", err)
 				}
 			})
@@ -698,7 +716,7 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("status = %+v", s)
 	}
 	for p, side := range map[string]Side{"b.txt": Mine, "c.txt": Theirs, "gone.txt": Mine} {
-		if err := c.e.Resolve(bg, p, side); err != nil {
+		if err := c.resolve(p, side); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -773,7 +791,7 @@ func TestSwitchAndDiscard(t *testing.T) {
 			c.write("late.txt", "late")
 		}
 	}
-	if err := c.e.DiscardDraft(bg); err != nil {
+	if err := c.discard(); err != nil {
 		t.Fatal(err)
 	}
 	same(t, "folder", c.files(), map[string]string{"a.txt": "a", ".gitignore": "*.local\n", "x.local": "stays here", "late.txt": "late"})
@@ -791,12 +809,12 @@ func TestDiscard_SavedBeforeTheRestCame(t *testing.T) {
 	c.write("b.txt", "given up")
 	c.flush()
 	c.remote.fault = func(m string) fault {
-		if m == "List" {
+		if m == "List" && repo.calls["DeleteDraft"] > 0 {
 			return lostAsked
 		}
 		return fine
 	}
-	if err := c.e.DiscardDraft(bg); !errors.Is(err, ErrOffline) {
+	if err := c.discard(); !errors.Is(err, ErrOffline) {
 		t.Fatal(err)
 	}
 	c.write("a.txt", "ONE\n"+lines[4:]+"eight\n")
@@ -845,7 +863,7 @@ func TestLostFolder(t *testing.T) {
 	if n := len(c.e.Status().Missing); n != 20 {
 		t.Fatalf("Missing = %d", n)
 	}
-	if err := c.e.ResolveMissing(bg, false); err != nil {
+	if err := c.e.ResolveMissing(bg, c.e.Status().Missing, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(c.files()) != 31 {
@@ -855,7 +873,7 @@ func TestLostFolder(t *testing.T) {
 		c.remove("dir/f" + string(rune('a'+i)))
 	}
 	_ = c.e.Flush(bg)
-	if err := c.e.ResolveMissing(bg, true); err != nil {
+	if err := c.e.ResolveMissing(bg, c.e.Status().Missing, true); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(repo.files(onlyDraft(t, repo))); n != 11 {
@@ -1036,7 +1054,7 @@ func TestLargeFiles(t *testing.T) {
 	if err := c.e.Flush(bg); err == nil || len(c.e.Status().Conflicts) != 1 {
 		t.Fatalf("Flush = %v, %+v", err, c.e.Status())
 	}
-	if err := c.e.Resolve(bg, "big", Mine); err != nil {
+	if err := c.resolve("big", Mine); err != nil {
 		t.Fatal(err)
 	}
 	if got := repo.files(onlyDraft(t, repo))["big"]; got != "small" {

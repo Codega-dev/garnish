@@ -30,7 +30,11 @@
 //
 // **invariant:** no path through the engine loses a local change without the
 // person choosing so (Resolve with Theirs, ResolveMissing, DiscardDraft).
-// **invariant:** every write to the server names the version it replaces.
+// **invariant:** every write to the server names the version it replaces, and a draft
+// is deleted only at the commit whose changes were listed.
+// **invariant:** what a person gives up is what they were shown: Resolve and
+// DiscardDraft take the word for it that Compare and PreviewDiscard gave, and refuse
+// with ErrChangedAgain when it is no longer so.
 // **invariant:** a local file is replaced only while it has exactly the version
 // that was fetched, merged or given up, checked in the same step as the
 // replacement (Config.Swap).

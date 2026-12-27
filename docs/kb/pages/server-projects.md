@@ -19,6 +19,19 @@ on the disk.
 | `pages/designer_edits.go` | takes edits that are in no file out of their tabs, and brings them back. |
 | `internal/fakeomni` | the git plugin in memory, for tests. |
 
+## What the server needs
+
+For whoever runs the omni server:
+
+- omni with commit `9673fb1` (December 2026) or later. Its git plugin has `git.contains`
+  and checks `expect_head` in `git.worktrees.delete`. With an older one projects open,
+  save and publish, but discarding a draft is refused, because that plugin would delete
+  whatever somebody else has added meanwhile.
+- The role `git_reader` to open projects, `git_writer` to save, publish and discard.
+- After an update of omni, a group's git roles may still be the ones from before. People
+  are then refused what is new (403, "Your account may not do this"), discarding for
+  example. Enable the git module for the group again; that brings the roles up to date.
+
 `MainPage.Update` calls `ServerProject.frame`, which looks at the sign-in, takes the
 Host's news and runs what goroutines posted. What waits for the server or the browser's
 storage never runs on the UI goroutine: there the page would hang.

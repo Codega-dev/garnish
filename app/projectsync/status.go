@@ -48,9 +48,10 @@ type Status struct {
 	Waiting []string
 	// Conflicts wait for the person's choice, by path.
 	Conflicts []Conflict
-	// Missing are files that disappeared from the folder, so many at once that
-	// they are not deleted on the server before the person confirms it with
-	// ResolveMissing.
+	// Missing are files that disappeared from the folder and are not deleted on
+	// the server before the person confirms it with ResolveMissing: so many went at
+	// once that it may have been an accident, or what they held is only in an
+	// ignored file now. They are in Waiting too.
 	Missing []string
 	// Unsendable are local files that cannot be sent as they are, and why. They
 	// are in Waiting too.

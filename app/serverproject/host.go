@@ -281,8 +281,8 @@ func (h *Host) send(ctx context.Context) {
 	_ = o.engine.Flush(ctx) // what is left over is in the status
 }
 
-// unsent counts the files of all projects whose changes the server does not have, and the
-// pages with Edits. A project that cannot be read counts as one, and so does a state that
+// unsent counts the files of all projects whose changes the server does not have, those
+// that a .gitignore keeps from it, and the pages with Edits. A project that cannot be read counts as one, and so does a state that
 // projects.json does not know, or Edits that cannot be read: they are not known to have
 // none.
 func (h *Host) unsent() int {
@@ -294,7 +294,7 @@ func (h *Host) unsent() int {
 	h.mu.Lock()
 	o := h.open
 	if o != nil {
-		n += len(h.state.Sync.Waiting)
+		n += len(h.state.Sync.Waiting) + len(h.state.Sync.Ignored)
 	}
 	h.mu.Unlock()
 	states, _ := filepath.Glob(filepath.Join(h.cfg.Storage.Root, "*.json"))
@@ -307,11 +307,11 @@ func (h *Host) unsent() int {
 		if o != nil && folder == o.Folder {
 			continue
 		}
-		files, err := projectsync.Unsent(h.syncConfig(folder))
+		waiting, ignored, err := projectsync.Unsent(h.syncConfig(folder))
 		if err != nil {
 			n++
 		}
-		n += len(files)
+		n += len(waiting) + len(ignored)
 	}
 	for _, yes := range unknown {
 		if yes {

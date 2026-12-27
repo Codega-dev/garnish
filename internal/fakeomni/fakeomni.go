@@ -211,6 +211,7 @@ type request struct {
 	Versions   []string `json:"versions"`
 	DraftName  string   `json:"draft_name"`
 	ExpectHead string   `json:"expect_head"`
+	Commit     string   `json:"commit"`
 	MergeTrunk string   `json:"merge_trunk"`
 	Ops        []struct {
 		Op      string `json:"op"`
@@ -251,6 +252,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serve := map[string]func(request) (any, error){
 		"git.ls": s.ls, "git.read_many": s.readMany, "git.changes": s.changes, "git.commit": s.commit,
 		"git.drafts.list": s.listDrafts, "git.worktrees.delete": s.delete, "git.publish": s.publish,
+		"git.contains": s.contains,
 	}[op]
 	if serve == nil {
 		answerError(w, http.StatusServiceUnavailable, "", fmt.Sprintf("no plugin registered for %q", op))
@@ -389,11 +391,26 @@ func (s *Server) delete(in request) (any, error) {
 	if in.Worktree == "" {
 		return nil, refusal("the main version is no draft")
 	}
-	if _, err := s.at(in.Worktree); err != nil {
+	h, err := s.at(in.Worktree)
+	if err != nil {
 		return nil, err
 	}
+	if in.ExpectHead != "" && in.ExpectHead != h {
+		return map[string]any{"status": "moved", "head": h}, nil
+	}
 	delete(s.drafts, in.Worktree)
-	return map[string]any{}, nil
+	return map[string]any{"ok": true, "status": "deleted"}, nil
+}
+
+func (s *Server) contains(in request) (any, error) {
+	status := "not_contained"
+	switch {
+	case s.commits[in.Commit] == nil:
+		status = "unknown"
+	case s.base(s.trunk, in.Commit) == in.Commit:
+		status = "contained"
+	}
+	return map[string]any{"status": status, "trunk": s.trunk}, nil
 }
 
 func (s *Server) publish(in request) (any, error) {

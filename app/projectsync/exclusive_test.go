@@ -238,12 +238,12 @@ func TestUnsent(t *testing.T) {
 	want := func(files ...string) {
 		t.Helper()
 		calls := len(repo.calls)
-		got, err := Unsent(Config{Root: c.cfg.Root, State: c.cfg.State, Server: c.cfg.Server, Project: c.cfg.Project})
+		got, _, err := Unsent(Config{Root: c.cfg.Root, State: c.cfg.State, Server: c.cfg.Server, Project: c.cfg.Project})
 		if err != nil || !slices.Equal(got, files) || len(repo.calls) != calls {
 			t.Errorf("Unsent = %q, %v; want %q", got, err, files)
 		}
 	}
-	if _, err := Unsent(c.cfg); err != ErrAlreadyOpen {
+	if _, _, err := Unsent(c.cfg); err != ErrAlreadyOpen {
 		t.Errorf("of an open project: %v", err)
 	}
 	c.close()

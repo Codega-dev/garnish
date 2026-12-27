@@ -177,7 +177,7 @@ func TestLostFolder_AnyOrder(t *testing.T) {
 						_ = c.e.Flush(bg)
 					}
 					if len(c.e.Status().Missing) > 0 {
-						if err := c.e.ResolveMissing(bg, false); err != nil && !errors.Is(err, ErrDraftGone) {
+						if err := c.e.ResolveMissing(bg, c.e.Status().Missing, false); err != nil && !errors.Is(err, ErrDraftGone) {
 							t.Fatal(err)
 						}
 						_ = c.e.Flush(bg)
@@ -213,7 +213,7 @@ func TestLostFolder_ItsPlaceIsEmptiedAgain(t *testing.T) {
 	c.write("a", "mine")
 	c.failing("")
 	c.remote.during = func(string) { _ = os.Remove(c.path("a")) }
-	if err := c.e.DiscardDraft(bg); err != nil {
+	if err := c.discard(); err != nil {
 		t.Fatal(err)
 	}
 	c.remote.during = nil
@@ -263,11 +263,13 @@ func TestLostFolder_FlushLoadsIt(t *testing.T) {
 // in this folder. (TestRandomLosses/20466)
 //
 // The same when a new file is in its old place, which replaces it there.
-// (TestRandomLosses/61721)
+// (TestRandomLosses/61721) And when the file was edited after it moved.
+// (TestRandomLosses/544)
 func TestMoveOntoAConflict(t *testing.T) {
 	for name, want := range map[string]map[string]string{
 		"moved":              {"to": "moves", "b": "b"},
 		"moved and replaced": {"to": "moves", "b": "b", "a": "new"},
+		"moved and edited":   {"to": "moves on", "b": "b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := newFakeRepo(map[string]string{"a": "moves", "b": "b"})
@@ -279,11 +281,14 @@ func TestMoveOntoAConflict(t *testing.T) {
 			if want["a"] != "" {
 				c.write("a", want["a"])
 			}
+			if want["to"] != "moves" {
+				c.write("to", want["to"])
+			}
 			var unsent *UnsentError
 			if err := c.e.Flush(bg); !errors.As(err, &unsent) || len(unsent.Files) != 2 || len(repo.drafts) != 0 {
 				t.Fatalf("Flush = %v, drafts %v", err, repo.drafts)
 			}
-			if err := c.e.Resolve(bg, "to", Mine); err != nil {
+			if err := c.resolve("to", Mine); err != nil {
 				t.Fatal(err)
 			}
 			c.flush()
@@ -296,7 +301,7 @@ func TestMoveOntoAConflict(t *testing.T) {
 // out of reach.
 func answerOffline(c *client) {
 	c.failing("List")
-	_ = c.e.ResolveMissing(bg, false)
+	_ = c.e.ResolveMissing(bg, c.e.Status().Missing, false)
 }
 
 func switchHalfway(c *client) {

@@ -192,9 +192,10 @@ func (d *disk) look(p string, info fs.FileInfo, now bool) {
 	f.version, f.known, f.recheck = Version(b), true, false
 }
 
-// sameFile reports whether a file has not been written between two looks.
+// sameFile reports whether a file has not been written between two looks. Another
+// file of the same size and time that was renamed to its place is not the same.
 func sameFile(a, b fs.FileInfo) bool {
-	return a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && a.Mode().Type() == b.Mode().Type()
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && a.Mode().Type() == b.Mode().Type()
 }
 
 // oddity says why p can't be synced as it is on the disk, "" when it can.
@@ -362,7 +363,7 @@ func swapFile(tmp, path string, old fs.FileInfo) (bool, error) {
 		}
 	case err != nil:
 		return false, err
-	case old == nil || !sameFile(old, now) || !os.SameFile(old, now):
+	case old == nil || !sameFile(old, now):
 		return false, nil
 	}
 	if tmp == "" {

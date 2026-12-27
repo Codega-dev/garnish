@@ -41,6 +41,9 @@ func (e *Engine) flush(ctx context.Context) error {
 	}
 	e.st.Hold = ""
 	e.refused = map[string]string{}
+	if err := e.finishRemovals(ctx); err != nil {
+		return err
+	}
 	if err := e.sendAll(ctx); err != nil {
 		return err
 	}
@@ -139,6 +142,20 @@ func (e *Engine) pull(ctx context.Context, full bool) error {
 		for _, c := range cs {
 			drafted[c.Path] = mainFile{Old: c.Old, New: c.New}
 		}
+		if at := l.head; len(cs) > 0 {
+			if e.st.At == "" {
+				// Were the changes there at l already? A draft without any is at a
+				// commit of the main version.
+				again, err := e.cfg.Remote.List(ctx, e.st.Draft, "go.")
+				if err != nil && !errors.Is(err, ErrDraftGone) {
+					return err
+				}
+				if again.Head != l.head {
+					at = ""
+				}
+			}
+			e.st.At = at
+		}
 	}
 	// The calls took their time; what was saved meanwhile is a change.
 	if err := e.scan(); err != nil {
@@ -196,8 +213,8 @@ func (e *Engine) findNewDraft(ctx context.Context) error {
 // follow makes draft the one the folder goes by. The files stay as they are
 // until the next pull; their bases tell what is a change.
 func (e *Engine) follow(draft string) {
-	e.st.Draft, e.st.NewDraft, e.st.Head, e.st.Hold = draft, "", "", ""
-	e.st.Main, e.st.MainConflicts = map[string]mainFile{}, map[string]*mainConflict{}
+	e.st.Draft, e.st.NewDraft, e.st.Head, e.st.At, e.st.Hold = draft, "", "", "", ""
+	e.st.Main, e.st.MainConflicts, e.st.Removals = map[string]mainFile{}, map[string]*mainConflict{}, map[string]string{}
 	e.server = nil
 }
 
@@ -206,9 +223,16 @@ func (e *Engine) follow(draft string) {
 // came from, unless the main version has it: nothing is dropped because somebody
 // else dropped it.
 //
-// **Ensures:** with nil the folder follows the main version. If the draft was
-// discarded and nothing here was unsent, its changes are held (state.Hold), so
-// that not every open window brings a discarded draft back by itself.
+// It was published if the main version has all of the draft as it was seen last, or
+// contains its commit. An older server cannot say the latter. Then the draft may as
+// well have been discarded, while somebody else published some of the same changes:
+// each change that the main version lacks is merged into it once more, or becomes a
+// conflict.
+//
+// **Ensures:** with nil the folder follows the main version. If it is not known that
+// the draft was published and nothing here was unsent, its changes are held
+// (state.Hold), so that not every open window brings a discarded draft back by
+// itself.
 func (e *Engine) draftGone(ctx context.Context, cause error) error {
 	ds, err := e.cfg.Remote.Drafts(ctx)
 	if err != nil {
@@ -230,21 +254,23 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 	}
 	here := e.changes()
 	unsent := len(here.waiting) > len(here.missing)
-	// The server does not say what became of a draft. It was published if the main
-	// version has left behind every version the draft replaced. If it even has one
-	// of the draft's, then where it differs somebody chose so when publishing.
-	published, landed := true, false
+	published := true
 	whole := true // all of the draft had got here
 	for p, m := range e.st.Main {
 		f := e.st.Files[p]
 		lost := f != nil && (f.Drop != nil || f.Lost) // it was here, and is not any more
 		whole = whole && e.level(p, m.New) && !lost
-		published = published && main[p] != m.Old
-		landed = landed || m.New != "" && main[p] == m.New
+		published = published && main[p] == m.New
+	}
+	if !published && e.st.At != "" {
+		published, err = e.cfg.Remote.Contains(ctx, e.st.At)
+		if err != nil && !errors.Is(err, ErrTooOld) && !errors.Is(err, ErrDenied) && !errors.Is(err, ErrRefused) {
+			return err // ask again another time
+		}
 	}
 	for p, m := range e.st.Main {
-		if published && landed {
-			break // the files go on from the draft's versions
+		if published || main[p] == m.New {
+			continue // the file goes on from the draft's version
 		}
 		if !e.disk.scope.has(p) || unsafePath(p) != "" || neverSyncedPath(p) {
 			continue
@@ -731,7 +757,7 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 			// got through after all. Go on in that draft and take back its twin.
 			_, err := e.cfg.Remote.List(ctx, req.NewDraft, "go.")
 			if err == nil {
-				if err := e.cfg.Remote.DeleteDraft(ctx, ans.Draft); err != nil && !errors.Is(err, ErrDraftGone) {
+				if err := e.cfg.Remote.DeleteDraft(ctx, ans.Draft, ans.Commit); err != nil && !errors.Is(err, ErrDraftGone) && !errors.Is(err, ErrChangedAgain) {
 					return "", err
 				}
 				e.follow(req.NewDraft)
@@ -753,6 +779,9 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 		got, ok := ans.Versions[c.path]
 		if !ok {
 			got = c.version
+		}
+		if got != c.base {
+			e.st.At = ans.Commit
 		}
 		m, ok := e.st.Main[c.path]
 		if !ok {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -855,24 +856,20 @@ func (p *ServerProject) askPublish() {
 
 // askDiscard says what goes before it goes.
 func (p *ServerProject) askDiscard() {
-	draft := p.state().Sync.Draft
-	lost := map[string]bool{}
-	for _, f := range p.state().Sync.Waiting {
-		lost[f] = true
-	}
+	var shown projectsync.Discard
 	p.work(func(ctx context.Context) error {
-		if draft == "" {
-			return nil
-		}
-		cs, err := p.host.Remote().Changes(ctx, draft)
-		for _, c := range cs {
-			lost[c.Path] = true
-		}
-		return err
+		return p.host.Do(func(e *projectsync.Engine) (err error) {
+			shown, err = e.PreviewDiscard(ctx)
+			return err
+		})
 	}, func(err error) {
 		if err != nil {
 			p.report(err)
 			return
+		}
+		draft, lost := shown.Draft, map[string]bool{}
+		for _, f := range shown.Files {
+			lost[f] = true
 		}
 		q := question{title: "Discard my changes?", ok: "Discard",
 			body: "This gives up the changes to " + listFiles(lost) + " that are only in this browser. It cannot be undone."}
@@ -882,7 +879,7 @@ func (p *ServerProject) askDiscard() {
 		}
 		q.do = func(_ string, done func(string)) {
 			p.work(func(ctx context.Context) error {
-				return p.host.Do(func(e *projectsync.Engine) error { return e.DiscardDraft(ctx) })
+				return p.host.Do(func(e *projectsync.Engine) error { return e.DiscardDraft(ctx, shown.Seen) })
 			}, func(err error) {
 				p.refresh()
 				done(serverproject.Explain(err))
@@ -982,6 +979,7 @@ type fileRow struct {
 	label, note string
 	conflict    string // the path to settle
 	missing     bool
+	gone        []string // the missing files that the row tells of
 }
 
 // filesState is the dialog about files. With clash it is about a save that was refused,
@@ -994,6 +992,7 @@ type filesState struct {
 
 	base, mine, theirs []byte // of the row that is shown
 	loaded             bool
+	seen               string // projectsync.Comparison.Seen of these
 }
 
 // fileRows are the files of the project in folder that are not simply on the server. The
@@ -1015,7 +1014,7 @@ func fileRows(folder string, y projectsync.Status) []fileRow {
 		for _, f := range y.Missing {
 			gone = append(gone, in(f))
 		}
-		rows = append(rows, fileRow{label: serverproject.Count(len(y.Missing), "missing file"), missing: true,
+		rows = append(rows, fileRow{label: serverproject.Count(len(y.Missing), "missing file"), missing: true, gone: y.Missing,
 			note: "These files disappeared from this browser all at once: " + strings.Join(gone, ", ") + ". Delete them from the project, or bring them back from the server?"})
 	}
 	list := func(kind, note string, files []projectsync.FileNote) {
@@ -1083,7 +1082,7 @@ func (p *ServerProject) showFiles() {
 	}
 	same := len(rows) == len(f.rows)
 	for i := range rows {
-		same = same && rows[i] == f.rows[i]
+		same = same && reflect.DeepEqual(rows[i], f.rows[i])
 	}
 	if same && len(rows) > 0 {
 		return
@@ -1112,7 +1111,7 @@ func (p *ServerProject) row() fileRow {
 func (p *ServerProject) filePicked() {
 	f := &p.filed
 	r := p.row()
-	f.on, f.loaded = r.label, false
+	f.on, f.loaded, f.seen = r.label, false, ""
 	p.label("server-files-note", r.note)
 	mine, theirs := p.button("server-files-mine"), p.button("server-files-theirs")
 	mine.SetVisible(r.conflict != "" || r.missing)
@@ -1136,10 +1135,10 @@ func (p *ServerProject) filePicked() {
 		}
 		p.showVersions()
 	default:
-		var base, ours, others []byte
+		var c projectsync.Comparison
 		p.work(func(ctx context.Context) error {
 			return p.host.Do(func(e *projectsync.Engine) (err error) {
-				base, ours, others, err = e.Compare(ctx, r.conflict)
+				c, err = e.Compare(ctx, r.conflict)
 				return err
 			})
 		}, func(err error) {
@@ -1150,7 +1149,7 @@ func (p *ServerProject) filePicked() {
 				p.label("server-files-note", r.note+" "+serverproject.Explain(err))
 				return
 			}
-			f.base, f.mine, f.theirs, f.loaded = base, ours, others, true
+			f.base, f.mine, f.theirs, f.seen, f.loaded = c.Base, c.Mine, c.Theirs, c.Seen, true
 			p.showVersions()
 		})
 	}
@@ -1195,7 +1194,7 @@ func versionText(file []byte, text string) string {
 
 // settle answers for the row that is shown.
 func (p *ServerProject) settle(mine bool) {
-	r := p.row()
+	r, seen := p.row(), p.filed.seen
 	if clash := p.filed.clash; clash != nil {
 		p.settleSave(mine)
 		return
@@ -1205,13 +1204,13 @@ func (p *ServerProject) settle(mine bool) {
 	p.work(func(ctx context.Context) error {
 		return p.host.Do(func(e *projectsync.Engine) error {
 			if r.missing {
-				return e.ResolveMissing(ctx, mine)
+				return e.ResolveMissing(ctx, r.gone, mine)
 			}
 			side := projectsync.Theirs
 			if mine {
 				side = projectsync.Mine
 			}
-			return e.Resolve(ctx, r.conflict, side)
+			return e.Resolve(ctx, r.conflict, side, seen)
 		})
 	}, func(err error) {
 		p.refresh()

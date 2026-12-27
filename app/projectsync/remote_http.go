@@ -127,28 +127,21 @@ func (r *HTTPRemote) ReadMany(ctx context.Context, versions []string) (Contents,
 	}
 	err := r.call(ctx, op, map[string]any{"versions": versions}, &out)
 	var re *RemoteError
-	if errors.As(err, &re) {
-		switch {
-		case re.Kind == ErrRefused:
-			var unknown, rest []string
-			for _, v := range versions {
-				if strings.Contains(re.Message, v) {
-					unknown = append(unknown, v)
-				} else {
-					rest = append(rest, v)
-				}
+	if errors.As(err, &re) && re.Kind == ErrRefused {
+		var unknown, rest []string
+		for _, v := range versions {
+			if strings.Contains(re.Message, v) {
+				unknown = append(unknown, v)
+			} else {
+				rest = append(rest, v)
 			}
-			if len(unknown) > 0 {
-				return Contents{Unknown: unknown, Rest: rest}, nil
-			}
-		case strings.Contains(re.Message, "no plugin registered"):
-			if _, lsErr := r.List(ctx, "", "go.mod"); lsErr == nil {
-				re.Kind = ErrTooOld
-			}
+		}
+		if len(unknown) > 0 {
+			return Contents{Unknown: unknown, Rest: rest}, nil
 		}
 	}
 	if err != nil {
-		return Contents{}, err
+		return Contents{}, r.notServed(ctx, err)
 	}
 	c := Contents{Files: make(map[string][]byte, len(out.Files)), Rest: out.Rest}
 	for v, b64 := range out.Files {
@@ -244,9 +237,49 @@ func (r *HTTPRemote) Drafts(ctx context.Context) ([]Draft, error) {
 	return ds, nil
 }
 
-// DeleteDraft implements Remote with git.worktrees.delete.
-func (r *HTTPRemote) DeleteDraft(ctx context.Context, draft string) error {
-	return r.call(ctx, "git.worktrees.delete", map[string]any{"worktree": draft}, nil)
+// DeleteDraft implements Remote with git.worktrees.delete. An older plugin ignores
+// expect_head and deletes all the same, so one that does not serve git.contains,
+// which came with it, is not asked to.
+func (r *HTTPRemote) DeleteDraft(ctx context.Context, draft, head string) error {
+	if _, err := r.Contains(ctx, head); err != nil {
+		return err
+	}
+	const op = "git.worktrees.delete"
+	var out struct {
+		Status string `json:"status"`
+		Head   string `json:"head"`
+	}
+	if err := r.call(ctx, op, map[string]any{"worktree": draft, "expect_head": head}, &out); err != nil {
+		return err
+	}
+	if out.Status == Moved {
+		return &RemoteError{Op: op, Kind: ErrChangedAgain, Message: "the draft is at " + out.Head}
+	}
+	return nil
+}
+
+// Contains implements Remote with git.contains.
+func (r *HTTPRemote) Contains(ctx context.Context, commit string) (bool, error) {
+	const op = "git.contains"
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := r.call(ctx, op, map[string]any{"commit": commit}, &out); err != nil {
+		return false, r.notServed(ctx, err)
+	}
+	return out.Status == "contained", nil
+}
+
+// notServed makes err ErrTooOld when it says that the server does not serve a handler
+// though its git plugin is there.
+func (r *HTTPRemote) notServed(ctx context.Context, err error) error {
+	var re *RemoteError
+	if errors.As(err, &re) && strings.Contains(re.Message, "no plugin registered") {
+		if _, lsErr := r.List(ctx, "", "go.mod"); lsErr == nil {
+			re.Kind = ErrTooOld
+		}
+	}
+	return err
 }
 
 // Publish implements Remote with git.publish.
