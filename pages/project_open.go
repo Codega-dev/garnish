@@ -288,7 +288,7 @@ func (d *Designer) confirmSwitchProject(doSwitch func()) {
 			return
 		}
 		for i := d.canvasTabs.Stack().Count() - 1; i >= 0; i-- {
-			if c, _ := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); c == nil || !c.IsDirty() {
+			if c, _ := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); c == nil || !d.tabUnsaved(c) {
 				continue
 			}
 			if err := d.saveCanvasAt(i); err != nil {

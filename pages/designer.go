@@ -558,7 +558,7 @@ func (d *Designer) Save(status notify.Func) {
 		return
 	}
 	c.MarkSaved()
-	d.refreshCanvasDirtyTab(d.canvasTabs.Active())
+	d.refreshDirtyTabs()
 	status.Success(saveTopic+path, "Saved "+d.shownPath(path))
 }
 
@@ -580,9 +580,7 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 		return
 	}
 	c.MarkSaved()
-	if d.canvasTabs != nil {
-		d.refreshCanvasDirtyTab(d.canvasTabs.Active())
-	}
+	d.refreshDirtyTabs()
 	status.Success(saveTopic+path, "Saved as "+d.shownPath(path))
 }
 
@@ -594,9 +592,19 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 		return 0, nil
 	}
 	stack := d.canvasTabs.Stack()
+	var order, sameFolder []int
 	for i := 0; i < stack.Count(); i++ {
-		c, _ := stack.PageAt(i).(*widgets.Canvas)
-		if c == nil || d.tabs != nil && !c.IsDirty() {
+		if c, _ := stack.PageAt(i).(*widgets.Canvas); c == nil {
+			continue
+		} else if d.tabs == nil || c.IsDirty() {
+			order = append(order, i)
+		} else {
+			sameFolder = append(sameFolder, i)
+		}
+	}
+	for n, i := range append(order, sameFolder...) {
+		c := stack.PageAt(i).(*widgets.Canvas)
+		if n >= len(order) && !d.variantsUnsaved(c) { // else no save so far wrote its variants
 			continue
 		}
 		path, err := d.nameCanvas(c, i)
@@ -608,7 +616,7 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 			continue
 		}
 		c.MarkSaved()
-		d.refreshCanvasDirtyTab(i)
+		d.refreshDirtyTabs()
 		saved++
 	}
 	return saved, failures

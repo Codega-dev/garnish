@@ -24,16 +24,34 @@ type tabEdits struct {
 	why error // why Mine is without the page, which then is in doc only; nil when it has it
 }
 
+// onlyVariants reports whether the page itself is as it is saved.
+func (e *tabEdits) onlyVariants() bool {
+	return e.why == nil && !slices.ContainsFunc(pagePaths(e.Base, e.Mine), func(p string) bool {
+		return filepath.Base(p) != variantio.FileName && !pageFiles(e.Base).same(e.Mine, p)
+	})
+}
+
 // takeEdits returns the edits of all tabs; closing those is up to the caller. No file is
 // another one afterwards. project is the open project's folder, nil for none.
 func (d *Designer) takeEdits(project *string) []tabEdits {
 	var out []tabEdits
+	variantsTouched()
+	left := slices.Clone(unsavedVariants)
+	take := func(c *widgets.Canvas) {
+		out = append(out, d.editsOf(c, project))
+		left = slices.DeleteFunc(left, func(dir string) bool { return dir == folderOf(c) })
+	}
 	d.eachCanvas(func(_ int, c *widgets.Canvas) {
 		if c.IsDirty() {
-			out = append(out, d.editsOf(c, project))
+			take(c)
 		}
 	})
 	slices.Reverse(out)
+	d.eachCanvas(func(_ int, c *widgets.Canvas) {
+		if slices.Contains(left, folderOf(c)) { // variants go with a page of their folder
+			take(c)
+		}
+	})
 	return out
 }
 
@@ -66,9 +84,11 @@ func (d *Designer) editsOf(c *widgets.Canvas, project *string) tabEdits {
 			return err
 		}
 		// As saveDoc, without what that does to other files.
-		page, err := gowrite.Build(path, e.doc, d.registry, pkg)
-		if err == nil {
-			err = os.WriteFile(path, page, 0o644)
+		if e.New || c.IsDirty() {
+			var page []byte
+			if page, err = gowrite.Build(path, e.doc, d.registry, pkg); err == nil {
+				err = os.WriteFile(path, page, 0o644)
+			}
 		}
 		_, noModels := modelemit.SaveAll(filepath.Join(dir, modelsDir), e.doc)
 		err = errors.Join(err, noModels, writeProjectVariants(dir, pkg))
@@ -115,7 +135,7 @@ func (d *Designer) restoreEdits(e tabEdits) (err error) {
 		defer func() { _ = os.RemoveAll(root) }()
 	}
 	path := filepath.Join(root, e.Page)
-	if c := d.canvasOf(path); c != nil && c.IsDirty() {
+	if c := d.canvasOf(path); c != nil && d.tabUnsaved(c) {
 		return errors.New("its tab has other edits")
 	}
 	return d.tabs.step(func() (err error) {
@@ -145,7 +165,7 @@ func (d *Designer) restoreEdits(e tabEdits) (err error) {
 		if e.Project == nil {
 			doc, err = d.readLoose(path, doc)
 		} else {
-			read, variants, no := d.readPage(c, path)
+			read, variants, no := d.readPage(path)
 			if e.why == nil {
 				doc, err = read, no
 			}
@@ -158,14 +178,16 @@ func (d *Designer) restoreEdits(e tabEdits) (err error) {
 			d.removeCanvas(c)
 			return err
 		}
-		before := c.Doc().Clone()
-		c.Reset(doc)
-		c.RecordSnapshot(before, "Edits from before")
-		c.FireMutate()
-		d.refreshCanvasDirtyTab(d.canvasIndex(c))
+		if before := c.Doc().Clone(); !e.onlyVariants() {
+			c.Reset(doc)
+			c.RecordSnapshot(before, "Edits from before")
+			c.FireMutate()
+		}
+		d.refreshDirtyTabs()
 		if c == d.canvas {
 			d.activateCanvasTab(d.canvasTabs.Active())
 		}
+		d.frontVariants()
 		return nil
 	})
 }
@@ -185,6 +207,7 @@ func (d *Designer) readLoose(path string, doc *models.Document) (*models.Documen
 		loadedVariantsDir = open
 		variantFolders[open] = folderVariants{file: variantFolders[open].file}
 		delete(variantFolders, dir)
+		variantsTouched()
 	}
 	if doc != nil {
 		return doc, nil
@@ -195,6 +218,9 @@ func (d *Designer) readLoose(path string, doc *models.Document) (*models.Documen
 // dropEdits gives the edits of all tabs up, because the person said so. A tab that has no
 // file closes.
 func (d *Designer) dropEdits() {
+	for _, dir := range slices.Clone(unsavedVariants) {
+		dropVariants(dir)
+	}
 	d.eachCanvas(func(i int, c *widgets.Canvas) {
 		switch {
 		case !c.IsDirty():
@@ -204,6 +230,7 @@ func (d *Designer) dropEdits() {
 			d.removeCanvasTab(i)
 		}
 	})
+	d.refreshDirtyTabs()
 	d.tabs.look(d)
 }
 

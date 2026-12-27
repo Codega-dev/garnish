@@ -810,7 +810,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	if path == "" {
 		doc = models.New()
 	} else {
-		dd, fresh, err := d.readPage(nil, path)
+		dd, fresh, err := d.readPage(path)
 		if err != nil {
 			d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Error, Text: "Open failed: " + err.Error()})
 			if d.openAlert != nil {
@@ -946,6 +946,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 		return
 	}
 	d.canvas = c
+	d.frontVariants()
 	d.activeDocChanged.Publish(ActiveDocEvent{Doc: c.Doc(), Path: c.Path})
 	if d.signalConnector != nil {
 		d.signalConnector.UpdateDocument(c.Doc())
@@ -1176,7 +1177,7 @@ func (d *Designer) closeCanvasTab(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
-	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && c.IsDirty() {
+	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && d.closeLoses(c) {
 		d.confirmCloseCanvasTab(c)
 		return
 	}
@@ -1240,9 +1241,15 @@ func (d *Designer) refreshCanvasDirtyTab(idx int) {
 		return
 	}
 	if b := d.canvasTabs.TabBadge(idx); b != nil {
-		b.SetVisible(c.IsDirty())
+		b.SetVisible(d.tabUnsaved(c))
 		d.canvasTabs.Repaint()
 	}
+}
+
+// refreshDirtyTabs is refreshCanvasDirtyTab for all tabs: those of one folder share its
+// variants.
+func (d *Designer) refreshDirtyTabs() {
+	d.eachCanvas(func(i int, _ *widgets.Canvas) { d.refreshCanvasDirtyTab(i) })
 }
 
 func (d *Designer) populateInspector(slot core.Widget) {
@@ -1516,11 +1523,17 @@ func (d *Designer) populateVariants(slot core.Widget) {
 		// the project dirty (so Ctrl+S persists it) but is NOT on the canvas undo
 		// stack — the live catalog registry is the single source of truth.
 		if d.canvas != nil {
+			page := d.canvas.IsDirty()
 			d.canvas.FireMutate()
+			if d.tabs != nil && !page {
+				d.canvas.MarkSaved() // the variants are counted, see variantsUnsaved
+			}
 			// Rebuild the selected widget so it re-applies the edited variant
 			// — a per-row condition previews on the canvas table at once.
 			d.canvas.RefreshSelectedWidget()
 		}
+		variantsTouched()
+		d.refreshDirtyTabs()
 		// A Show-list edit changes which fields/styles the inspector surfaces for
 		// the selected instance. The inspector's Fields/Style trees page from the
 		// live catalog, so re-seed the current selection to re-run that filter now

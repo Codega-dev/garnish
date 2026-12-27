@@ -235,7 +235,7 @@ func mergePageFiles(base, mine, theirs pageFiles, keep bool) (out pageFiles, cla
 func (t *tabFiles) look(d *Designer) {
 	busy := map[string]bool{}
 	d.eachCanvas(func(_ int, c *widgets.Canvas) {
-		if c.Path != "" && c.IsDirty() {
+		if c.Path != "" && d.tabUnsaved(c) {
 			busy[c.Path] = true
 			busy[filepath.Join(filepath.Dir(c.Path), modelsDir)] = true
 			busy[filepath.Join(filepath.Dir(c.Path), variantio.FileName)] = true
@@ -333,11 +333,11 @@ func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, mine bool) 
 	if err != nil {
 		return err
 	}
+	variantsSaved(filepath.Dir(path))
 	if merged {
 		return d.reloadCanvas(c)
 	}
 	d.tabs.opened(c, true)
-	variantsSaved(filepath.Dir(path))
 	return nil
 }
 
@@ -348,7 +348,7 @@ func (d *Designer) reloadCanvas(c *widgets.Canvas) error {
 
 // reloadPage is reloadCanvas within a step.
 func (d *Designer) reloadPage(c *widgets.Canvas) error {
-	doc, variants, err := d.readPage(c, c.Path)
+	doc, variants, err := d.readPage(c.Path)
 	if err != nil {
 		return err
 	}
@@ -358,23 +358,20 @@ func (d *Designer) reloadPage(c *widgets.Canvas) error {
 	if c == d.canvas {
 		d.activateCanvasTab(d.canvasTabs.Active())
 	}
+	d.frontVariants()
 	return nil
 }
 
-// readPage loads the page at path for the tab c, nil for a new one. The catalog gets the
-// variants of its folder as the file has them. But when another tab there has edits, they
-// may be of the variants, which all tabs share: then those stay, and variants is false.
-func (d *Designer) readPage(c *widgets.Canvas, path string) (doc *models.Document, variants bool, err error) {
+// readPage loads the page at path. The catalog gets the variants of its folder as the file
+// has them. But unsaved ones stay, and variants is false.
+func (d *Designer) readPage(path string) (doc *models.Document, variants bool, err error) {
 	if d.tabs == nil {
 		doc, err = openDoc(path, d.registry)
 		return doc, true, err
 	}
-	variants = true
 	dir := filepath.Dir(path)
-	was, known := variantFolders[dir]
-	d.eachCanvas(func(_ int, other *widgets.Canvas) {
-		variants = variants && (!known || other == c || !other.IsDirty() || other.Path != "" && filepath.Dir(other.Path) != dir)
-	})
+	was := variantFolders[dir]
+	variants = !slices.Contains(unsavedVariants, dir)
 	before := append(madeVariants(), variantsOf(dir)...)
 	unregisterVariants(dir) // else those stay that are not in the file any more
 	doc, err = openDoc(path, d.registry)
@@ -382,6 +379,7 @@ func (d *Designer) readPage(c *widgets.Canvas, path string) (doc *models.Documen
 		unregisterVariants(dir)
 		_ = variantio.RegisterAll(before)
 		variantFolders[dir] = folderVariants{file: was.file}
+		variantsTouched()
 	}
 	return doc, variants, err
 }
@@ -407,6 +405,9 @@ func (d *Designer) filesChanged(changed []projectsync.FileChange) {
 			return
 		}
 		if !exists(c.Path) {
+			if d.closeLoses(c) { // the variants
+				return
+			}
 			d.removeCanvasTab(i)
 			d.statusChanged.Publish(notify.Note{Topic: openTopic + c.Path, Kind: notify.Info,
 				Text: "Closed " + filepath.Base(c.Path) + ": it is not in this version of the project."})

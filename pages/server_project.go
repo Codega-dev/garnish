@@ -15,6 +15,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/authstate"
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
@@ -1227,19 +1228,24 @@ func (p *ServerProject) settle(mine bool) {
 // settleSave ends a save that was refused: mine saves over the parts that clash, else
 // the tab shows what is there and its edits go.
 func (p *ServerProject) settleSave(mine bool) {
-	d, c := p.shell.designer, p.filed.tab
+	d, c, clash := p.shell.designer, p.filed.tab, p.filed.clash
 	p.closeFiles()
 	var err error
 	if mine {
 		if err = d.writeServerCanvas(c, c.Path, true); err == nil {
 			c.MarkSaved()
 		}
-	} else if exists(c.Path) {
-		err = d.reloadCanvas(c)
 	} else {
-		d.removeCanvas(c)
+		if slices.ContainsFunc(clash.clashes, func(s saveClash) bool { return path.Base(s.path) == variantio.FileName }) {
+			dropVariants(folderOf(c))
+		}
+		if exists(c.Path) {
+			err = d.reloadCanvas(c)
+		} else {
+			d.removeCanvas(c)
+		}
 	}
-	d.eachCanvas(func(i int, _ *widgets.Canvas) { d.refreshCanvasDirtyTab(i) })
+	d.refreshDirtyTabs()
 	text := ""
 	if err != nil {
 		text = "Save failed: " + err.Error()

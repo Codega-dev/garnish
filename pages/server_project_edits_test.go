@@ -128,7 +128,7 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 	root, page := w.server.seam.root, w.omni.Files("")[entryPage]
 	w.edit(homeLabel, "Mine")
 	w.untitled("Begun")
-	catalog.RegisterVariant(catalog.Variant{Base: "Label", Name: "AnnsOwn"})
+	w.editVariant("")
 	w.d.closeCanvasTab(0)
 	if len(overlay.Widgets()) != 1 {
 		t.Fatal("no question about the tab")
@@ -389,6 +389,119 @@ func (w *web) confirm() *dialogs.Dialog {
 	return nil
 }
 
+// editVariant is an edit in the Variants tab.
+func (w *web) editVariant(summary string) {
+	catalog.RegisterVariant(catalog.Variant{Base: "Label", Name: "AnnsOwn", Summary: summary})
+	w.d.variantsPanel.OnChange()
+}
+
+func variantSummary() string {
+	if v, ok := glimcat.LookupVariant("Label", "AnnsOwn"); ok {
+		return v.Summary
+	}
+	return "none"
+}
+
+// Variants are unsaved on their own account: it says so, and nothing loses them, when no page
+// has edits. They count for the folder they are of, not for the tab in front.
+func TestServerProject_UnsavedVariants(t *testing.T) {
+	overlays(t)
+	w := newWeb(t)
+	page := w.omni.Files("")[entryPage]
+	w.omni.Push("", map[string]string{"lab/screens/a.glimmer.go": strings.Replace(strings.Replace(page, "mainWidget *MainWidget", "mainWidget *A", 1), "package pages", "package screens", 1)})
+	w.signIn("ann")
+	w.openLab()
+	c := w.entry()
+	marked := func() (out []string) {
+		w.d.eachCanvas(func(i int, c *widgets.Canvas) {
+			if w.d.canvasTabs.TabBadge(i).IsVisible() {
+				out = append(out, filepath.Base(filepath.Dir(c.Path)))
+			}
+		})
+		return out
+	}
+	inFile := func(dir, summary string) {
+		t.Helper()
+		b, _ := os.ReadFile(filepath.Join(w.d.projectRoot, dir, variantio.FileName))
+		if !strings.Contains(string(b), `Summary: "`+summary+`"`) {
+			t.Errorf("%s has not %q:\n%s", dir, summary, b)
+		}
+	}
+	unsaved := func(when string) {
+		t.Helper()
+		w.Update()
+		if labels := w.d.DirtyCanvasLabels(); c.IsDirty() || !w.MainPage.HasUnsavedChanges() || !w.unsaved || len(labels) != 1 || labels[0] != "variants of pages" {
+			t.Errorf("%s: the page is dirty %v, the browser is told %v, the names are %q", when, c.IsDirty(), w.unsaved, labels)
+		}
+		if got := marked(); len(got) != 1 || got[0] != "pages" {
+			t.Errorf("%s: marked are %q", when, got)
+		}
+	}
+
+	before := c.Doc().Clone()
+	w.edit(homeLabel, "Mine")
+	c.RecordSnapshot(before)
+	w.editVariant("one")
+	c.Undo()
+	unsaved("after Undo")
+	w.d.closeCanvasTab(0)
+	w.confirm().Close() // it is the only tab of the folder
+	if n, failures := w.d.SaveAllCanvases(); n != 1 || len(failures) > 0 {
+		t.Errorf("Save All saved %d, %q", n, failures)
+	}
+	inFile("pages", "one")
+	if w.MainPage.HasUnsavedChanges() || len(marked()) > 0 {
+		t.Errorf("unsaved after Save All: %q, marked %q", w.d.DirtyCanvasLabels(), marked())
+	}
+
+	// They are held for the person as the edits of a page are.
+	w.editVariant("two")
+	w.signIn2("bea")
+	w.nothingOf("ann")
+	w.signIn2("ann")
+	if c = w.entry(); c == nil || variantSummary() != "two" {
+		t.Fatalf("ann has the page %v and the variant %q", c, variantSummary())
+	}
+	unsaved("back again")
+	inFile("pages", "one")
+
+	// Each folder has its own; what is edited is those of the tab in front.
+	screen := filepath.Join(w.d.projectRoot, "screens/a.glimmer.go")
+	w.d.OpenCanvasTab(screen)
+	unsaved("beside another folder")
+	if got := variantSummary(); got != "none" {
+		t.Errorf("the other folder shows the variant %q", got)
+	}
+	w.d.OpenCanvasTab(c.Path)
+	if got := variantSummary(); got != "two" {
+		t.Errorf("back in front, the page has the variant %q", got)
+	}
+	w.editVariant("three")
+	unsaved("in front again")
+	w.d.OpenCanvasTab(screen)
+	w.editVariant("of the screens")
+	if got := marked(); len(got) != 2 || c.IsDirty() || w.d.canvasOf(screen).IsDirty() {
+		t.Errorf("marked are %q", got)
+	}
+	if n, failures := w.d.SaveAllCanvases(); n != 2 || len(failures) > 0 {
+		t.Errorf("Save All saved %d, %q", n, failures)
+	}
+	inFile("pages", "three")
+	inFile("screens", "of the screens")
+
+	// Discarding takes them back.
+	w.editVariant("four")
+	w.d.closeCanvasTab(w.d.canvasIndex(w.d.canvasOf(screen)))
+	core.FindByID(w.confirm(), "canvas-close-discard").(*inputs.Button).TriggerClick()
+	if w.d.HasUnsavedChanges() || w.d.canvasOf(screen) != nil {
+		t.Errorf("after Discard: unsaved %q", w.d.DirtyCanvasLabels())
+	}
+	w.d.OpenCanvasTab(screen)
+	if got := variantSummary(); got != "of the screens" {
+		t.Errorf("after Discard the variant is %q", got)
+	}
+}
+
 // The variants of a folder are shared by its tabs. What one tab changed in them stays when
 // another tab is loaded, and it is kept with that tab's edits.
 func TestServerProject_EditsOfVariants(t *testing.T) {
@@ -400,6 +513,7 @@ func TestServerProject_EditsOfVariants(t *testing.T) {
 		}
 		return string(src)
 	}
+	summary := variantSummary
 	theirs := strings.Replace(file("theirs"), "package screens", "package pages", 1)
 	page := w.omni.Files("")[entryPage]
 	a := strings.Replace(strings.Replace(page, "mainWidget *MainWidget", "mainWidget *A", 1), "package pages", "package screens", 1)
@@ -407,21 +521,13 @@ func TestServerProject_EditsOfVariants(t *testing.T) {
 		"lab/screens/" + variantio.FileName: file("server"), "lab/pages/" + variantio.FileName: theirs})
 	w.signIn("ann")
 	w.openLab()
-	summary := func() string {
-		for _, v := range catalog.CustomVariants() {
-			if v.Name == "AnnsOwn" {
-				return v.Summary
-			}
-		}
-		return "none"
-	}
 	dir := filepath.Join(w.d.projectRoot, "screens")
 	w.d.OpenCanvasTab(filepath.Join(dir, "a.glimmer.go"))
 	if summary() != "server" {
 		t.Fatalf("the variant is %q", summary())
 	}
 	w.edit(homeLabel, "Mine")
-	catalog.RegisterVariant(catalog.Variant{Base: "Label", Name: "AnnsOwn", Summary: "mine"})
+	w.editVariant("mine")
 	w.d.OpenCanvasTab(filepath.Join(dir, "b.glimmer.go"))
 	if err := w.d.reloadCanvas(w.d.canvas); err != nil || summary() != "mine" {
 		t.Fatalf("another tab made the variant %q, %v", summary(), err)
