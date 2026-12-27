@@ -496,6 +496,8 @@ type Canvas struct {
 	// construction; the Canvas treats it as opaque metadata so it can
 	// answer "which file am I?" without the host maintaining a parallel map.
 	Path     string
+	overlay  *inputs.DrawOverlay // hosts the document root; see canvas_overlay.go
+	host     *rootOverlayHost    // presents the root at the overlay's size
 	registry *catalog.Registry
 	doc      *models.Document
 	nodes    []*CanvasNode
@@ -840,6 +842,7 @@ func NewCanvas(reg *catalog.Registry, doc *models.Document, onSelect func(string
 		onSelect:   onSelect,
 		onMutate:   onMutate,
 	}
+	c.SetSelf(c)
 	c.Build()
 	c.history = undo.New(c)
 	c.savedSnap = doc.Clone()
@@ -983,6 +986,7 @@ func NewCanvas(reg *catalog.Registry, doc *models.Document, onSelect func(string
 		cn.Base().Hints.StretchH = 1
 		cn.Base().Hints.StretchV = 1
 	}
+	c.ensureOverlay()
 	return c
 }
 
@@ -4723,7 +4727,9 @@ func (c *Canvas) Reset(doc *models.Document) {
 	c.savedSplitRatios = nil
 	c.savedWrapperMin = nil
 	c.dropExpandID = ""
-	// Re-create the BaseWidget's children slice from scratch.
+	// Re-create the BaseWidget's children slice from scratch, keeping
+	// the overlay itself for re-wrapping the fresh root.
+	c.detachOverlay()
 	c.BaseWidget.ClearChildren()
 	// Materialize doc.Root itself as the single top-level canvas node so the
 	// document always has exactly one root visible on the canvas. Force
@@ -4731,6 +4737,7 @@ func (c *Canvas) Reset(doc *models.Document) {
 	if cn := c.materializeNode(&doc.Root, ""); cn != nil {
 		forceRootFill(cn)
 	}
+	c.ensureOverlay()
 	// Card radios upgrade to a dense set of per-option Container nodes so every
 	// card is a real droppable container. A no-op for docs that already carry
 	// them (round-tripped saves), so no spurious diff on a plain load.
