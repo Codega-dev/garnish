@@ -26,7 +26,8 @@ For whoever runs the omni server:
 - omni with commit `9673fb1` (December 2026) or later. Its git plugin has `git.contains`
   and checks `expect_head` in `git.worktrees.delete`. With an older one projects open,
   save and publish, but discarding a draft is refused, because that plugin would delete
-  whatever somebody else has added meanwhile.
+  whatever somebody else has added meanwhile. `git.log` has to be there as well. It is
+  asked only after a send that got no answer.
 - The role `git_reader` to open projects, `git_writer` to save, publish and discard.
 - After an update of omni, a group's git roles may still be the ones from before. People
   are then refused what is new (403, "Your account may not do this"), discarding for
@@ -56,11 +57,17 @@ storage never runs on the UI goroutine: there the page would hang.
 **invariant:** a copy is erased only when it is mounted and stored and nothing is in it
 that the server lacks (`Kept`), or when the person agreed to lose that. One that could not
 be read, or that is in memory only, is never erased without a word.
-  What decides between keeping and erasing is a fresh look at the files of every project
-  (`Engine.Unsent`, `projectsync.Unsent`), never the last status: that one is old while a
-  call waits for a server that does not answer. From that look on `Host.Exclusive` refuses
-  what the page would still save (`ErrLeaving`). Signing in as somebody else goes the same
-  way.
+
+What decides between keeping and erasing is a fresh look at the files of every project
+(`Engine.Unsent`, `projectsync.Unsent`), never the last status: that one is old while a
+call waits for a server that does not answer. If the look fails, the copy is kept. From that
+look on `Host.Exclusive` refuses what the page would still save (`ErrLeaving`). Signing in as
+somebody else goes the same way.
+
+**invariant:** what `Host.SignOut` reports as kept is in the browser's storage when it returns
+(`Storage.Flush`), and so is the engine's state after each of its calls. `Host.AddEdits` waits
+for the same, and `State.Storage` says if the browser stored nothing. The page may go away right after. For anything else, `session.json` in `/home` for
+example, call `projectfs.Flush` before a page is loaded again.
 
 ## One shell for each sign-in
 

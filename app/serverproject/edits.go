@@ -36,7 +36,8 @@ type Edits struct {
 
 func (h *Host) editsFile() string { return filepath.Join(h.cfg.Storage.Root, "edits.json") }
 
-// AddEdits puts edits of user into their copy. It blocks.
+// AddEdits puts edits of user into their copy. It blocks. They are stored when it returns,
+// so that the page may go away, unless State.Storage says that the browser stores nothing.
 //
 // **On error:** ErrNoCopy: the copy that is there is not theirs. Nothing was added.
 func (h *Host) AddEdits(ctx context.Context, user string, edits []Edits) error {
@@ -55,11 +56,17 @@ func (h *Host) AddEdits(ctx context.Context, user string, edits []Edits) error {
 	if err != nil {
 		return err
 	}
-	return h.writeEdits(append(have, edits...))
+	if err := h.writeEdits(append(have, edits...)); err != nil {
+		return err
+	}
+	_ = h.stored(ctx)
+	h.update(func() {}) // State.Storage
+	return nil
 }
 
 // TakeEdits calls take for the edits in the copy that is there, and removes those that it
-// took. It returns at once, so the UI may call it, but not while SignIn or SignOut run.
+// took. It returns at once, so the UI may call it, but not while SignIn or SignOut run. If
+// the page goes away right then, they may be offered once more.
 func (h *Host) TakeEdits(take func(Edits) bool) error {
 	if h.State().User == "" {
 		return nil

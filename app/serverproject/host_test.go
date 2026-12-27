@@ -33,8 +33,9 @@ type shelf struct {
 	user   string
 	erased []string
 	unsent bool
-	memory atomic.Bool // the browser stores nothing
-	busy   error       // what Mount answers
+	memory atomic.Bool  // the browser stores nothing
+	busy   error        // what Mount answers
+	flush  func() error // what Flush does, nil for nothing
 }
 
 func (s *shelf) storage() Storage {
@@ -69,6 +70,12 @@ func (s *shelf) storage() Storage {
 			s.erased = append(s.erased, s.user)
 			s.user, s.unsent = "", false
 			return os.RemoveAll(s.root)
+		},
+		Flush: func(context.Context) error {
+			if s.flush == nil {
+				return nil
+			}
+			return s.flush()
 		},
 		SetUnsent: func(yes bool) {
 			s.mu.Lock()

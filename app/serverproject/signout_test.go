@@ -137,3 +137,38 @@ func TestExclusive_WhileSigningOut(t *testing.T) {
 		t.Errorf("signed in again: %v", err)
 	}
 }
+
+// The page goes away as soon as SignOut or AddEdits returns. A browser takes a moment to
+// store what was written, and may find only then that it has no room.
+func TestStoredWhenThePageGoes(t *testing.T) {
+	t.Run("edits", func(t *testing.T) {
+		r := newRig(t).in("ann")
+		stored := ""
+		r.shelf.flush = func() error {
+			b, err := os.ReadFile(r.shelf.root + "/edits.json")
+			stored = string(b)
+			return err
+		}
+		r.must(r.AddEdits(bg, "ann", []Edits{{Page: "a page"}}))
+		if !strings.Contains(stored, "a page") {
+			t.Errorf("AddEdits returned, and the browser has %q", stored)
+		}
+	})
+	t.Run("no room", func(t *testing.T) {
+		r := newRig(t).in("ann").openAt("a")
+		r.hang()
+		r.edit("a", "two\n")
+		r.shelf.flush = func() error { return errors.New("the browser's storage is full") }
+		kept, err := r.SignOut(soon(t), false)
+		if kept.Changes != 1 || !errors.Is(err, ErrNotKept) || !strings.Contains(err.Error(), "full") {
+			t.Fatalf("kept %+v, %v", kept, err)
+		}
+		if s := r.State(); s.User != "ann" || s.Project == nil || r.page("a") != "two\n" {
+			t.Errorf("after the refusal: %+v, %q", s, r.page("a"))
+		}
+		r.shelf.flush = nil
+		if kept, err := r.SignOut(soon(t), false); kept.Changes != 1 || err != nil || len(r.shelf.erased) > 0 {
+			t.Errorf("with room again: kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+		}
+	})
+}

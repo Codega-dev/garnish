@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -21,12 +22,13 @@ import (
 )
 
 // Storage is where the browser keeps a person's copy: app/projectfs, or a folder in a
-// test. Its functions have the terms of projectfs. Swap may be nil on a disk.
+// test. Its functions have the terms of projectfs. Swap and Flush may be nil on a disk.
 type Storage struct {
 	Root       string
 	Mount      func(ctx context.Context, user string) error
 	Unmount    func(ctx context.Context) error
 	Erase      func(ctx context.Context) error
+	Flush      func(ctx context.Context) error
 	Swap       func(tmp, path string, old fs.FileInfo) (bool, error)
 	SetUnsent  func(bool)
 	Persistent func() bool
@@ -37,7 +39,7 @@ type Storage struct {
 // Browser is the storage of the browser build.
 func Browser() Storage {
 	return Storage{Root: projectfs.Root, Mount: projectfs.Mount, Unmount: projectfs.Unmount, Erase: projectfs.Erase,
-		Swap: projectfs.Swap, SetUnsent: projectfs.SetUnsent, Persistent: projectfs.Persistent,
+		Flush: projectfs.Flush, Swap: projectfs.Swap, SetUnsent: projectfs.SetUnsent, Persistent: projectfs.Persistent,
 		LastError: projectfs.LastError, OnStatus: projectfs.OnStatus}
 }
 
@@ -244,7 +246,8 @@ func (k Kept) Any() bool { return k.Changes > 0 || len(k.Ignored) > 0 }
 
 // SignOut sends what can be sent and takes the person's copy away. When kept is Any, the
 // copy is stored for the next time they sign in, else it is erased. With lose it is erased
-// in any case. It blocks.
+// in any case. It blocks. The page may go away as soon as it returns: the copy is stored or
+// erased by then.
 //
 // **On error:** ErrNotKept: the browser would not store what is kept. It is all there still,
 // and the project is open, unless a file was written in the very last moment.
@@ -268,18 +271,23 @@ func (h *Host) signOut(ctx context.Context, lose bool) (kept Kept, err error) {
 	// answer. So the files are looked at, and what is saved from here on is refused.
 	h.update(func() { h.leaving = true })
 	defer h.update(func() { h.leaving = false })
-	notKept := func() bool {
-		return kept.Any() && !lose && (h.cfg.Storage.LastError() != nil || !h.cfg.Storage.Persistent())
+	notKept := func() error {
+		if lose || !kept.Any() {
+			return nil
+		}
+		return h.stored(ctx)
 	}
-	if kept = h.unsent(); notKept() {
-		return kept, ErrNotKept
+	kept = h.unsent()
+	if err := notKept(); err != nil {
+		return kept, err
 	}
 	last := h.State().Project
 	h.close()
 	if last != nil {
 		// Not everybody who writes files goes through Exclusive.
-		if kept = h.unsent(last.Folder); notKept() {
-			return kept, ErrNotKept
+		kept = h.unsent(last.Folder)
+		if err := notKept(); err != nil {
+			return kept, err
 		}
 	}
 	// What is in memory only is not all that the browser may have of this person.
@@ -294,6 +302,28 @@ func (h *Host) signOut(ctx context.Context, lose bool) (kept Kept, err error) {
 		}
 	})
 	return kept, err
+}
+
+// stored waits until the copy, as it is now, will be there after the page is gone.
+//
+// **On error:** ErrNotKept, with the browser's reason.
+func (h *Host) stored(ctx context.Context) error {
+	var err error
+	if h.cfg.Storage.Flush != nil {
+		err = h.cfg.Storage.Flush(ctx)
+	}
+	if err == nil {
+		err = h.cfg.Storage.LastError()
+	}
+	switch {
+	case err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()):
+		return err
+	case err != nil:
+		return fmt.Errorf("%w: %w", ErrNotKept, err)
+	case !h.cfg.Storage.Persistent():
+		return ErrNotKept
+	}
+	return nil
 }
 
 // send sends the open project's changes, unless they are held because the draft they
@@ -425,7 +455,7 @@ func (h *Host) root(folder string) string {
 func (h *Host) syncConfig(folder string) projectsync.Config {
 	root := h.root(folder)
 	cfg := projectsync.Config{Root: root, State: root + ".json", Server: h.cfg.Server, Project: folder,
-		DraftName: path.Base("/" + folder), Remote: h.remote, Swap: h.cfg.Storage.Swap,
+		DraftName: path.Base("/" + folder), Remote: h.remote, Swap: h.cfg.Storage.Swap, Stored: h.cfg.Storage.Flush,
 		Busy: func(p string) bool { return h.cfg.Busy(filepath.Join(root, filepath.FromSlash(p))) }}
 	if h.cfg.Tune != nil {
 		h.cfg.Tune(&cfg)
