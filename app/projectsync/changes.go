@@ -192,7 +192,8 @@ func (e *Engine) changes() *changeSet {
 }
 
 // holdMoves keeps back the removal of a file that moved to where it cannot be sent
-// now (a conflict, say): the server would have it nowhere.
+// now (a conflict, say), and what replaces it in its old place: the server would have
+// it nowhere.
 func (e *Engine) holdMoves(c *changeSet) {
 	sent, held := map[string]bool{}, map[string]string{}
 	for _, ch := range c.send {
@@ -205,7 +206,7 @@ func (e *Engine) holdMoves(c *changeSet) {
 	}
 	c.send = slices.DeleteFunc(c.send, func(ch change) bool {
 		to := held[ch.base]
-		if ch.version != "" || to == "" {
+		if to == "" {
 			return false
 		}
 		c.why[ch.path] = "it moved to " + to + ", which has to be sent first"
@@ -376,7 +377,7 @@ const modelsFolder = "models"
 // units groups send by what the draft should have together, as indices in order.
 // One save of a page writes files of the page's folder and of the models folder in
 // it. Which page a model is for is not known here, so all of the folder is a unit.
-// So are both places of a file that moved, and a removal with what needs its room.
+// So are both places of a file that moved, also when its old one is taken, and a removal with what needs its room.
 //
 // The units come in the order in which a commit each leaves the draft usable: those
 // with a .gitignore first, else by their first change.
@@ -413,11 +414,11 @@ func units(send []change) [][]int {
 		}
 	}
 	for i, c := range send {
+		if j, ok := written[c.base]; ok {
+			join(i, j)
+		}
 		inTheWay := removals // a file where c's folder comes
 		if c.version == "" {
-			if j, ok := written[c.base]; ok {
-				join(i, j)
-			}
 			inTheWay = writes // the other way round
 		}
 		eachFolder(c.path, func(d string) {

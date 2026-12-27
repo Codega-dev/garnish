@@ -122,6 +122,8 @@ func TestFirstPart_KeepsTogether(t *testing.T) {
 		{"a page and its model", []change{write("a/x", "1"), write("b/x", "2"), write("c/models/m", "3"), write("c/x", "4")}, "a/x b/x, c/models/m c/x"},
 		{"a file that moved", []change{write("a/x", "1"), write("b/x", "2"), write("c/x", "3"), write("d/x", "4"), {path: "e/x", base: "4"}},
 			"a/x b/x c/x, d/x e/x"},
+		{"a file that moved, and another in its place", []change{{path: "a/x", version: "5", base: "4", size: big}, write("b/x", "2"), write("c/x", "3"), write("d/x", "4")},
+			"a/x b/x d/x, c/x"},
 		{"a file where a folder comes", []change{{path: "d", base: "9"}, write("a/x", "1"), write("b/x", "2"), write("d/e/x", "3"), write("d/x", "4")},
 			"d a/x d/e/x d/x, b/x"},
 		{"a folder where a file comes", []change{{path: "d/x", base: "9"}, write("a/x", "1"), write("b/x", "2"), write("c/x", "3"), write("d", "4")},

@@ -261,22 +261,35 @@ func TestLostFolder_FlushLoadsIt(t *testing.T) {
 // A file moved to where the server has another one, which is a conflict. Until
 // that is resolved the server keeps the file where it was: its only other copy is
 // in this folder. (TestRandomLosses/20466)
+//
+// The same when a new file is in its old place, which replaces it there.
+// (TestRandomLosses/61721)
 func TestMoveOntoAConflict(t *testing.T) {
-	repo := newFakeRepo(map[string]string{"a": "moves", "b": "b"})
-	c := newClient(t, repo, "").open()
-	repo.push("", one("to", "theirs"))
-	if err := os.Rename(c.path("a"), c.path("to")); err != nil {
-		t.Fatal(err)
+	for name, want := range map[string]map[string]string{
+		"moved":              {"to": "moves", "b": "b"},
+		"moved and replaced": {"to": "moves", "b": "b", "a": "new"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := newFakeRepo(map[string]string{"a": "moves", "b": "b"})
+			c := newClient(t, repo, "").open()
+			repo.push("", one("to", "theirs"))
+			if err := os.Rename(c.path("a"), c.path("to")); err != nil {
+				t.Fatal(err)
+			}
+			if want["a"] != "" {
+				c.write("a", want["a"])
+			}
+			var unsent *UnsentError
+			if err := c.e.Flush(bg); !errors.As(err, &unsent) || len(unsent.Files) != 2 || len(repo.drafts) != 0 {
+				t.Fatalf("Flush = %v, drafts %v", err, repo.drafts)
+			}
+			if err := c.e.Resolve(bg, "to", Mine); err != nil {
+				t.Fatal(err)
+			}
+			c.flush()
+			same(t, "draft", repo.files(onlyDraft(t, repo)), want)
+		})
 	}
-	var unsent *UnsentError
-	if err := c.e.Flush(bg); !errors.As(err, &unsent) || len(unsent.Files) != 2 || len(repo.drafts) != 0 {
-		t.Fatalf("Flush = %v, drafts %v", err, repo.drafts)
-	}
-	if err := c.e.Resolve(bg, "to", Mine); err != nil {
-		t.Fatal(err)
-	}
-	c.flush()
-	same(t, "draft", repo.files(onlyDraft(t, repo)), map[string]string{"to": "moves", "b": "b"})
 }
 
 // answerOffline has the person say that the files were lost while the server is
