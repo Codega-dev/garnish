@@ -2,8 +2,12 @@
 
 The Plugins page is the operator's roster: which plugins are connected,
 what they announced, and what the server lets them do. The Access tab
-covers the permission half: the declared manifest and what of it is
+covers the permission half: what the plugin asks for and what of it is
 granted, the role templates, and enabling the plugin for a group.
+
+A head row above both columns holds **Access requests (n)**: every open
+request, from plugins and people alike ([access-requests](access-requests.md)).
+It is on the page and not on a plugin's tab because it is about all of them.
 
 The roster and the detail column fill the page, one inset in from its
 edges: the rail hosts the page in a chrome-free container and the page root
@@ -42,23 +46,36 @@ The server's refusal in the plugin's own log uses the same two words:
 
 The detail header says `trusted` for an approved plugin, beside the Enabled
 switch: whether it may connect is one question, and its permissions are
-another, asked in an access request ([access-requests](access-requests.md)).
+another, decided one by one on the Access tab.
 
 So "not approved" means press Approve, and "disabled" means tick Enabled. The
 verdict wins when both apply.
 
 ## Access tab
 
-Each card (and the tab) shows the declared manifest and what of it is
-granted: counts plus the pending rules, so the admin sees the grant gap
-before approving. The open request links when one exists — the same
-approve/deny card the approvals page shows, with the plugin's current
-grants beside the asked ones.
+The tab counts the selected plugin's permissions ("5 waiting, 1 granted")
+under a title-grade status line when the plugin needs something. The server's
+own `needs-permissions` message is a request id, so the line reads "Waiting
+for permissions" instead. A plugin that declares nothing has no
+**Permissions** button, and one with no role templates no **Enable for
+group…** — no dead controls.
 
-`needs-permissions` renders like `needs-schema`: a title-grade state
-naming what is missing, never a silent badge. A ready plugin with no
-open request and no enable right shows neither button — no dead
-controls.
+**Permissions** opens `PluginPermissionsCard` for that plugin and no other:
+every permission it declares, with its state and what can be decided.
+
+| State | Meaning | Buttons |
+| --- | --- | --- |
+| Waiting | nobody decided it | Approve, Deny |
+| Granted | the plugin's role allows it | none |
+| Denied | the plugin's role denies it | Approve |
+
+A button decides that one permission (`POST /plugins/permissions/decide`);
+**Approve all n** decides every waiting one. The server remembers a denial, so
+the plugin does not ask again when it reconnects. It keeps running, and what
+needs the permission is refused. Waiting rows come first when the dialog
+opens, and rows then keep their places and height, so a decision never moves
+the next button. Other rows stay usable while one is being decided; a refusal
+shows the server's words and puts the row back.
 
 ## Enable for group
 

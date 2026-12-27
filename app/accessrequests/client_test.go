@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -396,26 +397,39 @@ func TestRequestWarning(t *testing.T) {
 	}
 }
 
-func TestPluginSummarySplitsGrantedPending(t *testing.T) {
+func TestPluginSummaryStatesEachPermission(t *testing.T) {
 	f, c := newFake(t)
 	f.plugins = []map[string]any{{
 		"name": "accounting", "status": "needs-permissions",
 		"statusMessage":       "access request req-7",
-		"declaredPermissions": `[{"resource":"tickets","action":"read"},{"resource":"invoices","action":"audit"}]`,
+		"declaredPermissions": `[{"resource":"tickets","action":"read"},{"resource":"invoices","action":"audit"},{"resource":"files","action":"read"},{"resource":"users","action":"read"}]`,
 		"declaredRoles":       `[{"name":"user","grants":[{"resource":"invoices","action":"read"}]}]`,
 	}}
 	f.roles = []map[string]any{{"id": "prole", "name": "plugin:accounting"}}
-	f.rules = []map[string]any{{"resource": "tickets", "action": "read", "effect": "allow"}}
+	f.rules = []map[string]any{
+		{"resource": "tickets", "action": "read", "effect": "allow"},
+		{"resource": "files", "action": "read", "effect": "deny"},
+		{"resource": "files", "action": "read", "effect": "allow"},
+		{"resource": "users", "action": "read", "effect": "deny", "conditions": map[string]any{"op": "eq"}},
+	}
 
 	sum, err := c.PluginSummary(t.Context(), "accounting")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.Status != "needs-permissions" || sum.OpenRequestID != "req-7" {
-		t.Errorf("summary = %+v, want needs-permissions with req-7 linked", sum)
+	if sum.Status != "needs-permissions" {
+		t.Errorf("status = %q", sum.Status)
 	}
-	if len(sum.Granted) != 1 || len(sum.Pending) != 1 {
-		t.Errorf("granted/pending = %d/%d, want 1/1", len(sum.Granted), len(sum.Pending))
+	// A deny wins over an allow beside it; a conditional deny is no answer.
+	want := []Permission{
+		{Grant{"tickets", "read"}, Granted}, {Grant{"invoices", "audit"}, Waiting},
+		{Grant{"files", "read"}, Denied}, {Grant{"users", "read"}, Waiting},
+	}
+	if !slices.Equal(sum.Permissions, want) {
+		t.Errorf("permissions = %v, want %v", sum.Permissions, want)
+	}
+	if got := CountPermissions(sum.Permissions); got != "2 waiting, 1 granted, 1 denied" {
+		t.Errorf("count = %q", got)
 	}
 	if len(sum.Templates) != 1 || sum.Templates[0].Name != "user" {
 		t.Errorf("templates = %+v, want the user template", sum.Templates)
@@ -424,44 +438,6 @@ func TestPluginSummarySplitsGrantedPending(t *testing.T) {
 	f.plugins = nil
 	if _, err := c.PluginSummary(t.Context(), "ghost"); err == nil {
 		t.Fatal("unknown plugin = nil, want an error")
-	}
-}
-
-// A plugin that also needs its schema applied has an open request its status
-// message does not name. The Access tab hides "View open request" without an
-// id, so the summary finds the request by the plugin's account.
-func TestPluginSummaryFindsRequestWhileNeedsSchema(t *testing.T) {
-	f, c := newFake(t)
-	f.plugins = []map[string]any{{
-		"name": "git", "status": "needs-schema", "identity": "u-git",
-		"statusMessage":       "GIT_REPO_URL is required",
-		"declaredPermissions": `[{"resource":"files","action":"read"}]`,
-	}}
-	request := func(id, state, principal, origin string) map[string]any {
-		return map[string]any{"id": id, "state": map[string]any{"name": state},
-			"principalId": principal, "origin": origin}
-	}
-	f.tickets = []map[string]any{
-		request("req-old", "approved", "u-git", "plugin"),
-		request("req-other", "requested", "u-wiki", "plugin"),
-		request("req-human", "requested", "u-git", "human"),
-		request("req-git", "requested", "u-git", "plugin"),
-	}
-	sum, err := c.PluginSummary(t.Context(), "git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum.OpenRequestID != "req-git" {
-		t.Errorf("OpenRequestID = %q, want req-git", sum.OpenRequestID)
-	}
-
-	f.tickets = f.tickets[:3]
-	sum, err = c.PluginSummary(t.Context(), "git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum.OpenRequestID != "" {
-		t.Errorf("OpenRequestID = %q with none open, want none", sum.OpenRequestID)
 	}
 }
 
