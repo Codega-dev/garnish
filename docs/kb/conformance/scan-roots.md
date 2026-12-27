@@ -70,6 +70,13 @@ the widget package's own base name, which covers the binding emitters whose
 generated code carries the import) to a glimmer widget package, or any
 `.AddChild(` site.
 
+Every `DefaultConfig` root must exist. `TestDefaultConfigRootsExist`
+(`conformance/default_config_roots_test.go`) checks each root's directory,
+because a missing root otherwise turns into a Blocking `scan` "walk error"
+finding from `walkFiles` instead of a clear failure. A renamed or removed
+package must therefore be updated in `config_default.go` — remove the stale
+root or rename it to the package that replaced it.
+
 Each such file must be listed in `unscannedWidgetBuilders`
 (`conformance/scan_complete_backlog.go`) with a one-line reason, else the
 test fails naming the file. A listed file that no longer builds widgets, or
