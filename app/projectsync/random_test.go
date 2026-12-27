@@ -156,7 +156,8 @@ type person struct {
 	cut     bool             // the state was once an older one, or the program stopped in the middle: it may not know of every file
 	had     map[string]bool  // marks in the draft hadOn, which they follow, or did until somebody discarded it
 	hadOn   string
-	wants   map[string]bool // marks that they have chosen in a conflict with the main version, for the draft wantsOn
+	picks   map[string]string // what the draft had in a file when they chose it against the main version
+	wants   map[string]bool   // marks that they have chosen in a conflict with the main version, for the draft wantsOn
 	wantsOn string
 }
 
@@ -221,7 +222,7 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 		}
 	}
 	for i := range 2 + w.rnd.Intn(2) {
-		p := &person{client: clientOf(t, w.repo, "app"), w: w, name: string(rune('A' + i)), tabs: map[string]string{}, leaving: "-", hid: map[string][]string{}, back: map[string]bool{}, carried: map[string][]string{}, dropped: map[string]bool{}, removed: map[removal]kind{}, brought: map[string]bool{}, midway: map[removal]bool{}, gone: map[removal]bool{}, wants: map[string]bool{}}
+		p := &person{client: clientOf(t, w.repo, "app"), w: w, name: string(rune('A' + i)), tabs: map[string]string{}, leaving: "-", hid: map[string][]string{}, back: map[string]bool{}, carried: map[string][]string{}, dropped: map[string]bool{}, removed: map[removal]kind{}, brought: map[string]bool{}, midway: map[removal]bool{}, gone: map[removal]bool{}, wants: map[string]bool{}, picks: map[string]string{}}
 		p.cfg.Swap = func(tmp, path string, old fs.FileInfo) (bool, error) {
 			p.swaps = path
 			p.saveSometimes(0.1)
@@ -887,6 +888,7 @@ func (p *person) resolve() {
 			}
 			p.took(c.Path, string(shown.Theirs), string(shown.Mine))
 			if c.Main {
+				p.picks[c.Path] = string(shown.Mine)
 				for m := range marksIn(string(shown.Theirs)) {
 					if _, ok := p.removed[removal{m, c.Path}]; ok {
 						p.removed[removal{m, c.Path}] = picked
@@ -1380,6 +1382,12 @@ func (p *person) checkRemoved(told map[string]bool) {
 			continue
 		}
 		p.gone[r] = !has
+		if p.removed[r] == picked && !has && there[r.file] != p.picks[r.file] {
+			// The draft has another version since. The choice was not about that one, and if
+			// they moved the file away the merge brings the main version's without a question.
+			delete(p.removed, r)
+			continue
+		}
 		switch {
 		case p.removed[r] == picked:
 			if has && w.acts == p {
