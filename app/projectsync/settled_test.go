@@ -422,9 +422,9 @@ func TestRemovalPending_OfAnotherProject(t *testing.T) {
 
 // The send that made the draft landed. Bea deleted its file there and merged the main
 // version so that the draft is the same as that: git's history names neither. It landed
-// all the same, for nobody else knew the draft's name.
+// all the same, for nobody else knew the draft's name and the server knows the contents.
 func TestLostAnswer_AMergeHidesIt(t *testing.T) {
-	for _, how := range []string{"", "a second send was to make the draft too", "the server stores other line ends"} {
+	for _, how := range []string{"", "a second send was to make the draft too", "a file that the main version has", "the server stores other line ends"} {
 		repo := newFakeRepo(map[string]string{"a": "a\n", "k": "k"})
 		end := "\n"
 		if how == "the server stores other line ends" {
@@ -441,7 +441,8 @@ func TestLostAnswer_AMergeHidesIt(t *testing.T) {
 			ann.remove("other")
 		}
 		ann.losing(lostAnswer)
-		if end == "\n" {
+		alone := how == "a file that the main version has" // then not even that file's history tells
+		if end == "\n" && !alone {
 			ann.write("n", "ann's\n") // git's history of this file alone would tell
 		}
 		ann.write("k", "ann's k"+end)
@@ -453,15 +454,25 @@ func TestLostAnswer_AMergeHidesIt(t *testing.T) {
 		bea := newClient(t, repo, "")
 		bea.cfg.Draft = d
 		bea.open()
-		if end == "\n" {
+		if end == "\n" && !alone {
 			bea.remove("n")
 			bea.flush()
 		}
 		mergeAsMain(t, bea, "k")
-		if err := ann.e.Flush(bg); err != nil {
+		want := map[string]string{"a": "a\n", "k": "main's k\n"}
+		if err := ann.e.Flush(bg); end != "\n" {
+			// The content does not prove it, so she is asked.
+			if s := ann.e.Status(); len(s.Conflicts) != 1 || s.Conflicts[0].Why != whyUnsure {
+				t.Errorf("status %+v", s)
+			}
+			same(t, "draft", repo.files(d), want)
+			if err := ann.resolve("k", Theirs); err != nil {
+				t.Fatal(err)
+			}
+			ann.flush()
+		} else if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]string{"a": "a\n", "k": "main's k\n"}
 		same(t, "draft", repo.files(d), want)
 		same(t, "ann", ann.files(), want)
 	}
@@ -548,6 +559,45 @@ func TestLostAnswer_AnotherMadeTheDraft(t *testing.T) {
 	c.open()
 	if got := c.files()["n"]; got != "n" {
 		t.Errorf("the folder has %q", got)
+	}
+}
+
+// The folder and the state come from a backup, made when the answer to the first send was
+// lost. Another send has made the draft since. The one that is known did not, which its
+// content tells: what is here is not the draft's, and is not replaced without a word.
+func TestLostAnswer_ThenABackupComesBack(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"a": "a\n", "k": "k"})
+	c := newClient(t, repo, "").open()
+	c.losing(lostAsked)
+	for i := range 7 {
+		c.write(fmt.Sprint("0", i), fmt.Sprint(i)) // the server will know these
+	}
+	c.write("a", "a, a day's work\n")
+	if err := c.e.Flush(bg); !errors.Is(err, ErrOffline) {
+		t.Fatal(err)
+	}
+	c.close()
+	backup := t.TempDir()
+	kept := map[string]string{c.cfg.Root: backup + "/folder", c.cfg.State: backup + "/state", c.cfg.State + ".bak": backup + "/bak"}
+	for from, to := range kept {
+		copyTree(t, from, to)
+	}
+	c.open()
+	c.write("a", "a, all new\n")
+	c.flush()
+	c.close()
+	for to, from := range kept {
+		if err := os.RemoveAll(to); err != nil {
+			t.Fatal(err)
+		}
+		copyTree(t, from, to)
+	}
+	c.open()
+	if got := c.files()["a"]; got != "a, a day's work\n" {
+		t.Errorf("the folder has %q", got)
+	}
+	if s := c.e.Status(); len(s.Conflicts) != 1 {
+		t.Errorf("status %+v", s)
 	}
 }
 

@@ -156,7 +156,7 @@ type person struct {
 	cut     bool             // the state was once an older one, or the program stopped in the middle: it may not know of every file
 	had     map[string]bool  // marks in the draft hadOn, which they follow, or did until somebody discarded it
 	hadOn   string
-	wants   map[string]bool // marks that they have chosen from the main version, for the draft wantsOn
+	wants   map[string]bool // marks that they have chosen in a conflict with the main version, for the draft wantsOn
 	wantsOn string
 }
 
@@ -186,9 +186,15 @@ func marksIn(s string) map[string]bool {
 func fakeWorld(start map[string]string, rnd *rand.Rand) server {
 	r := newFakeRepo(start)
 	r.budget = 100 + rnd.Intn(400)
-	r.old = rnd.Intn(4) == 0
-	if n := 2 + rnd.Intn(20); rnd.Intn(3) == 0 && !r.old {
-		r.logs = n // an old server with such a log cannot tell that a draft was published
+	rnd = rand.New(rand.NewSource(rnd.Int63())) // the first few numbers of seeds in a row are much alike
+	// An old server with a short log cannot tell that a draft was published.
+	switch rnd.Intn(4) {
+	case 0:
+		r.old = true
+	case 1:
+		r.logs = 1 + rnd.Intn(3)
+	case 2:
+		r.logs = 1 + rnd.Intn(20)
 	}
 	return fakeServer{r}
 }
@@ -347,7 +353,10 @@ func (p *person) start() {
 	// deleted it in between.
 	maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return p.midway[r] })
 	clear(p.midway)
-	p.cut = p.cut || p.stopped != nil
+	if p.stopped != nil {
+		p.cut = true
+		p.forgets()
+	}
 	for i := 0; ; i++ {
 		p.stopped = nil
 		err := p.tryOpen()
@@ -399,13 +408,18 @@ func (p *person) took(path, before, after string) {
 		maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return r.file == path })
 		return
 	}
-	if p.e != nil && (p.cut || p.e.st.Forgot) {
-		if f := p.e.st.Files[path]; (f == nil || f.Base == "" && len(f.Sent) == 0) && !slices.ContainsFunc(p.e.st.Sends, func(s *send) bool { return slices.Contains(s.paths(), path) }) {
-			return // it does not know that the server may have it
+	// What the engine does not know that the server may have.
+	unknown := func(string) bool { return false }
+	if r := fakeOf(p.w.repo); r != nil && p.e != nil && p.cut &&
+		!slices.ContainsFunc(p.e.st.Sends, func(s *send) bool { return !s.Absent && slices.Contains(s.paths(), path) }) {
+		base := ""
+		if f := p.e.st.Files[path]; f != nil {
+			base = r.text(f.Base)
 		}
+		unknown = func(m string) bool { return !strings.Contains(base, m) }
 	}
 	for m := range marksIn(before) {
-		if !now[m] {
+		if !now[m] && !unknown(m) {
 			p.removed[removal{m, path}] = direct
 			delete(p.gone, removal{m, path})
 			if p.inCall {
@@ -683,6 +697,7 @@ func (p *person) signOut() {
 	}
 	err := p.e.Flush(ctx)
 	if p.stopped != nil {
+		p.close() // which ends the pull that hangs
 		return
 	}
 	waiting, ignored, uerr := p.unsent()
@@ -841,6 +856,9 @@ func (p *person) resolve() {
 		case side == Theirs:
 			p.giveUp(string(shown.Mine), string(shown.Theirs))
 			p.chosen(string(shown.Theirs))
+			if now := p.files()[c.Path]; now != string(shown.Mine) {
+				p.chosen(now) // they saved it once more in the meantime
+			}
 			maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return r.file == c.Path })
 			if c.Main {
 				maps.Copy(p.wants, marksIn(string(shown.Theirs)))
@@ -849,6 +867,9 @@ func (p *person) resolve() {
 			// Choosing mine also undoes what theirs kept and mine had removed.
 			p.giveUp(string(shown.Theirs), string(shown.Mine))
 			p.chosen(string(shown.Mine))
+			if c.Main {
+				maps.Copy(p.wants, marksIn(string(shown.Mine)))
+			}
 			p.took(c.Path, string(shown.Theirs), string(shown.Mine))
 			if c.Main {
 				for m := range marksIn(string(shown.Theirs)) {
@@ -876,6 +897,9 @@ func (p *person) resolve() {
 			for _, f := range m {
 				// Another version than the one this folder had is not deleted.
 				if st := p.e.st.Files[f]; st != nil && (st.Base == Version([]byte(there[f])) || slices.Contains(st.Sent, Version([]byte(there[f])))) {
+					for m := range marksIn(p.files()[st.Stray]) {
+						p.w.own[m] = p // also what was sent of it and has not arrived yet
+					}
 					here := marksIn(join(p.files()))
 					for m := range marksIn(there[f]) {
 						if here[m] {
@@ -1006,6 +1030,27 @@ func (p *person) cutState() {
 	p.cut = true
 	b, _ := os.ReadFile(p.cfg.State)
 	_ = os.WriteFile(p.cfg.State, b[:len(b)/2], 0o600)
+	p.forgets()
+}
+
+// forgets notes what the state on the disk does not know of the files here.
+func (p *person) forgets() {
+	st, _, err := loadState(p.cfg.State)
+	if err != nil && !errors.Is(err, errNoState) {
+		p.t.Fatal(err)
+	}
+	for f, text := range p.files() {
+		// What it does not know, or was only about to load, counts as made here: it is
+		// kept, also when somebody else has deleted it.
+		known := ""
+		if r := fakeOf(p.w.repo); r != nil && st != nil && st.Files[f] != nil && !st.Files[f].absent() {
+			known = r.text(st.Files[f].Base)
+			for _, v := range st.Files[f].Sent {
+				known += r.text(v)
+			}
+		}
+		p.chosen(strings.Join(slices.DeleteFunc(strings.Split(text, "\n"), func(l string) bool { return strings.Contains(known, l) }), "\n"))
+	}
 }
 
 func (p *person) loseFolder() {
@@ -1083,8 +1128,10 @@ func (w *world) play(steps int) {
 		w.acts, w.others = p, false
 		clear(p.midway)
 		p.step()
-		if p.e == nil || p.stopped != nil {
-			p.start()
+		for _, p := range w.people {
+			if p.e == nil || p.stopped != nil {
+				p.start()
+			}
 		}
 		if _, fake := w.repo.(fakeServer); fake {
 			w.check() // a hundred calls more for each step on a real one
@@ -1455,7 +1502,21 @@ func (p *person) mistake() {
 	err := p.e.Flush(bg)
 	stop()
 	w.log("%s: makes a mistake in %s: %v", p.name, f, err)
-	if q := w.people[w.rnd.Intn(len(w.people))]; q != p && q.e != nil && q.stopped == nil && q.e.st.Draft != "" && q.e.st.Draft == p.follows() {
+	keeps := 5 // one in so many goes on with it
+	draft, r := p.follows(), fakeOf(w.repo)
+	if q := w.people[w.rnd.Intn(len(w.people))]; r != nil && draft != "" && r.files(draft)[f] == text && w.rnd.Intn(2) == 0 {
+		// Somebody without this app.
+		keeps = 2
+		p.giveUp(text, was)
+		r.push(draft, map[string]string{f: was})
+		more := was
+		for range w.rnd.Intn(4) + r.logs%4 {
+			more = w.line() + more // at the top, which merges; a short log does not go back to what was undone
+			r.push(draft, map[string]string{f: more})
+		}
+		w.log("somebody else takes it back in %s, which is %q now", f, more)
+	} else if q != p && q.e != nil && q.stopped == nil && draft != "" && q.e.st.Draft == draft {
+		w.steady = true
 		w.log("%s: pull: %v", q.name, q.e.Pull(bg))
 		if _, open := q.tabs[f]; !open && q.stopped == nil && q.files()[f] == text {
 			q.undo(f, text, was)
@@ -1464,13 +1525,29 @@ func (p *person) mistake() {
 		if q.stopped != nil {
 			q.start()
 		}
+		w.steady = false
 	}
 	if p.stopped != nil || p.files()[f] != text {
 		return
 	}
-	if _, open := p.tabs[f]; !open && w.rnd.Intn(5) > 0 {
+	if _, open := p.tabs[f]; !open && w.rnd.Intn(keeps) > 0 {
 		p.undo(f, text, was)
 	}
+}
+
+// fakeOf is the fakeRepo behind s, or nil.
+func fakeOf(s server) *fakeRepo {
+	if f, ok := s.(fakeServer); ok {
+		return f.fakeRepo
+	}
+	return nil
+}
+
+// text is the content of a version, "" when there is none.
+func (r *fakeRepo) text(version string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return string(r.blobs[version])
 }
 
 // undo puts the older text of a file back, "" for none.

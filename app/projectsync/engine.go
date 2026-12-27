@@ -339,7 +339,7 @@ func (e *Engine) load() error {
 		return err
 	}
 	if raw == nil { // what was sent after this older state is not known
-		st.Listed, st.Forgot = "", !fresh
+		st.Listed = ""
 	}
 	e.finishWrites()
 	if err := e.checkFolder(); err != nil {

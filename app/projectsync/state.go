@@ -59,8 +59,6 @@ type state struct {
 	Ignored []string `json:"ignored"`
 	// Sends are the commits whose answer did not come, oldest first.
 	Sends []*send `json:"sends,omitempty"`
-	// Forgot: Sends may lack one that was to make the newest draft named here.
-	Forgot bool `json:"forgot,omitempty"`
 }
 
 // mainFile is a file a draft changed: its version in the main version the draft

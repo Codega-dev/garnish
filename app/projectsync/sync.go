@@ -919,7 +919,7 @@ func (e *Engine) address(req *CommitRequest, s *send) {
 	s.Draft, s.New, s.Own = e.st.Draft, e.st.Draft == "", e.st.At != ""
 	if s.New {
 		if e.st.NewDraft == "" {
-			e.st.NewDraft, e.st.Forgot = e.newDraftName(), false
+			e.st.NewDraft = e.newDraftName()
 		}
 		req.NewDraft, s.Draft = e.st.NewDraft, e.st.NewDraft
 	}

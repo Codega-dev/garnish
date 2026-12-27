@@ -64,7 +64,7 @@ func (e *Engine) asked(ctx context.Context, s *send, message string) (string, er
 		_, _ = rand.Read(b[:]) // never fails
 		s.ID = hex.EncodeToString(b[:])
 		if drop := len(e.st.Sends) + 1 - mostSends; drop > 0 {
-			e.st.Sends, e.st.Forgot = e.st.Sends[drop:], true
+			e.st.Sends = e.st.Sends[drop:]
 		}
 		e.st.Sends = append(e.st.Sends, s)
 	}
@@ -112,8 +112,10 @@ const logLimit = 100
 // does not go back so far, the file's own history may still have the send; and a content
 // that the server has never seen did not get there. After that it is landedUnknown.
 //
-// Of the sends that were to make draft exactly one has, as nobody else knows its name. That
-// tells nothing when one of them may be forgotten (state.Forgot).
+// Of the sends that were to make draft exactly one has, as nobody else knows its name. But
+// the state may not know of that one: a damaged state file is replaced by the one before,
+// and a folder comes back from a backup. So this goes only for a send whose contents are
+// all known to the server; if there is none, those sends are landedUnknown.
 //
 // **On error:** the Remote's; ask again another time. A server that refuses to tell is no
 // error.
@@ -135,12 +137,12 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 	out := make([]landing, len(sends))
 	var makers []int
 	for i, s := range sends {
-		if s.New && draft != "" && !e.st.Forgot {
+		if s.New && draft != "" {
 			makers = append(makers, i)
 		}
 	}
 	for i, s := range sends {
-		if has(all, s) || s.New && len(makers) == 1 {
+		if has(all, s) {
 			out[i] = landedYes
 			continue
 		}
@@ -167,7 +169,8 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 		}
 		var versions []string
 		for _, p := range sortedKeys(s.Files) {
-			if v := s.Files[p].Version; v != "" && len(versions) < 5 {
+			// All of them when s may be held to have made the draft on the strength of it.
+			if v := s.Files[p].Version; v != "" && (len(versions) < 5 || slices.Contains(makers, i)) {
 				versions = append(versions, v)
 			}
 		}
@@ -177,23 +180,38 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 			}
 			continue
 		}
-		got, err := e.cfg.Remote.ReadMany(ctx, versions)
-		if err != nil {
-			return nil, err
-		}
-		if len(got.Unknown) > 0 {
-			out[i] = landedNot
+		for len(versions) > 0 {
+			got, err := e.cfg.Remote.ReadMany(ctx, versions[:min(5, len(versions))])
+			if err != nil {
+				return nil, err
+			}
+			if len(got.Unknown) > 0 {
+				out[i] = landedNot
+				break
+			}
+			rest := append(got.Rest, versions[min(5, len(versions)):]...)
+			if len(rest) >= len(versions) {
+				break
+			}
+			versions = rest
 		}
 	}
 	made := func(l landing) []int {
 		return slices.DeleteFunc(slices.Clone(makers), func(i int) bool { return out[i] != l })
 	}
-	if yes, open := made(landedYes), made(landedUnknown); len(yes) > 0 {
+	switch yes, open := made(landedYes), made(landedUnknown); {
+	case len(yes) > 0:
 		for _, i := range open {
 			out[i] = landedNot
 		}
-	} else if len(open) == 1 {
+	case len(open) == 1:
 		out[open[0]] = landedYes
+	case len(open) == 0:
+		// Either the server stores another content than was sent, line ends perhaps, or a
+		// send that this state does not know of made the draft.
+		for _, i := range makers {
+			out[i] = landedUnknown
+		}
 	}
 	return out, nil
 }

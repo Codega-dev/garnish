@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // losing has the next Commit fail in the way f says, and all others get through.
@@ -411,6 +413,51 @@ func TestLostAnswer_ThenTheFolderIsLost(t *testing.T) {
 		t.Errorf("conflicts %+v", got)
 	}
 	same(t, "draft", repo.files(d), map[string]string{"a": "a", "n": "sent"})
+}
+
+// She moves a new file to a place that a .gitignore excludes, and only then learns that it
+// had got to the server: that copy goes only when she says so.
+func TestLateSend_OfAFileThatIsIgnoredNow(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		for _, edited := range []bool{false, true} {
+			repo, c, d := inDraft(t, map[string]string{".gitignore": "*.local\n", "a": "a"})
+			c.write("n", "n\n")
+			if c.losing(lostAnswer); late {
+				c.losing(lateAsked)
+			}
+			if err := c.e.Flush(bg); !errors.Is(err, ErrOffline) {
+				t.Fatal(err)
+			}
+			if late {
+				c.pull() // it is not there
+			}
+			c.remove("n")
+			if c.write("n.local", "n\n"); edited {
+				c.write("n.local", "n2\n")
+			}
+			if !edited { // some time goes by: then nothing but the content tells
+				c.pull()
+				for p := range c.e.strays {
+					c.e.strays[p] = time.Now().Add(-2 * strayTime)
+				}
+				c.pull()
+			}
+			c.remote.arrive()
+			var unsent *UnsentError
+			if err := c.e.Flush(bg); !errors.As(err, &unsent) || repo.files(d)["n"] != "n\n" {
+				t.Fatalf("late %v, edited %v: Flush = %v, draft %v", late, edited, err, repo.files(d))
+			}
+			if got := c.e.Status().Missing; !slices.Equal(got, []string{"n"}) {
+				t.Errorf("missing %v", got)
+			}
+			if err := c.e.ResolveMissing(bg, []string{"n"}, true); err != nil {
+				t.Fatal(err)
+			}
+			if c.flush(); repo.files(d)["n"] != "" {
+				t.Errorf("the draft has it still")
+			}
+		}
+	}
 }
 
 // The same for files that went missing and that the person wants back.

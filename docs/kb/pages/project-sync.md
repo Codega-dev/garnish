@@ -54,9 +54,11 @@ that person chose so.
   is searched for the id. Found: what was sent is the base now, so what others deleted or took
   back since stays so. Not found in a log that goes back to that head: it did not land. A
   head that is a commit of the main version proves nothing, because after some merges git
-  leaves out what the draft did. But if one send was to make the draft and the draft is there,
-  that send landed. If
-  neither can be told, because the log was cut short, or the draft is gone, a file that
+  leaves out what the draft did. But if one send was to make the draft, the draft is there and
+  the server knows all the contents that were sent, that send landed. (The contents count
+  because the state may be an older one, from a backup, that does not know of the send
+  that did make the draft.) If neither can be told, because the log was cut short, or the
+  draft is gone, a file that
   differs from the server's is a conflict that says so (`Unsure`). A log that cannot be
   read is an error, and asked for again. Work without a connection makes no conflicts.
 - **"Saved" is proven.** A file that is what it was before a lost answer may still differ

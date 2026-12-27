@@ -62,7 +62,8 @@
 // Known limits, all of a lost answer. A merge that makes the draft equal to the main version
 // leaves no commit of the draft that git.log names. A send that was the first change of a
 // draft somebody else had made can then be looked for in vain, so the person is asked although
-// it landed. (Of a draft that was made here it is known: nobody else could have made it.)
+// it landed. (Of a draft that was made here it is known if the server has the contents that
+// were sent, for nobody else could have made it.)
 // When the first commit of a new draft only removes files, and that draft is discarded before
 // its answer comes, the deletion counts as never sent. A request that reaches the server only
 // after the draft has gone on without it is no longer waited for: it counts as a change by
