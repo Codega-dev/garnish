@@ -211,8 +211,8 @@ func (e *Engine) compare(level bool) *changeSet {
 		v, known := e.disk.version(p)
 		local := e.disk.files[p]
 		switch {
-		case f.Large:
-			continue
+		case f.Large && known:
+			continue // checkFolder has made a conflict of a file in its place
 		case known && f.Drop != nil && *f.Drop == v:
 			continue // given up; the next pull replaces it
 		case !known:

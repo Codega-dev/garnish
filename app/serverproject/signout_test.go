@@ -339,3 +339,24 @@ func TestSignOut_TheStorageHangs(t *testing.T) {
 		t.Errorf("kept %+v, %v", kept, err)
 	}
 }
+
+// A project that is closed gets a file in the place of one that is too large for a browser.
+// The server has the large one only, so the copy is kept.
+func TestSignOut_InThePlaceOfALargeFile(t *testing.T) {
+	for _, open := range []bool{false, true} {
+		r := newRig(t).in("ann")
+		r.omni.Push("", map[string]string{"b/large": strings.Repeat("x", 6<<20)})
+		r.openAt("b")
+		file := filepath.Join(r.Dir("b"), "large")
+		if _, err := os.Stat(file); err == nil {
+			t.Fatal("it was loaded")
+		}
+		if !open {
+			r.openAt("a")
+		}
+		r.must(os.WriteFile(file, []byte("ann's\n"), 0o644))
+		if kept, err := r.SignOut(bg, false); err != nil || kept.Changes != 1 || len(r.shelf.erased) > 0 {
+			t.Errorf("open %v: kept %+v, %v, erased %v", open, kept, err, r.shelf.erased)
+		}
+	}
+}

@@ -639,24 +639,26 @@ func (e *Engine) scan() error {
 	if err := e.disk.scan(e.tracked(), false); err != nil {
 		return err
 	}
-	for p, f := range e.st.Files {
-		if v, known := e.disk.version(p); f.Large && known && v != "" && v != f.Base {
-			// Somebody made a file here without having seen the server's.
-			*f = fileState{Conflict: &conflict{Mine: v, Theirs: f.Base, Why: whyBothAdded}}
-		}
-	}
 	return e.checkFolder()
 }
 
-// checkFolder finds out whether files disappeared without anybody deleting them:
-// all of them, when this is not the folder the state speaks of, or many
-// (noteLost).
+// checkFolder compares the folder with what the state says of files that are missing. It
+// finds out whether somebody made one in the place of one that was not loaded
+// (fileState.Large), and whether files disappeared without anybody deleting them: all of
+// them, when this is not the folder the state speaks of, or many (noteLost). Whoever asks
+// what is only here needs both.
 //
 // **Requires:** the folder was scanned just now. A loss after that shows next time.
 // **Ensures:** in a new folder no file has a base but those whose version this
 // folder is known to have had, and the missing ones are loaded again. The state
 // says so before the folder gets its new id, so a stop in between is a loss again.
 func (e *Engine) checkFolder() error {
+	for p, f := range e.st.Files {
+		if v, known := e.disk.version(p); f.Large && known && v != "" && v != f.Base {
+			// They have not seen the server's.
+			*f = fileState{Conflict: &conflict{Mine: v, Theirs: f.Base, Why: whyBothAdded}}
+		}
+	}
 	marker := e.disk.full(markerName)
 	raw, err := os.ReadFile(marker)
 	if err != nil && !missing(err) {
