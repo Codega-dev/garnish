@@ -427,12 +427,11 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status notify.Func) {
 			status.Info("preview", desktopOnly("Preview"))
 			return
 		}
-		path, err := d.PreviewPath()
-		if err != nil {
-			status.Error("preview", "Preview failed: "+err.Error())
-			return
+		path, done, err := d.previewPath()
+		if err == nil {
+			err = launchPreview(path, done)
 		}
-		if err := launchPreview(path); err != nil {
+		if err != nil {
 			status.Error("preview", "Preview failed: "+err.Error())
 			return
 		}
@@ -671,29 +670,31 @@ func (d *Designer) Redo(status notify.Func) {
 	status.Clear("redo")
 }
 
-// PreviewPath returns a filesystem path the preview binary can read from.
+// previewPath returns a filesystem path the preview binary can read from.
 // When the active canvas is saved and clean, its real path is returned.
 // Otherwise the doc is serialised to a tempfile so the preview reflects
-// exactly what would be saved.
-func (d *Designer) PreviewPath() (string, error) {
+// exactly what would be saved. The caller calls done when nothing reads the
+// path any more.
+func (d *Designer) previewPath() (path string, done func(), err error) {
 	c := d.canvas
 	if c == nil {
-		return "", errors.New("no active canvas")
+		return "", nil, errors.New("no active canvas")
 	}
 	if c.Path != "" && !c.IsDirty() {
-		return c.Path, nil
+		return c.Path, func() {}, nil
 	}
 	// A folder of its own, as the variants go beside the page.
 	dir, err := os.MkdirTemp("", "garnish-preview-*")
 	if err != nil {
-		return "", fmt.Errorf("create temporary folder: %w", err)
+		return "", nil, fmt.Errorf("create temporary folder: %w", err)
 	}
+	done = func() { _ = os.RemoveAll(dir) }
 	tmpPath := filepath.Join(dir, "garnish-preview"+docExt)
 	if err := writeDoc(tmpPath, c.Doc(), d.registry); err != nil {
-		os.RemoveAll(dir)
-		return "", fmt.Errorf("save tempfile: %w", err)
+		done()
+		return "", nil, fmt.Errorf("save tempfile: %w", err)
 	}
-	return tmpPath, nil
+	return tmpPath, done, nil
 }
 
 // ActivePath returns the path of the active canvas's document, or "" if
