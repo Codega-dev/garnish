@@ -415,12 +415,11 @@ func TestReskin_MainPageExtractsPages(t *testing.T) {
 			t.Errorf("page %q missing from extraction (got %v)", want, pages)
 		}
 	}
-	// The empty-title Plugins page extracts verbatim: "no title" is user
-	// data (the canvas renders it blank), not a gap to fill with the child
-	// ID — a transplant must never rename a page.
+	// A page keeps its own title, never its wrapper's ID: a transplant must
+	// not rename a page.
 	for _, p := range pages {
-		if p.ID == "Container2" && (p.Title != "" || p.Icon != "extension") {
-			t.Errorf("Plugins page = %+v, want an empty title and the extension icon", p)
+		if p.ID == "Container2" && (p.Title != "Plugins" || p.Icon != "extension") {
+			t.Errorf("Plugins page = %+v, want the title Plugins and the extension icon", p)
 		}
 	}
 	// The chrome (project button, search, voice, avatar) is in the areas,

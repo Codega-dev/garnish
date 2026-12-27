@@ -52,7 +52,7 @@ func TestReal_LiftEnumPair_Chip(t *testing.T) {
 }
 
 func TestReal_LiftEnumPair_Container(t *testing.T) {
-	src, ok := readGlimmer(t, "inputs/variants_builtin_containers.go")
+	src, ok := readGlimmer(t, "inputs/container_catalog.go")
 	if !ok {
 		return
 	}

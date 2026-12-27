@@ -12,10 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/app/chatloop"
 	"example.com/garnish/app/chattickets"
 	"example.com/garnish/app/ticketchat"
-	"example.com/garnish/chatpanel"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -101,6 +100,102 @@ func stripShows(t *testing.T, p *TicketChatPanel, want int) {
 	})
 }
 
+// The key omnichat stamps on a mutate tool row, live and stored, is the one
+// the strip reads (chattickets.MetaFiled): the loop that wrote it moved
+// from garnish to omnichat, and the strip must keep seeing its rows. The
+// live and stored paths are exercised end to end below; here the key
+// itself is pinned.
+func TestOmnichatFiledKeyIsTheStripsKey(t *testing.T) {
+	if omnichat.MetaFiled != chattickets.MetaFiled {
+		t.Fatalf("omnichat.MetaFiled = %q, chattickets.MetaFiled = %q, want the same key", omnichat.MetaFiled, chattickets.MetaFiled)
+	}
+	msg := inputs.ChatMessage{Meta: map[string]string{omnichat.MetaFiled: "tk-1,tk-2"}}
+	if got := transcriptFiledIDs([]inputs.ChatMessage{msg}); strings.Join(got, ",") != "tk-1,tk-2" {
+		t.Fatalf("transcriptFiledIDs = %q, want tk-1,tk-2", got)
+	}
+	if !chunkFiles(inputs.ChatChunk{Rows: []inputs.ChatMessage{msg}}) {
+		t.Fatal("chunkFiles = false for a chunk carrying omnichat's filed key")
+	}
+}
+
+// A live mutate result parses only create… fields' ids (lists
+// included, duplicates collapsed) and stamps them on the tool row;
+// update… fields file nothing (main's filed.go create-only rule,
+// carried in chatbackend.FiledTools over omnichat's all-fields key).
+func TestTicketChatPanel_LiveMutateRowCarriesFiledKey(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{{Name: "mutate", Result: `{"data":{"createTasks":[{"id":"tk-a"},{"id":"tk-b"}],"createPlans":{"id":"tk-a"},"updateTasks":{"id":"tk-no"}}}`}}
+	f.scripts = []fakeCompletion{
+		{tool: "mutate", toolID: "call-m", toolArgs: `{}`},
+		{text: "filed it"},
+	}
+	p := fakeV1Panel(t, "tcp-strip-key", f)
+	composerSend(t, p, "file a ticket")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleApproval, "mutate") })
+	approvePending(t, p)
+	waitBuiltin(t, p, func() bool {
+		for _, m := range p.Chat().Messages() {
+			if m.Role == inputs.ChatRoleTool && m.Meta != nil && m.Meta[chattickets.MetaFiled] == "tk-a,tk-b" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// A stored mutate row carries the same key when its session loads.
+func TestTicketChatPanel_StoredMutateRowCarriesFiledKey(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.stored = fakeStored{
+		ID: "sess-key",
+		Comments: []fakeComment{
+			{ID: "c1", Body: "file one", CreatedAt: "2026-11-20T10:00:00Z"},
+			{ID: "c2", Body: "filed", CreatedAt: "2026-11-20T10:01:00Z"},
+		},
+		Turns: []fakeTurn{
+			{ID: "t1", CommentID: "c1", Turn: 1, Role: "user", Status: "done"},
+			{ID: "t2", CommentID: "c2", Turn: 2, Role: "assistant", Status: "done",
+				ToolCalls: `[{"id":"call-m","type":"function","function":{"name":"mutate","arguments":"{}"}}]`},
+			{ID: "t3", CommentID: "c2", Turn: 3, Role: "tool", Status: "done",
+				ToolCallID: "call-m", ToolName: "mutate",
+				ToolOutput:  `{"data":{"createTasks":{"id":"tk-stored"}}}`,
+				ToolOutcome: "ok"},
+		},
+	}
+	p := fakeV1Panel(t, "tcp-strip-stored-key", f)
+	p.OpenBuiltinSession("sess-key")
+	waitBuiltin(t, p, func() bool {
+		for _, m := range p.Chat().Messages() {
+			if m.Role == inputs.ChatRoleTool && m.Meta != nil && m.Meta[chattickets.MetaFiled] == "tk-stored" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// A live mutate tool row fills the strip from Meta["filed"].
+func TestTicketChatPanel_LiveMutateFillsStrip(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{{Name: "mutate", Result: `{"data":{"createTasks":{"id":"tk-live"}}}`}}
+	f.scripts = []fakeCompletion{
+		{tool: "mutate", toolID: "call-m", toolArgs: `{}`},
+		{text: "filed it"},
+	}
+	p := fakeV1Panel(t, "tcp-strip-live", f)
+	p.ticketsExec = newStripExec()
+	composerSend(t, p, "file a ticket")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleApproval, "mutate") })
+	approvePending(t, p)
+	stripShows(t, p, 1)
+	if _, ok := p.Tickets().Tickets().ByID("tk-live"); !ok {
+		t.Fatalf("strip = %+v, want tk-live from the live mutate row", p.Tickets().Tickets())
+	}
+}
+
 func TestTicketChatPanel_BuiltinTurnShowsFiledTicket(t *testing.T) {
 	withTheme(t)
 	exec := newStripExec()
@@ -175,20 +270,26 @@ func TestTicketChatPanel_HarnessRowShowsFiledTicket(t *testing.T) {
 
 func TestTicketChatPanel_StoredSessionShowsFiledTicket(t *testing.T) {
 	withTheme(t)
-	store := newSessionFakeStore([]chatloop.Session{{ID: "sess-9", Title: "Yesterday"}})
-	store.seed("sess-9", "user", "done", "file one")
-	store.seq++
-	store.rows["row-a"] = chatloop.Row{ID: "row-a", SessionID: "sess-9", Seq: store.seq, Role: "assistant", Status: "done",
-		ToolCalls: []chatloop.ToolCall{{ID: "call-m", Name: "mutate", Arguments: `{}`}}}
-	store.seq++
-	store.rows["row-t"] = chatloop.Row{ID: "row-t", SessionID: "sess-9", Seq: store.seq, Role: "tool", Status: "done",
-		ToolCallID: "call-m", Content: `{"data":{"createTasks":{"id":"tk-s"}}}`}
-
-	exec := newStripExec()
-	p := builtinPanel(t, "tcp-strip-stored", false, builtinModelsFn("m1"), nil)
-	p.builtinSvcOverride = &chatloop.Loop{Store: store, Model: &sessionFakeModel{store: store}, Tools: &builtinFakeTools{}, Approver: &chatpanel.Approver{}}
-	p.ticketsExec = exec
-	p.openBuiltinSession("sess-9")
+	f := newFakeV1(t)
+	f.stored = fakeStored{
+		ID: "sess-9",
+		Comments: []fakeComment{
+			{ID: "c1", Body: "file one", CreatedAt: "2026-11-20T10:00:00Z"},
+			{ID: "c2", Body: "filed", CreatedAt: "2026-11-20T10:01:00Z"},
+		},
+		Turns: []fakeTurn{
+			{ID: "t1", CommentID: "c1", Turn: 1, Role: "user", Status: "done"},
+			{ID: "t2", CommentID: "c2", Turn: 2, Role: "assistant", Status: "done",
+				ToolCalls: `[{"id":"call-m","type":"function","function":{"name":"mutate","arguments":"{}"}}]`},
+			{ID: "t3", CommentID: "c2", Turn: 3, Role: "tool", Status: "done",
+				ToolCallID: "call-m", ToolName: "mutate",
+				ToolOutput:  `{"data":{"createTasks":{"id":"tk-s"}}}`,
+				ToolOutcome: "ok"},
+		},
+	}
+	p := fakeV1Panel(t, "tcp-strip-stored", f)
+	p.ticketsExec = newStripExec()
+	p.OpenBuiltinSession("sess-9")
 	stripShows(t, p, 1)
 	if _, ok := p.Tickets().Tickets().ByID("tk-s"); !ok {
 		t.Fatalf("strip = %+v, want the stored session's tk-s", p.Tickets().Tickets())

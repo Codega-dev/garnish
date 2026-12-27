@@ -1,4 +1,4 @@
-package chatloop
+package chatbackend
 
 import (
 	"context"

@@ -118,7 +118,7 @@ func (mainPage *MainPage) Build() {
 	Container2.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	plugins := NewPlugins()
 	Container2.AddChild(plugins)
-	main_shell.AddPage("", "extension", Container2)
+	main_shell.AddPage("Plugins", "extension", Container2)
 	objectives := NewObjectives()
 	main_shell.AddPage("Objectives", "flag", objectives)
 	training := NewTraining()

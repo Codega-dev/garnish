@@ -113,6 +113,12 @@ func checkPluginsRosterFills(t *testing.T, rail *inputs.AppShell, idx int, inset
 	if got, want := slot.Bottom()-tb.Bottom(), inset; got != want {
 		t.Errorf("roster stops %dpx short of the page's bottom edge, want one inset (%d): it must fill the height", got, want)
 	}
+	// One paper under the whole page: a head row outside it shows as a darker
+	// band against the shell.
+	paper := core.FindByID(rail.PageAt(idx), "pluginsBody").Base().Bounds()
+	if paper != slot {
+		t.Errorf("the page's surface covers %+v, want the whole page %+v", paper, slot)
+	}
 	if tb.Y != db.Y || tb.Bottom() != db.Bottom() {
 		t.Errorf("roster spans y=%d..%d, detail y=%d..%d; want both columns the same height", tb.Y, tb.Bottom(), db.Y, db.Bottom())
 	}

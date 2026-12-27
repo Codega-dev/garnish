@@ -1,6 +1,6 @@
 package chatprofiles
 
-import "example.com/garnish/app/chatloop"
+import "github.com/ricochet2200/glimmer/llmchat"
 
 // Profile is one chat configuration a page names in its glimmer file.
 // The tool patterns are ToolPatterns, not Tools: Go allows no field and
@@ -9,25 +9,26 @@ type Profile struct {
 	Name         string   // stable id written in glimmer files
 	Label        string   // shown in the designer's inspector
 	Tier         string   // "" or "strong"
-	System       string   // the turn system prompt; "" means chatloop.SystemPrompt
-	ToolPatterns []string // patterns for chatloop.Only; nil means every omni tool
+	System       string   // the turn system prompt; "" means chatbackend.SystemPrompt
+	ToolPatterns []string // patterns for llmchat.Only; nil means every omni tool
 	Actions      bool     // whether the application's own actions are offered as tools
-	MaxSteps     int      // 0 means chatloop.DefaultMaxSteps
+	MaxSteps     int      // 0 means llmchat.DefaultMaxSteps
 }
 
 // Tools builds p's tool source: omni's tools narrowed by p.ToolPatterns
-// (all of them when nil), combined first-wins with the application's
-// actions when p.Actions is set and actions is non-nil.
+// (all of them when nil), combined with the application's actions when
+// p.Actions is set and actions is non-nil. Omni's tools come first, so
+// an omni tool keeps a name the actions also use.
 //
 // The action tools are never narrowed: p.ToolPatterns names omni tools
 // only.
-func (p Profile) Tools(omni, actions chatloop.ToolSource) chatloop.ToolSource {
+func (p Profile) Tools(omni, actions llmchat.ToolSource) llmchat.ToolSource {
 	src := omni
 	if p.ToolPatterns != nil {
-		src = chatloop.Only(omni, p.ToolPatterns...)
+		src = llmchat.Only(omni, p.ToolPatterns...)
 	}
 	if p.Actions && actions != nil {
-		return chatloop.CombineFirstWins(src, actions)
+		return llmchat.Combine(src, actions)
 	}
 	return src
 }
