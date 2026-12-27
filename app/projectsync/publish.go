@@ -55,6 +55,7 @@ func (e *Engine) Publish(ctx context.Context, message string) error {
 			case Published:
 				// The bases stay: what the main version made of them is fetched.
 				e.follow("")
+				e.st.Removals = map[string]string{}
 				if err := e.save(); err != nil {
 					return err
 				}
@@ -215,7 +216,7 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 	}
 	// What has to go again is known before the merge brings it: its answer, or what
 	// follows it, may be lost. It counts once the merge is known to have got through.
-	s := &send{Draft: e.st.Draft, Head: e.st.Head, Merge: removals}
+	s := &send{Draft: e.st.Draft, Head: e.st.Head, Own: e.st.At != "", Merge: removals}
 	if req.Message, err = e.asked(ctx, s, req.Message); err != nil {
 		return err
 	}
@@ -262,13 +263,26 @@ func nameClash(p string, draft, main map[string]string) (path, why string) {
 // back against the person's choice (state.Removals).
 //
 // **Ensures:** with nil the draft has none of it at the commit that was looked at. A
-// removal is forgotten once it was carried out, and when anybody wrote the file since:
-// also with the same content, if that was here.
+// removal is forgotten once it was carried out, and when the file was written here since
+// and a pull has compared that with the server's.
+// When others changed it, the person is asked.
 func (e *Engine) finishRemovals(ctx context.Context) error {
-	pending := func(s *send) bool { return len(s.Merge)+len(s.Remove) > 0 }
 	for range 5 {
-		if e.st.Draft == "" || len(e.st.Removals) == 0 && !slices.ContainsFunc(e.st.Sends, pending) {
+		if len(e.rewritten()) > 0 {
+			if err := e.pull(ctx, true); err != nil {
+				return err // they may be gone again until the next time
+			}
+			for _, p := range e.rewritten() {
+				delete(e.st.Removals, p)
+			}
+		}
+		if len(e.st.Removals) == 0 {
 			return nil
+		}
+		// Without a draft, these are files of other projects that somebody published before
+		// they were removed: a new draft removes them.
+		if err := e.findNewDraft(ctx); err != nil {
+			return err
 		}
 		l, err := e.cfg.Remote.List(ctx, e.st.Draft, "")
 		if err == nil {
@@ -278,21 +292,27 @@ func (e *Engine) finishRemovals(ctx context.Context) error {
 			continue
 		}
 		if errors.Is(err, ErrDraftGone) {
-			return nil // the next pull goes into it
+			return e.pull(ctx, true) // which finds out what becomes of them
 		}
 		if err != nil {
 			return err
 		}
 		there := versions(l)
-		e.keepRewritten()
-		req := CommitRequest{Draft: e.st.Draft, ExpectHead: l.Head}
-		s := &send{Draft: e.st.Draft, Head: l.Head}
+		req := CommitRequest{}
+		s := &send{Head: l.Head}
+		if e.address(&req, s); e.st.Draft != "" {
+			req.ExpectHead = l.Head
+		}
 		for _, p := range sortedKeys(e.st.Removals) {
-			if there[p] != e.st.Removals[p] {
+			back := e.st.Removals[p]
+			if there[p] != back {
+				if there[p] != "" && e.removeHere(p, back) {
+					e.st.Head = "" // others changed it since: the pull before the next send asks
+				}
 				delete(e.st.Removals, p)
 				continue
 			}
-			req.Ops = append(req.Ops, Op{Path: p, Remove: true, Base: there[p]})
+			req.Ops = append(req.Ops, Op{Path: p, Remove: true, Base: back})
 			s.Remove = append(s.Remove, p)
 		}
 		if len(req.Ops) == 0 {
@@ -306,26 +326,46 @@ func (e *Engine) finishRemovals(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if got.Status == Committed {
-			for _, op := range req.Ops {
-				delete(e.st.Removals, op.Path)
-			}
-			e.st.Head = ""
-			return e.save()
+		if got.Status != Committed {
+			continue
 		}
+		if e.st.Draft == "" {
+			if ok, err := e.made(ctx, req.NewDraft, got); err != nil {
+				return err
+			} else if !ok {
+				continue
+			}
+		}
+		for _, op := range req.Ops {
+			delete(e.st.Removals, op.Path)
+		}
+		e.st.Head = ""
+		return e.save()
 	}
 	return &RemoteError{Op: "git.commit", Kind: ErrOffline, Message: "the draft changes all the time"}
 }
 
-// keepRewritten forgets Removals of files that are here again: the person wrote them, as
-// the engine loads none of these.
-func (e *Engine) keepRewritten() {
+// removeHere makes the removal of a file one of this folder: the deletion of version back,
+// which is sent like any other, or asked about if somebody has changed the file since. It
+// reports false for a file that is here, or outside the project.
+func (e *Engine) removeHere(p, back string) bool {
+	if v, known := e.disk.version(p); !known || v != "" || !e.disk.scope.has(p) {
+		return false
+	}
+	*e.fileOf(p) = fileState{Base: back, Gone: true}
+	return true
+}
+
+// rewritten are the Removals of files that are here again: the person wrote them, as the
+// engine loads none of these.
+func (e *Engine) rewritten() []string {
+	var out []string
 	for p := range e.st.Removals {
 		if v, known := e.disk.version(p); e.disk.scope.has(p) && (!known || v != "") {
-			delete(e.st.Removals, p)
-			e.st.Head = "" // the server's file was not looked at
+			out = append(out, p)
 		}
 	}
+	return out
 }
 
 // Resolve ends a conflict: the file becomes what it is here (Mine), or what the
@@ -507,7 +547,7 @@ func (e *Engine) ResolveMissing(ctx context.Context, paths []string, deleted boo
 	})
 }
 
-// SwitchDraft sends every change and makes the folder follow another draft, ""
+// SwitchDraft sends every change, as Flush, and makes the folder follow another draft, ""
 // for the main version. It blocks.
 //
 // **On error:** nothing was switched when it is an *UnsentError, a *BusyError
@@ -525,10 +565,14 @@ func (e *Engine) SwitchDraft(ctx context.Context, draft string) error {
 		if err := e.flush(ctx); err != nil {
 			return err
 		}
+		if err := e.prove(ctx); err != nil {
+			return err
+		}
 		if _, err := e.cfg.Remote.List(ctx, draft, "go."); err != nil {
 			return err
 		}
 		e.follow(draft)
+		e.st.Removals = map[string]string{}
 		if err := e.save(); err != nil {
 			return err
 		}
@@ -667,6 +711,7 @@ func (e *Engine) DiscardDraft(ctx context.Context, seen string) error {
 			*f = fileState{Base: f.Base, Drop: &v}
 		}
 		e.follow("")
+		e.st.Removals = map[string]string{}
 		if err := e.save(); err != nil {
 			return err
 		}

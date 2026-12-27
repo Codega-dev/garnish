@@ -32,6 +32,10 @@ type state struct {
 	// Head is the server's commit the folder is level with; "" when some file
 	// is behind or that is not known.
 	Head string `json:"head,omitempty"`
+	// Listed is the commit at which a listing of the draft showed every file in the version
+	// it has here; "" since anything was sent. It proves something while it is Head
+	// (proven).
+	Listed string `json:"listed,omitempty"`
 	// At is a commit of the draft in which it had changed something: the newest
 	// that was seen. Once the main version contains it the draft was published. ""
 	// when none was seen.

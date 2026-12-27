@@ -118,6 +118,8 @@ type Host struct {
 	hidden  bool
 	leaving bool   // signOut has begun to count
 	stop    func() // the storage's OnStatus
+
+	storeTime time.Duration // the constant, less in a test
 }
 
 // opened is the open project.
@@ -129,7 +131,7 @@ type opened struct {
 
 // New returns a Host with nobody's copy.
 func New(cfg Config) *Host {
-	h := &Host{cfg: cfg, turn: make(chan struct{}, 1)}
+	h := &Host{cfg: cfg, turn: make(chan struct{}, 1), storeTime: storeTime}
 	h.remote = cfg.Remote(h.key)
 	h.stop = cfg.Storage.OnStatus(func() { h.update(func() {}) })
 	session.SetPerson(cfg.Storage.Root, "")
@@ -230,12 +232,18 @@ func (h *Host) SignIn(ctx context.Context, token string, who func(ctx context.Co
 	return err
 }
 
-// flushTime is how long leaving a project waits for its changes to be sent.
-const flushTime = 10 * time.Second
+// flushTime is how long leaving a project waits for its changes to be sent, storeTime how
+// long signing out waits for the browser to store what is left.
+const (
+	flushTime = 10 * time.Second
+	storeTime = 5 * time.Second
+)
 
-// Kept is what only this browser has of a person's projects.
+// Kept is what only this browser has of a person's projects, or may have.
 type Kept struct {
-	Changes int      // files with changes that were not sent
+	// Changes counts the files with changes that the server is not known to have, and as
+	// one each project that nobody could compare with it since the last change went out.
+	Changes int
 	Ignored []string // files that a .gitignore excludes, which are never sent
 }
 
@@ -243,12 +251,13 @@ type Kept struct {
 func (k Kept) Any() bool { return k.Changes > 0 || len(k.Ignored) > 0 }
 
 // SignOut sends what can be sent and takes the person's copy away. When kept is Any, the
-// copy is stored for the next time they sign in, else it is erased. With lose it is erased
+// copy is stored for the next time they sign in, else it is erased: only when the server
+// has shown that it has everything (projectsync.ErrNotCompared). With lose it is erased
 // in any case. It blocks. The page may go away as soon as it returns: the copy is stored or
 // erased by then.
 //
-// **On error:** ErrNotKept: the browser would not store what is kept. It is all there still,
-// and the project is open, unless a file was written in the very last moment.
+// **On error:** ErrNotKept: the browser would not store what is kept, or not in time. It is
+// all there still, and the project is open, unless a file was written in the very last moment.
 // After another error the copy may still be there.
 func (h *Host) SignOut(ctx context.Context, lose bool) (kept Kept, err error) {
 	end, err := h.begin(ctx)
@@ -304,11 +313,13 @@ func (h *Host) signOut(ctx context.Context, lose bool) (kept Kept, err error) {
 
 // stored waits until the copy, as it is now, will be there after the page is gone.
 //
-// **On error:** ErrNotKept, with the browser's reason.
+// **On error:** ErrNotKept, with the browser's reason. Taking too long is one.
 func (h *Host) stored(ctx context.Context) error {
 	var err error
 	if h.cfg.Storage.Flush != nil {
-		err = h.cfg.Storage.Flush(ctx)
+		soon, cancel := context.WithTimeout(ctx, h.storeTime)
+		err = h.cfg.Storage.Flush(soon)
+		cancel()
 	}
 	if err == nil {
 		err = h.cfg.Storage.LastError()
@@ -338,9 +349,9 @@ func (h *Host) send(ctx context.Context) {
 	_ = o.engine.Flush(ctx) // what is left over is in the status
 }
 
-// unsent finds the files of all projects that the server does not have as they are. A
-// project that cannot be read counts as one, and so does a state that projects.json does
-// not know: they are not known to have none. It looks at the files as they are now, those
+// unsent finds the files of all projects that the server is not known to have as they are. A
+// project that cannot be read, or that was not compared with the server, counts as one, and
+// so does a state that projects.json does not know: they are not known to have none. It looks at the files as they are now, those
 // of the open project too, and cuts a call of its engine short. more are folders that
 // projects.json may not know.
 func (h *Host) unsent(more ...string) Kept {

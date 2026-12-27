@@ -50,7 +50,8 @@ storage never runs on the UI goroutine: there the page would hang.
   menu has *Try again*. It is also tried every half minute and when the window gets the
   focus. Until then no project opens.
 - **Sign-out**, in the bar's menu or in Settings, asks about unsaved tabs, sends what
-  waits and puts the copy away. When the server has everything the copy is erased.
+  waits and puts the copy away. When the server has shown that it has everything the copy is
+  erased.
   Otherwise it is kept in this browser, and the page to sign in says how many changes wait
   there and which files a `.gitignore` excludes: those are never sent, so the copy is all
   there is.
@@ -63,13 +64,15 @@ be read, or that is in memory only, is never erased without a word.
 
 What decides between keeping and erasing is a fresh look at the files of every project
 (`Engine.Unsent`, `projectsync.Unsent`), never the last status: that one is old while a
-call waits for a server that does not answer. If the look fails, the copy is kept. From that
+call waits for a server that does not answer. If the look fails, or no listing of the draft
+came after the last change was sent (`projectsync.ErrNotCompared`), the copy is kept and the
+project counts as one change. A sign-out where all is well costs one listing. From that
 look on `Host.Exclusive` refuses what the page would still save (`ErrLeaving`). Signing in as
 somebody else goes the same way.
 
 **invariant:** what `Host.SignOut` reports as kept is in the browser's storage when it returns
 (`Storage.Flush`), and so is the engine's state after each of its calls. The page may go away
-right after. For anything else, `session.json` in `/home` for example, call
+right after. Storage that takes more than 5 seconds counts as storage that failed. For anything else, `session.json` in `/home` for example, call
 `projectfs.Flush` before a page is loaded again.
 
 ## One page load, one sign-in

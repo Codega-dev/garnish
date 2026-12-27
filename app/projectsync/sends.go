@@ -21,8 +21,14 @@ type send struct {
 	New   bool   `json:"new,omitempty"`
 	// Head is a commit of the draft from before the send (of the main version for a new
 	// one).
-	Head  string              `json:"head"`
-	Files map[string]sentFile `json:"files,omitempty"`
+	Head string `json:"head"`
+	// Own: Head is known to be no commit of the main version, as the draft had changed
+	// something by then.
+	Own bool `json:"own,omitempty"`
+	// Absent: the draft was looked at after the send, and it was not there. It may arrive
+	// yet, which the next look finds out, but nobody waits for that.
+	Absent bool                `json:"absent,omitempty"`
+	Files  map[string]sentFile `json:"files,omitempty"`
 	// Merge is set for a merge of the main version: the Removals it makes.
 	Merge map[string]string `json:"merge,omitempty"`
 	// Remove is set for the commit that carries out these Removals.
@@ -52,13 +58,17 @@ func (e *Engine) asked(ctx context.Context, s *send, message string) (string, er
 			maps.Equal(o.Merge, s.Merge) && slices.Equal(o.Remove, s.Remove)
 	})
 	if i >= 0 {
-		s.ID = e.st.Sends[i].ID
+		s.ID, e.st.Sends[i].Absent = e.st.Sends[i].ID, false
 	} else {
 		var b [4]byte
 		_, _ = rand.Read(b[:]) // never fails
 		s.ID = hex.EncodeToString(b[:])
-		e.st.Sends = append(e.st.Sends[max(0, len(e.st.Sends)+1-mostSends):], s)
+		if drop := len(e.st.Sends) + 1 - mostSends; drop > 0 {
+			e.st.Sends = e.st.Sends[drop:]
+		}
+		e.st.Sends = append(e.st.Sends, s)
 	}
+	e.st.Listed = ""
 	if err := e.save(); err != nil {
 		return "", err
 	}
@@ -96,10 +106,16 @@ const logLimit = 100
 // published.
 //
 // The history proves that a send did not get through when it goes back to a commit from
-// before the send and does not have it. The plugin answers with the newest commits only,
-// and leaves some merges out. Where it does not go back so far, the file's own history
-// may still have the send; and a content that the server has never seen did not get
-// there. After that it is landedUnknown.
+// before the send and does not have it. A commit of the main version proves nothing: when
+// a merge makes the draft what the main version is, git follows only that side, and leaves
+// out what the draft had done. The plugin answers with the newest commits only. Where it
+// does not go back so far, the file's own history may still have the send; and a content
+// that the server has never seen did not get there. After that it is landedUnknown.
+//
+// Of the sends that were to make draft exactly one has, as nobody else knows its name. But
+// the state may not know of that one: a damaged state file is replaced by the one before,
+// and a folder comes back from a backup. So this goes only for a send whose contents are
+// all known to the server; if there is none, those sends are landedUnknown.
 //
 // **On error:** the Remote's; ask again another time. A server that refuses to tell is no
 // error.
@@ -119,15 +135,19 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 		return nil, err
 	}
 	out := make([]landing, len(sends))
+	var makers []int
+	for i, s := range sends {
+		if s.New && draft != "" {
+			makers = append(makers, i)
+		}
+	}
 	for i, s := range sends {
 		if has(all, s) {
 			out[i] = landedYes
 			continue
 		}
-		// A new draft starts from the main version, so there its beginning says
-		// nothing about the draft.
 		elsewhere := s.New && draft == ""
-		if !elsewhere && s.Head != "" && slices.ContainsFunc(all, func(c LoggedCommit) bool { return c.ID == s.Head }) {
+		if s.Own && slices.ContainsFunc(all, func(c LoggedCommit) bool { return c.ID == s.Head }) {
 			continue
 		}
 		out[i] = landedUnknown
@@ -149,7 +169,8 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 		}
 		var versions []string
 		for _, p := range sortedKeys(s.Files) {
-			if v := s.Files[p].Version; v != "" && len(versions) < 5 {
+			// All of them when s may be held to have made the draft on the strength of it.
+			if v := s.Files[p].Version; v != "" && (len(versions) < 5 || slices.Contains(makers, i)) {
 				versions = append(versions, v)
 			}
 		}
@@ -159,12 +180,37 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 			}
 			continue
 		}
-		got, err := e.cfg.Remote.ReadMany(ctx, versions)
-		if err != nil {
-			return nil, err
+		for len(versions) > 0 {
+			got, err := e.cfg.Remote.ReadMany(ctx, versions[:min(5, len(versions))])
+			if err != nil {
+				return nil, err
+			}
+			if len(got.Unknown) > 0 {
+				out[i] = landedNot
+				break
+			}
+			rest := append(got.Rest, versions[min(5, len(versions)):]...)
+			if len(rest) >= len(versions) {
+				break
+			}
+			versions = rest
 		}
-		if len(got.Unknown) > 0 {
+	}
+	made := func(l landing) []int {
+		return slices.DeleteFunc(slices.Clone(makers), func(i int) bool { return out[i] != l })
+	}
+	switch yes, open := made(landedYes), made(landedUnknown); {
+	case len(yes) > 0:
+		for _, i := range open {
 			out[i] = landedNot
+		}
+	case len(open) == 1:
+		out[open[0]] = landedYes
+	case len(open) == 0:
+		// Either the server stores another content than was sent, line ends perhaps, or a
+		// send that this state does not know of made the draft.
+		for _, i := range makers {
+			out[i] = landedUnknown
 		}
 	}
 	return out, nil
@@ -183,15 +229,19 @@ var errMovedOn = errors.New("projectsync: the draft moved")
 // **Ensures:** a file whose send got through goes on from the version that was sent
 // (Base), so what others made of that one is a change of theirs. If nobody can tell, and
 // the file is still another than the server's, the person is asked (fileState.Unsure).
-// While the draft has not moved since a send, that one may arrive yet.
+// While the draft has not moved since a send, that one is not there (send.Absent).
 // **On error:** errMovedOn when the answers are about another commit than head, or the
 // Remote's. Then nothing was settled.
 func (e *Engine) learnSends(ctx context.Context, draft, head string) error {
 	var open, later []*send
 	for _, s := range e.st.Sends {
-		if s.Draft == draft && s.Head != head {
+		switch {
+		case s.Draft == draft && (s.New || s.Head != head):
 			open = append(open, s)
-		} else {
+		case s.Draft == draft:
+			s.Absent = true
+			fallthrough
+		default:
 			later = append(later, s)
 		}
 	}
@@ -243,15 +293,24 @@ func (e *Engine) learnSend(s *send, l landing) {
 		// A merge that made the draft what the main version is leaves no trace of its
 		// own. What it brought back, if it did, was perhaps left there by somebody else.
 		for p, back := range s.Merge {
-			if v, known := e.disk.version(p); known && v == "" && e.disk.scope.has(p) && e.fileOf(p).Base == "" {
-				*e.fileOf(p) = fileState{Base: back, Unsure: true}
-			}
+			e.askAbout(p, back)
 		}
 	}
 	if l != landedNot {
 		for _, p := range s.Remove {
-			delete(e.st.Removals, p) // if it is not known: the file that is there stays
+			if back, ok := e.st.Removals[p]; ok && l == landedUnknown {
+				e.askAbout(p, back)
+			}
+			delete(e.st.Removals, p)
 		}
+	}
+}
+
+// askAbout has the person asked about a file that a merge brought back, or may have, should
+// the server have it.
+func (e *Engine) askAbout(p, back string) {
+	if e.removeHere(p, back) {
+		e.fileOf(p).Gone, e.fileOf(p).Unsure = false, true
 	}
 }
 

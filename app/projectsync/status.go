@@ -44,7 +44,9 @@ type Status struct {
 	Phase Phase
 	// Draft is the draft the folder follows, "" for the main version.
 	Draft string
-	// Waiting are the files with changes that are not on the server.
+	// Waiting are the files that the server does not have as they are here, or may not
+	// have: also one that is what it was before a send whose answer did not come, and one
+	// that is still to be removed from the draft after a merge.
 	Waiting []string
 	// Conflicts wait for the person's choice, by path.
 	Conflicts []Conflict
@@ -76,7 +78,8 @@ type Status struct {
 	behind    bool // some file is not at the server's newest
 }
 
-// Saved reports whether everything in the folder is on the server.
+// Saved reports whether everything in the folder is on the server, as far as its answers
+// tell. Flush and Unsent make sure.
 func (s Status) Saved() bool { return len(s.Waiting) == 0 }
 
 // FileChange is a file the engine changed in the folder.
@@ -167,12 +170,16 @@ func (e *Engine) OnFiles(fn func([]FileChange)) (stop func()) {
 // tell publishes the state as it is now.
 func (e *Engine) tell(ph Phase) {
 	c := e.changes()
+	var waiting []string
+	for _, f := range e.unsettled(c) {
+		waiting = append(waiting, f.Path)
+	}
 	s := Status{
-		Phase: ph, Draft: e.st.Draft, Waiting: c.waiting, Missing: c.missing,
+		Phase: ph, Draft: e.st.Draft, Waiting: waiting, Missing: c.missing,
 		Unsendable: c.unsendable, Ignored: c.ignored, Err: e.lastErr, Retry: e.retry,
 		NotLoaded: append([]FileNote(nil), e.skipped...),
 		Loaded:    e.loaded, ToLoad: e.toLoad,
-		sendable: len(c.send), unsettled: e.disk.unsettled(), behind: e.st.Head == "",
+		sendable: len(c.send) + e.owes(), unsettled: e.disk.unsettled(), behind: e.st.Head == "",
 	}
 	if e.st.Hold == holdAll || e.st.Hold != "" && e.st.Hold == c.fingerprint() {
 		s.sendable = 0

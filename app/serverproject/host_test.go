@@ -37,6 +37,7 @@ type shelf struct {
 	memory atomic.Bool  // the browser stores nothing
 	busy   error        // what Mount answers
 	flush  func() error // what Flush does, nil for nothing
+	hangs  atomic.Bool  // Flush never answers
 }
 
 func (s *shelf) storage() Storage {
@@ -72,7 +73,11 @@ func (s *shelf) storage() Storage {
 			s.user, s.unsent = "", false
 			return os.RemoveAll(s.root)
 		},
-		Flush: func(context.Context) error {
+		Flush: func(ctx context.Context) error {
+			if s.hangs.Load() {
+				<-ctx.Done()
+				return ctx.Err()
+			}
 			if s.flush == nil {
 				return nil
 			}

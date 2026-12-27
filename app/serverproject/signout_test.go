@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/projectsync"
+	"example.com/garnish/internal/testwait"
 )
 
 // hang makes the server stop answering, from its next call on, and returns once that
@@ -192,5 +194,148 @@ func TestSignOut_WhenTheLookFails(t *testing.T) {
 	kept, err := r.SignOut(soon(t), false)
 	if err != nil || !kept.Any() || len(r.shelf.erased) > 0 {
 		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+	}
+}
+
+// The connection goes after a commit has got there: ann knows nothing of it, and takes back
+// what she wrote. Her files are what they were, and the draft is not.
+func TestSignOut_AfterAnUndo(t *testing.T) {
+	for _, back := range []bool{false, true} {
+		r := newRig(t).in("ann").openAt("a")
+		r.edit("a", "first\n")
+		r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
+		d := r.omni.Drafts()[0]
+		r.edit("a", "a mistake\n")
+		ctx, cancel := context.WithCancel(bg)
+		var away atomic.Bool
+		r.omni.Fail(func(op, _ string) (int, string, string) {
+			if away.Load() {
+				return 502, "", ""
+			}
+			if op == "git.commit" {
+				away.Store(true)
+				cancel()
+			}
+			return 0, "", ""
+		})
+		_ = r.Do(func(e *projectsync.Engine) error { return e.Flush(ctx) })
+		testwait.Until(t, 10*time.Second, "the commit", func() bool { return r.omni.Files(d)["a/page"] == "a mistake\n" })
+		r.edit("a", "first\n")
+		if back {
+			r.omni.Fail(nil)
+		}
+		kept, err := r.SignOut(soon(t), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back {
+			if r.draftHas("first\n"); kept.Any() || len(r.shelf.erased) == 0 {
+				t.Errorf("kept %+v, erased %v", kept, r.shelf.erased)
+			}
+			continue
+		}
+		if kept.Changes != 1 || len(r.shelf.erased) > 0 {
+			t.Errorf("kept %+v, erased %v", kept, r.shelf.erased)
+		}
+		r.omni.Fail(nil)
+		r.in("ann").openAt("a")
+		r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
+		r.draftHas("first\n")
+	}
+}
+
+// Ann stands by a deletion when she publishes, and the server is gone before it is carried
+// out: the draft has the file.
+func TestSignOut_BeforeARemoval(t *testing.T) {
+	r := newRig(t).in("ann").openAt("a")
+	r.must(os.Remove(filepath.Join(r.Dir("a"), "page")))
+	r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
+	d := r.omni.Drafts()[0]
+	r.omni.Push("", map[string]string{"a/page": "main's\n"})
+	if err := r.Do(func(e *projectsync.Engine) error { return e.Publish(bg, "") }); err == nil {
+		t.Fatal("published")
+	}
+	r.must(r.Do(func(e *projectsync.Engine) error {
+		c, err := e.Compare(bg, "a/page")
+		if err != nil {
+			return err
+		}
+		return e.Resolve(bg, "a/page", projectsync.Mine, c.Seen)
+	}))
+	commits := 0
+	r.omni.Fail(func(op, _ string) (int, string, string) {
+		if op == "git.commit" {
+			commits++
+		}
+		if commits > 1 {
+			return 502, "", ""
+		}
+		return 0, "", ""
+	})
+	_ = r.Do(func(e *projectsync.Engine) error { return e.Publish(bg, "") })
+	if r.omni.Files(d)["a/page"] != "main's\n" {
+		t.Fatal("the merge is not there")
+	}
+	if l := r.State().Line(); !strings.Contains(l.Text, "1 change") {
+		t.Errorf("line %+v", l)
+	}
+	if kept, err := r.SignOut(bg, false); err != nil || kept.Changes != 1 || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+	}
+	r.omni.Fail(nil)
+	r.in("ann").openAt("a")
+	if kept, err := r.SignOut(bg, false); err != nil || kept.Any() || r.omni.Files(d)["a/page"] != "" {
+		t.Errorf("kept %+v, %v, the draft has %q", kept, err, r.omni.Files(d)["a/page"])
+	}
+}
+
+// All changes were sent, by the answers, and then the server is gone: nobody has seen that
+// it has them. That counts, for a project that is not open any more too, and an untouched
+// one goes as ever.
+func TestSignOut_NobodyMadeSure(t *testing.T) {
+	for _, open := range []bool{true, false} {
+		r := newRig(t).in("ann").openAt("b").openAt("a")
+		sent := false
+		r.omni.Fail(func(op, _ string) (int, string, string) {
+			if sent {
+				return 502, "", ""
+			}
+			sent = op == "git.commit"
+			return 0, "", ""
+		})
+		r.edit("a", "two\n")
+		_ = r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) })
+		if s := r.State().Sync; !s.Saved() {
+			t.Errorf("waiting %v", s.Waiting)
+		}
+		if !open {
+			r.must(r.CloseProject(bg))
+		}
+		if kept, err := r.SignOut(bg, false); err != nil || kept.Changes != 1 || len(r.shelf.erased) > 0 {
+			t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+		}
+	}
+	r := newRig(t).in("ann").openAt("a")
+	r.omni.Fail(func(string, string) (int, string, string) { return 502, "", "" })
+	if kept, err := r.SignOut(bg, false); err != nil || kept.Any() || len(r.shelf.erased) != 1 {
+		t.Errorf("untouched: kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+	}
+}
+
+// The browser's storage does not answer. That is as good as storing nothing.
+func TestSignOut_TheStorageHangs(t *testing.T) {
+	r := newRig(t).in("ann").openAt("a")
+	r.storeTime = 10 * time.Millisecond
+	r.omni.Fail(func(string, string) (int, string, string) { return 502, "", "" })
+	r.edit("a", "two\n")
+	r.shelf.hangs.Store(true)
+	ctx, cancel := context.WithTimeout(bg, 100*time.Millisecond) // the engine waits longer
+	defer cancel()
+	r.send(ctx)
+	if err := r.stored(bg); !errors.Is(err, ErrNotKept) {
+		t.Errorf("stored = %v", err)
+	}
+	if kept, err := r.SignOut(bg, false); kept.Changes != 1 || !errors.Is(err, ErrNotKept) || r.page("a") != "two\n" {
+		t.Errorf("kept %+v, %v", kept, err)
 	}
 }

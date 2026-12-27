@@ -52,10 +52,23 @@ that person chose so.
   `Update main.go [5ac10927]`, and the state file keeps that id with the draft's head and
   the versions sent. If the head is the same, it did not land (yet). If it moved, `git.log`
   is searched for the id. Found: what was sent is the base now, so what others deleted or took
-  back since stays so. Not found in a log that goes back to that head: it did not land. If
-  neither can be told, because the log was cut short, or the draft is gone, a file that
+  back since stays so. Not found in a log that goes back to that head: it did not land. A
+  head that is a commit of the main version proves nothing, because after some merges git
+  leaves out what the draft did. But if one send was to make the draft, the draft is there and
+  the server knows all the contents that were sent, that send landed. (The contents count
+  because the state may be an older one, from a backup, that does not know of the send
+  that did make the draft.) If neither can be told, because the log was cut short, or the
+  draft is gone, a file that
   differs from the server's is a conflict that says so (`Unsure`). A log that cannot be
   read is an error, and asked for again. Work without a connection makes no conflicts.
+- **"Saved" is proven.** A file that is what it was before a lost answer may still differ
+  from the draft: the draft has the mistake that was taken back. So one function,
+  `unsettled`, says what is only here or may be: files that differ, conflicts, sends without
+  an answer, and removals that are due. `Status`, `Flush`, `SwitchDraft` and both `Unsent`
+  ask it. A send that was looked for and is not there stops counting. Before `Flush` returns
+  nil and `SwitchDraft` leaves a draft, a listing from after the last send has shown that the
+  draft is what is here (`state.Listed`). `Unsent` asks no server, so without such a listing it
+  answers `ErrNotCompared`. A project that was only loaded has one.
 - **A send may be several commits.** One message to the plugin holds 8 MiB,
   and it stages files one by one within 30 s, so a larger set of changes, or more
   than 200 files, goes in parts, in an order that leaves the draft
@@ -80,8 +93,10 @@ that person chose so.
   the name and says what to do. Empty folders are in nobody's way; git has none.
 - **A deletion against the main version takes two commits.** A merge cannot leave a file out,
   so it comes back with the merge and is removed after it (`state.Removals`). That holds for
-  the version that this merge brought, once it is known to have landed. When anybody has
-  written the file since, it stays.
+  the version that this merge brought, once it is known to have landed. Until then the file
+  waits like a change, and `Run` carries the removal out. When the person writes the file
+  again, it stays. When others have changed it, the person is asked, and when somebody
+  published the draft first, it becomes a deletion here.
 - **`.gitignore` counts.** The server refuses a new file the repository
   ignores, and the whole commit with it. So such files stay here and are listed
   in `Status.Ignored`. The `.gitignore` files above the project are loaded for
@@ -119,7 +134,7 @@ that person chose so.
   as old as the last call that ended, so it does not do for that.
 - **`Config.Stored`** waits until the disk has what was written, where that is not at once:
   `projectfs.Flush` in the browser. It is called before every commit and at the end of
-  every call.
+  every call, for 5 seconds at most.
 - **`Busy(path)`** answers true while a tab holds unsaved edits. That file is
   not replaced until the save, which is then merged.
 - **`OnFiles`** says which files the engine changed. A clean tab reloads. A tab
@@ -136,14 +151,17 @@ that person chose so.
 ## Testing it
 
 `go test ./app/projectsync` plays random histories: several people on shared
-drafts, saves at every moment of a call, lost and late requests, logs that are cut short, stops
+drafts, saves at every moment of a call, lost and late requests, mistakes that are taken back
+before their answer comes, logs that are cut short, stops
 anywhere, files and folders of one name, somebody else's work between a question and its answer, ignored files, signing
 out the way `serverproject.Host` does it, a disk that cannot be read or goes back to an older
 moment. `TestRandomLosses` does it on machines that keep losing the folder and
-the state file. Every line written has its own mark, and three things must hold after every
+the state file. Every line written has its own mark, and four things must hold after every
 step: a mark that nobody removed is there; it is on the server, or some engine says that it
 waits; and no commit takes one off the server, or brings back one that was removed, unless a
-person chose that after being shown it. A change to the engine is trusted after
+person chose that after being shown it. A mark that somebody removed leaves the server as
+well, or they are told that the file waits. What they are told is read from the engine, not
+from its state. A change to the engine is trusted after
 more of them than the default:
 
     go test ./app/projectsync -run 'Random(Histories|Losses)$' -timeout 60m -projectsync.seeds 2000
