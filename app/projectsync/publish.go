@@ -221,7 +221,7 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 		return err
 	}
 	got, err := e.cfg.Remote.Commit(ctx, req)
-	e.answered(s, err)
+	e.answered(s, got, err)
 	if err != nil {
 		return err
 	}
@@ -322,7 +322,7 @@ func (e *Engine) finishRemovals(ctx context.Context) error {
 			return err
 		}
 		got, err := e.cfg.Remote.Commit(ctx, req)
-		e.answered(s, err)
+		e.answered(s, got, err)
 		if err != nil {
 			return err
 		}

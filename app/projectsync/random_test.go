@@ -984,6 +984,9 @@ func (p *person) step() {
 	case 8, 9:
 		p.against()
 		return
+	case 10, 11, 12:
+		p.insists()
+		return
 	}
 	k := w.rnd.Intn(100)
 	var err error
@@ -1638,9 +1641,78 @@ func (p *person) against() {
 	if p.stopped != nil {
 		return
 	}
-	stop := p.fails(1+w.rnd.Intn(2), []fault{lostAnswer, lostAsked}[w.rnd.Intn(2)], lostAsked)
+	nth, fate := 1+w.rnd.Intn(2), []fault{lostAnswer, lostAsked, lateAsked, lateAsked}[w.rnd.Intn(4)]
+	stop := p.fails(nth, fate, lostAsked)
 	w.log("%s: publish: %v", p.name, p.e.Publish(bg, ""))
 	stop()
+	if fate == lateAsked {
+		p.again("publish", func() error { return p.e.Publish(bg, "") })
+	}
+}
+
+// again calls once more for a commit whose first request is on its way. That one lands
+// before this try, in the middle of it or after it, and then the connection is gone for a
+// while.
+func (p *person) again(what string, call func() error) {
+	w := p.w
+	if p.stopped != nil {
+		return
+	}
+	if w.rnd.Intn(2) == 0 {
+		w.log("%s: pull: %v", p.name, p.e.Pull(bg)) // it is not there
+	}
+	when := w.rnd.Intn(5)
+	if when == 0 {
+		p.arrive()
+	}
+	during := p.remote.during
+	if when < 4 {
+		p.remote.during = func(method string) {
+			if method == "Commit" {
+				p.arrive()
+			}
+			during(method)
+		}
+	}
+	stop := p.fails(1, []fault{fine, fine, fine, denied, lostAnswer}[w.rnd.Intn(5)], lostAsked)
+	if p.stopped == nil {
+		w.log("%s: once more, %s: %v", p.name, what, call())
+	}
+	stop()
+	p.remote.during = during
+	p.arrive()
+}
+
+// insists changes a file, sends that more than once, and somebody else takes it back before
+// it is known which try got through.
+func (p *person) insists() {
+	w := p.w
+	all := p.mine()
+	r := fakeOf(w.repo)
+	if len(all) == 0 || r == nil {
+		return
+	}
+	w.steady = true
+	defer func() { w.steady = false }()
+	if w.rnd.Intn(4) > 0 {
+		_ = p.e.Flush(bg)
+	}
+	f := all[w.rnd.Intn(len(all))]
+	was, there := p.files()[f]
+	if _, open := p.tabs[f]; open || !there || p.stopped != nil {
+		return
+	}
+	text := was + w.line()
+	p.put(f, text)
+	stop := p.fails(1, lateAsked, lostAsked)
+	w.log("%s: insists on %s: %v", p.name, f, p.e.Flush(bg))
+	stop()
+	p.again("flush", func() error { return p.e.Flush(bg) })
+	if draft := p.follows(); draft != "" && r.files(draft)[f] == text && w.rnd.Intn(3) > 0 {
+		p.giveUp(text, was)
+		r.push(draft, map[string]string{f: was})
+		w.log("somebody else takes it back in %s of %s", f, draft)
+	}
 }
 
 // audit looks at the commits since the last time: none of them brings back a mark that

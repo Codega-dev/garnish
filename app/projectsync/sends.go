@@ -27,8 +27,13 @@ type send struct {
 	Own bool `json:"own,omitempty"`
 	// Absent: the draft was looked at after the send, and it was not there. It may arrive
 	// yet, which the next look finds out, but nobody waits for that.
-	Absent bool                `json:"absent,omitempty"`
-	Files  map[string]sentFile `json:"files,omitempty"`
+	Absent bool `json:"absent,omitempty"`
+	// Again: the commit was asked for more than once, and nobody knows what became of the
+	// earlier tries. The answer to one try is about that one alone.
+	Again bool `json:"again,omitempty"`
+	was   bool // Absent, before the present try
+
+	Files map[string]sentFile `json:"files,omitempty"`
 	// Merge is set for a merge of the main version: the Removals it makes.
 	Merge map[string]string `json:"merge,omitempty"`
 	// Remove is set for the commit that carries out these Removals.
@@ -45,26 +50,30 @@ type sentFile struct {
 }
 
 // mostSends is how many unanswered sends are remembered. There is more than one only
-// while the server answers other calls and not this one.
-const mostSends = 20
+// while the server answers other calls and not this one. The person is asked about the files
+// of those that are too many.
+const mostSends = 50
 
 // asked notes that s goes out now, and gives the message of its commit.
 //
 // **Ensures:** the state says so before the request does anything. The same request
-// asked again is one send: only one of them can get through.
+// asked again is one send with one id: only one of the tries can get through.
 func (e *Engine) asked(ctx context.Context, s *send, message string) (string, error) {
 	i := slices.IndexFunc(e.st.Sends, func(o *send) bool {
 		return o.Draft == s.Draft && o.Head == s.Head && maps.Equal(o.Files, s.Files) &&
 			maps.Equal(o.Merge, s.Merge) && slices.Equal(o.Remove, s.Remove)
 	})
 	if i >= 0 {
-		s.ID, e.st.Sends[i].Absent = e.st.Sends[i].ID, false
+		o := e.st.Sends[i]
+		s.ID, o.was, o.Absent, o.Again = o.ID, o.Absent, false, true
 	} else {
 		var b [4]byte
 		_, _ = rand.Read(b[:]) // never fails
 		s.ID = hex.EncodeToString(b[:])
-		if drop := len(e.st.Sends) + 1 - mostSends; drop > 0 {
-			e.st.Sends = e.st.Sends[drop:]
+		for len(e.st.Sends) >= mostSends {
+			o := e.st.Sends[0]
+			e.st.Sends = e.st.Sends[1:]
+			e.learnSend(o, landedUnknown)
 		}
 		e.st.Sends = append(e.st.Sends, s)
 	}
@@ -79,14 +88,38 @@ func (e *Engine) asked(ctx context.Context, s *send, message string) (string, er
 // mark is what the subject of the send's commit ends with.
 func (s *send) mark() string { return "[" + s.ID + "]" }
 
-// answered forgets the send with that id, unless err leaves open whether it was carried
-// out.
-func (e *Engine) answered(s *send, err error) {
+// answered takes the answer to the last try of s: the send is forgotten if that settles
+// what became of all its tries.
+//
+// A commit settles it, as no two tries can get through. Any other answer is about this try
+// alone: an earlier one may be why it came too late, or may arrive yet. Then the send is
+// what it was before this try, and the next look at the draft finds out. A new draft is
+// settled by made, for it may be another one than was asked for.
+func (e *Engine) answered(s *send, ans CommitAnswer, err error) {
 	var re *RemoteError
 	if err != nil && (!errors.As(err, &re) || errors.Is(err, ErrOffline)) {
 		return
 	}
-	e.st.Sends = slices.DeleteFunc(e.st.Sends, func(o *send) bool { return o.ID == s.ID })
+	i := slices.IndexFunc(e.st.Sends, func(o *send) bool { return o.ID == s.ID })
+	if i < 0 {
+		return
+	}
+	committed := err == nil && ans.Status == Committed
+	switch o := e.st.Sends[i]; {
+	case committed && s.New:
+	case committed || !o.Again:
+		e.st.Sends = slices.Delete(e.st.Sends, i, i+1)
+	default:
+		o.Absent = o.was
+	}
+}
+
+// asksAgain reports whether a send without an answer, to the draft that is followed, was
+// about a file of part.
+func (e *Engine) asksAgain(part []change) bool {
+	return e.st.Draft != "" && slices.ContainsFunc(e.st.Sends, func(s *send) bool {
+		return s.Draft == e.st.Draft && slices.ContainsFunc(part, func(c change) bool { return slices.Contains(s.paths(), c.path) })
+	})
 }
 
 // landing says whether a send was carried out.

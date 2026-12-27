@@ -800,7 +800,9 @@ func (e *Engine) lacks() bool {
 // sendPart sends one commit. of is how many files wait in all. exact demands
 // that the draft is where this folder knows it, so that afterwards the folder is
 // level with the new commit; without it only the files' bases are checked, which
-// always gets through in the end.
+// always gets through in the end. A file that an earlier send without an answer was about
+// demands it too: else that one may have landed since the last look, and somebody may have
+// taken it back. When the draft moves, that send is settled, so this ends as well.
 //
 // whole demands that every file still is as it was scanned: else a save came in
 // between, and what goes out would be half of it.
@@ -810,6 +812,7 @@ func (e *Engine) lacks() bool {
 // It answers Committed, Stale, Moved, or tornSave when whole was not to be had and
 // nothing was sent.
 func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, whole bool) (string, error) {
+	exact = exact || e.asksAgain(part)
 	if len(e.st.Sends) > 0 && e.st.Draft != "" && exact {
 		// Did one of them get through after all?
 		l, err := e.cfg.Remote.List(ctx, e.st.Draft, "go.")
@@ -833,7 +836,7 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 	}
 	s := &send{Head: e.seen, Files: map[string]sentFile{}}
 	if e.address(&req, s); e.st.Draft != "" && exact {
-		req.ExpectHead = e.st.Head
+		req.ExpectHead = e.seen // Head, unless some file is behind
 	}
 	for _, c := range sent {
 		f := e.fileOf(c.path)
@@ -847,7 +850,7 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 		return "", err
 	}
 	ans, err := e.cfg.Remote.Commit(ctx, req)
-	e.answered(s, err)
+	e.answered(s, ans, err)
 	if errors.Is(err, ErrRefused) {
 		// Perhaps because of what somebody did since: a file where a folder is needed, say.
 		l, lerr := e.cfg.Remote.List(ctx, e.st.Draft, "go.")
@@ -886,8 +889,9 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 		}
 		e.st.Sends = nil
 	}
+	level := req.ExpectHead != "" && e.st.Head == req.ExpectHead
 	e.st.Head, e.seen = "", ans.Commit
-	if req.ExpectHead != "" {
+	if level {
 		e.st.Head = ans.Commit
 	}
 	for i, c := range sent {
@@ -934,21 +938,35 @@ func (e *Engine) address(req *CommitRequest, s *send) {
 
 // made follows the new draft of ans, which was to be called name. It reports false when
 // that name was taken. Only this folder knows it, so the first request got through after
-// all: the folder goes on in that draft, and its twin is taken back.
+// all: the folder goes on in that draft, and its twin is taken back. So it is when that
+// draft is gone already, and may have been published.
+//
+// The sends without an answer are kept until it is known what became of them, also with an
+// error. The twin may be left over then, for somebody to discard.
 func (e *Engine) made(ctx context.Context, name string, ans CommitAnswer) (bool, error) {
 	if ans.Draft != name {
 		_, err := e.cfg.Remote.List(ctx, name, "go.")
-		if err == nil {
+		there := err == nil
+		if err != nil && !errors.Is(err, ErrDraftGone) {
+			return false, err
+		}
+		if !there {
+			found, err := e.landings(ctx, "", e.st.Sends)
+			if err != nil {
+				return false, err
+			}
+			there = slices.Contains(found, landedYes) || slices.Contains(found, landedUnknown)
+		}
+		if there {
 			if err := e.cfg.Remote.DeleteDraft(ctx, ans.Draft, ans.Commit); err != nil && !errors.Is(err, ErrDraftGone) && !errors.Is(err, ErrChangedAgain) {
 				return false, err
 			}
 			sends := e.st.Sends
-			e.follow(name)
+			if !errors.Is(err, ErrDraftGone) {
+				e.follow(name)
+			}
 			e.st.Sends = sends // the pull that comes next finds out which it was
 			return false, nil
-		}
-		if !errors.Is(err, ErrDraftGone) {
-			return false, err
 		}
 	}
 	server := e.server

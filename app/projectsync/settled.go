@@ -101,9 +101,9 @@ func (e *Engine) deliver(ctx context.Context) error {
 		if err := e.sendAll(ctx); err != nil {
 			return err
 		}
-		// The last look at the draft may have shown that a send had arrived, and what is
-		// here is a change of that.
-		if e.st.Hold != "" || len(e.compare(true).send) == 0 {
+		// The last look at the draft may have shown that a send had arrived. What is here is
+		// a change of that then, or a merge has brought back what is to go.
+		if e.st.Hold != "" || len(e.compare(true).send) == 0 && len(e.st.Removals) == 0 {
 			break
 		}
 	}
