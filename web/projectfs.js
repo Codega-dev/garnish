@@ -841,6 +841,13 @@
       empty();
     }),
 
+    // flush resolves when all that was changed in /home and /repo so far is stored, and
+    // rejects when the browser would not store it; trying goes on. A mount in memory
+    // only has nothing to wait for.
+    flush: inTurn(async signal => {
+      for (const m of [home, repo]) await m.store?.flush(signal);
+    }),
+
     // erase takes the repository away and deletes the browser's copy of it, with
     // everything in it that nobody else has. One that was in memory only leaves the
     // database alone: whatever is in there was never read.

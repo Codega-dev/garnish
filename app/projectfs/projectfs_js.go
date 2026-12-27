@@ -50,6 +50,19 @@ func Unmount(ctx context.Context) error {
 	return wait(ctx, "unmount")
 }
 
+// Flush waits until what was changed so far, in /home too, is stored: from then on it
+// outlives the page, whatever happens to that. It waits for the browser, as [Mount]
+// does. Files in memory only ([Persistent]) are not waited for.
+//
+// **On error:** the browser would not store something ([LastError]), or ctx ended first.
+// Nothing is lost while the page is there, and trying goes on.
+func Flush(ctx context.Context) error {
+	if !Supported() {
+		return nil
+	}
+	return wait(ctx, "flush")
+}
+
 // Erase takes the mounted repository away and deletes this browser's copy of it, with
 // every change in it that was sent nowhere. Of one in memory only it deletes nothing
 // from the browser.

@@ -165,5 +165,11 @@ async function open({ bare = false, full: little = false, apart = false, broken 
 }
 
 await scenario(open)
+let tab = await open()
+await tab.run('TestPhase', 'flush')
+await tab.close() // as a crash does: nothing that waits is stored
+tab = await open()
+await tab.run('TestPhase', 'flushed')
+await tab.close()
 console.log('=== done')
 only.exit(0) // a closed tab may still try something

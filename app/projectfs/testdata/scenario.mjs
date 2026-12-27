@@ -49,6 +49,10 @@ export async function scenario(open) {
   await full.run('TestPhase', 'full')
   await full.close()
 
+  const small = await open({ full: true })
+  await small.run('TestPhase', 'unstored')
+  await small.close()
+
   const bare = await open({ bare: true }) // without IndexedDB and Web Locks
   await bare.run('TestFiles|TestWhatIsNotMounted')
   await bare.run('TestPhase', 'memory')

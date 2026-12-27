@@ -17,6 +17,9 @@ func Mount(context.Context, string) error { return errors.ErrUnsupported }
 // Unmount does nothing on native builds, where nothing is ever mounted.
 func Unmount(context.Context) error { return nil }
 
+// Flush does nothing on native builds, where the system keeps what was written.
+func Flush(context.Context) error { return nil }
+
 // Erase fails with errors.ErrUnsupported on native builds.
 func Erase(context.Context) error { return errors.ErrUnsupported }
 

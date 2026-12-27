@@ -12,7 +12,8 @@
 // waits there. There are no links, permissions are kept but not enforced, and names
 // are case-sensitive.
 //
-// A change is in memory at once, and in IndexedDB a moment later ([Pending]). What is
+// A change is in memory at once, and in IndexedDB a moment later ([Pending], [Flush]).
+// A page that goes away in between may lose it. What is
 // stored is always the files as they were at one moment, so a file never gets ahead of
 // another one that was written before it. Every change to a file gives it a later
 // modification time.

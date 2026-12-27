@@ -36,6 +36,9 @@ func TestPhase(t *testing.T) {
 		"memory":    memoryPhase,
 		"leave":     leavePhase,
 		"left":      leftPhase,
+		"flush":     flushPhase,
+		"flushed":   flushedPhase,
+		"unstored":  unstoredPhase,
 		"unsaved":   unsavedPhase,
 		"edits":     editsPhase,
 		"broken":    brokenPhase,
@@ -432,6 +435,56 @@ func leftPhase(t *testing.T) {
 	if some, err := os.ReadDir("some"); err != nil || len(some) != 3000 {
 		t.Errorf("%d files, %v", len(some), err)
 	}
+}
+
+// flushPhase goes away right after Flush, while the browser would still be storing.
+func flushPhase(t *testing.T) {
+	mount(t)
+	ok(t, os.Mkdir("many", 0o755))
+	for i := range 1000 {
+		ok(t, os.WriteFile(fmt.Sprintf("many/%d", i), bytes.Repeat([]byte("x"), 10<<10), 0o644))
+	}
+	turn() // the page begins to store them
+	write(t, "many/last", "last")
+	write(t, "/home/last", "last")
+	if !Pending() {
+		t.Error("nothing is pending")
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	is(t, Flush(gone), context.Canceled)
+	ok(t, Flush(context.Background()))
+	if Pending() {
+		t.Error("Flush returned with something pending")
+	}
+	if location := js.Global().Get("location"); location.Truthy() {
+		location.Set("href", "about:blank")
+	}
+}
+
+func flushedPhase(t *testing.T) {
+	want(t, "/home/last", "last")
+	mount(t)
+	want(t, "many/last", "last")
+	if many, err := os.ReadDir("many"); err != nil || len(many) != 1001 {
+		t.Errorf("%d files, %v", len(many), err)
+	}
+	ok(t, os.RemoveAll("many"))
+	ok(t, os.Remove("/home/last"))
+	ok(t, Flush(context.Background()))
+	ok(t, Unmount(context.Background()))
+	ok(t, Flush(context.Background())) // of /home alone
+}
+
+// unstoredPhase is in a browser with little room.
+func unstoredPhase(t *testing.T) {
+	mount(t)
+	ok(t, os.WriteFile("big", bytes.Repeat([]byte("0123456789abcdef"), 1<<17), 0o644))
+	if err := Flush(context.Background()); err == nil || LastError() == nil || !Pending() {
+		t.Errorf("Flush = %v, last error %v, pending %v", err, LastError(), Pending())
+	}
+	js.Global().Call("makeRoom")
+	stored(t)
 }
 
 func unsavedPhase(t *testing.T) {
