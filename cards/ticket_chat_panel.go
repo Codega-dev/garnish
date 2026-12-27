@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/chatclient"
-	"example.com/garnish/app/chatloop"
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/chattickets"
 	"example.com/garnish/app/mcipresence"
@@ -19,6 +19,7 @@ import (
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/ticketchat"
 	"example.com/garnish/chatpanel"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -58,7 +59,7 @@ type sessionBackend interface {
 // holds a ChatTickets strip: the tickets this conversation created. The
 // ids come from the transcript, not a link query — every row's
 // Meta["filed"] (chattickets.MetaFiled), which mci writes on harness rows
-// and the built-in loop writes on a mutate tool row that created rows —
+// and the built-in service writes on a mutate tool row that created rows —
 // so both backends fill it the same way. The ids are re-read after each
 // built-in chunk that carries the key, at turn end, after a stored session
 // loads and on the bound source's changes; a changed list loads its
@@ -153,23 +154,12 @@ type TicketChatPanel struct {
 	// harness option is offered. Tests override it with presenceOverride.
 	harnessLive      bool
 	presenceOverride *bool
-	// builtinModels caches the chat.models list for the Model dropdown;
-	// builtinDefault is the plugin's default model id, builtinModelSel
-	// the person's committed pick (kept across refetches).
-	builtinModels   []chatloop.ModelOption
-	builtinDefault  string
-	builtinModelSel string
-	// builtinTiers is the seats the last chat.models reply listed; nil
-	// before any reply. A profile with a tier is in force only while they
+	// builtinModels caches the last model list for the picker;
+	// builtinTiers is the seats the last tiers read listed; nil before
+	// any read. A profile with a tier is in force only while they
 	// include it (effectiveProfile).
+	cachedModels []inputs.ChatModel
 	builtinTiers []string
-	// builtinVision and builtinVisionTiers are the last reply's Vision
-	// and VisionTiers: which models and seats take images.
-	builtinVision      []string
-	builtinVisionTiers []string
-	// builtinUploader is a test seam for the loop's Uploader; nil means
-	// the live filesUploader.
-	builtinUploader chatloop.Uploader
 	// filePicker is the host's open-file dialog (SetFilePicker); nil
 	// offers no attach items.
 	filePicker func(title string, filters []files.FileFilter, onPick func(path string))
@@ -179,24 +169,24 @@ type TicketChatPanel struct {
 	// sessionOpenedSubs are the SubscribeBuiltinSessionOpened callbacks.
 	sessionOpenedSubs map[int]func(id, title string)
 	sessionOpenedSeq  int
-	// listModelsFn substitutes the chat.models fetch in tests; nil runs
-	// the live GQLModel over app settings.
-	listModelsFn func(ctx context.Context) (chatloop.ModelList, error)
+	// listModelsFn substitutes the model list and tiers fetch in
+	// tests; nil runs omnichat.Models and chatbackend.ModelsTiers
+	// over the endpoint and token.
+	listModelsFn func(ctx context.Context) ([]inputs.ChatModel, []string, error)
 	// pluginStatusFn is the test seam for the chat plugin's registration
-	// row, read when chat.models fails; nil runs the live
-	// chatloop.FetchPluginStatus over gql.New(endpoint, token).
-	pluginStatusFn func(ctx context.Context) (chatloop.PluginStatus, error)
+	// row, read when the models fetch fails; nil runs the live
+	// chatbackend.FetchPluginStatus over gql.New(endpoint, token).
+	pluginStatusFn func(ctx context.Context) (chatbackend.PluginStatus, error)
 	// builtinSvcOverride substitutes the built-in ChatService in tests;
-	// nil builds the live chatloop.Loop.
+	// nil builds the live omnichat.Service.
 	builtinSvcOverride inputs.ChatService
-	// builtinTransport substitutes the built-in loop's transcript store,
-	// model turn and omni tool source in tests; nil builds them over the
-	// endpoint and token. Unlike builtinSvcOverride, which replaces the
-	// loop whole, the loop is still built from the profile in force.
-	builtinTransport func() (chatloop.Store, chatloop.Model, chatloop.ToolSource)
+	// builtinConfigFn substitutes the omnichat.Config for the built-in
+	// service in tests; nil builds it over the endpoint and token.
+	builtinConfigFn func(endpoint, token string) omnichat.Config
 	// builtinSvc is the cached built-in service bound via SetService.
 	builtinSvc inputs.ChatService
-	// approveSeq mints ChatToolProposal ids for the built-in approver.
+	// approveSeq is kept for the approval ids the service's approver
+	// path may mint.
 	approveSeq int64
 	// typeFetchOnce fires the lazy Model fetch on first composer input.
 	typeFetchOnce sync.Once
@@ -222,7 +212,7 @@ type TicketChatPanel struct {
 	// a test fake via SetSessionLister, the live store via
 	// EnableBuiltinSessions. Nil fetches nothing — the menu stays "New
 	// chat" alone, so panels that never opt in phone nothing.
-	listSessionsFn func(ctx context.Context) ([]chatloop.Session, error)
+	listSessionsFn func(ctx context.Context) ([]omnichat.Conversation, error)
 	// listSessionsSync applies listSessionsFn synchronously (test fakes);
 	// the live lister runs off the UI goroutine instead.
 	listSessionsSync bool
@@ -231,7 +221,7 @@ type TicketChatPanel struct {
 	// opening an earlier session, cleared by starting a new chat.
 	builtinSessionID string
 	// lastSessions is the last session list the built-in menu applied.
-	lastSessions []chatloop.Session
+	lastSessions []omnichat.Conversation
 
 	// profile names the chat profile (app/chatprofiles) the page set in
 	// its glimmer file through the Profile feature; "" is the assistant.

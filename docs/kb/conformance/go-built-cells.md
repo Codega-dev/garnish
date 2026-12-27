@@ -21,7 +21,7 @@ stay out of scope. Tracked reference screens under `cards/refscreens/` are
 scanned like any other Consumer tree; their two pre-existing
 `startAdornment` / row-`Cells` sites carry reason-bearing ignore directives.
 
-Three shapes are flagged, all in such a companion file:
+Six shapes are flagged, all in such a companion file:
 
 - a keyed element `Cells: <expr>` in any composite literal, where `<expr>`
   is not the identifier `nil`;
@@ -30,11 +30,17 @@ Three shapes are flagged, all in such a companion file:
 - an assignment `<x>.<Field> = <pkg>.New<Name>(...)` where `<pkg>` is the
   file's local name for a glimmer widget package (`inputs`, `menus`,
   `dialogs`, `datetime`, `charts`, `editors`, `files`, `graphs`, `uml`,
-  `dock`) and `<Field>` is any exported field (the `StartAdornment` shape).
+  `dock`) and `<Field>` is any exported field (the `StartAdornment` shape);
+- an assignment `<x>.CellFor = <expr>` or `<x>.CellFromType = <expr>` where
+  `<expr>` is not `nil`: a cell-builder callback handed to a Tree in Go,
+  building every cell behind a binding;
+- a call `<x>.SetCellFor(<arg>)` where `<arg>` is not `nil`: the same
+  callback through the Tree's setter.
 
-**Inside a `.glimmer.go` only `Build()` and the generated `bindData` are exempt** (2026-12-05): a template or helper function there that builds cells is flagged like one in a plain `.go`, because the designer reads `Build()` only.
+**Inside a `.glimmer.go` only `Build()` and the generated `bindData` are exempt** (2026-12-05): a template or helper function there that builds cells is flagged like one in a plain `.go`, because the designer reads `Build()` only. The generated `bindData` assignment `<tree>.Designer.CellFromType = func(...)` written by the data wizard is the sanctioned form and stays unflagged inside `bindData` (see `pages/training.glimmer.go`).
 
-Not flagged: `Cells: nil`, `row.Cells = nil`, the same code in a directory
+Not flagged: `Cells: nil`, `row.Cells = nil`, `x.CellFor = nil`,
+`x.CellFromType = nil`, `x.SetCellFor(nil)`, the same code in a directory
 with no `.glimmer.go`, inside `Build()` or the generated `bindData` of a
 `.glimmer.go`, in `_shot.go` or `_test.go`, a `Cells` line carrying the
 ignore directive, a constructor kept in a local
@@ -72,20 +78,38 @@ codec both round-trip it: `TestTreeColumnCellTemplateRoundTripVariantAndSet`
 and `TestTreeColumnCellTemplateRoundTrip` in `app/sourcetrip/`, and
 `TestCellTemplate_RoundTripsVariantAndSet` in `app/models/datasetio/`.
 
+## Backlog
+
+The cell-builder shapes are new to the rule, so the sites that existed
+before the widening are recorded as exact per-file counts in
+`conformance/gobuiltcells_backlog.go` (`goBuiltCellHookBacklog`): nine
+files, twelve findings. The three `Cells` shapes carry no backlog and
+stay Blocking. `TestGoBuiltCellHookBacklogExact` fails on a finding in an
+unlisted file, on a count above its entry, on an entry whose file has no
+hook finding any more, and on an entry higher than the actual count. The
+backlog only shrinks: fix a site by declaring the column's cell as a
+`CellTemplate` in the glimmer file and lower or delete its entry. Never
+add or raise an entry. `widgets/canvas_hooks.go` builds the designer
+canvas's preview cells from the edited document.
+
 ## Severity
 
-Every finding is Blocking — there is no backlog and no advisory branch.
-Cells are declared up front (a column `CellTemplate` or a stamped
-container template); a file that builds cells behind a binding fails the
-gate until its cells move into a `CellTemplate`.
+The three `Cells` shapes are always Blocking — cells are declared up
+front (a column `CellTemplate` or a stamped container template); a file
+that builds cells behind a binding fails the gate until its cells move
+into a `CellTemplate`. A cell-builder finding within its file's backlog
+entry is Advisory; one in a file with no entry, or past its entry, is
+Blocking, with a message prefix saying the backlog may not grow.
 
 ## Gate
 
 `go test ./conformance/ -run 'TestCheckGoBuiltCells'` covers the flagged
-forms, the not-flagged forms (nil `Cells`, directory without a
+forms, the not-flagged forms (nil `Cells`, nil hooks, directory without a
 `.glimmer.go`, the `.glimmer.go` itself, `_shot.go`, `_test.go`, local
 variable), the reference-screens scan
-(`TestCheckGoBuiltCells_scansRefscreens`), the ignore directive, and that
-every finding is Blocking (`TestCheckGoBuiltCells_everyFindingBlocks`).
-The full-tier `go test ./conformance/...` run proves the live tree has
-no finding.
+(`TestCheckGoBuiltCells_scansRefscreens`), the ignore directive, that
+every finding is Blocking (`TestCheckGoBuiltCells_everyFindingBlocks`),
+the hook severity split (`TestCheckGoBuiltCells_hookSeverity`,
+`TestCheckGoBuiltCells_cellsShapesStayBlocking`), and the exact backlog
+(`TestGoBuiltCellHookBacklogExact`). The full-tier `go test
+./conformance/...` run proves the live tree has no finding.

@@ -9,22 +9,24 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
-	"example.com/garnish/app/chatloop"
+	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/mcipresence"
-	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/chatpanel"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/llmchat"
 	"github.com/ricochet2200/glimmer/menus"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
 // Session-mode backends behind one switch: builtin answers through
-// app/chatloop (omni's chat plugin plus omni's /mcp tools, running as the
-// signed-in person), harness keeps the mci session path for developers.
+// omnichat.Service (llmchat's turn loop over omni's /v1, /mcp and the
+// chat plugin, running as the signed-in person), harness keeps the mci
+// session path for developers.
 // builtin is the default; harness is offered only while mci is attached.
 const (
 	backendBuiltin  = "builtin"
@@ -36,16 +38,16 @@ const (
 	backendHarnessLabel = "Dev harness (mci)"
 )
 
-// effectiveProfile is the profile in force — the one decision the loop,
-// the dropdowns and the placeholder all read. A profile without a tier
-// (assistant) is always in force. A profile with a tier is in force only
-// while the chat plugin's last chat.models reply lists that tier; before
-// any reply, and whenever the reply does not list it, the panel runs as
-// the assistant — so a deployment whose plugin has no strong tier sees
-// today's chat unchanged. Must run on the UI goroutine.
+// effectiveProfile is the profile in force — the one decision the
+// service, the picker and the placeholder all read. A profile without
+// a tier (assistant) is always in force. A profile with a tier is in
+// force only while the chat plugin's last tiers read lists that tier;
+// before any read, and whenever the read does not list it, the panel
+// runs as the assistant — so a deployment whose plugin has no strong
+// tier sees today's chat unchanged. Must run on the UI goroutine.
 func (p *TicketChatPanel) effectiveProfile() chatprofiles.Profile {
 	prof, ok := chatprofiles.Get(p.profile)
-	if ok && (prof.Tier == "" || (chatloop.ModelList{Tiers: p.builtinTiers}).HasTier(prof.Tier)) {
+	if ok && (prof.Tier == "" || chatbackend.HasTier(p.builtinTiers, prof.Tier)) {
 		return prof
 	}
 	prof, _ = chatprofiles.Get(chatprofiles.Assistant)
@@ -66,19 +68,21 @@ func (p *TicketChatPanel) sessionPlaceholder() string {
 	return "Ask about the project…"
 }
 
-// applyModels records one chat.models reply: the Model dropdown's list
-// and the seats that decide which profile is in force. Every reply the
-// panel already fetches lands here — before each built-in turn, on first
-// composer activity — so the decision never needs a fetch of its own. A
-// reply that changes the decision rewires the unbound panel. Must run on
-// the UI goroutine.
-func (p *TicketChatPanel) applyModels(list chatloop.ModelList) {
+// applyModels records one models fetch: the model list for the
+// picker and the tiers that decide which profile is in force. Every
+// fetch the panel already makes lands here — before each built-in
+// turn, on first composer activity — so the decision never needs a
+// fetch of its own. A reply that changes the decision rewires the
+// unbound panel. Must run on the UI goroutine.
+func (p *TicketChatPanel) applyModels(models []inputs.ChatModel, tiers []string) {
 	before, backend := p.effectiveProfile().Name, p.currentBackend()
-	p.builtinModels = list.Items
-	p.builtinDefault = list.Default
-	p.builtinTiers = list.Tiers
-	p.builtinVision = list.Vision
-	p.builtinVisionTiers = list.VisionTiers
+	p.cachedModels = models
+	p.builtinTiers = tiers
+	if p.effectiveProfile().Tier != "" {
+		p.chat.SetModels(nil)
+	} else {
+		p.chat.SetModels(models)
+	}
 	defer p.rebuildBuiltinMenu()
 	if p.effectiveProfile().Name != before {
 		p.rewireForProfile(backend)
@@ -88,7 +92,7 @@ func (p *TicketChatPanel) applyModels(list chatloop.ModelList) {
 }
 
 // rewireForProfile brings the unbound panel in line with the profile in
-// force after it changed (SetProfile, or a chat.models reply that added
+// force after it changed (SetProfile, or a tiers read that added
 // or dropped the profile's tier): the placeholder, the dropdowns, and —
 // when the change moved the backend away from backend, the one the panel
 // was wired for — a fresh session on the new one, as switching from the
@@ -206,7 +210,7 @@ func (p *TicketChatPanel) rewireForBackend() {
 	p.ensureHarness()
 }
 
-// ensureBuiltin binds the chatloop service with the omni tool source,
+// ensureBuiltin binds the omnichat service with the omni tool source,
 // installs the built-in menu, and refreshes the option bar. Stop and
 // clear travel the widget's service path — no harness subscriptions.
 // SetActionRegistry binds the application's action registry once; it
@@ -249,14 +253,13 @@ func (p *TicketChatPanel) setBuiltinMenu() {
 // builtinMenuItems builds the built-in "+" menu: the attach items when a
 // file picker is set, then "New chat" and the recent sessions unless a
 // tab strip owns them. Must run on the UI goroutine.
-func (p *TicketChatPanel) builtinMenuItems(sessions []chatloop.Session) []menus.MenuItem {
+func (p *TicketChatPanel) builtinMenuItems(sessions []omnichat.Conversation) []menus.MenuItem {
 	var items []menus.MenuItem
 	if p.filePicker != nil {
 		img := menus.MenuItem{Label: "Add image", IconName: theme.IconImage, OnClick: p.pickImage}
-		model := p.modelInForce()
 		if !p.takesImages() {
 			img.Disabled = true
-			img.Detail = model + " does not take images"
+			img.Detail = p.modelInForce() + " does not take images"
 		}
 		items = append(items, img,
 			menus.MenuItem{Label: "Add file", IconName: theme.IconFile, OnClick: p.pickFile})
@@ -282,24 +285,22 @@ func (p *TicketChatPanel) builtinMenuItems(sessions []chatloop.Session) []menus.
 	return items
 }
 
-// modelInForce is the Model dropdown's pick, else the plugin default.
+// modelInForce names the model the picker would send: the picker's
+// choice, or the service default for a tier profile.
 func (p *TicketChatPanel) modelInForce() string {
-	if p.builtinModelSel != "" {
-		return p.builtinModelSel
+	if p.effectiveProfile().Tier != "" {
+		return p.effectiveProfile().Tier
 	}
-	return p.builtinDefault
+	if m, _ := p.chat.ModelChoice(); m != "" {
+		return m
+	}
+	return ""
 }
 
-// takesImages reports whether the model in force takes images; before
-// any chat.models reply it does.
-func (p *TicketChatPanel) takesImages() bool {
-	if p.builtinTiers == nil && p.builtinVision == nil && p.builtinVisionTiers == nil && len(p.builtinModels) == 0 && p.builtinDefault == "" {
-		return true
-	}
-	return chatloop.ModelList{
-		Default: p.builtinDefault, Vision: p.builtinVision, VisionTiers: p.builtinVisionTiers,
-	}.TakesImages(p.modelInForce(), p.effectiveProfile().Tier)
-}
+// takesImages reports whether the model in force takes images. The
+// model list carries no vision flag, so the panel keeps no second
+// list: it assumes images are taken.
+func (p *TicketChatPanel) takesImages() bool { return true }
 
 // rebuildBuiltinMenu reinstalls the built-in menu when the panel is on the
 // built-in backend, from the last fetched sessions.
@@ -379,17 +380,18 @@ func (p *TicketChatPanel) attachPath(path string) {
 	}()
 }
 
-// filesUploader stores chat attachments as omni files in the chat folder.
-type filesUploader struct{ client *gql.Client }
-
-// Upload implements chatloop.Uploader.
-func (u filesUploader) Upload(ctx context.Context, name, mime string, data []byte) (string, error) {
-	return omnifs.NewFilesFS(u.client).UploadBytes(ctx, "chat", name, mime, data)
+// BuiltinSessionID returns the conversation ticket id the built-in
+// service is on, "" before the first send of a new chat.
+func (p *TicketChatPanel) BuiltinSessionID() string {
+	if g, ok := p.builtinSvc.(*builtinGate); ok {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if svc, ok := g.svc.(*omnichat.Service); ok {
+			return svc.ConversationID()
+		}
+	}
+	return p.builtinSessionID
 }
-
-// BuiltinSessionID returns the conversation ticket id the built-in loop is on,
-// "" before the first send of a new chat.
-func (p *TicketChatPanel) BuiltinSessionID() string { return p.builtinSessionID }
 
 // SubscribeBuiltinSessionOpened calls fn on the UI goroutine whenever the
 // built-in loop creates a session. The returned function unsubscribes.
@@ -406,7 +408,7 @@ func (p *TicketChatPanel) SubscribeBuiltinSessionOpened(fn func(id, title string
 // SetSessionLister substitutes the conversation list fetch: tests hand a
 // fake, which applies synchronously. Nil clears back to no fetching —
 // the menu stays "New chat" alone.
-func (p *TicketChatPanel) SetSessionLister(fn func(ctx context.Context) ([]chatloop.Session, error)) {
+func (p *TicketChatPanel) SetSessionLister(fn func(ctx context.Context) ([]omnichat.Conversation, error)) {
 	p.listSessionsFn = fn
 	p.listSessionsSync = true
 }
@@ -425,7 +427,7 @@ func (p *TicketChatPanel) EnableBuiltinSessions() {
 // liveSessions lists the recent conversations over the panel's endpoint
 // and token. Unsigned off loopback lists nothing — the sign-in gate owns
 // that case, not the menu.
-func (p *TicketChatPanel) liveSessions(ctx context.Context) ([]chatloop.Session, error) {
+func (p *TicketChatPanel) liveSessions(ctx context.Context) ([]omnichat.Conversation, error) {
 	endpoint, token := p.resolveEndpointToken()
 	if endpoint == "" {
 		return nil, nil
@@ -433,7 +435,7 @@ func (p *TicketChatPanel) liveSessions(ctx context.Context) ([]chatloop.Session,
 	if token == "" && !gql.IsLoopback(endpoint) {
 		return nil, nil
 	}
-	return chatloop.NewStore(gql.New(endpoint, token)).ListSessions(ctx)
+	return omnichat.NewStore(chatbackend.Config(endpoint, token)).List(ctx)
 }
 
 // refreshBuiltinSessionsAsync fetches the recent sessions and rebuilds
@@ -475,15 +477,16 @@ func (p *TicketChatPanel) refreshBuiltinSessionsAsync() {
 // applyBuiltinSessions rebuilds the built-in menu: "New chat" first,
 // then at most ten sessions, newest first, titled (untitled when empty).
 // Must run on the UI goroutine.
-func (p *TicketChatPanel) applyBuiltinSessions(sessions []chatloop.Session) {
+func (p *TicketChatPanel) applyBuiltinSessions(sessions []omnichat.Conversation) {
 	p.lastSessions = sessions
 	p.chat.SetPlusMenu(p.builtinMenuItems(sessions))
 }
 
-// OpenBuiltinSession continues an earlier session: the cached service is
-// dropped, the transcript cleared, and the stored transcript loaded with
-// Loop.Load, so the next send continues that conversation ticket. Must run
-// on the UI goroutine; the load itself runs off it.
+// OpenBuiltinSession continues an earlier session: the cached service
+// is dropped, the transcript cleared, and the stored conversation
+// opened with omnichat.Service.Open, so the next send continues that
+// conversation. Must run on the UI goroutine; the load itself runs
+// off it.
 func (p *TicketChatPanel) OpenBuiltinSession(id string) {
 	if strings.TrimSpace(id) == "" {
 		return
@@ -496,19 +499,54 @@ func (p *TicketChatPanel) OpenBuiltinSession(id string) {
 	p.builtinSessionID = id
 	p.rewireForBackend()
 	p.refreshBuiltinModelsAsync()
-	endpoint, token := p.resolveEndpointToken()
 	if p.builtinSvcOverride != nil {
-		if loop, ok := p.builtinSvcOverride.(*chatloop.Loop); ok {
-			loop.SessionID = id
-			p.loadBuiltinSession(loop)
-		}
+		p.loadBuiltinSessionOverride(id)
 		return
 	}
-	loop := p.newBuiltinLoop(endpoint, token)
+	endpoint, token := p.resolveEndpointToken()
+	svc := p.newBuiltinService(endpoint, token)
 	if g, ok := p.builtinSvc.(*builtinGate); ok {
-		g.setLoop(loop, endpoint, token)
+		g.setService(svc, endpoint, token)
 	}
-	p.loadBuiltinSession(loop)
+	p.loadBuiltinSession(svc, id)
+}
+
+// loadBuiltinSessionOverride renders a stored session through a test
+// service override that exposes the open rows directly.
+func (p *TicketChatPanel) loadBuiltinSessionOverride(id string) {
+	if svc, ok := p.builtinSvcOverride.(interface {
+		OpenBuiltinSession(id string) []inputs.ChatMessage
+	}); ok {
+		for _, m := range svc.OpenBuiltinSession(id) {
+			idx := p.chat.AppendMessage(m.Role, m.Text)
+			p.chat.SetMessage(idx, m)
+		}
+		p.refreshTickets()
+	}
+}
+
+// loadBuiltinSession renders the service's stored rows into the
+// panel, then fills the ticket strip from the rows' filed ids. The
+// load runs off the UI goroutine; rendering posts back. A failure is
+// one transcript line, never a teardown — the session stays bound so
+// the next send can still continue it.
+func (p *TicketChatPanel) loadBuiltinSession(svc *omnichat.Service, id string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		msgs, err := svc.Open(ctx, id)
+		p.post(func() {
+			if err != nil {
+				p.chat.AppendMessage(inputs.ChatRoleSystem, "Couldn't load that conversation: "+err.Error())
+				return
+			}
+			for _, m := range chatbackend.NormalizeFiled(chatbackend.AugmentLoaded(msgs)) {
+				idx := p.chat.AppendMessage(m.Role, m.Text)
+				p.chat.SetMessage(idx, m)
+			}
+			p.refreshTickets()
+		})
+	}()
 }
 
 // OpenHarnessSession shows the mci chat session ticketID in this panel: it selects the harness backend
@@ -541,30 +579,6 @@ func (p *TicketChatPanel) OpenHarnessSession(ticketID string) {
 // OpenHarnessSession; cards tests set presenceOverride directly.
 func (p *TicketChatPanel) SetPresenceOverride(v *bool) { p.presenceOverride = v }
 
-// loadBuiltinSession renders the loop's stored transcript into the panel,
-// then fills the ticket strip from the rows' filed ids. The load runs off
-// the UI goroutine; rendering posts back. A failure is one transcript
-// line, never a teardown — the session stays bound so the next send can
-// still continue it.
-func (p *TicketChatPanel) loadBuiltinSession(loop *chatloop.Loop) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		msgs, err := loop.Load(ctx)
-		p.post(func() {
-			if err != nil {
-				p.chat.AppendMessage(inputs.ChatRoleSystem, "Couldn't load that conversation: "+err.Error())
-				return
-			}
-			for _, m := range msgs {
-				idx := p.chat.AppendMessage(m.Role, m.Text)
-				p.chat.SetMessage(idx, m)
-			}
-			p.refreshTickets()
-		})
-	}()
-}
-
 // newBuiltinChat clears the transcript and starts a new session: the
 // cached service (and its loop's session id) is dropped so the next send
 // files a fresh conversation ticket.
@@ -579,14 +593,12 @@ func (p *TicketChatPanel) newBuiltinChat() {
 	p.refreshBuiltinModelsAsync()
 }
 
-// refreshDropdowns rebuilds the composer's option bar: the Model dropdown
-// when the built-in backend offers more than one model, and the Backend
-// dropdown when the harness is offered. One or zero options means no
-// dropdown — never a dead control. A profile with a tier in force shows
-// neither: its seat names the model and it always runs built in.
+// refreshDropdowns rebuilds the composer's option bar: only the
+// Backend dropdown, a SetDropdowns picker. The model picker is
+// glimmer's own (Chat.SetModels), not a dropdown. A profile with a
+// tier in force shows neither: its seat names the model and it
+// always runs built in.
 func (p *TicketChatPanel) refreshDropdowns() {
-	// Thread binds keep the composer's bar empty: backend and model are
-	// session concepts, and the thread's Explain menu already owns its row.
 	if p.TicketID() != "" && !p.sessionMode {
 		p.chat.SetDropdowns(nil)
 		return
@@ -609,50 +621,17 @@ func (p *TicketChatPanel) refreshDropdowns() {
 		}})
 		return
 	}
-	var defs []inputs.ChatDropdown
-	if len(p.builtinModels) > 1 {
-		opts := make([]string, 0, len(p.builtinModels))
-		sel := 0
-		for i, m := range p.builtinModels {
-			opts = append(opts, m.ID)
-			if m.ID == p.builtinDefault {
-				sel = i
-			}
-		}
-		// A refetch must not move the person's pick: keep the live
-		// selection (or the last committed one) when still offered, so
-		// an Enter keystroke racing the fetch sends the chosen model.
-		keep := p.chat.DropdownValue(modelOptionID)
-		if keep == "" {
-			keep = p.builtinModelSel
-		}
-		for i, o := range opts {
-			if o == keep {
-				sel = i
-			}
-		}
-		defs = append(defs, inputs.ChatDropdown{
-			ID:       modelOptionID,
-			Label:    "Model",
-			Options:  opts,
-			Selected: sel,
-			OnChange: func(v string) { p.builtinModelSel = v; p.rebuildBuiltinMenu() },
-		})
-	}
-	if p.harnessOffered() {
-		defs = append(defs, inputs.ChatDropdown{
-			ID:       backendOptionID,
-			Label:    "Backend",
-			Options:  []string{backendBuiltinLabel, backendHarnessLabel},
-			Selected: 0,
-			OnChange: func(v string) { p.setBackend(backendFromLabel(v)) },
-		})
-	}
-	if len(defs) == 0 {
+	if !p.harnessOffered() {
 		p.chat.SetDropdowns(nil)
 		return
 	}
-	p.chat.SetDropdowns(defs)
+	p.chat.SetDropdowns([]inputs.ChatDropdown{{
+		ID:       backendOptionID,
+		Label:    "Backend",
+		Options:  []string{backendBuiltinLabel, backendHarnessLabel},
+		Selected: 0,
+		OnChange: func(v string) { p.setBackend(backendFromLabel(v)) },
+	}})
 }
 
 // backendFromLabel maps the Backend dropdown value back to a backend.
@@ -663,7 +642,7 @@ func backendFromLabel(v string) string {
 	return backendBuiltin
 }
 
-// fetchModelsOnce fills the Model dropdown on first composer activity.
+// fetchModelsOnce fills the model picker on first composer activity.
 // Construction and frame pumps never phone the chat plugin on their own.
 func (p *TicketChatPanel) fetchModelsOnce() {
 	if p.currentBackend() != backendBuiltin {
@@ -672,22 +651,20 @@ func (p *TicketChatPanel) fetchModelsOnce() {
 	p.typeFetchOnce.Do(func() { p.refreshBuiltinModelsAsync() })
 }
 
-// refreshBuiltinModelsAsync fills the Model dropdown from chat.models off
-// the UI goroutine. A test listModelsFn applies synchronously.
+// refreshBuiltinModelsAsync fills the model picker from omnichat.Models
+// off the UI goroutine, and reads the plugin's tiers. A test
+// listModelsFn applies synchronously.
 func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
 	if p.currentBackend() != backendBuiltin {
 		return
 	}
 	if p.listModelsFn != nil {
-		list, err := p.listModelsFn(context.Background())
+		models, tiers, err := p.listModelsFn(context.Background())
 		if err == nil {
-			p.applyModels(list)
+			p.applyModels(models, tiers)
 		}
 		return
 	}
-	// Capture the endpoint and token before leaving the UI goroutine (see
-	// refreshPresenceAsync): the probe runs against these, not whatever a
-	// later setter points at.
 	endpoint, token := p.resolveEndpointToken()
 	if endpoint == "" {
 		return
@@ -698,64 +675,25 @@ func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		list, err := chatloop.NewModel(gql.New(endpoint, token)).Models(ctx)
+		models, err := omnichat.Models(ctx, chatbackend.Config(endpoint, token))
 		if err != nil {
 			return
 		}
+		tiers, _ := chatbackend.ModelsTiers(ctx, gql.New(endpoint, token))
 		p.post(func() {
 			if p.currentBackend() != backendBuiltin {
 				return
 			}
-			p.applyModels(list)
+			p.applyModels(models, tiers)
 		})
 	}()
 }
 
-// builtinLister reports the chat.models list: the test fake when set, the
-// live GQLModel otherwise.
-func (p *TicketChatPanel) builtinLister(ctx context.Context) (chatloop.ModelList, error) {
-	if p.listModelsFn != nil {
-		return p.listModelsFn(ctx)
-	}
-	endpoint, token := p.resolveEndpointToken()
-	return chatloop.NewModel(gql.New(endpoint, token)).Models(ctx)
-}
-
-// builtinPluginStatus reports the chat plugin's registration row: the test
-// fake when set, the live chatloop.FetchPluginStatus otherwise.
-func (p *TicketChatPanel) builtinPluginStatus(ctx context.Context) (chatloop.PluginStatus, error) {
-	if p.pluginStatusFn != nil {
-		return p.pluginStatusFn(ctx)
-	}
-	endpoint, token := p.resolveEndpointToken()
-	return chatloop.FetchPluginStatus(ctx, gql.New(endpoint, token))
-}
-
-// builtinGateLine composes the one transcript line the gate posts when
-// chat.models fails, from the server's own observation of the chat plugin
-// (its plugins row) instead of one guessed cause. A status lookup that
-// itself failed, or a plugin that is ready and connected, reports the
-// chat.models error text.
-func builtinGateLine(modelsErr error, st chatloop.PluginStatus, statusErr error) string {
-	switch {
-	case statusErr != nil:
-		return "Couldn't reach the chat plugin: " + modelsErr.Error()
-	case !st.Registered:
-		return "The chat plugin is not installed for this group."
-	case !st.Ready():
-		return "The chat plugin can't answer yet: " + PluginStatusLine(st.Status, st.StatusMessage)
-	case !st.Connected:
-		return "The chat plugin is installed but not connected to the server."
-	default:
-		return "The chat plugin failed: " + modelsErr.Error()
-	}
-}
-
 // builtinService returns the cached built-in ChatService, building the
-// chatloop.Loop wrapper on first use.
+// gate around one omnichat.Service per panel on first use.
 func (p *TicketChatPanel) builtinService() inputs.ChatService {
 	if p.builtinSvcOverride != nil {
-		return &builtinGate{panel: p, loop: p.builtinSvcOverride}
+		return &builtinGate{panel: p, svc: p.builtinSvcOverride}
 	}
 	if p.builtinSvc != nil {
 		return p.builtinSvc
@@ -765,74 +703,66 @@ func (p *TicketChatPanel) builtinService() inputs.ChatService {
 	return svc
 }
 
-// newBuiltinLoop builds the production loop for endpoint and token under
-// the profile in force: the transcript store and model turn over the
-// shared plugin transport; the profile's tier, system prompt and step
-// limit; its tool source over omni's /mcp as the signed-in person and the
-// application's action tools (builtinTools); and approvals through the
-// hosted chat's approval card. The assistant profile builds the loop the
-// panel has always run: no tier, the package prompt and step limit, and
-// omni's tools combined first-wins with the actions. Must run on the UI
-// goroutine (the profile decision lives there).
-func (p *TicketChatPanel) newBuiltinLoop(endpoint, token string) *chatloop.Loop {
-	store, model, omni := p.builtinSeams(endpoint, token)
+// gateService returns the gate's current service, for tests.
+func (g *builtinGate) gateService() inputs.ChatService {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.svc
+}
+
+// newBuiltinService builds one omnichat.Service for endpoint and token
+// under the profile in force: the profile's system text (or the
+// package prompt), step limit and tools over omni's /mcp plus the
+// application's action tools, the hosted Chat as approver, and the
+// strong seat as default model for a tier profile. Must run on the
+// UI goroutine (the profile decision lives there).
+func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Service {
+	cfg := chatbackend.Config(endpoint, token)
+	if p.builtinConfigFn != nil {
+		cfg = p.builtinConfigFn(endpoint, token)
+	}
+	svc := omnichat.NewService(cfg)
 	prof := p.effectiveProfile()
-	var up chatloop.Uploader = p.builtinUploader
-	if up == nil && p.builtinTransport == nil {
-		up = filesUploader{client: gql.New(endpoint, token)}
+	system := prof.System
+	if system == "" {
+		system = chatbackend.SystemPrompt
 	}
-	return &chatloop.Loop{
-		Uploader: up,
-		SessionOpened: func(id, title string) {
-			p.post(func() {
-				p.builtinSessionID = id
-				for _, fn := range p.sessionOpenedSubs {
-					fn(id, title)
-				}
-			})
-		},
-		Store:    store,
-		Model:    model,
-		Tools:    p.builtinTools(omni),
-		Approver: chatpanel.NewApprover(p.chat, &p.approveSeq),
-		System:   prof.System,
-		Tier:     prof.Tier,
-		MaxSteps: prof.MaxSteps,
-		// An opened earlier session continues here; empty creates on
-		// first use, titled from the first message.
-		SessionID: p.builtinSessionID,
+	svc.SetSystem(system)
+	svc.SetMaxSteps(prof.MaxSteps)
+	if prof.Tier != "" {
+		svc.SetDefaultModel("strong")
 	}
+	svc.SetTools(chatbackend.FiledTools(chatbackend.SortedTools(p.builtinTools(omnichat.NewToolSource(cfg)))))
+	svc.SetApprover(p.chat)
+	// The subscription lives in chatbackend: the service is a runtime
+	// event source, not a widget, and a Subscribe<Signal> written by
+	// hand in a cards file would be invisible to the designer.
+	chatbackend.WatchSessionOpened(svc, func(id, title string) {
+		p.post(func() {
+			p.builtinSessionID = id
+			for _, fn := range p.sessionOpenedSubs {
+				fn(id, title)
+			}
+		})
+	})
+	return svc
 }
 
-// builtinSeams returns the loop's transcript store, model turn and omni
-// tool source: the test transport when set, else the live ones over
-// endpoint and token.
-func (p *TicketChatPanel) builtinSeams(endpoint, token string) (chatloop.Store, chatloop.Model, chatloop.ToolSource) {
-	if p.builtinTransport != nil {
-		return p.builtinTransport()
-	}
-	client := gql.New(endpoint, token)
-	origin := strings.TrimSuffix(endpoint, "/query")
-	return chatloop.NewStore(client), chatloop.NewModel(client), chatloop.NewMCPSource(origin, token)
-}
-
-// builtinTools is the built-in loop's tool source under the profile in
-// force: Profile.Tools over omni's tools and the application's action
-// tools. For the assistant that is omni's tools combined first-wins with
-// the actions, so on a name clash the omni tool keeps the name and the
-// action is left out (logged once); no registry means omni's tools alone.
-// Must run on the UI goroutine.
-func (p *TicketChatPanel) builtinTools(omni chatloop.ToolSource) chatloop.ToolSource {
+// builtinTools is the built-in service's tool source under the profile
+// in force: Profile.Tools over omni's tools and the application's
+// action tools. Omni's tools come first, so on a name clash the omni
+// tool keeps the name. Must run on the UI goroutine.
+func (p *TicketChatPanel) builtinTools(omni llmchat.ToolSource) llmchat.ToolSource {
 	return p.effectiveProfile().Tools(omni, p.actionTools())
 }
 
 // actionTools is the application's action registry as a tool source, or
 // nil when the panel has no registry.
-func (p *TicketChatPanel) actionTools() chatloop.ToolSource {
+func (p *TicketChatPanel) actionTools() llmchat.ToolSource {
 	if p.actionReg == nil {
 		return nil
 	}
-	return chatloop.NewActionSource(p.actionReg, p.chat, p.runOnUIAndWait)
+	return llmchat.NewActionSource(p.actionReg, p.chat, p.runOnUIAndWait)
 }
 
 // runOnUIAndWait runs fn on the UI goroutine and waits for it: action
@@ -848,46 +778,83 @@ func (p *TicketChatPanel) runOnUIAndWait(fn func()) {
 	<-done
 }
 
+// inlineTextAttachments folds non-image attachments into the message
+// text under a File <name>: fence, as the old loop did; images ride
+// as ChatAttachments for the service to upload.
+func inlineTextAttachments(req inputs.ChatRequest) (inputs.ChatRequest, error) {
+	text := req.Text
+	var images []inputs.ChatAttachment
+	for _, a := range req.Attachments {
+		if strings.HasPrefix(a.MIME, "image/") {
+			images = append(images, a)
+			continue
+		}
+		if !utf8.Valid(a.Data) {
+			return req, fmt.Errorf("%s is not an image or a text file", a.Name)
+		}
+		if len(a.Data) > maxAttachFile {
+			return req, fmt.Errorf("%s is larger than %d KB", a.Name, maxAttachFile>>10)
+		}
+		fence := inlineFence(string(a.Data))
+		text += "\n\nFile " + a.Name + ":\n" + fence + "\n" + string(a.Data) + "\n" + fence
+	}
+	req.Text = text
+	req.Attachments = images
+	return req, nil
+}
+
+func inlineFence(content string) string {
+	run, longest := 0, 0
+	for _, r := range content {
+		if r == '`' {
+			run++
+			if run > longest {
+				longest = run
+			}
+		} else {
+			run = 0
+		}
+	}
+	return strings.Repeat("`", max(3, longest+1))
+}
+
 // builtinGate guards one built-in turn: the sign-in and chat-plugin gates
 // post their one-line transcript notices and send nothing; the plugin
-// gate names the chat plugin row's status. It delegates
-// answered turns to the loop, built once per endpoint, credential and
-// profile in force: a change of any of the three builds a new loop for
-// the next message.
+// gate names the chat plugin row's status. It delegates answered turns
+// to one omnichat.Service, built once per endpoint, credential and
+// profile in force: a change of any of the three builds a new service
+// for the next message.
 type builtinGate struct {
 	panel *TicketChatPanel
 
-	mu       sync.Mutex
-	loop     inputs.ChatService
-	endpoint string
-	token    string
-	profile  string
+	mu          sync.Mutex
+	svc         inputs.ChatService
+	endpoint    string
+	token       string
+	profile     string
+	pendingOpen string
 }
 
 // Respond implements inputs.ChatService.
 func (g *builtinGate) Respond(ctx context.Context, req inputs.ChatRequest, sink func(inputs.ChatChunk)) error {
-	endpoint, token, list, ok := g.panel.builtinGate(ctx)
+	endpoint, token, models, tiers, ok := g.panel.builtinGate(ctx)
 	if !ok {
 		return nil
 	}
-	// The reply updates the profile decision on the UI goroutine, where
-	// the decision lives, and this turn runs under the decision it
-	// leaves: the first reply to list the tier already runs the profile.
-	var loop inputs.ChatService
-	var refuse error
+	var err error
+	req, err = inlineTextAttachments(req)
+	if err != nil {
+		return err
+	}
+	// The fetch updates the profile decision on the UI goroutine,
+	// where the decision lives, and this turn runs under the
+	// decision it leaves: the first fetch listing the tier already
+	// runs the profile.
+	var svc inputs.ChatService
 	picked := make(chan struct{})
 	g.panel.post(func() {
-		g.panel.applyModels(list)
-		if !g.panel.takesImages() {
-			for _, a := range req.Attachments {
-				if strings.HasPrefix(a.MIME, "image/") {
-					refuse = fmt.Errorf("%s does not take images. Remove the image or pick another model.", g.panel.modelInForce())
-					close(picked)
-					return
-				}
-			}
-		}
-		loop = g.loopFor(endpoint, token)
+		g.panel.applyModels(models, tiers)
+		svc = g.serviceFor(endpoint, token)
 		close(picked)
 	})
 	select {
@@ -895,91 +862,141 @@ func (g *builtinGate) Respond(ctx context.Context, req inputs.ChatRequest, sink 
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if refuse != nil {
-		return refuse
+	// A profile change rebuilt the service: reopen the conversation
+	// the old service was on before the first send.
+	g.mu.Lock()
+	pending := g.pendingOpen
+	g.pendingOpen = ""
+	g.mu.Unlock()
+	if pending != "" {
+		if svc, ok := svc.(*omnichat.Service); ok {
+			if _, err := svc.Open(ctx, pending); err != nil {
+				return err
+			}
+		}
 	}
-	// A chunk that files a ticket asks the strip to re-read the ids; the
-	// chunk lands in the Chat's queue first, and the refresh runs after
-	// the Chat drained it — never on this goroutine.
+	ts := chatbackend.NewTurnSink(sink)
 	filing := func(ch inputs.ChatChunk) {
-		sink(ch)
+		ts.Sink(ch)
 		if chunkFiles(ch) {
 			g.panel.requestTicketsRefresh()
 		}
 	}
-	err := loop.Respond(ctx, req, filing)
-	// The turn may have created this session or moved it to the top, so
-	// the menu's session list refetches for the next open; the strip
-	// re-reads the finished turn's ids.
+	err = svc.Respond(ctx, req, filing)
+	if err == nil {
+		ts.Finish()
+	}
 	g.panel.post(g.panel.refreshBuiltinSessionsAsync)
 	g.panel.requestTicketsRefresh()
 	return err
 }
 
-// loopFor returns the loop for endpoint and token under the profile in
-// force, building a new one when any of the three changed since the last
-// message. A profile change on the same endpoint and credential — the
-// first chat.models reply listing the tier, or the tier disappearing —
-// carries the session id over, so the conversation continues in the same
-// conversation ticket. Must run on the UI goroutine.
-func (g *builtinGate) loopFor(endpoint, token string) inputs.ChatService {
+// serviceFor returns the service for endpoint and token under the
+// profile in force, building a new one when any of the three changed
+// since the last message. A profile change on the same endpoint and
+// credential carries the conversation over, reopened on the next
+// send. Must run on the UI goroutine.
+func (g *builtinGate) serviceFor(endpoint, token string) inputs.ChatService {
 	prof := g.panel.effectiveProfile().Name
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.loop != nil && g.endpoint == endpoint && g.token == token && g.profile == prof {
-		return g.loop
+	if g.svc != nil && g.endpoint == endpoint && g.token == token && g.profile == prof {
+		return g.svc
 	}
 	if g.panel.builtinSvcOverride != nil {
-		g.loop = g.panel.builtinSvcOverride
+		g.svc = g.panel.builtinSvcOverride
 	} else {
-		loop := g.panel.newBuiltinLoop(endpoint, token)
-		if old, ok := g.loop.(*chatloop.Loop); ok && old.SessionID != "" && g.endpoint == endpoint && g.token == token {
-			loop.SessionID = old.SessionID
+		if old, ok := g.svc.(*omnichat.Service); ok && old.ConversationID() != "" && g.endpoint == endpoint && g.token == token {
+			g.pendingOpen = old.ConversationID()
 		}
-		g.loop = loop
+		g.svc = g.panel.newBuiltinService(endpoint, token)
 	}
 	g.endpoint, g.token, g.profile = endpoint, token, prof
-	return g.loop
+	return g.svc
 }
 
-// setLoop points the gate at loop for endpoint and token under the
-// profile in force: opening an earlier session primes the freshly bound
-// gate so the first send continues that session instead of rebuilding a
-// new loop. Must run on the UI goroutine.
-func (g *builtinGate) setLoop(loop inputs.ChatService, endpoint, token string) {
+// setService points the gate at svc for endpoint and token under the
+// profile in force: opening an earlier session primes the freshly
+// bound gate so the first send continues that session instead of
+// rebuilding a new service. Must run on the UI goroutine.
+func (g *builtinGate) setService(svc inputs.ChatService, endpoint, token string) {
 	prof := g.panel.effectiveProfile().Name
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.loop = loop
+	g.svc = svc
 	g.endpoint, g.token, g.profile = endpoint, token, prof
+	g.pendingOpen = ""
 }
 
 // builtinGate checks the sign-in and chat-plugin gates, posting the
-// one-line transcript notice on failure. When chat.models fails the
-// plugin gate reads the chat row off plugins and names its status
+// one-line transcript notice on failure. When the models fetch fails
+// the plugin gate reads the chat row off plugins and names its status
 // (builtinGateLine), so the line is the server's observation, not a
-// guess. On success it returns the
-// chat.models reply it fetched, which refreshes the Model dropdown and
-// the profile decision before the turn. ok=false means the turn must send
-// nothing.
-func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token string, list chatloop.ModelList, ok bool) {
+// guess. On success it returns the model list and tiers it fetched,
+// which refresh the picker and the profile decision before the turn.
+// ok=false means the turn must send nothing.
+func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token string, models []inputs.ChatModel, tiers []string, ok bool) {
 	endpoint, token = p.resolveEndpointToken()
 	if token == "" && !gql.IsLoopback(endpoint) {
 		p.post(func() {
 			p.chat.AppendMessage(inputs.ChatRoleSystem, "Sign in to chat — open app settings and connect your account.")
 		})
-		return "", "", chatloop.ModelList{}, false
+		return "", "", nil, nil, false
 	}
-	list, err := p.builtinLister(ctx)
+	models, tiers, err := p.modelsFetch(ctx, endpoint, token)
 	if err != nil {
 		st, statusErr := p.builtinPluginStatus(ctx)
 		line := builtinGateLine(err, st, statusErr)
 		p.post(func() {
 			p.chat.AppendMessage(inputs.ChatRoleSystem, line)
 		})
-		return "", "", chatloop.ModelList{}, false
+		return "", "", nil, nil, false
 	}
-	return endpoint, token, list, true
+	return endpoint, token, models, tiers, true
+}
+
+// builtinModels fetches the model list and the plugin's tiers: the
+// test fake when set, the live omni routes otherwise.
+func (p *TicketChatPanel) modelsFetch(ctx context.Context, endpoint, token string) ([]inputs.ChatModel, []string, error) {
+	if p.listModelsFn != nil {
+		return p.listModelsFn(ctx)
+	}
+	models, err := omnichat.Models(ctx, chatbackend.Config(endpoint, token))
+	if err != nil {
+		return nil, nil, err
+	}
+	tiers, _ := chatbackend.ModelsTiers(ctx, gql.New(endpoint, token))
+	return models, tiers, nil
+}
+
+// builtinPluginStatus reports the chat plugin's registration row: the
+// test fake when set, the live chatbackend.FetchPluginStatus otherwise.
+func (p *TicketChatPanel) builtinPluginStatus(ctx context.Context) (chatbackend.PluginStatus, error) {
+	if p.pluginStatusFn != nil {
+		return p.pluginStatusFn(ctx)
+	}
+	endpoint, token := p.resolveEndpointToken()
+	return chatbackend.FetchPluginStatus(ctx, gql.New(endpoint, token))
+}
+
+// builtinGateLine composes the one transcript line the gate posts when
+// the models fetch fails, from the server's own observation of the
+// chat plugin (its plugins row) instead of one guessed cause. A
+// status lookup that itself failed, or a plugin that is ready and
+// connected, reports the models error text.
+func builtinGateLine(modelsErr error, st chatbackend.PluginStatus, statusErr error) string {
+	switch {
+	case statusErr != nil:
+		return "Couldn't reach the chat plugin: " + modelsErr.Error()
+	case !st.Registered:
+		return "The chat plugin is not installed for this group."
+	case !st.Ready():
+		return "The chat plugin can't answer yet: " + PluginStatusLine(st.Status, st.StatusMessage)
+	case !st.Connected:
+		return "The chat plugin is installed but not connected to the server."
+	default:
+		return "The chat plugin failed: " + modelsErr.Error()
+	}
 }
 
 // openBuiltinSession is the unexported spelling kept for in-package

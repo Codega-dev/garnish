@@ -10,7 +10,7 @@ import (
 )
 
 // ChatTabsPanel is chatpanel.Tabbed whose every tab is a whole TicketChatPanel in
-// built-in mode, so the model picker, the tickets strip, the loop, tool approval and
+// built-in mode, so the model picker, the tickets strip, turn handling, tool approval and
 // attachments are that panel's, unchanged. Its conversations are the ones on the server
 // of the app settings.
 type ChatTabsPanel struct {

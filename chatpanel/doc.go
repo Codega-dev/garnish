@@ -1,6 +1,6 @@
 // Package chatpanel is a chat with the server's assistant as a panel that any
 // application can show: Tabbed keeps conversations as tabs, Panel is one conversation
-// through app/chatloop, and Wiki is the two set up to answer from the wiki. The
+// through omni's omnichat and glimmer's llmchat, and Wiki is the two set up to answer from the wiki. The
 // assistant runs in this program as the person signed in, so it reads and does what they
 // may and no more.
 //

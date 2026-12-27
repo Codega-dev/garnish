@@ -12,7 +12,7 @@ import (
 // advisory (rule, file) group whose count exceeds its
 // advisoryBaseline entry (a missing entry counts as zero), except the
 // rules that carry their own ceiling (advisoryOwnCeiling: hand-wiring,
-// raw-type, wire-config, named-spacing). A group counted
+// raw-type, wire-config, named-spacing, go-built-cells). A group counted
 // below its entry is logged so the entry gets lowered; a baseline entry
 // naming a rule that does not exist, or a file that is gone, fails.
 //

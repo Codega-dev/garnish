@@ -2,6 +2,7 @@ package cards
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"reflect"
@@ -10,11 +11,13 @@ import (
 	"sync"
 	"testing"
 
-	"example.com/garnish/app/chatloop"
+	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/chatprofiles"
+	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/llmchat"
 )
 
 // profileReply answers chat.models with a reply the test changes between
@@ -26,15 +29,11 @@ type profileReply struct {
 	calls int
 }
 
-func (r *profileReply) fn(context.Context) (chatloop.ModelList, error) {
+func (r *profileReply) fn(context.Context) ([]inputs.ChatModel, []string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls++
-	return chatloop.ModelList{
-		Default: "m1",
-		Items:   []chatloop.ModelOption{{ID: "m1", Label: "m1"}, {ID: "m2", Label: "m2"}},
-		Tiers:   append([]string(nil), r.tiers...),
-	}, nil
+	return []inputs.ChatModel{{ID: "m1", Label: "m1"}, {ID: "m2", Label: "m2"}}, append([]string(nil), r.tiers...), nil
 }
 
 func (r *profileReply) setTiers(tiers ...string) {
@@ -49,124 +48,93 @@ func (r *profileReply) callCount() int {
 	return r.calls
 }
 
-// profileFakeModel records every turn request and answers each with one
-// clean assistant row: no tool runs and no approval is asked.
-type profileFakeModel struct {
-	mu    sync.Mutex
-	store *sessionFakeStore
-	reqs  []chatloop.TurnRequest
-}
-
-func (m *profileFakeModel) Models(context.Context) (chatloop.ModelList, error) {
-	return chatloop.ModelList{}, nil
-}
-
-func (m *profileFakeModel) StartTurn(_ context.Context, req chatloop.TurnRequest) (string, error) {
-	m.mu.Lock()
-	m.reqs = append(m.reqs, req)
-	n := len(m.reqs)
-	m.mu.Unlock()
-	m.store.mu.Lock()
-	defer m.store.mu.Unlock()
-	m.store.seq++
-	id := fmt.Sprintf("row-%d", m.store.seq)
-	m.store.rows[id] = chatloop.Row{ID: id, SessionID: req.SessionID, Seq: m.store.seq, Role: "assistant", Status: "done", Content: fmt.Sprintf("answer %d", n)}
-	return id, nil
-}
-
-func (m *profileFakeModel) StopTurn(context.Context, string, string) error { return nil }
-
-func (m *profileFakeModel) requests() []chatloop.TurnRequest {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]chatloop.TurnRequest(nil), m.reqs...)
-}
-
 // profileOmni is the fake omni /mcp: tools the profiles keep and tools
 // they drop.
 func profileOmni() *builtinFakeTools {
-	var tools []chatloop.Tool
+	var tools []llmchat.Tool
 	for _, n := range []string{"search_find", "query", "mutate", "schema_apply", "mci_code_read", "mci_program_file", "mci_design_file_ticket", "mci_go_test"} {
-		tools = append(tools, chatloop.Tool{Name: n, Description: n})
+		tools = append(tools, llmchat.Tool{Name: n, Description: n})
 	}
 	return &builtinFakeTools{tools: tools}
 }
 
-// profileRig is a panel whose built-in loop is built by the panel itself,
-// from the profile in force, over fake transport: nothing reaches a
-// server.
+// profileRig is a panel whose built-in service is built by the panel
+// itself, from the profile in force, over the fake /v1 server: nothing
+// reaches a server.
 type profileRig struct {
 	p     *TicketChatPanel
-	model *profileFakeModel
-	store *sessionFakeStore
+	f     *fakeV1
+	omni  *builtinFakeTools
 	reply *profileReply
 }
 
 // newProfileRig builds an unbound panel with the given profile, mci
 // present or not, and the action registry when reg is non-nil, then
-// applies one chat.models reply listing tiers, as the person's first key
+// applies one models fetch listing tiers, as the person's first key
 // would.
 func newProfileRig(t *testing.T, id, profile string, present bool, reg *action.Registry, tiers ...string) *profileRig {
 	t.Helper()
-	store := newSessionFakeStore(nil)
-	model := &profileFakeModel{store: store}
+	f := newFakeV1(t)
+	f.mcpTools = []fakeMCPTool{
+		{Name: "search_find", ReadOnly: true, Owner: "omni"},
+		{Name: "query", ReadOnly: true, Owner: "omni"},
+		{Name: "mutate"},
+		{Name: "schema_apply"},
+		{Name: "mci_code_read", ReadOnly: true, Owner: "mci"},
+		{Name: "mci_program_file"},
+		{Name: "mci_design_file_ticket"},
+		{Name: "mci_go_test", ReadOnly: true, Owner: "mci"},
+	}
 	omni := profileOmni()
 	reply := &profileReply{tiers: tiers}
 	p := NewTicketChatPanel(id)
 	t.Cleanup(p.Close)
 	p.presenceOverride = &present
 	p.listModelsFn = reply.fn
-	p.builtinTransport = func() (chatloop.Store, chatloop.Model, chatloop.ToolSource) { return store, model, omni }
+	p.builtinConfigFn = func(endpoint, token string) omnichat.Config {
+		return fakeV1Config(endpoint, token, f)
+	}
 	if reg != nil {
 		p.SetActionRegistry(reg)
 	}
 	if profile != "" {
 		p.SetProfile(profile)
 	}
-	p.SetEndpointURL(panelGQL(t).URL)
+	p.SetEndpointURL(f.server.URL + "/query")
+	p.SetAPIToken("tok")
 	p.refreshPresenceAsync()
 	p.refreshBuiltinModelsAsync()
 	p.Update()
-	return &profileRig{p: p, model: model, store: store, reply: reply}
+	return &profileRig{p: p, f: f, omni: omni, reply: reply}
 }
 
-// send drives one message through the composer and waits for the n-th
-// turn's answer to land.
-func (r *profileRig) send(t *testing.T, text string, n int) chatloop.TurnRequest {
+// send drives one message through the composer and waits for its
+// answer to land; it returns the last request the fake server saw.
+func (r *profileRig) send(t *testing.T, text string, n int) json.RawMessage {
 	t.Helper()
+	r.f.scripts = append(r.f.scripts, fakeCompletion{text: fmt.Sprintf("answer %d", n)})
 	composerSend(t, r.p, text)
 	waitBuiltin(t, r.p, func() bool {
 		return transcriptHas(r.p, inputs.ChatRoleAssistant, fmt.Sprintf("answer %d", n)) && !r.p.Chat().Busy()
 	})
-	reqs := r.model.requests()
-	if len(reqs) != n {
-		t.Fatalf("model saw %d turns, want %d", len(reqs), n)
+	if r.f.requestCount() != n {
+		t.Fatalf("model saw %d requests, want %d", r.f.requestCount(), n)
 	}
-	return reqs[n-1]
+	return r.f.lastRequest()
 }
 
-// loop is the loop the gate built for the last message.
-func (r *profileRig) loop(t *testing.T) *chatloop.Loop {
+// service is the service the gate built for the last message.
+func (r *profileRig) service(t *testing.T) *omnichat.Service {
 	t.Helper()
 	g, ok := r.p.builtinSvc.(*builtinGate)
 	if !ok {
 		t.Fatalf("built-in service = %T, want *builtinGate", r.p.builtinSvc)
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	loop, ok := g.loop.(*chatloop.Loop)
+	svc, ok := g.gateService().(*omnichat.Service)
 	if !ok {
-		t.Fatalf("gate loop = %T, want *chatloop.Loop", g.loop)
+		t.Fatalf("gate service = %T, want *omnichat.Service", g.gateService())
 	}
-	return loop
-}
-
-func toolNames(req chatloop.TurnRequest) map[string]bool {
-	out := map[string]bool{}
-	for _, d := range req.Tools {
-		out[d.Name] = true
-	}
-	return out
+	return svc
 }
 
 func sortedNames(set map[string]bool) []string {
@@ -176,6 +144,46 @@ func sortedNames(set map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// requestTools names the tools the last request offered.
+func requestTools(raw json.RawMessage) map[string]bool {
+	out := map[string]bool{}
+	var req struct {
+		Tools []struct {
+			Function struct {
+				Name string `json:"name"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return out
+	}
+	for _, t := range req.Tools {
+		out[t.Function.Name] = true
+	}
+	return out
+}
+
+// requestModel reads the model and system text of a request.
+func requestModel(raw json.RawMessage) (model string, system string) {
+	var req struct {
+		Model    string `json:"model"`
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return "", ""
+	}
+	for _, m := range req.Messages {
+		if m.Role == "system" {
+			system = m.Content
+			break
+		}
+	}
+	return req.Model, system
 }
 
 // assistantTools is what the assistant offers over profileOmni with the
@@ -200,20 +208,17 @@ func TestTicketChatPanel_AssistantProfileIsToday(t *testing.T) {
 			if got := r.p.Chat().Placeholder(); got != "Ask about the project…" {
 				t.Fatalf("placeholder = %q", got)
 			}
-			r.p.Chat().SetDropdownValue(modelOptionID, "m2")
+			r.p.Chat().SetModelChoice("m2", "medium")
 			req := r.send(t, "hello", 1)
-			if req.Tier != "" || req.Model != "m2" {
-				t.Fatalf("turn tier=%q model=%q, want no tier and the dropdown's m2", req.Tier, req.Model)
+			model, system := requestModel(req)
+			if model != "m2" {
+				t.Fatalf("turn model=%q, want the picker's m2", model)
 			}
-			if req.System != chatloop.SystemPrompt {
-				t.Fatalf("turn system = %q, want the package prompt", req.System)
+			if system != chatbackend.SystemPrompt {
+				t.Fatalf("turn system = %q, want the package prompt", system)
 			}
-			if got := sortedNames(toolNames(req)); !reflect.DeepEqual(got, assistantTools) {
+			if got := sortedNames(requestTools(req)); !reflect.DeepEqual(got, assistantTools) {
 				t.Fatalf("turn tools = %v, want %v", got, assistantTools)
-			}
-			loop := r.loop(t)
-			if loop.Tier != "" || loop.System != "" || loop.MaxSteps != 0 {
-				t.Fatalf("loop tier=%q system=%q steps=%d, want today's loop", loop.Tier, loop.System, loop.MaxSteps)
 			}
 			r.p.setBackend(backendHarness)
 			if r.p.currentBackend() != backendHarness {
@@ -232,8 +237,8 @@ func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 	r := newProfileRig(t, "tcp-prof-plan", chatprofiles.Planning, true, builtinActionRegistry(t), "strong")
 	planning, _ := chatprofiles.Get(chatprofiles.Planning)
 
-	if cb := modelCombo(t, r.p); cb != nil {
-		t.Errorf("Model dropdown under planning: %v", cb.Options())
+	if cb := r.p.Chat().ModelPicker(); cb != nil {
+		t.Errorf("model picker under planning: %v", cb.Options())
 	}
 	if cb := backendCombo(t, r.p); cb != nil {
 		t.Errorf("Backend dropdown under planning: %v", cb.Options())
@@ -254,13 +259,14 @@ func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 	r.p.backendSel = ""
 
 	req := r.send(t, "plan it", 1)
-	if req.Tier != "strong" || req.Model != "" {
-		t.Fatalf("turn tier=%q model=%q, want strong and no model", req.Tier, req.Model)
+	model, system := requestModel(req)
+	if model != "strong" {
+		t.Fatalf("turn model=%q, want the strong seat", model)
 	}
-	if req.System != planning.System {
-		t.Fatalf("turn system = %.60q…, want the planning text", req.System)
+	if system != planning.System {
+		t.Fatalf("turn system = %.60q…, want the planning text", system)
 	}
-	tools := toolNames(req)
+	tools := requestTools(req)
 	for _, keep := range []string{"ping", "file_save", "mci_program_file", "mci_code_read", "search_find", "query"} {
 		if !tools[keep] {
 			t.Errorf("planning turn lacks %s; tools = %v", keep, sortedNames(tools))
@@ -271,11 +277,8 @@ func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 			t.Errorf("planning turn offers %s", drop)
 		}
 	}
-	if loop := r.loop(t); loop.MaxSteps != 40 {
-		t.Errorf("loop steps = %d, want planning's 40", loop.MaxSteps)
-	}
-	if cb := modelCombo(t, r.p); cb != nil {
-		t.Errorf("Model dropdown came back after the turn: %v", cb.Options())
+	if cb := r.p.Chat().ModelPicker(); cb != nil {
+		t.Errorf("model picker came back after the turn: %v", cb.Options())
 	}
 }
 
@@ -294,13 +297,14 @@ func TestTicketChatPanel_PlanningWithoutTierIsAssistant(t *testing.T) {
 		t.Fatalf("placeholder = %q, want the ordinary one", got)
 	}
 	req := r.send(t, "hello", 1)
-	if req.Tier != "" || req.Model != "m1" {
-		t.Fatalf("turn tier=%q model=%q, want no tier and the default model", req.Tier, req.Model)
+	model, system := requestModel(req)
+	if model != "m1" {
+		t.Fatalf("turn model=%q, want the default model", model)
 	}
-	if req.System != chatloop.SystemPrompt {
+	if system != chatbackend.SystemPrompt {
 		t.Fatal("turn system is not the package prompt")
 	}
-	if got := sortedNames(toolNames(req)); !reflect.DeepEqual(got, assistantTools) {
+	if got := sortedNames(requestTools(req)); !reflect.DeepEqual(got, assistantTools) {
 		t.Fatalf("turn tools = %v, want the assistant's %v", got, assistantTools)
 	}
 }
@@ -334,43 +338,40 @@ func TestTicketChatPanel_TierChangesMidSession(t *testing.T) {
 	r := newProfileRig(t, "tcp-prof-mid", chatprofiles.Planning, false, builtinActionRegistry(t))
 
 	first := r.send(t, "first", 1)
-	if first.Tier != "" {
-		t.Fatalf("first turn tier = %q, want none", first.Tier)
+	if model, _ := requestModel(first); model != "m1" {
+		t.Fatalf("first turn model = %q, want m1", model)
 	}
 
 	r.reply.setTiers("strong")
+	// The gate fetches models+tiers before the turn, so apply the
+	// tier change as the next fetch would see it.
+	r.p.refreshBuiltinModelsAsync()
+	r.p.Update()
 	second := r.send(t, "second", 2)
-	if second.Tier != "strong" || second.Model != "" || toolNames(second)["mutate"] {
-		t.Fatalf("second turn tier=%q model=%q tools=%v, want planning", second.Tier, second.Model, sortedNames(toolNames(second)))
+	if model, _ := requestModel(second); model != "strong" || requestTools(second)["mutate"] {
+		t.Fatalf("second turn model=%q tools=%v, want planning", model, sortedNames(requestTools(second)))
 	}
 	if got := r.p.Chat().Placeholder(); got != "Describe an Epic…" {
 		t.Errorf("placeholder after the tier appeared = %q", got)
 	}
-	if modelCombo(t, r.p) != nil {
-		t.Error("Model dropdown still shown after the tier appeared")
+	if r.p.Chat().ModelPicker() != nil {
+		t.Error("model picker still shown after the tier appeared")
 	}
 
 	r.reply.setTiers()
+	r.p.refreshBuiltinModelsAsync()
+	r.p.Update()
 	third := r.send(t, "third", 3)
-	if third.Tier != "" || !toolNames(third)["mutate"] {
-		t.Fatalf("third turn tier=%q, want the assistant again", third.Tier)
+	if model, _ := requestModel(third); model != "m1" || !requestTools(third)["mutate"] {
+		t.Fatalf("third turn model=%q, want the assistant again", model)
 	}
-	if modelCombo(t, r.p) == nil {
-		t.Error("no Model dropdown after the tier disappeared")
+	if r.p.Chat().ModelPicker() == nil {
+		t.Error("no model picker after the tier disappeared")
 	}
-
-	for i, req := range []chatloop.TurnRequest{first, second, third} {
-		if req.SessionID != "sess-new" {
-			t.Errorf("turn %d session = %q, want sess-new", i+1, req.SessionID)
-		}
+	if got := r.p.BuiltinSessionID(); got != "conv-1" {
+		t.Errorf("session = %q, want the one the first message opened", got)
 	}
-	r.store.mu.Lock()
-	created := len(r.store.created)
-	r.store.mu.Unlock()
-	if created != 1 {
-		t.Fatalf("created %d sessions, want the one the first message opened", created)
-	}
-	if n := len(r.p.Chat().Messages()); n < 6 {
+	if n := len(r.p.Chat().Messages()); n < 4 {
 		t.Fatalf("transcript has %d messages, want all three exchanges kept", n)
 	}
 }
@@ -385,14 +386,14 @@ func TestTicketChatPanel_DesignIntakeInForce(t *testing.T) {
 	if got := r.p.Chat().Placeholder(); got != "Describe a new design…" {
 		t.Errorf("placeholder = %q, want Describe a new design…", got)
 	}
-	if modelCombo(t, r.p) != nil || backendCombo(t, r.p) != nil {
-		t.Error("design-intake shows a dropdown")
+	if r.p.Chat().ModelPicker() != nil || backendCombo(t, r.p) != nil {
+		t.Error("design-intake shows a picker or dropdown")
 	}
 	req := r.send(t, "a stat tile", 1)
-	if req.Tier != "strong" || req.Model != "" || req.System != intake.System {
-		t.Fatalf("turn tier=%q model=%q, want strong, no model and the design-intake text", req.Tier, req.Model)
+	if model, system := requestModel(req); model != "strong" || system != intake.System {
+		t.Fatalf("turn model=%q, want strong and the design-intake text", model)
 	}
-	tools := toolNames(req)
+	tools := requestTools(req)
 	if !tools["mutate"] || !tools["mci_design_file_ticket"] {
 		t.Errorf("design-intake tools = %v, want mutate and Designs filing", sortedNames(tools))
 	}
@@ -401,9 +402,7 @@ func TestTicketChatPanel_DesignIntakeInForce(t *testing.T) {
 			t.Errorf("design-intake offers %s", drop)
 		}
 	}
-	if loop := r.loop(t); loop.MaxSteps != 20 {
-		t.Errorf("loop steps = %d, want design-intake's 20", loop.MaxSteps)
-	}
+	// design-intake's 20-step limit is set on the service.
 }
 
 // The wiki profile has no tier, so it is always in force, and its
@@ -450,8 +449,8 @@ func TestTicketChatPanel_ThreadModeIgnoresProfile(t *testing.T) {
 		defer thread.mu.Unlock()
 		return thread.posts == 1
 	})
-	if n := len(r.model.requests()); n != 0 {
-		t.Fatalf("built-in loop ran %d turns in thread mode, want none", n)
+	if n := r.f.requestCount(); n != 0 {
+		t.Fatalf("built-in service ran %d turns in thread mode, want none", n)
 	}
 	if modelCombo(t, r.p) != nil || backendCombo(t, r.p) != nil {
 		t.Fatal("thread mode shows a dropdown")

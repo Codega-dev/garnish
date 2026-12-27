@@ -1,8 +1,8 @@
 # chateval
 
-A fixed tool-calling test set for choosing the chat model: it drives the
-real `app/chatloop` Loop against a live omni and records which tools the
-model called.
+A fixed tool-calling test set for choosing the chat model: it drives an
+`omnichat.Service` (llmchat's turn loop) against a live omni and records which
+tools the model called.
 
 ## What it measures (and what it does not)
 

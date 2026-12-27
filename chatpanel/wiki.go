@@ -4,16 +4,17 @@ import (
 	"context"
 	"encoding/json"
 
-	"example.com/garnish/app/chatloop"
+	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/server/gql"
+	"example.com/omni/omnichat"
 )
 
 // Offered reports whether client's server has an assistant that answers this person. A
 // server without one, one that is not ready and a person who may not use it are all no.
 func Offered(ctx context.Context, client *gql.Client) bool {
-	list, err := chatloop.NewModel(client).Models(ctx)
-	return err == nil && (list.Default != "" || len(list.Items) > 0)
+	models, err := omnichat.Models(ctx, chatbackend.Config(client.Endpoint, client.APIKey))
+	return err == nil && len(models) > 0
 }
 
 // Wiki is the "Ask the wiki" panel: conversations that answer from the wiki's pages. The

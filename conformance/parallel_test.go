@@ -25,6 +25,8 @@ var serialTests = map[string]string{
 	"TestCheckHandWiring_BacklogEscalation":                "mutates the package-level handWiringBacklog",
 	"TestCheckRawType_escalationFollowsBacklog":            "mutates the package-level rawTypeBacklog",
 	"TestCheckGofmtBacklogSuppressesListed":                "mutates the package-level gofmtBacklog",
+	"TestCheckGoBuiltCells_hookSeverity":                   "mutates the package-level goBuiltCellHookBacklog",
+	"TestCheckGoBuiltCells_cellsShapesStayBlocking":        "mutates the package-level goBuiltCellHookBacklog",
 }
 
 // TestConformanceTestsRunInParallel checks that every top-level test in
