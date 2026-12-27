@@ -61,7 +61,8 @@ that person chose so.
   than 200 files, goes in parts, in an order that leaves the draft
   usable after each. A part never divides a page from its models and variants,
   or a file's new place from its old one, unless the changes in that one folder are
-  too many by themselves. The rest stays in `Status.Waiting`, and Publish starts
+  too many by themselves. (Then a file `x` that became `x/y` is missing in the draft
+  between two commits.) The rest stays in `Status.Waiting`, and Publish starts
   only after the last one.
 - **A moved file leaves its old place last.** While the file cannot be sent where
   it went (it is in a conflict there, or cannot be read), its removal waits too. It may have

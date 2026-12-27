@@ -111,7 +111,7 @@ type world struct {
 	repo    server
 	people  []*person
 	live    map[string]bool            // marks that must be there in the end
-	was     map[string]bool            // marks that have been on the server
+	was     map[string]string          // marks that have been on the server, and the file they were in last
 	own     map[string]*person         // by mark: who took it off the server, and still has it in an ignored file
 	back    map[string]bool            // marks that a person has chosen to have again
 	ever    map[string]map[string]bool // by commit: the marks that it or one before it has
@@ -163,7 +163,7 @@ func fakeWorld(start map[string]string, rnd *rand.Rand) server {
 }
 
 func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand) server) *world {
-	w := &world{t: t, rnd: rand.New(rand.NewSource(seed)), live: map[string]bool{}, was: map[string]bool{}, own: map[string]*person{},
+	w := &world{t: t, rnd: rand.New(rand.NewSource(seed)), live: map[string]bool{}, was: map[string]string{}, own: map[string]*person{},
 		ever: map[string]map[string]bool{}, clock: time.Now().Add(time.Hour).Truncate(time.Second)}
 	start := map[string]string{"go.mod": "module x\n", "app/garnish.json": "{}\n", "elsewhere/x": "x\n", "app/.gitignore": "*.local\n"}
 	for i := range 4 {
@@ -915,7 +915,7 @@ func (p *person) loses(files, kept map[string]string) {
 	}
 	for f, s := range files {
 		for m := range marksIn(s) {
-			if !left[m] && !w.was[m] || w.own[m] == p || w.own[m] != nil && (!there[m] || strings.HasSuffix(f, ".local")) {
+			if !left[m] && w.was[m] == "" || w.own[m] == p || w.own[m] != nil && (!there[m] || strings.HasSuffix(f, ".local")) {
 				delete(w.live, m)
 			}
 		}
@@ -1041,9 +1041,12 @@ func (p *person) settleDown() {
 func (w *world) look() map[string]bool {
 	there := map[string]bool{}
 	for _, id := range append(w.repo.ids(), "") {
-		maps.Copy(there, marksIn(join(w.repo.files(id))))
+		for f, s := range w.repo.files(id) {
+			for m := range marksIn(s) {
+				there[m], w.was[m] = true, f
+			}
+		}
 	}
-	maps.Copy(w.was, there)
 	return there
 }
 
@@ -1052,13 +1055,15 @@ func (w *world) look() map[string]bool {
 func (w *world) check() {
 	w.t.Helper()
 	there := w.look()
-	waits, here := map[string]bool{}, map[string]bool{}
+	waits, here := map[string]string{}, map[string]bool{}
 	for _, p := range w.people {
 		for f, s := range p.files() {
 			st := p.e.st.Files[f]
 			maps.Copy(here, marksIn(s))
 			if st == nil || !st.clean(Version([]byte(s))) {
-				maps.Copy(waits, marksIn(s))
+				for m := range marksIn(s) {
+					waits[m] = f
+				}
 			}
 		}
 	}
@@ -1067,9 +1072,12 @@ func (w *world) check() {
 		case there[m]:
 		case !here[m]:
 			w.failf("%s is lost", m)
-		case !waits[m]:
+		case waits[m] == "":
 			w.failf("%s is not on the server, and nobody's engine knows", m)
-		case w.was[m] && w.own[m] == nil:
+		case w.parts > 0 && (strings.HasPrefix(waits[m], w.was[m]+"/") || strings.HasPrefix(w.was[m], waits[m]+"/")):
+			// The old place had to go to make room for the new one, and all that goes with
+			// the two was more than a commit takes.
+		case w.was[m] != "" && w.own[m] == nil:
 			w.failf("%s was taken off the server, and nobody was asked", m)
 		}
 	}
