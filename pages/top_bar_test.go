@@ -725,6 +725,21 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 	if got := new(person).ask(srv.URL, "test-key").name; got != "Bea Bo" {
 		t.Errorf("bar name = %q, want the signed-in viewer Bea Bo", got)
 	}
+	// Somebody without a name can sign out too.
+	nameless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-c","name":null}}}`))
+	}))
+	t.Cleanup(nameless.Close)
+	s := bareShell(t)
+	seedTestSettings(t, appsettings.Settings{ServerURL: nameless.URL, APIKey: "test-key"})
+	s.gateToken = "test-key"
+	s.resolveBarIdentityAsync("test-key")
+	btn := avatarButtonOf(t, s)
+	if !btn.IsVisible() || btn.Text != "" || btn.IconName != "account_circle" || len(btn.Menu) != 3 || btn.Menu[2].Label != "Sign out" {
+		t.Errorf("without a name: visible %v, %q, %q, %d rows", btn.IsVisible(), btn.Text, btn.IconName, len(btn.Menu))
+	}
+
 	// A key with no viewer resolves to no name: the bar offers no avatar
 	// rather than signing someone else in.
 	signedOut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -8,6 +8,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -64,6 +65,7 @@ func (projectDialog *ProjectDialog) Build() {
 	projectDialog.AddChild(project_dialog_status)
 	project_dialog_actions := core.NewBaseWidget("project-dialog-actions")
 	project_dialog_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	project_dialog_actions.SetStyle(&render.Style{Padding: render.Box{Top: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.InsetUnitMd)}})
 	project_dialog_back := inputs.NewButton("project-dialog-back", "")
 	catalog.ApplyVariant(project_dialog_back, "Button", "Icon")
 	project_dialog_back.SetIconName("arrow_back")

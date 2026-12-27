@@ -831,7 +831,7 @@ func (p *ServerProject) showOpen() {
 	}
 	p.label("server-open-note", note)
 	list := p.tree("server-open-list")
-	list.SetVisible(!o.switching && len(o.projects) > 0)
+	list.SetVisible(!o.switching && (o.loading || len(o.projects) > 0)) // empty at first, so the dialog has its size
 	p.combo("server-open-version").SetEnabled(!o.opening)
 	p.button("server-open-new").SetVisible(!o.switching && !o.opening && !o.loading && o.err == nil)
 	ready := !o.opening && !o.loading && o.err == nil

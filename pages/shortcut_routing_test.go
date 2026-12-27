@@ -32,6 +32,9 @@ func keyboard(t *testing.T, root core.Widget) (func(w core.Widget), func(mods co
 		if mods.Has(core.ModCtrl) {
 			script.SetKey(core.KeyControl, true)
 		}
+		if mods.Has(core.ModMeta) {
+			script.SetKey(core.KeyMeta, true)
+		}
 		if mods.Has(core.ModShift) {
 			script.SetKey(core.KeyShift, true)
 		}
@@ -40,6 +43,7 @@ func keyboard(t *testing.T, root core.Widget) (func(w core.Widget), func(mods co
 		script.NextFrame()
 		script.SetKey(k, false)
 		script.SetKey(core.KeyControl, false)
+		script.SetKey(core.KeyMeta, false)
 		script.SetKey(core.KeyShift, false)
 		d.DispatchFrame(root)
 		script.NextFrame()
@@ -99,7 +103,7 @@ func ctrlSFocusedFileEditorSavesItself(t *testing.T, s *MainPage) {
 
 	focus, press := keyboard(t, s)
 	focus(ed)
-	press(core.ModCtrl, core.KeyS)
+	press(core.PrimaryModifier(), core.KeyS)
 
 	got, err := os.ReadFile(filePath)
 	if err != nil {

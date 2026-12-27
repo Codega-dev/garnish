@@ -146,15 +146,20 @@ func (s *MainPage) refreshTopBarProject(dir string) {
 // menu about no one.
 func (s *MainPage) applyBarIdentity(name string) {
 	btn, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
+	if name != "" {
+		s.showAccount(name, discussion.Initials(name), "Signed in as "+name)
+	} else if ok && btn != nil {
+		btn.Menu = nil
+		btn.SetVisible(false)
+	}
+}
+
+// showAccount shows the avatar button: the initials, or a plain glyph without any.
+func (s *MainPage) showAccount(name, initials, tip string) {
+	btn, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
 	if !ok || btn == nil {
 		return
 	}
-	if name == "" {
-		btn.Menu = nil
-		btn.SetVisible(false)
-		return
-	}
-	initials := discussion.Initials(name)
 	btn.Menu = []menus.MenuItem{
 		{Label: name, Initials: initials, Disabled: true},
 		{Label: "Settings", OnClick: s.openSettingsFromBar},
@@ -164,7 +169,10 @@ func (s *MainPage) applyBarIdentity(name string) {
 	// initials on the button itself.
 	btn.SetText(initials)
 	btn.SetIconName("")
-	btn.SetTooltip("Signed in as " + name)
+	if initials == "" {
+		btn.SetIconName("account_circle")
+	}
+	btn.SetTooltip(tip)
 	btn.SetVisible(true)
 }
 
@@ -184,18 +192,22 @@ func (s *MainPage) openSettingsFromBar() {
 // resolveBarIdentityAsync resolves the name of whoever token signs in off the UI
 // thread and applies it: barIdentityProbe substitutes the lookup in tests,
 // and the result lands through the shell's UI rendezvous, so an unmounted
-// shell applies nothing and no controller ever waits on a dead UI loop. A name
-// that is empty or unknown leaves no avatar.
+// shell applies nothing and no controller ever waits on a dead UI loop. Somebody
+// the server knows without a name has the menu too, as it is the way to sign out;
+// when nobody is known there is no avatar.
 func (s *MainPage) resolveBarIdentityAsync(token string) {
-	name := ""
+	var who identity
 	if s.barIdentityProbe != nil {
-		name = s.barIdentityProbe(token)
+		who.name = s.barIdentityProbe(token)
 	} else {
-		name = s.person.ask(appsettings.Load().ServerURL, token).name
+		who = s.person.ask(appsettings.Load().ServerURL, token)
 	}
 	s.runVoiceUI(func() {
 		if token == s.gateToken { // else somebody else is signed in by now
-			s.applyBarIdentity(name)
+			s.applyBarIdentity(who.name)
+			if who.id != "" && who.name == "" {
+				s.showAccount("Account without a name", "", "Signed in")
+			}
 		}
 	})
 }

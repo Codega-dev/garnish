@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,9 +25,12 @@ import (
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
+	"github.com/ricochet2200/glimmer/overlay"
+	"github.com/ricochet2200/glimmer/popup"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -199,6 +203,9 @@ func (w *web) signIn(token string) {
 func (w *web) openLab() {
 	w.t.Helper()
 	w.server.showOpenDialog()
+	if !w.server.tree("server-open-list").IsVisible() {
+		w.t.Error("the dialog grows when the projects come")
+	}
 	w.until("the projects", func() bool { return len(w.server.open.projects) > 0 })
 	w.server.button("server-open-ok").TriggerClick()
 	w.until("the project", func() bool { return w.d.projectRoot != "" && !w.server.dialog("server-open-dialog").IsOpen() })
@@ -276,6 +283,7 @@ func TestServerProject(t *testing.T) {
 		{"SaveThatClashes", saveThatClashes},
 		{"ConflictWithTheMainVersion", conflictWithTheMainVersion},
 		{"ConflictThatChanges", conflictThatChanges},
+		{"OpenMenuStays", openMenuStays},
 		{"IgnoredPage", ignoredPage},
 		{"RestoresThePlaceUnlessLinked", restoresThePlaceUnlessLinked},
 		{"FirstOpenHasOnlyItsOwnPages", firstOpenHasOnlyItsOwnPages},
@@ -561,6 +569,56 @@ func conflictThatChanges(t *testing.T, w *web) {
 	w.until("the dialog to close", func() bool { return !w.server.dialog("server-files-dialog").IsOpen() })
 }
 
+// The button's menu is as it was opened, whatever happens to the project meanwhile: no item
+// comes under the pointer in the place of another.
+func openMenuStays(t *testing.T, w *web) {
+	withComboLayers(t)
+	w.openLab()
+	size := render.Rect{W: 1280, H: 800}
+	w.Layout(size)
+	w.omni.Offline(true)
+	w.edit(homeLabel, "Mine")
+	w.save()
+	w.bar("1 change waiting")
+	w.Layout(size)
+	core.FindByID(w, topBarServerID).(*inputs.Button).TriggerClick()
+	look := func() (places []string) {
+		var add func(core.Widget)
+		add = func(x core.Widget) {
+			places = append(places, fmt.Sprint(x.Bounds()))
+			if list, ok := x.(*inputs.Tree); ok {
+				for _, n := range list.VisibleNodes() {
+					places = append(places, n.Label)
+				}
+				return
+			}
+			for _, c := range x.Children() {
+				add(c)
+			}
+		}
+		for _, p := range popup.Widgets() {
+			p.Layout(size)
+			add(p)
+		}
+		return places
+	}
+	was := look()
+	if !strings.Contains(strings.Join(was, "|"), "Send the changes now") {
+		t.Fatalf("the menu has %q", was)
+	}
+	w.omni.Offline(false)
+	w.server.host.Focused()
+	w.bar("Saved to draft")
+	w.Layout(size)
+	if now := look(); !slices.Equal(now, was) {
+		t.Errorf("it has %q, and had %q", now, was)
+	}
+	if w.menu("Send the changes now") != nil {
+		t.Error("the next menu would be the same, so this shows nothing")
+	}
+	popup.Widgets()[0].(*inputs.Popover).Dismiss()
+}
+
 // A version that is not there is not taken for one that cannot be shown.
 func TestVersionText(t *testing.T) {
 	for _, c := range []struct {
@@ -732,6 +790,17 @@ func anotherVersion(t *testing.T, w *web) {
 }
 
 func newOnTheServer(t *testing.T, w *web) {
+	overlays(t)
+	w.Layout(render.Rect{W: 1280, H: 800})
+	w.server.newProject()
+	for _, o := range overlay.Widgets() {
+		if d, ok := o.(*dialogs.Dialog); ok && d.ID() == "new-project-dialog" {
+			if create := core.FindByID(d, "project-dialog-create").Bounds(); create.H == 0 || d.Bounds().Bottom()-create.Bottom() < 8 {
+				t.Errorf("the buttons %+v touch the edge of the dialog %+v", create, d.Bounds())
+			}
+			d.Close()
+		}
+	}
 	made := ""
 	w.server.create("lab", ProjectOptions{Shell: "Rail"}, func(why string) { made = why + "." })
 	w.until("the refusal", func() bool { return made != "" })

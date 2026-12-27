@@ -97,7 +97,7 @@ disables shell routing instead of panicking.
   that page. See [Wiki](wiki.md).
 
 Root shortcuts bound in `installShortcuts` are `F5` preview, `Ctrl+S` save,
-`Ctrl+Shift+S` save all, `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` redo and
+`Ctrl+Shift+S` save all (both with Cmd on a Mac), `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` redo and
 `Ctrl+K` open the palette. The Theme page resolves undo/redo inside itself to
 theme history; the designer and the files editor resolve their own scope.
 

@@ -113,7 +113,7 @@ func TestAction_CtrlSReachesPaletteHandler(t *testing.T) {
 		t.Fatal("file.save has no chord")
 	}
 	// Run through HandleKey (the same path dispatch.SetActions uses).
-	if !s.commands.HandleKey(&core.KeyEvent{Key: core.KeyS, Modifiers: core.ModCtrl}, c) {
+	if !s.commands.HandleKey(&core.KeyEvent{Key: core.KeyS, Modifiers: core.PrimaryModifier()}, c) {
 		t.Fatal("Ctrl+S chord did not resolve")
 	}
 	if _, err := os.Stat(path1); err != nil {

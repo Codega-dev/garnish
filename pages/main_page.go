@@ -1741,11 +1741,12 @@ func (s *MainPage) bindThemeUndoRedo() {
 // installShortcuts binds the seven root chords to their action ids. The
 // dispatcher offers unhandled key-downs to the registry from the focused
 // widget (or the root when nothing is focused); a widget that handles the
-// key first still wins, repeats never fire.
+// key first still wins, repeats never fire. Saving is on Cmd on a Mac, where the
+// browser would save the web page otherwise.
 func (s *MainPage) installShortcuts() {
 	_ = s.commands.Bind(action.Chord{Key: core.KeyF5}, "view.preview")
-	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModCtrl}, "file.save")
-	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModCtrl | core.ModShift}, "file.saveAll")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModPrimary}, "file.save")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModPrimary | core.ModShift}, "file.saveAll")
 	_ = s.commands.Bind(action.Chord{Key: core.KeyZ, Mods: core.ModCtrl}, "edit.undo")
 	_ = s.commands.Bind(action.Chord{Key: core.KeyZ, Mods: core.ModCtrl | core.ModShift}, "edit.redo")
 	_ = s.commands.Bind(action.Chord{Key: core.KeyY, Mods: core.ModCtrl}, "edit.redo")

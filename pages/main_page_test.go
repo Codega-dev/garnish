@@ -287,15 +287,15 @@ func TestInOneShell(t *testing.T) {
 		{"TopBarProjectMenu", topBarProjectMenu},
 		{"RefreshWindowTitle_FollowsOpenProject", windowTitleFollowsOpenProject},
 		{"RefreshWindowTitle_LauncherSequence", windowTitleLauncherSequence},
-		{"MainPage_CtrlS_SavesActiveCanvas", ctrlSSavesActiveCanvas},
-		{"MainPage_CtrlS_SavesWithCanvasEditorFocused", ctrlSSavesWithCanvasEditorFocused},
+		{"MainPage_CtrlS_SavesActiveCanvas", onEachPlatform(ctrlSSavesActiveCanvas)},
+		{"MainPage_CtrlS_SavesWithCanvasEditorFocused", onEachPlatform(ctrlSSavesWithCanvasEditorFocused)},
 		{"MainPage_DragDropExportFlow", dragDropExportFlow},
 		{"MainPage_GoFormatRoundTrip", goFormatRoundTrip},
 		{"MainPage_GoFormatPreservesUserHelpers", goFormatPreservesUserHelpers},
 		{"MainPage_NewClearsCanvas", newClearsCanvas},
 		{"MainPage_CanvasResetRebuildsFromDoc", canvasResetRebuildsFromDoc},
 		{"MainPage_GPUTrainingJobOpensItsRun", gpuTrainingJobOpensItsRun},
-		{"Shortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas", ctrlSFocusedFileEditorSavesItself},
+		{"Shortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas", onEachPlatform(ctrlSFocusedFileEditorSavesItself)},
 		{"Shortcuts_SaveCommand_PrefersTheFocusedEditorOverTheCanvas", saveCommandPrefersTheFocusedEditor},
 		{"Shortcuts_CtrlZ_CanvasEditorFocusStillUndoesTheCanvas", ctrlZWithCanvasEditorFocusUndoesTheCanvas},
 		{"Shortcuts_CtrlY_RedoesTheCanvas", ctrlYRedoesTheCanvas},
@@ -308,6 +308,26 @@ func TestInOneShell(t *testing.T) {
 		emptyShell(s)
 		t.Run(part.name, func(t *testing.T) { part.test(t, s) })
 	}
+}
+
+// onEachPlatform runs test as on a Mac, where Cmd saves, and as elsewhere.
+func onEachPlatform(test func(*testing.T, *MainPage)) func(*testing.T, *MainPage) {
+	return func(t *testing.T, s *MainPage) {
+		for name, p := range map[string]core.Platform{"Mac": core.PlatformMac, "other": core.PlatformOther} {
+			t.Run(name, func(t *testing.T) {
+				defer core.SetPlatformForTest(p)()
+				emptyShell(s)
+				test(t, s)
+			})
+		}
+	}
+}
+
+func primaryKey() core.Key {
+	if core.PrimaryModifier() == core.ModMeta {
+		return core.KeyMeta
+	}
+	return core.KeyControl
 }
 
 // emptyShell closes what is open in s and begins an empty page, as in a shell that was built
@@ -419,7 +439,7 @@ func ctrlSSavesActiveCanvas(t *testing.T, s *MainPage) {
 	defer dispatch.SetActiveDispatcher(prevDispatcher)
 
 	d.SetFocus(c)
-	script.SetKey(core.KeyControl, true)
+	script.SetKey(primaryKey(), true)
 	script.SetKey(core.KeyS, true)
 	d.DispatchFrame(s)
 
@@ -478,7 +498,7 @@ func ctrlSSavesWithCanvasEditorFocused(t *testing.T, s *MainPage) {
 	defer dispatch.SetActiveDispatcher(prevDispatcher)
 
 	d.SetFocus(ed) // what clicking the node on the canvas does
-	script.SetKey(core.KeyControl, true)
+	script.SetKey(primaryKey(), true)
 	script.SetKey(core.KeyS, true)
 	d.DispatchFrame(s)
 
