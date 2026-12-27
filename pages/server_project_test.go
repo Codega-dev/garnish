@@ -382,6 +382,7 @@ func TestServerProject(t *testing.T) {
 		{"SaveThatClashesInNewPage", saveThatClashesInNewPage},
 		{"SendThatClashes", sendThatClashes},
 		{"ConflictWithTheMainVersion", conflictWithTheMainVersion},
+		{"ConflictWhoseAnswerIsRefused", conflictWhoseAnswerIsRefused},
 		{"ConflictThatChanges", conflictThatChanges},
 		{"OpenMenuStays", openMenuStays},
 		{"IgnoredPage", ignoredPage},
@@ -620,6 +621,42 @@ func conflictWithTheMainVersion(t *testing.T, w *web) {
 	w.bar("Saved to draft")
 	w.choose("Publish…")
 	w.server.button("server-ask-ok").TriggerClick()
+	w.until("it is published", w.has("", `"Mine"`))
+}
+
+// The server refuses the merge that an answer makes: the person is told so, and is asked again.
+func conflictWhoseAnswerIsRefused(t *testing.T, w *web) {
+	w.openLab()
+	page := w.omni.Files("")[entryPage]
+	w.edit(homeLabel, "Mine")
+	w.save()
+	w.bar("Saved to draft")
+	w.omni.Push("", theirs(page, "Welcome to your new project", "Theirs"))
+	publish := func() {
+		w.choose("Publish…")
+		w.server.button("server-ask-ok").TriggerClick()
+	}
+	publish()
+	w.bar("1 conflict")
+	w.until("the versions", func() bool { return w.server.filed.loaded })
+	w.server.settle(true)
+	w.bar("Saved to draft")
+	w.omni.Fail(func(op, _ string) (int, string, string) {
+		if op == "git.commit" {
+			return 502, "HANDLER_ERROR", "this cannot be merged"
+		}
+		return 0, "", ""
+	})
+	publish()
+	w.bar("1 conflict")
+	w.until("the versions again", func() bool { return w.server.filed.loaded })
+	w.omni.Fail(nil)
+	if !strings.Contains(w.notes(), "this cannot be merged") {
+		t.Errorf("nobody says why: %q", w.notes())
+	}
+	w.server.settle(true)
+	w.bar("Saved to draft")
+	publish()
 	w.until("it is published", w.has("", `"Mine"`))
 }
 

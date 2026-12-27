@@ -795,6 +795,9 @@ func (p *ServerProject) askPublish() {
 				case err == nil:
 					p.note(notify.Success, "Published.")
 				case len(p.state().Sync.Conflicts) > 0:
+					if unsent := (*projectsync.UnsentError)(nil); !errors.As(err, &unsent) {
+						p.report(err) // what is asked again does not say why
+					}
 					p.closeAsk()
 					p.showFilesDialog()
 				}
