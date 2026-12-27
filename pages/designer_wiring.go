@@ -62,9 +62,9 @@ func (d *Designer) Wire(registry *catalog.Registry) {
 	}
 	d.populateExplorer(
 		mustWidget("explorer-slot"),
-		mustWidget("explorer-title").(*inputs.Label),
 		mustWidget("file-explorer").(*files.FileExplorer),
 	)
+	d.populateSideTabs()
 	d.populateCanvasTabs(mustWidget("canvas-slot"))
 	d.populatePalette(mustWidget("palette-slot"))
 	d.populateInspector(mustWidget("inspector-slot"))
@@ -83,14 +83,13 @@ func (d *Designer) Wire(registry *catalog.Registry) {
 }
 
 // populateExplorer fills the canvas page's file browser.
-func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe *files.FileExplorer) {
+func (d *Designer) populateExplorer(slot core.Widget, fe *files.FileExplorer) {
 	tok := theme.Active().Tokens
 	bg := tok.SurfaceDim
 	slot.SetStyle(&render.Style{
 		BackgroundColor: &bg,
 		Padding:         render.Box{Left: tok.Space(2), Top: tok.Space(2), Right: tok.Space(2), Bottom: tok.Space(2)},
 	})
-	stylePaneTitle(titleLbl)
 	root, err := os.Getwd()
 	if err != nil {
 		root = "."
@@ -794,6 +793,15 @@ func (d *Designer) populateCanvasTabs(slot core.Widget) {
 	d.OpenCanvasTab("")
 }
 
+// addCanvasTab appends a tab to the canvas strip and returns its index.
+// It is the single AddTab site for the strip: file tabs (OpenCanvasTab)
+// and design tabs (OpenDesignTab) both go through it.
+func (d *Designer) addCanvasTab(label string, page core.Widget) int {
+	idx := d.canvasTabs.Stack().Count()
+	d.canvasTabs.AddTab(label, page)
+	return idx
+}
+
 // OpenCanvasTab opens path in a new canvas tab. If a tab is already open
 // for path, it activates that tab instead. Pass "" for an untitled tab.
 // Publishes raiseRequested so listeners (typically MainPage) can surface
@@ -913,7 +921,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 		}
 		return cellFieldOptions(cols, schemaFields)
 	}
-	d.canvasTabs.AddTab(canvasTabLabel(path), c)
+	d.addCanvasTab(canvasTabLabel(path), c)
 	dot := inputs.NewBadge(d.canvasTabs.ID() + "_dirty_" + strconv.Itoa(idx))
 	dot.SetDot()
 	dot.SetColor(theme.Active().Tokens.Primary)
@@ -955,6 +963,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 	if c == nil {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
+		d.syncSideTabsForActiveTab()
 		return
 	}
 	d.canvas = c
@@ -973,6 +982,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 	d.warnStaleBindings()
 	d.refreshConnector(c.Selected())
 	d.refreshVariants(d.currentSelectedNode())
+	d.syncSideTabsForActiveTab()
 }
 
 // refreshClickFuncNames re-scans the open project for same-package nullary
@@ -1224,6 +1234,13 @@ func (d *Designer) removeCanvasTab(idx int) {
 	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && d.tabs != nil {
 		d.tabs.closed(c)
 	}
+	if panel, ok := d.canvasTabs.Stack().PageAt(idx).(*cards.DesignTicketPanel); ok && panel != nil {
+		for id, p := range d.designTabs {
+			if p == panel {
+				delete(d.designTabs, id)
+			}
+		}
+	}
 	d.canvasTabs.RemoveTab(idx)
 	if d.canvasTabs.Stack().Count() == 0 {
 		d.canvas = nil
@@ -1232,6 +1249,7 @@ func (d *Designer) removeCanvasTab(idx int) {
 		d.refreshInspector() // it would go on showing a widget of the page that is gone
 	}
 	d.syncCanvasPlaceholder()
+	d.syncSideTabsForActiveTab()
 }
 
 // syncCanvasPlaceholder shows the declared empty-canvas label exactly while

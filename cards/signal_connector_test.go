@@ -556,6 +556,11 @@ func TestConnectorRepro_LivePluginsPage(t *testing.T) {
 		Qualifier: "cards",
 		Build:     func(string) core.Widget { return NewAccessRequestCard() },
 	})
+	reg.Register(&catalog.Entry{Type: "PluginPermissionsCard", Constructor: "NewPluginPermissionsCard", Qualifier: "cards"})
+	sourcetrip.RegisterProjectWidget("PluginPermissionsCard", sourcetrip.ProjectWidget{
+		Qualifier: "cards",
+		Build:     func(string) core.Widget { return NewPluginPermissionsCard() },
+	})
 	doc, err := goread.Parse("../pages/plugins.glimmer.go", reg)
 	if err != nil {
 		t.Fatalf("parse plugins page: %v", err)

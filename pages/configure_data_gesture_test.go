@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -267,9 +268,24 @@ func TestConfigureDataDesignerJourney_GearToTick(t *testing.T) {
 		t.Fatalf("ParseSource: %v", err)
 	}
 	d.canvas = widgets.NewCanvas(d.registry, doc, func(string) {}, func() {})
-	// Point the canvas at the real cards dir so funcSourceColumns scans the
-	// actual Variants.VariantMatrixSourceColumns declaration.
-	d.canvas.Path = filepath.Join("..", "cards", "variants.glimmer.go")
+	// Point the canvas at a copy of the real Variants card files so
+	// funcSourceColumns scans the actual Variants.VariantMatrixSourceColumns
+	// declaration. A copy, not the cards dir itself: opening the wizard
+	// registers every value function its directory declares process-wide
+	// (datasetio.RegisterFunc is never withdrawn), and registering the whole
+	// cards package would leave string functions behind for every later test,
+	// and later -count iteration, to find.
+	cardsDir := t.TempDir()
+	for _, name := range []string{"variants.go", "variants.glimmer.go"} {
+		body, err := os.ReadFile(filepath.Join("..", "cards", name))
+		if err != nil {
+			t.Fatalf("read cards/%s: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(cardsDir, name), body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.canvas.Path = filepath.Join(cardsDir, "variants.glimmer.go")
 
 	d.openBindingWizard("Tree1")
 

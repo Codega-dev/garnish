@@ -38,21 +38,27 @@ for ("6 permissions", "Join editor") and State, then the row's actions. The
 state picker starts on Open; Approved, Denied and All are a pick away. The
 plugins page opens the table in a dialog it declares.
 
-An open row has **Approve** and a `⋮` menu with **Deny…** and **Details**. A
+A plugin's row has **Review**, and clicking the row does the same: it opens
+that plugin's permissions, each decided on its own — the dialog the plugin's
+Access tab opens ([plugins](plugins.md)). The request closes when none of its
+permissions waits.
+
+A person's open row has **Approve** and a `⋮` menu with **Deny…** and **Details**. A
 finished row has Details only, where its comments are. Every action opens
 the approval card in a dialog (`AccessRequestCard.Ask`); nothing is granted
 by the click in the row. The card lists what is asked and offers only that
 decision:
 
 - role request: Approve, which adds the membership;
-- plugin request: Approve, which grants the permissions to the plugin's own
-  role, `plugin:<name>`. Nobody picks a role: the server accepts no other,
+- plugin request (from the tickets detail): Approve, which grants every
+  waiting permission to the plugin's own role, `plugin:<name>`. Nobody picks a role: the server accepts no other,
   and `Client.ApprovePlugin` finds it;
 - a person's request for permissions: Add to role (a picker of that group's
   roles, exception roles excluded, then the card says who else holds the
   role before the admin confirms) or Create exception role;
 - Deny asks for a reason, written as a ticket comment. Denied writes
-  nothing: no membership, no grant, no role.
+  nothing for a person: no membership, no grant, no role. For a plugin it
+  denies each waiting permission, so the plugin does not ask again.
 
 The buttons appear once the request's comments have loaded, so a deny-rule
 warning is on screen before anyone can approve. After a decision the dialog

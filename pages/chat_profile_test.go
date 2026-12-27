@@ -45,14 +45,16 @@ func TestDesigner_ChatTabIsPlanning(t *testing.T) {
 
 // The two page files the profiles live in read and re-emit byte for
 // byte: the designer writes the variant back as the catalog.ApplyVariant
-// line the file carries, after the id-taking constructor.
+// line the file carries, after the id-taking constructor. The DesignIntake
+// chat now lives in the Designer's New design tab, not a Designs page.
 func TestChatProfilePages_RoundTrip(t *testing.T) {
 	reg := catalog.New()
 	projectwidgets.RegisterAll(reg)
-	for path, want := range map[string]string{
-		"designer.glimmer.go": `catalog.ApplyVariant(Chat1, "ChatTabsPanel", "Planning")`,
-		"designs.glimmer.go":  `catalog.ApplyVariant(designs_chat, "ChatTabsPanel", "DesignIntake")`,
+	for _, tc := range []struct{ path, want string }{
+		{"designer.glimmer.go", `catalog.ApplyVariant(Chat1, "ChatTabsPanel", "Planning")`},
+		{"designer.glimmer.go", `catalog.ApplyVariant(designs_chat, "ChatTabsPanel", "DesignIntake")`},
 	} {
+		path, want := tc.path, tc.want
 		onDisk, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

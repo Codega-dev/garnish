@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"context"
 
@@ -163,6 +164,24 @@ type Designer struct {
 	// (configure_data_schema.go). UI goroutine only.
 	schemaEditsBusy map[string]bool
 
+	// sideTabs is the right-hand strip (canvas-page-side-tabs). nil until
+	// populateSideTabs runs during Wire.
+	sideTabs *inputs.TabView
+	// notesList is the Notes tab's cards.NotesList index, resolved in
+	// populateSideTabs.
+	notesList *cards.NotesList
+	// notesPanel is the active design panel the Notes tab follows, and
+	// notesUnsub drops its notes-changed subscription when the active
+	// design changes. UI goroutine only.
+	notesPanel *cards.DesignTicketPanel
+	notesUnsub func()
+	// designTabs tracks the open design tabs by design id, in tab order;
+	// a tab's page is the *cards.DesignTicketPanel for the id.
+	designTabs map[string]*cards.DesignTicketPanel
+	// lastDesignPoll bounds how often an active running design tab is
+	// re-read. UI goroutine only.
+	lastDesignPoll time.Time
+
 	// uiQueue holds work handed back to the UI goroutine by postUI, run by
 	// drainUI from OnUpdate. uiMu guards it: postUI is called from other
 	// goroutines.
@@ -205,6 +224,7 @@ func NewDesigner() *Designer {
 	shippedVariants()
 	d := &Designer{BaseWidget: core.NewBaseWidget("designer")}
 	d.Build()
+	d.watchDesignsList()
 	d.OnUpdate = d.frame
 	return d
 }
