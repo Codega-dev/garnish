@@ -10,9 +10,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/discussion"
+	"example.com/garnish/app/filetext"
 	"example.com/garnish/app/fontstore"
 	"example.com/garnish/app/imagestore"
 	"example.com/garnish/app/localfonts"
@@ -36,6 +39,7 @@ const (
 	saveTopic   = "save:"
 	openTopic   = "open:"
 	reviewTopic = "review:"
+	undoTopic   = "undo:"
 )
 
 // Page is the document page: a file explorer beside a strip of editor tabs,
@@ -50,6 +54,8 @@ const (
 // **invariant:** collabSessions keys and reviews keys are subsets of
 // editorByPath keys: a session or a review sync exists only for an open editor,
 // and closing the tab ends both.
+// **invariant:** an editor's text and its file's bytes are compared and
+// converted by HoldsFile, MarkSavedAs and fileBytes only (see app/filetext).
 // **invariant:** while editing is off the page writes nothing to the backend,
 // and no key or command in it changes a document; co-editors' changes arrive.
 type Page struct {
@@ -61,8 +67,10 @@ type Page struct {
 	commentSrcs  map[string]*discussion.EditorSource
 	openEditors  map[string]int
 	editorByPath map[string]*editors.Editor
-	editorsTabs  *inputs.TabView
-	notify       notify.Func
+	// endings is how the file of each open tab ended when it was last read.
+	endings     map[string]filetext.Ending
+	editorsTabs *inputs.TabView
+	notify      notify.Func
 	// fs is the backend the explorer + open/save are expressed against.
 	// The host sets it through UseFS or Rebind. fsRoot is the explorer's root
 	// path for that backend ("/" for a remote store; the working dir for a
@@ -79,15 +87,23 @@ type Page struct {
 	collabRelay    collab.Relay
 	collabExec     collab.Executor
 	collabSessions map[string]*collab.Session
+	toldAlone      bool // editingAlone has spoken
 	// fonts is the Google Fonts environment. nil when no API key is configured
 	// or while the catalog is still loading. The font picker appears in the
 	// toolbar only for font-aware flavors (SupportsFonts) when this is set.
 	fonts      *fontstore.Env
 	localFonts *localfonts.PickerState
 	// reviews is the ReviewStore's side of each open markdown tab, keyed by
-	// path; codec reads and writes the state it carries.
-	reviews map[string]*reviewSync
-	codec   reviewCodec
+	// path, and finishing that of closed ones with something still to store.
+	reviews   map[string]*reviewSync
+	finishing []*reviewSync
+	// posted is work for the next frame, the only state another goroutine
+	// touches.
+	postedMu sync.Mutex
+	posted   []func()
+	now      func() time.Time
+	// commenting is SetCommenting(true).
+	commenting bool
 	// readOnly is SetEditable(false); edits holds the explorer's editing hooks
 	// meanwhile.
 	readOnly bool
@@ -97,6 +113,7 @@ type Page struct {
 	// openEditors disagree.
 	activePath string
 	tabsMoving bool
+	narrow     narrowState
 	// opening holds paths OpenPath was given before Wire.
 	opening []string
 	// images holds each open tab's image cache, for a backend that fetches
@@ -121,6 +138,15 @@ func (p *Page) UseFS(fs files.FS, root string) {
 func (p *Page) UseCollab(relay collab.Relay, exec collab.Executor) {
 	p.collabRelay = relay
 	p.collabExec = exec
+}
+
+// editingAlone says, once, that co-editing is not allowed here.
+// Nothing is wrong: every document works as it does for one person.
+func (p *Page) editingAlone() {
+	if !p.toldAlone {
+		p.toldAlone = true
+		p.notify.Info("co-editing", "Others' edits appear when they save.")
+	}
 }
 
 // SetFonts wires in the font environment after async catalog loading completes.
@@ -175,11 +201,16 @@ func New() *Page {
 		BaseWidget:     core.NewBaseWidget("docpage"),
 		openEditors:    map[string]int{},
 		editorByPath:   map[string]*editors.Editor{},
+		endings:        map[string]filetext.Ending{},
 		collabSessions: map[string]*collab.Session{},
-		codec:          noReviewCodec{},
+		now:            time.Now,
 	}
 	p.Build()
-	p.OnUpdate = p.hideCommentActions
+	p.OnUpdate = func() {
+		p.pollReviews()
+		p.syncMargin()
+		p.fetchLateImages()
+	}
 	return p
 }
 
@@ -240,7 +271,7 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	fe.Filter = func(e files.FileEntry) bool { return !isBinaryFile(e.Name) }
 	fe.NewFileBase = "untitled"
 	fe.SetRoots(p.explorerRoots())
-	fe.SubscribeOpenFile(p.openFileEntry)
+	fe.SubscribeOpenFile(p.openRow)
 	for _, file := range p.opening {
 		p.OpenPath(file)
 	}
@@ -286,17 +317,30 @@ func (p *Page) OpenPath(file string) {
 	p.openFileEntry(files.FileEntry{Path: file, Name: path.Base(file)})
 }
 
-// openFileEntry opens the explorer row e in an editor tab: it selects the
+// openRow opens the file of the explorer's row e.
+func (p *Page) openRow(e files.FileEntry) {
+	if p.Options.RowFile != nil {
+		file := p.Options.RowFile(e)
+		if file == "" {
+			return
+		}
+		e = files.FileEntry{Path: file, Name: path.Base(file)}
+	}
+	p.openFileEntry(e)
+}
+
+// openFileEntry opens the file e in an editor tab: it selects the
 // existing tab when e is already open, otherwise reads the file through p.fs,
 // builds the editor tab, mounts it in the editors TabView and registers it in
-// openEditors / editorByPath. It is the explorer's open-file handler, and
-// tests call it directly to stage a mounted editor. Wire must have run first
+// openEditors / editorByPath. Tests
+// call it directly to stage a mounted editor. Wire must have run first
 // (it sets editorsTabs).
 func (p *Page) openFileEntry(e files.FileEntry) {
 	tabs := p.editorsTabs
 	if e.IsDir || tabs == nil {
 		return
 	}
+	p.Show(PartDocument)
 	if idx, found := p.openEditors[e.Path]; found {
 		tabs.Select(idx)
 		return
@@ -304,7 +348,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 	// Read the file through the FS (async-shaped; inline for localfs,
 	// deferred for a remote FS). The tab materialises in the callback.
 	backend := p.backend
-	p.fs.ReadFile(e.Path, "", func(data []byte, rerr error) {
+	p.readBoth(e.Path, func(data []byte, rerr error, store ReviewStore, st ReviewState, reviewErr error) {
 		if p.backend != backend {
 			return
 		}
@@ -348,19 +392,33 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		tabs.SetTabBadge(idx, dot)
 		p.openEditors[e.Path] = idx
 		p.editorByPath[e.Path] = ed
+		p.FileRead(e.Path, data)
 		p.tabsMoving = false
 		p.guardUndo(ed)
-		if p.readOnly || !p.canComment() {
-			p.applyEditable(e.Path)
-		}
+		p.signEdits(ed)
+		// The review first: peers who go live hold the same tree.
+		p.openReview(e.Path, ed, store, st, reviewErr)
 		p.attachCollab(e.Path, ed)
-		p.openReview(e.Path, ed)
+		p.applyEditable(e.Path)
+		if src := p.CommentSource(e.Path); src != nil {
+			src.OnText = func() {
+				if v := p.paneOf(e.Path); v != nil {
+					v.suggestionsChanged()
+				}
+				if p.collabSessions[e.Path] == nil { // else the merge log tells
+					p.suggestionsTouched(e.Path)
+				}
+			}
+		}
 		// Dirty-dot tracking rides the editor's dirtyChanged publisher
 		// instead of recomputing Source() != baseline on every keystroke.
 		ed.SubscribeDirtyChanged(func(dirty bool) {
 			if b := tabs.TabBadge(p.openEditors[e.Path]); b != nil {
 				b.SetVisible(dirty)
 				tabs.Repaint()
+			}
+			if p.Options.OnDirty != nil {
+				p.Options.OnDirty(e.Path)
 			}
 		})
 		// The "Double-click a file..." prompt is only useful while no
@@ -395,6 +453,7 @@ func (p *Page) tabChanged() {
 		return
 	}
 	p.activePath = now
+	p.Show(PartDocument)
 	if p.Options.OnActivePath != nil {
 		p.Options.OnActivePath(now)
 	}
@@ -722,6 +781,7 @@ func (p *Page) bindComments(d *inputs.Discussion, ed *editors.Editor) {
 	src := discussion.NewEditorSource(nil, ed)
 	src.SetAuthor(p.commentAuthor())
 	src.NameOf = p.Options.AuthorName
+	src.OnRefused = func(why string) { p.notify.Warning(refusedTopic+ed.Path, why) }
 	src.Bind(d)
 	if p.commentSrcs == nil {
 		p.commentSrcs = map[string]*discussion.EditorSource{}
@@ -752,6 +812,8 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 	}
 	mlog := editors.NewMergeOpLog(ed.Doc)
 	ed.OpLog = mlog
+	// The log tells of edits made here, and not of those that arrive.
+	mlog.OnRemote(func(editors.Op) { p.post(func() { p.suggestionsTouched(path) }) })
 	channel := "" // the session's own default, "doc." and the path
 	if p.Options.CollabChannel != nil {
 		channel = p.Options.CollabChannel(path)
@@ -779,12 +841,15 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 			}
 			p.fs.ReadFile(path, "", done)
 		},
+		SavedBytes: func(text string) []byte { return filetext.Join(ed.Flavor, text, p.endings[path]) },
+		OnRefused:  p.editingAlone,
+		OnUndoRefused: func() {
+			p.notify.Info(undoTopic+path, "This step was skipped: taking it back would have lost what somebody else has written there since.")
+		},
 		OnAdopted: func(saved []byte) {
 			adopt()
 			// What is unsaved now is what this editor has beyond the file.
-			if _, binary := ed.Flavor.(*docx.DocxFlavor); !binary {
-				ed.MarkSavedAs(string(saved))
-			}
+			p.markSavedAs(path, saved)
 		},
 	})
 	if p.collabSessions == nil {
@@ -792,10 +857,10 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 	}
 	p.collabSessions[path] = sess
 	sess.Start(context.Background())
-	// A live session vouches the author: promote the comment margin from
-	// the OS-username default so threads and ops sign one identity.
-	// Plain/toolbared tabs have no margin — the lookup simply misses.
-	if sess.Live() {
+	// A session that knows who the person is vouches the author: promote the
+	// comment margin from the OS-username default so threads and ops sign one
+	// identity. Plain/toolbared tabs have no margin — the lookup simply misses.
+	if sess.PeerID() != "" {
 		if src := p.commentSrcs["editor-"+path+"-comments"]; src != nil {
 			src.SetAuthor(sess.PeerID())
 		}
@@ -910,6 +975,7 @@ func (p *Page) removeEditorTab(idx int) {
 		p.closeReview(closedPath)
 		delete(p.openEditors, closedPath)
 		delete(p.editorByPath, closedPath)
+		delete(p.endings, closedPath)
 		delete(p.images, closedPath)
 		if s, ok := p.collabSessions[closedPath]; ok {
 			s.Close()
@@ -973,9 +1039,20 @@ func (p *Page) Reload(path string) {
 		return
 	}
 	backend := p.backend
-	p.fs.ReadFile(path, "", func(data []byte, err error) {
-		if err != nil || p.backend != backend || p.editorByPath[path] != ed || ed.IsDirty() || string(data) == ed.Source() {
+	p.readBoth(path, func(data []byte, err error, store ReviewStore, st ReviewState, reviewErr error) {
+		if err != nil || p.backend != backend || p.editorByPath[path] != ed || ed.IsDirty() {
 			return
+		}
+		same := p.HoldsFile(path, data)
+		p.FileRead(path, data)
+		if same {
+			p.RefreshReview(path)
+			return
+		}
+		review := &st
+		if store == nil || reviewErr != nil {
+			review = nil
+			p.RefreshReview(path)
 		}
 		live := p.collabSessions[path]
 		if live != nil {
@@ -983,7 +1060,7 @@ func (p *Page) Reload(path string) {
 			delete(p.collabSessions, path)
 		}
 		y := ed.ScrollOffset()
-		p.reloadKeepingReview(path, ed, string(data))
+		p.reloadWith(path, ed, string(data), review)
 		ed.SetScrollOffset(y)
 		if l := p.images[path]; l != nil {
 			p.prefetchDocImages(ed, path, string(data), l)
@@ -994,19 +1071,13 @@ func (p *Page) Reload(path string) {
 	})
 }
 
-// CoEditors is how many other people are in the document open on path.
+// CoEditors is how many others co-edit the document open on path. The same person in
+// another window is one too: their edits come and go like anybody's.
 func (p *Page) CoEditors(path string) int {
-	s := p.collabSessions[path]
-	if s == nil {
-		return 0
+	if s := p.collabSessions[path]; s != nil {
+		return s.Others()
 	}
-	n := 0
-	for _, peer := range s.Peers() {
-		if peer != s.PeerID() {
-			n++
-		}
-	}
-	return n
+	return 0
 }
 
 // persistEditor is the editor.OnSave callback: write src to disk under path,
@@ -1031,17 +1102,75 @@ func (p *Page) persistEditor(path, src string) {
 	if ed != nil {
 		sent = ed.SavePoint()
 	}
+	if s := p.reviewStore(); s != nil && ed != nil {
+		points := map[string]editors.SavePoint{path: sent}
+		reviews := p.reviewsToSave(points)
+		s.WriteReviewed([]files.BatchOp{{Kind: files.BatchWrite, Path: path, Data: data}}, reviews, func(r files.BatchResult, states map[string]ReviewState, reviewErr error) {
+			err := r.Err
+			if one := r.PathErrs[path]; one != nil {
+				err = one
+			}
+			p.afterWrite(path, data, ed, sent, err)
+			if err == nil {
+				p.reviewsSaved(points, reviews, states, reviewErr)
+			}
+		})
+		return
+	}
 	p.fs.WriteFile(path, data, func(err error) { p.afterWrite(path, data, ed, sent, err) })
 }
 
-// fileBytes is what a save of src writes to path. .docx tabs save through the
-// flavor's binary channel (SaveDocx); dirty tracking still rides the markdown
-// Source proxy, which is deterministic for a given tree.
+// FileRead notes that the file open on path is data now, for a host that read
+// it by itself and leaves the editor's text as it is. The next save ends the
+// file as data does.
+func (p *Page) FileRead(path string, data []byte) {
+	if ed := p.editorByPath[path]; ed != nil {
+		_, p.endings[path] = filetext.Split(ed.Flavor, data)
+	}
+}
+
+// HoldsFile reports whether the editor open on path holds the text of data, a
+// version of its file.
+func (p *Page) HoldsFile(path string, data []byte) bool {
+	ed := p.editorByPath[path]
+	return ed != nil && filetext.Holds(ed.Flavor, ed.Source(), data)
+}
+
+// MarkSavedAs notes that the file open on path is data now, by somebody else's
+// save, and that what the editor has beyond it is what is unsaved. Co-editors hear
+// that this text goes with that file.
+func (p *Page) MarkSavedAs(path string, data []byte) {
+	p.markSavedAs(path, data)
+	if s := p.collabSessions[path]; s != nil {
+		s.BaselineMoved()
+	}
+}
+
+func (p *Page) markSavedAs(path string, data []byte) {
+	ed := p.editorByPath[path]
+	if ed == nil {
+		return
+	}
+	if _, binary := ed.Flavor.(*docx.DocxFlavor); binary {
+		return
+	}
+	text, end := filetext.Split(ed.Flavor, data)
+	if p.HoldsFile(path, data) {
+		text = ed.Source()
+	}
+	p.endings[path] = end
+	ed.MarkSavedAs(text)
+}
+
+// fileBytes is what a save of src writes to path: src, and the end the file had.
+// .docx tabs save through the flavor's binary channel (SaveDocx); dirty tracking
+// still rides the markdown Source proxy, which is deterministic for a given tree.
 func (p *Page) fileBytes(path, src string) ([]byte, error) {
 	if ed, ok := p.editorByPath[path]; ok {
 		if df, ok := ed.Flavor.(*docx.DocxFlavor); ok {
 			return df.SaveDocx(ed.Doc)
 		}
+		return filetext.Join(ed.Flavor, src, p.endings[path]), nil
 	}
 	return []byte(src), nil
 }
@@ -1071,8 +1200,6 @@ func (p *Page) wasSaved(path string, data []byte) {
 	if s, ok := p.collabSessions[path]; ok {
 		s.OnSaved(data)
 	}
-	// Suggestions are marks on the text that was just saved without them.
-	p.saveReview(path)
 	p.notify.Success(saveTopic+path, "Saved "+path)
 }
 
@@ -1147,7 +1274,11 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 		tabs[path] = sent{ed, at}
 	}
 	if len(ops) > 0 {
-		b.WriteBatch(ops, func(r files.BatchResult) {
+		points := map[string]editors.SavePoint{}
+		for path, t := range tabs {
+			points[path] = t.at
+		}
+		finish := func(r files.BatchResult) {
 			for _, op := range ops {
 				if r.Err != nil {
 					err := r.PathErrs[op.Path]
@@ -1162,7 +1293,18 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 				tabs[op.Path].ed.MarkSavedAt(tabs[op.Path].at)
 				p.wasSaved(op.Path, op.Data)
 			}
-		})
+		}
+		if s := p.reviewStore(); s != nil {
+			reviews := p.reviewsToSave(points)
+			s.WriteReviewed(ops, reviews, func(r files.BatchResult, states map[string]ReviewState, reviewErr error) {
+				finish(r)
+				if r.Err == nil {
+					p.reviewsSaved(points, reviews, states, reviewErr)
+				}
+			})
+		} else {
+			b.WriteBatch(ops, finish)
+		}
 	}
 	for _, ed := range dirty {
 		if ed.IsDirty() {
@@ -1207,6 +1349,15 @@ func (p *Page) OpenPaths() []string {
 	}
 	sort.Slice(out, func(i, j int) bool { return p.openEditors[out[i]] < p.openEditors[out[j]] })
 	return out
+}
+
+// CommentSource is what the comment margin of the document open on path shows,
+// nil when it has none.
+func (p *Page) CommentSource(path string) *discussion.EditorSource {
+	if p.editorByPath[path] == nil {
+		return nil
+	}
+	return p.commentSrcs["editor-"+path+"-comments"]
 }
 
 // EditorAt returns the editor open on path, or nil.

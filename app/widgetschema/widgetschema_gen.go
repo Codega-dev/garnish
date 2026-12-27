@@ -2027,6 +2027,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).RowPadV },
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).RowPadV = v.(int) },
 			},
+			{Name: "SeparatorPadV", GoType: "int",
+				Get: func(w core.Widget) any { return w.(*files.FileExplorer).SeparatorPadV },
+				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).SeparatorPadV = v.(int) },
+			},
 			{Name: "CellPad", GoType: "int",
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).CellPad },
 				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).CellPad = v.(int) },
@@ -2055,6 +2059,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get:         func(w core.Widget) any { return w.(*files.FileExplorer).CellTruncate },
 				Set:         func(w core.Widget, v any) { w.(*files.FileExplorer).CellTruncate = v.(inputs.TruncationMode) },
 				EnumOptions: []EnumOption{{Name: "TruncateNone", Value: 0}, {Name: "TruncateEllipsis", Value: 1}, {Name: "TruncateWrap", Value: 2}},
+			},
+			{Name: "WrapHeader", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*files.FileExplorer).WrapHeader },
+				Set: func(w core.Widget, v any) { w.(*files.FileExplorer).WrapHeader = v.(bool) },
 			},
 			{Name: "HideRoot", GoType: "bool",
 				Get: func(w core.Widget) any { return w.(*files.FileExplorer).HideRoot },
@@ -8700,6 +8708,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).RowPadV },
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).RowPadV = v.(int) },
 			},
+			{Name: "SeparatorPadV", GoType: "int",
+				Get: func(w core.Widget) any { return w.(*inputs.Tree).SeparatorPadV },
+				Set: func(w core.Widget, v any) { w.(*inputs.Tree).SeparatorPadV = v.(int) },
+			},
 			{Name: "CellPad", GoType: "int",
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).CellPad },
 				Set: func(w core.Widget, v any) { w.(*inputs.Tree).CellPad = v.(int) },
@@ -8728,6 +8740,10 @@ var WidgetRegistry = map[string]TypeSchema{
 				Get:         func(w core.Widget) any { return w.(*inputs.Tree).CellTruncate },
 				Set:         func(w core.Widget, v any) { w.(*inputs.Tree).CellTruncate = v.(inputs.TruncationMode) },
 				EnumOptions: []EnumOption{{Name: "TruncateNone", Value: 0}, {Name: "TruncateEllipsis", Value: 1}, {Name: "TruncateWrap", Value: 2}},
+			},
+			{Name: "WrapHeader", GoType: "bool",
+				Get: func(w core.Widget) any { return w.(*inputs.Tree).WrapHeader },
+				Set: func(w core.Widget, v any) { w.(*inputs.Tree).WrapHeader = v.(bool) },
 			},
 			{Name: "HideRoot", GoType: "bool",
 				Get: func(w core.Widget) any { return w.(*inputs.Tree).HideRoot },
@@ -9526,6 +9542,8 @@ func GoTypeOf(v any) string {
 		return "charts.ScaleKind"
 	case color.RGBA:
 		return "color.RGBA"
+	case core.Access:
+		return "core.Access"
 	case core.SizeHints:
 		return "core.SizeHints"
 	case core.StackAlign:
@@ -9770,6 +9788,8 @@ func GoTypeOf(v any) string {
 		return "map[int]bool"
 	case map[string]any:
 		return "map[string]interface {}"
+	case map[string]core.Access:
+		return "map[string]core.Access"
 	case menus.MenuItem:
 		return "menus.MenuItem"
 	case predicate.Node:
@@ -9859,6 +9879,8 @@ func EnumInt(v any) (int64, bool) {
 	case charts.LinkColorMode:
 		return int64(x), true
 	case charts.ScaleKind:
+		return int64(x), true
+	case core.Access:
 		return int64(x), true
 	case core.StackAlign:
 		return int64(x), true
@@ -10099,6 +10121,8 @@ func EnumOf(goType string, n int64) (any, bool) {
 		return charts.LinkColorMode(n), true
 	case "charts.ScaleKind":
 		return charts.ScaleKind(n), true
+	case "core.Access":
+		return core.Access(n), true
 	case "core.StackAlign":
 		return core.StackAlign(n), true
 	case "datetime.CalendarView":
@@ -10424,6 +10448,8 @@ func IsZero(v any) bool {
 		return x == 0
 	case color.RGBA:
 		return x == (color.RGBA{})
+	case core.Access:
+		return x == 0
 	case core.SizeHints:
 		return x == (core.SizeHints{})
 	case core.StackAlign:
@@ -10667,6 +10693,8 @@ func IsZero(v any) bool {
 	case map[int]bool:
 		return x == nil
 	case map[string]any:
+		return x == nil
+	case map[string]core.Access:
 		return x == nil
 	case menus.MenuItem:
 		return isZero_menus_MenuItem(x)
@@ -11005,6 +11033,9 @@ func isZero_inputs_KanbanCard(x inputs.KanbanCard) bool {
 	if !(x.Values == nil) {
 		return false
 	}
+	if !(x.Access == 0) {
+		return false
+	}
 	return true
 }
 
@@ -11181,6 +11212,12 @@ func isZero_inputs_TreeNode(x inputs.TreeNode) bool {
 	if !(x.NoDelete == false) {
 		return false
 	}
+	if !(x.Access == 0) {
+		return false
+	}
+	if !(x.FieldAccess == nil) {
+		return false
+	}
 	return true
 }
 
@@ -11325,6 +11362,14 @@ func ConvertLike(like, v any) (any, bool) {
 		}
 		if x, ok := v.(float64); ok {
 			return charts.ScaleKind(x), true
+		}
+		return nil, false
+	case core.Access:
+		if x, ok := v.(int); ok {
+			return core.Access(x), true
+		}
+		if x, ok := v.(float64); ok {
+			return core.Access(x), true
 		}
 		return nil, false
 	case core.StackAlign:
@@ -12518,6 +12563,14 @@ func conv_bool(v any) bool {
 	return zero
 }
 
+func conv_core_Access(v any) core.Access {
+	if n, ok := coerceUintAny(v); ok {
+		return core.Access(n)
+	}
+	var zero core.Access
+	return zero
+}
+
 func conv_core_Widget(v any) core.Widget {
 	x, _ := v.(core.Widget)
 	return x
@@ -12566,6 +12619,11 @@ func conv_int(v any) int {
 
 func conv_map_string_any(v any) map[string]any {
 	x, _ := v.(map[string]any)
+	return x
+}
+
+func conv_map_string_core_Access(v any) map[string]core.Access {
+	x, _ := v.(map[string]core.Access)
 	return x
 }
 
@@ -12845,6 +12903,12 @@ func fromMap_inputs_TreeNode(m map[string]any) inputs.TreeNode {
 	if raw, ok := m["NoDelete"]; ok {
 		x.NoDelete = conv_bool(raw)
 	}
+	if raw, ok := m["Access"]; ok {
+		x.Access = conv_core_Access(raw)
+	}
+	if raw, ok := m["FieldAccess"]; ok {
+		x.FieldAccess = conv_map_string_core_Access(raw)
+	}
 	return x
 }
 
@@ -12877,6 +12941,8 @@ func toMap_inputs_TreeNode(x inputs.TreeNode) map[string]any {
 	m["IsPlaceholder"] = x.IsPlaceholder
 	m["Disabled"] = x.Disabled
 	m["NoDelete"] = x.NoDelete
+	m["Access"] = x.Access
+	m["FieldAccess"] = x.FieldAccess
 	return m
 }
 

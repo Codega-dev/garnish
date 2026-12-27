@@ -3,10 +3,10 @@ package chatloop
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"sync"
 	"time"
 
-	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/server/gqlws"
 )
 
@@ -95,7 +95,7 @@ func (w *turnWatcher) deliverTurn(row Row) {
 // drop. It uses the store's Get/List, never the shared turn subscription.
 func (w *turnWatcher) runStreamSubscription(s *GQLStore) {
 	ctx := w.ctx
-	s.runWatchPayload(ctx, gqlsource.ChatStreamQuery(w.sessionID),
+	s.runWatchPayload(ctx, streamQuery(w.sessionID),
 		func(raw json.RawMessage) {
 			streamID, seq, delta, done, ok := chatStreamEnvelope(raw, w.sessionID)
 			if !ok {
@@ -433,4 +433,14 @@ func (sh *sharedTurnWatch) markForeign(turnID, sessionID string, now time.Time) 
 		delete(sh.foreign, oldestID)
 	}
 	sh.foreign[turnID] = foreignTurn{expires: now.Add(foreignTurnTTL), session: sessionID}
+}
+
+// streamQuery builds the session stream subscription for one chat
+// session: the ephemeral channel chat.<sessionID> the plugin's worker
+// publishes its chunk envelopes on. It rides alongside the
+// ChatMessages row-events subscription — the channel is live progress,
+// the row is the transcript truth — so a watcher opens both and
+// reconciles the stream against a row refetch on its terminal envelope.
+func streamQuery(sessionID string) string {
+	return `subscription { events(types: [` + strconv.Quote("chat."+sessionID) + `]) { eventType resourceType payload actorUserID occurredAt } }`
 }

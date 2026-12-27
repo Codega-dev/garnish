@@ -2,9 +2,7 @@ package wikipage
 
 import (
 	"bytes"
-	"errors"
 	"image"
-	"image/png"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,7 +11,7 @@ import (
 
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/wikifs"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -172,13 +170,14 @@ func TestLinkSuggestionsAndChecks(t *testing.T) {
 	r.until("the headings", func() bool { return targets("/guides/setup/#") == "/guides/setup/#next-steps" })
 	for target, want := range map[string]string{
 		"/about/": "", "about": "", "../about.md": "", "/": "", "setup/": "", "#/tickets/1": "", "https://x.example": "", "mailto:a@b": "",
-		"mailto:ab": "That email address has no @.", "/nope/": "No page at /nope/.", "/guides/setup/#next-steps": "", "files/x.zip": "",
+		"mailto:ab": "That email address has no @.", "/guides/setup/#next-steps": "", "files/x.zip": "",
 		"/guides/setup/#none": "No heading #none on that page.",
 	} {
 		if got := l.CheckLink(target); got != want {
 			t.Errorf("CheckLink(%q) = %q, want %q", target, got, want)
 		}
 	}
+	r.until("the server's word on a page that is not listed", func() bool { return l.CheckLink("/nope/") == "No page at /nope/." })
 	if fl := r.ed().Flavor.(editors.MarkdownFlavor); fl.Links == nil {
 		t.Error("the editor has no link source")
 	}
@@ -249,93 +248,8 @@ func TestClickingInTheExplorer(t *testing.T) {
 	r.showing("/_index.md")
 }
 
-func picture(t *testing.T) []byte {
-	var b bytes.Buffer
-	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
-		t.Fatal(err)
-	}
-	return b.Bytes()
-}
-
-func images(ed *editors.Editor) []string {
-	var out []string
-	for _, l := range editors.LeavesInOrder(ed.Doc) {
-		if e, ok := l.(*editors.EmbedNode); ok && e.Kind() == "image" {
-			u, _ := e.Attr("url").(string)
-			out = append(out, u)
-		}
-	}
-	return out
-}
-
-// A pasted image is stored first and then inserted, with the name the wiki gave
-// it; a failure inserts nothing.
-func TestPastingAnImage(t *testing.T) {
-	data := picture(t)
-	r := open(t, setup{srv: func(s *wikifake.Server) { s.Images["images/about.png"] = []byte("another") }})
-	r.draft("d1")
-	r.page("/about.md")
-	ed := r.ed()
-	ed.OnClipboardImage = func() ([]byte, string, bool) { return data, "png", true }
-	insert := func() { _, _ = ed.OnInsertImage(data, "png") }
-	insert()
-	if len(images(ed)) != 0 || r.note("image:/about.md").Kind != notify.Progress {
-		t.Fatal("inserted before it was stored")
-	}
-	r.until("the image", func() bool { return len(images(ed)) == 1 })
-	if got := images(ed)[0]; got != "images/about_1.png" {
-		t.Errorf("reference = %q, want the one the wiki answered", got)
-	}
-	if r.note("image:/about.md").Kind != notify.Success {
-		t.Errorf("note = %+v", r.note("image:/about.md"))
-	}
-	if ed.Flavor.(editors.MarkdownFlavor).OnLoadImage("images/about_1.png") == nil {
-		t.Error("the new image does not show")
-	}
-	r.srv.With(func() {
-		if !bytes.Equal(r.srv.Images["images/about_1.png"], data) {
-			t.Error("the wiki holds other bytes")
-		}
-	})
-	stop := r.refuse("image.save", http.StatusBadGateway, "", "no room")
-	insert()
-	r.until("the failure", func() bool { return r.note("image:/about.md").Kind == notify.Error })
-	contains(t, "note", r.note("image:/about.md").Text, "not added", "no room")
-	stop()
-	if len(images(ed)) != 1 {
-		t.Error("a failed image was inserted")
-	}
-	if _, err := ed.OnInsertImage(make([]byte, maxUpload+1), "png"); err == nil || errors.Is(err, errUploading) {
-		t.Errorf("too large: %v", err)
-	}
-	// Several at once share one staging folder.
-	made := 0
-	for _, q := range r.srv.Requests("query") {
-		if s, _ := q.Body["query"].(string); strings.Contains(s, "createFolders") {
-			made++
-		}
-	}
-	if made != 2 {
-		t.Errorf("%d folders made, want .wiki-images and uploads once", made)
-	}
-}
-
-// An image kept inside the page is replaced by the stored one, not doubled.
-func TestStoringAnInlineImage(t *testing.T) {
-	data := picture(t)
-	r := open(t, setup{})
-	r.draft("d1")
-	r.page("/about.md")
-	ed := r.ed()
-	ed.InsertImageBlock(dataURLOf(data), "")
-	_, _ = ed.OnInsertImage(data, "png")
-	r.until("the stored image", func() bool { return slices.Equal(images(ed), []string{"images/about.png"}) })
-}
-
-func dataURLOf(b []byte) string { return "data:image/png;base64," + b64(b) }
-
 func TestImagesShow(t *testing.T) {
-	data := picture(t)
+	data := pngOf(t, 1)
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		s.Pages[""]["about.md"] = doc("About us", "![a](images/a.png)\n\n![b](images/none.png)")
 		s.Images["images/a.png"] = data
@@ -543,6 +457,10 @@ func TestPDF(t *testing.T) {
 	if !bytes.HasPrefix(data, []byte("%PDF-")) || name != "About us.pdf" {
 		t.Errorf("drew %d bytes as %q", len(data), name)
 	}
+	// Its text is text: fonts embedded with their characters, and no picture of it.
+	if !bytes.Contains(data, []byte("/Identity-H")) || !bytes.Contains(data, []byte("ToUnicode")) || bytes.Contains(data, []byte("/DCTDecode")) {
+		t.Error("the text in the PDF cannot be selected")
+	}
 	r.srv.With(func() { r.srv.PDFBytes = nil })
 	r.p.openPath("/guides/setup.md", "")
 	r.showing("/guides/setup.md")
@@ -569,4 +487,67 @@ func TestAskTheWiki(t *testing.T) {
 	if plain.visible("wiki-ask") {
 		t.Error("the button shows without a panel")
 	}
+}
+
+// What a person asked goes with them, and so does the panel when the host takes the
+// offer back.
+func TestTheChatGoesWithThePerson(t *testing.T) {
+	built, gone := 0, 0
+	r := open(t, setup{})
+	r.showing("/_index.md")
+	r.p.OfferChat(func() core.Widget {
+		built++
+		w := inputs.NewLabel("the-chat", "Ask me")
+		w.AddUnmountCancel(func() { gone++ })
+		return w
+	})
+	there := func() bool { return core.FindByID(r.p, "the-chat") != nil }
+	r.press("wiki-ask")
+	r.until("the chat", there)
+	same := r.p.bind
+	same.Token = "a new key"
+	r.p.Retarget(same)
+	if gone != 0 || !there() {
+		t.Error("the chat went with a new key for the same person")
+	}
+	other := r.p.bind
+	other.Token, other.Viewer = "another's", Viewer{ID: "somebody else"}
+	r.p.Retarget(other)
+	if gone != 1 || there() || !r.visible("wiki-ask") {
+		t.Errorf("another person: gone %d, still there %v, button %v", gone, there(), r.visible("wiki-ask"))
+	}
+	r.press("wiki-ask")
+	r.until("their own chat", there)
+	r.p.OfferChat(nil)
+	if built != 2 || gone != 2 || there() || r.visible("wiki-ask") {
+		t.Errorf("offer taken back: built %d, gone %d, still there %v, button %v", built, gone, there(), r.visible("wiki-ask"))
+	}
+}
+
+// The row of the page in front is the one selected in the explorer, however the
+// page came there.
+func TestTheExplorerFollowsThePage(t *testing.T) {
+	r := open(t, setup{})
+	r.showing("/_index.md")
+	fe := r.p.docs.Explorer()
+	r.until("the rows", func() bool { return len(fe.VisibleNodes()) == 3 })
+	marked := func() string {
+		out := ""
+		for _, n := range fe.SelectedNodes() {
+			out += n.Label
+		}
+		return out
+	}
+	r.page("/guides/tools.md")
+	r.until("no row, while the folder is closed", func() bool { return marked() == "" })
+	for _, n := range fe.VisibleNodes() {
+		if n.Label == "Guides" {
+			fe.Tree.ToggleExpand(n)
+		}
+	}
+	r.until("its row", func() bool { return marked() == "Tools" })
+	r.page("/about.md")
+	r.until("the other's row", func() bool { return marked() == "About us" })
+	r.draft("d1")
+	r.until("the row in the draft", func() bool { return marked() == "About us" })
 }

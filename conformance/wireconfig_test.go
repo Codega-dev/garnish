@@ -324,8 +324,8 @@ func (p *P) wire() {
 // A backlog entry whose file vanished fails: the map must not outlive the
 // code it counts.
 func TestWireConfigBacklogShrinkOnly(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -354,8 +354,8 @@ func TestWireConfigBacklogShrinkOnly(t *testing.T) {
 // TestWireConfigFontCardHasNoFindings pins FontCard as converted: the real tree
 // yields no wire-config finding for it, and it holds no backlog entry.
 func TestWireConfigFontCardHasNoFindings(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

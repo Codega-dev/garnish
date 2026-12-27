@@ -1,0 +1,148 @@
+package chatpanel
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"example.com/garnish/app/chatprofiles"
+	"example.com/garnish/app/server/gql"
+	"example.com/garnish/internal/testwait"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+)
+
+// answering is a server that gives every call the same answer, and the keys it saw.
+func answering(t *testing.T, status int, body string) (url string, keys func() string) {
+	t.Helper()
+	var mu sync.Mutex
+	seen := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen += strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") + " "
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/query", func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return seen
+	}
+}
+
+func TestOffered(t *testing.T) {
+	for name, c := range map[string]struct {
+		status int
+		body   string
+		want   bool
+	}{
+		"allowed":        {200, `{"default":"m","models":[{"id":"m","label":"M"}]}`, true},
+		"no model":       {200, `{"default":"","models":[]}`, false},
+		"not allowed":    {403, `{"code":"FORBIDDEN"}`, false},
+		"no such plugin": {503, `{"code":"NO_PLUGIN"}`, false},
+	} {
+		url, _ := answering(t, c.status, c.body)
+		if got := Offered(t.Context(), gql.New(url, "key")); got != c.want {
+			t.Errorf("%s: offered %v", name, got)
+		}
+	}
+	if Offered(t.Context(), gql.New("http://127.0.0.1:1/query", "key")) {
+		t.Error("a server that does not answer offers a chat")
+	}
+}
+
+func TestWikiCallsAreSaidInWords(t *testing.T) {
+	for _, c := range [][3]string{
+		{"wiki_search", `{"query":"mooring"}`, "Search the wiki for “mooring”"},
+		{"wiki_find_pages", `{"query":"setup"}`, "Look for pages named like “setup”"},
+		{"wiki_get_page", `{"slug":"guides/setup"}`, "Read the page “guides/setup”"},
+		{"wiki_get_page", `{"path":"guides/setup.md"}`, "Read the page “guides/setup.md”"},
+		{"wiki_get_page", `{}`, ""},
+		{"wiki_search", `not json`, ""},
+		{"send_mail", `{"query":"setup"}`, ""},
+	} {
+		if got := wikiCall(c[0], c[1]); got != c[2] {
+			t.Errorf("%s %s: %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+// ask asks p a question on another goroutine, as the chat does, and draws frames until
+// it is answered.
+func ask(t *testing.T, p *Panel, q inputs.ChatRequest) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- p.Respond(t.Context(), q, func(inputs.ChatChunk) {}) }()
+	var err error
+	testwait.UntilDo(t, 10*time.Second, "an answer", p.Update, func() bool {
+		select {
+		case err = <-done:
+			return true
+		default:
+			return false
+		}
+	})
+	return err
+}
+
+// After another sign-in the conversation goes on, as whoever is signed in now.
+func TestAConversationOutlivesAKey(t *testing.T) {
+	url, keys := answering(t, 403, `{"code":"FORBIDDEN","message":"no"}`)
+	key := "first"
+	p := NewPanel("p", chatprofiles.Wiki, func() *gql.Client { return gql.New(url, key) })
+	defer p.Close()
+	p.session = "conversation"
+	if err := ask(t, p, inputs.ChatRequest{}); err == nil {
+		t.Error("the refusal is not told")
+	}
+	first := p.loop
+	if p.current() != first {
+		t.Error("another loop for the same key")
+	}
+	key = "second"
+	_ = ask(t, p, inputs.ChatRequest{})
+	if p.loop == first || p.loop.SessionID != "conversation" {
+		t.Errorf("the loop was kept: %v, its conversation %q", p.loop == first, p.loop.SessionID)
+	}
+	if got := keys(); !strings.Contains(got, "first") || !strings.HasSuffix(got, "second ") {
+		t.Errorf("keys used: %s", got)
+	}
+}
+
+func TestPicturesAreRefusedBeforeAnythingIsSent(t *testing.T) {
+	url, keys := answering(t, 200, `{}`)
+	p := NewPanel("p", chatprofiles.Wiki, func() *gql.Client { return gql.New(url, "key") })
+	defer p.Close()
+	err := ask(t, p, inputs.ChatRequest{Attachments: []inputs.ChatAttachment{{MIME: "image/png"}}})
+	if err == nil || keys() != "" {
+		t.Errorf("%v, keys %q", err, keys())
+	}
+	if w := core.FindByID(p.chat, "p.chat.composer.plus"); w == nil || w.Base().IsVisible() {
+		t.Error("the button that adds things shows")
+	}
+}
+
+// What comes back after the panel was closed changes nothing.
+func TestAClosedPanelStaysAsItWas(t *testing.T) {
+	url, _ := answering(t, 200, `{}`)
+	p := NewPanel("p", chatprofiles.Wiki, func() *gql.Client { return gql.New(url, "key") })
+	ran := false
+	p.post(func() { ran = true })
+	p.Close()
+	p.Update()
+	if ran {
+		t.Error("it ran")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if err := p.Respond(ctx, inputs.ChatRequest{}, nil); err == nil {
+		t.Error("a closed panel answers")
+	}
+}

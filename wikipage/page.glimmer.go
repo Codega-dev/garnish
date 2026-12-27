@@ -5,6 +5,7 @@ package wikipage
 
 import (
 	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/core"
 
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -26,6 +27,27 @@ func (page *Page) Build() {
 	catalog.ApplyVariant(wiki_chat_sheet, "Drawer", "Persistent")
 	wiki_chat_sheet.Anchor = inputs.DrawerRight
 	wiki_chat_sheet.Size = 420
+	wiki_chat_body := inputs.NewContainer("wiki-chat-body")
+	catalog.ApplyVariant(wiki_chat_body, "Container", "Plain")
+	wiki_chat_body.SetLayout(layout.NewVerticalLayout(0))
+	wiki_chat_body.SetStretch(1, 1)
+	wiki_chat_head := inputs.NewContainer("wiki-chat-head")
+	catalog.ApplyVariant(wiki_chat_head, "Container", "Plain")
+	wiki_chat_head.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	wiki_chat_head.SetLayoutCrossAlign(core.AlignCenter)
+	wiki_chat_head.SetVisible(false)
+	wiki_chat_head.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitMd), Top: theme.Active().Tokens.Space(theme.GapUnitTight), Right: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.GapUnitTight)}})
+	wiki_chat_head.SetStretch(1, 0)
+	wiki_chat_title := inputs.NewLabel("wiki-chat-title", "Ask the wiki")
+	wiki_chat_title.Typography = theme.UITextStyleTitle
+	wiki_chat_title.SetStretch(1, 0)
+	wiki_chat_head.AddChild(wiki_chat_title)
+	wiki_chat_close := inputs.NewButton("wiki-chat-close", "")
+	catalog.ApplyVariant(wiki_chat_close, "Button", "Icon")
+	wiki_chat_close.SetIconName("close")
+	wiki_chat_close.SetTooltip("Back to the page")
+	wiki_chat_head.AddChild(wiki_chat_close)
+	wiki_chat_body.AddChild(wiki_chat_head)
 	wiki_chat_slot := inputs.NewContainer("wiki-chat-slot")
 	catalog.ApplyVariant(wiki_chat_slot, "Container", "Plain")
 	wiki_chat_slot.SetLayout(layout.NewVerticalLayout(0))
@@ -35,7 +57,8 @@ func (page *Page) Build() {
 	wiki_chat_wait.SetHint("The chat is not available here.")
 	wiki_chat_wait.SetStretch(1, 1)
 	wiki_chat_slot.AddChild(wiki_chat_wait)
-	wiki_chat_sheet.AddChild(wiki_chat_slot)
+	wiki_chat_body.AddChild(wiki_chat_slot)
+	wiki_chat_sheet.AddChild(wiki_chat_body)
 	page.AddChild(wiki_chat_sheet)
 	wiki_dialogs := newDialogShelf()
 	wiki_new_dialog := dialogs.NewDialog("wiki-new-dialog")
@@ -141,8 +164,8 @@ func (page *Page) Build() {
 	wiki_find_list.HideRoot = true
 	wiki_find_list.OverflowY = inputs.OverflowAuto
 	wiki_find_list.MinimalChrome = true
-	wiki_find_list.SetFixedSize(0, 320)
 	wiki_find_list.SetStretch(1, 0)
+	wiki_find_list.SetFixedSize(0, theme.Active().Tokens.Space(80))
 	wiki_find_dialog.AddChild(wiki_find_list)
 	wiki_find_note := inputs.NewLabel("wiki-find-note", "")
 	wiki_find_note.Typography = theme.UITextStyleCaption
@@ -172,13 +195,13 @@ func (page *Page) Build() {
 	wiki_drafts_list.HideRoot = true
 	wiki_drafts_list.OverflowY = inputs.OverflowAuto
 	wiki_drafts_list.MinimalChrome = true
-	wiki_drafts_list.SetFixedSize(260, 440)
+	wiki_drafts_list.SetFixedSize(theme.Active().Tokens.Space(65), theme.Active().Tokens.Space(110))
 	wiki_drafts_row.AddChild(wiki_drafts_list)
 	wiki_drafts_side := inputs.NewContainer("wiki-drafts-side")
 	catalog.ApplyVariant(wiki_drafts_side, "Container", "Plain")
 	wiki_drafts_side.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	wiki_drafts_side.OverflowY = inputs.OverflowAuto
-	wiki_drafts_side.SetFixedSize(480, 440)
+	wiki_drafts_side.SetFixedSize(theme.Active().Tokens.Space(120), theme.Active().Tokens.Space(110))
 	wiki_drafts_note := inputs.NewLabel("wiki-drafts-note", "")
 	wiki_drafts_note.Wrap = true
 	wiki_drafts_side.AddChild(wiki_drafts_note)
@@ -214,13 +237,13 @@ func (page *Page) Build() {
 	wiki_history_list.HideRoot = true
 	wiki_history_list.OverflowY = inputs.OverflowAuto
 	wiki_history_list.MinimalChrome = true
-	wiki_history_list.SetFixedSize(320, 480)
+	wiki_history_list.SetFixedSize(theme.Active().Tokens.Space(80), theme.Active().Tokens.Space(120))
 	wiki_history_row.AddChild(wiki_history_list)
 	wiki_history_side := inputs.NewContainer("wiki-history-side")
 	catalog.ApplyVariant(wiki_history_side, "Container", "Plain")
 	wiki_history_side.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	wiki_history_side.OverflowY = inputs.OverflowAuto
-	wiki_history_side.SetFixedSize(560, 480)
+	wiki_history_side.SetFixedSize(theme.Active().Tokens.Space(140), theme.Active().Tokens.Space(120))
 	wiki_history_note := inputs.NewLabel("wiki-history-note", "")
 	wiki_history_note.Wrap = true
 	wiki_history_side.AddChild(wiki_history_note)
@@ -260,6 +283,10 @@ func (page *Page) Build() {
 	wiki_sign_actions.SetStyle(&render.Style{Padding: render.Box{Top: theme.Active().Tokens.Space(theme.InsetUnitSm), Bottom: theme.Active().Tokens.Space(theme.InsetUnitMd)}})
 	wiki_sign_spacer := inputs.NewSpacer("wiki-sign-spacer")
 	wiki_sign_actions.AddChild(wiki_sign_spacer)
+	wiki_sign_stop := inputs.NewButton("wiki-sign-stop", "Stop waiting")
+	catalog.ApplyVariant(wiki_sign_stop, "Button", "Text")
+	wiki_sign_stop.SetVisible(false)
+	wiki_sign_actions.AddChild(wiki_sign_stop)
 	wiki_sign_close := inputs.NewButton("wiki-sign-close", "Close")
 	catalog.ApplyVariant(wiki_sign_close, "Button", "Text")
 	wiki_sign_actions.AddChild(wiki_sign_close)
@@ -268,6 +295,7 @@ func (page *Page) Build() {
 	page.AddChild(wiki_dialogs)
 
 	// Wires
+	wiki_chat_close.SubscribeClicked(func() { page.toggleChat() })
 	wiki_new_title.SubscribeSubmitted(func() { page.createPage() })
 	wiki_new_cancel.SubscribeClicked(func() { page.closeNew() })
 	wiki_new_ok.SubscribeClicked(func() { page.createPage() })
@@ -287,5 +315,6 @@ func (page *Page) Build() {
 	wiki_find_close.SubscribeClicked(func() { page.closeDialog("wiki-find-dialog") })
 	wiki_drafts_close.SubscribeClicked(func() { page.closeDialog("wiki-drafts-dialog") })
 	wiki_history_close.SubscribeClicked(func() { page.closeDialog("wiki-history-dialog") })
+	wiki_sign_stop.SubscribeClicked(func() { page.stopSigning() })
 	wiki_sign_close.SubscribeClicked(func() { page.closeDialog("wiki-sign-dialog") })
 }

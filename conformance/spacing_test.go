@@ -6,6 +6,7 @@ import (
 )
 
 func TestCheckCustomSpacing_flagsAndPasses(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		// Two non-zero literal fields → two findings; the 0 is the allowed sentinel.
 		"bad.go": "package w\n" +
@@ -39,6 +40,7 @@ func TestCheckCustomSpacing_flagsAndPasses(t *testing.T) {
 }
 
 func TestCheckCustomSpacing_exemptionSuppresses(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"chrome.go": "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nvar p = render.Box{Left: 6, Right: 6}\n",
 	})
@@ -50,6 +52,7 @@ func TestCheckCustomSpacing_exemptionSuppresses(t *testing.T) {
 }
 
 func TestCheckCustomSpacing_ignoreCommentSuppresses(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go": "package w\n" +
 			"import \"github.com/ricochet2200/glimmer/render\"\n" +
@@ -80,6 +83,7 @@ func TestCheckCustomSpacing_ignoreCommentSuppresses(t *testing.T) {
 }
 
 func TestCheckCustomSpacing_goOnly(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"note.txt": "render.Box{Left: 8}\n",
 		"bad.go":   "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nvar p = render.Box{Left: 8}\n",
@@ -102,6 +106,7 @@ func TestCheckCustomSpacing_goOnly(t *testing.T) {
 // any other tracked code, and anything else
 // (a call, a float, an unmarked name) is not a named spacing constant.
 func TestCustomSpacingNamedConstants(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go": "package w\n" +
 			"const padTop = 8\n" + // flagged: int const
@@ -165,6 +170,7 @@ func TestCustomSpacingNamedConstants(t *testing.T) {
 // TestCheckCustomSpacing_autoGridLayout: all three NewAutoGridLayout arguments
 // (minimum column, both gaps) are spacing, so bare literals each flag.
 func TestCheckCustomSpacing_autoGridLayout(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go": "package w\n" +
 			"import \"github.com/ricochet2200/glimmer/layout\"\n" +

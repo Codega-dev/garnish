@@ -57,6 +57,8 @@ type Page struct {
 	draftsIn   bool
 	created    map[files.Ref]bool // made here, maybe not listed yet
 	draftsSoon bool
+	// draftsAsked counts the lists asked for, and draftsGot is the latest in.
+	draftsAsked, draftsGot int
 
 	active   string             // the page in front
 	problems map[string]*notice // by page, about saving it
@@ -69,7 +71,10 @@ type Page struct {
 	schema *editors.MetaSchema
 	groups []string
 	metas  map[string]*editors.MetaPanel
-	heads  map[string][]heading // headings of pages asked about
+	heads  map[string][]heading      // headings of pages asked about
+	langs  map[string]*pageLanguages // of pages asked about
+	// linkTyped is the link target to ask the server about when no other follows it.
+	linkTyped string
 
 	nav       navigator
 	following bool   // an address is being opened
@@ -77,6 +82,8 @@ type Page struct {
 	atAnchor  string
 	newRef    bool            // the draft changed since the address was given
 	opening   opening         // the page last asked for while it is read, and the heading wanted in it
+	early     *place          // an address that came while nobody was signed in
+	unlisted  []func()        // folders the explorer asked for before the page started
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
@@ -85,10 +92,23 @@ type Page struct {
 	creates string // the folder the New dialog creates in
 	review  reviewDialogs
 	chat    core.Widget
+	phone   phone
 
-	offline  bool
+	people map[string]string // names by user id, "" for an account without one
+	askMe  bool              // the person's own name is wanted
+	moves  []*movedReview    // pages whose comments have yet to follow them
+	// atSuggestion is the page to show the first suggestion of once it is open.
+	atSuggestion string
+	pictures     []*picture // being stored, or waiting to be tried again
+	sending      *picture
+	rowsSeen     int // rows of the explorer, as last looked at
+	errorsShown  int // errors of the page in front, as the bar last said
+
+	live     liveState
 	stopLive context.CancelFunc
 	timers   []timer
+
+	refused core.Publisher[struct{}]
 
 	mu     sync.Mutex
 	posted []func()
@@ -97,8 +117,9 @@ type Page struct {
 type opening struct{ path, anchor string }
 
 type timer struct {
-	at time.Time
-	fn func()
+	start time.Time
+	wait  time.Duration
+	fn    func()
 }
 
 // New builds the page, not yet bound to a server.
@@ -111,6 +132,8 @@ func New(opts Options) *Page {
 		created:    map[files.Ref]bool{},
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
+		langs:      map[string]*pageLanguages{},
+		people:     map[string]string{},
 	}
 	p.SetSelf(p)
 	p.Build()
@@ -130,6 +153,23 @@ func New(opts Options) *Page {
 	p.AddUnmountCancel(p.close)
 	p.sync()
 	return p
+}
+
+// SetOptions replaces the options given to New, for a host whose layout builds
+// the page before the host knows them. Call it before Wire.
+func (p *Page) SetOptions(o Options) {
+	p.opts = o
+	p.sync()
+}
+
+// OfferChat gives the page its "Ask the wiki" panel, or takes it away with nil, for a
+// host that learns only from the server whether there is one: Options.ChatPanel, later.
+func (p *Page) OfferChat(build func() core.Widget) {
+	if build == nil {
+		p.dropChat()
+	}
+	p.opts.ChatPanel = build
+	p.sync()
 }
 
 // newWikiDocs is the document page as page.glimmer.go declares it.
@@ -180,7 +220,9 @@ func (p *Page) find(id string) *core.BaseWidget {
 	return w.Base()
 }
 
-// Wire binds the page to its server. Call it once, before the page is shown.
+// Wire binds the page to its server. Call it once, before the page is shown. While
+// the binding has no token nobody is signed in: the page asks the server for
+// nothing, and an address waits until Retarget brings one.
 func (p *Page) Wire(b Binding) {
 	p.docs.Options = docpage.Options{
 		CollabChannel:     p.channel,
@@ -188,14 +230,12 @@ func (p *Page) Wire(b Binding) {
 		ConfigureExplorer: p.configureExplorer,
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
+		RowFile:           func(e files.FileEntry) string { page, _ := p.wiki.RowPage(e, p.ref); return page },
 		Author:            func() string { return p.bind.Viewer.ID },
-		AuthorName: func(id string) string {
-			if id == p.bind.Viewer.ID {
-				return p.bind.Viewer.Name
-			}
-			return "" // nobody else's name is known here
-		},
-		TabTitle: p.PageTitle,
+		AuthorName:        p.personName,
+		OnReviewStatus:    p.sync,
+		OnDirty:           func(string) { p.sync() }, // errorsText
+		TabTitle:          p.PageTitle,
 		Labels: docpage.Labels{Explorer: "Pages", Root: "Home",
 			Prompt: "Choose a page to open it."},
 	}
@@ -210,25 +250,55 @@ func (p *Page) Wire(b Binding) {
 
 // Retarget binds the page to another server, person or token. A new token for
 // the same person on the same server keeps every tab. Anything else starts
-// afresh: the tabs close, so a host asks about HasUnsavedChanges first.
+// afresh: the tabs close, so a host calls Leave first. Without a token the person
+// has signed out: everything stops and the tabs stay for when they are back.
 func (p *Page) Retarget(b Binding) {
 	old := p.bind
+	if b.Token == "" && old.Token != "" {
+		p.bind.Token, p.bind.Relay = "", nil
+		p.wiki.SetToken("")
+		if p.stopLive != nil {
+			p.stopLive()
+			p.stopLive = nil
+		}
+		return
+	}
 	if b.Endpoint == old.Endpoint && b.Viewer.ID == old.Viewer.ID && old.Viewer.ID != "" {
 		p.bind = b
 		p.wiki.SetToken(b.Token)
 		p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+		p.applyMode() // the next documents co-edit with the new token
 		if p.started {
 			p.listen()
 			p.refresh()
+			p.followEarly()
 		}
 		return
 	}
 	p.connect(b)
-	if p.started {
+	if p.started && b.Token != "" {
 		p.load()
-		p.openHome()
+		if !p.followEarly() {
+			p.openHome()
+		}
 	}
 }
+
+// followEarly opens the address that came while nobody was signed in.
+func (p *Page) followEarly() bool {
+	pl := p.early
+	p.early = nil
+	if pl != nil {
+		p.follow(*pl)
+	}
+	return pl != nil
+}
+
+// Leave runs next once nothing unsaved would be lost by leaving the wiki: at
+// once, after a save that succeeded, or after the person chose to discard what is
+// not saved. cancel, which may be nil, runs when they stay. The questions show in
+// the page, so a host raises it first.
+func (p *Page) Leave(next, cancel func()) { p.guard(next, cancel) }
 
 // SetViewer names the signed-in person, for a host that learns who it is after
 // Wire.
@@ -237,17 +307,31 @@ func (p *Page) SetViewer(v Viewer) {
 	p.docs.AuthorChanged()
 }
 
+// Refused tells of a call that the server refused because it does not take the
+// binding's token: it is over, or was revoked. Package wikihost makes sure and tells
+// the application.
+func (p *Page) Refused() *core.Publisher[struct{}] { return &p.refused }
+
+// Find asks for a page by its title or address, starting from query.
+func (p *Page) Find(query string) { p.openFind(query) }
+
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
+	p.dropSigning()
+	p.dropChat() // it shows what the person before asked
 	p.bind = b
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
+	p.wiki.SetLanguage(p.wantedLanguage())
+	p.wiki.Refused().Subscribe(p.refused.Publish)
 	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
-	p.drafts, p.draftsErr, p.draftsIn = nil, nil, false
+	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
 	p.created = map[files.Ref]bool{}
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
-	p.timers = nil
+	p.timers, p.moves = nil, nil
+	p.people, p.askMe = map[string]string{}, false
+	p.docs.DropReviews()
 	p.closeReviews()
 	p.useRef("")
 }
@@ -255,12 +339,16 @@ func (p *Page) connect(b Binding) {
 // start asks the server for everything the page shows, the first time it is
 // needed.
 func (p *Page) start() {
-	if p.started || !p.wired {
+	if p.started || !p.wired || p.bind.Token == "" {
 		return
 	}
 	p.started = true
+	for _, list := range p.unlisted {
+		list()
+	}
+	p.unlisted = nil
 	p.load()
-	if !p.routeAtStart() {
+	if !p.followEarly() && !p.routeAtStart() {
 		p.openHome()
 	}
 }
@@ -271,9 +359,11 @@ func (p *Page) load() {
 	p.loadSchema()
 	p.loadPages()
 	p.listen()
+	p.sync() // it says that it loads
 }
 
 func (p *Page) close() {
+	p.dropSigning()
 	if p.stopLive != nil {
 		p.stopLive()
 		p.stopLive = nil
@@ -298,8 +388,10 @@ func (p *Page) useRef(ref files.Ref) {
 	p.problems, p.missing, p.general = map[string]*notice{}, nil, nil
 	p.newRef, p.opening = true, opening{}
 	p.reading, p.wanted = map[string]bool{}, ""
-	p.metas, p.heads = map[string]*editors.MetaPanel{}, map[string][]heading{}
+	p.pictures, p.sending = nil, nil
+	p.metas, p.heads, p.langs = map[string]*editors.MetaPanel{}, map[string][]heading{}, map[string]*pageLanguages{}
 	p.applyMode()
+	p.unlisted = nil
 	backend := &pageFS{View: p.view, p: p}
 	if p.wired {
 		p.docs.Rebind(backend, "/")
@@ -326,6 +418,7 @@ func (p *Page) applyMode() {
 		p.docs.UseCollab(nil, nil)
 	}
 	p.docs.SetEditable(on)
+	p.docs.SetCommenting(p.ref != "" && p.accessIn && p.accessErr == nil)
 }
 
 // channel is the co-editing channel of a page: the draft, escaped so that it
@@ -374,9 +467,34 @@ func (p *Page) loadPages() {
 				actions: []noticeAction{{"Try again", func() { p.general = nil; p.refresh() }}}}
 		} else {
 			p.docs.RefreshTitles()
+			p.markRow()
 		}
 		p.sync()
 	})
+}
+
+// markRow selects the row of the page in front in the explorer, when it has one
+// there. A choice of several rows is the person's and stays.
+func (p *Page) markRow() {
+	fe := p.docs.Explorer()
+	if p.active == "" || fe == nil || len(fe.SelectedNodes()) > 1 {
+		return
+	}
+	// A page in several guides has several rows: the one that was clicked stays.
+	for _, n := range append(slices.Clone(fe.SelectedNodes()), fe.VisibleNodes()...) {
+		e, ok := fe.EntryForNode(n)
+		if !ok {
+			continue
+		}
+		if page, ok := p.wiki.RowPage(e, p.ref); ok && page == p.active {
+			if !fe.IsSelected(n) {
+				fe.ClearSelection()
+				fe.Tree.Select(n)
+			}
+			return
+		}
+	}
+	fe.ClearSelection()
 }
 
 // refresh reads everything again: after a reconnect, and on request.
@@ -397,12 +515,15 @@ func (p *Page) pages() []wikifs.Page {
 	return list
 }
 
-// PageTitle is a page's title, or for a page not listed its name.
+// PageTitle is a page's title, or for a page neither listed nor read its name.
 func (p *Page) PageTitle(pagePath string) string {
 	for _, pg := range p.pages() {
 		if pg.Path == pagePath && pg.Title != "" {
 			return pg.Title
 		}
+	}
+	if t := p.wiki.ReadTitle(pagePath, p.ref); t != "" {
+		return t
 	}
 	base := strings.TrimSuffix(path.Base(pagePath), ".md")
 	if base == "_index" || base == "index" {
@@ -418,8 +539,12 @@ func (p *Page) PageTitle(pagePath string) string {
 // (docpage.Page.FocusedEditor, SaveAll).
 func (p *Page) Docs() *docpage.Page { return p.docs }
 
-// HasUnsavedChanges reports whether a tab holds text that is not saved.
-func (p *Page) HasUnsavedChanges() bool { return p.docs.HasUnsavedChanges() }
+// HasUnsavedChanges reports whether a tab holds text that is not saved, or a
+// comment or suggestion is not stored.
+func (p *Page) HasUnsavedChanges() bool { return p.docs.HasUnsavedChanges() || len(p.moves) > 0 }
+
+// unsavedText reports whether a tab holds text that is not saved.
+func (p *Page) unsavedText() bool { return len(p.docs.DirtyEditorPaths()) > 0 }
 
 // Draft is the draft shown, "" for the published pages.
 func (p *Page) Draft() files.Ref { return p.ref }
@@ -465,6 +590,7 @@ func (p *Page) activeChanged(pagePath string) {
 		}
 	}
 	p.active = pagePath
+	p.markRow()
 	ed := p.docs.EditorAt(pagePath)
 	p.bar.follow(ed, p.schema)
 	if ed != nil {
@@ -476,6 +602,8 @@ func (p *Page) activeChanged(pagePath string) {
 		}
 		p.docs.ScrollTo(pagePath, anchor)
 		p.addressChanged(pagePath, anchor)
+		p.goToSuggestion()
+		p.lookAgain(pagePath)
 	}
 	p.sync()
 }
@@ -549,16 +677,10 @@ func (p *Page) explorerClicked(ev *core.MouseEvent) {
 	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) {
 		return
 	}
-	e, ok := fe.EntryForNode(rows[i])
-	if !ok {
-		return
-	}
-	if !e.IsDir {
-		p.openPath(e.Path, "")
-		return
-	}
-	if own, ok := p.wiki.FolderPageAt(e.Path, p.ref); ok {
-		p.openPath(own, "")
+	if e, ok := fe.EntryForNode(rows[i]); ok {
+		if page, ok := p.wiki.RowPage(e, p.ref); ok {
+			p.openPath(page, "")
+		}
 	}
 }
 
@@ -593,24 +715,36 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 // clean URL, a slug or a path, with a heading after "#".
 func (p *Page) OpenHref(href string) {
 	p.start()
-	p.openHrefFrom("/_index.md", href)
+	p.uncover()
+	p.openHrefFrom("", href)
 }
 
+// openHrefFrom opens the page a link leads to when it is written in the page at from,
+// "" for the front page.
 func (p *Page) openHrefFrom(from, href string) {
 	ref := p.ref
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref {
 			return
 		}
-		pagePath, ok := resolveHref(from, href, pages)
-		switch {
-		case ok:
-			p.openPath(pagePath, wikifs.AnchorFromHref(href))
-		case err != nil:
-			p.openPath(guessPath(from, href), wikifs.AnchorFromHref(href))
-		default:
-			p.showMissing(guessPath(from, href))
+		if from == "" {
+			from = p.frontPage()
 		}
+		anchor := wikifs.AnchorFromHref(href)
+		if err != nil {
+			p.openPath(guessPath(from, href), anchor)
+			return
+		}
+		p.resolve(from, href, pages, func(pagePath string, err error) {
+			switch {
+			case err == nil:
+				p.openPath(pagePath, anchor)
+			case errors.Is(err, fs.ErrNotExist):
+				p.showMissing(guessPath(from, href))
+			default: // reading it says what is wrong
+				p.openPath(guessPath(from, href), anchor)
+			}
+		})
 	})
 }
 
@@ -632,10 +766,30 @@ func (p *Page) poll() {
 		fn()
 	}
 	p.wiki.Poll()
+	p.lookUpMe()
+	if n, c := p.docs.Narrow(), p.docs.HasComments(); p.bar != nil && (n != p.bar.narrow || c != p.bar.comments) {
+		if p.bar.comments = c; n != p.bar.narrow {
+			p.bar.arrange(n)
+		}
+		p.sync()
+	}
+	// A folder that opens can bring the row of the page in front into view. A row
+	// somebody has gone to with the keyboard stays theirs.
+	if fe := p.docs.Explorer(); fe != nil {
+		if n := len(fe.VisibleNodes()); n != p.rowsSeen {
+			p.rowsSeen = n
+			if len(fe.SelectedNodes()) == 0 {
+				p.markRow()
+			}
+		}
+	}
+	if p.ref != "" && p.bar != nil && p.bar.pill.Errors() != p.errorsShown {
+		p.sync() // errorsText
+	}
 	now := time.Now()
 	var due []func()
 	p.timers = slices.DeleteFunc(p.timers, func(t timer) bool {
-		if t.at.After(now) {
+		if now.Sub(t.start) < t.wait {
 			return false
 		}
 		due = append(due, t.fn)
@@ -644,7 +798,7 @@ func (p *Page) poll() {
 	for _, fn := range due {
 		fn()
 	}
-	if p.settled != nil && len(p.saving) == 0 {
+	if p.settled != nil && len(p.saving) == 0 && !p.docs.ReviewStatus().Busy {
 		fn := p.settled
 		p.settled = nil
 		fn()
@@ -669,5 +823,5 @@ func (p *Page) post(fn func()) {
 
 // after runs fn on the UI goroutine once d has passed.
 func (p *Page) after(d time.Duration, fn func()) {
-	p.timers = append(p.timers, timer{time.Now().Add(d), fn})
+	p.timers = append(p.timers, timer{start: time.Now(), wait: d, fn: fn})
 }

@@ -6,7 +6,9 @@ import (
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/server/gqlsource"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
@@ -106,29 +108,8 @@ func NewReviewPanel() *ReviewPanel {
 		sw.SetStretch(0, 0)
 		sw.SetSwitchOn(true)
 	}
-	setChatComposerTooltips(panel.chat)
+	chatpanel.ComposerTooltips(panel.chat)
 	return panel
-}
-
-// setChatComposerTooltips names a hosted Chat's composer icon buttons: they
-// carry no text, so each needs a tooltip saying what it does. It runs in the
-// constructor, so the headless button-rules sweep reads the tooltip state it
-// sets rather than glimmer's unset default.
-func setChatComposerTooltips(chat *inputs.Chat) {
-	if chat == nil {
-		return
-	}
-	tips := map[string]string{
-		"plus":    "Add",
-		"compact": "Compact",
-		"stop":    "Stop",
-		"send":    "Send",
-	}
-	for suffix, tip := range tips {
-		if b, ok := core.FindByID(chat, chat.ID()+".composer."+suffix).(*inputs.Button); ok && b != nil {
-			b.SetTooltip(tip)
-		}
-	}
 }
 
 // ReviewAction is one caller-specified decision button: what it says, what
@@ -153,6 +134,12 @@ type ReviewAction struct {
 // index, by design — so a host can advance on any answer without caring
 // which one it was.
 func (panel *ReviewPanel) SetActions(actions []ReviewAction) {
+	panel.rebuildActions(actions)
+}
+
+// rebuildActions rebuilds the action group from the caller's buttons. It is
+// unexported so the wrappers can install a row without a .SetActions( call.
+func (panel *ReviewPanel) rebuildActions(actions []ReviewAction) {
 	g := panel.actionGroup
 	if g == nil {
 		return
@@ -260,16 +247,13 @@ func (panel *ReviewPanel) Alert() *inputs.NotificationList { return panel.alert 
 // file predates it; the Review page binds its ask service to it.
 func (panel *ReviewPanel) Chat() *inputs.Chat { return panel.chat }
 
-// ShowMessage shows an informational message in the panel banner. It uses
-// SetBody so the rendered label stays in sync — a direct Body write sizes
-// the banner but leaves the text stale.
+// ShowMessage shows an informational message in the panel banner, through
+// ShowInfo so the rendered label stays in sync.
 func (panel *ReviewPanel) ShowMessage(msg string) {
 	if panel.alert == nil {
 		return
 	}
-	panel.alert.SetSeverity(inputs.NoticeInfo)
-	panel.alert.SetBody(msg)
-	panel.alert.Show()
+	panel.alert.ShowInfo(msg)
 }
 
 // ShowError shows an error message in the panel banner.
@@ -334,20 +318,65 @@ func (panel *ReviewPanel) SetTitle(title string) {
 	}
 }
 
-// setSingleChild swaps a host container's body for at most one widget: the
-// evicted children unmount exactly as a child-list removal would (FireUnmount,
-// then cut the parent link), and the replacement arrives through SetChildren,
-// so the swap owns no child-list mutation of its own. Nil clears the host.
-func setSingleChild(host *inputs.Container, w core.Widget) {
-	for _, ch := range host.Children() {
-		core.FireUnmount(ch)
-		ch.SetParent(nil)
+// singleWidgetSource is a synchronous one-row (or empty) PagedSource for a
+// host that holds at most one widget. Page fires done inline, so a
+// SetSource call mounts the widget before it returns. The source holds no
+// widget itself: the template returns the widget SetSource was asked to
+// mount, so a fresh source per call keeps a replacement from reusing a
+// stale row.
+type singleWidgetSource struct {
+	present bool
+	changes core.Publisher[data.Change[data.Row]]
+}
+
+// Changes is the broadcast point the binding subscribes to.
+func (s *singleWidgetSource) Changes() *core.Publisher[data.Change[data.Row]] {
+	return &s.changes
+}
+
+// Page returns the single row when present and invokes done synchronously.
+func (s *singleWidgetSource) Page(_ data.Key, offset, limit int, done func(data.Page[data.Row], error)) {
+	if done == nil {
+		return
 	}
+	total := 0
+	if s.present {
+		total = 1
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	var rows []data.Row
+	for i := offset; i < end; i++ {
+		rows = append(rows, data.Row{Key: data.Key("single")})
+	}
+	done(data.Page[data.Row]{Items: rows, Total: total}, nil)
+}
+
+// mountSingleChild stamps w as host's only child through SetSource, or
+// clears the host with SetSource(nil, nil) when w is nil. A widget the host
+// already holds is left mounted untouched.
+func mountSingleChild(host *inputs.Container, w core.Widget) {
 	if w != nil {
-		host.SetChildren([]core.Widget{w})
-	} else {
-		host.SetChildren(nil)
+		for _, ch := range host.Children() {
+			if ch == w {
+				return
+			}
+		}
+		src := &singleWidgetSource{present: true}
+		host.SetSource(src, func() (core.Widget, func(data.Row)) {
+			return w, nil
+		})
+		return
 	}
+	host.SetSource(nil, nil)
 }
 
 // SetEvidence shows staged content in the evidence slot and hides the image
@@ -358,7 +387,7 @@ func (panel *ReviewPanel) SetEvidence(w core.Widget) {
 	if panel.evidence == nil {
 		return
 	}
-	setSingleChild(panel.evidence, w)
+	mountSingleChild(panel.evidence, w)
 	if panel.images != nil {
 		panel.images.Base().SetVisible(w == nil)
 	}
@@ -595,28 +624,28 @@ func itoa(i int) string {
 
 // SetTrainingActions installs the visual question row.
 func (panel *ReviewPanel) SetTrainingActions(left, right, next func()) {
-	panel.SetActions(TrainingActions(left, right, next))
+	panel.rebuildActions(TrainingActions(left, right, next))
 }
 
 // SetMutantActions installs the preview pair row.
 func (panel *ReviewPanel) SetMutantActions(preview, stop, next func()) {
-	panel.SetActions(MutantActions(preview, stop, next))
+	panel.rebuildActions(MutantActions(preview, stop, next))
 }
 
 // SetClaimActions installs the claim row.
 func (panel *ReviewPanel) SetClaimActions(keep func(), relabel func(idx int), drop, prev, next func(), names []string) {
-	panel.SetActions(ClaimActions(keep, relabel, drop, prev, next, names))
+	panel.rebuildActions(ClaimActions(keep, relabel, drop, prev, next, names))
 }
 
 // SetTextActions installs the SFT decide row.
 func (panel *ReviewPanel) SetTextActions(keep, toReal, toFP, drop, prev, next func()) {
-	panel.SetActions(TextActions(keep, toReal, toFP, drop, prev, next))
+	panel.rebuildActions(TextActions(keep, toReal, toFP, drop, prev, next))
 }
 
 // SetTicketDecision labels the decision pair for the ticket workflow state,
 // or clears it when nobody decides here.
 func (panel *ReviewPanel) SetTicketDecision(state string, decide func(yes bool)) {
-	panel.SetActions(TicketDecisionActions(state, decide))
+	panel.rebuildActions(TicketDecisionActions(state, decide))
 }
 
 // SetFinding is the single text entry: finding, oracle, votes. Callers use
@@ -633,15 +662,12 @@ func (panel *ReviewPanel) SetFinding(finding, oracle, votes string) {
 	}
 }
 
-// SetPremise writes the evidence premise label above the card body, creating
-// it once when missing (claims and text modes share one label), and shows it.
+// SetPremise writes the evidence premise label declared in Build, and shows
+// it. No-op when the label is missing.
 func (panel *ReviewPanel) SetPremise(s string) {
 	lbl, ok := core.FindByID(panel, "review-premise").(*inputs.Label)
 	if !ok {
-		lbl = inputs.NewLabel("review-premise", "")
-		lbl.Wrap = true
-		kids := append([]core.Widget{lbl}, panel.Children()...)
-		panel.Base().SetChildren(kids)
+		return
 	}
 	lbl.SetText(s)
 	lbl.Base().SetVisible(true)
@@ -822,7 +848,7 @@ func (panel *ReviewPanel) SetLiveSlot(slot string, w core.Widget) {
 		return
 	}
 	host.SetLayout(layout.NewVerticalLayout(0))
-	setSingleChild(host, w)
+	mountSingleChild(host, w)
 	host.SetVisible(w != nil)
 	if img, ok := core.FindByID(panel, imgID).(*inputs.Image); ok {
 		img.SetVisible(w == nil)

@@ -79,10 +79,16 @@ func (d *Designer) saveCanvasAt(idx int) error {
 	return nil
 }
 
-// HasUnsavedChanges reports whether the designer or the file editors hold
-// edits that closing the window would discard. It is the single predicate
+// HasUnsavedChanges reports whether the designer, the file editors or the Wiki
+// hold edits that closing the window would discard. It is the single predicate
 // the window-close intercept consults.
 func (s *MainPage) HasUnsavedChanges() bool {
+	return s.unsavedOutsideWiki() || s.wikiPage != nil && s.wikiPage.page.HasUnsavedChanges()
+}
+
+// unsavedOutsideWiki is HasUnsavedChanges without the Wiki, which asks about its
+// own drafts and comments (leaveWiki).
+func (s *MainPage) unsavedOutsideWiki() bool {
 	if s.designer != nil && s.designer.HasUnsavedChanges() {
 		return true
 	}
@@ -92,7 +98,7 @@ func (s *MainPage) HasUnsavedChanges() bool {
 	return false
 }
 
-// UnsavedSummary lists what the close prompt would discard: dirty canvas
+// UnsavedSummary lists, the Wiki's pages aside, what the close prompt would discard: dirty canvas
 // tab labels first, then dirty editor paths, capped with an "and N more"
 // tail so the dialog stays a readable size.
 func (s *MainPage) UnsavedSummary() []string {
@@ -139,8 +145,14 @@ func (s *MainPage) SaveAllForClose() (saved int, failures []string, editorFail i
 // keeps the app open. Async editor saves (remote backends) complete after
 // OnSave returns, so when anything is still dirty the dialog waits for the
 // dirty bits to clear and exits then; a failed save leaves the dialog open
-// with the failure spelled out.
+// with the failure spelled out. The Wiki's question follows, in its own page.
 func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
+	exit := onExit
+	onExit = func() { s.leaveWiki(exit) }
+	if !s.unsavedOutsideWiki() {
+		onExit()
+		return
+	}
 	dlg := dialogs.NewDialog("unsaved-close-confirm")
 	dlg.Title = "Unsaved changes?"
 	dlg.SetParent(s)
@@ -175,7 +187,7 @@ func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 		for _, path := range s.filesPage.docs.DirtyEditorPaths() {
 			ed := s.filesPage.docs.EditorAt(path)
 			unsubs = append(unsubs, ed.SubscribeDirtyChanged(func(bool) {
-				if !s.HasUnsavedChanges() {
+				if !s.unsavedOutsideWiki() {
 					unsubAll()
 					dlg.Close()
 					onExit()
@@ -191,7 +203,7 @@ func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 	save.SubscribeClicked(func() {
 		saved, failures, editorFail := s.SaveAllForClose()
 		_ = saved
-		if !s.HasUnsavedChanges() {
+		if !s.unsavedOutsideWiki() {
 			unsubAll()
 			dlg.Close()
 			onExit()

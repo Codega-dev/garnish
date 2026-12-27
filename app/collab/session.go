@@ -6,6 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
+	"math/rand/v2"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,34 +18,20 @@ import (
 )
 
 const (
-	// sendQueueDepth bounds in-flight publishes. The sender drains over
-	// HTTP; 256 keystroke-scale ops is headroom, and a full queue blocks
-	// the authoring Apply (backpressure) rather than dropping a peer's
-	// convergence data. Drops happen only on session teardown.
-	sendQueueDepth = 256
 	// resolveTimeout bounds peer-ID resolution at Start: a configured but
 	// unreachable server must degrade to local-only, not hang the open.
 	resolveTimeout = 4 * time.Second
-	// publishTimeout bounds one relay publish; the shared client default
-	// is 30s, far too long to hold head-of-line behind a wedged server.
-	publishTimeout = 15 * time.Second
 	// peerTimeout retires presence peers unseen this long (same window
 	// mcipresence uses for plugin-heartbeat freshness).
 	peerTimeout = 90 * time.Second
-	// connectGrace stands a never-connected session down this long after
-	// Start; connectStale stands down a disconnected session this long
-	// since the subscription dropped without a reconnect. Both feed
-	// standDownDue, watched by the session watchdog.
-	connectGrace = 30 * time.Second
+	// connectStale stands down a disconnected session this long
+	// since the subscription dropped without a reconnect (standDownDue, watched
+	// by the session watchdog).
 	connectStale = 120 * time.Second
+	// heartbeat is how often a session that is not alone says hello: whoever has
+	// missed something is given it then.
+	heartbeat = 30 * time.Second
 )
-
-// opKey identifies an op for echo/duplicate suppression: (LTS, Author)
-// is unique per author by the HLC clock rule.
-type opKey struct {
-	author string
-	stamp  uint64
-}
 
 var (
 	// errNoExecutor means no viewer query is possible (tests pass PeerID
@@ -60,9 +50,10 @@ var (
 // falls back to generic shells; nil resolver keeps placeholder embeds).
 type Config struct {
 	DocID string
-	// Channel is the relay channel; "" means `doc.`+DocID. A host whose paths
-	// name more than one document (a draft and the published page) gives each
-	// its own channel, and a ReadSaved that reads the same one back.
+	// Channel is what the relay channel is named after (see ChannelName); "" means
+	// `doc.`+DocID. A host whose paths name more than one document (a draft and the
+	// published page) gives each its own, and a ReadSaved that reads the same one
+	// back.
 	Channel      string
 	Editor       *editors.Editor
 	Log          *editors.MergeOpLog
@@ -79,76 +70,101 @@ type Config struct {
 	// bytes ReadSaved read are the ones the peer announced, and this document
 	// holds everything in them. May be nil.
 	OnAdopted func(saved []byte)
+	// SavedBytes is the file that a save of text writes, for a host whose files
+	// hold more than the editor's text (a final newline). Every hash is of these
+	// bytes. Nil means the text itself.
+	SavedBytes func(text string) []byte
 	// AllowUnstampedPeers accepts relay deliveries with no server-stamped
 	// actor. Off by default: production relays always stamp, so only tests
 	// and the development relay may enable it.
 	AllowUnstampedPeers bool
+	// OnRefused hears, on the UI goroutine, that this document is edited alone from
+	// now on: the server does not allow the channel, or what was written here does
+	// not go together with what the others have. May be nil.
+	OnRefused func()
+	// OnUndoRefused hears, on the UI goroutine, that Undo or Redo skipped a step:
+	// taking it back would have lost what somebody else has written there since. The
+	// person sees nothing happen and is to be told. May be nil.
+	OnUndoRefused func()
 }
 
 // Session syncs one open document over a Relay. All log/editor mutation
 // runs on the UI thread (pump callbacks only decode and PostRemote);
 // Start is synchronous, Close idempotent.
 //
-// **invariant:** every op published was observed through the log's OnRemote
-// fan-out exactly once; every received op is opened (epoch, author,
-// duplicate) before Receive; seen resets on every epoch change.
+// Nobody is in charge. Each session says what it has (a hello: when it connects, when
+// what it has saved changes, and every now and then), and who has more than that sends
+// it. The merge log puts ops in their place whatever order they come in and knows those
+// it has, so sending one twice does no harm and losing one is made good by the next
+// hello.
+//
+// **invariant:** the author of every op written here is id, which no other session has,
+// with the number of documents taken over so far behind it: ops of one author are
+// one unbroken row, and what was written in a document that this session has left is not
+// in the next. The editor's own Author stays the person, whose name suggestions and
+// undo steps carry.
+//
+// **invariant:** a save is adopted only when the saved file proves it and the log holds
+// every op the save covers, so what OnAdopted calls saved is in this document.
 type Session struct {
 	cfg     Config
 	channel string
 	ed      *editors.Editor
 	log     *editors.MergeOpLog
+	id      string // the session: the person, and a part of its own behind a "~"
 
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx     context.Context
+	cancel  context.CancelFunc
+	unwatch context.CancelFunc
+	wake    chan struct{} // there may be something to publish
+	up      chan struct{} // the connection is there again
 
 	mu      sync.Mutex
 	started bool
-	live    bool
+	live    bool // the server has accepted the subscription
+	refused bool // it does not allow the channel, which is final
+	closed  bool
 	peerID  string
-	seen    map[opKey]struct{}
-	peers   map[string]time.Time
-	sendQ   chan map[string]any
-	// startedAt/connected/lastDrop drive the watchdog: a transport that
+	out     outbox
+	inbox   []inbound // what has come in since the UI thread last looked
+	told    int       // saves OnSaved was told of; the UI thread counts them in saves
+	// connected/lastDrop drive the watchdog: a transport that
 	// stays dark (dead server) stands down to local-only instead
 	// of publishing into the void. A subscribed session never stands down;
 	// the window runs from the last reported drop.
-	startedAt time.Time
 	connected bool
 	lastDrop  time.Time
 
-	closed            bool
-	epochHash         string
-	epochReadInFlight bool
-	pendingEpoch      inbound
-	pendingEpochSet   bool
-	refusedEpoch      map[epochRef]struct{}
-
 	unstampedLogged sync.Once
-}
 
-// epochRef identifies one refused epoch announcement for log-once tracking.
-type epochRef struct {
-	epoch  uint64
-	sender string
+	// What follows is the UI thread's alone (sync.go).
+	syncState
+	unhook func() // has the editor, which may outlive the session, forget it
+
+	// now and after are the clock; a test puts its own in.
+	now   func() time.Time
+	after func(d time.Duration, fn func())
 }
 
 // New binds (but does not start) a Session. Start hooks the log and, when
 // a Relay is configured, resolves identity and opens the transport.
 func New(cfg Config) *Session {
-	channel := cfg.Channel
-	if channel == "" {
-		channel = "doc." + cfg.DocID
+	base := cfg.Channel
+	if base == "" {
+		base = "doc." + cfg.DocID
 	}
-	return &Session{
-		cfg:          cfg,
-		channel:      channel,
-		ed:           cfg.Editor,
-		log:          cfg.Log,
-		seen:         map[opKey]struct{}{},
-		peers:        map[string]time.Time{},
-		refusedEpoch: map[epochRef]struct{}{},
-		sendQ:        make(chan map[string]any, sendQueueDepth),
+	s := &Session{
+		cfg:     cfg,
+		channel: ChannelName(base),
+		ed:      cfg.Editor,
+		log:     cfg.Log,
+		wake:    make(chan struct{}, 1),
+		up:      make(chan struct{}, 1),
+		now:     time.Now,
+		after:   func(d time.Duration, fn func()) { time.AfterFunc(d, fn) },
 	}
+	s.syncState = newSyncState(s.now())
+	return s
 }
 
 // DocID reports the bound document id. Channel reports the relay channel.
@@ -158,7 +174,7 @@ func (s *Session) Channel() string { return s.channel }
 // Log exposes the bound merge log (epoch inspection, tests).
 func (s *Session) Log() *editors.MergeOpLog { return s.log }
 
-// PeerID reports the vouched author id, or "" when unresolved or
+// PeerID reports the vouched id of the person, or "" when unresolved or
 // local-only. Hosts promote comment authorship to it once live.
 func (s *Session) PeerID() string {
 	s.mu.Lock()
@@ -166,27 +182,43 @@ func (s *Session) PeerID() string {
 	return s.peerID
 }
 
-// Live reports whether the transport is up (identity resolved, loops
-// running). A local-only session still tracks its merge log exactly.
+// Live reports whether the server has accepted the subscription and the
+// connection is up. A local-only session still tracks its merge log exactly.
 func (s *Session) Live() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.live
 }
 
-// Peers lists authors with recent presence, for future UI.
-func (s *Session) Peers() []string {
+// Refused reports whether the server does not allow the channel. That is final
+// for the session: it asks and publishes no more.
+func (s *Session) Refused() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]string, 0, len(s.peers))
-	for p := range s.peers {
-		out = append(out, p)
+	return s.refused
+}
+
+// Peers lists the people who have the document open, however many windows each has
+// it open in, without this session's own person. Called on the UI thread.
+func (s *Session) Peers() []string {
+	var out []string
+	me := s.PeerID()
+	for _, p := range s.peers {
+		if p.person != me && !slices.Contains(out, p.person) {
+			out = append(out, p.person)
+		}
 	}
+	slices.Sort(out)
 	return out
 }
 
+// Others is how many other sessions have the document open, this person's own other
+// windows among them. Called on the UI thread.
+func (s *Session) Others() int { return len(s.peers) }
+
 // Start hooks the log's broadcast fan-out and, when a Relay is
-// configured, resolves the peer ID and opens sender + subscriber loops.
+// configured, resolves the peer ID and opens sender + subscriber loops. The
+// session is live once the server has accepted the subscription.
 // Resolution failure degrades to local-only (exact local editing, no
 // sync) rather than half-connected publishing the relay can't vouch.
 func (s *Session) Start(ctx context.Context) {
@@ -196,10 +228,8 @@ func (s *Session) Start(ctx context.Context) {
 		return
 	}
 	s.started = true
-	s.startedAt = time.Now()
 	s.mu.Unlock()
 	s.ctx, s.cancel = context.WithCancel(ctx)
-	s.log.OnRemote(func(op editors.Op) { s.onLocalOp(op) })
 	if s.cfg.Relay == nil {
 		return
 	}
@@ -212,53 +242,97 @@ func (s *Session) Start(ctx context.Context) {
 		}
 		peerID = id
 	}
+	s.join(peerID, strconv.FormatUint(rand.Uint64(), 36))
+	watch, unwatch := context.WithCancel(s.ctx)
 	s.mu.Lock()
-	s.peerID = peerID
-	s.live = true
+	s.unwatch = unwatch
 	s.mu.Unlock()
-	// Author under the vouched ID from here on, so receivers' author
-	// checks pass. Pre-resolution local ops keep their earlier author;
-	// the backlog publish below carries them regardless.
-	s.ed.Author = peerID
-	// Backlog: ops authored between open and resolution missed the
-	// fan-out window (OnRemote hooked after); history replays them.
-	for _, op := range s.log.History() {
-		s.markSeen(op)
-		s.enqueueMust(opEnvelopeOf(op))
-	}
 	go s.sendLoop()
-	go s.cfg.Relay.Watch(s.ctx, s.channel, s.onEvent, s.onConnect, s.onDisconnect)
-	go s.watchdog()
+	go func() {
+		if err := s.cfg.Relay.Watch(watch, s.channel, s.onEvent, s.onConnect, s.onDisconnect); errors.Is(err, ErrRefused) {
+			s.refuse(err)
+		}
+	}()
+	go s.watchdog(watch)
 }
 
-// Close stops the transport loops; the log fan-out hook becomes a no-op.
-// Idempotent.
-func (s *Session) Close() {
+// join has the editor write as person, in the window that own names, from here on, so
+// receivers' author checks pass. Ops from before the session, which carry another
+// author, reach others as whatever else they have missed does.
+func (s *Session) join(person, own string) {
+	s.id = person + "~" + own
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.closed = true
-	if s.cancel != nil {
-		s.cancel()
-	}
-}
-
-// OnSaved compacts into a new epoch and announces it, on the UI thread
-// (hosts call it from any thread — typically the save-write callback), with
-// the hash of the bytes that were saved. Peers adopt the epoch only when the
-// saved file proves the hash, and drop pre-save causality state.
-func (s *Session) OnSaved(saved []byte) {
-	hash := savedHash(saved)
-	s.ed.PostRemote(func() {
-		epoch := s.log.BeginNewEpoch()
-		s.mu.Lock()
-		s.seen = map[opKey]struct{}{}
-		s.epochHash = hash
-		live := s.live
-		s.mu.Unlock()
-		if live {
-			s.enqueue(encodeEpoch(epoch, hash))
+	s.peerID = person
+	s.mu.Unlock()
+	s.ed.Author = person
+	s.log.SetReplica(s.id)
+	s.log.OnRemote(s.onLocalOp)
+	s.unhook = s.ed.SubscribeUndoRefused(func() {
+		if s.cfg.OnUndoRefused != nil {
+			s.cfg.OnUndoRefused()
 		}
 	})
+}
+
+// writtenBy reports whether author, of an op or a message, is one of person's.
+func writtenBy(author, person string) bool {
+	return author == person || strings.HasPrefix(author, person+"~")
+}
+
+// refuse ends co-editing for good: nothing more is asked or published, and the
+// editor goes on alone. It runs on any goroutine.
+func (s *Session) refuse(err error) {
+	s.mu.Lock()
+	first := !s.refused && !s.closed
+	s.refused, s.live = true, false
+	s.out, s.inbox = outbox{}, nil
+	s.cancel()
+	s.mu.Unlock()
+	if !first {
+		return
+	}
+	log.Printf("collab: %s: editing alone: %v", s.channel, err)
+	s.ed.PostRemote(func() {
+		s.peers = map[string]*peer{}
+		if s.cfg.OnRefused != nil {
+			s.cfg.OnRefused()
+		}
+	})
+}
+
+// Close ends the session. What was written before goes out still, for closeWait at
+// the most; nothing is heard any more. Idempotent. Called on the UI thread.
+func (s *Session) Close() {
+	if s.unhook != nil {
+		s.unhook()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.closed, s.inbox = true, nil
+	if s.cancel == nil {
+		return
+	}
+	if s.unwatch == nil || !s.live {
+		s.cancel()
+		return
+	}
+	s.unwatch()
+	s.out.rest = append(s.out.rest, message{Kind: kindBye, From: s.id})
+	time.AfterFunc(closeWait, s.cancel)
+	s.nudge(s.wake)
+}
+
+// baselineHash is the savedHash of the file this editor's text was last saved
+// in or read from.
+func (s *Session) baselineHash() string {
+	text := s.ed.SavedSource()
+	if s.cfg.SavedBytes != nil {
+		return savedHash(s.cfg.SavedBytes(text))
+	}
+	return savedHash([]byte(text))
 }
 
 // savedHash is the hex-coded SHA-256 of the saved bytes, the proof carried in
@@ -269,78 +343,14 @@ func savedHash(data []byte) string {
 }
 
 // onLocalOp fans one authoring-replica op toward the relay. Runs on the
-// UI thread inside the log's Apply; it only marks and enqueues — the
-// sender loop owns the network.
+// UI thread inside the log's Apply; it only enqueues — the sender loop owns the
+// network. Without a connection the op waits for the next one.
 func (s *Session) onLocalOp(op editors.Op) {
 	s.mu.Lock()
-	live := s.live
-	closed := s.ctx == nil || s.ctx.Err() != nil
+	over := s.closed || s.refused
 	s.mu.Unlock()
-	if !live || closed {
-		return
-	}
-	data, err := editors.MarshalOp(op)
-	if err != nil {
-		log.Printf("collab: %s: marshal local op: %v", s.channel, err)
-		return
-	}
-	s.markSeen(op)
-	s.enqueue(encodeOp(data))
-}
-
-// opEnvelopeOf marshals for backlog replay; failures drop that op from
-// the replay (it stays in local history — only peers miss it, and hello
-// catch-up replays it on demand... which re-marshals, so a persistently
-// unmarshalable op simply never travels).
-func opEnvelopeOf(op editors.Op) map[string]any {
-	data, err := editors.MarshalOp(op)
-	if err != nil {
-		log.Printf("collab: marshal backlog op: %v", err)
-		return nil
-	}
-	return encodeOp(data)
-}
-
-// markSeen records an op as published-or-received for echo suppression.
-func (s *Session) markSeen(op editors.Op) {
-	s.mu.Lock()
-	s.seen[opKey{author: op.Author(), stamp: op.LTS()}] = struct{}{}
-	s.mu.Unlock()
-}
-
-// enqueueMust queues a payload, dropping nils (failed marshals) and
-// blocking on a full queue (backpressure, never silent loss for peers).
-func (s *Session) enqueueMust(payload map[string]any) {
-	if payload == nil {
-		return
-	}
-	s.enqueue(payload)
-}
-
-// enqueue queues a payload for the sender loop.
-func (s *Session) enqueue(payload map[string]any) {
-	select {
-	case s.sendQ <- payload:
-	case <-s.ctx.Done():
-	}
-}
-
-// sendLoop publishes queued payloads until the session closes. Publish
-// failures log and drop (fire-and-forget relay contract); gaps heal via
-// hello catch-up, which replays from log history.
-func (s *Session) sendLoop() {
-	for {
-		select {
-		case <-s.ctx.Done():
-			return
-		case msg := <-s.sendQ:
-			ctx, cancel := context.WithTimeout(s.ctx, publishTimeout)
-			err := s.cfg.Relay.Publish(ctx, s.channel, msg)
-			cancel()
-			if err != nil {
-				log.Printf("collab: %s: publish: %v", s.channel, err)
-			}
-		}
+	if !over {
+		s.sendOp(op)
 	}
 }
 
@@ -351,9 +361,11 @@ func (s *Session) sendLoop() {
 func (s *Session) onConnect() {
 	s.mu.Lock()
 	s.connected = true
-	s.live = true
+	s.live = !s.refused
 	s.mu.Unlock()
-	s.ed.PostRemote(func() { s.sendHello() })
+	s.nudge(s.up)
+	s.nudge(s.wake)
+	s.ed.PostRemote(s.sendHello)
 }
 
 // onDisconnect fires after each connection that fired onConnect ends, on
@@ -362,35 +374,26 @@ func (s *Session) onConnect() {
 func (s *Session) onDisconnect() {
 	s.mu.Lock()
 	s.connected = false
-	s.lastDrop = time.Now()
+	s.lastDrop = s.now()
 	s.mu.Unlock()
 }
 
 // standDownDue reports whether a live session's transport has stayed dark
-// long enough to stand down to local-only: never connected past the grace
-// window (unreachable server), or dropped past it (the subscription ended
-// and no reconnect repaired it in time). A connected session never stands
-// down, no matter how long the subscription has been up.
+// long enough to stand down to local-only: dropped past the window, when no
+// reconnect repaired it in time. A connected session never stands
+// down, no matter how long the subscription has been up, and one the server has
+// not accepted yet is not live.
 // Pure function of its inputs for testability; the watchdog calls it
 // under the mutex.
-func standDownDue(live, connected bool, startedAt, lastDrop, now time.Time) bool {
-	if !live {
-		return false
-	}
-	if connected {
-		return false
-	}
-	if lastDrop.IsZero() {
-		return now.Sub(startedAt) > connectGrace
-	}
-	return now.Sub(lastDrop) > connectStale
+func standDownDue(live, connected bool, lastDrop, now time.Time) bool {
+	return live && !connected && now.Sub(lastDrop) > connectStale
 }
 
 // standDownCheck evaluates the watchdog once at now: a due session goes
 // local-only. Extracted so tests can drive it without the 10 s ticker.
 func (s *Session) standDownCheck(now time.Time) {
 	s.mu.Lock()
-	due := standDownDue(s.live, s.connected, s.startedAt, s.lastDrop, now)
+	due := standDownDue(s.live, s.connected, s.lastDrop, now)
 	if due {
 		s.live = false
 	}
@@ -400,24 +403,30 @@ func (s *Session) standDownCheck(now time.Time) {
 	}
 }
 
-// watchdog stands a dark transport down to local-only. Publishing stops
-// (onLocalOp gates on live) while the standing Watch keeps retrying, so a
-// recovered server flips live back on through onConnect.
-func (s *Session) watchdog() {
+// watchdog stands a dark transport down to local-only, and has the session say hello
+// now and then. Publishing stops (next gates on live) while the standing Watch keeps
+// retrying, so a recovered server flips live back on through onConnect.
+func (s *Session) watchdog(ctx context.Context) {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
+	last := s.now()
 	for {
 		select {
-		case <-s.ctx.Done():
+		case <-ctx.Done():
 			return
 		case now := <-t.C:
 			s.standDownCheck(now)
+			if now.Sub(last) >= heartbeat {
+				last = now
+				s.ed.PostRemote(s.beat)
+			}
 		}
 	}
 }
 
-// onEvent decodes one delivery on the pump goroutine and hands it to the
-// UI thread. Decode failures drop (a corrupt frame must not wedge the
+// onEvent decodes one delivery on the pump goroutine and leaves it for the
+// UI thread, which takes all there is at once: a backlog of ops is then one step for
+// the merge log. Decode failures drop (a corrupt frame must not wedge the
 // session, and the sender's next hello heals real gaps).
 func (s *Session) onEvent(ev Event) {
 	in, err := decodeInbound(ev.Payload, ev.Actor)
@@ -425,20 +434,14 @@ func (s *Session) onEvent(ev Event) {
 		log.Printf("collab: %s: drop malformed event: %v", s.channel, err)
 		return
 	}
-	s.ed.PostRemote(func() { s.handle(in) })
-}
-
-// handle dispatches one inbound message. Runs on the UI thread.
-func (s *Session) handle(in inbound) {
-	switch in.kind {
-	case kindOp:
-		s.handleOp(in)
-	case kindHello:
-		s.handleHello(in)
-	case kindEpoch:
-		s.handleEpoch(in)
-	case kindPresence:
-		s.notePeer(in.peer)
+	s.mu.Lock()
+	first := len(s.inbox) == 0
+	if !s.closed && !s.refused {
+		s.inbox = append(s.inbox, in)
+	}
+	s.mu.Unlock()
+	if first {
+		s.ed.PostRemote(s.receive)
 	}
 }
 
@@ -455,221 +458,18 @@ func (s *Session) acceptActor(in inbound) bool {
 	return false
 }
 
-// handleOp opens, verifies, dedupes, and applies one remote op.
-func (s *Session) handleOp(in inbound) {
-	if !s.acceptActor(in) {
-		return
-	}
-	op, err := editors.UnmarshalOp([]byte(in.op), s.cfg.Flavor, s.cfg.ResolveEmbed)
-	if err != nil {
-		log.Printf("collab: %s: drop undecodable op: %v", s.channel, err)
-		return
-	}
-	// Author check first, before recording: a spoofed (author, stamp)
-	// must not poison the seen set and block the real op.
-	if in.actor != "" && op.Author() != in.actor {
-		log.Printf("collab: %s: drop op with author %q != actor %q", s.channel, op.Author(), in.actor)
-		return
-	}
-	key := opKey{author: op.Author(), stamp: op.LTS()}
-	s.mu.Lock()
-	_, dup := s.seen[key]
-	if !dup {
-		s.seen[key] = struct{}{}
-	}
-	s.mu.Unlock()
-	if dup {
-		return // echo of our own publish, or redelivery
-	}
-	s.notePeer(op.Author())
-	// Epoch refusal is enforced by Receive (foreign epochs drop); the
-	// belt check here keeps the log untouched diagnostics-clean.
-	s.log.Receive(op)
-}
-
-// handleHello syncs with a peer: adopt newer epochs, resend what their
-// vector misses, and answer when sync state changed (quiet otherwise, so
-// hellos converge instead of ping-ponging).
-func (s *Session) handleHello(in inbound) {
-	if !s.acceptActor(in) {
-		return
-	}
-	if in.actor != "" {
-		s.notePeer(in.actor)
-	}
-	if in.epoch != s.log.Epoch() {
-		if in.epoch > s.log.Epoch() {
-			s.considerEpoch(in)
-		} else {
-			// We are ahead: advertise our epoch (and its saved-file hash)
-			// so the lagging peer can verify it and catch up.
-			s.sendHello()
-		}
-		return
-	}
-	// Same-epoch history is the resend pool (epoch changes wipe it).
-	// Only locally-authored ops resend: a received op's stored coordinates
-	// are already shifted past this log's history, but the v2 wire carries
-	// no base vector, so a peer shifts it AGAIN past its own history —
-	// overshooting into a dangling offset it buffers forever (the late
-	// joiner hangs on hello catch-up). The author still holds the pristine
-	// original and resends that, which shifts exactly once. A peer whose
-	// author is offline therefore misses that author's ops until a
-	// snapshot/epoch sync lands them — a gap the epoch path, not this
-	// loop, must close.
-	s.mu.Lock()
-	mine := s.peerID
-	s.mu.Unlock()
-	var resent bool
-	for _, op := range s.log.History() {
-		if mine == "" || op.Author() != mine {
-			continue
-		}
-		if in.vv != nil {
-			if seen, ok := in.vv[op.Author()]; ok && op.LTS() <= seen {
-				continue
+// later runs fn on the UI thread after d, unless the session has ended.
+func (s *Session) later(d time.Duration, fn func()) {
+	s.after(d, func() {
+		s.ed.PostRemote(func() {
+			s.mu.Lock()
+			over := s.closed || s.refused
+			s.mu.Unlock()
+			if !over {
+				fn()
 			}
-		}
-		s.markSeen(op)
-		s.enqueueMust(opEnvelopeOf(op))
-		resent = true
-	}
-	if resent {
-		s.sendHello()
-	}
-}
-
-// handleEpoch adopts a save announcement newer than ours once the saved
-// file proves its hash. Unstamped messages drop before any read.
-func (s *Session) handleEpoch(in inbound) {
-	if !s.acceptActor(in) {
-		return
-	}
-	s.considerEpoch(in)
-}
-
-// considerEpoch starts the saved-file proof for a message that names an
-// epoch newer than ours (or queues it behind the one read already running).
-// A refusal leaves the merge log's epoch and history untouched.
-func (s *Session) considerEpoch(in inbound) {
-	if !s.acceptActor(in) {
-		return
-	}
-	if in.epoch <= s.log.Epoch() {
-		return
-	}
-	if s.cfg.ReadSaved == nil {
-		s.refuseEpoch(in, "no saved-file reader")
-		return
-	}
-	if in.hash == "" {
-		s.refuseEpoch(in, "no saved-file hash")
-		return
-	}
-	s.mu.Lock()
-	if s.epochReadInFlight {
-		if !s.pendingEpochSet || in.epoch > s.pendingEpoch.epoch {
-			s.pendingEpoch = in
-			s.pendingEpochSet = true
-		}
-		s.mu.Unlock()
-		return
-	}
-	s.epochReadInFlight = true
-	s.mu.Unlock()
-	s.beginEpochRead(in)
-}
-
-// beginEpochRead reads the saved file for in; completion returns to the UI
-// thread where finishEpochRead compares the hash and adopts.
-func (s *Session) beginEpochRead(in inbound) {
-	s.cfg.ReadSaved(func(data []byte, err error) {
-		s.ed.PostRemote(func() { s.finishEpochRead(in, data, err) })
+		})
 	})
-}
-
-// finishEpochRead checks a completed read: epochs are compared again because
-// a local save may have moved ours while the read was in flight, the session
-// may have closed, and the saved bytes must hash to the announced hash.
-// Then the highest epoch heard meanwhile is checked.
-func (s *Session) finishEpochRead(in inbound, data []byte, err error) {
-	s.mu.Lock()
-	closed := s.closed
-	s.mu.Unlock()
-	if closed {
-		return
-	}
-	if in.epoch > s.log.Epoch() {
-		switch {
-		case err != nil:
-			s.refuseEpoch(in, "read saved file: "+err.Error())
-		case savedHash(data) != in.hash:
-			s.refuseEpoch(in, "saved-file hash mismatch")
-		default:
-			if s.log.AdoptEpoch(in.epoch) {
-				s.mu.Lock()
-				s.seen = map[opKey]struct{}{}
-				s.epochHash = in.hash
-				s.mu.Unlock()
-				if s.cfg.OnAdopted != nil {
-					s.cfg.OnAdopted(data)
-				}
-				s.sendHello()
-			}
-		}
-	}
-	s.mu.Lock()
-	s.epochReadInFlight = false
-	next := s.pendingEpoch
-	hasNext := s.pendingEpochSet
-	s.pendingEpoch = inbound{}
-	s.pendingEpochSet = false
-	s.mu.Unlock()
-	if hasNext && next.epoch > s.log.Epoch() {
-		s.considerEpoch(next)
-	}
-}
-
-// refuseEpoch logs a refused epoch once per epoch number and sender.
-func (s *Session) refuseEpoch(in inbound, reason string) {
-	key := epochRef{epoch: in.epoch, sender: in.actor}
-	s.mu.Lock()
-	if _, ok := s.refusedEpoch[key]; ok {
-		s.mu.Unlock()
-		return
-	}
-	s.refusedEpoch[key] = struct{}{}
-	s.mu.Unlock()
-	log.Printf("collab: %s: refuse epoch %d from %q: %s", s.channel, in.epoch, in.actor, reason)
-}
-
-// sendHello advertises liveness plus (epoch, vector). Runs on the UI
-// thread (reads log state).
-func (s *Session) sendHello() {
-	s.mu.Lock()
-	live := s.live
-	hash := s.epochHash
-	s.mu.Unlock()
-	if !live {
-		return
-	}
-	s.enqueue(encodeHello(s.log.Epoch(), hash, s.log.VersionVector()))
-}
-
-// notePeer records liveness, pruning stale peers.
-func (s *Session) notePeer(author string) {
-	if author == "" {
-		return
-	}
-	now := time.Now()
-	s.mu.Lock()
-	s.peers[author] = now
-	for p, last := range s.peers {
-		if now.Sub(last) > peerTimeout {
-			delete(s.peers, p)
-		}
-	}
-	s.mu.Unlock()
 }
 
 // resolvePeer returns the server user id ops publish under: the signed-in

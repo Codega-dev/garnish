@@ -169,7 +169,7 @@ func TestEditorSource_OnThreadsChanged(t *testing.T) {
 func TestEditorSource_ReadOnly(t *testing.T) {
 	ed, src, _ := editorFixture(t)
 	id := src.Add(true, "one")
-	src.SetReadOnly(true)
+	src.SetRole(RoleRead)
 	src.Reply(id, "two")
 	src.SetOpen(id, false)
 	if got := src.Add(true, "three"); got != "" {
@@ -179,9 +179,80 @@ func TestEditorSource_ReadOnly(t *testing.T) {
 	if len(th) != 1 || len(th[0].Replies) != 0 || !th[0].Open {
 		t.Errorf("threads = %+v, want the first one untouched", th[0])
 	}
-	src.SetReadOnly(false)
+	src.SetRole(RoleEdit)
 	src.Reply(id, "two")
 	if len(th[0].Replies) != 1 {
 		t.Error("commenting did not come back")
+	}
+}
+
+// Somebody who may comment changes and removes their own posts, and nobody
+// else's.
+func TestEditorSource_CommentRole(t *testing.T) {
+	ed, src, _ := editorFixture(t)
+	theirs := ed.Comments.Add(editors.AnchorForDoc(ed.Doc), "bob", "bob's").ID
+	src.SetRole(RoleComment)
+	mine := src.Add(true, "ada's")
+	src.Reply(theirs, "an answer")
+	src.SetOpen(theirs, false)
+	src.Edit(theirs, "changed")
+	src.Remove(theirs)
+	if th := ed.Comments.Get(theirs); th == nil || !th.Open || th.Text != "bob's" || len(th.Replies) != 1 {
+		t.Errorf("bob's thread = %+v", th)
+	}
+	reply := rowsOf(src)[1]
+	src.Edit(reply.ID, "another answer")
+	src.Edit(mine, "ada's own")
+	if ed.Comments.Get(mine).Text != "ada's own" || ed.Comments.Get(theirs).Replies[0].Text != "another answer" {
+		t.Error("their own posts did not change")
+	}
+	src.Remove(reply.ID)
+	src.Remove(mine)
+	if ed.Comments.Get(mine) != nil || len(ed.Comments.Get(theirs).Replies) != 0 {
+		t.Error("their own posts are still there")
+	}
+}
+
+// Suggestions are rows that can be settled, listed before the threads, and the
+// filter tells the two apart.
+func TestEditorSource_Suggestions(t *testing.T) {
+	ed, src, d := editorFixture(t)
+	src.Add(true, "a comment")
+	ed.Author, ed.Suggesting = "bob", true
+	selectRange(ed, 6, 11)
+	ed.ReplaceRange(ed.Selection, "bold")
+	rows := rowsOf(src)
+	if len(rows) != 2 || rows[0].Proposal == nil || rows[0].Proposal.Summary != "Replace “brave” with “bold”" || rows[0].Author.Name != "bob" || rows[0].At.IsZero() {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if !d.HasFilters() {
+		t.Error("no filter to tell them apart")
+	}
+	src.SetFilter(FilterComments)
+	if got := rowsOf(src); len(got) != 1 || got[0].Proposal != nil {
+		t.Errorf("filtered = %+v", got)
+	}
+	src.SetFilter("")
+	src.SetRole(RoleComment)
+	src.Settle(rows[0].ID, true)
+	if !rowsOf(src)[0].Proposal.Undecidable || len(ed.Suggestions()) != 1 {
+		t.Error("somebody who may only comment settles suggestions")
+	}
+	src.SetRole(RoleEdit)
+	core.FindByID(d, "doc-comments."+rows[0].ID+".row-proposal-accept").(*inputs.Button).TriggerClick()
+	if ed.Source() != "hello bold new world" || len(rowsOf(src)) != 1 {
+		t.Errorf("text %q, rows %+v", ed.Source(), rowsOf(src))
+	}
+}
+
+// Text that cannot be taken is back in the box.
+func TestEditorSource_RefusedTextComesBack(t *testing.T) {
+	_, src, d := editorFixture(t)
+	why := ""
+	src.OnRefused = func(s string) { why = s }
+	src.SetRole(RoleRead)
+	submit(t, d, "precious")
+	if got := core.FindByID(d, "doc-comments.composer-text").(*inputs.TextInput).Text(); got != "precious" || why == "" {
+		t.Errorf("composer = %q, reason %q", got, why)
 	}
 }

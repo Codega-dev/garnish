@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/wikifs"
+	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -37,6 +38,17 @@ var (
 	_ files.Batcher = (*pageFS)(nil)
 )
 
+// ReadDir implements files.FS. The explorer lists the root as soon as it is wired;
+// until the page starts that waits.
+func (f *pageFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error)) {
+	list := func() { f.View.ReadDir(p, ref, done) }
+	if !f.p.started {
+		f.p.unlisted = append(f.p.unlisted, list)
+		return
+	}
+	list()
+}
+
 // WriteFile implements files.FS.
 func (f *pageFS) WriteFile(p string, data []byte, done func(error)) {
 	f.WriteBatch([]files.BatchOp{{Kind: files.BatchWrite, Path: p, Data: data}}, func(r files.BatchResult) {
@@ -49,6 +61,12 @@ func (f *pageFS) WriteFile(p string, data []byte, done func(error)) {
 
 // WriteBatch implements files.Batcher.
 func (f *pageFS) WriteBatch(ops []files.BatchOp, done func(files.BatchResult)) {
+	f.WriteReviewed(ops, nil, func(r files.BatchResult, _ map[string]docpage.ReviewState, _ error) { done(r) })
+}
+
+// WriteReviewed implements docpage.ReviewStore: the pages and what changed in
+// their comments and suggestions go out as one save.
+func (f *pageFS) WriteReviewed(ops []files.BatchOp, reviews map[string]docpage.ReviewChange, done func(files.BatchResult, map[string]docpage.ReviewState, error)) {
 	p := f.p
 	blocked := map[string]error{}
 	for _, op := range ops {
@@ -56,26 +74,46 @@ func (f *pageFS) WriteBatch(ops []files.BatchOp, done func(files.BatchResult)) {
 			blocked[op.Path] = errClashes
 		}
 	}
-	saving := p.saving
+	saving, heard := p.saving, p.live.heard
 	for _, op := range ops {
 		saving[op.Path]++
 	}
-	end := func(r files.BatchResult) {
+	end := func(r files.BatchResult, saved wikifs.SaveResult) {
 		for _, op := range ops {
 			if saving[op.Path]--; saving[op.Path] <= 0 {
 				delete(saving, op.Path)
 			}
 		}
 		if p.view == f.View {
-			r = p.saveEnded(ops, r)
+			r = p.saveEnded(ops, r, heard)
 		}
-		done(r)
+		states := map[string]docpage.ReviewState{}
+		for file, st := range saved.Reviews {
+			p.meet(st.People)
+			if got, err := reviewState(st, nil); err == nil {
+				states[file] = got
+			}
+		}
+		var reviewErr error
+		if saved.ReviewError != "" {
+			reviewErr = errors.New(saved.ReviewError)
+		}
+		done(r, states, reviewErr)
 	}
 	if len(blocked) > 0 {
-		p.post(func() { end(files.BatchResult{Err: errClashes, PathErrs: blocked}) })
+		p.post(func() { end(files.BatchResult{Err: errClashes, PathErrs: blocked}, wikifs.SaveResult{}) })
 		return
 	}
-	f.View.WriteBatch(ops, end)
+	updates := map[string]wikifs.ReviewUpdate{}
+	for file, c := range reviews {
+		u, err := reviewUpdate(c)
+		if err != nil {
+			p.post(func() { end(files.BatchResult{Err: err}, wikifs.SaveResult{}) })
+			return
+		}
+		updates[file] = u
+	}
+	f.View.WriteBatchReviewed(ops, updates, end)
 }
 
 // SaveAll saves every page with unsaved text in one change: all or none.
@@ -94,13 +132,14 @@ func (t told) Error() string { return t.text }
 func (t told) Unwrap() error { return t.cause }
 
 // saveEnded turns a save's result into what the person is told, and into the
-// notice of each page at fault. The typed text stays in its tabs either way.
-func (p *Page) saveEnded(ops []files.BatchOp, r files.BatchResult) files.BatchResult {
+// notice of each page at fault. The typed text stays in its tabs either way. heard
+// is as for expectNews.
+func (p *Page) saveEnded(ops []files.BatchOp, r files.BatchResult, heard int) files.BatchResult {
 	if r.Err == nil {
 		for _, op := range ops {
 			delete(p.problems, op.Path)
 		}
-		p.savedPages()
+		p.savedPages(heard)
 		p.sync()
 		return r
 	}
@@ -141,6 +180,12 @@ func plain(err error) string {
 		return count(len(invalid.NewErrors), "problem") + " to fix first"
 	case errors.Is(err, wikifs.ErrMoved):
 		return "the draft was changed at the same moment"
+	case errors.Is(err, wikifs.ErrReadOnlyStore):
+		return "this wiki is kept where its pages can only be read"
+	case errors.Is(err, wikifs.ErrSignedOut):
+		return "nobody is signed in"
+	case errors.Is(err, wikifs.ErrGuideRow):
+		return "a guide has sections, not folders, and they are in its own file"
 	case errors.Is(err, wikifs.ErrNoDraft):
 		return "published pages are changed in a draft"
 	case errors.Is(err, wikifs.ErrNotServed):
@@ -195,6 +240,7 @@ func (p *Page) goTo(f wikifs.Finding) {
 	if ed := p.docs.EditorAt(f.Path); ed != nil {
 		for _, d := range ed.Diagnostics {
 			if d.Message == f.Message && ed.ActivateDiagnostic(d) {
+				ed.AcceptFocus() // to type there
 				return
 			}
 		}
@@ -276,6 +322,7 @@ func (p *Page) merge(file string) {
 				return
 			}
 			pk.Adopt()
+			p.docs.MarkSavedAs(file, pk.Data)
 			delete(p.problems, file)
 			if len(res.MetaClashes) > 0 || ed.UnresolvedClashes() > 0 {
 				p.problems[file] = p.clashNotice(file)
@@ -412,7 +459,11 @@ func (p *Page) clashesChanged(file string, ed *editors.Editor) bool {
 	}
 	if ed.UnresolvedClashes() == 0 {
 		delete(p.problems, file)
-		p.opts.Notify.Success("merge:"+file, "Everything is settled. Save the page to keep it.")
+		if ed.IsDirty() {
+			p.opts.Notify.Success("merge:"+file, "Everything is settled. Save the page to keep it.")
+		} else {
+			p.opts.Notify.Success("merge:"+file, "Everything is settled, and the page is as it is saved.")
+		}
 		p.sync()
 		return false
 	}
@@ -435,20 +486,26 @@ func (p *Page) fieldLabel(key string) string {
 }
 
 // savedPages follows the save that was just accepted, before the tabs hear of
-// it.
-func (p *Page) savedPages() {
+// it. heard is as for expectNews.
+func (p *Page) savedPages(heard int) {
 	r := p.wiki.LastSave()
 	for file := range r.Versions {
 		delete(p.heads, file)
 	}
-	if r.ReviewError != "" {
-		p.opts.Notify.Warning("wiki-review", "The pages are saved, but their comments did not come along: "+r.ReviewError)
-	}
+	clear(p.langs)
 	if !r.Pushed {
 		p.opts.Notify.Info("wiki-push", "Saved on the wiki. It has not reached the repository yet.")
 	}
+	p.expectNews(heard)
 	p.soonDrafts()
 	p.loadPages()
+	if !p.live.on() {
+		for _, file := range p.docs.OpenPaths() {
+			if _, ours := r.Versions[file]; !ours {
+				p.checkPage(file, true)
+			}
+		}
+	}
 }
 
 // checkOpen compares open tabs with the draft: a clean one shows the new text,
@@ -482,6 +539,12 @@ func (p *Page) checkPage(file string, wait bool) {
 			return
 		}
 		base, known := view.BaseVersion(file)
+		if err == nil && (pk.Version == base || ed.IsDirty() || p.docs.HoldsFile(file, pk.Data) || p.docs.CoEditors(file) > 0) {
+			// The text stays, so its comments are read by themselves. Otherwise
+			// they come with the new text, or an accepted suggestion would show as
+			// taken back in between.
+			p.docs.RefreshReview(file)
+		}
 		switch {
 		case errors.Is(err, fs.ErrNotExist) && known:
 			p.problems[file] = p.changedNotice(file, "", false, true)
@@ -490,10 +553,10 @@ func (p *Page) checkPage(file string, wait bool) {
 		case p.saving[file] > 0:
 			later()
 			return
-		case ed.Source() == string(pk.Data):
+		case p.docs.HoldsFile(file, pk.Data):
 			// The same text by another way: a co-editor saved it, or our own save.
 			pk.Adopt()
-			ed.MarkSavedAs(string(pk.Data))
+			p.docs.MarkSavedAs(file, pk.Data)
 			delete(p.problems, file)
 		case wait && p.docs.CoEditors(file) > 0:
 			later() // their edits reach this tab by co-editing

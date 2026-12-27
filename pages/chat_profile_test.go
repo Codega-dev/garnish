@@ -53,7 +53,6 @@ func TestChatProfilePages_RoundTrip(t *testing.T) {
 	for _, tc := range []struct{ path, want string }{
 		{"designer.glimmer.go", `catalog.ApplyVariant(Chat1, "ChatTabsPanel", "Planning")`},
 		{"designer.glimmer.go", `catalog.ApplyVariant(designs_chat, "ChatTabsPanel", "DesignIntake")`},
-		{"wiki.glimmer.go", `catalog.ApplyVariant(wiki_chat, "ChatTabsPanel", "Wiki")`},
 	} {
 		path, want := tc.path, tc.want
 		onDisk, err := os.ReadFile(path)

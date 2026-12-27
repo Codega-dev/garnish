@@ -1,18 +1,83 @@
 package conformance
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/token"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/goread"
 )
+
+// dualDocCache caches goread parses of .glimmer.go files by absolute path
+// and byte-equal content, so CheckDualWiring's repeated runs over the same
+// tree parse each designer doc once per distinct content. The document is
+// read-only after parse: dualDesignerSignals and dualDocIDs only read it.
+var dualDocCache struct {
+	sync.Mutex
+	m map[string]*dualDocEntry
+}
+
+type dualDocEntry struct {
+	done  chan struct{}
+	src   []byte
+	doc   *models.Document
+	ready bool
+}
+
+// dualDocParse returns the parsed document for path, reusing the cached
+// parse when the file's current bytes are byte-equal to the cached ones.
+func dualDocParse(path string) *models.Document {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	for {
+		dualDocCache.Lock()
+		if e, ok := dualDocCache.m[path]; ok {
+			if !e.ready {
+				done := e.done
+				dualDocCache.Unlock()
+				<-done
+				continue
+			}
+			if bytes.Equal(e.src, src) {
+				doc := e.doc
+				dualDocCache.Unlock()
+				return doc
+			}
+		}
+		e := &dualDocEntry{done: make(chan struct{})}
+		if dualDocCache.m == nil {
+			dualDocCache.m = map[string]*dualDocEntry{}
+		}
+		dualDocCache.m[path] = e
+		dualDocCache.Unlock()
+
+		// ParseLenient (the previous call) is Parse over the file on disk,
+		// i.e. ParseSource over these same bytes; a parse error yields no
+		// document, so callers keep skipping unreadable .glimmer.go files.
+		doc, err := goread.ParseSource(path, src, catalog.New())
+		if err != nil {
+			doc = nil
+		}
+		dualDocCache.Lock()
+		e.src = src
+		e.doc = doc
+		e.ready = true
+		close(e.done)
+		dualDocCache.Unlock()
+		return doc
+	}
+}
 
 // This file guards the behaviour-storage boundary: a page's signal→handler
 // connections belong in doc.Wires (persisted as canonical Subscribe statements
@@ -30,7 +95,7 @@ const (
 
 // handWiringScope reports whether key is designer-visible UI whose signal
 // subscriptions belong in a .glimmer.go: pages/, cards/, docpage/ (the page
-// pages/files.go mounts) or wikipage/ (the wiki client on it). A garnish widget
+// pages/files.go mounts), wikipage/ (the wiki client on it) or chatpanel/. A garnish widget
 // subscribing to its own composed children is internal composition, not page
 // behaviour, and stays out of scope.
 func handWiringScope(key string) bool {
@@ -38,7 +103,8 @@ func handWiringScope(key string) bool {
 		return false
 	}
 	return strings.Contains(key, "pages/") || strings.Contains(key, "cards/") ||
-		strings.HasPrefix(key, "docpage/") || strings.HasPrefix(key, "wikipage/")
+		strings.HasPrefix(key, "docpage/") || strings.HasPrefix(key, "wikipage/") ||
+		strings.HasPrefix(key, "chatpanel/")
 }
 
 // importsAs reports whether name is a package f imports.
@@ -263,8 +329,8 @@ func checkDualWiringDir(files []parsedFile) []Finding {
 		if !strings.HasSuffix(gf.Abs, ".glimmer.go") {
 			continue
 		}
-		doc, err := goread.ParseLenient(gf.Abs, catalog.New())
-		if err != nil || doc == nil {
+		doc := dualDocParse(gf.Abs)
+		if doc == nil {
 			continue
 		}
 		signals := dualDesignerSignals(doc)

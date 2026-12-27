@@ -46,7 +46,14 @@ func TestSuggestionMarksTravelBetweenPeers(t *testing.T) {
 	edA, _, edB, _ := pair(t, newFakeRelay(""), "hello world")
 	edA.Suggesting = true
 	insertAt(t, edA, 5, " brave")
-	until(t, "the suggested insertion to reach B", func() bool { return len(suggestionMarks(edB)) == 1 }, edA, edB)
+	// The text comes first, then the mark, part by part.
+	reach := func(n int) func() bool {
+		return func() bool {
+			marks := suggestionMarks(edB)
+			return len(marks) == n && marks[n-1].by != "" && marks[n-1].at != nil
+		}
+	}
+	until(t, "the suggested insertion to reach B", reach(1), edA, edB)
 	got := suggestionMarks(edB)[0]
 	if got.text != " brave" || got.kind != editors.SuggestIns || got.by != "uA" {
 		t.Errorf("B sees %+v, want uA's insertion of \" brave\"", got)
@@ -62,7 +69,7 @@ func TestSuggestionMarksTravelBetweenPeers(t *testing.T) {
 		Anchor: editors.Position{NodeID: last.NodeID(), Offset: 1},
 		Focus:  editors.Position{NodeID: last.NodeID(), Offset: last.RuneCount()},
 	})
-	until(t, "the suggested deletion to reach B", func() bool { return len(suggestionMarks(edB)) == 2 }, edA, edB)
+	until(t, "the suggested deletion to reach B", reach(2), edA, edB)
 	if got := suggestionMarks(edB)[1]; got.text != "world" || got.kind != editors.SuggestDel || got.by != "uA" {
 		t.Errorf("B sees %+v, want uA's deletion of \"world\"", got)
 	}
@@ -117,11 +124,11 @@ func TestCommentsDoNotTravelBetweenPeers(t *testing.T) {
 
 // The channel is the document id's own unless the host names one.
 func TestSessionChannel(t *testing.T) {
-	if got := New(Config{DocID: "a.md"}).Channel(); got != "doc.a.md" {
+	if got := New(Config{DocID: "a.md"}).Channel(); got != ChannelName("doc.a.md") {
 		t.Errorf("default channel = %q", got)
 	}
 	s := New(Config{DocID: "a.md", Channel: "draft7.a.md"})
-	if s.Channel() != "draft7.a.md" || s.DocID() != "a.md" {
+	if s.Channel() != ChannelName("draft7.a.md") || s.DocID() != "a.md" {
 		t.Errorf("channel = %q, doc = %q", s.Channel(), s.DocID())
 	}
 }

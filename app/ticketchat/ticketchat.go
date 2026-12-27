@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"example.com/garnish/app/chattickets"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/core"
@@ -633,7 +634,7 @@ func messageFromRows(id, body string, record map[string]any, d *commentDetails, 
 		if msg.Meta == nil {
 			msg.Meta = map[string]string{}
 		}
-		msg.Meta[MetaFiled] = strings.Join(ids, ",")
+		msg.Meta[chattickets.MetaFiled] = strings.Join(ids, ",")
 	}
 	return msg
 }
@@ -661,21 +662,6 @@ func decisionFor(resolution string) string {
 	default:
 		return ""
 	}
-}
-
-// MetaFiled is the ChatMessage.Meta key listing, comma-joined, the ticket
-// ids the message filed. Split it with FiledIDs.
-const MetaFiled = "filed"
-
-// FiledIDs reads a message's filed ticket ids from its Meta.
-func FiledIDs(meta map[string]string) []string {
-	var out []string
-	for _, id := range strings.Split(meta[MetaFiled], ",") {
-		if id = strings.TrimSpace(id); id != "" {
-			out = append(out, id)
-		}
-	}
-	return out
 }
 
 // filedIDs reads the details' filed column, a space-separated id list.

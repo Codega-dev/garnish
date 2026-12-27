@@ -92,6 +92,7 @@ func stepText(t *testing.T, step yaml.Node) string {
 // name is written in the workflow (go.mod is the only source of truth),
 // and no step swallows a failure with `|| true` or `continue-on-error`.
 func TestCIClonesSiblingsFromGoMod(t *testing.T) {
+	t.Parallel()
 	workflowPath, scriptPath := ciPaths(t)
 	raw, err := os.ReadFile(workflowPath)
 	if err != nil {
@@ -219,6 +220,7 @@ func TestCIClonesSiblingsFromGoMod(t *testing.T) {
 var ciTriggerPattern = regexp.MustCompile(`(?m)^\s*-\s*master\s*$`)
 
 func TestCIWorkflowShape(t *testing.T) {
+	t.Parallel()
 	workflowPath, _ := ciPaths(t)
 	raw, err := os.ReadFile(workflowPath)
 	if err != nil {
@@ -240,6 +242,7 @@ func TestCIWorkflowShape(t *testing.T) {
 // git repository: a committed pointer under testdata must make the step exit
 // non-zero, while real binary content must pass.
 func TestCILFSDataIsReal(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not on PATH")
 	}
@@ -285,6 +288,7 @@ func TestCILFSDataIsReal(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			repo := t.TempDir()
 			file := filepath.Join(repo, filepath.FromSlash(tc.path))
 			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {

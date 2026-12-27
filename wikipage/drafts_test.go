@@ -1,12 +1,17 @@
 package wikipage
 
 import (
+	"bytes"
+	"errors"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/wikifs"
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
+	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -64,14 +69,14 @@ func TestTheBarCountsWhatIsLeft(t *testing.T) {
 		d.Review = map[string]any{"comments_open": 4, "suggestions": 3}
 	}})
 	r.draft("d1")
-	if got := r.text("wiki-status"); got != "2 errors · 1 signature missing · 3 suggestions" {
+	if got := r.text("wiki-status"); got != "2 errors · 1 signature missing · Suggestions to settle" {
 		t.Errorf("status = %q", got)
 	}
-	if got := strings.Join(draftStatus(wikifs.Draft{Error: "x"}), ""); got != "Not checked" {
+	if got := strings.Join(New(Options{}).draftStatus(wikifs.Draft{Error: "x"}), ""); got != "Not checked" {
 		t.Errorf("an unread draft says %q", got)
 	}
 	n := 0
-	got := strings.Join(draftStatus(wikifs.Draft{Errors: &n, Signatures: &wikifs.SignatureCounts{Needed: true}, Review: &wikifs.ReviewCounts{Unreadable: 1}}), ", ")
+	got := strings.Join(New(Options{}).draftStatus(wikifs.Draft{Errors: &n, Signatures: &wikifs.SignatureCounts{Needed: true}, Review: &wikifs.ReviewCounts{Unreadable: 1}}), ", ")
 	if got != "No errors, Signed, 1 unreadable review" {
 		t.Errorf("status = %q", got)
 	}
@@ -111,7 +116,7 @@ func TestRefusedPublishes(t *testing.T) {
 		{"invalid", map[string]any{"status": "invalid", "new_errors": []any{map[string]any{"path": "about.md", "message": "This links nowhere."}}}, "1 problem to fix", []string{"About us: This links nowhere."}},
 		{"unsigned", map[string]any{"status": "unsigned", "unsigned": []any{map[string]any{"path": "about.md", "missing": []any{"qa@x"}}}}, "1 page still to be signed", []string{"About us: waiting for qa@x"}},
 		{"unresolved", map[string]any{"status": "unresolved", "suggestions": []any{map[string]any{"path": "about.md", "count": 2}, map[string]any{"path": "guides/setup.md", "count": 0, "unreadable": true}}},
-			"suggested edits", []string{"About us: 2 suggestions", "Setup guide: its comments and suggestions could not be read, so there may be some"}},
+			"suggested edits", []string{"About us: suggested edits", "Setup guide: its comments and suggestions could not be read, so there may be some"}},
 		{"conflict", map[string]any{"status": "conflict", "files": []any{map[string]any{"path": "about.md"}}}, "also changed since", []string{"About us: changed on both sides"}},
 		{"moved", map[string]any{"status": "moved"}, "somebody saved to it", nil},
 		{"trunk_moved", map[string]any{"status": "trunk_moved"}, "Try again", nil},
@@ -138,7 +143,7 @@ func TestRefusedPublishes(t *testing.T) {
 	r.press("wiki-publish")
 	r.press("wiki-ask-ok")
 	r.until("the row", func() bool { return len(r.rows("wiki-notice-list")) == 1 })
-	r.row(r.widget("wiki-notice-list").(*inputs.Tree), "About us: 2 suggestions")
+	r.row(r.widget("wiki-notice-list").(*inputs.Tree), "About us: suggested edits")
 	r.showing("/about.md")
 	stop := r.refuse("draft.publish", http.StatusBadGateway, "NOT_ALLOWED", "publishers only")
 	r.press("wiki-publish")
@@ -152,7 +157,7 @@ func TestRefusedPublishes(t *testing.T) {
 }
 
 func TestDiscard(t *testing.T) {
-	r := open(t, setup{})
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Drafts["d1"].CreatorName = "Ada Moss" }})
 	r.draft("d1")
 	r.typeText("mine ")
 	r.menu("Discard this draft…")
@@ -166,7 +171,7 @@ func TestDiscard(t *testing.T) {
 	r.menu("Discard this draft…")
 	r.press("wiki-ask-ok")
 	r.until("the second question", func() bool {
-		return r.isOpen("wiki-ask-dialog") && strings.Contains(r.text("wiki-ask-body"), "ada@example.com")
+		return r.isOpen("wiki-ask-dialog") && strings.Contains(r.text("wiki-ask-body"), "was made by Ada Moss.")
 	})
 	stop()
 	r.press("wiki-ask-ok")
@@ -194,7 +199,7 @@ func TestDraftsDialog(t *testing.T) {
 		s.Pages["d1"]["about.md"] = doc("About us", "Changed.")
 		s.Drafts["d1"].Comments = "2026-12-21 ada: please look"
 		s.Pages["d2"] = map[string]string{}
-		s.Drafts["d2"] = &wikifake.Draft{Name: "Second", Creator: "bob@example.com", Errors: 1}
+		s.Drafts["d2"] = &wikifake.Draft{Name: "Second", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
 	}})
 	r.until("the drafts", func() bool { return r.p.draftsIn })
 	r.menu("Drafts…")
@@ -205,6 +210,9 @@ func TestDraftsDialog(t *testing.T) {
 	r.row(r.widget("wiki-drafts-list").(*inputs.Tree), "Second")
 	r.until("the other draft", func() bool { return r.text("wiki-drafts-name") == "Second" })
 	contains(t, "note", r.text("wiki-drafts-note"), "1 error")
+	if got := r.text("wiki-drafts-who"); !strings.HasPrefix(got, "Made by Bob Hale, ") || strings.Contains(got, "@") {
+		t.Errorf("who made it: %q", got)
+	}
 	r.until("its buttons", func() bool { return r.widget("wiki-drafts-discard").Bounds().W > 0 })
 	r.press("wiki-drafts-discard")
 	r.press("wiki-ask-ok")
@@ -214,13 +222,16 @@ func TestDraftsDialog(t *testing.T) {
 func TestHistoryDialog(t *testing.T) {
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		s.History = []map[string]any{
-			{"sha": "abc", "date": "2026-12-21T10:00:00Z", "message": "Second change\n\nMore", "diff": "-old\n+new"},
+			{"sha": "abc", "date": "2026-12-21T10:00:00Z", "author": "Ada Lovelace", "message": "Second change\n\nMore", "diff": "-old\n+new"},
 			{"sha": "def", "date": "2026-12-20T10:00:00Z", "message": "First change", "diff": "+old"}}
 	}})
 	r.showing("/_index.md")
 	r.menu("Page history…")
 	r.until("the log", func() bool { return len(r.rows("wiki-history-list")) == 2 })
-	contains(t, "message", r.text("wiki-history-message"), "Second change")
+	contains(t, "message", r.text("wiki-history-message"), "Second change", "2026-12-21 10:00 by Ada Lovelace")
+	if got := r.rows("wiki-history-list")[0]; got != "2026-12-21 10:00  Ada Lovelace · Second change" {
+		t.Errorf("the row says %q", got)
+	}
 	r.row(r.widget("wiki-history-list").(*inputs.Tree), "2026-12-20 10:00  First change")
 	contains(t, "message", r.text("wiki-history-message"), "First change")
 	r.press("wiki-history-close")
@@ -270,55 +281,197 @@ func TestSignaturesWithoutAProof(t *testing.T) {
 	}
 }
 
-// With one, pressing Sign asks, fetches a proof for that call, sends exactly
-// the caller's pages, and keeps nothing.
-func TestSigningTakesAFreshProofEachTime(t *testing.T) {
+// Somebody a page names whose account has no name learns that they cannot sign,
+// and is never asked to sign in again for it.
+func TestAnAccountWithoutANameCannotSign(t *testing.T) {
 	proofs := 0
-	fail := false
-	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) },
-		opts: Options{SigningProof: func(done func(string, error)) {
-			if fail {
-				done("", nil)
-				return
-			}
-			proofs++
-			done("proof-"+itoa(proofs), nil)
-		}}})
+	r := open(t, setup{opts: Options{SigningProof: func(func(string, error)) func() { proofs++; return nil }}, srv: func(s *wikifake.Server) {
+		s.Signs = signState(false)
+		s.Signs["cannot_sign"] = map[string]any{"reason": "no_name", "message": "your account has no name", "pages": []any{"about.md"}}
+	}})
 	r.draft("d1")
 	r.menu("Signatures…")
 	r.until("the state", func() bool { return r.visible("wiki-sign-view") })
+	contains(t, "note", r.text("wiki-sign-note"), "You cannot sign “About us”", "no name", "administrator")
+	sign := r.widget("wiki-signatures-sign").(*inputs.Button)
+	if sign.Enabled || r.visible("wiki-signatures-title") {
+		t.Error("the dialog offers to sign")
+	}
+	r.tap("wiki-signatures-sign")
+	r.p.sign()
+	if proofs != 0 || r.isOpen("wiki-ask-dialog") || len(r.srv.Requests("sign")) != 0 {
+		t.Error("the person was asked to sign in again")
+	}
+	// Another reason is told in the server's words; nobody waits for them: nothing is.
+	c := &wikifs.CannotSign{Reason: "other", Message: "the moon is full", Pages: []string{"/about.md"}}
+	contains(t, "another reason", r.p.cannotSign(wikifs.SignatureState{CannotSign: c}), "the moon is full")
+	c.Pages = nil
+	if got := r.p.cannotSign(wikifs.SignatureState{CannotSign: c}); got != "" {
+		t.Errorf("with nothing to sign: %q", got)
+	}
+}
+
+// prover is a host whose person signs in again when the test says so.
+type prover struct {
+	done    []func(string, error) // one for each time it was asked
+	stopped int
+}
+
+func (h *prover) options() Options {
+	return Options{SigningProof: func(done func(string, error)) func() {
+		h.done = append(h.done, done)
+		return func() { h.stopped++ }
+	}}
+}
+
+// signatures opens the dialog about a draft that waits for the person.
+func (r *rig) signatures() {
+	r.Helper()
+	r.draft("d1")
+	r.menu("Signatures…")
+	r.until("the state", func() bool { return r.visible("wiki-sign-view") })
+}
+
+// signs presses Sign and answers the question.
+func (r *rig) signs() {
+	r.Helper()
+	r.press("wiki-signatures-sign")
+	r.press("wiki-ask-ok")
+}
+
+func (r *rig) said(want string) {
+	r.Helper()
+	r.until("the words "+want, func() bool { return strings.Contains(r.text("wiki-sign-note"), want) })
+}
+
+// With one, pressing Sign asks, fetches a proof for that call, sends exactly
+// the caller's pages, and keeps nothing.
+func TestSigningTakesAFreshProofEachTime(t *testing.T) {
+	host := &prover{}
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
+	r.signatures()
 	r.press("wiki-signatures-sign")
 	contains(t, "question", r.text("wiki-ask-body"), "QA lead", "About us")
 	if strings.Contains(r.text("wiki-ask-body"), "Setup") {
 		t.Error("the question names a page that is not this person's to sign")
 	}
-	if proofs != 0 {
-		t.Fatal("a proof was fetched before the person confirmed")
-	}
 	r.press("wiki-ask-cancel")
-	if proofs != 0 || len(r.srv.Requests("sign")) != 0 {
-		t.Fatal("Cancel signed")
+	if len(host.done) != 0 || len(r.srv.Requests("sign")) != 0 {
+		t.Fatal("a proof was fetched before the person confirmed, or Cancel signed")
 	}
 	for i := 1; i <= 2; i++ {
-		r.press("wiki-signatures-sign")
-		r.press("wiki-ask-ok")
-		r.until("the signature", func() bool { return len(r.srv.Requests("sign")) == i && !r.p.review.signing })
-		req := r.srv.Requests("sign")[i-1]
-		if got := req.Header.Get(wikifs.SigningHeader); got != "proof-"+itoa(i) {
+		r.signs()
+		if len(host.done) != i {
+			t.Fatalf("%d proofs asked for, want %d", len(host.done), i)
+		}
+		contains(t, "note", r.text("wiki-sign-note"), "Sign in again in the window")
+		go host.done[i-1]("proof-"+itoa(i), nil) // it comes from another goroutine
+		r.said("You signed 1 page.")
+		reqs := r.srv.Requests("sign")
+		if len(reqs) != i {
+			t.Fatalf("%d calls, want %d", len(reqs), i)
+		}
+		if got := reqs[i-1].Header.Get(wikifs.SigningHeader); got != "proof-"+itoa(i) {
 			t.Errorf("call %d carried %q", i, got)
 		}
-		pages, _ := req.Body["pages"].([]any)
-		if len(pages) != 1 || pages[0].(map[string]any)["fingerprint"] != "v1:aa" || req.Body["title"] != "QA lead" {
-			t.Errorf("signed %v", req.Body)
+		pages, _ := reqs[i-1].Body["pages"].([]any)
+		if len(pages) != 1 || pages[0].(map[string]any)["fingerprint"] != "v1:aa" || reqs[i-1].Body["title"] != "QA lead" {
+			t.Errorf("signed %v", reqs[i-1].Body)
 		}
 	}
-	fail = true
-	r.press("wiki-signatures-sign")
-	r.press("wiki-ask-ok")
-	r.until("the refusal", func() bool { return strings.Contains(r.text("wiki-sign-note"), "Nothing was signed") })
+	r.signs()
+	host.done[2]("", errors.New("the browser blocked the window"))
+	r.said("Nothing was signed: the browser blocked the window.")
 	if len(r.srv.Requests("sign")) != 2 {
 		t.Error("signed without a proof")
 	}
+	stop := r.refuse("sign", http.StatusForbidden, "SIGNING_PROOF_EXPIRED", "the signing proof has expired")
+	defer stop()
+	r.signs()
+	host.done[3]("proof-4", nil)
+	r.said("Nothing was signed: too much time went by")
+}
+
+// After a signature the state is read again. Until it is there a press would be
+// about what has just changed, and the screen moves under the pointer when it comes:
+// the commands are off.
+func TestTheSignaturesWaitUntilTheyAreReadAgain(t *testing.T) {
+	host := &prover{}
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
+	r.signatures()
+	r.signs()
+	r.tap("wiki-signatures-sign") // not twice either
+	read, reads := make(chan struct{}), len(r.srv.Requests("signatures.state"))
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			if op == "signatures.state" {
+				<-read
+			}
+		}
+	})
+	host.done[0]("proof-1", nil)
+	r.until("the state to be asked for", func() bool { return len(r.srv.Requests("signatures.state")) > reads })
+	contains(t, "note", r.text("wiki-sign-note"), "You signed 1 page.")
+	for _, id := range []string{"wiki-signatures-sign", "wiki-signatures-withdraw", "wiki-signatures-request"} {
+		if r.widget(id).(*inputs.Button).Enabled {
+			t.Errorf("%s looks as if a press did something", id)
+		}
+		r.tap(id)
+		if r.isOpen("wiki-ask-dialog") {
+			t.Errorf("%s runs on the old state", id)
+			r.press("wiki-ask-cancel")
+		}
+	}
+	r.p.sign()
+	r.p.withdraw()
+	r.p.requestSignatures()
+	if r.isOpen("wiki-ask-dialog") {
+		t.Error("a command runs on the old state")
+	}
+	close(read)
+	r.said("You signed 1 page.")
+	r.signs()
+	if len(host.done) != 2 {
+		t.Errorf("%d proofs were asked for, want 2", len(host.done))
+	}
+}
+
+// The person can give up waiting, and what comes after that is dropped.
+func TestStopWaitingForTheSignIn(t *testing.T) {
+	host := &prover{}
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
+	r.signatures()
+	if r.visible("wiki-sign-stop") {
+		t.Error("there is something to stop before Sign")
+	}
+	r.signs()
+	r.press("wiki-sign-stop")
+	r.said("Nothing was signed.")
+	host.done[0]("late", nil)
+	r.signs() // it can start again
+	if host.stopped != 1 || len(r.srv.Requests("sign")) != 0 {
+		t.Errorf("stopped %d times, signed %d", host.stopped, len(r.srv.Requests("sign")))
+	}
+	// Another server or person ends it too.
+	r.p.Retarget(Binding{Endpoint: r.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u2"}})
+	host.done[1]("theirs", nil)
+	r.quiet(50 * time.Millisecond)
+	if host.stopped != 2 || len(r.srv.Requests("sign")) != 0 {
+		t.Errorf("somebody else's signature: stopped %d times, signed %d", host.stopped, len(r.srv.Requests("sign")))
+	}
+}
+
+// With the dialog closed a message says how the signature ended.
+func TestSigningGoesOnWithTheDialogClosed(t *testing.T) {
+	host := &prover{}
+	r := open(t, setup{srv: func(s *wikifake.Server) { s.Signs = signState(true) }, opts: host.options()})
+	r.signatures()
+	r.signs()
+	r.press("wiki-sign-close")
+	host.done[0]("proof-1", nil)
+	r.until("the message", func() bool { return r.note("wiki-sign").Text == "You signed 1 page." })
+	r.menu("Signatures…")
+	r.until("Sign to be on", func() bool { return r.widget("wiki-signatures-sign").(*inputs.Button).Enabled })
 }
 
 // servedStub is a host's drawing of one of the plugin's screens.
@@ -355,4 +508,76 @@ func TestServedViews(t *testing.T) {
 	r.press("wiki-drafts-close")
 	r.menu("Page history…")
 	r.until("the page's own screen", func() bool { return r.p.lookup("wiki-history-message") != nil && r.visible("wiki-history-view") })
+}
+
+// Two lists are on their way and the older answer comes last: it changes nothing.
+func TestAnOvertakenListOfDraftsIsDropped(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	first, held := make(chan struct{}), true
+	r.srv.With(func() {
+		r.srv.Hold = func(op string, _ map[string]any) {
+			wait := false
+			r.srv.With(func() { wait = held && op == "drafts.list"; held = held && !wait })
+			if wait {
+				<-first
+			}
+		}
+	})
+	asked := len(r.srv.Requests("drafts.list"))
+	r.p.loadDrafts()
+	r.until("the first question", func() bool { return len(r.srv.Requests("drafts.list")) == asked+1 })
+	r.srv.With(func() { r.srv.Drafts["d1"].Errors = 3 })
+	r.p.loadDrafts()
+	r.until("the second answer", func() bool { return r.text("wiki-status") == "3 errors" })
+	close(first)
+	r.quiet(100 * time.Millisecond)
+	if got := r.text("wiki-status"); got != "3 errors" {
+		t.Errorf("the older answer won: %q", got)
+	}
+}
+
+// Times show in the person's zone, whatever zone the server wrote them in.
+func TestTimes(t *testing.T) {
+	was := zone
+	zone = time.FixedZone("here", 2*3600)
+	t.Cleanup(func() { zone = was })
+	for in, want := range map[string]string{
+		"2026-12-25T22:37:38Z":      "2026-12-26 00:37",
+		"2026-12-25T18:39:53-04:00": "2026-12-26 00:39",
+		"yesterday":                 "yesterday",
+		"":                          "",
+	} {
+		if got := shortTime(in); got != want {
+			t.Errorf("%q shows as %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The bar shows the name of the draft that is open, not of the one before it.
+func TestTheBarNamesTheDraft(t *testing.T) {
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		s.Pages["d0"] = maps.Clone(s.Pages[""])
+		s.Drafts["d0"] = &wikifake.Draft{Name: "New season"}
+	}})
+	name := func() []byte {
+		r.frame()
+		surf := canvas.NewCPUSurface(r.w, r.h)
+		r.mw.DrawSurface(surf)
+		b := r.p.bar.pick.Bounds()
+		var out []byte
+		for y := b.Y; y < b.Y+b.H; y++ {
+			out = append(out, surf.Image().Pix[surf.Image().PixOffset(b.X, y):surf.Image().PixOffset(b.X+b.W, y)]...)
+		}
+		return out
+	}
+	r.draft("d0")
+	before := name()
+	r.p.sendPublish("d0")
+	r.until("the published pages", func() bool { return r.p.ref == "" && r.p.active != "" && len(r.p.drafts) == 1 })
+	name()
+	r.draft("d1") // in the same place of the list
+	if bytes.Equal(name(), before) {
+		t.Error("the bar still names the draft that was published")
+	}
 }

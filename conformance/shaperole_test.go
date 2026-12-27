@@ -3,6 +3,7 @@ package conformance
 import "testing"
 
 func TestCheckLiteralShapeRole_flagsLiteralNotShape(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		// A hardcoded role literal for each of the four roles → four findings.
 		"bad.go": "package w\n" +
@@ -45,6 +46,7 @@ func TestCheckLiteralShapeRole_flagsLiteralNotShape(t *testing.T) {
 }
 
 func TestCheckLiteralShapeRole_exemptionSuppresses(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"decoration.go": "package w\n" +
 			"import (\n" +

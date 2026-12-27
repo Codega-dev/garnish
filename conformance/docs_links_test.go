@@ -404,6 +404,7 @@ func docsSiblingMissing(root, target string) bool {
 // code are skipped. Historical documents carry exact per-file counts in
 // docsLinkBacklog; everything else must be clean.
 func TestDocsLinksResolve(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -451,6 +452,7 @@ func TestDocsLinksResolve(t *testing.T) {
 // TestDocsLinksResolveSelfTest proves the scanner reports a broken link and a
 // broken anchor.
 func TestDocsLinksResolveSelfTest(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	mustWrite := func(rel, content string) {
 		t.Helper()

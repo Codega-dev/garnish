@@ -108,7 +108,7 @@ func TestCollabChannel(t *testing.T) {
 		{"host", func(path string) string { return "draft7." + path }, "draft7./a.md"},
 		{"empty answer", func(string) string { return "" }, "doc./a.md"},
 	} {
-		if got := channels(tc.hook); len(got) != 1 || got[0] != tc.want {
+		if got := channels(tc.hook); len(got) != 1 || got[0] != collab.ChannelName(tc.want) {
 			t.Errorf("%s: channels = %q, want [%s]", tc.name, got, tc.want)
 		}
 	}
@@ -463,10 +463,12 @@ func TestSaveAllWithoutABatcherSavesEachTab(t *testing.T) {
 type fetchFS struct {
 	*files.MemFS
 	blobs   map[string][]byte
+	asked   [][]string
 	deliver func()
 }
 
-func (f *fetchFS) FetchDocRelativeAsync(_ context.Context, _ string, _ []string, done func(map[string][]byte)) {
+func (f *fetchFS) FetchDocRelativeAsync(_ context.Context, _ string, refs []string, done func(map[string][]byte)) {
+	f.asked = append(f.asked, refs)
 	f.deliver = func() { done(f.blobs) }
 }
 

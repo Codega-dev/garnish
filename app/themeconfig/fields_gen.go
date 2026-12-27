@@ -1370,6 +1370,8 @@ func resolveEditorStylesStylePtr(v *theme.EditorStyles, segs []stylePathSegment)
 		return nil, false
 	case "BlockquoteBar":
 		return nil, false
+	case "CardShape":
+		return nil, false
 	case "DiagError":
 		return nil, false
 	case "DiagWarning":

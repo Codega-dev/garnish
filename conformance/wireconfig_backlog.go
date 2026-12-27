@@ -21,7 +21,7 @@ package conformance
 // scanned like any other code and listed by their exact counts below.
 var wireConfigBacklog = map[string]int{
 	"cards/refscreens/adminsettings/members.go": 1,
-	"cards/access_request.go":                   5,
+	"cards/access_request.go":                   4,
 	"cards/bind_filter_panel.go":                5,
 	"cards/bind_row.go":                         7,
 	"cards/bind_source_panel.go":                2,
@@ -44,6 +44,5 @@ var wireConfigBacklog = map[string]int{
 	"pages/settings.go":            2,
 	"pages/training.go":            3,
 	"pages/uml.go":                 2,
-	"pages/wiki.go":                1,
 	"pages/workflow.go":            2,
 }

@@ -1,9 +1,12 @@
 package gqlsource
 
 import (
+	"context"
+
 	"example.com/garnish/internal/testwait"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +36,20 @@ func drainOnce(t *testing.T, s *RecordSource, changes *int, want int) {
 	s.Poll()
 }
 
+// recordServer is gqlServer plus an answer for the `_access` probe the
+// source now runs before its first fetch: these fakes have no `_access`
+// field, so the probe reports a row type without one and the fetch stays the
+// plain query the tests were written against.
+func recordServer(t *testing.T, respond func(*http.Request, gqlRequest) (string, int)) *httptest.Server {
+	t.Helper()
+	return gqlServer(t, func(r *http.Request, req gqlRequest) (string, int) {
+		if strings.Contains(req.Query, "__type") {
+			return `{"data":{"__type":{"fields":[]}}}`, 200
+		}
+		return respond(r, req)
+	})
+}
+
 // countChanges subscribes a counter to the source's Changes publisher.
 func countChanges(s *RecordSource) *int {
 	n := 0
@@ -43,7 +60,7 @@ func countChanges(s *RecordSource) *int {
 // The happy path end to end: point the source at an id, and after a Poll the
 // row is readable and one change has fired so the bound fields re-apply.
 func TestRecordSource_FetchesTheRowAndPublishesOneChange(t *testing.T) {
-	srv := gqlServer(t, func(r *http.Request, req gqlRequest) (string, int) {
+	srv := recordServer(t, func(r *http.Request, req gqlRequest) (string, int) {
 		if got := req.Variables["id"]; got != "t-1" {
 			t.Errorf("query ran for id %v, want t-1", got)
 		}
@@ -71,7 +88,7 @@ func TestRecordSource_FetchesTheRowAndPublishesOneChange(t *testing.T) {
 func TestRecordSource_ResolvesTheAPIKeyPerRequest(t *testing.T) {
 	var seen []string
 	var mu sync.Mutex
-	srv := gqlServer(t, func(r *http.Request, req gqlRequest) (string, int) {
+	srv := recordServer(t, func(r *http.Request, req gqlRequest) (string, int) {
 		mu.Lock()
 		seen = append(seen, r.Header.Get("Authorization"))
 		mu.Unlock()
@@ -100,7 +117,7 @@ func TestRecordSource_ResolvesTheAPIKeyPerRequest(t *testing.T) {
 // the worst possible outcome, since it looks like live data.
 func TestRecordSource_MissingRowClearsAndPublishes(t *testing.T) {
 	body := recordJSON("tickets", `{"id":"t-1","title":"Dropdown hangs"}`)
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) { return body, 200 })
+	srv := recordServer(t, func(*http.Request, gqlRequest) (string, int) { return body, 200 })
 	s := NewRecord(RecordConfig{Endpoint: srv.URL, Query: "tickets", Fields: []string{"title"}})
 	changes := countChanges(s)
 
@@ -121,7 +138,7 @@ func TestRecordSource_MissingRowClearsAndPublishes(t *testing.T) {
 // rather than blanking every field because the network blipped.
 func TestRecordSource_FailedFetchKeepsTheLastRow(t *testing.T) {
 	fail := false
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := recordServer(t, func(*http.Request, gqlRequest) (string, int) {
 		if fail {
 			return `{"errors":[{"message":"boom"}]}`, 200
 		}
@@ -167,7 +184,7 @@ func TestRecordSource_FailedFetchKeepsTheLastRow(t *testing.T) {
 func TestRecordSource_LateResponseForAnAbandonedIDIsDropped(t *testing.T) {
 	release := make(chan struct{})
 	var once sync.Once
-	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+	srv := recordServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
 		if req.Variables["id"] == "a" {
 			<-release // hold the first request open until "b" has landed
 			return recordJSON("tickets", `{"id":"a","title":"the row we left"}`), 200
@@ -200,7 +217,7 @@ func TestRecordSource_LateResponseForAnAbandonedIDIsDropped(t *testing.T) {
 // land in. It must publish, so the fields blank rather than keeping the last
 // row's values.
 func TestRecordSource_ClearingPublishesTheBlankState(t *testing.T) {
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := recordServer(t, func(*http.Request, gqlRequest) (string, int) {
 		return recordJSON("tickets", `{"id":"t-1","title":"Dropdown hangs"}`), 200
 	})
 	s := NewRecord(RecordConfig{Endpoint: srv.URL, Query: "tickets", Fields: []string{"title"}})
@@ -225,7 +242,7 @@ func TestRecordSource_ClearingPublishesTheBlankState(t *testing.T) {
 func TestRecordSource_SameIDDoesNotRefetchButReloadDoes(t *testing.T) {
 	var mu sync.Mutex
 	requests := 0
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := recordServer(t, func(*http.Request, gqlRequest) (string, int) {
 		mu.Lock()
 		requests++
 		mu.Unlock()
@@ -269,7 +286,7 @@ func TestRecordSource_SameIDDoesNotRefetchButReloadDoes(t *testing.T) {
 func TestRecordSource_FetchWithNoIDNeverHitsTheServer(t *testing.T) {
 	var mu sync.Mutex
 	requests := 0
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := recordServer(t, func(*http.Request, gqlRequest) (string, int) {
 		mu.Lock()
 		requests++
 		mu.Unlock()
@@ -298,7 +315,7 @@ func TestRecordSource_FetchWithNoIDNeverHitsTheServer(t *testing.T) {
 // stashing the row, a write-back patch — must not be editing the source's own
 // state behind its back.
 func TestRecordSource_RowIsACopy(t *testing.T) {
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := recordServer(t, func(*http.Request, gqlRequest) (string, int) {
 		return recordJSON("tickets", `{"id":"t-1","title":"Dropdown hangs"}`), 200
 	})
 	s := NewRecord(RecordConfig{Endpoint: srv.URL, Query: "tickets", Fields: []string{"title"}})
@@ -320,7 +337,7 @@ func TestRecordSource_RowIsACopy(t *testing.T) {
 func TestRecordSource_RelationPathNestsInTheQueryAndReadsBackOut(t *testing.T) {
 	var mu sync.Mutex
 	var query string
-	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+	srv := recordServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
 		mu.Lock()
 		query = req.Query
 		mu.Unlock()
@@ -339,5 +356,65 @@ func TestRecordSource_RelationPathNestsInTheQueryAndReadsBackOut(t *testing.T) {
 	}
 	if v := RecordValue(s.Row(), "owner.name"); v != "Ada" {
 		t.Errorf("RecordValue(owner.name) = %v, want Ada", v)
+	}
+}
+
+// A row type carrying `_access` is selected with it; one without stays the
+// plain query. The probe answer is remembered per source.
+func TestRecordSource_SelectsAccessOnlyWhenRowTypeHasIt(t *testing.T) {
+	var mu sync.Mutex
+	var queries []string
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		mu.Lock()
+		queries = append(queries, req.Query)
+		mu.Unlock()
+		if strings.Contains(req.Query, "__type") {
+			return `{"data":{"__type":{"fields":[{"name":"_access"}]}}}`, 200
+		}
+		return recordJSON("tickets", `{"id":"t-1","title":"T","_access":{"writable":["title"],"delete":true,"moves":[]}}`), 200
+	})
+	s := NewRecord(RecordConfig{Endpoint: srv.URL, Query: "tickets", Fields: []string{"title"}})
+	changes := countChanges(s)
+	s.SetID("t-1")
+	drainOnce(t, s, changes, 1)
+	s.Reload()
+	drainOnce(t, s, changes, 2)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queries) != 3 {
+		t.Fatalf("%d requests = %v, want probe + 2 fetches", len(queries), queries)
+	}
+	for _, q := range queries[1:] {
+		if !strings.Contains(q, "_access { writable delete moves }") {
+			t.Errorf("fetch query %q does not select _access", q)
+		}
+	}
+	if acc, ok := AccessOf(s.Row()); !ok || len(acc.Writable) != 1 || acc.Writable[0] != "title" || !acc.Delete {
+		t.Errorf("Row _access decoded as %+v, ok=%v", acc, ok)
+	}
+}
+
+// Update sends the generic update<T> mutation with the caller's fields.
+func TestRecordSource_UpdateSendsUpdateMutation(t *testing.T) {
+	var gotQuery string
+	var gotVars map[string]any
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		gotQuery, gotVars = req.Query, req.Variables
+		return `{"data":{"updateTickets":{"id":"t-1"}}}`, 200
+	})
+	s := NewRecord(RecordConfig{Endpoint: srv.URL, Query: "tickets"})
+	if err := s.Update(context.Background(), "t-1", map[string]any{"assigneeId": "u-9"}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if !strings.Contains(gotQuery, "mutation($id: ID!, $input: TicketsUpdateInput!){ updateTickets(id: $id, input: $input){ id } }") {
+		t.Errorf("mutation = %q", gotQuery)
+	}
+	if gotVars["id"] != "t-1" {
+		t.Errorf("id var = %v, want t-1", gotVars["id"])
+	}
+	in, _ := gotVars["input"].(map[string]any)
+	if in["assigneeId"] != "u-9" || len(in) != 1 {
+		t.Errorf("input = %v, want only assigneeId", gotVars["input"])
 	}
 }

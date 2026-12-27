@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,9 @@ type boardFake struct {
 	ticketsQueries []string
 	// updates records every updateTickets input.
 	updates []map[string]any
+	// assignees holds the accepted assignee changes by ticket id, which the
+	// by-id query answers with.
+	assignees map[string]string
 	// extrasQueries records every board extras request (tiers and
 	// children, ticketboard.Extras).
 	extrasQueries []boardRequest
@@ -53,6 +57,10 @@ type boardFake struct {
 	// closed, so a test can apply the saved layout before the states
 	// arrive.
 	statesGate chan struct{}
+	// ticketsGate, when non-nil, holds the tickets list answer until
+	// closed, so a test can watch the board while its first load is in
+	// flight.
+	ticketsGate chan struct{}
 	// unscopedRow, when set, makes a tickets request with no lane scope
 	// (no stateId clause, as the page sends before the states arrive)
 	// also return t9, a ticket no lane collects — the extra rows a real
@@ -193,10 +201,13 @@ func (f *boardFake) answer(req boardRequest) any {
 	case strings.Contains(q, "query BoardExtras"):
 		return f.extras(req)
 	case strings.Contains(q, "ticketsByID"):
-		return map[string]any{"data": map[string]any{"ticketsByID": nil}}
+		return map[string]any{"data": map[string]any{"ticketsByID": f.ticketByID(req)}}
 	case strings.Contains(q, "__schema"):
 		return json.RawMessage(boardSchemaRoot())
 	case strings.Contains(q, "__type"):
+		if strings.Contains(q, "fields { name }") {
+			return json.RawMessage(`{"data":{"__type":{"fields":[{"name":"id"},{"name":"_access"}]}}}`)
+		}
 		return json.RawMessage(boardSchemaTypes())
 	case strings.Contains(q, "workflowTransitions"):
 		return f.transitions(req)
@@ -215,6 +226,9 @@ func (f *boardFake) answer(req boardRequest) any {
 	case strings.Contains(q, "updateTickets"):
 		return f.update(req)
 	case strings.Contains(q, "query Page("):
+		if f.ticketsGate != nil {
+			<-f.ticketsGate
+		}
 		f.mu.Lock()
 		f.ticketsQueries = append(f.ticketsQueries, q)
 		unscoped := f.unscopedRow && !strings.Contains(q, "stateId:")
@@ -271,6 +285,64 @@ func boardExtrasQueries(fake *boardFake) []boardRequest {
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	return append([]boardRequest(nil), fake.extrasQueries...)
+}
+
+// ticketByID answers the header record's by-id query for the board's held
+// rows, carrying the anchor the header renders (title, state, people) and
+// the `_access` the record source probes for. Returns nil for an id the
+// board does not hold.
+func (f *boardFake) ticketByID(req boardRequest) any {
+	id, _ := req.Variables["id"].(string)
+	for _, r := range boardRows(f.currentNow()) {
+		if r["id"] != id {
+			continue
+		}
+		stateID, _ := r["stateId"].(string)
+		state, _ := r["state"].(map[string]any)
+		assigneeID, _ := r["assigneeId"].(string)
+		assignee, _ := r["assignee"].(map[string]any)
+		ownerID := assigneeID
+		f.mu.Lock()
+		if to, ok := f.assignees[id]; ok {
+			assigneeID = to
+		}
+		f.mu.Unlock()
+		owner := assignee
+		if assignee == nil {
+			owner = map[string]any{"name": "", "email": ""}
+		}
+		if assignee == nil {
+			assignee = map[string]any{"name": "", "email": ""}
+		}
+		return map[string]any{
+			"id": id, "kind": r["kind"], "title": r["title"],
+			"stateId": stateID,
+			"state": map[string]any{
+				"name": state["name"], "description": boardStateDescription(stateID),
+			},
+			"assigneeId":  assigneeID,
+			"assignee":    map[string]any{"name": assignee["name"], "email": ""},
+			"ownerUserId": ownerID,
+			"ownerUser":   map[string]any{"name": owner["name"], "email": ""},
+			"_access": map[string]any{
+				"writable": []any{"assigneeId", "ownerUserId", "stateId"},
+				"delete":   false,
+				"moves":    []any{"st-working", "st-done-task"},
+			},
+		}
+	}
+	return nil
+}
+
+func boardStateDescription(stateID string) string {
+	for _, st := range boardStates() {
+		if st["id"] == stateID {
+			if d, ok := st["description"].(string); ok {
+				return d
+			}
+		}
+	}
+	return ""
 }
 
 // boardSchemaRoot declares the tickets list query with a filter and an
@@ -425,7 +497,19 @@ func (f *boardFake) update(req boardRequest) any {
 	}
 	f.updates = append(f.updates, input)
 	if f.refuseMoves {
+		if in, ok := req.Variables["input"].(map[string]any); ok {
+			if _, isAssignee := in["assigneeId"]; isAssignee {
+				return map[string]any{"errors": []any{map[string]any{"message": "assigneeId is not writable for this ticket"}}}
+			}
+		}
 		return map[string]any{"errors": []any{map[string]any{"message": f.refuseErr}}}
+	}
+	if to, ok := input["assigneeId"].(string); ok {
+		if f.assignees == nil {
+			f.assignees = map[string]string{}
+		}
+		id, _ := req.Variables["id"].(string)
+		f.assignees[id] = to
 	}
 	return map[string]any{"data": map[string]any{"updateTickets": map[string]any{"id": "t4"}}}
 }
@@ -693,6 +777,60 @@ func TestBoard_DesignerTreeHoldsNoWiring(t *testing.T) {
 	}
 	if kb.HasSavedFilterStore() {
 		t.Error("designer tree has a saved-filter store; wiring belongs in wireBoard, not Build")
+	}
+}
+
+// TestBoard_LanesLoadUntilTicketsAnswer: with the tickets reply held,
+// once the lanes exist and the board has appeared, no lane shows a
+// "No cards" label and every lane's body holds the two loading
+// placeholders; after the reply is released and the page pumped, no
+// lane has a loading placeholder and the reply's ticket is in the lane
+// that collects its state.
+func TestBoard_LanesLoadUntilTicketsAnswer(t *testing.T) {
+	fake := newBoardFake(t)
+	fake.ticketsGate = make(chan struct{})
+	board := newBoardWithFake(t, fake)
+	kb := boardKanban(t, board)
+
+	pumpBoard(t, board, "show default lanes", func() bool {
+		return len(kb.Columns()) == 4
+	})
+	// newBoardWithFake fired Appear, so the board is in flight on its
+	// first load: the held tickets reply has not answered yet.
+	pumpBoard(t, board, "show loading lanes", func() bool {
+		for _, col := range kb.Columns() {
+			lane := "Board1.col." + string(col.Key)
+			if core.FindByID(board, lane+".colempty") != nil {
+				return false
+			}
+			body, _ := core.FindByID(board, lane+".colbody").(core.Widget)
+			if body == nil {
+				return false
+			}
+			for i := 0; i < 2; i++ {
+				if core.FindByID(body, lane+".colload."+strconv.Itoa(i)) == nil {
+					return false
+				}
+			}
+		}
+		return true
+	})
+	if len(kb.Cards()) != 0 {
+		t.Fatalf("cards = %d while the tickets reply is held, want none", len(kb.Cards()))
+	}
+
+	close(fake.ticketsGate)
+	pumpBoard(t, board, "serve the reply's cards", func() bool {
+		for _, col := range kb.Columns() {
+			if core.FindByID(board, "Board1.col."+string(col.Key)+".colload.0") != nil {
+				return false
+			}
+		}
+		return len(kb.ColumnCards("working")) == 2
+	})
+	// t2 is a working ticket: its tile is in the Working lane.
+	if core.FindByID(board, "Board1.card.working.t2") == nil {
+		t.Error("tile for t2 not in the working lane after the reply")
 	}
 }
 
@@ -1116,8 +1254,8 @@ func TestBoard_ClickOpensTicketDialog(t *testing.T) {
 		if tk.currentID != "t2" || tk.ticketChat.TicketID() != "t2" {
 			t.Fatalf("round %d: dialog shows %q, thread %q, want t2", round, tk.currentID, tk.ticketChat.TicketID())
 		}
-		if l, _ := core.FindByID(tk.host, "ticket-detail-state").(*inputs.Label); l == nil || !strings.HasPrefix(l.Text, "State: ") {
-			t.Errorf("round %d: no state line in the dialog", round)
+		if st, _ := core.FindByID(tk.host, "ticket-detail-state").(*inputs.ComboBox); st == nil || st.RenderValue == nil || st.RenderValue(nil) != "Working" {
+			t.Errorf("round %d: dialog state picker does not show Working", round)
 		}
 		b := tk.dlg.Bounds()
 		if b.X <= 0 || b.Y <= 0 || b.X+b.W >= 1400 || b.Y+b.H >= 860 {

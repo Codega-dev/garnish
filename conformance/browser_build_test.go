@@ -117,26 +117,11 @@ func browserEnv() []string {
 // fails on any banned one. It compiles nothing, so it runs under -short and
 // the gate runs it on every change.
 func TestBrowserBuildDeps(t *testing.T) {
-	root := browserModuleRoot(t)
-	// The -modfile flag goes after the subcommand (go list -modfile=…);
-	// before it the go command rejects it and prints its help.
-	args := append([]string{"list"}, browserModfileFlag(t, root)...)
-	args = append(args, browserTagFlags(t, root)...)
-	args = append(args, "-deps", "./cmd/garnish")
-	cmd := exec.Command("go", args...)
-	cmd.Dir = root
-	cmd.Env = browserEnv()
-	out, err := cmd.Output()
-	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			t.Fatalf("go list -deps ./cmd/garnish: %v\n%s", err, ee.Stderr)
-		}
-		t.Fatalf("go list -deps ./cmd/garnish: %v", err)
-	}
+	t.Parallel()
 	var banned []string
-	for _, dep := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if reason, ok := bannedBrowserDeps[strings.TrimSpace(dep)]; ok {
-			banned = append(banned, dep+": "+reason)
+	for _, p := range browserPackages(t) {
+		if reason, ok := bannedBrowserDeps[p.ImportPath]; ok {
+			banned = append(banned, p.ImportPath+": "+reason)
 		}
 	}
 	if len(banned) > 0 {
@@ -147,6 +132,7 @@ func TestBrowserBuildDeps(t *testing.T) {
 // TestBrowserBuildCompiles type-checks everything the browser build links
 // for js/wasm. Skipped under -short; it runs only in a full `go test ./...`.
 func TestBrowserBuildCompiles(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("skipped in -short: type-checks the whole browser build")
 	}

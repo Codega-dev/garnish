@@ -39,6 +39,7 @@ func garnishFixtureRoot(t *testing.T, files map[string]string, listed ...string)
 // are the ones DefaultConfig lists for garnish (widgets, cards, pages and the
 // app/ UI packages); cmd, conformance and scripts are covered by the walk.
 func TestReflectRuleCoversEveryGarnishDirectory(t *testing.T) {
+	t.Parallel()
 	cfg := garnishFixtureRoot(t, map[string]string{
 		// A listed root.
 		"app/bad.go":     "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
@@ -94,6 +95,7 @@ func TestReflectRuleCoversEveryGarnishDirectory(t *testing.T) {
 // the shapes the rule must not read — a test file, testdata, a hidden
 // directory, and the word in a comment.
 func TestReflectRuleSkipsTestFilesTestdataAndComments(t *testing.T) {
+	t.Parallel()
 	cfg := garnishFixtureRoot(t, map[string]string{
 		// A test file is not shipped, so it is not checked.
 		"app/ok_test.go": "package app\nimport \"reflect\"\nvar _ = reflect.DeepEqual(1, 1)\n",
@@ -115,6 +117,7 @@ func TestReflectRuleSkipsTestFilesTestdataAndComments(t *testing.T) {
 // applies: `*_mut.go` and `*_mut_<op>.go` are temporary defect carriers for
 // live adjudication, so a reflect import in one is not reported.
 func TestReflectRuleSkipsReviewMutants(t *testing.T) {
+	t.Parallel()
 	cfg := garnishFixtureRoot(t, map[string]string{
 		"app/chip_mut.go":           "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
 		"app/chip_mut_swap.go":      "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
@@ -138,6 +141,7 @@ func TestReflectRuleSkipsReviewMutants(t *testing.T) {
 // TestNoRuntimeReflectHasNoExemption pins the decision on the record: the rule
 // takes no exemption, so an entry naming one of its files changes nothing.
 func TestNoRuntimeReflectHasNoExemption(t *testing.T) {
+	t.Parallel()
 	cfg := garnishFixtureRoot(t, map[string]string{
 		"app/bad.go": "package app\nimport \"reflect\"\nvar _ = reflect.TypeOf(0)\n",
 	}, "app")

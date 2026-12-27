@@ -48,10 +48,10 @@ var exemptionCeiling = map[string]int{
 const (
 	customSpacingLenCeiling = 2
 
-	handComposeBacklogLenCeiling         = 8
-	handComposeBacklogSumCeiling         = 20
-	handComposeFindingsBacklogLenCeiling = 68
-	handComposeFindingsBacklogSumCeiling = 222
+	handComposeBacklogLenCeiling         = 4
+	handComposeBacklogSumCeiling         = 13
+	handComposeFindingsBacklogLenCeiling = 64
+	handComposeFindingsBacklogSumCeiling = 215
 )
 
 // actualShrinkSizes reads the live shrink-only lists into the same key
@@ -130,6 +130,7 @@ func ceilingProblems(actual, ceiling map[string]int) (problems, notes []string) 
 // and smaller fails telling the reader to lower the number (a note is not
 // enough). Reads the live tree and writes nothing; no theme, env or cwd.
 func TestCeilingsEqualCounts(t *testing.T) {
+	t.Parallel()
 	problems, _ := ceilingProblems(actualShrinkSizes(), ceilingSizes())
 	for _, p := range problems {
 		t.Error(p)
@@ -143,6 +144,7 @@ func TestCeilingsEqualCounts(t *testing.T) {
 // ceiling passes quietly, one over fails naming the list, under fails telling
 // the reader to lower the ceiling, and a list with no ceiling entry fails.
 func TestCeilingProblems(t *testing.T) {
+	t.Parallel()
 	t.Run("at ceiling passes", func(t *testing.T) {
 		problems, notes := ceilingProblems(
 			map[string]int{"handComposeBacklog.len": 8},

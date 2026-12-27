@@ -30,7 +30,8 @@ type Options struct {
 	// Notify shows the page's passing messages.
 	Notify notify.Func
 	// ChatPanel builds the panel of the "Ask the wiki" drawer, the first time it
-	// is opened. Nil hides the button.
+	// is opened, and again after another person signed in. Nil hides the button.
+	// OfferChat changes it later.
 	ChatPanel func() core.Widget
 	// Routes gives every page an address. Nil means pages have none.
 	Routes *Routes
@@ -39,9 +40,14 @@ type Options struct {
 	// own version of that screen, which has the same fields and buttons.
 	ServedView func(kind, source string, commands map[string]func()) (ServedView, error)
 	// SigningProof has the person sign in again and answers the proof
-	// (POST /auth/sign/... on the server). It is called each time they press
-	// Sign, and the proof is used for that one call. Nil leaves Sign disabled.
-	SigningProof func(done func(proof string, err error))
+	// (POST /auth/sign/... on the server; signin.Prove does it). It is called each
+	// time they press Sign, and the proof is used for that one call. The error is
+	// for the person: it follows "Nothing was signed: ". cancel gives up waiting,
+	// for the button that lets them. Nil leaves Sign disabled.
+	SigningProof func(done func(proof string, err error)) (cancel func())
+	// App names the application, in lower case: what a person chose is kept under it
+	// (app/userstore). "" is "garnish".
+	App string
 	// SaveFile stores a file the person asked for. Nil asks where to save it on
 	// the desktop and downloads it in the browser.
 	SaveFile func(name string, data []byte, done func(error))
@@ -61,7 +67,8 @@ type Routes struct {
 	// wiki; Router is not used then.
 	Prefix string
 	// Router is the application's router. The page registers Prefix on it and
-	// leaves every other address alone. Required with a Prefix.
+	// leaves every other address alone. Required with a Prefix. The page must be
+	// in one of the router's pages to have its address shown.
 	Router *nav.Router
 	// Raise brings the wiki to the front when an address opens a page of it.
 	Raise func()

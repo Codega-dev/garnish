@@ -6,7 +6,6 @@ import (
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/action"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/theme"
@@ -39,12 +38,14 @@ func (s *MainPage) wireProjectSwitch(notifyFn notify.Func) {
 	s.commands.Declare(action.Action{ID: "project.open", Label: "Open Project…"})
 	_, _ = s.commands.Handle(nil, "project.open", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
 		continueOpen := func() {
-			if s.filesPage != nil {
-				s.filesPage.docs.CloseAllEditors()
-			}
-			if s.designer != nil {
-				s.designer.PromptOpenProject(notifyFn)
-			}
+			s.leaveWiki(func() {
+				if s.filesPage != nil {
+					s.filesPage.docs.CloseAllEditors()
+				}
+				if s.designer != nil {
+					s.designer.PromptOpenProject(notifyFn)
+				}
+			})
 		}
 		if s.filesPage != nil && s.filesPage.docs.HasUnsavedChanges() {
 			s.confirmSwitchProjectEditors(continueOpen)
@@ -103,16 +104,17 @@ func (s *MainPage) confirmSwitchProjectEditors(continueOpen func()) {
 }
 
 // applyProjectServer retargets server-bound state after a switch
-// completes: it binds the process to dir's server, repoints the wiki page,
-// and rebinds the file explorer backend (its editor tabs were closed by
+// completes: it binds the process to dir's server, repoints the Wiki page
+// (whose tabs stay when the server is the same; the open flow asked about unsaved
+// text), and rebinds the file explorer backend (its editor tabs were closed by
 // the open flow; when any survive — e.g. a direct OpenProject call — the
 // backend stays put and a toast says so instead of silently writing to the
 // wrong server).
 func (s *MainPage) applyProjectServer(dir string, notifyFn notify.Func) {
 	gql.SetProjectDir(dir)
 	url := gql.CurrentServerURL()
-	if wiki, ok := core.FindByID(s, "wiki").(*Wiki); ok && wiki != nil {
-		wiki.Retarget(gql.ClientFromAppSettings())
+	if s.wikiPage != nil {
+		s.wikiPage.Retarget(gql.ClientFromAppSettings())
 	}
 	if s.filesPage != nil {
 		if len(s.filesPage.docs.OpenPaths()) == 0 {

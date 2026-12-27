@@ -28,6 +28,7 @@ type P struct{}
 // integers are not role values, and refscreens reference screens stays out of
 // scope.
 func TestNamedSpacingFlagsRoleValues(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"gap.go": "package w\n" +
 			"import \"github.com/ricochet2200/glimmer/layout\"\n" +
@@ -110,6 +111,7 @@ func TestNamedSpacingFlagsRoleValues(t *testing.T) {
 // on an entry above the count, and on an entry whose file is clean or
 // missing — then runs the same comparison against the real tree.
 func TestNamedSpacingBacklogShrinkOnly(t *testing.T) {
+	t.Parallel()
 	always := func(string) bool { return true }
 	never := func(string) bool { return false }
 

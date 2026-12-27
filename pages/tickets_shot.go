@@ -85,7 +85,10 @@ func shotTaskRowJSON() string {
 		"objective":     "The detail column sits beside the list and shows the ticket's state, what it waits for, its plan runs and its comments.",
 		"acceptance":    "1. the list and the column share the page's selection\n2. the state and waiting lines read from the workflow\n3. the shot is committed",
 		"description":   shotTaskDescription,
+		"ownerUserId":   "u-rick",
 		"ownerUser":     map[string]any{"name": "Rick", "email": "rick@example.com"},
+		"assigneeId":    "u-rick",
+		"assignee":      map[string]any{"name": "Rick", "email": "rick@example.com"},
 		"createdAt":     "2026-10-27T09:40:00Z",
 		"updatedAt":     "2026-12-10T16:05:00Z",
 		"blockedReason": "",
@@ -174,6 +177,10 @@ func shotTaskServer() *httptest.Server {
 			fmt.Fprint(w, `{"data":{"__type":null}}`)
 		case strings.Contains(req.Query, "tasksByID"):
 			_, _ = io.WriteString(w, shotTaskRowJSON())
+		case strings.Contains(req.Query, "users("):
+			// The header's Assignee and Owner pickers read their
+			// options from the users list, so the shot serves it.
+			_, _ = io.WriteString(w, `{"data":{"users":[{"id":"u-rick","name":"Rick","email":"rick@example.com"},{"id":"u-grace","name":"Grace","email":"grace@example.com"}]}}`)
 		default:
 			fmt.Fprint(w, `{"data":{}}`)
 		}
@@ -192,12 +199,25 @@ func shotDetailSettled(d *cards.TicketDetails) bool {
 }
 
 // TicketsDetailShot is the Tickets page with static rows and one open Task
-// selected: the detail column beside the list with its state line, waiting
-// line, Runs table above the body, Comments heading the thread, and the
+// selected: the detail column beside the list, its header with the title and
+// the State, Assignee and Owner inputs, the state's description and waiting
+// line, the Runs table above the body, Comments heading the thread, and the
 // ticket's fetched fields and description loaded from a local server. It goes
 // through the page's own selection and the panel's own setters; only the
 // network is replaced by local servers.
 func TicketsDetailShot() core.Widget {
+	return ticketsDetailShot(false)
+}
+
+// TicketsDetailReadShot is TicketsDetailShot for a person whose `_access`
+// gives the selected ticket no writable fields and no moves: the header
+// still shows the title, the state's description and the waiting line, but
+// State, Assignee and Owner all sit at read access.
+func TicketsDetailReadShot() core.Widget {
+	return ticketsDetailShot(true)
+}
+
+func ticketsDetailShot(readOnly bool) core.Widget {
 	TicketViewSource = nil
 	ticketChatAutoConnect = false
 	page := NewTickets()
@@ -206,22 +226,47 @@ func TicketsDetailShot() core.Widget {
 	page.ticketTransitions = gqlsource.NewTransitionOptions(srv.URL, "", srv.Client())
 
 	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
-	tree.SetSource(nil)
 	// Columns: Type (headerless kind icon, from Label), Name, Assignee,
-	// Owner, State, Created At.
-	row := func(id, kind, title, state, stateName, desc string) *inputs.TreeNode {
-		return &inputs.TreeNode{Label: kind,
-			Texts: []string{kind, title, "", "Rick", state, "2026-10-27"},
-			Record: map[string]any{"id": id, "kind": kind, "title": title, "description": desc,
-				"stateId": "s-" + stateName, "state": map[string]any{"name": stateName}}}
+	// Owner, State, Created At. The rows are data, fed through a slice
+	// source so the list pages them like any other source.
+	type shotTicket struct {
+		id, kind, title, state, stateName, desc string
 	}
-	open := row("t-open", "tasks", shotTaskTitle, "Open", "open", shotTaskDescription)
-	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: []*inputs.TreeNode{
-		row("t-1", "requirements", "Filter suggests only tickets the table can show", "Needs Verification", "needs_verification", ""),
-		open,
-		row("t-3", "bugs", "Chat links open in the browser", "Done", "done", ""),
-	}})
-	tree.Select(open)
+	tree.SetSource(&inputs.SliceSource[shotTicket]{
+		Items: []shotTicket{
+			{"t-1", "requirements", "Filter suggests only tickets the table can show", "Needs Verification", "needs_verification", ""},
+			{"t-open", "tasks", shotTaskTitle, "Open", "open", shotTaskDescription},
+			{"t-3", "bugs", "Chat links open in the browser", "Done", "done", ""},
+		},
+		Key: func(t shotTicket) inputs.RowKey { return inputs.RowKey(t.id) },
+		Row: func(t shotTicket) inputs.Row {
+			record := map[string]any{"id": t.id, "kind": t.kind, "title": t.title, "description": t.desc,
+				"stateId": "s-" + t.stateName, "state": map[string]any{"name": t.stateName},
+				"assigneeId": "u-rick", "assignee": map[string]any{"name": "Rick", "email": "rick@example.com"},
+				"ownerUserId": "u-rick", "ownerUser": map[string]any{"name": "Rick", "email": "rick@example.com"}}
+			if readOnly && t.id == "t-open" {
+				// The header's record reads the anchor row the list holds,
+				// so the read-only `_access` rides on the row the list
+				// already shows.
+				record["_access"] = map[string]any{
+					"writable": []any{}, "delete": false, "moves": []any{},
+				}
+			}
+			return inputs.Row{Key: inputs.RowKey(t.id), Label: t.kind,
+				Texts:  []string{t.kind, t.title, "", "Rick", t.state, "2026-10-27"},
+				Record: record}
+		},
+	})
+	var open *inputs.TreeNode
+	for _, n := range tree.VisibleNodes() {
+		if id, _ := n.Record["id"].(string); id == "t-open" {
+			open = n
+			break
+		}
+	}
+	if open != nil {
+		tree.Select(open)
+	}
 	page.selectTicket("t-open")
 	cards.StageTicketRunsShot(page.runs, "t-open")
 	// The detail column's background read answers from a local server, so the
@@ -232,8 +277,8 @@ func TicketsDetailShot() core.Widget {
 		d.Client = func() *gql.Client { return gql.New(srvDetail.URL, "shot-key") }
 		d.SetRecordID("")
 		d.SetRow(open.Record)
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
+		start := time.Now()
+		for time.Since(start) < 5*time.Second {
 			d.Update()
 			if shotDetailSettled(d) {
 				break
@@ -249,10 +294,10 @@ func TicketsDetailShot() core.Widget {
 	// card stays offline (autoconnect is off).
 	page.ticketChat.Discussion().SetSource(inputs.NewSampleCommentSource(time.Now()))
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	start := time.Now()
+	for time.Since(start) < 5*time.Second {
 		page.refreshDetailHeader()
-		if l, _ := core.FindByID(page, "ticket-detail-state").(*inputs.Label); l != nil && strings.Contains(l.Text, "Waiting to be claimed") {
+		if l, _ := core.FindByID(page, "ticket-detail-description").(*inputs.Label); l != nil && strings.Contains(l.Text, "Waiting to be claimed") {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

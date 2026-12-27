@@ -14,8 +14,8 @@ import (
 // reason. A new widget-building file outside the roots fails with where it
 // goes; a listed file that stopped building (or vanished) fails shrink-only.
 func TestEveryWidgetBuilderIsScanned(t *testing.T) {
-	// Reads the real tree and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real tree and writes nothing; no theme, env or cwd.
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

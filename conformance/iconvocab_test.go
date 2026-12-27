@@ -23,6 +23,7 @@ func vocabGlimmerSrc(t *testing.T) string {
 // TestIconVocabularyShips: every icon the vocabulary or KnownGlyphs names is
 // a glyph glimmer ships.
 func TestIconVocabularyShips(t *testing.T) {
+	t.Parallel()
 	assets := filepath.Join(vocabGlimmerSrc(t), "icons", "material", "assets")
 	if _, err := os.Stat(assets); err != nil {
 		t.Fatalf("glimmer icon assets not found at %s: %v", assets, err)
@@ -44,6 +45,7 @@ func TestIconVocabularyShips(t *testing.T) {
 // TestIconForLabelNormalises: case, surrounding space and a trailing ellipsis
 // do not change the lookup; an unknown label answers false.
 func TestIconForLabelNormalises(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in    string
 		icon  string
@@ -76,6 +78,7 @@ func TestIconForLabelNormalises(t *testing.T) {
 // are recognised without a label; mail, apps, widgets and dashboard still
 // need one; no verb row was added for them.
 func TestKnownGlyphsIncludeDestinations(t *testing.T) {
+	t.Parallel()
 	for _, n := range []string{"home", "notifications", "person", "star"} {
 		if !KnownIcon(n) {
 			t.Errorf("KnownIcon(%q) = false, want true", n)
@@ -96,6 +99,7 @@ func TestKnownGlyphsIncludeDestinations(t *testing.T) {
 // TestLabelOnlyVerbsAreNotVocabulary: a consequential verb never becomes an
 // icon, so none may appear as a vocabulary label.
 func TestLabelOnlyVerbsAreNotVocabulary(t *testing.T) {
+	t.Parallel()
 	for _, v := range LabelOnlyVerbs {
 		if _, _, ok := IconForLabel(v); ok {
 			t.Errorf("label-only verb %q is also an icon vocabulary label", v)

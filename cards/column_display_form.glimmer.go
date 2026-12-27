@@ -189,7 +189,7 @@ func (columnDisplayForm *ColumnDisplayForm) Build() {
 	HeaderCard.AddChild(HeaderToggleCard)
 	TogglesCard := inputs.NewContainer("TogglesCard")
 	catalog.ApplyVariant(TogglesCard, "Container", "Plain")
-	TogglesCard.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	TogglesCard.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	TogglesCard.SetLayoutCrossAlign(core.AlignCenter)
 	TogglesCard.OverflowX = inputs.OverflowAuto
 	SortableSwitch_label := inputs.NewLabel("SortableSwitch-label", "Sortable")

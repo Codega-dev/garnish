@@ -42,9 +42,13 @@ import (
 //
 // **invariant:** a card's key is its row's key, so a move persists against
 // the same identity the query addressed.
-// **invariant:** Page serves the held, filtered set — every row the last
-// fetch returned, minus the in-memory rules, the lane values and the age
-// caps — never a window of the wrapped source.
+// **invariant:** Page answers before it returns only once the adapter
+// has loaded once — a walk that started while the wrapped source was
+// awake has ended, with rows or with an error — and then always, from
+// the held, filtered set. Before that, an empty-parent request is kept
+// and Poll answers it once the adapter has loaded; a walk that started
+// while the wrapped source was dormant does not count, whatever it
+// returned.
 // **invariant:** after SetValueMaxAge, once the adapter has published its
 // ChangeReload, Page serves only rows whose Column value has no cap or
 // whose last change (the age field) is within the cap.
@@ -73,6 +77,14 @@ type KanbanAdapter struct {
 	inflight  bool
 	restart   bool
 	walkAgain bool
+
+	// loaded marks that a walk that started while the wrapped source was
+	// awake has ended, with rows or with an error. Until then Page keeps
+	// requests instead of answering them (see Page); firstLoadErr is that
+	// walk's error, and pending holds the kept requests in request order.
+	loaded       bool
+	firstLoadErr error
+	pending      []keptPageRequest
 
 	// where is the board's filter; pushed are the children the wrapped
 	// source accepted (handed to it with SetRules under FilterLogicAnd)
@@ -106,6 +118,13 @@ type KanbanAdapter struct {
 	decorator func(record map[string]any, card *inputs.KanbanCard)
 }
 
+// keptPageRequest is one Page request made before the adapter has loaded
+// once: its window and done, answered from Poll once it has.
+type keptPageRequest struct {
+	offset, limit int
+	done          func(data.Page[inputs.KanbanCard], error)
+}
+
 // kanbanRuleSource is the push-down half of a wrapped source: what
 // *Source offers beyond data.PagedSource[data.Row]. A wrapped source that
 // does not implement it (a function source) gets nothing pushed and
@@ -118,9 +137,13 @@ type kanbanRuleSource interface {
 
 // NewKanbanAdapter builds an adapter and starts its first fetch; the
 // wrapped source's changes each trigger one refetch and one ChangeReload
-// of the adapter's own. Call Close to drop the subscription when the
-// adapter goes out of scope; not calling Close leaks one subscription slot
-// per adapter.
+// of the adapter's own. The adapter has loaded once when a walk that
+// started while the wrapped source was awake has ended, with rows or with
+// an error — a walk that started while it was dormant does not count, so
+// over a dormant *Source Page keeps requests until the page appears and
+// Activate runs. Call Close to drop the subscription when the adapter
+// goes out of scope; not calling Close leaks one subscription slot per
+// adapter.
 func NewKanbanAdapter(src data.PagedSource[data.Row], mapping inputs.KanbanCardMapping) *KanbanAdapter {
 	a := &KanbanAdapter{src: src, mapping: mapping, byKey: map[data.Key]int{}}
 	a.unsub = src.Changes().Subscribe(func(data.Change[data.Row]) {
@@ -130,8 +153,12 @@ func NewKanbanAdapter(src data.PagedSource[data.Row], mapping inputs.KanbanCardM
 	return a
 }
 
-// Close detaches the row-change subscription. Idempotent.
+// Close detaches the row-change subscription and drops kept Page
+// requests without answering them. Idempotent.
 func (a *KanbanAdapter) Close() {
+	a.mu.Lock()
+	a.pending = nil
+	a.mu.Unlock()
 	if a.unsub != nil {
 		a.unsub()
 		a.unsub = nil
@@ -196,9 +223,19 @@ func (a *KanbanAdapter) SetCardDecorator(fn func(record map[string]any, card *in
 }
 
 // Page serves the held, filtered set synchronously: every held row minus
-// the in-memory rules and the lane values, windowed by offset and limit
-// (limit <= 0 serves all remaining from offset). A non-empty parent has
-// no children — the held set is flat.
+// the in-memory rules, the lane values and the age caps, windowed by
+// offset and limit (limit <= 0 serves all remaining from offset). A
+// non-empty parent has no children — the held set is flat.
+//
+// Until the adapter has loaded once — a walk that started while the
+// wrapped source was awake has ended, with rows or with an error — an
+// empty-parent request does not call done: it is kept, and Poll answers
+// every kept request exactly once, in request order, once it has loaded.
+// If the walk that made it loaded failed, the kept requests are answered
+// with that error and no cards. Once it has loaded, Page answers before
+// it returns whatever later walks do; a refetch in flight does not make
+// it wait again — the held rows stay the answer until the new walk
+// replaces them.
 func (a *KanbanAdapter) Page(parent data.Key, offset, limit int, done func(data.Page[inputs.KanbanCard], error)) {
 	if done == nil {
 		return
@@ -207,6 +244,20 @@ func (a *KanbanAdapter) Page(parent data.Key, offset, limit int, done func(data.
 		done(data.Page[inputs.KanbanCard]{}, nil)
 		return
 	}
+	a.mu.Lock()
+	if !a.loaded {
+		a.pending = append(a.pending, keptPageRequest{offset: offset, limit: limit, done: done})
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Unlock()
+	a.answerPage(offset, limit, done)
+}
+
+// answerPage serves one empty-parent request from the held set, at once.
+// It is what Page does once the adapter has loaded, and what Poll does
+// for each kept request once it has loaded.
+func (a *KanbanAdapter) answerPage(offset, limit int, done func(data.Page[inputs.KanbanCard], error)) {
 	a.mu.Lock()
 	cards := make([]inputs.KanbanCard, 0, len(a.rows))
 	for _, r := range a.rows {
@@ -315,6 +366,7 @@ func (a *KanbanAdapter) Poll() {
 	if p, ok := a.src.(data.Poller); ok {
 		p.Poll()
 	}
+	a.drainPending()
 	a.mu.Lock()
 	if a.walkAgain && !a.inflight {
 		a.walkAgain = false
@@ -331,6 +383,32 @@ func (a *KanbanAdapter) Poll() {
 	a.mu.Unlock()
 	if pending {
 		a.changes.Publish(data.Change[inputs.KanbanCard]{Kind: data.ChangeReload})
+	}
+}
+
+// drainPending answers the kept Page requests once the adapter has
+// loaded once, in request order, each with what Page serves at that
+// moment for its own offset and limit. When the walk that made it loaded
+// failed, they are answered with that error and no cards. It runs on the
+// UI goroutine, with Poll.
+func (a *KanbanAdapter) drainPending() {
+	a.mu.Lock()
+	if !a.loaded || len(a.pending) == 0 {
+		a.mu.Unlock()
+		return
+	}
+	kept := a.pending
+	a.pending = nil
+	err := a.firstLoadErr
+	a.mu.Unlock()
+	if err != nil {
+		for _, req := range kept {
+			req.done(data.Page[inputs.KanbanCard]{}, err)
+		}
+		return
+	}
+	for _, req := range kept {
+		a.answerPage(req.offset, req.limit, req.done)
 	}
 }
 
@@ -585,10 +663,17 @@ func (a *KanbanAdapter) refetch() {
 
 // startWalk pages the wrapped source to exhaustion off the caller's
 // goroutine; the walk advances through the wrapped source's Poll queue,
-// so an asynchronous source paces it across Polls.
+// so an asynchronous source paces it across Polls. Whether the walk
+// counts toward loaded-once is decided at the start, from whether the
+// wrapped source is awake then.
 func (a *KanbanAdapter) startWalk() {
+	counts := a.srcAwake()
 	data.FetchAll(a.src, "", func(rows []data.Row, err error) {
 		a.mu.Lock()
+		if counts && !a.loaded {
+			a.loaded = true
+			a.firstLoadErr = err
+		}
 		if err != nil {
 			a.lastErr = err
 		} else {
@@ -612,6 +697,23 @@ func (a *KanbanAdapter) startWalk() {
 		a.reloadPending = true
 		a.mu.Unlock()
 	})
+}
+
+// srcAwake reports whether the wrapped source is awake: a source with
+// an Activated channel whose channel is still open is asleep; any other
+// source (a function source, which has no such method) is always awake.
+func (a *KanbanAdapter) srcAwake() bool {
+	type activatedSource interface{ Activated() <-chan struct{} }
+	s, ok := a.src.(activatedSource)
+	if !ok {
+		return true
+	}
+	select {
+	case <-s.Activated():
+		return true
+	default:
+		return false
+	}
 }
 
 // reindexLocked rebuilds the key index over rows. Caller holds a.mu.
@@ -664,7 +766,7 @@ func pushedSig(pushed map[int]predicate.Node) string {
 // chip) or a single value (one chip); anything else leaves the slot empty.
 // Icon and IconLabel read their mapped fields; empty reads leave them empty.
 func ProjectKanbanCard(key data.Key, record map[string]any, m inputs.KanbanCardMapping) inputs.KanbanCard {
-	return inputs.KanbanCard{
+	card := inputs.KanbanCard{
 		Key:       key,
 		Column:    data.Key(FormatRecordValue(record, m.ColumnField)),
 		Title:     FormatRecordValue(record, m.TitleField),
@@ -674,6 +776,12 @@ func ProjectKanbanCard(key data.Key, record map[string]any, m inputs.KanbanCardM
 		Icon:      FormatRecordValue(record, m.IconField),
 		IconLabel: FormatRecordValue(record, m.IconLabelField),
 	}
+	// A board card's row access follows the row's `_access`: an empty
+	// `writable` makes the card read-only, so it cannot be dragged.
+	if acc, ok := AccessOf(record); ok && len(acc.Writable) == 0 {
+		card.Access = core.AccessRead
+	}
+	return card
 }
 
 // stringList reads a chip slot: a list field yields one chip per entry, a

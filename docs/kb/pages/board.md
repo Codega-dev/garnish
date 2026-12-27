@@ -23,6 +23,14 @@ in no lane and stays out of the served set, so the board never asks
 after tickets it cannot show. Only 20 tiles are built per lane (then a
 "Show N more" button); the lane's count chip reads the visible cards.
 
+While the board's first load is in flight, each lane shows two loading
+placeholders in its body and no "No cards" label. The adapter behind the
+board answers `Page` only once it has loaded — a walk of the wrapped
+source that started while the source was awake has ended, with rows or
+with an error — so until then the lanes are loading, not empty. A walk
+that started while the source was still dormant does not count; the real
+load starts when the page appears and the source activates.
+
 A card shows its kind's icon in the theme's Primary colour before the
 title (the kind's name is the icon's hover text), its title, its state's
 label as a small chip, the card fields that are switched on (below), and

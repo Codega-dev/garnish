@@ -27,13 +27,6 @@ var handComposeBacklog = map[string]int{
 	"cards/print_preview.go": 5,
 	// Pure-Go help page with no .glimmer.go by design.
 	"pages/printing.go": 5,
-	// Programmatic toolbar buttons, installed once by whoever arrives first.
-	"pages/wiki_drafts.go":  1,
-	"pages/wiki_history.go": 1,
-	// Print-dedicated composition plus the programmatic toolbar button.
-	"pages/wiki_print.go": 2,
-	// Programmatic toolbar (bar, status label, save button), installed once.
-	"pages/wiki_save.go": 3,
 	// Dynamic shot fixture in cmd/ (the widget-shots harness), no .glimmer.go.
 	"cmd/widget-shots/shots_table.go": 1,
 }
@@ -62,7 +55,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"app/pagedesign/thumb.go":           1,
 	"docpage/page.go":                   5, // moved with the code from pages/files.go (1) and pages/unsaved.go (4)
 	"cards/bind_source_panel.go":        1,
-	"cards/chat_tabs_panel.go":          6,
+	"chatpanel/tabbed.go":               6, // moved with the code from cards/chat_tabs_panel.go
 	"cards/design_board.go":             2,
 	"cards/domain_nodes_blob.go":        3,
 	"cards/domain_nodes_file.go":        1,
@@ -75,12 +68,10 @@ var handComposeFindingsBacklog = map[string]int{
 	"cards/options_form.go":             2,
 	"cards/page_design.go":              3,
 	"cards/page_design_annotator.go":    1,
-	"cards/review_panel.go":             3,
 	"cards/staged.go":                   2,
 	"cards/ticket_chat_panel.go":        1,
 	"cards/ticket_runs_panel.go":        2,
 	"cards/validation_chips.go":         1,
-	"pages/access_requests.go":          1,
 	"pages/beforeafter.go":              2,
 	"pages/board_ticket.go":             1,
 	"pages/bugs_shot.go":                37, // runtime bug-evidence compositor, no longer whole-file exempt
@@ -101,7 +92,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/new_page.go":                 1,
 	"pages/new_page_dialog.go":          2,
 	"pages/plugins.go":                  15,
-	"pages/plugins_access.go":           4,
+	"pages/plugins_access.go":           3,
 	"pages/plugins_schema.go":           3,
 	"pages/preview.go":                  1,
 	"pages/project_open.go":             4,
@@ -117,8 +108,6 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/uml_filter.go":               2,
 	"pages/uml_palette.go":              1,
 	"pages/unsaved.go":                  8,
-	"pages/wiki_drafts.go":              1,
-	"pages/wiki_history.go":             1,
 	"pages/wizard_shell.go":             2,
 	"pages/workflow_edgegroups.go":      1,
 	"widgets/canvas_hooks.go":           1,

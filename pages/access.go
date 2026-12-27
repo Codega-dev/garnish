@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 
 	"example.com/garnish/app/access"
 	"example.com/garnish/app/appsettings"
@@ -36,6 +37,12 @@ type Access struct {
 	groups     []access.Group
 	selectedID string
 	loaded     bool
+
+	// alertMu serializes showFailure: loads run on background goroutines
+	// (loadGroups, AccessPeople.loadMembers, ...) and two may fail at
+	// once. NotificationList.Set writes its arrivals map unsynchronized,
+	// so concurrent calls crash the process with "concurrent map writes".
+	alertMu sync.Mutex
 }
 
 // emptyTreeSource gives a constructed Tree a data source before its first
@@ -76,6 +83,9 @@ func NewAccess() *Access {
 				if page.tabs != nil {
 					page.tabs.SetVisible(false)
 				}
+				if page.tree != nil {
+					page.tree.SetVisible(false)
+				}
 				page.editor.SetVisible(true)
 				path := ""
 				for _, g := range page.groups {
@@ -83,6 +93,8 @@ func NewAccess() *Access {
 						path = g.Path
 					}
 				}
+				page.editor.groups = page.groups
+				page.editor.groupID = r.GroupID
 				page.editor.Open(r.ID, path)
 			}
 		}
@@ -91,6 +103,9 @@ func NewAccess() *Access {
 		page.editor.onError = page.showFailure
 		page.editor.onBack = func() {
 			page.editor.SetVisible(false)
+			if page.tree != nil {
+				page.tree.SetVisible(true)
+			}
 			if page.tabs != nil {
 				page.tabs.SetVisible(true)
 			}
@@ -253,16 +268,44 @@ func (p *Access) selectGroup(node *inputs.TreeNode) {
 }
 
 func accessTitle(groups []access.Group, id string) string {
-	var target access.Group
-	found := false
 	for _, g := range groups {
 		if g.ID == id {
-			target, found = g, true
-			break
+			return groupDisplayText(groups, g)
 		}
 	}
-	if !found {
-		return ""
+	return ""
+}
+
+// groupDisplayText turns a group into its display text by the rule
+// accessTitle uses: the names of the path's prefixes, joined by " / ",
+// with the root "system" left out unless it is the group itself. A
+// prefix the given groups do not know falls back to the path's own
+// segment. A group the given groups do not know at all — by id — reads
+// as the path's last segment.
+func groupDisplayText(groups []access.Group, target access.Group) string {
+	if target.ID != "" {
+		known := false
+		for _, g := range groups {
+			if g.ID == target.ID {
+				known = true
+				break
+			}
+		}
+		if !known {
+			if i := strings.LastIndex(target.Path, "."); i >= 0 {
+				return target.Path[i+1:]
+			}
+			if target.Path != "" {
+				return target.Path
+			}
+			return target.Name
+		}
+	}
+	if target.Path == "" {
+		if target.Name != "" {
+			return target.Name
+		}
+		return target.ID
 	}
 	byPath := map[string]string{}
 	for _, g := range groups {
@@ -293,6 +336,8 @@ func (p *Access) showFailure(msg string) {
 	if p.alert == nil {
 		return
 	}
+	p.alertMu.Lock()
+	defer p.alertMu.Unlock()
 	p.alert.Set(inputs.NoticeData{Body: msg, Dismissible: true})
 	p.alert.Show()
 }

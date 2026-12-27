@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"example.com/garnish/app/chatloop"
@@ -16,7 +15,7 @@ import (
 	"example.com/garnish/app/mcipresence"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
@@ -209,14 +208,15 @@ func (p *TicketChatPanel) rewireForBackend() {
 
 // ensureBuiltin binds the chatloop service with the omni tool source,
 // installs the built-in menu, and refreshes the option bar. Stop and
-// clear travel the widget's service path — no harness subscriptions. The
-// chat keeps the application's action registry in both backends: here the
-// `/` popup lists the actions (stale harness command rows are dropped so
-// only actions remain); in harness the same rows list first, followed by
-// mci's commands, as glimmer's chat merges them.
+// clear travel the widget's service path — no harness subscriptions.
+// SetActionRegistry binds the application's action registry once; it
+// stays bound through backend switches, and this function does not
+// re-bind it. Here the `/` popup lists the actions (stale harness
+// command rows are dropped so only actions remain); in harness the same
+// rows list first, followed by mci's commands, as glimmer's chat merges
+// them.
 func (p *TicketChatPanel) ensureBuiltin() {
 	p.chat.SetService(p.builtinService())
-	p.chat.SetActions(p.actionReg)
 	p.chat.SetCompletionItems(nil)
 	p.chat.SetCompletionSupplier(nil)
 	p.setBuiltinMenu()
@@ -224,11 +224,12 @@ func (p *TicketChatPanel) ensureBuiltin() {
 }
 
 // ensureHarness detaches the service so the Send path runs, and restores
-// the harness menu with its mci completion supplier. The action registry
-// stays bound so `/` lists the actions first, then mci's commands.
+// the harness menu with its mci completion supplier. SetActionRegistry
+// binds the application's action registry once; it stays bound through
+// backend switches, and this function does not re-bind it. So `/` lists
+// the actions first, then mci's commands.
 func (p *TicketChatPanel) ensureHarness() {
 	p.chat.SetService(nil)
-	p.chat.SetActions(p.actionReg)
 	p.chat.SetCompletionSupplier(p.loadCommands)
 	p.setSessionMenu()
 	p.refreshDropdowns()
@@ -429,7 +430,7 @@ func (p *TicketChatPanel) liveSessions(ctx context.Context) ([]chatloop.Session,
 	if endpoint == "" {
 		return nil, nil
 	}
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		return nil, nil
 	}
 	return chatloop.NewStore(gql.New(endpoint, token)).ListSessions(ctx)
@@ -691,7 +692,7 @@ func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
 	if endpoint == "" {
 		return
 	}
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		return
 	}
 	go func() {
@@ -793,7 +794,7 @@ func (p *TicketChatPanel) newBuiltinLoop(endpoint, token string) *chatloop.Loop 
 		Store:    store,
 		Model:    model,
 		Tools:    p.builtinTools(omni),
-		Approver: &panelApprover{chat: p.chat, seq: &p.approveSeq},
+		Approver: chatpanel.NewApprover(p.chat, &p.approveSeq),
 		System:   prof.System,
 		Tier:     prof.Tier,
 		MaxSteps: prof.MaxSteps,
@@ -963,7 +964,7 @@ func (g *builtinGate) setLoop(loop inputs.ChatService, endpoint, token string) {
 // nothing.
 func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token string, list chatloop.ModelList, ok bool) {
 	endpoint, token = p.resolveEndpointToken()
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		p.post(func() {
 			p.chat.AppendMessage(inputs.ChatRoleSystem, "Sign in to chat — open app settings and connect your account.")
 		})
@@ -979,27 +980,6 @@ func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token stri
 		return "", "", chatloop.ModelList{}, false
 	}
 	return endpoint, token, list, true
-}
-
-// panelApprover asks the person through the hosted chat's approval card:
-// one Approve/Deny row carrying the tool name, the one-line summary and
-// the full arguments as detail. Only tools the loop may not run unasked
-// reach here — writes, and read-only tools whose owner is not omni, mci
-// or search (including none).
-type panelApprover struct {
-	chat *inputs.Chat
-	seq  *int64
-}
-
-// Approve implements chatloop.Approver.
-func (a *panelApprover) Approve(ctx context.Context, name, summary, detail string) (bool, error) {
-	id := fmt.Sprintf("panel-approval-%d", atomic.AddInt64(a.seq, 1))
-	return a.chat.AwaitApproval(ctx, inputs.ChatToolProposal{
-		ID:      id,
-		Name:    name,
-		Summary: summary,
-		Detail:  detail,
-	})
 }
 
 // openBuiltinSession is the unexported spelling kept for in-package

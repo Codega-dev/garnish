@@ -20,6 +20,7 @@ import (
 // literals mentioning runtime.Caller do not trigger it, and it resolves the
 // "runtime" import by path so a renamed import (rt "runtime") is caught too.
 func TestConformanceTestsNeverCallRuntimeCaller(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

@@ -27,6 +27,7 @@ import (
 // It runs each rule once per entry it excuses, so it is not cheap; it skips
 // under -short with the rest of the slow gates.
 func TestExemptionsAreNotStale(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("TestExemptionsAreNotStale sweeps the real exemption table and is full-tier only; " +
 			"under -short TestStaleExemptions_* keep the stale-detection promise on fixtures")

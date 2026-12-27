@@ -18,6 +18,7 @@ import (
 // both directions: a rule with no entry, and an entry naming no rule (a rule
 // renamed or deleted, its weight left behind to look meaningful).
 func TestRLWeightsCoverEveryRule(t *testing.T) {
+	t.Parallel()
 	weights := DefaultRLWeights()
 
 	if _, ok := weights["*"]; ok {
@@ -57,6 +58,7 @@ func TestRLWeightsCoverEveryRule(t *testing.T) {
 // themselves through ruleTable(); the runtime and pagecheck names are only
 // constants here, so nothing but this scan can notice a new one.
 func TestRuleNamesAreDeclaredOnce(t *testing.T) {
+	t.Parallel()
 	known := map[string]bool{}
 	for _, n := range AllRuleNames() {
 		known[n] = true

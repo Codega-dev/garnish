@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"slices"
@@ -64,7 +65,7 @@ func TestReadDirListsThePluginsTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "a.md|Alpha, secret.md|Secret~, guides/|The Guides, Ünï/|Ünï"; rows(got) != want {
+	if want := "a.md|Alpha, guides/|The Guides, Ünï/|Ünï"; rows(got) != want {
 		t.Errorf("root = %s, want %s", rows(got), want)
 	}
 	sub, _ := readDir(t, w, "/guides", "")
@@ -102,6 +103,33 @@ func TestReadDirListsThePluginsTree(t *testing.T) {
 	}
 	if p, ok := PageForHref("/%C3%9Cn%C3%AF/caf%C3%A9%20%E2%98%95/", pages); !ok || p.Title != "Café" {
 		t.Errorf("PageForHref unicode = %+v", p)
+	}
+}
+
+// The published listing is wiki.tree's without include_hidden: no hidden page, no
+// folder whose own page is hidden, no folder left with nothing. A draft lists them
+// all, and a hidden page opens by its address either way.
+func TestHiddenPagesAreForDraftsAndLinks(t *testing.T) {
+	f, w := open(t)
+	hide := func(title string) string { return "---\ntitle: " + title + "\nhidden: true\n---\nx" }
+	files := map[string]string{"a.md": "---\ntitle: Alpha\n---\nx", "secret.md": hide("Secret"),
+		"quiet/_index.md": hide("Quiet"), "quiet/in.md": "---\ntitle: In\n---\nx", "bare/only.md": hide("Only")}
+	f.mu.Lock()
+	f.branches[""], f.branches["d1"] = maps.Clone(files), maps.Clone(files)
+	f.mu.Unlock()
+	pub, err := readDir(t, w, "/", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows(pub); got != "a.md|Alpha" {
+		t.Errorf("published = %s", got)
+	}
+	draft, _ := readDir(t, w, "/", "d1")
+	if got := rows(draft); !strings.Contains(got, "secret.md|Secret~") || !strings.Contains(got, "quiet/") || !strings.Contains(got, "bare/") {
+		t.Errorf("draft = %s", got)
+	}
+	if pages, _ := w.CachedPages(""); !slices.ContainsFunc(pages, func(p Page) bool { return p.Path == "/secret.md" && p.Hidden }) {
+		t.Error("a link to a hidden page finds nothing")
 	}
 }
 
@@ -547,8 +575,20 @@ func TestAFailureIsReportedAndARetryLosesNothing(t *testing.T) {
 	readFile(t, w, "/a.md", "d1")
 	errOf(t, w, func(done func(error)) { w.Mkdir("/pending", done) })
 
+	// Offline: a loopback server that drops each connection without replying,
+	// so every request fails at once with a transport error. A closed port
+	// can hang instead of being refused in a sandbox, so no 127.0.0.1:1.
+	offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hj.Hijack(); err == nil {
+				_ = conn.Close()
+				return
+			}
+		}
+	}))
+	t.Cleanup(offline.Close)
 	w.mu.Lock()
-	w.conn.base = "http://127.0.0.1:1"
+	w.conn.base = offline.URL
 	w.mu.Unlock()
 	if _, err := readDir(t, w, "/", "d1"); err == nil {
 		t.Error("listing succeeded offline")

@@ -11,6 +11,7 @@ import (
 // button/tab painting fill plus outline (single-active-signal). One corpus,
 // both rules, every finding jumpable.
 func TestSelectionChromeRegression(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"menu.go": `package w
 

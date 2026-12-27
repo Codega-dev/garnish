@@ -385,13 +385,15 @@ func (d *Designer) plannedSchemaPatch(run *schemaEditRun, patched string, plan s
 func (d *Designer) applyPlannedSchemaPatch(run *schemaEditRun, patched string, allowDestructive bool) {
 	d.statusChanged.Publish(notify.Note{Topic: run.topic, Kind: notify.Progress, Text: "Applying the schema change to " + run.op.table + "…"})
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), schemaRoundTimeout)
-		defer cancel()
-		res, err := run.client.ApplyInFragment(ctx, patched, run.op.fragment, allowDestructive)
+		applyCtx, cancelApply := context.WithTimeout(context.Background(), schemaadmin.ApplyTimeout)
+		defer cancelApply()
+		res, err := run.client.ApplyInFragment(applyCtx, patched, run.op.fragment, allowDestructive)
 		if err != nil {
 			d.postUI(func() { d.endSchemaEdit(run, notify.Error, "Apply failed: "+err.Error()) })
 			return
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), schemaRoundTimeout)
+		defer cancel()
 		snap := fetchSchemaSnapshot(ctx, run.client, run.dir)
 		d.postUI(func() {
 			d.installSchemaSnapshot(snap, run.op.query)

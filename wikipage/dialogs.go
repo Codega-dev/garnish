@@ -2,10 +2,12 @@ package wikipage
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
@@ -51,7 +53,12 @@ func (p *Page) findList() *inputs.Tree {
 }
 
 func (p *Page) findPages(query string) {
-	p.review.found = matching(p.pages(), query)
+	pages := p.pages()
+	if p.ref == "" {
+		// As in the explorer: hidden pages of the published wiki open by link.
+		pages = slices.DeleteFunc(slices.Clone(pages), func(pg wikifs.Page) bool { return pg.Hidden })
+	}
+	p.review.found = matching(pages, query)
 	rows := make([]string, len(p.review.found))
 	for i, pg := range p.review.found {
 		rows[i] = pg.Title + "  ·  " + pg.URL
@@ -95,7 +102,7 @@ func matching(pages []wikifs.Page, query string) []wikifs.Page {
 }
 
 func (p *Page) openFound(ev inputs.RowActivated) {
-	if i := rowOf(p.findList(), ev.Node); i >= 0 && i < len(p.review.found) {
+	if i := indexOfKey(ev.Key); i >= 0 && i < len(p.review.found) {
 		p.dialog("wiki-find-dialog").Close()
 		p.openPath(p.review.found[i].Path, "")
 	}
@@ -105,6 +112,11 @@ func (p *Page) openFound(ev inputs.RowActivated) {
 //
 // **invariant:** the commands of a mounted screen act on what the dialog shows
 // (draft, signs), never on what the screen says.
+//
+// **invariant:** no command of the signatures runs while they are being read again: a
+// press would be about what has just changed.
+//
+// **invariant:** a signing proof is in no field: it goes from the host to the one call.
 type reviewDialogs struct {
 	found []wikifs.Page
 
@@ -121,7 +133,10 @@ type reviewDialogs struct {
 	signs    wikifs.SignatureState
 	signRef  files.Ref
 	signView ServedView
-	signing  bool
+	signOld  bool   // signs is being read again, or could not be
+	signing  bool   // from the question's answer to the server's
+	stopWait func() // the host's, while the person is signing in again
+	signTry  int    // counts the signatures begun; an earlier one's proof is dropped
 }
 
 func (p *Page) closeReviews() {
@@ -204,7 +219,7 @@ func (p *Page) reviewDrafts() {
 		p.label("wiki-drafts-note", "There are no drafts.")
 	default:
 		p.label("wiki-drafts-note", "")
-		list.Select(list.Root().Children[max(at, 0)])
+		selectRow(list, max(at, 0))
 		return
 	}
 	p.find("wiki-drafts-view").SetVisible(false)
@@ -237,7 +252,7 @@ func (p *Page) draftPicked(n *inputs.TreeNode) {
 				p.label("wiki-drafts-note", "This draft could not be read: "+plain(err))
 				return
 			}
-			p.label("wiki-drafts-note", strings.Join(draftStatus(d), " · "))
+			p.label("wiki-drafts-note", strings.Join(p.draftStatus(d), " · "))
 			p.find("wiki-drafts-view").SetVisible(true)
 			p.review.draftView.SetRow(p.draftText(row))
 		})
@@ -270,12 +285,18 @@ func (p *Page) draftText(row map[string]any) map[string]any {
 	return out
 }
 
-// shortTime turns "2026-12-20T09:30:00Z" into "2026-12-20 09:30".
+// zone is the time zone times show in: the person's. The server answers some in
+// UTC and some in its own zone.
+var zone = time.Local
+
+// shortTime turns "2026-12-20T09:30:00Z" into "2026-12-20 09:30", in zone. What is
+// no time stays as it is.
 func shortTime(s string) string {
-	if len(s) >= 16 && s[10] == 'T' {
-		return s[:10] + " " + s[11:16]
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return s
 	}
-	return s
+	return t.In(zone).Format("2006-01-02 15:04")
 }
 
 // showButton shows or hides a button of a screen, by the id the plugin's
@@ -320,10 +341,13 @@ func (p *Page) openHistory() {
 			rows := make([]string, len(list))
 			for i, r := range list {
 				first, _, _ := strings.Cut(r.Message, "\n")
+				if r.Author != "" {
+					first = r.Author + " · " + first
+				}
 				rows[i] = strings.TrimSpace(shortTime(r.Date) + "  " + first)
 			}
 			setRows(p.historyList(), rows)
-			p.historyList().Select(p.historyList().Root().Children[0])
+			selectRow(p.historyList(), 0)
 		})
 	})
 }
@@ -339,7 +363,11 @@ func (p *Page) revisionPicked(n *inputs.TreeNode) {
 	}
 	r := p.review.revisions[i]
 	p.find("wiki-history-view").SetVisible(true)
-	p.review.historyView.SetRow(map[string]any{"message": strings.TrimSpace(r.Message) + "\n" + shortTime(r.Date), "diff": r.Diff})
+	when := shortTime(r.Date)
+	if r.Author != "" {
+		when += " by " + r.Author
+	}
+	p.review.historyView.SetRow(map[string]any{"message": strings.TrimSpace(r.Message) + "\n" + when, "diff": r.Diff})
 }
 
 // noSigning is why Sign is off where the host cannot have the person sign in
@@ -362,13 +390,18 @@ func (p *Page) openSignatures() {
 // just happened.
 func (p *Page) loadSignatures(said string) {
 	w, ref := p.wiki, p.review.signRef
+	p.review.signOld = true
+	p.showSigning()
+	if said != "" {
+		p.label("wiki-sign-note", said) // reading can take a while
+	}
 	p.withViews(func() {
 		w.Signatures(ref, func(s wikifs.SignatureState, err error) {
 			if p.wiki != w || p.review.signRef != ref {
 				return
 			}
 			if err != nil {
-				p.label("wiki-sign-note", "The signatures could not be read: "+plain(err))
+				p.label("wiki-sign-note", strings.TrimSpace(said+"\nThe signatures could not be read: "+plain(err)))
 				return
 			}
 			p.showSignatures(s, said)
@@ -377,7 +410,7 @@ func (p *Page) loadSignatures(said string) {
 }
 
 func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
-	p.review.signs = s
+	p.review.signs, p.review.signOld = s, false
 	if p.review.signView == nil {
 		p.review.signView = p.mount("signatures", "wiki-sign-view", newSignaturesDetail, map[string]func(){
 			"signatures.sign":     p.sign,
@@ -389,28 +422,24 @@ func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
 	p.find("wiki-sign-view").SetVisible(true)
 	v.SetRow(s.Row)
 	notes := []string{}
+	if p.review.signing {
+		notes = append(notes, p.signingNote())
+	}
 	if said != "" {
 		notes = append(notes, said)
 	}
 	if !s.Available {
 		notes = append(notes, "Signing is not set up on this server. "+s.Message)
 	}
+	cannot := p.cannotSign(s)
+	if cannot != "" {
+		notes = append(notes, cannot)
+	}
 	if s.CanSign && p.opts.SigningProof == nil {
 		notes = append(notes, noSigning)
 	}
 	p.label("wiki-sign-note", strings.Join(notes, "\n"))
-	if b, ok := core.FindByID(v, "wiki-signatures-sign").(*inputs.Button); ok {
-		on := s.Available && s.CanSign && p.opts.SigningProof != nil && !p.review.signing
-		b.SetEnabled(on)
-		tip := ""
-		switch {
-		case !s.CanSign:
-			tip = "Nothing here waits for your signature"
-		case p.opts.SigningProof == nil:
-			tip = "This application cannot ask you to sign in again yet"
-		}
-		b.SetTooltip(tip)
-	}
+	p.showSigning()
 	p.showButton(v, "wiki-signatures-withdraw", len(p.mySignatures()) > 0)
 	p.showButton(v, "wiki-signatures-request", s.Available && p.access.Edit && len(s.Pages) > 0 && !s.Satisfied)
 	for _, id := range []string{"wiki-signatures-title", "wiki-signatures-title-caption"} {
@@ -420,11 +449,66 @@ func (p *Page) showSignatures(s wikifs.SignatureState, said string) {
 	}
 }
 
+// showSigning turns the commands of the signatures on and off.
+func (p *Page) showSigning() {
+	p.button("wiki-sign-stop").SetVisible(p.review.stopWait != nil)
+	s, v := p.review.signs, p.review.signView
+	if v == nil {
+		return
+	}
+	free := !p.review.signOld && !p.review.signing
+	for _, id := range []string{"wiki-signatures-withdraw", "wiki-signatures-request"} {
+		if b, ok := core.FindByID(v, id).(*inputs.Button); ok {
+			b.SetEnabled(free)
+		}
+	}
+	b, ok := core.FindByID(v, "wiki-signatures-sign").(*inputs.Button)
+	if !ok {
+		return
+	}
+	b.SetEnabled(free && s.Available && s.CanSign && p.opts.SigningProof != nil)
+	tip, cannot := "", p.cannotSign(s)
+	switch {
+	case cannot != "":
+		tip = cannot
+	case !s.CanSign:
+		tip = "Nothing here waits for your signature"
+	case p.opts.SigningProof == nil:
+		tip = "This application cannot ask you to sign in again yet"
+	}
+	b.SetTooltip(tip)
+}
+
+// signingNote says what a signature that is under way waits for.
+func (p *Page) signingNote() string {
+	if p.review.stopWait == nil {
+		return "Signing…"
+	}
+	return "Sign in again in the window that has opened, and your signature is made. If you closed the window, press Stop waiting and sign once more."
+}
+
+// cannotSign says why the person cannot sign pages that wait for them, "" when
+// nothing about them stands in the way or no page does wait.
+func (p *Page) cannotSign(s wikifs.SignatureState) string {
+	c := s.CannotSign
+	if c == nil || len(c.Pages) == 0 {
+		return ""
+	}
+	if c.Reason != wikifs.ReasonNoName {
+		return "You cannot sign: " + c.Message + "."
+	}
+	names := make([]string, len(c.Pages))
+	for i, pg := range c.Pages {
+		names[i] = p.PageTitle(pg)
+	}
+	return "You cannot sign " + andList(names) + " yet: your account has no name, and a signature needs one. Ask an administrator to add your name."
+}
+
 // mySignatures are the pages of the draft the signed-in person has signed. The
 // server's answer names people by address and name, not by id, so this can only
 // offer to withdraw; the server takes back nobody else's.
 func (p *Page) mySignatures() []string {
-	name := strings.TrimSpace(p.bind.Viewer.Name)
+	name := strings.TrimSpace(p.myName())
 	var out []string
 	for _, pg := range p.review.signs.Pages {
 		for _, s := range pg.Signed {
@@ -441,7 +525,7 @@ func (p *Page) mySignatures() []string {
 // and then sends their signature: one press, one proof, one call.
 func (p *Page) sign() {
 	s := p.review.signs
-	if !s.CanSign || p.opts.SigningProof == nil || p.review.signing {
+	if !s.CanSign || p.opts.SigningProof == nil || p.review.signing || p.review.signOld {
 		return
 	}
 	title := ""
@@ -471,47 +555,107 @@ func (p *Page) sign() {
 		ok:   "Sign", onOK: func() { p.sendSignature(ref, title, pages) }})
 }
 
+// sendSignature has the person sign in again and sends their signature with the
+// proof of it. They may close the dialog meanwhile; a message then says how it ended.
 func (p *Page) sendSignature(ref files.Ref, title string, pages []wikifs.SignaturePage) {
 	w := p.wiki
+	p.review.signTry++
+	try := p.review.signTry
 	p.review.signing = true
-	over := func(said string) {
-		p.review.signing = false
-		if p.wiki == w && p.review.signRef == ref {
-			p.loadSignatures(said)
-			p.soonDrafts()
-		}
-	}
-	p.opts.SigningProof(func(proof string, err error) {
+	p.review.stopWait = p.opts.SigningProof(func(proof string, err error) {
 		p.post(func() {
-			if err != nil || proof == "" || p.wiki != w {
+			if p.review.signTry != try {
+				return
+			}
+			p.review.stopWait = nil
+			if err != nil || proof == "" {
 				reason := "you did not sign in again"
 				if err != nil {
 					reason = err.Error()
 				}
-				over("Nothing was signed: " + reason + ".")
+				p.signed(ref, false, "Nothing was signed: "+reason+".")
 				return
 			}
+			p.label("wiki-sign-note", p.signingNote())
+			p.showSigning()
 			w.Sign(ref, title, pages, proof, func(r wikifs.SignResult, err error) {
+				if p.review.signTry != try {
+					return
+				}
 				switch {
 				case err != nil:
-					over("Nothing was signed: " + plain(err) + ".")
+					p.signed(ref, false, "Nothing was signed: "+signingRefused(err)+".")
 				case r.Status != "signed":
 					why := r.Status
 					if len(r.Pages) > 0 && r.Pages[0].Message != "" {
 						why = p.PageTitle(r.Pages[0].Path) + ": " + r.Pages[0].Message
 					}
-					over("Nothing was signed. " + why)
+					p.signed(ref, false, "Nothing was signed. "+why)
 				default:
-					over("You signed " + count(len(r.Pages), "page") + ".")
+					p.signed(ref, true, "You signed "+count(len(r.Pages), "page")+".")
 				}
 			})
 		})
 	})
+	p.label("wiki-sign-note", p.signingNote())
+	p.showSigning()
+}
+
+// signed says how a signature on ref ended, where the person looks.
+func (p *Page) signed(ref files.Ref, ok bool, said string) {
+	p.review.signing = false
+	p.soonDrafts()
+	open := p.dialog("wiki-sign-dialog").IsOpen()
+	if !open || p.review.signRef != ref {
+		say := p.opts.Notify.Error
+		if ok {
+			say = p.opts.Notify.Success
+		}
+		say("wiki-sign", said)
+		said = ""
+	}
+	if open {
+		p.loadSignatures(said)
+	}
+}
+
+// stopSigning gives up waiting for the person to sign in again.
+func (p *Page) stopSigning() {
+	if p.review.stopWait != nil {
+		p.dropSigning()
+		p.signed(p.review.signRef, false, "Nothing was signed.")
+	}
+}
+
+// dropSigning forgets the signature that is under way.
+func (p *Page) dropSigning() {
+	if p.review.stopWait != nil {
+		p.review.stopWait()
+	}
+	p.review.signTry++
+	p.review.stopWait, p.review.signing = nil, false
+}
+
+// signingRefused is why the server did not take a signature. Its words about a proof
+// are not the person's.
+func signingRefused(err error) string {
+	var pe *wikifs.PluginError
+	if errors.As(err, &pe) {
+		switch pe.Code {
+		case "SIGNING_PROOF_EXPIRED":
+			return "too much time went by after you signed in; sign once more"
+		case "SIGNING_PROOF_INVALID", "SIGNING_PROOF_USED", "SIGNING_PROOF_FOREIGN":
+			return "the server did not accept that you signed in again; sign once more"
+		case "SIGNING_PROOF_UNAVAILABLE":
+			return "the server could not check that you signed in again; try later"
+		}
+	}
+	return plain(err)
 }
 
 func (p *Page) withdraw() {
 	mine, ref, w := p.mySignatures(), p.review.signRef, p.wiki
-	if len(mine) == 0 {
+	if len(mine) == 0 || p.review.signOld || p.review.signing {
 		return
 	}
 	p.askFirst(question{title: "Withdraw your signature?", body: "It is taken back from " + count(len(mine), "page") + ". You can sign again later.", ok: "Withdraw", onOK: func() {
@@ -532,6 +676,9 @@ func (p *Page) withdraw() {
 
 func (p *Page) requestSignatures() {
 	ref, w := p.review.signRef, p.wiki
+	if p.review.signOld || p.review.signing {
+		return
+	}
 	p.askFirst(question{title: "Ask for signatures?", body: "Everybody who still has to sign gets an email. Changing a page afterwards ends the signatures on it.", ok: "Ask", onOK: func() {
 		w.RequestSignatures(ref, func(failed []string, err error) {
 			if p.wiki != w || p.review.signRef != ref {

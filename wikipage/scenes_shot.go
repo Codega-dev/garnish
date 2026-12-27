@@ -3,15 +3,24 @@
 package wikipage
 
 import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/png"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/docpage"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
+	"github.com/ricochet2200/glimmer/clock"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -33,6 +42,66 @@ var Scenes = map[string]func(*Stage){
 		s.page("d1", "/guides/setup.md")
 		s.until(func() bool { return s.p.schema != nil })
 		core.FindByID(s.p, "editor-/guides/setup.md-meta").(*editors.MetaPanel).SetExpanded(true)
+	},
+	"suggesting": func(s *Stage) {
+		s.reviewed()
+		s.page("d1", "/guides/setup.md")
+		ed := s.p.docs.EditorAt("/guides/setup.md")
+		ed.SetSuggesting(true)
+		ed.InsertText(s.at(ed, "Read", 0), "First ")
+		s.until(func() bool { return !s.p.HasUnsavedChanges() && strings.Contains(s.p.statusText(), "3 suggestions") })
+		ed.NextSuggestion(-1)
+	},
+	"comments": func(s *Stage) {
+		s.reviewed()
+		s.page("d1", "/guides/setup.md")
+		s.p.docs.CommentSource("/guides/setup.md").SetFilter("comments")
+		s.until(func() bool { return core.FindByID(s.p, "editor-/guides/setup.md-comments.c1.row-reply") != nil })
+		reply := core.FindByID(s.p, "editor-/guides/setup.md-comments.c1.row-reply")
+		reply.Base().OnClick(&core.MouseEvent{Button: core.MouseButtonLeft})
+		core.FindByID(s.p, "editor-/guides/setup.md-comments.c1.inline-text").(*inputs.TextInput).SetText("I will time it again on")
+	},
+	"orphans": func(s *Stage) {
+		s.reviewed()
+		s.srv.With(func() { s.srv.Pages["d1"]["guides/setup.md"] = sceneDoc("Setup guide", "Rewritten from the start.") })
+		s.page("d1", "/guides/setup.md")
+	},
+	"reader-comments": func(s *Stage) {
+		s.srv.With(func() { s.srv.Access = map[string]any{"read": true, "edit": false, "publish": false} })
+		s.reviewed()
+		s.page("d1", "/guides/setup.md")
+	},
+	"picture": func(s *Stage) {
+		s.page("d1", "/about.md")
+		s.srv.With(func() {
+			s.srv.Answer = func(op string, _ map[string]any) (int, any, bool) {
+				return 502, map[string]any{"code": "", "message": "the repository is busy"}, op == "image.save"
+			}
+		})
+		var data bytes.Buffer
+		_ = png.Encode(&data, image.NewGray(image.Rect(0, 0, 2, 2)))
+		_, _ = s.p.docs.EditorAt("/about.md").OnInsertImage(data.Bytes(), "png")
+		s.until(func() bool { return s.p.pictureNotice() != nil })
+	},
+	"cannot-sign": func(s *Stage) {
+		signs := maps.Clone(sceneSigns)
+		signs["can_sign"] = false
+		signs["cannot_sign"] = map[string]any{"reason": "no_name", "message": "your account has no name", "pages": []any{"about.md", "guides/setup.md"}}
+		s.srv.With(func() { s.srv.Signs = signs })
+		s.page("d1", "/about.md")
+		s.p.openSignatures()
+		s.until(func() bool { return s.p.review.signView != nil })
+	},
+	"not-stored": func(s *Stage) {
+		s.srv.With(func() { s.srv.ReviewDown = "the server is busy" })
+		s.page("d1", "/about.md")
+		s.p.docs.CommentSource("/about.md").Add(true, "Who wrote this?")
+		s.until(func() bool { return s.p.docs.ReviewStatus().Failed != nil })
+	},
+	"not-live": func(s *Stage) {
+		s.srv.Subs.Drop(true)
+		s.page("d1", "/about.md")
+		s.until(func() bool { return !s.p.live.on() })
 	},
 	"stale": staleScene,
 	"clash": func(s *Stage) {
@@ -63,28 +132,89 @@ var Scenes = map[string]func(*Stage){
 		s.p.OpenHref("/guides/instal/")
 		s.until(func() bool { return s.p.missing != nil })
 	},
+	"language": func(s *Stage) {
+		s.srv.With(func() { s.srv.Older = []string{"de/tides.md"} })
+		s.inGerman()
+		s.page("", "/de/tides.md")
+		s.until(func() bool { return s.p.olderText() != "" })
+	},
+	"language-menu": func(s *Stage) {
+		s.srv.With(func() { s.srv.Older = []string{"de/tides.md"} })
+		s.page("", "/en/tides.md")
+		s.until(func() bool { l := s.p.langs[s.p.active]; return l != nil && l.in })
+		s.p.bar.language()
+	},
+	"not-translated": func(s *Stage) {
+		s.inGerman()
+		s.page("d1", "/en/ropes.md")
+		s.until(func() bool { return s.p.languageNotice() != nil })
+	},
+	"guide": func(s *Stage) {
+		s.open("d1", "/en/deck/ropes.md")
+		fe := s.p.docs.Explorer()
+		for _, row := range [][2]string{{"Crew book", "On board"}, {"On board", "At night"}, {"At night", "The watch"}} {
+			s.until(func() bool {
+				in := false
+				for _, n := range fe.VisibleNodes() {
+					if n.Label == row[0] && !n.Expanded {
+						fe.Tree.ToggleExpand(n)
+					}
+					in = in || n.Label == row[1]
+				}
+				return in
+			})
+		}
+		if s.w < 600 {
+			s.p.docs.Show(docpage.PartFiles)
+		}
+	},
 	"signatures": func(s *Stage) {
 		s.srv.With(func() { s.srv.Signs = sceneSigns })
 		s.page("d1", "/about.md")
 		s.p.openSignatures()
 		s.until(func() bool { return s.p.review.signView != nil })
 	},
+	"signing": func(s *Stage) {
+		s.srv.With(func() { s.srv.Signs = sceneSigns })
+		s.p.opts.SigningProof = func(func(string, error)) func() { return func() {} }
+		s.page("d1", "/about.md")
+		s.p.openSignatures()
+		s.until(func() bool { return s.p.review.signView != nil })
+		s.p.sendSignature("d1", "QA lead", nil)
+	},
 	"drafts": func(s *Stage) {
 		s.srv.With(func() {
 			s.srv.Pages["d1"]["about.md"] = sceneDoc("About us", "Changed.")
-			s.srv.Drafts["d1"].Comments = "2026-12-21 09:12 ada@example.com: Please check the numbers on About us."
+			s.srv.Drafts["d1"].CreatorName = "Ada Moss"
+			s.srv.Drafts["d1"].Comments = "2026-12-21 09:12 Ada Moss: Please check the numbers on About us."
 			s.srv.Pages["d2"] = map[string]string{}
-			s.srv.Drafts["d2"] = &wikifake.Draft{Name: "Winter schedule", Creator: "bob@example.com", Errors: 1}
+			s.srv.Drafts["d2"] = &wikifake.Draft{Name: "Winter schedule", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
 		})
 		s.page("d1", "/about.md")
 		s.p.openDrafts()
 		s.until(func() bool { return s.p.review.draftView != nil && s.p.find("wiki-drafts-view").IsVisible() })
 	},
+	"find": func(s *Stage) {
+		s.page("", "/about.md")
+		s.p.Find("setup")
+	},
+	"chat": func(s *Stage) {
+		s.page("", "/about.md")
+		s.p.OfferChat(func() core.Widget {
+			chat := inputs.NewChat("chat")
+			chat.SetPlaceholder("Ask the wiki…")
+			chat.SetStretch(1, 1)
+			chat.AppendMessage(inputs.ChatRoleUser, "How long does the setup take?")
+			chat.AppendMessage(inputs.ChatRoleAssistant, "About ten minutes, says the [setup guide](/guides/setup/).")
+			return chat
+		})
+		s.p.toggleChat()
+	},
 	"history": func(s *Stage) {
 		s.srv.With(func() {
 			s.srv.History = []map[string]any{
-				{"sha": "abc", "date": "2026-12-21T10:00:00Z", "message": "Say when to start", "diff": "@@ -5 +5 @@\n-Do this.\n+Do this first."},
-				{"sha": "def", "date": "2026-12-18T16:30:00Z", "message": "Add the setup guide", "diff": "+Do this."}}
+				{"sha": "abc", "date": "2026-12-21T10:00:00Z", "author": "Ada Lovelace", "message": "Say when to start", "diff": "@@ -5 +5 @@\n-Do this.\n+Do this first."},
+				{"sha": "def", "date": "2026-12-18T16:30:00Z", "author": "Grace Hopper", "message": "Add the setup guide", "diff": "+Do this."}}
 		})
 		s.page("", "/guides/setup.md")
 		s.p.openHistory()
@@ -103,6 +233,36 @@ var Scenes = map[string]func(*Stage){
 		_ = s.p.renameEntry(files.FileEntry{Path: "/guides/setup.md", Name: "setup.md", Label: "Setup guide"}, "start")
 		s.until(func() bool { return s.p.dialog("wiki-ask-dialog").IsOpen() })
 	},
+}
+
+// Two people who are not looking at the page now.
+const sceneBen, sceneCleo = "6f1c2a34-0000-4000-8000-00000000be00", "6f1c2a34-0000-4000-8000-00000000c1e0"
+
+// reviewed gives the draft's setup guide comments and suggestions by two people.
+func (s *Stage) reviewed() {
+	quote := func(before, text, after string) editors.ReviewAnchor {
+		return editors.ReviewAnchor{Before: before, Quote: text, After: after}
+	}
+	s.srv.With(func() { s.srv.Names = map[string]string{sceneBen: "Ben Berg", sceneCleo: "Cleo Diaz"} })
+	const page = "guides/setup.md"
+	s.srv.PutReview("d1", page, sceneBen, editors.Review{
+		Comments: []editors.ReviewThread{{ID: "c1", Text: "Is it still ten? It took me twenty.", Open: true, Anchor: quote("It takes about ", "ten minutes", ".")}},
+		Suggestions: []editors.ReviewSuggestion{
+			{ID: "s1", Kind: editors.ReviewDelete, By: sceneBen, Anchor: quote("Do this ", "first", ". It takes about")},
+			{ID: "s2", Kind: editors.ReviewInsert, Text: "before anything else", By: sceneBen, Anchor: quote("Do this first", "", ". It takes about")},
+			{ID: "s3", Kind: editors.ReviewDelete, By: sceneCleo, Anchor: quote("It takes ", "about ", "ten minutes")}}})
+	s.srv.PutReview("d1", page, sceneCleo, editors.Review{Comments: []editors.ReviewThread{
+		{ID: "c1", Open: true, Text: "Is it still ten? It took me twenty.", Anchor: quote("It takes about ", "ten minutes", "."), Replies: []editors.ReviewReply{{ID: "r1", Text: "Fifteen for me, with the new scale."}}},
+		{ID: "c2", Open: true, Text: "This page needs a picture.", Anchor: editors.ReviewAnchor{Block: "doc"}}}})
+}
+
+func (s *Stage) at(ed *editors.Editor, text string, off int) editors.Position {
+	for _, l := range editors.LeavesInOrder(ed.Doc) {
+		if i := strings.Index(l.Text(), text); i >= 0 {
+			return editors.Position{NodeID: l.NodeID(), Offset: len([]rune(l.Text()[:i])) + off}
+		}
+	}
+	panic("wikipage: no " + text + " in the scene")
 }
 
 func staleScene(s *Stage) {
@@ -131,8 +291,37 @@ type Stage struct {
 	w, h int
 }
 
+// inGerman shows the wiki in German, as after a choice that is not kept.
+func (s *Stage) inGerman() {
+	s.p.wiki.SetLanguage("de")
+	s.p.loadPages()
+	s.until(func() bool { _, now := s.p.languages(); return now == "de" })
+}
+
+// languageScenes are the scenes of a wiki in three languages, and the last one's menu is
+// a guide.
+var languageScenes = []string{"language", "language-menu", "not-translated", "guide"}
+
+func scenePagesInLanguages() map[string]string {
+	return map[string]string{
+		"en/_index.md":        sceneDoc("Harbour", "Start with the [tides](/tides/)."),
+		"en/tides.md":         sceneDoc("Tides", "Twice a day the water comes and goes.\n\n## High water\n\nAt noon today."),
+		"en/ropes.md":         sceneDoc("Ropes", "Coil them after use."),
+		"en/boats/_index.md":  sceneDoc("Wooden boats", "All boats."),
+		"en/boats/dory.md":    sceneDoc("Dory", "A small boat."),
+		"de/_index.md":        sceneDoc("Hafen", "Zuerst die [Gezeiten](/tides/)."),
+		"de/tides.md":         sceneDoc("Gezeiten", "Zweimal am Tag kommt und geht das Wasser. Siehe [Taue](/ropes/).\n\n## Hochwasser\n\nHeute Mittag."),
+		"de/harbourmaster.md": sceneDoc("Hafenmeister", "Im Haus am Kai."),
+		"de/lamps.md":         sceneDoc("Ampeln", "Rot und grün."),
+		"de/boats/_index.md":  sceneDoc("Holzboote", "Alle Boote."),
+		"de/boats/dory.md":    sceneDoc("Dory", "Ein kleines Boot."),
+		"fr/_index.md":        sceneDoc("Port", "Le port."),
+	}
+}
+
 // Scene builds the page in the named state, w by h pixels.
 func Scene(name string, w, h int) *Page {
+	systemLanguages = func() string { return "" } // a picture is the same everywhere
 	pages := map[string]string{
 		"_index.md":        sceneDoc("Welcome", "Start with the [setup guide](/guides/setup/)."),
 		"about.md":         sceneDoc("About us", "Who we are."),
@@ -142,13 +331,37 @@ func Scene(name string, w, h int) *Page {
 		"guides/tools.md":  sceneDoc("Tools", "See the [setup guide](/guides/setup/#next-steps)."),
 		"guides/secret.md": "---\ntitle: Not ready yet\nhidden: true\n---\n\nHidden.\n",
 	}
-	s := &Stage{p: New(Options{ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
+	if slices.Contains(languageScenes, name) {
+		pages = scenePagesInLanguages()
+	}
+	if name == "guide" {
+		maps.Copy(pages, map[string]string{
+			"en/crew.md":       sceneDoc("Crew book", "For everybody on board."),
+			"en/visitor.md":    sceneDoc("Visitor guide", "Report at the gate."),
+			"en/deck/ropes.md": sceneDoc("Ropes on deck", "Coil them after use, with the sun.\n\n## Mooring\n\nTwo turns, then a hitch. See the [watch](/deck/watch/)."),
+			"en/deck/watch.md": sceneDoc("The watch", "Two people, four hours."),
+			"en/deck/night.md": sceneDoc("At night", "Lamps on."),
+			"en/deck/fire.md":  sceneDoc("Fire", "Call out first."),
+		})
+	}
+	s := &Stage{p: New(Options{App: "garnish-shots", ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
+	if slices.Contains(languageScenes, name) {
+		s.srv.Languages = []string{"en", "de", "fr"}
+	}
+	if name == "guide" {
+		s.srv.Guides = map[string]string{
+			"books/crew.manifest":    "# On board\ntides.md\ndeck/ropes.md\n## Night\n$ deck/night.md\ndeck/watch.md\n# Safety\ndeck/fire.md\n",
+			"books/visitor.manifest": "tides.md\n",
+		}
+	}
 	s.p.Wire(Binding{Endpoint: s.srv.Endpoint(), Token: wikifake.Token, Viewer: Viewer{ID: "u1", Name: "Ada"}})
 	answer := make(chan struct{})
 	if name == "loading" {
 		s.srv.Hold = func(string, map[string]any) { <-answer }
 	}
-	s.p.AddUnmountCancel(func() { close(answer); s.srv.Close() })
+	zone = time.UTC // a picture is the same everywhere
+	unpin := clock.Set(clock.Fixed(time.Unix(s.srv.Now+7200, 0)))
+	s.p.AddUnmountCancel(func() { unpin(); close(answer); s.srv.Close() })
 	s.frame()
 	Scenes[name](s)
 	s.p.Draw(canvas.NewCPUSurface(w, h)) // some widgets make their parts as they are drawn
@@ -164,6 +377,9 @@ func SceneOverlay(w core.Widget, surf canvas.Surface) {
 		if d.IsOpen() {
 			d.DrawOverlay(surf)
 		}
+	}
+	if m := w.(*Page).bar.langs; m.IsOpen() {
+		m.DrawOverlay(surf)
 	}
 	dispatch.SetFocus(nil)
 }
@@ -191,21 +407,27 @@ func (s *Stage) frame() {
 func (s *Stage) until(cond func() bool) {
 	for end := time.Now().Add(20 * time.Second); !cond(); time.Sleep(2 * time.Millisecond) {
 		if time.Now().After(end) {
-			panic("wikipage: a scene did not come about")
+			panic(fmt.Sprintf("wikipage: a scene did not come about: page %q of %q, wanted %q, reading %v, opening %+v, access %v, notice %+v",
+				s.p.active, s.p.ref, s.p.wanted, s.p.reading, s.p.opening, s.p.accessIn, s.p.notice()))
 		}
 		s.frame()
 	}
 }
 
 func (s *Stage) page(ref files.Ref, path string) {
+	s.open(ref, path)
+	s.p.docs.Explorer().Tree.ToggleExpand(s.p.docs.Explorer().VisibleNodes()[len(s.p.docs.Explorer().VisibleNodes())-1])
+	s.until(func() bool { return len(s.p.docs.Explorer().VisibleNodes()) > 4 })
+}
+
+// open is page with the folders closed.
+func (s *Stage) open(ref files.Ref, path string) {
 	s.until(func() bool { return s.p.accessIn && s.p.draftsIn && s.p.active != "" })
 	if ref != s.p.ref {
 		s.p.OpenDraft(ref)
 	}
 	s.p.openPath(path, "")
 	s.until(func() bool { return s.p.active == path && s.p.PageTitle(path) != "" && s.p.pages() != nil })
-	s.p.docs.Explorer().Tree.ToggleExpand(s.p.docs.Explorer().VisibleNodes()[len(s.p.docs.Explorer().VisibleNodes())-1])
-	s.until(func() bool { return len(s.p.docs.Explorer().VisibleNodes()) > 4 })
 }
 
 func (s *Stage) typeText(text string) {

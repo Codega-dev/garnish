@@ -127,6 +127,7 @@ func scanDocPaths(root string) ([]docsPathFinding, error) {
 // present. A historical mention may stay only through docsPathAllowlist with
 // an explicit reason.
 func TestDocsPathsExist(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -166,6 +167,7 @@ func TestDocsPathsExist(t *testing.T) {
 // TestDocsPathsExistSelfTest proves the scanner reports a missing path while
 // accepting an existing file/directory and skipping a wildcard.
 func TestDocsPathsExistSelfTest(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	kb := filepath.Join(root, "docs", "kb")
 	if err := os.MkdirAll(filepath.Join(root, "present"), 0o755); err != nil {

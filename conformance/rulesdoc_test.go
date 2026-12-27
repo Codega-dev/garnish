@@ -75,6 +75,7 @@ func ruleNameToken(tok string) bool {
 // first column must name a registered rule (a rename or a new rule without a
 // row fails here, not in review).
 func TestRulesDocListsEveryRule(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(rulesDocPath(t))
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +120,7 @@ var (
 // source files outside docs/kb/, absolute links, anchors and external URLs
 // are not page references and are skipped.
 func TestRulesDocLinksResolve(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +162,7 @@ func TestRulesDocLinksResolve(t *testing.T) {
 // docs/kb/conformance/rules.md: a non-page rule that this package's
 // RuleBacklog lists entries for must say `listed` in the index.
 func TestRuleIndexBacklog(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(rulesDocPath(t))
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +215,7 @@ var rulesWithoutPage = map[string]bool{
 }
 
 func TestRuleIndexParses(t *testing.T) {
+	t.Parallel()
 	rows := ruleIndexRows(t)
 	all := AllRuleNames()
 	if len(rows) != len(all) {
@@ -239,6 +243,7 @@ func TestRuleIndexParses(t *testing.T) {
 }
 
 func TestRuleIndexScopeAndCheck(t *testing.T) {
+	t.Parallel()
 	rows := ruleIndexRows(t)
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -306,6 +311,7 @@ func TestRuleIndexScopeAndCheck(t *testing.T) {
 }
 
 func TestRuleIndexSeverityMatchesRegistry(t *testing.T) {
+	t.Parallel()
 	rows := ruleIndexRows(t)
 	byName := map[string]IndexRow{}
 	for _, row := range rows {
@@ -326,6 +332,7 @@ func TestRuleIndexSeverityMatchesRegistry(t *testing.T) {
 }
 
 func TestRuleIndexPages(t *testing.T) {
+	t.Parallel()
 	rows := ruleIndexRows(t)
 	cwd, err := os.Getwd()
 	if err != nil {

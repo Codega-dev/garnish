@@ -30,14 +30,16 @@ Set `Page.Options` before `Wire`. Every field is optional.
 |---|---|---|
 | `ExtraRoots` | adds explorer roots after the backend's own | none |
 | `Openers` | builds the tab for a file extension | the page's own editors |
-| `CollabChannel` | names the relay channel for a path | `doc.` and the path |
-| `Reviews` | stores comments and suggestions | they last as long as the tab |
+| `CollabChannel` | names the relay channel for a path; the version of the edits and messages goes behind it (`collab.ChannelName`) | `doc.` and the path |
+| `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
 | `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel | the page's settings, panel hidden |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
+| `OnDirty` | hears that a document's text starts or stops differing from what is saved | nothing |
 | `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
 | `Author` | the signed-in person's id, who signs comments and co-edits | the operating system's user |
 | `AuthorName` | the name shown for an author's id | the id |
 | `ConfigureExplorer` | changes the explorer's editing hooks each time it is bound | the backend's own |
+| `RowFile` | says which file a row of the explorer opens | the row's own path |
 | `TabTitle` | names a tab | the file's name |
 | `Labels` | the words above the explorer, on its root and where no tab is open | Files, the root path, a hint |
 
@@ -53,6 +55,12 @@ And on the page itself:
   backend each tab saves by itself, and one failure does not stop the others.
 - A save marks saved what it sent. An edit typed while the request is out stays
   unsaved, and closing the tab asks about it.
+- A save leaves the end of the file as it was. A markdown editor's text never
+  has the file's final newline, so the page remembers how each open file ended
+  and puts that back; a page that had no text yet ends in one newline. The rule
+  is in `app/filetext`, and nothing else converts between a file and its text. A
+  host that compares the two asks `HoldsFile`, and one that reads a file by
+  itself says so with `FileRead` or `MarkSavedAs`.
 - `SavePath`, `ClosePath` and `Reload` act on one open file. `Reload` reads it
   again and leaves a tab with unsaved edits alone.
 - `CacheImage` gives an open document the bytes of an image the host has just
@@ -66,30 +74,82 @@ And on the page itself:
 A session has three things that must name the same document: the channel, the
 backend's path, and the saved bytes. When a peer announces a save, the others
 read the file back through the page's backend and compare its hash with the
-announced one, and they refuse the save when it differs. So a host that puts a
+announced one, and they refuse the save when it differs. Every hash is of the
+file's bytes, final newline and all, and never of the editor's text
+(`collab.Config.SavedBytes`). So a host that puts a
 draft id in the channel must give the page a backend that reads that draft. A
 backend whose writes are based on a version also implements `SavedPeeker`: the
 check then reads the file without making its version the base of the next write,
 and the backend hears when the session has proven that the editor holds it. A
 backend that changes the bytes as it writes them makes every such check fail.
 
+The name on the wire ends with the version of the protocol,
+`doc.wiki.d1/about.md#e4.1` (`collab.ChannelName`): glimmer's merge engine, then the
+messages. People whose builds differ there do not co-edit, and see each other's work when
+it is saved. A grant names what a channel starts with (`doc.wiki.*`), so it holds for
+every version.
+
+### What co-editors can count on
+
+- **Everybody ends up with the same text**, whatever arrives late, twice or not at all
+  at first, and also when somebody saves while others type.
+- **A save changes nothing for undo.** Steps made before it can be taken back after
+  it, and each person takes back their own. A step that would take away what somebody
+  else wrote since is skipped, and the page says so.
+- **Whoever comes later** takes over the document of those who are there. What they
+  had typed by then is merged in; where both changed one place, the other text is shown
+  as a suggestion.
+- **One person in two windows** co-edits with themselves (`CoEditors` counts windows),
+  and is one person in comments, suggestions and `collab.Session.Peers`.
+- **invariant:** a tab counts as saved only when it holds all of what was saved: the file
+  has the announced hash, and every edit the save covers has arrived.
+
+Not everything can be had: `app/collab`'s tests count what goes wrong. When two people who
+do not hear each other both merge the same newer file, a word can stand there twice. What
+somebody types into a paragraph while somebody else merges another version of that
+paragraph can go with it.
+
+### When co-editing is not allowed
+
+A server may refuse a person the channel. omni has no message for accepting a
+subscription, only an `error` for refusing one, so a session counts as live once a
+ping sent behind the subscribe is answered and no error has come shortly after
+(`gqlws.WatchChannel`). A refusal, to listen or to publish, is final for that session:
+it asks and publishes no more, and the document is edited as by one person. The page
+says once, as a passing message, that others' edits appear when they save. A dropped
+connection is not a refusal: it is made again, and edits made meanwhile go out then.
+
 ### Comments and suggestions
 
 Suggestions are marks on the text, so co-editors see them as they are made.
-Comments are not part of the text and do not reach co-editors. Neither is in
-the markdown file: without a `ReviewStore` both are gone when the tab closes.
+Comments are not part of the text. Neither is in the markdown file: on a backend
+that keeps no reviews both are gone when the tab closes, and suggesting is not
+offered. A `.docx` file carries its own comments.
 
-With a `ReviewStore`, the page loads the state after a markdown file opens and
-saves it after a thread changes and after the file is saved. A `.docx` file
-carries its own comments and does not use the store. `Save` names the version
-the state was edited from, and the store merges. That version moves only when
-the editor holds what the store answered with, so a merge never takes another
-person's thread for a deleted one.
+A backend that keeps them implements `ReviewStore`. The page then:
 
-Nothing is stored yet. The two calls that read and write an editor's review
-state wait for glimmer's review API and go in `reviewCodec`
-(`docpage/review.go`). Until then a page with a store says so in a message and
-never calls `Save`, which could overwrite what is stored.
+- **Stores a change soon after it is made**, without a save of the text. The tab's
+  unsaved mark is about the text alone; `HasUnsavedChanges` and `ReviewStatus` count
+  what is not stored yet, also of a tab that was closed.
+- **Sends what changed**, not all it holds: new and changed items, and in `Removed`
+  the ids that are gone. An item left out of a change is kept by the store.
+- **Keeps a suggestion and its text together.** While the text has unsaved edits, a
+  change to suggestions waits and goes out with the text in one `WriteReviewed`, so
+  accepting one cannot be half saved. Comments never wait.
+- **Takes every answer in by doing its own unsent changes again on it**, so what
+  others did in the meantime stays and nothing here is lost. The caret, unsaved
+  text, undo and an open reply box stay too.
+- **Tries again** after a failure, later each time, and says so until it is stored.
+  A refused change is read again and tried once more; then what the person wrote is
+  kept, the rest is undone, and the page says that.
+
+`RefreshReview` reads a document's review again, for a host that hears it changed.
+`SetCommenting` lets a person comment on text they may not edit. `FlushReviews` and
+`DropReviews` are for a host that is about to leave.
+
+Somebody who opens a document that others are writing in is given it by one of them
+(`app/collab`): runs that a suggestion has cut have node ids no file gives, and edits go
+by those. Suggestions only the newcomer has come along.
 
 ## No designer packages
 
@@ -97,7 +157,8 @@ never calls `Save`, which could overwrite what is stored.
 `TestLeanPackagesReachNoDesignerPackage` (`conformance/lean_closure_test.go`)
 lists its whole dependency closure, natively and for the browser, and names the
 import chain when a designer package gets in. Add a package to `leanPackages`
-there when another application starts to import it.
+there when another application starts to import it. The check itself is package
+`conformance/lean`, so that such an application can run it on its own program.
 
 These splits keep that true. Do not undo them:
 
@@ -112,8 +173,16 @@ These splits keep that true. Do not undo them:
   `editors.RegisterFenceEmbed`.
 
 A remote backend that also implements `docpage.ImageFetcher` serves a
-document's relative images. For any other backend the page reads them from the
+document's relative images, also those that come into the text later from a co-editor. For any other backend the page reads them from the
 local disk.
+
+## Narrow windows
+
+Below `core.BreakpointSm` (600 units, a phone) there is no room side by side, so the
+page shows the document, the file list or the comments at the full width
+(`Page.Show(Part)`). The list has a button that closes it, and opening a document shows
+it. The host offers the way there, in its bar: `Narrow()` says when, and
+`HasComments()` whether there are any or could be. [wikipage](wikipage.md) does so.
 
 ## Comment margin
 
@@ -122,22 +191,37 @@ The margin is a glimmer `inputs.Discussion` (widget: glimmer
 `editors.CommentStore`, mounted by `Page.bindComments`. It
 replaced `cards.CommentPanel`.
 
-- **Rows** come from `app/discussion.EditorSource`: each thread is a root
-  comment (its anchor from `CommentStore.Resolve`: attached, orphaned, or
+- **Rows** come from `app/discussion.EditorSource`: each pending suggestion is a
+  `Proposal` with Accept and Reject, in document order, and after them each thread is
+  a root comment (its anchor from `CommentStore.Resolve`: attached, orphaned, or
   document-level; resolved when the thread is not `Open`) with its replies as
-  children. An orphaned thread still shows its quote and has no Jump.
+  children. An orphan shows its quote, says that its text has changed, and has no
+  Jump; it can still be answered, closed and removed. A suggestion whose text is gone
+  can only be rejected. With both kinds present a filter leaves the suggestions out.
 - **Modes.** Selection opens a thread on the editor's selection
   (`AnchorForRange`); Document opens one on the whole document
   (`AnchorForDoc`).
-- **Commands** map onto the store: submit → `Add`, an inline reply → `Reply`,
-  Resolve / Reopen → `SetOpen`. Jump moves the caret to the thread's range and
-  tints every open attached thread through `SetMarkHighlights` (the panel's old
-  `jumpTo` / `syncHighlights`, now `EditorSource.Jump` / `SyncHighlights`).
-  Editing the document republishes, so statuses stay honest.
-- **Persistence** is session-local unless the host sets a `ReviewStore` (see
+- **Roles** (`EditorSource.SetRole`). A reader sees; somebody who may comment also
+  writes, and changes, closes and removes their own; an editor closes and removes
+  everybody's and settles suggestions. Text that could not be taken goes back to the
+  box it was typed in.
+- **Jump** moves the caret to the row's text. Open attached threads are tinted
+  (`SetMarkHighlights`). Editing beside a thread's text finds it again
+  (`ReattachComments`); editing the text itself orphans it.
+
+- **Persistence** is the backend's (see
   [Comments and suggestions](#comments-and-suggestions)), with DOCX tabs seeded
   from the flavor. A live collab session re-signs the source with the vouched peer id
   (`EditorSource.SetAuthor`).
+
+## Suggesting
+
+On a backend that keeps reviews, an editor's toolbar starts with the mode button:
+Editing or Suggesting. While Suggesting is on, a note under the toolbar says what it
+does and what cannot be suggested and changes at once: headings, lists, quotes,
+tables, code, images and line breaks. While there are suggestions, a bar goes to the
+previous and the next, accepts or rejects the one at the caret, and accepts or
+rejects all after asking. Each of these is one undo step.
 
 ## Editor toolbar font picker
 

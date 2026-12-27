@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/garnish/internal/wikifake"
+	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/nav"
@@ -132,6 +132,9 @@ func TestAddressesUnderAPrefix(t *testing.T) {
 	router := nav.New(app)
 	raised := 0
 	r := open(t, setup{opts: Options{Routes: &Routes{Prefix: "wiki", Router: router, Raise: func() { raised++; app.Select(2) }}}})
+	app.pages[2] = r.p
+	app.Select(2)
+	h.pushed = nil
 	r.showing("/_index.md")
 	if len(h.pushed) != 0 {
 		t.Errorf("opening the wiki pushed %q", h.pushed)

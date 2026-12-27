@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,7 +175,7 @@ func newDiscCard(t *testing.T, fb *fakeDiscBackend) *TicketDiscussion {
 func settleDiscussion(t *testing.T, p *TicketDiscussion) {
 	t.Helper()
 	testwait.UntilDo(t, 5*time.Second, "background work to settle", p.Update, func() bool {
-		return p.inflight.Load() == 0
+		return atomic.LoadInt32(&p.inflight) == 0
 	})
 }
 
@@ -453,6 +454,9 @@ func TestTicketDiscussion_FailedSendShowsAlert(t *testing.T) {
 	settleDiscussion(t, p)
 	if !p.alert.Base().IsVisible() {
 		t.Error("a failed send showed no alert")
+	}
+	if !strings.Contains(p.alert.BodyText(), "relay refused") {
+		t.Errorf("alert body = %q, want it to contain the error %q", p.alert.BodyText(), "relay refused")
 	}
 }
 

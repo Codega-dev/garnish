@@ -33,17 +33,47 @@ func (p *Page) renameEntry(e files.FileEntry, name string) error {
 		p.opts.Notify.Error(moveTopic, "That is no name for a page.")
 		return nil
 	}
-	p.relocate([]files.FileEntry{e}, func(files.FileEntry) string { return path.Join(path.Dir(e.Path), name) })
+	p.relocate([]files.FileEntry{e}, func(e files.FileEntry) string { return path.Join(path.Dir(e.Path), name) })
 	return nil
 }
 
 // moveEntries is the explorer's drag of rows onto a folder.
 func (p *Page) moveEntries(es []files.FileEntry, dir string) error {
-	p.relocate(es, func(e files.FileEntry) string { return path.Join(dir, path.Base(e.Path)) })
+	if wikifs.IsGuideRow(dir) {
+		p.opts.Notify.Error(moveTopic, guideIsAFile)
+		return nil
+	}
+	folder := p.wiki.RowFolder(dir, p.ref)
+	p.relocate(es, func(e files.FileEntry) string { return path.Join(folder, path.Base(e.Path)) })
 	return nil
 }
 
-func (p *Page) relocate(es []files.FileEntry, to func(files.FileEntry) string) {
+// guideIsAFile says why nothing moves in a guide.
+const guideIsAFile = "The sections of a guide and their order are in the guide’s own file in the repository. They cannot be changed here."
+
+// pagesOf are rows of the page list as the pages and folders they are. false, after
+// saying why, when one is a section of a guide.
+func (p *Page) pagesOf(es []files.FileEntry) ([]files.FileEntry, bool) {
+	es = slices.Clone(es)
+	for i, e := range es {
+		if !wikifs.IsGuideRow(e.Path) {
+			continue
+		}
+		page, ok := p.wiki.RowPage(e, p.ref)
+		if e.IsDir || !ok {
+			p.opts.Notify.Error(moveTopic, guideIsAFile)
+			return nil, false
+		}
+		es[i].Path = page
+	}
+	return es, true
+}
+
+func (p *Page) relocate(rows []files.FileEntry, to func(files.FileEntry) string) {
+	es, ok := p.pagesOf(rows)
+	if !ok {
+		return
+	}
 	c := &change{verb: "move", what: nameEntries(es), pages: map[string]string{}}
 	for _, e := range es {
 		c.ops = append(c.ops, files.BatchOp{Kind: files.BatchRename, Path: e.Path, NewPath: to(e)})
@@ -54,7 +84,11 @@ func (p *Page) relocate(es []files.FileEntry, to func(files.FileEntry) string) {
 }
 
 // deleteEntries is the explorer's Delete, already confirmed there.
-func (p *Page) deleteEntries(es []files.FileEntry) error {
+func (p *Page) deleteEntries(rows []files.FileEntry) error {
+	es, ok := p.pagesOf(rows)
+	if !ok {
+		return nil
+	}
 	c := &change{verb: "delete", what: nameEntries(es), pages: map[string]string{}}
 	for _, e := range es {
 		c.ops = append(c.ops, files.BatchOp{Kind: files.BatchRemove, Path: e.Path})
@@ -135,7 +169,17 @@ func (p *Page) findLinks(c *change) {
 		paths = append(paths, pg)
 	}
 	slices.Sort(paths)
+	waiting := p.docs.ReviewStatus().Paths
 	for _, pg := range paths {
+		if in := p.wiki.GuidesOf(pg, p.ref); c.verb == "move" && len(in) > 0 {
+			p.opts.Notify.Error(moveTopic, "“"+p.PageTitle(pg)+"” is in the guide “"+in[0].Title+"”, which has it by its file, so it cannot move or get another file name here. Its title can change.")
+			return
+		}
+		if slices.Contains(waiting, pg) {
+			p.docs.FlushReviews()
+			p.opts.Notify.Error(moveTopic, "The comments on “"+p.PageTitle(pg)+"” are still being stored. Try again in a moment.")
+			return
+		}
 		if ed := p.docs.EditorAt(pg); ed != nil && ed.IsDirty() {
 			p.opts.Notify.Error(moveTopic, "Save or discard your changes to “"+p.PageTitle(pg)+"” first.")
 			return
@@ -209,7 +253,7 @@ func (p *Page) rewrite(c *change, links []wikifs.InboundLink) {
 					if to == "" {
 						return ""
 					}
-					target := wikifs.CleanURL(wikifs.Slug(to))
+					target := p.wiki.LinkTo(l.From, to)
 					if a := wikifs.AnchorFromHref(l.Target); a != "" {
 						target += "#" + a
 					}
@@ -243,7 +287,7 @@ func (p *Page) reloadAll(by map[string][]wikifs.InboundLink) {
 // apply saves the change with the pages whose links it rewrote, then follows it
 // in the open tabs.
 func (p *Page) apply(c *change, first []files.BatchOp) {
-	view := p.view
+	view, heard := p.view, p.live.heard
 	view.WriteBatch(append(slices.Clone(first), c.ops...), func(r files.BatchResult) {
 		if p.view != view {
 			return
@@ -255,7 +299,10 @@ func (p *Page) apply(c *change, first []files.BatchOp) {
 			p.moveFailed(c, r.Err)
 			return
 		}
-		p.savedPages()
+		p.savedPages(heard)
+		if c.verb == "move" && p.wiki.LastSave().ReviewError != "" {
+			p.followMoves(view, c.pages)
+		}
 		front := p.active
 		for from, to := range c.pages {
 			if p.docs.EditorAt(from) == nil {

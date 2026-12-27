@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"example.com/garnish/app/wikifs"
+	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
@@ -21,16 +22,21 @@ const publishedPick = "\x00published"
 // doing, what can be done with it, and one notice at a time about the page or
 // the draft. Its shape is declared in draft_bar.glimmer.go.
 //
-// **invariant:** the bar holds no state of its own; show draws the Page's.
+// **invariant:** the bar holds no state of the wiki; show draws the Page's.
 type DraftBar struct {
 	*core.BaseWidget
-	page    *Page
-	pick    *inputs.ComboBox
-	status  *inputs.Label
-	pill    *editors.DiagnosticsPill
-	menu    *inputs.Menu
-	shown   *notice
-	buttons [3]*inputs.Button
+	page     *Page
+	pick     *inputs.ComboBox
+	status   *inputs.Label
+	pill     *editors.DiagnosticsPill
+	menu     *inputs.Menu
+	langs    *inputs.Menu
+	shown    *notice
+	buttons  [3]*inputs.Button
+	narrow   bool // the page shows one part at a time, see arrange
+	comments bool // the document in front can have some
+	crowded  bool // no room for the languages, which are in the menu then
+	pickW    int  // the picker's width on a wide page
 }
 
 // notice is one message in the bar, with rows that lead somewhere and up to
@@ -63,7 +69,9 @@ func newDraftBar(p *Page) *DraftBar {
 	for i, id := range []string{"wiki-notice-first", "wiki-notice-second", "wiki-notice-third"} {
 		b.buttons[i], _ = core.FindByID(b, id).(*inputs.Button)
 	}
+	b.button("wiki-language").SetStartIcon("language") // the designed file only has icons in place of a text
 	b.menu = inputs.NewMenu("wiki-more-menu", nil)
+	b.langs = inputs.NewMenu("wiki-language-menu", nil)
 	return b
 }
 
@@ -78,6 +86,34 @@ func (b *DraftBar) follow(ed *editors.Editor, schema *editors.MetaSchema) {
 		labels[f.Key] = f.Label
 	}
 	b.pill.SetFieldLabels(labels)
+}
+
+// arrange fits the bar to a narrow page: a button for each part that has no room
+// beside the document, a picker that takes what is left, and the status below.
+func (b *DraftBar) arrange(narrow bool) {
+	b.narrow = narrow
+	b.button("wiki-show-pages").SetVisible(narrow)
+	b.status.SetVisible(!narrow)
+	h := &b.pick.Hints
+	if narrow {
+		b.pickW = h.Max.W
+		h.Min.W, h.Max.W = 0, 0
+		b.pick.SetStretch(1, 0)
+	} else {
+		h.Min.W, h.Max.W = b.pickW, b.pickW
+		b.pick.SetStretch(0, 0)
+	}
+}
+
+func (b *DraftBar) showPages()    { b.turnTo(docpage.PartFiles) }
+func (b *DraftBar) showComments() { b.turnTo(docpage.PartComments) }
+
+// turnTo shows a part of a narrow page, or the document again.
+func (b *DraftBar) turnTo(part docpage.Part) {
+	if b.page.docs.Shown() == part {
+		part = docpage.PartDocument
+	}
+	b.page.docs.Show(part)
 }
 
 func (b *DraftBar) button(id string) *inputs.Button {
@@ -107,10 +143,28 @@ func (p *Page) sync() {
 	}
 	b.pick.SetOptionPairs(options)
 	b.pick.SetValue(value)
-	b.status.SetText(p.statusText())
+	// A ComboBox takes a new value into its picture as it is laid out. One that is
+	// set between a layout and the draw after it, as here, would never show: the bar
+	// would go on naming the draft that was open before.
+	b.pick.Layout(b.pick.Bounds())
+	text := p.statusText()
+	b.status.SetText(text)
+	below := core.FindByID(b, "wiki-status-below").(*inputs.Label)
+	below.SetText(text)
+	below.SetVisible(b.narrow && text != "")
+	langs, lang := p.languages()
+	pick := b.button("wiki-language")
+	b.crowded = len(langs) > 1 && b.narrow && p.ref != "" && p.access.Publish
+	pick.SetVisible(len(langs) > 1 && !b.crowded)
+	pick.SetTooltip("Language: " + p.languageName(lang))
+	if pick.SetText(p.languageName(lang)); b.narrow {
+		pick.SetText("")
+	}
+	p.askLanguages()
+	b.button("wiki-show-comments").SetVisible(b.narrow && b.comments)
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit)
 	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
-	b.button("wiki-ask").SetVisible(p.opts.ChatPanel != nil)
+	b.button("wiki-ask").SetVisible(p.opts.ChatPanel != nil && !b.narrow) // then it is in the menu
 	b.show(p.notice())
 	b.Repaint()
 }
@@ -123,6 +177,9 @@ func (p *Page) notice() *notice {
 	if n := p.problems[p.active]; n != nil {
 		return n
 	}
+	if n := p.pictureNotice(); n != nil {
+		return n
+	}
 	if p.general != nil {
 		return p.general
 	}
@@ -130,7 +187,7 @@ func (p *Page) notice() *notice {
 		return &notice{severity: inputs.NoticeWarning, text: "You can only read for now: what you may do here could not be found out (" + plain(p.accessErr) + ").",
 			actions: []noticeAction{{"Try again", p.loadAccess}}}
 	}
-	return nil
+	return p.languageNotice()
 }
 
 func (b *DraftBar) show(n *notice) {
@@ -159,30 +216,52 @@ func (b *DraftBar) show(n *notice) {
 	core.FindByID(b, "wiki-notice-actions").Base().SetVisible(len(n.actions) > 0)
 }
 
-// setRows fills a flat list.
+// setRows fills a flat list through the Tree's source seam, one row per
+// label. Cols is left nil so the Tree keeps its declared columns.
 func setRows(t *inputs.Tree, labels []string) {
-	root := &inputs.TreeNode{Label: "root", Expanded: true}
-	for _, l := range labels {
-		root.Children = append(root.Children, &inputs.TreeNode{Label: l})
+	items := make([]int, len(labels))
+	for i := range items {
+		items[i] = i
 	}
-	t.SetRoot(root)
+	t.SetSource(&inputs.SliceSource[int]{
+		Items: items,
+		Key:   func(i int) inputs.RowKey { return inputs.RowKey(strconv.Itoa(i)) },
+		Row: func(i int) inputs.Row {
+			return inputs.Row{Key: inputs.RowKey(strconv.Itoa(i)), Label: labels[i]}
+		},
+	})
 }
 
-// rowOf is the place of a node among its list's rows, or -1.
+// rowOf is the place of a node among its list's rows, or -1 for a nil or
+// unknown node. The index comes from the source's RowKey, not from Root.
 func rowOf(t *inputs.Tree, n *inputs.TreeNode) int {
-	if root := t.Root(); root != nil && n != nil {
-		for i, c := range root.Children {
-			if c == n {
-				return i
-			}
-		}
+	if t == nil || n == nil {
+		return -1
 	}
-	return -1
+	return indexOfKey(t.RowKeyOf(n))
+}
+
+// indexOfKey turns a row key made by setRows back into its index.
+func indexOfKey(key inputs.RowKey) int {
+	if key == "" {
+		return -1
+	}
+	i, err := strconv.Atoi(string(key))
+	if err != nil || i < 0 {
+		return -1
+	}
+	return i
+}
+
+// selectRow selects the i-th visible row, if there is one.
+func selectRow(t *inputs.Tree, i int) {
+	if nodes := t.VisibleNodes(); i >= 0 && i < len(nodes) {
+		t.Select(nodes[i])
+	}
 }
 
 func (b *DraftBar) noticeRow(ev inputs.RowActivated) {
-	list := core.FindByID(b, "wiki-notice-list").(*inputs.Tree)
-	if i := rowOf(list, ev.Node); b.shown != nil && i >= 0 && i < len(b.shown.rows) && b.shown.rows[i].open != nil {
+	if i := indexOfKey(ev.Key); b.shown != nil && i >= 0 && i < len(b.shown.rows) && b.shown.rows[i].open != nil {
 		b.shown.rows[i].open()
 	}
 }
@@ -205,6 +284,16 @@ func (b *DraftBar) edit()    { b.page.openEdit() }
 func (b *DraftBar) publish() { b.page.publish() }
 func (b *DraftBar) ask()     { b.page.toggleChat() }
 
+// language opens the choice of languages, below the button it is asked for with.
+func (b *DraftBar) language() {
+	at := "wiki-language"
+	if b.crowded {
+		at = "wiki-more"
+	}
+	b.langs.SetItems(b.page.languageItems())
+	b.langs.ShowAnchored(b.button(at))
+}
+
 func (b *DraftBar) more() {
 	b.menu.SetItems(b.page.menuItems())
 	b.menu.ShowAnchored(b.button("wiki-more"))
@@ -214,14 +303,24 @@ func (b *DraftBar) more() {
 func (p *Page) menuItems() []menus.MenuItem {
 	sep := menus.MenuItem{}
 	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
+	if p.opts.ChatPanel != nil && p.bar.narrow {
+		items = append(items, menus.MenuItem{Label: "Ask the wiki", OnClick: p.toggleChat})
+	}
+	if p.bar.crowded {
+		_, now := p.languages()
+		items = append(items, menus.MenuItem{Label: "Language: " + p.languageName(now) + "…", IconName: "language", OnClick: p.bar.language})
+	}
 	if p.canEdit() {
 		items = append(items, menus.MenuItem{Label: "New page…", IconName: theme.IconAdd, OnClick: func() { p.openNew(p.folderInFront(), "", false) }},
-			menus.MenuItem{Label: "Save all", Disabled: !p.docs.HasUnsavedChanges(), OnClick: p.SaveAll})
+			menus.MenuItem{Label: "Save all", Disabled: !p.unsavedText(), OnClick: p.SaveAll})
 	}
 	items = append(items, sep)
 	if p.active != "" {
 		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory},
 			menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
+		for _, g := range p.wiki.GuidesOf(p.active, p.ref) {
+			items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
+		}
 	}
 	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.openDrafts})
 	if p.ref != "" {
@@ -239,8 +338,14 @@ func (p *Page) menuItems() []menus.MenuItem {
 // statusText is how the draft shown is doing, in a few words.
 func (p *Page) statusText() string {
 	var parts []string
-	if p.offline {
-		parts = append(parts, "Connection lost, trying again")
+	if text := p.live.text(); text != "" {
+		parts = append(parts, text)
+	}
+	if text := p.reviewsWaiting(); text != "" {
+		parts = append(parts, text)
+	}
+	if text := p.olderText(); text != "" {
+		parts = append(parts, text)
 	}
 	switch {
 	case !p.accessIn && p.started:
@@ -249,12 +354,16 @@ func (p *Page) statusText() string {
 		parts = append(parts, "Edit opens a draft")
 	case p.ref == "":
 		parts = append(parts, "Read only")
+		if p.accessErr == nil && len(p.drafts) > 0 {
+			parts = append(parts, "Open a draft to comment")
+		}
 	default:
 		if !p.access.Edit {
-			parts = append(parts, "Read only")
+			parts = append(parts, "You can comment")
 		}
 		if d := p.draftRow(p.ref); d != nil {
-			parts = append(parts, draftStatus(*d)...)
+			parts = append(parts, p.errorsText(*d))
+			parts = append(parts, p.draftStatus(*d)[1:]...)
 		} else if !p.draftsIn {
 			parts = append(parts, "Loading…")
 		}
@@ -262,8 +371,31 @@ func (p *Page) statusText() string {
 	return strings.Join(parts, " · ")
 }
 
-// draftStatus says what stands between a draft and its publication.
-func draftStatus(d wikifs.Draft) []string {
+// errorsText is one statement about errors, of the draft as it is saved and of
+// the page in front as it stands, which the badge beside it counts.
+func (p *Page) errorsText(d wikifs.Draft) string {
+	saved := p.draftStatus(d)[0]
+	n := p.bar.pill.Errors()
+	p.errorsShown = n
+	ed := p.docs.EditorAt(p.active)
+	switch {
+	case n == 0 || ed == nil:
+		return saved
+	case !ed.IsDirty() && d.Errors != nil && *d.Errors > 0:
+		return saved
+	case !ed.IsDirty() && d.Errors != nil:
+		// The published page has them too, so they do not stop a publish.
+		return count(n, "older error") + " on this page"
+	case !ed.IsDirty():
+		return count(n, "error") + " on this page"
+	case d.Errors != nil && *d.Errors > 0:
+		return count(n, "error") + " in your unsaved text, " + itoa(*d.Errors) + " in the saved draft"
+	}
+	return count(n, "error") + " in your unsaved text"
+}
+
+// draftStatus says what stands between a draft and its publication, errors first.
+func (p *Page) draftStatus(d wikifs.Draft) []string {
 	var out []string
 	switch {
 	case d.Errors == nil:
@@ -285,13 +417,28 @@ func draftStatus(d wikifs.Draft) []string {
 	}
 	if r := d.Review; r != nil {
 		if r.Suggestions > 0 {
-			out = append(out, count(r.Suggestions, "suggestion"))
+			out = append(out, p.suggestionsText(d.ID, r.Suggestions))
 		}
 		if r.Unreadable > 0 {
 			out = append(out, count(r.Unreadable, "unreadable review"))
 		}
 	}
 	return out
+}
+
+// suggestionsText says how many suggestions of a draft are to be settled. The
+// server counts the two halves of a replacement, which a page shows as one, so the
+// number is known when there is only one or when every page that has any is open.
+// Otherwise the text has none.
+func (p *Page) suggestionsText(ref files.Ref, items int) string {
+	if items > 1 {
+		stored, shown, ok := p.docs.StoredSuggestions()
+		if ref != p.ref || !ok || stored != items {
+			return "Suggestions to settle"
+		}
+		items = shown
+	}
+	return count(items, "suggestion") + " to settle"
 }
 
 func count(n int, what string) string {

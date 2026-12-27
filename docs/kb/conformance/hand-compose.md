@@ -27,7 +27,7 @@ widening task.
   `widgets/`. Until 2026-11-14 the rule only scanned paths containing
   `pages/` or `widgets/`, so `cards/` (43 files, 314 sites) was never
   checked. Composition moved into a plain-Go `cards/` helper function
-  (`PrintSection`, `WikiDialogRoot`, `ConditionNameCell`, …) is therefore
+  (`PrintSection`, `ConditionNameCell`, …) is therefore
   no longer compliant: "declared once as a card" means a card with its own
   `.glimmer.go` `Build()`, not a Go function that calls `AddChild`.
 - **Every unmarked composition site blocks**, except the exact baseline for
@@ -57,7 +57,20 @@ widening task.
   are loaded for the type check, with the `shots` build tag enabled so the
   shot scenes resolve too. The type check is compiled out of the browser
   build: the js build stubs it (`conformance/handcompose_types_js.go`), so
-  every call stays flagged there.
+  every call stays flagged there. The resolved types are cached by the
+  scanned dirs, the call set and the content of their non-test `.go`
+  files, and resolved again when any of them changes, so a long-lived
+  caller such as mci's sweep sees current line numbers.
+  - 2026-12-26: the non-widget map's keys and the lookup's keys are both
+    normalised to one cleaned, absolute, symlink-resolved form
+    (`normalizeComposePath`): the resolver keys by the `packages` loader's
+    `pos.Filename` while the lookup used the WalkDir path built from
+    `cfg.Roots`, so a relative or `..`-carrying `garnishRoot` made a recorded
+    `SetBody(string)` call such as `Notice.SetBody` miss the lookup and stay
+    flagged. `TestCheckHandCompose_skipsStringSetBody` and
+    `TestHandComposeDraftBarNotReported` cover the uncleaned form. The
+    fixture test has to call `resolveComposeReceiverTypes` directly while
+    the content-keyed cache in `composeReceiverTypes.lookup` remains.
 - **Whole-file exemptions:** only `widgets/canvas.go` remains exempt, with a
   written reason in `handComposeExemptFiles`: the designer canvas builds the
   edited document's widgets from runtime data, so a line count would be
@@ -176,9 +189,6 @@ converted file feeds the source and counts stamped children).
 | cards/variants_rules.go | 3 | 0 | action cluster declared once as a card (`RuleActionCluster`) |
 | cards/variants_descendants.go | 4 | 0 | same shared card (4-button shape) |
 | pages/inspector_print.go | 3 | 0 | print section assembled once by a card (`PrintSection`) — the section rebuilds per selection, so no single `Build()` owns its content |
-| pages/wiki_drafts.go, wiki_history.go | 2+2 | 1+1 | stale markers deleted; dialog roots assembled by a card (`WikiDialogRoot`); toolbar installs keep adjacent `dynamic` markers |
-| pages/wiki_print.go | 1 (+1 non-grammar) | 2 | non-grammar marker fixed to the grammar and moved adjacent; toolbar install keeps its marker |
-| pages/wiki_save.go | 3 | 3 | toolbar bar/label/save installs, all adjacent and genuine |
 | cards/print_preview.go | 5 | 5 | programmatic pager, no `.glimmer.go` by design |
 | pages/printing.go | 5 | 5 | pure-Go help page, no `.glimmer.go` by design |
 | pages/configure_binding.go | 1 | 1 | step body mounted by the shell |
@@ -363,31 +373,6 @@ structural print override).
 | printing.go:52 | `root.AddChild(ph-preview)` | dynamic — programmatic page, no `.glimmer.go` by design |
 | printing.go:57 | `p.AddChild(root)` | dynamic — programmatic page, no `.glimmer.go` by design |
 
-### pages/wiki_drafts.go, wiki_history.go, wiki_print.go — stale markers
-
-These markers sit on subscribe/constructor lines and silence nothing (the
-rule only recognises `AddChild` / `InsertChild` / `RemoveChild` on the
-marker line or the next). Deleted.
-
-| site | guarded line | kind |
-|---|---|---|
-| wiki_drafts.go:50 | `btn.SubscribeClicked(...)` | stale |
-| wiki_drafts.go:88 | `d.tree = inputs.NewTree(...)` | stale |
-| wiki_history.go:51 | `btn.SubscribeClicked(...)` | stale |
-| wiki_history.go:91 | `h.tree = inputs.NewTree(...)` | stale |
-| wiki_print.go:94 | `save.SubscribeClicked(...)` | stale |
-
-(`wiki_print.go:36` carries a non-grammar `print-dedicated` marker on a
-constructor line; deleted with the same cleanup.)
-
-### pages/wiki_save.go — 3 sites
-
-| site | guarded composition | kind |
-|---|---|---|
-| wiki_save.go:66 | `host.InsertChild(bar, 0)` — shared toolbar, created once | dynamic — programmatic toolbar, installed once by whoever arrives first |
-| wiki_save.go:83 | `bar.AddChild(l)` — shared status label, created once | dynamic — programmatic toolbar, installed once by whoever arrives first |
-| wiki_save.go:99 | `save.SubscribeClicked(...)` | stale |
-
 ## Gate
 
 `conformance/handcompose_backlog.go` holds the shrink-only `file → count`
@@ -430,6 +415,13 @@ unmounted and unparented, not parked), so swapping unmounts the previous
 child: hold no reference expecting it to survive. A hand-written
 `RemoveChild` + `AddChild` pair on one host is flagged, and `SetContent`
 itself is now an attaching call the rule reports, not an exemption.
+
+A composition-named call whose receiver is rooted at a standard-library
+package (for example `time.Now().Add`) is not reported: the root identifier
+of the receiver names a standard-library import of the file, so the call is
+on a library value, not a widget. The check is syntactic, so it holds
+without type information — including in the browser build, where receiver
+types are not resolved.
 
 ## Document-driven composition
 

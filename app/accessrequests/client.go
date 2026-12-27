@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -71,6 +72,7 @@ type Request struct {
 	State       string
 	PrincipalID string
 	Principal   string
+	PluginName  string // the plugin a plugin request is for, e.g. "git"
 	RoleID      string
 	RoleName    string
 	GrantsRaw   string
@@ -93,6 +95,59 @@ func (r Request) Shape() string {
 // plugin manifest (origin plugin): always a grants request whose only
 // mode is extend_role onto its plugin:<name> role.
 func (r Request) Plugin() bool { return r.Origin == "plugin" }
+
+// The states an access request moves through, as the server names them.
+const (
+	StateRequested = "requested"
+	StateApproved  = "approved"
+	StateDenied    = "denied"
+)
+
+// Open reports whether the request still waits for a decision. A row that
+// carries no state (a pushed ticket row without the column) counts as open:
+// the server checks again before it decides anything.
+func (r Request) Open() bool { return r.State == "" || r.State == StateRequested }
+
+// Subject names what the request is for: the plugin, or the person asking.
+// It falls back to the title when the name is not readable.
+func (r Request) Subject() string {
+	name := r.Principal
+	if r.Plugin() {
+		name = r.PluginName
+	}
+	if strings.TrimSpace(name) == "" {
+		return r.Title
+	}
+	return name
+}
+
+// Asks says in a few words what an approval gives: the role to join, or
+// how many permissions.
+func (r Request) Asks() string {
+	n := len(r.Grants)
+	switch {
+	case r.Shape() == "role" && r.RoleName != "":
+		return "Join " + r.RoleName
+	case r.Shape() == "role":
+		return "Join a role"
+	case n == 1:
+		return "1 permission"
+	}
+	return fmt.Sprintf("%d permissions", n)
+}
+
+// StateText is the state in the words the list shows.
+func (r Request) StateText() string {
+	switch r.State {
+	case StateRequested:
+		return "Open"
+	case StateApproved:
+		return "Approved"
+	case StateDenied:
+		return "Denied"
+	}
+	return r.State
+}
 
 // Warning returns the deny-warning comment the server files on a role
 // request for a role carrying deny rules (see warnAccessRequestDenyRules),
@@ -287,6 +342,25 @@ type RefusedError struct {
 }
 
 func (e *RefusedError) Error() string { return "accessrequests: approval refused: " + e.Body }
+
+// Reason is an error in the words a person reads: the server's own
+// sentence for a refusal, and no package prefix on anything else.
+func Reason(err error) string {
+	if err == nil {
+		return ""
+	}
+	var refused *RefusedError
+	if errors.As(err, &refused) {
+		var body struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal([]byte(refused.Body), &body) == nil && body.Error != "" {
+			return strings.TrimPrefix(body.Error, "accessrequests: ")
+		}
+		return refused.Body
+	}
+	return strings.TrimPrefix(err.Error(), "accessrequests: ")
+}
 
 // gqlStr quotes a string for inline GraphQL.
 func gqlStr(s string) string { return fmt.Sprintf("%q", s) }

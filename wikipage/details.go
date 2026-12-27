@@ -57,7 +57,11 @@ func (d *DraftDetail) SetRow(row map[string]any) {
 	for _, part := range []struct{ before, key string }{
 		{"Made by ", "creator"}, {"assigned to ", "assignee"}, {"created ", "created"}, {"last changed ", "updated"},
 	} {
-		if s := text(row, part.key); s != "" {
+		s := text(row, part.key+"_name") // of the people, from a plugin that says it
+		if s == "" {
+			s = text(row, part.key)
+		}
+		if s != "" {
 			who = append(who, part.before+s)
 		}
 	}

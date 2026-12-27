@@ -22,6 +22,7 @@ func exemptedFixture(t *testing.T, offenderIsFixed bool) Config {
 }
 
 func TestStaleExemptions_LiveEntryIsKept(t *testing.T) {
+	t.Parallel()
 	cfg := exemptedFixture(t, false)
 	cfg.Exemptions = map[string][]string{ruleDocInvariant: {"legacy.go"}}
 
@@ -31,6 +32,7 @@ func TestStaleExemptions_LiveEntryIsKept(t *testing.T) {
 }
 
 func TestStaleExemptions_FixedFileIsReported(t *testing.T) {
+	t.Parallel()
 	cfg := exemptedFixture(t, true)
 	cfg.Exemptions = map[string][]string{ruleDocInvariant: {"legacy.go"}}
 
@@ -44,6 +46,7 @@ func TestStaleExemptions_FixedFileIsReported(t *testing.T) {
 }
 
 func TestStaleExemptions_MissingPathIsReported(t *testing.T) {
+	t.Parallel()
 	cfg := exemptedFixture(t, false)
 	cfg.Exemptions = map[string][]string{ruleDocInvariant: {"legacy.go", "deleted.go"}}
 
@@ -60,6 +63,7 @@ func TestStaleExemptions_MissingPathIsReported(t *testing.T) {
 // fires" — a file that does not exist trivially produces no finding, and saying
 // both would make the real reason harder to read.
 func TestStaleExemptions_MissingPathIsNotAlsoReportedAsPassing(t *testing.T) {
+	t.Parallel()
 	cfg := exemptedFixture(t, false)
 	cfg.Exemptions = map[string][]string{ruleDocInvariant: {"deleted.go"}}
 
@@ -76,6 +80,7 @@ func TestStaleExemptions_MissingPathIsNotAlsoReportedAsPassing(t *testing.T) {
 // "<pkg dir>#<Type>" — must not be tested against the filesystem, or every one
 // of them would report as a missing file.
 func TestStaleExemptions_NonPathKeysAreNotStatted(t *testing.T) {
+	t.Parallel()
 	cfg := exemptedFixture(t, false)
 	for _, key := range []string{"Spacer", "inputs#Dialog"} {
 		if msg := missingPath(cfg, ruleDocInvariant, key); msg != "" {
@@ -92,6 +97,7 @@ func TestStaleExemptions_NonPathKeysAreNotStatted(t *testing.T) {
 // in place would drop every entry it had already tested and credit the rest
 // with each other's findings.
 func TestWithoutOneExemption_DoesNotMutateTheOriginal(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Exemptions: map[string][]string{
 		ruleRawColor:     {"a.go", "b.go"},
 		ruleDocInvariant: {"c.go"},
@@ -114,6 +120,7 @@ func TestWithoutOneExemption_DoesNotMutateTheOriginal(t *testing.T) {
 }
 
 func TestWithoutExemptions_ExcusesNothing(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Exemptions: map[string][]string{ruleRawColor: {"a.go"}}}
 	if cfg.WithoutExemptions().exempt(ruleRawColor, "a.go") {
 		t.Error("WithoutExemptions must excuse nothing")
@@ -131,6 +138,7 @@ func TestWithoutExemptions_ExcusesNothing(t *testing.T) {
 // nothing for as long as they sat there. A widget Name in a path-keyed list, or
 // a path in a Name-keyed list, is the same mistake in the other direction.
 func TestDefaultExemptionKeysHaveTheRightShape(t *testing.T) {
+	t.Parallel()
 	nameKeyed := map[string]bool{}
 	for _, r := range NameKeyedRules() {
 		nameKeyed[r] = true

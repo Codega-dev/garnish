@@ -17,7 +17,6 @@ import (
 	"example.com/garnish/app/discussion/ticketsource"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
-	"example.com/garnish/app/ticketchat"
 	"example.com/garnish/app/viewer"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -85,8 +84,10 @@ type TicketDiscussion struct {
 	audiences []inputs.ComboOption
 	staged    map[string]string // attachment name -> local path
 	pendingUI chan func()
-	inflight  atomic.Int32
-	serial    keyedQueue // per-comment order for edit, delete, resolve
+	// inflight counts background jobs in flight; read and written only
+	// through the sync/atomic package functions.
+	inflight int32
+	serial   keyedQueue // per-comment order for edit, delete, resolve
 }
 
 // NewTicketDiscussion builds an unbound card. The constructor takes only
@@ -170,13 +171,13 @@ func (p *TicketDiscussion) work(what string, fn func(ctx context.Context) error,
 // then Reopen can never land reversed. "" is unordered. The timeout starts
 // when the job runs, not while it waits its turn.
 func (p *TicketDiscussion) workOn(key, what string, fn func(ctx context.Context) error, after func()) {
-	p.inflight.Add(1)
+	atomic.AddInt32(&p.inflight, 1)
 	job := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		err := fn(ctx)
 		p.post(func() {
-			defer p.inflight.Add(-1)
+			defer atomic.AddInt32(&p.inflight, -1)
 			if err != nil {
 				p.fail(what + " failed: " + err.Error())
 				return
@@ -234,7 +235,7 @@ func (q *keyedQueue) drain(key string) {
 }
 
 func (p *TicketDiscussion) fail(msg string) {
-	p.alert.SetBody(msg)
+	p.alert.Body = msg
 	p.alert.SetVisible(true)
 	p.Repaint()
 }
@@ -248,9 +249,9 @@ func (p *TicketDiscussion) client() ticketDiscussionBackend {
 }
 
 func (p *TicketDiscussion) resolveEndpointToken() (endpoint, token string) {
-	endpoint = ticketchat.NormalizeEndpoint(strings.TrimSpace(p.endpoint))
+	endpoint = gql.NormalizeEndpoint(strings.TrimSpace(p.endpoint))
 	if endpoint == "" {
-		endpoint = ticketchat.NormalizeEndpoint(appsettings.Load().ServerURL)
+		endpoint = gql.NormalizeEndpoint(appsettings.Load().ServerURL)
 	}
 	token = strings.TrimSpace(p.token)
 	if token == "" {
@@ -331,13 +332,13 @@ type ticketContext struct {
 
 func (p *TicketDiscussion) loadContext(ticketID string, be ticketDiscussionBackend) {
 	var tc ticketContext
-	p.inflight.Add(1)
+	atomic.AddInt32(&p.inflight, 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		tc = readTicketContext(ctx, be, ticketID)
 		p.post(func() {
-			defer p.inflight.Add(-1)
+			defer atomic.AddInt32(&p.inflight, -1)
 			if p.TicketID() != ticketID {
 				return
 			}

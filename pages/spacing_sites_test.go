@@ -71,16 +71,7 @@ func TestShellBarGapsAreTight(t *testing.T) {
 		t.Fatalf("GapUnitTight resolves to %d, want 4 at base 4", want)
 	}
 
-	// The shared bars outside the shells keep the same tight gap: the
-	// wiki PDF/save bar and the print-preview Prev/Next row.
-	wiki := NewWiki()
-	if bar := wiki.wikiBar(); bar == nil {
-		t.Fatal("wiki-pdfbar missing")
-	} else if hl, ok := bar.Base().LayoutEngine().(*layout.HorizontalLayout); !ok || hl == nil {
-		t.Fatal("wiki-pdfbar has no horizontal layout")
-	} else if hl.Spacing != 4 {
-		t.Errorf("wiki-pdfbar gap = %d, want 4", hl.Spacing)
-	}
+	// The print preview's Prev/Next row, outside the shells, keeps the same gap.
 	pp := garnishcards.NewPrintPreview("tight-pp")
 	nav, ok := core.FindByID(pp, "tight-pp-nav").(*inputs.Container)
 	if !ok || nav == nil {

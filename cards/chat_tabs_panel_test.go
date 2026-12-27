@@ -14,6 +14,7 @@ import (
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // tabsFakeStore is the in-memory chatloop.SessionStore for ChatTabsPanel
@@ -381,13 +382,13 @@ func TestChatTabsPanelRenameKeepsPersonsTitle(t *testing.T) {
 	loopStore := newSessionFakeStore(nil)
 	wireTabLoop(t, panels[0], loopStore, &sessionFakeModel{store: loopStore})
 
-	r.p.openRenameDialog(chat)
-	input, ok := core.FindByID(r.p.renameDlg, r.p.ID()+".rename.input").(*inputs.TextInput)
+	r.p.AskTitle(chat)
+	input, ok := core.FindByID(r.p.Asked(), r.p.ID()+".rename.input").(*inputs.TextInput)
 	if !ok {
 		t.Fatal("rename dialog holds no text input")
 	}
 	input.SetText("My chat")
-	renameBtn, ok := core.FindByID(r.p.renameDlg, r.p.ID()+".rename.rename").(*inputs.Button)
+	renameBtn, ok := core.FindByID(r.p.Asked(), r.p.ID()+".rename.rename").(*inputs.Button)
 	if !ok {
 		t.Fatal("rename dialog holds no Rename button")
 	}
@@ -427,9 +428,13 @@ func TestChatTabsPanelArchiveRemovesSessionAndTab(t *testing.T) {
 	store.recents = []chatloop.Session{{ID: "s1", Title: "First"}}
 	r := newTabsRig(t, "ctp-archive", "design", store)
 
+	icon := ""
+	if theme.Active().KnownIcon("archive") {
+		icon = "archive"
+	}
 	for _, item := range r.p.Tabs().HistoryMenu() {
-		if item.Label == "Archive this chat…" && item.IconName != archiveMenuIcon() {
-			t.Errorf("archive item icon = %q, want %q", item.IconName, archiveMenuIcon())
+		if item.Label == "Archive this chat…" && item.IconName != icon {
+			t.Errorf("archive item icon = %q, want %q", item.IconName, icon)
 		}
 	}
 	chat := r.p.Tabs().Sessions()[0]
@@ -437,18 +442,18 @@ func TestChatTabsPanelArchiveRemovesSessionAndTab(t *testing.T) {
 	listsBefore := store.listCalls
 	store.mu.Unlock()
 	clickHistoryItem(t, r.p, "Archive this chat…")
-	if r.p.archiveDlg == nil || r.p.archiveDlg.Title != "Archive this chat?" {
-		t.Fatalf("archive dialog = %+v, want title Archive this chat?", r.p.archiveDlg)
+	if r.p.Asked() == nil || r.p.Asked().Title != "Archive this chat?" {
+		t.Fatalf("archive dialog = %+v, want title Archive this chat?", r.p.Asked())
 	}
-	body, ok := core.FindByID(r.p.archiveDlg, r.p.ID()+".archive.body").(*inputs.Label)
+	body, ok := core.FindByID(r.p.Asked(), r.p.ID()+".archive.body").(*inputs.Label)
 	if !ok || body.Text != "It leaves your list. Its messages are kept." {
 		t.Fatalf("archive body = %+v, want It leaves your list. Its messages are kept.", body)
 	}
-	cancelBtn, ok := core.FindByID(r.p.archiveDlg, r.p.ID()+".archive.cancel").(*inputs.Button)
+	cancelBtn, ok := core.FindByID(r.p.Asked(), r.p.ID()+".archive.cancel").(*inputs.Button)
 	if !ok || cancelBtn.Text != "Cancel" {
 		t.Fatalf("cancel button = %+v, want Cancel", cancelBtn)
 	}
-	archiveBtn, ok := core.FindByID(r.p.archiveDlg, r.p.ID()+".archive.archive").(*inputs.Button)
+	archiveBtn, ok := core.FindByID(r.p.Asked(), r.p.ID()+".archive.archive").(*inputs.Button)
 	if !ok || archiveBtn.Text != "Archive" {
 		t.Fatal("archive dialog holds no Archive button")
 	}

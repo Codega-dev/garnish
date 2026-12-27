@@ -6,6 +6,7 @@ import (
 )
 
 func TestParseRuleIndexFixture(t *testing.T) {
+	t.Parallel()
 	doc := "intro\n" +
 		"\n## Rule index\n" +
 		"\n| Page | Rule | Extra | Severity | Scope | Check | Backlog |\n" +

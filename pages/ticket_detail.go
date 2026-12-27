@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/databinding"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/tickets"
 	"example.com/garnish/app/views"
@@ -81,6 +82,23 @@ type ticketDetail struct {
 
 	// runs lists the selected ticket's plan runs at the top of the body.
 	runs *cards.TicketRunsPanel
+
+	// header is the detail column header's record binding, declared by the
+	// column's bindRecords and reached by wireHeader.
+	header *databinding.RecordBinding
+	// reportHeaderError shows a refused header change in the host's
+	// alert; the Tickets page and the Board's ticket dialog set it.
+	reportHeaderError func(databinding.RecordWriteError)
+
+	// headerStateName is the raw state name the State input's trigger shows,
+	// so a change of state refreshes the trigger once.
+	headerStateName string
+
+	// lastStateID is the state id the header last synced, captured on
+	// selection and after each successful change. A state change resolves
+	// the new state's name from the previous state's transition targets,
+	// so the previous id has to survive until the sync runs.
+	lastStateID string
 }
 
 // startDetail loads the kinds' view files, mounts the comments thread and

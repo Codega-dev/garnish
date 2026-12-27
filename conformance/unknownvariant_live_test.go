@@ -68,6 +68,7 @@ func requireGoFiles(t *testing.T, dir string) {
 // 7eaa4c97-72b5-4823-a00a-3d061194953f: never resolve the root with
 // runtime.Caller — under -trimpath its path is not on disk.
 func TestUnknownVariant_FilterClauseRowLive(t *testing.T) {
+	t.Parallel()
 	garnishRoot := garnishRootFromCwd(t)
 	pagesDir := filepath.Join(garnishRoot, "pages")
 	requireGoFiles(t, pagesDir)
@@ -101,6 +102,7 @@ func TestUnknownVariant_FilterClauseRowLive(t *testing.T) {
 // 7eaa4c97-72b5-4823-a00a-3d061194953f: never resolve the root with
 // runtime.Caller — under -trimpath its path is not on disk.
 func TestUnknownVariant_GanttFigureLive(t *testing.T) {
+	t.Parallel()
 	garnishRoot := garnishRootFromCwd(t)
 	glimmerRoot := glimmerRootFromEnv(t, garnishRoot)
 	inputsDir := filepath.Join(glimmerRoot, "inputs")

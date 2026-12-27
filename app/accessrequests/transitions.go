@@ -86,6 +86,34 @@ func (c *Client) Approve(ctx context.Context, r Request, mode, roleID string) (*
 	return &TransitionResult{Approved: true, Mode: res.Mode, Role: res.Role, Added: res.Added, Members: res.Members}, nil
 }
 
+// ApprovePlugin approves a plugin request onto the plugin's own role,
+// plugin:<name>, the only one the server accepts for it. Nobody picks the
+// role; when it cannot be found the error says which one is missing.
+func (c *Client) ApprovePlugin(ctx context.Context, r Request) (*TransitionResult, error) {
+	if !r.Plugin() {
+		return nil, fmt.Errorf("accessrequests: %q is not a plugin request", r.Title)
+	}
+	if r.PluginName == "" {
+		named := []Request{r}
+		c.namePlugins(ctx, named)
+		r = named[0]
+	}
+	if r.PluginName == "" {
+		return nil, fmt.Errorf("accessrequests: cannot tell which plugin filed %q", r.Title)
+	}
+	want := "plugin:" + r.PluginName
+	roles, err := c.ListRoles(ctx, r.GroupID)
+	if err != nil {
+		return nil, err
+	}
+	for _, role := range roles {
+		if role.Name == want {
+			return c.Approve(ctx, r, ModeExtendRole, role.ID)
+		}
+	}
+	return nil, fmt.Errorf("accessrequests: the role %s does not exist yet; the server makes it when the plugin connects", want)
+}
+
 // Deny moves a request to denied with a reason, written as a ticket
 // comment. Denied writes nothing — no membership, no grant, no role.
 func (c *Client) Deny(ctx context.Context, id, reason string) error {

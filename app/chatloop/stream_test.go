@@ -4,12 +4,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"example.com/garnish/app/server/gqlsource"
 )
 
 func TestChatStreamQueryNamesSessionChannel(t *testing.T) {
-	q := gqlsource.ChatStreamQuery("sess-9")
+	q := streamQuery("sess-9")
 	if !strings.Contains(q, `events(types: ["chat.sess-9"])`) {
 		t.Fatalf("query = %q, want events(types: [\"chat.sess-9\"])", q)
 	}

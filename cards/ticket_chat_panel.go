@@ -18,6 +18,7 @@ import (
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/ticketchat"
+	"example.com/garnish/chatpanel"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -56,7 +57,7 @@ type sessionBackend interface {
 // The chat's drawer (its composer accessory, declared in the glimmer file)
 // holds a ChatTickets strip: the tickets this conversation created. The
 // ids come from the transcript, not a link query — every row's
-// Meta["filed"] (ticketchat.MetaFiled), which mci writes on harness rows
+// Meta["filed"] (chattickets.MetaFiled), which mci writes on harness rows
 // and the built-in loop writes on a mutate tool row that created rows —
 // so both backends fill it the same way. The ids are re-read after each
 // built-in chunk that carries the key, at turn end, after a stored session
@@ -99,10 +100,11 @@ type TicketChatPanel struct {
 	ticketsPolledAt time.Time
 	// ticketsRefreshDue asks Update to re-read the ids after the hosted
 	// Chat has drained its queues this frame (a built-in chunk lands there,
-	// not in pendingUI). ticketsCheckUntil keeps re-reading them each frame
+	// not in pendingUI). ticketsChangedAt keeps re-reading them each frame
 	// for a moment after a bound-source change, while its re-page lands.
+	// The zero value means no settle window is armed.
 	ticketsRefreshDue bool
-	ticketsCheckUntil time.Time
+	ticketsChangedAt  time.Time
 	ticketsSrcUnsub   func()
 	// ticketsExec substitutes the loader's GraphQL executor in tests; nil
 	// uses a client over the panel's endpoint and token.
@@ -250,7 +252,7 @@ func NewTicketChatPanel(id string) *TicketChatPanel {
 	p.SetSelf(p)
 	p.Build()
 	p.chat, _ = core.FindByID(p, p.ID()+".chat").(*inputs.Chat)
-	setChatComposerTooltips(p.chat)
+	chatpanel.ComposerTooltips(p.chat)
 	// The ticket picker is mounted here, not in Build(): a widget handed to
 	// a slot is wiring, which the designer does not model.
 	p.chat.SetComposerAccessory(NewChatTickets(p.ID() + ".tickets"))
@@ -435,9 +437,9 @@ func (p *TicketChatPanel) backend() sessionBackend {
 // resolveEndpointToken resolves the thread endpoint and token (blank → app
 // settings), normalizing the URL.
 func (p *TicketChatPanel) resolveEndpointToken() (endpoint, token string) {
-	endpoint = ticketchat.NormalizeEndpoint(p.EndpointURL())
+	endpoint = gql.NormalizeEndpoint(p.EndpointURL())
 	if endpoint == "" {
-		endpoint = ticketchat.NormalizeEndpoint(appsettings.Load().ServerURL)
+		endpoint = gql.NormalizeEndpoint(appsettings.Load().ServerURL)
 	}
 	token = strings.TrimSpace(p.token)
 	if token == "" {
@@ -809,7 +811,7 @@ func (p *TicketChatPanel) submitSession(sub inputs.ChatSubmission) {
 		p.chat.AppendMessage(inputs.ChatRoleSystem, "No server URL — set serverURL in app settings.")
 		return
 	}
-	if token == "" && !ticketchat.IsLoopback(endpoint) {
+	if token == "" && !gql.IsLoopback(endpoint) {
 		p.chat.AppendMessage(inputs.ChatRoleSystem, "Sign in to chat — open app settings and connect your account.")
 		return
 	}
@@ -1103,7 +1105,7 @@ func (p *TicketChatPanel) teardown() {
 		p.ticketsSrcUnsub()
 		p.ticketsSrcUnsub = nil
 	}
-	p.ticketsCheckUntil = time.Time{}
+	p.ticketsChangedAt = time.Time{}
 	p.header = nil
 	p.title, p.desc = "", ""
 	p.sessionMode = false
@@ -1146,7 +1148,7 @@ func transcriptFiledIDs(msgs []inputs.ChatMessage) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, m := range msgs {
-		for _, id := range ticketchat.FiledIDs(m.Meta) {
+		for _, id := range chattickets.FiledIDs(m.Meta) {
 			if !seen[id] {
 				seen[id] = true
 				out = append(out, id)
@@ -1159,7 +1161,7 @@ func transcriptFiledIDs(msgs []inputs.ChatMessage) []string {
 // chunkFiles reports whether a built-in chunk carries a filed key.
 func chunkFiles(ch inputs.ChatChunk) bool {
 	for _, r := range ch.Rows {
-		if r.Meta[ticketchat.MetaFiled] != "" {
+		if r.Meta[chattickets.MetaFiled] != "" {
 			return true
 		}
 	}
@@ -1181,10 +1183,10 @@ func (p *TicketChatPanel) watchTicketsOf(src *ticketchat.TicketChatSource) {
 		p.ticketsSrcUnsub()
 	}
 	p.ticketsSrcUnsub = src.Changes().Subscribe(func(data.Change[inputs.ChatMessage]) {
-		p.ticketsCheckUntil = time.Now().Add(ticketsSettle)
+		p.ticketsChangedAt = time.Now()
 	})
 	// Binding re-pages the transcript without a change event.
-	p.ticketsCheckUntil = time.Now().Add(ticketsSettle)
+	p.ticketsChangedAt = time.Now()
 }
 
 // updateTickets is the strip's per-frame step, run by Update after the
@@ -1196,9 +1198,9 @@ func (p *TicketChatPanel) updateTickets() {
 		p.ticketsRefreshDue = false
 		p.refreshTickets()
 	}
-	if !p.ticketsCheckUntil.IsZero() {
-		if time.Now().After(p.ticketsCheckUntil) {
-			p.ticketsCheckUntil = time.Time{}
+	if !p.ticketsChangedAt.IsZero() {
+		if time.Since(p.ticketsChangedAt) > ticketsSettle {
+			p.ticketsChangedAt = time.Time{}
 		}
 		p.refreshTickets()
 	}

@@ -22,6 +22,7 @@ type Server struct {
 	conns  []*conn
 	opened int
 	refuse bool
+	denied string
 }
 
 type conn struct {
@@ -82,9 +83,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_ = json.Unmarshal(m.Payload, &p)
 			c.query = p.Query
 			s.mu.Lock()
-			s.conns = append(s.conns, c)
 			s.opened++
+			denied := s.denied
+			if denied == "" {
+				s.conns = append(s.conns, c)
+			}
 			s.mu.Unlock()
+			if denied != "" {
+				// omni keeps the socket open after a refusal.
+				body, _ := json.Marshal([]map[string]string{{"message": denied}})
+				c.send(message{ID: m.ID, Type: "error", Payload: body})
+			}
 		}
 	}
 }
@@ -100,6 +109,14 @@ func (s *Server) Open() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.conns)
+}
+
+// Deny answers every subscription from now on with the error message, as omni does
+// for a channel the caller has no grant for; "" allows them again.
+func (s *Server) Deny(message string) {
+	s.mu.Lock()
+	s.denied = message
+	s.mu.Unlock()
 }
 
 // Opened is how many subscriptions were ever opened.

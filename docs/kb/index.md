@@ -100,9 +100,9 @@ Read the project README first for what garnish is; then:
   page's write-error alert. Designs tickets with a page-model bundle
   render the [page design view](pages/page-design.md) in the detail
   column.
-- **[Wiki](pages/wiki.md)** — the wiki page tree and viewer: how each
-  link kind resolves, and `#/tickets/<ticket id>` (and its comment form)
-  opening a ticket from a page.
+- **[Wiki](pages/wiki.md)** — the wiki client as garnish mounts it: who is
+  signed in, `#/wiki` addresses, the chat, the plugin's screens, and
+  `#/tickets/<ticket id>` (and its comment form) opening a ticket from a page.
 - **[Board](pages/board.md)** — the kanban board over running tickets:
   the person's own lanes, the filter bar with saved filters, drag moves
   along the workflow's legal edges, and opening a ticket from a card.
@@ -194,6 +194,8 @@ Read the project README first for what garnish is; then:
 - **[wikipage](pages/wikipage.md)** — the wiki client on docpage, which other
   applications import: drafts, saves and merges, checks, links, images,
   signatures, addresses, and what a host supplies.
+- **[chatpanel](pages/chat-loop.md#a-chat-in-another-application)** — the chat with the
+  assistant as a panel other applications import.
 - **[New page](pages/new-page.md)** — the New Page dialog: starting-point
   cards, server-side clarify and feature nomination, and page creation.
 - **[Shell (MainWidget)](pages/shell.md)** — the GUI entry point and its
@@ -206,3 +208,6 @@ Read the project README first for what garnish is; then:
   memory diagnostic: what it prints, what a healthy window looks like, what
   each memory number means when it is large, and the two shell memory budget
   tests.
+- **[wiki-e2e](tools/wiki-e2e.md)** — runs the wiki pages against a real omni
+  server that omni's own test sets up: how to run it, what it goes through, and
+  what to do with a fault it finds.

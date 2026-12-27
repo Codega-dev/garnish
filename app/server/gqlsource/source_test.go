@@ -148,6 +148,9 @@ func TestParseRetryAfter(t *testing.T) {
 func TestPage_RateLimitedParksFetches(t *testing.T) {
 	hits := 0
 	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		if strings.Contains(req.Query, "__type") {
+			return `{"data":{"__type":{"fields":[]}}}`, 200
+		}
 		hits++
 		return `rate limit exceeded`, 429
 	})
@@ -284,6 +287,9 @@ func TestChildrenFirstPage(t *testing.T) {
 func TestChildrenPagingAdvancesOffset(t *testing.T) {
 	var offsets []any
 	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		if strings.Contains(req.Query, "__type") {
+			return `{"data":{"__type":{"fields":[]}}}`, 200
+		}
 		offsets = append(offsets, req.Variables["offset"])
 		// First page returns a full page (PageSize=1 → 1 row) so the source
 		// does not flag exhaustion; the second returns one final row.
@@ -306,7 +312,10 @@ func TestChildrenPagingAdvancesOffset(t *testing.T) {
 
 func TestChildrenExhaustedSkipsFetch(t *testing.T) {
 	calls := 0
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		if strings.Contains(req.Query, "__type") {
+			return `{"data":{"__type":{"fields":[]}}}`, 200
+		}
 		calls++
 		// Page returns fewer rows than requested → source marks exhausted.
 		return listJSON("users", `{"id":"u1"}`), 200
@@ -330,7 +339,10 @@ func TestChildrenExhaustedSkipsFetch(t *testing.T) {
 
 func TestChildrenRestartsOnOffsetZero(t *testing.T) {
 	calls := 0
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		if strings.Contains(req.Query, "__type") {
+			return `{"data":{"__type":{"fields":[]}}}`, 200
+		}
 		calls++
 		return listJSON("users", `{"id":"u1"}`), 200
 	})
@@ -720,7 +732,10 @@ func TestSetFilterRePagesFromOffsetZero(t *testing.T) {
 
 func TestSetSuspendedYieldsEmptyAndReloads(t *testing.T) {
 	calls := 0
-	srv := gqlServer(t, func(*http.Request, gqlRequest) (string, int) {
+	srv := gqlServer(t, func(_ *http.Request, req gqlRequest) (string, int) {
+		if strings.Contains(req.Query, "__type") {
+			return `{"data":{"__type":{"fields":[]}}}`, 200
+		}
 		calls++
 		return listJSON("tickets", `{"id":"t1"}`), 200
 	})

@@ -94,8 +94,8 @@ type gqlError struct {
 // `orderBy:` arg. Field names appear unquoted (they're GraphQL enum
 // values, one per camelCase column). Directions ASC/DESC are also enum
 // values; empty Direction is omitted so the engine applies its default.
-func buildQuery(queryField string, fieldNames, extraFields []string, filter map[string]any, orderBy []OrderClause) string {
-	q, err := buildQueryChecked(queryField, fieldNames, extraFields, filter, orderBy)
+func buildQuery(queryField string, fieldNames, extraFields []string, filter map[string]any, orderBy []OrderClause, withAccess ...bool) string {
+	q, err := buildQueryChecked(queryField, fieldNames, extraFields, filter, orderBy, withAccess...)
 	if err != nil {
 		return encodeInvalidQuery(err)
 	}
@@ -105,11 +105,15 @@ func buildQuery(queryField string, fieldNames, extraFields []string, filter map[
 // buildQueryChecked is buildQuery with name validation: every caller-supplied
 // name rendered into the document is checked and the error returned before a
 // query string is produced.
-func buildQueryChecked(queryField string, fieldNames, extraFields []string, filter map[string]any, orderBy []OrderClause) (string, error) {
+func buildQueryChecked(queryField string, fieldNames, extraFields []string, filter map[string]any, orderBy []OrderClause, withAccess ...bool) (string, error) {
 	if err := ValidateGraphQLName("table", queryField); err != nil {
 		return "", err
 	}
-	sel, err := buildSelectionChecked(append(append([]string{}, fieldNames...), extraFields...))
+	paths := append(append([]string{}, fieldNames...), extraFields...)
+	if len(withAccess) > 0 && withAccess[0] {
+		paths = append(paths, "_access { writable delete moves }")
+	}
+	sel, err := buildSelectionChecked(paths)
 	if err != nil {
 		return "", err
 	}
@@ -165,10 +169,18 @@ func selectionSet(paths []string) string {
 
 func selectionSetChecked(paths []string) (string, error) {
 	var scalars, rels []string
+	var raw []string
 	scalarSeen := map[string]bool{}
 	relPaths := map[string][]string{}
 	for _, p := range paths {
 		if p == "" {
+			continue
+		}
+		if p == "_access { writable delete moves }" {
+			// The pre-rendered `_access` sub-selection buildQueryChecked
+			// appends: carried through verbatim, after the scalars and
+			// relation blocks. Only this exact literal is trusted.
+			raw = append(raw, p)
 			continue
 		}
 		if err := validateGraphQLPath("field", p); err != nil {
@@ -195,6 +207,7 @@ func selectionSetChecked(paths []string) (string, error) {
 		}
 		parts = append(parts, rel+" { "+sub+" }")
 	}
+	parts = append(parts, raw...)
 	return strings.Join(parts, " "), nil
 }
 

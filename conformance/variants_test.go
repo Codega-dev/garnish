@@ -3,6 +3,7 @@ package conformance
 import "testing"
 
 func TestCheckVariantStyleField_skipsCellTemplateShapedData(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/template.go": "package pages\n\n" +
 			"type CellTemplate struct {\n" +

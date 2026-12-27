@@ -6,6 +6,7 @@ import "testing"
 // unexported Draw+Measure type beside a SetCellFor is a hand-painted cell;
 // composed cells, exported painters, and Draw without Measure are silent.
 func TestCheckComposedCell_flagsPaintedCell(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"cell.go": "package widgets\n" +
 			"type fileRow struct{}\n" +
