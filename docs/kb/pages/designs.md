@@ -259,7 +259,16 @@ Approve), both in `cards/page_design_annotator.go`, with the wiring in
 supplies what the overlay holds and what the buttons call. The
 annotator's seams (`CommitStroke`, `OpenNote`, `SetNoteText`,
 `SaveNote`, `CloseNote`, `DiscardNote`, `RemoveNote`, `EraseMark`,
-`NoteOpen`) drive the note box without a pointer.
+`NoteOpen`) drive the note box without a pointer. `cards.FileNotes`
+(`cards.NewFileNotes`, `cards/file_notes.go`) is the file-tab use of
+the same annotator beside the two design views: it drives the canvas
+overlay of a file tab for one design ticket, scoped to the file the
+link bar computed (a stroke resolving to exactly one node id anchors
+`{kind: "widget", alt: <file>, target: <node id>}`, any other stroke
+anchors the whole file), with the same seams plus `OpenNotes()`,
+`SubscribeNotesChanged` and `ShowNote`, and the overlay variant rule
+(Overlay in `review`, ReadOnly otherwise) applied to the canvas
+overlay.
 
 ## Tests
 

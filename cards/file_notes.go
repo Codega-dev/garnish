@@ -48,9 +48,10 @@ func (fn *FileNotes) SetOverlay(overlay *inputs.DrawOverlay) {
 }
 
 // attachOverlay wires overlay's stroke signals to the shared annotator
-// and points the annotator at it. Caller holds fn.mu.
+// and points the annotator at it. Caller holds fn.mu. Installing the
+// same overlay twice is a no-op: the subscriptions must fire once.
 func (fn *FileNotes) attachOverlay(overlay *inputs.DrawOverlay) {
-	if overlay == nil {
+	if overlay == nil || fn.annotator.overlay == overlay {
 		return
 	}
 	fn.annotator.overlay = overlay
@@ -212,6 +213,20 @@ func (fn *FileNotes) SaveNote() { fn.annotator.SaveNote() }
 
 // CloseNote is a click outside the box: the same close rule as Save.
 func (fn *FileNotes) CloseNote() { fn.annotator.CloseNote() }
+
+// CloseNoteSave closes the open note box by the close rule and returns a
+// channel closed when the resulting save lands, or nil when no save was
+// started. Callers that must wait for the save (Send) wait on the channel
+// off the UI thread instead of blocking it.
+func (fn *FileNotes) CloseNoteSave() <-chan struct{} {
+	fn.mu.Lock()
+	defer fn.mu.Unlock()
+	s := fn.closeNoteLocked(true)
+	if s == nil {
+		return nil
+	}
+	return s.done
+}
 
 // DiscardNote is Escape: a new mark is discarded, a stored note reverts.
 func (fn *FileNotes) DiscardNote() { fn.annotator.DiscardNote() }

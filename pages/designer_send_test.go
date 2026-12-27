@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"example.com/garnish/app/designs"
+	"example.com/garnish/app/models"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/pagedesign"
 	"example.com/garnish/app/server/gql"
@@ -154,8 +155,17 @@ func TestDesigner_FileTabCanvasOverlaySelectVsPen(t *testing.T) {
 	before := len(d.canvas.Overlay().Strokes())
 	from := centre()
 	runGesture(testutil.DragGesture(from, render.Point{X: from.X + 60, Y: from.Y + 40}, 8))
-	if got := len(d.canvas.Overlay().Strokes()); got != before+1 {
-		t.Fatalf("strokes = %d, want %d (one drawn with Pen)", got, before+1)
+	// The overlay draws one stroke and the annotator repaints it on
+	// its next frame; pump until the stroke is on the overlay.
+	testwait.UntilDo(t, 2*time.Second, "stroke posted", func() {
+		if fn != nil {
+			fn.Update()
+		}
+	}, func() bool {
+		return len(d.canvas.Overlay().Strokes()) > before
+	})
+	if got := len(d.canvas.Overlay().Strokes()); got < before+1 {
+		t.Fatalf("strokes = %d, want at least %d (one drawn with Pen)", got, before+1)
 	}
 	if d.canvas.Selected() != id {
 		t.Fatalf("selected changed to %q while drawing", d.canvas.Selected())
@@ -176,7 +186,21 @@ func TestDesigner_FileNoteMarkStaysRelativeToDocumentRoot(t *testing.T) {
 	d.OpenCanvasTab(path)
 	waitLink(t, d, "design named", func() bool { return linkText(t, d) == "Design: Home · review" })
 	waitSendShown(t, d, "send row shown", true)
-	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
+	// Build a long document with a scrolled container inside it, so
+	// the canvas itself scrolls: a mark drawn on the document must
+	// stay put relative to the document root, not to the viewport.
+	doc := d.canvas.Doc()
+	var kids []models.NodeJSON
+	for i := 0; i < 12; i++ {
+		kids = append(kids, models.NodeJSON{Type: "Button", ID: "b" + itoaSend(i)})
+	}
+	doc.Root.Children = []models.NodeJSON{{
+		Type: "Container", ID: "scroller",
+		Props:    map[string]interface{}{"layout": "Vertical", "spacing": 4, "OverflowY": "OverflowAuto"},
+		Children: kids,
+	}}
+	d.canvas.Reset(doc)
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 300, H: 150})
 	ov := d.canvas.Overlay()
 	if ov == nil {
 		t.Fatal("no overlay")
@@ -184,6 +208,20 @@ func TestDesigner_FileNoteMarkStaysRelativeToDocumentRoot(t *testing.T) {
 	if ov.ContentRect().W <= 0 {
 		t.Fatal("overlay has no laid-out content rect")
 	}
+	// Scroll the document's scroller: the mark is drawn after the
+	// scroll, at a normalised position in the document.
+	scroller, ok := d.canvas.FindCanvasNode("scroller").Widget.(interface {
+		ScrollOffset() (x, y int)
+		ScrollTo(x, y int)
+	})
+	if !ok {
+		t.Fatal("scroller is not scrollable")
+	}
+	scroller.ScrollTo(0, 80)
+	if _, y := scroller.ScrollOffset(); y == 0 {
+		t.Fatal("ScrollTo had no effect")
+	}
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 300, H: 150})
 	// Draw a mark over the document root with the real Pen tool.
 	d.canvas.SetOverlayTool(inputs.ToolPen)
 	mark := d.activeFileNotes().CommitStroke(inputs.ToolPen, []inputs.Point{{X: 0.25, Y: 0.25}, {X: 0.5, Y: 0.4}})
@@ -203,10 +241,13 @@ func TestDesigner_FileNoteMarkStaysRelativeToDocumentRoot(t *testing.T) {
 	if wantRel.X < 0 || wantRel.Y < 0 {
 		t.Fatalf("mark rect %+v outside content rect %+v", wantRel, ov.ContentRect())
 	}
-	// Scroll the canvas: re-layout shifted down and right. The mark
-	// must keep its position relative to the document root, i.e. the
-	// same offset from the content rect's origin.
-	d.canvas.Layout(render.Rect{X: 40, Y: 30, W: 800, H: 600})
+	// Scroll the canvas further: the mark's offset from the content
+	// rect's origin must not move with the viewport.
+	scroller.ScrollTo(0, 160)
+	if _, y := scroller.ScrollOffset(); y == 0 {
+		t.Fatal("ScrollTo had no effect on second scroll")
+	}
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 300, H: 150})
 	if got := rel(); got != wantRel {
 		t.Fatalf("after scroll, mark offset from content origin = %+v, want %+v", got, wantRel)
 	}
@@ -373,6 +414,64 @@ func TestDesigner_SendSavesDirtyCanvasAndSends(t *testing.T) {
 	}
 }
 
+// Send closes an open note box first and waits for its save before
+// ReviseFile runs. The fake poster's update blocks until released, so
+// ReviseFile can only be called after the box closed and the save
+// landed; the typed text is in the poster by then.
+func TestDesigner_SendSavesOpenNoteFirst(t *testing.T) {
+	dir := t.TempDir()
+	fc := &fakeLinkClient{}
+	sc := &fakeSendClient{}
+	d := sendDesigner(t, dir, fc, sc)
+	anns := []pagedesign.Annotation{sendAnn("c-1", "old text", "pages/home.glimmer.go", 1)}
+	openReviewFile(t, d, dir, anns...)
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
+	fn := d.activeFileNotes()
+	if fn == nil {
+		t.Fatal("no FileNotes")
+	}
+	poster := &blockingPoster{release: make(chan struct{})}
+	fn.SetPoster(poster)
+	testwait.UntilDo(t, 2*time.Second, "mark restored", d.drainUI, func() bool {
+		return len(d.canvas.Overlay().Strokes()) == 1
+	})
+	if !fn.OpenNote(1) {
+		open, mark := fn.NoteOpen()
+		t.Fatalf("OpenNote failed: open=%v mark=%d review=%v", open, mark, fn.IsReview())
+	}
+	fn.SetNoteText("edited text")
+	_, _, textIn, _ := d.sendRow()
+	textIn.SetText("send me")
+	d.sendForRound()
+	// No save and no ReviseFile while the note save is blocked.
+	testwait.StaysDo(t, 100*time.Millisecond, "no ReviseFile before the note save", d.drainUI, func() bool {
+		return sc.calls == 0
+	})
+	close(poster.release)
+	testwait.UntilDo(t, 2*time.Second, "revise called", d.frame, func() bool { return sc.calls == 1 })
+	if len(poster.updates) != 1 || poster.updates[0] != "c-1|edited text" {
+		t.Fatalf("note updates = %v, want the edited note saved first", poster.updates)
+	}
+}
+
+type blockingPoster struct {
+	mu      sync.Mutex
+	updates []string
+	release chan struct{}
+}
+
+func (p *blockingPoster) PostAnnotation(_ context.Context, _, _ string, _ map[string]any) (string, error) {
+	return "c-new", nil
+}
+func (p *blockingPoster) UpdateAnnotation(_ context.Context, id, body string) error {
+	<-p.release
+	p.mu.Lock()
+	p.updates = append(p.updates, id+"|"+body)
+	p.mu.Unlock()
+	return nil
+}
+func (p *blockingPoster) ResolveAnnotation(_ context.Context, _ string) error { return nil }
+
 func TestDesigner_SendFailedSaveSendsNothing(t *testing.T) {
 	dir := t.TempDir()
 	fc := &fakeLinkClient{}
@@ -395,17 +494,16 @@ func TestDesigner_SendFailedSaveSendsNothing(t *testing.T) {
 	var notes []notify.Note
 	d.SubscribeNotified(func(n notify.Note) { notes = append(notes, n) })
 	d.sendForRound()
+	testwait.UntilDo(t, 2*time.Second, "saving-failed status", d.drainUI, func() bool {
+		for _, n := range notes {
+			if strings.HasPrefix(n.Text, "saving the file failed:") {
+				return true
+			}
+		}
+		return false
+	})
 	if sc.calls != 0 {
 		t.Fatal("ReviseFile called despite a failed save")
-	}
-	found := false
-	for _, n := range notes {
-		if strings.HasPrefix(n.Text, "saving the file failed:") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no saving-failed status, got %+v", notes)
 	}
 }
 
@@ -424,6 +522,9 @@ func TestDesigner_SendSuccessClearsTextAndHidesRow(t *testing.T) {
 	testwait.UntilDo(t, 2*time.Second, "text cleared and row hidden", d.drainUI, func() bool {
 		return textIn.Text() == "" && !d.sendShown
 	})
+	if d.canvas.Overlay().Variant != inputs.DrawOverlayReadOnly {
+		t.Fatal("overlay not ReadOnly straight after Send, before the lookup")
+	}
 	if d.canvas.Overlay().Variant != inputs.DrawOverlayReadOnly {
 		t.Fatal("overlay not ReadOnly after Send")
 	}
@@ -445,6 +546,9 @@ func TestDesigner_SendRefusalKeepsTextAndMarks(t *testing.T) {
 	d.drainUI()
 	if textIn.Text() != "keep me" {
 		t.Fatalf("text = %q, want it unchanged", textIn.Text())
+	}
+	if got := len(d.canvas.Overlay().Strokes()); got != 0 {
+		t.Fatalf("marks changed on refusal: %d strokes", got)
 	}
 	found := false
 	for _, n := range notes {

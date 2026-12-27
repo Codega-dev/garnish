@@ -1201,6 +1201,10 @@ func (d *Designer) removeCanvasTab(idx int) {
 	}
 	if fn, ok := d.fileNotes[idx]; ok && fn != nil {
 		fn.Clear()
+		if unsub, ok := d.fileNotesUnsub[idx]; ok && unsub != nil {
+			unsub()
+		}
+		delete(d.fileNotesUnsub, idx)
 		delete(d.fileNotes, idx)
 		for k := range d.fileNotes {
 			if k > idx {

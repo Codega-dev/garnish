@@ -54,6 +54,9 @@ type CanvasNode struct {
 	// the HitTest lands on an inner widget (Label, Button, etc.) rather than
 	// the CanvasNode itself.
 	onPress func(string, render.Point)
+	// deferToOverlay, when set, reports whether a press on this node must
+	// be left unhandled so the canvas's draw overlay draws instead.
+	deferToOverlay func() bool
 }
 
 func newCanvasNodeImpl(node *models.NodeJSON, w core.Widget, onClick func(string), onContext func(string, render.Point), parentNodeID string) *CanvasNode {
@@ -71,7 +74,7 @@ func newCanvasNodeImpl(node *models.NodeJSON, w core.Widget, onClick func(string
 		if ev.Button != core.MouseButtonLeft {
 			return
 		}
-		if cn.deferToOverlay() {
+		if cn.deferToOverlay != nil && cn.deferToOverlay() {
 			return // leave the press unhandled so the overlay draws
 		}
 		if cn.onPress != nil {
@@ -3204,6 +3207,7 @@ func (c *Canvas) instantiate(typ string, props map[string]interface{}, parentID 
 		parentNodeID,
 	)
 	cn.isContainer = c.nodeAcceptsChildren(typ, w)
+	cn.deferToOverlay = c.overlayDrawing
 	c.attachOpenSourceHandler(cn, typ)
 	// Mirror hints onto the CanvasNode wrapper. Layouts that arrange
 	// canvas children read their immediate child's Base().Hints — which
@@ -4961,6 +4965,7 @@ func (c *Canvas) mountMaterialized(node *models.NodeJSON, parentNodeID string, w
 		parentNodeID,
 	)
 	cn.isContainer = c.nodeAcceptsChildren(node.Type, w)
+	cn.deferToOverlay = c.overlayDrawing
 	if node.Type == sourcetrip.OpaqueType {
 		// An opaque node hosts children only where the file adds them; with
 		// none, it is not a drop target (the designer cannot know the call

@@ -9,8 +9,11 @@ import (
 	"os"
 	"strconv"
 
+	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/designs"
+	"example.com/garnish/app/models"
 	"example.com/garnish/app/notify"
+	"example.com/garnish/app/pagedesign"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -184,7 +187,10 @@ func (d *Designer) ensureFileNotes() *cards.FileNotes {
 	}
 	fn := cards.NewFileNotes(file, d.canvas.Overlay())
 	fn.SetPoster(cards.LiveAnnotationPoster())
-	fn.SubscribeNotesChanged(func() {
+	if d.fileNotesUnsub == nil {
+		d.fileNotesUnsub = map[int]func(){}
+	}
+	d.fileNotesUnsub[idx] = fn.SubscribeNotesChanged(func() {
 		d.postUI(func() {
 			d.refreshFileNotes()
 			d.showSendRow()
@@ -247,10 +253,14 @@ func (d *Designer) loadFileNotesBundle(ticketID string) {
 	}()
 }
 
-// sendForRound sends the round for the active file tab: the open note
-// box saves first, a dirty canvas saves through the Designer's save
-// path, then ReviseFile runs off the UI thread with the text, the
-// saved file's text and a picture of the canvas with its marks.
+// sendForRound sends the round for the active file tab. Everything
+// runs off the UI thread and lands through postUI, with stale results
+// (another tab active, another design) dropped, as the design cards do:
+// an open note box closes by the close rule first and the save is waited
+// on off the UI thread; a dirty canvas is saved off the UI thread
+// through the same saveDoc the Designer's save path uses; the picture is
+// rendered off the UI thread from a fresh materialisation; then
+// ReviseFile runs with the text, the saved file's text and the picture.
 func (d *Designer) sendForRound() {
 	fn := d.activeFileNotes()
 	if fn == nil || d.canvas == nil {
@@ -262,36 +272,60 @@ func (d *Designer) sendForRound() {
 	if !fn.IsReview() {
 		return
 	}
-	if open, _ := fn.NoteOpen(); open {
-		fn.CloseNote()
-		fn.WaitSaves()
-	}
 	c := d.canvas
 	path := c.Path
 	if path == "" {
 		return
-	}
-	if c.IsDirty() {
-		if err := saveDoc(path, c.Doc(), d.registry); err != nil {
-			d.statusChanged.Publish(notify.Note{Topic: "send", Kind: notify.Error, Text: "saving the file failed: " + err.Error()})
-			return
-		}
-		c.MarkSaved()
-		d.refreshCanvasDirtyTab(d.canvasTabs.Active())
 	}
 	_, _, textIn, _ := d.sendRow()
 	text := ""
 	if textIn != nil {
 		text = textIn.Text()
 	}
-	source, err := os.ReadFile(path)
-	if err != nil {
-		d.statusChanged.Publish(notify.Note{Topic: "send", Kind: notify.Error, Text: "sending failed: " + err.Error()})
-		return
-	}
-	picture := d.renderSendPicture(fn)
 	ticketID := fn.TicketID()
+	dirty := c.IsDirty()
+	doc := c.Doc()
+	registry := c.Registry()
+	var saveDone <-chan struct{}
+	if open, _ := fn.NoteOpen(); open {
+		saveDone = fn.CloseNoteSave()
+	}
 	go func() {
+		if saveDone != nil {
+			<-saveDone
+		}
+		if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
+			return
+		}
+		if dirty {
+			if err := saveDoc(path, doc, registry); err != nil {
+				d.postUI(func() {
+					if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
+						return
+					}
+					d.statusChanged.Publish(notify.Note{Topic: "send", Kind: notify.Error, Text: "saving the file failed: " + err.Error()})
+				})
+				return
+			}
+			d.postUI(func() {
+				if d.canvas != c {
+					return
+				}
+				c.MarkSaved()
+				d.refreshCanvasDirtyTab(d.canvasTabs.Active())
+			})
+		}
+		source, err := os.ReadFile(path)
+		if err != nil {
+			d.postUI(func() {
+				if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
+					return
+				}
+				d.statusChanged.Publish(notify.Note{Topic: "send", Kind: notify.Error, Text: "sending failed: " + err.Error()})
+			})
+			return
+		}
+		picture := renderSendPicture(doc, registry, fn)
 		state, err := d.sendClientOrLive().ReviseFile(context.Background(), ticketID, text, string(source), picture)
 		d.postUI(func() {
 			if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
@@ -305,6 +339,13 @@ func (d *Designer) sendForRound() {
 			if textIn != nil {
 				textIn.SetText("")
 			}
+			// The round is running: the overlay paints ReadOnly at
+			// once, marks still painted, until the lookup reports
+			// review again and the bundle is reloaded.
+			if fn != nil {
+				fn.SetDesign(ticketID, "designing")
+			}
+			d.hideSendRow()
 			d.refreshFileLinkBar()
 		})
 	}()
@@ -312,40 +353,45 @@ func (d *Designer) sendForRound() {
 
 // renderSendPicture renders the document as the canvas shows it, with
 // the marks painted over it, on the CPU rasteriser in the active
-// theme, scaled so the longer side is at most 1600 px, as a PNG. The
-// overlay itself draws content and marks, so the picture is the
-// canvas's own rendering of the overlay at the content size.
-func (d *Designer) renderSendPicture(fn *cards.FileNotes) []byte {
-	if d.canvas == nil || d.canvas.Overlay() == nil {
+// theme, scaled so the longer side is at most 1600 px, as a PNG. It
+// runs off the UI thread on a fresh materialisation of the document
+// (the thumbnail path: cards.Materialize, PreviewTree, natural-height
+// pinning, then a fresh DrawOverlay holding the root and the marks),
+// never on the live widget tree and never a subprocess or a screen
+// grab. The marks are the overlay's normalised strokes, so they land
+// on the same place of the document at the picture's size.
+func renderSendPicture(doc *models.Document, registry *catalog.Registry, fn *cards.FileNotes) []byte {
+	if doc == nil || registry == nil {
 		return nil
 	}
-	ov := d.canvas.Overlay()
-	cr := ov.ContentRect()
-	if cr.W <= 0 || cr.H <= 0 {
+	root := cards.Materialize(registry, doc)
+	if root == nil {
 		return nil
 	}
-	scale := 1.0
-	if long := math.Max(float64(cr.W), float64(cr.H)); long > 1600 {
-		scale = 1600 / long
-	}
-	pw, ph := int(math.Round(float64(cr.W)*scale)), int(math.Round(float64(cr.H)*scale))
-	if pw < 1 {
-		pw = 1
+	core.PreviewTree(root)
+	const pw = pagedesign.PageViewportW
+	pagedesign.PinNaturalHeights(root, pw)
+	ph := root.Measure(render.Constraints{MaxW: pw}).H
+	if ph > pagedesign.PageMaxH {
+		ph = pagedesign.PageMaxH
 	}
 	if ph < 1 {
 		ph = 1
 	}
-	// Lay the overlay out at the content size, draw it onto a CPU
-	// surface, then scale the image down if needed.
-	saved := ov.Bounds()
-	ov.Layout(render.Rect{X: 0, Y: 0, W: cr.W, H: cr.H})
-	surf := canvas.NewCPUSurface(cr.W, cr.H)
-	surf.FillRect(image.Rect(0, 0, cr.W, cr.H), theme.Active().Tokens.SurfaceDim)
+	ov := inputs.NewDrawOverlay("send-picture-overlay")
+	ov.SetVariant(inputs.DrawOverlayReadOnly)
+	ov.SetContent(root)
+	if fn != nil && fn.Overlay() != nil {
+		ov.SetStrokes(fn.Overlay().Strokes())
+	}
+	ov.Layout(render.Rect{X: 0, Y: 0, W: pw, H: ph})
+	surf := canvas.NewCPUSurface(pw, ph)
+	surf.FillRect(image.Rect(0, 0, pw, ph), theme.Active().Tokens.SurfaceDim)
 	ov.Draw(surf)
-	ov.Layout(saved)
 	img := image.Image(surf.Image())
-	if scale != 1.0 {
-		scaled := image.NewRGBA(image.Rect(0, 0, pw, ph))
+	if long := math.Max(float64(pw), float64(ph)); long > 1600 {
+		scale := 1600 / long
+		scaled := image.NewRGBA(image.Rect(0, 0, int(math.Round(float64(pw)*scale)), int(math.Round(float64(ph)*scale))))
 		xdraw.CatmullRom.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Over, nil)
 		img = scaled
 	}

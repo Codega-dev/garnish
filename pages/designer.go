@@ -187,6 +187,9 @@ type Designer struct {
 	// fileNotes holds the active file tab's FileNotes, keyed by canvas
 	// tab index so each file keeps its own marks. UI goroutine only.
 	fileNotes map[int]*cards.FileNotes
+	// fileNotesUnsub drops each fileNotes entry's notes-changed
+	// subscription when its tab is removed.
+	fileNotesUnsub map[int]func()
 	// sendClient, when set, serves Send for a round instead of the live
 	// client. Tests set it to a fake.
 	sendClient sendClient
