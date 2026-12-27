@@ -7,6 +7,7 @@ import (
 
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/server/gqlws"
 	"example.com/omni/omnichat"
 )
 
@@ -23,6 +24,27 @@ type Transport struct {
 func NewTransport(client *gql.Client) *Transport { return &Transport{client: client} }
 
 var _ omnichat.Transport = (*Transport)(nil)
+var _ omnichat.Subscriber = (*Transport)(nil)
+
+// Subscribe implements omnichat.Subscriber: it runs the GraphQL
+// subscription over the endpoint's WebSocket and delivers each "next"
+// payload to onEvent until ctx ends. The watch query text omnichat sends
+// carries no variables; vars is accepted for the interface and ignored.
+func (t *Transport) Subscribe(ctx context.Context, query string, _ map[string]any, onEvent func(json.RawMessage)) error {
+	done := make(chan struct{})
+	go func() {
+		gqlws.WatchPayload(ctx, gqlws.Endpoint(t.client.Endpoint), t.client.APIKey, query, func(raw json.RawMessage) {
+			select {
+			case <-done:
+			default:
+				onEvent(raw)
+			}
+		}, nil, nil)
+		close(done)
+	}()
+	<-ctx.Done()
+	return ctx.Err()
+}
 
 // Query implements omnichat.Transport.
 func (t *Transport) Query(ctx context.Context, query string, vars map[string]any, into any) error {
