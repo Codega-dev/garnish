@@ -1,6 +1,6 @@
 # Projects in the browser build
 
-Status: in progress (2026-12-26); section 2 is built
+Status: built (2026-12-26); not yet tried by people
 
 The desktop build opens a project from a folder on disk. The browser build has
 no disk. This plan gives it one: an in-memory file system holding a copy of a
@@ -77,15 +77,28 @@ person choosing so; every write to the server names the version it replaces.
 
 ## 3. In the app
 
+`app/serverproject` (whose copy, which project, what to tell) and `ServerProject` in
+`pages`. How it works is in [projects on the server](../kb/pages/server-projects.md).
+
 - Open Project lists the projects in the server's repository (a folder with a
   `garnish.json`) and the drafts. New Project makes a folder there.
-- A status beside the project's name says: all changes saved to draft X,
-  sending, N changes waiting (offline), or conflict; its menu has Publish,
-  Discard draft and Switch draft.
+- A status beside the project's name says: saved to draft X, sending, N changes
+  waiting (offline), or conflict; its menu has Publish, Discard draft and Switch
+  version, and shows the files that wait or clash.
 - After the engine changes files, clean open tabs reload; tabs with unsaved
   edits are `Busy`.
 - The process changes directory to the project's root when a project opens.
 - The browser never follows a project's `configs/server.json`: it stays on the
   server that served it, the only one its page may call.
 - Opening a project writes no `garnish.json` in the browser.
-- What needs a process (Preview, builds, vet) says that it needs the desktop app.
+- What needs a process (Preview, builds, vet) says that it needs the desktop app,
+  or is not offered.
+
+It differs from what was planned:
+
+- The engine alone does not make a page's files one save. The Designer saves inside
+  `Engine.Exclusive`, and a commit takes all files of such a save or none.
+- A save compares with what the tab was loaded from, and merges itself. `Busy` alone left
+  an instant in which a save took back what others wrote.
+- Only canvas tabs show files of the project. The Files page edits the server's
+  page store, as it did, so there are no code editor tabs to reload.
