@@ -318,6 +318,16 @@ func (w *world) failf(format string, args ...any) {
 	w.t.Fatalf("%s\nafter:\n%s", fmt.Sprintf(format, args...), strings.Join(w.history, "\n"))
 }
 
+// has reports whether text is that of the file at path, nil for none, or of one that the main
+// version has moved there.
+func has(files map[string]string, path string, text []byte) bool {
+	own, there := files[path]
+	if there || text == nil {
+		return there == (text != nil) && own == string(text)
+	}
+	return slices.Contains(slices.Collect(maps.Values(files)), string(text))
+}
+
 // giveUp allows the marks of a that are not in b to be missing.
 func (p *person) giveUp(a, b string) {
 	keep := marksIn(b)
@@ -851,6 +861,9 @@ func (p *person) resolve() {
 		if f := p.e.st.Files[c.Path]; f != nil && f.Conflict != nil {
 			c.Main = false // the one with the draft comes first
 		}
+		if strings.Contains(string(shown.Mine)+string(shown.Theirs), "<<<<<<<<") {
+			p.w.failf("%s: a side of %s is git's: %q, %q", p.name, c.Path, shown.Mine, shown.Theirs)
+		}
 		p.meanwhile()
 		if p.stopped != nil {
 			return
@@ -865,12 +878,9 @@ func (p *person) resolve() {
 		switch {
 		case errors.Is(err, ErrChangedAgain), errors.Is(err, ErrNoConflict), errors.As(err, &busy):
 			// Nothing was given up.
-		case c.Main && fakeOf(p.w.repo) != nil && p.w.repo.files(p.follows())[c.Path] != string(shown.Mine) &&
-			p.files()[c.Path] != string(shown.Mine):
+		case c.Main && !has(p.w.repo.files(p.follows()), c.Path, shown.Mine) && !has(p.files(), c.Path, shown.Mine):
 			// The draft's file is another one since that Publish, and what is here does not
-			// make it the same again: the next one asks again. (With git it may also be a file
-			// that was moved, and that git has merged already. The draft never had that, and
-			// they have seen it.)
+			// make it the same again: the next one asks again.
 		case side == Theirs:
 			p.giveUp(string(shown.Mine), string(shown.Theirs))
 			p.chosen(string(shown.Theirs))
@@ -1236,6 +1246,9 @@ func (w *world) look() map[string]bool {
 	there := map[string]bool{}
 	for _, id := range append(w.repo.ids(), "") {
 		for f, s := range w.repo.files(id) {
+			if strings.Contains(s, "<<<<<<<<") {
+				w.failf("%s of %q has git's marks: %q", f, id, s)
+			}
 			for m := range marksIn(s) {
 				there[m], w.was[m] = true, f
 			}

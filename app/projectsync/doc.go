@@ -35,6 +35,9 @@
 // **invariant:** what a person gives up is what they were shown: Resolve and
 // DiscardDraft take the word for it that Compare and PreviewDiscard gave, and refuse
 // with ErrChangedAgain when it is no longer so.
+// **invariant:** the sides of a conflict are files of the draft and of the main version. What
+// the server's git has merged itself is never taken for one of them, and what it leaves out of
+// its answer is asked about (ownTexts).
 // **invariant:** a local file is replaced only while it has exactly the version
 // that was fetched, merged or given up, checked in the same step as the
 // replacement (Config.Swap).
@@ -72,4 +75,7 @@
 // that draft is left over for somebody to discard. A request that reaches the server only
 // after the draft has gone on without it is no longer waited for: it counts as a change by
 // somebody else, and brings back here what the person had taken back meanwhile.
+//
+// And one of git's: when the draft moves a file, and the main version has changed that file and
+// also has the very same new one, git merges without a question and leaves the change out.
 package projectsync

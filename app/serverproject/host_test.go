@@ -456,6 +456,49 @@ func TestBadName(t *testing.T) {
 }
 
 // What each way a server can fail says to the person.
+// The person moves a page to where the main version has another one by now, and the main version
+// has changed the old one. Both sides of each question are texts that somebody wrote, and the
+// page of the draft is published as it is.
+func TestPublish_AMovedPage(t *testing.T) {
+	text := func(second string) string { return "1\n" + second + "\n3\n4\n5\n6\n7\n" }
+	r := newRig(t)
+	r.omni.Push("", map[string]string{"a/old": text("2")})
+	r.in("ann").openAt("a")
+	r.must(os.Remove(filepath.Join(r.Dir("a"), "old")))
+	r.must(os.WriteFile(filepath.Join(r.Dir("a"), "new"), []byte(text("ann's")), 0o644))
+	r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
+	r.omni.Push("", map[string]string{"a/old": text("bea's"), "a/new": "another\n"})
+	publish := func() error {
+		return r.Do(func(e *projectsync.Engine) error { return e.Publish(bg, "") })
+	}
+	var unsent *projectsync.UnsentError
+	if err := publish(); !errors.As(err, &unsent) {
+		t.Fatalf("Publish = %v", err)
+	}
+	want := map[string][2]string{"a/new": {text("ann's"), "another\n"}, "a/old": {"", text("bea's")}}
+	for _, c := range r.State().Sync.Conflicts {
+		r.must(r.Do(func(e *projectsync.Engine) error {
+			shown, err := e.Compare(bg, c.Path)
+			if err != nil {
+				return err
+			}
+			if got := [2]string{string(shown.Mine), string(shown.Theirs)}; got != want[c.Path] {
+				t.Errorf("%s: %q, want %q", c.Path, got, want[c.Path])
+			}
+			delete(want, c.Path)
+			return e.Resolve(bg, c.Path, projectsync.Mine, shown.Seen)
+		}))
+	}
+	if len(want) > 0 {
+		t.Errorf("not asked about %v", want)
+	}
+	r.must(publish())
+	got := r.omni.Files("")
+	if old, there := got["a/old"]; there || got["a/new"] != text("ann's") {
+		t.Errorf("published %q, and %q", got["a/new"], old)
+	}
+}
+
 func TestExplain(t *testing.T) {
 	r := newRig(t).in("ann")
 	for _, c := range []struct {

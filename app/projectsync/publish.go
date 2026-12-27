@@ -99,14 +99,6 @@ func (e *Engine) notLevel() error {
 // **On error:** an *UnsentError while some file waits for a pick, or has to be renamed
 // (nameClash); nothing was written then.
 func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
-	need := map[string]bool{}
-	for _, f := range ans.Files {
-		for _, v := range []string{f.Base, f.Draft, f.Main} {
-			if v != "" {
-				need[v] = true
-			}
-		}
-	}
 	// git follows renames: a file main moved conflicts under its new name, where
 	// the draft has nothing yet. So what is replaced is looked up.
 	l, err := e.cfg.Remote.List(ctx, e.st.Draft, "")
@@ -118,7 +110,7 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 	}
 	there := versions(l)
 	var main map[string]string
-	if slices.ContainsFunc(ans.Files, func(f MainConflict) bool { return strings.Contains(f.Path, "~") }) {
+	if needsMain(ans.Files, there) {
 		if l, err = e.cfg.Remote.List(ctx, "", ""); err != nil {
 			return err
 		}
@@ -126,6 +118,18 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 			return nil
 		}
 		main = versions(l)
+	}
+	questions, err := e.ownTexts(ctx, ans.Files, there, main)
+	if err != nil {
+		return err
+	}
+	need := map[string]bool{}
+	for _, f := range questions {
+		for _, v := range []string{f.Base, f.Draft, f.Main} {
+			if v != "" {
+				need[v] = true
+			}
+		}
 	}
 	content := map[string][]byte{}
 	err = readAll(ctx, e.cfg.Remote, sortedKeys(need), func(c Contents) error {
@@ -143,9 +147,13 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 	conflicts := map[string]*mainConflict{}
 	removals := map[string]string{}
 	size := int64(2000)
-	for _, f := range ans.Files {
+	for _, f := range questions {
 		if p, why := nameClash(f.Path, there, main); why != "" {
 			open.Files = append(open.Files, FileNote{p, why})
+			continue
+		}
+		if f.why != "" {
+			open.Files = append(open.Files, FileNote{f.Path, f.why})
 			continue
 		}
 		mc := &mainConflict{Base: f.Base, Draft: f.Draft, Main: f.Main}
@@ -156,12 +164,20 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 		_, haveDraft := content[f.Draft]
 		_, haveMain := content[f.Main]
 		op := Op{Path: f.Path, Base: there[f.Path]}
+		if f.gone && (mc.Pick == Mine && f.Draft == "" || mc.Pick == Theirs && f.Main == "") {
+			continue // the merge has it that way
+		}
 		switch {
 		case f.Draft == "" && f.Main == "":
 			// Both moved it away, to different names, which are conflicts of their
 			// own. See the next case for why it is written.
 			op.Content = content[f.Base]
 			removals[f.Path] = f.Base
+		case f.Draft == f.Main:
+			op.Content = content[f.Draft] // git merged something else into one of them
+			if !haveDraft {
+				mc.Why = whyLarge
+			}
 		case mc.Pick == Mine && f.Draft == "":
 			// The server's merge cannot leave out a file that is gone in the draft,
 			// so it comes back with the merge and is removed after it.

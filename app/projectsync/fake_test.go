@@ -1,7 +1,6 @@
 package projectsync
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,11 +9,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"example.com/garnish/internal/fakeomni"
 )
 
 // fakeRepo is the server: git's commits, drafts and merges as far as the git
 // plugin shows them, in memory. Two sides that changed one file always conflict
-// in it, where git would try to merge the lines.
+// in it, where git would try to merge the lines. Moved files are followed as git does it.
 type fakeRepo struct {
 	mu      sync.Mutex
 	blobs   map[string][]byte
@@ -156,24 +157,10 @@ func (r *fakeRepo) mergeBase(a, b string) string {
 // merge merges main into draft, or the other way round (publishing).
 func (r *fakeRepo) merge(draft, main string, publishing bool) (map[string]string, []MainConflict) {
 	b, d, m := r.commits[r.mergeBase(main, draft)].tree, r.commits[draft].tree, r.commits[main].tree
-	all := maps.Clone(b)
-	maps.Copy(all, d)
-	maps.Copy(all, m)
-	out := map[string]string{}
+	out, found := fakeomni.Merge(b, d, m, func(v string) []byte { return r.blobs[v] }, r.blob)
 	var conflicts []MainConflict
-	for _, p := range slices.Sorted(maps.Keys(all)) {
-		v := d[p]
-		switch {
-		case d[p] == m[p] || m[p] == b[p]:
-		case d[p] == b[p]:
-			v = m[p]
-		default:
-			v = cmp.Or(d[p], m[p]) // what one side deleted and the other changed is left there
-			conflicts = append(conflicts, MainConflict{Path: p, Base: b[p], Draft: d[p], Main: m[p]})
-		}
-		if v != "" {
-			out[p] = v
-		}
+	for _, c := range found {
+		conflicts = append(conflicts, MainConflict(c))
 	}
 	// A file and a folder of one name: git moves the file aside, and names it after the
 	// side that it is from as that was called in the command.

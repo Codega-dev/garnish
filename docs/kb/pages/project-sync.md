@@ -104,6 +104,17 @@ that person chose so.
   main version the other, neither *Mine* nor *Theirs* can settle it (git calls that conflict
   `name~HEAD`, and no commit can name it), so `Publish` ends with an `UnsentError` that has
   the name and says what to do. Empty folders are in nobody's way; git has none.
+- **Both sides of a question are files that somebody wrote.** *Mine* is the draft's file at that
+  path, and *theirs* is the main version's. git's answer about a merge is not always that. It
+  follows files that were moved, and merges first what both sides did to one. If the other side
+  has something else in the new place, or has moved the file elsewhere, that result is in the
+  answer as if it were a side's file: a text that nobody wrote, with git's `<<<<<<<<` marks in it
+  perhaps, or even another file. So `ownTexts` takes the versions from the listings of the two,
+  and git's only when that side has such a file (then it is a plain move). It does not look for
+  marks, for a person's own file may have some. What the other side did to the moved file is
+  not in git's answer then. It is a question of its own, at the old path. Where a
+  moved folder has taken a file along, and several of that name may be meant, `Publish` ends
+  with an `UnsentError` that says to rename it.
 - **A deletion against the main version takes two commits.** A merge cannot leave a file out,
   so it comes back with the merge and is removed after it (`state.Removals`). That holds for
   the version that this merge brought, once it is known to have landed. Until then the file
@@ -167,7 +178,8 @@ that person chose so.
 drafts, saves at every moment of a call, lost and late requests, mistakes that are taken back
 before their answer comes, commits that are asked for again while the first request is on its
 way, logs that are cut short, stops
-anywhere, files and folders of one name, somebody else's work between a question and its answer, ignored files, signing
+anywhere, files and folders of one name, moved files that the main version has changed or
+moved too, somebody else's work between a question and its answer, ignored files, signing
 out the way `serverproject.Host` does it, a disk that cannot be read or goes back to an older
 moment. `TestRandomLosses` does it on machines that keep losing the folder and
 the state file. Every line written has its own mark, and four things must hold after every

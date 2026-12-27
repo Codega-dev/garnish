@@ -161,6 +161,7 @@ func TestReal(t *testing.T) {
 	s.step("11_both_at_work", real.testRunning)
 	s.step("12_a_lost_folder", real.testLost)
 	s.step("13_a_lost_answer", real.testLostAnswer)
+	s.step("14_a_moved_file", real.testMoved)
 }
 
 // testLoad sends and loads a project of 600 files, as many as a grown one has.
@@ -477,6 +478,59 @@ func (s real) testPublish() {
 		s.t.Error("a page of the wiki changed")
 	}
 	s.t.Logf("the main version:\n%s", s.git("log", "-6", "--format=%ae %s", "main"))
+}
+
+// testMoved has emma move a file that eli changes, to a place where he puts another one. git
+// merges the moved file before it asks. She is asked about two files that people wrote, and
+// about his change of the old one. It leaves the main version as it was.
+func (s real) testMoved() {
+	const from, to = berths + "/docs/plan.md", berths + "/docs/summer.md"
+	a, b := s.person("eli", berths, "").open(), s.person("emma", berths, "").open()
+	publish := func(c *client) {
+		s.t.Helper()
+		if err := c.e.Publish(bg, "A moved file"); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	before := s.tree("", berths)
+	a.write(from, numbered("two", "eight"))
+	publish(a)
+	b.pull()
+	b.remove(from)
+	b.write(to, numbered("emma's two", "eight"))
+	b.flush()
+	a.write(from, numbered("eli's two", "eight"))
+	a.write(to, "eli's summer\n")
+	publish(a)
+	var unsent *UnsentError
+	if err := b.e.Publish(bg, ""); !errors.As(err, &unsent) {
+		s.t.Fatalf("Publish = %v", err)
+	}
+	want := map[string][2]string{from: {"", numbered("eli's two", "eight")}, to: {numbered("emma's two", "eight"), "eli's summer\n"}}
+	cs := b.e.Status().Conflicts
+	if len(cs) != len(want) {
+		s.t.Errorf("conflicts %+v", cs)
+	}
+	for _, c := range cs {
+		shown, err := b.e.Compare(bg, c.Path)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		if got := [2]string{string(shown.Mine), string(shown.Theirs)}; got != want[c.Path] {
+			s.t.Errorf("%s: %q, want %q", c.Path, got, want[c.Path])
+		}
+		if err := b.e.Resolve(bg, c.Path, Mine, shown.Seen); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	publish(b)
+	got := s.tree("", berths)
+	if text, there := got[from]; there || got[to] != numbered("emma's two", "eight") {
+		s.t.Errorf("published %q, and %q", got[to], text)
+	}
+	b.remove(to)
+	publish(b)
+	s.sameFiles("the main version", s.tree("", berths), before)
 }
 
 func (s real) testReader() {

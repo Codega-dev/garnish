@@ -169,7 +169,8 @@ type PublishAnswer struct {
 }
 
 // MainConflict is a file the draft and the main version both changed: its
-// version where they parted, in the draft and in the main version.
+// version where they parted, in the draft and in the main version. They are what the
+// server's git has in its index: for a moved file a version may be git's own (ownTexts).
 type MainConflict struct {
 	Path, Base, Draft, Main string
 }
