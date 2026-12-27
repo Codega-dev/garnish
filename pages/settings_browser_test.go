@@ -14,9 +14,9 @@ import (
 // poseAsBrowser swaps the browser gate to true, restoring it afterwards.
 func poseAsBrowser(t *testing.T) {
 	t.Helper()
-	old := settingsInBrowser
-	settingsInBrowser = func() bool { return true }
-	t.Cleanup(func() { settingsInBrowser = old })
+	old := inBrowser
+	inBrowser = func() bool { return true }
+	t.Cleanup(func() { inBrowser = old })
 }
 
 // TestSettings_BrowserHidesLocalControls: in browser mode the server URL and

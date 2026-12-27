@@ -1,0 +1,584 @@
+package pages
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/projectsync"
+	"example.com/garnish/app/serverproject"
+	"example.com/garnish/app/session"
+	"example.com/garnish/internal/fakeomni"
+	"example.com/garnish/internal/testconfig"
+	"example.com/garnish/internal/testwait"
+	"example.com/garnish/widgets"
+	"github.com/ricochet2200/glimmer/action"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/menus"
+)
+
+const entryPage = "lab/pages/main_widget.glimmer.go"
+
+// web is a shell that poses as the browser build, on a server in memory.
+type web struct {
+	*MainPage
+	t       *testing.T
+	omni    *fakeomni.Server
+	unsaved bool
+	noStore atomic.Bool // the browser does not store files, as in a private window
+	d       *Designer
+}
+
+func newWeb(t *testing.T) *web {
+	t.Helper()
+	testconfig.Redirect(t)
+	w := &web{t: t, omni: fakeomni.New(map[string]string{
+		"lab/garnish.json":         `{"version": 1, "name": "Lab orders", "entry": "pages/main_widget.glimmer.go"}`,
+		entryPage:                  shellGlimmerTemplate("Rail"),
+		"lab/pages/main_widget.go": newProjectMainWidgetGo,
+		"old/pages/x.glimmer.go": strings.Replace(shellGlimmerTemplate("Rail"), "mainWidget *MainWidget",
+			"mainWidget *X", 1),
+		"old/garnish.json": `{"name": "Old"}`,
+	})}
+	srv := httptest.NewServer(w.omni)
+	t.Cleanup(srv.Close)
+	root := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	seam, browser := newServerSeam, inBrowser
+	t.Cleanup(func() { newServerSeam, inBrowser = seam, browser })
+	inBrowser = func() bool { return true }
+	newServerSeam = func() serverSeam {
+		return serverSeam{root: root,
+			setUnsaved: func(yes bool) { w.unsaved = yes },
+			who:        func(_ context.Context, token string) (string, error) { return "id of " + token, nil },
+			config: func(tabs *tabFiles) serverproject.Config {
+				return serverproject.Config{Server: "test", Busy: tabs.Busy, Storage: w.storage(root),
+					Remote: func(token func() string) projectsync.Remote {
+						return projectsync.NewHTTPRemote(func() (string, string) { return srv.URL, token() })
+					},
+					Tune: func(c *projectsync.Config) {
+						c.Settle, c.Debounce, c.ScanEvery, c.PullEvery = time.Millisecond, 5*time.Millisecond, 5*time.Millisecond, 5*time.Millisecond
+					}}
+			}}
+	}
+	t.Cleanup(func() {
+		_ = appsettings.Save(appsettings.Settings{})
+		w.server.host.Close() // it still wrote files when the folder was removed
+	})
+	w.MainPage = newTestShell(t)
+	w.d = w.designer
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("the bar said %+v, notes %q", w.server.shown, w.notes())
+		}
+	})
+	w.d.closeAllCanvases()
+	return w
+}
+
+// storage keeps each person's files in a folder beside root.
+func (w *web) storage(root string) serverproject.Storage {
+	who := ""
+	nothing := func(context.Context) error { return nil }
+	return serverproject.Storage{Root: root,
+		Mount: func(_ context.Context, user string) error {
+			who = user
+			_ = os.Remove(root)
+			if os.Rename(root+" "+who, root) != nil {
+				return os.MkdirAll(root, 0o755)
+			}
+			return nil
+		},
+		Unmount: func(context.Context) error {
+			return errorsOf(os.Rename(root, root+" "+who), os.Mkdir(root, 0o755))
+		},
+		Erase: func(ctx context.Context) error {
+			return errorsOf(nothing(ctx), os.RemoveAll(root), os.Mkdir(root, 0o755))
+		},
+		SetUnsent: func(bool) {}, Persistent: func() bool { return !w.noStore.Load() },
+		LastError: func() error { return nil }, OnStatus: func(func()) func() { return func() {} }}
+}
+
+func errorsOf(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// until runs frames until cond holds.
+func (w *web) until(what string, cond func() bool) {
+	w.t.Helper()
+	testwait.UntilDo(w.t, 20*time.Second, what, w.Update, cond)
+}
+
+func (w *web) notes() string {
+	var out []string
+	for _, n := range mainToasts(w.t, w.MainPage) {
+		out = append(out, n.Body)
+	}
+	return strings.Join(out, "|")
+}
+
+func (w *web) signIn(token string) {
+	w.t.Helper()
+	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
+		w.t.Fatal(err)
+	}
+	w.until("the copy of "+token, func() bool { return w.server.host.State().User != "" && !w.server.coming })
+}
+
+// openLab opens the project through the dialog.
+func (w *web) openLab() {
+	w.t.Helper()
+	w.server.showOpenDialog()
+	w.until("the projects", func() bool { return len(w.server.open.projects) > 0 })
+	w.server.button("server-open-ok").TriggerClick()
+	w.until("the project", func() bool { return w.d.projectRoot != "" && !w.server.dialog("server-open-dialog").IsOpen() })
+}
+
+func (w *web) tab() *widgets.Canvas {
+	w.t.Helper()
+	if w.d.canvas == nil {
+		w.t.Fatal("no tab")
+	}
+	return w.d.canvas
+}
+
+func (w *web) edit(node, text string) {
+	w.t.Helper()
+	w.tab().Doc().FindByID(node).Props["text"] = text
+	w.tab().FireMutate()
+}
+
+func (w *web) save() { w.d.Save(w.env.Notify) }
+
+func (w *web) bar(text string) {
+	w.t.Helper()
+	w.until("the bar to say "+text, func() bool { return strings.Contains(w.server.shown.Text, text) })
+}
+
+func (w *web) draft() string {
+	if d := w.omni.Drafts(); len(d) == 1 {
+		return d[0]
+	}
+	return "none"
+}
+
+func (w *web) has(id, text string) func() bool {
+	return func() bool { return strings.Contains(w.omni.Files(id)[entryPage], text) }
+}
+
+func (w *web) menu(label string) *menus.MenuItem {
+	btn := core.FindByID(w, topBarServerID).(*inputs.Button)
+	for i := range btn.Menu {
+		if btn.Menu[i].Label == label {
+			return &btn.Menu[i]
+		}
+	}
+	return nil
+}
+
+func (w *web) choose(label string) {
+	w.t.Helper()
+	it := w.menu(label)
+	if it == nil {
+		w.t.Fatalf("no %q in the menu", label)
+	}
+	it.OnClick()
+}
+
+const homeLabel, settingsLabel = "home-page-label", "settings-page-label"
+
+// theirs is the entry page with somebody else's text in one of its labels.
+func theirs(page, was, now string) map[string]string {
+	return map[string]string{entryPage: strings.Replace(page, was, now, 1)}
+}
+
+func TestServerProject_FromSignInToPublish(t *testing.T) {
+	w := newWeb(t)
+	w.signIn("ann")
+	if btn := core.FindByID(w, topBarServerID).(*inputs.Button); btn.Text != "Open a project…" || !btn.IsVisible() || len(btn.Menu) > 0 {
+		t.Errorf("without a project the bar says %q", btn.Text)
+	}
+	w.openLab()
+	w.bar("Main version")
+	if len(w.omni.Drafts()) > 0 {
+		t.Error("opening made a draft")
+	}
+	if wd, _ := os.Getwd(); filepath.Base(wd) != "lab" {
+		t.Errorf("working in %s", wd)
+	}
+	if got := core.FindByID(w, topBarProjectID).(*inputs.Button).Text; got != "Lab orders" {
+		t.Errorf("the bar names %q", got)
+	}
+
+	w.edit(homeLabel, "Hello")
+	w.until("the browser to know", func() bool { return w.unsaved })
+	if got := core.FindByID(w, topBarServerID).(*inputs.Button).Text; got != "Not saved yet" {
+		t.Errorf("with edits the bar says %q", got)
+	}
+	w.save()
+	w.bar("Saved to draft")
+	if !w.has(w.draft(), `"Hello"`)() || w.unsaved {
+		t.Errorf("drafts %v, unsaved %v", w.omni.Drafts(), w.unsaved)
+	}
+
+	// Somebody else changes the draft: a clean tab follows, one with edits keeps them,
+	// and its save keeps both.
+	page := w.omni.Files(w.draft())[entryPage]
+	w.omni.Push(w.draft(), theirs(page, "Edit pages/main_widget.glimmer.go to design your UI", "Theirs 1"))
+	w.until("the clean tab", func() bool { return w.tab().Doc().FindByID(settingsLabel).Props["text"] == "Theirs 1" })
+	if w.tab().IsDirty() || w.tab().Undo() {
+		t.Error("the new version counts as an edit")
+	}
+	c := w.tab()
+	before := w.d.tabs.loaded[c]
+	w.edit(homeLabel, "Mine 2")
+	page = w.omni.Files(w.draft())[entryPage]
+	path := c.Path
+	// As if the engine had asked Busy just before the edit.
+	if err := os.WriteFile(path, []byte(strings.Replace(page, "Theirs 1", "Theirs 2", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.d.filesChanged([]projectsync.FileChange{{Path: entryPage, File: path}})
+	if !c.IsDirty() || c.Doc().FindByID(homeLabel).Props["text"] != "Mine 2" || string(w.d.tabs.loaded[c][path]) != string(before[path]) {
+		t.Fatal("the edit is gone, or what it is based on")
+	}
+	w.save()
+	w.until("both edits", func() bool { return w.has(w.draft(), `"Mine 2"`)() && w.has(w.draft(), `"Theirs 2"`)() })
+	if c.IsDirty() || c.Doc().FindByID(settingsLabel).Props["text"] != "Theirs 2" {
+		t.Error("the tab does not show what was saved")
+	}
+
+	w.bar("Saved to draft")
+	w.choose("Publish…")
+	w.server.button("server-ask-ok").TriggerClick()
+	w.until("the dialog to close", func() bool { return !w.server.dialog("server-ask-dialog").IsOpen() })
+	w.bar("Main version")
+	if !w.has("", `"Mine 2"`)() {
+		t.Error("not published")
+	}
+}
+
+func TestServerProject_SaveThatClashes(t *testing.T) {
+	w := newWeb(t)
+	w.signIn("ann")
+	w.openLab()
+	c := w.tab()
+	other := func(text string) {
+		b, _ := os.ReadFile(c.Path)
+		w.d.tabs.step(func() error {
+			return os.WriteFile(c.Path, []byte(strings.Replace(string(b), c.Doc().FindByID(homeLabel).Props["text"].(string), text, 1)), 0o644)
+		})
+	}
+	other("Theirs")
+	w.edit(homeLabel, "Mine")
+	w.save()
+	files := w.server.dialog("server-files-dialog")
+	if !files.IsOpen() || !c.IsDirty() {
+		t.Fatalf("dialog open %v, dirty %v", files.IsOpen(), c.IsDirty())
+	}
+	if b, _ := os.ReadFile(c.Path); !strings.Contains(string(b), `"Theirs"`) {
+		t.Error("the refused save wrote over the file")
+	}
+	w.server.settle(true)
+	if b, _ := os.ReadFile(c.Path); !strings.Contains(string(b), `"Mine"`) || c.IsDirty() || files.IsOpen() {
+		t.Errorf("keep mine: dirty %v, open %v\n%s", c.IsDirty(), files.IsOpen(), b)
+	}
+
+	other("Theirs again")
+	w.edit(homeLabel, "Mine again")
+	w.save()
+	w.server.settle(false)
+	if got := c.Doc().FindByID(homeLabel).Props["text"]; got != "Theirs again" || c.IsDirty() {
+		t.Errorf("use theirs: %v, dirty %v", got, c.IsDirty())
+	}
+}
+
+func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
+	w := newWeb(t)
+	w.signIn("ann")
+	w.openLab()
+	page := w.omni.Files("")[entryPage]
+	w.edit(homeLabel, "Mine")
+	w.save()
+	w.bar("Saved to draft")
+	w.omni.Push("", theirs(page, "Welcome to your new project", "Theirs"))
+	w.choose("Publish…")
+	w.server.button("server-ask-ok").TriggerClick()
+	w.bar("1 conflict")
+	w.until("the versions", func() bool { return w.server.filed.loaded })
+	if text := string(w.server.filed.theirs); !strings.Contains(text, `"Theirs"`) || w.server.row().conflict != entryPage {
+		t.Errorf("shows %q of %q", text, w.server.row().conflict)
+	}
+	w.server.settle(true)
+	w.bar("Saved to draft")
+	w.choose("Publish…")
+	w.server.button("server-ask-ok").TriggerClick()
+	w.until("it is published", w.has("", `"Mine"`))
+}
+
+func TestServerProject_SignOut(t *testing.T) {
+	w := newWeb(t)
+	w.signIn("ann")
+	w.openLab()
+	root := w.server.seam.root
+	w.omni.Offline(true)
+	w.edit(homeLabel, "Kept")
+	w.save()
+	w.bar("1 change waiting")
+
+	w.noStore.Store(true)
+	w.signOutFromBar()
+	ask := w.server.dialog("server-ask-dialog")
+	w.until("the question", ask.IsOpen)
+	w.server.closeAsk()
+	if !appsettings.Load().HasDataToken() || w.d.projectRoot == "" {
+		t.Fatal("signed out without an answer")
+	}
+
+	w.noStore.Store(false)
+	core.FindByID(w, "settings-sign-out").(*inputs.Button).TriggerClick()
+	w.until("the end of the sign-in", func() bool { return !appsettings.Load().HasDataToken() })
+	if w.d.projectRoot != "" || w.d.canvas != nil || !strings.Contains(w.notes(), "Not on the server yet: 1 change,") {
+		t.Errorf("project %q, notes %q", w.d.projectRoot, w.notes())
+	}
+	if wd, _ := os.Getwd(); filepath.Base(wd) != filepath.Base(root) {
+		t.Errorf("working in %s", wd)
+	}
+
+	// Another person sees nothing of it.
+	w.signIn("bea")
+	if w.d.projectRoot != "" {
+		t.Error("bea has ann's project")
+	}
+	// Ann has it back, offline still, with the page she was on.
+	w.signIn2("ann")
+	w.until("ann's project", func() bool { return w.d.projectRoot != "" })
+	if got := w.tab().Doc().FindByID(homeLabel).Props["text"]; got != "Kept" {
+		t.Errorf("the page says %v", got)
+	}
+	w.omni.Offline(false)
+	w.server.host.Focused()
+	w.bar("Saved to draft")
+}
+
+// signIn2 replaces the person who is signed in, as another tab of the browser does.
+func (w *web) signIn2(token string) {
+	w.t.Helper()
+	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
+		w.t.Fatal(err)
+	}
+	w.until("the copy of "+token, func() bool { return w.server.host.State().User == "id of "+token && !w.server.coming })
+}
+
+// A link to a page wins over the page that was in front last.
+func TestServerProject_RestoresThePlaceUnlessLinked(t *testing.T) {
+	session.EnablePersistence()
+	w := newWeb(t)
+	w.signIn("ann")
+	w.openLab()
+	const last = 3
+	w.shell.Select(last)
+	w.saveSession()
+	again := func(linked bool) {
+		w.server.host.CloseProject(context.Background())
+		w.server.follow(false)
+		w.shell.Select(1)
+		w.server.linked, w.server.atStart = linked, 1
+		if err := session.SaveProject(w.server.host.Dir("lab"), last, w.server.host.Dir("lab")+"/pages/main_widget.glimmer.go"); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.server.host.Open(context.Background(), "lab", nil); err != nil {
+			t.Fatal(err)
+		}
+		w.server.follow(true)
+	}
+	again(true)
+	if w.shell.Active() != 1 || w.d.canvas == nil {
+		t.Errorf("with a link page %d is in front, tab %v", w.shell.Active(), w.d.canvas)
+	}
+	again(false)
+	if w.shell.Active() != last {
+		t.Errorf("without one page %d is in front", w.shell.Active())
+	}
+}
+
+// Another version of the project replaces what the tabs show, and edits the person gave up.
+func TestServerProject_SwitchVersion(t *testing.T) {
+	w := newWeb(t)
+	w.signIn("ann")
+	w.openLab()
+	w.edit(homeLabel, "In the draft")
+	w.save()
+	w.bar("Saved to draft")
+	w.edit(homeLabel, "Given up")
+	w.server.showVersionsDialog(true)
+	w.until("the drafts", func() bool { return len(w.server.open.drafts) == 1 && !w.server.open.loading })
+	w.server.combo("server-open-version").SetValue(mainPick)
+	w.server.button("server-open-ok").TriggerClick()
+	w.bar("Main version")
+	w.until("the main version's page", func() bool {
+		return w.tab().Doc().FindByID(homeLabel).Props["text"] == "Welcome to your new project" && !w.tab().IsDirty()
+	})
+	if !w.has(w.draft(), `"In the draft"`)() {
+		t.Error("the draft is not as it was")
+	}
+}
+
+func TestServerProject_New(t *testing.T) {
+	w := newWeb(t)
+	w.signIn("ann")
+	made := ""
+	w.server.create("lab", ProjectOptions{Shell: "Rail"}, func(why string) { made = why + "." })
+	w.until("the refusal", func() bool { return made != "" })
+	if !strings.Contains(made, "already") {
+		t.Errorf("over lab: %q", made)
+	}
+	made = ""
+	w.server.create("fresh", ProjectOptions{Shell: "Rail"}, func(why string) { made = why + "." })
+	w.until("the project", func() bool { return made != "" })
+	if made != "." || filepath.Base(w.d.projectRoot) != "fresh" {
+		t.Fatalf("%q, %s", made, w.d.projectRoot)
+	}
+	w.bar("Saved to draft")
+	if w.omni.Files(w.draft())["fresh/garnish.json"] == "" || w.omni.Files("")["fresh/garnish.json"] != "" {
+		t.Error("it is not in the draft, or in the main version")
+	}
+
+	// An untitled page goes into the project.
+	w.d.OpenCanvasTab("")
+	w.edit2()
+	w.save()
+	if rel := w.d.shownPath(w.tab().Path); rel != "pages/untitled.glimmer.go" {
+		t.Errorf("saved as %s", rel)
+	}
+
+	w.bar("Saved to draft")
+	w.choose("Discard draft…")
+	ask := w.server.dialog("server-ask-dialog")
+	w.until("the question", ask.IsOpen)
+	if body := core.FindByID(ask, "server-ask-body").(*inputs.Label).Text; !strings.Contains(body, "fresh/") || !strings.Contains(body, "cannot be undone") {
+		t.Errorf("asks %q", body)
+	}
+	w.server.button("server-ask-ok").TriggerClick()
+	w.until("the draft is gone", func() bool { return len(w.omni.Drafts()) == 0 && !ask.IsOpen() })
+}
+
+// edit2 makes the untitled page differ from an empty one.
+func (w *web) edit2() {
+	w.tab().Instantiate("Label", map[string]any{"text": "x"}, w.tab().Doc().Root.ID, 0)
+	w.tab().FireMutate()
+}
+
+// What the server cannot do is said in the dialog that needs it.
+func TestServerProject_OpenDialogSaysWhatIsWrong(t *testing.T) {
+	w := newWeb(t)
+	w.signIn("ann")
+	for _, c := range []struct {
+		status  int
+		message string
+		want    string
+	}{
+		{403, "not authorized", "Your account may not"},
+		{503, `no plugin registered for "git.ls"`, "git plugin is not installed"},
+		{-1, "", "does not answer"},
+	} {
+		w.omni.Fail(func(string, string) (int, string, string) { return c.status, "", c.message })
+		w.server.showOpenDialog()
+		w.until(c.want, func() bool {
+			return strings.Contains(w.server.find("server-open-note").(*inputs.Label).Text, c.want)
+		})
+		if w.server.button("server-open-ok").Enabled {
+			t.Errorf("%s: Open can be pressed", c.want)
+		}
+		w.server.closeOpen()
+	}
+	w.omni.Fail(nil)
+	w.omni.Push("", map[string]string{"lab/garnish.json": "", "old/garnish.json": ""})
+	w.server.showOpenDialog()
+	w.until("an empty repository", func() bool {
+		return strings.Contains(w.server.find("server-open-note").(*inputs.Label).Text, "no projects yet")
+	})
+}
+
+func TestInBrowser_NoFoldersOfThisMachine(t *testing.T) {
+	old := inBrowser
+	t.Cleanup(func() { inBrowser = old })
+	labels := func() (out []string) {
+		for _, p := range pickerPlaces() {
+			out = append(out, p.Label)
+		}
+		return out
+	}
+	inBrowser = func() bool { return true }
+	if got := labels(); !slices.Equal(got, []string{"Project"}) {
+		t.Errorf("places %v", got)
+	}
+	inBrowser = func() bool { return false }
+	if got := labels(); len(got) != 4 {
+		t.Errorf("on the desktop %v", got)
+	}
+}
+
+func TestMergePageFiles(t *testing.T) {
+	f := func(text string) pageFiles {
+		if text == "" {
+			return pageFiles{}
+		}
+		return pageFiles{"p": []byte(text)}
+	}
+	for _, c := range []struct {
+		name, base, mine, theirs string
+		keep                     bool
+		want                     string
+		clash                    bool
+	}{
+		{"only mine", "a\n", "b\n", "a\n", false, "b\n", false},
+		{"only theirs", "a\n", "a\n", "b\n", false, "b\n", false},
+		{"both, apart", "1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n", false, "one\n2\n3\n4\nfive\n", false},
+		{"both, together", "a\n", "b\n", "c\n", false, "", true},
+		{"both, mine stays", "a\n", "b\n", "c\n", true, "b\n", false},
+		{"they deleted it", "a\n", "a\n", "", false, "", false},
+		{"they deleted what I changed", "a\n", "b\n", "", false, "", true},
+		{"I deleted what they changed", "a\n", "", "b\n", false, "", true},
+		{"I deleted it and that stays", "a\n", "", "b\n", true, "", false},
+		{"I made it", "", "a\n", "", false, "a\n", false},
+	} {
+		out, clashes := mergePageFiles(f(c.base), f(c.mine), f(c.theirs), c.keep)
+		if string(out["p"]) != c.want || len(clashes) > 0 != c.clash {
+			t.Errorf("%s: %q, clashes %v", c.name, out["p"], clashes)
+		}
+	}
+}
+
+// What the browser cannot do is said in words, and nothing is tried.
+func TestServerProject_ActionsWithoutAProject(t *testing.T) {
+	w := newWeb(t)
+	for id, want := range map[string]string{
+		"view.preview": "Preview needs the desktop app",
+		"page.new":     "Open a project or create one first.",
+		"file.open":    "Open a project or create one first.",
+	} {
+		if _, err := w.commands.Run(context.Background(), w, id, action.Args{}); err != nil {
+			t.Errorf("%s: %v", id, err)
+		}
+		if !strings.Contains(w.notes(), want) {
+			t.Errorf("%s says %q", id, w.notes())
+		}
+	}
+}

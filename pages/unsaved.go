@@ -65,13 +65,11 @@ func (d *Designer) saveCanvasAt(idx int) error {
 	if c == nil {
 		return errors.New("no canvas at tab")
 	}
-	path := c.Path
-	if path == "" {
-		path = "untitled" + docExt
-		c.Path = path
-		d.canvasTabs.SetTabLabel(idx, canvasTabLabel(path))
+	path, err := d.nameCanvas(c, idx)
+	if err == nil {
+		err = d.writeCanvas(c, path)
 	}
-	if err := saveDoc(path, c.Doc(), d.registry); err != nil {
+	if err != nil {
 		return err
 	}
 	c.MarkSaved()

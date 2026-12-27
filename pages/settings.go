@@ -28,6 +28,9 @@ type Settings struct {
 	// chatFieldsWired guards the ask-first subscription across repeated
 	// Wire calls.
 	chatFieldsWired bool
+	// leave runs its argument, the sign-out, once the project in the browser is put away.
+	// Nil means there is none to put away.
+	leave func(signOut func())
 	// save persists cfg; tests replace it to observe save errors.
 	save func(appsettings.Settings) error
 	// notify is the sink save failures are reported through. Nil means the
@@ -58,16 +61,16 @@ func NewSettings() *Settings {
 	return s
 }
 
-// settingsInBrowser poses as the browser build in tests. It is a variable
+// inBrowser says that this is the browser build. It is a variable
 // only so tests can pose as the browser (the same reason beginLogin is one).
-var settingsInBrowser = appsettings.InBrowser
+var inBrowser = appsettings.InBrowser
 
 // Wire seeds each field from the saved settings and persists every edit.
 // Every control, the ask-first switch included, is declared in Build; Wire
 // only seeds and binds them, once.
 func (s *Settings) Wire() {
 	s.cfg = appsettings.Load()
-	if settingsInBrowser() {
+	if inBrowser() {
 		s.hideField("settings-url")
 		s.hideField("settings-schema-path")
 	} else {
@@ -91,7 +94,13 @@ func (s *Settings) wireSignOut() {
 	if !ok || btn == nil {
 		return
 	}
-	btn.SubscribeClicked(s.signOut)
+	btn.SubscribeClicked(func() {
+		if s.leave != nil {
+			s.leave(s.signOut)
+			return
+		}
+		s.signOut()
+	})
 }
 
 // persist writes cfg. On failure it tells the user which setting could not

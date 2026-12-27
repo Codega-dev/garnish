@@ -277,7 +277,7 @@ func TestTopBarOrder(t *testing.T) {
 	}{
 		{"Brand", s.shell.Brand(), []string{topBarProjectID}},
 		{"Header", s.shell.Header(), []string{
-			topBarInputID, topBarIconID, topBarGapID,
+			topBarServerID, topBarInputID, topBarIconID, topBarGapID,
 			topBarMicID, topBarCaptionID, topBarUndoID,
 		}},
 		{"Actions", s.shell.Actions(), []string{topBarAvatarID}},

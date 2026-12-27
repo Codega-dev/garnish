@@ -98,6 +98,9 @@ func (s *MainPage) refreshBarBreakpoint() {
 // field returns and the caption follows the voice surface.
 func (s *MainPage) applyBarCompact(compact bool) {
 	s.barCompact = compact
+	if s.server != nil {
+		s.server.refresh()
+	}
 	if in, ok := core.FindByID(s, topBarInputID).(*inputs.TextInput); ok && in != nil {
 		in.SetVisible(!compact)
 	}
@@ -234,9 +237,14 @@ func resolveBarName(endpoint, token string) string {
 // material is ever shown — the menu says who, the bar says nothing else. The Wiki
 // asks about unsaved text first, which cannot be saved afterwards.
 func (s *MainPage) signOutFromBar() {
-	s.leaveWiki(func() {
+	signOut := func() {
 		cfg := appsettings.Load()
 		cfg.APIKey = ""
 		_ = appsettings.Save(cfg)
-	})
+	}
+	if s.server != nil {
+		s.server.leave(signOut)
+		return
+	}
+	s.leaveWiki(signOut)
 }
