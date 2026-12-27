@@ -149,7 +149,7 @@ browser tab then asks first. What is saved is safe in the browser, sent or not.
 The dialog *Files* lists what is not simply on the server: conflicts, files that vanished
 in numbers, files the server does not take, waiting ones, and ones that were not loaded.
 A conflict has *Keep mine* and *Use theirs*, with the changes of each side. They can be
-pressed once both versions are there. A version that is too large to show is not called
+pressed once both versions are there. A version that exists but cannot be shown is not called
 deleted, and the button that replaces it says that nobody has seen it.
 
 **invariant:** an answer counts for what was shown, and for nothing else. That is

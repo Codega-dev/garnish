@@ -1352,15 +1352,14 @@ func (p *ServerProject) showVersions() {
 	ready := f.loaded || len(r.missing) > 0
 	p.button("server-files-mine").SetEnabled(ready)
 	p.button("server-files-theirs").SetEnabled(ready)
-	noMine, noTheirs := isHidden(v.Mine, r.conflict.Mine), isHidden(v.Theirs, r.conflict.Theirs)
 	keep, use := "Keep mine", "Use theirs"
 	switch {
 	case len(r.missing) > 0:
 		keep, use = "Delete them", "Bring them back"
-	case f.loaded && noTheirs:
+	case v.TheirsHidden:
 		keep = "Replace theirs without seeing it"
 	}
-	if f.loaded && noMine {
+	if v.MineHidden {
 		use = "Replace mine without seeing it"
 	}
 	p.button("server-files-mine").SetText(keep)
@@ -1369,13 +1368,13 @@ func (p *ServerProject) showVersions() {
 	text := ""
 	switch pick.Value() {
 	case "What you changed":
-		text = versionText(v.Mine, noMine, serverproject.Changes(base, mine))
+		text = versionText(v.Mine, v.MineHidden, serverproject.Changes(base, mine))
 	case "Your version":
-		text = versionText(v.Mine, noMine, mine)
+		text = versionText(v.Mine, v.MineHidden, mine)
 	case "Their version":
-		text = versionText(v.Theirs, noTheirs, theirs)
+		text = versionText(v.Theirs, v.TheirsHidden, theirs)
 	default:
-		text = versionText(v.Theirs, noTheirs, serverproject.Changes(base, theirs))
+		text = versionText(v.Theirs, v.TheirsHidden, serverproject.Changes(base, theirs))
 	}
 	if ed, ok := p.find("server-files-text").(*editors.Editor); ok {
 		ed.SetVisible(f.loaded)
@@ -1388,15 +1387,11 @@ func (p *ServerProject) showVersions() {
 	}
 }
 
-// isHidden reports whether a version is there but cannot be shown. id is "" for one that is
-// not there.
-func isHidden(file []byte, id string) bool { return file == nil && id != "" }
-
-// versionText is text, which is of file, or why there is none.
+// versionText is text, which is of file, or why there is none. hidden: the version exists.
 func versionText(file []byte, hidden bool, text string) string {
 	switch {
 	case hidden:
-		return "This version exists, but it is too large to show."
+		return "This version exists, but it cannot be shown: it is too large, or the server does not have its text."
 	case file == nil:
 		return "The file was deleted."
 	case strings.ContainsRune(text, 0):

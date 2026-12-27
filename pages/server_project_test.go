@@ -570,24 +570,24 @@ func conflictThatChanges(t *testing.T, w *web) {
 	f := &w.server.filed
 	loaded := f.versions
 	text := func() string { return w.server.find("server-files-text").(*editors.Editor).Source() }
-	f.versions.Theirs = nil
+	f.versions.Theirs, f.versions.TheirsHidden = nil, true
 	w.server.showVersions()
-	if !strings.Contains(text(), "too large to show") || mine.Text != "Replace theirs without seeing it" || their.Text != "Use theirs" {
+	if !strings.Contains(text(), "exists, but it cannot be shown: it is too large") || mine.Text != "Replace theirs without seeing it" || their.Text != "Use theirs" {
 		t.Errorf("theirs hidden: %q, %q or %q", text(), mine.Text, their.Text)
 	}
 	f.versions = loaded
-	f.versions.Mine = nil
+	f.versions.Mine, f.versions.MineHidden = nil, true
 	w.server.showVersions()
 	if mine.Text != "Keep mine" || their.Text != "Replace mine without seeing it" {
 		t.Errorf("mine hidden: %q or %q", mine.Text, their.Text)
 	}
 	f.versions = loaded
-	f.versions.Theirs, f.rows[0].conflict.Theirs = nil, ""
+	f.versions.Theirs = nil
 	w.server.showVersions()
 	if !strings.Contains(text(), "was deleted") || mine.Text != "Keep mine" {
 		t.Errorf("theirs deleted: %q, %q", text(), mine.Text)
 	}
-	w.server.showFiles()
+	w.server.filePicked()
 	sees("Theirs at last")
 	if mine.Text != "Keep mine" || their.Text != "Use theirs" {
 		t.Errorf("both there: %q or %q", mine.Text, their.Text)
