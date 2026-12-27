@@ -720,7 +720,9 @@ func (e *Engine) sendAll(ctx context.Context) error {
 	raced := 0   // pulls that met with a save
 	torn := 0    // commits that did
 	for round := 0; round < 1000; round++ {
-		e.keepRewritten()
+		if len(e.rewritten()) > 0 {
+			e.st.Head = "" // the server's files were not looked at
+		}
 		c := e.changes()
 		if len(c.send) == 0 {
 			break

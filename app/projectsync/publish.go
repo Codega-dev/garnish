@@ -263,11 +263,19 @@ func nameClash(p string, draft, main map[string]string) (path, why string) {
 // back against the person's choice (state.Removals).
 //
 // **Ensures:** with nil the draft has none of it at the commit that was looked at. A
-// removal is forgotten once it was carried out, and when the file was written here since.
+// removal is forgotten once it was carried out, and when the file was written here since
+// and a pull has compared that with the server's.
 // When others changed it, the person is asked.
 func (e *Engine) finishRemovals(ctx context.Context) error {
 	for range 5 {
-		e.keepRewritten()
+		if len(e.rewritten()) > 0 {
+			if err := e.pull(ctx, true); err != nil {
+				return err // they may be gone again until the next time
+			}
+			for _, p := range e.rewritten() {
+				delete(e.st.Removals, p)
+			}
+		}
 		if len(e.st.Removals) == 0 {
 			return nil
 		}
@@ -348,15 +356,16 @@ func (e *Engine) removeHere(p, back string) bool {
 	return true
 }
 
-// keepRewritten forgets Removals of files that are here again: the person wrote them, as
-// the engine loads none of these.
-func (e *Engine) keepRewritten() {
+// rewritten are the Removals of files that are here again: the person wrote them, as the
+// engine loads none of these.
+func (e *Engine) rewritten() []string {
+	var out []string
 	for p := range e.st.Removals {
 		if v, known := e.disk.version(p); e.disk.scope.has(p) && (!known || v != "") {
-			delete(e.st.Removals, p)
-			e.st.Head = "" // the server's file was not looked at
+			out = append(out, p)
 		}
 	}
+	return out
 }
 
 // Resolve ends a conflict: the file becomes what it is here (Mine), or what the

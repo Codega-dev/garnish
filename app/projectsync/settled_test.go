@@ -342,6 +342,41 @@ func TestRemovalPending_ThenPublished(t *testing.T) {
 	}
 }
 
+// She makes a new file in that place, and takes it back before anybody could look at the
+// server: the removal stands.
+func TestRemovalPending_ThenAMistake(t *testing.T) {
+	for _, asked := range []bool{false, true} {
+		repo, ann, d := removalPending(t, asked)
+		ann.write("n", "a mistake")
+		if err := ann.e.Flush(bg); !errors.Is(err, ErrOffline) {
+			t.Fatal(err)
+		}
+		ann.remove("n")
+		if got := ann.told(); !slices.Equal(got, []string{"n"}) {
+			t.Errorf("only here: %v", got)
+		}
+		ann.remote.err, ann.remote.fault = nil, nil
+		ann.flush()
+		if got, ok := repo.files(d)["n"]; ok || ann.files()["n"] != "" {
+			t.Errorf("the draft has %q, the folder %q", got, ann.files()["n"])
+		}
+		// Left there, it is another file than the one that came back.
+		repo, ann, d = removalPending(t, asked)
+		ann.write("n", "a new one")
+		ann.remote.err, ann.remote.fault = nil, nil
+		var unsent *UnsentError
+		if err := ann.e.Flush(bg); !errors.As(err, &unsent) || repo.files(d)["n"] != "main's" {
+			t.Fatalf("Flush = %v, draft %v", err, repo.files(d))
+		}
+		if err := ann.resolve("n", Mine); err != nil {
+			t.Fatal(err)
+		}
+		if ann.flush(); repo.files(d)["n"] != "a new one" {
+			t.Errorf("draft %v", repo.files(d))
+		}
+	}
+}
+
 // Others change the file in the draft before the removal: she is asked.
 func TestRemovalPending_ThenChanged(t *testing.T) {
 	repo, ann, d := removalPending(t, false)

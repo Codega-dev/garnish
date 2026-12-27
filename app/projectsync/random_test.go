@@ -386,6 +386,9 @@ func (p *person) saveSometimes(chance float64) {
 // put saves a file as an editor does, at a time of its own.
 func (p *person) put(path, text string) {
 	p.took(path, p.files()[path], text)
+	if p.e != nil && p.e.st.Files[path] != nil && p.e.st.Files[path].Drop != nil {
+		p.chosen(text) // they gave it up before, and what is saved after that is not
+	}
 	p.write(path, text)
 	p.takes(path)
 	p.w.clock = p.w.clock.Add(time.Second) // what js/wasm can set
@@ -853,6 +856,8 @@ func (p *person) resolve() {
 		switch {
 		case errors.Is(err, ErrChangedAgain), errors.Is(err, ErrNoConflict), errors.As(err, &busy):
 			// Nothing was given up.
+		case c.Main && p.files()[c.Path] != string(shown.Mine):
+			// Their file is another one since that Publish: the next one asks again.
 		case side == Theirs:
 			p.giveUp(string(shown.Mine), string(shown.Theirs))
 			p.chosen(string(shown.Theirs))
@@ -910,10 +915,10 @@ func (p *person) resolve() {
 				}
 			}
 		}
-		if !deleted {
-			maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return slices.Contains(m, r.file) })
-		}
+		back := func(r removal, _ kind) bool { return !deleted && slices.Contains(m, r.file) }
+		maps.DeleteFunc(p.removed, back)
 		err := p.e.ResolveMissing(bg, m, deleted)
+		maps.DeleteFunc(p.removed, back) // also what they deleted while it was being loaded
 		p.w.log("%s: says of %v that it deleted them: %v: %v", p.name, m, deleted, err)
 	}
 }
@@ -1339,6 +1344,10 @@ func (p *person) checkRemoved(told map[string]bool) {
 		has := strings.Contains(there[r.file], r.mark)
 		if has && p.gone[r] && !p.brought[r.file] && p.removed[r] == direct && (w.acts != p || w.others) {
 			delete(p.removed, r) // it was gone, and somebody else brought it back
+			continue
+		}
+		if p.gone[r] && p.hadOn != "" && !slices.Contains(w.repo.ids(), p.hadOn) {
+			delete(p.removed, r) // it was sent, and discarded with the draft
 			continue
 		}
 		p.gone[r] = !has
