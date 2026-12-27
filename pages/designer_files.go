@@ -35,7 +35,11 @@ type pageFiles map[string][]byte
 func readPageFiles(page string) pageFiles {
 	dir := filepath.Dir(page)
 	paths, _ := filepath.Glob(filepath.Join(dir, modelsDir, "*.go"))
-	paths = append(paths, page, filepath.Join(dir, variantio.FileName))
+	return readFiles(append(paths, page, filepath.Join(dir, variantio.FileName)))
+}
+
+// readFiles reads those of the files that are there.
+func readFiles(paths []string) pageFiles {
 	out := pageFiles{}
 	for _, p := range paths {
 		if b, err := os.ReadFile(p); err == nil {
@@ -180,18 +184,24 @@ func (t *tabFiles) base(c *widgets.Canvas, path string, disk pageFiles) pageFile
 // **On error:** *clashError, or that of writing. The files are then as they were.
 func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, mine bool) (merged bool, err error) {
 	err = t.step(func() error {
-		disk := readPageFiles(path)
+		disk, entry := readPageFiles(path), entryFiles(path)
+		refuse := func(err error) error {
+			return errors.Join(err, disk.write(readPageFiles(path)), entry.write(entryFiles(path)))
+		}
 		base := t.base(c, path, disk)
 		if err := base.write(disk); err != nil {
-			return errors.Join(err, disk.write(readPageFiles(path)))
+			return refuse(err)
 		}
 		if err := writeDoc(path, c.Doc(), reg); err != nil {
-			return errors.Join(err, disk.write(readPageFiles(path)))
+			if v := new(variantsError); errors.As(err, &v) {
+				err = fmt.Errorf("the variants of its folder cannot be saved, so the page was not either: %w", v.err)
+			}
+			return refuse(err)
 		}
 		ours := readPageFiles(path)
 		result, clashes := mergePageFiles(base, ours, disk, mine)
 		if len(clashes) > 0 {
-			return errors.Join(&clashError{clashes}, disk.write(ours))
+			return refuse(&clashError{clashes})
 		}
 		for _, p := range pagePaths(result, ours) {
 			merged = merged || !result.same(ours, p)

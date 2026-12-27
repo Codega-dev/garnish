@@ -290,9 +290,15 @@ func TestServerProject_FromSignInToPublish(t *testing.T) {
 
 func TestServerProject_SaveThatClashes(t *testing.T) {
 	w := newWeb(t)
+	const program = "package main\n\nfunc main() {\n\tconst restoredW, restoredH = 800, 600\n\tebiten.SetWindowSize(restoredW, restoredH)\n}\n"
+	w.omni.Push("", map[string]string{"lab/configs/window.json": "{}", "lab/cmd/lab/main.go": program})
 	w.signIn("ann")
 	w.openLab()
 	c := w.tab()
+	read := func(file string) string {
+		b, _ := os.ReadFile(filepath.Join(w.d.projectRoot, file))
+		return string(b)
+	}
 	other := func(text string) {
 		b, _ := os.ReadFile(c.Path)
 		w.d.tabs.step(func() error {
@@ -309,7 +315,13 @@ func TestServerProject_SaveThatClashes(t *testing.T) {
 	if b, _ := os.ReadFile(c.Path); !strings.Contains(string(b), `"Theirs"`) {
 		t.Error("the refused save wrote over the file")
 	}
+	if got := read("cmd/lab/main.go"); got != program || read("pages/project_window.go") != "" {
+		t.Errorf("the refused save changed the program:\n%s", got)
+	}
 	w.server.settle(true)
+	if read("cmd/lab/main.go") == program {
+		t.Error("the save did not change the program")
+	}
 	if b, _ := os.ReadFile(c.Path); !strings.Contains(string(b), `"Mine"`) || c.IsDirty() || files.IsOpen() {
 		t.Errorf("keep mine: dirty %v, open %v\n%s", c.IsDirty(), files.IsOpen(), b)
 	}
@@ -320,6 +332,30 @@ func TestServerProject_SaveThatClashes(t *testing.T) {
 	w.server.settle(false)
 	if got := c.Doc().FindByID(homeLabel).Props["text"]; got != "Theirs again" || c.IsDirty() {
 		t.Errorf("use theirs: %v, dirty %v", got, c.IsDirty())
+	}
+
+	// The page does not stay without its variants, and the note says so.
+	page, variants := read("pages/main_widget.glimmer.go"), filepath.Join(w.d.projectRoot, "pages/variants_gen.go")
+	const strange = `package pages
+
+import "github.com/ricochet2200/glimmer/catalog"
+
+func init() {
+	catalog.RegisterVariant(catalog.Variant{Base: "Label", Name: "AnnsOwn", Summary: ours})
+}
+`
+	w.d.tabs.step(func() error { return os.WriteFile(variants, []byte(strange), 0o644) })
+	if err := w.d.reloadCanvas(c); err != nil {
+		t.Fatal(err)
+	}
+	w.edit(homeLabel, "Not saved")
+	w.editVariant("mine")
+	w.save()
+	if notes := w.notes(); !strings.Contains(notes, "so the page was not either") || strings.Contains(notes, "page saved") {
+		t.Errorf("notes %q", notes)
+	}
+	if read("pages/main_widget.glimmer.go") != page || read("pages/variants_gen.go") != strange || !c.IsDirty() {
+		t.Error("the refused save changed a file")
 	}
 }
 
