@@ -11,6 +11,7 @@ import (
 
 	"example.com/garnish/app/atomicfile"
 	"example.com/garnish/app/projectsync"
+	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/viewer"
 )
 
@@ -25,7 +26,8 @@ func Who(ctx context.Context, file, token string, ask func(context.Context) (str
 	sum := sha256.Sum256([]byte("viewer " + token))
 	hash := hex.EncodeToString(sum[:])
 	id, err := ask(ctx)
-	if errors.Is(err, viewer.ErrNoViewer) {
+	var rejected gql.AuthError
+	if errors.Is(err, viewer.ErrNoViewer) || errors.As(err, &rejected) {
 		return "", &projectsync.RemoteError{Op: "viewer", Kind: projectsync.ErrSignedOut}
 	}
 	if err != nil {

@@ -54,7 +54,7 @@ func TestRandomHistories_ThatFailed(t *testing.T) {
 	for _, h := range []struct {
 		seed   int64
 		losses float64
-	}{{104, 0}, {907, 0}, {20466, lossesOften}, {20488, lossesOften}} {
+	}{{104, 0}, {907, 0}, {20466, lossesOften}, {20488, lossesOften}, {50163, 0}} {
 		t.Run(fmt.Sprint(h.seed), func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, h.seed, fakeWorld)

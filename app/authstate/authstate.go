@@ -37,6 +37,14 @@ func Fail() {
 	_ = appsettings.Save(cfg)
 }
 
+// FailKey is Fail for the answer to a request that was made with key: one that comes
+// after somebody signed in again says nothing about the new sign-in.
+func FailKey(key string) {
+	if key != "" && appsettings.Load().APIKey == key {
+		Fail()
+	}
+}
+
 // Failed reports whether an auth failure has been signalled and not yet
 // handled. The game loop polls this each frame.
 func Failed() bool { return authFailed.Load() }

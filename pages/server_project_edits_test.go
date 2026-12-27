@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/authstate"
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/projectsync"
@@ -41,6 +42,31 @@ func (w *web) noSignIn() {
 		w.t.Errorf("the first frame without a sign-in shows project %q and %d tabs", w.d.projectRoot, w.tabs())
 	}
 	w.until("the end of the sign-in", func() bool { return !w.server.coming && !w.server.stale })
+}
+
+// The server stops taking the key while the project is open and nobody asks for anything:
+// the next look at the server ends the sign-in, and the edits are kept.
+func TestServerProject_KeyIsRevoked(t *testing.T) {
+	overlays(t)
+	defer authstate.Reset()
+	w := newWeb(t)
+	w.signIn("ann")
+	w.openLab()
+	w.edit(homeLabel, "Mine")
+	w.revoked.Store("ann")
+	w.until("the end of the sign-in", func() bool { return !appsettings.Load().HasDataToken() && w.server.token == "" && !w.server.coming })
+	w.nothingOf("ann")
+
+	// She signs in again, with another key, and a late answer about the old one comes.
+	authstate.Reset() // as cmd/garnish does
+	who := w.server.seam.who
+	w.server.seam.who = func(ctx context.Context, token string) (string, error) { return who(ctx, "ann") }
+	w.signIn("ann again")
+	authstate.FailKey("ann")
+	w.until("the edits", func() bool { return w.tabs() == 1 && w.entry() != nil && w.entry().IsDirty() })
+	if got := w.text(w.entry(), homeLabel); got != "Mine" || !appsettings.Load().HasDataToken() {
+		t.Errorf("the page says %q, signed in %v", got, appsettings.Load().HasDataToken())
+	}
 }
 
 func (w *web) tabs() int { return w.d.canvasTabs.Stack().Count() }

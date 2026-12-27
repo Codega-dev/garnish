@@ -25,6 +25,7 @@ func (serverProject *ServerProject) Build() {
 	server_open_dialog.FullWidth = true
 	server_open_version := inputs.NewComboBox("server-open-version", []string{})
 	server_open_version.SetLabel("Version")
+	server_open_version.SortOptions = false
 	server_open_version.SetStretch(1, 0)
 	server_open_dialog.AddChild(server_open_version)
 	server_open_list := inputs.NewTree("server-open-list")

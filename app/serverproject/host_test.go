@@ -16,6 +16,7 @@ import (
 
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
+	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/viewer"
 	"example.com/garnish/internal/fakeomni"
 	"example.com/garnish/internal/testwait"
@@ -521,6 +522,10 @@ func TestWho_WorksOffline(t *testing.T) {
 	}
 	if _, err := Who(bg, file, "key-1", nobody); !errors.Is(err, projectsync.ErrSignedOut) {
 		t.Errorf("a key that is not taken: %v", err)
+	}
+	rejected := func(context.Context) (string, error) { return "", gql.AuthError("no such key") }
+	if _, err := Who(bg, file, "key-1", rejected); !errors.Is(err, projectsync.ErrSignedOut) {
+		t.Errorf("a key that was revoked: %v", err)
 	}
 	if b, _ := os.ReadFile(file); strings.Contains(string(b), "key-1") {
 		t.Error("the key itself is in the file")

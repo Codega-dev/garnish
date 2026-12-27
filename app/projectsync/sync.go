@@ -236,7 +236,9 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 	published, landed := true, false
 	whole := true // all of the draft had got here
 	for p, m := range e.st.Main {
-		whole = whole && e.level(p, m.New)
+		f := e.st.Files[p]
+		lost := f != nil && (f.Drop != nil || f.Lost) // it was here, and is not any more
+		whole = whole && e.level(p, m.New) && !lost
 		published = published && main[p] != m.Old
 		landed = landed || m.New != "" && main[p] == m.New
 	}

@@ -21,6 +21,9 @@ const callTimeout = 90 * time.Second
 type HTTPRemote struct {
 	conn func() (serverURL, token string)
 	http *http.Client
+	// Rejected, when set, is told of a token that the server does not take, from the
+	// goroutine of the call. Set it before the first call.
+	Rejected func(token string)
 }
 
 // NewHTTPRemote returns the Remote at the address and with the token conn
@@ -44,7 +47,11 @@ func (r *HTTPRemote) call(ctx context.Context, op string, in, out any) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return remoteError(op, err)
+		err = remoteError(op, err)
+		if r.Rejected != nil && errors.Is(err, ErrSignedOut) {
+			r.Rejected(token)
+		}
+		return err
 	}
 	if out == nil {
 		return nil

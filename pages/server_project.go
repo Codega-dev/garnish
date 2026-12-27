@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/authstate"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectfs"
@@ -111,7 +112,7 @@ var newServerSeam = func() serverSeam {
 			return serverproject.Config{
 				Storage: serverproject.Browser(),
 				Remote: func(token func() string) projectsync.Remote {
-					return projectsync.NewHTTPRemote(func() (string, string) { return endpoint, token() })
+					return projectRemote(endpoint, token)
 				},
 				Server: endpoint,
 				Busy:   tabs.Busy,
@@ -121,15 +122,28 @@ var newServerSeam = func() serverSeam {
 			}
 		},
 		who: func(ctx context.Context, token string) (string, error) {
-			return serverproject.Who(ctx, userconfig.Path("viewer.json", "viewer.json"), token, func(ctx context.Context) (string, error) {
+			id, err := serverproject.Who(ctx, userconfig.Path("viewer.json", "viewer.json"), token, func(ctx context.Context) (string, error) {
 				ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // then as offline
 				defer cancel()
 				return viewer.ID(ctx, gql.New(endpoint, token))
 			})
+			if errors.Is(err, projectsync.ErrSignedOut) {
+				authstate.FailKey(token)
+			}
+			return id, err
 		},
 		root:       projectfs.Root,
 		setUnsaved: projectfs.SetUnsaved,
 	}
+}
+
+// projectRemote is the server's repository. A token that the server does not take ends
+// the sign-in, as it does everywhere in the app: the sign-in page comes, and what was not
+// saved is kept for the person.
+func projectRemote(endpoint string, token func() string) projectsync.Remote {
+	r := projectsync.NewHTTPRemote(func() (string, string) { return endpoint, token() })
+	r.Rejected = authstate.FailKey
+	return r
 }
 
 // newServerProject joins the shell's Designer to the projects on the server. linked says

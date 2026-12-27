@@ -224,6 +224,31 @@ func TestLostFolder_ItsPlaceIsEmptiedAgain(t *testing.T) {
 	}
 }
 
+// The only copy of a moved file is in the draft: the folder is lost, and then the draft is
+// discarded. The main version keeps the file where it was; its removal belonged to the
+// move. (TestRandomHistories/50163)
+func TestLostFolder_ThenTheDraftOfAMove(t *testing.T) {
+	start := map[string]string{"a": "moves", "b": "b", "c": "c"}
+	repo := newFakeRepo(start)
+	c := newClient(t, repo, "").open()
+	if err := os.Rename(c.path("a"), c.path("to")); err != nil {
+		t.Fatal(err)
+	}
+	c.flush()
+	c.close()
+	c.loseFolder()
+	c.failing("List")
+	c.open()
+	delete(repo.drafts, onlyDraft(t, repo))
+	c.failing("")
+	c.open()
+	c.write("c", "goes on")
+	c.flush()
+	want := map[string]string{"a": "moves", "b": "b", "c": "goes on"}
+	same(t, "draft", repo.files(onlyDraft(t, repo)), want)
+	same(t, "folder", c.files(), want)
+}
+
 // Flush on the main version, too, is done only when lost files are back.
 func TestLostFolder_FlushLoadsIt(t *testing.T) {
 	start := map[string]string{"a": "a", "b": "b"}

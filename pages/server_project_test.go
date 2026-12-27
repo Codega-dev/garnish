@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -37,6 +38,7 @@ type web struct {
 	noStore atomic.Bool // the browser does not store files, as in a private window
 	// otherTab: another tab of the browser has the copy
 	otherTab atomic.Bool
+	revoked  atomic.Value // the key that the server no longer takes
 	d        *Designer
 }
 
@@ -51,7 +53,13 @@ func newWeb(t *testing.T) *web {
 			"mainWidget *X", 1),
 		"old/garnish.json": `{"name": "Old"}`,
 	})}
-	srv := httptest.NewServer(w.omni)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if key, _ := w.revoked.Load().(string); key != "" && r.Header.Get("Authorization") == "Bearer "+key {
+			http.Error(rw, "auth: no such key", http.StatusUnauthorized)
+			return
+		}
+		w.omni.ServeHTTP(rw, r)
+	}))
 	t.Cleanup(srv.Close)
 	root := filepath.Join(t.TempDir(), "repo")
 	if err := os.MkdirAll(root, 0o755); err != nil {
@@ -68,7 +76,7 @@ func newWeb(t *testing.T) *web {
 			config: func(tabs *tabFiles) serverproject.Config {
 				return serverproject.Config{Server: "test", Busy: tabs.Busy, Storage: w.storage(root),
 					Remote: func(token func() string) projectsync.Remote {
-						return projectsync.NewHTTPRemote(func() (string, string) { return srv.URL, token() })
+						return projectRemote(srv.URL, token)
 					},
 					Tune: func(c *projectsync.Config) {
 						c.Settle, c.Debounce, c.ScanEvery, c.PullEvery = time.Millisecond, 5*time.Millisecond, 5*time.Millisecond, 5*time.Millisecond
@@ -586,6 +594,14 @@ func (w *web) actionsWithoutAProject(t *testing.T) {
 		if !strings.Contains(w.notes(), want) {
 			t.Errorf("%s says %q", id, w.notes())
 		}
+	}
+}
+
+// The main version is first, then the draft that changed last: not by the alphabet.
+func TestServerProject_VersionsInOrder(t *testing.T) {
+	w := newWeb(t)
+	if pick := w.server.combo("server-open-version"); pick.SortOptions {
+		t.Error("the versions are sorted by name")
 	}
 }
 
