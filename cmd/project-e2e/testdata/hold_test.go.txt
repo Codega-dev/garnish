@@ -60,6 +60,11 @@ func TestProjectE2EHold(t *testing.T) {
 	for _, r := range out.GroupRoles {
 		roles[r.Name] = r.ID
 	}
+	// The plugin's roles do not let anybody listen to its one event (plugins/git/roles.txt
+	// has no subscribe), so the web app hears of a publish a minute late. Writers may
+	// here, to see that it is live then; remove this when the roles have it.
+	o.graph(`mutation($r: UUID!) { createRolePermissions(input: {groupRoleId: $r, action: "subscribe", resource: "channel:git.changed", effect: "allow"}) { id } }`,
+		obj{"r": roles["git_writer"]}, &struct{}{})
 	people := map[string]*person{"rita": w.rita, "eli": w.eli, "emma": w.emma, "pat": w.pat, "olga": w.olga}
 	held := struct {
 		heldServer

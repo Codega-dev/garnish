@@ -63,18 +63,51 @@ export const launch = () => chromium.launch({ executablePath: process.env.CHROMI
  * given. Its pages collect what goes wrong in problems (of the program, and what the
  * Content-Security-Policy refused) and refused (requests).
  */
-export async function person(browser, who, { width = 1280, height = 800 } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, permissions: ['clipboard-read', 'clipboard-write'] })
+export async function person(browser, who, { width = 1280, height = 800, dark = false } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? 'dark' : 'light', permissions: ['clipboard-read', 'clipboard-write'] })
+  if (dark) await context.addInitScript(theme => { if (location.protocol !== 'about:') localStorage.garnish_theme = theme }, readFileSync(need('PROJECT_E2E_DARK'), 'utf8'))
   if (who) await context.addInitScript(key => { if (location.protocol !== 'about:' && !localStorage.e2e) { localStorage.garnish_apikey = key; localStorage.e2e = 1 } }, server.people[who].key)
   await context.addInitScript(() => document.addEventListener('securitypolicyviolation', e => console.error(`refused by the policy: ${e.violatedDirective} ${e.blockedURI}`)))
   context.problems = []
   context.refused = []
   context.on('page', page => {
+    page.asking = new Set()
+    page.on('request', r => { if (r.url().includes('/plugin/git.')) page.asking.add(r) })
+    for (const end of ['requestfinished', 'requestfailed']) page.on(end, r => page.asking.delete(r))
     page.on('pageerror', e => context.problems.push(`pageerror: ${e.message}`))
     page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) context.problems.push(`console: ${m.text()}`) })
     page.on('response', r => { if (r.status() >= 400) context.refused.push(`${r.status()} ${new URL(r.url()).pathname}`) })
   })
   return context
+}
+
+/**
+ * keeps says where in a browser a text is kept: in localStorage or in a file of any
+ * person's copy, as it is or within JSON, which has a file's bytes as base64.
+ */
+export const keeps = (page, text) => page.evaluate(async text => {
+  const looks = [text, ...[0, 1, 2].map(n => btoa('x'.repeat(n) + text).slice(n ? 4 : 0, -4))]
+  const has = s => looks.some(l => s.includes(l))
+  const done = req => new Promise((ok, no) => { req.onsuccess = () => ok(req.result); req.onerror = () => no(req.error) })
+  const found = Object.entries(localStorage).filter(e => has(e.join())).map(([k]) => `localStorage ${k}`)
+  for (const { name } of await indexedDB.databases()) {
+    const db = await done(indexedDB.open(name))
+    for (const store of db.objectStoreNames) {
+      for (const f of await done(db.transaction(store).objectStore(store).getAll())) {
+        if (f.data && has(new TextDecoder().decode(f.data))) found.push(name + f.path)
+      }
+    }
+    db.close()
+  }
+  return found
+}, text)
+
+/** account calls a route of a person's own account, such as their keys. */
+export async function account(who, method, path) {
+  const res = await fetch(origin + path, { method, headers: { Authorization: `Bearer ${server.people[who].key}` } })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`)
+  return text ? JSON.parse(text) : null
 }
 
 /** open opens the app in a new tab of a person's browser and waits until it has drawn itself. */
@@ -103,17 +136,40 @@ export async function still(page, name) {
   if (name) await shot(page, name)
   return last
 }
+
+/** answered waits until the app has what it asked the git plugin, and shows it. */
+export async function answered(page) {
+  let quiet = 0
+  await until('the answers of the git plugin', async () => {
+    quiet = page.asking.size ? 0 : quiet + 1
+    return quiet > 5
+  })
+  await still(page)
+}
+
 export const shot = async (page, name) => { if (shots) await page.screenshot({ path: join(shots, name + '.png') }) }
 
 // Held for some frames, as a person's: the application looks at its input once a frame,
-// and a frame can be long on a busy machine.
-export const hold = (page, [x, y], more = {}) => page.mouse.click(x, y, { delay: 120, ...more })
+// and a frame can be long on a busy machine. A page behind another one draws none.
+const frames = page => Promise.race([page.waitForTimeout(3000), Promise.all([page.waitForTimeout(100),
+  page.evaluate(() => new Promise(done => { let n = 3; const next = () => n-- ? requestAnimationFrame(next) : done(); next() }))])])
+export async function hold(page, [x, y], more) {
+  await page.mouse.move(x, y)
+  await page.mouse.down(more)
+  await frames(page)
+  await page.mouse.up(more)
+}
 export const click = async (page, at, more) => { await hold(page, at, more); await still(page) }
 export async function press(page, keys) {
+  const held = keys.split('+')
   await still(page)
-  await page.keyboard.press(keys, { delay: 250 })
+  for (const k of held) { await page.keyboard.down(k); await frames(page) }
+  for (const k of held.reverse()) { await page.keyboard.up(k); await frames(page) }
 }
 export const type = (page, text) => page.keyboard.type(text, { delay: 60 })
+
+/** askCorp sends a browser's sign-in to the test's provider: the page asks for Google, which its server does not have. */
+export const askCorp = context => context.route('**/auth/google/login*', r => r.continue({ url: r.request().url().replace('/auth/google/', '/auth/corp/') }))
 
 /** signInAt fills the form of the test's sign-in provider. */
 export async function signInAt(page, who) {

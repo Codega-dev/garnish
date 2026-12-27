@@ -33,8 +33,9 @@ docker run -d --name garnish-e2e-pg --tmpfs /var/lib/postgresql/data \
   -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55439:5432 timescale/timescaledb:latest-pg16
 ```
 
-The server is up after half a minute. All the engine's steps take about four minutes
-and those in the browser one.
+The server is up after half a minute. The engine's steps take one to four minutes, those
+in the browser about ten: some wait for the app's look at the server, once a minute. The
+omni checkout has to be [new enough](../pages/server-projects.md#what-the-server-needs).
 
 ## What it does
 
@@ -42,8 +43,9 @@ and those in the browser one.
    engine's tests and the web app, at the same time. No checkout is written to.
 2. That test sets a server up from nothing and holds it: a repository with wiki pages
    and the projects of `testdata/repo`, `tides` (a picture, a file over 5 MiB, a
-   `.gitignore`) and `berths`. Rita has the role git_reader; Eli, Emma and Pat have
-   git_writer; Olga has none.
+   `.gitignore`, a variant) and `berths`. Rita has the role git_reader; Eli, Emma and Pat
+   have git_writer, and the grant `subscribe channel:git.changed`, without which the app
+   learns of others' work by asking once a minute; Olga has none.
 3. `TestReal` (`app/projectsync/real_test.go`, build tag `wikireal`) runs the engine
    with `NewHTTPRemote`: hundreds of files with timings, the largest message, a
    restart of omni, two people in one draft, publishing, a reader, somebody signed
@@ -51,17 +53,21 @@ and those in the browser one.
 4. The web app is published with `omni app publish`, so it runs from the server's own
    address under its Content-Security-Policy.
 5. `browser/steps.mjs` drives it. A step has browsers and drafts of its own, so four
-   run at once. What happened is read from the bare repository and from the app's file
-   system in the page, not from the picture.
+   run at once; those that need the newest draft or the whole server run alone, after the
+   others. What happened is read from the bare repository and from the app's file
+   system in the page, not from the picture. Step 18 is in the dark theme, which the
+   command writes to `dark.json` (`PROJECT_E2E_DARK`), for its pictures.
 
 `internal/realomni` starts and ends omni's test, for this and [wiki-e2e](wiki-e2e.md).
 
 ## When a button moves
 
-The app is one canvas, so steps click at places. All are in `browser/places.mjs`; a
-step whose places are not known yet is reported as `later` and does not fail. Read
-places off the pictures of a run with `-keep`. What a person does with them (open a
+The app is one canvas, so steps click at places. All are in `browser/places.mjs`. Read
+them off the pictures of a run with `-keep`. What a person does with them (open a
 project, edit, save, publish) is in `browser/app.mjs`.
+
+Do not wait a fixed time for the server: a click beside a dialog that is still small
+closes it. `answered` waits until the app has what it asked the git plugin.
 
 A step fails when the program logs an error, the policy refuses something, or the
 server refuses a request that is not in the list of the expected ones (`REFUSED`).

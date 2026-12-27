@@ -1,5 +1,5 @@
 // What a person does in the app, for the steps: every click goes through places.mjs.
-import { click, drafts, file, press, still, until } from './lib.mjs'
+import { answered, click, drafts, drawn, file, git, hold, plugin, press, signInAt, still, until } from './lib.mjs'
 import { at } from './places.mjs'
 
 /** The seeded projects; edit's part is the name of a widget and of its place. */
@@ -45,12 +45,18 @@ export const local = async (page, path) => Object.entries(await files(page)).fin
 /** stored waits until everything the app wrote is in the browser's own storage. */
 export const stored = page => until('the browser to store the files', () => page.evaluate(() => !projectfs.pending()))
 
-/** openProject opens a project of the server, in the newest draft when draft is set. */
-export async function openProject(page, project, { draft = false } = {}) {
+/** openProject opens a project of the server, in the newest draft when draft is set. shot names a picture of the dialog. */
+export async function openProject(page, project, { draft = false, shot = '' } = {}) {
   await click(page, at('openProject'))
-  if (draft) await click(page, at('draftFirst'))
+  await answered(page) // the dialog grows with the lists
+  if (draft) {
+    await click(page, at('version'))
+    await click(page, at('draftFirst'))
+    await answered(page)
+  }
+  if (shot) await still(page, shot)
   await click(page, at(project.place))
-  if (at('projectOpen') !== at(project.place)) await click(page, at('projectOpen'))
+  await click(page, at('projectOpen'))
   await until(`${project.folder} in the browser`, () => local(page, project.page))
   await still(page)
 }
@@ -58,15 +64,18 @@ export async function openProject(page, project, { draft = false } = {}) {
 /** edit gives a widget of the page another text, in the inspector. It does not save. */
 export async function edit(page, part, text) {
   await click(page, at(part))
-  await click(page, at('text'))
+  await click(page, at(part === 'button' ? 'buttonText' : 'text'))
   await press(page, 'ControlOrMeta+a')
   await page.keyboard.type(text, { delay: 60 })
   await press(page, 'Tab')
 }
 
+// The app knows Ctrl+S only, on a Mac too.
+export const saveKey = page => press(page, 'Control+s')
+
 /** save saves the page and waits until the browser's file has text. */
 export async function save(page, project, text) {
-  await press(page, 'ControlOrMeta+s')
+  await saveKey(page)
   await until(`"${text}" in the browser's file`, async () => (await local(page, project.page))?.includes(text), 10_000)
 }
 
@@ -80,7 +89,27 @@ export async function publish(page) {
   await click(page, at('publishOK'))
 }
 
+/** published publishes a draft as somebody at another computer. */
+export async function published(who, draft) {
+  const res = await plugin(who, 'git.publish', { worktree: draft, expect_head: git('rev-parse', `garnish-draft/${draft}`).trim() })
+  if (res.body?.status !== 'published') throw new Error(`git.publish: ${res.status} ${JSON.stringify(res.body)}`)
+}
+
+/** signedIn says whether the browser has a sign-in. */
+export const signedIn = page => page.evaluate(() => !!localStorage.garnish_apikey)
+
 export async function signOut(page) {
   await click(page, at('account'))
   await click(page, at('signOut'))
+  await until('the end of the sign-in', async () => !await signedIn(page))
+}
+
+/** signIn signs somebody in from the app's own page for it, in a browser that went through askCorp. */
+export async function signIn(page, who) {
+  await answered(page)
+  await page.context().clearCookies() // the provider would know the one before
+  await hold(page, at('signIn'))
+  await signInAt(page, who)
+  await drawn(page)
+  await still(page)
 }
