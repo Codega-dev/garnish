@@ -278,7 +278,28 @@ func TestServerProject_FromSignInToPublish(t *testing.T) {
 		t.Error("the tab does not show what was saved")
 	}
 
+	// A question is about what it names, whatever is open when it is answered.
 	w.bar("Saved to draft")
+	draft := w.draft()
+	for _, ask := range []string{"Publish…", "Discard draft…"} {
+		w.choose(ask)
+		w.until("the question", w.server.dialog("server-ask-dialog").IsOpen)
+		main := ""
+		if err := w.server.host.Open(t.Context(), "lab", &main); err != nil {
+			t.Fatal(err)
+		}
+		w.server.button("server-ask-ok").TriggerClick()
+		w.until("the answer", func() bool { return !w.server.ask.running })
+		if why := w.server.find("server-ask-error").(*inputs.Label).Text; !strings.Contains(why, "Another project or version is open") || w.draft() != draft {
+			t.Errorf("%s on another version says %q, the draft is %q", ask, why, w.draft())
+		}
+		w.server.closeAsk()
+		if err := w.server.host.Open(t.Context(), "lab", &draft); err != nil {
+			t.Fatal(err)
+		}
+		w.bar("Saved to draft")
+	}
+
 	w.choose("Publish…")
 	w.server.button("server-ask-ok").TriggerClick()
 	w.until("the dialog to close", func() bool { return !w.server.dialog("server-ask-dialog").IsOpen() })

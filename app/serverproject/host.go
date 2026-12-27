@@ -93,6 +93,8 @@ var (
 	ErrNotKept = errors.New("this browser cannot keep the changes")
 	// ErrExists: Create was asked for a folder that has files already.
 	ErrExists = errors.New("the repository has a folder of this name already")
+	// ErrAnother: DoOn was asked for a project or a draft that is not open any more.
+	ErrAnother = errors.New("another project or version is open")
 )
 
 // Host is one person's projects in this browser, and the one that is open. Methods that
@@ -587,6 +589,20 @@ func (h *Host) Do(fn func(*projectsync.Engine) error) error {
 	h.mu.Unlock()
 	if o == nil {
 		return ErrNoProject
+	}
+	return fn(o.engine)
+}
+
+// DoOn is Do for what the person decided about one project on one draft, "" for the main
+// version.
+//
+// **On error:** also ErrAnother, when that is not what is open; fn did not run then.
+func (h *Host) DoOn(folder, draft string, fn func(*projectsync.Engine) error) error {
+	h.mu.Lock()
+	o := h.open
+	h.mu.Unlock()
+	if o == nil || o.Folder != folder || o.engine.Status().Draft != draft {
+		return ErrAnother
 	}
 	return fn(o.engine)
 }

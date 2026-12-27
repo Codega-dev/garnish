@@ -832,15 +832,26 @@ func (p *ServerProject) answer() {
 
 func (p *ServerProject) closeAsk() { p.dialog("server-ask-dialog").Close() }
 
+// named are the open project and its draft, which a question is about: whatever is open
+// when the person agrees may be another one.
+func (p *ServerProject) named() (folder, draft string) {
+	st := p.state()
+	if st.Project != nil {
+		folder = st.Project.Folder
+	}
+	return folder, st.Sync.Draft
+}
+
 func (p *ServerProject) askPublish() {
-	body := "Everything in draft " + p.state().Sync.Draft + " becomes the main version, for everybody."
+	folder, draft := p.named()
+	body := "Everything in draft " + draft + " becomes the main version, for everybody."
 	if labels := p.shell.designer.DirtyCanvasLabels(); len(labels) > 0 {
 		body += " Edits that are not saved stay out of it: " + summarizeUnsaved(labels) + "."
 	}
 	p.askFor(question{title: "Publish", body: body, ok: "Publish", text: "What changed (optional)",
 		do: func(text string, done func(string)) {
 			p.work(func(ctx context.Context) error {
-				return p.host.Do(func(e *projectsync.Engine) error { return e.Publish(ctx, text) })
+				return p.host.DoOn(folder, draft, func(e *projectsync.Engine) error { return e.Publish(ctx, text) })
 			}, func(err error) {
 				p.refresh()
 				done(serverproject.Explain(err))
@@ -857,7 +868,7 @@ func (p *ServerProject) askPublish() {
 
 // askDiscard says what goes before it goes.
 func (p *ServerProject) askDiscard() {
-	draft := p.state().Sync.Draft
+	folder, draft := p.named()
 	lost := map[string]bool{}
 	for _, f := range p.state().Sync.Waiting {
 		lost[f] = true
@@ -884,7 +895,7 @@ func (p *ServerProject) askDiscard() {
 		}
 		q.do = func(_ string, done func(string)) {
 			p.work(func(ctx context.Context) error {
-				return p.host.Do(func(e *projectsync.Engine) error { return e.DiscardDraft(ctx) })
+				return p.host.DoOn(folder, draft, func(e *projectsync.Engine) error { return e.DiscardDraft(ctx) })
 			}, func(err error) {
 				p.refresh()
 				done(serverproject.Explain(err))
