@@ -146,12 +146,40 @@ func TestStaleNameEntry_MinSizeOverlay(t *testing.T) {
 
 func TestMinSizeFloorSeedsSampleContent(t *testing.T) {
 	w := glimcat.Widget{Name: "AvatarGroup", Constructor: "NewAvatarGroup", New: func(id string) core.Widget { return inputs.NewAvatarGroup(id) }}
-	sz, ok := measureTiny(w)
+	sz, ok, starterErr := measureTiny(w)
+	if starterErr != nil {
+		t.Fatalf("measureTiny Starter error on AvatarGroup: %v", starterErr)
+	}
 	if !ok {
 		t.Fatal("measureTiny panicked on AvatarGroup with sample content")
 	}
 	if sz.W < minSizeFloor {
 		t.Errorf("AvatarGroup with sample content should measure at least %d wide, got %d", minSizeFloor, sz.W)
+	}
+}
+
+// TestMinSizeFloorAppliesCatalogStarter pins that min-size-floor measures
+// the widget a host builds — New plus its catalog Starter — not the bare
+// New. BadgeOverlay's bell host comes only from its Starter, so without it
+// the overlay measures 0x0 by design.
+func TestMinSizeFloorAppliesCatalogStarter(t *testing.T) {
+	entry, ok := glimcat.Get("BadgeOverlay")
+	if !ok {
+		t.Fatal("BadgeOverlay not registered in the catalog")
+	}
+	if got := checkMinSizeFloor(conformance.Config{}, []glimcat.Widget{entry}, nil); len(got) != 0 {
+		t.Fatalf("BadgeOverlay with Starter applied should not flag min-size-floor, got %+v", got)
+	}
+	w, err := constructWithStarter(entry, "starter-test")
+	if err != nil {
+		t.Fatalf("constructWithStarter(BadgeOverlay): %v", err)
+	}
+	ov, ok := w.(*inputs.BadgeOverlay)
+	if !ok {
+		t.Fatalf("constructed %T, want *inputs.BadgeOverlay", w)
+	}
+	if ov.Host() == nil {
+		t.Fatal("BadgeOverlay has no host: Starter was not applied")
 	}
 }
 

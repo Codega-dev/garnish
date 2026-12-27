@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"context"
 
@@ -163,6 +164,59 @@ type Designer struct {
 	// (configure_data_schema.go). UI goroutine only.
 	schemaEditsBusy map[string]bool
 
+	// sideTabs is the right-hand strip (canvas-page-side-tabs). nil until
+	// populateSideTabs runs during Wire.
+	sideTabs *inputs.TabView
+	// notesList is the Notes tab's cards.NotesList index, resolved in
+	// populateSideTabs.
+	notesList *cards.NotesList
+	// notesPanel is the active design panel the Notes tab follows, and
+	// notesUnsub drops its notes-changed subscription when the active
+	// design changes. UI goroutine only.
+	notesPanel *cards.DesignTicketPanel
+	notesUnsub func()
+	// designTabs tracks the open design tabs by design id, in tab order;
+	// a tab's page is the *cards.DesignTicketPanel for the id.
+	designTabs map[string]*cards.DesignTicketPanel
+	// lastDesignPoll bounds how often an active running design tab is
+	// re-read. UI goroutine only.
+	lastDesignPoll time.Time
+	// linkClient, when set, serves the file↔design link bar instead of
+	// the live client over the app settings. Tests set it to a fake.
+	linkClient linkClient
+	// fileNotes holds the active file tab's FileNotes, keyed by canvas
+	// tab index so each file keeps its own marks. UI goroutine only.
+	fileNotes map[int]*cards.FileNotes
+	// fileNotesUnsub drops each fileNotes entry's notes-changed
+	// subscription when its tab is removed.
+	fileNotesUnsub map[int]func()
+	// sendClient, when set, serves Send for a round instead of the live
+	// client. Tests set it to a fake.
+	sendClient sendClient
+	// sendShown records the send row's visibility for tests.
+	sendShown bool
+	// linkState, linkPath and linkNextPoll track the open design the
+	// link bar last named, so frame can re-check it while designing or
+	// building. linkShown records the row's visibility for tests.
+	linkState    string
+	linkPath     string
+	linkNextPoll time.Time
+	linkShown    bool
+	// linkDesignID is the design id the bar last looked up for the
+	// active design tab, so a repeated bundle load re-checks it.
+	linkDesignID string
+	// linkDesignUnsub drops the active design tab's notes-changed
+	// subscription when the tab changes.
+	linkDesignUnsub func()
+	// linkStartDialog is the open Start design dialog, if any.
+	linkStartDialog *dialogs.Dialog
+	// linkStartRepo and linkStartFile remember the file the open Start
+	// design dialog was opened for.
+	linkStartRepo string
+	linkStartFile string
+	// linkAction is the bar button's current handler.
+	linkAction func()
+
 	// uiQueue holds work handed back to the UI goroutine by postUI, run by
 	// drainUI from OnUpdate. uiMu guards it: postUI is called from other
 	// goroutines.
@@ -193,6 +247,7 @@ type Designer struct {
 func NewDesigner() *Designer {
 	d := &Designer{BaseWidget: core.NewBaseWidget("designer")}
 	d.Build()
+	d.watchDesignsList()
 	d.OnUpdate = d.frame
 	return d
 }

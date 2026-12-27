@@ -63,7 +63,10 @@ func staleNameEntry(cfg conformance.Config, byName map[string]glimcat.Widget, ru
 	if (rule == conformance.RuleClipping || rule == conformance.RuleMinSize) && e.Overlay {
 		return []string{fmt.Sprintf("%s exempts widget %q, but the rule already skips overlay widgets — remove the entry", rule, name)}
 	}
-	w, ok := constructSafe(e, "stale-"+rule+"-"+e.Name)
+	w, ok, starterErr := constructSafe(e, "stale-"+rule+"-"+e.Name)
+	if starterErr != nil {
+		return []string{fmt.Sprintf("%s exempts widget %q, but its Starter cannot be applied: %v — fix the Starter, not the exemption", rule, name, starterErr)}
+	}
 	if !ok {
 		return nil // a constructor that panics headless is unmeasurable, not fixed
 	}
@@ -77,7 +80,7 @@ func staleNameEntry(cfg conformance.Config, byName map[string]glimcat.Widget, ru
 	case conformance.RuleMinSize:
 		findings = checkMinSizeFloor(cfg.WithoutExemptions(), []glimcat.Widget{e}, nil)
 	case conformance.RuleClipping:
-		findings = CheckClipping(w, e.Name)
+		findings = checkClippingPreviewed(w, e.Name)
 	default:
 		return nil
 	}

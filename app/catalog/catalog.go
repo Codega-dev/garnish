@@ -373,6 +373,7 @@ var legacyTypeAliases = map[string]string{
 	"Divider":              "Separator",
 	"Tooltip":              "ToolTip",
 	"Tabs":                 "TabView",
+	"SidebarTabs":          "TabView",
 	"Stacked":              "StackedWidget",
 	"ContextMenu":          "Menu",
 	"Modal":                "Dialog",
@@ -687,13 +688,10 @@ type ChildSeed struct {
 	Props map[string]interface{}
 }
 
-// stepperSeedSteps is how many steps a freshly-dropped Stepper starts with —
-// enough to show the rail, connectors, and the completed/active/upcoming
-// states MUI's Stepper is built around.
-const stepperSeedSteps = 3
-
 // DefaultChildren returns the child nodes a fresh node of typ is seeded with
-// when it is dropped from the palette. Nil for everything that renders on its
+// when it is dropped from the palette. The content comes from the glimmer
+// catalog widget's Starter.Children, so a fresh drop and glimmer's catalog
+// pictures start from one declaration. Nil for everything that renders on its
 // own; non-nil only for a child-hosted widget that has no inline appearance
 // until it holds children.
 //
@@ -705,45 +703,83 @@ func (r *Registry) DefaultChildren(typ string) []ChildSeed {
 	if r.Get(typ) == nil {
 		return nil
 	}
-	switch typ {
-	case "Stepper":
-		// Steps are child nodes, not a scalar prop, so DefaultProps can't seed
-		// them. Each step is a layout host so the user can immediately drop
-		// content into the step they navigate to.
-		seeds := make([]ChildSeed, stepperSeedSteps)
-		for i := range seeds {
-			seeds[i] = ChildSeed{Type: "Container", Props: map[string]interface{}{"layout": "Vertical", "spacing": 8}}
-		}
-		return seeds
-	case "AppShell":
+	if typ == "AppShell" {
 		// An AppShell with no pages measures to chrome only, so its drag
 		// ghost, inline drop preview and dropped node all render blank.
 		// Seed one page Container so the user can immediately drop into it.
+		// AppShell's pages are not a Starter in glimmer because AppShell has
+		// no child routing for pages.
 		return []ChildSeed{{Type: "Container", Props: map[string]interface{}{"layout": "Vertical", "spacing": 8}}}
-	case "TabView", "Tabs", "SidebarTabs":
-		// A tab-less TabView measures to a bare strip with no content, so its
-		// drag ghost, inline drop preview, and dropped node all render blank.
-		// Seed one tab: the content Container is a layout host so the user
-		// can immediately drop into it, and the host routing stamps its
-		// Props["tabLabels"] entry ("Tab 1") via instantiate's TabView
-		// branch. "Tabs" is a legacy type name (see legacyTypeAliases),
-		// "SidebarTabs" the doc name for the vertical variant — all three
-		// resolve to the same host.
-		return []ChildSeed{{Type: "Container", Props: map[string]interface{}{"layout": "Vertical", "spacing": 8}}}
-	case "BadgeOverlay":
-		// A BadgeOverlay with no host is inert (it measures zero and draws
-		// nothing), and the generated constructor passes a nil host so the
-		// designed file declares the host as a child. Seed glimmer's bell:
-		// an Icon-variant Button with the notifications glyph and tooltip, so
-		// a fresh drop reads as the bell-with-count and the host is an
-		// ordinary selectable, round-trippable child node.
-		return []ChildSeed{{Type: "Button", Props: map[string]interface{}{
-			"VariantName": "Icon",
-			"IconName":    "notifications",
-			"Tooltip":     "Notifications",
-		}}}
 	}
-	return nil
+	// Resolve through r.Get so legacy names ("Tabs", "SidebarTabs") resolve
+	// to the canonical widget, then read its Starter from glimmer.
+	w, ok := glimcat.Get(r.Get(typ).Type)
+	if !ok || len(w.Starter.Children) == 0 {
+		return nil
+	}
+	seeds := make([]ChildSeed, 0, len(w.Starter.Children))
+	for _, child := range w.Starter.Children {
+		props := r.DefaultProps(child.Widget)
+		for _, f := range child.Fields {
+			// A "Variant" enum value is a variant pin in props
+			// vocabulary, so it lands as VariantName, not under "Variant".
+			if f.Field == "Variant" {
+				if name, ok := starterVariantName(child.Widget, f.Value); ok {
+					props["VariantName"] = name
+					continue
+				}
+			}
+			props[f.Field] = starterPropValue(child.Widget, f)
+		}
+		if child.Variant != "" {
+			props["VariantName"] = child.Variant
+		}
+		seeds = append(seeds, ChildSeed{Type: child.Widget, Props: props})
+	}
+	return seeds
+}
+
+// starterPropValue converts a Starter field value into the form props hold:
+// a []string becomes []interface{} (as the Options literals are), and a
+// "Variant" enum value matching a named variant of the widget becomes the
+// variant's name (e.g. theme.ButtonIcon -> "Icon"), so the seed carries the
+// VariantName pin the constructor path applies.
+func starterPropValue(widget string, f glimcat.FieldOverride) interface{} {
+	if ss, ok := f.Value.([]string); ok {
+		out := make([]interface{}, len(ss))
+		for i, s := range ss {
+			out[i] = s
+		}
+		return out
+	}
+	if f.Field == "Variant" {
+		if name, ok := starterVariantName(widget, f.Value); ok {
+			return name
+		}
+	}
+	return f.Value
+}
+
+// starterVariantName maps an enum value to the variant name registered for
+// widget that pins it, using the widget's "Variant" FieldSpec Options. It
+// returns ok=false when the value is not a named variant.
+func starterVariantName(widget string, value interface{}) (string, bool) {
+	w, ok := glimcat.Get(widget)
+	if !ok {
+		return "", false
+	}
+	fs, ok := w.LookupField("Variant")
+	if !ok {
+		return "", false
+	}
+	for _, opt := range fs.Options {
+		// Enum option values are comparable scalars (int-based or string
+		// enums), so a plain interface comparison matches DeepEqual here.
+		if opt.Value == value {
+			return opt.Label, true
+		}
+	}
+	return "", false
 }
 
 // DefaultProps returns the props map used when a fresh node of typ is
@@ -758,37 +794,39 @@ func (r *Registry) DefaultProps(typ string) map[string]interface{} {
 	if r.Get(typ) == nil {
 		return nil
 	}
+	// Start from the glimmer catalog widget's Starter.Fields, each under its
+	// Field name. Resolve through r.Get so legacy names ("Tabs",
+	// "SidebarTabs") resolve to the canonical widget.
+	props := map[string]interface{}{}
+	if w, ok := glimcat.Get(r.Get(typ).Type); ok {
+		for _, f := range w.Starter.Fields {
+			props[f.Field] = starterPropValue(w.Name, f)
+		}
+	}
+	// Garnish's own designer-only props on top. These are written in
+	// garnish's own document vocabulary and have no glimmer Starter.
 	switch typ {
 	case "Container", "BaseWidget", "Dialog":
 		// Dialog is a layout host too (its body arranges dropped children via
 		// SetLayout); seed the same default so a freshly-dropped dialog can
 		// measure its children instead of rendering a zero-sized body.
-		return map[string]interface{}{"layout": "Vertical", "spacing": 8}
+		props["layout"] = "Vertical"
+		props["spacing"] = 8
 	case "ButtonGroup":
 		// Start with two members so a freshly-dropped group is visible and
 		// the "+" affordance has context. "members" is the per-member
 		// record list (Label / Icon / OnClick); each member is a full
 		// Button under the hood. (The legacy "buttonLabels" []string form is
 		// auto-migrated to this on load — see migrateButtonGroupMembers.)
-		return map[string]interface{}{"members": []interface{}{
+		props["members"] = []interface{}{
 			map[string]interface{}{"Label": "One"},
 			map[string]interface{}{"Label": "Two"},
-		}}
+		}
 	case "Checkbox":
-		// Seed options so a freshly-dropped selection widget is visible — an
-		// itemless one measures to zero content height and renders as a thin
-		// strip. Same rationale as the ButtonGroup default above. Pin the
-		// Checkbox variant too: the strike treatment is variant-owned, so an
-		// unpinned drop would render standard but read as variant-less in
-		// the inspector (same rationale as Editor/Plain below).
-		return map[string]interface{}{"Options": []interface{}{"Option 1", "Option 2"}, "VariantName": "Checkbox"}
-	case "RadioButton", "SelectableList":
-		// Seed options so a freshly-dropped selection widget is visible — an
-		// itemless one measures to zero content height and renders as a thin
-		// strip. Same rationale as the ButtonGroup default above.
-		// SelectableList is the shared base Checkbox/RadioButton compose
-		// over; a raw drop needs the same seed to preview.
-		return map[string]interface{}{"Options": []interface{}{"Option 1", "Option 2"}}
+		// Pin the Checkbox variant: the strike treatment is variant-owned,
+		// so an unpinned drop would render standard but read as variant-less
+		// in the inspector (same rationale as Editor/Plain below).
+		props["VariantName"] = "Checkbox"
 	case "Label":
 		// A standalone label is read-only text the end user should be able to
 		// select and copy, so default it selectable. There is no inspector
@@ -796,7 +834,7 @@ func (r *Registry) DefaultProps(typ string) map[string]interface{} {
 		// SetSelectable(false) in code, which round-trips. Composed labels
 		// (a Button's text, list cells, …) are different node types and are
 		// unaffected.
-		return map[string]interface{}{"Selectable": true}
+		props["Selectable"] = true
 	case "Editor":
 		// Pin the Plain variant: the document behavior is variant-owned,
 		// so an unpinned drop would render Plain but read as variant-less
@@ -804,7 +842,7 @@ func (r *Registry) DefaultProps(typ string) map[string]interface{} {
 		// above). Plain
 		// pins the constructor defaults (PlainText flavor, Field chrome),
 		// so this changes nothing rendered — only what the picker shows.
-		return map[string]interface{}{"VariantName": "Plain"}
+		props["VariantName"] = "Plain"
 	case "Kanban":
 		// A laned board is the only Kanban with an inline appearance: a
 		// lane-less board measures 0x0, so its drag ghost, its inline drop
@@ -812,23 +850,15 @@ func (r *Registry) DefaultProps(typ string) map[string]interface{} {
 		// even be clicked to configure). Seed the universal three lanes —
 		// states, not rows, so they are data values any source can route
 		// into, and the Lanes step reshapes them on binding.
-		return map[string]interface{}{"Lanes": []interface{}{
+		props["Lanes"] = []interface{}{
 			map[string]interface{}{"Key": "todo", "Title": "To Do"},
 			map[string]interface{}{"Key": "doing", "Title": "Doing"},
 			map[string]interface{}{"Key": "done", "Title": "Done"},
-		}}
-	case "AvatarGroup":
-		// A name-less group measures zero wide (one avatar per name, none
-		// without), so its drag ghost, its inline drop preview, and the
-		// dropped node all render blank. Seed three sample display names —
-		// enough to show the overlapping stack — through Names, the field
-		// the catalog's names binding writes (SetNames); a binding replaces
-		// them with the record's people.
-		return map[string]interface{}{"Names": "Ada Lovelace, Grace Hopper, Alan Turing"}
+		}
 	}
 	// Non-nil empty map: callers store this directly as NodeJSON.Props and
 	// later mutate it (e.g. appending tab labels), so it must not be nil.
-	return map[string]interface{}{}
+	return props
 }
 
 // LookupByConstructor finds the Entry whose Constructor matches name (a

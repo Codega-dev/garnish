@@ -65,9 +65,6 @@ func init() {
 	projectwidgets.Builders["Designer"] = func() core.Widget { return NewDesigner() }
 	projectwidgets.BuilderQualifiers["Designer"] = "pages"
 	projectwidgets.BuilderSourcePaths["Designer"] = "pages/designer.glimmer.go"
-	projectwidgets.Builders["Designs"] = func() core.Widget { return NewDesigns() }
-	projectwidgets.BuilderQualifiers["Designs"] = "pages"
-	projectwidgets.BuilderSourcePaths["Designs"] = "pages/designs.glimmer.go"
 	projectwidgets.Builders["Files"] = func() core.Widget { return NewFiles() }
 	projectwidgets.BuilderQualifiers["Files"] = "pages"
 	projectwidgets.BuilderSourcePaths["Files"] = "pages/files.glimmer.go"

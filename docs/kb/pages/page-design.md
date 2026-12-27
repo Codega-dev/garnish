@@ -46,8 +46,8 @@ path and the base view.
 ## Entering the view
 
 A page design arrives as a Designs ticket (kind `page`) filed server-side
-by mci. garnish opens the [Designs page](designs.md) on that design from
-its New design chat sheet or a list click, or the Tickets page opens it from
+by mci. garnish opens the Designer on that design from its New design
+chat tab or a designs-list click, or the Tickets page opens it from
 the queue — it does not call `mci.page.generate` here. The chat the
 designer keeps is the side panel's Chat tab (`cards.TicketChatPanel`); no
 chat surface posts an `open_page_design` host action any more, since the
@@ -55,14 +55,14 @@ Assistant page that routed it is gone.
 
 ## The view
 
-The [Designs page](designs.md) hosts this view for page designs and the
+The Designer hosts this view for page designs and the
 board view for widget and card designs; both share one overlay,
 note box and revise/approve bar.
 
 `cards.DesignTicketPanel` is the compiled view for ticket kind
 `designs` (registered with `tickets.Register`): a page design with a
 page-model bundle shows the page design view below; a widget or card
-design with boards shows the board view (see the Designs page); every
+design with boards shows the board view (see [designs](designs.md)); every
 other design shows the base fields and the comments pane as the base
 view does today. `cards.PageDesignView` is the view itself, composition from
 catalog widgets only, geometry from `Space` multiples, no dead controls
@@ -156,8 +156,15 @@ view's `AnnotationNote` in a popover anchored at the mark's badge, with
 the focus in its input; clicking a mark opens its note; Save or Enter
 stores it, Remove settles it, a click outside saves a non-empty text and
 discards an empty new mark, Escape discards, Erase on a stored mark
-removes it. There is no annotations panel, scope chip, Open / All filter
-or composer.
+removes it. The right-hand strip's `Notes` tab lists the page design's open
+notes while its design tab is active (see [designs](designs.md),
+"Annotations on boards"): each row names the mark number, the note's text
+("No text yet" when empty) and where — the widget id for a widget note,
+"Whole preview" for a preview note — in alternative order then mark order,
+with a count badge of the open notes on the tab, none at zero. Activating a
+row selects that alternative and opens its mark's note box. The tab only
+lists and jumps: there is no scope chip, Open / All filter, composer or
+Resolve button, and a note is still written on its mark.
 
 Notes are stored with their widget scope; the page model does not act on
 them (the revise text carries the instruction):

@@ -37,7 +37,7 @@ func (chatTabFakeStore) Archive(context.Context, string) error {
 }
 
 // waitChatTabsReady pumps the app frame until both chat tab panels (the
-// designer's Chat1 and the Designs page's designs-chat) host their first
+// designer's Chat1 and the Designer's New design tab's designs-chat) host their first
 // tab panel, failing on timeout. The shell boot starts both panels over the
 // live session store, so the restore lands off the UI thread.
 func waitChatTabsReady(t *testing.T, s *MainPage) {
