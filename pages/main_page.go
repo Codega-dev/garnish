@@ -62,6 +62,13 @@ type MainPage struct {
 	// (HasUnsavedChanges / SaveAllForClose); captured at boot alongside
 	// the other page wirings.
 	designer *Designer
+	// unsavedCloseOnExit, unsavedCloseUnsubs and projectSwitchEditorsContinue
+	// hold the pending callbacks of the declared confirm dialogs
+	// (unsaved-close-confirm, project-switch-editors-confirm) between opening
+	// and the button click; cleared when the dialog closes.
+	unsavedCloseOnExit           func()
+	unsavedCloseUnsubs           []func()
+	projectSwitchEditorsContinue func()
 	// shell is the top-level navigation container (nav rail + content
 	// stack). All routing goes through the AppShell interface — page
 	// indices, never rail indices — so the chrome can be swapped

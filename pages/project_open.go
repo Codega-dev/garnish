@@ -15,7 +15,6 @@ import (
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // projectMarkerName is the v1 project marker from docs/kb/pages/project.md:
@@ -252,52 +251,59 @@ func (d *Designer) closeAllCanvases() {
 // Discard & switch abandons them, Cancel stays on the current project.
 // It mirrors confirmCloseCanvasTab's Save / Discard / Cancel shape.
 func (d *Designer) confirmSwitchProject(doSwitch func()) {
-	dlg := dialogs.NewDialog("project-switch-confirm")
-	dlg.Title = "Switch project without saving?"
-	dlg.SetParent(d)
-	body := inputs.NewLabel("project-switch-confirm-body",
-		"\""+strings.Join(d.DirtyCanvasLabels(), "\", \"")+"\" has unsaved changes. Save before switching?")
-	dlg.SetContent(body)
+	d.projectSwitchDoSwitch = doSwitch
+	if body, _ := core.FindByID(d, "project-switch-confirm-body").(*inputs.Label); body != nil {
+		body.SetText("\"" + strings.Join(d.DirtyCanvasLabels(), "\", \"") + "\" has unsaved changes. Save before switching?")
+	}
+	if dlg, _ := core.FindByID(d, "project-switch-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Show(pickerBounds(d))
+	}
+}
 
-	cancel := inputs.NewButton("project-switch-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	discard := inputs.NewButton("project-switch-discard", "Discard & switch")
-	discard.SetVariant(theme.ButtonText)
-	discard.SubscribeClicked(func() {
+// projectSwitchCancel closes the declared project-switch confirm, clearing
+// the pending switch.
+func (d *Designer) projectSwitchCancel() {
+	d.projectSwitchDoSwitch = nil
+	if dlg, _ := core.FindByID(d, "project-switch-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
-		doSwitch()
-	})
+	}
+}
 
-	save := inputs.NewButton("project-switch-save", "Save all & switch")
-	save.SetVariant(theme.ButtonFilled)
-	save.SubscribeClicked(func() {
-		if d.canvasTabs == nil {
-			dlg.Close()
-			doSwitch()
+// projectSwitchDiscard closes the declared project-switch confirm and
+// switches without writing.
+func (d *Designer) projectSwitchDiscard() {
+	doSwitch := d.projectSwitchDoSwitch
+	d.projectSwitchDoSwitch = nil
+	if dlg, _ := core.FindByID(d, "project-switch-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Close()
+	}
+	if doSwitch != nil {
+		doSwitch()
+	}
+}
+
+// projectSwitchSave writes every dirty canvas tab and switches, or leaves
+// the confirm open with the failure spelled out.
+func (d *Designer) projectSwitchSave() {
+	if d.canvasTabs == nil {
+		d.projectSwitchDiscard()
+		return
+	}
+	for i := d.canvasTabs.Stack().Count() - 1; i >= 0; i-- {
+		if c, _ := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); c == nil || !c.IsDirty() {
+			continue
+		}
+		if err := d.saveCanvasAt(i); err != nil {
+			if body, _ := core.FindByID(d, "project-switch-confirm-body").(*inputs.Label); body != nil {
+				body.SetText("Save failed: " + err.Error())
+			}
+			topic := "save"
+			if c, ok := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); ok && c.Path != "" {
+				topic = saveTopic + c.Path
+			}
+			d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
 			return
 		}
-		for i := d.canvasTabs.Stack().Count() - 1; i >= 0; i-- {
-			if c, _ := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); c == nil || !c.IsDirty() {
-				continue
-			}
-			if err := d.saveCanvasAt(i); err != nil {
-				body.SetText("Save failed: " + err.Error())
-				topic := "save"
-				if c, ok := d.canvasTabs.Stack().PageAt(i).(*widgets.Canvas); ok && c.Path != "" {
-					topic = saveTopic + c.Path
-				}
-				d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
-				return
-			}
-		}
-		dlg.Close()
-		doSwitch()
-	})
-
-	dlg.AddAction(cancel)
-	dlg.AddAction(discard)
-	dlg.AddAction(save)
-	dlg.Show(pickerBounds(d))
+	}
+	d.projectSwitchDiscard()
 }

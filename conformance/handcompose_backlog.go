@@ -82,7 +82,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/configure_data_fence.go":     2,
 	"pages/configure_data_hierarchy.go": 1,
 	"pages/configure_data_modal.go":     2,
-	"pages/configure_data_schema.go":    9,
+	"pages/configure_data_schema.go":    6,
 	"pages/designer.go":                 1,
 	"pages/designer_wiring.go":          1,
 	"pages/gpu_queue.go":                1,
@@ -93,20 +93,18 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/new_page_dialog.go":          2,
 	"pages/plugins_access.go":           3,
 	"pages/preview.go":                  1,
-	"pages/project_open.go":             4,
-	"pages/project_switch.go":           4,
-	"pages/review_actions.go":           2,
-	"pages/review_mutants.go":           3,
-	"pages/review_text.go":              1,
-	"pages/tickets.glimmer.go":          1, // .glimmer.go helper outside Build/bindData
-	"pages/tickets.go":                  1,
-	"pages/tree_strata_shot.go":         1, // *_shot.go scene, no longer whole-file exempt
-	"pages/typography_cards_shot.go":    1, // *_shot.go scene, no longer whole-file exempt
-	"pages/uml.go":                      6,
-	"pages/uml_filter.go":               2,
-	"pages/uml_palette.go":              1,
-	"pages/unsaved.go":                  8,
-	"pages/wizard_shell.go":             2,
-	"pages/workflow_edgegroups.go":      1,
-	"widgets/canvas_hooks.go":           1,
+
+	"pages/review_actions.go":        2,
+	"pages/review_mutants.go":        3,
+	"pages/review_text.go":           1,
+	"pages/tickets.glimmer.go":       1, // .glimmer.go helper outside Build/bindData
+	"pages/tickets.go":               1,
+	"pages/tree_strata_shot.go":      1, // *_shot.go scene, no longer whole-file exempt
+	"pages/typography_cards_shot.go": 1, // *_shot.go scene, no longer whole-file exempt
+	"pages/uml.go":                   6,
+	"pages/uml_filter.go":            2,
+	"pages/uml_palette.go":           1,
+	"pages/wizard_shell.go":          2,
+	"pages/workflow_edgegroups.go":   1,
+	"widgets/canvas_hooks.go":        1,
 }

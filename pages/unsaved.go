@@ -7,9 +7,9 @@ import (
 
 	"example.com/garnish/app/notify"
 	"example.com/garnish/widgets"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // This file owns the unsaved-changes framework: the dirty aggregate behind
@@ -153,119 +153,165 @@ func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 		onExit()
 		return
 	}
-	dlg := dialogs.NewDialog("unsaved-close-confirm")
-	dlg.Title = "Unsaved changes?"
-	dlg.SetParent(s)
-	body := inputs.NewLabel("unsaved-close-confirm-body",
-		"You have unsaved changes in "+summarizeUnsaved(s.UnsavedSummary())+". Save before closing?")
-	body.Wrap = true
-	dlg.SetContent(body)
+	s.unsavedCloseUnsubAll()
+	s.unsavedCloseOnExit = onExit
+	dlg, _ := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog)
+	body, _ := core.FindByID(s, "unsaved-close-confirm-body").(*inputs.Label)
+	if body != nil {
+		body.SetText("You have unsaved changes in " + summarizeUnsaved(s.UnsavedSummary()) + ". Save before closing?")
+	}
+	if dlg != nil {
+		dlg.Show(pickerBounds(s))
+	}
+}
 
-	cancel := inputs.NewButton("unsaved-close-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
+// unsavedCloseUnsubAll drops the dirty-editor subscriptions the save path
+// of the unsaved-close confirm installed, and clears them.
+func (s *MainPage) unsavedCloseUnsubAll() {
+	for _, unsub := range s.unsavedCloseUnsubs {
+		unsub()
+	}
+	s.unsavedCloseUnsubs = nil
+}
 
-	discard := inputs.NewButton("unsaved-close-discard", "Discard changes")
-	discard.SetVariant(theme.ButtonText)
-	discard.SubscribeClicked(func() {
+// unsavedCloseCancel closes the declared unsaved-close confirm, clearing
+// the pending exit and dirty subscriptions.
+func (s *MainPage) unsavedCloseCancel() {
+	s.unsavedCloseOnExit = nil
+	s.unsavedCloseUnsubAll()
+	if dlg, _ := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
+	}
+}
+
+// unsavedCloseDiscard closes the declared unsaved-close confirm and exits
+// without writing.
+func (s *MainPage) unsavedCloseDiscard() {
+	onExit := s.unsavedCloseOnExit
+	s.unsavedCloseOnExit = nil
+	s.unsavedCloseUnsubAll()
+	if dlg, _ := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Close()
+	}
+	if onExit != nil {
 		onExit()
-	})
-
-	var unsubs []func()
-	unsubAll := func() {
-		for _, unsub := range unsubs {
-			unsub()
-		}
-		unsubs = nil
 	}
-	waitForClean := func() {
-		body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
-		if s.filesPage == nil {
-			return
-		}
-		for _, path := range s.filesPage.docs.DirtyEditorPaths() {
-			ed := s.filesPage.docs.EditorAt(path)
-			unsubs = append(unsubs, ed.SubscribeDirtyChanged(func(bool) {
-				if !s.unsavedOutsideWiki() {
-					unsubAll()
-					dlg.Close()
-					onExit()
-				} else {
-					body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
-				}
-			}))
-		}
-	}
+}
 
-	save := inputs.NewButton("unsaved-close-save", "Save and close")
-	save.SetVariant(theme.ButtonFilled)
-	save.SubscribeClicked(func() {
-		saved, failures, editorFail := s.SaveAllForClose()
-		_ = saved
-		if !s.unsavedOutsideWiki() {
-			unsubAll()
-			dlg.Close()
-			onExit()
-			return
-		}
-		if len(failures) > 0 || editorFail > 0 {
+// unsavedCloseSave runs the save path of the declared unsaved-close confirm.
+func (s *MainPage) unsavedCloseSave() {
+	body, _ := core.FindByID(s, "unsaved-close-confirm-body").(*inputs.Label)
+	saved, failures, editorFail := s.SaveAllForClose()
+	_ = saved
+	if !s.unsavedOutsideWiki() {
+		s.unsavedCloseUnsubAll()
+		s.unsavedCloseExit()
+		return
+	}
+	if len(failures) > 0 || editorFail > 0 {
+		if body != nil {
 			body.SetText("Could not save everything: " +
 				formatSaveAllRollup(saved, failures, editorFail) +
 				". Close anyway with Discard, or Cancel and fix it.")
-			return
 		}
-		waitForClean()
-	})
+		return
+	}
+	s.unsavedCloseWaitForClean(body)
+}
 
-	dlg.AddAction(cancel)
-	dlg.AddAction(discard)
-	dlg.AddAction(save)
-	dlg.Show(pickerBounds(s))
+// unsavedCloseExit closes the declared unsaved-close confirm and runs the
+// pending exit.
+func (s *MainPage) unsavedCloseExit() {
+	onExit := s.unsavedCloseOnExit
+	s.unsavedCloseOnExit = nil
+	if dlg, _ := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Close()
+	}
+	if onExit != nil {
+		onExit()
+	}
+}
+
+// unsavedCloseWaitForClean waits for async editor saves to finish: when
+// anything is still dirty it watches the dirty editors and exits once all
+// are clean.
+func (s *MainPage) unsavedCloseWaitForClean(body *inputs.Label) {
+	if body != nil {
+		body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
+	}
+	if s.filesPage == nil {
+		return
+	}
+	for _, path := range s.filesPage.docs.DirtyEditorPaths() {
+		ed := s.filesPage.docs.EditorAt(path)
+		s.unsavedCloseUnsubs = append(s.unsavedCloseUnsubs, ed.SubscribeDirtyChanged(func(bool) {
+			if !s.unsavedOutsideWiki() {
+				s.unsavedCloseUnsubAll()
+				s.unsavedCloseExit()
+			} else if body != nil {
+				body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
+			}
+		}))
+	}
 }
 
 // confirmCloseCanvasTab prompts for a dirty canvas tab: Save writes the tab
 // then closes it, Discard closes without writing, Cancel keeps the tab.
 func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
-	dlg := dialogs.NewDialog("canvas-close-confirm")
-	dlg.Title = "Close without saving?"
-	dlg.SetParent(d)
-	body := inputs.NewLabel("canvas-close-confirm-body",
-		"\""+label+"\" has unsaved changes. Save before closing?")
-	body.Wrap = true
-	dlg.SetContent(body)
+	d.canvasCloseIdx, d.canvasCloseValid = idx, true
+	if body, _ := core.FindByID(d, "canvas-close-confirm-body").(*inputs.Label); body != nil {
+		body.SetText("\"" + label + "\" has unsaved changes. Save before closing?")
+	}
+	if dlg, _ := core.FindByID(d, "canvas-close-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Show(pickerBounds(d))
+	}
+}
 
-	cancel := inputs.NewButton("canvas-close-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	discard := inputs.NewButton("canvas-close-discard", "Discard")
-	discard.SetVariant(theme.ButtonText)
-	discard.SubscribeClicked(func() {
+// canvasCloseCancel closes the declared canvas-close confirm, clearing the
+// pending tab.
+func (d *Designer) canvasCloseCancel() {
+	d.canvasCloseValid = false
+	if dlg, _ := core.FindByID(d, "canvas-close-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
-		d.removeCanvasTab(idx)
-	})
+	}
+}
 
-	save := inputs.NewButton("canvas-close-save", "Save")
-	save.SetVariant(theme.ButtonFilled)
-	save.SubscribeClicked(func() {
-		if err := d.saveCanvasAt(idx); err != nil {
+// canvasCloseDiscard closes the declared canvas-close confirm and drops the
+// pending tab without writing.
+func (d *Designer) canvasCloseDiscard() {
+	idx, valid := d.canvasCloseIdx, d.canvasCloseValid
+	d.canvasCloseValid = false
+	if dlg, _ := core.FindByID(d, "canvas-close-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Close()
+	}
+	if valid {
+		d.removeCanvasTab(idx)
+	}
+}
+
+// canvasCloseSave writes the pending tab and closes it, or leaves the
+// confirm open with the failure spelled out.
+func (d *Designer) canvasCloseSave() {
+	idx, valid := d.canvasCloseIdx, d.canvasCloseValid
+	if !valid {
+		return
+	}
+	if err := d.saveCanvasAt(idx); err != nil {
+		if body, _ := core.FindByID(d, "canvas-close-confirm-body").(*inputs.Label); body != nil {
 			body.SetText("Save failed: " + err.Error())
-			topic := "save"
-			if d.canvasTabs != nil {
-				if c, ok := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); ok && c.Path != "" {
-					topic = "save:" + c.Path
-				}
-			}
-			d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
-			return
 		}
+		topic := "save"
+		if d.canvasTabs != nil {
+			if c, ok := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); ok && c.Path != "" {
+				topic = "save:" + c.Path
+			}
+		}
+		d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
+		return
+	}
+	d.canvasCloseValid = false
+	if dlg, _ := core.FindByID(d, "canvas-close-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
-		d.removeCanvasTab(idx)
-	})
-
-	dlg.AddAction(cancel)
-	dlg.AddAction(discard)
-	dlg.AddAction(save)
-	dlg.Show(pickerBounds(d))
+	}
+	d.removeCanvasTab(idx)
 }

@@ -6,6 +6,7 @@ package pages
 import (
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/theme"
@@ -120,8 +121,58 @@ func (mainPage *MainPage) Build() {
 	main_toasts := inputs.NewNotificationList("main-toasts")
 	catalog.ApplyVariant(main_toasts, "NotificationList", "Toasts Light")
 	mainPage.AddChild(main_toasts)
+	unsaved_close_confirm := dialogs.NewDialog("unsaved-close-confirm")
+	unsaved_close_confirm.Title = "Unsaved changes?"
+	unsaved_close_confirm.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	unsaved_close_confirm_body := inputs.NewLabel("unsaved-close-confirm-body", "")
+	unsaved_close_confirm_body.Wrap = true
+	unsaved_close_confirm.AddChild(unsaved_close_confirm_body)
+	unsaved_close_actions := inputs.NewContainer("unsaved-close-actions")
+	unsaved_close_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	unsaved_close_actions.SetLayoutCrossAlign(core.AlignEnd)
+	unsaved_close_spacer := inputs.NewSpacer("unsaved-close-spacer")
+	unsaved_close_actions.AddChild(unsaved_close_spacer)
+	unsaved_close_cancel := inputs.NewButton("unsaved-close-cancel", "Cancel")
+	catalog.ApplyVariant(unsaved_close_cancel, "Button", "Text")
+	unsaved_close_actions.AddChild(unsaved_close_cancel)
+	unsaved_close_discard := inputs.NewButton("unsaved-close-discard", "Discard changes")
+	catalog.ApplyVariant(unsaved_close_discard, "Button", "Text")
+	unsaved_close_actions.AddChild(unsaved_close_discard)
+	unsaved_close_save := inputs.NewButton("unsaved-close-save", "Save and close")
+	catalog.ApplyVariant(unsaved_close_save, "Button", "Filled")
+	unsaved_close_actions.AddChild(unsaved_close_save)
+	unsaved_close_confirm.AddChild(unsaved_close_actions)
+	mainPage.AddChild(unsaved_close_confirm)
+	project_switch_editors_confirm := dialogs.NewDialog("project-switch-editors-confirm")
+	project_switch_editors_confirm.Title = "Switch project without saving?"
+	project_switch_editors_confirm.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	project_switch_editors_confirm_body := inputs.NewLabel("project-switch-editors-confirm-body", "")
+	project_switch_editors_confirm_body.Wrap = true
+	project_switch_editors_confirm.AddChild(project_switch_editors_confirm_body)
+	project_switch_editors_actions := inputs.NewContainer("project-switch-editors-actions")
+	project_switch_editors_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	project_switch_editors_actions.SetLayoutCrossAlign(core.AlignEnd)
+	project_switch_editors_spacer := inputs.NewSpacer("project-switch-editors-spacer")
+	project_switch_editors_actions.AddChild(project_switch_editors_spacer)
+	project_switch_editors_cancel := inputs.NewButton("project-switch-editors-cancel", "Cancel")
+	catalog.ApplyVariant(project_switch_editors_cancel, "Button", "Text")
+	project_switch_editors_actions.AddChild(project_switch_editors_cancel)
+	project_switch_editors_discard := inputs.NewButton("project-switch-editors-discard", "Discard & switch")
+	catalog.ApplyVariant(project_switch_editors_discard, "Button", "Text")
+	project_switch_editors_actions.AddChild(project_switch_editors_discard)
+	project_switch_editors_save := inputs.NewButton("project-switch-editors-save", "Save all & switch")
+	catalog.ApplyVariant(project_switch_editors_save, "Button", "Filled")
+	project_switch_editors_actions.AddChild(project_switch_editors_save)
+	project_switch_editors_confirm.AddChild(project_switch_editors_actions)
+	mainPage.AddChild(project_switch_editors_confirm)
 
 	// Wires
+	unsaved_close_cancel.SubscribeClicked(func() { mainPage.unsavedCloseCancel() })
+	unsaved_close_discard.SubscribeClicked(func() { mainPage.unsavedCloseDiscard() })
+	unsaved_close_save.SubscribeClicked(func() { mainPage.unsavedCloseSave() })
+	project_switch_editors_cancel.SubscribeClicked(func() { mainPage.projectSwitchEditorsCancel() })
+	project_switch_editors_discard.SubscribeClicked(func() { mainPage.projectSwitchEditorsDiscard() })
+	project_switch_editors_save.SubscribeClicked(func() { mainPage.projectSwitchEditorsSave() })
 	topbar_search_input.SubscribeSubmitted(func() { mainPage.openPaletteFromSearch() })
 	topbar_search_icon.SubscribeClicked(func() { mainPage.openPaletteFromSearch() })
 	topbar_voice_mic.SubscribeClicked(func() { mainPage.toggleVoiceHistory() })

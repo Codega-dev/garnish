@@ -6,9 +6,9 @@ import (
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/action"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/theme"
 )
 
 // This file owns the MainPage half of a project switch: the file-editor
@@ -61,46 +61,53 @@ func (s *MainPage) wireProjectSwitch(notifyFn notify.Func) {
 // server the content came from. Mirrors confirmSwitchProject's Save /
 // Discard / Cancel shape.
 func (s *MainPage) confirmSwitchProjectEditors(continueOpen func()) {
-	dlg := dialogs.NewDialog("project-switch-editors-confirm")
-	dlg.Title = "Switch project without saving?"
-	dlg.SetParent(s)
-	body := inputs.NewLabel("project-switch-editors-confirm-body",
-		"File editors have unsaved changes. Save before switching?")
-	dlg.SetContent(body)
+	s.projectSwitchEditorsContinue = continueOpen
+	if body, _ := core.FindByID(s, "project-switch-editors-confirm-body").(*inputs.Label); body != nil {
+		body.SetText("File editors have unsaved changes. Save before switching?")
+	}
+	if dlg, _ := core.FindByID(s, "project-switch-editors-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Show(pickerBounds(s))
+	}
+}
 
-	cancel := inputs.NewButton("project-switch-editors-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	discard := inputs.NewButton("project-switch-editors-discard", "Discard & switch")
-	discard.SetVariant(theme.ButtonText)
-	discard.SubscribeClicked(func() {
+// projectSwitchEditorsCancel closes the declared project-switch-editors
+// confirm, clearing the pending continuation.
+func (s *MainPage) projectSwitchEditorsCancel() {
+	s.projectSwitchEditorsContinue = nil
+	if dlg, _ := core.FindByID(s, "project-switch-editors-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
-		continueOpen()
-	})
+	}
+}
 
-	save := inputs.NewButton("project-switch-editors-save", "Save all & switch")
-	save.SetVariant(theme.ButtonFilled)
-	save.SubscribeClicked(func() {
-		if s.filesPage == nil {
-			dlg.Close()
-			continueOpen()
-			return
-		}
-		saved, failures := s.filesPage.docs.SaveAll()
-		_ = saved
-		if s.filesPage.docs.HasUnsavedChanges() {
+// projectSwitchEditorsDiscard closes the declared project-switch-editors
+// confirm and continues the switch without writing.
+func (s *MainPage) projectSwitchEditorsDiscard() {
+	continueOpen := s.projectSwitchEditorsContinue
+	s.projectSwitchEditorsContinue = nil
+	if dlg, _ := core.FindByID(s, "project-switch-editors-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Close()
+	}
+	if continueOpen != nil {
+		continueOpen()
+	}
+}
+
+// projectSwitchEditorsSave saves the dirty file editors and continues the
+// switch, or leaves the confirm open with the failure spelled out.
+func (s *MainPage) projectSwitchEditorsSave() {
+	if s.filesPage == nil {
+		s.projectSwitchEditorsDiscard()
+		return
+	}
+	saved, failures := s.filesPage.docs.SaveAll()
+	_ = saved
+	if s.filesPage.docs.HasUnsavedChanges() {
+		if body, _ := core.FindByID(s, "project-switch-editors-confirm-body").(*inputs.Label); body != nil {
 			body.SetText("Could not save everything (" + formatSaveAllRollup(saved, nil, failures) + "). Discard & switch anyway, or Cancel and fix it.")
-			return
 		}
-		dlg.Close()
-		continueOpen()
-	})
-
-	dlg.AddAction(cancel)
-	dlg.AddAction(discard)
-	dlg.AddAction(save)
-	dlg.Show(pickerBounds(s))
+		return
+	}
+	s.projectSwitchEditorsDiscard()
 }
 
 // applyProjectServer retargets server-bound state after a switch
