@@ -729,6 +729,7 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 	}
 	req.Message = message(sent, of)
 	for _, c := range sent {
+		delete(e.st.Removals, c.path) // the person decided about the file anew
 		f := e.fileOf(c.path)
 		if !slices.Contains(f.Sent, c.version) {
 			f.Sent = append(f.Sent[max(0, len(f.Sent)-20):], c.version)

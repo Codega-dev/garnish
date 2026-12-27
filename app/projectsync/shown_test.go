@@ -335,6 +335,41 @@ func TestPublish_KeepsADeletionOutside(t *testing.T) {
 	}
 }
 
+// After a merge that never arrived the person has the file again, with the very
+// content of the main version: that is not what was to go.
+func TestPublish_DeletedAndMadeAgain(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"a": "a", "b": "b"})
+	c := newClient(t, repo, "").open()
+	c.remove("a")
+	c.flush()
+	repo.push("", one("a", "changed"))
+	var unsent *UnsentError
+	if err := c.e.Publish(bg, ""); !errors.As(err, &unsent) {
+		t.Fatal(err)
+	}
+	if err := c.resolve("a", Mine); err != nil {
+		t.Fatal(err)
+	}
+	c.remote.fault = func(m string) fault {
+		if m == "Commit" {
+			return lostAsked
+		}
+		return fine
+	}
+	if err := c.e.Publish(bg, ""); !errors.Is(err, ErrOffline) {
+		t.Fatalf("Publish = %v", err)
+	}
+	c.remote.fault = nil
+	c.write("a", "changed")
+	c.flush()
+	c.flush()
+	if err := c.e.Publish(bg, ""); err != nil {
+		t.Fatal(err)
+	}
+	same(t, "main", repo.files(""), map[string]string{"a": "changed", "b": "b"})
+	same(t, "the folder", c.files(), repo.files(""))
+}
+
 // Two files of one size and time that change places are two changes.
 func TestScan_FilesChangePlaces(t *testing.T) {
 	repo := newFakeRepo(map[string]string{"a": "1", "b": "2"})
