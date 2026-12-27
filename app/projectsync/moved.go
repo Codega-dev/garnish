@@ -123,7 +123,7 @@ func (e *Engine) ownTexts(ctx context.Context, files []MainConflict, draft, main
 // names no base where something else is in the new place of a moved file.
 func needsMain(files []MainConflict, draft map[string]string) bool {
 	return slices.ContainsFunc(files, func(f MainConflict) bool {
-		return f.Base == "" || strings.Contains(f.Path, "~") || draft[f.Path] != "" && draft[f.Path] != f.Draft
+		return f.Base == "" || f.Draft == "" && f.Main == "" || strings.Contains(f.Path, "~") || draft[f.Path] != "" && draft[f.Path] != f.Draft
 	})
 }
 

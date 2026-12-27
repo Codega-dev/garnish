@@ -159,6 +159,112 @@ func TestPublish_MovedFiles(t *testing.T) {
 	}
 }
 
+// The question about what was done to a moved file is about its old place. When the other side
+// has a file by now where that place has a folder, no commit can put it there: the person
+// gives one of the two another name first. The other choice needs no such thing.
+func TestPublish_MovedAwayFromAFolder(t *testing.T) {
+	for _, side := range []Side{Mine, Theirs} {
+		for _, s := range takenShapes() {
+			t.Run(fmt.Sprintf("%s/%s", s.name, side), func(t *testing.T) { s.play(t, fakeServer{newFakeRepo(s.base)}, side) })
+		}
+	}
+}
+
+// takenShape is one where the draft has to move something before it can be published.
+type takenShape struct {
+	name              string
+	base, draft, main map[string]string
+	needs             Side              // this choice needs room, or "both"
+	why               string            // and says so
+	from, to          string            // where that is made
+	want              map[string]string // the main version at the end, with Mine
+}
+
+func takenShapes() []takenShape {
+	base := map[string]string{"d/n": numbered("2", "8"), "k": "k\n"}
+	return []takenShape{
+		{"main has a file", base, map[string]string{"d/n": numbered("D", "8"), "m": "D m\n", "k": "k\n"},
+			map[string]string{"d": "T d\n", "m": numbered("T", "8"), "k": "k\n"}, Mine, whyTheirFile, "d/n", "e/n",
+			map[string]string{"d": "T d\n", "e/n": numbered("D", "8"), "m": "D m\n", "k": "k\n"}},
+		{"the draft has a file", base, map[string]string{"d": "D d\n", "m": numbered("D", "8"), "k": "k\n"},
+			map[string]string{"d/n": numbered("T", "8"), "m": "T m\n", "k": "k\n"}, Theirs, whyMyFile, "d", "e",
+			map[string]string{"d": "D d\n", "m": numbered("D", "8"), "k": "k\n"}},
+		{"both left, main has a file", base, map[string]string{"m": numbered("D", "8"), "k": "k\n"},
+			map[string]string{"d": "T d\n", "o": numbered("T", "8"), "k": "k\n"}, "", "", "", "",
+			map[string]string{"d": "T d\n", "m": numbered("D", "8"), "o": numbered("T", "8"), "k": "k\n"}},
+		{"both left, the draft has a file", base, map[string]string{"d": "D d\n", "m": numbered("D", "8"), "k": "k\n"},
+			map[string]string{"o": numbered("T", "8"), "k": "k\n"}, "both", whyBothLeft, "d", "e",
+			map[string]string{"e": "D d\n", "m": numbered("D", "8"), "k": "k\n"}},
+	}
+}
+
+func (s takenShape) play(t *testing.T, to server, side Side) {
+	t.Helper()
+	ann, bea := clientOf(t, to, "").open(), clientOf(t, to, "").open()
+	for c, files := range map[*client]map[string]string{ann: s.draft, bea: s.main} {
+		c.remove("d/n")
+		c.remove("d")
+		for p, text := range files {
+			c.write(p, text)
+		}
+	}
+	ann.flush()
+	if err := bea.e.Publish(bg, ""); err != nil {
+		t.Fatal(err)
+	}
+	// publish answers all questions, and tells which files still keep the draft from it.
+	publish := func() (open []FileNote) {
+		t.Helper()
+		for range 4 {
+			err := ann.e.Publish(bg, "")
+			var u *UnsentError
+			if err == nil {
+				return nil
+			} else if !errors.As(err, &u) {
+				t.Fatal(err)
+			}
+			open = u.Files
+			if slices.ContainsFunc(open, func(n FileNote) bool { return n.Why == s.why }) {
+				return open
+			}
+			for _, c := range ann.e.Status().Conflicts {
+				if err := ann.resolve(c.Path, side); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return open
+	}
+	open := publish()
+	if side != s.needs && s.needs != "both" {
+		if len(open) > 0 {
+			t.Fatalf("open: %+v", open)
+		}
+	} else {
+		if !slices.ContainsFunc(open, func(n FileNote) bool { return n.Path == "d" && n.Why == s.why }) {
+			t.Fatalf("open: %+v", open)
+		}
+		if cs := ann.e.Status().Conflicts; side == s.needs && (len(cs) != 1 || cs[0].Path != "d/n") {
+			t.Fatalf("the person cannot change their mind: %+v", cs)
+		}
+		ann.move(s.from, s.to, "")
+		ann.flush()
+		if open := publish(); len(open) > 0 {
+			t.Fatalf("then open: %+v", open)
+		}
+	}
+	if got := to.files(""); side == Mine {
+		same(t, "main", got, s.want)
+	} else {
+		for p, text := range s.main {
+			if got[p] != text {
+				t.Errorf("%s is %q, want %q", p, got[p], text)
+			}
+		}
+	}
+	same(t, "ann", ann.files(), to.files(""))
+}
+
 // Of a folder that was moved, only the file that git has merged is asked about. What the main
 // version did to the others is in their new places.
 func TestPublish_MovedFolder(t *testing.T) {

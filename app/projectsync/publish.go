@@ -22,10 +22,12 @@ import (
 // Pull or Publish finds out.
 func (e *Engine) Publish(ctx context.Context, message string) error {
 	return e.do(ctx, PhasePublishing, func(ctx context.Context) error {
-		had := e.st.Draft
+		had, room := e.st.Draft, false
 		for range 10 {
-			if err := e.flush(ctx); err != nil {
-				return err
+			if !room { // else that would undo it
+				if err := e.flush(ctx); err != nil {
+					return err
+				}
 			}
 			if e.st.Draft == "" {
 				if had != "" {
@@ -64,11 +66,14 @@ func (e *Engine) Publish(ctx context.Context, message string) error {
 				}
 				return nil
 			case Conflicted:
-				if err := e.mergeMain(ctx, ans); err != nil {
+				if room, err = e.mergeMain(ctx, ans); err != nil {
 					return err
 				}
+				if room {
+					continue
+				}
 			}
-			e.st.Head = ""
+			e.st.Head, room = "", false
 		}
 		return &RemoteError{Op: "git.publish", Kind: ErrOffline, Message: "the draft changes all the time"}
 	})
@@ -96,32 +101,38 @@ func (e *Engine) notLevel() error {
 // both changed is merged as in reconcile, or as the person picked. The files may
 // be outside this project; a draft holds the whole repository.
 //
+// It reports true when it has only put a file back into the draft, without which the merge
+// cannot be made (putBack). The next one is tried at once then, at the new Head.
+//
 // **On error:** an *UnsentError while some file waits for a pick, or has to be renamed
 // (nameClash); nothing was written then.
-func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
+func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) (room bool, err error) {
 	// git follows renames: a file main moved conflicts under its new name, where
 	// the draft has nothing yet. So what is replaced is looked up.
 	l, err := e.cfg.Remote.List(ctx, e.st.Draft, "")
 	if err != nil {
-		return err
+		return false, err
 	}
 	if l.Head != e.st.Head {
-		return nil // the next round sees what is new
+		return false, nil // the next round sees what is new
 	}
 	there := versions(l)
 	var main map[string]string
 	if needsMain(ans.Files, there) {
 		if l, err = e.cfg.Remote.List(ctx, "", ""); err != nil {
-			return err
+			return false, err
 		}
 		if l.Head != ans.Trunk {
-			return nil
+			return false, nil
 		}
 		main = versions(l)
 	}
+	if room, err = e.putBack(ctx, ans.Files, there, main); room || err != nil {
+		return room, err
+	}
 	questions, err := e.ownTexts(ctx, ans.Files, there, main)
 	if err != nil {
-		return err
+		return false, err
 	}
 	need := map[string]bool{}
 	for _, f := range questions {
@@ -139,7 +150,7 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	req := CommitRequest{Draft: e.st.Draft, ExpectHead: e.st.Head, MergeTrunk: ans.Trunk,
 		Message: "Merge the main version"}
@@ -167,10 +178,22 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 		if f.gone && (mc.Pick == Mine && f.Draft == "" || mc.Pick == Theirs && f.Main == "") {
 			continue // the merge has it that way
 		}
+		if f.gone && mc.Pick != "" {
+			if p, why := noRoom(f.Path, mc.Pick, there, main); why != "" {
+				mc.Pick = "" // the other side can be chosen still
+				if n := (FileNote{p, why}); !slices.Contains(open.Files, n) {
+					open.Files = append(open.Files, n)
+				}
+			}
+		}
 		switch {
 		case f.Draft == "" && f.Main == "":
 			// Both moved it away, to different names, which are conflicts of their
 			// own. See the next case for why it is written.
+			if p, _ := noRoom(f.Path, Theirs, there, main); p != "" {
+				open.Files = append(open.Files, FileNote{p, whyBothLeft})
+				continue
+			}
 			op.Content = content[f.Base]
 			removals[f.Path] = f.Base
 		case f.Draft == f.Main:
@@ -224,28 +247,81 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 	if len(open.Files) > 0 {
 		maps.DeleteFunc(conflicts, func(_ string, c *mainConflict) bool { return c.Why == "" && c.Pick == "" })
 		e.st.MainConflicts = conflicts
-		return open
+		return false, open
 	}
 	if size > e.cfg.MaxSend {
-		return &RemoteError{Op: "git.commit", Kind: ErrRefused,
+		return false, &RemoteError{Op: "git.commit", Kind: ErrRefused,
 			Message: fmt.Sprintf("the %d files changed both in the draft and in the main version are too large to merge in one step", len(req.Ops))}
 	}
-	// What has to go again is known before the merge brings it: its answer, or what
-	// follows it, may be lost. It counts once the merge is known to have got through.
+	got, err := e.commitWith(ctx, req, removals)
+	if err == nil && got.Status == Committed {
+		e.st.MainConflicts = map[string]*mainConflict{}
+	}
+	return false, err // or something moved; the next round sees what
+}
+
+// commitWith makes a commit of the draft that brings files which have to go again (Removals).
+func (e *Engine) commitWith(ctx context.Context, req CommitRequest, removals map[string]string) (got CommitAnswer, err error) {
+	// They are known before the commit brings them: its answer, or what follows it, may be
+	// lost. They count once it is known to have got through.
 	s := &send{Draft: e.st.Draft, Head: e.st.Head, Own: e.st.At != "", Merge: removals}
 	if req.Message, err = e.asked(ctx, s, req.Message); err != nil {
-		return err
+		return got, err
 	}
-	got, err := e.cfg.Remote.Commit(ctx, req)
+	got, err = e.cfg.Remote.Commit(ctx, req)
 	e.answered(s, got, err)
-	if err != nil {
-		return err
-	}
-	if got.Status == Committed {
-		e.st.MainConflicts = map[string]*mainConflict{}
+	if err == nil && got.Status == Committed {
 		maps.Copy(e.st.Removals, removals)
 	}
-	return nil // or something moved; the next round sees what
+	return got, err
+}
+
+// putBack makes room for a merge that no commit can settle: both sides have moved a file away,
+// to different places, and the main version has a file now where the old place has a folder.
+// git asks about the old place, and nothing can be written there. With the file as both had it
+// back in the draft, the main version has just deleted it, and git asks no more.
+//
+// It reports whether the draft has it back. The Removals say that it has to go again, should
+// the merge not come.
+func (e *Engine) putBack(ctx context.Context, files []MainConflict, draft, main map[string]string) (bool, error) {
+	back := map[string]string{}
+	for _, f := range files {
+		if _, why := nameClash(f.Path, draft, main); why != "" {
+			return false, nil // the person has to do something first
+		}
+		if f.Draft != "" || f.Main != "" {
+			continue
+		}
+		mine, _ := noRoom(f.Path, Theirs, draft, main)
+		theirs, _ := noRoom(f.Path, Mine, draft, main)
+		if mine == "" && theirs != "" {
+			back[f.Path] = f.Base
+		}
+	}
+	if len(back) == 0 {
+		return false, nil
+	}
+	req := CommitRequest{Draft: e.st.Draft, ExpectHead: e.st.Head, Message: "Put back what both have moved, to merge the main version"}
+	content := map[string][]byte{}
+	if err := readAll(ctx, e.cfg.Remote, slices.Collect(maps.Values(back)), func(c Contents) error {
+		maps.Copy(content, c.Files)
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	for _, p := range sortedKeys(back) {
+		b, ok := content[back[p]]
+		if !ok {
+			return false, &UnsentError{Files: []FileNote{{p, whyLarge}}}
+		}
+		req.Ops = append(req.Ops, Op{Path: p, Content: b})
+	}
+	got, err := e.commitWith(ctx, req, back)
+	if err != nil || got.Status != Committed {
+		return false, err
+	}
+	e.st.Head = got.Commit
+	return true, e.save()
 }
 
 // versions are the versions of a listing by path.
@@ -270,9 +346,35 @@ func nameClash(p string, draft, main map[string]string) (path, why string) {
 	}
 	path = p[:i]
 	if draft[path] != "" {
-		return path, "the main version has a folder of this name, and this draft has a file. Rename or delete the file here, then publish again"
+		return path, whyMyFile
 	}
-	return path, "the main version has a file of this name, and this draft has a folder. Rename or delete the folder here, then publish again"
+	return path, whyTheirFile
+}
+
+const (
+	whyMyFile    = "the main version has a folder of this name, and this draft has a file. Rename or delete the file here, then publish again"
+	whyTheirFile = "the main version has a file of this name, and this draft has a folder. Rename or delete the folder here, then publish again"
+	whyBothLeft  = "a folder of this name was moved both in this draft and in the main version, and they cannot be merged while a file here has its name. Rename or delete the file here, then publish again"
+)
+
+// noRoom is nameClash for the file that side has at p and the merge has not: whether the
+// other side has a file where p has a folder, or a folder at p.
+func noRoom(p string, side Side, draft, main map[string]string) (path, why string) {
+	other, file, folder := main, whyTheirFile, whyMyFile
+	if side == Theirs {
+		other, file, folder = draft, whyMyFile, whyTheirFile
+	}
+	eachFolder(p, func(d string) {
+		if other[d] != "" {
+			path, why = d, file
+		}
+	})
+	for q := range other {
+		if strings.HasPrefix(q, p+"/") {
+			return p, folder
+		}
+	}
+	return path, why
 }
 
 // finishRemovals takes out of the draft what a merge of the main version brought

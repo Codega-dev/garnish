@@ -628,6 +628,14 @@ func TestOmni(t *testing.T) {
 				})
 			}
 		}
+		for _, s := range takenShapes() {
+			for _, side := range []Side{Mine, Theirs} {
+				t.Run(fmt.Sprintf("away from a folder, %s/%s", s.name, side), func(t *testing.T) {
+					t.Parallel()
+					s.play(t, startOmni(t, bin, s.base), side)
+				})
+			}
+		}
 	})
 	t.Run("histories", func(t *testing.T) {
 		for seed := *seedFrom; seed < *seedFrom+int64(max(3, *seeds/20)); seed++ {
