@@ -24,8 +24,8 @@ func (serverProject *ServerProject) Build() {
 	server_open_dialog.MaxWidthVariant = dialogs.DialogMaxWidthSM
 	server_open_dialog.FullWidth = true
 	server_open_version := inputs.NewComboBox("server-open-version", []string{})
-	server_open_version.SetLabel("Version")
 	server_open_version.SortOptions = false
+	server_open_version.SetLabel("Version")
 	server_open_version.SetStretch(1, 0)
 	server_open_dialog.AddChild(server_open_version)
 	server_open_list := inputs.NewTree("server-open-list")
@@ -69,10 +69,10 @@ func (serverProject *ServerProject) Build() {
 	server_files_list := inputs.NewTree("server-files-list")
 	server_files_list.SuppressHierarchy = true
 	server_files_list.SuppressHeader = true
+	server_files_list.CellTruncate = inputs.TruncateEllipsis
 	server_files_list.HideRoot = true
 	server_files_list.OverflowY = inputs.OverflowAuto
 	server_files_list.MinimalChrome = true
-	server_files_list.CellTruncate = inputs.TruncateEllipsis
 	server_files_list.SetFixedSize(theme.Active().Tokens.Space(80), theme.Active().Tokens.Space(110))
 	server_files_row.AddChild(server_files_list)
 	server_files_side := inputs.NewContainer("server-files-side")

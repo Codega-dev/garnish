@@ -53,6 +53,12 @@ stop := projectfs.OnChange(func() { /* something below projectfs.Root changed */
   dies all the same, the changes since the last completed transaction are lost.
 - A file's modification time gets later with every change, even within a millisecond.
 
+- `Mount` gives out a stored copy or fails. When the browser has IndexedDB and the copy
+  cannot be read (it does not answer within 5 s, fails, or a newer version of the app wrote
+  it), the error is `ErrUnreadable`: nothing was changed, and trying again may help. An
+  empty repository in its place would look like one with nothing to lose.
+- `Erase` deletes only what this tab has read.
+
 ## Where the browser lacks something
 
 - **No IndexedDB** (some private windows): files are in memory only. `Persistent` is

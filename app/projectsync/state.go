@@ -32,6 +32,10 @@ type state struct {
 	// Head is the server's commit the folder is level with; "" when some file
 	// is behind or that is not known.
 	Head string `json:"head,omitempty"`
+	// At is a commit of the draft in which it had changed something: the newest
+	// that was seen. Once the main version contains it the draft was published. ""
+	// when none was seen.
+	At string `json:"at,omitempty"`
 	// Loaded: the project was there completely once.
 	Loaded bool `json:"loaded"`
 	// Hold is set when the draft went away: these changes (by fingerprint) wait
@@ -42,6 +46,10 @@ type state struct {
 	Main map[string]mainFile `json:"main,omitempty"`
 	// MainConflicts are what stopped the last Publish.
 	MainConflicts map[string]*mainConflict `json:"main_conflicts,omitempty"`
+	// Removals are files that the draft does not have by the person's choice, and
+	// that a merge of the main version brings back, or may have: each with the
+	// version it has then. See finishRemovals.
+	Removals map[string]string `json:"removals,omitempty"`
 }
 
 // mainFile is a file a draft changed: its version in the main version the draft
@@ -158,6 +166,9 @@ func loadState(p string) (st *state, raw []byte, err error) {
 		}
 		if st.Main == nil {
 			st.Main = map[string]mainFile{}
+		}
+		if st.Removals == nil {
+			st.Removals = map[string]string{}
 		}
 		if st.MainConflicts == nil {
 			st.MainConflicts = map[string]*mainConflict{}

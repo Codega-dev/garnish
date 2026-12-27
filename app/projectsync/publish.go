@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
+	"strings"
 )
 
 // Publish sends every change and merges the draft into the main version, which
@@ -131,9 +133,10 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 		Message: "Merge the main version"}
 	open := &UnsentError{}
 	conflicts := map[string]*mainConflict{}
-	var gone []Op
+	removals := maps.Clone(e.st.Removals)
 	size := int64(2000)
 	for _, f := range ans.Files {
+		delete(removals, f.Path)
 		mc := &mainConflict{Base: f.Base, Draft: f.Draft, Main: f.Main}
 		conflicts[f.Path] = mc
 		if was := e.st.MainConflicts[f.Path]; was != nil && was.Draft == f.Draft && was.Main == f.Main {
@@ -147,12 +150,12 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 			// Both moved it away, to different names, which are conflicts of their
 			// own. See the next case for why it is written.
 			op.Content = content[f.Base]
-			gone = append(gone, Op{Path: f.Path, Remove: true, Base: f.Base})
+			removals[f.Path] = f.Base
 		case mc.Pick == Mine && f.Draft == "":
 			// The server's merge cannot leave out a file that is gone in the draft,
 			// so it comes back with the merge and is removed after it.
 			op.Content = content[f.Main]
-			gone = append(gone, Op{Path: f.Path, Remove: true, Base: f.Main})
+			removals[f.Path] = f.Main
 			if !haveMain {
 				mc.Why = whyLarge
 			}
@@ -200,28 +203,70 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 		return &RemoteError{Op: "git.commit", Kind: ErrRefused,
 			Message: fmt.Sprintf("the %d files changed both in the draft and in the main version are too large to merge in one step", len(req.Ops))}
 	}
+	// What has to go again is known before the merge brings it: its answer, or what
+	// follows it, may be lost.
+	e.st.Removals = removals
+	if err := e.save(); err != nil {
+		return err
+	}
 	got, err := e.cfg.Remote.Commit(ctx, req)
 	if err != nil {
 		return err
 	}
-	if got.Status != Committed {
-		return nil // something moved; the next round sees what
+	if got.Status == Committed {
+		e.st.MainConflicts = map[string]*mainConflict{}
 	}
-	e.st.MainConflicts = map[string]*mainConflict{}
-	var outside []Op
-	for _, op := range gone {
-		if e.disk.scope.has(op.Path) {
-			// A deletion like any other, which the next flush sends.
-			*e.fileOf(op.Path) = fileState{Base: op.Base, Gone: true}
-		} else {
-			outside = append(outside, op)
+	return nil // or something moved; the next round sees what
+}
+
+// finishRemovals takes out of the draft what a merge of the main version brought
+// back against the person's choice (state.Removals).
+//
+// **Ensures:** with nil the draft has none of it at the commit that was looked at. A
+// removal is forgotten once it was carried out, or when somebody changed the file
+// since; while the file is not there its merge may still arrive.
+func (e *Engine) finishRemovals(ctx context.Context) error {
+	for range 5 {
+		if len(e.st.Removals) == 0 || e.st.Draft == "" {
+			return nil
+		}
+		l, err := e.cfg.Remote.List(ctx, e.st.Draft, "")
+		if errors.Is(err, ErrDraftGone) {
+			return nil // the next pull goes into it
+		}
+		if err != nil {
+			return err
+		}
+		there := map[string]string{}
+		for _, f := range l.Files {
+			there[f.Path] = f.Version
+		}
+		req := CommitRequest{Draft: e.st.Draft, ExpectHead: l.Head, Message: "Remove what this draft removed"}
+		for _, p := range sortedKeys(e.st.Removals) {
+			switch there[p] {
+			case "":
+			case e.st.Removals[p]:
+				req.Ops = append(req.Ops, Op{Path: p, Remove: true, Base: there[p]})
+			default:
+				delete(e.st.Removals, p)
+			}
+		}
+		if len(req.Ops) == 0 {
+			return e.save()
+		}
+		got, err := e.cfg.Remote.Commit(ctx, req)
+		if err != nil {
+			return err
+		}
+		if got.Status == Committed {
+			for _, op := range req.Ops {
+				delete(e.st.Removals, op.Path)
+			}
+			e.st.Head = ""
+			return e.save()
 		}
 	}
-	if err := e.save(); err != nil || len(outside) == 0 {
-		return err
-	}
-	_, err = e.cfg.Remote.Commit(ctx, CommitRequest{Draft: e.st.Draft, Ops: outside, Message: "Remove what this draft removed"})
-	return err
+	return &RemoteError{Op: "git.commit", Kind: ErrOffline, Message: "the draft changes all the time"}
 }
 
 // Resolve ends a conflict: the file becomes what it is here (Mine), or what the
@@ -230,11 +275,15 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 // draft's version or the main version's, and counts at the next Publish. It
 // blocks.
 //
+// seen is the Comparison.Seen of what the person chose from: nobody can give up a
+// version they were not shown.
+//
 // The choice stands once made, also when an error of the server follows.
 //
-// **On error:** ErrNoConflict, a *BusyError when Theirs would replace a file with
-// unsaved edits, or the Remote's.
-func (e *Engine) Resolve(ctx context.Context, path string, side Side) error {
+// **On error:** the choice was not made with ErrChangedAgain (either side is another
+// version now), ErrNoConflict, or a *BusyError: Theirs would replace a file with
+// unsaved edits, or the file is being written. Else it is the Remote's.
+func (e *Engine) Resolve(ctx context.Context, path string, side Side, seen string) error {
 	return e.do(ctx, PhaseSending, func(ctx context.Context) error {
 		if side != Mine && side != Theirs {
 			return fmt.Errorf("projectsync: no such side: %q", side)
@@ -242,19 +291,21 @@ func (e *Engine) Resolve(ctx context.Context, path string, side Side) error {
 		if err := e.settle(ctx); err != nil {
 			return err
 		}
-		f := e.st.Files[path]
-		if f == nil || f.Conflict == nil {
-			m := e.st.MainConflicts[path]
-			if m == nil {
-				return ErrNoConflict
-			}
-			m.Pick = side
+		c, err := e.standoff(path)
+		if err != nil {
+			return err
+		}
+		if c.seen() != seen {
+			return ErrChangedAgain
+		}
+		if c.main != nil {
+			c.main.Pick = side
 			return nil
 		}
-		v, known := e.disk.version(path)
-		if !known || side == Theirs && e.cfg.Busy(path) {
+		if side == Theirs && e.cfg.Busy(path) {
 			return &BusyError{Paths: []string{path}}
 		}
+		f, v := e.st.Files[path], c.mine
 		if side == Mine {
 			// What is here replaces exactly the version the person saw.
 			*f = fileState{Base: f.Conflict.Theirs, Gone: v == ""}
@@ -272,55 +323,106 @@ func (e *Engine) Resolve(ctx context.Context, path string, side Side) error {
 	})
 }
 
-// Compare returns the contents a conflict is about: where both started, mine and
-// theirs, nil for a file that is not there. It blocks.
+// standoff is a conflict as it is now, by the versions of the file.
+type standoff struct {
+	path               string
+	base, mine, theirs string
+	main               *mainConflict // nil for one with the draft
+}
+
+// standoff looks a conflict up.
 //
-// **On error:** ErrNoConflict, or the Remote's.
-func (e *Engine) Compare(ctx context.Context, path string) (base, mine, theirs []byte, err error) {
-	err = e.do(ctx, phaseLooking, func(ctx context.Context) error {
-		var vb, vm, vt string
-		if f := e.st.Files[path]; f != nil && f.Conflict != nil {
-			vb, vt = f.Base, f.Conflict.Theirs
-			if v, _ := e.disk.version(path); v != "" {
-				mine, _ = e.disk.read(path, v)
-			}
-		} else if m := e.st.MainConflicts[path]; m != nil {
-			vb, vm, vt = m.Base, m.Draft, m.Main
-		} else {
-			return ErrNoConflict
+// **Requires:** the folder was scanned just now.
+// **On error:** ErrNoConflict, or a *BusyError while the file is being written.
+func (e *Engine) standoff(path string) (standoff, error) {
+	if f := e.st.Files[path]; f != nil && f.Conflict != nil {
+		v, known := e.disk.version(path)
+		if !known {
+			return standoff{}, &BusyError{Paths: []string{path}}
 		}
-		var ask []string
-		for _, v := range []string{vb, vm, vt} {
-			if v != "" {
-				ask = append(ask, v)
-			}
+		return standoff{path: path, base: f.Base, mine: v, theirs: f.Conflict.Theirs}, nil
+	}
+	if m := e.st.MainConflicts[path]; m != nil {
+		return standoff{path, m.Base, m.Draft, m.Main, m}, nil
+	}
+	return standoff{}, ErrNoConflict
+}
+
+// seen is Comparison.Seen.
+func (c standoff) seen() string {
+	return Version(fmt.Appendf(nil, "%v %q %q %q %q", c.main != nil, c.path, c.base, c.mine, c.theirs))
+}
+
+// Comparison is a conflict to choose a side in: where both started, mine and
+// theirs. Each is nil for a file that is not there, or cannot be had from the server
+// (Conflict.Why).
+type Comparison struct {
+	Base, Mine, Theirs []byte
+	// Seen stands for exactly these versions. It is what Resolve wants.
+	Seen string
+}
+
+// Compare returns what a conflict is about, to be shown before Resolve. It blocks.
+//
+// **On error:** ErrNoConflict, a *BusyError while the file is being written, or the
+// Remote's.
+func (e *Engine) Compare(ctx context.Context, path string) (Comparison, error) {
+	var out Comparison
+	err := e.do(ctx, phaseLooking, func(ctx context.Context) error {
+		if err := e.settle(ctx); err != nil {
+			return err
 		}
-		return readAll(ctx, e.cfg.Remote, ask, func(c Contents) error {
-			for v, b := range c.Files {
-				if v == vb {
-					base = b
+		c, err := e.standoff(path)
+		if err != nil {
+			return err
+		}
+		out.Seen = c.seen()
+		need := map[string]bool{c.base: true, c.theirs: true}
+		if c.main != nil {
+			need[c.mine] = true
+		} else if c.mine != "" {
+			b, same := e.disk.read(path, c.mine)
+			if !same {
+				return &BusyError{Paths: []string{path}}
+			}
+			out.Mine = b
+		}
+		delete(need, "")
+		return readAll(ctx, e.cfg.Remote, sortedKeys(need), func(got Contents) error {
+			for v, b := range got.Files {
+				if v == c.base {
+					out.Base = b
 				}
-				if v == vm {
-					mine = b
+				if v == c.theirs {
+					out.Theirs = b
 				}
-				if v == vt {
-					theirs = b
+				if c.main != nil && v == c.mine {
+					out.Mine = b
 				}
 			}
 			return nil
 		})
 	})
-	return base, mine, theirs, err
+	if err != nil {
+		return Comparison{}, err
+	}
+	return out, nil
 }
 
-// ResolveMissing answers for the files in Status.Missing: with deleted they are
-// deleted on the server too, else they are loaded again. It blocks.
-func (e *Engine) ResolveMissing(ctx context.Context, deleted bool) error {
+// ResolveMissing answers for files of Status.Missing: with deleted they are deleted
+// on the server too, else they are loaded again. Of paths, those the person was
+// shown, it leaves out what is no longer missing; what else is missing still waits
+// for an answer. A file that others changed since is not deleted but becomes a
+// conflict. It blocks.
+func (e *Engine) ResolveMissing(ctx context.Context, paths []string, deleted bool) error {
 	return e.do(ctx, PhaseSending, func(ctx context.Context) error {
 		if err := e.settle(ctx); err != nil {
 			return err
 		}
 		for _, p := range e.changes().missing {
+			if !slices.Contains(paths, p) {
+				continue
+			}
 			f := e.fileOf(p)
 			if f.Lost = false; deleted {
 				f.Gone = true
@@ -369,31 +471,126 @@ func (e *Engine) SwitchDraft(ctx context.Context, draft string) error {
 	})
 }
 
+// Discard is what DiscardDraft gives up.
+type Discard struct {
+	Draft string // which is deleted for everybody; "" for none
+	// Files have changes that are given up, in the draft or only here, by path.
+	Files []string
+	// Seen stands for exactly these changes. It is what DiscardDraft wants.
+	Seen string
+}
+
+// PreviewDiscard tells what DiscardDraft gives up now, to be shown before it. It
+// blocks.
+//
+// **On error:** the Remote's.
+func (e *Engine) PreviewDiscard(ctx context.Context) (Discard, error) {
+	var out Discard
+	err := e.do(ctx, phaseLooking, func(ctx context.Context) (err error) {
+		out, _, err = e.toDiscard(ctx)
+		return err
+	})
+	return out, err
+}
+
+// toDiscard is PreviewDiscard, with the draft's commit. A draft that is gone already
+// is left first: its changes are ones of this folder then.
+//
+// **Ensures:** Seen names the changes by what they make of each file, and not whether
+// they have been sent: a change that this engine sends meanwhile is still the one
+// that was shown.
+func (e *Engine) toDiscard(ctx context.Context) (Discard, string, error) {
+	if err := e.findNewDraft(ctx); err != nil {
+		return Discard{}, "", err
+	}
+	head := ""
+	drafted := map[string]string{}
+	for try := 0; e.st.Draft != ""; try++ {
+		l, err := e.cfg.Remote.List(ctx, e.st.Draft, "go.")
+		var cs []DraftChange
+		if err == nil && l.Head == head {
+			break // drafted is what this commit changed
+		}
+		if err == nil && try == 5 {
+			err = &RemoteError{Op: "git.ls", Kind: ErrOffline, Message: "the draft changes all the time"}
+		}
+		if err == nil {
+			cs, err = e.cfg.Remote.Changes(ctx, e.st.Draft)
+		}
+		if errors.Is(err, ErrDraftGone) {
+			head, drafted = "", map[string]string{}
+			err = e.scan()
+			if err == nil {
+				err = e.draftGone(ctx, ErrDraftGone)
+			}
+		}
+		if err != nil {
+			return Discard{}, "", err
+		}
+		if e.st.Draft == "" {
+			break
+		}
+		head, drafted = l.Head, map[string]string{}
+		for _, c := range cs {
+			drafted[c.Path] = c.New
+		}
+	}
+	// The calls took their time; what was saved meanwhile is one of the changes.
+	if err := e.settle(ctx); err != nil {
+		return Discard{}, "", err
+	}
+	made := maps.Clone(drafted)
+	for _, p := range e.changes().waiting {
+		v, known := e.disk.version(p)
+		if !known {
+			continue // it stays
+		}
+		if theirs, ok := drafted[p]; ok && theirs != e.fileOf(p).Base && theirs != v {
+			v += " " + theirs // two changes
+		}
+		made[p] = v
+	}
+	var sb strings.Builder
+	for _, p := range sortedKeys(made) {
+		fmt.Fprintf(&sb, "%q %q\n", p, made[p])
+	}
+	return Discard{Draft: e.st.Draft, Files: sortedKeys(made), Seen: Version([]byte(sb.String())) + " " + e.st.Draft}, head, nil
+}
+
 // DiscardDraft deletes the draft on the server and makes the folder the main
 // version again. All of the draft's changes and those not sent yet are given up,
 // except files saved after the call began. Without a draft it gives up what was
 // not sent. Files a .gitignore excludes stay. It blocks.
 //
-// **On error:** a *BusyError, or the Remote's: when the draft could not be
-// deleted nothing changed here. When only the answer was lost, the draft turns
-// out gone and its changes are held; discard again to give them up.
-func (e *Engine) DiscardDraft(ctx context.Context) error {
+// seen is the Discard.Seen of what the person agreed to lose.
+//
+// **On error:** nothing was given up with ErrChangedAgain (there are other changes
+// now, of this person's or of somebody else's) or a *BusyError. Else it is the
+// Remote's: when the draft could not be deleted nothing changed here. When only the
+// answer was lost, the draft turns out gone and its changes are held; discard again
+// to give them up.
+func (e *Engine) DiscardDraft(ctx context.Context, seen string) error {
 	return e.do(ctx, PhaseFetching, func(ctx context.Context) error {
-		if err := e.settle(ctx); err != nil {
+		if err := e.noneBusy(); err != nil {
 			return err
+		}
+		now, head, err := e.toDiscard(ctx)
+		if err != nil {
+			return err
+		}
+		what, draft, _ := strings.Cut(seen, " ")
+		if !strings.HasPrefix(now.Seen, what+" ") || what == "" || now.Draft != "" && now.Draft != draft {
+			return ErrChangedAgain
 		}
 		if err := e.noneBusy(); err != nil {
 			return err
 		}
-		if err := e.findNewDraft(ctx); err != nil {
-			return err
-		}
-		if e.st.Draft == "" {
+		if now.Draft == "" {
 			// Is the server there? Else the old files could not be had back.
 			if _, err := e.cfg.Remote.List(ctx, "", "go."); err != nil {
 				return err
 			}
-		} else if err := e.cfg.Remote.DeleteDraft(ctx, e.st.Draft); err != nil && !errors.Is(err, ErrDraftGone) {
+		} else if err := e.cfg.Remote.DeleteDraft(ctx, now.Draft, head); err != nil && !errors.Is(err, ErrDraftGone) {
 			return err
 		}
 		for _, p := range e.paths(nil) {

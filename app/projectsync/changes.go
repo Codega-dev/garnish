@@ -193,25 +193,53 @@ func (e *Engine) changes() *changeSet {
 
 // holdMoves keeps back the removal of a file that moved to where it cannot be sent
 // now (a conflict, say), and what replaces it in its old place: the server would have
-// it nowhere.
+// it nowhere. A file may have been edited since it moved, and then nothing tells where
+// it came from: so no removal goes out while some new file waits for its turn or for an
+// answer (one that never can be sent, being too large, would hold them for good).
+//
+// Where a .gitignore keeps the new place from the server for good, the person is asked
+// whether the file is to go (Status.Missing).
 func (e *Engine) holdMoves(c *changeSet) {
-	sent, held := map[string]bool{}, map[string]string{}
+	sent, held, ignored := map[string]bool{}, map[string]string{}, map[string]string{}
 	for _, ch := range c.send {
 		sent[ch.path] = true
 	}
+	newFile := "" // that waits
 	for _, p := range c.waiting {
-		if v, _ := e.disk.version(p); v != "" && !sent[p] {
-			held[v] = p
+		v, known := e.disk.version(p)
+		if known && v == "" || sent[p] {
+			continue
+		}
+		held[v] = p
+		never := slices.ContainsFunc(c.unsendable, func(n FileNote) bool { return n.Path == p })
+		if f := e.st.Files[p]; !never && (f == nil || f.Base == "") {
+			newFile = p
+		}
+	}
+	delete(held, "")
+	for _, p := range c.ignored {
+		if v, _ := e.disk.version(p); v != "" {
+			ignored[v] = p
 		}
 	}
 	c.send = slices.DeleteFunc(c.send, func(ch change) bool {
-		to := held[ch.base]
-		if to == "" {
+		if to := held[ch.base]; to != "" {
+			c.why[ch.path] = "it moved to " + to + ", which has to be sent first"
+			return true
+		}
+		if ch.version == "" && newFile != "" {
+			c.why[ch.path] = "it may have moved to " + newFile + ", which has to be sent first"
+			return true
+		}
+		to := ignored[ch.base]
+		if f := e.st.Files[ch.path]; to == "" || ch.version != "" || f != nil && f.Gone {
 			return false
 		}
-		c.why[ch.path] = "it moved to " + to + ", which has to be sent first"
+		c.why[ch.path] = "it moved to " + to + ", which a .gitignore keeps from the server"
+		c.missing = append(c.missing, ch.path)
 		return true
 	})
+	slices.Sort(c.missing)
 }
 
 // any reports whether there is any file in the folder.

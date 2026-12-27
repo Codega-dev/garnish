@@ -320,11 +320,12 @@ func (h *Host) unsent() Kept {
 		if o != nil && folder == o.Folder {
 			continue
 		}
-		files, err := projectsync.Unsent(h.syncConfig(folder))
+		waiting, ignored, err := projectsync.Unsent(h.syncConfig(folder))
 		if err != nil {
 			k.Changes++
 		}
-		k.Changes += len(files)
+		k.Changes += len(waiting)
+		k.Ignored = append(k.Ignored, ignored...)
 	}
 	for _, yes := range unknown {
 		if yes {

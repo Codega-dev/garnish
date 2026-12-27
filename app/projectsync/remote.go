@@ -7,7 +7,7 @@ import (
 )
 
 // What can go wrong between here and the server. Every error a Remote returns
-// matches one of these (errors.Is), or is the context's.
+// matches one of these or ErrChangedAgain (errors.Is), or is the context's.
 var (
 	// ErrOffline: no answer came. The request may still have been carried out.
 	ErrOffline = errors.New("the server cannot be reached")
@@ -62,8 +62,20 @@ type Remote interface {
 	Commit(ctx context.Context, req CommitRequest) (CommitAnswer, error)
 	// Drafts lists the drafts.
 	Drafts(ctx context.Context) ([]Draft, error)
-	// DeleteDraft discards a draft.
-	DeleteDraft(ctx context.Context, draft string) error
+	// DeleteDraft discards a draft if it is still at head.
+	//
+	// **On error:** nothing was deleted with ErrChangedAgain (the draft, or the
+	// copy of it where the server keeps its repository, is at another commit;
+	// asking again at once is no use), nor with ErrTooOld (the server knows no
+	// such condition) or ErrDenied.
+	DeleteDraft(ctx context.Context, draft, head string) error
+	// Contains reports whether the main version has a commit in its history: a
+	// draft's commit is there once the draft was published. It costs the server a
+	// fetch, so it is not for asking again and again.
+	//
+	// **On error:** ErrTooOld or ErrDenied from a server that cannot tell. No error
+	// means no.
+	Contains(ctx context.Context, commit string) (bool, error)
 	// Publish merges a draft into the main version and deletes it, if the
 	// draft is still at head.
 	Publish(ctx context.Context, draft, head, message string) (PublishAnswer, error)

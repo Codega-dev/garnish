@@ -42,9 +42,11 @@ type web struct {
 	noStore atomic.Bool // the browser does not store files, as in a private window
 	// otherTab: another tab of the browser has the copy
 	otherTab atomic.Bool
-	revoked  atomic.Value // the key that the server no longer takes
-	d        *Designer
-	files    *files.MemFS // what the Files page of each shell shows, nil for nothing
+	// unreadable: the browser has the copy, but cannot read it
+	unreadable atomic.Bool
+	revoked    atomic.Value // the key that the server no longer takes
+	d          *Designer
+	files      *files.MemFS // what the Files page of each shell shows, nil for nothing
 }
 
 // firstFiles are the files on the server at the start.
@@ -143,6 +145,9 @@ func (w *web) storage(root string) serverproject.Storage {
 		Mount: func(_ context.Context, user string) error {
 			if w.otherTab.Load() {
 				return projectfs.ErrOtherTab
+			}
+			if w.unreadable.Load() {
+				return projectfs.ErrUnreadable
 			}
 			who = user
 			_ = os.Remove(root)
@@ -270,6 +275,7 @@ func TestServerProject(t *testing.T) {
 		{"FromSignInToPublish", fromSignInToPublish},
 		{"SaveThatClashes", saveThatClashes},
 		{"ConflictWithTheMainVersion", conflictWithTheMainVersion},
+		{"ConflictThatChanges", conflictThatChanges},
 		{"IgnoredPage", ignoredPage},
 		{"RestoresThePlaceUnlessLinked", restoresThePlaceUnlessLinked},
 		{"FirstOpenHasOnlyItsOwnPages", firstOpenHasOnlyItsOwnPages},
@@ -486,14 +492,86 @@ func conflictWithTheMainVersion(t *testing.T, w *web) {
 			t.Errorf("%s came after the dialog was open and has no room: %+v", id, b)
 		}
 	}
-	if text := string(w.server.filed.theirs); !strings.Contains(text, `"Theirs"`) || w.server.row().conflict != entryPage {
-		t.Errorf("shows %q of %q", text, w.server.row().conflict)
+	if text := string(w.server.filed.versions.Theirs); !strings.Contains(text, `"Theirs"`) || w.server.row().conflict.Path != entryPage {
+		t.Errorf("shows %q of %q", text, w.server.row().conflict.Path)
 	}
 	w.server.settle(true)
 	w.bar("Saved to draft")
 	w.choose("Publish…")
 	w.server.button("server-ask-ok").TriggerClick()
 	w.until("it is published", w.has("", `"Mine"`))
+}
+
+// Somebody goes on changing the file while the person looks at the conflict: they choose
+// between the versions that are there, or nothing happens.
+func conflictThatChanges(t *testing.T, w *web) {
+	w.openLab()
+	page := w.omni.Files("")[entryPage]
+	w.edit(homeLabel, "Mine")
+	w.save()
+	w.bar("Saved to draft")
+	draft := w.draft()
+	w.omni.Offline(true)
+	w.edit(homeLabel, "Mine again")
+	w.save()
+	w.bar("1 change waiting")
+	w.omni.Offline(false)
+	push := func(text string) { w.omni.Push(draft, theirs(page, "Welcome to your new project", text)) }
+	push("Theirs")
+	w.server.host.Focused()
+	w.bar("1 conflict")
+	w.choose("Settle conflicts…")
+	mine, their := w.server.button("server-files-mine"), w.server.button("server-files-theirs")
+	if mine.Enabled || their.Enabled {
+		t.Error("there is a choice before the versions are there")
+	}
+	note := func() string { return w.server.find("server-files-note").(*inputs.Label).Text }
+	sees := func(text string) {
+		t.Helper()
+		w.until("the version "+text, func() bool {
+			return w.server.filed.loaded && strings.Contains(string(w.server.filed.versions.Theirs), `"`+text+`"`) && mine.Enabled && their.Enabled
+		})
+	}
+	sees("Theirs")
+	if strings.Contains(note(), "again") {
+		t.Errorf("at first it says %q", note())
+	}
+	push("Theirs too")
+	w.server.host.Focused()
+	sees("Theirs too")
+	if !strings.Contains(note(), "changed again") {
+		t.Errorf("then it says %q", note())
+	}
+
+	// The choice comes before the dialog has heard of the third version.
+	was := w.server.row().conflict.Theirs
+	push("Theirs at last")
+	w.server.host.Focused()
+	testwait.Until(t, 20*time.Second, "the engine to see it", func() bool {
+		c := w.server.state().Sync.Conflicts
+		return len(c) == 1 && c[0].Theirs != was
+	})
+	mine.TriggerClick()
+	sees("Theirs at last")
+	if !strings.Contains(note(), "changed again") || !w.has(draft, `"Theirs at last"`)() {
+		t.Errorf("after the choice it says %q", note())
+	}
+	mine.TriggerClick()
+	w.until("mine on the server", w.has(draft, `"Mine again"`))
+	w.until("the dialog to close", func() bool { return !w.server.dialog("server-files-dialog").IsOpen() })
+}
+
+// A version that is not there is not taken for one that cannot be shown.
+func TestVersionText(t *testing.T) {
+	for _, c := range []struct {
+		file []byte
+		id   string
+		want string
+	}{{nil, "", "deleted"}, {nil, "v1", "too large"}, {[]byte("x"), "v1", "text"}} {
+		if got := versionText(c.file, c.id, "text"); !strings.Contains(got, c.want) {
+			t.Errorf("%q, %q: %q, want %q", c.file, c.id, got, c.want)
+		}
+	}
 }
 
 // A page that a .gitignore excludes stays in this browser. The note of the save says so, and
@@ -686,6 +764,27 @@ func newOnTheServer(t *testing.T, w *web) {
 	if body := core.FindByID(ask, "server-ask-body").(*inputs.Label).Text; !strings.Contains(body, "fresh/") || !strings.Contains(body, "cannot be undone") {
 		t.Errorf("asks %q", body)
 	}
+
+	// What somebody else adds to the draft is not discarded before the person has seen it.
+	w.omni.Push(w.draft(), map[string]string{"fresh/pages/later.go": "package pages\n"})
+	w.server.button("server-ask-ok").TriggerClick()
+	w.until("the question about that too", func() bool {
+		return ask.IsOpen() && strings.Contains(core.FindByID(ask, "server-ask-body").(*inputs.Label).Text, "Something changed since you were asked")
+	})
+	if w.omni.Files(w.draft())["fresh/pages/later.go"] == "" {
+		t.Error("it is gone already")
+	}
+	w.omni.Fail(func(op, _ string) (int, string, string) {
+		if op == "git.worktrees.delete" {
+			return 403, "", "not authorized"
+		}
+		return 0, "", ""
+	})
+	w.server.button("server-ask-ok").TriggerClick()
+	w.until("the refusal", func() bool {
+		return strings.Contains(w.server.find("server-ask-error").(*inputs.Label).Text, "Nothing was discarded. Your account may not")
+	})
+	w.omni.Fail(nil)
 	w.server.button("server-ask-ok").TriggerClick()
 	w.until("the draft is gone", func() bool { return len(w.omni.Drafts()) == 0 && !ask.IsOpen() })
 }
@@ -808,7 +907,7 @@ func TestFileRows(t *testing.T) {
 		Ignored:    []string{"h"},
 	}) {
 		row := r.label
-		if r.conflict != "" || r.missing {
+		if r.asks() {
 			row += "?" // it asks
 		}
 		if strings.Contains(r.note, "published") {

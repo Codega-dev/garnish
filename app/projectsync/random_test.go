@@ -27,10 +27,16 @@ var (
 // come late, files are saved at any moment of a call, tabs hold unsaved edits,
 // and the program stops anywhere and starts again from its state file.
 //
+// They also move files to where a .gitignore keeps them from the server, sign out,
+// which erases the folder if nothing in it is only there, come to a disk that cannot
+// be read for a while or that has gone back to an older moment, and look at a
+// conflict or at what a discard loses while somebody else goes on.
+//
 // Every line anybody writes carries a mark of its own. A mark may only be
 // missing from the end result if somebody removed it who had it before them:
 // by deleting the line or the file, by choosing the other side of a conflict or
-// by discarding a draft.
+// by discarding a draft. What they had before them is what Compare and PreviewDiscard
+// showed.
 func TestRandomHistories(t *testing.T) {
 	n := int64(*seeds)
 	if testing.Short() {
@@ -46,15 +52,16 @@ func TestRandomHistories(t *testing.T) {
 	}
 }
 
-// Histories that once lost a line. What a seed plays changes with the engine, so
-// each has a test of its own too: TestLostFolder_WithAConflict,
-// TestLostFolder_ThenTheState, TestMoveOntoAConflict and
-// TestLostFolder_ItsPlaceIsEmptiedAgain.
+// Histories that once lost a line. What a seed plays changes with the engine and with
+// this test, so each has a test of its own too, and those from before the last change
+// of the latter are not here any more: TestLostFolder_WithAConflict,
+// TestLostFolder_ThenTheState, TestLostFolder_ItsPlaceIsEmptiedAgain,
+// TestLostFolder_ThenTheDraftOfAMove and TestMoveOntoAConflict.
 func TestRandomHistories_ThatFailed(t *testing.T) {
 	for _, h := range []struct {
 		seed   int64
 		losses float64
-	}{{104, 0}, {907, 0}, {20466, lossesOften}, {20488, lossesOften}, {50163, 0}, {61721, lossesOften}} {
+	}{} {
 		t.Run(fmt.Sprint(h.seed), func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, h.seed, fakeWorld)
@@ -107,7 +114,10 @@ type person struct {
 	tabs    map[string]string // files open with unsaved edits, as they were opened
 	stopped error             // set once the program has stopped in the middle of something
 	inCall  bool
-	swaps   string // the file being replaced right now
+	swaps   string            // the file being replaced right now
+	agreed  string            // what they were shown of a draft that they are discarding
+	hid     map[string]string // where an ignored file was moved from, while nothing else is there
+	older   string            // a copy of the folder and the state from an older moment, "" for none
 }
 
 var markRE = regexp.MustCompile(`m[0-9]+m`)
@@ -124,12 +134,13 @@ func marksIn(s string) map[string]bool {
 func fakeWorld(start map[string]string, rnd *rand.Rand) server {
 	r := newFakeRepo(start)
 	r.budget = 100 + rnd.Intn(400)
+	r.old = rnd.Intn(4) == 0
 	return fakeServer{r}
 }
 
 func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand) server) *world {
 	w := &world{t: t, rnd: rand.New(rand.NewSource(seed)), live: map[string]bool{}, clock: time.Now().Add(time.Hour).Truncate(time.Second)}
-	start := map[string]string{"go.mod": "module x\n", "app/garnish.json": "{}\n", "elsewhere/x": "x\n"}
+	start := map[string]string{"go.mod": "module x\n", "app/garnish.json": "{}\n", "elsewhere/x": "x\n", "app/.gitignore": "*.local\n"}
 	for i := range 4 {
 		start[fmt.Sprintf("app/f%d.txt", i)] = w.lines(6)
 	}
@@ -137,7 +148,7 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 	start["app/pic.bin"] = "\x00" + w.line()
 	w.repo = serve(start, w.rnd)
 	for i := range 2 + w.rnd.Intn(2) {
-		p := &person{client: clientOf(t, w.repo, "app"), w: w, name: string(rune('A' + i)), tabs: map[string]string{}}
+		p := &person{client: clientOf(t, w.repo, "app"), w: w, name: string(rune('A' + i)), tabs: map[string]string{}, hid: map[string]string{}}
 		p.cfg.Swap = func(tmp, path string, old fs.FileInfo) (bool, error) {
 			p.swaps = path
 			p.saveSometimes(0.1)
@@ -162,10 +173,10 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 			return []fault{lostAsked, lostAnswer, lateAsked}[w.rnd.Intn(3)]
 		}
 		p.remote.log = func(format string, args ...any) { w.log(p.name+": "+format, args...) }
-		// A draft is deleted as it is when the request arrives: the server knows
-		// no condition for it.
-		p.remote.atDelete = func(draft string) {
-			w.giveUp(join(w.repo.files(draft)), join(w.repo.files("")))
+		// A request may arrive late, but it is about what they agreed to then.
+		p.remote.atDelete = func() func() {
+			agreed := p.agreed
+			return func() { w.giveUp(agreed, join(w.repo.files(""))) }
 		}
 		p.start()
 		w.people = append(w.people, p)
@@ -277,16 +288,23 @@ func (p *person) saveSometimes(chance float64) {
 // put saves a file as an editor does, at a time of its own.
 func (p *person) put(path, text string) {
 	p.write(path, text)
+	p.takes(path)
 	p.w.clock = p.w.clock.Add(time.Second) // what js/wasm can set
 	if err := os.Chtimes(p.path(path), p.w.clock, p.w.clock); err != nil {
 		p.t.Fatal(err)
 	}
 }
 
+// takes notes that a file was made at path, or moved there.
+func (p *person) takes(path string) {
+	maps.DeleteFunc(p.hid, func(_, from string) bool { return from == path })
+}
+
 func (p *person) mine() []string {
 	var out []string
 	for f := range p.files() {
-		if strings.HasPrefix(f, "app/") && f != "app/garnish.json" && !strings.Contains(f, tempPrefix) {
+		if strings.HasPrefix(f, "app/") && f != "app/garnish.json" && f != "app/.gitignore" &&
+			!strings.HasSuffix(f, ".local") && !strings.Contains(f, tempPrefix) {
 			out = append(out, f)
 		}
 	}
@@ -357,6 +375,7 @@ func (p *person) edit() {
 		if err := os.Rename(p.path(f), p.path(to)); err != nil {
 			p.t.Fatal(err)
 		}
+		p.takes(to)
 		w.log("%s: moves %s to %s", p.name, f, to)
 	case k == 2:
 		to := fmt.Sprintf("app/new/n%d.txt", w.rnd.Intn(4))
@@ -365,6 +384,22 @@ func (p *person) edit() {
 		}
 		p.put(to, w.lines(3))
 		w.log("%s: makes %s", p.name, to)
+	case k == 6:
+		from, to := f, fmt.Sprintf("app/keep%d.local", w.rnd.Intn(2))
+		if _, there := files[to]; there {
+			from, to = to, fmt.Sprintf("app/moved%d.txt", w.rnd.Intn(5))
+		}
+		if _, there := files[to]; there || strings.HasSuffix(f, ".bin") {
+			return
+		}
+		if err := os.Rename(p.path(from), p.path(to)); err != nil {
+			p.t.Fatal(err)
+		}
+		p.takes(to)
+		if delete(p.hid, from); from == f {
+			p.hid[to] = from
+		}
+		w.log("%s: moves %s to %s", p.name, from, to)
 	case k <= 5 && p.path(f) == p.swaps:
 		// Busy has been asked already. The app has to merge then, see OnFiles.
 	case k <= 5:
@@ -376,10 +411,170 @@ func (p *person) edit() {
 	}
 }
 
-// draftOnly allows everything a draft and p's folder have beyond the main
-// version to be missing.
-func (p *person) draftOnly(draft string) {
-	p.w.giveUp(join(p.w.repo.files(draft))+join(p.files()), join(p.w.repo.files("")))
+// discard gives up what PreviewDiscard shows.
+func (p *person) discard() error {
+	w := p.w
+	shown, err := p.e.PreviewDiscard(bg)
+	if err != nil {
+		return err
+	}
+	there, here := w.repo.files(shown.Draft), p.files()
+	agreed := ""
+	for _, f := range shown.Files {
+		agreed += there[f] + "\n" + here[f] + "\n"
+	}
+	w.log("%s: is shown what a discard of %q loses: %v", p.name, shown.Draft, shown.Files)
+	p.meanwhile()
+	if p.stopped != nil {
+		return p.stopped
+	}
+	p.agreed = agreed
+	err = p.e.DiscardDraft(bg, shown.Seen)
+	p.agreed = ""
+	var busy *BusyError
+	if !errors.Is(err, ErrChangedAgain) && !errors.Is(err, ErrTooOld) && !errors.As(err, &busy) &&
+		(shown.Draft == "" || !slices.Contains(w.repo.ids(), shown.Draft)) {
+		w.giveUp(agreed, join(w.repo.files("")))
+	}
+	return err
+}
+
+// meanwhile is what somebody does, this person too, while they look at a question.
+func (p *person) meanwhile() {
+	w := p.w
+	if w.calm || w.rnd.Intn(2) == 0 {
+		return
+	}
+	q := w.people[w.rnd.Intn(len(w.people))]
+	if q.e == nil || q.stopped != nil {
+		return
+	}
+	q.edit()
+	what, err := "nothing", error(nil)
+	switch w.rnd.Intn(5) {
+	case 0:
+	case 1:
+		what, err = "pull", q.e.Pull(bg)
+	case 2:
+		what, err = "publish", q.e.Publish(bg, "")
+	default:
+		what, err = "flush", q.e.Flush(bg)
+	}
+	w.log("%s: meanwhile, %s: %v", q.name, what, err)
+	if q != p && q.stopped != nil {
+		q.start()
+	}
+}
+
+// signOut erases the folder and the state, unless something is only there.
+func (p *person) signOut() {
+	err := p.e.Flush(bg)
+	if p.stopped != nil {
+		return
+	}
+	p.close()
+	waiting, ignored, uerr := Unsent(p.cfg)
+	p.w.log("%s: signs out: %v; unsent %v, ignored %v, %v", p.name, err, waiting, ignored, uerr)
+	if uerr != nil {
+		p.w.failf("%s: Unsent: %v", p.name, uerr)
+	}
+	if len(waiting) == 0 && len(ignored) == 0 {
+		for _, f := range []string{p.cfg.Root, p.cfg.State, p.cfg.State + ".bak"} {
+			if err := os.RemoveAll(f); err != nil {
+				p.t.Fatal(err)
+			}
+		}
+		p.w.log("%s: erases the folder", p.name)
+	}
+}
+
+// unreadable has the disk refuse to read the state, or some file, for a while. That is
+// not the same as nothing being there.
+func (p *person) unreadable() {
+	p.close()
+	p.tabs = map[string]string{}
+	hidden, state := p.cfg.State, true
+	if all := p.mine(); len(all) > 0 && p.w.rnd.Intn(2) == 0 {
+		hidden, state = p.path(all[p.w.rnd.Intn(len(all))]), false
+	}
+	p.w.log("%s: cannot read %s", p.name, filepath.Base(hidden))
+	info, err := os.Stat(hidden)
+	if err != nil {
+		return // there is no state yet
+	}
+	if err := os.Chmod(hidden, 0); err != nil {
+		p.t.Fatal(err)
+	}
+	p.inCall = true // nobody can edit
+	if state {
+		if _, _, err := Unsent(p.cfg); err == nil {
+			p.w.failf("%s: a state that cannot be read passes for one with nothing unsent", p.name)
+		}
+		if err := p.tryOpen(); err == nil {
+			p.w.failf("%s: opened without the state, which cannot be read", p.name)
+		}
+	} else if p.tryOpen() == nil {
+		p.w.log("%s: flush: %v", p.name, p.e.Flush(bg))
+		p.w.log("%s: pull: %v", p.name, p.e.Pull(bg))
+	}
+	p.inCall = false
+	p.close()
+	if err := os.Chmod(hidden, info.Mode()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		p.t.Fatal(err)
+	}
+}
+
+// remember copies the folder and the state as they are now.
+func (p *person) remember() {
+	p.older = p.t.TempDir()
+	for from, to := range p.kept() {
+		copyTree(p.t, from, to)
+	}
+	p.w.log("%s: this moment is kept", p.name)
+}
+
+// kept is where the parts of the copy in older come from.
+func (p *person) kept() map[string]string {
+	return map[string]string{p.cfg.Root: filepath.Join(p.older, "root"), p.cfg.State: filepath.Join(p.older, "state"),
+		p.cfg.State + ".bak": filepath.Join(p.older, "bak")}
+}
+
+// goBack brings the folder and the state back to the moment that was kept. What was
+// written since and not sent is lost, and nothing else.
+func (p *person) goBack() {
+	if p.older == "" {
+		return
+	}
+	p.close()
+	p.tabs = map[string]string{}
+	now := p.files()
+	for from, to := range p.kept() {
+		if err := os.RemoveAll(from); err != nil {
+			p.t.Fatal(err)
+		}
+		copyTree(p.t, to, from)
+	}
+	p.loses(now, p.files())
+	p.w.log("%s: the disk goes back to the moment that was kept", p.name)
+}
+
+// copyTree copies a file or a folder, if it is there.
+func copyTree(t testing.TB, from, to string) {
+	info, err := os.Stat(from)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err == nil && info.IsDir() {
+		err = os.CopyFS(to, os.DirFS(from))
+	} else if err == nil {
+		var b []byte
+		if b, err = os.ReadFile(from); err == nil {
+			err = os.WriteFile(to, b, 0o600)
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func join(files map[string]string) string {
@@ -392,36 +587,50 @@ func (p *person) resolve() {
 		if _, open := p.tabs[c.Path]; open {
 			continue
 		}
-		_, mine, theirs, err := p.e.Compare(bg, c.Path)
+		shown, err := p.e.Compare(bg, c.Path)
 		if err != nil {
 			continue
 		}
-		if !c.Main { // Compare took its time; the choice is about what is here now
-			mine = []byte(p.files()[c.Path])
+		p.meanwhile()
+		if p.stopped != nil {
+			return
 		}
 		side := Mine
 		if p.w.rnd.Intn(2) == 0 {
 			side = Theirs
-			p.w.giveUp(string(mine), string(theirs))
-		} else {
-			// Choosing mine also undoes what theirs kept and mine had removed.
-			p.w.giveUp(string(theirs), string(mine))
 		}
-		err = p.e.Resolve(bg, c.Path, side)
+		err = p.e.Resolve(bg, c.Path, side, shown.Seen)
 		p.w.log("%s: resolves %s (%s) as %s: %v", p.name, c.Path, c.Why, side, err)
+		var busy *BusyError
+		switch {
+		case errors.Is(err, ErrChangedAgain), errors.Is(err, ErrNoConflict), errors.As(err, &busy):
+			// Nothing was given up.
+		case side == Theirs:
+			p.w.giveUp(string(shown.Mine), string(shown.Theirs))
+		default:
+			// Choosing mine also undoes what theirs kept and mine had removed.
+			p.w.giveUp(string(shown.Theirs), string(shown.Mine))
+		}
 		if p.stopped != nil {
 			return
 		}
 	}
 	if m := p.e.Status().Missing; len(m) > 0 {
+		p.meanwhile()
+		if p.stopped != nil {
+			return
+		}
 		deleted := p.w.rnd.Intn(2) == 0
 		if deleted {
 			there := p.w.repo.files(p.e.Status().Draft)
 			for _, f := range m {
-				p.w.giveUp(there[f], "")
+				// Another version than the one this folder had is not deleted.
+				if st := p.e.st.Files[f]; st != nil && st.Base == Version([]byte(there[f])) {
+					p.w.giveUp(there[f], "")
+				}
 			}
 		}
-		err := p.e.ResolveMissing(bg, deleted)
+		err := p.e.ResolveMissing(bg, m, deleted)
 		p.w.log("%s: says of %v that it deleted them: %v: %v", p.name, m, deleted, err)
 	}
 }
@@ -430,6 +639,20 @@ func (p *person) step() {
 	w := p.w
 	if w.losses > 0 && w.rnd.Float64() < w.losses {
 		p.lose()
+		return
+	}
+	switch w.rnd.Intn(80) {
+	case 0, 1:
+		p.signOut()
+		return
+	case 2:
+		p.unreadable()
+		return
+	case 3:
+		p.remember()
+		return
+	case 4:
+		p.goBack()
 		return
 	}
 	k := w.rnd.Intn(100)
@@ -452,8 +675,7 @@ func (p *person) step() {
 		to := ids[w.rnd.Intn(len(ids))]
 		what, err = "switch to "+to, p.e.SwitchDraft(bg, to)
 	case k < 94:
-		p.draftOnly(p.e.Status().Draft)
-		what, err = "discard "+p.e.Status().Draft, p.e.DiscardDraft(bg)
+		what, err = "discard "+p.e.Status().Draft, p.discard()
 	case k < 98:
 		p.stopped = errors.New("closed")
 		p.damage()
@@ -487,16 +709,27 @@ func (p *person) cutState() {
 
 func (p *person) loseFolder() {
 	p.w.log("%s: the folder is lost", p.name)
-	for _, s := range p.files() {
-		for m := range marksIn(s) {
-			if !p.onServer(m) {
-				delete(p.w.live, m)
-			}
-		}
-	}
+	p.loses(p.files(), nil)
 	p.tabs = map[string]string{}
 	if err := os.RemoveAll(p.cfg.Root); err != nil {
 		p.t.Fatal(err)
+	}
+}
+
+// loses allows the marks that a disk loses to be missing, but for those the server has,
+// or that are among kept.
+func (p *person) loses(files, kept map[string]string) {
+	left := marksIn(join(kept))
+	for f, s := range files {
+		// They changed a file and then moved it to where it stays on this disk, or made
+		// another one in its old place: for the server that is a deletion or a change
+		// like any other, which it has or will get.
+		only := strings.HasSuffix(f, ".local") && (p.hid[f] == "" || !p.fileOnServer(s))
+		for m := range marksIn(s) {
+			if only || !left[m] && !p.onServer(m) {
+				delete(p.w.live, m)
+			}
+		}
 	}
 }
 
@@ -539,6 +772,13 @@ func (p *person) onServer(m string) bool {
 	})
 }
 
+// fileOnServer reports whether the main version or a draft has a file with that content.
+func (p *person) fileOnServer(content string) bool {
+	return slices.ContainsFunc(append(p.w.repo.ids(), ""), func(id string) bool {
+		return slices.Contains(slices.Collect(maps.Values(p.w.repo.files(id))), content)
+	})
+}
+
 func (w *world) play(steps int) {
 	for range steps {
 		p := w.people[w.rnd.Intn(len(w.people))]
@@ -565,6 +805,14 @@ func (w *world) play(steps int) {
 		}
 	}
 	for _, p := range w.people {
+		for f := range p.files() { // what is in an ignored file is not lost either
+			if strings.HasSuffix(f, ".local") {
+				to := "app/" + p.name + strings.TrimSuffix(filepath.Base(f), ".local") + ".txt"
+				if err := os.Rename(p.path(f), p.path(to)); err != nil {
+					p.t.Fatal(err)
+				}
+			}
+		}
 		p.settleDown()
 	}
 	// Drafts nobody is on.

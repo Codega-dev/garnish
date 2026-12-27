@@ -586,7 +586,7 @@ func (p *ServerProject) refresh() {
 	if p.dialog("server-open-dialog").IsOpen() {
 		p.showOpen()
 	}
-	if p.dialog("server-files-dialog").IsOpen() && p.filed.clash == nil {
+	if p.dialog("server-files-dialog").IsOpen() && p.filed.clash == nil && !p.filed.settling {
 		p.showFiles()
 	}
 }
@@ -993,59 +993,57 @@ func (p *ServerProject) askPublish() {
 		}})
 }
 
-// askDiscard says what goes before it goes.
-func (p *ServerProject) askDiscard() {
+// askDiscard says what goes before it goes, and only that goes: when the draft has changed
+// by the time the person agrees, it lists again and asks again.
+func (p *ServerProject) askDiscard() { p.askDiscardOnce("") }
+
+func (p *ServerProject) askDiscardOnce(first string) {
 	folder, draft := p.named()
-	lost := map[string]bool{}
-	for _, f := range p.state().Sync.Waiting {
-		lost[f] = true
-	}
+	on := func(fn func(*projectsync.Engine) error) error { return p.host.DoOn(folder, draft, fn) }
+	var shown projectsync.Discard
 	p.work(func(ctx context.Context) error {
-		if draft == "" {
-			return nil
-		}
-		cs, err := p.host.Remote().Changes(ctx, draft)
-		for _, c := range cs {
-			lost[c.Path] = true
-		}
-		return err
+		return on(func(e *projectsync.Engine) (err error) {
+			shown, err = e.PreviewDiscard(ctx)
+			return err
+		})
 	}, func(err error) {
 		if err != nil {
 			p.report(err)
 			return
 		}
+		lost := listFiles(shown.Files)
 		q := question{title: "Discard my changes?", ok: "Discard",
-			body: "This gives up the changes to " + listFiles(lost) + " that are only in this browser. It cannot be undone."}
+			body: first + "This gives up the changes to " + lost + " that are only in this browser. It cannot be undone."}
 		if draft != "" {
 			q.title = "Discard draft " + draft + "?"
-			q.body = "This deletes the draft for everybody, with its changes to " + listFiles(lost) + ". It cannot be undone."
+			q.body = first + "This deletes the draft for everybody, with its changes to " + lost + ". It cannot be undone."
 		}
 		q.do = func(_ string, done func(string)) {
 			p.work(func(ctx context.Context) error {
-				return p.host.DoOn(folder, draft, func(e *projectsync.Engine) error { return e.DiscardDraft(ctx) })
+				return on(func(e *projectsync.Engine) error { return e.DiscardDraft(ctx, shown.Seen) })
 			}, func(err error) {
 				p.refresh()
-				done(serverproject.Explain(err))
+				why := serverproject.Explain(err)
+				switch {
+				case errors.Is(err, projectsync.ErrChangedAgain):
+					done("")
+					p.askDiscardOnce("Something changed since you were asked, so nothing was discarded. ")
+					return
+				case errors.Is(err, projectsync.ErrTooOld), errors.Is(err, projectsync.ErrDenied):
+					why = "Nothing was discarded. " + why
+				}
+				done(why)
 			})
 		}
 		p.askFor(q)
 	})
 }
 
-func listFiles(set map[string]bool) string {
-	names := pagePaths(asPageFiles(set))
+func listFiles(names []string) string {
 	if len(names) == 0 {
 		return "no files"
 	}
 	return serverproject.Count(len(names), "file") + " (" + summarizeUnsaved(names) + ")"
-}
-
-func asPageFiles(set map[string]bool) pageFiles {
-	out := pageFiles{}
-	for p := range set {
-		out[p] = nil
-	}
-	return out
 }
 
 // --- sign out ---
@@ -1162,8 +1160,14 @@ func (p *ServerProject) sayIgnored() {
 // fileRow is a file, or a group of them, that is not simply on the server.
 type fileRow struct {
 	label, note string
-	conflict    string // the path to settle
-	missing     bool
+	conflict    projectsync.Conflict // to settle, unless its Path is ""
+	missing     []string             // to settle, all of them together
+}
+
+func (r fileRow) asks() bool { return r.conflict.Path != "" || len(r.missing) > 0 }
+
+func (r fileRow) same(o fileRow) bool {
+	return r.label == o.label && r.note == o.note && r.conflict == o.conflict && slices.Equal(r.missing, o.missing)
 }
 
 // filesState is the dialog about files. With clash it is about a save that was refused,
@@ -1174,8 +1178,10 @@ type filesState struct {
 	clash *clashError
 	tab   *widgets.Canvas
 
-	base, mine, theirs []byte // of the row that is shown
-	loaded             bool
+	loaded   bool // the versions of the row that is shown are here
+	versions projectsync.Comparison
+	settling bool   // the choice is being carried out
+	again    string // the path of the file that changed after its versions were shown
 }
 
 // fileRows are the files of the project in folder that are not simply on the server. The
@@ -1190,15 +1196,15 @@ func fileRows(folder string, y projectsync.Status) []fileRow {
 		if c.Main {
 			note = "The draft and the main version both changed this file, and " + c.Why + ". It has to be settled before the draft can be published."
 		}
-		rows = append(rows, fileRow{label: "Conflict: " + in(c.Path), note: note, conflict: c.Path})
+		rows = append(rows, fileRow{label: "Conflict: " + in(c.Path), note: note, conflict: c})
 	}
 	if len(y.Missing) > 0 {
 		var gone []string
 		for _, f := range y.Missing {
 			gone = append(gone, in(f))
 		}
-		rows = append(rows, fileRow{label: serverproject.Count(len(y.Missing), "missing file"), missing: true,
-			note: "These files disappeared from this browser all at once: " + strings.Join(gone, ", ") + ". Delete them from the project, or bring them back from the server?"})
+		rows = append(rows, fileRow{label: serverproject.Count(len(y.Missing), "missing file"), missing: y.Missing,
+			note: "These files are gone from this browser: " + strings.Join(gone, ", ") + ". It may be a mistake: many went at once, or what they held is now only in a file that is never sent. Delete them from the project too, or bring them back from the server?"})
 	}
 	list := func(kind, note string, files []projectsync.FileNote) {
 		for _, f := range files {
@@ -1259,16 +1265,17 @@ func (p *ServerProject) showFiles() {
 	if f.clash != nil {
 		rows = nil
 		for _, c := range f.clash.clashes {
-			rows = append(rows, fileRow{label: "Conflict: " + p.shell.designer.shownPath(c.path), conflict: c.path,
+			rows = append(rows, fileRow{label: "Conflict: " + p.shell.designer.shownPath(c.path), conflict: projectsync.Conflict{Path: c.path},
 				note: "Your edits are not saved: this file was changed while you edited it, and " + c.why + ". The choice counts for the whole page."})
 		}
 	}
-	same := len(rows) == len(f.rows)
-	for i := range rows {
-		same = same && rows[i] == f.rows[i]
-	}
-	if same && len(rows) > 0 {
+	if len(rows) > 0 && slices.EqualFunc(rows, f.rows, fileRow.same) {
 		return
+	}
+	if was := p.row().conflict.Path; f.loaded && was != "" && slices.ContainsFunc(rows, func(r fileRow) bool {
+		return r.label == f.on && !slices.ContainsFunc(f.rows, r.same)
+	}) {
+		f.again = was
 	}
 	f.rows = rows
 	labels := make([]string, len(rows))
@@ -1294,34 +1301,38 @@ func (p *ServerProject) row() fileRow {
 func (p *ServerProject) filePicked() {
 	f := &p.filed
 	r := p.row()
-	f.on, f.loaded = r.label, false
-	p.label("server-files-note", r.note)
+	f.on, f.loaded, f.settling, f.versions = r.label, false, false, projectsync.Comparison{}
+	note := r.note
+	if f.again != "" && f.again == r.conflict.Path {
+		note = "This file has changed again since you looked, and nothing is decided. Look at it as it is now. " + note
+	} else {
+		f.again = ""
+	}
+	p.label("server-files-note", note)
 	mine, theirs := p.button("server-files-mine"), p.button("server-files-theirs")
-	mine.SetVisible(r.conflict != "" || r.missing)
-	theirs.SetVisible(r.conflict != "" || r.missing)
-	mine.SetEnabled(true)
-	theirs.SetEnabled(true)
+	mine.SetVisible(r.asks())
+	theirs.SetVisible(r.asks())
 	mine.SetText("Keep mine")
 	theirs.SetText("Use theirs")
-	if r.missing {
+	if len(r.missing) > 0 {
 		mine.SetText("Delete them")
 		theirs.SetText("Bring them back")
 	}
 	p.showVersions()
 	switch {
-	case r.conflict == "":
+	case r.conflict.Path == "":
 	case f.clash != nil:
 		for _, c := range f.clash.clashes {
-			if c.path == r.conflict {
-				f.base, f.mine, f.theirs, f.loaded = c.base, c.mine, c.theirs, true
+			if c.path == r.conflict.Path {
+				f.versions, f.loaded = projectsync.Comparison{Base: c.base, Mine: c.mine, Theirs: c.theirs}, true
 			}
 		}
 		p.showVersions()
 	default:
-		var base, ours, others []byte
+		var c projectsync.Comparison
 		p.work(func(ctx context.Context) error {
 			return p.host.Do(func(e *projectsync.Engine) (err error) {
-				base, ours, others, err = e.Compare(ctx, r.conflict)
+				c, err = e.Compare(ctx, r.conflict.Path)
 				return err
 			})
 		}, func(err error) {
@@ -1329,30 +1340,36 @@ func (p *ServerProject) filePicked() {
 				return
 			}
 			if err != nil {
-				p.label("server-files-note", r.note+" "+serverproject.Explain(err))
+				p.label("server-files-note", note+" "+serverproject.Explain(err))
 				return
 			}
-			f.base, f.mine, f.theirs, f.loaded = base, ours, others, true
+			f.versions, f.loaded = c, true
 			p.showVersions()
 		})
 	}
 }
 
-// showVersions shows the version that is picked of a file in conflict.
+// showVersions shows the version that is picked of a file in conflict. Only then there is
+// something to choose.
 func (p *ServerProject) showVersions() {
 	f := &p.filed
 	pick := p.combo("server-files-view")
 	pick.SetVisible(f.loaded)
+	r, v := p.row(), f.versions
+	ready := f.loaded || len(r.missing) > 0
+	p.button("server-files-mine").SetEnabled(ready)
+	p.button("server-files-theirs").SetEnabled(ready)
+	base, mine, theirs := string(v.Base), string(v.Mine), string(v.Theirs)
 	text := ""
 	switch pick.Value() {
 	case "What you changed":
-		text = versionText(f.mine, serverproject.Changes(string(f.base), string(f.mine)))
+		text = versionText(v.Mine, r.conflict.Mine, serverproject.Changes(base, mine))
 	case "Your version":
-		text = versionText(f.mine, string(f.mine))
+		text = versionText(v.Mine, r.conflict.Mine, mine)
 	case "Their version":
-		text = versionText(f.theirs, string(f.theirs))
+		text = versionText(v.Theirs, r.conflict.Theirs, theirs)
 	default:
-		text = versionText(f.theirs, serverproject.Changes(string(f.base), string(f.theirs)))
+		text = versionText(v.Theirs, r.conflict.Theirs, serverproject.Changes(base, theirs))
 	}
 	if ed, ok := p.find("server-files-text").(*editors.Editor); ok {
 		ed.SetVisible(f.loaded)
@@ -1365,10 +1382,14 @@ func (p *ServerProject) showVersions() {
 	}
 }
 
-func versionText(file []byte, text string) string {
+// versionText is text, which is of file, or why there is none. id is "" for a file that is
+// not there.
+func versionText(file []byte, id, text string) string {
 	switch {
-	case file == nil:
+	case file == nil && id == "":
 		return "The file was deleted."
+	case file == nil:
+		return "The file is there, but it cannot be shown: it is too large to load."
 	case strings.ContainsRune(text, 0):
 		return "This file is not text."
 	}
@@ -1377,28 +1398,36 @@ func versionText(file []byte, text string) string {
 
 // settle answers for the row that is shown.
 func (p *ServerProject) settle(mine bool) {
-	r := p.row()
+	r, f := p.row(), &p.filed
+	seen := f.versions.Seen
+	f.loaded = false // what is asked next is not this again
 	if clash := p.filed.clash; clash != nil {
 		p.settleSave(mine)
 		return
 	}
 	p.button("server-files-mine").SetEnabled(false)
 	p.button("server-files-theirs").SetEnabled(false)
+	f.settling, f.again = true, ""
 	p.work(func(ctx context.Context) error {
 		return p.host.Do(func(e *projectsync.Engine) error {
-			if r.missing {
-				return e.ResolveMissing(ctx, mine)
+			if len(r.missing) > 0 {
+				return e.ResolveMissing(ctx, r.missing, mine)
 			}
 			side := projectsync.Theirs
 			if mine {
 				side = projectsync.Mine
 			}
-			return e.Resolve(ctx, r.conflict, side)
+			return e.Resolve(ctx, r.conflict.Path, side, seen)
 		})
 	}, func(err error) {
+		f.settling = false
+		changed := errors.Is(err, projectsync.ErrChangedAgain)
+		if changed {
+			f.again = r.conflict.Path
+		}
 		p.refresh()
 		p.filePicked()
-		if why := serverproject.Explain(err); why != "" {
+		if why := serverproject.Explain(err); why != "" && !changed {
 			p.label("server-files-note", why)
 		} else if len(p.state().Sync.Conflicts) == 0 && len(p.state().Sync.Missing) == 0 {
 			p.closeFiles()

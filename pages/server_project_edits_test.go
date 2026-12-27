@@ -248,7 +248,7 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 	w.d.canvasTabs.Select(w.d.canvasIndex(c))
 	w.save()
 	files := w.server.dialog("server-files-dialog")
-	if !files.IsOpen() || !strings.Contains(string(w.server.filed.theirs), `"Theirs"`) || !strings.Contains(string(w.server.filed.mine), `"Mine"`) {
+	if !files.IsOpen() || !strings.Contains(string(w.server.filed.versions.Theirs), `"Theirs"`) || !strings.Contains(string(w.server.filed.versions.Mine), `"Mine"`) {
 		t.Fatalf("no question, notes %q", w.notes())
 	}
 
@@ -359,9 +359,32 @@ func TestServerProject_EditsThatCannotBeStored(t *testing.T) {
 		t.Error("the browser may close the tab without a question")
 	}
 	w.otherTab.Store(false)
-	w.signIn2("ann")
-	if w.untitledText() != "Second tab" {
-		t.Errorf("ann has %q", w.untitledText())
+
+	// The browser cannot read Ann's copy. Nothing opens, and nothing erases it.
+	copied := w.server.seam.root + " id of ann"
+	if err := errorsOf(os.MkdirAll(copied, 0o755), os.WriteFile(filepath.Join(copied, "mark"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	w.unreadable.Store(true)
+	w.key("ann")
+	w.bar("Projects cannot be read")
+	w.server.showOpenDialog()
+	w.until("the list", func() bool { return !w.server.open.loading })
+	if note := w.server.find("server-open-note").(*inputs.Label).Text; !strings.Contains(note, "Nothing in it was changed. Try again") || w.server.button("server-open-ok").Enabled {
+		t.Errorf("the dialog says %q", note)
+	}
+	w.server.closeOpen()
+	w.noSignIn()
+	if !exists(filepath.Join(copied, "mark")) {
+		t.Error("ann's copy is erased")
+	}
+	w.key("ann")
+	w.bar("Projects cannot be read")
+	w.unreadable.Store(false)
+	w.choose("Try again")
+	w.until("ann's page", func() bool { return w.untitledText() == "Second tab" && w.server.host.State().User != "" })
+	if !exists(filepath.Join(w.server.seam.root, "mark")) {
+		t.Error("it is not ann's copy")
 	}
 }
 

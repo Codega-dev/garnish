@@ -220,6 +220,10 @@ func TestSignOut_KeepsIgnoredFiles(t *testing.T) {
 		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
 	r.draftHas("two\n")
+	r.in("ann").openAt("b") // the project with the file is not the open one
+	if kept, err := r.SignOut(bg, false); err != nil || !slices.Equal(kept.Ignored, []string{"a/notes.local"}) || len(r.shelf.erased) > 0 {
+		t.Errorf("another project: kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+	}
 	r.in("ann").openAt("a")
 	if b, _ := os.ReadFile(filepath.Join(r.Dir("a"), "notes.local")); string(b) != "mine\n" {
 		t.Errorf("back again it has %q", b)
@@ -335,7 +339,7 @@ func TestSignIn_AnotherPerson(t *testing.T) {
 	}
 }
 
-func TestSignIn_OtherTab(t *testing.T) {
+func TestSignIn_NoCopy(t *testing.T) {
 	r := newRig(t)
 	r.shelf.busy = projectfs.ErrOtherTab
 	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, projectfs.ErrOtherTab) || r.State().Line().Text != "Open in another tab" {
@@ -343,6 +347,13 @@ func TestSignIn_OtherTab(t *testing.T) {
 	}
 	if err := r.Open(bg, "a", nil); !errors.Is(err, ErrNoCopy) {
 		t.Errorf("Open: %v", err)
+	}
+	r.shelf.busy = projectfs.ErrUnreadable
+	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, projectfs.ErrUnreadable) || r.State().Line().Text != "Projects cannot be read" {
+		t.Errorf("%v, %+v", err, r.State().Line())
+	}
+	if _, err := r.SignOut(bg, false); err != nil || len(r.shelf.erased) > 0 {
+		t.Errorf("signing out: %v, erased %v", err, r.shelf.erased)
 	}
 	r.shelf.busy = nil
 	r.in("ann")
@@ -428,7 +439,13 @@ func TestCreate(t *testing.T) {
 	if err := r.Create(bg, "c", scaffold); !errors.Is(err, ErrExists) {
 		t.Errorf("twice: %v", err)
 	}
-	r.must(r.Do(func(e *projectsync.Engine) error { return e.DiscardDraft(bg) }))
+	r.must(r.Do(func(e *projectsync.Engine) error {
+		shown, err := e.PreviewDiscard(bg)
+		if err != nil {
+			return err
+		}
+		return e.DiscardDraft(bg, shown.Seen)
+	}))
 	r.must(r.Create(bg, "c", scaffold))
 }
 

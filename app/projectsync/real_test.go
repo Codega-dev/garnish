@@ -210,14 +210,14 @@ func (s real) testLoad() {
 		s.t.Error("the change did not come")
 	}
 	s.timed("list the projects", func() error { _, err := Projects(bg, s.as("eli"), draft); return err })
-	s.timed("discard the draft", func() error { return a.e.DiscardDraft(bg) })
+	s.timed("discard the draft", func() error { return a.discard() })
 }
 
 // testLimits finds how large a message to the plugin may be, past the engine, and what a
 // larger one does.
 func (s real) testLimits() {
 	eli, rita := s.as("eli"), s.as("rita")
-	draft := ""
+	draft, head, before := "", "", ""
 	commit := func(raw int, seed int64) error {
 		req := CommitRequest{Draft: draft, Message: "Large", Ops: []Op{{Path: fmt.Sprintf("projects/large-%d.bin", seed), Content: []byte(noise(seed, raw))}}}
 		if draft == "" {
@@ -228,7 +228,7 @@ func (s real) testLimits() {
 			err = fmt.Errorf("status %s", ans.Status)
 		}
 		if err == nil {
-			draft = ans.Draft
+			draft, head, before = ans.Draft, ans.Commit, head
 		}
 		return err
 	}
@@ -263,9 +263,11 @@ func (s real) testLimits() {
 		}
 	}
 	if draft != "" {
-		if err := eli.DeleteDraft(bg, draft); err != nil {
-			s.t.Error(err)
+		if in, err := eli.Contains(bg, head); err != nil || in {
+			s.t.Errorf("the main version contains a draft: %v, %v", in, err)
 		}
+		s.want(eli.DeleteDraft(bg, draft, before), ErrChangedAgain, "discarding an older commit than the draft's")
+		s.want(eli.DeleteDraft(bg, draft, head), nil, "discarding the draft")
 	}
 }
 
@@ -303,7 +305,7 @@ func (s real) testRestart() {
 	if got := s.tree(a.e.Status().Draft, berths)[berthsPage]; !strings.Contains(got, "Take two") {
 		s.t.Errorf("draft has %s", got)
 	}
-	if err := a.e.DiscardDraft(bg); err != nil {
+	if err := a.discard(); err != nil {
 		s.t.Error(err)
 	}
 }
@@ -410,7 +412,7 @@ func (s real) testDraft() {
 	if text := b.files()[tidesPage]; !strings.Contains(text, "at two") {
 		s.t.Errorf("emma's text is gone:\n%s", text)
 	}
-	if err := b.e.Resolve(bg, tidesPage, Mine); err != nil {
+	if err := b.resolve(tidesPage, Mine); err != nil {
 		s.t.Fatal(err)
 	}
 	b.flush()
@@ -453,7 +455,7 @@ func (s real) testPublish() {
 	if cs := b.e.Status().Conflicts; len(cs) != 1 || !cs[0].Main || cs[0].Path != berths+"/docs/list.md" {
 		s.t.Fatalf("conflicts = %+v", cs)
 	}
-	if err := b.e.Resolve(bg, berths+"/docs/list.md", Mine); err != nil {
+	if err := b.resolve(berths+"/docs/list.md", Mine); err != nil {
 		s.t.Fatal(err)
 	}
 	if err := b.e.Publish(bg, "Emma's berths"); err != nil {
@@ -491,8 +493,8 @@ func (s real) testReader() {
 	eli := s.person("eli", tides, "").open()
 	eli.write(tides+"/docs/for-rita.md", "x\n")
 	eli.flush()
-	s.want(s.as("rita").DeleteDraft(bg, eli.e.Status().Draft), ErrDenied, "a reader's discarding")
-	if err := eli.e.DiscardDraft(bg); err != nil {
+	s.want(s.as("rita").DeleteDraft(bg, eli.e.Status().Draft, eli.e.st.Head), ErrDenied, "a reader's discarding")
+	if err := eli.discard(); err != nil {
 		s.t.Error(err)
 	}
 }
@@ -525,11 +527,11 @@ func (s real) testLost() {
 	if n := len(c.e.Status().Missing); n != 0 || len(c.files()) < 4 {
 		s.t.Errorf("%d missing, %d files", n, len(c.files()))
 	}
-	s.want(c.e.Resolve(bg, berthsPage, Theirs), nil, "taking the server's")
+	s.want(c.resolve(berthsPage, Theirs), nil, "taking the server's")
 	if !strings.Contains(c.files()[berthsPage], "Three at the pier") || !c.e.Status().Saved() {
 		s.t.Errorf("status = %+v", c.e.Status())
 	}
-	s.want(c.e.DiscardDraft(bg), nil, "discarding")
+	s.want(c.discard(), nil, "discarding")
 }
 
 func (s real) testSignedOut() {
@@ -589,7 +591,7 @@ func (s real) testLarge() {
 	have := b.files()
 	maps.DeleteFunc(have, func(p, _ string) bool { return files[p] == "" })
 	s.sameFiles("emma's folder", have, files)
-	if err := c.e.DiscardDraft(bg); err != nil {
+	if err := c.discard(); err != nil {
 		s.t.Error(err)
 	}
 }

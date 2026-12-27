@@ -25,6 +25,10 @@ func Explain(err error) string {
 		return unsentText(unsent.Files)
 	case errors.Is(err, projectfs.ErrOtherTab):
 		return "This browser has your projects open in another tab. Close that tab, then try again."
+	case errors.Is(err, projectfs.ErrUnreadable):
+		return "This browser could not read your projects from its storage. Nothing in it was changed. Try again, or reload the page."
+	case errors.Is(err, projectsync.ErrChangedAgain):
+		return "Something changed since this was shown, so nothing was done. Look at it again."
 	case errors.As(err, &remote) && strings.Contains(remote.Message, "no plugin registered") && !errors.Is(err, projectsync.ErrTooOld):
 		return "This server keeps no projects: its git plugin is not installed or not running."
 	case errors.Is(err, projectsync.ErrTooOld):
@@ -115,6 +119,8 @@ func (s State) Line() Line {
 		return Line{"Opening…", "Opening " + title(s.Opening.Folder), Working}
 	case errors.Is(s.NoCopy, projectfs.ErrOtherTab):
 		return Line{"Open in another tab", Explain(s.NoCopy), Warning}
+	case errors.Is(s.NoCopy, projectfs.ErrUnreadable):
+		return Line{"Projects cannot be read", Explain(s.NoCopy), Warning}
 	case s.NoCopy != nil:
 		return Line{"No projects", Explain(s.NoCopy), Warning}
 	case s.Project == nil:
@@ -128,7 +134,7 @@ func (s State) Line() Line {
 	case len(y.Conflicts) > 0:
 		return Line{Count(len(y.Conflicts), "conflict"), "Somebody else changed the same files. Choose for each which version stays.", Warning}
 	case len(y.Missing) > 0:
-		return Line{Count(len(y.Missing), "missing file"), "Many files disappeared at once. Say whether they are to be deleted.", Warning}
+		return Line{Count(len(y.Missing), "missing file"), "They are gone from this browser, maybe by mistake. Say whether they are to be deleted.", Warning}
 	case errors.Is(y.Err, projectsync.ErrDraftGone):
 		return Line{"The draft is gone", Explain(y.Err), Warning}
 	case errors.Is(y.Err, projectsync.ErrDenied) && len(y.Waiting) > 0:

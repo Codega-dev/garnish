@@ -28,8 +28,9 @@ func Supported() bool { return script.Type() == js.TypeObject }
 // that is not served over https), it succeeds with a repository in memory only:
 // [Persistent] is false and [LastError] says why.
 //
-// **On error:** nothing is mounted. The error is [ErrOtherTab], ctx's, or says that
-// another person's repository is mounted, which must be unmounted first.
+// **On error:** nothing is mounted. The error is [ErrOtherTab], [ErrUnreadable] (both
+// are worth another try), ctx's, or says that another person's repository is mounted,
+// which must be unmounted first.
 func Mount(ctx context.Context, userID string) error {
 	if userID == "" {
 		return errors.New("projectfs: mount: no user id")
@@ -50,7 +51,8 @@ func Unmount(ctx context.Context) error {
 }
 
 // Erase takes the mounted repository away and deletes this browser's copy of it, with
-// every change in it that was sent nowhere.
+// every change in it that was sent nowhere. Of one in memory only it deletes nothing
+// from the browser.
 //
 // **On error:** the repository stays mounted.
 func Erase(ctx context.Context) error { return wait(ctx, "erase") }
@@ -171,8 +173,13 @@ func wait(ctx context.Context, method string, args ...any) error {
 }
 
 func rejection(method string, reason js.Value) error {
-	if code := reason.Get("code"); code.Type() == js.TypeString && code.String() == "EOTHERTAB" {
-		return ErrOtherTab
+	if code := reason.Get("code"); code.Type() == js.TypeString {
+		switch code.String() {
+		case "EOTHERTAB":
+			return ErrOtherTab
+		case "EUNREADABLE":
+			return fmt.Errorf("%w: %s", ErrUnreadable, reason.Get("message").String())
+		}
 	}
 	return fmt.Errorf("projectfs: %s: %s", method, reason.Get("message").String())
 }

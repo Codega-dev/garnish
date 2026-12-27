@@ -3,8 +3,10 @@ package projectsync
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"go/parser"
 	"go/token"
+	"io"
 	"path"
 	"strings"
 	"unicode/utf8"
@@ -55,14 +57,53 @@ func Merge(p string, base, mine, theirs []byte) (merged []byte, why string) {
 // wellFormed reports whether a merged file can be read as what its name says.
 // Two edits that do not touch still can break a file together: a name declared
 // twice, a comma that is missing. JSON that was no JSON before (one with
-// comments, say) is not held to it.
+// comments, say) is not held to it. A key that is there twice breaks it as well:
+// who reads the file sees one of the two values, and the other edit is gone.
 func wellFormed(p string, merged, mine, theirs []byte) bool {
 	switch strings.ToLower(path.Ext(p)) {
 	case ".go":
 		_, err := parser.ParseFile(token.NewFileSet(), "", merged, parser.DeclarationErrors)
 		return err == nil
 	case ".json":
-		return json.Valid(merged) || !json.Valid(mine) || !json.Valid(theirs)
+		return cleanJSON(merged) || !cleanJSON(mine) || !cleanJSON(theirs)
 	}
 	return true
+}
+
+// cleanJSON reports whether b is one JSON value in which no object has a key twice.
+func cleanJSON(b []byte) bool {
+	if !json.Valid(b) {
+		return false
+	}
+	type level struct {
+		keys map[string]bool // nil in an array
+		key  bool            // a key comes next
+	}
+	var in []level
+	for d := json.NewDecoder(bytes.NewReader(b)); ; {
+		t, err := d.Token()
+		if err != nil {
+			return errors.Is(err, io.EOF)
+		}
+		if t == json.Delim('}') || t == json.Delim(']') {
+			in = in[:len(in)-1]
+			continue
+		}
+		if n := len(in) - 1; n >= 0 && in[n].keys != nil {
+			if in[n].key {
+				name := t.(string)
+				if in[n].keys[name] {
+					return false
+				}
+				in[n].keys[name] = true
+			}
+			in[n].key = !in[n].key
+		}
+		switch t {
+		case json.Delim('{'):
+			in = append(in, level{keys: map[string]bool{}, key: true})
+		case json.Delim('['):
+			in = append(in, level{})
+		}
+	}
 }

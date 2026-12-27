@@ -180,6 +180,35 @@ func TestHTTPRemote(t *testing.T) {
 		t.Errorf("a commit without its answer: %v", err)
 	}
 
+	// A server that would delete whatever the draft holds is not asked to.
+	for _, tc := range []struct {
+		status int
+		body   any
+		want   error
+		ops    string
+	}{
+		{200, map[string]any{"status": "not_contained"}, nil, "git.contains git.worktrees.delete"},
+		{200, map[string]any{"status": "moved", "head": "newer"}, ErrChangedAgain, "git.contains git.worktrees.delete"},
+		{403, "no", ErrDenied, "git.contains"},
+		{503, `no plugin registered for "git.contains"`, ErrTooOld, "git.contains git.ls"},
+	} {
+		var ops []string
+		handle = func(op string, in map[string]any) (int, any) {
+			switch ops = append(ops, op); op {
+			case "git.ls":
+				return 200, map[string]any{"head": "h", "files": []any{}}
+			case "git.worktrees.delete":
+				if in["expect_head"] != "h" {
+					t.Errorf("expect_head %v", in["expect_head"])
+				}
+			}
+			return tc.status, tc.body
+		}
+		if err := r.DeleteDraft(bg, "d", "h"); !errors.Is(err, tc.want) || strings.Join(ops, " ") != tc.ops {
+			t.Errorf("DeleteDraft at %v = %v, after %v", tc.body, err, ops)
+		}
+	}
+
 	hello, bye := Version([]byte("hello")), Version([]byte("bye"))
 	handle = func(op string, _ map[string]any) (int, any) {
 		if op == "git.ls" {

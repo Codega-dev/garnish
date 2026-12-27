@@ -295,7 +295,7 @@ func TestOmni(t *testing.T) {
 		if err := b.e.Flush(bg); err == nil || len(b.e.Status().Conflicts) != 1 {
 			t.Fatalf("Flush = %v, %+v", err, b.e.Status())
 		}
-		if err := b.e.Resolve(bg, "app/pic.bin", Mine); err != nil {
+		if err := b.resolve("app/pic.bin", Mine); err != nil {
 			t.Fatal(err)
 		}
 		a.pull()
@@ -320,7 +320,7 @@ func TestOmni(t *testing.T) {
 			if !cf.Main || side == "" {
 				t.Fatalf("conflict %+v", cf)
 			}
-			if err := b.e.Resolve(bg, cf.Path, side); err != nil {
+			if err := b.resolve(cf.Path, side); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -344,7 +344,7 @@ func TestOmni(t *testing.T) {
 		// A draft thrown away.
 		a.write("app/a.txt", "no\n")
 		a.flush()
-		if err := a.e.DiscardDraft(bg); err != nil {
+		if err := a.discard(); err != nil {
 			t.Fatal(err)
 		}
 		same(t, "a", a.files(), want)
@@ -374,7 +374,7 @@ func TestOmni(t *testing.T) {
 				break
 			}
 			for _, c := range a.e.Status().Conflicts {
-				if err := a.e.Resolve(bg, c.Path, Mine); err != nil {
+				if err := a.resolve(c.Path, Mine); err != nil {
 					t.Fatal(err)
 				}
 			}
