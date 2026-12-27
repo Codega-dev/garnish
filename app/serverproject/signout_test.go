@@ -139,22 +139,9 @@ func TestExclusive_WhileSigningOut(t *testing.T) {
 	}
 }
 
-// The page goes away as soon as SignOut or AddEdits returns. A browser takes a moment to
+// The page goes away as soon as SignOut returns. A browser takes a moment to
 // store what was written, and may find only then that it has no room.
 func TestStoredWhenThePageGoes(t *testing.T) {
-	t.Run("edits", func(t *testing.T) {
-		r := newRig(t).in("ann")
-		stored := ""
-		r.shelf.flush = func() error {
-			b, err := os.ReadFile(r.shelf.root + "/edits.json")
-			stored = string(b)
-			return err
-		}
-		r.must(r.AddEdits(bg, "ann", []Edits{{Page: "a page"}}))
-		if !strings.Contains(stored, "a page") {
-			t.Errorf("AddEdits returned, and the browser has %q", stored)
-		}
-	})
 	t.Run("the engine's state", func(t *testing.T) {
 		r := newRig(t).in("ann").openAt("a")
 		var stored atomic.Int32

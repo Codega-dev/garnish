@@ -116,7 +116,6 @@ type Host struct {
 	files   []projectsync.FileChange
 	changed bool
 	hidden  bool
-	edits   bool   // the copy has Edits
 	leaving bool   // signOut has begun to count
 	stop    func() // the storage's OnStatus
 }
@@ -161,7 +160,7 @@ func (h *Host) update(fn func()) {
 		s.Unstored = s.Storage != nil || !h.cfg.Storage.Persistent()
 	}
 	if s.User != "" {
-		h.cfg.Storage.SetUnsent(unsent || h.edits)
+		h.cfg.Storage.SetUnsent(unsent)
 	}
 	h.changed = true
 }
@@ -222,14 +221,10 @@ func (h *Host) SignIn(ctx context.Context, token string, who func(ctx context.Co
 		}
 	}
 	err = h.cfg.Storage.Mount(ctx, user)
-	edits, failed := []Edits(nil), error(nil)
-	if err == nil {
-		edits, failed = h.readEdits()
-	}
 	h.update(func() {
 		h.state.NoCopy = err
 		if err == nil {
-			h.state.User, h.token, h.edits = user, token, len(edits) > 0 || failed != nil
+			h.state.User, h.token = user, token
 		}
 	})
 	return err
@@ -240,7 +235,7 @@ const flushTime = 10 * time.Second
 
 // Kept is what only this browser has of a person's projects.
 type Kept struct {
-	Changes int      // files with changes that were not sent, and pages with Edits
+	Changes int      // files with changes that were not sent
 	Ignored []string // files that a .gitignore excludes, which are never sent
 }
 
@@ -301,7 +296,7 @@ func (h *Host) signOut(ctx context.Context, lose bool) (kept Kept, err error) {
 	}
 	h.update(func() {
 		if err == nil {
-			h.state, h.token, h.edits = State{}, "", false
+			h.state, h.token = State{}, ""
 		}
 	})
 	return kept, err
@@ -343,17 +338,13 @@ func (h *Host) send(ctx context.Context) {
 	_ = o.engine.Flush(ctx) // what is left over is in the status
 }
 
-// unsent finds the files of all projects that the server does not have as they are, and the
-// pages with Edits. A project that cannot be read counts as one, and so does a state that
-// projects.json does not know, or Edits that cannot be read: they are not known to have
-// none. It looks at the files as they are now, those of the open project too, and cuts a
-// call of its engine short. more are folders that projects.json may not know.
+// unsent finds the files of all projects that the server does not have as they are. A
+// project that cannot be read counts as one, and so does a state that projects.json does
+// not know: they are not known to have none. It looks at the files as they are now, those
+// of the open project too, and cuts a call of its engine short. more are folders that
+// projects.json may not know.
 func (h *Host) unsent(more ...string) Kept {
-	edits, err := h.readEdits()
-	k := Kept{Changes: len(edits)}
-	if err != nil {
-		k.Changes = 1
-	}
+	k := Kept{}
 	count := func(waiting, ignored []string, err error) {
 		if err != nil {
 			k.Changes++
@@ -371,7 +362,7 @@ func (h *Host) unsent(more ...string) Kept {
 	states, _ := filepath.Glob(filepath.Join(h.cfg.Storage.Root, "*.json"))
 	unknown := map[string]bool{}
 	for _, file := range states {
-		unknown[file] = file != h.indexFile() && file != h.editsFile()
+		unknown[file] = file != h.indexFile()
 	}
 	folders := append(h.index().Folders, more...)
 	slices.Sort(folders)
