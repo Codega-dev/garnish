@@ -380,6 +380,7 @@ func TestServerProject(t *testing.T) {
 		{"FromSignInToPublish", fromSignInToPublish},
 		{"SaveThatClashes", saveThatClashes},
 		{"SaveThatClashesInNewPage", saveThatClashesInNewPage},
+		{"SendThatClashes", sendThatClashes},
 		{"ConflictWithTheMainVersion", conflictWithTheMainVersion},
 		{"ConflictThatChanges", conflictThatChanges},
 		{"OpenMenuStays", openMenuStays},
@@ -540,6 +541,18 @@ func saveThatClashes(t *testing.T, w *web) {
 	}
 	if got := read("cmd/lab/main.go"); got != program || read("pages/project_window.go") != "" {
 		t.Errorf("the refused save changed the program:\n%s", got)
+	}
+
+	// The file changes once more before the person has chosen: "Keep mine" was not about that.
+	b, _ := os.ReadFile(c.Path)
+	w.d.tabs.step(func() error {
+		return os.WriteFile(c.Path, []byte(strings.Replace(string(b), `"Theirs"`, `"Theirs too"`, 1)), 0o644)
+	})
+	w.server.settle(true)
+	note := w.server.find("server-files-note").(*inputs.Label).Text
+	if b, _ := os.ReadFile(c.Path); !strings.Contains(string(b), `"Theirs too"`) || !files.IsOpen() || !c.IsDirty() ||
+		!strings.Contains(note, "changed again") || !strings.Contains(string(w.server.filed.versions.Theirs), `"Theirs too"`) {
+		t.Errorf("keep mine over a version that was not shown: open %v, dirty %v, says %q\n%s", files.IsOpen(), c.IsDirty(), note, b)
 	}
 	w.server.settle(true)
 	if read("cmd/lab/main.go") == program {
@@ -1045,24 +1058,29 @@ func TestMergePageFiles(t *testing.T) {
 		}
 		return pageFiles{"p": []byte(text)}
 	}
+	saw := func(path, theirs string) []saveClash { return []saveClash{{path: path, theirs: []byte(theirs)}} }
 	for _, c := range []struct {
 		name, base, mine, theirs string
-		keep                     bool
+		shown                    []saveClash
 		want                     string
 		clash                    bool
 	}{
-		{"only mine", "a\n", "b\n", "a\n", false, "b\n", false},
-		{"only theirs", "a\n", "a\n", "b\n", false, "b\n", false},
-		{"both, apart", "1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n", false, "one\n2\n3\n4\nfive\n", false},
-		{"both, together", "a\n", "b\n", "c\n", false, "", true},
-		{"both, mine stays", "a\n", "b\n", "c\n", true, "b\n", false},
-		{"they deleted it", "a\n", "a\n", "", false, "", false},
-		{"they deleted what I changed", "a\n", "b\n", "", false, "", true},
-		{"I deleted what they changed", "a\n", "", "b\n", false, "", true},
-		{"I deleted it and that stays", "a\n", "", "b\n", true, "", false},
-		{"I made it", "", "a\n", "", false, "a\n", false},
+		{"only mine", "a\n", "b\n", "a\n", nil, "b\n", false},
+		{"only theirs", "a\n", "a\n", "b\n", nil, "b\n", false},
+		{"both, apart", "1\n2\n3\n4\n5\n", "one\n2\n3\n4\n5\n", "1\n2\n3\n4\nfive\n", nil, "one\n2\n3\n4\nfive\n", false},
+		{"both, together", "a\n", "b\n", "c\n", nil, "", true},
+		{"both, mine stays", "a\n", "b\n", "c\n", saw("p", "c\n"), "b\n", false},
+		{"they deleted it", "a\n", "a\n", "", nil, "", false},
+		{"they deleted what I changed", "a\n", "b\n", "", nil, "", true},
+		{"I deleted what they changed", "a\n", "", "b\n", nil, "", true},
+		{"I deleted it and that stays", "a\n", "", "b\n", saw("p", "b\n"), "", false},
+		{"mine was to stay over another one", "a\n", "b\n", "c\n", saw("p", "d\n"), "", true},
+		{"mine was to stay over another file", "a\n", "b\n", "c\n", saw("q", "c\n"), "", true},
+		{"mine was to stay over what they emptied", "a\n", "b\n", "\n", []saveClash{{path: "p"}}, "", true},
+		{"mine stays over what they deleted", "a\n", "b\n", "", []saveClash{{path: "p"}}, "b\n", false},
+		{"I made it", "", "a\n", "", nil, "a\n", false},
 	} {
-		out, clashes := mergePageFiles(f(c.base), f(c.mine), f(c.theirs), c.keep)
+		out, clashes := mergePageFiles(f(c.base), f(c.mine), f(c.theirs), c.shown)
 		if string(out["p"]) != c.want || len(clashes) > 0 != c.clash {
 			t.Errorf("%s: %q, clashes %v", c.name, out["p"], clashes)
 		}

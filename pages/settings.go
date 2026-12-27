@@ -73,11 +73,14 @@ func (s *Settings) Wire() {
 	if inBrowser() {
 		s.hideField("settings-url")
 		s.hideField("settings-schema-path")
+		// Another key is another sign-in, which ends the page at the first
+		// character. In the browser people sign in with the provider.
+		s.hideField("settings-api-key")
 	} else {
 		s.bindField("settings-url", "the server URL", s.cfg.ServerURL, func(v string) { s.cfg.ServerURL = v })
 		s.bindField("settings-schema-path", "the schema path", s.cfg.SchemaPath, func(v string) { s.cfg.SchemaPath = v })
+		s.bindSecretField("settings-api-key", s.cfg.APIKey != "", func(v string) { s.cfg.APIKey = v })
 	}
-	s.bindSecretField("settings-api-key", s.cfg.APIKey != "", func(v string) { s.cfg.APIKey = v })
 	s.wireSignOut()
 	s.refreshSignInState()
 	s.addChatFields()

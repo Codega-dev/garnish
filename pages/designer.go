@@ -184,12 +184,8 @@ type Designer struct {
 	// linkClient, when set, serves the file↔design link bar instead of
 	// the live client over the app settings. Tests set it to a fake.
 	linkClient linkClient
-	// fileNotes holds the active file tab's FileNotes, keyed by canvas
-	// tab index so each file keeps its own marks. UI goroutine only.
-	fileNotes map[int]*cards.FileNotes
-	// fileNotesUnsub drops each fileNotes entry's notes-changed
-	// subscription when its tab is removed.
-	fileNotesUnsub map[int]func()
+	// fileNotes holds each file tab's own notes. UI goroutine only.
+	fileNotes map[*widgets.Canvas]*cards.FileNotes
 	// sendClient, when set, serves Send for a round instead of the live
 	// client. Tests set it to a fake.
 	sendClient sendClient
@@ -635,7 +631,7 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 	}
 	var err error
 	if d.tabs != nil {
-		err = d.writeServerCanvas(c, path, overPicked)
+		err = d.writeServerCanvas(c, path, overPicked, nil)
 	} else {
 		c.Path = path
 		if d.canvasTabs != nil {

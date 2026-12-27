@@ -2,7 +2,9 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -47,11 +49,10 @@ func (d *Designer) linkClientOrLive() linkClient {
 	return liveLinkClient{}
 }
 
-// linkTarget names the file a canvas tab's path links to: repo is the
-// lower-cased base name of the open project directory, file the
-// forward-slash path relative to it. ok is false for an untitled tab, a
-// path outside the project, or no open project.
-func linkTarget(path string) (repo, file string, ok bool) {
+// linkTarget names the file a canvas tab's path links to: repo is linkRepo
+// of the open project, file the forward-slash path relative to it. ok is
+// false for an untitled tab, a path outside the project, or no open project.
+func (d *Designer) linkTarget(path string) (repo, file string, ok bool) {
 	dir := gql.ProjectDir()
 	if dir == "" || path == "" {
 		return "", "", false
@@ -60,7 +61,18 @@ func linkTarget(path string) (repo, file string, ok bool) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", "", false
 	}
-	return strings.ToLower(filepath.Base(dir)), filepath.ToSlash(rel), true
+	return d.linkRepo(dir), filepath.ToSlash(rel), true
+}
+
+// linkRepo is the name under which the designs of the project in dir are
+// stored: the lower-cased base name of the folder. In the browser the place
+// on the disk says nothing to anybody else, so there it is the project's
+// folder in the repository, "." for the root.
+func (d *Designer) linkRepo(dir string) string {
+	if d.tabs == nil {
+		return strings.ToLower(filepath.Base(dir))
+	}
+	return strings.ToLower(path.Clean(d.tabs.folder()))
 }
 
 // linkKind names the design kind for a project-relative file path: the
@@ -138,7 +150,7 @@ func (d *Designer) linkActionFn() {
 // lookup off the UI thread; a design tab runs ByID off the UI thread.
 func (d *Designer) refreshLinkBar() {
 	if d.canvas != nil {
-		repo, file, ok := linkTarget(d.canvas.Path)
+		repo, file, ok := d.linkTarget(d.canvas.Path)
 		if !ok {
 			d.hideLinkBar()
 			d.clearFileNotes()
@@ -249,7 +261,7 @@ func (d *Designer) lookupDesignFile(panel *cards.DesignTicketPanel) {
 				return
 			}
 			dir := gql.ProjectDir()
-			if dir == "" || des.Repo != strings.ToLower(filepath.Base(dir)) {
+			if dir == "" || des.Repo != d.linkRepo(dir) {
 				d.hideLinkBar()
 				return
 			}
@@ -328,25 +340,30 @@ func (d *Designer) startDesign(dlg *dialogs.Dialog, repo, file string, nameIn, b
 	}
 	brief := briefIn.Text()
 	path := filepath.Join(gql.ProjectDir(), filepath.FromSlash(file))
-	if d.canvas != nil && d.canvas.Path == path && d.canvas.IsDirty() {
-		if err := saveDoc(path, d.canvas.Doc(), d.registry); err != nil {
+	if d.canvas != nil && d.canvas.Path == path && d.tabUnsaved(d.canvas) {
+		if err := d.saveCanvasAt(d.canvasIndex(d.canvas)); err != nil {
 			errLbl.SetText("Save failed: " + err.Error())
+			if clash := new(clashError); errors.As(err, &clash) {
+				dlg.Close() // the question is in a dialog of its own
+			}
 			return
 		}
-		d.canvas.MarkSaved()
-		d.refreshCanvasDirtyTab(d.canvasTabs.Active())
 	}
 	source, err := os.ReadFile(path)
 	if err != nil {
 		errLbl.SetText("Could not read the file: " + err.Error())
 		return
 	}
+	project := d.projectRoot
+	if d.tabs != nil {
+		project = repo
+	}
 	req := designs.FileRequest{
 		Name:    name,
 		Kind:    linkKind(file),
 		Repo:    repo,
 		Brief:   brief,
-		Project: d.projectRoot,
+		Project: project,
 		File:    file,
 		Source:  string(source),
 	}
@@ -376,7 +393,7 @@ func (d *Designer) pollLinkBar() {
 	if time.Now().Before(d.linkNextPoll) {
 		return
 	}
-	repo, file, ok := linkTarget(d.linkPath)
+	repo, file, ok := d.linkTarget(d.linkPath)
 	if !ok {
 		d.linkState = ""
 		return

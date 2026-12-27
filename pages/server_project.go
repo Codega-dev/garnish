@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -85,10 +86,11 @@ type ServerProject struct {
 	atStart int      // the shell's page when it was built
 	tabs    *tabFiles
 
-	cancel context.CancelFunc // of the work that runs, nil when none does
-	open   openState
-	filed  filesState
-	ask    question
+	cancel    context.CancelFunc // of the work that runs, nil when none does
+	endSignIn context.CancelFunc // of the last SignIn, nil before there was one
+	open      openState
+	filed     filesState
+	ask       question
 
 	mu    sync.Mutex
 	posts []func()
@@ -159,6 +161,12 @@ func newServerProject(shell *MainPage, linked bool) *ServerProject {
 	p.Build()
 	p.tabs = newTabFiles(func(fn func() error) error { return p.host.Exclusive(fn) }, p.askClash)
 	p.tabs.onlyHere = p.onlyHere
+	p.tabs.folder = func() string {
+		if p.folder == nil {
+			return ""
+		}
+		return *p.folder
+	}
 	p.host = serverproject.New(p.seam.config(p.tabs))
 	serverproject.OnPage(p.host.SetVisible, func() {
 		p.host.Focused()
@@ -241,8 +249,10 @@ func (p *ServerProject) signedIn() {
 		return
 	}
 	p.coming = true
+	ctx, cancel := context.WithCancel(context.Background())
+	p.endSignIn = cancel
 	go func() {
-		ctx := context.Background()
+		defer cancel()
 		var user string
 		err := p.host.SignIn(ctx, p.token, func(ctx context.Context, token string) (id string, err error) {
 			id, err = p.seam.who(ctx, token)
@@ -258,7 +268,7 @@ func (p *ServerProject) signedIn() {
 				p.user = user
 			}
 			// Why there is no copy stands beside the project's name.
-			if why := serverproject.Explain(err); why != "" && p.host.State().NoCopy == nil {
+			if why := serverproject.Explain(err); why != "" && p.host.State().NoCopy == nil && !p.ending {
 				p.note(notify.Error, "Could not open your last project. "+why)
 			}
 			if !p.ending {
@@ -301,13 +311,14 @@ func (p *ServerProject) follow(restored bool) {
 	place := session.Load().ForProject(open.Dir) // before opening it saves another
 	_ = os.Chdir(open.Dir)
 	d.quiet = restored
+	p.folder = &open.Folder // the tabs ask for it
 	d.OpenProject(open.Dir, p.shell.env.Notify)
 	if place.Restorable() && place.Document != resolveProjectEntry(open.Dir) {
 		d.OpenCanvasTab(place.Document)
 	}
 	d.quiet = false
-	if d.projectRoot != "" {
-		p.folder = &open.Folder
+	if d.projectRoot == "" {
+		p.folder = nil
 	}
 	p.restore()
 	if sh := p.shell.shell; restored && !p.linked && sh != nil && sh.Active() == p.atStart && place.Tab >= 0 && place.Tab < sh.PageCount() {
@@ -1159,8 +1170,11 @@ func (p *ServerProject) settleSave(mine bool) {
 	n := notify.Note{Topic: saveTopic + clash.page, Kind: notify.Error}
 	var err error
 	if mine {
-		if err = d.writeServerCanvas(c, clash.page, overAll); err == nil {
+		if err = d.writeServerCanvas(c, clash.page, clash.over, clash.clashes); err == nil {
 			c.MarkSaved()
+		} else if next := new(clashError); errors.As(err, &next) { // the dialog is open again
+			p.clashAgain(clash, next)
+			return
 		}
 	} else {
 		if slices.ContainsFunc(clash.clashes, func(s saveClash) bool { return path.Base(s.path) == variantio.FileName }) {
@@ -1183,6 +1197,18 @@ func (p *ServerProject) settleSave(mine bool) {
 		n.Text = "Save failed: " + err.Error()
 	}
 	p.shell.showNote(n)
+}
+
+// clashAgain says which file has changed since was, which the person has answered.
+func (p *ServerProject) clashAgain(was, now *clashError) {
+	for i, c := range now.clashes {
+		if slices.ContainsFunc(was.clashes, func(s saveClash) bool { return s.path == c.path && !bytes.Equal(s.theirs, c.theirs) }) {
+			p.filed.again = c.path
+			p.selectRow("server-files-list", i)
+			p.filePicked()
+			return
+		}
+	}
 }
 
 func (p *ServerProject) closeFiles() { p.dialog("server-files-dialog").Close() }

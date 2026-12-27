@@ -84,7 +84,8 @@ When the stored key is another one (`appsettings.KeyReplaced`), because of a sig
 sign-in, another tab or a 401, `ServerProject.end` ends the page. In the first frame that
 sees it:
 
-1. the shell is covered (`page-end` in the layout), and its dialogs and popups close;
+1. the shell is covered (`page-end` in the layout), its dialogs and popups close, and a
+   sign-in that still waits for the server is given up;
 2. what is not saved is [held](#edits-that-are-not-saved) for the person;
 3. the project's changes are sent, with the page's own token, and the copy is put away;
 4. the browser loads the page anew (`appsettings.ReloadPage`), which ends all that ran.
@@ -118,7 +119,8 @@ they make no draft.
 When the person is back and the project opens, `ServerProject.restore` opens the tabs
 again, not saved, on the files they were loaded from. *Undo* leads to the page without the
 edits. If somebody changed the page meanwhile, the next save merges, or asks as any save.
-What is held is erased once its tab is saved, discarded or closed. Of two browser tabs, the
+What is held is erased once its tab is saved, discarded or closed, or once the tab's newer
+edits are held, before anything waits for the server. Of two browser tabs, the
 one with the person's copy brings it back.
 
 The same holds for unsaved text on the *Files* and *Wiki* pages (`Edits.In`): it comes back
@@ -167,7 +169,11 @@ sign-out. A file that a `.gitignore` excludes can be saved; the note says that i
 this browser only.
 
 **invariant:** a save never takes back what somebody else wrote, unless the person chose
-*Keep mine*.
+*Keep mine* over it.
+
+**invariant:** `Designer.writeCanvas` alone saves a page (`TestOnlyWriteCanvasSavesPages`).
+*Send for a round* and *Start design* save through it too, and send nothing when the save is
+refused.
 
 The tabs of a folder share its variants. Loading one tab leaves the variants alone while
 another has edits (`Designer.readPage`).
@@ -193,8 +199,9 @@ under the same default name meanwhile is a clash as well.
 
 **invariant:** an answer counts for what was shown, and for nothing else. That is
 `Comparison.Seen` for a conflict, `Discard.Seen` and the project and draft that the
-question named for *Discard* (`Host.DoOn`), the same project and draft for *Publish*, and
-the listed files for missing ones. When something has changed since (`ErrChangedAgain`),
+question named for *Discard* (`Host.DoOn`), the same project and draft for *Publish*, the
+listed files for missing ones, and the clashes of a refused save, file by file
+(`tabFiles.save`). When something has changed since (`ErrChangedAgain`),
 nothing is done: the dialog shows the new state, says so and asks again. It never tries
 again by itself.
 

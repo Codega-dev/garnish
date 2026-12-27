@@ -970,7 +970,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 	d.canvas = c
 	d.frontVariants()
 	d.activeDocChanged.Publish(ActiveDocEvent{Doc: c.Doc(), Path: c.Path})
-	if _, _, ok := linkTarget(c.Path); ok {
+	if _, _, ok := d.linkTarget(c.Path); ok {
 		if fn := d.ensureFileNotes(); fn != nil {
 			fn.SetOverlay(c.Overlay())
 			d.bindCanvasOverlayHandlers(fn)
@@ -1246,27 +1246,19 @@ func (d *Designer) removeCanvasTab(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
-	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && d.tabs != nil {
-		d.tabs.closed(c)
+	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil {
+		if d.tabs != nil {
+			d.tabs.closed(c)
+		}
+		if fn := d.fileNotes[c]; fn != nil {
+			fn.Clear()
+			delete(d.fileNotes, c)
+		}
 	}
 	if panel, ok := d.canvasTabs.Stack().PageAt(idx).(*cards.DesignTicketPanel); ok && panel != nil {
 		for id, p := range d.designTabs {
 			if p == panel {
 				delete(d.designTabs, id)
-			}
-		}
-	}
-	if fn, ok := d.fileNotes[idx]; ok && fn != nil {
-		fn.Clear()
-		if unsub, ok := d.fileNotesUnsub[idx]; ok && unsub != nil {
-			unsub()
-		}
-		delete(d.fileNotesUnsub, idx)
-		delete(d.fileNotes, idx)
-		for k := range d.fileNotes {
-			if k > idx {
-				d.fileNotes[k-1] = d.fileNotes[k]
-				delete(d.fileNotes, k)
 			}
 		}
 	}
@@ -1833,7 +1825,7 @@ func (d *Designer) refreshInspector() {
 			return false
 		}
 		if d.mayWrite(d.canvas.Path) == nil {
-			_ = renameInCompanionGoFile(d.canvas.Path, oldID, newID)
+			_ = d.fileStep(func() error { return renameInCompanionGoFile(d.canvas.Path, oldID, newID) })
 		}
 		// Naming a control after a column is how the record convention is
 		// meant to be used. The panel showing the new binding waits for the

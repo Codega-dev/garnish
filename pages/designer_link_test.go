@@ -20,6 +20,7 @@ import (
 type fakeLinkClient struct {
 	mu     sync.Mutex
 	rows   []designs.FileDesign
+	byFile map[string][]designs.FileDesign // instead of rows
 	byID   map[string]designs.FileDesign
 	err    error
 	calls  int
@@ -36,6 +37,9 @@ func (f *fakeLinkClient) ForFile(_ context.Context, repo, file string) ([]design
 	f.repo, f.file = repo, file
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.byFile != nil {
+		return f.byFile[file], nil
 	}
 	return f.rows, nil
 }

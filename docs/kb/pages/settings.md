@@ -14,7 +14,10 @@ the UML page instead.
 - **General (connection):** data server URL, API key (password field), signed-in
   state label, sign-out button (visible only when a key is stored), codegen
   schema path, and the ask-first switch. In the browser build the server URL
-  and schema path fields are hidden because the server is the page's own origin.
+  and schema path fields are hidden because the server is the page's own origin,
+  and so is the API key field: a key typed there would replace the sign-in at its
+  first character, which [ends the page](server-projects.md). Signing in is the
+  provider's there.
 - **Users:** a tree over `users` joined to `memberships` and `groupRoles`,
   showing email, kind and name.
 - **Groups:** a tree over `groups` (name, path).
@@ -33,7 +36,7 @@ through the per-user profile directory rather than mode bits.
 
 - Reads and writes `appsettings.Settings` (server URL, API key, schema path,
   expert ask-first). Every shown field saves the whole settings file on edit.
-- The API key field is never seeded (it would echo); typing replaces it
+- The API key field (desktop only) is never seeded (it would echo); typing replaces it
   wholesale and clearing it removes the credential. Sign-out clears the stored
   per-user key from memory, disk and the field — all or nothing: the field and
   the signed-in line give up the key only once the write succeeds (see

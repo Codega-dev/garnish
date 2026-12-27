@@ -229,10 +229,16 @@ func (p *ServerProject) end() bool {
 	p.ending = true
 	p.dropSettled()
 	p.stopWork()
+	if p.endSignIn != nil {
+		p.endSignIn() // else the Host is busy with it until the server answers
+	}
 	p.closeDialogs()
 	p.cover("This page is loaded again: its sign-in has ended.", "")
 	p.hide()
 	p.holdTexts()
+	if p.onlyInTab() == 0 {
+		p.dropSettled() // what was held before is held anew, and older
+	}
 	p.refresh()
 	user, waiting := p.user, p.held
 	go func() {

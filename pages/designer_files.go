@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -97,6 +98,7 @@ type saveClash struct {
 // clashError refuses a save of page; nothing was written.
 type clashError struct {
 	page    string
+	over    saveOver
 	clashes []saveClash
 }
 
@@ -118,6 +120,8 @@ type tabFiles struct {
 	clash func(c *widgets.Canvas, e *clashError)
 	// onlyHere reports whether a file is never sent, because a .gitignore excludes it.
 	onlyHere func(file string) bool
+	// folder is the open project's in the repository, "" for its root.
+	folder func() string
 
 	loaded map[*widgets.Canvas]pageFiles
 	// variants is, by folder, the file that the catalog's variants of it came from. All
@@ -129,7 +133,7 @@ type tabFiles struct {
 }
 
 func newTabFiles(step func(func() error) error, clash func(*widgets.Canvas, *clashError)) *tabFiles {
-	return &tabFiles{step: step, clash: clash, onlyHere: func(string) bool { return false }, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}}
+	return &tabFiles{step: step, clash: clash, onlyHere: func(string) bool { return false }, folder: func() string { return "" }, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}}
 }
 
 // opened takes note of a tab that has just been loaded or saved. variants says that the
@@ -188,14 +192,15 @@ type saveOver int
 const (
 	overNothing saveOver = iota // merge what others wrote, and refuse what cannot be merged
 	overPicked                  // as well, but the person has picked the page's file
-	overAll                     // the tab's version stays where the two cannot be merged
 )
 
 // save writes c's document to path with everything a save writes. What others wrote since
-// the tab was loaded is merged in; merged says that the disk now has more than the tab.
+// the tab was loaded is merged in; merged says that the disk now has more than the tab. The
+// tab's version stays where the two cannot be merged and theirs is one that the person was
+// shown before they chose.
 //
 // **On error:** *clashError, or that of writing. The files are then as they were.
-func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, over saveOver) (merged bool, err error) {
+func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, over saveOver, shown []saveClash) (merged bool, err error) {
 	err = t.step(func() error {
 		disk, entry := readPageFiles(path), entryFiles(path)
 		refuse := func(err error) error {
@@ -215,9 +220,9 @@ func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, o
 			return refuse(err)
 		}
 		ours := readPageFiles(path)
-		result, clashes := mergePageFiles(base, ours, disk, over == overAll)
+		result, clashes := mergePageFiles(base, ours, disk, shown)
 		if len(clashes) > 0 {
-			return refuse(&clashError{path, clashes})
+			return refuse(&clashError{path, over, clashes})
 		}
 		for _, p := range pagePaths(result, ours) {
 			merged = merged || !result.same(ours, p)
@@ -227,7 +232,7 @@ func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, o
 	return merged, err
 }
 
-func mergePageFiles(base, mine, theirs pageFiles, keep bool) (out pageFiles, clashes []saveClash) {
+func mergePageFiles(base, mine, theirs pageFiles, shown []saveClash) (out pageFiles, clashes []saveClash) {
 	out = pageFiles{}
 	for _, p := range pagePaths(base, mine, theirs) {
 		from, why := mine, ""
@@ -244,7 +249,9 @@ func mergePageFiles(base, mine, theirs pageFiles, keep bool) (out pageFiles, cla
 			b, why = projectsync.Merge(p, base[p], mine[p], theirs[p])
 		}
 		switch {
-		case why != "" && !keep:
+		case why != "" && !slices.ContainsFunc(shown, func(s saveClash) bool {
+			return s.path == p && (s.theirs == nil) == (theirs[p] == nil) && bytes.Equal(s.theirs, theirs[p])
+		}):
 			clashes = append(clashes, saveClash{p, why, base[p], mine[p], theirs[p]})
 		case b != nil && why == "":
 			out[p] = b
@@ -394,16 +401,16 @@ func (d *Designer) writeCanvas(c *widgets.Canvas, path string) error {
 	if d.tabs == nil {
 		return saveDoc(path, c.Doc(), d.registry)
 	}
-	return d.writeServerCanvas(c, path, overNothing)
+	return d.writeServerCanvas(c, path, overNothing, nil)
 }
 
 // writeServerCanvas is writeCanvas with a project of the server, see tabFiles.save. path
 // becomes c's own only when that succeeds: a tab that failed to become a page is still none.
-func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, over saveOver) error {
+func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, over saveOver, shown []saveClash) error {
 	if err := d.mayWrite(path); err != nil {
 		return err
 	}
-	merged, err := d.tabs.save(c, path, d.registry, over)
+	merged, err := d.tabs.save(c, path, d.registry, over, shown)
 	var clash *clashError
 	if errors.As(err, &clash) {
 		d.tabs.clash(c, clash)
@@ -421,6 +428,14 @@ func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, over saveOv
 	}
 	d.tabs.opened(c, true)
 	return nil
+}
+
+// fileStep runs fn, which reads and writes files of the project, as one step.
+func (d *Designer) fileStep(fn func() error) error {
+	if d.tabs == nil {
+		return fn()
+	}
+	return d.tabs.step(fn)
 }
 
 // reloadCanvas shows c's file as it is on the disk now.
