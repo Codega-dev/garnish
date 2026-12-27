@@ -211,6 +211,11 @@ type Plugins struct {
 	schemaName        string
 	schemaDSL         string
 	schemaDestructive bool
+
+	// setEnabledHook, when set, replaces the server call in
+	// setEnabledPlugin; tests use it to observe which plugin a confirm
+	// acted on. Nil in production.
+	setEnabledHook func(id string, on bool)
 }
 
 // rosterRow is one stamped roster entry: status dot (shape, not hue
@@ -858,6 +863,13 @@ func (p *Plugins) confirmBounce(id, verb string) {
 	p.bounceVerb = verb
 	display := p.displayName(id)
 	key := "plugin-" + strings.ToLower(verb)
+	// The dialog is persistent: a previous successful bounce left its
+	// confirm button disabled (doBounceConfirm disables it while the
+	// request runs and re-enables only on failure). Re-enable before
+	// showing so this open can be confirmed.
+	if confirm, ok := core.FindByID(p, key+"-confirm-btn").(*inputs.Button); ok {
+		confirm.SetEnabled(true)
+	}
 	if status, ok := core.FindByID(p, key+"-status").(*inputs.Label); ok {
 		status.SetText(verb + " \"" + display + "\"? It will stop and start again.")
 	}
@@ -1749,6 +1761,10 @@ func (p *Plugins) toggleSelectedPluginEnabled() {
 // replaces it. Human-facing text uses the row's name, never the id.
 func (p *Plugins) setEnabledPlugin(id string, on bool) {
 	if id == "" {
+		return
+	}
+	if p.setEnabledHook != nil {
+		p.setEnabledHook(id, on)
 		return
 	}
 	display := p.displayName(id)

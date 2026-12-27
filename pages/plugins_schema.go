@@ -130,6 +130,10 @@ func (p *Plugins) showSchemaReview(name, dsl string, plan schemaadmin.Result) {
 			apply.SetText("Apply anyway")
 			apply.SetVariant(theme.ButtonText)
 		} else {
+			// Clear the destructive plan's error-coloured NormalStyle: the
+			// button is persistent, so without this a later non-destructive
+			// review would keep the red style from the previous plan.
+			apply.NormalStyle = nil
 			apply.SetText("Apply")
 			apply.SetVariant(theme.ButtonFilled)
 		}

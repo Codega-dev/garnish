@@ -26,7 +26,10 @@ func TestPluginsConfirmDialogsDeclared(t *testing.T) {
 
 	p.confirmStop("id-alpha")
 	status, _ := core.FindByID(p, "plugin-stop-status").(*inputs.Label)
-	if status == nil || !strings.Contains(status.Text, "alpha") {
+	if status == nil {
+		t.Fatal("no plugin-stop-status")
+	}
+	if !strings.Contains(status.Text, "alpha") {
 		t.Fatalf("first stop status = %q, want alpha", status.Text)
 	}
 	p.confirmStop("id-beta")
@@ -36,13 +39,25 @@ func TestPluginsConfirmDialogsDeclared(t *testing.T) {
 	if p.confirmID != "id-beta" {
 		t.Fatalf("held confirm id = %q, want id-beta", p.confirmID)
 	}
+	var actedOn []string
+	p.setEnabledHook = func(id string, on bool) {
+		if !on {
+			actedOn = append(actedOn, id)
+		}
+	}
 	btn, _ := core.FindByID(p, "plugin-stop-confirm-btn").(*inputs.Button)
 	if btn == nil {
 		t.Fatal("no plugin-stop-confirm-btn")
 	}
 	btn.TriggerClick()
 	dlg, _ := core.FindByID(p, "plugin-stop-confirm").(*dialogs.Dialog)
-	if dlg == nil || dlg.IsOpen() {
+	if dlg == nil {
+		t.Fatal("no plugin-stop-confirm dialog")
+	}
+	if dlg.IsOpen() {
 		t.Error("stop dialog still open after confirming")
+	}
+	if len(actedOn) != 1 || actedOn[0] != "id-beta" {
+		t.Errorf("setEnabledPlugin acted on %v, want [id-beta]", actedOn)
 	}
 }
