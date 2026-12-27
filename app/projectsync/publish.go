@@ -354,11 +354,16 @@ func (c standoff) seen() string {
 }
 
 // Comparison is a conflict to choose a side in: where both started, mine and
-// theirs. Each is nil for a file that is not there, or cannot be had from the server
-// (Conflict.Why).
+// theirs. A nil Mine or Theirs is a deleted file, unless it is Hidden; a nil Base is
+// one that was not there or cannot be had.
 type Comparison struct {
 	Base, Mine, Theirs []byte
-	// Seen stands for exactly these versions. It is what Resolve wants.
+	// The side exists and cannot be shown: it is too large, or the server does not
+	// have its content. A person who picks the other side replaces it unseen, and has
+	// to be told so.
+	MineHidden, TheirsHidden bool
+	// Seen stands for exactly these versions. It is what Resolve wants. It is set with
+	// a hidden side too.
 	Seen string
 }
 
@@ -388,16 +393,17 @@ func (e *Engine) Compare(ctx context.Context, path string) (Comparison, error) {
 			out.Mine = b
 		}
 		delete(need, "")
+		out.MineHidden, out.TheirsHidden = c.main != nil && c.mine != "", c.theirs != ""
 		return readAll(ctx, e.cfg.Remote, sortedKeys(need), func(got Contents) error {
 			for v, b := range got.Files {
 				if v == c.base {
 					out.Base = b
 				}
 				if v == c.theirs {
-					out.Theirs = b
+					out.Theirs, out.TheirsHidden = b, false
 				}
 				if c.main != nil && v == c.mine {
-					out.Mine = b
+					out.Mine, out.MineHidden = b, false
 				}
 			}
 			return nil

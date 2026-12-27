@@ -307,7 +307,7 @@ func TestConflicts(t *testing.T) {
 				c.open() // it survives a restart
 				shown, err := c.e.Compare(bg, tc.path)
 				if err != nil || string(shown.Mine) != tc.mine || string(shown.Theirs) != tc.theirs {
-					t.Errorf("Compare = %q, %v", shown, err)
+					t.Errorf("Compare = %+v, %v", shown, err)
 				}
 				if err := c.resolve(tc.path, side); err != nil {
 					t.Fatalf("Resolve: %v", err)
