@@ -864,8 +864,10 @@ func (p *person) resolve() {
 		switch {
 		case errors.Is(err, ErrChangedAgain), errors.Is(err, ErrNoConflict), errors.As(err, &busy):
 			// Nothing was given up.
-		case c.Main && p.w.repo.files(p.follows())[c.Path] != string(shown.Mine):
-			// The draft's file is another one since that Publish: the next one asks again.
+		case c.Main && p.w.repo.files(p.follows())[c.Path] != string(shown.Mine) &&
+			p.files()[c.Path] != string(shown.Mine):
+			// The draft's file is another one since that Publish, and what is here does not
+			// make it the same again: the next one asks again.
 		case side == Theirs:
 			p.giveUp(string(shown.Mine), string(shown.Theirs))
 			p.chosen(string(shown.Theirs))
