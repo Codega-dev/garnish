@@ -964,11 +964,26 @@ func (d *Designer) activateCanvasTab(idx int) {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
 		d.syncSideTabsForActiveTab()
+		d.refreshLinkBar()
 		return
 	}
 	d.canvas = c
 	d.frontVariants()
 	d.activeDocChanged.Publish(ActiveDocEvent{Doc: c.Doc(), Path: c.Path})
+	if _, _, ok := linkTarget(c.Path); ok {
+		if fn := d.ensureFileNotes(); fn != nil {
+			fn.SetOverlay(c.Overlay())
+			d.bindCanvasOverlayHandlers(fn)
+			if fn.HasDesign() {
+				d.loadFileNotesBundle(fn.TicketID())
+				d.showSendRow()
+				d.refreshFileNotes()
+			}
+		}
+	} else {
+		d.hideSendRow()
+	}
+	d.refreshLinkBar()
 	if d.signalConnector != nil {
 		d.signalConnector.UpdateDocument(c.Doc())
 	}
@@ -1238,6 +1253,20 @@ func (d *Designer) removeCanvasTab(idx int) {
 		for id, p := range d.designTabs {
 			if p == panel {
 				delete(d.designTabs, id)
+			}
+		}
+	}
+	if fn, ok := d.fileNotes[idx]; ok && fn != nil {
+		fn.Clear()
+		if unsub, ok := d.fileNotesUnsub[idx]; ok && unsub != nil {
+			unsub()
+		}
+		delete(d.fileNotesUnsub, idx)
+		delete(d.fileNotes, idx)
+		for k := range d.fileNotes {
+			if k > idx {
+				d.fileNotes[k-1] = d.fileNotes[k]
+				delete(d.fileNotes, k)
 			}
 		}
 	}

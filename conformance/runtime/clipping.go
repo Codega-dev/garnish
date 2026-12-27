@@ -63,7 +63,13 @@ func CheckClipping(w core.Widget, name string) []conformance.Finding {
 	// hides the row/cell overflow this rule exists to catch. No-op for widgets
 	// that aren't Previewable, so the non-data baseline is unchanged.
 	safeRun(func() { core.PreviewTree(w) })
+	return checkClippingPreviewed(w, name)
+}
 
+// checkClippingPreviewed is CheckClipping for a widget whose preview content
+// is already seeded (constructSafe runs core.PreviewTree), so the sweep does
+// not seed it twice.
+func checkClippingPreviewed(w core.Widget, name string) []conformance.Finding {
 	var out []conformance.Finding
 	for _, r := range clipRects {
 		r = raisedToMin(w, r)
@@ -96,11 +102,15 @@ func CheckClippingAll(cfg conformance.Config) []conformance.Finding {
 		if e.New == nil || e.Overlay || cfg.Exempt(conformance.RuleClipping, e.Name) {
 			continue
 		}
-		w, ok := constructSafe(e, "clipping-"+e.Name)
+		w, ok, starterErr := constructSafe(e, "clipping-"+e.Name)
+		if starterErr != nil {
+			out = append(out, starterFinding(conformance.RuleClipping, conformance.Advisory, e, starterErr, loc)...)
+			continue
+		}
 		if !ok {
 			continue
 		}
-		out = append(out, stampLoc(CheckClipping(w, e.Name), e, loc)...)
+		out = append(out, stampLoc(checkClippingPreviewed(w, e.Name), e, loc)...)
 	}
 	return out
 }

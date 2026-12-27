@@ -18,6 +18,7 @@
 package runtime
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -58,7 +59,11 @@ func CheckPurityAll(cfg conformance.Config) []conformance.Finding {
 		if e.New == nil || cfg.Exempt(conformance.RulePurity, e.Name) {
 			continue
 		}
-		w, ok := constructSafe(e, "purity-"+e.Name)
+		w, ok, starterErr := constructSafe(e, "purity-"+e.Name)
+		if starterErr != nil {
+			out = append(out, starterFinding(conformance.RulePurity, conformance.Blocking, e, starterErr, loc)...)
+			continue
+		}
 		if !ok {
 			continue
 		}
@@ -67,15 +72,66 @@ func CheckPurityAll(cfg conformance.Config) []conformance.Finding {
 	return out
 }
 
-// constructSafe builds a widget, recovering a panicking constructor (reported
-// as ok=false rather than crashing the whole suite).
-func constructSafe(e glimcat.Widget, id string) (w core.Widget, ok bool) {
+// constructWithStarter builds a catalog widget the way every host now does:
+// e.New(id), then glimmer's catalog.ApplyStarter (the widget's Starter
+// content — e.g. BadgeOverlay's bell host), then core.PreviewTree for sample
+// content. A panic in any of those is recovered into a *constructPanic error
+// (callers skip the widget, as before); an ApplyStarter failure (unknown
+// Starter field or child) is any other error, which callers report. A widget
+// with no registry entry (test fixtures) skips the Starter step.
+func constructWithStarter(e glimcat.Widget, id string) (w core.Widget, err error) {
 	defer func() {
-		if recover() != nil {
-			w, ok = nil, false
+		if r := recover(); r != nil {
+			w, err = nil, &constructPanic{msg: fmt.Sprintf("constructing %s (%s): %v", e.Name, e.Constructor, r)}
 		}
 	}()
-	return e.New(id), true
+	w = e.New(id)
+	if _, registered := glimcat.Get(e.Name); registered {
+		if err := glimcat.ApplyStarter(w, e.Name); err != nil {
+			return nil, err
+		}
+	}
+	core.PreviewTree(w)
+	return w, nil
+}
+
+// constructPanic marks a recovered panic from the constructor, ApplyStarter or
+// PreviewTree: the widget is unmeasurable headless, which callers skip rather
+// than report (widget soundness is covered by glimmer's own tests).
+type constructPanic struct{ msg string }
+
+func (p *constructPanic) Error() string { return p.msg }
+
+// starterError returns err unless it is a recovered construction panic, which
+// is a skip (nil), not a Starter failure to report.
+func starterError(err error) error {
+	var p *constructPanic
+	if errors.As(err, &p) {
+		return nil
+	}
+	return err
+}
+
+// starterFinding turns a Starter error (unknown field or child) into a finding
+// so a broken Starter is reported, not swallowed. It carries the widget's
+// constructor location and the rule's own severity.
+func starterFinding(rule string, sev conformance.Severity, e glimcat.Widget, err error, loc map[string]conformance.SrcLoc) []conformance.Finding {
+	return stampLoc([]conformance.Finding{{
+		Rule: rule, Severity: sev,
+		Message: fmt.Sprintf("widget %s (%s) cannot be built with its Starter: %v", e.Name, e.Constructor, err),
+	}}, e, loc)
+}
+
+// constructSafe builds a widget through constructWithStarter. A panicking
+// constructor is recovered and reported as ok=false rather than crashing the
+// whole suite. A Starter error is returned separately so callers report it as
+// a finding instead of skipping the widget silently.
+func constructSafe(e glimcat.Widget, id string) (w core.Widget, ok bool, starterErr error) {
+	w, err := constructWithStarter(e, id)
+	if err != nil {
+		return nil, false, starterError(err)
+	}
+	return w, true, nil
 }
 
 // CheckPurity verifies the core/layout invariant "Measure must be pure" and its
@@ -130,7 +186,11 @@ func CheckFieldFuzzAll(cfg conformance.Config) []conformance.Finding {
 		if e.New == nil || cfg.Exempt(conformance.RuleFieldFuzz, e.Name) {
 			continue
 		}
-		w, ok := constructSafe(e, "fuzz-"+e.Name)
+		w, ok, starterErr := constructSafe(e, "fuzz-"+e.Name)
+		if starterErr != nil {
+			out = append(out, starterFinding(conformance.RuleFieldFuzz, conformance.Blocking, e, starterErr, loc)...)
+			continue
+		}
 		if !ok {
 			continue
 		}

@@ -152,7 +152,6 @@ var advisoryBaseline = map[string]map[string]int{
 		"glimmer/inputs/radiobutton.go":                   1,
 		"glimmer/inputs/ruleeditor.go":                    1,
 		"glimmer/inputs/selectablelist.go":                1,
-		"glimmer/inputs/stepper.go":                       1,
 		"glimmer/inputs/tabview.go":                       1,
 		"glimmer/inputs/textinput.go":                     1,
 		"glimmer/inputs/timeline.go":                      1,

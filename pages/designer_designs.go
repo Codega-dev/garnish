@@ -176,6 +176,10 @@ func (d *Designer) sideNotesIndex() int {
 // and its count badge, and follows that panel's notes-changed signal. With
 // no active design the list and badge are empty.
 func (d *Designer) refreshDesignNotes() {
+	if d.ActiveDesign() == nil && d.fileNotesVisible() {
+		d.refreshFileNotes()
+		return
+	}
 	panel := d.ActiveDesign()
 	if panel != d.notesPanel {
 		if d.notesUnsub != nil {
@@ -200,10 +204,15 @@ func (d *Designer) refreshDesignNotes() {
 }
 
 // noteActivated jumps to a note picked in the Notes tab: the active design
-// selects that board or alternative and opens its mark's note box.
+// selects that board or alternative and opens its mark's note box, or a
+// file tab's note opens its mark's box on the canvas.
 func (d *Designer) noteActivated(row cards.NoteRow) {
 	if panel := d.ActiveDesign(); panel != nil {
 		panel.ShowNote(row.Alt, row.Mark)
+		return
+	}
+	if fn := d.activeFileNotes(); fn != nil {
+		fn.ShowNote(row.Mark)
 	}
 }
 
@@ -243,7 +252,7 @@ func (d *Designer) syncSideTabsForActiveTab() {
 				d.sideTabs.SetTabHidden(i, false)
 			}
 		case "Notes":
-			if designActive {
+			if designActive || d.fileNotesVisible() {
 				d.sideTabs.SetTabHidden(i, false)
 			} else {
 				if d.sideTabs.Active() == i {
@@ -260,6 +269,7 @@ func (d *Designer) syncSideTabsForActiveTab() {
 		d.sideTabs.Select(chatIdx)
 	}
 	d.refreshDesignNotes()
+	d.refreshLinkDesignWatch()
 }
 
 // showNewDesignTab shows the strip's New design tab and selects it; it

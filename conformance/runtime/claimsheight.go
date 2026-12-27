@@ -29,7 +29,11 @@ func checkClaimsOfferedHeight(cfg conformance.Config, widgets []glimcat.Widget, 
 		if w.New == nil || w.Overlay || cfg.Exempt(conformance.RuleClaimsHeight, w.Name) {
 			continue
 		}
-		h1, h2, ok := measureOffered(w)
+		h1, h2, ok, starterErr := measureOffered(w)
+		if starterErr != nil {
+			out = append(out, starterFinding(conformance.RuleClaimsHeight, conformance.Blocking, w, starterErr, loc)...)
+			continue
+		}
 		if !ok {
 			continue
 		}
@@ -63,19 +67,22 @@ func CheckClaimsHeight(w core.Widget, name string) []conformance.Finding {
 	}}
 }
 
-// measureOffered constructs the widget, seeds sample content as the clipping
-// check does, and measures it with MaxH 1200 and MaxH 2400.
-// ok=false if construction or measurement panics.
-func measureOffered(w glimcat.Widget) (h1, h2 int, ok bool) {
+// measureOffered constructs the widget (Starter applied, via
+// constructWithStarter) and measures it with MaxH 1200 and MaxH 2400.
+// ok=false if construction or measurement panics; starterErr reports a
+// Starter failure so the caller reports it as a finding.
+func measureOffered(w glimcat.Widget) (h1, h2 int, ok bool, starterErr error) {
 	defer func() {
 		if r := recover(); r != nil {
-			h1, h2, ok = 0, 0, false
+			h1, h2, ok, starterErr = 0, 0, false, nil
 		}
 	}()
-	widget := w.New("claims-height-" + w.Name)
-	core.PreviewTree(widget)
+	widget, err := constructWithStarter(w, "claims-height-"+w.Name)
+	if err != nil {
+		return 0, 0, false, starterError(err)
+	}
 	h1, h2, ok = measureHeights(widget)
-	return h1, h2, ok
+	return h1, h2, ok, nil
 }
 
 // measureHeights measures an already-constructed widget at the two offered

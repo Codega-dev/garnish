@@ -67,6 +67,7 @@ type annotator struct {
 	id       string
 	repaint  func()
 	board    bool // strokes scope to the whole board, never to widgets
+	file     bool // a file tab: the base scope is the whole file, not a preview
 	ticketID string
 	state    string
 	has      bool
@@ -160,6 +161,9 @@ func (a *annotator) baseScope() AnnotationScope {
 	if a.board {
 		return BoardScope(a.picked)
 	}
+	if a.file {
+		return AnnotationScope{Kind: "preview", Alt: a.picked, Target: a.picked}
+	}
 	return PreviewScope(a.picked)
 }
 
@@ -175,6 +179,12 @@ func (a *annotator) strokeWidgets(tool inputs.OverlayTool, pts []inputs.Point) [
 func (a *annotator) strokeScope(ids []string) AnnotationScope {
 	if a.board {
 		return BoardScope(a.picked)
+	}
+	if a.file {
+		if len(ids) == 1 {
+			return AnnotationScope{Kind: "widget", Alt: a.picked, Target: ids[0]}
+		}
+		return a.baseScope()
 	}
 	return ScopeForStroke(a.picked, ids)
 }
@@ -450,6 +460,9 @@ func (a *annotator) noteCaptionLocked(mark int, scope AnnotationScope) string {
 	}
 	if scope.IsWidget() {
 		return caption + " · " + scope.Target
+	}
+	if a.file {
+		return caption + " · whole file"
 	}
 	return caption + " · whole preview"
 }

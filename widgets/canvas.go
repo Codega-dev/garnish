@@ -1,9 +1,12 @@
 package widgets
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,6 +15,7 @@ import (
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/nodeops"
+	"example.com/garnish/app/pagedesign"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/sourcetrip"
 	"example.com/garnish/cards"
@@ -24,10 +28,12 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/graphs"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/menus"
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/undo"
+	xdraw "golang.org/x/image/draw"
 )
 
 // CanvasNode wraps a glimmer widget that lives on the canvas. It tracks
@@ -54,6 +60,9 @@ type CanvasNode struct {
 	// the HitTest lands on an inner widget (Label, Button, etc.) rather than
 	// the CanvasNode itself.
 	onPress func(string, render.Point)
+	// deferToOverlay, when set, reports whether a press on this node must
+	// be left unhandled so the canvas's draw overlay draws instead.
+	deferToOverlay func() bool
 }
 
 func newCanvasNodeImpl(node *models.NodeJSON, w core.Widget, onClick func(string), onContext func(string, render.Point), parentNodeID string) *CanvasNode {
@@ -70,6 +79,9 @@ func newCanvasNodeImpl(node *models.NodeJSON, w core.Widget, onClick func(string
 	cn.OnMouseDown = func(ev *core.MouseEvent) {
 		if ev.Button != core.MouseButtonLeft {
 			return
+		}
+		if cn.deferToOverlay != nil && cn.deferToOverlay() {
+			return // leave the press unhandled so the overlay draws
 		}
 		if cn.onPress != nil {
 			cn.onPress(cn.NodeID, ev.Pos)
@@ -495,11 +507,17 @@ type Canvas struct {
 	// unsaved untitled buffer). Set by the host (Designer) after
 	// construction; the Canvas treats it as opaque metadata so it can
 	// answer "which file am I?" without the host maintaining a parallel map.
-	Path     string
-	registry *catalog.Registry
-	doc      *models.Document
-	nodes    []*CanvasNode
-	selected string
+	Path              string
+	overlay           *inputs.DrawOverlay // hosts the document root
+	host              *rootOverlayHost    // presents the root at the overlay's size
+	overlaySubscribed bool
+	onStrokeCommitted func(inputs.Stroke)
+	onMarkSelected    func(int)
+	onStrokeErased    func(inputs.Stroke)
+	registry          *catalog.Registry
+	doc               *models.Document
+	nodes             []*CanvasNode
+	selected          string
 	// colOptionsPreview lazily caches a gqlsource.ColumnOptions per data-bound
 	// table node so the column-filter funnel previews the same value-picker the
 	// generated app shows (WYSIWYG). Built from gqlsource.SpecsFromDataset, warmed
@@ -858,6 +876,7 @@ func NewCanvas(reg *catalog.Registry, doc *models.Document, onSelect func(string
 		onSelect:   onSelect,
 		onMutate:   onMutate,
 	}
+	c.SetSelf(c)
 	c.Build()
 	c.history = undo.New(c)
 	c.savedSnap = doc.Clone()
@@ -1001,6 +1020,7 @@ func NewCanvas(reg *catalog.Registry, doc *models.Document, onSelect func(string
 		cn.Base().Hints.StretchH = 1
 		cn.Base().Hints.StretchV = 1
 	}
+	c.ensureOverlay()
 	return c
 }
 
@@ -3215,6 +3235,7 @@ func (c *Canvas) instantiate(typ string, props map[string]interface{}, parentID 
 		parentNodeID,
 	)
 	cn.isContainer = c.nodeAcceptsChildren(typ, w)
+	cn.deferToOverlay = c.overlayDrawing
 	c.attachOpenSourceHandler(cn, typ)
 	// Mirror hints onto the CanvasNode wrapper. Layouts that arrange
 	// canvas children read their immediate child's Base().Hints — which
@@ -4741,7 +4762,9 @@ func (c *Canvas) Reset(doc *models.Document) {
 	c.savedSplitRatios = nil
 	c.savedWrapperMin = nil
 	c.dropExpandID = ""
-	// Re-create the BaseWidget's children slice from scratch.
+	// Re-create the BaseWidget's children slice from scratch, keeping
+	// the overlay itself for re-wrapping the fresh root.
+	c.detachOverlay()
 	c.BaseWidget.ClearChildren()
 	// Materialize doc.Root itself as the single top-level canvas node so the
 	// document always has exactly one root visible on the canvas. Force
@@ -4749,6 +4772,7 @@ func (c *Canvas) Reset(doc *models.Document) {
 	if cn := c.materializeNode(&doc.Root, ""); cn != nil {
 		forceRootFill(cn)
 	}
+	c.ensureOverlay()
 	// Card radios upgrade to a dense set of per-option Container nodes so every
 	// card is a real droppable container. A no-op for docs that already carry
 	// them (round-tripped saves), so no spurious diff on a plain load.
@@ -4969,6 +4993,7 @@ func (c *Canvas) mountMaterialized(node *models.NodeJSON, parentNodeID string, w
 		parentNodeID,
 	)
 	cn.isContainer = c.nodeAcceptsChildren(node.Type, w)
+	cn.deferToOverlay = c.overlayDrawing
 	if node.Type == sourcetrip.OpaqueType {
 		// An opaque node hosts children only where the file adds them; with
 		// none, it is not a drop target (the designer cannot know the call
@@ -5107,4 +5132,266 @@ func (c *Canvas) mountMaterialized(node *models.NodeJSON, parentNodeID string, w
 // seam (added by the render-Surface flip).
 func fillRect(s canvas.Surface, x, y, w, h float64, c color.RGBA) {
 	s.FillRect(image.Rect(int(x), int(y), int(x+w), int(y+h)), c)
+}
+
+// The canvas hosts its document root inside an inputs.DrawOverlay, so a
+// drawn mark is placed relative to the document root and stays on the
+// same place of the document when the canvas scrolls or resizes. The
+// overlay is a single child of the canvas; the root CanvasNode is its
+// content. In the ReadOnly variant the overlay takes no input and the
+// canvas edits exactly as before; in the Overlay variant with
+// ToolSelect, presses that are not on a mark pass through to the
+// document, and a drawing tool takes the pointer for a stroke.
+
+// rootOverlayHost presents the document root to the overlay at the
+// overlay's own size: DrawOverlay fits its content by natural aspect,
+// so the host reports the overlay's laid-out bounds as its natural
+// size and the content rectangle is the overlay's bounds — the root
+// fills the canvas exactly as it did as a direct child.
+type rootOverlayHost struct {
+	*core.BaseWidget
+	root *CanvasNode
+}
+
+func (h *rootOverlayHost) Measure(c render.Constraints) render.Size {
+	if p := h.Parent(); p != nil {
+		if b := p.Bounds(); b.W > 0 && b.H > 0 {
+			return render.Size{W: b.W, H: b.H}
+		}
+	}
+	if h.root != nil {
+		return h.root.Measure(c)
+	}
+	return render.Size{W: 16, H: 16}
+}
+
+func (h *rootOverlayHost) Layout(r render.Rect) {
+	if h.BaseWidget.LayoutEngine() != nil {
+		h.BaseWidget.Layout(r)
+		return
+	}
+	h.SetBounds(r)
+	if h.root != nil {
+		h.root.Layout(r)
+	}
+}
+
+func (h *rootOverlayHost) Draw(s canvas.Surface) {
+	if h.root != nil {
+		h.root.Draw(s)
+	}
+}
+
+func (h *rootOverlayHost) Children() []core.Widget {
+	if h.root == nil {
+		return h.BaseWidget.Children()
+	}
+	return []core.Widget{h.root}
+}
+
+func (h *rootOverlayHost) LayoutInputs() []core.Widget {
+	if h.root == nil {
+		return h.BaseWidget.LayoutInputs()
+	}
+	return []core.Widget{h.root}
+}
+
+func (c *Canvas) isDirectChild(w core.Widget) bool {
+	for _, ch := range c.BaseWidget.Children() {
+		if ch == w {
+			return true
+		}
+	}
+	return false
+}
+
+// rootCanvasNode returns the CanvasNode for the document root, or nil.
+func (c *Canvas) rootCanvasNode() *CanvasNode {
+	for _, n := range c.nodes {
+		if n.ParentNodeID == "" {
+			return n
+		}
+	}
+	return nil
+}
+
+// ensureOverlay makes the overlay the canvas's child and the document
+// root its content. It runs after every (re)materialisation of the
+// tree, so a Reset rebuilds the same overlay around the fresh root.
+func (c *Canvas) ensureOverlay() {
+	if c.overlay == nil {
+		c.overlay = inputs.NewDrawOverlay("canvas-overlay")
+		c.subscribeOverlayOnce()
+		c.overlay.SetVariant(inputs.DrawOverlayReadOnly)
+		c.host = &rootOverlayHost{BaseWidget: core.NewBaseWidget("canvas-root-host")}
+		c.host.SetSelf(c.host)
+		c.host.SetLayout(layout.NewVerticalLayout(0))
+	}
+	root := c.rootCanvasNode()
+	if root == nil {
+		return
+	}
+	if c.isDirectChild(root) {
+		c.BaseWidget.DetachChild(root)
+	}
+	if !c.isDirectChild(c.overlay) {
+		c.BaseWidget.AddChild(c.overlay)
+	}
+	if c.host.root != root {
+		if c.host.root != nil {
+			c.host.RemoveChild(c.host.root)
+		}
+		c.host.root = root
+		c.host.AddChild(root)
+	}
+	if c.overlay.Content() != core.Widget(c.host) {
+		c.overlay.SetContent(c.host)
+	}
+}
+
+// subscribeOverlayOnce wires the overlay's stroke signals exactly once,
+// forwarding them to the handlers set with SetOnOverlayStroke etc. The
+// Canvas owns the subscriptions (widgets is outside hand-wiring scope);
+// a FileNotes bound to this overlay reads the forwarded events.
+func (c *Canvas) subscribeOverlayOnce() {
+	if c.overlaySubscribed || c.overlay == nil {
+		return
+	}
+	c.overlaySubscribed = true
+	c.overlay.SubscribeStrokeCommitted(func(s inputs.Stroke) {
+		if c.onStrokeCommitted != nil {
+			c.onStrokeCommitted(s)
+		}
+	})
+	c.overlay.SubscribeMarkSelected(func(n int) {
+		if c.onMarkSelected != nil {
+			c.onMarkSelected(n)
+		}
+	})
+	c.overlay.SubscribeStrokeErased(func(s inputs.Stroke) {
+		if c.onStrokeErased != nil {
+			c.onStrokeErased(s)
+		}
+	})
+}
+
+// SetOnOverlayStroke installs the handler for overlay stroke events.
+func (c *Canvas) SetOnOverlayStroke(fn func(inputs.Stroke)) { c.onStrokeCommitted = fn }
+
+// SetOnOverlayMark installs the handler for overlay mark-selection events.
+func (c *Canvas) SetOnOverlayMark(fn func(int)) { c.onMarkSelected = fn }
+
+// SetOnOverlayErase installs the handler for overlay stroke-erased events.
+func (c *Canvas) SetOnOverlayErase(fn func(inputs.Stroke)) { c.onStrokeErased = fn }
+
+// detachOverlay takes the overlay out of the canvas and drops its
+// content without unmounting either, so Reset can rebuild the tree
+// under the same overlay.
+func (c *Canvas) detachOverlay() {
+	if c.overlay == nil {
+		return
+	}
+	if c.overlay.Content() != nil {
+		c.overlay.SetContent(nil)
+	}
+	if c.isDirectChild(c.overlay) {
+		c.BaseWidget.DetachChild(c.overlay)
+	}
+	if c.host != nil && c.host.root != nil {
+		c.host.RemoveChild(c.host.root)
+		c.host.root = nil
+	}
+}
+
+// Overlay returns the canvas's draw overlay, or nil before the first
+// materialisation.
+func (c *Canvas) Overlay() *inputs.DrawOverlay { return c.overlay }
+
+// overlayDrawing reports whether the overlay takes the pointer for a
+// drawing tool (Pen, Arrow or Box). Canvas nodes consult it on press:
+// while drawing, the press must reach the overlay, not select or start
+// a move drag.
+func (c *Canvas) overlayDrawing() bool {
+	if c.overlay == nil || c.overlay.Variant == inputs.DrawOverlayReadOnly {
+		return false
+	}
+	switch c.overlay.Tool() {
+	case inputs.ToolPen, inputs.ToolArrow, inputs.ToolBox:
+		return true
+	}
+	return false
+}
+
+// SetOverlayVariant switches the overlay between taking input and
+// painting only. A nil overlay is a no-op.
+func (c *Canvas) SetOverlayVariant(v inputs.DrawOverlayVariant) {
+	if c.overlay != nil {
+		c.overlay.SetVariant(v)
+	}
+}
+
+// SetOverlayTool sets the overlay's active pointer tool.
+func (c *Canvas) SetOverlayTool(t inputs.OverlayTool) {
+	if c.overlay != nil {
+		c.overlay.SetTool(t)
+	}
+}
+
+// RootContent returns the document root's live widget, or nil.
+func (c *Canvas) RootContent() core.Widget {
+	if cn := c.rootCanvasNode(); cn != nil {
+		return cn.Widget
+	}
+	return nil
+}
+
+// RenderSendPicture renders doc as the canvas shows it, with strokes
+// painted over it, on the CPU rasteriser in the active theme, scaled so
+// the longer side is at most 1600 px, as a PNG. It runs on a fresh
+// materialisation of the document (the thumbnail path: cards.Materialize,
+// PreviewTree, natural-height pinning, then a fresh DrawOverlay holding
+// the root and the strokes), never on the live widget tree and never a
+// subprocess or a screen grab. The strokes are the overlay's normalised
+// strokes, so they land on the same place of the document at the
+// picture's size.
+func RenderSendPicture(doc *models.Document, registry *catalog.Registry, strokes []inputs.Stroke) []byte {
+	if doc == nil || registry == nil {
+		return nil
+	}
+	root := cards.Materialize(registry, doc)
+	if root == nil {
+		return nil
+	}
+	core.PreviewTree(root)
+	const pw = pagedesign.PageViewportW
+	pagedesign.PinNaturalHeights(root, pw)
+	ph := root.Measure(render.Constraints{MaxW: pw}).H
+	if ph > pagedesign.PageMaxH {
+		ph = pagedesign.PageMaxH
+	}
+	if ph < 1 {
+		ph = 1
+	}
+	ov := inputs.NewDrawOverlay("send-picture-overlay")
+	ov.SetVariant(inputs.DrawOverlayReadOnly)
+	ov.SetContent(root)
+	if len(strokes) > 0 {
+		ov.SetStrokes(strokes)
+	}
+	ov.Layout(render.Rect{X: 0, Y: 0, W: pw, H: ph})
+	surf := canvas.NewCPUSurface(pw, ph)
+	surf.FillRect(image.Rect(0, 0, pw, ph), theme.Active().Tokens.SurfaceDim)
+	ov.Draw(surf)
+	img := image.Image(surf.Image())
+	if long := math.Max(float64(pw), float64(ph)); long > 1600 {
+		scale := 1600 / long
+		scaled := image.NewRGBA(image.Rect(0, 0, int(math.Round(float64(pw)*scale)), int(math.Round(float64(ph)*scale))))
+		xdraw.CatmullRom.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Over, nil)
+		img = scaled
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil
+	}
+	return buf.Bytes()
 }
