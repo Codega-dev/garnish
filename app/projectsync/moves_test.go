@@ -477,6 +477,22 @@ func TestEditedMove_InSeveralParts(t *testing.T) {
 	same(t, "draft", repo.files(d), c.files())
 }
 
+// Something else takes the old place at once, and needs it for a folder.
+func TestEditedMove_ItsRoomIsTaken(t *testing.T) {
+	repo, c, d := inDraft(t, map[string]string{"box": "a", "k": "k", "l": "l"})
+	c.move("box", "z", "edited")
+	c.write("box/n", "new")
+	c.write("k", "2")
+	c.e.partFiles = 1
+	c.remote.during = func(string) {
+		if f := repo.files(d); f["box"] == "" && f["z"] == "" {
+			t.Error("the draft has the file nowhere")
+		}
+	}
+	c.flush()
+	same(t, "draft", repo.files(d), c.files())
+}
+
 // A file is edited and takes the place of another one, which somebody else has changed.
 func TestEditedMove_OntoAConflict(t *testing.T) {
 	repo, c, d := inDraft(t, map[string]string{"a": "a", "over": "o", "k": "k"})

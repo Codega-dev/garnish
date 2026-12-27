@@ -156,8 +156,8 @@ func fakeWorld(start map[string]string, rnd *rand.Rand) server {
 	r := newFakeRepo(start)
 	r.budget = 100 + rnd.Intn(400)
 	r.old = rnd.Intn(4) == 0
-	if rnd.Intn(3) == 0 {
-		r.logs = 2 + rnd.Intn(20)
+	if n := 2 + rnd.Intn(20); rnd.Intn(3) == 0 && !r.old {
+		r.logs = n // an old server with such a log cannot tell that a draft was published
 	}
 	return fakeServer{r}
 }

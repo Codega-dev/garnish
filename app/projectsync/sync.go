@@ -318,6 +318,14 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 		if err != nil && !errors.Is(err, ErrTooOld) && !errors.Is(err, ErrDenied) && !errors.Is(err, ErrRefused) {
 			return err // ask again another time
 		}
+		if err != nil {
+			// The log of an older server still proves that it was published, not that it was not.
+			log, err := e.cfg.Remote.Log(ctx, "", ".", logLimit)
+			if err != nil && !errors.Is(err, ErrTooOld) && !errors.Is(err, ErrDenied) && !errors.Is(err, ErrRefused) {
+				return err
+			}
+			published = slices.ContainsFunc(log, func(c LoggedCommit) bool { return c.ID == e.st.At })
+		}
 	}
 	// What was sent last and not answered may be in it as well.
 	sends := e.st.Sends

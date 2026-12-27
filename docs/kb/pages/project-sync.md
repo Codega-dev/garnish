@@ -90,8 +90,8 @@ that person chose so.
   the main version. Discarded by somebody else: the draft's changes stay here
   as changes, and are held until the person edits something or sends, so that
   a forgotten window does not bring the draft back. Which it was, `git.contains` says.
-  From a server without it, and with a main version that has not all of the draft, the
-  engine takes it for discarded.
+  From a server without it, `git.log` of the main version may still show it. Else, and with a
+  main version that has not all of the draft, the engine takes it for discarded.
   What was sent last without an answer is looked for in the main version's log.
 - **A choice is about what was shown.** `Compare` and `PreviewDiscard` return a `Seen`
   that `Resolve` and `DiscardDraft` take. When either side of the conflict, or anything

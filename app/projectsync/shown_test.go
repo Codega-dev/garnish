@@ -272,7 +272,14 @@ func TestDraftGone_LooksPublished(t *testing.T) {
 
 // A published draft whose files others changed since comes back as they left it.
 func TestDraftGone_PublishedAndChanged(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		publishedAndChanged(t, old)
+	}
+}
+
+func publishedAndChanged(t *testing.T, old bool) {
 	repo := newFakeRepo(map[string]string{"a": lines, "b": "b"})
+	repo.old = old
 	c := newClient(t, repo, "").open()
 	c.write("a", "MINE\n"+lines[4:])
 	c.flush()

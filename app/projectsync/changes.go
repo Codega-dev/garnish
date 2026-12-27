@@ -380,19 +380,16 @@ func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys
 // files that cannot be written there: a file and a folder of one name.
 //
 // The order also makes a send that is cut into several commits safe to stop
-// after any of them. First go removals that make room for a write, then
-// .gitignore files (the server refuses what the old one excludes), then writes,
-// and the other removals last, so a file that moved is there twice for a moment
-// and never missing.
+// after any of them. First go .gitignore files (the server refuses what the old one
+// excludes) and writes, then removals that make room for a write, then those writes, and
+// the other removals last. So a file that moved is there twice for a moment and never
+// missing, unless it made the room for itself.
 func (e *Engine) untangle(c *changeSet) {
-	removed, written, folders := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	removed := map[string]bool{}
 	for _, ch := range c.send {
 		if ch.version == "" {
 			removed[ch.path] = true
-			continue
 		}
-		written[ch.path] = true
-		eachFolder(ch.path, func(d string) { folders[d] = true })
 	}
 	// A file of the server that is gone here will go there too, once its turn comes.
 	leaves := func(p string) bool {
@@ -436,23 +433,43 @@ func (e *Engine) untangle(c *changeSet) {
 		}
 		return why != "" || waits
 	})
+	makes, needs := rooms(c.send)
 	rank := func(ch change) int {
+		n := 0
 		switch {
+		case ch.version == "" && !makes(ch):
+			return 6
 		case ch.version == "":
-			room := folders[ch.path]
-			eachFolder(ch.path, func(d string) { room = room || written[d] })
-			if room {
-				return 0
-			}
 			return 3
-		case isIgnoreFile(ch.path):
-			return 1
+		case needs(ch):
+			n = 3
 		}
-		return 2
+		if isIgnoreFile(ch.path) {
+			return n + 1
+		}
+		return n + 2
 	}
 	slices.SortStableFunc(c.send, func(a, b change) int {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.path, b.path))
 	})
+}
+
+// rooms tells which removals of send make room for a write of it, a file for a folder or the
+// other way round, and which writes need that.
+func rooms(send []change) (makes, needs func(change) bool) {
+	at := map[bool]map[string]bool{true: {}, false: {}}     // the paths of removals, and of writes
+	within := map[bool]map[string]bool{true: {}, false: {}} // the folders above them
+	for _, ch := range send {
+		at[ch.version == ""][ch.path] = true
+		eachFolder(ch.path, func(d string) { within[ch.version == ""][d] = true })
+	}
+	meets := func(ch change, removal bool) bool {
+		yes := within[removal][ch.path]
+		eachFolder(ch.path, func(d string) { yes = yes || at[removal][d] })
+		return yes
+	}
+	return func(ch change) bool { return ch.version == "" && meets(ch, false) },
+		func(ch change) bool { return ch.version != "" && meets(ch, true) }
 }
 
 // eachFolder calls fn with every folder above p.
@@ -485,10 +502,9 @@ func firstPart(send []change, limit int64, most int) []change {
 	if !slices.ContainsFunc(part, func(c change) bool { return c.version == "" }) || !slices.ContainsFunc(send, later) {
 		return part
 	}
-	wrote := false
+	makes, _ := rooms(send)
 	return cutPart(slices.DeleteFunc(slices.Clone(send), func(c change) bool {
-		wrote = wrote || c.version != ""
-		return wrote && c.version == "" // see untangle's order
+		return c.version == "" && !makes(c)
 	}), limit, most)
 }
 
