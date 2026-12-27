@@ -245,7 +245,7 @@ func (d *Designer) loadFileNotesBundle(ticketID string) {
 			if err != nil {
 				return
 			}
-			fn.SetTicket(ticketID, b.State, b.Annotations)
+			fn.LoadAnnotations(ticketID, b.Annotations)
 			d.refreshFileNotes()
 			d.showSendRow()
 		})

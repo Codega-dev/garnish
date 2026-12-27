@@ -94,6 +94,24 @@ func (fn *FileNotes) SetTicket(ticketID, state string, anns []pagedesign.Annotat
 	fn.restoreOverlayStrokesLocked()
 }
 
+// LoadAnnotations loads anns without changing the design state: the
+// state set by the most recent link lookup decides IsReview and the
+// overlay variant, so a bundle reply must not overwrite it with the
+// bundle's (possibly stale) state. If no ticket is bound yet, ticketID
+// binds it. UI thread only.
+func (fn *FileNotes) LoadAnnotations(ticketID string, anns []pagedesign.Annotation) {
+	fn.mu.Lock()
+	defer fn.mu.Unlock()
+	if !fn.has {
+		fn.ticketID = ticketID
+		fn.has = ticketID != ""
+	}
+	fn.picked = fn.file
+	fn.resetAnnotationsLocked(anns)
+	fn.applyOverlayVariantLocked()
+	fn.restoreOverlayStrokesLocked()
+}
+
 // Clear drops the ticket binding and every mark.
 func (fn *FileNotes) Clear() {
 	fn.mu.Lock()
