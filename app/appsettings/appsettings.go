@@ -15,6 +15,7 @@ package appsettings
 import (
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ricochet2200/glimmer/core"
@@ -130,9 +131,33 @@ const testServerURL = "http://127.0.0.1:65536/query"
 // Load reads the settings file, falling back to Defaults for a missing
 // file or any field left blank. In the browser build it reads the page
 // origin, the credentials and the preferences from localStorage instead
-// and never reads a file.
+// and never reads a file. After PinKey the API key is the pinned one.
 func Load() Settings {
-	return loadFrom(browserStore(), pageOrigin())
+	s := stored()
+	if key := pinned.Load(); key != nil {
+		s.APIKey = *key
+	}
+	return s
+}
+
+func stored() Settings { return loadFrom(browserStore(), pageOrigin()) }
+
+// pinned is the API key that a loaded web page has, nil while Load follows the stored one.
+var pinned atomic.Pointer[string]
+
+// PinKey has Load answer key as the API key from here on, whatever is stored: a loaded web
+// page acts with one key as long as it is there, and is loaded again for another one
+// (KeyReplaced). The desktop build does not call it. unpin is for tests.
+func PinKey(key string) (unpin func()) {
+	pinned.Store(&key)
+	return func() { pinned.Store(nil) }
+}
+
+// KeyReplaced reports whether another API key than the pinned one is stored, or none any
+// more: by this page or by another tab of the browser.
+func KeyReplaced() bool {
+	key := pinned.Load()
+	return key != nil && stored().APIKey != *key
 }
 
 // keyChanged publishes when Save stores a different API key from the one
@@ -148,9 +173,14 @@ func SubscribeKeyChanged(fn func()) func() {
 
 // Save writes s to the settings file, creating the parent directory. In
 // the browser build it writes the credentials and preferences to
-// localStorage instead and never touches the file system.
+// localStorage instead and never touches the file system. With a pinned API key it stores
+// that key only when s has another one: who saves something else says nothing about the
+// sign-in, and who ends the page's own one does not end that of another tab.
 func Save(s Settings) error {
-	prev := Load().APIKey
+	prev := stored().APIKey
+	if key := pinned.Load(); key != nil && (s.APIKey == *key || s.APIKey == "" && prev != *key) {
+		s.APIKey = prev
+	}
 	if err := saveTo(browserStore(), s); err != nil {
 		return err
 	}

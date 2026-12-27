@@ -152,7 +152,7 @@ export const shot = async (page, name) => { if (shots) await page.screenshot({ p
 // Held for some frames, as a person's: the application looks at its input once a frame,
 // and a frame can be long on a busy machine. A page behind another one draws none.
 const frames = page => Promise.race([page.waitForTimeout(3000), Promise.all([page.waitForTimeout(100),
-  page.evaluate(() => new Promise(done => { let n = 3; const next = () => n-- ? requestAnimationFrame(next) : done(); next() }))])])
+  page.evaluate(() => new Promise(done => { let n = 3; const next = () => n-- ? requestAnimationFrame(next) : done(); next() })).catch(() => {})])]) // a click may load the page anew
 export async function hold(page, [x, y], more) {
   await page.mouse.move(x, y)
   await page.mouse.down(more)

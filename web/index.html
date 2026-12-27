@@ -56,6 +56,9 @@
     const KEY = "garnish_apikey";
     // Per-tab guard so a sign-in that returns without a token can't loop forever.
     const ATTEMPT = "garnish_sso_attempt";
+    // The app sets this when it has signed the person out in this tab (appsettings.ReloadPage).
+    // It then shows its own page to sign in: the provider would sign them in again at once.
+    const SIGNED_OUT = "garnish_signed_out";
     const PROVIDER = "google";
     const loader = document.getElementById("loader");
 
@@ -77,9 +80,10 @@
       }
     }
 
-    // 2. Gate. Only signed-in users download the (multi-MB) wasm.
+    // 2. Gate. Only who is signed in, or was until now, downloads the (multi-MB) wasm.
     const token = localStorage.getItem(KEY);
-    if (token) {
+    if (token) sessionStorage.removeItem(SIGNED_OUT);
+    if (token || sessionStorage.getItem(SIGNED_OUT)) {
       startApp();
     } else if (sessionStorage.getItem(ATTEMPT)) {
       signInError();                       // came back without a token — don't loop

@@ -94,8 +94,11 @@ type saveClash struct {
 	base, mine, theirs []byte
 }
 
-// clashError refuses a save; nothing was written.
-type clashError struct{ clashes []saveClash }
+// clashError refuses a save of page; nothing was written.
+type clashError struct {
+	page    string
+	clashes []saveClash
+}
 
 // Error implements error, for the note of a failed save.
 func (e *clashError) Error() string {
@@ -179,18 +182,29 @@ func (t *tabFiles) base(c *widgets.Canvas, path string, disk pageFiles) pageFile
 	return out
 }
 
+// saveOver is what a save may do to a file that is not the one its tab was loaded from.
+type saveOver int
+
+const (
+	overNothing saveOver = iota // merge what others wrote, and refuse what cannot be merged
+	overPicked                  // as well, but the person has picked the page's file
+	overAll                     // the tab's version stays where the two cannot be merged
+)
+
 // save writes c's document to path with everything a save writes. What others wrote since
 // the tab was loaded is merged in; merged says that the disk now has more than the tab.
-// With mine, the tab's version of a file stays where the two cannot be merged.
 //
 // **On error:** *clashError, or that of writing. The files are then as they were.
-func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, mine bool) (merged bool, err error) {
+func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, over saveOver) (merged bool, err error) {
 	err = t.step(func() error {
 		disk, entry := readPageFiles(path), entryFiles(path)
 		refuse := func(err error) error {
 			return errors.Join(err, disk.write(readPageFiles(path)), entry.write(entryFiles(path)))
 		}
 		base := t.base(c, path, disk)
+		if c.Path == "" && over != overPicked {
+			delete(base, path) // the name was free, so whoever has it by now is somebody else
+		}
 		if err := base.write(disk); err != nil {
 			return refuse(err)
 		}
@@ -201,9 +215,9 @@ func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, m
 			return refuse(err)
 		}
 		ours := readPageFiles(path)
-		result, clashes := mergePageFiles(base, ours, disk, mine)
+		result, clashes := mergePageFiles(base, ours, disk, over == overAll)
 		if len(clashes) > 0 {
-			return refuse(&clashError{clashes})
+			return refuse(&clashError{path, clashes})
 		}
 		for _, p := range pagePaths(result, ours) {
 			merged = merged || !result.same(ours, p)
@@ -339,7 +353,8 @@ func sentence(err error) string {
 	return strings.ToUpper(s[:1]) + s[1:] + "."
 }
 
-// nameCanvas gives a tab without a file the default name, and returns the tab's path.
+// nameCanvas returns the path to save a tab to: the tab's, or the default name for one
+// without a file. In the browser the tab gets that with its first save (writeServerCanvas).
 func (d *Designer) nameCanvas(c *widgets.Canvas, tab int) (string, error) {
 	if c.Path != "" {
 		return c.Path, nil
@@ -353,7 +368,7 @@ func (d *Designer) nameCanvas(c *widgets.Canvas, tab int) (string, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return path, err
 		}
-		path = freeName(dir)
+		return freeName(dir), nil
 	}
 	c.Path = path
 	d.canvasTabs.SetTabLabel(tab, canvasTabLabel(path))
@@ -379,15 +394,16 @@ func (d *Designer) writeCanvas(c *widgets.Canvas, path string) error {
 	if d.tabs == nil {
 		return saveDoc(path, c.Doc(), d.registry)
 	}
-	return d.writeServerCanvas(c, path, false)
+	return d.writeServerCanvas(c, path, overNothing)
 }
 
-// writeServerCanvas is writeCanvas with a project of the server, see tabFiles.save.
-func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, mine bool) error {
+// writeServerCanvas is writeCanvas with a project of the server, see tabFiles.save. path
+// becomes c's own only when that succeeds: a tab that failed to become a page is still none.
+func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, over saveOver) error {
 	if err := d.mayWrite(path); err != nil {
 		return err
 	}
-	merged, err := d.tabs.save(c, path, d.registry, mine)
+	merged, err := d.tabs.save(c, path, d.registry, over)
 	var clash *clashError
 	if errors.As(err, &clash) {
 		d.tabs.clash(c, clash)
@@ -396,6 +412,10 @@ func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, mine bool) 
 		return err
 	}
 	variantsSaved(filepath.Dir(path))
+	if c.Path != path {
+		c.Path = path
+		d.canvasTabs.SetTabLabel(d.canvasIndex(c), canvasTabLabel(path))
+	}
 	if merged {
 		return d.reloadCanvas(c)
 	}

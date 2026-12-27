@@ -1,7 +1,7 @@
 // The web app on a real omni server, in numbered steps: node steps.mjs [pattern]. Each
 // step has browsers and drafts of its own, so a few run at the same time.
 import assert from 'node:assert/strict'
-import { edit, files, local, openProject, projects, publish, published, save, saveKey, sent, signedIn, signIn, signOut, stored } from './app.mjs'
+import { edit, files, local, openProject, projects, publish, published, reload, save, saveKey, sent, signedIn, signIn, signOut, stored } from './app.mjs'
 import { account, answered, askCorp, click, control, drafts, drawn, file, git, keeps, launch, log, open, origin, person, plugin, server, shot, signInAt, still, until } from './lib.mjs'
 import { at as place } from './places.mjs'
 
@@ -280,11 +280,12 @@ step('12 the sign-in ends with an edit that is not saved', async at => {
   const [mine, theirs] = ['Not saved', 'Emma was here'].map(w => word(at, w))
   await edit(page, 'note', mine)
   await still(page)
+  const loaded = await reload(page)
   await account('eli', 'DELETE', `/auth/keys/${key}`)
-  await until('the end of the sign-in', async () => !await signedIn(page), 90_000)
-  await page.waitForTimeout(2000)
+  await loaded('the end of the sign-in')
+  assert.ok(!await signedIn(page))
   await still(page, '12-ended')
-  assert.ok((await keeps(page, mine)).some(p => p.endsWith('/edits.json')), 'the edit is not kept')
+  assert.ok((await keeps(page, mine)).some(p => p.startsWith('localStorage garnish_held:')), 'the edit is not kept')
   // Emma changes the same text for everybody. Of eli's work there is nothing to be seen.
   await signIn(page, 'emma')
   await still(page, '12-emma')
@@ -309,9 +310,39 @@ step('12 the sign-in ends with an edit that is not saved', async at => {
   await click(page, place('conflictMine'))
   await sent(berths, mine)
   await still(page, '12-kept')
+  assert.ok(!(await keeps(page, mine)).some(p => p.startsWith('localStorage')), 'the edit is kept although it is saved')
   // 502: the draft that emma's copy was on is published.
   at.fine(shared, '401 /query', '401 /plugin/git.ls', '401 /plugin/git.drafts.list', '502 /plugin/git.ls', '502 /plugin/git.worktrees.changes')
 }, { alone: true })
+
+step('20 two tabs of one browser', async at => {
+  const shared = await at.person('eli')
+  await askCorp(shared)
+  const page = await open(shared), other = await open(shared)
+  await openProject(page, tides)
+  const text = word(at, 'Begun')
+  await edit(page, 'title', text)
+  await still(page)
+  // Eli signs out in the other tab. This one goes too, by itself and once, and says what is kept.
+  const loaded = await reload(page)
+  await signOut(other)
+  await loaded('the end of the sign-in in the first tab')
+  await still(page, '20-first')
+  await still(other, '20-other')
+  assert.deepEqual(await files(page), {})
+  // Emma signs in there, and the first tab is hers.
+  const hers = await reload(page)
+  await signIn(other, 'emma')
+  await hers('the sign-in in the first tab')
+  await still(page, '20-emma')
+  assert.ok(!(await keeps(page, text)).some(p => !p.startsWith('localStorage garnish_held:')), 'more than what is held for eli')
+  let loads = 0
+  for (const p of [page, other]) p.on('load', () => loads++)
+  await page.waitForTimeout(5000)
+  assert.equal(loads, 0, 'the tabs load one another')
+  assert.ok(await signedIn(page))
+  at.fine(shared, '401 /query', '401 /plugin/git.ls', '401 /plugin/git.drafts.list')
+})
 
 step('13 a link wins over the page that was in front', async at => {
   const eli = await at.person('eli')

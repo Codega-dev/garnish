@@ -181,10 +181,9 @@ func (s *MainPage) SaveAllForClose() (saved int, failures []string, editorFail i
 
 // ConfirmUnsavedClose shows the window-close prompt: Save and close writes
 // everything then exits via onExit, Discard exits without writing, Cancel
-// keeps the app open. Async editor saves (remote backends) complete after
-// OnSave returns, so when anything is still dirty the dialog waits for the
-// dirty bits to clear and exits then; a failed save leaves the dialog open
-// with the failure spelled out. The Wiki's question follows, in its own page.
+// keeps the app open. Editor saves to a server are answered later, so the
+// dialog waits for that and exits then; a failed save leaves the dialog open
+// with the failure spelled out, and so does an edit made meanwhile. The Wiki's question follows, in its own page.
 func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 	exit := onExit
 	onExit = func() { s.leaveWiki(exit) }
@@ -211,50 +210,30 @@ func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 		onExit()
 	})
 
-	var unsubs []func()
-	unsubAll := func() {
-		for _, unsub := range unsubs {
-			unsub()
-		}
-		unsubs = nil
-	}
-	waitForClean := func() {
-		body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
-		if s.filesPage == nil {
-			return
-		}
-		for _, path := range s.filesPage.docs.DirtyEditorPaths() {
-			ed := s.filesPage.docs.EditorAt(path)
-			unsubs = append(unsubs, ed.SubscribeDirtyChanged(func(bool) {
-				if !s.unsavedOutsideWiki() {
-					unsubAll()
-					dlg.Close()
-					onExit()
-				} else {
-					body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
-				}
-			}))
-		}
-	}
-
 	save := inputs.NewButton("unsaved-close-save", "Save and close")
 	save.SetVariant(theme.ButtonFilled)
 	save.SubscribeClicked(func() {
 		saved, failures, editorFail := s.SaveAllForClose()
-		_ = saved
-		if !s.unsavedOutsideWiki() {
-			unsubAll()
-			dlg.Close()
-			onExit()
+		ended := func() {
+			switch {
+			case !dlg.IsOpen(): // the person chose something else meanwhile
+			case !s.unsavedOutsideWiki():
+				dlg.Close()
+				onExit()
+			case len(failures) == 0 && editorFail == 0:
+				body.SetText("These are still not saved: " + summarizeUnsaved(s.UnsavedSummary()) + ". Save before closing?")
+			default:
+				body.SetText("Could not save everything: " +
+					formatSaveAllRollup(saved, failures, editorFail) +
+					". Close anyway with Discard, or Cancel and fix it.")
+			}
+		}
+		if s.filesPage == nil {
+			ended()
 			return
 		}
-		if len(failures) > 0 || editorFail > 0 {
-			body.SetText("Could not save everything: " +
-				formatSaveAllRollup(saved, failures, editorFail) +
-				". Close anyway with Discard, or Cancel and fix it.")
-			return
-		}
-		waitForClean()
+		body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
+		s.filesPage.docs.WhenSaved(ended)
 	})
 
 	dlg.AddAction(cancel)

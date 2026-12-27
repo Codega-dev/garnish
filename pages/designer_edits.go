@@ -52,6 +52,13 @@ func (d *Designer) takeEdits(project *string) []tabEdits {
 			take(c)
 		}
 	})
+	if slices.Contains(left, "") { // nor a page yet: they get one
+		quiet := d.quiet
+		d.quiet = true
+		d.OpenCanvasTab("")
+		d.quiet = quiet
+		take(d.canvas)
+	}
 	return out
 }
 
@@ -118,33 +125,32 @@ func (f pageFiles) in(root string) pageFiles {
 	return out
 }
 
-// restoreEdits opens a tab with e, not saved, as it was: Undo leads to the page without
+// restoreEdits opens the tab c with e, not saved, as it was: Undo leads to the page without
 // the edits, and a save merges what others have written since. The project that e is of
 // must be open.
 //
 // **On error:** there is no such tab.
-func (d *Designer) restoreEdits(e tabEdits) (err error) {
+func (d *Designer) restoreEdits(e tabEdits) (c *widgets.Canvas, err error) {
 	quiet := d.quiet
 	d.quiet = true
 	defer func() { d.quiet = quiet }()
 	root := d.projectRoot
 	if e.Project == nil {
 		if root, err = os.MkdirTemp("", "edits"); err != nil {
-			return err
+			return nil, err
 		}
 		defer func() { _ = os.RemoveAll(root) }()
 	}
 	path := filepath.Join(root, e.Page)
 	if c := d.canvasOf(path); c != nil && d.tabUnsaved(c) {
-		return errors.New("its tab has other edits")
+		return nil, errors.New("its tab has other edits")
 	}
-	return d.tabs.step(func() (err error) {
+	err = d.tabs.step(func() (err error) {
 		disk, base := readPageFiles(path), pageFiles(e.Base).in(root)
 		defer func() { err = errors.Join(err, disk.write(readPageFiles(path))) }()
 		if err := base.write(disk); err != nil {
 			return err
 		}
-		var c *widgets.Canvas
 		if e.New {
 			d.OpenCanvasTab("")
 			c = d.canvas
@@ -190,6 +196,7 @@ func (d *Designer) restoreEdits(e tabEdits) (err error) {
 		d.frontVariants()
 		return nil
 	})
+	return c, err
 }
 
 // readLoose loads a page that belongs to no project, but for doc when that is there. Its

@@ -59,16 +59,6 @@ func newTestShellWithProject(t testing.TB, startupProject string) *MainPage {
 	return s
 }
 
-// nextTestShell does what cmd/garnish does before a frame of a shell that is Outdated.
-func nextTestShell(t testing.TB, old *MainPage) *MainPage {
-	t.Helper()
-	shellBuilds.Add(1)
-	s := old.Successor()
-	core.FireUnmount(old)
-	t.Cleanup(func() { core.FireUnmount(s) })
-	return s
-}
-
 // restoreVariantsAtEnd puts the process-global variant registry back as it was
 // when the test ends. Saving a .glimmer.go writes the session's custom variants
 // beside it (the shipped ChatTabsPanel "Planning" among them) and opening one

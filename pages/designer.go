@@ -598,11 +598,17 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 		status.Error(saveTopic+path, "Not saved: "+err.Error()+".")
 		return
 	}
-	c.Path = path
-	if d.canvasTabs != nil {
-		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
+	var err error
+	if d.tabs != nil {
+		err = d.writeServerCanvas(c, path, overPicked)
+	} else {
+		c.Path = path
+		if d.canvasTabs != nil {
+			d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
+		}
+		err = d.writeCanvas(c, path)
 	}
-	if err := d.writeCanvas(c, path); err != nil {
+	if err != nil {
 		status.Error(saveTopic+path, "Save failed: "+err.Error())
 		return
 	}

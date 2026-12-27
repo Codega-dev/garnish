@@ -189,25 +189,24 @@ func (s *MainPage) openSettingsFromBar() {
 	})
 }
 
-// resolveBarIdentityAsync resolves the name of whoever token signs in off the UI
+// resolveBarIdentityAsync resolves the signed-in user's name off the UI
 // thread and applies it: barIdentityProbe substitutes the lookup in tests,
 // and the result lands through the shell's UI rendezvous, so an unmounted
 // shell applies nothing and no controller ever waits on a dead UI loop. Somebody
 // the server knows without a name has the menu too, as it is the way to sign out;
 // when nobody is known there is no avatar.
-func (s *MainPage) resolveBarIdentityAsync(token string) {
+func (s *MainPage) resolveBarIdentityAsync() {
 	var who identity
 	if s.barIdentityProbe != nil {
-		who.name = s.barIdentityProbe(token)
+		who.name = s.barIdentityProbe()
 	} else {
-		who = s.person.ask(appsettings.Load().ServerURL, token)
+		cfg := appsettings.Load()
+		who = s.person.ask(cfg.ServerURL, cfg.DataToken())
 	}
 	s.runVoiceUI(func() {
-		if token == s.gateToken { // else somebody else is signed in by now
-			s.applyBarIdentity(who.name)
-			if who.id != "" && who.name == "" {
-				s.showAccount("Account without a name", "", "Signed in")
-			}
+		s.applyBarIdentity(who.name)
+		if who.id != "" && who.name == "" {
+			s.showAccount("Account without a name", "", "Signed in")
 		}
 	})
 }

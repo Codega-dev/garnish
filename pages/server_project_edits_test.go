@@ -7,15 +7,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/authstate"
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/projectsync"
-	"example.com/garnish/app/serverproject"
 	"example.com/garnish/docpage"
+	"example.com/garnish/internal/testwait"
 	"example.com/garnish/widgets"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
@@ -41,14 +43,13 @@ func overlays(t *testing.T) {
 // noSignIn removes the sign-in as another tab does, or a server that no longer takes it.
 func (w *web) noSignIn() {
 	w.t.Helper()
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1"}); err != nil {
-		w.t.Fatal(err)
-	}
+	w.key("")
 	w.Update()
-	if w.d.projectRoot != "" || w.tabs() != 0 {
-		w.t.Errorf("the first frame without a sign-in shows project %q and %d tabs", w.d.projectRoot, w.tabs())
+	w.nothingOf("the person before")
+	w.until("the page to go", func() bool { return w.gone })
+	if w.unsaved {
+		w.t.Error("the browser asks before it loads the page")
 	}
-	w.until("the end of the sign-in", func() bool { return !w.server.coming && !w.server.stale })
 }
 
 // The server stops taking the key while the project is open and nobody asks for anything:
@@ -61,18 +62,55 @@ func TestServerProject_KeyIsRevoked(t *testing.T) {
 	w.openLab()
 	w.edit(homeLabel, "Mine")
 	w.revoked.Store("ann")
-	w.until("the end of the sign-in", func() bool { return !appsettings.Load().HasDataToken() && w.server.token == "" && !w.server.coming })
+	w.until("the page to go", func() bool { return w.gone })
 	w.nothingOf("ann")
+	if appsettings.Load().HasDataToken() || w.loads != 1 || !strings.Contains(w.goodbye, "1 change, kept in this browser") {
+		t.Errorf("loaded %d times, goodbye %q", w.loads, w.goodbye)
+	}
 
-	// She signs in again, with another key, and a late answer about the old one comes.
+	// She signs in again with a key that is refused at once as well. That is one more page,
+	// which is the one to sign in, and not one after the other.
 	authstate.Reset() // as cmd/garnish does
-	who := w.server.seam.who
-	w.server.seam.who = func(ctx context.Context, token string) (string, error) { return who(ctx, "ann") }
-	w.signIn("ann again")
+	w.who = func(context.Context, string) (string, error) { return "id of ann", nil }
+	w.revoked.Store("ann again")
+	w.key("ann again")
+	w.until("the page to go again", func() bool { return w.gone && w.loads == 2 })
+	testwait.StaysDo(t, 100*time.Millisecond, "the page to sign in", w.Update, func() bool { return w.loads == 2 })
+	if got := w.held("ann"); len(got) != 1 {
+		t.Errorf("held %q", got)
+	}
+
+	// With a good one the edits are back, and a late answer about the old one ends nothing.
+	authstate.Reset()
+	w.signIn("ann at last")
 	authstate.FailKey("ann")
 	w.until("the edits", func() bool { return w.tabs() == 1 && w.entry() != nil && w.entry().IsDirty() })
-	if got := w.text(w.entry(), homeLabel); got != "Mine" || !appsettings.Load().HasDataToken() {
+	if got := w.text(w.entry(), homeLabel); got != "Mine" || w.gone || !appsettings.Load().HasDataToken() {
 		t.Errorf("the page says %q, signed in %v", got, appsettings.Load().HasDataToken())
+	}
+	if w.save(); w.entry().IsDirty() {
+		t.Fatalf("notes %q", w.notes())
+	}
+	w.Update()
+	if got := w.held("ann"); len(got) != 0 {
+		t.Errorf("held still %q", got)
+	}
+}
+
+// openText opens path in docs and types into it.
+func (w *web) openText(docs *docpage.Page, path string) {
+	docs.UseFS(w.files, "/")
+	docs.SetEditable(true)
+	docs.OpenPath(path)
+	ed := docs.EditorAt(path)
+	ed.InsertText(editors.FirstPosition(ed.Doc), "Mine. ")
+}
+
+// withFiles gives the Files page and the Wiki a document each.
+func (w *web) withFiles() {
+	w.files = files.NewMemFS()
+	if err := w.files.Seed(map[string]string{"/a.md": "One.\n\nTwo.\n", "/b.md": "Wiki.\n"}); err != nil {
+		w.t.Fatal(err)
 	}
 }
 
@@ -82,61 +120,55 @@ func TestServerProject_KeyIsRevoked(t *testing.T) {
 func TestServerProject_AnotherPersonBeforeTheFirstIsKnown(t *testing.T) {
 	overlays(t)
 	w := newWeb(t, "ann")
-	who, ask := w.server.seam.who, make(chan bool)
-	w.server.seam.known = func(string) string { return "" }
-	w.server.seam.who = func(ctx context.Context, token string) (string, error) {
+	who, ask := w.who, make(chan bool)
+	var asked atomic.Bool
+	slow := func(ctx context.Context, token string) (string, error) {
+		asked.Store(true)
 		if token == "ann" && !<-ask {
 			return "", errors.New("offline")
 		}
 		return who(ctx, token)
 	}
+	w.who, w.server.seam.who = slow, slow
 	w.untitled("Begun")
-	w.files = files.NewMemFS()
-	for file, text := range map[string]string{"/a.md": "One.\n\nTwo.\n", "/b.md": "Wiki.\n"} {
-		w.files.WriteFile(file, []byte(text), func(err error) {
-			if err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-	mark := func(docs *docpage.Page, path string) {
-		docs.UseFS(w.files, "/")
-		docs.SetEditable(true)
-		docs.OpenPath(path)
-		ed := docs.EditorAt(path)
-		ed.InsertText(editors.FirstPosition(ed.Doc), "Mine. ")
-	}
-	mark(w.filesPage.docs, "/a.md")
-	mark(w.wikiPage.page.Docs(), "/b.md")
+	w.withFiles()
+	w.openText(w.filesPage.docs, "/a.md")
+	w.openText(w.wikiPage.page.Docs(), "/b.md")
 	w.Update()
 
-	annsShell, old := w.MainPage, w.server.host
+	testwait.Until(t, 5*time.Second, "the first question", asked.Load)
+	annsShell := w.MainPage
 	w.key("bea")
-	w.Update()
-	if w.MainPage == annsShell || w.server.host != old {
-		t.Fatal("bea has the shell of ann, or another host")
-	}
-	go func() { // ann's sign-in is over by the time the server answers
+	go func() { // the first is about ann's sign-in, the second about whose the work is
 		ask <- false
-		ask <- false
+		ask <- true
 	}()
 	w.until("the copy of bea", func() bool { return w.server.host.State().User == "id of bea" && !w.server.coming })
+	if w.MainPage == annsShell {
+		t.Fatal("bea has the shell of ann")
+	}
 	if open := w.filesPage.docs.OpenPaths(); len(open) > 0 || w.untitledText() != "" || w.wikiPage.page.HasUnsavedChanges() {
 		t.Errorf("bea sees %v, the untitled page %q, in the Wiki %v", open, w.untitledText(), w.wikiPage.page.Docs().OpenPaths())
 	}
-	if !w.unsaved || len(w.server.held) != 3 {
-		t.Errorf("unsaved %v, held %+v", w.unsaved, w.server.held)
+	if w.unsaved || len(w.server.held) != 0 || len(w.held("ann")) != 3 || len(w.held("bea")) != 0 {
+		t.Errorf("unsaved %v, held %+v, for ann %q", w.unsaved, w.server.held, w.held("ann"))
 	}
 
 	w.key("ann")
 	go func() { ask <- true }()
-	w.until("ann's text", func() bool { return w.filesPage.docs.HasUnsavedChanges() && !w.server.coming })
+	w.until("ann's text", func() bool {
+		return w.server.token == "ann" && w.filesPage.docs.HasUnsavedChanges() && !w.server.coming
+	})
 	if got := w.filesPage.docs.EditorAt("/a.md").Source(); strings.TrimSpace(got) != "Mine. One.\n\nTwo." || w.untitledText() != "Begun" {
 		t.Errorf("ann has %q and the untitled page %q", got, w.untitledText())
 	}
-	// The Wiki waits for its server, and has the text until then.
-	if h := w.server.held; len(h) != 1 || h[0].In != serverproject.InWiki || !strings.HasPrefix(string(h[0].Mine["/b.md"]), "Mine. Wiki.") {
-		t.Errorf("held %+v", h)
+	// A save, or giving it up, erases what is held. The Wiki waits for its server, and its
+	// text is held until then.
+	w.filesPage.docs.SaveAll()
+	w.d.dropEdits()
+	w.Update()
+	if got := w.held("ann"); !slices.Equal(got, []string{"b.md"}) {
+		t.Errorf("held %q", got)
 	}
 }
 
@@ -180,7 +212,7 @@ func (w *web) untitledText() string {
 func (w *web) nothingOf(who string) {
 	w.t.Helper()
 	line := core.FindByID(w, topBarServerID).(*inputs.Button)
-	if w.d.projectRoot != "" || w.tabs() != 0 || w.menu("Close project") != nil || strings.Contains(w.notes(), "main_widget") {
+	if w.d.projectRoot != "" || w.tabs() != 0 || w.menu("Close project") != nil || w.covered() == "" && strings.Contains(w.notes(), "main_widget") {
 		w.t.Errorf("%s's work is there: project %q, %d tabs, the bar says %q, notes %q", who, w.d.projectRoot, w.tabs(), line.Text, w.notes())
 	}
 	for _, v := range catalog.CustomVariants() {
@@ -208,12 +240,15 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 	w.key("bea")
 	w.Update()
 	w.nothingOf("ann")
+	if text := w.covered(); text == "" {
+		t.Error("the shell of ann still shows")
+	}
 	for _, o := range overlay.Widgets() {
 		if d, ok := o.(*dialogs.Dialog); ok {
 			t.Errorf("dialog %s is still open", d.ID())
 		}
 	}
-	w.signIn2("bea")
+	w.signIn("bea")
 	w.nothingOf("ann")
 	if left, _ := os.ReadDir(root); len(left) > 0 {
 		t.Errorf("bea's copy has %v", left)
@@ -224,7 +259,7 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 
 	// The page changes meanwhile. Ann has the edits back as edits, and is asked when they clash.
 	w.omni.Push("", theirs(page, "Welcome to your new project", "Theirs"))
-	w.signIn2("ann")
+	w.signIn("ann")
 	w.until("the tabs", func() bool { return w.tabs() == 2 })
 	c := w.entry()
 	if got := w.text(c, homeLabel); got != "Mine" || !c.IsDirty() || w.untitledText() != "Begun" || w.tabs() != 2 {
@@ -236,8 +271,8 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 	if !strings.Contains(w.notes(), "Your edits of main_widget.glimmer.go, an untitled page are back.") {
 		t.Errorf("notes %q", w.notes())
 	}
-	if _, err := os.Stat(filepath.Join(root, "edits.json")); !os.IsNotExist(err) {
-		t.Errorf("the edits are still put away: %v", err)
+	if got := w.held("ann"); len(got) != 2 {
+		t.Errorf("held until they are saved: %q", got)
 	}
 	if !c.Undo() || c.IsDirty() || w.text(c, homeLabel) != "Welcome to your new project" || !c.Redo() || !c.IsDirty() {
 		t.Error("Undo does not lead to the page without the edits")
@@ -254,15 +289,15 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 
 	// The sign-in ends while the question is there, by itself this time.
 	w.noSignIn()
-	if files.IsOpen() || !strings.Contains(w.notes(), "Not on the server yet: 2 changes") {
-		t.Errorf("dialog open %v, notes %q", files.IsOpen(), w.notes())
+	if files.IsOpen() || !strings.Contains(w.goodbye, "Not on the server yet: 2 changes") {
+		t.Errorf("dialog open %v, goodbye %q", files.IsOpen(), w.goodbye)
 	}
-	w.signIn2("ann")
+	w.signIn("ann")
 	w.until("the tabs", func() bool { return w.tabs() == 2 })
 	c = w.entry()
 	w.d.canvasTabs.Select(w.d.canvasIndex(c))
 	w.save()
-	if !files.IsOpen() {
+	if !w.server.dialog("server-files-dialog").IsOpen() {
 		t.Fatalf("the clash is forgotten, notes %q", w.notes())
 	}
 	w.server.settle(true)
@@ -286,7 +321,7 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 		t.Fatal("the file's end took the edits along")
 	}
 	w.noSignIn()
-	w.signIn2("ann")
+	w.signIn("ann")
 	w.until("the page without a file", func() bool {
 		c = w.entry()
 		return c != nil && c.IsDirty()
@@ -296,72 +331,89 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 	}
 }
 
-// Where the browser stores nothing, or the page cannot be written, the edits stay in the tab
-// of the browser, which must not be closed then.
+// blocked checks that the page has not gone, and that whoever sits there next learns no more
+// than that work would be lost.
+func (w *web) blocked(why string) {
+	w.t.Helper()
+	button := core.FindByID(w, "page-end-reload").(*inputs.Button)
+	w.until("the question: "+why, button.IsVisible)
+	loads := w.loads
+	testwait.StaysDo(w.t, 50*time.Millisecond, why, w.Update, func() bool { return w.loads == loads && !w.gone })
+	text := w.covered()
+	if !strings.Contains(text, "is lost when the page is loaded again") || !w.unsaved {
+		w.t.Errorf("%s: it says %q, the browser asks %v", why, text, w.unsaved)
+	}
+	for _, private := range []string{"ann", "Mine", "main_widget", "Lab"} {
+		if strings.Contains(text+button.Text, private) {
+			w.t.Errorf("%s: %q names %s", why, text, private)
+		}
+	}
+	w.nothingOf("ann")
+}
+
+// Where the browser stores nothing, or the page cannot be written, the browser does not go on
+// by itself, and nobody sees what it is about.
 func TestServerProject_EditsThatCannotBeStored(t *testing.T) {
-	w := newWeb(t, "")
-	w.untitled("Before")
+	w := newWeb(t, "ann")
 	w.signIn("ann")
-	if w.untitledText() != "Before" || w.tabs() != 1 {
-		t.Fatal("the page that was begun before the sign-in is gone")
-	}
 	w.openLab()
-	w.noStore.Store(true)
 	w.edit(homeLabel, "Mine")
-	w.noSignIn()
-	if !strings.Contains(w.notes(), "Neither sent nor stored: 2 changes only in this tab") {
-		t.Errorf("notes %q", w.notes())
-	}
-	w.nothingOf("ann")
+	w.store.full.Store(true)
+	w.key("")
+	w.blocked("no room")
 	w.key("bea")
-	w.bar("No projects")
-	if why := w.menu("No projects").Detail; !strings.Contains(why, "whoever was signed in before") {
-		t.Errorf("bea is told %q", why)
+	w.blocked("no room, and bea has signed in")
+	core.FindByID(w, "page-end-reload").(*inputs.Button).TriggerClick()
+	if !w.gone || w.unsaved {
+		t.Errorf("gone %v, the browser asks %v", w.gone, w.unsaved)
 	}
-	w.nothingOf("ann")
-	w.signIn2("ann")
-	if w.entry() == nil || w.text(w.entry(), homeLabel) != "Mine" || w.untitledText() != "Before" {
-		t.Fatalf("%d tabs, untitled %q", w.tabs(), w.untitledText())
-	}
+	w.store.full.Store(false)
+
+	// A change that was saved and not sent, in a private window.
+	w.signIn("ann")
+	w.openLab()
+	w.omni.Offline(true)
+	w.edit(homeLabel, "Mine")
+	w.save()
+	w.bar("1 change waiting")
+	w.noStore.Store(true)
+	w.key("bea")
+	w.blocked("nothing is stored")
+	w.noStore.Store(false)
+	w.omni.Offline(false)
+	core.FindByID(w, "page-end-reload").(*inputs.Button).TriggerClick()
 
 	// Two widgets of one name: no save takes such a page.
-	w.noStore.Store(false)
-	w.d.canvasTabs.Select(w.d.canvasIndex(w.entry()))
+	w.signIn("ann")
+	if w.d.projectRoot == "" {
+		w.openLab()
+	}
 	w.entry().Doc().FindByID(settingsLabel).ID = homeLabel
-	w.noSignIn()
-	if !w.unsaved || !strings.Contains(w.notes(), "Edits that could not be stored: 1 page only in this tab") {
-		t.Errorf("unsaved %v, notes %q", w.unsaved, w.notes())
-	}
-	w.signIn2("bea")
-	w.nothingOf("ann")
-	if !w.unsaved {
-		t.Error("the browser may close the tab without a question")
-	}
-	w.signIn2("ann")
-	if w.entry() == nil || w.text(w.entry(), homeLabel) != "Mine" || w.untitledText() != "Before" || len(w.server.held) > 0 {
-		t.Fatalf("%d tabs, untitled %q, held %d", w.tabs(), w.untitledText(), len(w.server.held))
-	}
+	w.edit(homeLabel, "Mine")
+	w.key("bea")
+	w.blocked("the page cannot be written")
+	core.FindByID(w, "page-end-reload").(*inputs.Button).TriggerClick()
 
-	// Another tab of the browser has the copy: there is nowhere to put a page.
-	w.d.dropEdits()
-	w.noSignIn()
+	// Another tab of the browser has the copy. This one can hold a page all the same, and the
+	// next page brings it back once it has the copy itself.
 	w.otherTab.Store(true)
 	w.key("ann")
 	w.bar("Open in another tab")
 	c := w.untitled("Second tab")
-	w.server.retry = w.server.retry.Add(-retryAfter)
+	w.server.retry = time.Time{}
+	w.Update()
 	w.until("another try", func() bool { return !w.server.coming })
 	if w.d.canvas != c || !c.IsDirty() {
 		t.Error("trying again took the page away")
 	}
 	w.noSignIn()
-	if !w.unsaved {
-		t.Error("the browser may close the tab without a question")
+	if got := w.held("ann"); len(got) != 1 {
+		t.Errorf("held %q", got)
 	}
 	w.otherTab.Store(false)
 
 	// The browser cannot read Ann's copy. Nothing opens, and nothing erases it.
-	copied := w.server.seam.root + " id of ann"
+	copied := filepath.Join(filepath.Dir(w.server.seam.root), "repo id of ann")
 	if err := errorsOf(os.MkdirAll(copied, 0o755), os.WriteFile(filepath.Join(copied, "mark"), nil, 0o644)); err != nil {
 		t.Fatal(err)
 	}
@@ -374,12 +426,9 @@ func TestServerProject_EditsThatCannotBeStored(t *testing.T) {
 		t.Errorf("the dialog says %q", note)
 	}
 	w.server.closeOpen()
-	w.noSignIn()
 	if !exists(filepath.Join(copied, "mark")) {
 		t.Error("ann's copy is erased")
 	}
-	w.key("ann")
-	w.bar("Projects cannot be read")
 	w.unreadable.Store(false)
 	w.choose("Try again")
 	w.until("ann's page", func() bool { return w.untitledText() == "Second tab" && w.server.host.State().User != "" })
@@ -455,7 +504,9 @@ func TestServerProject_EditsWhileItCloses(t *testing.T) {
 	if w.entry() != nil || !strings.HasSuffix(w.d.projectRoot, "old") {
 		t.Fatalf("project %q", w.d.projectRoot)
 	}
-	w.until("the edits to be put away", func() bool { return len(w.server.held) == 0 })
+	if got := w.held("ann"); !slices.Contains(got, "main_widget.glimmer.go") || w.server.onlyInTab() > 0 {
+		t.Errorf("held %q", got)
+	}
 	if err := w.server.host.Open(t.Context(), "lab", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -471,12 +522,12 @@ func TestServerProject_EditsWhileItCloses(t *testing.T) {
 	w.until("the other project", func() bool { return strings.HasSuffix(w.d.projectRoot, "old") })
 
 	// Signing out: what is begun before the end is held for the person.
-	w.server.leave(func() { _ = appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1"}) })
+	w.server.leave(func() { w.key("") })
 	w.untitled("Last")
-	w.until("the end of the sign-in", func() bool { return !appsettings.Load().HasDataToken() && !w.server.coming })
-	w.signIn2("bea")
+	w.until("the page to go", func() bool { return w.gone })
+	w.signIn("bea")
 	w.nothingOf("ann")
-	w.signIn2("ann")
+	w.signIn("ann")
 	if w.untitledText() != "Last" {
 		t.Errorf("ann has %q", w.untitledText())
 	}
@@ -567,9 +618,9 @@ func TestServerProject_UnsavedVariants(t *testing.T) {
 
 	// They are held for the person as the edits of a page are.
 	w.editVariant("two")
-	w.signIn2("bea")
+	w.signIn("bea")
 	w.nothingOf("ann")
-	w.signIn2("ann")
+	w.signIn("ann")
 	if c = w.entry(); c == nil || variantSummary() != "two" {
 		t.Fatalf("ann has the page %v and the variant %q", c, variantSummary())
 	}
@@ -644,9 +695,9 @@ func TestServerProject_EditsOfVariants(t *testing.T) {
 		t.Fatalf("another tab made the variant %q, %v", summary(), err)
 	}
 
-	w.signIn2("bea")
+	w.signIn("bea")
 	w.nothingOf("ann")
-	w.signIn2("ann")
+	w.signIn("ann")
 	c := w.d.canvasOf(filepath.Join(dir, "a.glimmer.go"))
 	if c == nil || !c.IsDirty() || summary() != "mine" {
 		t.Fatalf("ann has %v, the variant is %q", c, summary())

@@ -48,10 +48,17 @@ func variantsTouched() {
 			unsavedVariants = append(unsavedVariants, dir)
 		}
 	}
-	now := append(variantsOf(loadedVariantsDir), madeVariants()...)
-	if !sameVariants(variantFolders[loadedVariantsDir].file, now) {
+	if !sameVariants(variantFolders[loadedVariantsDir].file, variantsNow(loadedVariantsDir)) {
 		unsavedVariants = append(unsavedVariants, loadedVariantsDir)
 	}
+}
+
+// variantsNow are the variants of dir with those that the person made while it is loaded.
+func variantsNow(dir string) []catalog.Variant {
+	if dir != loadedVariantsDir {
+		return variantsOf(dir)
+	}
+	return append(variantsOf(dir), madeVariants()...)
 }
 
 func sameVariants(a, b []catalog.Variant) bool {
