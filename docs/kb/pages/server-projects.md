@@ -16,6 +16,7 @@ on the disk.
 | `app/serverproject` | `Host`: whose copy is open, which project of it, its engine, and `State`, whose `Line` is what the person is told. No user interface. |
 | `pages/server_project.go` | `ServerProject`: the button beside the project's name with its menu, and the dialogs. The shell has one in the browser build, else nil. |
 | `pages/designer_files.go` | what the Designer does because files change under its tabs: merge a save, reload a tab. |
+| `pages/designer_edits.go` | takes edits that are in no file out of their tabs, and brings them back. |
 | `internal/fakeomni` | the git plugin in memory, for tests. |
 
 `MainPage.Update` calls `ServerProject.frame`, which looks at the sign-in, takes the
@@ -34,7 +35,39 @@ storage never runs on the UI goroutine: there the page would hang.
 - **Sign-out**, in the bar's menu or in Settings, asks about unsaved tabs, sends what
   waits and puts the copy away. When the server has everything the copy is erased.
   Otherwise it is kept in this browser and a note says how many changes wait there. When
-  the browser cannot keep it, the person is asked before it is lost.
+  the browser cannot keep it, the person is asked before it is lost. The project goes
+  from the screen before anything is sent, so nobody edits what would not be sent.
+
+## Edits that are not saved
+
+**invariant:** a tab with edits closes only when they are saved, when the person gave
+them up, or when they are kept for that person. Nobody else ever sees them.
+
+The sign-in can end without a question: another tab signs out or signs somebody else in,
+or the server answers 401 (`authstate.Fail`). In the first frame that sees it,
+`ServerProject.hide` takes the project, its tabs, dialogs and notes from the screen.
+Edits go as `serverproject.Edits` into the person's own copy: the files the tab was
+loaded from, and what a save would have made of them. They count as changes that only
+this browser has, so the copy is kept. They are not saved in the person's name, so they
+make no draft.
+
+When the person is back and the project opens, `ServerProject.restore` opens the tabs
+again, not saved, on the files they were loaded from. *Undo* leads to the page without the
+edits. If somebody changed the page meanwhile, the next save merges, or asks as any save.
+
+| The tab goes because | Its edits |
+|---|---|
+| the sign-in ended or changed | are kept in the person's copy |
+| the browser stores nothing, no save takes the page (two widgets of one name), or another browser tab has the copy | are held in this tab's memory (`ServerProject.held`); a note says so, and closing the browser tab asks first |
+| the person closes or switches the project, or signs out | were asked about; what is begun while it closes is held |
+| the Host has another project than the Designer | are kept, and wait in their own project |
+| its file is deleted, or its draft discarded or published | stay in the open tab |
+| the browser tab is closed | the browser asks |
+
+Pages from before the first sign-in belong to whoever signs in. In the browser build a
+401 does not replace the shell as on the desktop: the shell shows the sign-in page itself.
+
+A crash of the browser loses edits that were not saved.
 
 ## Opening
 
@@ -57,6 +90,9 @@ the tab keeps its edits, and the dialog about files shows both sides.
 
 **invariant:** a save never takes back what somebody else wrote, unless the person chose
 *Keep mine*.
+
+The tabs of a folder share its variants. Loading one tab leaves the variants alone while
+another has edits (`Designer.readPage`).
 
 When the engine changed files, tabs without edits load them again. Tabs with edits are
 `Busy`: the engine leaves their files alone, and the save merges.
