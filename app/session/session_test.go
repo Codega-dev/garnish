@@ -124,6 +124,11 @@ func TestForProject_LegacyFallback(t *testing.T) {
 	if got := (State{}).ForProject(""); got != (ProjectState{}) {
 		t.Fatalf("zero state: got %+v", got)
 	}
+	// In a file that has entries, the top level is another project's.
+	s.Projects = map[string]ProjectState{`C:\a`: {Tab: 1, Document: "x.go"}}
+	if got := s.ForProject(`C:\new`); got != (ProjectState{}) {
+		t.Fatalf("a project that was never open: got %+v", got)
+	}
 }
 
 // A project root that vanished between runs must restore as "none".

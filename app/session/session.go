@@ -65,9 +65,11 @@ func projectKey(project string) string {
 }
 
 // ForProject returns the place-marker for project, falling back to the
-// top-level fields for files written before per-project state existed.
+// top-level fields for files written before per-project state existed. In a
+// newer file those are another project's, and a project without an entry has
+// no place yet.
 func (s State) ForProject(project string) ProjectState {
-	if ps, ok := s.Projects[projectKey(project)]; ok {
+	if ps, ok := s.Projects[projectKey(project)]; ok || len(s.Projects) > 0 {
 		return ps
 	}
 	return ProjectState{Tab: s.Tab, Document: s.Document}

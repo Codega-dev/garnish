@@ -438,6 +438,32 @@ func TestServerProject_RestoresThePlaceUnlessLinked(t *testing.T) {
 	}
 }
 
+// A project that is opened for the first time does not bring the page of the one before.
+func TestServerProject_FirstOpenHasOnlyItsOwnPages(t *testing.T) {
+	session.EnablePersistence()
+	w := newWeb(t)
+	w.signIn("ann")
+	w.openLab()
+	lab := w.d.projectRoot
+	if err := w.server.host.CloseProject(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.server.follow(false)
+	// As a second tab of the browser has it, which did not see the project of the first.
+	if err := session.SaveProject(lab, 1, lab+"/pages/main_widget.glimmer.go"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.server.host.Open(context.Background(), "old", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.server.follow(false)
+	w.d.eachCanvas(func(_ int, c *widgets.Canvas) {
+		if c.Path != "" && !strings.HasPrefix(c.Path, w.d.projectRoot) {
+			t.Errorf("%s has a tab with %s", w.d.projectRoot, c.Path)
+		}
+	})
+}
+
 // Another version of the project replaces what the tabs show, and edits the person gave up.
 func TestServerProject_SwitchVersion(t *testing.T) {
 	w := newWeb(t)
