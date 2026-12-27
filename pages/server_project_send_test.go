@@ -158,3 +158,38 @@ func TestServerProject_EndsWhileSigningIn(t *testing.T) {
 		t.Errorf("notes %q", notes)
 	}
 }
+
+// Changes are held, and a tab has an edit that is not saved when the sign-in ends. The page
+// must not send them to find out which draft the edit is of: they wait for the person, and so
+// does the edit.
+func TestServerProject_EndsWithHeldChanges(t *testing.T) {
+	for name, hold := range map[string]func(*testing.T, *web){
+		"the draft is gone": func(t *testing.T, w *web) {
+			w.edit(settingsLabel, "Saved")
+			w.save()
+			w.bar("Saved to draft")
+			w.omni.Discard(w.draft())
+			w.server.host.Focused()
+			w.bar("The draft is gone")
+		},
+		"nobody can tell": func(t *testing.T, w *web) { w.nobodyCanTell("lab/copied.json") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			overlays(t)
+			w := newWeb(t, "ann")
+			w.signIn("ann")
+			w.openLab()
+			hold(t, w)
+			w.edit(homeLabel, "Mine")
+			w.noSignIn()
+			if ds := w.omni.Drafts(); len(ds) > 0 || w.server.left.Kept.Changes != 1 {
+				t.Fatalf("drafts %v, kept %+v", ds, w.server.left.Kept)
+			}
+			w.signIn("ann")
+			w.until("the edit", func() bool { return w.entry() != nil && w.entry().IsDirty() })
+			if got := w.text(w.entry(), homeLabel); got != "Mine" || len(w.omni.Drafts()) > 0 {
+				t.Errorf("the edit is %q, drafts %v", got, w.omni.Drafts())
+			}
+		})
+	}
+}

@@ -417,7 +417,7 @@ func (p *ServerProject) menu(line serverproject.Line) []menus.MenuItem {
 		}
 	}
 	y := st.Sync
-	gone := errors.Is(y.Err, projectsync.ErrDraftGone)
+	gone := errors.Is(y.Err, projectsync.ErrDraftGone) || errors.Is(y.Held, projectsync.ErrDraftGone)
 	open := st.Project != nil
 	add(st.NoCopy != nil, "Try again", p.signedIn)
 	add(open && len(y.Conflicts) > 0, "Settle conflicts…", p.showFilesDialog)

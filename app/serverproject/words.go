@@ -139,10 +139,17 @@ func (s State) Line() Line {
 		return Line{Count(len(y.Conflicts), "conflict"), "Somebody else changed the same files. Choose for each which version stays.", Warning}
 	case len(y.Missing) > 0:
 		return Line{Count(len(y.Missing), "missing file"), "They are gone from this browser, maybe by mistake. Say whether they are to be deleted.", Warning}
-	case errors.Is(y.Err, projectsync.ErrDraftGone):
+	case y.Held != nil:
+		l := Line{waiting, Explain(y.Held), Warning}
+		if errors.Is(y.Held, projectsync.ErrDraftGone) {
+			l.Text = "The draft is gone"
+		}
+		if y.Err != nil && !errors.Is(y.Err, y.Held) {
+			l.Why += " " + Explain(y.Err)
+		}
+		return l
+	case errors.Is(y.Err, projectsync.ErrDraftGone): // what was edited since is sent
 		return Line{"The draft is gone", Explain(y.Err), Warning}
-	case errors.Is(y.Err, projectsync.ErrMaybeSent):
-		return Line{waiting, Explain(y.Err), Warning}
 	case errors.Is(y.Err, projectsync.ErrDenied) && len(y.Waiting) > 0:
 		return Line{"Not allowed to save", "Your account may read this project but not change it. The changes stay in this browser.", Warning}
 	case y.Phase == projectsync.PhasePublishing:

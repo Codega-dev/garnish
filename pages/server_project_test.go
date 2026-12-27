@@ -763,6 +763,26 @@ func openMenuStays(t *testing.T, w *web) {
 // back since. The bar says just that, and one click sends it again.
 func nobodyCanTell(t *testing.T, w *web) {
 	w.openLab()
+	w.nobodyCanTell("lab/copied.json")
+	w.bar("1 change waiting")
+	if it := w.menu("Keep my changes in a new draft"); it != nil || len(w.omni.Drafts()) > 0 {
+		t.Errorf("drafts %v, and the menu has %+v", w.omni.Drafts(), it)
+	}
+	if rows := w.server.fileRows(); len(rows) != 1 || !strings.Contains(rows[0].note, "nobody can tell") {
+		t.Errorf("rows %+v", rows)
+	}
+	w.choose("Send the changes now")
+	w.bar("Saved to draft")
+	if got := w.omni.Files(w.draft())["lab/copied.json"]; got == "" {
+		t.Error("the draft does not have it")
+	}
+	w.omni.Fail(nil)
+}
+
+// nobodyCanTell adds a file to the open project, whose name in the repository is file, and
+// has the send of it get lost so that the engine holds it. The server tells no history then.
+func (w *web) nobodyCanTell(file string) {
+	w.t.Helper()
 	var away atomic.Bool
 	fail := func(lost bool) {
 		w.omni.Fail(func(op, _ string) (int, string, string) {
@@ -777,28 +797,16 @@ func nobodyCanTell(t *testing.T, w *web) {
 		})
 	}
 	fail(true)
-	if err := os.WriteFile("copied.json", []byte(w.omni.Files("")["lab/garnish.json"]), 0o644); err != nil {
-		t.Fatal(err)
+	to := filepath.Join(w.d.projectRoot, filepath.Base(file))
+	if err := os.WriteFile(to, []byte(w.omni.Files("")["lab/garnish.json"]), 0o644); err != nil {
+		w.t.Fatal(err)
 	}
 	w.server.sendNow()
-	w.until("the first try", away.Load)
+	w.until("the first try", func() bool { return away.Load() && w.server.cancel == nil })
 	w.omni.Push("", map[string]string{"README.md": "other"})
 	fail(false)
-	w.server.sendNow()
+	_ = w.server.host.Do(func(e *projectsync.Engine) error { return e.Pull(context.Background()) })
 	w.until("the engine to find out", func() bool { return errors.Is(w.server.state().Sync.Err, projectsync.ErrMaybeSent) })
-	w.bar("1 change waiting")
-	if it := w.menu("Keep my changes in a new draft"); it != nil || len(w.omni.Drafts()) > 0 {
-		t.Errorf("drafts %v, and the menu has %+v", w.omni.Drafts(), it)
-	}
-	if rows := w.server.fileRows(); len(rows) != 1 || !strings.Contains(rows[0].note, "nobody can tell") {
-		t.Errorf("rows %+v", rows)
-	}
-	w.choose("Send the changes now")
-	w.bar("Saved to draft")
-	if got := w.omni.Files(w.draft())["lab/copied.json"]; got == "" {
-		t.Error("the draft does not have it")
-	}
-	w.omni.Fail(nil)
 }
 
 // A page that a .gitignore excludes stays in this browser. The note of the save says so, and
