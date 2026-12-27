@@ -587,12 +587,12 @@ func (w *web) actionsWithoutAProject(t *testing.T) {
 // Every kind of file that is not simply on the server has its row, once.
 func TestFileRows(t *testing.T) {
 	var got []string
-	for _, r := range fileRows(projectsync.Status{
+	for _, r := range fileRows("lab", projectsync.Status{
 		Conflicts:  []projectsync.Conflict{{Path: "a", Why: "both changed the same lines"}, {Path: "b", Main: true, Why: "you deleted it"}},
 		Missing:    []string{"c", "d"},
 		Waiting:    []string{"a", "e", "f"},
 		Unsendable: []projectsync.FileNote{{Path: "f", Why: "it is too large"}},
-		NotLoaded:  []projectsync.FileNote{{Path: "g"}},
+		NotLoaded:  []projectsync.FileNote{{Path: "lab/g"}, {Path: "go.mod"}},
 		Ignored:    []string{"h"},
 	}) {
 		row := r.label
@@ -605,7 +605,7 @@ func TestFileRows(t *testing.T) {
 		got = append(got, row)
 	}
 	want := []string{"Conflict: a?", "Conflict: b? stops publishing", "2 missing files?", "Not sent: f",
-		"Waiting: e", "Not loaded: g", "Only here: h"}
+		"Waiting: e", "Not loaded: g", "Not loaded: go.mod", "Only here: h"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}

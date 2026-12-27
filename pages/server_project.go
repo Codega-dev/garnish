@@ -339,7 +339,7 @@ func (p *ServerProject) menu(line serverproject.Line) []menus.MenuItem {
 	add(open && !gone && y.Err != nil && !y.Saved(), "Send the changes now", p.sendNow)
 	add(open && y.Draft != "", "Publish…", p.askPublish)
 	add(open, "Switch version…", p.switchVersion)
-	add(open && len(y.Conflicts) == 0 && len(fileRows(y)) > 0, "See files…", p.showFilesDialog)
+	add(open && len(y.Conflicts) == 0 && len(p.fileRows()) > 0, "See files…", p.showFilesDialog)
 	add(open && y.Draft != "", "Discard draft…", p.askDiscard)
 	add(open && y.Draft == "" && !y.Saved(), "Discard my changes…", p.askDiscard)
 	add(open, "Close project", p.closeProject)
@@ -822,8 +822,11 @@ type filesState struct {
 	loaded             bool
 }
 
-func fileRows(y projectsync.Status) []fileRow {
+// fileRows are the files of the project in folder that are not simply on the server. The
+// person knows a file by its path in the project, folder is what all of them share.
+func fileRows(folder string, y projectsync.Status) []fileRow {
 	var rows []fileRow
+	in := func(path string) string { return strings.TrimPrefix(path, folder+"/") }
 	special := map[string]bool{}
 	for _, c := range y.Conflicts {
 		special[c.Path] = true
@@ -831,11 +834,15 @@ func fileRows(y projectsync.Status) []fileRow {
 		if c.Main {
 			note = "The draft and the main version both changed this file, and " + c.Why + ". It has to be settled before the draft can be published."
 		}
-		rows = append(rows, fileRow{label: "Conflict: " + c.Path, note: note, conflict: c.Path})
+		rows = append(rows, fileRow{label: "Conflict: " + in(c.Path), note: note, conflict: c.Path})
 	}
 	if len(y.Missing) > 0 {
+		var gone []string
+		for _, f := range y.Missing {
+			gone = append(gone, in(f))
+		}
 		rows = append(rows, fileRow{label: serverproject.Count(len(y.Missing), "missing file"), missing: true,
-			note: "These files disappeared from this browser all at once: " + strings.Join(y.Missing, ", ") + ". Delete them from the project, or bring them back from the server?"})
+			note: "These files disappeared from this browser all at once: " + strings.Join(gone, ", ") + ". Delete them from the project, or bring them back from the server?"})
 	}
 	list := func(kind, note string, files []projectsync.FileNote) {
 		for _, f := range files {
@@ -844,7 +851,7 @@ func fileRows(y projectsync.Status) []fileRow {
 			if f.Why != "" {
 				why += " Why: " + f.Why + "."
 			}
-			rows = append(rows, fileRow{label: kind + f.Path, note: why})
+			rows = append(rows, fileRow{label: kind + in(f.Path), note: why})
 		}
 	}
 	list("Not sent: ", "This file cannot be sent to the server. It is only in this browser.", y.Unsendable)
@@ -855,7 +862,7 @@ func fileRows(y projectsync.Status) []fileRow {
 		}
 	}
 	list("Waiting: ", "This change is stored here and has not been sent yet.", waiting)
-	list("Not loaded: ", "The server has another version of this file.", y.NotLoaded)
+	list("Not loaded: ", "This browser does not have the file as it is on the server.", y.NotLoaded)
 	var ignored []projectsync.FileNote
 	for _, f := range y.Ignored {
 		ignored = append(ignored, projectsync.FileNote{Path: f})
@@ -864,12 +871,20 @@ func fileRows(y projectsync.Status) []fileRow {
 	return rows
 }
 
+func (p *ServerProject) fileRows() []fileRow {
+	s := p.host.State()
+	if s.Project == nil {
+		return nil
+	}
+	return fileRows(s.Project.Folder, s.Sync)
+}
+
 func (p *ServerProject) showFilesDialog() {
 	p.filed = filesState{}
 	d := p.dialog("server-files-dialog")
 	d.Title = "Files"
-	d.OpenIn(p.shell)
 	p.showFiles()
+	d.OpenIn(p.shell)
 }
 
 // askClash shows a save that would have gone over somebody else's work.
@@ -877,14 +892,14 @@ func (p *ServerProject) askClash(c *widgets.Canvas, e *clashError) {
 	p.filed = filesState{clash: e, tab: c}
 	d := p.dialog("server-files-dialog")
 	d.Title = "Somebody else changed this page"
-	d.OpenIn(p.shell)
 	p.showFiles()
+	d.OpenIn(p.shell)
 }
 
 // showFiles brings the list up to date and shows the row that was shown, or the first.
 func (p *ServerProject) showFiles() {
 	f := &p.filed
-	rows := fileRows(p.host.State().Sync)
+	rows := p.fileRows()
 	if f.clash != nil {
 		rows = nil
 		for _, c := range f.clash.clashes {

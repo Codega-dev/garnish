@@ -707,9 +707,8 @@ func TestTopBarNeverScrolls(t *testing.T) {
 }
 
 // TestTopBarNameIsTheViewer pins the bar's identity: the name it shows is
-// the signed-in viewer's — `users` lists human A ("u-a") first, the viewer
-// is B ("u-b") — never the first human on the list. The bar says who is
-// signed in, so an avatar reading A's name would sign the wrong person in.
+// the signed-in viewer's, also for a person who may not read the list of users,
+// as most may not. Without a name there is no menu to sign out with.
 func TestTopBarNameIsTheViewer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -718,21 +717,15 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 		}
 		_ = json.Unmarshal(body, &req)
 		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.Contains(req.Query, "viewer"):
-			_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-b"}}}`))
-		case strings.Contains(req.Query, "users"):
-			_, _ = w.Write([]byte(`{"data":{"users":[` +
-				`{"id":"u-a","name":"Alice Adar","kind":"human"},` +
-				`{"id":"u-b","name":"Bea Bo","kind":"human"},` +
-				`{"id":"u-bot","name":"Bot Bot","kind":"agent"}]}}`))
-		default:
-			_, _ = w.Write([]byte(`{"data":null}`))
+		if strings.Contains(req.Query, "users") {
+			_, _ = w.Write([]byte(`{"data":null,"errors":[{"message":"not authorized to read Users"}]}`))
+			return
 		}
+		_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-b","name":"Bea Bo"}}}`))
 	}))
 	t.Cleanup(srv.Close)
 	if got := resolveBarName(srv.URL, "test-key"); got != "Bea Bo" {
-		t.Errorf("bar name = %q, want the signed-in viewer Bea Bo (not the first human Alice Adar)", got)
+		t.Errorf("bar name = %q, want the signed-in viewer Bea Bo", got)
 	}
 	// A key with no viewer resolves to no name: the bar offers no avatar
 	// rather than signing someone else in.

@@ -22,6 +22,7 @@ func (serverProject *ServerProject) Build() {
 	server_open_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	server_open_dialog.Title = "Open project"
 	server_open_dialog.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	server_open_dialog.FullWidth = true
 	server_open_version := inputs.NewComboBox("server-open-version", []string{})
 	server_open_version.SetLabel("Version")
 	server_open_version.SetStretch(1, 0)
@@ -59,6 +60,7 @@ func (serverProject *ServerProject) Build() {
 	server_files_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	server_files_dialog.Title = "Files"
 	server_files_dialog.MaxWidthVariant = dialogs.DialogMaxWidthLG
+	server_files_dialog.FullWidth = true
 	server_files_row := inputs.NewContainer("server-files-row")
 	catalog.ApplyVariant(server_files_row, "Container", "Plain")
 	server_files_row.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitLoose)))
@@ -69,6 +71,7 @@ func (serverProject *ServerProject) Build() {
 	server_files_list.HideRoot = true
 	server_files_list.OverflowY = inputs.OverflowAuto
 	server_files_list.MinimalChrome = true
+	server_files_list.CellTruncate = inputs.TruncateEllipsis
 	server_files_list.SetFixedSize(theme.Active().Tokens.Space(80), theme.Active().Tokens.Space(110))
 	server_files_row.AddChild(server_files_list)
 	server_files_side := inputs.NewContainer("server-files-side")
@@ -113,6 +116,7 @@ func (serverProject *ServerProject) Build() {
 	server_ask_dialog := dialogs.NewDialog("server-ask-dialog")
 	server_ask_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	server_ask_dialog.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	server_ask_dialog.FullWidth = true
 	server_ask_body := inputs.NewLabel("server-ask-body", "")
 	server_ask_body.Wrap = true
 	server_ask_dialog.AddChild(server_ask_body)

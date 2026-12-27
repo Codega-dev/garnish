@@ -50,3 +50,28 @@ func ID(ctx context.Context, exec interface {
 	}
 	return resp.Viewer.ID, nil
 }
+
+// Name returns the signed-in user's display name, "" for one without a name. It asks
+// the viewer and not the list of users, which only few people may read.
+//
+// **On error:** as ID.
+func Name(ctx context.Context, exec interface {
+	Execute(ctx context.Context, document string, vars map[string]any) (json.RawMessage, error)
+}) (string, error) {
+	raw, err := exec.Execute(ctx, `{ viewer { name } }`, nil)
+	if err != nil {
+		return "", err
+	}
+	var resp struct {
+		Viewer *struct {
+			Name string `json:"name"`
+		} `json:"viewer"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", fmt.Errorf("decode viewer: %w", err)
+	}
+	if resp.Viewer == nil {
+		return "", ErrNoViewer
+	}
+	return resp.Viewer.Name, nil
+}
