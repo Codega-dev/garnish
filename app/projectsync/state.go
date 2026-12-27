@@ -212,13 +212,16 @@ type stateFile struct {
 	// The files that are absent by what was written last, and by the state before
 	// it as far as that is known.
 	absent, bakAbsent map[string]bool
+	// The ids of the sends that are open, likewise.
+	open, bakOpen map[string]bool
 }
 
 // save writes st if it differs from what was written last.
 //
 // **Ensures:** at every moment p or p+".bak" is a whole state. Both know of every
 // file that is absent: with a state from before the loss, whatever is written in
-// the file's place would pass for a change of the version it names.
+// the file's place would pass for a change of the version it names. And both know of every
+// send that may be under way: else it would go out once more, over what others did since.
 func (s *stateFile) save(st *state) error {
 	for p, f := range st.Files {
 		if f.empty() {
@@ -247,6 +250,13 @@ func (s *stateFile) save(st *state) error {
 			news = news || !s.bakAbsent[p]
 		}
 	}
+	s.open = map[string]bool{}
+	for _, o := range st.Sends {
+		if !o.Absent {
+			s.open[o.ID] = true
+			news = news || !s.bakOpen[o.ID]
+		}
+	}
 	if !news {
 		return nil
 	}
@@ -257,7 +267,7 @@ func (s *stateFile) save(st *state) error {
 	if err != nil {
 		return fmt.Errorf("projectsync: state: %w", err)
 	}
-	s.bakAbsent = s.absent
+	s.bakAbsent, s.bakOpen = s.absent, s.open
 	return nil
 }
 
@@ -277,7 +287,7 @@ func (s *stateFile) write(raw []byte) error {
 			_ = os.Remove(tmp)
 			return fmt.Errorf("projectsync: state: %w", err)
 		}
-		s.bakAbsent = s.absent
+		s.bakAbsent, s.bakOpen = s.absent, s.open
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
 		_ = os.Remove(tmp)

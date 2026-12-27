@@ -47,7 +47,8 @@ that person chose so.
   meanwhile. Files that only moved do not count.
 - **The state file has a backup, one step old.** What says that a file is absent
   goes into both at once. Else a damaged state file would bring back a base that
-  the file now in that place was not made from.
+  the file now in that place was not made from. A send goes into both before its request
+  goes out. Else the change would be sent again, over what others have done with it since.
 - **A send that got no answer has a name.** Every commit's subject ends in an id, as in
   `Update main.go [5ac10927]`, and the state file keeps that id with the draft's head and
   the versions sent. If the head is the same, it did not land (yet). If it moved, `git.log`

@@ -3,6 +3,7 @@ package projectsync
 import (
 	"errors"
 	"fmt"
+	"os"
 	"testing"
 )
 
@@ -320,5 +321,42 @@ func TestRetry_CountsUntilTheNextLook(t *testing.T) {
 	ann.flush()
 	if got := repo.files(onlyDraft(t, repo))["a"]; got != "a\n" {
 		t.Errorf("the draft has %q", got)
+	}
+}
+
+// The state file is damaged after a send whose answer did not come. The one before it knows
+// of the send too: what got there and was taken back by Bea does not come back.
+func TestLostAnswer_ThenTheStateIsDamaged(t *testing.T) {
+	for _, tries := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d sends", tries), func(t *testing.T) {
+			repo := newFakeRepo(map[string]string{"a": "a\n", "b": "b\n", "k": "k"})
+			ann := newClient(t, repo, "").open()
+			ann.write("k", "k2")
+			ann.flush()
+			d := onlyDraft(t, repo)
+			ann.write("a", "ann's\n")
+			if tries == 2 {
+				ann.losing(lostAsked)
+				_ = ann.e.Flush(bg)
+				ann.pull() // it is not there
+				ann.write("b", "b2\n")
+			}
+			ann.losing(lostAnswer)
+			if err := ann.e.Flush(bg); !errors.Is(err, ErrOffline) {
+				t.Fatal(err)
+			}
+			if got := repo.files(d)["a"]; got != "ann's\n" {
+				t.Fatalf("the draft has %q", got)
+			}
+			repo.push(d, one("a", "a\n"))
+			if err := os.WriteFile(ann.cfg.State, []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ann.open()
+			ann.flush()
+			if there, here := repo.files(d)["a"], ann.files()["a"]; there != "a\n" || here != "a\n" {
+				t.Errorf("Bea took it back: there %q, here %q", there, here)
+			}
+		})
 	}
 }

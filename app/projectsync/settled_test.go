@@ -567,14 +567,18 @@ func TestLostAnswer_AMergeHidesIt_InAnEmptyDraft(t *testing.T) {
 	}
 }
 
-// A send that made the draft is in no state file, for the newest was damaged. The one that
-// is known did not land, so its file is not one that somebody deleted from the draft.
+// A send that made the draft is in no state file, for an older copy of the state was put
+// back. The one that is known did not land, so its file is not one that somebody deleted from the draft.
 func TestLostAnswer_AnotherMadeTheDraft(t *testing.T) {
 	repo := newFakeRepo(map[string]string{"a": "a\n", "k": "k"})
 	c := newClient(t, repo, "").open()
 	c.losing(lostAsked)
 	c.write("n", "n")
 	if err := c.e.Flush(bg); !errors.Is(err, ErrOffline) {
+		t.Fatal(err)
+	}
+	older, err := os.ReadFile(c.cfg.State)
+	if err != nil {
 		t.Fatal(err)
 	}
 	c.write("n", "")
@@ -585,10 +589,15 @@ func TestLostAnswer_AnotherMadeTheDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.close()
-	if len(c.stateSends(".bak")) != 1 {
-		t.Fatal("the older state knows of both")
+	if len(c.stateSends(".bak")) != 2 {
+		t.Fatal("the state before this one does not know of both")
 	}
-	c.cutState()
+	if err := os.WriteFile(c.cfg.State, older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.stateSends("")) != 1 {
+		t.Fatal("the older copy knows of both")
+	}
 	repo.push(onlyDraft(t, repo), one("n", "")) // somebody removes it
 	c.write("n", "n")
 	c.open()
