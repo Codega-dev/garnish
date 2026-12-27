@@ -73,6 +73,9 @@ that person chose so.
   that `Resolve` and `DiscardDraft` take. When either side of the conflict, or anything
   in the draft or not sent yet, is another by then, they do nothing and answer
   `ErrChangedAgain`: show it again. `ResolveMissing` takes the paths that were shown.
+  A side that exists and cannot be shown (too large, or its content is not to be had) is
+  `MineHidden` or `TheirsHidden`. It is not a deleted file, and a screen has to say that
+  the other choice replaces it unseen.
 - **A discard needs a server that can check.** An older git plugin deletes a draft
   whatever is in it, so there `DiscardDraft` answers `ErrTooOld`, or `ErrDenied` when the
   person's role lacks `git.contains`.

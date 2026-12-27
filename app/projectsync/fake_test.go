@@ -92,6 +92,9 @@ func (r *fakeRepo) ids() []string {
 	return slices.SortedFunc(maps.Keys(r.drafts), func(a, b string) int { return r.born[a] - r.born[b] })
 }
 
+// emptyFile is the content for push that makes an empty file.
+const emptyFile = "\x00empty"
+
 // push is a commit by somebody else. An empty content removes the file.
 func (r *fakeRepo) push(draft string, files map[string]string) {
 	r.mu.Lock()
@@ -102,9 +105,12 @@ func (r *fakeRepo) push(draft string, files map[string]string) {
 	}
 	tree := maps.Clone(r.commits[h].tree)
 	for p, s := range files {
-		if s == "" {
+		switch s {
+		case "":
 			delete(tree, p)
-		} else {
+		case emptyFile:
+			tree[p] = r.blob(nil)
+		default:
 			tree[p] = r.blob([]byte(s))
 		}
 	}

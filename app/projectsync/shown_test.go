@@ -40,7 +40,7 @@ func TestResolve_WhatWasShown(t *testing.T) {
 				repo, c, d := conflicted(t)
 				shown, err := c.e.Compare(bg, "a")
 				if err != nil || string(shown.Mine) != "mine" || string(shown.Theirs) != "theirs" {
-					t.Fatalf("Compare = %q, %v", shown, err)
+					t.Fatalf("Compare = %+v, %v", shown, err)
 				}
 				tc.meanwhile(repo, c, d)
 				here, there := c.files()["a"], repo.files(d)["a"]
@@ -408,5 +408,63 @@ func TestMerge_KeyTwice(t *testing.T) {
 	// A file that had it before is not held to it.
 	if _, why := Merge("x.json", []byte(base), []byte(strings.Replace(mine, "\"a\"", "\"c\"", 1)), []byte(theirs)); why != "" {
 		t.Errorf("a file with a key twice cannot be merged any more: %s", why)
+	}
+}
+
+// A side that exists and cannot be shown is not taken for a deleted one.
+func TestCompare_Hidden(t *testing.T) {
+	big := strings.Repeat("x", 100)
+	check := func(t *testing.T, c *client, mine, theirs bool) {
+		t.Helper()
+		got, err := c.e.Compare(bg, "a")
+		if err != nil || got.Seen == "" {
+			t.Fatalf("Compare = %+v, %v", got, err)
+		}
+		if got.MineHidden != mine || got.TheirsHidden != theirs || mine && got.Mine != nil || theirs && got.Theirs != nil {
+			t.Fatalf("Compare = %+v, want hidden %v, %v", got, mine, theirs)
+		}
+	}
+	for name, tc := range map[string]struct {
+		theirs string
+		prep   func(*fakeRepo)
+		hidden bool
+	}{
+		"text":        {"theirs", func(*fakeRepo) {}, false},
+		"deleted":     {"", func(*fakeRepo) {}, false},
+		"empty":       {emptyFile, func(*fakeRepo) {}, false},
+		"too large":   {big, func(r *fakeRepo) { r.tooBig = 50 }, true},
+		"not there":   {"theirs", func(r *fakeRepo) { delete(r.blobs, Version([]byte("theirs"))) }, true},
+		"only theirs": {big, func(*fakeRepo) {}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, c, d := conflicted(t)
+			repo.push(d, one("a", tc.theirs))
+			c.pull()
+			tc.prep(repo)
+			check(t, c, false, tc.hidden)
+			// It can be replaced all the same, once the person was told.
+			if err := c.resolve("a", Mine); err != nil {
+				t.Fatal(err)
+			}
+			if got := repo.files(d)["a"]; got != "mine" {
+				t.Errorf("a = %q", got)
+			}
+		})
+	}
+	for _, large := range []Side{Mine, Theirs} {
+		t.Run("main/"+string(large), func(t *testing.T) {
+			text := map[Side]string{Mine: "draft", Theirs: "main"}
+			text[large] = big
+			repo := newFakeRepo(map[string]string{"a": "one"})
+			c := newClient(t, repo, "").open()
+			c.write("a", text[Mine])
+			c.flush()
+			repo.push("", one("a", text[Theirs]))
+			repo.tooBig = 50
+			if err := c.e.Publish(bg, ""); err == nil {
+				t.Fatal("published")
+			}
+			check(t, c, large == Mine, large == Theirs)
+		})
 	}
 }
