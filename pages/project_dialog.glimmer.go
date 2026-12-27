@@ -57,6 +57,7 @@ func (projectDialog *ProjectDialog) Build() {
 	ThemeStep := inputs.NewContainer("ThemeStep")
 	ThemeStep.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	theme_page := NewThemePage()
+	theme_page.SetFixedSize(0, theme.Active().Tokens.Space(100))
 	ThemeStep.AddChild(theme_page)
 	project_dialog_stepper.AddStep("Theme", ThemeStep)
 	projectDialog.AddChild(project_dialog_stepper)

@@ -9,7 +9,10 @@ import (
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/overlay"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -53,6 +56,31 @@ func TestProjectDialogWizardNav(t *testing.T) {
 	d.goBack() // clamped at the start
 	if got := d.ActiveStep(); got != 0 {
 		t.Fatalf("ActiveStep after over-Back = %d, want 0", got)
+	}
+}
+
+// TestProjectDialogFitsTheWindow: in every step the buttons are in the dialog, with nothing
+// to scroll to first. The Theme page is thousands of pixels long, and all steps are as high
+// as the highest.
+func TestProjectDialogFitsTheWindow(t *testing.T) {
+	overlays(t)
+	designer := newTestDesigner(t)
+	designer.Layout(render.Rect{W: 1280, H: 800})
+	designer.showNewProjectDialog(func(notify.Note) {})
+	open := overlay.Widgets()
+	if len(open) != 1 {
+		t.Fatalf("%d dialogs", len(open))
+	}
+	modal := open[0].(*dialogs.Dialog)
+	defer modal.Close()
+	d := core.FindByID(modal, "projectDialog").(*ProjectDialog)
+	for step := range d.StepCount() {
+		modal.Layout(modal.Bounds())
+		create := core.FindByID(d, "project-dialog-create").Bounds()
+		if frame := modal.Bounds(); create.H == 0 || create.Bottom() > frame.Bottom()-8 || frame.H > 800 {
+			t.Errorf("step %d: the button %+v is not in the dialog %+v", step, create, frame)
+		}
+		d.goNext()
 	}
 }
 
