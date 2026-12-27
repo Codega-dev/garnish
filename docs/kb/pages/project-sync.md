@@ -21,7 +21,8 @@ in its godoc; the plan it is part of is
 - A **state file** outside the folder remembers draft and bases. It says what
   is about to happen before it happens: which versions are being sent, what a
   new draft will be called, which file is being replaced. That is how a lost
-  answer or a closed tab is understood later.
+  answer or a closed tab is understood later. With `Config.Stored` it is in the browser's
+  storage, too, before anything is asked of the server.
 
 What must always hold is in the package comment as `**invariant:**` lines.
 The first is the point of the package: nothing a person saved is lost unless
@@ -47,6 +48,14 @@ that person chose so.
 - **The state file has a backup, one step old.** What says that a file is absent
   goes into both at once. Else a damaged state file would bring back a base that
   the file now in that place was not made from.
+- **A send that got no answer has a name.** Every commit's subject ends in an id, as in
+  `Update main.go [5ac10927]`, and the state file keeps that id with the draft's head and
+  the versions sent. If the head is the same, it did not land (yet). If it moved, `git.log`
+  is searched for the id. Found: what was sent is the base now, so what others deleted or took
+  back since stays so. Not found in a log that goes back to that head: it did not land. If
+  neither can be told, because the log was cut short, or the draft is gone, a file that
+  differs from the server's is a conflict that says so (`Unsure`). A log that cannot be
+  read is an error, and asked for again. Work without a connection makes no conflicts.
 - **A send may be several commits.** One message to the plugin holds 8 MiB,
   and it stages files one by one within 30 s, so a larger set of changes, or more
   than 200 files, goes in parts, in an order that leaves the draft
@@ -55,10 +64,22 @@ that person chose so.
   too many by themselves. The rest stays in `Status.Waiting`, and Publish starts
   only after the last one.
 - **A moved file leaves its old place last.** While the file cannot be sent where
-  it went (it is in a conflict there), its removal waits too. It may have been edited
-  since, so while any new file waits, all removals do.
+  it went (it is in a conflict there, or cannot be read), its removal waits too. It may have
+  been edited since, and then nothing tells where it came from. So while any file
+  waits, all removals do, but not for one that is too large ever to be sent.
 - **A file that moved to an ignored place is asked about.** Its only copy would be on this
-  machine, so the old one is in `Status.Missing` until `ResolveMissing`.
+  machine, so the old one is in `Status.Missing` until `ResolveMissing`. Edited on the way,
+  it is known by the time: a file that goes within a minute of an ignored one that comes.
+  A real deletion in that minute is asked about as well.
+- **A file and a folder of one name** cannot both be on the server. What is here waits, in
+  `Status.Unsendable`, until one of them is renamed or deleted. When the draft has one and the
+  main version the other, neither *Mine* nor *Theirs* can settle it (git calls that conflict
+  `name~HEAD`, and no commit can name it), so `Publish` ends with an `UnsentError` that has
+  the name and says what to do. Empty folders are in nobody's way; git has none.
+- **A deletion against the main version takes two commits.** A merge cannot leave a file out,
+  so it comes back with the merge and is removed after it (`state.Removals`). That holds for
+  the version that this merge brought, once it is known to have landed. When anybody has
+  written the file since, it stays.
 - **`.gitignore` counts.** The server refuses a new file the repository
   ignores, and the whole commit with it. So such files stay here and are listed
   in `Status.Ignored`. The `.gitignore` files above the project are loaded for
@@ -69,6 +90,7 @@ that person chose so.
   a forgotten window does not bring the draft back. Which it was, `git.contains` says.
   From a server without it, and with a main version that has not all of the draft, the
   engine takes it for discarded.
+  What was sent last without an answer is looked for in the main version's log.
 - **A choice is about what was shown.** `Compare` and `PreviewDiscard` return a `Seen`
   that `Resolve` and `DiscardDraft` take. When either side of the conflict, or anything
   in the draft or not sent yet, is another by then, they do nothing and answer
@@ -89,8 +111,13 @@ that person chose so.
 - **`Exclusive(fn)`** around a save of several files. The engine neither reads nor
   writes the folder meanwhile, and a commit holds all of them or none.
 - **`Refresh`** asks the server for changes now, for a window that got the focus, and `OnStatus` says that `Status` changed.
-  `Unsent` tells from the state file alone, without an engine, what a project has not sent,
-  and which ignored files are only there. Look at both before you delete the folder.
+  `Unsent` reads the folder and tells, without an engine, what a project has not sent,
+  and which ignored files are only there. `Engine.Unsent` does it for an open one, also while
+  another call waits for the server. Look at both before you delete the folder. `Status` is
+  as old as the last call that ended, so it does not do for that.
+- **`Config.Stored`** waits until the disk has what was written, where that is not at once:
+  `projectfs.Flush` in the browser. It is called before every commit and at the end of
+  every call.
 - **`Busy(path)`** answers true while a tab holds unsaved edits. That file is
   not replaced until the save, which is then merged.
 - **`OnFiles`** says which files the engine changed. A clean tab reloads. A tab
@@ -107,11 +134,14 @@ that person chose so.
 ## Testing it
 
 `go test ./app/projectsync` plays random histories: several people on shared
-drafts, saves at every moment of a call, lost and late requests, stops
-anywhere, somebody else's work between a question and its answer, ignored files, signing
-out, a disk that cannot be read or goes back to an older moment. `TestRandomLosses` does it on machines that keep losing the folder and
-the state file. Every line written has its own mark, and every mark must be there in
-the end unless somebody removed it. A change to the engine is trusted after
+drafts, saves at every moment of a call, lost and late requests, logs that are cut short, stops
+anywhere, files and folders of one name, somebody else's work between a question and its answer, ignored files, signing
+out the way `serverproject.Host` does it, a disk that cannot be read or goes back to an older
+moment. `TestRandomLosses` does it on machines that keep losing the folder and
+the state file. Every line written has its own mark, and three things must hold after every
+step: a mark that nobody removed is there; it is on the server, or some engine says that it
+waits; and no commit takes one off the server, or brings back one that was removed, unless a
+person chose that after being shown it. A change to the engine is trusted after
 more of them than the default:
 
     go test ./app/projectsync -run 'Random(Histories|Losses)$' -timeout 60m -projectsync.seeds 2000

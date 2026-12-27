@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ type disk struct {
 
 	files  map[string]*localFile
 	odd    map[string]string // what is there but can't be synced, and why
+	unread map[string]bool   // those of odd that may be files as others, and can't be read
 	ignore ignoreRules
 	texts  map[string]ignoreText // the .gitignore files the rules came from
 }
@@ -53,7 +55,7 @@ func newDisk(root string, sc scope, settle time.Duration, swap func(string, stri
 		swap = swapFile
 	}
 	return &disk{root: root, scope: sc, settle: settle, swap: swap,
-		files: map[string]*localFile{}, odd: map[string]string{}, texts: map[string]ignoreText{}}
+		files: map[string]*localFile{}, odd: map[string]string{}, unread: map[string]bool{}, texts: map[string]ignoreText{}}
 }
 
 // full is p's path on this disk.
@@ -74,7 +76,7 @@ func (d *disk) scan(tracked []string, now bool) error {
 	defer d.mu.Unlock()
 	d.at = time.Now()
 	seen := map[string]bool{}
-	d.odd = map[string]string{}
+	d.odd, d.unread = map[string]string{}, map[string]bool{}
 	if err := d.walk(d.scope.project, seen, now); err != nil {
 		return err
 	}
@@ -87,7 +89,7 @@ func (d *disk) scan(tracked []string, now bool) error {
 		case err == nil:
 			d.odd[p] = "it is not a file"
 		case !missing(err):
-			d.odd[p] = err.Error()
+			d.unreadable(p, err)
 		}
 	}
 	for _, p := range tracked {
@@ -128,7 +130,7 @@ func (d *disk) walk(dir string, seen map[string]bool, now bool) error {
 		if dir == d.scope.project {
 			return fmt.Errorf("projectsync: %w", err)
 		}
-		d.odd[dir] = err.Error()
+		d.unreadable(dir, err)
 		return nil
 	}
 	for _, e := range entries {
@@ -147,7 +149,7 @@ func (d *disk) walk(dir string, seen map[string]bool, now bool) error {
 		case missing(err):
 			continue
 		case err != nil:
-			d.odd[p] = err.Error()
+			d.unreadable(p, err)
 		case !info.Mode().IsRegular():
 			d.odd[p] = "it is not a file"
 		case unsafePath(p) != "":
@@ -158,6 +160,10 @@ func (d *disk) walk(dir string, seen map[string]bool, now bool) error {
 		}
 	}
 	return nil
+}
+
+func (d *disk) unreadable(p string, err error) {
+	d.odd[p], d.unread[p] = err.Error(), true
 }
 
 // look takes note of the file at p as info describes it, and reads it when it
@@ -176,7 +182,7 @@ func (d *disk) look(p string, info fs.FileInfo, now bool) {
 	b, err := os.ReadFile(d.full(p))
 	if err != nil {
 		if !missing(err) {
-			d.odd[p] = err.Error()
+			d.unreadable(p, err)
 		}
 		f.known = false
 		return
@@ -274,12 +280,15 @@ var errInTheWay = errors.New("something else is in its place")
 // takes its place in one step.
 //
 // **Ensures:** false and no change when the file is another one by now.
-// **On error:** nothing changed; errInTheWay when a file is where a folder is
-// needed, or the other way round.
+// **On error:** nothing changed, but for empty folders where a file has to go;
+// errInTheWay when a file is where a folder is needed, or the other way round.
 func (d *disk) replace(p, expect string, data []byte, remove bool) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	full := d.full(p)
+	if expect == "" && !remove {
+		d.clearFolder(full)
+	}
 	old, same, err := d.standing(p, expect)
 	if err != nil || !same {
 		return false, err
@@ -405,6 +414,28 @@ func (d *disk) dropFolders(dir string) {
 			return
 		}
 		dir = folderOf(dir)
+	}
+}
+
+// clearFolder removes what is at full if it is a folder with no file anywhere in it, as
+// is left when somebody moves the files out. git knows no such folder, so nothing is lost.
+func (d *disk) clearFolder(full string) {
+	var dirs []string
+	err := filepath.WalkDir(full, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !e.IsDir() {
+			return errInTheWay
+		}
+		dirs = append(dirs, p)
+		return nil
+	})
+	if err != nil {
+		return
+	}
+	for _, p := range slices.Backward(dirs) {
+		_ = os.Remove(p) // refuses a folder that is not empty any more
 	}
 }
 

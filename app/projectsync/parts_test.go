@@ -219,6 +219,18 @@ func TestHTTPRemote(t *testing.T) {
 	if _, err := r.ReadMany(bg, []string{hello}); !errors.Is(err, ErrTooOld) {
 		t.Errorf("without read_many: %v", err)
 	}
+	if _, err := r.Log(bg, "d", ".", 100); !errors.Is(err, ErrTooOld) {
+		t.Errorf("without git.log: %v", err)
+	}
+	handle = func(op string, in map[string]any) (int, any) {
+		if op != "git.log" || in["worktree"] != "d" || in["path"] != "a/b" || in["limit"] != 7.0 {
+			t.Errorf("%s %v", op, in)
+		}
+		return 200, map[string]any{"history": []any{map[string]any{"sha": "c", "message": "Update b [12345678]", "author": "x"}}}
+	}
+	if h, err := r.Log(bg, "d", "a/b", 7); err != nil || !slices.Equal(h, []LoggedCommit{{"c", "Update b [12345678]"}}) {
+		t.Errorf("Log = %+v, %v", h, err)
+	}
 	handle = func(string, map[string]any) (int, any) { return 502, coded("HANDLER_ERROR", "gitrepo: no object "+bye) }
 	if c, err := r.ReadMany(bg, []string{hello, bye}); err != nil || !slices.Equal(c.Unknown, []string{bye}) || !slices.Equal(c.Rest, []string{hello}) {
 		t.Errorf("unknown version: %+v, %v", c, err)

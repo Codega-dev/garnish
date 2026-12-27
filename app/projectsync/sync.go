@@ -1,6 +1,7 @@
 package projectsync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -123,12 +124,26 @@ func (e *Engine) pull(ctx context.Context, full bool) error {
 	if full || e.server == nil {
 		skip = ""
 	}
-	l, err := e.list(ctx, e.st.Draft, skip)
-	if errors.Is(err, ErrDraftGone) {
-		return e.draftGone(ctx, err)
-	}
-	if err != nil || l == nil {
-		return err
+	var l *listing
+	for try := 0; ; try++ {
+		var err error
+		l, err = e.list(ctx, e.st.Draft, skip)
+		if err == nil && l != nil {
+			err = e.learnSends(ctx, e.st.Draft, l.head)
+		}
+		if errors.Is(err, ErrDraftGone) {
+			return e.draftGone(ctx, err)
+		}
+		if errors.Is(err, errMovedOn) {
+			if try < 5 {
+				continue
+			}
+			return &RemoteError{Op: "git.log", Kind: ErrOffline, Message: "the draft changes all the time"}
+		}
+		if err != nil || l == nil {
+			return err
+		}
+		break
 	}
 	drafted := map[string]mainFile{}
 	if e.st.Draft != "" {
@@ -161,7 +176,7 @@ func (e *Engine) pull(ctx context.Context, full bool) error {
 	if err := e.scan(); err != nil {
 		return err
 	}
-	err = e.reconcile(ctx, l)
+	err := e.reconcile(ctx, l)
 	e.learnMain(drafted)
 	return err
 }
@@ -194,19 +209,56 @@ func (e *Engine) level(p, v string) bool {
 }
 
 // findNewDraft settles whether a draft whose creation was never answered exists,
-// and goes on in it if so.
+// and goes on in it if so. It may be gone again already: published, then the main version
+// has the send; or discarded, then its changes are held as in draftGone.
 func (e *Engine) findNewDraft(ctx context.Context) error {
 	if e.st.Draft != "" || e.st.NewDraft == "" {
 		return nil
 	}
 	_, err := e.cfg.Remote.List(ctx, e.st.NewDraft, "go.")
 	if errors.Is(err, ErrDraftGone) {
-		return nil // the name stays: the request may still arrive
+		return e.newDraftGone(ctx)
 	}
 	if err != nil {
 		return err
 	}
+	sends := e.st.Sends
 	e.follow(e.st.NewDraft)
+	e.st.Sends = sends
+	return e.save()
+}
+
+func (e *Engine) newDraftGone(ctx context.Context) error {
+	sends := e.st.Sends
+	if len(sends) == 0 {
+		return nil
+	}
+	found, err := e.landings(ctx, "", sends)
+	if err != nil {
+		return err
+	}
+	var maybe []*send
+	for i, l := range found {
+		switch l {
+		case landedYes:
+			e.follow("")
+			e.learnSend(sends[i], l)
+			if err := e.save(); err != nil {
+				return err
+			}
+			return e.pull(ctx, true) // what became of it since
+		case landedUnknown:
+			maybe = append(maybe, sends[i])
+		}
+	}
+	if len(maybe) == 0 {
+		return nil // the name stays: the request may still arrive
+	}
+	held := !e.changes().fresh(e, maybe)
+	e.follow("")
+	if held {
+		e.st.Hold = holdAll
+	}
 	return e.save()
 }
 
@@ -215,7 +267,8 @@ func (e *Engine) findNewDraft(ctx context.Context) error {
 func (e *Engine) follow(draft string) {
 	e.st.Draft, e.st.NewDraft, e.st.Head, e.st.At, e.st.Hold = draft, "", "", "", ""
 	e.st.Main, e.st.MainConflicts, e.st.Removals = map[string]mainFile{}, map[string]*mainConflict{}, map[string]string{}
-	e.server = nil
+	e.st.Sends = nil
+	e.server, e.seen = nil, ""
 }
 
 // draftGone goes on without a draft that was published or discarded elsewhere.
@@ -252,8 +305,6 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 	for _, f := range all.Files {
 		main[f.Path] = f.Version
 	}
-	here := e.changes()
-	unsent := len(here.waiting) > len(here.missing)
 	published := true
 	whole := true // all of the draft had got here
 	for p, m := range e.st.Main {
@@ -268,6 +319,31 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 			return err // ask again another time
 		}
 	}
+	// What was sent last and not answered may be in it as well.
+	sends := e.st.Sends
+	var found []landing
+	if len(sends) > 0 {
+		if found, err = e.landings(ctx, "", sends); err != nil {
+			return err
+		}
+		again, err := e.cfg.Remote.List(ctx, "", "go.")
+		if err != nil {
+			return err
+		}
+		if again.Head != all.Head {
+			return e.draftGone(ctx, cause) // the answers are about another commit
+		}
+	}
+	published = published || slices.Contains(found, landedYes)
+	var maybe []*send
+	for i, s := range sends {
+		if found[i] == landedUnknown && !published {
+			maybe = append(maybe, s) // it may have been discarded with the draft
+		} else {
+			e.learnSend(s, found[i])
+		}
+	}
+	unsent := e.changes().fresh(e, maybe)
 	for p, m := range e.st.Main {
 		if published || main[p] == m.New {
 			continue // the file goes on from the draft's version
@@ -334,7 +410,7 @@ type step struct {
 // every file is level, or in a conflict that knows l's version.
 func (e *Engine) reconcile(ctx context.Context, l *listing) error {
 	e.filter(l)
-	e.server, e.blocked = l.files, map[string]string{}
+	e.server, e.seen, e.blocked = l.files, l.head, map[string]string{}
 	e.st.Head = "" // until all of l is here
 	level := true
 	var removes []step
@@ -384,13 +460,20 @@ func (e *Engine) reconcile(ctx context.Context, l *listing) error {
 			level = level && f.Base == s.Version
 			continue // the person is asked, whatever the server has
 		}
+		if back, ok := e.st.Removals[p]; ok {
+			if v == "" && f.Base == "" && s.Version == back {
+				continue // the merge brought it back, and it goes again
+			}
+			delete(e.st.Removals, p) // somebody wrote it since
+		}
 		if f.Drop != nil {
 			if *f.Drop == v && v != s.Version {
 				take(p, v, s)
 				continue
 			}
 			if *f.Drop == "" {
-				*f = fileState{} // made anew by somebody who has not seen the server's
+				e.anew(p) // by somebody who has not seen the server's
+				f = e.st.Files[p]
 			}
 			f.Drop = nil
 		}
@@ -402,8 +485,10 @@ func (e *Engine) reconcile(ctx context.Context, l *listing) error {
 		switch {
 		case v == s.Version:
 			*f = fileState{Base: s.Version}
+		case f.Unsure && !f.clean(v):
+			f.Conflict = &conflict{Mine: v, Theirs: s.Version, Why: whyUnsure}
 		case s.Version == f.Base:
-			f.Conflict = nil
+			f.Conflict, f.Unsure = nil, false
 		case f.clean(v):
 			take(p, v, s)
 		case f.Conflict != nil && f.Conflict.Mine == v && f.Conflict.Theirs == s.Version:
@@ -542,6 +627,7 @@ func (e *Engine) apply(steps []step) (bool, error) {
 			all = false
 		default:
 			*f = s.then
+			e.replaced(s.path)
 			if !s.remove || s.expect != "" {
 				changed = append(changed, FileChange{Path: s.path, Removed: s.remove})
 			}
@@ -626,6 +712,7 @@ func (e *Engine) sendAll(ctx context.Context) error {
 	raced := 0   // pulls that met with a save
 	torn := 0    // commits that did
 	for round := 0; round < 1000; round++ {
+		e.keepRewritten()
 		c := e.changes()
 		if len(c.send) == 0 {
 			break
@@ -646,11 +733,8 @@ func (e *Engine) sendAll(ctx context.Context) error {
 				continue
 			}
 		}
-		// What a pull could not bring level is not sent.
-		c.send = slices.DeleteFunc(c.send, func(ch change) bool {
-			return e.server[ch.path].Version != ch.base || e.fileOf(ch.path).Drop != nil
-		})
-		if len(c.send) == 0 {
+		// What a pull could not bring level is not sent, nor what depends on it.
+		if c = e.compare(true); len(c.send) == 0 {
 			break
 		}
 		status, err := e.sendPart(ctx, firstPart(c.send, e.partSize, e.partFiles), len(c.send), refused < 3, torn < 5)
@@ -711,10 +795,23 @@ func (e *Engine) lacks() bool {
 // It answers Committed, Stale, Moved, or tornSave when whole was not to be had and
 // nothing was sent.
 func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, whole bool) (string, error) {
+	if len(e.st.Sends) > 0 && e.st.Draft != "" && exact {
+		// Did one of them get through after all?
+		l, err := e.cfg.Remote.List(ctx, e.st.Draft, "go.")
+		if err != nil {
+			return "", err
+		}
+		if l.Head != e.seen {
+			return Stale, nil
+		}
+	}
 	req := CommitRequest{Draft: e.st.Draft}
 	sent := e.readPart(&req, part)
-	if len(sent) < len(part) && whole {
-		return tornSave, nil
+	if len(sent) < len(part) {
+		if whole {
+			return tornSave, nil
+		}
+		sent = e.writesOnly(&req, sent)
 	}
 	if len(sent) == 0 {
 		return Committed, nil
@@ -727,20 +824,32 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 	} else if exact {
 		req.ExpectHead = e.st.Head
 	}
-	req.Message = message(sent, of)
+	s := &send{Draft: cmp.Or(e.st.Draft, e.st.NewDraft), New: e.st.Draft == "", Head: e.seen, Files: map[string]sentFile{}}
 	for _, c := range sent {
-		delete(e.st.Removals, c.path) // the person decided about the file anew
 		f := e.fileOf(c.path)
 		if !slices.Contains(f.Sent, c.version) {
 			f.Sent = append(f.Sent[max(0, len(f.Sent)-20):], c.version)
 		}
+		s.Files[c.path] = sentFile{Base: c.base, Version: c.version}
 	}
-	if err := e.save(); err != nil {
+	var err error
+	if req.Message, err = e.asked(ctx, s, message(sent, of)); err != nil {
 		return "", err
 	}
 	ans, err := e.cfg.Remote.Commit(ctx, req)
-	if errors.Is(err, ErrRefused) && e.setAside(sent, err) {
-		return Committed, nil
+	e.answered(s, err)
+	if errors.Is(err, ErrRefused) {
+		// Perhaps because of what somebody did since: a file where a folder is needed, say.
+		l, lerr := e.cfg.Remote.List(ctx, e.st.Draft, "go.")
+		if lerr != nil {
+			return "", lerr
+		}
+		if l.Head != e.seen {
+			return Stale, nil
+		}
+		if e.setAside(sent, err) {
+			return Committed, nil
+		}
 	}
 	if errors.Is(err, ErrTooLarge) {
 		e.sendLess(sent)
@@ -771,8 +880,14 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 		server := e.server
 		e.follow(ans.Draft)
 		e.server = server // the draft started from the main version
+	} else if req.ExpectHead != "" {
+		// Nothing had moved the draft, so nothing sent before got through.
+		for _, o := range e.st.Sends {
+			e.learnSend(o, landedNot)
+		}
+		e.st.Sends = nil
 	}
-	e.st.Head = ""
+	e.st.Head, e.seen = "", ans.Commit
 	if req.ExpectHead != "" {
 		e.st.Head = ans.Commit
 	}
@@ -827,6 +942,23 @@ func (e *Engine) readPart(req *CommitRequest, part []change) (sent []change) {
 		sent = append(sent, c)
 	}
 	return sent
+}
+
+// writesOnly takes the removals out of req, and the writes that need their room. The new
+// place of a file that is removed may be what was just saved again and is not in req.
+func (e *Engine) writesOnly(req *CommitRequest, sent []change) []change {
+	c := &changeSet{why: map[string]string{}, clash: map[string]bool{}}
+	c.send = slices.DeleteFunc(slices.Clone(sent), func(ch change) bool { return ch.version == "" })
+	e.untangle(c)
+	var out []change
+	var ops []Op
+	for i, ch := range sent {
+		if slices.ContainsFunc(c.send, func(o change) bool { return o.path == ch.path }) {
+			out, ops = append(out, ch), append(ops, req.Ops[i])
+		}
+	}
+	req.Ops = ops
+	return out
 }
 
 // sendLess learns from ErrTooLarge: half as much from now on, and a file that is

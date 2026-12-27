@@ -270,6 +270,24 @@ func (r *HTTPRemote) Contains(ctx context.Context, commit string) (bool, error) 
 	return out.Status == "contained", nil
 }
 
+// Log implements Remote with git.log.
+func (r *HTTPRemote) Log(ctx context.Context, draft, path string, limit int) ([]LoggedCommit, error) {
+	var out struct {
+		History []struct {
+			ID      string `json:"sha"`
+			Subject string `json:"message"`
+		} `json:"history"`
+	}
+	if err := r.call(ctx, "git.log", map[string]any{"worktree": draft, "path": path, "limit": limit}, &out); err != nil {
+		return nil, r.notServed(ctx, err)
+	}
+	h := make([]LoggedCommit, len(out.History))
+	for i, c := range out.History {
+		h[i] = LoggedCommit(c)
+	}
+	return h, nil
+}
+
 // notServed makes err ErrTooOld when it says that the server does not serve a handler
 // though its git plugin is there.
 func (r *HTTPRemote) notServed(ctx context.Context, err error) error {

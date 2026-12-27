@@ -76,6 +76,12 @@ type Remote interface {
 	// **On error:** ErrTooOld or ErrDenied from a server that cannot tell. No error
 	// means no.
 	Contains(ctx context.Context, commit string) (bool, error)
+	// Log lists the newest commits, at most limit, that changed path or something in it
+	// ("." is everything), newest first. A merge that took one side as it was is not
+	// there, nor what only the other side had.
+	//
+	// **On error:** ErrTooOld or ErrDenied from a server that does not tell.
+	Log(ctx context.Context, draft, path string, limit int) ([]LoggedCommit, error)
 	// Publish merges a draft into the main version and deletes it, if the
 	// draft is still at head.
 	Publish(ctx context.Context, draft, head, message string) (PublishAnswer, error)
@@ -92,6 +98,12 @@ type ListedFile struct {
 	Path    string
 	Version string
 	Size    int64
+}
+
+// LoggedCommit is one commit of a Log. Subject is the first paragraph of its message, in
+// one line.
+type LoggedCommit struct {
+	ID, Subject string
 }
 
 // Contents answers ReadMany. Each version asked for is in exactly one field.

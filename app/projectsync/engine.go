@@ -51,6 +51,12 @@ type Config struct {
 	// replacing would be lost.
 	Swap func(tmp, path string, old fs.FileInfo) (bool, error)
 
+	// Stored waits until what was written so far is there for good, on a file system
+	// where that takes a moment longer than the write. The engine calls it before a commit
+	// goes out, whose answer may never be seen, and at the end of every call. An error,
+	// because there is no room perhaps, stops neither. Nil: a write is enough.
+	Stored func(ctx context.Context) error
+
 	// OnStatus has the terms of Engine.OnStatus, and is called from the start, so
 	// that it sees the files arrive while Open loads them. Nil: nobody listens.
 	OnStatus func(Status)
@@ -162,6 +168,7 @@ type Engine struct {
 	file    stateFile
 	disk    *disk
 	server  map[string]ListedFile // the last listing; nil before there was one
+	seen    string                // a commit that has all of it
 	skipped []FileNote            // files of the server that are left alone
 	blocked map[string]string     // why the last attempt to write a file failed
 	refused map[string]string     // files the server would not take, by "path version"
@@ -177,6 +184,7 @@ type Engine struct {
 	partSize  int64 // Config.MaxSend, less once the server took less
 	noted     noted
 	visible   chan bool
+	strays    map[string]time.Time // ignored files that are new, and since when
 	pub       publisher
 	closeOne  sync.Once
 }
@@ -347,6 +355,7 @@ func (e *Engine) finishWrites() {
 		}
 		if v, known := e.disk.version(p); known && v == f.Next.Local {
 			*f = fileState{Base: f.Next.Base}
+			e.replaced(p)
 		}
 		f.Next = nil
 	}
@@ -407,6 +416,7 @@ func (e *Engine) do(ctx context.Context, ph Phase, fn func(context.Context) erro
 	if serr := e.save(); err == nil {
 		err = serr
 	}
+	e.stored(ctx)
 	if err != nil && e.ctx.Err() != nil {
 		return ErrClosed
 	}
@@ -418,6 +428,12 @@ func (e *Engine) do(ctx context.Context, ph Phase, fn func(context.Context) erro
 	}
 	e.tell(PhaseIdle)
 	return err
+}
+
+func (e *Engine) stored(ctx context.Context) {
+	if e.cfg.Stored != nil {
+		_ = e.cfg.Stored(ctx)
+	}
 }
 
 // note keeps an error for Status, and lengthens the pause before the next try
@@ -644,6 +660,7 @@ func (e *Engine) checkFolder() error {
 	}
 	if id != "" && id == e.st.Folder {
 		e.noteLost()
+		e.noteStrays()
 		return nil
 	}
 	if e.st.Folder != "" {
@@ -657,7 +674,7 @@ func (e *Engine) checkFolder() error {
 				none := ""
 				*f = fileState{Base: f.Base, Drop: &none}
 			default:
-				*f = fileState{} // if the server has one too, both added it
+				e.anew(p) // if the server has one too, both added it
 			}
 		}
 	}

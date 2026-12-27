@@ -24,6 +24,7 @@ const (
 	whyBroken     = "the merged file would not be valid"
 	whyNoBase     = "the version both started from is gone"
 	whyLarge      = "the server's version is too large to load"
+	whyUnsure     = "the server did not answer when it was sent, and others have changed the draft since"
 )
 
 // isText reports whether b can go through a merge of lines.

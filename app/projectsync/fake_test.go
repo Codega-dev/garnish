@@ -1,6 +1,7 @@
 package projectsync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,13 +27,18 @@ type fakeRepo struct {
 	tooBig  int            // files above this are TooLarge in ReadMany
 	most    int            // bytes of content one Commit takes, 0 for any number
 	calls   map[string]int // by method
+	logs    int            // commits one Log answers, 0 for as many as asked
 	old     bool           // it serves no git.contains and no guarded delete
-	norm    func(path string, b []byte) []byte
+	// discarded is told of a draft that is deleted, and of all that was in it.
+	discarded func(draft, text string)
+	norm      func(path string, b []byte) []byte
 }
 
 type fakeCommit struct {
 	tree    map[string]string
 	parents []string
+	n       int // newer ones have more
+	subject string
 }
 
 func newFakeRepo(files map[string]string) *fakeRepo {
@@ -55,7 +61,7 @@ func (r *fakeRepo) blob(b []byte) string {
 func (r *fakeRepo) commit(tree map[string]string, parents ...string) string {
 	r.n++
 	id := Version([]byte(fmt.Sprint("commit", r.n)))
-	r.commits[id] = &fakeCommit{tree: tree, parents: parents}
+	r.commits[id] = &fakeCommit{tree: tree, parents: parents, n: r.n, subject: "somebody's"}
 	return id
 }
 
@@ -147,7 +153,8 @@ func (r *fakeRepo) mergeBase(a, b string) string {
 	panic("no merge base")
 }
 
-func (r *fakeRepo) merge(draft, main string) (map[string]string, []MainConflict) {
+// merge merges main into draft, or the other way round (publishing).
+func (r *fakeRepo) merge(draft, main string, publishing bool) (map[string]string, []MainConflict) {
 	b, d, m := r.commits[r.mergeBase(main, draft)].tree, r.commits[draft].tree, r.commits[main].tree
 	all := maps.Clone(b)
 	maps.Copy(all, d)
@@ -161,11 +168,39 @@ func (r *fakeRepo) merge(draft, main string) (map[string]string, []MainConflict)
 		case d[p] == b[p]:
 			v = m[p]
 		default:
+			v = cmp.Or(d[p], m[p]) // what one side deleted and the other changed is left there
 			conflicts = append(conflicts, MainConflict{Path: p, Base: b[p], Draft: d[p], Main: m[p]})
 		}
 		if v != "" {
 			out[p] = v
 		}
+	}
+	// A file and a folder of one name: git moves the file aside, and names it after the
+	// side that it is from as that was called in the command.
+	folders := map[string]bool{}
+	for p := range out {
+		eachFolder(p, func(d string) { folders[d] = true })
+	}
+	for _, p := range slices.Sorted(maps.Keys(out)) {
+		if !folders[p] {
+			continue
+		}
+		c, side := MainConflict{Base: b[p]}, "HEAD"
+		if out[p] == m[p] {
+			c.Main = m[p]
+			if !publishing {
+				side = main
+			}
+		} else {
+			c.Draft = d[p]
+			if publishing {
+				side = "draft"
+			}
+		}
+		c.Path = p + "~" + side
+		conflicts = slices.DeleteFunc(conflicts, func(c MainConflict) bool { return c.Path == p })
+		conflicts = append(conflicts, c)
+		delete(out, p)
 	}
 	return out, conflicts
 }
@@ -236,7 +271,7 @@ func (r *fakeRepo) doCommit(req CommitRequest) (CommitAnswer, error) {
 		if draft == "" || !r.ancestors(r.trunk)[req.MergeTrunk] {
 			return CommitAnswer{Status: TrunkMoved}, nil
 		}
-		merged, conflicts := r.merge(h, req.MergeTrunk)
+		merged, conflicts := r.merge(h, req.MergeTrunk, false)
 		for _, c := range conflicts {
 			if !slices.ContainsFunc(req.Ops, func(o Op) bool { return o.Path == c.Path }) {
 				return CommitAnswer{Status: Conflicted}, nil
@@ -277,8 +312,48 @@ func (r *fakeRepo) doCommit(req CommitRequest) (CommitAnswer, error) {
 		ans.Versions[op.Path] = tree[op.Path]
 	}
 	ans.Commit = r.commit(tree, parents...)
+	r.commits[ans.Commit].subject = req.Message
 	r.drafts[draft] = ans.Commit
 	return ans, nil
+}
+
+// history is git log -n limit -- path: of a merge that is the same as one side in path,
+// only that side is followed.
+func (r *fakeRepo) history(draft, path string, limit int) ([]LoggedCommit, error) {
+	h, err := r.head(draft)
+	if err != nil {
+		return nil, err
+	}
+	at := func(id string) string {
+		var sb strings.Builder
+		tree := r.commits[id].tree
+		for _, p := range slices.Sorted(maps.Keys(tree)) {
+			if path == "." || p == path || strings.HasPrefix(p, path+"/") {
+				fmt.Fprintln(&sb, p, tree[p])
+			}
+		}
+		return sb.String()
+	}
+	var out []LoggedCommit
+	todo, seen := []string{h}, map[string]bool{}
+	for len(todo) > 0 && len(out) < limit {
+		id := slices.MaxFunc(todo, func(a, b string) int { return r.commits[a].n - r.commits[b].n })
+		todo = slices.DeleteFunc(todo, func(s string) bool { return s == id })
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		c := r.commits[id]
+		same := slices.IndexFunc(c.parents, func(p string) bool { return at(p) == at(id) })
+		if same >= 0 {
+			todo = append(todo, c.parents[same])
+			continue
+		}
+		if todo = append(todo, c.parents...); len(c.parents) > 0 || at(id) != "" {
+			out = append(out, LoggedCommit{ID: id, Subject: c.subject})
+		}
+	}
+	return out, nil
 }
 
 func (r *fakeRepo) changes(draft string) ([]DraftChange, error) {
@@ -306,7 +381,7 @@ func (r *fakeRepo) publish(draft, head string) (PublishAnswer, error) {
 	if h != head {
 		return PublishAnswer{Status: Moved}, nil
 	}
-	tree, conflicts := r.merge(h, r.trunk)
+	tree, conflicts := r.merge(h, r.trunk, true)
 	if len(conflicts) > 0 {
 		return PublishAnswer{Status: Conflicted, Trunk: r.trunk, Files: conflicts}, nil
 	}
@@ -322,6 +397,8 @@ const (
 	fine       fault = iota
 	lostAsked        // the request never arrives
 	lostAnswer       // it is carried out and the answer never arrives
+	denied           // the server says that this person may not
+	hang             // no answer comes before the caller gives up
 	lateAsked        // the caller gives up, and it is carried out some calls later
 )
 
@@ -354,6 +431,15 @@ func (r fakeServer) Changes(_ context.Context, draft string) ([]DraftChange, err
 	return locked(r.fakeRepo, "Changes", func() ([]DraftChange, error) { return r.changes(draft) })
 }
 
+func (r fakeServer) Log(_ context.Context, draft, path string, limit int) ([]LoggedCommit, error) {
+	return locked(r.fakeRepo, "Log", func() ([]LoggedCommit, error) {
+		if r.logs > 0 {
+			limit = r.logs
+		}
+		return r.history(draft, path, limit)
+	})
+}
+
 func (r fakeServer) Commit(_ context.Context, req CommitRequest) (CommitAnswer, error) {
 	return locked(r.fakeRepo, "Commit", func() (CommitAnswer, error) { return r.doCommit(req) })
 }
@@ -382,6 +468,13 @@ func (r fakeServer) DeleteDraft(_ context.Context, draft, head string) error {
 		}
 		if err == nil {
 			delete(r.drafts, draft)
+			if r.discarded != nil {
+				text := ""
+				for _, v := range r.commits[h].tree {
+					text += string(r.blobs[v]) + "\n"
+				}
+				r.discarded(draft, text)
+			}
 		}
 		return 0, err
 	})
@@ -406,6 +499,7 @@ type faulty struct {
 	to       Remote
 	fault    func(method string) fault // nil: fine
 	during   func(method string)       // runs while a call is out
+	hung     func()                    // runs when a call hangs
 	err      error                     // answered to everything
 	late     []func()
 	atDelete func() func() // asked before a draft is deleted; what it answers runs after
@@ -428,6 +522,14 @@ func call[T any](r *faulty, ctx context.Context, method string, fn func(context.
 	switch f {
 	case lostAsked:
 		return zero, offline
+	case hang:
+		if r.hung != nil {
+			r.hung()
+		}
+		<-ctx.Done()
+		return zero, ctx.Err()
+	case denied:
+		return zero, &RemoteError{Op: method, Kind: ErrDenied, Message: "injected"}
 	case lateAsked:
 		r.late = append(r.late, func() {
 			out, err := fn(context.Background())
@@ -472,6 +574,10 @@ func (r *faulty) ReadMany(ctx context.Context, versions []string) (Contents, err
 
 func (r *faulty) Changes(ctx context.Context, draft string) ([]DraftChange, error) {
 	return call(r, ctx, "Changes", func(ctx context.Context) ([]DraftChange, error) { return r.to.Changes(ctx, draft) })
+}
+
+func (r *faulty) Log(ctx context.Context, draft, path string, limit int) ([]LoggedCommit, error) {
+	return call(r, ctx, "Log", func(ctx context.Context) ([]LoggedCommit, error) { return r.to.Log(ctx, draft, path, limit) })
 }
 
 func (r *faulty) Commit(ctx context.Context, req CommitRequest) (CommitAnswer, error) {

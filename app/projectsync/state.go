@@ -47,9 +47,14 @@ type state struct {
 	// MainConflicts are what stopped the last Publish.
 	MainConflicts map[string]*mainConflict `json:"main_conflicts,omitempty"`
 	// Removals are files that the draft does not have by the person's choice, and
-	// that a merge of the main version brings back, or may have: each with the
-	// version it has then. See finishRemovals.
+	// that a merge of the main version brought back: each with the version it has
+	// since. See finishRemovals.
 	Removals map[string]string `json:"removals,omitempty"`
+	// Ignored are the files a .gitignore excludes that have been here for a while
+	// (noteStrays); nil when nobody has looked yet.
+	Ignored []string `json:"ignored"`
+	// Sends are the commits whose answer did not come, oldest first.
+	Sends []*send `json:"sends,omitempty"`
 }
 
 // mainFile is a file a draft changed: its version in the main version the draft
@@ -73,7 +78,8 @@ type fileState struct {
 	// have version Next.Local, that happened and Base is Next.Base.
 	Next *nextState `json:"next,omitempty"`
 	// Sent are versions that were sent with Base and whose answer never came.
-	// When the server has one of them it is this folder's own work.
+	// When the server has one of them it is this folder's own work. What became of
+	// each send is in state.Sends.
 	Sent []string `json:"sent,omitempty"`
 	// Drop is a local version ("" = no file) the person gave up: the server's
 	// takes its place.
@@ -83,8 +89,16 @@ type fileState struct {
 	// back or the person has answered. What is written in its place meanwhile was
 	// not made from Base.
 	Lost bool `json:"lost,omitempty"`
+	// Stray is set when Lost has another reason: the ignored file that this one may have
+	// become, which came at the same time.
+	Stray string `json:"stray,omitempty"`
 	// Gone: the person confirmed that the missing file was deleted.
-	Gone     bool      `json:"gone,omitempty"`
+	Gone bool `json:"gone,omitempty"`
+	// Unsure: a send of this file was not answered, others have changed the draft
+	// since, and nobody can tell whether it was there before that. So it is not known
+	// whether the server's version is an answer to it. The person decides, unless both
+	// sides are the same by then.
+	Unsure   bool      `json:"unsure,omitempty"`
 	Conflict *conflict `json:"conflict,omitempty"`
 }
 
@@ -114,7 +128,7 @@ type mainConflict struct {
 // empty reports whether f says nothing.
 func (f *fileState) empty() bool {
 	return f.Base == "" && f.Alias == "" && !f.Large && f.Next == nil && len(f.Sent) == 0 &&
-		f.Drop == nil && !f.Lost && !f.Gone && f.Conflict == nil
+		f.Drop == nil && !f.Lost && !f.Gone && !f.Unsure && f.Conflict == nil
 }
 
 // absent reports whether the file is missing here without being deleted.
@@ -173,6 +187,7 @@ func loadState(p string) (st *state, raw []byte, err error) {
 		if st.MainConflicts == nil {
 			st.MainConflicts = map[string]*mainConflict{}
 		}
+		st.Sends = slices.DeleteFunc(st.Sends, func(s *send) bool { return s == nil || s.ID == "" })
 		if name != p {
 			raw = nil
 		}

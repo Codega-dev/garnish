@@ -29,6 +29,9 @@ type Server struct {
 type commit struct {
 	tree   map[string]string // version by path
 	parent []string
+	n      int // how many commits there were before it
+	// subject is the first line of its message, "" for commits that a test makes.
+	subject string
 }
 
 type draft struct {
@@ -150,7 +153,7 @@ func (s *Server) blob(b []byte) string {
 func (s *Server) add(tree map[string]string, parent ...string) string {
 	sum := sha1.Sum(fmt.Appendf(nil, "commit %d", len(s.commits)))
 	id := hex.EncodeToString(sum[:])
-	s.commits[id] = &commit{tree: tree, parent: parent}
+	s.commits[id] = &commit{tree: tree, parent: parent, n: len(s.commits)}
 	return id
 }
 
@@ -213,6 +216,9 @@ type request struct {
 	ExpectHead string   `json:"expect_head"`
 	Commit     string   `json:"commit"`
 	MergeTrunk string   `json:"merge_trunk"`
+	Message    string   `json:"message"`
+	Path       string   `json:"path"`
+	Limit      int      `json:"limit"`
 	Ops        []struct {
 		Op      string `json:"op"`
 		Path    string `json:"path"`
@@ -252,7 +258,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serve := map[string]func(request) (any, error){
 		"git.ls": s.ls, "git.read_many": s.readMany, "git.changes": s.changes, "git.commit": s.commit,
 		"git.drafts.list": s.listDrafts, "git.worktrees.delete": s.delete, "git.publish": s.publish,
-		"git.contains": s.contains,
+		"git.contains": s.contains, "git.log": s.log,
 	}[op]
 	if serve == nil {
 		answerError(w, http.StatusServiceUnavailable, "", fmt.Sprintf("no plugin registered for %q", op))
@@ -374,6 +380,7 @@ func (s *Server) commit(in request) (any, error) {
 		s.drafts[id] = &draft{name: in.DraftName, creator: "ann@example.com"}
 	}
 	s.set(id, s.add(tree, parent...))
+	s.commits[s.head(id)].subject, _, _ = strings.Cut(in.Message, "\n")
 	return map[string]any{"status": "committed", "worktree": id, "commit": s.head(id), "versions": versions}, nil
 }
 
@@ -411,6 +418,42 @@ func (s *Server) contains(in request) (any, error) {
 		status = "contained"
 	}
 	return map[string]any{"status": status, "trunk": s.trunk}, nil
+}
+
+// log is git log of a path, "." for all of them: of a merge that is the same as one side
+// there, only that side is followed.
+func (s *Server) log(in request) (any, error) {
+	h, err := s.at(in.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	at := func(id string) map[string]string {
+		tree := maps.Clone(s.commits[id].tree)
+		maps.DeleteFunc(tree, func(p, _ string) bool {
+			return in.Path != "." && p != in.Path && !strings.HasPrefix(p, in.Path+"/")
+		})
+		return tree
+	}
+	history := []map[string]any{}
+	limit := min(max(in.Limit, 1), 100)
+	seen := map[string]bool{}
+	for todo := []string{h}; len(todo) > 0 && len(history) < limit; {
+		id := slices.MaxFunc(todo, func(a, b string) int { return s.commits[a].n - s.commits[b].n })
+		todo = slices.DeleteFunc(todo, func(o string) bool { return o == id })
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		c := s.commits[id]
+		if i := slices.IndexFunc(c.parent, func(p string) bool { return maps.Equal(at(p), at(id)) }); i >= 0 {
+			todo = append(todo, c.parent[i])
+			continue
+		}
+		if todo = append(todo, c.parent...); len(c.parent) > 0 || len(at(id)) > 0 {
+			history = append(history, map[string]any{"sha": id, "message": c.subject})
+		}
+	}
+	return map[string]any{"history": history}, nil
 }
 
 func (s *Server) publish(in request) (any, error) {

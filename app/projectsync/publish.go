@@ -95,8 +95,8 @@ func (e *Engine) notLevel() error {
 // both changed is merged as in reconcile, or as the person picked. The files may
 // be outside this project; a draft holds the whole repository.
 //
-// **On error:** an *UnsentError while some file waits for a pick; nothing was
-// written then.
+// **On error:** an *UnsentError while some file waits for a pick, or has to be renamed
+// (nameClash); nothing was written then.
 func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 	need := map[string]bool{}
 	for _, f := range ans.Files {
@@ -133,10 +133,13 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 		Message: "Merge the main version"}
 	open := &UnsentError{}
 	conflicts := map[string]*mainConflict{}
-	removals := maps.Clone(e.st.Removals)
+	removals := map[string]string{}
 	size := int64(2000)
 	for _, f := range ans.Files {
-		delete(removals, f.Path)
+		if p, why := nameClash(f, there); why != "" {
+			open.Files = append(open.Files, FileNote{p, why})
+			continue
+		}
 		mc := &mainConflict{Base: f.Base, Draft: f.Draft, Main: f.Main}
 		conflicts[f.Path] = mc
 		if was := e.st.MainConflicts[f.Path]; was != nil && was.Draft == f.Draft && was.Main == f.Main {
@@ -204,33 +207,64 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 			Message: fmt.Sprintf("the %d files changed both in the draft and in the main version are too large to merge in one step", len(req.Ops))}
 	}
 	// What has to go again is known before the merge brings it: its answer, or what
-	// follows it, may be lost.
-	e.st.Removals = removals
-	if err := e.save(); err != nil {
+	// follows it, may be lost. It counts once the merge is known to have got through.
+	s := &send{Draft: e.st.Draft, Head: e.st.Head, Merge: removals}
+	if req.Message, err = e.asked(ctx, s, req.Message); err != nil {
 		return err
 	}
 	got, err := e.cfg.Remote.Commit(ctx, req)
+	e.answered(s, err)
 	if err != nil {
 		return err
 	}
 	if got.Status == Committed {
 		e.st.MainConflicts = map[string]*mainConflict{}
+		maps.Copy(e.st.Removals, removals)
 	}
 	return nil // or something moved; the next round sees what
+}
+
+// nameClash tells whether a conflict of the main version with a draft that has the files
+// there is a file on one side and a folder of the same name on the other. git moves the
+// file aside then and calls the conflict "name~side". No commit can settle that: the merge
+// gives it another name the next time, and no file of it is in the draft. path is the name
+// they share, and why says what the person has to do.
+func nameClash(f MainConflict, there map[string]string) (path, why string) {
+	i := strings.LastIndex(f.Path, "~")
+	if i <= 0 || there[f.Path] != "" {
+		return "", ""
+	}
+	path = f.Path[:i]
+	if f.Draft != "" && there[path] == f.Draft {
+		return path, "the main version has a folder of this name, and this draft has a file. Rename or delete the file here, then publish again"
+	}
+	for p := range there {
+		if f.Draft == "" && strings.HasPrefix(p, path+"/") {
+			return path, "the main version has a file of this name, and this draft has a folder. Rename or delete the folder here, then publish again"
+		}
+	}
+	return "", ""
 }
 
 // finishRemovals takes out of the draft what a merge of the main version brought
 // back against the person's choice (state.Removals).
 //
 // **Ensures:** with nil the draft has none of it at the commit that was looked at. A
-// removal is forgotten once it was carried out, or when somebody changed the file
-// since; while the file is not there its merge may still arrive.
+// removal is forgotten once it was carried out, and when anybody wrote the file since:
+// also with the same content, if that was here.
 func (e *Engine) finishRemovals(ctx context.Context) error {
+	pending := func(s *send) bool { return len(s.Merge)+len(s.Remove) > 0 }
 	for range 5 {
-		if len(e.st.Removals) == 0 || e.st.Draft == "" {
+		if e.st.Draft == "" || len(e.st.Removals) == 0 && !slices.ContainsFunc(e.st.Sends, pending) {
 			return nil
 		}
 		l, err := e.cfg.Remote.List(ctx, e.st.Draft, "")
+		if err == nil {
+			err = e.learnSends(ctx, e.st.Draft, l.Head)
+		}
+		if errors.Is(err, errMovedOn) {
+			continue
+		}
 		if errors.Is(err, ErrDraftGone) {
 			return nil // the next pull goes into it
 		}
@@ -241,20 +275,25 @@ func (e *Engine) finishRemovals(ctx context.Context) error {
 		for _, f := range l.Files {
 			there[f.Path] = f.Version
 		}
-		req := CommitRequest{Draft: e.st.Draft, ExpectHead: l.Head, Message: "Remove what this draft removed"}
+		e.keepRewritten()
+		req := CommitRequest{Draft: e.st.Draft, ExpectHead: l.Head}
+		s := &send{Draft: e.st.Draft, Head: l.Head}
 		for _, p := range sortedKeys(e.st.Removals) {
-			switch there[p] {
-			case "":
-			case e.st.Removals[p]:
-				req.Ops = append(req.Ops, Op{Path: p, Remove: true, Base: there[p]})
-			default:
+			if there[p] != e.st.Removals[p] {
 				delete(e.st.Removals, p)
+				continue
 			}
+			req.Ops = append(req.Ops, Op{Path: p, Remove: true, Base: there[p]})
+			s.Remove = append(s.Remove, p)
 		}
 		if len(req.Ops) == 0 {
 			return e.save()
 		}
+		if req.Message, err = e.asked(ctx, s, "Remove what this draft removed"); err != nil {
+			return err
+		}
 		got, err := e.cfg.Remote.Commit(ctx, req)
+		e.answered(s, err)
 		if err != nil {
 			return err
 		}
@@ -267,6 +306,17 @@ func (e *Engine) finishRemovals(ctx context.Context) error {
 		}
 	}
 	return &RemoteError{Op: "git.commit", Kind: ErrOffline, Message: "the draft changes all the time"}
+}
+
+// keepRewritten forgets Removals of files that are here again: the person wrote them, as
+// the engine loads none of these.
+func (e *Engine) keepRewritten() {
+	for p := range e.st.Removals {
+		if v, known := e.disk.version(p); e.disk.scope.has(p) && (!known || v != "") {
+			delete(e.st.Removals, p)
+			e.st.Head = "" // the server's file was not looked at
+		}
+	}
 }
 
 // Resolve ends a conflict: the file becomes what it is here (Mine), or what the

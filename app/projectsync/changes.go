@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 )
 
 // change is a file whose local version is not the server's.
@@ -26,6 +27,9 @@ type changeSet struct {
 	ignored    []string
 	marks      []string // path and version of each waiting file
 	why        map[string]string
+	// clash are those of unsendable that go once a file or a folder of the same name is
+	// out of the way.
+	clash map[string]bool
 }
 
 // fingerprint tells one set of changes from another, "" for none.
@@ -48,7 +52,7 @@ const massDeletions = 10
 // **Requires:** the folder was scanned just now.
 func (e *Engine) noteLost() {
 	unseen := func(p string) {
-		e.st.Files[p] = &fileState{} // both added it
+		e.anew(p) // both added it
 		e.st.Head = ""
 	}
 	arrived := map[string]bool{} // versions of new files: a file that moved is not lost
@@ -61,6 +65,7 @@ func (e *Engine) noteLost() {
 	}
 	files, left := 0, 0
 	var gone, deleted, rewritten []string
+	var alsoGone, rewrittenToo []string // of files whose first send was not answered
 	for _, p := range sortedKeys(e.st.Files) {
 		f := e.st.Files[p]
 		v, known := e.disk.version(p)
@@ -73,6 +78,14 @@ func (e *Engine) noteLost() {
 			continue
 		case arrived[f.Base]:
 			f.Lost = false // it was in the middle of a move
+		}
+		if f.Base == "" && f.Drop == nil && len(f.Sent) > 0 && known {
+			switch {
+			case v == "":
+				alsoGone = append(alsoGone, p)
+			case !f.had(v):
+				rewrittenToo = append(rewrittenToo, p)
+			}
 		}
 		if f.Base == "" || f.Large || f.Drop != nil {
 			continue
@@ -95,12 +108,13 @@ func (e *Engine) noteLost() {
 	if lost {
 		// Files the person did delete too, as long as the server has them: perhaps
 		// they were moved, and where they went is lost.
-		gone = append(gone, deleted...)
+		gone = append(append(gone, deleted...), alsoGone...)
+		rewritten = append(rewritten, rewrittenToo...)
 	}
 	if lost || len(gone) >= massDeletions && 2*len(gone) > files {
 		for _, p := range gone {
 			f := e.st.Files[p]
-			f.Lost, f.Gone, f.Conflict = true, false, nil
+			f.Lost, f.Stray, f.Gone, f.Conflict = true, "", false, nil
 		}
 	}
 	if lost {
@@ -110,9 +124,69 @@ func (e *Engine) noteLost() {
 	}
 }
 
+// strayTime is how far apart the two halves of a move may be: the file that goes and the
+// one that comes.
+const strayTime = time.Minute
+
+// noteStrays marks files that disappeared about when an ignored file came
+// (fileState.Lost, Stray). One may have become the other, edited on the way, so that
+// nothing else tells: then the server's copy is the only one that anybody else has.
+//
+// **Requires:** the folder was scanned just now.
+func (e *Engine) noteStrays() {
+	now := time.Now()
+	old := map[string]bool{}
+	for _, p := range e.st.Ignored {
+		old[p] = true
+	}
+	first := e.st.Ignored == nil
+	was := e.strays
+	e.strays, e.st.Ignored = map[string]time.Time{}, []string{}
+	arrived := map[string]bool{}
+	for _, p := range sortedKeys(e.disk.files) {
+		v, known := e.disk.version(p)
+		f := e.st.Files[p]
+		if known && v == "" || f != nil && f.Base != "" {
+			continue
+		}
+		if !e.disk.ignore.ignored(p) {
+			arrived[v] = true
+			continue
+		}
+		since, ok := was[p]
+		if !ok {
+			since = now
+		}
+		if first || old[p] || now.Sub(since) >= strayTime {
+			e.st.Ignored = append(e.st.Ignored, p)
+		} else {
+			e.strays[p] = since
+		}
+	}
+	if len(e.strays) == 0 {
+		return
+	}
+	for p, f := range e.st.Files {
+		v, known := e.disk.version(p)
+		if !known || v != "" || f.Base == "" || f.Large || f.absent() || f.deleted() || arrived[f.Base] ||
+			now.Sub(e.disk.files[p].since) >= strayTime {
+			continue
+		}
+		to := sortedKeys(e.strays)
+		if i := slices.IndexFunc(to, func(s string) bool { return path.Ext(s) == path.Ext(p) }); i > 0 {
+			to = to[i:]
+		}
+		f.Lost, f.Stray = true, to[0]
+	}
+}
+
 // changes compares the folder, as last scanned, with the state.
-func (e *Engine) changes() *changeSet {
-	c := &changeSet{why: map[string]string{}}
+func (e *Engine) changes() *changeSet { return e.compare(false) }
+
+// compare is changes. With level set, changeSet.send has only what is a change of the
+// server's present version; else also what a pull has to merge first.
+func (e *Engine) compare(level bool) *changeSet {
+	c := &changeSet{why: map[string]string{}, clash: map[string]bool{}}
 	wait := func(p, v, why string) {
 		c.waiting = append(c.waiting, p)
 		c.marks = append(c.marks, p+" "+v)
@@ -141,14 +215,20 @@ func (e *Engine) changes() *changeSet {
 			}
 			continue
 		case f.Lost && v == "":
-			wait(p, v, "it disappeared together with many others")
+			why := "it disappeared together with many others"
+			if f.Stray != "" {
+				why = "it may have moved to " + f.Stray + ", which a .gitignore keeps from the server"
+			}
+			wait(p, v, why)
 			c.missing = append(c.missing, p)
 			continue
 		case f.Drop != nil:
 			// Saved again after it was given up; the pull that comes before a
 			// send sorts it out.
 			wait(p, v, "")
-			c.send = append(c.send, change{path: p, version: v, base: f.Base})
+			if !level {
+				c.send = append(c.send, change{path: p, version: v, base: f.Base})
+			}
 			continue
 		case f.clean(v):
 			continue
@@ -157,6 +237,10 @@ func (e *Engine) changes() *changeSet {
 			continue
 		case v != "" && f.Base == "" && e.disk.ignore.ignored(p):
 			c.ignored = append(c.ignored, p)
+			continue
+		}
+		if level && f.Unsure {
+			wait(p, v, whyUnsure)
 			continue
 		}
 		ch := change{path: p, version: v, base: f.Base}
@@ -168,7 +252,7 @@ func (e *Engine) changes() *changeSet {
 			// work too, unless something stands in the way.
 			why := e.behind(p, f)
 			wait(p, v, why)
-			if e.blocked[p] == "" && !e.cfg.Busy(p) {
+			if e.blocked[p] == "" && !e.cfg.Busy(p) && !level {
 				c.send = append(c.send, ch)
 			}
 			continue
@@ -184,7 +268,13 @@ func (e *Engine) changes() *changeSet {
 		wait(p, v, "")
 		c.send = append(c.send, ch)
 	}
-	e.holdMoves(c)
+	// Each may take away what the other counted on: a removal that waits for its file's
+	// new place, a write that needs the room of a removal.
+	for before := -1; before != len(c.send); {
+		before = len(c.send)
+		e.untangle(c)
+		e.holdMoves(c)
+	}
 	e.untangle(c)
 	slices.Sort(c.waiting)
 	slices.Sort(c.marks)
@@ -194,8 +284,9 @@ func (e *Engine) changes() *changeSet {
 // holdMoves keeps back the removal of a file that moved to where it cannot be sent
 // now (a conflict, say), and what replaces it in its old place: the server would have
 // it nowhere. A file may have been edited since it moved, and then nothing tells where
-// it came from: so no removal goes out while some new file waits for its turn or for an
-// answer (one that never can be sent, being too large, would hold them for good).
+// it came from: so no removal goes out while some other file waits for its turn, for an
+// answer, for a file or folder of its name to go, or to be readable (one that never can be
+// sent, being too large, would hold them for good).
 //
 // Where a .gitignore keeps the new place from the server for good, the person is asked
 // whether the file is to go (Status.Missing).
@@ -204,16 +295,21 @@ func (e *Engine) holdMoves(c *changeSet) {
 	for _, ch := range c.send {
 		sent[ch.path] = true
 	}
-	newFile := "" // that waits
+	other := "" // that waits
+	for _, p := range sortedKeys(e.disk.unread) {
+		if !e.disk.ignore.ignored(p) {
+			other = p // or one that took the place of an old one, or a folder with some in it
+		}
+	}
 	for _, p := range c.waiting {
 		v, known := e.disk.version(p)
 		if known && v == "" || sent[p] {
 			continue
 		}
 		held[v] = p
-		never := slices.ContainsFunc(c.unsendable, func(n FileNote) bool { return n.Path == p })
-		if f := e.st.Files[p]; !never && (f == nil || f.Base == "") {
-			newFile = p
+		never := !c.clash[p] && slices.ContainsFunc(c.unsendable, func(n FileNote) bool { return n.Path == p })
+		if !never {
+			other = p
 		}
 	}
 	delete(held, "")
@@ -227,8 +323,8 @@ func (e *Engine) holdMoves(c *changeSet) {
 			c.why[ch.path] = "it moved to " + to + ", which has to be sent first"
 			return true
 		}
-		if ch.version == "" && newFile != "" {
-			c.why[ch.path] = "it may have moved to " + newFile + ", which has to be sent first"
+		if ch.version == "" && other != "" {
+			c.why[ch.path] = "it may have moved to " + other + ", which has to be sent first"
 			return true
 		}
 		to := ignored[ch.base]
@@ -289,30 +385,47 @@ func (e *Engine) untangle(c *changeSet) {
 		written[ch.path] = true
 		eachFolder(ch.path, func(d string) { folders[d] = true })
 	}
-	serverFolders := map[string]bool{}
+	// A file of the server that is gone here will go there too, once its turn comes.
+	leaves := func(p string) bool {
+		v, known := e.disk.version(p)
+		f := e.st.Files[p]
+		return known && v == "" && f != nil && !f.Large && !f.absent() && f.Conflict == nil && f.Base == e.server[p].Version
+	}
+	serverFolders, forNow := map[string]bool{}, map[string]bool{}
 	for p := range e.server {
 		if !removed[p] {
-			eachFolder(p, func(d string) { serverFolders[d] = true })
+			in := serverFolders
+			if leaves(p) {
+				in = forNow
+			}
+			eachFolder(p, func(d string) { in[d] = true })
 		}
 	}
 	c.send = slices.DeleteFunc(c.send, func(ch change) bool {
 		if ch.version == "" || ch.base != "" {
 			return false
 		}
-		why := ""
+		why, waits := "", forNow[ch.path]
 		if serverFolders[ch.path] {
 			why = "the server has a folder of this name"
 		}
 		eachFolder(ch.path, func(d string) {
-			if e.server[d].Version != "" && !removed[d] {
+			switch {
+			case e.server[d].Version == "" || removed[d]:
+			case leaves(d):
+				waits = true
+			default:
 				why = "the server has a file where its folder is"
 			}
 		})
-		if why != "" {
-			c.why[ch.path] = why
+		switch {
+		case why != "":
+			c.why[ch.path], c.clash[ch.path] = why, true
 			c.unsendable = append(c.unsendable, FileNote{ch.path, why})
+		case waits:
+			c.why[ch.path] = "what was in its place has to be removed on the server first"
 		}
-		return why != ""
+		return why != "" || waits
 	})
 	rank := func(ch change) int {
 		switch {
@@ -353,9 +466,24 @@ func wireSize(c change) int64 {
 const partFiles = 200
 
 // firstPart is as much of send as one commit of at most most files takes, in send's
-// order. What belongs
-// together (units) is not divided, unless it alone is too much for a commit.
+// order. What belongs together (units) is not divided, unless it alone is too much for a
+// commit. While a file has to wait for a later one, files are removed only to make
+// room: any of them may be the old place of that one, edited since it moved, and the
+// commit that brings it may be long in coming.
 func firstPart(send []change, limit int64, most int) []change {
+	part := cutPart(send, limit, most)
+	later := func(c change) bool { return c.version != "" && !slices.Contains(part, c) }
+	if !slices.ContainsFunc(part, func(c change) bool { return c.version == "" }) || !slices.ContainsFunc(send, later) {
+		return part
+	}
+	wrote := false
+	return cutPart(slices.DeleteFunc(slices.Clone(send), func(c change) bool {
+		wrote = wrote || c.version != ""
+		return wrote && c.version == "" // see untangle's order
+	}), limit, most)
+}
+
+func cutPart(send []change, limit int64, most int) []change {
 	const rest = 2000 // the rest of the message
 	size, files := int64(rest), 0
 	fits := func(unit []int) bool {
@@ -405,10 +533,11 @@ const modelsFolder = "models"
 // units groups send by what the draft should have together, as indices in order.
 // One save of a page writes files of the page's folder and of the models folder in
 // it. Which page a model is for is not known here, so all of the folder is a unit.
-// So are both places of a file that moved, also when its old one is taken, and a removal with what needs its room.
+// So are both places of a file that moved, also when its old one is taken, and a removal
+// with what needs its room.
 //
 // The units come in the order in which a commit each leaves the draft usable: those
-// with a .gitignore first, else by their first change.
+// with a .gitignore first, those that remove files last, else by their first change.
 func units(send []change) [][]int {
 	unit := make([]int, len(send)) // the index of another member, a root names itself
 	root := func(i int) int {
@@ -466,13 +595,16 @@ func units(send []change) [][]int {
 		out[first[r]] = append(out[first[r]], i)
 	}
 	slices.SortStableFunc(out, func(a, b []int) int {
-		ignores := func(unit []int) int {
+		rank := func(unit []int) int {
 			if slices.ContainsFunc(unit, func(i int) bool { return isIgnoreFile(send[i].path) }) {
 				return 0
 			}
+			if slices.ContainsFunc(unit, func(i int) bool { return send[i].version == "" }) {
+				return 2
+			}
 			return 1
 		}
-		return cmp.Compare(ignores(a), ignores(b))
+		return cmp.Compare(rank(a), rank(b))
 	})
 	return out
 }

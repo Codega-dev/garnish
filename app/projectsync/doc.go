@@ -40,6 +40,11 @@
 // replacement (Config.Swap).
 // **invariant:** the state file says what is about to happen before it happens,
 // so a stop at any moment, and an answer that never came, are understood later.
+// **invariant:** a send without an answer is looked up by the id in its commit's subject
+// before anything is made of what the server has now. Whether it landed is known, or a
+// person is asked; it is never guessed.
+// **invariant:** nothing here is removed from the server while a file that waits may be
+// what became of it.
 // **invariant:** files written together in Engine.Exclusive are sent in one commit
 // that holds no half of a save, as long as what waits in their folder (a page's
 // folder with the models in it) fits one and the person does not go on saving
@@ -49,4 +54,9 @@
 // **invariant:** a file that was written after the folder was lost, or in the place
 // of one in Status.Missing, has no base: it is a conflict with the server's, never
 // a new version of it. Both state files know of a loss before the engine goes on.
+//
+// Known limits, all of a lost answer. A merge that makes the draft equal to the main version
+// leaves no commit that git.log names, so the person is asked although it landed. When the
+// first commit of a new draft only removes files, and that draft is discarded before its
+// answer comes, the deletion counts as never sent.
 package projectsync

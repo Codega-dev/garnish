@@ -1,6 +1,8 @@
 package projectsync
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -27,8 +30,10 @@ var (
 // come late, files are saved at any moment of a call, tabs hold unsaved edits,
 // and the program stops anywhere and starts again from its state file.
 //
-// They also move files to where a .gitignore keeps them from the server, sign out,
-// which erases the folder if nothing in it is only there, come to a disk that cannot
+// They also move files to where a .gitignore keeps them from the server, make a file
+// where somebody else makes a folder of that name, sign out as serverproject.Host does,
+// also while a call hangs, which erases the folder if nothing in it is only there, come
+// to a disk that cannot
 // be read for a while or that has gone back to an older moment, and look at a
 // conflict or at what a discard loses while somebody else goes on.
 //
@@ -36,7 +41,13 @@ var (
 // missing from the end result if somebody removed it who had it before them:
 // by deleting the line or the file, by choosing the other side of a conflict or
 // by discarding a draft. What they had before them is what Compare and PreviewDiscard
-// showed.
+// showed. And after every step (world.check, world.audit):
+//
+//   - a mark that nobody removed and that was on the server is there still, and one that
+//     never was is in a file that some engine says is waiting;
+//   - no commit brings back a mark that the draft had and lost, unless a person did: by
+//     choosing the side that has it, by moving the file it is in, by going on with a
+//     draft that somebody else discarded, or by putting back an old copy of the disk.
 func TestRandomHistories(t *testing.T) {
 	n := int64(*seeds)
 	if testing.Short() {
@@ -99,7 +110,13 @@ type world struct {
 	rnd     *rand.Rand
 	repo    server
 	people  []*person
-	live    map[string]bool // marks that must be there in the end
+	live    map[string]bool            // marks that must be there in the end
+	was     map[string]bool            // marks that have been on the server
+	own     map[string]*person         // by mark: who took it off the server, and still has it in an ignored file
+	back    map[string]bool            // marks that a person has chosen to have again
+	ever    map[string]map[string]bool // by commit: the marks that it or one before it has
+	audited int
+	freed   int
 	marks   int
 	clock   time.Time
 	calm    bool // no more faults
@@ -114,10 +131,14 @@ type person struct {
 	tabs    map[string]string // files open with unsaved edits, as they were opened
 	stopped error             // set once the program has stopped in the middle of something
 	inCall  bool
-	swaps   string            // the file being replaced right now
-	agreed  string            // what they were shown of a draft that they are discarding
-	hid     map[string]string // where an ignored file was moved from, while nothing else is there
-	older   string            // a copy of the folder and the state from an older moment, "" for none
+	hangs   atomic.Bool         // the server does not answer them
+	back    map[string]bool     // marks they have chosen to have again, until that is sent
+	carried map[string][]string // marks in a file that they moved, and to where, until that is sent
+	dropped map[string]bool     // marks to take out of back once no request with them is under way
+	swaps   string              // the file being replaced right now
+	agreed  string              // what they were shown of a draft that they are discarding
+	hid     map[string]string   // where a file was moved from, while nothing else is there
+	older   string              // a copy of the folder and the state from an older moment, "" for none
 }
 
 var markRE = regexp.MustCompile(`m[0-9]+m`)
@@ -135,11 +156,15 @@ func fakeWorld(start map[string]string, rnd *rand.Rand) server {
 	r := newFakeRepo(start)
 	r.budget = 100 + rnd.Intn(400)
 	r.old = rnd.Intn(4) == 0
+	if rnd.Intn(3) == 0 {
+		r.logs = 2 + rnd.Intn(20)
+	}
 	return fakeServer{r}
 }
 
 func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand) server) *world {
-	w := &world{t: t, rnd: rand.New(rand.NewSource(seed)), live: map[string]bool{}, clock: time.Now().Add(time.Hour).Truncate(time.Second)}
+	w := &world{t: t, rnd: rand.New(rand.NewSource(seed)), live: map[string]bool{}, was: map[string]bool{}, own: map[string]*person{},
+		ever: map[string]map[string]bool{}, clock: time.Now().Add(time.Hour).Truncate(time.Second)}
 	start := map[string]string{"go.mod": "module x\n", "app/garnish.json": "{}\n", "elsewhere/x": "x\n", "app/.gitignore": "*.local\n"}
 	for i := range 4 {
 		start[fmt.Sprintf("app/f%d.txt", i)] = w.lines(6)
@@ -147,8 +172,19 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 	start["app/pages/p.go"] = "package pages\n" + w.lines(6)
 	start["app/pic.bin"] = "\x00" + w.line()
 	w.repo = serve(start, w.rnd)
+	if fake, ok := w.repo.(fakeServer); ok {
+		// The others on that draft have its changes still, and go on with them once they
+		// edit something or say so.
+		fake.discarded = func(draft, text string) {
+			for _, p := range w.people {
+				if p.e != nil && p.e.st.Draft == draft && p.agreed == "" {
+					p.chosen(text)
+				}
+			}
+		}
+	}
 	for i := range 2 + w.rnd.Intn(2) {
-		p := &person{client: clientOf(t, w.repo, "app"), w: w, name: string(rune('A' + i)), tabs: map[string]string{}, hid: map[string]string{}}
+		p := &person{client: clientOf(t, w.repo, "app"), w: w, name: string(rune('A' + i)), tabs: map[string]string{}, hid: map[string]string{}, back: map[string]bool{}, carried: map[string][]string{}, dropped: map[string]bool{}}
 		p.cfg.Swap = func(tmp, path string, old fs.FileInfo) (bool, error) {
 			p.swaps = path
 			p.saveSometimes(0.1)
@@ -164,6 +200,9 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 		p.cfg.Busy = func(path string) bool { _, open := p.tabs[path]; return open }
 		p.remote.during = func(string) { p.saveSometimes(0.15) }
 		p.remote.fault = func(string) fault {
+			if p.hangs.Load() {
+				return hang
+			}
 			if p.stopped != nil {
 				return lostAsked
 			}
@@ -176,7 +215,7 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 		// A request may arrive late, but it is about what they agreed to then.
 		p.remote.atDelete = func() func() {
 			agreed := p.agreed
-			return func() { w.giveUp(agreed, join(w.repo.files(""))) }
+			return func() { p.giveUp(agreed, join(w.repo.files(""))) }
 		}
 		p.start()
 		w.people = append(w.people, p)
@@ -237,12 +276,21 @@ func (w *world) failf(format string, args ...any) {
 }
 
 // giveUp allows the marks of a that are not in b to be missing.
-func (w *world) giveUp(a, b string) {
+func (p *person) giveUp(a, b string) {
 	keep := marksIn(b)
 	for m := range marksIn(a) {
 		if !keep[m] {
-			delete(w.live, m)
+			delete(p.w.live, m)
+			p.dropped[m] = true
 		}
+	}
+}
+
+// chosen notes that a person wants text to be there, whatever became of it.
+func (p *person) chosen(text string) {
+	for m := range marksIn(text) {
+		p.back[m] = true
+		delete(p.dropped, m)
 	}
 }
 
@@ -297,7 +345,74 @@ func (p *person) put(path, text string) {
 
 // takes notes that a file was made at path, or moved there.
 func (p *person) takes(path string) {
-	maps.DeleteFunc(p.hid, func(_, from string) bool { return from == path })
+	for file, from := range p.hid {
+		if from == path {
+			// They put a file aside and another one in its place: a change like any other.
+			for m := range marksIn(p.files()[file]) {
+				p.w.own[m] = p
+			}
+			delete(p.hid, file)
+		}
+	}
+}
+
+// rename moves a file, if there is room.
+func (p *person) rename(from, to string) bool {
+	if !p.room(to) || from == to {
+		return false
+	}
+	text := p.files()[from]
+	if err := os.MkdirAll(filepath.Dir(p.path(to)), 0o755); err != nil {
+		p.t.Fatal(err)
+	}
+	if err := os.Rename(p.path(from), p.path(to)); err != nil {
+		p.t.Fatal(err)
+	}
+	for m := range marksIn(text) {
+		p.carried[m] = append(p.carried[m], to)
+	}
+	if strings.HasSuffix(from, ".local") {
+		p.chosen(text) // it goes to the server again
+	}
+	first := cmp.Or(p.hid[from], from)
+	delete(p.hid, from)
+	if first != to {
+		p.hid[to] = first
+	}
+	p.takes(to)
+	return true
+}
+
+// room reports whether a file can be made at path. An empty folder there goes.
+func (p *person) room(path string) bool {
+	free := true
+	eachFolder(path, func(d string) {
+		if info, err := os.Lstat(p.path(d)); err == nil && !info.IsDir() {
+			free = false
+		}
+	})
+	if !free {
+		return false
+	}
+	if info, err := os.Lstat(p.path(path)); err == nil && info.IsDir() {
+		_ = os.Remove(p.path(path))
+	}
+	_, err := os.Lstat(p.path(path))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// names are what new and moved files are called: some of a file and a folder are the
+// same.
+func (w *world) name() string {
+	switch w.rnd.Intn(4) {
+	case 0:
+		return "app/box"
+	case 1:
+		return fmt.Sprintf("app/box/n%d.txt", w.rnd.Intn(3))
+	case 2:
+		return fmt.Sprintf("app/new/n%d.txt", w.rnd.Intn(4))
+	}
+	return fmt.Sprintf("app/moved%d.txt", w.rnd.Intn(5))
 }
 
 func (p *person) mine() []string {
@@ -315,7 +430,7 @@ func (p *person) mine() []string {
 func (p *person) change(text string) string {
 	w := p.w
 	if strings.HasPrefix(text, "\x00") {
-		w.giveUp(text, "")
+		p.giveUp(text, "")
 		return "\x00" + w.line()
 	}
 	ls := strings.SplitAfter(text, "\n")
@@ -332,10 +447,10 @@ func (p *person) change(text string) string {
 	}
 	switch k := w.rnd.Intn(6); {
 	case k == 0 && at < len(ls) && len(ls) > first+1:
-		w.giveUp(ls[at], "")
+		p.giveUp(ls[at], "")
 		ls = slices.Delete(ls, at, at+1)
 	case k == 1 && at < len(ls):
-		w.giveUp(ls[at], "")
+		p.giveUp(ls[at], "")
 		ls[at] = w.line()
 	default:
 		ls = slices.Insert(ls, at, w.lines(1+w.rnd.Intn(2)))
@@ -349,6 +464,7 @@ func (p *person) edit() {
 	all := p.mine()
 	if len(all) == 0 {
 		p.put("app/fresh.txt", w.lines(3))
+		w.log("%s: makes app/fresh.txt in an empty folder", p.name)
 		return
 	}
 	files := p.files()
@@ -365,39 +481,24 @@ func (p *person) edit() {
 	switch k := w.rnd.Intn(20); {
 	case k == 0:
 		p.remove(f)
-		w.giveUp(files[f], "")
+		p.giveUp(files[f], "")
 		w.log("%s: deletes %s", p.name, f)
 	case k == 1:
-		to := fmt.Sprintf("app/moved%d.txt", w.rnd.Intn(5))
-		if _, there := files[to]; there || strings.HasSuffix(f, ".bin") {
-			return
+		if to := w.name(); !strings.HasSuffix(f, ".bin") && p.rename(f, to) {
+			w.log("%s: moves %s to %s", p.name, f, to)
 		}
-		if err := os.Rename(p.path(f), p.path(to)); err != nil {
-			p.t.Fatal(err)
-		}
-		p.takes(to)
-		w.log("%s: moves %s to %s", p.name, f, to)
 	case k == 2:
-		to := fmt.Sprintf("app/new/n%d.txt", w.rnd.Intn(4))
-		if _, there := files[to]; there {
-			return
+		if to := w.name(); p.room(to) {
+			p.put(to, w.lines(3))
+			w.log("%s: makes %s", p.name, to)
 		}
-		p.put(to, w.lines(3))
-		w.log("%s: makes %s", p.name, to)
 	case k == 6:
 		from, to := f, fmt.Sprintf("app/keep%d.local", w.rnd.Intn(2))
 		if _, there := files[to]; there {
-			from, to = to, fmt.Sprintf("app/moved%d.txt", w.rnd.Intn(5))
+			from, to = to, w.name()
 		}
-		if _, there := files[to]; there || strings.HasSuffix(f, ".bin") {
+		if strings.HasSuffix(f, ".bin") || !p.rename(from, to) {
 			return
-		}
-		if err := os.Rename(p.path(from), p.path(to)); err != nil {
-			p.t.Fatal(err)
-		}
-		p.takes(to)
-		if delete(p.hid, from); from == f {
-			p.hid[to] = from
 		}
 		w.log("%s: moves %s to %s", p.name, from, to)
 	case k <= 5 && p.path(f) == p.swaps:
@@ -434,7 +535,7 @@ func (p *person) discard() error {
 	var busy *BusyError
 	if !errors.Is(err, ErrChangedAgain) && !errors.Is(err, ErrTooOld) && !errors.As(err, &busy) &&
 		(shown.Draft == "" || !slices.Contains(w.repo.ids(), shown.Draft)) {
-		w.giveUp(agreed, join(w.repo.files("")))
+		p.giveUp(agreed, join(w.repo.files("")))
 	}
 	return err
 }
@@ -466,17 +567,51 @@ func (p *person) meanwhile() {
 	}
 }
 
-// signOut erases the folder and the state, unless something is only there.
+// signOut does what serverproject.Host does: it sends, looks at the files, closes, looks
+// again, and erases the folder and the state unless something is only there. At times the
+// server does not answer while it does so, and something is saved meanwhile.
 func (p *person) signOut() {
-	err := p.e.Flush(bg)
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	var pulled chan bool
+	if p.w.rnd.Intn(3) == 0 {
+		pulled = make(chan bool)
+		there := make(chan bool, 1)
+		p.remote.hung = func() {
+			select {
+			case there <- true:
+			default:
+			}
+		}
+		fail := p.e.file.fail // it draws from the world's dice, which are here
+		p.e.file.fail = nil
+		p.hangs.Store(true)
+		go func() { defer close(pulled); _ = p.e.Pull(bg) }()
+		<-there
+		p.w.log("%s: a pull hangs", p.name)
+		p.inCall = true
+		p.edit()
+		p.inCall = false
+		cancel() // the ten seconds are over
+		defer func() {
+			<-pulled
+			p.hangs.Store(false)
+			if p.e != nil {
+				p.e.file.fail = fail
+			}
+		}()
+	}
+	err := p.e.Flush(ctx)
 	if p.stopped != nil {
 		return
 	}
-	p.close()
-	waiting, ignored, uerr := Unsent(p.cfg)
+	waiting, ignored, uerr := p.unsent()
 	p.w.log("%s: signs out: %v; unsent %v, ignored %v, %v", p.name, err, waiting, ignored, uerr)
 	if uerr != nil {
-		p.w.failf("%s: Unsent: %v", p.name, uerr)
+		if p.stopped == nil {
+			p.w.failf("%s: Unsent: %v", p.name, uerr)
+		}
+		return
 	}
 	if len(waiting) == 0 && len(ignored) == 0 {
 		for _, f := range []string{p.cfg.Root, p.cfg.State, p.cfg.State + ".bak"} {
@@ -486,6 +621,16 @@ func (p *person) signOut() {
 		}
 		p.w.log("%s: erases the folder", p.name)
 	}
+}
+
+// unsent closes the project and tells what is only here.
+func (p *person) unsent() (waiting, ignored []string, err error) {
+	if waiting, ignored, err = p.e.Unsent(); err != nil {
+		return nil, nil, err
+	}
+	p.saveSometimes(0.1)
+	p.close()
+	return Unsent(p.cfg)
 }
 
 // unreadable has the disk refuse to read the state, or some file, for a while. That is
@@ -554,6 +699,7 @@ func (p *person) goBack() {
 		}
 		copyTree(p.t, to, from)
 	}
+	p.chosen(join(p.files()))
 	p.loses(now, p.files())
 	p.w.log("%s: the disk goes back to the moment that was kept", p.name)
 }
@@ -606,10 +752,15 @@ func (p *person) resolve() {
 		case errors.Is(err, ErrChangedAgain), errors.Is(err, ErrNoConflict), errors.As(err, &busy):
 			// Nothing was given up.
 		case side == Theirs:
-			p.w.giveUp(string(shown.Mine), string(shown.Theirs))
+			p.giveUp(string(shown.Mine), string(shown.Theirs))
+			p.chosen(string(shown.Theirs))
 		default:
 			// Choosing mine also undoes what theirs kept and mine had removed.
-			p.w.giveUp(string(shown.Theirs), string(shown.Mine))
+			p.giveUp(string(shown.Theirs), string(shown.Mine))
+			p.chosen(string(shown.Mine))
+			if c.Main && shown.Mine == nil {
+				p.chosen(string(shown.Theirs)) // the merge has it, and the next commit takes it out
+			}
 		}
 		if p.stopped != nil {
 			return
@@ -626,12 +777,44 @@ func (p *person) resolve() {
 			for _, f := range m {
 				// Another version than the one this folder had is not deleted.
 				if st := p.e.st.Files[f]; st != nil && st.Base == Version([]byte(there[f])) {
-					p.w.giveUp(there[f], "")
+					here := marksIn(join(p.files()))
+					for m := range marksIn(there[f]) {
+						if here[m] {
+							p.w.own[m] = p
+						}
+					}
+					p.giveUp(there[f], join(p.files()))
 				}
 			}
 		}
 		err := p.e.ResolveMissing(bg, m, deleted)
 		p.w.log("%s: says of %v that it deleted them: %v: %v", p.name, m, deleted, err)
+	}
+}
+
+// makeRoom does what the engine says about a file and a folder of one name: the file that
+// is here, or those in the folder, get other names.
+func (p *person) makeRoom(err error) {
+	names := map[string]bool{}
+	for _, n := range p.e.Status().Unsendable {
+		names[n.Path] = true
+	}
+	var unsent *UnsentError
+	if errors.As(err, &unsent) {
+		for _, n := range unsent.Files {
+			names[n.Path] = names[n.Path] || strings.Contains(n.Why, "Rename or delete")
+		}
+	}
+	for _, f := range p.mine() {
+		clash := names[f]
+		eachFolder(f, func(d string) { clash = clash || names[d] })
+		if _, open := p.tabs[f]; !clash || open {
+			continue
+		}
+		p.w.freed++
+		if to := fmt.Sprintf("app/free%d.txt", p.w.freed); p.rename(f, to) {
+			p.w.log("%s: makes room: %s is %s now", p.name, f, to)
+		}
 	}
 }
 
@@ -687,6 +870,8 @@ func (p *person) step() {
 	}
 	if p.stopped != nil {
 		p.start()
+	} else if err != nil && w.rnd.Intn(2) == 0 {
+		p.makeRoom(err)
 	}
 }
 
@@ -716,18 +901,22 @@ func (p *person) loseFolder() {
 	}
 }
 
-// loses allows the marks that a disk loses to be missing, but for those the server has,
-// or that are among kept.
+// loses allows the marks that a disk loses to be missing, but for those the server ever
+// had and those among kept. Of what somebody took off the server and had put aside, that
+// was the last copy they wanted: older ones may go.
 func (p *person) loses(files, kept map[string]string) {
+	w := p.w
+	there := w.look()
 	left := marksIn(join(kept))
+	for _, q := range w.people {
+		if q != p {
+			maps.Copy(left, marksIn(join(q.files())))
+		}
+	}
 	for f, s := range files {
-		// They changed a file and then moved it to where it stays on this disk, or made
-		// another one in its old place: for the server that is a deletion or a change
-		// like any other, which it has or will get.
-		only := strings.HasSuffix(f, ".local") && (p.hid[f] == "" || !p.fileOnServer(s))
 		for m := range marksIn(s) {
-			if only || !left[m] && !p.onServer(m) {
-				delete(p.w.live, m)
+			if !left[m] && !w.was[m] || w.own[m] != nil && (!there[m] || strings.HasSuffix(f, ".local")) {
+				delete(w.live, m)
 			}
 		}
 	}
@@ -750,7 +939,7 @@ func (p *person) lose() {
 			p.loseFolder()
 		case k == 4 && len(had) > 0:
 			f := had[w.rnd.Intn(len(had))]
-			if _, there := p.files()[f]; !there {
+			if _, there := p.files()[f]; !there && p.room(f) {
 				p.put(f, w.lines(2))
 				w.log("%s: writes %s anew", p.name, f)
 			}
@@ -763,20 +952,6 @@ func (p *person) lose() {
 			}
 		}
 	}
-}
-
-// onServer reports whether a mark is in the main version or a draft.
-func (p *person) onServer(m string) bool {
-	return slices.ContainsFunc(append(p.w.repo.ids(), ""), func(id string) bool {
-		return strings.Contains(join(p.w.repo.files(id)), m)
-	})
-}
-
-// fileOnServer reports whether the main version or a draft has a file with that content.
-func (p *person) fileOnServer(content string) bool {
-	return slices.ContainsFunc(append(p.w.repo.ids(), ""), func(id string) bool {
-		return slices.Contains(slices.Collect(maps.Values(p.w.repo.files(id))), content)
-	})
 }
 
 func (w *world) play(steps int) {
@@ -807,9 +982,8 @@ func (w *world) play(steps int) {
 	for _, p := range w.people {
 		for f := range p.files() { // what is in an ignored file is not lost either
 			if strings.HasSuffix(f, ".local") {
-				to := "app/" + p.name + strings.TrimSuffix(filepath.Base(f), ".local") + ".txt"
-				if err := os.Rename(p.path(f), p.path(to)); err != nil {
-					p.t.Fatal(err)
+				if to := "app/" + p.name + strings.TrimSuffix(filepath.Base(f), ".local") + ".txt"; !p.rename(f, to) {
+					w.failf("%s: no room for %s", p.name, to)
 				}
 			}
 		}
@@ -858,26 +1032,134 @@ func (p *person) settleDown() {
 			return
 		}
 		p.w.log("%s: publish: %v", p.name, err)
+		p.makeRoom(err)
 	}
 	p.w.failf("%s: cannot publish: %v; %+v", p.name, err, p.e.Status())
 }
 
-// check holds what must be true at every moment: a mark that is not on the
-// server is still in some folder.
+// look notes which marks are on the server, and returns them.
+func (w *world) look() map[string]bool {
+	there := map[string]bool{}
+	for _, id := range append(w.repo.ids(), "") {
+		maps.Copy(there, marksIn(join(w.repo.files(id))))
+	}
+	maps.Copy(w.was, there)
+	return there
+}
+
+// check holds what must be true at every moment: a mark that nobody removed is on the
+// server, or it never was and some engine knows that it has to go there.
 func (w *world) check() {
 	w.t.Helper()
-	all := ""
-	for _, id := range append(w.repo.ids(), "") {
-		all += join(w.repo.files(id))
-	}
+	there := w.look()
+	waits, here := map[string]bool{}, map[string]bool{}
 	for _, p := range w.people {
-		all += join(p.files())
-	}
-	have := marksIn(all)
-	for _, m := range slices.Sorted(maps.Keys(w.live)) {
-		if !have[m] {
-			w.failf("%s is lost", m)
+		for f, s := range p.files() {
+			st := p.e.st.Files[f]
+			maps.Copy(here, marksIn(s))
+			if st == nil || !st.clean(Version([]byte(s))) {
+				maps.Copy(waits, marksIn(s))
+			}
 		}
+	}
+	for _, m := range slices.Sorted(maps.Keys(w.live)) {
+		switch {
+		case there[m]:
+		case !here[m]:
+			w.failf("%s is lost", m)
+		case !waits[m]:
+			w.failf("%s is not on the server, and nobody's engine knows", m)
+		case w.was[m] && w.own[m] == nil:
+			w.failf("%s was taken off the server, and nobody was asked", m)
+		}
+	}
+	w.audit()
+	for _, p := range w.people {
+		if len(p.remote.late) > 0 {
+			continue // one may bring what they had then
+		}
+		for m := range p.dropped {
+			delete(p.back, m)
+			delete(p.dropped, m)
+		}
+		for f, s := range p.files() {
+			if st := p.e.st.Files[f]; st != nil && st.clean(Version([]byte(s))) {
+				delete(p.hid, f)
+				for m := range marksIn(s) {
+					delete(p.back, m) // the draft they are on has it
+					delete(p.carried, m)
+					if w.own[m] == p {
+						delete(w.own, m) // they have sent it again
+					}
+				}
+			}
+		}
+	}
+}
+
+// audit looks at the commits since the last time: none of them brings back a mark that
+// was removed, unless a person did.
+func (w *world) audit() {
+	w.t.Helper()
+	r := w.repo.(fakeServer).fakeRepo
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	places := func(id string) map[string]string { // the files that a mark is in
+		out := map[string]string{}
+		if id == "" {
+			return out
+		}
+		tree := r.commits[id].tree
+		for _, f := range slices.Sorted(maps.Keys(tree)) {
+			for m := range marksIn(string(r.blobs[tree[f]])) {
+				out[m] += f + "\n"
+			}
+		}
+		return out
+	}
+	var fresh []string
+	for id, c := range r.commits {
+		if c.n > w.audited {
+			fresh = append(fresh, id)
+		}
+	}
+	slices.SortFunc(fresh, func(a, b string) int { return r.commits[a].n - r.commits[b].n })
+	w.audited = r.n
+	for _, id := range fresh {
+		c := r.commits[id]
+		now := places(id)
+		ever := map[string]bool{}
+		var before []map[string]string
+		for _, p := range c.parents {
+			maps.Copy(ever, w.ever[p])
+			before = append(before, places(p))
+		}
+		var base map[string]string
+		if len(c.parents) == 2 {
+			base = places(r.mergeBase(c.parents[0], c.parents[1]))
+		}
+		for _, m := range slices.Sorted(maps.Keys(now)) {
+			again := ever[m]
+			for _, b := range before {
+				again = again && b[m] == ""
+			}
+			if base != nil && base[m] != "" {
+				for i, b := range before {
+					// One side removed it, and the other has it where it always was.
+					again = again || b[m] == "" && before[1-i][m] == base[m]
+				}
+			}
+			theirs := slices.ContainsFunc(w.people, func(p *person) bool {
+				return p.back[m] || slices.ContainsFunc(p.carried[m], func(to string) bool {
+					return strings.Contains("\n"+now[m], "\n"+to+"\n")
+				})
+			})
+			if again && !theirs {
+				w.failf("%s was removed, and comes back in %q (%s)", m, now[m], c.subject)
+			}
+			ever[m] = true
+		}
+		w.ever[id] = ever
 	}
 }
 

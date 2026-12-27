@@ -250,7 +250,6 @@ func TestOmni(t *testing.T) {
 		a.write("app/a.txt", "ONE\n"+lines[4:])
 		a.write("app/new dir/ü.txt", "new\r\nno end")
 		a.write("app/empty", "")
-		a.write("app/secret.local", "stays")
 		a.write("app/pic.bin", "\x00\x02\xfe")
 		a.write("app/mine.txt", "a\n")
 		a.write("app/theirs.txt", "a\n")
@@ -271,6 +270,7 @@ func TestOmni(t *testing.T) {
 		}
 		a.write("app/a.txt", "ONE!\n"+lines[4:])
 		a.flush()
+		a.write("app/secret.local", "stays")
 		ds, err := Drafts(bg, s)
 		if err != nil || len(ds) != 1 || ds[0].ID != a.e.Status().Draft {
 			t.Fatalf("Drafts = %+v, %v; status %+v", ds, err, a.e.Status())
@@ -426,6 +426,109 @@ func TestOmni(t *testing.T) {
 		b.cfg.Draft = a.e.Status().Draft
 		b.open()
 		same(t, "b", b.files(), a.files())
+	})
+
+	t.Run("lost answers", func(t *testing.T) {
+		s := startOmni(t, bin, map[string]string{"k": "k\n", "f": lines})
+		a, b := clientOf(t, s, "").open(), clientOf(t, s, "")
+		a.write("k", "k2\n")
+		a.flush()
+		d := a.e.Status().Draft
+		b.cfg.Draft = d
+		b.open()
+		if h, err := s.Log(bg, d, ".", 100); err != nil || len(h) != 2 || !strings.HasPrefix(h[0].Subject, "Update k [") || h[1].ID == "" {
+			t.Fatalf("Log = %+v, %v", h, err)
+		}
+		if h, err := s.Log(bg, d, "f", 1); err != nil || len(h) != 1 {
+			t.Fatalf("Log = %+v, %v", h, err)
+		}
+		if _, err := s.Log(bg, "none", ".", 100); !errors.Is(err, ErrDraftGone) {
+			t.Fatalf("Log = %v", err)
+		}
+		lose := func(f fault) {
+			a.remote.fault = func(m string) fault {
+				if m == "Commit" {
+					return f
+				}
+				return fine
+			}
+			if err := a.e.Flush(bg); !errors.Is(err, ErrOffline) {
+				t.Fatalf("Flush = %v", err)
+			}
+			a.remote.fault = nil
+		}
+		// It arrived, and b has undone it since.
+		a.write("n", "new\n")
+		a.write("f", lines+"eight\n")
+		lose(lostAnswer)
+		b.pull()
+		b.remove("n")
+		b.write("f", lines+"b\n")
+		b.flush()
+		a.flush()
+		same(t, "a", a.files(), map[string]string{"k": "k2\n", "f": lines + "b\n"})
+		same(t, "draft", s.files(d), a.files())
+		// It never arrived, and b goes on with something else.
+		a.write("n", "newer\n")
+		lose(lostAsked)
+		b.write("k", "k3\n")
+		b.flush()
+		a.flush()
+		same(t, "draft", s.files(d), map[string]string{"k": "k3\n", "f": lines + "b\n", "n": "newer\n"})
+		// It arrived, and b publishes.
+		a.write("n", "newest\n")
+		lose(lostAnswer)
+		b.pull()
+		b.remove("n")
+		if err := b.e.Publish(bg, ""); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := a.e.Flush(bg); err != nil && !errors.Is(err, ErrDraftGone) {
+				t.Fatalf("Flush = %v, %+v", err, a.e.Status())
+			}
+		}
+		want := map[string]string{"k": "k3\n", "f": lines + "b\n"}
+		same(t, "a", a.files(), want)
+		same(t, "main", s.files(""), want)
+		if left := s.ids(); len(left) != 0 {
+			t.Errorf("drafts left: %v", left)
+		}
+	})
+
+	// A file and a folder of one name, on the two sides of a publish.
+	t.Run("one name", func(t *testing.T) {
+		for mine, theirs := range map[string]string{"x/y": "x", "x": "x/y"} {
+			t.Run(mine, func(t *testing.T) {
+				s := startOmni(t, bin, map[string]string{"k": "k\n"})
+				a, b := clientOf(t, s, "").open(), clientOf(t, s, "").open()
+				first := clientOf(t, s, "").open() // whose first commit meets it
+				first.write(mine, "first\n")
+				a.write(mine, "a\n")
+				a.flush()
+				b.write(theirs, "b\n")
+				if err := b.e.Publish(bg, ""); err != nil {
+					t.Fatal(err)
+				}
+				var unsent *UnsentError
+				if err := first.e.Flush(bg); !errors.As(err, &unsent) || !strings.Contains(err.Error(), "the server has a f") {
+					t.Errorf("first: Flush = %v", err)
+				}
+				for range 2 {
+					err := a.e.Publish(bg, "")
+					if !errors.As(err, &unsent) || !strings.Contains(err.Error(), "Rename or delete") || strings.Contains(err.Error(), "~") {
+						t.Fatalf("Publish = %v", err)
+					}
+				}
+				a.remove(mine)
+				a.write("z", "a\n")
+				if err := a.e.Publish(bg, ""); err != nil {
+					t.Fatalf("Publish = %v, %+v", err, a.e.Status())
+				}
+				same(t, "main", s.files(""), map[string]string{"k": "k\n", "z": "a\n", theirs: "b\n"})
+				same(t, "a", a.files(), s.files(""))
+			})
+		}
 	})
 
 	t.Run("histories", func(t *testing.T) {
