@@ -58,7 +58,7 @@ const check = (ok, what) => {
   if (!ok) throw new Error(what)
 }
 
-async function open({ bare = false, full = false } = {}) {
+async function open({ bare = false, full = false, apart = false, broken = '' } = {}) {
   const page = await (full ? await small.newContext() : browser).newPage()
   if (full) {
     const cdp = await page.context().newCDPSession(page)
@@ -72,6 +72,23 @@ async function open({ bare = false, full = false } = {}) {
       Object.defineProperty(globalThis, 'indexedDB', { value: undefined })
       Object.defineProperty(navigator, 'locks', { value: undefined })
     })
+  }
+  if (apart) await page.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }))
+  if (broken) {
+    await page.addInitScript(broken => {
+      const { open } = IDBFactory.prototype, { getAll } = IDBObjectStore.prototype
+      const failing = () => {
+        const request = { error: new DOMException('injected', 'UnknownError') }
+        if (broken !== 'silent') setTimeout(() => request.onerror())
+        return request
+      }
+      if (broken === 'read') IDBObjectStore.prototype.getAll = failing
+      else IDBFactory.prototype.open = failing
+      globalThis.heal = () => {
+        IDBFactory.prototype.open = open
+        IDBObjectStore.prototype.getAll = getAll
+      }
+    }, broken)
   }
   await page.goto(origin)
   return {

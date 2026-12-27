@@ -22,6 +22,9 @@
 //
 // invariant: a change that could not be stored stays pending, is tried again, and is
 // reported by lastError until it is stored.
+//
+// invariant: a person's stored copy is replaced or deleted only by a tab that has
+// read all of it.
 "use strict";
 
 (() => {
@@ -382,12 +385,11 @@
       mustWrite(a.dir);
       mustWrite(b.dir);
       keepAll(a.node);
+      if (b.node) detach(b.node);
+      // What is at this path is another one now, and its mtime has to say so, also
+      // when the one before has been renamed away.
+      if (a.node.mtime <= b.dir.removed) a.node.mtime = clock(b.dir.removed);
       detach(a.node);
-      if (b.node) {
-        detach(b.node);
-        // What is at this path is another one now, and its mtime has to say so.
-        if (a.node.mtime === b.node.mtime) a.node.mtime = clock(a.node.mtime);
-      }
       attach(b.dir, b.name, a.node);
       a.node.ctime = clock();
       keepAll(a.node);
@@ -598,6 +600,11 @@
         this.db = null;
         this.changed("");
       };
+      // Somebody deletes it, or needs it in a newer form, and waits for this tab.
+      db.onversionchange = () => {
+        db.close();
+        db.onclose();
+      };
     }
 
     get pending() { return this.changedPaths.size > 0 || this.saving !== null; }
@@ -711,8 +718,8 @@
     }
   }
 
-  // load fills mount from its database and keeps it there from now on. When the
-  // browser has no database for it, the mount is in memory only and why says so.
+  // load fills mount from its database and keeps it there from now on. It rejects when
+  // that could not be read; then the mount is empty and nothing is kept.
   const load = async (mount, name, signal) => {
     const opening = openDatabase(name);
     try {
@@ -723,8 +730,7 @@
     } catch (e) {
       opening.then(db => db.close(), () => {});
       mount.root.children.clear();
-      if (signal?.aborted) throw e;
-      mount.why = describe(e);
+      throw e;
     }
     tell("onstatus");
   };
@@ -789,12 +795,17 @@
     // browser has its own.
     env: { HOME: "/home", TMPDIR: "/tmp", XDG_CACHE_HOME: "/tmp/cache" },
 
-    // ready resolves when /home is there, from IndexedDB or, without one, empty. It
-    // never rejects.
-    ready: load(home, "projectfs.home"),
+    // ready resolves when /home is there, from IndexedDB or, when that cannot be had,
+    // empty and in memory only. It never rejects.
+    ready: load(home, "projectfs.home").catch(e => {
+      home.why = describe(e);
+      tell("onstatus");
+    }),
 
     // mount puts the repository of the person with that id at /repo. It rejects with
-    // the code EOTHERTAB when another tab has it, and ECANCELED when signal aborts.
+    // the code EOTHERTAB when another tab has it, EUNREADABLE when the browser has
+    // IndexedDB and it could not be read (there may be work in it, so nothing else is
+    // given out for it), and ECANCELED when signal aborts.
     //
     // A page without Web Locks (one not served over https) cannot tell whether another
     // tab has it. It gets the repository in memory only, as one without IndexedDB does.
@@ -802,13 +813,15 @@
       if (id === user) return;
       if (user !== null) throw fail("EBUSY", "another person's repository is mounted");
       await within(projectfs.ready, signal);
-      if (globalThis.navigator?.locks) {
+      if (!globalThis.indexedDB) {
+        repo.why = "this browser has no IndexedDB";
+      } else if (globalThis.navigator?.locks) {
         release = await lock(repoName(id), signal);
         try {
           await load(repo, repoName(id), signal);
         } catch (e) {
           empty();
-          throw e;
+          throw signal?.aborted ? e : fail("EUNREADABLE", describe(e));
         }
       } else {
         repo.why = "this page is not served over https, so the browser cannot keep two tabs apart";
@@ -829,19 +842,20 @@
     }),
 
     // erase takes the repository away and deletes the browser's copy of it, with
-    // everything in it that nobody else has.
+    // everything in it that nobody else has. One that was in memory only leaves the
+    // database alone: whatever is in there was never read.
     erase: inTurn(async signal => {
       if (user === null) throw fail("EINVAL", "no repository is mounted");
-      const name = repoName(user), store = repo.store;
-      store?.close(); // after the transaction that is running, if one is
-      try {
-        if (globalThis.indexedDB) await within(answered(indexedDB.deleteDatabase(name)), signal);
-      } catch (e) {
-        if (store) { // the repository stays, and its database is made anew if it has to be
+      const store = repo.store;
+      if (store) {
+        store.close(); // after the transaction that is running, if one is
+        try {
+          await within(answered(indexedDB.deleteDatabase(store.name)), signal);
+        } catch (e) { // the repository stays, and its database is made anew if it has to be
           store.closed = false;
           store.changed("");
+          throw e;
         }
-        throw e;
       }
       empty();
     }),

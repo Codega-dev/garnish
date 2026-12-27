@@ -38,6 +38,11 @@ func TestPhase(t *testing.T) {
 		"left":      leftPhase,
 		"unsaved":   unsavedPhase,
 		"edits":     editsPhase,
+		"broken":    brokenPhase,
+		"apart":     apartPhase,
+		"untouched": untouchedPhase,
+		"newer":     newerPhase,
+		"older":     olderPhase,
 	}[os.Getenv("PHASE")]
 	if !found {
 		t.Skip("run by TestInNode and TestInChromium")
@@ -320,6 +325,70 @@ func erasedPhase(t *testing.T) {
 	ok(t, Unmount(context.Background()))
 	ok(t, Mount(context.Background(), "0190-bob")) // whose copy is untouched
 	wantTree(t, Root, "bob=bob's")
+}
+
+// brokenPhase is in a tab whose IndexedDB does not work until the page's heal. What the
+// browser has of the repository must outlive whatever this tab does then.
+func brokenPhase(t *testing.T) {
+	for range 2 {
+		is(t, Mount(context.Background(), person), ErrUnreadable)
+		wantTree(t, Root, "")
+		is(t, os.WriteFile("x", nil, 0o644), syscall.EROFS)
+		ok(t, Unmount(context.Background()))
+		if err := Erase(context.Background()); err == nil {
+			t.Error("erased what was not mounted")
+		}
+	}
+	js.Global().Call("heal")
+	mount(t) // trying again is enough
+	wantTree(t, Root, renamed)
+}
+
+// apartPhase is in a browser that keeps files, on a page without Web Locks: the
+// repository is in memory only there, and erasing it is not about the one that is kept.
+func apartPhase(t *testing.T) {
+	mount(t)
+	wantTree(t, Root, "")
+	if Persistent() || LastError() == nil {
+		t.Errorf("persistent %v, last error %v", Persistent(), LastError())
+	}
+	write(t, "x", "x")
+	ok(t, Erase(context.Background()))
+	wantTree(t, Root, "")
+}
+
+func untouchedPhase(t *testing.T) {
+	mount(t)
+	wantTree(t, Root, renamed)
+	ok(t, Unmount(context.Background()))
+}
+
+// newerPhase has a newer version of the app open the same database in a form of its own.
+func newerPhase(t *testing.T) {
+	ok(t, Mount(context.Background(), "0190-cat"))
+	write(t, "x", "x")
+	stored(t)
+	opened := false
+	f := js.FuncOf(func(this js.Value, _ []js.Value) any {
+		opened = true
+		this.Get("result").Call("close")
+		return nil
+	})
+	defer f.Release()
+	js.Global().Get("indexedDB").Call("open", "projectfs.repo.0190-cat", 2).Set("onsuccess", f)
+	until(t, "this tab lets go of the database", func() bool { return opened })
+	write(t, "y", "y")
+	until(t, "the write fails", func() bool { return LastError() != nil })
+	if !Pending() {
+		t.Error("nothing is pending")
+	}
+}
+
+func olderPhase(t *testing.T) {
+	is(t, Mount(context.Background(), "0190-cat"), ErrUnreadable)
+	if err := Erase(context.Background()); err == nil {
+		t.Error("erased a copy that this version cannot read")
+	}
 }
 
 // memoryPhase is in a browser without IndexedDB and Web Locks.

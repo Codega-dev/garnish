@@ -8,7 +8,7 @@ const [wasm, projectfs, wasmExec] = process.argv.slice(2)
 const program = new WebAssembly.Module(readFileSync(wasm))
 const scripts = [projectfs, wasmExec].map(name => readFileSync(name, 'utf8'))
 
-const databases = new Map() // name -> Map of records by path
+const databases = new Map() // name -> { version, records: Map of records by path, open: Set of connections }
 let full = false
 globalThis.makeRoom = () => { full = false }
 
@@ -18,17 +18,22 @@ const answer = (request, result) => setTimeout(() => {
 })
 
 class Transaction {
-  constructor(records) {
+  constructor(records, tab) {
     this.records = records
+    this.tab = tab
     this.writes = []
   }
   objectStore() {
-    const { records, writes } = this
+    const { records, writes, tab } = this
     return {
       put: record => { writes.push([record.path, structuredClone(record)]) },
       delete: path => { writes.push([path]) },
       getAll(after, count) {
         const request = {}
+        if (tab.broken === 'read') {
+          failing(request, 'UnknownError')
+          return request
+        }
         const paths = [...records.keys()].sort().filter(path => after === undefined || path > after)
         answer(request, paths.slice(0, count).map(path => structuredClone(records.get(path))))
         return request
@@ -60,15 +65,42 @@ class Transaction {
   }
 }
 
-const fakeDB = {
-  open(name) {
+const failing = (request, name) => setTimeout(() => {
+  request.error = Object.assign(new Error('injected ' + name), { name })
+  request.onerror?.()
+})
+
+// broken is how a tab's IndexedDB fails until heal: 'open', 'read', or 'silent', which
+// answers nothing. '' is not at all.
+const fakeDBOf = tab => ({
+  open(name, version) {
     const request = {}
-    setTimeout(() => {
-      const isNew = !databases.has(name)
-      if (isNew) databases.set(name, new Map())
-      const records = databases.get(name)
-      request.result = { createObjectStore() {}, transaction: () => new Transaction(records), close() {} }
-      if (isNew) request.onupgradeneeded()
+    if (tab.broken === 'silent') return request
+    if (tab.broken === 'open') {
+      failing(request, 'UnknownError')
+      return request
+    }
+    setTimeout(async () => {
+      if (!databases.has(name)) databases.set(name, { version: 0, records: new Map(), open: new Set() })
+      const db = databases.get(name)
+      if (version < db.version) return failing(request, 'VersionError')
+      if (version > db.version) {
+        for (const other of db.open) other.onversionchange?.()
+        while (db.open.size > 0) await new Promise(ok => setTimeout(ok, 5))
+      }
+      const connection = {
+        tab,
+        createObjectStore() {},
+        transaction: () => {
+          if (!db.open.has(connection)) throw Object.assign(new Error('closed'), { name: 'InvalidStateError' })
+          return new Transaction(db.records, tab)
+        },
+        close() { db.open.delete(connection) },
+      }
+      db.open.add(connection)
+      request.result = connection
+      if (db.version === 0) request.onupgradeneeded?.()
+      db.version = version
       request.onsuccess()
     })
     return request
@@ -79,7 +111,7 @@ const fakeDB = {
     answer(request)
     return request
   },
-}
+})
 globalThis.IDBKeyRange = { lowerBound: path => path }
 
 const held = new Map() // name -> the tab that has the lock
@@ -98,12 +130,15 @@ const locksOf = tab => ({
 const only = globalThis.process
 const define = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
 
-async function open({ bare = false, full: little = false } = {}) {
+async function open({ bare = false, full: little = false, apart = false, broken = '' } = {}) {
   full = little
-  const tab = {}
+  const tab = { broken }
   const mine = {} // the globals of this tab
   const enter = () => { for (const [name, value] of Object.entries(mine)) define(name, value) }
-  Object.assign(mine, { indexedDB: bare ? undefined : fakeDB, navigator: bare ? {} : { locks: locksOf(tab) } })
+  Object.assign(mine, {
+    indexedDB: bare ? undefined : fakeDBOf(tab), navigator: bare || apart ? {} : { locks: locksOf(tab) },
+    heal: () => { tab.broken = '' },
+  })
   enter()
   for (const name of ['fs', 'path']) delete globalThis[name]
   for (const script of scripts) (0, eval)(script)
@@ -122,7 +157,10 @@ async function open({ bare = false, full: little = false } = {}) {
     for (const timer of go._scheduledTimeouts.values()) clearTimeout(timer) // Go leaves them
     if (code !== 0) only.exit(1)
   }
-  tab.close = async () => { for (const [name, owner] of held) if (owner === tab) held.delete(name) }
+  tab.close = async () => {
+    for (const [name, owner] of held) if (owner === tab) held.delete(name)
+    for (const { open } of databases.values()) for (const c of open) if (c.tab === tab) open.delete(c)
+  }
   return tab
 }
 

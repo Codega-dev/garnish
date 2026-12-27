@@ -23,9 +23,27 @@ export async function scenario(open) {
 
   const fifth = await open()
   await fifth.run('TestPhase', 'larger')
-  await fifth.run('TestPhase', 'erase')
-  await fifth.run('TestPhase', 'erased')
   await fifth.close()
+
+  for (const broken of ['open', 'silent', 'read']) {
+    const tab = await open({ broken })
+    await tab.run('TestPhase', 'broken')
+    await tab.close()
+  }
+  const apart = await open({ apart: true }) // without Web Locks
+  await apart.run('TestPhase', 'apart')
+  await apart.close()
+  for (const phase of ['newer', 'older']) {
+    const tab = await open()
+    await tab.run('TestPhase', phase)
+    await tab.close()
+  }
+
+  const sixth = await open()
+  await sixth.run('TestPhase', 'untouched')
+  await sixth.run('TestPhase', 'erase')
+  await sixth.run('TestPhase', 'erased')
+  await sixth.close()
 
   const full = await open({ full: true }) // another browser, with little room for this site
   await full.run('TestPhase', 'full')
