@@ -109,6 +109,7 @@ type Host struct {
 	files   []projectsync.FileChange
 	changed bool
 	hidden  bool
+	edits   bool   // the copy has Edits
 	stop    func() // the storage's OnStatus
 }
 
@@ -150,7 +151,7 @@ func (h *Host) update(fn func()) {
 		s.Unstored = s.Storage != nil || !h.cfg.Storage.Persistent()
 	}
 	if s.User != "" {
-		h.cfg.Storage.SetUnsent(unsent)
+		h.cfg.Storage.SetUnsent(unsent || h.edits)
 	}
 	h.changed = true
 }
@@ -211,10 +212,14 @@ func (h *Host) SignIn(ctx context.Context, token string, who func(ctx context.Co
 		}
 	}
 	err = h.cfg.Storage.Mount(ctx, user)
+	edits, failed := []Edits(nil), error(nil)
+	if err == nil {
+		edits, failed = h.readEdits()
+	}
 	h.update(func() {
 		h.state.NoCopy = err
 		if err == nil {
-			h.state.User, h.token = user, token
+			h.state.User, h.token, h.edits = user, token, len(edits) > 0 || failed != nil
 		}
 	})
 	return err
@@ -224,8 +229,8 @@ func (h *Host) SignIn(ctx context.Context, token string, who func(ctx context.Co
 const flushTime = 10 * time.Second
 
 // SignOut sends what can be sent and takes the person's copy away. kept is how many
-// files have changes that only this browser has: then the copy is stored for the next
-// time they sign in, else it is erased. With lose it is erased in any case. It blocks.
+// files have changes that only this browser has, Edits with them: then the copy is stored
+// for the next time they sign in, else it is erased. With lose it is erased in any case. It blocks.
 //
 // **On error:** ErrNotKept: the browser would not store those files; nothing was closed.
 // After another error the copy may still be there.
@@ -256,7 +261,7 @@ func (h *Host) signOut(ctx context.Context, lose bool) (kept int, err error) {
 	}
 	h.update(func() {
 		if err == nil {
-			h.state, h.token = State{}, ""
+			h.state, h.token, h.edits = State{}, "", false
 		}
 	})
 	return kept, err
@@ -276,21 +281,26 @@ func (h *Host) send(ctx context.Context) {
 	_ = o.engine.Flush(ctx) // what is left over is in the status
 }
 
-// unsent counts the files of all projects whose changes the server does not have. A
-// project that cannot be read counts as one, and so does a state that projects.json does
-// not know: they are not known to have none.
+// unsent counts the files of all projects whose changes the server does not have, and the
+// pages with Edits. A project that cannot be read counts as one, and so does a state that
+// projects.json does not know, or Edits that cannot be read: they are not known to have
+// none.
 func (h *Host) unsent() int {
-	n := 0
+	edits, err := h.readEdits()
+	n := len(edits)
+	if err != nil {
+		n = 1
+	}
 	h.mu.Lock()
 	o := h.open
 	if o != nil {
-		n = len(h.state.Sync.Waiting)
+		n += len(h.state.Sync.Waiting)
 	}
 	h.mu.Unlock()
 	states, _ := filepath.Glob(filepath.Join(h.cfg.Storage.Root, "*.json"))
 	unknown := map[string]bool{}
 	for _, file := range states {
-		unknown[file] = file != h.indexFile()
+		unknown[file] = file != h.indexFile() && file != h.editsFile()
 	}
 	for _, folder := range h.index().Folders {
 		delete(unknown, h.root(folder)+".json")

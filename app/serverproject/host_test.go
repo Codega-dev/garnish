@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -199,6 +200,65 @@ func TestSignOut_LooksAtEveryProject(t *testing.T) {
 	r.openAt("b")
 	if kept, err := r.SignOut(bg, false); kept != 1 || err != nil || len(r.shelf.erased) > 0 {
 		t.Errorf("kept %d, %v, erased %v", kept, err, r.shelf.erased)
+	}
+}
+
+// Edits are part of the copy of whoever made them, which is kept while there are some.
+func TestEdits(t *testing.T) {
+	r := newRig(t).in("ann").openAt("a")
+	r.edit("a", "two\n")
+	folder := "a"
+	edits := []Edits{
+		{Project: &folder, Page: "page", Base: map[string][]byte{"page": []byte("one\n")}, Mine: map[string][]byte{"page": []byte("mine\n"), "gone": nil}},
+		{Page: "untitled", New: true},
+	}
+	if err := r.AddEdits(bg, "bea", edits); !errors.Is(err, ErrNoCopy) {
+		t.Errorf("bea's edits in ann's copy: %v", err)
+	}
+	r.must(r.AddEdits(bg, "ann", edits[:1]))
+	r.must(r.AddEdits(bg, "ann", edits[1:]))
+	if !r.shelf.warns() {
+		t.Error("the browser does not know")
+	}
+	r.shelf.memory = true
+	if kept, err := r.SignOut(bg, false); kept != 2 || !errors.Is(err, ErrNotKept) {
+		t.Errorf("not stored: kept %d, %v", kept, err)
+	}
+	r.shelf.memory = false
+	if kept, err := r.SignOut(bg, false); kept != 2 || err != nil || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %d, %v, erased %v", kept, err, r.shelf.erased)
+	}
+	none := func(e Edits) bool { t.Errorf("there is %+v", e); return true }
+	r.must(r.TakeEdits(none))
+	r.in("bea")
+	r.must(r.TakeEdits(none))
+
+	r.in("ann")
+	if !r.shelf.warns() {
+		t.Error("the browser does not know after a start")
+	}
+	var got []Edits
+	r.must(r.TakeEdits(func(e Edits) bool { got = append(got, e); return e.New }))
+	if !reflect.DeepEqual(got, edits) {
+		t.Errorf("got %+v", got)
+	}
+	r.must(r.TakeEdits(func(e Edits) bool { return *e.Project == "a" }))
+	r.must(r.TakeEdits(none))
+	if r.shelf.warns() {
+		t.Error("the browser still warns")
+	}
+	if kept, err := r.SignOut(bg, false); kept != 0 || err != nil {
+		t.Errorf("without edits: kept %d, %v", kept, err)
+	}
+
+	// What cannot be read may hold something.
+	r.in("ann")
+	r.must(os.WriteFile(filepath.Join(r.shelf.root, "edits.json"), []byte("{"), 0o600))
+	if err := r.TakeEdits(none); err == nil {
+		t.Error("a damaged file is no error")
+	}
+	if kept, err := r.SignOut(bg, false); kept != 1 || err != nil {
+		t.Errorf("damaged: kept %d, %v", kept, err)
 	}
 }
 

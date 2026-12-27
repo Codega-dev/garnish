@@ -45,6 +45,8 @@ func Explain(err error) string {
 		return "This conflict is settled already."
 	case errors.Is(err, ErrExists):
 		return "The repository has a folder of this name already. Choose another name."
+	case errors.Is(err, ErrNotKept):
+		return "This tab still has changes of whoever was signed in before, because the browser does not store them. They have to sign in again. Closing the tab loses the changes."
 	case errors.Is(err, ErrNoCopy):
 		return "This browser has no place for projects at the moment."
 	case errors.Is(err, context.DeadlineExceeded):

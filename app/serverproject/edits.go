@@ -1,0 +1,90 @@
+package serverproject
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"example.com/garnish/app/atomicfile"
+)
+
+// Edits are what a page's tab held in no file when it had to go from the screen without
+// the person being asked, because their sign-in ended for example. They are part of the
+// person's copy: nobody else gets them, and the copy is kept while there are some.
+type Edits struct {
+	Project *string `json:"project"` // the folder of the page's project, nil for none
+	Page    string  `json:"page"`    // the page's file
+	New     bool    `json:"new"`     // the page never had a file: Page is only a name for it
+	// Base are the files that the tab was loaded from, and Mine what its save would have
+	// made of them. All files are relative to the project's Dir.
+	Base map[string][]byte `json:"base"`
+	Mine map[string][]byte `json:"mine"`
+}
+
+func (h *Host) editsFile() string { return filepath.Join(h.cfg.Storage.Root, "edits.json") }
+
+// AddEdits puts edits of user into their copy. It blocks.
+//
+// **On error:** ErrNoCopy: the copy that is there is not theirs. Nothing was added.
+func (h *Host) AddEdits(ctx context.Context, user string, edits []Edits) error {
+	if len(edits) == 0 {
+		return nil
+	}
+	end, err := h.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer end()
+	if h.State().User != user {
+		return ErrNoCopy
+	}
+	have, err := h.readEdits()
+	if err != nil {
+		return err
+	}
+	return h.writeEdits(append(have, edits...))
+}
+
+// TakeEdits calls take for the edits in the copy that is there, and removes those that it
+// took. It returns at once, so the UI may call it, but not while SignIn or SignOut run.
+func (h *Host) TakeEdits(take func(Edits) bool) error {
+	if h.State().User == "" {
+		return nil
+	}
+	have, err := h.readEdits()
+	var left []Edits
+	for _, e := range have {
+		if !take(e) {
+			left = append(left, e)
+		}
+	}
+	if err != nil || len(left) == len(have) {
+		return err
+	}
+	return h.writeEdits(left)
+}
+
+func (h *Host) readEdits() (edits []Edits, err error) {
+	b, err := os.ReadFile(h.editsFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &edits)
+	}
+	return edits, err
+}
+
+func (h *Host) writeEdits(edits []Edits) error {
+	defer h.update(func() { h.edits = len(edits) > 0 })
+	if len(edits) == 0 {
+		return os.Remove(h.editsFile())
+	}
+	b, err := json.Marshal(edits)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(h.editsFile(), b, 0o600)
+}
