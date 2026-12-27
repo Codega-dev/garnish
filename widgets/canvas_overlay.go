@@ -145,6 +145,21 @@ func (c *Canvas) detachOverlay() {
 // materialisation.
 func (c *Canvas) Overlay() *inputs.DrawOverlay { return c.overlay }
 
+// overlayDrawing reports whether the overlay takes the pointer for a
+// drawing tool (Pen, Arrow or Box). Canvas nodes consult it on press:
+// while drawing, the press must reach the overlay, not select or start
+// a move drag.
+func (c *Canvas) overlayDrawing() bool {
+	if c.overlay == nil || c.overlay.Variant == inputs.DrawOverlayReadOnly {
+		return false
+	}
+	switch c.overlay.Tool() {
+	case inputs.ToolPen, inputs.ToolArrow, inputs.ToolBox:
+		return true
+	}
+	return false
+}
+
 // SetOverlayVariant switches the overlay between taking input and
 // painting only. A nil overlay is a no-op.
 func (c *Canvas) SetOverlayVariant(v inputs.DrawOverlayVariant) {

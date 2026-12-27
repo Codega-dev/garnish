@@ -18,8 +18,11 @@ import (
 	"example.com/garnish/internal/testwait"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dispatch"
+	"github.com/ricochet2200/glimmer/dnd"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/testutil"
 	"os"
 	"strings"
 )
@@ -82,8 +85,11 @@ func waitSendShown(t *testing.T, d *Designer, what string, want bool) {
 }
 
 // A file tab's page is still a *widgets.Canvas; with the design in
-// review and no tool picked a click on a document widget selects it,
-// and with Pen picked the same press and drag adds a stroke instead.
+// review and no tool picked a real pointer press on a document widget
+// selects it in the canvas and the inspector, and with Pen picked a
+// real press and drag adds a stroke and leaves the selection alone.
+// Gestures run through the production dispatcher (dispatch + testutil),
+// exactly as a real mouse drives the overlay and the canvas nodes.
 func TestDesigner_FileTabCanvasOverlaySelectVsPen(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "pages", "home.glimmer.go")
@@ -106,22 +112,113 @@ func TestDesigner_FileTabCanvasOverlaySelectVsPen(t *testing.T) {
 	waitSendShown(t, d, "send row shown", true)
 	// Drop a Button on the canvas and lay it out.
 	d.canvas.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"})
-	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
 	id := d.canvas.Doc().Root.Children[0].ID
-	// ToolSelect: a click on the document widget selects it.
+	// Lay the canvas out first so widget bounds resolve; RunGesture
+	// re-lays at the same size each frame.
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
+	// Run the gestures through the production dispatcher.
+	dd := dispatch.NewDispatcher()
+	prevDisp := dispatch.SetActiveDispatcher(dd)
+	t.Cleanup(func() { dispatch.SetActiveDispatcher(prevDisp) })
+	dd.AttachDragLayer(dnd.NewController())
+	si := dispatch.NewScriptInput()
+	prevIn := dispatch.SetInputSource(si)
+	t.Cleanup(func() { dispatch.SetInputSource(prevIn) })
+	runGesture := func(g testutil.Gesture) {
+		t.Helper()
+		for _, p := range testutil.RunGesture(t, d.canvas, 800, 600, g, nil, dd, si) {
+			t.Error(p)
+		}
+	}
+	centre := func() render.Point {
+		t.Helper()
+		b := d.canvas.FindCanvasNode(id).Bounds()
+		return render.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	}
+	// ToolSelect: a real click on the document widget selects it in the
+	// canvas and, through onCanvasSelect, in the inspector.
 	d.canvas.SetOverlayTool(inputs.ToolSelect)
-	d.canvas.SelectNode(id)
+	if d.canvas.Overlay().Variant != inputs.DrawOverlayOverlay {
+		t.Fatalf("overlay variant = %v, want Overlay in review", d.canvas.Overlay().Variant)
+	}
+	runGesture(testutil.ClickGesture(centre()))
 	if d.canvas.Selected() != id {
 		t.Fatalf("selected = %q, want %q", d.canvas.Selected(), id)
 	}
-	// Pen: drawing a stroke does not change the canvas selection.
+	if got := d.currentSelectedNode(); got == nil || got.ID != id {
+		t.Fatalf("inspector selection = %+v, want node %q", got, id)
+	}
+	// Pen: a real press and drag over the widget draws a stroke and
+	// does not change the canvas selection.
 	d.canvas.SetOverlayTool(inputs.ToolPen)
-	mark := fn.CommitStroke(inputs.ToolPen, []inputs.Point{{X: 0.5, Y: 0.5}, {X: 0.6, Y: 0.6}})
-	if mark <= 0 {
-		t.Fatal("CommitStroke with Pen returned no mark")
+	before := len(d.canvas.Overlay().Strokes())
+	from := centre()
+	runGesture(testutil.DragGesture(from, render.Point{X: from.X + 60, Y: from.Y + 40}, 8))
+	if got := len(d.canvas.Overlay().Strokes()); got != before+1 {
+		t.Fatalf("strokes = %d, want %d (one drawn with Pen)", got, before+1)
 	}
 	if d.canvas.Selected() != id {
 		t.Fatalf("selected changed to %q while drawing", d.canvas.Selected())
+	}
+}
+
+// A mark stays where it was drawn relative to the document root when
+// the canvas scrolls and when the pane resizes: the overlay holds the
+// document root, so stroke points are normalised against the content
+// rectangle, and MarkRect follows the root through layout.
+func TestDesigner_FileNoteMarkStaysRelativeToDocumentRoot(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pages", "home.glimmer.go")
+	seedGlimmerFile(t, path)
+	fc := &fakeLinkClient{rows: []designs.FileDesign{{ID: "d-1", Name: "Home", State: "review"}}}
+	sc := &fakeSendClient{bundle: designs.Bundle{TicketID: "d-1", Name: "Home", State: "review"}}
+	d := sendDesigner(t, dir, fc, sc)
+	d.OpenCanvasTab(path)
+	waitLink(t, d, "design named", func() bool { return linkText(t, d) == "Design: Home · review" })
+	waitSendShown(t, d, "send row shown", true)
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})
+	ov := d.canvas.Overlay()
+	if ov == nil {
+		t.Fatal("no overlay")
+	}
+	if ov.ContentRect().W <= 0 {
+		t.Fatal("overlay has no laid-out content rect")
+	}
+	// Draw a mark over the document root with the real Pen tool.
+	d.canvas.SetOverlayTool(inputs.ToolPen)
+	mark := d.activeFileNotes().CommitStroke(inputs.ToolPen, []inputs.Point{{X: 0.25, Y: 0.25}, {X: 0.5, Y: 0.4}})
+	if mark <= 0 {
+		t.Fatal("CommitStroke with Pen returned no mark")
+	}
+	rel := func() render.Point {
+		t.Helper()
+		r, ok := ov.MarkRect(mark)
+		if !ok {
+			t.Fatalf("no MarkRect for mark %d", mark)
+		}
+		cr := ov.ContentRect()
+		return render.Point{X: r.X - cr.X, Y: r.Y - cr.Y}
+	}
+	wantRel := rel()
+	if wantRel.X < 0 || wantRel.Y < 0 {
+		t.Fatalf("mark rect %+v outside content rect %+v", wantRel, ov.ContentRect())
+	}
+	// Scroll the canvas: re-layout shifted down and right. The mark
+	// must keep its position relative to the document root, i.e. the
+	// same offset from the content rect's origin.
+	d.canvas.Layout(render.Rect{X: 40, Y: 30, W: 800, H: 600})
+	if got := rel(); got != wantRel {
+		t.Fatalf("after scroll, mark offset from content origin = %+v, want %+v", got, wantRel)
+	}
+	// Resize the pane: the mark keeps its normalised position, so its
+	// offset from the content origin scales with the content rect.
+	d.canvas.Layout(render.Rect{X: 0, Y: 0, W: 400, H: 300})
+	cr := ov.ContentRect()
+	want := render.Point{X: int(0.25 * float64(cr.W)), Y: int(0.25 * float64(cr.H))}
+	// MarkRect is the badge, whose centre sits at the first stroke
+	// point; allow the badge radius of slack on each axis.
+	if got := rel(); got.X < want.X-24 || got.X > want.X+24 || got.Y < want.Y-24 || got.Y > want.Y+24 {
+		t.Fatalf("after resize, mark offset = %+v, want near %+v (content rect %+v)", got, want, cr)
 	}
 }
 

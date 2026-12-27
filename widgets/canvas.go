@@ -71,6 +71,9 @@ func newCanvasNodeImpl(node *models.NodeJSON, w core.Widget, onClick func(string
 		if ev.Button != core.MouseButtonLeft {
 			return
 		}
+		if cn.deferToOverlay() {
+			return // leave the press unhandled so the overlay draws
+		}
 		if cn.onPress != nil {
 			cn.onPress(cn.NodeID, ev.Pos)
 		}
