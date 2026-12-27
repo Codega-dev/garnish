@@ -178,12 +178,9 @@ type MainPage struct {
 	// gate owns the window. Update polls for external changes (SSO save,
 	// Settings sign-out) and reflips on drift.
 	gateSignedIn bool
-	// gateToken is the credential then: another person may sign in with no
-	// frame in between in which nobody was.
-	gateToken string
 	// barIdentityProbe substitutes the signed-in user's name lookup in
 	// tests; nil resolves it against the omni server.
-	barIdentityProbe func(token string) string
+	barIdentityProbe func() string
 	person           person
 	// topBar is the shell's Header area, resolved at boot by wireTopBar;
 	// nil while the layout holds no shell. The per-frame compact watch
@@ -212,35 +209,17 @@ type MainPage struct {
 // TabView nav rail (rail + content stack), then wires runtime behaviour into
 // each sub-page. The caller (cmd/garnish) just renders the result.
 func NewMainPage() *MainPage {
-	return newMainPage("", nil)
+	return newMainPage("")
 }
 
 // NewMainPageWithProject builds the shell opening startupProject (a
 // --project name or path) instead of the session's last project. Empty
 // restores the session.
 func NewMainPageWithProject(startupProject string) *MainPage {
-	return newMainPage(startupProject, nil)
+	return newMainPage(startupProject)
 }
 
-// Outdated reports whether the shell is of a sign-in that is over, and another has to take
-// its place before the next frame: every page has the token, the data and the text of the
-// person before. Only the browser build does that. On the desktop the pages follow the
-// sign-in one by one.
-func (s *MainPage) Outdated() bool { return s.server != nil && s.server.outdated() }
-
-// Successor builds the shell for the sign-in there is now, in place of s, which the caller
-// unmounts. It gets nothing of s but the projects on the server, which hold what the
-// person before had not saved until they are back.
-//
-// **Requires:** Outdated.
-func (s *MainPage) Successor() *MainPage {
-	s.server.letGo()
-	return newMainPage("", s.server)
-}
-
-// newMainPage builds the shell. server is that of the shell before, nil for none.
-func newMainPage(startupProject string, server *ServerProject) *MainPage {
-	token := appsettings.Load().DataToken() // first: the pages ask for it as they are built
+func newMainPage(startupProject string) *MainPage {
 	s := &MainPage{
 		BaseWidget:     core.NewBaseWidget("mainPage"),
 		commands:       action.New(),
@@ -450,13 +429,9 @@ func newMainPage(startupProject string, server *ServerProject) *MainPage {
 	// Restore reads back below.
 	var router *nav.Router
 	if s.shell != nil {
-		// A router follows the browser's address as long as the program runs, so it has to
-		// lose the shell when another one takes its place.
-		host := &shellPages{s.shell}
-		router = nav.New(host)
+		router = nav.New(s.shell)
 		nav.SetDefault(router)
-		unroute := router.HandleRoute("tickets", s.ticketsRoute)
-		s.AddUnmountCancel(func() { unroute(); host.AppShell = nil })
+		router.HandleRoute("tickets", s.ticketsRoute)
 	}
 	s.wireWiki(router, notifyFn)
 	s.bindThemeUndoRedo()
@@ -468,12 +443,8 @@ func newMainPage(startupProject string, server *ServerProject) *MainPage {
 
 	linked := browser.Current() != ""
 	restoreSessionThenURL(router, func() { s.wireSessionRestore(s.shell, designer, notifyFn) })
-	switch {
-	case server != nil:
-		s.server = server
-		server.moveInto(s, linked)
-	case inBrowser():
-		s.server = newServerProject(s, token, linked)
+	if inBrowser() {
+		s.server = newServerProject(s, linked)
 	}
 	s.wireAuthGate()
 
@@ -485,33 +456,6 @@ func newMainPage(startupProject string, server *ServerProject) *MainPage {
 	s.RefreshWindowTitle()
 	s.installShortcuts()
 	return s
-}
-
-// shellPages is the shell as its router sees it, without pages once it is unmounted.
-type shellPages struct{ *inputs.AppShell }
-
-// PageCount implements nav.PageHost.
-func (r *shellPages) PageCount() int {
-	if r.AppShell == nil {
-		return 0
-	}
-	return r.AppShell.PageCount()
-}
-
-// Active implements nav.PageHost.
-func (r *shellPages) Active() int {
-	if r.AppShell == nil {
-		return -1
-	}
-	return r.AppShell.Active()
-}
-
-// PageAt implements nav.PageHost.
-func (r *shellPages) PageAt(i int) core.Widget {
-	if r.AppShell == nil {
-		return nil
-	}
-	return r.AppShell.PageAt(i)
 }
 
 // windowTitleForDir computes the OS window title: the project's display
@@ -842,10 +786,9 @@ func (s *MainPage) wireAuthGate() {
 // control owns the window and no data panel stays live to issue an
 // empty-token request.
 func (s *MainPage) refreshAuthGate() {
-	token := appsettings.Load().DataToken()
-	has := token != ""
-	flipped := has != s.gateSignedIn || token != s.gateToken
-	s.gateSignedIn, s.gateToken = has, token
+	has := appsettings.Load().HasDataToken()
+	flipped := has != s.gateSignedIn
+	s.gateSignedIn = has
 	if host, ok := core.FindByID(s, "auth-gate").(*inputs.Container); ok && host != nil {
 		host.SetVisible(!has)
 	}
@@ -856,11 +799,8 @@ func (s *MainPage) refreshAuthGate() {
 		// It has the token of whoever is signed in, and none in between.
 		s.wikiPage.Retarget(gql.ClientFromAppSettings())
 	}
-	if s.filesPage != nil {
-		s.filesPage.followSignIn(token)
-	}
 	if has {
-		if s.serverNoticesToken != "" && s.serverNoticesToken != token {
+		if s.serverNoticesToken != "" && s.serverNoticesToken != appsettings.Load().DataToken() {
 			s.stopServerNotices()
 		}
 		if s.serverNoticesCancel == nil {
@@ -871,10 +811,8 @@ func (s *MainPage) refreshAuthGate() {
 	}
 	if has && flipped {
 		// Signed in just now: resolve the avatar's identity — the name the
-		// bar's avatar menu shows — off the UI thread. Until it is known the
-		// bar shows nobody, and not who was signed in before.
-		s.applyBarIdentity("")
-		go s.resolveBarIdentityAsync(token)
+		// bar's avatar menu shows — off the UI thread.
+		go s.resolveBarIdentityAsync()
 	}
 	if flipped && s.presence != nil {
 		// Signed-in state decides presence (not signed in counts as
@@ -1100,9 +1038,6 @@ func serverNoticeSeverity(s string) inputs.NoticeSeverity {
 // the loopback result — the tree walk calls every child's Update.
 func (s *MainPage) Update() {
 	s.BaseWidget.Update()
-	if s.Outdated() {
-		return
-	}
 	s.drainVoiceUI()
 	s.drainVoiceReqs()
 	s.refreshBarBreakpoint()
@@ -1122,7 +1057,7 @@ func (s *MainPage) Update() {
 	if s.serverNoticesSource != nil {
 		s.serverNoticesSource.Poll()
 	}
-	if appsettings.Load().DataToken() != s.gateToken {
+	if appsettings.Load().HasDataToken() != s.gateSignedIn {
 		s.refreshAuthGate()
 	}
 	if s.server != nil {

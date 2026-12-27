@@ -15,6 +15,8 @@ on the disk.
 |---|---|
 | `app/serverproject` | `Host`: whose copy is open, which project of it, its engine, and `State`, whose `Line` is what the person is told. No user interface. |
 | `pages/server_project.go` | `ServerProject`: the button beside the project's name with its menu, and the dialogs. The shell has one in the browser build, else nil. |
+| `pages/server_project_end.go` | how the page ends its sign-in, what it holds for the person, and the sign-out. |
+| `app/heldedits` | stores what is held, in the browser. |
 | `pages/designer_files.go` | what the Designer does because files change under its tabs: merge a save, reload a tab. |
 | `pages/designer_edits.go` | takes edits that are in no file out of their tabs, and brings them back. |
 | `internal/fakeomni` | the git plugin in memory, for tests. |
@@ -48,8 +50,9 @@ storage never runs on the UI goroutine: there the page would hang.
   focus. Until then no project opens.
 - **Sign-out**, in the bar's menu or in Settings, asks about unsaved tabs, sends what
   waits and puts the copy away. When the server has everything the copy is erased.
-  Otherwise it is kept in this browser, and a note says how many changes wait there and
-  which files a `.gitignore` excludes: those are never sent, so the copy is all there is.
+  Otherwise it is kept in this browser, and the page to sign in says how many changes wait
+  there and which files a `.gitignore` excludes: those are never sent, so the copy is all
+  there is.
   When the browser cannot keep it, the person is asked before it is lost. The project goes
   from the screen before anything is sent, so nobody edits what would not be sent.
 
@@ -57,52 +60,67 @@ storage never runs on the UI goroutine: there the page would hang.
 that the server lacks (`Kept`), or when the person agreed to lose that. One that could not
 be read, or that is in memory only, is never erased without a word.
 
-## One shell for each sign-in
+## One page load, one sign-in
 
-In the browser build each sign-in token has a shell of its own. When the stored sign-in
-is another one (`MainPage.Outdated`), `game.Update` in `cmd/garnish` replaces the whole
-`MainPage` in the same frame, before anything is drawn. Nothing that a page, dialog,
-stream or list holds of the person before can stay, and a new page needs no code for it.
-`MainPage.Successor` builds the next shell; `ServerProject.moveInto` gives it only the
-Host, the held edits and the note about the sign-out. The desktop build keeps its shell
-and compares tokens where it matters: the account button, the notices, the Files page.
+**invariant:** a web page that is loaded has one sign-in token, as long as it is there.
 
-What is not in the shell belongs to nobody (schemas, the theme, the layout of this
-browser) or names its owner: the ticket of the voice chat is kept for each person.
+`appsettings.PinKey` fixes it at the start: `Load` answers that key whatever is stored, so
+a request, a stream or a dialog of a person can never go on as the next one, also when no
+code thinks of it. `Save` never stores the page's own key over another one.
+
+When the stored key is another one (`appsettings.KeyReplaced`), because of a sign-out, a
+sign-in, another tab or a 401, `ServerProject.end` ends the page. In the first frame that
+sees it:
+
+1. the shell is covered (`page-end` in the layout), and its dialogs and popups close;
+2. what is not saved is [held](#edits-that-are-not-saved) for the person;
+3. the project's changes are sent, with the page's own token, and the copy is put away;
+4. the browser loads the page anew (`appsettings.ReloadPage`), which ends all that ran.
+
+When something cannot be stored, the page stays covered. It says that work of the person
+before would be lost, but not whose or what, and has a button that loads the page anew.
+
+With nobody signed in, the next page is the one to sign in. `ReloadPage` leaves it the
+words about what is kept, in the tab's `garnish_signed_out`: with that, `web/index.html`
+starts the app instead of going to the provider, which would sign the same person in again.
+That page sends no token, so a key that is refused at once ends there and not in a loop. It
+is loaded anew when another tab signs in.
+
+The desktop build pins nothing: its pages follow the sign-in one by one.
 
 ## Edits that are not saved
 
 **invariant:** a tab with edits closes only when they are saved, when the person gave
-them up, or when they are kept for that person. Nobody else ever sees them.
+them up, or when they are held for that person. Nobody else ever sees them.
 
-The sign-in can end without a question: another tab signs out or signs somebody else in,
-or the server answers 401 (`authstate.Fail`). In the first frame that sees it,
-`ServerProject.hide` takes the project, its tabs, dialogs and notes from the screen.
-Whose edits they are goes by the sign-in token they were made under, also when the server
-has not told yet who that is. Edits go as `serverproject.Edits` into the person's own copy: the files the tab was
-loaded from, and what a save would have made of them. They count as changes that only
-this browser has, so the copy is kept. They are not saved in the person's name, so they
-make no draft.
+`app/heldedits` holds them in the browser's localStorage, by person, as
+`serverproject.Edits`: the project and its draft, the files the tab was loaded from, and
+what a save would have made of them. A value is stored when the call returns, all tabs see
+the same, and nobody else's is looked at. The edits are not saved in the person's name, so
+they make no draft.
 
 When the person is back and the project opens, `ServerProject.restore` opens the tabs
 again, not saved, on the files they were loaded from. *Undo* leads to the page without the
 edits. If somebody changed the page meanwhile, the next save merges, or asks as any save.
+What is held is erased once its tab is saved, discarded or closed. Of two browser tabs, the
+one with the person's copy brings it back.
 
 The same holds for unsaved text on the *Files* and *Wiki* pages (`Edits.In`): it comes back
 into its document, in the draft it was written in. Comments and suggestions are sent as
-they are made. Other text, a half-written chat message or a form, goes with the shell, as
-it does when the page is loaded again.
+they are made. Other text, a half-written chat message or a form, goes with the page.
 
 | The tab goes because | Its edits |
 |---|---|
-| the sign-in ended or changed | are kept in the person's copy |
-| the browser stores nothing, no save takes the page (two widgets of one name), or another browser tab has the copy | are held in this tab's memory (`ServerProject.held`); a note says so, and closing the browser tab asks first |
+| the sign-in ended or changed | are held for the person |
+| the same, but the browser has no room, no save takes the page (two widgets of one name), or nobody can say whose they are | are in the covered page until somebody loads it anew |
 | the person closes or switches the project, or signs out | were asked about; what is begun while it closes is held |
-| the Host has another project than the Designer | are kept, and wait in their own project |
+| the Host has another project than the Designer | are held, and wait for their own project |
 | its file is deleted, or its draft discarded or published | stay in the open tab |
 | the browser tab is closed | the browser asks |
 
-Pages from before the first sign-in belong to whoever signs in.
+The question at a sign-out counts for what was unsaved when it was asked. A save that it
+waits for takes time, and what is edited meanwhile is asked about too
+(`ServerProject.leave`).
 
 A crash of the browser loses edits that were not saved.
 
@@ -151,6 +169,11 @@ in numbers, files the server does not take, waiting ones, and ones that were not
 A conflict has *Keep mine* and *Use theirs*, with the changes of each side. They can be
 pressed once both versions are there. A version that exists but cannot be shown is not called
 deleted, and the button that replaces it says that nobody has seen it.
+
+A page's tab gets its name and place with the first save that succeeds. When that save
+clashes, *Use theirs* gives up the tab's variants if those clash, and the tab stays, not
+saved: it has no other version of the page to show. A page that somebody else has made
+under the same default name meanwhile is a clash as well.
 
 **invariant:** an answer counts for what was shown, and for nothing else. That is
 `Comparison.Seen` for a conflict, `Discard.Seen` and the project and draft that the

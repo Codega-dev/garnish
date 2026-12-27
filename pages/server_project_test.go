@@ -2,18 +2,22 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/heldedits"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
@@ -52,6 +56,51 @@ type web struct {
 	revoked    atomic.Value // the key that the server no longer takes
 	d          *Designer
 	files      *files.MemFS // what the Files page of each shell shows, nil for nothing
+	who        func(ctx context.Context, token string) (string, error)
+	known      func(token string) string
+	store      heldStore
+	mounted    string // whose copy is there
+	url        string // of the server for everything but the projects
+
+	loads   int    // how often the browser has loaded the page anew
+	gone    bool   // the page went, and the next one has not come: nobody is signed in
+	goodbye string // what the page before said then
+	unpin   func()
+}
+
+// heldStore is the browser's localStorage. All pages share it.
+type heldStore struct {
+	mu   sync.Mutex
+	full atomic.Bool
+	data map[string]string
+}
+
+func (h *heldStore) Names() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Collect(maps.Keys(h.data))
+}
+
+func (h *heldStore) Get(name string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.data[name]
+}
+
+func (h *heldStore) Set(name, value string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.full.Load() {
+		return errors.New("full")
+	}
+	h.data[name] = value
+	return nil
+}
+
+func (h *heldStore) Remove(name string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.data, name)
 }
 
 // firstFiles are the files on the server at the start.
@@ -66,13 +115,14 @@ func firstFiles() map[string]string {
 	}
 }
 
-// newWeb is that shell for the sign-in token, "" for none. Every other sign-in later builds
-// one more.
+// newWeb is that shell for the sign-in token. Every other sign-in later builds one more.
 func newWeb(t *testing.T, token string) *web {
 	t.Helper()
 	testconfig.Redirect(t)
 	forgetVariants() // of the test before
-	w := &web{t: t}
+	w := &web{t: t, url: "http://127.0.0.1:1", store: heldStore{data: map[string]string{}},
+		who:   func(_ context.Context, token string) (string, error) { return "id of " + token, nil },
+		known: func(string) string { return "" }}
 	w.serve(fakeomni.New(firstFiles()))
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if key, _ := w.revoked.Load().(string); key != "" && r.Header.Get("Authorization") == "Bearer "+key {
@@ -93,7 +143,20 @@ func newWeb(t *testing.T, token string) *web {
 	newServerSeam = func() serverSeam {
 		return serverSeam{root: root,
 			setUnsaved: func(yes bool) { w.unsaved = yes },
-			who:        func(_ context.Context, token string) (string, error) { return "id of " + token, nil },
+			who:        w.who,
+			known:      w.known,
+			held:       &w.store,
+			reload: func(goodbye string) {
+				w.gone, w.goodbye = true, goodbye
+				w.loads++
+				w.unpin()
+				core.FireUnmount(w.MainPage)
+				w.server.host.Close()
+				if w.mounted != "" {
+					_ = w.storage(root).Unmount(context.Background())
+				}
+				forgetVariants()
+			},
 			config: func(tabs *tabFiles) serverproject.Config {
 				return serverproject.Config{Server: "test", Busy: tabs.Busy, Storage: w.storage(root),
 					Remote: func(token func() string) projectsync.Remote {
@@ -105,47 +168,76 @@ func newWeb(t *testing.T, token string) *web {
 			}}
 	}
 	t.Cleanup(func() {
+		w.unpin()
 		_ = appsettings.Save(appsettings.Settings{})
 		w.server.host.Close() // it still wrote files when the folder was removed
 	})
-	if token != "" {
-		w.key(token)
-	}
-	w.MainPage = newTestShell(t)
-	w.d = w.designer
+	w.unpin = func() {}
+	w.key(token)
+	w.load()
 	t.Cleanup(func() {
 		if t.Failed() {
-			t.Logf("the bar said %+v, notes %q", w.server.shown, w.notes())
+			t.Logf("the bar said %+v, notes %q, the page %q", w.server.shown, w.notes(), w.covered())
 		}
 	})
-	w.d.closeAllCanvases()
 	return w
 }
 
-// key makes token the stored sign-in, as another tab of the browser does.
-func (w *web) key(token string) {
+// load is what the browser does with the page when somebody is signed in.
+func (w *web) load() {
 	w.t.Helper()
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
-		w.t.Fatal(err)
+	w.gone, w.unsaved = false, false
+	w.unpin = appsettings.PinKey(appsettings.Load().APIKey)
+	w.MainPage = newTestShell(w.t)
+	w.d = w.designer
+	w.d.closeAllCanvases()
+	if w.files != nil {
+		w.filesPage.docs.UseFS(w.files, "/")
 	}
 }
 
-// Update is a frame of the app.
+// key makes token the stored sign-in, "" for none, as another tab of the browser does.
+func (w *web) key(token string) {
+	w.t.Helper()
+	own := appsettings.Load().APIKey
+	w.unpin()
+	if err := appsettings.Save(appsettings.Settings{ServerURL: w.url, APIKey: token}); err != nil {
+		w.t.Fatal(err)
+	}
+	if w.MainPage != nil && !w.gone {
+		w.unpin = appsettings.PinKey(own)
+	}
+}
+
+// Update is a frame of the app, or of the page to sign in, which does nothing here.
 func (w *web) Update() {
-	if w.Outdated() {
-		w.MainPage = nextTestShell(w.t, w.MainPage)
-		w.d = w.designer
-		w.d.closeAllCanvases()
-		if w.files != nil {
-			w.filesPage.docs.UseFS(w.files, "/")
+	if w.gone {
+		if !appsettings.Load().HasDataToken() {
+			return
 		}
+		w.load()
 	}
 	w.MainPage.Update()
 }
 
+// covered is the text over the shell, "" while the shell shows.
+func (w *web) covered() string {
+	if c := core.FindByID(w, "page-end").(*inputs.Container); !c.IsVisible() || core.FindByID(w, "main-shell").Base().IsVisible() {
+		return ""
+	}
+	return core.FindByID(w, "page-end-text").(*inputs.Label).Text
+}
+
+// held are the edits that are stored for token's person, by the name of their page.
+func (w *web) held(token string) (out []string) {
+	for _, h := range heldedits.Of(&w.store, "id of "+token) {
+		out = append(out, filepath.Base(h.Page))
+	}
+	return out
+}
+
 // storage keeps each person's files in a folder beside root.
 func (w *web) storage(root string) serverproject.Storage {
-	who := ""
 	return serverproject.Storage{Root: root,
 		Mount: func(_ context.Context, user string) error {
 			if w.otherTab.Load() {
@@ -154,17 +246,20 @@ func (w *web) storage(root string) serverproject.Storage {
 			if w.unreadable.Load() {
 				return projectfs.ErrUnreadable
 			}
-			who = user
+			w.mounted = user
 			_ = os.Remove(root)
-			if os.Rename(root+" "+who, root) != nil {
+			if os.Rename(root+" "+user, root) != nil {
 				return errorsOf(os.MkdirAll(root, 0o755), os.Chdir(root))
 			}
 			return os.Chdir(root) // on a disk it went along with the old folder
 		},
 		Unmount: func(context.Context) error {
+			who := w.mounted
+			w.mounted = ""
 			return errorsOf(os.Rename(root, root+" "+who), os.Mkdir(root, 0o755), os.Chdir(root))
 		},
 		Erase: func(context.Context) error {
+			w.mounted = ""
 			return errorsOf(os.RemoveAll(root), os.Mkdir(root, 0o755), os.Chdir(root))
 		},
 		SetUnsent: func(bool) {}, Persistent: func() bool { return !w.noStore.Load() },
@@ -197,7 +292,9 @@ func (w *web) notes() string {
 func (w *web) signIn(token string) {
 	w.t.Helper()
 	w.key(token)
-	w.until("the copy of "+token, func() bool { return w.server.host.State().User != "" && !w.server.coming })
+	w.until("the copy of "+token, func() bool {
+		return w.server.token == token && w.server.host.State().User != "" && !w.server.coming
+	})
 }
 
 // openLab opens the project through the dialog.
@@ -282,6 +379,7 @@ func TestServerProject(t *testing.T) {
 	}{
 		{"FromSignInToPublish", fromSignInToPublish},
 		{"SaveThatClashes", saveThatClashes},
+		{"SaveThatClashesInNewPage", saveThatClashesInNewPage},
 		{"ConflictWithTheMainVersion", conflictWithTheMainVersion},
 		{"ConflictThatChanges", conflictThatChanges},
 		{"OpenMenuStays", openMenuStays},
@@ -700,10 +798,15 @@ func TestServerProject_SignOut(t *testing.T) {
 
 	w.noStore.Store(false)
 	core.FindByID(w, "settings-sign-out").(*inputs.Button).TriggerClick()
-	w.until("the end of the sign-in", func() bool { return !appsettings.Load().HasDataToken() })
-	w.Update() // the next shell says what is kept
-	if w.d.projectRoot != "" || w.d.canvas != nil || !strings.Contains(w.notes(), "Not on the server yet: 1 change,") || !strings.Contains(w.notes(), "lab/pages/mine_local.glimmer.go") {
-		t.Errorf("project %q, notes %q", w.d.projectRoot, w.notes())
+	again := 0 // whether the key that is gone is used once more
+	who := w.server.seam.who
+	w.server.seam.who = func(ctx context.Context, token string) (string, error) { again++; return who(ctx, token) }
+	w.until("the page to go", func() bool { return w.gone })
+	if w.d.projectRoot != "" || w.d.canvas != nil || !strings.Contains(w.goodbye, "Not on the server yet: 1 change,") || !strings.Contains(w.goodbye, "lab/pages/mine_local.glimmer.go") {
+		t.Errorf("project %q, goodbye %q", w.d.projectRoot, w.goodbye)
+	}
+	if again > 0 || w.server.coming || w.loads != 1 {
+		t.Errorf("signed in again %d times, loaded %d times", again, w.loads)
 	}
 	if wd, _ := os.Getwd(); filepath.Base(wd) != filepath.Base(root) {
 		t.Errorf("working in %s", wd)
@@ -715,7 +818,7 @@ func TestServerProject_SignOut(t *testing.T) {
 		t.Error("bea has ann's project")
 	}
 	// Ann has it back, offline still, with the page she was on.
-	w.signIn2("ann")
+	w.signIn("ann")
 	w.until("ann's project", func() bool { return w.d.projectRoot != "" })
 	if got := w.tab().Doc().FindByID(homeLabel).Props["text"]; got != "Kept" || !exists(ignored) {
 		t.Errorf("the page says %v, the ignored file is there: %v", got, exists(ignored))
@@ -723,13 +826,17 @@ func TestServerProject_SignOut(t *testing.T) {
 	w.omni.Offline(false)
 	w.server.host.Focused()
 	w.bar("Saved to draft")
-}
 
-// signIn2 replaces the person who is signed in, as another tab of the browser does.
-func (w *web) signIn2(token string) {
-	w.t.Helper()
-	w.key(token)
-	w.until("the copy of "+token, func() bool { return w.server.host.State().User == "id of "+token && !w.server.coming })
+	// What the person gives up is not said to be kept.
+	w.noStore.Store(true)
+	w.signOutFromBar()
+	ask = w.server.dialog("server-ask-dialog")
+	w.until("the question", ask.IsOpen)
+	w.server.button("server-ask-ok").TriggerClick()
+	w.until("the page to go", func() bool { return w.gone })
+	if !strings.Contains(w.goodbye, "Lost, as you chose: ") || !strings.Contains(w.goodbye, "mine_local.glimmer.go") || strings.Contains(w.goodbye, "kept") {
+		t.Errorf("goodbye %q", w.goodbye)
+	}
 }
 
 // A link to a page wins over the page that was in front last.

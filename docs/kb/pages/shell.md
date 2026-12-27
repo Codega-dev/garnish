@@ -47,8 +47,8 @@ signals a real change. Every page widget stays reachable through
   per-user key is stored it owns the window and hides the shell. Signing in
   flips the gate and shell; `Update` polls the stored key so a sign-in or
   sign-out elsewhere takes effect without a restart. See [Auth](auth.md). In the browser
-  build another sign-in gets
-  [another shell](server-projects.md#one-shell-for-each-sign-in).
+  build the page is loaded anew instead, behind `page-end`
+  ([one page load, one sign-in](server-projects.md#one-page-load-one-sign-in)).
 - **Main shell** — `main-shell`, an `AppShell` in the `Rail` chrome:
   - Brand: the project-menu button (`topbar-project`), which opens New Page,
     Open Project and New Project.

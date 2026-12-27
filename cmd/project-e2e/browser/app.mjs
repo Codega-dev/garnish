@@ -70,8 +70,7 @@ export async function edit(page, part, text) {
   await press(page, 'Tab')
 }
 
-// The app knows Ctrl+S only, on a Mac too.
-export const saveKey = page => press(page, 'Control+s')
+export const saveKey = page => press(page, 'ControlOrMeta+s')
 
 /** save saves the page and waits until the browser's file has text. */
 export async function save(page, project, text) {
@@ -100,8 +99,18 @@ export const signedIn = page => page.evaluate(() => !!localStorage.garnish_apike
 
 export async function signOut(page) {
   await click(page, at('account'))
-  await click(page, at('signOut'))
-  await until('the end of the sign-in', async () => !await signedIn(page))
+  const loaded = await reload(page)
+  await hold(page, at('signOut'))
+  await loaded('the end of the sign-in')
+}
+
+/** reload is called before what has the app load its page anew, and what it returns waits for the new one. */
+export async function reload(page) {
+  await page.evaluate(() => { window.before = true })
+  return async what => {
+    await until(what, () => page.evaluate(() => !window.before).catch(() => false), 90_000)
+    await drawn(page)
+  }
 }
 
 /** signIn signs somebody in from the app's own page for it, in a browser that went through askCorp. */

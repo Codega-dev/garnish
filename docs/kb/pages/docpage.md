@@ -56,6 +56,7 @@ And on the page itself:
 - `SaveAll` sends one batch when the backend is a `files.Batcher`: either every
   tab is saved or none is, and each tab reports its own error. With any other
   backend each tab saves by itself, and one failure does not stop the others.
+  `WhenSaved` tells when every save that is on its way has its answer.
 - A save marks saved what it sent. An edit typed while the request is out stays
   unsaved, and closing the tab asks about it.
 - A save leaves the end of the file as it was. A markdown editor's text never

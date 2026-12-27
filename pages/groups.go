@@ -26,13 +26,14 @@ import (
 //
 // **invariant:** after Wire, src is the tree's *bound* source (adopted from
 // bindData, never a replacement) so the authored name filter drives the
-// table. The mutations take their client from the app settings each time, so
-// they are made as whoever is signed in then.
+// table; client is rebuilt from app settings on each connect so a Settings
+// change takes effect on the next Refresh.
 type Groups struct {
 	*core.BaseWidget
 
 	tree     *inputs.Tree
 	src      *gqlsource.Source
+	client   *gql.Client
 	parentIn *inputs.TextInput
 	nameIn   *inputs.TextInput
 	status   *inputs.NotificationList
@@ -81,14 +82,9 @@ func (groups *Groups) Wire() {
 	groups.connect()
 }
 
-// groupsClient is the client for the mutations, for whoever is signed in now.
-func groupsClient() *gql.Client {
-	cfg := appsettings.Load()
-	return gql.New(cfg.ServerURL, cfg.DataToken())
-}
-
 // connect adopts the tree's bound source (owned by bindData, carrying the
-// authored name filter) and reloads it. It does NOT create a new source — replacing the bound one
+// authored name filter) and rebuilds the gql.Client used by the mutations,
+// then reloads. It does NOT create a new source — replacing the bound one
 // would drop the filter and the inline-insert Mutator — and shows no status:
 // the .glimmer.go starts the alert closed (Open = false) and reserves it for
 // add/delete/error feedback. Called from Wire and from the Refresh button.
@@ -96,6 +92,8 @@ func (groups *Groups) connect() {
 	if groups.tree == nil {
 		return
 	}
+	cfg := appsettings.Load()
+	groups.client = gql.New(cfg.ServerURL, cfg.DataToken())
 	groups.src, _ = groups.tree.Source().(*gqlsource.Source)
 	if groups.src != nil {
 		groups.src.Reload()
@@ -119,7 +117,7 @@ func (groups *Groups) addGroup() {
 		return
 	}
 	src := groups.src
-	client := groupsClient()
+	client := groups.client
 	go func() {
 		parentPath := ""
 		if parentID != "" {
@@ -154,7 +152,7 @@ func (groups *Groups) insertRow(cells []string, done func(ok bool)) {
 		done(false)
 		return
 	}
-	client := groupsClient()
+	client := groups.client
 	src := groups.src
 	go func() {
 		if err := createGroup(client, name, ""); err != nil {
@@ -207,7 +205,7 @@ func (groups *Groups) deleteGroup(n *inputs.TreeNode) {
 		return // stale node — a reload cleared it; do nothing
 	}
 	src := groups.src
-	client := groupsClient()
+	client := groups.client
 	prompts.Confirm(groups.tree, "Delete this group?", "Delete", func() {
 		go func() {
 			if _, err := gql.Run[any](context.Background(), client, ops.DeleteGroup{ID: key}); err != nil {

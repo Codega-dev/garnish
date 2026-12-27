@@ -44,6 +44,9 @@ func initBrowser() {
 		js.Global().Get("history").Call("replaceState", nil, "", loc.Get("pathname").String())
 	}
 
+	// From here on this page acts with one sign-in, or with none.
+	appsettings.PinKey(appsettings.Load().APIKey)
+
 	browser.SetOpener(func(u string) error {
 		js.Global().Call("open", u, "_blank", "noopener,noreferrer")
 		return nil

@@ -42,6 +42,9 @@ func (f *Files) RegisterCommands(reg *action.Registry, designer *Designer, notif
 		saved, failures := designer.SaveAllCanvases()
 		editorOK, editorFail := f.docs.SaveAll()
 		saved += editorOK
+		if saved == 0 && len(failures) == 0 && editorFail == 0 && f.docs.HasUnsavedChanges() {
+			return // each file tells by itself how its save ends
+		}
 		msg := formatSaveAllRollup(saved, failures, editorFail)
 		if len(failures) > 0 || editorFail > 0 {
 			notifyFn.Error(saveAllTopic, msg)

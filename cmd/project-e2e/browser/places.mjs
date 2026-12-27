@@ -2,13 +2,13 @@
 // button moves. A place is [x, y]. To look one up: run project-e2e with -keep and -shots,
 // and read it off the pictures.
 export const places = {
-  signIn: [640, 375], // on the app's own page to sign in
+  signIn: [640, 364], // on the app's own page to sign in
   account: [1241, 36], // opens the menu with signOut
   signOut: [1203, 134],
 
   // The rail.
   designer: [48, 80],
-  theme: [48, 350],
+  theme: [48, 297],
 
   // Projects. The dialog that opens them has its list below the version.
   openProject: [192, 36], // opens it, while no project is open

@@ -238,7 +238,8 @@ func barOf(t *testing.T, s *MainPage) *inputs.Container {
 }
 
 // TestTopBarOrder pins the chrome's place and its declared order: main-shell
-// sits between the auth gate and the toast sink with no separate bar, the
+// sits between the two pages that stand in for it (auth-gate, page-end) and the toast
+// sink with no separate bar, the
 // project button is in its Brand, the header runs search field, search icon,
 // gap, mic, caption, Undo, and the avatar is in its Actions. The gap is the
 // sole stretcher, sitting between the query side and the voice side.
@@ -246,7 +247,7 @@ func TestTopBarOrder(t *testing.T) {
 	s := bareShell(t)
 	// The page's children, in order, and last the toast sink that replaced
 	// the status line.
-	wantPage := []string{"Alert1", "auth-gate", "main-shell", "main-toasts"}
+	wantPage := []string{"Alert1", "auth-gate", "page-end", "main-shell", "main-toasts"}
 	kids := s.Children()
 	if len(kids) != len(wantPage) {
 		t.Fatalf("page has %d children, want %d", len(kids), len(wantPage))
@@ -542,9 +543,9 @@ func TestTopBarAvatarMenu(t *testing.T) {
 	if btn.IsVisible() {
 		t.Fatal("avatar visible before an identity resolved")
 	}
-	s.barIdentityProbe = func(string) string { return "Ada Lovelace" }
+	s.barIdentityProbe = func() string { return "Ada Lovelace" }
 	// The bare shell's rendezvous runs inline: no UI loop to wait on.
-	s.resolveBarIdentityAsync(s.gateToken)
+	s.resolveBarIdentityAsync()
 	if !btn.IsVisible() {
 		t.Fatal("avatar did not rise with the resolved identity")
 	}
@@ -591,8 +592,8 @@ func TestTopBarAvatarMenu(t *testing.T) {
 	}
 	// A lookup that fails leaves no avatar: the bar never offers a menu
 	// about no one.
-	s.barIdentityProbe = func(string) string { return "" }
-	s.resolveBarIdentityAsync(s.gateToken)
+	s.barIdentityProbe = func() string { return "" }
+	s.resolveBarIdentityAsync()
 	if btn.IsVisible() {
 		t.Fatal("avatar rose without a resolved identity")
 	}
@@ -608,16 +609,16 @@ func TestTopBarAvatarMenu(t *testing.T) {
 func TestTopBarAvatarIdentityFailure(t *testing.T) {
 	s := bareShell(t)
 	btn := avatarButtonOf(t, s)
-	s.barIdentityProbe = func(string) string { return "" }
-	s.resolveBarIdentityAsync(s.gateToken)
+	s.barIdentityProbe = func() string { return "" }
+	s.resolveBarIdentityAsync()
 	if btn.IsVisible() {
 		t.Fatal("avatar rose without a resolved identity")
 	}
 	if len(btn.Menu) != 0 {
 		t.Fatalf("avatar kept %d menu rows without an identity", len(btn.Menu))
 	}
-	s.barIdentityProbe = func(string) string { return "Ada Lovelace" }
-	s.resolveBarIdentityAsync(s.gateToken)
+	s.barIdentityProbe = func() string { return "Ada Lovelace" }
+	s.resolveBarIdentityAsync()
 	if !btn.IsVisible() {
 		t.Fatal("avatar did not rise after the identity resolved")
 	}
@@ -628,7 +629,7 @@ func TestTopBarAvatarIdentityFailure(t *testing.T) {
 // stored credential raises it at the next refresh.
 func TestTopBarHiddenUntilSignedIn(t *testing.T) {
 	s := bareShell(t)
-	s.barIdentityProbe = func(string) string { return "" }
+	s.barIdentityProbe = func() string { return "" }
 	s.refreshAuthGate()
 	if s.shell.IsVisible() {
 		t.Fatal("shell visible while unsigned in")
@@ -733,8 +734,7 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 	t.Cleanup(nameless.Close)
 	s := bareShell(t)
 	seedTestSettings(t, appsettings.Settings{ServerURL: nameless.URL, APIKey: "test-key"})
-	s.gateToken = "test-key"
-	s.resolveBarIdentityAsync("test-key")
+	s.resolveBarIdentityAsync()
 	btn := avatarButtonOf(t, s)
 	if !btn.IsVisible() || btn.Text != "" || btn.IconName != "account_circle" || len(btn.Menu) != 3 || btn.Menu[2].Label != "Sign out" {
 		t.Errorf("without a name: visible %v, %q, %q, %d rows", btn.IsVisible(), btn.Text, btn.IconName, len(btn.Menu))
