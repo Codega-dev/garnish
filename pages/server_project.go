@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -982,6 +981,10 @@ type fileRow struct {
 	gone        []string // the missing files that the row tells of
 }
 
+func (r fileRow) same(o fileRow) bool {
+	return r.label == o.label && r.note == o.note && r.conflict == o.conflict && r.missing == o.missing && slices.Equal(r.gone, o.gone)
+}
+
 // filesState is the dialog about files. With clash it is about a save that was refused,
 // else about the project's Status.
 type filesState struct {
@@ -1080,11 +1083,7 @@ func (p *ServerProject) showFiles() {
 				note: "Your edits are not saved: this file was changed while you edited it, and " + c.why + ". The choice counts for the whole page."})
 		}
 	}
-	same := len(rows) == len(f.rows)
-	for i := range rows {
-		same = same && reflect.DeepEqual(rows[i], f.rows[i])
-	}
-	if same && len(rows) > 0 {
+	if len(rows) > 0 && slices.EqualFunc(rows, f.rows, fileRow.same) {
 		return
 	}
 	f.rows = rows
