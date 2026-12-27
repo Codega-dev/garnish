@@ -30,12 +30,14 @@ import (
 // a boot opens — and the run then measured 97; ceil((97-3*17)*1.15) =
 // ceil(52.9) = 53 is shellsFixed. 3*17 + 53 = 104 budgets the measured 97
 // with about 15% headroom on each constant. The tests of projects on the server
-// (server_project_test.go, server_project_edits_test.go) add 15 shells, which pose as
-// the browser build and so cannot share the booted one; 53 + 15 = 68 is shellsFixed. The fixed part is the shared
+// (server_project_test.go, server_project_edits_test.go) need shells of their own, which
+// pose as the browser build, where every sign-in builds one more. That is allowed 12, and
+// 53 + 12 = 65 is shellsFixed; the tests that found place in one shell since
+// (TestInOneShell) make up for the rest. The fixed part is the shared
 // booted shell plus the shells the other tests build, one or a few each.
 const (
 	shellsPerRailPage = 3
-	shellsFixed       = 68
+	shellsFixed       = 65
 )
 
 // shellBudgetVerdict reports why builds full-shell builds break the -short

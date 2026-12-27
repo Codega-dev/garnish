@@ -282,6 +282,8 @@ func TestInOneShell(t *testing.T) {
 		name string
 		test func(*testing.T, *MainPage)
 	}{
+		{"MainPageInstallsRouter", mainPageInstallsRouter},
+		{"MainRail_HasNoAssistantTab_DesignerKeepsChatTab", mainRailHasNoAssistantTab},
 		{"TopBarProjectMenu", topBarProjectMenu},
 		{"RefreshWindowTitle_FollowsOpenProject", windowTitleFollowsOpenProject},
 		{"RefreshWindowTitle_LauncherSequence", windowTitleLauncherSequence},
