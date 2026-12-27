@@ -31,25 +31,25 @@ func (plugins *Plugins) accessSelectedName() string {
 	return tree.SelectedRowField("name")
 }
 
-// refreshAccessTab renders the Access tab for the picked plugin: the
-// declared manifest and what of it is granted (granted, pending, with the
-// open request linked), the needs-permissions status rendered like
-// needs-schema, and the role templates it ships.
+// refreshAccessTab renders the Access tab for the picked plugin: how many of
+// its declared permissions wait, are granted or are denied, the
+// status when it needs something, and the role
+// templates it ships.
 func (plugins *Plugins) refreshAccessTab() {
 	name := plugins.accessSelectedName()
 	status, _ := core.FindByID(plugins, "accessStatus").(*inputs.Label)
 	manifest, _ := core.FindByID(plugins, "accessManifest").(*inputs.Label)
 	templates, _ := core.FindByID(plugins, "accessTemplates").(*inputs.Label)
 	sync, _ := core.FindByID(plugins, "accessSync").(*inputs.Label)
-	open, _ := core.FindByID(plugins, "openRequestBtn").(*inputs.Button)
+	permissions, _ := core.FindByID(plugins, "permissionsBtn").(*inputs.Button)
 	enable, _ := core.FindByID(plugins, "enableGroupBtn").(*inputs.Button)
 	if strings.TrimSpace(name) == "" {
 		setAccessText(status, "")
 		setAccessText(manifest, "")
 		setAccessText(templates, "")
 		setAccessText(sync, "")
-		if open != nil {
-			open.Base().SetVisible(false)
+		if permissions != nil {
+			permissions.SetVisible(false)
 		}
 		if enable != nil {
 			enable.Base().SetVisible(false)
@@ -75,15 +75,20 @@ func (plugins *Plugins) refreshAccessTab() {
 				setAccessText(status, "load failed")
 				return
 			}
-			setAccessText(status, cards.PluginStatusLine(sum.Status, sum.StatusMessage))
-			setAccessText(manifest, cards.PluginManifestLine(sum.Declared, sum.Granted, sum.Pending))
+			setAccessText(status, accessStatusText(sum.Status, sum.StatusMessage))
+			line := ""
+			if len(sum.Permissions) > 0 {
+				line = "Permissions: " + accessrequests.CountPermissions(sum.Permissions)
+			}
+			setAccessText(manifest, line)
 			names := make([]string, 0, len(sum.Templates))
 			for _, t := range sum.Templates {
 				names = append(names, t.Name)
 			}
 			setAccessText(templates, cards.PluginTemplatesLine(names))
-			if open != nil {
-				open.Base().SetVisible(strings.TrimSpace(sum.OpenRequestID) != "")
+			// A plugin that declares nothing has nothing to decide.
+			if permissions != nil {
+				permissions.SetVisible(len(sum.Permissions) > 0)
 			}
 			// A plugin with no role templates has nothing to enable for a
 			// group (omni refuses it), so the button is not offered.
@@ -94,6 +99,16 @@ func (plugins *Plugins) refreshAccessTab() {
 	}()
 }
 
+// accessStatusText is the tab's status line. The server's message for
+// needs-permissions is the id of the open request, which says nothing to a
+// person; the counts under this line say what waits.
+func accessStatusText(status, message string) string {
+	if status == "needs-permissions" {
+		return "Waiting for permissions"
+	}
+	return cards.PluginStatusLine(status, message)
+}
+
 func setAccessText(label *inputs.Label, text string) {
 	if label == nil {
 		return
@@ -102,45 +117,49 @@ func setAccessText(label *inputs.Label, text string) {
 	label.Base().SetVisible(strings.TrimSpace(text) != "")
 }
 
-// openPluginRequest opens the approval card for the picked plugin's open
-// request: the plugin's current grants beside the asked ones, approved or
-// denied through the same card the approvals page shows.
-func (plugins *Plugins) openPluginRequest() {
-	name := plugins.accessSelectedName()
-	if strings.TrimSpace(name) == "" {
+// openPermissions opens the picked plugin's permissions, and only its own:
+// every one it declares, with its state and the decisions on it.
+func (plugins *Plugins) openPermissions() {
+	name := strings.TrimSpace(plugins.accessSelectedName())
+	dlg, _ := core.FindByID(plugins, "plugin-permissions-dialog").(*dialogs.Dialog)
+	if name == "" || dlg == nil {
 		return
 	}
+	card, _ := core.FindByID(dlg, "plugin-permissions-card").(*cards.PluginPermissionsCard)
+	if card == nil {
+		return
+	}
+	dlg.Title = permissionsTitle(name)
+	card.SetPlugin(name)
+	dlg.Show(pickerBounds(plugins))
+}
+
+// refreshAccess reads again what a decision changes: the picked plugin's
+// tab and the count of open requests.
+func (plugins *Plugins) refreshAccess() {
+	plugins.refreshAccessTab()
+	plugins.refreshRequestCount()
+}
+
+// refreshRequestCount says on the page's Access requests button how many
+// requests are open, across every plugin and person. A caller who may not
+// read them sees the plain button.
+func (plugins *Plugins) refreshRequestCount() {
+	button, _ := core.FindByID(plugins, "accessRequestsBtn").(*inputs.Button)
 	client, err := plugins.pluginAccessClient()
-	if err != nil {
+	if button == nil || err != nil {
 		return
 	}
 	go func() {
-		sum, err := client.PluginSummary(context.Background(), name)
-		if err != nil || strings.TrimSpace(sum.OpenRequestID) == "" {
-			return
-		}
+		open, err := client.ListRequests(context.Background(), accessrequests.StateRequested)
 		plugins.enqueue(func() {
-			dlg, _ := core.FindByID(plugins, "plugin-request-dialog").(*dialogs.Dialog)
-			if dlg == nil {
-				return
+			text := "Access requests"
+			if err == nil && len(open) > 0 {
+				text = fmt.Sprintf("Access requests (%d)", len(open))
 			}
-			card, _ := core.FindByID(dlg, "access-request-card").(*cards.AccessRequestCard)
-			if card == nil {
-				return
-			}
-			card.SetRecordID(sum.OpenRequestID)
-			dlg.Show(pickerBounds(plugins))
+			button.SetText(text)
 		})
 	}()
-}
-
-// pluginRequestDecided closes the request's dialog and reads the plugin's
-// access again, so the tab stops offering the request.
-func (plugins *Plugins) pluginRequestDecided() {
-	if dlg, _ := core.FindByID(plugins, "plugin-request-dialog").(*dialogs.Dialog); dlg != nil {
-		dlg.Close()
-	}
-	plugins.refreshAccessTab()
 }
 
 // openEnableDialog opens "Enable for group…": it picks a group the caller

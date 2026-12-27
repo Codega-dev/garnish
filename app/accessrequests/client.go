@@ -190,8 +190,8 @@ type FoldResult struct {
 }
 
 // Client talks to one omni server: GraphQL for reads and ticket/role
-// mutations, the server origin for /accessrequests/approve|deny and
-// /plugins/enable.
+// mutations, the server origin for /accessrequests/approve|deny,
+// /plugins/permissions/decide and /plugins/enable.
 type Client struct {
 	GQL     string // GraphQL endpoint, e.g. http://host:8080/query
 	BaseURL string // server origin, e.g. http://host:8080
@@ -319,6 +319,9 @@ func (c *Client) postJSON(ctx context.Context, path string, body any, out any) e
 	if resp.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("accessrequests: %s: %s", path, strings.TrimSpace(string(payload)))
 	}
+	if resp.StatusCode == http.StatusForbidden {
+		return &RefusedError{Status: resp.StatusCode, Body: strings.TrimSpace(string(payload))}
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusBadRequest {
 		return fmt.Errorf("accessrequests: POST %s: HTTP %d", path, resp.StatusCode)
 	}
@@ -333,9 +336,9 @@ func (c *Client) postJSON(ctx context.Context, path string, body any, out any) e
 	return nil
 }
 
-// RefusedError is a 400 from an approval endpoint: the mode payload the
-// server rejected for that request's shape. Callers surface the body,
-// which already names the valid modes.
+// RefusedError is a 400 or 403 from an approval endpoint: a payload the
+// server rejected for that request's shape, or a caller who may not decide.
+// Callers surface the body, which says why.
 type RefusedError struct {
 	Status int
 	Body   string

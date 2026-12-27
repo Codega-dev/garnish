@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"example.com/garnish/app/accessrequests"
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/cards"
 	"example.com/garnish/internal/testwait"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -25,7 +27,8 @@ type requestServer struct {
 	mu      sync.Mutex
 	rows    []map[string]any
 	posts   []map[string]any
-	refuse  string // a decision answers 400 with this text when set
+	rules   map[string]string // git's role: "action resource" to effect
+	refuse  string            // a decision answers 400 with this text when set
 	noRoles bool
 }
 
@@ -38,14 +41,17 @@ func grantList(pairs ...string) []any {
 	return out
 }
 
+// gitManifest is what git declares; one of the three is granted from the start.
+var gitManifest = grantList("write channel:git.changed", "read files", "write files")
+
 func newRequestServer(t *testing.T) *requestServer {
 	t.Helper()
 	isolatePageEnv(t)
 	system := map[string]any{"name": "system"}
-	s := &requestServer{rows: []map[string]any{
+	s := &requestServer{rules: map[string]string{"write channel:git.changed": "allow"}, rows: []map[string]any{
 		{"id": "req-git", "groupId": "g0", "group": system, "title": "Plugin git needs permissions", "origin": "plugin",
 			"state": map[string]any{"name": "requested"}, "principalId": "u-git", "principal": map[string]any{"name": nil, "email": "git-plugin@localhost"},
-			"grants": grantList("read files", "write files", "read folders", "write folders", "delete files", "write channel:git.changed")},
+			"grants": grantList("read files", "write files")},
 		{"id": "req-ada", "groupId": "g1", "group": map[string]any{"name": "acme"}, "title": "Request access: join editor", "origin": "human",
 			"state": map[string]any{"name": "requested"}, "principalId": "u-ada", "principal": map[string]any{"name": "Ada", "email": "ada@acme.test"},
 			"groupRoleId": "r-editor", "groupRole": map[string]any{"name": "editor"}},
@@ -70,6 +76,24 @@ func (s *requestServer) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(raw, &body)
 	w.Header().Set("Content-Type", "application/json")
 	reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	if r.URL.Path == "/plugins/permissions/decide" {
+		body["path"] = r.URL.Path
+		s.posts = append(s.posts, body)
+		if s.refuse != "" {
+			w.WriteHeader(http.StatusForbidden)
+			reply(map[string]any{"error": s.refuse})
+			return
+		}
+		for _, g := range body["grants"].([]any) {
+			g := g.(map[string]any)
+			s.rules[g["action"].(string)+" "+g["resource"].(string)] = map[string]string{"approve": "allow", "deny": "deny"}[body["decision"].(string)]
+		}
+		if len(s.rules) == len(gitManifest) {
+			s.rows[0]["state"] = map[string]any{"name": "approved"}
+		}
+		reply(map[string]any{"decided": 1})
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/accessrequests/") {
 		body["path"] = r.URL.Path
 		s.posts = append(s.posts, body)
@@ -101,6 +125,29 @@ func (s *requestServer) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		data["accessRequests"] = rows
+	case strings.Contains(q, "declaredPermissions"):
+		plugin := map[string]any{"name": "git", "status": "needs-permissions", "statusMessage": "access request req-git", "declaredPermissions": gitManifest}
+		if strings.Contains(q, `"mci"`) {
+			plugin = map[string]any{"name": "mci", "status": "ready", "declaredPermissions": grantList("read tickets")}
+		}
+		data["plugins"] = []any{plugin}
+	case strings.Contains(q, "rolePermissions("):
+		rules := []any{map[string]any{"action": "read", "resource": "tickets", "effect": "allow"}}
+		if strings.Contains(q, "r-git") {
+			rules = nil
+			for name, effect := range s.rules {
+				g := grantList(name)[0].(map[string]any)
+				g["effect"] = effect
+				rules = append(rules, g)
+			}
+		}
+		data["rolePermissions"] = rules
+	case strings.Contains(q, "groupRoles(filter: {name:"):
+		id := "r-git"
+		if strings.Contains(q, "plugin:mci") {
+			id = "r-mci"
+		}
+		data["groupRoles"] = []any{map[string]any{"id": id}}
 	case strings.Contains(q, "plugins("):
 		data["plugins"] = []any{
 			map[string]any{"name": "git", "identity": "u-git"}, map[string]any{"name": "mci", "identity": "u-mci"},
@@ -176,6 +223,12 @@ func (p requestsPage) press(label, button string) {
 	p.Fatalf("row %q offers no %q", label, button)
 }
 
+// askGit opens the approval card on git's request, as the tickets detail does.
+func (p requestsPage) askGit(ask cards.AccessAsk) {
+	p.Helper()
+	p.page.ask(p.row("git").Record["request"].(accessrequests.Request), ask)
+}
+
 func (p requestsPage) cardVisible(id string) bool {
 	w := core.FindByID(p.page.card, id)
 	return w != nil && w.Base().IsVisible()
@@ -198,7 +251,7 @@ func TestAccessRequestsColumnsHoldTheirValues(t *testing.T) {
 	newRequestServer(t)
 	p := openRequestsPage(t)
 	want := map[string][]string{
-		"git": {"git", "6 permissions", "Open"},
+		"git": {"git", "2 permissions", "Open"},
 		"Ada": {"Ada", "Join editor", "Open"},
 	}
 	for label, texts := range want {
@@ -219,12 +272,12 @@ func TestAccessRequestsColumnsHoldTheirValues(t *testing.T) {
 	}
 }
 
-// Approving a plugin takes two clicks and no role: the row's Approve shows
-// the permissions, the card's Approve grants them to plugin:<name>.
+// The approval card, which the tickets detail shows too, approves a whole
+// plugin request with no role to pick: it goes to plugin:<name>.
 func TestAccessRequestsApprovePluginNeedsNoRole(t *testing.T) {
 	s := newRequestServer(t)
 	p := openRequestsPage(t)
-	p.press("git", "Approve")
+	p.askGit(cards.AskApprove)
 	if !p.page.decision.IsOpen() || p.page.decision.Title != "Approve access for git?" {
 		t.Fatalf("dialog open = %v, title %q", p.page.decision.IsOpen(), p.page.decision.Title)
 	}
@@ -263,7 +316,7 @@ func TestAccessRequestsApproveMembership(t *testing.T) {
 func TestAccessRequestsDenyWantsAReason(t *testing.T) {
 	s := newRequestServer(t)
 	p := openRequestsPage(t)
-	p.press("git", "Deny…")
+	p.press("Ada", "Deny…")
 	p.until("the reason field", func() bool { return p.cardVisible("cardReason") })
 	if p.cardVisible("btnApproveMembership") {
 		t.Error("Approve shows while denying")
@@ -286,7 +339,7 @@ func TestAccessRequestsRefusalShows(t *testing.T) {
 	s := newRequestServer(t)
 	s.refuse = "only signed-in people decide"
 	p := openRequestsPage(t)
-	p.press("git", "Approve")
+	p.askGit(cards.AskApprove)
 	p.until("the approve button", func() bool { return p.cardVisible("btnApproveMembership") })
 	p.cardButton("btnApproveMembership").TriggerClick()
 	p.until("the refusal", func() bool { return p.cardVisible("cardError") })
@@ -302,7 +355,7 @@ func TestAccessRequestsMissingPluginRoleIsNamed(t *testing.T) {
 	s := newRequestServer(t)
 	s.noRoles = true
 	p := openRequestsPage(t)
-	p.press("git", "Approve")
+	p.askGit(cards.AskApprove)
 	p.until("the approve button", func() bool { return p.cardVisible("btnApproveMembership") })
 	p.cardButton("btnApproveMembership").TriggerClick()
 	p.until("the error", func() bool { return p.cardVisible("cardError") })
@@ -316,12 +369,21 @@ func TestAccessRequestsMissingPluginRoleIsNamed(t *testing.T) {
 
 // A finished request lists only under its own state and offers no decision.
 func TestAccessRequestsFinishedOfferNoDecision(t *testing.T) {
-	newRequestServer(t)
-	p := openRequestsPage(t)
+	s := newRequestServer(t)
+	s.rows[1]["state"] = map[string]any{"name": "approved"}
+	theme.SetTheme(themes.Light())
+	page := unmountAtEnd(t, NewAccessRequests())
+	mw := newTestWindow(t, page)
+	p := requestsPage{T: t, page: page, frame: func() {
+		mw.LayoutIfChanged(1000, 700)
+		mw.UpdateRoot()
+	}}
+	page.refresh()
+	p.until("the rows", func() bool { return len(page.tree.VisibleNodes()) == 1 })
 	p.page.state.SetSelected(1, true)
 	p.page.renderList()
 	p.frame()
-	buttons := findButtons(p.page.cellFor(p.row("mci"), 3))
+	buttons := findButtons(p.page.cellFor(p.row("Ada"), 3))
 	if len(buttons) != 1 || buttons[0].Text != "Details" {
 		t.Fatalf("finished row buttons = %v, want Details only", buttons)
 	}
