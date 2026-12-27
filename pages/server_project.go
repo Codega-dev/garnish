@@ -509,7 +509,7 @@ func (p *ServerProject) report(err error) {
 }
 
 func (p *ServerProject) closeProject() {
-	p.guard(func() {
+	p.guard(closeProject, func() {
 		p.shell.designer.dropEdits()
 		p.hide() // sending may take a while, in which nothing more is to be edited
 		p.work(p.host.CloseProject, func(err error) {
@@ -519,10 +519,11 @@ func (p *ServerProject) closeProject() {
 	})
 }
 
-// guard runs next once no tab of the open project has edits that it would lose.
-func (p *ServerProject) guard(next func()) {
+// guard runs next, which step names, once no tab of the open project has edits that it
+// would lose.
+func (p *ServerProject) guard(step leavingStep, next func()) {
 	if d := p.shell.designer; d.projectRoot != "" && d.HasUnsavedChanges() {
-		d.confirmSwitchProject(next)
+		d.confirmSwitchProject(step, next)
 		return
 	}
 	next()
@@ -545,11 +546,11 @@ const mainPick = "\x00main"
 
 // showOpenDialog lists the projects of the version that is open now.
 func (p *ServerProject) showOpenDialog() {
-	p.guard(func() { p.showVersionsDialog(false) })
+	p.guard(switchProject, func() { p.showVersionsDialog(false) })
 }
 
 func (p *ServerProject) switchVersion() {
-	p.guard(func() { p.showVersionsDialog(true) })
+	p.guard(switchVersion, func() { p.showVersionsDialog(true) })
 }
 
 func (p *ServerProject) showVersionsDialog(switching bool) {
@@ -770,7 +771,7 @@ func (p *ServerProject) newProject() {
 		p.note(notify.Warning, why)
 		return
 	}
-	p.guard(func() { p.shell.designer.showNewProjectDialog(p.shell.env.Notify) })
+	p.guard(createProject, func() { p.shell.designer.showNewProjectDialog(p.shell.env.Notify) })
 }
 
 // create makes the wizard's project. done gets what went wrong, "" for nothing.

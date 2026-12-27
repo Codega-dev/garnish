@@ -239,7 +239,7 @@ func (d *Designer) OpenProject(dir string, notifyFn notify.Func) {
 		}
 	}
 	if d.tabs == nil && d.HasUnsavedChanges() { // else ServerProject.guard has asked
-		d.confirmSwitchProject(doSwitch)
+		d.confirmSwitchProject(switchProject, doSwitch)
 		return
 	}
 	doSwitch()
@@ -256,30 +256,41 @@ func (d *Designer) closeAllCanvases() {
 	}
 }
 
+// leavingStep is what confirmSwitchProject calls the step that would abandon edits.
+type leavingStep struct{ what, before, button string }
+
+var (
+	switchProject = leavingStep{"Switch project", "switching", "switch"}
+	switchVersion = leavingStep{"Switch version", "switching", "switch"}
+	closeProject  = leavingStep{"Close project", "closing", "close"}
+	createProject = leavingStep{"Create a project", "creating one", "create one"}
+)
+
 // confirmSwitchProject prompts for the dirty canvas tabs a project switch
 // would abandon: Save all & switch writes every tab then switches,
 // Discard & switch abandons them, Cancel stays on the current project.
-// It mirrors confirmCloseCanvasTab's Save / Discard / Cancel shape.
-func (d *Designer) confirmSwitchProject(doSwitch func()) {
+// It mirrors confirmCloseCanvasTab's Save / Discard / Cancel shape. step
+// words it for the switch, or for what else leaves the project.
+func (d *Designer) confirmSwitchProject(step leavingStep, doSwitch func()) {
 	dlg := dialogs.NewDialog("project-switch-confirm")
-	dlg.Title = "Switch project without saving?"
+	dlg.Title = step.what + " without saving?"
 	dlg.SetParent(d)
 	body := inputs.NewLabel("project-switch-confirm-body",
-		"\""+strings.Join(d.DirtyCanvasLabels(), "\", \"")+"\" has unsaved changes. Save before switching?")
+		"\""+strings.Join(d.DirtyCanvasLabels(), "\", \"")+"\" has unsaved changes. Save before "+step.before+"?")
 	dlg.SetContent(body)
 
 	cancel := inputs.NewButton("project-switch-cancel", "Cancel")
 	cancel.SetVariant(theme.ButtonText)
 	cancel.SubscribeClicked(func() { dlg.Close() })
 
-	discard := inputs.NewButton("project-switch-discard", "Discard & switch")
+	discard := inputs.NewButton("project-switch-discard", "Discard & "+step.button)
 	discard.SetVariant(theme.ButtonText)
 	discard.SubscribeClicked(func() {
 		dlg.Close()
 		doSwitch()
 	})
 
-	save := inputs.NewButton("project-switch-save", "Save all & switch")
+	save := inputs.NewButton("project-switch-save", "Save all & "+step.button)
 	save.SetVariant(theme.ButtonFilled)
 	save.SubscribeClicked(func() {
 		if d.canvasTabs == nil {

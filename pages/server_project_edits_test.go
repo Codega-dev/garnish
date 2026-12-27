@@ -324,6 +324,15 @@ func TestServerProject_EditsWhileItCloses(t *testing.T) {
 	// Closing the project.
 	w.d.OpenCanvasTab(filepath.Join(w.d.projectRoot, "pages/main_widget.glimmer.go"))
 	w.edit(homeLabel, "Saved")
+	for word, ask := range map[string]func(){"Close project": w.server.closeProject, "Switch version": w.server.switchVersion,
+		"Switch project": w.server.showOpenDialog, "Create a project": w.server.newProject} {
+		ask()
+		d := w.question("project-switch-confirm")
+		if d.Title != word+" without saving?" || word == "Close project" && !strings.Contains(core.FindByID(d, "project-switch-discard").(*inputs.Button).Text, "close") {
+			t.Errorf("%s asks %q", word, d.Title)
+		}
+		d.Close()
+	}
 	w.save()
 	w.server.closeProject()
 	if w.d.projectRoot != "" || w.tabs() != 0 {
@@ -380,12 +389,19 @@ func TestServerProject_EditsWhileItCloses(t *testing.T) {
 
 // confirm is the dialog about closing a tab.
 func (w *web) confirm() *dialogs.Dialog {
+	w.t.Helper()
+	return w.question("canvas-close-confirm")
+}
+
+// question is the open dialog with that id.
+func (w *web) question(id string) *dialogs.Dialog {
+	w.t.Helper()
 	for _, o := range overlay.Widgets() {
-		if d, ok := o.(*dialogs.Dialog); ok && d.ID() == "canvas-close-confirm" {
+		if d, ok := o.(*dialogs.Dialog); ok && d.ID() == id {
 			return d
 		}
 	}
-	w.t.Fatal("no question about the tab")
+	w.t.Fatalf("no %s", id)
 	return nil
 }
 
