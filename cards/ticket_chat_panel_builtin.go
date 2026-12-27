@@ -94,29 +94,27 @@ func (p *TicketChatPanel) rewireForProfile() {
 
 // ensureBuiltin binds the omnichat service with the omni tool source
 // and installs the built-in menu. Stop and clear travel the widget's
-// service path. SetActionRegistry binds the application's action
-// registry once; this function does not re-bind it, so the `/` popup
-// lists the registry's actions.
+// service path. Approval decisions are wired in Build() to
+// onApprovalDecided, so they reach the panel in every mode. SetActionRegistry
+// binds the application's action registry once; this function does not
+// re-bind it, so the `/` popup lists the registry's actions.
 func (p *TicketChatPanel) ensureBuiltin() {
 	p.chat.SetService(p.builtinService())
 	p.chat.SetCompletionItems(nil)
 	p.chat.SetCompletionSupplier(nil)
 	p.setBuiltinMenu()
-	p.bindApprovalDecided()
 }
 
-// bindApprovalDecided wires the Chat's source-fed approval decisions to
-// omnichat.Service.Decide: an approval row arriving from the conversation
-// (Meta["proposal"]) is answered by the service for the current
-// conversation. Idempotent: one subscription per panel, installed once
-// with the built-in wiring and dropped by teardown.
-func (p *TicketChatPanel) bindApprovalDecided() {
-	if p.approveUnsub != nil {
+// onApprovalDecided handles a Chat approval decision (the Build() wire):
+// an approval row arriving from the conversation (Meta["proposal"]) is
+// answered by the service for the current conversation. Thread mode (a
+// bound ticket) ignores decisions: the wire stays installed for the
+// panel's life, but only the unbound panel's built-in service decides.
+func (p *TicketChatPanel) onApprovalDecided(messageID string, allow bool) {
+	if p.TicketID() != "" {
 		return
 	}
-	p.approveUnsub = p.chat.SubscribeApprovalDecided(func(messageID string, allow bool) {
-		p.approveFromRow(messageID, allow)
-	})
+	p.approveFromRow(messageID, allow)
 }
 
 // approveFromRow decides one pending approval from its transcript row:

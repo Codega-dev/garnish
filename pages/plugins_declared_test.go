@@ -23,6 +23,11 @@ func TestPluginsDeclaresAboutViewAndConfigForm(t *testing.T) {
 	if len(kids) == 0 {
 		t.Fatal("pluginTabAbout has no children")
 	}
+	// The message and the served view, nothing else: anything more is sample
+	// content showing under every plugin.
+	if len(kids) != 2 {
+		t.Errorf("pluginTabAbout has %d children, want the message and the about view", len(kids))
+	}
 	av, ok := kids[len(kids)-1].(*cards.GlimmerView)
 	if !ok {
 		t.Fatalf("last child of pluginTabAbout is %T, want *cards.GlimmerView", kids[len(kids)-1])

@@ -107,12 +107,11 @@ type TicketChatPanel struct {
 
 	pendingUI chan func()
 
-	src          *ticketchat.TicketChatSource
-	stopWatch    context.CancelFunc
-	header       *gqlsource.RecordSource
-	headerUnsub  func()
-	approveUnsub func()
-	exec         *gql.Client
+	src         *ticketchat.TicketChatSource
+	stopWatch   context.CancelFunc
+	header      *gqlsource.RecordSource
+	headerUnsub func()
+	exec        *gql.Client
 
 	// title/desc mirror the header record's latest fetch — the context
 	// Explain summarizes with. Updated on the UI goroutine via Poll.
@@ -691,12 +690,13 @@ func (p *TicketChatPanel) Close() {
 }
 
 // teardown drops the live binding: subscription ctx, source, header, Chat
-// attachment, the stop/approval/compact subscriptions session mode
-// installed, the ticket strip's watch of the source, and the busy state — a repointed or closed panel must never
-// inherit a spinning wheel with no tracker left to clear it; the next
-// send re-arms busy itself. Idempotent; safe with nothing bound. The send
-// subscription is permanent (subscribed once at construction), so
-// repoints never double-post.
+// attachment, the stop/compact subscriptions session mode installed, the
+// ticket strip's watch of the source, and the busy state — a repointed
+// or closed panel must never inherit a spinning wheel with no tracker
+// left to clear it; the next send re-arms busy itself. Idempotent; safe
+// with nothing bound. The send and approval subscriptions are permanent
+// wires from Build(), so repoints never double-post and decisions keep
+// reaching onApprovalDecided (which ignores thread mode).
 func (p *TicketChatPanel) teardown() {
 	if p.stopWatch != nil {
 		p.stopWatch()
@@ -709,10 +709,6 @@ func (p *TicketChatPanel) teardown() {
 	if p.headerUnsub != nil {
 		p.headerUnsub()
 		p.headerUnsub = nil
-	}
-	if p.approveUnsub != nil {
-		p.approveUnsub()
-		p.approveUnsub = nil
 	}
 	if p.ticketsSrcUnsub != nil {
 		p.ticketsSrcUnsub()

@@ -15,4 +15,7 @@ func (ticketChatPanel *TicketChatPanel) Build() {
 	_chat := inputs.NewChat(ticketChatPanel.ID() + ".chat")
 	_chat.SetPlaceholder("Ask about the project…")
 	ticketChatPanel.AddChild(_chat)
+
+	// Wires
+	_chat.SubscribeApprovalDecided(func(v0 string, v1 bool) { ticketChatPanel.onApprovalDecided(v0, v1) })
 }
