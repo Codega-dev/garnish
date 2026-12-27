@@ -23,7 +23,7 @@ var mainShellPageSpecs = []struct{ id, title, icon string }{
 	{"wiki", "Wiki", "person"},
 	{"tickets", "Tickets", "bug_report"},
 	{"board", "Board", "view_kanban"},
-	{"plugins", "", "extension"},
+	{"plugins", "Plugins", "extension"},
 	{"objectives", "Objectives", "flag"},
 	{"training", "Models", "check_circle"},
 	{"gpu-queue", "GPU", "dashboard"},
