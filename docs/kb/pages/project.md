@@ -118,6 +118,11 @@ under a name that a variant which was not loaded has.
 The catalog has the variants of one folder at a time. Those of the other
 folders wait in `variantFolders`, so a save of a tab from there still has them.
 
+In the browser build unsaved variants count by themselves, folder by folder
+(`variantsTouched`): a folder whose variants differ from its file is unsaved even
+when no tab of it is, so closing asks and *Save All* writes them. On the desktop the tab
+in which a variant was edited is marked, as before.
+
 Before writing, the save (`writeProjectVariants` through
 `variantio.WriteFile`) checks the file type-checks in its target package
 (`variantio.Check`: parse, package-clause match, self-import refusal,

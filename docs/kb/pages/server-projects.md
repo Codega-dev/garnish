@@ -43,13 +43,32 @@ storage never runs on the UI goroutine: there the page would hang.
   opens, on the draft it was on, with the document and the page of its session entry. A
   link to a page wins over that page, and so does a page the person has gone to
   meanwhile.
-- **Another tab has the copy.** The button says so, and its menu has *Try again*. It is
-  also tried every half minute and when the window gets the focus.
+- **Another tab has the copy, or the browser cannot read it.** The button says so, and its
+  menu has *Try again*. It is also tried every half minute and when the window gets the
+  focus. Until then no project opens.
 - **Sign-out**, in the bar's menu or in Settings, asks about unsaved tabs, sends what
   waits and puts the copy away. When the server has everything the copy is erased.
-  Otherwise it is kept in this browser and a note says how many changes wait there. When
-  the browser cannot keep it, the person is asked before it is lost. The project goes
+  Otherwise it is kept in this browser, and a note says how many changes wait there and
+  which files a `.gitignore` excludes: those are never sent, so the copy is all there is.
+  When the browser cannot keep it, the person is asked before it is lost. The project goes
   from the screen before anything is sent, so nobody edits what would not be sent.
+
+**invariant:** a copy is erased only when it is mounted and stored and nothing is in it
+that the server lacks (`Kept`), or when the person agreed to lose that. One that could not
+be read, or that is in memory only, is never erased without a word.
+
+## One shell for each sign-in
+
+In the browser build each sign-in token has a shell of its own. When the stored sign-in
+is another one (`MainPage.Outdated`), `game.Update` in `cmd/garnish` replaces the whole
+`MainPage` in the same frame, before anything is drawn. Nothing that a page, dialog,
+stream or list holds of the person before can stay, and a new page needs no code for it.
+`MainPage.Successor` builds the next shell; `ServerProject.moveInto` gives it only the
+Host, the held edits and the note about the sign-out. The desktop build keeps its shell
+and compares tokens where it matters: the account button, the notices, the Files page.
+
+What is not in the shell belongs to nobody (schemas, the theme, the layout of this
+browser) or names its owner: the ticket of the voice chat is kept for each person.
 
 ## Edits that are not saved
 
@@ -59,7 +78,8 @@ them up, or when they are kept for that person. Nobody else ever sees them.
 The sign-in can end without a question: another tab signs out or signs somebody else in,
 or the server answers 401 (`authstate.Fail`). In the first frame that sees it,
 `ServerProject.hide` takes the project, its tabs, dialogs and notes from the screen.
-Edits go as `serverproject.Edits` into the person's own copy: the files the tab was
+Whose edits they are goes by the sign-in token they were made under, also when the server
+has not told yet who that is. Edits go as `serverproject.Edits` into the person's own copy: the files the tab was
 loaded from, and what a save would have made of them. They count as changes that only
 this browser has, so the copy is kept. They are not saved in the person's name, so they
 make no draft.
@@ -67,6 +87,11 @@ make no draft.
 When the person is back and the project opens, `ServerProject.restore` opens the tabs
 again, not saved, on the files they were loaded from. *Undo* leads to the page without the
 edits. If somebody changed the page meanwhile, the next save merges, or asks as any save.
+
+The same holds for unsaved text on the *Files* and *Wiki* pages (`Edits.In`): it comes back
+into its document, in the draft it was written in. Comments and suggestions are sent as
+they are made. Other text, a half-written chat message or a form, goes with the shell, as
+it does when the page is loaded again.
 
 | The tab goes because | Its edits |
 |---|---|
@@ -77,8 +102,7 @@ edits. If somebody changed the page meanwhile, the next save merges, or asks as 
 | its file is deleted, or its draft discarded or published | stay in the open tab |
 | the browser tab is closed | the browser asks |
 
-Pages from before the first sign-in belong to whoever signs in. In the browser build a
-401 does not replace the shell as on the desktop: the shell shows the sign-in page itself.
+Pages from before the first sign-in belong to whoever signs in.
 
 A crash of the browser loses edits that were not saved.
 
@@ -99,7 +123,14 @@ A save writes the page, the models beside it and the folder's variants. `tabFile
 does that as one step for the engine (`Host.Exclusive`), so a commit never holds half of
 it. The Designer remembers what each tab was loaded from. If the files are others by then,
 the save merges, and shows the result in the tab. When it cannot merge it writes nothing,
-the tab keeps its edits, and the dialog about files shows both sides.
+the tab keeps its edits, and the dialog about files shows both sides. A save that fails
+half-way puts every file back, `cmd/*/main.go` too.
+
+**invariant:** nothing is written outside the open project (`Designer.mayWrite`): not by a
+save under another name, a new file or folder, a rename, an export or a template. `..` and
+symbolic links are followed first. Such a file would never be sent, and erased at
+sign-out. A file that a `.gitignore` excludes can be saved; the note says that it is in
+this browser only.
 
 **invariant:** a save never takes back what somebody else wrote, unless the person chose
 *Keep mine*.
@@ -117,7 +148,16 @@ browser tab then asks first. What is saved is safe in the browser, sent or not.
 
 The dialog *Files* lists what is not simply on the server: conflicts, files that vanished
 in numbers, files the server does not take, waiting ones, and ones that were not loaded.
-A conflict has *Keep mine* and *Use theirs*, with the changes of each side.
+A conflict has *Keep mine* and *Use theirs*, with the changes of each side. They can be
+pressed once both versions are there. A version that is too large to load is not called
+deleted.
+
+**invariant:** an answer counts for what was shown, and for nothing else. That is
+`Comparison.Seen` for a conflict, `Discard.Seen` and the project and draft that the
+question named for *Discard* (`Host.DoOn`), the same project and draft for *Publish*, and
+the listed files for missing ones. When something has changed since (`ErrChangedAgain`),
+nothing is done: the dialog shows the new state, says so and asks again. It never tries
+again by itself.
 
 ## What needs the desktop app
 
