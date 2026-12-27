@@ -46,6 +46,7 @@ var shellBuilds atomic.Int64
 func newTestShellWithProject(t testing.TB, startupProject string) *MainPage {
 	t.Helper()
 	shellBuilds.Add(1)
+	restoreVariantsAtEnd(t)
 	var s *MainPage
 	inFixtureDir(nil, func() {
 		if startupProject == "" {
@@ -56,6 +57,28 @@ func newTestShellWithProject(t testing.TB, startupProject string) *MainPage {
 	})
 	t.Cleanup(func() { core.FireUnmount(s) })
 	return s
+}
+
+// restoreVariantsAtEnd puts the process-global variant registry back as it was
+// when the test ends. Saving a .glimmer.go writes the session's custom variants
+// beside it (the shipped ChatTabsPanel "Planning" among them) and opening one
+// re-registers them under that project's owner, so the next project switch in
+// any test unregisters them process-wide. A test that outlives that switch
+// (the next -count iteration, say) would then find its chat variant gone.
+// Registered before the shell's unmount cleanup, so it runs after it.
+func restoreVariantsAtEnd(t testing.TB) {
+	t.Helper()
+	before := catalog.CustomVariants()
+	prevDir := loadedVariantsDir
+	t.Cleanup(func() {
+		if loadedVariantsDir != prevDir && loadedVariantsDir != "" {
+			catalog.UnregisterOwner(projectOwner(loadedVariantsDir))
+		}
+		for _, v := range before {
+			catalog.RegisterVariant(v)
+		}
+		loadedVariantsDir = prevDir
+	})
 }
 
 // unmountAtEnd unmounts w when the test ends, and returns w. Every page or

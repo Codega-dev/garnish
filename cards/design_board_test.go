@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"example.com/garnish/app/designs"
@@ -427,7 +428,7 @@ func TestDesignTicketPanel_WidgetBundleShowsBoardView(t *testing.T) {
 	useLightTheme()
 	p := NewDesignTicketPanel()
 	b := widgetBundle()
-	p.DesignBundleFor = func(context.Context, string) (designs.Bundle, bool) { return b, true }
+	p.SetDesignBundleFor(func(context.Context, string) (designs.Bundle, bool) { return b, true })
 	p.SetRow(boardRow("widget"))
 	waitPump(t, p.update, func() bool { return p.Board().Base().IsVisible() })
 	if p.Page().Base().IsVisible() || p.Board().BoardCount() != 2 {
@@ -438,12 +439,15 @@ func TestDesignTicketPanel_WidgetBundleShowsBoardView(t *testing.T) {
 func TestDesignTicketPanel_PageDesignStillShowsPageView(t *testing.T) {
 	useLightTheme()
 	p := NewDesignTicketPanel()
-	called := false
-	p.DesignBundleFor = func(context.Context, string) (designs.Bundle, bool) { called = true; return designs.Bundle{}, false }
+	var called atomic.Bool
+	p.SetDesignBundleFor(func(context.Context, string) (designs.Bundle, bool) {
+		called.Store(true)
+		return designs.Bundle{}, false
+	})
 	raw, _ := json.Marshal(map[string]any{"rounds": []any{fixtureBundle()}})
 	row := map[string]any{"id": "d-1", "kind": "designs", "designKind": "page", "data": string(raw)}
 	p.SetRow(row)
-	if !p.Page().Base().IsVisible() || p.Board().Base().IsVisible() || called {
+	if !p.Page().Base().IsVisible() || p.Board().Base().IsVisible() || called.Load() {
 		t.Fatal("page designs keep the page view")
 	}
 }

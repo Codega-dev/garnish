@@ -83,7 +83,6 @@ var advisoryBaseline = map[string]map[string]int{
 	"clipping": {
 		"garnish/cards/font_card.go":            1,
 		"garnish/cards/ticket_chat_panel.go":    1,
-		"garnish/pages/designs.go":              1,
 		"garnish/pages/plugins.go":              1,
 		"garnish/pages/templates.go":            1,
 		"glimmer/datetime/duration.go":          2,
@@ -116,7 +115,6 @@ var advisoryBaseline = map[string]map[string]int{
 		"garnish/cards/font_card.go":                      1,
 		"garnish/cards/ticket_chat_panel.go":              1,
 		"garnish/cards/workflow_state_card.go":            1,
-		"garnish/pages/designs.go":                        1,
 		"garnish/pages/plugins.go":                        1,
 		"garnish/pages/templates.go":                      1,
 		"glimmer/datetime/analog_clock.go":                1,
@@ -169,7 +167,7 @@ var advisoryBaseline = map[string]map[string]int{
 
 // advisoryKey maps a finding to its baseline key: the finding's file
 // relative to the directory that holds both repos (slash form, e.g.
-// garnish/pages/designs.go, glimmer/dock/floating.go). A finding whose File
+// garnish/pages/designer.go, glimmer/dock/floating.go). A finding whose File
 // is not an absolute path (e.g. a runtime "catalog:<Name>" location) is
 // used verbatim. The garnish checkout's directory name varies by
 // environment (owner checkout "garnish", executor worktrees

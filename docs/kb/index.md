@@ -109,10 +109,10 @@ Read the project README first for what garnish is; then:
 - **[Page design](pages/page-design.md)** — the page-model loop: the
   three alternatives as thumbnails, the picked live tree, the editable
   brief card, pins, questions, and Revise / Approve / Open in canvas;
-  entered from the Designs page's New design chat sheet or a Designs ticket.
-- **[Designs](pages/designs.md)** — the Designs destination on the main
-  rail: the design list with a kind filter, the design view beside it,
-  a New design button opening chat in a sheet, and the board view for
+  entered from the Designer's New design chat tab or a Designs ticket.
+- **[Designs](pages/designs.md)** — design work in the Designer: the
+  design list with a kind filter, design tabs beside the files, a New
+  design button opening chat in the strip, and the board view for
   widget and card designs.
 - **[Data browser](pages/data-browser.md)** — the Data destination: a
   tab view of Tables (any table the caller can read, editable in place, no

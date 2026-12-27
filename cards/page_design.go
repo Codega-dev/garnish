@@ -657,6 +657,51 @@ func (v *PageDesignView) PickAlternative(id string) {
 	v.applyBusyLocked()
 }
 
+// openNotes returns the design's open stored notes across every
+// alternative, ordered by the alternative order and then mark; Where is
+// the widget id for a widget note and "Whole preview" for a preview note.
+// UI thread only.
+func (v *PageDesignView) openNotes() []NoteRow {
+	if v == nil || !v.has {
+		return nil
+	}
+	order := make([]string, 0, len(v.bundle.Alts))
+	for _, a := range v.bundle.Alts {
+		order = append(order, a.ID)
+	}
+	return openNoteRows(v.annotations, v.removing, order, func(r AnnotationRecord) string {
+		if r.Scope.IsWidget() {
+			return r.Scope.Target
+		}
+		return "Whole preview"
+	})
+}
+
+// showNote selects alt, then opens mark's note box as a click on the mark
+// does. It returns false, changing nothing, when no open note has that alt
+// and mark. UI thread only.
+func (v *PageDesignView) showNote(alt string, mark int) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.has || !v.noteEditableLocked() || !hasOpenNoteOn(v.annotations, v.removing, alt, mark) {
+		return false
+	}
+	if v.bundle.AltByID(alt) == nil {
+		return false
+	}
+	if v.picked == alt && v.note != nil && v.note.mark == mark {
+		return true
+	}
+	// An open note box closes by the close rule before its alternative
+	// goes; switching then shows that alternative's marks only.
+	v.closeNoteLocked(true)
+	v.picked = alt
+	v.renderAltsLocked()
+	v.renderPickedLocked()
+	v.applyBusyLocked()
+	return v.openNoteLocked(mark)
+}
+
 // pickAlt1, pickAlt2 and pickAlt3 are the three pick buttons' wires.
 func (v *PageDesignView) pickAlt1() { v.pickAltSlot(0) }
 func (v *PageDesignView) pickAlt2() { v.pickAltSlot(1) }

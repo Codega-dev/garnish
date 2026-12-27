@@ -15,7 +15,7 @@ import (
 func (pluginPermissionsCard *PluginPermissionsCard) Build() {
 	pluginPermissionsCard.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	pluginPermissionsCard.SetStretch(1, 1)
-	pp_count := inputs.NewLabel("pp-count", "")
+	pp_count := inputs.NewLabel("pp-count", "No permissions declared")
 	pluginPermissionsCard.AddChild(pp_count)
 	pp_tree := inputs.NewTree("pp-tree")
 	pp_tree.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Resource", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Action", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Title: "State", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Sizing: inputs.ColumnContent, HideTitle: true, CellType: "action", Align: inputs.ColumnAlignRight}, inputs.TreeColumn{Sizing: inputs.ColumnContent, HideTitle: true, CellType: "action", Align: inputs.ColumnAlignRight}})

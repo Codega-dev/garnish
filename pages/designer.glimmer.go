@@ -36,12 +36,24 @@ func (designer *Designer) Build() {
 	explorer_slot := core.NewBaseWidget("explorer-slot")
 	explorer_slot.SetLayout(layout.NewVerticalLayout(0))
 	explorer_slot.SetStretch(0, 1)
-	explorer_title := inputs.NewLabel("explorer-title", "Files")
-	explorer_slot.AddChild(explorer_title)
+	designer_left_tabs := inputs.NewTabView("designer-left-tabs")
+	designer_left_files := core.NewBaseWidget("designer-left-files")
+	designer_left_files.SetLayout(layout.NewVerticalLayout(0))
+	designer_left_files.SetStretch(1, 1)
 	file_explorer := files.NewFileExplorer("file-explorer")
 	file_explorer.Resizable = false
 	file_explorer.SetStretch(1, 1)
-	explorer_slot.AddChild(file_explorer)
+	designer_left_files.AddChild(file_explorer)
+	designer_left_tabs.AddTab("Files", designer_left_files)
+	designer_left_designs := core.NewBaseWidget("designer-left-designs")
+	designer_left_designs.SetLayout(layout.NewVerticalLayout(0))
+	designer_left_designs.SetStretch(1, 1)
+	// Wires: a design row activation opens its design tab; a New design
+	// request shows the strip's New design tab.
+	designs_list := cards.NewDesignsList()
+	designer_left_designs.AddChild(designs_list)
+	designer_left_tabs.AddTab("Designs", designer_left_designs)
+	explorer_slot.AddChild(designer_left_tabs)
 	canvas_page_outer.AddChild(explorer_slot)
 	canvas_page_center := inputs.NewSplitter("canvas-page-center", inputs.SplitterVertical)
 	canvas_page_center.Ratio = 0.6
@@ -76,13 +88,58 @@ func (designer *Designer) Build() {
 	variants := cards.NewVariants()
 	variants_slot.AddChild(variants)
 	canvas_page_side_tabs.AddTab("Variants", variants_slot)
+	notes_slot := core.NewBaseWidget("notes-slot")
+	notes_slot.SetLayout(layout.NewVerticalLayout(0))
+	design_notes := cards.NewNotesList()
+	notes_slot.AddChild(design_notes)
+	canvas_page_side_tabs.AddTab("Notes", notes_slot)
 	Container1 := inputs.NewContainer("Container1")
 	Container1.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	Chat1 := cards.NewChatTabsPanel("Chat1")
 	catalog.ApplyVariant(Chat1, "ChatTabsPanel", "Planning")
 	Container1.AddChild(Chat1)
 	canvas_page_side_tabs.AddTab("Chat", Container1)
+	designs_chat_container := inputs.NewContainer("designs-chat-container")
+	designs_chat_container.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	designs_chat := cards.NewChatTabsPanel("designs-chat")
+	catalog.ApplyVariant(designs_chat, "ChatTabsPanel", "DesignIntake")
+	designs_chat_container.AddChild(designs_chat)
+	canvas_page_side_tabs.AddTab("New design", designs_chat_container)
 	canvas_page_center.AddChild(canvas_page_side_tabs)
 	canvas_page_outer.AddChild(canvas_page_center)
 	designer.AddChild(canvas_page_outer)
+}
+
+// watchDesignsList connects the Designs tab's list card to the page: a row
+// activation opens the design's tab and New design shows the strip's New
+// design tab. It lives in this designer-owned file with the page's other
+// wires, outside Build, so a designer save of the declared tree never has to
+// re-read the card's signals.
+func (designer *Designer) watchDesignsList() {
+	list, _ := core.FindByID(designer, "designs-list").(*cards.DesignsList)
+	if list == nil {
+		return
+	}
+	list.SubscribeDesignActivated(func(v cards.DesignRow) { designer.designActivated(v) })
+	list.SubscribeNewDesignRequested(func() { designer.showNewDesignTab() })
+}
+
+// watchNotesActivated connects the Notes tab's row activation to the active
+// design's note jump. It lives in this designer-owned file with the page's
+// other wires.
+func (designer *Designer) watchNotesActivated() func() {
+	list, _ := core.FindByID(designer, "design-notes").(*cards.NotesList)
+	if list == nil {
+		return func() {}
+	}
+	return list.SubscribeNoteActivated(func(v cards.NoteRow) { designer.noteActivated(v) })
+}
+
+// watchDesignNotes subscribes fn to panel's notes-changed signal. It lives
+// in this designer-owned file with the page's other wires.
+func (designer *Designer) watchDesignNotes(panel *cards.DesignTicketPanel, fn func()) func() {
+	if panel == nil || fn == nil {
+		return func() {}
+	}
+	return panel.SubscribeNotesChanged(fn)
 }

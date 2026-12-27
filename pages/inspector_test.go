@@ -353,6 +353,7 @@ func TestCanvas_InspectorEditsRoundTripRebuildsStyledWidget(t *testing.T) {
 // set via the inspector (writing directly to node.Props) round-trips through
 // the gowrite.Save + goread.Parse path used by Ctrl+S / reopen.
 func TestCanvas_TabViewClosableSurvivesSaveLoad(t *testing.T) {
+	restoreVariantsAtEnd(t)
 	c := newTestCanvas(t)
 	c.Layout(render.Rect{X: 0, Y: 0, W: 400, H: 400})
 
