@@ -1309,15 +1309,8 @@ func (p *ServerProject) filePicked() {
 		f.again = ""
 	}
 	p.label("server-files-note", note)
-	mine, theirs := p.button("server-files-mine"), p.button("server-files-theirs")
-	mine.SetVisible(r.asks())
-	theirs.SetVisible(r.asks())
-	mine.SetText("Keep mine")
-	theirs.SetText("Use theirs")
-	if len(r.missing) > 0 {
-		mine.SetText("Delete them")
-		theirs.SetText("Bring them back")
-	}
+	p.button("server-files-mine").SetVisible(r.asks())
+	p.button("server-files-theirs").SetVisible(r.asks())
 	p.showVersions()
 	switch {
 	case r.conflict.Path == "":
@@ -1359,17 +1352,30 @@ func (p *ServerProject) showVersions() {
 	ready := f.loaded || len(r.missing) > 0
 	p.button("server-files-mine").SetEnabled(ready)
 	p.button("server-files-theirs").SetEnabled(ready)
+	noMine, noTheirs := isHidden(v.Mine, r.conflict.Mine), isHidden(v.Theirs, r.conflict.Theirs)
+	keep, use := "Keep mine", "Use theirs"
+	switch {
+	case len(r.missing) > 0:
+		keep, use = "Delete them", "Bring them back"
+	case f.loaded && noTheirs:
+		keep = "Replace theirs without seeing it"
+	}
+	if f.loaded && noMine {
+		use = "Replace mine without seeing it"
+	}
+	p.button("server-files-mine").SetText(keep)
+	p.button("server-files-theirs").SetText(use)
 	base, mine, theirs := string(v.Base), string(v.Mine), string(v.Theirs)
 	text := ""
 	switch pick.Value() {
 	case "What you changed":
-		text = versionText(v.Mine, r.conflict.Mine, serverproject.Changes(base, mine))
+		text = versionText(v.Mine, noMine, serverproject.Changes(base, mine))
 	case "Your version":
-		text = versionText(v.Mine, r.conflict.Mine, mine)
+		text = versionText(v.Mine, noMine, mine)
 	case "Their version":
-		text = versionText(v.Theirs, r.conflict.Theirs, theirs)
+		text = versionText(v.Theirs, noTheirs, theirs)
 	default:
-		text = versionText(v.Theirs, r.conflict.Theirs, serverproject.Changes(base, theirs))
+		text = versionText(v.Theirs, noTheirs, serverproject.Changes(base, theirs))
 	}
 	if ed, ok := p.find("server-files-text").(*editors.Editor); ok {
 		ed.SetVisible(f.loaded)
@@ -1382,14 +1388,17 @@ func (p *ServerProject) showVersions() {
 	}
 }
 
-// versionText is text, which is of file, or why there is none. id is "" for a file that is
+// isHidden reports whether a version is there but cannot be shown. id is "" for one that is
 // not there.
-func versionText(file []byte, id, text string) string {
+func isHidden(file []byte, id string) bool { return file == nil && id != "" }
+
+// versionText is text, which is of file, or why there is none.
+func versionText(file []byte, hidden bool, text string) string {
 	switch {
-	case file == nil && id == "":
-		return "The file was deleted."
+	case hidden:
+		return "This version exists, but it is too large to show."
 	case file == nil:
-		return "The file is there, but it cannot be shown: it is too large to load."
+		return "The file was deleted."
 	case strings.ContainsRune(text, 0):
 		return "This file is not text."
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
@@ -564,6 +565,33 @@ func conflictThatChanges(t *testing.T, w *web) {
 	if !strings.Contains(note(), "changed again") || !w.has(draft, `"Theirs at last"`)() {
 		t.Errorf("after the choice it says %q", note())
 	}
+
+	// A version that cannot be shown is not called deleted, and what replaces it says so.
+	f := &w.server.filed
+	loaded := f.versions
+	text := func() string { return w.server.find("server-files-text").(*editors.Editor).Source() }
+	f.versions.Theirs = nil
+	w.server.showVersions()
+	if !strings.Contains(text(), "too large to show") || mine.Text != "Replace theirs without seeing it" || their.Text != "Use theirs" {
+		t.Errorf("theirs hidden: %q, %q or %q", text(), mine.Text, their.Text)
+	}
+	f.versions = loaded
+	f.versions.Mine = nil
+	w.server.showVersions()
+	if mine.Text != "Keep mine" || their.Text != "Replace mine without seeing it" {
+		t.Errorf("mine hidden: %q or %q", mine.Text, their.Text)
+	}
+	f.versions = loaded
+	f.versions.Theirs, f.rows[0].conflict.Theirs = nil, ""
+	w.server.showVersions()
+	if !strings.Contains(text(), "was deleted") || mine.Text != "Keep mine" {
+		t.Errorf("theirs deleted: %q, %q", text(), mine.Text)
+	}
+	w.server.showFiles()
+	sees("Theirs at last")
+	if mine.Text != "Keep mine" || their.Text != "Use theirs" {
+		t.Errorf("both there: %q or %q", mine.Text, their.Text)
+	}
 	mine.TriggerClick()
 	w.until("mine on the server", w.has(draft, `"Mine again"`))
 	w.until("the dialog to close", func() bool { return !w.server.dialog("server-files-dialog").IsOpen() })
@@ -617,19 +645,6 @@ func openMenuStays(t *testing.T, w *web) {
 		t.Error("the next menu would be the same, so this shows nothing")
 	}
 	popup.Widgets()[0].(*inputs.Popover).Dismiss()
-}
-
-// A version that is not there is not taken for one that cannot be shown.
-func TestVersionText(t *testing.T) {
-	for _, c := range []struct {
-		file []byte
-		id   string
-		want string
-	}{{nil, "", "deleted"}, {nil, "v1", "too large"}, {[]byte("x"), "v1", "text"}} {
-		if got := versionText(c.file, c.id, "text"); !strings.Contains(got, c.want) {
-			t.Errorf("%q, %q: %q, want %q", c.file, c.id, got, c.want)
-		}
-	}
 }
 
 // A page that a .gitignore excludes stays in this browser. The note of the save says so, and
