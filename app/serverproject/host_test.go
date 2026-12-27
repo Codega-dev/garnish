@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,8 +33,8 @@ type shelf struct {
 	user   string
 	erased []string
 	unsent bool
-	memory bool  // the browser stores nothing
-	busy   error // what Mount answers
+	memory atomic.Bool // the browser stores nothing
+	busy   error       // what Mount answers
 }
 
 func (s *shelf) storage() Storage {
@@ -74,7 +75,7 @@ func (s *shelf) storage() Storage {
 			defer s.mu.Unlock()
 			s.unsent = yes
 		},
-		Persistent: func() bool { return !s.memory },
+		Persistent: func() bool { return !s.memory.Load() },
 		LastError:  func() error { return nil },
 		OnStatus:   func(func()) func() { return func() {} },
 	}
@@ -211,11 +212,11 @@ func TestSignOut_KeepsIgnoredFiles(t *testing.T) {
 	r.in("ann").openAt("a")
 	r.must(os.WriteFile(filepath.Join(r.Dir("a"), "notes.local"), []byte("mine\n"), 0o644))
 	r.edit("a", "two\n")
-	r.shelf.memory = true
+	r.shelf.memory.Store(true)
 	if kept, err := r.SignOut(bg, false); !errors.Is(err, ErrNotKept) || !slices.Equal(kept.Ignored, []string{"a/notes.local"}) {
 		t.Errorf("not stored: kept %+v, %v", kept, err)
 	}
-	r.shelf.memory = false
+	r.shelf.memory.Store(false)
 	if kept, err := r.SignOut(bg, false); err != nil || kept.Changes != 0 || !slices.Equal(kept.Ignored, []string{"a/notes.local"}) || len(r.shelf.erased) > 0 {
 		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
@@ -233,7 +234,7 @@ func TestSignOut_KeepsIgnoredFiles(t *testing.T) {
 // In memory only is not all that the browser may have: nothing is erased for it.
 func TestSignOut_InMemoryErasesNothing(t *testing.T) {
 	r := newRig(t).in("ann").openAt("a")
-	r.shelf.memory = true
+	r.shelf.memory.Store(true)
 	if kept, err := r.SignOut(bg, false); kept.Any() || err != nil || len(r.shelf.erased) > 0 {
 		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
@@ -256,11 +257,11 @@ func TestEdits(t *testing.T) {
 	if !r.shelf.warns() {
 		t.Error("the browser does not know")
 	}
-	r.shelf.memory = true
+	r.shelf.memory.Store(true)
 	if kept, err := r.SignOut(bg, false); kept.Changes != 2 || !errors.Is(err, ErrNotKept) {
 		t.Errorf("not stored: kept %+v, %v", kept, err)
 	}
-	r.shelf.memory = false
+	r.shelf.memory.Store(false)
 	if kept, err := r.SignOut(bg, false); kept.Changes != 2 || err != nil || len(r.shelf.erased) > 0 {
 		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
@@ -309,7 +310,7 @@ func TestSignOut_DamagedIndexErasesNothing(t *testing.T) {
 
 func TestSignOut_AsksBeforeItLoses(t *testing.T) {
 	r := newRig(t).in("ann").openAt("a")
-	r.shelf.memory = true
+	r.shelf.memory.Store(true)
 	r.omni.Offline(true)
 	r.edit("a", "two\n")
 	if kept, err := r.SignOut(bg, false); kept.Changes != 1 || !errors.Is(err, ErrNotKept) {
