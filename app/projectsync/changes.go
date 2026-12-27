@@ -39,6 +39,76 @@ func (c *changeSet) fingerprint() string {
 // than half of what there was.
 const massDeletions = 10
 
+// noteLost marks files that disappeared in suspicious numbers (fileState.Lost):
+// many at once, or some while nothing else is as this folder had it. In the
+// latter case the folder was lost, and what has an old name was written after
+// that, by somebody who did not have the version its base names.
+//
+// **Requires:** the folder was scanned just now.
+func (e *Engine) noteLost() {
+	unseen := func(p string) {
+		e.st.Files[p] = &fileState{} // both added it
+		e.st.Head = ""
+	}
+	arrived := map[string]bool{} // versions of new files: a file that moved is not lost
+	for p := range e.disk.files {
+		v, known := e.disk.version(p)
+		f := e.st.Files[p]
+		if known && v != "" && (f == nil || f.Base == "") {
+			arrived[v] = true
+		}
+	}
+	files, left := 0, 0
+	var gone, deleted, rewritten []string
+	for _, p := range sortedKeys(e.st.Files) {
+		f := e.st.Files[p]
+		v, known := e.disk.version(p)
+		switch {
+		case !f.absent() || !known:
+		case f.had(v):
+			f.Lost, f.Drop = false, nil // it is back
+		case v != "":
+			unseen(p)
+			continue
+		case arrived[f.Base]:
+			f.Lost = false // it was in the middle of a move
+		}
+		if f.Base == "" || f.Large || f.Drop != nil {
+			continue
+		}
+		files++
+		switch {
+		case !known || f.had(v) || v == "" && arrived[f.Base]:
+			left++
+		case v != "":
+			rewritten = append(rewritten, p)
+		case f.Lost:
+		case f.deleted():
+			deleted = append(deleted, p)
+		default:
+			gone = append(gone, p)
+		}
+	}
+	// One file changed and the only other one deleted is work, not a loss.
+	lost := left == 0 && (len(gone) >= 2 || len(gone) == 1 && len(rewritten) == 0 && (files >= 2 || !e.disk.any()))
+	if lost {
+		// Files the person did delete too, as long as the server has them: perhaps
+		// they were moved, and where they went is lost.
+		gone = append(gone, deleted...)
+	}
+	if lost || len(gone) >= massDeletions && 2*len(gone) > files {
+		for _, p := range gone {
+			f := e.st.Files[p]
+			f.Lost, f.Gone, f.Conflict = true, false, nil
+		}
+	}
+	if lost {
+		for _, p := range rewritten {
+			unseen(p)
+		}
+	}
+}
+
 // changes compares the folder, as last scanned, with the state.
 func (e *Engine) changes() *changeSet {
 	c := &changeSet{why: map[string]string{}}
@@ -49,21 +119,12 @@ func (e *Engine) changes() *changeSet {
 			c.why[p] = why
 		}
 	}
-	var gone []change
-	arrived := map[string]bool{} // versions of new files: a file that moved is not lost
-	files, left := 0, 0
 	for _, p := range e.paths(nil) {
 		f := e.st.Files[p]
 		if f == nil {
 			f = &fileState{}
 		}
 		v, known := e.disk.version(p)
-		if f.Base != "" && !f.Large && f.Drop == nil {
-			files++
-			if !known || v != "" {
-				left++
-			}
-		}
 		local := e.disk.files[p]
 		switch {
 		case f.Large:
@@ -77,6 +138,10 @@ func (e *Engine) changes() *changeSet {
 			} else {
 				wait(p, "?", "it is being written")
 			}
+			continue
+		case f.Lost && v == "":
+			wait(p, v, "it disappeared together with many others")
+			c.missing = append(c.missing, p)
 			continue
 		case f.Drop != nil:
 			// Saved again after it was given up; the pull that comes before a
@@ -96,9 +161,6 @@ func (e *Engine) changes() *changeSet {
 		ch := change{path: p, version: v, base: f.Base}
 		if v != "" {
 			ch.size = local.info.Size()
-			if f.Base == "" {
-				arrived[v] = true
-			}
 		}
 		if e.server != nil && e.server[p].Version != f.Base {
 			// The server's version must be merged in first. That is sendAll's
@@ -108,10 +170,6 @@ func (e *Engine) changes() *changeSet {
 			if e.blocked[p] == "" && !e.cfg.Busy(p) {
 				c.send = append(c.send, ch)
 			}
-			continue
-		}
-		if v == "" && !f.Gone {
-			gone = append(gone, ch)
 			continue
 		}
 		if why := e.refused[p+" "+v]; why != "" || ch.size > e.cfg.MaxFile || wireSize(ch) > e.cfg.MaxSend {
@@ -125,28 +183,33 @@ func (e *Engine) changes() *changeSet {
 		wait(p, v, "")
 		c.send = append(c.send, ch)
 	}
-	gone = slices.DeleteFunc(gone, func(g change) bool {
-		moved := arrived[g.base]
-		if moved {
-			wait(g.path, "", "")
-			c.send = append(c.send, g)
-		}
-		return moved
-	})
-	suspicious := left == 0 && (files >= 2 || !e.disk.any()) || len(gone) >= massDeletions && 2*len(gone) > files
-	for _, g := range gone {
-		if suspicious {
-			wait(g.path, "", "it disappeared together with many others")
-			c.missing = append(c.missing, g.path)
-		} else {
-			wait(g.path, "", "")
-			c.send = append(c.send, g)
-		}
-	}
+	e.holdMoves(c)
 	e.untangle(c)
 	slices.Sort(c.waiting)
 	slices.Sort(c.marks)
 	return c
+}
+
+// holdMoves keeps back the removal of a file that moved to where it cannot be sent
+// now (a conflict, say): the server would have it nowhere.
+func (e *Engine) holdMoves(c *changeSet) {
+	sent, held := map[string]bool{}, map[string]string{}
+	for _, ch := range c.send {
+		sent[ch.path] = true
+	}
+	for _, p := range c.waiting {
+		if v, _ := e.disk.version(p); v != "" && !sent[p] {
+			held[v] = p
+		}
+	}
+	c.send = slices.DeleteFunc(c.send, func(ch change) bool {
+		to := held[ch.base]
+		if ch.version != "" || to == "" {
+			return false
+		}
+		c.why[ch.path] = "it moved to " + to + ", which has to be sent first"
+		return true
+	})
 }
 
 // any reports whether there is any file in the folder.

@@ -96,11 +96,20 @@ func (c *client) remove(p string) {
 func (c *client) files() map[string]string {
 	out := map[string]string{}
 	err := filepath.WalkDir(c.cfg.Root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+		if errors.Is(err, fs.ErrNotExist) || err == nil && !d.Type().IsRegular() {
+			return nil // a file that Run has just renamed or removed
+		}
+		if err != nil {
 			return err
 		}
 		b, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		rel, _ := filepath.Rel(c.cfg.Root, p)
+		if rel == markerName {
+			return nil
+		}
 		out[filepath.ToSlash(rel)] = string(b)
 		return err
 	})
@@ -851,6 +860,21 @@ func TestLostFolder(t *testing.T) {
 	}
 	if n := len(repo.files(onlyDraft(t, repo))); n != 11 {
 		t.Errorf("%d files in the draft after confirming", n)
+	}
+	// Files that are gone at one moment and elsewhere at the next were moved.
+	moved := c.files()
+	for p := range moved {
+		c.remove(p)
+	}
+	if err := c.e.Flush(bg); err == nil || len(c.e.Status().Missing) != len(moved) {
+		t.Fatalf("Flush = %v, Missing = %v", err, c.e.Status().Missing)
+	}
+	for p, s := range moved {
+		c.write("dir/slowly/"+p, s)
+	}
+	c.flush()
+	if n := len(repo.files(onlyDraft(t, repo))); n != 11 {
+		t.Errorf("%d files in the draft after the move", n)
 	}
 	// A folder that was renamed asks nothing.
 	if err := os.Rename(c.path("dir"), c.path("moved")); err != nil {

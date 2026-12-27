@@ -47,7 +47,7 @@ and those in the browser one.
 3. `TestReal` (`app/projectsync/real_test.go`, build tag `wikireal`) runs the engine
    with `NewHTTPRemote`: hundreds of files with timings, the largest message, a
    restart of omni, two people in one draft, publishing, a reader, somebody signed
-   out.
+   out, a lost folder.
 4. The web app is published with `omni app publish`, so it runs from the server's own
    address under its Content-Security-Policy.
 5. `browser/steps.mjs` drives it. A step has browsers and drafts of its own, so four

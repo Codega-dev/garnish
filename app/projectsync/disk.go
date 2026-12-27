@@ -404,7 +404,7 @@ func (d *disk) read(p, v string) ([]byte, bool) {
 // stopped in the middle of a write.
 func (d *disk) removeTemps() {
 	_ = filepath.WalkDir(d.full(d.scope.project), func(p string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() && strings.HasPrefix(e.Name(), tempPrefix) {
+		if err == nil && !e.IsDir() && strings.HasPrefix(e.Name(), tempPrefix) && e.Name() != markerName {
 			_ = os.Remove(p)
 		}
 		return nil
@@ -412,7 +412,7 @@ func (d *disk) removeTemps() {
 	for _, dir := range d.scope.above() {
 		entries, _ := os.ReadDir(d.full(dir))
 		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), tempPrefix) {
+			if strings.HasPrefix(e.Name(), tempPrefix) && e.Name() != markerName {
 				_ = os.Remove(filepath.Join(d.full(dir), e.Name()))
 			}
 		}

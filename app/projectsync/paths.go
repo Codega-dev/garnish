@@ -47,6 +47,9 @@ func unsafePath(p string) string {
 // tempPrefix starts the names of this package's own temporary files.
 const tempPrefix = ".projectsync-"
 
+// markerName is the file in Config.Root that holds state.Folder.
+const markerName = tempPrefix + "folder"
+
 // neverSynced reports whether a file or folder of this name is never sent,
 // fetched or removed: git's own folder and what programs leave behind while
 // they write. The prefixes are those of the packages that write into a project

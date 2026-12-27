@@ -44,7 +44,47 @@ func TestRandomHistories(t *testing.T) {
 	}
 }
 
+// Histories that once lost a line. What a seed plays changes with the engine, so
+// each has a test of its own too: TestLostFolder_WithAConflict,
+// TestLostFolder_ThenTheState, TestMoveOntoAConflict and
+// TestLostFolder_ItsPlaceIsEmptiedAgain.
+func TestRandomHistories_ThatFailed(t *testing.T) {
+	for _, h := range []struct {
+		seed   int64
+		losses float64
+	}{{104, 0}, {907, 0}, {20466, lossesOften}, {20488, lossesOften}} {
+		t.Run(fmt.Sprint(h.seed), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, h.seed, fakeWorld)
+			w.losses = h.losses
+			w.play(120)
+		})
+	}
+}
+
+// lossesOften is world.losses of TestRandomLosses.
+const lossesOften = 0.08
+
+// TestRandomLosses is TestRandomHistories on machines that lose the folder, the
+// state file or both all the time, also while the program runs, and where files
+// of old names are written before it has noticed.
+func TestRandomLosses(t *testing.T) {
+	n := int64(*seeds)
+	if testing.Short() {
+		n = min(n, 10)
+	}
+	for seed := *seedFrom; seed < *seedFrom+n; seed++ {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, seed, fakeWorld)
+			w.losses = lossesOften
+			w.play(120)
+		})
+	}
+}
+
 type world struct {
+	losses  float64 // chance of a loss at each step
 	t       *testing.T
 	rnd     *rand.Rand
 	repo    server
@@ -382,6 +422,10 @@ func (p *person) resolve() {
 
 func (p *person) step() {
 	w := p.w
+	if w.losses > 0 && w.rnd.Float64() < w.losses {
+		p.lose()
+		return
+	}
 	k := w.rnd.Intn(100)
 	var err error
 	what := ""
@@ -423,20 +467,61 @@ func (p *person) damage() {
 	p.close()
 	switch p.w.rnd.Intn(8) {
 	case 0:
-		p.w.log("%s: the state is cut short", p.name)
-		b, _ := os.ReadFile(p.cfg.State)
-		_ = os.WriteFile(p.cfg.State, b[:len(b)/2], 0o600)
+		p.cutState()
 	case 1:
-		p.w.log("%s: the folder is lost", p.name)
-		for _, s := range p.files() {
-			for m := range marksIn(s) {
-				if !p.onServer(m) {
-					delete(p.w.live, m)
-				}
+		p.loseFolder()
+	}
+}
+
+func (p *person) cutState() {
+	p.w.log("%s: the state is cut short", p.name)
+	b, _ := os.ReadFile(p.cfg.State)
+	_ = os.WriteFile(p.cfg.State, b[:len(b)/2], 0o600)
+}
+
+func (p *person) loseFolder() {
+	p.w.log("%s: the folder is lost", p.name)
+	for _, s := range p.files() {
+		for m := range marksIn(s) {
+			if !p.onServer(m) {
+				delete(p.w.live, m)
 			}
 		}
-		if err := os.RemoveAll(p.cfg.Root); err != nil {
-			p.t.Fatal(err)
+	}
+	p.tabs = map[string]string{}
+	if err := os.RemoveAll(p.cfg.Root); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// lose is one to four things that happen to the files and the state in any order,
+// with the program running or not, and with files of old names written in between.
+func (p *person) lose() {
+	w := p.w
+	had := p.mine()
+	for range 1 + w.rnd.Intn(4) {
+		switch k := w.rnd.Intn(6); {
+		case k == 0 && p.e != nil:
+			p.close()
+			w.log("%s: closes", p.name)
+		case k == 1:
+			p.close() // the engine reads its state only when it opens
+			p.cutState()
+		case k <= 3:
+			p.loseFolder()
+		case k == 4 && len(had) > 0:
+			f := had[w.rnd.Intn(len(had))]
+			if _, there := p.files()[f]; !there {
+				p.put(f, w.lines(2))
+				w.log("%s: writes %s anew", p.name, f)
+			}
+		case p.e == nil:
+			p.start()
+		default:
+			w.log("%s: pull: %v", p.name, p.e.Pull(bg))
+			if p.stopped != nil {
+				p.start()
+			}
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 )
 
 // stateFormat is the version of the state file's form.
@@ -20,6 +21,10 @@ type state struct {
 	Format  int    `json:"format"`
 	Server  string `json:"server"`
 	Project string `json:"project"`
+	// Folder is the id of the folder that the files are in, which is also in
+	// markerName there. In a folder with another id, or none, nothing is known of
+	// where a file comes from: the folder was lost since this was written.
+	Folder string `json:"folder,omitempty"`
 	// Draft is the draft the folder follows, "" for the main version.
 	Draft string `json:"draft"`
 	// NewDraft is the name of a draft that was asked for and not confirmed.
@@ -65,6 +70,11 @@ type fileState struct {
 	// Drop is a local version ("" = no file) the person gave up: the server's
 	// takes its place.
 	Drop *string `json:"drop,omitempty"`
+	// Lost: the file disappeared together with so many others that it may not
+	// have been the person's doing (Status.Missing). It stays until the file is
+	// back or the person has answered. What is written in its place meanwhile was
+	// not made from Base.
+	Lost bool `json:"lost,omitempty"`
 	// Gone: the person confirmed that the missing file was deleted.
 	Gone     bool      `json:"gone,omitempty"`
 	Conflict *conflict `json:"conflict,omitempty"`
@@ -96,7 +106,20 @@ type mainConflict struct {
 // empty reports whether f says nothing.
 func (f *fileState) empty() bool {
 	return f.Base == "" && f.Alias == "" && !f.Large && f.Next == nil && len(f.Sent) == 0 &&
-		f.Drop == nil && !f.Gone && f.Conflict == nil
+		f.Drop == nil && !f.Lost && !f.Gone && f.Conflict == nil
+}
+
+// absent reports whether the file is missing here without being deleted.
+func (f *fileState) absent() bool { return f.Lost || f.Drop != nil && *f.Drop == "" }
+
+// deleted reports whether it is known that the person deleted the file.
+func (f *fileState) deleted() bool {
+	return f.Gone || f.Conflict != nil && f.Conflict.Mine == "" || len(f.Sent) > 0 && f.Sent[len(f.Sent)-1] == ""
+}
+
+// had reports whether v is a version this folder is known to have had, "" is none.
+func (f *fileState) had(v string) bool {
+	return v != "" && (f.clean(v) || slices.Contains(f.Sent, v) || f.Conflict != nil && f.Conflict.Mine == v)
 }
 
 // clean reports whether a local file of version v has no change to send.
@@ -152,11 +175,17 @@ type stateFile struct {
 	path string
 	last []byte
 	fail func() error // for tests: the machine stopped before the write
+
+	// The files that are absent by what was written last, and by the state before
+	// it as far as that is known.
+	absent, bakAbsent map[string]bool
 }
 
 // save writes st if it differs from what was written last.
 //
-// **Ensures:** at every moment p or p+".bak" is a whole state.
+// **Ensures:** at every moment p or p+".bak" is a whole state. Both know of every
+// file that is absent: with a state from before the loss, whatever is written in
+// the file's place would pass for a change of the version it names.
 func (s *stateFile) save(st *state) error {
 	for p, f := range st.Files {
 		if f.empty() {
@@ -167,14 +196,40 @@ func (s *stateFile) save(st *state) error {
 	if err != nil {
 		return fmt.Errorf("projectsync: %w", err)
 	}
-	if bytes.Equal(raw, s.last) {
-		return nil
-	}
-	if s.fail != nil {
-		if err := s.fail(); err != nil {
+	if !bytes.Equal(raw, s.last) {
+		if s.fail != nil {
+			if err := s.fail(); err != nil {
+				return err
+			}
+		}
+		if err := s.write(raw); err != nil {
 			return err
 		}
 	}
+	s.absent = map[string]bool{}
+	news := false
+	for p, f := range st.Files {
+		if f.absent() {
+			s.absent[p] = true
+			news = news || !s.bakAbsent[p]
+		}
+	}
+	if !news {
+		return nil
+	}
+	tmp, err := writeTemp(filepath.Dir(s.path), raw, 0o600)
+	if err == nil {
+		err = os.Rename(tmp, s.path+".bak")
+	}
+	if err != nil {
+		return fmt.Errorf("projectsync: state: %w", err)
+	}
+	s.bakAbsent = s.absent
+	return nil
+}
+
+// write puts raw in p's place, and what was there in p+".bak"'s.
+func (s *stateFile) write(raw []byte) error {
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("projectsync: state: %w", err)
@@ -189,6 +244,7 @@ func (s *stateFile) save(st *state) error {
 			_ = os.Remove(tmp)
 			return fmt.Errorf("projectsync: state: %w", err)
 		}
+		s.bakAbsent = s.absent
 	}
 	if err := os.Rename(tmp, s.path); err != nil {
 		_ = os.Remove(tmp)

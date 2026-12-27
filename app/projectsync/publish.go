@@ -321,7 +321,8 @@ func (e *Engine) ResolveMissing(ctx context.Context, deleted bool) error {
 			return err
 		}
 		for _, p := range e.changes().missing {
-			if f := e.fileOf(p); deleted {
+			f := e.fileOf(p)
+			if f.Lost = false; deleted {
 				f.Gone = true
 			} else {
 				none := ""

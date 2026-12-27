@@ -22,6 +22,7 @@ type Config struct {
 	// Root is the folder that stands for the repository's root. It belongs to
 	// this project alone: two projects (or two servers) never share a Root,
 	// because files above the project's folder would be taken for each other's.
+	// The engine keeps a file of its own there (markerName), to know the folder by.
 	Root string
 	// State is the state file, outside the project's folder. Losing it loses no
 	// work, but every file that differs from the server becomes a conflict.
@@ -246,6 +247,9 @@ func (e *Engine) load(ctx context.Context) error {
 		return err
 	}
 	e.finishWrites()
+	if err := e.checkFolder(); err != nil {
+		return err
+	}
 	e.restoreLost(!fresh && raw == nil)
 	if err := e.save(); err != nil {
 		return err
@@ -286,7 +290,7 @@ func (e *Engine) restoreLost(older bool) {
 		if v, known := e.disk.version(p); known && v == "" && (f.Base != "" || len(f.Sent) > 0) &&
 			!f.Large && !f.Gone && (f.Conflict == nil || f.Conflict.Mine != "") {
 			none := ""
-			f.Drop, f.Conflict = &none, nil
+			f.Drop, f.Lost, f.Conflict = &none, false, nil
 			e.st.Head = ""
 		}
 	}
@@ -515,6 +519,60 @@ func (e *Engine) scan() error {
 			// Somebody made a file here without having seen the server's.
 			*f = fileState{Conflict: &conflict{Mine: v, Theirs: f.Base, Why: whyBothAdded}}
 		}
+	}
+	return e.checkFolder()
+}
+
+// checkFolder finds out whether files disappeared without anybody deleting them:
+// all of them, when this is not the folder the state speaks of, or many
+// (noteLost).
+//
+// **Requires:** the folder was scanned just now. A loss after that shows next time.
+// **Ensures:** in a new folder no file has a base but those whose version this
+// folder is known to have had, and the missing ones are loaded again. The state
+// says so before the folder gets its new id, so a stop in between is a loss again.
+func (e *Engine) checkFolder() error {
+	marker := e.disk.full(markerName)
+	raw, err := os.ReadFile(marker)
+	if err != nil && !missing(err) {
+		return fmt.Errorf("projectsync: %w", err)
+	}
+	id := string(raw)
+	if e.st.Folder == "" {
+		e.st.Folder = id // the state is new
+	}
+	if id != "" && id == e.st.Folder {
+		e.noteLost()
+		return nil
+	}
+	if e.st.Folder != "" {
+		e.st.Head = ""
+		for _, p := range e.tracked() {
+			f := e.st.Files[p]
+			v, known := e.disk.version(p)
+			switch {
+			case f.Large, known && f.had(v):
+			case known && v == "":
+				none := ""
+				*f = fileState{Base: f.Base, Drop: &none}
+			default:
+				*f = fileState{} // if the server has one too, both added it
+			}
+		}
+	}
+	e.st.Folder = rand.Text()
+	if err := e.save(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(e.disk.root, 0o755); err != nil {
+		return fmt.Errorf("projectsync: %w", err)
+	}
+	tmp, err := writeTemp(e.disk.root, []byte(e.st.Folder), 0o644)
+	if err == nil {
+		err = os.Rename(tmp, marker)
+	}
+	if err != nil {
+		return fmt.Errorf("projectsync: %w", err)
 	}
 	return nil
 }

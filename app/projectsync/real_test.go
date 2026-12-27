@@ -159,6 +159,7 @@ func TestReal(t *testing.T) {
 	s.step("09_signed_out", real.testSignedOut)
 	s.step("10_a_large_send", real.testLarge)
 	s.step("11_both_at_work", real.testRunning)
+	s.step("12_a_lost_folder", real.testLost)
 }
 
 // testLoad sends and loads a project of 600 files, as many as a grown one has.
@@ -494,6 +495,41 @@ func (s real) testReader() {
 	if err := eli.e.DiscardDraft(bg); err != nil {
 		s.t.Error(err)
 	}
+}
+
+// testLost loses the folder and then the state file, with a save in between and no
+// server in reach (TestLostFolder_AnyOrder has all the other ways).
+func (s real) testLost() {
+	s.t.Parallel()
+	c := s.person("emma", berths, "").open()
+	c.change(berthsPage, "Two at the pier", "Three at the pier")
+	c.flush()
+	draft := c.e.Status().Draft
+	before := string(s.git("rev-parse", "garnish-draft/"+draft))
+	c.close()
+	c.loseFolder()
+	c.failing("List")
+	c.open()
+	c.write(berthsPage, "package pages\n")
+	c.close()
+	c.cutState()
+	c.failing("")
+	c.open()
+	var unsent *UnsentError
+	if err := c.e.Flush(bg); !errors.As(err, &unsent) || len(unsent.Files) != 1 || unsent.Files[0].Path != berthsPage {
+		s.t.Fatalf("Flush = %v, want the page in a conflict", err)
+	}
+	if now := string(s.git("rev-parse", "garnish-draft/"+draft)); now != before {
+		s.t.Fatal("something was sent")
+	}
+	if n := len(c.e.Status().Missing); n != 0 || len(c.files()) < 4 {
+		s.t.Errorf("%d missing, %d files", n, len(c.files()))
+	}
+	s.want(c.e.Resolve(bg, berthsPage, Theirs), nil, "taking the server's")
+	if !strings.Contains(c.files()[berthsPage], "Three at the pier") || !c.e.Status().Saved() {
+		s.t.Errorf("status = %+v", c.e.Status())
+	}
+	s.want(c.e.DiscardDraft(bg), nil, "discarding")
 }
 
 func (s real) testSignedOut() {

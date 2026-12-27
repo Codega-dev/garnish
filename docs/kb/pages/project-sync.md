@@ -34,15 +34,25 @@ that person chose so.
 - **Merges can break a file without a clash.** A merged `.go` file must parse
   and declare no name twice, and JSON must stay JSON, or it is a conflict.
   Bytes that are not text are never merged.
-- **Missing files are suspicious in numbers.** An empty folder at opening is
-  loaded again. Later, when all files are gone or ten and more than half, they
-  wait in `Status.Missing` until `ResolveMissing` says which it was. Files that
-  only moved do not count.
+- **A folder can be lost**, with the program running or not. `.projectsync-folder`
+  in `Config.Root` holds an id that the state file has too. When it is gone or
+  another one, nothing is known of where a file came from: what is missing is
+  loaded again without a question, and a file that was written since under the
+  name of one on the server is a conflict ("both added"), never a change of it.
+- **Files missing in numbers are suspicious** when the folder is the same: ten and
+  more than half, or two and nothing else is as it was. They wait in
+  `Status.Missing` until `ResolveMissing` says which it was, whatever is written
+  meanwhile. Files that only moved do not count.
+- **The state file has a backup, one step old.** What says that a file is absent
+  goes into both at once. Else a damaged state file would bring back a base that
+  the file now in that place was not made from.
 - **A send may be several commits.** One message to the plugin holds 8 MiB,
   and it stages files one by one within 30 s, so a larger set of changes, or more
   than 200 files, goes in parts, in an order that leaves the draft
   usable after each. The rest stays in `Status.Waiting`, and Publish starts
   only after the last one.
+- **A moved file leaves its old place last.** While the file cannot be sent where
+  it went (it is in a conflict there), its removal waits too.
 - **`.gitignore` counts.** The server refuses a new file the repository
   ignores, and the whole commit with it. So such files stay here and are listed
   in `Status.Ignored`. The `.gitignore` files above the project are loaded for
@@ -72,11 +82,12 @@ that person chose so.
 
 `go test ./app/projectsync` plays random histories: several people on shared
 drafts, saves at every moment of a call, lost and late requests, stops
-anywhere. Every line written has its own mark, and every mark must be there in
+anywhere. `TestRandomLosses` does it on machines that keep losing the folder and
+the state file. Every line written has its own mark, and every mark must be there in
 the end unless somebody removed it. A change to the engine is trusted after
 more of them than the default:
 
-    go test ./app/projectsync -run Random -timeout 60m -projectsync.seeds 2000
+    go test ./app/projectsync -run 'Random(Histories|Losses)$' -timeout 60m -projectsync.seeds 2000
 
 A failure names its seed. Play it again with `-projectsync.from SEED
 -projectsync.seeds 1 -projectsync.mark MARK` to see where the lost mark was

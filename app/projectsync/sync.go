@@ -228,7 +228,8 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 	for _, f := range all.Files {
 		main[f.Path] = f.Version
 	}
-	unsent := len(e.changes().waiting) > 0
+	here := e.changes()
+	unsent := len(here.waiting) > len(here.missing)
 	// The server does not say what became of a draft. It was published if the main
 	// version has left behind every version the draft replaced. If it even has one
 	// of the draft's, then where it differs somebody chose so when publishing.
@@ -262,7 +263,7 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 			*f = fileState{Base: m.Old, Drop: &none}
 			continue
 		}
-		*f = fileState{Base: m.Old, Gone: m.New == "", Drop: f.Drop}
+		*f = fileState{Base: m.Old, Gone: m.New == "", Drop: f.Drop, Lost: f.Lost}
 	}
 	e.follow("")
 	if !published && !unsent {
@@ -348,6 +349,13 @@ func (e *Engine) reconcile(ctx context.Context, l *listing) error {
 			// one: both added it.
 			*f = fileState{}
 		}
+		if f.Lost && v == "" {
+			if s.Version == "" {
+				*f = fileState{}
+			}
+			level = level && f.Base == s.Version
+			continue // the person is asked, whatever the server has
+		}
 		if f.Drop != nil {
 			if *f.Drop == v && v != s.Version {
 				take(p, v, s)
@@ -361,7 +369,7 @@ func (e *Engine) reconcile(ctx context.Context, l *listing) error {
 		if f.Conflict == nil && slices.Contains(f.Sent, s.Version) && s.Version != f.Base {
 			// Sent from here, though the answer was lost: the local file goes on
 			// from it.
-			*f = fileState{Base: s.Version}
+			*f = fileState{Base: s.Version, Gone: f.Gone}
 		}
 		switch {
 		case v == s.Version:
@@ -610,7 +618,9 @@ func (e *Engine) sendAll(ctx context.Context) error {
 			}
 		}
 		// What a pull could not bring level is not sent.
-		c.send = slices.DeleteFunc(c.send, func(ch change) bool { return e.server[ch.path].Version != ch.base })
+		c.send = slices.DeleteFunc(c.send, func(ch change) bool {
+			return e.server[ch.path].Version != ch.base || e.fileOf(ch.path).Drop != nil
+		})
 		if len(c.send) == 0 {
 			break
 		}
@@ -636,10 +646,20 @@ func (e *Engine) sendAll(ctx context.Context) error {
 			return err
 		}
 	}
-	if e.st.Draft != "" && e.st.Head == "" {
+	if e.st.Head == "" && (e.st.Draft != "" || e.lacks()) {
 		return e.pull(ctx, true)
 	}
 	return nil
+}
+
+// lacks reports whether files are to be loaded again.
+func (e *Engine) lacks() bool {
+	for _, f := range e.st.Files {
+		if f.Drop != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // sendPart sends one commit. of is how many files wait in all. exact demands

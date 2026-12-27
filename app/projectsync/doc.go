@@ -38,4 +38,7 @@
 // so a stop at any moment, and an answer that never came, are understood later.
 // **invariant:** an empty or missing folder is never read as "delete
 // everything", see Status.Missing.
+// **invariant:** a file that was written after the folder was lost, or in the place
+// of one in Status.Missing, has no base: it is a conflict with the server's, never
+// a new version of it. Both state files know of a loss before the engine goes on.
 package projectsync
