@@ -1015,6 +1015,9 @@ func (p *person) step() {
 	case 8, 9:
 		p.against()
 		return
+	case 13, 14:
+		p.forgotten()
+		return
 	case 10, 11, 12:
 		p.insists()
 		return
@@ -1638,6 +1641,39 @@ func (p *person) undo(f, now, was string) {
 		p.put(f, was)
 	}
 	p.w.log("%s: takes it back in %s", p.name, f)
+}
+
+// forgotten has somebody else discard the draft that p works in. They are told so, and mostly
+// leave without a word about what is to become of it.
+func (p *person) forgotten() {
+	w := p.w
+	w.steady, w.calm = true, true // nobody types: that would keep q from it
+	defer func() { w.steady, w.calm = false, false }()
+	q := w.people[w.rnd.Intn(len(w.people))]
+	d := p.e.st.Draft
+	if q == p || q.e == nil || q.stopped != nil || d == "" {
+		return
+	}
+	for _, o := range []*person{p, q} { // with work of their own that waits, neither gets there
+		clear(o.tabs)
+		if o.resolve(); o.stopped == nil {
+			w.log("%s: flush: %v", o.name, o.e.Flush(bg))
+		}
+	}
+	if p.stopped == nil && q.stopped == nil && p.e.st.Draft == d && (q.e.st.Draft == d || q.switchTo(d) == nil) {
+		w.log("%s: discards %s of %s: %v", q.name, d, p.name, q.discard())
+	}
+	if q.stopped != nil {
+		q.start()
+	}
+	if p.stopped != nil {
+		return
+	}
+	w.log("%s: pull: %v", p.name, p.e.Pull(bg))
+	w.calm = false
+	if p.stopped == nil && p.e.Status().Held != nil && w.rnd.Intn(4) > 0 {
+		p.signOut()
+	}
 }
 
 // against deletes a file that somebody changes in the main version meanwhile, stands by

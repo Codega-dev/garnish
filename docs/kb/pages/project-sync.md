@@ -187,7 +187,7 @@ before their answer comes, commits that are asked for again while the first requ
 way, logs that are cut short, stops
 anywhere, files and folders of one name, moved files that the main version has changed or
 moved too, somebody else's work between a question and its answer, ignored files, signing
-out the way `serverproject.Host` does it, a disk that cannot be read or goes back to an older
+out the way `serverproject.Host` does it, also right after somebody has discarded the draft, a disk that cannot be read or goes back to an older
 moment. `TestRandomLosses` does it on machines that keep losing the folder and
 the state file. Every line written has its own mark, and four things must hold after every
 step: a mark that nobody removed is there; it is on the server, or some engine says that it
