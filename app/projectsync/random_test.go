@@ -865,10 +865,12 @@ func (p *person) resolve() {
 		switch {
 		case errors.Is(err, ErrChangedAgain), errors.Is(err, ErrNoConflict), errors.As(err, &busy):
 			// Nothing was given up.
-		case c.Main && p.w.repo.files(p.follows())[c.Path] != string(shown.Mine) &&
+		case c.Main && fakeOf(p.w.repo) != nil && p.w.repo.files(p.follows())[c.Path] != string(shown.Mine) &&
 			p.files()[c.Path] != string(shown.Mine):
 			// The draft's file is another one since that Publish, and what is here does not
-			// make it the same again: the next one asks again.
+			// make it the same again: the next one asks again. (With git it may also be a file
+			// that was moved, and that git has merged already. The draft never had that, and
+			// they have seen it.)
 		case side == Theirs:
 			p.giveUp(string(shown.Mine), string(shown.Theirs))
 			p.chosen(string(shown.Theirs))
