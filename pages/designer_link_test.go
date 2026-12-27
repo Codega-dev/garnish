@@ -287,9 +287,7 @@ func TestDesigner_StartDesignDialog(t *testing.T) {
 	if req.Name != "Home" || req.Brief != "a home" || req.Kind != "page" || req.File != "pages/home.glimmer.go" || req.Repo != strings.ToLower(filepath.Base(dir)) || !strings.Contains(req.Source, "package pages") {
 		t.Fatalf("request = %+v", req)
 	}
-	if d.linkStartDialog.IsOpen() {
-		t.Fatal("dialog stayed open after success")
-	}
+	testwait.UntilDo(t, 2*time.Second, "the dialog to close after success", d.drainUI, func() bool { return !d.linkStartDialog.IsOpen() })
 	// A dirty canvas is saved before the call, and a failed save files
 	// nothing: aim the canvas at a path saveDoc cannot write (its
 	// directory does not exist) and file that path.
