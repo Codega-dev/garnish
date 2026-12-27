@@ -326,6 +326,76 @@ func TestPublish_MovedFolder(t *testing.T) {
 	}
 }
 
+// Somebody else publishes the draft between the two steps of such a merge, and Ann has saved
+// something meanwhile. Publishing is not done before that is published too.
+func TestPublish_GoneBeforeTheMerge(t *testing.T) {
+	repo := newFakeRepo(takenShapes()[2].base)
+	ann := newClient(t, repo, "").open()
+	ann.move("d/n", "m", numbered("D", "8"))
+	ann.flush()
+	d := onlyDraft(t, repo)
+	repo.push("", map[string]string{"d/n": "", "d": "T d\n", "o": numbered("T", "8")})
+	asked := 0
+	ann.remote.fault = func(method string) fault {
+		if method == "Publish" {
+			if asked++; asked == 2 {
+				ann.write("k", "saved meanwhile\n")
+				if a, err := repo.publish(d, repo.drafts[d]); err != nil || a.Status != Published {
+					t.Error(a, err)
+				}
+			}
+		}
+		return fine
+	}
+	err := ann.e.Publish(bg, "")
+	got := repo.files("")
+	if s := ann.e.Status(); err != nil || asked < 2 || !s.Saved() || got["k"] != "saved meanwhile\n" {
+		t.Errorf("Publish = %v after %d tries, %+v, main %v", err, asked, s, got)
+	}
+	if got["m"] != numbered("D", "8") || got["o"] != numbered("T", "8") || got["d"] != "T d\n" || got["d/n"] != "" {
+		t.Errorf("main %v", got)
+	}
+}
+
+// The connection goes when the file is put back, or when the draft is published right after. The
+// file is in no draft and no main version for good.
+func TestPublish_LostWhilePuttingBack(t *testing.T) {
+	for _, f := range []fault{lostAsked, lostAnswer} {
+		for at, method := range map[int]string{1: "Commit", 2: "Publish"} {
+			repo := newFakeRepo(takenShapes()[2].base)
+			ann := newClient(t, repo, "").open()
+			ann.move("d/n", "m", numbered("D", "8"))
+			ann.flush()
+			repo.push("", map[string]string{"d/n": "", "d": "T d\n", "o": numbered("T", "8")})
+			n := 0
+			ann.remote.fault = func(m string) fault {
+				if m == method {
+					if n++; n == at {
+						return f
+					}
+				}
+				return fine
+			}
+			if err := ann.e.Publish(bg, ""); !errors.Is(err, ErrOffline) {
+				t.Fatalf("fault %v at %s: %v", f, method, err)
+			}
+			ann.open()
+			ann.flush()
+			for _, d := range append(repo.ids(), "") {
+				if text, there := repo.files(d)["d/n"]; there {
+					t.Errorf("fault %v at %s: %q has the file again: %q", f, method, d, text)
+				}
+			}
+			if len(repo.ids()) > 0 { // else that try got through
+				if err := ann.e.Publish(bg, ""); err != nil {
+					t.Fatalf("fault %v at %s: %v", f, method, err)
+				}
+			}
+			same(t, "main", repo.files(""), takenShapes()[2].want)
+		}
+	}
+}
+
 // Which file of a side is meant by what git has at a path.
 func TestOwnVersion(t *testing.T) {
 	own := map[string]string{"p": "1", "a/x": "2", "c/x": "3", "f/x": "8", "a/y": "4", "d/y": "4", "a/z": "5", "e/z": "6"}

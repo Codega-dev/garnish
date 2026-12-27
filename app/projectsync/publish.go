@@ -29,6 +29,7 @@ func (e *Engine) Publish(ctx context.Context, message string) error {
 					return err
 				}
 			}
+			room = false
 			if e.st.Draft == "" {
 				if had != "" {
 					return nil // the last try got through though its answer did not
@@ -73,7 +74,7 @@ func (e *Engine) Publish(ctx context.Context, message string) error {
 					continue
 				}
 			}
-			e.st.Head, room = "", false
+			e.st.Head = ""
 		}
 		return &RemoteError{Op: "git.publish", Kind: ErrOffline, Message: "the draft changes all the time"}
 	})
