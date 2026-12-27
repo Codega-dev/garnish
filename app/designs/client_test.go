@@ -119,6 +119,87 @@ func TestBundleDecodesBriefChanged(t *testing.T) {
 	}
 }
 
+func TestFilePostsToDesignFile(t *testing.T) {
+	f := &fakeCaller{reply: `{"ok":true,"ticketId":"D1"}`}
+	id, err := New(f).File(context.Background(), FileRequest{
+		Name: "stat-tile", Kind: "widget", Repo: "garnish", Brief: "b", Project: "garnish", File: "widgets/x.glimmer.go", Source: "src",
+	})
+	if err != nil || id != "D1" {
+		t.Fatalf("File = %q, %v", id, err)
+	}
+	if f.handler != "mci.design.file" {
+		t.Fatalf("handler = %q", f.handler)
+	}
+	raw, err := json.Marshal(f.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"name": "stat-tile", "kind": "widget", "repo": "garnish", "brief": "b", "project": "garnish", "file": "widgets/x.glimmer.go", "source": "src"}
+	if len(m) != len(want) {
+		t.Fatalf("body keys = %v, want exactly %v", m, want)
+	}
+	for k, v := range want {
+		if m[k] != v {
+			t.Fatalf("body[%q] = %v, want %q", k, m[k], v)
+		}
+	}
+	f.reply = `{"ok":false,"error":"refused: no file"}`
+	if _, err := New(f).File(context.Background(), FileRequest{}); err == nil || !strings.Contains(err.Error(), "refused: no file") {
+		t.Fatalf("refusal err = %v, want its error text", err)
+	}
+}
+
+func TestForFileQueryAndByID(t *testing.T) {
+	g := &fakeGraphQL{reply: `{"designs":[{"id":"D2","name":"x","designKind":"page","repo":"garnish","file":"pages/x.glimmer.go","updatedAt":"2026-12-01T00:00:00Z","state":{"name":"designing"}}]}`}
+	c := New(&fakeCaller{}).WithGraphQL(g)
+	rows, err := c.ForFile(context.Background(), "garnish", "pages/x.glimmer.go")
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("ForFile = %+v, %v", rows, err)
+	}
+	if rows[0].ID != "D2" || rows[0].State != "designing" || rows[0].Kind != "page" || rows[0].File != "pages/x.glimmer.go" || rows[0].UpdatedAt.IsZero() {
+		t.Fatalf("row = %+v", rows[0])
+	}
+	for _, want := range []string{"repo:{_eq:$repo}", "file:{_eq:$file}", "file", "state { name }", "direction:DESC"} {
+		if !strings.Contains(g.document, want) {
+			t.Fatalf("document %q missing %q", g.document, want)
+		}
+	}
+	if g.vars["repo"] != "garnish" || g.vars["file"] != "pages/x.glimmer.go" {
+		t.Fatalf("vars = %v", g.vars)
+	}
+	one, err := c.ByID(context.Background(), "D2")
+	if err != nil || one.ID != "D2" || one.State != "designing" {
+		t.Fatalf("ByID = %+v, %v", one, err)
+	}
+	if err := func() error {
+		_, e := New(&fakeCaller{}).ForFile(context.Background(), "r", "f")
+		return e
+	}(); err == nil {
+		t.Fatal("ForFile with no GraphQL runner must fail")
+	}
+	if _, err := New(&fakeCaller{}).ByID(context.Background(), "D2"); err == nil {
+		t.Fatal("ByID with no GraphQL runner must fail")
+	}
+	var nilClient *Client
+	if _, err := nilClient.ForFile(context.Background(), "r", "f"); err == nil {
+		t.Fatal("nil client ForFile must fail")
+	}
+	if _, err := nilClient.ByID(context.Background(), "D2"); err == nil {
+		t.Fatal("nil client ByID must fail")
+	}
+}
+
+func TestBundleReadsFile(t *testing.T) {
+	b, err := DecodeBundle(json.RawMessage(`{"ok":true,"ticketId":"T1","file":"cards/x.glimmer.go"}`))
+	if err != nil || b.File != "cards/x.glimmer.go" {
+		t.Fatalf("bundle = %+v, %v", b, err)
+	}
+}
+
 // Revise may carry an empty text: the round then takes the open notes or
 // the changed brief.
 func TestReviseSendsEmptyText(t *testing.T) {

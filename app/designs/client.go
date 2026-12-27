@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"strings"
+	"time"
 
 	"example.com/garnish/app/pagedesign"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -17,6 +18,7 @@ const (
 	HandlerBundle  = "mci.design.bundle"
 	HandlerRevise  = "mci.design.revise"
 	HandlerApprove = "mci.design.approve"
+	HandlerFile    = "mci.design.file"
 )
 
 // Kinds a design can be filed as.
@@ -85,6 +87,7 @@ type Bundle struct {
 	Name          string
 	Kind          string
 	Repo          string
+	File          string
 	State         string
 	CanvasURL     string
 	Boards        []Board
@@ -132,6 +135,7 @@ type wireBundle struct {
 	Name          string                  `json:"name"`
 	Kind          string                  `json:"kind"`
 	Repo          string                  `json:"repo"`
+	File          string                  `json:"file"`
 	State         string                  `json:"state"`
 	CanvasURL     string                  `json:"canvas_url"`
 	Boards        []wireBoard             `json:"boards"`
@@ -188,7 +192,7 @@ func DecodeBundle(raw json.RawMessage) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("designs: %s: %w", HandlerBundle, err)
 	}
 	b := Bundle{
-		TicketID: w.TicketID, Name: w.Name, Kind: w.Kind, Repo: w.Repo, State: w.State,
+		TicketID: w.TicketID, Name: w.Name, Kind: w.Kind, Repo: w.Repo, File: w.File, State: w.State,
 		CanvasURL: w.CanvasURL, Anatomy: w.Anatomy,
 		Questions: Lines(w.Questions), Decisions: Lines(w.Decisions), Gaps: Lines(w.Gaps),
 		Exports: Lines(w.Exports), Annotations: w.Annotations, Description: w.Description,
@@ -227,6 +231,122 @@ func (c *Client) Revise(ctx context.Context, ticketID, text, picked string) (str
 // ticket's new state.
 func (c *Client) Approve(ctx context.Context, ticketID string) (string, error) {
 	return c.stateReply(ctx, HandlerApprove, map[string]any{"ticketId": ticketID})
+}
+
+// FileRequest files a design for an existing file: mci.design.file.
+type FileRequest struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Repo    string `json:"repo"`
+	Brief   string `json:"brief"`
+	Project string `json:"project"`
+	File    string `json:"file"`
+	Source  string `json:"source"`
+}
+
+// File files a design for an existing file, in review, with no round: it
+// returns the new ticket id. A reply with ok false returns its error text.
+func (c *Client) File(ctx context.Context, req FileRequest) (ticketID string, err error) {
+	raw, err := c.call(ctx, HandlerFile, req)
+	if err != nil {
+		return "", err
+	}
+	var resp struct {
+		OK       bool   `json:"ok"`
+		Error    string `json:"error"`
+		TicketID string `json:"ticketId"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", fmt.Errorf("designs: %s: %w", HandlerFile, err)
+	}
+	if !resp.OK {
+		return "", fmt.Errorf("%s", strings.TrimSpace(resp.Error))
+	}
+	return resp.TicketID, nil
+}
+
+// FileDesign is one Designs ticket as the file link bar reads it.
+type FileDesign struct {
+	ID        string
+	Name      string
+	Kind      string
+	State     string
+	Repo      string
+	File      string
+	UpdatedAt time.Time
+}
+
+const QueryForFile = `query($repo:String!, $file:String!){ designs(filter:{repo:{_eq:$repo}, file:{_eq:$file}}, orderBy:[{field:UPDATED_AT, direction:DESC}]) { id name designKind repo file updatedAt state { name } } }`
+
+const QueryByID = `query($id:ID!){ designs(filter:{id:{_eq:$id}}) { id name designKind repo file updatedAt state { name } } }`
+
+type fileDesignRow struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"designKind"`
+	Repo      string `json:"repo"`
+	File      string `json:"file"`
+	UpdatedAt string `json:"updatedAt"`
+	State     *struct {
+		Name string `json:"name"`
+	} `json:"state"`
+}
+
+func decodeFileDesigns(raw json.RawMessage, key string) ([]FileDesign, error) {
+	var resp struct {
+		Designs []fileDesignRow `json:"designs"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("designs: %s: %w", key, err)
+	}
+	out := make([]FileDesign, 0, len(resp.Designs))
+	for _, r := range resp.Designs {
+		d := FileDesign{ID: r.ID, Name: r.Name, Kind: r.Kind, Repo: r.Repo, File: r.File}
+		if r.State != nil {
+			d.State = r.State.Name
+		}
+		if r.UpdatedAt != "" {
+			if t, err := time.Parse(time.RFC3339, r.UpdatedAt); err == nil {
+				d.UpdatedAt = t
+			}
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// ForFile reads the Designs tickets whose repo and file equal the arguments,
+// newest updatedAt first, with the state's name. A client with no GraphQL
+// runner fails instead of panicking.
+func (c *Client) ForFile(ctx context.Context, repo, file string) ([]FileDesign, error) {
+	if c == nil || c.GraphQL == nil {
+		return nil, fmt.Errorf("designs: no GraphQL transport")
+	}
+	raw, err := c.GraphQL.Execute(ctx, QueryForFile, map[string]any{"repo": repo, "file": file})
+	if err != nil {
+		return nil, fmt.Errorf("designs: designs: %w", err)
+	}
+	return decodeFileDesigns(raw, "designs")
+}
+
+// ByID reads one design by ticket id, with the state's name. A client with
+// no GraphQL runner fails instead of panicking.
+func (c *Client) ByID(ctx context.Context, ticketID string) (FileDesign, error) {
+	if c == nil || c.GraphQL == nil {
+		return FileDesign{}, fmt.Errorf("designs: no GraphQL transport")
+	}
+	raw, err := c.GraphQL.Execute(ctx, QueryByID, map[string]any{"id": ticketID})
+	if err != nil {
+		return FileDesign{}, fmt.Errorf("designs: designs: %w", err)
+	}
+	rows, err := decodeFileDesigns(raw, "designs")
+	if err != nil {
+		return FileDesign{}, err
+	}
+	if len(rows) == 0 {
+		return FileDesign{}, fmt.Errorf("designs: no design %s", ticketID)
+	}
+	return rows[0], nil
 }
 
 // MutationSaveBrief writes a Designs row's description: the design's brief.
