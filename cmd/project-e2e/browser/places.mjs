@@ -1,34 +1,44 @@
 // Where things are in the app, in a window of 1280x800: the only file to change when a
-// button moves. A place is [x, y]; null is one that nobody has looked up yet, and the
-// steps that need it are left out and say so. To look one up: run project-e2e with -keep
-// and -shots, and read it off the pictures.
+// button moves. A place is [x, y]. To look one up: run project-e2e with -keep and -shots,
+// and read it off the pictures.
 export const places = {
+  signIn: [640, 375], // on the app's own page to sign in
+  account: [1241, 36], // opens the menu with signOut
+  signOut: [1203, 134],
+
   // The rail.
   designer: [48, 80],
-  account: null, // opens the menu with signOut
-  signOut: null,
+  theme: [48, 350],
 
-  // Projects.
-  openProject: null, // opens the list of the server's projects
-  projectBerths: null, // the first in that list
-  projectTides: null, // the second
-  projectOpen: null, // the button that opens the chosen one; same as the project when a click is enough
-  draftFirst: null, // the newest draft in that list
-  newProject: null,
-  newProjectName: null, // its field
-  newProjectCreate: null,
+  // Projects. The dialog that opens them has its list below the version.
+  openProject: [192, 36], // opens it, while no project is open
+  version: [640, 255],
+  draftFirst: [640, 339], // the newest draft in the list of versions, below the main one
+  projectBerths: [440, 303], // the first in the list of projects
+  projectTides: [440, 343], // the second
+  projectOpen: [876, 599],
+  newProject: [414, 599],
+  newProjectName: [640, 369], // its field
+  newProjectCreate: [426, 566],
 
-  // The status beside the project's name, its menu and what it asks.
-  status: null,
-  publish: null,
-  publishOK: null,
-  conflictMine: null, // takes one's own version of the first conflict
+  // The status beside the project's name, its menu and what it asks. A menu that begins
+  // with an explanation has its items further down.
+  status: [180, 36],
+  publish: [180, 108],
+  seeFiles: [180, 172],
+  publishOK: [876, 467],
+  discard: [180, 172], // Discard draft…, where every file is loaded (berths)
+  discardOK: [870, 448],
+  discardCancel: [784, 460], // with an error above it
+  settle: [180, 143], // Settle conflicts…
+  conflictMine: [1190, 652], // takes one's own version of the conflict that is shown
 
   // The seeded projects' first page on the canvas: three widgets below each other.
-  title: null, // "Tides today", "Free berths"
-  note: null, // "High water at noon", "Two at the pier"
-  button: null, // "Show the week", "Take one"
-  text: null, // the inspector's field with the selected widget's text
+  title: [374, 136], // "Tides today", "Free berths"
+  note: [374, 160], // "High water at noon", "Two at the pier"
+  button: [601, 196], // "Show the week", "Take one"
+  text: [1150, 306], // the inspector's field with a label's text
+  buttonText: [1150, 422], // and with a button's
 }
 
 /** at answers a place. */

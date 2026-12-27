@@ -421,9 +421,17 @@ func TestServerProject_EditsWhileItCloses(t *testing.T) {
 		d.Close()
 	}
 	w.save()
+	w.d.canvas.SelectNode(homeLabel)
+	asksForOne := core.FindByID(w.d.inspectorChrome, "selectAWidget").Base()
+	if w.d.refreshInspector(); asksForOne.IsVisible() {
+		t.Fatal("the inspector shows no label")
+	}
 	w.server.closeProject()
 	if w.d.projectRoot != "" || w.tabs() != 0 {
 		t.Error("the project can be edited while it closes")
+	}
+	if !asksForOne.IsVisible() {
+		t.Error("the inspector still shows a widget of the closed project")
 	}
 	w.untitled("Begun meanwhile")
 	w.until("the project to close", func() bool { return w.server.host.State().Project == nil && w.server.cancel == nil })

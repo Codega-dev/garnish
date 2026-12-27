@@ -1,23 +1,22 @@
 // The web app on a real omni server, in numbered steps: node steps.mjs [pattern]. Each
 // step has browsers and drafts of its own, so a few run at the same time.
 import assert from 'node:assert/strict'
-import { edit, files, local, openProject, projects, publish, save, sent, signOut, stored } from './app.mjs'
-import { click, control, drafts, drawn, file, launch, log, open, origin, person, plugin, press, server, shot, signInAt, still, until } from './lib.mjs'
-import { at as place, places } from './places.mjs'
+import { edit, files, local, openProject, projects, publish, published, save, saveKey, sent, signedIn, signIn, signOut, stored } from './app.mjs'
+import { account, answered, askCorp, click, control, drafts, drawn, file, git, keeps, launch, log, open, origin, person, plugin, server, shot, signInAt, still, until } from './lib.mjs'
+import { at as place } from './places.mjs'
 
 const pattern = new RegExp(process.argv[2] ?? '.')
 const browser = await launch()
 const steps = []
 // What this server refuses somebody who is no operator and has no chat, of all the app asks.
 const REFUSED = ['401 /authorize', '404 /schema/fragments', '401 /schema/describe', '403 /plugin/chat.conversations.import']
-/** step adds one: needs are the places it clicks at, and one that is alone runs after the others. */
-const step = (name, needs, run, { alone = false } = {}) => { if (pattern.test(name)) steps.push({ name, needs, run, alone }) }
+/** step adds one. One that is alone runs after the others: it publishes, or needs the newest draft. */
+const step = (name, run, { alone = false } = {}) => { if (pattern.test(name)) steps.push({ name, run, alone }) }
 const AT_ONCE = 4 // a page takes a second of all the machine's cores to start
 
-step('01 signing in, under the policy', [], async at => {
+step('01 signing in, under the policy', async at => {
   const eli = await at.person()
-  // The page asks for Google, which the test's server does not have; its provider is called corp.
-  await eli.route('**/auth/google/login*', r => r.continue({ url: r.request().url().replace('/auth/google/', '/auth/corp/') }))
+  await askCorp(eli)
   const page = await eli.newPage()
   const asked = []
   page.on('request', r => asked.push(r.url()))
@@ -35,7 +34,7 @@ step('01 signing in, under the policy', [], async at => {
   at.fine(eli)
 })
 
-step('02 a reader starts, and starts again', [], async at => {
+step('02 a reader starts, and starts again', async at => {
   const rita = await at.person('rita')
   const page = await open(rita)
   await still(page, '02-reader')
@@ -49,10 +48,9 @@ step('02 a reader starts, and starts again', [], async at => {
 // it, so a step finds its own draft among those of the others.
 const { tides, berths } = projects
 const mark = Date.now().toString(36)
-const TIDES = ['openProject', 'projectTides', 'projectOpen', 'text'], BERTHS = ['openProject', 'projectBerths', 'projectOpen', 'text']
 const word = (at, text) => `${text} ${mark}${at.name}`
 
-step('03 opening, editing, saving, and the commit', [...TIDES, 'title'], async at => {
+step('03 opening, editing, saving, and the commit', async at => {
   const eli = await at.person('eli')
   const page = await open(eli)
   await openProject(page, tides)
@@ -80,13 +78,13 @@ step('03 opening, editing, saving, and the commit', [...TIDES, 'title'], async a
   at.fine(eli)
 })
 
-step('04 closing the tab right after saving', [...BERTHS, 'note'], async at => {
+step('04 closing the tab right after saving', async at => {
   const eli = await at.person('eli')
   let page = await open(eli)
   await openProject(page, berths)
   const text = word(at, 'Closed')
   await edit(page, 'note', text)
-  await press(page, 'ControlOrMeta+s')
+  await saveKey(page)
   let asked = false
   page.on('dialog', d => { asked = true; return d.accept() })
   await Promise.all([page.waitForEvent('close'), page.close({ runBeforeUnload: true })])
@@ -98,7 +96,7 @@ step('04 closing the tab right after saving', [...BERTHS, 'note'], async at => {
   at.fine(eli)
 })
 
-step('05 offline, a reload, and online again', [...TIDES, 'title', 'note'], async at => {
+step('05 offline, a reload, and online again', async at => {
   const eli = await at.person('eli')
   const page = await open(eli)
   await openProject(page, tides)
@@ -132,7 +130,7 @@ step('05 offline, a reload, and online again', [...TIDES, 'title', 'note'], asyn
   await still(page, '05-online')
 })
 
-step('06 two people in one draft', [...BERTHS, 'draftFirst', 'title', 'note', 'button', 'status', 'conflictMine'], async at => {
+step('06 two people in one draft', async at => {
   const [eli, emma] = await Promise.all([at.person('eli'), at.person('emma')])
   const [a, b] = await Promise.all([open(eli), open(emma)])
   await openProject(a, berths)
@@ -153,12 +151,16 @@ step('06 two people in one draft', [...BERTHS, 'draftFirst', 'title', 'note', 'b
   await save(a, berths, theirs)
   assert.equal(await sent(berths, theirs), draft)
   await save(b, berths, mine)
-  await b.waitForTimeout(5000)
+  await b.waitForTimeout(6000)
+  await answered(b) // the menu is another one while it sends
   await still(b, '06-conflict')
   assert.ok(file(draft, berths.page).includes(theirs), 'the conflict was sent')
   assert.ok((await local(b, berths.page)).includes(mine), "emma's text is gone")
   await click(b, place('status'))
   await still(b, '06-conflict-menu')
+  await click(b, place('settle'))
+  await answered(b)
+  await still(b, '06-conflict-shown')
   await click(b, place('conflictMine'))
   assert.equal(await sent(berths, mine), draft)
   await until("emma's choice at eli's", async () => (await local(a, berths.page))?.includes(mine), 90_000)
@@ -166,7 +168,7 @@ step('06 two people in one draft', [...BERTHS, 'draftFirst', 'title', 'note', 'b
   at.fine(emma)
 }, { alone: true }) // it opens the newest draft
 
-step('07 a second tab', [...TIDES, 'title'], async at => {
+step('07 a second tab', async at => {
   const eli = await at.person('eli')
   const first = await open(eli)
   await openProject(first, tides)
@@ -174,6 +176,7 @@ step('07 a second tab', [...TIDES, 'title'], async at => {
   await second.waitForTimeout(3000)
   await still(second, '07-second-tab')
   assert.deepEqual(await files(second), {}, 'both tabs have the repository')
+  await first.bringToFront()
   const text = word(at, 'First tab')
   await edit(first, 'title', text)
   await save(first, tides, text)
@@ -186,83 +189,280 @@ step('07 a second tab', [...TIDES, 'title'], async at => {
   at.fine(eli)
 })
 
-step('08 a reader is told', [...BERTHS, 'title'], async at => {
+step('08 a reader is told', async at => {
   const rita = await at.person('rita')
   const page = await open(rita)
   await openProject(page, berths)
   const text = word(at, 'Rita')
   await edit(page, 'title', text)
-  await press(page, 'ControlOrMeta+s')
+  await saveKey(page)
   await page.waitForTimeout(5000)
   await still(page, '08-reader')
   assert.ok(!drafts().some(d => file(d, berths.page)?.includes(text)))
   at.fine(rita, '403 /plugin/git.commit')
 })
 
-step('09 publishing', [...BERTHS, 'title', 'status', 'publish', 'publishOK'], async at => {
-  const emma = await at.person('emma')
-  const page = await open(emma)
-  await openProject(page, berths)
+step('09 publishing, seen by somebody else at once', async at => {
+  const [emma, eli] = await Promise.all([at.person('emma'), at.person('eli')])
+  const [page, other] = await Promise.all([open(emma), open(eli)])
+  await Promise.all([openProject(page, berths), openProject(other, berths)])
   const text = word(at, 'Published')
   await edit(page, 'title', text)
   await save(page, berths, text)
   const draft = await sent(berths, text)
-  await publish(page)
+  await still(page)
+  await click(page, place('status'))
+  await click(page, place('publish'))
+  await still(page, '09-asked')
+  await click(page, place('publishOK'))
   await until('the main version', () => file('', berths.page).includes(text))
+  // Without the event of the git plugin it would be the next look, after a minute.
+  await until("the change at eli's", async () => (await local(other, berths.page)).includes(text), 15_000)
   await until('the draft to go', () => !drafts().includes(draft))
   await still(page, '09-published')
+  await still(other, '09-seen')
   assert.ok((await control('GET', '/published', { path: 'guides/watch.md' })).includes('Keep the light.'), 'a page of the wiki changed')
   assert.equal((await plugin('rita', 'wiki.page', { path: 'guides/watch.md' })).status, 200)
   at.fine(emma)
-})
+  at.fine(eli)
+}, { alone: true })
 
-step('10 a new project', ['newProject', 'newProjectName', 'newProjectCreate'], async at => {
+step('10 a new project', async at => {
   const emma = await at.person('emma')
   const page = await open(emma)
+  await click(page, place('openProject'))
+  await answered(page)
   await click(page, place('newProject'))
   await still(page, '10-dialog')
   await click(page, place('newProjectName'))
   const name = `lights${mark}`
   await page.keyboard.type(name, { delay: 60 })
   await click(page, place('newProjectCreate'))
-  const draft = await until('the project in a draft', () => drafts().find(d => file(d, `projects/${name}/garnish.json`) ?? file(d, `${name}/garnish.json`)))
+  const draft = await until('the project in a draft', () => drafts().find(d => file(d, `${name}/garnish.json`)))
   await still(page, '10-new-project')
-  assert.equal(log(draft).at(-1)[0], server.people.emma.email)
+  assert.equal(log(draft).length, 1, 'the project came in parts')
+  assert.equal(log(draft)[0][0], server.people.emma.email)
+  assert.ok(file(draft, `${name}/pages/main_widget.glimmer.go`))
   at.fine(emma)
 })
 
-step('11 somebody else in the same browser', [...TIDES, 'title', 'account', 'signOut'], async at => {
+step('11 somebody else in the same browser', async at => {
   const shared = await at.person('eli')
-  await shared.route('**/auth/google/login*', r => r.continue({ url: r.request().url().replace('/auth/google/', '/auth/corp/') }))
+  await askCorp(shared)
   const page = await open(shared)
   await openProject(page, tides)
   const text = word(at, 'Private')
   await edit(page, 'title', text)
   await save(page, tides, text)
   await sent(tides, text)
+  await still(page)
+  assert.ok((await keeps(page, text)).length, 'keeps does not find what is there')
   await signOut(page)
-  await until('the key to go', () => page.evaluate(() => !localStorage.garnish_apikey).catch(() => false))
-  await shot(page, '11-signed-out')
-  await shared.clearCookies() // the provider would know them again
-  if (page.url().startsWith(origin)) await page.reload().catch(() => {})
-  await signInAt(page, 'emma')
-  await drawn(page)
+  await still(page, '11-signed-out')
+  assert.deepEqual(await keeps(page, text), [])
+  await signIn(page, 'emma')
   await still(page, '11-emma')
-  assert.ok(!JSON.stringify(await files(page)).includes(text), "emma's browser has eli's file")
+  assert.deepEqual(await files(page), {})
   await openProject(page, tides)
   assert.ok(!(await local(page, tides.page)).includes(text))
   at.fine(shared)
 })
 
-const began = Date.now()
-const failed = [], later = []
-async function carryOut({ name, needs, run }) {
-  const missing = needs.filter(n => !places[n])
-  if (missing.length) {
-    later.push(name)
-    console.log(`later ${name}: places.mjs does not say where these are: ${missing.join(', ')}`)
-    return
+step('12 the sign-in ends with an edit that is not saved', async at => {
+  const shared = await at.person()
+  await askCorp(shared)
+  const page = await shared.newPage()
+  await page.goto(origin + '/')
+  await signInAt(page, 'eli')
+  await drawn(page)
+  const key = (await account('eli', 'GET', '/auth/keys')).keys[0].id // the newest, of this sign-in
+  await openProject(page, berths)
+  const [mine, theirs] = ['Not saved', 'Emma was here'].map(w => word(at, w))
+  await edit(page, 'note', mine)
+  await still(page)
+  await account('eli', 'DELETE', `/auth/keys/${key}`)
+  await until('the end of the sign-in', async () => !await signedIn(page), 90_000)
+  await page.waitForTimeout(2000)
+  await still(page, '12-ended')
+  assert.ok((await keeps(page, mine)).some(p => p.endsWith('/edits.json')), 'the edit is not kept')
+  // Emma changes the same text for everybody. Of eli's work there is nothing to be seen.
+  await signIn(page, 'emma')
+  await still(page, '12-emma')
+  assert.deepEqual(await files(page), {})
+  await openProject(page, berths)
+  assert.ok(!(await local(page, berths.page)).includes(mine))
+  await edit(page, 'note', theirs)
+  await save(page, berths, theirs)
+  await published('emma', await sent(berths, theirs))
+  await still(page)
+  await signOut(page)
+  // Eli has it back as an edit, not saved, and is asked when saving it.
+  await signIn(page, 'eli')
+  await until('the project', () => local(page, berths.page))
+  await page.waitForTimeout(3000)
+  await still(page, '12-back')
+  assert.ok(!drafts().some(d => file(d, berths.page)?.includes(mine)), 'it was sent unsaved')
+  await saveKey(page)
+  await page.waitForTimeout(3000)
+  await still(page, '12-clash')
+  assert.ok(!(await local(page, berths.page)).includes(mine), 'it was saved over theirs')
+  await click(page, place('conflictMine'))
+  await sent(berths, mine)
+  await still(page, '12-kept')
+  // 502: the draft that emma's copy was on is published.
+  at.fine(shared, '401 /query', '401 /plugin/git.ls', '401 /plugin/git.drafts.list', '502 /plugin/git.ls', '502 /plugin/git.worktrees.changes')
+}, { alone: true })
+
+step('13 a link wins over the page that was in front', async at => {
+  const eli = await at.person('eli')
+  let page = await open(eli)
+  await openProject(page, tides)
+  await click(page, place('theme'))
+  await still(page, '13-theme')
+  const last = new URL(page.url()).hash
+  assert.ok(last && last !== '#/wiki', `the page has the address ${last}`)
+  const again = async (hash, name) => {
+    await stored(page)
+    await page.close()
+    page = await open(eli, { hash })
+    await until('the project', () => local(page, tides.page))
+    await page.waitForTimeout(2000)
+    await still(page, name)
+    return new URL(page.url()).hash
   }
+  assert.equal(await again('', '13-without-a-link'), last)
+  assert.equal(await again('#/wiki', '13-link'), '#/wiki')
+  at.fine(eli)
+})
+
+step('14 a draft that somebody else discarded', async at => {
+  const eli = await at.person('eli')
+  const page = await open(eli)
+  await openProject(page, tides)
+  const [saved, more] = ['Saved', 'Begun'].map(w => word(at, w))
+  await edit(page, 'title', saved)
+  await save(page, tides, saved)
+  const draft = await sent(tides, saved)
+  await still(page)
+  await edit(page, 'note', more)
+  assert.equal((await plugin('emma', 'git.worktrees.delete', { worktree: draft })).status, 200)
+  await page.waitForTimeout(65_000) // it looks once a minute
+  await still(page, '14-gone')
+  assert.ok(!drafts().some(d => file(d, tides.page)?.includes(saved)), 'the draft came back by itself')
+  await click(page, place('status'))
+  await still(page, '14-menu')
+  await page.keyboard.press('Escape', { delay: 120 })
+  await save(page, tides, more)
+  assert.ok(file(await sent(tides, more), tides.page).includes(saved), 'what had been saved is gone')
+  at.fine(eli, '502 /plugin/git.ls', '502 /plugin/git.worktrees.changes')
+})
+
+step('15 a draft that somebody else published', async at => {
+  const eli = await at.person('eli')
+  const page = await open(eli)
+  await openProject(page, berths)
+  const [saved, more] = ['Saved', 'Begun'].map(w => word(at, w))
+  await edit(page, 'title', saved)
+  await save(page, berths, saved)
+  const draft = await sent(berths, saved)
+  await still(page)
+  await edit(page, 'note', more)
+  await published('emma', draft)
+  await page.waitForTimeout(8000)
+  await still(page, '15-published')
+  assert.ok((await local(page, berths.page)).includes(saved))
+  await save(page, berths, more)
+  const next = await sent(berths, more)
+  assert.notEqual(next, draft)
+  assert.equal(git('diff', '--numstat', 'main', `garnish-draft/${next}`).trim(), `1\t1\t${berths.page}`)
+  at.fine(eli, '502 /plugin/git.ls', '502 /plugin/git.worktrees.changes')
+}, { alone: true })
+
+step('16 a variants file written by hand', async at => {
+  const eli = await at.person('eli')
+  const page = await open(eli)
+  await openProject(page, tides)
+  const path = 'projects/tides/pages/variants_gen.go', text = word(at, 'With variants')
+  await edit(page, 'title', text)
+  await save(page, tides, text)
+  const draft = await sent(tides, text)
+  assert.ok(file('', path).includes('Written by hand'))
+  assert.equal(file(draft, path), file('', path))
+  assert.equal(git('diff', '--name-only', `main...garnish-draft/${draft}`).trim(), tides.page)
+  at.fine(eli)
+})
+
+step('17 somebody without a role', async at => {
+  const olga = await at.person('olga')
+  const page = await open(olga)
+  await click(page, place('openProject'))
+  await answered(page)
+  await still(page, '17-no-role')
+  assert.deepEqual(await files(page), {})
+  at.fine(olga, '403 /plugin/git.ls', '403 /plugin/git.drafts.list', '403 /plugin/wiki.tree', '403 /plugin/wiki.page')
+})
+
+step('18 in the dark', async at => {
+  const eli = await at.person('eli', { dark: true })
+  await askCorp(eli)
+  const page = await open(eli)
+  await still(page, '18-start')
+  await openProject(page, tides, { shot: '18-open' })
+  const text = word(at, 'Dark')
+  await edit(page, 'title', text)
+  await still(page, '18-edited')
+  await save(page, tides, text)
+  await sent(tides, text)
+  await still(page)
+  await click(page, place('status'))
+  await still(page, '18-menu')
+  await click(page, place('publish'))
+  await still(page, '18-publish')
+  await page.keyboard.press('Escape', { delay: 120 })
+  await click(page, place('status'))
+  await click(page, place('seeFiles'))
+  await still(page, '18-files')
+  await page.keyboard.press('Escape', { delay: 120 })
+  await signOut(page)
+  await still(page, '18-signed-out')
+  at.fine(eli)
+})
+
+step('19 discarding a draft that somebody else just added to', async at => {
+  const eli = await at.person('eli')
+  const page = await open(eli)
+  await openProject(page, berths)
+  const text = word(at, 'Thrown away')
+  await edit(page, 'title', text)
+  await save(page, berths, text)
+  const draft = await sent(berths, text)
+  await still(page)
+  const ask = async () => { await click(page, place('status')); await click(page, place('discard')); await answered(page) }
+  await ask()
+  await still(page, '19-asked')
+  // What eli is shown is not all of the draft any more: nothing goes.
+  const more = await plugin('emma', 'git.commit', { worktree: draft, message: 'More', ops: [
+    { op: 'write', path: `${berths.folder}/docs/emma.md`, content_b64: Buffer.from('More\n').toString('base64'), expect_base: '' }] })
+  assert.equal(more.body.status, 'committed')
+  await click(page, place('discardOK'))
+  await answered(page)
+  await still(page, '19-refused')
+  assert.equal(file(draft, `${berths.folder}/docs/emma.md`), 'More\n')
+  // Shown all of it, eli may.
+  await click(page, place('discardCancel'))
+  await ask()
+  await still(page, '19-asked-again')
+  await click(page, place('discardOK'))
+  await until('the draft to go', () => !drafts().includes(draft))
+  await until('the main version in the browser', async () => !(await local(page, berths.page)).includes(text))
+  await still(page, '19-discarded')
+  assert.ok(!drafts().some(d => file(d, berths.page)?.includes(text)))
+  at.fine(eli, '502 /plugin/git.ls', '502 /plugin/git.worktrees.changes')
+})
+
+const began = Date.now()
+const failed = []
+async function carryOut({ name, run }) {
   const contexts = [], start = Date.now()
   const at = {
     name: name.slice(0, 2),
@@ -291,5 +491,5 @@ const together = steps.filter(s => !s.alone)
 await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (together.length) await carryOut(together.shift()) }))
 for (const s of steps.filter(s => s.alone)) await carryOut(s)
 await browser.close()
-console.log(`${steps.length - failed.length - later.length} of ${steps.length} steps passed, ${failed.length} failed, ${later.length} wait for their places, in ${((Date.now() - began) / 1000).toFixed(1)}s`)
+console.log(`${steps.length - failed.length} of ${steps.length} steps passed, ${failed.length} failed, in ${((Date.now() - began) / 1000).toFixed(1)}s`)
 process.exitCode = failed.length ? 1 : 0

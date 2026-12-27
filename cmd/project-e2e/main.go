@@ -37,12 +37,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
 	"example.com/garnish/internal/realomni"
 	"example.com/garnish/wikipage/wikireal"
 	"example.com/omni/platform"
+	"github.com/ricochet2200/glimmer/themes"
 )
 
 type options struct {
@@ -161,12 +163,21 @@ func e2e(ctx context.Context, o options) (err error) {
 		}
 		say("the web app is published")
 		steps := filepath.Join(root, here, "browser", "steps.mjs")
-		env := append(platform.Environ(), "PROJECT_E2E_DETAILS="+details, "PROJECT_E2E_SHOTS="+o.shots)
+		dark, err := json.Marshal(themes.DarkTokens())
+		if err != nil {
+			return err
+		}
+		darkFile := filepath.Join(tmp, "dark.json")
+		if err := os.WriteFile(darkFile, dark, 0o600); err != nil {
+			return err
+		}
+		vars := []string{"PROJECT_E2E_DETAILS=" + details, "PROJECT_E2E_DARK=" + darkFile, "PROJECT_E2E_SHOTS=" + o.shots}
+		env := append(platform.Environ(), vars...)
 		if err := child(ctx, root, env, "node", steps, o.browser); err != nil {
 			failed = errors.Join(failed, fmt.Errorf("the browser: %w", err))
 		}
 		if o.keep {
-			fmt.Printf("again: PROJECT_E2E_DETAILS=%s PROJECT_E2E_SHOTS=%s node %s <pattern>\n", details, o.shots, steps)
+			fmt.Printf("again: %s node %s <pattern>\n", strings.Join(vars, " "), steps)
 		}
 	}
 	if o.keep && ctx.Err() == nil {
