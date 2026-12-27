@@ -4,12 +4,19 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/canvasedit"
 	"example.com/garnish/app/notify"
+	"example.com/garnish/app/session"
 	"example.com/garnish/app/voicecmd"
+	"example.com/garnish/internal/testconfig"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -353,4 +360,55 @@ func TestVoiceEventsKeepShellToastsUntouched(t *testing.T) {
 	if len(got) != 1 || got[0].Body != "before" {
 		t.Errorf("toasts after voice events = %+v, want only the pre-existing note", got)
 	}
+}
+
+// Whoever signs in next does not write into the voice chat of the person before, nor see
+// it, also where the session state is not stored. Each person finds their own again.
+func TestVoiceChat_IsThePersonsOwn(t *testing.T) {
+	testconfig.Redirect(t)
+	opened := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		who := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/plugin/mci.chat.open" {
+			opened++
+			_, _ = fmt.Fprintf(w, `{"ticketId":"chat %d of %s"}`, opened, who)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"data":{"viewer":{"id":"id of %s","name":""}}}`, who)
+	}))
+	t.Cleanup(srv.Close)
+	seedTestSettings(t, appsettings.Settings{})
+	signIn := func(who string) {
+		if err := appsettings.Save(appsettings.Settings{ServerURL: srv.URL + "/query", APIKey: who}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &MainPage{designer: newTestDesigner(t)}
+	chat := &voiceChatLog{s: s}
+	is := func(want string) {
+		t.Helper()
+		if id, err := chat.TicketID(t.Context()); err != nil || id != want {
+			t.Errorf("the chat is %q, %v, want %q", id, err, want)
+		}
+	}
+	signIn("ann")
+	is("chat 1 of ann")
+	signIn("bea")
+	is("chat 2 of bea")
+	signIn("ann")
+	is("chat 1 of ann")
+
+	session.EnablePersistence()
+	chat.tickets = nil
+	is("chat 3 of ann")
+	if got := s.voiceSessionID(); got != "chat 3 of ann" {
+		t.Errorf("the history is %q", got)
+	}
+	signIn("bea")
+	if got := s.voiceSessionID(); got != "" {
+		t.Errorf("bea sees %q", got)
+	}
+	chat = &voiceChatLog{s: s} // the app has started again
+	is("chat 4 of bea")
 }

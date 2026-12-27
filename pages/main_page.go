@@ -1293,22 +1293,38 @@ func (s *MainPage) voiceSurface() voicecmd.Surface {
 }
 
 // voiceChatLog is the mci chat session that keeps what voice commands said
-// and did: one session per project, its ticket id remembered in the session
-// state. The client is resolved per call, so a project switch is followed.
+// and did: one session per person and project, its ticket id remembered in the
+// session state. Client, person and project are resolved per call, so a project
+// switch and another sign-in are followed.
 type voiceChatLog struct {
-	s        *MainPage
-	ticketID string
+	s       *MainPage
+	tickets map[voiceOwner]string // as the session state, which may not be stored
 }
 
-func (v *voiceChatLog) project() string { return v.s.designer.ProjectRoot() }
+type voiceOwner struct{ person, project string }
 
-// TicketID is the project's session, opened on first need.
-func (v *voiceChatLog) TicketID(ctx context.Context) (string, error) {
-	if v.ticketID != "" {
-		return v.ticketID, nil
+// owner says whose session it is about.
+//
+// **On error:** the server does not say who is signed in.
+func (v *voiceChatLog) owner() (voiceOwner, error) {
+	cfg := appsettings.Load()
+	id := v.s.person.ask(cfg.ServerURL, cfg.DataToken()).id
+	if id == "" {
+		return voiceOwner{}, errors.New("the server does not say who is signed in")
 	}
-	if id := session.Load().ForProject(v.project()).VoiceChat; id != "" {
-		v.ticketID = id
+	return voiceOwner{id, v.s.designer.ProjectRoot()}, nil
+}
+
+// TicketID is the session of the person in the project, opened on first need.
+func (v *voiceChatLog) TicketID(ctx context.Context) (string, error) {
+	o, err := v.owner()
+	if err != nil {
+		return "", err
+	}
+	if id := v.tickets[o]; id != "" {
+		return id, nil
+	}
+	if id := session.Load().ForProject(o.project).VoiceChats[o.person]; id != "" {
 		return id, nil
 	}
 	return v.open(ctx)
@@ -1320,12 +1336,19 @@ func (v *voiceChatLog) Reopen(ctx context.Context) (string, error) {
 }
 
 func (v *voiceChatLog) open(ctx context.Context) (string, error) {
+	o, err := v.owner()
+	if err != nil {
+		return "", err
+	}
 	id, err := chatclient.New(gql.ClientFromAppSettings()).Open(ctx, "Voice commands", "", "")
 	if err != nil {
 		return "", err
 	}
-	v.ticketID = id
-	if err := session.SetVoiceChat(v.project(), id); err != nil {
+	if v.tickets == nil {
+		v.tickets = map[voiceOwner]string{}
+	}
+	v.tickets[o] = id
+	if err := session.SetVoiceChat(o.project, o.person, id); err != nil {
 		log.Printf("voice: the chat session could not be saved: %v", err)
 	}
 	return id, nil
