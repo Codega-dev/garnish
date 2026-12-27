@@ -19,6 +19,7 @@ import (
 	"example.com/garnish/app/atomicfile"
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
+	"example.com/garnish/app/session"
 )
 
 // Storage is where the browser keeps a person's copy: app/projectfs, or a folder in a
@@ -132,6 +133,7 @@ func New(cfg Config) *Host {
 	h := &Host{cfg: cfg, turn: make(chan struct{}, 1)}
 	h.remote = cfg.Remote(h.key)
 	h.stop = cfg.Storage.OnStatus(func() { h.update(func() {}) })
+	session.SetPerson(cfg.Storage.Root, "")
 	return h
 }
 
@@ -152,6 +154,7 @@ func (h *Host) update(fn func()) {
 	defer h.mu.Unlock()
 	fn()
 	s := &h.state
+	session.SetPerson(h.cfg.Storage.Root, s.User)
 	s.Storage, s.Unstored = h.cfg.Storage.LastError(), false
 	unsent := h.open != nil && (!s.Sync.Saved() || len(s.Sync.Ignored) > 0)
 	if unsent {

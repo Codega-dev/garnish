@@ -80,7 +80,9 @@ Host, the held edits and the note about the sign-out. The desktop build keeps it
 and compares tokens where it matters: the account button, the notices, the Files page.
 
 What is not in the shell belongs to nobody (schemas, the theme, the layout of this
-browser) or names its owner: the ticket of the voice chat is kept for each person.
+browser) or names its owner: the ticket of the voice chat is kept for each person, and so
+is the place in a project, its page and document (`session.SetPerson`, which the Host
+calls).
 
 ## Edits that are not saved
 

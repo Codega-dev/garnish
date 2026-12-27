@@ -115,7 +115,6 @@ func TestSaveProject_MergesPerProject(t *testing.T) {
 	}
 }
 
-// Files written before per-project state fall back to the top level.
 // Each person has a voice chat of their own in a project, and a tab change keeps them all.
 func TestSetVoiceChat_PerPerson(t *testing.T) {
 	redirectConfig(t)
@@ -139,6 +138,56 @@ func TestSetVoiceChat_PerPerson(t *testing.T) {
 	}
 }
 
+// In the browser everybody's projects are in the same folders, one person at a time.
+func TestSetPerson_KeepsPlacesApart(t *testing.T) {
+	redirectConfig(t)
+	t.Cleanup(func() { SetPerson("", "") })
+	const lab, doc = "/repo/lab", "/repo/lab/pages/secret.go"
+	at := func(person string) ProjectState {
+		SetPerson("/repo", person)
+		return Load().ForProject(lab)
+	}
+	save := func(project string, tab int, doc string) {
+		t.Helper()
+		if err := SaveProject(project, tab, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(lab, 7, doc) // by an older version, which does not say whose it is
+	for _, person := range []string{"", "ann", "bea"} {
+		if got := at(person); !reflect.DeepEqual(got, ProjectState{}) {
+			t.Errorf("%q gets %+v", person, got)
+		}
+	}
+	at("ann")
+	save(lab, 2, doc)
+	if err := SetVoiceChat(lab, "ann", "t-ann"); err != nil {
+		t.Fatal(err)
+	}
+	save("", 1, doc) // before the tab is closed with its project
+	at("")
+	save(lab, 5, doc)
+	if err := SetVoiceChat(lab, "ann", "t-nobody"); err != nil {
+		t.Fatal(err)
+	}
+	if got := at("bea"); !reflect.DeepEqual(got, ProjectState{}) {
+		t.Errorf("bea gets %+v", got)
+	}
+	if s := Load(); s.Document != "" || s.Project != "" || s.ForProject("").Document != "" {
+		t.Errorf("anybody gets %+v", s)
+	}
+	save(lab, 3, "")
+	want := ProjectState{Tab: 2, Document: doc, VoiceChats: map[string]string{"ann": "t-ann"}}
+	if got := at("ann"); !reflect.DeepEqual(got, want) {
+		t.Errorf("ann gets %+v, want %+v", got, want)
+	}
+	save("/repository/lab", 4, "/repository/lab/a.go") // another folder
+	if got := Load().ForProject("/repository/lab"); got.Tab != 4 || got.Document == "" || Load().Project != "/repository/lab" {
+		t.Errorf("elsewhere: %+v", got)
+	}
+}
+
+// Files written before per-project state fall back to the top level.
 func TestForProject_LegacyFallback(t *testing.T) {
 	s := State{Tab: 1, Document: "x.go"}
 	if got := s.ForProject(`C:\new`); !reflect.DeepEqual(got, ProjectState{Tab: 1, Document: "x.go"}) {

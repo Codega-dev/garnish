@@ -18,8 +18,10 @@ import (
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/app/server/gql"
+	"example.com/garnish/app/session"
 	"example.com/garnish/app/viewer"
 	"example.com/garnish/internal/fakeomni"
+	"example.com/garnish/internal/testconfig"
 	"example.com/garnish/internal/testwait"
 )
 
@@ -601,5 +603,24 @@ func TestChanges(t *testing.T) {
 		if got := Changes(c.a, c.b); got != c.want {
 			t.Errorf("%q to %q:\n%s", c.a, c.b, got)
 		}
+	}
+}
+
+// The projects of the next person are in the folders of the last one's.
+func TestSession_IsThePersons(t *testing.T) {
+	testconfig.Redirect(t)
+	session.EnablePersistence()
+	r := newRig(t).in("ann").openAt("a")
+	page := filepath.Join(r.Dir("a"), "page")
+	r.must(session.SaveProject(r.Dir("a"), 3, page))
+	if at := session.Load().ForProject(r.Dir("a")); at.Document != page {
+		t.Errorf("ann is at %+v", at)
+	}
+	if _, err := r.SignOut(bg, false); err != nil {
+		t.Fatal(err)
+	}
+	r.in("bea").openAt("a")
+	if at := session.Load().ForProject(r.Dir("a")); at.Document != "" || at.Tab != 0 {
+		t.Errorf("bea is at %+v", at)
 	}
 }
