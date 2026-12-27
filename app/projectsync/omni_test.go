@@ -610,17 +610,7 @@ func TestOmni(t *testing.T) {
 	})
 
 	t.Run("moved files", func(t *testing.T) {
-		n, p, z := numbered("2", "8"), "q\nw\ne\nr\nt\ny\n", "x\n"+numbered("z", "y")
-		type files = map[string]string
-		folder := files{"a/n": n, "a/p": p, "z": z}
-		for _, m := range append(movedShapes(),
-			// One moves the folder, and the other puts the file z into it that both change.
-			movedShape{"main puts it into a folder that moved", folder,
-				files{"b/n": n, "b/p": p, "z": "x\n" + numbered("D", "y"), "b/x": "D x\n"},
-				files{"a/n": n, "a/p": p, "a/x": "x\n" + numbered("T", "y")}, true},
-			movedShape{"put into a folder that main moved", folder,
-				files{"a/n": n, "a/p": p, "a/x": "x\n" + numbered("D", "y")},
-				files{"b/n": n, "b/p": p, "z": "x\n" + numbered("T", "y"), "b/x": "T x\n"}, true}) {
+		for _, m := range movedShapes() {
 			for _, side := range []Side{Mine, Theirs} {
 				t.Run(fmt.Sprintf("%s/%s", m.name, side), func(t *testing.T) {
 					t.Parallel()
@@ -631,6 +621,14 @@ func TestOmni(t *testing.T) {
 		for _, s := range takenShapes() {
 			for _, side := range []Side{Mine, Theirs} {
 				t.Run(fmt.Sprintf("away from a folder, %s/%s", s.name, side), func(t *testing.T) {
+					t.Parallel()
+					s.play(t, startOmni(t, bin, s.base), side)
+				})
+			}
+		}
+		for _, s := range emptiedShapes() {
+			for _, side := range []Side{Mine, Theirs} {
+				t.Run(fmt.Sprintf("%s/%s", s.name, side), func(t *testing.T) {
 					t.Parallel()
 					s.play(t, startOmni(t, bin, s.base), side)
 				})

@@ -84,8 +84,8 @@ func (e *Engine) Publish(ctx context.Context, message string) error {
 //
 // The plugin tries the merge in the checkout of the main version, and takes it back when git
 // asks something. git cannot do that when it asks about a file of the draft in a folder that
-// is a file of the main version. The plugin does not notice, and from then on refuses to
-// publish anything, for everybody. So where that may be, the main version is merged into the
+// is a file of the main version. A plugin from before it reset the checkout instead does not
+// notice, and from then on refuses to publish anything, for everybody. So where that may be, the main version is merged into the
 // draft instead: git asks the same there, and the plugin puts a draft right in another way.
 // Publishing then goes by the main version that was looked at, for the next may have the file.
 func (e *Engine) tryPublish(ctx context.Context, message string) (PublishAnswer, error) {
@@ -149,7 +149,8 @@ func (e *Engine) notLevel() error {
 // cannot be made (putBack). The next one is tried at once then, at the new Head.
 //
 // **On error:** an *UnsentError while some file waits for a pick, or has to be renamed
-// (nameClash); nothing was written then.
+// (nameClash); nothing was written then. When the server refuses the merge, the answers are
+// taken back, and the questions are in Status.Conflicts again.
 func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) (room bool, err error) {
 	// git follows renames: a file main moved conflicts under its new name, where
 	// the draft has nothing yet. So what is replaced is looked up.
@@ -200,6 +201,7 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) (room bool, e
 		Message: "Merge the main version"}
 	open := &UnsentError{}
 	conflicts := map[string]*mainConflict{}
+	asked := map[string]string{} // why, for each that has an answer
 	removals := map[string]string{}
 	size := int64(2000)
 	for _, f := range questions {
@@ -214,7 +216,9 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) (room bool, e
 		mc := &mainConflict{Base: f.Base, Draft: f.Draft, Main: f.Main}
 		conflicts[f.Path] = mc
 		if was := e.st.MainConflicts[f.Path]; was != nil && was.Draft == f.Draft && was.Main == f.Main {
-			mc.Pick = was.Pick
+			if mc.Pick = was.Pick; mc.Pick != "" {
+				asked[f.Path] = was.Why
+			}
 		}
 		_, haveDraft := content[f.Draft]
 		_, haveMain := content[f.Main]
@@ -288,17 +292,41 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) (room bool, e
 		size += wireSize(change{path: f.Path, size: int64(len(op.Content))})
 		req.Ops = append(req.Ops, op)
 	}
+	maps.DeleteFunc(conflicts, func(_ string, c *mainConflict) bool { return c.Why == "" && c.Pick == "" })
+	for p, why := range asked {
+		if c := conflicts[p]; c.Pick != "" {
+			c.Why = why // should it be asked again
+		}
+	}
+	e.st.MainConflicts = conflicts
 	if len(open.Files) > 0 {
-		maps.DeleteFunc(conflicts, func(_ string, c *mainConflict) bool { return c.Why == "" && c.Pick == "" })
-		e.st.MainConflicts = conflicts
 		return false, open
 	}
+	// refuse asks everything again: some answer may be what cannot be done, and nobody can
+	// give another one to a question that is not there.
+	refuse := func(err error) (bool, error) {
+		for _, c := range conflicts {
+			c.Pick = ""
+		}
+		return false, err
+	}
 	if size > e.cfg.MaxSend {
-		return false, &RemoteError{Op: "git.commit", Kind: ErrRefused,
-			Message: fmt.Sprintf("the %d files changed both in the draft and in the main version are too large to merge in one step", len(req.Ops))}
+		return refuse(&RemoteError{Op: "git.commit", Kind: ErrRefused,
+			Message: fmt.Sprintf("the %d files changed both in the draft and in the main version are too large to merge in one step", len(req.Ops))})
 	}
 	got, err := e.commitWith(ctx, req, removals)
-	if err == nil && got.Status == Committed {
+	switch {
+	case errors.Is(err, ErrRefused), errors.Is(err, ErrTooLarge):
+		return refuse(err)
+	case err == nil && got.Status == Conflicted:
+		var more []string
+		for _, f := range got.Files {
+			if !slices.ContainsFunc(req.Ops, func(o Op) bool { return o.Path == f.Path }) {
+				more = append(more, f.Path)
+			}
+		}
+		return refuse(&RemoteError{Op: "git.commit", Kind: ErrRefused, Message: "the merge also asks about " + strings.Join(more, ", ")})
+	case err == nil && got.Status == Committed:
 		e.st.MainConflicts = map[string]*mainConflict{}
 	}
 	return false, err // or something moved; the next round sees what

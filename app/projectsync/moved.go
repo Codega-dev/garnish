@@ -9,7 +9,7 @@ import (
 )
 
 // whyMoved is for a file that a moved folder took along, when it is not clear which one of
-// that name it is.
+// that name it is. Only an older plugin has that, see ownVersion.
 const whyMoved = "a folder was moved, and more than one file of this name was put into it. Give the file here another name, then publish again"
 
 // question is a conflict with the main version as it is put to a person.
@@ -130,9 +130,11 @@ func needsMain(files []MainConflict, draft map[string]string) bool {
 // ownVersion is the version of the file of one side that git's v at p stands for, "" for
 // none. own are the files of that side.
 //
-// A folder that the other side moved takes along what this side has put into it: then the
-// file is not at p, but one of the same name is where this side has the folder. It reports
-// false if that may be any of several.
+// The rest is for a plugin from before it had git leave folders alone
+// (merge.directoryRenames=false). There a folder that the other side moved takes along what
+// this side has put into it: the file is not at p, but one of the same name is where this side
+// has the folder. It reports false if that may be any of several. Without this the person
+// would be told that they deleted the file, and the answer would publish that.
 func ownVersion(p, v string, own, other map[string]string) (string, bool) {
 	if own[p] != "" || v == "" {
 		return own[p], true

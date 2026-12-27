@@ -378,8 +378,8 @@ func (r *fakeRepo) publish(draft, head string) (PublishAnswer, error) {
 	tree, conflicts := r.merge(h, r.trunk, true)
 	if len(conflicts) > 0 {
 		for _, c := range conflicts {
-			// "git merge --abort" fails when git asks about a file of the draft in a folder that
-			// is a file of the main version, and the plugin does not look at that.
+			// As a plugin of before: "git merge --abort" fails when git asks about a file of the
+			// draft in a folder that is a file of the main version, and it does not look at that.
 			eachFolder(c.Path, func(d string) { r.stuck = r.stuck || c.Draft != "" && r.commits[r.trunk].tree[d] != "" })
 		}
 		return PublishAnswer{Status: Conflicted, Trunk: r.trunk, Files: conflicts}, nil
@@ -397,6 +397,7 @@ const (
 	lostAsked        // the request never arrives
 	lostAnswer       // it is carried out and the answer never arrives
 	denied           // the server says that this person may not
+	refused          // the server says that this cannot be done
 	hang             // no answer comes before the caller gives up
 	lateAsked        // the caller gives up, and it is carried out some calls later
 )
@@ -534,6 +535,8 @@ func call[T any](r *faulty, ctx context.Context, method string, fn func(context.
 		return zero, ctx.Err()
 	case denied:
 		return zero, &RemoteError{Op: method, Kind: ErrDenied, Message: "injected"}
+	case refused:
+		return zero, &RemoteError{Op: method, Kind: ErrRefused, Message: "injected"}
 	case lateAsked:
 		r.late = append(r.late, func() {
 			out, err := fn(context.Background())

@@ -26,7 +26,9 @@ type Conflict struct{ Path, Base, Draft, Main string }
 // changed it. The place it was moved from is not in the answer then.
 //
 // Files that both changed are always a conflict here, also where git would merge their
-// lines. Moved folders are not followed.
+// lines. A folder is never taken for renamed: the plugin has git not guess that
+// (merge.directoryRenames=false), so what is put into a folder that somebody else moved stays
+// in the old one.
 func Merge(base, draft, main Tree, read func(string) []byte, write func([]byte) string) (Tree, []Conflict) {
 	fromD, toD := moved(base, draft, main, read)
 	fromM, toM := moved(base, main, draft, read)

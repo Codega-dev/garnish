@@ -63,6 +63,8 @@
 // of one in Status.Missing, has no base: it is a conflict with the server's, never
 // a new version of it. Both state files know of a loss before the engine goes on.
 //
+// **invariant:** an answer to a question with the main version that the server refuses is
+// taken back: the question is in Status.Conflicts again.
 // **invariant:** Publish never asks the plugin for a merge that its checkout of the main
 // version cannot take back, for nobody could publish after that (tryPublish).
 //
@@ -86,5 +88,7 @@
 //     into a new draft, not over the main version.
 //
 // And one of git's: when the draft moves a file, and the main version has changed that file and
-// also has the very same new one, git merges without a question and leaves the change out.
+// also has the very same new one, git merges without a question and leaves the change out. A
+// plugin that lets git take a folder for renamed (from before it merged with
+// merge.directoryRenames=false) can lose a file in the same silent way.
 package projectsync

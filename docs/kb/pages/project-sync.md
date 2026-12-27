@@ -117,19 +117,28 @@ that person chose so.
   a file by now where that path has a folder, the answer cannot be written there: the question
   stays open, and `Publish` says what to rename. When both sides have moved the file away, git
   asks about the old path though nobody has anything there. Then `putBack` first commits the
-  file to the draft as it was, which leaves git nothing to ask, and the merge deletes it. Where a
-  moved folder has taken a file along, and several of that name may be meant, `Publish` ends
-  with an `UnsentError` that says to rename it.
+  file to the draft as it was, which leaves git nothing to ask, and the merge deletes it.
+- **No folder is taken for renamed.** The plugin merges with `merge.directoryRenames=false`. A
+  file that somebody puts into a folder stays there, also when somebody else moved all the others
+  out of it; single files that moved are followed. An older plugin lets git guess. A merge
+  without a question could then lose a file (one person moves the last file of `b` into `a` and
+  changes `a/x`, and another moves `a/x` to `b/x`), and garnish has no way to see that, so the
+  server needs a plugin that does not guess. `ownVersion` still puts the right texts into the
+  questions of an older one, or says to rename a file if several may be meant.
+- **An answer can be refused.** The answers to all questions go to the server in one commit. When
+  it refuses that, the answers are taken back: the questions are in `Status.Conflicts` again, and
+  the error says what is wrong. Without a connection they are kept.
 - **A refused publish must not stop the next one.** `git.publish` tries the merge in the
   server's checkout of the main version, and when git asks something it takes it back with
   `git merge --abort`. git refuses that when it asks about a file of the draft in a folder that
-  is a file of the main version. The plugin does not notice, its checkout stays in the middle
+  is a file of the main version. An older plugin does not notice (now it resets the checkout, also
+  one that was left so), its checkout stays in the middle
   of the merge, and every later publish of anybody fails with *you need to resolve your current
   index first*. So where the draft has changed something in a folder that the main version has
   as a file, `Publish` first merges the main version into the draft (`tryPublish`): git asks the
   same there, and `git.commit` resets the draft when it does. The publish then names the main
-  version that was looked at (`expect_trunk`). Other programs can still bring the server into that
-  state. Then somebody has to reset its checkout.
+  version that was looked at (`expect_trunk`). Other programs can still bring an older plugin into
+  that state. Then somebody has to reset its checkout, or update the plugin.
 - **A deletion against the main version takes two commits.** A merge cannot leave a file out,
   so it comes back with the merge and is removed after it (`state.Removals`). That holds for
   the version that this merge brought, once it is known to have landed. Until then the file

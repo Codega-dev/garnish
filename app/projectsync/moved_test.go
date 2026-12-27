@@ -1,6 +1,7 @@
 package projectsync
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -20,7 +21,7 @@ func numbered(second, last string) string {
 type movedShape struct {
 	name              string
 	base, draft, main map[string]string
-	folder            bool // one side has moved folder a to b, and git puts there what the other has in a
+	from, to          string // a file that one side has moved and both have changed: git asks at the new place
 }
 
 // movedShapes are those where git merges the moved file before it asks, so that its answer has
@@ -29,20 +30,30 @@ func movedShapes() []movedShape {
 	n := map[string]string{"n": numbered("2", "8")}
 	letters := func(fourth string) string { return "q\nw\ne\n" + fourth + "\nt\ny\nu\n" }
 	type files = map[string]string
+	p, z := "q\nw\ne\nr\nt\ny\n", "x\n"+numbered("z", "y")
+	folder := files{"a/n": numbered("2", "8"), "a/p": p, "z": z}
 	return []movedShape{
-		{"moved to a file", n, files{"m": numbered("D", "8")}, files{"n": numbered("T", "8"), "m": "T m\n"}, false},
-		{"moved to a file, no clash", n, files{"m": numbered("D", "8")}, files{"n": numbered("2", "T"), "m": "T m\n"}, false},
-		{"only moved to a file", n, files{"m": numbered("2", "8")}, files{"n": numbered("T", "8"), "m": "T m\n"}, false},
-		{"main moved to a file", n, files{"n": numbered("D", "8"), "m": "D m\n"}, files{"m": numbered("T", "8")}, false},
-		{"two places", n, files{"m": numbered("D", "8")}, files{"o": numbered("T", "8")}, false},
-		{"two places, no clash", n, files{"m": numbered("D", "8")}, files{"o": numbered("2", "T")}, false},
-		{"two places, one taken", n, files{"m": numbered("D", "8")}, files{"o": numbered("T", "8"), "m": "T m\n"}, false},
+		{"moved to a file", n, files{"m": numbered("D", "8")}, files{"n": numbered("T", "8"), "m": "T m\n"}, "", ""},
+		{"moved to a file, no clash", n, files{"m": numbered("D", "8")}, files{"n": numbered("2", "T"), "m": "T m\n"}, "", ""},
+		{"only moved to a file", n, files{"m": numbered("2", "8")}, files{"n": numbered("T", "8"), "m": "T m\n"}, "", ""},
+		{"main moved to a file", n, files{"n": numbered("D", "8"), "m": "D m\n"}, files{"m": numbered("T", "8")}, "", ""},
+		{"two places", n, files{"m": numbered("D", "8")}, files{"o": numbered("T", "8")}, "", ""},
+		{"two places, no clash", n, files{"m": numbered("D", "8")}, files{"o": numbered("2", "T")}, "", ""},
+		{"two places, one taken", n, files{"m": numbered("D", "8")}, files{"o": numbered("T", "8"), "m": "T m\n"}, "", ""},
 		{"two files to one place", files{"n": numbered("2", "8"), "p": letters("r")},
-			files{"m": numbered("D", "8"), "p": letters("D p")}, files{"m": letters("T"), "n": numbered("T n", "8")}, false},
+			files{"m": numbered("D", "8"), "p": letters("D p")}, files{"m": letters("T"), "n": numbered("T n", "8")}, "", ""},
 		{"marks of one's own", n, files{"m": numbered("<<<<<<<< HEAD\nD\n========\n>>>>>>>> x", "8")},
-			files{"n": numbered("T", "8"), "m": "T m\n"}, false},
+			files{"n": numbered("T", "8"), "m": "T m\n"}, "", ""},
 		{"not text", files{"n": "\x00" + numbered("2", "8")}, files{"m": "\x00" + numbered("D", "8")},
-			files{"n": "\x00" + numbered("T", "8"), "m": "T m\n"}, false},
+			files{"n": "\x00" + numbered("T", "8"), "m": "T m\n"}, "", ""},
+		// One moves the folder a, and the other puts the file z into it that both change. What is
+		// put into a folder stays in it, wherever the others in it go.
+		{"main puts it into a folder that moved", folder,
+			files{"b/n": numbered("2", "8"), "b/p": p, "z": "x\n" + numbered("D", "y"), "b/x": "D x\n"},
+			files{"a/n": numbered("2", "8"), "a/p": p, "a/x": "x\n" + numbered("T", "y")}, "z", "a/x"},
+		{"put into a folder that main moved", folder,
+			files{"a/n": numbered("2", "8"), "a/p": p, "a/x": "x\n" + numbered("D", "y")},
+			files{"b/n": numbered("2", "8"), "b/p": p, "z": "x\n" + numbered("T", "y"), "b/x": "T x\n"}, "z", "a/x"},
 	}
 }
 
@@ -111,22 +122,18 @@ func (m movedShape) play(t *testing.T, to server, side Side) {
 		t.Fatalf("Publish = %v, %+v", err, ann.e.Status())
 	}
 	got := to.files("")
-	if m.folder {
-		for _, files := range []map[string]string{mine, theirs} {
-			for p, text := range files {
-				if rest, in := strings.CutPrefix(p, "a/"); in {
-					delete(files, p)
-					files["b/"+rest] = text
-				}
-			}
+	for _, files := range []map[string]string{mine, theirs} {
+		if text, there := files[m.from]; there {
+			delete(files, m.from)
+			files[m.to] = text
 		}
 	}
-	own := mine
+	own, other := mine, theirs
 	if side == Theirs {
-		own = theirs
+		own, other = theirs, mine
 	}
 	for p, text := range own {
-		if got[p] != text {
+		if got[p] != text && (text != m.base[p] || text == other[p]) { // else only the other side did something to it
 			t.Errorf("%s is %q, want %q", p, got[p], text)
 		}
 	}
@@ -265,6 +272,164 @@ func (s takenShape) play(t *testing.T, to server, side Side) {
 		}
 	}
 	same(t, "ann", ann.files(), to.files(""))
+}
+
+// git can take a folder for renamed when its last file goes elsewhere, and then puts what the
+// other side has in it there too. One file of these was lost, or nothing could be published.
+func TestPublish_NoFolderIsTakenForRenamed(t *testing.T) {
+	for _, s := range emptiedShapes() {
+		for _, side := range []Side{Mine, Theirs} {
+			t.Run(fmt.Sprintf("%s/%s", s.name, side), func(t *testing.T) { s.play(t, fakeServer{newFakeRepo(s.base)}, side) })
+		}
+	}
+}
+
+type emptiedShape struct {
+	name           string
+	base, ann, bea map[string]string
+	asked          []string
+	want, theirs   map[string]string // the main version at the end, theirs if the answers make a difference
+}
+
+func emptiedShapes() []emptiedShape {
+	x, n := numbered("2", "8"), "q\nw\ne\nr\nt\ny\nu\n"
+	type files = map[string]string
+	return []emptiedShape{
+		{"into the folder that the other empties", files{"a/x": x, "a/y": "y\n", "b/n": n},
+			files{"a/x": numbered("D", "8"), "a/y": "y\n", "a/n": n}, files{"b/x": x, "a/y": "y\n", "b/n": n}, nil,
+			files{"b/x": numbered("D", "8"), "a/y": "y\n", "a/n": n}, nil},
+		{"into the folder above", files{"docs/old/page": x, "docs/index": "index\n"},
+			files{"docs/page": x, "docs/index": "index\n"}, files{"docs/old/page": x, "docs/old/index": "old index\n", "docs/index": "index\n"}, nil,
+			files{"docs/page": x, "docs/old/index": "old index\n", "docs/index": "index\n"}, nil},
+		{"the only file, to two places", files{"a/x": x, "k": "k\n"},
+			files{"a/y": numbered("D", "8"), "k": "k\n"}, files{"m": numbered("T", "8"), "k": "k\n"}, []string{"a/y", "m"},
+			files{"a/y": numbered("D", "8"), "k": "k\n"}, files{"m": numbered("T", "8"), "k": "k\n"}},
+	}
+}
+
+func (s emptiedShape) play(t *testing.T, to server, side Side) {
+	t.Helper()
+	ann, bea := clientOf(t, to, "").open(), clientOf(t, to, "").open()
+	for c, files := range map[*client]map[string]string{ann: s.ann, bea: s.bea} {
+		for p := range s.base {
+			if _, there := files[p]; !there {
+				c.remove(p)
+			}
+		}
+		for p, text := range files {
+			c.write(p, text)
+		}
+	}
+	ann.flush()
+	if err := bea.e.Publish(bg, ""); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	err := ann.e.Publish(bg, "")
+	var u *UnsentError
+	for i := 0; i < 3 && errors.As(err, &u); i++ {
+		for _, c := range ann.e.Status().Conflicts {
+			asked = append(asked, c.Path)
+			if err := ann.resolve(c.Path, side); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err = ann.e.Publish(bg, "")
+	}
+	if err != nil {
+		t.Fatalf("Publish = %v, %+v", err, ann.e.Status())
+	}
+	if !slices.Equal(asked, s.asked) {
+		t.Errorf("asked about %v, want %v", asked, s.asked)
+	}
+	want := s.want
+	if side == Theirs && s.theirs != nil {
+		want = s.theirs
+	}
+	bea.pull()
+	same(t, "main", to.files(""), want)
+	same(t, "ann", ann.files(), want)
+	same(t, "bea", bea.files(), want)
+}
+
+// The server refuses what the answers make of the merge. The questions are there again, and
+// another answer gets through.
+func TestPublish_AnAnswerIsRefused(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"f": "f\n", "g": "g\n"})
+	ann := newClient(t, repo, "").open()
+	ann.write("f", "ann's\n")
+	ann.write("g", "ann's g\n")
+	ann.flush()
+	repo.push("", map[string]string{"f": "bea's\n", "g": "bea's g\n"})
+	ask := func() (paths []string) {
+		for _, c := range ann.e.Status().Conflicts {
+			if s, err := ann.e.Compare(bg, c.Path); err != nil || string(s.Mine) == "" || string(s.Theirs) == "" || c.Why != whyClash {
+				t.Errorf("%+v: %+v, %v", c, s, err)
+			}
+			paths = append(paths, c.Path)
+		}
+		return paths
+	}
+	var u *UnsentError
+	if err := ann.e.Publish(bg, ""); !errors.As(err, &u) || !slices.Equal(ask(), []string{"f", "g"}) {
+		t.Fatalf("Publish = %v", err)
+	}
+	for _, again := range []bool{false, true} {
+		_ = ann.resolve("f", Theirs)
+		if again { // in two steps, and with a start in between
+			if err := ann.e.Publish(bg, ""); !errors.As(err, &u) || !slices.Equal(ask(), []string{"g"}) {
+				t.Fatalf("Publish = %v", err)
+			}
+			ann.open()
+		}
+		_ = ann.resolve("g", Theirs)
+		ann.remote.fault = nth("Commit", 1, refused)
+		if err := ann.e.Publish(bg, ""); !errors.Is(err, ErrRefused) || !slices.Equal(ask(), []string{"f", "g"}) {
+			t.Fatalf("Publish = %v, asked about %v", err, ask())
+		}
+		ann.remote.fault = nil
+	}
+	// No connection is no answer.
+	_ = ann.resolve("f", Mine)
+	_ = ann.resolve("g", Theirs)
+	ann.remote.fault = nth("Commit", 1, lostAsked)
+	if err := ann.e.Publish(bg, ""); !errors.Is(err, ErrOffline) || len(ask()) > 0 {
+		t.Fatalf("Publish = %v, asked about %v", err, ask())
+	}
+	ann.remote.fault = nil
+	if err := ann.e.Publish(bg, ""); err != nil {
+		t.Fatal(err)
+	}
+	same(t, "main", repo.files(""), map[string]string{"f": "ann's\n", "g": "bea's g\n"})
+}
+
+// asksMore is a server whose merge into the draft asks about one more file than its publish.
+type asksMore struct{ Remote }
+
+func (r asksMore) Commit(ctx context.Context, req CommitRequest) (CommitAnswer, error) {
+	if req.MergeTrunk != "" && len(req.Ops) > 0 {
+		return CommitAnswer{Status: Conflicted, Files: []MainConflict{{Path: "f"}, {Path: "more"}}}, nil
+	}
+	return r.Remote.Commit(ctx, req)
+}
+
+func TestPublish_TheMergeAsksMore(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"f": "f\n"})
+	ann := newClient(t, repo, "")
+	ann.cfg.Remote = asksMore{ann.remote}
+	ann.open()
+	ann.write("f", "ann's\n")
+	ann.flush()
+	repo.push("", map[string]string{"f": "bea's\n"})
+	var u *UnsentError
+	if err := ann.e.Publish(bg, ""); !errors.As(err, &u) {
+		t.Fatal(err)
+	}
+	_ = ann.resolve("f", Mine)
+	err := ann.e.Publish(bg, "")
+	if cs := ann.e.Status().Conflicts; !errors.Is(err, ErrRefused) || !strings.HasSuffix(err.Error(), "asks about more") || len(cs) != 1 {
+		t.Errorf("Publish = %v, %+v", err, cs)
+	}
 }
 
 // Of a folder that was moved, only the file that git has merged is asked about. What the main
