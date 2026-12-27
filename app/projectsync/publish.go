@@ -115,9 +115,16 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 	if l.Head != e.st.Head {
 		return nil // the next round sees what is new
 	}
-	there := map[string]string{}
-	for _, f := range l.Files {
-		there[f.Path] = f.Version
+	there := versions(l)
+	var main map[string]string
+	if slices.ContainsFunc(ans.Files, func(f MainConflict) bool { return strings.Contains(f.Path, "~") }) {
+		if l, err = e.cfg.Remote.List(ctx, "", ""); err != nil {
+			return err
+		}
+		if l.Head != ans.Trunk {
+			return nil
+		}
+		main = versions(l)
 	}
 	content := map[string][]byte{}
 	err = readAll(ctx, e.cfg.Remote, sortedKeys(need), func(c Contents) error {
@@ -136,7 +143,7 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 	removals := map[string]string{}
 	size := int64(2000)
 	for _, f := range ans.Files {
-		if p, why := nameClash(f, there); why != "" {
+		if p, why := nameClash(f.Path, there, main); why != "" {
 			open.Files = append(open.Files, FileNote{p, why})
 			continue
 		}
@@ -224,26 +231,31 @@ func (e *Engine) mergeMain(ctx context.Context, ans PublishAnswer) error {
 	return nil // or something moved; the next round sees what
 }
 
-// nameClash tells whether a conflict of the main version with a draft that has the files
-// there is a file on one side and a folder of the same name on the other. git moves the
-// file aside then and calls the conflict "name~side". No commit can settle that: the merge
-// gives it another name the next time, and no file of it is in the draft. path is the name
-// they share, and why says what the person has to do.
-func nameClash(f MainConflict, there map[string]string) (path, why string) {
-	i := strings.LastIndex(f.Path, "~")
-	if i <= 0 || there[f.Path] != "" {
+// versions are the versions of a listing by path.
+func versions(l Listing) map[string]string {
+	out := make(map[string]string, len(l.Files))
+	for _, f := range l.Files {
+		out[f.Path] = f.Version
+	}
+	return out
+}
+
+// nameClash tells whether a conflict at p is a file on one side and a folder of the same name
+// on the other: neither the draft nor the main version has p then. git moves the file aside
+// and calls the conflict "name~side". No commit can settle that: the merge gives it another
+// name the next time, and no file of it is in the draft. It may also have a content that is
+// nowhere else, when git has merged the file first. path is the name they share, and why
+// says what the person has to do.
+func nameClash(p string, draft, main map[string]string) (path, why string) {
+	i := strings.LastIndex(p, "~")
+	if i <= 0 || draft[p] != "" || main[p] != "" {
 		return "", ""
 	}
-	path = f.Path[:i]
-	if f.Draft != "" && there[path] == f.Draft {
+	path = p[:i]
+	if draft[path] != "" {
 		return path, "the main version has a folder of this name, and this draft has a file. Rename or delete the file here, then publish again"
 	}
-	for p := range there {
-		if f.Draft == "" && strings.HasPrefix(p, path+"/") {
-			return path, "the main version has a file of this name, and this draft has a folder. Rename or delete the folder here, then publish again"
-		}
-	}
-	return "", ""
+	return path, "the main version has a file of this name, and this draft has a folder. Rename or delete the folder here, then publish again"
 }
 
 // finishRemovals takes out of the draft what a merge of the main version brought
@@ -271,10 +283,7 @@ func (e *Engine) finishRemovals(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		there := map[string]string{}
-		for _, f := range l.Files {
-			there[f.Path] = f.Version
-		}
+		there := versions(l)
 		e.keepRewritten()
 		req := CommitRequest{Draft: e.st.Draft, ExpectHead: l.Head}
 		s := &send{Draft: e.st.Draft, Head: l.Head}

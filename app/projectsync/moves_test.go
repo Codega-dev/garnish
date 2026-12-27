@@ -374,6 +374,28 @@ func TestPublish_FileAndFolderOfOneName(t *testing.T) {
 	}
 }
 
+// A file may have such a name itself.
+func TestPublish_ATildeInTheName(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"a": "a", "a~HEAD": "1", "a~b": "1"})
+	c := newClient(t, repo, "").open()
+	c.write("a~HEAD", "2")
+	c.remove("a~b")
+	c.flush()
+	repo.push("", map[string]string{"a~HEAD": "3", "a~b": "3"})
+	if err := c.e.Publish(bg, ""); err == nil || len(c.e.Status().Conflicts) != 2 {
+		t.Fatalf("Publish = %v, %+v", err, c.e.Status().Conflicts)
+	}
+	for _, p := range []string{"a~HEAD", "a~b"} {
+		if err := c.resolve(p, Mine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.e.Publish(bg, ""); err != nil {
+		t.Fatal(err)
+	}
+	same(t, "main", repo.files(""), map[string]string{"a": "a", "a~HEAD": "2"})
+}
+
 // An empty folder, as is left when somebody moves the files out of it, does not keep a
 // file of that name from arriving; one with a file in it does.
 func TestEmptyFolderIsNotInTheWay(t *testing.T) {

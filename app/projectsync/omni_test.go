@@ -531,6 +531,32 @@ func TestOmni(t *testing.T) {
 		}
 	})
 
+	// The file that has the name of the folder was moved there, and the main version has
+	// changed it where it was: git merges the two, so the conflict has a content of its own.
+	t.Run("one name, moved and merged", func(t *testing.T) {
+		text := strings.Repeat("a line\n", 20)
+		s := startOmni(t, bin, map[string]string{"k": "k\n", "old": text})
+		a, b := clientOf(t, s, "").open(), clientOf(t, s, "").open()
+		a.move("old", "x", "first\n"+text)
+		a.flush()
+		b.write("old", text+"last\n")
+		b.write("x/y", "b\n")
+		if err := b.e.Publish(bg, ""); err != nil {
+			t.Fatal(err)
+		}
+		var unsent *UnsentError
+		for range 2 {
+			if err := a.e.Publish(bg, ""); !errors.As(err, &unsent) || len(unsent.Files) != 1 || unsent.Files[0].Path != "x" || !strings.Contains(err.Error(), "Rename or delete") {
+				t.Fatalf("Publish = %v", err)
+			}
+		}
+		a.move("x", "z", "")
+		if err := a.e.Publish(bg, ""); err != nil {
+			t.Fatalf("Publish = %v, %+v", err, a.e.Status())
+		}
+		same(t, "main", s.files(""), map[string]string{"k": "k\n", "x/y": "b\n", "z": "first\n" + text + "last\n"})
+	})
+
 	t.Run("histories", func(t *testing.T) {
 		for seed := *seedFrom; seed < *seedFrom+int64(max(3, *seeds/20)); seed++ {
 			t.Run(fmt.Sprint(seed), func(t *testing.T) {

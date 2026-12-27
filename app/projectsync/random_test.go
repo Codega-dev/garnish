@@ -1087,7 +1087,7 @@ func (w *world) check() {
 				delete(p.hid, f)
 				for m := range marksIn(s) {
 					delete(p.back, m) // the draft they are on has it
-					delete(p.carried, m)
+					p.carried[m] = slices.DeleteFunc(p.carried[m], func(to string) bool { return to == f })
 					if w.own[m] == p {
 						delete(w.own, m) // they have sent it again
 					}
