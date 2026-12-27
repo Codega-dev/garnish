@@ -114,18 +114,13 @@ type tabFiles struct {
 	// variants is, by folder, the file that the catalog's variants of it came from. All
 	// tabs of the folder share those.
 	variants map[string]pageFiles
-	builtin  map[string]bool // the variants without an owner that are the app's own
 
 	mu   sync.Mutex
 	busy map[string]bool // the files that a tab with unsaved edits will write
 }
 
 func newTabFiles(step func(func() error) error, clash func(*widgets.Canvas, *clashError)) *tabFiles {
-	t := &tabFiles{step: step, clash: clash, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}, builtin: map[string]bool{}}
-	for _, v := range catalog.CustomVariants() {
-		t.builtin[v.Base+"/"+v.Name] = v.Owner == ""
-	}
-	return t
+	return &tabFiles{step: step, clash: clash, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}}
 }
 
 // opened takes note of a tab that has just been loaded or saved. variants says that the
@@ -190,7 +185,7 @@ func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, m
 		if err := base.write(disk); err != nil {
 			return errors.Join(err, disk.write(readPageFiles(path)))
 		}
-		if err := saveDoc(path, c.Doc(), reg); err != nil {
+		if err := writeDoc(path, c.Doc(), reg); err != nil {
 			return errors.Join(err, disk.write(readPageFiles(path)))
 		}
 		ours := readPageFiles(path)
@@ -342,6 +337,7 @@ func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, mine bool) 
 		return d.reloadCanvas(c)
 	}
 	d.tabs.opened(c, true)
+	variantsSaved(filepath.Dir(path))
 	return nil
 }
 
@@ -375,24 +371,19 @@ func (d *Designer) readPage(c *widgets.Canvas, path string) (doc *models.Documen
 	}
 	variants = true
 	dir := filepath.Dir(path)
+	was, known := variantFolders[dir]
 	d.eachCanvas(func(_ int, other *widgets.Canvas) {
-		variants = variants && (other == c || !other.IsDirty() || other.Path != "" && filepath.Dir(other.Path) != dir)
+		variants = variants && (!known || other == c || !other.IsDirty() || other.Path != "" && filepath.Dir(other.Path) != dir)
 	})
-	before := append(d.tabs.newVariants(), catalog.OwnerVariants(projectOwner(dir))...)
-	catalog.UnregisterOwner(projectOwner(dir)) // else those stay that are not in the file any more
+	before := append(madeVariants(), variantsOf(dir)...)
+	unregisterVariants(dir) // else those stay that are not in the file any more
 	doc, err = openDoc(path, d.registry)
-	if !variants || err != nil {
-		catalog.UnregisterOwner(projectOwner(dir))
+	if (!variants || err != nil) && dir == loadedVariantsDir {
+		unregisterVariants(dir)
 		_ = variantio.RegisterAll(before)
+		variantFolders[dir] = folderVariants{file: was.file}
 	}
 	return doc, variants, err
-}
-
-// newVariants are those that the person made, before they come from a file.
-func (t *tabFiles) newVariants() []catalog.Variant {
-	return slices.DeleteFunc(catalog.CustomVariants(), func(v catalog.Variant) bool {
-		return v.Owner != "" || t.builtin[v.Base+"/"+v.Name]
-	})
 }
 
 // filesChanged brings the tabs, the explorer and the palette up to date after somebody
@@ -479,11 +470,7 @@ func (d *Designer) closeProject() {
 	if d.openAlert != nil {
 		d.openAlert.Hide()
 	}
-	catalog.UnregisterOwner(projectOwner(loadedVariantsDir))
-	loadedVariantsDir = ""
-	for _, v := range d.tabs.newVariants() {
-		catalog.UnregisterVariant(v.Base, v.Name)
-	}
+	forgetVariants()
 	d.projectRoot = ""
 	if fe, ok := core.FindByID(d, "file-explorer").(*files.FileExplorer); ok {
 		fe.SetVisible(false)

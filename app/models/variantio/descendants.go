@@ -18,7 +18,7 @@ import (
 
 // emitDescendants renders v.Descendants as a source section, or "" when
 // the variant carries none (or none of its overrides is emittable).
-func emitDescendants(v catalog.Variant, enumPkgs map[string]bool, targetPkg string) string {
+func emitDescendants(v catalog.Variant, target Package) string {
 	if len(v.Descendants) == 0 {
 		return ""
 	}
@@ -26,7 +26,7 @@ func emitDescendants(v catalog.Variant, enumPkgs map[string]bool, targetPkg stri
 	for _, d := range v.Descendants {
 		var fos []string
 		for _, fo := range d.Overrides {
-			if expr, ok := emitEnumOverride(d.Base, fo, enumPkgs, targetPkg); ok {
+			if expr, ok := emitEnumOverride(d.Base, fo, target); ok {
 				fos = append(fos, fmt.Sprintf("{Field: %s, Value: %s}", strconv.Quote(fo.Field), expr))
 				continue
 			}

@@ -202,6 +202,7 @@ type Designer struct {
 // after construction to install runtime behaviour (explorer, palette,
 // inspector, connector, canvas-tab routing).
 func NewDesigner() *Designer {
+	shippedVariants()
 	d := &Designer{BaseWidget: core.NewBaseWidget("designer")}
 	d.Build()
 	d.OnUpdate = d.frame
@@ -682,16 +683,14 @@ func (d *Designer) PreviewPath() (string, error) {
 	if c.Path != "" && !c.IsDirty() {
 		return c.Path, nil
 	}
-	tmp, err := os.CreateTemp("", "garnish-preview-*"+docExt)
+	// A folder of its own, as the variants go beside the page.
+	dir, err := os.MkdirTemp("", "garnish-preview-*")
 	if err != nil {
-		return "", fmt.Errorf("create tempfile: %w", err)
+		return "", fmt.Errorf("create temporary folder: %w", err)
 	}
-	tmpPath := tmp.Name()
-	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("close tempfile: %w", err)
-	}
-	if err := saveDoc(tmpPath, c.Doc(), d.registry); err != nil {
-		os.Remove(tmpPath)
+	tmpPath := filepath.Join(dir, "garnish-preview"+docExt)
+	if err := writeDoc(tmpPath, c.Doc(), d.registry); err != nil {
+		os.RemoveAll(dir)
 		return "", fmt.Errorf("save tempfile: %w", err)
 	}
 	return tmpPath, nil

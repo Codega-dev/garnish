@@ -27,6 +27,7 @@ func init() {
 		Category:    "pages",
 		Constructor: "NewDesigns",
 		Qualifier:   "pages",
+		ImportPath:  "example.com/garnish/pages",
 		New:         func(string) core.Widget { return NewDesigns() },
 	})
 	projectwidgets.Builders["Designs"] = func() core.Widget { return NewDesigns() }

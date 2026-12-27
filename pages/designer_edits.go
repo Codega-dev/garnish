@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/gowrite"
 	"example.com/garnish/app/models/modelemit"
@@ -72,7 +71,7 @@ func (d *Designer) editsOf(c *widgets.Canvas, project *string) tabEdits {
 			err = os.WriteFile(path, page, 0o644)
 		}
 		_, noModels := modelemit.SaveAll(filepath.Join(dir, modelsDir), e.doc)
-		err = errors.Join(err, noModels, saveProjectVariants(dir, pkg))
+		err = errors.Join(err, noModels, writeProjectVariants(dir, pkg))
 		e.Page, _ = filepath.Rel(root, path)
 		e.Base, e.Mine = base.below(root), readPageFiles(path).below(root)
 		return err
@@ -138,6 +137,7 @@ func (d *Designer) restoreEdits(e tabEdits) (err error) {
 				return err
 			}
 		}
+		was := readVariants(filepath.Dir(path))
 		if err := pageFiles(e.Mine).in(root).write(base); err != nil {
 			return err
 		}
@@ -151,6 +151,7 @@ func (d *Designer) restoreEdits(e tabEdits) (err error) {
 			}
 			if variants && no == nil {
 				d.tabs.fromFile(filepath.Dir(path), base)
+				changedSince(filepath.Dir(path), was)
 			}
 		}
 		if err != nil {
@@ -172,16 +173,19 @@ func (d *Designer) restoreEdits(e tabEdits) (err error) {
 // readLoose loads a page that belongs to no project, but for doc when that is there. Its
 // variants join those that no file has yet; the open project's stay.
 func (d *Designer) readLoose(path string, doc *models.Document) (*models.Document, error) {
-	open := loadedVariantsDir
-	theirs := catalog.OwnerVariants(projectOwner(open))
+	open, dir := loadedVariantsDir, filepath.Dir(path)
 	read, err := openDoc(path, d.registry)
-	made := catalog.OwnerVariants(projectOwner(filepath.Dir(path)))
-	catalog.UnregisterOwner(projectOwner(filepath.Dir(path)))
-	loadedVariantsDir = open
-	for i := range made {
-		made[i].Owner = ""
+	if loadedVariantsDir == dir {
+		made := variantsOf(dir)
+		unregisterVariants(dir)
+		for i := range made {
+			made[i].Owner = ""
+		}
+		_ = variantio.RegisterAll(append(slices.Clone(variantFolders[open].live), made...))
+		loadedVariantsDir = open
+		variantFolders[open] = folderVariants{file: variantFolders[open].file}
+		delete(variantFolders, dir)
 	}
-	_ = variantio.RegisterAll(append(theirs, made...))
 	if doc != nil {
 		return doc, nil
 	}

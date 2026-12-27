@@ -142,6 +142,7 @@ func init() {
 		Category:    "",
 		Constructor: "NewAuthGate",
 		Qualifier:   "pages",
+		ImportPath:  "example.com/garnish/pages",
 		New:         func(string) core.Widget { return NewAuthGate() },
 	})
 	projectwidgets.Builders["AuthGate"] = func() core.Widget { return NewAuthGate() }
