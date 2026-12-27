@@ -280,7 +280,7 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 
 	// The sign-in ends while the question is there, by itself this time.
 	w.noSignIn()
-	if files.IsOpen() || !strings.Contains(w.goodbye, "Not on the server yet: 2 changes") {
+	if files.IsOpen() || !strings.Contains(w.goodbye, "Not confirmed by the server: 2 changes") {
 		t.Errorf("dialog open %v, goodbye %q", files.IsOpen(), w.goodbye)
 	}
 	w.signIn("ann")

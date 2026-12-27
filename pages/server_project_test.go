@@ -815,7 +815,7 @@ func TestServerProject_SignOut(t *testing.T) {
 	who := w.server.seam.who
 	w.server.seam.who = func(ctx context.Context, token string) (string, error) { again++; return who(ctx, token) }
 	w.until("the page to go", func() bool { return w.gone })
-	if w.d.projectRoot != "" || w.d.canvas != nil || !strings.Contains(w.goodbye, "Not on the server yet: 1 change,") || !strings.Contains(w.goodbye, "lab/pages/mine_local.glimmer.go") {
+	if w.d.projectRoot != "" || w.d.canvas != nil || !strings.Contains(w.goodbye, "Not confirmed by the server: 1 change,") || !strings.Contains(w.goodbye, "lab/pages/mine_local.glimmer.go") {
 		t.Errorf("project %q, goodbye %q", w.d.projectRoot, w.goodbye)
 	}
 	if again > 0 || w.server.coming || w.loads != 1 {

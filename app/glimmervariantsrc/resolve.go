@@ -7,8 +7,8 @@
 // never calls in here.
 //
 // A built-in variant's whole state — field overrides (style is field overrides
-// now) + inspector allow-list — is written to the per-package variants_builtin.go
-// registration (structural.go). The rewriter is a pure function over source text
+// now) + inspector allow-list — is written to its registration, most often
+// in the widget's own catalog file (structural.go). The rewriter is a pure function over source text
 // (RewriteStructural) so it unit-tests against fixtures; the Write* wrapper adds
 // on-disk resolution + read/format/write.
 package glimmervariantsrc
@@ -69,33 +69,27 @@ func GlimmerRoot() (string, error) {
 // the module root) whose init registers that base's built-in variants. Bases
 // absent here have no editable built-in registration this package handles.
 var variantSrcRel = map[string]string{
-	// inputs/variants_builtin.go
-	"Button":      "inputs/variants_builtin.go",
-	"Checkbox":    "inputs/variants_builtin.go",
-	"Chip":        "inputs/variants_builtin.go",
-	"TextInput":   "inputs/variants_builtin.go",
-	"ButtonGroup": "inputs/variants_builtin.go",
-	"ComboBox":    "inputs/variants_builtin.go",
-	"NumberInput": "inputs/variants_builtin.go",
-	"RadioButton": "inputs/variants_builtin.go",
-	"Tree":        "inputs/variants_builtin.go",
-	// inputs/ruleeditor_catalog.go — the RuleEditor densities register
-	// alongside the widget (a full catalog.Variant literal inside the
-	// densities slice, which the rewriter regenerates in place).
-	"RuleEditor": "inputs/ruleeditor_catalog.go",
-	// inputs/variants_builtin_display.go (display widgets folded into inputs)
-	"Badge":     "inputs/variants_builtin_display.go",
-	"Avatar":    "inputs/variants_builtin_display.go",
-	"Skeleton":  "inputs/variants_builtin_display.go",
-	"Separator": "inputs/variants_builtin_display.go",
-	// inputs/variants_builtin_containers.go (containers folded into inputs)
-	"Container": "inputs/variants_builtin_containers.go",
-	"TabView":   "inputs/variants_builtin_containers.go",
-	"Drawer":    "inputs/variants_builtin_containers.go",
+	"Avatar":      "inputs/avatar_catalog.go",
+	"Badge":       "inputs/badge_catalog.go",
+	"Button":      "inputs/button_catalog.go",
+	"ButtonGroup": "inputs/buttongroup_catalog.go",
+	"Checkbox":    "inputs/checkbox_catalog.go",
+	"Chip":        "inputs/chip_catalog.go",
+	"ComboBox":    "inputs/combobox_catalog.go",
+	"Container":   "inputs/container_catalog.go",
+	"Drawer":      "inputs/variants_builtin_containers.go",
+	"NumberInput": "inputs/numberinput_catalog.go",
+	"RadioButton": "inputs/radiobutton_catalog.go",
+	"RuleEditor":  "inputs/ruleeditor_catalog.go",
+	"Separator":   "inputs/separator_catalog.go",
+	"Skeleton":    "inputs/skeleton_catalog.go",
+	"TabView":     "inputs/tabview_catalog.go",
+	"TextInput":   "inputs/textinput_catalog.go",
+	"Tree":        "inputs/lists_catalog_register.go",
 }
 
-// structuralPath returns the absolute path of base's variants_builtin.go, or an
-// error when the base has no handled registration file.
+// structuralPath returns the absolute path of the file that registers base's
+// variants, or an error when the base has no handled registration file.
 func structuralPath(base string) (string, error) {
 	rel, ok := variantSrcRel[base]
 	if !ok {

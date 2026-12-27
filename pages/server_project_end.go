@@ -355,11 +355,11 @@ func (l leftBehind) text() string {
 	}
 	gone, kept := "", l.Changes+l.held
 	if l.lost && l.Any() {
-		gone, kept, files = "Lost, as you chose: "+serverproject.Count(l.Changes, "change")+" that the server does not have."+files+" ", l.held, ""
+		gone, kept, files = "Lost, as you chose: "+serverproject.Count(l.Changes, "change")+" that the server has not confirmed."+files+" ", l.held, ""
 	}
 	switch {
 	case kept > 0:
-		return gone + "Not on the server yet: " + serverproject.Count(kept, "change") + ", kept in this browser until you sign in again." + files
+		return gone + "Not confirmed by the server: " + serverproject.Count(kept, "change") + ", kept in this browser until you sign in again." + files
 	case files != "":
 		return "Your projects are kept in this browser until you sign in again." + files
 	}
@@ -430,7 +430,7 @@ func (p *ServerProject) askToLose(kept serverproject.Kept, err error, next func(
 	if errors.Is(err, serverproject.ErrNotKept) {
 		body = "This browser cannot store what is only here. Signing out loses it: "
 		if kept.Changes > 0 {
-			body += serverproject.Count(kept.Changes, "change") + " that could not be sent. "
+			body += serverproject.Count(kept.Changes, "change") + " that the server has not confirmed. "
 		}
 		if len(kept.Ignored) > 0 {
 			body += "A .gitignore of the repository leaves these out, so they are only here: " + summarizeUnsaved(kept.Ignored) + "."
