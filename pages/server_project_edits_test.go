@@ -22,7 +22,6 @@ import (
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
-	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -31,14 +30,6 @@ import (
 
 // These tests are about the rule that no tab closes with edits unless they are kept or the
 // person gave them up, and that nobody else sees them.
-
-// overlays has the test's dialogs known to overlay.Widgets.
-func overlays(t *testing.T) {
-	d := dispatch.NewDispatcher()
-	d.AttachOverlayLayer(overlay.NewLayer())
-	was := dispatch.SetActiveDispatcher(d)
-	t.Cleanup(func() { dispatch.SetActiveDispatcher(was) })
-}
 
 // noSignIn removes the sign-in as another tab does, or a server that no longer takes it.
 func (w *web) noSignIn() {

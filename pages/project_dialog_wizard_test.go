@@ -10,6 +10,7 @@ import (
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/overlay"
 	"github.com/ricochet2200/glimmer/render"
@@ -57,6 +58,14 @@ func TestProjectDialogWizardNav(t *testing.T) {
 	if got := d.ActiveStep(); got != 0 {
 		t.Fatalf("ActiveStep after over-Back = %d, want 0", got)
 	}
+}
+
+// overlays gives the test an overlay layer of its own.
+func overlays(t *testing.T) {
+	d := dispatch.NewDispatcher()
+	d.AttachOverlayLayer(overlay.NewLayer())
+	was := dispatch.SetActiveDispatcher(d)
+	t.Cleanup(func() { dispatch.SetActiveDispatcher(was) })
 }
 
 // TestProjectDialogFitsTheWindow: in every step the buttons are in the dialog, with nothing
