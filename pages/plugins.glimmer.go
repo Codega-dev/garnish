@@ -397,8 +397,8 @@ func (plugins *Plugins) Build() {
 	plugin_schema_review.Title = "Review schema"
 	plugin_schema_review.MaxWidthVariant = dialogs.DialogMaxWidthSM
 	plugin_schema_review_steps := inputs.NewLabel("plugin-schema-review-steps", "")
-	plugin_schema_review_steps.Wrap = true
 	plugin_schema_review_steps.SetSelectable(true)
+	plugin_schema_review_steps.Wrap = true
 	plugin_schema_review_steps.SetMinSize(360, 0)
 	plugin_schema_review.AddChild(plugin_schema_review_steps)
 	plugin_schema_review_actions := inputs.NewContainer("plugin-schema-review-actions")
