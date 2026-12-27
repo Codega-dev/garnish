@@ -54,7 +54,8 @@ type Config struct {
 	// Stored waits until what was written so far is there for good, on a file system
 	// where that takes a moment longer than the write. The engine calls it before a commit
 	// goes out, whose answer may never be seen, and at the end of every call. An error,
-	// because there is no room perhaps, stops neither. Nil: a write is enough.
+	// because there is no room perhaps, stops neither, and after a few seconds ctx ends
+	// and they go on too. Nil: a write is enough.
 	Stored func(ctx context.Context) error
 
 	// OnStatus has the terms of Engine.OnStatus, and is called from the start, so
@@ -180,8 +181,9 @@ type Engine struct {
 
 	poke      chan struct{}
 	refresh   chan struct{}
-	partFiles int   // the constant, less in some tests
-	partSize  int64 // Config.MaxSend, less once the server took less
+	partFiles int           // the constant, less in some tests
+	partSize  int64         // Config.MaxSend, less once the server took less
+	storeTime time.Duration // the constant, less in some tests
 	noted     noted
 	visible   chan bool
 	strays    map[string]time.Time // ignored files that are new, and since when
@@ -241,22 +243,21 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 // .gitignore excludes them (Status.Ignored). Whoever deletes the folder deletes
 // the only copy of both. It asks no server (cfg needs no Remote).
 //
-// **On error:** as Open; there may be changes then.
+// **On error:** as Open, or ErrNotCompared; there may be changes then.
 func Unsent(cfg Config) (waiting, ignored []string, err error) {
 	e, err := openFolder(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer e.Close()
-	c := e.changes()
-	return c.waiting, c.ignored, nil
+	return e.onlyHere()
 }
 
 // Unsent is the function Unsent for a project that is open. It cuts a running call
 // short, looks at the folder and asks no server, so it answers soon also when the server
 // does not. It blocks.
 //
-// **On error:** ErrClosed or the disk's; there may be changes then.
+// **On error:** ErrClosed, ErrNotCompared or the disk's; there may be changes then.
 func (e *Engine) Unsent() (waiting, ignored []string, err error) {
 	for {
 		if cut := e.cut.Load(); cut != nil {
@@ -271,8 +272,7 @@ func (e *Engine) Unsent() (waiting, ignored []string, err error) {
 			if err := e.save(); err != nil {
 				return nil, nil, err
 			}
-			c := e.changes()
-			return c.waiting, c.ignored, nil
+			return e.onlyHere()
 		case <-e.ctx.Done():
 			return nil, nil, ErrClosed
 		case <-time.After(20 * time.Millisecond): // the next one was quicker
@@ -305,7 +305,7 @@ func openFolder(cfg Config) (*Engine, error) {
 	e := &Engine{
 		cfg: cfg, op: make(chan struct{}, 1), poke: make(chan struct{}, 1), refresh: make(chan struct{}, 1), visible: make(chan bool, 1),
 		blocked: map[string]string{}, refused: map[string]string{}, file: stateFile{path: cfg.State},
-		partFiles: partFiles, partSize: cfg.MaxSend, disk: newDisk(cfg.Root, scope{cfg.Project}, cfg.Settle, cfg.Swap),
+		partFiles: partFiles, partSize: cfg.MaxSend, storeTime: storeTime, disk: newDisk(cfg.Root, scope{cfg.Project}, cfg.Settle, cfg.Swap),
 	}
 	e.ctx, e.stop = context.WithCancel(context.Background())
 	if cfg.OnStatus != nil {
@@ -337,6 +337,9 @@ func (e *Engine) load() error {
 	e.disk.removeTemps()
 	if err := e.disk.scan(e.tracked(), true); err != nil {
 		return err
+	}
+	if raw == nil { // what was sent after this older state is not known
+		st.Listed, st.Forgot = "", !fresh
 	}
 	e.finishWrites()
 	if err := e.checkFolder(); err != nil {
@@ -430,8 +433,13 @@ func (e *Engine) do(ctx context.Context, ph Phase, fn func(context.Context) erro
 	return err
 }
 
+// storeTime is how long a call waits for Config.Stored.
+const storeTime = 5 * time.Second
+
 func (e *Engine) stored(ctx context.Context) {
 	if e.cfg.Stored != nil {
+		ctx, cancel := context.WithTimeout(ctx, e.storeTime)
+		defer cancel()
 		_ = e.cfg.Stored(ctx)
 	}
 }
@@ -594,7 +602,7 @@ func (e *Engine) Run(ctx context.Context) {
 				if err := e.settle(ctx); err != nil {
 					return err
 				}
-				return e.sendAll(ctx)
+				return e.deliver(ctx)
 			})
 		case visible && !now.Before(pull):
 			pullAt = now.Add(e.cfg.PullEvery)
@@ -675,6 +683,14 @@ func (e *Engine) checkFolder() error {
 				*f = fileState{Base: f.Base, Drop: &none}
 			default:
 				e.anew(p) // if the server has one too, both added it
+			}
+		}
+		// Also a file that only a send still knows of was lost, not deleted.
+		for _, s := range e.st.Sends {
+			for p, sent := range s.Files {
+				if v, known := e.disk.version(p); known && v == "" && sent.Version != "" {
+					e.replaced(p)
+				}
 			}
 		}
 	}

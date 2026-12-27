@@ -235,6 +235,58 @@ func (s *omniServer) ids() []string {
 func TestOmni(t *testing.T) {
 	bin := omniBinary(t)
 
+	// TestLostAnswer_AMergeHidesIt on real git: its log leaves the send out.
+	t.Run("a merge hides a send", func(t *testing.T) {
+		s := startOmni(t, bin, map[string]string{"a": "a\n", "k": "k\n"})
+		ann := clientOf(t, s, "").open()
+		ann.losing(lostAnswer)
+		ann.write("n", "ann's\n")
+		ann.write("k", "ann's k\n")
+		if err := ann.e.Flush(bg); !errors.Is(err, ErrOffline) {
+			t.Fatal(err)
+		}
+		d, mark := s.ids()[0], ann.e.st.Sends[0].mark()
+		cat := clientOf(t, s, "").open()
+		cat.write("k", "main's k\n")
+		if err := cat.e.Publish(bg, ""); err != nil {
+			t.Fatal(err)
+		}
+		bea := clientOf(t, s, "")
+		bea.cfg.Draft = d
+		bea.open()
+		bea.remove("n")
+		bea.flush()
+		mergeAsMain(t, bea, "k")
+		if h, err := s.Log(bg, d, ".", 100); err != nil || slices.ContainsFunc(h, func(c LoggedCommit) bool { return strings.HasSuffix(c.Subject, mark) }) {
+			t.Fatalf("git tells of it: %+v, %v", h, err)
+		}
+		ann.flush()
+		want := map[string]string{"a": "a\n", "k": "main's k\n"}
+		same(t, "draft", s.files(d), want)
+		same(t, "ann", ann.files(), want)
+	})
+
+	// She takes back what got there without her knowing.
+	t.Run("an undo after a lost answer", func(t *testing.T) {
+		s := startOmni(t, bin, map[string]string{"a": "a\n"})
+		ann := clientOf(t, s, "").open()
+		for _, text := range []string{"a mistake\n", "another\n"} { // the first one makes the draft
+			ann.losing(lostAnswer)
+			ann.write("a", text)
+			if err := ann.e.Flush(bg); !errors.Is(err, ErrOffline) {
+				t.Fatal(err)
+			}
+			ann.write("a", "a\n")
+			if waiting, _, err := ann.e.Unsent(); err != nil || !slices.Equal(waiting, []string{"a"}) {
+				t.Errorf("only here: %v, %v", waiting, err)
+			}
+			ann.flush()
+			if got := s.files(s.ids()[0])["a"]; got != "a\n" {
+				t.Errorf("the draft has %q", got)
+			}
+		}
+	})
+
 	t.Run("a day's work", func(t *testing.T) {
 		start := map[string]string{".gitignore": "*.local\n", "go.mod": "module x\n", "app/garnish.json": `{"name":"App"}`,
 			"app/a.txt": lines, "app/crlf.txt": strings.ReplaceAll(lines, "\n", "\r\n") + "end", "app/pic.bin": "\x00\x01\xff",

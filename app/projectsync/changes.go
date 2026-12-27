@@ -239,8 +239,8 @@ func (e *Engine) compare(level bool) *changeSet {
 				c.send = append(c.send, change{path: p, version: v, base: f.Base})
 			}
 			continue
-		case f.clean(v):
-			continue
+		case f.clean(v) && !f.Unsure, f.Conflict != nil && f.Conflict.Theirs == v:
+			continue // or both sides are the same by now, which the next pull sees
 		case f.Conflict != nil:
 			wait(p, v, f.Conflict.Why)
 			continue
@@ -248,7 +248,7 @@ func (e *Engine) compare(level bool) *changeSet {
 			c.ignored = append(c.ignored, p)
 			continue
 		}
-		if level && f.Unsure {
+		if (level || f.clean(v)) && f.Unsure {
 			wait(p, v, whyUnsure)
 			continue
 		}

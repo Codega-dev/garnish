@@ -1,7 +1,6 @@
 package projectsync
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,50 +24,36 @@ func (e *Engine) Pull(ctx context.Context) error {
 	})
 }
 
-// Flush sends every change now and returns nil when the server has all of them.
-// It blocks.
+// Flush sends every change now and returns nil when the server has all of them: a listing
+// of the draft from after the last change has shown so. It blocks.
 //
 // When it finds the draft gone it says so once and holds the changes; the next
 // Flush makes a new draft of them.
 //
 // **On error:** the Remote's, or an *UnsentError with what is left and why.
 func (e *Engine) Flush(ctx context.Context) error {
-	return e.do(ctx, PhaseSending, e.flush)
+	return e.do(ctx, PhaseSending, func(ctx context.Context) error {
+		if err := e.flush(ctx); err != nil {
+			return err
+		}
+		return e.prove(ctx)
+	})
 }
 
+// flush is Flush without the listing.
 func (e *Engine) flush(ctx context.Context) error {
 	if err := e.settle(ctx); err != nil {
 		return err
 	}
 	e.st.Hold = ""
 	e.refused = map[string]string{}
-	if err := e.finishRemovals(ctx); err != nil {
-		return err
+	if len(e.st.Sends) > 0 {
+		e.st.Listed = "" // one may have arrived since
 	}
-	if err := e.sendAll(ctx); err != nil {
+	if err := e.deliver(ctx); err != nil {
 		return err
 	}
 	return e.unsent()
-}
-
-// unsent is an *UnsentError for what is not on the server, or nil.
-func (e *Engine) unsent() error {
-	c := e.changes()
-	if len(c.waiting) == 0 {
-		return nil
-	}
-	err := &UnsentError{}
-	for _, p := range c.waiting {
-		why := c.why[p]
-		if why == "" {
-			why = "it has just changed"
-			if e.st.Hold != "" {
-				why = ErrDraftGone.Error()
-			}
-		}
-		err.Files = append(err.Files, FileNote{p, why})
-	}
-	return err
 }
 
 // listing is a List of the whole scope at one commit.
@@ -115,13 +100,13 @@ func (e *Engine) list(ctx context.Context, draft, skip string) (*listing, error)
 }
 
 // pull makes the folder level with the draft. full lists even when the draft
-// has not moved.
+// has not moved. So does a pull when something is unknown or not proven.
 func (e *Engine) pull(ctx context.Context, full bool) error {
 	if err := e.findNewDraft(ctx); err != nil {
 		return err
 	}
 	skip := e.st.Head
-	if full || e.server == nil {
+	if full || e.server == nil || !e.proven() || e.owes() > 0 {
 		skip = ""
 	}
 	var l *listing
@@ -249,10 +234,12 @@ func (e *Engine) newDraftGone(ctx context.Context) error {
 			return e.pull(ctx, true) // what became of it since
 		case landedUnknown:
 			maybe = append(maybe, sends[i])
+		case landedNot:
+			sends[i].Absent = true
 		}
 	}
 	if len(maybe) == 0 {
-		return nil // the name stays: the request may still arrive
+		return e.save() // the name stays: the request may still arrive
 	}
 	held := !e.changes().fresh(e, maybe)
 	e.follow("")
@@ -263,10 +250,11 @@ func (e *Engine) newDraftGone(ctx context.Context) error {
 }
 
 // follow makes draft the one the folder goes by. The files stay as they are
-// until the next pull; their bases tell what is a change.
+// until the next pull; their bases tell what is a change. The Removals stay: whoever gives
+// them up says so.
 func (e *Engine) follow(draft string) {
-	e.st.Draft, e.st.NewDraft, e.st.Head, e.st.At, e.st.Hold = draft, "", "", "", ""
-	e.st.Main, e.st.MainConflicts, e.st.Removals = map[string]mainFile{}, map[string]*mainConflict{}, map[string]string{}
+	e.st.Draft, e.st.NewDraft, e.st.Head, e.st.Listed, e.st.At, e.st.Hold = draft, "", "", "", "", ""
+	e.st.Main, e.st.MainConflicts = map[string]mainFile{}, map[string]*mainConflict{}
 	e.st.Sends = nil
 	e.server, e.seen = nil, ""
 }
@@ -377,6 +365,14 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 		}
 		*f = fileState{Base: m.Old, Gone: m.New == "", Drop: f.Drop, Lost: f.Lost}
 	}
+	for p := range e.st.Removals {
+		if e.disk.scope.has(p) {
+			e.removeHere(p, e.st.Removals[p])
+			delete(e.st.Removals, p)
+		} else if !published {
+			delete(e.st.Removals, p) // with all that the draft did there
+		}
+	}
 	e.follow("")
 	if !published && !unsent {
 		e.st.Hold = holdAll
@@ -472,7 +468,11 @@ func (e *Engine) reconcile(ctx context.Context, l *listing) error {
 			if v == "" && f.Base == "" && s.Version == back {
 				continue // the merge brought it back, and it goes again
 			}
-			delete(e.st.Removals, p) // somebody wrote it since
+			if v == "" && f.Base == "" && s.Version != "" {
+				e.removeHere(p, back) // others changed it since: the person is asked
+				f = e.st.Files[p]
+			}
+			delete(e.st.Removals, p)
 		}
 		if f.Drop != nil {
 			if *f.Drop == v && v != s.Version {
@@ -493,7 +493,7 @@ func (e *Engine) reconcile(ctx context.Context, l *listing) error {
 		switch {
 		case v == s.Version:
 			*f = fileState{Base: s.Version}
-		case f.Unsure && !f.clean(v):
+		case f.Unsure: // also when the file is what it was before: that may have undone it
 			f.Conflict = &conflict{Mine: v, Theirs: s.Version, Why: whyUnsure}
 		case s.Version == f.Base:
 			f.Conflict, f.Unsure = nil, false
@@ -554,7 +554,7 @@ func (e *Engine) reconcile(ctx context.Context, l *listing) error {
 		return err
 	}
 	if level && ok {
-		e.st.Head = l.head
+		e.st.Head, e.st.Listed = l.head, l.head
 	}
 	e.st.Loaded = true
 	if e.st.Hold == holdAll {
@@ -813,7 +813,7 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 			return Stale, nil
 		}
 	}
-	req := CommitRequest{Draft: e.st.Draft}
+	req := CommitRequest{}
 	sent := e.readPart(&req, part)
 	if len(sent) < len(part) {
 		if whole {
@@ -824,15 +824,10 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 	if len(sent) == 0 {
 		return Committed, nil
 	}
-	if e.st.Draft == "" {
-		if e.st.NewDraft == "" {
-			e.st.NewDraft = e.newDraftName()
-		}
-		req.NewDraft = e.st.NewDraft
-	} else if exact {
+	s := &send{Head: e.seen, Files: map[string]sentFile{}}
+	if e.address(&req, s); e.st.Draft != "" && exact {
 		req.ExpectHead = e.st.Head
 	}
-	s := &send{Draft: cmp.Or(e.st.Draft, e.st.NewDraft), New: e.st.Draft == "", Head: e.seen, Files: map[string]sentFile{}}
 	for _, c := range sent {
 		f := e.fileOf(c.path)
 		if !slices.Contains(f.Sent, c.version) {
@@ -870,24 +865,13 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 		return Stale, nil
 	}
 	if e.st.Draft == "" {
-		if ans.Draft != req.NewDraft {
-			// The name was taken, and only this folder knows it: the first request
-			// got through after all. Go on in that draft and take back its twin.
-			_, err := e.cfg.Remote.List(ctx, req.NewDraft, "go.")
-			if err == nil {
-				if err := e.cfg.Remote.DeleteDraft(ctx, ans.Draft, ans.Commit); err != nil && !errors.Is(err, ErrDraftGone) && !errors.Is(err, ErrChangedAgain) {
-					return "", err
-				}
-				e.follow(req.NewDraft)
-				return Stale, nil
-			}
-			if !errors.Is(err, ErrDraftGone) {
-				return "", err
-			}
+		ok, err := e.made(ctx, req.NewDraft, ans)
+		if err != nil {
+			return "", err
 		}
-		server := e.server
-		e.follow(ans.Draft)
-		e.server = server // the draft started from the main version
+		if !ok {
+			return Stale, nil
+		}
 	} else if req.ExpectHead != "" {
 		// Nothing had moved the draft, so nothing sent before got through.
 		for _, o := range e.st.Sends {
@@ -927,6 +911,43 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 		}
 	}
 	return Committed, e.save()
+}
+
+// address makes req and s ones for the draft that is followed, or for a new one.
+func (e *Engine) address(req *CommitRequest, s *send) {
+	req.Draft = e.st.Draft
+	s.Draft, s.New, s.Own = e.st.Draft, e.st.Draft == "", e.st.At != ""
+	if s.New {
+		if e.st.NewDraft == "" {
+			e.st.NewDraft, e.st.Forgot = e.newDraftName(), false
+		}
+		req.NewDraft, s.Draft = e.st.NewDraft, e.st.NewDraft
+	}
+}
+
+// made follows the new draft of ans, which was to be called name. It reports false when
+// that name was taken. Only this folder knows it, so the first request got through after
+// all: the folder goes on in that draft, and its twin is taken back.
+func (e *Engine) made(ctx context.Context, name string, ans CommitAnswer) (bool, error) {
+	if ans.Draft != name {
+		_, err := e.cfg.Remote.List(ctx, name, "go.")
+		if err == nil {
+			if err := e.cfg.Remote.DeleteDraft(ctx, ans.Draft, ans.Commit); err != nil && !errors.Is(err, ErrDraftGone) && !errors.Is(err, ErrChangedAgain) {
+				return false, err
+			}
+			sends := e.st.Sends
+			e.follow(name)
+			e.st.Sends = sends // the pull that comes next finds out which it was
+			return false, nil
+		}
+		if !errors.Is(err, ErrDraftGone) {
+			return false, err
+		}
+	}
+	server := e.server
+	e.follow(ans.Draft)
+	e.server = server // the draft started from the main version
+	return true, nil
 }
 
 // tornSave is an answer of sendPart.

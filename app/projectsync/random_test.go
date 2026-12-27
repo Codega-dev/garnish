@@ -3,6 +3,7 @@ package projectsync
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -119,7 +120,11 @@ type world struct {
 	freed   int
 	marks   int
 	clock   time.Time
-	calm    bool // no more faults
+	calm    bool            // no more faults
+	steady  bool            // none for now
+	acts    *person         // whose step it is
+	others  bool            // somebody else did something in it, too
+	late    map[string]bool // marks that a late request brought: it was right when it was made
 	history []string
 }
 
@@ -137,9 +142,35 @@ type person struct {
 	dropped map[string]bool     // marks to take out of back once no request with them is under way
 	swaps   string              // the file being replaced right now
 	agreed  string              // what they were shown of a draft that they are discarding
-	hid     map[string]string   // where a file was moved from, while nothing else is there
+	hid     map[string][]string // where a file was moved from, oldest first, while nothing else is there
 	older   string              // a copy of the folder and the state from an older moment, "" for none
+	// removed is what they took out of a file here, until the server's file does not have
+	// it either.
+	removed map[removal]kind
+	brought map[string]bool  // files that a late request changed since they last asked
+	leaving string           // where they switch to
+	from    string           // the draft that a switch leaves
+	gone    map[removal]bool // those that the server did not have at the last look
+	racing  map[removal]kind // what they removed while it was under way
+	midway  map[removal]bool // what they removed while a call was under way
+	cut     bool             // the state was once an older one, or the program stopped in the middle: it may not know of every file
+	had     map[string]bool  // marks in the draft hadOn, which they follow, or did until somebody discarded it
+	hadOn   string
+	wants   map[string]bool // marks that they have chosen from the main version, for the draft wantsOn
+	wantsOn string
 }
+
+// removal is a mark that somebody took out of a file.
+type removal struct{ mark, file string }
+
+// kind is what is known of a removal.
+type kind int
+
+const (
+	direct kind = iota // here, or by choosing this side of a conflict with the draft
+	picked             // by choosing the draft's side against the main version: it comes yet
+	merged             // the same, and the merge has brought it: it goes again
+)
 
 var markRE = regexp.MustCompile(`m[0-9]+m`)
 
@@ -164,7 +195,7 @@ func fakeWorld(start map[string]string, rnd *rand.Rand) server {
 
 func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand) server) *world {
 	w := &world{t: t, rnd: rand.New(rand.NewSource(seed)), live: map[string]bool{}, was: map[string]string{}, own: map[string]*person{},
-		ever: map[string]map[string]bool{}, clock: time.Now().Add(time.Hour).Truncate(time.Second)}
+		late: map[string]bool{}, ever: map[string]map[string]bool{}, clock: time.Now().Add(time.Hour).Truncate(time.Second)}
 	start := map[string]string{"go.mod": "module x\n", "app/garnish.json": "{}\n", "elsewhere/x": "x\n", "app/.gitignore": "*.local\n"}
 	for i := range 4 {
 		start[fmt.Sprintf("app/f%d.txt", i)] = w.lines(6)
@@ -184,7 +215,7 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 		}
 	}
 	for i := range 2 + w.rnd.Intn(2) {
-		p := &person{client: clientOf(t, w.repo, "app"), w: w, name: string(rune('A' + i)), tabs: map[string]string{}, hid: map[string]string{}, back: map[string]bool{}, carried: map[string][]string{}, dropped: map[string]bool{}}
+		p := &person{client: clientOf(t, w.repo, "app"), w: w, name: string(rune('A' + i)), tabs: map[string]string{}, leaving: "-", hid: map[string][]string{}, back: map[string]bool{}, carried: map[string][]string{}, dropped: map[string]bool{}, removed: map[removal]kind{}, brought: map[string]bool{}, midway: map[removal]bool{}, gone: map[removal]bool{}, wants: map[string]bool{}}
 		p.cfg.Swap = func(tmp, path string, old fs.FileInfo) (bool, error) {
 			p.swaps = path
 			p.saveSometimes(0.1)
@@ -198,7 +229,12 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 			return true, p.stop(0.01)
 		}
 		p.cfg.Busy = func(path string) bool { _, open := p.tabs[path]; return open }
-		p.remote.during = func(string) { p.saveSometimes(0.15) }
+		p.remote.during = func(string) {
+			if p.leaving != "-" && p.e != nil && p.e.st.Draft != p.leaving {
+				p.from = p.follows()
+			}
+			p.saveSometimes(0.15)
+		}
 		p.remote.fault = func(string) fault {
 			if p.hangs.Load() {
 				return hang
@@ -206,7 +242,7 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 			if p.stopped != nil {
 				return lostAsked
 			}
-			if w.calm || w.rnd.Float64() > 0.12 {
+			if w.calm || w.steady || w.rnd.Float64() > 0.12 {
 				return fine
 			}
 			return []fault{lostAsked, lostAnswer, lateAsked}[w.rnd.Intn(3)]
@@ -307,6 +343,11 @@ func (p *person) stop(chance float64) error {
 // start opens the engine, however often it takes.
 func (p *person) start() {
 	p.tabs = map[string]string{}
+	// A file that was loaded in a call that broke off may be loaded again, although they
+	// deleted it in between.
+	maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return p.midway[r] })
+	clear(p.midway)
+	p.cut = p.cut || p.stopped != nil
 	for i := 0; ; i++ {
 		p.stopped = nil
 		err := p.tryOpen()
@@ -321,7 +362,7 @@ func (p *person) start() {
 		if i > 200 || !errors.Is(err, ErrOffline) {
 			p.w.failf("%s: Open: %v", p.name, err)
 		}
-		p.remote.arrive()
+		p.arrive()
 	}
 }
 
@@ -335,6 +376,7 @@ func (p *person) saveSometimes(chance float64) {
 
 // put saves a file as an editor does, at a time of its own.
 func (p *person) put(path, text string) {
+	p.took(path, p.files()[path], text)
 	p.write(path, text)
 	p.takes(path)
 	p.w.clock = p.w.clock.Add(time.Second) // what js/wasm can set
@@ -343,10 +385,43 @@ func (p *person) put(path, text string) {
 	}
 }
 
+// took notes that they made another text of a file, "" for none.
+func (p *person) took(path, before, after string) {
+	if p.e != nil && p.e.st.Files[path] != nil && p.e.st.Files[path].Lost && after != "" {
+		// They were to be asked whether the old one is to go. This is another file.
+		maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return r.file == path })
+	}
+	now := marksIn(after)
+	for m := range now {
+		delete(p.removed, removal{m, path})
+	}
+	if p.e != nil && p.tookBack(path, after) {
+		maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return r.file == path })
+		return
+	}
+	if p.e != nil && (p.cut || p.e.st.Forgot) {
+		if f := p.e.st.Files[path]; (f == nil || f.Base == "" && len(f.Sent) == 0) && !slices.ContainsFunc(p.e.st.Sends, func(s *send) bool { return slices.Contains(s.paths(), path) }) {
+			return // it does not know that the server may have it
+		}
+	}
+	for m := range marksIn(before) {
+		if !now[m] {
+			p.removed[removal{m, path}] = direct
+			delete(p.gone, removal{m, path})
+			if p.inCall {
+				p.midway[removal{m, path}] = true
+			}
+			if p.leaving != "-" {
+				p.racing[removal{m, path}] = direct
+			}
+		}
+	}
+}
+
 // takes notes that a file was made at path, or moved there.
 func (p *person) takes(path string) {
 	for file, from := range p.hid {
-		if from == path {
+		if slices.Contains(from, path) {
 			// They put a file aside and another one in its place: a change like any other.
 			for m := range marksIn(p.files()[file]) {
 				p.w.own[m] = p
@@ -368,16 +443,18 @@ func (p *person) rename(from, to string) bool {
 	if err := os.Rename(p.path(from), p.path(to)); err != nil {
 		p.t.Fatal(err)
 	}
+	p.took(from, text, "")
+	p.took(to, "", text)
 	for m := range marksIn(text) {
 		p.carried[m] = append(p.carried[m], to)
 	}
 	if strings.HasSuffix(from, ".local") {
 		p.chosen(text) // it goes to the server again
 	}
-	first := cmp.Or(p.hid[from], from)
+	places := append(p.hid[from], from)
 	delete(p.hid, from)
-	if first != to {
-		p.hid[to] = first
+	if places[0] != to {
+		p.hid[to] = slices.DeleteFunc(places, func(s string) bool { return s == to })
 	}
 	p.takes(to)
 	return true
@@ -480,6 +557,7 @@ func (p *person) edit() {
 	}
 	switch k := w.rnd.Intn(20); {
 	case k == 0:
+		p.took(f, files[f], "")
 		p.remove(f)
 		p.giveUp(files[f], "")
 		w.log("%s: deletes %s", p.name, f)
@@ -536,6 +614,7 @@ func (p *person) discard() error {
 	if !errors.Is(err, ErrChangedAgain) && !errors.Is(err, ErrTooOld) && !errors.As(err, &busy) &&
 		(shown.Draft == "" || !slices.Contains(w.repo.ids(), shown.Draft)) {
 		p.giveUp(agreed, join(w.repo.files("")))
+		clear(p.removed)
 	}
 	return err
 }
@@ -550,6 +629,7 @@ func (p *person) meanwhile() {
 	if q.e == nil || q.stopped != nil {
 		return
 	}
+	w.others = w.others || q != p
 	q.edit()
 	what, err := "nothing", error(nil)
 	switch w.rnd.Intn(5) {
@@ -607,6 +687,9 @@ func (p *person) signOut() {
 	}
 	waiting, ignored, uerr := p.unsent()
 	p.w.log("%s: signs out: %v; unsent %v, ignored %v, %v", p.name, err, waiting, ignored, uerr)
+	if errors.Is(uerr, ErrNotCompared) && err != nil {
+		return // it stays, to be safe
+	}
 	if uerr != nil {
 		if p.stopped == nil {
 			p.w.failf("%s: Unsent: %v", p.name, uerr)
@@ -614,6 +697,8 @@ func (p *person) signOut() {
 		return
 	}
 	if len(waiting) == 0 && len(ignored) == 0 {
+		p.settled("signs out")
+		clear(p.removed)
 		for _, f := range []string{p.cfg.Root, p.cfg.State, p.cfg.State + ".bak"} {
 			if err := os.RemoveAll(f); err != nil {
 				p.t.Fatal(err)
@@ -625,7 +710,7 @@ func (p *person) signOut() {
 
 // unsent closes the project and tells what is only here.
 func (p *person) unsent() (waiting, ignored []string, err error) {
-	if waiting, ignored, err = p.e.Unsent(); err != nil {
+	if waiting, ignored, err = p.e.Unsent(); err != nil && !errors.Is(err, ErrNotCompared) {
 		return nil, nil, err
 	}
 	p.saveSometimes(0.1)
@@ -699,6 +784,8 @@ func (p *person) goBack() {
 		}
 		copyTree(p.t, to, from)
 	}
+	clear(p.removed)
+	p.cut = true
 	p.chosen(join(p.files()))
 	p.loses(now, p.files())
 	p.w.log("%s: the disk goes back to the moment that was kept", p.name)
@@ -754,10 +841,22 @@ func (p *person) resolve() {
 		case side == Theirs:
 			p.giveUp(string(shown.Mine), string(shown.Theirs))
 			p.chosen(string(shown.Theirs))
+			maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return r.file == c.Path })
+			if c.Main {
+				maps.Copy(p.wants, marksIn(string(shown.Theirs)))
+			}
 		default:
 			// Choosing mine also undoes what theirs kept and mine had removed.
 			p.giveUp(string(shown.Theirs), string(shown.Mine))
 			p.chosen(string(shown.Mine))
+			p.took(c.Path, string(shown.Theirs), string(shown.Mine))
+			if c.Main {
+				for m := range marksIn(string(shown.Theirs)) {
+					if _, ok := p.removed[removal{m, c.Path}]; ok {
+						p.removed[removal{m, c.Path}] = picked
+					}
+				}
+			}
 			if c.Main && shown.Mine == nil {
 				p.chosen(string(shown.Theirs)) // the merge has it, and the next commit takes it out
 			}
@@ -786,6 +885,9 @@ func (p *person) resolve() {
 					p.giveUp(there[f], join(p.files()))
 				}
 			}
+		}
+		if !deleted {
+			maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return slices.Contains(m, r.file) })
 		}
 		err := p.e.ResolveMissing(bg, m, deleted)
 		p.w.log("%s: says of %v that it deleted them: %v: %v", p.name, m, deleted, err)
@@ -837,6 +939,12 @@ func (p *person) step() {
 	case 4:
 		p.goBack()
 		return
+	case 5, 6, 7:
+		p.mistake()
+		return
+	case 8, 9:
+		p.against()
+		return
 	}
 	k := w.rnd.Intn(100)
 	var err error
@@ -847,6 +955,9 @@ func (p *person) step() {
 		return
 	case k < 62:
 		what, err = "flush", p.e.Flush(bg)
+		if err == nil {
+			p.settled("has sent everything")
+		}
 	case k < 78:
 		what, err = "pull", p.e.Pull(bg)
 	case k < 84:
@@ -856,14 +967,17 @@ func (p *person) step() {
 	case k < 93:
 		ids := append(w.repo.ids(), "")
 		to := ids[w.rnd.Intn(len(ids))]
-		what, err = "switch to "+to, p.e.SwitchDraft(bg, to)
+		what, err = "switch to "+to, p.switchTo(to)
 	case k < 94:
 		what, err = "discard "+p.e.Status().Draft, p.discard()
 	case k < 98:
 		p.stopped = errors.New("closed")
 		p.damage()
 	default:
-		p.remote.arrive()
+		p.arrive()
+	}
+	if err == nil && (what == "flush" || what == "pull") {
+		clear(p.brought)
 	}
 	if what != "" {
 		w.log("%s: %s: %v", p.name, what, err)
@@ -888,6 +1002,8 @@ func (p *person) damage() {
 
 func (p *person) cutState() {
 	p.w.log("%s: the state is cut short", p.name)
+	clear(p.removed) // the state from before may not know
+	p.cut = true
 	b, _ := os.ReadFile(p.cfg.State)
 	_ = os.WriteFile(p.cfg.State, b[:len(b)/2], 0o600)
 }
@@ -895,10 +1011,17 @@ func (p *person) cutState() {
 func (p *person) loseFolder() {
 	p.w.log("%s: the folder is lost", p.name)
 	p.loses(p.files(), nil)
+	clear(p.removed)
 	p.tabs = map[string]string{}
 	if err := os.RemoveAll(p.cfg.Root); err != nil {
 		p.t.Fatal(err)
 	}
+}
+
+// madeRoom reports whether m may be off the server because its old place had to make room
+// for the new one, now, in an earlier commit.
+func (w *world) madeRoom(m, now string) bool {
+	return w.parts > 0 && (strings.HasPrefix(now, w.was[m]+"/") || strings.HasPrefix(w.was[m], now+"/"))
 }
 
 // loses allows the marks that a disk loses to be missing, but for those the server ever
@@ -915,7 +1038,7 @@ func (p *person) loses(files, kept map[string]string) {
 	}
 	for f, s := range files {
 		for m := range marksIn(s) {
-			if !left[m] && w.was[m] == "" || w.own[m] == p || w.own[m] != nil && (!there[m] || strings.HasSuffix(f, ".local")) {
+			if !left[m] && (w.was[m] == "" || !there[m] && w.madeRoom(m, f)) || w.own[m] == p || w.own[m] != nil && (!there[m] || strings.HasSuffix(f, ".local")) {
 				delete(w.live, m)
 			}
 		}
@@ -957,6 +1080,8 @@ func (p *person) lose() {
 func (w *world) play(steps int) {
 	for range steps {
 		p := w.people[w.rnd.Intn(len(w.people))]
+		w.acts, w.others = p, false
+		clear(p.midway)
 		p.step()
 		if p.e == nil || p.stopped != nil {
 			p.start()
@@ -969,7 +1094,7 @@ func (w *world) play(steps int) {
 	w.calm = true
 	w.log("calm")
 	for _, p := range w.people {
-		p.remote.arrive()
+		p.arrive()
 	}
 	for _, p := range w.people {
 		for f, was := range p.tabs {
@@ -1057,10 +1182,11 @@ func (w *world) check() {
 	there := w.look()
 	waits, here := map[string]string{}, map[string]bool{}
 	for _, p := range w.people {
+		told := p.told()
+		p.checkRemoved(told)
 		for f, s := range p.files() {
-			st := p.e.st.Files[f]
 			maps.Copy(here, marksIn(s))
-			if st == nil || !st.clean(Version([]byte(s))) {
+			if told[f] {
 				for m := range marksIn(s) {
 					waits[m] = f
 				}
@@ -1074,7 +1200,7 @@ func (w *world) check() {
 			w.failf("%s is lost", m)
 		case waits[m] == "":
 			w.failf("%s is not on the server, and nobody's engine knows", m)
-		case w.parts > 0 && (strings.HasPrefix(waits[m], w.was[m]+"/") || strings.HasPrefix(w.was[m], waits[m]+"/")):
+		case w.madeRoom(m, waits[m]):
 			// The old place had to go to make room for the new one, and all that goes with
 			// the two was more than a commit takes.
 		case w.was[m] != "" && w.own[m] == nil:
@@ -1082,7 +1208,17 @@ func (w *world) check() {
 		}
 	}
 	w.audit()
+	clear(w.late)
 	for _, p := range w.people {
+		if on := p.follows(); on != "" {
+			p.hadOn, p.had = on, marksIn(join(w.repo.files(on)))
+		}
+		if on := p.follows(); on != p.wantsOn {
+			if p.wantsOn != "" {
+				clear(p.wants)
+			}
+			p.wantsOn = on
+		}
 		if len(p.remote.late) > 0 {
 			continue // one may bring what they had then
 		}
@@ -1090,10 +1226,14 @@ func (w *world) check() {
 			delete(p.back, m)
 			delete(p.dropped, m)
 		}
+		draft := w.repo.files(p.follows())
 		for f, s := range p.files() {
 			if st := p.e.st.Files[f]; st != nil && st.clean(Version([]byte(s))) {
 				delete(p.hid, f)
 				for m := range marksIn(s) {
+					if !strings.Contains(draft[f], m) {
+						continue // a send that they do not know of has changed it
+					}
 					delete(p.back, m) // the draft they are on has it
 					p.carried[m] = slices.DeleteFunc(p.carried[m], func(to string) bool { return to == f })
 					if w.own[m] == p {
@@ -1103,6 +1243,292 @@ func (w *world) check() {
 			}
 		}
 	}
+}
+
+// told is what the engine says of the files as they are now, without looking itself: that
+// they wait, or that a .gitignore keeps them here.
+func (p *person) told() map[string]bool {
+	w := p.w
+	raw, err := json.Marshal(p.e.st)
+	st := &state{}
+	if err == nil {
+		err = json.Unmarshal(raw, st)
+	}
+	e := &Engine{cfg: p.e.cfg, st: st, server: p.e.server, blocked: p.e.blocked, refused: p.e.refused, disk: newDisk(p.cfg.Root, p.e.disk.scope, -1, nil)}
+	if err == nil {
+		err = e.disk.scan(e.tracked(), true)
+	}
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	waiting, ignored, _ := e.onlyHere()
+	out := map[string]bool{}
+	for _, f := range slices.Concat(waiting, ignored) {
+		out[f] = true
+	}
+	return out
+}
+
+// follows is the draft that has what they sent.
+func (p *person) follows() string {
+	ids := p.w.repo.ids()
+	for _, id := range []string{p.e.st.Draft, p.e.st.NewDraft} {
+		if id != "" && slices.Contains(ids, id) {
+			return id
+		}
+	}
+	return ""
+}
+
+// checkRemoved holds that what they took out of a file is out of the server's too, or that
+// they are told that the file waits.
+func (p *person) checkRemoved(told map[string]bool) {
+	if len(p.removed) == 0 || p.e.st.Draft != "" && p.follows() == "" {
+		return // somebody discarded the draft, and they do not know yet
+	}
+	w := p.w
+	there, here := w.repo.files(p.follows()), p.files()
+	for _, r := range slices.SortedFunc(maps.Keys(p.removed), func(a, b removal) int { return cmp.Compare(a.mark+a.file, b.mark+b.file) }) {
+		has := strings.Contains(there[r.file], r.mark)
+		if has && p.gone[r] && !p.brought[r.file] && p.removed[r] == direct && (w.acts != p || w.others) {
+			delete(p.removed, r) // it was gone, and somebody else brought it back
+			continue
+		}
+		p.gone[r] = !has
+		switch {
+		case p.removed[r] == picked:
+			if has && w.acts == p {
+				p.removed[r] = merged
+			} else if has {
+				delete(p.removed, r) // somebody else chose the other side
+				continue
+			}
+		case !has && len(p.remote.late) == 0:
+			delete(p.removed, r)
+		}
+		switch {
+		case !has:
+		case slices.ContainsFunc(w.people, func(q *person) bool { return q != p && q.back[r.mark] }):
+			delete(p.removed, r)
+		case strings.Contains(here[r.file], r.mark):
+			w.failf("%s: %s was taken out of %s, and is in it again", p.name, r.mark, r.file)
+		case told[r.file], p.brought[r.file], p.agrees(r.file, here[r.file]):
+		case p.tookBack(r.file, here[r.file]):
+			delete(p.removed, r)
+		default:
+			f, _ := json.Marshal(p.e.st.Files[r.file])
+			w.failf("%s: %s was taken out of %s, the server has it there, and nothing waits: %s", p.name, r.mark, r.file, f)
+		}
+	}
+}
+
+// agrees reports whether a file that was in a conflict is what they were shown of the
+// server's: whether that is still so the next pull sees.
+func (p *person) agrees(file, text string) bool {
+	f, v := p.e.st.Files[file], ""
+	if text != "" {
+		v = Version([]byte(text))
+	}
+	return f != nil && f.Conflict != nil && f.Conflict.Theirs == v
+}
+
+// tookBack reports whether a file that was in a conflict is what it was before that: then
+// they have given up their side, and the next pull brings the other one.
+func (p *person) tookBack(file, text string) bool {
+	f, v := p.e.st.Files[file], ""
+	if text != "" {
+		v = Version([]byte(text))
+	}
+	return f != nil && f.Conflict != nil && !f.Unsure && f.clean(v)
+}
+
+// arrive carries out their requests that were late.
+func (p *person) arrive() {
+	fake, ok := p.w.repo.(fakeServer)
+	if !ok || len(p.remote.late) == 0 {
+		p.remote.arrive()
+		return
+	}
+	before := map[string]map[string]string{}
+	for _, id := range fake.ids() {
+		before[id] = fake.files(id)
+	}
+	p.remote.arrive()
+	for _, id := range fake.ids() {
+		for f, s := range fake.files(id) {
+			if before[id][f] == s {
+				continue
+			}
+			p.brought[f] = true
+			maps.Copy(p.w.late, marksIn(s))
+			maps.DeleteFunc(p.gone, func(r removal, _ bool) bool { return r.file == f })
+			if p.e != nil && !slices.ContainsFunc(p.e.st.Sends, func(o *send) bool { return o.Files[f].Version == Version([]byte(s)) }) {
+				// The draft had gone on without it, so it was forgotten: a known limit.
+				maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return r.file == f && strings.Contains(s, r.mark) })
+			}
+		}
+	}
+}
+
+// settled holds, at a moment when the engine says that the server has everything, that what
+// they removed is not there.
+func (p *person) settled(what string) {
+	if _, fake := p.w.repo.(fakeServer); fake && p.e != nil {
+		p.left(what, p.follows())
+	}
+}
+
+func (p *person) left(what, draft string) {
+	there, told := p.w.repo.files(draft), p.told()
+	for r, k := range p.removed {
+		if _, late := p.racing[r]; late || k == picked || !strings.Contains(there[r.file], r.mark) || told[r.file] {
+			continue
+		}
+		if !slices.ContainsFunc(p.w.people, func(q *person) bool { return q != p && q.back[r.mark] }) {
+			p.w.failf("%s %s, and %s is still in %s of %q, where they took it out", p.name, what, r.mark, r.file, draft)
+		}
+	}
+}
+
+// switchTo is SwitchDraft.
+func (p *person) switchTo(draft string) error {
+	p.leaving, p.from, p.racing = draft, draft, map[removal]kind{}
+	was := p.e.st.Draft
+	err := p.e.SwitchDraft(bg, draft)
+	p.leaving = "-"
+	if _, fake := p.w.repo.(fakeServer); !fake || was == draft || p.e.st.Draft != draft && p.stopped == nil {
+		return err
+	}
+	if p.stopped == nil && p.from != draft {
+		p.left("switches to another draft", p.from)
+	}
+	// Those are changes of the other draft, unless they were in time for this one.
+	there := p.w.repo.files(p.from)
+	maps.DeleteFunc(p.racing, func(r removal, _ kind) bool { return !strings.Contains(there[r.file], r.mark) })
+	p.removed, p.racing = p.racing, nil
+	return err
+}
+
+// fails has the nth commit from now meet with f, and all that follows it for a while.
+func (p *person) fails(nth int, f, then fault) (stop func()) {
+	was, n := p.remote.fault, 0
+	p.remote.fault = func(method string) fault {
+		if p.stopped != nil || p.hangs.Load() {
+			return was(method)
+		}
+		if method == "Commit" {
+			if n++; n == nth {
+				return f
+			}
+		}
+		if n >= nth {
+			return then
+		}
+		return was(method)
+	}
+	return func() { p.remote.fault = was }
+}
+
+// mistake is a line or a file that somebody makes and takes back, or that somebody else
+// takes out again, when the first one does not know whether it was sent.
+func (p *person) mistake() {
+	w := p.w
+	if w.rnd.Intn(2) == 0 {
+		_ = p.e.Flush(bg)
+	}
+	if p.stopped != nil {
+		return
+	}
+	f, was := w.name(), ""
+	if all := p.mine(); len(all) > 0 && w.rnd.Intn(3) > 0 {
+		f = all[w.rnd.Intn(len(all))]
+		was = p.files()[f]
+	} else if !p.room(f) {
+		return
+	}
+	if _, open := p.tabs[f]; open {
+		return
+	}
+	text := was + w.line()
+	p.put(f, text)
+	stop := p.fails(1, []fault{lostAnswer, lostAnswer, lateAsked, lostAsked}[w.rnd.Intn(4)], lostAsked)
+	err := p.e.Flush(bg)
+	stop()
+	w.log("%s: makes a mistake in %s: %v", p.name, f, err)
+	if q := w.people[w.rnd.Intn(len(w.people))]; q != p && q.e != nil && q.stopped == nil && q.e.st.Draft != "" && q.e.st.Draft == p.follows() {
+		w.log("%s: pull: %v", q.name, q.e.Pull(bg))
+		if _, open := q.tabs[f]; !open && q.stopped == nil && q.files()[f] == text {
+			q.undo(f, text, was)
+			w.log("%s: flush: %v", q.name, q.e.Flush(bg))
+		}
+		if q.stopped != nil {
+			q.start()
+		}
+	}
+	if p.stopped != nil || p.files()[f] != text {
+		return
+	}
+	if _, open := p.tabs[f]; !open && w.rnd.Intn(5) > 0 {
+		p.undo(f, text, was)
+	}
+}
+
+// undo puts the older text of a file back, "" for none.
+func (p *person) undo(f, now, was string) {
+	p.giveUp(now, was)
+	if was == "" {
+		p.took(f, now, "")
+		p.remove(f)
+	} else {
+		p.put(f, was)
+	}
+	p.w.log("%s: takes it back in %s", p.name, f)
+}
+
+// against deletes a file that somebody changes in the main version meanwhile, stands by
+// that when it comes to publishing, and loses the server in the middle of it.
+func (p *person) against() {
+	w := p.w
+	w.steady = true
+	defer func() { w.steady = false }()
+	q := w.people[w.rnd.Intn(len(w.people))]
+	all := p.mine()
+	if q == p || q.e == nil || q.stopped != nil || len(all) == 0 {
+		return
+	}
+	f := all[w.rnd.Intn(len(all))]
+	if _, open := p.tabs[f]; open || p.e.st.Draft != "" && p.e.st.Draft == q.e.st.Draft && q.switchTo("") != nil {
+		return
+	}
+	if text := p.files()[f]; p.stopped == nil {
+		p.took(f, text, "")
+		p.remove(f)
+		p.giveUp(text, "")
+		w.log("%s: deletes %s: %v", p.name, f, p.e.Flush(bg))
+	}
+	if text, there := q.files()[f]; there && q.stopped == nil {
+		if _, open := q.tabs[f]; !open {
+			q.put(f, text+w.line())
+			w.log("%s: goes on with %s: %v", q.name, f, q.e.Publish(bg, ""))
+		}
+	}
+	if q.stopped != nil {
+		q.start()
+	}
+	if p.stopped != nil {
+		return
+	}
+	w.log("%s: publish: %v", p.name, p.e.Publish(bg, ""))
+	if p.stopped != nil {
+		return
+	}
+	p.resolve()
+	if p.stopped != nil {
+		return
+	}
+	stop := p.fails(1+w.rnd.Intn(2), []fault{lostAnswer, lostAsked}[w.rnd.Intn(2)], lostAsked)
+	w.log("%s: publish: %v", p.name, p.e.Publish(bg, ""))
+	stop()
 }
 
 // audit looks at the commits since the last time: none of them brings back a mark that
@@ -1158,11 +1584,19 @@ func (w *world) audit() {
 				}
 			}
 			theirs := slices.ContainsFunc(w.people, func(p *person) bool {
-				return p.back[m] || slices.ContainsFunc(p.carried[m], func(to string) bool {
+				for r, k := range p.removed {
+					if r.mark == m && k != direct && strings.Contains("\n"+now[m], "\n"+r.file+"\n") {
+						return true // the merge has it, and the next commit takes it out
+					}
+				}
+				if _, there := r.drafts[p.hadOn]; !there && p.had[m] {
+					return true // what a discarded draft had is a change of theirs now
+				}
+				return p.back[m] || p.wants[m] || slices.ContainsFunc(p.carried[m], func(to string) bool {
 					return strings.Contains("\n"+now[m], "\n"+to+"\n")
 				})
 			})
-			if again && !theirs {
+			if again && !theirs && !w.late[m] {
 				w.failf("%s was removed, and comes back in %q (%s)", m, now[m], c.subject)
 			}
 			ever[m] = true

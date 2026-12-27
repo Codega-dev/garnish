@@ -413,6 +413,34 @@ func TestLostAnswer_ThenTheFolderIsLost(t *testing.T) {
 	same(t, "draft", repo.files(d), map[string]string{"a": "a", "n": "sent"})
 }
 
+// The same for files that went missing and that the person wants back.
+func TestLateSend_AfterMissingFilesCameBack(t *testing.T) {
+	repo, c, d := inDraft(t, map[string]string{"a": "a", "k": "k"})
+	c.write("a", "sent")
+	c.losing(lateAsked)
+	if err := c.e.Flush(bg); !errors.Is(err, ErrOffline) {
+		t.Fatal(err)
+	}
+	c.remove("a")
+	c.remove("k")
+	c.pull()
+	if got := c.e.Status().Missing; len(got) != 2 {
+		t.Fatalf("missing %v", got)
+	}
+	if err := c.e.ResolveMissing(bg, []string{"a", "k"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if c.files()["a"] != "a" {
+		t.Fatalf("loaded %v", c.files())
+	}
+	c.remote.arrive()
+	c.write("k", "2")
+	c.flush()
+	want := map[string]string{"a": "sent", "k": "2"}
+	same(t, "draft", repo.files(d), want)
+	same(t, "folder", c.files(), want)
+}
+
 // The send arrives after the folder was lost and loaded again: what was loaded does not
 // take back what was sent.
 func TestLateSend_AfterTheFolderWasLoadedAgain(t *testing.T) {

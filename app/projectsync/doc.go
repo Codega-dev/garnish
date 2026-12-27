@@ -43,6 +43,10 @@
 // **invariant:** a send without an answer is looked up by the id in its commit's subject
 // before anything is made of what the server has now. Whether it landed is known, or a
 // person is asked; it is never guessed.
+// **invariant:** that the server has everything is proven, not concluded from there being no
+// record of something else. Flush, SwitchDraft and Unsent say it only when nothing is
+// unsettled (a file, a send without an answer, a removal that is due, a question) and a
+// listing of the draft from after the last send showed every file as it is here.
 // **invariant:** nothing here is removed from the server while a file that waits may be
 // what became of it.
 // **invariant:** files written together in Engine.Exclusive are sent in one commit
@@ -56,7 +60,11 @@
 // a new version of it. Both state files know of a loss before the engine goes on.
 //
 // Known limits, all of a lost answer. A merge that makes the draft equal to the main version
-// leaves no commit that git.log names, so the person is asked although it landed. When the
-// first commit of a new draft only removes files, and that draft is discarded before its
-// answer comes, the deletion counts as never sent.
+// leaves no commit of the draft that git.log names. A send that was the first change of a
+// draft somebody else had made can then be looked for in vain, so the person is asked although
+// it landed. (Of a draft that was made here it is known: nobody else could have made it.)
+// When the first commit of a new draft only removes files, and that draft is discarded before
+// its answer comes, the deletion counts as never sent. A request that reaches the server only
+// after the draft has gone on without it is no longer waited for: it counts as a change by
+// somebody else, and brings back here what the person had taken back meanwhile.
 package projectsync

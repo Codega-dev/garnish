@@ -379,6 +379,31 @@ func TestLostFolder_AfterALostAnswer(t *testing.T) {
 	same(t, "draft", repo.files(onlyDraft(t, repo)), want)
 }
 
+// The same when the send was seen not to be there, and arrives after the folder was lost:
+// the file is not one that she deleted.
+func TestLostFolder_BeforeASendArrives(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"a": "a", "b": "b"})
+	c := newClient(t, repo, "").open()
+	c.losing(lateAsked)
+	c.write("new", "n")
+	if err := c.e.Flush(bg); !errors.Is(err, ErrOffline) {
+		t.Fatal(err)
+	}
+	c.write("aside", "n")
+	c.remove("new")
+	c.pull()
+	c.close()
+	if err := os.RemoveAll(c.cfg.Root); err != nil {
+		t.Fatal(err)
+	}
+	c.open()
+	c.remote.arrive()
+	c.flush()
+	want := map[string]string{"a": "a", "b": "b", "new": "n"}
+	same(t, "folder", c.files(), want)
+	same(t, "draft", repo.files(onlyDraft(t, repo)), want)
+}
+
 // The draft took in what main has, and was discarded before that got here. The
 // local file must not look as if it had removed main's lines.
 func TestDraftGone_AfterItMergedMain(t *testing.T) {
