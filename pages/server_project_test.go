@@ -488,6 +488,7 @@ func (w *web) edit2() {
 // What the server cannot do is said in the dialog that needs it.
 func TestServerProject_OpenDialogSaysWhatIsWrong(t *testing.T) {
 	w := newWeb(t)
+	w.actionsWithoutAProject(t)
 	w.signIn("ann")
 	for _, c := range []struct {
 		status  int
@@ -566,9 +567,9 @@ func TestMergePageFiles(t *testing.T) {
 	}
 }
 
-// What the browser cannot do is said in words, and nothing is tried.
-func TestServerProject_ActionsWithoutAProject(t *testing.T) {
-	w := newWeb(t)
+// actionsWithoutAProject checks that what cannot be done is said in words.
+func (w *web) actionsWithoutAProject(t *testing.T) {
+	t.Helper()
 	for id, want := range map[string]string{
 		"view.preview": "Preview needs the desktop app",
 		"page.new":     "Open a project or create one first.",
@@ -580,5 +581,32 @@ func TestServerProject_ActionsWithoutAProject(t *testing.T) {
 		if !strings.Contains(w.notes(), want) {
 			t.Errorf("%s says %q", id, w.notes())
 		}
+	}
+}
+
+// Every kind of file that is not simply on the server has its row, once.
+func TestFileRows(t *testing.T) {
+	var got []string
+	for _, r := range fileRows(projectsync.Status{
+		Conflicts:  []projectsync.Conflict{{Path: "a", Why: "both changed the same lines"}, {Path: "b", Main: true, Why: "you deleted it"}},
+		Missing:    []string{"c", "d"},
+		Waiting:    []string{"a", "e", "f"},
+		Unsendable: []projectsync.FileNote{{Path: "f", Why: "it is too large"}},
+		NotLoaded:  []projectsync.FileNote{{Path: "g"}},
+		Ignored:    []string{"h"},
+	}) {
+		row := r.label
+		if r.conflict != "" || r.missing {
+			row += "?" // it asks
+		}
+		if strings.Contains(r.note, "published") {
+			row += " stops publishing"
+		}
+		got = append(got, row)
+	}
+	want := []string{"Conflict: a?", "Conflict: b? stops publishing", "2 missing files?", "Not sent: f",
+		"Waiting: e", "Not loaded: g", "Only here: h"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
