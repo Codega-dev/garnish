@@ -69,6 +69,40 @@ func TestReviseApproveBodies(t *testing.T) {
 	}
 }
 
+func TestReviseFileBody(t *testing.T) {
+	f := &fakeCaller{reply: `{"ok":true,"ticketId":"T9","state":"designing"}`}
+	c := New(f)
+	picture := []byte("fake-png-bytes")
+	st, err := c.ReviseFile(context.Background(), "T9", "change it", "package pages", picture)
+	if err != nil || st != "designing" {
+		t.Fatalf("revise file: %v %q", err, st)
+	}
+	if f.handler != HandlerRevise {
+		t.Fatalf("handler %q, want %q", f.handler, HandlerRevise)
+	}
+	m, ok := f.body.(map[string]any)
+	if !ok {
+		t.Fatalf("body %T, want map", f.body)
+	}
+	if len(m) != 4 {
+		t.Fatalf("body keys = %v, want exactly ticketId, text, source, picture", m)
+	}
+	if m["ticketId"] != "T9" || m["text"] != "change it" || m["source"] != "package pages" {
+		t.Fatalf("body %v", m)
+	}
+	if want := base64.StdEncoding.EncodeToString(picture); m["picture"] != want {
+		t.Fatalf("picture = %q, want base64 %q", m["picture"], want)
+	}
+	// Revise still sends its old body.
+	if _, err := c.Revise(context.Background(), "T9", "more", "a"); err != nil {
+		t.Fatal(err)
+	}
+	m = f.body.(map[string]any)
+	if len(m) != 3 || m["ticketId"] != "T9" || m["text"] != "more" || m["picked"] != "a" {
+		t.Fatalf("revise body %v, want ticketId/text/picked only", m)
+	}
+}
+
 type fakeGraphQL struct {
 	document string
 	vars     map[string]any

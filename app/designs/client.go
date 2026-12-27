@@ -227,6 +227,19 @@ func (c *Client) Revise(ctx context.Context, ticketID, text, picked string) (str
 	return c.stateReply(ctx, HandlerRevise, body)
 }
 
+// ReviseFile posts a file design's change request with the file's saved
+// source and the canvas picture (the PNG as base64) to mci.design.revise.
+// It returns the ticket's new state, as Revise does.
+func (c *Client) ReviseFile(ctx context.Context, ticketID, text, source string, picture []byte) (string, error) {
+	body := map[string]any{
+		"ticketId": ticketID,
+		"text":     text,
+		"source":   source,
+		"picture":  base64.StdEncoding.EncodeToString(picture),
+	}
+	return c.stateReply(ctx, HandlerRevise, body)
+}
+
 // Approve takes the Approve edge: mci.design.approve. It returns the
 // ticket's new state.
 func (c *Client) Approve(ctx context.Context, ticketID string) (string, error) {
