@@ -939,13 +939,16 @@ func fileRows(folder string, y projectsync.Status) []fileRow {
 		}
 	}
 	list("Not sent: ", "This file cannot be sent to the server. It is only in this browser.", y.Unsendable)
-	var waiting []projectsync.FileNote
 	for _, f := range y.Waiting {
-		if !special[f] {
-			waiting = append(waiting, projectsync.FileNote{Path: f})
+		if special[f] {
+			continue
 		}
+		note := "This change is stored here and has not been sent yet."
+		if y.Why[f] != "" { // it may have been sent, or there is nothing to send
+			note = "The server may not have this file as it is here."
+		}
+		list("Waiting: ", note, []projectsync.FileNote{{Path: f, Why: y.Why[f]}})
 	}
-	list("Waiting: ", "This change is stored here and has not been sent yet.", waiting)
 	list("Not loaded: ", "This browser does not have the file as it is on the server.", y.NotLoaded)
 	var ignored []projectsync.FileNote
 	for _, f := range y.Ignored {

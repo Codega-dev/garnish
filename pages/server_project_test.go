@@ -385,6 +385,7 @@ func TestServerProject(t *testing.T) {
 		{"ConflictThatChanges", conflictThatChanges},
 		{"OpenMenuStays", openMenuStays},
 		{"IgnoredPage", ignoredPage},
+		{"NobodyCanTell", nobodyCanTell},
 		{"RestoresThePlaceUnlessLinked", restoresThePlaceUnlessLinked},
 		{"FirstOpenHasOnlyItsOwnPages", firstOpenHasOnlyItsOwnPages},
 		{"SwitchVersion", anotherVersion},
@@ -758,6 +759,48 @@ func openMenuStays(t *testing.T, w *web) {
 	popup.Widgets()[0].(*inputs.Popover).Dismiss()
 }
 
+// The first save gets no answer, and the server cannot say whether it was published and taken
+// back since. The bar says just that, and one click sends it again.
+func nobodyCanTell(t *testing.T, w *web) {
+	w.openLab()
+	var away atomic.Bool
+	fail := func(lost bool) {
+		w.omni.Fail(func(op, _ string) (int, string, string) {
+			switch {
+			case op == "git.log":
+				return 403, "", ""
+			case op == "git.commit" && lost:
+				away.Store(true)
+				return 502, "", ""
+			}
+			return 0, "", ""
+		})
+	}
+	fail(true)
+	if err := os.WriteFile("copied.json", []byte(w.omni.Files("")["lab/garnish.json"]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.server.sendNow()
+	w.until("the first try", away.Load)
+	w.omni.Push("", map[string]string{"README.md": "other"})
+	fail(false)
+	w.server.sendNow()
+	w.until("the engine to find out", func() bool { return errors.Is(w.server.state().Sync.Err, projectsync.ErrMaybeSent) })
+	w.bar("1 change waiting")
+	if it := w.menu("Keep my changes in a new draft"); it != nil || len(w.omni.Drafts()) > 0 {
+		t.Errorf("drafts %v, and the menu has %+v", w.omni.Drafts(), it)
+	}
+	if rows := w.server.fileRows(); len(rows) != 1 || !strings.Contains(rows[0].note, "nobody can tell") {
+		t.Errorf("rows %+v", rows)
+	}
+	w.choose("Send the changes now")
+	w.bar("Saved to draft")
+	if got := w.omni.Files(w.draft())["lab/copied.json"]; got == "" {
+		t.Error("the draft does not have it")
+	}
+	w.omni.Fail(nil)
+}
+
 // A page that a .gitignore excludes stays in this browser. The note of the save says so, and
 // so does the question when signing out would lose it. See signOut for the rest.
 func ignoredPage(t *testing.T, w *web) {
@@ -1128,5 +1171,17 @@ func TestFileRows(t *testing.T) {
 		"Waiting: e", "Not loaded: g", "Not loaded: go.mod", "Only here: h"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// A row says why its file waits. "Not sent yet" is for a change that was never sent.
+func TestFileRows_WhyItWaits(t *testing.T) {
+	rows := fileRows("lab", projectsync.Status{Waiting: []string{"lab/a", "lab/b"},
+		Why: map[string]string{"lab/b": "the server did not say whether it got the last change of it"}})
+	if len(rows) != 2 || !strings.Contains(rows[0].note, "has not been sent yet") {
+		t.Fatalf("rows %+v", rows)
+	}
+	if n := rows[1].note; strings.Contains(n, "has not been sent yet") || !strings.Contains(n, "did not say whether it got") {
+		t.Errorf("b: %q", n)
 	}
 }
