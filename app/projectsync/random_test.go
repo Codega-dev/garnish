@@ -11,6 +11,7 @@ import (
 	"maps"
 	"math/rand"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -207,6 +208,7 @@ func newWorld(t *testing.T, seed int64, serve func(map[string]string, *rand.Rand
 	for i := range 4 {
 		start[fmt.Sprintf("app/f%d.txt", i)] = w.lines(6)
 	}
+	start["app/box/n0.txt"], start["app/new/n0.txt"] = w.lines(6), w.lines(6)
 	start["app/pages/p.go"] = "package pages\n" + w.lines(6)
 	start["app/pic.bin"] = "\x00" + w.line()
 	w.repo = serve(start, w.rnd)
@@ -593,7 +595,11 @@ func (p *person) edit() {
 		p.giveUp(files[f], "")
 		w.log("%s: deletes %s", p.name, f)
 	case k == 1:
-		if to := w.name(); !strings.HasSuffix(f, ".bin") && p.rename(f, to) {
+		to := w.name()
+		if other := map[string]string{"app/box": "app/new/", "app/new": "app/box/"}[path.Dir(f)]; other != "" && w.rnd.Intn(2) == 0 {
+			to = other + path.Base(f) // one empties a folder that another one puts something into
+		}
+		if !strings.HasSuffix(f, ".bin") && p.rename(f, to) {
 			w.log("%s: moves %s to %s", p.name, f, to)
 		}
 	case k == 2:
