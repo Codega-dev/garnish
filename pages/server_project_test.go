@@ -25,6 +25,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 const entryPage = "lab/pages/main_widget.glimmer.go"
@@ -331,6 +332,7 @@ func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
 	w.save()
 	w.bar("Saved to draft")
 	w.omni.Push("", theirs(page, "Welcome to your new project", "Theirs"))
+	w.Layout(render.Rect{W: 1280, H: 800})
 	w.choose("Publish…")
 	w.server.button("server-ask-ok").TriggerClick()
 	w.bar("1 conflict")
