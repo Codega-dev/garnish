@@ -148,7 +148,7 @@ func (h *Host) update(fn func()) {
 	fn()
 	s := &h.state
 	s.Storage, s.Unstored = h.cfg.Storage.LastError(), false
-	unsent := h.open != nil && !s.Sync.Saved()
+	unsent := h.open != nil && (!s.Sync.Saved() || len(s.Sync.Ignored) > 0)
 	if unsent {
 		s.Unstored = s.Storage != nil || !h.cfg.Storage.Persistent()
 	}
@@ -230,33 +230,43 @@ func (h *Host) SignIn(ctx context.Context, token string, who func(ctx context.Co
 // flushTime is how long leaving a project waits for its changes to be sent.
 const flushTime = 10 * time.Second
 
-// SignOut sends what can be sent and takes the person's copy away. kept is how many
-// files have changes that only this browser has, Edits with them: then the copy is stored
-// for the next time they sign in, else it is erased. With lose it is erased in any case. It blocks.
+// Kept is what only this browser has of a person's projects.
+type Kept struct {
+	Changes int      // files with changes that were not sent, and pages with Edits
+	Ignored []string // files that a .gitignore excludes, which are never sent
+}
+
+// Any reports whether there is anything.
+func (k Kept) Any() bool { return k.Changes > 0 || len(k.Ignored) > 0 }
+
+// SignOut sends what can be sent and takes the person's copy away. When kept is Any, the
+// copy is stored for the next time they sign in, else it is erased. With lose it is erased
+// in any case. It blocks.
 //
-// **On error:** ErrNotKept: the browser would not store those files; nothing was closed.
+// **On error:** ErrNotKept: the browser would not store what is kept; nothing was closed.
 // After another error the copy may still be there.
-func (h *Host) SignOut(ctx context.Context, lose bool) (kept int, err error) {
+func (h *Host) SignOut(ctx context.Context, lose bool) (kept Kept, err error) {
 	end, err := h.begin(ctx)
 	if err != nil {
-		return 0, err
+		return Kept{}, err
 	}
 	defer end()
 	return h.signOut(ctx, lose)
 }
 
-func (h *Host) signOut(ctx context.Context, lose bool) (kept int, err error) {
+func (h *Host) signOut(ctx context.Context, lose bool) (kept Kept, err error) {
 	if h.State().User == "" {
 		h.update(func() { h.state.NoCopy = nil })
-		return 0, nil
+		return Kept{}, nil
 	}
 	h.send(ctx)
 	kept = h.unsent()
-	if kept > 0 && !lose && (h.cfg.Storage.LastError() != nil || !h.cfg.Storage.Persistent()) {
+	if kept.Any() && !lose && (h.cfg.Storage.LastError() != nil || !h.cfg.Storage.Persistent()) {
 		return kept, ErrNotKept
 	}
 	h.close()
-	if kept == 0 || lose {
+	// What is in memory only is not all that the browser may have of this person.
+	if lose || !kept.Any() && h.cfg.Storage.Persistent() {
 		err = h.cfg.Storage.Erase(ctx)
 	} else {
 		err = h.cfg.Storage.Unmount(ctx)
@@ -283,20 +293,21 @@ func (h *Host) send(ctx context.Context) {
 	_ = o.engine.Flush(ctx) // what is left over is in the status
 }
 
-// unsent counts the files of all projects whose changes the server does not have, and the
+// unsent finds the files of all projects that the server does not have as they are, and the
 // pages with Edits. A project that cannot be read counts as one, and so does a state that
 // projects.json does not know, or Edits that cannot be read: they are not known to have
 // none.
-func (h *Host) unsent() int {
+func (h *Host) unsent() Kept {
 	edits, err := h.readEdits()
-	n := len(edits)
+	k := Kept{Changes: len(edits)}
 	if err != nil {
-		n = 1
+		k.Changes = 1
 	}
 	h.mu.Lock()
 	o := h.open
 	if o != nil {
-		n += len(h.state.Sync.Waiting)
+		k.Changes += len(h.state.Sync.Waiting)
+		k.Ignored = append(k.Ignored, h.state.Sync.Ignored...)
 	}
 	h.mu.Unlock()
 	states, _ := filepath.Glob(filepath.Join(h.cfg.Storage.Root, "*.json"))
@@ -311,16 +322,16 @@ func (h *Host) unsent() int {
 		}
 		files, err := projectsync.Unsent(h.syncConfig(folder))
 		if err != nil {
-			n++
+			k.Changes++
 		}
-		n += len(files)
+		k.Changes += len(files)
 	}
 	for _, yes := range unknown {
 		if yes {
-			n++
+			k.Changes++
 		}
 	}
-	return n
+	return k
 }
 
 // close ends the open project. It sends nothing.

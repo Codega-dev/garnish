@@ -559,7 +559,7 @@ func (d *Designer) Save(status notify.Func) {
 	}
 	c.MarkSaved()
 	d.refreshDirtyTabs()
-	status.Success(saveTopic+path, "Saved "+d.shownPath(path))
+	d.saySaved(path, status)
 }
 
 // SaveAs writes the active canvas's document to path and re-labels the
@@ -581,6 +581,10 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 	}
 	c.MarkSaved()
 	d.refreshDirtyTabs()
+	if d.tabs != nil {
+		d.saySaved(path, status)
+		return
+	}
 	status.Success(saveTopic+path, "Saved as "+d.shownPath(path))
 }
 
@@ -617,6 +621,9 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 		}
 		c.MarkSaved()
 		d.refreshDirtyTabs()
+		if d.tabs != nil && d.tabs.onlyHere(path) {
+			d.saySaved(path, d.emitNote)
+		}
 		saved++
 	}
 	return saved, failures

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/app/serverproject"
@@ -46,6 +47,7 @@ type web struct {
 func newWeb(t *testing.T) *web {
 	t.Helper()
 	testconfig.Redirect(t)
+	forgetVariants() // of the test before
 	w := &web{t: t, omni: fakeomni.New(map[string]string{
 		"lab/garnish.json":         `{"version": 1, "name": "Lab orders", "entry": "pages/main_widget.glimmer.go"}`,
 		entryPage:                  shellGlimmerTemplate("Rail"),
@@ -407,6 +409,44 @@ func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
 	w.choose("Publish…")
 	w.server.button("server-ask-ok").TriggerClick()
 	w.until("it is published", w.has("", `"Mine"`))
+}
+
+// A page that a .gitignore excludes stays in this browser. The note of the save says so, and
+// signing out keeps it and names it.
+func TestServerProject_IgnoredPage(t *testing.T) {
+	w := newWeb(t)
+	w.omni.Push("", map[string]string{"lab/.gitignore": "*_local.glimmer.go\n"})
+	w.signIn("ann")
+	w.openLab()
+	w.d.OpenCanvasTab("")
+	page := filepath.Join(w.d.projectRoot, "pages/mine_local.glimmer.go")
+	only := "Saved pages/mine_local.glimmer.go in this browser only"
+	w.d.SaveAs(page, w.env.Notify)
+	w.until("the note about the first save", func() bool { return strings.Contains(w.notes(), only) })
+	w.showNote(notify.Note{Topic: saveTopic + page})
+	w.save()
+	if !strings.Contains(w.notes(), only) {
+		t.Errorf("notes %q", w.notes())
+	}
+
+	w.noStore.Store(true)
+	w.signOutFromBar()
+	w.until("the question", w.server.dialog("server-ask-dialog").IsOpen)
+	if body := w.server.find("server-ask-body").(*inputs.Label).Text; !strings.Contains(body, "lab/pages/mine_local.glimmer.go") {
+		t.Errorf("it asks %q", body)
+	}
+	w.server.closeAsk()
+	w.noStore.Store(false)
+	w.signOutFromBar()
+	w.until("the end of the sign-in", func() bool { return !appsettings.Load().HasDataToken() })
+	if !strings.Contains(w.notes(), "lab/pages/mine_local.glimmer.go") || strings.Contains(w.notes(), "0 changes") {
+		t.Errorf("notes %q", w.notes())
+	}
+	w.signIn("ann")
+	w.until("the project", func() bool { return w.d.projectRoot != "" })
+	if !exists(page) {
+		t.Error("the page is gone")
+	}
 }
 
 func TestServerProject_SignOut(t *testing.T) {

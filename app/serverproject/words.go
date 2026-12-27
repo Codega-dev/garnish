@@ -120,7 +120,11 @@ func (s State) Line() Line {
 	case s.Project == nil:
 		return Line{}
 	case s.Unstored:
-		return Line{Count(len(y.Waiting), "change") + " only in this tab", "This browser stores nothing at the moment" + because(s.Storage) + ". Do not close the tab before the changes are sent.", Warning}
+		what, until := Count(len(y.Waiting), "change"), " before the changes are sent."
+		if len(y.Waiting) == 0 {
+			what, until = Count(len(y.Ignored), "file"), ": a .gitignore leaves these files out, so they are never sent."
+		}
+		return Line{what + " only in this tab", "This browser stores nothing at the moment" + because(s.Storage) + ". Do not close the tab" + until, Warning}
 	case len(y.Conflicts) > 0:
 		return Line{Count(len(y.Conflicts), "conflict"), "Somebody else changed the same files. Choose for each which version stays.", Warning}
 	case len(y.Missing) > 0:

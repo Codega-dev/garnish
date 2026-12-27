@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,8 +79,9 @@ type ServerProject struct {
 	unsaved bool // what the browser was last told
 	edited  bool // whether the Designer had unsaved edits in the last frame
 	shown   serverproject.Line
-	linked  bool // the page was opened with a link to one of its pages
-	atStart int  // the shell's page then
+	ignored []string // the files that are not sent, as they were last seen
+	linked  bool     // the page was opened with a link to one of its pages
+	atStart int      // the shell's page then
 
 	cancel context.CancelFunc // of the work that runs, nil when none does
 	open   openState
@@ -155,6 +157,7 @@ func newServerProject(shell *MainPage, linked bool) *ServerProject {
 	p.Build()
 	tabs := newTabFiles(func(fn func() error) error { return p.host.Exclusive(fn) }, p.askClash)
 	p.host = serverproject.New(p.seam.config(tabs))
+	tabs.onlyHere = p.onlyHere
 	shell.designer.tabs = tabs
 	shell.designer.startProject = p.newProject
 	shell.designer.createProject = p.create
@@ -217,6 +220,7 @@ func (p *ServerProject) frame() {
 		p.shell.RefreshWindowTitle()
 	}
 	if changed {
+		p.sayIgnored()
 		p.refresh()
 	}
 	p.shell.designer.tabs.look(p.shell.designer)
@@ -266,7 +270,7 @@ func (p *ServerProject) signedIn() {
 	go func() {
 		ctx := context.Background()
 		store()
-		var kept int
+		var kept serverproject.Kept
 		var err error
 		if token == "" {
 			kept, err = p.host.SignOut(ctx, false)
@@ -944,7 +948,7 @@ func (p *ServerProject) signOut(lose bool, next func(), done func(why string)) {
 		kept, err := p.host.SignOut(context.Background(), lose)
 		p.post(func() {
 			p.leaving, p.coming = false, false
-			p.sayKept(0, false)
+			p.sayKept(serverproject.Kept{}, false)
 			if p.stale { // the sign-in is gone already, or another one
 				done("")
 				return
@@ -957,7 +961,11 @@ func (p *ServerProject) signOut(lose bool, next func(), done func(why string)) {
 				}
 				body := "This browser could not put your projects away: " + err.Error() + ". Signing out may lose changes that the server does not have."
 				if errors.Is(err, serverproject.ErrNotKept) {
-					body = serverproject.Count(kept, "change") + " could not be sent, and this browser cannot store what was not sent. Signing out loses it."
+					body = "This browser cannot store what is only here. Signing out loses it: "
+					if kept.Changes > 0 {
+						body += serverproject.Count(kept.Changes, "change") + " that could not be sent. "
+					}
+					body += ignoredText(kept.Ignored)
 				}
 				p.askFor(question{title: "Sign out and lose changes?", body: body, ok: "Sign out",
 					do: func(_ string, done func(string)) { p.signOut(true, next, done) }})
@@ -972,20 +980,55 @@ func (p *ServerProject) signOut(lose bool, next func(), done func(why string)) {
 	}()
 }
 
-// sayKept says that n changes of whoever has signed out are only in this browser, or even
-// only in this tab, where held edits are too.
-func (p *ServerProject) sayKept(n int, tabOnly bool) {
+// sayKept says what whoever has signed out has only in this browser, or even only in this
+// tab, where held edits are too.
+func (p *ServerProject) sayKept(k serverproject.Kept, tabOnly bool) {
 	stays := " only in this tab, until whoever made them signs in again. Do not close it."
 	text := ""
 	switch {
 	case tabOnly:
-		text = "Neither sent nor stored: " + serverproject.Count(n+len(p.held), "change") + stays
+		text = "Neither sent nor stored: " + serverproject.Count(k.Changes+len(p.held), "change") + stays
 	case len(p.held) > 0:
 		text = "Edits that could not be stored: " + serverproject.Count(len(p.held), "page") + stays
-	case n > 0:
-		text = "Not on the server yet: " + serverproject.Count(n, "change") + ", kept in this browser until you sign in again."
+	case k.Changes > 0:
+		text = "Not on the server yet: " + serverproject.Count(k.Changes, "change") + ", kept in this browser until you sign in again."
+	case len(k.Ignored) > 0:
+		text = "Your projects are kept in this browser until you sign in again."
+	}
+	if len(k.Ignored) > 0 {
+		text += " " + ignoredText(k.Ignored)
 	}
 	p.shell.showNote(notify.Note{Topic: signOutTopic, Kind: notify.Warning, Text: text})
+}
+
+// ignoredText names files that are never sent, "" for none.
+func ignoredText(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	return "A .gitignore of the repository leaves these out, so they are only here: " + summarizeUnsaved(files) + "."
+}
+
+// onlyHere reports whether the engine never sends the file at that place on the disk.
+func (p *ServerProject) onlyHere(file string) bool {
+	st := p.state()
+	return st.Project != nil && slices.ContainsFunc(st.Sync.Ignored, func(f string) bool {
+		return filepath.Join(st.Project.Dir, strings.TrimPrefix(f, st.Project.Folder+"/")) == file
+	})
+}
+
+// sayIgnored corrects the notes about saved pages when the engine has found that it does
+// not send them.
+func (p *ServerProject) sayIgnored() {
+	ignored := p.state().Sync.Ignored
+	if !slices.Equal(ignored, p.ignored) {
+		p.shell.designer.eachCanvas(func(_ int, c *widgets.Canvas) {
+			if p.onlyHere(c.Path) {
+				p.shell.designer.saySaved(c.Path, p.shell.env.Notify)
+			}
+		})
+	}
+	p.ignored = ignored
 }
 
 // --- files ---

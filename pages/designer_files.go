@@ -113,6 +113,8 @@ type tabFiles struct {
 	step func(func() error) error
 	// clash asks the person about a save that was refused.
 	clash func(c *widgets.Canvas, e *clashError)
+	// onlyHere reports whether a file is never sent, because a .gitignore excludes it.
+	onlyHere func(file string) bool
 
 	loaded map[*widgets.Canvas]pageFiles
 	// variants is, by folder, the file that the catalog's variants of it came from. All
@@ -124,7 +126,7 @@ type tabFiles struct {
 }
 
 func newTabFiles(step func(func() error) error, clash func(*widgets.Canvas, *clashError)) *tabFiles {
-	return &tabFiles{step: step, clash: clash, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}}
+	return &tabFiles{step: step, clash: clash, onlyHere: func(string) bool { return false }, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}}
 }
 
 // opened takes note of a tab that has just been loaded or saved. variants says that the
@@ -463,6 +465,16 @@ func (d *Designer) shownPath(path string) string {
 		return filepath.ToSlash(rel)
 	}
 	return path
+}
+
+// saySaved tells that the page at path was saved, and that it goes no further when that is
+// so.
+func (d *Designer) saySaved(path string, status notify.Func) {
+	if d.tabs != nil && d.tabs.onlyHere(path) {
+		status.Info(saveTopic+path, "Saved "+d.shownPath(path)+" in this browser only: a .gitignore of the repository leaves it out, so it is not sent.")
+		return
+	}
+	status.Success(saveTopic+path, "Saved "+d.shownPath(path))
 }
 
 // closeSavedCanvases closes the tabs but those begun before there was a project: they can
