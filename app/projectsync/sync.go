@@ -357,6 +357,11 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 		if f.Base != m.New {
 			m.Old = "" // where the local file comes from is not known: both added it
 		}
+		if v, known := e.disk.version(p); known && v == "" && !f.absent() && f.Base != "" && m.Old == "" {
+			// Deleted here. Should the main version have a file of this name, the person is asked.
+			*f = fileState{Base: f.Base, Gone: true}
+			continue
+		}
 		if m.New == "" && !whole {
 			// The file may have moved, and to where never got here: it comes back.
 			none := ""

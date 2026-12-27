@@ -632,6 +632,11 @@ func (p *person) discard() error {
 		(shown.Draft == "" || !slices.Contains(w.repo.ids(), shown.Draft)) {
 		p.giveUp(agreed, join(w.repo.files("")))
 		clear(p.removed)
+		for f, text := range p.files() {
+			if text != here[f] {
+				p.chosen(text) // they have saved it since
+			}
+		}
 	}
 	return err
 }
@@ -842,6 +847,9 @@ func (p *person) resolve() {
 		if err != nil {
 			continue
 		}
+		if f := p.e.st.Files[c.Path]; f != nil && f.Conflict != nil {
+			c.Main = false // the one with the draft comes first
+		}
 		p.meanwhile()
 		if p.stopped != nil {
 			return
@@ -856,8 +864,8 @@ func (p *person) resolve() {
 		switch {
 		case errors.Is(err, ErrChangedAgain), errors.Is(err, ErrNoConflict), errors.As(err, &busy):
 			// Nothing was given up.
-		case c.Main && p.files()[c.Path] != string(shown.Mine):
-			// Their file is another one since that Publish: the next one asks again.
+		case c.Main && p.w.repo.files(p.follows())[c.Path] != string(shown.Mine):
+			// The draft's file is another one since that Publish: the next one asks again.
 		case side == Theirs:
 			p.giveUp(string(shown.Mine), string(shown.Theirs))
 			p.chosen(string(shown.Theirs))
@@ -1263,6 +1271,13 @@ func (w *world) check() {
 	clear(w.late)
 	for _, p := range w.people {
 		if on := p.follows(); on != "" {
+			if on != p.hadOn && p.hadOn != "" && !slices.Contains(w.repo.ids(), p.hadOn) {
+				for m := range marksIn(join(p.files())) {
+					if p.had[m] {
+						p.chosen(m) // what a discarded draft had is a change of theirs now
+					}
+				}
+			}
 			p.hadOn, p.had = on, marksIn(join(w.repo.files(on)))
 		}
 		if on := p.follows(); on != p.wantsOn {
@@ -1274,19 +1289,28 @@ func (w *world) check() {
 		if len(p.remote.late) > 0 {
 			continue // one may bring what they had then
 		}
+		draft, files := w.repo.files(p.follows()), p.files()
+		here := marksIn(join(files))
 		for m := range p.dropped {
-			delete(p.back, m)
-			delete(p.dropped, m)
+			if !here[m] { // else in another file, or the file is about to be replaced
+				delete(p.back, m)
+				delete(p.dropped, m)
+			}
 		}
-		draft := w.repo.files(p.follows())
-		for f, s := range p.files() {
+		for f, s := range files {
 			if st := p.e.st.Files[f]; st != nil && st.clean(Version([]byte(s))) {
 				delete(p.hid, f)
 				for m := range marksIn(s) {
 					if !strings.Contains(draft[f], m) {
 						continue // a send that they do not know of has changed it
 					}
-					delete(p.back, m) // the draft they are on has it
+					waits := false // in another file with the same line
+					for g, t := range files {
+						waits = waits || strings.Contains(t, m) && !strings.Contains(draft[g], m) && !strings.HasSuffix(g, ".local")
+					}
+					if !waits {
+						delete(p.back, m) // the draft they are on has it
+					}
 					p.carried[m] = slices.DeleteFunc(p.carried[m], func(to string) bool { return to == f })
 					if w.own[m] == p {
 						delete(w.own, m) // they have sent it again

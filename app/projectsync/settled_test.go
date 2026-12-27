@@ -636,6 +636,55 @@ func TestLostAnswer_ThenABackupComesBack(t *testing.T) {
 	}
 }
 
+// The draft has a new file, which Ann has changed and Bea has replaced. Ann, asked which it
+// is to be, deletes it. Then the draft is discarded, and the main version has a file of that
+// name by now: it does not take the place of hers without a word.
+func TestDeletedHere_ThenTheDraftIsDiscarded(t *testing.T) {
+	for _, moved := range []bool{false, true} { // out of the project, and she says that she deleted it
+		repo, ann, d := inDraft(t, map[string]string{".gitignore": "*.local\n", "k": "k"})
+		repo.push(d, one("n", "one\n"))
+		ann.pull()
+		ann.write("n", "one\nann's\n")
+		repo.push(d, one("n", ""))
+		ann.pull()
+		repo.push(d, one("n", "two\n"))
+		ann.pull()
+		if s := ann.e.Status(); len(s.Conflicts) != 1 {
+			t.Fatalf("status %+v", s)
+		}
+		ann.remote.err = &RemoteError{Op: "all", Kind: ErrOffline}
+		if moved {
+			ann.write("n.local", ann.files()["n"])
+		}
+		ann.remove("n")
+		if err := ann.e.Flush(bg); err == nil {
+			t.Fatal("all is sent")
+		}
+		if moved {
+			if err := ann.e.ResolveMissing(bg, []string{"n"}, true); !errors.Is(err, ErrOffline) {
+				t.Fatal(err)
+			}
+		}
+		repo.push("", one("n", "main's\n"))
+		r := fakeServer{repo}
+		l, err := r.List(bg, d, "")
+		if err == nil {
+			err = r.DeleteDraft(bg, d, l.Head)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		ann.remote.err = nil
+		_ = ann.e.Pull(bg)
+		if got, there := ann.files()["n"]; there {
+			t.Errorf("moved %v: she has %q again", moved, got)
+		}
+		if s := ann.e.Status(); len(s.Conflicts) != 1 || s.Conflicts[0].Why != whyDeleted {
+			t.Errorf("moved %v: status %+v", moved, s)
+		}
+	}
+}
+
 // stateSends are the sends that a state file knows of.
 func (c *client) stateSends(suffix string) []*send {
 	c.t.Helper()
