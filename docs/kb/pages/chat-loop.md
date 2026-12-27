@@ -3,8 +3,10 @@
 The built-in chat tab is not a garnish loop any more. Garnish owns
 the panel, the profile table and the adapter to omni; glimmer owns
 the turn loop; omni owns the conversation store and the /v1 and /mcp
-servers. Thread mode (a bound ticket) and harness mode (mci, through
-`app/chatclient`) are unchanged.
+servers. Thread mode (a bound ticket) is unchanged. Harness mode is removed:
+mci's models are in omni's model list as `mci/<id>`, so they come
+through the Model picker on the built-in path, and server-run tool rows
+and approvals are shown and answered through `omnichat.Service`.
 
 ## What each side owns
 
@@ -104,8 +106,8 @@ assistant: a deployment whose plugin has no strong tier
 (`effectiveProfile`) holds the decision; the service, the dropdowns,
 the backend and the placeholder all read it. The replies that
 update it are the ones the panel already fetches — before each
-built-in turn, on first composer activity, and on New chat, opening
-a session or switching backend — never a fetch of its own.
+built-in turn, on first composer activity, and on New chat or opening
+a session — never a fetch of its own.
 
 The service follows the profile in force: its `Tier` becomes
 `omnichat.Service.SetDefaultModel("strong")` (no model named),
@@ -125,11 +127,7 @@ carries the conversation over through `Open`, so the conversation
 continues in the same conversation ticket.
 
 While a tier profile is in force the composer shows no Model
-dropdown and no Backend dropdown, and the backend is built in
-whatever was picked before: switching to the harness does nothing,
-since the harness has no seats. If the decision moves the backend
-(the tier appearing while the harness was picked), the panel clears
-and starts a new session, as a switch from the dropdown does. The
+dropdown. The
 unbound placeholder says what the chat is for: "Describe an
 Epic…" for `planning`, "Describe a new design…" for
 `design-intake`, "Ask the wiki…" for `wiki`, otherwise "Ask about
@@ -311,7 +309,7 @@ omni tools only.
   description is the agreed brief is filed.
 - **`wiki`** ("Wiki") — the wiki page's chat. A conversation on
   the default seat (no tier, so it is always in force, and the
-  Model and Backend dropdowns stay as the assistant's) that
+  Model dropdown stays as the assistant's) that
   answers questions about the organisation's wiki. Its only
   tools are the three the wiki plugin offers on omni's `/mcp`:
   `wiki_search`, `wiki_find_pages` and `wiki_get_page`; no
@@ -397,26 +395,12 @@ without the role are all a no, and the application then shows no button and no e
 
 ### The assistant's controls
 
-Typing `/` lists the registry's available actions in both backends: in
-built-in mode the popup lists the actions, in harness mode the actions
-first, then mci's commands (glimmer's chat merges the two). A `/id`
-line naming an available action runs locally through the registry —
-never through the service — so chat doubles as one more action surface.
-
-When no tier profile is in force, a "Backend" composer dropdown switches
-to the dev harness (mci), the path developers use to reach the Claude
-Code and opencode harnesses. It is offered only while mci is attached;
-with mci absent there is no dropdown and the panel stays built in.
-Switching backends clears the panel and starts a new session. The
-harness keeps the mci session flow (open/send over `mci.chat.*`, the
-session thread, the "File as ticket", "Compact" and "Commands…" menu
-with the mci completion supplier, listed after the registry's own `/`
-actions); the built-in menu offers "New chat" plus the person's ten most
-recent sessions, newest first by title — picking one loads its stored
-transcript with `omnichat.Service.Open` and continues that session.
-glimmer's chat has no menu-open hook, so the list is fetched when the
-menu is installed (switching to built in, "New chat", opening a session)
-and refetched after every built-in turn.
+Typing `/` lists the registry's available actions. A `/id` line
+naming an available action runs locally through the registry —
+never through the service — so chat doubles as one more action
+surface. mci's command list (`mci.chat.commands`) and the Compact
+and File-as-ticket menu items, which existed only in harness mode,
+are removed with it.
 
 When no tier profile is in force, a Model picker is filled from
 `/v1/models`, defaulting to the plugin's default, and its value reaches
@@ -441,8 +425,6 @@ The ids come from the transcript, not a link query: every row's
 `Meta["filed"]` (`chattickets.MetaFiled`, comma-joined ids). Two writers,
 one key:
 
-- **mci (harness backend)** stamps the `filed` column of a comment's
-  `commentDetails` row; `app/ticketchat` maps it onto the row's Meta.
 - **the built-in service** (`omnichat`) stamps `Meta["filed"]` on a
   mutate tool row whose result created rows (ids read from the result's
   `data` object: every field whose value is an object or a list of

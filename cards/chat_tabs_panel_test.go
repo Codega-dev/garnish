@@ -134,8 +134,6 @@ func keyedChats(p *ChatTabsPanel) map[string]*inputs.Chat {
 // sessions without reaching a real server.
 func wireTabLoop(t *testing.T, panel *TicketChatPanel, _ *sessionFakeStore, _ *sessionFakeModel) {
 	t.Helper()
-	present := false
-	panel.presenceOverride = &present
 	f := newFakeV1(t)
 	f.scripts = []fakeCompletion{{text: "fresh answer"}}
 	panel.builtinConfigFn = func(endpoint, token string) omnichat.Config {
@@ -143,7 +141,6 @@ func wireTabLoop(t *testing.T, panel *TicketChatPanel, _ *sessionFakeStore, _ *s
 	}
 	panel.SetEndpointURL(f.server.URL + "/query")
 	panel.SetAPIToken("tok")
-	panel.refreshPresenceAsync()
 	panel.refreshBuiltinModelsAsync()
 	panel.Update()
 }

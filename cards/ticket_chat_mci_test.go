@@ -461,8 +461,8 @@ func TestTicketChatPanel_SendRevivesTornDownBinding(t *testing.T) {
 	if p.src != nil {
 		t.Fatal("pre: Close should unbind the source")
 	}
-	if p.stopUnsub != nil || p.approveUnsub != nil {
-		t.Error("pre: Close left session subscriptions live - repoints would act twice")
+	if p.approveUnsub != nil {
+		t.Error("pre: Close left approval subscription live - repoints would act twice")
 	}
 
 	p.send(gql.New(srv.URL, ""), "back again")
