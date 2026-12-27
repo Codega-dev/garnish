@@ -311,15 +311,13 @@ func TestVoiceHistoryPopover(t *testing.T) {
 	}
 
 	// With a session id the popover holds the session's chat panel.
-	yes := true
-	s.voiceHistoryPanel.SetPresenceOverride(&yes)
 	s.voiceSessionProbe = func() string { return "t-voice" }
 	btn.TriggerClick()
 	if !s.voiceHistoryOpen {
 		t.Fatal("the popover did not reopen")
 	}
-	if got := s.voiceHistoryPanel.TicketID(); got != "t-voice" {
-		t.Errorf("panel TicketID = %q, want t-voice", got)
+	if got := s.voiceHistoryPanel.BuiltinSessionID(); got != "t-voice" {
+		t.Errorf("panel BuiltinSessionID = %q, want t-voice", got)
 	}
 	if s.voiceHistory.Placement != inputs.PopoverBelow {
 		t.Errorf("session placement = %v, want PopoverBelow", s.voiceHistory.Placement)

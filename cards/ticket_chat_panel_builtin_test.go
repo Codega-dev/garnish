@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"example.com/garnish/app/chatbackend"
-	"example.com/garnish/app/chatclient"
 	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/catalog"
@@ -118,14 +117,12 @@ func builtinPanelStatus(t *testing.T, id string, present bool, models func(conte
 	srv := panelGQL(t)
 	p := NewTicketChatPanel(id)
 	t.Cleanup(p.Close)
-	p.presenceOverride = &present
 	p.listModelsFn = models
 	p.pluginStatusFn = status
 	if svc != nil {
 		p.builtinSvcOverride = svc
 	}
 	p.SetEndpointURL(srv.URL)
-	p.refreshPresenceAsync()
 	p.refreshBuiltinModelsAsync()
 	p.Update()
 	return p
@@ -201,16 +198,13 @@ func TestTicketChatPanel_BuiltinDefaultWhenMCIAbsent(t *testing.T) {
 	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "hi"}}}
 	p := builtinPanel(t, "tcp-bi-default", false, builtinModelsFn("m1"), svc)
 
-	if got := p.currentBackend(); got != backendBuiltin {
-		t.Errorf("currentBackend = %q, want builtin", got)
-	}
 	if p.Chat().Service() == nil {
 		t.Error("built-in backend binds no ChatService")
 	}
 	if cb := backendCombo(t, p); cb != nil {
 		t.Errorf("Backend dropdown present with mci absent: %v", cb.Options())
 	}
-	if got := p.Chat().DropdownValue(backendOptionID); got != "" {
+	if got := p.Chat().DropdownValue("backend"); got != "" {
 		t.Errorf("Backend dropdown value = %q, want none", got)
 	}
 	menu := p.Chat().PlusMenu()
@@ -223,72 +217,6 @@ func TestTicketChatPanel_BuiltinDefaultWhenMCIAbsent(t *testing.T) {
 	}
 }
 
-// With mci present the Backend dropdown offers both backends, defaulting
-// to Built-in; switching clears the panel and swaps the wiring.
-func TestTicketChatPanel_BackendDropdownOffersHarnessWhenPresent(t *testing.T) {
-	withTheme(t)
-	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "hi"}}}
-	p := builtinPanel(t, "tcp-bi-both", true, builtinModelsFn("m1"), svc)
-
-	cb := backendCombo(t, p)
-	if cb == nil {
-		t.Fatal("no Backend dropdown with mci present")
-	}
-	opts := cb.Options()
-	want := map[string]bool{backendBuiltinLabel: false, backendHarnessLabel: false}
-	for _, o := range opts {
-		want[o] = true
-	}
-	for o, found := range want {
-		if !found {
-			t.Errorf("Backend dropdown = %v, missing %q", opts, o)
-		}
-	}
-	if got := p.Chat().DropdownValue(backendOptionID); got != backendBuiltinLabel {
-		t.Errorf("Backend dropdown value = %q, want the built-in default", got)
-	}
-
-	composerSend(t, p, "hello")
-	waitBuiltin(t, p, func() bool { return svc.callCount() > 0 })
-	if n := len(p.Chat().Messages()); n == 0 {
-		t.Fatal("built-in send left no transcript")
-	}
-
-	p.setBackend(backendHarness)
-	p.Update()
-	if n := len(p.Chat().Messages()); n != 0 {
-		t.Errorf("backend switch left %d messages, want a cleared panel", n)
-	}
-	if p.Chat().Service() != nil {
-		t.Error("harness backend keeps a ChatService — the Send path never runs")
-	}
-	menu := p.Chat().PlusMenu()
-	var labels []string
-	for _, item := range menu {
-		labels = append(labels, item.Label)
-	}
-	for _, wantLabel := range []string{"Commands…", "File as ticket"} {
-		found := false
-		for _, l := range labels {
-			if l == wantLabel {
-				found = true
-			}
-		}
-		if !found {
-			t.Errorf("harness plus menu = %q, want %q", labels, wantLabel)
-		}
-	}
-
-	p.setBackend(backendBuiltin)
-	p.Update()
-	if p.Chat().Service() == nil {
-		t.Error("switching back to built-in binds no ChatService")
-	}
-	if menu := p.Chat().PlusMenu(); len(menu) != 1 || menu[0].Label != "New chat" {
-		t.Errorf("built-in plus menu after switch = %+v, want [New chat]", menu)
-	}
-}
-
 // A send in built-in mode answers through the service with omni's chat
 // plugin and tools: the fake loop is called once with the person's text,
 // and the harness backend records nothing.
@@ -296,8 +224,6 @@ func TestTicketChatPanel_BuiltinSendCallsServiceNeverMCI(t *testing.T) {
 	withTheme(t)
 	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "the model says hi"}}}
 	p := builtinPanel(t, "tcp-bi-send", false, builtinModelsFn("m1"), svc)
-	harnessSpy := &fakeSessionBackend{}
-	p.sessionSvc = harnessSpy
 
 	composerSend(t, p, "hello built-in")
 	waitBuiltin(t, p, func() bool { return svc.callCount() > 0 })
@@ -315,124 +241,7 @@ func TestTicketChatPanel_BuiltinSendCallsServiceNeverMCI(t *testing.T) {
 	if text != "hello built-in" {
 		t.Errorf("service got text %q, want the person's message", text)
 	}
-	harnessSpy.mu.Lock()
-	sent, opened := len(harnessSpy.sent), harnessSpy.opened
-	harnessSpy.mu.Unlock()
-	if sent != 0 || opened != 0 {
-		t.Errorf("harness backend ran %d sends/%d opens during a built-in turn, want none", sent, opened)
-	}
 	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "the model says hi") })
-}
-
-// builtinHarnessFake is the headless mci session for harness assertions:
-// Open/Send/Commands record their calls and answer from canned data.
-type builtinHarnessFake struct {
-	mu           sync.Mutex
-	sessions     []chatclient.Session
-	opened       int
-	sent         []string
-	commandsSeen int
-}
-
-func (f *builtinHarnessFake) Open(_ context.Context, _, _, _ string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.opened++
-	return "t-sess", nil
-}
-
-func (f *builtinHarnessFake) Send(_ context.Context, ticketID, text string, _ []string, _, _ string) (int, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.sent = append(f.sent, ticketID+":"+text)
-	return 1, nil
-}
-
-func (f *builtinHarnessFake) Stop(_ context.Context, _ string) error { return nil }
-
-func (f *builtinHarnessFake) Approve(_ context.Context, _, _ string, _, _ bool) error {
-	return nil
-}
-
-func (f *builtinHarnessFake) Compact(_ context.Context, _ string) error { return nil }
-
-func (f *builtinHarnessFake) File(_ context.Context, _, _, _, _ string) (string, error) {
-	return "task-1", nil
-}
-
-func (f *builtinHarnessFake) Commands(_ context.Context) ([]chatclient.CommandOption, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.commandsSeen++
-	return []chatclient.CommandOption{{Name: "help", Usage: "/help"}}, nil
-}
-
-func (f *builtinHarnessFake) List(_ context.Context, _ bool) ([]chatclient.Session, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.sessions, nil
-}
-
-// The harness path still calls mci.chat.* and still loads its command
-// list; the built-in path installs no mci completion supplier.
-func TestTicketChatPanel_HarnessSendStillUsesMCI(t *testing.T) {
-	fastTrackIdle(t)
-	withTheme(t)
-	present := true
-	fake := &builtinHarnessFake{
-		sessions: []chatclient.Session{{TicketID: "t-sess", Title: "Chat", State: "idle"}},
-	}
-
-	srv := panelGQL(t)
-	p := NewTicketChatPanel("tcp-bi-harness")
-	defer p.Close()
-	p.presenceOverride = &present
-	p.backendSel = backendHarness
-	p.sessionSvc = fake
-	p.SetEndpointURL(srv.URL)
-	p.rewireForBackend()
-	p.Update()
-
-	p.routeSend(inputs.ChatSubmission{Text: "hello harness"})
-	waitSession(t, p, func() bool {
-		fake.mu.Lock()
-		defer fake.mu.Unlock()
-		return len(fake.sent) > 0
-	})
-	waitSession(t, p, func() bool { return !p.Chat().Busy() })
-	fake.mu.Lock()
-	opened, sent := fake.opened, append([]string(nil), fake.sent...)
-	fake.mu.Unlock()
-	if opened != 1 {
-		t.Errorf("harness opened %d sessions, want exactly 1", opened)
-	}
-	if len(sent) != 1 || sent[0] != "t-sess:hello harness" {
-		t.Errorf("harness sent = %+v, want one send to t-sess", sent)
-	}
-
-	// Typing "/" loads the slash table through the harness backend.
-	composerType(t, p, "/")
-	waitSession(t, p, func() bool {
-		fake.mu.Lock()
-		defer fake.mu.Unlock()
-		return fake.commandsSeen > 0
-	})
-
-	// The built-in backend installs no mci completion: the same keystrokes
-	// on a built-in panel never reach mci.chat.commands.
-	svc := &fakeBuiltinService{}
-	bi := builtinPanel(t, "tcp-bi-nocompl", false, builtinModelsFn("m1"), svc)
-	fake2 := &builtinHarnessFake{}
-	bi.sessionSvc = fake2
-	composerType(t, bi, "/")
-	// No signal exists: the assertion is that no goroutine ever calls
-	// mci.chat.commands on a built-in panel.
-	settle(t, bi.Update)
-	fake2.mu.Lock()
-	defer fake2.mu.Unlock()
-	if fake2.commandsSeen != 0 {
-		t.Errorf("built-in panel loaded mci commands %d times, want none", fake2.commandsSeen)
-	}
 }
 
 // composerType stages text in the composer without submitting.
@@ -558,6 +367,86 @@ func TestTicketChatPanel_ModelPickerFeedsRequest(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.convHeaders) != 1 || f.convHeaders[0] != "conv-1" {
 		t.Errorf("X-Omni-Conversation headers = %v, want [conv-1]", f.convHeaders)
+	}
+}
+
+// A model list holding an mci/ entry shows it in the picker, and a
+// message sent to it goes to /v1/chat/completions with that model id.
+func TestTicketChatPanel_MCIModelInPicker(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.scripts = []fakeCompletion{{text: "mci says hi"}}
+	p := fakeV1Panel(t, "tcp-bi-mci-model", f)
+	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, []string, error) {
+		return []inputs.ChatModel{
+			{ID: "m1", Label: "M One"},
+			{ID: "mci/assistant", Label: "mci/assistant"},
+		}, []string{"strong"}, nil
+	}
+	p.refreshBuiltinModelsAsync()
+	p.Update()
+	found := false
+	for _, m := range p.Chat().Models() {
+		if m.ID == "mci/assistant" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("picker models = %+v, want an mci/ entry", p.Chat().Models())
+	}
+	p.Chat().SetModelChoice("mci/assistant", "")
+	composerSend(t, p, "hi mci")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleAssistant, "mci says hi") && !p.Chat().Busy() })
+	if f.requestCount() != 1 {
+		t.Fatalf("requests = %d, want 1", f.requestCount())
+	}
+	var req struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(f.lastRequest(), &req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Model != "mci/assistant" {
+		t.Errorf("request model = %q, want mci/assistant", req.Model)
+	}
+}
+
+// An approval row arriving from the stored conversation shows the
+// approval card, and Approve calls mci.chat.approve once with its
+// proposal id.
+func TestTicketChatPanel_StoredApprovalRowDecides(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.stored = fakeStored{
+		ID: "sess-9",
+		Comments: []fakeComment{
+			{ID: "c1", Body: "old question", CreatedAt: "2026-11-20T10:00:00Z"},
+			{ID: "c2", Body: "", CreatedAt: "2026-11-20T10:01:00Z"},
+		},
+		Turns: []fakeTurn{
+			{ID: "t1", CommentID: "c1", Turn: 1, Role: "user", Status: "done"},
+			{ID: "t2", CommentID: "c2", Turn: 2, Role: "approval", Status: "done", ProposalID: "p-42", ProposalName: "write_file", ProposalSummary: "write_file a.txt", ProposalDetail: `{"path":"a.txt"}`},
+		},
+	}
+	p := fakeV1Panel(t, "tcp-bi-stored-approval", f)
+	p.OpenBuiltinSession("sess-9")
+	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleApproval, "write_file a.txt") })
+	approvePending(t, p)
+	waitBuiltin(t, p, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.approvals) == 1
+	})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.approvals) != 1 {
+		t.Fatalf("approvals = %+v, want exactly one", f.approvals)
+	}
+	if got := f.approvals[0]["proposalId"]; got != "p-42" {
+		t.Errorf("approval proposalId = %v, want p-42", got)
+	}
+	if got := f.approvals[0]["allow"]; got != true {
+		t.Errorf("approval allow = %v, want true", got)
 	}
 }
 
@@ -714,12 +603,9 @@ func TestTicketChatPanel_BuiltinNeedsSignIn(t *testing.T) {
 	svc := &fakeBuiltinService{chunks: []inputs.ChatChunk{{Text: "must not run"}}}
 	p := NewTicketChatPanel("tcp-bi-signin")
 	defer p.Close()
-	present := false
-	p.presenceOverride = &present
 	p.listModelsFn = builtinModelsFn("m1")
 	p.builtinSvcOverride = svc
 	p.SetEndpointURL("https://example.com/query")
-	p.refreshPresenceAsync()
 	p.refreshBuiltinModelsAsync()
 	p.Update()
 
@@ -829,11 +715,10 @@ func TestTicketChatPanel_BuiltinSlashListsActions(t *testing.T) {
 	}
 }
 
-// Switching builtin → harness → builtin must not drop the action rows:
-// SetActionRegistry binds the registry once and it stays bound through
-// backend switches, so after the round trip `/` still lists only the
-// actions.
-func TestTicketChatPanel_BackendSwitchKeepsActionRows(t *testing.T) {
+// Rebinding the built-in wiring must not drop the action rows:
+// SetActionRegistry binds the registry once and ensureBuiltin does not
+// re-bind it, so `/` still lists only the actions.
+func TestTicketChatPanel_RebindKeepsActionRows(t *testing.T) {
 	withTheme(t)
 	pd := dispatch.SetActiveDispatcher(dispatch.NewDispatcher())
 	t.Cleanup(func() { dispatch.SetActiveDispatcher(pd) })
@@ -843,58 +728,12 @@ func TestTicketChatPanel_BackendSwitchKeepsActionRows(t *testing.T) {
 	p.SetActionRegistry(builtinActionRegistry(t))
 	p.Update()
 
-	p.setBackend(backendHarness)
-	p.setBackend(backendBuiltin)
+	p.ensureBuiltin()
 	p.Update()
 
 	p.Chat().SetComposerText("/")
 	if got := slashPopupLabels(t, p); strings.Join(got, ",") != "/file.save,/ping" {
 		t.Fatalf("popup rows = %q, want the registry's actions only", got)
-	}
-}
-
-// The harness backend lists the actions too, followed by mci's commands;
-// a "/id" line runs locally instead of opening an mci session.
-func TestTicketChatPanel_HarnessSlashRunsActionLocally(t *testing.T) {
-	withTheme(t)
-	pd := dispatch.SetActiveDispatcher(dispatch.NewDispatcher())
-	t.Cleanup(func() { dispatch.SetActiveDispatcher(pd) })
-	dispatch.ActiveDispatcher().AttachPopupLayer(popup.NewLayer())
-	present := true
-	fake := &builtinHarnessFake{}
-	srv := panelGQL(t)
-	p := NewTicketChatPanel("tcp-harness-slash")
-	defer p.Close()
-	p.presenceOverride = &present
-	p.backendSel = backendHarness
-	p.sessionSvc = fake
-	p.SetEndpointURL(srv.URL)
-	p.SetActionRegistry(builtinActionRegistry(t))
-	p.rewireForBackend()
-	p.Update()
-
-	// The first "/" lists the actions and loads mci's commands; the next
-	// "/" lists both, actions first.
-	p.Chat().SetComposerText("/")
-	waitBuiltin(t, p, func() bool {
-		fake.mu.Lock()
-		defer fake.mu.Unlock()
-		return fake.commandsSeen > 0
-	})
-	want := "/file.save,/ping,/help"
-	waitBuiltin(t, p, func() bool {
-		p.Chat().SetComposerText("")
-		p.Chat().SetComposerText("/")
-		return strings.Join(slashPopupLabels(t, p), ",") == want
-	})
-	p.Chat().SetComposerText("")
-
-	composerSend(t, p, "/ping ")
-	waitBuiltin(t, p, func() bool { return transcriptHas(p, inputs.ChatRoleSystem, "pong") })
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if fake.opened != 0 || len(fake.sent) != 0 {
-		t.Errorf("harness ran %d opens/%d sends for a local action, want none", fake.opened, len(fake.sent))
 	}
 }
 

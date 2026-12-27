@@ -361,9 +361,7 @@ func (s *MainPage) newVoiceHistoryPopover(id string, anchor, content core.Widget
 }
 
 // refreshVoiceHistory binds the popover's panel to the project's voice
-// session: the panel opens the session when its id changed (or a previous
-// bind was refused — the panel's presence probe lands asynchronously, and
-// an unoffered harness keeps TicketID empty until the next open retries).
+// session: the panel opens the stored conversation when its id changed.
 // Runs on the UI goroutine, from the mic's click and while the popover is
 // open.
 func (s *MainPage) refreshVoiceHistory() {
@@ -371,8 +369,8 @@ func (s *MainPage) refreshVoiceHistory() {
 		return
 	}
 	id := s.voiceSessionID()
-	if id != "" && id != s.voiceHistoryPanel.TicketID() {
-		s.voiceHistoryPanel.OpenHarnessSession(id)
+	if id != "" && id != s.voiceHistoryPanel.BuiltinSessionID() {
+		s.voiceHistoryPanel.OpenBuiltinSession(id)
 	}
 }
 

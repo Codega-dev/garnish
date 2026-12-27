@@ -13,7 +13,6 @@ import (
 
 	"example.com/garnish/app/chatbackend"
 	"example.com/garnish/app/chatprofiles"
-	"example.com/garnish/app/mcipresence"
 	"example.com/garnish/app/server/gql"
 	"example.com/omni/omnichat"
 	"github.com/ricochet2200/glimmer/files"
@@ -23,20 +22,10 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// Session-mode backends behind one switch: builtin answers through
-// omnichat.Service (llmchat's turn loop over omni's /v1, /mcp and the
-// chat plugin, running as the signed-in person), harness keeps the mci
-// session path for developers.
-// builtin is the default; harness is offered only while mci is attached.
-const (
-	backendBuiltin  = "builtin"
-	backendHarness  = "harness"
-	backendOptionID = "backend"
-	modelOptionID   = "model"
-
-	backendBuiltinLabel = "Built-in"
-	backendHarnessLabel = "Dev harness (mci)"
-)
+// The unbound panel answers through omnichat.Service (llmchat's turn
+// loop over omni's /v1, /mcp and the chat plugin, running as the
+// signed-in person).
+const modelOptionID = "model"
 
 // effectiveProfile is the profile in force — the one decision the
 // service, the picker and the placeholder all read. A profile without
@@ -75,7 +64,7 @@ func (p *TicketChatPanel) sessionPlaceholder() string {
 // fetch of its own. A reply that changes the decision rewires the
 // unbound panel. Must run on the UI goroutine.
 func (p *TicketChatPanel) applyModels(models []inputs.ChatModel, tiers []string) {
-	before, backend := p.effectiveProfile().Name, p.currentBackend()
+	before := p.effectiveProfile().Name
 	p.cachedModels = models
 	p.builtinTiers = tiers
 	if p.effectiveProfile().Tier != "" {
@@ -85,158 +74,79 @@ func (p *TicketChatPanel) applyModels(models []inputs.ChatModel, tiers []string)
 	}
 	defer p.rebuildBuiltinMenu()
 	if p.effectiveProfile().Name != before {
-		p.rewireForProfile(backend)
+		p.rewireForProfile()
 		return
 	}
-	p.refreshDropdowns()
 }
 
 // rewireForProfile brings the unbound panel in line with the profile in
-// force after it changed (SetProfile, or a tiers read that added
-// or dropped the profile's tier): the placeholder, the dropdowns, and —
-// when the change moved the backend away from backend, the one the panel
-// was wired for — a fresh session on the new one, as switching from the
-// Backend dropdown does. Thread mode (a bound ticket) ignores the
-// profile. Must run on the UI goroutine.
-func (p *TicketChatPanel) rewireForProfile(backend string) {
-	if p.TicketID() != "" && !p.sessionMode {
+// force after it changed (SetProfile, or a tiers read that added or
+// dropped the profile's tier): the placeholder and the built-in wiring.
+// Thread mode (a bound ticket) ignores the profile. Must run on the UI
+// goroutine.
+func (p *TicketChatPanel) rewireForProfile() {
+	if p.TicketID() != "" {
 		return
-	}
-	if p.currentBackend() != backend {
-		p.teardown()
-		p.chat.Clear()
-		p.chat.SetSource(nil)
-		p.clearTickets()
 	}
 	p.chat.SetPlaceholder(p.sessionPlaceholder())
-	p.rewireForBackend()
+	p.ensureBuiltin()
 }
 
-// currentBackend reports the session-mode backend: harness only when
-// selected and offered, builtin otherwise. A profile with a tier in force
-// always runs built in, whatever backendSel holds: the harness has no
-// seats. Thread mode ignores it.
-func (p *TicketChatPanel) currentBackend() string {
-	if p.effectiveProfile().Tier != "" {
-		return backendBuiltin
-	}
-	if p.backendSel == backendHarness && p.harnessOffered() {
-		return backendHarness
-	}
-	return backendBuiltin
-}
-
-// harnessOffered reports whether the Backend dropdown's second option is
-// present: mcipresence.Available over the panel's endpoint and token.
-// Tests set presenceOverride for a synchronous answer; production caches
-// the last async probe in harnessLive.
-func (p *TicketChatPanel) harnessOffered() bool {
-	if p.presenceOverride != nil {
-		return *p.presenceOverride
-	}
-	return p.harnessLive
-}
-
-// refreshPresenceAsync probes mci presence off the UI goroutine and posts
-// the dropdown refresh. With a test override it applies synchronously.
-func (p *TicketChatPanel) refreshPresenceAsync() {
-	if p.presenceOverride != nil {
-		p.refreshDropdowns()
-		p.rewireForBackend()
-		return
-	}
-	// Capture the endpoint and token before leaving the UI goroutine:
-	// a concurrent SetEndpointURL must not reroute this probe at a test
-	// server that answers nothing it asks.
-	endpoint, token := p.resolveEndpointToken()
-	if endpoint == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		offered := mcipresence.Available(ctx, gql.New(endpoint, token))
-		p.post(func() {
-			if p.harnessLive == offered {
-				return
-			}
-			p.harnessLive = offered
-			// A departure while harnessed falls back to builtin instead
-			// of stranding the dead control selected.
-			p.rewireForBackend()
-		})
-	}()
-}
-
-// setBackend switches the session backend from the Backend dropdown:
-// clearing the panel and starting a new session. Unknown values read as
-// builtin. No-op when nothing changes, and while a profile with a tier is
-// in force: that profile runs built in and shows no Backend dropdown.
-func (p *TicketChatPanel) setBackend(sel string) {
-	if p.effectiveProfile().Tier != "" {
-		return
-	}
-	if sel != backendHarness {
-		sel = backendBuiltin
-	}
-	cur := p.backendSel
-	if cur == "" {
-		cur = backendBuiltin
-	}
-	if cur == sel {
-		return
-	}
-	p.backendSel = sel
-	p.teardown()
-	p.chat.Clear()
-	p.chat.SetSource(nil)
-	p.clearTickets()
-	p.rewireForBackend()
-	p.refreshBuiltinModelsAsync()
-}
-
-// rewireForBackend binds the session-mode wiring for the current backend:
-// the built-in service, menu and dropdowns, or the detached harness path
-// with its completion supplier. Thread mode (a bound ticket) keeps its
-// own service-detached wiring — callers rewire only when unbound.
-func (p *TicketChatPanel) rewireForBackend() {
-	if p.TicketID() != "" && !p.sessionMode {
-		return
-	}
-	if p.currentBackend() == backendBuiltin {
-		p.ensureBuiltin()
-		return
-	}
-	p.ensureHarness()
-}
-
-// ensureBuiltin binds the omnichat service with the omni tool source,
-// installs the built-in menu, and refreshes the option bar. Stop and
-// clear travel the widget's service path — no harness subscriptions.
-// SetActionRegistry binds the application's action registry once; it
-// stays bound through backend switches, and this function does not
-// re-bind it. Here the `/` popup lists the actions (stale harness
-// command rows are dropped so only actions remain); in harness the same
-// rows list first, followed by mci's commands, as glimmer's chat merges
-// them.
+// ensureBuiltin binds the omnichat service with the omni tool source
+// and installs the built-in menu. Stop and clear travel the widget's
+// service path. Approval decisions are wired in Build() to
+// onApprovalDecided, so they reach the panel in every mode. SetActionRegistry
+// binds the application's action registry once; this function does not
+// re-bind it, so the `/` popup lists the registry's actions.
 func (p *TicketChatPanel) ensureBuiltin() {
 	p.chat.SetService(p.builtinService())
 	p.chat.SetCompletionItems(nil)
 	p.chat.SetCompletionSupplier(nil)
 	p.setBuiltinMenu()
-	p.refreshDropdowns()
 }
 
-// ensureHarness detaches the service so the Send path runs, and restores
-// the harness menu with its mci completion supplier. SetActionRegistry
-// binds the application's action registry once; it stays bound through
-// backend switches, and this function does not re-bind it. So `/` lists
-// the actions first, then mci's commands.
-func (p *TicketChatPanel) ensureHarness() {
-	p.chat.SetService(nil)
-	p.chat.SetCompletionSupplier(p.loadCommands)
-	p.setSessionMenu()
-	p.refreshDropdowns()
+// onApprovalDecided handles a Chat approval decision (the Build() wire):
+// an approval row arriving from the conversation (Meta["proposal"]) is
+// answered by the service for the current conversation. Thread mode (a
+// bound ticket) ignores decisions: the wire stays installed for the
+// panel's life, but only the unbound panel's built-in service decides.
+func (p *TicketChatPanel) onApprovalDecided(messageID string, allow bool) {
+	if p.TicketID() != "" {
+		return
+	}
+	p.approveFromRow(messageID, allow)
+}
+
+// approveFromRow decides one pending approval from its transcript row:
+// the row's proposal id (Meta["proposal"], written by omnichat's load)
+// goes to the gate's current omnichat.Service.Decide. Must run on the UI
+// goroutine (it reads the transcript); the Decide call runs off it.
+func (p *TicketChatPanel) approveFromRow(messageID string, allow bool) {
+	var proposalID string
+	for _, m := range p.chat.Messages() {
+		if m.ID == messageID {
+			proposalID = m.Meta["proposal"]
+			break
+		}
+	}
+	if proposalID == "" {
+		return
+	}
+	g, ok := p.builtinSvc.(*builtinGate)
+	if !ok {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		g.mu.Lock()
+		svc, ok := g.svc.(*omnichat.Service)
+		g.mu.Unlock()
+		if !ok {
+			return
+		}
+		_ = svc.Decide(ctx, proposalID, allow)
+	}()
 }
 
 // setBuiltinMenu offers starting over plus the person's ten most recent
@@ -302,10 +212,10 @@ func (p *TicketChatPanel) modelInForce() string {
 // list: it assumes images are taken.
 func (p *TicketChatPanel) takesImages() bool { return true }
 
-// rebuildBuiltinMenu reinstalls the built-in menu when the panel is on the
-// built-in backend, from the last fetched sessions.
+// rebuildBuiltinMenu reinstalls the built-in menu for the unbound panel,
+// from the last fetched sessions.
 func (p *TicketChatPanel) rebuildBuiltinMenu() {
-	if p.currentBackend() != backendBuiltin || (p.TicketID() != "" && !p.sessionMode) {
+	if p.TicketID() != "" {
 		return
 	}
 	p.chat.SetPlusMenu(p.builtinMenuItems(p.lastSessions))
@@ -386,7 +296,7 @@ func (p *TicketChatPanel) BuiltinSessionID() string {
 	if g, ok := p.builtinSvc.(*builtinGate); ok {
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if svc, ok := g.svc.(*omnichat.Service); ok {
+		if svc, ok := g.svc.(*omnichat.Service); ok && svc.ConversationID() != "" {
 			return svc.ConversationID()
 		}
 	}
@@ -444,7 +354,7 @@ func (p *TicketChatPanel) liveSessions(ctx context.Context) ([]omnichat.Conversa
 // and posts back; any other lister (tests) applies synchronously.
 // Failures stay silent — "New chat" alone beats a wrong list.
 func (p *TicketChatPanel) refreshBuiltinSessionsAsync() {
-	if p.currentBackend() != backendBuiltin {
+	if p.TicketID() != "" {
 		return
 	}
 	fn := p.listSessionsFn
@@ -466,7 +376,7 @@ func (p *TicketChatPanel) refreshBuiltinSessionsAsync() {
 			return
 		}
 		p.post(func() {
-			if p.currentBackend() != backendBuiltin {
+			if p.TicketID() != "" {
 				return
 			}
 			p.applyBuiltinSessions(sessions)
@@ -497,7 +407,7 @@ func (p *TicketChatPanel) OpenBuiltinSession(id string) {
 	p.clearTickets()
 	p.builtinSvc = nil
 	p.builtinSessionID = id
-	p.rewireForBackend()
+	p.ensureBuiltin()
 	p.refreshBuiltinModelsAsync()
 	if p.builtinSvcOverride != nil {
 		p.loadBuiltinSessionOverride(id)
@@ -549,36 +459,6 @@ func (p *TicketChatPanel) loadBuiltinSession(svc *omnichat.Service, id string) {
 	}()
 }
 
-// OpenHarnessSession shows the mci chat session ticketID in this panel: it selects the harness backend
-// without starting a new session and binds the session's thread. It does nothing while the harness is not
-// offered or a profile with a tier is in force. Must run on the UI goroutine.
-func (p *TicketChatPanel) OpenHarnessSession(ticketID string) {
-	ticketID = strings.TrimSpace(ticketID)
-	if ticketID == "" {
-		return
-	}
-	if p.effectiveProfile().Tier != "" || !p.harnessOffered() {
-		return
-	}
-	p.backendSel = backendHarness
-	p.teardown()
-	// teardown leaves the previous thread's id in place; rewireForBackend
-	// reads it to protect thread mode, so a rebind clears it first — the
-	// bind below sets the new one.
-	p.ticketID = ""
-	p.chat.Clear()
-	p.chat.SetSource(nil)
-	p.clearTickets()
-	p.rewireForBackend()
-	p.bindSession(ticketID)
-}
-
-// SetPresenceOverride substitutes the harness-offered answer: nil (the
-// default) probes presence as usual, true reports the harness offered,
-// false reports it not. Pages-package tests use it to drive
-// OpenHarnessSession; cards tests set presenceOverride directly.
-func (p *TicketChatPanel) SetPresenceOverride(v *bool) { p.presenceOverride = v }
-
 // newBuiltinChat clears the transcript and starts a new session: the
 // cached service (and its loop's session id) is dropped so the next send
 // files a fresh conversation ticket.
@@ -589,63 +469,14 @@ func (p *TicketChatPanel) newBuiltinChat() {
 	p.clearTickets()
 	p.builtinSvc = nil
 	p.builtinSessionID = ""
-	p.rewireForBackend()
+	p.ensureBuiltin()
 	p.refreshBuiltinModelsAsync()
-}
-
-// refreshDropdowns rebuilds the composer's option bar: only the
-// Backend dropdown, a SetDropdowns picker. The model picker is
-// glimmer's own (Chat.SetModels), not a dropdown. A profile with a
-// tier in force shows neither: its seat names the model and it
-// always runs built in.
-func (p *TicketChatPanel) refreshDropdowns() {
-	if p.TicketID() != "" && !p.sessionMode {
-		p.chat.SetDropdowns(nil)
-		return
-	}
-	if p.effectiveProfile().Tier != "" {
-		p.chat.SetDropdowns(nil)
-		return
-	}
-	if p.currentBackend() == backendHarness {
-		if !p.harnessOffered() {
-			p.chat.SetDropdowns(nil)
-			return
-		}
-		p.chat.SetDropdowns([]inputs.ChatDropdown{{
-			ID:       backendOptionID,
-			Label:    "Backend",
-			Options:  []string{backendBuiltinLabel, backendHarnessLabel},
-			Selected: 1,
-			OnChange: func(v string) { p.setBackend(backendFromLabel(v)) },
-		}})
-		return
-	}
-	if !p.harnessOffered() {
-		p.chat.SetDropdowns(nil)
-		return
-	}
-	p.chat.SetDropdowns([]inputs.ChatDropdown{{
-		ID:       backendOptionID,
-		Label:    "Backend",
-		Options:  []string{backendBuiltinLabel, backendHarnessLabel},
-		Selected: 0,
-		OnChange: func(v string) { p.setBackend(backendFromLabel(v)) },
-	}})
-}
-
-// backendFromLabel maps the Backend dropdown value back to a backend.
-func backendFromLabel(v string) string {
-	if v == backendHarnessLabel {
-		return backendHarness
-	}
-	return backendBuiltin
 }
 
 // fetchModelsOnce fills the model picker on first composer activity.
 // Construction and frame pumps never phone the chat plugin on their own.
 func (p *TicketChatPanel) fetchModelsOnce() {
-	if p.currentBackend() != backendBuiltin {
+	if p.TicketID() != "" {
 		return
 	}
 	p.typeFetchOnce.Do(func() { p.refreshBuiltinModelsAsync() })
@@ -655,7 +486,7 @@ func (p *TicketChatPanel) fetchModelsOnce() {
 // off the UI goroutine, and reads the plugin's tiers. A test
 // listModelsFn applies synchronously.
 func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
-	if p.currentBackend() != backendBuiltin {
+	if p.TicketID() != "" {
 		return
 	}
 	if p.listModelsFn != nil {
@@ -681,7 +512,7 @@ func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
 		}
 		tiers, _ := chatbackend.ModelsTiers(ctx, gql.New(endpoint, token))
 		p.post(func() {
-			if p.currentBackend() != backendBuiltin {
+			if p.TicketID() != "" {
 				return
 			}
 			p.applyModels(models, tiers)

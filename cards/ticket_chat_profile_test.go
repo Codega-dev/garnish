@@ -89,7 +89,6 @@ func newProfileRig(t *testing.T, id, profile string, present bool, reg *action.R
 	reply := &profileReply{tiers: tiers}
 	p := NewTicketChatPanel(id)
 	t.Cleanup(p.Close)
-	p.presenceOverride = &present
 	p.listModelsFn = reply.fn
 	p.builtinConfigFn = func(endpoint, token string) omnichat.Config {
 		return fakeV1Config(endpoint, token, f)
@@ -102,7 +101,6 @@ func newProfileRig(t *testing.T, id, profile string, present bool, reg *action.R
 	}
 	p.SetEndpointURL(f.server.URL + "/query")
 	p.SetAPIToken("tok")
-	p.refreshPresenceAsync()
 	p.refreshBuiltinModelsAsync()
 	p.Update()
 	return &profileRig{p: p, f: f, omni: omni, reply: reply}
@@ -202,8 +200,11 @@ func TestTicketChatPanel_AssistantProfileIsToday(t *testing.T) {
 			if got := r.p.Profile(); got != chatprofiles.Assistant {
 				t.Fatalf("Profile() = %q, want assistant", got)
 			}
-			if modelCombo(t, r.p) == nil || backendCombo(t, r.p) == nil {
-				t.Fatal("assistant hides the Model or Backend dropdown")
+			if modelCombo(t, r.p) == nil {
+				t.Fatal("assistant hides the Model dropdown")
+			}
+			if backendCombo(t, r.p) != nil {
+				t.Fatal("assistant shows a Backend dropdown")
 			}
 			if got := r.p.Chat().Placeholder(); got != "Ask about the project…" {
 				t.Fatalf("placeholder = %q", got)
@@ -220,18 +221,13 @@ func TestTicketChatPanel_AssistantProfileIsToday(t *testing.T) {
 			if got := sortedNames(requestTools(req)); !reflect.DeepEqual(got, assistantTools) {
 				t.Fatalf("turn tools = %v, want %v", got, assistantTools)
 			}
-			r.p.setBackend(backendHarness)
-			if r.p.currentBackend() != backendHarness {
-				t.Fatal("assistant could not switch to the harness")
-			}
 		})
 	}
 }
 
 // planning in force — the reply lists strong — runs the strong seat with
 // no model, the planning prompt, forty steps and the planning tools plus
-// the actions; it shows no dropdown even with two models and mci present,
-// cannot be switched to the harness, and says it plans.
+// the actions; it shows no dropdown even with two models, and says it plans.
 func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 	withTheme(t)
 	r := newProfileRig(t, "tcp-prof-plan", chatprofiles.Planning, true, builtinActionRegistry(t), "strong")
@@ -246,18 +242,6 @@ func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 	if got := r.p.Chat().Placeholder(); got != "Describe an Epic…" {
 		t.Errorf("placeholder = %q, want Describe an Epic…", got)
 	}
-	r.p.setBackend(backendHarness)
-	r.p.Update()
-	if r.p.backendSel == backendHarness || r.p.currentBackend() != backendBuiltin || r.p.Chat().Service() == nil {
-		t.Fatalf("setBackend(harness) changed planning: sel=%q current=%q", r.p.backendSel, r.p.currentBackend())
-	}
-	// Whatever backendSel holds, a tier profile runs built in.
-	r.p.backendSel = backendHarness
-	if r.p.currentBackend() != backendBuiltin {
-		t.Fatal("planning reports the harness backend")
-	}
-	r.p.backendSel = ""
-
 	req := r.send(t, "plan it", 1)
 	model, system := requestModel(req)
 	if model != "strong" {
@@ -290,8 +274,11 @@ func TestTicketChatPanel_PlanningWithoutTierIsAssistant(t *testing.T) {
 	if got := r.p.Profile(); got != chatprofiles.Planning {
 		t.Fatalf("Profile() = %q, want planning recorded", got)
 	}
-	if modelCombo(t, r.p) == nil || backendCombo(t, r.p) == nil {
-		t.Fatal("planning without a strong tier hides a dropdown")
+	if modelCombo(t, r.p) == nil {
+		t.Fatal("planning without a strong tier hides the Model dropdown")
+	}
+	if backendCombo(t, r.p) != nil {
+		t.Fatal("planning without a strong tier shows a Backend dropdown")
 	}
 	if got := r.p.Chat().Placeholder(); got != "Ask about the project…" {
 		t.Fatalf("placeholder = %q, want the ordinary one", got)
@@ -312,18 +299,15 @@ func TestTicketChatPanel_PlanningWithoutTierIsAssistant(t *testing.T) {
 // Before any chat.models reply a tier profile is the assistant too.
 func TestTicketChatPanel_TierProfileBeforeAnyReply(t *testing.T) {
 	withTheme(t)
-	present := true
 	p := NewTicketChatPanel("tcp-prof-noreply")
 	t.Cleanup(p.Close)
-	p.presenceOverride = &present
 	p.SetProfile(chatprofiles.Planning)
-	p.refreshPresenceAsync()
 	p.Update()
 	if got := p.effectiveProfile().Name; got != chatprofiles.Assistant {
 		t.Fatalf("profile in force = %q before any reply, want assistant", got)
 	}
-	if backendCombo(t, p) == nil {
-		t.Fatal("no Backend dropdown before any reply")
+	if backendCombo(t, p) != nil {
+		t.Fatal("Backend dropdown before any reply")
 	}
 	if got := p.Chat().Placeholder(); got != "Ask about the project…" {
 		t.Fatalf("placeholder = %q", got)
@@ -466,10 +450,8 @@ func TestTicketChatPanel_ThreadModeIgnoresProfile(t *testing.T) {
 func TestTicketChatPanel_SetProfileMakesNoCall(t *testing.T) {
 	withTheme(t)
 	reply := &profileReply{tiers: []string{"strong"}}
-	absent := false
 	p := NewTicketChatPanel("tcp-prof-quiet")
 	t.Cleanup(p.Close)
-	p.presenceOverride = &absent
 	p.listModelsFn = reply.fn
 	p.SetEndpointURL(panelGQL(t).URL)
 	p.SetProfile(chatprofiles.Planning)
