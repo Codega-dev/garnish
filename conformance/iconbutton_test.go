@@ -17,6 +17,7 @@ import (
 // the same button dressed directly, dressed through a wire() helper, or
 // carrying text is silent.
 func TestCheckIconButtonContent_flagsNakedIconButton(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"naked.go": iconButtonImports +
 			"func Build(host Host) {\n" +
@@ -73,6 +74,7 @@ func TestCheckIconButtonContent_flagsNakedIconButton(t *testing.T) {
 // dressing helper. Tracking the Build var alone would flag this dressed
 // button; the suffix join must excuse it.
 func TestCheckIconButtonContent_excusesWireDressedButton(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"dialog.go": iconButtonImports +
 			"func (d *D) Build() {\n" +

@@ -10,6 +10,7 @@ import (
 // every "skip" case must stay legal, because flagging it would push widget
 // code away from the variable and empty forms that are correct.
 func TestCheckUnknownIcon_Forms(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		body string
@@ -67,6 +68,7 @@ func TestCheckUnknownIcon_Forms(t *testing.T) {
 // (glimmer's own sources are TestIconNameConformance's), and honours the
 // conformance:ignore escape hatch with the reason travelling with the code.
 func TestCheckUnknownIcon_GeneratedFilesTiersAndIgnore(t *testing.T) {
+	t.Parallel()
 	const bad = "package w\n\nfunc f(b any) { b.IconName = \"nope\" }\n"
 
 	cfg := fixtureRoot(t, Consumer, map[string]string{
@@ -102,6 +104,7 @@ func TestCheckUnknownIcon_GeneratedFilesTiersAndIgnore(t *testing.T) {
 // nearest list names members of the real icon set, so the fix has somewhere
 // to go without opening the set.
 func TestCheckUnknownIcon_MessageSuggestsNearNames(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"x.go": "package w\n\nfunc f(b any) { b.IconName = \"delet\" }\n",
 	})
@@ -164,6 +167,7 @@ func assertSuggestionsInSet(t *testing.T, msg string) {
 // vocabulary edit that drops a glyph the set lacks fails here, not in a
 // render.
 func TestUnknownIconKnownSetCoversVocabulary(t *testing.T) {
+	t.Parallel()
 	known, list := unknownIconKnownSet()
 	if len(list) == 0 {
 		t.Fatal("the unknown-icon known set is empty")

@@ -81,7 +81,7 @@ func TestEditsWaitForTheConnection(t *testing.T) {
 	relay.refusePublish = fmt.Errorf("connection reset") // a drop, not a refusal
 	relay.mu.Unlock()
 	insertAt(t, edA, 0, "?")
-	testwait.Until(t, 5*time.Second, "the publish to fail", func() bool { sA.mu.Lock(); defer sA.mu.Unlock(); return len(sA.unsent) > 0 })
+	testwait.Until(t, 5*time.Second, "the publish to fail", func() bool { sA.mu.Lock(); defer sA.mu.Unlock(); return len(sA.out.ops) > 0 })
 	relay.mu.Lock()
 	relay.refusePublish = nil
 	relay.mu.Unlock()

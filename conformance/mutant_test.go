@@ -9,6 +9,7 @@ import (
 // them. The control file below carries identical content under a normal name
 // and must still be flagged — the skip is the suffix, not leniency.
 func TestMutantFilesSkippedByAllRules(t *testing.T) {
+	t.Parallel()
 	body := "package w\n\nimport \"image/color\"\n\nvar C = color.RGBA{R: 0x11, G: 0x22, B: 0x33, A: 0xff}\n"
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"widget_mut_grey.go": body,

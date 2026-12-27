@@ -427,6 +427,44 @@ func TestPluginSummarySplitsGrantedPending(t *testing.T) {
 	}
 }
 
+// A plugin that also needs its schema applied has an open request its status
+// message does not name. The Access tab hides "View open request" without an
+// id, so the summary finds the request by the plugin's account.
+func TestPluginSummaryFindsRequestWhileNeedsSchema(t *testing.T) {
+	f, c := newFake(t)
+	f.plugins = []map[string]any{{
+		"name": "git", "status": "needs-schema", "identity": "u-git",
+		"statusMessage":       "GIT_REPO_URL is required",
+		"declaredPermissions": `[{"resource":"files","action":"read"}]`,
+	}}
+	request := func(id, state, principal, origin string) map[string]any {
+		return map[string]any{"id": id, "state": map[string]any{"name": state},
+			"principalId": principal, "origin": origin}
+	}
+	f.tickets = []map[string]any{
+		request("req-old", "approved", "u-git", "plugin"),
+		request("req-other", "requested", "u-wiki", "plugin"),
+		request("req-human", "requested", "u-git", "human"),
+		request("req-git", "requested", "u-git", "plugin"),
+	}
+	sum, err := c.PluginSummary(t.Context(), "git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.OpenRequestID != "req-git" {
+		t.Errorf("OpenRequestID = %q, want req-git", sum.OpenRequestID)
+	}
+
+	f.tickets = f.tickets[:3]
+	sum, err = c.PluginSummary(t.Context(), "git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.OpenRequestID != "" {
+		t.Errorf("OpenRequestID = %q with none open, want none", sum.OpenRequestID)
+	}
+}
+
 func TestListGroups(t *testing.T) {
 	f, c := newFake(t)
 	f.groups = []map[string]any{{"id": "g1", "name": "acme"}}
@@ -498,21 +536,25 @@ func TestRequestReadsUseTheKindsOwnField(t *testing.T) {
 	}
 }
 
-// A plugin's request approves only by being added to a role, so its targets
-// must reach the card; exception roles are never offered.
+// A person's request can be added to one of its group's roles; exception
+// roles are never offered, and a plugin's request has nothing to pick.
 func TestExtendTargetsOffersTheGroupsRoles(t *testing.T) {
 	f, c := newFake(t)
 	f.roles = []map[string]any{
-		{"id": "r-mci", "groupId": "g1", "name": "plugin:mci"},
+		{"id": "r-ed", "groupId": "g1", "name": "editor"},
 		{"id": "r-exc", "groupId": "g1", "name": "request:abc", "origin": "req-1"},
 	}
-	req := Request{ID: "req-9", GroupID: "g1", Origin: "plugin", GrantsRaw: `[{"resource":"conversations","action":"read"}]`}
+	req := Request{ID: "req-9", GroupID: "g1", Origin: "human", GrantsRaw: `[{"resource":"conversations","action":"read"}]`}
 	got, err := c.ExtendTargets(t.Context(), req)
 	if err != nil {
 		t.Fatalf("ExtendTargets: %v", err)
 	}
-	if len(got) != 1 || got[0].Name != "plugin:mci" {
-		t.Errorf("targets = %+v, want only plugin:mci", got)
+	if len(got) != 1 || got[0].Name != "editor" {
+		t.Errorf("targets = %+v, want only editor", got)
+	}
+	req.Origin = "plugin"
+	if got, err := c.ExtendTargets(t.Context(), req); err != nil || got != nil {
+		t.Errorf("plugin request targets = %+v, %v; want none", got, err)
 	}
 	if got, err := c.ExtendTargets(t.Context(), Request{GroupID: "g1", RoleID: "r1"}); err != nil || got != nil {
 		t.Errorf("role request targets = %+v, %v; want none", got, err)

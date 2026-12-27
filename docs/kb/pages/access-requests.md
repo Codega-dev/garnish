@@ -32,24 +32,36 @@ card, so the admin sees what else an approval changes.
 
 ## Approvals (Access requests page)
 
-One list for both origins (human and plugin), scoped by what the caller
-can see, with an All/Human/Plugin filter. Each row opens the approval
-card: who, which group, what is asked (the role, or the grants list),
-the request's comments, and the mode choice:
+One table for both origins (human and plugin), scoped by what the caller
+can see. The columns are Request (the plugin, or the person asking), Asks
+for ("6 permissions", "Join editor") and State, then the row's actions. The
+state picker starts on Open; Approved, Denied and All are a pick away. The
+plugins page opens the table in a dialog it declares.
 
-- role request: Approve (membership) or Deny;
-- grants request: Add to an existing role (a picker of that group's
-  roles — exception roles excluded — then the card shows "adds <rules>
-  to <role>, held by <n> users" from the server's count before the
-  admin confirms), Create exception role, or Deny;
-- plugin request: Approve (extends `plugin:<name>`) or Deny, with the
-  plugin's current grants listed beside the asked ones.
+An open row has **Approve** and a `⋮` menu with **Deny…** and **Details**. A
+finished row has Details only, where its comments are. Every action opens
+the approval card in a dialog (`AccessRequestCard.Ask`); nothing is granted
+by the click in the row. The card lists what is asked and offers only that
+decision:
 
-The card never offers a mode the server would reject for that request's
-shape and origin, and the blast-radius line appears before confirmation
-on every extend-role action. Deny asks for a reason, written as a
-ticket comment. Denied writes nothing — no membership, no grant, no
-role.
+- role request: Approve, which adds the membership;
+- plugin request: Approve, which grants the permissions to the plugin's own
+  role, `plugin:<name>`. Nobody picks a role: the server accepts no other,
+  and `Client.ApprovePlugin` finds it;
+- a person's request for permissions: Add to role (a picker of that group's
+  roles, exception roles excluded, then the card says who else holds the
+  role before the admin confirms) or Create exception role;
+- Deny asks for a reason, written as a ticket comment. Denied writes
+  nothing: no membership, no grant, no role.
+
+The buttons appear once the request's comments have loaded, so a deny-rule
+warning is on screen before anyone can approve. After a decision the dialog
+closes and the table reads the list again. A refusal stays in the dialog, in
+the server's words, with the button still there.
+
+The tickets detail shows the same card with every decision the request
+allows. The card never offers a mode the server would reject for that
+request's shape and origin, and a finished request offers none.
 
 ## Roles and exceptions (Settings roles tree, Groups page)
 

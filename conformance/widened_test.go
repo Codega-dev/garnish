@@ -7,6 +7,7 @@ import "testing"
 // joins magic-geometry; both rules skip generated *.glimmer.go files.
 
 func TestCheckCustomSpacingLayoutGaps(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":         "package w\nimport \"github.com/ricochet2200/glimmer/layout\"\nfunc b() { _ = layout.NewVerticalLayout(8) }\n",
 		"badgrid.go":     "package w\nimport \"github.com/ricochet2200/glimmer/layout\"\nfunc b() { _ = layout.NewGridLayout(3, 8, 12) }\n",
@@ -35,6 +36,7 @@ func TestCheckCustomSpacingLayoutGaps(t *testing.T) {
 }
 
 func TestCheckCustomSpacingBorderWidth(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":      "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nvar s = render.Style{BorderWidth: 2}\n",
 		"hairline.go": "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nvar s = render.Style{BorderWidth: 1}\n",
@@ -49,6 +51,7 @@ func TestCheckCustomSpacingBorderWidth(t *testing.T) {
 }
 
 func TestCheckCustomSpacingBoxStillFlags(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go": "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nvar b = render.Box{Left: 8, Top: 0}\n",
 	})
@@ -58,6 +61,7 @@ func TestCheckCustomSpacingBoxStillFlags(t *testing.T) {
 }
 
 func TestCheckMagicGeometryBorderRadius(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":    "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nvar s = render.Style{BorderRadius: 8}\n",
 		"square.go": "package w\nimport \"github.com/ricochet2200/glimmer/render\"\nvar s = render.Style{BorderRadius: 0}\n",

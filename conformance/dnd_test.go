@@ -7,6 +7,7 @@ import (
 // fourMethodTarget declares four of the five DropTarget methods — the shape
 // that compiles and is simply never a target.
 func TestCheckDndContract_FourMethodsFlagged(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"four.go": `package w
 import "github.com/ricochet2200/glimmer/core"
@@ -26,6 +27,7 @@ func (h *Half) OnDragLeave(ev *core.DragEvent) {}
 // fullTargetWithProof is the compliant shape: all five methods plus the
 // compile-time proof.
 func TestCheckDndContract_FullTargetWithProofClean(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"full.go": `package w
 import (
@@ -48,6 +50,7 @@ var _ dnd.DropTarget = (*Full)(nil)
 
 // startDragWithoutProof must carry the DragSource proof.
 func TestCheckDndContract_StartDragNeedsProof(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"src.go": `package w
 import (
@@ -78,6 +81,7 @@ var _ dnd.DragSource = (*Ok)(nil)
 
 // hoverObserverNeedsProof covers the OnDragHover half.
 func TestCheckDndContract_HoverObserverNeedsProof(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"h.go": `package w
 import (
@@ -98,6 +102,7 @@ var _ = core.MouseButtonLeft
 // deadTargetMIME: a target whose MIME no source produces is advisory-flagged;
 // a shared const (or literal) between acceptor and producer is clean.
 func TestCheckDndDeadTarget_UnproducedMimeFlagged(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"dead.go": `package w
 type Dead struct{}

@@ -235,7 +235,7 @@ func TestACoEditorsSaveIsAdoptedOnlyWhenProven(t *testing.T) {
 	settle("both live", func() bool {
 		relay.mu.Lock()
 		defer relay.mu.Unlock()
-		return len(relay.subs["doc./a.md#e3"]) == 2
+		return len(relay.subs[collab.ChannelName("doc./a.md")]) == 2
 	})
 	typeInto(t, a.EditorAt("/a.md"), "hi ")
 	settle("the edit to travel", func() bool { return b.EditorAt("/a.md").Source() == "hi hello" })
@@ -375,5 +375,86 @@ func TestAnEmptyMarginHidesWhileReading(t *testing.T) {
 	p.SetEditable(true)
 	if !margin.Base().IsVisible() {
 		t.Error("the margin stayed hidden")
+	}
+}
+
+// A step that would take away what somebody else has written since is skipped, and the
+// person hears why nothing happened.
+func TestARefusedUndoIsSaid(t *testing.T) {
+	relay := &fakeCollabRelay{subs: map[string][]func(collab.Event){}}
+	mem := files.NewMemFS()
+	if err := mem.Seed(map[string]string{"/a.md": "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	var notes []notify.Note
+	open := func(who string, hear func(notify.Note)) *Page {
+		p := unmountAtEnd(t, New())
+		p.Options.Author = func() string { return who }
+		p.UseFS(mem, "/")
+		p.UseCollab(stampingRelay{relay, who}, nil)
+		p.Wire(hear)
+		p.OpenPath("/a.md")
+		t.Cleanup(p.CloseAllEditors)
+		return p
+	}
+	a, b := open("u1", func(n notify.Note) { notes = append(notes, n) }), open("u2", nil)
+	settle := func(what string, cond func() bool) {
+		t.Helper()
+		pumpEditors(t, what, []*Page{a, b}, cond)
+	}
+	settle("each to know of the other", func() bool { return a.CoEditors("/a.md") == 1 && b.CoEditors("/a.md") == 1 })
+	edA, edB := a.EditorAt("/a.md"), b.EditorAt("/a.md")
+	edA.SplitNode(editors.Position{NodeID: editors.LeavesInOrder(edA.Doc)[0].NodeID(), Offset: 5}) // which the other takes out again
+	settle("the new paragraph to travel", func() bool { return len(edB.Doc.Children()) == 2 })
+	edB.OpLog.Apply(&editors.OpRemoveNode{NodeID: edB.Doc.Children()[1].NodeID()})
+	settle("its removal to travel", func() bool { return len(edA.Doc.Children()) == 1 })
+	edA.Undo()
+	if n, ok := noteOn(notes, "undo:/a.md"); edA.Source() != "hello" || !ok || n.Kind != notify.Info {
+		t.Errorf("%q, and the person hears %+v", edA.Source(), n)
+	}
+}
+
+// Two windows of one person co-edit like two people, and sign as one.
+func TestOnePersonInTwoWindows(t *testing.T) {
+	relay := &fakeCollabRelay{subs: map[string][]func(collab.Event){}}
+	mem := files.NewMemFS()
+	if err := mem.Seed(map[string]string{"/a.md": "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	open := func() *Page {
+		p := unmountAtEnd(t, New())
+		p.Options.Author = func() string { return "u1" }
+		p.UseFS(mem, "/")
+		p.UseCollab(stampingRelay{relay, "u1"}, nil)
+		p.Wire(nil)
+		p.OpenPath("/a.md")
+		t.Cleanup(p.CloseAllEditors)
+		return p
+	}
+	a, b := open(), open()
+	settle := func(what string, cond func() bool) {
+		t.Helper()
+		pumpEditors(t, what, []*Page{a, b}, cond)
+	}
+	settle("each to know of the other", func() bool { return a.CoEditors("/a.md") == 1 && b.CoEditors("/a.md") == 1 })
+	edA, edB := a.EditorAt("/a.md"), b.EditorAt("/a.md")
+	typeInto(t, edA, "A ") // at the same moment
+	typeInto(t, edB, "B ")
+	edB.Suggesting = true
+	edB.InsertText(editors.Position{NodeID: editors.LeavesInOrder(edB.Doc)[0].NodeID(), Offset: 7}, " maybe")
+	settle("both to have all of it", func() bool {
+		s := edA.SavePoint().Review.Suggestions // each part of a suggestion is an op of its own
+		return edA.Source() == edB.Source() && len(s) == 1 && s[0].By != ""
+	})
+	for _, w := range []string{"A ", "B ", "hello"} {
+		if strings.Count(edA.Source(), w) != 1 {
+			t.Errorf("%q in %q", w, edA.Source())
+		}
+	}
+	if s := edA.SavePoint().Review.Suggestions[0]; s.By != "u1" || edA.Author != "u1" {
+		t.Errorf("the suggestion is by %q, the editor's author %q", s.By, edA.Author)
+	}
+	if got := a.collabSessions["/a.md"].Peers(); len(got) != 0 {
+		t.Errorf("they see themselves as somebody else: %q", got)
 	}
 }

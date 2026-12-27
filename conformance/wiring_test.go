@@ -8,6 +8,7 @@ import (
 )
 
 func TestCheckHandWiring_flagsPageAndCardSubscribes(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		// Hand file in pages/: a widget-signal subscribe is invisible wiring.
 		"pages/tickets_review.go": "package pages\n" +
@@ -66,6 +67,7 @@ func TestCheckHandWiring_flagsPageAndCardSubscribes(t *testing.T) {
 // .glimmer.go), a widget file with the same call stays silent, and a card
 // shot file stays silent.
 func TestCheckHandWiring_CardsAreInScope(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/c.go": "package cards\n" +
 			"func (c *C) wire(tree Tree) {\n" +
@@ -133,6 +135,7 @@ func TestCheckHandWiring_BacklogEscalation(t *testing.T) {
 // widget signal, whatever the package is called here; a widget with the name of
 // a package that is not imported still is one.
 func TestCheckHandWiring_PackageFunction(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/c.go": "package cards\n" +
 			"import (\n\t\"x/browser\"\n\tset \"x/appsettings\"\n)\n" +
@@ -153,6 +156,7 @@ func TestCheckHandWiring_PackageFunction(t *testing.T) {
 // exactly that subscription site, for a subscription the wire model cannot
 // express.
 func TestCheckHandWiring_IgnoreDirective(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"cards/c.go": "package cards\n" +
 			"func (c *C) wire(tree Tree) {\n" +
@@ -173,6 +177,7 @@ func TestCheckHandWiring_IgnoreDirective(t *testing.T) {
 }
 
 func TestCheckDeadRecordScope_flagsFieldlessBinding(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		// The hollow scope preserved as a fixture: a scope with no Fields.
 		"pages/hollow.glimmer.go": "package pages\n" +
@@ -207,8 +212,8 @@ func TestCheckDeadRecordScope_flagsFieldlessBinding(t *testing.T) {
 // that no longer exists, which fails: a backlog entry for a deleted file
 // excuses nothing and must go.
 func TestHandWiringBacklogShrinkOnly(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

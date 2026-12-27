@@ -97,6 +97,7 @@ var deep = anon{A: struct{ B struct{ C struct{ D int } } }{}}
 // corpus at both tiers and checks the package invariant on everything they
 // report.
 func TestEveryRuleSurvivesPathologicalSource(t *testing.T) {
+	t.Parallel()
 	for _, tier := range []Tier{Framework, Consumer} {
 		tier := tier
 		t.Run(tier.String(), func(t *testing.T) {
@@ -170,6 +171,7 @@ func assertFindingInvariant(t *testing.T, rule Rule, f Finding) {
 // as blocking, under the scan pseudo-rule — and NOT silently skipped, which
 // would let a syntax error hide a raw color from the whole suite.
 func TestUnparseableSourceIsReportedAsScan(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"doc.go":    "// Package fixture is a fixture.\n//\n// **invariant:** none — see individual exported symbols.\npackage fixture\n",
 		"broken.go": "package fixture\n\nfunc Broken( {\n",
@@ -204,6 +206,7 @@ func TestUnparseableSourceIsReportedAsScan(t *testing.T) {
 // diffs one run against the next (mci's sweep does exactly this to decide what
 // a fix changed), and map iteration inside any rule would make that diff noise.
 func TestRunAllIsDeterministic(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, pathologicalCorpus())
 	first := RunAll(cfg)
 	for i := 0; i < 3; i++ {

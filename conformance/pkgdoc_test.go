@@ -188,6 +188,7 @@ func stalePkgDocEntries(missing []string, backlog map[string]string) []string {
 // listed in pkgDocBacklog; the list is shrink-only, so an unlisted failure
 // and a stale listing both fail the test.
 func TestEveryGarnishPackageHasADocInvariant(t *testing.T) {
+	t.Parallel()
 	root := garnishRootForPkgDoc(t)
 	missing, err := missingPackageDocs(root, pkgDocSkip)
 	if err != nil {
@@ -212,6 +213,7 @@ func TestEveryGarnishPackageHasADocInvariant(t *testing.T) {
 // the list is shrink-only, so an unlisted failure and a stale listing both
 // fail the test.
 func TestEveryCmdPackageStatesAnInvariant(t *testing.T) {
+	t.Parallel()
 	root := garnishRootForPkgDoc(t)
 	missing, err := cmdMissingInvariants(root)
 	if err != nil {

@@ -72,7 +72,6 @@ var handComposeFindingsBacklog = map[string]int{
 	"cards/ticket_chat_panel.go":        1,
 	"cards/ticket_runs_panel.go":        2,
 	"cards/validation_chips.go":         1,
-	"pages/access_requests.go":          1,
 	"pages/beforeafter.go":              2,
 	"pages/board_ticket.go":             1,
 	"pages/bugs_shot.go":                37, // runtime bug-evidence compositor, no longer whole-file exempt
@@ -93,7 +92,7 @@ var handComposeFindingsBacklog = map[string]int{
 	"pages/new_page.go":                 1,
 	"pages/new_page_dialog.go":          2,
 	"pages/plugins.go":                  15,
-	"pages/plugins_access.go":           4,
+	"pages/plugins_access.go":           3,
 	"pages/plugins_schema.go":           3,
 	"pages/preview.go":                  1,
 	"pages/project_open.go":             4,

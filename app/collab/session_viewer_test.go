@@ -86,7 +86,7 @@ func peerPair(t *testing.T, src string) (*editors.Editor, *Session, *editors.Edi
 func publishStamped(t *testing.T, relay *fakeRelay, channel, author string, op json.RawMessage) {
 	t.Helper()
 	relay.stampAs(channel, author)
-	raw, err := json.Marshal(map[string]any{"kind": kindOp, "op": string(op)})
+	raw, err := json.Marshal(edits(author, op))
 	if err != nil {
 		t.Fatalf("marshal message: %v", err)
 	}

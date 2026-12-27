@@ -5,6 +5,7 @@ import (
 )
 
 func TestCheckMakeConstructor(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.go":     "package w\n\nfunc MakeChip() *Chip { return nil }\n\ntype Chip struct{}\n",
 		"lower.go":   "package w\n\nfunc makeRow() {}\n",
@@ -51,6 +52,7 @@ func TestCheckMakeConstructor(t *testing.T) {
 // the defect carrier (*_mut*.go) is never read, while identical content under
 // a normal name is flagged.
 func TestMakeConstructorMutantsSkipped(t *testing.T) {
+	t.Parallel()
 	body := "package w\n\nfunc MakeChip() *Chip { return nil }\n\ntype Chip struct{}\n"
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"chip_mut_grey.go": body,

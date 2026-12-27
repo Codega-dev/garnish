@@ -17,6 +17,7 @@ const sleepsInTestsCeiling = 42
 // TestSleepsInTestsCeiling counts time.Sleep call sites in the repository's
 // Go test files and fails when the count rises above the ceiling.
 func TestSleepsInTestsCeiling(t *testing.T) {
+	t.Parallel()
 	needle := "time." + "Sleep("
 	count := 0
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {

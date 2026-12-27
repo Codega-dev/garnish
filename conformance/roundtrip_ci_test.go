@@ -71,6 +71,7 @@ func roundtripDriftBacklog() []string {
 // backlog, because "goread cannot read this at all" is a strictly worse state
 // than drift and no rewrite repairs it.
 func TestGlimmerFilesRoundTrip(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("TestGlimmerFilesRoundTrip walks every .glimmer.go in garnish and is " +
 			"full-tier only; under -short TestRoundTripFixedSetCoversEmitterFeatures " +
@@ -162,6 +163,7 @@ var roundTripFixedSet = []string{
 }
 
 func TestRoundTripFixedSetCoversEmitterFeatures(t *testing.T) {
+	t.Parallel()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 // conformance/unknowntoken.go (the rule's rename hint). The retired name is
 // never reused, so a mention anywhere else is an unmigrated reference.
 func TestNoLegacyNameInSource(t *testing.T) {
+	t.Parallel()
 	// A test runs in its package directory; the repository root is its parent
 	// (runtime.Caller is no use under -trimpath).
 	wd, err := os.Getwd()

@@ -102,8 +102,12 @@ live in `app/access` so the pages only wire them.
   dotted path; two groups that would read the same carry their dotted
   path in parentheses). The group is preselected to the first group
   in the person's memberships and "Wants to" to view; "Close" is the
-  only action. The verdict and the three numbered steps are asked
-  again whenever one of the three inputs changes. With "What" empty
+  only action. The dialog has one fixed width (`FullWidth` at the
+  `DialogMaxWidthMD` cap) whatever the content, so it does not resize
+  or move when an answer arrives. The verdict and the three numbered steps are asked
+  again whenever one of the three inputs changes. The steps are
+  hidden until an answer supplies them; they appear with the answer.
+  With "What" empty
   the area reads "Choose what to check." The verdict label uses the
   Title text style, with success tone for yes, error tone for no,
   warning tone for depends (reason `depends_on_row`), and a refusal
@@ -139,27 +143,41 @@ live in `app/access` so the pages only wire them.
   joined by " / ">" (as the Access page title shows the group, a path
   segment standing in when a name is unknown), "Held by <n> people" and
   "From template <template>", and the template reset line for template
-  roles. While the editor is open the Access page hides its group tree
-  (`access-tree`) so the editor body has the full width, and shows it
-  again on Back. Under the header the editor body holds, on the leading
-  side, `editor-grid` (a scrolling container, `OverflowAuto`) and, on
-  the trailing side, the `editor-side` panel (about 420 px, itself
-  scrolling). The grid holds one `inputs.Tree` per catalog section —
-  `editor-data` (Data, View / Edit / Delete / Live updates / Move /
-  Assign / Owner), `editor-handlers` (Handlers, Run), `editor-channels`
-  (Channels, Publish / Listen), `editor-special` (Special, Allow) — each
-  sizing to its rows so the outer container scrolls, with the column
-  titles as the header and every action column fixed-width, centred and
-  the same width in every table. Rows are grouped by `Row.Group` in
-  first-seen order with one subheader row per group; a table with no
-  rows is hidden. Rules outside the catalog appear as `editor-other`
-  (resource, action, effect) under a caption note, hidden when there are
-  none. Each cell is an icon button: horizontal rule for no rule, check
-  for allow, close for deny (the cell filled with the theme's error
-  container colour), a caption "if" for a conditional rule and "several"
-  when several rules back the cell; a cell the row does not offer shows
-  nothing. The selected cell's button is checked; clicking a cell
-  selects it and never leaves it unchecked. The side panel holds, in
+  roles. The header is one horizontal row holding the Back button
+  (`editor-back`), the role name (`editor-title`) and the chips
+  (`editor-chips`), vertically centred; the template note
+  (`editor-template`) and the read-only line (`editor-readonly`) stay
+  below that row. The header, chips, body, grid, side panel, condition
+  area and footer are padding-free `Plain` containers, so the editor
+  height goes to the body. While the editor is open the Access page
+  hides its group tree (`access-tree`) so the editor body has the full
+  width, and shows it again on Back. Under the header the editor body
+  holds, on the leading side, `editor-grid` (a scrolling container,
+  `OverflowAuto`) and, on the trailing side, the `editor-side` panel
+  (fixed at `Space(110)`, 440 px, itself scrolling). The grid holds one
+  `inputs.Tree` per catalog section — `editor-data` (Data, View / Edit /
+  Delete / Live updates / Move / Assign / Owner), `editor-handlers`
+  (Handlers, Run), `editor-channels` (Channels, Publish / Listen),
+  `editor-special` (Special, Allow) — each sizing to its rows so the
+  outer container scrolls, with the column titles as the header. Every
+   action column is fixed at the shared 84 px width in every table, with
+  the name column of `editor-data` growing and floored at 160 px and
+  "Live updates" wrapping its header onto two lines. In narrow windows
+  `editor-data` scrolls sideways (`OverflowAuto`) with its first column
+  pinned (`SetFrozenCols(1)`), so the name column stays put and the
+  Owner column stays reachable; vertical scrolling stays with
+  `editor-grid`. Rows are grouped by `Row.Group` in first-seen order
+  with one subheader row per group; a table with no rows is hidden.
+  Rules outside the catalog appear as `editor-other` (resource, action,
+  effect) under a caption note, hidden when there are none. Each cell is
+  an icon button: horizontal rule for no rule, check for allow, close
+  for deny (the cell filled with the theme's error container colour), a
+  caption "if" for a conditional rule and "several" when several rules
+  back the cell; a cell the row does not offer shows nothing. The
+  selected cell's button is checked and the cell takes a state-layer
+  fill over the surface (distinct from no fill and from the deny fill; a
+  selected deny cell keeps the selected fill while its X still says
+  deny); clicking a cell selects it and never leaves it unchecked. The side panel holds, in
   order, the detail line ("Select a cell to change it." when nothing is
   selected), the No rule / Allow / Deny segmented switch, the
   condition area, and the "What this role can do" summary — one wrapping

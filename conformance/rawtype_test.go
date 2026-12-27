@@ -13,6 +13,7 @@ import (
 // FontSize/Weight elements of a TextAttr literal — in hand files and in
 // .glimmer.go files alike.
 func TestCheckRawType_flagsConstantSizes(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/sizes.go": "package pages\n\n" +
 			"func f(l *Label) {\n" +
@@ -62,6 +63,7 @@ func TestCheckRawType_flagsConstantSizes(t *testing.T) {
 // Typography assignment (the compliant home), a TextAttr literal carrying
 // only non-size keys, an ignored line, and a _test.go file.
 func TestCheckRawType_skipsRuntimeChoices(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"pages/runtime.go": "package pages\n\n" +
 			"import (\n" +
@@ -149,8 +151,8 @@ func TestCheckRawType_escalationFollowsBacklog(t *testing.T) {
 // finding from CheckRawType itself, so only the stale direction is checked
 // here. A listed file that no longer exists fails: the entry must go.
 func TestRawTypeBacklogShrinkOnly(t *testing.T) {
-	// Reads the real trees and writes nothing; no theme, env or cwd.
 	t.Parallel()
+	// Reads the real trees and writes nothing; no theme, env or cwd.
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -197,6 +199,7 @@ func TestRawTypeBacklogShrinkOnly(t *testing.T) {
 // ignore directive opts a call out, and glimmer's widget code (Framework
 // tier) is left to glimmer's own TestUITextReadsARole.
 func TestRawTypeFlagsScaledTextCalls(t *testing.T) {
+	t.Parallel()
 	const header = "package pages\n\n" +
 		"import (\n" +
 		"\t\"github.com/ricochet2200/glimmer/render\"\n" +

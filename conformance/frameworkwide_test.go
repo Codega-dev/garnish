@@ -24,6 +24,7 @@ func frameworkWideGlimmerSrc(t *testing.T) string {
 // TestFrameworkDisciplineCoversEveryGlimmerPackage runs the discipline rules
 // over every non-widget glimmer package and requires no Blocking finding.
 func TestFrameworkDisciplineCoversEveryGlimmerPackage(t *testing.T) {
+	t.Parallel()
 	cfg := FrameworkWideConfig(frameworkWideGlimmerSrc(t))
 	findings := RunAll(cfg)
 	for _, f := range findings {
@@ -38,6 +39,7 @@ func TestFrameworkDisciplineCoversEveryGlimmerPackage(t *testing.T) {
 // discipline scope must reach past the ten widget packages (core, theme,
 // render, layout) and must not collapse back to them (inputs stays out).
 func TestFrameworkWideConfigReachesNonWidgetPackages(t *testing.T) {
+	t.Parallel()
 	cfg := FrameworkWideConfig(frameworkWideGlimmerSrc(t))
 	byBase := map[string]Root{}
 	for _, r := range cfg.Roots {
@@ -79,6 +81,7 @@ func TestFrameworkWideConfigReachesNonWidgetPackages(t *testing.T) {
 // rules stay off — color.RGBA is defined, not misused, outside the widget
 // packages).
 func TestFrameworkWideConfigFlagsOnlyDisciplineViolations(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	files := map[string]string{
 		"core/reflect.go": "package core\n\nimport \"reflect\"\n\nvar _ = reflect.TypeOf(0)\n",

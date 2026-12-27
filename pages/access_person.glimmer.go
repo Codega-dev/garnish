@@ -94,6 +94,7 @@ func (accessPerson *AccessPerson) Build() {
 	access_person_check_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	access_person_check_dialog.Title = "Check access"
 	access_person_check_dialog.MaxWidthVariant = dialogs.DialogMaxWidthMD
+	access_person_check_dialog.FullWidth = true
 	access_check := NewAccessCheck()
 	access_person_check_dialog.AddChild(access_check)
 	access_person_check_actions := inputs.NewContainer("access-person-check-actions")

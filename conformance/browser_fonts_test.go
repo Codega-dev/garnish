@@ -1,8 +1,6 @@
 package conformance
 
 import (
-	"encoding/json"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,28 +17,14 @@ type browserPackage struct {
 // embeds any .ttf from app/fonts. The browser build fetches those on first
 // use instead of bundling them.
 func TestBrowserBuildNoEmbeddedFonts(t *testing.T) {
-	root := browserModuleRoot(t)
-	args := append([]string{"list"}, browserModfileFlag(t, root)...)
-	args = append(args, browserTagFlags(t, root)...)
-	args = append(args, "-json", "-deps", "./cmd/garnish")
-	cmd := exec.Command("go", args...)
-	cmd.Dir = root
-	cmd.Env = browserEnv()
-	out, err := cmd.Output()
-	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			t.Fatalf("go list: %v\n%s", err, ee.Stderr)
-		}
-		t.Fatalf("go list: %v", err)
-	}
-	dec := json.NewDecoder(strings.NewReader(string(out)))
+	t.Parallel()
+	pkgs := browserPackages(t)
 	var offending []string
-	for dec.More() {
-		var p browserPackage
-		if err := dec.Decode(&p); err != nil {
-			t.Fatalf("decode go list output: %v", err)
-		}
-		if !strings.HasSuffix(p.ImportPath, "app/fonts") && !strings.Contains(filepath.ToSlash(p.Dir), "/app/fonts") {
+	seenFonts := false
+	for _, p := range pkgs {
+		if strings.HasSuffix(p.ImportPath, "app/fonts") || strings.Contains(filepath.ToSlash(p.Dir), "/app/fonts") {
+			seenFonts = true
+		} else {
 			continue
 		}
 		for _, f := range p.EmbedFiles {
@@ -54,7 +38,7 @@ func TestBrowserBuildNoEmbeddedFonts(t *testing.T) {
 	}
 	// Guard against a no-op scan: the app/fonts package must actually be in
 	// the graph.
-	if !strings.Contains(string(out), "app/fonts") {
+	if !seenFonts {
 		t.Fatal("app/fonts not found in the browser package graph; the scan checked nothing")
 	}
 }

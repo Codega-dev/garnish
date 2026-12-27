@@ -27,6 +27,7 @@ import (
 // file that no longer builds widgets, or is gone, fails the test
 // ("remove it"), so the list cannot quietly outlive the work.
 var unscannedWidgetBuilders = map[string]string{
+	"app/collab/sync.go":                   "tries a peer's document out in an editor that is never shown, before the real one takes it over",
 	"app/models/datasetio/bind.go":         "binding emitter: emits the row-stamping closure that builds the widget the catalog entry names",
 	"app/models/datasetio/bind_cells.go":   "binding emitter: emits the cell constructors (inputs.NewButton/NewLabel) the catalog entry names",
 	"app/models/goread/goread.go":          "designer reader: parses the .glimmer.go Build the designer owns; its AddChild vocabulary reasons about edges, it never composes",

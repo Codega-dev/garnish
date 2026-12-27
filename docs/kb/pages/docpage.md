@@ -30,7 +30,7 @@ Set `Page.Options` before `Wire`. Every field is optional.
 |---|---|---|
 | `ExtraRoots` | adds explorer roots after the backend's own | none |
 | `Openers` | builds the tab for a file extension | the page's own editors |
-| `CollabChannel` | names the relay channel for a path; the version of the edits goes behind it (`collab.ChannelName`) | `doc.` and the path |
+| `CollabChannel` | names the relay channel for a path; the version of the edits and messages goes behind it (`collab.ChannelName`) | `doc.` and the path |
 | `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
 | `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel | the page's settings, panel hidden |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
@@ -83,6 +83,32 @@ check then reads the file without making its version the base of the next write,
 and the backend hears when the session has proven that the editor holds it. A
 backend that changes the bytes as it writes them makes every such check fail.
 
+The name on the wire ends with the version of the protocol,
+`doc.wiki.d1/about.md#e4.1` (`collab.ChannelName`): glimmer's merge engine, then the
+messages. People whose builds differ there do not co-edit, and see each other's work when
+it is saved. A grant names what a channel starts with (`doc.wiki.*`), so it holds for
+every version.
+
+### What co-editors can count on
+
+- **Everybody ends up with the same text**, whatever arrives late, twice or not at all
+  at first, and also when somebody saves while others type.
+- **A save changes nothing for undo.** Steps made before it can be taken back after
+  it, and each person takes back their own. A step that would take away what somebody
+  else wrote since is skipped, and the page says so.
+- **Whoever comes later** takes over the document of those who are there. What they
+  had typed by then is merged in; where both changed one place, the other text is shown
+  as a suggestion.
+- **One person in two windows** co-edits with themselves (`CoEditors` counts windows),
+  and is one person in comments, suggestions and `collab.Session.Peers`.
+- **invariant:** a tab counts as saved only when it holds all of what was saved: the file
+  has the announced hash, and every edit the save covers has arrived.
+
+Not everything can be had: `app/collab`'s tests count what goes wrong. When two people who
+do not hear each other both merge the same newer file, a word can stand there twice. What
+somebody types into a paragraph while somebody else merges another version of that
+paragraph can go with it.
+
 ### When co-editing is not allowed
 
 A server may refuse a person the channel. omni has no message for accepting a
@@ -121,9 +147,9 @@ A backend that keeps them implements `ReviewStore`. The page then:
 `SetCommenting` lets a person comment on text they may not edit. `FlushReviews` and
 `DropReviews` are for a host that is about to leave.
 
-Somebody who opens a document that others are writing in is given their tree by one
-of them (`app/collab`, a joining hello): runs that a suggestion has cut have node ids
-no file gives, and edits go by those.
+Somebody who opens a document that others are writing in is given it by one of them
+(`app/collab`): runs that a suggestion has cut have node ids no file gives, and edits go
+by those. Suggestions only the newcomer has come along.
 
 ## No designer packages
 

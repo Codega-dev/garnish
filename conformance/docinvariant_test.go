@@ -15,6 +15,7 @@ package fixture
 `
 
 func TestDocInvariant_StatefulTypesNeedOne(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"doc.go": docGoWithInvariant,
 		"types.go": `package fixture
@@ -83,6 +84,7 @@ type unexportedStateful struct{ seq int }
 }
 
 func TestDocInvariant_PackageComment(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		docGo  string
@@ -113,6 +115,7 @@ func TestDocInvariant_PackageComment(t *testing.T) {
 }
 
 func TestDocInvariant_MissingDocGoIsFlagged(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"widget.go": "package fixture\n\n// Thing is stateful.\n//\n// **invariant:** always.\ntype Thing struct{ n int }\n",
 	})
@@ -130,6 +133,7 @@ func TestDocInvariant_MissingDocGoIsFlagged(t *testing.T) {
 // rather than define its contracts, and glimmer's TestDocConformance still
 // guards the glimmer packages garnish never scans.
 func TestDocInvariant_ConsumerTierIsNotScanned(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"widget.go": "package fixture\n\n// Thing is stateful and undocumented.\ntype Thing struct{ n int }\n",
 	}
@@ -142,6 +146,7 @@ func TestDocInvariant_ConsumerTierIsNotScanned(t *testing.T) {
 }
 
 func TestDocInvariant_ExemptionSuppressesAFile(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"doc.go":    docGoWithInvariant,
 		"legacy.go": "package fixture\n\n// Thing is stateful and undocumented.\ntype Thing struct{ n int }\n",

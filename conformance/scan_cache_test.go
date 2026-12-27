@@ -12,6 +12,7 @@ import (
 // rewriting one file with new content re-parses only that file, with the
 // new walk seeing the new AST.
 func TestWalkFilesParsesEachFileOnce(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	files := map[string]string{
 		"a.go": "package w\n\nvar A = 1\n",
@@ -73,6 +74,7 @@ func TestWalkFilesParsesEachFileOnce(t *testing.T) {
 // parse is skipped by CheckGofmt (the scan rule reports it), not flagged
 // as not gofmt-clean — the gofmt cache must preserve the format-error skip.
 func TestCheckGofmtSkipsUnparseable(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Consumer, map[string]string{
 		"broken.go":  "package w\n\nvar = \n",
 		"unfmt.go":   "package w\nvar b=2\n",
@@ -101,6 +103,7 @@ func TestCheckGofmtSkipsUnparseable(t *testing.T) {
 // directly so the global parseCount (shared with other tests running in
 // this process) cannot pollute the assertion.
 func TestWalkFilesParseCacheConcurrent(t *testing.T) {
+	t.Parallel()
 	c := parseCache{m: map[string]*parseEntry{}}
 	src := []byte("package w\n\nvar A = 1\n")
 	var wg sync.WaitGroup

@@ -28,6 +28,7 @@ func TestMain(m *testing.M) {
 		go handComposeNonWidget(collectComposeDirs(cfg), cfg.CompositionCalls)
 		go CheckGofmt(cfg)
 		go CheckDualWiring(cfg)
+		go startBrowserGraph()
 	}
 	os.Exit(m.Run())
 }

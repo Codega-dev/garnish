@@ -14,6 +14,7 @@ import (
 // TestRuleTableOrder pins Rules() to the order the rules had when each
 // registered itself from an init (file-name order).
 func TestRuleTableOrder(t *testing.T) {
+	t.Parallel()
 	want := []string{
 		"composed-cell",
 		"child-host-contract",
@@ -65,6 +66,7 @@ func TestRuleTableOrder(t *testing.T) {
 // (which links this package through conformance/pagecheck) would keep every
 // such check linked. Rules belong in ruleTable (rules_table.go).
 func TestNoInitRegistersRules(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

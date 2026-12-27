@@ -21,6 +21,7 @@ func colorSrc(alias, body string) string {
 // "skip" case is a shape that must stay legal, because flagging it would push
 // widget code away from the tint-of-a-token form that is correct.
 func TestCheckRawColors_Forms(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		alias string
@@ -75,6 +76,7 @@ func TestCheckRawColors_Forms(t *testing.T) {
 // must still fail once it reaches a paint call, which is the laundering route
 // the carve-out would otherwise open.
 func TestCheckRawColors_AuthoringCarveOut(t *testing.T) {
+	t.Parallel()
 	const preamble = "package w\n\nimport (\n\t\"image/color\"\n\n\t\"github.com/ricochet2200/glimmer/theme\"\n)\n\n"
 
 	cases := []struct {
@@ -120,6 +122,7 @@ func TestCheckRawColors_AuthoringCarveOut(t *testing.T) {
 // colour as a ColorValue, so a bare literal in a generated page is always a bug
 // — while the ColorValue a custom picker choice emits is exactly the carve-out.
 func TestCheckRawColors_GeneratedFilesStayInScope(t *testing.T) {
+	t.Parallel()
 	const preamble = "package w\n\nimport (\n\t\"image/color\"\n\n\t\"github.com/ricochet2200/glimmer/theme\"\n)\n\n"
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad.glimmer.go":  preamble + "func (p *P) Build() { p.SetStyle(&render.Style{BackgroundColor: &color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}}) }\n",
@@ -137,6 +140,7 @@ func TestCheckRawColors_GeneratedFilesStayInScope(t *testing.T) {
 // TestCheckRawColors_MessageNamesTheLadder keeps the finding text pointing at
 // all three legal outcomes, since it is what the fix harness reads back.
 func TestCheckRawColors_MessageNamesTheLadder(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"x.go": colorSrc("", `var C = color.RGBA{R: 0x11, G: 0x22, B: 0x33, A: 0xff}`),
 	})

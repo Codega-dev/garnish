@@ -16,6 +16,7 @@ import (
 // suite does not know is a finding (a typo suppresses nothing while reading as
 // though it does).
 func TestSuppressionNamesItsRule(t *testing.T) {
+	t.Parallel()
 	t.Run("a rule named only in the reason does not suppress", func(t *testing.T) {
 		text := `// conformance:ignore raw-type -- the magic-geometry margin is deliberate`
 		if !mentionsRule(text, "raw-type") {

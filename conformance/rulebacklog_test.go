@@ -3,6 +3,7 @@ package conformance
 import "testing"
 
 func TestRuleBacklogCounts(t *testing.T) {
+	t.Parallel()
 	if got := RuleBacklog("no-such-rule"); got != 0 {
 		t.Errorf(`RuleBacklog("no-such-rule") = %d, want 0`, got)
 	}

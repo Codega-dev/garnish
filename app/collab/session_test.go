@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"example.com/garnish/internal/testwait"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -191,6 +192,20 @@ func pairOn(t *testing.T, relay Relay, src string, saved *savedFile) (*editors.E
 	return edA, sessA, edB, sessB
 }
 
+// told is a message about the document s has, from one of person's windows.
+func told(s *Session, kind, person string, epoch uint64, hash string, vv map[string]uint64) map[string]any {
+	return message{Kind: kind, From: person + "~1", Origin: originName(s.log.Origin()), Epoch: epoch, Hash: hash, VV: vv}.payload()
+}
+
+// edits is a message of ops that person's window has made.
+func edits(person string, ops ...[]byte) map[string]any {
+	m := message{Kind: kindOps, From: person + "~1"}
+	for _, op := range ops {
+		m.Ops = append(m.Ops, string(op))
+	}
+	return m.payload()
+}
+
 func insertAt(t *testing.T, ed *editors.Editor, off int, text string) {
 	t.Helper()
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
@@ -235,9 +250,57 @@ func TestSession_LoopbackConverges(t *testing.T) {
 	}
 }
 
+// skipAnUndo has b take part of what a wrote out for good, and a undo it.
+func skipAnUndo(t *testing.T, a, b *editors.Editor) {
+	t.Helper()
+	leaf := editors.LeavesInOrder(a.Doc)[0]
+	insertAt(t, a, 3, " two")
+	a.SplitNode(editors.Position{NodeID: leaf.NodeID(), Offset: 3})
+	settle(t, a, b)
+	b.SplitNode(editors.Position{NodeID: editors.LeavesInOrder(b.Doc)[1].NodeID(), Offset: 1})
+	b.Undo()
+	b.OpLog.Apply(&editors.OpRemoveNode{NodeID: b.Doc.Children()[1].NodeID(), AuthorID: "uB"})
+	before := settle(t, a, b)
+	a.Undo()
+	if got := settle(t, a, b); got != before {
+		t.Errorf("%q is now %q", before, got)
+	}
+}
+
+// An undo that would take somebody else's writing away is skipped, and the host hears
+// of it, so that it can tell the person.
+func TestSession_SkippedUndoIsTold(t *testing.T) {
+	edA, sessA, edB, _ := pair(t, newFakeRelay(""), "one")
+	skipped := 0
+	sessA.cfg.OnUndoRefused = func() { skipped++ }
+	skipAnUndo(t, edA, edB)
+	if skipped != 1 {
+		t.Errorf("told %d times, want once", skipped)
+	}
+}
+
+// A page that is read anew goes on in its editor with a new session. The closed one
+// tells of no skipped undo any more, or the person would be told twice.
+func TestSession_ClosedOneTellsOfNoSkippedUndo(t *testing.T) {
+	edA, old, edB, _ := pair(t, newFakeRelay(""), "one")
+	var told []string
+	old.cfg.OnUndoRefused = func() { told = append(told, "old") }
+	old.Close()
+	cfg := old.cfg
+	cfg.OnUndoRefused = func() { told = append(told, "new") }
+	sess := New(cfg)
+	sess.Start(context.Background())
+	t.Cleanup(sess.Close)
+	testwait.Until(t, 10*time.Second, "the new session to be live", sess.Live)
+	skipAnUndo(t, edA, edB)
+	if !slices.Equal(told, []string{"new"}) {
+		t.Errorf("told by %q, want by the new session alone", told)
+	}
+}
+
 func TestSession_AuthorVerification(t *testing.T) {
 	relay := newFakeRelay("uA")
-	edA, _, edB, _ := pair(t, relay, "hello")
+	edA, _, edB, sB := pair(t, relay, "hello")
 	// Legit op (author == stamped actor) applies.
 	insertAt(t, edA, 5, "!")
 	settle(t, edA, edB)
@@ -251,8 +314,7 @@ func TestSession_AuthorVerification(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if err := relay.Publish(context.Background(), "doc/n.md",
-		map[string]any{"kind": "op", "op": string(data)}); err != nil {
+	if err := relay.Publish(context.Background(), sB.Channel(), edits("uA", data)); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	edB.Update()
@@ -290,39 +352,33 @@ func TestOpWithoutActorIsDropped(t *testing.T) {
 
 	// Default: unstamped op and hello are dropped without touching log state.
 	ed, sess, opData := newSession(t, false)
-	deliver(t, ed, sess, encodeOp(opData))
+	deliver(t, ed, sess, edits("uA", opData))
 	if got := serialize(ed); got != "hello" {
 		t.Fatalf("unstamped op applied by default: %q", got)
-	}
-	sess.mu.Lock()
-	_, seen := sess.seen[opKey{author: "uA", stamp: 42}]
-	sess.mu.Unlock()
-	if seen {
-		t.Fatalf("unstamped op recorded as seen by default")
 	}
 	if got := len(sess.log.History()); got != 0 {
 		t.Fatalf("unstamped op touched log history: %d entries", got)
 	}
-	deliver(t, ed, sess, encodeHello(5, savedHash([]byte("saved")), map[string]uint64{"uA": 1}))
+	deliver(t, ed, sess, told(sess, kindHello, "uA", 5, savedHash([]byte("saved")), map[string]uint64{"uA": 1}))
 	if got := sess.log.Epoch(); got != 0 {
 		t.Fatalf("unstamped hello adopted epoch %d by default", got)
 	}
-	deliver(t, ed, sess, encodeEpoch(6, savedHash([]byte("saved"))))
+	deliver(t, ed, sess, told(sess, kindEpoch, "uA", 6, savedHash([]byte("saved")), nil))
 	if got := sess.log.Epoch(); got != 0 {
 		t.Fatalf("unstamped epoch adopted epoch %d by default", got)
 	}
 
 	// AllowUnstampedPeers restores the accepting test/dev behaviour.
 	ed, sess, opData = newSession(t, true)
-	deliver(t, ed, sess, encodeOp(opData))
+	deliver(t, ed, sess, edits("uA", opData))
 	if got := serialize(ed); got != "Xhello" {
 		t.Fatalf("unstamped op with option on = %q, want %q", got, "Xhello")
 	}
-	deliver(t, ed, sess, encodeHello(5, savedHash([]byte("saved")), nil))
+	deliver(t, ed, sess, told(sess, kindHello, "uA", 5, savedHash([]byte("saved")), nil))
 	if got := sess.log.Epoch(); got != 5 {
 		t.Fatalf("unstamped hello with option on epoch = %d, want 5", got)
 	}
-	deliver(t, ed, sess, encodeEpoch(6, savedHash([]byte("saved"))))
+	deliver(t, ed, sess, told(sess, kindEpoch, "uA", 6, savedHash([]byte("saved")), nil))
 	if got := sess.log.Epoch(); got != 6 {
 		t.Fatalf("unstamped epoch with option on epoch = %d, want 6", got)
 	}
@@ -346,30 +402,26 @@ func TestSession_EpochSaveAndAdopt(t *testing.T) {
 	}, func() bool {
 		return sessA.log.Epoch() == 1 && sessB.log.Epoch() == 1
 	})
-	if len(sessA.log.History()) != 0 || len(sessB.log.History()) != 0 {
-		t.Fatalf("histories not cleared on epoch change")
-	}
 	// Post-save ops (new epoch) still converge.
 	insertAt(t, edA, 0, "?")
 	a := settle(t, edA, edB)
 	if a != "?hello!" {
 		t.Fatalf("post-save tree = %q", a)
 	}
-	// A stale pre-save op (old epoch) refuses.
+	// An op for another document than the one they opened does nothing.
 	leaf := editors.LeavesInOrder(edB.Doc)[0]
 	stale := &editors.OpInsertText{NodeID: leaf.NodeID(), Offset: 0, Text: "X", AuthorID: "uA", Stamp: 901}
-	stale.SetEpoch(0)
+	stale.SetOrigin(sessA.log.Origin() + 1)
 	data, err := editors.MarshalOp(stale)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if err := relay.Publish(context.Background(), "doc/n.md",
-		map[string]any{"kind": "op", "op": string(data)}); err != nil {
+	if err := relay.Publish(context.Background(), sessA.Channel(), edits("uA", data)); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	edB.Update()
 	if got := serialize(edB); got != "?hello!" {
-		t.Fatalf("stale-epoch op applied: %q", got)
+		t.Fatalf("another document's op applied: %q", got)
 	}
 }
 
@@ -518,11 +570,11 @@ func TestSession_UnprovenEpochLeavesHistory(t *testing.T) {
 		ed.Update() // the saved-file read completes on a later remote drain
 	}
 	wrong := savedHash([]byte("other"))
-	deliver(encodeHello(1, wrong, nil))
-	deliver(encodeEpoch(1, wrong))
-	deliver(encodeEpoch(1<<60, wrong))
-	deliver(map[string]any{"kind": "epoch", "epoch": 2})
-	deliver(map[string]any{"kind": "hello", "epoch": 2, "vv": map[string]uint64{}})
+	deliver(told(sess, kindHello, "uA", 1, wrong, nil))
+	deliver(told(sess, kindEpoch, "uA", 1, wrong, nil))
+	deliver(told(sess, kindEpoch, "uA", 1<<60, wrong, nil))
+	deliver(told(sess, kindEpoch, "uA", 2, "", nil))
+	deliver(told(sess, kindHello, "uA", 2, "", nil))
 	if got := mlog.Epoch(); got != 0 {
 		t.Fatalf("unproven message adopted epoch %d", got)
 	}
@@ -530,7 +582,7 @@ func TestSession_UnprovenEpochLeavesHistory(t *testing.T) {
 		t.Fatalf("unproven message changed history: %d -> %d", hist, got)
 	}
 	readErr = errors.New("unreadable")
-	deliver(encodeEpoch(3, savedHash(saved)))
+	deliver(told(sess, kindEpoch, "uA", 3, savedHash(saved), nil))
 	if got := mlog.Epoch(); got != 0 {
 		t.Fatalf("failed read adopted epoch %d", got)
 	}
@@ -539,12 +591,9 @@ func TestSession_UnprovenEpochLeavesHistory(t *testing.T) {
 	}
 	// The next announcement with a matching hash tries again and succeeds.
 	readErr = nil
-	deliver(encodeEpoch(3, savedHash(saved)))
+	deliver(told(sess, kindEpoch, "uA", 3, savedHash(saved), nil))
 	if got := mlog.Epoch(); got != 3 {
 		t.Fatalf("proven epoch not adopted: got %d, want 3", got)
-	}
-	if got := len(mlog.History()); got != 0 {
-		t.Fatalf("adopted epoch kept history: %d entries", got)
 	}
 }
 
@@ -553,7 +602,7 @@ func TestSession_NoReaderRefusesEpoch(t *testing.T) {
 	mlog := editors.NewMergeOpLog(ed.Doc)
 	ed.OpLog = mlog
 	sess := New(Config{DocID: "n.md", Editor: ed, Log: mlog, AllowUnstampedPeers: true})
-	raw, err := json.Marshal(encodeEpoch(1, savedHash([]byte("hello"))))
+	raw, err := json.Marshal(told(sess, kindEpoch, "uA", 1, savedHash([]byte("hello!")), nil))
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -583,7 +632,7 @@ func TestSession_SaveDuringEpochRead(t *testing.T) {
 		ed.Update() // the saved-file read completes on a later remote drain
 	}
 	// Establish epoch 1 with a known hash first.
-	deliver(encodeEpoch(1, savedHash([]byte("one"))))
+	deliver(told(sess, kindEpoch, "uA", 1, savedHash([]byte("one")), nil))
 	if readDone == nil {
 		t.Fatalf("no saved-file read started")
 	}
@@ -596,7 +645,7 @@ func TestSession_SaveDuringEpochRead(t *testing.T) {
 	ed.Update()
 
 	// Start a read for epoch 2 and save locally while it is pending.
-	deliver(encodeEpoch(2, savedHash([]byte("two"))))
+	deliver(told(sess, kindEpoch, "uA", 2, savedHash([]byte("two")), nil))
 	cb := readDone
 	readDone = nil
 	if cb == nil {
@@ -622,7 +671,7 @@ func TestSession_SaveDuringEpochRead(t *testing.T) {
 		t.Fatalf("stale read dropped history: %d -> %d", hist, got)
 	}
 	sess.mu.Lock()
-	gotHash := sess.epochHash
+	gotHash := sess.savedAs
 	sess.mu.Unlock()
 	if want := savedHash([]byte("local")); gotHash != want {
 		t.Fatalf("epoch hash = %q, want local %q", gotHash, want)
@@ -647,12 +696,12 @@ func TestSession_HighestEpochCheckedAfterRead(t *testing.T) {
 		ed.Update()
 		ed.Update() // the saved-file read completes on a later remote drain
 	}
-	deliver(encodeEpoch(1, savedHash([]byte("one"))))
+	deliver(told(sess, kindEpoch, "uA", 1, savedHash([]byte("one")), nil))
 	if len(reads) != 1 {
 		t.Fatalf("reads = %d, want 1", len(reads))
 	}
-	deliver(encodeEpoch(3, savedHash([]byte("three"))))
-	deliver(encodeEpoch(2, savedHash([]byte("two"))))
+	deliver(told(sess, kindEpoch, "uA", 3, savedHash([]byte("three")), nil))
+	deliver(told(sess, kindEpoch, "uA", 2, savedHash([]byte("two")), nil))
 	if len(reads) != 1 {
 		t.Fatalf("second read started while one in flight: %d", len(reads))
 	}

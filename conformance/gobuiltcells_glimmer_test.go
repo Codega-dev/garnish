@@ -6,6 +6,7 @@ import (
 )
 
 func TestCheckGoBuiltCells_glimmerFileHelpersAreFlagged(t *testing.T) {
+	t.Parallel()
 	src := "package r\n\n" +
 		"import (\n" +
 		"\t\"github.com/ricochet2200/glimmer/core\"\n" +

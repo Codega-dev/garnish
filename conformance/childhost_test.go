@@ -8,6 +8,7 @@ import "testing"
 // one whose empty AddChild refuses children outright (layout.Responsive's shape,
 // which must not be pushed into declaring a contract it does not implement).
 func TestCheckChildHostContract(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"good/good.go": `package good
 

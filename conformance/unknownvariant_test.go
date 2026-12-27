@@ -9,6 +9,7 @@ import (
 // screens are scanned like any other tracked tree: the same invalid variant
 // under cards/refscreens/ and under cards/ both flag Blocking, one each.
 func TestUnknownVariant_scansRefscreens(t *testing.T) {
+	t.Parallel()
 	body := "func f(w any) { catalog.ApplyVariant(w, \"RadioButton\", \"Segmented\") }\n"
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"cards/refscreens/adminsettings/org_settings.glimmer.go": vocabPreamble + body,

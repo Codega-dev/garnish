@@ -4,6 +4,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
+
+	"example.com/garnish/internal/testwait"
 
 	"github.com/ricochet2200/glimmer/editors"
 )
@@ -69,11 +72,8 @@ func TestLateJoinerOnAnotherTextKeepsIt(t *testing.T) {
 	a, _ := newcomer(t, relay, "old text", "uA")
 	insertAt(t, a, 0, "my ")
 	b, sb := newcomer(t, relay, "new text", "uB")
-	until(t, "the newcomer to stop waiting", func() bool {
-		sb.mu.Lock()
-		defer sb.mu.Unlock()
-		return !sb.joining
-	}, a, b)
+	until(t, "the newcomer to have heard of the other", func() bool { return len(sb.Peers()) == 1 }, a, b)
+	testwait.StaysDo(t, 1200*time.Millisecond, "", func() { a.Update(); b.Update() }, func() bool { return true })
 	if got := serialize(b); !strings.Contains(got, "new text") {
 		t.Errorf("the newcomer holds %q", got)
 	}

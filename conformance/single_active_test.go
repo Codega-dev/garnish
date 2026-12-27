@@ -5,6 +5,7 @@ import (
 )
 
 func TestCheckSingleActiveSignal(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"bad_border.go": `package w
 
@@ -79,6 +80,7 @@ func normalBtnStyles() *render.Style {
 }
 
 func TestCheckSingleActiveSignalTabUnderline(t *testing.T) {
+	t.Parallel()
 	cfg := fixtureRoot(t, Framework, map[string]string{
 		"tab.go": `package w
 

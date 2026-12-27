@@ -37,6 +37,7 @@ func equalStrings(a, b []string) bool {
 }
 
 func TestMissingPackageDocs_PassAndFail(t *testing.T) {
+	t.Parallel()
 	root := writePkgDocTree(t, map[string]string{
 		"ok/doc.go":        "// Package ok states its promise.\n//\n// **invariant:** always.\npackage ok\n",
 		"ok/widget.go":     "package ok\n",
@@ -56,6 +57,7 @@ func TestMissingPackageDocs_PassAndFail(t *testing.T) {
 }
 
 func TestMissingPackageDocs_SkipsNonPackages(t *testing.T) {
+	t.Parallel()
 	root := writePkgDocTree(t, map[string]string{
 		// A _test.go-only directory is not a package.
 		"onlytests/widget_test.go": "package onlytests\n",
@@ -79,6 +81,7 @@ func TestMissingPackageDocs_SkipsNonPackages(t *testing.T) {
 }
 
 func TestMissingPackageDocs_EscapePhrasePasses(t *testing.T) {
+	t.Parallel()
 	root := writePkgDocTree(t, map[string]string{
 		"none/doc.go": "// Package none is pure data.\n//\n// **invariant:** none — see individual exported symbols.\npackage none\n",
 	})
@@ -94,6 +97,7 @@ func TestMissingPackageDocs_EscapePhrasePasses(t *testing.T) {
 // TestStalePkgDocEntriesIsShrinkOnly pins both directions of the backlog
 // discipline: an unlisted failure and a stale listing are both reported.
 func TestStalePkgDocEntriesIsShrinkOnly(t *testing.T) {
+	t.Parallel()
 	missing := []string{"a", "b"}
 	backlog := map[string]string{
 		"a":    "pre-existing: no doc.go yet; write the invariant and delete the entry",

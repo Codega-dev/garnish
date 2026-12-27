@@ -128,9 +128,14 @@ func (b *AccessCheck) resetAnswer() {
 		b.verdict.SetText("Choose what to check.")
 		b.setVerdictTone(inputs.ToneNeutral)
 	}
-	for _, l := range []*inputs.Label{b.step1, b.step2, b.step3} {
+	b.hideSteps()
+}
+
+func (b *AccessCheck) hideSteps() {
+	for _, l := range []*inputs.Label{b.step1T, b.step1, b.step2T, b.step2, b.step3T, b.step3} {
 		if l != nil {
 			l.SetText("")
+			l.SetVisible(false)
 		}
 	}
 }
@@ -232,6 +237,7 @@ func (b *AccessCheck) applyLoadError(seq int, msg string) {
 }
 
 func (b *AccessCheck) setLoadError(msg string) {
+	b.hideSteps()
 	if b.verdict != nil {
 		b.verdict.SetText(msg)
 		b.setVerdictTone(inputs.ToneError)
@@ -316,11 +322,7 @@ func (b *AccessCheck) showRefusal(seq int, msg string) {
 	}
 	// Clear the old steps and reset the verdict tone so no stale answer
 	// stays next to the server's sentence.
-	for _, l := range []*inputs.Label{b.step1, b.step2, b.step3} {
-		if l != nil {
-			l.SetText("")
-		}
-	}
+	b.hideSteps()
 	if b.verdict != nil {
 		b.verdict.SetText(msg)
 	}
@@ -367,9 +369,22 @@ func (b *AccessCheck) showAnswer(seq int, e access.Explanation, resource, action
 		}
 		if labels[i].title != nil {
 			labels[i].title.SetText(accessCheckStepTitle(i+1, step.Title))
+			labels[i].title.SetVisible(true)
 		}
 		if labels[i].body != nil {
 			labels[i].body.SetText(strings.Join(step.Lines, "\n"))
+			labels[i].body.SetVisible(true)
+		}
+	}
+	// Steps past this answer stay hidden and blank.
+	for i := len(steps); i < len(labels); i++ {
+		if labels[i].title != nil {
+			labels[i].title.SetText("")
+			labels[i].title.SetVisible(false)
+		}
+		if labels[i].body != nil {
+			labels[i].body.SetText("")
+			labels[i].body.SetVisible(false)
 		}
 	}
 }

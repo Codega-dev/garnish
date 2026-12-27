@@ -39,6 +39,7 @@ const (
 	saveTopic   = "save:"
 	openTopic   = "open:"
 	reviewTopic = "review:"
+	undoTopic   = "undo:"
 )
 
 // Page is the document page: a file explorer beside a strip of editor tabs,
@@ -842,10 +843,13 @@ func (p *Page) attachCollab(path string, ed *editors.Editor) {
 		},
 		SavedBytes: func(text string) []byte { return filetext.Join(ed.Flavor, text, p.endings[path]) },
 		OnRefused:  p.editingAlone,
+		OnUndoRefused: func() {
+			p.notify.Info(undoTopic+path, "This step was skipped: taking it back would have lost what somebody else has written there since.")
+		},
 		OnAdopted: func(saved []byte) {
 			adopt()
 			// What is unsaved now is what this editor has beyond the file.
-			p.MarkSavedAs(path, saved)
+			p.markSavedAs(path, saved)
 		},
 	})
 	if p.collabSessions == nil {
@@ -1067,19 +1071,13 @@ func (p *Page) Reload(path string) {
 	})
 }
 
-// CoEditors is how many other people are in the document open on path.
+// CoEditors is how many others co-edit the document open on path. The same person in
+// another window is one too: their edits come and go like anybody's.
 func (p *Page) CoEditors(path string) int {
-	s := p.collabSessions[path]
-	if s == nil {
-		return 0
+	if s := p.collabSessions[path]; s != nil {
+		return s.Others()
 	}
-	n := 0
-	for _, peer := range s.Peers() {
-		if peer != s.PeerID() {
-			n++
-		}
-	}
-	return n
+	return 0
 }
 
 // persistEditor is the editor.OnSave callback: write src to disk under path,
@@ -1139,8 +1137,16 @@ func (p *Page) HoldsFile(path string, data []byte) bool {
 }
 
 // MarkSavedAs notes that the file open on path is data now, by somebody else's
-// save, and that what the editor has beyond it is what is unsaved.
+// save, and that what the editor has beyond it is what is unsaved. Co-editors hear
+// that this text goes with that file.
 func (p *Page) MarkSavedAs(path string, data []byte) {
+	p.markSavedAs(path, data)
+	if s := p.collabSessions[path]; s != nil {
+		s.BaselineMoved()
+	}
+}
+
+func (p *Page) markSavedAs(path string, data []byte) {
 	ed := p.editorByPath[path]
 	if ed == nil {
 		return
