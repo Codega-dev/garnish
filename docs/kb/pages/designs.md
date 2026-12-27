@@ -1,88 +1,81 @@
 # garnish / pages / designs
 
-The Designs destination is where design work starts and is reviewed: a
-list of Designs tickets, the design view beside it, and a New design
-button that opens a design-intake chat in a sheet beside the page. It sits
-on the main rail right after Designer
-(`pages.Designs`, `designs.glimmer.go` for the layout and `designs.go`
-for the wiring). The design view is the same compiled
-`cards.DesignTicketPanel` the [Tickets page](tickets.md) hosts for kind
-`designs`, so a design opens identically from either page.
+Design work lives in the Designer: the designs list is the left pane's
+Designs tab (`cards.DesignsList`), a design opens as a centre tab, and a
+New design button opens the design-intake chat in the right-hand strip's
+New design tab. There is no Designs rail destination. The design view is
+the same compiled `cards.DesignTicketPanel` the [Tickets page](tickets.md)
+hosts for kind `designs`, so a design opens identically from either page.
 
 <!-- Repo-side source for the server page garnish/pages/designs.md.
      Edit HERE and push with kbupload. -->
 
-## The destination
+## In the Designer
 
-- **List (left)** — the typed `designs` table: design kind, name, state,
-  updated. The Designs table has no round column any more (mci dropped it
-  in Plan 456; a Claude Design round count lives in the design's
-  workspace), so neither the list query nor the ticket panel's columns
-  name `round`.
-  The list is a fixed 400 px pane (`SetFixedSize(400, 0)` on `DesignsLeft`)
-  and the design beside it takes all the remaining width; the Splitter handle
-  still drags and rewrites the pinned width, and opening the chat sheet
-  narrows the design, never the list. State and Updated are content-sized
-  (`ColumnContent`, still sortable) and Name is the one growing column. A
-  saved filter that still names Round has its Round rules and sort dropped
-  as it loads (`withoutRemovedColumns`), so its other rules apply.
-  The list starts with the kind icon. On a typed `designs` row `kind` is the ticket kind and is always
-  "designs"; the design's kind is `designKind`, so the Kind column binds to
-  `designKind`. The list filters through the Tree's own filter bar: Kind
-  offers Page, Widget and Card (an enum filter source, so the three values
-  list even when no design of that kind exists yet), and a filter can be
-  saved and made the default. The Kind column is first, content-sized and has no
-  header (`HideTitle`, so no header sort for kind; it is still "Kind" in the
+- **List (left)** — the `cards.DesignsList` card in the left pane's
+  Designs tab: the typed `designs` table — design kind, name, state —
+  ordered by `updatedAt` descending. There is no Updated column; the
+  Designs table has no round column any more (mci dropped it in Plan 456;
+  a Claude Design round count lives in the design's workspace), so
+  neither the list query nor the ticket panel's columns name `round`.
+  State is content-sized (`ColumnContent`, still sortable) and Name is
+  the one growing column. A saved filter that still names Round or
+  Updated has its stale rules and sort dropped as it loads
+  (`withoutRemovedColumns`), so its other rules apply; the saved-filter
+  key stays `pages.Designs/designs-tree`.
+  The list starts with the kind icon. On a typed `designs` row `kind` is
+  the ticket kind and is always "designs"; the design's kind is
+  `designKind`, so the Kind column binds to `designKind`. The list
+  filters through the Tree's own filter bar: Kind offers Page, Widget and
+  Card (an enum filter source, so the three values list even when no
+  design of that kind exists yet), and a filter can be saved and made the
+  default. The Kind column is first, content-sized and has no header
+  (`HideTitle`, so no header sort for kind; it is still "Kind" in the
   filter bar). It shows value icons in the theme's primary colour
-  (`page` → `description`, `widget` → `widgets`, `card` → `label`), with the
-  value on hover.
-  `updatedAt` is the time column, titled
-  Updated (every ticket type has it from the Tickets anchor's
-  `@timestamps`). A row is routed by how the design is made: a page-model
-  design opens the page view, every other design the board view.
-- **Design view (right)** — `DesignTicketPanel` for the selected design
-  (a column that scrolls). A list click pushes the row; a page-model
-  design (`designKind` page and executor `pagemodel`, or `data.engine`
-  `pagemodel`, or data carrying page-model rounds) then loads its bundle
-  through `mci.page.bundle`; every other design, a page-kind Claude Design
-  canvas included, through `mci.design.bundle`. The list selects no executor (a
-  hidden column would change its layout), so a list row for a page-kind design
-  is undecided (`cards.RouteUndecided`): the panel asks `mci.page.bundle`
-  first, which refuses a design the page model does not own, and falls back to
+  (`page` → `description`, `widget` → `widgets`, `card` → `label`), with
+  the value on hover. A row is routed by how the design is made: a
+  page-model design opens the page view, every other design the board
+  view.
+- **Design view (centre)** — `OpenDesignTab` opens a `DesignTicketPanel`
+  as a centre tab (`ActiveDesign` reports it). A list click pushes the
+  row; a page-model design (`designKind` page and executor `pagemodel`,
+  or `data.engine` `pagemodel`, or data carrying page-model rounds) then
+  loads its bundle through `mci.page.bundle`; every other design, a
+  page-kind Claude Design canvas included, through `mci.design.bundle`.
+  The list selects no executor (a hidden column would change its
+  layout), so a list row for a page-kind design is undecided
+  (`cards.RouteUndecided`): the panel asks `mci.page.bundle` first,
+  which refuses a design the page model does not own, and falls back to
   `mci.design.bundle`.
-- **New design (header)** — a button, not a form. It toggles a
-  right-anchored `Persistent` drawer (`designs-chat-sheet`, 420 wide,
-  closed by default) that sits beside the list and the design in a
-  zero-gap row: the sheet does not float, the list and the design narrow
-  to make room, and closing restores the full width. The drawer's only
-  child is `cards.TicketChatPanel`, unbound, so its first message opens
-  a per-user chat session. Its drawer lists the tickets the conversation
-  created, a new design among them (see `chat-loop.md`, "Tickets the chat
-  created"). The panel is a **design-intake** chat: `designs.glimmer.go`
-  applies its `DesignIntake` variant
-  (`catalog.ApplyVariant(designs_chat, "TicketChatPanel", "DesignIntake")`).
-  When the chat plugin lists the strong tier, the chat runs on the strong
-  seat with the design-intake prompt: it asks what the design is for, who
-  uses it, what it shows and what the person does on it, one question at
-  a time, looks at the existing pages and widgets, and ends when it files
-  one Designs ticket whose description is the agreed brief. Its tools are
-  omni's search, the schema guide, `query` and `mutate`, the mci context,
-  glimmer, variant and widget readers, the ticket readers and
-  Designs-ticket filing, with no application actions and twenty steps; the
-  composer shows no Model or Backend dropdown and the placeholder reads
-  "Describe a new design…". With no strong tier (production, or before the
-  first `chat.models` reply) it is the ordinary chat, exactly as before:
-  the assistant files the Designs ticket with omni's `mutate` tool and says
+- **New design (strip)** — a button on the list card, not a form. It
+  shows the right-hand strip's last tab, `New design`, whose content is
+  the design-intake chat (`cards.NewChatTabsPanel("designs-chat")` with
+  the `DesignIntake` variant, declared in `designer.glimmer.go`); the
+  tab stays shown until garnish closes. The chat lists the tickets the
+  conversation created, a new design among them (see `chat-loop.md`,
+  "Tickets the chat created"). When the chat plugin lists the strong
+  tier, the chat runs on the strong seat with the design-intake prompt:
+  it asks what the design is for, who uses it, what it shows and what
+  the person does on it, one question at a time, looks at the existing
+  pages and widgets, and ends when it files one Designs ticket whose
+  description is the agreed brief. Its tools are omni's search, the
+  schema guide, `query` and `mutate`, the mci context, glimmer, variant
+  and widget readers, the ticket readers and Designs-ticket filing,
+  with no application actions and twenty steps; the composer shows no
+  Model or Backend dropdown and the placeholder reads "Describe a new
+  design…". With no strong tier (production, or before the first
+  `chat.models` reply) it is the ordinary chat, exactly as before: the
+  assistant files the Designs ticket with omni's `mutate` tool and says
   what it is called, the dropdowns behave as on any chat and the
   placeholder reads "Ask about the project…" (`chat-loop.md`, "The chat
   panel and its profile"). Either way a design is created by talking to
   that chat. The list picks the new row up by itself: the tree is
   subscribed to the `designs` table, so a created or changed design
-  reloads it; the page never reloads the tree or selects a row on its
-  own account. The design's first round starts when mci's sweep picks
-  the ticket up. Known gap: a page design created from chat has no
-  engine on its row until its first round runs, so opening it before
-  then shows an empty design view.
+  reloads it; the Designer never reloads the tree or selects a row on
+  its own account. The design's first round starts when mci's sweep
+  picks the ticket up. Known gap: a page design created from chat has
+  no engine on its row until its first round runs, so opening it
+  before then shows an empty design view.
 - Nothing posts an `open_page_design` host action any more: the Assistant
   page that routed it, `Designs.OpenDesignRound` and
   `Tickets.openDesignTicket` were removed together.
@@ -100,12 +93,16 @@ both use it, on the UI thread.
 `app/designs` holds the typed calls (`File`, `Bundle`, `Revise`,
 `Approve`) over the shared plugin transport and the bundle type, with
 board PNGs decoded (`designs.Bundle` carries no round: the reply has no
-`round` key, and one an older mci still sends is ignored), plus `SaveBrief`, which writes the Designs row's
+`round` key, and one an older mci still sends is ignored; `Bundle.File`
+reads the reply's `file`), plus `SaveBrief`, which writes the Designs row's
 `description` over GraphQL
 (`mutation($id: ID!, $in: DesignsUpdateInput!){ updateDesigns(id:$id, input:$in){ id } }`
-with `{"description": text}`). The live client gets its GraphQL runner
-through `WithGraphQL` in `cards/design_ticket.go` (`gql.ClientFromAppSettings().Execute`);
-a client with no runner fails `SaveBrief` instead of panicking.
+with `{"description": text}`). The link bar reads the Designs tickets over
+GraphQL with `ForFile` (by repo and file, newest `updatedAt` first) and
+`ByID` (one design, with the state's name) into `FileDesign`; a client
+with no runner fails `SaveBrief`, `ForFile` and `ByID` instead of
+panicking. The live client gets its GraphQL runner through `WithGraphQL`
+in `cards/design_ticket.go` (`gql.ClientFromAppSettings().Execute`).
 
 `DesignBoardView` shows, for a widget or card design with boards (or a
 round running):
@@ -173,7 +170,18 @@ whose bundle has no boards yet shows the base fields.
 
 ## Annotations on boards
 
-A note is written on its mark; there is no annotations panel.
+A note is written on its mark. The right-hand strip's `Notes` tab
+(`cards.NotesList`, root id `design-notes`) is an index of the active
+design's open notes: while a design tab is active it lists every open note
+across its boards or alternatives in board (or alternative) order and then
+mark order — the mark number, the text ("No text yet" in the caption style
+when empty) and where it is (the board's title on a board design; on a page
+design the widget id for a widget note and "Whole preview" for a preview
+note) — and the tab carries a count badge of the open notes, none at zero.
+Activating a row selects that board or alternative and opens the note box
+on that mark, exactly as clicking the mark does. The tab only lists and
+jumps: it has no text input, Resolve or filter, and writing stays on the
+mark.
 
 - **Drawing** a mark (Pen, Arrow or Box) opens the note box — an
   `AnnotationNote` card (`cards/annotation_note.glimmer.go`: caption,
@@ -251,21 +259,26 @@ Approve), both in `cards/page_design_annotator.go`, with the wiring in
 supplies what the overlay holds and what the buttons call. The
 annotator's seams (`CommitStroke`, `OpenNote`, `SetNoteText`,
 `SaveNote`, `CloseNote`, `DiscardNote`, `RemoveNote`, `EraseMark`,
-`NoteOpen`) drive the note box without a pointer.
+`NoteOpen`) drive the note box without a pointer. `cards.FileNotes`
+(`cards.NewFileNotes`, `cards/file_notes.go`) is the file-tab use of
+the same annotator beside the two design views: it drives the canvas
+overlay of a file tab for one design ticket, scoped to the file the
+link bar computed (a stroke resolving to exactly one node id anchors
+`{kind: "widget", alt: <file>, target: <node id>}`, any other stroke
+anchors the whole file), with the same seams plus `OpenNotes()`,
+`SubscribeNotesChanged` and `ShowNote`, and the overlay variant rule
+(Overlay in `review`, ReadOnly otherwise) applied to the canvas
+overlay.
 
 ## Tests
 
 Fake-client behaviour tests (`cards/design_board_test.go`,
 `cards/design_board_tabs_test.go`, `cards/design_board_brief_test.go`,
-`pages/designs_test.go`): no widget id
-starts with `designs-new`; the header holds the title and the New design
-button; New design toggles the sheet (closed by default the splitter
-takes the full row width, open it is narrower by the drawer's 420 with
-the drawer at the right edge, taken from the design pane while the list
-stays 400, a second click restores it); the list column order is Kind, Name,
-State, Updated with State and Updated no wider than their content, the list
-is 400 wide at two page widths, and the bound query never contains `round`, whose only
-child is a `cards.TicketChatPanel`; the Kind column carries the three
+`cards/designs_list_test.go`, `pages/designer_designs_test.go`): no widget id
+starts with `designs-new`; the list card holds the New design button; the
+list column order is Kind, Name, State with State no wider than its
+content, and the bound query orders by `updatedAt` descending and never
+contains `round`; the Kind column carries the three
 value icons and a row of each kind gets an icon cell; a row added to an
 in-memory source appears after a reload event with the selected design
 and the open panel unchanged;
@@ -301,9 +314,6 @@ the popup on the popup layer next to the mark and inside the window
 shows B and drops a late A; the load and fetch paths are race-free under
 `go test -race`; an "is Page" filter on Kind reaches the
 bound source as a `designKind` equality with the enum literal, and the
-Kind column's filter options are exactly page, widget and card. The page
-goes idle with the sheet closed and again after the sheet has opened.
-The Designs rail tab uses its own icon (`view_module`; the icon set has no
-brush). Goldens (light and dark) of
-the page with a widget design in review (its first board tab open) live in `pages/testdata`
-(`designs_page_*.png`, `-update-designs` rewrites them).
+Kind column's filter options are exactly page, widget and card; a saved
+filter naming Round or Updated loads with the stale rule and sort dropped
+and its other rules kept.

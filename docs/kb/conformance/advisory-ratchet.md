@@ -33,7 +33,7 @@ rules re-stamp their own findings per file already; the baseline would
 double-count them.
 
 Keys are the finding's file relative to the directory that holds both
-repos (slash form, e.g. `garnish/pages/designs.go`,
+repos (slash form, e.g. `garnish/pages/designer.go`,
 `glimmer/dock/floating.go`); a finding whose `File` is not an absolute
 path is keyed verbatim. Tracked reference screens under `cards/refscreens/`
 are ordinary files now: their advisory findings are counted and listed like

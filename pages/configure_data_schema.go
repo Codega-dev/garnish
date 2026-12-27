@@ -266,6 +266,11 @@ func (d *Designer) postUI(fn func()) {
 func (d *Designer) frame() {
 	d.drainUI()
 	d.reapSchemaConfirm()
+	d.pumpDesignTabs()
+	d.pollLinkBar()
+	if fn := d.activeFileNotes(); fn != nil {
+		fn.Update()
+	}
 }
 
 // drainUI runs the closures posted since the last frame, on the UI

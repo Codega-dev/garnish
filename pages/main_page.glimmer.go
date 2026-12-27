@@ -64,8 +64,6 @@ func (mainPage *MainPage) Build() {
 	main_shell.Actions().AddChild(topbar_avatar)
 	designer := NewDesigner()
 	main_shell.AddPage("Designer", "design_services", designer)
-	designs := NewDesigns()
-	main_shell.AddPage("Designs", "view_module", designs)
 	uml := NewUml()
 	main_shell.AddPage("UML", "account_tree", uml)
 	files := NewFiles()

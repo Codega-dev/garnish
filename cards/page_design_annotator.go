@@ -1,6 +1,7 @@
 package cards
 
 import (
+	"sort"
 	"strings"
 	"sync"
 
@@ -66,6 +67,7 @@ type annotator struct {
 	id       string
 	repaint  func()
 	board    bool // strokes scope to the whole board, never to widgets
+	file     bool // a file tab: the base scope is the whole file, not a preview
 	ticketID string
 	state    string
 	has      bool
@@ -105,6 +107,10 @@ type annotator struct {
 	// onNotesChanged runs (under the mutex) after every change to the
 	// stored notes; the board view re-badges its tabs and relabels Revise.
 	onNotesChanged func()
+	// notesChangedPub tells subscribers (the DesignTicketPanel and through
+	// it the Notes tab) after every change to the stored notes and every
+	// bundle or ticket change. The host's onNotesChanged hook stays.
+	notesChangedPub core.Publisher[struct{}]
 
 	status    *inputs.NotificationList
 	statusMsg string
@@ -155,6 +161,9 @@ func (a *annotator) baseScope() AnnotationScope {
 	if a.board {
 		return BoardScope(a.picked)
 	}
+	if a.file {
+		return AnnotationScope{Kind: "preview", Alt: a.picked, Target: a.picked}
+	}
 	return PreviewScope(a.picked)
 }
 
@@ -170,6 +179,12 @@ func (a *annotator) strokeWidgets(tool inputs.OverlayTool, pts []inputs.Point) [
 func (a *annotator) strokeScope(ids []string) AnnotationScope {
 	if a.board {
 		return BoardScope(a.picked)
+	}
+	if a.file {
+		if len(ids) == 1 {
+			return AnnotationScope{Kind: "widget", Alt: a.picked, Target: ids[0]}
+		}
+		return a.baseScope()
 	}
 	return ScopeForStroke(a.picked, ids)
 }
@@ -292,11 +307,73 @@ func (a *annotator) selectMarkLocked(n int) {
 	a.selecting = false
 }
 
-// notesChangedLocked tells the host the stored notes changed.
+// notesChangedLocked tells the host and subscribers the stored notes
+// changed. The host's onNotesChanged hook runs first.
 func (a *annotator) notesChangedLocked() {
 	if a.onNotesChanged != nil {
 		a.onNotesChanged()
 	}
+	a.notesChangedPub.Publish(struct{}{})
+}
+
+// openNoteRows builds the NoteRow list of the open stored notes in
+// altOrder then mark order, with each row's Where from whereFn. Notes on
+// an alt outside altOrder follow, ordered by alt then mark. UI thread only.
+func openNoteRows(annotations []AnnotationRecord, removing map[string]bool, altOrder []string, whereFn func(AnnotationRecord) string) []NoteRow {
+	rank := make(map[string]int, len(altOrder))
+	for i, alt := range altOrder {
+		if _, seen := rank[alt]; !seen {
+			rank[alt] = i
+		}
+	}
+	rows := make([]NoteRow, 0, len(annotations))
+	for _, r := range annotations {
+		if r.Resolved || removing[r.ID] {
+			continue
+		}
+		where := ""
+		if whereFn != nil {
+			where = whereFn(r)
+		}
+		rows = append(rows, NoteRow{ID: r.ID, Mark: r.Mark, Text: r.Body, Alt: r.Scope.Alt, Where: where})
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		ri, oki := rank[rows[i].Alt]
+		if !oki {
+			ri = len(rank)
+		}
+		rj, okj := rank[rows[j].Alt]
+		if !okj {
+			rj = len(rank)
+		}
+		if ri != rj {
+			return ri < rj
+		}
+		if rows[i].Mark != rows[j].Mark {
+			return rows[i].Mark < rows[j].Mark
+		}
+		if !oki && !okj && rows[i].Alt != rows[j].Alt {
+			return rows[i].Alt < rows[j].Alt
+		}
+		return rows[i].ID < rows[j].ID
+	})
+	return rows
+}
+
+// hasOpenNoteOn reports whether an open stored note sits on alt at mark.
+func hasOpenNoteOn(annotations []AnnotationRecord, removing map[string]bool, alt string, mark int) bool {
+	if mark <= 0 {
+		return false
+	}
+	for _, r := range annotations {
+		if r.Mark == mark && r.Scope.Alt == alt && !r.Resolved && !removing[r.ID] {
+			return true
+		}
+	}
+	return false
 }
 
 // openNoteCountLocked counts the open notes on every board or alternative:
@@ -383,6 +460,9 @@ func (a *annotator) noteCaptionLocked(mark int, scope AnnotationScope) string {
 	}
 	if scope.IsWidget() {
 		return caption + " · " + scope.Target
+	}
+	if a.file {
+		return caption + " · whole file"
 	}
 	return caption + " · whole preview"
 }

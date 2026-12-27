@@ -69,6 +69,40 @@ func TestReviseApproveBodies(t *testing.T) {
 	}
 }
 
+func TestReviseFileBody(t *testing.T) {
+	f := &fakeCaller{reply: `{"ok":true,"ticketId":"T9","state":"designing"}`}
+	c := New(f)
+	picture := []byte("fake-png-bytes")
+	st, err := c.ReviseFile(context.Background(), "T9", "change it", "package pages", picture)
+	if err != nil || st != "designing" {
+		t.Fatalf("revise file: %v %q", err, st)
+	}
+	if f.handler != HandlerRevise {
+		t.Fatalf("handler %q, want %q", f.handler, HandlerRevise)
+	}
+	m, ok := f.body.(map[string]any)
+	if !ok {
+		t.Fatalf("body %T, want map", f.body)
+	}
+	if len(m) != 4 {
+		t.Fatalf("body keys = %v, want exactly ticketId, text, source, picture", m)
+	}
+	if m["ticketId"] != "T9" || m["text"] != "change it" || m["source"] != "package pages" {
+		t.Fatalf("body %v", m)
+	}
+	if want := base64.StdEncoding.EncodeToString(picture); m["picture"] != want {
+		t.Fatalf("picture = %q, want base64 %q", m["picture"], want)
+	}
+	// Revise still sends its old body.
+	if _, err := c.Revise(context.Background(), "T9", "more", "a"); err != nil {
+		t.Fatal(err)
+	}
+	m = f.body.(map[string]any)
+	if len(m) != 3 || m["ticketId"] != "T9" || m["text"] != "more" || m["picked"] != "a" {
+		t.Fatalf("revise body %v, want ticketId/text/picked only", m)
+	}
+}
+
 type fakeGraphQL struct {
 	document string
 	vars     map[string]any
@@ -116,6 +150,87 @@ func TestBundleDecodesBriefChanged(t *testing.T) {
 	b, err = DecodeBundle(json.RawMessage(`{"ok":true,"ticketId":"T1"}`))
 	if err != nil || b.BriefChanged {
 		t.Fatalf("bundle = %+v err %v, want BriefChanged false by default", b, err)
+	}
+}
+
+func TestFilePostsToDesignFile(t *testing.T) {
+	f := &fakeCaller{reply: `{"ok":true,"ticketId":"D1"}`}
+	id, err := New(f).File(context.Background(), FileRequest{
+		Name: "stat-tile", Kind: "widget", Repo: "garnish", Brief: "b", Project: "garnish", File: "widgets/x.glimmer.go", Source: "src",
+	})
+	if err != nil || id != "D1" {
+		t.Fatalf("File = %q, %v", id, err)
+	}
+	if f.handler != "mci.design.file" {
+		t.Fatalf("handler = %q", f.handler)
+	}
+	raw, err := json.Marshal(f.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"name": "stat-tile", "kind": "widget", "repo": "garnish", "brief": "b", "project": "garnish", "file": "widgets/x.glimmer.go", "source": "src"}
+	if len(m) != len(want) {
+		t.Fatalf("body keys = %v, want exactly %v", m, want)
+	}
+	for k, v := range want {
+		if m[k] != v {
+			t.Fatalf("body[%q] = %v, want %q", k, m[k], v)
+		}
+	}
+	f.reply = `{"ok":false,"error":"refused: no file"}`
+	if _, err := New(f).File(context.Background(), FileRequest{}); err == nil || !strings.Contains(err.Error(), "refused: no file") {
+		t.Fatalf("refusal err = %v, want its error text", err)
+	}
+}
+
+func TestForFileQueryAndByID(t *testing.T) {
+	g := &fakeGraphQL{reply: `{"designs":[{"id":"D2","name":"x","designKind":"page","repo":"garnish","file":"pages/x.glimmer.go","updatedAt":"2026-12-01T00:00:00Z","state":{"name":"designing"}}]}`}
+	c := New(&fakeCaller{}).WithGraphQL(g)
+	rows, err := c.ForFile(context.Background(), "garnish", "pages/x.glimmer.go")
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("ForFile = %+v, %v", rows, err)
+	}
+	if rows[0].ID != "D2" || rows[0].State != "designing" || rows[0].Kind != "page" || rows[0].File != "pages/x.glimmer.go" || rows[0].UpdatedAt.IsZero() {
+		t.Fatalf("row = %+v", rows[0])
+	}
+	for _, want := range []string{"repo:{_eq:$repo}", "file:{_eq:$file}", "file", "state { name }", "direction:DESC"} {
+		if !strings.Contains(g.document, want) {
+			t.Fatalf("document %q missing %q", g.document, want)
+		}
+	}
+	if g.vars["repo"] != "garnish" || g.vars["file"] != "pages/x.glimmer.go" {
+		t.Fatalf("vars = %v", g.vars)
+	}
+	one, err := c.ByID(context.Background(), "D2")
+	if err != nil || one.ID != "D2" || one.State != "designing" {
+		t.Fatalf("ByID = %+v, %v", one, err)
+	}
+	if err := func() error {
+		_, e := New(&fakeCaller{}).ForFile(context.Background(), "r", "f")
+		return e
+	}(); err == nil {
+		t.Fatal("ForFile with no GraphQL runner must fail")
+	}
+	if _, err := New(&fakeCaller{}).ByID(context.Background(), "D2"); err == nil {
+		t.Fatal("ByID with no GraphQL runner must fail")
+	}
+	var nilClient *Client
+	if _, err := nilClient.ForFile(context.Background(), "r", "f"); err == nil {
+		t.Fatal("nil client ForFile must fail")
+	}
+	if _, err := nilClient.ByID(context.Background(), "D2"); err == nil {
+		t.Fatal("nil client ByID must fail")
+	}
+}
+
+func TestBundleReadsFile(t *testing.T) {
+	b, err := DecodeBundle(json.RawMessage(`{"ok":true,"ticketId":"T1","file":"cards/x.glimmer.go"}`))
+	if err != nil || b.File != "cards/x.glimmer.go" {
+		t.Fatalf("bundle = %+v, %v", b, err)
 	}
 }
 
