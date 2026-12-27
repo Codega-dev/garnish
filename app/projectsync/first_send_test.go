@@ -1,6 +1,7 @@
 package projectsync
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -70,6 +71,70 @@ func TestFirstSend_OfKnownContents(t *testing.T) {
 	}
 }
 
+// Whoever leaves has not said what becomes of changes that are held. The engine sees that in
+// the files, whatever its last status was about.
+func TestFlushUnlessHeld(t *testing.T) {
+	for name, tc := range map[string]struct {
+		why  error
+		hold func(*testing.T, *fakeRepo, *client)
+	}{
+		"gone": {ErrDraftGone, func(t *testing.T, repo *fakeRepo, ann *client) {
+			ann.write("n", "mine\n")
+			if err := ann.e.FlushUnlessHeld(bg); err != nil || !ann.e.Status().Saved() || repo.files(onlyDraft(t, repo))["n"] != "mine\n" {
+				t.Fatalf("with nothing held: %v", err)
+			}
+			delete(repo.drafts, onlyDraft(t, repo))
+		}},
+		"doubt": {ErrMaybeSent, func(t *testing.T, repo *fakeRepo, ann *client) {
+			ann.write("copy", "n\n")
+			ann.losing(lostAsked)
+			_ = ann.e.Flush(bg)
+			repo.push("", one("k", "k2"))
+			repo.push("", one("k", "k3"))
+			repo.logs = 1
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := newFakeRepo(map[string]string{"n": "n\n", "k": "k"})
+			ann := newClient(t, repo, "").open()
+			tc.hold(t, repo, ann)
+			stays := func(when string) {
+				t.Helper()
+				var unsent *UnsentError
+				if err := ann.e.FlushUnlessHeld(bg); !errors.As(err, &unsent) || len(unsent.Files) != 1 || len(repo.ids()) > 0 {
+					t.Errorf("%s: %v, drafts %v", when, err, repo.ids())
+				}
+				if s := ann.e.Status(); !errors.Is(s.Held, tc.why) || !errors.Is(s.Err, tc.why) {
+					t.Errorf("%s: held %v, %v", when, s.Held, s.Err)
+				}
+			}
+			_ = ann.e.Pull(bg)
+			stays("at once")
+			ann.remote.err = &RemoteError{Op: "all", Kind: ErrOffline}
+			_ = ann.e.Pull(bg)
+			if s := ann.e.Status(); !errors.Is(s.Err, ErrOffline) || !errors.Is(s.Held, tc.why) {
+				t.Errorf("offline: held %v, %v", s.Held, s.Err)
+			}
+			ann.remote.err = nil
+			stays("after a moment without a server")
+			k := ann.files()["k"]
+			ann.write("k", "something else for a moment")
+			_ = ann.e.do(bg, phaseLooking, func(context.Context) error { return ann.e.scan() })
+			if s := ann.e.Status(); s.Held != nil {
+				t.Errorf("another change, and held is %v", s.Held)
+			}
+			ann.write("k", k)
+			stays("after a moment with another file")
+			ann.open()
+			stays("after a restart")
+			ann.write("k", "going on")
+			if err := ann.e.FlushUnlessHeld(bg); err != nil || repo.files(onlyDraft(t, repo))["k"] != "going on" || ann.e.Status().Held != nil {
+				t.Errorf("after an edit: %v", err)
+			}
+		})
+	}
+}
+
 // Without a connection nothing goes out, so there is nothing to wonder about.
 func TestFirstSend_Offline(t *testing.T) {
 	repo := newFakeRepo(map[string]string{"n": "n\n", "k": "k"})
@@ -89,6 +154,47 @@ func TestFirstSend_Offline(t *testing.T) {
 	ann.remote.err = nil
 	ann.flush()
 	if got := repo.files(onlyDraft(t, repo)); got["moved"] != "n\n" || got["n"] != "" {
+		t.Errorf("the draft has %v", got)
+	}
+}
+
+// What was written after the send that got lost was never sent. It waits with the rest, and
+// nobody says that the server may have it.
+func TestFirstSend_WrittenAfterTheLostOne(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"n": "n\n", "k": "k"})
+	ann := newClient(t, repo, "").open()
+	ann.write("copy", "n\n")
+	ann.write("changed", "n\n")
+	ann.losing(lostAsked)
+	if err := ann.e.Flush(bg); !errors.Is(err, ErrOffline) {
+		t.Fatal(err)
+	}
+	ann.write("changed", "k") // the server knows this too: nothing tells of a draft
+	ann.write("fresh", "n\n")
+	repo.push("", one("k", "k2"))
+	repo.push("", one("k", "k3"))
+	repo.logs = 1
+	for range 2 {
+		ann.pull()
+		s := ann.e.Status()
+		if !errors.Is(s.Err, ErrMaybeSent) || len(s.Waiting) != 3 || s.Why["copy"] != ErrMaybeSent.Error() {
+			t.Errorf("status %+v", s)
+		}
+		var u *UnsentError
+		if !errors.As(ann.e.unsent(), &u) || len(u.Files) != 3 {
+			t.Fatalf("unsent %v", u)
+		}
+		for _, f := range u.Files {
+			for _, why := range []string{f.Why, s.Why[f.Path]} {
+				if (why == ErrMaybeSent.Error()) != (f.Path == "copy") || why == "" || strings.Contains(why, ErrDraftGone.Error()) {
+					t.Errorf("%s: %q", f.Path, why)
+				}
+			}
+		}
+		ann.open() // the state says so too
+	}
+	ann.flush()
+	if got := repo.files(onlyDraft(t, repo)); got["fresh"] != "n\n" || got["changed"] != "k" {
 		t.Errorf("the draft has %v", got)
 	}
 }

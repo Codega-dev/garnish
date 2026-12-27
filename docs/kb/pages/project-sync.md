@@ -71,8 +71,9 @@ that person chose so.
   asks for the newest commit of the main version's log (`send.Tip`). If the log goes back to that
   and does not have the send, it was not published. If the server also knows none of its
   contents, or knew all of them before, as with a renamed file, nothing tells of a draft, and
-  the change goes out again. Else it is held, and `Status.Err` is `ErrMaybeSent`: nobody can
-  tell. The next `Flush` sends it.
+  the change goes out again. Else all changes are held, and `Status.Held` is `ErrMaybeSent`:
+  nobody can tell. `Status.Why` says so only of files that are here in a version that was
+  sent. The next `Flush` sends it all.
 - **"Saved" is proven.** A file that is what it was before a lost answer may still differ
   from the draft: the draft has the mistake that was taken back. So one function,
   `unsettled`, says what is only here or may be: files that differ, conflicts, sends without
@@ -128,7 +129,9 @@ that person chose so.
 - **A draft can vanish.** Published by somebody else: the folder goes on with
   the main version. Discarded by somebody else: the draft's changes stay here
   as changes, and are held until the person edits something or sends, so that
-  a forgotten window does not bring the draft back. Which it was, `git.contains` says.
+  a forgotten window does not bring the draft back. `Status.Held` says so also while
+  `Status.Err` is about something else. Whoever sends without the person's word calls
+  `FlushUnlessHeld`, which goes by the files and not by the last status. Which it was, `git.contains` says.
   From a server without it, `git.log` of the main version may still show it. Else, and with a
   main version that has not all of the draft, the engine takes it for discarded.
   What was sent last without an answer is looked for in the main version's log.

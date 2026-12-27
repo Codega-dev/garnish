@@ -714,7 +714,16 @@ func (p *person) signOut() {
 			}
 		}()
 	}
-	err := p.e.Flush(ctx)
+	// What waits for them to say what becomes of it is not sent because they leave.
+	held, asked := false, 0
+	if !p.hangs.Load() {
+		_ = p.e.do(bg, phaseLooking, func(context.Context) error { return p.e.scan() })
+		held, asked = p.e.Status().Held != nil, p.w.commits()
+	}
+	err := p.e.FlushUnlessHeld(ctx)
+	if held && (err == nil || p.w.commits() != asked) {
+		p.w.failf("%s: signing out sends what is held: %v", p.name, err)
+	}
 	if p.stopped != nil {
 		p.close() // which ends the pull that hangs
 		return
@@ -740,6 +749,14 @@ func (p *person) signOut() {
 		}
 		p.w.log("%s: erases the folder", p.name)
 	}
+}
+
+// commits is how often anybody asked the server for one, as far as the model can see.
+func (w *world) commits() int {
+	if r := fakeOf(w.repo); r != nil {
+		return r.calls["Commit"]
+	}
+	return 0
 }
 
 // unsent closes the project and tells what is only here.

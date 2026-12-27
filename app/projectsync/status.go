@@ -76,6 +76,9 @@ type Status struct {
 	// goes on in both cases. Retry is when the next try is made, zero for none.
 	Err   error
 	Retry time.Time
+	// Held is ErrDraftGone or ErrMaybeSent while the changes in Waiting go nowhere before the
+	// person says so, by editing or with Flush. Err may be about something else meanwhile.
+	Held error
 
 	sendable  int
 	unsettled bool
@@ -174,13 +177,13 @@ func (e *Engine) OnFiles(fn func([]FileChange)) (stop func()) {
 // tell publishes the state as it is now.
 func (e *Engine) tell(ph Phase) {
 	c := e.changes()
-	held := e.st.Hold == holdAll || e.st.Hold != "" && e.st.Hold == c.fingerprint()
+	held := e.holds(c)
 	var waiting []string
 	why := map[string]string{}
 	for _, f := range e.unsettled(c) {
 		waiting = append(waiting, f.Path)
 		if f.Why == "" && held {
-			f.Why = e.held().Error()
+			f.Why = e.whyHeld(f.Path)
 		}
 		if f.Why != "" {
 			why[f.Path] = f.Why
@@ -194,9 +197,9 @@ func (e *Engine) tell(ph Phase) {
 		sendable: len(c.send) + e.owes(), unsettled: e.disk.unsettled(), behind: e.st.Head == "",
 	}
 	if held {
-		s.sendable = 0
+		s.sendable, s.Held = 0, e.held()
 		if s.Err == nil {
-			s.Err = e.held()
+			s.Err = s.Held
 		}
 	}
 	for _, p := range sortedKeys(e.blocked) {
