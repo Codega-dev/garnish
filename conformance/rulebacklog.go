@@ -15,6 +15,8 @@ func RuleBacklog(rule string) int {
 		n += len(rawTypeBacklog)
 	case "wire-config":
 		n += len(wireConfigBacklog)
+	case "go-built-cells":
+		n += len(goBuiltCellHookBacklog)
 	case "doc-invariant":
 		n += len(pkgDocBacklog) + len(cmdInvariantBacklog)
 	case "scan":
