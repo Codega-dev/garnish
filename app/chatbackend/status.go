@@ -1,4 +1,4 @@
-package chatloop
+package chatbackend
 
 import (
 	"context"
@@ -30,8 +30,8 @@ func (s PluginStatus) Ready() bool { return s.Status == "" || s.Status == "ready
 //
 // This exists so the Chat tab's gate line names what the server itself
 // observes (not installed, needs-schema, not connected) instead of
-// guessing one cause for every chat.models failure. An empty Status is
-// the wire form of "ready". An empty list is Registered=false with a nil
+// guessing one cause for every models failure. An empty Status is the
+// wire form of "ready". An empty list is Registered=false with a nil
 // error; a transport or decode failure is returned.
 func FetchPluginStatus(ctx context.Context, exec Executor) (PluginStatus, error) {
 	raw, err := exec.Execute(ctx,
@@ -47,7 +47,7 @@ func FetchPluginStatus(ctx context.Context, exec Executor) (PluginStatus, error)
 		} `json:"plugins"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return PluginStatus{}, fmt.Errorf("chatloop: decode plugin status: %w", err)
+		return PluginStatus{}, fmt.Errorf("chatbackend: decode plugin status: %w", err)
 	}
 	if len(resp.Plugins) == 0 {
 		return PluginStatus{}, nil
