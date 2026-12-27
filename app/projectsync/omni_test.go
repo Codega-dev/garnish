@@ -636,6 +636,12 @@ func TestOmni(t *testing.T) {
 				})
 			}
 		}
+		for _, s := range stuckShapes() {
+			t.Run("into a file, "+s.name, func(t *testing.T) {
+				t.Parallel()
+				s.playStuck(t, startOmni(t, bin, s.base))
+			})
+		}
 	})
 	t.Run("histories", func(t *testing.T) {
 		for seed := *seedFrom; seed < *seedFrom+int64(max(3, *seeds/20)); seed++ {

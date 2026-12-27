@@ -41,7 +41,7 @@ func (e *Engine) Publish(ctx context.Context, message string) error {
 				// Some file here is behind the draft without a change of its own.
 				return e.notLevel()
 			}
-			ans, err := e.cfg.Remote.Publish(ctx, e.st.Draft, e.st.Head, message)
+			ans, err := e.tryPublish(ctx, message)
 			if errors.Is(err, ErrDraftGone) {
 				if err := e.draftGone(ctx, err); err != nil {
 					return err
@@ -78,6 +78,49 @@ func (e *Engine) Publish(ctx context.Context, message string) error {
 		}
 		return &RemoteError{Op: "git.publish", Kind: ErrOffline, Message: "the draft changes all the time"}
 	})
+}
+
+// tryPublish asks the server to publish the draft as it is at Head.
+//
+// The plugin tries the merge in the checkout of the main version, and takes it back when git
+// asks something. git cannot do that when it asks about a file of the draft in a folder that
+// is a file of the main version. The plugin does not notice, and from then on refuses to
+// publish anything, for everybody. So where that may be, the main version is merged into the
+// draft instead: git asks the same there, and the plugin puts a draft right in another way.
+// Publishing then goes by the main version that was looked at, for the next may have the file.
+func (e *Engine) tryPublish(ctx context.Context, message string) (PublishAnswer, error) {
+	changes, err := e.cfg.Remote.Changes(ctx, e.st.Draft)
+	if err != nil {
+		return PublishAnswer{}, err
+	}
+	folders := map[string]bool{}
+	for _, c := range changes {
+		if c.New != "" {
+			eachFolder(c.Path, func(d string) { folders[d] = true })
+		}
+	}
+	trunk := ""
+	if len(folders) > 0 {
+		main, err := e.cfg.Remote.List(ctx, "", "")
+		if err != nil {
+			return PublishAnswer{}, err
+		}
+		if slices.ContainsFunc(main.Files, func(f ListedFile) bool { return folders[f.Path] }) {
+			got, err := e.commitWith(ctx, CommitRequest{Draft: e.st.Draft, ExpectHead: e.st.Head, MergeTrunk: main.Head,
+				Message: "Merge the main version"}, nil)
+			switch {
+			case err != nil:
+				return PublishAnswer{}, err
+			case got.Status == Conflicted:
+				return PublishAnswer{Status: Conflicted, Trunk: got.Trunk, Files: got.Files}, nil
+			case got.Status != Committed || got.Commit != e.st.Head:
+				return PublishAnswer{Status: Moved}, nil // or merged: the next round publishes that
+			}
+			// The draft has all of the main version: nothing is left to ask.
+		}
+		trunk = main.Head
+	}
+	return e.cfg.Remote.Publish(ctx, e.st.Draft, e.st.Head, trunk, message)
 }
 
 // notLevel is the error for a folder that lacks something the draft has.

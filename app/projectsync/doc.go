@@ -63,6 +63,9 @@
 // of one in Status.Missing, has no base: it is a conflict with the server's, never
 // a new version of it. Both state files know of a loss before the engine goes on.
 //
+// **invariant:** Publish never asks the plugin for a merge that its checkout of the main
+// version cannot take back, for nobody could publish after that (tryPublish).
+//
 // Known limits, all of a lost answer. A merge that makes the draft equal to the main version
 // leaves no commit of the draft that git.log names. A send that was the first change of a
 // draft somebody else had made can then be looked for in vain, so the person is asked although

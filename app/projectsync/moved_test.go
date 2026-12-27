@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -326,6 +328,114 @@ func TestPublish_MovedFolder(t *testing.T) {
 	}
 }
 
+// The draft has changed a file in a folder that is a file in the main version. The plugin
+// answers that and then cannot take its try back, which would keep everybody from publishing.
+func TestPublish_NobodyIsStuck(t *testing.T) {
+	for _, s := range stuckShapes() {
+		t.Run(s.name, func(t *testing.T) { s.playStuck(t, fakeServer{newFakeRepo(s.base)}) })
+	}
+}
+
+func stuckShapes() []takenShape {
+	base := map[string]string{"c/x": numbered("2", "8"), "n": numbered("two", "eight"), "f": "f\n"}
+	return []takenShape{
+		{name: "changed there", base: base, draft: map[string]string{"c/x": numbered("D", "8"), "n": base["n"], "f": "f\n"},
+			main: map[string]string{"c": "T c\n", "n": base["n"], "f": "f\n"}, from: "c/x", to: "k/x"},
+		{name: "moved there", base: base, draft: map[string]string{"c/x": base["c/x"], "b/n": numbered("D", "eight"), "f": "f\n"},
+			main: map[string]string{"c/x": base["c/x"], "n": numbered("T", "eight"), "b": "T b\n", "f": "f\n"}, from: "b/n", to: "k/n"},
+		{name: "moved to where a file was", base: base, draft: map[string]string{"c/x": base["c/x"], "f/n": numbered("D", "eight")},
+			main: map[string]string{"c/x": base["c/x"], "n": numbered("T", "eight"), "f": "T f\n"}, from: "f/n", to: "k/n"},
+	}
+}
+
+func (s takenShape) playStuck(t *testing.T, to server) {
+	t.Helper()
+	ann, bea, cat := clientOf(t, to, "").open(), clientOf(t, to, "").open(), clientOf(t, to, "").open()
+	set := func(c *client, files map[string]string) {
+		for p := range s.base {
+			c.remove(p)
+		}
+		_ = os.Remove(c.path("c"))
+		for p, text := range files {
+			c.write(p, text)
+		}
+	}
+	set(ann, s.draft)
+	ann.flush()
+	set(bea, s.main)
+	if err := bea.e.Publish(bg, ""); err != nil {
+		t.Fatal(err)
+	}
+	var u *UnsentError
+	folder := path.Dir(s.from)
+	if err := ann.e.Publish(bg, ""); !errors.As(err, &u) || !slices.Contains(u.Files, FileNote{folder, whyTheirFile}) {
+		t.Fatalf("Publish = %v", err)
+	}
+	cat.write("other", "cat's\n")
+	if err := cat.e.Publish(bg, ""); err != nil {
+		t.Fatalf("somebody else: %v", err)
+	}
+	ann.move(s.from, s.to, "")
+	ann.flush()
+	for range 4 {
+		err := ann.e.Publish(bg, "")
+		if err == nil {
+			break
+		} else if !errors.As(err, &u) {
+			t.Fatal(err)
+		}
+		for _, c := range ann.e.Status().Conflicts {
+			answer := Mine
+			if c.Path == folder {
+				answer = Theirs // the draft had removed the file to have the folder
+			}
+			if err := ann.resolve(c.Path, answer); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got := to.files("")
+	if got[s.to] != s.draft[s.from] || got[folder] != s.main[folder] || got["other"] != "cat's\n" {
+		t.Errorf("main %v", got)
+	}
+}
+
+// The file with the folder's name comes to the main version after Ann's copy has looked.
+func TestPublish_StuckAtTheLastMoment(t *testing.T) {
+	s := stuckShapes()[0]
+	repo := newFakeRepo(s.base)
+	ann := newClient(t, repo, "").open()
+	ann.write(s.from, s.draft[s.from])
+	ann.flush()
+	came := false
+	ann.remote.fault = func(method string) fault {
+		if method == "Publish" && !came {
+			came = true
+			repo.push("", map[string]string{"c/x": "", "c": s.main["c"]})
+		}
+		return fine
+	}
+	var u *UnsentError
+	if err := ann.e.Publish(bg, ""); !came || !errors.As(err, &u) || !slices.Contains(u.Files, FileNote{"c", whyTheirFile}) {
+		t.Errorf("Publish = %v", err)
+	}
+	if repo.stuck {
+		t.Error("nobody can publish any more")
+	}
+}
+
+// A draft that has the main version already, and a folder where that has a file.
+func TestPublish_FolderForAFile(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"f": "f\n"})
+	ann := newClient(t, repo, "").open()
+	ann.remove("f")
+	ann.write("f/n", "n\n")
+	if err := ann.e.Publish(bg, ""); err != nil {
+		t.Fatal(err)
+	}
+	same(t, "main", repo.files(""), map[string]string{"f/n": "n\n"})
+}
+
 // Somebody else publishes the draft between the two steps of such a merge, and Ann has saved
 // something meanwhile. Publishing is not done before that is published too.
 func TestPublish_GoneBeforeTheMerge(t *testing.T) {
@@ -361,7 +471,9 @@ func TestPublish_GoneBeforeTheMerge(t *testing.T) {
 // file is in no draft and no main version for good.
 func TestPublish_LostWhilePuttingBack(t *testing.T) {
 	for _, f := range []fault{lostAsked, lostAnswer} {
-		for at, method := range map[int]string{1: "Commit", 2: "Publish"} {
+		at, method := 0, "Commit"
+		for {
+			at++
 			repo := newFakeRepo(takenShapes()[2].base)
 			ann := newClient(t, repo, "").open()
 			ann.move("d/n", "m", numbered("D", "8"))
@@ -376,7 +488,18 @@ func TestPublish_LostWhilePuttingBack(t *testing.T) {
 				}
 				return fine
 			}
-			if err := ann.e.Publish(bg, ""); !errors.Is(err, ErrOffline) {
+			err := ann.e.Publish(bg, "")
+			if n < at { // it is asked no more often than that
+				if err != nil || at == 1 {
+					t.Fatalf("%s %d times: %v", method, n, err)
+				}
+				if method == "Publish" {
+					break
+				}
+				at, method = 0, "Publish"
+				continue
+			}
+			if !errors.Is(err, ErrOffline) {
 				t.Fatalf("fault %v at %s: %v", f, method, err)
 			}
 			ann.open()

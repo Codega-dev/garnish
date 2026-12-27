@@ -204,6 +204,7 @@ type request struct {
 	Versions   []string `json:"versions"`
 	DraftName  string   `json:"draft_name"`
 	ExpectHead string   `json:"expect_head"`
+	ExpectMain string   `json:"expect_trunk"`
 	Commit     string   `json:"commit"`
 	MergeTrunk string   `json:"merge_trunk"`
 	Message    string   `json:"message"`
@@ -343,7 +344,7 @@ func (s *Server) commit(in request) (any, error) {
 	if in.MergeTrunk != "" {
 		merged, conflicts := s.merge(h, in.MergeTrunk)
 		if slices.ContainsFunc(conflicts, func(c conflict) bool { return !named[c.Path] }) {
-			return map[string]any{"status": "conflict"}, nil
+			return map[string]any{"status": "conflict", "trunk": in.MergeTrunk, "files": conflicts}, nil
 		}
 		tree, parent = merged, append(parent, in.MergeTrunk)
 	}
@@ -453,6 +454,9 @@ func (s *Server) publish(in request) (any, error) {
 	}
 	if in.ExpectHead != h {
 		return map[string]any{"status": "moved"}, nil
+	}
+	if in.ExpectMain != "" && in.ExpectMain != s.trunk {
+		return map[string]any{"status": "trunk_moved", "trunk": s.trunk}, nil
 	}
 	tree, conflicts := s.merge(h, s.trunk)
 	if len(conflicts) > 0 {

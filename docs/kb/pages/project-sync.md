@@ -120,6 +120,16 @@ that person chose so.
   file to the draft as it was, which leaves git nothing to ask, and the merge deletes it. Where a
   moved folder has taken a file along, and several of that name may be meant, `Publish` ends
   with an `UnsentError` that says to rename it.
+- **A refused publish must not stop the next one.** `git.publish` tries the merge in the
+  server's checkout of the main version, and when git asks something it takes it back with
+  `git merge --abort`. git refuses that when it asks about a file of the draft in a folder that
+  is a file of the main version. The plugin does not notice, its checkout stays in the middle
+  of the merge, and every later publish of anybody fails with *you need to resolve your current
+  index first*. So where the draft has changed something in a folder that the main version has
+  as a file, `Publish` first merges the main version into the draft (`tryPublish`): git asks the
+  same there, and `git.commit` resets the draft when it does. The publish then names the main
+  version that was looked at (`expect_trunk`). Other programs can still bring the server into that
+  state. Then somebody has to reset its checkout.
 - **A deletion against the main version takes two commits.** A merge cannot leave a file out,
   so it comes back with the merge and is removed after it (`state.Removals`). That holds for
   the version that this merge brought, once it is known to have landed. Until then the file

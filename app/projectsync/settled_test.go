@@ -421,7 +421,7 @@ func TestRemovalPending_OfAnotherProject(t *testing.T) {
 			t.Fatal(err)
 		}
 		if end == "published" {
-			if ans, err := r.Publish(bg, d, l.Head, ""); err != nil || ans.Status != Published {
+			if ans, err := r.Publish(bg, d, l.Head, "", ""); err != nil || ans.Status != Published {
 				t.Fatal(ans, err)
 			}
 		} else if err := r.DeleteDraft(bg, d, l.Head); err != nil {
