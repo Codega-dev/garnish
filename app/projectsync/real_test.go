@@ -367,8 +367,10 @@ func (s real) testDraft() {
 	a.write(pier, "\x89PNG\r\n\x1a\n\x00\xff\r\n")
 	a.write(tides+"/docs/größe & maß.md", "Länge läuft.\r\nno end")
 	a.write(tides+"/docs/empty.md", "")
-	a.write(tides+"/configs/server.local.ini", "stays here\n")
 	a.remove(tides + "/docs/about.md")
+	a.flush()
+	// Later than the deletion, or it might be what became of that file.
+	a.write(tides+"/configs/server.local.ini", "stays here\n")
 	a.flush()
 	draft := a.e.Status().Draft
 	want[tidesPage] = strings.Replace(want[tidesPage], "Tides today", "Tides tomorrow", 1)
