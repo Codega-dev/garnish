@@ -734,6 +734,7 @@
   let user = null; // whose repository is mounted
   let release = null; // lets go of the lock on it
   let unsent = false;
+  let unsaved = false;
 
   const repoName = id => "projectfs.repo." + id;
 
@@ -864,6 +865,24 @@
     // where they are in memory only: then closing the tab warns.
     setUnsent(yes) { unsent = yes; },
 
+    // setUnsaved says whether the app holds edits that it has written to no file.
+    // Closing the tab then warns, whatever is mounted.
+    setUnsaved(yes) { unsaved = yes; },
+
+    // swap puts the file tmp in the place of path, or removes path when tmp is "", if
+    // path is still what old says: {ino, mtimeMs, size} as stat gave them, or null for
+    // no file. It answers whether it was. No other fs call can come in between. It
+    // fails as rename and unlink do.
+    swap(tmp, path, old) {
+      const { node } = entry(path);
+      const same = !node ? old === null : old !== null && !node.children &&
+        node.ino === old.ino && node.mtime === old.mtimeMs && node.size === old.size;
+      if (!same) return false;
+      if (tmp !== "") ops.rename(tmp, path);
+      else if (node) ops.unlink(path);
+      return true;
+    },
+
     // onchange is called after something in /repo changed, and onstatus after
     // pending, persistent or lastError may have.
     onchange: null,
@@ -871,7 +890,7 @@
   };
 
   globalThis.addEventListener?.("beforeunload", e => {
-    if (projectfs.pending() || (unsent && user !== null && !repo.store)) {
+    if (unsaved || projectfs.pending() || (unsent && user !== null && !repo.store)) {
       e.preventDefault();
       e.returnValue = true;
     }

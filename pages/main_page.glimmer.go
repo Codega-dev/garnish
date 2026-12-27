@@ -34,6 +34,10 @@ func (mainPage *MainPage) Build() {
 	catalog.ApplyVariant(topbar_project, "Button", "Text")
 	topbar_project.SetIconName("menu")
 	main_shell.Brand().AddChild(topbar_project)
+	topbar_server := inputs.NewButton("topbar-server", "")
+	catalog.ApplyVariant(topbar_server, "Button", "Text")
+	topbar_server.SetVisible(false)
+	main_shell.Header().AddChild(topbar_server)
 	topbar_search_input := inputs.NewTextInput("topbar-search-input")
 	topbar_search_input.SetPlaceholder("Ask Garnish…")
 	main_shell.Header().AddChild(topbar_search_input)
@@ -124,6 +128,7 @@ func (mainPage *MainPage) Build() {
 	mainPage.AddChild(main_toasts)
 
 	// Wires
+	topbar_server.SubscribeClicked(func() { mainPage.pickServerProject() })
 	topbar_search_input.SubscribeSubmitted(func() { mainPage.openPaletteFromSearch() })
 	topbar_search_icon.SubscribeClicked(func() { mainPage.openPaletteFromSearch() })
 	topbar_voice_mic.SubscribeClicked(func() { mainPage.toggleVoiceHistory() })

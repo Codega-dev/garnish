@@ -68,6 +68,9 @@ type MainPage struct {
 	// indices, never rail indices — so the chrome can be swapped
 	// (rail / top-tabs / drawer) without touching the pages.
 	shell *inputs.AppShell
+	// server works on the projects of the server, in the browser build; nil on the
+	// desktop, where a project is a folder.
+	server *ServerProject
 	// hotkey is the global voice hotkey, held while mci is present so its
 	// message-loop goroutine stays registered. Nil while mci is absent —
 	// the hotkey drives the voice-command controller, whose answers only
@@ -437,7 +440,11 @@ func newMainPage(startupProject string) *MainPage {
 	s.wireTopBar()
 	s.wireProjectMenu()
 
+	linked := browser.Current() != ""
 	restoreSessionThenURL(router, func() { s.wireSessionRestore(s.shell, designer, notifyFn) })
+	if inBrowser() {
+		s.server = newServerProject(s, linked)
+	}
 	s.wireAuthGate()
 
 	// The bar's mic, its caption and the history popover wire before
@@ -1049,6 +1056,9 @@ func (s *MainPage) Update() {
 	}
 	if appsettings.Load().HasDataToken() != s.gateSignedIn {
 		s.refreshAuthGate()
+	}
+	if s.server != nil {
+		s.server.frame()
 	}
 }
 

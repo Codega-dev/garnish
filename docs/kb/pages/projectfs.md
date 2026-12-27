@@ -36,6 +36,10 @@ stop := projectfs.OnChange(func() { /* something below projectfs.Root changed */
   `Unmount` stores everything first, and fails without losing anything when it cannot.
 - `Pending`, `Persistent` and `LastError` say how storing goes, and `OnStatus` when
   that may have changed.
+- `Swap` replaces or removes a file only if it is still the one that was looked at, in
+  one step. With `os` calls another goroutine could write in between.
+- `SetUnsaved` says that the app holds edits that are in no file yet; closing the tab then
+  asks first.
 - On the desktop, and in a page without the script, `Supported` is false.
 
 ## What it promises

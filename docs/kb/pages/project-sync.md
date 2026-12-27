@@ -49,7 +49,9 @@ that person chose so.
 - **A send may be several commits.** One message to the plugin holds 8 MiB,
   and it stages files one by one within 30 s, so a larger set of changes, or more
   than 200 files, goes in parts, in an order that leaves the draft
-  usable after each. The rest stays in `Status.Waiting`, and Publish starts
+  usable after each. A part never divides a page from its models and variants,
+  or a file's new place from its old one, unless the changes in that one folder are
+  too many by themselves. The rest stays in `Status.Waiting`, and Publish starts
   only after the last one.
 - **A moved file leaves its old place last.** While the file cannot be sent where
   it went (it is in a conflict there), its removal waits too.
@@ -67,15 +69,21 @@ that person chose so.
 - **One root folder per project and server.** Files above the project's folder
   would otherwise be taken for another project's. `Open` refuses a state file
   of another project (`ErrOtherProject`).
+- **`Exclusive(fn)`** around a save of several files. The engine neither reads nor
+  writes the folder meanwhile, and a commit holds all of them or none.
+- **`Refresh`** asks the server for changes now, for a window that got the focus, and `OnStatus` says that `Status` changed.
+  `Unsent` tells from the state file alone, without an engine, what a project has not sent.
 - **`Busy(path)`** answers true while a tab holds unsaved edits. That file is
   not replaced until the save, which is then merged.
 - **`OnFiles`** says which files the engine changed. A clean tab reloads. A tab
   that got edits in the instant after `Busy` was asked must merge the new file
-  into them; saving over it would take back what others wrote.
+  into them; saving over it would take back what others wrote. `Merge` is the engine's own
+  way of merging, for that.
 - **`Config.Swap`** replaces a file only if it is still the one that was
   looked at. A file system that can do both in one step must supply it. In the
   browser every `os.*` call lets other goroutines run, so without it a save in
-  between two calls is lost.
+  between two calls is lost. There it is `projectfs.Swap`.
+- In garnish, [projects on the server](server-projects.md) does all this.
 - Calls that block run on their own goroutine, never the UI's.
 
 ## Testing it

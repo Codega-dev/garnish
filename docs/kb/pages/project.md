@@ -6,6 +6,9 @@ their sidecars) is the project. Opening a project means rooting the
 designer's explorers, canvas tabs, and catalog at that folder, so
 a `codega` project folder shows codega pages and never garnish pages.
 
+In the browser build the folder is a copy of one in the server's repository:
+[projects on the server](server-projects.md) says what is different there.
+
 A project is a **garnish construct**, not glimmer's. Glimmer parses
 single files (`goread`) and owns the widget catalog; it must not know
 which folder the designer treats as current. See `CLAUDE.md`

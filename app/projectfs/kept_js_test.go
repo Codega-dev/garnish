@@ -37,6 +37,7 @@ func TestPhase(t *testing.T) {
 		"leave":     leavePhase,
 		"left":      leftPhase,
 		"unsaved":   unsavedPhase,
+		"edits":     editsPhase,
 	}[os.Getenv("PHASE")]
 	if !found {
 		t.Skip("run by TestInNode and TestInChromium")
@@ -368,4 +369,12 @@ func unsavedPhase(t *testing.T) {
 	mount(t)
 	ok(t, os.WriteFile("unsaved", bytes.Repeat([]byte("x"), 1<<20), 0o644))
 	until(t, "the write fails", func() bool { return LastError() != nil })
+}
+
+// editsPhase leaves with everything stored, and tells whether the app has edits that
+// are in no file.
+func editsPhase(t *testing.T) {
+	stored(t)
+	SetUnsaved(true)
+	SetUnsaved(os.Getenv("UNSAVED") != "")
 }

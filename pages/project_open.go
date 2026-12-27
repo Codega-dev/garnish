@@ -186,6 +186,7 @@ func (d *Designer) SetProjectRoot(dir string) {
 	if !ok || fe == nil {
 		return
 	}
+	fe.SetVisible(dir != "")
 	fe.SetRoots(projectExplorerRoots(dir, d.homeRoot, appsettings.Load().ViewDirs))
 	fe.RefreshDir(dir)
 }
@@ -209,8 +210,15 @@ func (d *Designer) OpenProject(dir string, notifyFn notify.Func) {
 		return
 	}
 	doSwitch := func() {
-		d.closeAllCanvases()
+		if d.tabs != nil {
+			d.closeSavedCanvases()
+		} else {
+			d.closeAllCanvases()
+		}
 		d.SetProjectRoot(dir)
+		if d.tabs != nil { // the working directory went along
+			d.refreshPalette()
+		}
 		// The binding and server-bound pages retarget off this; it fires
 		// before the entry tab opens so rewired state is in place first.
 		d.projectChanged.Publish(dir)
@@ -220,7 +228,8 @@ func (d *Designer) OpenProject(dir string, notifyFn notify.Func) {
 			notifyFn.Info("project:"+dir, "Opened project "+filepath.Base(dir)+" (no pages yet).")
 			return
 		}
-		migrated := ensureProjectMarker(dir, entry)
+		// Looking at a project of the server changes nothing in it.
+		migrated := d.tabs == nil && ensureProjectMarker(dir, entry)
 		d.OpenCanvasTab(entry)
 		if migrated {
 			notifyFn.Info("project:"+dir, "Opened project "+filepath.Base(dir)+" (wrote garnish.json).")
@@ -229,7 +238,7 @@ func (d *Designer) OpenProject(dir string, notifyFn notify.Func) {
 			notifyFn.Clear("project:" + dir)
 		}
 	}
-	if d.HasUnsavedChanges() {
+	if d.tabs == nil && d.HasUnsavedChanges() { // else ServerProject.guard has asked
 		d.confirmSwitchProject(doSwitch)
 		return
 	}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,6 +20,10 @@ import (
 // and time were the same for the settle time and before and after it was read.
 // So a file somebody is in the middle of writing is neither sent nor replaced.
 type disk struct {
+	// mu is held while the folder is looked at and while a file in it is
+	// replaced, and by Engine.Exclusive.
+	mu     sync.Mutex
+	at     time.Time // when the running scan began
 	root   string
 	scope  scope
 	settle time.Duration // negative: nothing is remembered, every scan reads all
@@ -61,7 +66,13 @@ func (d *disk) full(p string) string { return filepath.Join(d.root, filepath.Fro
 // **Ensures:** a folder that cannot be read makes the files in it odd, never
 // missing.
 // **On error:** the folder's top cannot be read (a missing one is no error).
+//
+// What a scan sees for the first time settles together: files that were written
+// as one step (Engine.Exclusive) are known at the same later scan.
 func (d *disk) scan(tracked []string, now bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.at = time.Now()
 	seen := map[string]bool{}
 	d.odd = map[string]string{}
 	if err := d.walk(d.scope.project, seen, now); err != nil {
@@ -81,7 +92,7 @@ func (d *disk) scan(tracked []string, now bool) error {
 	}
 	for _, p := range tracked {
 		if d.files[p] == nil && !seen[p] {
-			d.files[p] = &localFile{since: time.Now(), known: true}
+			d.files[p] = &localFile{since: d.at, known: true}
 		}
 	}
 	for p, f := range d.files {
@@ -93,9 +104,9 @@ func (d *disk) scan(tracked []string, now bool) error {
 			continue
 		}
 		if f.info != nil {
-			*f = localFile{since: time.Now()}
+			*f = localFile{since: d.at}
 		}
-		if now || time.Since(f.since) >= d.settle {
+		if now || d.at.Sub(f.since) >= d.settle {
 			f.known, f.version = true, ""
 		}
 	}
@@ -154,12 +165,12 @@ func (d *disk) walk(dir string, seen map[string]bool, now bool) error {
 func (d *disk) look(p string, info fs.FileInfo, now bool) {
 	f := d.files[p]
 	if f == nil || f.info == nil || !sameFile(f.info, info) {
-		f = &localFile{info: info, since: time.Now()}
+		f = &localFile{info: info, since: d.at}
 		d.files[p] = f
 	} else if f.known && !f.recheck && d.settle >= 0 {
 		return
 	}
-	if !now && time.Since(f.since) < d.settle {
+	if !now && d.at.Sub(f.since) < d.settle {
 		return
 	}
 	b, err := os.ReadFile(d.full(p))
@@ -172,7 +183,7 @@ func (d *disk) look(p string, info fs.FileInfo, now bool) {
 	}
 	after, err := os.Lstat(d.full(p))
 	if err != nil || !sameFile(info, after) || int64(len(b)) != info.Size() {
-		*f = localFile{info: info, since: time.Now()}
+		*f = localFile{info: info, since: d.at}
 		if err == nil {
 			f.info = after
 		}
@@ -265,6 +276,8 @@ var errInTheWay = errors.New("something else is in its place")
 // **On error:** nothing changed; errInTheWay when a file is where a folder is
 // needed, or the other way round.
 func (d *disk) replace(p, expect string, data []byte, remove bool) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	full := d.full(p)
 	old, same, err := d.standing(p, expect)
 	if err != nil || !same {

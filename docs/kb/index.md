@@ -186,6 +186,8 @@ Read the project README first for what garnish is; then:
   enabling a plugin for a group.
 - **[Project](pages/project.md)** — what a project folder is, how it is
   detected, and what opening one re-roots.
+- **[Projects on the server](pages/server-projects.md)** — how a person opens, saves and
+  publishes a project in the browser build, and what is different there.
 - **[Project sync](pages/project-sync.md)** — the git-like client behind
   projects in the browser build: base versions, drafts, merges and
   conflicts, what is held back and why, and what the app must do for it.

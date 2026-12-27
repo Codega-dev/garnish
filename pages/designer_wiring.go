@@ -95,6 +95,10 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 	if err != nil {
 		root = "."
 	}
+	if inBrowser() {
+		root = "" // there is nothing to see until a project of the server is open
+		fe.SetVisible(false)
+	}
 	// The launch checkout keeps full workspace roots on every return;
 	// SetProjectRoot compares switches against it.
 	d.homeRoot = root
@@ -138,7 +142,9 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 		}
 		return gowrite.Save(fullPath, models.New(), d.registry)
 	}
-	fe.SetRoots(explorerRoots(root, appsettings.Load().ViewDirs))
+	if root != "" {
+		fe.SetRoots(explorerRoots(root, appsettings.Load().ViewDirs))
+	}
 }
 
 // glimmerExplorerRoot resolves the glimmer subtree shown as the "glimmer"
@@ -563,7 +569,7 @@ func (d *Designer) populatePalette(slot core.Widget) {
 	if !ok || chrome == nil {
 		panic("designer page missing the declared palette card")
 	}
-	d.paletteTypes = bindPalette(chrome, d.registry, d.emitNote)
+	d.palette, d.paletteTypes = bindPalette(chrome, d.registry, d.emitNote)
 }
 
 // emitNote hands n to the shell on the Designer's next frame: Wire runs
@@ -575,7 +581,7 @@ func (d *Designer) emitNote(n notify.Note) {
 
 // bindPalette binds the declared palette chrome card to the widget rows
 // through the palette Tree's source and drag payload, and returns the
-// flat list of palette-eligible type names for the inspector's
+// rows and the flat list of palette-eligible type names for the inspector's
 // per-widget pickers. Project widgets/cards/pages are not shown as a
 // palette section — users drag their .glimmer.go files from the file
 // explorer onto the canvas instead — but they stay in the returned
@@ -591,7 +597,16 @@ func (d *Designer) emitNote(n notify.Note) {
 //
 // Project widget files that fail to load are reported once, through sink
 // (nil drops the report), with their paths and the first line of each error.
-func bindPalette(chrome *cards.Palette, reg *catalog.Registry, sink notify.Func) []string {
+func bindPalette(chrome *cards.Palette, reg *catalog.Registry, sink notify.Func) (*paletteRows, []string) {
+	rows, types := loadPalette(reg, sink)
+	chrome.SetWidgetTypes(types)
+	bindPaletteRows(chrome, reg, rows)
+	return rows, types
+}
+
+// loadPalette reads what bindPalette shows: the catalog, and the widgets of the project
+// in the working directory.
+func loadPalette(reg *catalog.Registry, sink notify.Func) (*paletteRows, []string) {
 	allSections := GlimmerSections(reg)
 	var widgetSecs, cardSecs, pageSecs []projectwidgets.ProjectSection
 	var skipped []projectwidgets.LoadError
@@ -612,10 +627,7 @@ func bindPalette(chrome *cards.Palette, reg *catalog.Registry, sink notify.Func)
 	notifySkippedProjectWidgets(sink, skipped)
 	customSection, hasCustom := CustomPaletteSection(widgetSecs, cardSecs, pageSecs)
 	rows := &paletteRows{sections: allSections, custom: customSection, hasCustom: hasCustom}
-	types := PaletteWidgetTypeNames(reg, widgetSecs, cardSecs, pageSecs)
-	chrome.SetWidgetTypes(types)
-	bindPaletteRows(chrome, reg, rows)
-	return types
+	return rows, PaletteWidgetTypeNames(reg, widgetSecs, cardSecs, pageSecs)
 }
 
 // skippedProjectWidgetsTopic is the notify topic of the load report; a later
@@ -788,7 +800,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 			if c, ok := stack.PageAt(i).(*widgets.Canvas); ok && c.Path == path {
 				d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Info})
 				d.canvasTabs.Select(i)
-				d.raiseRequested.Publish(struct{}{})
+				d.raise()
 				return
 			}
 		}
@@ -832,6 +844,9 @@ func (d *Designer) OpenCanvasTab(path string) {
 		}
 	})
 	c.Path = path
+	if d.tabs != nil {
+		d.tabs.opened(c)
+	}
 	// The Theme page's colors/labels/sizes are applied at runtime by
 	// NewThemePage.populate; the designer builds nodes from the doc instead, so
 	// seed the materialized tiles directly for an accurate (live-colored)
@@ -899,7 +914,13 @@ func (d *Designer) OpenCanvasTab(path string) {
 		// success; Clear retires any earlier failure on the topic.
 		d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Info})
 	}
-	d.raiseRequested.Publish(struct{}{})
+	d.raise()
+}
+
+func (d *Designer) raise() {
+	if !d.quiet {
+		d.raiseRequested.Publish(struct{}{})
+	}
 }
 
 // canvasTabLabel returns the visible label for a tab opened on path.
@@ -1167,6 +1188,9 @@ func (d *Designer) closeCanvasTab(idx int) {
 func (d *Designer) removeCanvasTab(idx int) {
 	if d.canvasTabs == nil {
 		return
+	}
+	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && d.tabs != nil {
+		d.tabs.closed(c)
 	}
 	d.canvasTabs.RemoveTab(idx)
 	if d.canvasTabs.Stack().Count() == 0 {

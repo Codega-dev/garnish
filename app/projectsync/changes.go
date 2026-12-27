@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 )
@@ -322,13 +323,126 @@ func wireSize(c change) int64 {
 // meanwhile.
 const partFiles = 200
 
-// firstPart is as much of send as one commit takes.
+// firstPart is as much of send as one commit takes, in send's order. What belongs
+// together (units) is not divided, unless it alone is too much for a commit.
 func firstPart(send []change, limit int64) []change {
-	size := int64(2000) // the rest of the message
-	for i, c := range send {
-		if size += wireSize(c); i == partFiles || size > limit && i > 0 {
-			return send[:i]
+	const rest = 2000 // the rest of the message
+	size, files := int64(rest), 0
+	fits := func(unit []int) bool {
+		add := int64(0)
+		for _, i := range unit {
+			add += wireSize(send[i])
+		}
+		if files+len(unit) > partFiles || size+add > limit {
+			return false
+		}
+		size, files = size+add, files+len(unit)
+		return true
+	}
+	taken := map[int]bool{}
+	all := units(send)
+	for _, unit := range all {
+		if !fits(unit) {
+			break
+		}
+		for _, i := range unit {
+			taken[i] = true
 		}
 	}
-	return send
+	if len(taken) == 0 {
+		for _, i := range all[0] {
+			ok := fits([]int{i})
+			if ok || len(taken) == 0 {
+				taken[i] = true
+			}
+			if !ok {
+				break
+			}
+		}
+	}
+	var part []change
+	for i, c := range send {
+		if taken[i] {
+			part = append(part, c)
+		}
+	}
+	return part
+}
+
+// modelsFolder is the folder that a page has its models in, beside itself.
+const modelsFolder = "models"
+
+// units groups send by what the draft should have together, as indices in order.
+// One save of a page writes files of the page's folder and of the models folder in
+// it. Which page a model is for is not known here, so all of the folder is a unit.
+// So are both places of a file that moved, and a removal with what needs its room.
+//
+// The units come in the order in which a commit each leaves the draft usable: those
+// with a .gitignore first, else by their first change.
+func units(send []change) [][]int {
+	unit := make([]int, len(send)) // the index of another member, a root names itself
+	root := func(i int) int {
+		for unit[i] != i {
+			unit[i] = unit[unit[i]]
+			i = unit[i]
+		}
+		return i
+	}
+	join := func(i, j int) {
+		if i, j = root(i), root(j); i != j {
+			unit[max(i, j)] = min(i, j)
+		}
+	}
+	folders := map[string]int{}
+	written, writes, removals := map[string]int{}, map[string]int{}, map[string]int{} // by version, by path twice
+	for i, c := range send {
+		unit[i] = i
+		dir := path.Dir(c.path)
+		if path.Base(dir) == modelsFolder {
+			dir = path.Dir(dir)
+		}
+		if j, ok := folders[dir]; ok {
+			join(i, j)
+		}
+		folders[dir] = i
+		if c.version != "" {
+			written[c.version], writes[c.path] = i, i
+		} else {
+			removals[c.path] = i
+		}
+	}
+	for i, c := range send {
+		inTheWay := removals // a file where c's folder comes
+		if c.version == "" {
+			if j, ok := written[c.base]; ok {
+				join(i, j)
+			}
+			inTheWay = writes // the other way round
+		}
+		eachFolder(c.path, func(d string) {
+			if j, ok := inTheWay[d]; ok {
+				join(i, j)
+			}
+		})
+	}
+	first := map[int]int{} // by root, the place in out
+	var out [][]int
+	for i := range send {
+		r := root(i)
+		if _, ok := first[r]; !ok {
+			first[r] = len(out)
+			out = append(out, nil)
+		}
+		out[first[r]] = append(out[first[r]], i)
+	}
+	slices.SortStableFunc(out, func(a, b []int) int {
+		ignores := func(unit []int) int {
+			if slices.ContainsFunc(unit, func(i int) bool { return isIgnoreFile(send[i].path) }) {
+				return 0
+			}
+			return 1
+		}
+		return cmp.Compare(ignores(a), ignores(b))
+	})
+	return out
 }

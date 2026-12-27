@@ -117,7 +117,7 @@ func TestMergeKeepsBytes(t *testing.T) {
 		{"not UTF-8", "a\n\n\n\xff", "b\n\n\n\xff", "a\n\n\n\xfe", "", whyBinary},
 		{"clash", "a", "b", "c", "", whyClash},
 	} {
-		got, why := merge("f.txt", []byte(tc.base), []byte(tc.mine), []byte(tc.theirs))
+		got, why := Merge("f.txt", []byte(tc.base), []byte(tc.mine), []byte(tc.theirs))
 		if string(got) != tc.want || why != tc.why {
 			t.Errorf("%s: %q, %q", tc.name, got, why)
 		}

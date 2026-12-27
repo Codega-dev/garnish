@@ -36,6 +36,10 @@
 // replacement (Config.Swap).
 // **invariant:** the state file says what is about to happen before it happens,
 // so a stop at any moment, and an answer that never came, are understood later.
+// **invariant:** files written together in Engine.Exclusive are sent in one commit
+// that holds no half of a save, as long as what waits in their folder (a page's
+// folder with the models in it) fits one and the person does not go on saving
+// without a pause for seconds.
 // **invariant:** an empty or missing folder is never read as "delete
 // everything", see Status.Missing.
 // **invariant:** a file that was written after the folder was lost, or in the place

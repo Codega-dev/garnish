@@ -33,6 +33,9 @@ func pickerPlaces() []files.Place {
 	if cwd, err := os.Getwd(); err == nil {
 		out = append(out, files.Place{Label: "Project", Path: cwd})
 	}
+	if inBrowser() {
+		return out // the page has no other folders of the person's
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		out = append(out,
 			files.Place{Label: "Home", Path: home},

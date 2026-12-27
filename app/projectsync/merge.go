@@ -27,12 +27,13 @@ const (
 // isText reports whether b can go through a merge of lines.
 func isText(b []byte) bool { return bytes.IndexByte(b, 0) < 0 && utf8.Valid(b) }
 
-// merge merges mine and theirs, two descendants of base, or says why a person
-// has to choose.
+// Merge merges mine and theirs, two descendants of base, the way the engine does
+// for the file at p, or says why a person has to choose. An app needs it for a
+// file that was replaced under a tab with edits, see Engine.OnFiles.
 //
 // **Ensures:** with why == "" nothing either side wrote is missing, except where
 // the other side deleted it while this one left it alone (editors.Merge3).
-func merge(p string, base, mine, theirs []byte) (merged []byte, why string) {
+func Merge(p string, base, mine, theirs []byte) (merged []byte, why string) {
 	switch {
 	case bytes.Equal(mine, theirs), bytes.Equal(base, theirs):
 		return mine, ""
