@@ -298,17 +298,33 @@ func TestPresenceWatcher_StartPollsOffUI(t *testing.T) {
 	w.Start()
 }
 
-// TestShellPresence_AbsentAtStartHidesDevTabsAndHotkey: with mci absent the
-// four dev tabs hide, the voice hotkey stays unregistered, and pumping
-// frames starts no mci handler call.
-func TestShellPresence_AbsentAtStartHidesDevTabsAndHotkey(t *testing.T) {
+// TestShellPresence takes one shell through mci being absent at the start, appearing and
+// going away.
+func TestShellPresence(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
 	omni := newFakeOmni(t, "")
 	signedInSettings(t, omni)
-	hk := &fakeHotkey{}
-
 	s := newTestShell(t)
+	for _, part := range []struct {
+		name string
+		test func(*testing.T, *MainPage, *fakePresenceCheck, *fakeOmni)
+	}{
+		{"AbsentAtStart", absentAtStartHidesDevTabsAndHotkey},
+		{"FlipToPresent", flipToPresentShowsTabsAndRegistersHotkey},
+		{"FlipBack", flipBackHidesMovesSelectionAndUnregisters},
+	} {
+		t.Run(part.name, func(t *testing.T) { part.test(t, s, fake, omni) })
+		fake.present.Store(false)
+		applyPresence(s)
+	}
+}
+
+// absentAtStartHidesDevTabsAndHotkey: with mci absent the
+// four dev tabs hide, the voice hotkey stays unregistered, and pumping
+// frames starts no mci handler call.
+func absentAtStartHidesDevTabsAndHotkey(t *testing.T, s *MainPage, fake *fakePresenceCheck, omni *fakeOmni) {
+	hk := &fakeHotkey{}
 	installFakeHotkey(s, hk)
 	applyPresence(s)
 
@@ -329,16 +345,10 @@ func TestShellPresence_AbsentAtStartHidesDevTabsAndHotkey(t *testing.T) {
 	}
 }
 
-// TestShellPresence_FlipToPresentShowsTabsAndRegistersHotkey: when mci
+// flipToPresentShowsTabsAndRegistersHotkey: when mci
 // attaches the tabs appear without a restart and the hotkey registers.
-func TestShellPresence_FlipToPresentShowsTabsAndRegistersHotkey(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	omni := newFakeOmni(t, "")
-	signedInSettings(t, omni)
+func flipToPresentShowsTabsAndRegistersHotkey(t *testing.T, s *MainPage, fake *fakePresenceCheck, omni *fakeOmni) {
 	hk := &fakeHotkey{}
-
-	s := newTestShell(t)
 	installFakeHotkey(s, hk)
 	applyPresence(s)
 
@@ -366,20 +376,14 @@ func TestShellPresence_FlipToPresentShowsTabsAndRegistersHotkey(t *testing.T) {
 	}
 }
 
-// TestShellPresence_FlipBackHidesMovesSelectionAndUnregisters: when mci
+// flipBackHidesMovesSelectionAndUnregisters: when mci
 // goes away the tabs hide, the selection leaves the hidden tab, and the
 // hotkey unregisters — with no mci handler call after the flip.
-func TestShellPresence_FlipBackHidesMovesSelectionAndUnregisters(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	omni := newFakeOmni(t, "")
-	signedInSettings(t, omni)
+func flipBackHidesMovesSelectionAndUnregisters(t *testing.T, s *MainPage, fake *fakePresenceCheck, omni *fakeOmni) {
 	hk := &fakeHotkey{}
-
-	s := newTestShell(t)
 	installFakeHotkey(s, hk)
 	// Presence is gained once the hotkey seam is in place — see
-	// TestShellPresence_FlipToPresentShowsTabsAndRegistersHotkey.
+	// flipToPresentShowsTabsAndRegistersHotkey.
 	fake.present.Store(true)
 	applyPresence(s)
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,13 +23,40 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// The mic lives and dies with the controller: hidden while no controller
-// exists, shown once presence builds one, hidden again when presence takes
-// it away.
-func TestVoiceMicHiddenWithoutController(t *testing.T) {
+// The voice control on the bar, one part after the other in one shell: a shell is dear, and
+// each part begins with a bar that shows no mic, no caption and no toast.
+func TestVoiceOnTheBar(t *testing.T) {
 	fake := &fakePresenceCheck{}
 	installFakePresence(t, fake)
 	s := newTestShell(t)
+	t.Run("MicHiddenWithoutController", func(t *testing.T) { voiceMicHiddenWithoutController(t, s, fake) })
+	for _, part := range []struct {
+		name string
+		test func(*testing.T, *MainPage)
+	}{
+		{"MicFollowsStates", voiceMicFollowsStates},
+		{"CaptionShowsHeardAndSaid", voiceCaptionShowsHeardAndSaid},
+		{"CaptionUndoUndoes", voiceCaptionUndoUndoes},
+		{"CaptionKinds", voiceCaptionKinds},
+		{"ErrorIsAToast", voiceErrorIsAToast},
+		{"HistoryPopover", voiceHistoryPopover},
+		{"EventsKeepShellToastsUntouched", voiceEventsKeepShellToastsUntouched},
+	} {
+		s.setVoiceMicShown(false)
+		s.voiceEvent(voicecmd.Event{State: voicecmd.Listening}) // retires what is there
+		s.voiceEvent(voicecmd.Event{State: voicecmd.Idle})
+		pumpFrames(t, s, 5)
+		if got := voiceCaptionBody(t, s); got != "" || voiceMicLit(t, s) || len(mainToasts(t, s)) > 0 {
+			t.Fatalf("before %s the bar shows %q, lit %v, %d toasts", part.name, got, voiceMicLit(t, s), len(mainToasts(t, s)))
+		}
+		t.Run(part.name, func(t *testing.T) { part.test(t, s) })
+	}
+}
+
+// The mic lives and dies with the controller: hidden while no controller
+// exists, shown once presence builds one, hidden again when presence takes
+// it away.
+func voiceMicHiddenWithoutController(t *testing.T, s *MainPage, fake *fakePresenceCheck) {
 	mic := voiceMic(t, s)
 	if s.voiceCtrl != nil {
 		t.Error("a voice controller exists without presence")
@@ -60,10 +88,7 @@ func TestVoiceMicHiddenWithoutController(t *testing.T) {
 // The mic follows the state table: checked with the mic glyph while the
 // command records, checked with a progress glyph while it thinks, back to
 // idle with the mic when the ended event lands.
-func TestVoiceMicFollowsStates(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	s := newTestShell(t)
+func voiceMicFollowsStates(t *testing.T, s *MainPage) {
 	s.setVoiceMicShown(true)
 	icon := func() string {
 		t.Helper()
@@ -98,10 +123,7 @@ func TestVoiceMicFollowsStates(t *testing.T) {
 // The recording events post the heard caption and then the outcome
 // caption — one showing at a time, the edits outcome carrying its Undo
 // button.
-func TestVoiceCaptionShowsHeardAndSaid(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	s := newTestShell(t)
+func voiceCaptionShowsHeardAndSaid(t *testing.T, s *MainPage) {
 	s.voiceCaptionTTL = time.Hour
 
 	s.voiceEvent(voicecmd.Event{State: voicecmd.Listening})
@@ -130,10 +152,7 @@ func TestVoiceCaptionShowsHeardAndSaid(t *testing.T) {
 // its pre-edit state and the undo's own mutation retires the caption. A
 // canvas edit made after the caption was posted retires it too — Undo can
 // never undo something else.
-func TestVoiceCaptionUndoUndoes(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	s := newTestShell(t)
+func voiceCaptionUndoUndoes(t *testing.T, s *MainPage) {
 	s.voiceCaptionTTL = time.Hour
 	d := designerOf(t, s)
 	canvas := d.ActiveCanvas()
@@ -204,10 +223,7 @@ func TestVoiceCaptionUndoUndoes(t *testing.T) {
 // The ended kinds post the table's text: no_fit and unclear carry the
 // sentence the controller said, and chat carries Sent to the chat. None of them carries an action — the Undo
 // button belongs to the edits kind alone, and history is a mic click.
-func TestVoiceCaptionKinds(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	s := newTestShell(t)
+func voiceCaptionKinds(t *testing.T, s *MainPage) {
 	s.voiceCaptionTTL = time.Hour
 	cases := []struct {
 		name string
@@ -246,10 +262,7 @@ func TestVoiceCaptionKinds(t *testing.T) {
 // A failed command is an error toast and leaves nothing on the bar, so a long
 // error never pushes the bar's layout around. It stays until closed, and the
 // next recording takes it away.
-func TestVoiceErrorIsAToast(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	s := newTestShell(t)
+func voiceErrorIsAToast(t *testing.T, s *MainPage) {
 	s.voiceCaptionTTL = time.Hour
 	s.setVoiceMicShown(true)
 	pumpFrames(t, s, 5)
@@ -279,10 +292,7 @@ func TestVoiceErrorIsAToast(t *testing.T) {
 // Clicking the mic toggles the history popover below the bar: the
 // empty-state caption while the project has no voice session, the
 // session's chat panel once it has one.
-func TestVoiceHistoryPopover(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	s := newTestShell(t)
+func voiceHistoryPopover(t *testing.T, s *MainPage) {
 	t.Cleanup(func() {
 		if s.voiceHistoryPanel != nil {
 			s.voiceHistoryPanel.Close()
@@ -344,10 +354,7 @@ func TestVoiceHistoryPopover(t *testing.T) {
 // A command that works writes nothing to the shell's message surface: the
 // bar's mic and caption carry it, and main-toasts keeps whatever it held
 // before.
-func TestVoiceEventsKeepShellToastsUntouched(t *testing.T) {
-	fake := &fakePresenceCheck{}
-	installFakePresence(t, fake)
-	s := newTestShell(t)
+func voiceEventsKeepShellToastsUntouched(t *testing.T, s *MainPage) {
 	pumpFrames(t, s, 5)
 	s.showNote(notify.Note{Topic: "t", Kind: notify.Info, Text: "before"})
 
@@ -366,6 +373,7 @@ func TestVoiceEventsKeepShellToastsUntouched(t *testing.T) {
 // it, also where the session state is not stored. Each person finds their own again.
 func TestVoiceChat_IsThePersonsOwn(t *testing.T) {
 	testconfig.Redirect(t)
+	session.EnablePersistence()
 	opened := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -399,16 +407,26 @@ func TestVoiceChat_IsThePersonsOwn(t *testing.T) {
 	signIn("ann")
 	is("chat 1 of ann")
 
-	session.EnablePersistence()
-	chat.tickets = nil
-	is("chat 3 of ann")
-	if got := s.voiceSessionID(); got != "chat 3 of ann" {
+	if got := s.voiceSessionID(); got != "chat 1 of ann" {
 		t.Errorf("the history is %q", got)
 	}
+	chat = &voiceChatLog{s: s} // the app has started again
+	is("chat 1 of ann")
 	signIn("bea")
 	if got := s.voiceSessionID(); got != "" {
-		t.Errorf("bea sees %q", got)
+		t.Errorf("before it is known who that is, the history is %q", got)
 	}
-	chat = &voiceChatLog{s: s} // the app has started again
-	is("chat 4 of bea")
+	is("chat 2 of bea")
+
+	forget := func() {
+		if err := os.Remove(session.Path()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	forget()
+	is("chat 3 of bea")
+	forget()
+	is("chat 3 of bea")
+	signIn("ann")
+	is("chat 4 of ann")
 }

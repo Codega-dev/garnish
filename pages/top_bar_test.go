@@ -22,12 +22,11 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// TestTopBarProjectMenu pins the bar half of the project menu: the bar's
+// topBarProjectMenu pins the bar half of the project menu: the bar's
 // project button is the menu's only owner on a rail shell — it carries the
 // rows, the rail keeps no menu entry, and the button's glyph state follows
 // the open project (menu glyph with none, name + chevron with one).
-func TestTopBarProjectMenu(t *testing.T) {
-	s := newTestShell(t)
+func topBarProjectMenu(t *testing.T, s *MainPage) {
 	btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button)
 	if !ok || btn == nil {
 		t.Fatal("project button not found")
@@ -201,10 +200,9 @@ func TestTopBarSearchReopensAfterDismiss(t *testing.T) {
 	}
 }
 
-// TestTopBarProjectMenuStaysOnBrand pins the menu's one home: whatever chrome
+// topBarProjectMenuStaysOnBrand pins the menu's one home: whatever chrome
 // the shell shows, the Brand button owns the project menu and stays visible.
-func TestTopBarProjectMenuStaysOnBrand(t *testing.T) {
-	s := newTestShell(t)
+func topBarProjectMenuStaysOnBrand(t *testing.T, s *MainPage) {
 	s.shell.SetNav(inputs.ShellDrawer)
 	s.wireProjectMenu()
 

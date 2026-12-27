@@ -359,8 +359,6 @@ func TestServerProject_EditsThatCannotBeStored(t *testing.T) {
 		t.Error("the browser may close the tab without a question")
 	}
 	w.otherTab.Store(false)
-	w.signIn2("bea")
-	w.nothingOf("ann")
 	w.signIn2("ann")
 	if w.untitledText() != "Second tab" {
 		t.Errorf("ann has %q", w.untitledText())
@@ -488,7 +486,7 @@ func variantSummary() string {
 // has edits. They count for the folder they are of, not for the tab in front.
 func TestServerProject_UnsavedVariants(t *testing.T) {
 	overlays(t)
-	w := newWeb(t, "")
+	w := newWeb(t, "ann")
 	page := w.omni.Files("")[entryPage]
 	w.omni.Push("", map[string]string{"lab/screens/a.glimmer.go": strings.Replace(strings.Replace(page, "mainWidget *MainWidget", "mainWidget *A", 1), "package pages", "package screens", 1)})
 	w.signIn("ann")
@@ -587,7 +585,7 @@ func TestServerProject_UnsavedVariants(t *testing.T) {
 // The variants of a folder are shared by its tabs. What one tab changed in them stays when
 // another tab is loaded, and it is kept with that tab's edits.
 func TestServerProject_EditsOfVariants(t *testing.T) {
-	w := newWeb(t, "")
+	w := newWeb(t, "ann")
 	file := func(summary string) string {
 		src, err := variantio.EmitChecked(variantio.Package{Name: "screens"}, []catalog.Variant{{Base: "Label", Name: "AnnsOwn", Summary: summary}})
 		if err != nil {

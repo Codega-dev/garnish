@@ -17,12 +17,12 @@ import (
 	"github.com/ricochet2200/glimmer/render"
 )
 
-// TestActionFocus_FileSaveRoutesByFocus covers the scoped override: with
+// fileSaveRoutesByFocus covers the scoped override: with
 // focus in Files, file.save runs Files' editor-first handler; with focus in
 // the designer it runs the designer's canvas handler. Both construction
 // orders (Designer-then-Files and Files-then-Designer) route the same way,
 // proving nearest-scope wins instead of last-wins registration.
-func TestActionFocus_FileSaveRoutesByFocus(t *testing.T) {
+func fileSaveRoutesByFocus(t *testing.T, s *MainPage) {
 	for _, order := range []string{"designer-first", "files-first"} {
 		t.Run(order, func(t *testing.T) {
 			dir := t.TempDir()
@@ -32,7 +32,7 @@ func TestActionFocus_FileSaveRoutesByFocus(t *testing.T) {
 			}
 			canvasPath := filepath.Join(dir, "page.glimmer.go")
 
-			s := newTestShell(t)
+			emptyShell(s)
 			d := designerOf(t, s)
 			c := d.ActiveCanvas()
 			c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
