@@ -1,8 +1,8 @@
 package variantio
 
 import (
+	"bytes"
 	"cmp"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // This file changes a variants file. It writes only what is another one than the app
@@ -107,6 +108,8 @@ func splice(pkg Package, src []byte, loaded map[variantKey]catalog.Variant, put 
 	if err != nil {
 		return nil, fmt.Errorf("its variants cannot be changed, as it does not parse: %w", err)
 	}
+	used := qualifiersIn(f)
+	names := readQualifiers(f)
 	offset := func(p token.Pos) int { return fset.Position(p).Offset }
 	type entry struct {
 		variantKey
@@ -128,8 +131,12 @@ func splice(pkg Package, src []byte, loaded map[variantKey]catalog.Variant, put 
 		}
 		end, _ = linesOf(src, offset(fn.Body.Rbrace), offset(fn.Body.Rbrace))
 	}
-	if end < 0 {
-		return nil, errors.New("its variants cannot be changed, as it has no init")
+	head, tail := "", "" // of what goes in at the end
+	switch {
+	case end < 0:
+		end, head, tail = len(src), "\nfunc init() {\n", "}\n"
+	case src[end-1] != '\n':
+		head = "\n" // the init is one line
 	}
 
 	var edits []textEdit
@@ -143,7 +150,7 @@ func splice(pkg Package, src []byte, loaded map[variantKey]catalog.Variant, put 
 		return cmp.Or(cmp.Compare(a.Base, b.Base), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Owner, b.Owner))
 	})
 	for _, v := range put {
-		k, text := keyOf(v), "\tcatalog.RegisterVariant("+emitVariant(v, pkg)+")\n"
+		k, text := keyOf(v), "\t"+named("catalog.RegisterVariant("+emitVariant(v, pkg)+")", names)+"\n"
 		at, found := textEdit{from: end, to: end}, false
 		for _, e := range entries {
 			switch {
@@ -166,7 +173,11 @@ func splice(pkg Package, src []byte, loaded map[variantKey]catalog.Variant, put 
 			edits = append(edits, textEdit{at.from, at.to, text})
 		}
 	}
-	return withImports(applyEdits(src, edits))
+	if slices.ContainsFunc(edits, func(e textEdit) bool { return e.from == end }) {
+		edits = slices.Insert(edits, 0, textEdit{end, end, head})
+		edits = append(edits, textEdit{end, end, tail})
+	}
+	return withImports(used, applyEdits(src, edits), names)
 }
 
 // linesOf widens src[from:to] to whole lines, with a comment behind it, if nothing else is
@@ -187,43 +198,87 @@ func linesOf(src []byte, from, to int) (int, int) {
 	return start, to
 }
 
-// loses reports whether lit has something that Parse does not read or Emit does not write,
-// so that writing the variant anew would lose it.
+// loses reports whether writing the variant of lit anew would lose something in it: a
+// setting that Parse does not read or Emit does not write, or a value that is not spelled
+// out, like a constant of the project.
 func loses(lit *ast.CompositeLit) bool {
-	v := decodeVariant(lit)
-	v.Owner = ""
-	again, err := parser.ParseExpr(emitVariant(v, Package{}))
-	if err != nil {
-		return true
-	}
-	left := settingsIn(again)
-	for name, n := range settingsIn(lit) {
-		if name != "Owner" && n > left[name] {
-			return true
-		}
-	}
-	return false
+	again, err := parser.ParseExpr(emitVariant(decodeVariant(lit), Package{}))
+	return err != nil || !keeps(lit, again)
 }
 
-// settingsIn counts the keys in a literal, and as "" the elements without one.
-func settingsIn(e ast.Expr) map[string]int {
-	out := map[string]int{}
-	ast.Inspect(e, func(n ast.Node) bool {
-		lit, ok := n.(*ast.CompositeLit)
-		if !ok {
-			return true
+// keeps reports whether now, which Emit wrote after Parse read was, says all that was says.
+// It is nil where Emit wrote nothing.
+func keeps(was, now ast.Expr) bool {
+	lit, now := unwrapCompositeLit(was), ast.Unparen(now)
+	if lit == nil {
+		return keepsValue(ast.Unparen(was), now)
+	}
+	left := map[string]ast.Expr{}
+	at := func(i int, e ast.Expr) (string, ast.Expr) {
+		if kv, ok := e.(*ast.KeyValueExpr); ok {
+			return cmp.Or(identName(kv.Key), stringLit(kv.Key)), kv.Value
 		}
-		for _, elt := range lit.Elts {
-			kv, ok := elt.(*ast.KeyValueExpr)
-			if !ok {
-				out[""]++
-				continue
-			}
-			out[cmp.Or(identName(kv.Key), stringLit(kv.Key))]++
+		return strconv.Itoa(i), e
+	}
+	if to := unwrapCompositeLit(now); to != nil {
+		for i, e := range to.Elts {
+			k, v := at(i, e)
+			left[k] = v
 		}
-		return true
-	})
-	return out
+	}
+	for i, e := range lit.Elts {
+		k, v := at(i, e)
+		_, keyed := e.(*ast.KeyValueExpr)
+		switch {
+		case !keyed && left[k] == nil: // an element that Emit drops was not understood
+			return false
+		case k == "Base" && stringLit(v) != "": // it may have the name of before
+		case !keeps(v, left[k]):
+			return false
+		}
+	}
+	return true
+}
+
+func keepsValue(was, now ast.Expr) bool {
+	switch x := was.(type) {
+	case *ast.BasicLit, *ast.UnaryExpr:
+		v := decodeScalar(x)
+		if now == nil {
+			return v == "" || v == 0 || v == 0.0
+		}
+		if _, isConst := constName(now); isConst {
+			return v != nil // it was read as the number of that constant
+		}
+		again := decodeScalar(now)
+		if i, ok := v.(int); ok && v != again {
+			return float64(i) == again
+		}
+		return v != nil && v == again
+	case *ast.CallExpr: // of theme.ColorToken or theme.DimToken
+		from, to := tokenArg(x), tokenArg(now)
+		if token, legacy := theme.LegacyColorToken(from); legacy {
+			from = string(token)
+		}
+		return from != "" && from == to
+	}
+	name, ok := constName(was)
+	if now == nil {
+		return name == "false"
+	}
+	again, _ := constName(now)
+	return ok && name == again
+}
+
+// constName is the name of a constant, without its package.
+func constName(e ast.Expr) (string, bool) {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return x.Name, true
+	case *ast.SelectorExpr:
+		return x.Sel.Name, true
+	}
+	return "", false
 }
 
 // knownImports maps the qualifiers that Emit writes to their packages.
@@ -234,82 +289,213 @@ var knownImports = func() map[string]string {
 	return out
 }()
 
-// withImports gives src the imports that what Emit writes needs, and takes those of them
-// out that nothing needs any more. Other imports stay.
-func withImports(src []byte) ([]byte, error) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "", src, 0)
-	if err != nil {
-		return nil, fmt.Errorf("the changed file does not parse: %w", err)
-	}
-	need := map[string]bool{}
+// qualifiersIn are the names in f that stand for a package.
+func qualifiersIn(f *ast.File) map[string]bool {
+	out := map[string]bool{}
 	ast.Inspect(f, func(n ast.Node) bool {
 		if sel, ok := n.(*ast.SelectorExpr); ok {
-			if id, ok := sel.X.(*ast.Ident); ok && id.Obj == nil && knownImports[id.Name] != "" {
-				need[id.Name] = true
+			if id, ok := sel.X.(*ast.Ident); ok && id.Obj == nil {
+				out[id.Name] = true
 			}
 		}
 		return true
 	})
-	changed := false
-	var std, others []string
-	add := func(line, importPath string) {
-		if first, _, _ := strings.Cut(importPath, "/"); strings.Contains(first, ".") {
-			others = append(others, line)
-		} else {
-			std = append(std, line)
+	return out
+}
+
+// importOf is the path of imp and the name that the file calls it by.
+func importOf(imp *ast.ImportSpec) (importPath, name string) {
+	importPath, _ = strconv.Unquote(imp.Path.Value)
+	if imp.Name != nil {
+		return importPath, imp.Name.Name
+	}
+	return importPath, path.Base(importPath)
+}
+
+// readQualifiers gives the known packages in f the names that Emit writes, whatever f calls
+// them, and a package of the project that is called like one of them another name. It
+// returns the name in f of each that has another one there, or can have.
+func readQualifiers(f *ast.File) map[string]string {
+	names, read := map[string]string{}, map[string]string{}
+	for _, imp := range f.Imports {
+		p, name := importOf(imp)
+		if knownImports[name] != "" && knownImports[name] != p {
+			names[name], read[name] = "glimmer"+name, "the project's "+name
 		}
 	}
 	for _, imp := range f.Imports {
-		p, _ := strconv.Unquote(imp.Path.Value)
-		name, line := path.Base(p), imp.Path.Value
-		if imp.Name != nil {
-			name, line = imp.Name.Name, imp.Name.Name+" "+line
-		} else if knownImports[name] == p && !need[name] {
-			changed = true
-			continue
+		p, name := importOf(imp)
+		if known := path.Base(p); knownImports[known] == p && known != name && name != "." && name != "_" {
+			names[known], read[name] = name, known
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			if id, ok := sel.X.(*ast.Ident); ok && read[id.Name] != "" {
+				id.Name = read[id.Name]
+			}
+		}
+		return true
+	})
+	return names
+}
+
+// named is an expression that Emit wrote with the names of a file for the packages.
+func named(expr string, names map[string]string) string {
+	e, err := parser.ParseExpr(expr)
+	if err != nil || len(names) == 0 {
+		return expr
+	}
+	var edits []textEdit
+	ast.Inspect(e, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			if id, ok := sel.X.(*ast.Ident); ok && names[id.Name] != "" {
+				edits = append(edits, textEdit{int(id.Pos()) - 1, int(id.End()) - 1, names[id.Name]})
+			}
+		}
+		return true
+	})
+	return string(applyEdits([]byte(expr), edits))
+}
+
+// withImports gives src the imports of what Emit writes, by names, and takes out those that
+// nothing needs any more, now that src uses less than used. All else of them stays.
+func withImports(used map[string]bool, src []byte, names map[string]string) ([]byte, error) {
+	f, _, err := parseChanged(src)
+	if err != nil {
+		return nil, err
+	}
+	need := qualifiersIn(f)
+	var gone []string
+	for _, imp := range f.Imports {
+		p, name := importOf(imp)
+		if known := knownImports[path.Base(p)] == p; !need[name] && (used[name] || known && name != "." && name != "_") {
+			gone = append(gone, imp.Path.Value)
 		}
 		delete(need, name)
-		add(line, p)
 	}
-	for name := range need {
-		changed = true
-		add(strconv.Quote(knownImports[name]), knownImports[name])
+	for _, p := range gone {
+		if src, err = dropImport(src, p); err != nil {
+			return nil, err
+		}
 	}
-	if !changed {
-		return src, nil
+	for _, known := range slices.Sorted(maps.Keys(knownImports)) {
+		name, line := known, strconv.Quote(knownImports[known])
+		if names[known] != "" {
+			name, line = names[known], names[known]+" "+line
+		}
+		if need[name] {
+			if src, err = addImport(src, line, knownImports[known]); err != nil {
+				return nil, err
+			}
+		}
 	}
+	return src, nil
+}
 
-	byPath := func(a, b string) int {
-		return cmp.Compare(a[strings.IndexByte(a, '"'):], b[strings.IndexByte(b, '"'):])
+func parseChanged(src []byte) (*ast.File, func(token.Pos) int, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, parser.ParseComments)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the changed file does not parse: %w", err)
 	}
-	slices.SortFunc(std, byPath)
-	slices.SortFunc(others, byPath)
-	var b strings.Builder
-	for _, group := range [][]string{std, others} {
-		if b.Len() > 0 && len(group) > 0 {
-			b.WriteString("\n")
-		}
-		for _, line := range group {
-			b.WriteString("\t" + line + "\n")
-		}
-	}
-	block := ""
-	if b.Len() > 0 {
-		block = "import (\n" + b.String() + ")\n"
-	}
-	offset := func(p token.Pos) int { return fset.Position(p).Offset }
-	var edits []textEdit
+	return f, func(p token.Pos) int { return fset.Position(p).Offset }, nil
+}
+
+func importDecls(f *ast.File) []*ast.GenDecl {
+	var out []*ast.GenDecl
 	for _, d := range f.Decls {
 		if gen, ok := d.(*ast.GenDecl); ok && gen.Tok == token.IMPORT {
-			from, to := linesOf(src, offset(gen.Pos()), offset(gen.End()))
-			edits = append(edits, textEdit{from, to, block})
-			block = ""
+			out = append(out, gen)
 		}
 	}
-	if len(edits) == 0 {
-		_, at := linesOf(src, offset(f.Package), offset(f.Name.End()))
-		edits = append(edits, textEdit{at, at, "\n" + block})
+	return out
+}
+
+// dropImport takes the import of quoted, a path in quotes, out of src, and the import
+// declaration with it when nothing is left there.
+func dropImport(src []byte, quoted string) ([]byte, error) {
+	f, offset, err := parseChanged(src)
+	if err != nil {
+		return nil, err
 	}
-	return applyEdits(src, edits), nil
+	for _, gen := range importDecls(f) {
+		at := slices.IndexFunc(gen.Specs, func(s ast.Spec) bool { return s.(*ast.ImportSpec).Path.Value == quoted })
+		if at < 0 {
+			continue
+		}
+		var from, to int
+		if commented := slices.ContainsFunc(f.Comments, func(c *ast.CommentGroup) bool {
+			return c.Pos() > gen.Lparen && c.End() < gen.Rparen
+		}); len(gen.Specs) > 1 || commented {
+			spec := gen.Specs[at]
+			from, to = linesOf(src, offset(spec.Pos()), offset(spec.End()))
+			if bytes.HasSuffix(src[:from], []byte("(\n")) || bytes.HasSuffix(src[:from], []byte("\n\n")) {
+				to += len(src[to:]) - len(bytes.TrimLeft(src[to:], "\n")) // its group is gone
+			}
+		} else {
+			from, to = linesOf(src, offset(gen.Pos()), offset(gen.End()))
+		}
+		return applyEdits(src, []textEdit{{from, to, ""}}), nil
+	}
+	return src, nil
+}
+
+// addImport puts line, an import of importPath, into src: in its place in the group of the
+// standard library or in that of the others.
+func addImport(src []byte, line, importPath string) ([]byte, error) {
+	f, offset, err := parseChanged(src)
+	if err != nil {
+		return nil, err
+	}
+	isStd := func(p string) bool {
+		first, _, _ := strings.Cut(p, "/")
+		return !strings.Contains(first, ".")
+	}
+	_, at := linesOf(src, offset(f.Package), offset(f.Name.End()))
+	text := "\nimport (\n\t" + line + "\n)\n"
+	for _, gen := range importDecls(f) {
+		if !gen.Lparen.IsValid() {
+			_, at = linesOf(src, offset(gen.Pos()), offset(gen.End()))
+			text = "import " + line + "\n"
+			continue
+		}
+		var before, after *ast.ImportSpec
+		for _, s := range gen.Specs {
+			imp := s.(*ast.ImportSpec)
+			switch p, _ := importOf(imp); {
+			case isStd(p) != isStd(importPath):
+			case p < importPath:
+				before = imp
+			case after == nil:
+				after = imp
+			}
+		}
+		text = "\t" + line + "\n"
+		switch {
+		case before != nil:
+			_, at = linesOf(src, offset(before.Pos()), offset(before.End()))
+		case after != nil:
+			pos := after.Pos()
+			if after.Doc != nil {
+				pos = after.Doc.Pos()
+			}
+			at, _ = linesOf(src, offset(pos), offset(pos))
+		case isStd(importPath):
+			_, at = linesOf(src, offset(gen.Pos()), offset(gen.Lparen)+1)
+			if len(gen.Specs) > 0 {
+				text += "\n"
+			}
+		default:
+			at, _ = linesOf(src, offset(gen.Rparen), offset(gen.Rparen))
+			if len(gen.Specs) > 0 {
+				text = "\n" + text
+			}
+		}
+		break
+	}
+	if at > 0 && src[at-1] != '\n' {
+		text = "\n" + text
+	}
+	return applyEdits(src, []textEdit{{at, at, text}}), nil
 }
