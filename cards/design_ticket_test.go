@@ -165,7 +165,7 @@ func TestDesignTicketPanel_RoutesByHowTheDesignIsMade(t *testing.T) {
 	newPanel := func() (*DesignTicketPanel, *atomic.Int32) {
 		var asked atomic.Int32
 		p := NewDesignTicketPanel()
-		p.DesignBundleFor = func(context.Context, string) (designs.Bundle, bool) { asked.Add(1); return wb, true }
+		p.SetDesignBundleFor(func(context.Context, string) (designs.Bundle, bool) { asked.Add(1); return wb, true })
 		return p, &asked
 	}
 	boardsShown := func(t *testing.T, p *DesignTicketPanel, id string) {
@@ -217,13 +217,13 @@ func TestDesignTicketPanel_RoutesByHowTheDesignIsMade(t *testing.T) {
 func TestDesignTicketPanel_FetchResultsLandOnUIThread(t *testing.T) {
 	p := NewDesignTicketPanel()
 	wb := widgetBundle()
-	p.DesignBundleFor = func(context.Context, string) (designs.Bundle, bool) { return wb, true }
-	p.BundleForID = func(_ context.Context, id string) (pagedesign.Bundle, bool) {
+	p.SetDesignBundleFor(func(context.Context, string) (designs.Bundle, bool) { return wb, true })
+	p.SetBundleForID(func(_ context.Context, id string) (pagedesign.Bundle, bool) {
 		if id == "w-1" {
 			return pagedesign.Bundle{}, false
 		}
 		return fixtureBundle(), true
-	}
+	})
 	for _, id := range []string{"w-1", "d-1"} {
 		p.SetRecordID(id)
 		waitPump(t, p.update, func() bool {
@@ -245,9 +245,9 @@ func TestDesignTicketPanel_FetchResultsLandOnUIThread(t *testing.T) {
 // arrives after B is selected is dropped.
 func TestDesignTicketPanel_SecondPageDesignOpens(t *testing.T) {
 	p := NewDesignTicketPanel()
-	p.BundleForID = func(_ context.Context, id string) (pagedesign.Bundle, bool) {
+	p.SetBundleForID(func(_ context.Context, id string) (pagedesign.Bundle, bool) {
 		return fixtureBundle(), true
-	}
+	})
 	p.SetRecordID("a-1")
 	waitPump(t, p.update, func() bool { return p.page.TicketID() == "a-1" })
 	p.SetRecordID("b-1")
@@ -255,13 +255,13 @@ func TestDesignTicketPanel_SecondPageDesignOpens(t *testing.T) {
 
 	release := make(chan struct{})
 	loaded := make(chan struct{})
-	p.BundleForID = func(_ context.Context, id string) (pagedesign.Bundle, bool) {
+	p.SetBundleForID(func(_ context.Context, id string) (pagedesign.Bundle, bool) {
 		if id == "a-2" {
 			<-release
 			close(loaded)
 		}
 		return fixtureBundle(), true
-	}
+	})
 	p.SetRecordID("a-2")
 	p.SetRecordID("b-2")
 	waitPump(t, p.update, func() bool { return p.page.TicketID() == "b-2" })
@@ -283,11 +283,11 @@ func TestDesignTicketPanel_LateResultAfterClearIsDropped(t *testing.T) {
 	p := NewDesignTicketPanel()
 	release := make(chan struct{})
 	loaded := make(chan struct{})
-	p.BundleForID = func(context.Context, string) (pagedesign.Bundle, bool) {
+	p.SetBundleForID(func(context.Context, string) (pagedesign.Bundle, bool) {
 		<-release
 		close(loaded)
 		return fixtureBundle(), true
-	}
+	})
 	p.SetRecordID("a-1")
 	p.SetRecordID("")
 	close(release)

@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +35,52 @@ var (
 	// (process-global) catalog.
 	loadedVariantsDir string
 	variantFolders    = map[string]folderVariants{}
+	// unsavedVariants are the folders whose variants are others than in their file, as
+	// variantsTouched has found them.
+	unsavedVariants []string
 )
+
+// variantsTouched has unsavedVariants looked for again. Who changes variants calls it.
+func variantsTouched() {
+	unsavedVariants = nil
+	for _, dir := range slices.Sorted(maps.Keys(variantFolders)) {
+		if dir != loadedVariantsDir && !sameVariants(variantFolders[dir].file, variantFolders[dir].live) {
+			unsavedVariants = append(unsavedVariants, dir)
+		}
+	}
+	now := append(variantsOf(loadedVariantsDir), madeVariants()...)
+	if !sameVariants(variantFolders[loadedVariantsDir].file, now) {
+		unsavedVariants = append(unsavedVariants, loadedVariantsDir)
+	}
+}
+
+func sameVariants(a, b []catalog.Variant) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(v catalog.Variant) bool {
+		other, ok := variantNamed(b, v)
+		return !ok || !variantio.Same(v, other)
+	})
+}
+
+// dropVariants gives up what the person changed in the variants of dir.
+func dropVariants(dir string) {
+	f := variantFolders[dir]
+	f.live = slices.Clone(f.file)
+	for i := range f.live {
+		f.live[i].Owner = projectOwner(dir)
+	}
+	if dir == loadedVariantsDir {
+		for _, v := range madeVariants() {
+			catalog.UnregisterVariant(v.Base, v.Name)
+		}
+		unregisterVariants(dir)
+		_ = variantio.RegisterAll(f.live)
+		f.live = nil
+	}
+	if dir != "" {
+		variantFolders[dir] = f
+	}
+	variantsTouched()
+}
 
 // shippedVariants are the app's own variants without an owner. The first designer reads
 // them, before anybody can make one.
@@ -91,6 +137,7 @@ func forgetVariants() {
 	unregisterVariants(loadedVariantsDir)
 	loadedVariantsDir = ""
 	clear(variantFolders)
+	unsavedVariants = nil
 }
 
 // loadProjectVariants makes the catalog registry reflect projectDir's variants:
@@ -106,15 +153,27 @@ func loadProjectVariants(projectDir string, doc *models.Document) {
 	if doc != nil && len(variants) > 0 {
 		doc.Variants = variants
 	}
+	registerVariants(projectDir, variants)
+	file := slices.DeleteFunc(variantsOf(projectDir), func(v catalog.Variant) bool {
+		_, ok := variantNamed(variants, v)
+		return !ok
+	})
+	variantFolders[projectDir] = folderVariants{file: file}
+	variantsTouched()
+}
+
+// registerVariants puts variants, which are those of dir, into the catalog in place of the
+// folder's that are there. Those stay in variantFolders.
+func registerVariants(dir string, variants []catalog.Variant) {
 	var mine []catalog.Variant
-	if left := loadedVariantsDir; left != projectDir {
+	if left := loadedVariantsDir; left != dir {
 		f := variantFolders[left]
 		f.live = variantsOf(left)
 		for _, v := range madeVariants() {
 			_, saved := variantNamed(f.file, v)
 			other, ok := variantNamed(variants, v)
 			switch replaced := ok && !variantio.Same(other, v); {
-			case left != "" && (saved || replaced): // it stays with the folder it was made in
+			case left != "" && (saved || replaced || inBrowser()): // it stays with the folder it was made in
 				v.Owner = projectOwner(left)
 				f.live = append(f.live, v)
 				catalog.UnregisterVariant(v.Base, v.Name)
@@ -126,14 +185,24 @@ func loadProjectVariants(projectDir string, doc *models.Document) {
 			variantFolders[left] = f
 			unregisterVariants(left)
 		}
-		loadedVariantsDir = projectDir
+		loadedVariantsDir = dir
 	}
 	_ = variantio.RegisterAll(append(slices.Clone(variants), mine...))
-	file := slices.DeleteFunc(variantsOf(projectDir), func(v catalog.Variant) bool {
-		_, ok := variantNamed(variants, v)
-		return !ok
-	})
-	variantFolders[projectDir] = folderVariants{file: file}
+}
+
+// frontVariants has the catalog show the variants of the folder that the tab in front is
+// of, which is what the person sees and changes. On the desktop it has those of the page
+// that was opened last.
+func (d *Designer) frontVariants() {
+	if d.tabs == nil || d.canvas == nil {
+		return
+	}
+	dir := folderOf(d.canvas)
+	if f, known := variantFolders[dir]; known && dir != "" && dir != loadedVariantsDir {
+		registerVariants(dir, f.live)
+		variantFolders[dir] = folderVariants{file: f.file}
+		variantsTouched()
+	}
 }
 
 // readVariants reads the variants file of dir, as far as it can be understood.
@@ -168,6 +237,7 @@ func changedSince(dir string, was []catalog.Variant) {
 		return inFile && !known // it could not be registered, which is no edit
 	})
 	variantFolders[dir] = folderVariants{file: was}
+	variantsTouched()
 }
 
 // variantsToSave are those that the variants file of dir should have: this project's, and
@@ -175,7 +245,11 @@ func changedSince(dir string, was []catalog.Variant) {
 // are never claimed.
 func variantsToSave(dir string) ([]catalog.Variant, error) {
 	out := variantsOf(dir)
-	for _, v := range madeVariants() {
+	made := madeVariants()
+	if inBrowser() && dir != loadedVariantsDir && loadedVariantsDir != "" {
+		made = nil // they are of the folder in front, see frontVariants
+	}
+	for _, v := range made {
 		switch other, ok := variantNamed(out, v); {
 		case !ok:
 			out = append(out, v)
@@ -231,4 +305,5 @@ func variantsSaved(dir string) {
 		}
 	}
 	variantFolders[dir] = f
+	variantsTouched()
 }

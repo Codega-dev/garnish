@@ -2,6 +2,7 @@ package docpage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"os/user"
@@ -335,14 +336,23 @@ func (p *Page) openRow(e files.FileEntry) {
 // openEditors / editorByPath. Tests
 // call it directly to stage a mounted editor. Wire must have run first
 // (it sets editorsTabs).
-func (p *Page) openFileEntry(e files.FileEntry) {
+func (p *Page) openFileEntry(e files.FileEntry) { p.openWith(e, nil) }
+
+// openWith is openFileEntry, and then calls opened, which may be nil, with nil once the
+// tab is there. With opened, a file that cannot be read shows no alert.
+func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 	tabs := p.editorsTabs
 	if e.IsDir || tabs == nil {
 		return
 	}
 	p.Show(PartDocument)
+	quiet := opened != nil
+	if !quiet {
+		opened = func(error) {}
+	}
 	if idx, found := p.openEditors[e.Path]; found {
 		tabs.Select(idx)
+		opened(nil)
 		return
 	}
 	// Read the file through the FS (async-shaped; inline for localfs,
@@ -350,6 +360,11 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 	backend := p.backend
 	p.readBoth(e.Path, func(data []byte, rerr error, store ReviewStore, st ReviewState, reviewErr error) {
 		if p.backend != backend {
+			opened(errors.New("the page shows other files by now"))
+			return
+		}
+		if rerr != nil && quiet {
+			opened(rerr)
 			return
 		}
 		if rerr != nil {
@@ -361,6 +376,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		// Opened twice before the first read came back: one tab is enough.
 		if idx, found := p.openEditors[e.Path]; found {
 			tabs.Select(idx)
+			opened(nil)
 			return
 		}
 		// Building the editor parses the document; a malformed file
@@ -378,6 +394,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		}
 		if perr != nil {
 			p.showOpenError(e.Path, perr.Error())
+			opened(perr)
 			return
 		}
 		p.clearOpenError(e.Path) // a prior failure's alert shouldn't linger
@@ -427,6 +444,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 			titleW.Base().SetVisible(false)
 		}
 		p.tabChanged()
+		opened(nil)
 	})
 }
 

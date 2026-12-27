@@ -31,7 +31,7 @@ per-macro applies) refresh through the `remove` funcs `Handle` returns;
 dropping the handler hides the id from `Available` without undeclaring it.
 
 Shortcuts are registry bindings (`Bind` chords to ids: F5, Ctrl+S,
-Ctrl+Shift+S, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+K); no hard-coded key
+Ctrl+Shift+S (Cmd for these two on a Mac), Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+K); no hard-coded key
 switch remains. The Theme page scopes `edit.undo`/`edit.redo` over its own
 history, so Ctrl+Z/Y there undoes theme edits and elsewhere the canvas.
 

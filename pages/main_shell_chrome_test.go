@@ -11,11 +11,11 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// mainShellPageSpecs are the eighteen pages main-shell holds, in order, with
-// the destination title and icon each carries.
+// mainShellPageSpecs are the seventeen pages main-shell holds, in order,
+// with the destination title and icon each carries. Design work lives in
+// the Designer, so there is no Designs destination.
 var mainShellPageSpecs = []struct{ id, title, icon string }{
 	{"designer", "Designer", "design_services"},
-	{"designs", "Designs", "view_module"},
 	{"uml", "UML", "account_tree"},
 	{"files", "Editor", "edit"},
 	{"settings", "Settings", "settings"},
@@ -65,7 +65,7 @@ func TestMainShell_ChromePlacementOnBareBuild(t *testing.T) {
 	assertShellChromePlacement(t, bareShell(t))
 }
 
-// The window is one AppShell in the Rail chrome holding the eighteen pages,
+// The window is one AppShell in the Rail chrome holding the seventeen pages,
 // with no top bar and no rail TabView beside it.
 func TestMainShell_IsTheRailAppShell(t *testing.T) {
 	s := bareShell(t)
@@ -181,7 +181,7 @@ func TestMainShell_RestoredWires(t *testing.T) {
 // included, and signing in shows it again.
 func TestMainShell_AuthGateHidesTheWholeShell(t *testing.T) {
 	s := bareShell(t)
-	s.barIdentityProbe = func() string { return "" }
+	s.barIdentityProbe = func(string) string { return "" }
 	shell := mainShellOf(t, s)
 	s.refreshAuthGate()
 	if shell.IsVisible() {

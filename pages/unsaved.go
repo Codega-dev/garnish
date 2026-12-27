@@ -2,6 +2,8 @@ package pages
 
 import (
 	"errors"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -24,8 +26,11 @@ import (
 const maxUnsavedListed = 5
 
 // HasUnsavedChanges reports whether any open canvas tab differs from its
-// last saved baseline.
+// last saved baseline, or a folder's variants do (variantsUnsaved).
 func (d *Designer) HasUnsavedChanges() bool {
+	if d.tabs != nil && len(unsavedVariants) > 0 {
+		return true
+	}
 	if d.canvasTabs == nil {
 		return false
 	}
@@ -38,8 +43,35 @@ func (d *Designer) HasUnsavedChanges() bool {
 	return false
 }
 
+// variantsUnsaved reports whether the variants of c's folder, which its tabs share, are
+// others than in their file. On the desktop a change of one marks the tab in front
+// instead, and every save writes all.
+func (d *Designer) variantsUnsaved(c *widgets.Canvas) bool {
+	return d.tabs != nil && slices.Contains(unsavedVariants, folderOf(c))
+}
+
+// tabUnsaved reports whether a save of c would write something new.
+func (d *Designer) tabUnsaved(c *widgets.Canvas) bool { return c.IsDirty() || d.variantsUnsaved(c) }
+
+// closeLoses reports whether edits go with c's tab: its own, or those of its folder's
+// variants when no other tab shows that folder.
+func (d *Designer) closeLoses(c *widgets.Canvas) bool {
+	last := d.variantsUnsaved(c)
+	d.eachCanvas(func(_ int, other *widgets.Canvas) { last = last && (other == c || folderOf(other) != folderOf(c)) })
+	return c.IsDirty() || last
+}
+
+// folderOf is the folder that c's variants are in, "" for a page without a file.
+func folderOf(c *widgets.Canvas) string {
+	if c.Path == "" {
+		return ""
+	}
+	return filepath.Dir(c.Path)
+}
+
 // DirtyCanvasLabels returns the tab labels of every dirty canvas tab, in
-// tab order. Empty when everything is saved.
+// tab order, and then the folders with unsaved variants. Empty when
+// everything is saved.
 func (d *Designer) DirtyCanvasLabels() []string {
 	var out []string
 	if d.canvasTabs == nil {
@@ -49,6 +81,15 @@ func (d *Designer) DirtyCanvasLabels() []string {
 	for i := 0; i < stack.Count(); i++ {
 		if c, _ := stack.PageAt(i).(*widgets.Canvas); c != nil && c.IsDirty() {
 			out = append(out, canvasTabLabel(c.Path))
+		}
+	}
+	if d.tabs != nil {
+		for _, dir := range unsavedVariants {
+			label := "variants"
+			if dir != "" {
+				label += " of " + d.shownPath(dir)
+			}
+			out = append(out, label)
 		}
 	}
 	return out
@@ -73,7 +114,7 @@ func (d *Designer) saveCanvasAt(idx int) error {
 		return err
 	}
 	c.MarkSaved()
-	d.refreshCanvasDirtyTab(idx)
+	d.refreshDirtyTabs()
 	return nil
 }
 
@@ -243,6 +284,9 @@ func (d *Designer) confirmCloseCanvasTab(c *widgets.Canvas) {
 	discard.SetVariant(theme.ButtonText)
 	discard.SubscribeClicked(func() {
 		dlg.Close()
+		if d.variantsUnsaved(c) && d.closeLoses(c) {
+			dropVariants(folderOf(c))
+		}
 		d.removeCanvas(c)
 	})
 

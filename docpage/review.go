@@ -576,13 +576,12 @@ func (p *Page) readBoth(file string, done func(data []byte, err error, store Rev
 		p.fs.ReadFile(file, "", func(data []byte, err error) { done(data, err, nil, ReviewState{}, nil) })
 		return
 	}
-	backend := p.backend
 	var data []byte
 	var st ReviewState
 	var reviewErr error
 	left := 2
 	one := func() {
-		if left--; left == 0 && p.backend == backend {
+		if left--; left == 0 {
 			done(data, nil, store, st, reviewErr)
 		}
 	}

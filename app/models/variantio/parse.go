@@ -22,6 +22,8 @@ func Parse(filename string, src []byte) ([]catalog.Variant, error) {
 		return nil, err
 	}
 
+	readQualifiers(file)
+
 	var out []catalog.Variant
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -252,11 +254,11 @@ func intLit(e ast.Expr) int {
 	if !ok || bl.Kind != token.INT {
 		return 0
 	}
-	n, err := strconv.Atoi(bl.Value)
+	n, err := strconv.ParseInt(bl.Value, 0, 0)
 	if err != nil {
 		return 0
 	}
-	return n
+	return int(n)
 }
 
 // tokenArg reads the string argument of theme.ColorToken("…") / theme.DimToken("…").
@@ -324,8 +326,8 @@ func decodeScalar(e ast.Expr) any {
 				return s
 			}
 		case token.INT:
-			if n, err := strconv.Atoi(x.Value); err == nil {
-				return n
+			if n, err := strconv.ParseInt(x.Value, 0, 0); err == nil {
+				return int(n)
 			}
 		case token.FLOAT:
 			if f, err := strconv.ParseFloat(x.Value, 64); err == nil {

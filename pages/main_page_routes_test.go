@@ -9,8 +9,7 @@ import (
 
 // A built main page installs its router, so nav.Open of an app URL (a
 // notification's button, a document's app link) reaches it.
-func TestMainPageInstallsRouter(t *testing.T) {
-	s := newTestShell(t)
+func mainPageInstallsRouter(t *testing.T, s *MainPage) {
 	if nav.Default() == nil {
 		t.Fatal("nav.Default() is nil after building the main page")
 	}

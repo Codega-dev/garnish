@@ -73,6 +73,19 @@ type AnnotationRecord struct {
 	Resolved  bool
 }
 
+// NoteRow is one open note as the Notes tab lists it: the comment id, the
+// mark number, the note's text, the board id or alternative id it is on,
+// and where it is in words — the board's title for a board note; for a
+// page design the widget id for a widget note and "Whole preview" for a
+// preview note.
+type NoteRow struct {
+	ID    string
+	Mark  int
+	Text  string
+	Alt   string
+	Where string
+}
+
 // annotationToolName renders a stroke tool for the anchor's stroke.
 func annotationToolName(t inputs.OverlayTool) string {
 	switch t {

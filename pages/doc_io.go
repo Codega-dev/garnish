@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -95,7 +94,7 @@ func writeDoc(path string, doc *models.Document, reg *catalog.Registry) error {
 	_, _ = modelemit.SaveAll(filepath.Join(projectDir, modelsDir), doc)
 	if hasGoExt(path) {
 		if err := writeProjectVariants(projectDir, gowrite.PackageNameFor(path)); err != nil {
-			return fmt.Errorf("page saved, but its variants file was not written: %w", err)
+			return &variantsError{err}
 		}
 	}
 	// A saved MainWidget root rewires a scaffold-shaped cmd/*/main.go to
@@ -110,6 +109,28 @@ func writeDoc(path string, doc *models.Document, reg *catalog.Registry) error {
 		}
 	}
 	return nil
+}
+
+// variantsError is a variants file that was refused. The page beside it is written.
+type variantsError struct{ err error }
+
+// Error implements error, for the note of a failed save.
+func (e *variantsError) Error() string {
+	return "page saved, but its variants file was not written: " + e.err.Error()
+}
+
+// Unwrap implements errors.Is and As.
+func (e *variantsError) Unwrap() error { return e.err }
+
+// entryFiles are the files that a save of a page can change besides pageFiles: the main.go
+// of the project's programs and the file they get the window's size from.
+func entryFiles(page string) pageFiles {
+	root := projectRootForDoc(page)
+	if root == "" {
+		return pageFiles{}
+	}
+	paths, _ := filepath.Glob(filepath.Join(root, "cmd", "*", "main.go"))
+	return readFiles(append(paths, filepath.Join(root, "pages", "project_window.go")))
 }
 
 // projectRootForDoc reports the project root for a page file path: the

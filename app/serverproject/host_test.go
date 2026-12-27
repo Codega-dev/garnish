@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,8 +33,8 @@ type shelf struct {
 	user   string
 	erased []string
 	unsent bool
-	memory bool  // the browser stores nothing
-	busy   error // what Mount answers
+	memory atomic.Bool // the browser stores nothing
+	busy   error       // what Mount answers
 }
 
 func (s *shelf) storage() Storage {
@@ -74,7 +75,7 @@ func (s *shelf) storage() Storage {
 			defer s.mu.Unlock()
 			s.unsent = yes
 		},
-		Persistent: func() bool { return !s.memory },
+		Persistent: func() bool { return !s.memory.Load() },
 		LastError:  func() error { return nil },
 		OnStatus:   func(func()) func() { return func() {} },
 	}
@@ -157,8 +158,8 @@ func TestSignOut_ErasesWhatIsOnTheServer(t *testing.T) {
 	r := newRig(t).in("ann").openAt("a")
 	r.edit("a", "two\n")
 	kept, err := r.SignOut(bg, false)
-	if kept != 0 || err != nil || !slices.Equal(r.shelf.erased, []string{"ann"}) {
-		t.Errorf("kept %d, %v, erased %v", kept, err, r.shelf.erased)
+	if kept.Changes != 0 || err != nil || !slices.Equal(r.shelf.erased, []string{"ann"}) {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
 	r.draftHas("two\n")
 	if s := r.State(); s.User != "" || s.Project != nil {
@@ -171,8 +172,8 @@ func TestSignOut_KeepsWhatIsNot(t *testing.T) {
 	r.omni.Offline(true)
 	r.edit("a", "two\n")
 	kept, err := r.SignOut(bg, false)
-	if kept != 1 || err != nil || len(r.shelf.erased) > 0 {
-		t.Errorf("kept %d, %v, erased %v", kept, err, r.shelf.erased)
+	if kept.Changes != 1 || err != nil || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
 	r.in("bea")
 	if _, ok := r.Last(); ok || r.page("a") != "" {
@@ -187,8 +188,8 @@ func TestSignOut_KeepsWhatIsNot(t *testing.T) {
 		t.Errorf("%q, %v", r.page("a"), r.State().Sync.Waiting)
 	}
 	r.omni.Offline(false)
-	if kept, err := r.SignOut(bg, false); kept != 0 || err != nil {
-		t.Errorf("kept %d, %v", kept, err)
+	if kept, err := r.SignOut(bg, false); kept.Changes != 0 || err != nil {
+		t.Errorf("kept %+v, %v", kept, err)
 	}
 	r.draftHas("two\n")
 }
@@ -199,8 +200,43 @@ func TestSignOut_LooksAtEveryProject(t *testing.T) {
 	r.omni.Offline(true)
 	r.edit("a", "two\n")
 	r.openAt("b")
-	if kept, err := r.SignOut(bg, false); kept != 1 || err != nil || len(r.shelf.erased) > 0 {
-		t.Errorf("kept %d, %v, erased %v", kept, err, r.shelf.erased)
+	if kept, err := r.SignOut(bg, false); kept.Changes != 1 || err != nil || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+	}
+}
+
+// A file that is never sent is only here, so the copy stays, and it says which file.
+func TestSignOut_KeepsIgnoredFiles(t *testing.T) {
+	r := newRig(t)
+	r.omni.Push("", map[string]string{"a/.gitignore": "*.local\n"})
+	r.in("ann").openAt("a")
+	r.must(os.WriteFile(filepath.Join(r.Dir("a"), "notes.local"), []byte("mine\n"), 0o644))
+	r.edit("a", "two\n")
+	r.shelf.memory.Store(true)
+	if kept, err := r.SignOut(bg, false); !errors.Is(err, ErrNotKept) || !slices.Equal(kept.Ignored, []string{"a/notes.local"}) {
+		t.Errorf("not stored: kept %+v, %v", kept, err)
+	}
+	r.shelf.memory.Store(false)
+	if kept, err := r.SignOut(bg, false); err != nil || kept.Changes != 0 || !slices.Equal(kept.Ignored, []string{"a/notes.local"}) || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+	}
+	r.draftHas("two\n")
+	r.in("ann").openAt("b") // the project with the file is not the open one
+	if kept, err := r.SignOut(bg, false); err != nil || !slices.Equal(kept.Ignored, []string{"a/notes.local"}) || len(r.shelf.erased) > 0 {
+		t.Errorf("another project: kept %+v, %v, erased %v", kept, err, r.shelf.erased)
+	}
+	r.in("ann").openAt("a")
+	if b, _ := os.ReadFile(filepath.Join(r.Dir("a"), "notes.local")); string(b) != "mine\n" {
+		t.Errorf("back again it has %q", b)
+	}
+}
+
+// In memory only is not all that the browser may have: nothing is erased for it.
+func TestSignOut_InMemoryErasesNothing(t *testing.T) {
+	r := newRig(t).in("ann").openAt("a")
+	r.shelf.memory.Store(true)
+	if kept, err := r.SignOut(bg, false); kept.Any() || err != nil || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
 }
 
@@ -221,13 +257,13 @@ func TestEdits(t *testing.T) {
 	if !r.shelf.warns() {
 		t.Error("the browser does not know")
 	}
-	r.shelf.memory = true
-	if kept, err := r.SignOut(bg, false); kept != 2 || !errors.Is(err, ErrNotKept) {
-		t.Errorf("not stored: kept %d, %v", kept, err)
+	r.shelf.memory.Store(true)
+	if kept, err := r.SignOut(bg, false); kept.Changes != 2 || !errors.Is(err, ErrNotKept) {
+		t.Errorf("not stored: kept %+v, %v", kept, err)
 	}
-	r.shelf.memory = false
-	if kept, err := r.SignOut(bg, false); kept != 2 || err != nil || len(r.shelf.erased) > 0 {
-		t.Errorf("kept %d, %v, erased %v", kept, err, r.shelf.erased)
+	r.shelf.memory.Store(false)
+	if kept, err := r.SignOut(bg, false); kept.Changes != 2 || err != nil || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
 	none := func(e Edits) bool { t.Errorf("there is %+v", e); return true }
 	r.must(r.TakeEdits(none))
@@ -248,8 +284,8 @@ func TestEdits(t *testing.T) {
 	if r.shelf.warns() {
 		t.Error("the browser still warns")
 	}
-	if kept, err := r.SignOut(bg, false); kept != 0 || err != nil {
-		t.Errorf("without edits: kept %d, %v", kept, err)
+	if kept, err := r.SignOut(bg, false); kept.Changes != 0 || err != nil {
+		t.Errorf("without edits: kept %+v, %v", kept, err)
 	}
 
 	// What cannot be read may hold something.
@@ -258,8 +294,8 @@ func TestEdits(t *testing.T) {
 	if err := r.TakeEdits(none); err == nil {
 		t.Error("a damaged file is no error")
 	}
-	if kept, err := r.SignOut(bg, false); kept != 1 || err != nil {
-		t.Errorf("damaged: kept %d, %v", kept, err)
+	if kept, err := r.SignOut(bg, false); kept.Changes != 1 || err != nil {
+		t.Errorf("damaged: kept %+v, %v", kept, err)
 	}
 }
 
@@ -267,18 +303,18 @@ func TestSignOut_DamagedIndexErasesNothing(t *testing.T) {
 	r := newRig(t).in("ann").openAt("a")
 	r.must(r.CloseProject(bg))
 	r.must(os.WriteFile(r.indexFile(), []byte("{"), 0o600))
-	if kept, err := r.SignOut(bg, false); kept != 1 || err != nil || len(r.shelf.erased) > 0 {
-		t.Errorf("kept %d, %v, erased %v", kept, err, r.shelf.erased)
+	if kept, err := r.SignOut(bg, false); kept.Changes != 1 || err != nil || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, erased %v", kept, err, r.shelf.erased)
 	}
 }
 
 func TestSignOut_AsksBeforeItLoses(t *testing.T) {
 	r := newRig(t).in("ann").openAt("a")
-	r.shelf.memory = true
+	r.shelf.memory.Store(true)
 	r.omni.Offline(true)
 	r.edit("a", "two\n")
-	if kept, err := r.SignOut(bg, false); kept != 1 || !errors.Is(err, ErrNotKept) {
-		t.Fatalf("kept %d, %v", kept, err)
+	if kept, err := r.SignOut(bg, false); kept.Changes != 1 || !errors.Is(err, ErrNotKept) {
+		t.Fatalf("kept %+v, %v", kept, err)
 	}
 	if s := r.State(); s.User != "ann" || s.Project == nil || !s.Unstored || !r.shelf.warns() {
 		t.Errorf("after the refusal: %+v, warns %v", s, r.shelf.warns())
@@ -304,7 +340,7 @@ func TestSignIn_AnotherPerson(t *testing.T) {
 	}
 }
 
-func TestSignIn_OtherTab(t *testing.T) {
+func TestSignIn_NoCopy(t *testing.T) {
 	r := newRig(t)
 	r.shelf.busy = projectfs.ErrOtherTab
 	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, projectfs.ErrOtherTab) || r.State().Line().Text != "Open in another tab" {
@@ -312,6 +348,13 @@ func TestSignIn_OtherTab(t *testing.T) {
 	}
 	if err := r.Open(bg, "a", nil); !errors.Is(err, ErrNoCopy) {
 		t.Errorf("Open: %v", err)
+	}
+	r.shelf.busy = projectfs.ErrUnreadable
+	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, projectfs.ErrUnreadable) || r.State().Line().Text != "Projects cannot be read" {
+		t.Errorf("%v, %+v", err, r.State().Line())
+	}
+	if _, err := r.SignOut(bg, false); err != nil || len(r.shelf.erased) > 0 {
+		t.Errorf("signing out: %v, erased %v", err, r.shelf.erased)
 	}
 	r.shelf.busy = nil
 	r.in("ann")
@@ -430,8 +473,8 @@ func TestDraftGone_IsLeftToThePerson(t *testing.T) {
 	}
 	r.SetVisible(false)
 	kept, err := r.SignOut(bg, false)
-	if kept == 0 || err != nil || len(r.omni.Drafts()) > 0 {
-		t.Errorf("kept %d, %v, drafts %v", kept, err, r.omni.Drafts())
+	if kept.Changes == 0 || err != nil || len(r.omni.Drafts()) > 0 {
+		t.Errorf("kept %+v, %v, drafts %v", kept, err, r.omni.Drafts())
 	}
 }
 
@@ -499,6 +542,7 @@ func TestLine(t *testing.T) {
 		{open(projectsync.Status{Waiting: one, Err: &projectsync.RemoteError{Kind: projectsync.ErrDenied}}), "Not allowed to save", Warning},
 		{open(projectsync.Status{Waiting: one, Conflicts: make([]projectsync.Conflict, 2)}), "2 conflicts", Warning},
 		{open(projectsync.Status{Missing: one}), "1 missing file", Warning},
+		{State{User: "ann", Project: &Project{Folder: "a"}, Unstored: true, Sync: projectsync.Status{Ignored: one}}, "1 file only in this tab", Warning},
 		{open(projectsync.Status{Phase: projectsync.PhasePublishing}), "Publishing…", Working},
 		{open(projectsync.Status{Waiting: one, Unsendable: []projectsync.FileNote{{Path: "x", Why: "y"}}}), "1 file not sent", Warning},
 	} {

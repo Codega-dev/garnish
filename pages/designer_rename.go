@@ -1,11 +1,13 @@
 package pages
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"example.com/garnish/app/notify"
+	"example.com/garnish/cards"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/files"
@@ -82,9 +84,18 @@ func renamedTabPath(tabPath string, ev files.FileRenamedEvent) (string, bool) {
 }
 
 // showCanvasTabMenu opens the tab-strip context menu for the header at idx.
-// Untitled tabs have no file on disk to rename, so they get no menu.
+// Untitled tabs have no file on disk to rename, so they get no menu. A
+// design tab offers Close only.
 func (d *Designer) showCanvasTabMenu(idx int, pos render.Point) {
 	if d.canvasTabs == nil {
+		return
+	}
+	if _, isDesign := d.canvasTabs.Stack().PageAt(idx).(*cards.DesignTicketPanel); isDesign {
+		d.canvasTabMenu = inputs.NewMenu("designer-canvas-tab-ctx", []menus.MenuItem{
+			{Label: "Close", OnClick: func() { d.closeCanvasTab(idx) }},
+		})
+		d.canvasTabMenu.SetParent(d)
+		d.canvasTabMenu.Show(pos)
 		return
 	}
 	c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas)
@@ -162,7 +173,11 @@ func (d *Designer) renameCanvasFile(idx int, newName string) {
 		d.statusChanged.Publish(notify.Note{Topic: "rename:" + oldPath, Kind: notify.Error, Text: "Rename failed: " + newName + " already exists"})
 		return
 	}
-	if err := os.Rename(oldPath, newPath); err != nil {
+	err := errors.Join(d.mayWrite(oldPath), d.mayWrite(newPath))
+	if err == nil {
+		err = os.Rename(oldPath, newPath)
+	}
+	if err != nil {
 		d.statusChanged.Publish(notify.Note{Topic: "rename:" + oldPath, Kind: notify.Error, Text: "Rename failed: " + err.Error()})
 		return
 	}

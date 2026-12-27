@@ -2,8 +2,10 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,11 +14,15 @@ import (
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/projectsync"
+	"example.com/garnish/app/serverproject"
+	"example.com/garnish/docpage"
 	"example.com/garnish/widgets"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/overlay"
 )
@@ -50,7 +56,7 @@ func (w *web) noSignIn() {
 func TestServerProject_KeyIsRevoked(t *testing.T) {
 	overlays(t)
 	defer authstate.Reset()
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	w.openLab()
 	w.edit(homeLabel, "Mine")
@@ -67,6 +73,70 @@ func TestServerProject_KeyIsRevoked(t *testing.T) {
 	w.until("the edits", func() bool { return w.tabs() == 1 && w.entry() != nil && w.entry().IsDirty() })
 	if got := w.text(w.entry(), homeLabel); got != "Mine" || !appsettings.Load().HasDataToken() {
 		t.Errorf("the page says %q, signed in %v", got, appsettings.Load().HasDataToken())
+	}
+}
+
+// What is begun while the server has not said yet whose the sign-in is belongs to the holder
+// of that sign-in, and not to whoever signs in next. The same goes for text in the Files
+// page and the Wiki.
+func TestServerProject_AnotherPersonBeforeTheFirstIsKnown(t *testing.T) {
+	overlays(t)
+	w := newWeb(t, "ann")
+	who, ask := w.server.seam.who, make(chan bool)
+	w.server.seam.known = func(string) string { return "" }
+	w.server.seam.who = func(ctx context.Context, token string) (string, error) {
+		if token == "ann" && !<-ask {
+			return "", errors.New("offline")
+		}
+		return who(ctx, token)
+	}
+	w.untitled("Begun")
+	w.files = files.NewMemFS()
+	for file, text := range map[string]string{"/a.md": "One.\n\nTwo.\n", "/b.md": "Wiki.\n"} {
+		w.files.WriteFile(file, []byte(text), func(err error) {
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	mark := func(docs *docpage.Page, path string) {
+		docs.UseFS(w.files, "/")
+		docs.SetEditable(true)
+		docs.OpenPath(path)
+		ed := docs.EditorAt(path)
+		ed.InsertText(editors.FirstPosition(ed.Doc), "Mine. ")
+	}
+	mark(w.filesPage.docs, "/a.md")
+	mark(w.wikiPage.page.Docs(), "/b.md")
+	w.Update()
+
+	annsShell, old := w.MainPage, w.server.host
+	w.key("bea")
+	w.Update()
+	if w.MainPage == annsShell || w.server.host != old {
+		t.Fatal("bea has the shell of ann, or another host")
+	}
+	go func() { // ann's sign-in is over by the time the server answers
+		ask <- false
+		ask <- false
+	}()
+	w.until("the copy of bea", func() bool { return w.server.host.State().User == "id of bea" && !w.server.coming })
+	if open := w.filesPage.docs.OpenPaths(); len(open) > 0 || w.untitledText() != "" || w.wikiPage.page.HasUnsavedChanges() {
+		t.Errorf("bea sees %v, the untitled page %q, in the Wiki %v", open, w.untitledText(), w.wikiPage.page.Docs().OpenPaths())
+	}
+	if !w.unsaved || len(w.server.held) != 3 {
+		t.Errorf("unsaved %v, held %+v", w.unsaved, w.server.held)
+	}
+
+	w.key("ann")
+	go func() { ask <- true }()
+	w.until("ann's text", func() bool { return w.filesPage.docs.HasUnsavedChanges() && !w.server.coming })
+	if got := w.filesPage.docs.EditorAt("/a.md").Source(); strings.TrimSpace(got) != "Mine. One.\n\nTwo." || w.untitledText() != "Begun" {
+		t.Errorf("ann has %q and the untitled page %q", got, w.untitledText())
+	}
+	// The Wiki waits for its server, and has the text until then.
+	if h := w.server.held; len(h) != 1 || h[0].In != serverproject.InWiki || !strings.HasPrefix(string(h[0].Mine["/b.md"]), "Mine. Wiki.") {
+		t.Errorf("held %+v", h)
 	}
 }
 
@@ -122,22 +192,20 @@ func (w *web) nothingOf(who string) {
 
 func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 	overlays(t)
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	w.openLab()
 	root, page := w.server.seam.root, w.omni.Files("")[entryPage]
 	w.edit(homeLabel, "Mine")
 	w.untitled("Begun")
-	catalog.RegisterVariant(catalog.Variant{Base: "Label", Name: "AnnsOwn"})
+	w.editVariant("")
 	w.d.closeCanvasTab(0)
 	if len(overlay.Widgets()) != 1 {
 		t.Fatal("no question about the tab")
 	}
 
 	// Somebody else signs in, in another tab of the browser.
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: "bea"}); err != nil {
-		t.Fatal(err)
-	}
+	w.key("bea")
 	w.Update()
 	w.nothingOf("ann")
 	for _, o := range overlay.Widgets() {
@@ -180,7 +248,7 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 	w.d.canvasTabs.Select(w.d.canvasIndex(c))
 	w.save()
 	files := w.server.dialog("server-files-dialog")
-	if !files.IsOpen() || !strings.Contains(string(w.server.filed.theirs), `"Theirs"`) || !strings.Contains(string(w.server.filed.mine), `"Mine"`) {
+	if !files.IsOpen() || !strings.Contains(string(w.server.filed.versions.Theirs), `"Theirs"`) || !strings.Contains(string(w.server.filed.versions.Mine), `"Mine"`) {
 		t.Fatalf("no question, notes %q", w.notes())
 	}
 
@@ -231,7 +299,7 @@ func TestServerProject_SignInEndsWithEdits(t *testing.T) {
 // Where the browser stores nothing, or the page cannot be written, the edits stay in the tab
 // of the browser, which must not be closed then.
 func TestServerProject_EditsThatCannotBeStored(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "")
 	w.untitled("Before")
 	w.signIn("ann")
 	if w.untitledText() != "Before" || w.tabs() != 1 {
@@ -245,9 +313,7 @@ func TestServerProject_EditsThatCannotBeStored(t *testing.T) {
 		t.Errorf("notes %q", w.notes())
 	}
 	w.nothingOf("ann")
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: "bea"}); err != nil {
-		t.Fatal(err)
-	}
+	w.key("bea")
 	w.bar("No projects")
 	if why := w.menu("No projects").Detail; !strings.Contains(why, "whoever was signed in before") {
 		t.Errorf("bea is told %q", why)
@@ -280,9 +346,7 @@ func TestServerProject_EditsThatCannotBeStored(t *testing.T) {
 	w.d.dropEdits()
 	w.noSignIn()
 	w.otherTab.Store(true)
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: "ann"}); err != nil {
-		t.Fatal(err)
-	}
+	w.key("ann")
 	w.bar("Open in another tab")
 	c := w.untitled("Second tab")
 	w.server.retry = w.server.retry.Add(-retryAfter)
@@ -295,18 +359,39 @@ func TestServerProject_EditsThatCannotBeStored(t *testing.T) {
 		t.Error("the browser may close the tab without a question")
 	}
 	w.otherTab.Store(false)
-	w.signIn2("bea")
-	w.nothingOf("ann")
-	w.signIn2("ann")
-	if w.untitledText() != "Second tab" {
-		t.Errorf("ann has %q", w.untitledText())
+
+	// The browser cannot read Ann's copy. Nothing opens, and nothing erases it.
+	copied := w.server.seam.root + " id of ann"
+	if err := errorsOf(os.MkdirAll(copied, 0o755), os.WriteFile(filepath.Join(copied, "mark"), nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	w.unreadable.Store(true)
+	w.key("ann")
+	w.bar("Projects cannot be read")
+	w.server.showOpenDialog()
+	w.until("the list", func() bool { return !w.server.open.loading })
+	if note := w.server.find("server-open-note").(*inputs.Label).Text; !strings.Contains(note, "Nothing in it was changed. Try again") || w.server.button("server-open-ok").Enabled {
+		t.Errorf("the dialog says %q", note)
+	}
+	w.server.closeOpen()
+	w.noSignIn()
+	if !exists(filepath.Join(copied, "mark")) {
+		t.Error("ann's copy is erased")
+	}
+	w.key("ann")
+	w.bar("Projects cannot be read")
+	w.unreadable.Store(false)
+	w.choose("Try again")
+	w.until("ann's page", func() bool { return w.untitledText() == "Second tab" && w.server.host.State().User != "" })
+	if !exists(filepath.Join(w.server.seam.root, "mark")) {
+		t.Error("it is not ann's copy")
 	}
 }
 
 // What the person edits while a project is being put away is not part of what they gave up.
 func TestServerProject_EditsWhileItCloses(t *testing.T) {
 	overlays(t)
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	w.openLab()
 
@@ -323,7 +408,18 @@ func TestServerProject_EditsWhileItCloses(t *testing.T) {
 
 	// Closing the project.
 	w.d.OpenCanvasTab(filepath.Join(w.d.projectRoot, "pages/main_widget.glimmer.go"))
+	w.refusesOutside()
+
 	w.edit(homeLabel, "Saved")
+	for word, ask := range map[string]func(){"Close project": w.server.closeProject, "Switch version": w.server.switchVersion,
+		"Switch project": w.server.showOpenDialog, "Create a project": w.server.newProject} {
+		ask()
+		d := w.question("project-switch-confirm")
+		if d.Title != word+" without saving?" || word == "Close project" && !strings.Contains(core.FindByID(d, "project-switch-discard").(*inputs.Button).Text, "close") {
+			t.Errorf("%s asks %q", word, d.Title)
+		}
+		d.Close()
+	}
 	w.save()
 	w.d.canvas.SelectNode(homeLabel)
 	asksForOne := core.FindByID(w.d.inspectorChrome, "selectAWidget").Base()
@@ -388,19 +484,139 @@ func TestServerProject_EditsWhileItCloses(t *testing.T) {
 
 // confirm is the dialog about closing a tab.
 func (w *web) confirm() *dialogs.Dialog {
+	w.t.Helper()
+	return w.question("canvas-close-confirm")
+}
+
+// question is the open dialog with that id.
+func (w *web) question(id string) *dialogs.Dialog {
+	w.t.Helper()
 	for _, o := range overlay.Widgets() {
-		if d, ok := o.(*dialogs.Dialog); ok && d.ID() == "canvas-close-confirm" {
+		if d, ok := o.(*dialogs.Dialog); ok && d.ID() == id {
 			return d
 		}
 	}
-	w.t.Fatal("no question about the tab")
+	w.t.Fatalf("no %s", id)
 	return nil
+}
+
+// editVariant is an edit in the Variants tab.
+func (w *web) editVariant(summary string) {
+	catalog.RegisterVariant(catalog.Variant{Base: "Label", Name: "AnnsOwn", Summary: summary})
+	w.d.variantsPanel.OnChange()
+}
+
+func variantSummary() string {
+	if v, ok := glimcat.LookupVariant("Label", "AnnsOwn"); ok {
+		return v.Summary
+	}
+	return "none"
+}
+
+// Variants are unsaved on their own account: it says so, and nothing loses them, when no page
+// has edits. They count for the folder they are of, not for the tab in front.
+func TestServerProject_UnsavedVariants(t *testing.T) {
+	overlays(t)
+	w := newWeb(t, "ann")
+	page := w.omni.Files("")[entryPage]
+	w.omni.Push("", map[string]string{"lab/screens/a.glimmer.go": strings.Replace(strings.Replace(page, "mainWidget *MainWidget", "mainWidget *A", 1), "package pages", "package screens", 1)})
+	w.signIn("ann")
+	w.openLab()
+	c := w.entry()
+	marked := func() (out []string) {
+		w.d.eachCanvas(func(i int, c *widgets.Canvas) {
+			if w.d.canvasTabs.TabBadge(i).IsVisible() {
+				out = append(out, filepath.Base(filepath.Dir(c.Path)))
+			}
+		})
+		return out
+	}
+	inFile := func(dir, summary string) {
+		t.Helper()
+		b, _ := os.ReadFile(filepath.Join(w.d.projectRoot, dir, variantio.FileName))
+		if !strings.Contains(string(b), `Summary: "`+summary+`"`) {
+			t.Errorf("%s has not %q:\n%s", dir, summary, b)
+		}
+	}
+	unsaved := func(when string) {
+		t.Helper()
+		w.Update()
+		if labels := w.d.DirtyCanvasLabels(); c.IsDirty() || !w.MainPage.HasUnsavedChanges() || !w.unsaved || len(labels) != 1 || labels[0] != "variants of pages" {
+			t.Errorf("%s: the page is dirty %v, the browser is told %v, the names are %q", when, c.IsDirty(), w.unsaved, labels)
+		}
+		if got := marked(); len(got) != 1 || got[0] != "pages" {
+			t.Errorf("%s: marked are %q", when, got)
+		}
+	}
+
+	before := c.Doc().Clone()
+	w.edit(homeLabel, "Mine")
+	c.RecordSnapshot(before)
+	w.editVariant("one")
+	c.Undo()
+	unsaved("after Undo")
+	w.d.closeCanvasTab(0)
+	w.confirm().Close() // it is the only tab of the folder
+	if n, failures := w.d.SaveAllCanvases(); n != 1 || len(failures) > 0 {
+		t.Errorf("Save All saved %d, %q", n, failures)
+	}
+	inFile("pages", "one")
+	if w.MainPage.HasUnsavedChanges() || len(marked()) > 0 {
+		t.Errorf("unsaved after Save All: %q, marked %q", w.d.DirtyCanvasLabels(), marked())
+	}
+
+	// They are held for the person as the edits of a page are.
+	w.editVariant("two")
+	w.signIn2("bea")
+	w.nothingOf("ann")
+	w.signIn2("ann")
+	if c = w.entry(); c == nil || variantSummary() != "two" {
+		t.Fatalf("ann has the page %v and the variant %q", c, variantSummary())
+	}
+	unsaved("back again")
+	inFile("pages", "one")
+
+	// Each folder has its own; what is edited is those of the tab in front.
+	screen := filepath.Join(w.d.projectRoot, "screens/a.glimmer.go")
+	w.d.OpenCanvasTab(screen)
+	unsaved("beside another folder")
+	if got := variantSummary(); got != "none" {
+		t.Errorf("the other folder shows the variant %q", got)
+	}
+	w.d.OpenCanvasTab(c.Path)
+	if got := variantSummary(); got != "two" {
+		t.Errorf("back in front, the page has the variant %q", got)
+	}
+	w.editVariant("three")
+	unsaved("in front again")
+	w.d.OpenCanvasTab(screen)
+	w.editVariant("of the screens")
+	if got := marked(); len(got) != 2 || c.IsDirty() || w.d.canvasOf(screen).IsDirty() {
+		t.Errorf("marked are %q", got)
+	}
+	if n, failures := w.d.SaveAllCanvases(); n != 2 || len(failures) > 0 {
+		t.Errorf("Save All saved %d, %q", n, failures)
+	}
+	inFile("pages", "three")
+	inFile("screens", "of the screens")
+
+	// Discarding takes them back.
+	w.editVariant("four")
+	w.d.closeCanvasTab(w.d.canvasIndex(w.d.canvasOf(screen)))
+	core.FindByID(w.confirm(), "canvas-close-discard").(*inputs.Button).TriggerClick()
+	if w.d.HasUnsavedChanges() || w.d.canvasOf(screen) != nil {
+		t.Errorf("after Discard: unsaved %q", w.d.DirtyCanvasLabels())
+	}
+	w.d.OpenCanvasTab(screen)
+	if got := variantSummary(); got != "of the screens" {
+		t.Errorf("after Discard the variant is %q", got)
+	}
 }
 
 // The variants of a folder are shared by its tabs. What one tab changed in them stays when
 // another tab is loaded, and it is kept with that tab's edits.
 func TestServerProject_EditsOfVariants(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	file := func(summary string) string {
 		src, err := variantio.EmitChecked(variantio.Package{Name: "screens"}, []catalog.Variant{{Base: "Label", Name: "AnnsOwn", Summary: summary}})
 		if err != nil {
@@ -408,6 +624,7 @@ func TestServerProject_EditsOfVariants(t *testing.T) {
 		}
 		return string(src)
 	}
+	summary := variantSummary
 	theirs := strings.Replace(file("theirs"), "package screens", "package pages", 1)
 	page := w.omni.Files("")[entryPage]
 	a := strings.Replace(strings.Replace(page, "mainWidget *MainWidget", "mainWidget *A", 1), "package pages", "package screens", 1)
@@ -415,21 +632,13 @@ func TestServerProject_EditsOfVariants(t *testing.T) {
 		"lab/screens/" + variantio.FileName: file("server"), "lab/pages/" + variantio.FileName: theirs})
 	w.signIn("ann")
 	w.openLab()
-	summary := func() string {
-		for _, v := range catalog.CustomVariants() {
-			if v.Name == "AnnsOwn" {
-				return v.Summary
-			}
-		}
-		return "none"
-	}
 	dir := filepath.Join(w.d.projectRoot, "screens")
 	w.d.OpenCanvasTab(filepath.Join(dir, "a.glimmer.go"))
 	if summary() != "server" {
 		t.Fatalf("the variant is %q", summary())
 	}
 	w.edit(homeLabel, "Mine")
-	catalog.RegisterVariant(catalog.Variant{Base: "Label", Name: "AnnsOwn", Summary: "mine"})
+	w.editVariant("mine")
 	w.d.OpenCanvasTab(filepath.Join(dir, "b.glimmer.go"))
 	if err := w.d.reloadCanvas(w.d.canvas); err != nil || summary() != "mine" {
 		t.Fatalf("another tab made the variant %q, %v", summary(), err)
@@ -457,5 +666,59 @@ func TestServerProject_EditsOfVariants(t *testing.T) {
 	w.until("the page to be sent", func() bool { return w.has(w.draft(), `"Mine"`)() })
 	if got := w.omni.Files(w.draft())["lab/pages/"+variantio.FileName]; got != theirs {
 		t.Errorf("the server has\n%s", got)
+	}
+}
+
+// refusesOutside writes in every way to places that are not in the open project. Nothing
+// would send that, and signing out would erase it.
+func (w *web) refusesOutside() {
+	w.t.Helper()
+	dir, x := w.d.projectRoot, w.d.explorer
+	beside, away, link := filepath.Dir(dir), w.t.TempDir(), filepath.Join(dir, "pages/link")
+	if err := os.Symlink(away, link); err != nil {
+		w.t.Fatal(err)
+	}
+	defer os.Remove(link)
+	list := func() (all []string) {
+		for _, at := range []string{beside, away} {
+			entries, _ := os.ReadDir(at)
+			for _, f := range entries {
+				all = append(all, filepath.Join(at, f.Name()))
+			}
+		}
+		return all
+	}
+	page, before, active := w.tab().Path, list(), w.d.canvasTabs.Active()
+	mine := files.FileEntry{Path: page, Name: filepath.Base(page)}
+	for _, to := range []string{beside, away, link, dir + "/..", dir + "/pages/../.."} {
+		name := to + "/stray" + docExt
+		w.d.SaveAs(name, w.env.Notify)
+		w.d.Export(name, w.env.Notify)
+		_, _, err := w.d.createPage(to, NewPageChoice{Name: "stray", Kind: NewPageBlank})
+		for what, err := range map[string]error{"a page": err, "a file": x.OnNewFile(to, "stray.txt"), "a page's file": x.OnNewFile(to, "stray"+docExt),
+			"a folder": x.OnNewFolder(to, "stray"), "a dialog's folder": pickerMkdir(to, "stray"), "a move": x.OnMove([]files.FileEntry{mine}, to)} {
+			if err == nil {
+				w.t.Errorf("%s in %s is no error", what, to)
+			}
+		}
+	}
+	if err := x.OnRename(mine, "../../stray"+docExt); err == nil {
+		w.t.Error("a rename out of the project is no error")
+	}
+	if got := list(); !slices.Equal(got, before) {
+		w.t.Errorf("written: %q, before %q", got, before)
+	}
+	if w.tab().Path != page || !exists(page) || w.d.canvasTabs.Active() != active {
+		w.t.Errorf("the tab is at %s", w.tab().Path)
+	}
+	if !strings.Contains(w.notes(), "Not saved: this place is not in the project") || strings.Contains(w.notes(), "stray"+docExt+" in this") {
+		w.t.Errorf("notes %q", w.notes())
+	}
+	w.d.SaveAs(dir+"/pages/../pages/main_widget"+docExt, w.env.Notify)
+	if w.tab().Path != page {
+		w.t.Errorf("inside, but at %s", w.tab().Path)
+	}
+	if err := x.OnNewFolder(dir, "inside"); err != nil {
+		w.t.Error(err)
 	}
 }

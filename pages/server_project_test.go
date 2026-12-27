@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/app/serverproject"
@@ -23,8 +25,13 @@ import (
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
+	"github.com/ricochet2200/glimmer/overlay"
+	"github.com/ricochet2200/glimmer/popup"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -35,31 +42,44 @@ type web struct {
 	*MainPage
 	t       *testing.T
 	omni    *fakeomni.Server
+	served  atomic.Pointer[fakeomni.Server] // omni, for the server's goroutines
 	unsaved bool
 	noStore atomic.Bool // the browser does not store files, as in a private window
 	// otherTab: another tab of the browser has the copy
 	otherTab atomic.Bool
-	revoked  atomic.Value // the key that the server no longer takes
-	d        *Designer
+	// unreadable: the browser has the copy, but cannot read it
+	unreadable atomic.Bool
+	revoked    atomic.Value // the key that the server no longer takes
+	d          *Designer
+	files      *files.MemFS // what the Files page of each shell shows, nil for nothing
 }
 
-func newWeb(t *testing.T) *web {
-	t.Helper()
-	testconfig.Redirect(t)
-	w := &web{t: t, omni: fakeomni.New(map[string]string{
+// firstFiles are the files on the server at the start.
+func firstFiles() map[string]string {
+	return map[string]string{
 		"lab/garnish.json":         `{"version": 1, "name": "Lab orders", "entry": "pages/main_widget.glimmer.go"}`,
 		entryPage:                  shellGlimmerTemplate("Rail"),
 		"lab/pages/main_widget.go": newProjectMainWidgetGo,
 		"old/pages/x.glimmer.go": strings.Replace(shellGlimmerTemplate("Rail"), "mainWidget *MainWidget",
 			"mainWidget *X", 1),
 		"old/garnish.json": `{"name": "Old"}`,
-	})}
+	}
+}
+
+// newWeb is that shell for the sign-in token, "" for none. Every other sign-in later builds
+// one more.
+func newWeb(t *testing.T, token string) *web {
+	t.Helper()
+	testconfig.Redirect(t)
+	forgetVariants() // of the test before
+	w := &web{t: t}
+	w.serve(fakeomni.New(firstFiles()))
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if key, _ := w.revoked.Load().(string); key != "" && r.Header.Get("Authorization") == "Bearer "+key {
 			http.Error(rw, "auth: no such key", http.StatusUnauthorized)
 			return
 		}
-		w.omni.ServeHTTP(rw, r)
+		w.served.Load().ServeHTTP(rw, r)
 	}))
 	t.Cleanup(srv.Close)
 	root := filepath.Join(t.TempDir(), "repo")
@@ -88,6 +108,9 @@ func newWeb(t *testing.T) *web {
 		_ = appsettings.Save(appsettings.Settings{})
 		w.server.host.Close() // it still wrote files when the folder was removed
 	})
+	if token != "" {
+		w.key(token)
+	}
 	w.MainPage = newTestShell(t)
 	w.d = w.designer
 	t.Cleanup(func() {
@@ -99,6 +122,27 @@ func newWeb(t *testing.T) *web {
 	return w
 }
 
+// key makes token the stored sign-in, as another tab of the browser does.
+func (w *web) key(token string) {
+	w.t.Helper()
+	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// Update is a frame of the app.
+func (w *web) Update() {
+	if w.Outdated() {
+		w.MainPage = nextTestShell(w.t, w.MainPage)
+		w.d = w.designer
+		w.d.closeAllCanvases()
+		if w.files != nil {
+			w.filesPage.docs.UseFS(w.files, "/")
+		}
+	}
+	w.MainPage.Update()
+}
+
 // storage keeps each person's files in a folder beside root.
 func (w *web) storage(root string) serverproject.Storage {
 	who := ""
@@ -106,6 +150,9 @@ func (w *web) storage(root string) serverproject.Storage {
 		Mount: func(_ context.Context, user string) error {
 			if w.otherTab.Load() {
 				return projectfs.ErrOtherTab
+			}
+			if w.unreadable.Load() {
+				return projectfs.ErrUnreadable
 			}
 			who = user
 			_ = os.Remove(root)
@@ -149,9 +196,7 @@ func (w *web) notes() string {
 
 func (w *web) signIn(token string) {
 	w.t.Helper()
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
-		w.t.Fatal(err)
-	}
+	w.key(token)
 	w.until("the copy of "+token, func() bool { return w.server.host.State().User != "" && !w.server.coming })
 }
 
@@ -159,6 +204,9 @@ func (w *web) signIn(token string) {
 func (w *web) openLab() {
 	w.t.Helper()
 	w.server.showOpenDialog()
+	if !w.server.tree("server-open-list").IsVisible() {
+		w.t.Error("the dialog grows when the projects come")
+	}
 	w.until("the projects", func() bool { return len(w.server.open.projects) > 0 })
 	w.server.button("server-open-ok").TriggerClick()
 	w.until("the project", func() bool { return w.d.projectRoot != "" && !w.server.dialog("server-open-dialog").IsOpen() })
@@ -222,9 +270,67 @@ func theirs(page, was, now string) map[string]string {
 	return map[string]string{entryPage: strings.Replace(page, was, now, 1)}
 }
 
-func TestServerProject_FromSignInToPublish(t *testing.T) {
-	w := newWeb(t)
+// TestServerProject is what one person does without signing out: one part after the other in
+// one shell, each on a server and in a copy as at the start (web.reset).
+func TestServerProject(t *testing.T) {
+	session.EnablePersistence()
+	w := newWeb(t, "ann")
 	w.signIn("ann")
+	for _, part := range []struct {
+		name string
+		test func(*testing.T, *web)
+	}{
+		{"FromSignInToPublish", fromSignInToPublish},
+		{"SaveThatClashes", saveThatClashes},
+		{"ConflictWithTheMainVersion", conflictWithTheMainVersion},
+		{"ConflictThatChanges", conflictThatChanges},
+		{"OpenMenuStays", openMenuStays},
+		{"IgnoredPage", ignoredPage},
+		{"RestoresThePlaceUnlessLinked", restoresThePlaceUnlessLinked},
+		{"FirstOpenHasOnlyItsOwnPages", firstOpenHasOnlyItsOwnPages},
+		{"SwitchVersion", anotherVersion},
+		{"New", newOnTheServer},
+		{"OpenDialogSaysWhatIsWrong", openDialogSaysWhatIsWrong},
+	} {
+		w.reset()
+		t.Run(part.name, func(sub *testing.T) {
+			w.t = sub
+			defer func() { w.t = t }()
+			part.test(sub, w)
+		})
+	}
+}
+
+func (w *web) serve(omni *fakeomni.Server) {
+	w.omni = omni
+	w.served.Store(omni)
+}
+
+// reset has w at the start again: the server's files are the first ones, the person's copy
+// is empty and nothing is open.
+func (w *web) reset() {
+	w.t.Helper()
+	w.until("the last part to end", func() bool { return !w.server.coming })
+	w.server.closeDialogs()
+	w.d.dropEdits()
+	if err := w.server.host.CloseProject(context.Background()); err != nil {
+		w.t.Fatal(err)
+	}
+	w.server.follow(false)
+	w.d.closeAllCanvases()
+	w.serve(fakeomni.New(firstFiles()))
+	left, _ := filepath.Glob(filepath.Join(w.server.seam.root, "*"))
+	for _, f := range append(left, session.Path()) {
+		if err := os.RemoveAll(f); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	core.FindByID(w, "main-toasts").(*inputs.NotificationList).Clear()
+	forgetVariants()
+	w.shell.Select(0)
+}
+
+func fromSignInToPublish(t *testing.T, w *web) {
 	if btn := core.FindByID(w, topBarServerID).(*inputs.Button); btn.Text != "Open a project…" || !btn.IsVisible() || len(btn.Menu) > 0 {
 		t.Errorf("without a project the bar says %q", btn.Text)
 	}
@@ -278,7 +384,28 @@ func TestServerProject_FromSignInToPublish(t *testing.T) {
 		t.Error("the tab does not show what was saved")
 	}
 
+	// A question is about what it names, whatever is open when it is answered.
 	w.bar("Saved to draft")
+	draft := w.draft()
+	for _, ask := range []string{"Publish…", "Discard draft…"} {
+		w.choose(ask)
+		w.until("the question", w.server.dialog("server-ask-dialog").IsOpen)
+		main := ""
+		if err := w.server.host.Open(t.Context(), "lab", &main); err != nil {
+			t.Fatal(err)
+		}
+		w.server.button("server-ask-ok").TriggerClick()
+		w.until("the answer", func() bool { return !w.server.ask.running })
+		if why := w.server.find("server-ask-error").(*inputs.Label).Text; !strings.Contains(why, "Another project or version is open") || w.draft() != draft {
+			t.Errorf("%s on another version says %q, the draft is %q", ask, why, w.draft())
+		}
+		w.server.closeAsk()
+		if err := w.server.host.Open(t.Context(), "lab", &draft); err != nil {
+			t.Fatal(err)
+		}
+		w.bar("Saved to draft")
+	}
+
 	w.choose("Publish…")
 	w.server.button("server-ask-ok").TriggerClick()
 	w.until("the dialog to close", func() bool { return !w.server.dialog("server-ask-dialog").IsOpen() })
@@ -288,11 +415,15 @@ func TestServerProject_FromSignInToPublish(t *testing.T) {
 	}
 }
 
-func TestServerProject_SaveThatClashes(t *testing.T) {
-	w := newWeb(t)
-	w.signIn("ann")
+func saveThatClashes(t *testing.T, w *web) {
+	const program = "package main\n\nfunc main() {\n\tconst restoredW, restoredH = 800, 600\n\tebiten.SetWindowSize(restoredW, restoredH)\n}\n"
+	w.omni.Push("", map[string]string{"lab/configs/window.json": "{}", "lab/cmd/lab/main.go": program})
 	w.openLab()
 	c := w.tab()
+	read := func(file string) string {
+		b, _ := os.ReadFile(filepath.Join(w.d.projectRoot, file))
+		return string(b)
+	}
 	other := func(text string) {
 		b, _ := os.ReadFile(c.Path)
 		w.d.tabs.step(func() error {
@@ -309,7 +440,13 @@ func TestServerProject_SaveThatClashes(t *testing.T) {
 	if b, _ := os.ReadFile(c.Path); !strings.Contains(string(b), `"Theirs"`) {
 		t.Error("the refused save wrote over the file")
 	}
+	if got := read("cmd/lab/main.go"); got != program || read("pages/project_window.go") != "" {
+		t.Errorf("the refused save changed the program:\n%s", got)
+	}
 	w.server.settle(true)
+	if read("cmd/lab/main.go") == program {
+		t.Error("the save did not change the program")
+	}
 	if b, _ := os.ReadFile(c.Path); !strings.Contains(string(b), `"Mine"`) || c.IsDirty() || files.IsOpen() {
 		t.Errorf("keep mine: dirty %v, open %v\n%s", c.IsDirty(), files.IsOpen(), b)
 	}
@@ -321,11 +458,33 @@ func TestServerProject_SaveThatClashes(t *testing.T) {
 	if got := c.Doc().FindByID(homeLabel).Props["text"]; got != "Theirs again" || c.IsDirty() {
 		t.Errorf("use theirs: %v, dirty %v", got, c.IsDirty())
 	}
+
+	// The page does not stay without its variants, and the note says so.
+	page, variants := read("pages/main_widget.glimmer.go"), filepath.Join(w.d.projectRoot, "pages/variants_gen.go")
+	const strange = `package pages
+
+import "github.com/ricochet2200/glimmer/catalog"
+
+func init() {
+	catalog.RegisterVariant(catalog.Variant{Base: "Label", Name: "AnnsOwn", Summary: ours})
+}
+`
+	w.d.tabs.step(func() error { return os.WriteFile(variants, []byte(strange), 0o644) })
+	if err := w.d.reloadCanvas(c); err != nil {
+		t.Fatal(err)
+	}
+	w.edit(homeLabel, "Not saved")
+	w.editVariant("mine")
+	w.save()
+	if notes := w.notes(); !strings.Contains(notes, "so the page was not either") || strings.Contains(notes, "page saved") {
+		t.Errorf("notes %q", notes)
+	}
+	if read("pages/main_widget.glimmer.go") != page || read("pages/variants_gen.go") != strange || !c.IsDirty() {
+		t.Error("the refused save changed a file")
+	}
 }
 
-func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
-	w := newWeb(t)
-	w.signIn("ann")
+func conflictWithTheMainVersion(t *testing.T, w *web) {
 	w.openLab()
 	page := w.omni.Files("")[entryPage]
 	w.edit(homeLabel, "Mine")
@@ -342,8 +501,8 @@ func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
 			t.Errorf("%s came after the dialog was open and has no room: %+v", id, b)
 		}
 	}
-	if text := string(w.server.filed.theirs); !strings.Contains(text, `"Theirs"`) || w.server.row().conflict != entryPage {
-		t.Errorf("shows %q of %q", text, w.server.row().conflict)
+	if text := string(w.server.filed.versions.Theirs); !strings.Contains(text, `"Theirs"`) || w.server.row().conflict.Path != entryPage {
+		t.Errorf("shows %q of %q", text, w.server.row().conflict.Path)
 	}
 	w.server.settle(true)
 	w.bar("Saved to draft")
@@ -352,11 +511,179 @@ func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
 	w.until("it is published", w.has("", `"Mine"`))
 }
 
+// Somebody goes on changing the file while the person looks at the conflict: they choose
+// between the versions that are there, or nothing happens.
+func conflictThatChanges(t *testing.T, w *web) {
+	w.openLab()
+	page := w.omni.Files("")[entryPage]
+	w.edit(homeLabel, "Mine")
+	w.save()
+	w.bar("Saved to draft")
+	draft := w.draft()
+	w.omni.Offline(true)
+	w.edit(homeLabel, "Mine again")
+	w.save()
+	w.bar("1 change waiting")
+	w.omni.Offline(false)
+	push := func(text string) { w.omni.Push(draft, theirs(page, "Welcome to your new project", text)) }
+	push("Theirs")
+	w.server.host.Focused()
+	w.bar("1 conflict")
+	w.choose("Settle conflicts…")
+	mine, their := w.server.button("server-files-mine"), w.server.button("server-files-theirs")
+	if mine.Enabled || their.Enabled {
+		t.Error("there is a choice before the versions are there")
+	}
+	note := func() string { return w.server.find("server-files-note").(*inputs.Label).Text }
+	sees := func(text string) {
+		t.Helper()
+		w.until("the version "+text, func() bool {
+			return w.server.filed.loaded && strings.Contains(string(w.server.filed.versions.Theirs), `"`+text+`"`) && mine.Enabled && their.Enabled
+		})
+	}
+	sees("Theirs")
+	if strings.Contains(note(), "again") {
+		t.Errorf("at first it says %q", note())
+	}
+	push("Theirs too")
+	w.server.host.Focused()
+	sees("Theirs too")
+	if !strings.Contains(note(), "changed again") {
+		t.Errorf("then it says %q", note())
+	}
+
+	// The choice comes before the dialog has heard of the third version.
+	was := w.server.row().conflict.Theirs
+	push("Theirs at last")
+	w.server.host.Focused()
+	testwait.Until(t, 20*time.Second, "the engine to see it", func() bool {
+		c := w.server.state().Sync.Conflicts
+		return len(c) == 1 && c[0].Theirs != was
+	})
+	mine.TriggerClick()
+	sees("Theirs at last")
+	if !strings.Contains(note(), "changed again") || !w.has(draft, `"Theirs at last"`)() {
+		t.Errorf("after the choice it says %q", note())
+	}
+
+	// A version that cannot be shown is not called deleted, and what replaces it says so.
+	f := &w.server.filed
+	loaded := f.versions
+	text := func() string { return w.server.find("server-files-text").(*editors.Editor).Source() }
+	f.versions.Theirs = nil
+	w.server.showVersions()
+	if !strings.Contains(text(), "too large to show") || mine.Text != "Replace theirs without seeing it" || their.Text != "Use theirs" {
+		t.Errorf("theirs hidden: %q, %q or %q", text(), mine.Text, their.Text)
+	}
+	f.versions = loaded
+	f.versions.Mine = nil
+	w.server.showVersions()
+	if mine.Text != "Keep mine" || their.Text != "Replace mine without seeing it" {
+		t.Errorf("mine hidden: %q or %q", mine.Text, their.Text)
+	}
+	f.versions = loaded
+	f.versions.Theirs, f.rows[0].conflict.Theirs = nil, ""
+	w.server.showVersions()
+	if !strings.Contains(text(), "was deleted") || mine.Text != "Keep mine" {
+		t.Errorf("theirs deleted: %q, %q", text(), mine.Text)
+	}
+	w.server.showFiles()
+	sees("Theirs at last")
+	if mine.Text != "Keep mine" || their.Text != "Use theirs" {
+		t.Errorf("both there: %q or %q", mine.Text, their.Text)
+	}
+	mine.TriggerClick()
+	w.until("mine on the server", w.has(draft, `"Mine again"`))
+	w.until("the dialog to close", func() bool { return !w.server.dialog("server-files-dialog").IsOpen() })
+}
+
+// The button's menu is as it was opened, whatever happens to the project meanwhile: no item
+// comes under the pointer in the place of another.
+func openMenuStays(t *testing.T, w *web) {
+	withComboLayers(t)
+	w.openLab()
+	size := render.Rect{W: 1280, H: 800}
+	w.Layout(size)
+	w.omni.Offline(true)
+	w.edit(homeLabel, "Mine")
+	w.save()
+	w.bar("1 change waiting")
+	w.Layout(size)
+	core.FindByID(w, topBarServerID).(*inputs.Button).TriggerClick()
+	look := func() (places []string) {
+		var add func(core.Widget)
+		add = func(x core.Widget) {
+			places = append(places, fmt.Sprint(x.Bounds()))
+			if list, ok := x.(*inputs.Tree); ok {
+				for _, n := range list.VisibleNodes() {
+					places = append(places, n.Label)
+				}
+				return
+			}
+			for _, c := range x.Children() {
+				add(c)
+			}
+		}
+		for _, p := range popup.Widgets() {
+			p.Layout(size)
+			add(p)
+		}
+		return places
+	}
+	was := look()
+	if !strings.Contains(strings.Join(was, "|"), "Send the changes now") {
+		t.Fatalf("the menu has %q", was)
+	}
+	w.omni.Offline(false)
+	w.server.host.Focused()
+	w.bar("Saved to draft")
+	w.Layout(size)
+	if now := look(); !slices.Equal(now, was) {
+		t.Errorf("it has %q, and had %q", now, was)
+	}
+	if w.menu("Send the changes now") != nil {
+		t.Error("the next menu would be the same, so this shows nothing")
+	}
+	popup.Widgets()[0].(*inputs.Popover).Dismiss()
+}
+
+// A page that a .gitignore excludes stays in this browser. The note of the save says so, and
+// so does the question when signing out would lose it. See signOut for the rest.
+func ignoredPage(t *testing.T, w *web) {
+	w.omni.Push("", map[string]string{"lab/.gitignore": "*_local.glimmer.go\n"})
+	w.openLab()
+	w.d.OpenCanvasTab("")
+	page := filepath.Join(w.d.projectRoot, "pages/mine_local.glimmer.go")
+	only := "Saved pages/mine_local.glimmer.go in this browser only"
+	w.d.SaveAs(page, w.env.Notify)
+	w.until("the note about the first save", func() bool { return strings.Contains(w.notes(), only) })
+	w.showNote(notify.Note{Topic: saveTopic + page})
+	w.save()
+	if !strings.Contains(w.notes(), only) {
+		t.Errorf("notes %q", w.notes())
+	}
+
+	w.noStore.Store(true)
+	w.signOutFromBar()
+	w.until("the question", w.server.dialog("server-ask-dialog").IsOpen)
+	if body := w.server.find("server-ask-body").(*inputs.Label).Text; !strings.Contains(body, "lab/pages/mine_local.glimmer.go") {
+		t.Errorf("it asks %q", body)
+	}
+	w.server.closeAsk()
+	w.noStore.Store(false)
+}
+
 func TestServerProject_SignOut(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "ann")
+	w.omni.Push("", map[string]string{"lab/.gitignore": "*_local.glimmer.go\n"})
 	w.signIn("ann")
 	w.openLab()
 	root := w.server.seam.root
+	ignored := filepath.Join(w.d.projectRoot, "pages/mine_local.glimmer.go")
+	if err := os.WriteFile(ignored, []byte("package pages\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.until("the engine to see it", func() bool { return len(w.server.state().Sync.Ignored) == 1 })
 	w.omni.Offline(true)
 	w.edit(homeLabel, "Kept")
 	w.save()
@@ -374,7 +701,8 @@ func TestServerProject_SignOut(t *testing.T) {
 	w.noStore.Store(false)
 	core.FindByID(w, "settings-sign-out").(*inputs.Button).TriggerClick()
 	w.until("the end of the sign-in", func() bool { return !appsettings.Load().HasDataToken() })
-	if w.d.projectRoot != "" || w.d.canvas != nil || !strings.Contains(w.notes(), "Not on the server yet: 1 change,") {
+	w.Update() // the next shell says what is kept
+	if w.d.projectRoot != "" || w.d.canvas != nil || !strings.Contains(w.notes(), "Not on the server yet: 1 change,") || !strings.Contains(w.notes(), "lab/pages/mine_local.glimmer.go") {
 		t.Errorf("project %q, notes %q", w.d.projectRoot, w.notes())
 	}
 	if wd, _ := os.Getwd(); filepath.Base(wd) != filepath.Base(root) {
@@ -389,8 +717,8 @@ func TestServerProject_SignOut(t *testing.T) {
 	// Ann has it back, offline still, with the page she was on.
 	w.signIn2("ann")
 	w.until("ann's project", func() bool { return w.d.projectRoot != "" })
-	if got := w.tab().Doc().FindByID(homeLabel).Props["text"]; got != "Kept" {
-		t.Errorf("the page says %v", got)
+	if got := w.tab().Doc().FindByID(homeLabel).Props["text"]; got != "Kept" || !exists(ignored) {
+		t.Errorf("the page says %v, the ignored file is there: %v", got, exists(ignored))
 	}
 	w.omni.Offline(false)
 	w.server.host.Focused()
@@ -400,17 +728,12 @@ func TestServerProject_SignOut(t *testing.T) {
 // signIn2 replaces the person who is signed in, as another tab of the browser does.
 func (w *web) signIn2(token string) {
 	w.t.Helper()
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
-		w.t.Fatal(err)
-	}
+	w.key(token)
 	w.until("the copy of "+token, func() bool { return w.server.host.State().User == "id of "+token && !w.server.coming })
 }
 
 // A link to a page wins over the page that was in front last.
-func TestServerProject_RestoresThePlaceUnlessLinked(t *testing.T) {
-	session.EnablePersistence()
-	w := newWeb(t)
-	w.signIn("ann")
+func restoresThePlaceUnlessLinked(t *testing.T, w *web) {
 	w.openLab()
 	const last = 3
 	w.shell.Select(last)
@@ -439,10 +762,7 @@ func TestServerProject_RestoresThePlaceUnlessLinked(t *testing.T) {
 }
 
 // A project that is opened for the first time does not bring the page of the one before.
-func TestServerProject_FirstOpenHasOnlyItsOwnPages(t *testing.T) {
-	session.EnablePersistence()
-	w := newWeb(t)
-	w.signIn("ann")
+func firstOpenHasOnlyItsOwnPages(t *testing.T, w *web) {
 	w.openLab()
 	lab := w.d.projectRoot
 	if err := w.server.host.CloseProject(context.Background()); err != nil {
@@ -465,9 +785,7 @@ func TestServerProject_FirstOpenHasOnlyItsOwnPages(t *testing.T) {
 }
 
 // Another version of the project replaces what the tabs show, and edits the person gave up.
-func TestServerProject_SwitchVersion(t *testing.T) {
-	w := newWeb(t)
-	w.signIn("ann")
+func anotherVersion(t *testing.T, w *web) {
 	w.openLab()
 	w.edit(homeLabel, "In the draft")
 	w.save()
@@ -486,9 +804,18 @@ func TestServerProject_SwitchVersion(t *testing.T) {
 	}
 }
 
-func TestServerProject_New(t *testing.T) {
-	w := newWeb(t)
-	w.signIn("ann")
+func newOnTheServer(t *testing.T, w *web) {
+	overlays(t)
+	w.Layout(render.Rect{W: 1280, H: 800})
+	w.server.newProject()
+	for _, o := range overlay.Widgets() {
+		if d, ok := o.(*dialogs.Dialog); ok && d.ID() == "new-project-dialog" {
+			if create := core.FindByID(d, "project-dialog-create").Bounds(); create.H == 0 || d.Bounds().Bottom()-create.Bottom() < 8 {
+				t.Errorf("the buttons %+v touch the edge of the dialog %+v", create, d.Bounds())
+			}
+			d.Close()
+		}
+	}
 	made := ""
 	w.server.create("lab", ProjectOptions{Shell: "Rail"}, func(why string) { made = why + "." })
 	w.until("the refusal", func() bool { return made != "" })
@@ -521,6 +848,27 @@ func TestServerProject_New(t *testing.T) {
 	if body := core.FindByID(ask, "server-ask-body").(*inputs.Label).Text; !strings.Contains(body, "fresh/") || !strings.Contains(body, "cannot be undone") {
 		t.Errorf("asks %q", body)
 	}
+
+	// What somebody else adds to the draft is not discarded before the person has seen it.
+	w.omni.Push(w.draft(), map[string]string{"fresh/pages/later.go": "package pages\n"})
+	w.server.button("server-ask-ok").TriggerClick()
+	w.until("the question about that too", func() bool {
+		return ask.IsOpen() && strings.Contains(core.FindByID(ask, "server-ask-body").(*inputs.Label).Text, "Something changed since you were asked")
+	})
+	if w.omni.Files(w.draft())["fresh/pages/later.go"] == "" {
+		t.Error("it is gone already")
+	}
+	w.omni.Fail(func(op, _ string) (int, string, string) {
+		if op == "git.worktrees.delete" {
+			return 403, "", "not authorized"
+		}
+		return 0, "", ""
+	})
+	w.server.button("server-ask-ok").TriggerClick()
+	w.until("the refusal", func() bool {
+		return strings.Contains(w.server.find("server-ask-error").(*inputs.Label).Text, "Nothing was discarded. Your account may not")
+	})
+	w.omni.Fail(nil)
 	w.server.button("server-ask-ok").TriggerClick()
 	w.until("the draft is gone", func() bool { return len(w.omni.Drafts()) == 0 && !ask.IsOpen() })
 }
@@ -532,10 +880,11 @@ func (w *web) edit2() {
 }
 
 // What the server cannot do is said in the dialog that needs it.
-func TestServerProject_OpenDialogSaysWhatIsWrong(t *testing.T) {
-	w := newWeb(t)
+func openDialogSaysWhatIsWrong(t *testing.T, w *web) {
 	w.actionsWithoutAProject(t)
-	w.signIn("ann")
+	if pick := w.server.combo("server-open-version"); pick.SortOptions {
+		t.Error("the versions are sorted by name") // the main version is first, then the draft that changed last
+	}
 	for _, c := range []struct {
 		status  int
 		message string
@@ -630,14 +979,6 @@ func (w *web) actionsWithoutAProject(t *testing.T) {
 	}
 }
 
-// The main version is first, then the draft that changed last: not by the alphabet.
-func TestServerProject_VersionsInOrder(t *testing.T) {
-	w := newWeb(t)
-	if pick := w.server.combo("server-open-version"); pick.SortOptions {
-		t.Error("the versions are sorted by name")
-	}
-}
-
 // Every kind of file that is not simply on the server has its row, once.
 func TestFileRows(t *testing.T) {
 	var got []string
@@ -650,7 +991,7 @@ func TestFileRows(t *testing.T) {
 		Ignored:    []string{"h"},
 	}) {
 		row := r.label
-		if r.conflict != "" || r.missing {
+		if r.asks() {
 			row += "?" // it asks
 		}
 		if strings.Contains(r.note, "published") {

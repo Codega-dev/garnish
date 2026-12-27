@@ -35,7 +35,11 @@ type pageFiles map[string][]byte
 func readPageFiles(page string) pageFiles {
 	dir := filepath.Dir(page)
 	paths, _ := filepath.Glob(filepath.Join(dir, modelsDir, "*.go"))
-	paths = append(paths, page, filepath.Join(dir, variantio.FileName))
+	return readFiles(append(paths, page, filepath.Join(dir, variantio.FileName)))
+}
+
+// readFiles reads those of the files that are there.
+func readFiles(paths []string) pageFiles {
 	out := pageFiles{}
 	for _, p := range paths {
 		if b, err := os.ReadFile(p); err == nil {
@@ -109,6 +113,8 @@ type tabFiles struct {
 	step func(func() error) error
 	// clash asks the person about a save that was refused.
 	clash func(c *widgets.Canvas, e *clashError)
+	// onlyHere reports whether a file is never sent, because a .gitignore excludes it.
+	onlyHere func(file string) bool
 
 	loaded map[*widgets.Canvas]pageFiles
 	// variants is, by folder, the file that the catalog's variants of it came from. All
@@ -120,7 +126,7 @@ type tabFiles struct {
 }
 
 func newTabFiles(step func(func() error) error, clash func(*widgets.Canvas, *clashError)) *tabFiles {
-	return &tabFiles{step: step, clash: clash, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}}
+	return &tabFiles{step: step, clash: clash, onlyHere: func(string) bool { return false }, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}}
 }
 
 // opened takes note of a tab that has just been loaded or saved. variants says that the
@@ -180,18 +186,24 @@ func (t *tabFiles) base(c *widgets.Canvas, path string, disk pageFiles) pageFile
 // **On error:** *clashError, or that of writing. The files are then as they were.
 func (t *tabFiles) save(c *widgets.Canvas, path string, reg *catalog.Registry, mine bool) (merged bool, err error) {
 	err = t.step(func() error {
-		disk := readPageFiles(path)
+		disk, entry := readPageFiles(path), entryFiles(path)
+		refuse := func(err error) error {
+			return errors.Join(err, disk.write(readPageFiles(path)), entry.write(entryFiles(path)))
+		}
 		base := t.base(c, path, disk)
 		if err := base.write(disk); err != nil {
-			return errors.Join(err, disk.write(readPageFiles(path)))
+			return refuse(err)
 		}
 		if err := writeDoc(path, c.Doc(), reg); err != nil {
-			return errors.Join(err, disk.write(readPageFiles(path)))
+			if v := new(variantsError); errors.As(err, &v) {
+				err = fmt.Errorf("the variants of its folder cannot be saved, so the page was not either: %w", v.err)
+			}
+			return refuse(err)
 		}
 		ours := readPageFiles(path)
 		result, clashes := mergePageFiles(base, ours, disk, mine)
 		if len(clashes) > 0 {
-			return errors.Join(&clashError{clashes}, disk.write(ours))
+			return refuse(&clashError{clashes})
 		}
 		for _, p := range pagePaths(result, ours) {
 			merged = merged || !result.same(ours, p)
@@ -235,7 +247,7 @@ func mergePageFiles(base, mine, theirs pageFiles, keep bool) (out pageFiles, cla
 func (t *tabFiles) look(d *Designer) {
 	busy := map[string]bool{}
 	d.eachCanvas(func(_ int, c *widgets.Canvas) {
-		if c.Path != "" && c.IsDirty() {
+		if c.Path != "" && d.tabUnsaved(c) {
 			busy[c.Path] = true
 			busy[filepath.Join(filepath.Dir(c.Path), modelsDir)] = true
 			busy[filepath.Join(filepath.Dir(c.Path), variantio.FileName)] = true
@@ -268,6 +280,53 @@ func (d *Designer) eachCanvas(fn func(i int, c *widgets.Canvas)) {
 
 // errNoServerProject is for a page that would have no folder to go to.
 var errNoServerProject = errors.New("open a project or create one first")
+
+// errOutside is for a file that would not be part of the project: nothing sends it, and it
+// goes when the person signs out.
+var errOutside = errors.New("this place is not in the project, so nothing would send it to the server. Choose a folder of the project")
+
+// mayWrite refuses, in the browser, a file or folder that is not in the open project,
+// wherever its links and ".." lead. Everything that lets a person say where something is
+// written asks it before it writes.
+func (d *Designer) mayWrite(path string) error {
+	switch {
+	case d.tabs == nil:
+		return nil
+	case d.projectRoot == "":
+		return errNoServerProject
+	case !isBelow(d.projectRoot, path):
+		return errOutside
+	}
+	return nil
+}
+
+// isBelow reports whether path, which need not be there, is in root when links are
+// followed.
+func isBelow(root, path string) bool {
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	full, err := filepath.Abs(path)
+	if err != nil || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "..") {
+		return false // after a link ".." leads elsewhere than the text says
+	}
+	rest := ""
+	for {
+		if _, err := os.Lstat(full); err == nil {
+			break
+		}
+		if full == filepath.Dir(full) {
+			return false
+		}
+		full, rest = filepath.Dir(full), filepath.Join(filepath.Base(full), rest)
+	}
+	if full, err = filepath.EvalSymlinks(full); err != nil {
+		return false // a link to nothing: writing would make the file there
+	}
+	rel, err := filepath.Rel(root, filepath.Join(full, rest))
+	return err == nil && rel != "." && filepath.IsLocal(rel)
+}
 
 // desktopOnly says that what starts a program is not to be had here.
 func desktopOnly(what string) string {
@@ -325,6 +384,9 @@ func (d *Designer) writeCanvas(c *widgets.Canvas, path string) error {
 
 // writeServerCanvas is writeCanvas with a project of the server, see tabFiles.save.
 func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, mine bool) error {
+	if err := d.mayWrite(path); err != nil {
+		return err
+	}
 	merged, err := d.tabs.save(c, path, d.registry, mine)
 	var clash *clashError
 	if errors.As(err, &clash) {
@@ -333,11 +395,11 @@ func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, mine bool) 
 	if err != nil {
 		return err
 	}
+	variantsSaved(filepath.Dir(path))
 	if merged {
 		return d.reloadCanvas(c)
 	}
 	d.tabs.opened(c, true)
-	variantsSaved(filepath.Dir(path))
 	return nil
 }
 
@@ -348,7 +410,7 @@ func (d *Designer) reloadCanvas(c *widgets.Canvas) error {
 
 // reloadPage is reloadCanvas within a step.
 func (d *Designer) reloadPage(c *widgets.Canvas) error {
-	doc, variants, err := d.readPage(c, c.Path)
+	doc, variants, err := d.readPage(c.Path)
 	if err != nil {
 		return err
 	}
@@ -358,23 +420,20 @@ func (d *Designer) reloadPage(c *widgets.Canvas) error {
 	if c == d.canvas {
 		d.activateCanvasTab(d.canvasTabs.Active())
 	}
+	d.frontVariants()
 	return nil
 }
 
-// readPage loads the page at path for the tab c, nil for a new one. The catalog gets the
-// variants of its folder as the file has them. But when another tab there has edits, they
-// may be of the variants, which all tabs share: then those stay, and variants is false.
-func (d *Designer) readPage(c *widgets.Canvas, path string) (doc *models.Document, variants bool, err error) {
+// readPage loads the page at path. The catalog gets the variants of its folder as the file
+// has them. But unsaved ones stay, and variants is false.
+func (d *Designer) readPage(path string) (doc *models.Document, variants bool, err error) {
 	if d.tabs == nil {
 		doc, err = openDoc(path, d.registry)
 		return doc, true, err
 	}
-	variants = true
 	dir := filepath.Dir(path)
-	was, known := variantFolders[dir]
-	d.eachCanvas(func(_ int, other *widgets.Canvas) {
-		variants = variants && (!known || other == c || !other.IsDirty() || other.Path != "" && filepath.Dir(other.Path) != dir)
-	})
+	was := variantFolders[dir]
+	variants = !slices.Contains(unsavedVariants, dir)
 	before := append(madeVariants(), variantsOf(dir)...)
 	unregisterVariants(dir) // else those stay that are not in the file any more
 	doc, err = openDoc(path, d.registry)
@@ -382,6 +441,7 @@ func (d *Designer) readPage(c *widgets.Canvas, path string) (doc *models.Documen
 		unregisterVariants(dir)
 		_ = variantio.RegisterAll(before)
 		variantFolders[dir] = folderVariants{file: was.file}
+		variantsTouched()
 	}
 	return doc, variants, err
 }
@@ -407,6 +467,9 @@ func (d *Designer) filesChanged(changed []projectsync.FileChange) {
 			return
 		}
 		if !exists(c.Path) {
+			if d.closeLoses(c) { // the variants
+				return
+			}
 			d.removeCanvasTab(i)
 			d.statusChanged.Publish(notify.Note{Topic: openTopic + c.Path, Kind: notify.Info,
 				Text: "Closed " + filepath.Base(c.Path) + ": it is not in this version of the project."})
@@ -452,6 +515,16 @@ func (d *Designer) shownPath(path string) string {
 		return filepath.ToSlash(rel)
 	}
 	return path
+}
+
+// saySaved tells that the page at path was saved, and that it goes no further when that is
+// so.
+func (d *Designer) saySaved(path string, status notify.Func) {
+	if d.tabs != nil && d.tabs.onlyHere(path) {
+		status.Info(saveTopic+path, "Saved "+d.shownPath(path)+" in this browser only: a .gitignore of the repository leaves it out, so it is not sent.")
+		return
+	}
+	status.Success(saveTopic+path, "Saved "+d.shownPath(path))
 }
 
 // closeSavedCanvases closes the tabs but those begun before there was a project: they can

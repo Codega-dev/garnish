@@ -22,12 +22,11 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// TestTopBarProjectMenu pins the bar half of the project menu: the bar's
+// topBarProjectMenu pins the bar half of the project menu: the bar's
 // project button is the menu's only owner on a rail shell — it carries the
 // rows, the rail keeps no menu entry, and the button's glyph state follows
 // the open project (menu glyph with none, name + chevron with one).
-func TestTopBarProjectMenu(t *testing.T) {
-	s := newTestShell(t)
+func topBarProjectMenu(t *testing.T, s *MainPage) {
 	btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button)
 	if !ok || btn == nil {
 		t.Fatal("project button not found")
@@ -201,10 +200,9 @@ func TestTopBarSearchReopensAfterDismiss(t *testing.T) {
 	}
 }
 
-// TestTopBarProjectMenuStaysOnBrand pins the menu's one home: whatever chrome
+// topBarProjectMenuStaysOnBrand pins the menu's one home: whatever chrome
 // the shell shows, the Brand button owns the project menu and stays visible.
-func TestTopBarProjectMenuStaysOnBrand(t *testing.T) {
-	s := newTestShell(t)
+func topBarProjectMenuStaysOnBrand(t *testing.T, s *MainPage) {
 	s.shell.SetNav(inputs.ShellDrawer)
 	s.wireProjectMenu()
 
@@ -544,9 +542,9 @@ func TestTopBarAvatarMenu(t *testing.T) {
 	if btn.IsVisible() {
 		t.Fatal("avatar visible before an identity resolved")
 	}
-	s.barIdentityProbe = func() string { return "Ada Lovelace" }
+	s.barIdentityProbe = func(string) string { return "Ada Lovelace" }
 	// The bare shell's rendezvous runs inline: no UI loop to wait on.
-	s.resolveBarIdentityAsync()
+	s.resolveBarIdentityAsync(s.gateToken)
 	if !btn.IsVisible() {
 		t.Fatal("avatar did not rise with the resolved identity")
 	}
@@ -593,8 +591,8 @@ func TestTopBarAvatarMenu(t *testing.T) {
 	}
 	// A lookup that fails leaves no avatar: the bar never offers a menu
 	// about no one.
-	s.barIdentityProbe = func() string { return "" }
-	s.resolveBarIdentityAsync()
+	s.barIdentityProbe = func(string) string { return "" }
+	s.resolveBarIdentityAsync(s.gateToken)
 	if btn.IsVisible() {
 		t.Fatal("avatar rose without a resolved identity")
 	}
@@ -610,16 +608,16 @@ func TestTopBarAvatarMenu(t *testing.T) {
 func TestTopBarAvatarIdentityFailure(t *testing.T) {
 	s := bareShell(t)
 	btn := avatarButtonOf(t, s)
-	s.barIdentityProbe = func() string { return "" }
-	s.resolveBarIdentityAsync()
+	s.barIdentityProbe = func(string) string { return "" }
+	s.resolveBarIdentityAsync(s.gateToken)
 	if btn.IsVisible() {
 		t.Fatal("avatar rose without a resolved identity")
 	}
 	if len(btn.Menu) != 0 {
 		t.Fatalf("avatar kept %d menu rows without an identity", len(btn.Menu))
 	}
-	s.barIdentityProbe = func() string { return "Ada Lovelace" }
-	s.resolveBarIdentityAsync()
+	s.barIdentityProbe = func(string) string { return "Ada Lovelace" }
+	s.resolveBarIdentityAsync(s.gateToken)
 	if !btn.IsVisible() {
 		t.Fatal("avatar did not rise after the identity resolved")
 	}
@@ -630,7 +628,7 @@ func TestTopBarAvatarIdentityFailure(t *testing.T) {
 // stored credential raises it at the next refresh.
 func TestTopBarHiddenUntilSignedIn(t *testing.T) {
 	s := bareShell(t)
-	s.barIdentityProbe = func() string { return "" }
+	s.barIdentityProbe = func(string) string { return "" }
 	s.refreshAuthGate()
 	if s.shell.IsVisible() {
 		t.Fatal("shell visible while unsigned in")
@@ -724,9 +722,24 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-b","name":"Bea Bo"}}}`))
 	}))
 	t.Cleanup(srv.Close)
-	if got := resolveBarName(srv.URL, "test-key"); got != "Bea Bo" {
+	if got := new(person).ask(srv.URL, "test-key").name; got != "Bea Bo" {
 		t.Errorf("bar name = %q, want the signed-in viewer Bea Bo", got)
 	}
+	// Somebody without a name can sign out too.
+	nameless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-c","name":null}}}`))
+	}))
+	t.Cleanup(nameless.Close)
+	s := bareShell(t)
+	seedTestSettings(t, appsettings.Settings{ServerURL: nameless.URL, APIKey: "test-key"})
+	s.gateToken = "test-key"
+	s.resolveBarIdentityAsync("test-key")
+	btn := avatarButtonOf(t, s)
+	if !btn.IsVisible() || btn.Text != "" || btn.IconName != "account_circle" || len(btn.Menu) != 3 || btn.Menu[2].Label != "Sign out" {
+		t.Errorf("without a name: visible %v, %q, %q, %d rows", btn.IsVisible(), btn.Text, btn.IconName, len(btn.Menu))
+	}
+
 	// A key with no viewer resolves to no name: the bar offers no avatar
 	// rather than signing someone else in.
 	signedOut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -734,7 +747,7 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"viewer":null}}`))
 	}))
 	t.Cleanup(signedOut.Close)
-	if got := resolveBarName(signedOut.URL, "test-key"); got != "" {
+	if got := new(person).ask(signedOut.URL, "test-key").name; got != "" {
 		t.Errorf("bar name = %q for a signed-out key, want no avatar", got)
 	}
 }

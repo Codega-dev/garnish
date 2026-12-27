@@ -62,9 +62,9 @@ func (d *Designer) Wire(registry *catalog.Registry) {
 	}
 	d.populateExplorer(
 		mustWidget("explorer-slot"),
-		mustWidget("explorer-title").(*inputs.Label),
 		mustWidget("file-explorer").(*files.FileExplorer),
 	)
+	d.populateSideTabs()
 	d.populateCanvasTabs(mustWidget("canvas-slot"))
 	d.populatePalette(mustWidget("palette-slot"))
 	d.populateInspector(mustWidget("inspector-slot"))
@@ -83,14 +83,13 @@ func (d *Designer) Wire(registry *catalog.Registry) {
 }
 
 // populateExplorer fills the canvas page's file browser.
-func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe *files.FileExplorer) {
+func (d *Designer) populateExplorer(slot core.Widget, fe *files.FileExplorer) {
 	tok := theme.Active().Tokens
 	bg := tok.SurfaceDim
 	slot.SetStyle(&render.Style{
 		BackgroundColor: &bg,
 		Padding:         render.Box{Left: tok.Space(2), Top: tok.Space(2), Right: tok.Space(2), Bottom: tok.Space(2)},
 	})
-	stylePaneTitle(titleLbl)
 	root, err := os.Getwd()
 	if err != nil {
 		root = "."
@@ -114,7 +113,7 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 		}
 		d.OpenCanvasTab(e.Path)
 	})
-	wireExplorerMutations(fe, "untitled"+docExt)
+	wireExplorerMutations(fe, "untitled"+docExt, d.mayChange)
 	// Explorer renames flow into open canvas tabs through the FileRenamed
 	// signal (see handleExplorerFileRenamed): without this a renamed file
 	// leaves its tab pointing at the old path under the old label.
@@ -133,6 +132,9 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 	}
 	fe.OnNewFile = func(parentDir, name string) error {
 		fullPath := filepath.Join(parentDir, name)
+		if err := d.mayChange(fullPath); err != nil {
+			return err
+		}
 		if !strings.HasSuffix(name, docExt) {
 			f, err := os.Create(fullPath)
 			if err != nil {
@@ -145,6 +147,15 @@ func (d *Designer) populateExplorer(slot core.Widget, titleLbl *inputs.Label, fe
 	if root != "" {
 		fe.SetRoots(explorerRoots(root, appsettings.Load().ViewDirs))
 	}
+}
+
+// mayChange is mayWrite for the explorer, which does not show why a change was refused.
+func (d *Designer) mayChange(path string) error {
+	err := d.mayWrite(path)
+	if err != nil {
+		d.statusChanged.Publish(notify.Note{Topic: "explorer", Kind: notify.Error, Text: "Not changed: " + err.Error() + "."})
+	}
+	return err
 }
 
 // glimmerExplorerRoot resolves the glimmer subtree shown as the "glimmer"
@@ -782,6 +793,15 @@ func (d *Designer) populateCanvasTabs(slot core.Widget) {
 	d.OpenCanvasTab("")
 }
 
+// addCanvasTab appends a tab to the canvas strip and returns its index.
+// It is the single AddTab site for the strip: file tabs (OpenCanvasTab)
+// and design tabs (OpenDesignTab) both go through it.
+func (d *Designer) addCanvasTab(label string, page core.Widget) int {
+	idx := d.canvasTabs.Stack().Count()
+	d.canvasTabs.AddTab(label, page)
+	return idx
+}
+
 // OpenCanvasTab opens path in a new canvas tab. If a tab is already open
 // for path, it activates that tab instead. Pass "" for an untitled tab.
 // Publishes raiseRequested so listeners (typically MainPage) can surface
@@ -810,7 +830,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	if path == "" {
 		doc = models.New()
 	} else {
-		dd, fresh, err := d.readPage(nil, path)
+		dd, fresh, err := d.readPage(path)
 		if err != nil {
 			d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Error, Text: "Open failed: " + err.Error()})
 			if d.openAlert != nil {
@@ -901,7 +921,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 		}
 		return cellFieldOptions(cols, schemaFields)
 	}
-	d.canvasTabs.AddTab(canvasTabLabel(path), c)
+	d.addCanvasTab(canvasTabLabel(path), c)
 	dot := inputs.NewBadge(d.canvasTabs.ID() + "_dirty_" + strconv.Itoa(idx))
 	dot.SetDot()
 	dot.SetColor(theme.Active().Tokens.Primary)
@@ -943,9 +963,11 @@ func (d *Designer) activateCanvasTab(idx int) {
 	if c == nil {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
+		d.syncSideTabsForActiveTab()
 		return
 	}
 	d.canvas = c
+	d.frontVariants()
 	d.activeDocChanged.Publish(ActiveDocEvent{Doc: c.Doc(), Path: c.Path})
 	if d.signalConnector != nil {
 		d.signalConnector.UpdateDocument(c.Doc())
@@ -960,6 +982,7 @@ func (d *Designer) activateCanvasTab(idx int) {
 	d.warnStaleBindings()
 	d.refreshConnector(c.Selected())
 	d.refreshVariants(d.currentSelectedNode())
+	d.syncSideTabsForActiveTab()
 }
 
 // refreshClickFuncNames re-scans the open project for same-package nullary
@@ -1176,7 +1199,7 @@ func (d *Designer) closeCanvasTab(idx int) {
 	if d.canvasTabs == nil {
 		return
 	}
-	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && c.IsDirty() {
+	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && d.closeLoses(c) {
 		d.confirmCloseCanvasTab(c)
 		return
 	}
@@ -1211,6 +1234,13 @@ func (d *Designer) removeCanvasTab(idx int) {
 	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && d.tabs != nil {
 		d.tabs.closed(c)
 	}
+	if panel, ok := d.canvasTabs.Stack().PageAt(idx).(*cards.DesignTicketPanel); ok && panel != nil {
+		for id, p := range d.designTabs {
+			if p == panel {
+				delete(d.designTabs, id)
+			}
+		}
+	}
 	d.canvasTabs.RemoveTab(idx)
 	if d.canvasTabs.Stack().Count() == 0 {
 		d.canvas = nil
@@ -1219,6 +1249,7 @@ func (d *Designer) removeCanvasTab(idx int) {
 		d.refreshInspector() // it would go on showing a widget of the page that is gone
 	}
 	d.syncCanvasPlaceholder()
+	d.syncSideTabsForActiveTab()
 }
 
 // syncCanvasPlaceholder shows the declared empty-canvas label exactly while
@@ -1242,9 +1273,15 @@ func (d *Designer) refreshCanvasDirtyTab(idx int) {
 		return
 	}
 	if b := d.canvasTabs.TabBadge(idx); b != nil {
-		b.SetVisible(c.IsDirty())
+		b.SetVisible(d.tabUnsaved(c))
 		d.canvasTabs.Repaint()
 	}
+}
+
+// refreshDirtyTabs is refreshCanvasDirtyTab for all tabs: those of one folder share its
+// variants.
+func (d *Designer) refreshDirtyTabs() {
+	d.eachCanvas(func(i int, _ *widgets.Canvas) { d.refreshCanvasDirtyTab(i) })
 }
 
 func (d *Designer) populateInspector(slot core.Widget) {
@@ -1518,11 +1555,17 @@ func (d *Designer) populateVariants(slot core.Widget) {
 		// the project dirty (so Ctrl+S persists it) but is NOT on the canvas undo
 		// stack — the live catalog registry is the single source of truth.
 		if d.canvas != nil {
+			page := d.canvas.IsDirty()
 			d.canvas.FireMutate()
+			if d.tabs != nil && !page {
+				d.canvas.MarkSaved() // the variants are counted, see variantsUnsaved
+			}
 			// Rebuild the selected widget so it re-applies the edited variant
 			// — a per-row condition previews on the canvas table at once.
 			d.canvas.RefreshSelectedWidget()
 		}
+		variantsTouched()
+		d.refreshDirtyTabs()
 		// A Show-list edit changes which fields/styles the inspector surfaces for
 		// the selected instance. The inspector's Fields/Style trees page from the
 		// live catalog, so re-seed the current selection to re-run that filter now
@@ -1760,7 +1803,9 @@ func (d *Designer) refreshInspector() {
 		if !ok {
 			return false
 		}
-		_ = renameInCompanionGoFile(d.canvas.Path, oldID, newID)
+		if d.mayWrite(d.canvas.Path) == nil {
+			_ = renameInCompanionGoFile(d.canvas.Path, oldID, newID)
+		}
 		// Naming a control after a column is how the record convention is
 		// meant to be used. The panel showing the new binding waits for the
 		// next inspector rebuild rather than forcing one here, because the

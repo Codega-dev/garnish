@@ -46,7 +46,9 @@ signals a real change. Every page widget stays reachable through
 - **Auth gate** — an `auth-gate` container holding the `AuthPage`; while no
   per-user key is stored it owns the window and hides the shell. Signing in
   flips the gate and shell; `Update` polls the stored key so a sign-in or
-  sign-out elsewhere takes effect without a restart. See [Auth](auth.md).
+  sign-out elsewhere takes effect without a restart. See [Auth](auth.md). In the browser
+  build another sign-in gets
+  [another shell](server-projects.md#one-shell-for-each-sign-in).
 - **Main shell** — `main-shell`, an `AppShell` in the `Rail` chrome:
   - Brand: the project-menu button (`topbar-project`), which opens New Page,
     Open Project and New Project.
@@ -95,7 +97,7 @@ disables shell routing instead of panicking.
   that page. See [Wiki](wiki.md).
 
 Root shortcuts bound in `installShortcuts` are `F5` preview, `Ctrl+S` save,
-`Ctrl+Shift+S` save all, `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` redo and
+`Ctrl+Shift+S` save all (both with Cmd on a Mac), `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` redo and
 `Ctrl+K` open the palette. The Theme page resolves undo/redo inside itself to
 theme history; the designer and the files editor resolve their own scope.
 

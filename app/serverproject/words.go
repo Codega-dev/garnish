@@ -53,6 +53,8 @@ func Explain(err error) string {
 		return "The repository has a folder of this name already. Choose another name."
 	case errors.Is(err, ErrNotKept):
 		return "This tab still has changes of whoever was signed in before, because the browser does not store them. They have to sign in again. Closing the tab loses the changes."
+	case errors.Is(err, ErrAnother):
+		return "Another project or version is open by now, so nothing was done. Cancel, and look at what is open."
 	case errors.Is(err, ErrNoCopy):
 		return "This browser has no place for projects at the moment."
 	case errors.Is(err, context.DeadlineExceeded):
@@ -117,16 +119,22 @@ func (s State) Line() Line {
 		return Line{"Opening…", "Opening " + title(s.Opening.Folder), Working}
 	case errors.Is(s.NoCopy, projectfs.ErrOtherTab):
 		return Line{"Open in another tab", Explain(s.NoCopy), Warning}
+	case errors.Is(s.NoCopy, projectfs.ErrUnreadable):
+		return Line{"Projects cannot be read", Explain(s.NoCopy), Warning}
 	case s.NoCopy != nil:
 		return Line{"No projects", Explain(s.NoCopy), Warning}
 	case s.Project == nil:
 		return Line{}
 	case s.Unstored:
-		return Line{Count(len(y.Waiting), "change") + " only in this tab", "This browser stores nothing at the moment" + because(s.Storage) + ". Do not close the tab before the changes are sent.", Warning}
+		what, until := Count(len(y.Waiting), "change"), " before the changes are sent."
+		if len(y.Waiting) == 0 {
+			what, until = Count(len(y.Ignored), "file"), ": a .gitignore leaves these files out, so they are never sent."
+		}
+		return Line{what + " only in this tab", "This browser stores nothing at the moment" + because(s.Storage) + ". Do not close the tab" + until, Warning}
 	case len(y.Conflicts) > 0:
 		return Line{Count(len(y.Conflicts), "conflict"), "Somebody else changed the same files. Choose for each which version stays.", Warning}
 	case len(y.Missing) > 0:
-		return Line{Count(len(y.Missing), "missing file"), "Many files disappeared at once. Say whether they are to be deleted.", Warning}
+		return Line{Count(len(y.Missing), "missing file"), "They are gone from this browser, maybe by mistake. Say whether they are to be deleted.", Warning}
 	case errors.Is(y.Err, projectsync.ErrDraftGone):
 		return Line{"The draft is gone", Explain(y.Err), Warning}
 	case errors.Is(y.Err, projectsync.ErrDenied) && len(y.Waiting) > 0:

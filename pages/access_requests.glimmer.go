@@ -75,12 +75,26 @@ func (accessRequests *AccessRequests) Build() {
 	ar_decision_bottom.SetFixedSize(0, theme.Active().Tokens.Space(2))
 	ar_decision.AddChild(ar_decision_bottom)
 	accessRequests.AddChild(ar_decision)
+	ar_permissions := dialogs.NewDialog("ar-permissions")
+	ar_permissions.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	ar_permissions.Title = "Permissions"
+	ar_permissions.MaxWidthVariant = dialogs.DialogMaxWidthMD
+	ar_permissions.FullWidth = true
+	plugin_permissions_card := cards.NewPluginPermissionsCard()
+	ar_permissions.AddChild(plugin_permissions_card)
+	ar_permissions_bottom := inputs.NewSpacer("ar-permissions-bottom")
+	ar_permissions_bottom.SetFixedSize(0, theme.Active().Tokens.Space(2))
+	ar_permissions.AddChild(ar_permissions_bottom)
+	accessRequests.AddChild(ar_permissions)
 
 	// Wires
+	ar_tree.SubscribeRowClicked(func(v inputs.RowActivated) { accessRequests.openRow(string(v.Key)) })
 	ar_refresh.SubscribeClicked(func() { accessRequests.refresh() })
 	ar_state.SubscribeChanged(func(_ inputs.ComboChangeEvent) { accessRequests.renderList() })
 	ar_decision_close.SubscribeClicked(func() { ar_decision.Close() })
 	access_request_card.SubscribeDecided(func() { accessRequests.onDecided() })
+	plugin_permissions_card.SubscribeDecided(func() { accessRequests.refresh() })
+	plugin_permissions_card.SubscribeClosed(func() { ar_permissions.Close() })
 }
 
 // NewAccessRequests builds the approvals page and wires its list. It reads
@@ -100,13 +114,17 @@ func NewAccessRequests() *AccessRequests {
 	page.alert, _ = core.FindByID(page, "ar-alert").(*inputs.Notice)
 	page.decision, _ = core.FindByID(page, "ar-decision").(*dialogs.Dialog)
 	page.card, _ = core.FindByID(page, "access-request-card").(*cards.AccessRequestCard)
+	page.permissions, _ = core.FindByID(page, "ar-permissions").(*dialogs.Dialog)
+	page.plugin, _ = core.FindByID(page, "plugin-permissions-card").(*cards.PluginPermissionsCard)
 	page.bindList()
 	return page
 }
 
 // cellFor builds the row's cells from the request stored on it. It lives in the designed file so the buttons' click
 // wires belong to the page's own build. Only an open request has
-// decisions; a finished one keeps Details, where its comments are.
+// decisions; a finished one keeps Details, where its comments are. A
+// plugin's request is decided permission by permission in its own dialog, so
+// its row only opens that.
 func (accessRequests *AccessRequests) cellFor(node *inputs.TreeNode, col int) core.Widget {
 	if node == nil {
 		return nil
@@ -130,6 +148,12 @@ func (accessRequests *AccessRequests) cellFor(node *inputs.TreeNode, col int) co
 		}
 		return inputs.NewStatusChip("ar-"+r.ID+"-state", r.StateText(), "", tone)
 	case 3:
+		if r.Plugin() && r.PluginName != "" {
+			review := inputs.NewButton("ar-"+r.ID+"-review", "Review")
+			catalog.ApplyVariant(review, "Button", "Text")
+			review.SubscribeClicked(func() { accessRequests.openRequest(r) })
+			return review
+		}
 		if !r.Open() {
 			details := inputs.NewButton("ar-"+r.ID+"-details", "Details")
 			catalog.ApplyVariant(details, "Button", "Text")

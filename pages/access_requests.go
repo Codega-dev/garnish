@@ -17,13 +17,14 @@ import (
 )
 
 // AccessRequests is the approvals page: one table for both origins (human
-// and plugin), scoped by what the caller can see. Each open row carries its
-// own actions: Approve, and a menu with Deny and Details. All three open
+// and plugin), scoped by what the caller can see. A person's open row carries
+// its own actions: Approve, and a menu with Deny and Details. All three open
 // the one approval card in a dialog, which shows what is asked before
-// anything is granted. The plugins page opens this page in a dialog; the
-// tickets detail mounts the same card for kind accessrequests rows.
+// anything is granted. A plugin's row opens that plugin's permissions, the
+// same card its page shows. The plugins page opens this page in a dialog; the
+// tickets detail mounts the approval card for kind accessrequests rows.
 //
-// **invariant:** the table never writes: a decision is the card's, and the
+// **invariant:** the table never writes: a decision is a card's, and the
 // page reads the list again once one is taken.
 // **invariant:** widgets change on the UI thread only: a fetch posts its
 // result, and drain (the page's OnUpdate) applies it.
@@ -37,7 +38,10 @@ type AccessRequests struct {
 	decision *dialogs.Dialog
 	card     *cards.AccessRequestCard
 	rows     []accessrequests.Request
-	src      *inputs.SliceSource[accessrequests.Request]
+
+	permissions *dialogs.Dialog // one plugin's permissions, in plugin
+	plugin      *cards.PluginPermissionsCard
+	src         *inputs.SliceSource[accessrequests.Request]
 
 	mu      sync.Mutex
 	pending []func()
@@ -160,6 +164,31 @@ func (page *AccessRequests) ask(r accessrequests.Request, ask cards.AccessAsk) {
 	page.card.Ask(r, ask)
 	page.decision.Show(pickerBounds(page))
 }
+
+// openRow opens the request a row stands for.
+func (page *AccessRequests) openRow(id string) {
+	for _, r := range page.rows {
+		if r.ID == id {
+			page.openRequest(r)
+			return
+		}
+	}
+}
+
+// openRequest shows a request without choosing a decision: a plugin's
+// permissions, or the approval card. A plugin whose name the caller may not
+// read is shown on the approval card, which needs only the request.
+func (page *AccessRequests) openRequest(r accessrequests.Request) {
+	if !r.Plugin() || r.PluginName == "" || page.permissions == nil || page.plugin == nil {
+		page.ask(r, cards.AskReview)
+		return
+	}
+	page.permissions.Title = permissionsTitle(r.PluginName)
+	page.plugin.SetPlugin(r.PluginName)
+	page.permissions.Show(pickerBounds(page))
+}
+
+func permissionsTitle(plugin string) string { return "Permissions for " + plugin }
 
 func askTitle(r accessrequests.Request, ask cards.AccessAsk) string {
 	switch ask {

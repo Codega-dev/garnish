@@ -459,6 +459,7 @@ func (v *DesignBoardView) SetBundle(ticketID string, b designs.Bundle) {
 		v.resetAnnotationsLocked(b.Annotations)
 	} else {
 		v.annotations = ParseAnnotations(b.Annotations)
+		v.notesChangedLocked()
 	}
 	v.renderLocked()
 }
@@ -710,6 +711,7 @@ func (v *DesignBoardView) act(ticket, verb string, call func(context.Context) er
 		v.busy = next.Running != nil
 		v.revalidatePickedLocked()
 		v.annotations = ParseAnnotations(next.Annotations)
+		v.notesChangedLocked()
 		v.renderLocked()
 	})
 }
@@ -753,6 +755,7 @@ func (v *DesignBoardView) applyBundleLocked(b designs.Bundle) {
 	v.bundle, v.state, v.busy = b, b.State, b.Running != nil
 	v.revalidatePickedLocked()
 	v.annotations = ParseAnnotations(b.Annotations)
+	v.notesChangedLocked()
 	v.renderLocked()
 }
 
@@ -1050,4 +1053,52 @@ func (v *DesignBoardView) applyReviseLabelLocked() {
 	if v.reviseBtn != nil {
 		v.reviseBtn.SetText(reviseLabel(v.openNoteCountLocked()))
 	}
+}
+
+// openNotes returns the design's open stored notes across every board,
+// ordered by the board tabs' order and then mark; Where is the board's
+// title (its id when the title is empty). UI thread only.
+func (v *DesignBoardView) openNotes() []NoteRow {
+	if v == nil || !v.has {
+		return nil
+	}
+	order := make([]string, 0, len(v.bundle.Boards))
+	for _, b := range v.bundle.Boards {
+		order = append(order, b.ID)
+	}
+	return openNoteRows(v.annotations, v.removing, order, func(r AnnotationRecord) string {
+		if bd := v.bundle.BoardByID(r.Scope.Alt); bd != nil {
+			if title := strings.TrimSpace(bd.Title); title != "" {
+				return title
+			}
+			return bd.ID
+		}
+		return r.Scope.Alt
+	})
+}
+
+// showNote selects alt's board tab, then opens mark's note box as a click
+// on the mark does. It returns false, changing nothing, when no open note
+// has that alt and mark. UI thread only.
+func (v *DesignBoardView) showNote(alt string, mark int) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.has || !v.noteEditableLocked() || !hasOpenNoteOn(v.annotations, v.removing, alt, mark) {
+		return false
+	}
+	if v.bundle.BoardByID(alt) == nil {
+		return false
+	}
+	if v.picked == alt && !v.briefOpen && v.note != nil && v.note.mark == mark {
+		return true
+	}
+	// An open box closes by the close rule before its board goes; the
+	// picked board's tab is then selected and its marks restored.
+	v.closeNoteLocked(true)
+	v.picked = alt
+	v.briefOpen = false
+	v.renderTabsLocked()
+	v.renderPickedLocked()
+	v.applyBusyLocked()
+	return v.openNoteLocked(mark)
 }

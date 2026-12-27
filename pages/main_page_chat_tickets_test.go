@@ -9,8 +9,8 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// A ticket title in either chat drawer (the designer's Chat1, the Designs
-// page's designs-chat) raises the Tickets page with that ticket open —
+// A ticket title in either chat (the designer's Chat1, the Designer's
+// New design tab's designs-chat) raises the Tickets page with that ticket open —
 // MainPage wires each panel's open requests.
 func TestMainPage_ChatDrawerLinkOpensTicket(t *testing.T) {
 	s := newTestShell(t)

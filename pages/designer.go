@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"context"
 
@@ -163,6 +164,24 @@ type Designer struct {
 	// (configure_data_schema.go). UI goroutine only.
 	schemaEditsBusy map[string]bool
 
+	// sideTabs is the right-hand strip (canvas-page-side-tabs). nil until
+	// populateSideTabs runs during Wire.
+	sideTabs *inputs.TabView
+	// notesList is the Notes tab's cards.NotesList index, resolved in
+	// populateSideTabs.
+	notesList *cards.NotesList
+	// notesPanel is the active design panel the Notes tab follows, and
+	// notesUnsub drops its notes-changed subscription when the active
+	// design changes. UI goroutine only.
+	notesPanel *cards.DesignTicketPanel
+	notesUnsub func()
+	// designTabs tracks the open design tabs by design id, in tab order;
+	// a tab's page is the *cards.DesignTicketPanel for the id.
+	designTabs map[string]*cards.DesignTicketPanel
+	// lastDesignPoll bounds how often an active running design tab is
+	// re-read. UI goroutine only.
+	lastDesignPoll time.Time
+
 	// uiQueue holds work handed back to the UI goroutine by postUI, run by
 	// drainUI from OnUpdate. uiMu guards it: postUI is called from other
 	// goroutines.
@@ -205,6 +224,7 @@ func NewDesigner() *Designer {
 	shippedVariants()
 	d := &Designer{BaseWidget: core.NewBaseWidget("designer")}
 	d.Build()
+	d.watchDesignsList()
 	d.OnUpdate = d.frame
 	return d
 }
@@ -427,12 +447,11 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status notify.Func) {
 			status.Info("preview", desktopOnly("Preview"))
 			return
 		}
-		path, err := d.PreviewPath()
-		if err != nil {
-			status.Error("preview", "Preview failed: "+err.Error())
-			return
+		path, done, err := d.previewPath()
+		if err == nil {
+			err = launchPreview(path, done)
 		}
-		if err := launchPreview(path); err != nil {
+		if err != nil {
 			status.Error("preview", "Preview failed: "+err.Error())
 			return
 		}
@@ -559,8 +578,8 @@ func (d *Designer) Save(status notify.Func) {
 		return
 	}
 	c.MarkSaved()
-	d.refreshCanvasDirtyTab(d.canvasTabs.Active())
-	status.Success(saveTopic+path, "Saved "+d.shownPath(path))
+	d.refreshDirtyTabs()
+	d.saySaved(path, status)
 }
 
 // SaveAs writes the active canvas's document to path and re-labels the
@@ -572,6 +591,13 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 		status.Info("save", "Nothing to save.")
 		return
 	}
+	if d.tabs != nil {
+		path = filepath.Clean(path)
+	}
+	if err := d.mayWrite(path); err != nil {
+		status.Error(saveTopic+path, "Not saved: "+err.Error()+".")
+		return
+	}
 	c.Path = path
 	if d.canvasTabs != nil {
 		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
@@ -581,8 +607,10 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 		return
 	}
 	c.MarkSaved()
-	if d.canvasTabs != nil {
-		d.refreshCanvasDirtyTab(d.canvasTabs.Active())
+	d.refreshDirtyTabs()
+	if d.tabs != nil {
+		d.saySaved(path, status)
+		return
 	}
 	status.Success(saveTopic+path, "Saved as "+d.shownPath(path))
 }
@@ -595,9 +623,19 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 		return 0, nil
 	}
 	stack := d.canvasTabs.Stack()
+	var order, sameFolder []int
 	for i := 0; i < stack.Count(); i++ {
-		c, _ := stack.PageAt(i).(*widgets.Canvas)
-		if c == nil || d.tabs != nil && !c.IsDirty() {
+		if c, _ := stack.PageAt(i).(*widgets.Canvas); c == nil {
+			continue
+		} else if d.tabs == nil || c.IsDirty() {
+			order = append(order, i)
+		} else {
+			sameFolder = append(sameFolder, i)
+		}
+	}
+	for n, i := range append(order, sameFolder...) {
+		c := stack.PageAt(i).(*widgets.Canvas)
+		if n >= len(order) && !d.variantsUnsaved(c) { // else no save so far wrote its variants
 			continue
 		}
 		path, err := d.nameCanvas(c, i)
@@ -609,7 +647,10 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 			continue
 		}
 		c.MarkSaved()
-		d.refreshCanvasDirtyTab(i)
+		d.refreshDirtyTabs()
+		if d.tabs != nil && d.tabs.onlyHere(path) {
+			d.saySaved(path, d.emitNote)
+		}
 		saved++
 	}
 	return saved, failures
@@ -628,7 +669,10 @@ func (d *Designer) Export(path string, status notify.Func) {
 		status.Error("export:"+path, "Export failed: "+err.Error())
 		return
 	}
-	if err := os.WriteFile(path, src, 0o644); err != nil {
+	if err = d.mayWrite(path); err == nil {
+		err = os.WriteFile(path, src, 0o644)
+	}
+	if err != nil {
 		status.Error("export:"+path, "Export write failed: "+err.Error())
 		return
 	}
@@ -671,29 +715,31 @@ func (d *Designer) Redo(status notify.Func) {
 	status.Clear("redo")
 }
 
-// PreviewPath returns a filesystem path the preview binary can read from.
+// previewPath returns a filesystem path the preview binary can read from.
 // When the active canvas is saved and clean, its real path is returned.
 // Otherwise the doc is serialised to a tempfile so the preview reflects
-// exactly what would be saved.
-func (d *Designer) PreviewPath() (string, error) {
+// exactly what would be saved. The caller calls done when nothing reads the
+// path any more.
+func (d *Designer) previewPath() (path string, done func(), err error) {
 	c := d.canvas
 	if c == nil {
-		return "", errors.New("no active canvas")
+		return "", nil, errors.New("no active canvas")
 	}
 	if c.Path != "" && !c.IsDirty() {
-		return c.Path, nil
+		return c.Path, func() {}, nil
 	}
 	// A folder of its own, as the variants go beside the page.
 	dir, err := os.MkdirTemp("", "garnish-preview-*")
 	if err != nil {
-		return "", fmt.Errorf("create temporary folder: %w", err)
+		return "", nil, fmt.Errorf("create temporary folder: %w", err)
 	}
+	done = func() { _ = os.RemoveAll(dir) }
 	tmpPath := filepath.Join(dir, "garnish-preview"+docExt)
 	if err := writeDoc(tmpPath, c.Doc(), d.registry); err != nil {
-		os.RemoveAll(dir)
-		return "", fmt.Errorf("save tempfile: %w", err)
+		done()
+		return "", nil, fmt.Errorf("save tempfile: %w", err)
 	}
-	return tmpPath, nil
+	return tmpPath, done, nil
 }
 
 // ActivePath returns the path of the active canvas's document, or "" if

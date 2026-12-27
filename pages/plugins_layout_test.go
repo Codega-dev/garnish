@@ -102,8 +102,13 @@ func checkPluginsRosterFills(t *testing.T, rail *inputs.AppShell, idx int, inset
 	if got, want := tb.X-slot.X, inset; got != want {
 		t.Errorf("roster sits %dpx in from the page's left edge, want one inset (%d)", got, want)
 	}
-	if got, want := tb.Y-slot.Y, inset; got != want {
-		t.Errorf("roster sits %dpx below the page's top edge, want one inset (%d)", got, want)
+	head := core.FindByID(rail.PageAt(idx), "pluginsHead").Base().Bounds()
+	requests := core.FindByID(rail.PageAt(idx), "accessRequestsBtn").Base().Bounds()
+	if got, want := requests.Y-slot.Y, inset; got != want {
+		t.Errorf("the page's head row sits %dpx below its top edge, want one inset (%d)", got, want)
+	}
+	if got, want := tb.Y-head.Bottom(), theme.Active().Tokens.Space(theme.GapUnitDefault); got != want {
+		t.Errorf("roster sits %dpx below the head row, want one gap (%d)", got, want)
 	}
 	if got, want := slot.Bottom()-tb.Bottom(), inset; got != want {
 		t.Errorf("roster stops %dpx short of the page's bottom edge, want one inset (%d): it must fill the height", got, want)

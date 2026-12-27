@@ -242,6 +242,7 @@ func NewPlugins() *Plugins {
 	// child widgets), so this never clobbers existing behaviour.
 	plugins.OnUpdate = plugins.drain
 	plugins.OnUnmount = plugins.unmount
+	plugins.OnAppear = plugins.refreshRequestCount
 	return plugins
 }
 

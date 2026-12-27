@@ -10,13 +10,24 @@ import (
 	"example.com/garnish/app/atomicfile"
 )
 
+// The pages of the app whose tabs have Edits.
+const (
+	InDesigner = ""
+	InFiles    = "files"
+	InWiki     = "wiki"
+)
+
 // Edits are what a page's tab held in no file when it had to go from the screen without
 // the person being asked, because their sign-in ended for example. They are part of the
 // person's copy: nobody else gets them, and the copy is kept while there are some.
 type Edits struct {
-	Project *string `json:"project"` // the folder of the page's project, nil for none
-	Page    string  `json:"page"`    // the page's file
-	New     bool    `json:"new"`     // the page never had a file: Page is only a name for it
+	In      string  `json:"in,omitempty"` // InDesigner, or where else the tab was
+	Project *string `json:"project"`      // the folder of the page's project, nil for none
+	Page    string  `json:"page"`         // the page's file
+	New     bool    `json:"new"`          // the page never had a file: Page is only a name for it
+	// Draft is the wiki's draft that the page is in. Outside the Designer Page is the
+	// document's path, and Base and Mine have the text of it only.
+	Draft string `json:"draft,omitempty"`
 	// Base are the files that the tab was loaded from, and Mine what its save would have
 	// made of them. All files are relative to the project's Dir.
 	Base map[string][]byte `json:"base"`

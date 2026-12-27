@@ -284,6 +284,77 @@ func TestServerNotices_SignOutClearsThem(t *testing.T) {
 	testwait.StaysDo(t, 100*time.Millisecond, "the toasts to stay cleared after sign-out", s.Update, none)
 }
 
+// On the desktop the shell stays when somebody else signs in, also with no frame in between
+// in which nobody was signed in. From then on nothing is asked for the person before, and
+// their name goes at once.
+func TestAnotherSignIn_NothingGoesOnForThePersonBefore(t *testing.T) {
+	theme.SetTheme(themes.Light())
+	g := newServerNoticesGQL(t, func() []map[string]any { return nil })
+	var mu sync.Mutex
+	asked := map[string]int{}
+	next := g.srv.Config.Handler
+	g.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.Header.Get("Authorization")]++
+		mu.Unlock()
+		next.ServeHTTP(w, r)
+	})
+	count := func(who string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return asked["Bearer "+who]
+	}
+	settings := appsettings.Settings{ServerURL: g.srv.URL, APIKey: "ann"}
+	seedTestSettings(t, settings)
+	s := newServerNoticesShell(t)
+	s.filesPage = core.FindByID(s, "files").(*Files)
+	s.filesPage.Wire(notify.Func(s.showNote))
+	s.voiceReqs, s.voiceStopped = make(chan func()), make(chan struct{}) // as in the app
+	t.Cleanup(func() { close(s.voiceStopped) })
+	names := map[string]chan string{"ann": make(chan string, 1), "bea": make(chan string, 1)}
+	s.barIdentityProbe = func(token string) string { return <-names[token] }
+	names["ann"] <- "Ann"
+	btn := avatarButtonOf(t, s)
+	testwait.UntilDo(t, 5*time.Second, "ann's name", s.Update, func() bool { return btn.Tooltip == "Signed in as Ann" })
+
+	settings.APIKey = "bea"
+	if err := appsettings.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	s.Update()
+	if btn.IsVisible() {
+		t.Errorf("the avatar says %q", btn.Tooltip)
+	}
+	was := count("ann")
+	s.serverNoticesSource.Reload()
+	testwait.UntilDo(t, 5*time.Second, "requests of bea", s.Update, func() bool { return count("bea") > 1 })
+	names["ann"] <- "Ann"
+	late := make(chan struct{})
+	go func() {
+		s.resolveBarIdentityAsync("ann") // an answer that comes late
+		close(late)
+	}()
+	testwait.UntilDo(t, 5*time.Second, "the late answer", s.Update, func() bool {
+		select {
+		case <-late:
+			return true
+		default:
+			return false
+		}
+	})
+	if btn.IsVisible() {
+		t.Errorf("the avatar says %q", btn.Tooltip)
+	}
+	names["bea"] <- "Bea"
+	testwait.UntilDo(t, 5*time.Second, "bea's name", s.Update, func() bool { return btn.Tooltip == "Signed in as Bea" })
+	if n := count("ann"); n != was {
+		t.Errorf("%d requests in the name of ann", n-was)
+	}
+	if got := s.filesPage.token; got != "bea" {
+		t.Errorf("the Files page reads as %q", got)
+	}
+}
+
 func TestServerNotices_UnreadableIsQuiet(t *testing.T) {
 	theme.SetTheme(themes.Light())
 	g := newServerNoticesGQL(t, func() []map[string]any { return nil })
