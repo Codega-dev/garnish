@@ -19,6 +19,7 @@ func (projectDialog *ProjectDialog) Build() {
 	project_dialog_title := inputs.NewLabel("project-dialog-title", "Create a New Project")
 	projectDialog.AddChild(project_dialog_title)
 	project_dialog_stepper := inputs.NewStepper("project-dialog-stepper")
+	project_dialog_stepper.SetStretch(1, 1)
 	ProjectStep := inputs.NewContainer("ProjectStep")
 	ProjectStep.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
 	project_dialog_subtitle := inputs.NewLabel("project-dialog-subtitle", "What are you building?")

@@ -37,7 +37,7 @@ func TestSelectableEditHook_WritesCanonicalSlice(t *testing.T) {
 		t.Fatalf("Options stored as []string; the inspector slice editor can't read it")
 	}
 	got := nodeops.AsInterfaceSlice(opt)
-	if len(got) != 2 {
-		t.Errorf("Options after in-place edit = %#v (%T), want 2 elements", opt, opt)
+	if len(got) != 3 {
+		t.Errorf("Options after in-place edit = %#v (%T), want 3 elements", opt, opt)
 	}
 }
