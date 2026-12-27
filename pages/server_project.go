@@ -1177,7 +1177,10 @@ func (p *ServerProject) showVersions() {
 		ed.SetFlavor(editors.PlainTextFlavor{})
 		ed.Reload(text)
 	}
-	p.dialog("server-files-dialog").Repaint()
+	if d := p.dialog("server-files-dialog"); d.IsOpen() {
+		d.Layout(d.Bounds()) // an open dialog does not make room for what appears in it
+		d.Repaint()
+	}
 }
 
 func versionText(file []byte, text string) string {

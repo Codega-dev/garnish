@@ -335,6 +335,11 @@ func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
 	w.server.button("server-ask-ok").TriggerClick()
 	w.bar("1 conflict")
 	w.until("the versions", func() bool { return w.server.filed.loaded })
+	for _, id := range []string{"server-files-view", "server-files-text"} {
+		if b := w.server.find(id).Bounds(); b.W < 100 || b.H < 20 {
+			t.Errorf("%s came after the dialog was open and has no room: %+v", id, b)
+		}
+	}
 	if text := string(w.server.filed.theirs); !strings.Contains(text, `"Theirs"`) || w.server.row().conflict != entryPage {
 		t.Errorf("shows %q of %q", text, w.server.row().conflict)
 	}
