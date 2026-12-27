@@ -44,8 +44,11 @@ type state struct {
 	Loaded bool `json:"loaded"`
 	// Hold is set when the draft went away: these changes (by fingerprint) wait
 	// for the person to go on, by editing or by Flush.
-	Hold  string                `json:"hold,omitempty"`
-	Files map[string]*fileState `json:"files"`
+	Hold string `json:"hold,omitempty"`
+	// MaybeSent says why Hold is set: it is not known whether there was a draft at all
+	// (ErrMaybeSent).
+	MaybeSent bool                  `json:"maybe_sent,omitempty"`
+	Files     map[string]*fileState `json:"files"`
 	// Main are the files the draft changed.
 	Main map[string]mainFile `json:"main,omitempty"`
 	// MainConflicts are what stopped the last Publish.

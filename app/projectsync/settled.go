@@ -19,6 +19,7 @@ var ErrNotCompared = errors.New("nobody could make sure that the server has ever
 // seen not to be there counts no longer (send.Absent).
 func (e *Engine) unsettled(c *changeSet) []FileNote {
 	why := map[string]string{}
+	asked := map[string]string{} // the version that was sent last
 	for p := range e.st.Removals {
 		why[p] = "publishing brought it back into the draft, and it has to be removed there again"
 	}
@@ -29,9 +30,15 @@ func (e *Engine) unsettled(c *changeSet) []FileNote {
 		for _, p := range s.paths() {
 			why[p] = "the server did not say whether it got the last change of it"
 		}
+		for p, f := range s.Files {
+			asked[p] = f.Version
+		}
 	}
 	for _, p := range c.waiting {
-		why[p] = c.why[p]
+		v, known := e.disk.version(p)
+		if sent, ok := asked[p]; !known || !ok || sent != v || c.why[p] != "" {
+			why[p] = c.why[p] // it has changed since, or something else keeps it back
+		}
 	}
 	out := make([]FileNote, 0, len(why))
 	for _, p := range sortedKeys(why) {
@@ -61,11 +68,19 @@ func (e *Engine) unsent() error {
 		if files[i].Why == "" {
 			files[i].Why = "it has just changed"
 			if e.st.Hold != "" {
-				files[i].Why = ErrDraftGone.Error()
+				files[i].Why = e.held().Error()
 			}
 		}
 	}
 	return &UnsentError{Files: files}
+}
+
+// held is why the changes are held (state.Hold).
+func (e *Engine) held() error {
+	if e.st.MaybeSent {
+		return ErrMaybeSent
+	}
+	return ErrDraftGone
 }
 
 // onlyHere is Unsent, of the folder as it was scanned last.

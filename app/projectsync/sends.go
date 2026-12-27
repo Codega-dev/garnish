@@ -22,6 +22,9 @@ type send struct {
 	// Head is a commit of the draft from before the send (of the main version for a new
 	// one).
 	Head string `json:"head"`
+	// Tip is set for a new draft: a commit that the main version's history told of before the
+	// send. That history leaves out Head when it is a merge that git does not list.
+	Tip string `json:"tip,omitempty"`
 	// Own: Head is known to be no commit of the main version, as the draft had changed
 	// something by then.
 	Own bool `json:"own,omitempty"`
@@ -44,6 +47,9 @@ type send struct {
 type sentFile struct {
 	Base    string `json:"base,omitempty"`
 	Version string `json:"version,omitempty"`
+	// Old: the server had this content in some file before the send, as with one that was
+	// renamed. That it has it proves nothing then.
+	Old bool `json:"old,omitempty"`
 	// Anew: what is here now did not come from this version. The file was lost and somebody
 	// made another one of the name (anew), or the server's took its place (replaced).
 	Anew bool `json:"anew,omitempty"`
@@ -58,6 +64,8 @@ const mostSends = 50
 //
 // **Ensures:** the state says so before the request does anything. The same request
 // asked again is one send with one id: only one of the tries can get through.
+// **On error:** nothing went out and nothing was noted. The server cannot be reached, or the
+// disk's.
 func (e *Engine) asked(ctx context.Context, s *send, message string) (string, error) {
 	i := slices.IndexFunc(e.st.Sends, func(o *send) bool {
 		return o.Draft == s.Draft && o.Head == s.Head && maps.Equal(o.Files, s.Files) &&
@@ -67,6 +75,16 @@ func (e *Engine) asked(ctx context.Context, s *send, message string) (string, er
 		o := e.st.Sends[i]
 		s.ID, o.was, o.Absent, o.Again = o.ID, o.Absent, false, true
 	} else {
+		if s.New {
+			h, err := e.cfg.Remote.Log(ctx, "", ".", 1)
+			var re *RemoteError
+			if err != nil && (!errors.As(err, &re) || errors.Is(err, ErrOffline)) {
+				return "", err
+			}
+			if len(h) > 0 {
+				s.Tip = h[0].ID
+			}
+		}
 		var b [4]byte
 		_, _ = rand.Read(b[:]) // never fails
 		s.ID = hex.EncodeToString(b[:])
@@ -129,6 +147,7 @@ const (
 	landedNot     landing = iota
 	landedYes             // the commit is there
 	landedUnknown         // nobody can tell any more
+	landedGone            // for a new draft: it was not published, and nothing tells that it was there
 )
 
 // logLimit is the most commits the plugin tells of in one answer.
@@ -144,6 +163,12 @@ const logLimit = 100
 // out what the draft had done. The plugin answers with the newest commits only. Where it
 // does not go back so far, the file's own history may still have the send; and a content
 // that the server has never seen did not get there. After that it is landedUnknown.
+//
+// A send that was to make a draft and is not in the main version's history, which goes back to
+// before it, was never published. (If the main version had the same change from elsewhere, git
+// leaves the published one out. Then it had no effect.) That is landedGone if it had no
+// content that was new to the server; else the content is there by now, so it seems that the
+// draft was discarded.
 //
 // Of the sends that were to make draft exactly one has, as nobody else knows its name. But
 // the state may not know of that one: a damaged state file is replaced by the one before,
@@ -179,13 +204,20 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 			out[i] = landedYes
 			continue
 		}
-		elsewhere := s.New && draft == ""
+		reached := func(id string) bool {
+			return id != "" && slices.ContainsFunc(all, func(c LoggedCommit) bool { return c.ID == id })
+		}
+		unpublished := s.New && draft == "" && (reached(s.Tip) || reached(s.Head))
+		if unpublished && !s.tells() {
+			out[i] = landedGone
+			continue
+		}
 		if s.Own && slices.ContainsFunc(all, func(c LoggedCommit) bool { return c.ID == s.Head }) {
 			continue
 		}
 		out[i] = landedUnknown
 		for n, p := range s.paths() {
-			if n == 3 {
+			if n == 3 || unpublished {
 				break
 			}
 			h, err := history(p)
@@ -206,12 +238,6 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 			if v := s.Files[p].Version; v != "" && (len(versions) < 5 || slices.Contains(makers, i)) {
 				versions = append(versions, v)
 			}
-		}
-		if len(versions) == 0 {
-			if elsewhere {
-				out[i] = landedNot // a known limit, see the package comment
-			}
-			continue
 		}
 		for len(versions) > 0 {
 			got, err := e.cfg.Remote.ReadMany(ctx, versions[:min(5, len(versions))])
@@ -247,6 +273,16 @@ func (e *Engine) landings(ctx context.Context, draft string, sends []*send) ([]l
 		}
 	}
 	return out, nil
+}
+
+// tells reports whether s had a content that the server did not have before.
+func (s *send) tells() bool {
+	for _, f := range s.Files {
+		if f.Version != "" && !f.Old {
+			return true
+		}
+	}
+	return false
 }
 
 // paths are the files the send's commit changes.
@@ -301,6 +337,9 @@ func (e *Engine) learnSends(ctx context.Context, draft, head string) error {
 
 // learnSend takes over what became of one send.
 func (e *Engine) learnSend(s *send, l landing) {
+	if l == landedGone {
+		l = landedNot // or it is gone again, for good
+	}
 	if l != landedNot {
 		e.st.Head = "" // to be compared anew
 	}

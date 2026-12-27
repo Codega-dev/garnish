@@ -503,6 +503,7 @@ func TestLine(t *testing.T) {
 		{open(projectsync.Status{Waiting: one}), "Sending…", Working},
 		{open(projectsync.Status{Waiting: one, Err: offline}), "1 change waiting", Warning},
 		{open(projectsync.Status{Err: offline}), "Main version", Calm},
+		{open(projectsync.Status{Waiting: one, Err: projectsync.ErrMaybeSent}), "1 change waiting", Warning},
 		{open(projectsync.Status{Waiting: one, Err: &projectsync.RemoteError{Kind: projectsync.ErrDenied}}), "Not allowed to save", Warning},
 		{open(projectsync.Status{Waiting: one, Conflicts: make([]projectsync.Conflict, 2)}), "2 conflicts", Warning},
 		{open(projectsync.Status{Missing: one}), "1 missing file", Warning},

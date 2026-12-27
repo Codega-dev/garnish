@@ -726,3 +726,28 @@ func TestStored_Hangs(t *testing.T) {
 
 // flushWait is how long app/serverproject waits for a Flush.
 const flushWait = 10 * time.Second
+
+// Each file that waits has its reason, where that is not simply a change to send.
+func TestStatus_WhyItWaits(t *testing.T) {
+	repo := newFakeRepo(map[string]string{"a": "a\n", "b": "b\n", "c": "c\n", "k": "k"})
+	ann := newClient(t, repo, "").open()
+	ann.write("k", "k2")
+	ann.flush()
+	ann.write("a", "a mistake\n")
+	ann.write("b", "b2\n")
+	ann.losing(lostAnswer)
+	_ = ann.e.Flush(bg)
+	ann.remote.err = &RemoteError{Op: "all", Kind: ErrOffline}
+	ann.write("a", "a\n")  // as it was
+	ann.write("c", "c2\n") // never sent
+	_ = ann.e.Flush(bg)
+	s := ann.e.Status()
+	if !slices.Equal(s.Waiting, []string{"a", "b", "c"}) {
+		t.Fatalf("waiting %v", s.Waiting)
+	}
+	for p, want := range map[string]string{"a": "did not say", "b": "did not say", "c": ""} {
+		if got := s.Why[p]; !strings.Contains(got, want) || want == "" && got != "" {
+			t.Errorf("%s waits because %q", p, got)
+		}
+	}
+}

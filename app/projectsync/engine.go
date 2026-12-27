@@ -122,6 +122,10 @@ var (
 	ErrClosed = errors.New("projectsync: closed")
 	// ErrNothingToPublish: there is no draft.
 	ErrNothingToPublish = errors.New("there is nothing to publish")
+	// ErrMaybeSent: a change that was to start a draft got no answer, there is no such draft,
+	// and nobody can tell whether it was published or discarded since, or never made. The
+	// changes are kept here; Flush sends them again.
+	ErrMaybeSent = errors.New("nobody can tell whether the server got it")
 	// ErrNoConflict: Resolve was asked for a file that is in no conflict.
 	ErrNoConflict = errors.New("projectsync: the file is in no conflict")
 	// ErrChangedAgain: what the person was shown is no longer how it is, so what

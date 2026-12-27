@@ -29,7 +29,7 @@ For whoever runs the omni server:
   and checks `expect_head` in `git.worktrees.delete`. With an older one projects open,
   save and publish, but discarding a draft is refused, because that plugin would delete
   whatever somebody else has added meanwhile. `git.log` has to be there as well. It is
-  asked only after a send that got no answer.
+  asked before the first change that makes a draft, and after a send that got no answer.
 - The role `git_reader` to open projects, `git_writer` to save, publish and discard.
 - After an update of omni, a group's git roles may still be the ones from before. People
   are then refused what is new (403, "Your account may not do this"), discarding for
@@ -66,7 +66,8 @@ What decides between keeping and erasing is a fresh look at the files of every p
 (`Engine.Unsent`, `projectsync.Unsent`), never the last status: that one is old while a
 call waits for a server that does not answer. If the look fails, or no listing of the draft
 came after the last change was sent (`projectsync.ErrNotCompared`), the copy is kept and the
-project counts as one change. A sign-out where all is well costs one listing. From that
+project counts as one change. Changes that are held (`ErrDraftGone`, `ErrMaybeSent`) are not
+sent by signing out: the person has not said yet whether they want them. A sign-out where all is well costs one listing. From that
 look on `Host.Exclusive` refuses what the page would still save (`ErrLeaving`). Signing in as
 somebody else goes the same way.
 

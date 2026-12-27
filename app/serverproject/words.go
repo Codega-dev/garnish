@@ -39,6 +39,8 @@ func Explain(err error) string {
 		return "Your account may not do this with the projects on this server. Ask whoever runs it for access to the git plugin."
 	case errors.Is(err, projectsync.ErrDraftGone):
 		return "Somebody published or discarded this draft. Your changes are kept here."
+	case errors.Is(err, projectsync.ErrMaybeSent):
+		return "The server did not answer, and nobody can tell whether it got your last changes. They are kept here. Send them again, or discard them if they are on the server already."
 	case errors.Is(err, projectsync.ErrOffline):
 		return "The server does not answer at the moment."
 	case errors.Is(err, projectsync.ErrRefused) && remote != nil:
@@ -139,6 +141,8 @@ func (s State) Line() Line {
 		return Line{Count(len(y.Missing), "missing file"), "They are gone from this browser, maybe by mistake. Say whether they are to be deleted.", Warning}
 	case errors.Is(y.Err, projectsync.ErrDraftGone):
 		return Line{"The draft is gone", Explain(y.Err), Warning}
+	case errors.Is(y.Err, projectsync.ErrMaybeSent):
+		return Line{waiting, Explain(y.Err), Warning}
 	case errors.Is(y.Err, projectsync.ErrDenied) && len(y.Waiting) > 0:
 		return Line{"Not allowed to save", "Your account may read this project but not change it. The changes stay in this browser.", Warning}
 	case y.Phase == projectsync.PhasePublishing:

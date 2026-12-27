@@ -57,18 +57,31 @@ that person chose so.
   leaves out what the draft did. But if one send was to make the draft, the draft is there and
   the server knows all the contents that were sent, that send landed. (The contents count
   because the state may be an older one, from a backup, that does not know of the send
-  that did make the draft.) If neither can be told, because the log was cut short, or the
-  draft is gone, a file that
+  that did make the draft.) If neither can be told, because the log was cut short, a file that
   differs from the server's is a conflict that says so (`Unsure`). A log that cannot be
   read is an error, and asked for again. Work without a connection makes no conflicts.
+- **An answer settles one try.** The same commit asked for again keeps its id, and only one of
+  the tries can get through. "Too late" or "denied" is about the last try: the one before may
+  be the reason, or arrive yet. So the send is kept (`send.Again`) and looked for as before,
+  and the files it was about are sent only to a draft that has not moved since the last look.
+  When a first send made the draft after all, the second makes another one, which is deleted
+  again. At most 50 sends are kept. The person is asked about the files of the oldest beyond that.
+- **A first send that is lost is sent again if that is harmless.** No draft of the name is
+  there: it never was, or it was published or discarded. Before such a send the engine
+  asks for the newest commit of the main version's log (`send.Tip`). If the log goes back to that
+  and does not have the send, it was not published. If the server also knows none of its
+  contents, or knew all of them before, as with a renamed file, nothing tells of a draft, and
+  the change goes out again. Else it is held, and `Status.Err` is `ErrMaybeSent`: nobody can
+  tell. The next `Flush` sends it.
 - **"Saved" is proven.** A file that is what it was before a lost answer may still differ
   from the draft: the draft has the mistake that was taken back. So one function,
   `unsettled`, says what is only here or may be: files that differ, conflicts, sends without
   an answer, and removals that are due. `Status`, `Flush`, `SwitchDraft` and both `Unsent`
-  ask it. A send that was looked for and is not there stops counting. Before `Flush` returns
+  ask it, and `Status.Why` has the reasons, for a screen. A send that was looked for and is not there stops counting. Before `Flush` returns
   nil and `SwitchDraft` leaves a draft, a listing from after the last send has shown that the
   draft is what is here (`state.Listed`). `Unsent` asks no server, so without such a listing it
-  answers `ErrNotCompared`. A project that was only loaded has one.
+  answers `ErrNotCompared`. A project that was only loaded has one. A file in the place of
+  one that was too large to load is a conflict, for a closed project too.
 - **A send may be several commits.** One message to the plugin holds 8 MiB,
   and it stages files one by one within 30 s, so a larger set of changes, or more
   than 200 files, goes in parts, in an order that leaves the draft
@@ -152,7 +165,8 @@ that person chose so.
 
 `go test ./app/projectsync` plays random histories: several people on shared
 drafts, saves at every moment of a call, lost and late requests, mistakes that are taken back
-before their answer comes, logs that are cut short, stops
+before their answer comes, commits that are asked for again while the first request is on its
+way, logs that are cut short, stops
 anywhere, files and folders of one name, somebody else's work between a question and its answer, ignored files, signing
 out the way `serverproject.Host` does it, a disk that cannot be read or goes back to an older
 moment. `TestRandomLosses` does it on machines that keep losing the folder and

@@ -195,7 +195,9 @@ func (e *Engine) level(p, v string) bool {
 
 // findNewDraft settles whether a draft whose creation was never answered exists,
 // and goes on in it if so. It may be gone again already: published, then the main version
-// has the send; or discarded, then its changes are held as in draftGone.
+// has the send. If it was not, and nothing tells that there was a draft at all, the changes are
+// sent again: they are this folder's alone, and go into a draft of their own once more. Else
+// they are held as in draftGone, and Status says with ErrMaybeSent that nobody can tell.
 func (e *Engine) findNewDraft(ctx context.Context) error {
 	if e.st.Draft != "" || e.st.NewDraft == "" {
 		return nil
@@ -222,7 +224,18 @@ func (e *Engine) newDraftGone(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var maybe []*send
+	if slices.Contains(found, landedUnknown) {
+		main, err := e.cfg.Remote.List(ctx, "", "go.")
+		if err != nil {
+			return err
+		}
+		for i, s := range sends {
+			if found[i] == landedUnknown && s.Head == main.Head && !s.tells() {
+				found[i] = landedGone // nothing was published since
+			}
+		}
+	}
+	maybe := false
 	for i, l := range found {
 		switch l {
 		case landedYes:
@@ -233,19 +246,16 @@ func (e *Engine) newDraftGone(ctx context.Context) error {
 			}
 			return e.pull(ctx, true) // what became of it since
 		case landedUnknown:
-			maybe = append(maybe, sends[i])
-		case landedNot:
+			maybe = true
+		case landedNot, landedGone:
 			sends[i].Absent = true
 		}
 	}
-	if len(maybe) == 0 {
+	if !maybe {
 		return e.save() // the name stays: the request may still arrive
 	}
-	held := !e.changes().fresh(e, maybe)
 	e.follow("")
-	if held {
-		e.st.Hold = holdAll
-	}
+	e.st.Hold, e.st.MaybeSent = holdAll, true
 	return e.save()
 }
 
@@ -255,7 +265,7 @@ func (e *Engine) newDraftGone(ctx context.Context) error {
 func (e *Engine) follow(draft string) {
 	e.st.Draft, e.st.NewDraft, e.st.Head, e.st.Listed, e.st.At, e.st.Hold = draft, "", "", "", "", ""
 	e.st.Main, e.st.MainConflicts = map[string]mainFile{}, map[string]*mainConflict{}
-	e.st.Sends = nil
+	e.st.Sends, e.st.MaybeSent = nil, false
 	e.server, e.seen = nil, ""
 }
 
@@ -333,7 +343,7 @@ func (e *Engine) draftGone(ctx context.Context, cause error) error {
 	published = published || slices.Contains(found, landedYes)
 	var maybe []*send
 	for i, s := range sends {
-		if found[i] == landedUnknown && !published {
+		if (found[i] == landedUnknown || found[i] == landedGone) && !published {
 			maybe = append(maybe, s) // it may have been discarded with the draft
 		} else {
 			e.learnSend(s, found[i])
@@ -843,7 +853,7 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 		if !slices.Contains(f.Sent, c.version) {
 			f.Sent = append(f.Sent[max(0, len(f.Sent)-20):], c.version)
 		}
-		s.Files[c.path] = sentFile{Base: c.base, Version: c.version}
+		s.Files[c.path] = sentFile{Base: c.base, Version: c.version, Old: c.version != "" && e.lists(c.version)}
 	}
 	var err error
 	if req.Message, err = e.asked(ctx, s, message(sent, of)); err != nil {
@@ -973,6 +983,16 @@ func (e *Engine) made(ctx context.Context, name string, ans CommitAnswer) (bool,
 	e.follow(ans.Draft)
 	e.server = server // the draft started from the main version
 	return true, nil
+}
+
+// lists reports whether some file of the server has content v.
+func (e *Engine) lists(v string) bool {
+	for _, f := range e.server {
+		if f.Version == v {
+			return true
+		}
+	}
+	return false
 }
 
 // tornSave is an answer of sendPart.

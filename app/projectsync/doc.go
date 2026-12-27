@@ -42,7 +42,8 @@
 // so a stop at any moment, and an answer that never came, are understood later.
 // **invariant:** a send without an answer is looked up by the id in its commit's subject
 // before anything is made of what the server has now. Whether it landed is known, or a
-// person is asked; it is never guessed.
+// person is asked; it is never guessed. An answer to one try settles that try only: a send
+// is forgotten when it is known what became of all of them.
 // **invariant:** that the server has everything is proven, not concluded from there being no
 // record of something else. Flush, SwitchDraft and Unsent say it only when nothing is
 // unsettled (a file, a send without an answer, a removal that is due, a question) and a
@@ -64,8 +65,11 @@
 // draft somebody else had made can then be looked for in vain, so the person is asked although
 // it landed. (Of a draft that was made here it is known if the server has the contents that
 // were sent, for nobody else could have made it.)
-// When the first commit of a new draft only removes files, and that draft is discarded before
-// its answer comes, the deletion counts as never sent. A request that reaches the server only
+// When the first commit of a new draft has no content that is new to the server (it renames,
+// copies or removes files), and that draft is discarded before its answer comes, the change
+// counts as never sent, and goes into another draft. When such a commit is carried out twice,
+// each time in a draft of its own, and the connection goes before the second one is deleted,
+// that draft is left over for somebody to discard. A request that reaches the server only
 // after the draft has gone on without it is no longer waited for: it counts as a change by
 // somebody else, and brings back here what the person had taken back meanwhile.
 package projectsync

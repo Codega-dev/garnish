@@ -336,10 +336,12 @@ func (h *Host) stored(ctx context.Context) error {
 }
 
 // send sends the open project's changes, unless they are held because the draft they
-// were in is gone: then it is up to the person to make a new one of them.
+// were in is gone, or nobody can tell whether there was one: then it is up to the person to
+// make a new one of them.
 func (h *Host) send(ctx context.Context) {
 	h.mu.Lock()
-	o, held := h.open, errors.Is(h.state.Sync.Err, projectsync.ErrDraftGone)
+	err := h.state.Sync.Err
+	o, held := h.open, errors.Is(err, projectsync.ErrDraftGone) || errors.Is(err, projectsync.ErrMaybeSent)
 	h.mu.Unlock()
 	if o == nil || held {
 		return

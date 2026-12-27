@@ -360,3 +360,60 @@ func TestSignOut_InThePlaceOfALargeFile(t *testing.T) {
 		}
 	}
 }
+
+// Ann copies a file, and the first request does not get through. There was no draft, so nobody
+// published or discarded it: signing out sends the copy when the server is there again.
+func TestSignOut_AfterALostFirstSend(t *testing.T) {
+	r := newRig(t).in("ann").openAt("a")
+	r.omni.Fail(func(op, _ string) (int, string, string) {
+		if op == "git.commit" {
+			return 502, "", ""
+		}
+		return 0, "", ""
+	})
+	r.must(os.WriteFile(filepath.Join(r.Dir("a"), "copy"), []byte("one\n"), 0o644))
+	for range 2 {
+		_ = r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) })
+		if s := r.State(); errors.Is(s.Sync.Err, projectsync.ErrDraftGone) || !strings.Contains(s.Line().Text, "1 change") {
+			t.Errorf("line %+v, %v", s.Line(), s.Sync.Err)
+		}
+	}
+	r.omni.Fail(nil)
+	kept, err := r.SignOut(bg, false)
+	if err != nil || kept.Any() || len(r.omni.Drafts()) != 1 || r.omni.Files(r.omni.Drafts()[0])["a/copy"] != "one\n" {
+		t.Errorf("kept %+v, %v, drafts %v", kept, err, r.omni.Drafts())
+	}
+}
+
+// Nobody can tell whether the change got there and was taken back since. Signing out does
+// not decide that: it is kept, and nothing says that there was a draft.
+func TestSignOut_WhenNobodyCanTell(t *testing.T) {
+	r := newRig(t).in("ann").openAt("a")
+	lost := true
+	r.omni.Fail(func(op, _ string) (int, string, string) {
+		if op == "git.log" {
+			return 403, "", ""
+		}
+		if op == "git.commit" && lost {
+			return 502, "", ""
+		}
+		return 0, "", ""
+	})
+	r.must(os.WriteFile(filepath.Join(r.Dir("a"), "copy"), []byte("one\n"), 0o644))
+	_ = r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) })
+	r.omni.Push("", map[string]string{"README.md": "other\n"})
+	lost = false
+	_ = r.Do(func(e *projectsync.Engine) error { return e.Pull(bg) })
+	s := r.State()
+	if !errors.Is(s.Sync.Err, projectsync.ErrMaybeSent) || s.Line().Tone != Warning || strings.Contains(s.Line().Why, "published") {
+		t.Errorf("line %+v, %v", s.Line(), s.Sync.Err)
+	}
+	if kept, err := r.SignOut(bg, false); err != nil || kept.Changes != 1 || len(r.omni.Drafts()) > 0 || len(r.shelf.erased) > 0 {
+		t.Errorf("kept %+v, %v, drafts %v", kept, err, r.omni.Drafts())
+	}
+	r.in("ann").openAt("a")
+	r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
+	if ds := r.omni.Drafts(); len(ds) != 1 || r.omni.Files(ds[0])["a/copy"] != "one\n" {
+		t.Errorf("drafts %v", ds)
+	}
+}

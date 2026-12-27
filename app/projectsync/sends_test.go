@@ -321,11 +321,15 @@ func TestLostAnswer_ThenTheDraftGoes(t *testing.T) {
 				switch {
 				case tc.asked:
 					if s := w.ann.e.Status(); err == nil || s.Saved() || w.repo.files("")["n"] != "" || len(w.repo.drafts) > 0 ||
-						len(s.Conflicts) == 0 && !errors.Is(s.Err, ErrDraftGone) {
+						len(s.Conflicts) == 0 && !errors.Is(s.Err, ErrDraftGone) && !errors.Is(s.Err, ErrMaybeSent) {
 						t.Fatalf("Flush = %v, %+v, drafts %v", err, s, w.repo.ids())
 					}
 				case tc.held:
-					if !errors.Is(w.ann.e.Status().Err, ErrDraftGone) || w.ann.files()["n"] != "new\n" || len(w.repo.drafts) > 0 {
+					want := ErrDraftGone
+					if firstSend {
+						want = ErrMaybeSent // she never heard of a draft
+					}
+					if !errors.Is(w.ann.e.Status().Err, want) || w.ann.files()["n"] != "new\n" || len(w.repo.drafts) > 0 {
 						t.Fatalf("Flush = %v, %+v, drafts %v", err, w.ann.e.Status(), w.repo.ids())
 					}
 					w.ann.flush() // she wants it

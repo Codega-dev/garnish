@@ -48,6 +48,9 @@ type Status struct {
 	// have: also one that is what it was before a send whose answer did not come, and one
 	// that is still to be removed from the draft after a merge.
 	Waiting []string
+	// Why has the reason of a file in Waiting, by path, unless it is only that it has changed
+	// and was not sent yet.
+	Why map[string]string
 	// Conflicts wait for the person's choice, by path.
 	Conflicts []Conflict
 	// Missing are files that disappeared from the folder and are not deleted on
@@ -69,7 +72,8 @@ type Status struct {
 	// Err is why the server could not be reached or refused, nil when all is
 	// well; test it with errors.Is against the errors of Remote. ErrDraftGone
 	// says that the draft was published or discarded by somebody else and its
-	// changes are kept here. Retry is when the next try is made, zero for none.
+	// changes are kept here, ErrMaybeSent that nobody knows whether there was one. Flush
+	// goes on in both cases. Retry is when the next try is made, zero for none.
 	Err   error
 	Retry time.Time
 
@@ -170,21 +174,29 @@ func (e *Engine) OnFiles(fn func([]FileChange)) (stop func()) {
 // tell publishes the state as it is now.
 func (e *Engine) tell(ph Phase) {
 	c := e.changes()
+	held := e.st.Hold == holdAll || e.st.Hold != "" && e.st.Hold == c.fingerprint()
 	var waiting []string
+	why := map[string]string{}
 	for _, f := range e.unsettled(c) {
 		waiting = append(waiting, f.Path)
+		if f.Why == "" && held {
+			f.Why = e.held().Error()
+		}
+		if f.Why != "" {
+			why[f.Path] = f.Why
+		}
 	}
 	s := Status{
-		Phase: ph, Draft: e.st.Draft, Waiting: waiting, Missing: c.missing,
+		Phase: ph, Draft: e.st.Draft, Waiting: waiting, Why: why, Missing: c.missing,
 		Unsendable: c.unsendable, Ignored: c.ignored, Err: e.lastErr, Retry: e.retry,
 		NotLoaded: append([]FileNote(nil), e.skipped...),
 		Loaded:    e.loaded, ToLoad: e.toLoad,
 		sendable: len(c.send) + e.owes(), unsettled: e.disk.unsettled(), behind: e.st.Head == "",
 	}
-	if e.st.Hold == holdAll || e.st.Hold != "" && e.st.Hold == c.fingerprint() {
+	if held {
 		s.sendable = 0
 		if s.Err == nil {
-			s.Err = ErrDraftGone
+			s.Err = e.held()
 		}
 	}
 	for _, p := range sortedKeys(e.blocked) {
