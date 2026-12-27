@@ -224,7 +224,7 @@ func TestSignOut_AfterAnUndo(t *testing.T) {
 		if back {
 			r.omni.Fail(nil)
 		}
-		kept, err := r.SignOut(soon(t), false)
+		kept, err := r.SignOut(bg, false) // the server answers at once, if only with an error
 		if err != nil {
 			t.Fatal(err)
 		}
