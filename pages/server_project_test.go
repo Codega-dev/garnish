@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/app/serverproject"
 	"example.com/garnish/app/session"
@@ -34,7 +35,9 @@ type web struct {
 	omni    *fakeomni.Server
 	unsaved bool
 	noStore atomic.Bool // the browser does not store files, as in a private window
-	d       *Designer
+	// otherTab: another tab of the browser has the copy
+	otherTab atomic.Bool
+	d        *Designer
 }
 
 func newWeb(t *testing.T) *web {
@@ -90,21 +93,23 @@ func newWeb(t *testing.T) *web {
 // storage keeps each person's files in a folder beside root.
 func (w *web) storage(root string) serverproject.Storage {
 	who := ""
-	nothing := func(context.Context) error { return nil }
 	return serverproject.Storage{Root: root,
 		Mount: func(_ context.Context, user string) error {
+			if w.otherTab.Load() {
+				return projectfs.ErrOtherTab
+			}
 			who = user
 			_ = os.Remove(root)
 			if os.Rename(root+" "+who, root) != nil {
-				return os.MkdirAll(root, 0o755)
+				return errorsOf(os.MkdirAll(root, 0o755), os.Chdir(root))
 			}
-			return nil
+			return os.Chdir(root) // on a disk it went along with the old folder
 		},
 		Unmount: func(context.Context) error {
-			return errorsOf(os.Rename(root, root+" "+who), os.Mkdir(root, 0o755))
+			return errorsOf(os.Rename(root, root+" "+who), os.Mkdir(root, 0o755), os.Chdir(root))
 		},
-		Erase: func(ctx context.Context) error {
-			return errorsOf(nothing(ctx), os.RemoveAll(root), os.Mkdir(root, 0o755))
+		Erase: func(context.Context) error {
+			return errorsOf(os.RemoveAll(root), os.Mkdir(root, 0o755), os.Chdir(root))
 		},
 		SetUnsent: func(bool) {}, Persistent: func() bool { return !w.noStore.Load() },
 		LastError: func() error { return nil }, OnStatus: func(func()) func() { return func() {} }}

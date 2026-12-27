@@ -167,7 +167,8 @@ type Engine struct {
 
 	poke      chan struct{}
 	refresh   chan struct{}
-	partFiles int // the constant, less in some tests
+	partFiles int   // the constant, less in some tests
+	partSize  int64 // Config.MaxSend, less once the server took less
 	noted     noted
 	visible   chan bool
 	pub       publisher
@@ -259,7 +260,7 @@ func openFolder(cfg Config) (*Engine, error) {
 	e := &Engine{
 		cfg: cfg, op: make(chan struct{}, 1), poke: make(chan struct{}, 1), refresh: make(chan struct{}, 1), visible: make(chan bool, 1),
 		blocked: map[string]string{}, refused: map[string]string{}, file: stateFile{path: cfg.State},
-		partFiles: partFiles, disk: newDisk(cfg.Root, scope{cfg.Project}, cfg.Settle, cfg.Swap),
+		partFiles: partFiles, partSize: cfg.MaxSend, disk: newDisk(cfg.Root, scope{cfg.Project}, cfg.Settle, cfg.Swap),
 	}
 	e.ctx, e.stop = context.WithCancel(context.Background())
 	if cfg.OnStatus != nil {
@@ -393,7 +394,7 @@ func (e *Engine) note(err error) {
 	}
 	e.lastErr = err
 	switch {
-	case errors.Is(err, ErrSignedOut), errors.Is(err, ErrDenied), errors.Is(err, ErrTooOld):
+	case errors.Is(err, ErrSignedOut), errors.Is(err, ErrDenied), errors.Is(err, ErrTooOld), errors.Is(err, ErrTooLarge):
 		e.wait = e.cfg.RetryMax
 	default:
 		e.wait = min(max(e.wait*2, e.cfg.RetryMin), e.cfg.RetryMax)

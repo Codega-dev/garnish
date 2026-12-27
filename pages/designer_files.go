@@ -11,6 +11,7 @@ import (
 
 	"example.com/garnish/app/atomicfile"
 	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectsync"
@@ -113,26 +114,39 @@ type tabFiles struct {
 	// variants is, by folder, the file that the catalog's variants of it came from. All
 	// tabs of the folder share those.
 	variants map[string]pageFiles
+	builtin  map[string]bool // the variants without an owner that are the app's own
 
 	mu   sync.Mutex
 	busy map[string]bool // the files that a tab with unsaved edits will write
 }
 
 func newTabFiles(step func(func() error) error, clash func(*widgets.Canvas, *clashError)) *tabFiles {
-	return &tabFiles{step: step, clash: clash, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}}
+	t := &tabFiles{step: step, clash: clash, loaded: map[*widgets.Canvas]pageFiles{}, variants: map[string]pageFiles{}, builtin: map[string]bool{}}
+	for _, v := range catalog.CustomVariants() {
+		t.builtin[v.Base+"/"+v.Name] = v.Owner == ""
+	}
+	return t
 }
 
-// opened takes note of a tab that has just been loaded or saved.
-func (t *tabFiles) opened(c *widgets.Canvas) {
+// opened takes note of a tab that has just been loaded or saved. variants says that the
+// catalog has the folder's variants from the file as it is, or that they were saved to it.
+func (t *tabFiles) opened(c *widgets.Canvas, variants bool) {
 	if c.Path == "" {
 		return
 	}
 	now := readPageFiles(c.Path)
-	v := filepath.Join(filepath.Dir(c.Path), variantio.FileName)
 	t.loaded[c] = now
-	t.variants[filepath.Dir(c.Path)] = pageFiles{}
-	if b, ok := now[v]; ok {
-		t.variants[filepath.Dir(c.Path)][v] = b
+	if variants {
+		t.fromFile(filepath.Dir(c.Path), now)
+	}
+}
+
+// fromFile notes that the variants of dir come from the file among files.
+func (t *tabFiles) fromFile(dir string, files pageFiles) {
+	t.variants[dir] = pageFiles{}
+	v := filepath.Join(dir, variantio.FileName)
+	if b, ok := files[v]; ok {
+		t.variants[dir][v] = b
 	}
 }
 
@@ -285,14 +299,20 @@ func (d *Designer) nameCanvas(c *widgets.Canvas, tab int) (string, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return path, err
 		}
-		path = filepath.Join(dir, path)
-		for i := 2; exists(path); i++ {
-			path = filepath.Join(dir, fmt.Sprintf("untitled_%d%s", i, docExt))
-		}
+		path = freeName(dir)
 	}
 	c.Path = path
 	d.canvasTabs.SetTabLabel(tab, canvasTabLabel(path))
 	return path, nil
+}
+
+// freeName is the default name of a page in dir, with a number if there is such a file.
+func freeName(dir string) string {
+	path := filepath.Join(dir, "untitled"+docExt)
+	for i := 2; exists(path); i++ {
+		path = filepath.Join(dir, fmt.Sprintf("untitled_%d%s", i, docExt))
+	}
+	return path
 }
 
 func exists(path string) bool {
@@ -321,43 +341,58 @@ func (d *Designer) writeServerCanvas(c *widgets.Canvas, path string, mine bool) 
 	if merged {
 		return d.reloadCanvas(c)
 	}
-	d.tabs.opened(c)
+	d.tabs.opened(c, true)
 	return nil
 }
 
 // reloadCanvas shows c's file as it is on the disk now.
 func (d *Designer) reloadCanvas(c *widgets.Canvas) error {
-	return d.tabs.step(func() error {
-		if !d.othersDirty(c) {
-			// The variants of the folder come anew, without those that went.
-			catalog.UnregisterOwner(projectOwner(filepath.Dir(c.Path)))
-		}
-		doc, err := openDoc(c.Path, d.registry)
-		if err != nil {
-			return err
-		}
-		c.Reload(doc)
-		d.tabs.opened(c)
-		d.eachCanvas(func(i int, tab *widgets.Canvas) {
-			if tab == c {
-				d.refreshCanvasDirtyTab(i)
-			}
-		})
-		if c == d.canvas {
-			d.activateCanvasTab(d.canvasTabs.Active())
-		}
-		return nil
-	})
+	return d.tabs.step(func() error { return d.reloadPage(c) })
 }
 
-// othersDirty reports whether another tab of c's folder has edits, which may be of the
-// variants they share.
-func (d *Designer) othersDirty(c *widgets.Canvas) bool {
-	yes := false
+// reloadPage is reloadCanvas within a step.
+func (d *Designer) reloadPage(c *widgets.Canvas) error {
+	doc, variants, err := d.readPage(c, c.Path)
+	if err != nil {
+		return err
+	}
+	c.Reload(doc)
+	d.tabs.opened(c, variants)
+	d.refreshCanvasDirtyTab(d.canvasIndex(c))
+	if c == d.canvas {
+		d.activateCanvasTab(d.canvasTabs.Active())
+	}
+	return nil
+}
+
+// readPage loads the page at path for the tab c, nil for a new one. The catalog gets the
+// variants of its folder as the file has them. But when another tab there has edits, they
+// may be of the variants, which all tabs share: then those stay, and variants is false.
+func (d *Designer) readPage(c *widgets.Canvas, path string) (doc *models.Document, variants bool, err error) {
+	if d.tabs == nil {
+		doc, err = openDoc(path, d.registry)
+		return doc, true, err
+	}
+	variants = true
+	dir := filepath.Dir(path)
 	d.eachCanvas(func(_ int, other *widgets.Canvas) {
-		yes = yes || other != c && other.IsDirty() && filepath.Dir(other.Path) == filepath.Dir(c.Path)
+		variants = variants && (other == c || !other.IsDirty() || other.Path != "" && filepath.Dir(other.Path) != dir)
 	})
-	return yes
+	before := append(d.tabs.newVariants(), catalog.OwnerVariants(projectOwner(dir))...)
+	catalog.UnregisterOwner(projectOwner(dir)) // else those stay that are not in the file any more
+	doc, err = openDoc(path, d.registry)
+	if !variants || err != nil {
+		catalog.UnregisterOwner(projectOwner(dir))
+		_ = variantio.RegisterAll(before)
+	}
+	return doc, variants, err
+}
+
+// newVariants are those that the person made, before they come from a file.
+func (t *tabFiles) newVariants() []catalog.Variant {
+	return slices.DeleteFunc(catalog.CustomVariants(), func(v catalog.Variant) bool {
+		return v.Owner != "" || t.builtin[v.Base+"/"+v.Name]
+	})
 }
 
 // filesChanged brings the tabs, the explorer and the palette up to date after somebody
@@ -438,9 +473,17 @@ func (d *Designer) closeSavedCanvases() {
 	})
 }
 
-// closeProject leaves the Designer with no project and no tabs.
+// closeProject leaves the Designer with no project, no tabs and no variants of theirs.
 func (d *Designer) closeProject() {
 	d.closeAllCanvases()
+	if d.openAlert != nil {
+		d.openAlert.Hide()
+	}
+	catalog.UnregisterOwner(projectOwner(loadedVariantsDir))
+	loadedVariantsDir = ""
+	for _, v := range d.tabs.newVariants() {
+		catalog.UnregisterVariant(v.Base, v.Name)
+	}
 	d.projectRoot = ""
 	if fe, ok := core.FindByID(d, "file-explorer").(*files.FileExplorer); ok {
 		fe.SetVisible(false)

@@ -39,12 +39,16 @@ func Explain(err error) string {
 		return "The server does not answer at the moment."
 	case errors.Is(err, projectsync.ErrRefused) && remote != nil:
 		return "The server refused: " + remote.Message
+	case errors.Is(err, projectsync.ErrTooLarge):
+		return "The change is larger than this server takes at once."
 	case errors.Is(err, projectsync.ErrNothingToPublish):
 		return "There is nothing to publish."
 	case errors.Is(err, projectsync.ErrNoConflict):
 		return "This conflict is settled already."
 	case errors.Is(err, ErrExists):
 		return "The repository has a folder of this name already. Choose another name."
+	case errors.Is(err, ErrNotKept):
+		return "This tab still has changes of whoever was signed in before, because the browser does not store them. They have to sign in again. Closing the tab loses the changes."
 	case errors.Is(err, ErrNoCopy):
 		return "This browser has no place for projects at the moment."
 	case errors.Is(err, context.DeadlineExceeded):

@@ -258,8 +258,8 @@ func (s real) testLimits() {
 		if err != nil && wire < 8*mib {
 			s.t.Errorf("MaxSend may be too large: %v", err)
 		}
-		if err != nil && !errors.Is(err, ErrOffline) && !errors.Is(err, ErrRefused) {
-			s.t.Errorf("the kind of %v", err)
+		if took := time.Since(began); err != nil && (!errors.Is(err, ErrTooLarge) || took > 10*time.Second) {
+			s.t.Errorf("not told at once that it is too large, but after %v: %v", took, err)
 		}
 	}
 	if draft != "" {

@@ -625,7 +625,7 @@ func (e *Engine) sendAll(ctx context.Context) error {
 		if len(c.send) == 0 {
 			break
 		}
-		status, err := e.sendPart(ctx, firstPart(c.send, e.cfg.MaxSend, e.partFiles), len(c.send), refused < 3, torn < 5)
+		status, err := e.sendPart(ctx, firstPart(c.send, e.partSize, e.partFiles), len(c.send), refused < 3, torn < 5)
 		if errors.Is(err, ErrDraftGone) {
 			err = e.draftGone(ctx, err)
 		}
@@ -713,6 +713,10 @@ func (e *Engine) sendPart(ctx context.Context, part []change, of int, exact, who
 	if errors.Is(err, ErrRefused) && e.setAside(sent, err) {
 		return Committed, nil
 	}
+	if errors.Is(err, ErrTooLarge) {
+		e.sendLess(sent)
+		return Committed, nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -791,6 +795,20 @@ func (e *Engine) readPart(req *CommitRequest, part []change) (sent []change) {
 		sent = append(sent, c)
 	}
 	return sent
+}
+
+// sendLess learns from ErrTooLarge: half as much from now on, and a file that is
+// too large by itself waits until it is another one.
+func (e *Engine) sendLess(sent []change) {
+	if len(sent) == 1 {
+		e.refused[sent[0].path+" "+sent[0].version] = "it is too large to send"
+		return
+	}
+	size := int64(0)
+	for _, c := range sent {
+		size += wireSize(c)
+	}
+	e.partSize = size / 2
 }
 
 // setAside handles a refusal that is about single files, so that they do not

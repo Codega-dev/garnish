@@ -24,6 +24,7 @@ type fakeRepo struct {
 	born    map[string]int // when a draft was made; their names are random
 	budget  int            // bytes one ReadMany answers
 	tooBig  int            // files above this are TooLarge in ReadMany
+	most    int            // bytes of content one Commit takes, 0 for any number
 	calls   map[string]int // by method
 	norm    func(path string, b []byte) []byte
 }
@@ -199,6 +200,13 @@ func (r *fakeRepo) readMany(versions []string) (Contents, error) {
 }
 
 func (r *fakeRepo) doCommit(req CommitRequest) (CommitAnswer, error) {
+	size := 0
+	for _, op := range req.Ops {
+		size += len(op.Content)
+	}
+	if r.most > 0 && size > r.most {
+		return CommitAnswer{}, &RemoteError{Op: "commit", Kind: ErrTooLarge}
+	}
 	draft := req.Draft
 	h, err := r.head(draft)
 	if err != nil {

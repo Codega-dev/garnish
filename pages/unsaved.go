@@ -222,9 +222,11 @@ func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 	dlg.Show(pickerBounds(s))
 }
 
-// confirmCloseCanvasTab prompts for a dirty canvas tab: Save writes the tab
-// then closes it, Discard closes without writing, Cancel keeps the tab.
-func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
+// confirmCloseCanvasTab prompts for the dirty canvas tab c: Save writes the tab
+// then closes it, Discard closes without writing, Cancel keeps the tab. Other tabs
+// may close while it asks, so it looks for c's place when the answer comes.
+func (d *Designer) confirmCloseCanvasTab(c *widgets.Canvas) {
+	label := canvasTabLabel(c.Path)
 	dlg := dialogs.NewDialog("canvas-close-confirm")
 	dlg.Title = "Close without saving?"
 	dlg.SetParent(d)
@@ -241,25 +243,23 @@ func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
 	discard.SetVariant(theme.ButtonText)
 	discard.SubscribeClicked(func() {
 		dlg.Close()
-		d.removeCanvasTab(idx)
+		d.removeCanvas(c)
 	})
 
 	save := inputs.NewButton("canvas-close-save", "Save")
 	save.SetVariant(theme.ButtonFilled)
 	save.SubscribeClicked(func() {
-		if err := d.saveCanvasAt(idx); err != nil {
+		if err := d.saveCanvasAt(d.canvasIndex(c)); err != nil {
 			body.SetText("Save failed: " + err.Error())
 			topic := "save"
-			if d.canvasTabs != nil {
-				if c, ok := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); ok && c.Path != "" {
-					topic = "save:" + c.Path
-				}
+			if c.Path != "" {
+				topic = "save:" + c.Path
 			}
 			d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
 			return
 		}
 		dlg.Close()
-		d.removeCanvasTab(idx)
+		d.removeCanvas(c)
 	})
 
 	dlg.AddAction(cancel)

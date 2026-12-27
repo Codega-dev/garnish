@@ -71,6 +71,10 @@ func remoteError(op string, err error) error {
 		e.Kind = ErrDenied
 	case se.Code != "" && (strings.Contains(se.Message, "unknown worktree") || strings.Contains(se.Message, "unknown draft")):
 		e.Kind = ErrDraftGone
+	case se.Code == "REQUEST_TOO_LARGE" || se.Status == http.StatusRequestEntityTooLarge:
+		e.Kind = ErrTooLarge
+	case se.Code == "PLUGIN_DISCONNECTED", se.Code == "REPLY_TOO_LARGE" && (op == "git.commit" || op == "git.publish"):
+		// The handler may have run.
 	case se.Code != "" || se.Status/100 == 4:
 		e.Kind = ErrRefused
 	}

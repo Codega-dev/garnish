@@ -158,6 +158,10 @@ func TestHTTPRemote(t *testing.T) {
 		{502, coded("NOT_ALLOWED", "no"), ErrDenied},
 		{502, coded("HANDLER_ERROR", `gitrepo: unknown worktree "x"`), ErrDraftGone},
 		{502, coded("HANDLER_ERROR", "write a: is a directory"), ErrRefused},
+		{502, coded("PLUGIN_DISCONNECTED", "the plugin went away"), ErrOffline},
+		{502, coded("REQUEST_TOO_LARGE", "over 8 MiB"), ErrTooLarge},
+		{413, "too large", ErrTooLarge},
+		{502, coded("REPLY_TOO_LARGE", "over 16 MiB"), ErrRefused},
 		{502, "<html>bad gateway</html>", ErrOffline},
 		{503, `no plugin registered for "git.ls"`, ErrOffline},
 		{504, "late", ErrOffline},
@@ -168,6 +172,12 @@ func TestHTTPRemote(t *testing.T) {
 		if _, err := r.List(bg, "x", ""); !errors.Is(err, tc.want) {
 			t.Errorf("%d %v: %v, want %v", tc.status, tc.body, err, tc.want)
 		}
+	}
+
+	// A commit whose answer got lost on the way was carried out.
+	handle = func(string, map[string]any) (int, any) { return 502, coded("REPLY_TOO_LARGE", "over 16 MiB") }
+	if _, err := r.Commit(bg, CommitRequest{Draft: "d"}); !errors.Is(err, ErrOffline) {
+		t.Errorf("a commit without its answer: %v", err)
 	}
 
 	hello, bye := Version([]byte("hello")), Version([]byte("bye"))

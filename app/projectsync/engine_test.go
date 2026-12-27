@@ -1044,6 +1044,32 @@ func TestLargeFiles(t *testing.T) {
 	}
 }
 
+// A server that takes less than MaxSend gets less, and is not asked again and again
+// for what it can never take.
+func TestServerTakesLess(t *testing.T) {
+	repo := newFakeRepo(one("z", "z"))
+	repo.most = 1000
+	c := newClient(t, repo, "").open()
+	for _, p := range []string{"1", "2", "3", "4", "5"} {
+		c.write(p, strings.Repeat(p, 400))
+	}
+	c.write("huge", strings.Repeat("x", 1001))
+	var unsent *UnsentError
+	if err := c.e.Flush(bg); !errors.As(err, &unsent) || len(unsent.Files) != 1 || unsent.Files[0].Path != "huge" {
+		t.Fatalf("Flush = %v", err)
+	}
+	if n := len(repo.files(onlyDraft(t, repo))); n != 6 {
+		t.Errorf("%d files in the draft", n)
+	}
+	calls := repo.calls["Commit"]
+	_ = c.e.do(bg, PhaseSending, c.e.sendAll) // as Run does; Flush is the person's wish to try again
+	if u := c.e.Status().Unsendable; repo.calls["Commit"] != calls || len(u) != 1 || u[0].Path != "huge" {
+		t.Errorf("sent again; Unsendable = %v", u)
+	}
+	c.write("huge", "small now")
+	c.flush()
+}
+
 func TestManyFiles(t *testing.T) {
 	repo := newFakeRepo(one("a", "a"))
 	c := newClient(t, repo, "").open()

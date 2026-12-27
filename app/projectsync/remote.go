@@ -21,6 +21,9 @@ var (
 	ErrDraftGone = errors.New("the draft no longer exists")
 	// ErrRefused: the server understood and said no; the message says why.
 	ErrRefused = errors.New("the server refused")
+	// ErrTooLarge: the request has more bytes than the server takes. Nothing was
+	// carried out, and it is no use to send the same again.
+	ErrTooLarge = errors.New("that is more than the server takes at once")
 )
 
 // RemoteError is a failed call: what was asked, the kind (one of the errors

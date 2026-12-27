@@ -100,5 +100,8 @@ It differs from what was planned:
   `Engine.Exclusive`, and a commit takes all files of such a save or none.
 - A save compares with what the tab was loaded from, and merges itself. `Busy` alone left
   an instant in which a save took back what others wrote.
+- A sign-in can end without a question: the server answers 401, or another tab signs out.
+  Edits that are in no file are then kept in the person's copy, and come back as
+  edits. The shell stays on a 401; the desktop builds a new one.
 - Only canvas tabs show files of the project. The Files page edits the server's
   page store, as it did, so there are no code editor tabs to reload.

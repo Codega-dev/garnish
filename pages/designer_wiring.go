@@ -806,10 +806,11 @@ func (d *Designer) OpenCanvasTab(path string) {
 		}
 	}
 	var doc *models.Document
+	variants := false
 	if path == "" {
 		doc = models.New()
 	} else {
-		dd, err := openDoc(path, d.registry)
+		dd, fresh, err := d.readPage(nil, path)
 		if err != nil {
 			d.statusChanged.Publish(notify.Note{Topic: openTopic + path, Kind: notify.Error, Text: "Open failed: " + err.Error()})
 			if d.openAlert != nil {
@@ -817,7 +818,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 			}
 			return
 		}
-		doc = dd
+		doc, variants = dd, fresh
 	}
 	idx := d.canvasTabs.Stack().Count()
 	// c must be declared before the closure so the closure can capture it by
@@ -845,7 +846,7 @@ func (d *Designer) OpenCanvasTab(path string) {
 	})
 	c.Path = path
 	if d.tabs != nil {
-		d.tabs.opened(c)
+		d.tabs.opened(c, variants)
 	}
 	// The Theme page's colors/labels/sizes are applied at runtime by
 	// NewThemePage.populate; the designer builds nodes from the doc instead, so
@@ -1176,10 +1177,28 @@ func (d *Designer) closeCanvasTab(idx int) {
 		return
 	}
 	if c, _ := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); c != nil && c.IsDirty() {
-		d.confirmCloseCanvasTab(idx, canvasTabLabel(c.Path))
+		d.confirmCloseCanvasTab(c)
 		return
 	}
 	d.removeCanvasTab(idx)
+}
+
+// canvasIndex is the place of c's tab, -1 when it is closed.
+func (d *Designer) canvasIndex(c *widgets.Canvas) int {
+	at := -1
+	d.eachCanvas(func(i int, tab *widgets.Canvas) {
+		if tab == c {
+			at = i
+		}
+	})
+	return at
+}
+
+// removeCanvas is removeCanvasTab for c's tab, if it is still there.
+func (d *Designer) removeCanvas(c *widgets.Canvas) {
+	if i := d.canvasIndex(c); i >= 0 {
+		d.removeCanvasTab(i)
+	}
 }
 
 // removeCanvasTab drops the tab at idx and restores the placeholder label
