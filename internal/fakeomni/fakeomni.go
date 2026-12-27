@@ -180,21 +180,11 @@ type conflict struct {
 }
 
 func (s *Server) merge(head, main string) (map[string]string, []conflict) {
-	b, d, m := s.commits[s.base(main, head)].tree, s.commits[head].tree, s.commits[main].tree
-	tree := map[string]string{}
+	tree, found := Merge(s.commits[s.base(main, head)].tree, s.commits[head].tree, s.commits[main].tree,
+		func(v string) []byte { return s.blobs[v] }, s.blob)
 	var conflicts []conflict
-	for _, p := range paths(b, d, m) {
-		v := d[p]
-		if d[p] != m[p] && m[p] != b[p] {
-			if d[p] != b[p] {
-				conflicts = append(conflicts, conflict{p, b[p], d[p], m[p]})
-			} else {
-				v = m[p]
-			}
-		}
-		if v != "" {
-			tree[p] = v
-		}
+	for _, c := range found {
+		conflicts = append(conflicts, conflict(c))
 	}
 	return tree, conflicts
 }
