@@ -181,6 +181,26 @@ type Designer struct {
 	// lastDesignPoll bounds how often an active running design tab is
 	// re-read. UI goroutine only.
 	lastDesignPoll time.Time
+	// linkClient, when set, serves the file↔design link bar instead of
+	// the live client over the app settings. Tests set it to a fake.
+	linkClient linkClient
+	// linkState, linkPath and linkNextPoll track the open design the
+	// link bar last named, so frame can re-check it while designing or
+	// building. linkShown records the row's visibility for tests.
+	linkState    string
+	linkPath     string
+	linkNextPoll time.Time
+	linkShown    bool
+	// linkDesignID is the design id the bar last looked up for the
+	// active design tab, so a repeated bundle load re-checks it.
+	linkDesignID string
+	// linkDesignUnsub drops the active design tab's notes-changed
+	// subscription when the tab changes.
+	linkDesignUnsub func()
+	// linkStartDialog is the open Start design dialog, if any.
+	linkStartDialog *dialogs.Dialog
+	// linkAction is the bar button's current handler.
+	linkAction func()
 
 	// uiQueue holds work handed back to the UI goroutine by postUI, run by
 	// drainUI from OnUpdate. uiMu guards it: postUI is called from other

@@ -93,12 +93,16 @@ both use it, on the UI thread.
 `app/designs` holds the typed calls (`File`, `Bundle`, `Revise`,
 `Approve`) over the shared plugin transport and the bundle type, with
 board PNGs decoded (`designs.Bundle` carries no round: the reply has no
-`round` key, and one an older mci still sends is ignored), plus `SaveBrief`, which writes the Designs row's
+`round` key, and one an older mci still sends is ignored; `Bundle.File`
+reads the reply's `file`), plus `SaveBrief`, which writes the Designs row's
 `description` over GraphQL
 (`mutation($id: ID!, $in: DesignsUpdateInput!){ updateDesigns(id:$id, input:$in){ id } }`
-with `{"description": text}`). The live client gets its GraphQL runner
-through `WithGraphQL` in `cards/design_ticket.go` (`gql.ClientFromAppSettings().Execute`);
-a client with no runner fails `SaveBrief` instead of panicking.
+with `{"description": text}`). The link bar reads the Designs tickets over
+GraphQL with `ForFile` (by repo and file, newest `updatedAt` first) and
+`ByID` (one design, with the state's name) into `FileDesign`; a client
+with no runner fails `SaveBrief`, `ForFile` and `ByID` instead of
+panicking. The live client gets its GraphQL runner through `WithGraphQL`
+in `cards/design_ticket.go` (`gql.ClientFromAppSettings().Execute`).
 
 `DesignBoardView` shows, for a widget or card design with boards (or a
 round running):

@@ -1,0 +1,360 @@
+package pages
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"example.com/garnish/app/designs"
+	"example.com/garnish/app/server/gql"
+	"example.com/garnish/cards"
+	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
+	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/theme"
+)
+
+// linkPollEvery bounds how often the link bar re-checks the open design's
+// state while it is designing or building.
+const linkPollEvery = 3 * time.Second
+
+// linkClient is the subset of the designs client the link bar uses. The
+// live client is a *designs.Client over the app settings.
+type linkClient interface {
+	ForFile(ctx context.Context, repo, file string) ([]designs.FileDesign, error)
+	ByID(ctx context.Context, ticketID string) (designs.FileDesign, error)
+	File(ctx context.Context, req designs.FileRequest) (string, error)
+}
+
+type liveLinkClient struct{}
+
+func (liveLinkClient) ForFile(ctx context.Context, repo, file string) ([]designs.FileDesign, error) {
+	return designs.New(gql.ClientFromAppSettings()).WithGraphQL(gql.ClientFromAppSettings()).ForFile(ctx, repo, file)
+}
+func (liveLinkClient) ByID(ctx context.Context, ticketID string) (designs.FileDesign, error) {
+	return designs.New(gql.ClientFromAppSettings()).WithGraphQL(gql.ClientFromAppSettings()).ByID(ctx, ticketID)
+}
+func (liveLinkClient) File(ctx context.Context, req designs.FileRequest) (string, error) {
+	return designs.New(gql.ClientFromAppSettings()).File(ctx, req)
+}
+
+func (d *Designer) linkClientOrLive() linkClient {
+	if d.linkClient != nil {
+		return d.linkClient
+	}
+	return liveLinkClient{}
+}
+
+// linkTarget names the file a canvas tab's path links to: repo is the
+// lower-cased base name of the open project directory, file the
+// forward-slash path relative to it. ok is false for an untitled tab, a
+// path outside the project, or no open project.
+func linkTarget(path string) (repo, file string, ok bool) {
+	dir := gql.ProjectDir()
+	if dir == "" || path == "" {
+		return "", "", false
+	}
+	rel, err := filepath.Rel(dir, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "", false
+	}
+	return strings.ToLower(filepath.Base(dir)), filepath.ToSlash(rel), true
+}
+
+// linkKind names the design kind for a project-relative file path: the
+// first segment decides.
+func linkKind(file string) string {
+	switch strings.SplitN(filepath.ToSlash(file), "/", 2)[0] {
+	case "pages":
+		return designs.KindPage
+	case "cards":
+		return designs.KindCard
+	default:
+		return designs.KindWidget
+	}
+}
+
+// openDesignForFile returns the newest design that is not done or dropped.
+func openDesignForFile(rows []designs.FileDesign) (designs.FileDesign, bool) {
+	for _, r := range rows {
+		if r.State != "done" && r.State != "dropped" {
+			return r, true
+		}
+	}
+	return designs.FileDesign{}, false
+}
+
+func (d *Designer) linkBar() (*inputs.Container, *inputs.Label, *inputs.Button) {
+	row, _ := core.FindByID(d, "designer-link").(*inputs.Container)
+	if row == nil {
+		return nil, nil, nil
+	}
+	lbl, _ := core.FindByID(row, "designer-link-text").(*inputs.Label)
+	btn, _ := core.FindByID(row, "designer-link-action").(*inputs.Button)
+	return row, lbl, btn
+}
+
+// hideLinkBar hides the row, taking no space.
+func (d *Designer) hideLinkBar() {
+	if row, _, _ := d.linkBar(); row != nil {
+		row.SetVisible(false)
+	}
+	d.linkState = ""
+	d.linkShown = false
+}
+
+// showLinkBar sets the row's label and action and shows it. An empty
+// action hides the button.
+func (d *Designer) showLinkBar(label, action string, fn func()) {
+	row, lbl, btn := d.linkBar()
+	if row == nil || lbl == nil || btn == nil {
+		return
+	}
+	lbl.SetText(label)
+	if action == "" {
+		btn.SetVisible(false)
+	} else {
+		btn.SetVisible(true)
+		btn.SetText(action)
+		btn.SetVariant(theme.ButtonText)
+	}
+	d.linkAction = fn
+	row.SetVisible(true)
+	d.linkShown = true
+}
+
+// linkActionFn is the button's single handler; linkBarWired installs it
+// once the row resolves, so repeated showLinkBar calls do not stack
+// subscriptions.
+func (d *Designer) linkActionFn() {
+	if fn := d.linkAction; fn != nil {
+		fn()
+	}
+}
+
+// refreshLinkBar recomputes the bar for the active tab. A file tab runs the
+// lookup off the UI thread; a design tab runs ByID off the UI thread.
+func (d *Designer) refreshLinkBar() {
+	if d.canvas != nil {
+		repo, file, ok := linkTarget(d.canvas.Path)
+		if !ok {
+			d.hideLinkBar()
+			return
+		}
+		d.lookupFileDesign(repo, file)
+		return
+	}
+	if panel := d.ActiveDesign(); panel != nil {
+		d.lookupDesignFile(panel)
+		return
+	}
+	d.hideLinkBar()
+}
+
+// lookupFileDesign looks up the designs for one file and posts the result
+// back, dropped when the tab has moved on.
+func (d *Designer) lookupFileDesign(repo, file string) {
+	path := filepath.Join(gql.ProjectDir(), filepath.FromSlash(file))
+	go func() {
+		rows, err := d.linkClientOrLive().ForFile(context.Background(), repo, file)
+		d.postUI(func() {
+			if d.canvas == nil || d.canvas.Path != path {
+				return
+			}
+			if err != nil {
+				d.showLinkBar("Could not look up this file's design: "+err.Error(), "", nil)
+				return
+			}
+			if open, ok := openDesignForFile(rows); ok {
+				d.showLinkBar("Design: "+open.Name+" · "+open.State, "Open design", func() {
+					d.OpenDesignTab(open.ID, nil)
+				})
+				if open.State == "designing" || open.State == "building" {
+					d.linkState = open.State
+					d.linkPath = path
+					d.linkNextPoll = time.Now().Add(linkPollEvery)
+				} else {
+					d.linkState = ""
+				}
+				return
+			}
+			d.showLinkBar("No design for this file", "Start design", func() {
+				d.showStartDesignDialog(repo, file)
+			})
+			d.linkState = ""
+		})
+	}()
+}
+
+// refreshLinkDesignWatch follows the active design tab's notes-changed
+// signal so a bundle load re-checks the design's file link.
+func (d *Designer) refreshLinkDesignWatch() {
+	panel := d.ActiveDesign()
+	if panel != nil {
+		id := panel.Board().TicketID()
+		if id == "" {
+			id = panel.Page().TicketID()
+		}
+		if id == "" && panel.Opened(d.linkDesignID) {
+			id = d.linkDesignID
+		}
+		if id != "" {
+			d.linkDesignID = id
+		}
+	}
+	if d.linkDesignUnsub != nil {
+		d.linkDesignUnsub()
+		d.linkDesignUnsub = nil
+	}
+	if panel != nil {
+		d.linkDesignUnsub = d.watchDesignNotes(panel, func() { d.refreshLinkBar() })
+	}
+}
+
+// lookupDesignFile looks up one design by id and posts the result back,
+// dropped when the design tab has moved on.
+func (d *Designer) lookupDesignFile(panel *cards.DesignTicketPanel) {
+	id := panel.Board().TicketID()
+	if id == "" {
+		id = panel.Page().TicketID()
+	}
+	if id == "" {
+		id = d.linkDesignID
+	}
+	if id == "" {
+		d.hideLinkBar()
+		return
+	}
+	d.linkDesignID = id
+	go func() {
+		des, err := d.linkClientOrLive().ByID(context.Background(), id)
+		d.postUI(func() {
+			if d.ActiveDesign() != panel || d.linkDesignID != id {
+				return
+			}
+			if err != nil || des.File == "" {
+				d.hideLinkBar()
+				return
+			}
+			dir := gql.ProjectDir()
+			if dir == "" || des.Repo != strings.ToLower(filepath.Base(dir)) {
+				d.hideLinkBar()
+				return
+			}
+			abs := filepath.Join(dir, filepath.FromSlash(des.File))
+			if _, err := os.Stat(abs); err != nil {
+				d.hideLinkBar()
+				return
+			}
+			d.showLinkBar("File: "+des.File, "Open file", func() {
+				d.OpenCanvasTab(abs)
+			})
+		})
+	}()
+}
+
+// showStartDesignDialog opens the Start design dialog for one file.
+func (d *Designer) showStartDesignDialog(repo, file string) {
+	base := filepath.Base(filepath.FromSlash(file))
+	name := strings.TrimSuffix(base, ".glimmer.go")
+	body := inputs.NewContainer("start-design-body")
+	body.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	nameIn := inputs.NewTextInput("start-design-name")
+	nameIn.SetLabel("Name")
+	nameIn.SetText(name)
+	briefIn := inputs.NewTextInput("start-design-brief")
+	briefIn.SetLabel("Brief")
+	briefIn.Multiline = true
+	briefIn.MinRows = 3
+	briefIn.SetPlaceholder("What is this design for?")
+	errLbl := inputs.NewLabel("start-design-error", "")
+	body.AddChild(nameIn)
+	body.AddChild(briefIn)
+	body.AddChild(errLbl)
+	dlg := dialogs.NewDialog("start-design-dialog")
+	dlg.Title = "Start a design for " + base
+	dlg.SetContent(body)
+	dlg.SetParent(d)
+	cancel := inputs.NewButton("start-design-cancel", "Cancel")
+	cancel.SetVariant(theme.ButtonText)
+	cancel.SubscribeClicked(func() { dlg.Close() })
+	start := inputs.NewButton("start-design-start", "Start")
+	start.SetVariant(theme.ButtonFilled)
+	start.SubscribeClicked(func() { d.startDesign(dlg, repo, file, nameIn, briefIn, errLbl) })
+	dlg.AddAction(cancel)
+	dlg.AddAction(start)
+	d.linkStartDialog = dlg
+	w, h := pickerBounds(d)
+	dlg.Show(w, h)
+}
+
+// startDesign files the design for the dialog's file, saving a dirty
+// canvas first. A failed save or a refusal shows the error in the dialog,
+// which stays open.
+func (d *Designer) startDesign(dlg *dialogs.Dialog, repo, file string, nameIn, briefIn *inputs.TextInput, errLbl *inputs.Label) {
+	name := strings.TrimSpace(nameIn.Text())
+	if name == "" {
+		errLbl.SetText("Name is required")
+		return
+	}
+	brief := briefIn.Text()
+	path := filepath.Join(gql.ProjectDir(), filepath.FromSlash(file))
+	if d.canvas != nil && d.canvas.Path == path && d.canvas.IsDirty() {
+		if err := saveDoc(path, d.canvas.Doc(), d.registry); err != nil {
+			errLbl.SetText("Save failed: " + err.Error())
+			return
+		}
+		d.canvas.MarkSaved()
+		d.refreshCanvasDirtyTab(d.canvasTabs.Active())
+	}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		errLbl.SetText("Could not read the file: " + err.Error())
+		return
+	}
+	req := designs.FileRequest{
+		Name:    name,
+		Kind:    linkKind(file),
+		Repo:    repo,
+		Brief:   brief,
+		Project: d.projectRoot,
+		File:    file,
+		Source:  string(source),
+	}
+	go func() {
+		_, err := d.linkClientOrLive().File(context.Background(), req)
+		d.postUI(func() {
+			if err != nil {
+				errLbl.SetText(err.Error())
+				return
+			}
+			dlg.Close()
+			d.refreshLinkBar()
+		})
+	}()
+}
+
+// pollLinkBar re-checks the file lookup while the named design is
+// designing or building.
+func (d *Designer) pollLinkBar() {
+	if d.linkState != "designing" && d.linkState != "building" {
+		return
+	}
+	if d.canvas == nil || d.canvas.Path != d.linkPath {
+		d.linkState = ""
+		return
+	}
+	if time.Now().Before(d.linkNextPoll) {
+		return
+	}
+	repo, file, ok := linkTarget(d.linkPath)
+	if !ok {
+		d.linkState = ""
+		return
+	}
+	d.linkNextPoll = time.Now().Add(linkPollEvery)
+	d.lookupFileDesign(repo, file)
+}

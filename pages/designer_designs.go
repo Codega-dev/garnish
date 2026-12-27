@@ -260,6 +260,7 @@ func (d *Designer) syncSideTabsForActiveTab() {
 		d.sideTabs.Select(chatIdx)
 	}
 	d.refreshDesignNotes()
+	d.refreshLinkDesignWatch()
 }
 
 // showNewDesignTab shows the strip's New design tab and selects it; it

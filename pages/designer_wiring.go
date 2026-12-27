@@ -751,6 +751,9 @@ func (d *Designer) populateCanvasTabs(slot core.Widget) {
 	}
 	d.canvasTabs = tabs
 	d.canvasPlaceholder, _ = core.FindByID(slot, "designer-placeholder").(*inputs.Label)
+	if _, _, btn := d.linkBar(); btn != nil {
+		btn.SubscribeClicked(d.linkActionFn)
+	}
 	tabs.SubscribeTabChanged(d.activateCanvasTab)
 	// Open files keep stacking tabs onto this strip and there's no
 	// upper bound — once seven or eight files are open the rightmost
@@ -930,10 +933,12 @@ func (d *Designer) activateCanvasTab(idx int) {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
 		d.syncSideTabsForActiveTab()
+		d.refreshLinkBar()
 		return
 	}
 	d.canvas = c
 	d.activeDocChanged.Publish(ActiveDocEvent{Doc: c.Doc(), Path: c.Path})
+	d.refreshLinkBar()
 	if d.signalConnector != nil {
 		d.signalConnector.UpdateDocument(c.Doc())
 	}

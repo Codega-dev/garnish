@@ -53,6 +53,9 @@ hidden until the list's New design button shows and selects it.
 - Browse the designs list in the left pane's Designs tab and open a design
   as a centre tab (`OpenDesignTab`); start a new design from the list's
   New design button, which opens the strip's New design tab.
+- See the file↔design link bar (`designer-link`) under the tab view: a
+  linkable file names its open design or offers Start design, and a
+  design names its file (see "A file and its design").
 
 ## Data it reads and writes
 
@@ -83,3 +86,42 @@ hidden until the list's New design button shows and selects it.
   surfaces the reason in the designer alert banner (`openAlert`) and status
   note; a failed save or export reports the error without marking the canvas
   clean; a cancelled file picker is a no-op.
+
+## A file and its design
+
+A file tab is linkable when its canvas has a path inside the open project
+directory (`gql.ProjectDir()`): its repo is the lower-cased base name of
+that directory and its file is the path relative to it, with forward
+slashes. An untitled tab, a file outside the project, or no open project
+is not linkable, and the link bar (`designer-link`, a row of the centre
+pane under the tab view, not part of a tab page) is hidden, taking no
+space.
+
+On a linkable file the Designer looks the file up (`ForFile`) off the UI
+thread and names the newest design whose state is not `done` or `dropped`:
+"Design: <name> · <state>" with an "Open design" button (`OpenDesignTab`),
+or, with no such design, "No design for this file" with a "Start design"
+button. A lookup failure shows "Could not look up this file's design:
+<error>" and no button. The lookup runs when the tab becomes active, after
+a design is started, and again every 3 s while the open design's state is
+`designing` or `building`.
+
+On a design tab the Designer looks the design up (`ByID`) when the tab
+becomes active and again after each bundle load (the panel's
+notes-changed signal). When the design's `File` is non-empty, its `Repo`
+equals the open project's repo name, and the file exists under the project
+directory, the bar reads "File: <file>" with an "Open file" button
+(`OpenCanvasTab` on the absolute path); otherwise the row is hidden.
+
+Start design opens a dialog titled "Start a design for <base name>" with a
+Name field prefilled with the file's base name without `.glimmer.go`, a
+multi-line Brief field, and Cancel and Start. Start saves a dirty canvas
+first (through the Designer's own save path); a failed save shows the
+error in the dialog and nothing is filed. Then it files (`mci.design.file`)
+with the name, brief, repo and file, the saved file's text as the source,
+the project as the page-design calls pass it, and the kind from the path
+(`pages` → `page`, `cards` → `card`, anything else `widget`). On success
+the dialog closes and the lookup runs again, so the bar names the new
+design. On a refusal or transport error the dialog stays open, showing
+the error text with what was typed. An empty Name shows "Name is required"
+and makes no call.

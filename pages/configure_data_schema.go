@@ -267,6 +267,7 @@ func (d *Designer) frame() {
 	d.drainUI()
 	d.reapSchemaConfirm()
 	d.pumpDesignTabs()
+	d.pollLinkBar()
 }
 
 // drainUI runs the closures posted since the last frame, on the UI
