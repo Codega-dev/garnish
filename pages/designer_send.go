@@ -1,27 +1,17 @@
 package pages
 
 import (
-	"bytes"
 	"context"
-	"image"
-	"image/png"
-	"math"
 	"os"
 	"strconv"
 
-	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/designs"
-	"example.com/garnish/app/models"
 	"example.com/garnish/app/notify"
-	"example.com/garnish/app/pagedesign"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/cards"
-	"github.com/ricochet2200/glimmer/canvas"
+	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/render"
-	"github.com/ricochet2200/glimmer/theme"
-	xdraw "golang.org/x/image/draw"
 )
 
 // sendClient is the subset of the designs client Send uses. The live
@@ -325,7 +315,11 @@ func (d *Designer) sendForRound() {
 			})
 			return
 		}
-		picture := renderSendPicture(doc, registry, fn)
+		var strokes []inputs.Stroke
+		if fn != nil && fn.Overlay() != nil {
+			strokes = fn.Overlay().Strokes()
+		}
+		picture := widgets.RenderSendPicture(doc, registry, strokes)
 		state, err := d.sendClientOrLive().ReviseFile(context.Background(), ticketID, text, string(source), picture)
 		d.postUI(func() {
 			if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
@@ -349,55 +343,4 @@ func (d *Designer) sendForRound() {
 			d.refreshFileLinkBar()
 		})
 	}()
-}
-
-// renderSendPicture renders the document as the canvas shows it, with
-// the marks painted over it, on the CPU rasteriser in the active
-// theme, scaled so the longer side is at most 1600 px, as a PNG. It
-// runs off the UI thread on a fresh materialisation of the document
-// (the thumbnail path: cards.Materialize, PreviewTree, natural-height
-// pinning, then a fresh DrawOverlay holding the root and the marks),
-// never on the live widget tree and never a subprocess or a screen
-// grab. The marks are the overlay's normalised strokes, so they land
-// on the same place of the document at the picture's size.
-func renderSendPicture(doc *models.Document, registry *catalog.Registry, fn *cards.FileNotes) []byte {
-	if doc == nil || registry == nil {
-		return nil
-	}
-	root := cards.Materialize(registry, doc)
-	if root == nil {
-		return nil
-	}
-	core.PreviewTree(root)
-	const pw = pagedesign.PageViewportW
-	pagedesign.PinNaturalHeights(root, pw)
-	ph := root.Measure(render.Constraints{MaxW: pw}).H
-	if ph > pagedesign.PageMaxH {
-		ph = pagedesign.PageMaxH
-	}
-	if ph < 1 {
-		ph = 1
-	}
-	ov := inputs.NewDrawOverlay("send-picture-overlay")
-	ov.SetVariant(inputs.DrawOverlayReadOnly)
-	ov.SetContent(root)
-	if fn != nil && fn.Overlay() != nil {
-		ov.SetStrokes(fn.Overlay().Strokes())
-	}
-	ov.Layout(render.Rect{X: 0, Y: 0, W: pw, H: ph})
-	surf := canvas.NewCPUSurface(pw, ph)
-	surf.FillRect(image.Rect(0, 0, pw, ph), theme.Active().Tokens.SurfaceDim)
-	ov.Draw(surf)
-	img := image.Image(surf.Image())
-	if long := math.Max(float64(pw), float64(ph)); long > 1600 {
-		scale := 1600 / long
-		scaled := image.NewRGBA(image.Rect(0, 0, int(math.Round(float64(pw)*scale)), int(math.Round(float64(ph)*scale))))
-		xdraw.CatmullRom.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Over, nil)
-		img = scaled
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil
-	}
-	return buf.Bytes()
 }

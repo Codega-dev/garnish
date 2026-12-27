@@ -1,9 +1,12 @@
 package widgets
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
+	"image/png"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,6 +15,7 @@ import (
 	"example.com/garnish/app/catalog"
 	"example.com/garnish/app/models"
 	"example.com/garnish/app/nodeops"
+	"example.com/garnish/app/pagedesign"
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/sourcetrip"
 	"example.com/garnish/cards"
@@ -29,6 +33,7 @@ import (
 	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/undo"
+	xdraw "golang.org/x/image/draw"
 )
 
 // CanvasNode wraps a glimmer widget that lives on the canvas. It tracks
@@ -5280,4 +5285,55 @@ func (c *Canvas) RootContent() core.Widget {
 		return cn.Widget
 	}
 	return nil
+}
+
+// RenderSendPicture renders doc as the canvas shows it, with strokes
+// painted over it, on the CPU rasteriser in the active theme, scaled so
+// the longer side is at most 1600 px, as a PNG. It runs on a fresh
+// materialisation of the document (the thumbnail path: cards.Materialize,
+// PreviewTree, natural-height pinning, then a fresh DrawOverlay holding
+// the root and the strokes), never on the live widget tree and never a
+// subprocess or a screen grab. The strokes are the overlay's normalised
+// strokes, so they land on the same place of the document at the
+// picture's size.
+func RenderSendPicture(doc *models.Document, registry *catalog.Registry, strokes []inputs.Stroke) []byte {
+	if doc == nil || registry == nil {
+		return nil
+	}
+	root := cards.Materialize(registry, doc)
+	if root == nil {
+		return nil
+	}
+	core.PreviewTree(root)
+	const pw = pagedesign.PageViewportW
+	pagedesign.PinNaturalHeights(root, pw)
+	ph := root.Measure(render.Constraints{MaxW: pw}).H
+	if ph > pagedesign.PageMaxH {
+		ph = pagedesign.PageMaxH
+	}
+	if ph < 1 {
+		ph = 1
+	}
+	ov := inputs.NewDrawOverlay("send-picture-overlay")
+	ov.SetVariant(inputs.DrawOverlayReadOnly)
+	ov.SetContent(root)
+	if len(strokes) > 0 {
+		ov.SetStrokes(strokes)
+	}
+	ov.Layout(render.Rect{X: 0, Y: 0, W: pw, H: ph})
+	surf := canvas.NewCPUSurface(pw, ph)
+	surf.FillRect(image.Rect(0, 0, pw, ph), theme.Active().Tokens.SurfaceDim)
+	ov.Draw(surf)
+	img := image.Image(surf.Image())
+	if long := math.Max(float64(pw), float64(ph)); long > 1600 {
+		scale := 1600 / long
+		scaled := image.NewRGBA(image.Rect(0, 0, int(math.Round(float64(pw)*scale)), int(math.Round(float64(ph)*scale))))
+		xdraw.CatmullRom.Scale(scaled, scaled.Bounds(), img, img.Bounds(), xdraw.Over, nil)
+		img = scaled
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil
+	}
+	return buf.Bytes()
 }
