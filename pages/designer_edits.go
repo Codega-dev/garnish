@@ -1,0 +1,215 @@
+package pages
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"example.com/garnish/app/catalog"
+	"example.com/garnish/app/models"
+	"example.com/garnish/app/models/gowrite"
+	"example.com/garnish/app/models/modelemit"
+	"example.com/garnish/app/models/variantio"
+	"example.com/garnish/app/serverproject"
+	"example.com/garnish/widgets"
+)
+
+// This file takes edits that are in no file out of their tabs, and brings them back later:
+// what ServerProject does with them when the project has to go from the screen.
+
+// tabEdits are the edits of one tab.
+type tabEdits struct {
+	serverproject.Edits
+	doc *models.Document
+	why error // why Mine is without the page, which then is in doc only; nil when it has it
+}
+
+// takeEdits returns the edits of all tabs; closing those is up to the caller. No file is
+// another one afterwards. project is the open project's folder, nil for none.
+func (d *Designer) takeEdits(project *string) []tabEdits {
+	var out []tabEdits
+	d.eachCanvas(func(_ int, c *widgets.Canvas) {
+		if c.IsDirty() {
+			out = append(out, d.editsOf(c, project))
+		}
+	})
+	slices.Reverse(out)
+	return out
+}
+
+func (d *Designer) editsOf(c *widgets.Canvas, project *string) tabEdits {
+	e := tabEdits{Edits: serverproject.Edits{Project: project, New: c.Path == "" || project == nil}, doc: c.Doc()}
+	root, path := d.projectRoot, c.Path
+	if project == nil {
+		if root, e.why = os.MkdirTemp("", "edits"); e.why != nil {
+			return e
+		}
+		defer func() { _ = os.RemoveAll(root) }()
+	}
+	if e.New {
+		path = freeName(filepath.Join(root, "pages"))
+	}
+	dir, pkg := filepath.Dir(path), gowrite.PackageNameFor(path)
+	e.why = d.tabs.step(func() (err error) {
+		disk := readPageFiles(path)
+		defer func() { err = errors.Join(err, disk.write(readPageFiles(path))) }()
+		base := d.tabs.base(c, path, disk)
+		if e.New {
+			variants := filepath.Join(dir, variantio.FileName)
+			base = pageFiles{variants: base[variants]}
+			if base[variants] == nil {
+				base = pageFiles{}
+			}
+		}
+		e.New = e.New || base[path] == nil // no save of it has succeeded yet
+		if err := errors.Join(os.MkdirAll(dir, 0o755), base.write(disk)); err != nil {
+			return err
+		}
+		// As saveDoc, without what that does to other files.
+		page, err := gowrite.Build(path, e.doc, d.registry, pkg)
+		if err == nil {
+			err = os.WriteFile(path, page, 0o644)
+		}
+		_, noModels := modelemit.SaveAll(filepath.Join(dir, modelsDir), e.doc)
+		err = errors.Join(err, noModels, saveProjectVariants(dir, pkg))
+		e.Page, _ = filepath.Rel(root, path)
+		e.Base, e.Mine = base.below(root), readPageFiles(path).below(root)
+		return err
+	})
+	return e
+}
+
+// below are the files with paths relative to root.
+func (f pageFiles) below(root string) pageFiles {
+	out := pageFiles{}
+	for p, b := range f {
+		if rel, err := filepath.Rel(root, p); err == nil {
+			out[rel] = b
+		}
+	}
+	return out
+}
+
+func (f pageFiles) in(root string) pageFiles {
+	out := pageFiles{}
+	for p, b := range f {
+		out[filepath.Join(root, p)] = b
+	}
+	return out
+}
+
+// restoreEdits opens a tab with e, not saved, as it was: Undo leads to the page without
+// the edits, and a save merges what others have written since. The project that e is of
+// must be open.
+//
+// **On error:** there is no such tab.
+func (d *Designer) restoreEdits(e tabEdits) (err error) {
+	quiet := d.quiet
+	d.quiet = true
+	defer func() { d.quiet = quiet }()
+	root := d.projectRoot
+	if e.Project == nil {
+		if root, err = os.MkdirTemp("", "edits"); err != nil {
+			return err
+		}
+		defer func() { _ = os.RemoveAll(root) }()
+	}
+	path := filepath.Join(root, e.Page)
+	if c := d.canvasOf(path); c != nil && c.IsDirty() {
+		return errors.New("its tab has other edits")
+	}
+	return d.tabs.step(func() (err error) {
+		disk, base := readPageFiles(path), pageFiles(e.Base).in(root)
+		defer func() { err = errors.Join(err, disk.write(readPageFiles(path))) }()
+		if err := base.write(disk); err != nil {
+			return err
+		}
+		var c *widgets.Canvas
+		if e.New {
+			d.OpenCanvasTab("")
+			c = d.canvas
+		} else {
+			d.OpenCanvasTab(path)
+			if c = d.canvasOf(path); c == nil {
+				return errors.New("the page cannot be opened")
+			}
+			if err := d.reloadPage(c); err != nil {
+				return err
+			}
+		}
+		if err := pageFiles(e.Mine).in(root).write(base); err != nil {
+			return err
+		}
+		doc := e.doc
+		if e.Project == nil {
+			doc, err = d.readLoose(path, doc)
+		} else {
+			read, variants, no := d.readPage(c, path)
+			if e.why == nil {
+				doc, err = read, no
+			}
+			if variants && no == nil {
+				d.tabs.fromFile(filepath.Dir(path), base)
+			}
+		}
+		if err != nil {
+			d.removeCanvas(c)
+			return err
+		}
+		before := c.Doc().Clone()
+		c.Reset(doc)
+		c.RecordSnapshot(before, "Edits from before")
+		c.FireMutate()
+		d.refreshCanvasDirtyTab(d.canvasIndex(c))
+		if c == d.canvas {
+			d.activateCanvasTab(d.canvasTabs.Active())
+		}
+		return nil
+	})
+}
+
+// readLoose loads a page that belongs to no project, but for doc when that is there. Its
+// variants join those that no file has yet; the open project's stay.
+func (d *Designer) readLoose(path string, doc *models.Document) (*models.Document, error) {
+	open := loadedVariantsDir
+	theirs := catalog.OwnerVariants(projectOwner(open))
+	read, err := openDoc(path, d.registry)
+	made := catalog.OwnerVariants(projectOwner(filepath.Dir(path)))
+	catalog.UnregisterOwner(projectOwner(filepath.Dir(path)))
+	loadedVariantsDir = open
+	for i := range made {
+		made[i].Owner = ""
+	}
+	_ = variantio.RegisterAll(append(theirs, made...))
+	if doc != nil {
+		return doc, nil
+	}
+	return read, err
+}
+
+// dropEdits gives the edits of all tabs up, because the person said so. A tab that has no
+// file closes.
+func (d *Designer) dropEdits() {
+	d.eachCanvas(func(i int, c *widgets.Canvas) {
+		switch {
+		case !c.IsDirty():
+		case exists(c.Path):
+			_ = d.reloadCanvas(c)
+		default:
+			d.removeCanvasTab(i)
+		}
+	})
+	d.tabs.look(d)
+}
+
+// canvasOf is the tab of the page at path, nil when there is none.
+func (d *Designer) canvasOf(path string) *widgets.Canvas {
+	var found *widgets.Canvas
+	d.eachCanvas(func(_ int, c *widgets.Canvas) {
+		if c.Path == path {
+			found = c
+		}
+	})
+	return found
+}

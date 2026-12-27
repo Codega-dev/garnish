@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"example.com/garnish/app/appsettings"
+	"example.com/garnish/app/models"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
@@ -25,6 +28,7 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
+	"github.com/ricochet2200/glimmer/overlay"
 )
 
 // topBarServerID is the button beside the project's name that says where the project
@@ -46,6 +50,12 @@ const (
 // It is in no layout: its dialogs show themselves over the shell. The shell calls frame
 // every frame.
 //
+// **invariant:** nobody sees the project or the edits of another person: what the Host has
+// open is shown only while user is whose copy it is (state).
+//
+// **invariant:** no tab closes with edits but by hide, which holds them, or because the
+// person gave them up.
+//
 // **invariant:** the UI goroutine never waits for the Host; what blocks runs in work or a
 // goroutine of its own, and its outcome comes back through post.
 type ServerProject struct {
@@ -54,11 +64,17 @@ type ServerProject struct {
 	host  *serverproject.Host
 	seam  serverSeam
 
-	token   string    // the sign-in that was last acted on
-	coming  bool      // SignIn runs
+	token   string    // the sign-in that was last seen
+	stale   bool      // and not acted on yet
+	before  bool      // there was another one before it
+	user    string    // the id of whose sign-in it is, "" until that is known
+	coming  bool      // SignIn or SignOut runs
+	leaving bool      // it is SignOut because the person asked, who sees nothing by then
 	retry   time.Time // when to try it again, after it failed
-	unsaved bool      // what the browser was last told
-	edited  bool      // whether the Designer had unsaved edits in the last frame
+	folder  *string   // of the project that the Designer shows, nil for none
+	held    []heldEdits
+	unsaved bool // what the browser was last told
+	edited  bool // whether the Designer had unsaved edits in the last frame
 	shown   serverproject.Line
 	linked  bool // the page was opened with a link to one of its pages
 	atStart int  // the shell's page then
@@ -70,6 +86,13 @@ type ServerProject struct {
 
 	mu    sync.Mutex
 	posts []func()
+}
+
+// heldEdits are edits of a tab that had to go, until they are in user's copy or, when
+// that is not possible, until user is back.
+type heldEdits struct {
+	tabEdits
+	user string
 }
 
 // serverSeam is what a ServerProject has from the browser and the server; tests replace it.
@@ -156,9 +179,21 @@ func (p *ServerProject) frame() {
 		fn()
 	}
 	token := appsettings.Load().DataToken()
+	if token != p.token {
+		p.token, p.stale = token, true
+		p.stopWork()
+		p.hide()
+		if p.before {
+			p.closeDialogs()
+		}
+		p.user, p.before = "", true
+		if settings := shellPageOf[*Settings](p.shell.shell); settings != nil {
+			settings.signInChanged()
+		}
+		p.refresh()
+	}
 	failed := token != "" && p.host.State().NoCopy != nil && time.Now().After(p.retry)
-	if !p.coming && (token != p.token || failed) {
-		p.token = token
+	if !p.coming && (p.stale || failed) {
 		p.signedIn()
 	}
 	files, changed := p.host.Changed()
@@ -170,7 +205,7 @@ func (p *ServerProject) frame() {
 		p.refresh()
 	}
 	p.shell.designer.tabs.look(p.shell.designer)
-	if unsaved := p.shell.HasUnsavedChanges(); unsaved != p.unsaved {
+	if unsaved := p.shell.HasUnsavedChanges() || len(p.held) > 0; unsaved != p.unsaved {
 		p.unsaved = unsaved
 		p.seam.setUnsaved(unsaved)
 	}
@@ -180,56 +215,150 @@ func (p *ServerProject) frame() {
 	}
 }
 
+// state is the Host's state as far as the person who is signed in may see it.
+func (p *ServerProject) state() serverproject.State {
+	st := p.host.State()
+	if p.leaving || st.User != p.user {
+		return serverproject.State{NoCopy: st.NoCopy}
+	}
+	return st
+}
+
 // signedIn follows the sign-in to p.token, or its end when it is "": the person's copy
 // comes, with the project they had open, and another person's goes.
 func (p *ServerProject) signedIn() {
-	token := p.token
-	if p.coming || token == "" && p.host.State().User == "" {
+	if p.coming {
 		return
 	}
-	_, failures := p.shell.designer.SaveAllCanvases() // they are of whoever was here before
-	if len(failures) > 0 && p.shell.designer.projectRoot != "" {
-		p.note(notify.Error, "Not saved: "+strings.Join(failures, "; "))
+	p.stale = false
+	token, was := p.token, p.host.State()
+	if token == "" && was.User == "" && was.NoCopy == nil {
+		return
+	}
+	who := func(ctx context.Context, token string) (string, error) {
+		id, err := p.seam.who(ctx, token)
+		if err == nil {
+			p.post(func() {
+				if !p.stale {
+					p.user = id
+				}
+			})
+		}
+		return id, err
 	}
 	p.coming = true
+	store := p.storeHeld(was.User)
 	go func() {
 		ctx := context.Background()
+		store()
+		var kept int
 		var err error
 		if token == "" {
-			var kept int
-			if kept, err = p.host.SignOut(ctx, false); err == nil {
-				p.post(func() { p.sayKept(kept) })
-			}
-		} else if err = p.host.SignIn(ctx, token, p.seam.who); err == nil {
+			kept, err = p.host.SignOut(ctx, false)
+		} else if err = p.host.SignIn(ctx, token, who); err == nil {
 			if folder, ok := p.host.Last(); ok && p.host.State().Project == nil {
 				err = p.host.Open(ctx, folder, nil)
 			}
 		}
 		p.post(func() {
 			p.coming, p.retry = false, time.Now().Add(retryAfter)
+			if p.stale { // somebody else by now
+				return
+			}
 			// Why there is no copy stands beside the project's name.
-			if why := serverproject.Explain(err); why != "" && p.host.State().NoCopy == nil {
+			if why := serverproject.Explain(err); why != "" && token != "" && p.host.State().NoCopy == nil {
 				p.note(notify.Error, "Could not open your last project. "+why)
 			}
 			p.follow(true)
+			p.sayKept(kept, token == "" && err != nil)
 		})
 	}()
+}
+
+// hide takes the project and the tabs of the person from the screen, and holds the edits
+// that are in no file. Tabs from before anybody was signed in stay.
+func (p *ServerProject) hide() {
+	d := p.shell.designer
+	if p.user != "" {
+		for _, e := range d.takeEdits(p.folder) {
+			p.held = append(p.held, heldEdits{e, p.user})
+		}
+		d.closeAllCanvases()
+	}
+	if d.projectRoot != "" {
+		_ = os.Chdir(p.seam.root)
+		d.closeProject()
+	}
+	p.folder = nil
+}
+
+// storeHeld returns a function that puts what is held for user into their copy. It blocks.
+// What does not go there stays held, in this tab only.
+func (p *ServerProject) storeHeld(user string) func() {
+	var docs []*models.Document
+	var edits []serverproject.Edits
+	for _, h := range p.held {
+		if h.user == user && h.why == nil {
+			docs, edits = append(docs, h.doc), append(edits, h.Edits)
+		}
+	}
+	return func() {
+		if len(edits) == 0 || p.host.AddEdits(context.Background(), user, edits) != nil {
+			return
+		}
+		p.post(func() {
+			p.held = slices.DeleteFunc(p.held, func(h heldEdits) bool { return slices.Contains(docs, h.doc) })
+		})
+	}
+}
+
+// restore opens the tabs again whose edits were held or are in the person's copy, if they
+// belong to the open project or to none.
+func (p *ServerProject) restore() {
+	open := p.state().Project
+	var back []string
+	take := func(e tabEdits) bool {
+		if e.Project != nil && (open == nil || *e.Project != open.Folder) {
+			return false
+		}
+		name := path.Base(e.Page)
+		if e.New {
+			name = "an untitled page"
+		}
+		if err := p.shell.designer.restoreEdits(e); err != nil {
+			p.note(notify.Error, "Could not bring back your edits of "+name+": "+err.Error()+". They are kept.")
+			return false
+		}
+		back = append(back, name)
+		return true
+	}
+	if p.user != "" {
+		p.held = slices.DeleteFunc(p.held, func(h heldEdits) bool { return h.user == p.user && take(h.tabEdits) })
+	}
+	if st := p.state(); st.User != "" {
+		if err := p.host.TakeEdits(func(e serverproject.Edits) bool { return take(tabEdits{Edits: e}) }); err != nil {
+			p.note(notify.Error, "Could not read the edits that were kept for you: "+err.Error())
+		}
+	}
+	if len(back) > 0 {
+		p.note(notify.Info, "Your edits of "+summarizeUnsaved(back)+" are back. They are not saved yet.")
+	}
 }
 
 // follow has the Designer show the project that the Host has open. When it is restored
 // after a start, the page in front stays there if a link or the person chose it.
 func (p *ServerProject) follow(restored bool) {
 	d := p.shell.designer
-	open := p.host.State().Project
-	p.refresh()
-	if open == nil {
-		if d.projectRoot != "" {
-			_ = os.Chdir(p.seam.root)
-			d.closeProject()
+	defer p.refresh()
+	open := p.state().Project
+	if d.projectRoot != "" && (open == nil || open.Dir != d.projectRoot) {
+		p.hide()
+		if user := p.host.State().User; user != "" {
+			go p.storeHeld(user)()
 		}
-		return
 	}
-	if open.Dir == d.projectRoot {
+	if open == nil || open.Dir == d.projectRoot {
+		p.restore()
 		return
 	}
 	place := session.Load().ForProject(open.Dir) // before opening it saves another
@@ -240,6 +369,10 @@ func (p *ServerProject) follow(restored bool) {
 		d.OpenCanvasTab(place.Document)
 	}
 	d.quiet = false
+	if d.projectRoot != "" {
+		p.folder = &open.Folder
+	}
+	p.restore()
 	if sh := p.shell.shell; restored && !p.linked && sh != nil && sh.Active() == p.atStart && place.Tab >= 0 && place.Tab < sh.PageCount() {
 		sh.Select(place.Tab)
 	}
@@ -251,7 +384,8 @@ func (p *ServerProject) note(kind notify.Kind, text string) {
 }
 
 // work runs fn, which may wait for the server, and then done with its error on the UI
-// goroutine. It ends the work before it. Nothing is done after stopWork.
+// goroutine. It ends the work before it. After stopWork done is not called: the Designer
+// only follows what became of fn.
 func (p *ServerProject) work(fn func(ctx context.Context) error, done func(error)) {
 	p.stopWork()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -260,6 +394,7 @@ func (p *ServerProject) work(fn func(ctx context.Context) error, done func(error
 		err := fn(ctx)
 		p.post(func() {
 			if ctx.Err() != nil {
+				p.follow(true) // it may have been too late to end it
 				return
 			}
 			p.stopWork()
@@ -277,7 +412,7 @@ func (p *ServerProject) stopWork() {
 
 // refresh shows the Host's state in the bar and in the dialogs that are open.
 func (p *ServerProject) refresh() {
-	st := p.host.State()
+	st := p.state()
 	line := st.Line()
 	p.shown = line
 	if btn, ok := core.FindByID(p.shell, topBarServerID).(*inputs.Button); ok {
@@ -323,7 +458,7 @@ func (s *MainPage) pickServerProject() {
 
 // menu is what can be done with the project as it is now.
 func (p *ServerProject) menu(line serverproject.Line) []menus.MenuItem {
-	st := p.host.State()
+	st := p.state()
 	items := []menus.MenuItem{{Label: line.Text, Detail: line.Why, Disabled: true}}
 	add := func(when bool, label string, do func()) {
 		if when {
@@ -360,6 +495,8 @@ func (p *ServerProject) report(err error) {
 
 func (p *ServerProject) closeProject() {
 	p.guard(func() {
+		p.shell.designer.dropEdits()
+		p.hide() // sending may take a while, in which nothing more is to be edited
 		p.work(p.host.CloseProject, func(err error) {
 			p.report(err)
 			p.follow(false)
@@ -409,7 +546,7 @@ func (p *ServerProject) showVersionsDialog(switching bool) {
 		p.button("server-open-ok").SetText("Switch")
 	}
 	p.open = openState{switching: switching}
-	p.setVersions(p.host.State().Sync.Draft)
+	p.setVersions(p.state().Sync.Draft)
 	d.OpenIn(p.shell)
 	p.loadProjects(true)
 }
@@ -496,7 +633,7 @@ func (p *ServerProject) loadProjects(drafts bool) {
 		return err
 	}, func(err error) {
 		p.open.loading, p.open.err, p.open.projects = false, err, ps
-		if no := p.host.State().NoCopy; no != nil {
+		if no := p.state().NoCopy; no != nil {
 			p.open.err = no
 		}
 		if drafts && err == nil {
@@ -507,7 +644,7 @@ func (p *ServerProject) loadProjects(drafts bool) {
 		at := 0
 		for i, one := range ps {
 			labels[i] = projectLabel(one)
-			if open := p.host.State().Project; open != nil && open.Folder == one.Folder {
+			if open := p.state().Project; open != nil && open.Folder == one.Folder {
 				at = i
 			}
 		}
@@ -530,7 +667,7 @@ func projectLabel(p projectsync.Project) string {
 // showOpen brings the dialog's note and buttons up to date.
 func (p *ServerProject) showOpen() {
 	o := &p.open
-	st := p.host.State()
+	st := p.state()
 	note := ""
 	switch {
 	case o.opening && st.Opening != nil && st.Opening.ToLoad > 0:
@@ -569,20 +706,12 @@ func (p *ServerProject) openPicked() {
 	}
 	folder, draft := "", p.version()
 	if o.switching {
-		open := p.host.State().Project
+		open := p.state().Project
 		if open == nil {
 			return
 		}
 		folder = open.Folder
-		// guard has asked: edits that are left are not wanted, and the engine replaces no
-		// file while there are some.
-		d := p.shell.designer
-		d.eachCanvas(func(_ int, c *widgets.Canvas) {
-			if c.IsDirty() && exists(c.Path) {
-				_ = d.reloadCanvas(c)
-			}
-		})
-		d.tabs.look(d)
+		p.shell.designer.dropEdits() // the engine replaces no file while there are some
 	} else {
 		i := p.pickedRow("server-open-list")
 		if i < 0 || i >= len(o.projects) {
@@ -594,7 +723,7 @@ func (p *ServerProject) openPicked() {
 	p.showOpen()
 	p.work(func(ctx context.Context) error { return p.host.Open(ctx, folder, &draft) }, func(err error) {
 		o.opening, o.err = false, err
-		p.follow(false)
+		p.projectOpened(err)
 		if err != nil {
 			p.showOpen()
 			return
@@ -603,13 +732,22 @@ func (p *ServerProject) openPicked() {
 	})
 }
 
+// projectOpened follows the Host to another project. guard has asked: the edits that are left in
+// the one before are not wanted.
+func (p *ServerProject) projectOpened(err error) {
+	if d := p.shell.designer; err == nil && d.projectRoot != "" {
+		d.dropEdits()
+	}
+	p.follow(false)
+}
+
 // closeOpen closes the dialog, and gives up what it waits for.
 func (p *ServerProject) closeOpen() { p.dialog("server-open-dialog").Close() }
 
 // newProject shows the wizard, which asks for a folder of the repository here.
 func (p *ServerProject) newProject() {
 	p.closeOpen()
-	if no := p.host.State(); no.User == "" {
+	if no := p.state(); no.User == "" {
 		why := serverproject.Explain(no.NoCopy)
 		if why == "" {
 			why = "Your projects are still being fetched. Try again in a moment."
@@ -625,7 +763,7 @@ func (p *ServerProject) create(name string, opts ProjectOptions, done func(why s
 	p.work(func(ctx context.Context) error {
 		return p.host.Create(ctx, name, func(dir string) error { return CreateNewProjectWithOptions(dir, opts) })
 	}, func(err error) {
-		p.follow(false)
+		p.projectOpened(err)
 		done(serverproject.Explain(err))
 	})
 }
@@ -679,7 +817,7 @@ func (p *ServerProject) answer() {
 func (p *ServerProject) closeAsk() { p.dialog("server-ask-dialog").Close() }
 
 func (p *ServerProject) askPublish() {
-	body := "Everything in draft " + p.host.State().Sync.Draft + " becomes the main version, for everybody."
+	body := "Everything in draft " + p.state().Sync.Draft + " becomes the main version, for everybody."
 	if labels := p.shell.designer.DirtyCanvasLabels(); len(labels) > 0 {
 		body += " Edits that are not saved stay out of it: " + summarizeUnsaved(labels) + "."
 	}
@@ -693,7 +831,7 @@ func (p *ServerProject) askPublish() {
 				switch {
 				case err == nil:
 					p.note(notify.Success, "Published.")
-				case len(p.host.State().Sync.Conflicts) > 0:
+				case len(p.state().Sync.Conflicts) > 0:
 					p.closeAsk()
 					p.showFilesDialog()
 				}
@@ -703,9 +841,9 @@ func (p *ServerProject) askPublish() {
 
 // askDiscard says what goes before it goes.
 func (p *ServerProject) askDiscard() {
-	draft := p.host.State().Sync.Draft
+	draft := p.state().Sync.Draft
 	lost := map[string]bool{}
-	for _, f := range p.host.State().Sync.Waiting {
+	for _, f := range p.state().Sync.Waiting {
 		lost[f] = true
 	}
 	p.work(func(ctx context.Context) error {
@@ -767,35 +905,57 @@ func (p *ServerProject) leave(next func()) {
 	})
 }
 
+// signOut closes the project at once, as nothing edited from here on would be sent. When
+// the sign-in stays, the project is back.
 func (p *ServerProject) signOut(lose bool, next func(), done func(why string)) {
-	kept := 0
-	p.work(func(ctx context.Context) (err error) {
-		kept, err = p.host.SignOut(ctx, lose)
-		return err
-	}, func(err error) {
-		p.sayKept(0)
-		if err != nil && !lose {
-			body := "This browser could not put your projects away: " + err.Error() + ". Signing out may lose changes that the server does not have."
-			if errors.Is(err, serverproject.ErrNotKept) {
-				body = serverproject.Count(kept, "change") + " could not be sent, and this browser cannot store what was not sent. Signing out loses it."
+	p.stopWork()
+	p.shell.designer.closeAllCanvases() // the person was asked
+	p.hide()
+	p.leaving, p.coming = true, true
+	p.refresh()
+	go func() {
+		kept, err := p.host.SignOut(context.Background(), lose)
+		p.post(func() {
+			p.leaving, p.coming = false, false
+			p.sayKept(0, false)
+			if p.stale { // the sign-in is gone already, or another one
+				done("")
+				return
 			}
-			p.askFor(question{title: "Sign out and lose changes?", body: body, ok: "Sign out",
-				do: func(_ string, done func(string)) { p.signOut(true, next, done) }})
-			return
-		}
-		done("")
-		p.token = "" // it goes now, and there is nothing left to do then
-		p.follow(false)
-		p.shell.designer.closeAllCanvases() // also what belongs to no project
-		next()
-		p.sayKept(kept)
-	})
+			if err != nil {
+				p.follow(true)
+				if lose {
+					done(serverproject.Explain(err))
+					return
+				}
+				body := "This browser could not put your projects away: " + err.Error() + ". Signing out may lose changes that the server does not have."
+				if errors.Is(err, serverproject.ErrNotKept) {
+					body = serverproject.Count(kept, "change") + " could not be sent, and this browser cannot store what was not sent. Signing out loses it."
+				}
+				p.askFor(question{title: "Sign out and lose changes?", body: body, ok: "Sign out",
+					do: func(_ string, done func(string)) { p.signOut(true, next, done) }})
+				return
+			}
+			done("")
+			p.hide() // what was begun meanwhile
+			p.token, p.user = "", ""
+			next()
+			p.sayKept(kept, false)
+		})
+	}()
 }
 
-// sayKept says after a sign-out that n changes are only in this browser.
-func (p *ServerProject) sayKept(n int) {
+// sayKept says that n changes of whoever has signed out are only in this browser, or even
+// only in this tab, where held edits are too.
+func (p *ServerProject) sayKept(n int, tabOnly bool) {
+	stays := " only in this tab, until whoever made them signs in again. Do not close it."
 	text := ""
-	if n > 0 {
+	switch {
+	case tabOnly:
+		text = "Neither sent nor stored: " + serverproject.Count(n+len(p.held), "change") + stays
+	case len(p.held) > 0:
+		text = "Edits that could not be stored: " + serverproject.Count(len(p.held), "page") + stays
+	case n > 0:
 		text = "Not on the server yet: " + serverproject.Count(n, "change") + ", kept in this browser until you sign in again."
 	}
 	p.shell.showNote(notify.Note{Topic: signOutTopic, Kind: notify.Warning, Text: text})
@@ -884,7 +1044,7 @@ func (p *ServerProject) askClash(c *widgets.Canvas, e *clashError) {
 // showFiles brings the list up to date and shows the row that was shown, or the first.
 func (p *ServerProject) showFiles() {
 	f := &p.filed
-	rows := fileRows(p.host.State().Sync)
+	rows := fileRows(p.state().Sync)
 	if f.clash != nil {
 		rows = nil
 		for _, c := range f.clash.clashes {
@@ -1026,7 +1186,7 @@ func (p *ServerProject) settle(mine bool) {
 		p.filePicked()
 		if why := serverproject.Explain(err); why != "" {
 			p.label("server-files-note", why)
-		} else if len(p.host.State().Sync.Conflicts) == 0 && len(p.host.State().Sync.Missing) == 0 {
+		} else if len(p.state().Sync.Conflicts) == 0 && len(p.state().Sync.Missing) == 0 {
 			p.closeFiles()
 		}
 	})
@@ -1045,11 +1205,7 @@ func (p *ServerProject) settleSave(mine bool) {
 	} else if exists(c.Path) {
 		err = d.reloadCanvas(c)
 	} else {
-		d.eachCanvas(func(i int, tab *widgets.Canvas) {
-			if tab == c {
-				d.removeCanvasTab(i)
-			}
-		})
+		d.removeCanvas(c)
 	}
 	d.eachCanvas(func(i int, _ *widgets.Canvas) { d.refreshCanvasDirtyTab(i) })
 	text := ""
@@ -1057,6 +1213,23 @@ func (p *ServerProject) settleSave(mine bool) {
 		text = "Save failed: " + err.Error()
 	}
 	p.shell.showNote(notify.Note{Topic: saveTopic + c.Path, Kind: notify.Error, Text: text})
+}
+
+// closeDialogs closes all dialogs and notes: they are about what the person before had
+// open, and dialogs lie over the page to sign in.
+func (p *ServerProject) closeDialogs() {
+	for _, id := range []string{"server-open-dialog", "server-files-dialog", "server-ask-dialog"} {
+		p.dialog(id).Close()
+	}
+	for _, w := range overlay.Widgets() {
+		if d, ok := w.(*dialogs.Dialog); ok {
+			d.Close()
+		}
+	}
+	p.filed, p.ask = filesState{}, question{}
+	if notes, ok := core.FindByID(p.shell, "main-toasts").(*inputs.NotificationList); ok {
+		notes.Clear()
+	}
 }
 
 func (p *ServerProject) closeFiles() { p.dialog("server-files-dialog").Close() }
