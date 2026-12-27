@@ -161,6 +161,8 @@ type Uml struct {
 	autoArranged map[*models.Document]bool
 
 	schemaApplied core.Publisher[struct{}]
+
+	umlDialogOnConfirm func() // confirm callback held between confirmDialog and the ok click
 }
 
 // SubscribeSchemaApplied registers fn to run after the server schema changed
@@ -673,64 +675,80 @@ func (u *Uml) confirmDelete(message string, onConfirm func()) {
 	u.confirmDialog("Delete", message, "Delete", onConfirm)
 }
 
-// messageDialog builds a centered modal whose body is a wrapping label (so
-// multi-line text — migration step lists — renders as separate lines instead of
-// painting every line at the same y). It returns the dialog, a close func, and a
-// show func; the caller adds actions then calls show. A modal is screen-rooted:
-// Show registers it on the overlay layer and detaches it from any structural
-// parent, so SetParent only anchors hit-testing — never AddChild it, or the
-// page's VerticalLayout arranges it as an extra row.
-func (u *Uml) messageDialog(title, message string) (dlg *dialogs.Dialog, closeFn, showFn func()) {
-	dlg = dialogs.NewDialog("uml-dialog")
-	dlg.Title = title
+// messageDialog sets the shared uml-dialog's title and message, shows only
+// the Close button, and shows it.
+func (u *Uml) messageDialog(title, message string) {
+	u.setUmlDialog(title, message, "", nil)
+}
 
-	body := inputs.NewLabel("uml-dialog-msg", message)
-	body.Wrap = true
-	body.SetSelectable(true) // migration lists are long — let the user select/copy
-	body.SetMinSize(360, 0)
-	dlg.SetContent(body)
-
-	closeFn = func() { dlg.Close() } // pops the overlay + releases mouse capture
-	showFn = func() {
-		dlg.SetParent(u)
-		w, h := pickerBounds(u)
-		dlg.Show(w, h)
+// setUmlDialog fills the declared uml-dialog (Build) with title and message
+// and shows exactly the buttons the caller wants: cancel and ok for a
+// confirmation, close for an information message. It stores the confirm
+// callback on the owner between opening and the ok click.
+func (u *Uml) setUmlDialog(title, message, confirmLabel string, onConfirm func()) {
+	dlg, _ := core.FindByID(u, "uml-dialog").(*dialogs.Dialog)
+	if dlg == nil {
+		return
 	}
-	return dlg, closeFn, showFn
+	dlg.Title = title
+	if msg, ok := core.FindByID(u, "uml-dialog-msg").(*inputs.Label); ok {
+		msg.SetText(message)
+	}
+	if cancel, ok := core.FindByID(u, "uml-dialog-cancel").(*inputs.Button); ok {
+		cancel.SetVisible(onConfirm != nil)
+	}
+	if okBtn, ok := core.FindByID(u, "uml-dialog-ok").(*inputs.Button); ok {
+		okBtn.SetText(confirmLabel)
+		okBtn.SetVisible(onConfirm != nil)
+	}
+	if closeBtn, ok := core.FindByID(u, "uml-dialog-close").(*inputs.Button); ok {
+		closeBtn.SetVisible(onConfirm == nil)
+	}
+	u.umlDialogOnConfirm = onConfirm
+	dlg.SetParent(u)
+	w, h := pickerBounds(u)
+	dlg.Show(w, h)
 }
 
 // confirmDialog pops a modal confirmation; the confirm button is tinted with the
 // Error color (M3 convention) so a destructive action is hard to misclick.
 func (u *Uml) confirmDialog(title, message, confirmLabel string, onConfirm func()) {
-	dlg, closeFn, showFn := u.messageDialog(title, message)
-
-	cancel := inputs.NewButton("uml-dialog-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { closeFn() })
-
-	confirm := inputs.NewButton("uml-dialog-ok", confirmLabel)
-	errFG := theme.Active().Tokens.Error
-	confirm.NormalStyle = &render.Style{TextColor: &errFG}
-	confirm.SetVariant(theme.ButtonText)
-	confirm.SubscribeClicked(func() {
-		closeFn()
-		onConfirm()
-	})
-	dlg.AddAction(cancel)
-	dlg.AddAction(confirm)
-	showFn()
+	u.setUmlDialog(title, message, confirmLabel, onConfirm)
 }
 
 // infoDialog pops a modal showing a (possibly multi-line) message with a single
 // Close action — used for the migration Preview, which is too long for the
 // one-line toolbar status.
 func (u *Uml) infoDialog(title, message string) {
-	dlg, closeFn, showFn := u.messageDialog(title, message)
-	closeBtn := inputs.NewButton("uml-dialog-close", "Close")
-	closeBtn.SetVariant(theme.ButtonText)
-	closeBtn.SubscribeClicked(func() { closeFn() })
-	dlg.AddAction(closeBtn)
-	showFn()
+	u.setUmlDialog(title, message, "", nil)
+}
+
+// umlDialogCancel closes the shared dialog, clearing the stored confirm callback.
+func (u *Uml) umlDialogCancel() {
+	u.umlDialogOnConfirm = nil
+	if dlg, ok := core.FindByID(u, "uml-dialog").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+}
+
+// umlDialogOk closes the shared dialog and runs the stored confirm callback.
+func (u *Uml) umlDialogOk() {
+	onConfirm := u.umlDialogOnConfirm
+	u.umlDialogOnConfirm = nil
+	if dlg, ok := core.FindByID(u, "uml-dialog").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+	if onConfirm != nil {
+		onConfirm()
+	}
+}
+
+// umlDialogClose closes the shared dialog, clearing the stored confirm callback.
+func (u *Uml) umlDialogClose() {
+	u.umlDialogOnConfirm = nil
+	if dlg, ok := core.FindByID(u, "uml-dialog").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
 }
 
 // wireSchemaButtons attaches the Preview and Apply toolbar buttons to the

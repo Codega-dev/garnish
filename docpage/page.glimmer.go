@@ -6,6 +6,7 @@ package docpage
 import (
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
@@ -65,8 +66,34 @@ func (page *Page) Build() {
 	files_editors_slot.AddChild(files_editors_tabs)
 	files_page_outer.AddChild(files_editors_slot)
 	page.AddChild(files_page_outer)
+	editor_close_confirm := dialogs.NewDialog("editor-close-confirm")
+	editor_close_confirm.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	editor_close_confirm.Title = "Close without saving?"
+	editor_close_confirm.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	editor_close_confirm_body := inputs.NewLabel("editor-close-confirm-body", "")
+	editor_close_confirm_body.Wrap = true
+	editor_close_confirm.AddChild(editor_close_confirm_body)
+	editor_close_actions := inputs.NewContainer("editor-close-actions")
+	editor_close_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	editor_close_actions.SetLayoutCrossAlign(core.AlignEnd)
+	editor_close_spacer := inputs.NewSpacer("editor-close-spacer")
+	editor_close_actions.AddChild(editor_close_spacer)
+	editor_close_cancel := inputs.NewButton("editor-close-cancel", "Cancel")
+	catalog.ApplyVariant(editor_close_cancel, "Button", "Text")
+	editor_close_actions.AddChild(editor_close_cancel)
+	editor_close_discard := inputs.NewButton("editor-close-discard", "Discard")
+	catalog.ApplyVariant(editor_close_discard, "Button", "Text")
+	editor_close_actions.AddChild(editor_close_discard)
+	editor_close_save := inputs.NewButton("editor-close-save", "Save")
+	catalog.ApplyVariant(editor_close_save, "Button", "Filled")
+	editor_close_actions.AddChild(editor_close_save)
+	editor_close_confirm.AddChild(editor_close_actions)
+	page.AddChild(editor_close_confirm)
 
 	// Wires
 	files_explorer_close.SubscribeClicked(func() { page.showDocument() })
 	files_editors_tabs.SubscribeTabChanged(func(_ int) { page.tabChanged() })
+	editor_close_cancel.SubscribeClicked(func() { page.editorCloseCancel() })
+	editor_close_discard.SubscribeClicked(func() { page.editorCloseDiscard() })
+	editor_close_save.SubscribeClicked(func() { page.editorCloseSave() })
 }
