@@ -915,7 +915,11 @@ func (p *person) resolve() {
 			if c.Main {
 				maps.Copy(p.wants, marksIn(string(shown.Mine)))
 			}
-			p.took(c.Path, string(shown.Theirs), string(shown.Mine))
+			mine := string(shown.Mine)
+			if now := p.files()[c.Path]; !c.Main && now != mine {
+				mine = now // they saved it once more in the meantime
+			}
+			p.took(c.Path, string(shown.Theirs), mine)
 			if c.Main {
 				p.picks[c.Path] = string(shown.Mine)
 				for m := range marksIn(string(shown.Theirs)) {
@@ -939,7 +943,11 @@ func (p *person) resolve() {
 		}
 		deleted := p.w.rnd.Intn(2) == 0
 		if deleted {
-			there := p.w.repo.files(p.e.Status().Draft)
+			draft := p.e.Status().Draft
+			if !slices.Contains(p.w.repo.ids(), draft) {
+				draft = "" // it was published, and they do not know yet
+			}
+			there := p.w.repo.files(draft)
 			for _, f := range m {
 				// Another version than the one this folder had is not deleted.
 				if st := p.e.st.Files[f]; st != nil && (st.Base == Version([]byte(there[f])) || slices.Contains(st.Sent, Version([]byte(there[f])))) {
