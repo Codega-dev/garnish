@@ -18,8 +18,8 @@ export const places = {
   projectTides: [440, 343], // the second
   projectOpen: [876, 599],
   newProject: [414, 599],
-  newProjectName: [640, 369], // its field
-  newProjectCreate: [426, 566],
+  newProjectName: [640, 253], // its field
+  newProjectCreate: [426, 670],
 
   // The status beside the project's name, its menu and what it asks. A menu that begins
   // with an explanation has its items further down.
