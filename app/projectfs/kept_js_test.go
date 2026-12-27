@@ -38,6 +38,7 @@ func TestPhase(t *testing.T) {
 		"left":      leftPhase,
 		"flush":     flushPhase,
 		"flushed":   flushedPhase,
+		"half":      halfPhase,
 		"unstored":  unstoredPhase,
 		"unsaved":   unsavedPhase,
 		"edits":     editsPhase,
@@ -474,6 +475,24 @@ func flushedPhase(t *testing.T) {
 	ok(t, Flush(context.Background()))
 	ok(t, Unmount(context.Background()))
 	ok(t, Flush(context.Background())) // of /home alone
+}
+
+// halfPhase is in a browser that stores nothing of /home. Flush says so, and not before the
+// repository is stored.
+func halfPhase(t *testing.T) {
+	mount(t)
+	write(t, "/home/x", "x")
+	write(t, "half", "half")
+	if err := Flush(context.Background()); err == nil {
+		t.Error("Flush says that all is stored")
+	}
+	if !js.Global().Call("stores", "projectfs.repo."+person, "/half").Bool() {
+		t.Error("the repository was not stored by then")
+	}
+	js.Global().Call("heal")
+	ok(t, os.Remove("half"))
+	ok(t, os.Remove("/home/x"))
+	stored(t)
 }
 
 // unstoredPhase is in a browser with little room.

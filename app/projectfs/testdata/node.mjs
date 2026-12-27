@@ -11,6 +11,7 @@ const scripts = [projectfs, wasmExec].map(name => readFileSync(name, 'utf8'))
 const databases = new Map() // name -> { version, records: Map of records by path, open: Set of connections }
 let full = false
 globalThis.makeRoom = () => { full = false }
+globalThis.stores = (database, path) => databases.get(database).records.has(path)
 
 const answer = (request, result) => setTimeout(() => {
   request.result = result
@@ -43,7 +44,7 @@ class Transaction {
   // The transaction outlives the tab, as in a browser.
   commit() {
     setTimeout(() => {
-      if (full && this.writes.some(([, record]) => record)) {
+      if ((full || this.refused) && this.writes.some(([, record]) => record)) {
         this.error = Object.assign(new Error('no room'), { name: 'QuotaExceededError' })
         this.onabort()
         return
@@ -61,7 +62,7 @@ class Transaction {
         }
       }
       this.oncomplete()
-    }, 1)
+    }, this.slow ? 100 : 1)
   }
 }
 
@@ -70,8 +71,9 @@ const failing = (request, name) => setTimeout(() => {
   request.onerror?.()
 })
 
-// broken is how a tab's IndexedDB fails until heal: 'open', 'read', or 'silent', which
-// answers nothing. '' is not at all.
+// broken is how a tab's IndexedDB fails until heal: 'open', 'read', 'home', which stores
+// nothing of /home and is slow with the rest, or 'silent', which answers nothing. '' is not
+// at all.
 const fakeDBOf = tab => ({
   open(name, version) {
     const request = {}
@@ -93,7 +95,10 @@ const fakeDBOf = tab => ({
         createObjectStore() {},
         transaction: () => {
           if (!db.open.has(connection)) throw Object.assign(new Error('closed'), { name: 'InvalidStateError' })
-          return new Transaction(db.records, tab)
+          const transaction = new Transaction(db.records, tab)
+          transaction.refused = tab.broken === 'home' && name === 'projectfs.home'
+          transaction.slow = tab.broken === 'home' && name !== 'projectfs.home'
+          return transaction
         },
         close() { db.open.delete(connection) },
       }
@@ -170,6 +175,9 @@ await tab.run('TestPhase', 'flush')
 await tab.close() // as a crash does: nothing that waits is stored
 tab = await open()
 await tab.run('TestPhase', 'flushed')
+await tab.close()
+tab = await open({ broken: 'home' })
+await tab.run('TestPhase', 'half')
 await tab.close()
 console.log('=== done')
 only.exit(0) // a closed tab may still try something

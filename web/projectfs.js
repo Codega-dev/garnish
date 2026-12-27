@@ -842,10 +842,12 @@
     }),
 
     // flush resolves when all that was changed in /home and /repo so far is stored, and
-    // rejects when the browser would not store it; trying goes on. A mount in memory
-    // only has nothing to wait for.
+    // rejects when the browser would not store some of it; trying goes on. It has waited
+    // for both by then. A mount in memory only has nothing to wait for.
     flush: inTurn(async signal => {
-      for (const m of [home, repo]) await m.store?.flush(signal);
+      const done = await Promise.allSettled([home, repo].map(m => m.store?.flush(signal)));
+      const failed = done.find(d => d.status === "rejected");
+      if (failed) throw failed.reason;
     }),
 
     // erase takes the repository away and deletes the browser's copy of it, with

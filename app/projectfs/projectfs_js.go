@@ -55,7 +55,8 @@ func Unmount(ctx context.Context) error {
 // does. Files in memory only ([Persistent]) are not waited for.
 //
 // **On error:** the browser would not store something ([LastError]), or ctx ended first.
-// Nothing is lost while the page is there, and trying goes on.
+// What could be stored is, also when that was only one of the two. Nothing is lost while the
+// page is there, and trying goes on.
 func Flush(ctx context.Context) error {
 	if !Supported() {
 		return nil
