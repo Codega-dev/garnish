@@ -1215,6 +1215,8 @@ func (d *Designer) removeCanvasTab(idx int) {
 	if d.canvasTabs.Stack().Count() == 0 {
 		d.canvas = nil
 		d.activeDocChanged.Publish(ActiveDocEvent{})
+		d.inspectorBaseline = nil
+		d.refreshInspector() // it would go on showing a widget of the page that is gone
 	}
 	d.syncCanvasPlaceholder()
 }
