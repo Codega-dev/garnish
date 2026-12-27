@@ -40,7 +40,6 @@ type Templates struct {
 
 	projectDir func() string
 	notify     notify.Func
-	client     *gql.Client
 	reg        *action.Registry
 
 	slug   string
@@ -61,13 +60,12 @@ func NewTemplates() *Templates {
 	return page
 }
 
-// Wire attaches the project root, the shell toast sink, and the live server
-// client, then loads the first template. Re-wireable: a project switch
+// Wire attaches the project root and the shell toast sink, then loads the
+// first template. Re-wireable: a project switch
 // re-roots the picker without rebuilding the page.
 func (page *Templates) Wire(projectDir func() string, notifyFn notify.Func) {
 	page.projectDir = projectDir
 	page.notify = notifyFn
-	page.client = gql.ClientFromAppSettings()
 	page.refreshPicker()
 }
 
@@ -458,9 +456,6 @@ func (page *Templates) groupID() string {
 // subtree with the ticket verbs after instantiate — so a non-empty assignee
 // is an explicit error, never a silent drop.
 func (page *Templates) createLiveTicket(ctx context.Context, t templateseeds.SeedTicket, parentID, assignee string) (string, error) {
-	if page.client == nil {
-		return "", fmt.Errorf("not connected")
-	}
 	group := page.groupID()
 	if group == "" {
 		return "", fmt.Errorf("set a group ID first")
@@ -468,7 +463,7 @@ func (page *Templates) createLiveTicket(ctx context.Context, t templateseeds.See
 	if assignee != "" {
 		return "", fmt.Errorf("assignee overrides need a bound ticket source (assign after instantiate)")
 	}
-	res, err := gql.Run[ops.CreateTicketResult](ctx, page.client, ops.CreateTicket{Title: t.Title, GroupID: group, ParentID: parentID})
+	res, err := gql.Run[ops.CreateTicketResult](ctx, gql.ClientFromAppSettings(), ops.CreateTicket{Title: t.Title, GroupID: group, ParentID: parentID})
 	if err != nil {
 		return "", err
 	}

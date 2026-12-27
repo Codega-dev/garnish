@@ -544,9 +544,9 @@ func TestTopBarAvatarMenu(t *testing.T) {
 	if btn.IsVisible() {
 		t.Fatal("avatar visible before an identity resolved")
 	}
-	s.barIdentityProbe = func() string { return "Ada Lovelace" }
+	s.barIdentityProbe = func(string) string { return "Ada Lovelace" }
 	// The bare shell's rendezvous runs inline: no UI loop to wait on.
-	s.resolveBarIdentityAsync()
+	s.resolveBarIdentityAsync(s.gateToken)
 	if !btn.IsVisible() {
 		t.Fatal("avatar did not rise with the resolved identity")
 	}
@@ -593,8 +593,8 @@ func TestTopBarAvatarMenu(t *testing.T) {
 	}
 	// A lookup that fails leaves no avatar: the bar never offers a menu
 	// about no one.
-	s.barIdentityProbe = func() string { return "" }
-	s.resolveBarIdentityAsync()
+	s.barIdentityProbe = func(string) string { return "" }
+	s.resolveBarIdentityAsync(s.gateToken)
 	if btn.IsVisible() {
 		t.Fatal("avatar rose without a resolved identity")
 	}
@@ -610,16 +610,16 @@ func TestTopBarAvatarMenu(t *testing.T) {
 func TestTopBarAvatarIdentityFailure(t *testing.T) {
 	s := bareShell(t)
 	btn := avatarButtonOf(t, s)
-	s.barIdentityProbe = func() string { return "" }
-	s.resolveBarIdentityAsync()
+	s.barIdentityProbe = func(string) string { return "" }
+	s.resolveBarIdentityAsync(s.gateToken)
 	if btn.IsVisible() {
 		t.Fatal("avatar rose without a resolved identity")
 	}
 	if len(btn.Menu) != 0 {
 		t.Fatalf("avatar kept %d menu rows without an identity", len(btn.Menu))
 	}
-	s.barIdentityProbe = func() string { return "Ada Lovelace" }
-	s.resolveBarIdentityAsync()
+	s.barIdentityProbe = func(string) string { return "Ada Lovelace" }
+	s.resolveBarIdentityAsync(s.gateToken)
 	if !btn.IsVisible() {
 		t.Fatal("avatar did not rise after the identity resolved")
 	}
@@ -630,7 +630,7 @@ func TestTopBarAvatarIdentityFailure(t *testing.T) {
 // stored credential raises it at the next refresh.
 func TestTopBarHiddenUntilSignedIn(t *testing.T) {
 	s := bareShell(t)
-	s.barIdentityProbe = func() string { return "" }
+	s.barIdentityProbe = func(string) string { return "" }
 	s.refreshAuthGate()
 	if s.shell.IsVisible() {
 		t.Fatal("shell visible while unsigned in")
@@ -724,7 +724,7 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-b","name":"Bea Bo"}}}`))
 	}))
 	t.Cleanup(srv.Close)
-	if got := resolveBarName(srv.URL, "test-key"); got != "Bea Bo" {
+	if got := new(person).ask(srv.URL, "test-key").name; got != "Bea Bo" {
 		t.Errorf("bar name = %q, want the signed-in viewer Bea Bo", got)
 	}
 	// A key with no viewer resolves to no name: the bar offers no avatar
@@ -734,7 +734,7 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"viewer":null}}`))
 	}))
 	t.Cleanup(signedOut.Close)
-	if got := resolveBarName(signedOut.URL, "test-key"); got != "" {
+	if got := new(person).ask(signedOut.URL, "test-key").name; got != "" {
 		t.Errorf("bar name = %q for a signed-out key, want no avatar", got)
 	}
 }

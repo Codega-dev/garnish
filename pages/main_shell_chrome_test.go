@@ -181,7 +181,7 @@ func TestMainShell_RestoredWires(t *testing.T) {
 // included, and signing in shows it again.
 func TestMainShell_AuthGateHidesTheWholeShell(t *testing.T) {
 	s := bareShell(t)
-	s.barIdentityProbe = func() string { return "" }
+	s.barIdentityProbe = func(string) string { return "" }
 	shell := mainShellOf(t, s)
 	s.refreshAuthGate()
 	if shell.IsVisible() {

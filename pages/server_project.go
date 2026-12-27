@@ -15,7 +15,6 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/authstate"
-	"example.com/garnish/app/models"
 	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/projectfs"
@@ -25,10 +24,12 @@ import (
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/userconfig"
 	"example.com/garnish/app/viewer"
+	"example.com/garnish/docpage"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
 	"github.com/ricochet2200/glimmer/overlay"
@@ -51,13 +52,15 @@ const (
 // none.
 //
 // It is in no layout: its dialogs show themselves over the shell. The shell calls frame
-// every frame.
+// every frame. It outlives the shell: another sign-in gets a shell of its own
+// (MainPage.Successor), and this moves into it with what it holds.
 //
 // **invariant:** nobody sees the project or the edits of another person: what the Host has
 // open is shown only while user is whose copy it is (state).
 //
-// **invariant:** no tab closes with edits but by hide, which holds them, or because the
-// person gave them up.
+// **invariant:** no tab closes with edits but by hide and letGo, which hold them, or because
+// the person gave them up. What is held goes to the sign-in it was made under, or to the same
+// person's next one, and to nobody else; only what is from before any sign-in is anybody's.
 //
 // **invariant:** the UI goroutine never waits for the Host; what blocks runs in work or a
 // goroutine of its own, and its outcome comes back through post.
@@ -67,21 +70,22 @@ type ServerProject struct {
 	host  *serverproject.Host
 	seam  serverSeam
 
-	token   string    // the sign-in that was last seen
+	token   string    // the sign-in that shell was built for
 	stale   bool      // and not acted on yet
-	before  bool      // there was another one before it
 	user    string    // the id of whose sign-in it is, "" until that is known
 	coming  bool      // SignIn or SignOut runs
 	leaving bool      // it is SignOut because the person asked, who sees nothing by then
 	retry   time.Time // when to try it again, after it failed
 	folder  *string   // of the project that the Designer shows, nil for none
-	held    []heldEdits
-	unsaved bool // what the browser was last told
-	edited  bool // whether the Designer had unsaved edits in the last frame
+	held    []*heldEdits
+	goodbye *notify.Note // for who has signed out, whose shell is gone
+	unsaved bool         // what the browser was last told
+	edited  bool         // whether the Designer had unsaved edits in the last frame
 	shown   serverproject.Line
 	ignored []string // the files that are not sent, as they were last seen
-	linked  bool     // the page was opened with a link to one of its pages
-	atStart int      // the shell's page then
+	linked  bool     // the browser's address names a page of the shell
+	atStart int      // the shell's page when it was built
+	tabs    *tabFiles
 
 	cancel context.CancelFunc // of the work that runs, nil when none does
 	open   openState
@@ -96,21 +100,25 @@ type ServerProject struct {
 // that is not possible, until user is back.
 type heldEdits struct {
 	tabEdits
-	user string
+	token string // the sign-in they were made under, "" for none
+	user  string // whose that is, "" until it is known
+	busy  bool   // they are on their way into a tab
 }
 
 // serverSeam is what a ServerProject has from the browser and the server; tests replace it.
 type serverSeam struct {
 	config func(tabs *tabFiles) serverproject.Config
 	who    func(ctx context.Context, token string) (string, error)
-	root   string // the working directory without a project
+	known  func(token string) string // who, as far as this browser remembers
+	root   string                    // the working directory without a project
 	// setUnsaved has the browser ask before it closes a tab with unsaved edits.
 	setUnsaved func(bool)
 }
 
 var newServerSeam = func() serverSeam {
-	endpoint := gql.CurrentServerURL()
+	endpoint, viewers := gql.CurrentServerURL(), userconfig.Path("viewer.json", "viewer.json")
 	return serverSeam{
+		known: func(token string) string { return serverproject.Known(viewers, token) },
 		config: func(tabs *tabFiles) serverproject.Config {
 			return serverproject.Config{
 				Storage: serverproject.Browser(),
@@ -125,7 +133,7 @@ var newServerSeam = func() serverSeam {
 			}
 		},
 		who: func(ctx context.Context, token string) (string, error) {
-			id, err := serverproject.Who(ctx, userconfig.Path("viewer.json", "viewer.json"), token, func(ctx context.Context) (string, error) {
+			id, err := serverproject.Who(ctx, viewers, token, func(ctx context.Context) (string, error) {
 				ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // then as offline
 				defer cancel()
 				return viewer.ID(ctx, gql.New(endpoint, token))
@@ -149,16 +157,28 @@ func projectRemote(endpoint string, token func() string) projectsync.Remote {
 	return r
 }
 
-// newServerProject joins the shell's Designer to the projects on the server. linked says
-// that the page was opened with a link.
-func newServerProject(shell *MainPage, linked bool) *ServerProject {
-	p := &ServerProject{BaseWidget: core.NewBaseWidget("server-project"), shell: shell, seam: newServerSeam(), linked: linked}
+// newServerProject joins the shell's Designer to the projects on the server, for the
+// sign-in token that the shell was built for.
+func newServerProject(shell *MainPage, token string, linked bool) *ServerProject {
+	p := &ServerProject{BaseWidget: core.NewBaseWidget("server-project"), seam: newServerSeam(), token: token, stale: true}
 	p.SetSelf(p)
 	p.Build()
-	tabs := newTabFiles(func(fn func() error) error { return p.host.Exclusive(fn) }, p.askClash)
-	p.host = serverproject.New(p.seam.config(tabs))
-	tabs.onlyHere = p.onlyHere
-	shell.designer.tabs = tabs
+	p.tabs = newTabFiles(func(fn func() error) error { return p.host.Exclusive(fn) }, p.askClash)
+	p.tabs.onlyHere = p.onlyHere
+	p.host = serverproject.New(p.seam.config(p.tabs))
+	serverproject.OnPage(p.host.SetVisible, func() {
+		p.host.Focused()
+		p.post(func() { p.retry = time.Now() })
+	})
+	p.moveInto(shell, linked)
+	return p
+}
+
+// moveInto makes shell the one that p works in. linked says that the browser's address
+// names one of its pages.
+func (p *ServerProject) moveInto(shell *MainPage, linked bool) {
+	p.shell, p.linked = shell, linked
+	shell.designer.tabs = p.tabs
 	shell.designer.startProject = p.newProject
 	shell.designer.createProject = p.create
 	if settings := shellPageOf[*Settings](shell.shell); settings != nil {
@@ -167,15 +187,33 @@ func newServerProject(shell *MainPage, linked bool) *ServerProject {
 	if shell.shell != nil {
 		p.atStart = shell.shell.Active()
 	}
-	serverproject.OnPage(p.host.SetVisible, func() {
-		p.host.Focused()
-		p.post(func() { p.retry = time.Now() })
-	})
 	shell.AddUnmountCancel(func() {
-		p.stopWork()
-		go p.host.Close()
+		if p.shell == shell { // no other took its place
+			p.stopWork()
+			go p.host.Close()
+		}
 	})
-	return p
+	if p.goodbye != nil && p.token == "" {
+		shell.showNote(*p.goodbye)
+	}
+	p.goodbye = nil
+	p.refresh()
+}
+
+// outdated reports whether the sign-in is another one than the shell was built for.
+func (p *ServerProject) outdated() bool { return appsettings.Load().DataToken() != p.token }
+
+// letGo takes everything of the person off the shell, which is to be replaced, and holds
+// what they have not saved.
+func (p *ServerProject) letGo() {
+	p.stopWork()
+	p.hide()
+	p.holdTexts()
+	for _, h := range p.held {
+		h.busy = false
+	}
+	p.closeDialogs()
+	p.token, p.user, p.stale = appsettings.Load().DataToken(), "", true
 }
 
 // post has fn run on the UI goroutine in the next frame. Any goroutine may call it.
@@ -189,6 +227,9 @@ func (p *ServerProject) post(fn func()) {
 const retryAfter = 30 * time.Second
 
 func (p *ServerProject) frame() {
+	if p.outdated() {
+		return // another shell comes before the next frame
+	}
 	p.mu.Lock()
 	posts := p.posts
 	p.posts = nil
@@ -196,21 +237,7 @@ func (p *ServerProject) frame() {
 	for _, fn := range posts {
 		fn()
 	}
-	token := appsettings.Load().DataToken()
-	if token != p.token {
-		p.token, p.stale = token, true
-		p.stopWork()
-		p.hide()
-		if p.before {
-			p.closeDialogs()
-		}
-		p.user, p.before = "", true
-		if settings := shellPageOf[*Settings](p.shell.shell); settings != nil {
-			settings.signInChanged()
-		}
-		p.refresh()
-	}
-	failed := token != "" && p.host.State().NoCopy != nil && time.Now().After(p.retry)
+	failed := p.token != "" && p.host.State().NoCopy != nil && time.Now().After(p.retry)
 	if !p.coming && (p.stale || failed) {
 		p.signedIn()
 	}
@@ -257,18 +284,27 @@ func (p *ServerProject) signedIn() {
 	who := func(ctx context.Context, token string) (string, error) {
 		id, err := p.seam.who(ctx, token)
 		if err == nil {
-			p.post(func() {
-				if !p.stale {
-					p.user = id
-				}
-			})
+			p.post(func() { p.know(token, id) })
 		}
 		return id, err
 	}
 	p.coming = true
+	unknown := map[string]bool{}
+	for _, h := range p.held {
+		if h.user == "" && h.token != "" && h.token != token {
+			unknown[h.token] = true
+		}
+	}
 	store := p.storeHeld(was.User)
 	go func() {
 		ctx := context.Background()
+		for held := range unknown { // before whoever comes now, whom this browser is to remember
+			if id := p.seam.known(held); id != "" {
+				p.post(func() { p.know(held, id) })
+			} else {
+				_, _ = who(ctx, held)
+			}
+		}
 		store()
 		var kept serverproject.Kept
 		var err error
@@ -294,16 +330,30 @@ func (p *ServerProject) signedIn() {
 	}()
 }
 
-// hide takes the project and the tabs of the person from the screen, and holds the edits
-// that are in no file. Tabs from before anybody was signed in stay.
+// know notes whose sign-in token is.
+func (p *ServerProject) know(token, id string) {
+	if token == p.token {
+		p.user = id
+	}
+	for _, h := range p.held {
+		if h.token == token {
+			h.user = id
+		}
+	}
+}
+
+func (p *ServerProject) hold(e tabEdits) {
+	p.held = append(p.held, &heldEdits{tabEdits: e, token: p.token, user: p.user})
+}
+
+// hide takes the project and the Designer's tabs from the screen, and holds the edits that
+// are in no file.
 func (p *ServerProject) hide() {
 	d := p.shell.designer
-	if p.user != "" {
-		for _, e := range d.takeEdits(p.folder) {
-			p.held = append(p.held, heldEdits{e, p.user})
-		}
-		d.closeAllCanvases()
+	for _, e := range d.takeEdits(p.folder) {
+		p.hold(e)
 	}
+	d.closeAllCanvases()
 	if d.projectRoot != "" {
 		_ = os.Chdir(p.seam.root)
 		d.closeProject()
@@ -311,14 +361,38 @@ func (p *ServerProject) hide() {
 	p.folder = nil
 }
 
+// holdTexts holds what is not saved in the Files page and in the Wiki. Comments are not
+// part of it: they are stored as they are made, and what is left is sent now.
+func (p *ServerProject) holdTexts() {
+	p.eachDocs(func(in, draft string, docs *docpage.Page) {
+		for _, u := range docs.UnsavedTexts() {
+			p.hold(tabEdits{Edits: serverproject.Edits{In: in, Draft: draft, Page: u.Path,
+				Base: map[string][]byte{u.Path: []byte(u.Base)}, Mine: map[string][]byte{u.Path: []byte(u.Mine)}}})
+		}
+		docs.FlushReviews()
+		docs.CloseAllEditors()
+	})
+}
+
+// eachDocs calls fn for the documents of the Files page and of the Wiki, whose draft it
+// names.
+func (p *ServerProject) eachDocs(fn func(in, draft string, docs *docpage.Page)) {
+	if f := p.shell.filesPage; f != nil {
+		fn(serverproject.InFiles, "", f.docs)
+	}
+	if w := p.shell.wikiPage; w != nil {
+		fn(serverproject.InWiki, string(w.page.Draft()), w.page.Docs())
+	}
+}
+
 // storeHeld returns a function that puts what is held for user into their copy. It blocks.
 // What does not go there stays held, in this tab only.
 func (p *ServerProject) storeHeld(user string) func() {
-	var docs []*models.Document
+	var store []*heldEdits
 	var edits []serverproject.Edits
 	for _, h := range p.held {
-		if h.user == user && h.why == nil {
-			docs, edits = append(docs, h.doc), append(edits, h.Edits)
+		if user != "" && h.user == user && h.why == nil && !h.busy {
+			store, edits = append(store, h), append(edits, h.Edits)
 		}
 	}
 	return func() {
@@ -326,7 +400,7 @@ func (p *ServerProject) storeHeld(user string) func() {
 			return
 		}
 		p.post(func() {
-			p.held = slices.DeleteFunc(p.held, func(h heldEdits) bool { return slices.Contains(docs, h.doc) })
+			p.held = slices.DeleteFunc(p.held, func(h *heldEdits) bool { return slices.Contains(store, h) })
 		})
 	}
 }
@@ -334,6 +408,9 @@ func (p *ServerProject) storeHeld(user string) func() {
 // restore opens the tabs again whose edits were held or are in the person's copy, if they
 // belong to the open project or to none.
 func (p *ServerProject) restore() {
+	if p.token == "" {
+		return
+	}
 	open := p.state().Project
 	var back []string
 	take := func(e tabEdits) bool {
@@ -351,16 +428,62 @@ func (p *ServerProject) restore() {
 		back = append(back, name)
 		return true
 	}
-	if p.user != "" {
-		p.held = slices.DeleteFunc(p.held, func(h heldEdits) bool { return h.user == p.user && take(h.tabEdits) })
+	mine := func(h *heldEdits) bool {
+		return h.token == "" || h.token == p.token || p.user != "" && h.user == p.user
 	}
+	p.held = slices.DeleteFunc(p.held, func(h *heldEdits) bool {
+		return h.In == serverproject.InDesigner && mine(h) && take(h.tabEdits)
+	})
 	if st := p.state(); st.User != "" {
-		if err := p.host.TakeEdits(func(e serverproject.Edits) bool { return take(tabEdits{Edits: e}) }); err != nil {
+		if err := p.host.TakeEdits(func(e serverproject.Edits) bool {
+			if e.In != serverproject.InDesigner {
+				p.hold(tabEdits{Edits: e}) // until its page has it
+				return true
+			}
+			return take(tabEdits{Edits: e})
+		}); err != nil {
 			p.note(notify.Error, "Could not read the edits that were kept for you: "+err.Error())
 		}
 	}
+	for _, h := range slices.Clone(p.held) {
+		if h.In != serverproject.InDesigner && mine(h) && !h.busy {
+			p.restoreText(h)
+		}
+	}
 	if len(back) > 0 {
-		p.note(notify.Info, "Your edits of "+summarizeUnsaved(back)+" are back. They are not saved yet.")
+		p.sayBack(back)
+	}
+}
+
+func (p *ServerProject) sayBack(names []string) {
+	p.note(notify.Info, "Your edits of "+summarizeUnsaved(names)+" are back. They are not saved yet.")
+}
+
+// restoreText is restore for a document of the Files page or the Wiki, which come from the
+// server.
+func (p *ServerProject) restoreText(h *heldEdits) {
+	shell := p.shell
+	done := func(err error) {
+		if p.shell != shell {
+			return // the tab went with its shell, and h did not
+		}
+		h.busy = false
+		if err != nil {
+			p.note(notify.Error, "Could not bring back your edits of "+path.Base(h.Page)+": "+err.Error()+". They are kept.")
+			return
+		}
+		p.held = slices.DeleteFunc(p.held, func(other *heldEdits) bool { return other == h })
+		p.sayBack([]string{path.Base(h.Page)})
+	}
+	text := docpage.UnsavedText{Path: h.Page, Base: string(h.Base[h.Page]), Mine: string(h.Mine[h.Page])}
+	h.busy = true
+	switch {
+	case h.In == serverproject.InFiles && shell.filesPage != nil:
+		shell.filesPage.docs.BringBack(text, done)
+	case h.In == serverproject.InWiki && shell.wikiPage != nil:
+		shell.wikiPage.page.BringBack(files.Ref(h.Draft), text, done)
+	default:
+		done(errors.New("this version of the app has no such page"))
 	}
 }
 
@@ -940,7 +1063,8 @@ func (p *ServerProject) leave(next func()) {
 // the sign-in stays, the project is back.
 func (p *ServerProject) signOut(lose bool, next func(), done func(why string)) {
 	p.stopWork()
-	p.shell.designer.closeAllCanvases() // the person was asked
+	p.shell.designer.closeAllCanvases() // the person was asked about all of these
+	p.eachDocs(func(_, _ string, docs *docpage.Page) { docs.CloseAllEditors() })
 	p.hide()
 	p.leaving, p.coming = true, true
 	p.refresh()
@@ -973,9 +1097,9 @@ func (p *ServerProject) signOut(lose bool, next func(), done func(why string)) {
 			}
 			done("")
 			p.hide() // what was begun meanwhile
-			p.token, p.user = "", ""
-			next()
 			p.sayKept(kept, false)
+			next()
+			p.stale = true // should the same sign-in be there still, or again, the project comes back
 		})
 	}()
 }
@@ -998,7 +1122,9 @@ func (p *ServerProject) sayKept(k serverproject.Kept, tabOnly bool) {
 	if len(k.Ignored) > 0 {
 		text += " " + ignoredText(k.Ignored)
 	}
-	p.shell.showNote(notify.Note{Topic: signOutTopic, Kind: notify.Warning, Text: text})
+	n := notify.Note{Topic: signOutTopic, Kind: notify.Warning, Text: text}
+	p.goodbye = &n
+	p.shell.showNote(n)
 }
 
 // ignoredText names files that are never sent, "" for none.
@@ -1315,14 +1441,16 @@ func (p *ServerProject) closeDialogs() {
 		p.dialog(id).Close()
 	}
 	for _, w := range overlay.Widgets() {
-		if d, ok := w.(*dialogs.Dialog); ok {
-			d.Close()
+		switch o := w.(type) {
+		case *dialogs.Dialog:
+			o.Close()
+		case overlay.DismissibleOverlay:
+			o.DismissOverlay()
+		case overlay.Overlay:
+			overlay.PopOverlay(o)
 		}
 	}
 	p.filed, p.ask = filesState{}, question{}
-	if notes, ok := core.FindByID(p.shell, "main-toasts").(*inputs.NotificationList); ok {
-		notes.Clear()
-	}
 }
 
 func (p *ServerProject) closeFiles() { p.dialog("server-files-dialog").Close() }

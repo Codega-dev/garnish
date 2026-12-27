@@ -27,6 +27,7 @@ type Files struct {
 	*core.BaseWidget
 	docs   *docpage.Page
 	notify notify.Func
+	token  string // the sign-in that the store was opened with
 }
 
 // newFilesDocs is the document page as files.glimmer.go declares it.
@@ -67,11 +68,30 @@ func (f *Files) Wire(notifyFn notify.Func) {
 // down).
 func (f *Files) RetargetServer() { f.docs.Rebind(f.serverFS(), "/") }
 
+// followSignIn has the page read and write as whoever is signed in now. A tab with unsaved
+// text stays, and saves as them.
+func (f *Files) followSignIn(token string) {
+	if token == "" || token == f.token {
+		return
+	}
+	if f.docs.HasUnsavedChanges() {
+		f.RetargetServer()
+		return
+	}
+	open := f.docs.OpenPaths()
+	f.docs.CloseAllEditors() // they are live under the sign-in before
+	f.RetargetServer()
+	for _, path := range open {
+		f.docs.OpenPath(path)
+	}
+}
+
 // serverFS returns the Files store of the current project binding and points
 // live sync at the same endpoint. A configured-but-unreachable server degrades
 // each session to local-only at open (bounded resolution), never wedging.
 func (f *Files) serverFS() files.FS {
 	client := gql.ClientFromAppSettings()
+	f.token = client.APIKey
 	f.docs.UseCollab(&gqlrelay.Relay{Exec: client, Endpoint: client.Endpoint, APIKey: client.APIKey}, client)
 	return omnifs.NewFilesFS(client)
 }

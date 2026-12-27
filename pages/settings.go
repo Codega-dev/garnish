@@ -159,13 +159,6 @@ func (s *Settings) signOut() {
 	s.refreshSignInState()
 }
 
-// signInChanged takes over the sign-in as it is stored now: another tab of the browser, or
-// a server that no longer takes it, may have changed it.
-func (s *Settings) signInChanged() {
-	s.cfg.APIKey = appsettings.Load().APIKey
-	s.refreshSignInState()
-}
-
 // refreshSignInState renders the SSO state: a "signed in" line while a
 // per-user key is stored, a "not signed in" line otherwise, with the sign
 // out action offered only when there is a key to clear (no dead controls).

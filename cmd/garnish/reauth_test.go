@@ -7,9 +7,9 @@ import (
 	"github.com/ricochet2200/glimmer/mainwindow"
 )
 
-// In the browser the shell keeps the edits of whoever was signed in, so a server that no
-// longer takes the sign-in must not end it.
-func TestKeepsShell(t *testing.T) {
+// In the browser the shell shows the sign-in page itself, so a server that no longer takes
+// the sign-in brings no other one.
+func TestHasGate(t *testing.T) {
 	was := inBrowser
 	defer func() { inBrowser = was }()
 	mw := mainwindow.NewMainWindow(nil)
@@ -18,12 +18,12 @@ func TestKeepsShell(t *testing.T) {
 	for _, browser := range []bool{false, true} {
 		inBrowser = func() bool { return browser }
 		mw.Root = newRootProbe("sign-in")
-		if g.keepsShell() {
+		if g.hasGate() {
 			t.Errorf("browser %v: the sign-in page counts as the shell", browser)
 		}
 		mw.Root = &pages.MainPage{}
-		if g.keepsShell() != browser {
-			t.Errorf("browser %v: keepsShell %v", browser, !browser)
+		if g.hasGate() != browser {
+			t.Errorf("browser %v: hasGate %v", browser, !browser)
 		}
 	}
 	mw.Root = nil

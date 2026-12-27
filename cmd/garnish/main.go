@@ -209,17 +209,21 @@ func (g *game) Update() error {
 	g.applyScaleIfChanged()
 	// If any data source detected a 401, the stale API key has already been
 	// cleared by authstate.Fail(). Only show the sign-in page when there is
-	// genuinely no token left. In the browser the shell stays: it has a sign-in page of
-	// its own, and it keeps the edits of whoever was signed in (ServerProject).
+	// genuinely no token left. In the browser another shell comes instead: it has a
+	// sign-in page of its own, and gets the edits of whoever was signed in (ServerProject).
 	if authstate.Failed() && !g.reauthing {
 		authstate.Reset()
-		if !g.keepsShell() && pages.DesktopAuthSupported() && appsettings.Load().DataToken() == "" {
+		if !g.hasGate() && pages.DesktopAuthSupported() && appsettings.Load().DataToken() == "" {
 			g.reauthing = true
 			g.setRoot(pages.NewAuthPage(func() {
 				g.reauthing = false
 				g.buildShell()
 			}))
 		}
+	}
+	// In the browser each sign-in has a shell of its own.
+	if mp, ok := g.mw.Root.(*pages.MainPage); ok && mp.Outdated() {
+		g.buildShell()
 	}
 	g.applyPendingFonts()
 	g.mw.UpdateRoot()
@@ -238,8 +242,8 @@ func (g *game) Update() error {
 // inBrowser says that this is the browser build. It is a variable for the tests.
 var inBrowser = appsettings.InBrowser
 
-// keepsShell reports whether the shell shows the sign-in page itself.
-func (g *game) keepsShell() bool {
+// hasGate reports whether the shell shows the sign-in page itself.
+func (g *game) hasGate() bool {
 	_, shell := g.mw.Root.(*pages.MainPage)
 	return shell && inBrowser()
 }
@@ -427,7 +431,12 @@ func main() {
 		})
 		inputs.SetDefaultImageLoader(res.Load, res)
 
-		shell := pages.NewMainPageWithProject(startupProject)
+		var shell *pages.MainPage
+		if old, ok := g.mw.Root.(*pages.MainPage); ok && old.Outdated() {
+			shell = old.Successor()
+		} else {
+			shell = pages.NewMainPageWithProject(startupProject)
+		}
 		shell.SetFonts(bundledEnv)
 		if problem := themestate.PendingLoadProblem(); problem != "" {
 			shell.NotifyThemeLoadProblem(problem)

@@ -24,6 +24,7 @@ import (
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
 	"github.com/ricochet2200/glimmer/render"
@@ -42,9 +43,12 @@ type web struct {
 	otherTab atomic.Bool
 	revoked  atomic.Value // the key that the server no longer takes
 	d        *Designer
+	files    *files.MemFS // what the Files page of each shell shows, nil for nothing
 }
 
-func newWeb(t *testing.T) *web {
+// newWeb is that shell for the sign-in token, "" for none. Every other sign-in later builds
+// one more.
+func newWeb(t *testing.T, token string) *web {
 	t.Helper()
 	testconfig.Redirect(t)
 	forgetVariants() // of the test before
@@ -90,6 +94,9 @@ func newWeb(t *testing.T) *web {
 		_ = appsettings.Save(appsettings.Settings{})
 		w.server.host.Close() // it still wrote files when the folder was removed
 	})
+	if token != "" {
+		w.key(token)
+	}
 	w.MainPage = newTestShell(t)
 	w.d = w.designer
 	t.Cleanup(func() {
@@ -99,6 +106,27 @@ func newWeb(t *testing.T) *web {
 	})
 	w.d.closeAllCanvases()
 	return w
+}
+
+// key makes token the stored sign-in, as another tab of the browser does.
+func (w *web) key(token string) {
+	w.t.Helper()
+	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// Update is a frame of the app.
+func (w *web) Update() {
+	if w.Outdated() {
+		w.MainPage = nextTestShell(w.t, w.MainPage)
+		w.d = w.designer
+		w.d.closeAllCanvases()
+		if w.files != nil {
+			w.filesPage.docs.UseFS(w.files, "/")
+		}
+	}
+	w.MainPage.Update()
 }
 
 // storage keeps each person's files in a folder beside root.
@@ -151,9 +179,7 @@ func (w *web) notes() string {
 
 func (w *web) signIn(token string) {
 	w.t.Helper()
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
-		w.t.Fatal(err)
-	}
+	w.key(token)
 	w.until("the copy of "+token, func() bool { return w.server.host.State().User != "" && !w.server.coming })
 }
 
@@ -225,7 +251,7 @@ func theirs(page, was, now string) map[string]string {
 }
 
 func TestServerProject_FromSignInToPublish(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	if btn := core.FindByID(w, topBarServerID).(*inputs.Button); btn.Text != "Open a project…" || !btn.IsVisible() || len(btn.Menu) > 0 {
 		t.Errorf("without a project the bar says %q", btn.Text)
@@ -312,7 +338,7 @@ func TestServerProject_FromSignInToPublish(t *testing.T) {
 }
 
 func TestServerProject_SaveThatClashes(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "")
 	const program = "package main\n\nfunc main() {\n\tconst restoredW, restoredH = 800, 600\n\tebiten.SetWindowSize(restoredW, restoredH)\n}\n"
 	w.omni.Push("", map[string]string{"lab/configs/window.json": "{}", "lab/cmd/lab/main.go": program})
 	w.signIn("ann")
@@ -383,7 +409,7 @@ func init() {
 }
 
 func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	w.openLab()
 	page := w.omni.Files("")[entryPage]
@@ -414,7 +440,7 @@ func TestServerProject_ConflictWithTheMainVersion(t *testing.T) {
 // A page that a .gitignore excludes stays in this browser. The note of the save says so, and
 // signing out keeps it and names it.
 func TestServerProject_IgnoredPage(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "")
 	w.omni.Push("", map[string]string{"lab/.gitignore": "*_local.glimmer.go\n"})
 	w.signIn("ann")
 	w.openLab()
@@ -439,6 +465,7 @@ func TestServerProject_IgnoredPage(t *testing.T) {
 	w.noStore.Store(false)
 	w.signOutFromBar()
 	w.until("the end of the sign-in", func() bool { return !appsettings.Load().HasDataToken() })
+	w.Update() // the next shell says it
 	if !strings.Contains(w.notes(), "lab/pages/mine_local.glimmer.go") || strings.Contains(w.notes(), "0 changes") {
 		t.Errorf("notes %q", w.notes())
 	}
@@ -450,7 +477,7 @@ func TestServerProject_IgnoredPage(t *testing.T) {
 }
 
 func TestServerProject_SignOut(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	w.openLab()
 	root := w.server.seam.root
@@ -497,16 +524,14 @@ func TestServerProject_SignOut(t *testing.T) {
 // signIn2 replaces the person who is signed in, as another tab of the browser does.
 func (w *web) signIn2(token string) {
 	w.t.Helper()
-	if err := appsettings.Save(appsettings.Settings{ServerURL: "http://127.0.0.1:1", APIKey: token}); err != nil {
-		w.t.Fatal(err)
-	}
+	w.key(token)
 	w.until("the copy of "+token, func() bool { return w.server.host.State().User == "id of "+token && !w.server.coming })
 }
 
 // A link to a page wins over the page that was in front last.
 func TestServerProject_RestoresThePlaceUnlessLinked(t *testing.T) {
 	session.EnablePersistence()
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	w.openLab()
 	const last = 3
@@ -538,7 +563,7 @@ func TestServerProject_RestoresThePlaceUnlessLinked(t *testing.T) {
 // A project that is opened for the first time does not bring the page of the one before.
 func TestServerProject_FirstOpenHasOnlyItsOwnPages(t *testing.T) {
 	session.EnablePersistence()
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	w.openLab()
 	lab := w.d.projectRoot
@@ -563,7 +588,7 @@ func TestServerProject_FirstOpenHasOnlyItsOwnPages(t *testing.T) {
 
 // Another version of the project replaces what the tabs show, and edits the person gave up.
 func TestServerProject_SwitchVersion(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	w.openLab()
 	w.edit(homeLabel, "In the draft")
@@ -584,7 +609,7 @@ func TestServerProject_SwitchVersion(t *testing.T) {
 }
 
 func TestServerProject_New(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "ann")
 	w.signIn("ann")
 	made := ""
 	w.server.create("lab", ProjectOptions{Shell: "Rail"}, func(why string) { made = why + "." })
@@ -630,7 +655,7 @@ func (w *web) edit2() {
 
 // What the server cannot do is said in the dialog that needs it.
 func TestServerProject_OpenDialogSaysWhatIsWrong(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "")
 	w.actionsWithoutAProject(t)
 	w.signIn("ann")
 	for _, c := range []struct {
@@ -729,7 +754,7 @@ func (w *web) actionsWithoutAProject(t *testing.T) {
 
 // The main version is first, then the draft that changed last: not by the alphabet.
 func TestServerProject_VersionsInOrder(t *testing.T) {
-	w := newWeb(t)
+	w := newWeb(t, "")
 	if pick := w.server.combo("server-open-version"); pick.SortOptions {
 		t.Error("the versions are sorted by name")
 	}

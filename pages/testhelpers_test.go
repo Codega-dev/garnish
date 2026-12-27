@@ -58,6 +58,16 @@ func newTestShellWithProject(t testing.TB, startupProject string) *MainPage {
 	return s
 }
 
+// nextTestShell does what cmd/garnish does before a frame of a shell that is Outdated.
+func nextTestShell(t testing.TB, old *MainPage) *MainPage {
+	t.Helper()
+	shellBuilds.Add(1)
+	s := old.Successor()
+	core.FireUnmount(old)
+	t.Cleanup(func() { core.FireUnmount(s) })
+	return s
+}
+
 // unmountAtEnd unmounts w when the test ends, and returns w. Every page or
 // widget tree a test builds goes through it (the helpers below do it for
 // their callers): a widget that is never unmounted keeps its theme-change
