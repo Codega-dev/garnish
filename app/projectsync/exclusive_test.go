@@ -27,11 +27,23 @@ func TestExclusive_IsSentAsOneSet(t *testing.T) {
 
 	paths := []string{"page", "models/a", "models/b", "variants"}
 	const saves = 15
+	whole := func() bool {
+		repo.mu.Lock()
+		defer repo.mu.Unlock()
+		for _, commit := range repo.commits {
+			for _, p := range paths[1:] {
+				if commit.tree[p] != commit.tree[paths[0]] { // versions of the same text are equal
+					return false
+				}
+			}
+		}
+		return true
+	}
 	for i := range saves {
 		err := c.e.Exclusive(func() error {
 			for _, p := range paths {
 				c.write(p, fmt.Sprint(i))
-				time.Sleep(3 * time.Millisecond) // a scan would come in between
+				testwait.Stays(t, 3*time.Millisecond, "commits with one save each", whole) // a scan would come in between
 			}
 			return nil
 		})
@@ -40,25 +52,18 @@ func TestExclusive_IsSentAsOneSet(t *testing.T) {
 		}
 		c.e.NotifyChanged()
 		if i%4 == 0 { // time to send it, or just not
-			time.Sleep(time.Duration(20+5*i) * time.Millisecond)
+			testwait.Stays(t, time.Duration(20+5*i)*time.Millisecond, "commits with one save each", whole)
 		}
 	}
 	testwait.Until(t, 10*time.Second, "the last save is sent", func() bool {
 		return repo.files(c.e.Status().Draft)["variants"] == fmt.Sprint(saves-1)
 	})
+	if !whole() {
+		t.Error("a commit has parts of several saves")
+	}
 	repo.mu.Lock()
 	defer repo.mu.Unlock()
-	sent := 0
-	for id, commit := range repo.commits {
-		var set []string
-		for _, p := range paths {
-			set = append(set, string(repo.blobs[commit.tree[p]]))
-		}
-		if len(slices.Compact(slices.Clone(set))) != 1 {
-			t.Errorf("commit %s has parts of several saves: %q", id, set)
-		}
-		sent++
-	}
+	sent := len(repo.commits)
 	if sent < 3 {
 		t.Errorf("only %d commits: nothing was tried", sent)
 	}
