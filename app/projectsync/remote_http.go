@@ -207,11 +207,28 @@ func (r *HTTPRemote) Commit(ctx context.Context, req CommitRequest) (CommitAnswe
 		Draft    string            `json:"worktree"`
 		Commit   string            `json:"commit"`
 		Versions map[string]string `json:"versions"`
+		Trunk    string            `json:"trunk"`
+		Files    []wireConflict    `json:"files"`
 	}
 	if err := r.call(ctx, "git.commit", in, &out); err != nil {
 		return CommitAnswer{}, err
 	}
-	return CommitAnswer(out), nil
+	return CommitAnswer{Status: out.Status, Draft: out.Draft, Commit: out.Commit, Versions: out.Versions,
+		Trunk: out.Trunk, Files: conflictsOf(out.Files)}, nil
+}
+
+type wireConflict struct {
+	Path  string `json:"path"`
+	Base  string `json:"base_version"`
+	Draft string `json:"draft_version"`
+	Main  string `json:"trunk_version"`
+}
+
+func conflictsOf(files []wireConflict) (out []MainConflict) {
+	for _, f := range files {
+		out = append(out, MainConflict(f))
+	}
+	return out
 }
 
 // Drafts implements Remote with git.drafts.list.
@@ -301,27 +318,21 @@ func (r *HTTPRemote) notServed(ctx context.Context, err error) error {
 }
 
 // Publish implements Remote with git.publish.
-func (r *HTTPRemote) Publish(ctx context.Context, draft, head, message string) (PublishAnswer, error) {
+func (r *HTTPRemote) Publish(ctx context.Context, draft, head, trunk, message string) (PublishAnswer, error) {
 	in := map[string]any{"worktree": draft, "expect_head": head}
+	if trunk != "" {
+		in["expect_trunk"] = trunk
+	}
 	if message != "" {
 		in["message"] = message
 	}
 	var out struct {
-		Status string `json:"status"`
-		Trunk  string `json:"trunk"`
-		Files  []struct {
-			Path  string `json:"path"`
-			Base  string `json:"base_version"`
-			Draft string `json:"draft_version"`
-			Main  string `json:"trunk_version"`
-		} `json:"files"`
+		Status string         `json:"status"`
+		Trunk  string         `json:"trunk"`
+		Files  []wireConflict `json:"files"`
 	}
 	if err := r.call(ctx, "git.publish", in, &out); err != nil {
 		return PublishAnswer{}, err
 	}
-	a := PublishAnswer{Status: out.Status, Trunk: out.Trunk}
-	for _, f := range out.Files {
-		a.Files = append(a.Files, MainConflict(f))
-	}
-	return a, nil
+	return PublishAnswer{Status: out.Status, Trunk: out.Trunk, Files: conflictsOf(out.Files)}, nil
 }

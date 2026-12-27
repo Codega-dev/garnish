@@ -35,6 +35,9 @@
 // **invariant:** what a person gives up is what they were shown: Resolve and
 // DiscardDraft take the word for it that Compare and PreviewDiscard gave, and refuse
 // with ErrChangedAgain when it is no longer so.
+// **invariant:** the sides of a conflict are files of the draft and of the main version. What
+// the server's git has merged itself is never taken for one of them, and what it leaves out of
+// its answer is asked about (ownTexts).
 // **invariant:** a local file is replaced only while it has exactly the version
 // that was fetched, merged or given up, checked in the same step as the
 // replacement (Config.Swap).
@@ -60,6 +63,9 @@
 // of one in Status.Missing, has no base: it is a conflict with the server's, never
 // a new version of it. Both state files know of a loss before the engine goes on.
 //
+// **invariant:** Publish never asks the plugin for a merge that its checkout of the main
+// version cannot take back, for nobody could publish after that (tryPublish).
+//
 // Known limits, all of a lost answer. A merge that makes the draft equal to the main version
 // leaves no commit of the draft that git.log names. A send that was the first change of a
 // draft somebody else had made can then be looked for in vain, so the person is asked although
@@ -72,4 +78,13 @@
 // that draft is left over for somebody to discard. A request that reaches the server only
 // after the draft has gone on without it is no longer waited for: it counts as a change by
 // somebody else, and brings back here what the person had taken back meanwhile.
+//
+//   - That second draft is also left over when the person's role may not call git.contains, or
+//     the plugin is too old for expect_head: nothing says then that nobody has worked in it.
+//   - A squash made outside the plugin drops the ids of the sends. A first change without new
+//     contents that was published that way, and then taken back, counts as never sent: it goes
+//     into a new draft, not over the main version.
+//
+// And one of git's: when the draft moves a file, and the main version has changed that file and
+// also has the very same new one, git merges without a question and leaves the change out.
 package projectsync

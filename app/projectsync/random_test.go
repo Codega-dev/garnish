@@ -318,6 +318,16 @@ func (w *world) failf(format string, args ...any) {
 	w.t.Fatalf("%s\nafter:\n%s", fmt.Sprintf(format, args...), strings.Join(w.history, "\n"))
 }
 
+// has reports whether text is that of the file at path, nil for none, or of one that the main
+// version has moved there.
+func has(files map[string]string, path string, text []byte) bool {
+	own, there := files[path]
+	if there || text == nil {
+		return there == (text != nil) && own == string(text)
+	}
+	return slices.Contains(slices.Collect(maps.Values(files)), string(text))
+}
+
 // giveUp allows the marks of a that are not in b to be missing.
 func (p *person) giveUp(a, b string) {
 	keep := marksIn(b)
@@ -354,6 +364,9 @@ func (p *person) start() {
 	// deleted it in between.
 	maps.DeleteFunc(p.removed, func(r removal, _ kind) bool { return p.midway[r] })
 	clear(p.midway)
+	if len(p.files()) == 0 {
+		clear(p.removed) // an empty folder is loaded again, also when they deleted the last file
+	}
 	if p.stopped != nil {
 		p.cut = true
 		p.forgets()
@@ -704,7 +717,16 @@ func (p *person) signOut() {
 			}
 		}()
 	}
-	err := p.e.Flush(ctx)
+	// What waits for them to say what becomes of it is not sent because they leave.
+	held, asked := false, 0
+	if !p.hangs.Load() {
+		_ = p.e.do(bg, phaseLooking, func(context.Context) error { return p.e.scan() })
+		held, asked = p.e.Status().Held != nil, p.w.commits()
+	}
+	err := p.e.FlushUnlessHeld(ctx)
+	if held && (err == nil || p.w.commits() != asked) {
+		p.w.failf("%s: signing out sends what is held: %v", p.name, err)
+	}
 	if p.stopped != nil {
 		p.close() // which ends the pull that hangs
 		return
@@ -730,6 +752,14 @@ func (p *person) signOut() {
 		}
 		p.w.log("%s: erases the folder", p.name)
 	}
+}
+
+// commits is how often anybody asked the server for one, as far as the model can see.
+func (w *world) commits() int {
+	if r := fakeOf(w.repo); r != nil {
+		return r.calls["Commit"]
+	}
+	return 0
 }
 
 // unsent closes the project and tells what is only here.
@@ -851,6 +881,9 @@ func (p *person) resolve() {
 		if f := p.e.st.Files[c.Path]; f != nil && f.Conflict != nil {
 			c.Main = false // the one with the draft comes first
 		}
+		if strings.Contains(string(shown.Mine)+string(shown.Theirs), "<<<<<<<<") {
+			p.w.failf("%s: a side of %s is git's: %q, %q", p.name, c.Path, shown.Mine, shown.Theirs)
+		}
 		p.meanwhile()
 		if p.stopped != nil {
 			return
@@ -865,12 +898,9 @@ func (p *person) resolve() {
 		switch {
 		case errors.Is(err, ErrChangedAgain), errors.Is(err, ErrNoConflict), errors.As(err, &busy):
 			// Nothing was given up.
-		case c.Main && fakeOf(p.w.repo) != nil && p.w.repo.files(p.follows())[c.Path] != string(shown.Mine) &&
-			p.files()[c.Path] != string(shown.Mine):
+		case c.Main && !has(p.w.repo.files(p.follows()), c.Path, shown.Mine) && !has(p.files(), c.Path, shown.Mine):
 			// The draft's file is another one since that Publish, and what is here does not
-			// make it the same again: the next one asks again. (With git it may also be a file
-			// that was moved, and that git has merged already. The draft never had that, and
-			// they have seen it.)
+			// make it the same again: the next one asks again.
 		case side == Theirs:
 			p.giveUp(string(shown.Mine), string(shown.Theirs))
 			p.chosen(string(shown.Theirs))
@@ -888,7 +918,11 @@ func (p *person) resolve() {
 			if c.Main {
 				maps.Copy(p.wants, marksIn(string(shown.Mine)))
 			}
-			p.took(c.Path, string(shown.Theirs), string(shown.Mine))
+			mine := string(shown.Mine)
+			if now := p.files()[c.Path]; !c.Main && now != mine {
+				mine = now // they saved it once more in the meantime
+			}
+			p.took(c.Path, string(shown.Theirs), mine)
 			if c.Main {
 				p.picks[c.Path] = string(shown.Mine)
 				for m := range marksIn(string(shown.Theirs)) {
@@ -912,20 +946,37 @@ func (p *person) resolve() {
 		}
 		deleted := p.w.rnd.Intn(2) == 0
 		if deleted {
-			there := p.w.repo.files(p.e.Status().Draft)
+			draft := p.e.Status().Draft
+			if !slices.Contains(p.w.repo.ids(), draft) {
+				draft = "" // it was published, and they do not know yet
+			}
+			there := p.w.repo.files(draft)
 			for _, f := range m {
 				// Another version than the one this folder had is not deleted.
-				if st := p.e.st.Files[f]; st != nil && (st.Base == Version([]byte(there[f])) || slices.Contains(st.Sent, Version([]byte(there[f])))) {
+				st := p.e.st.Files[f]
+				if st == nil {
+					continue
+				}
+				var texts []string
+				if v := Version([]byte(there[f])); st.Base == v || slices.Contains(st.Sent, v) {
+					texts = append(texts, there[f])
+				}
+				if r := fakeOf(p.w.repo); r != nil {
+					for _, v := range st.Sent { // a request with it may still be on its way
+						texts = append(texts, r.text(v))
+					}
+				}
+				for _, text := range texts {
 					for m := range marksIn(p.files()[st.Stray]) {
 						p.w.own[m] = p // also what was sent of it and has not arrived yet
 					}
 					here := marksIn(join(p.files()))
-					for m := range marksIn(there[f]) {
+					for m := range marksIn(text) {
 						if here[m] {
 							p.w.own[m] = p
 						}
 					}
-					p.giveUp(there[f], join(p.files()))
+					p.giveUp(text, join(p.files()))
 				}
 			}
 		}
@@ -987,6 +1038,9 @@ func (p *person) step() {
 		return
 	case 8, 9:
 		p.against()
+		return
+	case 13, 14:
+		p.forgotten()
 		return
 	case 10, 11, 12:
 		p.insists()
@@ -1236,6 +1290,9 @@ func (w *world) look() map[string]bool {
 	there := map[string]bool{}
 	for _, id := range append(w.repo.ids(), "") {
 		for f, s := range w.repo.files(id) {
+			if strings.Contains(s, "<<<<<<<<") {
+				w.failf("%s of %q has git's marks: %q", f, id, s)
+			}
 			for m := range marksIn(s) {
 				there[m], w.was[m] = true, f
 			}
@@ -1608,6 +1665,39 @@ func (p *person) undo(f, now, was string) {
 		p.put(f, was)
 	}
 	p.w.log("%s: takes it back in %s", p.name, f)
+}
+
+// forgotten has somebody else discard the draft that p works in. They are told so, and mostly
+// leave without a word about what is to become of it.
+func (p *person) forgotten() {
+	w := p.w
+	w.steady, w.calm = true, true // nobody types: that would keep q from it
+	defer func() { w.steady, w.calm = false, false }()
+	q := w.people[w.rnd.Intn(len(w.people))]
+	d := p.e.st.Draft
+	if q == p || q.e == nil || q.stopped != nil || d == "" {
+		return
+	}
+	for _, o := range []*person{p, q} { // with work of their own that waits, neither gets there
+		clear(o.tabs)
+		if o.resolve(); o.stopped == nil {
+			w.log("%s: flush: %v", o.name, o.e.Flush(bg))
+		}
+	}
+	if p.stopped == nil && q.stopped == nil && p.e.st.Draft == d && (q.e.st.Draft == d || q.switchTo(d) == nil) {
+		w.log("%s: discards %s of %s: %v", q.name, d, p.name, q.discard())
+	}
+	if q.stopped != nil {
+		q.start()
+	}
+	if p.stopped != nil {
+		return
+	}
+	w.log("%s: pull: %v", p.name, p.e.Pull(bg))
+	w.calm = false
+	if p.stopped == nil && p.e.Status().Held != nil && w.rnd.Intn(4) > 0 {
+		p.signOut()
+	}
 }
 
 // against deletes a file that somebody changes in the main version meanwhile, stands by

@@ -71,8 +71,9 @@ that person chose so.
   asks for the newest commit of the main version's log (`send.Tip`). If the log goes back to that
   and does not have the send, it was not published. If the server also knows none of its
   contents, or knew all of them before, as with a renamed file, nothing tells of a draft, and
-  the change goes out again. Else it is held, and `Status.Err` is `ErrMaybeSent`: nobody can
-  tell. The next `Flush` sends it.
+  the change goes out again. Else all changes are held, and `Status.Held` is `ErrMaybeSent`:
+  nobody can tell. `Status.Why` says so only of files that are here in a version that was
+  sent. The next `Flush` sends it all.
 - **"Saved" is proven.** A file that is what it was before a lost answer may still differ
   from the draft: the draft has the mistake that was taken back. So one function,
   `unsettled`, says what is only here or may be: files that differ, conflicts, sends without
@@ -104,6 +105,31 @@ that person chose so.
   main version the other, neither *Mine* nor *Theirs* can settle it (git calls that conflict
   `name~HEAD`, and no commit can name it), so `Publish` ends with an `UnsentError` that has
   the name and says what to do. Empty folders are in nobody's way; git has none.
+- **Both sides of a question are files that somebody wrote.** *Mine* is the draft's file at that
+  path, and *theirs* is the main version's. git's answer about a merge is not always that. It
+  follows files that were moved, and merges first what both sides did to one. If the other side
+  has something else in the new place, or has moved the file elsewhere, that result is in the
+  answer as if it were a side's file: a text that nobody wrote, with git's `<<<<<<<<` marks in it
+  perhaps, or even another file. So `ownTexts` takes the versions from the listings of the two,
+  and git's only when that side has such a file (then it is a plain move). It does not look for
+  marks, for a person's own file may have some. What the other side did to the moved file is
+  not in git's answer then. It is a question of its own, at the old path. If the other side has
+  a file by now where that path has a folder, the answer cannot be written there: the question
+  stays open, and `Publish` says what to rename. When both sides have moved the file away, git
+  asks about the old path though nobody has anything there. Then `putBack` first commits the
+  file to the draft as it was, which leaves git nothing to ask, and the merge deletes it. Where a
+  moved folder has taken a file along, and several of that name may be meant, `Publish` ends
+  with an `UnsentError` that says to rename it.
+- **A refused publish must not stop the next one.** `git.publish` tries the merge in the
+  server's checkout of the main version, and when git asks something it takes it back with
+  `git merge --abort`. git refuses that when it asks about a file of the draft in a folder that
+  is a file of the main version. The plugin does not notice, its checkout stays in the middle
+  of the merge, and every later publish of anybody fails with *you need to resolve your current
+  index first*. So where the draft has changed something in a folder that the main version has
+  as a file, `Publish` first merges the main version into the draft (`tryPublish`): git asks the
+  same there, and `git.commit` resets the draft when it does. The publish then names the main
+  version that was looked at (`expect_trunk`). Other programs can still bring the server into that
+  state. Then somebody has to reset its checkout.
 - **A deletion against the main version takes two commits.** A merge cannot leave a file out,
   so it comes back with the merge and is removed after it (`state.Removals`). That holds for
   the version that this merge brought, once it is known to have landed. Until then the file
@@ -117,7 +143,9 @@ that person chose so.
 - **A draft can vanish.** Published by somebody else: the folder goes on with
   the main version. Discarded by somebody else: the draft's changes stay here
   as changes, and are held until the person edits something or sends, so that
-  a forgotten window does not bring the draft back. Which it was, `git.contains` says.
+  a forgotten window does not bring the draft back. `Status.Held` says so also while
+  `Status.Err` is about something else. Whoever sends without the person's word calls
+  `FlushUnlessHeld`, which goes by the files and not by the last status. Which it was, `git.contains` says.
   From a server without it, `git.log` of the main version may still show it. Else, and with a
   main version that has not all of the draft, the engine takes it for discarded.
   What was sent last without an answer is looked for in the main version's log.
@@ -167,8 +195,9 @@ that person chose so.
 drafts, saves at every moment of a call, lost and late requests, mistakes that are taken back
 before their answer comes, commits that are asked for again while the first request is on its
 way, logs that are cut short, stops
-anywhere, files and folders of one name, somebody else's work between a question and its answer, ignored files, signing
-out the way `serverproject.Host` does it, a disk that cannot be read or goes back to an older
+anywhere, files and folders of one name, moved files that the main version has changed or
+moved too, somebody else's work between a question and its answer, ignored files, signing
+out the way `serverproject.Host` does it, also right after somebody has discarded the draft, a disk that cannot be read or goes back to an older
 moment. `TestRandomLosses` does it on machines that keep losing the folder and
 the state file. Every line written has its own mark, and four things must hold after every
 step: a mark that nobody removed is there; it is on the server, or some engine says that it

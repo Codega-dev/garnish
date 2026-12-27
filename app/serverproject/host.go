@@ -340,15 +340,14 @@ func (h *Host) stored(ctx context.Context) error {
 // make a new one of them.
 func (h *Host) send(ctx context.Context) {
 	h.mu.Lock()
-	err := h.state.Sync.Err
-	o, held := h.open, errors.Is(err, projectsync.ErrDraftGone) || errors.Is(err, projectsync.ErrMaybeSent)
+	o := h.open
 	h.mu.Unlock()
-	if o == nil || held {
+	if o == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, flushTime)
 	defer cancel()
-	_ = o.engine.Flush(ctx) // what is left over is in the status
+	_ = o.engine.FlushUnlessHeld(ctx) // what is left over is in the status
 }
 
 // unsent finds the files of all projects that the server is not known to have as they are. A

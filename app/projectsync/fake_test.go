@@ -1,7 +1,6 @@
 package projectsync
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,11 +9,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"example.com/garnish/internal/fakeomni"
 )
 
 // fakeRepo is the server: git's commits, drafts and merges as far as the git
 // plugin shows them, in memory. Two sides that changed one file always conflict
-// in it, where git would try to merge the lines.
+// in it, where git would try to merge the lines. Moved files are followed as git does it.
 type fakeRepo struct {
 	mu      sync.Mutex
 	blobs   map[string][]byte
@@ -29,6 +30,7 @@ type fakeRepo struct {
 	calls   map[string]int // by method
 	logs    int            // commits one Log answers, 0 for as many as asked
 	old     bool           // it serves no git.contains and no guarded delete
+	stuck   bool           // a publish could not be taken back, and nobody can publish any more
 	// discarded is told of a draft that is deleted, and of all that was in it.
 	discarded func(draft, text string)
 	norm      func(path string, b []byte) []byte
@@ -156,24 +158,10 @@ func (r *fakeRepo) mergeBase(a, b string) string {
 // merge merges main into draft, or the other way round (publishing).
 func (r *fakeRepo) merge(draft, main string, publishing bool) (map[string]string, []MainConflict) {
 	b, d, m := r.commits[r.mergeBase(main, draft)].tree, r.commits[draft].tree, r.commits[main].tree
-	all := maps.Clone(b)
-	maps.Copy(all, d)
-	maps.Copy(all, m)
-	out := map[string]string{}
+	out, found := fakeomni.Merge(b, d, m, func(v string) []byte { return r.blobs[v] }, r.blob)
 	var conflicts []MainConflict
-	for _, p := range slices.Sorted(maps.Keys(all)) {
-		v := d[p]
-		switch {
-		case d[p] == m[p] || m[p] == b[p]:
-		case d[p] == b[p]:
-			v = m[p]
-		default:
-			v = cmp.Or(d[p], m[p]) // what one side deleted and the other changed is left there
-			conflicts = append(conflicts, MainConflict{Path: p, Base: b[p], Draft: d[p], Main: m[p]})
-		}
-		if v != "" {
-			out[p] = v
-		}
+	for _, c := range found {
+		conflicts = append(conflicts, MainConflict(c))
 	}
 	// A file and a folder of one name: git moves the file aside, and names it after the
 	// side that it is from as that was called in the command.
@@ -271,10 +259,13 @@ func (r *fakeRepo) doCommit(req CommitRequest) (CommitAnswer, error) {
 		if draft == "" || !r.ancestors(r.trunk)[req.MergeTrunk] {
 			return CommitAnswer{Status: TrunkMoved}, nil
 		}
+		if len(req.Ops) == 0 && r.ancestors(h)[req.MergeTrunk] {
+			return CommitAnswer{Status: Committed, Draft: draft, Commit: h}, nil // nothing to merge
+		}
 		merged, conflicts := r.merge(h, req.MergeTrunk, false)
 		for _, c := range conflicts {
 			if !slices.ContainsFunc(req.Ops, func(o Op) bool { return o.Path == c.Path }) {
-				return CommitAnswer{Status: Conflicted}, nil
+				return CommitAnswer{Status: Conflicted, Trunk: req.MergeTrunk, Files: conflicts}, nil
 			}
 		}
 		tree = merged
@@ -381,8 +372,16 @@ func (r *fakeRepo) publish(draft, head string) (PublishAnswer, error) {
 	if h != head {
 		return PublishAnswer{Status: Moved}, nil
 	}
+	if r.stuck {
+		return PublishAnswer{}, &RemoteError{Op: "publish", Kind: ErrRefused, Message: "you need to resolve your current index first"}
+	}
 	tree, conflicts := r.merge(h, r.trunk, true)
 	if len(conflicts) > 0 {
+		for _, c := range conflicts {
+			// "git merge --abort" fails when git asks about a file of the draft in a folder that
+			// is a file of the main version, and the plugin does not look at that.
+			eachFolder(c.Path, func(d string) { r.stuck = r.stuck || c.Draft != "" && r.commits[r.trunk].tree[d] != "" })
+		}
 		return PublishAnswer{Status: Conflicted, Trunk: r.trunk, Files: conflicts}, nil
 	}
 	r.trunk = r.commit(tree, r.trunk, h)
@@ -490,8 +489,13 @@ func (r fakeServer) Contains(_ context.Context, commit string) (bool, error) {
 	})
 }
 
-func (r fakeServer) Publish(_ context.Context, draft, head, _ string) (PublishAnswer, error) {
-	return locked(r.fakeRepo, "Publish", func() (PublishAnswer, error) { return r.publish(draft, head) })
+func (r fakeServer) Publish(_ context.Context, draft, head, trunk, _ string) (PublishAnswer, error) {
+	return locked(r.fakeRepo, "Publish", func() (PublishAnswer, error) {
+		if h, err := r.head(draft); err == nil && h == head && trunk != "" && trunk != r.trunk {
+			return PublishAnswer{Status: TrunkMoved, Trunk: r.trunk}, nil
+		}
+		return r.publish(draft, head)
+	})
 }
 
 // faulty is one client's way to a Remote.
@@ -607,6 +611,6 @@ func (r *faulty) Contains(ctx context.Context, commit string) (bool, error) {
 	return call(r, ctx, "Contains", func(ctx context.Context) (bool, error) { return r.to.Contains(ctx, commit) })
 }
 
-func (r *faulty) Publish(ctx context.Context, draft, head, msg string) (PublishAnswer, error) {
-	return call(r, ctx, "Publish", func(ctx context.Context) (PublishAnswer, error) { return r.to.Publish(ctx, draft, head, msg) })
+func (r *faulty) Publish(ctx context.Context, draft, head, trunk, msg string) (PublishAnswer, error) {
+	return call(r, ctx, "Publish", func(ctx context.Context) (PublishAnswer, error) { return r.to.Publish(ctx, draft, head, trunk, msg) })
 }

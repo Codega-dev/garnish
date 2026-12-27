@@ -279,7 +279,9 @@ func (p *ServerProject) end() bool {
 }
 
 // nameDraft sends the open project's changes, and when that makes a draft of them, it notes
-// that the edits held for user are of that one: where to open the project again. It blocks.
+// that the edits held for user are of that one: where to open the project again. Changes that
+// wait for the person to say what becomes of them stay here, and the edits are of the main
+// version then. It blocks.
 func (p *ServerProject) nameDraft(ctx context.Context, user string) {
 	open := p.host.State().Project
 	of := slices.DeleteFunc(heldedits.Of(p.seam.held, user), func(h heldedits.Held) bool {
@@ -290,7 +292,7 @@ func (p *ServerProject) nameDraft(ctx context.Context, user string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // as Host.SignOut
 	defer cancel()
-	_ = p.host.Do(func(e *projectsync.Engine) error { return e.Flush(ctx) }) // else SignOut keeps the copy
+	_ = p.host.Do(func(e *projectsync.Engine) error { return e.FlushUnlessHeld(ctx) }) // else SignOut keeps the copy
 	for _, h := range of {
 		if h.Draft = p.host.State().Sync.Draft; h.Draft != "" {
 			_ = heldedits.Replace(p.seam.held, h) // else it is of the main version

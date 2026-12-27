@@ -66,10 +66,14 @@ What decides between keeping and erasing is a fresh look at the files of every p
 (`Engine.Unsent`, `projectsync.Unsent`), never the last status: that one is old while a
 call waits for a server that does not answer. If the look fails, or no listing of the draft
 came after the last change was sent (`projectsync.ErrNotCompared`), the copy is kept and the
-project counts as one change. Changes that are held (`ErrDraftGone`, `ErrMaybeSent`) are not
-sent by signing out: the person has not said yet whether they want them. A sign-out where all is well costs one listing. From that
+project counts as one change. A sign-out where all is well costs one listing. From that
 look on `Host.Exclusive` refuses what the page would still save (`ErrLeaving`). Signing in as
 somebody else goes the same way.
+
+**invariant:** changes that are held (`ErrDraftGone`, `ErrMaybeSent`) are not sent by signing
+out, by a sign-in that ends, or by leaving the page: the person has not said yet whether they
+want them. The engine decides that when it is asked to send (`Engine.FlushUnlessHeld`). The
+last status may be about a server that did not answer.
 
 **invariant:** what `Host.SignOut` reports as kept is in the browser's storage when it returns
 (`Storage.Flush`), and so is the engine's state after each of its calls. The page may go away
@@ -91,7 +95,8 @@ sees it:
 1. the shell is covered (`page-end` in the layout), its dialogs and popups close, and a
    sign-in that still waits for the server is given up;
 2. what is not saved is [held](#edits-that-are-not-saved) for the person;
-3. the project's changes are sent, with the page's own token, and the copy is put away;
+3. the project's changes are sent, unless they are held, with the page's own token, and the
+   copy is put away;
 4. the browser loads the page anew (`appsettings.ReloadPage`), which ends all that ran.
 
 When something cannot be stored, the page stays covered. It says that work of the person

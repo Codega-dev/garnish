@@ -83,8 +83,8 @@ type Remote interface {
 	// **On error:** ErrTooOld or ErrDenied from a server that does not tell.
 	Log(ctx context.Context, draft, path string, limit int) ([]LoggedCommit, error)
 	// Publish merges a draft into the main version and deletes it, if the
-	// draft is still at head.
-	Publish(ctx context.Context, draft, head, message string) (PublishAnswer, error)
+	// draft is still at head, and the main version at trunk ("" = wherever it is).
+	Publish(ctx context.Context, draft, head, trunk, message string) (PublishAnswer, error)
 }
 
 // Listing is the files of one commit.
@@ -149,16 +149,18 @@ const (
 )
 
 // CommitAnswer answers Commit. Draft, Commit and Versions (by path, "" for a
-// removed file) are set for Committed.
+// removed file) are set for Committed, Trunk and Files as in PublishAnswer for Conflicted.
 type CommitAnswer struct {
 	Status   string
 	Draft    string
 	Commit   string
 	Versions map[string]string
+	Trunk    string
+	Files    []MainConflict
 }
 
-// Published is Publish's answer when it happened. The others are Moved and
-// Conflicted.
+// Published is Publish's answer when it happened. The others are Moved, TrunkMoved
+// and Conflicted.
 const Published = "published"
 
 // PublishAnswer answers Publish. Trunk and Files are set for Conflicted.
@@ -169,7 +171,8 @@ type PublishAnswer struct {
 }
 
 // MainConflict is a file the draft and the main version both changed: its
-// version where they parted, in the draft and in the main version.
+// version where they parted, in the draft and in the main version. They are what the
+// server's git has in its index: for a moved file a version may be git's own (ownTexts).
 type MainConflict struct {
 	Path, Base, Draft, Main string
 }

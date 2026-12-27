@@ -224,7 +224,7 @@ func TestSignOut_AfterAnUndo(t *testing.T) {
 		if back {
 			r.omni.Fail(nil)
 		}
-		kept, err := r.SignOut(soon(t), false)
+		kept, err := r.SignOut(bg, false) // the server answers at once, if only with an error
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,5 +415,56 @@ func TestSignOut_WhenNobodyCanTell(t *testing.T) {
 	r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
 	if ds := r.omni.Drafts(); len(ds) != 1 || r.omni.Files(ds[0])["a/copy"] != "one\n" {
 		t.Errorf("drafts %v", ds)
+	}
+}
+
+// Changes are held, and the server is away for a moment: the last thing the status tells of is
+// that. It answers again when the person signs out, who still has not said what is to happen.
+func TestSignOut_HeldWhileAway(t *testing.T) {
+	for name, hold := range map[string]func(*rig){
+		"the draft is gone": func(r *rig) {
+			r.edit("a", "two\n")
+			r.must(r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) }))
+			r.omni.Discard(r.omni.Drafts()[0])
+		},
+		"nobody can tell": func(r *rig) {
+			r.omni.Fail(func(op, _ string) (int, string, string) {
+				if op == "git.commit" {
+					return 502, "", ""
+				}
+				return 0, "", ""
+			})
+			r.must(os.WriteFile(filepath.Join(r.Dir("a"), "copy"), []byte("one\n"), 0o644))
+			_ = r.Do(func(e *projectsync.Engine) error { return e.Flush(bg) })
+			r.omni.Push("", map[string]string{"README.md": "other\n"})
+			r.omni.Fail(func(op, _ string) (int, string, string) {
+				if op == "git.log" {
+					return 403, "", ""
+				}
+				return 0, "", ""
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t).in("ann").openAt("a")
+			hold(r)
+			_ = r.Do(func(e *projectsync.Engine) error { return e.Pull(bg) })
+			held := r.State()
+			if held.Line().Tone != Warning || held.Sync.Saved() {
+				t.Fatalf("%+v, %+v", held.Line(), held.Sync)
+			}
+			r.omni.Fail(func(string, string) (int, string, string) { return 502, "", "" })
+			_ = r.Do(func(e *projectsync.Engine) error { return e.Pull(bg) })
+			s := r.State()
+			if l := s.Line(); !errors.Is(s.Sync.Err, projectsync.ErrOffline) || l.Text != held.Line().Text ||
+				!strings.Contains(l.Why, held.Line().Why) || !strings.Contains(l.Why, "does not answer") || strings.Contains(l.Why, "as soon as") {
+				t.Errorf("without a server: %+v, %v", l, s.Sync.Err)
+			}
+			r.omni.Fail(nil)
+			kept, err := r.SignOut(bg, false)
+			if err != nil || kept.Changes != 1 || len(r.omni.Drafts()) > 0 || len(r.shelf.erased) > 0 {
+				t.Errorf("kept %+v, %v, drafts %v, erased %v", kept, err, r.omni.Drafts(), r.shelf.erased)
+			}
+		})
 	}
 }

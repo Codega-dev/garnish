@@ -68,19 +68,33 @@ func (e *Engine) unsent() error {
 		if files[i].Why == "" {
 			files[i].Why = "it has just changed"
 			if e.st.Hold != "" {
-				files[i].Why = e.held().Error()
+				files[i].Why = e.whyHeld(files[i].Path)
 			}
 		}
 	}
 	return &UnsentError{Files: files}
 }
 
+// holds reports whether c waits for the person to go on (state.Hold).
+func (e *Engine) holds(c *changeSet) bool {
+	return e.st.Hold == holdAll || e.st.Hold != "" && e.st.Hold == c.fingerprint()
+}
+
 // held is why the changes are held (state.Hold).
 func (e *Engine) held() error {
-	if e.st.MaybeSent {
+	if len(e.st.Maybe) > 0 {
 		return ErrMaybeSent
 	}
 	return ErrDraftGone
+}
+
+// whyHeld is why the file at p is held. That nobody can tell whether the server got it is
+// said only of what was sent.
+func (e *Engine) whyHeld(p string) string {
+	if v, known := e.disk.version(p); len(e.st.Maybe) > 0 && (!known || !slices.Contains(e.st.Maybe[p], v)) {
+		return "it was not sent as it is now, and waits with the changes that may have been"
+	}
+	return e.held().Error()
 }
 
 // onlyHere is Unsent, of the folder as it was scanned last.

@@ -40,6 +40,32 @@ func (e *Engine) Flush(ctx context.Context) error {
 	})
 }
 
+// FlushUnlessHeld is Flush for whoever sends without having been told to by the person, as
+// when they leave. Changes that are held (Status.Held) stay here: whether they go into a new
+// draft is up to the person. It blocks.
+//
+// It goes by the files as they are now. The last Status may be from before the hold, or from
+// a moment in which a file was another one.
+//
+// **On error:** Flush's; *UnsentError when the changes are held.
+func (e *Engine) FlushUnlessHeld(ctx context.Context) error {
+	return e.do(ctx, PhaseSending, func(ctx context.Context) error {
+		if err := e.settle(ctx); err != nil {
+			return err
+		}
+		if e.holds(e.changes()) {
+			if err := e.unsent(); err != nil {
+				return err
+			}
+			return e.held() // nobody has looked yet at what it is about
+		}
+		if err := e.flush(ctx); err != nil {
+			return err
+		}
+		return e.prove(ctx)
+	})
+}
+
 // flush is Flush without the listing.
 func (e *Engine) flush(ctx context.Context) error {
 	if err := e.settle(ctx); err != nil {
@@ -235,7 +261,7 @@ func (e *Engine) newDraftGone(ctx context.Context) error {
 			}
 		}
 	}
-	maybe := false
+	maybe := map[string][]string{}
 	for i, l := range found {
 		switch l {
 		case landedYes:
@@ -246,16 +272,18 @@ func (e *Engine) newDraftGone(ctx context.Context) error {
 			}
 			return e.pull(ctx, true) // what became of it since
 		case landedUnknown:
-			maybe = true
+			for p, f := range sends[i].Files {
+				maybe[p] = append(maybe[p], f.Version)
+			}
 		case landedNot, landedGone:
 			sends[i].Absent = true
 		}
 	}
-	if !maybe {
+	if len(maybe) == 0 {
 		return e.save() // the name stays: the request may still arrive
 	}
 	e.follow("")
-	e.st.Hold, e.st.MaybeSent = holdAll, true
+	e.st.Hold, e.st.Maybe = holdAll, maybe
 	return e.save()
 }
 
@@ -265,7 +293,7 @@ func (e *Engine) newDraftGone(ctx context.Context) error {
 func (e *Engine) follow(draft string) {
 	e.st.Draft, e.st.NewDraft, e.st.Head, e.st.Listed, e.st.At, e.st.Hold = draft, "", "", "", "", ""
 	e.st.Main, e.st.MainConflicts = map[string]mainFile{}, map[string]*mainConflict{}
-	e.st.Sends, e.st.MaybeSent = nil, false
+	e.st.Sends, e.st.Maybe = nil, nil
 	e.server, e.seen = nil, ""
 }
 
@@ -742,7 +770,7 @@ func (e *Engine) sendAll(ctx context.Context) error {
 		if len(c.send) == 0 {
 			break
 		}
-		if e.st.Hold == holdAll || e.st.Hold == c.fingerprint() {
+		if e.holds(c) {
 			return nil
 		}
 		e.st.Hold = ""
