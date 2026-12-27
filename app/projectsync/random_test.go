@@ -903,7 +903,7 @@ func (p *person) loseFolder() {
 
 // loses allows the marks that a disk loses to be missing, but for those the server ever
 // had and those among kept. Of what somebody took off the server and had put aside, that
-// was the last copy they wanted: older ones may go.
+// was the last copy they wanted: older ones may go, in others' drafts too.
 func (p *person) loses(files, kept map[string]string) {
 	w := p.w
 	there := w.look()
@@ -915,7 +915,7 @@ func (p *person) loses(files, kept map[string]string) {
 	}
 	for f, s := range files {
 		for m := range marksIn(s) {
-			if !left[m] && !w.was[m] || w.own[m] != nil && (!there[m] || strings.HasSuffix(f, ".local")) {
+			if !left[m] && !w.was[m] || w.own[m] == p || w.own[m] != nil && (!there[m] || strings.HasSuffix(f, ".local")) {
 				delete(w.live, m)
 			}
 		}

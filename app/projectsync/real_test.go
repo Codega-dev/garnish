@@ -160,6 +160,7 @@ func TestReal(t *testing.T) {
 	s.step("10_a_large_send", real.testLarge)
 	s.step("11_both_at_work", real.testRunning)
 	s.step("12_a_lost_folder", real.testLost)
+	s.step("13_a_lost_answer", real.testLostAnswer)
 }
 
 // testLoad sends and loads a project of 600 files, as many as a grown one has.
@@ -662,4 +663,34 @@ func (s real) testRunning() {
 	s.sameFiles("eli's folder", a.files(), got)
 	s.sameFiles("emma's folder", b.files(), got)
 	s.t.Logf("%d commits", len(strings.Fields(string(s.git("rev-list", "main.."+branch(draft))))))
+}
+
+// testLostAnswer has a send land without an answer, and somebody else delete what it
+// brought: that stays deleted. A reader may ask for the history that tells.
+func (s real) testLostAnswer() {
+	s.t.Parallel()
+	page := berths + "/docs/tide-table.md"
+	eli := s.person("eli", berths, "").open()
+	eli.write(berths+"/docs/first.md", "x\n")
+	eli.flush()
+	draft := eli.e.Status().Draft
+	eli.write(page, "high at noon\n")
+	eli.losing(lostAnswer)
+	s.want(eli.e.Flush(bg), ErrOffline, "a send whose answer is lost")
+	emma := s.person("emma", berths, draft).open()
+	if emma.files()[page] == "" {
+		s.t.Fatal("the send did not land")
+	}
+	emma.remove(page)
+	emma.flush()
+	s.want(eli.tryOpen(), nil, "opening it again")
+	eli.flush()
+	if st := eli.e.Status(); !st.Saved() || eli.files()[page] != "" || s.tree(draft, berths)[page] != "" {
+		s.t.Errorf("the page is back: %+v", st)
+	}
+	log, err := s.as("rita").Log(bg, draft, page, logLimit)
+	if err != nil || len(log) != 2 {
+		s.t.Errorf("a reader's look at the history: %+v, %v", log, err)
+	}
+	s.want(eli.discard(), nil, "discarding")
 }
