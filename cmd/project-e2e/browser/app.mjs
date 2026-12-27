@@ -47,6 +47,7 @@ export const stored = page => until('the browser to store the files', () => page
 
 /** openProject opens a project of the server, in the newest draft when draft is set. shot names a picture of the dialog. */
 export async function openProject(page, project, { draft = false, shot = '' } = {}) {
+  await still(page) // the bar has another button in that place until the app knows the server's projects
   await click(page, at('openProject'))
   await answered(page) // the dialog grows with the lists
   if (draft) {
