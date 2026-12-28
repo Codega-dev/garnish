@@ -247,7 +247,7 @@ func TestTopBarOrder(t *testing.T) {
 	s := bareShell(t)
 	// The page's children, in order, and last the toast sink that replaced
 	// the status line.
-	wantPage := []string{"Alert1", "auth-gate", "page-end", "main-shell", "main-toasts"}
+	wantPage := []string{"Alert1", "auth-gate", "page-end", "main-shell", "main-toasts", "unsaved-close-confirm", "project-switch-editors-confirm"}
 	kids := s.Children()
 	if len(kids) != len(wantPage) {
 		t.Fatalf("page has %d children, want %d", len(kids), len(wantPage))
@@ -257,11 +257,12 @@ func TestTopBarOrder(t *testing.T) {
 			t.Errorf("page child %d = %q, want %q", i, w.ID(), wantPage[i])
 		}
 	}
-	// The last child is the message surface: a NotificationList in the
-	// Toasts layout wearing the Toasts Light variant's fields.
-	toasts, ok := kids[len(kids)-1].(*inputs.NotificationList)
+	// The toast sink is the message surface: a NotificationList in the
+	// Toasts layout wearing the Toasts Light variant's fields. The declared
+	// confirm dialogs follow it in the tree, out of flow while closed.
+	toasts, ok := kids[4].(*inputs.NotificationList)
 	if !ok {
-		t.Fatalf("last child = %T, want *inputs.NotificationList", kids[len(kids)-1])
+		t.Fatalf("child 4 = %T, want *inputs.NotificationList", kids[4])
 	}
 	if toasts.ListLayout != inputs.NotificationListLayoutToasts {
 		t.Errorf("toast list layout = %v, want Toasts", toasts.ListLayout)

@@ -6,6 +6,7 @@ package pages
 import (
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/selection"
@@ -204,4 +205,27 @@ func (models *Models) Build() {
 	Container1.AddChild(review_split)
 	review_tabs.AddTab("Review", Container1)
 	models.AddChild(review_tabs)
+	review_restart_confirm := dialogs.NewDialog("review-restart-confirm")
+	review_restart_confirm.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	review_restart_confirm.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	review_restart_status := inputs.NewLabel("review-restart-status", "")
+	review_restart_status.Wrap = true
+	review_restart_confirm.AddChild(review_restart_status)
+	review_restart_actions := inputs.NewContainer("review-restart-actions")
+	review_restart_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	review_restart_actions.SetLayoutCrossAlign(core.AlignEnd)
+	review_restart_spacer := inputs.NewSpacer("review-restart-spacer")
+	review_restart_actions.AddChild(review_restart_spacer)
+	review_restart_later := inputs.NewButton("review-restart-later", "Later")
+	catalog.ApplyVariant(review_restart_later, "Button", "Text")
+	review_restart_actions.AddChild(review_restart_later)
+	review_restart_now := inputs.NewButton("review-restart-now", "Restart now")
+	catalog.ApplyVariant(review_restart_now, "Button", "Filled")
+	review_restart_actions.AddChild(review_restart_now)
+	review_restart_confirm.AddChild(review_restart_actions)
+	models.AddChild(review_restart_confirm)
+
+	// Wires
+	review_restart_later.SubscribeClicked(func() { models.restartLater() })
+	review_restart_now.SubscribeClicked(func() { models.restartNow() })
 }
