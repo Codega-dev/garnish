@@ -296,8 +296,8 @@ func (r *rig) row(tree *inputs.Tree, label string) {
 	r.frame()
 	for i, n := range tree.VisibleNodes() {
 		if n.Label == label {
-			b := tree.Bounds()
-			r.clickAt(b.X+b.W/2, b.Y+tree.RowOffset-tree.ScrollY+i*tree.RowHeightPx()+tree.RowHeightPx()/2)
+			b := tree.CellRect(i, 0)
+			r.clickAt(b.X+b.W/2, b.Y+b.H/2)
 			return
 		}
 	}

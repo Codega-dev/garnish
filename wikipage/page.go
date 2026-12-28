@@ -82,6 +82,7 @@ type Page struct {
 	atAnchor  string
 	newRef    bool            // the draft changed since the address was given
 	opening   opening         // the page last asked for while it is read, and the heading wanted in it
+	pressed   string          // the page of the explorer row under the button that is down
 	early     *place          // an address that came while nobody was signed in
 	waiting   []func()        // texts to bring back once it is known what the person may do
 	bringing  bool            // one of them is under way
@@ -245,7 +246,13 @@ func (p *Page) Wire(b Binding) {
 	p.connect(b)
 	p.docs.Wire(p.opts.Notify)
 	p.wired = true
-	p.docs.Explorer().OnClick = p.explorerClicked
+	fe := p.docs.Explorer()
+	press := fe.OnMouseDown
+	fe.OnMouseDown = func(ev *core.MouseEvent) {
+		p.explorerPressed(ev) // before the rows move
+		press(ev)
+	}
+	fe.OnClick = p.explorerClicked
 	p.wireRoutes()
 	p.sync()
 }
@@ -715,19 +722,27 @@ func lastWords(pagePath string) string {
 	return strings.ToUpper(string(r[:1])) + string(r[1:])
 }
 
-// explorerClicked opens the page of the explorer row that was clicked: a file,
-// or a folder's own page. The explorer opens and closes the folder itself, on
-// the press, and a click that selects several rows opens none.
-func (p *Page) explorerClicked(ev *core.MouseEvent) {
+// explorerPressed notes the page of the explorer row that is pressed: a file, or a
+// folder's own page. The explorer opens and closes the folder itself, on the press,
+// which can put another row under the pointer before the click is done. A click that
+// selects several rows opens none.
+func (p *Page) explorerPressed(ev *core.MouseEvent) {
+	p.pressed = ""
 	fe := p.docs.Explorer()
 	i, rows := fe.RowAt(ev.Pos), fe.VisibleNodes()
 	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) {
 		return
 	}
 	if e, ok := fe.EntryForNode(rows[i]); ok {
-		if page, ok := p.wiki.RowPage(e, p.ref); ok {
-			p.openPath(page, "")
-		}
+		p.pressed, _ = p.wiki.RowPage(e, p.ref)
+	}
+}
+
+// explorerClicked opens the page of the row that was pressed.
+func (p *Page) explorerClicked(*core.MouseEvent) {
+	if page := p.pressed; page != "" {
+		p.pressed = ""
+		p.openPath(page, "")
 	}
 }
 
