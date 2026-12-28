@@ -71,12 +71,14 @@ var curatedFields = map[string]map[string]bool{
 	// gowrite and goread otherwise, and every inspector edit is lost on the
 	// next load.
 	//
+	// MaxContentWidth, the longest line of text, is part of a page's look.
+	//
 	// The four style fields join them for the same reason: the editor derives
 	// its chrome now, and a page that pins the document's paper — the wiki's
 	// near-white page — stores it as a theme.ColorValue on the widget. Leave
 	// them out and gowrite drops the assignment on the next save.
 	"editors.Editor": {
-		"Editable": true, "MinRows": true, "MaxRows": true, "Variant": true,
+		"Editable": true, "MinRows": true, "MaxRows": true, "MaxContentWidth": true, "Variant": true,
 		"Fill": true, "TextColor": true, "BorderColor": true, "BorderWidth": true,
 	},
 }
