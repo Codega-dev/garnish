@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"example.com/garnish/app/appsettings"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -67,11 +69,11 @@ func TestAccessPeopleTwoSectionsAndEmptyGroup(t *testing.T) {
 		}
 		return false
 	}
-	if !has("Members here (2)") {
-		t.Errorf("labels = %v, want section \"Members here (2)\"", labels)
+	if !has("Direct members (2)") {
+		t.Errorf("labels = %v, want section \"Direct members (2)\"", labels)
 	}
-	if !has("Reach this group from above (1)") {
-		t.Errorf("labels = %v, want section \"Reach this group from above (1)\"", labels)
+	if !has("Indirect members (1)") {
+		t.Errorf("labels = %v, want section \"Indirect members (1)\"", labels)
 	}
 	if has("Sam") {
 		t.Errorf("labels = %v, sibling-group member leaked in", labels)
@@ -79,11 +81,11 @@ func TestAccessPeopleTwoSectionsAndEmptyGroup(t *testing.T) {
 
 	p.ShowGroup("sys")
 	labels = treeChildLabels(p)
-	if len(labels) != 2 || labels[0] != "Members here (0)" || labels[1] != "Nobody holds a role here yet." {
+	if len(labels) != 2 || labels[0] != "Direct members (0)" || labels[1] != "Nobody holds a role here yet." {
 		t.Fatalf("empty group labels = %v, want section title and empty message", labels)
 	}
 	for _, got := range labels {
-		if got == "Reach this group from above (0)" {
+		if got == "Indirect members (0)" {
 			t.Fatalf("empty group rendered an above section: %v", labels)
 		}
 	}
@@ -221,7 +223,7 @@ func TestAccessPeopleRowsStampThroughSource(t *testing.T) {
 	if p.tree.Root() != nil {
 		t.Fatal("people tree Root() is non-nil, want rows stamped through the source")
 	}
-	wantSales := []string{"Members here (2)", "Alice", "Rob", "Reach this group from above (1)", "Cara"}
+	wantSales := []string{"Direct members (2)", "Alice", "Rob", "Indirect members (1)", "Cara"}
 	if got := treeChildLabels(p); len(got) != len(wantSales) {
 		t.Fatalf("sales labels = %v, want %v", got, wantSales)
 	} else {
@@ -233,7 +235,7 @@ func TestAccessPeopleRowsStampThroughSource(t *testing.T) {
 	}
 
 	p.ShowGroup("sys")
-	wantSys := []string{"Members here (0)", "Nobody holds a role here yet."}
+	wantSys := []string{"Direct members (0)", "Nobody holds a role here yet."}
 	if got := treeChildLabels(p); len(got) != len(wantSys) {
 		t.Fatalf("sys labels = %v, want %v", got, wantSys)
 	} else {
@@ -461,5 +463,39 @@ func TestAccessPeopleAddPeopleRefusalsKeepDialogOpen(t *testing.T) {
 				t.Error("dialog closed on refusal")
 			}
 		})
+	}
+}
+
+func TestAccessPeopleListScrolls(t *testing.T) {
+	groups := []access.Group{
+		{ID: "sys", Name: "System", Path: "system", Kind: "system"},
+		{ID: "acme", Name: "Acme", Path: "system.acme", Kind: "user"},
+	}
+	members := make([]access.Member, 0, 40)
+	for i := 0; i < 40; i++ {
+		members = append(members, access.Member{
+			MembershipID: fmt.Sprintf("m%d", i), UserID: fmt.Sprintf("u%d", i),
+			Name: fmt.Sprintf("Person %d", i), Kind: "human",
+			GroupID: "acme", GroupName: "Acme", RoleName: "editor",
+		})
+	}
+	p := NewAccessPeople()
+	p.setData(groups, members)
+	p.ShowGroup("acme")
+	p.Measure(render.Constraints{MaxW: 900, MaxH: 400})
+	p.Layout(render.Rect{X: 0, Y: 0, W: 900, H: 400})
+	if !p.tree.ScrollsY() {
+		t.Fatal("people-tree does not scroll vertically")
+	}
+	if p.tree.TotalRowsHeight() <= p.tree.Bounds().H {
+		t.Fatalf("rows (%dpx) do not overflow the tree (%dpx)", p.tree.TotalRowsHeight(), p.tree.Bounds().H)
+	}
+	b := p.tree.Bounds()
+	if !p.tree.CanScroll(render.Point{X: b.X + 10, Y: b.Y + 10}, 0, 1) {
+		t.Fatal("people-tree reports it cannot scroll down")
+	}
+	p.tree.ScrollBy(0, 1<<30)
+	if _, y := p.tree.ScrollOffset(); y <= 0 {
+		t.Fatalf("scroll offset y = %d, want > 0 after scrolling to the end", y)
 	}
 }
