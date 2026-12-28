@@ -42,6 +42,39 @@ func isDocumentDriven(w core.Widget) bool {
 	return ok
 }
 
+// isNestedRegisteredWidget reports whether w is a registered project widget
+// with its own .glimmer.go, as a nested widget of the tree being checked —
+// not the root being checked. Such a widget's internals are its own file's
+// business: the pages or cards sweep checks them against that file, so
+// walking below one here would double-count its internals against the host
+// file (and, for a shell that hosts pages, make the host's count depend on
+// which pages the shell currently hosts). The check judges the nested widget
+// itself (its id, its extra children) but never walks below it.
+//
+// The registered set is projectwidgets.BuilderSourcePaths: every entry there
+// is a builder with its own .glimmer.go, populated by the generated
+// dispatch tables. The root being checked is excluded by the caller, which
+// passes it explicitly: the root's own file is the one under comparison.
+func isNestedRegisteredWidget(w core.Widget, root core.Widget) bool {
+	if w == nil || w == root {
+		return false
+	}
+	if _, ok := projectwidgets.BuilderSourcePaths[widgetTypeName(w)]; ok {
+		return true
+	}
+	return false
+}
+
+// widgetTypeName returns the bare type name of w (e.g. "Designer" for a
+// *pages.Designer), the key projectwidgets.BuilderSourcePaths uses.
+func widgetTypeName(w core.Widget) string {
+	s := fmt.Sprintf("%T", w)
+	if i := strings.LastIndexByte(s, '.'); i >= 0 {
+		s = s[i+1:]
+	}
+	return strings.TrimPrefix(s, "*")
+}
+
 // isSourceWidget reports whether w takes its rows from a data source: it is
 // one of the widgets glimmer gives a Source() seam, and that source is
 // bound. The check walks nothing below such a widget, because rows differ
@@ -105,7 +138,12 @@ func isSourceWidget(w core.Widget) bool {
 // source (Tree, Table, List, Kanban and any other widget glimmer gives a
 // source to): rows differ by nature between a running page and a preview,
 // and how their cells are made is what the third finding judges. It never
-// walks below a type in documentDrivenTypes, skips ids ending in _tooltip
+// walks below a type in documentDrivenTypes, and never below a nested
+// registered project widget — a widget whose concrete type is registered
+// with its own .glimmer.go and which is not the root being checked (see
+// isNestedRegisteredWidget): its internals are compared against its own
+// file by the pages or cards sweep, so walking below it here would count
+// them twice, once against the host. It also skips ids ending in _tooltip
 // (materializer scaffolding), and reports nothing when the preview is nil
 // or a walk panics, like CheckPreviewParity.
 func CheckUndeclaredRunning(compiled core.Widget, doc *models.Document, reg *catalog.Registry, name string) []conformance.Finding {
@@ -147,6 +185,9 @@ func CheckUndeclaredRunning(compiled core.Widget, doc *models.Document, reg *cat
 		if isSourceWidget(cw) {
 			return
 		}
+		if isNestedRegisteredWidget(cw, compiled) {
+			return
+		}
 		for _, child := range fullChildren(cw) {
 			walk(child)
 		}
@@ -184,6 +225,9 @@ func CheckUndeclaredRunning(compiled core.Widget, doc *models.Document, reg *cat
 			reportSelf(cw, pw, name, runningOnly, &out)
 		}
 		if isSourceWidget(cw) {
+			return
+		}
+		if isNestedRegisteredWidget(cw, compiled) {
 			return
 		}
 		for _, child := range fullChildren(cw) {

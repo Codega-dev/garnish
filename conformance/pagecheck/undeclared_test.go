@@ -155,6 +155,26 @@ func TestUndeclaredSkipsDataSourceSubtree(t *testing.T) {
 	}
 }
 
+func TestUndeclaredSkipsNestedRegisteredWidgetInternals(t *testing.T) {
+	// A nested registered project widget (its own .glimmer.go) is judged
+	// itself — an undeclared nested widget is reported once — but its
+	// internals are its own file's business: the pages or cards sweep
+	// checks them against that file. AccessRequestCard's internals are
+	// undeclared against a bare container document, so walking below it
+	// would report them all; the skip must keep the count to the card
+	// itself.
+	compiled := inputs.NewContainer("root")
+	compiled.AddChild(cards.NewAccessRequestCard())
+	doc := docOf()
+	got := checkUndeclared(t, compiled, doc)
+	if len(got) != 1 {
+		t.Fatalf("want exactly one finding (the nested card itself), got %v", got)
+	}
+	if !strings.Contains(got[0].Message, "widget access-request-card:") {
+		t.Errorf("the single finding must be the nested card, got %q", got[0].Message)
+	}
+}
+
 func TestUndeclaredSkipsDocumentDrivenSubtree(t *testing.T) {
 	compiled := inputs.NewContainer("root")
 	ed := editors.NewEditor("doc", nil)
