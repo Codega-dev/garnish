@@ -117,6 +117,9 @@ type Page struct {
 	activePath string
 	tabsMoving bool
 	narrow     narrowState
+	// single is SetTabs(false), and stripHeight the height of the tabs that show.
+	single      bool
+	stripHeight int
 	// opening holds paths OpenPath was given before Wire.
 	opening []string
 	// images holds each open tab's image cache, for a backend that fetches
@@ -246,6 +249,7 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	}
 	p.editorsTabs = tabs
 	p.applyLabels()
+	p.syncTabs()
 	p.alert, _ = core.FindByID(p, "file-browser-alert").(*inputs.NotificationList)
 	if p.alert != nil {
 		p.alert.Hide()
@@ -361,6 +365,7 @@ func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 	}
 	if idx, found := p.openEditors[e.Path]; found {
 		tabs.Select(idx)
+		p.closeOthers(e.Path)
 		opened(nil)
 		return
 	}
@@ -452,6 +457,7 @@ func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 		if titleW := core.FindByID(p, "files-editors-title"); titleW != nil {
 			titleW.Base().SetVisible(false)
 		}
+		p.closeOthers(e.Path)
 		p.tabChanged()
 		opened(nil)
 	})
@@ -1046,6 +1052,7 @@ func (p *Page) removeEditorTab(idx int) {
 		}
 	}
 	p.tabsMoving = false
+	p.syncTabs()
 	p.tabChanged()
 }
 
