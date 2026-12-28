@@ -24,6 +24,7 @@ func (pluginPermissionsCard *PluginPermissionsCard) Build() {
 	pp_tree.HideRoot = true
 	pp_tree.OverflowY = inputs.OverflowAuto
 	pp_tree.StickyHeader = true
+	pp_tree.ShowFilter = true
 	pp_tree.SetStretch(1, 0)
 	pp_tree.SetMaxSize(0, theme.Active().Tokens.Space(100))
 	pluginPermissionsCard.AddChild(pp_tree)
@@ -51,6 +52,7 @@ func (pluginPermissionsCard *PluginPermissionsCard) Build() {
 	pluginPermissionsCard.AddChild(pp_actions)
 
 	// Wires
+	pp_tree.SubscribeQueryChanged(func(_ inputs.TreeQuery) { pluginPermissionsCard.filterChanged() })
 	pp_approve_all.SubscribeClicked(func() { pluginPermissionsCard.approveAll() })
 	pp_close.SubscribeClicked(func() { pluginPermissionsCard.close() })
 }
