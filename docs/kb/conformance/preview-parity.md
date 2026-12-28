@@ -58,10 +58,9 @@ The messages name the fix, with the document name in `File`:
 - **Ids ending in `_tooltip`.** The materializer stamps tooltip scaffolding
   (`<id>_tooltip`) the compiled page never builds; comparing it would flag
   the scaffolding, not the page.
-- **Ids present in only one tree.** Compiled-only ids are widgets Go builds
-  at run time — `go-built-cells` and `hand-compose` already police those —
-  and preview-only ids are materializer scaffolding. Either side alone is
-  not a disagreement.
+- **Ids present in only one tree.** Ids only in the running tree are
+  `undeclared-running`'s findings (see below); ids only in the preview are
+  materializer scaffolding and stay skipped.
 - **A nil preview.** Nothing registered for the root type, or a headless
   panic in materialization, is "not checkable here", not a parity result —
   the same guard convention as `CheckDocument`.
@@ -76,6 +75,61 @@ constructor's result:
 ```go
 findings, err := pagecheck.CheckGlimmerFileParity("cards/workflow_state_card.glimmer.go", NewWorkflowStateCard())
 ```
+
+## undeclared-running: what the running tree has that the file does not declare
+
+`CheckUndeclaredRunning` (`conformance/pagecheck/undeclared.go`, rule
+`undeclared-running`, Advisory) takes the same inputs as
+`CheckPreviewParity` and builds the preview the same way
+(`cards.Materialize`), but reports the shapes `preview-parity` skips —
+the running tree is the result, and the result is what this check judges.
+One finding per:
+
+- **a running-only widget:** an id in the constructor-built tree that the
+  preview does not have. The message says to declare the widget in `Build()`
+  (hidden with `SetVisible(false)` when it is only sometimes shown).
+- **extra children:** a widget whose id is in both trees and that has more
+  direct children in the constructor-built tree than in the preview. The
+  message names the parent id and the extra children by id, or by type
+  where they have no id, and says to declare the extra children in `Build()`.
+  A child already reported as a running-only widget is not counted here again.
+- **a Go cell builder:** a table or list whose id is in both trees and
+  whose cell-builder callback (`Tree.CellFor`, and the list's renderer set
+  through `SetCellFor`) is set in the constructor-built tree and not set in
+  the preview. The message says to declare the column's cell as a
+  `CellTemplate`. Comparing with the preview, not with nil, keeps a
+  callback a glimmer widget installs on itself out of the findings.
+
+What it does not compare, and why:
+
+- **Below a widget that takes its rows from a data source** (Tree, Table,
+  List, Kanban and any other widget glimmer gives a source to). Rows
+  differ by nature between a running page and a preview; how their cells
+  are made is what the third finding judges.
+- **Below a document-driven widget** — a widget whose content is a
+  document the user edits or reads: the designer canvas
+  (`*widgets.Canvas`), the materialized glimmer view
+  (`*cards.GlimmerView`), a doc or wiki body (`*editors.Editor`), a chat
+  transcript (`*inputs.Chat`). Their subtrees are built from the document
+  itself, not from `Build()` statements, so they are not declared
+  child-by-child. The map is `documentDrivenTypes` in `undeclared.go`,
+  listing only the types the cards sweep actually meets; a test fails on
+  an entry whose type no longer exists.
+- **Ids ending in `_tooltip`** (materializer scaffolding), and **anything
+  when the preview is nil or a walk panics**, as with `preview-parity`.
+
+The sweep runs it beside `CheckGlimmerFileParity`, with the same files,
+builders, skip rules and tier, and compares per-file counts with
+`undeclaredBacklog` (`conformance/pagecheck/undeclared_backlog.go`, kept
+apart from `parityBacklog`): a rise, a finding in an unlisted file, a
+fallen count and an entry for a gone file all fail. Never add or raise an
+entry; an entry shrinks when the widget is declared in the file. Seeded
+from a real run: 42 findings over 13 files. The five files with the
+highest counts: `cards/access_request.glimmer.go` (6),
+`cards/inspector.glimmer.go` (6), `cards/training_generating.glimmer.go`
+(6), `cards/workflow_state_panel.glimmer.go` (6),
+`cards/design_board_view.glimmer.go` (4) — tied with
+`cards/page_design_view.glimmer.go` (4).
 
 ## The sweep and its empty backlog
 

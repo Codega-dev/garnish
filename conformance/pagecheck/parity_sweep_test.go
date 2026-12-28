@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"example.com/garnish/conformance"
 	"github.com/ricochet2200/glimmer/core"
 )
 
@@ -55,6 +56,8 @@ func TestRegisteredCardsMatchTheirPreview(t *testing.T) {
 
 	actual := map[string]int{}
 	msgs := map[string][]string{}
+	undeclaredFound := map[string]map[string]int{}
+	undeclaredMsgs := map[string][]string{}
 	var skipped []string
 	scanned := 0
 	for _, f := range files {
@@ -79,6 +82,20 @@ func TestRegisteredCardsMatchTheirPreview(t *testing.T) {
 			actual[rel] = len(findings)
 			for _, fd := range findings {
 				msgs[rel] = append(msgs[rel], fd.Message)
+			}
+		}
+		// The same file, the same constructor-built tree, the same skip
+		// rules: run the undeclared-running check beside preview-parity
+		// and count its findings per file for undeclaredBacklog.
+		undeclared, err := CheckGlimmerFileUndeclaredRunning(f, compiled)
+		if err != nil {
+			skipped = append(skipped, fmt.Sprintf("%s: %v", rel, err))
+			continue
+		}
+		if len(undeclared) > 0 {
+			undeclaredFound[rel] = map[string]int{conformance.RuleUndeclaredRunning: len(undeclared)}
+			for _, fd := range undeclared {
+				undeclaredMsgs[rel] = append(undeclaredMsgs[rel], fd.Message)
 			}
 		}
 	}
@@ -112,6 +129,22 @@ func TestRegisteredCardsMatchTheirPreview(t *testing.T) {
 			continue
 		}
 		t.Errorf("%s: no finding remains (was %d) — delete the entry (burn down)", rel, want)
+	}
+
+	// The undeclared-running half of the sweep: per-file counts against
+	// undeclaredBacklog, under the compareToBacklog contract (a rise, an
+	// unlisted file, a fallen count and an entry for a gone file all fail).
+	existing := map[string]bool{}
+	for _, f := range files {
+		existing[sweepRel(f)] = true
+	}
+	problems, _ := CompareToBacklog(undeclaredFound, undeclaredBacklog, existing)
+	undeclaredDetail := map[string]map[string][]string{}
+	for file, list := range undeclaredMsgs {
+		undeclaredDetail[file] = map[string][]string{conformance.RuleUndeclaredRunning: list}
+	}
+	for _, p := range AnnotateProblems(problems, undeclaredDetail) {
+		t.Errorf("%s — see docs/kb/conformance/preview-parity.md", p)
 	}
 }
 
