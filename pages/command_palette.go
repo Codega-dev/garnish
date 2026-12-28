@@ -120,6 +120,15 @@ func paletteSizeFor(b render.Rect) (w, h int) {
 	return w, h
 }
 
+// paletteContentSize is paletteSizeFor less the dialog's padding where the
+// window has no room for both, so the dialog around the content keeps the
+// screen margin too and never scrolls a second time around the list.
+func paletteContentSize(screen render.Rect, pad int) (w, h int) {
+	margin := theme.Active().Tokens.Space(theme.ScreenMarginUnits)
+	w, h = paletteSizeFor(screen)
+	return min(w, max(0, screen.W-2*margin-2*pad)), min(h, max(0, screen.H-2*margin-2*pad))
+}
+
 // openPalette shows the registry starting from the focused widget. Picks
 // run through the registry from that same widget; dismiss closes. Rebuilt
 // per open so gating and macro edits apply.
@@ -143,12 +152,18 @@ func (s *MainPage) openPaletteFromSearch() {
 // dialog is remembered on the shell because Show detaches it from the
 // tree.
 func (s *MainPage) showPalette(filter string) {
-	pal := inputs.NewCommandPalette("palette")
+	modal := dialogs.NewDialog("palette-dialog")
+	modal.SetParent(s)
+	// The dialog is shown at the window's size, for the backdrop and the
+	// centring; the palette's own size is set on its content.
+	screenW, screenH := pickerBounds(s)
+	w, h := paletteContentSize(render.Rect{W: screenW, H: screenH}, modal.Padding)
+	box := newPaletteBox("palette-box", w, h)
+	modal.SetContent(box)
+	modal.MaxWidthPx = w + 2*modal.Padding
+	pal := box.palette()
 	from := s.paletteFocus()
 	pal.SetItems(paletteItems(s.commands, from))
-	modal := dialogs.NewDialog("palette-dialog")
-	modal.SetContent(pal)
-	modal.SetParent(s)
 	pal.SubscribePicked(func(id string) {
 		modal.Close()
 		_, _ = s.commands.Run(context.Background(), from, id, action.EmptyArgs())
@@ -157,7 +172,6 @@ func (s *MainPage) showPalette(filter string) {
 	if filter != "" {
 		pal.SetFilter(filter)
 	}
-	w, h := paletteSizeFor(s.Bounds())
-	modal.Show(w, h)
+	modal.Show(screenW, screenH)
 	s.paletteDialog = modal
 }
