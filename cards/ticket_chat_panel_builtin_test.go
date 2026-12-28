@@ -1060,3 +1060,51 @@ func TestTicketChatPanel_StoredSessionShowsSources(t *testing.T) {
 			transcriptHas(p, inputs.ChatRoleAssistant, "1. [Stored](stored)")
 	})
 }
+
+// A question sent while the picker is empty (the catalogue lists nothing,
+// or had not loaded when the person pressed Enter) asks for the server's own
+// choice. The next one carries the picker's.
+func TestTicketChatPanel_EmptyPickerAsksForTheDefaultModel(t *testing.T) {
+	withTheme(t)
+	for name, first := range map[string]func(context.Context) ([]inputs.ChatModel, []string, error){
+		"lists nothing": builtinModelsFn(),
+		"not loaded": func(context.Context) ([]inputs.ChatModel, []string, error) {
+			return nil, nil, errors.New("not yet")
+		},
+	} {
+		f := newFakeV1(t)
+		p := fakeV1Panel(t, "tcp-bi-nomodel-"+strings.ReplaceAll(name, " ", "-"), f)
+		p.Chat().SetModels(nil)
+		p.listModelsFn = first
+		p.refreshBuiltinModelsAsync()
+		p.Update()
+		if name == "not loaded" { // only the send's own fetch answers
+			calls := 0 // the fake answers on the UI goroutine
+			p.listModelsFn = func(ctx context.Context) ([]inputs.ChatModel, []string, error) {
+				if calls++; calls == 1 { // the first keystroke's
+					return first(ctx)
+				}
+				return builtinModelsFn("m1")(ctx)
+			}
+		}
+		send := func(text string, n int) string {
+			composerSend(t, p, text)
+			waitBuiltin(t, p, func() bool { return f.requestCount() == n && !p.Chat().Busy() })
+			var req struct {
+				Model string `json:"model"`
+			}
+			if err := json.Unmarshal(f.lastRequest(), &req); err != nil {
+				t.Fatal(err)
+			}
+			return req.Model
+		}
+		if got := send("hi", 1); got != "default" {
+			t.Errorf("%s: model = %q, want default", name, got)
+		}
+		if name == "not loaded" {
+			if got := send("again", 2); got != "m1" {
+				t.Errorf("%s: model after the catalogue loaded = %q, want m1", name, got)
+			}
+		}
+	}
+}
