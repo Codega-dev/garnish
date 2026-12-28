@@ -2,6 +2,8 @@ package chatpanel
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -167,5 +169,42 @@ func TestAClosedPanelStaysAsItWas(t *testing.T) {
 	defer cancel()
 	if err := p.Respond(ctx, inputs.ChatRequest{}, nil); err == nil {
 		t.Error("a closed panel answers")
+	}
+}
+
+// A question names a model: the profile's tier, or with none the server's own choice.
+func TestAQuestionNamesAModel(t *testing.T) {
+	for profile, want := range map[string]string{chatprofiles.Wiki: "default", chatprofiles.Planning: "strong"} {
+		var mu sync.Mutex
+		var asked []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/chat/completions":
+				var req struct{ Model string }
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				mu.Lock()
+				asked = append(asked, req.Model)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"ok"}}]}`+"\n\ndata: [DONE]\n\n")
+			case "/mcp": // no tools
+				_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`)
+			case "/plugin/chat.conversation.create":
+				_, _ = io.WriteString(w, `{"ticket_id":"conversation"}`)
+			default:
+				_, _ = io.WriteString(w, `{}`)
+			}
+		}))
+		p := NewPanel("p", profile, func() *gql.Client { return gql.New(srv.URL+"/query", "key") })
+		if err := ask(t, p, inputs.ChatRequest{Text: "where?"}); err != nil {
+			t.Errorf("%s: %v", profile, err)
+		}
+		mu.Lock()
+		if len(asked) != 1 || asked[0] != want {
+			t.Errorf("%s: asked for %q, want %q", profile, asked, want)
+		}
+		mu.Unlock()
+		p.Close()
+		srv.Close()
 	}
 }

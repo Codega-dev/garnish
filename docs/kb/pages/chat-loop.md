@@ -109,8 +109,9 @@ update it are the ones the panel already fetches — before each
 built-in turn, on first composer activity, and on New chat or opening
 a session — never a fetch of its own.
 
-The service follows the profile in force: its `Tier` becomes
-`omnichat.Service.SetDefaultModel("strong")` (no model named),
+The service follows the profile in force: its `Tier` sets the model
+for a question that names none (`chatbackend.DefaultModel`: the tier,
+or with no tier `default`, omni's name for the server's own choice),
 `System` (`""` is `chatbackend.SystemPrompt`), `MaxSteps` (0 is
 `llmchat.DefaultMaxSteps`, twelve) and `Tools`:
 `profile.Tools(omni, actions)`, where `actions` is the registry's
@@ -140,9 +141,8 @@ the project…".
    `omnichat.Service.Respond` creates the conversation, publishes
    it and sets the `X-Omni-Conversation` header, and the client
    writes neither user nor tool rows itself.
-2. Start a turn with the service's default model when it has one
-   (a tier profile, and then no model), else the model from the
-   request context when it names one; the system prompt; the tool
+2. Start a turn with the model from the request context when it names
+   one, else the service's default model; the system prompt; the tool
    list; the person's text and attachments on the first turn of
    the message. The tool list is read once per message, sorted by
    name, and the same slice goes out on every round of the message

@@ -544,9 +544,9 @@ func (g *builtinGate) gateService() inputs.ChatService {
 // newBuiltinService builds one omnichat.Service for endpoint and token
 // under the profile in force: the profile's system text (or the
 // package prompt), step limit and tools over omni's /mcp plus the
-// application's action tools, the hosted Chat as approver, and the
-// strong seat as default model for a tier profile. Must run on the
-// UI goroutine (the profile decision lives there).
+// application's action tools, the hosted Chat as approver, and
+// chatbackend.DefaultModel for a question that names no model. Must
+// run on the UI goroutine (the profile decision lives there).
 func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Service {
 	cfg := chatbackend.Config(endpoint, token)
 	if p.builtinConfigFn != nil {
@@ -560,9 +560,7 @@ func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Se
 	}
 	svc.SetSystem(system)
 	svc.SetMaxSteps(prof.MaxSteps)
-	if prof.Tier != "" {
-		svc.SetDefaultModel("strong")
-	}
+	svc.SetDefaultModel(chatbackend.DefaultModel(prof.Tier))
 	svc.SetTools(chatbackend.FiledTools(chatbackend.SortedTools(p.builtinTools(omnichat.NewToolSource(cfg)))))
 	svc.SetApprover(p.chat)
 	// The subscription lives in chatbackend: the service is a runtime
