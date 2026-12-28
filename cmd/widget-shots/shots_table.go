@@ -404,6 +404,7 @@ func shotTable() []shot {
 		shot{name: "wikipage-cannot-sign", w: 1180, h: 760, make: wikiScene("cannot-sign", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-signing", w: 1180, h: 760, make: wikiScene("signing", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-draft-narrow", w: 860, h: 640, make: wikiScene("draft", 860, 640), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-findings-phone", w: 390, h: 844, make: wikiScene("findings", 390, 844), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-reader-dark", w: 1180, h: 760, dark: true, make: wikiScene("reader", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-draft-dark", w: 1180, h: 760, dark: true, make: wikiScene("draft", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-suggesting-dark", w: 1180, h: 760, dark: true, make: wikiScene("suggesting", 1180, 760), overlay: wikipage.SceneOverlay},
