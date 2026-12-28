@@ -120,6 +120,8 @@ type Page struct {
 	// single is SetTabs(false), and stripHeight the height of the tabs that show.
 	single      bool
 	stripHeight int
+	// comebacks are the documents on their way back to where they were left.
+	comebacks map[string]*comeback
 	// opening holds paths OpenPath was given before Wire.
 	opening []string
 	// images holds each open tab's image cache, for a backend that fetches
@@ -223,6 +225,7 @@ func New() *Page {
 		p.pollReviews()
 		p.syncMargin()
 		p.fetchLateImages()
+		p.comeBack()
 	}
 	return p
 }

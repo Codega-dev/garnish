@@ -2,8 +2,10 @@ package wikipage
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
@@ -185,4 +187,55 @@ func TestAnAddressDoesNotLoseText(t *testing.T) {
 	if h.url != "#/about/?draft=d1" {
 		t.Errorf("address = %q", h.url)
 	}
+}
+
+// Back and Forward show a page from where it was left, also when its tab was closed. A
+// link starts at the top, or at its heading.
+func TestBackLeadsToWhereThePageWasLeft(t *testing.T) {
+	pages := site()
+	pages["guides/setup.md"] = doc("Setup guide", strings.Repeat("Coil the ropes.\n\n", 120)+"## Next steps\n\nRest.\n\n"+strings.Repeat("Sweep.\n\n", 120))
+	h := history(t, "#/guides/setup/")
+	r := open(t, setup{pages: pages, opts: Options{Routes: &Routes{}}})
+	r.showing("/guides/setup.md")
+	r.frame()
+	at := func(want int) {
+		t.Helper()
+		r.until("the page to be at "+strconv.Itoa(want), func() bool { return r.ed().ScrollOffset() == want })
+		r.quiet(50 * time.Millisecond)
+		if got := r.ed().ScrollOffset(); got != want {
+			t.Errorf("then it went to %d", got)
+		}
+	}
+	r.ed().SetScrollOffset(700)
+	r.p.OpenHref("/about/")
+	r.showing("/about.md")
+	h.arrive("#/guides/setup/")
+	r.showing("/guides/setup.md")
+	at(700)
+
+	h.arrive("#/about/")
+	r.showing("/about.md")
+	r.p.docs.ClosePath("/guides/setup.md")
+	h.arrive("#/guides/setup/")
+	r.showing("/guides/setup.md")
+	at(700)
+
+	// Within one page too.
+	r.p.OpenHref("/guides/setup/#next-steps")
+	r.until("the heading", func() bool { return r.ed().ScrollOffset() > 1000 })
+	heading := r.ed().ScrollOffset()
+	h.arrive("#/guides/setup/")
+	at(700)
+	r.ed().SetScrollOffset(300)
+	h.arrive("#/guides/setup/#next-steps")
+	at(heading)
+	h.arrive("#/guides/setup/")
+	at(300)
+
+	r.p.OpenHref("/about/")
+	r.showing("/about.md")
+	r.p.docs.ClosePath("/guides/setup.md")
+	r.p.OpenHref("/guides/setup/")
+	r.showing("/guides/setup.md")
+	at(0)
 }

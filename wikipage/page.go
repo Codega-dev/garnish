@@ -84,6 +84,8 @@ type Page struct {
 	opening   opening         // the page last asked for while it is read, and the heading wanted in it
 	revealed  bool            // the explorer was opened down to the page in front
 	pressed   string          // the page of the explorer row under the button that is down
+	left      map[place]int   // how far down a page was when it was left
+	returning bool            // an address led to the page in front, and not a link
 	early     *place          // an address that came while nobody was signed in
 	waiting   []func()        // texts to bring back once it is known what the person may do
 	bringing  bool            // one of them is under way
@@ -137,6 +139,7 @@ func New(opts Options) *Page {
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
 		langs:      map[string]*pageLanguages{},
+		left:       map[place]int{},
 		people:     map[string]string{},
 	}
 	p.SetSelf(p)
@@ -341,6 +344,7 @@ func (p *Page) connect(b Binding) {
 	p.settled, p.saving = nil, map[string]int{}
 	p.timers, p.moves, p.waiting, p.bringing = nil, nil, nil, false
 	p.people, p.askMe = map[string]string{}, false
+	p.left = map[place]int{}
 	p.docs.DropReviews()
 	p.closeReviews()
 	p.useRef("")
@@ -628,6 +632,12 @@ func (p *Page) openHome() {
 
 // openPath opens a page in a tab, at a heading when anchor names one.
 func (p *Page) openPath(pagePath, anchor string) {
+	p.leavePage()
+	p.returning = false
+	p.show(pagePath, anchor)
+}
+
+func (p *Page) show(pagePath, anchor string) {
 	p.missing = nil
 	if p.docs.EditorAt(pagePath) == nil {
 		p.opening = opening{pagePath, anchor}
@@ -637,7 +647,7 @@ func (p *Page) openPath(pagePath, anchor string) {
 	}
 	p.wanted = pagePath
 	p.docs.OpenPath(pagePath)
-	p.docs.ScrollTo(pagePath, anchor)
+	p.scrollTo(anchor)
 	p.addressChanged(pagePath, anchor)
 	p.sync()
 }
@@ -651,6 +661,7 @@ func (p *Page) activeChanged(pagePath string) {
 			return
 		}
 	}
+	p.leavePage()
 	p.active, p.revealed = pagePath, false
 	p.markRow()
 	ed := p.docs.EditorAt(pagePath)
@@ -662,7 +673,7 @@ func (p *Page) activeChanged(pagePath string) {
 			anchor = p.opening.anchor
 			p.opening = opening{}
 		}
-		p.docs.ScrollTo(pagePath, anchor)
+		p.scrollTo(anchor)
 		p.addressChanged(pagePath, anchor)
 		p.goToSuggestion()
 		p.lookAgain(pagePath)

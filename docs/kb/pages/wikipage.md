@@ -132,6 +132,9 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
+Back and Forward show a page from where it was left. A link starts at the top of the page,
+or at the heading it names.
+
 The explorer marks the row of the page in front. When a page comes to the front by a
 link, an address or a search, the folders down to its row open and the list scrolls to
 it. That happens once for each page, so a folder that somebody closes stays closed. A folder that has only its own page
