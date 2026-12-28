@@ -17,6 +17,7 @@ import (
 	"example.com/garnish/internal/testwait"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/mainwindow"
@@ -269,7 +270,7 @@ func TestLeavingAsksInTheWiki(t *testing.T) {
 	}
 	exits := 0
 	s.ConfirmUnsavedClose(func() { exits++ })
-	if core.FindByID(s, "unsaved-close-confirm") != nil {
+	if dlg, ok := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog); !ok || dlg.IsOpen() {
 		t.Error("the general question shows for text only the Wiki has")
 	}
 	if exits != 0 {

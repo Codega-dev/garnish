@@ -12,7 +12,6 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
-	"github.com/ricochet2200/glimmer/theme"
 
 	"example.com/garnish/cards"
 )
@@ -244,23 +243,34 @@ var quitGarnish = func(code int) { os.Exit(code) }
 
 // restartDialog confirms quitting so the person can start garnish again to
 // build with or without the mutant. Later leaves the staged files for a
-// manual rebuild.
+// manual rebuild. It fills the declared review-restart-confirm dialog
+// (models.glimmer.go) and shows it; the buttons are wired in Build.
 func (r *Models) restartDialog(title, body string) *inputs.Button {
-	dlg := dialogs.NewDialog("review-restart-confirm")
+	dlg, _ := core.FindByID(r, "review-restart-confirm").(*dialogs.Dialog)
+	if dlg == nil {
+		return nil
+	}
 	dlg.Title = title
+	if status, ok := core.FindByID(r, "review-restart-status").(*inputs.Label); ok {
+		status.SetText(body)
+	}
 	dlg.SetParent(r)
-	status := inputs.NewLabel("review-restart-status", body)
-	dlg.SetContent(status)
-	later := inputs.NewButton("review-restart-later", "Later")
-	later.SetVariant(theme.ButtonText)
-	later.SubscribeClicked(func() { dlg.Close() })
-	restart := inputs.NewButton("review-restart-now", "Restart now")
-	restart.SetVariant(theme.ButtonFilled)
-	restart.SubscribeClicked(func() { quitGarnish(0) })
-	dlg.AddAction(later)
-	dlg.AddAction(restart)
-	dlg.Show(pickerBounds(r))
+	w, h := pickerBounds(r)
+	dlg.Show(w, h)
+	restart, _ := core.FindByID(r, "review-restart-now").(*inputs.Button)
 	return restart
+}
+
+// restartLater closes the restart dialog, leaving staged files for a manual rebuild.
+func (r *Models) restartLater() {
+	if dlg, ok := core.FindByID(r, "review-restart-confirm").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+}
+
+// restartNow quits so garnish can be started again to build with or without the mutant.
+func (r *Models) restartNow() {
+	quitGarnish(0)
 }
 
 // setMutantActionsVisible trades the question row for the preview pair

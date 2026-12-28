@@ -6,8 +6,10 @@ package pages
 import (
 	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 	"github.com/ricochet2200/glimmer/uml"
 )
@@ -45,4 +47,34 @@ func (uml_ *Uml) Build() {
 	uml_empty_state.Wrap = true
 	uml_canvas.AddChild(uml_empty_state)
 	uml_.AddChild(uml_canvas)
+	uml_dialog := dialogs.NewDialog("uml-dialog")
+	uml_dialog.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	uml_dialog.MaxWidthVariant = dialogs.DialogMaxWidthSM
+	uml_dialog_msg := inputs.NewLabel("uml-dialog-msg", "")
+	uml_dialog_msg.SetSelectable(true)
+	uml_dialog_msg.Wrap = true
+	uml_dialog_msg.SetMinSize(360, 0)
+	uml_dialog.AddChild(uml_dialog_msg)
+	uml_dialog_actions := inputs.NewContainer("uml-dialog-actions")
+	uml_dialog_actions.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitDefault)))
+	uml_dialog_actions.SetLayoutCrossAlign(core.AlignEnd)
+	uml_dialog_spacer := inputs.NewSpacer("uml-dialog-spacer")
+	uml_dialog_actions.AddChild(uml_dialog_spacer)
+	uml_dialog_cancel := inputs.NewButton("uml-dialog-cancel", "Cancel")
+	catalog.ApplyVariant(uml_dialog_cancel, "Button", "Text")
+	uml_dialog_actions.AddChild(uml_dialog_cancel)
+	uml_dialog_ok := inputs.NewButton("uml-dialog-ok", "")
+	catalog.ApplyVariant(uml_dialog_ok, "Button", "Text")
+	uml_dialog_ok.NormalStyle = &render.Style{TextColorToken: "token:Theme/Error"}
+	uml_dialog_actions.AddChild(uml_dialog_ok)
+	uml_dialog_close := inputs.NewButton("uml-dialog-close", "Close")
+	catalog.ApplyVariant(uml_dialog_close, "Button", "Text")
+	uml_dialog_actions.AddChild(uml_dialog_close)
+	uml_dialog.AddChild(uml_dialog_actions)
+	uml_.AddChild(uml_dialog)
+
+	// Wires
+	uml_dialog_cancel.SubscribeClicked(func() { uml_.umlDialogCancel() })
+	uml_dialog_ok.SubscribeClicked(func() { uml_.umlDialogOk() })
+	uml_dialog_close.SubscribeClicked(func() { uml_.umlDialogClose() })
 }

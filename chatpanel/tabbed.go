@@ -77,6 +77,13 @@ type Tabbed struct {
 	pendingUI chan func()
 
 	asked *dialogs.Dialog // the last question
+
+	// renameChat is the tab being renamed, held between AskTitle and the
+	// rename dialog's Cancel / Rename / Enter; nil when no rename is open.
+	renameChat *inputs.Chat
+	// archiveChat is the tab being archived, held between openArchiveDialog
+	// and the archive dialog's Cancel / Archive; nil when no archive is open.
+	archiveChat *inputs.Chat
 }
 
 // conversationStore is the persistence seam for open tabs, the history
@@ -434,43 +441,55 @@ func (p *Tabbed) AskTitle(chat *inputs.Chat) {
 	if chat == nil {
 		return
 	}
-	dlg := dialogs.NewDialog(p.ID() + ".rename")
-	dlg.Title = "Rename chat"
-	dlg.SetParent(p)
-	input := inputs.NewTextInput(p.ID() + ".rename.input")
+	dlg, _ := core.FindByID(p, p.ID()+".rename").(*dialogs.Dialog)
+	if dlg == nil {
+		return
+	}
+	input, _ := core.FindByID(p, p.ID()+".rename.input").(*inputs.TextInput)
+	if input == nil {
+		return
+	}
 	input.SetText(p.tabs.SessionTitle(chat))
 	input.SelectAll()
-	dlg.SetContent(input)
-
-	cancel := inputs.NewButton(p.ID()+".rename.cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	doRename := func() {
-		title := strings.TrimSpace(input.Text())
-		if title == "" {
-			return
-		}
-		p.tabs.SetSessionTitle(chat, title)
-		p.renamed[chat] = true
-		if key := p.tabs.SessionKey(chat); key != "" {
-			p.renameSession(chat, key, title)
-		}
-		p.refreshHistory()
-		dlg.Close()
-	}
-	rename := inputs.NewButton(p.ID()+".rename.rename", "Rename")
-	rename.SetVariant(theme.ButtonFilled)
-	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
-	rename.SubscribeClicked(doRename)
-	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
-	input.SubscribeSubmitted(doRename)
-
-	dlg.AddAction(cancel)
-	dlg.AddAction(rename)
+	p.renameChat = chat
 	p.asked = dlg
 	dlg.OpenIn(p)
+}
+
+// renameCancel closes the rename dialog without renaming, clearing the tab held for it.
+func (p *Tabbed) renameCancel() {
+	p.renameChat = nil
+	if dlg, ok := core.FindByID(p, p.ID()+".rename").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+}
+
+// renameSubmit applies the rename input's text to the held tab, if non-blank,
+// and closes the dialog, clearing the held tab. Wired to both the Rename
+// button and the input's Enter.
+func (p *Tabbed) renameSubmit() {
+	chat := p.renameChat
+	if chat == nil {
+		return
+	}
+	input, _ := core.FindByID(p, p.ID()+".rename.input").(*inputs.TextInput)
+	title := ""
+	if input != nil {
+		title = strings.TrimSpace(input.Text())
+	}
+	if title == "" {
+		return
+	}
+	p.tabs.SetSessionTitle(chat, title)
+	p.renamed[chat] = true
+	if key := p.tabs.SessionKey(chat); key != "" {
+		p.renameSession(chat, key, title)
+	}
+	p.refreshHistory()
+	p.renameChat = nil
+	if dlg, ok := core.FindByID(p, p.ID()+".rename").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
 }
 
 // openArchiveDialog asks before archiving the active keyed tab's
@@ -484,28 +503,34 @@ func (p *Tabbed) openArchiveDialog(chat *inputs.Chat) {
 	if p.tabs.SessionKey(chat) == "" {
 		return
 	}
-	dlg := dialogs.NewDialog(p.ID() + ".archive")
-	dlg.Title = "Archive this chat?"
-	dlg.SetParent(p)
-	dlg.SetContent(inputs.NewLabel(p.ID()+".archive.body", "It leaves your list. Its messages are kept."))
-
-	cancel := inputs.NewButton(p.ID()+".archive.cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	archive := inputs.NewButton(p.ID()+".archive.archive", "Archive")
-	archive.SetVariant(theme.ButtonFilled)
-	// conformance:ignore hand-wiring -- dialog built per request for one tab; no designer wire can target it
-	archive.SubscribeClicked(func() {
-		dlg.Close()
-		p.archiveSession(chat, p.tabs.SessionKey(chat))
-	})
-
-	dlg.AddAction(cancel)
-	dlg.AddAction(archive)
+	dlg, _ := core.FindByID(p, p.ID()+".archive").(*dialogs.Dialog)
+	if dlg == nil {
+		return
+	}
+	p.archiveChat = chat
 	p.asked = dlg
 	dlg.OpenIn(p)
+}
+
+// archiveCancel closes the archive dialog without archiving, clearing the tab held for it.
+func (p *Tabbed) archiveCancel() {
+	p.archiveChat = nil
+	if dlg, ok := core.FindByID(p, p.ID()+".archive").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+}
+
+// archiveConfirm closes the archive dialog and archives the held tab.
+func (p *Tabbed) archiveConfirm() {
+	chat := p.archiveChat
+	if chat == nil {
+		return
+	}
+	p.archiveChat = nil
+	if dlg, ok := core.FindByID(p, p.ID()+".archive").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+	p.archiveSession(chat, p.tabs.SessionKey(chat))
 }
 
 // setSessionOpen marks id open under scope at order, showing a failure on

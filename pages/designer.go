@@ -206,6 +206,12 @@ type Designer struct {
 	linkDesignUnsub func()
 	// linkStartDialog is the open Start design dialog, if any.
 	linkStartDialog *dialogs.Dialog
+	// canvasClosing and projectSwitchDoSwitch hold the pending target of
+	// the declared confirm dialogs (canvas-close-confirm,
+	// project-switch-confirm) between opening and the button click; cleared
+	// when the dialog closes.
+	canvasClosing         *widgets.Canvas
+	projectSwitchDoSwitch func()
 	// linkStartRepo and linkStartFile remember the file the open Start
 	// design dialog was opened for.
 	linkStartRepo string

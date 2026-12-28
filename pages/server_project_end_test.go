@@ -15,6 +15,7 @@ import (
 	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/popup"
@@ -153,6 +154,39 @@ func TestServerProject_EditsAfterTheQuestion(t *testing.T) {
 	w.until("the project again", func() bool { return !w.server.coming && w.server.host.State().User != "" })
 	if w.gone || w.covered() != "" {
 		t.Error("the page went")
+	}
+}
+
+// The dialog is one and the same each time it asks, so a save that was started from a
+// question the person then cancelled does not answer the next one.
+func TestServerProject_LateSaveLeavesTheNextQuestion(t *testing.T) {
+	overlays(t)
+	w := newWeb(t, "ann")
+	w.withFiles()
+	slow := &slowFiles{FS: w.files}
+	w.signIn("ann")
+	w.openText(w.filesPage.docs, "/a.md")
+	w.filesPage.docs.UseFS(slow, "/")
+	exits := 0
+	ask := func() *dialogs.Dialog {
+		w.MainPage.ConfirmUnsavedClose(func() { exits++ })
+		return w.question("unsaved-close-confirm")
+	}
+	click := func(dlg *dialogs.Dialog, id string) {
+		core.FindByID(dlg, id).(*inputs.Button).TriggerClick()
+	}
+
+	first := ask()
+	click(first, "unsaved-close-save")
+	click(first, "unsaved-close-cancel")
+	second := ask()
+	slow.answer()
+	if !second.IsOpen() || exits > 0 {
+		t.Errorf("the late save answered the second question: open %v, %d exits", second.IsOpen(), exits)
+	}
+	click(second, "unsaved-close-discard")
+	if exits != 1 {
+		t.Errorf("%d exits after Discard, want 1", exits)
 	}
 }
 
