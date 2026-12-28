@@ -794,7 +794,7 @@ func (p *Page) bindToolbar(tb *editors.EditorToolbar, ed *editors.Editor) {
 			ed.AcceptFocus()
 		})
 		tb.PrefixCommands = []editors.Command{
-			{Widget: picker, WidgetWidth: 220},
+			{Widget: picker, WidgetWidth: theme.Active().Tokens.Space(55)},
 			{Separator: true},
 		}
 		tb.Refresh()
