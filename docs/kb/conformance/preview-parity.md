@@ -115,6 +115,14 @@ What it does not compare, and why:
   child-by-child. The map is `documentDrivenTypes` in `undeclared.go`,
   listing only the types the cards sweep actually meets; a test fails on
   an entry whose type no longer exists.
+- **Below a nested registered widget** — a widget whose concrete type is a
+  registered project widget with its own `.glimmer.go` and which is not the
+  root being checked (`isNestedRegisteredWidget` in `undeclared.go`). The
+  nested widget itself is still judged, but its internals are compared on
+  their own by the pages or cards sweep against their own file. Walking
+  below it here would double-count those internals against the host file —
+  and, for a shell that hosts pages, make the host's count depend on which
+  pages the shell currently hosts.
 - **Ids ending in `_tooltip`** (materializer scaffolding), and **anything
   when the preview is nil or a walk panics**, as with `preview-parity`.
 
@@ -183,3 +191,13 @@ undeclared-running counts: `main_page.glimmer.go` (1649),
 `workflow.glimmer.go` (35), `gpu_queue.glimmer.go` (25). The known case:
 `access_people.glimmer.go` (1) — `NewAccessPeople` sets `CellFor` on
 `people-tree`, so the sweep reports that table for as long as that is so.
+
+After the nested-registered-widget skip (see above), the undeclared-running
+counts were re-measured and `pagesUndeclaredBacklog` reseeded — the
+`main_page` entry's first seed counted the internals of every page the main
+shell hosts, which was not the same on every run. Measured now: 42 pages
+compared, 331 findings over 15 files. The five pages with the highest
+undeclared-running counts: `new_page_dialog.glimmer.go` (70),
+`configure_binding.glimmer.go` (51), `main_page.glimmer.go` (44),
+`gpu_queue.glimmer.go` (25), `access_role_editor.glimmer.go` (8). The
+`pagesParityBacklog` totals are unchanged: 46 findings over 4 files.
