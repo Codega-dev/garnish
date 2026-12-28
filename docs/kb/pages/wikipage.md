@@ -53,6 +53,7 @@ address, `OpenHome` for the front page and `OpenDrafts` for the list of drafts.
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
+| `AsSite` | published pages are read as on a web site ([As a web site](#as-a-web-site)) | the bar and the tabs of a draft |
 | `ConfigureExplorer`, `ConfigureMarkdown` | the look of the list of pages and of a page's editor ([Its look](#its-look)) | garnish's own |
 | `Labels` | the words above the list, on its first row and where no page is open | Pages, Home, a hint |
 
@@ -67,6 +68,20 @@ plugin is from before it sent names) is shown as Somebody.
 A host that learns only from the server whether there is a chat calls `OfferChat`, with
 nil to take it away. The panel is dropped, and its conversation with it, when another
 person is bound.
+
+## As a web site
+
+An application whose people read more than they write sets `Options.AsSite`. Published
+pages are then read as on a web site:
+
+- one page at a time, without tabs: a page that opens takes the place of the last one;
+- above it buttons for PDF, History and Edit, and for people who may edit the page's
+  owner, which is `owner` in its settings. PDF asks which is meant when the page is in a
+  guide. On a phone Edit stays, and the ⋮ menu has the other two;
+- no choice of drafts, no state and no problems of the page: those are for who edits.
+
+A draft has the bar and the tabs described below. The option says which controls show and
+no more; colours, corners and distances are the theme's.
 
 ## Its look
 

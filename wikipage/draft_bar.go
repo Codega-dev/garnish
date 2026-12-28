@@ -77,6 +77,9 @@ func newDraftBar(p *Page) *DraftBar {
 
 // follow shows the problems of the page in front.
 func (b *DraftBar) follow(ed *editors.Editor, schema *editors.MetaSchema) {
+	if b.page.reads() {
+		ed = nil // they are for who edits it
+	}
 	b.pill.Bind(ed)
 	if schema == nil {
 		return
@@ -93,7 +96,6 @@ func (b *DraftBar) follow(ed *editors.Editor, schema *editors.MetaSchema) {
 func (b *DraftBar) arrange(narrow bool) {
 	b.narrow = narrow
 	b.button("wiki-show-pages").SetVisible(narrow)
-	b.status.SetVisible(!narrow)
 	h := &b.pick.Hints
 	if narrow {
 		b.pickW = h.Max.W
@@ -147,14 +149,20 @@ func (p *Page) sync() {
 	// set between a layout and the draw after it, as here, would never show: the bar
 	// would go on naming the draft that was open before.
 	b.pick.Layout(b.pick.Bounds())
+	reads := p.reads()
+	b.pick.SetVisible(!reads)
 	text := p.statusText()
 	b.status.SetText(text)
+	b.status.SetVisible(!b.narrow || reads)
+	if b.narrow {
+		b.status.SetText("") // it keeps the buttons at the right
+	}
 	below := core.FindByID(b, "wiki-status-below").(*inputs.Label)
 	below.SetText(text)
 	below.SetVisible(b.narrow && text != "")
 	langs, lang := p.languages()
 	pick := b.button("wiki-language")
-	b.crowded = len(langs) > 1 && b.narrow && p.ref != "" && p.access.Publish
+	b.crowded = len(langs) > 1 && b.narrow && (reads || p.ref != "" && p.access.Publish)
 	pick.SetVisible(len(langs) > 1 && !b.crowded)
 	pick.SetTooltip("Language: " + p.languageName(lang))
 	if pick.SetText(p.languageName(lang)); b.narrow {
@@ -162,9 +170,14 @@ func (p *Page) sync() {
 	}
 	p.askLanguages()
 	b.button("wiki-show-comments").SetVisible(b.narrow && b.comments)
-	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit)
+	core.FindByID(b, "wiki-read-actions").Base().SetVisible(reads)
+	buttons := p.active != "" && !b.narrow // else they are in the menu
+	b.button("wiki-read-pdf").SetVisible(buttons)
+	b.button("wiki-read-history").SetVisible(buttons)
+	b.button("wiki-read-edit").SetVisible(p.access.Edit)
+	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit && !reads)
 	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
-	b.button("wiki-ask").SetVisible(p.opts.ChatPanel != nil && !b.narrow) // then it is in the menu
+	b.button("wiki-ask").SetVisible(p.opts.ChatPanel != nil && !b.narrow && !reads) // then it is in the menu
 	b.show(p.notice())
 	b.Repaint()
 }
@@ -303,7 +316,7 @@ func (b *DraftBar) more() {
 func (p *Page) menuItems() []menus.MenuItem {
 	sep := menus.MenuItem{}
 	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
-	if p.opts.ChatPanel != nil && p.bar.narrow {
+	if p.opts.ChatPanel != nil && (p.bar.narrow || p.reads()) {
 		items = append(items, menus.MenuItem{Label: "Ask the wiki", OnClick: p.toggleChat})
 	}
 	if p.bar.crowded {
@@ -315,7 +328,7 @@ func (p *Page) menuItems() []menus.MenuItem {
 			menus.MenuItem{Label: "Save all", Disabled: !p.unsavedText(), OnClick: p.SaveAll})
 	}
 	items = append(items, sep)
-	if p.active != "" {
+	if p.active != "" && (p.bar.narrow || !p.reads()) { // else they have buttons
 		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory},
 			menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
 		for _, g := range p.wiki.GuidesOf(p.active, p.ref) {
@@ -338,6 +351,9 @@ func (p *Page) menuItems() []menus.MenuItem {
 // statusText is how the draft shown is doing, in a few words.
 func (p *Page) statusText() string {
 	var parts []string
+	if owner := p.owner(); owner != "" {
+		parts = append(parts, "Page owner: "+owner)
+	}
 	if text := p.live.text(); text != "" {
 		parts = append(parts, text)
 	}
@@ -350,6 +366,7 @@ func (p *Page) statusText() string {
 	switch {
 	case !p.accessIn && p.started:
 		parts = append(parts, "Loading…")
+	case p.reads(): // the buttons say it
 	case p.ref == "" && p.access.Edit:
 		parts = append(parts, "Edit opens a draft")
 	case p.ref == "":

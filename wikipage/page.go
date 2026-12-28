@@ -437,6 +437,7 @@ func (p *Page) applyMode() {
 		p.docs.UseCollab(nil, nil)
 	}
 	p.docs.SetEditable(on)
+	p.docs.SetTabs(!p.reads())
 	p.docs.SetCommenting(p.ref != "" && p.accessIn && p.accessErr == nil)
 }
 

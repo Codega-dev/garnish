@@ -33,6 +33,7 @@ var Scenes = map[string]func(*Stage){
 		s.page("", "/guides/setup.md")
 	},
 	"published": func(s *Stage) { s.page("", "/guides/setup.md") },
+	"site":      func(s *Stage) { s.page("", "/guides/setup.md") },
 	"draft": func(s *Stage) {
 		s.srv.With(func() {
 			d := s.srv.Drafts["d1"]
@@ -344,7 +345,10 @@ func Scene(name string, w, h int) *Page {
 			"en/deck/fire.md":  sceneDoc("Fire", "Call out first."),
 		})
 	}
-	s := &Stage{p: New(Options{App: "garnish-shots", ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
+	if name == "site" {
+		pages["guides/setup.md"] = strings.Replace(pages["guides/setup.md"], "\n---", "\nowner: Ada Moss\n---", 1)
+	}
+	s := &Stage{p: New(Options{App: "garnish-shots", AsSite: name == "site", ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
 	if slices.Contains(languageScenes, name) {
 		s.srv.Languages = []string{"en", "de", "fr"}
 	}
