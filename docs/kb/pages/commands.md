@@ -61,6 +61,10 @@ chord, in declaration order — filtered to leave `palette.open` out of its
 own list. Picks run through the registry from the same focus; the palette
 itself stays dumb and takes whatever items it is given.
 
+It opens centred in the window over a backdrop that dims all of it. Its
+content is 560x420, smaller only when the window is, and stays that size
+while the filter changes the rows; a longer list scrolls inside it.
+
 ## Project menu
 
 The three shell items name their actions by `ActionID` (`page.new`,

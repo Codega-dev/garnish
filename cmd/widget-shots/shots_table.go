@@ -203,6 +203,8 @@ func shotTable() []shot {
 		{name: "garnish-board-drag", w: 1400, h: 900, make: pages.BoardDragShot},
 		{name: "garnish-board-dark", w: 1400, h: 900, make: pages.BoardShot, dark: true},
 		{name: "garnish-board-ticket", w: 1400, h: 900, make: pages.BoardShot, overlay: pages.DrawBoardTicket},
+		{name: "garnish-board-ticket-history", w: 1400, h: 900, make: pages.BoardShot, overlay: pages.DrawBoardTicketHistory},
+		{name: "garnish-ticket-history", w: 900, h: 620, make: garnishcards.TicketHistoryShot},
 		{name: "garnish-stat-card-currency", w: 320, h: 140, make: statCardCurrencyShot},
 		{name: "garnish-stat-card-currency-dark", w: 320, h: 140, make: statCardCurrencyShot, dark: true},
 		{name: "garnish-configure-board", w: 960, h: 900, make: pages.ConfigureBoardShot},

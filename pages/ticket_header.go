@@ -13,12 +13,11 @@ import (
 // record scope over tickets, keyed by the selected ticket's id, so a ticket
 // the list does not hold shows its own state, title and people.
 const (
-	headerTitle       = "ticket-detail-title"
-	headerState       = "ticket-detail-state"
-	headerAssignee    = "ticket-detail-assignee"
-	headerOwner       = "ticket-detail-owner"
-	headerDescription = "ticket-detail-description"
-	headerWaiting     = "ticket-detail-waiting"
+	headerTitle    = "ticket-detail-title"
+	headerState    = "ticket-detail-state"
+	headerAssignee = "ticket-detail-assignee"
+	headerOwner    = "ticket-detail-owner"
+	headerWaiting  = "ticket-detail-waiting"
 )
 
 // wireHeader reaches the record binding the column's own bindRecords
@@ -51,24 +50,9 @@ func (page *ticketDetail) wireHeader() {
 }
 
 // applyHeaderExtras renders what the record declaration does not: the
-// state's description (shown only when it has one, falling back to the
-// transitions cache when a pushed row lacks it), the waiting line, and the
-// runs panel's in-flight state. A nil row blanks them.
+// waiting line and the runs panel's in-flight state. A nil row blanks them.
 func (page *ticketDetail) applyHeaderExtras(row map[string]any) {
-	description, _ := core.FindByID(page.host, headerDescription).(*inputs.Label)
 	waiting, _ := core.FindByID(page.host, headerWaiting).(*inputs.Label)
-	if description != nil {
-		text := databinding.AsString(gqlsource.RecordValue(row, "state.description"))
-		if text == "" && row != nil && page.ticketTransitions != nil {
-			// The pushed row rarely carries the state's description; the
-			// transitions cache carries it on the state's fromState.
-			if info, _, loaded := page.ticketTransitions.Waiting(databinding.AsString(gqlsource.RecordValue(row, "stateId"))); loaded {
-				text = info.Description
-			}
-		}
-		description.SetText(text)
-		description.SetVisible(text != "")
-	}
 	if waiting != nil {
 		wt := ""
 		if row != nil && page.ticketTransitions != nil {

@@ -32,10 +32,10 @@ func TestTicketsKindViewHost(t *testing.T) {
 	if len(threadKids) < 2 {
 		t.Fatalf("ticket-thread has %d children, want at least 2", len(threadKids))
 	}
-	if threadKids[1].ID() != "ticket-discussion" {
-		t.Fatalf("second child of ticket-thread = %q, want ticket-discussion", threadKids[1].ID())
+	if threadKids[1].ID() != "ticket-activity-tabs" {
+		t.Fatalf("second child of ticket-thread = %q, want ticket-activity-tabs", threadKids[1].ID())
 	}
-	if page.ticketChat == nil || threadKids[1] != page.ticketChat {
+	if page.ticketChat == nil || core.FindByID(thread, "ticket-discussion") != page.ticketChat {
 		t.Fatal("ticket-discussion is not page.ticketChat")
 	}
 

@@ -6,8 +6,8 @@ import (
 	"example.com/garnish/cards"
 )
 
-// TicketColumn shows one ticket top to bottom: its state and what it waits
-// for, its runs, the view for its kind, and its comments. It declares the
+// TicketColumn shows one ticket top to bottom: its title, state and
+// people, its runs, the view for its kind, and its comments and history. It declares the
 // layout only; a ticketDetail fills it. With no ticket it shows a hint.
 type TicketColumn struct {
 	*core.BaseWidget
@@ -25,4 +25,13 @@ func NewTicketColumn(id string) *TicketColumn {
 		td.SetHeadShown(false)
 	}
 	return c
+}
+
+// SetTitleShown hides (false) or shows (true) the ticket's title in the
+// column. A host that shows the title itself, as the Board's dialog does,
+// hides it here.
+func (c *TicketColumn) SetTitleShown(shown bool) {
+	if title := core.FindByID(c, headerTitle); title != nil {
+		title.Base().SetVisible(shown)
+	}
 }

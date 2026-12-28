@@ -102,9 +102,9 @@ func shownPalette(t *testing.T, s *MainPage) *inputs.CommandPalette {
 	if s.paletteDialog == nil || !s.paletteDialog.IsOpen() {
 		t.Fatal("no palette dialog is open")
 	}
-	pal, ok := s.paletteDialog.Content.(*inputs.CommandPalette)
+	pal, ok := core.FindByID(s.paletteDialog, "palette").(*inputs.CommandPalette)
 	if !ok || pal == nil {
-		t.Fatalf("palette dialog content is %T, want the command palette", s.paletteDialog.Content)
+		t.Fatal("the open palette dialog does not hold the command palette")
 	}
 	return pal
 }
