@@ -641,7 +641,7 @@ func clipsChildren(w core.Widget) bool {
 		// than the panel is reachable by wheel, not clipped.
 		return c.Container.EffectiveOverflowX() != inputs.OverflowVisible || c.Container.EffectiveOverflowY() != inputs.OverflowVisible
 	case *inputs.Tree:
-		return c.OverflowX != inputs.OverflowVisible || c.OverflowY != inputs.OverflowVisible
+		return c.ScrollsX() || c.ScrollsY()
 	case *files.FileExplorer:
 		// A Tree embedder with the same self-scrolling contract: it drives
 		// ScrollY itself under the OverflowVisible model (see Tree's Overflow
