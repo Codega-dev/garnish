@@ -115,6 +115,7 @@ In a window narrower than `core.BreakpointSm` one part of the page shows at a ti
   the rest;
 - the choice of languages is a picture without a name, and beside Publish it is in the ⋮
   menu;
+- the state of the draft and the problems of the page are in a row below the bar;
 - "Ask the wiki" is in the ⋮ menu, so that the draft's name keeps its room. The chat
   covers the page, with a button that closes it, and a link to a page closes it too.
 

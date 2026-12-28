@@ -28,7 +28,9 @@ type DraftBar struct {
 	page     *Page
 	pick     *inputs.ComboBox
 	status   *inputs.Label
-	pill     *editors.DiagnosticsPill
+	pill     *editors.DiagnosticsPill // of the two the one that has room, see arrange
+	ed       *editors.Editor          // what the pill follows
+	labels   map[string]string        // its names for the front matter's fields
 	menu     *inputs.Menu
 	langs    *inputs.Menu
 	shown    *notice
@@ -80,21 +82,31 @@ func (b *DraftBar) follow(ed *editors.Editor, schema *editors.MetaSchema) {
 	if b.page.reads() {
 		ed = nil // they are for who edits it
 	}
+	b.ed = ed
 	b.pill.Bind(ed)
 	if schema == nil {
 		return
 	}
-	labels := map[string]string{}
+	b.labels = map[string]string{}
 	for _, f := range schema.Fields {
-		labels[f.Key] = f.Label
+		b.labels[f.Key] = f.Label
 	}
-	b.pill.SetFieldLabels(labels)
+	b.pill.SetFieldLabels(b.labels)
 }
 
 // arrange fits the bar to a narrow page: a button for each part that has no room
-// beside the document, a picker that takes what is left, and the status below.
+// beside the document, a picker that takes what is left, and the status and the
+// problems below.
 func (b *DraftBar) arrange(narrow bool) {
 	b.narrow = narrow
+	b.pill.Bind(nil)
+	id := "wiki-problems"
+	if narrow {
+		id = "wiki-problems-below"
+	}
+	b.pill, _ = core.FindByID(b, id).(*editors.DiagnosticsPill)
+	b.pill.SetFieldLabels(b.labels)
+	b.pill.Bind(b.ed)
 	b.button("wiki-show-pages").SetVisible(narrow)
 	h := &b.pick.Hints
 	if narrow {
@@ -159,7 +171,7 @@ func (p *Page) sync() {
 	}
 	below := core.FindByID(b, "wiki-status-below").(*inputs.Label)
 	below.SetText(text)
-	below.SetVisible(b.narrow && text != "")
+	core.FindByID(b, "wiki-below").Base().SetVisible(b.narrow && (text != "" || len(b.pill.Entries()) > 0))
 	langs, lang := p.languages()
 	pick := b.button("wiki-language")
 	b.crowded = len(langs) > 1 && b.narrow && (reads || p.ref != "" && p.access.Publish)

@@ -78,6 +78,42 @@ func TestNarrow(t *testing.T) {
 	}
 }
 
+// Whoever publishes from a phone has the draft's name, Publish and the menu in the
+// bar, and the problems of the page below it.
+func TestNarrowWithProblems(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	r.ed().SetSource(doc("About us", "See [tools](/guides/tols/)."))
+	r.until("the finding", func() bool { return r.p.bar.pill.Errors() == 1 })
+	wide := r.p.bar.pill
+	r.w = 390
+	r.frame()
+	r.until("the narrow bar", func() bool { return r.visible("wiki-show-pages") })
+	r.frame()
+	end := 0
+	for _, id := range []string{"wiki-draft-pick", "wiki-publish", "wiki-show-comments", "wiki-more"} {
+		b := r.widget(id).Bounds()
+		if b.X < end || b.X+b.W > r.w {
+			t.Errorf("%s is at %v", id, b)
+		}
+		end = b.X + b.W
+	}
+	if w := r.widget("wiki-draft-pick").Bounds().W; w < 100 {
+		t.Errorf("%d is no room for the draft's name", w)
+	}
+	pill := r.p.bar.pill
+	if b := pill.Bounds(); pill == wide || wide.IsVisible() || pill.Errors() != 1 || !pill.IsVisible() || b.X+b.W > r.w {
+		t.Errorf("the problems: %d at %v", pill.Errors(), b)
+	}
+	r.w = 1280
+	r.frame()
+	r.frame()
+	if r.p.bar.pill != wide || wide.Errors() != 1 || !wide.IsVisible() || pill.IsVisible() {
+		t.Error("wide again, the problems are not in the bar")
+	}
+}
+
 // A phone's dialogs are inside the window with all they hold, and a wide page's are as
 // they were built.
 func TestNarrowDialogs(t *testing.T) {
