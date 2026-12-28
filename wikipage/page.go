@@ -82,6 +82,7 @@ type Page struct {
 	atAnchor  string
 	newRef    bool            // the draft changed since the address was given
 	opening   opening         // the page last asked for while it is read, and the heading wanted in it
+	revealed  bool            // the explorer was opened down to the page in front
 	pressed   string          // the page of the explorer row under the button that is down
 	early     *place          // an address that came while nobody was signed in
 	waiting   []func()        // texts to bring back once it is known what the person may do
@@ -490,21 +491,28 @@ func (p *Page) markRow() {
 	if p.active == "" || fe == nil || len(fe.SelectedNodes()) > 1 {
 		return
 	}
-	// A page in several guides has several rows: the one that was clicked stays.
-	for _, n := range append(slices.Clone(fe.SelectedNodes()), fe.VisibleNodes()...) {
-		e, ok := fe.EntryForNode(n)
-		if !ok {
-			continue
-		}
-		if page, ok := p.wiki.RowPage(e, p.ref); ok && page == p.active {
-			if !fe.IsSelected(n) {
-				fe.ClearSelection()
-				fe.Tree.Select(n)
-			}
-			return
-		}
+	n := p.pageRow()
+	if n != nil && fe.IsSelected(n) {
+		return
 	}
 	fe.ClearSelection()
+	if n != nil {
+		fe.Tree.Select(n)
+	}
+}
+
+// pageRow is a row that shows and opens the page in front, nil when none does. A page in
+// several guides has several rows: the one that was clicked comes first.
+func (p *Page) pageRow() *inputs.TreeNode {
+	fe := p.docs.Explorer()
+	for _, n := range append(slices.Clone(fe.SelectedNodes()), fe.VisibleNodes()...) {
+		if e, ok := fe.EntryForNode(n); ok {
+			if page, ok := p.wiki.RowPage(e, p.ref); ok && page == p.active {
+				return n
+			}
+		}
+	}
+	return nil
 }
 
 // refresh reads everything again: after a reconnect, and on request.
@@ -643,7 +651,7 @@ func (p *Page) activeChanged(pagePath string) {
 			return
 		}
 	}
-	p.active = pagePath
+	p.active, p.revealed = pagePath, false
 	p.markRow()
 	ed := p.docs.EditorAt(pagePath)
 	p.bar.follow(ed, p.schema)
@@ -845,6 +853,7 @@ func (p *Page) poll() {
 			}
 		}
 	}
+	p.reveal()
 	if p.ref != "" && p.bar != nil && p.bar.pill.Errors() != p.errorsShown {
 		p.sync() // errorsText
 	}

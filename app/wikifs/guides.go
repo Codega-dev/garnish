@@ -106,6 +106,37 @@ func (w *WikiFS) RowPage(e files.FileEntry, ref files.Ref) (string, bool) {
 	return "", false
 }
 
+// RowsTo are the folders and sections of ref's page list that must be open for a row of
+// the page p to show, from the top down. Where several rows open p it is the first of
+// them. Nil when none does, or that list is not loaded.
+func (w *WikiFS) RowsTo(p string, ref files.Ref) []string {
+	p = cleanPath(p)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	st := w.trees[ref]
+	if st == nil || st.tree == nil {
+		return nil
+	}
+	t := st.tree
+	var find func(dir string) []string
+	find = func(dir string) []string {
+		entries := t.shown(dir)
+		if l := t.dirs[dir]; l != nil && ref != "" {
+			entries = l.entries
+		}
+		for _, e := range entries {
+			if sub := t.dirs[e.Path]; e.Path == p || t.rows[e.Path] == p || e.IsDir && sub != nil && sub.page == p {
+				return []string{dir}
+			}
+			if rows := find(e.Path); rows != nil {
+				return append([]string{dir}, rows...)
+			}
+		}
+		return nil
+	}
+	return find("/")
+}
+
 // RowFolder is the folder where a page made in the row dir of ref's page list goes: dir,
 // the language's folder for "/", and for a section of a guide the folder of its first
 // page.

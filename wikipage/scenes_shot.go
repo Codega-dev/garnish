@@ -416,11 +416,17 @@ func (s *Stage) until(cond func() bool) {
 
 func (s *Stage) page(ref files.Ref, path string) {
 	s.open(ref, path)
-	s.p.docs.Explorer().Tree.ToggleExpand(s.p.docs.Explorer().VisibleNodes()[len(s.p.docs.Explorer().VisibleNodes())-1])
+	fe := s.p.docs.Explorer()
+	for _, n := range slices.Backward(fe.VisibleNodes()) { // the last folder, which may be open for the page
+		if e, ok := fe.EntryForNode(n); ok && e.IsDir {
+			fe.ExpandKey(inputs.RowKey(e.Path))
+			break
+		}
+	}
 	s.until(func() bool { return len(s.p.docs.Explorer().VisibleNodes()) > 4 })
 }
 
-// open is page with the folders closed.
+// open is page with the folders closed that do not lead to it.
 func (s *Stage) open(ref files.Ref, path string) {
 	s.until(func() bool { return s.p.accessIn && s.p.draftsIn && s.p.active != "" })
 	if ref != s.p.ref {

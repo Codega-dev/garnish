@@ -132,7 +132,9 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
-The explorer marks the row of the page in front. A folder that has only its own page
+The explorer marks the row of the page in front. When a page comes to the front by a
+link, an address or a search, the folders down to its row open and the list scrolls to
+it. That happens once for each page, so a folder that somebody closes stays closed. A folder that has only its own page
 lists nothing, so its row has no caret. Times show in the person's own zone,
 and the page history names who saved each version.
 

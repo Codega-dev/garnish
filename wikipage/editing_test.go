@@ -540,13 +540,7 @@ func TestTheExplorerFollowsThePage(t *testing.T) {
 		return out
 	}
 	r.page("/guides/tools.md")
-	r.until("no row, while the folder is closed", func() bool { return marked() == "" })
-	for _, n := range fe.VisibleNodes() {
-		if n.Label == "Guides" {
-			fe.Tree.ToggleExpand(n)
-		}
-	}
-	r.until("its row", func() bool { return marked() == "Tools" })
+	r.until("its row, in a folder that opens for it", func() bool { return marked() == "Tools" })
 	r.page("/about.md")
 	r.until("the other's row", func() bool { return marked() == "About us" })
 	r.draft("d1")
