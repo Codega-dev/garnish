@@ -9,6 +9,7 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/prompts"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -37,6 +38,7 @@ type ProseTabPane struct {
 		suggesting bool
 		stale      bool
 	}
+	page bool // fillWithPage's switch
 	// narrow is what arrange did last; margin is the comments' width when they are
 	// beside the document.
 	narrow bool
@@ -58,14 +60,23 @@ func NewProseTabPane(id string) *ProseTabPane {
 	p.OnUpdate = func() {
 		p.syncSuggestions()
 		p.fitCanvas()
+		core.FindByID(p, id+"-meta-rule").Base().SetVisible(p.page && p.Meta().OwnVisible())
 	}
 	return p
 }
 
 // fillWithPage lets the document be the pane, for an editor whose variant is
 // theme.EditorPage: that surface has no frame and a margin of its own, so the mat
-// around a paper sheet would be a second one.
+// around a paper sheet would be a second one. The front matter is a strip across it
+// with a line below, no card of its own.
 func (p *ProseTabPane) fillWithPage() {
+	p.page = true
+	tok := theme.Active().Tokens
+	_ = catalog.ApplyVariant(p.Meta(), "Container", "Plain")
+	p.Meta().Fill = theme.ColorValue{Token: "SurfaceDim"}
+	p.Meta().SetShape(render.Sharp)
+	side, top := tok.Space(theme.InsetUnitMd), tok.Space(theme.GapUnitTight)
+	p.Meta().SetStyle(&render.Style{Padding: render.Box{Left: side, Top: top, Right: side, Bottom: top}})
 	canvas := core.FindByID(p, p.ID()+"-canvas").(*inputs.Container)
 	canvas.SetStyle(nil)
 	_ = catalog.ApplyVariant(canvas, "Container", "Plain")

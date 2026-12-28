@@ -73,6 +73,9 @@ func (proseTabPane *ProseTabPane) Build() {
 	meta := editors.NewMetaPanel(proseTabPane.ID() + "-meta")
 	meta.SetVisible(false)
 	canvas.AddChild(meta)
+	meta_rule := inputs.NewSeparator(proseTabPane.ID() + "-meta-rule")
+	meta_rule.SetVisible(false)
+	canvas.AddChild(meta_rule)
 	doc := editors.NewEditor(proseTabPane.ID()+"-doc", nil)
 	doc.Fill = theme.ColorValue{Token: "Surface"}
 	doc.SetStretch(1, 1)
