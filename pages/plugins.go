@@ -202,6 +202,20 @@ type Plugins struct {
 	cpuByName   map[string]float64
 	memByName   map[string]float64
 	lastMetrics time.Time
+
+	// Confirm-dialog state held between opening a dialog and its button
+	// click (wired in plugins.glimmer.go).
+	confirmID         string
+	bounceID          string
+	bounceVerb        string
+	schemaName        string
+	schemaDSL         string
+	schemaDestructive bool
+
+	// setEnabledHook, when set, replaces the server call in
+	// setEnabledPlugin; tests use it to observe which plugin a confirm
+	// acted on. Nil in production.
+	setEnabledHook func(id string, on bool)
 }
 
 // rosterRow is one stamped roster entry: status dot (shape, not hue
@@ -684,29 +698,28 @@ func (p *Plugins) confirmStart(name string) {
 // rail routes through here so Stop asks first like Start and Restart do.
 // The id addresses the row; human text shows the row's name.
 func (p *Plugins) confirmStop(id string) {
+	p.confirmID = id
 	display := p.displayName(id)
+	if status, ok := core.FindByID(p, "plugin-stop-status").(*inputs.Label); ok {
+		status.SetText("Stop \"" + display + "\"? It will stop running until enabled again.")
+	}
+	if dlg, ok := core.FindByID(p, "plugin-stop-confirm").(*dialogs.Dialog); ok {
+		dlg.Show(pickerBounds(p))
+	}
+}
 
-	dlg := dialogs.NewDialog("plugin-stop-confirm")
-	dlg.Title = "Stop plugin?"
-	dlg.SetParent(p)
-
-	status := inputs.NewLabel("plugin-stop-status", "Stop \""+display+"\"? It will stop running until enabled again.")
-	dlg.SetContent(status)
-
-	cancel := inputs.NewButton("plugin-stop-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	confirm := inputs.NewButton("plugin-stop-confirm-btn", "Stop")
-	confirm.SetVariant(theme.ButtonFilled)
-	confirm.SubscribeClicked(func() {
+func (p *Plugins) cancelStopConfirm() {
+	if dlg, ok := core.FindByID(p, "plugin-stop-confirm").(*dialogs.Dialog); ok {
 		dlg.Close()
-		p.setEnabledPlugin(id, false)
-	})
+	}
+}
 
-	dlg.AddAction(cancel)
-	dlg.AddAction(confirm)
-	dlg.Show(pickerBounds(p))
+func (p *Plugins) doStopConfirm() {
+	id := p.confirmID
+	if dlg, ok := core.FindByID(p, "plugin-stop-confirm").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+	p.setEnabledPlugin(id, false)
 }
 
 // confirmApprove shows the same modal with Approve wording for a pending
@@ -714,29 +727,28 @@ func (p *Plugins) confirmStop(id string) {
 // it up, converge runs on its next start). The id addresses the row;
 // human text shows the row's name.
 func (p *Plugins) confirmApprove(id string) {
+	p.confirmID = id
 	display := p.displayName(id)
+	if status, ok := core.FindByID(p, "plugin-approve-status").(*inputs.Label); ok {
+		status.SetText("Trust \"" + display + "\"? It will start, route, and show once approved.")
+	}
+	if dlg, ok := core.FindByID(p, "plugin-approve-confirm").(*dialogs.Dialog); ok {
+		dlg.Show(pickerBounds(p))
+	}
+}
 
-	dlg := dialogs.NewDialog("plugin-approve-confirm")
-	dlg.Title = "Approve plugin?"
-	dlg.SetParent(p)
-
-	status := inputs.NewLabel("plugin-approve-status", "Trust \""+display+"\"? It will start, route, and show once approved.")
-	dlg.SetContent(status)
-
-	cancel := inputs.NewButton("plugin-approve-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	confirm := inputs.NewButton("plugin-approve-confirm-btn", "Approve")
-	confirm.SetVariant(theme.ButtonFilled)
-	confirm.SubscribeClicked(func() {
+func (p *Plugins) cancelApproveConfirm() {
+	if dlg, ok := core.FindByID(p, "plugin-approve-confirm").(*dialogs.Dialog); ok {
 		dlg.Close()
-		p.setApprovedPlugin(id, true)
-	})
+	}
+}
 
-	dlg.AddAction(cancel)
-	dlg.AddAction(confirm)
-	dlg.Show(pickerBounds(p))
+func (p *Plugins) doApproveConfirm() {
+	id := p.confirmID
+	if dlg, ok := core.FindByID(p, "plugin-approve-confirm").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+	p.setApprovedPlugin(id, true)
 }
 
 // confirmReject shows the same modal with Reject wording for a pending
@@ -745,29 +757,28 @@ func (p *Plugins) confirmApprove(id string) {
 // the row hides from the standard list until the admin lifts the
 // rejected filter. The id addresses the row; human text shows the name.
 func (p *Plugins) confirmReject(id string) {
+	p.confirmID = id
 	display := p.displayName(id)
+	if status, ok := core.FindByID(p, "plugin-reject-status").(*inputs.Label); ok {
+		status.SetText("Reject \"" + display + "\"? It will stop now and stay refused until approved again.")
+	}
+	if dlg, ok := core.FindByID(p, "plugin-reject-confirm").(*dialogs.Dialog); ok {
+		dlg.Show(pickerBounds(p))
+	}
+}
 
-	dlg := dialogs.NewDialog("plugin-reject-confirm")
-	dlg.Title = "Reject plugin?"
-	dlg.SetParent(p)
-
-	status := inputs.NewLabel("plugin-reject-status", "Reject \""+display+"\"? It will stop now and stay refused until approved again.")
-	dlg.SetContent(status)
-
-	cancel := inputs.NewButton("plugin-reject-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	confirm := inputs.NewButton("plugin-reject-confirm-btn", "Reject")
-	confirm.SetVariant(theme.ButtonFilled)
-	confirm.SubscribeClicked(func() {
+func (p *Plugins) cancelRejectConfirm() {
+	if dlg, ok := core.FindByID(p, "plugin-reject-confirm").(*dialogs.Dialog); ok {
 		dlg.Close()
-		p.setApprovedPlugin(id, false)
-	})
+	}
+}
 
-	dlg.AddAction(cancel)
-	dlg.AddAction(confirm)
-	dlg.Show(pickerBounds(p))
+func (p *Plugins) doRejectConfirm() {
+	id := p.confirmID
+	if dlg, ok := core.FindByID(p, "plugin-reject-confirm").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+	p.setApprovedPlugin(id, false)
 }
 
 // confirmUnregister asks before withdrawing a plugin's registration, then
@@ -776,29 +787,28 @@ func (p *Plugins) confirmReject(id string) {
 // waits for approval. This is the fix when an approval is tied to the
 // wrong identity, which no verdict flip can repair.
 func (p *Plugins) confirmUnregister(id string) {
+	p.confirmID = id
 	display := p.displayName(id)
+	if status, ok := core.FindByID(p, "plugin-unregister-status").(*inputs.Label); ok {
+		status.SetText("Unregister \"" + display + "\"? It stops now and its approval is withdrawn. Next time it starts it registers again and waits for approval.")
+	}
+	if dlg, ok := core.FindByID(p, "plugin-unregister-confirm").(*dialogs.Dialog); ok {
+		dlg.Show(pickerBounds(p))
+	}
+}
 
-	dlg := dialogs.NewDialog("plugin-unregister-confirm")
-	dlg.Title = "Unregister plugin?"
-	dlg.SetParent(p)
-
-	status := inputs.NewLabel("plugin-unregister-status", "Unregister \""+display+"\"? It stops now and its approval is withdrawn. Next time it starts it registers again and waits for approval.")
-	dlg.SetContent(status)
-
-	cancel := inputs.NewButton("plugin-unregister-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	confirm := inputs.NewButton("plugin-unregister-confirm-btn", "Unregister")
-	confirm.SetVariant(theme.ButtonFilled)
-	confirm.SubscribeClicked(func() {
+func (p *Plugins) cancelUnregisterConfirm() {
+	if dlg, ok := core.FindByID(p, "plugin-unregister-confirm").(*dialogs.Dialog); ok {
 		dlg.Close()
-		p.unregisterPlugin(id)
-	})
+	}
+}
 
-	dlg.AddAction(cancel)
-	dlg.AddAction(confirm)
-	dlg.Show(pickerBounds(p))
+func (p *Plugins) doUnregisterConfirm() {
+	id := p.confirmID
+	if dlg, ok := core.FindByID(p, "plugin-unregister-confirm").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+	p.unregisterPlugin(id)
 }
 
 // unregisterPlugin asks the server to forget row id's registration on a
@@ -849,60 +859,88 @@ func (p *Plugins) displayName(id string) string {
 // wording ("Restart" for a live plugin, "Start" for a stopped one).
 // The id addresses the row; human text shows the row's name.
 func (p *Plugins) confirmBounce(id, verb string) {
-	cfg := appsettings.Load()
+	p.bounceID = id
+	p.bounceVerb = verb
 	display := p.displayName(id)
-
-	dlg := dialogs.NewDialog("plugin-" + strings.ToLower(verb) + "-confirm")
-	dlg.Title = verb + " plugin?"
-	dlg.SetParent(p)
-
-	status := inputs.NewLabel("plugin-"+strings.ToLower(verb)+"-status", verb+" \""+display+"\"? It will stop and start again.")
-	dlg.SetContent(status)
-
-	cancel := inputs.NewButton("plugin-"+strings.ToLower(verb)+"-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	confirm := inputs.NewButton("plugin-"+strings.ToLower(verb)+"-confirm-btn", verb)
-	confirm.SetVariant(theme.ButtonFilled)
-	confirm.SubscribeClicked(func() {
-		confirm.SetEnabled(false)
-		status.SetText(verb + "ing \"" + display + "\"…")
-		go func() {
-			var res pluginadmin.RestartResult
-			client, err := pluginadmin.New(cfg.ServerURL, cfg.DataToken())
-			if err == nil {
-				res, err = client.Restart(context.Background(), id)
-			}
-			p.enqueue(func() {
-				fail := func(msg string) {
-					status.SetText(msg)
-					confirm.SetEnabled(true)
-					p.showAlert(verb+" "+display, msg)
-				}
-				switch {
-				case errors.Is(err, pluginadmin.ErrUnauthorized):
-					fail("Not authorized — needs the system_admin role.")
-				case errors.Is(err, pluginadmin.ErrDisabled):
-					fail("Plugin is disabled — enable it first.")
-				case err != nil:
-					fail("Failed: " + err.Error())
-				case !res.Restarted:
-					// 404: already gone. The row shows disconnected anyway —
-					// a benign race, not an alert.
-					dlg.Close()
-				default:
-					p.clearAlert()
-					dlg.Close()
-				}
-			})
-		}()
-	})
-
-	dlg.AddAction(cancel)
-	dlg.AddAction(confirm)
-	dlg.Show(pickerBounds(p))
+	key := "plugin-" + strings.ToLower(verb)
+	// The dialog is persistent: a previous successful bounce left its
+	// confirm button disabled (doBounceConfirm disables it while the
+	// request runs and re-enables only on failure). Re-enable before
+	// showing so this open can be confirmed.
+	if confirm, ok := core.FindByID(p, key+"-confirm-btn").(*inputs.Button); ok {
+		confirm.SetEnabled(true)
+	}
+	if status, ok := core.FindByID(p, key+"-status").(*inputs.Label); ok {
+		status.SetText(verb + " \"" + display + "\"? It will stop and start again.")
+	}
+	if dlg, ok := core.FindByID(p, key+"-confirm").(*dialogs.Dialog); ok {
+		dlg.Show(pickerBounds(p))
+	}
 }
+
+func (p *Plugins) cancelBounceConfirm(verb string) {
+	if dlg, ok := core.FindByID(p, "plugin-"+strings.ToLower(verb)+"-confirm").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+}
+
+func (p *Plugins) doBounceConfirm(verb string) {
+	id := p.bounceID
+	display := p.displayName(id)
+	key := "plugin-" + strings.ToLower(verb)
+	status, _ := core.FindByID(p, key+"-status").(*inputs.Label)
+	confirm, _ := core.FindByID(p, key+"-confirm-btn").(*inputs.Button)
+	dlg, _ := core.FindByID(p, key+"-confirm").(*dialogs.Dialog)
+	cfg := appsettings.Load()
+	if confirm != nil {
+		confirm.SetEnabled(false)
+	}
+	if status != nil {
+		status.SetText(verb + "ing \"" + display + "\"…")
+	}
+	go func() {
+		var res pluginadmin.RestartResult
+		client, err := pluginadmin.New(cfg.ServerURL, cfg.DataToken())
+		if err == nil {
+			res, err = client.Restart(context.Background(), id)
+		}
+		p.enqueue(func() {
+			fail := func(msg string) {
+				if status != nil {
+					status.SetText(msg)
+				}
+				if confirm != nil {
+					confirm.SetEnabled(true)
+				}
+				p.showAlert(verb+" "+display, msg)
+			}
+			switch {
+			case errors.Is(err, pluginadmin.ErrUnauthorized):
+				fail("Not authorized — needs the system_admin role.")
+			case errors.Is(err, pluginadmin.ErrDisabled):
+				fail("Plugin is disabled — enable it first.")
+			case err != nil:
+				fail("Failed: " + err.Error())
+			case !res.Restarted:
+				// 404: already gone. The row shows disconnected anyway —
+				// a benign race, not an alert.
+				if dlg != nil {
+					dlg.Close()
+				}
+			default:
+				p.clearAlert()
+				if dlg != nil {
+					dlg.Close()
+				}
+			}
+		})
+	}()
+}
+
+func (p *Plugins) cancelRestartConfirm() { p.cancelBounceConfirm("Restart") }
+func (p *Plugins) doRestartConfirm()     { p.doBounceConfirm("Restart") }
+func (p *Plugins) cancelStartConfirm()   { p.cancelBounceConfirm("Start") }
+func (p *Plugins) doStartConfirm()       { p.doBounceConfirm("Start") }
 
 // ── Plugin configuration ───────────────────────────────────────────────
 // Each plugin owns its configuration: it declares the schema and current
@@ -1723,6 +1761,10 @@ func (p *Plugins) toggleSelectedPluginEnabled() {
 // replaces it. Human-facing text uses the row's name, never the id.
 func (p *Plugins) setEnabledPlugin(id string, on bool) {
 	if id == "" {
+		return
+	}
+	if p.setEnabledHook != nil {
+		p.setEnabledHook(id, on)
 		return
 	}
 	display := p.displayName(id)

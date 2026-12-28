@@ -124,6 +124,13 @@ type Page struct {
 	// back after a switch belongs to none of the tabs.
 	images  map[string]*storeImageLoader
 	backend int
+
+	// closeTabIdx, closeTabPath and closeTabEd hold the tab confirmCloseEditorTab
+	// is prompting about, between opening the dialog and the Cancel / Discard /
+	// Save click; cleared when the dialog closes.
+	closeTabIdx  int
+	closeTabPath string
+	closeTabEd   *editors.Editor
 }
 
 // UseFS sets the storage backend that opens and saves go through, and the root
@@ -924,55 +931,83 @@ func (p *Page) closeEditorTab(idx int) {
 // OnSave means the write is in flight or failed, so the tab auto-closes
 // when its dirty bit clears instead of closing over an unsent write.
 func (p *Page) confirmCloseEditorTab(idx int, path string, ed *editors.Editor) {
-	dlg := dialogs.NewDialog("editor-close-confirm")
-	dlg.Title = "Close without saving?"
-	dlg.SetParent(p)
-	body := inputs.NewLabel("editor-close-confirm-body",
-		"\""+path+"\" has unsaved changes. Save before closing?")
-	body.Wrap = true
-	dlg.SetContent(body)
-
-	cancel := inputs.NewButton("editor-close-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() { dlg.Close() })
-
-	discard := inputs.NewButton("editor-close-discard", "Discard")
-	discard.SetVariant(theme.ButtonText)
-	discard.SubscribeClicked(func() {
-		dlg.Close()
-		p.removeEditorTab(idx)
-	})
-
-	save := inputs.NewButton("editor-close-save", "Save")
-	save.SetVariant(theme.ButtonFilled)
-	save.SubscribeClicked(func() {
-		if ed.OnSave != nil {
-			ed.OnSave(path, ed.Source())
-		}
-		if !ed.IsDirty() {
-			dlg.Close()
-			p.removeEditorTabByPath(path)
-			return
-		}
-		body.SetText("Saving \"" + path + "\"…")
-		var unsub func()
-		unsub = ed.SubscribeDirtyChanged(func(dirty bool) {
-			if !dirty {
-				unsub()
-				p.removeEditorTabByPath(path)
-				dlg.Close()
-			}
-		})
-	})
-
-	dlg.AddAction(cancel)
-	dlg.AddAction(discard)
-	dlg.AddAction(save)
-	if p.readOnly {
-		save.SetVisible(false)
+	dlg, _ := core.FindByID(p, "editor-close-confirm").(*dialogs.Dialog)
+	if dlg == nil {
+		return
+	}
+	body, _ := core.FindByID(p, "editor-close-confirm-body").(*inputs.Label)
+	if body != nil {
+		body.SetText("\"" + path + "\" has unsaved changes. Save before closing?")
+	}
+	if save, ok := core.FindByID(p, "editor-close-save").(*inputs.Button); ok {
+		save.SetVisible(!p.readOnly)
+	}
+	if p.readOnly && body != nil {
 		body.SetText("\"" + path + "\" has unsaved changes, and editing is off. Discard them?")
 	}
+	p.closeTabIdx = idx
+	p.closeTabPath = path
+	p.closeTabEd = ed
 	dlg.OpenIn(p)
+}
+
+// editorCloseCancel closes the editor-close dialog without closing the tab.
+func (p *Page) editorCloseCancel() {
+	p.clearCloseTab()
+	if dlg, ok := core.FindByID(p, "editor-close-confirm").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+}
+
+// editorCloseDiscard closes the editor-close dialog and drops the prompted tab.
+func (p *Page) editorCloseDiscard() {
+	idx := p.closeTabIdx
+	p.clearCloseTab()
+	if dlg, ok := core.FindByID(p, "editor-close-confirm").(*dialogs.Dialog); ok {
+		dlg.Close()
+	}
+	p.removeEditorTab(idx)
+}
+
+// editorCloseSave saves the prompted tab through the editor's OnSave, closing
+// the dialog and the tab when clean, or waiting for the dirty bit to clear.
+func (p *Page) editorCloseSave() {
+	path, ed := p.closeTabPath, p.closeTabEd
+	if ed == nil {
+		return
+	}
+	if ed.OnSave != nil {
+		ed.OnSave(path, ed.Source())
+	}
+	if !ed.IsDirty() {
+		p.clearCloseTab()
+		if dlg, ok := core.FindByID(p, "editor-close-confirm").(*dialogs.Dialog); ok {
+			dlg.Close()
+		}
+		p.removeEditorTabByPath(path)
+		return
+	}
+	if body, ok := core.FindByID(p, "editor-close-confirm-body").(*inputs.Label); ok {
+		body.SetText("Saving \"" + path + "\"…")
+	}
+	var unsub func()
+	unsub = ed.SubscribeDirtyChanged(func(dirty bool) {
+		if !dirty {
+			unsub()
+			p.clearCloseTab()
+			p.removeEditorTabByPath(path)
+			if dlg, ok := core.FindByID(p, "editor-close-confirm").(*dialogs.Dialog); ok {
+				dlg.Close()
+			}
+		}
+	})
+}
+
+// clearCloseTab drops the tab held for the editor-close dialog.
+func (p *Page) clearCloseTab() {
+	p.closeTabIdx = 0
+	p.closeTabPath = ""
+	p.closeTabEd = nil
 }
 
 // removeEditorTab drops the editor tab at idx and rebuilds the openEditors

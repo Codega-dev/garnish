@@ -44,10 +44,10 @@ import (
 	"example.com/garnish/app/server/schemaadmin"
 	"example.com/garnish/app/server/schemapatch"
 	"example.com/garnish/cards"
+	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/menus"
-	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -489,40 +489,57 @@ func (d *Designer) schemaAdminClient() (*schemaadmin.Client, bool) {
 // once, and Escape or a backdrop click (which close the dialog themselves)
 // are caught on the next frame by reapSchemaConfirm.
 func (d *Designer) confirmSchemaDialog(title, message, confirmLabel string, onConfirm, onCancel func()) {
-	dlg := dialogs.NewDialog("schema-confirm")
-	dlg.Title = title
-	body := inputs.NewLabel("schema-confirm-msg", message)
-	body.Wrap = true
-	body.SetSelectable(true)
-	body.SetMinSize(360, 0)
-	dlg.SetContent(body)
-
+	dlg, _ := core.FindByID(d, "schema-confirm").(*dialogs.Dialog)
+	if dlg != nil {
+		dlg.Title = title
+	}
+	if body, _ := core.FindByID(d, "schema-confirm-msg").(*inputs.Label); body != nil {
+		body.SetText(message)
+	}
+	if ok, _ := core.FindByID(d, "schema-confirm-ok").(*inputs.Button); ok != nil {
+		ok.SetText(confirmLabel)
+	}
 	st := d.schemaHooks()
 	st.confirmDlg, st.confirmCancel = dlg, onCancel
-	closeFn := func() {
-		st.confirmDlg, st.confirmCancel = nil, nil
+	st.confirmOnConfirm, st.confirmOnCancel = onConfirm, onCancel
+	if dlg != nil {
+		w, h := pickerBounds(d)
+		dlg.Show(w, h)
+	}
+}
+
+// schemaConfirmCancel runs the pending cancel callback of the declared
+// schema-confirm dialog and closes it.
+func (d *Designer) schemaConfirmCancel() {
+	st := d.schemaHookState
+	if st == nil {
+		return
+	}
+	onCancel := st.confirmOnCancel
+	st.confirmDlg, st.confirmCancel, st.confirmOnConfirm, st.confirmOnCancel = nil, nil, nil, nil
+	if dlg, _ := core.FindByID(d, "schema-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
 	}
-	cancel := inputs.NewButton("schema-confirm-cancel", "Cancel")
-	cancel.SetVariant(theme.ButtonText)
-	cancel.SubscribeClicked(func() {
-		closeFn()
+	if onCancel != nil {
 		onCancel()
-	})
+	}
+}
 
-	confirm := inputs.NewButton("schema-confirm-ok", confirmLabel)
-	errFG := theme.Active().Tokens.Error
-	confirm.NormalStyle = &render.Style{TextColor: &errFG}
-	confirm.SetVariant(theme.ButtonText)
-	confirm.SubscribeClicked(func() {
-		closeFn()
+// schemaConfirmOK runs the pending confirm callback of the declared
+// schema-confirm dialog and closes it.
+func (d *Designer) schemaConfirmOK() {
+	st := d.schemaHookState
+	if st == nil {
+		return
+	}
+	onConfirm := st.confirmOnConfirm
+	st.confirmDlg, st.confirmCancel, st.confirmOnConfirm, st.confirmOnCancel = nil, nil, nil, nil
+	if dlg, _ := core.FindByID(d, "schema-confirm").(*dialogs.Dialog); dlg != nil {
+		dlg.Close()
+	}
+	if onConfirm != nil {
 		onConfirm()
-	})
-	dlg.AddAction(cancel)
-	dlg.AddAction(confirm)
-	dlg.SetParent(d)
-	w, h := pickerBounds(d)
-	dlg.Show(w, h)
+	}
 }
 
 // reapSchemaConfirm cancels the edit behind a schema confirm the dialog
@@ -535,7 +552,7 @@ func (d *Designer) reapSchemaConfirm() {
 		return
 	}
 	onCancel := st.confirmCancel
-	st.confirmDlg, st.confirmCancel = nil, nil
+	st.confirmDlg, st.confirmCancel, st.confirmOnConfirm, st.confirmOnCancel = nil, nil, nil, nil
 	if onCancel != nil {
 		onCancel()
 	}
@@ -961,6 +978,10 @@ type schemaHookState struct {
 	// confirmCancel ends the edit behind confirmDlg when the dialog closes
 	// without a click on either button (reapSchemaConfirm).
 	confirmCancel func()
+	// confirmOnConfirm runs when the dialog's confirm button is clicked.
+	confirmOnConfirm func()
+	// confirmOnCancel runs when the dialog's Cancel button is clicked.
+	confirmOnCancel func()
 }
 
 // schemaHooks returns the hook state, creating it on first use.
