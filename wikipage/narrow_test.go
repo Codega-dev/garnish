@@ -65,8 +65,16 @@ func TestNarrow(t *testing.T) {
 	if now := core.FindByID(r.p, "files-page-explorer").Bounds(); now != wide {
 		t.Errorf("wide again, the pages are %v and were %v", now, wide)
 	}
-	if strings.TrimSpace(r.text("wiki-status")) == "" || r.visible("wiki-show-pages") || comments.Bounds().W != 320 {
-		t.Errorf("the bar or the comments (%v) are still a phone's", comments.Bounds())
+	if strings.TrimSpace(r.text("wiki-status")) == "" || r.visible("wiki-show-pages") || r.visible("wiki-show-comments") {
+		t.Error("the bar is still a phone's")
+	}
+	if comments.Base().IsVisible() {
+		t.Error("a page without comments shows their margin")
+	}
+	r.press("editor-/about.md-show-comments")
+	r.frame()
+	if comments.Bounds().W != 320 {
+		t.Errorf("the comments beside the document are %v", comments.Bounds())
 	}
 }
 

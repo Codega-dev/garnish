@@ -16,11 +16,11 @@ import (
 // ProseTabPane is the pane card the page mounts for a prose tab
 // (markdown, .docx): a formatting toolbar above a recessed canvas that
 // carries the document as a paper sheet, with a fixed-width comment
-// margin beside it. A front-matter panel sits above the sheet, hidden and
-// unbound until a host asks for it. An editor with the theme.EditorPage variant
-// has the pane to itself, without canvas or sheet. The static shape (toolbar, canvas, panel,
-// editor, comments)
-// is declared in prose_tab_pane.glimmer.go Build(); every child id
+// margin beside it while there are comments or somebody asks for it. A
+// front-matter panel sits above the sheet, hidden and unbound until a host asks
+// for it. An editor with the theme.EditorPage variant has the pane to itself,
+// without canvas or sheet. The static shape (toolbar, canvas, panel, editor,
+// comments) is declared in prose_tab_pane.glimmer.go Build(); every child id
 // derives from the card's id (<id>-toolbar, <id>-row, <id>-canvas,
 // <id>-meta, <id>-doc, <id>-comments). The host configures the editor (SetFlavor,
 // plus Reload where it was built from source), binds the toolbar with
@@ -43,6 +43,10 @@ type ProseTabPane struct {
 	// beside the document.
 	narrow bool
 	margin int
+	// open is whether the comments are beside the document, where there is room;
+	// counted is how many there were when they were last looked at.
+	open    bool
+	counted int
 }
 
 // NewProseTabPane builds a prose tab pane: an unbound toolbar above a
@@ -116,6 +120,15 @@ func (p *ProseTabPane) Editor() *editors.Editor {
 func (p *ProseTabPane) Comments() *inputs.Discussion {
 	return core.FindByID(p, p.ID()+"-comments").(*inputs.Discussion)
 }
+
+// countComments hears how many comments and suggestions there are. The first one opens
+// the margin; after that it is as the person has it.
+func (p *ProseTabPane) countComments(n int) {
+	p.open = p.open || n > 0 && p.counted == 0
+	p.counted = n
+}
+
+func (p *ProseTabPane) toggleComments() { p.open = !p.open }
 
 // Meta resolves the pane's front-matter panel by id.
 func (p *ProseTabPane) Meta() *editors.MetaPanel {

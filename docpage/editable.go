@@ -84,6 +84,9 @@ func (p *Page) applyEditable(path string) {
 		v.Toolbar().SetVisible(on)
 	}
 	if v, ok := view.(*ProseTabPane); ok {
+		for _, part := range []string{"-bar", "-bar-rule"} {
+			core.FindByID(v, v.ID()+part).Base().SetVisible(on)
+		}
 		d := v.Comments()
 		if c := core.FindByID(d, d.ID()+".comment-composer"); c != nil {
 			c.Base().SetVisible(p.role() >= discussion.RoleComment)
@@ -131,28 +134,69 @@ func (p *Page) guardUndo(ed *editors.Editor) {
 	}
 }
 
-// syncMargin hides the comment margin of the tab in front while it is empty and
-// nobody can write in it, or a narrow page shows something else, and keeps its tables in line with the page's switch. It
-// runs every frame: comments and tables arrive with text from elsewhere.
+// syncMargin shows the comments of the tab in front where they are wanted: beside
+// the document from the first comment on, or once the person has asked for them, and
+// on a narrow page in its place. It also keeps the tab's tables in line with the
+// page's switch. It runs every frame: comments and tables arrive with text from
+// elsewhere.
 func (p *Page) syncMargin() {
-	if p.editorsTabs == nil {
-		return
-	}
-	i := p.editorsTabs.Active()
-	if i < 0 || i >= p.editorsTabs.Stack().Count() {
-		return
-	}
+	p.narrow.comments = false
+	v := p.paneInFront()
 	if p.readOnly {
 		p.tableAccess(p.editorByPath[p.ActivePath()])
 	}
-	if v, ok := p.editorsTabs.Stack().PageAt(i).(*ProseTabPane); ok {
-		d := v.Comments()
-		if src := p.commentSrcs[d.ID()]; src != nil {
-			p.narrow.comments = p.role() >= discussion.RoleComment || src.Count() > 0
-			if show := p.narrow.comments && (!p.narrow.on || p.narrow.part == PartComments); show != d.OwnVisible() {
-				d.SetVisible(show)
-			}
-		}
+	if v == nil {
+		return
+	}
+	d := v.Comments()
+	src := p.commentSrcs[d.ID()]
+	if src == nil {
+		return
+	}
+	n := src.Count()
+	v.countComments(n)
+	p.narrow.comments = p.role() >= discussion.RoleComment || n > 0
+	core.FindByID(v, v.ID()+"-show-comments").Base().SetVisible(p.narrow.comments && !p.narrow.on)
+	if show := p.narrow.comments && p.CommentsShown(); show != d.OwnVisible() {
+		d.SetVisible(show)
+	}
+}
+
+// paneInFront is the prose pane of the tab in front, nil for any other tab.
+func (p *Page) paneInFront() *ProseTabPane {
+	if p.editorsTabs == nil {
+		return nil
+	}
+	i := p.editorsTabs.Active()
+	if i < 0 || i >= p.editorsTabs.Stack().Count() {
+		return nil
+	}
+	v, _ := p.editorsTabs.Stack().PageAt(i).(*ProseTabPane)
+	return v
+}
+
+// CommentsShown reports whether the document in front has its comments on the page.
+func (p *Page) CommentsShown() bool {
+	if p.narrow.on {
+		return p.narrow.part == PartComments
+	}
+	v := p.paneInFront()
+	return v != nil && v.open
+}
+
+// ToggleComments shows the comments of the document in front or puts them away. A
+// host whose readers may comment offers it in a bar of its own: the toolbar, which
+// has the button, is only there while the page is editable.
+func (p *Page) ToggleComments() {
+	switch v := p.paneInFront(); {
+	case p.narrow.on && p.narrow.part == PartComments:
+		p.Show(PartDocument)
+	case p.narrow.on:
+		p.Show(PartComments)
+	case v != nil:
+		v.toggleComments()
+		p.syncMargin()
+		p.Repaint()
 	}
 }
 

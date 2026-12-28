@@ -107,16 +107,16 @@ func (b *DraftBar) arrange(narrow bool) {
 	}
 }
 
-func (b *DraftBar) showPages()    { b.turnTo(docpage.PartFiles) }
-func (b *DraftBar) showComments() { b.turnTo(docpage.PartComments) }
-
-// turnTo shows a part of a narrow page, or the document again.
-func (b *DraftBar) turnTo(part docpage.Part) {
+// showPages shows the pages of a narrow page, or the document again.
+func (b *DraftBar) showPages() {
+	part := docpage.PartFiles
 	if b.page.docs.Shown() == part {
 		part = docpage.PartDocument
 	}
 	b.page.docs.Show(part)
 }
+
+func (b *DraftBar) showComments() { b.page.docs.ToggleComments() }
 
 func (b *DraftBar) button(id string) *inputs.Button {
 	w, _ := core.FindByID(b, id).(*inputs.Button)
@@ -169,7 +169,7 @@ func (p *Page) sync() {
 		pick.SetText("")
 	}
 	p.askLanguages()
-	b.button("wiki-show-comments").SetVisible(b.narrow && b.comments)
+	b.button("wiki-show-comments").SetVisible(b.comments && (b.narrow || !p.docs.Editable())) // else the toolbar has it
 	core.FindByID(b, "wiki-read-actions").Base().SetVisible(reads)
 	buttons := p.active != "" && !b.narrow // else they are in the menu
 	b.button("wiki-read-pdf").SetVisible(buttons)

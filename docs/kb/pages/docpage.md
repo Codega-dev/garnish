@@ -51,6 +51,8 @@ And on the page itself:
 - `SetTabs(false)` shows one document at a time, without tabs: what opens takes the
   place of what shows. A document with unsaved text stays, and then both have tabs.
 - `ScrollBack` puts a document that opens back to where it was left, once it is laid out.
+- `ToggleComments` shows the comments of the document in front or puts them away;
+  `CommentsShown` and `HasComments` say how it stands. See [Comment margin](#comment-margin).
 - `SetEditable` turns editing off and on for the whole page while it runs. Off
   writes nothing and keeps unsaved edits in their tabs.
 - `UnsavedTexts` returns the text of every tab that is not saved, with the text it began
@@ -204,6 +206,12 @@ The margin is a glimmer `inputs.Discussion` (widget: glimmer
 `../glimmer/docs/kb/widgets/display/discussion/index.md`) over the editor's own
 `editors.CommentStore`, mounted by `Page.bindComments`. It
 replaced `cards.CommentPanel`.
+
+It takes no room until it is wanted. It opens with a document's first comment or
+suggestion, whoever makes it, and with the Comments button at the right end of the
+toolbar; the button also puts it away, and then it stays away in that tab. Where there is
+no toolbar, for somebody who may comment and not edit, the host offers `ToggleComments`
+while `HasComments`.
 
 - **Rows** come from `app/discussion.EditorSource`: each pending suggestion is a
   `Proposal` with Accept and Reject, in document order, and after them each thread is

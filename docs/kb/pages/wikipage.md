@@ -227,6 +227,8 @@ the draft.
 - An editor's changes go through `wiki.review.write`, a reader's through
   `wiki.review.comment`. A reader in a draft comments, answers, and closes or removes
   their own threads, on text they cannot change. The published pages have no margin.
+- The margin opens with the first comment or suggestion, or with the Comments button: in
+  the toolbar for an editor, in the bar for a reader.
 - A save of a page carries what changed in its review in the same `wiki.save_many`.
   With `review_error` the pages are saved and the reviews are sent until they are too.
 - A comment, answer or suggestion by somebody else reaches an open page with the
