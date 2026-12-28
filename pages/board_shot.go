@@ -11,6 +11,7 @@ import (
 	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/ticketboard"
 	"example.com/garnish/app/tickets"
+	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -128,7 +129,7 @@ func boardShotTicketRows() []data.Row {
 		ticket("p449-3", "epictasks", "Epic 449.3 — write board", "working", "Rick", 5*time.Minute),
 		ticket("p449-4", "epictasks", "Epic 449.4 — wire moves", "working", "", 47*time.Minute),
 		ticket("p448", "plans", "Epic 448 — review the lanes", "in_review", "Rick", 2*time.Hour),
-		ticket("p445-2", "epictasks", "Epic 445.2 — review", "needs_person", "Rick", 26*time.Hour),
+		ticket("p445-2", "epictasks", "Epic 445.2 — The review step reads the whole diff once, names the first file that fails, and keeps its notes on the ticket so the next run starts from them", "needs_person", "Rick", 26*time.Hour),
 		ticket("p447", "plans", "Epic 447 — docs", "needs_person", "", 2*day),
 		ticket("p441", "plans", "Epic 441 — migrate", "done", "Rick", day),
 		ticket("p439", "plans", "Epic 439 — done", "done", "", 5*day),
@@ -292,7 +293,12 @@ func BoardDragShot() core.Widget {
 // DrawBoardTicket opens one in-flight card's ticket over a laid-out
 // BoardShot and paints the dialog, which lives on the overlay layer no
 // widget's Draw reaches. The thread shows the Discussion's sample rows.
-func DrawBoardTicket(w core.Widget, surf canvas.Surface) {
+func DrawBoardTicket(w core.Widget, surf canvas.Surface) { drawBoardTicket(w, surf, false) }
+
+// DrawBoardTicketHistory is DrawBoardTicket with the History tab open.
+func DrawBoardTicketHistory(w core.Widget, surf canvas.Surface) { drawBoardTicket(w, surf, true) }
+
+func drawBoardTicket(w core.Widget, surf canvas.Surface, history bool) {
 	page, _ := w.(*Board)
 	if page == nil {
 		return
@@ -303,6 +309,10 @@ func DrawBoardTicket(w core.Widget, surf canvas.Surface) {
 	t := page.ticketDialog()
 	t.ticketChat.Discussion().SetSource(inputs.NewSampleCommentSource(time.Now()))
 	page.openTicket("p445-2")
+	cards.StageTicketHistoryShot(t.history, "p445-2")
+	if tabs, _ := core.FindByID(t, "ticket-activity-tabs").(*inputs.TabView); tabs != nil && history {
+		tabs.Select(1)
+	}
 	// Settle before the capture: the board rows carry no id, so the detail
 	// view renders the pushed row without a background fetch — but pump the
 	// view's queue and the page anyway, so no transient state is ever drawn.

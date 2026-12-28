@@ -392,7 +392,7 @@ func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 	objective := strings.Repeat("objective ", 12) // 120 characters: a long text section
 	acceptance := "1. the diff builds\n2. the tests pass"
 	fake.rows["epicsByID"] = map[string]any{
-		"id": "d-1", "title": "Plan 1030",
+		"id": "d-1", "title": "Backups send only what changed",
 		"epicNumber":  1030,
 		"objective":   objective,
 		"acceptance":  acceptance,
@@ -400,7 +400,7 @@ func TestTicketDetails_LiveIntrospectionShape(t *testing.T) {
 		"ownerUser":   map[string]any{"name": "Rick Smith"},
 	}
 	d := fake.newView()
-	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "Plan 1030"})
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "Backups send only what changed"})
 	pumpDetail(t, d, func() bool { return d.loaded })
 
 	if got, _ := detailValueOf(d.shownMeta, "Owner"); got != "Rick Smith" {
@@ -1195,4 +1195,37 @@ func widgetID(w core.Widget) string {
 		return b.ID()
 	}
 	return fmt.Sprintf("%T", w)
+}
+
+// The number a ticket's title already says is not a field too; Created and
+// Updated leave with the head, because the host's history has them.
+func TestTicketDetails_LeavesOutWhatTheHostShows(t *testing.T) {
+	for _, c := range []struct {
+		field string
+		value any
+		title string
+		want  bool
+	}{
+		{"epicNumber", 1269.0, "Epic 1269 — Backups", true},
+		{"taskNumber", 4.0, "Epic 1190.4 — Tasks", true},
+		{"epicNumber", 126.0, "Epic 1269 — Backups", false},
+		{"level", 1269.0, "Epic 1269 — Backups", false},
+		{"epicNumber", nil, "Epic 1269 — Backups", false},
+	} {
+		if got := detailNumberInTitle(c.field, c.value, c.title); got != c.want {
+			t.Errorf("detailNumberInTitle(%s, %v, %q) = %v, want %v", c.field, c.value, c.title, got, c.want)
+		}
+	}
+	fake := newDetailFake(t)
+	fake.types["Epics"] = detailAnchorFieldList()
+	fake.rows["epicsByID"] = map[string]any{"id": "d-1", "title": "T", "createdAt": "2026-10-27T09:40:00Z", "updatedAt": "2026-10-28T09:40:00Z"}
+	d := fake.newView()
+	d.SetHeadShown(false)
+	d.SetRow(map[string]any{"id": "d-1", "kind": "epics", "title": "T", "createdAt": "2026-10-27T09:40:00Z"})
+	pumpDetail(t, d, func() bool { return d.loaded })
+	for _, label := range []string{"Created", "Updated"} {
+		if _, ok := detailValueOf(d.shownMeta, label); ok {
+			t.Errorf("%s shown with SetHeadShown(false), want it in the history only", label)
+		}
+	}
 }

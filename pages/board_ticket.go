@@ -1,9 +1,11 @@
 package pages
 
 import (
+	"strings"
 	"time"
 
 	"example.com/garnish/app/databinding"
+	"example.com/garnish/app/server/gqlsource"
 	"example.com/garnish/app/tickets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
@@ -58,14 +60,26 @@ func (board *Board) openTicket(id string) {
 		return
 	}
 	kind := board.ticketKind(id)
-	t.dlg.Title = tickets.KindLabel(kind)
 	t.ticketDetail.openTicket(id, kind)
 	t.refreshDetailHeader()
+	t.dlg.Title = tickets.KindLabel(kind)
+	t.syncTitle()
 	if open := core.FindByID(t.dlg, "board-ticket-open"); open != nil {
 		open.Base().SetVisible(board.OnOpen != nil)
 	}
 	t.openedAt = time.Now()
 	t.dlg.OpenIn(board)
+}
+
+// syncTitle puts the shown ticket's title in the dialog's title bar, and
+// follows a rename. The kind stands in until a title is known.
+func (t *BoardTicket) syncTitle() {
+	title := strings.TrimSpace(databinding.AsString(gqlsource.RecordValue(t.headerRowNow(), "title")))
+	if title == "" || title == t.dlg.Title {
+		return
+	}
+	t.dlg.Title = title
+	t.dlg.Repaint()
 }
 
 // ticketKind is the kind of a ticket the board holds, "" for any other.
@@ -120,7 +134,12 @@ func newBoardTicket(board *Board) *BoardTicket {
 		board.reportBoardWriteError("", e.Err)
 	}
 	t.startDetail()
-	column.OnUpdate = t.drain
+	// The dialog's own title is the ticket's.
+	column.SetTitleShown(false)
+	column.OnUpdate = func() {
+		t.drain()
+		t.syncTitle()
+	}
 	press := t.dlg.OnMouseDown
 	t.dlg.OnMouseDown = func(ev *core.MouseEvent) {
 		since := ev.When.Sub(t.openedAt)

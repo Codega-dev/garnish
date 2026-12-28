@@ -41,8 +41,10 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_title.SetStretch(1, 0)
 	ticket_detail_header.AddChild(ticket_detail_title)
 	ticket_detail_fields := inputs.NewContainer("ticket-detail-fields")
+	catalog.ApplyVariant(ticket_detail_fields, "Container", "Plain")
 	ticket_detail_fields.SetLayout(layout.NewHorizontalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_detail_state_field := inputs.NewContainer("ticket-detail-state-field")
+	catalog.ApplyVariant(ticket_detail_state_field, "Container", "Plain")
 	ticket_detail_state_field.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_detail_state_field.SetStretch(1, 0)
 	ticket_detail_state_label := inputs.NewLabel("ticket-detail-state-label", "State")
@@ -54,6 +56,7 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_state_field.AddChild(ticket_detail_state)
 	ticket_detail_fields.AddChild(ticket_detail_state_field)
 	ticket_detail_assignee_field := inputs.NewContainer("ticket-detail-assignee-field")
+	catalog.ApplyVariant(ticket_detail_assignee_field, "Container", "Plain")
 	ticket_detail_assignee_field.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_detail_assignee_field.SetStretch(1, 0)
 	ticket_detail_assignee_label := inputs.NewLabel("ticket-detail-assignee-label", "Assignee")
@@ -65,6 +68,7 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_assignee_field.AddChild(ticket_detail_assignee)
 	ticket_detail_fields.AddChild(ticket_detail_assignee_field)
 	ticket_detail_owner_field := inputs.NewContainer("ticket-detail-owner-field")
+	catalog.ApplyVariant(ticket_detail_owner_field, "Container", "Plain")
 	ticket_detail_owner_field.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_detail_owner_field.SetStretch(1, 0)
 	ticket_detail_owner_label := inputs.NewLabel("ticket-detail-owner-label", "Owner")
@@ -76,11 +80,6 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_detail_owner_field.AddChild(ticket_detail_owner)
 	ticket_detail_fields.AddChild(ticket_detail_owner_field)
 	ticket_detail_header.AddChild(ticket_detail_fields)
-	ticket_detail_description := inputs.NewLabel("ticket-detail-description", "")
-	ticket_detail_description.SetVisible(false)
-	ticket_detail_description.Typography = theme.UITextStyleCaption
-	ticket_detail_description.Wrap = true
-	ticket_detail_header.AddChild(ticket_detail_description)
 	ticket_detail_waiting := inputs.NewLabel("ticket-detail-waiting", "")
 	ticket_detail_waiting.SetVisible(false)
 	ticket_detail_waiting.Wrap = true
@@ -104,11 +103,17 @@ func (ticketColumn *TicketColumn) Build() {
 	ticket_thread.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitTight)))
 	ticket_thread.SetVisible(false)
 	ticket_thread.SetStretch(1, 0)
-	ticket_thread_title := inputs.NewLabel("ticket-thread-title", "Comments")
+	ticket_thread_title := inputs.NewLabel("ticket-thread-title", "Activity")
 	ticket_thread_title.Typography = theme.UITextStyleSubtitle
 	ticket_thread.AddChild(ticket_thread_title)
+	ticket_activity_tabs := inputs.NewTabView("ticket-activity-tabs")
+	catalog.ApplyVariant(ticket_activity_tabs, "TabView", "Inline")
+	ticket_activity_tabs.SetStretch(1, 0)
 	ticket_discussion := cards.NewTicketDiscussion("ticket-discussion")
-	ticket_thread.AddChild(ticket_discussion)
+	ticket_activity_tabs.AddTab("Comments", ticket_discussion)
+	ticket_history := cards.NewTicketHistory("ticket-history")
+	ticket_activity_tabs.AddTab("History", ticket_history)
+	ticket_thread.AddChild(ticket_activity_tabs)
 	Container1.AddChild(ticket_thread)
 	ticketColumn.AddChild(Container1)
 
@@ -126,7 +131,6 @@ var TicketDetailHeaderRecord = models.RecordBinding{
 		{Target: "ticket-detail-state", Column: "stateId", Display: "state.name", Options: &models.ColumnFilterSource{Kind: "relation", Table: "workflowStates", LabelField: "name", FKField: "stateId"}},
 		{Target: "ticket-detail-assignee", Column: "assigneeId", Display: "assignee.name", Options: &models.ColumnFilterSource{Kind: "relation", Table: "users", LabelField: "name", LabelFallback: "email", FKField: "assigneeId"}},
 		{Target: "ticket-detail-owner", Column: "ownerUserId", Display: "ownerUser.name", Options: &models.ColumnFilterSource{Kind: "relation", Table: "users", LabelField: "name", LabelFallback: "email", FKField: "ownerUserId"}},
-		{Target: "ticket-detail-description", Column: "state.description", Field: "Text"},
 	},
 }
 
@@ -136,14 +140,13 @@ func (ticketColumn *TicketColumn) bindRecords() {
 	cfg := appsettings.Load()
 
 	ticket_detail_assignee, _ := core.FindByID(ticketColumn, "ticket-detail-assignee").(*inputs.ComboBox)
-	ticket_detail_description, _ := core.FindByID(ticketColumn, "ticket-detail-description").(*inputs.Label)
 	ticket_detail_header, _ := core.FindByID(ticketColumn, "ticket-detail-header").(*inputs.Container)
 	ticket_detail_owner, _ := core.FindByID(ticketColumn, "ticket-detail-owner").(*inputs.ComboBox)
 	ticket_detail_state, _ := core.FindByID(ticketColumn, "ticket-detail-state").(*inputs.ComboBox)
 	ticket_detail_title, _ := core.FindByID(ticketColumn, "ticket-detail-title").(*inputs.Label)
 
 	// ticket-detail-header ← TicketDetailHeaderRecord
-	ticket_detail_headerRec := gqlsource.NewRecord(gqlsource.RecordConfig{Endpoint: cfg.ServerURL, APIKey: cfg.DataToken(), Query: "tickets", Fields: []string{"title", "stateId", "state.name", "assigneeId", "assignee.name", "ownerUserId", "ownerUser.name", "state.description"}})
+	ticket_detail_headerRec := gqlsource.NewRecord(gqlsource.RecordConfig{Endpoint: cfg.ServerURL, APIKey: cfg.DataToken(), Query: "tickets", Fields: []string{"title", "stateId", "state.name", "assigneeId", "assignee.name", "ownerUserId", "ownerUser.name"}})
 	ticket_detail_headerRec.SetAPIKeyFn(func() string { return appsettings.Load().DataToken() })
 	ticket_detail_header.OnUpdate = ticket_detail_headerRec.Poll
 	ticket_detail_headerTrans := gqlsource.NewTransitionOptions(cfg.ServerURL, cfg.DataToken(), nil)
@@ -160,7 +163,6 @@ func (ticketColumn *TicketColumn) bindRecords() {
 			ticket_detail_state.SetValue(ticket_detail_stateCur)
 			ticket_detail_assignee.SetValue(databinding.AsString(gqlsource.RecordValue(row, "assigneeId")))
 			ticket_detail_owner.SetValue(databinding.AsString(gqlsource.RecordValue(row, "ownerUserId")))
-			databinding.SetWidgetField(ticket_detail_description, "Label", "Text", databinding.AsString(gqlsource.RecordValue(row, "state.description")))
 		},
 		Write: func(ctx context.Context, id string, fields map[string]any) error {
 			return ticket_detail_headerRec.Update(ctx, id, fields)
@@ -181,7 +183,6 @@ func (ticketColumn *TicketColumn) bindRecords() {
 			ticket_detail_state.SetAccess(databinding.RecordFieldAccess(row, "stateId", true))
 			ticket_detail_assignee.SetAccess(databinding.RecordFieldAccess(row, "assigneeId", false))
 			ticket_detail_owner.SetAccess(databinding.RecordFieldAccess(row, "ownerUserId", false))
-			ticket_detail_description.SetAccess(core.AccessRead)
 		},
 	}))
 }

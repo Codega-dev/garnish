@@ -9,8 +9,8 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// threadHost is the Comments section under the body in the detail column:
-// the thread title and the ticket's Discussion. It scrolls with the rest of
+// threadHost is the Activity section under the body in the detail column:
+// its title and the Comments and History tabs. It scrolls with the rest of
 // the column (Container1) and is as tall as its comments and composer.
 func (page *ticketDetail) threadHost() *inputs.Container {
 	host, _ := core.FindByID(page.host, "ticket-thread").(*inputs.Container)
@@ -24,12 +24,14 @@ func (page *ticketDetail) threadHost() *inputs.Container {
 func (page *ticketDetail) wireDetail() {
 	page.showDetail(false)
 	page.runs, _ = core.FindByID(page.host, "ticket-runs").(*cards.TicketRunsPanel)
+	page.history, _ = core.FindByID(page.host, "ticket-history").(*cards.TicketHistory)
 	page.wireHeader()
 	page.SubscribeTicketSelected(func(id string) {
 		page.showDetail(id != "")
 		if page.runs != nil {
 			page.runs.SetRecordID(id)
 		}
+		page.repointHistory(id)
 		page.headerRow()
 	})
 }
@@ -64,6 +66,21 @@ func (page *ticketDetail) refreshDetailHeader() {
 		return
 	}
 	page.applyHeaderExtras(row)
+}
+
+// repointHistory reads the history of the ticket id; "" clears it. Like the
+// thread, it stays offline in tests.
+func (page *ticketDetail) repointHistory(id string) {
+	if page.history != nil && (ticketChatAutoConnect || id == "") {
+		page.history.SetRecordID(id)
+	}
+}
+
+// showComments raises the Activity section's Comments tab.
+func (page *ticketDetail) showComments() {
+	if tabs, _ := core.FindByID(page.host, "ticket-activity-tabs").(*inputs.TabView); tabs != nil {
+		tabs.Select(0)
+	}
 }
 
 func (page *ticketDetail) showDetail(selected bool) {

@@ -141,8 +141,8 @@ func TestTicketChat_LivesInItsOwnPane(t *testing.T) {
 	if chat == nil {
 		t.Fatal("no ticket-discussion on the page")
 	}
-	if got := parentID(chat); got != "ticket-thread" {
-		t.Fatalf("ticket-discussion's parent is %q, want ticket-thread", got)
+	if !isInside(chat, thread) {
+		t.Fatal("ticket-discussion is outside ticket-thread")
 	}
 
 	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
@@ -157,14 +157,14 @@ func TestTicketChat_LivesInItsOwnPane(t *testing.T) {
 	page.selectTicket("r-1")
 	page.selectTicket("t-1")
 
-	if got := parentID(chat); got != "ticket-thread" {
-		t.Errorf("after selecting two kinds ticket-discussion's parent is %q, want ticket-thread", got)
+	if !isInside(chat, thread) {
+		t.Error("after selecting two kinds ticket-discussion is outside ticket-thread")
 	}
 	for _, k := range thread.Children() {
-		if k.ID() == "ticket-discussion" || k.ID() == "ticket-thread-title" {
+		if k.ID() == "ticket-activity-tabs" || k.ID() == "ticket-thread-title" {
 			continue
 		}
-		t.Errorf("ticket-thread holds %q besides the title and the chat", k.ID())
+		t.Errorf("ticket-thread holds %q besides the title and the tabs", k.ID())
 	}
 	kv, _ := core.FindByID(page, "ticket-kind-view").(*inputs.Container)
 	if kv == nil {
@@ -654,4 +654,14 @@ func TestSelectTicket_ViewFileOverridesCompiledView(t *testing.T) {
 		}
 		return core.FindByID(gv, "desc-overridekind/file-face") != nil
 	})
+}
+
+// isInside reports whether w sits somewhere under host.
+func isInside(w, host core.Widget) bool {
+	for p := w.Base().Parent(); p != nil; p = p.Base().Parent() {
+		if p == host {
+			return true
+		}
+	}
+	return false
 }
