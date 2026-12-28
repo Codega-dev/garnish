@@ -241,6 +241,11 @@ func (p *Page) applyExplorerEditable() {
 		p.edits = nil
 		fe.OnNewFile, fe.OnNewFolder, fe.OnRename, fe.OnDelete, fe.OnMove = e.newFile, e.newFolder, e.rename, e.remove, e.move
 	}
+	for id, hook := range map[string]func(string, string) error{"files-explorer-new-file": fe.OnNewFile, "files-explorer-new-folder": fe.OnNewFolder} {
+		if b := core.FindByID(p, id); b != nil {
+			b.Base().SetVisible(hook != nil)
+		}
+	}
 	fe.Repaint()
 }
 

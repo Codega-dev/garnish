@@ -183,6 +183,13 @@ A remote backend that also implements `docpage.ImageFetcher` serves a
 document's relative images, also those that come into the text later from a co-editor. For any other backend the page reads them from the
 local disk.
 
+## The explorer's header
+
+The row above the files has the title and, while the page is editable and the explorer has
+its `OnNewFile` and `OnNewFolder` hooks, a button for each. The explorer's own strip for them is
+off (`FileExplorer.HideToolbar`). A hook that `ConfigureExplorer` takes away takes its
+button along.
+
 ## Narrow windows
 
 Below `core.BreakpointSm` (600 units, a phone) there is no room side by side, so the

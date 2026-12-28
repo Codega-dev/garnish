@@ -783,6 +783,9 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 		return true
 	}
 	fe.OnNewFolder = nil // the New page dialog makes folders too
+	if b, ok := core.FindByID(p.docs, "files-explorer-new-file").(*inputs.Button); ok {
+		b.SetTooltip("New page")
+	}
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries
