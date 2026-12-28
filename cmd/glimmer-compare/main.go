@@ -12,6 +12,10 @@
 // built file never fail); 1 when a widget is missing, of another type,
 // or under another parent; 2 when a file cannot be read or repeats an
 // id.
+//
+// **invariant:** the comparison is over widget ids, catalog types and
+// parent ids only: text, variants, field values, sibling order, wires
+// and data never change the result, and extra widgets never fail it.
 package main
 
 import (
