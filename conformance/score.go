@@ -170,6 +170,7 @@ func DefaultRLWeights() map[string]float64 {
 		RuleIconButtonTooltip: 0.15,
 		RuleButtonAreaBudget:  0.0,
 		RulePreviewParity:     0.0,
+		RuleUndeclaredRunning: 0.0,
 		// Live icon and glyph checks (pagecheck/iconglyph.go): a widget that
 		// names an icon the theme cannot resolve, or that paints a rune the
 		// bundled UI font lacks, shows a placeholder box to the user — a

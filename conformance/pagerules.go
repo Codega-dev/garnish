@@ -37,7 +37,8 @@ const (
 	RuleIconButtonTooltip = "icon-button-tooltip" // an icon-only button sets no Tooltip
 	RuleButtonAreaBudget  = "button-area-budget"  // Filled buttons cover too much of the page
 
-	RulePreviewParity = "preview-parity" // a widget of the compiled page and the same id in the designer's materialized preview disagree on visibility, text or type; run by `pagecheck.CheckPreviewParity`, Advisory
+	RulePreviewParity     = "preview-parity"     // a widget of the compiled page and the same id in the designer's materialized preview disagree on visibility, text or type; run by `pagecheck.CheckPreviewParity`, Advisory
+	RuleUndeclaredRunning = "undeclared-running" // a widget in the constructor-built tree is missing from the file: a running-only id, extra children, or a Go cell builder (Tree.CellFor / SetCellFor) the preview does not have; run by `pagecheck.CheckUndeclaredRunning`, Advisory
 
 	// Live icon and glyph checks (conformance/pagecheck/iconglyph.go,
 	// docs/kb/conformance/live-icons-and-glyphs.md). Both are Blocking: each
@@ -60,7 +61,7 @@ func PageRuleNames() []string {
 		RuleTouchingButtons,
 		RuleSinglePrimary, RuleActionRun, RuleIconFirstAction,
 		RuleIconNeedsLabel, RuleIconButtonTooltip, RuleButtonAreaBudget,
-		RulePreviewParity,
+		RulePreviewParity, RuleUndeclaredRunning,
 		RuleIconUnresolved, RuleUndrawableText,
 	}
 }
