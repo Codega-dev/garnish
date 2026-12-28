@@ -30,6 +30,12 @@ var pagesParityBacklog = map[string]map[string]int{
 //
 // Seeded once from the first run of the pages parity sweep, because pages
 // have never been compared with their files before. It may only shrink.
+//
+// The main_page entry was reseeded after the undeclared-running check
+// stopped walking below nested registered widgets: its first seed counted
+// the internals of every page the main shell hosts, which is not the same
+// on every run. Its count now covers only the shell's own undeclared
+// widgets.
 var pagesUndeclaredBacklog = map[string]map[string]int{
 	"access_people.glimmer.go":      {"undeclared-running": 1},
 	"access_person.glimmer.go":      {"undeclared-running": 2},
@@ -40,10 +46,10 @@ var pagesUndeclaredBacklog = map[string]map[string]int{
 	"data_source_picker.glimmer.go": {"undeclared-running": 4},
 	"designer.glimmer.go":           {"undeclared-running": 4},
 	"gpu_queue.glimmer.go":          {"undeclared-running": 25},
-	"main_page.glimmer.go":          {"undeclared-running": 1649},
+	"main_page.glimmer.go":          {"undeclared-running": 44},
 	"new_page_dialog.glimmer.go":    {"undeclared-running": 70},
 	"settings.glimmer.go":           {"undeclared-running": 2},
 	"training.glimmer.go":           {"undeclared-running": 6},
 	"uml.glimmer.go":                {"undeclared-running": 1},
-	"workflow.glimmer.go":           {"undeclared-running": 35},
+	"workflow.glimmer.go":           {"undeclared-running": 11},
 }
