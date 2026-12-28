@@ -71,8 +71,8 @@ func TestTicketThread_DiscussionMountedAndRepointedPerTicket(t *testing.T) {
 	if thread.Discussion() == nil {
 		t.Fatal("the card hosts no inputs.Discussion")
 	}
-	if got := parentID(thread); got != "ticket-thread" {
-		t.Errorf("card's parent is %q, want ticket-thread", got)
+	if !isInside(thread, page.threadHost()) {
+		t.Error("the card is outside ticket-thread")
 	}
 	if core.FindByID(page, "ticket-chat") != nil {
 		t.Error("a ticket-chat is still mounted on the Tickets page")

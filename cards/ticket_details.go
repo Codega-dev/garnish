@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -128,8 +129,8 @@ type templateField struct {
 // empty-fields fold) lives in ticket_details.glimmer.go; this wires the
 // declared controls.
 // SetHeadShown hides (false) or shows (true) the card's own head: its title
-// row, and the Assignee and Owner rows of its meta. A host that shows the
-// ticket's title and people above the view (the detail column's header)
+// row, and the Assignee, Owner, Created and Updated rows of its meta. A host
+// that shows the ticket's title, people and history around the view (the detail column's header)
 // calls it with false; a view placed on its own keeps both. Call it after
 // construction; the next render applies it.
 func (d *TicketDetails) SetHeadShown(shown bool) {
@@ -497,8 +498,11 @@ func (d *TicketDetails) renderMeta(row map[string]any) {
 		rows = append(rows, detailRow{Label: label, Value: value})
 	}
 	add("Parent", detailString(row, "parent.title"))
-	add("Created", detailValueText(gqlValue(row, "createdAt")))
-	add("Updated", detailValueText(gqlValue(row, "updatedAt")))
+	// Under a host's header the times are in the ticket's history instead.
+	if d.headShown {
+		add("Created", detailValueText(gqlValue(row, "createdAt")))
+		add("Updated", detailValueText(gqlValue(row, "updatedAt")))
+	}
 	d.shownMeta = rows
 	if d.meta != nil {
 		d.meta.Base().SetVisible(len(rows) > 0)
@@ -575,7 +579,7 @@ func (d *TicketDetails) renderFields(kind string, row map[string]any, fields []d
 	}
 
 	for _, f := range fields {
-		if detailHiddenField(f) {
+		if detailHiddenField(f) || detailNumberInTitle(f.Name, gqlValue(row, f.Name), detailString(row, "title")) {
 			continue
 		}
 		label := detailLabel(f.Name)
@@ -1067,6 +1071,16 @@ func detailHiddenField(f detailFieldInfo) bool {
 		return true
 	}
 	return detailAuditField[f.Name]
+}
+
+// detailNumberInTitle reports a ticket number the title already says: the
+// epicNumber 1269 of "Epic 1269 — …", the taskNumber 4 of "Epic 1190.4 — …".
+func detailNumberInTitle(field string, value any, title string) bool {
+	n := detailValueText(value)
+	if n == "" || !strings.HasSuffix(field, "Number") {
+		return false
+	}
+	return slices.Contains(strings.FieldsFunc(title, func(r rune) bool { return r < '0' || r > '9' }), n)
 }
 
 // detailAuditField names the audit bookkeeping columns, matched exactly so

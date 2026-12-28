@@ -114,8 +114,9 @@ everything inside takes its content height. It holds, top to bottom:
   refusal into the host, so the header reads its own row and a ticket the list does not hold shows its
   own state. It holds, in order: the title; one row with three labelled
   inputs — State (the allowed transitions), Assignee and Owner (the `users`
-  options, name with email as fallback); the state's description when it has
-  one; and the waiting line. The inputs are bound with the record binding:
+  options, name with email as fallback); and the waiting line. The Board's
+  dialog hides the title here (`SetTitleShown(false)`), because it is the
+  dialog's own title. The inputs are bound with the record binding:
   write-back and access follow the row's `_access` (State also needs a
   move), a refused change restores the old value and shows the server's
   sentence in the host's alert, and a successful change updates the row the
@@ -130,9 +131,10 @@ everything inside takes its content height. It holds, top to bottom:
   selected kind's view is placed in it through `SetContent`. Switching
   kinds builds the next kind's view afresh (a repeat selection within
   the same kind reuses it). The body does not scroll on its own.
-- **Thread** (`ticket-thread`, headed "Comments") — declared in Build:
-  holds only the title and `ticket-discussion`
-  (see [The thread](#the-thread)). No kind view is ever mounted in it.
+- **Activity** (`ticket-thread`, headed "Activity") — declared in Build:
+  holds only the title and `ticket-activity-tabs`, with a Comments tab
+  (`ticket-discussion`, see [The thread](#the-thread)) and a History tab
+  (`ticket-history`, see [The history](#the-history)). No kind view is ever mounted in it.
 
 The comments, each at its full height, and the composer scroll with the rest
 of the ticket, and the composer (Note / Email) is the last thing in the
@@ -206,14 +208,16 @@ background, and lays the kind's fields out schema-first, in the order the
 kind's `ticket` block declares them in the schema text (snake_case columns
 mapped to the GraphQL camelCase names), humanized. The detail column calls
 `SetHeadShown(false)` on it (from `NewTicketColumn`: the glimmer file keeps
-only `SetVisible` on a project card), so its own title row and its Assignee and
-Owner meta rows stay out — the header above the body already shows them;
+only `SetVisible` on a project card), so its own title row and its Assignee,
+Owner, Created and Updated meta rows stay out — the header above the body
+shows the people, and the history shows the times;
 a view file that places `NewTicketDetails()` on its own never calls it
 and keeps both. When the schema text
 cannot be read or parsed, the server's order is kept and no error is shown.
 The field rules: anchor columns, JSON payloads, list,
 relation and argument-taking fields, and audit bookkeeping never show as
-field rows; a foreign key shows its relation's label, or stays hidden when
+field rows; a ticket number the title already says ("Epic 1269 — …") is not
+repeated as a field; a foreign key shows its relation's label, or stays hidden when
 the related type exposes none; long text (multi-line, or over 80
 characters) lifts out of the grid into titled sections below it; the
 description renders as read-only markdown. Empty values are not rows: they
@@ -245,8 +249,7 @@ from the state, the line reads "Nothing for you to do: this moves on by
 itself." When exactly one automatic move exists and it has conditions, a
 second line follows: "Waits until: " plus those conditions joined with
 "; ". A state a person can move shows no waiting line. The state's
-description shows above the waiting line, under the header's State,
-Assignee and Owner inputs. A transition's verb never appears in the
+description is not shown on a ticket. A transition's verb never appears in the
 waiting line.
 
 ### Runs
@@ -273,8 +276,9 @@ and must not be linted; a read failure shows its error in the dialog.
 Shots: `garnish-tickets-detail` (the header with its State, Assignee and
 Owner inputs), `garnish-tickets-detail-read` (the same ticket for a person
 whose `writable` and `moves` are empty, so all three inputs sit at read
-access), `garnish-board-ticket` (the same header in the board's ticket
-dialog), `garnish-ticket-details` and `garnish-ticket-runs-panel`
+access), `garnish-board-ticket` and `garnish-board-ticket-history` (the
+board's ticket dialog with each Activity tab), `garnish-ticket-history`,
+`garnish-ticket-details` and `garnish-ticket-runs-panel`
 (`go run -tags shots ./cmd/widget-shots -filter garnish-ticket`).
 
 ## Designs: the page design view
@@ -290,12 +294,34 @@ this same view beside a design list — a New design button opens
 chat in a sheet beside it — and also shows widget and card designs with
 boards.
 
+## The history
+
+`cards.TicketHistory` lists what happened to the ticket, newest first and its
+creation last, in a Feed `Timeline`:
+
+- **Moves** come from `ticketLog`: "moved it from Queued to Running", and a
+  refused or failed move with the server's message. A runner writes a second
+  row about a move the server already logged; that row is left out.
+- **Edits** by people come from `auditEvents`, with the old and new value
+  when both are short ("changed Priority from medium to high").
+- **Updates** by programs are read without the row before and after, because
+  each carries the whole ticket. Those within ten seconds of a move belong
+  to it; the rest read "updated it", with a count for a run of them.
+- **Created** is always the last entry. When nothing listed explains the
+  ticket's `updatedAt`, the first entry is "Updated" at that time.
+
+Only a system administrator may read `auditEvents`. Everybody else sees the
+creation, the moves the server lets them read, and that "Updated" entry. More
+than twelve entries fold to the newest ten and the creation until "Show all
+history". Nothing is read until the History tab is opened; from then on the card
+subscribes to the shown ticket and reads again a second after a change.
+
 ## The thread
 
 The thread section hosts `cards.TicketDiscussion`, a glimmer `inputs.Discussion`
 (widget: glimmer `../glimmer/docs/kb/widgets/display/discussion/index.md`) bound to the selected ticket.
 The old chat transcript is gone from this page; the designer's side-panel Chat tab
-hosts `TicketChatPanel`. The "Comments" title stays. A ticket link in that panel's drawer (the tickets
+hosts `TicketChatPanel`. A link to a comment raises the Comments tab. A ticket link in that panel's drawer (the tickets
 the conversation created, `chat-loop.md`) raises this page with the ticket open.
 
 The card and its Discussion do not stretch vertically, and the Discussion is
