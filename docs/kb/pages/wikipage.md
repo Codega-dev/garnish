@@ -39,8 +39,8 @@ co-editing relay, and tells by `Retarget` whether a new token is the same person
 the server says the same when asked who it is). The host then has the person sign in;
 their text waits in the tabs. `Update` runs once a frame.
 
-`Find` opens the page's own search by title and address, for a search field of the
-host.
+A host with a header of its own leads into the page with `Find`, the search by title and
+address, `OpenHome` for the front page and `OpenDrafts` for the list of drafts.
 
 ## What the host supplies
 

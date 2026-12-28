@@ -196,3 +196,13 @@ func TestAppLinksAreNotTheWikis(t *testing.T) {
 		t.Errorf("active %q, notice %q, opened %q", r.p.active, r.notice(), opened)
 	}
 }
+
+// A host has a way to the front page and to the drafts, for its own header.
+func TestAHostOpensHomeAndDrafts(t *testing.T) {
+	r := open(t, setup{})
+	r.page("/guides/setup.md")
+	r.p.OpenHome()
+	r.showing("/_index.md")
+	r.p.OpenDrafts()
+	r.until("the drafts", func() bool { return r.isOpen("wiki-drafts-dialog") && len(r.rows("wiki-drafts-list")) > 0 })
+}

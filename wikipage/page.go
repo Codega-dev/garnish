@@ -630,6 +630,9 @@ func (p *Page) openHome() {
 	})
 }
 
+// OpenHome goes to the wiki's front page, in the draft shown if there is one.
+func (p *Page) OpenHome() { p.OpenHref("/") }
+
 // openPath opens a page in a tab, at a heading when anchor names one.
 func (p *Page) openPath(pagePath, anchor string) {
 	p.leavePage()
