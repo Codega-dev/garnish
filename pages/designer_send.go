@@ -66,7 +66,7 @@ func (d *Designer) showSendRow() {
 		d.hideSendRow()
 		return
 	}
-	if _, _, ok := linkTarget(d.canvas.Path); !ok {
+	if _, _, ok := d.linkTarget(d.canvas.Path); !ok {
 		d.hideSendRow()
 		return
 	}
@@ -119,14 +119,10 @@ func (d *Designer) sendToolChanged(idx int) {
 
 // activeFileNotes returns the FileNotes of the active canvas tab.
 func (d *Designer) activeFileNotes() *cards.FileNotes {
-	if d.canvas == nil || d.canvasTabs == nil {
+	if d.canvas == nil {
 		return nil
 	}
-	idx := d.canvasTabs.Active()
-	if idx < 0 {
-		return nil
-	}
-	return d.fileNotes[idx]
+	return d.fileNotes[d.canvas]
 }
 
 // fileNotesVisible reports whether the active file tab has an open
@@ -157,23 +153,18 @@ func (d *Designer) refreshFileNotes() {
 // it around the canvas overlay when the tab first shows a linkable
 // file.
 func (d *Designer) ensureFileNotes() *cards.FileNotes {
-	if d.canvas == nil || d.canvasTabs == nil {
+	if d.canvas == nil {
 		return nil
 	}
-	idx := d.canvasTabs.Active()
-	if idx < 0 {
-		return nil
-	}
-	if fn, ok := d.fileNotes[idx]; ok && fn != nil {
+	if fn := d.fileNotes[d.canvas]; fn != nil {
 		return fn
 	}
-	repo, file, ok := linkTarget(d.canvas.Path)
-	_ = repo
+	_, file, ok := d.linkTarget(d.canvas.Path)
 	if !ok {
 		return nil
 	}
 	if d.fileNotes == nil {
-		d.fileNotes = map[int]*cards.FileNotes{}
+		d.fileNotes = map[*widgets.Canvas]*cards.FileNotes{}
 	}
 	fn := cards.NewFileNotes(file, d.canvas.Overlay())
 	fn.SetPoster(cards.LiveAnnotationPoster())
@@ -184,7 +175,7 @@ func (d *Designer) ensureFileNotes() *cards.FileNotes {
 		})
 	})
 	d.bindCanvasOverlayHandlers(fn)
-	d.fileNotes[idx] = fn
+	d.fileNotes[d.canvas] = fn
 	return fn
 }
 
@@ -252,28 +243,51 @@ func (d *Designer) loadFileNotesBundle(ticketID string) {
 	}()
 }
 
-// sendForRound sends the round for the active file tab. Everything
-// runs off the UI thread and lands through postUI, with stale results
-// (another tab active, another design) dropped, as the design cards do:
-// an open note box closes by the close rule first and the save is waited
-// on off the UI thread; a dirty canvas is saved off the UI thread
-// through the same saveDoc the Designer's save path uses; the picture is
-// rendered off the UI thread from a fresh materialisation; then
-// ReviseFile runs with the text, the saved file's text and the picture.
+// sendForRound sends the round for the active file tab. An open note box closes by the
+// close rule first, and its save is waited for off the UI thread. Then sendTab goes on.
 func (d *Designer) sendForRound() {
-	fn := d.activeFileNotes()
-	if fn == nil || d.canvas == nil {
+	fn, c := d.activeFileNotes(), d.canvas
+	if fn == nil || !fn.IsReview() {
 		return
 	}
-	if _, _, ok := linkTarget(d.canvas.Path); !ok {
+	if _, _, ok := d.linkTarget(c.Path); !ok {
 		return
 	}
-	if !fn.IsReview() {
+	ticketID := fn.TicketID()
+	if open, _ := fn.NoteOpen(); open {
+		if saved := fn.CloseNoteSave(); saved != nil {
+			go func() {
+				<-saved
+				d.postUI(func() { d.sendTab(c, fn, ticketID) })
+			}()
+			return
+		}
+	}
+	d.sendTab(c, fn, ticketID)
+}
+
+// sendTab saves c as Save does and sends what is in its file then, with the picture of the
+// same page. A save that is refused sends nothing. What comes back for a tab or a design
+// that is not in front any more is dropped.
+func (d *Designer) sendTab(c *widgets.Canvas, fn *cards.FileNotes, ticketID string) {
+	inFront := func() bool {
+		return d.canvas == c && d.activeFileNotes() == fn && fn.TicketID() == ticketID
+	}
+	failed := func(what string, err error) {
+		d.statusChanged.Publish(notify.Note{Topic: "send", Kind: notify.Error, Text: what + " failed: " + err.Error()})
+	}
+	if !inFront() {
 		return
 	}
-	c := d.canvas
-	path := c.Path
-	if path == "" {
+	if d.tabUnsaved(c) {
+		if err := d.saveCanvasAt(d.canvasIndex(c)); err != nil {
+			failed("saving the file", err)
+			return
+		}
+	}
+	source, err := os.ReadFile(c.Path)
+	if err != nil {
+		failed("sending", err)
 		return
 	}
 	_, _, textIn, _ := d.sendRow()
@@ -281,73 +295,29 @@ func (d *Designer) sendForRound() {
 	if textIn != nil {
 		text = textIn.Text()
 	}
-	ticketID := fn.TicketID()
-	dirty := c.IsDirty()
-	doc := c.Doc()
-	registry := c.Registry()
-	var saveDone <-chan struct{}
-	if open, _ := fn.NoteOpen(); open {
-		saveDone = fn.CloseNoteSave()
+	var strokes []inputs.Stroke
+	if fn.Overlay() != nil {
+		strokes = fn.Overlay().Strokes()
 	}
+	doc, registry := c.Doc().Clone(), c.Registry() // the person may go on editing
 	go func() {
-		if saveDone != nil {
-			<-saveDone
-		}
-		if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
-			return
-		}
-		if dirty {
-			if err := saveDoc(path, doc, registry); err != nil {
-				d.postUI(func() {
-					if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
-						return
-					}
-					d.statusChanged.Publish(notify.Note{Topic: "send", Kind: notify.Error, Text: "saving the file failed: " + err.Error()})
-				})
-				return
-			}
-			d.postUI(func() {
-				if d.canvas != c {
-					return
-				}
-				c.MarkSaved()
-				d.refreshCanvasDirtyTab(d.canvasTabs.Active())
-			})
-		}
-		source, err := os.ReadFile(path)
-		if err != nil {
-			d.postUI(func() {
-				if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
-					return
-				}
-				d.statusChanged.Publish(notify.Note{Topic: "send", Kind: notify.Error, Text: "sending failed: " + err.Error()})
-			})
-			return
-		}
-		var strokes []inputs.Stroke
-		if fn != nil && fn.Overlay() != nil {
-			strokes = fn.Overlay().Strokes()
-		}
 		picture := widgets.RenderSendPicture(doc, registry, strokes)
-		state, err := d.sendClientOrLive().ReviseFile(context.Background(), ticketID, text, string(source), picture)
+		_, err := d.sendClientOrLive().ReviseFile(context.Background(), ticketID, text, string(source), picture)
 		d.postUI(func() {
-			if d.canvas != c || d.activeFileNotes() != fn || fn.TicketID() != ticketID {
+			if !inFront() {
 				return
 			}
 			if err != nil {
-				d.statusChanged.Publish(notify.Note{Topic: "send", Kind: notify.Error, Text: "sending failed: " + err.Error()})
+				failed("sending", err)
 				return
 			}
-			_ = state
 			if textIn != nil {
 				textIn.SetText("")
 			}
 			// The round is running: the overlay paints ReadOnly at
 			// once, marks still painted, until the lookup reports
 			// review again and the bundle is reloaded.
-			if fn != nil {
-				fn.SetDesign(ticketID, "designing")
-			}
+			fn.SetDesign(ticketID, "designing")
 			d.hideSendRow()
 			d.refreshFileLinkBar()
 		})

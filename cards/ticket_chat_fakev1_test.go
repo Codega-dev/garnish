@@ -44,6 +44,9 @@ type fakeV1 struct {
 	// stored is the conversation the GraphQL thread load answers for.
 	stored fakeStored
 
+	// approvals records mci.chat.approve bodies.
+	approvals []map[string]any
+
 	// uploads records the presigned-PUT bytes the files flow received.
 	uploads   []uploadedFile
 	uploadSeq int
@@ -78,18 +81,22 @@ type fakeStored struct {
 }
 
 type fakeComment struct {
-	ID, Body, CreatedAt string
+	ID, Body, Resolution, CreatedAt string
 }
 
 type fakeTurn struct {
-	ID, CommentID string
-	Turn          int
-	Role, Status  string
-	ToolCalls     string // JSON, or ""
-	ToolCallID    string
-	ToolName      string
-	ToolOutput    string
-	ToolOutcome   string
+	ID, CommentID   string
+	Turn            int
+	Role, Status    string
+	ToolCalls       string // JSON, or ""
+	ToolCallID      string
+	ToolName        string
+	ToolOutput      string
+	ToolOutcome     string
+	ProposalID      string
+	ProposalName    string
+	ProposalSummary string
+	ProposalDetail  string
 }
 
 func newFakeV1(t *testing.T) *fakeV1 {
@@ -248,6 +255,13 @@ func (f *fakeV1) plugin(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{}`)
 	case "/plugin/chat.models":
 		_, _ = io.WriteString(w, `{"tiers":["strong"]}`)
+	case "/plugin/mci.chat.approve":
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.approvals = append(f.approvals, body)
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, `{}`)
 	default:
 		_, _ = io.WriteString(w, `{}`)
 	}
@@ -268,7 +282,7 @@ func (f *fakeV1) graphql(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(req.Query, "ticketComments") && !strings.Contains(req.Query, "mutation"):
 		var rows []string
 		for _, c := range stored.Comments {
-			rows = append(rows, fmt.Sprintf(`{"id":%q,"body":%q,"createdAt":%q}`, c.ID, c.Body, c.CreatedAt))
+			rows = append(rows, fmt.Sprintf(`{"id":%q,"body":%q,"resolution":%q,"createdAt":%q}`, c.ID, c.Body, c.Resolution, c.CreatedAt))
 		}
 		_, _ = io.WriteString(w, `{"data":{"ticketComments":[`+strings.Join(rows, ",")+`]}}`)
 	case strings.Contains(req.Query, "ticketCommentTurns"):
@@ -278,8 +292,8 @@ func (f *fakeV1) graphql(w http.ResponseWriter, r *http.Request) {
 			if t.ToolCalls != "" {
 				tc = t.ToolCalls
 			}
-			rows = append(rows, fmt.Sprintf(`{"id":%q,"commentId":%q,"turn":%d,"role":%q,"status":%q,"toolCalls":%s,"toolCallId":%q,"toolName":%q,"toolOutput":%q,"toolOutcome":%q}`,
-				t.ID, t.CommentID, t.Turn, t.Role, t.Status, tc, t.ToolCallID, t.ToolName, t.ToolOutput, t.ToolOutcome))
+			rows = append(rows, fmt.Sprintf(`{"id":%q,"commentId":%q,"turn":%d,"role":%q,"status":%q,"toolCalls":%s,"toolCallId":%q,"toolName":%q,"toolOutput":%q,"toolOutcome":%q,"proposalId":%q,"proposalName":%q,"proposalSummary":%q,"proposalDetail":%q}`,
+				t.ID, t.CommentID, t.Turn, t.Role, t.Status, tc, t.ToolCallID, t.ToolName, t.ToolOutput, t.ToolOutcome, t.ProposalID, t.ProposalName, t.ProposalSummary, t.ProposalDetail))
 		}
 		_, _ = io.WriteString(w, `{"data":{"ticketCommentTurns":[`+strings.Join(rows, ",")+`]}}`)
 	case strings.Contains(req.Query, "requestUploadFiles"):
@@ -327,8 +341,6 @@ func fakeV1Panel(t *testing.T, id string, f *fakeV1) *TicketChatPanel {
 	t.Helper()
 	p := NewTicketChatPanel(id)
 	t.Cleanup(p.Close)
-	present := false
-	p.presenceOverride = &present
 	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, []string, error) {
 		return []inputs.ChatModel{
 			{ID: "m1", Label: "M One", Efforts: []string{"low", "high"}, DefaultEffort: "high"},
@@ -343,7 +355,6 @@ func fakeV1Panel(t *testing.T, id string, f *fakeV1) *TicketChatPanel {
 	}
 	p.SetEndpointURL(f.server.URL + "/query")
 	p.SetAPIToken("tok")
-	p.refreshPresenceAsync()
 	p.refreshBuiltinModelsAsync()
 	p.Update()
 	return p

@@ -155,6 +155,7 @@ test exists, so a new gate cannot be left out of the registry or this index.
 | package docs | `TestEveryGarnishPackageHasADocInvariant` | every garnish package has a `doc.go` with an `**invariant:**` line |
 | binary invariants | `TestEveryCmdPackageStatesAnInvariant` | every `cmd/<name>` binary states an invariant in `main.go` |
 | scan completeness | `TestEveryWidgetBuilderIsScanned` | every widget-building file sits under a scan root or is listed with a reason |
+| glimmer build completeness | `TestEveryWidgetTypeHasAGlimmerBuild` | every widget type in pages/, cards/, chatpanel/, docpage/, wikipage/ or widgets/ has an own Build() in a .glimmer.go of its package, an own Draw, or an exception entry — see [glimmer-build.md](glimmer-build.md) |
 | glimmer round trip | `TestGlimmerFilesRoundTrip` | every `.glimmer.go` file survives a parse and re-emit byte-identically |
 | round trip feature set | `TestRoundTripFixedSetCoversEmitterFeatures` | the fixed round-trip corpus covers the emitter's feature set |
 | browser build deps | `TestBrowserBuildDeps` | the browser build keeps its dependency boundary |

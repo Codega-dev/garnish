@@ -3,6 +3,7 @@ package gql
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -74,6 +75,24 @@ func TestPluginCall_SurfacesErrorBody(t *testing.T) {
 	_, err := c.PluginCall(context.Background(), "search.query", nil)
 	if err == nil || !strings.Contains(err.Error(), "502") || !strings.Contains(err.Error(), "embedder down") {
 		t.Errorf("err = %v, want status + body", err)
+	}
+}
+
+// A caller can branch on the plugin's own refusal code.
+func TestPluginCall_TypedRefusal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"code":"NOT_ALLOWED","message":"no"}`))
+	}))
+	defer srv.Close()
+
+	_, err := New(srv.URL+"/query", "k").PluginCall(context.Background(), "git.ls", nil)
+	var se *PluginStatusError
+	if !errors.As(err, &se) {
+		t.Fatalf("err = %v, want a *PluginStatusError", err)
+	}
+	if se.Handler != "git.ls" || se.Status != 502 || se.Code != "NOT_ALLOWED" || se.Message != "no" {
+		t.Errorf("refusal = %+v", se)
 	}
 }
 

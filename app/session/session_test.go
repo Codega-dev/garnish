@@ -103,10 +103,10 @@ func TestSaveProject_MergesPerProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := Load()
-	if a := got.ForProject(`C:\a`); a != (ProjectState{Tab: 2, Document: `C:\a\one.go`}) {
+	if a := got.ForProject(`C:\a`); !reflect.DeepEqual(a, ProjectState{Tab: 2, Document: `C:\a\one.go`}) {
 		t.Errorf("project A lost: %+v", a)
 	}
-	if b := got.ForProject(`C:\b`); b != (ProjectState{Tab: 5, Document: `C:\b\two.go`}) {
+	if b := got.ForProject(`C:\b`); !reflect.DeepEqual(b, ProjectState{Tab: 5, Document: `C:\b\two.go`}) {
 		t.Errorf("project B lost: %+v", b)
 	}
 	// Top level mirrors the latest project for older builds.
@@ -115,14 +115,91 @@ func TestSaveProject_MergesPerProject(t *testing.T) {
 	}
 }
 
+// Each person has a voice chat of their own in a project, and a tab change keeps them all.
+func TestSetVoiceChat_PerPerson(t *testing.T) {
+	redirectConfig(t)
+	if err := SaveProject("/lab", 1, "/lab/a.go"); err != nil {
+		t.Fatal(err)
+	}
+	for person, ticket := range map[string]string{"ann": "t-ann", "bea": "t-bea"} {
+		if err := SetVoiceChat("/lab", person, ticket); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := SaveProject("/lab", 2, "/lab/b.go"); err != nil {
+		t.Fatal(err)
+	}
+	want := ProjectState{Tab: 2, Document: "/lab/b.go", VoiceChats: map[string]string{"ann": "t-ann", "bea": "t-bea"}}
+	if got := Load().ForProject("/lab"); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if got := Load().ForProject("/other").VoiceChats["ann"]; got != "" {
+		t.Errorf("another project has %q", got)
+	}
+}
+
+// In the browser everybody's projects are in the same folders, one person at a time.
+func TestSetPerson_KeepsPlacesApart(t *testing.T) {
+	redirectConfig(t)
+	t.Cleanup(func() { SetPerson("", "") })
+	const lab, doc = "/repo/lab", "/repo/lab/pages/secret.go"
+	at := func(person string) ProjectState {
+		SetPerson("/repo", person)
+		return Load().ForProject(lab)
+	}
+	save := func(project string, tab int, doc string) {
+		t.Helper()
+		if err := SaveProject(project, tab, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(lab, 7, doc) // by an older version, which does not say whose it is
+	for _, person := range []string{"", "ann", "bea"} {
+		if got := at(person); !reflect.DeepEqual(got, ProjectState{}) {
+			t.Errorf("%q gets %+v", person, got)
+		}
+	}
+	at("ann")
+	save(lab, 2, doc)
+	if err := SetVoiceChat(lab, "ann", "t-ann"); err != nil {
+		t.Fatal(err)
+	}
+	save("", 1, doc) // before the tab is closed with its project
+	at("")
+	save(lab, 5, doc)
+	if err := SetVoiceChat(lab, "ann", "t-nobody"); err != nil {
+		t.Fatal(err)
+	}
+	if got := at("bea"); !reflect.DeepEqual(got, ProjectState{}) {
+		t.Errorf("bea gets %+v", got)
+	}
+	if s := Load(); s.Document != "" || s.Project != "" || s.ForProject("").Document != "" {
+		t.Errorf("anybody gets %+v", s)
+	}
+	save(lab, 3, "")
+	want := ProjectState{Tab: 2, Document: doc, VoiceChats: map[string]string{"ann": "t-ann"}}
+	if got := at("ann"); !reflect.DeepEqual(got, want) {
+		t.Errorf("ann gets %+v, want %+v", got, want)
+	}
+	save("/repository/lab", 4, "/repository/lab/a.go") // another folder
+	if got := Load().ForProject("/repository/lab"); got.Tab != 4 || got.Document == "" || Load().Project != "/repository/lab" {
+		t.Errorf("elsewhere: %+v", got)
+	}
+}
+
 // Files written before per-project state fall back to the top level.
 func TestForProject_LegacyFallback(t *testing.T) {
 	s := State{Tab: 1, Document: "x.go"}
-	if got := s.ForProject(`C:\new`); got != (ProjectState{Tab: 1, Document: "x.go"}) {
+	if got := s.ForProject(`C:\new`); !reflect.DeepEqual(got, ProjectState{Tab: 1, Document: "x.go"}) {
 		t.Fatalf("legacy fallback: got %+v", got)
 	}
-	if got := (State{}).ForProject(""); got != (ProjectState{}) {
+	if got := (State{}).ForProject(""); !reflect.DeepEqual(got, ProjectState{}) {
 		t.Fatalf("zero state: got %+v", got)
+	}
+	// In a file that has entries, the top level is another project's.
+	s.Projects = map[string]ProjectState{`C:\a`: {Tab: 1, Document: "x.go"}}
+	if got := s.ForProject(`C:\new`); !reflect.DeepEqual(got, ProjectState{}) {
+		t.Fatalf("a project that was never open: got %+v", got)
 	}
 }
 

@@ -211,3 +211,53 @@ func TestNativeSaveLoadUnchanged(t *testing.T) {
 		t.Errorf("native ViewDirs = %v, want the seeded entry", got.ViewDirs)
 	}
 }
+
+// A loaded web page has one key. What other pages store does not change that, and it does
+// not store its own one over theirs.
+func TestPinnedKey(t *testing.T) {
+	isolateSettingsDir(t)
+	store := func(key, other string) {
+		t.Helper()
+		if err := Save(Settings{ServerURL: "http://x.example/query", APIKey: key, ClaimletURL: other}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is := func(when, key string, replaced bool) {
+		t.Helper()
+		if got := Load().APIKey; got != "ann" || stored().APIKey != key || KeyReplaced() != replaced {
+			t.Errorf("%s: the page has %q, stored is %q, replaced %v", when, got, stored().APIKey, KeyReplaced())
+		}
+	}
+	store("ann", "")
+	unpin := PinKey("ann")
+	defer func() { unpin() }()
+	is("at first", "ann", false)
+	store("ann", "http://y.example")
+	is("another setting", "ann", false)
+
+	unpin()
+	store("bea", "")
+	unpin = PinKey("ann")
+	is("another tab", "bea", true)
+	store("ann", "http://y.example")
+	is("another setting", "bea", true)
+	if stored().ClaimletURL != "http://y.example" {
+		t.Error("the other setting is not stored")
+	}
+	store("", "")
+	is("the end of ann's key", "bea", true)
+	store("cleo", "")
+	is("a sign-in here", "cleo", true)
+
+	unpin()
+	store("ann", "")
+	unpin = PinKey("ann")
+	store("", "")
+	is("the end of the page's own key", "", true)
+	store("ann", "http://y.example") // no other setting brings it back
+	is("another setting", "", true)
+	unpin()
+	if KeyReplaced() || Load().APIKey != "" {
+		t.Error("without a pinned key Load does not follow")
+	}
+}

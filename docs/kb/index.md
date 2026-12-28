@@ -186,6 +186,14 @@ Read the project README first for what garnish is; then:
   enabling a plugin for a group.
 - **[Project](pages/project.md)** — what a project folder is, how it is
   detected, and what opening one re-roots.
+- **[Projects on the server](pages/server-projects.md)** — how a person opens, saves and
+  publishes a project in the browser build, and what is different there.
+- **[Project sync](pages/project-sync.md)** — the git-like client behind
+  projects in the browser build: base versions, drafts, merges and
+  conflicts, what is held back and why, and what the app must do for it.
+- **[projectfs](pages/projectfs.md)** — the browser build's file system: which folders
+  there are, what is kept in IndexedDB, mounting a person's repository, and what
+  happens where the browser lacks something.
 - **[Files](pages/files.md)** — the explorer and editor tabs over the omni
   Files store, with a comment margin beside prose editors.
 - **[docpage](pages/docpage.md)** — the package behind the Files page, which
@@ -208,6 +216,9 @@ Read the project README first for what garnish is; then:
   memory diagnostic: what it prints, what a healthy window looks like, what
   each memory number means when it is large, and the two shell memory budget
   tests.
+- **[project-e2e](tools/project-e2e.md)** — runs projects in the browser build, and
+  their sync engine, against a real omni server: how to run it, and what to change when
+  a button moves.
 - **[wiki-e2e](tools/wiki-e2e.md)** — runs the wiki pages against a real omni
   server that omni's own test sets up: how to run it, what it goes through, and
   what to do with a fault it finds.

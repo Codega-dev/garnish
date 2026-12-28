@@ -17,7 +17,6 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/dialogs"
-	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/render"
@@ -111,10 +110,6 @@ func (plugins *Plugins) Build() {
 	pluginAboutMsg := inputs.NewLabel("pluginAboutMsg", "")
 	pluginAboutMsg.Typography = theme.UITextStyleTitle
 	pluginTabAbout.AddChild(pluginAboutMsg)
-	Editor1 := editors.NewEditor("Editor1", nil)
-	catalog.ApplyVariant(Editor1, "Editor", "Glimmer Doc")
-	Editor1.SetSource("This is a full **fledge** widget *document with*\n\n- bullet poitns\n\n1. nubmers\n\n- [ ] checkboxes?\n\n| Column 1 | Column 2 |\n| --- | --- |\n| 1 | 2 |")
-	pluginTabAbout.AddChild(Editor1)
 	pluginAboutView := cards.NewGlimmerView("pluginAboutView")
 	pluginTabAbout.AddChild(pluginAboutView)
 	pluginTabs.AddTab("About", pluginTabAbout)

@@ -22,6 +22,8 @@ func Parse(filename string, src []byte) ([]catalog.Variant, error) {
 		return nil, err
 	}
 
+	readQualifiers(file)
+
 	var out []catalog.Variant
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -29,22 +31,27 @@ func Parse(filename string, src []byte) ([]catalog.Variant, error) {
 			continue
 		}
 		for _, stmt := range fn.Body.List {
-			es, ok := stmt.(*ast.ExprStmt)
-			if !ok {
-				continue
+			if lit := registeredLit(stmt); lit != nil {
+				out = append(out, decodeVariant(lit))
 			}
-			call, ok := es.X.(*ast.CallExpr)
-			if !ok || !isSelector(call.Fun, "catalog", "RegisterVariant") || len(call.Args) != 1 {
-				continue
-			}
-			lit, ok := call.Args[0].(*ast.CompositeLit)
-			if !ok {
-				continue
-			}
-			out = append(out, decodeVariant(lit))
 		}
 	}
 	return out, nil
+}
+
+// registeredLit is the literal of a catalog.RegisterVariant(catalog.Variant{…})
+// statement, nil for any other.
+func registeredLit(stmt ast.Stmt) *ast.CompositeLit {
+	es, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return nil
+	}
+	call, ok := es.X.(*ast.CallExpr)
+	if !ok || !isSelector(call.Fun, "catalog", "RegisterVariant") || len(call.Args) != 1 {
+		return nil
+	}
+	lit, _ := call.Args[0].(*ast.CompositeLit)
+	return lit
 }
 
 func decodeVariant(lit *ast.CompositeLit) catalog.Variant {
@@ -55,6 +62,9 @@ func decodeVariant(lit *ast.CompositeLit) catalog.Variant {
 		if kv, ok := elt.(*ast.KeyValueExpr); ok && identName(kv.Key) == "Base" {
 			v.Base = stringLit(kv.Value)
 		}
+	}
+	if w, ok := catalog.Get(v.Base); ok {
+		v.Base = w.Name // as the catalog calls it, when the file has another name of it
 	}
 	for _, elt := range lit.Elts {
 		kv, ok := elt.(*ast.KeyValueExpr)
@@ -244,11 +254,11 @@ func intLit(e ast.Expr) int {
 	if !ok || bl.Kind != token.INT {
 		return 0
 	}
-	n, err := strconv.Atoi(bl.Value)
+	n, err := strconv.ParseInt(bl.Value, 0, 0)
 	if err != nil {
 		return 0
 	}
-	return n
+	return int(n)
 }
 
 // tokenArg reads the string argument of theme.ColorToken("…") / theme.DimToken("…").
@@ -316,8 +326,8 @@ func decodeScalar(e ast.Expr) any {
 				return s
 			}
 		case token.INT:
-			if n, err := strconv.Atoi(x.Value); err == nil {
-				return n
+			if n, err := strconv.ParseInt(x.Value, 0, 0); err == nil {
+				return int(n)
 			}
 		case token.FLOAT:
 			if f, err := strconv.ParseFloat(x.Value, 64); err == nil {

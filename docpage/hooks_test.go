@@ -413,11 +413,19 @@ func TestSaveAllKeepsAnEditTypedMeanwhile(t *testing.T) {
 	}
 	p, _ := pageOver(t, b, Options{})
 	openAndEdit(t, p, "/a.txt")
-	if ok, failed := p.SaveAll(); ok != 0 || failed != 1 {
-		t.Errorf("SaveAll = %d, %d while the batch is out; want it still counted dirty", ok, failed)
+	if ok, failed := p.SaveAll(); ok != 0 || failed != 0 {
+		t.Errorf("SaveAll = %d, %d while the batch is out; want it neither saved nor failed", ok, failed)
+	}
+	ended := false
+	p.WhenSaved(func() { ended = true })
+	if ended {
+		t.Error("the saves have ended while the batch is out")
 	}
 	typeInto(t, p.EditorAt("/a.txt"), "more ")
 	b.done(files.BatchResult{})
+	if !ended {
+		t.Error("nobody is told that the saves have ended")
+	}
 	if !p.EditorAt("/a.txt").IsDirty() {
 		t.Error("the later edit was marked saved")
 	}

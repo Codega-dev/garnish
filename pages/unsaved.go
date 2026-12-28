@@ -2,6 +2,8 @@ package pages
 
 import (
 	"errors"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -24,8 +26,11 @@ import (
 const maxUnsavedListed = 5
 
 // HasUnsavedChanges reports whether any open canvas tab differs from its
-// last saved baseline.
+// last saved baseline, or a folder's variants do (variantsUnsaved).
 func (d *Designer) HasUnsavedChanges() bool {
+	if d.tabs != nil && len(unsavedVariants) > 0 {
+		return true
+	}
 	if d.canvasTabs == nil {
 		return false
 	}
@@ -38,8 +43,35 @@ func (d *Designer) HasUnsavedChanges() bool {
 	return false
 }
 
+// variantsUnsaved reports whether the variants of c's folder, which its tabs share, are
+// others than in their file. On the desktop a change of one marks the tab in front
+// instead, and every save writes all.
+func (d *Designer) variantsUnsaved(c *widgets.Canvas) bool {
+	return d.tabs != nil && slices.Contains(unsavedVariants, folderOf(c))
+}
+
+// tabUnsaved reports whether a save of c would write something new.
+func (d *Designer) tabUnsaved(c *widgets.Canvas) bool { return c.IsDirty() || d.variantsUnsaved(c) }
+
+// closeLoses reports whether edits go with c's tab: its own, or those of its folder's
+// variants when no other tab shows that folder.
+func (d *Designer) closeLoses(c *widgets.Canvas) bool {
+	last := d.variantsUnsaved(c)
+	d.eachCanvas(func(_ int, other *widgets.Canvas) { last = last && (other == c || folderOf(other) != folderOf(c)) })
+	return c.IsDirty() || last
+}
+
+// folderOf is the folder that c's variants are in, "" for a page without a file.
+func folderOf(c *widgets.Canvas) string {
+	if c.Path == "" {
+		return ""
+	}
+	return filepath.Dir(c.Path)
+}
+
 // DirtyCanvasLabels returns the tab labels of every dirty canvas tab, in
-// tab order. Empty when everything is saved.
+// tab order, and then the folders with unsaved variants. Empty when
+// everything is saved.
 func (d *Designer) DirtyCanvasLabels() []string {
 	var out []string
 	if d.canvasTabs == nil {
@@ -49,6 +81,15 @@ func (d *Designer) DirtyCanvasLabels() []string {
 	for i := 0; i < stack.Count(); i++ {
 		if c, _ := stack.PageAt(i).(*widgets.Canvas); c != nil && c.IsDirty() {
 			out = append(out, canvasTabLabel(c.Path))
+		}
+	}
+	if d.tabs != nil {
+		for _, dir := range unsavedVariants {
+			label := "variants"
+			if dir != "" {
+				label += " of " + d.shownPath(dir)
+			}
+			out = append(out, label)
 		}
 	}
 	return out
@@ -65,17 +106,15 @@ func (d *Designer) saveCanvasAt(idx int) error {
 	if c == nil {
 		return errors.New("no canvas at tab")
 	}
-	path := c.Path
-	if path == "" {
-		path = "untitled" + docExt
-		c.Path = path
-		d.canvasTabs.SetTabLabel(idx, canvasTabLabel(path))
+	path, err := d.nameCanvas(c, idx)
+	if err == nil {
+		err = d.writeCanvas(c, path)
 	}
-	if err := saveDoc(path, c.Doc(), d.registry); err != nil {
+	if err != nil {
 		return err
 	}
 	c.MarkSaved()
-	d.refreshCanvasDirtyTab(idx)
+	d.refreshDirtyTabs()
 	return nil
 }
 
@@ -142,10 +181,9 @@ func (s *MainPage) SaveAllForClose() (saved int, failures []string, editorFail i
 
 // ConfirmUnsavedClose shows the window-close prompt: Save and close writes
 // everything then exits via onExit, Discard exits without writing, Cancel
-// keeps the app open. Async editor saves (remote backends) complete after
-// OnSave returns, so when anything is still dirty the dialog waits for the
-// dirty bits to clear and exits then; a failed save leaves the dialog open
-// with the failure spelled out. The Wiki's question follows, in its own page.
+// keeps the app open. Editor saves to a server are answered later, so the
+// dialog waits for that and exits then; a failed save leaves the dialog open
+// with the failure spelled out, and so does an edit made meanwhile. The Wiki's question follows, in its own page.
 func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 	exit := onExit
 	onExit = func() { s.leaveWiki(exit) }
@@ -153,7 +191,7 @@ func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 		onExit()
 		return
 	}
-	s.unsavedCloseUnsubAll()
+	s.unsavedCloseRound++
 	s.unsavedCloseOnExit = onExit
 	dlg, _ := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog)
 	body, _ := core.FindByID(s, "unsaved-close-confirm-body").(*inputs.Label)
@@ -165,20 +203,10 @@ func (s *MainPage) ConfirmUnsavedClose(onExit func()) {
 	}
 }
 
-// unsavedCloseUnsubAll drops the dirty-editor subscriptions the save path
-// of the unsaved-close confirm installed, and clears them.
-func (s *MainPage) unsavedCloseUnsubAll() {
-	for _, unsub := range s.unsavedCloseUnsubs {
-		unsub()
-	}
-	s.unsavedCloseUnsubs = nil
-}
-
 // unsavedCloseCancel closes the declared unsaved-close confirm, clearing
-// the pending exit and dirty subscriptions.
+// the pending exit.
 func (s *MainPage) unsavedCloseCancel() {
 	s.unsavedCloseOnExit = nil
-	s.unsavedCloseUnsubAll()
 	if dlg, _ := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
 	}
@@ -189,7 +217,6 @@ func (s *MainPage) unsavedCloseCancel() {
 func (s *MainPage) unsavedCloseDiscard() {
 	onExit := s.unsavedCloseOnExit
 	s.unsavedCloseOnExit = nil
-	s.unsavedCloseUnsubAll()
 	if dlg, _ := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
 	}
@@ -199,24 +226,36 @@ func (s *MainPage) unsavedCloseDiscard() {
 }
 
 // unsavedCloseSave runs the save path of the declared unsaved-close confirm.
+// The answers of a server come later. They count only while the question they
+// were given for is still open: the dialog is reused, so another may have
+// taken its place.
 func (s *MainPage) unsavedCloseSave() {
+	dlg, _ := core.FindByID(s, "unsaved-close-confirm").(*dialogs.Dialog)
 	body, _ := core.FindByID(s, "unsaved-close-confirm-body").(*inputs.Label)
-	saved, failures, editorFail := s.SaveAllForClose()
-	_ = saved
-	if !s.unsavedOutsideWiki() {
-		s.unsavedCloseUnsubAll()
-		s.unsavedCloseExit()
+	if dlg == nil || body == nil {
 		return
 	}
-	if len(failures) > 0 || editorFail > 0 {
-		if body != nil {
+	round := s.unsavedCloseRound
+	saved, failures, editorFail := s.SaveAllForClose()
+	ended := func() {
+		switch {
+		case !dlg.IsOpen() || round != s.unsavedCloseRound: // the person chose something else meanwhile
+		case !s.unsavedOutsideWiki():
+			s.unsavedCloseExit()
+		case len(failures) == 0 && editorFail == 0:
+			body.SetText("These are still not saved: " + summarizeUnsaved(s.UnsavedSummary()) + ". Save before closing?")
+		default:
 			body.SetText("Could not save everything: " +
 				formatSaveAllRollup(saved, failures, editorFail) +
 				". Close anyway with Discard, or Cancel and fix it.")
 		}
+	}
+	if s.filesPage == nil {
+		ended()
 		return
 	}
-	s.unsavedCloseWaitForClean(body)
+	body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
+	s.filesPage.docs.WhenSaved(ended)
 }
 
 // unsavedCloseExit closes the declared unsaved-close confirm and runs the
@@ -232,35 +271,13 @@ func (s *MainPage) unsavedCloseExit() {
 	}
 }
 
-// unsavedCloseWaitForClean waits for async editor saves to finish: when
-// anything is still dirty it watches the dirty editors and exits once all
-// are clean.
-func (s *MainPage) unsavedCloseWaitForClean(body *inputs.Label) {
-	if body != nil {
-		body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
-	}
-	if s.filesPage == nil {
-		return
-	}
-	for _, path := range s.filesPage.docs.DirtyEditorPaths() {
-		ed := s.filesPage.docs.EditorAt(path)
-		s.unsavedCloseUnsubs = append(s.unsavedCloseUnsubs, ed.SubscribeDirtyChanged(func(bool) {
-			if !s.unsavedOutsideWiki() {
-				s.unsavedCloseUnsubAll()
-				s.unsavedCloseExit()
-			} else if body != nil {
-				body.SetText("Saving " + summarizeUnsaved(s.UnsavedSummary()) + "…")
-			}
-		}))
-	}
-}
-
-// confirmCloseCanvasTab prompts for a dirty canvas tab: Save writes the tab
-// then closes it, Discard closes without writing, Cancel keeps the tab.
-func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
-	d.canvasCloseIdx, d.canvasCloseValid = idx, true
+// confirmCloseCanvasTab prompts for the dirty canvas tab c: Save writes the tab
+// then closes it, Discard closes without writing, Cancel keeps the tab. Other tabs
+// may close while it asks, so it looks for c's place when the answer comes.
+func (d *Designer) confirmCloseCanvasTab(c *widgets.Canvas) {
+	d.canvasClosing = c
 	if body, _ := core.FindByID(d, "canvas-close-confirm-body").(*inputs.Label); body != nil {
-		body.SetText("\"" + label + "\" has unsaved changes. Save before closing?")
+		body.SetText("\"" + canvasTabLabel(c.Path) + "\" has unsaved changes. Save before closing?")
 	}
 	if dlg, _ := core.FindByID(d, "canvas-close-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Show(pickerBounds(d))
@@ -270,7 +287,7 @@ func (d *Designer) confirmCloseCanvasTab(idx int, label string) {
 // canvasCloseCancel closes the declared canvas-close confirm, clearing the
 // pending tab.
 func (d *Designer) canvasCloseCancel() {
-	d.canvasCloseValid = false
+	d.canvasClosing = nil
 	if dlg, _ := core.FindByID(d, "canvas-close-confirm").(*dialogs.Dialog); dlg != nil {
 		dlg.Close()
 	}
@@ -279,39 +296,35 @@ func (d *Designer) canvasCloseCancel() {
 // canvasCloseDiscard closes the declared canvas-close confirm and drops the
 // pending tab without writing.
 func (d *Designer) canvasCloseDiscard() {
-	idx, valid := d.canvasCloseIdx, d.canvasCloseValid
-	d.canvasCloseValid = false
-	if dlg, _ := core.FindByID(d, "canvas-close-confirm").(*dialogs.Dialog); dlg != nil {
-		dlg.Close()
+	c := d.canvasClosing
+	d.canvasCloseCancel()
+	if c == nil {
+		return
 	}
-	if valid {
-		d.removeCanvasTab(idx)
+	if d.variantsUnsaved(c) && d.closeLoses(c) {
+		dropVariants(folderOf(c))
 	}
+	d.removeCanvas(c)
 }
 
 // canvasCloseSave writes the pending tab and closes it, or leaves the
 // confirm open with the failure spelled out.
 func (d *Designer) canvasCloseSave() {
-	idx, valid := d.canvasCloseIdx, d.canvasCloseValid
-	if !valid {
+	c := d.canvasClosing
+	if c == nil {
 		return
 	}
-	if err := d.saveCanvasAt(idx); err != nil {
+	if err := d.saveCanvasAt(d.canvasIndex(c)); err != nil {
 		if body, _ := core.FindByID(d, "canvas-close-confirm-body").(*inputs.Label); body != nil {
 			body.SetText("Save failed: " + err.Error())
 		}
 		topic := "save"
-		if d.canvasTabs != nil {
-			if c, ok := d.canvasTabs.Stack().PageAt(idx).(*widgets.Canvas); ok && c.Path != "" {
-				topic = "save:" + c.Path
-			}
+		if c.Path != "" {
+			topic = "save:" + c.Path
 		}
 		d.statusChanged.Publish(notify.Note{Topic: topic, Kind: notify.Error, Text: "Save failed: " + err.Error()})
 		return
 	}
-	d.canvasCloseValid = false
-	if dlg, _ := core.FindByID(d, "canvas-close-confirm").(*dialogs.Dialog); dlg != nil {
-		dlg.Close()
-	}
-	d.removeCanvasTab(idx)
+	d.canvasCloseCancel()
+	d.removeCanvas(c)
 }

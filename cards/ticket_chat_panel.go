@@ -11,7 +11,6 @@ import (
 
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/chatbackend"
-	"example.com/garnish/app/chatclient"
 	"example.com/garnish/app/chatprofiles"
 	"example.com/garnish/app/chattickets"
 	"example.com/garnish/app/mcipresence"
@@ -28,29 +27,14 @@ import (
 	"github.com/ricochet2200/glimmer/menus"
 )
 
-// sessionBackend is the mci chat session surface the panel needs for its
-// unbound mode: Open/Send/Stop/Approve/Compact/List over the shared gql
-// plugin transport. *chatclient.Client satisfies it; tests substitute a
-// fake so session flows stay headless.
-type sessionBackend interface {
-	Open(ctx context.Context, title, executor, model string) (string, error)
-	Send(ctx context.Context, ticketID, text string, attachments []string, scope, skill string) (int, error)
-	Stop(ctx context.Context, ticketID string) error
-	Approve(ctx context.Context, ticketID, proposalID string, allow, remember bool) error
-	Compact(ctx context.Context, ticketID string) error
-	List(ctx context.Context, includeArchived bool) ([]chatclient.Session, error)
-	File(ctx context.Context, ticketID, title, scope, skill string) (string, error)
-	Commands(ctx context.Context) ([]chatclient.CommandOption, error)
-}
-
 // TicketChatPanel is a chat that just works: a hosted glimmer Chat with a
 // permanent composer (plus button, input, send). A host binds a ticket
 // thread through SetRecordID (the same record-binding entry point other
-// cards expose); with no ticket the first send opens a per-user mci chat
-// session and keeps sending there. There is no connection form — the
-// endpoint and token always fall back to app settings. Endpoint and token
-// overrides exist only as API setters (tests, escape hatches), never as
-// inspector props — tokens must never reach saved docs.
+// cards expose); with no ticket the panel runs the built-in
+// omnichat.Service loop. There is no connection form — the endpoint and
+// token always fall back to app settings. Endpoint and token overrides
+// exist only as API setters (tests, escape hatches), never as inspector
+// props — tokens must never reach saved docs.
 //
 // It lives in garnish, not glimmer: endpoints, tokens, and tickets are
 // downstream concepts, and glimmer's Chat stays backend-agnostic.
@@ -118,42 +102,22 @@ type TicketChatPanel struct {
 	endpoint string
 	token    string
 	// ticketID is the bound ticket, or "" when unbound. Thread mode binds
-	// it via SetRecordID; session mode binds the ticket Open returns.
+	// it via SetRecordID.
 	ticketID string
-
-	// sessionMode routes sends through the agent backend instead of posting
-	// plain comments. A host SetRecordID always means thread mode; the
-	// panel enters session mode only by opening its own session.
-	sessionMode bool
-
-	// backend is the mci session client. Nil means the live client over
-	// app settings; tests inject a fake.
-	sessionSvc sessionBackend
 
 	pendingUI chan func()
 
-	src          *ticketchat.TicketChatSource
-	stopWatch    context.CancelFunc
-	header       *gqlsource.RecordSource
-	headerUnsub  func()
-	stopUnsub    func()
-	approveUnsub func()
-	compactUnsub func()
-	exec         *gql.Client
+	src         *ticketchat.TicketChatSource
+	stopWatch   context.CancelFunc
+	header      *gqlsource.RecordSource
+	headerUnsub func()
+	exec        *gql.Client
 
 	// title/desc mirror the header record's latest fetch — the context
 	// Explain summarizes with. Updated on the UI goroutine via Poll.
 	title string
 	desc  string
 
-	// backendSel names the session-mode backend: backendBuiltin (the
-	// default) or backendHarness. "" means builtin — an absent key keeps
-	// today's behavior. Thread mode (a bound ticket) ignores it.
-	backendSel string
-	// harnessLive is the last async mcipresence probe result: whether the
-	// harness option is offered. Tests override it with presenceOverride.
-	harnessLive      bool
-	presenceOverride *bool
 	// builtinModels caches the last model list for the picker;
 	// builtinTiers is the seats the last tiers read listed; nil before
 	// any read. A profile with a tier is in force only while they
@@ -185,9 +149,6 @@ type TicketChatPanel struct {
 	builtinConfigFn func(endpoint, token string) omnichat.Config
 	// builtinSvc is the cached built-in service bound via SetService.
 	builtinSvc inputs.ChatService
-	// approveSeq is kept for the approval ids the service's approver
-	// path may mint.
-	approveSeq int64
 	// typeFetchOnce fires the lazy Model fetch on first composer input.
 	typeFetchOnce sync.Once
 
@@ -254,8 +215,7 @@ func NewTicketChatPanel(id string) *TicketChatPanel {
 	})
 
 	p.chat.SubscribeSend(p.routeSend)
-	p.rewireForBackend()
-	p.refreshPresenceAsync()
+	p.ensureBuiltin()
 	// The Model dropdown fills on first composer activity, not at
 	// construction: building the panel must not phone the chat plugin —
 	// shell startup with no one typing starts no handler call.
@@ -357,7 +317,7 @@ func (p *TicketChatPanel) SetActionRegistry(reg *action.Registry) {
 // SetProfile names the chat profile (app/chatprofiles). "" and an
 // unknown name mean the assistant profile.
 //
-// It only records the name and rewires the session backend: it never
+// It only records the name and rewires the built-in service: it never
 // phones the chat plugin, so a page that sets a profile while it builds
 // starts no network call. Must run on the UI goroutine.
 func (p *TicketChatPanel) SetProfile(name string) {
@@ -368,9 +328,8 @@ func (p *TicketChatPanel) SetProfile(name string) {
 	if prof.Name == p.Profile() {
 		return
 	}
-	backend := p.currentBackend()
 	p.profile = prof.Name
-	p.rewireForProfile(backend)
+	p.rewireForProfile()
 }
 
 // Profile returns the name of the panel's chat profile: "assistant"
@@ -401,7 +360,6 @@ func (p *TicketChatPanel) SetTicketID(id string) { p.ticketID = id }
 // the previous thread down first.
 func (p *TicketChatPanel) SetRecordID(id string) {
 	p.ticketID = id
-	p.sessionMode = false
 	p.Connect()
 }
 
@@ -414,15 +372,6 @@ func (p *TicketChatPanel) TicketID() string { return strings.TrimSpace(p.ticketI
 // Chat returns the hosted transcript for hosts that need it (tests,
 // programmatic sends).
 func (p *TicketChatPanel) Chat() *inputs.Chat { return p.chat }
-
-// backend returns the mci session client: the injected fake in tests, the
-// live client over app settings in production.
-func (p *TicketChatPanel) backend() sessionBackend {
-	if p.sessionSvc != nil {
-		return p.sessionSvc
-	}
-	return chatclient.New(gql.ClientFromAppSettings())
-}
 
 // resolveEndpointToken resolves the thread endpoint and token (blank → app
 // settings), normalizing the URL.
@@ -440,8 +389,7 @@ func (p *TicketChatPanel) resolveEndpointToken() (endpoint, token string) {
 
 // Connect (re)binds the panel's ticket thread: tears down any previous
 // source and binds the TicketID thread for plain-comment sends. Safe to
-// call repeatedly; a blank ticket unbinds. Session mode never calls this —
-// it binds through bindSession instead.
+// call repeatedly; a blank ticket unbinds.
 func (p *TicketChatPanel) Connect() {
 	p.teardown()
 	endpoint, token := p.resolveEndpointToken()
@@ -455,7 +403,7 @@ func (p *TicketChatPanel) Connect() {
 		p.chat.Clear()
 		p.chat.SetPlaceholder(p.sessionPlaceholder())
 		p.chat.SetSource(nil)
-		p.rewireForBackend()
+		p.ensureBuiltin()
 		return
 	}
 	// Thread mode renders the ticket thread, never the built-in service:
@@ -490,10 +438,6 @@ func (p *TicketChatPanel) Connect() {
 	p.chat.SetSource(src)
 	p.chat.SetPlaceholder("Ask about this ticket.")
 	p.chat.SetPlusMenu([]menus.MenuItem{{Label: "Explain ticket", OnClick: func() { p.explain() }}})
-	if p.compactUnsub != nil {
-		p.compactUnsub()
-		p.compactUnsub = nil
-	}
 }
 
 // bindHeaderAsync fetches the header record after one background
@@ -573,61 +517,15 @@ func serverTicketsHasDescription(endpoint, token string) bool {
 	return false
 }
 
-// loadCommands fetches the slash table for autocomplete once the user
-// types "/". Failures stay silent — no popup beats a wrong one.
-func (p *TicketChatPanel) loadCommands() {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		cmds, err := p.backend().Commands(ctx)
-		if err != nil {
-			return
-		}
-		items := make([]inputs.CompletionItem, 0, len(cmds))
-		for _, c := range cmds {
-			items = append(items, inputs.CompletionItem{Name: c.Name, Usage: c.Usage})
-		}
-		p.post(func() { p.chat.SetCompletionItems(items) })
-	}()
-}
-
 // routeSend is the single send path, subscribed once at construction.
-// Thread mode (a host SetRecordID, or a SetTicketID preset) posts a plain
-// comment, reviving the thread when torn down; otherwise the turn goes to
-// the per-user agent session (opened on demand). Must run on the UI
-// goroutine.
+// A bound ticket posts a plain comment, reviving the thread when torn
+// down; an unbound panel sends through the built-in ChatService, which
+// the Chat publishes to itself. Must run on the UI goroutine.
 func (p *TicketChatPanel) routeSend(sub inputs.ChatSubmission) {
-	// Session mode always routes through the agent backend (reopening
-	// when torn down); otherwise a bound ticket posts a plain comment
-	// (reviving the thread when torn down), and a fresh panel opens a
-	// per-user session on the first send.
-	if p.sessionMode {
-		if p.src == nil || p.TicketID() == "" {
-			p.submitSession(sub)
-			return
-		}
-		text := strings.TrimSpace(sub.Text)
-		refs := sessionAttachmentRefs(sub.Attachments)
-		if text == "" && len(refs) == 0 {
-			return
-		}
-		p.sendToSession(text, refs)
-		return
-	}
 	if p.TicketID() == "" {
-		p.submitSession(sub)
 		return
 	}
 	p.send(p.exec, sub.Text)
-}
-
-// setSessionMenu installs the unbound panel's plus menu: the actions that
-// work with no ticket bound. Thread mode replaces it with Explain on bind.
-func (p *TicketChatPanel) setSessionMenu() {
-	p.chat.SetPlusMenu([]menus.MenuItem{
-		{Label: "Commands…", OnClick: func() { p.chat.SetComposerText("/") }},
-		{Label: "File as ticket", OnClick: p.fileAsTicket},
-	})
 }
 
 // send posts text as a ticket comment. Must run on the UI goroutine; the
@@ -783,274 +681,6 @@ func (p *TicketChatPanel) explain() {
 	}()
 }
 
-// submitSession sends sub through the per-user agent session, opening it on
-// demand. The user echo arrives through the thread subscription — never
-// appended locally — mirroring the Assistant page. Must run on the UI
-// goroutine; network runs off it.
-//
-// This is the harness path: built-in sends travel the ChatService bound by
-// ensureBuiltin and never publish through Send, so they never reach here.
-func (p *TicketChatPanel) submitSession(sub inputs.ChatSubmission) {
-	text := strings.TrimSpace(sub.Text)
-	refs := sessionAttachmentRefs(sub.Attachments)
-	if text == "" && len(refs) == 0 {
-		return
-	}
-	endpoint, token := p.resolveEndpointToken()
-	if endpoint == "" {
-		p.chat.AppendMessage(inputs.ChatRoleSystem, "No server URL — set serverURL in app settings.")
-		return
-	}
-	if token == "" && !gql.IsLoopback(endpoint) {
-		p.chat.AppendMessage(inputs.ChatRoleSystem, "Sign in to chat — open app settings and connect your account.")
-		return
-	}
-	p.chat.SetBusy(true)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		id, err := p.backend().Open(ctx, "Chat", "", "")
-		if err != nil {
-			p.post(func() {
-				p.chat.AppendMessage(inputs.ChatRoleSystem, "Open session failed: "+err.Error())
-				p.chat.SetBusy(false)
-			})
-			return
-		}
-		p.post(func() { p.bindSession(id) })
-		p.post(func() { p.sendToSession(text, refs) })
-	}()
-}
-
-// sendToSession posts text to the bound agent session and clears busy when
-// the ticket returns to idle. Must run on the UI goroutine.
-func (p *TicketChatPanel) sendToSession(text string, refs []string) {
-	ticketID := p.TicketID()
-	if ticketID == "" {
-		return
-	}
-	p.chat.SetBusy(true)
-	every, limit := trackIdleInterval, trackIdleTimeout
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_, err := p.backend().Send(ctx, ticketID, text, refs, "general", "build")
-		if err != nil {
-			p.post(func() {
-				p.chat.AppendMessage(inputs.ChatRoleSystem, "Send failed: "+err.Error())
-				p.chat.SetBusy(false)
-			})
-			return
-		}
-		p.trackIdle(ticketID, every, limit)
-	}()
-}
-
-// trackIdleInterval is the session-state poll cadence and
-// trackIdleTimeout bounds one turn's busy state. Vars (not consts) so
-// tests can compress time; production keeps the patient values. Read them on
-// the UI goroutine and hand them to the workers, which outlive a test.
-var (
-	trackIdleInterval = 500 * time.Millisecond
-	trackIdleTimeout  = 5 * time.Minute
-)
-
-// trackIdle clears busy when the session ticket returns to idle, polling
-// the session list. Consecutive list failures clear busy with a system
-// line instead of spinning until the context times out: a dead server
-// must never hold the progress wheel. The timeout itself also clears
-// busy with a note — a turn blocked longer than that (e.g. waiting on an
-// approval) must not pin the wheel forever; deciding or stopping still
-// resolves the turn server-side. Runs off the UI goroutine; every widget
-// mutation goes through post.
-func (p *TicketChatPanel) trackIdle(ticketID string, every, limit time.Duration) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), limit)
-		defer cancel()
-		ticker := time.NewTicker(every)
-		defer ticker.Stop()
-		failures := 0
-		for {
-			select {
-			case <-ctx.Done():
-				p.post(func() {
-					if p.TicketID() == ticketID {
-						p.chat.AppendMessage(inputs.ChatRoleSystem, "No reply yet — the turn may still be running.")
-						p.chat.SetBusy(false)
-					}
-				})
-				return
-			case <-ticker.C:
-				sessions, err := p.backend().List(ctx, false)
-				if err != nil {
-					failures++
-					if failures >= 6 {
-						p.post(func() {
-							if p.TicketID() == ticketID {
-								p.chat.AppendMessage(inputs.ChatRoleSystem, "Connection lost while waiting for a reply.")
-								p.chat.SetBusy(false)
-							}
-						})
-						return
-					}
-					continue
-				}
-				failures = 0
-				for _, s := range sessions {
-					if s.TicketID == ticketID && strings.EqualFold(strings.TrimSpace(s.State), "idle") {
-						p.post(func() {
-							if p.TicketID() == ticketID {
-								p.chat.SetBusy(false)
-							}
-						})
-						return
-					}
-				}
-			}
-		}
-	}()
-}
-
-// bindSession binds the opened agent session's thread for rendering and
-// routes future sends through it. Must run on the UI goroutine.
-func (p *TicketChatPanel) bindSession(ticketID string) {
-	// Harness sessions render the ticket thread: the built-in service
-	// stays detached so sends publish through the Send path.
-	p.chat.SetService(nil)
-	p.teardown()
-	endpoint, token := p.resolveEndpointToken()
-	src := ticketchat.New(ticketchat.Config{
-		Endpoint: endpoint,
-		APIKey:   token,
-		TicketID: ticketID,
-	})
-	ctx, stop := context.WithCancel(context.Background())
-	p.stopWatch = stop
-	p.src = src
-	p.exec = gql.New(endpoint, token)
-	p.ticketID = ticketID
-	p.sessionMode = true
-	p.clearTickets()
-	p.chat.SetSource(src)
-	p.watchTicketsOf(src)
-	src.Activate()
-	go src.Watch(ctx)
-	// Session transcripts open with no header: the session title ("Chat")
-	// is a placeholder, not content. Thread binds keep the record header.
-	p.chat.SetPlaceholder(p.sessionPlaceholder())
-	p.setSessionMenu()
-	if p.stopUnsub == nil {
-		p.stopUnsub = p.chat.SubscribeStop(func() {
-			id := p.TicketID()
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				_ = p.backend().Stop(ctx, id)
-			}()
-		})
-	}
-	if p.approveUnsub == nil {
-		p.approveUnsub = p.chat.SubscribeApprovalDecided(func(messageID string, allow bool) {
-			p.approveFromRow(messageID, allow)
-		})
-	}
-	if p.compactUnsub == nil {
-		p.compactUnsub = p.chat.SubscribeCompactRequest(p.compactSession)
-	}
-}
-
-// approveFromRow decides one pending tool proposal from its transcript row:
-// the row's proposal id (Meta, written by the thread source) goes to
-// Approve with remember=false. The verdict arrives through the
-// subscription — the row is never decided locally. Must run on the UI
-// goroutine (it reads the transcript); the Approve call runs off it.
-func (p *TicketChatPanel) approveFromRow(messageID string, allow bool) {
-	ticketID := p.TicketID()
-	if ticketID == "" || !p.sessionMode {
-		return
-	}
-	var proposalID string
-	for _, m := range p.chat.Messages() {
-		if m.ID == messageID {
-			proposalID = m.Meta["proposalId"]
-			break
-		}
-	}
-	if proposalID == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = p.backend().Approve(ctx, ticketID, proposalID, allow, false)
-	}()
-}
-
-// compactSession compacts the active agent session into its description.
-// Must run on the UI goroutine.
-func (p *TicketChatPanel) compactSession() {
-	ticketID := p.TicketID()
-	if ticketID == "" || !p.sessionMode {
-		p.chat.AppendMessage(inputs.ChatRoleSystem, "No session yet — send a message first.")
-		return
-	}
-	p.chat.SetBusy(true)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		err := p.backend().Compact(ctx, ticketID)
-		p.post(func() {
-			if err != nil {
-				p.chat.AppendMessage(inputs.ChatRoleSystem, "Compact failed: "+err.Error())
-			} else {
-				p.chat.AppendMessage(inputs.ChatRoleSystem, "Compacted the session into its description.")
-			}
-			p.chat.SetBusy(false)
-		})
-	}()
-}
-
-// fileAsTicket files the session's conversation as a Task in "open" via
-// the mci.chat.file tool: the server files its stored thread, so the
-// transcript never leaves the client. Tagged general/build. Must run on
-// the UI goroutine; filing runs off it.
-func (p *TicketChatPanel) fileAsTicket() {
-	ticketID := p.TicketID()
-	if ticketID == "" || !p.sessionMode {
-		p.chat.AppendMessage(inputs.ChatRoleSystem, "Nothing to file — chat first.")
-		return
-	}
-	p.chat.SetBusy(true)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		// Success needs no local line: mci posts the filing to the thread
-		// (with the ticket id in data.filed), and the thread is the record.
-		_, err := p.backend().File(ctx, ticketID, "", "general", "build")
-		p.post(func() {
-			if err != nil {
-				p.chat.AppendMessage(inputs.ChatRoleSystem, "Make ticket failed: "+err.Error())
-			}
-			p.chat.SetBusy(false)
-		})
-	}()
-}
-
-// sessionAttachmentRefs converts staged attachments to the server's string
-// refs: the display names. Binary upload is future work; the names keep
-// the turn honest about what rode along instead of silently dropping files.
-func sessionAttachmentRefs(atts []inputs.ChatAttachment) []string {
-	out := make([]string, 0, len(atts))
-	for _, att := range atts {
-		name := strings.TrimSpace(att.Name)
-		if name == "" {
-			name = "attachment"
-		}
-		out = append(out, name)
-	}
-	return out
-}
-
 // Close tears the live binding down and unbinds the transcript — the
 // teardown half of Connect, for hosts that retire the panel (page
 // teardown) and for tests. Safe with nothing bound.
@@ -1060,12 +690,13 @@ func (p *TicketChatPanel) Close() {
 }
 
 // teardown drops the live binding: subscription ctx, source, header, Chat
-// attachment, the stop/approval/compact subscriptions session mode
-// installed, the ticket strip's watch of the source, and the busy state — a repointed or closed panel must never
-// inherit a spinning wheel with no tracker left to clear it; the next
-// send re-arms busy itself. Idempotent; safe with nothing bound. The send
-// subscription is permanent (subscribed once at construction), so
-// repoints never double-post.
+// attachment, the stop/compact subscriptions session mode installed, the
+// ticket strip's watch of the source, and the busy state — a repointed
+// or closed panel must never inherit a spinning wheel with no tracker
+// left to clear it; the next send re-arms busy itself. Idempotent; safe
+// with nothing bound. The send and approval subscriptions are permanent
+// wires from Build(), so repoints never double-post and decisions keep
+// reaching onApprovalDecided (which ignores thread mode).
 func (p *TicketChatPanel) teardown() {
 	if p.stopWatch != nil {
 		p.stopWatch()
@@ -1079,18 +710,6 @@ func (p *TicketChatPanel) teardown() {
 		p.headerUnsub()
 		p.headerUnsub = nil
 	}
-	if p.stopUnsub != nil {
-		p.stopUnsub()
-		p.stopUnsub = nil
-	}
-	if p.approveUnsub != nil {
-		p.approveUnsub()
-		p.approveUnsub = nil
-	}
-	if p.compactUnsub != nil {
-		p.compactUnsub()
-		p.compactUnsub = nil
-	}
 	if p.ticketsSrcUnsub != nil {
 		p.ticketsSrcUnsub()
 		p.ticketsSrcUnsub = nil
@@ -1098,7 +717,6 @@ func (p *TicketChatPanel) teardown() {
 	p.ticketsChangedAt = time.Time{}
 	p.header = nil
 	p.title, p.desc = "", ""
-	p.sessionMode = false
 	p.pendingFailedPost = ""
 	p.chat.SetBusy(false)
 }

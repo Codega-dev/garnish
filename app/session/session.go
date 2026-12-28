@@ -13,12 +13,18 @@
 // **invariant:** Load never fails — a missing, unreadable, or partial file
 // yields a zero-value State, which restores as "no document, first
 // destination".
+//
+// **invariant:** places in a folder that several people have one after another
+// ([SetPerson]) are each person's own: nobody gets the tab or the document of
+// whoever was signed in before.
 package session
 
 import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 
 	"example.com/garnish/app/userconfig"
 )
@@ -49,25 +55,64 @@ type ProjectState struct {
 	// Document is the absolute path of the active document, empty when
 	// none was open.
 	Document string `json:"document"`
-	// VoiceChat is the mci chat session ticket id that holds this project's
-	// voice-command history, empty until the first voice command opens one.
-	// Absent in older files, which restore as "no session yet".
-	VoiceChat string `json:"voiceChat,omitempty"`
+	// VoiceChats holds, by the id of the person, the mci chat session ticket
+	// id with their voice-command history in this project, none until their
+	// first voice command opens one. Older files have a voiceChat, which does
+	// not say whose it is, so nobody gets it.
+	VoiceChats map[string]string `json:"voiceChats,omitempty"`
+}
+
+// shared is the folder that holds one person's projects at a time, and whose
+// they are now.
+var shared struct {
+	mu           sync.Mutex
+	root, person string
+}
+
+// SetPerson says that the projects below the folder root are those of the
+// person with that id from now on: their places are kept apart from other
+// people's in the same folders. With "" for person nobody is there, and places
+// below root are neither recorded nor given out.
+func SetPerson(root, person string) {
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	shared.root, shared.person = root, person
+}
+
+// ownerOf reports whether path is below the folder that people share, and whose
+// it is now, "" for nobody's.
+func ownerOf(path string) (person string, isShared bool) {
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	if shared.root == "" || path != shared.root && !strings.HasPrefix(path, shared.root+string(filepath.Separator)) {
+		return "", false
+	}
+	return shared.person, true
 }
 
 // projectKey maps a project root to its Projects entry. The no-project
-// state shares the "default" entry rather than an empty key.
-func projectKey(project string) string {
-	if project == "" {
-		return "default"
+// state shares the "default" entry rather than an empty key. A project that is
+// nobody's has none (false).
+func projectKey(project string) (key string, ok bool) {
+	if person, isShared := ownerOf(project); isShared {
+		return person + " " + project, person != ""
 	}
-	return project
+	if project == "" {
+		return "default", true
+	}
+	return project, true
 }
 
 // ForProject returns the place-marker for project, falling back to the
-// top-level fields for files written before per-project state existed.
+// top-level fields for files written before per-project state existed. In a
+// newer file those are another project's, and a project without an entry has
+// no place yet. The same goes for a project that people share.
 func (s State) ForProject(project string) ProjectState {
-	if ps, ok := s.Projects[projectKey(project)]; ok {
+	key, ok := projectKey(project)
+	if !ok {
+		return ProjectState{}
+	}
+	if ps, ok := s.Projects[key]; ok || len(s.Projects) > 0 || key != project && project != "" {
 		return ps
 	}
 	return ProjectState{Tab: s.Tab, Document: s.Document}
@@ -123,31 +168,42 @@ func Save(s State) error {
 
 // SaveProject records tab/document under project, mirroring the
 // top-level fields so older builds still read the active project. The
-// project's voice chat session id is preserved: it is not a place-marker and
-// a tab change must not orphan the session that holds the command history.
+// project's voice chat session ids are preserved: they are no place-marker and
+// a tab change must not orphan a session that holds a command history.
 // Like Save it is a no-op when persistence is off and fire-and-forget on
-// every change.
+// every change. In a folder that people share the top-level fields say
+// nothing of the project and the document.
 func SaveProject(project string, tab int, doc string) error {
-	if !enabled {
+	key, ok := projectKey(project)
+	if !enabled || !ok {
 		return nil
 	}
 	s := Load()
 	if s.Projects == nil {
 		s.Projects = map[string]ProjectState{}
 	}
-	key := projectKey(project)
+	_, sharedProject := ownerOf(project)
+	_, sharedDoc := ownerOf(doc)
+	if sharedDoc && !sharedProject {
+		doc = "" // it is the person's, and this entry anybody's
+	}
 	prev := s.Projects[key]
-	s.Projects[key] = ProjectState{Tab: tab, Document: doc, VoiceChat: prev.VoiceChat}
+	s.Projects[key] = ProjectState{Tab: tab, Document: doc, VoiceChats: prev.VoiceChats}
 	s.Tab, s.Document, s.Project = tab, doc, project
+	if sharedProject {
+		s.Document, s.Project = "", ""
+		delete(s.Projects, project) // from before entries were a person's
+	}
 	return Save(s)
 }
 
-// SetVoiceChat records the mci chat session ticket id that holds project's
-// voice-command history under project, leaving its tab and document alone.
+// SetVoiceChat records the mci chat session ticket id that holds person's
+// voice-command history in project, leaving its tab and document alone.
 // Like SaveProject it is a no-op when persistence is off — the caller keeps
 // its own in-memory copy for that case.
-func SetVoiceChat(project string, ticketID string) error {
-	if !enabled {
+func SetVoiceChat(project, person, ticketID string) error {
+	key, ok := projectKey(project)
+	if !enabled || !ok {
 		return nil
 	}
 	s := Load()
@@ -158,8 +214,11 @@ func SetVoiceChat(project string, ticketID string) error {
 	// session on a file written before per-project state existed keeps that
 	// project's tab and document instead of shadowing them with zeroes.
 	ps := s.ForProject(project)
-	ps.VoiceChat = ticketID
-	s.Projects[projectKey(project)] = ps
+	if ps.VoiceChats == nil {
+		ps.VoiceChats = map[string]string{}
+	}
+	ps.VoiceChats[person] = ticketID
+	s.Projects[key] = ps
 	return Save(s)
 }
 

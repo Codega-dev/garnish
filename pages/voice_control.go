@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/voicecmd"
@@ -361,9 +362,7 @@ func (s *MainPage) newVoiceHistoryPopover(id string, anchor, content core.Widget
 }
 
 // refreshVoiceHistory binds the popover's panel to the project's voice
-// session: the panel opens the session when its id changed (or a previous
-// bind was refused — the panel's presence probe lands asynchronously, and
-// an unoffered harness keeps TicketID empty until the next open retries).
+// session: the panel opens the stored conversation when its id changed.
 // Runs on the UI goroutine, from the mic's click and while the popover is
 // open.
 func (s *MainPage) refreshVoiceHistory() {
@@ -371,13 +370,14 @@ func (s *MainPage) refreshVoiceHistory() {
 		return
 	}
 	id := s.voiceSessionID()
-	if id != "" && id != s.voiceHistoryPanel.TicketID() {
-		s.voiceHistoryPanel.OpenHarnessSession(id)
+	if id != "" && id != s.voiceHistoryPanel.BuiltinSessionID() {
+		s.voiceHistoryPanel.OpenBuiltinSession(id)
 	}
 }
 
-// voiceSessionID is the ticket id of the current project's voice session,
-// remembered in the session state; "" while the project has none. The
+// voiceSessionID is the ticket id of the voice session that whoever is signed in
+// has in the current project, remembered in the session state; "" while there is
+// none, or while it is not known who that is. The
 // probe substitutes the read in tests.
 func (s *MainPage) voiceSessionID() string {
 	if s.voiceSessionProbe != nil {
@@ -386,5 +386,6 @@ func (s *MainPage) voiceSessionID() string {
 	if s.designer == nil {
 		return ""
 	}
-	return session.Load().ForProject(s.designer.ProjectRoot()).VoiceChat
+	who := s.person.of(appsettings.Load().DataToken()).id
+	return session.Load().ForProject(s.designer.ProjectRoot()).VoiceChats[who]
 }

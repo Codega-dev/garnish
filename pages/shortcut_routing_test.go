@@ -32,6 +32,9 @@ func keyboard(t *testing.T, root core.Widget) (func(w core.Widget), func(mods co
 		if mods.Has(core.ModCtrl) {
 			script.SetKey(core.KeyControl, true)
 		}
+		if mods.Has(core.ModMeta) {
+			script.SetKey(core.KeyMeta, true)
+		}
 		if mods.Has(core.ModShift) {
 			script.SetKey(core.KeyShift, true)
 		}
@@ -40,6 +43,7 @@ func keyboard(t *testing.T, root core.Widget) (func(w core.Widget), func(mods co
 		script.NextFrame()
 		script.SetKey(k, false)
 		script.SetKey(core.KeyControl, false)
+		script.SetKey(core.KeyMeta, false)
 		script.SetKey(core.KeyShift, false)
 		d.DispatchFrame(root)
 		script.NextFrame()
@@ -72,7 +76,7 @@ func openMountedEditor(t *testing.T, s *MainPage, f *Files, filePath string) *ed
 // the root shortcut and the file.save command never run. The command's
 // editor-first routing is exercised from the palette / menu, and is covered
 // separately below.
-func TestShortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas(t *testing.T) {
+func ctrlSFocusedFileEditorSavesItself(t *testing.T, s *MainPage) {
 	root := t.TempDir()
 	filePath := filepath.Join(root, "notes.txt")
 	if err := os.WriteFile(filePath, []byte("first\n"), 0o644); err != nil {
@@ -80,7 +84,6 @@ func TestShortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas(t *testing.T) 
 	}
 	canvasPath := filepath.Join(root, "page.glimmer.go")
 
-	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	c.Path = canvasPath
@@ -100,7 +103,7 @@ func TestShortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas(t *testing.T) 
 
 	focus, press := keyboard(t, s)
 	focus(ed)
-	press(core.ModCtrl, core.KeyS)
+	press(core.PrimaryModifier(), core.KeyS)
 
 	got, err := os.ReadFile(filePath)
 	if err != nil {
@@ -118,7 +121,7 @@ func TestShortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas(t *testing.T) 
 // palette or a menu while an editor has focus must still target the editor's
 // file, not the active canvas. Nothing consumes the key on this path, so the
 // decision rests entirely on file.save's own focus check.
-func TestShortcuts_SaveCommand_PrefersTheFocusedEditorOverTheCanvas(t *testing.T) {
+func saveCommandPrefersTheFocusedEditor(t *testing.T, s *MainPage) {
 	root := t.TempDir()
 	filePath := filepath.ToSlash(filepath.Join(root, "notes.txt"))
 	if err := os.WriteFile(filePath, []byte("first\n"), 0o644); err != nil {
@@ -126,7 +129,6 @@ func TestShortcuts_SaveCommand_PrefersTheFocusedEditorOverTheCanvas(t *testing.T
 	}
 	canvasPath := filepath.Join(root, "page.glimmer.go")
 
-	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	c.Path = canvasPath
@@ -156,8 +158,7 @@ func TestShortcuts_SaveCommand_PrefersTheFocusedEditorOverTheCanvas(t *testing.T
 // is a design-time node, not a document. It has nothing of its own to undo, so
 // Ctrl+Z must reach the canvas — otherwise the user's last canvas edit is
 // unreachable while a field is selected.
-func TestShortcuts_CtrlZ_CanvasEditorFocusStillUndoesTheCanvas(t *testing.T) {
-	s := newTestShell(t)
+func ctrlZWithCanvasEditorFocusUndoesTheCanvas(t *testing.T, s *MainPage) {
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Editor"}) {
@@ -184,8 +185,7 @@ func TestShortcuts_CtrlZ_CanvasEditorFocusStillUndoesTheCanvas(t *testing.T) {
 // Ctrl+Y must redo the canvas when nothing with its own history has focus —
 // it is the editor keymap's redo chord, and the root previously ignored it,
 // so canvas redo was reachable only via Ctrl+Shift+Z.
-func TestShortcuts_CtrlY_RedoesTheCanvas(t *testing.T) {
-	s := newTestShell(t)
+func ctrlYRedoesTheCanvas(t *testing.T, s *MainPage) {
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
@@ -211,14 +211,13 @@ func TestShortcuts_CtrlY_RedoesTheCanvas(t *testing.T) {
 // always decline: an editor with its own history must keep Ctrl+Z. If it fell
 // through, typing in a file tab and hitting undo would silently roll back the
 // canvas instead of the text.
-func TestShortcuts_CtrlZ_FileEditorWithHistoryKeepsTheKey(t *testing.T) {
+func ctrlZFileEditorWithHistoryKeepsTheKey(t *testing.T, s *MainPage) {
 	root := t.TempDir()
 	filePath := filepath.ToSlash(filepath.Join(root, "notes.txt"))
 	if err := os.WriteFile(filePath, []byte("first\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {

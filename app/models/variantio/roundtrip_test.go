@@ -102,7 +102,7 @@ func TestEmitParseRoundTrip(t *testing.T) {
 		},
 	}
 
-	src := Emit("pages", in)
+	src := Emit(Package{Name: "pages"}, in)
 	got, err := Parse("variants_gen.go", src)
 	if err != nil {
 		t.Fatalf("Parse: %v\n--- emitted ---\n%s", err, src)
@@ -116,7 +116,7 @@ func TestEmitParseRoundTrip(t *testing.T) {
 // that produced a non-compiling variants_gen.go and broke the whole package
 // build. Only catalog is referenced, so only catalog is imported.
 func TestEmitStyleLessNoUnusedImports(t *testing.T) {
-	src := string(Emit("pages", []catalog.Variant{{Base: "Container", Name: "Rick"}}))
+	src := string(Emit(Package{Name: "pages"}, []catalog.Variant{{Base: "Container", Name: "Rick"}}))
 	if strings.Contains(src, `"image/color"`) {
 		t.Errorf("style-less variant emitted an unused image/color import:\n%s", src)
 	}
@@ -134,7 +134,7 @@ func TestEmitStyleLessNoUnusedImports(t *testing.T) {
 // The emitted source must be valid, gofmt-parseable Go (Parse uses go/parser,
 // so a successful Parse of a non-trivial variant already exercises this).
 func TestEmitEmpty(t *testing.T) {
-	src := Emit("pages", nil)
+	src := Emit(Package{Name: "pages"}, nil)
 	got, err := Parse("variants_gen.go", src)
 	if err != nil {
 		t.Fatalf("Parse of empty file: %v", err)
@@ -159,7 +159,7 @@ func TestVariantEmitRefusesUnknownToken(t *testing.T) {
 			"Fill": {{When: "true", Value: "token:Theme/Nope"}},
 		}},
 	}
-	src, err := EmitChecked("pages", bad)
+	src, err := EmitChecked(Package{Name: "pages"}, bad)
 	if err == nil {
 		t.Fatalf("EmitChecked accepted an unknown token:\n%s", src)
 	}
@@ -184,7 +184,7 @@ func TestVariantEmitRefusesUnknownToken(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, FileName), prior, 0o644); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if err := WriteFile(dir, FileName, "pages", "example.com/garnish/pages", bad); err == nil || !strings.Contains(err.Error(), `"Tertiary"`) {
+	if err := WriteFile(dir, FileName, Package{"pages", "example.com/garnish/pages"}, nil, bad); err == nil || !strings.Contains(err.Error(), `"Tertiary"`) {
 		t.Errorf("WriteFile error = %v, want a refusal naming Tertiary", err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, FileName)); string(got) != string(prior) {
@@ -193,7 +193,7 @@ func TestVariantEmitRefusesUnknownToken(t *testing.T) {
 	good := []catalog.Variant{{Base: "Chip", Name: "Fine", FieldOverrides: []catalog.FieldOverride{
 		{Field: "Fill", Value: theme.ColorValue{Token: theme.ColorPrimary}},
 	}}}
-	if _, err := EmitChecked("pages", good); err != nil {
+	if _, err := EmitChecked(Package{Name: "pages"}, good); err != nil {
 		t.Fatalf("EmitChecked refused a valid token: %v", err)
 	}
 }

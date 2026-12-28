@@ -1,4 +1,4 @@
-package main
+package realomni
 
 import (
 	"path/filepath"

@@ -33,12 +33,12 @@ func TestFixtureStaysInOwningPackage(t *testing.T) {
 	RegisterOwnerPackage("FontCard", "cards")
 	defer UnregisterOwnerPackage("FontCard")
 
-	kept := FilterForPackage("inputs", parsed)
+	kept := FilterForPackage(Package{Name: "inputs", ImportPath: glimmerModule + "/inputs"}, parsed)
 	if len(kept) != 1 || kept[0].Base != "Timeline" {
 		t.Fatalf("FilterForPackage(inputs) = %+v, want only the Timeline variant", kept)
 	}
 
-	src := string(Emit("inputs", parsed))
+	src := string(Emit(Package{Name: "inputs", ImportPath: glimmerModule + "/inputs"}, parsed))
 	if strings.Contains(src, "FontCard") {
 		t.Errorf("inputs file carries FontCard variants:\n%s", src)
 	}
@@ -86,10 +86,10 @@ func TestFilterForPackageKeepsProjectOverlays(t *testing.T) {
 		{Base: "FontCard", Name: "Button"},
 		{Base: "Mystery", Name: "Custom"},
 	}
-	if got := FilterForPackage("pages", in); len(got) != 3 {
+	if got := FilterForPackage(Package{Name: "pages"}, in); len(got) != 3 {
 		t.Errorf("FilterForPackage(pages) dropped overlays: %+v", got)
 	}
-	if got := FilterForPackage("inputs", in); len(got) != 1 || got[0].Base != "Timeline" {
+	if got := FilterForPackage(Package{Name: "inputs", ImportPath: glimmerModule + "/inputs"}, in); len(got) != 1 || got[0].Base != "Timeline" {
 		t.Errorf("FilterForPackage(inputs) = %+v, want only Timeline", got)
 	}
 }

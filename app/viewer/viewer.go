@@ -50,3 +50,26 @@ func ID(ctx context.Context, exec interface {
 	}
 	return resp.Viewer.ID, nil
 }
+
+// Who returns the signed-in user's id and display name, "" for a name they do not have. It
+// asks the viewer and not the list of users, which only few people may read.
+//
+// **On error:** as ID.
+func Who(ctx context.Context, exec interface {
+	Execute(ctx context.Context, document string, vars map[string]any) (json.RawMessage, error)
+}) (id, name string, err error) {
+	raw, err := exec.Execute(ctx, `{ viewer { id name } }`, nil)
+	if err != nil {
+		return "", "", err
+	}
+	var resp struct {
+		Viewer struct{ ID, Name string } `json:"viewer"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", "", fmt.Errorf("decode viewer: %w", err)
+	}
+	if resp.Viewer.ID == "" {
+		return "", "", ErrNoViewer
+	}
+	return resp.Viewer.ID, resp.Viewer.Name, nil
+}

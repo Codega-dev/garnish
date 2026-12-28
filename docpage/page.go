@@ -2,6 +2,7 @@ package docpage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"os/user"
@@ -69,6 +70,8 @@ type Page struct {
 	editorByPath map[string]*editors.Editor
 	// endings is how the file of each open tab ended when it was last read.
 	endings     map[string]filetext.Ending
+	saving      int      // files whose save has no answer yet
+	whenSaved   []func() // to run when that is 0
 	editorsTabs *inputs.TabView
 	notify      notify.Func
 	// fs is the backend the explorer + open/save are expressed against.
@@ -342,14 +345,23 @@ func (p *Page) openRow(e files.FileEntry) {
 // openEditors / editorByPath. Tests
 // call it directly to stage a mounted editor. Wire must have run first
 // (it sets editorsTabs).
-func (p *Page) openFileEntry(e files.FileEntry) {
+func (p *Page) openFileEntry(e files.FileEntry) { p.openWith(e, nil) }
+
+// openWith is openFileEntry, and then calls opened, which may be nil, with nil once the
+// tab is there. With opened, a file that cannot be read shows no alert.
+func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 	tabs := p.editorsTabs
 	if e.IsDir || tabs == nil {
 		return
 	}
 	p.Show(PartDocument)
+	quiet := opened != nil
+	if !quiet {
+		opened = func(error) {}
+	}
 	if idx, found := p.openEditors[e.Path]; found {
 		tabs.Select(idx)
+		opened(nil)
 		return
 	}
 	// Read the file through the FS (async-shaped; inline for localfs,
@@ -357,6 +369,11 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 	backend := p.backend
 	p.readBoth(e.Path, func(data []byte, rerr error, store ReviewStore, st ReviewState, reviewErr error) {
 		if p.backend != backend {
+			opened(errors.New("the page shows other files by now"))
+			return
+		}
+		if rerr != nil && quiet {
+			opened(rerr)
 			return
 		}
 		if rerr != nil {
@@ -368,6 +385,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		// Opened twice before the first read came back: one tab is enough.
 		if idx, found := p.openEditors[e.Path]; found {
 			tabs.Select(idx)
+			opened(nil)
 			return
 		}
 		// Building the editor parses the document; a malformed file
@@ -385,6 +403,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 		}
 		if perr != nil {
 			p.showOpenError(e.Path, perr.Error())
+			opened(perr)
 			return
 		}
 		p.clearOpenError(e.Path) // a prior failure's alert shouldn't linger
@@ -434,6 +453,7 @@ func (p *Page) openFileEntry(e files.FileEntry) {
 			titleW.Base().SetVisible(false)
 		}
 		p.tabChanged()
+		opened(nil)
 	})
 }
 
@@ -1140,7 +1160,9 @@ func (p *Page) persistEditor(path, src string) {
 	if s := p.reviewStore(); s != nil && ed != nil {
 		points := map[string]editors.SavePoint{path: sent}
 		reviews := p.reviewsToSave(points)
+		p.saving++
 		s.WriteReviewed([]files.BatchOp{{Kind: files.BatchWrite, Path: path, Data: data}}, reviews, func(r files.BatchResult, states map[string]ReviewState, reviewErr error) {
+			defer p.savesEnded(1)
 			err := r.Err
 			if one := r.PathErrs[path]; one != nil {
 				err = one
@@ -1152,7 +1174,29 @@ func (p *Page) persistEditor(path, src string) {
 		})
 		return
 	}
-	p.fs.WriteFile(path, data, func(err error) { p.afterWrite(path, data, ed, sent, err) })
+	p.saving++
+	p.fs.WriteFile(path, data, func(err error) {
+		defer p.savesEnded(1)
+		p.afterWrite(path, data, ed, sent, err)
+	})
+}
+
+// WhenSaved runs fn once every save that is on its way has an answer: at once when none is.
+// What is still unsaved then has failed, or was typed meanwhile.
+func (p *Page) WhenSaved(fn func()) {
+	p.whenSaved = append(p.whenSaved, fn)
+	p.savesEnded(0)
+}
+
+func (p *Page) savesEnded(n int) {
+	if p.saving -= n; p.saving > 0 {
+		return
+	}
+	fns := p.whenSaved
+	p.whenSaved = nil
+	for _, fn := range fns {
+		fn()
+	}
 }
 
 // FileRead notes that the file open on path is data now, for a host that read
@@ -1256,14 +1300,15 @@ func (p *Page) FocusedEditor() (string, *editors.Editor) {
 	return "", nil
 }
 
-// SaveAll saves every dirty open editor tab and returns (succeeded, failed).
+// SaveAll saves every dirty open editor tab and returns (succeeded, failed). A save that is
+// still on its way when SaveAll returns is neither, see WhenSaved.
 // When the backend is a files.Batcher one batch carries them all, and either
 // every tab is saved or none is; otherwise each tab saves through its OnSave
 // callback, and one failure does not stop the others. Success is determined
 // by re-checking IsDirty afterwards: only a successful write marks an editor
 // saved, so one that is still dirty is a save that failed (the failure already
-// surfaced through its toast) or is still on its way. Clean editors are
-// skipped to avoid spurious writes.
+// surfaced through its toast). Clean editors are skipped to avoid spurious
+// writes.
 func (p *Page) SaveAll() (succeeded, failed int) {
 	if b, ok := p.fs.(files.Batcher); ok && !p.readOnly {
 		return p.saveAllBatch(b)
@@ -1272,11 +1317,13 @@ func (p *Page) SaveAll() (succeeded, failed int) {
 		if !ed.IsDirty() || ed.OnSave == nil {
 			continue
 		}
+		out := p.saving
 		ed.OnSave(ed.Path, ed.Source())
-		if ed.IsDirty() {
-			failed++
-		} else {
+		switch {
+		case !ed.IsDirty():
 			succeeded++
+		case p.saving == out:
+			failed++
 		}
 	}
 	return succeeded, failed
@@ -1293,6 +1340,7 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 	var ops []files.BatchOp
 	tabs := map[string]sent{}
 	var dirty []*editors.Editor
+	out := p.saving
 	for _, path := range p.DirtyEditorPaths() {
 		ed := p.editorByPath[path]
 		if ed.OnSave == nil {
@@ -1313,6 +1361,7 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 		for path, t := range tabs {
 			points[path] = t.at
 		}
+		p.saving += len(ops)
 		finish := func(r files.BatchResult) {
 			for _, op := range ops {
 				if r.Err != nil {
@@ -1332,20 +1381,25 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 		if s := p.reviewStore(); s != nil {
 			reviews := p.reviewsToSave(points)
 			s.WriteReviewed(ops, reviews, func(r files.BatchResult, states map[string]ReviewState, reviewErr error) {
+				defer p.savesEnded(len(ops))
 				finish(r)
 				if r.Err == nil {
 					p.reviewsSaved(points, reviews, states, reviewErr)
 				}
 			})
 		} else {
-			b.WriteBatch(ops, finish)
+			b.WriteBatch(ops, func(r files.BatchResult) {
+				defer p.savesEnded(len(ops))
+				finish(r)
+			})
 		}
 	}
 	for _, ed := range dirty {
-		if ed.IsDirty() {
-			failed++
-		} else {
+		switch _, sent := tabs[ed.Path]; {
+		case !ed.IsDirty():
 			succeeded++
+		case !sent || p.saving == out:
+			failed++
 		}
 	}
 	return succeeded, failed

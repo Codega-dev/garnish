@@ -209,7 +209,8 @@ func (g *game) Update() error {
 	g.applyScaleIfChanged()
 	// If any data source detected a 401, the stale API key has already been
 	// cleared by authstate.Fail(). Only show the sign-in page when there is
-	// genuinely no token left.
+	// genuinely no token left. A web page never gets there: it keeps its token and
+	// is loaded anew without one (pages.ServerProject).
 	if authstate.Failed() && !g.reauthing {
 		authstate.Reset()
 		if pages.DesktopAuthSupported() && appsettings.Load().DataToken() == "" {

@@ -31,7 +31,7 @@ per-macro applies) refresh through the `remove` funcs `Handle` returns;
 dropping the handler hides the id from `Available` without undeclaring it.
 
 Shortcuts are registry bindings (`Bind` chords to ids: F5, Ctrl+S,
-Ctrl+Shift+S, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+K); no hard-coded key
+Ctrl+Shift+S (Cmd for these two on a Mac), Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+K); no hard-coded key
 switch remains. The Theme page scopes `edit.undo`/`edit.redo` over its own
 history, so Ctrl+Z/Y there undoes theme edits and elsewhere the canvas.
 
@@ -75,9 +75,9 @@ Chat tab lists the actions available from the chat widget (via
 `Chat.SetActions`, fed from `HostEnv.Commands`): a `/id args` line
 parses through `action.ParseArgs` and runs through the registry, with
 the result or error as a system row — service and Send never see it. The
-model reaches the same actions as tools: `app/chatloop`'s action source
-names each available action (dots as underscores) with a JSON schema
-from its parameters, runs the call on the UI goroutine, and asks the
-person first every time. Data operations are not actions on either
+model reaches the same actions as tools: glimmer's
+`llmchat.NewActionSource` names each available action (dots as underscores)
+with a JSON schema from its parameters, runs the call on the UI goroutine,
+and asks the person first every time. Data operations are not actions on either
 surface: reading and writing data goes through omni's tools, and an
 action id never names a data operation.

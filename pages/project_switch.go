@@ -37,6 +37,10 @@ func (s *MainPage) wireProjectSwitch(notifyFn notify.Func) {
 	}
 	s.commands.Declare(action.Action{ID: "project.open", Label: "Open Project…"})
 	_, _ = s.commands.Handle(nil, "project.open", action.Handler{Run: func(context.Context, action.Args) (action.Result, error) {
+		if s.server != nil { // the file editors are on the same server before and after
+			s.server.showOpenDialog()
+			return action.Result{}, nil
+		}
 		continueOpen := func() {
 			s.leaveWiki(func() {
 				if s.filesPage != nil {
@@ -123,7 +127,7 @@ func (s *MainPage) applyProjectServer(dir string, notifyFn notify.Func) {
 	if s.wikiPage != nil {
 		s.wikiPage.Retarget(gql.ClientFromAppSettings())
 	}
-	if s.filesPage != nil {
+	if s.filesPage != nil && s.server == nil {
 		if len(s.filesPage.docs.OpenPaths()) == 0 {
 			s.filesPage.RetargetServer()
 		} else {

@@ -1,0 +1,3 @@
+# What a machine makes for itself.
+*.local.ini
+/build/

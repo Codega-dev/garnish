@@ -184,12 +184,8 @@ type Designer struct {
 	// linkClient, when set, serves the file↔design link bar instead of
 	// the live client over the app settings. Tests set it to a fake.
 	linkClient linkClient
-	// fileNotes holds the active file tab's FileNotes, keyed by canvas
-	// tab index so each file keeps its own marks. UI goroutine only.
-	fileNotes map[int]*cards.FileNotes
-	// fileNotesUnsub drops each fileNotes entry's notes-changed
-	// subscription when its tab is removed.
-	fileNotesUnsub map[int]func()
+	// fileNotes holds each file tab's own notes. UI goroutine only.
+	fileNotes map[*widgets.Canvas]*cards.FileNotes
 	// sendClient, when set, serves Send for a round instead of the live
 	// client. Tests set it to a fake.
 	sendClient sendClient
@@ -210,12 +206,11 @@ type Designer struct {
 	linkDesignUnsub func()
 	// linkStartDialog is the open Start design dialog, if any.
 	linkStartDialog *dialogs.Dialog
-	// canvasCloseIdx and projectSwitchDoSwitch hold the pending target of
+	// canvasClosing and projectSwitchDoSwitch hold the pending target of
 	// the declared confirm dialogs (canvas-close-confirm,
 	// project-switch-confirm) between opening and the button click; cleared
 	// when the dialog closes.
-	canvasCloseIdx        int
-	canvasCloseValid      bool
+	canvasClosing         *widgets.Canvas
 	projectSwitchDoSwitch func()
 	// linkStartRepo and linkStartFile remember the file the open Start
 	// design dialog was opened for.
@@ -239,6 +234,17 @@ type Designer struct {
 	// up. Switching back to it restores the full workspace roots; any
 	// other project opens with exactly itself. See projectExplorerRoots.
 	homeRoot string
+	// tabs keeps the canvas tabs level with a project that is on the server, whose files
+	// others change too. Nil on the desktop: there a save just writes the files.
+	tabs *tabFiles
+	// startProject and createProject replace the folder on this machine that project.new
+	// asks for and the wizard makes, when projects are on the server; else nil.
+	startProject  func()
+	createProject func(name string, opts ProjectOptions, done func(why string))
+	// quiet keeps OpenCanvasTab from raising the Designer.
+	quiet bool
+	// palette are the rows of the widget palette, which change with the project.
+	palette *paletteRows
 
 	activeDocChanged core.Publisher[ActiveDocEvent]
 	statusChanged    core.Publisher[notify.Note]
@@ -252,6 +258,7 @@ type Designer struct {
 // after construction to install runtime behaviour (explorer, palette,
 // inspector, connector, canvas-tab routing).
 func NewDesigner() *Designer {
+	shippedVariants()
 	d := &Designer{BaseWidget: core.NewBaseWidget("designer")}
 	d.Build()
 	d.watchDesignsList()
@@ -392,6 +399,10 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status notify.Func) {
 	})
 	bindBoth("page.new", func() {
 		dir := d.projectRoot
+		if dir == "" && d.tabs != nil {
+			status.Info("page.new", sentence(errNoServerProject))
+			return
+		}
 		if dir == "" {
 			var err error
 			dir, err = os.Getwd()
@@ -402,6 +413,10 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status notify.Func) {
 		d.showNewPageDialog(dir, status, nil)
 	})
 	bindBoth("project.new", func() {
+		if d.startProject != nil {
+			d.startProject()
+			return
+		}
 		d.showNewProjectDialog(status)
 	})
 	bindBothArgs("file.open", func(args action.Args) {
@@ -410,6 +425,10 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status notify.Func) {
 		// nothing.
 		if path, _ := args.String("path"); path != "" {
 			d.OpenCanvasTab(path)
+			return
+		}
+		if d.projectRoot == "" && d.tabs != nil {
+			status.Info("open", sentence(errNoServerProject))
 			return
 		}
 		d.openFile("Open", "untitled"+docExt, d.ActivePath(), func(path string) {
@@ -429,6 +448,10 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status notify.Func) {
 		}
 		if path, _ := args.String("path"); path != "" {
 			d.SaveAs(path, status)
+			return
+		}
+		if d.projectRoot == "" && d.tabs != nil {
+			status.Info("save", sentence(errNoServerProject))
 			return
 		}
 		d.openFile("Save As", "untitled"+docExt, d.ActivePath(), func(path string) {
@@ -457,12 +480,15 @@ func (d *Designer) RegisterCommands(reg *action.Registry, status notify.Func) {
 		d.Redo(status)
 	})
 	bindBoth("view.preview", func() {
-		path, err := d.PreviewPath()
-		if err != nil {
-			status.Error("preview", "Preview failed: "+err.Error())
+		if inBrowser() {
+			status.Info("preview", desktopOnly("Preview"))
 			return
 		}
-		if err := launchPreview(path); err != nil {
+		path, done, err := d.previewPath()
+		if err == nil {
+			err = launchPreview(path, done)
+		}
+		if err != nil {
 			status.Error("preview", "Preview failed: "+err.Error())
 			return
 		}
@@ -518,6 +544,9 @@ func (d *Designer) showNewProjectDialog(status notify.Func) {
 	modal.SetContent(content)
 	modal.SetParent(d) // anchor so Layout/hit-testing route through the tree
 
+	if d.createProject != nil {
+		content.inRepository()
+	}
 	content.OnCreate = func(kind int, path string) {
 		opts := ProjectOptions{
 			Shell:     content.Shell(),
@@ -525,6 +554,18 @@ func (d *Designer) showNewProjectDialog(status notify.Func) {
 			ServerURL: content.ServerURL(),
 			Theme:     content.ThemeTokens(),
 			HasTheme:  true,
+		}
+		if d.createProject != nil {
+			content.setRunning(true)
+			d.createProject(path, opts, func(why string) {
+				content.setRunning(false)
+				if why != "" {
+					content.setError(why)
+					return
+				}
+				modal.Close()
+			})
+			return
 		}
 		if err := CreateNewProjectWithOptions(path, opts); err != nil {
 			content.setError("Couldn't create project: " + err.Error())
@@ -565,19 +606,17 @@ func (d *Designer) Save(status notify.Func) {
 		status.Info("save", "Nothing to save.")
 		return
 	}
-	path := c.Path
-	if path == "" {
-		path = "untitled" + docExt
-		c.Path = path
-		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
+	path, err := d.nameCanvas(c, d.canvasTabs.Active())
+	if err == nil {
+		err = d.writeCanvas(c, path)
 	}
-	if err := saveDoc(path, c.Doc(), d.registry); err != nil {
+	if err != nil {
 		status.Error(saveTopic+path, "Save failed: "+err.Error())
 		return
 	}
 	c.MarkSaved()
-	d.refreshCanvasDirtyTab(d.canvasTabs.Active())
-	status.Success(saveTopic+path, "Saved "+path)
+	d.refreshDirtyTabs()
+	d.saySaved(path, status)
 }
 
 // SaveAs writes the active canvas's document to path and re-labels the
@@ -589,19 +628,34 @@ func (d *Designer) SaveAs(path string, status notify.Func) {
 		status.Info("save", "Nothing to save.")
 		return
 	}
-	c.Path = path
-	if d.canvasTabs != nil {
-		d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
+	if d.tabs != nil {
+		path = filepath.Clean(path)
 	}
-	if err := saveDoc(path, c.Doc(), d.registry); err != nil {
+	if err := d.mayWrite(path); err != nil {
+		status.Error(saveTopic+path, "Not saved: "+err.Error()+".")
+		return
+	}
+	var err error
+	if d.tabs != nil {
+		err = d.writeServerCanvas(c, path, overPicked, nil)
+	} else {
+		c.Path = path
+		if d.canvasTabs != nil {
+			d.canvasTabs.SetTabLabel(d.canvasTabs.Active(), canvasTabLabel(path))
+		}
+		err = d.writeCanvas(c, path)
+	}
+	if err != nil {
 		status.Error(saveTopic+path, "Save failed: "+err.Error())
 		return
 	}
 	c.MarkSaved()
-	if d.canvasTabs != nil {
-		d.refreshCanvasDirtyTab(d.canvasTabs.Active())
+	d.refreshDirtyTabs()
+	if d.tabs != nil {
+		d.saySaved(path, status)
+		return
 	}
-	status.Success(saveTopic+path, "Saved as "+path)
+	status.Success(saveTopic+path, "Saved as "+d.shownPath(path))
 }
 
 // SaveAllCanvases writes every open canvas tab to disk. Returns the
@@ -612,23 +666,34 @@ func (d *Designer) SaveAllCanvases() (saved int, failures []string) {
 		return 0, nil
 	}
 	stack := d.canvasTabs.Stack()
+	var order, sameFolder []int
 	for i := 0; i < stack.Count(); i++ {
-		c, _ := stack.PageAt(i).(*widgets.Canvas)
-		if c == nil {
+		if c, _ := stack.PageAt(i).(*widgets.Canvas); c == nil {
+			continue
+		} else if d.tabs == nil || c.IsDirty() {
+			order = append(order, i)
+		} else {
+			sameFolder = append(sameFolder, i)
+		}
+	}
+	for n, i := range append(order, sameFolder...) {
+		c := stack.PageAt(i).(*widgets.Canvas)
+		if n >= len(order) && !d.variantsUnsaved(c) { // else no save so far wrote its variants
 			continue
 		}
-		path := c.Path
-		if path == "" {
-			path = "untitled" + docExt
-			c.Path = path
-			d.canvasTabs.SetTabLabel(i, canvasTabLabel(path))
+		path, err := d.nameCanvas(c, i)
+		if err == nil {
+			err = d.writeCanvas(c, path)
 		}
-		if err := saveDoc(path, c.Doc(), d.registry); err != nil {
-			failures = append(failures, fmt.Sprintf("%s: %v", path, err))
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", d.shownPath(path), err))
 			continue
 		}
 		c.MarkSaved()
-		d.refreshCanvasDirtyTab(i)
+		d.refreshDirtyTabs()
+		if d.tabs != nil && d.tabs.onlyHere(path) {
+			d.saySaved(path, d.emitNote)
+		}
 		saved++
 	}
 	return saved, failures
@@ -647,7 +712,10 @@ func (d *Designer) Export(path string, status notify.Func) {
 		status.Error("export:"+path, "Export failed: "+err.Error())
 		return
 	}
-	if err := os.WriteFile(path, src, 0o644); err != nil {
+	if err = d.mayWrite(path); err == nil {
+		err = os.WriteFile(path, src, 0o644)
+	}
+	if err != nil {
 		status.Error("export:"+path, "Export write failed: "+err.Error())
 		return
 	}
@@ -690,31 +758,31 @@ func (d *Designer) Redo(status notify.Func) {
 	status.Clear("redo")
 }
 
-// PreviewPath returns a filesystem path the preview binary can read from.
+// previewPath returns a filesystem path the preview binary can read from.
 // When the active canvas is saved and clean, its real path is returned.
 // Otherwise the doc is serialised to a tempfile so the preview reflects
-// exactly what would be saved.
-func (d *Designer) PreviewPath() (string, error) {
+// exactly what would be saved. The caller calls done when nothing reads the
+// path any more.
+func (d *Designer) previewPath() (path string, done func(), err error) {
 	c := d.canvas
 	if c == nil {
-		return "", errors.New("no active canvas")
+		return "", nil, errors.New("no active canvas")
 	}
 	if c.Path != "" && !c.IsDirty() {
-		return c.Path, nil
+		return c.Path, func() {}, nil
 	}
-	tmp, err := os.CreateTemp("", "garnish-preview-*"+docExt)
+	// A folder of its own, as the variants go beside the page.
+	dir, err := os.MkdirTemp("", "garnish-preview-*")
 	if err != nil {
-		return "", fmt.Errorf("create tempfile: %w", err)
+		return "", nil, fmt.Errorf("create temporary folder: %w", err)
 	}
-	tmpPath := tmp.Name()
-	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("close tempfile: %w", err)
+	done = func() { _ = os.RemoveAll(dir) }
+	tmpPath := filepath.Join(dir, "garnish-preview"+docExt)
+	if err := writeDoc(tmpPath, c.Doc(), d.registry); err != nil {
+		done()
+		return "", nil, fmt.Errorf("save tempfile: %w", err)
 	}
-	if err := saveDoc(tmpPath, c.Doc(), d.registry); err != nil {
-		os.Remove(tmpPath)
-		return "", fmt.Errorf("save tempfile: %w", err)
-	}
-	return tmpPath, nil
+	return tmpPath, done, nil
 }
 
 // ActivePath returns the path of the active canvas's document, or "" if

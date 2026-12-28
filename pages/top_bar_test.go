@@ -22,12 +22,11 @@ import (
 	"github.com/ricochet2200/glimmer/theme"
 )
 
-// TestTopBarProjectMenu pins the bar half of the project menu: the bar's
+// topBarProjectMenu pins the bar half of the project menu: the bar's
 // project button is the menu's only owner on a rail shell — it carries the
 // rows, the rail keeps no menu entry, and the button's glyph state follows
 // the open project (menu glyph with none, name + chevron with one).
-func TestTopBarProjectMenu(t *testing.T) {
-	s := newTestShell(t)
+func topBarProjectMenu(t *testing.T, s *MainPage) {
 	btn, ok := core.FindByID(s, topBarProjectID).(*inputs.Button)
 	if !ok || btn == nil {
 		t.Fatal("project button not found")
@@ -201,10 +200,9 @@ func TestTopBarSearchReopensAfterDismiss(t *testing.T) {
 	}
 }
 
-// TestTopBarProjectMenuStaysOnBrand pins the menu's one home: whatever chrome
+// topBarProjectMenuStaysOnBrand pins the menu's one home: whatever chrome
 // the shell shows, the Brand button owns the project menu and stays visible.
-func TestTopBarProjectMenuStaysOnBrand(t *testing.T) {
-	s := newTestShell(t)
+func topBarProjectMenuStaysOnBrand(t *testing.T, s *MainPage) {
 	s.shell.SetNav(inputs.ShellDrawer)
 	s.wireProjectMenu()
 
@@ -240,7 +238,8 @@ func barOf(t *testing.T, s *MainPage) *inputs.Container {
 }
 
 // TestTopBarOrder pins the chrome's place and its declared order: main-shell
-// sits between the auth gate and the toast sink with no separate bar, the
+// sits between the two pages that stand in for it (auth-gate, page-end) and the toast
+// sink with no separate bar, the
 // project button is in its Brand, the header runs search field, search icon,
 // gap, mic, caption, Undo, and the avatar is in its Actions. The gap is the
 // sole stretcher, sitting between the query side and the voice side.
@@ -248,7 +247,7 @@ func TestTopBarOrder(t *testing.T) {
 	s := bareShell(t)
 	// The page's children, in order, and last the toast sink that replaced
 	// the status line.
-	wantPage := []string{"Alert1", "auth-gate", "main-shell", "main-toasts", "unsaved-close-confirm", "project-switch-editors-confirm"}
+	wantPage := []string{"Alert1", "auth-gate", "page-end", "main-shell", "main-toasts", "unsaved-close-confirm", "project-switch-editors-confirm"}
 	kids := s.Children()
 	if len(kids) != len(wantPage) {
 		t.Fatalf("page has %d children, want %d", len(kids), len(wantPage))
@@ -261,9 +260,9 @@ func TestTopBarOrder(t *testing.T) {
 	// The toast sink is the message surface: a NotificationList in the
 	// Toasts layout wearing the Toasts Light variant's fields. The declared
 	// confirm dialogs follow it in the tree, out of flow while closed.
-	toasts, ok := kids[3].(*inputs.NotificationList)
+	toasts, ok := kids[4].(*inputs.NotificationList)
 	if !ok {
-		t.Fatalf("last child = %T, want *inputs.NotificationList", kids[len(kids)-1])
+		t.Fatalf("child 4 = %T, want *inputs.NotificationList", kids[4])
 	}
 	if toasts.ListLayout != inputs.NotificationListLayoutToasts {
 		t.Errorf("toast list layout = %v, want Toasts", toasts.ListLayout)
@@ -278,7 +277,7 @@ func TestTopBarOrder(t *testing.T) {
 	}{
 		{"Brand", s.shell.Brand(), []string{topBarProjectID}},
 		{"Header", s.shell.Header(), []string{
-			topBarInputID, topBarIconID, topBarGapID,
+			topBarServerID, topBarInputID, topBarIconID, topBarGapID,
 			topBarMicID, topBarCaptionID, topBarUndoID,
 		}},
 		{"Actions", s.shell.Actions(), []string{topBarAvatarID}},
@@ -708,9 +707,8 @@ func TestTopBarNeverScrolls(t *testing.T) {
 }
 
 // TestTopBarNameIsTheViewer pins the bar's identity: the name it shows is
-// the signed-in viewer's — `users` lists human A ("u-a") first, the viewer
-// is B ("u-b") — never the first human on the list. The bar says who is
-// signed in, so an avatar reading A's name would sign the wrong person in.
+// the signed-in viewer's, also for a person who may not read the list of users,
+// as most may not. Without a name there is no menu to sign out with.
 func TestTopBarNameIsTheViewer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -719,22 +717,30 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 		}
 		_ = json.Unmarshal(body, &req)
 		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.Contains(req.Query, "viewer"):
-			_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-b"}}}`))
-		case strings.Contains(req.Query, "users"):
-			_, _ = w.Write([]byte(`{"data":{"users":[` +
-				`{"id":"u-a","name":"Alice Adar","kind":"human"},` +
-				`{"id":"u-b","name":"Bea Bo","kind":"human"},` +
-				`{"id":"u-bot","name":"Bot Bot","kind":"agent"}]}}`))
-		default:
-			_, _ = w.Write([]byte(`{"data":null}`))
+		if strings.Contains(req.Query, "users") {
+			_, _ = w.Write([]byte(`{"data":null,"errors":[{"message":"not authorized to read Users"}]}`))
+			return
 		}
+		_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-b","name":"Bea Bo"}}}`))
 	}))
 	t.Cleanup(srv.Close)
-	if got := resolveBarName(srv.URL, "test-key"); got != "Bea Bo" {
-		t.Errorf("bar name = %q, want the signed-in viewer Bea Bo (not the first human Alice Adar)", got)
+	if got := new(person).ask(srv.URL, "test-key").name; got != "Bea Bo" {
+		t.Errorf("bar name = %q, want the signed-in viewer Bea Bo", got)
 	}
+	// Somebody without a name can sign out too.
+	nameless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"viewer":{"id":"u-c","name":null}}}`))
+	}))
+	t.Cleanup(nameless.Close)
+	s := bareShell(t)
+	seedTestSettings(t, appsettings.Settings{ServerURL: nameless.URL, APIKey: "test-key"})
+	s.resolveBarIdentityAsync()
+	btn := avatarButtonOf(t, s)
+	if !btn.IsVisible() || btn.Text != "" || btn.IconName != "account_circle" || len(btn.Menu) != 3 || btn.Menu[2].Label != "Sign out" {
+		t.Errorf("without a name: visible %v, %q, %q, %d rows", btn.IsVisible(), btn.Text, btn.IconName, len(btn.Menu))
+	}
+
 	// A key with no viewer resolves to no name: the bar offers no avatar
 	// rather than signing someone else in.
 	signedOut := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -742,7 +748,7 @@ func TestTopBarNameIsTheViewer(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":{"viewer":null}}`))
 	}))
 	t.Cleanup(signedOut.Close)
-	if got := resolveBarName(signedOut.URL, "test-key"); got != "" {
+	if got := new(person).ask(signedOut.URL, "test-key").name; got != "" {
 		t.Errorf("bar name = %q for a signed-out key, want no avatar", got)
 	}
 }

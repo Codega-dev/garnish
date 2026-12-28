@@ -21,6 +21,7 @@ func init() {
 		Category:    "pages",
 		Constructor: "NewPlugins",
 		Qualifier:   "pages",
+		ImportPath:  "example.com/garnish/pages",
 		New:         func(string) core.Widget { return NewPlugins() },
 	})
 
@@ -30,6 +31,7 @@ func init() {
 		Category:    "pages",
 		Constructor: "NewTemplates",
 		Qualifier:   "pages",
+		ImportPath:  "example.com/garnish/pages",
 		New:         func(string) core.Widget { return NewTemplates() },
 	})
 }

@@ -236,9 +236,9 @@ the active page — the command goes to the chat session instead.
 
 ## The chat session
 
-One session per project keeps what voice commands said and did. Its
-ticket id lives in the session state (`session.ProjectState.VoiceChat`)
-so it survives restarts; the session is opened on first need, and a
+One session per person and project keeps what voice commands said and did.
+Its ticket id lives in the session state, under the person's id
+(`session.ProjectState.VoiceChats`), so it survives restarts; the session is opened on first need, and a
 refusal (`no_such_session`) reopens it once. History rows are noted
 with `chatclient.Note`; a chat answer is posted with
 `chatclient.Send`. Its on-screen face is the history popover below the

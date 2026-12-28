@@ -1,6 +1,7 @@
 package variantio
 
 import (
+	"bytes"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -54,28 +55,36 @@ func checkInDir(dir, targetPackage, targetImportPath, filename string, src []byt
 	return typeCheck(dir, targetPackage, targetImportPath, filename, src)
 }
 
-// WriteFile renders variants for targetPackage (import path
-// targetImportPath) and writes filename under dir — or refuses, leaving any
-// prior file untouched, when the result would not compile in that package.
-// An empty variant set removes a stale file instead of leaving a dead init.
-// The returned error names the file and the reason.
-func WriteFile(dir, filename, targetPackage, targetImportPath string, variants []catalog.Variant) error {
-	kept := FilterForPackage(targetPackage, variants)
-	if len(kept) == 0 {
-		if rerr := os.Remove(filepath.Join(dir, filename)); rerr != nil && !os.IsNotExist(rerr) {
-			return fmt.Errorf("%s: cannot remove stale file: %v", filename, rerr)
+// WriteFile makes the variants file filename of pkg under dir hold now, where
+// it held was (see Update) — or refuses, leaving any prior file untouched, when
+// the result would not compile in that package. A folder without a go.mod has
+// no package to compile it in, so there it is written unchecked. A file that
+// nothing is left in goes. The returned error names the file and the reason.
+func WriteFile(dir, filename string, pkg Package, was, now []catalog.Variant) error {
+	path := filepath.Join(dir, filename)
+	prior, rerr := os.ReadFile(path)
+	if rerr != nil && !os.IsNotExist(rerr) {
+		return fmt.Errorf("%s: cannot read: %v", filename, rerr)
+	}
+	src, err := Update(pkg, prior, was, now)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s: %w", filename, err)
+	case src == nil && prior == nil, src != nil && bytes.Equal(src, prior):
+		return nil
+	case src == nil:
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("%s: cannot remove stale file: %v", filename, err)
 		}
 		return nil
 	}
-	src, eerr := EmitChecked(targetPackage, kept)
-	if eerr != nil {
-		return eerr
+	if pkg.ImportPath != "" {
+		if err := checkInDir(dir, pkg.Name, pkg.ImportPath, filename, src); err != nil {
+			return err
+		}
 	}
-	if cerr := checkInDir(dir, targetPackage, targetImportPath, filename, src); cerr != nil {
-		return cerr
-	}
-	if werr := os.WriteFile(filepath.Join(dir, filename), src, 0o644); werr != nil {
-		return fmt.Errorf("%s: cannot write: %v", filename, werr)
+	if err := os.WriteFile(path, src, 0o644); err != nil {
+		return fmt.Errorf("%s: cannot write: %v", filename, err)
 	}
 	return nil
 }
