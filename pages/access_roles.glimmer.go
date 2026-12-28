@@ -25,6 +25,7 @@ func (accessRoles *AccessRoles) Build() {
 	roles_tree.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Name", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "From", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Title: "Held by", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Sizing: inputs.ColumnContent, HideTitle: true, CellType: "action", Align: inputs.ColumnAlignCenter}})
 	roles_tree.SuppressHierarchy = true
 	roles_tree.HideRoot = true
+	roles_tree.OverflowY = inputs.OverflowAuto
 	roles_tree.StickyHeader = true
 	roles_tree.SetStretch(1, 1)
 	accessRoles.AddChild(roles_tree)

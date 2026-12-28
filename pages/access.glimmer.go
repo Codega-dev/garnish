@@ -29,6 +29,7 @@ func (access *Access) Build() {
 	access_tree.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Group", Sizing: inputs.ColumnStretch, Resizable: true}})
 	access_tree.HideRoot = true
 	access_tree.StickyHeader = true
+	access_tree.OverflowY = inputs.OverflowAuto
 	access_tree.ShowFilter = true
 	access_tree.SetFixedSize(320, 0)
 	access_tree.SetStretch(0, 1)
