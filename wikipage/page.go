@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -231,6 +232,7 @@ func (p *Page) find(id string) *core.BaseWidget {
 // the binding has no token nobody is signed in: the page asks the server for
 // nothing, and an address waits until Retarget brings one.
 func (p *Page) Wire(b Binding) {
+	words := p.opts.Labels
 	p.docs.Options = docpage.Options{
 		CollabChannel:     p.channel,
 		ConfigureMarkdown: p.configureEditor,
@@ -243,8 +245,11 @@ func (p *Page) Wire(b Binding) {
 		OnReviewStatus:    p.sync,
 		OnDirty:           func(string) { p.sync() }, // errorsText
 		TabTitle:          p.PageTitle,
-		Labels: docpage.Labels{Explorer: "Pages", Root: "Home",
-			Prompt: "Choose a page to open it."},
+		Labels: docpage.Labels{
+			Explorer: cmp.Or(words.Explorer, "Pages"),
+			Root:     cmp.Or(words.Root, "Home"),
+			Prompt:   cmp.Or(words.Prompt, "Choose a page to open it."),
+		},
 	}
 	p.docs.SetEditable(false)
 	p.connect(b)
@@ -747,12 +752,13 @@ func lastWords(pagePath string) string {
 // explorerPressed notes the page of the explorer row that is pressed: a file, or a
 // folder's own page. The explorer opens and closes the folder itself, on the press,
 // which can put another row under the pointer before the click is done. A click that
-// selects several rows opens none.
+// selects several rows opens none, nor does one on a caret that only folds.
 func (p *Page) explorerPressed(ev *core.MouseEvent) {
 	p.pressed = ""
 	fe := p.docs.Explorer()
 	i, rows := fe.RowAt(ev.Pos), fe.VisibleNodes()
-	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) {
+	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) ||
+		fe.CaretFolds && fe.CaretAt(ev.Pos) != nil {
 		return
 	}
 	if e, ok := fe.EntryForNode(rows[i]); ok {
@@ -779,6 +785,9 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries
+	if p.opts.ConfigureExplorer != nil {
+		p.opts.ConfigureExplorer(fe)
+	}
 }
 
 // followLink opens a link followed in the page at from: another page in a tab,

@@ -53,6 +53,8 @@ address, `OpenHome` for the front page and `OpenDrafts` for the list of drafts.
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
+| `ConfigureExplorer`, `ConfigureMarkdown` | the look of the list of pages and of a page's editor ([Its look](#its-look)) | garnish's own |
+| `Labels` | the words above the list, on its first row and where no page is open | Pages, Home, a hint |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
 their id. With no id comments cannot be written, and nobody else's is used. The
@@ -65,6 +67,29 @@ plugin is from before it sent names) is shown as Somebody.
 A host that learns only from the server whether there is a chat calls `OfferChat`, with
 nil to take it away. The panel is dropped, and its conversation with it, when another
 person is bound.
+
+## Its look
+
+Colours, corners and type come from the application's theme. For what differs beyond that
+the application registers a variant of the widget and applies it in the hook:
+
+```go
+catalog.RegisterVariant(catalog.Variant{Base: "FileExplorer", Name: "Page menu",
+    FieldOverrides: []catalog.FieldOverride{
+        {Field: "HideIcons", Value: true},  // every row is a page
+        {Field: "CaretFolds", Value: true}, // a click on a name opens its page and never folds
+    }})
+
+opts.ConfigureExplorer = func(fe *files.FileExplorer) {
+    _ = catalog.ApplyVariant(fe, "FileExplorer", "Page menu")
+}
+opts.ConfigureMarkdown = func(m docpage.MarkdownSetup) {
+    m.Editor.SetVariant(theme.EditorPage) // the text fills the pane, without mat and frame
+}
+```
+
+The hooks run each time the list is bound and for each page that opens, after the page's
+own settings. They are for the look: what the page has set on the widgets must stay.
 
 ## On a phone
 
