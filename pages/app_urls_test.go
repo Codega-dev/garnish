@@ -99,9 +99,10 @@ func TestRefreshReturnsToTicket(t *testing.T) {
 	}
 }
 
-// Every rail page's URL brings a refresh back to that page.
+// Every rail page's URL brings a refresh back to that page, also when the session was
+// on another one.
 func TestRefreshReturnsToEveryRailPage(t *testing.T) {
-	withURL(t, "")
+	h := withURL(t, "")
 	s := newTestShell(t)
 	r := nav.Default()
 	for i := range s.shell.PageCount() {
@@ -114,6 +115,20 @@ func TestRefreshReturnsToEveryRailPage(t *testing.T) {
 		if err := r.Go(at); err != nil || s.shell.Active() != i {
 			t.Errorf("%s opened page %d (err %v), want %d", at, s.shell.Active(), err, i)
 		}
+	}
+
+	s.shell.Select(2)
+	link := r.Current()
+	s.shell.Select(1)
+	h.entries = []string{link} // the page is opened anew with the link
+	restoreSessionThenURL(r, func() { s.shell.Select(3) })
+	if s.shell.Active() != 2 || h.Current() != link {
+		t.Errorf("link %s opened page %d at %s, want page 2", link, s.shell.Active(), h.Current())
+	}
+	h.entries = nil
+	restoreSessionThenURL(r, func() { s.shell.Select(3) })
+	if s.shell.Active() != 3 {
+		t.Errorf("without a link: page %d, want the session's 3", s.shell.Active())
 	}
 }
 

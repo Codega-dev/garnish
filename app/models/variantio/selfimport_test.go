@@ -26,7 +26,7 @@ func TestEmitOwnPackageStripsQualifier(t *testing.T) {
 			{Field: "DotSize", Value: theme.DimValue{Literal: 20}},
 		},
 	}}
-	src := string(Emit("inputs", in))
+	src := string(Emit(Package{Name: "inputs", ImportPath: glimmerModule + "/inputs"}, in))
 	if strings.Contains(src, "inputs.TimelineCompact") {
 		t.Errorf("own-package enum kept its qualifier:\n%s", src)
 	}
@@ -55,7 +55,7 @@ func TestEmitForeignPackageKeepsQualifier(t *testing.T) {
 			{Field: "Variant", Value: inputs.TimelineCompact},
 		},
 	}}
-	src := string(Emit("pages", in))
+	src := string(Emit(Package{Name: "pages"}, in))
 	if !strings.Contains(src, "Value: inputs.TimelineCompact") {
 		t.Errorf("foreign-package enum lost its qualifier:\n%s", src)
 	}

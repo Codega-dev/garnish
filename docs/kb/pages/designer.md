@@ -92,7 +92,9 @@ hidden until the list's New design button shows and selects it.
 A file tab is linkable when its canvas has a path inside the open project
 directory (`gql.ProjectDir()`): its repo is the lower-cased base name of
 that directory and its file is the path relative to it, with forward
-slashes. An untitled tab, a file outside the project, or no open project
+slashes. In the browser the directory means nothing to anybody else, so
+there the repo is the project's folder in the repository, `.` for its root
+(`linkRepo`). An untitled tab, a file outside the project, or no open project
 is not linkable, and the link bar (`designer-link`, a row of the centre
 pane under the tab view, not part of a tab page) is hidden, taking no
 space.
@@ -117,9 +119,10 @@ Start design opens a dialog titled "Start a design for <base name>" with a
 Name field prefilled with the file's base name without `.glimmer.go`, a
 multi-line Brief field, and Cancel and Start. Start saves a dirty canvas
 first (through the Designer's own save path); a failed save shows the
-error in the dialog and nothing is filed. Then it files (`mci.design.file`)
+error in the dialog and nothing is filed. In the browser a save that
+clashes closes the dialog, and the one about the clash opens. Then it files (`mci.design.file`)
 with the name, brief, repo and file, the saved file's text as the source,
-the project as the page-design calls pass it, and the kind from the path
+the project as the page-design calls pass it (in the browser the repo), and the kind from the path
 (`pages` → `page`, `cards` → `card`, anything else `widget`). On success
 the dialog closes and the lookup runs again, so the bar names the new
 design. On a refusal or transport error the dialog stays open, showing
@@ -182,11 +185,15 @@ tab is shown and lists the file's open notes from
 that mark's note box. On a file tab with no open design the Notes tab
 stays hidden.
 
-Send (`sendForRound`) runs off the UI thread and lands through the
+A tab's notes belong to its canvas and go with it, whichever tabs are
+closed before it.
+
+Send (`sendForRound`) waits off the UI thread and lands through the
 queue drained in the Designer's update, with stale results (another
 tab active, another design) dropped. An open note box closes first by
 the close rule and Send waits for that save. A dirty canvas is saved
-through the Designer's own save path; when the save fails the status
+on the UI thread through the Designer's own save path, so what is
+edited from then on is neither sent nor counted as saved; when the save fails the status
 says "saving the file failed: <error>" and nothing is sent. The picture
 is the document as the canvas shows it with the marks and their numbered
 badges painted over it, rendered on the CPU rasteriser in the active

@@ -83,6 +83,8 @@ type Page struct {
 	newRef    bool            // the draft changed since the address was given
 	opening   opening         // the page last asked for while it is read, and the heading wanted in it
 	early     *place          // an address that came while nobody was signed in
+	waiting   []func()        // texts to bring back once it is known what the person may do
+	bringing  bool            // one of them is under way
 	unlisted  []func()        // folders the explorer asked for before the page started
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
@@ -329,7 +331,7 @@ func (p *Page) connect(b Binding) {
 	p.created = map[files.Ref]bool{}
 	p.schema, p.groups = nil, nil
 	p.settled, p.saving = nil, map[string]int{}
-	p.timers, p.moves = nil, nil
+	p.timers, p.moves, p.waiting, p.bringing = nil, nil, nil, false
 	p.people, p.askMe = map[string]string{}, false
 	p.docs.DropReviews()
 	p.closeReviews()
@@ -451,6 +453,7 @@ func (p *Page) loadAccess() {
 				p.docs.OpenPath(active)
 			}
 		}
+		p.bringWaiting()
 		p.sync()
 	})
 }
@@ -545,6 +548,50 @@ func (p *Page) HasUnsavedChanges() bool { return p.docs.HasUnsavedChanges() || l
 
 // unsavedText reports whether a tab holds text that is not saved.
 func (p *Page) unsavedText() bool { return len(p.docs.DirtyEditorPaths()) > 0 }
+
+// BringBack opens the draft and in it the document of u with u's edits, not saved, see
+// docpage.Page.BringBack. The page need not show yet.
+//
+// **On error:** done gets it, also when another draft has unsaved text or the person may
+// not edit. The edits are in no tab.
+func (p *Page) BringBack(draft files.Ref, u docpage.UnsavedText, done func(error)) {
+	wiki, answer := p.wiki, done
+	done = func(err error) {
+		answer(err)
+		if p.wiki == wiki {
+			p.bringing = false
+			p.bringWaiting()
+		}
+	}
+	p.waiting = append(p.waiting, func() {
+		switch {
+		case p.accessErr != nil:
+			done(p.accessErr)
+			return
+		case draft != p.ref && p.HasUnsavedChanges():
+			done(errors.New("another draft of the wiki has text that is not saved"))
+			return
+		}
+		p.OpenDraft(draft)
+		if p.ref != draft || !p.canEdit() {
+			done(errors.New("you may not edit that draft of the wiki"))
+			return
+		}
+		p.docs.BringBack(u, done)
+	})
+	p.start()
+	p.bringWaiting()
+}
+
+// bringWaiting brings back one text after the other: each may need another draft.
+func (p *Page) bringWaiting() {
+	if !p.accessIn || p.bringing || len(p.waiting) == 0 {
+		return
+	}
+	next := p.waiting[0]
+	p.waiting, p.bringing = p.waiting[1:], true
+	next()
+}
 
 // Draft is the draft shown, "" for the published pages.
 func (p *Page) Draft() files.Ref { return p.ref }

@@ -18,6 +18,7 @@ func init() {
 		Category:    "widgets",
 		Constructor: "NewGlimmerView",
 		Qualifier:   "cards",
+		ImportPath:  "example.com/garnish/cards",
 		New:         func(id string) core.Widget { return NewGlimmerView(id) },
 	})
 }

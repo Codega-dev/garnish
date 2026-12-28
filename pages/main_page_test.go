@@ -273,11 +273,80 @@ func TestWindowTitleForDir(t *testing.T) {
 	}
 }
 
-// TestRefreshWindowTitle_FollowsOpenProject pins the MainPage half:
+// TestInOneShell runs what needs a live shell but nothing that another test leaves in it: a
+// shell is the dearest thing to build here (shell_budget_test.go), so these take turns in
+// one, and each finds it with a single empty page and nothing else open (emptyShell).
+func TestInOneShell(t *testing.T) {
+	s := newTestShell(t)
+	for _, part := range []struct {
+		name string
+		test func(*testing.T, *MainPage)
+	}{
+		{"MainPageInstallsRouter", mainPageInstallsRouter},
+		{"MainRail_HasNoAssistantTab_DesignerKeepsChatTab", mainRailHasNoAssistantTab},
+		{"TopBarProjectMenu", topBarProjectMenu},
+		{"RefreshWindowTitle_FollowsOpenProject", windowTitleFollowsOpenProject},
+		{"RefreshWindowTitle_LauncherSequence", windowTitleLauncherSequence},
+		{"MainPage_CtrlS_SavesActiveCanvas", onEachPlatform(ctrlSSavesActiveCanvas)},
+		{"MainPage_CtrlS_SavesWithCanvasEditorFocused", onEachPlatform(ctrlSSavesWithCanvasEditorFocused)},
+		{"MainPage_DragDropExportFlow", dragDropExportFlow},
+		{"MainPage_GoFormatRoundTrip", goFormatRoundTrip},
+		{"MainPage_GoFormatPreservesUserHelpers", goFormatPreservesUserHelpers},
+		{"MainPage_NewClearsCanvas", newClearsCanvas},
+		{"MainPage_CanvasResetRebuildsFromDoc", canvasResetRebuildsFromDoc},
+		{"MainPage_GPUTrainingJobOpensItsRun", gpuTrainingJobOpensItsRun},
+		{"Shortcuts_CtrlS_FocusedFileEditorSavesItselfNotTheCanvas", onEachPlatform(ctrlSFocusedFileEditorSavesItself)},
+		{"Shortcuts_SaveCommand_PrefersTheFocusedEditorOverTheCanvas", saveCommandPrefersTheFocusedEditor},
+		{"Shortcuts_CtrlZ_CanvasEditorFocusStillUndoesTheCanvas", ctrlZWithCanvasEditorFocusUndoesTheCanvas},
+		{"Shortcuts_CtrlY_RedoesTheCanvas", ctrlYRedoesTheCanvas},
+		{"Shortcuts_CtrlZ_FileEditorWithHistoryKeepsTheKey", ctrlZFileEditorWithHistoryKeepsTheKey},
+		{"ActionFocus_FileSaveRoutesByFocus", fileSaveRoutesByFocus},
+		{"Designer_FileActionsTakePathArg", filePathArgsRoundTrip},
+		{"MainPage_HasUnsavedChangesAggregatesDesigner", unsavedChangesAggregateDesigner},
+		{"TopBarProjectMenuStaysOnBrand", topBarProjectMenuStaysOnBrand},
+	} {
+		emptyShell(s)
+		t.Run(part.name, func(t *testing.T) { part.test(t, s) })
+	}
+}
+
+// onEachPlatform runs test as on a Mac, where Cmd saves, and as elsewhere.
+func onEachPlatform(test func(*testing.T, *MainPage)) func(*testing.T, *MainPage) {
+	return func(t *testing.T, s *MainPage) {
+		for name, p := range map[string]core.Platform{"Mac": core.PlatformMac, "other": core.PlatformOther} {
+			t.Run(name, func(t *testing.T) {
+				defer core.SetPlatformForTest(p)()
+				emptyShell(s)
+				test(t, s)
+			})
+		}
+	}
+}
+
+func primaryKey() core.Key {
+	if core.PrimaryModifier() == core.ModMeta {
+		return core.KeyMeta
+	}
+	return core.KeyControl
+}
+
+// emptyShell closes what is open in s and begins an empty page, as in a shell that was built
+// just now.
+func emptyShell(s *MainPage) {
+	d := s.designer
+	d.closeAllCanvases()
+	d.SetProjectRoot("")
+	d.pickFile, s.ApplyWindowTitle = nil, nil
+	s.RefreshWindowTitle()
+	s.filesPage.docs.CloseAllEditors()
+	s.shell.Select(0)
+	d.OpenCanvasTab("")
+}
+
+// windowTitleFollowsOpenProject pins the MainPage half:
 // no project keeps the product name; an open project retitles through
 // the launcher-owned hook (nil hook is a silent no-op for embeds).
-func TestRefreshWindowTitle_FollowsOpenProject(t *testing.T) {
-	s := newTestShell(t)
+func windowTitleFollowsOpenProject(t *testing.T, s *MainPage) {
 	var got []string
 	s.ApplyWindowTitle = func(title string) { got = append(got, title) }
 	s.RefreshWindowTitle()
@@ -295,13 +364,12 @@ func TestRefreshWindowTitle_FollowsOpenProject(t *testing.T) {
 	s.RefreshWindowTitle() // must not panic without the hook
 }
 
-// TestRefreshWindowTitle_LauncherSequence pins the boot ordering bug:
+// windowTitleLauncherSequence pins the boot ordering bug:
 // the constructor runs before the launcher can assign ApplyWindowTitle,
 // so the boot-time refresh inside the shell constructor always sees a nil hook and
 // the launcher must refresh explicitly after installing it. Without that
 // explicit refresh the window keeps the default title forever.
-func TestRefreshWindowTitle_LauncherSequence(t *testing.T) {
-	s := newTestShell(t)
+func windowTitleLauncherSequence(t *testing.T, s *MainPage) {
 	d := designerOf(t, s)
 	d.SetProjectRoot(filepath.Join(t.TempDir(), "codega"))
 
@@ -347,16 +415,15 @@ func TestMainPage_BootFindsAllSubPagesAndNavRail(t *testing.T) {
 	}
 }
 
-// TestMainPage_CtrlS_SavesActiveCanvas covers the Ctrl+S shortcut: with
+// ctrlSSavesActiveCanvas covers the Ctrl+S shortcut: with
 // the canvas focused, a Ctrl+S keydown through the dispatcher must save
 // the active canvas document to its path. The chord is bound on the action
 // registry (dispatch.SetActions); a widget that handles the key first still
 // wins, repeats never fire.
-func TestMainPage_CtrlS_SavesActiveCanvas(t *testing.T) {
+func ctrlSSavesActiveCanvas(t *testing.T, s *MainPage) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "page.glimmer.go")
 
-	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	c.Path = path
@@ -372,7 +439,7 @@ func TestMainPage_CtrlS_SavesActiveCanvas(t *testing.T) {
 	defer dispatch.SetActiveDispatcher(prevDispatcher)
 
 	d.SetFocus(c)
-	script.SetKey(core.KeyControl, true)
+	script.SetKey(primaryKey(), true)
 	script.SetKey(core.KeyS, true)
 	d.DispatchFrame(s)
 
@@ -381,7 +448,7 @@ func TestMainPage_CtrlS_SavesActiveCanvas(t *testing.T) {
 	}
 }
 
-// TestMainPage_CtrlS_SavesWithCanvasEditorFocused is the regression for a
+// ctrlSSavesWithCanvasEditorFocused is the regression for a
 // save that silently did nothing. Canvas nodes are live widgets, and the
 // dispatcher focuses the deepest focusable widget under a click — so clicking
 // an Editor node on the design canvas puts keyboard focus inside that editor.
@@ -392,11 +459,10 @@ func TestMainPage_CtrlS_SavesActiveCanvas(t *testing.T) {
 //
 // Goes through a real Dispatcher because the defect lives entirely in the
 // routing — the binding itself was never at fault.
-func TestMainPage_CtrlS_SavesWithCanvasEditorFocused(t *testing.T) {
+func ctrlSSavesWithCanvasEditorFocused(t *testing.T, s *MainPage) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "page.glimmer.go")
 
-	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	c.Path = path
@@ -432,7 +498,7 @@ func TestMainPage_CtrlS_SavesWithCanvasEditorFocused(t *testing.T) {
 	defer dispatch.SetActiveDispatcher(prevDispatcher)
 
 	d.SetFocus(ed) // what clicking the node on the canvas does
-	script.SetKey(core.KeyControl, true)
+	script.SetKey(primaryKey(), true)
 	script.SetKey(core.KeyS, true)
 	d.DispatchFrame(s)
 
@@ -450,12 +516,11 @@ func stubFilePicker(d *Designer, paths map[string]string) {
 	}
 }
 
-// TestMainPage_DragDropExportFlow runs the M9 acceptance scenario without
+// dragDropExportFlow runs the M9 acceptance scenario without
 // a game loop: synthesize a drop on the canvas, mutate the resulting
 // node's props, save, export Go, and validate the output parses.
-func TestMainPage_DragDropExportFlow(t *testing.T) {
+func dragDropExportFlow(t *testing.T, s *MainPage) {
 	dir := t.TempDir()
-	s := newTestShell(t)
 	stubFilePicker(designerOf(t, s), map[string]string{
 		"Save As":   filepath.Join(dir, "doc.garnish"),
 		"Export Go": filepath.Join(dir, "exported.go"),
@@ -506,15 +571,14 @@ func TestMainPage_DragDropExportFlow(t *testing.T) {
 	}
 }
 
-// TestMainPage_GoFormatRoundTrip exercises the .glimmer.go path through
+// goFormatRoundTrip exercises the .glimmer.go path through
 // the command registry: drop a widget, edit its props, save (which goes
-// through gowrite because of the suffix), open in a fresh shell, and
+// through gowrite because of the suffix), open with no tab left, and
 // verify the doc came back intact.
-func TestMainPage_GoFormatRoundTrip(t *testing.T) {
+func goFormatRoundTrip(t *testing.T, s *MainPage) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "doc.glimmer.go")
 
-	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
@@ -535,9 +599,9 @@ func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 		t.Fatalf("saved file should reference Mutated text:\n%s", saved)
 	}
 
-	s2 := newTestShell(t)
-	mustRunActionWith(t, s2, "file.open", map[string]any{"path": path})
-	doc2 := designerOf(t, s2).ActiveCanvas().Doc()
+	emptyShell(s) // as after a restart: no tab has the page
+	mustRunActionWith(t, s, "file.open", map[string]any{"path": path})
+	doc2 := designerOf(t, s).ActiveCanvas().Doc()
 	if len(doc2.Root.Children) != 1 {
 		t.Fatalf("expected one child after reopen, got %d", len(doc2.Root.Children))
 	}
@@ -547,10 +611,10 @@ func TestMainPage_GoFormatRoundTrip(t *testing.T) {
 	}
 }
 
-// TestMainPage_GoFormatPreservesUserHelpers seeds a hand-edited file with
+// goFormatPreservesUserHelpers seeds a hand-edited file with
 // a helper next to Build(), then a save cycle from garnish must keep the
 // helper and any user-added comments/imports intact.
-func TestMainPage_GoFormatPreservesUserHelpers(t *testing.T) {
+func goFormatPreservesUserHelpers(t *testing.T, s *MainPage) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "page.glimmer.go")
 	original := `package main
@@ -575,7 +639,6 @@ func (page *Page) Build() {
 	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	s := newTestShell(t)
 	d := designerOf(t, s)
 	stubFilePicker(d, map[string]string{"Open": path, "Save As": path})
 	d.ActiveCanvas().Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
@@ -600,11 +663,10 @@ func (page *Page) Build() {
 	}
 }
 
-// TestMainPage_NewClearsCanvas exercises the file.new command via the
+// newClearsCanvas exercises the file.new command via the
 // command registry — a genuine cross-page path (Designer's file.new
 // handler spawns a fresh untitled tab via OpenCanvasTab).
-func TestMainPage_NewClearsCanvas(t *testing.T) {
-	s := newTestShell(t)
+func newClearsCanvas(t *testing.T, s *MainPage) {
 	d := designerOf(t, s)
 	c := d.ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 200, H: 100})
@@ -645,12 +707,11 @@ func TestMainPage_ModelsTabHostsTraining(t *testing.T) {
 	}
 }
 
-// TestMainPage_CanvasResetRebuildsFromDoc covers the bug where
+// canvasResetRebuildsFromDoc covers the bug where
 // Canvas.Reset cleared the live tree but never reconstructed it from the
 // loaded document. Drives the issue through file.saveAs + file.open
 // because that's how it originally surfaced.
-func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
-	s := newTestShell(t)
+func canvasResetRebuildsFromDoc(t *testing.T, s *MainPage) {
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 
@@ -661,9 +722,9 @@ func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
 	}
 	mustRunActionWith(t, s, "file.saveAs", map[string]any{"path": tmp})
 
-	s2 := newTestShell(t)
-	mustRunActionWith(t, s2, "file.open", map[string]any{"path": tmp})
-	c2 := designerOf(t, s2).ActiveCanvas()
+	emptyShell(s) // as after a restart: no tab has the page
+	mustRunActionWith(t, s, "file.open", map[string]any{"path": tmp})
+	c2 := designerOf(t, s).ActiveCanvas()
 	// 2 nodes: the root and the one Button child.
 	if got := c2.NodeCount(); got != 2 {
 		t.Errorf("canvas nodes after open: got %d, want 2", got)
@@ -676,8 +737,7 @@ func TestMainPage_CanvasResetRebuildsFromDoc(t *testing.T) {
 // The GPU page's link for a training job raises the Training page: the shell
 // routes the sfttrainings kind there, and gives no route for kinds it has no
 // surface to open by id.
-func TestMainPage_GPUTrainingJobOpensItsRun(t *testing.T) {
-	s := newTestShell(t)
+func gpuTrainingJobOpensItsRun(t *testing.T, s *MainPage) {
 	gq, tr := shellPageOf[*GpuQueue](s.shell), shellPageOf[*Training](s.shell)
 	if gq == nil || tr == nil || s.shell == nil {
 		t.Fatal("the shell has no GPU page, Training page or rail")

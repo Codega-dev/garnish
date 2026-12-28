@@ -107,3 +107,18 @@ func TestClientFromAppSettings_TalksToBoundServer(t *testing.T) {
 		t.Fatalf("unexpected payload: %s", data)
 	}
 }
+
+// The page in the browser talks to the server it came from, whatever a project says.
+func TestServerURLForProject_BrowserKeepsItsServer(t *testing.T) {
+	dir := t.TempDir()
+	writeServerBinding(t, dir, "http://elsewhere.test/query")
+	projectsBind = false
+	t.Cleanup(func() { projectsBind = true; SetProjectDir("") })
+	SetProjectDir(dir)
+	if got := ServerURLForProject(dir); got != "" {
+		t.Errorf("bound to %q", got)
+	}
+	if got := CurrentServerURL(); got == "http://elsewhere.test/query" {
+		t.Errorf("talks to %q", got)
+	}
+}

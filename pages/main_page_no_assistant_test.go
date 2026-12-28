@@ -10,8 +10,7 @@ import (
 
 // The Assistant page is gone from the main rail; the chat the designer keeps
 // is the side panel's Chat tab, a cards.TicketChatPanel.
-func TestMainRail_HasNoAssistantTab_DesignerKeepsChatTab(t *testing.T) {
-	s := newTestShell(t)
+func mainRailHasNoAssistantTab(t *testing.T, s *MainPage) {
 	for i := 0; i < s.shell.PageCount(); i++ {
 		w := s.shell.PageAt(i)
 		if w == nil {

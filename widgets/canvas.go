@@ -826,6 +826,24 @@ func (c *Canvas) MarkSaved() {
 	c.savedSnap = c.doc.Clone()
 }
 
+// Reload shows doc, read anew from the canvas's file, as the saved state. The undo steps
+// go: each holds a whole document from before, and would take back what others wrote. The
+// selection stays if its node does.
+func (c *Canvas) Reload(doc *models.Document) {
+	keep := c.selected
+	c.Reset(doc)
+	c.history.Clear()
+	c.MarkSaved()
+	if c.SelectedNode() == nil {
+		keep = ""
+	}
+	c.setSelected(keep)
+	if c.onMutate != nil {
+		c.onMutate()
+	}
+	c.mutated.Publish(struct{}{})
+}
+
 // FireMutate is the internal mutation hook: flips dirty, then invokes the
 // host's onMutate callback. Use this instead of calling c.onMutate directly
 // so the dirty bit stays in sync with mutations.

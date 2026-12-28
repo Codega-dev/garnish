@@ -8,6 +8,7 @@ import (
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/layout"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
@@ -27,6 +28,20 @@ func (mainPage *MainPage) Build() {
 	auth := NewAuthGate()
 	auth_gate.AddChild(auth)
 	mainPage.AddChild(auth_gate)
+	page_end := inputs.NewContainer("page-end")
+	catalog.ApplyVariant(page_end, "Container", "Plain")
+	page_end.SetLayout(layout.NewVerticalLayout(theme.Active().Tokens.Space(theme.GapUnitLoose)))
+	page_end.SetVisible(false)
+	page_end.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitLg), Top: theme.Active().Tokens.Space(theme.InsetUnitLg), Right: theme.Active().Tokens.Space(theme.InsetUnitLg), Bottom: theme.Active().Tokens.Space(theme.InsetUnitLg)}})
+	page_end.SetStretch(1, 1)
+	page_end_text := inputs.NewLabel("page-end-text", "")
+	page_end_text.Typography = theme.UITextStyleTitle
+	page_end_text.Wrap = true
+	page_end.AddChild(page_end_text)
+	page_end_reload := inputs.NewButton("page-end-reload", "Load the page again")
+	catalog.ApplyVariant(page_end_reload, "Button", "Filled")
+	page_end.AddChild(page_end_reload)
+	mainPage.AddChild(page_end)
 	main_shell := inputs.NewAppShell("main-shell")
 	main_shell.Nav = inputs.ShellRail
 	main_shell.SetVisible(false)
@@ -34,6 +49,10 @@ func (mainPage *MainPage) Build() {
 	catalog.ApplyVariant(topbar_project, "Button", "Text")
 	topbar_project.SetIconName("menu")
 	main_shell.Brand().AddChild(topbar_project)
+	topbar_server := inputs.NewButton("topbar-server", "")
+	catalog.ApplyVariant(topbar_server, "Button", "Text")
+	topbar_server.SetVisible(false)
+	main_shell.Header().AddChild(topbar_server)
 	topbar_search_input := inputs.NewTextInput("topbar-search-input")
 	topbar_search_input.SetPlaceholder("Ask Garnish…")
 	main_shell.Header().AddChild(topbar_search_input)
@@ -122,6 +141,8 @@ func (mainPage *MainPage) Build() {
 	mainPage.AddChild(main_toasts)
 
 	// Wires
+	page_end_reload.SubscribeClicked(func() { mainPage.loadPageAgain() })
+	topbar_server.SubscribeClicked(func() { mainPage.pickServerProject() })
 	topbar_search_input.SubscribeSubmitted(func() { mainPage.openPaletteFromSearch() })
 	topbar_search_icon.SubscribeClicked(func() { mainPage.openPaletteFromSearch() })
 	topbar_voice_mic.SubscribeClicked(func() { mainPage.toggleVoiceHistory() })

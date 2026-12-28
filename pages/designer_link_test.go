@@ -20,6 +20,7 @@ import (
 type fakeLinkClient struct {
 	mu     sync.Mutex
 	rows   []designs.FileDesign
+	byFile map[string][]designs.FileDesign // instead of rows
 	byID   map[string]designs.FileDesign
 	err    error
 	calls  int
@@ -36,6 +37,9 @@ func (f *fakeLinkClient) ForFile(_ context.Context, repo, file string) ([]design
 	f.repo, f.file = repo, file
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.byFile != nil {
+		return f.byFile[file], nil
 	}
 	return f.rows, nil
 }
@@ -283,9 +287,7 @@ func TestDesigner_StartDesignDialog(t *testing.T) {
 	if req.Name != "Home" || req.Brief != "a home" || req.Kind != "page" || req.File != "pages/home.glimmer.go" || req.Repo != strings.ToLower(filepath.Base(dir)) || !strings.Contains(req.Source, "package pages") {
 		t.Fatalf("request = %+v", req)
 	}
-	if d.linkStartDialog.IsOpen() {
-		t.Fatal("dialog stayed open after success")
-	}
+	testwait.UntilDo(t, 2*time.Second, "the dialog to close after success", d.drainUI, func() bool { return !d.linkStartDialog.IsOpen() })
 	// A dirty canvas is saved before the call, and a failed save files
 	// nothing: aim the canvas at a path saveDoc cannot write (its
 	// directory does not exist) and file that path.

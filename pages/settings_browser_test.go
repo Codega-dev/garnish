@@ -14,38 +14,30 @@ import (
 // poseAsBrowser swaps the browser gate to true, restoring it afterwards.
 func poseAsBrowser(t *testing.T) {
 	t.Helper()
-	old := settingsInBrowser
-	settingsInBrowser = func() bool { return true }
-	t.Cleanup(func() { settingsInBrowser = old })
+	old := inBrowser
+	inBrowser = func() bool { return true }
+	t.Cleanup(func() { inBrowser = old })
 }
 
 // TestSettings_BrowserHidesLocalControls: in browser mode the server URL and
-// schema path controls are present but hidden and unbound; the credential
-// and ask-first controls stay visible.
+// schema path controls and the API key field are present but hidden and
+// unbound; the ask-first control stays visible.
 func TestSettings_BrowserHidesLocalControls(t *testing.T) {
 	theme.SetTheme(themes.Light())
 	seedTestSettings(t, appsettings.Settings{
 		ServerURL: "http://localhost:8080/query",
+		APIKey:    "user-key",
 	})
 	poseAsBrowser(t)
 
 	s := NewSettings()
-	for _, id := range []string{"settings-url", "settings-schema-path"} {
+	for _, id := range []string{"settings-url", "settings-schema-path", "settings-api-key"} {
 		in, ok := core.FindByID(s, id).(*inputs.TextInput)
 		if !ok || in == nil {
 			t.Fatalf("%s: not present (design declares every child)", id)
 		}
 		if in.IsVisible() {
 			t.Errorf("%s: visible in the browser, want hidden", id)
-		}
-	}
-	for _, id := range []string{"settings-api-key"} {
-		in, ok := core.FindByID(s, id).(*inputs.TextInput)
-		if !ok || in == nil {
-			t.Fatalf("%s: not a *inputs.TextInput", id)
-		}
-		if !in.IsVisible() {
-			t.Errorf("%s: hidden in the browser, want visible", id)
 		}
 	}
 	sw, ok := core.FindByID(s, "settings-expert-ask-first").(*inputs.ButtonGroup)
@@ -66,6 +58,10 @@ func TestSettings_BrowserHidesLocalControls(t *testing.T) {
 	if got := appsettings.Load().ServerURL; got != before {
 		t.Errorf("stored ServerURL after hidden-field edit = %q, want unchanged %q", got, before)
 	}
+	core.FindByID(s, "settings-api-key").(*inputs.TextInput).SetText("x")
+	if got := appsettings.Load().APIKey; got != "user-key" {
+		t.Errorf("stored key after hidden-field edit = %q", got)
+	}
 }
 
 // TestSettings_DesktopShowsEveryControl: on the desktop every control is
@@ -77,7 +73,7 @@ func TestSettings_DesktopShowsEveryControl(t *testing.T) {
 	})
 
 	s := NewSettings()
-	for _, id := range []string{"settings-url", "settings-schema-path"} {
+	for _, id := range []string{"settings-url", "settings-schema-path", "settings-api-key"} {
 		in, ok := core.FindByID(s, id).(*inputs.TextInput)
 		if !ok || in == nil {
 			t.Fatalf("%s: not a *inputs.TextInput", id)

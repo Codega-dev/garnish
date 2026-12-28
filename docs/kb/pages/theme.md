@@ -47,8 +47,8 @@ store.
   `themestate.EditEditorChrome` or the role setters; `themestate.Save` on
   blur persists.
 - The saved theme, one JSON document: `<user config dir>/garnish/theme.json` on
-  the desktop, the `garnish_theme` key of localStorage in the browser build,
-  which has no file system (`themestate.EnablePersistence`). Both load through
+  the desktop, the `garnish_theme` key of localStorage in the browser build
+  (`themestate.EnablePersistence`). Both load through
   the same migrations.
 - Font options and faces from `fontstore.Env` (`app/fontstore`), attached
   after the async font catalog load by `MainPage.SetFonts`; font previews use

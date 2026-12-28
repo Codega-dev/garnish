@@ -58,6 +58,7 @@ type AuthPage struct {
 	extraSrc     *inputs.SliceSource[authconn.Connection] // one row per OIDC connection beyond the first
 	extraBox     *inputs.Container                        // auth-extra-signin, shown while it has rows
 	emailNote    *inputs.Label                            // static note, visible while an email connection exists
+	left         bool                                     // the browser is loading the page anew
 }
 
 type authResult struct {
@@ -111,6 +112,9 @@ func connRetryDelay(failures int) time.Duration {
 	return d
 }
 
+// reloadPage is appsettings.ReloadPage, for tests to replace.
+var reloadPage = appsettings.ReloadPage
+
 // NewAuthPage builds the sign-in gate. onAuthed is invoked on the UI goroutine
 // after a credential has been stored.
 func NewAuthPage(onAuthed func()) *AuthPage {
@@ -120,6 +124,9 @@ func NewAuthPage(onAuthed func()) *AuthPage {
 	}}
 	p.Build()
 	p.build()
+	if said := appsettings.Goodbye(); said != "" { // the page before signed somebody out
+		p.setStatus(said, inputs.NoticeWarning)
+	}
 	return p
 }
 
@@ -142,6 +149,7 @@ func init() {
 		Category:    "",
 		Constructor: "NewAuthGate",
 		Qualifier:   "pages",
+		ImportPath:  "example.com/garnish/pages",
 		New:         func(string) core.Widget { return NewAuthGate() },
 	})
 	projectwidgets.Builders["AuthGate"] = func() core.Widget { return NewAuthGate() }
@@ -220,7 +228,14 @@ type connResult struct {
 // off the connections fetch (first frame with a server origin) and applies
 // it when it lands: a failed fetch is retried after a doubling wait, a
 // successful one is never repeated.
+//
+// In the browser another tab may have signed in. The page is then loaded anew, for
+// that sign-in, as this one has none (appsettings.PinKey).
 func (p *AuthPage) Update() {
+	if !p.left && appsettings.KeyReplaced() && !appsettings.Load().HasDataToken() {
+		p.left = true
+		reloadPage("")
+	}
 	p.mu.Lock()
 	res := p.pending
 	p.pending = nil

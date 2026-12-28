@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"example.com/garnish/app/wikifs"
+	"example.com/garnish/docpage"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -43,6 +45,42 @@ func TestEditOnPublishedPagesAsksForADraft(t *testing.T) {
 	r.p.editPickChanged()
 	r.press("wiki-edit-ok")
 	r.until("the draft", func() bool { return r.p.ref == "d1" && r.p.active == "/about.md" })
+}
+
+// Text that was not saved when its person had to go comes back in its draft, in a page that
+// nobody has shown yet. What cannot come back is said, so that whoever has it keeps it.
+func TestUnsavedTextComesBackInItsDraft(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	r.ed().InsertText(editors.FirstPosition(r.ed().Doc), "Mine. ")
+	held := r.p.docs.UnsavedTexts()
+	if len(held) != 1 {
+		t.Fatalf("held %+v", held)
+	}
+	r.p.docs.CloseAllEditors()
+
+	var errs []error
+	answer := func(err error) { errs = append(errs, err) }
+	r.start(setup{early: func(p *Page) {
+		p.BringBack("d1", held[0], answer)
+		p.BringBack("d2", held[0], answer)
+		p.BringBack("d1", docpage.UnsavedText{Path: "/gone.md", Mine: "x"}, answer)
+	}})
+	r.until("three answers", func() bool { return len(errs) == 3 })
+	if r.p.ref != "d1" || !strings.Contains(r.p.docs.EditorAt("/about.md").Source(), "Mine. Who we are.") || !r.p.HasUnsavedChanges() {
+		t.Errorf("draft %q, unsaved %v", r.p.ref, r.p.HasUnsavedChanges())
+	}
+	var ok int
+	for _, err := range errs {
+		if err == nil {
+			ok++
+		}
+	}
+	if ok != 1 {
+		t.Errorf("answers %v", errs)
+	}
+	r.p.docs.CloseAllEditors()
 }
 
 func TestADraftThatCannotBeCreated(t *testing.T) {

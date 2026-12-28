@@ -47,6 +47,8 @@
 <body>
   <div id="loader"><div id="mark">Garnish</div></div>
 
+  <!-- Go's file system in memory and IndexedDB; before wasm_exec.js, which stubs it out otherwise. -->
+  <script src="projectfs.js"></script>
   <script src="wasm_exec.js"></script>
   <script>
     "use strict";
@@ -54,6 +56,9 @@
     const KEY = "garnish_apikey";
     // Per-tab guard so a sign-in that returns without a token can't loop forever.
     const ATTEMPT = "garnish_sso_attempt";
+    // The app sets this when it has signed the person out in this tab (appsettings.ReloadPage).
+    // It then shows its own page to sign in: the provider would sign them in again at once.
+    const SIGNED_OUT = "garnish_signed_out";
     const PROVIDER = "google";
     const loader = document.getElementById("loader");
 
@@ -75,9 +80,10 @@
       }
     }
 
-    // 2. Gate. Only signed-in users download the (multi-MB) wasm.
+    // 2. Gate. Only who is signed in, or was until now, downloads the (multi-MB) wasm.
     const token = localStorage.getItem(KEY);
-    if (token) {
+    if (token) sessionStorage.removeItem(SIGNED_OUT);
+    if (token || sessionStorage.getItem(SIGNED_OUT)) {
       startApp();
     } else if (sessionStorage.getItem(ATTEMPT)) {
       signInError();                       // came back without a token — don't loop
@@ -97,8 +103,10 @@
 
     function startApp() {
       const go = new Go();
-      WebAssembly.instantiateStreaming(fetch("garnish.wasm"), go.importObject)
-        .then(result => { go.run(result.instance); revealWhenReady(); })
+      Object.assign(go.env, projectfs.env);
+      // projectfs.ready: the files in /home are read while the app starts.
+      Promise.all([WebAssembly.instantiateStreaming(fetch("garnish.wasm"), go.importObject), projectfs.ready])
+        .then(([result]) => { go.run(result.instance); revealWhenReady(); })
         .catch(err => { fail("Failed to load: " + err); console.error(err); });
     }
 

@@ -100,9 +100,8 @@ var (
 	pendingLoadProblem string
 )
 
-// browserKey is the localStorage key holding the theme in the browser build,
-// which has no file system. A damaged value moves to browserKey plus a
-// .damaged-<timestamp> suffix.
+// browserKey is the localStorage key holding the theme in the browser build. A
+// damaged value moves to browserKey plus a .damaged-<timestamp> suffix.
 const browserKey = "garnish_theme"
 
 // EnablePersistence points themestate at a JSON file under the user config dir

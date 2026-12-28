@@ -14,10 +14,14 @@ import (
 // wireExplorerMutations attaches OnNewFile, OnNewFolder, OnRename, and
 // OnDelete handlers to a FileExplorer. newFileBase is the base name used
 // when creating new files (e.g. "untitled.glimmer.go" for the canvas
-// explorer, "untitled" for the general files-page explorer).
-func wireExplorerMutations(fe *files.FileExplorer, newFileBase string) {
+// explorer, "untitled" for the general files-page explorer). may refuses a
+// path that nothing is to be written to.
+func wireExplorerMutations(fe *files.FileExplorer, newFileBase string, may func(path string) error) {
 	fe.NewFileBase = newFileBase
 	fe.OnNewFile = func(parentDir, name string) error {
+		if err := may(filepath.Join(parentDir, name)); err != nil {
+			return err
+		}
 		f, err := os.Create(filepath.Join(parentDir, name))
 		if err != nil {
 			return err
@@ -25,10 +29,16 @@ func wireExplorerMutations(fe *files.FileExplorer, newFileBase string) {
 		return f.Close()
 	}
 	fe.OnNewFolder = func(parentDir, name string) error {
+		if err := may(filepath.Join(parentDir, name)); err != nil {
+			return err
+		}
 		return os.Mkdir(filepath.Join(parentDir, name), 0o755)
 	}
 	fe.OnRename = func(e files.FileEntry, newName string) error {
 		newPath := filepath.Join(filepath.Dir(e.Path), newName)
+		if err := may(newPath); err != nil {
+			return err
+		}
 		if err := os.Rename(e.Path, newPath); err != nil {
 			return err
 		}
@@ -83,6 +93,11 @@ func wireExplorerMutations(fe *files.FileExplorer, newFileBase string) {
 	// dragging a file across design directories (pages/ → cards/) can't leave
 	// the destination with two packages in one directory (a build break).
 	fe.OnMove = func(es []files.FileEntry, destDir string) error {
+		for _, e := range es {
+			if err := may(filepath.Join(destDir, filepath.Base(e.Path))); err != nil {
+				return err
+			}
+		}
 		return moveExplorerEntries(es, destDir)
 	}
 }

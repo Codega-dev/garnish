@@ -113,6 +113,9 @@ func (d *Designer) createPage(dir string, ch NewPageChoice) (path, bindID string
 		return "", "", fmt.Errorf("%q has no usable file name in it", typed)
 	}
 	path = filepath.Join(dir, stem+docExt)
+	if err := d.mayWrite(path); err != nil {
+		return "", "", err
+	}
 	if _, statErr := os.Stat(path); statErr == nil {
 		return "", "", fmt.Errorf("%s already exists", filepath.Base(path))
 	}

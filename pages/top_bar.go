@@ -2,7 +2,7 @@ package pages
 
 import (
 	"context"
-	"encoding/json"
+	"sync"
 	"time"
 
 	"example.com/garnish/app/appsettings"
@@ -98,6 +98,9 @@ func (s *MainPage) refreshBarBreakpoint() {
 // field returns and the caption follows the voice surface.
 func (s *MainPage) applyBarCompact(compact bool) {
 	s.barCompact = compact
+	if s.server != nil {
+		s.server.refresh()
+	}
 	if in, ok := core.FindByID(s, topBarInputID).(*inputs.TextInput); ok && in != nil {
 		in.SetVisible(!compact)
 	}
@@ -143,15 +146,20 @@ func (s *MainPage) refreshTopBarProject(dir string) {
 // menu about no one.
 func (s *MainPage) applyBarIdentity(name string) {
 	btn, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
+	if name != "" {
+		s.showAccount(name, discussion.Initials(name), "Signed in as "+name)
+	} else if ok && btn != nil {
+		btn.Menu = nil
+		btn.SetVisible(false)
+	}
+}
+
+// showAccount shows the avatar button: the initials, or a plain glyph without any.
+func (s *MainPage) showAccount(name, initials, tip string) {
+	btn, ok := core.FindByID(s, topBarAvatarID).(*inputs.Button)
 	if !ok || btn == nil {
 		return
 	}
-	if name == "" {
-		btn.Menu = nil
-		btn.SetVisible(false)
-		return
-	}
-	initials := discussion.Initials(name)
 	btn.Menu = []menus.MenuItem{
 		{Label: name, Initials: initials, Disabled: true},
 		{Label: "Settings", OnClick: s.openSettingsFromBar},
@@ -161,7 +169,10 @@ func (s *MainPage) applyBarIdentity(name string) {
 	// initials on the button itself.
 	btn.SetText(initials)
 	btn.SetIconName("")
-	btn.SetTooltip("Signed in as " + name)
+	if initials == "" {
+		btn.SetIconName("account_circle")
+	}
+	btn.SetTooltip(tip)
 	btn.SetVisible(true)
 }
 
@@ -181,51 +192,61 @@ func (s *MainPage) openSettingsFromBar() {
 // resolveBarIdentityAsync resolves the signed-in user's name off the UI
 // thread and applies it: barIdentityProbe substitutes the lookup in tests,
 // and the result lands through the shell's UI rendezvous, so an unmounted
-// shell applies nothing and no controller ever waits on a dead UI loop.
+// shell applies nothing and no controller ever waits on a dead UI loop. Somebody
+// the server knows without a name has the menu too, as it is the way to sign out;
+// when nobody is known there is no avatar.
 func (s *MainPage) resolveBarIdentityAsync() {
-	name := ""
+	var who identity
 	if s.barIdentityProbe != nil {
-		name = s.barIdentityProbe()
+		who.name = s.barIdentityProbe()
 	} else {
 		cfg := appsettings.Load()
-		name = resolveBarName(cfg.ServerURL, cfg.DataToken())
+		who = s.person.ask(cfg.ServerURL, cfg.DataToken())
 	}
-	s.runVoiceUI(func() { s.applyBarIdentity(name) })
+	s.runVoiceUI(func() {
+		s.applyBarIdentity(who.name)
+		if who.id != "" && who.name == "" {
+			s.showAccount("Account without a name", "", "Signed in")
+		}
+	})
 }
 
-// resolveBarName returns the signed-in user's display name: the viewer's —
-// app/viewer's one `{ viewer { id } }` lookup picks the id, then the user's
-// name — whose name may be empty, and an empty name leaves the avatar
-// unresolved. Never the first human on a list: the bar says who is signed
-// in. Bounded: an unreachable server degrades to no avatar, never to a
+// person is who is signed in, as the server has said it. Any goroutine may use it.
+type person struct {
+	mu    sync.Mutex
+	known identity
+}
+
+type identity struct{ token, id, name string }
+
+// ask returns who token signs in, and asks the server for it unless it is known. Never the
+// first human on a list: it is about who is signed in. Bounded: an unreachable server, or
+// one that does not answer the question, is an identity without id and name, never a
 // stalled shell.
-func resolveBarName(endpoint, token string) string {
+func (p *person) ask(endpoint, token string) identity {
+	if known := p.of(token); known.id != "" {
+		return known
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c := gql.New(endpoint, token)
-	id, err := viewer.ID(ctx, c)
-	if err != nil {
-		return ""
+	who := identity{token: token}
+	var err error
+	if who.id, who.name, err = viewer.Who(ctx, gql.New(endpoint, token)); err == nil {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.known = who
 	}
-	raw, err := c.Execute(ctx, `{ users { id name kind } }`, nil)
-	if err != nil {
-		return ""
+	return who
+}
+
+// of is ask without asking: who token signs in, without an id when it is not known.
+func (p *person) of(token string) identity {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if token == "" || p.known.token != token {
+		return identity{token: token}
 	}
-	var resp struct {
-		Users []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"users"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return ""
-	}
-	for _, u := range resp.Users {
-		if u.ID == id {
-			return u.Name
-		}
-	}
-	return ""
+	return p.known
 }
 
 // signOutFromBar clears the stored credential — the Settings page's sign-out,
@@ -234,9 +255,14 @@ func resolveBarName(endpoint, token string) string {
 // material is ever shown — the menu says who, the bar says nothing else. The Wiki
 // asks about unsaved text first, which cannot be saved afterwards.
 func (s *MainPage) signOutFromBar() {
-	s.leaveWiki(func() {
+	signOut := func() {
 		cfg := appsettings.Load()
 		cfg.APIKey = ""
 		_ = appsettings.Save(cfg)
-	})
+	}
+	if s.server != nil {
+		s.server.leave(signOut)
+		return
+	}
+	s.leaveWiki(signOut)
 }

@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -14,6 +15,7 @@ import (
 // skip when glimmer can't be located (e.g. no toolchain), so they don't fail CI
 // environments that lack it.
 
+// They fail when glimmer is there but the file is not: glimmer moved it.
 func readGlimmer(t *testing.T, rel string) (string, bool) {
 	t.Helper()
 	root, err := glimmerRoot()
@@ -23,8 +25,7 @@ func readGlimmer(t *testing.T, rel string) (string, bool) {
 	}
 	b, err := os.ReadFile(root + "/" + rel)
 	if err != nil {
-		t.Skipf("cannot read %s (%v); skipping", rel, err)
-		return "", false
+		t.Fatal(err)
 	}
 	return string(b), true
 }
@@ -36,8 +37,23 @@ func parses(t *testing.T, src string) {
 	}
 }
 
+// TestReal_BasesAreWhereTheMapSays finds each base's registration in the file that
+// variantSrcRel names, so that a move in glimmer is noticed here and not by an edit.
+func TestReal_BasesAreWhereTheMapSays(t *testing.T) {
+	for base, rel := range variantSrcRel {
+		src, ok := readGlimmer(t, rel)
+		if !ok {
+			return
+		}
+		literal := regexp.MustCompile(`Base:\s+"` + base + `"`).MatchString(src)
+		if !literal && !strings.Contains(src, `RegisterEnumVariants("`+base+`"`) {
+			t.Errorf("%s registers no variant of %s", rel, base)
+		}
+	}
+}
+
 func TestReal_LiftEnumPair_Chip(t *testing.T) {
-	src, ok := readGlimmer(t, "inputs/variants_builtin.go")
+	src, ok := readGlimmer(t, "inputs/chip_catalog.go")
 	if !ok {
 		return
 	}

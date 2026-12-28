@@ -614,3 +614,68 @@ func TestDesigner_ReviewAgainClearsSettledNotes(t *testing.T) {
 		return len(d.canvas.Overlay().Strokes()) == 0 && len(rows) == 0
 	})
 }
+
+// The notes of a design stay with their page, whichever tabs are closed before it: Send goes
+// to the ticket they are bound to.
+func TestDesigner_NotesStayWithTheirTab(t *testing.T) {
+	dir := t.TempDir()
+	fc := &fakeLinkClient{byFile: map[string][]designs.FileDesign{}}
+	d := sendDesigner(t, dir, fc, &fakeSendClient{})
+	var tabs []*widgets.Canvas
+	names := []string{"plain", "a", "b", "c", "d"} // plain has no design, so no notes
+	for _, name := range names {
+		path := filepath.Join(dir, "pages", name+".glimmer.go")
+		seedGlimmerFile(t, path)
+		if name != "plain" {
+			fc.byFile["pages/"+name+".glimmer.go"] = []designs.FileDesign{{ID: "id-" + name, Name: name, State: "review"}}
+		}
+		d.OpenCanvasTab(path)
+		if name != "plain" {
+			waitLink(t, d, "design of "+name, func() bool { return linkText(t, d) == "Design: "+name+" · review" })
+		}
+		tabs = append(tabs, d.canvas)
+	}
+	check := func(when string) {
+		t.Helper()
+		for i, c := range tabs {
+			at := d.canvasIndex(c)
+			if at < 0 || names[i] == "plain" {
+				continue
+			}
+			d.canvasTabs.Select(at)
+			if fn := d.activeFileNotes(); fn == nil || fn.TicketID() != "id-"+names[i] {
+				t.Errorf("%s: %s has the notes %v", when, names[i], fn)
+			}
+		}
+	}
+	check("all open")
+	d.removeCanvas(tabs[0])
+	check("without a tab that has no notes")
+	d.removeCanvas(tabs[1])
+	check("without one that has")
+	if len(d.fileNotes) != 3 {
+		t.Errorf("%d tabs have notes", len(d.fileNotes))
+	}
+}
+
+// What is edited while the round is being sent is not in it, and not saved.
+func TestDesigner_EditsDuringSendStayUnsaved(t *testing.T) {
+	dir := t.TempDir()
+	sc := &fakeSendClient{}
+	d := sendDesigner(t, dir, &fakeLinkClient{}, sc)
+	path := openReviewFile(t, d, dir)
+	d.canvas.Layout(render.Rect{W: 800, H: 600})
+	d.canvas.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"})
+	d.sendForRound()
+	d.canvas.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Checkbox"})
+	testwait.UntilDo(t, 2*time.Second, "revise called", d.drainUI, func() bool {
+		sc.mu.Lock()
+		defer sc.mu.Unlock()
+		return sc.calls == 1
+	})
+	d.drainUI()
+	saved, _ := os.ReadFile(path)
+	if !d.canvas.IsDirty() || strings.Contains(sc.source, "Checkbox") || sc.source != string(saved) {
+		t.Errorf("dirty %v, sent:\n%s", d.canvas.IsDirty(), sc.source)
+	}
+}

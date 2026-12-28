@@ -14,10 +14,10 @@ import (
 	"github.com/ricochet2200/glimmer/render"
 )
 
-// TestDesigner_FileActionsTakePathArg pins the file actions' optional "path"
+// filePathArgsRoundTrip pins the file actions' optional "path"
 // argument: it is declared on file.open, file.saveAs and file.exportGo, and a
 // saveAs → open round trip through it works with no environment variable.
-func TestDesigner_FileActionsTakePathArg(t *testing.T) {
+func filePathArgsRoundTrip(t *testing.T, s *MainPage) {
 	// (a) The declarations. The registry reads actions back only through
 	// Available, which lists those with a handler, so bind no-op handlers.
 	reg := action.New()
@@ -65,7 +65,6 @@ func TestDesigner_FileActionsTakePathArg(t *testing.T) {
 		loadedVariantsDir = prevVariantsDir
 	})
 	path := filepath.Join(t.TempDir(), "doc.glimmer.go")
-	s := newTestShell(t)
 	c := designerOf(t, s).ActiveCanvas()
 	c.Layout(render.Rect{X: 0, Y: 0, W: 600, H: 400})
 	if !c.OnDrop(&core.DropEvent{PayloadType: PaletteMime, Payload: "Button"}) {
@@ -82,9 +81,9 @@ func TestDesigner_FileActionsTakePathArg(t *testing.T) {
 		t.Fatalf("saved file should reference PathArg text:\n%s", saved)
 	}
 
-	s2 := newTestShell(t)
-	mustRunActionWith(t, s2, "file.open", map[string]any{"path": path})
-	c2 := designerOf(t, s2).ActiveCanvas()
+	emptyShell(s) // as after a restart: no tab has the page
+	mustRunActionWith(t, s, "file.open", map[string]any{"path": path})
+	c2 := designerOf(t, s).ActiveCanvas()
 	if c2.Path != path {
 		t.Fatalf("active canvas path = %q, want %q", c2.Path, path)
 	}

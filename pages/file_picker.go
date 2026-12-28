@@ -33,6 +33,9 @@ func pickerPlaces() []files.Place {
 	if cwd, err := os.Getwd(); err == nil {
 		out = append(out, files.Place{Label: "Project", Path: cwd})
 	}
+	if inBrowser() {
+		return out // the page has no other folders of the person's
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		out = append(out,
 			files.Place{Label: "Home", Path: home},
@@ -116,9 +119,7 @@ func openDirPicker(host core.Widget, title, activePath string, onPick func(path 
 	d.Mode = files.DialogDirsOnly
 	d.Places = pickerPlaces()
 	d.InitialDir = pickerDirSeed(activePath)
-	d.OnCreateDir = func(parent, name string) error {
-		return os.Mkdir(filepath.Join(parent, name), 0o755)
-	}
+	d.OnCreateDir = pickerMkdir
 	// Same screen-rooted overlay contract as openFilePickerWithFilters: the
 	// dialog must NOT be added as a structural child of the host.
 	d.OnAccept = func(entries []files.FileEntry) {
@@ -135,6 +136,17 @@ func openDirPicker(host core.Widget, title, activePath string, onPick func(path 
 	}
 	w, h := pickerBounds(host)
 	d.Show(w, h)
+}
+
+// pickerMkdir makes a picker's new folder, in the browser only in the open project.
+func pickerMkdir(parent, name string) error {
+	path := filepath.Join(parent, name)
+	if inBrowser() {
+		if dir, err := os.Getwd(); err != nil || !isBelow(dir, path) {
+			return errOutside
+		}
+	}
+	return os.Mkdir(path, 0o755)
 }
 
 // pickerDirSeed picks the directory the dir picker opens in: activePath
@@ -178,9 +190,7 @@ func openFilePickerWithFilters(host core.Widget, title, defaultName, activePath 
 	d.Places = pickerPlaces()
 	d.InitialDir = pickerInitialDir(activePath)
 	d.DefaultName = defaultName
-	d.OnCreateDir = func(parent, name string) error {
-		return os.Mkdir(filepath.Join(parent, name), 0o755)
-	}
+	d.OnCreateDir = pickerMkdir
 	// A modal Dialog roots itself at the screen via the overlay layer:
 	// Show() detaches it from any structural parent and PushOverlays it,
 	// accept/cancel call Hide() which PopOverlays it. It must NOT be added

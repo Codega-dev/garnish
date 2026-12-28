@@ -17,6 +17,7 @@ func init() {
 		Category:    "widgets",
 		Constructor: "NewWorkflowStateCard",
 		Qualifier:   "cards",
+		ImportPath:  "example.com/garnish/cards",
 		New:         func(string) core.Widget { return NewWorkflowStateCard() },
 		Fields: []catalog.FieldSpec{
 			{

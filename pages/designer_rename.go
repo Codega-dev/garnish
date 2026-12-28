@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,7 +173,11 @@ func (d *Designer) renameCanvasFile(idx int, newName string) {
 		d.statusChanged.Publish(notify.Note{Topic: "rename:" + oldPath, Kind: notify.Error, Text: "Rename failed: " + newName + " already exists"})
 		return
 	}
-	if err := os.Rename(oldPath, newPath); err != nil {
+	err := errors.Join(d.mayWrite(oldPath), d.mayWrite(newPath))
+	if err == nil {
+		err = os.Rename(oldPath, newPath)
+	}
+	if err != nil {
 		d.statusChanged.Publish(notify.Note{Topic: "rename:" + oldPath, Kind: notify.Error, Text: "Rename failed: " + err.Error()})
 		return
 	}

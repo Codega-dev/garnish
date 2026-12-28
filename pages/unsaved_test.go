@@ -71,12 +71,11 @@ func TestDesigner_CloseCleanTabRemovesWithoutPrompt(t *testing.T) {
 	}
 }
 
-// TestMainPage_HasUnsavedChangesAggregatesDesigner is the cross-component
+// unsavedChangesAggregateDesigner is the cross-component
 // regression guard: the window-close predicate must see canvas dirt even
 // though MainPage never touches canvas state directly — a mutation that
 // crosses the Designer boundary has to flip the shell-level answer.
-func TestMainPage_HasUnsavedChangesAggregatesDesigner(t *testing.T) {
-	s := newTestShell(t)
+func unsavedChangesAggregateDesigner(t *testing.T, s *MainPage) {
 	d := designerOf(t, s)
 	if s.HasUnsavedChanges() {
 		t.Fatalf("fresh shell should be clean")

@@ -84,6 +84,9 @@ func CustomVariants() []Variant { return glimcat.CustomVariants() }
 // a single owner persists and unregisters. Facade over glimcat.
 func OwnerVariants(owner string) []Variant { return glimcat.OwnerVariants(owner) }
 
+// UnregisterVariant removes one variant.
+func UnregisterVariant(base, name string) { glimcat.UnregisterVariant(base, name) }
+
 // UnregisterOwner removes every variant shipped by owner (plugin unload, file
 // close, project switch) without touching other owners. Facade over glimcat.
 func UnregisterOwner(owner string) { glimcat.UnregisterOwner(owner) }

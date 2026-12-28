@@ -28,6 +28,7 @@ func Gates() []Gate {
 		{"package docs", "conformance", "TestEveryGarnishPackageHasADocInvariant", "every garnish package has a doc.go with an **invariant:** line"},
 		{"binary invariants", "conformance", "TestEveryCmdPackageStatesAnInvariant", "every cmd/<name> binary states an invariant in main.go"},
 		{"scan completeness", "conformance", "TestEveryWidgetBuilderIsScanned", "every widget-building file sits under a scan root or is listed with a reason"},
+		{"glimmer build completeness", "conformance", "TestEveryWidgetTypeHasAGlimmerBuild", "every widget type in pages/, cards/, chatpanel/, docpage/, wikipage/ or widgets/ has an own Build() in a .glimmer.go of its package, an own Draw, or an exception entry"},
 		{"glimmer round trip", "conformance", "TestGlimmerFilesRoundTrip", "every .glimmer.go file survives a parse and re-emit byte-identically"},
 		{"round trip feature set", "conformance", "TestRoundTripFixedSetCoversEmitterFeatures", "the fixed round-trip corpus covers the emitter's feature set"},
 		{"browser build deps", "conformance", "TestBrowserBuildDeps", "the browser build keeps its dependency boundary"},

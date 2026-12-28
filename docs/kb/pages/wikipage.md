@@ -24,6 +24,9 @@ unsaved text and comments. A new token for the same person on the same server ke
 tabs. A binding with no token means nobody is signed in: the page asks for nothing,
 keeps its tabs, and an address waits until there is a token.
 
+A host that takes the page away with unsaved text in it reads `Docs().UnsavedTexts` first
+and gives each to `BringBack` later, which opens the draft it was written in.
+
 Most hosts let package `wikipage/wikihost` do that, as garnish's own page does:
 
 ```go

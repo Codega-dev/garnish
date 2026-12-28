@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"example.com/garnish/app/models"
+	"example.com/garnish/app/serverproject"
 	glimcat "github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -75,6 +76,9 @@ type ProjectDialog struct {
 	// wizard opens so Cancel can restore them after Theme-step edits.
 	baselineTheme theme.Tokens
 	hasBaseline   bool
+
+	// named is set by inRepository.
+	named bool
 
 	// pickDir opens the directory picker seeded with the current path input.
 	// It defaults to openDirPicker; tests override it to avoid opening a
@@ -331,6 +335,9 @@ func (d *ProjectDialog) browse() {
 // validate reports the first wizard-wide validation failure, or "" when the
 // dialog may create.
 func (d *ProjectDialog) validate() string {
+	if d.named {
+		return serverproject.BadName(d.ProjectPath())
+	}
 	if d.ProjectPath() == "" {
 		return "Choose a directory for the new project."
 	}
@@ -372,6 +379,29 @@ func (d *ProjectDialog) restoreTheme() {
 	}
 	live.Tokens = d.baselineTheme
 	theme.SetTheme(live)
+}
+
+// inRepository has the wizard ask for a folder of the server's repository instead of one on
+// this machine. The project is for that server, so there is no kind to choose.
+func (d *ProjectDialog) inRepository() {
+	d.named = true
+	for _, id := range []string{"project-dialog-kind", "project-dialog-desc", "project-dialog-browse"} {
+		core.FindByID(d, id).Base().SetVisible(false)
+	}
+	core.FindByID(d, "project-dialog-subtitle").(*inputs.Label).SetText("What is it called?")
+	d.path.SetLabel("Name")
+	d.path.SetPlaceholder("lab-orders")
+	d.path.SetHelperText("The project's folder in the repository of this server.")
+}
+
+// setRunning shows that the project is being created, which takes the server a moment.
+func (d *ProjectDialog) setRunning(yes bool) {
+	btn := core.FindByID(d, "project-dialog-create").(*inputs.Button)
+	btn.SetEnabled(!yes)
+	btn.SetText("Create")
+	if yes {
+		btn.SetText("Creating…")
+	}
 }
 
 // setError surfaces a validation message in the status alert.

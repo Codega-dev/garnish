@@ -50,9 +50,13 @@ And on the page itself:
 - `Header` is a hidden container above the tabs for the host's own widgets.
 - `SetEditable` turns editing off and on for the whole page while it runs. Off
   writes nothing and keeps unsaved edits in their tabs.
+- `UnsavedTexts` returns the text of every tab that is not saved, with the text it began
+  from. `BringBack` puts one into its document again, in another page or on another day,
+  still not saved. Where the document has changed at that place, both show as a suggestion.
 - `SaveAll` sends one batch when the backend is a `files.Batcher`: either every
   tab is saved or none is, and each tab reports its own error. With any other
   backend each tab saves by itself, and one failure does not stop the others.
+  `WhenSaved` tells when every save that is on its way has its answer.
 - A save marks saved what it sent. An edit typed while the request is out stays
   unsaved, and closing the tab asks about it.
 - A save leaves the end of the file as it was. A markdown editor's text never

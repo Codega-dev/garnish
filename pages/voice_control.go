@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/notify"
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/voicecmd"
@@ -374,8 +375,9 @@ func (s *MainPage) refreshVoiceHistory() {
 	}
 }
 
-// voiceSessionID is the ticket id of the current project's voice session,
-// remembered in the session state; "" while the project has none. The
+// voiceSessionID is the ticket id of the voice session that whoever is signed in
+// has in the current project, remembered in the session state; "" while there is
+// none, or while it is not known who that is. The
 // probe substitutes the read in tests.
 func (s *MainPage) voiceSessionID() string {
 	if s.voiceSessionProbe != nil {
@@ -384,5 +386,6 @@ func (s *MainPage) voiceSessionID() string {
 	if s.designer == nil {
 		return ""
 	}
-	return session.Load().ForProject(s.designer.ProjectRoot()).VoiceChat
+	who := s.person.of(appsettings.Load().DataToken()).id
+	return session.Load().ForProject(s.designer.ProjectRoot()).VoiceChats[who]
 }

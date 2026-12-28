@@ -27,6 +27,7 @@ import (
 	"example.com/garnish/app/voicecmd"
 	"example.com/garnish/cards"
 	"github.com/ricochet2200/glimmer/action"
+	"github.com/ricochet2200/glimmer/browser"
 	"github.com/ricochet2200/glimmer/command"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -67,6 +68,9 @@ type MainPage struct {
 	// indices, never rail indices — so the chrome can be swapped
 	// (rail / top-tabs / drawer) without touching the pages.
 	shell *inputs.AppShell
+	// server works on the projects of the server, in the browser build; nil on the
+	// desktop, where a project is a folder.
+	server *ServerProject
 	// hotkey is the global voice hotkey, held while mci is present so its
 	// message-loop goroutine stays registered. Nil while mci is absent —
 	// the hotkey drives the voice-command controller, whose answers only
@@ -177,6 +181,7 @@ type MainPage struct {
 	// barIdentityProbe substitutes the signed-in user's name lookup in
 	// tests; nil resolves it against the omni server.
 	barIdentityProbe func() string
+	person           person
 	// topBar is the shell's Header area, resolved at boot by wireTopBar;
 	// nil while the layout holds no shell. The per-frame compact watch
 	// reads the header's granted width from here.
@@ -436,12 +441,10 @@ func newMainPage(startupProject string) *MainPage {
 	s.wireTopBar()
 	s.wireProjectMenu()
 
-	s.wireSessionRestore(s.shell, designer, notifyFn)
-	// After the session, so a URL that names a page wins over the saved
-	// destination. In the browser the URL is what survives a refresh (there
-	// is no session file); on the desktop there is no URL and this does nothing.
-	if router != nil {
-		router.Restore()
+	linked := browser.Current() != ""
+	restoreSessionThenURL(router, func() { s.wireSessionRestore(s.shell, designer, notifyFn) })
+	if inBrowser() {
+		s.server = newServerProject(s, linked)
 	}
 	s.wireAuthGate()
 
@@ -659,6 +662,19 @@ func (s *MainPage) leaveWiki(next func()) {
 	s.wikiPage.page.Leave(next, nil)
 }
 
+// restoreSessionThenURL runs restoreSession, then goes to the page that the browser's
+// URL named before, so a link wins over the saved destination, whose page has replaced
+// the URL by then. On the desktop there is no URL and only the session counts.
+func restoreSessionThenURL(router *nav.Router, restoreSession func()) {
+	url := browser.Current()
+	restoreSession()
+	if router == nil || url == "" {
+		return
+	}
+	browser.ReplaceHistory(url)
+	router.Restore()
+}
+
 // wireSessionRestore keeps the developer's place across a restart: it records
 // the open project, destination, and document as they change, and puts them
 // back at boot.
@@ -735,7 +751,9 @@ func (s *MainPage) wireSessionRestore(shell *inputs.AppShell, designer *Designer
 	// Document second: opening one raises the Designer destination, which
 	// would otherwise win over the destination we are restoring.
 	ps := saved.ForProject(project)
-	if projectRestorableDir(project) && isProjectDir(project) {
+	if inBrowser() {
+		ps.Document = "" // ServerProject opens the person's project, once their copy is there
+	} else if projectRestorableDir(project) && isProjectDir(project) {
 		designer.OpenProject(project, notifyFn)
 	}
 	if ps.Restorable() && ps.Document != resolveProjectEntry(project) {
@@ -1042,6 +1060,9 @@ func (s *MainPage) Update() {
 	if appsettings.Load().HasDataToken() != s.gateSignedIn {
 		s.refreshAuthGate()
 	}
+	if s.server != nil {
+		s.server.frame()
+	}
 }
 
 // runVoiceUI runs fn on the UI goroutine and returns once it has run — the
@@ -1207,22 +1228,38 @@ func (s *MainPage) voiceSurface() voicecmd.Surface {
 }
 
 // voiceChatLog is the mci chat session that keeps what voice commands said
-// and did: one session per project, its ticket id remembered in the session
-// state. The client is resolved per call, so a project switch is followed.
+// and did: one session per person and project, its ticket id remembered in the
+// session state. Client, person and project are resolved per call, so a project
+// switch and another sign-in are followed.
 type voiceChatLog struct {
-	s        *MainPage
-	ticketID string
+	s       *MainPage
+	tickets map[voiceOwner]string // as the session state, which may not be stored
 }
 
-func (v *voiceChatLog) project() string { return v.s.designer.ProjectRoot() }
+type voiceOwner struct{ person, project string }
 
-// TicketID is the project's session, opened on first need.
-func (v *voiceChatLog) TicketID(ctx context.Context) (string, error) {
-	if v.ticketID != "" {
-		return v.ticketID, nil
+// owner says whose session it is about.
+//
+// **On error:** the server does not say who is signed in.
+func (v *voiceChatLog) owner() (voiceOwner, error) {
+	cfg := appsettings.Load()
+	id := v.s.person.ask(cfg.ServerURL, cfg.DataToken()).id
+	if id == "" {
+		return voiceOwner{}, errors.New("the server does not say who is signed in")
 	}
-	if id := session.Load().ForProject(v.project()).VoiceChat; id != "" {
-		v.ticketID = id
+	return voiceOwner{id, v.s.designer.ProjectRoot()}, nil
+}
+
+// TicketID is the session of the person in the project, opened on first need.
+func (v *voiceChatLog) TicketID(ctx context.Context) (string, error) {
+	o, err := v.owner()
+	if err != nil {
+		return "", err
+	}
+	if id := v.tickets[o]; id != "" {
+		return id, nil
+	}
+	if id := session.Load().ForProject(o.project).VoiceChats[o.person]; id != "" {
 		return id, nil
 	}
 	return v.open(ctx)
@@ -1234,12 +1271,19 @@ func (v *voiceChatLog) Reopen(ctx context.Context) (string, error) {
 }
 
 func (v *voiceChatLog) open(ctx context.Context) (string, error) {
+	o, err := v.owner()
+	if err != nil {
+		return "", err
+	}
 	id, err := chatclient.New(gql.ClientFromAppSettings()).Open(ctx, "Voice commands", "", "")
 	if err != nil {
 		return "", err
 	}
-	v.ticketID = id
-	if err := session.SetVoiceChat(v.project(), id); err != nil {
+	if v.tickets == nil {
+		v.tickets = map[voiceOwner]string{}
+	}
+	v.tickets[o] = id
+	if err := session.SetVoiceChat(o.project, o.person, id); err != nil {
 		log.Printf("voice: the chat session could not be saved: %v", err)
 	}
 	return id, nil
@@ -1632,11 +1676,12 @@ func (s *MainPage) bindThemeUndoRedo() {
 // installShortcuts binds the seven root chords to their action ids. The
 // dispatcher offers unhandled key-downs to the registry from the focused
 // widget (or the root when nothing is focused); a widget that handles the
-// key first still wins, repeats never fire.
+// key first still wins, repeats never fire. Saving is on Cmd on a Mac, where the
+// browser would save the web page otherwise.
 func (s *MainPage) installShortcuts() {
 	_ = s.commands.Bind(action.Chord{Key: core.KeyF5}, "view.preview")
-	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModCtrl}, "file.save")
-	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModCtrl | core.ModShift}, "file.saveAll")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModPrimary}, "file.save")
+	_ = s.commands.Bind(action.Chord{Key: core.KeyS, Mods: core.ModPrimary | core.ModShift}, "file.saveAll")
 	_ = s.commands.Bind(action.Chord{Key: core.KeyZ, Mods: core.ModCtrl}, "edit.undo")
 	_ = s.commands.Bind(action.Chord{Key: core.KeyZ, Mods: core.ModCtrl | core.ModShift}, "edit.redo")
 	_ = s.commands.Bind(action.Chord{Key: core.KeyY, Mods: core.ModCtrl}, "edit.redo")
