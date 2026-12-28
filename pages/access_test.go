@@ -1,11 +1,13 @@
 package pages
 
 import (
+	"fmt"
 	"testing"
 
 	"example.com/garnish/app/access"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 func TestAccessTitle(t *testing.T) {
@@ -114,5 +116,33 @@ func TestAccessFailedLoadShowsAlert(t *testing.T) {
 	p.showFailure("server refused the group list")
 	if !p.alert.Open || p.alert.BodyText() != "server refused the group list" {
 		t.Fatalf("alert Open=%v body=%q, want open with reason", p.alert.Open, p.alert.BodyText())
+	}
+}
+
+func TestAccessGroupTreeScrolls(t *testing.T) {
+	groups := []access.Group{{ID: "root", Name: "Root", Path: "root"}}
+	for i := 0; i < 60; i++ {
+		groups = append(groups, access.Group{
+			ID: fmt.Sprintf("g%d", i), Name: fmt.Sprintf("Group %d", i),
+			Path: fmt.Sprintf("root.g%d", i),
+		})
+	}
+	p := NewAccess()
+	p.showGroups(groups)
+	p.Measure(render.Constraints{MaxW: 900, MaxH: 400})
+	p.Layout(render.Rect{X: 0, Y: 0, W: 900, H: 400})
+	if !p.tree.ScrollsY() {
+		t.Fatal("access-tree does not scroll vertically")
+	}
+	if p.tree.TotalRowsHeight() <= p.tree.Bounds().H {
+		t.Fatalf("rows (%dpx) do not overflow the tree (%dpx)", p.tree.TotalRowsHeight(), p.tree.Bounds().H)
+	}
+	b := p.tree.Bounds()
+	if !p.tree.CanScroll(render.Point{X: b.X + 10, Y: b.Y + 10}, 0, 1) {
+		t.Fatal("access-tree reports it cannot scroll down")
+	}
+	p.tree.ScrollBy(0, 1<<30)
+	if _, y := p.tree.ScrollOffset(); y <= 0 {
+		t.Fatalf("scroll offset y = %d, want > 0 after scrolling to the end", y)
 	}
 }

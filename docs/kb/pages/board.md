@@ -270,8 +270,8 @@ the card stays where it was.
 A click on a card, or Enter while it is selected, opens that ticket in a
 dialog over the board (`pages/board_ticket.go`). The dialog holds the
 Tickets page's detail column (`TicketColumn`, driven by the same
-`ticketDetail`): the state line, what the ticket waits for, its runs, the
-view for its kind and its comments. It works for a ticket in an in-progress
+`ticketDetail`) under the ticket's own title: its state and people, what it
+waits for, its runs, the view for its kind, its comments and its history. It works for a ticket in an in-progress
 state too, which the Tickets queue does not list.
 
 A click outside the dialog closes it, and so do Esc and Close. Closing lets

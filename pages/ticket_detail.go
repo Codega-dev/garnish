@@ -83,6 +83,10 @@ type ticketDetail struct {
 	// runs lists the selected ticket's plan runs at the top of the body.
 	runs *cards.TicketRunsPanel
 
+	// history lists what happened to the selected ticket, in the Activity
+	// section's second tab.
+	history *cards.TicketHistory
+
 	// header is the detail column header's record binding, declared by the
 	// column's bindRecords and reached by wireHeader.
 	header *databinding.RecordBinding
