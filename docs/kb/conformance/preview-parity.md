@@ -150,11 +150,36 @@ empty: every finding the comparison can judge is fixed in its file, and
 what the file cannot declare (a nested card's visibility, skipped above)
 is not judged, so the sweep reports nothing. Never add an entry.
 
-## Known blind spot: the pages package
+## The pages sweep
 
-`pages/` receivers register through the `pages` package, which `pagecheck`
-does not import (cgo/ebiten weight would drag the display loop into the
-headless checker), so their constructors are unreachable here and the sweep
-covers `cards/` only. A page that needs the check calls
-`CheckGlimmerFileParity` from its own package test, where its constructor
-is in scope.
+`pagecheck` does not import `pages` (cgo/ebiten weight would drag the
+display loop into the headless checker), so the pages sweep runs from a
+test inside package `pages` itself:
+`TestRegisteredPagesMatchTheirPreview` (`pages/pagecheck_parity_test.go`,
+full tier — skipped under `-short`, run alone with
+`go test ./pages -run TestRegisteredPagesMatchTheirPreview -v`). It takes
+every `pages/*.glimmer.go` whose `Build` receiver is a registered builder
+(the same resolution `sweepLivePages` uses), builds the page with its
+constructor, and runs both `CheckGlimmerFileParity` and
+`CheckGlimmerFileUndeclaredRunning` on it. A page whose constructor panics
+headless or builds nil is skipped and logged with the reason. The test
+fails when it compared no page at all.
+
+Two exact per-file backlogs live beside it in package `pages`
+(`pages/pagecheck_parity_backlog_test.go`): `pagesParityBacklog` for
+preview-parity and `pagesUndeclaredBacklog` for undeclared-running, each
+compared with the `compareToBacklog` contract — a count above its entry, a
+finding in an unlisted file, a count below its entry and an entry for a
+file that is gone all fail. Both were seeded once from the first run of
+the pages sweep, because pages had never been compared with their files
+before, and both may only shrink. The cards' `parityBacklog` stays empty.
+
+Measured at seeding: 42 pages compared. Preview-parity: 46 findings over
+4 files — `theme_page.glimmer.go` (33), `training.glimmer.go` (8),
+`board.glimmer.go` (4), `plugins.glimmer.go` (1). Undeclared-running:
+1860 findings over 15 files. The five pages with the highest
+undeclared-running counts: `main_page.glimmer.go` (1649),
+`new_page_dialog.glimmer.go` (70), `configure_binding.glimmer.go` (51),
+`workflow.glimmer.go` (35), `gpu_queue.glimmer.go` (25). The known case:
+`access_people.glimmer.go` (1) — `NewAccessPeople` sets `CellFor` on
+`people-tree`, so the sweep reports that table for as long as that is so.

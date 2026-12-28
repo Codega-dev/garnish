@@ -16,6 +16,30 @@ import (
 	"github.com/ricochet2200/glimmer/themes"
 )
 
+// registeredPageBuilder resolves a pages/*.glimmer.go file to the
+// constructor of its Build receiver when that receiver is a registered
+// project widget. It is the resolution shared by the live page sweep and
+// the preview-parity sweep.
+func registeredPageBuilder(file string) (func() core.Widget, bool) {
+	src, err := os.ReadFile(file)
+	if err != nil {
+		return nil, false
+	}
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, false
+	}
+	recv := models.OwnBuildReceiver(parsed)
+	if recv == "" {
+		return nil, false
+	}
+	build, ok := projectwidgets.Builders[recv]
+	if !ok {
+		return nil, false
+	}
+	return build, true
+}
+
 // sweepLivePages builds every pages/*.glimmer.go whose Build receiver is a
 // registered project widget and judges the compiled tree with
 // pagecheck.CheckWidget at the default page size. It returns the per-file
@@ -36,22 +60,7 @@ func sweepLivePages(t *testing.T) (found map[string]map[string]int, msgs map[str
 	existing = map[string]bool{}
 	for _, file := range files {
 		existing[file] = true
-		src, err := os.ReadFile(file)
-		if err != nil {
-			t.Logf("live sweep skips %s: no registered builder", file)
-			continue
-		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, src, parser.SkipObjectResolution)
-		if err != nil {
-			t.Logf("live sweep skips %s: no registered builder", file)
-			continue
-		}
-		recv := models.OwnBuildReceiver(parsed)
-		if recv == "" {
-			t.Logf("live sweep skips %s: no registered builder", file)
-			continue
-		}
-		build, ok := projectwidgets.Builders[recv]
+		build, ok := registeredPageBuilder(file)
 		if !ok {
 			t.Logf("live sweep skips %s: no registered builder", file)
 			continue

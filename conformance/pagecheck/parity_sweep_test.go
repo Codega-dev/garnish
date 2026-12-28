@@ -36,8 +36,9 @@ import (
 //
 // pages/ receivers are left out of this sweep on purpose: they register
 // through the pages package, which pagecheck does not import (cgo/ebiten
-// weight), so their constructors are unreachable here. See the known blind
-// spot in docs/kb/conformance/preview-parity.md.
+// weight), so their constructors are unreachable here. Pages get the same
+// two comparisons from a test inside package pages; see "The pages sweep"
+// in docs/kb/conformance/preview-parity.md.
 //
 // It is skipped under -short: materializing and constructing every
 // registered card takes about a minute, past the 20-second budget for
