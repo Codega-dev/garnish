@@ -87,7 +87,9 @@ type MarkdownSetup struct {
 	// suggestions, FrontMatter to read a metadata block, IconLookup for icons.
 	Flavor *editors.MarkdownFlavor
 	// Editor holds no document yet. Add validators here, or replace
-	// OnInsertImage, which stores pasted images on the local disk.
+	// OnInsertImage, which stores pasted images on the local disk. Its look is the
+	// host's too: with the theme.EditorPage variant the document fills the pane,
+	// which draws no mat and no frame around it then.
 	Editor *editors.Editor
 	// Meta is the front-matter panel above the text, hidden. To use it, set
 	// Flavor.FrontMatter, give it a schema and call SetVisible(true); the page

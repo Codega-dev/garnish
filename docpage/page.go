@@ -539,6 +539,9 @@ func (p *Page) openEditorForPath(path, src string) (core.Widget, *editors.Editor
 		if p.Options.ConfigureMarkdown != nil {
 			p.Options.ConfigureMarkdown(MarkdownSetup{Path: path, Flavor: &fl, Editor: ed, Meta: pane.Meta()})
 		}
+		if ed.Variant() == theme.EditorPage {
+			pane.fillWithPage()
+		}
 		ed.SetFlavor(fl)
 		ed.Reload(src)
 		if pane.Meta().IsVisible() {

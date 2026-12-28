@@ -11,6 +11,7 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // TestFilesTabPanesAreDeclared checks that openEditorForPath mounts the
@@ -206,5 +207,25 @@ func TestASmallPaneScrolls(t *testing.T) {
 	p.Meta().SetVisible(false)
 	if laidOut(p, 900, 360); canvas.ScrollsY() {
 		t.Error("the pane scrolls without the panel")
+	}
+}
+
+// A document in the editor's Page variant is the pane: no mat around it and no
+// frame. In a Field, the default, it is a sheet on the mat.
+func TestAPageFillsItsPane(t *testing.T) {
+	for _, page := range []bool{false, true} {
+		f := &Page{Options: Options{ConfigureMarkdown: func(m MarkdownSetup) {
+			if page {
+				m.Editor.SetVariant(theme.EditorPage)
+			}
+		}}}
+		view, ed := f.openEditorForPath("b.md", "Text.")
+		defer ed.Close()
+		p := unmountAtEnd(t, view.(*ProseTabPane))
+		laidOut(p, 900, 600)
+		canvas := core.FindByID(p, "editor-b.md-canvas").(*inputs.Container)
+		if got := ed.Bounds() == canvas.Bounds(); got != page {
+			t.Errorf("page %v: the document is at %v in a pane at %v", page, ed.Bounds(), canvas.Bounds())
+		}
 	}
 }
