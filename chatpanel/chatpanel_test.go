@@ -172,9 +172,9 @@ func TestAClosedPanelStaysAsItWas(t *testing.T) {
 	}
 }
 
-// A question names a model: the profile's tier, or with none the server's own choice.
+// A question names the server's default model, under every profile.
 func TestAQuestionNamesAModel(t *testing.T) {
-	for profile, want := range map[string]string{chatprofiles.Wiki: "default", chatprofiles.Planning: "strong"} {
+	for profile, want := range map[string]string{chatprofiles.Wiki: "default", chatprofiles.Planning: "default"} {
 		var mu sync.Mutex
 		var asked []string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

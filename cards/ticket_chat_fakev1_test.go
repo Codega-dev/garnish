@@ -335,17 +335,17 @@ func (f *fakeV1) requestCount() int {
 }
 
 // fakeV1Panel builds a panel on the fake omni: presence off, the model
-// list and tiers faked synchronously, and the built-in service built
+// model list faked synchronously, and the built-in service built
 // over the fake's origin through builtinConfigFn.
 func fakeV1Panel(t *testing.T, id string, f *fakeV1) *TicketChatPanel {
 	t.Helper()
 	p := NewTicketChatPanel(id)
 	t.Cleanup(p.Close)
-	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, []string, error) {
+	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, error) {
 		return []inputs.ChatModel{
 			{ID: "m1", Label: "M One", Efforts: []string{"low", "high"}, DefaultEffort: "high"},
 			{ID: "m2", Label: "M Two", Efforts: []string{"low", "medium"}, DefaultEffort: "medium"},
-		}, []string{"strong"}, nil
+		}, nil
 	}
 	p.pluginStatusFn = func(context.Context) (chatbackend.PluginStatus, error) {
 		return chatbackend.PluginStatus{Registered: true, Connected: true, Status: "ready"}, nil

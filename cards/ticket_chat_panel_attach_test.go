@@ -68,7 +68,7 @@ func TestBuiltinMenuHostedInTabsDropsSessions(t *testing.T) {
 func TestAddImageEnabledWithoutVisionList(t *testing.T) {
 	r := attachPanel(t, "att-4")
 	r.p.SetFilePicker(noopPicker)
-	r.p.applyModels([]inputs.ChatModel{{ID: "m1"}}, nil)
+	r.p.applyModels([]inputs.ChatModel{{ID: "m1"}})
 	it := r.p.Chat().PlusMenu()[0]
 	if it.Disabled {
 		t.Errorf("item = %+v, want enabled (no vision list is kept)", it)

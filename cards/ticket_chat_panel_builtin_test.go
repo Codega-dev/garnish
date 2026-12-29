@@ -75,29 +75,29 @@ func (f *fakeBuiltinService) lastContextModel() string {
 	return f.calls[len(f.calls)-1].Context.Get(inputs.ChatContextModel)
 }
 
-// builtinModelsFn answers the models+tiers fetch with the given ids
+// builtinModelsFn answers the model list fetch with the given ids
 // (first is the default); builtinModelsErr fails it like an absent
 // plugin.
-func builtinModelsFn(ids ...string) func(context.Context) ([]inputs.ChatModel, []string, error) {
-	return func(context.Context) ([]inputs.ChatModel, []string, error) {
+func builtinModelsFn(ids ...string) func(context.Context) ([]inputs.ChatModel, error) {
+	return func(context.Context) ([]inputs.ChatModel, error) {
 		var models []inputs.ChatModel
 		for _, id := range ids {
 			models = append(models, inputs.ChatModel{ID: id, Label: id})
 		}
-		return models, nil, nil
+		return models, nil
 	}
 }
 
-func builtinModelsErr(err error) func(context.Context) ([]inputs.ChatModel, []string, error) {
-	return func(context.Context) ([]inputs.ChatModel, []string, error) {
-		return nil, nil, err
+func builtinModelsErr(err error) func(context.Context) ([]inputs.ChatModel, error) {
+	return func(context.Context) ([]inputs.ChatModel, error) {
+		return nil, err
 	}
 }
 
 // builtinPanel builds an unbound panel wired to the fake service:
 // presence, models and service are all seams, so nothing touches the
 // network. It fills the picker up front, as if the person already typed.
-func builtinPanel(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, []string, error), svc *fakeBuiltinService) *TicketChatPanel {
+func builtinPanel(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, error), svc *fakeBuiltinService) *TicketChatPanel {
 	t.Helper()
 	return builtinPanelStatus(t, id, present, models, svc, builtinStatusFn(readyStatus, nil))
 }
@@ -112,7 +112,7 @@ func builtinStatusFn(st chatbackend.PluginStatus, err error) func(context.Contex
 
 // builtinPanelStatus is builtinPanel with the chat plugin status fake the
 // gate reads when chat.models fails.
-func builtinPanelStatus(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, []string, error), svc *fakeBuiltinService, status func(context.Context) (chatbackend.PluginStatus, error)) *TicketChatPanel {
+func builtinPanelStatus(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, error), svc *fakeBuiltinService, status func(context.Context) (chatbackend.PluginStatus, error)) *TicketChatPanel {
 	t.Helper()
 	srv := panelGQL(t)
 	p := NewTicketChatPanel(id)
@@ -377,11 +377,11 @@ func TestTicketChatPanel_MCIModelInPicker(t *testing.T) {
 	f := newFakeV1(t)
 	f.scripts = []fakeCompletion{{text: "mci says hi"}}
 	p := fakeV1Panel(t, "tcp-bi-mci-model", f)
-	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, []string, error) {
+	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, error) {
 		return []inputs.ChatModel{
 			{ID: "m1", Label: "M One"},
 			{ID: "mci/assistant", Label: "mci/assistant"},
-		}, []string{"strong"}, nil
+		}, nil
 	}
 	p.refreshBuiltinModelsAsync()
 	p.Update()
@@ -1066,10 +1066,10 @@ func TestTicketChatPanel_StoredSessionShowsSources(t *testing.T) {
 // choice. The next one carries the picker's.
 func TestTicketChatPanel_EmptyPickerAsksForTheDefaultModel(t *testing.T) {
 	withTheme(t)
-	for name, first := range map[string]func(context.Context) ([]inputs.ChatModel, []string, error){
+	for name, first := range map[string]func(context.Context) ([]inputs.ChatModel, error){
 		"lists nothing": builtinModelsFn(),
-		"not loaded": func(context.Context) ([]inputs.ChatModel, []string, error) {
-			return nil, nil, errors.New("not yet")
+		"not loaded": func(context.Context) ([]inputs.ChatModel, error) {
+			return nil, errors.New("not yet")
 		},
 	} {
 		f := newFakeV1(t)
@@ -1080,7 +1080,7 @@ func TestTicketChatPanel_EmptyPickerAsksForTheDefaultModel(t *testing.T) {
 		p.Update()
 		if name == "not loaded" { // only the send's own fetch answers
 			calls := 0 // the fake answers on the UI goroutine
-			p.listModelsFn = func(ctx context.Context) ([]inputs.ChatModel, []string, error) {
+			p.listModelsFn = func(ctx context.Context) ([]inputs.ChatModel, error) {
 				if calls++; calls == 1 { // the first keystroke's
 					return first(ctx)
 				}
