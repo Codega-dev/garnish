@@ -88,6 +88,7 @@ the ticket store and requirement trees.
 | What is a plugin / how do I ship one? | `../omni/PLUGINS.md`, `../omni/docs/kb/plugins.md` |
 | What is mci's contract / loops / gates? | `../mci/docs/kb/index.md`, `../mci/docs/kb/plugins/mci/mci.md` + sub-pages |
 | What are the durable requirements? | Ticket store requirement trees, not prose; pages carry component paths |
+| What is a User Story, a requirement, an invariant, and what proves each? | `../glimmer/docs/kb/context-files.md`, "User Stories, requirements and invariants" |
 | How do I run the stack? | Each repo `README.md`; operator values via garnish plugins-page config form |
 
 If the answer is not here, search the KBs via omni's `search_find`
