@@ -251,15 +251,15 @@ func testItoaFs(n int) string {
 	return string(b)
 }
 
-func pump(t *testing.T, fs *FilesFS, cond func() bool) bool {
+func pump(t *testing.T, fs *UploadsFS, cond func() bool) bool {
 	t.Helper()
 	testwait.UntilDo(t, 2*time.Second, "files fs condition", fs.Poll, cond)
 	return true
 }
 
-func newTestFilesFS(t *testing.T) (*FilesFS, *mockFilesServer) {
+func newTestUploadsFS(t *testing.T) (*UploadsFS, *mockFilesServer) {
 	m := newMockFilesServer(t)
-	return NewFilesFS(gql.New(m.url+"/query", "")), m
+	return NewUploadsFS(gql.New(m.url+"/query", "")), m
 }
 
 // dirNames / fileNames split an entry list by kind for assertions.
@@ -274,7 +274,7 @@ func splitEntries(es []files.FileEntry) (dirs, fileNames []string) {
 	return
 }
 
-func readDir(t *testing.T, fs *FilesFS, p string) []files.FileEntry {
+func readDir(t *testing.T, fs *UploadsFS, p string) []files.FileEntry {
 	t.Helper()
 	var got []files.FileEntry
 	done := false
@@ -290,8 +290,8 @@ func readDir(t *testing.T, fs *FilesFS, p string) []files.FileEntry {
 	return got
 }
 
-func TestFilesFS_ReadDirBuildsFolderTree(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+func TestUploadsFS_ReadDirBuildsFolderTree(t *testing.T) {
+	fs, m := newTestUploadsFS(t)
 	m.seed("f1", "g1", "", "readme.md", "# top")
 	m.seed("f2", "g1", "docs", "guide.md", "guide")
 	m.seed("f3", "g1", "docs/reports", "q1.md", "q1")
@@ -307,8 +307,8 @@ func TestFilesFS_ReadDirBuildsFolderTree(t *testing.T) {
 	}
 }
 
-func TestFilesFS_WriteIntoFolderSetsFolderAndAppears(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+func TestUploadsFS_WriteIntoFolderSetsFolderAndAppears(t *testing.T) {
+	fs, m := newTestUploadsFS(t)
 	// Prime the path cache (also exercises the empty-tree case).
 	readDir(t, fs, "/")
 
@@ -335,8 +335,8 @@ func TestFilesFS_WriteIntoFolderSetsFolderAndAppears(t *testing.T) {
 	}
 }
 
-func TestFilesFS_ReadDownloads(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+func TestUploadsFS_ReadDownloads(t *testing.T) {
+	fs, m := newTestUploadsFS(t)
 	m.seed("f1", "g1", "docs", "guide.md", "the guide")
 	readDir(t, fs, "/docs") // populate byPath
 
@@ -356,8 +356,8 @@ func TestFilesFS_ReadDownloads(t *testing.T) {
 	}
 }
 
-func TestFilesFS_UploadInheritsParentGroup(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+func TestUploadsFS_UploadInheritsParentGroup(t *testing.T) {
+	fs, m := newTestUploadsFS(t)
 	// docs belongs to group gB; a subfolder file with no group of its own
 	// should inherit gB from its ancestor.
 	m.seed("f1", "gB", "docs", "guide.md", "guide")
@@ -382,8 +382,8 @@ func TestFilesFS_UploadInheritsParentGroup(t *testing.T) {
 	}
 }
 
-func TestFilesFS_PostUploadCloudinary(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+func TestUploadsFS_PostUploadCloudinary(t *testing.T) {
+	fs, m := newTestUploadsFS(t)
 	fs.UploadKind = "cloudinary" // multi-storage block: target the POST adapter
 
 	wrote := false
@@ -408,8 +408,8 @@ func TestFilesFS_PostUploadCloudinary(t *testing.T) {
 	}
 }
 
-func TestFilesFS_AttachReferenceFromPicker(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+func TestUploadsFS_AttachReferenceFromPicker(t *testing.T) {
+	fs, m := newTestUploadsFS(t)
 	var gotPickerType string
 	fs.SetPicker(func(pt string, done func([]PickResult, error)) {
 		gotPickerType = pt
@@ -441,8 +441,8 @@ func TestFilesFS_AttachReferenceFromPicker(t *testing.T) {
 	}
 }
 
-func TestFilesFS_AttachReferenceNoPickerErrors(t *testing.T) {
-	fs, _ := newTestFilesFS(t)
+func TestUploadsFS_AttachReferenceNoPickerErrors(t *testing.T) {
+	fs, _ := newTestUploadsFS(t)
 	var gotErr error
 	fs.AttachReference("drive", "", func(err error) { gotErr = err })
 	if !pump(t, fs, func() bool { return gotErr != nil }) {
@@ -450,8 +450,8 @@ func TestFilesFS_AttachReferenceNoPickerErrors(t *testing.T) {
 	}
 }
 
-func TestFilesFS_AttachReferenceMultipleFiles(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+func TestUploadsFS_AttachReferenceMultipleFiles(t *testing.T) {
+	fs, m := newTestUploadsFS(t)
 	fs.SetPicker(func(pt string, done func([]PickResult, error)) {
 		done([]PickResult{
 			{Filename: "a.pdf", ExternalKey: "drive-a"},
@@ -480,8 +480,8 @@ func TestFilesFS_AttachReferenceMultipleFiles(t *testing.T) {
 	}
 }
 
-func TestFilesFS_AttachReferenceFolderExpansion(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+func TestUploadsFS_AttachReferenceFolderExpansion(t *testing.T) {
+	fs, m := newTestUploadsFS(t)
 	fs.SetPicker(func(pt string, done func([]PickResult, error)) {
 		done([]PickResult{
 			{Filename: "report.pdf", ExternalKey: "drive-1", Subpath: "invoices/2024/report.pdf"},
@@ -503,8 +503,8 @@ func TestFilesFS_AttachReferenceFolderExpansion(t *testing.T) {
 	}
 }
 
-func TestFilesFS_AttachReferenceEmptyPickIsNoop(t *testing.T) {
-	fs, _ := newTestFilesFS(t)
+func TestUploadsFS_AttachReferenceEmptyPickIsNoop(t *testing.T) {
+	fs, _ := newTestUploadsFS(t)
 	fs.SetPicker(func(pt string, done func([]PickResult, error)) {
 		done(nil, nil)
 	})
@@ -521,8 +521,8 @@ func TestFilesFS_AttachReferenceEmptyPickIsNoop(t *testing.T) {
 	}
 }
 
-func TestFilesFS_MkdirCreatesFolder(t *testing.T) {
-	fs, _ := newTestFilesFS(t)
+func TestUploadsFS_MkdirCreatesFolder(t *testing.T) {
+	fs, _ := newTestUploadsFS(t)
 	readDir(t, fs, "/")
 
 	made := false
@@ -550,7 +550,7 @@ func TestFilesFS_MkdirCreatesFolder(t *testing.T) {
 // TestFetchByNamePaths resolves human folder-name paths to bytes and omits
 // paths that don't exist — the wiki viewer's image-asset loader.
 func TestFetchByNamePaths(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+	fs, m := newTestUploadsFS(t)
 	m.seed("id1", "g1", "widgets/display/alert/outlined.assets", "base.png", "PNGDATA")
 	m.seed("id2", "g1", "widgets/display/alert/outlined.assets", "hover.png", "HOVERDATA")
 
@@ -578,7 +578,7 @@ func TestFetchByNamePaths(t *testing.T) {
 // TestFetchDocRelative resolves image refs RELATIVE to a document's folder and
 // rejects refs that escape it — the file-preview markdown image loader.
 func TestFetchDocRelative(t *testing.T) {
-	fs, m := newTestFilesFS(t)
+	fs, m := newTestUploadsFS(t)
 	m.seed("doc1", "g1", "widgets/display/alert", "outlined.md", "# Outlined")
 	m.seed("img1", "g1", "widgets/display/alert/outlined.assets", "base.png", "PNGBYTES")
 

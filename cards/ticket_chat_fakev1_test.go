@@ -28,6 +28,10 @@ type fakeV1 struct {
 	// completions is a script: one entry per /v1/chat/completions
 	// call; each entry is the SSE chunks to send, or a tool call.
 	scripts []fakeCompletion
+	// completionStatus, when set, answers every /v1/chat/completions
+	// with that status and completionBody instead of a stream.
+	completionStatus int
+	completionBody   string
 	// requests records every chat completion request body.
 	requests []json.RawMessage
 	// convHeaders records the X-Omni-Conversation header of each request.
@@ -157,6 +161,15 @@ func (f *fakeV1) lastUpload() uploadedFile {
 }
 
 func (f *fakeV1) chatCompletion(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	status, respBody := f.completionStatus, f.completionBody
+	f.mu.Unlock()
+	if status != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, respBody)
+		return
+	}
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	f.requests = append(f.requests, body)
@@ -254,7 +267,7 @@ func (f *fakeV1) plugin(w http.ResponseWriter, r *http.Request) {
 	case "/plugin/chat.conversation.stop":
 		_, _ = io.WriteString(w, `{}`)
 	case "/plugin/chat.models":
-		_, _ = io.WriteString(w, `{"tiers":["strong"]}`)
+		_, _ = io.WriteString(w, `{}`)
 	case "/plugin/mci.chat.approve":
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -335,17 +348,17 @@ func (f *fakeV1) requestCount() int {
 }
 
 // fakeV1Panel builds a panel on the fake omni: presence off, the model
-// list and tiers faked synchronously, and the built-in service built
+// model list faked synchronously, and the built-in service built
 // over the fake's origin through builtinConfigFn.
 func fakeV1Panel(t *testing.T, id string, f *fakeV1) *TicketChatPanel {
 	t.Helper()
 	p := NewTicketChatPanel(id)
 	t.Cleanup(p.Close)
-	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, []string, error) {
+	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, error) {
 		return []inputs.ChatModel{
 			{ID: "m1", Label: "M One", Efforts: []string{"low", "high"}, DefaultEffort: "high"},
 			{ID: "m2", Label: "M Two", Efforts: []string{"low", "medium"}, DefaultEffort: "medium"},
-		}, []string{"strong"}, nil
+		}, nil
 	}
 	p.pluginStatusFn = func(context.Context) (chatbackend.PluginStatus, error) {
 		return chatbackend.PluginStatus{Registered: true, Connected: true, Status: "ready"}, nil

@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/viewer"
+	"example.com/garnish/app/webdisk"
 	"example.com/garnish/internal/fakeomni"
 	"example.com/garnish/internal/testconfig"
 	"example.com/garnish/internal/testwait"
@@ -306,15 +306,15 @@ func TestSignIn_AnotherPerson(t *testing.T) {
 
 func TestSignIn_NoCopy(t *testing.T) {
 	r := newRig(t)
-	r.shelf.busy = projectfs.ErrOtherTab
-	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, projectfs.ErrOtherTab) || r.State().Line().Text != "Open in another tab" {
+	r.shelf.busy = webdisk.ErrOtherTab
+	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, webdisk.ErrOtherTab) || r.State().Line().Text != "Open in another tab" {
 		t.Errorf("%v, %+v", err, r.State().Line())
 	}
 	if err := r.Open(bg, "a", nil); !errors.Is(err, ErrNoCopy) {
 		t.Errorf("Open: %v", err)
 	}
-	r.shelf.busy = projectfs.ErrUnreadable
-	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, projectfs.ErrUnreadable) || r.State().Line().Text != "Projects cannot be read" {
+	r.shelf.busy = webdisk.ErrUnreadable
+	if err := r.SignIn(bg, "x", is("ann")); !errors.Is(err, webdisk.ErrUnreadable) || r.State().Line().Text != "Projects cannot be read" {
 		t.Errorf("%v, %+v", err, r.State().Line())
 	}
 	if _, err := r.SignOut(bg, false); err != nil || len(r.shelf.erased) > 0 {

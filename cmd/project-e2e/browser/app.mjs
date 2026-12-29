@@ -43,7 +43,7 @@ export const files = page => page.evaluate(() => {
 export const local = async (page, path) => Object.entries(await files(page)).find(([p]) => p.endsWith('/' + path))?.[1]
 
 /** stored waits until everything the app wrote is in the browser's own storage. */
-export const stored = page => until('the browser to store the files', () => page.evaluate(() => !projectfs.pending()))
+export const stored = page => until('the browser to store the files', () => page.evaluate(() => !webdisk.pending()))
 
 /** openProject opens a project of the server, in the newest draft when draft is set. shot names a picture of the dialog. */
 export async function openProject(page, project, { draft = false, shot = '' } = {}) {

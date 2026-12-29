@@ -766,10 +766,10 @@ func (gqlCommentWriter) Comment(ctx context.Context, bugID, text string) error {
 }
 
 // readOmniPatch reads a stored patch file through the omni Files source.
-// FilesFS resolves a path only after one directory listing, so the read warms
+// UploadsFS resolves a path only after one directory listing, so the read warms
 // the cache first. It blocks, so callers run it off the UI goroutine.
 func readOmniPatch(path string, done func([]byte, error)) {
-	fsys := omnifs.NewFilesFS(gql.ClientFromAppSettings())
+	fsys := omnifs.NewUploadsFS(gql.ClientFromAppSettings())
 	p := "/" + strings.TrimPrefix(strings.TrimPrefix(path, "omni://"), "/")
 	type result struct {
 		data []byte

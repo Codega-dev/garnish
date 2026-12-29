@@ -264,6 +264,10 @@ func (p *Page) explorer() *files.FileExplorer {
 	return fe
 }
 
+// promptNewFile and promptNewFolder answer the explorer header's two buttons.
+func (p *Page) promptNewFile()   { p.explorer().PromptNewFile() }
+func (p *Page) promptNewFolder() { p.explorer().PromptNewFolder() }
+
 // applyExplorerEditable brings the explorer in line with the page's switch.
 func (p *Page) applyExplorerEditable() {
 	fe := p.explorer()

@@ -43,8 +43,8 @@ func (draftRow *DraftRow) Build() {
 	wiki_draft_head.AddChild(wiki_draft_about)
 	wiki_draft_errors := inputs.NewChip("wiki-draft-errors", "")
 	catalog.ApplyVariant(wiki_draft_errors, "Chip", "Soft")
+	wiki_draft_errors.SetChipSize(inputs.ChipSizeSmall)
 	wiki_draft_errors.Color = inputs.WidgetColorError
-	wiki_draft_errors.ChipSize = inputs.ChipSizeSmall
 	wiki_draft_head.AddChild(wiki_draft_errors)
 	wiki_draft_edit := inputs.NewButton("wiki-draft-edit", "")
 	catalog.ApplyVariant(wiki_draft_edit, "Button", "Icon")
@@ -56,9 +56,9 @@ func (draftRow *DraftRow) Build() {
 	wiki_draft_head.AddChild(wiki_draft_publish)
 	wiki_draft_discard := inputs.NewButton("wiki-draft-discard", "")
 	catalog.ApplyVariant(wiki_draft_discard, "Button", "Icon")
-	wiki_draft_discard.TextColor = theme.ColorValue{Token: "Error"}
 	wiki_draft_discard.SetIconName("delete")
 	wiki_draft_discard.SetTooltip("Discard")
+	wiki_draft_discard.TextColor = theme.ColorValue{Token: "Error"}
 	wiki_draft_head.AddChild(wiki_draft_discard)
 	wiki_draft_more := inputs.NewButton("wiki-draft-more", "")
 	catalog.ApplyVariant(wiki_draft_more, "Button", "Icon")

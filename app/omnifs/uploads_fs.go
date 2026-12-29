@@ -20,13 +20,13 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 )
 
-// FilesFS is a files.FS backed by the omni server's `file Files` block (B2
+// UploadsFS is a files.FS backed by the omni server's `file Files` block (B2
 // storage via GraphQL at /query). It is the real server client — the byte
 // transport is the server's presigned-URL model, so it lives in garnish, not
 // glimmer (which never speaks the network).
 //
 // Unlike the flat Attachments store it replaces, Files rows carry a `folder`
-// path column, so FilesFS presents a real hierarchy: the FS path of a row is
+// path column, so UploadsFS presents a real hierarchy: the FS path of a row is
 // "/"+folder+"/"+filename (folder "" = root). ReadDir builds each level from
 // the scoped file list; WriteFile to "/docs/x.md" sets folder="docs". Group
 // scoping is automatic server-side (@scoped filters to the caller's groups),
@@ -49,7 +49,7 @@ import (
 // (drained by Poll); files/byPath are mutated only inside those callbacks.
 // **invariant:** byPath maps a live FS file path to the confirmed row backing
 // it, so ReadFile/WriteFile/Remove resolve a path to one row.
-type FilesFS struct {
+type UploadsFS struct {
 	gql  *gql.Client
 	http *http.Client
 
@@ -80,26 +80,26 @@ type fileMeta struct {
 	size     int64
 }
 
-// NewFilesFS returns a files.FS over the Files GraphQL API reached through c
+// NewUploadsFS returns a files.FS over the Files GraphQL API reached through c
 // (typically gql.ClientFromAppSettings()).
-func NewFilesFS(c *gql.Client) *FilesFS {
-	return &FilesFS{
+func NewUploadsFS(c *gql.Client) *UploadsFS {
+	return &UploadsFS{
 		gql:    c,
 		http:   &http.Client{Timeout: 60 * time.Second},
 		byPath: map[string]fileMeta{},
 	}
 }
 
-func (f *FilesFS) Changes() *core.Publisher[files.FSChange] { return &f.changes }
+func (f *UploadsFS) Changes() *core.Publisher[files.FSChange] { return &f.changes }
 
 // SubscribeError registers fn for FS operation failures (connection refused,
 // GraphQL errors, presigned PUT/GET failures). The FileBrowser drives its
 // error banner off this.
-func (f *FilesFS) SubscribeError(fn func(error)) func() { return f.errs.Subscribe(fn) }
+func (f *UploadsFS) SubscribeError(fn func(error)) func() { return f.errs.Subscribe(fn) }
 
 // Poll drains callbacks queued by completed background ops. Called on the UI
 // goroutine each frame by a bound FileExplorer (data.Poller).
-func (f *FilesFS) Poll() {
+func (f *UploadsFS) Poll() {
 	f.mu.Lock()
 	q := f.pending
 	f.pending = nil
@@ -109,7 +109,7 @@ func (f *FilesFS) Poll() {
 	}
 }
 
-func (f *FilesFS) enqueue(fn func()) {
+func (f *UploadsFS) enqueue(fn func()) {
 	f.mu.Lock()
 	f.pending = append(f.pending, fn)
 	f.mu.Unlock()
@@ -117,7 +117,7 @@ func (f *FilesFS) enqueue(fn func()) {
 
 // ---- files.FS ----------------------------------------------------------------
 
-func (f *FilesFS) ReadDir(p string, _ files.Ref, done func([]files.FileEntry, error)) {
+func (f *UploadsFS) ReadDir(p string, _ files.Ref, done func([]files.FileEntry, error)) {
 	go func() {
 		res, err := f.list(context.Background())
 		f.enqueue(func() {
@@ -132,7 +132,7 @@ func (f *FilesFS) ReadDir(p string, _ files.Ref, done func([]files.FileEntry, er
 	}()
 }
 
-func (f *FilesFS) ReadFile(p string, _ files.Ref, done func([]byte, error)) {
+func (f *UploadsFS) ReadFile(p string, _ files.Ref, done func([]byte, error)) {
 	go func() {
 		id, ok := f.lookupID(p)
 		if !ok {
@@ -154,7 +154,7 @@ func (f *FilesFS) ReadFile(p string, _ files.Ref, done func([]byte, error)) {
 	}()
 }
 
-func (f *FilesFS) WriteFile(p string, data []byte, done func(error)) {
+func (f *UploadsFS) WriteFile(p string, data []byte, done func(error)) {
 	folder, filename := splitFSPath(p)
 	mimeType := mimeFor(filename)
 	go func() {
@@ -198,7 +198,7 @@ func (f *FilesFS) WriteFile(p string, data []byte, done func(error)) {
 // nothing through Poll — for background callers (e.g. voice-recording
 // capture) that need the row id rather than FS-change events. It never
 // replaces an existing row at the same path.
-func (f *FilesFS) UploadBytes(ctx context.Context, folder, filename, mimeType string, data []byte) (string, error) {
+func (f *UploadsFS) UploadBytes(ctx context.Context, folder, filename, mimeType string, data []byte) (string, error) {
 	folder = strings.Trim(folder, "/")
 	group := f.groupForFolder(folder)
 	folderID, err := f.ensureFolder(ctx, folder, group)
@@ -221,7 +221,7 @@ func (f *FilesFS) UploadBytes(ctx context.Context, folder, filename, mimeType st
 // UploadToFolder is UploadBytes into a folder that is reused: the folders are read
 // first when they are not known yet, since a folder not known to exist would be
 // made a second time.
-func (f *FilesFS) UploadToFolder(ctx context.Context, folder, filename, mimeType string, data []byte) (string, error) {
+func (f *UploadsFS) UploadToFolder(ctx context.Context, folder, filename, mimeType string, data []byte) (string, error) {
 	f.mu.Lock()
 	known := f.folders != nil
 	f.mu.Unlock()
@@ -236,7 +236,7 @@ func (f *FilesFS) UploadToFolder(ctx context.Context, folder, filename, mimeType
 }
 
 // Mkdir creates the directory (and any missing ancestors) as Folders rows.
-func (f *FilesFS) Mkdir(p string, done func(error)) {
+func (f *UploadsFS) Mkdir(p string, done func(error)) {
 	folder := folderOf(p)
 	go func() {
 		ctx := context.Background()
@@ -253,7 +253,7 @@ func (f *FilesFS) Mkdir(p string, done func(error)) {
 	}()
 }
 
-func (f *FilesFS) Remove(p string, done func(error)) {
+func (f *UploadsFS) Remove(p string, done func(error)) {
 	go func() {
 		ctx := context.Background()
 		fileIDs := f.idsUnder(p)
@@ -285,7 +285,7 @@ func (f *FilesFS) Remove(p string, done func(error)) {
 	}()
 }
 
-func (f *FilesFS) Rename(oldPath, newPath string, done func(error)) {
+func (f *UploadsFS) Rename(oldPath, newPath string, done func(error)) {
 	go func() {
 		ctx := context.Background()
 		moves := f.movesFor(oldPath, newPath)
@@ -337,14 +337,14 @@ type PickResult struct {
 // SDKs in a browser/wasm build, or a system-browser OAuth flow on desktop.
 //
 // The host must enable multiselect and expand a picked folder into its
-// contained files before calling done (FilesFS only knows file rows, not
+// contained files before calling done (UploadsFS only knows file rows, not
 // provider folders). Each entry's Subpath carries the within-folder path so
 // AttachReference can recreate the hierarchy. An empty slice with a nil error
 // (picked nothing) is a no-op success.
 type Picker func(pickerType string, done func([]PickResult, error))
 
 // SetPicker registers the host picker AttachReference drives.
-func (f *FilesFS) SetPicker(p Picker) { f.picker = p }
+func (f *UploadsFS) SetPicker(p Picker) { f.picker = p }
 
 // AttachReference registers external cloud-drive files as Files rows without
 // any bytes transiting us: it opens the host picker for storage adapter kind
@@ -355,7 +355,7 @@ func (f *FilesFS) SetPicker(p Picker) { f.picker = p }
 // (no picker, cancelled, GraphQL) surface via done + the error publisher.
 // A partial failure attaches what it can and reports the first error while
 // still publishing the successful writes.
-func (f *FilesFS) AttachReference(kind, folder string, done func(error)) {
+func (f *UploadsFS) AttachReference(kind, folder string, done func(error)) {
 	if f.picker == nil {
 		f.fail(done, fmt.Errorf("files: no picker registered for kind %q", kind))
 		return
@@ -456,7 +456,7 @@ func pickerTypeFor(kind string) string {
 
 // cache stores the latest list and rebuilds the path index. Confirmed rows
 // only — in-progress uploads (confirmedAt null) are invisible.
-func (f *FilesFS) cache(res listResult) {
+func (f *UploadsFS) cache(res listResult) {
 	byPath := make(map[string]fileMeta, len(res.files))
 	for _, r := range res.files {
 		if r.ConfirmedAt == nil || r.Filename == "" {
@@ -477,7 +477,7 @@ func (f *FilesFS) cache(res listResult) {
 
 // childrenOf returns the direct subfolder (from Folders rows) and file (from
 // Files rows) entries of folder path p — directories first, then files.
-func (f *FilesFS) childrenOf(p string) []files.FileEntry {
+func (f *UploadsFS) childrenOf(p string) []files.FileEntry {
 	cur := folderOf(p)
 	f.mu.Lock()
 	rows := f.files
@@ -514,7 +514,7 @@ func (f *FilesFS) childrenOf(p string) []files.FileEntry {
 	return append(dirEntries, fileEntries...)
 }
 
-func (f *FilesFS) lookupID(p string) (string, bool) {
+func (f *UploadsFS) lookupID(p string) (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	m, ok := f.byPath[normalizeFS(p)]
@@ -529,7 +529,7 @@ func (f *FilesFS) lookupID(p string) (string, bool) {
 // find the row it should REPLACE instead of creating a duplicate beside it.
 // Requires the file list to be cached (a prior ReadDir); see filesListDoc's
 // limit.
-func (f *FilesFS) existingRow(folderID, filename string) (string, bool) {
+func (f *UploadsFS) existingRow(folderID, filename string) (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, r := range f.files {
@@ -549,7 +549,7 @@ func (f *FilesFS) existingRow(folderID, filename string) (string, bool) {
 // download is simply omitted (a page may reference a missing image — that's not
 // fatal to the others). Self-contained (does its own listing), so it needs no
 // prior ReadDir. Used by the wiki viewer to load a page's relative image assets.
-func (f *FilesFS) FetchByNamePaths(ctx context.Context, paths []string) map[string][]byte {
+func (f *UploadsFS) FetchByNamePaths(ctx context.Context, paths []string) map[string][]byte {
 	res, err := f.list(ctx)
 	if err != nil {
 		return nil
@@ -618,7 +618,7 @@ func (f *FilesFS) FetchByNamePaths(ctx context.Context, paths []string) map[stri
 // that don't resolve or fail to download are omitted. Used by the file-preview
 // markdown image loader (the wiki, whose slugs ARE human names, uses
 // FetchByNamePaths instead).
-func (f *FilesFS) FetchDocRelative(ctx context.Context, docFSPath string, refs []string) map[string][]byte {
+func (f *UploadsFS) FetchDocRelative(ctx context.Context, docFSPath string, refs []string) map[string][]byte {
 	res, err := f.list(ctx)
 	if err != nil {
 		return nil
@@ -698,7 +698,7 @@ func (f *FilesFS) FetchDocRelative(ctx context.Context, docFSPath string, refs [
 // FetchDocRelativeAsync runs FetchDocRelative off the caller's goroutine and
 // delivers the result through the FS's Poll queue (the UI goroutine), so a
 // host's completion callback is safe to touch UI state.
-func (f *FilesFS) FetchDocRelativeAsync(ctx context.Context, docFSPath string, refs []string, done func(map[string][]byte)) {
+func (f *UploadsFS) FetchDocRelativeAsync(ctx context.Context, docFSPath string, refs []string, done func(map[string][]byte)) {
 	go func() {
 		res := f.FetchDocRelative(ctx, docFSPath, refs)
 		f.enqueue(func() { done(res) })
@@ -711,7 +711,7 @@ func (f *FilesFS) FetchDocRelativeAsync(ctx context.Context, docFSPath string, r
 // start), in which case the upload omits group_id and the server auto-fills it
 // for single-group callers. This is how uploads pick a group without a picker —
 // the group follows the directory you save into.
-func (f *FilesFS) groupForFolder(folder string) string {
+func (f *UploadsFS) groupForFolder(folder string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for cur := folder; ; {
@@ -741,7 +741,7 @@ func (f *FilesFS) groupForFolder(folder string) string {
 
 // idsUnder returns the row IDs of the file at p, or of every file beneath p
 // when p is a folder.
-func (f *FilesFS) idsUnder(p string) []string {
+func (f *UploadsFS) idsUnder(p string) []string {
 	np := normalizeFS(p)
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -765,7 +765,7 @@ type moveOp struct {
 
 // movesFor computes the (rowID -> new FS path) moves a rename implies: one move
 // for a file, or one per descendant when oldPath is a folder.
-func (f *FilesFS) movesFor(oldPath, newPath string) []moveOp {
+func (f *UploadsFS) movesFor(oldPath, newPath string) []moveOp {
 	o, n := normalizeFS(oldPath), normalizeFS(newPath)
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -783,7 +783,7 @@ func (f *FilesFS) movesFor(oldPath, newPath string) []moveOp {
 }
 
 // copyFile downloads the bytes of row id and re-uploads them at dst.
-func (f *FilesFS) copyFile(ctx context.Context, id, dst string) error {
+func (f *UploadsFS) copyFile(ctx context.Context, id, dst string) error {
 	url, err := f.downloadURL(ctx, id)
 	if err != nil {
 		return err
@@ -808,14 +808,14 @@ func (f *FilesFS) copyFile(ctx context.Context, id, dst string) error {
 	return f.confirmUpload(ctx, up.ID, "")
 }
 
-func (f *FilesFS) fail(done func(error), err error) {
+func (f *UploadsFS) fail(done func(error), err error) {
 	f.enqueue(func() {
 		done(err)
 		f.errs.Publish(err)
 	})
 }
 
-func (f *FilesFS) failBytes(done func([]byte, error), err error) {
+func (f *UploadsFS) failBytes(done func([]byte, error), err error) {
 	f.enqueue(func() {
 		done(nil, err)
 		f.errs.Publish(err)
@@ -905,7 +905,7 @@ type listResult struct {
 	folders []folderRow
 }
 
-func (f *FilesFS) list(ctx context.Context) (listResult, error) {
+func (f *UploadsFS) list(ctx context.Context) (listResult, error) {
 	raw, err := f.gql.Execute(ctx, filesListDoc, nil)
 	if err != nil {
 		return listResult{}, err
@@ -920,7 +920,7 @@ func (f *FilesFS) list(ctx context.Context) (listResult, error) {
 	return listResult{files: out.Files, folders: out.Folders}, nil
 }
 
-func (f *FilesFS) downloadURL(ctx context.Context, id string) (string, error) {
+func (f *UploadsFS) downloadURL(ctx context.Context, id string) (string, error) {
 	raw, err := f.gql.Execute(ctx, filesDownloadDoc, map[string]any{"id": id})
 	if err != nil {
 		return "", err
@@ -940,7 +940,7 @@ type uploadReq struct {
 	size                                                   int64
 }
 
-func (f *FilesFS) requestUpload(ctx context.Context, r uploadReq) (uploadResp, error) {
+func (f *UploadsFS) requestUpload(ctx context.Context, r uploadReq) (uploadResp, error) {
 	input := map[string]any{"filename": r.filename, "mimeType": r.mimeType, "sizeBytes": r.size}
 	if r.folderID != "" {
 		input["folderId"] = r.folderID
@@ -967,7 +967,7 @@ func (f *FilesFS) requestUpload(ctx context.Context, r uploadReq) (uploadResp, e
 	return out.Resp, nil
 }
 
-func (f *FilesFS) confirmUpload(ctx context.Context, id, externalKey string) error {
+func (f *UploadsFS) confirmUpload(ctx context.Context, id, externalKey string) error {
 	vars := map[string]any{"id": id}
 	if externalKey != "" {
 		vars["externalKey"] = externalKey
@@ -976,7 +976,7 @@ func (f *FilesFS) confirmUpload(ctx context.Context, id, externalKey string) err
 	return err
 }
 
-func (f *FilesFS) deleteFile(ctx context.Context, id string) error {
+func (f *UploadsFS) deleteFile(ctx context.Context, id string) error {
 	_, err := f.gql.Execute(ctx, filesDeleteDoc, map[string]any{"id": id})
 	return err
 }
@@ -985,7 +985,7 @@ func (f *FilesFS) deleteFile(ctx context.Context, id string) error {
 // chose: presigned PUT (S3/B2) or signed multipart POST (Cloudinary). PICKER
 // (reference adapters) carries no bytes and is handled by AttachReference, not
 // here.
-func (f *FilesFS) uploadBytes(up uploadResp, filename, mimeType string, data []byte) error {
+func (f *UploadsFS) uploadBytes(up uploadResp, filename, mimeType string, data []byte) error {
 	switch strings.ToUpper(up.Method) {
 	case "", http.MethodPut:
 		return f.putBytes(up, mimeType, data)
@@ -998,7 +998,7 @@ func (f *FilesFS) uploadBytes(up uploadResp, filename, mimeType string, data []b
 
 // postBytes performs Cloudinary's signed multipart POST: the returned
 // formParams (api_key, timestamp, public_id, signature) plus a "file" part.
-func (f *FilesFS) postBytes(up uploadResp, filename, mimeType string, data []byte) error {
+func (f *UploadsFS) postBytes(up uploadResp, filename, mimeType string, data []byte) error {
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	for _, p := range up.FormParams {
@@ -1035,7 +1035,7 @@ func (f *FilesFS) postBytes(up uploadResp, filename, mimeType string, data []byt
 
 // putBytes uploads data via a presigned PUT, echoing the signed headers the
 // server returned (host is set by the transport).
-func (f *FilesFS) putBytes(up uploadResp, mimeType string, data []byte) error {
+func (f *UploadsFS) putBytes(up uploadResp, mimeType string, data []byte) error {
 	req, err := http.NewRequest(http.MethodPut, up.PresignedURL, bytes.NewReader(data))
 	if err != nil {
 		return err
@@ -1065,7 +1065,7 @@ func (f *FilesFS) putBytes(up uploadResp, mimeType string, data []byte) error {
 	return nil
 }
 
-func (f *FilesFS) httpGet(url string) ([]byte, error) {
+func (f *UploadsFS) httpGet(url string) ([]byte, error) {
 	resp, err := f.http.Get(url)
 	if err != nil {
 		return nil, err
@@ -1083,7 +1083,7 @@ func (f *FilesFS) httpGet(url string) ([]byte, error) {
 // folder and any missing ancestors when absent. "" is the root (no folder).
 // Creating a folder requires a group (FoldersCreateInput.groupId is NON_NULL);
 // group is the caller-inherited group and must be non-empty to create.
-func (f *FilesFS) ensureFolder(ctx context.Context, folder, group string) (string, error) {
+func (f *UploadsFS) ensureFolder(ctx context.Context, folder, group string) (string, error) {
 	folder = strings.Trim(folder, "/")
 	if folder == "" {
 		return "", nil
@@ -1140,7 +1140,7 @@ func (f *FilesFS) ensureFolder(ctx context.Context, folder, group string) (strin
 // path equals the slash path p, or "". This is how an FS path handed out by
 // childrenOf resolves back to its folder row (the path segments are row-id
 // labels, not names).
-func (f *FilesFS) folderIDByPath(p string) string {
+func (f *UploadsFS) folderIDByPath(p string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i := range f.folders {
@@ -1154,7 +1154,7 @@ func (f *FilesFS) folderIDByPath(p string) string {
 // findChildFolderID returns the id of the folder named name directly under
 // parentID (parentID "" = root), or "" if no cached folder matches. Identity is
 // (parent, name), so a folder is reused across uploads instead of duplicated.
-func (f *FilesFS) findChildFolderID(parentID, name string) string {
+func (f *UploadsFS) findChildFolderID(parentID, name string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i := range f.folders {
@@ -1167,13 +1167,13 @@ func (f *FilesFS) findChildFolderID(parentID, name string) string {
 
 // rememberFolder records a just-created folder so the next segment, and the next
 // ensureFolder call this session, reuse it instead of creating another.
-func (f *FilesFS) rememberFolder(id, parentID, name string) {
+func (f *UploadsFS) rememberFolder(id, parentID, name string) {
 	f.mu.Lock()
 	f.folders = append(f.folders, folderRow{ID: id, ParentID: parentID, Name: name})
 	f.mu.Unlock()
 }
 
-func (f *FilesFS) createFolder(ctx context.Context, name, parentID, group string) (string, error) {
+func (f *UploadsFS) createFolder(ctx context.Context, name, parentID, group string) (string, error) {
 	// path is auto-managed server-side — the ltree materialized path is computed
 	// from parent_id + the new row id — so the client sends only name + parent.
 	// Sending path here used to be silently overridden by the server hook; it is
@@ -1199,7 +1199,7 @@ func (f *FilesFS) createFolder(ctx context.Context, name, parentID, group string
 
 // folderIDsUnder returns the Folders ids of the folder at p and every folder
 // beneath it, deepest paths first so a child is deleted before its parent.
-func (f *FilesFS) folderIDsUnder(p string) []string {
+func (f *UploadsFS) folderIDsUnder(p string) []string {
 	target := folderOf(p)
 	if target == "" {
 		return nil // never delete the root
@@ -1223,7 +1223,7 @@ func (f *FilesFS) folderIDsUnder(p string) []string {
 	return ids
 }
 
-func (f *FilesFS) deleteFolder(ctx context.Context, id string) error {
+func (f *UploadsFS) deleteFolder(ctx context.Context, id string) error {
 	_, err := f.gql.Execute(ctx, deleteFolderDoc, map[string]any{"id": id})
 	return err
 }
@@ -1231,7 +1231,7 @@ func (f *FilesFS) deleteFolder(ctx context.Context, id string) error {
 // anyGroup returns a group the caller belongs to (the first scoped Groups row),
 // cached. Used to own a folder created on a store with no files to inherit a
 // group from.
-func (f *FilesFS) anyGroup(ctx context.Context) string {
+func (f *UploadsFS) anyGroup(ctx context.Context) string {
 	f.mu.Lock()
 	g := f.cachedGroup
 	f.mu.Unlock()

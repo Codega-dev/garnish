@@ -20,26 +20,21 @@ import (
 	"github.com/ricochet2200/glimmer/llmchat"
 )
 
-// profileReply answers chat.models with a reply the test changes between
-// messages: two models (so the Model dropdown would show) and the seats
-// the plugin lists. It counts every call.
+// profileReply answers the model list fetch with two models (so the
+// Model dropdown shows). It counts every call.
 type profileReply struct {
 	mu    sync.Mutex
-	tiers []string
 	calls int
 }
 
-func (r *profileReply) fn(context.Context) ([]inputs.ChatModel, []string, error) {
+func (r *profileReply) fn(context.Context) ([]inputs.ChatModel, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls++
-	return []inputs.ChatModel{{ID: "m1", Label: "m1"}, {ID: "m2", Label: "m2"}}, append([]string(nil), r.tiers...), nil
-}
-
-func (r *profileReply) setTiers(tiers ...string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.tiers = tiers
+	return []inputs.ChatModel{
+		{ID: "m1", Label: "m1", Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+		{ID: "m2", Label: "m2", Efforts: []string{"low", "medium"}, DefaultEffort: "medium"},
+	}, nil
 }
 
 func (r *profileReply) callCount() int {
@@ -70,9 +65,8 @@ type profileRig struct {
 
 // newProfileRig builds an unbound panel with the given profile, mci
 // present or not, and the action registry when reg is non-nil, then
-// applies one models fetch listing tiers, as the person's first key
-// would.
-func newProfileRig(t *testing.T, id, profile string, present bool, reg *action.Registry, tiers ...string) *profileRig {
+// applies one model list fetch, as the person's first key would.
+func newProfileRig(t *testing.T, id, profile string, present bool, reg *action.Registry) *profileRig {
 	t.Helper()
 	f := newFakeV1(t)
 	f.mcpTools = []fakeMCPTool{
@@ -86,7 +80,7 @@ func newProfileRig(t *testing.T, id, profile string, present bool, reg *action.R
 		{Name: "mci_go_test", ReadOnly: true, Owner: "mci"},
 	}
 	omni := profileOmni()
-	reply := &profileReply{tiers: tiers}
+	reply := &profileReply{}
 	p := NewTicketChatPanel(id)
 	t.Cleanup(p.Close)
 	p.listModelsFn = reply.fn
@@ -188,15 +182,15 @@ func requestModel(raw json.RawMessage) (model string, system string) {
 // test registry: every omni tool plus every action.
 var assistantTools = []string{"file_save", "mci_code_read", "mci_design_file_ticket", "mci_go_test", "mci_program_file", "mutate", "ping", "query", "schema_apply", "search_find"}
 
-// No profile, or the assistant named, is today's panel whatever the
-// plugin lists: the loop sends no tier and the model from the dropdown,
+// No profile, or the assistant named, is today's panel: the loop
+// sends the model from the dropdown,
 // the package prompt and step limit and every omni tool plus the actions;
 // both dropdowns show; the placeholder asks about the project.
 func TestTicketChatPanel_AssistantProfileIsToday(t *testing.T) {
 	withTheme(t)
 	for _, profile := range []string{"", chatprofiles.Assistant, "no-such-profile"} {
 		t.Run("profile="+profile, func(t *testing.T) {
-			r := newProfileRig(t, "tcp-prof-asst", profile, true, builtinActionRegistry(t), "strong")
+			r := newProfileRig(t, "tcp-prof-asst", profile, true, builtinActionRegistry(t))
 			if got := r.p.Profile(); got != chatprofiles.Assistant {
 				t.Fatalf("Profile() = %q, want assistant", got)
 			}
@@ -225,16 +219,16 @@ func TestTicketChatPanel_AssistantProfileIsToday(t *testing.T) {
 	}
 }
 
-// planning in force — the reply lists strong — runs the strong seat with
-// no model, the planning prompt, forty steps and the planning tools plus
-// the actions; it shows no dropdown even with two models, and says it plans.
+// planning is in force from the start: the picker is filled, the
+// planning prompt, forty steps and the planning tools plus the
+// actions apply, and the placeholder says it plans.
 func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 	withTheme(t)
-	r := newProfileRig(t, "tcp-prof-plan", chatprofiles.Planning, true, builtinActionRegistry(t), "strong")
+	r := newProfileRig(t, "tcp-prof-plan", chatprofiles.Planning, true, builtinActionRegistry(t))
 	planning, _ := chatprofiles.Get(chatprofiles.Planning)
 
-	if cb := r.p.Chat().ModelPicker(); cb != nil {
-		t.Errorf("model picker under planning: %v", cb.Options())
+	if got := len(r.p.Chat().Models()); got != 2 {
+		t.Fatalf("picker models = %d, want 2 under planning", got)
 	}
 	if cb := backendCombo(t, r.p); cb != nil {
 		t.Errorf("Backend dropdown under planning: %v", cb.Options())
@@ -242,13 +236,23 @@ func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 	if got := r.p.Chat().Placeholder(); got != "Describe an Epic…" {
 		t.Errorf("placeholder = %q, want Describe an Epic…", got)
 	}
+	r.p.Chat().SetModelChoice("m2", "low")
 	req := r.send(t, "plan it", 1)
 	model, system := requestModel(req)
-	if model != "strong" {
-		t.Fatalf("turn model=%q, want the strong seat", model)
+	if model != "m2" {
+		t.Fatalf("turn model=%q, want the picker's m2", model)
 	}
 	if system != planning.System {
 		t.Fatalf("turn system = %.60q…, want the planning text", system)
+	}
+	var raw struct {
+		ReasoningEffort string `json:"reasoning_effort"`
+	}
+	if err := json.Unmarshal(req, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw.ReasoningEffort != "low" {
+		t.Errorf("reasoning_effort = %q, want low", raw.ReasoningEffort)
 	}
 	tools := requestTools(req)
 	for _, keep := range []string{"ping", "file_save", "mci_program_file", "mci_code_read", "search_find", "query"} {
@@ -261,121 +265,47 @@ func TestTicketChatPanel_PlanningInForce(t *testing.T) {
 			t.Errorf("planning turn offers %s", drop)
 		}
 	}
-	if cb := r.p.Chat().ModelPicker(); cb != nil {
-		t.Errorf("model picker came back after the turn: %v", cb.Options())
-	}
 }
 
-// planning with a reply that lists no tier is the assistant: no tier, the
-// assistant's tools, both dropdowns, the ordinary placeholder.
-func TestTicketChatPanel_PlanningWithoutTierIsAssistant(t *testing.T) {
-	withTheme(t)
-	r := newProfileRig(t, "tcp-prof-notier", chatprofiles.Planning, true, builtinActionRegistry(t))
-	if got := r.p.Profile(); got != chatprofiles.Planning {
-		t.Fatalf("Profile() = %q, want planning recorded", got)
-	}
-	if modelCombo(t, r.p) == nil {
-		t.Fatal("planning without a strong tier hides the Model dropdown")
-	}
-	if backendCombo(t, r.p) != nil {
-		t.Fatal("planning without a strong tier shows a Backend dropdown")
-	}
-	if got := r.p.Chat().Placeholder(); got != "Ask about the project…" {
-		t.Fatalf("placeholder = %q, want the ordinary one", got)
-	}
-	req := r.send(t, "hello", 1)
-	model, system := requestModel(req)
-	if model != "m1" {
-		t.Fatalf("turn model=%q, want the default model", model)
-	}
-	if system != chatbackend.SystemPrompt {
-		t.Fatal("turn system is not the package prompt")
-	}
-	if got := sortedNames(requestTools(req)); !reflect.DeepEqual(got, assistantTools) {
-		t.Fatalf("turn tools = %v, want the assistant's %v", got, assistantTools)
-	}
-}
-
-// Before any chat.models reply a tier profile is the assistant too.
-func TestTicketChatPanel_TierProfileBeforeAnyReply(t *testing.T) {
+// Before any model list has loaded the planning profile is in force
+// too: its placeholder and system prompt apply, and a sent message
+// goes to the server's default model.
+func TestTicketChatPanel_PlanningBeforeAnyReply(t *testing.T) {
 	withTheme(t)
 	p := NewTicketChatPanel("tcp-prof-noreply")
 	t.Cleanup(p.Close)
 	p.SetProfile(chatprofiles.Planning)
 	p.Update()
-	if got := p.effectiveProfile().Name; got != chatprofiles.Assistant {
-		t.Fatalf("profile in force = %q before any reply, want assistant", got)
+	if got := p.effectiveProfile().Name; got != chatprofiles.Planning {
+		t.Fatalf("profile in force = %q before any reply, want planning", got)
 	}
 	if backendCombo(t, p) != nil {
 		t.Fatal("Backend dropdown before any reply")
 	}
-	if got := p.Chat().Placeholder(); got != "Ask about the project…" {
+	if got := p.Chat().Placeholder(); got != "Describe an Epic…" {
 		t.Fatalf("placeholder = %q", got)
 	}
 }
 
-// The tier appearing between two messages runs the second under the
-// profile, and disappearing runs the third as the assistant — all three
-// in the one conversation ticket the first message created.
-func TestTicketChatPanel_TierChangesMidSession(t *testing.T) {
-	withTheme(t)
-	r := newProfileRig(t, "tcp-prof-mid", chatprofiles.Planning, false, builtinActionRegistry(t))
-
-	first := r.send(t, "first", 1)
-	if model, _ := requestModel(first); model != "m1" {
-		t.Fatalf("first turn model = %q, want m1", model)
-	}
-
-	r.reply.setTiers("strong")
-	// The gate fetches models+tiers before the turn, so apply the
-	// tier change as the next fetch would see it.
-	r.p.refreshBuiltinModelsAsync()
-	r.p.Update()
-	second := r.send(t, "second", 2)
-	if model, _ := requestModel(second); model != "strong" || requestTools(second)["mutate"] {
-		t.Fatalf("second turn model=%q tools=%v, want planning", model, sortedNames(requestTools(second)))
-	}
-	if got := r.p.Chat().Placeholder(); got != "Describe an Epic…" {
-		t.Errorf("placeholder after the tier appeared = %q", got)
-	}
-	if r.p.Chat().ModelPicker() != nil {
-		t.Error("model picker still shown after the tier appeared")
-	}
-
-	r.reply.setTiers()
-	r.p.refreshBuiltinModelsAsync()
-	r.p.Update()
-	third := r.send(t, "third", 3)
-	if model, _ := requestModel(third); model != "m1" || !requestTools(third)["mutate"] {
-		t.Fatalf("third turn model=%q, want the assistant again", model)
-	}
-	if r.p.Chat().ModelPicker() == nil {
-		t.Error("no model picker after the tier disappeared")
-	}
-	if got := r.p.BuiltinSessionID(); got != "conv-1" {
-		t.Errorf("session = %q, want the one the first message opened", got)
-	}
-	if n := len(r.p.Chat().Messages()); n < 4 {
-		t.Fatalf("transcript has %d messages, want all three exchanges kept", n)
-	}
-}
-
-// design-intake in force runs the strong seat with its own prompt and
-// twenty steps, offers mutate and no action even with a registry, and
+// design-intake in force runs its own prompt and twenty steps, offers
+// mutate and no action even with a registry, fills the picker, and
 // says it takes a design.
 func TestTicketChatPanel_DesignIntakeInForce(t *testing.T) {
 	withTheme(t)
-	r := newProfileRig(t, "tcp-prof-intake", chatprofiles.DesignIntake, true, builtinActionRegistry(t), "strong")
+	r := newProfileRig(t, "tcp-prof-intake", chatprofiles.DesignIntake, true, builtinActionRegistry(t))
 	intake, _ := chatprofiles.Get(chatprofiles.DesignIntake)
 	if got := r.p.Chat().Placeholder(); got != "Describe a new design…" {
 		t.Errorf("placeholder = %q, want Describe a new design…", got)
 	}
-	if r.p.Chat().ModelPicker() != nil || backendCombo(t, r.p) != nil {
-		t.Error("design-intake shows a picker or dropdown")
+	if got := len(r.p.Chat().Models()); got != 2 {
+		t.Errorf("picker models = %d, want 2 under design-intake", got)
+	}
+	if backendCombo(t, r.p) != nil {
+		t.Errorf("Backend dropdown under design-intake")
 	}
 	req := r.send(t, "a stat tile", 1)
-	if model, system := requestModel(req); model != "strong" || system != intake.System {
-		t.Fatalf("turn model=%q, want strong and the design-intake text", model)
+	if model, system := requestModel(req); model != "m1" || system != intake.System {
+		t.Fatalf("turn model=%q, want the picker default m1 and the design-intake text", model)
 	}
 	tools := requestTools(req)
 	if !tools["mutate"] || !tools["mci_design_file_ticket"] {
@@ -389,8 +319,7 @@ func TestTicketChatPanel_DesignIntakeInForce(t *testing.T) {
 	// design-intake's 20-step limit is set on the service.
 }
 
-// The wiki profile has no tier, so it is always in force, and its
-// composer asks about the wiki.
+// The wiki profile is in force, and its composer asks about the wiki.
 func TestTicketChatPanel_WikiPlaceholder(t *testing.T) {
 	withTheme(t)
 	r := newProfileRig(t, "tcp-prof-wiki", "", true, nil)
@@ -414,7 +343,7 @@ func TestTicketChatPanel_ThreadModeIgnoresProfile(t *testing.T) {
 	srv := httptest.NewServer(thread.handler(t))
 	t.Cleanup(srv.Close)
 
-	r := newProfileRig(t, "tcp-prof-thread", chatprofiles.Planning, true, nil, "strong")
+	r := newProfileRig(t, "tcp-prof-thread", chatprofiles.Planning, true, nil)
 	if r.p.effectiveProfile().Name != chatprofiles.Planning {
 		t.Fatal("planning not in force before the bind")
 	}
@@ -449,7 +378,7 @@ func TestTicketChatPanel_ThreadModeIgnoresProfile(t *testing.T) {
 // phones no chat.models.
 func TestTicketChatPanel_SetProfileMakesNoCall(t *testing.T) {
 	withTheme(t)
-	reply := &profileReply{tiers: []string{"strong"}}
+	reply := &profileReply{}
 	p := NewTicketChatPanel("tcp-prof-quiet")
 	t.Cleanup(p.Close)
 	p.listModelsFn = reply.fn

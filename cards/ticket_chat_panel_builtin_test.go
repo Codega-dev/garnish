@@ -6,6 +6,7 @@ import (
 	"errors"
 	"example.com/garnish/internal/testwait"
 	"fmt"
+	"net/http"
 	"runtime"
 	"strings"
 	"sync"
@@ -75,29 +76,29 @@ func (f *fakeBuiltinService) lastContextModel() string {
 	return f.calls[len(f.calls)-1].Context.Get(inputs.ChatContextModel)
 }
 
-// builtinModelsFn answers the models+tiers fetch with the given ids
+// builtinModelsFn answers the model list fetch with the given ids
 // (first is the default); builtinModelsErr fails it like an absent
 // plugin.
-func builtinModelsFn(ids ...string) func(context.Context) ([]inputs.ChatModel, []string, error) {
-	return func(context.Context) ([]inputs.ChatModel, []string, error) {
+func builtinModelsFn(ids ...string) func(context.Context) ([]inputs.ChatModel, error) {
+	return func(context.Context) ([]inputs.ChatModel, error) {
 		var models []inputs.ChatModel
 		for _, id := range ids {
 			models = append(models, inputs.ChatModel{ID: id, Label: id})
 		}
-		return models, nil, nil
+		return models, nil
 	}
 }
 
-func builtinModelsErr(err error) func(context.Context) ([]inputs.ChatModel, []string, error) {
-	return func(context.Context) ([]inputs.ChatModel, []string, error) {
-		return nil, nil, err
+func builtinModelsErr(err error) func(context.Context) ([]inputs.ChatModel, error) {
+	return func(context.Context) ([]inputs.ChatModel, error) {
+		return nil, err
 	}
 }
 
 // builtinPanel builds an unbound panel wired to the fake service:
 // presence, models and service are all seams, so nothing touches the
 // network. It fills the picker up front, as if the person already typed.
-func builtinPanel(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, []string, error), svc *fakeBuiltinService) *TicketChatPanel {
+func builtinPanel(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, error), svc *fakeBuiltinService) *TicketChatPanel {
 	t.Helper()
 	return builtinPanelStatus(t, id, present, models, svc, builtinStatusFn(readyStatus, nil))
 }
@@ -112,7 +113,7 @@ func builtinStatusFn(st chatbackend.PluginStatus, err error) func(context.Contex
 
 // builtinPanelStatus is builtinPanel with the chat plugin status fake the
 // gate reads when chat.models fails.
-func builtinPanelStatus(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, []string, error), svc *fakeBuiltinService, status func(context.Context) (chatbackend.PluginStatus, error)) *TicketChatPanel {
+func builtinPanelStatus(t *testing.T, id string, present bool, models func(context.Context) ([]inputs.ChatModel, error), svc *fakeBuiltinService, status func(context.Context) (chatbackend.PluginStatus, error)) *TicketChatPanel {
 	t.Helper()
 	srv := panelGQL(t)
 	p := NewTicketChatPanel(id)
@@ -377,11 +378,11 @@ func TestTicketChatPanel_MCIModelInPicker(t *testing.T) {
 	f := newFakeV1(t)
 	f.scripts = []fakeCompletion{{text: "mci says hi"}}
 	p := fakeV1Panel(t, "tcp-bi-mci-model", f)
-	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, []string, error) {
+	p.listModelsFn = func(context.Context) ([]inputs.ChatModel, error) {
 		return []inputs.ChatModel{
 			{ID: "m1", Label: "M One"},
 			{ID: "mci/assistant", Label: "mci/assistant"},
-		}, []string{"strong"}, nil
+		}, nil
 	}
 	p.refreshBuiltinModelsAsync()
 	p.Update()
@@ -594,6 +595,58 @@ func TestTicketChatPanel_PluginAbsentShowsLine(t *testing.T) {
 	if got := svc.callCount(); got != 0 {
 		t.Errorf("built-in loop ran %d times with no plugin, want 0", got)
 	}
+}
+
+// A failed model fetch posts one system line built from the plugin's
+// status row, once per panel: a second failed refresh adds nothing.
+func TestTicketChatPanel_ModelFetchFailureSaysOnce(t *testing.T) {
+	withTheme(t)
+	p := NewTicketChatPanel("tcp-bi-fetchfail")
+	t.Cleanup(p.Close)
+	p.listModelsFn = builtinModelsErr(errors.New("boom"))
+	p.pluginStatusFn = builtinStatusFn(chatbackend.PluginStatus{Registered: true, Status: "ready"}, nil)
+	p.SetEndpointURL(panelGQL(t).URL)
+
+	p.refreshBuiltinModelsAsync()
+	waitBuiltin(t, p, func() bool {
+		return transcriptHas(p, inputs.ChatRoleSystem, "The chat plugin is installed but not connected to the server.")
+	})
+	p.refreshBuiltinModelsAsync()
+	p.Update()
+	n := 0
+	for _, m := range p.Chat().Messages() {
+		if m.Role == inputs.ChatRoleSystem && strings.Contains(m.Text, "not connected to the server") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("fetch-failure lines = %d, want exactly 1", n)
+	}
+}
+
+// A refused completions reply ends the turn visibly: the transcript
+// holds the person's message and a failure line with the server's
+// message, the chat is not busy, and a following send is accepted.
+func TestTicketChatPanel_RefusedReplyEndsTurnVisibly(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.completionStatus = http.StatusGone
+	f.completionBody = `{"error":{"message":"Model x has been deprecated."}}`
+	p := fakeV1Panel(t, "tcp-bi-refused", f)
+
+	composerSend(t, p, "hi refused")
+	waitBuiltin(t, p, func() bool {
+		return transcriptHas(p, inputs.ChatRoleSystem, "Model x has been deprecated.") && !p.Chat().Busy()
+	})
+	if !transcriptHas(p, inputs.ChatRoleUser, "hi refused") {
+		t.Fatalf("transcript lacks the person's message: %+v", p.Chat().Messages())
+	}
+	f.completionStatus = 0
+	f.scripts = []fakeCompletion{{text: "back again"}}
+	composerSend(t, p, "again")
+	waitBuiltin(t, p, func() bool {
+		return transcriptHas(p, inputs.ChatRoleAssistant, "back again") && !p.Chat().Busy()
+	})
 }
 
 // Without a signed-in token off loopback the built-in path keeps the
@@ -1066,10 +1119,10 @@ func TestTicketChatPanel_StoredSessionShowsSources(t *testing.T) {
 // choice. The next one carries the picker's.
 func TestTicketChatPanel_EmptyPickerAsksForTheDefaultModel(t *testing.T) {
 	withTheme(t)
-	for name, first := range map[string]func(context.Context) ([]inputs.ChatModel, []string, error){
+	for name, first := range map[string]func(context.Context) ([]inputs.ChatModel, error){
 		"lists nothing": builtinModelsFn(),
-		"not loaded": func(context.Context) ([]inputs.ChatModel, []string, error) {
-			return nil, nil, errors.New("not yet")
+		"not loaded": func(context.Context) ([]inputs.ChatModel, error) {
+			return nil, errors.New("not yet")
 		},
 	} {
 		f := newFakeV1(t)
@@ -1080,7 +1133,7 @@ func TestTicketChatPanel_EmptyPickerAsksForTheDefaultModel(t *testing.T) {
 		p.Update()
 		if name == "not loaded" { // only the send's own fetch answers
 			calls := 0 // the fake answers on the UI goroutine
-			p.listModelsFn = func(ctx context.Context) ([]inputs.ChatModel, []string, error) {
+			p.listModelsFn = func(ctx context.Context) ([]inputs.ChatModel, error) {
 				if calls++; calls == 1 { // the first keystroke's
 					return first(ctx)
 				}

@@ -54,7 +54,7 @@ func TestGetEmptyIsAssistant(t *testing.T) {
 	if !ok1 || !ok2 || !reflect.DeepEqual(empty, named) {
 		t.Fatalf("Get(\"\") = %+v %v, Get(assistant) = %+v %v", empty, ok1, named, ok2)
 	}
-	if named.Tier != "" || named.System != "" || named.ToolPatterns != nil || !named.Actions || named.MaxSteps != 0 || named.Label != "Assistant" {
+	if named.System != "" || named.ToolPatterns != nil || !named.Actions || named.MaxSteps != 0 || named.Label != "Assistant" {
 		t.Fatalf("assistant = %+v, want today's behaviour", named)
 	}
 	if _, ok := Get("nope"); ok {
@@ -65,9 +65,9 @@ func TestGetEmptyIsAssistant(t *testing.T) {
 func TestAllInOrder(t *testing.T) {
 	var got []string
 	for _, p := range All() {
-		got = append(got, p.Name+"="+p.Label+"/"+p.Tier)
+		got = append(got, p.Name+"="+p.Label)
 	}
-	want := "assistant=Assistant/,planning=Planning/strong,design-intake=Design intake/strong,wiki=Wiki/"
+	want := "assistant=Assistant,planning=Planning,design-intake=Design intake,wiki=Wiki"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("All = %v, want %s", got, want)
 	}
@@ -89,9 +89,8 @@ func TestCopies(t *testing.T) {
 	p.ToolPatterns = append(p.ToolPatterns, "schema_apply")
 	all := All()
 	all[1].ToolPatterns[1] = "mci_go_test"
-	all[1].Tier = ""
 	again, _ := Get("planning")
-	if !reflect.DeepEqual(again.ToolPatterns, want) || again.Tier != "strong" {
+	if !reflect.DeepEqual(again.ToolPatterns, want) {
 		t.Fatalf("table changed: %+v", again)
 	}
 }

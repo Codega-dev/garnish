@@ -1,5 +1,5 @@
 // Runs the scenario, and what only a browser can show, in Chromium: PLAYWRIGHT=<folder
-// of an installed Playwright> node browser.mjs <test.wasm> <projectfs.js> <wasm_exec.js>
+// of an installed Playwright> node browser.mjs <test.wasm> <webdisk.js> <wasm_exec.js>
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
@@ -8,29 +8,29 @@ import { join } from 'node:path'
 import { scenario } from './scenario.mjs'
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT)
-const [wasm, projectfs, wasmExec] = process.argv.slice(2)
+const [wasm, webdisk, wasmExec] = process.argv.slice(2)
 
 // run is what the page does for tab.run.
 const runScript = `"use strict"
 const program = WebAssembly.compileStreaming(fetch("test.wasm"))
 async function run(test, phase, env) {
-  await projectfs.ready
-  projectfs.onchange = projectfs.onstatus = null
+  await webdisk.ready
+  webdisk.onchange = webdisk.onstatus = null
   const go = new Go()
-  go.argv = ["projectfs.test", "-test.run=^(" + test + ")$", "-test.v"]
-  go.env = { ...projectfs.env, PHASE: phase, ...env }
+  go.argv = ["webdisk.test", "-test.run=^(" + test + ")$", "-test.v"]
+  go.env = { ...webdisk.env, PHASE: phase, ...env }
   let code
   go.exit = c => { code = c }
   await go.run(await WebAssembly.instantiate(await program, go.importObject))
   for (const timer of go._scheduledTimeouts.values()) clearTimeout(timer) // Go leaves them
   return code
 }`
-const page = `<!DOCTYPE html><title>projectfs</title><link rel="icon" href="data:,">
-<script src="projectfs.js"></script><script src="wasm_exec.js"></script><script src="run.js"></script>`
+const page = `<!DOCTYPE html><title>webdisk</title><link rel="icon" href="data:,">
+<script src="webdisk.js"></script><script src="wasm_exec.js"></script><script src="run.js"></script>`
 const served = {
   '/': ['text/html', page],
   '/run.js': ['text/javascript', runScript],
-  '/projectfs.js': ['text/javascript', readFileSync(projectfs)],
+  '/webdisk.js': ['text/javascript', readFileSync(webdisk)],
   '/wasm_exec.js': ['text/javascript', readFileSync(wasmExec)],
   '/test.wasm': ['application/wasm', readFileSync(wasm)],
 }
@@ -45,7 +45,7 @@ await new Promise(ok => server.listen(0, 'localhost', ok))
 const origin = `http://localhost:${server.address().port}`
 
 // The browser has its profile on the disk; one without keeps its databases in memory.
-const profile = mkdtempSync(join(tmpdir(), 'projectfs-'))
+const profile = mkdtempSync(join(tmpdir(), 'webdisk-'))
 const executablePath = process.env.CHROMIUM || undefined
 const launch = () => chromium.launchPersistentContext(profile, { executablePath })
 let browser = await launch()

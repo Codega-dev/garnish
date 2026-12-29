@@ -1,6 +1,6 @@
 //go:build js
 
-package projectfs
+package webdisk
 
 import (
 	"bytes"

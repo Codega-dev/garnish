@@ -118,12 +118,13 @@ type TicketChatPanel struct {
 	title string
 	desc  string
 
-	// builtinModels caches the last model list for the picker;
-	// builtinTiers is the seats the last tiers read listed; nil before
-	// any read. A profile with a tier is in force only while they
-	// include it (effectiveProfile).
+	// cachedModels caches the last model list for the picker; nil
+	// before any read.
 	cachedModels []inputs.ChatModel
-	builtinTiers []string
+	// modelsFetchErrLine is the last failure line refreshBuiltinModelsAsync
+	// posted for a failed model fetch, so the same line shows once per
+	// panel; a successful load clears it.
+	modelsFetchErrLine string
 	// filePicker is the host's open-file dialog (SetFilePicker); nil
 	// offers no attach items.
 	filePicker func(title string, filters []files.FileFilter, onPick func(path string))
@@ -133,10 +134,9 @@ type TicketChatPanel struct {
 	// sessionOpenedSubs are the SubscribeBuiltinSessionOpened callbacks.
 	sessionOpenedSubs map[int]func(id, title string)
 	sessionOpenedSeq  int
-	// listModelsFn substitutes the model list and tiers fetch in
-	// tests; nil runs omnichat.Models and chatbackend.ModelsTiers
-	// over the endpoint and token.
-	listModelsFn func(ctx context.Context) ([]inputs.ChatModel, []string, error)
+	// listModelsFn substitutes the model list fetch in tests; nil
+	// runs omnichat.Models over the endpoint and token.
+	listModelsFn func(ctx context.Context) ([]inputs.ChatModel, error)
 	// pluginStatusFn is the test seam for the chat plugin's registration
 	// row, read when the models fetch fails; nil runs the live
 	// chatbackend.FetchPluginStatus over gql.New(endpoint, token).
@@ -409,6 +409,7 @@ func (p *TicketChatPanel) Connect() {
 	// Thread mode renders the ticket thread, never the built-in service:
 	// detach it so composer sends publish through the Send path below.
 	p.chat.SetService(nil)
+	p.chat.SetModels(nil)
 
 	src := ticketchat.New(ticketchat.Config{
 		Endpoint: endpoint,

@@ -142,7 +142,7 @@ func (p *Page) sendPictures() {
 
 // addImageByFiles stores a picture as a plugin from before image links has it: as
 // a file of the person's own in the Files store, which takes a grant there.
-func (p *Page) addImageByFiles(pic *picture, store *omnifs.FilesFS, name string, noLinks error, end func(string, error)) {
+func (p *Page) addImageByFiles(pic *picture, store *omnifs.UploadsFS, name string, noLinks error, end func(string, error)) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()

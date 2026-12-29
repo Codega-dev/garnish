@@ -25,10 +25,10 @@ func (page *Page) Build() {
 	page.AddChild(wiki_docs)
 	wiki_drafts := inputs.NewContainer("wiki-drafts")
 	catalog.ApplyVariant(wiki_drafts, "Container", "Plain")
-	wiki_drafts.Fill = theme.ColorValue{Token: "Surface"}
 	wiki_drafts.SetLayout(layout.NewVerticalLayout(0))
-	wiki_drafts.SetShape(render.Sharp)
 	wiki_drafts.SetVisible(false)
+	wiki_drafts.SetShape(render.Sharp)
+	wiki_drafts.Fill = theme.ColorValue{Token: "Surface"}
 	wiki_drafts.SetStretch(1, 1)
 	wiki_drafts_head := inputs.NewContainer("wiki-drafts-head")
 	catalog.ApplyVariant(wiki_drafts_head, "Container", "Plain")
@@ -53,16 +53,16 @@ func (page *Page) Build() {
 	wiki_drafts_scroll := inputs.NewContainer("wiki-drafts-scroll")
 	catalog.ApplyVariant(wiki_drafts_scroll, "Container", "Plain")
 	wiki_drafts_scroll.SetLayout(layout.NewVerticalLayout(0))
-	wiki_drafts_scroll.OverflowY = inputs.OverflowAuto
 	wiki_drafts_scroll.SetVisible(false)
+	wiki_drafts_scroll.OverflowY = inputs.OverflowAuto
 	wiki_drafts_scroll.SetStyle(&render.Style{Padding: render.Box{Left: theme.Active().Tokens.Space(theme.InsetUnitLg), Top: theme.Active().Tokens.Space(theme.InsetUnitLg), Right: theme.Active().Tokens.Space(theme.GapUnitTight), Bottom: theme.Active().Tokens.Space(theme.InsetUnitLg)}})
 	wiki_drafts_scroll.SetStretch(1, 1)
 	wiki_drafts_list := inputs.NewContainer("wiki-drafts-list")
 	catalog.ApplyVariant(wiki_drafts_list, "Container", "Plain")
+	wiki_drafts_list.SetLayout(layout.NewVerticalLayout(0))
 	wiki_drafts_list.Fill = theme.ColorValue{Token: "SurfaceDim"}
 	wiki_drafts_list.BorderColor = theme.ColorValue{Token: "OutlineVariant"}
 	wiki_drafts_list.BorderWidth = theme.DimValue{Literal: 1}
-	wiki_drafts_list.SetLayout(layout.NewVerticalLayout(0))
 	wiki_drafts_list.SetStretch(1, 0)
 	wiki_drafts_scroll.AddChild(wiki_drafts_list)
 	wiki_drafts.AddChild(wiki_drafts_scroll)

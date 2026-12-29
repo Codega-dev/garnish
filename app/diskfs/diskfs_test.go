@@ -1,4 +1,4 @@
-package localfs
+package diskfs
 
 import (
 	"path/filepath"
@@ -9,14 +9,14 @@ import (
 )
 
 // satisfies the interface the FileExplorer binds to.
-var _ files.FS = (*LocalFS)(nil)
+var _ files.FS = (*DiskFS)(nil)
 
 func slashDir(t *testing.T) string {
 	t.Helper()
 	return filepath.ToSlash(t.TempDir())
 }
 
-func TestLocalFS_WriteReadRoundTrip(t *testing.T) {
+func TestDiskFS_WriteReadRoundTrip(t *testing.T) {
 	fs := New()
 	dir := slashDir(t)
 	p := dir + "/notes.md"
@@ -40,7 +40,7 @@ func TestLocalFS_WriteReadRoundTrip(t *testing.T) {
 	}
 }
 
-func TestLocalFS_ReadDirSlashPathsDirsFirst(t *testing.T) {
+func TestDiskFS_ReadDirSlashPathsDirsFirst(t *testing.T) {
 	fs := New()
 	dir := slashDir(t)
 	fs.WriteFile(dir+"/b.txt", nil, func(error) {})
@@ -72,7 +72,7 @@ func TestLocalFS_ReadDirSlashPathsDirsFirst(t *testing.T) {
 	}
 }
 
-func TestLocalFS_RenameAndRemove(t *testing.T) {
+func TestDiskFS_RenameAndRemove(t *testing.T) {
 	fs := New()
 	dir := slashDir(t)
 	fs.WriteFile(dir+"/a.txt", []byte("x"), func(error) {})

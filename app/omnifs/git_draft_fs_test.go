@@ -76,12 +76,12 @@ func pollUntil(t *testing.T, p interface{ Poll() }, cond func() bool) bool {
 	return true
 }
 
-func newTestGitFS(t *testing.T) (*GitPluginFS, *mockGitServer) {
+func newTestGitFS(t *testing.T) (*GitDraftFS, *mockGitServer) {
 	m := newMockGitServer(t)
-	return NewGitPluginFS(m.url+"/query", "tok"), m
+	return NewGitDraftFS(m.url+"/query", "tok"), m
 }
 
-func TestGitPluginFS_ReadDir(t *testing.T) {
+func TestGitDraftFS_ReadDir(t *testing.T) {
 	g, _ := newTestGitFS(t)
 	var got []files.FileEntry
 	done := false
@@ -100,7 +100,7 @@ func TestGitPluginFS_ReadDir(t *testing.T) {
 	}
 }
 
-func TestGitPluginFS_WriteForksAndRidesWorktree(t *testing.T) {
+func TestGitDraftFS_WriteForksAndRidesWorktree(t *testing.T) {
 	g, m := newTestGitFS(t)
 	wrote := false
 	g.WriteFile("/a.md", []byte("body"), func(err error) {
@@ -130,7 +130,7 @@ func TestGitPluginFS_WriteForksAndRidesWorktree(t *testing.T) {
 	}
 }
 
-func TestGitPluginFS_RefsListsWorktrees(t *testing.T) {
+func TestGitDraftFS_RefsListsWorktrees(t *testing.T) {
 	g, _ := newTestGitFS(t)
 	var refs []files.Ref
 	done := false
@@ -149,6 +149,6 @@ func TestGitPluginFS_RefsListsWorktrees(t *testing.T) {
 	}
 }
 
-func TestGitPluginFS_IsRefser(t *testing.T) {
-	var _ files.Refser = (*GitPluginFS)(nil) // compile-time: GitPluginFS implements Refser
+func TestGitDraftFS_IsRefser(t *testing.T) {
+	var _ files.Refser = (*GitDraftFS)(nil) // compile-time: GitDraftFS implements Refser
 }

@@ -66,7 +66,7 @@ func (t *Transport) PluginCall(ctx context.Context, handler string, body any) (j
 // Upload implements omnichat.Transport: the file goes to the files
 // folder "chat" and the Files row id comes back.
 func (t *Transport) Upload(ctx context.Context, name, mime string, data []byte) (string, error) {
-	return omnifs.NewFilesFS(t.client).UploadBytes(ctx, "chat", name, mime, data)
+	return omnifs.NewUploadsFS(t.client).UploadBytes(ctx, "chat", name, mime, data)
 }
 
 // Config builds the omnichat.Config for endpoint and token: the

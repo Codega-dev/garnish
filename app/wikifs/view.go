@@ -141,7 +141,7 @@ func (v *View) FetchDocRelativeAsync(ctx context.Context, docPath string, refs [
 		}
 		wg.Wait()
 		if len(beside) > 0 {
-			store := omnifs.NewFilesFS(gql.New(c.base+"/query", c.token))
+			store := omnifs.NewUploadsFS(gql.New(c.base+"/query", c.token))
 			for name, b := range store.FetchByNamePaths(ctx, slices.Collect(maps.Keys(beside))) {
 				out[beside[name]] = b
 			}
