@@ -38,8 +38,8 @@ func TestDesigner_ChatTabIsPlanning(t *testing.T) {
 	if len(panels) != 1 {
 		t.Fatalf("Chat1 panels = %d, want 1", len(panels))
 	}
-	if got := panels[0].Chat().Placeholder(); got != "Ask about the project…" {
-		t.Fatalf("Chat1 placeholder before any reply = %q", got)
+	if got := panels[0].Chat().Placeholder(); got != "Describe an Epic…" {
+		t.Fatalf("Chat1 placeholder = %q, want the planning one", got)
 	}
 }
 

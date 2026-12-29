@@ -267,7 +267,7 @@ func (f *fakeV1) plugin(w http.ResponseWriter, r *http.Request) {
 	case "/plugin/chat.conversation.stop":
 		_, _ = io.WriteString(w, `{}`)
 	case "/plugin/chat.models":
-		_, _ = io.WriteString(w, `{"tiers":["strong"]}`)
+		_, _ = io.WriteString(w, `{}`)
 	case "/plugin/mci.chat.approve":
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
