@@ -289,7 +289,8 @@ No grant on the Files store is needed: images travel by short links the plugin a
 - **Showing one:** `wiki.image.read` answers a link, which is read at once. A link that
   is over or refused is asked for again, once. An image that a co-editor puts in is
   read when it arrives.
-- **Adding one** (pasted, dropped, or picked in the image dialog): `wiki.image.upload`
+- **Adding one** (pasted, dropped, or a file chosen with the Image button or with
+  Replace… in the image dialog; a browser asks with its own chooser): `wiki.image.upload`
   answers a link, the bytes go there, and `wiki.image.save` commits them. When the
   plugin does not accept the upload it is sent once more. Several go one at a time and
   stand in the page in their order. One that takes the place of an image kept inside
