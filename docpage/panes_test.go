@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
@@ -101,7 +101,7 @@ func TestFilesPromptHidesOnFirstOpen(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
 	f := New()
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	fe := core.FindByID(f, "files-page-explorer").(*files.FileExplorer)
 	tabs := core.FindByID(f, "files-editors-tabs").(*inputs.TabView)

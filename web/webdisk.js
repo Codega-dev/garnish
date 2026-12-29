@@ -1,7 +1,7 @@
-// projectfs.js is the file system of the browser build. Go's syscall package calls
+// webdisk.js is the file system of the browser build. Go's syscall package calls
 // globalThis.fs, process and path as they are in Node.js; this script defines them
 // over a tree in memory, so os.ReadFile, os.Rename and the rest work in a page.
-// app/projectfs is its Go side.
+// app/webdisk is its Go side.
 //
 //   /home  HOME: session and settings files, kept in IndexedDB, loaded before Go starts
 //   /repo  a person's copy of the server's repository, kept in IndexedDB. Empty and
@@ -9,7 +9,7 @@
 //   /tmp   memory only, caches included
 //
 // Load it before wasm_exec.js, which defines stubs where nothing is defined yet, copy
-// projectfs.env into go.env, and wait for projectfs.ready before go.run.
+// webdisk.env into go.env, and wait for webdisk.ready before go.run.
 //
 // invariant: every fs call answers before it returns, so that an os call in Go never
 // waits for the page's event loop: inside a js.FuncOf callback that would hang.
@@ -428,7 +428,7 @@
   const known = e => {
     if (typeof e.code === "string") return e;
     if (e instanceof RangeError) return fail("ENOMEM", e.message);
-    console.error("projectfs:", e);
+    console.error("webdisk:", e);
     return fail("EIO", String(e));
   };
 
@@ -492,7 +492,7 @@
     telling.add(listener);
     queueMicrotask(() => {
       telling.delete(listener);
-      projectfs[listener]?.();
+      webdisk[listener]?.();
     });
   };
 
@@ -742,6 +742,8 @@
   let unsent = false;
   let unsaved = false;
 
+  // The stored databases keep the script's first name, projectfs: a browser finds a
+  // person's files by it, so it must not change.
   const repoName = id => "projectfs.repo." + id;
 
   // lock makes this the one tab that has the repository of that name.
@@ -790,7 +792,7 @@
     return result;
   };
 
-  const projectfs = globalThis.projectfs = {
+  const webdisk = globalThis.webdisk = {
     // env is what the Go program's environment needs. Caches need no keeping: the
     // browser has its own.
     env: { HOME: "/home", TMPDIR: "/tmp", XDG_CACHE_HOME: "/tmp/cache" },
@@ -812,7 +814,7 @@
     mount: inTurn(async (id, signal) => {
       if (id === user) return;
       if (user !== null) throw fail("EBUSY", "another person's repository is mounted");
-      await within(projectfs.ready, signal);
+      await within(webdisk.ready, signal);
       if (!globalThis.indexedDB) {
         repo.why = "this browser has no IndexedDB";
       } else if (globalThis.navigator?.locks) {
@@ -913,7 +915,7 @@
   };
 
   globalThis.addEventListener?.("beforeunload", e => {
-    if (unsaved || projectfs.pending() || (unsent && user !== null && !repo.store)) {
+    if (unsaved || webdisk.pending() || (unsent && user !== null && !repo.store)) {
       e.preventDefault();
       e.returnValue = true;
     }

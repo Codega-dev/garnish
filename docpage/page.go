@@ -372,7 +372,7 @@ func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 		opened(nil)
 		return
 	}
-	// Read the file through the FS (async-shaped; inline for localfs,
+	// Read the file through the FS (async-shaped; inline for diskfs,
 	// deferred for a remote FS). The tab materialises in the callback.
 	backend := p.backend
 	p.readBoth(e.Path, func(data []byte, rerr error, store ReviewStore, st ReviewState, reviewErr error) {

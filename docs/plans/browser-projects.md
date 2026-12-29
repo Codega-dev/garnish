@@ -10,13 +10,13 @@ and saves a project keeps calling `os.*` and does not know the difference.
 
     designer, explorer, scanners ── os.* ──┐
                                            │  desktop: the real disk
-                                           │  browser: web/projectfs.js (memory + IndexedDB)
+                                           │  browser: web/webdisk.js (memory + IndexedDB)
                                            ▼
                               app/projectsync  (plain Go over os.* and a Remote)
                                            ▼
                               git plugin: git.ls, git.read_many, git.commit, git.publish
 
-## 1. The file system: `web/projectfs.js` and `app/projectfs`
+## 1. The file system: `web/webdisk.js` and `app/webdisk`
 
 - Defines `globalThis.fs`, `process` and `path` before `wasm_exec.js` loads.
   Every call answers **synchronously** inside its callback, so an `os.*` call
@@ -31,7 +31,7 @@ and saves a project keeps calling `os.*` and does not know the difference.
   signed-in user's id, so one person never sees or sends another's files.
 - Only one tab holds the repository (Web Locks). A second tab is told so.
 - `mtimeMs` strictly increases on every change to a file.
-- `app/projectfs` is the Go face: `Supported()`, `Mount(ctx, userID)`,
+- `app/webdisk` is the Go face: `Supported()`, `Mount(ctx, userID)`,
   `Unmount`, `Erase`, `OnChange(fn) stop`, `Pending() bool` (not yet in
   IndexedDB), `SetUnsent(bool)`. On native builds `Supported()` is false and
   nothing else does anything.

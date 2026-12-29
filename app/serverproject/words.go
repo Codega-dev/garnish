@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
-	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
+	"example.com/garnish/app/webdisk"
 )
 
 // Explain says in plain words what an error of this package, app/projectsync or
-// app/projectfs means for the person, "" for nil and for what they canceled.
+// app/webdisk means for the person, "" for nil and for what they canceled.
 func Explain(err error) string {
 	var remote *projectsync.RemoteError
 	var unsent *projectsync.UnsentError
@@ -23,9 +23,9 @@ func Explain(err error) string {
 		return "Save or close " + names(busy.Paths) + " first: there are edits that are not saved."
 	case errors.As(err, &unsent):
 		return unsentText(unsent.Files)
-	case errors.Is(err, projectfs.ErrOtherTab):
+	case errors.Is(err, webdisk.ErrOtherTab):
 		return "This browser has your projects open in another tab. Close that tab, then try again."
-	case errors.Is(err, projectfs.ErrUnreadable):
+	case errors.Is(err, webdisk.ErrUnreadable):
 		return "This browser could not read your projects from its storage. Nothing in it was changed. Try again, or reload the page."
 	case errors.Is(err, projectsync.ErrChangedAgain):
 		return "Something changed since this was shown, so nothing was done. Look at it again."
@@ -121,9 +121,9 @@ func (s State) Line() Line {
 		return Line{fmt.Sprintf("Loading %d of %d", s.Opening.Loaded, s.Opening.ToLoad), "Loading " + title(s.Opening.Folder), Working}
 	case s.Opening != nil:
 		return Line{"Opening…", "Opening " + title(s.Opening.Folder), Working}
-	case errors.Is(s.NoCopy, projectfs.ErrOtherTab):
+	case errors.Is(s.NoCopy, webdisk.ErrOtherTab):
 		return Line{"Open in another tab", Explain(s.NoCopy), Warning}
-	case errors.Is(s.NoCopy, projectfs.ErrUnreadable):
+	case errors.Is(s.NoCopy, webdisk.ErrUnreadable):
 		return Line{"Projects cannot be read", Explain(s.NoCopy), Warning}
 	case s.NoCopy != nil:
 		return Line{"No projects", Explain(s.NoCopy), Warning}

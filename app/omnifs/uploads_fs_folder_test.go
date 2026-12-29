@@ -35,16 +35,16 @@ func (s *fakeFolderServer) handler() http.HandlerFunc {
 	}
 }
 
-// idPathFS seeds a FilesFS whose cached folders mirror the server shape: FS
+// idPathFS seeds a UploadsFS whose cached folders mirror the server shape: FS
 // paths are ID-BASED ltree labels, names are the human labels.
 //
 //	rowid_a ("kb") / rowid_b ("widgets")
-func idPathFS(t *testing.T) (*FilesFS, *fakeFolderServer) {
+func idPathFS(t *testing.T) (*UploadsFS, *fakeFolderServer) {
 	t.Helper()
 	srv := &fakeFolderServer{}
 	ts := httptest.NewServer(srv.handler())
 	t.Cleanup(ts.Close)
-	f := NewFilesFS(gql.New(ts.URL, "test-key"))
+	f := NewUploadsFS(gql.New(ts.URL, "test-key"))
 	f.folders = []folderRow{
 		{ID: "id-a", Name: "kb", Path: "rowid_a"},
 		{ID: "id-b", ParentID: "id-a", Name: "widgets", Path: "rowid_a.rowid_b"},

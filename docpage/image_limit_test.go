@@ -54,7 +54,7 @@ func tinyPNG(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-// newImageAssetServer serves the two GraphQL calls FilesFS uses to resolve
+// newImageAssetServer serves the two GraphQL calls UploadsFS uses to resolve
 // root-level files (the listing and each presigned download URL) plus the
 // asset bytes keyed by file id.
 func newImageAssetServer(t *testing.T, assets map[string][]byte) string {
@@ -116,7 +116,7 @@ func pumpImageUntil(t *testing.T, desc string, pump func(), cond func() bool) {
 // TestOversizedImageIsRefused drives the Files-store document prefetch with a
 // PNG header declaring 60000 x 60000: it must refuse it (leaving the
 // placeholder) while a small companion image in the same document still
-// decodes. It is also the check that omnifs.FilesFS is an ImageFetcher.
+// decodes. It is also the check that omnifs.UploadsFS is an ImageFetcher.
 func TestOversizedImageIsRefused(t *testing.T) {
 	if _, err := canvas.DecodeImage(oversizedPNGHeader()); !errors.Is(err, canvas.ErrImageTooLarge) {
 		t.Fatalf("oversized header must be refused by the image limit, got %v", err)
@@ -126,7 +126,7 @@ func TestOversizedImageIsRefused(t *testing.T) {
 	cl := gql.New(base+"/query", "k")
 
 	t.Run("files", func(t *testing.T) {
-		ffs := omnifs.NewFilesFS(cl)
+		ffs := omnifs.NewUploadsFS(cl)
 		f := &Page{BaseWidget: core.NewBaseWidget("files"), fs: ffs}
 		loader := newStoreImageLoader()
 		src := "![good](good.png)\n\n![big](big.png)\n"

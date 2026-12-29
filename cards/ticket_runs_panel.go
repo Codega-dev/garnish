@@ -127,7 +127,7 @@ const (
 // NewTicketRunsPanel builds the panel against the app's server settings.
 func NewTicketRunsPanel(id string) *TicketRunsPanel {
 	cfg := appsettings.Load()
-	p := newTicketRunsPanel(id, cfg.ServerURL, cfg.DataToken(), omnifs.NewFilesFS(gql.ClientFromAppSettings()))
+	p := newTicketRunsPanel(id, cfg.ServerURL, cfg.DataToken(), omnifs.NewUploadsFS(gql.ClientFromAppSettings()))
 	p.src.SetAPIKeyFn(func() string { return appsettings.Load().DataToken() })
 	p.src.SetAuthFailFn(authstate.Fail)
 	p.watch = true

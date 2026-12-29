@@ -2,7 +2,7 @@
 
 How a person works on a [project](project.md) in the browser build. The project is a
 folder of the git repository on the omni server that served the page. The browser holds a
-copy of it, in [projectfs](projectfs.md), and [project sync](project-sync.md) keeps the
+copy of it, in [webdisk](webdisk.md), and [project sync](project-sync.md) keeps the
 copy level with a draft. The desktop build has none of this: a project there is a folder
 on the disk.
 
@@ -78,7 +78,7 @@ last status may be about a server that did not answer.
 **invariant:** what `Host.SignOut` reports as kept is in the browser's storage when it returns
 (`Storage.Flush`), and so is the engine's state after each of its calls. The page may go away
 right after. Storage that takes more than 5 seconds counts as storage that failed. For anything else, `session.json` in `/home` for example, call
-`projectfs.Flush` before a page is loaded again.
+`webdisk.Flush` before a page is loaded again.
 
 ## One page load, one sign-in
 

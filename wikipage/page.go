@@ -44,8 +44,8 @@ type Page struct {
 	bind    Binding
 	wiki    *wikifs.WikiFS
 	view    *wikifs.View
-	store   *omnifs.FilesFS // uploads
-	ref     files.Ref       // the draft shown, "" for the published pages
+	store   *omnifs.UploadsFS // uploads
+	ref     files.Ref         // the draft shown, "" for the published pages
 	wired   bool
 	started bool
 
@@ -287,7 +287,7 @@ func (p *Page) Retarget(b Binding) {
 	if b.Endpoint == old.Endpoint && b.Viewer.ID == old.Viewer.ID && old.Viewer.ID != "" {
 		p.bind = b
 		p.wiki.SetToken(b.Token)
-		p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+		p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
 		p.applyMode() // the next documents co-edit with the new token
 		if p.started {
 			p.listen()
@@ -344,7 +344,7 @@ func (p *Page) connect(b Binding) {
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
 	p.wiki.SetLanguage(p.wantedLanguage())
 	p.wiki.Refused().Subscribe(p.refused.Publish)
-	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+	p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
 	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
 	p.created = map[files.Ref]bool{}

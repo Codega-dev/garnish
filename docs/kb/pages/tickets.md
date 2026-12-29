@@ -269,7 +269,7 @@ The panel is visible only when `gqlsource.PlanRunsAvailable` found the
 `serverTicketsHasDescription`) and the ticket has at least one run; it is
 hidden while loading and for tickets that never ran, whatever their kind.
 Selecting a run with a `transcriptPath` shows Transcript, which reads the file
-from omni Files (`omnifs.NewFilesFS(...).ReadFile`) into a read-only plain-text
+from omni Files (`omnifs.NewUploadsFS(...).ReadFile`) into a read-only plain-text
 editor in a dialog — plain text because a transcript is not authored markdown
 and must not be linted; a read failure shows its error in the dialog.
 

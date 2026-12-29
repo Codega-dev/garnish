@@ -1,6 +1,6 @@
 //go:build js
 
-package projectfs
+package webdisk
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	"syscall/js"
 )
 
-// script is what web/projectfs.js defines, undefined in a page without it.
-var script = js.Global().Get("projectfs")
+// script is what web/webdisk.js defines, undefined in a page without it.
+var script = js.Global().Get("webdisk")
 
 // Supported reports whether the page has the browser's file system.
 func Supported() bool { return script.Type() == js.TypeObject }
@@ -33,7 +33,7 @@ func Supported() bool { return script.Type() == js.TypeObject }
 // which must be unmounted first.
 func Mount(ctx context.Context, userID string) error {
 	if userID == "" {
-		return errors.New("projectfs: mount: no user id")
+		return errors.New("webdisk: mount: no user id")
 	}
 	return wait(ctx, "mount", userID)
 }
@@ -195,7 +195,7 @@ func rejection(method string, reason js.Value) error {
 			return fmt.Errorf("%w: %s", ErrUnreadable, reason.Get("message").String())
 		}
 	}
-	return fmt.Errorf("projectfs: %s: %s", method, reason.Get("message").String())
+	return fmt.Errorf("webdisk: %s: %s", method, reason.Get("message").String())
 }
 
 // listeners are the functions to call for one of the script's two events.

@@ -50,7 +50,7 @@ type Resolver struct {
 
 	mu         sync.Mutex
 	pending    []func() // http deliveries awaiting the UI goroutine
-	omniWarmed bool     // FilesFS resolves paths only after one list; warm once
+	omniWarmed bool     // UploadsFS resolves paths only after one list; warm once
 }
 
 // New returns a Resolver. omni is the files.FS backing omni:// paths (the omni
@@ -123,7 +123,7 @@ func (r *Resolver) httpGet(url string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, maxImageBytes))
 }
 
-// loadOmni reads fsPath through the omni files.FS. FilesFS resolves a path to a
+// loadOmni reads fsPath through the omni files.FS. UploadsFS resolves a path to a
 // stored row only after it has listed once, so the first read warms the cache
 // with a ReadDir (one list covers every path) before reading.
 func (r *Resolver) loadOmni(fsPath string, done func([]byte, error)) {

@@ -650,7 +650,7 @@ func (p *TicketDiscussion) uploadAttachment(ctx context.Context, be ticketDiscus
 	if !ok {
 		return fmt.Errorf("uploads need the live server client")
 	}
-	fileID, err := omnifs.NewFilesFS(c).UploadBytes(ctx, "", name, "application/octet-stream", data)
+	fileID, err := omnifs.NewUploadsFS(c).UploadBytes(ctx, "", name, "application/octet-stream", data)
 	if err != nil {
 		return err
 	}

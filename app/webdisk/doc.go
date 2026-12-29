@@ -1,5 +1,5 @@
-// Package projectfs is the Go side of the browser build's file system,
-// web/projectfs.js: the page's script that makes the os package work there, over a
+// Package webdisk is the Go side of the browser build's file system,
+// web/webdisk.js: the page's script that makes the os package work there, over a
 // tree in memory that IndexedDB keeps.
 //
 //   - /home is HOME: session and settings files. It is there when main starts.
@@ -25,4 +25,4 @@
 //
 // **invariant:** a change that the browser would not store is not forgotten: [Pending]
 // stays true and [LastError] says why, until trying again succeeds.
-package projectfs
+package webdisk

@@ -70,7 +70,7 @@ and glimmer only, and never `widgets` or `cards`, so the chrome can move
 without dragging a cycle along. The reactive `Field[T]` cell generated
 model files use lives in the top-level `field` package (`widgets.Field`
 is a same-type alias for already-generated code). The `files.FS` backends
-over omni (`FilesFS`, `GitPluginFS`) are transport, not UI, and live in
+over omni (`UploadsFS`, `GitDraftFS`) are transport, not UI, and live in
 `app/omnifs`. The one over omni's wiki plugin (`wikifs.WikiFS`, whose
 package comment holds its contract) lives in `app/wikifs`.
 
