@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -651,7 +652,9 @@ func (s *Session) readDone(in inbound, saves int, data []byte, err error) {
 		return
 	}
 	s.reading = false
-	next := slices.SortedFunc(maps.Values(s.queued), func(a, b inbound) int { return -cmp.Compare(a.Epoch, b.Epoch) })
+	next := slices.Collect(maps.Values(s.queued))
+	// Not slices.SortedFunc: a sort of its own for this type is 30 KB of a web app.
+	sort.Slice(next, func(i, j int) bool { return next[i].Epoch > next[j].Epoch })
 	clear(s.queued)
 	if i := slices.IndexFunc(next, func(q inbound) bool { return err == nil && q.Hash == savedHash(data) }); i >= 0 && in.Hash != next[i].Hash {
 		in, next[i] = next[i], in // it is what that one tells of
