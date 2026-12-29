@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"sort"
 	"strings"
 
 	"example.com/garnish/app/wikifs"
@@ -373,7 +374,8 @@ func rewriteLinks(source string, links []wikifs.InboundLink, to func(wikifs.Inbo
 			return "", errors.New("the page changed")
 		}
 	}
-	slices.SortFunc(edits, func(a, b edit) int { return b.from - a.from })
+	// Not slices.SortFunc: a sort of its own for this type is 30 KB of a web app.
+	sort.Slice(edits, func(i, j int) bool { return edits[i].from > edits[j].from })
 	for _, e := range edits {
 		source = source[:e.from] + e.text + source[e.till:]
 	}
