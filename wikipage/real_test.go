@@ -746,9 +746,13 @@ func (s *story) review() {
 	rita.shot("5-reader-comments")
 }
 
-// compose writes a comment in the margin.
+// compose writes a comment in the margin, which is away until there are comments.
 func (r *rig) compose(text string) {
 	r.Helper()
+	if !r.p.docs.CommentsShown() {
+		r.p.docs.ToggleComments()
+		r.frame()
+	}
 	r.press(margin(r.p, "composer-text").ID())
 	r.keys(text)
 	r.press(margin(r.p, "composer-submit").ID())
