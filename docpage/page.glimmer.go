@@ -39,16 +39,16 @@ func (page *Page) Build() {
 	files_explorer_new_file.SetVisible(false)
 	files_explorer_new_file.SetIconName("add")
 	files_explorer_new_file.SetSize(theme.ButtonSizeSmall)
-	files_explorer_new_file.SetFixedSize(theme.Active().Tokens.Space(6), theme.Active().Tokens.Space(6))
 	files_explorer_new_file.SetTooltip("New file")
+	files_explorer_new_file.SetFixedSize(theme.Active().Tokens.Space(6), theme.Active().Tokens.Space(6))
 	files_explorer_bar.AddChild(files_explorer_new_file)
 	files_explorer_new_folder := inputs.NewButton("files-explorer-new-folder", "")
 	catalog.ApplyVariant(files_explorer_new_folder, "Button", "Icon")
 	files_explorer_new_folder.SetVisible(false)
 	files_explorer_new_folder.SetIconName("create_new_folder")
 	files_explorer_new_folder.SetSize(theme.ButtonSizeSmall)
-	files_explorer_new_folder.SetFixedSize(theme.Active().Tokens.Space(6), theme.Active().Tokens.Space(6))
 	files_explorer_new_folder.SetTooltip("New folder")
+	files_explorer_new_folder.SetFixedSize(theme.Active().Tokens.Space(6), theme.Active().Tokens.Space(6))
 	files_explorer_bar.AddChild(files_explorer_new_folder)
 	files_explorer_close := inputs.NewButton("files-explorer-close", "")
 	catalog.ApplyVariant(files_explorer_close, "Button", "Icon")
@@ -58,8 +58,8 @@ func (page *Page) Build() {
 	files_explorer_bar.AddChild(files_explorer_close)
 	files_explorer_slot.AddChild(files_explorer_bar)
 	files_page_explorer := files.NewFileExplorer("files-page-explorer")
-	files_page_explorer.HideToolbar = true
 	files_page_explorer.Resizable = false
+	files_page_explorer.HideToolbar = true
 	files_page_explorer.SetStretch(1, 1)
 	files_explorer_slot.AddChild(files_page_explorer)
 	files_page_outer.AddChild(files_explorer_slot)
@@ -108,8 +108,8 @@ func (page *Page) Build() {
 	page.AddChild(editor_close_confirm)
 
 	// Wires
-	files_explorer_new_file.SubscribeClicked(func() { page.explorer().PromptNewFile() })
-	files_explorer_new_folder.SubscribeClicked(func() { page.explorer().PromptNewFolder() })
+	files_explorer_new_file.SubscribeClicked(func() { page.promptNewFile() })
+	files_explorer_new_folder.SubscribeClicked(func() { page.promptNewFolder() })
 	files_explorer_close.SubscribeClicked(func() { page.showDocument() })
 	files_editors_tabs.SubscribeTabChanged(func(_ int) { page.tabChanged() })
 	editor_close_cancel.SubscribeClicked(func() { page.editorCloseCancel() })

@@ -23,8 +23,8 @@ func (proseTabPane *ProseTabPane) Build() {
 	catalog.ApplyVariant(bar, "Container", "Plain")
 	bar.SetLayout(layout.NewHorizontalLayout(0))
 	bar.SetLayoutCrossAlign(core.AlignCenter)
-	bar.Fill = theme.ColorValue{Token: "Surface"}
 	bar.SetShape(render.Sharp)
+	bar.Fill = theme.ColorValue{Token: "Surface"}
 	bar.SetStyle(&render.Style{Padding: render.Box{Right: theme.Active().Tokens.Space(theme.GapUnitTight)}})
 	toolbar := editors.NewUnboundEditorToolbar(proseTabPane.ID() + "-toolbar")
 	toolbar.SetStretch(1, 0)
@@ -34,9 +34,9 @@ func (proseTabPane *ProseTabPane) Build() {
 	show_comments.SetVisible(false)
 	show_comments.SetIconName("comment")
 	show_comments.SetSize(theme.ButtonSizeSmall)
+	show_comments.SetTooltip("Comments")
 	show_comments.SetIconSize(theme.Active().Tokens.Space(theme.IconUnitMd))
 	show_comments.SetFixedSize(theme.Active().Tokens.Space(7), theme.Active().Tokens.Space(7))
-	show_comments.SetTooltip("Comments")
 	bar.AddChild(show_comments)
 	proseTabPane.AddChild(bar)
 	bar_rule := inputs.NewSeparator(proseTabPane.ID() + "-bar-rule")
