@@ -1,6 +1,6 @@
 //go:build !js
 
-package projectfs
+package webdisk
 
 import (
 	"os"
@@ -11,7 +11,7 @@ import (
 )
 
 // TestInNode builds this package's tests for the browser and runs them in Node.js on
-// web/projectfs.js, with a small IndexedDB of testdata/node.mjs. TestInChromium is the
+// web/webdisk.js, with a small IndexedDB of testdata/node.mjs. TestInChromium is the
 // same in a real browser.
 func TestInNode(t *testing.T) {
 	t.Parallel()
@@ -38,7 +38,7 @@ func TestPageStartsWithScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	rest := string(page)
-	for _, next := range []string{`<script src="projectfs.js">`, `<script src="wasm_exec.js">`, "Object.assign(go.env, projectfs.env)", "projectfs.ready]", "go.run("} {
+	for _, next := range []string{`<script src="webdisk.js">`, `<script src="wasm_exec.js">`, "Object.assign(go.env, webdisk.env)", "webdisk.ready]", "go.run("} {
 		_, after, found := strings.Cut(rest, next)
 		if !found {
 			t.Fatalf("web/index.html lacks %s, or has it too early", next)
@@ -54,7 +54,7 @@ func run(t *testing.T, script string) {
 		t.Skip("node is not installed")
 	}
 	// go test keeps a result until a file that the test itself read has changed.
-	for _, inputs := range []string{"*.go", "testdata/*", "../../web/projectfs.js"} {
+	for _, inputs := range []string{"*.go", "testdata/*", "../../web/webdisk.js"} {
 		names, err := filepath.Glob(inputs)
 		if err != nil || len(names) == 0 {
 			t.Fatalf("no %s: %v", inputs, err)
@@ -65,7 +65,7 @@ func run(t *testing.T, script string) {
 			}
 		}
 	}
-	out, err := exec.Command(node, filepath.Join("testdata", script), program(t), "../../web/projectfs.js", wasmExec(t)).CombinedOutput()
+	out, err := exec.Command(node, filepath.Join("testdata", script), program(t), "../../web/webdisk.js", wasmExec(t)).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "=== done") {
 		t.Fatalf("%s: %v\n%s", script, err, out)
 	}

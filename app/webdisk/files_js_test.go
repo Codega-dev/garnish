@@ -1,6 +1,6 @@
 //go:build js
 
-package projectfs
+package webdisk
 
 import (
 	"bytes"
@@ -21,7 +21,7 @@ import (
 // TestFiles is the os package on the script's file system. No repository is mounted.
 func TestFiles(t *testing.T) {
 	if !Supported() {
-		t.Skip("run by TestInNode and TestInChromium, in a page with web/projectfs.js")
+		t.Skip("run by TestInNode and TestInChromium, in a page with web/webdisk.js")
 	}
 	for name, test := range map[string]func(t *testing.T, dir string){
 		"write and read": func(t *testing.T, dir string) {
@@ -505,7 +505,7 @@ func TestFiles(t *testing.T) {
 // TestWhatIsNotMounted says that nothing can be written where nothing would keep it.
 func TestWhatIsNotMounted(t *testing.T) {
 	if !Supported() {
-		t.Skip("run by TestInNode and TestInChromium, in a page with web/projectfs.js")
+		t.Skip("run by TestInNode and TestInChromium, in a page with web/webdisk.js")
 	}
 	if wd, err := os.Getwd(); err != nil || wd != Root {
 		t.Errorf("getwd: %s %v", wd, err)

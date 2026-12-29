@@ -58,7 +58,7 @@ func TestFileBrowser_SetSourceSwapsBackend(t *testing.T) {
 
 func TestFileBrowser_SetRefDrivesGitWorktree(t *testing.T) {
 	fb := newFileBrowser()
-	g := omnifs.NewGitPluginFS("http://127.0.0.1:1/query", "tok")
+	g := omnifs.NewGitDraftFS("http://127.0.0.1:1/query", "tok")
 	fb.SetFS(g)
 	fb.SetRef("draft-2")
 	if g.Worktree() != "draft-2" {

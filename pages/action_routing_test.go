@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/action"
 	"github.com/ricochet2200/glimmer/core"
@@ -44,7 +44,7 @@ func fileSaveRoutesByFocus(t *testing.T, s *MainPage) {
 			if f == nil {
 				t.Fatal("files page not found")
 			}
-			f.docs.UseFS(localfs.New(), filepath.ToSlash(dir))
+			f.docs.UseFS(diskfs.New(), filepath.ToSlash(dir))
 			ed := openMountedEditor(t, s, f, editorPath)
 			leaf := editors.LeavesInOrder(ed.Doc)[0]
 			ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "edited ")

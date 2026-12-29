@@ -107,7 +107,7 @@ func rowFilename(body []byte) string {
 }
 
 // fileDocs are the minimal file-object documents (mirroring garnish's
-// files_fs.go reference implementation): lookup by name, presigned
+// uploads_fs.go reference implementation): lookup by name, presigned
 // upload, confirm, presigned download.
 const rowFileByNameDoc = `query($fn:String!){ files(filter:{filename:{_eq:$fn}}){ id } }`
 

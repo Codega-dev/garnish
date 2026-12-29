@@ -19,13 +19,13 @@ import (
 	"example.com/garnish/app/heldedits"
 	"example.com/garnish/app/models/variantio"
 	"example.com/garnish/app/notify"
-	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/app/server/gql"
 	"example.com/garnish/app/serverproject"
 	"example.com/garnish/app/session"
 	"example.com/garnish/app/userconfig"
 	"example.com/garnish/app/viewer"
+	"example.com/garnish/app/webdisk"
 	"example.com/garnish/widgets"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -136,8 +136,8 @@ var newServerSeam = func() serverSeam {
 			}
 			return id, err
 		},
-		root:       projectfs.Root,
-		setUnsaved: projectfs.SetUnsaved,
+		root:       webdisk.Root,
+		setUnsaved: webdisk.SetUnsaved,
 		held:       heldedits.Browser(),
 		reload:     appsettings.ReloadPage,
 	}

@@ -1,12 +1,12 @@
-// Runs the scenario in Node.js, on as much of IndexedDB and Web Locks as projectfs.js
-// uses: node node.mjs <test.wasm> <projectfs.js> <wasm_exec.js>
+// Runs the scenario in Node.js, on as much of IndexedDB and Web Locks as webdisk.js
+// uses: node node.mjs <test.wasm> <webdisk.js> <wasm_exec.js>
 import { readFileSync } from 'node:fs'
 import { exit } from 'node:process'
 import { scenario } from './scenario.mjs'
 
-const [wasm, projectfs, wasmExec] = process.argv.slice(2)
+const [wasm, webdisk, wasmExec] = process.argv.slice(2)
 const program = new WebAssembly.Module(readFileSync(wasm))
-const scripts = [projectfs, wasmExec].map(name => readFileSync(name, 'utf8'))
+const scripts = [webdisk, wasmExec].map(name => readFileSync(name, 'utf8'))
 
 const databases = new Map() // name -> { version, records: Map of records by path, open: Set of connections }
 let full = false
@@ -147,15 +147,15 @@ async function open({ bare = false, full: little = false, apart = false, broken 
   enter()
   for (const name of ['fs', 'path']) delete globalThis[name]
   for (const script of scripts) (0, eval)(script)
-  for (const name of ['fs', 'process', 'path', 'projectfs', 'Go']) mine[name] = globalThis[name]
-  await mine.projectfs.ready
+  for (const name of ['fs', 'process', 'path', 'webdisk', 'Go']) mine[name] = globalThis[name]
+  await mine.webdisk.ready
   tab.run = async (test, phase = '') => {
     enter()
     console.log(`=== ${test} ${phase}`)
-    mine.projectfs.onchange = mine.projectfs.onstatus = null
+    mine.webdisk.onchange = mine.webdisk.onstatus = null
     const go = new mine.Go()
-    go.argv = ['projectfs.test', `-test.run=^(${test})$`, '-test.v']
-    go.env = { ...mine.projectfs.env, PHASE: phase }
+    go.argv = ['webdisk.test', `-test.run=^(${test})$`, '-test.v']
+    go.env = { ...mine.webdisk.env, PHASE: phase }
     let code
     go.exit = c => { code = c }
     await go.run(await WebAssembly.instantiate(program, go.importObject))

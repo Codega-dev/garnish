@@ -1,5 +1,5 @@
 // Command kbupload pushes the local glimmer knowledge-base markdown tree into
-// the omni B2-backed Files store, reusing garnish's exact FilesFS client so the
+// the omni B2-backed Files store, reusing garnish's exact UploadsFS client so the
 // presigned-upload + folder-creation behaviour matches the GUI. One-off tool.
 package main
 
@@ -21,7 +21,7 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 )
 
-// opTimeout bounds how long one FilesFS round-trip may run without reporting
+// opTimeout bounds how long one UploadsFS round-trip may run without reporting
 // completion. It is a variable so tests can shorten it.
 var opTimeout = 90 * time.Second
 
@@ -32,7 +32,7 @@ type (
 	fileEntry = files.FileEntry
 )
 
-// fileStore is the part of *omnifs.FilesFS kbupload uses; tests substitute a
+// fileStore is the part of *omnifs.UploadsFS kbupload uses; tests substitute a
 // fake.
 type fileStore interface {
 	Poll()
@@ -43,7 +43,7 @@ type fileStore interface {
 // openStore builds the wiki Files store. It is a variable so tests can swap in
 // a fake.
 var openStore = func(cfg appsettings.Settings) fileStore {
-	return omnifs.NewFilesFS(gql.New(cfg.ServerURL, cfg.DataToken()))
+	return omnifs.NewUploadsFS(gql.New(cfg.ServerURL, cfg.DataToken()))
 }
 
 func main() {
@@ -102,7 +102,7 @@ func run(args []string, stdout, stderr io.Writer, loadSettings func() appsetting
 	fmt.Fprintf(stdout, "wiki folder: %s\n", destPrefix)
 
 	// Prime the cache once. A single ReadDir lists the WHOLE files+folders tree
-	// (FilesFS.ReadDir fetches every row, not just the named directory's, and
+	// (UploadsFS.ReadDir fetches every row, not just the named directory's, and
 	// rebuilds the global path/folder cache), so WriteFile can resolve every
 	// folder and find every existing row to replace from this one call. Priming
 	// per-target-directory — as this once did — re-fetched the entire catalog
@@ -381,7 +381,7 @@ func serverFilesUnder(fsys fileStore, destPrefix string) ([]string, error) {
 	return out, nil
 }
 
-// readDirPump reads one server directory through the FilesFS callback queue.
+// readDirPump reads one server directory through the UploadsFS callback queue.
 func readDirPump(fsys fileStore, p string) ([]files.FileEntry, error) {
 	var entries []files.FileEntry
 	var derr error
@@ -411,7 +411,7 @@ func uploadable(p string) bool {
 	return false
 }
 
-// pump runs start, then drives FilesFS.Poll (which delivers the done callback on
+// pump runs start, then drives UploadsFS.Poll (which delivers the done callback on
 // the "UI" goroutine) until the callback fires or opTimeout elapses. A timeout
 // is returned as an error; the operation's own error is read by the caller
 // through the callback.

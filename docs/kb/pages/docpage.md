@@ -32,7 +32,7 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `Openers` | builds the tab for a file extension | the page's own editors |
 | `CollabChannel` | names the relay channel for a path; the version of the edits and messages goes behind it (`collab.ChannelName`) | `doc.` and the path |
 | `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
-| `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel, and the editor's look; with the `EditorPage` variant the document fills its pane, without mat and frame | the page's settings, panel hidden |
+| `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel, and the editor's look; with the `EditorPage` variant the document fills its pane, without mat and frame, and the front matter is a flat strip across it | the page's settings, panel hidden |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
 | `OnDirty` | hears that a document's text starts or stops differing from what is saved | nothing |
 | `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
@@ -51,6 +51,8 @@ And on the page itself:
 - `SetTabs(false)` shows one document at a time, without tabs: what opens takes the
   place of what shows. A document with unsaved text stays, and then both have tabs.
 - `ScrollBack` puts a document that opens back to where it was left, once it is laid out.
+- `ToggleComments` shows the comments of the document in front or puts them away;
+  `CommentsShown` and `HasComments` say how it stands. See [Comment margin](#comment-margin).
 - `SetEditable` turns editing off and on for the whole page while it runs. Off
   writes nothing and keeps unsaved edits in their tabs.
 - `UnsavedTexts` returns the text of every tab that is not saved, with the text it began
@@ -183,6 +185,13 @@ A remote backend that also implements `docpage.ImageFetcher` serves a
 document's relative images, also those that come into the text later from a co-editor. For any other backend the page reads them from the
 local disk.
 
+## The explorer's header
+
+The row above the files has the title and, while the page is editable and the explorer has
+its `OnNewFile` and `OnNewFolder` hooks, a button for each. The explorer's own strip for them is
+off (`FileExplorer.HideToolbar`). A hook that `ConfigureExplorer` takes away takes its
+button along.
+
 ## Narrow windows
 
 Below `core.BreakpointSm` (600 units, a phone) there is no room side by side, so the
@@ -197,6 +206,12 @@ The margin is a glimmer `inputs.Discussion` (widget: glimmer
 `../glimmer/docs/kb/widgets/display/discussion/index.md`) over the editor's own
 `editors.CommentStore`, mounted by `Page.bindComments`. It
 replaced `cards.CommentPanel`.
+
+It takes no room until it is wanted. It opens with a document's first comment or
+suggestion, whoever makes it, and with the Comments button at the right end of the
+toolbar; the button also puts it away, and then it stays away in that tab. Where there is
+no toolbar, for somebody who may comment and not edit, the host offers `ToggleComments`
+while `HasComments`.
 
 - **Rows** come from `app/discussion.EditorSource`: each pending suggestion is a
   `Proposal` with Accept and Reject, in document order, and after them each thread is

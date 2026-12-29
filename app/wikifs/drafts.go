@@ -10,6 +10,8 @@ type Draft struct {
 	Name        string           `json:"name"`
 	Creator     string           `json:"creator"`
 	CreatorName string           `json:"creator_name"`
+	Created     string           `json:"created"`
+	Pages       []string         `json:"pages"`  // changed ones, without a leading slash
 	Errors      *int             `json:"errors"` // new errors that keep it from being published
 	Error       string           `json:"error"`  // why it could not be read or checked
 	Signatures  *SignatureCounts `json:"signatures"`

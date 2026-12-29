@@ -210,7 +210,9 @@ func TestAHostOpensHomeAndDrafts(t *testing.T) {
 	r.p.OpenHome()
 	r.showing("/_index.md")
 	r.p.OpenDrafts()
-	r.until("the drafts", func() bool { return r.isOpen("wiki-drafts-dialog") && len(r.rows("wiki-drafts-list")) > 0 })
+	r.until("the drafts", func() bool { return r.p.DraftsShown() && r.draftRow("d1") != nil })
+	r.p.OpenHome()
+	r.until("the front page", func() bool { return !r.p.DraftsShown() && r.p.docs.IsVisible() })
 }
 
 // A host gives the list of pages and the editor its own look with variants, and its own

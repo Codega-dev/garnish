@@ -16,6 +16,7 @@ import (
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 // heldFS holds writes until the test releases them.
@@ -376,6 +377,48 @@ func TestAnEmptyMarginHidesWhileReading(t *testing.T) {
 	if !margin.Base().IsVisible() {
 		t.Error("the margin stayed hidden")
 	}
+}
+
+// Somebody who may comment has the whole width too until there is a comment or they
+// ask for the margin, and what they have put away stays away.
+func TestTheMarginOpensForACommentOrOnRequest(t *testing.T) {
+	p, _, _ := memPage(t, map[string]string{"/a.md": "hello", "/b.md": "x"}, Options{})
+	p.OpenPath("/a.md")
+	frame := func() { p.Layout(render.Rect{W: 1200, H: 700}); p.Update() }
+	shows := func(want bool, when string) {
+		t.Helper()
+		frame()
+		frame()
+		if got := visible(p, "editor-/a.md-comments"); got != want || p.CommentsShown() != want {
+			t.Errorf("%s: the margin shows is %v, CommentsShown %v, want %v", when, got, p.CommentsShown(), want)
+		}
+	}
+	press := func() { core.FindByID(p, "editor-/a.md-show-comments").(*inputs.Button).TriggerClick() }
+	shows(false, "no comments")
+	if w := p.EditorAt("/a.md").Bounds().W; w < 1200/4*3-60 {
+		t.Errorf("the document is only %d wide", w)
+	}
+	press()
+	shows(true, "asked for")
+	press()
+	shows(false, "put away")
+	src := p.commentSrcs["editor-/a.md-comments"]
+	src.Add(true, "one")
+	shows(true, "the first comment")
+	press()
+	shows(false, "put away with a comment")
+	src.Add(true, "two")
+	shows(false, "another comment")
+	if !p.HasComments() {
+		t.Error("the page does not say that there are comments")
+	}
+	// Without the toolbar the host has the button.
+	p.SetEditable(false)
+	if frame(); visible(p, "editor-/a.md-bar") {
+		t.Error("the button shows without the toolbar")
+	}
+	p.ToggleComments()
+	shows(true, "asked for by the host")
 }
 
 // A step that would take away what somebody else has written since is skipped, and the

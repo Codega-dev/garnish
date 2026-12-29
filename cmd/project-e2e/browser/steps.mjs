@@ -30,7 +30,7 @@ step('01 signing in, under the policy', async at => {
   assert.ok(key)
   assert.ok(!page.url().includes(key), 'the key stays in the address')
   assert.ok(!asked.some(u => u.split('#')[0].includes(key)), 'the key was sent in an address')
-  assert.equal(await page.evaluate(() => typeof projectfs), 'object')
+  assert.equal(await page.evaluate(() => typeof webdisk), 'object')
   at.fine(eli)
 })
 

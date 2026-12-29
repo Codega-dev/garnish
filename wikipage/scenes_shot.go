@@ -192,8 +192,11 @@ var Scenes = map[string]func(*Stage){
 			s.srv.Drafts["d2"] = &wikifake.Draft{Name: "Winter schedule", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
 		})
 		s.page("d1", "/about.md")
-		s.p.openDrafts()
-		s.until(func() bool { return s.p.review.draftView != nil && s.p.find("wiki-drafts-view").IsVisible() })
+		s.p.OpenDrafts()
+		s.until(func() bool { return s.p.draftsIn && s.p.listed.Len() == 2 })
+		row := core.FindByID(s.p, "wiki-draft-row").(*DraftRow)
+		row.toggle()
+		s.until(func() bool { return row.find("wiki-draft-own").Base().IsVisible() })
 	},
 	"find": func(s *Stage) {
 		s.page("", "/about.md")

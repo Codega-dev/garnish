@@ -191,7 +191,9 @@ Read the project README first for what garnish is; then:
 - **[Project sync](pages/project-sync.md)** — the git-like client behind
   projects in the browser build: base versions, drafts, merges and
   conflicts, what is held back and why, and what the app must do for it.
-- **[projectfs](pages/projectfs.md)** — the browser build's file system: which folders
+- **[File access](pages/file-access.md)** — how `files.FS`, its sources, `os`,
+  webdisk and project sync relate, and the rule for naming them.
+- **[webdisk](pages/webdisk.md)** — the browser build's file system: which folders
   there are, what is kept in IndexedDB, mounting a person's repository, and what
   happens where the browser lacks something.
 - **[Files](pages/files.md)** — the explorer and editor tabs over the omni

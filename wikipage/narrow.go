@@ -18,7 +18,7 @@ import (
 type phone struct {
 	on, covered bool
 	sheet       int
-	wide        map[core.Widget]core.SizeHints
+	wide        [2]core.SizeHints        // of the history dialog's parts
 	widths      []dialogs.DialogMaxWidth // of the dialogs, as in modals
 }
 
@@ -28,6 +28,9 @@ func (p *Page) Layout(r render.Rect) {
 		p.arrange(r.W, float64(r.W) < float64(core.BreakpointSm)*render.UIScale())
 	}
 	p.BaseWidget.Layout(r)
+	if p.listing {
+		p.docs.Layout(r) // the bar and the host go by whether it is narrow
+	}
 }
 
 func (p *Page) arrange(w int, narrow bool) {
@@ -44,9 +47,8 @@ func (p *Page) arrange(w int, narrow bool) {
 			sheet.Size = ph.sheet
 		}
 		p.lookup("wiki-chat-head").Base().SetVisible(narrow)
-		for _, d := range []string{"wiki-drafts", "wiki-history"} {
-			p.stack(d, narrow)
-		}
+		p.stackHistory(narrow)
+		p.syncDrafts()
 		for i, d := range p.modals {
 			d.FullWidth = narrow
 			if narrow {
@@ -62,37 +64,48 @@ func (p *Page) arrange(w int, narrow bool) {
 	}
 	if covered := narrow && sheet.Open; covered != ph.covered {
 		ph.covered = covered
-		p.docs.SetVisible(!covered)
+		p.docs.SetVisible(!covered && !p.listing)
+		p.find("wiki-drafts").SetVisible(!covered && p.listing)
 	}
 }
 
-// stack puts the list of a dialog above its other part, or beside it again.
-func (p *Page) stack(dialog string, narrow bool) {
+// stackHistory puts the list of the history dialog above its other part, or beside it
+// again.
+func (p *Page) stackHistory(narrow bool) {
 	space := theme.Active().Tokens.Space
-	row := p.lookup(dialog + "-row").(*inputs.Container)
+	row := p.lookup("wiki-history-row").(*inputs.Container)
 	if narrow {
 		row.SetLayout(layout.NewVerticalLayout(space(theme.GapUnitDefault)))
 	} else {
 		row.SetLayout(layout.NewHorizontalLayout(space(theme.GapUnitLoose)))
 	}
-	if p.phone.wide == nil {
-		p.phone.wide = map[core.Widget]core.SizeHints{}
-	}
-	for part, height := range map[string]int{"-list": space(36), "-side": space(80)} {
-		w := p.lookup(dialog + part)
+	for i, height := range []int{space(36), space(80)} {
+		w := p.find([]string{"wiki-history-list", "wiki-history-side"}[i])
 		if narrow {
-			p.phone.wide[w] = w.Base().Hints
-			w.Base().Hints = core.SizeHints{StretchH: 1}
-			w.Base().SetFixedSize(0, height)
+			p.phone.wide[i] = w.Hints
+			w.Hints = core.SizeHints{StretchH: 1}
+			w.SetFixedSize(0, height)
 		} else {
-			w.Base().Hints = p.phone.wide[w]
+			w.Hints = p.phone.wide[i]
 		}
 	}
 }
 
-// uncover closes a chat that covers the page, for what is about to show there.
+// uncover takes away what is in the place of the page, a chat on a phone or the list of
+// drafts, for what is about to show there.
 func (p *Page) uncover() {
 	if p.phone.covered {
 		p.toggleChat()
+	}
+	if p.listing {
+		p.showDrafts(false)
+		p.newRef = true // the address was the list's
+	}
+}
+
+// uncoverBar shows the page behind the list of drafts, for a message in its bar.
+func (p *Page) uncoverBar() {
+	if p.listing {
+		p.closeDrafts()
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/render"
@@ -23,7 +23,7 @@ func newWiredFiles(t *testing.T, root string) (*Page, *[]notify.Note) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 	f := unmountAtEnd(t, New())
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	var notes []notify.Note
 	f.Wire(notify.Func(func(n notify.Note) { notes = append(notes, n) }))
 	f.Layout(render.Rect{X: 0, Y: 0, W: 800, H: 600})

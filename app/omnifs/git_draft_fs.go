@@ -16,7 +16,7 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 )
 
-// GitPluginFS is a files.FS backed by omni's git plugin (a cloned repo served
+// GitDraftFS is a files.FS backed by omni's git plugin (a cloned repo served
 // over the server's reverse-RPC proxy at POST /plugin/git.<op>). Bytes never
 // transit the designer directly — every op is an authenticated HTTP call to the
 // same omni server (same bearer as /query), and the plugin operates on the repo.
@@ -41,7 +41,7 @@ import (
 // **invariant:** done is invoked exactly once per call, on the UI goroutine
 // (drained by Poll). worktree is the draft writes target; it advances when a
 // write against the default branch forks a new worktree.
-type GitPluginFS struct {
+type GitDraftFS struct {
 	base  string // server base, e.g. http://localhost:8080 (no /plugin, no /query)
 	token string
 	http  *http.Client
@@ -54,11 +54,11 @@ type GitPluginFS struct {
 	worktree files.Ref // current draft for writes; "" = default branch
 }
 
-// NewGitPluginFS returns a files.FS over the git plugin reached through the omni
+// NewGitDraftFS returns a files.FS over the git plugin reached through the omni
 // server at serverURL (the same URL the GraphQL client uses; its "/query"
 // suffix is trimmed to find the plugin base), authenticated with token.
-func NewGitPluginFS(serverURL, token string) *GitPluginFS {
-	return &GitPluginFS{
+func NewGitDraftFS(serverURL, token string) *GitDraftFS {
+	return &GitDraftFS{
 		base:  pluginBase(serverURL),
 		token: token,
 		http:  &http.Client{Timeout: 60 * time.Second},
@@ -71,14 +71,14 @@ func pluginBase(serverURL string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(serverURL, "/"), "/query")
 }
 
-func (g *GitPluginFS) Changes() *core.Publisher[files.FSChange] { return &g.changes }
+func (g *GitDraftFS) Changes() *core.Publisher[files.FSChange] { return &g.changes }
 
 // SubscribeError registers fn for FS operation failures. The FileBrowser drives
 // its error banner off this.
-func (g *GitPluginFS) SubscribeError(fn func(error)) func() { return g.errs.Subscribe(fn) }
+func (g *GitDraftFS) SubscribeError(fn func(error)) func() { return g.errs.Subscribe(fn) }
 
 // Worktree returns the draft the FS currently writes to ("" = default branch).
-func (g *GitPluginFS) Worktree() files.Ref {
+func (g *GitDraftFS) Worktree() files.Ref {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.worktree
@@ -86,7 +86,7 @@ func (g *GitPluginFS) Worktree() files.Ref {
 
 // SetWorktree pins the worktree writes (and ref-less reads) target. Selecting a
 // ref in the explorer should call this so edits land in the viewed draft.
-func (g *GitPluginFS) SetWorktree(ref files.Ref) {
+func (g *GitDraftFS) SetWorktree(ref files.Ref) {
 	g.mu.Lock()
 	g.worktree = ref
 	g.mu.Unlock()
@@ -94,7 +94,7 @@ func (g *GitPluginFS) SetWorktree(ref files.Ref) {
 
 // Poll drains callbacks queued by completed background ops. Called on the UI
 // goroutine each frame by a bound FileExplorer (data.Poller).
-func (g *GitPluginFS) Poll() {
+func (g *GitDraftFS) Poll() {
 	g.mu.Lock()
 	q := g.pending
 	g.pending = nil
@@ -104,7 +104,7 @@ func (g *GitPluginFS) Poll() {
 	}
 }
 
-func (g *GitPluginFS) enqueue(fn func()) {
+func (g *GitDraftFS) enqueue(fn func()) {
 	g.mu.Lock()
 	g.pending = append(g.pending, fn)
 	g.mu.Unlock()
@@ -112,7 +112,7 @@ func (g *GitPluginFS) enqueue(fn func()) {
 
 // refOr returns the worktree to use: the explicit ref when non-empty, else the
 // FS's current draft.
-func (g *GitPluginFS) refOr(ref files.Ref) string {
+func (g *GitDraftFS) refOr(ref files.Ref) string {
 	if ref != "" {
 		return string(ref)
 	}
@@ -123,7 +123,7 @@ func (g *GitPluginFS) refOr(ref files.Ref) string {
 
 // ---- files.FS ----------------------------------------------------------------
 
-func (g *GitPluginFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error)) {
+func (g *GitDraftFS) ReadDir(p string, ref files.Ref, done func([]files.FileEntry, error)) {
 	wt := g.refOr(ref)
 	gp := gitPath(p)
 	go func() {
@@ -153,7 +153,7 @@ func (g *GitPluginFS) ReadDir(p string, ref files.Ref, done func([]files.FileEnt
 	}()
 }
 
-func (g *GitPluginFS) ReadFile(p string, ref files.Ref, done func([]byte, error)) {
+func (g *GitDraftFS) ReadFile(p string, ref files.Ref, done func([]byte, error)) {
 	wt := g.refOr(ref)
 	gp := gitPath(p)
 	go func() {
@@ -179,7 +179,7 @@ func (g *GitPluginFS) ReadFile(p string, ref files.Ref, done func([]byte, error)
 	}()
 }
 
-func (g *GitPluginFS) WriteFile(p string, data []byte, done func(error)) {
+func (g *GitDraftFS) WriteFile(p string, data []byte, done func(error)) {
 	gp := gitPath(p)
 	go func() {
 		raw, err := g.call("write", map[string]any{
@@ -212,9 +212,9 @@ func (g *GitPluginFS) WriteFile(p string, data []byte, done func(error)) {
 
 // Mkdir is a no-op: git has no empty directories — a folder materialises when a
 // file is written beneath it.
-func (g *GitPluginFS) Mkdir(p string, done func(error)) { done(nil) }
+func (g *GitDraftFS) Mkdir(p string, done func(error)) { done(nil) }
 
-func (g *GitPluginFS) Remove(p string, done func(error)) {
+func (g *GitDraftFS) Remove(p string, done func(error)) {
 	gp := gitPath(p)
 	go func() {
 		_, err := g.call("remove", map[string]any{"worktree": string(g.Worktree()), "path": gp})
@@ -230,7 +230,7 @@ func (g *GitPluginFS) Remove(p string, done func(error)) {
 	}()
 }
 
-func (g *GitPluginFS) Rename(oldPath, newPath string, done func(error)) {
+func (g *GitDraftFS) Rename(oldPath, newPath string, done func(error)) {
 	go func() {
 		_, err := g.call("rename", map[string]any{
 			"worktree": string(g.Worktree()), "oldPath": gitPath(oldPath), "newPath": gitPath(newPath),
@@ -251,7 +251,7 @@ func (g *GitPluginFS) Rename(oldPath, newPath string, done func(error)) {
 
 // Refs lists the selectable refs: the default branch ("") first, then each draft
 // worktree id. Implements files.Refser so a host can populate a worktree picker.
-func (g *GitPluginFS) Refs(_ string, done func([]files.Ref, error)) {
+func (g *GitDraftFS) Refs(_ string, done func([]files.Ref, error)) {
 	go func() {
 		raw, err := g.call("worktrees.list", map[string]any{})
 		if err != nil {
@@ -279,7 +279,7 @@ func (g *GitPluginFS) Refs(_ string, done func([]files.Ref, error)) {
 // ---- transport ---------------------------------------------------------------
 
 // call POSTs req as JSON to /plugin/git.<op> and returns the raw response body.
-func (g *GitPluginFS) call(op string, req map[string]any) (json.RawMessage, error) {
+func (g *GitDraftFS) call(op string, req map[string]any) (json.RawMessage, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -304,15 +304,15 @@ func (g *GitPluginFS) call(op string, req map[string]any) (json.RawMessage, erro
 	return raw, nil
 }
 
-func (g *GitPluginFS) fail(done func(error), err error) {
+func (g *GitDraftFS) fail(done func(error), err error) {
 	g.enqueue(func() { done(err); g.errs.Publish(err) })
 }
 
-func (g *GitPluginFS) failEntries(done func([]files.FileEntry, error), err error) {
+func (g *GitDraftFS) failEntries(done func([]files.FileEntry, error), err error) {
 	g.enqueue(func() { done(nil, err); g.errs.Publish(err) })
 }
 
-func (g *GitPluginFS) failBytesGit(done func([]byte, error), err error) {
+func (g *GitDraftFS) failBytesGit(done func([]byte, error), err error) {
 	g.enqueue(func() { done(nil, err); g.errs.Publish(err) })
 }
 

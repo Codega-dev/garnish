@@ -1,10 +1,10 @@
-# garnish / pages / projectfs
+# garnish / pages / webdisk
 
-`web/projectfs.js` is the browser build's file system, and `app/projectfs` its Go side.
+`web/webdisk.js` is the browser build's file system, and `app/webdisk` its Go side.
 With it `os.ReadFile`, `os.Rename`, `filepath.WalkDir` and the rest work in a page, so
 code that reads and writes a [project](project.md) is the same as on the desktop.
 
-<!-- Repo-side source for the server page garnish/pages/projectfs.md.
+<!-- Repo-side source for the server page garnish/pages/webdisk.md.
      Edit HERE and push with kbupload. -->
 
 ## The folders
@@ -12,7 +12,7 @@ code that reads and writes a [project](project.md) is the same as on the desktop
 | Folder | Holds | Kept |
 |---|---|---|
 | `/home` | `HOME`: session, workflow layout | in IndexedDB, one for the browser; loaded before `main` starts |
-| `/repo` | the copy of the server's repository, `projectfs.Root` | in IndexedDB, one per person; empty and read-only until `Mount` |
+| `/repo` | the copy of the server's repository, `webdisk.Root` | in IndexedDB, one per person; empty and read-only until `Mount` |
 | `/tmp` | temporary files and the user cache folder | in memory only |
 
 Everything else is read-only (`EROFS`), so that no write seems to succeed where nobody
@@ -22,12 +22,12 @@ the theme are in localStorage as before.
 ## Using it
 
 ```go
-err := projectfs.Mount(ctx, userID) // on a goroutine, never the UI's
+err := webdisk.Mount(ctx, userID) // on a goroutine, never the UI's
 switch {
-case errors.Is(err, projectfs.ErrOtherTab): // another tab has the repository
+case errors.Is(err, webdisk.ErrOtherTab): // another tab has the repository
 case err != nil: // nothing is mounted
 }
-stop := projectfs.OnChange(func() { /* something below projectfs.Root changed */ })
+stop := webdisk.OnChange(func() { /* something below webdisk.Root changed */ })
 ```
 
 - `Mount`, `Unmount` and `Erase` wait for the browser. On the UI goroutine or in a
@@ -74,19 +74,19 @@ There are no links (`ENOSYS`), and permissions are kept but not enforced.
 
 ## In another application
 
-Load `projectfs.js` before `wasm_exec.js`, copy `projectfs.env` into `go.env` and await
-`projectfs.ready` before `go.run`, as `web/index.html` does. omni serves `.js` files as
-never changing, so `scripts/build-webapp.sh` ships it as `projectfs.<hash>.js`.
+Load `webdisk.js` before `wasm_exec.js`, copy `webdisk.env` into `go.env` and await
+`webdisk.ready` before `go.run`, as `web/index.html` does. omni serves `.js` files as
+never changing, so `scripts/build-webapp.sh` ships it as `webdisk.<hash>.js`.
 
 ## Tests
 
-`go test ./app/projectfs` builds the package's tests for the browser and runs them in
+`go test ./app/webdisk` builds the package's tests for the browser and runs them in
 Node.js on a small stand-in for IndexedDB; it skips without `node`. The same scenario
-(`app/projectfs/testdata/scenario.mjs`) runs in Chromium, with real tabs, reloads and a
+(`app/webdisk/testdata/scenario.mjs`) runs in Chromium, with real tabs, reloads and a
 full storage, when `PLAYWRIGHT` names the folder of an installed Playwright:
 
 ```sh
-PLAYWRIGHT=/some/project/node_modules/playwright go test ./app/projectfs
+PLAYWRIGHT=/some/project/node_modules/playwright go test ./app/webdisk
 ```
 
 `CHROMIUM` names a browser other than the one that version of Playwright wants.

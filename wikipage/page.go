@@ -44,8 +44,8 @@ type Page struct {
 	bind    Binding
 	wiki    *wikifs.WikiFS
 	view    *wikifs.View
-	store   *omnifs.FilesFS // uploads
-	ref     files.Ref       // the draft shown, "" for the published pages
+	store   *omnifs.UploadsFS // uploads
+	ref     files.Ref         // the draft shown, "" for the published pages
 	wired   bool
 	started bool
 
@@ -94,6 +94,8 @@ type Page struct {
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
+	listing   bool          // the list of drafts is in the place of the pages
+	listed    *data.Strings // the drafts that have a row there
 
 	ask     askState
 	creates string // the folder the New dialog creates in
@@ -155,6 +157,7 @@ func New(opts Options) *Page {
 			p.modals = append(p.modals, d)
 		}
 	}
+	p.listDrafts()
 	p.bar = newDraftBar(p)
 	stamp(p.docs.Header(), p.bar)
 	p.docs.Header().SetVisible(true)
@@ -284,7 +287,7 @@ func (p *Page) Retarget(b Binding) {
 	if b.Endpoint == old.Endpoint && b.Viewer.ID == old.Viewer.ID && old.Viewer.ID != "" {
 		p.bind = b
 		p.wiki.SetToken(b.Token)
-		p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+		p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
 		p.applyMode() // the next documents co-edit with the new token
 		if p.started {
 			p.listen()
@@ -341,7 +344,7 @@ func (p *Page) connect(b Binding) {
 	p.wiki = wikifs.New(b.Endpoint, b.Token)
 	p.wiki.SetLanguage(p.wantedLanguage())
 	p.wiki.Refused().Subscribe(p.refused.Publish)
-	p.store = omnifs.NewFilesFS(gql.New(b.Endpoint, b.Token))
+	p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
 	p.access, p.accessErr, p.accessIn = wikifs.Access{}, nil, false
 	p.drafts, p.draftsErr, p.draftsIn, p.draftsSoon = nil, nil, false, false
 	p.created = map[files.Ref]bool{}
@@ -352,6 +355,7 @@ func (p *Page) connect(b Binding) {
 	p.left = map[place]int{}
 	p.docs.DropReviews()
 	p.closeReviews()
+	p.syncDrafts()
 	p.useRef("")
 }
 
@@ -472,6 +476,7 @@ func (p *Page) loadAccess() {
 			}
 		}
 		p.bringWaiting()
+		p.syncDrafts()
 		p.sync()
 	})
 }
@@ -783,6 +788,9 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 		return true
 	}
 	fe.OnNewFolder = nil // the New page dialog makes folders too
+	if b, ok := core.FindByID(p.docs, "files-explorer-new-file").(*inputs.Button); ok {
+		b.SetTooltip("New page")
+	}
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries

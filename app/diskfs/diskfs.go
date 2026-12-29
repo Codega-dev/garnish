@@ -1,9 +1,7 @@
-// Package localfs implements glimmer's files.FS over the local on-disk
-// filesystem. It is the concrete backend the Files page binds the
-// FileExplorer to today; swapping it for a remote files.FS (git working
-// copy, B2 bucket) is the only change needed to move the editor's file IO
-// off local disk — the explorer, open, and save paths are all expressed
-// against the files.FS interface.
+// Package diskfs implements glimmer's files.FS over the local on-disk
+// filesystem. It is the file browser's "Local disk" source. Everything it does
+// goes through os, so in the browser build it reaches whatever os sees there
+// (app/webdisk).
 //
 // Paths are forward-slash absolute OS paths. That is the slash form the
 // FileExplorer's FS-mode path helpers (path.Join / path.Dir) expect, and
@@ -13,9 +11,9 @@
 //
 // **invariant:** done is invoked exactly once per call; Changes fires
 // only after a successful mutation. Calls are synchronous (os ops block
-// briefly), so LocalFS implements no data.Poller — done runs inline on
+// briefly), so DiskFS implements no data.Poller — done runs inline on
 // the caller's goroutine.
-package localfs
+package diskfs
 
 import (
 	"os"
@@ -28,20 +26,20 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 )
 
-// LocalFS is an os-backed files.FS. The zero value is not usable; call New.
-type LocalFS struct {
+// DiskFS is an os-backed files.FS. The zero value is not usable; call New.
+type DiskFS struct {
 	changes core.Publisher[files.FSChange]
 }
 
-// New returns a LocalFS reading and writing the host filesystem directly.
-func New() *LocalFS { return &LocalFS{} }
+// New returns a DiskFS reading and writing the host filesystem directly.
+func New() *DiskFS { return &DiskFS{} }
 
-// Changes broadcasts mutations LocalFS performed so a bound FileExplorer
+// Changes broadcasts mutations DiskFS performed so a bound FileExplorer
 // refreshes. External edits (changes made outside the app) are not
 // watched — refresh manually, as with the in-memory reference FS.
-func (l *LocalFS) Changes() *core.Publisher[files.FSChange] { return &l.changes }
+func (l *DiskFS) Changes() *core.Publisher[files.FSChange] { return &l.changes }
 
-func (l *LocalFS) ReadDir(p string, _ files.Ref, done func([]files.FileEntry, error)) {
+func (l *DiskFS) ReadDir(p string, _ files.Ref, done func([]files.FileEntry, error)) {
 	ents, err := os.ReadDir(p)
 	if err != nil {
 		done(nil, err)
@@ -71,12 +69,12 @@ func (l *LocalFS) ReadDir(p string, _ files.Ref, done func([]files.FileEntry, er
 	done(out, nil)
 }
 
-func (l *LocalFS) ReadFile(p string, _ files.Ref, done func([]byte, error)) {
+func (l *DiskFS) ReadFile(p string, _ files.Ref, done func([]byte, error)) {
 	data, err := os.ReadFile(p)
 	done(data, err)
 }
 
-func (l *LocalFS) WriteFile(p string, data []byte, done func(error)) {
+func (l *DiskFS) WriteFile(p string, data []byte, done func(error)) {
 	if dir := filepath.Dir(p); dir != "" {
 		_ = os.MkdirAll(dir, 0o755)
 	}
@@ -87,7 +85,7 @@ func (l *LocalFS) WriteFile(p string, data []byte, done func(error)) {
 	}
 }
 
-func (l *LocalFS) Mkdir(p string, done func(error)) {
+func (l *DiskFS) Mkdir(p string, done func(error)) {
 	err := os.MkdirAll(p, 0o755)
 	done(err)
 	if err == nil {
@@ -95,7 +93,7 @@ func (l *LocalFS) Mkdir(p string, done func(error)) {
 	}
 }
 
-func (l *LocalFS) Remove(p string, done func(error)) {
+func (l *DiskFS) Remove(p string, done func(error)) {
 	err := os.RemoveAll(p)
 	done(err)
 	if err == nil {
@@ -103,7 +101,7 @@ func (l *LocalFS) Remove(p string, done func(error)) {
 	}
 }
 
-func (l *LocalFS) Rename(oldPath, newPath string, done func(error)) {
+func (l *DiskFS) Rename(oldPath, newPath string, done func(error)) {
 	err := os.Rename(oldPath, newPath)
 	done(err)
 	if err == nil {

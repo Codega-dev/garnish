@@ -39,7 +39,8 @@ type Options struct {
 	Routes *Routes
 	// ServedView shows one of the plugin's own screens (drafts, history,
 	// signatures) from its glimmer source. Nil, or an error, shows wikipage's
-	// own version of that screen, which has the same fields and buttons.
+	// own version of that screen, which has the same fields and buttons. The drafts
+	// screen shows in the details of a draft's row, which has the name and buttons.
 	ServedView func(kind, source string, commands map[string]func()) (ServedView, error)
 	// SigningProof has the person sign in again and answers the proof
 	// (POST /auth/sign/... on the server; signin.Prove does it). It is called each
