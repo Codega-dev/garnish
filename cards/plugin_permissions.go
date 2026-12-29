@@ -23,13 +23,16 @@ import (
 // runs in a goroutine and posts its result (q, drained by OnUpdate).
 // **invariant:** the rows keep their places while the card shows one plugin,
 // so a decision never moves the next row under the pointer. Waiting rows are
-// sorted first when the plugin loads.
+// sorted first when the plugin loads. A filter on State judges a row by the
+// state it had when the filter was set (listed), so a decided row stays too.
+// **invariant:** Approve all covers only rows the filter shows: it never
+// grants a permission the person cannot see in the list.
 type PluginPermissionsCard struct {
 	*core.BaseWidget
 
 	count   *inputs.Label
 	tree    *inputs.Tree
-	src     *inputs.SliceSource[accessrequests.Permission]
+	src     *inputs.SliceSource[inputs.Row]
 	note    *inputs.Label
 	failure *inputs.Notice
 	all     *inputs.Button
@@ -38,6 +41,7 @@ type PluginPermissionsCard struct {
 	plugin  string
 	rows    []accessrequests.Permission
 	working map[accessrequests.Grant]string // rows with a decision on its way, and what they say
+	listed  map[accessrequests.Grant]string // each row's state when the filter last changed
 
 	decided core.Publisher[struct{}]
 	closed  core.Publisher[struct{}]
@@ -55,13 +59,11 @@ func NewPluginPermissionsCard() *PluginPermissionsCard {
 	card.note, _ = core.FindByID(card, "pp-note").(*inputs.Label)
 	card.failure, _ = core.FindByID(card, "pp-error").(*inputs.Notice)
 	card.all, _ = core.FindByID(card, "pp-approve-all").(*inputs.Button)
-	card.src = &inputs.SliceSource[accessrequests.Permission]{
-		Key: func(p accessrequests.Permission) inputs.RowKey { return inputs.RowKey(p.Action + " " + p.Resource) },
-		Row: func(p accessrequests.Permission) inputs.Row {
-			return inputs.Row{Key: inputs.RowKey(p.Action + " " + p.Resource), Label: p.Resource,
-				Texts:  []string{p.Resource, p.Action, card.stateText(p)},
-				Record: map[string]any{"permission": p}}
-		},
+	// Rows, not Permissions: the filter offers a column's values to pick from
+	// only over a SliceSource[Row].
+	card.src = &inputs.SliceSource[inputs.Row]{
+		Key: func(r inputs.Row) inputs.RowKey { return r.Key },
+		Row: func(r inputs.Row) inputs.Row { return r },
 	}
 	if card.tree != nil {
 		card.tree.CellFor = card.cellFor
@@ -79,6 +81,7 @@ func (card *PluginPermissionsCard) SetPlugin(name string) {
 	card.plugin = strings.TrimSpace(name)
 	card.rows = nil
 	card.working = map[accessrequests.Grant]string{}
+	card.clearFilter()
 	card.fail("")
 	card.render()
 	if card.plugin == "" {
@@ -108,6 +111,7 @@ func (card *PluginPermissionsCard) SetPlugin(name string) {
 				return rows[i].State == accessrequests.Waiting && rows[j].State != accessrequests.Waiting
 			})
 			card.rows = rows
+			card.list()
 			card.render()
 		})
 	}()
@@ -127,11 +131,71 @@ func (card *PluginPermissionsCard) SubscribeClosed(fn func()) func() {
 
 func (card *PluginPermissionsCard) close() { card.closed.Publish(struct{}{}) }
 
-// waiting lists the permissions nobody decided, leaving out the ones whose
-// decision is on its way.
+// clearFilter drops the last plugin's filter: every plugin opens on all of
+// its permissions.
+func (card *PluginPermissionsCard) clearFilter() {
+	if card.tree == nil {
+		return
+	}
+	for _, col := range card.tree.RuleColumns() {
+		card.tree.ClearColumnFilter(col)
+	}
+	card.tree.SetFilterLogic(inputs.FilterLogicAnd)
+}
+
+func (card *PluginPermissionsCard) filtered() bool {
+	return card.tree != nil && len(card.tree.RuleColumns()) > 0
+}
+
+// list records the state each row is filtered by until the filter changes.
+func (card *PluginPermissionsCard) list() {
+	card.listed = make(map[accessrequests.Grant]string, len(card.rows))
+	for _, p := range card.rows {
+		card.listed[p.Grant] = string(p.State)
+	}
+}
+
+// filterChanged judges the rows by the states they have now and recounts
+// Approve all.
+func (card *PluginPermissionsCard) filterChanged() {
+	card.list()
+	card.render()
+}
+
+// sourceRows gives the tree its rows. Under a filter the State text is the
+// listed one; the chip cellFor draws always says the state of now.
+func (card *PluginPermissionsCard) sourceRows() []inputs.Row {
+	filtered := card.filtered()
+	rows := make([]inputs.Row, 0, len(card.rows))
+	for _, p := range card.rows {
+		state := card.stateText(p)
+		if filtered {
+			state = card.listed[p.Grant]
+		}
+		rows = append(rows, inputs.Row{Key: inputs.RowKey(p.Action + " " + p.Resource), Label: p.Resource,
+			Texts:  []string{p.Resource, p.Action, state},
+			Record: map[string]any{"permission": p}})
+	}
+	return rows
+}
+
+// waiting lists the permissions in the list that nobody decided, leaving out
+// the ones the filter hides and the ones whose decision is on its way.
 func (card *PluginPermissionsCard) waiting() []accessrequests.Grant {
 	var out []accessrequests.Grant
+	shown := map[accessrequests.Grant]bool{}
+	filtered := card.filtered()
+	if filtered {
+		for _, n := range card.tree.VisibleNodes() {
+			if p, ok := n.Record["permission"].(accessrequests.Permission); ok {
+				shown[p.Grant] = true
+			}
+		}
+	}
 	for _, p := range card.rows {
+		if filtered && !shown[p.Grant] {
+			continue
+		}
 		if p.State == accessrequests.Waiting && card.working[p.Grant] == "" {
 			out = append(out, p.Grant)
 		}
@@ -194,7 +258,7 @@ func (card *PluginPermissionsCard) decide(approve bool, grants []accessrequests.
 }
 
 func (card *PluginPermissionsCard) render() {
-	card.src.Items = card.rows
+	card.src.Items = card.sourceRows()
 	card.src.Reload()
 	if card.count != nil {
 		card.count.SetText(accessrequests.CountPermissions(card.rows))
@@ -208,7 +272,11 @@ func (card *PluginPermissionsCard) render() {
 	}
 	if card.all != nil {
 		n := len(card.waiting())
-		card.all.SetText(fmt.Sprintf("Approve all %d", n))
+		text := fmt.Sprintf("Approve all %d", n)
+		if card.filtered() {
+			text = fmt.Sprintf("Approve %d shown", n)
+		}
+		card.all.SetText(text)
 		card.all.SetVisible(n > 1)
 	}
 	if card.tree != nil {

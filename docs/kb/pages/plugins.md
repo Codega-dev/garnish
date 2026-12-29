@@ -77,6 +77,12 @@ opens, and rows then keep their places and height, so a decision never moves
 the next button. Other rows stay usable while one is being decided; a refusal
 shows the server's words and puts the row back.
 
+The filter button above the list narrows it by resource, action or state. While a
+filter is on, the bulk button reads **Approve n shown** and decides only the
+waiting rows in the list, never one the filter hides. A row decided under a
+State filter stays until the filter changes, so the next button does not move.
+Opening a plugin starts with no filter.
+
 ## Enable for group
 
 "Enable for group…" picks a group the caller can administer and calls

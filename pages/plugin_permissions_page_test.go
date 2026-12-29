@@ -197,3 +197,77 @@ func TestAccessRequestsRowOpensItsRequest(t *testing.T) {
 		t.Error("Ada's row did not open the approval card alone")
 	}
 }
+
+// The filter narrows the list; the bulk button then covers only the rows it
+// shows, and a row decided under a State filter keeps its place.
+func TestPluginPermissionsFilter(t *testing.T) {
+	s := newRequestServer(t)
+	p := openRequestsPage(t)
+	p.press("git", "Review")
+	card := p.page.plugin
+	wantRows(t, card, p.frame, "read files: Waiting [Approve Deny]", "write files: Waiting [Approve Deny]", "write channel:git.changed: Granted []")
+	tree := core.FindByID(card, "pp-tree").(*inputs.Tree)
+	all := core.FindByID(card, "pp-approve-all").(*inputs.Button)
+	if got := tree.FilterableColumns(); !tree.FilterEnabled() || len(got) != 3 {
+		t.Fatalf("filter on %v over %v, want Resource, Action and State", tree.FilterEnabled(), got)
+	}
+	if got := tree.ColumnFilterOptions(2); len(got) != 2 {
+		t.Errorf("State offers %v, want Granted and Waiting to pick from", got)
+	}
+
+	tree.SetColumnFilter(1, inputs.ColumnFilter{Op: inputs.FilterIsOneOf, Values: []string{"write"}})
+	wantRows(t, card, p.frame, "write files: Waiting [Approve Deny]", "write channel:git.changed: Granted []")
+	if all.IsVisible() {
+		t.Errorf("%q shows with one waiting row in the list", all.Text)
+	}
+	tree.ClearColumnFilter(1)
+	p.until("Approve all", func() bool { return all.IsVisible() && all.Text == "Approve all 2" })
+
+	tree.SetColumnFilter(2, inputs.ColumnFilter{Op: inputs.FilterIsOneOf, Values: []string{"Waiting"}})
+	p.until("the shown count", func() bool { return all.IsVisible() && all.Text == "Approve 2 shown" })
+	pressPermission(t, card, "read files", "Approve")
+	if got := len(tree.VisibleNodes()); got != 2 {
+		t.Errorf("%d rows while one is decided, want both to stay", got)
+	}
+	wantRows(t, card, p.frame, "read files: Waiting []", "write files: Waiting [Approve Deny]")
+	p.until("the decision", func() bool {
+		chip, _ := tree.CellFor(tree.VisibleNodes()[0], 2).(*inputs.Chip)
+		return chip != nil && chip.Text == "Granted"
+	})
+	tree.SetColumnFilter(2, inputs.ColumnFilter{Op: inputs.FilterIsOneOf, Values: []string{"Granted"}})
+	wantRows(t, card, p.frame, "read files: Granted []", "write channel:git.changed: Granted []")
+	if posts := s.posted(); len(posts) != 1 {
+		t.Errorf("posts = %v, want the one decision", posts)
+	}
+
+	// The next plugin opens on all of its permissions.
+	card.SetPlugin("mci")
+	wantRows(t, card, p.frame, "read tickets: Granted []")
+	card.SetPlugin("git")
+	wantRows(t, card, p.frame, "write files: Waiting [Approve Deny]", "write channel:git.changed: Granted []", "read files: Granted []")
+	if len(tree.RuleColumns()) != 0 {
+		t.Error("the last plugin's filter stayed on")
+	}
+}
+
+// Approve n shown never decides a permission the filter hides.
+func TestPluginPermissionsApproveShownLeavesHiddenRows(t *testing.T) {
+	old := gitManifest
+	gitManifest = append(grantList("read folders"), old...)
+	t.Cleanup(func() { gitManifest = old })
+	s := newRequestServer(t)
+	p := openRequestsPage(t)
+	p.press("git", "Review")
+	tree := core.FindByID(p.page.plugin, "pp-tree").(*inputs.Tree)
+	all := core.FindByID(p.page.plugin, "pp-approve-all").(*inputs.Button)
+	p.until("Approve all", func() bool { return all.IsVisible() && all.Text == "Approve all 3" })
+	tree.SetColumnFilter(0, inputs.ColumnFilter{Op: inputs.FilterIsOneOf, Values: []string{"files"}})
+	p.until("the shown count", func() bool { return all.Text == "Approve 2 shown" })
+	all.TriggerClick()
+	p.until("the decision", func() bool { return len(s.posted()) == 1 })
+	for _, g := range s.posted()[0]["grants"].([]any) {
+		if g.(map[string]any)["resource"] != "files" {
+			t.Errorf("approved %v, which the filter hides", g)
+		}
+	}
+}
