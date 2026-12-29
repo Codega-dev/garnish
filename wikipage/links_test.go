@@ -122,6 +122,10 @@ func TestTheLinkDialogAsksTheServer(t *testing.T) {
 		t.Errorf("a good link: %q after %d questions", got, linkQuestions(r)-n)
 	}
 	d.Close()
+	d = link("Seile")
+	core.FindByID(d, "link-dialog.target").(*inputs.ComboBox).Trigger().SetText("/lost/")
+	r.until("the warning while typing", func() bool { return said(d) == "No page at /lost/." })
+	d.Close()
 	l := linker{r.p, "/de/tides-de.md"}
 	if got := l.CheckLink("/gone/#x"); got != "No page at /gone/." {
 		t.Errorf("a link that is known to be dead: %q", got)

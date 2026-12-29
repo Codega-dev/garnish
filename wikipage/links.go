@@ -165,7 +165,7 @@ func (l linker) sayInDialog(target string) {
 	for _, w := range overlay.Widgets() {
 		field, _ := core.FindByID(w, "link-dialog.target").(*inputs.ComboBox)
 		n, _ := core.FindByID(w, "link-dialog.notice").(*inputs.Notice)
-		if msg != "" && field != nil && n != nil && field.Value() == target {
+		if msg != "" && field != nil && n != nil && strings.TrimSpace(field.Trigger().Text()) == target {
 			n.SetSeverity(inputs.NoticeWarning)
 			n.SetBody(msg)
 			n.SetVisible(true)
