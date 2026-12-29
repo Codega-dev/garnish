@@ -349,6 +349,14 @@ func TestReaderComments(t *testing.T) {
 	if r.ed().Editable() || !r.visible(margin(r.p, "comment-composer").ID()) {
 		t.Fatal("a reader edits, or cannot comment")
 	}
+	// Without a toolbar the button for the margin is in the bar.
+	r.press("wiki-show-comments")
+	r.frame()
+	if r.visible(margin(r.p, "comment-composer").ID()) {
+		t.Error("a reader cannot put the comments away")
+	}
+	r.press("wiki-show-comments")
+	r.frame()
 	if margin(r.p, "suggestion:s1.row-proposal") == nil || margin(r.p, "suggestion:s1.row-proposal-accept") != nil || margin(r.p, "c1.row-resolve") != nil {
 		t.Error("a reader sees suggestions and settles none, and closes nobody else's comment")
 	}

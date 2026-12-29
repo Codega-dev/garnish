@@ -14,7 +14,8 @@ import (
 
 // An address is "#/<prefix>/<clean URL of the page>", then "?draft=<id>" for a
 // page of a draft, then "#<heading>". Pages are found the way links are, so an
-// address keeps working in its older forms: "#/wiki/<slug>" too.
+// address keeps working in its older forms: "#/wiki/<slug>" too. The list of drafts
+// is "#/<prefix>/?view=drafts", which no page can have: the "?" of a name is escaped.
 
 // navigator is the part of nav.Router the page uses. soloRouter is one for an
 // application that is only this wiki.
@@ -30,6 +31,7 @@ type place struct {
 	ref    files.Ref
 	href   string // the page as a link from the root
 	anchor string
+	drafts bool // the list of drafts, and no page
 }
 
 // escapeSegment escapes s so that it holds none of "/?#%" and spaces.
@@ -74,6 +76,7 @@ func parsePlace(rest string, decoded bool) place {
 	body, query, _ := strings.Cut(body, "?")
 	if q, err := url.ParseQuery(query); err == nil {
 		pl.ref = files.Ref(q.Get("draft"))
+		pl.drafts = q.Get("view") == draftsQuery && strings.Trim(body, "/") == ""
 	}
 	if a, err := url.PathUnescape(anchor); err == nil {
 		anchor = a
@@ -89,6 +92,17 @@ func (p *Page) Address(pagePath, anchor string) string {
 		return ""
 	}
 	return address(p.opts.Routes.Prefix, p.ref, pagePath, anchor)
+}
+
+// draftsQuery is what the address of the list of drafts asks for.
+const draftsQuery = "drafts"
+
+// draftsAddress is the address of the list of drafts, "" without addresses.
+func (p *Page) draftsAddress() string {
+	if p.opts.Routes == nil {
+		return ""
+	}
+	return address(p.opts.Routes.Prefix, "", "/_index.md", "") + "?view=" + draftsQuery
 }
 
 // Back and Forward move through the pages visited. False means there is nowhere
@@ -158,21 +172,36 @@ func (p *Page) routeAtStart() bool {
 // addressChanged gives the page in front its address, unless the address
 // already stands for it.
 func (p *Page) addressChanged(pagePath, anchor string) {
-	if p.nav == nil || pagePath == "" || p.following || p.atPath == pagePath && p.atAnchor == anchor && !p.newRef {
+	if p.nav == nil || pagePath == "" || p.following || p.listing || p.atPath == pagePath && p.atAnchor == anchor && !p.newRef {
 		return
 	}
 	p.newRef = false
 	p.atPath, p.atAnchor = pagePath, anchor
+	p.give(p.Address(pagePath, anchor))
+}
+
+// give makes address the current one. What it names shows already, or is about to.
+func (p *Page) give(address string) {
+	if p.nav == nil {
+		return
+	}
 	p.following = true
-	_ = p.nav.Go(p.Address(pagePath, anchor))
+	_ = p.nav.Go(address)
 	p.following = false
 }
 
 // follow opens what an address names. The draft changes first, after the
 // question about unsaved text.
 func (p *Page) follow(pl place) {
+	if pl.drafts {
+		p.leavePage()
+		p.showDrafts(true)
+		p.loadDrafts()
+		return
+	}
 	if pl.ref != p.ref {
 		p.guard(func() {
+			p.showDrafts(false)
 			p.leavePage()
 			p.useRef(pl.ref)
 			p.newRef = false
@@ -180,16 +209,22 @@ func (p *Page) follow(pl place) {
 			p.followHere(pl)
 		}, func() {
 			// They stayed, so the address goes back to where they are.
+			if p.listing {
+				p.give(p.draftsAddress())
+				return
+			}
 			p.newRef = true
 			p.addressChanged(p.active, "")
 		})
 		return
 	}
+	p.showDrafts(false)
+	p.newRef = false
 	p.followHere(pl)
 }
 
 // here is the page and heading that the current address stands for.
-func (p *Page) here() place { return place{p.ref, p.atPath, p.atAnchor} }
+func (p *Page) here() place { return place{ref: p.ref, href: p.atPath, anchor: p.atAnchor} }
 
 // leavePage remembers how far down the page in front is, for the way back to it.
 func (p *Page) leavePage() {

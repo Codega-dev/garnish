@@ -229,3 +229,29 @@ func TestAPageFillsItsPane(t *testing.T) {
 		}
 	}
 }
+
+// Above a document that fills its pane the front matter is a strip from side to side
+// with a line below it; above a sheet of paper it is a card, without the line.
+func TestFrontMatterAboveAPage(t *testing.T) {
+	for _, full := range []bool{true, false} {
+		p, _, _ := memPage(t, map[string]string{"/a.md": "---\ntitle: One\n---\nBody"}, Options{
+			ConfigureMarkdown: func(m MarkdownSetup) {
+				if full {
+					m.Editor.SetVariant(theme.EditorPage)
+				}
+				m.Meta.SetVisible(true)
+			},
+		})
+		p.OpenPath("/a.md")
+		pane := p.paneOf("/a.md")
+		pane.Update()
+		p.Layout(render.Rect{W: 1200, H: 700})
+		canvas := core.FindByID(p, "editor-/a.md-canvas").Base().Bounds()
+		if got := pane.Meta().Bounds().W == canvas.W; got != full {
+			t.Errorf("filling the pane %v: the front matter is %d wide of %d", full, pane.Meta().Bounds().W, canvas.W)
+		}
+		if got := visible(p, "editor-/a.md-meta-rule"); got != full {
+			t.Errorf("filling the pane %v: the line below it shows is %v", full, got)
+		}
+	}
+}

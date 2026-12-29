@@ -65,8 +65,52 @@ func TestNarrow(t *testing.T) {
 	if now := core.FindByID(r.p, "files-page-explorer").Bounds(); now != wide {
 		t.Errorf("wide again, the pages are %v and were %v", now, wide)
 	}
-	if strings.TrimSpace(r.text("wiki-status")) == "" || r.visible("wiki-show-pages") || comments.Bounds().W != 320 {
-		t.Errorf("the bar or the comments (%v) are still a phone's", comments.Bounds())
+	if strings.TrimSpace(r.text("wiki-status")) == "" || r.visible("wiki-show-pages") || r.visible("wiki-show-comments") {
+		t.Error("the bar is still a phone's")
+	}
+	if comments.Base().IsVisible() {
+		t.Error("a page without comments shows their margin")
+	}
+	r.press("editor-/about.md-show-comments")
+	r.frame()
+	if comments.Bounds().W != 320 {
+		t.Errorf("the comments beside the document are %v", comments.Bounds())
+	}
+}
+
+// Whoever publishes from a phone has the draft's name, Publish and the menu in the
+// bar, and the problems of the page below it.
+func TestNarrowWithProblems(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/about.md")
+	r.ed().SetSource(doc("About us", "See [tools](/guides/tols/)."))
+	r.until("the finding", func() bool { return r.p.bar.pill.Errors() == 1 })
+	wide := r.p.bar.pill
+	r.w = 390
+	r.frame()
+	r.until("the narrow bar", func() bool { return r.visible("wiki-show-pages") })
+	r.frame()
+	end := 0
+	for _, id := range []string{"wiki-draft-pick", "wiki-publish", "wiki-show-comments", "wiki-more"} {
+		b := r.widget(id).Bounds()
+		if b.X < end || b.X+b.W > r.w {
+			t.Errorf("%s is at %v", id, b)
+		}
+		end = b.X + b.W
+	}
+	if w := r.widget("wiki-draft-pick").Bounds().W; w < 100 {
+		t.Errorf("%d is no room for the draft's name", w)
+	}
+	pill := r.p.bar.pill
+	if b := pill.Bounds(); pill == wide || wide.IsVisible() || pill.Errors() != 1 || !pill.IsVisible() || b.X+b.W > r.w {
+		t.Errorf("the problems: %d at %v", pill.Errors(), b)
+	}
+	r.w = 1280
+	r.frame()
+	r.frame()
+	if r.p.bar.pill != wide || wide.Errors() != 1 || !wide.IsVisible() || pill.IsVisible() {
+		t.Error("wide again, the problems are not in the bar")
 	}
 }
 
@@ -78,7 +122,7 @@ func TestNarrowDialogs(t *testing.T) {
 	type look struct{ list, side render.Rect }
 	looks := func() map[string]look {
 		out := map[string]look{}
-		for name, show := range map[string]func(){"wiki-drafts": r.p.openDrafts, "wiki-history": r.p.openHistory} {
+		for name, show := range map[string]func(){"wiki-history": r.p.openHistory} {
 			show()
 			r.quiet(300 * time.Millisecond)
 			out[name] = look{r.widget(name + "-list").Bounds(), r.widget(name + "-side").Bounds()}

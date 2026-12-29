@@ -6,6 +6,7 @@ import (
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
+	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
 )
 
@@ -115,5 +116,34 @@ func TestSetEditableBeforeWire(t *testing.T) {
 	p.SetEditable(true)
 	if p.explorer().OnNewFile == nil {
 		t.Error("the explorer's commands did not come back")
+	}
+}
+
+// New file and New folder are in the row above the files, while there is something to
+// make them with.
+func TestNewFileIsInTheHeader(t *testing.T) {
+	p, _, _ := memPage(t, map[string]string{"/a.md": "hello"}, Options{})
+	asked := ""
+	fe := p.explorer()
+	fe.OnNewFileRequested = func(dir string) bool { asked = dir; return true }
+	p.Layout(render.Rect{W: 1200, H: 700})
+	if fe.RowOffset != 0 {
+		t.Errorf("the explorer keeps a strip of %d", fe.RowOffset)
+	}
+	for _, id := range []string{"files-explorer-new-file", "files-explorer-new-folder"} {
+		if !visible(p, id) {
+			t.Errorf("no %s", id)
+		}
+	}
+	if core.FindByID(p, "files-explorer-new-file").(*inputs.Button).TriggerClick(); asked == "" {
+		t.Error("the button asks for nothing")
+	}
+	p.SetEditable(false)
+	if visible(p, "files-explorer-new-file") || visible(p, "files-explorer-new-folder") {
+		t.Error("a reader can make a file")
+	}
+	p.SetEditable(true)
+	if !visible(p, "files-explorer-new-file") {
+		t.Error("the button did not come back")
 	}
 }

@@ -94,6 +94,8 @@ type Page struct {
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
+	listing   bool          // the list of drafts is in the place of the pages
+	listed    *data.Strings // the drafts that have a row there
 
 	ask     askState
 	creates string // the folder the New dialog creates in
@@ -155,6 +157,7 @@ func New(opts Options) *Page {
 			p.modals = append(p.modals, d)
 		}
 	}
+	p.listDrafts()
 	p.bar = newDraftBar(p)
 	stamp(p.docs.Header(), p.bar)
 	p.docs.Header().SetVisible(true)
@@ -352,6 +355,7 @@ func (p *Page) connect(b Binding) {
 	p.left = map[place]int{}
 	p.docs.DropReviews()
 	p.closeReviews()
+	p.syncDrafts()
 	p.useRef("")
 }
 
@@ -472,6 +476,7 @@ func (p *Page) loadAccess() {
 			}
 		}
 		p.bringWaiting()
+		p.syncDrafts()
 		p.sync()
 	})
 }
@@ -783,6 +788,9 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 		return true
 	}
 	fe.OnNewFolder = nil // the New page dialog makes folders too
+	if b, ok := core.FindByID(p.docs, "files-explorer-new-file").(*inputs.Button); ok {
+		b.SetTooltip("New page")
+	}
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries

@@ -28,7 +28,9 @@ type DraftBar struct {
 	page     *Page
 	pick     *inputs.ComboBox
 	status   *inputs.Label
-	pill     *editors.DiagnosticsPill
+	pill     *editors.DiagnosticsPill // of the two the one that has room, see arrange
+	ed       *editors.Editor          // what the pill follows
+	labels   map[string]string        // its names for the front matter's fields
 	menu     *inputs.Menu
 	langs    *inputs.Menu
 	shown    *notice
@@ -80,21 +82,31 @@ func (b *DraftBar) follow(ed *editors.Editor, schema *editors.MetaSchema) {
 	if b.page.reads() {
 		ed = nil // they are for who edits it
 	}
+	b.ed = ed
 	b.pill.Bind(ed)
 	if schema == nil {
 		return
 	}
-	labels := map[string]string{}
+	b.labels = map[string]string{}
 	for _, f := range schema.Fields {
-		labels[f.Key] = f.Label
+		b.labels[f.Key] = f.Label
 	}
-	b.pill.SetFieldLabels(labels)
+	b.pill.SetFieldLabels(b.labels)
 }
 
 // arrange fits the bar to a narrow page: a button for each part that has no room
-// beside the document, a picker that takes what is left, and the status below.
+// beside the document, a picker that takes what is left, and the status and the
+// problems below.
 func (b *DraftBar) arrange(narrow bool) {
 	b.narrow = narrow
+	b.pill.Bind(nil)
+	id := "wiki-problems"
+	if narrow {
+		id = "wiki-problems-below"
+	}
+	b.pill, _ = core.FindByID(b, id).(*editors.DiagnosticsPill)
+	b.pill.SetFieldLabels(b.labels)
+	b.pill.Bind(b.ed)
 	b.button("wiki-show-pages").SetVisible(narrow)
 	h := &b.pick.Hints
 	if narrow {
@@ -107,16 +119,16 @@ func (b *DraftBar) arrange(narrow bool) {
 	}
 }
 
-func (b *DraftBar) showPages()    { b.turnTo(docpage.PartFiles) }
-func (b *DraftBar) showComments() { b.turnTo(docpage.PartComments) }
-
-// turnTo shows a part of a narrow page, or the document again.
-func (b *DraftBar) turnTo(part docpage.Part) {
+// showPages shows the pages of a narrow page, or the document again.
+func (b *DraftBar) showPages() {
+	part := docpage.PartFiles
 	if b.page.docs.Shown() == part {
 		part = docpage.PartDocument
 	}
 	b.page.docs.Show(part)
 }
+
+func (b *DraftBar) showComments() { b.page.docs.ToggleComments() }
 
 func (b *DraftBar) button(id string) *inputs.Button {
 	w, _ := core.FindByID(b, id).(*inputs.Button)
@@ -159,7 +171,7 @@ func (p *Page) sync() {
 	}
 	below := core.FindByID(b, "wiki-status-below").(*inputs.Label)
 	below.SetText(text)
-	below.SetVisible(b.narrow && text != "")
+	core.FindByID(b, "wiki-below").Base().SetVisible(b.narrow && (text != "" || len(b.pill.Entries()) > 0))
 	langs, lang := p.languages()
 	pick := b.button("wiki-language")
 	b.crowded = len(langs) > 1 && b.narrow && (reads || p.ref != "" && p.access.Publish)
@@ -169,7 +181,7 @@ func (p *Page) sync() {
 		pick.SetText("")
 	}
 	p.askLanguages()
-	b.button("wiki-show-comments").SetVisible(b.narrow && b.comments)
+	b.button("wiki-show-comments").SetVisible(b.comments && (b.narrow || !p.docs.Editable())) // else the toolbar has it
 	core.FindByID(b, "wiki-read-actions").Base().SetVisible(reads)
 	buttons := p.active != "" && !b.narrow // else they are in the menu
 	b.button("wiki-read-pdf").SetVisible(buttons)
@@ -335,7 +347,7 @@ func (p *Page) menuItems() []menus.MenuItem {
 			items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
 		}
 	}
-	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.openDrafts})
+	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.OpenDrafts})
 	if p.ref != "" {
 		items = append(items, menus.MenuItem{Label: "Signatures…", OnClick: p.openSignatures})
 	}
