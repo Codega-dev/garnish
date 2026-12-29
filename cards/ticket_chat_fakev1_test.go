@@ -28,6 +28,10 @@ type fakeV1 struct {
 	// completions is a script: one entry per /v1/chat/completions
 	// call; each entry is the SSE chunks to send, or a tool call.
 	scripts []fakeCompletion
+	// completionStatus, when set, answers every /v1/chat/completions
+	// with that status and completionBody instead of a stream.
+	completionStatus int
+	completionBody   string
 	// requests records every chat completion request body.
 	requests []json.RawMessage
 	// convHeaders records the X-Omni-Conversation header of each request.
@@ -157,6 +161,15 @@ func (f *fakeV1) lastUpload() uploadedFile {
 }
 
 func (f *fakeV1) chatCompletion(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	status, respBody := f.completionStatus, f.completionBody
+	f.mu.Unlock()
+	if status != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, respBody)
+		return
+	}
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	f.requests = append(f.requests, body)

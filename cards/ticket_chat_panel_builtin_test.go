@@ -6,6 +6,7 @@ import (
 	"errors"
 	"example.com/garnish/internal/testwait"
 	"fmt"
+	"net/http"
 	"runtime"
 	"strings"
 	"sync"
@@ -594,6 +595,58 @@ func TestTicketChatPanel_PluginAbsentShowsLine(t *testing.T) {
 	if got := svc.callCount(); got != 0 {
 		t.Errorf("built-in loop ran %d times with no plugin, want 0", got)
 	}
+}
+
+// A failed model fetch posts one system line built from the plugin's
+// status row, once per panel: a second failed refresh adds nothing.
+func TestTicketChatPanel_ModelFetchFailureSaysOnce(t *testing.T) {
+	withTheme(t)
+	p := NewTicketChatPanel("tcp-bi-fetchfail")
+	t.Cleanup(p.Close)
+	p.listModelsFn = builtinModelsErr(errors.New("boom"))
+	p.pluginStatusFn = builtinStatusFn(chatbackend.PluginStatus{Registered: true, Status: "ready"}, nil)
+	p.SetEndpointURL(panelGQL(t).URL)
+
+	p.refreshBuiltinModelsAsync()
+	waitBuiltin(t, p, func() bool {
+		return transcriptHas(p, inputs.ChatRoleSystem, "The chat plugin is installed but not connected to the server.")
+	})
+	p.refreshBuiltinModelsAsync()
+	p.Update()
+	n := 0
+	for _, m := range p.Chat().Messages() {
+		if m.Role == inputs.ChatRoleSystem && strings.Contains(m.Text, "not connected to the server") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("fetch-failure lines = %d, want exactly 1", n)
+	}
+}
+
+// A refused completions reply ends the turn visibly: the transcript
+// holds the person's message and a failure line with the server's
+// message, the chat is not busy, and a following send is accepted.
+func TestTicketChatPanel_RefusedReplyEndsTurnVisibly(t *testing.T) {
+	withTheme(t)
+	f := newFakeV1(t)
+	f.completionStatus = http.StatusGone
+	f.completionBody = `{"error":{"message":"Model x has been deprecated."}}`
+	p := fakeV1Panel(t, "tcp-bi-refused", f)
+
+	composerSend(t, p, "hi refused")
+	waitBuiltin(t, p, func() bool {
+		return transcriptHas(p, inputs.ChatRoleSystem, "Model x has been deprecated.") && !p.Chat().Busy()
+	})
+	if !transcriptHas(p, inputs.ChatRoleUser, "hi refused") {
+		t.Fatalf("transcript lacks the person's message: %+v", p.Chat().Messages())
+	}
+	f.completionStatus = 0
+	f.scripts = []fakeCompletion{{text: "back again"}}
+	composerSend(t, p, "again")
+	waitBuiltin(t, p, func() bool {
+		return transcriptHas(p, inputs.ChatRoleAssistant, "back again") && !p.Chat().Busy()
+	})
 }
 
 // Without a signed-in token off loopback the built-in path keeps the
