@@ -8,7 +8,6 @@ import "github.com/ricochet2200/glimmer/llmchat"
 type Profile struct {
 	Name         string   // stable id written in glimmer files
 	Label        string   // shown in the designer's inspector
-	Tier         string   // "" or "strong"
 	System       string   // the turn system prompt; "" means chatbackend.SystemPrompt
 	ToolPatterns []string // patterns for llmchat.Only; nil means every omni tool
 	Actions      bool     // whether the application's own actions are offered as tools
@@ -82,7 +81,6 @@ var table = []Profile{
 	{
 		Name:     Planning,
 		Label:    "Planning",
-		Tier:     "strong",
 		System:   planningSystem,
 		Actions:  true,
 		MaxSteps: 40,
@@ -115,7 +113,6 @@ var table = []Profile{
 	{
 		Name:     DesignIntake,
 		Label:    "Design intake",
-		Tier:     "strong",
 		System:   designIntakeSystem,
 		Actions:  false,
 		MaxSteps: 20,
@@ -137,7 +134,6 @@ var table = []Profile{
 	{
 		Name:     Wiki,
 		Label:    "Wiki",
-		Tier:     "",
 		System:   wikiSystem,
 		Actions:  false,
 		MaxSteps: 0,
