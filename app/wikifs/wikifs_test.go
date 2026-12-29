@@ -106,6 +106,38 @@ func TestReadDirListsThePluginsTree(t *testing.T) {
 	}
 }
 
+// A folder says when it lists nothing: in the published pages also when all it has is
+// hidden, and in a draft not while a new folder is in it.
+func TestAFolderSaysThatItIsEmpty(t *testing.T) {
+	pages := site()
+	pages["bell/_index.md"] = doc("Bell", "")
+	pages["lamp/_index.md"] = doc("Lamp", "")
+	pages["lamp/old.md"] = "---\ntitle: Old\nhidden: true\n---\n"
+	w := New(newFake(t, pages).url+"/query", "tok")
+	empty := func(ref files.Ref) (out []string) {
+		es, err := readDir(t, w, "/", ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range es {
+			if e.Empty {
+				out = append(out, e.Name)
+			}
+		}
+		return out
+	}
+	if got := empty(""); !slices.Equal(got, []string{"bell", "lamp"}) {
+		t.Errorf("published, %q are empty, want bell and lamp", got)
+	}
+	if got := empty("d1"); !slices.Equal(got, []string{"bell"}) {
+		t.Errorf("in a draft %q are empty, want bell", got)
+	}
+	w.mkdir("d1", "/bell/new", func(error) {})
+	if got := empty("d1"); len(got) != 0 {
+		t.Errorf("with a new folder in it %q are empty", got)
+	}
+}
+
 // The published listing is wiki.tree's without include_hidden: no hidden page, no
 // folder whose own page is hidden, no folder left with nothing. A draft lists them
 // all, and a hidden page opens by its address either way.

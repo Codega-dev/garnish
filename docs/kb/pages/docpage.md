@@ -32,7 +32,7 @@ Set `Page.Options` before `Wire`. Every field is optional.
 | `Openers` | builds the tab for a file extension | the page's own editors |
 | `CollabChannel` | names the relay channel for a path; the version of the edits and messages goes behind it (`collab.ChannelName`) | `doc.` and the path |
 | `OnReviewStatus` | hears that comments or suggestions wait, are stored, or could not be | nothing |
-| `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel | the page's settings, panel hidden |
+| `ConfigureMarkdown` | changes each markdown editor before its text is parsed: flavor, validators, image store, front-matter panel, and the editor's look; with the `EditorPage` variant the document fills its pane, without mat and frame | the page's settings, panel hidden |
 | `OnActivePath` | hears which path is in front, `""` for none | nothing |
 | `OnDirty` | hears that a document's text starts or stops differing from what is saved | nothing |
 | `OnOpenError` | takes a file that could not be opened; true means the host shows it | the page's alert |
@@ -48,6 +48,9 @@ And on the page itself:
 - `OpenPath` opens a path from outside, for example from a deep link. Before
   `Wire` it waits.
 - `Header` is a hidden container above the tabs for the host's own widgets.
+- `SetTabs(false)` shows one document at a time, without tabs: what opens takes the
+  place of what shows. A document with unsaved text stays, and then both have tabs.
+- `ScrollBack` puts a document that opens back to where it was left, once it is laid out.
 - `SetEditable` turns editing off and on for the whole page while it runs. Off
   writes nothing and keeps unsaved edits in their tabs.
 - `UnsavedTexts` returns the text of every tab that is not saved, with the text it began

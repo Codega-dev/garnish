@@ -173,6 +173,7 @@ func (p *Page) addressChanged(pagePath, anchor string) {
 func (p *Page) follow(pl place) {
 	if pl.ref != p.ref {
 		p.guard(func() {
+			p.leavePage()
 			p.useRef(pl.ref)
 			p.newRef = false
 			p.checkDraft()
@@ -187,15 +188,37 @@ func (p *Page) follow(pl place) {
 	p.followHere(pl)
 }
 
+// here is the page and heading that the current address stands for.
+func (p *Page) here() place { return place{p.ref, p.atPath, p.atAnchor} }
+
+// leavePage remembers how far down the page in front is, for the way back to it.
+func (p *Page) leavePage() {
+	if ed := p.docs.EditorAt(p.active); ed != nil && p.atPath == p.active {
+		p.left[p.here()] = ed.ScrollOffset()
+	}
+}
+
+// scrollTo shows the page in front from a heading, or, when the browser's Back or
+// Forward led to it, from where it was left.
+func (p *Page) scrollTo(anchor string) {
+	if y, was := p.left[p.here()]; was && p.returning && p.atPath == p.active {
+		p.docs.ScrollBack(p.active, y)
+		return
+	}
+	p.docs.ScrollTo(p.active, anchor)
+}
+
 func (p *Page) followHere(pl place) {
 	ref := p.ref
 	show := func(pagePath string, missing bool) {
+		p.leavePage()
+		p.returning = true
 		p.atPath, p.atAnchor = pagePath, pl.anchor
 		if missing {
 			p.showMissing(pagePath)
 			return
 		}
-		p.openPath(pagePath, pl.anchor)
+		p.show(pagePath, pl.anchor)
 	}
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref {

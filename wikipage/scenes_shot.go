@@ -33,6 +33,7 @@ var Scenes = map[string]func(*Stage){
 		s.page("", "/guides/setup.md")
 	},
 	"published": func(s *Stage) { s.page("", "/guides/setup.md") },
+	"site":      func(s *Stage) { s.page("", "/guides/setup.md") },
 	"draft": func(s *Stage) {
 		s.srv.With(func() {
 			d := s.srv.Drafts["d1"]
@@ -344,7 +345,10 @@ func Scene(name string, w, h int) *Page {
 			"en/deck/fire.md":  sceneDoc("Fire", "Call out first."),
 		})
 	}
-	s := &Stage{p: New(Options{App: "garnish-shots", ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
+	if name == "site" {
+		pages["guides/setup.md"] = strings.Replace(pages["guides/setup.md"], "\n---", "\nowner: Ada Moss\n---", 1)
+	}
+	s := &Stage{p: New(Options{App: "garnish-shots", AsSite: name == "site", ChatPanel: func() core.Widget { return core.NewBaseWidget("chat") }}), srv: wikifake.New(pages), w: w, h: h}
 	if slices.Contains(languageScenes, name) {
 		s.srv.Languages = []string{"en", "de", "fr"}
 	}
@@ -416,11 +420,17 @@ func (s *Stage) until(cond func() bool) {
 
 func (s *Stage) page(ref files.Ref, path string) {
 	s.open(ref, path)
-	s.p.docs.Explorer().Tree.ToggleExpand(s.p.docs.Explorer().VisibleNodes()[len(s.p.docs.Explorer().VisibleNodes())-1])
+	fe := s.p.docs.Explorer()
+	for _, n := range slices.Backward(fe.VisibleNodes()) { // the last folder, which may be open for the page
+		if e, ok := fe.EntryForNode(n); ok && e.IsDir {
+			fe.ExpandKey(inputs.RowKey(e.Path))
+			break
+		}
+	}
 	s.until(func() bool { return len(s.p.docs.Explorer().VisibleNodes()) > 4 })
 }
 
-// open is page with the folders closed.
+// open is page with the folders closed that do not lead to it.
 func (s *Stage) open(ref files.Ref, path string) {
 	s.until(func() bool { return s.p.accessIn && s.p.draftsIn && s.p.active != "" })
 	if ref != s.p.ref {

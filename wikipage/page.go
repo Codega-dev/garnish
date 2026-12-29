@@ -1,6 +1,7 @@
 package wikipage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -82,6 +83,10 @@ type Page struct {
 	atAnchor  string
 	newRef    bool            // the draft changed since the address was given
 	opening   opening         // the page last asked for while it is read, and the heading wanted in it
+	revealed  bool            // the explorer was opened down to the page in front
+	pressed   string          // the page of the explorer row under the button that is down
+	left      map[place]int   // how far down a page was when it was left
+	returning bool            // an address led to the page in front, and not a link
 	early     *place          // an address that came while nobody was signed in
 	waiting   []func()        // texts to bring back once it is known what the person may do
 	bringing  bool            // one of them is under way
@@ -135,6 +140,7 @@ func New(opts Options) *Page {
 		metas:      map[string]*editors.MetaPanel{},
 		heads:      map[string][]heading{},
 		langs:      map[string]*pageLanguages{},
+		left:       map[place]int{},
 		people:     map[string]string{},
 	}
 	p.SetSelf(p)
@@ -226,6 +232,7 @@ func (p *Page) find(id string) *core.BaseWidget {
 // the binding has no token nobody is signed in: the page asks the server for
 // nothing, and an address waits until Retarget brings one.
 func (p *Page) Wire(b Binding) {
+	words := p.opts.Labels
 	p.docs.Options = docpage.Options{
 		CollabChannel:     p.channel,
 		ConfigureMarkdown: p.configureEditor,
@@ -238,14 +245,23 @@ func (p *Page) Wire(b Binding) {
 		OnReviewStatus:    p.sync,
 		OnDirty:           func(string) { p.sync() }, // errorsText
 		TabTitle:          p.PageTitle,
-		Labels: docpage.Labels{Explorer: "Pages", Root: "Home",
-			Prompt: "Choose a page to open it."},
+		Labels: docpage.Labels{
+			Explorer: cmp.Or(words.Explorer, "Pages"),
+			Root:     cmp.Or(words.Root, "Home"),
+			Prompt:   cmp.Or(words.Prompt, "Choose a page to open it."),
+		},
 	}
 	p.docs.SetEditable(false)
 	p.connect(b)
 	p.docs.Wire(p.opts.Notify)
 	p.wired = true
-	p.docs.Explorer().OnClick = p.explorerClicked
+	fe := p.docs.Explorer()
+	press := fe.OnMouseDown
+	fe.OnMouseDown = func(ev *core.MouseEvent) {
+		p.explorerPressed(ev) // before the rows move
+		press(ev)
+	}
+	fe.OnClick = p.explorerClicked
 	p.wireRoutes()
 	p.sync()
 }
@@ -333,6 +349,7 @@ func (p *Page) connect(b Binding) {
 	p.settled, p.saving = nil, map[string]int{}
 	p.timers, p.moves, p.waiting, p.bringing = nil, nil, nil, false
 	p.people, p.askMe = map[string]string{}, false
+	p.left = map[place]int{}
 	p.docs.DropReviews()
 	p.closeReviews()
 	p.useRef("")
@@ -420,6 +437,7 @@ func (p *Page) applyMode() {
 		p.docs.UseCollab(nil, nil)
 	}
 	p.docs.SetEditable(on)
+	p.docs.SetTabs(!p.reads())
 	p.docs.SetCommenting(p.ref != "" && p.accessIn && p.accessErr == nil)
 }
 
@@ -483,21 +501,28 @@ func (p *Page) markRow() {
 	if p.active == "" || fe == nil || len(fe.SelectedNodes()) > 1 {
 		return
 	}
-	// A page in several guides has several rows: the one that was clicked stays.
-	for _, n := range append(slices.Clone(fe.SelectedNodes()), fe.VisibleNodes()...) {
-		e, ok := fe.EntryForNode(n)
-		if !ok {
-			continue
-		}
-		if page, ok := p.wiki.RowPage(e, p.ref); ok && page == p.active {
-			if !fe.IsSelected(n) {
-				fe.ClearSelection()
-				fe.Tree.Select(n)
-			}
-			return
-		}
+	n := p.pageRow()
+	if n != nil && fe.IsSelected(n) {
+		return
 	}
 	fe.ClearSelection()
+	if n != nil {
+		fe.Tree.Select(n)
+	}
+}
+
+// pageRow is a row that shows and opens the page in front, nil when none does. A page in
+// several guides has several rows: the one that was clicked comes first.
+func (p *Page) pageRow() *inputs.TreeNode {
+	fe := p.docs.Explorer()
+	for _, n := range append(slices.Clone(fe.SelectedNodes()), fe.VisibleNodes()...) {
+		if e, ok := fe.EntryForNode(n); ok {
+			if page, ok := p.wiki.RowPage(e, p.ref); ok && page == p.active {
+				return n
+			}
+		}
+	}
+	return nil
 }
 
 // refresh reads everything again: after a reconnect, and on request.
@@ -611,8 +636,17 @@ func (p *Page) openHome() {
 	})
 }
 
+// OpenHome goes to the wiki's front page, in the draft shown if there is one.
+func (p *Page) OpenHome() { p.OpenHref("/") }
+
 // openPath opens a page in a tab, at a heading when anchor names one.
 func (p *Page) openPath(pagePath, anchor string) {
+	p.leavePage()
+	p.returning = false
+	p.show(pagePath, anchor)
+}
+
+func (p *Page) show(pagePath, anchor string) {
 	p.missing = nil
 	if p.docs.EditorAt(pagePath) == nil {
 		p.opening = opening{pagePath, anchor}
@@ -622,7 +656,7 @@ func (p *Page) openPath(pagePath, anchor string) {
 	}
 	p.wanted = pagePath
 	p.docs.OpenPath(pagePath)
-	p.docs.ScrollTo(pagePath, anchor)
+	p.scrollTo(anchor)
 	p.addressChanged(pagePath, anchor)
 	p.sync()
 }
@@ -636,7 +670,8 @@ func (p *Page) activeChanged(pagePath string) {
 			return
 		}
 	}
-	p.active = pagePath
+	p.leavePage()
+	p.active, p.revealed = pagePath, false
 	p.markRow()
 	ed := p.docs.EditorAt(pagePath)
 	p.bar.follow(ed, p.schema)
@@ -647,7 +682,7 @@ func (p *Page) activeChanged(pagePath string) {
 			anchor = p.opening.anchor
 			p.opening = opening{}
 		}
-		p.docs.ScrollTo(pagePath, anchor)
+		p.scrollTo(anchor)
 		p.addressChanged(pagePath, anchor)
 		p.goToSuggestion()
 		p.lookAgain(pagePath)
@@ -715,19 +750,28 @@ func lastWords(pagePath string) string {
 	return strings.ToUpper(string(r[:1])) + string(r[1:])
 }
 
-// explorerClicked opens the page of the explorer row that was clicked: a file,
-// or a folder's own page. The explorer opens and closes the folder itself, on
-// the press, and a click that selects several rows opens none.
-func (p *Page) explorerClicked(ev *core.MouseEvent) {
+// explorerPressed notes the page of the explorer row that is pressed: a file, or a
+// folder's own page. The explorer opens and closes the folder itself, on the press,
+// which can put another row under the pointer before the click is done. A click that
+// selects several rows opens none, nor does one on a caret that only folds.
+func (p *Page) explorerPressed(ev *core.MouseEvent) {
+	p.pressed = ""
 	fe := p.docs.Explorer()
 	i, rows := fe.RowAt(ev.Pos), fe.VisibleNodes()
-	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) {
+	if ev.Button != core.MouseButtonLeft || ev.Modifiers != 0 || i < 0 || i >= len(rows) ||
+		fe.CaretFolds && fe.CaretAt(ev.Pos) != nil {
 		return
 	}
 	if e, ok := fe.EntryForNode(rows[i]); ok {
-		if page, ok := p.wiki.RowPage(e, p.ref); ok {
-			p.openPath(page, "")
-		}
+		p.pressed, _ = p.wiki.RowPage(e, p.ref)
+	}
+}
+
+// explorerClicked opens the page of the row that was pressed.
+func (p *Page) explorerClicked(*core.MouseEvent) {
+	if page := p.pressed; page != "" {
+		p.pressed = ""
+		p.openPath(page, "")
 	}
 }
 
@@ -742,6 +786,9 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries
+	if p.opts.ConfigureExplorer != nil {
+		p.opts.ConfigureExplorer(fe)
+	}
 }
 
 // followLink opens a link followed in the page at from: another page in a tab,
@@ -830,6 +877,7 @@ func (p *Page) poll() {
 			}
 		}
 	}
+	p.reveal()
 	if p.ref != "" && p.bar != nil && p.bar.pill.Errors() != p.errorsShown {
 		p.sync() // errorsText
 	}

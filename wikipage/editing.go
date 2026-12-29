@@ -27,6 +27,9 @@ func (p *Page) configureEditor(m docpage.MarkdownSetup) {
 	m.Editor.OnClipboardImage = clipboard.GetClipboardImage
 	m.Editor.OnInsertImage = func(data []byte, ext string) (string, error) { return p.insertImage(file, m.Editor, data, ext) }
 	m.Editor.ImageDialogHost = imageHost{p, file}
+	if p.opts.ConfigureMarkdown != nil {
+		defer p.opts.ConfigureMarkdown(m) // last, with the settings below too
+	}
 	if !p.canEdit() {
 		return // a reader sees the page, not its settings
 	}

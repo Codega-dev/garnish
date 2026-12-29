@@ -39,8 +39,8 @@ co-editing relay, and tells by `Retarget` whether a new token is the same person
 the server says the same when asked who it is). The host then has the person sign in;
 their text waits in the tabs. `Update` runs once a frame.
 
-`Find` opens the page's own search by title and address, for a search field of the
-host.
+A host with a header of its own leads into the page with `Find`, the search by title and
+address, `OpenHome` for the front page and `OpenDrafts` for the list of drafts.
 
 ## What the host supplies
 
@@ -53,6 +53,9 @@ host.
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
+| `AsSite` | published pages are read as on a web site ([As a web site](#as-a-web-site)) | the bar and the tabs of a draft |
+| `ConfigureExplorer`, `ConfigureMarkdown` | the look of the list of pages and of a page's editor ([Its look](#its-look)) | garnish's own |
+| `Labels` | the words above the list, on its first row and where no page is open | Pages, Home, a hint |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
 their id. With no id comments cannot be written, and nobody else's is used. The
@@ -65,6 +68,43 @@ plugin is from before it sent names) is shown as Somebody.
 A host that learns only from the server whether there is a chat calls `OfferChat`, with
 nil to take it away. The panel is dropped, and its conversation with it, when another
 person is bound.
+
+## As a web site
+
+An application whose people read more than they write sets `Options.AsSite`. Published
+pages are then read as on a web site:
+
+- one page at a time, without tabs: a page that opens takes the place of the last one;
+- above it buttons for PDF, History and Edit, and for people who may edit the page's
+  owner, which is `owner` in its settings. PDF asks which is meant when the page is in a
+  guide. On a phone Edit stays, and the ⋮ menu has the other two;
+- no choice of drafts, no state and no problems of the page: those are for who edits.
+
+A draft has the bar and the tabs described below. The option says which controls show and
+no more; colours, corners and distances are the theme's.
+
+## Its look
+
+Colours, corners and type come from the application's theme. For what differs beyond that
+the application registers a variant of the widget and applies it in the hook:
+
+```go
+catalog.RegisterVariant(catalog.Variant{Base: "FileExplorer", Name: "Page menu",
+    FieldOverrides: []catalog.FieldOverride{
+        {Field: "HideIcons", Value: true},  // every row is a page
+        {Field: "CaretFolds", Value: true}, // a click on a name opens its page and never folds
+    }})
+
+opts.ConfigureExplorer = func(fe *files.FileExplorer) {
+    _ = catalog.ApplyVariant(fe, "FileExplorer", "Page menu")
+}
+opts.ConfigureMarkdown = func(m docpage.MarkdownSetup) {
+    m.Editor.SetVariant(theme.EditorPage) // the text fills the pane, without mat and frame
+}
+```
+
+The hooks run each time the list is bound and for each page that opens, after the page's
+own settings. They are for the look: what the page has set on the widgets must stay.
 
 ## On a phone
 
@@ -132,7 +172,13 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
-The explorer marks the row of the page in front. Times show in the person's own zone,
+Back and Forward show a page from where it was left. A link starts at the top of the page,
+or at the heading it names.
+
+The explorer marks the row of the page in front. When a page comes to the front by a
+link, an address or a search, the folders down to its row open and the list scrolls to
+it. That happens once for each page, so a folder that somebody closes stays closed. A folder that has only its own page
+lists nothing, so its row has no caret. Times show in the person's own zone,
 and the page history names who saved each version.
 
 What a person may do comes from `wiki.access`. Until it answers, and when it

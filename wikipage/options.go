@@ -3,7 +3,9 @@ package wikipage
 import (
 	"example.com/garnish/app/collab"
 	"example.com/garnish/app/notify"
+	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/nav"
 )
 
@@ -51,6 +53,20 @@ type Options struct {
 	// SaveFile stores a file the person asked for. Nil asks where to save it on
 	// the desktop and downloads it in the browser.
 	SaveFile func(name string, data []byte, done func(error))
+	// AsSite has published pages read as on a web site, for an application whose people
+	// read more than they write: one page at a time, without tabs, and above it buttons
+	// for its PDF, its history and Edit, with the page's owner (from its settings) for
+	// people who may edit. What belongs to a draft, its name, its state and the problems
+	// of a page, shows once a draft is open, and so do the tabs. Set it before Wire.
+	AsSite bool
+	// ConfigureExplorer and ConfigureMarkdown are docpage's hooks. They run after the
+	// page's own, for the look of the list of pages and of a page's editor: a host
+	// applies a variant there (catalog.ApplyVariant). What the page has set to work with
+	// the wiki must stay.
+	ConfigureExplorer func(*files.FileExplorer)
+	ConfigureMarkdown func(docpage.MarkdownSetup)
+	// Labels are words of the page, as docpage has them. An empty one keeps the wiki's.
+	Labels docpage.Labels
 }
 
 // ServedView is a mounted screen: its widget, which SetRow fills.

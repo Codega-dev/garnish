@@ -1366,6 +1366,8 @@ func resolveEditorStylesStylePtr(v *theme.EditorStyles, segs []stylePathSegment)
 		return nil, false
 	case "LinkText":
 		return nil, false
+	case "LinkUnderlineOnHover":
+		return nil, false
 	case "StrikethroughText":
 		return nil, false
 	case "BlockquoteBar":

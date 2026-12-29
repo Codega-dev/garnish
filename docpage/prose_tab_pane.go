@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -15,7 +16,8 @@ import (
 // (markdown, .docx): a formatting toolbar above a recessed canvas that
 // carries the document as a paper sheet, with a fixed-width comment
 // margin beside it. A front-matter panel sits above the sheet, hidden and
-// unbound until a host asks for it. The static shape (toolbar, canvas, panel,
+// unbound until a host asks for it. An editor with the theme.EditorPage variant
+// has the pane to itself, without canvas or sheet. The static shape (toolbar, canvas, panel,
 // editor, comments)
 // is declared in prose_tab_pane.glimmer.go Build(); every child id
 // derives from the card's id (<id>-toolbar, <id>-row, <id>-canvas,
@@ -60,6 +62,16 @@ func NewProseTabPane(id string) *ProseTabPane {
 	return p
 }
 
+// fillWithPage lets the document be the pane, for an editor whose variant is
+// theme.EditorPage: that surface has no frame and a margin of its own, so the mat
+// around a paper sheet would be a second one.
+func (p *ProseTabPane) fillWithPage() {
+	canvas := core.FindByID(p, p.ID()+"-canvas").(*inputs.Container)
+	canvas.SetStyle(nil)
+	_ = catalog.ApplyVariant(canvas, "Container", "Plain")
+	canvas.Fill = theme.ColorValue{}
+}
+
 // fitCanvas has the canvas scroll while the open front-matter panel leaves the
 // document less height than it can be shown in; its foot would be cut off. The rest
 // of the time only the document scrolls.
@@ -68,8 +80,8 @@ func (p *ProseTabPane) fitCanvas() {
 	meta, doc := p.Meta(), p.Editor()
 	want := inputs.OverflowDefault
 	if meta.IsVisible() && doc.IsVisible() {
-		pad := 2 * theme.Active().Tokens.Space(theme.InsetUnitLg)
-		if room := canvas.Bounds().H; room > 0 && meta.Bounds().H+doc.Hints.Min.H+pad > room {
+		pad := canvas.EffectivePadding()
+		if room := canvas.Bounds().H; room > 0 && meta.Bounds().H+doc.Hints.Min.H+pad.Top+pad.Bottom > room {
 			want = inputs.OverflowAuto
 		}
 	}

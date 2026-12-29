@@ -184,6 +184,12 @@ func (p *Page) mount(kind, slot string, own func(map[string]func()) ServedView, 
 	return v
 }
 
+// OpenDrafts shows the wiki's drafts, as "Drafts…" in the page's menu does.
+func (p *Page) OpenDrafts() {
+	p.start()
+	p.openDrafts()
+}
+
 // openDrafts lists the drafts beside the details of the one picked.
 func (p *Page) openDrafts() {
 	p.review.draft = p.ref

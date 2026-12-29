@@ -2,6 +2,7 @@ package wikipage
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"net/http"
 	"slices"
@@ -539,15 +540,26 @@ func TestTheExplorerFollowsThePage(t *testing.T) {
 		return out
 	}
 	r.page("/guides/tools.md")
-	r.until("no row, while the folder is closed", func() bool { return marked() == "" })
-	for _, n := range fe.VisibleNodes() {
-		if n.Label == "Guides" {
-			fe.Tree.ToggleExpand(n)
-		}
-	}
-	r.until("its row", func() bool { return marked() == "Tools" })
+	r.until("its row, in a folder that opens for it", func() bool { return marked() == "Tools" })
 	r.page("/about.md")
 	r.until("the other's row", func() bool { return marked() == "About us" })
 	r.draft("d1")
 	r.until("the row in the draft", func() bool { return marked() == "About us" })
+}
+
+// The list gets shorter as a click closes a folder at its end, so another row comes
+// under the pointer. The click is for the one that was pressed.
+func TestAClickOpensThePageOfTheRowThatWasPressed(t *testing.T) {
+	pages := site()
+	for i := range 60 {
+		pages[fmt.Sprintf("berth-%02d.md", i)] = doc(fmt.Sprintf("Berth %02d", i), "Free.")
+	}
+	r := open(t, setup{pages: pages})
+	r.showing("/_index.md")
+	r.expand("Guides")
+	fe := r.p.docs.Explorer()
+	r.until("the folder's pages", func() bool { return strings.HasSuffix(r.listed(), "Guides/ Setup guide Tools") })
+	fe.SetScrollOffset(0, 1<<20)
+	r.row(fe.Tree, "Guides")
+	r.showing("/guides/_index.md")
 }

@@ -404,6 +404,13 @@ func (w *WikiFS) listing(t *wikiTree, ref files.Ref, dir string) ([]files.FileEn
 	} else if l != nil {
 		entries = append(entries, t.shown(dir)...)
 	}
+	for i, e := range entries {
+		sub := t.dirs[e.Path]
+		made := slices.ContainsFunc(w.folders[ref], func(f string) bool { return strings.HasPrefix(f, dirPrefix(e.Path)) })
+		if e.IsDir && sub != nil && !made {
+			entries[i].Empty = len(sub.entries) == 0 || ref == "" && len(t.shown(e.Path)) == 0
+		}
+	}
 	if dir == "/" {
 		dir = t.home() // where what is made in it goes
 	}

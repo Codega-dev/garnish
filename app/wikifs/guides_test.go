@@ -2,6 +2,7 @@ package wikifs
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,6 +77,19 @@ func TestTheRowsOfGuides(t *testing.T) {
 		if got := w.RowFolder(row, "d1"); got != folder {
 			t.Errorf("a page made in %s goes to %s, not %s", row, got, folder)
 		}
+	}
+
+	// The rows to open for a page's own to show: the first of several.
+	for page, want := range map[string][]string{
+		"/crew.md": {"/"}, "/deck/ropes.md": {"/", es[0].Path},
+		"/deck/tides.md": {"/", es[1].Path, rows(es[1].Path)[0].Path}, "/none.md": nil,
+	} {
+		if got := w.RowsTo(page, "d1"); !slices.Equal(got, want) {
+			t.Errorf("the rows down to %s are %q, want %q", page, got, want)
+		}
+	}
+	if got := w.RowsTo("/crew.md", "d2"); got != nil {
+		t.Errorf("the rows of a draft that is not loaded: %q", got)
 	}
 
 	// What a move of a folder takes along is asked of the folders.
