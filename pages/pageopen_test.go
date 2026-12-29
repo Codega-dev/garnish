@@ -579,6 +579,54 @@ func TestClipsChildrenUsesEffectiveOverflow(t *testing.T) {
 	}
 }
 
+// TestTreeClipExcuseIsPerAxis: a default Tree scrolls sideways but, with no
+// height bound, not vertically, so rows laid past its bottom edge are a
+// vertical containment violation; giving it a vertical stretch weight makes
+// it scroll vertically too and excuses the same rows.
+func TestTreeClipExcuseIsPerAxis(t *testing.T) {
+	build := func(stretchV int) *inputs.Tree {
+		tt := inputs.NewTree("per-axis-tree")
+		tt.SetColumns([]inputs.TreeColumn{{Title: "Name"}, {Title: "State"}})
+		tt.HideRoot = true
+		tt.SuppressHierarchy = true
+		tt.CellFor = func(n *inputs.TreeNode, col int) core.Widget {
+			return inputs.NewLabel(n.Label, n.Label)
+		}
+		items := make([]inputs.Row, 0, 50)
+		for i := 0; i < 50; i++ {
+			items = append(items, inputs.Row{Key: inputs.RowKey(fmt.Sprintf("row%d", i)), Label: fmt.Sprintf("row %d", i)})
+		}
+		tt.SetSource(&inputs.SliceSource[inputs.Row]{
+			Items: items,
+			Key:   func(r inputs.Row) inputs.RowKey { return r.Key },
+			Row:   func(r inputs.Row) inputs.Row { return r },
+		})
+		tt.Refresh()
+		if stretchV > 0 {
+			tt.SetStretch(0, stretchV)
+		}
+		unmountAtEnd(t, tt)
+		tt.Layout(render.Rect{X: 0, Y: 0, W: 400, H: 200})
+		return tt
+	}
+
+	unbounded := build(0)
+	if !unbounded.ScrollsX() || unbounded.ScrollsY() {
+		t.Fatalf("premise: default Tree ScrollsX=%v ScrollsY=%v, want true/false", unbounded.ScrollsX(), unbounded.ScrollsY())
+	}
+	if v := containmentViolations(unbounded); len(v) == 0 {
+		t.Errorf("a content-sized Tree with rows past its bottom edge was not reported; bounds %+v children %d", unbounded.Bounds(), len(unbounded.Children()))
+	}
+
+	stretched := build(1)
+	if !stretched.ScrollsY() {
+		t.Fatal("premise: a Tree with a vertical stretch weight must ScrollsY")
+	}
+	if v := containmentViolations(stretched); len(v) != 0 {
+		t.Errorf("a vertically scrolling Tree must excuse rows past its bottom edge, got %v", v)
+	}
+}
+
 // containmentViolations lists every place a visible child is laid out past its
 // parent's edge — content the user cannot see or click.
 //
@@ -598,16 +646,27 @@ func containmentViolations(root core.Widget) []string {
 	var walk func(w core.Widget)
 	walk = func(w core.Widget) {
 		pb := w.Bounds()
+		// A Tree excuses an escape only on an axis it scrolls: sideways
+		// escapes need ScrollsX, top/bottom escapes need ScrollsY. Every
+		// other parent is excused wholesale by clipsChildren.
+		tree, isTree := w.(*inputs.Tree)
 		checkChildren := w.Base().IsVisible() && pb.W > 0 && pb.H > 0 &&
-			!strings.HasPrefix(w.ID(), graphNodeFramePrefix) && !clipsChildren(w)
+			!strings.HasPrefix(w.ID(), graphNodeFramePrefix) &&
+			(isTree || !clipsChildren(w))
 		for _, c := range w.Children() {
 			if c == nil {
 				continue
 			}
 			cb := c.Bounds()
 			if checkChildren && c.Base().IsVisible() && cb.W > 0 && cb.H > 0 {
-				if cb.X < pb.X || cb.Y < pb.Y ||
-					cb.X+cb.W > pb.X+pb.W || cb.Y+cb.H > pb.Y+pb.H {
+				escapesX := cb.X < pb.X || cb.X+cb.W > pb.X+pb.W
+				escapesY := cb.Y < pb.Y || cb.Y+cb.H > pb.Y+pb.H
+				escapes := escapesX || escapesY
+				if isTree {
+					escapes = (escapesX && !tree.ScrollsX()) ||
+						(escapesY && !tree.ScrollsY())
+				}
+				if escapes {
 					out = append(out, fmt.Sprintf("%q %+v escapes parent %q %+v",
 						c.ID(), cb, w.ID(), pb))
 				}
@@ -640,8 +699,6 @@ func clipsChildren(w core.Widget) bool {
 		// above misses it. Same self-scrolling contract — content taller
 		// than the panel is reachable by wheel, not clipped.
 		return c.Container.EffectiveOverflowX() != inputs.OverflowVisible || c.Container.EffectiveOverflowY() != inputs.OverflowVisible
-	case *inputs.Tree:
-		return c.ScrollsX() || c.ScrollsY()
 	case *files.FileExplorer:
 		// A Tree embedder with the same self-scrolling contract: it drives
 		// ScrollY itself under the OverflowVisible model (see Tree's Overflow

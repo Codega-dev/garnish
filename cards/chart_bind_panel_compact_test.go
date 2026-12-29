@@ -57,6 +57,13 @@ func chartPanel(t *testing.T) (*cards.ChartBindPanel, **models.Dataset) {
 // live channel rows, and no containment escapes for seeded and zero-env
 // builds.
 func TestChartBindPanel_CompactFitsAt700(t *testing.T) {
+	// The 700px bound is measured with no theme set (the pristine
+	// state): a sibling test that sets a real theme leaves Tree row
+	// heights at that theme's type scale, and the bound then reads 701
+	// for the same panel. Pin the unset theme here.
+	prev := theme.Active()
+	theme.SetTheme(&theme.Theme{})
+	t.Cleanup(func() { theme.SetTheme(prev) })
 	p, dsp := chartPanel(t)
 	spec := (*dsp).Series
 	if spec == nil {
