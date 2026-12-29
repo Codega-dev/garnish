@@ -41,6 +41,8 @@ their text waits in the tabs. `Update` runs once a frame.
 
 A host with a header of its own leads into the page with `Find`, the search by title and
 address, `OpenHome` for the front page and `OpenDrafts` for the list of drafts.
+`DraftsShown` says whether that list is what shows, for a link in the header that marks
+where the person is.
 
 ## What the host supplies
 
@@ -111,8 +113,8 @@ own settings. They are for the look: what the page has set on the widgets must s
 In a window narrower than `core.BreakpointSm` one part of the page shows at a time
 (see [docpage](docpage.md)), and:
 
-- the dialogs take the width there is, and Drafts and Page history have their list above
-  the rest;
+- the dialogs take the width there is, and Page history has its list above the rest;
+- a row of the list of drafts says its errors in words, and its name is what opens it;
 - the choice of languages is a picture without a name, and beside Publish it is in the ⋮
   menu;
 - the state of the draft and the problems of the page are in a row below the bar;
@@ -172,6 +174,19 @@ Changing the draft changes the explorer, every read, every write and the
 co-editing channel in one place (`Page.useRef`), after the question about unsaved
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
+
+"Drafts…" lists the open drafts in the place of the pages (`drafts_list.go`), with a row
+for each: its name, who made it and when, a chip with its errors, and what else stands
+between it and its publication. The name or the pencil opens a draft, at a page it changes:
+the one that was in front if it is one of them, else the first. Publish and Discard ask
+first and stay in the list. A publication that is refused leads to the page, whose bar has
+the reasons. The arrow opens the details in the row: when the draft last changed, its pages and its
+comments, or the plugin's own screen where the host draws those (without the name and the
+buttons, which the row has). The server checks the draft for them, so they are read when
+asked for. A row has the buttons its reader may use.
+
+The pages stay open behind the list, with their unsaved text: opening another draft asks
+about it, as anywhere, and the button beside the title leads back to them.
 
 Back and Forward show a page from where it was left. A link starts at the top of the page,
 or at the heading it names.
@@ -303,7 +318,8 @@ text that is not saved, and when the server cannot make one.
 `?draft=<id>` before it. `Routes.Prefix` puts them under a part of their own
 (`#/wiki/…`) through the application's router, and leaves every other address
 alone; while another page of the application is in front, the address stays that
-page's. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
+page's. The list of drafts is `#/?view=drafts` (`#/wiki/?view=drafts`): a "?" in the name
+of a page is escaped, so none can have that address. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
 way. An address that leads nowhere says so, and offers to find or create a page.
 
 ## Signing

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,7 +65,7 @@ func (p *Page) loadDrafts() {
 			}
 			p.checkDraft()
 		}
-		p.reviewDrafts()
+		p.syncDrafts()
 		p.sync()
 	})
 }
@@ -119,23 +120,35 @@ func (p *Page) checkDraft() {
 // unsaved text. The page in front stays in front where that draft has it.
 func (p *Page) OpenDraft(ref files.Ref) {
 	if ref == p.ref {
+		if p.listing {
+			p.closeDrafts()
+		}
 		p.sync()
 		return
 	}
-	p.guard(func() { p.showRef(ref) }, p.sync)
+	p.guard(func() {
+		p.uncover()
+		p.showRef(ref)
+	}, p.sync)
 }
 
-func (p *Page) showRef(ref files.Ref) {
-	active := p.active
+// showRef shows a draft, or with "" the published pages, at one of the pages wanted: the
+// one in front when it is wanted or none is, else the first. Without any it shows the
+// front page.
+func (p *Page) showRef(ref files.Ref, wanted ...string) {
+	want := append(slices.Clone(wanted), p.active)
+	if slices.Contains(wanted, p.active) {
+		want = []string{p.active}
+	}
 	p.useRef(ref)
 	p.checkDraft()
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref || p.active != "" || p.opening.path != "" {
 			return
 		}
-		for _, pg := range pages {
-			if pg.Path == active {
-				p.openPath(active, "")
+		for _, w := range want {
+			if slices.ContainsFunc(pages, func(pg wikifs.Page) bool { return pg.Path == w }) {
+				p.openPath(w, "")
 				return
 			}
 		}
@@ -250,12 +263,14 @@ func (p *Page) sendPublish(ref files.Ref) {
 			p.finished(ref)
 			p.opts.Notify.Success(draftTopic+string(ref), "Published “"+name+"”")
 			if r.Unrecorded {
+				p.uncoverBar()
 				p.general = &notice{severity: inputs.NoticeWarning, text: "“" + name + "” is published, but the record of its signatures is not finished. Publish it again to finish the record. " + r.Message}
 				p.sync()
 			}
 			return
 		}
 		p.closeReviews()
+		p.uncoverBar()
 		if err == nil && r.Status == wikifs.StatusUnresolved && len(r.Suggestions) > 0 && !p.unsavedText() {
 			p.firstSuggestion(ref, r.Suggestions[0].Path)
 		}
@@ -324,10 +339,12 @@ func (p *Page) refusedPublish(ref files.Ref, r wikifs.PublishResult, err error) 
 func (p *Page) opener(ref files.Ref, pagePath string) func() {
 	return func() {
 		if p.ref == ref {
+			p.uncover()
 			p.openPath(pagePath, "")
 			return
 		}
 		p.guard(func() {
+			p.uncover()
 			p.useRef(ref)
 			p.openPath(pagePath, "")
 		}, nil)

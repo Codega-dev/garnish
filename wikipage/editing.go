@@ -204,6 +204,7 @@ func (p *Page) createPage() {
 			ok.SetEnabled(true)
 			p.savedPages(heard)
 			p.closeNew()
+			p.uncover()
 			p.openPath(file, "")
 		})
 	})

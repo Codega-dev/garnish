@@ -29,7 +29,7 @@ func TestAddresses(t *testing.T) {
 		if c.prefix != "" {
 			continue // the router takes the prefix off
 		}
-		if pl := parsePlace(strings.TrimPrefix(got, "#"), false); pl != (place{files.Ref(c.ref), c.href, c.anchor}) {
+		if pl := parsePlace(strings.TrimPrefix(got, "#"), false); pl != (place{ref: files.Ref(c.ref), href: c.href, anchor: c.anchor}) {
 			t.Errorf("parsePlace(%q) = %+v", got, pl)
 		}
 	}

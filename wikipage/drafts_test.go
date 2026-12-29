@@ -232,31 +232,6 @@ func TestADraftThatIsGone(t *testing.T) {
 	contains(t, "text", r.ed().Source(), "mine ")
 }
 
-func TestDraftsDialog(t *testing.T) {
-	r := open(t, setup{srv: func(s *wikifake.Server) {
-		s.Pages["d1"]["about.md"] = doc("About us", "Changed.")
-		s.Drafts["d1"].Comments = "2026-12-21 ada: please look"
-		s.Pages["d2"] = map[string]string{}
-		s.Drafts["d2"] = &wikifake.Draft{Name: "Second", Creator: "bob@example.com", CreatorName: "Bob Hale", Errors: 1}
-	}})
-	r.until("the drafts", func() bool { return r.p.draftsIn })
-	r.menu("Drafts…")
-	r.until("the details", func() bool { return r.p.review.draftView != nil && r.text("wiki-drafts-name") == "My draft" })
-	contains(t, "pages", r.text("wiki-drafts-pages"), "About us")
-	contains(t, "comments", r.text("wiki-drafts-comments"), "please look")
-	contains(t, "people", r.text("wiki-drafts-who"), "ada@example.com", "2026-12-20 09:30")
-	r.row(r.widget("wiki-drafts-list").(*inputs.Tree), "Second")
-	r.until("the other draft", func() bool { return r.text("wiki-drafts-name") == "Second" })
-	contains(t, "note", r.text("wiki-drafts-note"), "1 error")
-	if got := r.text("wiki-drafts-who"); !strings.HasPrefix(got, "Made by Bob Hale, ") || strings.Contains(got, "@") {
-		t.Errorf("who made it: %q", got)
-	}
-	r.until("its buttons", func() bool { return r.widget("wiki-drafts-discard").Bounds().W > 0 })
-	r.press("wiki-drafts-discard")
-	r.press("wiki-ask-ok")
-	r.until("it to go", func() bool { return len(r.p.drafts) == 1 })
-}
-
 func TestHistoryDialog(t *testing.T) {
 	r := open(t, setup{srv: func(s *wikifake.Server) {
 		s.History = []map[string]any{
@@ -539,11 +514,12 @@ func TestServedViews(t *testing.T) {
 		}}})
 	r.until("the drafts", func() bool { return r.p.draftsIn && r.p.active != "" })
 	r.menu("Drafts…")
+	r.inRow("d1", "wiki-draft-more")
 	r.until("the row", func() bool { return len(stub.rows) > 0 })
 	if stub.rows[0]["name"] != "My draft" || commands["draft.publish"] == nil || commands["draft.discard"] == nil {
 		t.Errorf("row %v, commands %v", stub.rows[0], commands)
 	}
-	r.press("wiki-drafts-close")
+	r.press("wiki-drafts-back")
 	r.menu("Page history…")
 	r.until("the page's own screen", func() bool { return r.p.lookup("wiki-history-message") != nil && r.visible("wiki-history-view") })
 }

@@ -390,6 +390,7 @@ func shotTable() []shot {
 		shot{name: "wikipage-missing", w: 1180, h: 760, make: wikiScene("missing", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-signatures", w: 1180, h: 760, make: wikiScene("signatures", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-drafts", w: 1180, h: 760, make: wikiScene("drafts", 1180, 760), overlay: wikipage.SceneOverlay},
+		shot{name: "wikipage-drafts-dark", dark: true, w: 1180, h: 760, make: wikiScene("drafts", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-history", w: 1180, h: 760, make: wikiScene("history", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-new-page", w: 1180, h: 760, make: wikiScene("new-page", 1180, 760), overlay: wikipage.SceneOverlay},
 		shot{name: "wikipage-edit", w: 1180, h: 760, make: wikiScene("edit", 1180, 760), overlay: wikipage.SceneOverlay},

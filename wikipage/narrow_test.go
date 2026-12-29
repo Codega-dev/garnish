@@ -122,7 +122,7 @@ func TestNarrowDialogs(t *testing.T) {
 	type look struct{ list, side render.Rect }
 	looks := func() map[string]look {
 		out := map[string]look{}
-		for name, show := range map[string]func(){"wiki-drafts": r.p.openDrafts, "wiki-history": r.p.openHistory} {
+		for name, show := range map[string]func(){"wiki-history": r.p.openHistory} {
 			show()
 			r.quiet(300 * time.Millisecond)
 			out[name] = look{r.widget(name + "-list").Bounds(), r.widget(name + "-side").Bounds()}

@@ -347,7 +347,7 @@ func (p *Page) menuItems() []menus.MenuItem {
 			items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
 		}
 	}
-	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.openDrafts})
+	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.OpenDrafts})
 	if p.ref != "" {
 		items = append(items, menus.MenuItem{Label: "Signatures…", OnClick: p.openSignatures})
 	}

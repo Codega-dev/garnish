@@ -46,7 +46,7 @@ var glimmerBuildExceptions = map[string]string{
 	"example.com/garnish/cards.PrintPreview":     "print layout whose file carries dated \"no .glimmer.go by design\" markers (2026-09-08)",
 	"example.com/garnish/pages.PrintingHelp":     "pure-Go page whose file carries dated \"no .glimmer.go by design\" markers (2026-09-08)",
 	"example.com/garnish/pages.bugShotHost":      "internal bug-shot swap/relayout host, never opened in the designer",
-	"example.com/garnish/wikipage.detail":        "base type embedded by DraftDetail, HistoryDetail and SignaturesDetail, whose Builds are in wikipage/*.glimmer.go",
+	"example.com/garnish/wikipage.detail":        "base type embedded by HistoryDetail and SignaturesDetail, whose Builds are in wikipage/*.glimmer.go",
 	"example.com/garnish/wikipage.dialogShelf":   "internal holder for the dialogs Page's glimmer Build declares; never shown",
 	"example.com/garnish/wikipage.printed":       "print-only type: BuildPrint renders text on paper, no screen composition",
 }
