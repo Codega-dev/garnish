@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/render"
@@ -58,7 +58,7 @@ func TestFiles_DoubleClickRoutingSecondFile(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 	f := New()
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	mw := newTestWindow(t, f)
 	mw.MeasureAndLayout(800, 600)
@@ -67,7 +67,7 @@ func TestFiles_DoubleClickRoutingSecondFile(t *testing.T) {
 	if fe == nil {
 		t.Fatal("explorer not found")
 	}
-	// localfs is synchronous, but give the explorer a frame to flush its
+	// diskfs is synchronous, but give the explorer a frame to flush its
 	// directory listing into visible rows, then re-layout.
 	fe.Update()
 	mw.MeasureAndLayout(800, 600)

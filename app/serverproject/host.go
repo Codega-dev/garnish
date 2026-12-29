@@ -17,13 +17,13 @@ import (
 	"time"
 
 	"example.com/garnish/app/atomicfile"
-	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/app/session"
+	"example.com/garnish/app/webdisk"
 )
 
-// Storage is where the browser keeps a person's copy: app/projectfs, or a folder in a
-// test. Its functions have the terms of projectfs. Swap and Flush may be nil on a disk.
+// Storage is where the browser keeps a person's copy: app/webdisk, or a folder in a
+// test. Its functions have the terms of webdisk. Swap and Flush may be nil on a disk.
 type Storage struct {
 	Root       string
 	Mount      func(ctx context.Context, user string) error
@@ -39,9 +39,9 @@ type Storage struct {
 
 // Browser is the storage of the browser build.
 func Browser() Storage {
-	return Storage{Root: projectfs.Root, Mount: projectfs.Mount, Unmount: projectfs.Unmount, Erase: projectfs.Erase,
-		Flush: projectfs.Flush, Swap: projectfs.Swap, SetUnsent: projectfs.SetUnsent, Persistent: projectfs.Persistent,
-		LastError: projectfs.LastError, OnStatus: projectfs.OnStatus}
+	return Storage{Root: webdisk.Root, Mount: webdisk.Mount, Unmount: webdisk.Unmount, Erase: webdisk.Erase,
+		Flush: webdisk.Flush, Swap: webdisk.Swap, SetUnsent: webdisk.SetUnsent, Persistent: webdisk.Persistent,
+		LastError: webdisk.LastError, OnStatus: webdisk.OnStatus}
 }
 
 // Config is what a Host works with. All but Watch and Tune are required.
@@ -199,7 +199,7 @@ func (h *Host) begin(ctx context.Context) (end func(), err error) {
 // Another person's copy goes first, as with SignOut and with that person's own token. It
 // blocks.
 //
-// **On error:** State.NoCopy says it too. projectfs.ErrOtherTab: another tab of this
+// **On error:** State.NoCopy says it too. webdisk.ErrOtherTab: another tab of this
 // browser has the copy; close it and call again.
 func (h *Host) SignIn(ctx context.Context, token string, who func(ctx context.Context, token string) (string, error)) error {
 	end, err := h.begin(ctx)

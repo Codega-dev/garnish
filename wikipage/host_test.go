@@ -5,15 +5,21 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"example.com/garnish/docpage"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/browser"
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/nav"
+	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // Without a token the page asks for nothing. An address that comes meanwhile
@@ -194,5 +200,80 @@ func TestAppLinksAreNotTheWikis(t *testing.T) {
 	r.quiet(20 * time.Millisecond)
 	if r.p.active != "/_index.md" || r.notice() != "" || len(opened) != 0 {
 		t.Errorf("active %q, notice %q, opened %q", r.p.active, r.notice(), opened)
+	}
+}
+
+// A host has a way to the front page and to the drafts, for its own header.
+func TestAHostOpensHomeAndDrafts(t *testing.T) {
+	r := open(t, setup{})
+	r.page("/guides/setup.md")
+	r.p.OpenHome()
+	r.showing("/_index.md")
+	r.p.OpenDrafts()
+	r.until("the drafts", func() bool { return r.p.DraftsShown() && r.draftRow("d1") != nil })
+	r.p.OpenHome()
+	r.until("the front page", func() bool { return !r.p.DraftsShown() && r.p.docs.IsVisible() })
+}
+
+// A host gives the list of pages and the editor its own look with variants, and its own
+// words. The page's own settings of both stay.
+func TestAHostChoosesTheLook(t *testing.T) {
+	const menu, sheet = "test: menu", "test: sheet"
+	catalog.RegisterVariant(catalog.Variant{Base: "FileExplorer", Name: menu, FieldOverrides: []catalog.FieldOverride{
+		{Field: "HideIcons", Value: true}, {Field: "CaretFolds", Value: true}, {Field: "IndentGuides", Value: false},
+	}})
+	catalog.RegisterVariant(catalog.Variant{Base: "Editor", Name: sheet, FieldOverrides: []catalog.FieldOverride{
+		{Field: "Variant", Value: theme.EditorPage}, {Field: "MaxContentWidth", Value: 600},
+	}})
+	t.Cleanup(func() {
+		catalog.UnregisterVariant("FileExplorer", menu)
+		catalog.UnregisterVariant("Editor", sheet)
+	})
+	r := open(t, setup{opts: Options{
+		Labels: docpage.Labels{Root: "Harbour"},
+		ConfigureExplorer: func(fe *files.FileExplorer) {
+			if err := catalog.ApplyVariant(fe, "FileExplorer", menu); err != nil {
+				t.Error(err)
+			}
+		},
+		ConfigureMarkdown: func(m docpage.MarkdownSetup) {
+			if err := catalog.ApplyVariant(m.Editor, "Editor", sheet); err != nil {
+				t.Error(err)
+			}
+		},
+	}})
+	r.showing("/_index.md")
+	if got := r.text("files-explorer-title"); got != "Pages" {
+		t.Errorf("the list is headed %q", got)
+	}
+	r.draft("d1") // which binds the list again
+	r.page("/guides/setup.md")
+	r.seen("Setup guide")
+	fe := r.p.docs.Explorer()
+	if fe.VisibleNodes()[0].Label != "Harbour" || !fe.HideIcons || fe.IndentGuides {
+		t.Errorf("the list starts with %q, icons hidden %v, guides %v", fe.VisibleNodes()[0].Label, fe.HideIcons, fe.IndentGuides)
+	}
+	if ed := r.ed(); ed.Variant() != theme.EditorPage || ed.MaxContentWidth != 600 || !ed.Editable() {
+		t.Errorf("the page is in variant %v, %d wide, editable %v", ed.Variant(), ed.MaxContentWidth, ed.Editable())
+	}
+
+	// Its caret folds a folder and opens nothing; the name opens the folder's page, and
+	// the folder.
+	row := fe.CellRect(slices.Index(fe.VisibleNodes(), r.node("Guides")), 0)
+	at := render.Point{X: row.X, Y: row.Y + row.H/2}
+	for at.X < row.Right() && fe.CaretAt(at) == nil {
+		at.X++
+	}
+	r.clickAt(at.X+1, at.Y)
+	r.quiet(50 * time.Millisecond)
+	if r.node("Guides").Expanded || r.p.active != "/guides/setup.md" {
+		t.Errorf("after a click on its caret the folder is open: %v, and %s shows", r.node("Guides").Expanded, r.p.active)
+	}
+	for range 2 {
+		r.row(fe.Tree, "Guides")
+		r.showing("/guides/_index.md")
+		if !r.node("Guides").Expanded {
+			t.Error("a click on the name closes the folder")
+		}
 	}
 }

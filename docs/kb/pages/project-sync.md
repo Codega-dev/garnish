@@ -183,7 +183,7 @@ that person chose so.
   another call waits for the server. Look at both before you delete the folder. `Status` is
   as old as the last call that ended, so it does not do for that.
 - **`Config.Stored`** waits until the disk has what was written, where that is not at once:
-  `projectfs.Flush` in the browser. It is called before every commit and at the end of
+  `webdisk.Flush` in the browser. It is called before every commit and at the end of
   every call, for 5 seconds at most.
 - **`Busy(path)`** answers true while a tab holds unsaved edits. That file is
   not replaced until the save, which is then merged.
@@ -194,7 +194,7 @@ that person chose so.
 - **`Config.Swap`** replaces a file only if it is still the one that was
   looked at. A file system that can do both in one step must supply it. In the
   browser every `os.*` call lets other goroutines run, so without it a save in
-  between two calls is lost. There it is `projectfs.Swap`.
+  between two calls is lost. There it is `webdisk.Swap`.
 - In garnish, [projects on the server](server-projects.md) does all this.
 - Calls that block run on their own goroutine, never the UI's.
 

@@ -1,10 +1,10 @@
 // Package serverproject lets the browser build open a project that is kept in the git
-// repository of the server that served the page. It joins app/projectfs, the browser's
+// repository of the server that served the page. It joins app/webdisk, the browser's
 // file system, and app/projectsync, which keeps a folder level with a draft on the
 // server: a [Host] holds the copy of the person who is signed in and the one project of
 // it that is open. Its pages (pages/server_project.go) show what [Host.State] says.
 //
-// In the browser's folder [projectfs.Root], which is one person's:
+// In the browser's folder [webdisk.Root], which is one person's:
 //
 //	projects.json      the projects this browser has had open, and the last one
 //	<key>/<folder>     a project; <key> stands for the server and the project's folder

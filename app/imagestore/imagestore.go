@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"example.com/garnish/app/projectfs"
+	"example.com/garnish/app/webdisk"
 )
 
 // Local returns an OnInsertImage function that writes image bytes to an
@@ -27,7 +27,7 @@ import (
 // directory. docPath is read lazily (a func) so a doc saved after opening
 // stores into the right place. An untitled doc (empty path) falls back to
 // a temp directory and an absolute path. In the browser both are errors for a
-// doc outside projectfs.Root: only this tab would have the image.
+// doc outside webdisk.Root: only this tab would have the image.
 func Local(docPath func() string) func(data []byte, ext string) (string, error) {
 	return func(data []byte, ext string) (string, error) {
 		if ext == "" {
@@ -36,7 +36,7 @@ func Local(docPath func() string) func(data []byte, ext string) (string, error) 
 		name := fmt.Sprintf("img-%d.%s", time.Now().UnixNano(), ext)
 
 		dp := docPath()
-		if projectfs.Supported() && !strings.HasPrefix(dp, projectfs.Root+"/") {
+		if webdisk.Supported() && !strings.HasPrefix(dp, webdisk.Root+"/") {
 			return "", errors.New("the browser has no folder for this document's images")
 		}
 		if dp == "" {

@@ -14,11 +14,11 @@ import (
 )
 
 // AccessPeople is the people-of-a-group composite on the Access page: a
-// Tree with "Members here" followed by "Reach this group from above" when
+// Tree with "Direct members" followed by "Indirect members" when
 // anyone holds a role above the selected group. Each row is a member with
-// the role chip and where the membership came from; a hand-added member
-// here can be removed after confirmation, a connection-managed member
-// shows a lock instead, and a member reaching from above has no action.
+// the role chip and where the membership came from; a hand-added direct
+// member can be removed after confirmation, a connection-managed member
+// shows a lock instead, and an indirect member has no action.
 //
 // **invariant:** a removal only lands after confirmation and a successful
 // delete; a refusal reaches the page alert and leaves the rows untouched.
@@ -210,7 +210,7 @@ func (p *AccessPeople) render(groups []access.Group, members []access.Member) {
 		k := fmt.Sprintf("row-%d", len(rows))
 		return k
 	}
-	rows = append(rows, peopleRow{key: key(), label: fmt.Sprintf("Members here (%d)", len(here)), subheader: true})
+	rows = append(rows, peopleRow{key: key(), label: fmt.Sprintf("Direct members (%d)", len(here)), subheader: true})
 	if len(here) == 0 {
 		rows = append(rows, peopleRow{key: key(), label: "Nobody holds a role here yet.", disabled: true, noDelete: true})
 	} else {
@@ -219,7 +219,7 @@ func (p *AccessPeople) render(groups []access.Group, members []access.Member) {
 		}
 	}
 	if len(above) > 0 {
-		rows = append(rows, peopleRow{key: key(), label: fmt.Sprintf("Reach this group from above (%d)", len(above)), subheader: true})
+		rows = append(rows, peopleRow{key: key(), label: fmt.Sprintf("Indirect members (%d)", len(above)), subheader: true})
 		for _, m := range above {
 			rows = append(rows, peopleRow{key: key(), label: displayName(m), detail: memberDetail(m), noDelete: true, member: m, hasMember: true, here: false})
 		}

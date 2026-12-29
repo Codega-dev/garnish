@@ -19,10 +19,10 @@ import (
 	"example.com/garnish/app/appsettings"
 	"example.com/garnish/app/heldedits"
 	"example.com/garnish/app/notify"
-	"example.com/garnish/app/projectfs"
 	"example.com/garnish/app/projectsync"
 	"example.com/garnish/app/serverproject"
 	"example.com/garnish/app/session"
+	"example.com/garnish/app/webdisk"
 	"example.com/garnish/internal/fakeomni"
 	"example.com/garnish/internal/testconfig"
 	"example.com/garnish/internal/testwait"
@@ -241,10 +241,10 @@ func (w *web) storage(root string) serverproject.Storage {
 	return serverproject.Storage{Root: root,
 		Mount: func(_ context.Context, user string) error {
 			if w.otherTab.Load() {
-				return projectfs.ErrOtherTab
+				return webdisk.ErrOtherTab
 			}
 			if w.unreadable.Load() {
-				return projectfs.ErrUnreadable
+				return webdisk.ErrUnreadable
 			}
 			w.mounted = user
 			_ = os.Remove(root)

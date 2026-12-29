@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-webapp.sh — compile the garnish designer to WebAssembly and assemble the
 # static web app (index.html + garnish.<hash>.wasm + .br + wasm_exec.js +
-# projectfs.<hash>.js + voice-capture.<hash>.js + fonts/) into an output directory.
+# webdisk.<hash>.js + voice-capture.<hash>.js + fonts/) into an output directory.
 #
 # The output is published through the omni MCP server with the `app_upload`
 # and `app_publish` tools (the signed-in session is the caller; no API key is
@@ -27,13 +27,15 @@
 # guard conformance/browser_link_test.go).
 set -euo pipefail
 
-# Budget: 100 MB (100000000 bytes), set 2026-12-25. Raise it only after
+# Budget: 110 MB (110000000 bytes), set 2026-12-28. Raise it only after
 # finding what grew. The 2026-12-24 build was 86846546 bytes; the growth
 # since was about half the Ebiten fork update, the rest mostly new features
 # and other library updates (the 2026-12-25 build was 90932081 bytes).
 # The Go 1.27 / x/tools v0.54.0 bump did not grow it: 91300352 bytes before
-# the bump, 91300328 bytes after — both inside this budget.
-SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-100000000}"
+# the bump, 91300328 bytes after. The 2026-12-28 build was 99067937 bytes, 99.1%
+# of the earlier 100 MB budget, so the owner raised it; what grew since
+# 2026-12-25 was not measured.
+SIZE_BUDGET_BYTES="${SIZE_BUDGET_BYTES:-110000000}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${1:-${REPO_ROOT}/web/dist}"
@@ -85,14 +87,14 @@ echo "==> Fingerprinted wasm: ${WASM_NAME}"
 
 # The browser's file system goes under a content-hashed name too: the server lets
 # browsers cache every .js file for a year.
-PROJECTFS_SRC="${REPO_ROOT}/web/projectfs.js"
-PROJECTFS_HASH="$(sha256sum "${PROJECTFS_SRC}" | cut -c1-12)"
-PROJECTFS_NAME="projectfs.${PROJECTFS_HASH}.js"
+WEBDISK_SRC="${REPO_ROOT}/web/webdisk.js"
+WEBDISK_HASH="$(sha256sum "${WEBDISK_SRC}" | cut -c1-12)"
+WEBDISK_NAME="webdisk.${WEBDISK_HASH}.js"
 
-echo "==> Copying wasm_exec.js, ${PROJECTFS_NAME} + index.html (pointing at ${WASM_NAME})"
+echo "==> Copying wasm_exec.js, ${WEBDISK_NAME} + index.html (pointing at ${WASM_NAME})"
 cp "${WASM_EXEC}" "${OUT_DIR}/wasm_exec.js"
-cp "${PROJECTFS_SRC}" "${OUT_DIR}/${PROJECTFS_NAME}"
-sed -e "s/garnish\.wasm/${WASM_NAME}/g" -e "s/projectfs\.js/${PROJECTFS_NAME}/g" \
+cp "${WEBDISK_SRC}" "${OUT_DIR}/${WEBDISK_NAME}"
+sed -e "s/garnish\.wasm/${WASM_NAME}/g" -e "s/webdisk\.js/${WEBDISK_NAME}/g" \
     "${REPO_ROOT}/web/index.html" > "${OUT_DIR}/index.html"
 
 # Copy the voice capture worklet under its content-hashed name, matching

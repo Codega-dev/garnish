@@ -5,8 +5,9 @@ The Access page is the group tree and the people of a group. `Access`
 strip, the group tree on the leading side, and the selected group's path
 title, reach sentence and a `TabView` ("People" / "Roles") on the other
 side. `AccessPeople` (`pages/access_people.go`, laid out by
-`pages/access_people.glimmer.go`) shows who holds a role here and who
-reaches this group from above; `AccessRoles` (`pages/access_roles.go`)
+`pages/access_people.glimmer.go`) shows the direct members holding a role
+here and the indirect members reaching this group from above;
+`AccessRoles` (`pages/access_roles.go`)
 lists the group's roles and opens `AccessRoleEditor`
 (`pages/access_role_editor.go`) for one. The reach rules, ancestor split,
 source words and the role grid (catalog, grid resolution, diff, summary)
@@ -24,14 +25,18 @@ live in `app/access` so the pages only wire them.
   out `system` unless `system` itself is selected), what a role held there
   reaches, and its people. The first group is selected when nothing is
   selected yet.
-- Read the selected group's members in two sections: "Members here (n)" and,
-  when non-empty, "Reach this group from above (n)". A member row shows the
+- Read the selected group's members in two sections: "Direct members (n)"
+  and, when non-empty, "Indirect members (n)". A direct member holds a role
+  in the group itself; an indirect member holds a role in an ancestor and
+  reaches the group through it. A member row shows the
   person (email as secondary text; a service or plugin account shows its
   kind instead), a neutral "Disabled" status chip beside the name when the
   account is disabled, the role as a small chip (warning tone for an
   exception role, with a second "Has deny rules" chip when the role
   carries deny rules), and the source ("Added by hand", `<name> sync`, or
-  "Held at <group name>" for someone reaching from above).
+  "Held at <group name>" for an indirect member). The group tree, the
+  people list and the roles list scroll inside their own box under a pinned
+  header.
 - Remove a hand-added member here after confirming the exact consequence
   ("Remove <role> from <name> in <group>? Their open sessions end and they
   sign in again."); the membership is deleted and the group reloads.
@@ -263,9 +268,9 @@ live in `app/access` so the pages only wire them.
   server's reason on the closed-until-needed alert strip. The detail side
   starts hidden until there are groups.
 - Empty: an empty server leaves the tree empty and hides the people area.
-  A group with no members here shows "Members here (0)" and "Nobody holds a
-  role here yet."; its above section appears only when someone reaches it
-  from an ancestor.
+  A group with no direct members shows "Direct members (0)" and "Nobody
+  holds a role here yet."; its indirect section appears only when someone
+  is an indirect member, holding a role in an ancestor.
 - Error: load and removal failures surface on the page's `access-alert`
   `NotificationList`; a removed membership reloads the selected group, and
   a refusal changes nothing.

@@ -16,7 +16,6 @@ import (
 	"example.com/garnish/wikipage/wikireal"
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/core"
-	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
@@ -144,6 +143,8 @@ func TestRealWikiEntry(t *testing.T) {
 		}
 	}
 	pick("Drafts…")
+	until("the list of drafts", func() bool { return visible("wiki-draft-more") != nil })
+	press("wiki-draft-more")
 	until("the plugin's drafts screen", func() bool { return visible("wiki-drafts-served") != nil })
 	until("the draft in it", func() bool {
 		l, _ := core.FindByID(w, "wiki-drafts-name").(*inputs.Label)
@@ -183,8 +184,8 @@ func TestRealWikiEntry(t *testing.T) {
 		}
 	}
 
-	// Its buttons reach the wiki's commands.
-	press("wiki-drafts-discard")
+	// The row's buttons reach the wiki's commands.
+	press("wiki-draft-discard")
 	until("the question", func() bool {
 		l, _ := core.FindByID(w, "wiki-ask-body").(*inputs.Label)
 		return l != nil && strings.Contains(l.Text, "cannot be undone")
@@ -192,7 +193,7 @@ func TestRealWikiEntry(t *testing.T) {
 	settled()
 	press("wiki-ask-cancel")
 	settled()
-	core.FindByID(w, "wiki-drafts-dialog").(*dialogs.Dialog).Close()
+	press("wiki-drafts-back")
 
 	// Signing out keeps the text, and so does the same person signing in again.
 	e = ed("/guides/setup.md")

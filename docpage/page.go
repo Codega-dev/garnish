@@ -117,6 +117,11 @@ type Page struct {
 	activePath string
 	tabsMoving bool
 	narrow     narrowState
+	// single is SetTabs(false), and stripHeight the height of the tabs that show.
+	single      bool
+	stripHeight int
+	// comebacks are the documents on their way back to where they were left.
+	comebacks map[string]*comeback
 	// opening holds paths OpenPath was given before Wire.
 	opening []string
 	// images holds each open tab's image cache, for a backend that fetches
@@ -220,6 +225,7 @@ func New() *Page {
 		p.pollReviews()
 		p.syncMargin()
 		p.fetchLateImages()
+		p.comeBack()
 	}
 	return p
 }
@@ -246,6 +252,7 @@ func (p *Page) Wire(notifyFn notify.Func) {
 	}
 	p.editorsTabs = tabs
 	p.applyLabels()
+	p.syncTabs()
 	p.alert, _ = core.FindByID(p, "file-browser-alert").(*inputs.NotificationList)
 	if p.alert != nil {
 		p.alert.Hide()
@@ -361,10 +368,11 @@ func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 	}
 	if idx, found := p.openEditors[e.Path]; found {
 		tabs.Select(idx)
+		p.closeOthers(e.Path)
 		opened(nil)
 		return
 	}
-	// Read the file through the FS (async-shaped; inline for localfs,
+	// Read the file through the FS (async-shaped; inline for diskfs,
 	// deferred for a remote FS). The tab materialises in the callback.
 	backend := p.backend
 	p.readBoth(e.Path, func(data []byte, rerr error, store ReviewStore, st ReviewState, reviewErr error) {
@@ -452,6 +460,7 @@ func (p *Page) openWith(e files.FileEntry, opened func(error)) {
 		if titleW := core.FindByID(p, "files-editors-title"); titleW != nil {
 			titleW.Base().SetVisible(false)
 		}
+		p.closeOthers(e.Path)
 		p.tabChanged()
 		opened(nil)
 	})
@@ -538,6 +547,9 @@ func (p *Page) openEditorForPath(path, src string) (core.Widget, *editors.Editor
 		WireImagePaste(ed)
 		if p.Options.ConfigureMarkdown != nil {
 			p.Options.ConfigureMarkdown(MarkdownSetup{Path: path, Flavor: &fl, Editor: ed, Meta: pane.Meta()})
+		}
+		if ed.Variant() == theme.EditorPage {
+			pane.fillWithPage()
 		}
 		ed.SetFlavor(fl)
 		ed.Reload(src)
@@ -794,7 +806,7 @@ func (p *Page) bindToolbar(tb *editors.EditorToolbar, ed *editors.Editor) {
 			ed.AcceptFocus()
 		})
 		tb.PrefixCommands = []editors.Command{
-			{Widget: picker, WidgetWidth: 220},
+			{Widget: picker, WidgetWidth: theme.Active().Tokens.Space(55)},
 			{Separator: true},
 		}
 		tb.Refresh()
@@ -1043,6 +1055,7 @@ func (p *Page) removeEditorTab(idx int) {
 		}
 	}
 	p.tabsMoving = false
+	p.syncTabs()
 	p.tabChanged()
 }
 

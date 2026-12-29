@@ -39,8 +39,10 @@ co-editing relay, and tells by `Retarget` whether a new token is the same person
 the server says the same when asked who it is). The host then has the person sign in;
 their text waits in the tabs. `Update` runs once a frame.
 
-`Find` opens the page's own search by title and address, for a search field of the
-host.
+A host with a header of its own leads into the page with `Find`, the search by title and
+address, `OpenHome` for the front page and `OpenDrafts` for the list of drafts.
+`DraftsShown` says whether that list is what shows, for a link in the header that marks
+where the person is.
 
 ## What the host supplies
 
@@ -53,6 +55,9 @@ host.
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
 | `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
+| `AsSite` | published pages are read as on a web site ([As a web site](#as-a-web-site)) | the bar and the tabs of a draft |
+| `ConfigureExplorer`, `ConfigureMarkdown` | the look of the list of pages and of a page's editor ([Its look](#its-look)) | garnish's own |
+| `Labels` | the words above the list, on its first row and where no page is open | Pages, Home, a hint |
 
 The person is always the `Viewer` of the binding: comments and co-edits carry
 their id. With no id comments cannot be written, and nobody else's is used. The
@@ -66,15 +71,53 @@ A host that learns only from the server whether there is a chat calls `OfferChat
 nil to take it away. The panel is dropped, and its conversation with it, when another
 person is bound.
 
+## As a web site
+
+An application whose people read more than they write sets `Options.AsSite`. Published
+pages are then read as on a web site:
+
+- one page at a time, without tabs: a page that opens takes the place of the last one;
+- above it buttons for PDF, History and Edit, and for people who may edit the page's
+  owner, which is `owner` in its settings. PDF asks which is meant when the page is in a
+  guide. On a phone Edit stays, and the ⋮ menu has the other two;
+- no choice of drafts, no state and no problems of the page: those are for who edits.
+
+A draft has the bar and the tabs described below. The option says which controls show and
+no more; colours, corners and distances are the theme's.
+
+## Its look
+
+Colours, corners and type come from the application's theme. For what differs beyond that
+the application registers a variant of the widget and applies it in the hook:
+
+```go
+catalog.RegisterVariant(catalog.Variant{Base: "FileExplorer", Name: "Page menu",
+    FieldOverrides: []catalog.FieldOverride{
+        {Field: "HideIcons", Value: true},  // every row is a page
+        {Field: "CaretFolds", Value: true}, // a click on a name opens its page and never folds
+    }})
+
+opts.ConfigureExplorer = func(fe *files.FileExplorer) {
+    _ = catalog.ApplyVariant(fe, "FileExplorer", "Page menu")
+}
+opts.ConfigureMarkdown = func(m docpage.MarkdownSetup) {
+    m.Editor.SetVariant(theme.EditorPage) // the text fills the pane, without mat and frame
+}
+```
+
+The hooks run each time the list is bound and for each page that opens, after the page's
+own settings. They are for the look: what the page has set on the widgets must stay.
+
 ## On a phone
 
 In a window narrower than `core.BreakpointSm` one part of the page shows at a time
 (see [docpage](docpage.md)), and:
 
-- the dialogs take the width there is, and Drafts and Page history have their list above
-  the rest;
+- the dialogs take the width there is, and Page history has its list above the rest;
+- a row of the list of drafts says its errors in words, and its name is what opens it;
 - the choice of languages is a picture without a name, and beside Publish it is in the ⋮
   menu;
+- the state of the draft and the problems of the page are in a row below the bar;
 - "Ask the wiki" is in the ⋮ menu, so that the draft's name keeps its room. The chat
   covers the page, with a button that closes it, and a link to a page closes it too.
 
@@ -132,7 +175,26 @@ co-editing channel in one place (`Page.useRef`), after the question about unsave
 text. After a publish or a discard the published pages show again and the
 draft's tabs are closed.
 
-The explorer marks the row of the page in front. Times show in the person's own zone,
+"Drafts…" lists the open drafts in the place of the pages (`drafts_list.go`), with a row
+for each: its name, who made it and when, a chip with its errors, and what else stands
+between it and its publication. The name or the pencil opens a draft, at a page it changes:
+the one that was in front if it is one of them, else the first. Publish and Discard ask
+first and stay in the list. A publication that is refused leads to the page, whose bar has
+the reasons. The arrow opens the details in the row: when the draft last changed, its pages and its
+comments, or the plugin's own screen where the host draws those (without the name and the
+buttons, which the row has). The server checks the draft for them, so they are read when
+asked for. A row has the buttons its reader may use.
+
+The pages stay open behind the list, with their unsaved text: opening another draft asks
+about it, as anywhere, and the button beside the title leads back to them.
+
+Back and Forward show a page from where it was left. A link starts at the top of the page,
+or at the heading it names.
+
+The explorer marks the row of the page in front. When a page comes to the front by a
+link, an address or a search, the folders down to its row open and the list scrolls to
+it. That happens once for each page, so a folder that somebody closes stays closed. A folder that has only its own page
+lists nothing, so its row has no caret. Times show in the person's own zone,
 and the page history names who saved each version.
 
 What a person may do comes from `wiki.access`. Until it answers, and when it
@@ -181,6 +243,8 @@ the draft.
 - An editor's changes go through `wiki.review.write`, a reader's through
   `wiki.review.comment`. A reader in a draft comments, answers, and closes or removes
   their own threads, on text they cannot change. The published pages have no margin.
+- The margin opens with the first comment or suggestion, or with the Comments button: in
+  the toolbar for an editor, in the bar for a reader.
 - A save of a page carries what changed in its review in the same `wiki.save_many`.
   With `review_error` the pages are saved and the reviews are sent until they are too.
 - A comment, answer or suggestion by somebody else reaches an open page with the
@@ -254,7 +318,8 @@ text that is not saved, and when the server cannot make one.
 `?draft=<id>` before it. `Routes.Prefix` puts them under a part of their own
 (`#/wiki/…`) through the application's router, and leaves every other address
 alone; while another page of the application is in front, the address stays that
-page's. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
+page's. The list of drafts is `#/?view=drafts` (`#/wiki/?view=drafts`): a "?" in the name
+of a page is escaped, so none can have that address. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
 way. An address that leads nowhere says so, and offers to find or create a page.
 
 ## Signing

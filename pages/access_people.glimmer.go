@@ -25,6 +25,7 @@ func (accessPeople *AccessPeople) Build() {
 	people_tree.SetColumns([]inputs.TreeColumn{inputs.TreeColumn{Title: "Person", Sizing: inputs.ColumnStretch, Resizable: true}, inputs.TreeColumn{Title: "Role", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Title: "Source", Sizing: inputs.ColumnContent, Resizable: true}, inputs.TreeColumn{Sizing: inputs.ColumnContent, HideTitle: true, CellType: "action", Align: inputs.ColumnAlignCenter}})
 	people_tree.SuppressHierarchy = true
 	people_tree.HideRoot = true
+	people_tree.OverflowY = inputs.OverflowAuto
 	people_tree.StickyHeader = true
 	people_tree.SetStretch(1, 1)
 	accessPeople.AddChild(people_tree)

@@ -175,7 +175,7 @@ Read the project README first for what garnish is; then:
   hotkey: transcribe, the pointer-mark rule, the four answer kinds,
   the designer's surface seam, and the project's chat session.
 - **[Access](pages/access.md)** — the group tree and the people of a
-  group: who holds a role here, who reaches from above, source and sync
+  group: who holds a role here, who is an indirect member, source and sync
   lock, and removing a hand-added membership.
 - **[Access requests](pages/access-requests.md)** — one list and one
   approve/deny card for human and plugin access: requesting a role or
@@ -191,7 +191,9 @@ Read the project README first for what garnish is; then:
 - **[Project sync](pages/project-sync.md)** — the git-like client behind
   projects in the browser build: base versions, drafts, merges and
   conflicts, what is held back and why, and what the app must do for it.
-- **[projectfs](pages/projectfs.md)** — the browser build's file system: which folders
+- **[File access](pages/file-access.md)** — how `files.FS`, its sources, `os`,
+  webdisk and project sync relate, and the rule for naming them.
+- **[webdisk](pages/webdisk.md)** — the browser build's file system: which folders
   there are, what is kept in IndexedDB, mounting a person's repository, and what
   happens where the browser lacks something.
 - **[Files](pages/files.md)** — the explorer and editor tabs over the omni

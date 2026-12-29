@@ -104,14 +104,15 @@ func matching(pages []wikifs.Page, query string) []wikifs.Page {
 func (p *Page) openFound(ev inputs.RowActivated) {
 	if i := indexOfKey(ev.Key); i >= 0 && i < len(p.review.found) {
 		p.dialog("wiki-find-dialog").Close()
+		p.uncover()
 		p.openPath(p.review.found[i].Path, "")
 	}
 }
 
-// reviewDialogs is what the drafts, history and signatures dialogs show.
+// reviewDialogs is what the history and signatures dialogs show.
 //
 // **invariant:** the commands of a mounted screen act on what the dialog shows
-// (draft, signs), never on what the screen says.
+// (signs), never on what the screen says.
 //
 // **invariant:** no command of the signatures runs while they are being read again: a
 // press would be about what has just changed.
@@ -122,10 +123,6 @@ type reviewDialogs struct {
 
 	served  map[string]string // the plugin's screens by kind, nil until asked
 	waiting []func()          // runs when served is in
-
-	draft     files.Ref // the draft picked in the drafts dialog
-	listed    []wikifs.Draft
-	draftView ServedView
 
 	revisions   []wikifs.Revision
 	historyView ServedView
@@ -140,7 +137,7 @@ type reviewDialogs struct {
 }
 
 func (p *Page) closeReviews() {
-	for _, id := range []string{"wiki-drafts-dialog", "wiki-history-dialog", "wiki-sign-dialog"} {
+	for _, id := range []string{"wiki-history-dialog", "wiki-sign-dialog"} {
 		p.dialog(id).Close()
 	}
 }
@@ -168,95 +165,24 @@ func (p *Page) withViews(next func()) {
 	})
 }
 
-// mount puts the screen of a kind into a slot: the plugin's, drawn by the host,
-// or wikipage's own.
-func (p *Page) mount(kind, slot string, own func(map[string]func()) ServedView, commands map[string]func()) ServedView {
-	var v ServedView
+// served is the plugin's screen of a kind, drawn by the host, nil when either has none.
+func (p *Page) served(kind string, commands map[string]func()) ServedView {
 	if src := p.review.served[kind]; src != "" && p.opts.ServedView != nil {
-		if got, err := p.opts.ServedView(kind, src, commands); err == nil && got != nil {
-			v = got
+		if v, err := p.opts.ServedView(kind, src, commands); err == nil {
+			return v
 		}
 	}
+	return nil
+}
+
+// mount puts the screen of a kind into a slot: the plugin's or wikipage's own.
+func (p *Page) mount(kind, slot string, own func(map[string]func()) ServedView, commands map[string]func()) ServedView {
+	v := p.served(kind, commands)
 	if v == nil {
 		v = own(commands)
 	}
 	stamp(p.lookup(slot).(*inputs.Container), v)
 	return v
-}
-
-// openDrafts lists the drafts beside the details of the one picked.
-func (p *Page) openDrafts() {
-	p.review.draft = p.ref
-	p.label("wiki-drafts-note", "Loading…")
-	p.reviewDrafts()
-	p.dialog("wiki-drafts-dialog").OpenIn(p)
-	p.loadDrafts()
-}
-
-func (p *Page) draftList() *inputs.Tree {
-	return p.lookup("wiki-drafts-list").(*inputs.Tree)
-}
-
-// reviewDrafts fills the list and keeps the picked draft picked.
-func (p *Page) reviewDrafts() {
-	if !p.draftsIn {
-		return
-	}
-	p.review.listed = slices.Clone(p.drafts)
-	rows, at := make([]string, len(p.review.listed)), -1
-	for i, d := range p.review.listed {
-		rows[i] = d.Name
-		if d.ID == p.review.draft {
-			at = i
-		}
-	}
-	list := p.draftList()
-	setRows(list, rows)
-	switch {
-	case p.draftsErr != nil:
-		p.label("wiki-drafts-note", "The drafts could not be listed: "+plain(p.draftsErr))
-	case len(rows) == 0:
-		p.label("wiki-drafts-note", "There are no drafts.")
-	default:
-		p.label("wiki-drafts-note", "")
-		selectRow(list, max(at, 0))
-		return
-	}
-	p.find("wiki-drafts-view").SetVisible(false)
-}
-
-func (p *Page) draftPicked(n *inputs.TreeNode) {
-	i := rowOf(p.draftList(), n)
-	if i < 0 || i >= len(p.review.listed) || !p.dialog("wiki-drafts-dialog").IsOpen() {
-		return
-	}
-	d := p.review.listed[i]
-	p.review.draft = d.ID
-	p.withViews(func() {
-		if p.review.draft != d.ID {
-			return
-		}
-		if p.review.draftView == nil {
-			p.review.draftView = p.mount("drafts", "wiki-drafts-view", newDraftDetail, map[string]func(){
-				"draft.publish": func() { p.publishDraft(p.review.draft) },
-				"draft.discard": func() { p.discard(p.review.draft) },
-			})
-		}
-		p.showButton(p.review.draftView, "wiki-drafts-publish", p.access.Publish)
-		p.showButton(p.review.draftView, "wiki-drafts-discard", p.access.Edit)
-		p.wiki.DraftDetails(d.ID, func(row map[string]any, err error) {
-			if p.review.draft != d.ID {
-				return
-			}
-			if err != nil {
-				p.label("wiki-drafts-note", "This draft could not be read: "+plain(err))
-				return
-			}
-			p.label("wiki-drafts-note", strings.Join(p.draftStatus(d), " · "))
-			p.find("wiki-drafts-view").SetVisible(true)
-			p.review.draftView.SetRow(p.draftText(row))
-		})
-	})
 }
 
 // draftText makes a draft's row readable: a screen's labels hold text.

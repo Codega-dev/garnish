@@ -7,7 +7,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -40,7 +40,7 @@ func TestFiles_DoubleClickGoFileAddsTab(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
 	f := New()
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	feW := core.FindByID(f, "files-page-explorer")
 	fe, ok := feW.(*files.FileExplorer)
@@ -105,7 +105,7 @@ func TestFiles_DocxOpenAndSaveRoundTrip(t *testing.T) {
 	}
 
 	f := New()
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	var notes []notify.Note
 	f.Wire(notify.Func(func(n notify.Note) { notes = append(notes, n) }))
 
@@ -173,7 +173,7 @@ func TestFiles_DocxLiveFenceRoundTrip(t *testing.T) {
 	}
 
 	f := New()
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 
 	_, ed, err := f.buildDocxEditorTab(docPath, data)
@@ -245,7 +245,7 @@ func TestFiles_DocxFenceSnapshotEdges(t *testing.T) {
 	}
 	docPath := filepath.Join(root, "snap.docx")
 	f := New()
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	_, ed, err := f.buildDocxEditorTab(docPath, data)
 	if err != nil {

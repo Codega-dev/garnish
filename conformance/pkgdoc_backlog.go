@@ -27,7 +27,7 @@ var pkgDocBacklog = map[string]string{
 	"app/glimmervariantsrc":   "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/imageloader":         "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/imagestore":          "pre-existing: no doc.go yet; write the invariant and delete the entry",
-	"app/localfs":             "pre-existing: no doc.go yet; write the invariant and delete the entry",
+	"app/diskfs":              "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/markdownloader":      "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/mcipresence":         "pre-existing: no doc.go yet; write the invariant and delete the entry",
 	"app/models":              "pre-existing: no doc.go yet; write the invariant and delete the entry",

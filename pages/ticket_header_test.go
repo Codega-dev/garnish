@@ -268,11 +268,11 @@ func TestTicketHeader_ShowsStateOfTicketOutsideTheList(t *testing.T) {
 	tree, _ := core.FindByID(page, "Tree1").(*inputs.Tree)
 	tree.SetRoot(&inputs.TreeNode{Expanded: true, Children: nil})
 	// The pushed queue row already set title and assignee, so wait for what
-	// only the header's own fetch brings: the state's description.
+	// only the header's own fetch brings: the record's own row.
 	pumpHeader(t, page, func() bool {
 		return headerLabel(t, page, "ticket-detail-title").Text == "Header title" &&
 			headerCombo(t, page, "ticket-detail-assignee").Value() == "u-1" &&
-			headerLabel(t, page, "ticket-detail-description").Text == "Waiting to be claimed"
+			page.headerRowFor("t-1") != nil && page.header.Row()["state"] != nil
 	})
 	if got := headerLabel(t, page, "ticket-detail-title").Text; got != "Header title" {
 		t.Fatalf("title = %q, want the fetched ticket's title", got)
@@ -282,9 +282,6 @@ func TestTicketHeader_ShowsStateOfTicketOutsideTheList(t *testing.T) {
 	}
 	if got := headerCombo(t, page, "ticket-detail-assignee").Value(); got != "u-1" {
 		t.Errorf("assignee = %q, want u-1 from the header's own record", got)
-	}
-	if got := headerLabel(t, page, "ticket-detail-description").Text; got != "Waiting to be claimed" {
-		t.Errorf("description = %q, want the state's description", got)
 	}
 }
 

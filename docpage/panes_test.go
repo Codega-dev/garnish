@@ -5,12 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/theme"
 )
 
 // TestFilesTabPanesAreDeclared checks that openEditorForPath mounts the
@@ -100,7 +101,7 @@ func TestFilesPromptHidesOnFirstOpen(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
 	f := New()
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	f.Wire(nil)
 	fe := core.FindByID(f, "files-page-explorer").(*files.FileExplorer)
 	tabs := core.FindByID(f, "files-editors-tabs").(*inputs.TabView)
@@ -206,5 +207,51 @@ func TestASmallPaneScrolls(t *testing.T) {
 	p.Meta().SetVisible(false)
 	if laidOut(p, 900, 360); canvas.ScrollsY() {
 		t.Error("the pane scrolls without the panel")
+	}
+}
+
+// A document in the editor's Page variant is the pane: no mat around it and no
+// frame. In a Field, the default, it is a sheet on the mat.
+func TestAPageFillsItsPane(t *testing.T) {
+	for _, page := range []bool{false, true} {
+		f := &Page{Options: Options{ConfigureMarkdown: func(m MarkdownSetup) {
+			if page {
+				m.Editor.SetVariant(theme.EditorPage)
+			}
+		}}}
+		view, ed := f.openEditorForPath("b.md", "Text.")
+		defer ed.Close()
+		p := unmountAtEnd(t, view.(*ProseTabPane))
+		laidOut(p, 900, 600)
+		canvas := core.FindByID(p, "editor-b.md-canvas").(*inputs.Container)
+		if got := ed.Bounds() == canvas.Bounds(); got != page {
+			t.Errorf("page %v: the document is at %v in a pane at %v", page, ed.Bounds(), canvas.Bounds())
+		}
+	}
+}
+
+// Above a document that fills its pane the front matter is a strip from side to side
+// with a line below it; above a sheet of paper it is a card, without the line.
+func TestFrontMatterAboveAPage(t *testing.T) {
+	for _, full := range []bool{true, false} {
+		p, _, _ := memPage(t, map[string]string{"/a.md": "---\ntitle: One\n---\nBody"}, Options{
+			ConfigureMarkdown: func(m MarkdownSetup) {
+				if full {
+					m.Editor.SetVariant(theme.EditorPage)
+				}
+				m.Meta.SetVisible(true)
+			},
+		})
+		p.OpenPath("/a.md")
+		pane := p.paneOf("/a.md")
+		pane.Update()
+		p.Layout(render.Rect{W: 1200, H: 700})
+		canvas := core.FindByID(p, "editor-/a.md-canvas").Base().Bounds()
+		if got := pane.Meta().Bounds().W == canvas.W; got != full {
+			t.Errorf("filling the pane %v: the front matter is %d wide of %d", full, pane.Meta().Bounds().W, canvas.W)
+		}
+		if got := visible(p, "editor-/a.md-meta-rule"); got != full {
+			t.Errorf("filling the pane %v: the line below it shows is %v", full, got)
+		}
 	}
 }

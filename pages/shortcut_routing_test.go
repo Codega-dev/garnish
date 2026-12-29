@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dispatch"
@@ -92,7 +92,7 @@ func ctrlSFocusedFileEditorSavesItself(t *testing.T, s *MainPage) {
 	if f == nil {
 		t.Fatal("files page not found in the shell")
 	}
-	f.docs.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.docs.UseFS(diskfs.New(), filepath.ToSlash(root))
 	// Open the file through the explorer's own open path, so the editor is
 	// mounted in the shell (the dispatcher drops focus on an unattached
 	// widget), built with the real OnSave (persistEditor), and registered
@@ -137,7 +137,7 @@ func saveCommandPrefersTheFocusedEditor(t *testing.T, s *MainPage) {
 	if f == nil {
 		t.Fatal("files page not found in the shell")
 	}
-	f.docs.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.docs.UseFS(diskfs.New(), filepath.ToSlash(root))
 	ed := openMountedEditor(t, s, f, filePath)
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "edited ")
@@ -229,7 +229,7 @@ func ctrlZFileEditorWithHistoryKeepsTheKey(t *testing.T, s *MainPage) {
 	if f == nil {
 		t.Fatal("files page not found in the shell")
 	}
-	f.docs.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.docs.UseFS(diskfs.New(), filepath.ToSlash(root))
 	ed := openMountedEditor(t, s, f, filePath)
 	leaf := editors.LeavesInOrder(ed.Doc)[0]
 	ed.InsertText(editors.Position{NodeID: leaf.NodeID(), Offset: 0}, "X")

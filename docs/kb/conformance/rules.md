@@ -127,6 +127,7 @@ off-spec line, and the reason travels with the code.
 | `text-contrast` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTextContrast` | listed | [page-check-gate.md](page-check-gate.md) |
 | `text-truncation` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTextTruncation` | empty | [page-check-gate.md](page-check-gate.md) |
 | `touching-buttons` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckTouchingButtons` | empty | [page-check-gate.md](page-check-gate.md) |
+| `undeclared-running` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckUndeclaredRunning` | listed | [preview-parity.md](preview-parity.md) |
 | `unbound-view` | Advisory | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckUnboundView` | listed | [page-check-gate.md](page-check-gate.md) |
 | `undrawable-text` | Blocking | page check | `garnish/pages/...`, `garnish/cards/...` | `conformance/pagecheck:CheckUndrawableText` | empty | [live-icons-and-glyphs.md](live-icons-and-glyphs.md) |
 | `unknown-color-token` | Blocking | static | `glimmer/...`, `garnish/...` | `conformance:CheckUnknownColorToken` | empty | [unknown-names.md](unknown-names.md) |

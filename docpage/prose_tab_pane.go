@@ -4,20 +4,23 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/ricochet2200/glimmer/catalog"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/prompts"
+	"github.com/ricochet2200/glimmer/render"
 	"github.com/ricochet2200/glimmer/theme"
 )
 
 // ProseTabPane is the pane card the page mounts for a prose tab
 // (markdown, .docx): a formatting toolbar above a recessed canvas that
 // carries the document as a paper sheet, with a fixed-width comment
-// margin beside it. A front-matter panel sits above the sheet, hidden and
-// unbound until a host asks for it. The static shape (toolbar, canvas, panel,
-// editor, comments)
-// is declared in prose_tab_pane.glimmer.go Build(); every child id
+// margin beside it while there are comments or somebody asks for it. A
+// front-matter panel sits above the sheet, hidden and unbound until a host asks
+// for it. An editor with the theme.EditorPage variant has the pane to itself,
+// without canvas or sheet. The static shape (toolbar, canvas, panel, editor,
+// comments) is declared in prose_tab_pane.glimmer.go Build(); every child id
 // derives from the card's id (<id>-toolbar, <id>-row, <id>-canvas,
 // <id>-meta, <id>-doc, <id>-comments). The host configures the editor (SetFlavor,
 // plus Reload where it was built from source), binds the toolbar with
@@ -35,10 +38,15 @@ type ProseTabPane struct {
 		suggesting bool
 		stale      bool
 	}
+	page bool // fillWithPage's switch
 	// narrow is what arrange did last; margin is the comments' width when they are
 	// beside the document.
 	narrow bool
 	margin int
+	// open is whether the comments are beside the document, where there is room;
+	// counted is how many there were when they were last looked at.
+	open    bool
+	counted int
 }
 
 // NewProseTabPane builds a prose tab pane: an unbound toolbar above a
@@ -56,8 +64,27 @@ func NewProseTabPane(id string) *ProseTabPane {
 	p.OnUpdate = func() {
 		p.syncSuggestions()
 		p.fitCanvas()
+		core.FindByID(p, id+"-meta-rule").Base().SetVisible(p.page && p.Meta().OwnVisible())
 	}
 	return p
+}
+
+// fillWithPage lets the document be the pane, for an editor whose variant is
+// theme.EditorPage: that surface has no frame and a margin of its own, so the mat
+// around a paper sheet would be a second one. The front matter is a strip across it
+// with a line below, no card of its own.
+func (p *ProseTabPane) fillWithPage() {
+	p.page = true
+	tok := theme.Active().Tokens
+	_ = catalog.ApplyVariant(p.Meta(), "Container", "Plain")
+	p.Meta().Fill = theme.ColorValue{Token: "SurfaceDim"}
+	p.Meta().SetShape(render.Sharp)
+	side, top := tok.Space(theme.InsetUnitMd), tok.Space(theme.GapUnitTight)
+	p.Meta().SetStyle(&render.Style{Padding: render.Box{Left: side, Top: top, Right: side, Bottom: top}})
+	canvas := core.FindByID(p, p.ID()+"-canvas").(*inputs.Container)
+	canvas.SetStyle(nil)
+	_ = catalog.ApplyVariant(canvas, "Container", "Plain")
+	canvas.Fill = theme.ColorValue{}
 }
 
 // fitCanvas has the canvas scroll while the open front-matter panel leaves the
@@ -68,8 +95,8 @@ func (p *ProseTabPane) fitCanvas() {
 	meta, doc := p.Meta(), p.Editor()
 	want := inputs.OverflowDefault
 	if meta.IsVisible() && doc.IsVisible() {
-		pad := 2 * theme.Active().Tokens.Space(theme.InsetUnitLg)
-		if room := canvas.Bounds().H; room > 0 && meta.Bounds().H+doc.Hints.Min.H+pad > room {
+		pad := canvas.EffectivePadding()
+		if room := canvas.Bounds().H; room > 0 && meta.Bounds().H+doc.Hints.Min.H+pad.Top+pad.Bottom > room {
 			want = inputs.OverflowAuto
 		}
 	}
@@ -93,6 +120,15 @@ func (p *ProseTabPane) Editor() *editors.Editor {
 func (p *ProseTabPane) Comments() *inputs.Discussion {
 	return core.FindByID(p, p.ID()+"-comments").(*inputs.Discussion)
 }
+
+// countComments hears how many comments and suggestions there are. The first one opens
+// the margin; after that it is as the person has it.
+func (p *ProseTabPane) countComments(n int) {
+	p.open = p.open || n > 0 && p.counted == 0
+	p.counted = n
+}
+
+func (p *ProseTabPane) toggleComments() { p.open = !p.open }
 
 // Meta resolves the pane's front-matter panel by id.
 func (p *ProseTabPane) Meta() *editors.MetaPanel {

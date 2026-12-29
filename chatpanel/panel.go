@@ -133,9 +133,7 @@ func (p *Panel) current() *omnichat.Service {
 	}
 	svc.SetSystem(system)
 	svc.SetMaxSteps(p.profile.MaxSteps)
-	if p.profile.Tier != "" {
-		svc.SetDefaultModel("strong")
-	}
+	svc.SetDefaultModel(chatbackend.DefaultModel())
 	svc.SetTools(chatbackend.FiledTools(chatbackend.SortedTools(p.profile.Tools(omnichat.NewToolSource(cfg), nil))))
 	svc.SetApprover(&Approver{Chat: p.chat, seq: &p.asked, says: p.says})
 	chatbackend.WatchSessionOpened(svc, func(id, title string) {

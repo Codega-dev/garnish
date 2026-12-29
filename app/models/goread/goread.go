@@ -1882,11 +1882,14 @@ func isTreeEdgeCall(method string) bool {
 }
 
 // isOpaqueSizeCall reports whether a size-setter call must be preserved
-// verbatim rather than modelled as hint ints. SetMinSize/SetMaxSize always
-// qualify (no hints path models them); SetFixedSize qualifies only when an
-// argument is not an int literal, so literal sizes keep flowing into the
-// hints the inspector reads.
+// verbatim rather than modelled as ints. SetMinSize/SetMaxSize always
+// qualify (no hints path models them); SetFixedSize and SetIconSize qualify
+// only when an argument is not an int literal, so literal sizes keep flowing
+// into the values the inspector reads.
 func isOpaqueSizeCall(name string, args []ast.Expr) bool {
+	if name == "SetIconSize" {
+		return len(args) == 1 && !isIntLitArg(args[0])
+	}
 	if len(args) != 2 {
 		return false
 	}

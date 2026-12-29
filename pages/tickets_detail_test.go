@@ -142,8 +142,8 @@ func TestTicketsDetail_OpenTaskShowsStateAndWhatItWaitsFor(t *testing.T) {
 	if state != "Open" {
 		t.Errorf("state trigger = %q, want the state's name Open", state)
 	}
-	if desc, _ := detailLabel(t, page, "ticket-detail-description"); desc != "Waiting to be claimed" {
-		t.Errorf("state description = %q, want \"Waiting to be claimed\"", desc)
+	if core.FindByID(page, "ticket-detail-description") != nil {
+		t.Error("the header still holds the state's description")
 	}
 	if !strings.Contains(waiting, "Nothing for you to do: this moves on by itself.") {
 		t.Errorf("waiting line = %q, want the no-person-move line", waiting)
@@ -201,12 +201,9 @@ func TestTicketsDetail_NeedsVerificationShowsNoWaitingLine(t *testing.T) {
 	page.selectTicket("t-verify")
 
 	settleWaiting(t, page, func(s, _ string) bool {
-		d, _ := detailLabel(t, page, "ticket-detail-description")
-		return s == "Needs Verification" && d == "A person checks the result"
+		_, _, loaded := page.ticketTransitions.Waiting("s-verify")
+		return s == "Needs Verification" && loaded
 	})
-	if desc, _ := detailLabel(t, page, "ticket-detail-description"); desc != "A person checks the result" {
-		t.Errorf("state description = %q, want \"A person checks the result\"", desc)
-	}
 	waiting, vis := detailLabel(t, page, "ticket-detail-waiting")
 	if waiting != "" || vis {
 		t.Errorf("waiting line = %q (visible=%v), want none: only a person moves this ticket", waiting, vis)

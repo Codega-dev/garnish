@@ -14,7 +14,8 @@ import (
 
 // Access is the Access page: the group tree on the leading side and, on
 // the other side, the selected group's path, what a role held there reaches
-// and the people holding roles there or reaching it from above.
+// and the direct members holding roles there and the indirect members
+// reaching it from above.
 //
 // **invariant:** the page never offers a group action it cannot read:
 // personal groups are left out, a failed load shows its reason on the

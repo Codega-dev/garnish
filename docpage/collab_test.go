@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/collab"
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 	"example.com/garnish/app/notify"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
@@ -93,7 +93,7 @@ func TestFiles_CollabAttachSaveEpoch(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(prev) })
 
 	f := New()
-	f.UseFS(localfs.New(), filepath.ToSlash(root))
+	f.UseFS(diskfs.New(), filepath.ToSlash(root))
 	relay := &fakeCollabRelay{subs: map[string][]func(collab.Event){}}
 	f.UseCollab(relay, stubCollabExec{})
 	f.Wire(nil)

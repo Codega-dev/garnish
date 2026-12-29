@@ -28,18 +28,14 @@ import (
 const modelOptionID = "model"
 
 // effectiveProfile is the profile in force — the one decision the
-// service, the picker and the placeholder all read. A profile without
-// a tier (assistant) is always in force. A profile with a tier is in
-// force only while the chat plugin's last tiers read lists that tier;
-// before any read, and whenever the read does not list it, the panel
-// runs as the assistant — so a deployment whose plugin has no strong
-// tier sees today's chat unchanged. Must run on the UI goroutine.
+// service, the picker and the placeholder all read: the configured
+// profile, or the assistant when the name is unknown. Must run on the
+// UI goroutine.
 func (p *TicketChatPanel) effectiveProfile() chatprofiles.Profile {
-	prof, ok := chatprofiles.Get(p.profile)
-	if ok && (prof.Tier == "" || chatbackend.HasTier(p.builtinTiers, prof.Tier)) {
+	if prof, ok := chatprofiles.Get(p.profile); ok {
 		return prof
 	}
-	prof, _ = chatprofiles.Get(chatprofiles.Assistant)
+	prof, _ := chatprofiles.Get(chatprofiles.Assistant)
 	return prof
 }
 
@@ -58,32 +54,19 @@ func (p *TicketChatPanel) sessionPlaceholder() string {
 }
 
 // applyModels records one models fetch: the model list for the
-// picker and the tiers that decide which profile is in force. Every
-// fetch the panel already makes lands here — before each built-in
-// turn, on first composer activity — so the decision never needs a
-// fetch of its own. A reply that changes the decision rewires the
-// unbound panel. Must run on the UI goroutine.
-func (p *TicketChatPanel) applyModels(models []inputs.ChatModel, tiers []string) {
-	before := p.effectiveProfile().Name
+// picker, in every profile. Every fetch the panel already makes lands
+// here — before each built-in turn, on first composer activity.
+// Must run on the UI goroutine.
+func (p *TicketChatPanel) applyModels(models []inputs.ChatModel) {
 	p.cachedModels = models
-	p.builtinTiers = tiers
-	if p.effectiveProfile().Tier != "" {
-		p.chat.SetModels(nil)
-	} else {
-		p.chat.SetModels(models)
-	}
-	defer p.rebuildBuiltinMenu()
-	if p.effectiveProfile().Name != before {
-		p.rewireForProfile()
-		return
-	}
+	p.chat.SetModels(models)
+	p.rebuildBuiltinMenu()
 }
 
 // rewireForProfile brings the unbound panel in line with the profile in
-// force after it changed (SetProfile, or a tiers read that added or
-// dropped the profile's tier): the placeholder and the built-in wiring.
-// Thread mode (a bound ticket) ignores the profile. Must run on the UI
-// goroutine.
+// force after it changed (SetProfile): the placeholder and the
+// built-in wiring. Thread mode (a bound ticket) ignores the profile.
+// Must run on the UI goroutine.
 func (p *TicketChatPanel) rewireForProfile() {
 	if p.TicketID() != "" {
 		return
@@ -196,11 +179,8 @@ func (p *TicketChatPanel) builtinMenuItems(sessions []omnichat.Conversation) []m
 }
 
 // modelInForce names the model the picker would send: the picker's
-// choice, or the service default for a tier profile.
+// choice.
 func (p *TicketChatPanel) modelInForce() string {
-	if p.effectiveProfile().Tier != "" {
-		return p.effectiveProfile().Tier
-	}
 	if m, _ := p.chat.ModelChoice(); m != "" {
 		return m
 	}
@@ -483,17 +463,21 @@ func (p *TicketChatPanel) fetchModelsOnce() {
 }
 
 // refreshBuiltinModelsAsync fills the model picker from omnichat.Models
-// off the UI goroutine, and reads the plugin's tiers. A test
-// listModelsFn applies synchronously.
+// off the UI goroutine. A test listModelsFn applies synchronously. A
+// failed fetch posts one system line, built from the plugin's status
+// row; the same line shows once per panel.
 func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
 	if p.TicketID() != "" {
 		return
 	}
 	if p.listModelsFn != nil {
-		models, tiers, err := p.listModelsFn(context.Background())
-		if err == nil {
-			p.applyModels(models, tiers)
+		models, err := p.listModelsFn(context.Background())
+		if err != nil {
+			p.reportModelsFetchFailure(context.Background(), err)
+			return
 		}
+		p.modelsFetchErrLine = ""
+		p.applyModels(models)
 		return
 	}
 	endpoint, token := p.resolveEndpointToken()
@@ -508,16 +492,32 @@ func (p *TicketChatPanel) refreshBuiltinModelsAsync() {
 		defer cancel()
 		models, err := omnichat.Models(ctx, chatbackend.Config(endpoint, token))
 		if err != nil {
+			p.reportModelsFetchFailure(ctx, err)
 			return
 		}
-		tiers, _ := chatbackend.ModelsTiers(ctx, gql.New(endpoint, token))
 		p.post(func() {
 			if p.TicketID() != "" {
 				return
 			}
-			p.applyModels(models, tiers)
+			p.modelsFetchErrLine = ""
+			p.applyModels(models)
 		})
 	}()
+}
+
+// reportModelsFetchFailure posts the one system line for a failed model
+// fetch, built with builtinGateLine from the plugin's status row. A
+// second failed refresh with the same line adds nothing.
+func (p *TicketChatPanel) reportModelsFetchFailure(ctx context.Context, err error) {
+	st, statusErr := p.builtinPluginStatus(ctx)
+	line := builtinGateLine(err, st, statusErr)
+	p.post(func() {
+		if p.TicketID() != "" || p.modelsFetchErrLine == line {
+			return
+		}
+		p.modelsFetchErrLine = line
+		p.chat.AppendMessage(inputs.ChatRoleSystem, line)
+	})
 }
 
 // builtinService returns the cached built-in ChatService, building the
@@ -544,9 +544,9 @@ func (g *builtinGate) gateService() inputs.ChatService {
 // newBuiltinService builds one omnichat.Service for endpoint and token
 // under the profile in force: the profile's system text (or the
 // package prompt), step limit and tools over omni's /mcp plus the
-// application's action tools, the hosted Chat as approver, and the
-// strong seat as default model for a tier profile. Must run on the
-// UI goroutine (the profile decision lives there).
+// application's action tools, the hosted Chat as approver, and
+// chatbackend.DefaultModel for a question that names no model. Must
+// run on the UI goroutine (the profile decision lives there).
 func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Service {
 	cfg := chatbackend.Config(endpoint, token)
 	if p.builtinConfigFn != nil {
@@ -560,9 +560,7 @@ func (p *TicketChatPanel) newBuiltinService(endpoint, token string) *omnichat.Se
 	}
 	svc.SetSystem(system)
 	svc.SetMaxSteps(prof.MaxSteps)
-	if prof.Tier != "" {
-		svc.SetDefaultModel("strong")
-	}
+	svc.SetDefaultModel(chatbackend.DefaultModel())
 	svc.SetTools(chatbackend.FiledTools(chatbackend.SortedTools(p.builtinTools(omnichat.NewToolSource(cfg)))))
 	svc.SetApprover(p.chat)
 	// The subscription lives in chatbackend: the service is a runtime
@@ -668,7 +666,7 @@ type builtinGate struct {
 
 // Respond implements inputs.ChatService.
 func (g *builtinGate) Respond(ctx context.Context, req inputs.ChatRequest, sink func(inputs.ChatChunk)) error {
-	endpoint, token, models, tiers, ok := g.panel.builtinGate(ctx)
+	endpoint, token, models, ok := g.panel.builtinGate(ctx)
 	if !ok {
 		return nil
 	}
@@ -677,14 +675,11 @@ func (g *builtinGate) Respond(ctx context.Context, req inputs.ChatRequest, sink 
 	if err != nil {
 		return err
 	}
-	// The fetch updates the profile decision on the UI goroutine,
-	// where the decision lives, and this turn runs under the
-	// decision it leaves: the first fetch listing the tier already
-	// runs the profile.
+	// The fetch fills the picker on the UI goroutine before the turn.
 	var svc inputs.ChatService
 	picked := make(chan struct{})
 	g.panel.post(func() {
-		g.panel.applyModels(models, tiers)
+		g.panel.applyModels(models)
 		svc = g.serviceFor(endpoint, token)
 		close(picked)
 	})
@@ -763,41 +758,36 @@ func (g *builtinGate) setService(svc inputs.ChatService, endpoint, token string)
 // one-line transcript notice on failure. When the models fetch fails
 // the plugin gate reads the chat row off plugins and names its status
 // (builtinGateLine), so the line is the server's observation, not a
-// guess. On success it returns the model list and tiers it fetched,
-// which refresh the picker and the profile decision before the turn.
-// ok=false means the turn must send nothing.
-func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token string, models []inputs.ChatModel, tiers []string, ok bool) {
+// guess. On success it returns the model list it fetched, which
+// refreshes the picker before the turn. ok=false means the turn must
+// send nothing.
+func (p *TicketChatPanel) builtinGate(ctx context.Context) (endpoint, token string, models []inputs.ChatModel, ok bool) {
 	endpoint, token = p.resolveEndpointToken()
 	if token == "" && !gql.IsLoopback(endpoint) {
 		p.post(func() {
 			p.chat.AppendMessage(inputs.ChatRoleSystem, "Sign in to chat — open app settings and connect your account.")
 		})
-		return "", "", nil, nil, false
+		return "", "", nil, false
 	}
-	models, tiers, err := p.modelsFetch(ctx, endpoint, token)
+	models, err := p.modelsFetch(ctx, endpoint, token)
 	if err != nil {
 		st, statusErr := p.builtinPluginStatus(ctx)
 		line := builtinGateLine(err, st, statusErr)
 		p.post(func() {
 			p.chat.AppendMessage(inputs.ChatRoleSystem, line)
 		})
-		return "", "", nil, nil, false
+		return "", "", nil, false
 	}
-	return endpoint, token, models, tiers, true
+	return endpoint, token, models, true
 }
 
-// builtinModels fetches the model list and the plugin's tiers: the
-// test fake when set, the live omni routes otherwise.
-func (p *TicketChatPanel) modelsFetch(ctx context.Context, endpoint, token string) ([]inputs.ChatModel, []string, error) {
+// modelsFetch fetches the model list: the test fake when set, the live
+// omni route otherwise.
+func (p *TicketChatPanel) modelsFetch(ctx context.Context, endpoint, token string) ([]inputs.ChatModel, error) {
 	if p.listModelsFn != nil {
 		return p.listModelsFn(ctx)
 	}
-	models, err := omnichat.Models(ctx, chatbackend.Config(endpoint, token))
-	if err != nil {
-		return nil, nil, err
-	}
-	tiers, _ := chatbackend.ModelsTiers(ctx, gql.New(endpoint, token))
-	return models, tiers, nil
+	return omnichat.Models(ctx, chatbackend.Config(endpoint, token))
 }
 
 // builtinPluginStatus reports the chat plugin's registration row: the

@@ -146,7 +146,7 @@ func (fb *FileBrowser) SetRef(ref files.Ref) {
 	if fb.explorer != nil {
 		fb.explorer.SetRef(ref)
 	}
-	if g, ok := fb.fs.(*omnifs.GitPluginFS); ok {
+	if g, ok := fb.fs.(*omnifs.GitDraftFS); ok {
 		g.SetWorktree(ref)
 	}
 }

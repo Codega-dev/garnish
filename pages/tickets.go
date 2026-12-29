@@ -280,6 +280,7 @@ func (page *ticketDetail) repointTicketChat(id string) {
 func (page *ticketDetail) openTicketComment(ticketID, commentID string) {
 	page.openTicket(ticketID, "")
 	if page.ticketChat != nil {
+		page.showComments()
 		page.ticketChat.SetTarget(commentID)
 	}
 }

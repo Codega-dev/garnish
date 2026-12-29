@@ -1,10 +1,12 @@
 package pages
 
 import (
+	"fmt"
 	"testing"
 
 	"example.com/garnish/app/access"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 func rolesFixture() *AccessRoles {
@@ -124,4 +126,33 @@ func TestAccessRolesReloadsRows(t *testing.T) {
 	p.setData(nil)
 	p.ShowGroup("g1")
 	wantLabels([]string{"Roles"})
+}
+
+func TestAccessRolesListScrolls(t *testing.T) {
+	roles := make([]access.RoleSummary, 0, 40)
+	for i := 0; i < 40; i++ {
+		roles = append(roles, access.RoleSummary{
+			ID: fmt.Sprintf("r%d", i), GroupID: "g1",
+			Name: fmt.Sprintf("role-%d", i),
+		})
+	}
+	p := NewAccessRoles()
+	p.setData(roles)
+	p.ShowGroup("g1")
+	p.Measure(render.Constraints{MaxW: 900, MaxH: 400})
+	p.Layout(render.Rect{X: 0, Y: 0, W: 900, H: 400})
+	if !p.tree.ScrollsY() {
+		t.Fatal("roles-tree does not scroll vertically")
+	}
+	if p.tree.TotalRowsHeight() <= p.tree.Bounds().H {
+		t.Fatalf("rows (%dpx) do not overflow the tree (%dpx)", p.tree.TotalRowsHeight(), p.tree.Bounds().H)
+	}
+	b := p.tree.Bounds()
+	if !p.tree.CanScroll(render.Point{X: b.X + 10, Y: b.Y + 10}, 0, 1) {
+		t.Fatal("roles-tree reports it cannot scroll down")
+	}
+	p.tree.ScrollBy(0, 1<<30)
+	if _, y := p.tree.ScrollOffset(); y <= 0 {
+		t.Fatalf("scroll offset y = %d, want > 0 after scrolling to the end", y)
+	}
 }

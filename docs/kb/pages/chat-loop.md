@@ -28,9 +28,7 @@ and approvals are shown and answered through `omnichat.Service`.
 - **garnish `app/chatbackend`** — the adapter: `chatbackend.Config`
   makes garnish's `gql.Client` (and the upload to the files folder
   `chat`) an `omnichat.Transport`. It also keeps the chat-plugin
-  status lookup (`FetchPluginStatus`) and the one remaining use of
-  the `chat.models` handler, reading only its `tiers` list
-  (`ModelsTiers`).
+  status lookup (`FetchPluginStatus`).
 - **garnish `cards.TicketChatPanel`** — the gate around one
   `omnichat.Service` per panel. It keeps the sign-in and
   chat-plugin gates (not signed in, plugin not installed, not
@@ -96,39 +94,33 @@ so the variant line survives a designer save
 
 ### When a profile is in force
 
-The assistant has no tier and is always in force. A profile with a
-tier (`planning`, `design-intake`) is in force only while the chat
-plugin's last `chat.models` reply lists that tier
-(`chatbackend.HasTier`). Before any reply has arrived, and whenever
-the reply does not list the tier, the panel behaves exactly as the
-assistant: a deployment whose plugin has no strong tier
-(production) sees today's chat on both pages. One method
-(`effectiveProfile`) holds the decision; the service, the dropdowns,
-the backend and the placeholder all read it. The replies that
-update it are the ones the panel already fetches — before each
-built-in turn, on first composer activity, and on New chat or opening
-a session — never a fetch of its own.
+The profile the panel was given is the profile in force, whatever
+the plugin reports: one method (`effectiveProfile`) returns the
+configured profile, or the assistant when the name is unknown. A
+profile no longer names a model, so the picker is filled in every
+profile. The model list the panel already fetches — before each
+built-in turn, on first composer activity, and on New chat or
+opening a session — fills it.
 
-The service follows the profile in force: its `Tier` becomes
-`omnichat.Service.SetDefaultModel("strong")` (no model named),
-`System` (`""` is `chatbackend.SystemPrompt`), `MaxSteps` (0 is
-`llmchat.DefaultMaxSteps`, twelve) and `Tools`:
+The service follows the profile in force: `System` (`""` is
+`chatbackend.SystemPrompt`), `MaxSteps` (0 is
+`llmchat.DefaultMaxSteps`, twelve), `Tools`:
 `profile.Tools(omni, actions)`, where `actions` is the registry's
-action source, or nil without a registry. The assistant builds the
-service the panel has always run: no tier, the model from the Model
-dropdown, the package prompt and step limit, omni's tools combined
-first-wins with the actions. `planning` offers the application's
-actions; `design-intake` and `wiki` offer none, even with a
-registry. The built-in service builds one `omnichat.Service` per
-endpoint, credential and profile in force; when the decision changes
-between two messages — the first reply listing the tier, or the
-tier disappearing — the next message gets a new service that
-carries the conversation over through `Open`, so the conversation
-continues in the same conversation ticket.
+action source, or nil without a registry, and
+`chatbackend.DefaultModel()` — `"default"`, omni's name for the
+server's own default model — for a question that names none, so a
+message sent before the model list has loaded still goes to the
+server's default. The assistant builds the service the panel has
+always run: the model from the Model dropdown, the package prompt
+and step limit, omni's tools combined first-wins with the actions.
+`planning` offers the application's actions; `design-intake` and
+`wiki` offer none, even with a registry. The built-in service builds
+one `omnichat.Service` per endpoint, credential and profile in
+force; a profile change between two messages gives the next message
+a new service that carries the conversation over through `Open`, so
+the conversation continues in the same conversation ticket.
 
-While a tier profile is in force the composer shows no Model
-dropdown. The
-unbound placeholder says what the chat is for: "Describe an
+The unbound placeholder says what the chat is for: "Describe an
 Epic…" for `planning`, "Describe a new design…" for
 `design-intake`, "Ask the wiki…" for `wiki`, otherwise "Ask about
 the project…".
@@ -140,9 +132,8 @@ the project…".
    `omnichat.Service.Respond` creates the conversation, publishes
    it and sets the `X-Omni-Conversation` header, and the client
    writes neither user nor tool rows itself.
-2. Start a turn with the service's default model when it has one
-   (a tier profile, and then no model), else the model from the
-   request context when it names one; the system prompt; the tool
+2. Start a turn with the model from the request context when it names
+   one, else the service's default model; the system prompt; the tool
    list; the person's text and attachments on the first turn of
    the message. The tool list is read once per message, sorted by
    name, and the same slice goes out on every round of the message
@@ -260,7 +251,7 @@ plainly when a tool failed.
 A chat is configured at development time by the page it sits on,
 not by the person: the page's glimmer file applies one of the
 panel's profile variants (see "The chat panel and its profile"
-above for how, and for when a profile with a tier is in force).
+above for how, and for which profile is in force).
 `app/chatprofiles` declares the choices as a fixed table in Go —
 nothing loads a profile from a file, a setting or the server,
 and none can be registered at run time. `Get(name)` returns a
@@ -268,12 +259,13 @@ copy of one profile (the empty name is `assistant`; an unknown
 name reports false) and `All()` returns copies of all four in
 declaration order. A `Profile` carries `Name` (the id written in
 glimmer files), `Label` (shown in the designer's inspector),
-`Tier`, `System` ("" is `chatbackend.SystemPrompt`),
+`System` ("" is `chatbackend.SystemPrompt`),
 `ToolPatterns` (patterns for `llmchat.Only`; nil is every omni
 tool — the field is not called `Tools` because Go allows no field
 and method of one name), `Actions` (whether the application's
 actions are offered) and `MaxSteps` (0 is `llmchat.DefaultMaxSteps`,
-twelve). A profile names a tier, never a model id.
+twelve). A profile names no model; the picker in every chat
+chooses one.
 
 `Profile.Tools(omni, actions)` builds the service's tool source:
 omni's tools narrowed by the patterns, combined first-wins with
@@ -282,12 +274,12 @@ given. The action tools are never narrowed — the patterns name
 omni tools only.
 
 - **`assistant`** ("Assistant") — ordinary chat, today's behaviour
-  unchanged: the default seat with the model from the composer,
+  unchanged: the model from the composer,
   the package prompt, every omni tool plus the application's
   actions, twelve steps. It ends when the model answers without a
   tool call.
 - **`planning`** ("Planning") — the designer's Chat tab. A
-  conversation on the strong seat that reads the code, discusses a
+  conversation that reads the code, discusses a
   change with the person and never edits code. Its tools are
   read-only ones — omni's search, the schema reader and guide,
   `query`, the mci code, context, directory, glob, git log and
@@ -300,16 +292,14 @@ omni tools only.
   with no filing tools present it says the development server is
   not attached.
 - **`design-intake`** ("Design intake") — the Designs page's
-  new-design chat. A conversation on the strong seat that helps
+  new-design chat. A conversation that helps
   the person describe a page, widget or card. Its tools are
   omni's search, the schema guide, `query` and `mutate`, the mci
   context, glimmer, variant and widget readers, the ticket
   readers and Designs-ticket filing; no application actions.
   Twenty steps. It ends when one Designs ticket whose
   description is the agreed brief is filed.
-- **`wiki`** ("Wiki") — the wiki page's chat. A conversation on
-  the default seat (no tier, so it is always in force, and the
-  Model dropdown stays as the assistant's) that
+- **`wiki`** ("Wiki") — the wiki page's chat. A conversation that
   answers questions about the organisation's wiki. Its only
   tools are the three the wiki plugin offers on omni's `/mcp`:
   `wiki_search`, `wiki_find_pages` and `wiki_get_page`; no
@@ -402,22 +392,28 @@ surface. mci's command list (`mci.chat.commands`) and the Compact
 and File-as-ticket menu items, which existed only in harness mode,
 are removed with it.
 
-When no tier profile is in force, a Model picker is filled from
-`/v1/models`, defaulting to the plugin's default, and its value reaches
-the turn through the request context; with one model there is no
-dropdown. Thread mode (a bound ticket) is unchanged and ignores the
+A Model picker is filled from `/v1/models` in every profile, and
+its value reaches the turn through the request context; with one
+model there is no dropdown. Thread mode (a bound ticket) is unchanged and ignores the
 profile: it renders the ticket thread, posts plain comments, detaches
 the service, shows no dropdown and keeps its "Ask about this ticket."
 placeholder. With no token off loopback the panel keeps the "Sign in to
-chat" line; when the models fetch fails, the panel reads the `chat` row
-off `plugins` (`chatbackend.FetchPluginStatus`) and prints one line
-naming the row's `status` and `statusMessage`, and sends nothing: not
-installed for this group when there is no row; "can't answer yet"
-followed by the `PluginStatusLine` rendering (the Plugins page's, e.g.
+chat" line. Two failure lines reach the transcript. When the models
+fetch fails on send, the panel reads the `chat` row off `plugins`
+(`chatbackend.FetchPluginStatus`) and prints one line naming the
+row's `status` and `statusMessage`, and sends nothing: not installed
+for this group when there is no row; "can't answer yet" followed by
+the `PluginStatusLine` rendering (the Plugins page's, e.g.
 `needs-schema — CHAT_API_KEY is not set; …`) when the status is not
 ready; not connected to the server when the row is ready but
 disconnected; and the models error text when the row is ready and
-connected, or when the row cannot be read.
+connected, or when the row cannot be read. When a model fetch fails
+outside a send (the picker refresh), the same line is posted once
+per panel — a second failed refresh with the same line adds nothing,
+and a later successful load needs no line. A refused completions
+reply ends the turn visibly: the transcript holds the person's
+message and a failure line containing the server's error message,
+the chat is not busy, and a following send is accepted.
 
 ## The tickets strip
 

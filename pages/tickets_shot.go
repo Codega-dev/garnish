@@ -297,7 +297,7 @@ func ticketsDetailShot(readOnly bool) core.Widget {
 	start := time.Now()
 	for time.Since(start) < 5*time.Second {
 		page.refreshDetailHeader()
-		if l, _ := core.FindByID(page, "ticket-detail-description").(*inputs.Label); l != nil && strings.Contains(l.Text, "Waiting to be claimed") {
+		if l, _ := core.FindByID(page, "ticket-detail-waiting").(*inputs.Label); l != nil && l.Text != "" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

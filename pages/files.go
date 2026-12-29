@@ -73,7 +73,7 @@ func (f *Files) RetargetServer() { f.docs.Rebind(f.serverFS(), "/") }
 func (f *Files) serverFS() files.FS {
 	client := gql.ClientFromAppSettings()
 	f.docs.UseCollab(&gqlrelay.Relay{Exec: client, Endpoint: client.Endpoint, APIKey: client.APIKey}, client)
-	return omnifs.NewFilesFS(client)
+	return omnifs.NewUploadsFS(client)
 }
 
 // glimmerFilesRoots is the glimmer package subtree of the local checkout, shown

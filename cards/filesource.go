@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"example.com/garnish/app/appsettings"
-	"example.com/garnish/app/localfs"
+	"example.com/garnish/app/diskfs"
 	"example.com/garnish/app/omnifs"
 	"example.com/garnish/app/server/gql"
 	"github.com/ricochet2200/glimmer/files"
@@ -17,7 +17,7 @@ import (
 const (
 	SourceOmniFiles = "omni Files (B2)" // the @scoped Files block, B2-backed
 	SourceGit       = "Git"             // the git plugin (worktree drafts)
-	SourceLocal     = "Local disk"      // on-disk localfs (desktop only)
+	SourceLocal     = "Local disk"      // on-disk diskfs (desktop only)
 	SourceDemo      = "Demo"            // in-memory sample project
 )
 
@@ -76,18 +76,18 @@ func NewFileSource(name string) (fs files.FS, root string, ok bool) {
 func init() {
 	RegisterFileSource(FileSource{Name: SourceOmniFiles, New: func() (files.FS, string) {
 		cfg := appsettings.Load()
-		return omnifs.NewFilesFS(gql.New(gql.CurrentServerURL(), cfg.DataToken())), "/"
+		return omnifs.NewUploadsFS(gql.New(gql.CurrentServerURL(), cfg.DataToken())), "/"
 	}})
 	RegisterFileSource(FileSource{Name: SourceGit, New: func() (files.FS, string) {
 		cfg := appsettings.Load()
-		return omnifs.NewGitPluginFS(gql.CurrentServerURL(), cfg.DataToken()), "/"
+		return omnifs.NewGitDraftFS(gql.CurrentServerURL(), cfg.DataToken()), "/"
 	}})
 	RegisterFileSource(FileSource{Name: SourceLocal, New: func() (files.FS, string) {
 		cwd, err := os.Getwd()
 		if err != nil {
 			cwd = "."
 		}
-		return localfs.New(), filepath.ToSlash(cwd)
+		return diskfs.New(), filepath.ToSlash(cwd)
 	}})
 	RegisterFileSource(FileSource{Name: SourceDemo, New: func() (files.FS, string) {
 		return demoProjectFS(), "/"
