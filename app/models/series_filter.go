@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ricochet2200/glimmer/charts"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/diagram"
 	"github.com/ricochet2200/glimmer/editors"
@@ -649,6 +650,8 @@ func seriesWidgetValue(v any) (string, bool) {
 		return s, true
 	}
 	switch s := v.(type) {
+	case charts.ScatterDrag:
+		return string(s), true
 	case data.Key:
 		return string(s), true
 	case diagram.Kind:

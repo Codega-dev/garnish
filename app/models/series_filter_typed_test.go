@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	glimcat "github.com/ricochet2200/glimmer/catalog"
+	"github.com/ricochet2200/glimmer/charts"
 	"github.com/ricochet2200/glimmer/data"
 	"github.com/ricochet2200/glimmer/diagram"
 	"github.com/ricochet2200/glimmer/editors"
@@ -52,6 +53,7 @@ func TestSeriesWidgetValueMatchesReflect(t *testing.T) {
 
 func TestSeriesWidgetValueNamedStrings(t *testing.T) {
 	for _, v := range []any{
+		charts.ScatterDrag("pan"),
 		data.Key("row-1"),
 		diagram.Kind("class"),
 		diagram.ParticipantKind("actor"),
