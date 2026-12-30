@@ -50,6 +50,7 @@ where the person is.
 |---|---|---|
 | `Notify` | passing messages | none show |
 | `ChatPanel`, or `OfferChat` once the host knows | the "Ask the wiki" drawer | no button |
+| `OwnChatButton` | the host has a button of its own for that drawer, which calls `ToggleChat` and shows by `ChatShown` | the page has one in its bar or menu |
 | `Routes` | an address for every page | no addresses |
 | `ServedView` | draws the plugin's own drafts, history and signatures screens | the page's own, with the same ids, columns and commands |
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |

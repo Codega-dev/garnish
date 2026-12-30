@@ -35,6 +35,9 @@ type Options struct {
 	// is opened, and again after another person signed in. Nil hides the button.
 	// OfferChat changes it later.
 	ChatPanel func() core.Widget
+	// OwnChatButton says that the host has a button of its own for the drawer, which
+	// calls ToggleChat: the page shows none.
+	OwnChatButton bool
 	// Routes gives every page an address. Nil means pages have none.
 	Routes *Routes
 	// ServedView shows one of the plugin's own screens (drafts, history,

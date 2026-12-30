@@ -191,3 +191,21 @@ func TestNarrowChat(t *testing.T) {
 		return r.p.docs.IsVisible() && r.widget("wiki-chat-sheet").Bounds().W == 420 && r.visible("wiki-ask") && !r.visible("wiki-chat-close")
 	})
 }
+
+// A host with a button of its own for the chat gets no second one from the page.
+func TestAHostsOwnChatButton(t *testing.T) {
+	r := open(t, setup{opts: Options{OwnChatButton: true, ChatPanel: func() core.Widget { return inputs.NewLabel("the-chat", "Ask me") }}})
+	r.showing("/_index.md")
+	for _, it := range r.p.menuItems() {
+		if it.Label == "Ask the wiki" {
+			t.Error("the menu offers it")
+		}
+	}
+	if r.visible("wiki-ask") || r.p.ChatShown() {
+		t.Error("the page has a button, or shows the chat")
+	}
+	r.p.ToggleChat()
+	r.until("the chat", func() bool { return r.p.ChatShown() && r.visible("the-chat") })
+	r.p.ToggleChat()
+	r.until("the chat to be gone", func() bool { return !r.p.ChatShown() })
+}

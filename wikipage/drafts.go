@@ -488,14 +488,32 @@ func (p *Page) toggleChat() {
 		return
 	}
 	sheet.Toggle()
-	if !sheet.Open || p.chat != nil {
+	if !sheet.Open {
 		return
 	}
-	if p.chat = p.opts.ChatPanel(); p.chat != nil {
-		p.chat.Base().SetStretch(1, 1)
-		stamp(p.lookup("wiki-chat-slot").(*inputs.Container), p.chat)
+	if p.chat == nil {
+		if p.chat = p.opts.ChatPanel(); p.chat != nil {
+			p.chat.Base().SetStretch(1, 1)
+			stamp(p.lookup("wiki-chat-slot").(*inputs.Container), p.chat)
+		}
+	}
+	if chat, ok := p.chat.(interface{ Focus() }); ok {
+		chat.Focus()
 	}
 }
+
+// ToggleChat opens and closes the "Ask the wiki" drawer, for a host with a button of its
+// own for it. Without a panel (OfferChat) nothing happens.
+func (p *Page) ToggleChat() { p.toggleChat() }
+
+// ChatShown reports whether the drawer is open.
+func (p *Page) ChatShown() bool {
+	sheet, _ := p.lookup("wiki-chat-sheet").(*inputs.Drawer)
+	return sheet != nil && sheet.Open
+}
+
+// offersChat reports whether the page shows a way to the drawer.
+func (p *Page) offersChat() bool { return p.opts.ChatPanel != nil && !p.opts.OwnChatButton }
 
 // dropChat closes the drawer and lets the panel in it go. The next one asked for is
 // built anew.

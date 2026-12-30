@@ -189,7 +189,7 @@ func (p *Page) sync() {
 	b.button("wiki-read-edit").SetVisible(p.access.Edit)
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit && !reads)
 	b.button("wiki-publish").SetVisible(p.ref != "" && p.access.Publish)
-	b.button("wiki-ask").SetVisible(p.opts.ChatPanel != nil && !b.narrow && !reads) // then it is in the menu
+	b.button("wiki-ask").SetVisible(p.offersChat() && !b.narrow && !reads) // then it is in the menu
 	b.show(p.notice())
 	b.Repaint()
 }
@@ -328,7 +328,7 @@ func (b *DraftBar) more() {
 func (p *Page) menuItems() []menus.MenuItem {
 	sep := menus.MenuItem{}
 	items := []menus.MenuItem{{Label: "Find a page…", IconName: theme.IconSearch, OnClick: func() { p.openFind("") }}}
-	if p.opts.ChatPanel != nil && (p.bar.narrow || p.reads()) {
+	if p.offersChat() && (p.bar.narrow || p.reads()) {
 		items = append(items, menus.MenuItem{Label: "Ask the wiki", OnClick: p.toggleChat})
 	}
 	if p.bar.crowded {
