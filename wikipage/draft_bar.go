@@ -324,6 +324,7 @@ func (p *Page) menuItems() []menus.MenuItem {
 	}
 	if p.canEdit() {
 		items = append(items, menus.MenuItem{Label: "New page…", IconName: theme.IconAdd, OnClick: func() { p.openNew(p.folderInFront(), "", false) }},
+			menus.MenuItem{Label: "New presentation…", IconName: "slideshow", OnClick: func() { p.openNewDeck(p.folderInFront(), "") }},
 			menus.MenuItem{Label: "Save all", Disabled: !p.unsavedText(), OnClick: p.SaveAll})
 	}
 	items = append(items, sep)

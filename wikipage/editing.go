@@ -156,6 +156,8 @@ func (p *Page) openNew(folder, title string, asFolder bool) {
 	if p.wiki.HasGuides(p.ref) {
 		where += " Until a guide has it, readers find it only by search and by links."
 	}
+	p.newDeck = false
+	p.nameNew("New page", true)
 	p.label("wiki-new-where", where)
 	p.label("wiki-new-error", "")
 	in := p.input("wiki-new-title")
@@ -179,7 +181,7 @@ func (p *Page) closeNew() { p.dialog("wiki-new-dialog").Close() }
 func (p *Page) createPage() {
 	title := strings.TrimSpace(p.input("wiki-new-title").Text())
 	if title == "" {
-		p.label("wiki-new-error", "A page needs a title.")
+		p.label("wiki-new-error", "It needs a title.")
 		return
 	}
 	asFolder := p.lookup("wiki-new-folder").(*inputs.Checkbox).Checked()
@@ -192,17 +194,23 @@ func (p *Page) createPage() {
 		}
 		if err != nil {
 			ok.SetEnabled(true)
-			p.label("wiki-new-error", "The page was not created: "+plain(err))
+			p.label("wiki-new-error", "It was not created: "+plain(err))
 			return false
 		}
 		return true
 	}
-	p.wiki.NewPagePath(p.ref, p.creates, title, asFolder, func(file string, err error) {
+	text := "---\ntitle: " + yamlText(title) + "\n---\n\n"
+	ask := func(done func(string, error)) { p.wiki.NewPagePath(p.ref, p.creates, title, asFolder, done) }
+	if p.newDeck {
+		text = newDeckText(title)
+		ask = func(done func(string, error)) { p.wiki.NewDeckPath(p.ref, p.creates, title, done) }
+	}
+	ask(func(file string, err error) {
 		if !end(err) {
 			return
 		}
 		heard := p.live.heard
-		view.WriteFile(file, []byte("---\ntitle: "+yamlText(title)+"\n---\n\n"), func(err error) {
+		view.WriteFile(file, []byte(text), func(err error) {
 			if !end(err) {
 				return
 			}

@@ -85,6 +85,10 @@ func (p *Page) keepPDF(name string, data []byte) {
 // drawPDF draws the text of an editor on A4 sheets, as vectors with selectable
 // text.
 func (p *Page) drawPDF(file string, ed *editors.Editor) {
+	if wikifs.IsDeck(file) {
+		p.drawDeckPDF(file, ed)
+		return
+	}
 	doc, err := print.RenderVectorDocument(&printed{BaseWidget: core.NewBaseWidget("wiki-print"), ed: ed}, print.A4(), print.Options{
 		Footer: func(ctx print.PageContext) core.Widget {
 			l := inputs.NewLabel("wiki-print-footer-"+itoa(ctx.Page), "Page "+itoa(ctx.Page)+" of "+itoa(ctx.Total))

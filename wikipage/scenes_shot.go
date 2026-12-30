@@ -18,11 +18,14 @@ import (
 	"github.com/ricochet2200/glimmer/canvas"
 	"github.com/ricochet2200/glimmer/clock"
 	"github.com/ricochet2200/glimmer/core"
+	"github.com/ricochet2200/glimmer/dialogs"
 	"github.com/ricochet2200/glimmer/dispatch"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/overlay"
 	"github.com/ricochet2200/glimmer/render"
+	"github.com/ricochet2200/glimmer/slides"
 )
 
 // Scenes are the states cmd/widget-shots draws of the whole page, each a name
@@ -227,6 +230,20 @@ var Scenes = map[string]func(*Stage){
 		s.page("d1", "/guides/setup.md")
 		s.p.openNew("/guides", "Moving day", false)
 	},
+	"deck":        func(s *Stage) { s.page("", "/talks/tour.ss") },
+	"deck-edited": func(s *Stage) { s.page("d1", "/talks/tour.ss") },
+	"deck-source": func(s *Stage) {
+		s.page("d1", "/talks/tour.ss")
+		core.FindByID(s.p, "editor-/talks/tour.ss-show-source").(*inputs.Button).TriggerClick()
+	},
+	"deck-presented": func(s *Stage) {
+		s.page("", "/talks/tour.ss")
+		s.present(1)
+	},
+	"new-deck": func(s *Stage) {
+		s.page("d1", "/talks/tour.ss")
+		s.p.openNewDeck("/talks", "Evening walk")
+	},
 	"edit": func(s *Stage) {
 		s.page("", "/guides/setup.md")
 		s.p.openEdit()
@@ -347,6 +364,10 @@ func Scene(name string, w, h int) *Page {
 			"en/deck/fire.md":  sceneDoc("Fire", "Call out first."),
 		})
 	}
+	if strings.Contains(name, "deck") {
+		pages["talks/_index.md"] = sceneDoc("Talks", "What we show visitors.")
+		pages["talks/tour.ss"] = sceneTour
+	}
 	if name == "site" {
 		pages["guides/setup.md"] = strings.Replace(pages["guides/setup.md"], "\n---", "\nowner: Ada Moss\n---", 1)
 	}
@@ -392,6 +413,10 @@ func SceneOverlay(w core.Widget, surf canvas.Surface) {
 	if ask.IsOpen() {
 		ask.DrawOverlay(surf)
 	}
+	if presentation != nil {
+		presentation.DrawOverlay(surf)
+		presentation = nil
+	}
 	if m := w.(*Page).bar.langs; m.IsOpen() {
 		m.DrawOverlay(surf)
 	}
@@ -415,6 +440,9 @@ func (s *Stage) frame() {
 		if d.IsOpen() {
 			update(d)
 		}
+	}
+	if presentation != nil {
+		update(presentation)
 	}
 }
 
@@ -453,4 +481,58 @@ func (s *Stage) open(ref files.Ref, path string) {
 func (s *Stage) typeText(text string) {
 	ed := s.p.docs.EditorAt(s.p.active)
 	ed.InsertText(editors.Position{NodeID: editors.LeavesInOrder(ed.Doc)[0].NodeID()}, text)
+}
+
+const sceneTour = `---
+title: Harbour tour
+---
+
+---
+title: Welcome
+background: "#dbeafe"
+---
+
+# Welcome to the harbour
+
+A walk of an hour, along the quay
+
+---
+title: What we see
+---
+
+# What we see
+
+1. The fish market, open until noon
+2. The [old crane](/about/)
+3. The lighthouse
+
+> Mind the ropes.
+
+---
+title: Boats
+---
+
+# Boats at the quay
+
+| Boat | Built |
+|---|---|
+| Dory | 1931 |
+| Tern | 1958 |
+`
+
+func (s *Stage) deck() *slides.Deck {
+	return core.FindByID(s.p, "editor-/talks/tour.ss").(*docpage.SlidesTabPane).Deck()
+}
+
+// presentation is the dialog of the scene's deck while it is shown full screen. It is in
+// no tree, as every overlay.
+var presentation *dialogs.Dialog
+
+// present shows slide i full screen.
+func (s *Stage) present(i int) {
+	d := dispatch.NewDispatcher()
+	d.AttachOverlayLayer(overlay.NewLayer())
+	defer dispatch.SetActiveDispatcher(dispatch.SetActiveDispatcher(d))
+	s.deck().Present(i)
+	presentation = overlay.Widgets()[0].(*dialogs.Dialog)
 }

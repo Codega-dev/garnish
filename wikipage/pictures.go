@@ -38,7 +38,8 @@ type picture struct {
 	// after is the block it goes after. instead, when not empty, is the address of
 	// the images it takes the place of.
 	after, instead string
-	failed         error // why it could not be stored, until it is tried again
+	put            func(ref string) // inserts it in place of these, for a deck of slides
+	failed         error            // why it could not be stored, until it is tried again
 }
 
 // pictureKind is one of the types the wiki takes.
@@ -77,16 +78,21 @@ func imageTopic(file string) string { return "image:" + file }
 // missing one that is selected, become the stored one instead. What the wiki does
 // not take is refused before anything is sent.
 func (p *Page) insertImage(file string, ed *editors.Editor, data []byte, ext string) (string, error) {
+	return p.takeImage(&picture{ed: ed, file: file, data: data, after: topBlock(ed), instead: p.replaced(file, ed, data)}, ext)
+}
+
+// takeImage stores pic, whose name ended in ext.
+func (p *Page) takeImage(pic *picture, ext string) (string, error) {
 	if !p.canEdit() {
 		return "", errors.New("this page is read only")
 	}
-	kind, err := kindOf(data, ext)
+	kind, err := kindOf(pic.data, ext)
 	if err != nil {
-		p.opts.Notify.Error(imageTopic(file), "The picture was not added: "+err.Error()+".")
+		p.opts.Notify.Error(imageTopic(pic.file), "The picture was not added: "+err.Error()+".")
 		return "", err
 	}
-	p.pictures = append(p.pictures, &picture{view: p.view, ed: ed, file: file, kind: kind, data: data,
-		after: topBlock(ed), instead: p.replaced(file, ed, data)})
+	pic.view, pic.kind = p.view, kind
+	p.pictures = append(p.pictures, pic)
 	p.sendPictures()
 	return "", errUploading
 }
@@ -188,7 +194,9 @@ func (p *Page) pictureSent(pic *picture, ref string, err error) {
 	} else {
 		p.opts.Notify.Success(topic, "Added the image")
 	}
-	if pic.instead == "" || pic.ed.ReplaceImageAddress(pic.instead, ref) == 0 {
+	if pic.put != nil {
+		pic.put(ref)
+	} else if pic.instead == "" || pic.ed.ReplaceImageAddress(pic.instead, ref) == 0 {
 		now := insertAfter(pic.ed, pic.after, ref)
 		for _, o := range p.pictures {
 			if o.ed == pic.ed && o.after == pic.after {

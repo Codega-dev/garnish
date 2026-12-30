@@ -106,6 +106,7 @@ type Page struct {
 
 	ask     askState
 	creates string // the folder the New dialog creates in
+	newDeck bool   // it creates a presentation
 	review  reviewDialogs
 	aside   draftAside
 	printed wikifs.Printed // of the page that asks what of it to print
@@ -254,6 +255,8 @@ func (p *Page) Wire(b Binding) {
 		CollabChannel:     p.channel,
 		ConfigureMarkdown: p.configureEditor,
 		OnLink:            p.followLink,
+		ConfigureDeck:     p.configureDeck,
+		OnNewSlides:       func() { p.openNewDeck(p.folderInFront(), "") },
 		ConfigureExplorer: p.configureExplorer,
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
@@ -770,6 +773,10 @@ func (p *Page) showMissing(pagePath string) {
 				p.openNew(path.Dir(dir), lastWords(pagePath), true)
 				return
 			}
+			if wikifs.IsDeck(pagePath) {
+				p.openNewDeck(dir, lastWords(pagePath))
+				return
+			}
 			p.openNew(dir, lastWords(pagePath), false)
 		}})
 	} else if p.access.Edit {
@@ -836,6 +843,7 @@ func (p *Page) configureExplorer(fe *files.FileExplorer) {
 	if b, ok := core.FindByID(p.docs, "files-explorer-new-file").(*inputs.Button); ok {
 		b.SetTooltip("New page")
 	}
+	fe.IconFor = rowIcon
 	fe.OnRename = p.renameEntry
 	fe.OnMove = p.moveEntries
 	fe.OnDelete = p.deleteEntries

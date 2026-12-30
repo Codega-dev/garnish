@@ -445,6 +445,8 @@ opens no such session. Without the grant drafts are edited alone.
 - **Images** are stored first and inserted when that is done, with the name the
   wiki gave them; see [Images](#images).
 - **New pages** ask for a title; the server names the file.
+- **New presentation**, in the menu and above the page list, asks the same way and makes
+  a deck with one slide; see [Presentations](#presentations).
 - **Rename, move and delete** list the links into the page and change them in the
   same save. A signed page, or one whose images lie beside it, does not move.
 
@@ -455,6 +457,20 @@ people who may edit, lists those of every page: of the published pages, or of th
 that is open. It is for what nobody edits just now, such as a page that came by git or one
 whose link leads to a page that is gone. The errors are listed, and the warnings with a
 tick; a click opens the page.
+
+## Presentations
+
+A deck of slides (a `.ss` file) is a page: it is in the page list with an icon of its own, and is linked,
+found, saved, renamed and moved as one. It opens as [slides](docpage.md#slides).
+
+- Its address is that of any page, `#/talks/tour/`. When a markdown page has that one the
+  deck's keeps the ending, `#/talks/tour.ss`. `#slide-2` behind either is the second slide,
+  and a link to a deck completes to its slides.
+- What the server finds in a deck is marked in the text, at its line, with the quick fixes.
+- A picture that is chosen or pasted while editing is stored as a page's is, and then put
+  on the slide. The deck's settings have its position in the menu.
+- It is read aloud in the language of its folder.
+- Save as PDF makes one sheet of each slide, with every callout shown.
 
 ## Images
 

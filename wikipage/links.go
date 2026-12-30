@@ -110,7 +110,7 @@ func (l linker) CheckLink(target string) string {
 		}
 		var known bool
 		if pagePath, known = l.p.linkTarget(l.path, before); pagePath == "" {
-			if ext := path.Ext(strings.TrimSuffix(before, "/")); ext != "" && ext != ".md" {
+			if ext := path.Ext(strings.TrimSuffix(before, "/")); ext != "" && ext != ".md" && ext != ".ss" {
 				return "" // a file, which the server's check knows about
 			}
 			if !known {
@@ -179,6 +179,9 @@ type heading struct{ text, slug string }
 // else as last read. nil means not known yet; it is then being read.
 func (p *Page) headingsOf(pagePath string) []heading {
 	if ed := p.docs.EditorAt(pagePath); ed != nil {
+		if wikifs.IsDeck(pagePath) {
+			return slidesIn(ed.Source())
+		}
 		return headingsIn(ed.Doc)
 	}
 	if h, ok := p.heads[pagePath]; ok {
@@ -192,6 +195,10 @@ func (p *Page) headingsOf(pagePath string) []heading {
 		}
 		if err != nil {
 			delete(p.heads, pagePath)
+			return
+		}
+		if wikifs.IsDeck(pagePath) {
+			p.heads[pagePath] = slidesIn(string(pk.Data))
 			return
 		}
 		p.heads[pagePath] = headingsIn(editors.MarkdownFlavor{FrontMatter: true}.Parse(string(pk.Data)))
