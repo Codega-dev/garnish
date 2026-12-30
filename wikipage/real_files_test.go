@@ -4,8 +4,10 @@ package wikipage
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
+	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
 )
@@ -71,5 +73,34 @@ func (s *story) restoresAPage() {
 	if src, _ := s.srv.Source(draft, "old.md"); src != was {
 		s.Errorf("came back as %q, was %q", src, was)
 	}
+	s.discards()
+}
+
+// namesAFile has Eli name the file of a new page, in a folder that is not there yet.
+func (s *story) namesAFile() {
+	r := s.eli
+	together(r)
+	s.newDraft("Rope work", "/guides/setup.md")
+	draft := string(s.draft)
+	r.pick("New page…")
+	r.fill("wiki-new-title", "How to splice an eye")
+	r.fill("wiki-new-file", "Setup")
+	r.press("wiki-new-ok")
+	r.until("the reason", func() bool { return strings.Contains(r.text("wiki-new-error"), "a page at this address") })
+	r.press("wiki-new-cancel")
+	r.pick("New page…")
+	r.fill("wiki-new-title", "How to splice an eye")
+	r.fill("wiki-new-file", "rope-work/eye")
+	r.shot("new-page-with-a-file-name")
+	r.press("wiki-new-ok")
+	r.showing("/guides/rope-work/eye.md")
+	for file, title := range map[string]string{"guides/rope-work/eye.md": "How to splice an eye", "guides/rope-work/_index.md": "Rope work"} {
+		if src, _ := s.srv.Source(draft, file); strings.TrimSpace(src) != "---\ntitle: "+title+"\n---" {
+			s.Errorf("%s is %q", file, src)
+		}
+	}
+	r.until("the new folder in the list", func() bool {
+		return slices.ContainsFunc(r.p.pages(), func(pg wikifs.Page) bool { return pg.Path == "/guides/rope-work/_index.md" })
+	})
 	s.discards()
 }

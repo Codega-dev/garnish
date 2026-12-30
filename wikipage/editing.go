@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"path"
+	"slices"
 	"strings"
 
+	"example.com/garnish/app/savefile"
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/clipboard"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/slidescript"
 )
 
 // configureEditor sets up the editor of a page before its text is parsed: its
@@ -167,6 +170,7 @@ func (p *Page) openNew(folder, title string, asFolder bool) {
 	p.nameNew("New page", true)
 	p.label("wiki-new-where", where)
 	p.label("wiki-new-error", "")
+	p.input("wiki-new-file").SetText("")
 	in := p.input("wiki-new-title")
 	in.SetText(title)
 	p.lookup("wiki-new-folder").(*inputs.Checkbox).SetChecked(asFolder)
@@ -183,8 +187,9 @@ func (p *Page) folderTitle(folder string) string {
 
 func (p *Page) closeNew() { p.dialog("wiki-new-dialog").Close() }
 
-// createPage writes the new page, with its title, at the path the server gives
-// that title, and opens it.
+// createPage writes the new page, with its title, at the path the person names or else the
+// server gives that title, and opens it. A folder that the page is the first in gets a page
+// of its own in the same save.
 func (p *Page) createPage() {
 	title := strings.TrimSpace(p.input("wiki-new-title").Text())
 	if title == "" {
@@ -207,27 +212,132 @@ func (p *Page) createPage() {
 		return true
 	}
 	text := "---\ntitle: " + yamlText(title) + "\n---\n\n"
-	ask := func(done func(string, error)) { p.wiki.NewPagePath(p.ref, p.creates, title, asFolder, done) }
-	if p.newDeck {
+	name, deck := strings.TrimSpace(p.input("wiki-new-file").Text()), p.newDeck
+	if deck {
 		text = newDeckText(title)
-		ask = func(done func(string, error)) { p.wiki.NewDeckPath(p.ref, p.creates, title, done) }
 	}
-	ask(func(file string, err error) {
+	p.wiki.LoadPages(p.ref, func(pages []wikifs.Page, err error) {
 		if !end(err) {
 			return
 		}
-		heard := p.live.heard
-		view.WriteFile(file, []byte(text), func(err error) {
+		folder := listedFolder(p.creates, pages)
+		ask := func(done func(string, error)) { p.wiki.NewPagePath(p.ref, folder, title, asFolder, done) }
+		switch {
+		case name != "":
+			ask = func(done func(string, error)) { done(newFile(folder, name, asFolder, deck, pages)) }
+		case deck:
+			ask = func(done func(string, error)) { p.wiki.NewDeckPath(p.ref, folder, title, done) }
+		}
+		ask(func(file string, err error) {
 			if !end(err) {
 				return
 			}
-			ok.SetEnabled(true)
-			p.savedPages(heard)
-			p.closeNew()
-			p.uncover()
-			p.openPath(file, "")
+			ops := []files.BatchOp{{Kind: files.BatchWrite, Path: file, Data: []byte(text)}}
+			for _, dir := range newFolders(p.wiki.HomeFolder(), file, pages) {
+				own := dir + "/_index.md"
+				ops = append(ops, files.BatchOp{Kind: files.BatchWrite, Path: own, Data: []byte("---\ntitle: " + yamlText(lastWords(own)) + "\n---\n\n")})
+			}
+			heard := p.live.heard
+			view.WriteBatch(ops, func(r files.BatchResult) {
+				if !end(r.Err) {
+					return
+				}
+				ok.SetEnabled(true)
+				p.savedPages(heard)
+				p.closeNew()
+				p.uncover()
+				p.openPath(file, "")
+			})
 		})
 	})
+}
+
+// newFile is the file that somebody calls name, for a new page in folder. A "/" in name
+// makes folders. With asFolder the page is the one of a folder of that name.
+//
+// **Ensures:** every part of the path can be the name of a file on every system, no page
+// has the address of the new one, and a folder that is there keeps its spelling: where
+// letter case makes no difference two spellings are one folder.
+// **On error:** it says why no page can have the name.
+func newFile(folder, name string, asFolder, deck bool, pages []wikifs.Page) (string, error) {
+	ext := ".md"
+	if deck {
+		ext = slidescript.Extension
+	}
+	for _, typed := range []string{".md", slidescript.Extension} {
+		if at := len(name) - len(typed); at >= 0 && strings.EqualFold(name[at:], typed) {
+			name = name[:at]
+			break
+		}
+	}
+	for seg := range strings.SplitSeq(name, "/") {
+		if seg == "" || seg != savefile.Name(seg) || strings.ContainsAny(seg, "#%") {
+			return "", errors.New("“" + name + "” is no name for a page")
+		}
+	}
+	if asFolder && !isFolderPage("/"+name+ext) {
+		name += "/_index"
+	}
+	file := path.Join(folder, name+ext)
+	file = path.Join(listedFolder(path.Dir(file), pages), path.Base(file))
+	if top, _, in := strings.Cut(file[1:], "/"); in && slices.Contains(repoFolders, strings.ToLower(top)) {
+		return "", errors.New("the folder “" + top + "” is not for pages")
+	}
+	if pageAt(file, pages) {
+		return "", errors.New("there is a page at this address already")
+	}
+	if !isFolderPage(file) && hasPages(listedFolder(strings.TrimSuffix(file, ext), pages), pages) {
+		why := "there is a folder of this name already"
+		if !deck {
+			why += "; tick the box to give it a page"
+		}
+		return "", errors.New(why)
+	}
+	return file, nil
+}
+
+// repoFolders are the folders at the top that the plugin keeps other files of the
+// repository in.
+var repoFolders = []string{"static", "pdf", "_drafts"}
+
+// pageAt reports whether one of pages has the address that a page in file gets.
+func pageAt(file string, pages []wikifs.Page) bool {
+	at := wikifs.CleanURL(wikifs.Slug(file))
+	return slices.ContainsFunc(pages, func(pg wikifs.Page) bool { return strings.EqualFold(wikifs.CleanURL(pg.Slug), at) })
+}
+
+func hasPages(dir string, pages []wikifs.Page) bool {
+	return slices.ContainsFunc(pages, func(pg wikifs.Page) bool { return strings.HasPrefix(pg.Path, dir+"/") })
+}
+
+// listedFolder is dir with those of its folders that have pages spelled as they are.
+func listedFolder(dir string, pages []wikifs.Page) string {
+	at := "/"
+	for seg := range strings.SplitSeq(strings.Trim(dir, "/"), "/") {
+		at = path.Join(at, seg)
+		if hasPages(at, pages) {
+			continue
+		}
+		for _, pg := range pages {
+			if n := len(at); len(pg.Path) > n && pg.Path[n] == '/' && strings.EqualFold(pg.Path[:n], at) {
+				at = pg.Path[:n]
+				break
+			}
+		}
+	}
+	return at
+}
+
+// newFolders are the folders above file, below home, that get a page: no page is in them
+// yet, none has their address, and file is not theirs.
+func newFolders(home, file string, pages []wikifs.Page) []string {
+	var out []string
+	for dir := path.Dir(file); dir != "/" && dir != home && !hasPages(dir, pages); dir = path.Dir(dir) {
+		if own := dir + "/_index.md"; !pageAt(own, pages) && (!isFolderPage(file) || path.Dir(file) != dir) {
+			out = append(out, dir)
+		}
+	}
+	return out
 }
 
 // yamlText writes s as a YAML value: as it is when nothing in it could mean

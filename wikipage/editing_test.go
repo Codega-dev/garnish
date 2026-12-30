@@ -294,6 +294,109 @@ func TestNewPages(t *testing.T) {
 	r.showing("/guides/how-to/_index.md")
 }
 
+// Somebody can name the file themselves, and with it folders, each of which gets a page in
+// the same save.
+func TestNewPageWithAFileName(t *testing.T) {
+	r := open(t, setup{})
+	r.draft("d1")
+	r.page("/guides/setup.md")
+	create := func(title, name string) {
+		r.menu("New page…")
+		if got := r.p.input("wiki-new-file").Text(); got != "" {
+			t.Errorf("the dialog opens with the name %q", got)
+		}
+		r.p.input("wiki-new-title").SetText(title)
+		r.p.input("wiki-new-file").SetText(name)
+		r.press("wiki-new-ok")
+	}
+	create("Bowline and other knots", "knots.md")
+	r.showing("/guides/knots.md")
+	if src, _ := r.srv.Page("d1", "guides/knots.md"); src != "---\ntitle: Bowline and other knots\n---\n\n" {
+		t.Errorf("created %q", src)
+	}
+	saves := len(r.srv.Requests("save_many"))
+	create("Splices", "rope-work/old/splices")
+	r.showing("/guides/rope-work/old/splices.md")
+	for file, title := range map[string]string{"guides/rope-work/_index.md": "Rope work", "guides/rope-work/old/_index.md": "Old"} {
+		if src, _ := r.srv.Page("d1", file); src != "---\ntitle: "+title+"\n---\n\n" {
+			t.Errorf("%s is %q", file, src)
+		}
+	}
+	if n := len(r.srv.Requests("save_many")) - saves; n != 1 {
+		t.Errorf("%d saves", n)
+	}
+	r.page("/guides/setup.md")
+	for name, want := range map[string]string{"../x": "no name for a page", "SETUP": "a page at this address"} {
+		create("Other", name)
+		r.until("the reason for "+name, func() bool { return strings.Contains(r.text("wiki-new-error"), want) })
+		r.press("wiki-new-cancel")
+	}
+	if n := len(r.srv.Requests("save_many")) - saves; n != 1 {
+		t.Error("a refused name was saved")
+	}
+}
+
+func TestNewFile(t *testing.T) {
+	var pages []wikifs.Page
+	for _, file := range []string{"/_index.md", "/guides/setup.md", "/guides/talk.ss", "/guides/yard/_index.md", "/guides/loft/sails.md"} {
+		pages = append(pages, wikifs.Page{Path: file, Slug: wikifs.Slug(file)})
+	}
+	for _, c := range []struct {
+		folder, name string
+		asFolder     bool
+		deck         bool
+		want         string // a path, or a part of the reason
+	}{
+		{folder: "/guides", name: "knots", want: "/guides/knots.md"},
+		{folder: "/guides", name: "Knots.MD", want: "/guides/Knots.md"},
+		{folder: "/guides", name: "knots.ss", want: "/guides/knots.md"},
+		{folder: "/guides", name: "knots.md", deck: true, want: "/guides/knots.ss"},
+		{folder: "/guides", name: "v1.2 – été", want: "/guides/v1.2 – été.md"},
+		{folder: "/guides", name: "knots", asFolder: true, want: "/guides/knots/_index.md"},
+		{folder: "/guides", name: "knots/_index", asFolder: true, want: "/guides/knots/_index.md"},
+		{folder: "/", name: "GUIDES/Yard/crane", want: "/guides/yard/crane.md"},
+		{folder: "/guides", name: "loft", asFolder: true, want: "/guides/loft/_index.md"},
+		{folder: "/guides", name: "Loft", want: "there is a folder of this name"},
+		{folder: "/guides", name: "yard", want: "a page at this address"},
+		{folder: "/guides", name: "yard", asFolder: true, want: "a page at this address"},
+		{folder: "/guides", name: "yard/index", want: "a page at this address"},
+		{folder: "/guides", name: "Setup", want: "a page at this address"},
+		{folder: "/guides", name: "setup", asFolder: true, want: "a page at this address"},
+		{folder: "/guides", name: "talk", want: "a page at this address"},
+		{folder: "/", name: "Static/x", want: "is not for pages"},
+		{folder: "/", name: "static", want: "/static.md"},
+		{folder: "/guides", name: "static/x", want: "/guides/static/x.md"},
+	} {
+		got, err := newFile(c.folder, c.name, c.asFolder, c.deck, pages)
+		if err != nil {
+			got = err.Error()
+		}
+		if got != c.want && (err == nil || !strings.Contains(got, c.want)) {
+			t.Errorf("%q in %s: %s, want %s", c.name, c.folder, got, c.want)
+		}
+	}
+	for _, name := range []string{".md", "../x", "a/../b", "..", ".x", "a//b", "/a", "a/", `a\b`, "C:x", "a?", "a#b", "50%", "con", "aux.txt", "x.", " a/b", "a\x00", "a\nb", strings.Repeat("a", 300)} {
+		if got, err := newFile("/guides", name, false, false, pages); err == nil {
+			t.Errorf("%q makes %q", name, got)
+		}
+	}
+}
+
+func TestNewFolders(t *testing.T) {
+	pages := []wikifs.Page{{Path: "/en/_index.md", Slug: "en/_index"}, {Path: "/en/yard/crane.md", Slug: "en/yard/crane"}}
+	for file, want := range map[string]string{
+		"/en/a.md": "", "/en/yard/b.md": "", "/en/yard/x/y/z.md": "/en/yard/x/y /en/yard/x",
+		"/en/yard/x/_index.md": "", "/en/yard/crane/hook.md": "", "/en/yard/x/y/_index.md": "/en/yard/x",
+	} {
+		if got := strings.Join(newFolders("/en", file, pages), " "); got != want {
+			t.Errorf("%s: %q, want %q", file, got, want)
+		}
+	}
+	if got := newFolders("/", "/p/q.md", nil); !slices.Equal(got, []string{"/p"}) {
+		t.Errorf("without languages: %q", got)
+	}
+}
+
 func TestYAMLText(t *testing.T) {
 	for in, want := range map[string]string{
 		"Setup guide": "Setup guide", "Größe (neu)": "Größe (neu)", "1.10": `"1.10"`, "yes": `"yes"`, "a: b": `"a: b"`,

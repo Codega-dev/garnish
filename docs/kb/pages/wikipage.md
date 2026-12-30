@@ -504,7 +504,11 @@ opens no such session. Without the grant drafts are edited alone.
   the pages change, and none is asked about because a page opens.
 - **Images** are stored first and inserted when that is done, with the name the
   wiki gave them; see [Images](#images).
-- **New pages** ask for a title; the server names the file.
+- **New pages** ask for a title; the server names the file, or the person does, with
+  "File name", where a "/" makes folders. A name has to do on every system: no `:` or `?`,
+  no dot in front, none that Windows keeps for itself. It cannot be the address of another
+  page, and a folder that is there keeps its spelling. A folder that the new page is the
+  first in gets a page of its own in the same save, so that it has a title in the list.
 - **New presentation**, in the menu and above the page list, asks the same way and makes
   a deck with one slide; see [Presentations](#presentations).
 - **A page that the draft deletes** says so in its place, right after and at its address
