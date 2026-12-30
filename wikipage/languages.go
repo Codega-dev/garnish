@@ -110,7 +110,8 @@ func (p *Page) switchLanguage(code string) {
 	}
 	p.wiki.SetLanguage(code)
 	p.loadPages()
-	view, file, wanted := p.view, p.active, p.wanted
+	p.langChanges++
+	view, file, wanted, change := p.view, p.active, p.wanted, p.langChanges
 	if file == "" {
 		p.openHome()
 		return
@@ -120,7 +121,7 @@ func (p *Page) switchLanguage(code string) {
 	}
 	langs, _ := p.languages()
 	p.wiki.PageLanguages(p.ref, file, func(l wikifs.PageLanguages, err error) {
-		if p.view != view || p.active != file || p.wanted != wanted { // they went on to another page
+		if p.view != view || p.active != file || p.wanted != wanted || p.langChanges != change { // they went on, to another page or language
 			return
 		}
 		if err != nil {

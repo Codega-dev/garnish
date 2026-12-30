@@ -78,6 +78,8 @@ type Page struct {
 	metas  map[string]*editors.MetaPanel
 	heads  map[string][]heading      // headings of pages asked about
 	langs  map[string]*pageLanguages // of pages asked about
+	// langChanges counts the changes of the language; only the last one takes the page in front along.
+	langChanges int
 	// linkTyped is the link target to ask the server about when no other follows it.
 	linkTyped string
 

@@ -232,6 +232,36 @@ func TestAPageRightAfterTheLanguage(t *testing.T) {
 	}
 }
 
+// Who changes the language twice gets the page in the second, though the first is answered too.
+func TestAnotherLanguageRightAfter(t *testing.T) {
+	free := []chan struct{}{make(chan struct{}), make(chan struct{})}
+	var held atomic.Bool
+	var asked atomic.Int32
+	pages := harbour()
+	pages["fr/tides-fr.md"] = doc("Marées", "Deux fois par jour.")
+	r := open(t, setup{pages: pages, srv: func(s *wikifake.Server) {
+		s.Languages = []string{"en", "de", "fr"}
+		s.Hold = func(op string, _ map[string]any) {
+			if op == "languages" && held.Load() {
+				if n := int(asked.Add(1)); n <= len(free) {
+					<-free[n-1]
+				}
+			}
+		}
+	}})
+	r.page("/en/tides.md")
+	r.quiet(100 * time.Millisecond)
+	held.Store(true)
+	r.p.switchLanguage("de")
+	r.until("the first question", func() bool { return asked.Load() == 1 })
+	r.p.switchLanguage("fr")
+	r.until("the second question", func() bool { return asked.Load() == 2 })
+	close(free[0])
+	r.quiet(100 * time.Millisecond)
+	close(free[1])
+	r.showing("/fr/tides-fr.md")
+}
+
 // On a phone the switch is a picture in the bar, and works the same.
 func TestTheLanguageOnAPhone(t *testing.T) {
 	r := open(t, setup{pages: harbour(), srv: bilingual})
