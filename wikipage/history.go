@@ -58,14 +58,12 @@ func (p *Page) showVersion(s pastState, r wikifs.Revision) {
 			stamp(text, said)
 			return
 		}
-		stamp(text, p.pastEditor(s.file, r.Version, source))
+		stamp(text, p.pastEditor(s.file, source))
 	})
 }
 
 // pastEditor draws an earlier text of the page at file.
-func (p *Page) pastEditor(file, version, source string) *editors.Editor {
-	// Its pictures lie where the page's do, and are its own: the open tab goes on with those it has.
-	load, prefetch := p.docs.ImageLoader(file + "@" + version)
+func (p *Page) pastEditor(file, source string) *editors.Editor {
 	fl := editors.MarkdownFlavor{FrontMatter: true, Links: linker{p, file}}
 	ed := editors.NewEditor("wiki-version-page", nil)
 	if tab := p.docs.EditorAt(file); tab != nil {
@@ -74,12 +72,11 @@ func (p *Page) pastEditor(file, version, source string) *editors.Editor {
 		}
 		ed.SetVariant(tab.Variant())
 	}
-	fl.OnLoadImage = load
+	fl.OnLoadImage = p.picturesOf(p.ref, file, func() { ed.Reload(source) }) // they lie where the page's do
 	ed.SetFlavor(fl)
 	ed.Reload(source)
 	ed.SetEditable(false)
 	ed.SetStretch(1, 1)
-	prefetch(ed, source)
 	return ed
 }
 

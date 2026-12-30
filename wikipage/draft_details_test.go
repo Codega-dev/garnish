@@ -152,3 +152,17 @@ func TestTheLinkToADraft(t *testing.T) {
 		t.Errorf("a link nobody can open is copied: %q", kept())
 	}
 }
+
+// The pictures of a comparison are read beside the page while it is drawn.
+func TestChangesWithAPicture(t *testing.T) {
+	free := make(chan struct{})
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		pictureHeld(s, free)
+		s.Images["images/quay.png"] = pngOf(t, 1)
+		s.Pages["d1"]["about.md"] = doc("About us", "Along the ![quay](images/quay.png).")
+	}})
+	r.draft("d1")
+	r.page("/about.md")
+	r.p.openChanges()
+	r.drawsPicture("wiki-compare-text", "images/quay.png", free)
+}

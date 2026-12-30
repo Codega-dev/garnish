@@ -75,6 +75,51 @@ func TestAnEarlierVersion(t *testing.T) {
 	}
 }
 
+// pictureHeld has the server keep pictures back until free is closed.
+func pictureHeld(s *wikifake.Server, free <-chan struct{}) {
+	s.Hold = func(op string, _ map[string]any) {
+		if op == "image.read" {
+			<-free
+		}
+	}
+}
+
+// drawsPicture waits until the editor id shows its page without the picture, which
+// pictureHeld keeps back, and then until it drew the page anew with it.
+func (r *rig) drawsPicture(id, src string, free chan struct{}) {
+	r.Helper()
+	var first editors.Node
+	r.until("the page", func() bool {
+		ed, _ := r.p.lookup(id).(*editors.Editor)
+		if ed != nil && len(images(ed)) == 1 {
+			first = ed.Doc
+		}
+		return first != nil
+	})
+	close(free)
+	r.until("the picture", func() bool { return r.p.lookup(id).(*editors.Editor).Doc != first })
+	if r.widget(id).(*editors.Editor).Flavor.(editors.MarkdownFlavor).OnLoadImage(src) == nil {
+		r.Error("the page has no picture")
+	}
+}
+
+// The pictures of an earlier version show with it.
+func TestAnEarlierVersionWithAPicture(t *testing.T) {
+	var version string
+	free := make(chan struct{})
+	r := open(t, setup{srv: func(s *wikifake.Server) {
+		longPast(s)
+		pictureHeld(s, free)
+		s.Images["images/quay.png"] = pngOf(t, 1)
+		version = s.Keep(doc("Setup guide", "Along the ![quay](../images/quay.png)."))
+	}})
+	r.page("/guides/setup.md")
+	past := r.oldVersion()
+	past["version"] = version
+	r.does("open_version", past)
+	r.drawsPicture("wiki-version-page", "../images/quay.png", free)
+}
+
 func TestRestoreAVersion(t *testing.T) {
 	r := open(t, setup{srv: longPast})
 	r.page("/guides/setup.md")

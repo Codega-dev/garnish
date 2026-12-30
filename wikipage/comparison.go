@@ -19,33 +19,58 @@ import (
 // This file shows what a draft changes: its text and the text it started from as one,
 // with what was put in and what was taken out marked.
 
+// picturesOf answers the pictures of the page at file for an editor that is nobody's page. They
+// are read once the editor has asked for them, which it does when it first draws. It then
+// has none yet, and redraw has it ask again.
+func (p *Page) picturesOf(ref files.Ref, file string, redraw func()) func(src string) image.Image {
+	pictures := map[string]image.Image{} // nil for one that is asked for, or not there
+	var asked []string
+	w := p.wiki
+	read := func() {
+		refs := asked
+		asked = nil
+		w.At(ref).FetchDocRelativeAsync(context.Background(), file, refs, func(got map[string][]byte) {
+			here := map[string]image.Image{}
+			for src, data := range got {
+				if img, err := canvas.DecodeImage(data); err == nil {
+					here[src] = img
+				}
+			}
+			p.post(func() {
+				maps.Copy(pictures, here)
+				if len(here) > 0 && p.wiki == w {
+					redraw()
+				}
+			})
+		})
+	}
+	return func(src string) image.Image {
+		img, known := pictures[src]
+		if !known {
+			pictures[src] = nil
+			if asked = append(asked, src); len(asked) == 1 {
+				p.after(0, read)
+			}
+		}
+		return img
+	}
+}
+
 // compare shows two versions of a page of a draft in ed, which is nobody's page, and
 // answers in how many places they differ. Pictures follow once they are read.
 func (p *Page) compare(ed *editors.Editor, ref files.Ref, file, was, now string, o editors.ComparisonOptions) int {
-	pictures := map[string]image.Image{}
-	asked := map[string]bool{}
-	ed.SetFlavor(editors.MarkdownFlavor{FrontMatter: true, OnLoadImage: func(src string) image.Image {
-		asked[src] = true
-		return pictures[src]
-	}})
-	n := ed.ShowComparison(was, now, o)
-	if len(asked) == 0 {
+	var shown editors.Node
+	show := func() int {
+		n := ed.ShowComparison(was, now, o)
+		shown = ed.Doc
 		return n
 	}
-	shown, w := ed.Doc, p.wiki
-	w.At(ref).FetchDocRelativeAsync(context.Background(), file, slices.Sorted(maps.Keys(asked)), func(got map[string][]byte) {
-		for src, data := range got {
-			if img, err := canvas.DecodeImage(data); err == nil {
-				pictures[src] = img
-			}
+	ed.SetFlavor(editors.MarkdownFlavor{FrontMatter: true, OnLoadImage: p.picturesOf(ref, file, func() {
+		if ed.Doc == shown {
+			show()
 		}
-		p.post(func() {
-			if len(pictures) > 0 && p.wiki == w && ed.Doc == shown {
-				ed.ShowComparison(was, now, o)
-			}
-		})
-	})
-	return n
+	})})
+	return show()
 }
 
 // versions reads both texts of a change: the one the draft started from and the
