@@ -1,10 +1,13 @@
 package wikipage
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
@@ -158,6 +161,104 @@ func TestALinkToADataFile(t *testing.T) {
 	r.showing("/guides/levels.json")
 	if len(saved) != 1 {
 		t.Errorf("downloaded %v", saved)
+	}
+}
+
+// A link to a file that is no page and no text gives the reader the file, and so does its
+// address; in a draft too.
+func TestALinkToAnAttachment(t *testing.T) {
+	saved := map[string]int{}
+	opts := Options{SaveFile: func(name string, data []byte, done func(error)) { saved[name+" "+string(data)]++; done(nil) }}
+	pages := withData()
+	pages["guides/chart.pdf"] = "%PDF"
+	pages["guides/list.pdf.md"] = doc("How we make a PDF", "x")
+	r := open(t, setup{pages: pages, opts: opts})
+	link := func(href string) { r.p.followLink("/guides/tools.md", core.ClassifyLink(href)) }
+	r.page("/guides/tools.md")
+	link("chart.pdf")
+	r.until("the download", func() bool { return saved["chart.pdf %PDF"] == 1 })
+	r.p.follow(parsePlace("/guides/chart.pdf", false))
+	r.until("the download by its address", func() bool { return saved["chart.pdf %PDF"] == 2 })
+	if r.p.active != "/guides/tools.md" || r.notice() != "" {
+		t.Errorf("%s is in front and says %q", r.p.active, r.notice())
+	}
+	link("list.pdf") // a page
+	r.showing("/guides/list.pdf.md")
+	r.page("/guides/tools.md")
+	link("none.pdf")
+	r.until("the notice", func() bool { return strings.Contains(r.notice(), "There is no file at /guides/none.pdf") })
+
+	r.draft("d1")
+	link("chart.pdf")
+	r.until("the download from the draft", func() bool { return saved["chart.pdf %PDF"] == 3 })
+}
+
+// Two clicks get one file, and the person hears that it is on its way. A large one comes too.
+func TestAnAttachmentTakesAWhile(t *testing.T) {
+	const size = 26 << 20
+	pages, sizes, hold := withData(), []int{}, make(chan struct{})
+	pages["guides/film.mp4"] = strings.Repeat("x", size)
+	r := open(t, setup{pages: pages,
+		opts: Options{SaveFile: func(_ string, data []byte, done func(error)) { sizes = append(sizes, len(data)); done(nil) }},
+		srv: func(s *wikifake.Server) {
+			s.Hold = func(op string, _ map[string]any) {
+				if op == "data.read" {
+					<-hold
+				}
+			}
+		}})
+	r.page("/guides/tools.md")
+	link := core.ClassifyLink("film.mp4")
+	r.p.followLink("/guides/tools.md", link)
+	r.p.followLink("/guides/tools.md", link)
+	if n := r.note(dataTopic + "/guides/film.mp4"); n.Kind != notify.Progress || !strings.Contains(n.Text, "film.mp4") {
+		t.Errorf("while it comes: %+v", n)
+	}
+	close(hold)
+	r.until("the file", func() bool { return len(sizes) > 0 })
+	r.quiet(100 * time.Millisecond)
+	if !slices.Equal(sizes, []int{size}) || len(r.srv.Requests("data.read")) != 1 {
+		t.Errorf("files of %v bytes from %d requests", sizes, len(r.srv.Requests("data.read")))
+	}
+	if n := r.note(dataTopic + "/guides/film.mp4"); n.Kind != notify.Success {
+		t.Errorf("after it came: %+v", n)
+	}
+}
+
+// The address of a file opens the front page under it when nothing is open, also when the
+// file cannot be had, and Back does not lead to the file again and again.
+func TestTheAddressOfAnAttachment(t *testing.T) {
+	h := history(t, "#/guides/chart.pdf")
+	n, o := 0, solo()
+	o.SaveFile = func(_ string, _ []byte, done func(error)) { n++; done(nil) }
+	pages := withData()
+	pages["guides/chart.pdf"] = "%PDF"
+	r := open(t, setup{pages: pages, opts: o})
+	r.showing("/_index.md")
+	if n != 1 {
+		t.Fatalf("%d files", n)
+	}
+	r.page("/about.md")
+	r.page("/guides/tools.md")
+	h.arrive("#/guides/chart.pdf")
+	r.until("the file", func() bool { return n == 2 })
+	if !r.p.Back() {
+		t.Fatal("no Back")
+	}
+	r.quiet(100 * time.Millisecond)
+	if n != 2 || h.url != "#/guides/tools/" || r.p.active != "/guides/tools.md" {
+		t.Errorf("Back gave file %d, %s at %s", n, r.p.active, h.url)
+	}
+
+	h = history(t, "#/guides/chart.pdf")
+	r = open(t, setup{pages: pages, opts: o, srv: func(s *wikifake.Server) {
+		s.Answer = func(op string, _ map[string]any) (int, any, bool) {
+			return http.StatusInternalServerError, map[string]any{"code": "HANDLER_ERROR", "message": "the disk is full"}, op == "data.read"
+		}
+	}})
+	r.showing("/_index.md")
+	if n := r.note(dataTopic + "/guides/chart.pdf"); n.Kind != notify.Error || !strings.Contains(n.Text, "the disk is full") {
+		t.Errorf("it says %+v", n)
 	}
 }
 

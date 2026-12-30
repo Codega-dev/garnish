@@ -16,6 +16,11 @@ func isData(p string) bool {
 	return slices.Contains([]string{".json", ".yaml", ".yml", ".csv", ".txt"}, strings.ToLower(path.Ext(p)))
 }
 
+// isAttachment reports whether p is a file that is only downloaded.
+func isAttachment(p string) bool {
+	return slices.Contains([]string{".pdf", ".png", ".mp4"}, strings.ToLower(path.Ext(p)))
+}
+
 func dataFiles(branch map[string]string) []string {
 	return slices.DeleteFunc(slices.Sorted(maps.Keys(branch)), func(p string) bool { return !isData(p) })
 }
@@ -27,11 +32,19 @@ const dataID = ":data:"
 func (s *Server) readData(draft string, branch map[string]string, req map[string]any) any {
 	p := str(req, "path")
 	if href := str(req, "link"); href != "" {
-		if p = s.target(branch, str(req, "from"), href); p == "" {
+		if at := path.Join(path.Dir(str(req, "from")), href); strings.HasPrefix(href, "/") {
+			p = strings.TrimPrefix(href, "/")
+		} else {
+			p = at
+		}
+		if _, ok := branch[p]; !ok || !isAttachment(p) {
+			p = s.target(branch, str(req, "from"), href)
+		}
+		if p == "" {
 			return refusal{"NOT_FOUND", "wiki: no page or file at " + href}
 		}
 	}
-	if !isData(p) {
+	if !isData(p) && !isAttachment(p) {
 		return refusal{"HANDLER_ERROR", fmt.Sprintf("wiki: %q is not a data file", p)}
 	}
 	if _, ok := branch[p]; !ok {

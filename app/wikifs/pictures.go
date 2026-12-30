@@ -75,11 +75,18 @@ func (w *WikiFS) readLink(ctx context.Context, at string, limit int64) ([]byte, 
 		return nil, fmt.Errorf("wiki file: %w", err)
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err == nil && int64(len(b)) > limit {
+	if resp.ContentLength > limit {
 		return nil, fmt.Errorf("%w: over %d bytes", ErrTooLarge, limit)
 	}
-	return b, err
+	// Room for all of it at once: a buffer that grows holds a large file twice.
+	b := bytes.NewBuffer(make([]byte, 0, max(resp.ContentLength, 0)+bytes.MinRead))
+	if _, err = b.ReadFrom(io.LimitReader(resp.Body, limit+1)); err != nil {
+		return nil, err
+	}
+	if int64(b.Len()) > limit {
+		return nil, fmt.Errorf("%w: over %d bytes", ErrTooLarge, limit)
+	}
+	return b.Bytes(), nil
 }
 
 // readStored reads a file of the Files store as the caller, with their own grant

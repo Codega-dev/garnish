@@ -9,6 +9,20 @@ import (
 	"github.com/ricochet2200/glimmer/files"
 )
 
+func TestIsAttachment(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/a/chart.pdf": true, "/a/PIER.PNG": true, "/a/x.docx": true,
+		"/a/x.json": false, "/a/x.md": false, "/a/x.ss": false, "/a/.pdf": false, "/a/pdf": false, "/a.pdf/x": false, "/a/x.exe": false,
+	} {
+		if IsAttachment(p) != want {
+			t.Errorf("IsAttachment(%q) = %v", p, !want)
+		}
+	}
+	if !IsAttachmentLink("chart%201.pdf#page=2") || IsAttachmentLink("/a/about-the.pdf/") {
+		t.Error("a link is read as another kind")
+	}
+}
+
 func TestIsDataFile(t *testing.T) {
 	for p, want := range map[string]bool{"/a.json": true, "/g/a.YAML": true, "x.yml": true, "/a.csv": true, "/a.txt": true,
 		"/a.md": false, "/.json": false, "/a.json/": false, "/a.png": false, "/a": false, "": false} {

@@ -102,6 +102,8 @@ type Page struct {
 	unroute   []func()
 	pane      string // the id of what is in the place of the pages: draftsID, languagesID, searchID, "" for the pages
 	search    *SearchView
+	// fetching are the files on their way to the person, by path.
+	fetching map[string]*wikifs.View
 
 	servedPage servedPage // the plugin's page in a dialog
 	servedList servedList // the plugin's list of drafts
@@ -786,7 +788,7 @@ func (p *Page) showMissing(pagePath string) {
 	if p.ref != "" {
 		where = "in the draft “" + p.draftName(p.ref) + "”"
 	}
-	if wikifs.IsDataFile(pagePath) {
+	if wikifs.IsDataFile(pagePath) || wikifs.IsAttachment(pagePath) {
 		p.missing = &notice{severity: inputs.NoticeWarning, text: "There is no file at " + pagePath + " " + where + "."}
 		p.sync()
 		return
@@ -921,10 +923,10 @@ func (p *Page) OpenHref(href string) {
 
 // openHrefFrom opens the page a link leads to when it is written in the page at from,
 // "" for the front page. A data file opens for who may edit it, and is downloaded for
-// others.
+// others; an attachment is downloaded for everybody.
 func (p *Page) openHrefFrom(from, href string) {
-	if wikifs.IsDataLink(href) && !p.canEdit() {
-		p.download(from, href)
+	if wikifs.IsAttachmentLink(href) || wikifs.IsDataLink(href) && !p.canEdit() {
+		p.fetch(from, href, func() { p.openLinked(from, href) }, nil)
 		return
 	}
 	p.openLinked(from, href)

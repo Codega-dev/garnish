@@ -34,6 +34,25 @@ func IsDataFile(p string) bool {
 	return false
 }
 
+// IsAttachment reports whether the path p has the name of a file that a page can link to and
+// that is no text: a document, a picture, a recording or an archive. The plugin gives it out
+// for download (DataFile) and does nothing else with it.
+func IsAttachment(p string) bool {
+	ext := path.Ext(p)
+	if path.Base(p) == ext {
+		return false
+	}
+	switch strings.ToLower(ext) {
+	case ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".rtf",
+		".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".mp3", ".mp4", ".zip":
+		return true
+	}
+	return false
+}
+
+// IsAttachmentLink reports whether a link is written to an attachment.
+func IsAttachmentLink(href string) bool { return IsAttachment(hrefPath(href)) }
+
 // IsDataLink reports whether a link is written to a data file.
 func IsDataLink(href string) bool { return IsDataFile(hrefPath(href)) }
 
@@ -71,9 +90,9 @@ func (t *wikiTree) addData() {
 	}
 }
 
-// DataFile reads the data file that href leads to in the page at from, as it is kept, for
-// somebody who downloads it (wiki.data.read, then the link it answers). name is the
-// file's own.
+// DataFile reads the data file or attachment that href leads to in the page at from, as it
+// is kept, for somebody who downloads it (wiki.data.read, then the link it answers). name
+// is the file's own.
 //
 // **On a link that leads to no file:** fs.ErrNotExist.
 // **On a plugin from before data files:** ErrNoDataFiles.
@@ -115,12 +134,15 @@ func (w *WikiFS) readData(ctx context.Context, c conn, req map[string]any) (stri
 		if again && !at.Expires.IsZero() && time.Until(at.Expires) < linkSlack {
 			continue
 		}
-		b, err := w.readLink(ctx, at.URL, maxImageBytes)
+		b, err := w.readLink(ctx, at.URL, maxFileBytes)
 		if err == nil || !again || errors.Is(err, ErrTooLarge) {
 			return path.Base(at.Name), b, err
 		}
 	}
 }
+
+// maxFileBytes bounds a file that is downloaded; the plugin gives out no larger one.
+const maxFileBytes = 50 << 20
 
 // linkEscaper writes a path as the address of a markdown link.
 var linkEscaper = strings.NewReplacer("%", "%25", " ", "%20", "(", "%28", ")", "%29", "#", "%23", "?", "%3F")

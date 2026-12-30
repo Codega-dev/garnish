@@ -338,7 +338,24 @@ func (p *Page) scrollTo(anchor string) {
 	p.docs.ScrollTo(p.active, anchor)
 }
 
+// followHere opens the page of an address in the draft that is shown. The address of an
+// attachment downloads it, over the page that is open or else the front page.
 func (p *Page) followHere(pl place) {
+	if !wikifs.IsAttachmentLink(pl.href) {
+		p.followPage(pl)
+		return
+	}
+	p.fetch("", pl.href, func() { p.followPage(pl) }, func() {
+		// The address stays the file's until the next page has its own: one in front of it
+		// in the history would have Back lead to the file again and again.
+		p.newRef = true
+		if p.active == "" {
+			p.openHome()
+		}
+	})
+}
+
+func (p *Page) followPage(pl place) {
 	ref := p.ref
 	show := func(pagePath string, missing bool) {
 		p.leavePage()

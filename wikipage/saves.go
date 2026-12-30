@@ -186,6 +186,8 @@ func plain(err error) string {
 		return "nobody is signed in"
 	case errors.Is(err, wikifs.ErrGuideRow):
 		return "a guide has sections, not folders, and they are in its own file"
+	case errors.Is(err, wikifs.ErrTooLarge):
+		return "it is too large"
 	case errors.Is(err, wikifs.ErrNoDraft):
 		return "published pages are changed in a draft"
 	case errors.Is(err, wikifs.ErrNotServed):

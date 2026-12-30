@@ -18,10 +18,11 @@ import (
 )
 
 // Data files (wikifs.IsDataFile) are in the page list of a draft and open as plain text.
-// Who only reads gets the file itself from a link to it.
+// Who only reads gets the file itself from a link to it, as everybody does from a link to an
+// attachment (wikifs.IsAttachment), which is in no list.
 
-// dataTopic is the topic of messages about downloading a data file.
-const dataTopic = "wiki-data-file"
+// dataTopic begins the topic of messages about downloading a file; its path follows.
+const dataTopic = "wiki-data-file:"
 
 // openers are what opens the files that are no pages: guides and data files.
 func (p *Page) openers() map[string]docpage.Opener {
@@ -119,22 +120,56 @@ func (p *Page) beforeSave(file string, ed *editors.Editor) {
 	}
 }
 
-// download saves the data file that a link in the page at from leads to on the person's
-// computer.
-func (p *Page) download(from, href string) {
-	view := p.view
+// fetch gives the person the data file or attachment that a link in the page at from leads
+// to. page runs instead when the server has no such file: a page can have such a name. kept
+// runs, unless it is nil, once the person has the file or was told why not. Neither does
+// when another draft is shown by then.
+func (p *Page) fetch(from, href string, page, kept func()) {
+	view, at := p.view, guessPath(from, href)
+	if p.fetching[at] == view {
+		return // the second click of two
+	}
+	if p.fetching == nil {
+		p.fetching = map[string]*wikifs.View{}
+	}
+	p.fetching[at] = view
+	topic := dataTopic + at
+	p.opts.Notify.Progress(topic, "Downloading “"+path.Base(at)+"”…")
 	view.DataFile(from, href, func(name string, data []byte, err error) {
-		switch {
-		case p.view != view:
-		case err == nil:
-			p.keepFile(dataTopic, "The file", name, data)
-		case errors.Is(err, wikifs.ErrNoDataFiles):
-			p.openLinked(from, href)
-		case errors.Is(err, fs.ErrNotExist):
-			p.showMissing(guessPath(from, href))
-		default:
-			p.opts.Notify.Error(dataTopic, "The file could not be downloaded: "+plain(err))
+		if p.fetching[at] == view {
+			delete(p.fetching, at)
+			p.opts.Notify.Clear(topic)
 		}
+		if p.view != view {
+			return
+		}
+		if errors.Is(err, wikifs.ErrNoDataFiles) || errors.Is(err, fs.ErrNotExist) {
+			page()
+			return
+		}
+		end := func() {
+			if kept != nil {
+				kept()
+			}
+		}
+		if err == nil {
+			p.keepFile(topic, "The file", name, data)
+			end()
+			return
+		}
+		// Of a page whose name ends like a file's the plugin only says that it does not give
+		// that out.
+		p.wiki.LoadPages(p.ref, func(pages []wikifs.Page, _ error) {
+			if p.view != view {
+				return
+			}
+			if _, ok := resolveHref(from, href, pages); ok {
+				page()
+				return
+			}
+			p.opts.Notify.Error(topic, "The file could not be downloaded: "+plain(err))
+			end()
+		})
 	})
 }
 

@@ -70,6 +70,7 @@ func TestRealWiki(t *testing.T) {
 		{"signing a page", (*story).signs},
 		{"omni restarts", (*story).restarts},
 		{"signing out and in", (*story).signsOutAndIn},
+		{"a link to a file gives it", (*story).linksToFiles},
 		{"a list of questions is answered", (*story).answersAList}, // the server can search from now on
 		{"a second language and a guide", (*story).speaks},         // the wiki is another one after it
 		{"a guide is changed, printed in part and published", (*story).guides},

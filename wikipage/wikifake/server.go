@@ -437,7 +437,7 @@ func (s *Server) handle(op string, req map[string]any, caller string) (any, func
 			}
 		}
 		src, ok := branch[p]
-		ok = ok && !(isData(p) && s.NoData)
+		ok = ok && !(isData(p) && s.NoData) && !isAttachment(p)
 		if v := str(req, "version"); v != "" {
 			src, ok = s.blob(v)
 		}
@@ -705,7 +705,7 @@ func nodes(branch map[string]string, dir string) []map[string]any {
 		if !ok || isGuide(p) {
 			continue
 		}
-		if isData(p) {
+		if isData(p) || isAttachment(p) {
 			continue
 		}
 		if name, _, nested := strings.Cut(rest, "/"); nested {

@@ -40,8 +40,9 @@ by `OMNI_E2E_DATABASE_URL`; its default is a local one.
    a window with a pointer and keys of its own. omni restarts in the middle. They see
    each other's names, and a reader's PDF is the wiki's own. Eli has a list of questions
    answered by a model that is made up, once omni's search plugin is there, and Rita may
-   not. At the end the wiki gets a
-   second language and a guide, which a reader switches between, follows and prints. So this test is the last.
+   not. Rita follows links to files that are no pages.
+   At the end the wiki gets a second language and a guide, which a reader switches
+   between, follows and prints. So this test is the last.
 
 Both tests have the build tag `wikireal`, and skip when the handoff file is absent. Their steps build
 on each other, so the first that fails ends the test. `wikipage/wikireal` is their way

@@ -284,7 +284,7 @@ func hrefCandidates(from, href string) []string {
 // guessPath is where the page a link names would be.
 func guessPath(from, href string) string {
 	h := hrefCandidates(from, href)[0]
-	if wikifs.IsDataFile(h) {
+	if wikifs.IsDataFile(h) || wikifs.IsAttachment(h) {
 		if d, err := url.PathUnescape(h); err == nil {
 			h = d
 		}

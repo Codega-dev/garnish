@@ -453,6 +453,12 @@ A wiki can hold data beside its pages: `.json`, `.yaml`, `.yml`, `.csv` and `.tx
 
 New data files are not made here; they come with the repository.
 
+A link to an **attachment**, a file that is no text (a PDF, a picture, a document, a
+recording, an archive), downloads it for everybody, and so does its address: the browser
+keeps it as a download, and the desktop asks for the folder. The application never opens
+it. The kinds are those of `wikifs.IsAttachment`, which the plugin gives out, up to 50 MB.
+An attachment is in no list. A page whose name ends like one opens as a page.
+
 ## Comments and suggested edits
 
 Only drafts have them (`wiki.review.*`; the rules are
