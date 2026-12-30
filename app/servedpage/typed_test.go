@@ -426,3 +426,68 @@ func TestAFieldThatIsSentAtOnce(t *testing.T) {
 	r.next("tasks.colour")
 	r.want("nothing is left over", len(r.calls), 0)
 }
+
+// Of many changes at once the first and the last are sent, also of a field without a wait, and
+// what is pressed next waits for no others.
+func TestManyChangesAtOnce(t *testing.T) {
+	r := open(t, lampPage)
+	colour := core.FindByID(r.View, "colour").(*inputs.TextInput)
+	for _, name := range []string{"red", "blue", "green", "white"} {
+		colour.SetText(name)
+	}
+	core.FindByID(r.View, "save").(*inputs.Button).TriggerClick()
+	colour.SetText("black")
+	colour.SetText("grey")
+	c := r.next("tasks.colour")
+	r.want("the first", c.args["colour"], "red")
+	r.want("while it is on its way", len(r.calls), 0)
+	c.done(json.RawMessage(`{}`), nil)
+	r.next("tasks.count").done(json.RawMessage(`{}`), nil)
+	c = r.next("tasks.colour")
+	r.want("the last before the press", c.args["colour"], "white")
+	r.next("tasks.file")
+	r.want("while that is on its way", len(r.calls), 0)
+	c.done(nil, errors.New("the server is busy"))
+	r.want("the last of all", r.next("tasks.colour").args["colour"], "grey")
+	r.want("nothing is left over", len(r.calls), 0)
+}
+
+const bothPage = `package views
+
+type Both struct{}
+
+func (both *Both) Build() {
+	name := inputs.NewTextInput("name")
+	both.AddChild(name)
+	place := inputs.NewTextInput("place")
+	both.AddChild(place)
+	other := inputs.NewTextInput("other")
+	both.AddChild(other)
+}
+
+const BothBindings = ` + "`" + `{"Wires": [
+  {"SenderID": "name", "Signal": "Changed", "Command": "tasks.both", "Args": [{"Name": "name", "Widget": "name"}, {"Name": "place", "Widget": "place"}], "Then": []},
+  {"SenderID": "place", "Signal": "Changed", "Command": "tasks.both", "Args": [{"Name": "name", "Widget": "name"}, {"Name": "place", "Widget": "place"}], "Then": []},
+  {"SenderID": "other", "Signal": "Changed", "Command": "tasks.both", "Args": [{"Name": "other", "Widget": "other"}], "Then": []}]}` + "`" + `
+`
+
+// Where each field sends what is in both, an older change of one does not undo a newer one of
+// the other. A field that sends itself alone waits for neither.
+func TestFieldsThatAreSentTogether(t *testing.T) {
+	r := open(t, bothPage)
+	set := func(id, text string) { core.FindByID(r.View, id).(*inputs.TextInput).SetText(text) }
+	set("name", "Lamp")
+	c := r.next("tasks.both")
+	set("name", "Lamps")
+	set("place", "shed")
+	r.want("while the first is on its way", len(r.calls), 0)
+	set("other", "x")
+	r.want("another field", r.next("tasks.both").args, map[string]any{"other": "x"})
+	c.done(json.RawMessage(`{}`), nil)
+	c = r.next("tasks.both")
+	r.want("the second", c.args, map[string]any{"name": "Lamps", "place": ""})
+	r.want("while the second is on its way", len(r.calls), 0)
+	c.done(json.RawMessage(`{}`), nil)
+	r.want("the last", r.next("tasks.both").args, map[string]any{"name": "Lamps", "place": "shed"})
+	r.want("nothing is left over", len(r.calls), 0)
+}

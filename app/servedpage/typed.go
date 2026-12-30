@@ -21,7 +21,8 @@ import (
 // The server gets the changes of one field one after another, so that what it has in the end is
 // what the person left there: while one is on its way, the next waits for its answer. That goes
 // for every field whose change a handler gets, such as a box that is ticked and unticked at
-// once. What is pressed next goes after those that wait.
+// once, and for two fields of which a change of one sends what is in the other to the same
+// handler. What is pressed next goes after those that wait.
 //
 // All that is so for as long as the list is about the same: its arguments, or the row that is
 // selected in it. When it is not, the field shows what it holds now, and what was typed goes
@@ -35,11 +36,10 @@ type field struct {
 
 // typed is what the server does not have yet of the changes of a field.
 type typed struct {
-	text   bool      // of a wire that waits
-	failed bool      // the server did not take it
-	past   bool      // the field is about something else by now
-	out    bool      // one is on its way to a handler
-	next   []command // these go after it
+	text   bool     // of a wire that waits
+	failed bool     // the server did not take it
+	past   bool     // the field is about something else by now
+	out    *command // the one that is on its way to a handler
 }
 
 // told is what says the text of a field: a list, or the row selected in it.
@@ -105,25 +105,60 @@ func (s *scope) typed(w Wire) *typed {
 	return t
 }
 
-// change sends c, a change of a field for a handler, or keeps it until the one before it is
-// answered.
+// change sends c, a change of a field for a handler, once those before it are answered.
 func (s *scope) change(c command) {
 	if c.of == nil {
 		c.of = s.typed(c.wire)
 	}
-	if t := c.of; t.out || len(t.next) > 0 {
-		t.next = append(slices.DeleteFunc(t.next, c.replaces), c)
-		return
+	s.next = append(slices.DeleteFunc(s.next, c.replaces), c)
+	s.sendNext()
+}
+
+// sendNext sends the changes whose turn it is.
+func (v *View) sendNext() {
+	for i := 0; i < len(v.next); i++ {
+		c := v.next[i]
+		if slices.ContainsFunc(v.next[:i], c.follows) || v.isOut(c.follows) {
+			continue
+		}
+		v.next = slices.Delete(v.next, i, i+1)
+		c.of.out = &c
+		c.run()
+		i = -1 // a host may have answered already
 	}
-	c.of.out = true
-	c.run()
+}
+
+// isOut reports whether a change that is one of these is on its way.
+func (v *View) isOut(these func(command) bool) bool {
+	for _, t := range v.typing {
+		if t.out != nil && these(*t.out) {
+			return true
+		}
+	}
+	return false
+}
+
+// follows reports whether c has to wait for the older change o: they are of one field, or for
+// one handler that gets with one of them what the field of the other holds.
+func (c command) follows(o command) bool {
+	return c.of == o.of || c.wire.Command == o.wire.Command && (c.sends(o) || o.sends(c))
+}
+
+// sends reports whether c has among its arguments what the field of o holds.
+func (c command) sends(o command) bool {
+	for at := c.in; at != nil; at = at.outer {
+		if at == o.in {
+			return slices.ContainsFunc(c.wire.Args, func(a Arg) bool { return a.Widget == o.wire.SenderID && a.Column == "" })
+		}
+	}
+	return false
 }
 
 // replaces reports whether nobody needs the older o once there is c: they are of one wire, and
 // only what the field itself holds is another. One about another row is needed.
 func (c command) replaces(o command) bool {
 	w := c.wire
-	if o.wire.Signal != w.Signal || o.wire.Command != w.Command || o.wire.Wait != w.Wait {
+	if o.in != c.in || o.wire.SenderID != w.SenderID || o.wire.Signal != w.Signal || o.wire.Command != w.Command || o.wire.Wait != w.Wait {
 		return false
 	}
 	now, was := maps.Clone(c.args), maps.Clone(o.args)
@@ -144,12 +179,12 @@ func (c command) ended(err error) {
 		return
 	}
 	if ownedBy(c.wire.Command, s.o.Owner) {
-		t.out = false
+		t.out = nil
 	}
 	switch {
-	case t.out:
+	case t.out != nil:
 		// this was a command of the page beside it
-	case len(t.next) > 0 || s.waitsFor(c.wire.SenderID):
+	case slices.ContainsFunc(s.next, func(o command) bool { return o.of == t }) || s.waitsFor(c.wire.SenderID):
 		// more was typed meanwhile
 	case err != nil && t.text:
 		t.failed = true
@@ -254,21 +289,37 @@ func (s *scope) inTurn(c command) {
 	switch {
 	case !ownedBy(w.Command, s.o.Owner):
 		c.run()
-	case w.Wait <= 0 && s.isTyped():
-		s.turn = append(s.turn, c)
-		s.all.sendAll()
-	case w.Wait > 0 || w.Signal == "Changed":
+	case c.isChange() && (w.Wait > 0 || len(s.turn) == 0 && !s.hasText()):
 		s.change(c)
+	case s.isTyped():
+		s.await(c)
+		s.all.sendAll()
 	default:
 		c.run()
 	}
 }
 
+func (c command) isChange() bool { return c.wire.Wait > 0 || c.wire.Signal == "Changed" }
+
+// await has c wait for what is typed. It takes the place of an older change that waits for the
+// same, where nothing was pressed between them.
+func (v *View) await(c command) {
+	at := len(v.turn)
+	for at > 0 && c.isChange() && v.turn[at-1].isChange() {
+		at--
+	}
+	v.turn = append(v.turn[:at], append(slices.DeleteFunc(v.turn[at:], c.replaces), c)...)
+}
+
 // isTyped reports whether something is typed that the server does not have, or a change waits
 // for the one before it.
-func (v *View) isTyped() bool {
+func (v *View) isTyped() bool { return len(v.next) > 0 || v.hasText() }
+
+// hasText reports whether something is typed, in a field with a wire that waits, that the
+// server does not have.
+func (v *View) hasText() bool {
 	for _, t := range v.typing {
-		if !t.failed && (t.text || len(t.next) > 0) {
+		if t.text && !t.failed {
 			return true
 		}
 	}
@@ -278,13 +329,7 @@ func (v *View) isTyped() bool {
 // goOn sends the changes whose turn it is, and runs what waited for the last thing typed, in
 // the order in which it was asked for.
 func (v *View) goOn() {
-	for _, t := range v.typing {
-		if !t.out && len(t.next) > 0 {
-			next := t.next[0]
-			t.next, t.out = t.next[1:], true
-			next.run()
-		}
-	}
+	v.sendNext()
 	if len(v.turn) == 0 || v.isTyped() {
 		return
 	}
@@ -307,7 +352,7 @@ func (s *scope) sendAll() {
 func (s *scope) forgetTyped() {
 	s.send("")
 	for at, t := range s.typing {
-		if at.in == s && t.failed {
+		if at.in == s && t.failed && t.out == nil {
 			delete(s.typing, at)
 		}
 	}

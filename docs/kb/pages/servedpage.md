@@ -101,7 +101,8 @@ goroutine of the user interface. The server decides whether the person may call 
 - **Two changes of one field** reach its handlers one after another, with `Wait` or without: the
   second is sent once the first is answered, so a slow answer never leaves the older one on the
   server. Of those that wait only the last is sent, unless they are about different rows. What the
-  person presses goes after them.
+  person presses goes after those that wait. The same goes for changes of two fields where one
+  sends what is in the other too, to the same handler (a form that is sent as a whole).
 - **What is typed stays** also in a text field without such a wire, for as long as the list says
   the same of it as before, or cannot be asked. A card that somebody types in is not made again
   when its row moves among others that can move instead. When a list has other arguments, or

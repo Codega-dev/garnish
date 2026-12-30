@@ -92,6 +92,7 @@ type View struct {
 
 	setting int // columns are being shown: what changes by that is no doing of the person's
 	typing  map[field]*typed
+	next    []command // changes that wait for those before them, the oldest first
 	turn    []command // what waits for the server to have what is typed or changed
 
 	missing bool // see Missing
