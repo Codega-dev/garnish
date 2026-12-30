@@ -1272,6 +1272,33 @@ func TestRoundTrip_WireWithMultiPayloadSignal(t *testing.T) {
 	}
 }
 
+// A signal the catalog does not list keeps the type of what it brings, which only the
+// source says; without it the closure of the next save would not compile.
+func TestRoundTrip_WireOfASignalOutsideTheCatalog(t *testing.T) {
+	doc := models.New()
+	doc.AddChild("root", models.NodeJSON{Type: "ButtonGroup", ID: "grid1"})
+	reg := catalog.New()
+	doc.Wires = []models.Wire{{
+		SenderID: "grid1", SenderType: "ButtonGroup", SignalName: "Picked",
+		SignalParamTypes: []string{"other.Pick"},
+		ReceiverID:       "page", ReceiverType: "Page", Method: "Take",
+		Args: []models.Arg{{FromSignal: true}},
+	}}
+	want := `grid1.SubscribePicked(func(v other.Pick) { page.Take(v) })`
+	for range 2 {
+		src, err := EmitFile(reg, doc, "main", "Page")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(src), want) {
+			t.Fatalf("no %s in\n%s", want, src)
+		}
+		if doc, err = goread.ParseSource("page.glimmer.go", src, reg); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestRoundTrip_WireWithMultiPayloadSignalSwapped checks that swapping
 // which slot reads which payload index round-trips correctly: arg 0
 // reads v1 (col), arg 1 reads v0 (row). The closure call should be
