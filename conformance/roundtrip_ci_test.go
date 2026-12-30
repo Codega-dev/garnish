@@ -77,6 +77,8 @@ func TestGlimmerFilesRoundTrip(t *testing.T) {
 			"full-tier only; under -short TestRoundTripFixedSetCoversEmitterFeatures " +
 			"checks one file per emitter feature for the same parse→re-emit promise")
 	}
+	themeInUse.Lock() // a spacing is read and written by the active theme
+	defer themeInUse.Unlock()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -164,6 +166,8 @@ var roundTripFixedSet = []string{
 
 func TestRoundTripFixedSetCoversEmitterFeatures(t *testing.T) {
 	t.Parallel()
+	themeInUse.Lock() // a spacing is read and written by the active theme
+	defer themeInUse.Unlock()
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
