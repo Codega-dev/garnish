@@ -113,6 +113,7 @@ type Page struct {
 	guides  guideDialogs
 	printed wikifs.Printed // of the page that asks what of it to print
 	chat    core.Widget
+	assist  assist // dictation and the other help with writing
 	phone   phone
 	tongues *LanguagesPane
 	jobs    translating
@@ -162,6 +163,8 @@ func New(opts Options) *Page {
 		jobs:       translating{mine: map[string]bool{}},
 	}
 	p.SetSelf(p)
+	p.assist.init(p)
+	p.OnKeyDown = p.assist.fieldKey
 	p.Build()
 	for _, c := range p.Children() {
 		if d, ok := c.(*docpage.Page); ok {
@@ -366,6 +369,7 @@ func (p *Page) Find(query string) { p.openFind(query) }
 // connect binds a server and shows its published pages.
 func (p *Page) connect(b Binding) {
 	p.dropChat() // it shows what the person before asked
+	p.assist.forget(b)
 	p.bind = b
 	p.store = omnifs.NewUploadsFS(gql.New(b.Endpoint, b.Token))
 	p.people, p.askMe = map[string]string{}, false
@@ -428,6 +432,7 @@ func (p *Page) load() {
 
 func (p *Page) close() {
 	p.dropSigning()
+	p.assist.drop()
 	if p.stopLive != nil {
 		p.stopLive()
 		p.stopLive = nil
@@ -446,6 +451,7 @@ func (p *Page) close() {
 // target and the channel change. Open tabs close without a question, so callers
 // go through guard.
 func (p *Page) useRef(ref files.Ref) {
+	p.assist.drop()
 	p.docs.CloseAllEditors()
 	p.ref, p.view = ref, p.wiki.At(ref)
 	p.wiki.SetDraft(ref)
@@ -510,6 +516,7 @@ func (p *Page) loadAccess() {
 			return
 		}
 		p.applyMode()
+		p.assist.look()
 		if !could && p.canEdit() {
 			// The tabs opened for reading, without settings or co-editing.
 			active, open := p.active, p.docs.OpenPaths()

@@ -29,6 +29,7 @@ var garnishWidgetPkgs = []string{"widgets", "cards", "pages", "docpage", "wikipa
 var garnishAppUIPkgs = []string{
 	"app/omniblocks", "app/pagedesign", "app/discussion", "app/server/gqlsource",
 	"app/runsfeed", "app/ticketchat", "app/chatbackend", "app/savedfilters", "app/servedpage",
+	"app/dictation",
 }
 
 // DefaultConfig builds the standard CI config: every glimmer widget package as a

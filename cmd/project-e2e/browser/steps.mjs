@@ -363,7 +363,8 @@ step('13 a link wins over the page that was in front', async at => {
   }
   assert.equal(await again('', '13-without-a-link'), last)
   assert.equal(await again('#/wiki', '13-link'), '#/wiki')
-  at.fine(eli)
+  // The wiki asks what the server can write down. Eli may not chat, so no microphone shows.
+  at.fine(eli, '403 /plugin/chat.models')
 })
 
 step('14 a draft that somebody else discarded', async at => {

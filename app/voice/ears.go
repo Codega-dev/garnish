@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,6 +36,10 @@ type Transcript struct {
 	Text  string
 	Words []Word
 }
+
+// ErrNoSpeech is Transcribe's answer to a recording in which the server heard no
+// words.
+var ErrNoSpeech = errors.New("voice: nothing was transcribed from that recording")
 
 // transcribeTimeout bounds one call. Parakeet runs several times faster than
 // real time on a CPU, so this is generous for anything a person holds a
@@ -120,7 +125,7 @@ func (t *Transcriber) Transcribe(ctx context.Context, wav []byte) (Transcript, e
 	}
 	transcript := strings.TrimSpace(parsed.Text)
 	if transcript == "" {
-		return Transcript{}, fmt.Errorf("voice: nothing was transcribed from that recording")
+		return Transcript{}, ErrNoSpeech
 	}
 	out := Transcript{Text: transcript}
 	for _, w := range parsed.Words {

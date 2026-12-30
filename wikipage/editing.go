@@ -37,6 +37,7 @@ func (p *Page) configureEditor(m docpage.MarkdownSetup) {
 		return // a reader sees the page, not its settings
 	}
 	p.metas[file] = m.Meta
+	p.helpWriting(m)
 	m.Meta.SetTitle("Page settings")
 	where := "page"
 	if isFolderPage(file) {

@@ -209,7 +209,7 @@ func (e *jsReject) Error() string {
 func micError(err error) error {
 	var rej *jsReject
 	if errors.As(err, &rej) && (rej.Name == "NotAllowedError" || rej.Name == "SecurityError") {
-		return fmt.Errorf("voice: microphone permission was denied (%s) — allow microphone access for this page, then hold the voice key again", rej)
+		return fmt.Errorf("voice: microphone permission was denied (%s) — allow microphone access for this page, then try again", rej)
 	}
 	return fmt.Errorf("voice: microphone request failed (%v) — check the microphone permission and the selected device", err)
 }

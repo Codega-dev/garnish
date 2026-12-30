@@ -533,6 +533,31 @@ found, saved, renamed and moved as one. It opens as [slides](docpage.md#slides).
 - It is read aloud in the language of its folder.
 - Save as PDF makes one sheet of each slide, with every callout shown.
 
+## Help with writing
+
+A page that may be edited has up to three more buttons in its toolbar. One that cannot
+work does not show.
+
+- **Dictate** (⇧⌘V or Ctrl+Shift+V) types what the person says at the caret, as
+  the server's transcription wrote it down: no model changes it. The same keys or the
+  button end the recording, and Esc drops it. The place is marked until the text is
+  there, and stays with its words while the person goes on writing. The keys work in the
+  page's plain text fields too. It shows where this device can record and `chat.models`
+  says `voice`.
+- **Improve the selected text** has the server's model write it better (`wiki.improve`).
+  It shows when `wiki.access` says `improve` and the server has a model.
+- **Link the pages the selected text names** links the titles of other pages
+  (`wiki.autolink`). It needs no model.
+
+- **invariant:** a better version and links are only suggested: each change is a
+  suggested edit of the person who asked, to accept or reject. An answer about a text
+  that has changed since is dropped.
+- What a suggestion cannot say, such as a change in a table, a picture or code, is left
+  out, and the message says how many there were.
+- The microphone is package `app/dictation`, for any text field.
+- **A web build must serve the microphone's worklet**, `app/voice/voice-capture.js`, as
+  `voice-capture.<first 12 digits of its SHA-256>.js` beside `index.html`.
+
 ## Images
 
 No grant on the Files store is needed: images travel by short links the plugin answers
