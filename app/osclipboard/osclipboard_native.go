@@ -13,7 +13,7 @@ import (
 // through golang.design/x/clipboard, which reads the OS clipboard's image
 // format and returns PNG bytes — satisfying glimmer's optional
 // clipboard.ImageReader so the editor can paste screenshots / copied
-// images. Without this adapter glimmer falls back to an in-process stub.
+// images. On macOS the formatted (HTML) form is read and written too. Without this adapter glimmer falls back to an in-process stub.
 type osClipboard struct{}
 
 func (osClipboard) Get() (string, error) { return gocb.ReadAll() }
