@@ -17,11 +17,7 @@ import (
 func pick(host core.Widget, a Ask, done func(chosen, error)) {
 	d := files.NewOpenFileDialog("pick-file")
 	d.Title = a.Title
-	patterns := make([]string, len(a.Endings))
-	for i, e := range a.Endings {
-		patterns[i] = "*" + e
-	}
-	d.Filters = []files.FileFilter{{Label: strings.Join(patterns, " "), Patterns: patterns}, {Label: "All files (*)"}}
+	d.Filters = filters(a.Endings)
 	if home, err := os.UserHomeDir(); err == nil {
 		d.InitialDir = home
 	}
@@ -34,6 +30,20 @@ func pick(host core.Widget, a Ask, done func(chosen, error)) {
 		}
 	}
 	d.Show(dialogs.ScreenOf(host)) // OpenIn is the plain dialog's, which fills nothing in
+}
+
+// filters are the dialog's choices of files: those with one of the endings, where there are
+// some, and all.
+func filters(endings []string) []files.FileFilter {
+	all := files.FileFilter{Label: "All files (*)"}
+	if len(endings) == 0 {
+		return []files.FileFilter{all}
+	}
+	patterns := make([]string, len(endings))
+	for i, e := range endings {
+		patterns[i] = "*" + e
+	}
+	return []files.FileFilter{{Label: strings.Join(patterns, " "), Patterns: patterns}, all}
 }
 
 // open is the file at a path of the disk.

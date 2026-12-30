@@ -5,6 +5,7 @@ package pickfile
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,6 +79,22 @@ func TestRead(t *testing.T) {
 	}
 	if g, some := choose(t, "", 10); some {
 		t.Errorf("read %+v, and nothing was chosen", g)
+	}
+}
+
+// Without endings the dialog has no choice without a name.
+func TestFilters(t *testing.T) {
+	for _, c := range []struct {
+		endings []string
+		labels  string
+	}{{nil, "All files (*)"}, {[]string{".csv", ".txt"}, "*.csv *.txt|All files (*)"}} {
+		var labels []string
+		for _, f := range filters(c.endings) {
+			labels = append(labels, f.Label)
+		}
+		if got := strings.Join(labels, "|"); got != c.labels {
+			t.Errorf("%v: the choices are %q, want %q", c.endings, got, c.labels)
+		}
 	}
 }
 

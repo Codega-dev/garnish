@@ -13,9 +13,9 @@ type Ask struct {
 	// Title is that of the dialog on the desktop. A browser has its own.
 	Title string
 	// Endings are those of the files that the dialog offers first, each with its dot. The
-	// person can choose another file all the same.
+	// person can choose another file all the same. None offers all files.
 	Endings []string
-	// Most is how large the file may be, in bytes.
+	// Most is how large the file may be, in bytes. It has to be said: 0 takes an empty file only.
 	Most int64
 }
 
