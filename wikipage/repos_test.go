@@ -224,6 +224,20 @@ func TestChangingTheRepositoryAsks(t *testing.T) {
 	}
 }
 
+// A question about a draft goes away with its repository, also when the other one has a
+// draft of the same name.
+func TestAQuestionGoesWithItsRepository(t *testing.T) {
+	r := open(t, setup{srv: yard()})
+	r.draft("d1")
+	r.p.discard("d1")
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	r.pickRepo("yard")
+	r.until("the yard", func() bool { return r.p.Repo() == "yard" })
+	if r.isOpen("wiki-ask-dialog") {
+		t.Error("the question is still open")
+	}
+}
+
 // The list of drafts has a tab for each repository with how many drafts it has, which
 // follow the server's events; what is done in one is done there.
 func TestDraftsOfSeveralRepositories(t *testing.T) {

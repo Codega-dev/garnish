@@ -397,6 +397,7 @@ func (p *Page) useRepo(name string) {
 	p.tongues.forget()
 	p.docs.DropReviews()
 	p.closeReviews()
+	p.closeQuestions()
 	p.guides = guideDialogs{}
 	p.syncDrafts()
 	p.search.connected()

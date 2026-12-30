@@ -143,6 +143,15 @@ func (p *Page) closeReviews() {
 	p.closeServed()
 }
 
+// closeQuestions closes what asks the person something, without an answer: it was about
+// another repository or server.
+func (p *Page) closeQuestions() {
+	p.ask.answered = true
+	for _, id := range []string{"wiki-ask-dialog", "wiki-edit-dialog", "wiki-new-dialog", "wiki-guide-add-dialog"} {
+		p.closeDialog(id)
+	}
+}
+
 // withViews runs next once the plugin's screens are known, or known not to come.
 func (p *Page) withViews(next func()) {
 	if p.opts.ServedView == nil || p.review.served != nil {
