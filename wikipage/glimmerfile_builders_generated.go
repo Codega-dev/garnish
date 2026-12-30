@@ -11,7 +11,8 @@ import (
 // a builder that runs that call. Generated; do not edit.
 func GlimmerFileBuilders() map[string]func(recvID string) core.Widget {
 	return map[string]func(recvID string) core.Widget{
-		"newDialogShelf()": func(recvID string) core.Widget { return newDialogShelf() },
-		"newWikiDocs()":    func(recvID string) core.Widget { return newWikiDocs() },
+		"newDialogShelf()":   func(recvID string) core.Widget { return newDialogShelf() },
+		"newLanguagesPane()": func(recvID string) core.Widget { return newLanguagesPane() },
+		"newWikiDocs()":      func(recvID string) core.Widget { return newWikiDocs() },
 	}
 }

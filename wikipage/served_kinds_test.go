@@ -11,7 +11,7 @@ import (
 )
 
 // pluginPages are the kinds of the plugin's pages that the Page shows.
-var pluginPages = []string{"problems", "page_history", "draft_list",
+var pluginPages = []string{"problems", "page_history", "draft_list", "languages",
 	"draft_changes", "rename_draft", "assign_draft"}
 
 // pluginPage is the source of a page of omni's wiki plugin.
@@ -49,8 +49,9 @@ func TestThePluginsPages(t *testing.T) {
 
 // A server without the plugin's pages: each says so where it would be, with a way back.
 func TestServedPages_NoneOfThem(t *testing.T) {
-	r := open(t, setup{})
-	r.showing("/_index.md")
+	r := open(t, setup{srv: threeLanguages})
+	r.showing("/en/_index.md")
+	r.until("the languages", r.p.HasLanguages)
 	r.until("the drafts", func() bool { return r.p.draftsIn && r.p.accessIn })
 	for kind, show := range map[string]func(){
 		"problems": r.p.OpenProblems, "page_history": r.p.openHistory,
@@ -69,6 +70,7 @@ func TestServedPages_NoneOfThem(t *testing.T) {
 		view func() *servedpage.View
 	}{
 		"draft_list": {r.p.OpenDrafts, func() *servedpage.View { return r.p.servedList.view }},
+		"languages":  {r.p.OpenLanguages, func() *servedpage.View { return r.p.tongues.served.view }},
 	} {
 		pane.show()
 		r.until(kind+", which is not there", func() bool { v := pane.view(); return v != nil && v.Missing() })

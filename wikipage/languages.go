@@ -57,6 +57,11 @@ func (p *Page) languages() ([]wikifs.Language, string) {
 	return p.wiki.Languages()
 }
 
+// Languages are the wiki's languages, the default first, and the code of the one shown,
+// for what an application has beside the wiki that goes by language too. None in a wiki
+// with one language, or before its pages are listed.
+func (p *Page) Languages() ([]wikifs.Language, string) { return p.languages() }
+
 // frontPage is where the front page of the language shown is, or would be: a link in it
 // is one from the root.
 func (p *Page) frontPage() string { return path.Join(p.wiki.HomeFolder(), "_index.md") }

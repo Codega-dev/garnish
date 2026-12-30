@@ -13,6 +13,7 @@ import (
 //
 // **invariant:** the pages stay open behind it, with their unsaved text.
 func (p *Page) syncDrafts() {
+	p.tongues.sync()
 	if !p.DraftsShown() {
 		return
 	}

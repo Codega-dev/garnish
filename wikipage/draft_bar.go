@@ -212,6 +212,9 @@ func (p *Page) notice() *notice {
 		return &notice{severity: inputs.NoticeWarning, text: "You can only read for now: what you may do here could not be found out (" + plain(p.accessErr) + ").",
 			actions: []noticeAction{{"Try again", p.loadAccess}}}
 	}
+	if n := p.jobNotice(); n != nil {
+		return n
+	}
 	return p.languageNotice()
 }
 
@@ -334,6 +337,9 @@ func (p *Page) menuItems() []menus.MenuItem {
 	items = append(items, menus.MenuItem{Label: "Drafts…", OnClick: p.OpenDrafts})
 	if p.access.Edit {
 		items = append(items, menus.MenuItem{Label: "Problems in the wiki…", OnClick: p.OpenProblems})
+	}
+	if p.access.Edit && p.HasLanguages() {
+		items = append(items, menus.MenuItem{Label: "Languages…", OnClick: p.OpenLanguages})
 	}
 	if p.ref != "" {
 		items = append(items, menus.MenuItem{Label: "Signatures…", OnClick: p.openSignatures})

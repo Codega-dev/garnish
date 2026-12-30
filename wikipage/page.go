@@ -94,7 +94,7 @@ type Page struct {
 	reading   map[string]bool // pages asked for and not open yet
 	wanted    string          // the page last asked for
 	unroute   []func()
-	pane      string // the id of what is in the place of the pages: draftsID, "" for the pages
+	pane      string // the id of what is in the place of the pages: draftsID, languagesID, "" for the pages
 
 	servedPage servedPage // the plugin's page in a dialog
 	servedList servedList // the plugin's list of drafts
@@ -105,6 +105,8 @@ type Page struct {
 	aside   draftAside
 	chat    core.Widget
 	phone   phone
+	tongues *LanguagesPane
+	jobs    translating
 
 	people map[string]string // names by user id, "" for an account without one
 	askMe  bool              // the person's own name is wanted
@@ -147,6 +149,7 @@ func New(opts Options) *Page {
 		langs:      map[string]*pageLanguages{},
 		left:       map[place]int{},
 		people:     map[string]string{},
+		jobs:       translating{mine: map[string]bool{}},
 	}
 	p.SetSelf(p)
 	p.Build()
@@ -160,6 +163,7 @@ func New(opts Options) *Page {
 			p.modals = append(p.modals, d)
 		}
 	}
+	p.listLanguages()
 	p.bar = newDraftBar(p)
 	stamp(p.docs.Header(), p.bar)
 	p.docs.Header().SetVisible(true)
@@ -356,6 +360,8 @@ func (p *Page) connect(b Binding) {
 	p.timers, p.moves, p.waiting, p.bringing = nil, nil, nil, false
 	p.people, p.askMe = map[string]string{}, false
 	p.left = map[place]int{}
+	p.jobs = translating{mine: map[string]bool{}}
+	p.tongues.forget()
 	p.docs.DropReviews()
 	p.closeReviews()
 	p.syncDrafts()
@@ -479,6 +485,7 @@ func (p *Page) loadAccess() {
 			}
 		}
 		p.bringWaiting()
+		p.firstJobs()
 		p.syncDrafts()
 		p.sync()
 	})
@@ -497,6 +504,7 @@ func (p *Page) loadPages() {
 		} else {
 			p.docs.RefreshTitles()
 			p.markRow()
+			p.firstJobs()
 		}
 		p.sync()
 	})

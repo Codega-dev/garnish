@@ -15,7 +15,8 @@ import (
 // An address is "#/<prefix>/<clean URL of the page>", then "?draft=<id>" for a
 // page of a draft, then "#<heading>". Pages are found the way links are, so an
 // address keeps working in its older forms: "#/wiki/<slug>" too. The list of drafts
-// is "#/<prefix>/?view=drafts", which no page can have: the "?" of a name is escaped.
+// is "#/<prefix>/?view=drafts", which no page can have: the "?" of a name is escaped. How
+// the translations stand is "?view=languages", with "&draft=<id>" for a draft's.
 
 // navigator is the part of nav.Router the page uses. soloRouter is one for an
 // application that is only this wiki.
@@ -32,6 +33,7 @@ type place struct {
 	href   string // the page as a link from the root
 	anchor string
 	drafts bool // the list of drafts, and no page
+	langs  bool // how the translations stand, and no page
 }
 
 // escapeSegment escapes s so that it holds none of "/?#%" and spaces.
@@ -81,7 +83,8 @@ func parsePlace(rest string, decoded bool) place {
 	body, query, _ := strings.Cut(body, "?")
 	if q, err := url.ParseQuery(query); err == nil {
 		pl.ref = files.Ref(q.Get("draft"))
-		pl.drafts = q.Get("view") == draftsQuery && strings.Trim(body, "/") == ""
+		root := strings.Trim(body, "/") == ""
+		pl.drafts, pl.langs = root && q.Get("view") == draftsQuery, root && q.Get("view") == languagesQuery
 	}
 	if a, err := url.PathUnescape(anchor); err == nil {
 		anchor = a
@@ -108,6 +111,31 @@ func (p *Page) draftsAddress() string {
 		return ""
 	}
 	return address(p.opts.Routes.Prefix, "", "/_index.md", "") + "?view=" + draftsQuery
+}
+
+// languagesQuery is what the address of the languages asks for.
+const languagesQuery = "languages"
+
+// languagesAddress is the address of how the translations of ref stand, "" without
+// addresses.
+func (p *Page) languagesAddress(ref files.Ref) string {
+	if p.opts.Routes == nil {
+		return ""
+	}
+	at := address(p.opts.Routes.Prefix, "", "/_index.md", "") + "?view=" + languagesQuery
+	if ref != "" {
+		at += "&draft=" + url.QueryEscape(string(ref))
+	}
+	return at
+}
+
+// paneAddress is the address of what is in the place of the pages.
+func (p *Page) paneAddress() string {
+	switch p.pane {
+	case languagesID:
+		return p.languagesAddress(p.tongues.ref)
+	}
+	return p.draftsAddress()
 }
 
 // Back and Forward move through the pages visited. False means there is nowhere
@@ -205,6 +233,12 @@ func (p *Page) follow(pl place) {
 		p.loadDrafts()
 		return
 	}
+	if pl.langs {
+		p.leavePage()
+		p.showPane(languagesID)
+		p.tongues.look(pl.ref)
+		return
+	}
 	if pl.ref != p.ref {
 		p.guard(func() {
 			p.showDrafts(false)
@@ -224,7 +258,7 @@ func (p *Page) follow(pl place) {
 // stayed gives the address back to where somebody is who was led elsewhere and stayed.
 func (p *Page) stayed() {
 	if p.pane != "" {
-		p.give(p.draftsAddress())
+		p.give(p.paneAddress())
 		return
 	}
 	p.newRef = true

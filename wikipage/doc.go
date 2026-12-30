@@ -26,6 +26,8 @@
 //   - "draft_list", below the heading of the drafts. Its
 //     "draft" is the one that an address asks for, and it hears wiki.changed and
 //     wiki.draft.changed after any change to the drafts or to what is published.
+//   - "languages", below a heading where the person chooses the "draft" that it is about.
+//     It is read again after such a change.
 //
 // The commands are
 //
@@ -38,6 +40,8 @@
 //	open_page     a page of a draft: draft, path, and at, "suggestion" for its first one
 //	publish, discard, rename, assign, copy_link, signatures
 //	              what the page has for a draft: draft
+//	translate     starts a translation, as wiki.translate takes it: draft, pages, folder,
+//	              changed, languages, only
 //	undo_change   takes back what a draft changes in a file, after asking: draft, path,
 //	              status, title
 //	new_draft

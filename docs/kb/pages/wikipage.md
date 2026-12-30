@@ -78,16 +78,16 @@ person is bound.
 ## The plugin's pages
 
 Most of what shows beside the wiki's pages is served by omni's wiki plugin and drawn by
-[servedpage](servedpage.md): the problems, a page's history, the dialogs of a
-draft (rename, assign, its changes) and the list of drafts. What each shows and what can
-be done in it is the plugin's to say
+[servedpage](servedpage.md): the problems, a page's history, the dialogs of a draft
+(rename, assign, its changes), the list of drafts and the languages. What each shows and
+what can be done in it is the plugin's to say
 ([omni's page](../../../../omni/docs/kb/plugins/wiki/wiki.md)); wikipage gives it a dialog
 or the place of the pages, and carries out its commands. The kinds, their parameters, the
 commands and the slots are in the package's documentation (`wikipage/doc.go`).
 
 - **A server that does not have a page**, because the plugin is older or the role may not
   read its pages, is told of in the page's place: what is missing and who can help, Try
-  again, and Close, which leads back. Opening the drafts again
+  again, and Close, which leads back. Opening the drafts or the languages again
   asks again. The wiki's pages themselves need none of these.
 - `TestThePluginsPages` reads every kind from the omni beside garnish and fails for a
   widget, property, command or slot that wikipage does not have.
@@ -185,6 +185,35 @@ in a wiki with one language there is no button.
 The languages of a page are asked for once it is in front (`wiki.languages`), and not at
 all in a wiki with one. A role from before that handler loses the notices and, on
 switching, the way to the translation: the front page of the language is shown then.
+
+### How the translations stand
+
+"Languages…" in the menu of a wiki with more than one, for who may edit, shows the
+default language's files in the place of the pages (the plugin's page `languages`, below
+the heading of `languages_pane.go`), with a chip for
+each other language: green up to date, amber out of date, gray not translated, red failed.
+A folder's chip has the worst of what is in it, and folders with nothing to do start
+closed. The list is of the published pages or of a draft, which is chosen above it, and
+looking at another draft's closes no page. A host opens it with `OpenLanguages`, asks
+`LanguagesShown` and `HasLanguages` for its own button, and its address is
+`#/?view=languages`, with `&draft=<id>` for a draft's.
+
+- **A page's chip** opens a menu: the state in words with why it failed, the translation,
+  Translate, and "It is up to date" for an old one that somebody has read.
+- **Translate** says for a folder, a language and the wiki how many are missing and how
+  many old, and offers to make only the missing. The server does it
+  ([omni's rules](../../../../omni/docs/kb/plugins/wiki/wiki.md#translating)) and saves
+  each to the draft, or to the person's own draft "Translations" when the published pages
+  show. The buttons are there only when the server has a model.
+- **Progress** (`translate.go`) is in the list and, for the person who started it, in the
+  bar over every page, also after the wiki was closed and opened again. Cancel keeps what
+  is saved. At the end the message names the first pages that failed or need a look.
+- **Guidance** opens the page that tells the translator how to write a language, or
+  starts one in a draft.
+- **Publish** says how many translations of the pages the draft changes are missing or
+  out of date, and offers to translate them first. It holds nothing up.
+- **invariant:** what is in the place of the pages is one thing: the list of drafts, this
+  one, or the pages (`Page.pane`, set by `showPane` alone).
 
 ## Guides
 
@@ -379,7 +408,8 @@ text that is not saved, and when the server cannot make one.
 `?draft=<id>` before it. `Routes.Prefix` puts them under a part of their own
 (`#/wiki/…`) through the application's router, and leaves every other address
 alone; while another page of the application is in front, the address stays that
-page's. The list of drafts is `#/?view=drafts` (`#/wiki/?view=drafts`): a "?" in the name
+page's. The list of drafts is `#/?view=drafts` (`#/wiki/?view=drafts`), the languages'
+`?view=languages`: a "?" in the name
 of a page is escaped, so none can have that address. `#/?view=drafts&draft=<id>` opens the list
 with the details of that draft. Without a prefix the wiki owns all of them. `#/wiki/<slug>` works either
 way. An address that leads nowhere says so, and offers to find or create a page.

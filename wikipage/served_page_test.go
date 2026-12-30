@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"example.com/garnish/app/servedpage"
+	"example.com/garnish/app/wikifs"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/dialogs"
@@ -308,6 +309,63 @@ func listOfDrafts(t *testing.T, page string) {
 	r.showing("/about.md")
 	if r.p.DraftsShown() || r.p.ref != "d1" {
 		t.Errorf("shown %v, in %q", r.p.DraftsShown(), r.p.ref)
+	}
+}
+
+const languagesPage = `package views
+
+type Languages struct{}
+
+func (languages *Languages) Build() {
+	langs_files := inputs.NewTree("langs-files")
+	languages.AddChild(langs_files)
+	langs_all := inputs.NewButton("langs-all", "All")
+	languages.AddChild(langs_all)
+}
+
+const LanguagesBindings = ` + "`" + `{
+  "Lists": [{"Target": "langs-files", "Handler": "wiki.translations", "On": ["wiki.changed"], "Args": [{"Name": "rows", "Value": "files"}, {"Name": "draft", "Param": "draft"}]}],
+  "Wires": [{"SenderID": "langs-all", "Signal": "Clicked", "Command": "translate", "Args": [{"Name": "draft", "Param": "draft"}, {"Name": "languages", "Value": ["de"]}, {"Name": "only", "Value": "missing"}]}]}` + "`" + `
+`
+
+// The translations are the plugin's page below the wiki's heading: it is about the draft
+// chosen there, and what it starts leads to the draft that gets the translations.
+func TestServedPages_TheLanguages(t *testing.T) {
+	r := open(t, setup{
+		srv: func(s *wikifake.Server) {
+			threeLanguages(s)
+			s.Views = []map[string]string{{"kind": "languages", "source": languagesPage}}
+			s.Answer = func(op string, req map[string]any) (int, any, bool) {
+				if op == "translations" && req["rows"] == "files" {
+					return http.StatusOK, map[string]any{"rows": []any{map[string]any{"key": "k", "label": fmt.Sprintf("of %q", req["draft"])}}}, true
+				}
+				return 0, nil, false
+			}
+		},
+	})
+	r.until("the languages to be known", r.p.HasLanguages)
+	r.p.OpenLanguages()
+	list := func() string {
+		if r.p.tongues.served.view == nil {
+			return ""
+		}
+		var out string
+		for _, n := range core.FindByID(r.p.tongues.served.view, "langs-files").(*inputs.Tree).VisibleNodes() {
+			out += n.Label
+		}
+		return out
+	}
+	r.until("the page", func() bool { return list() == `of ""` && r.visible("wiki-languages-served") })
+	if r.visible("wiki-languages-state") {
+		t.Error("it is loading still")
+	}
+	asked := len(r.srv.Requests("translations"))
+	r.p.serverChanged(wikifs.Change{})
+	r.until("a change", func() bool { return len(r.srv.Requests("translations")) > asked })
+	r.press("langs-all")
+	r.until("the draft with the translations", func() bool { return r.p.tongues.ref == "translations" && list() == `of "translations"` })
+	if req := r.last("translate"); fmt.Sprintf("%v %v %v", req["languages"], req["only"], req["changed"]) != "[de] missing false" {
+		t.Errorf("sent %v", req)
 	}
 }
 

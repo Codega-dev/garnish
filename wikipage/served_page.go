@@ -197,6 +197,12 @@ func (p *Page) servedCommands() servedpage.Commands {
 		"assign":     draft(p.openAssign),
 		"copy_link":  draft(p.copyDraftLink),
 		"signatures": draft(func(ref files.Ref) { p.closeServed(); p.signaturesOf(ref) }),
+		"translate": func(a servedpage.Args) {
+			p.closeServed()
+			changed, _ := a["changed"].(bool)
+			p.translate(wikifs.TranslateRequest{Draft: files.Ref(a.Text("draft")), Pages: texts(a["pages"]), Folder: a.Text("folder"),
+				Changed: changed, Languages: texts(a["languages"]), Only: a.Text("only")})
+		},
 		"undo_change": func(a servedpage.Args) {
 			if file := a.Text("path"); file != "" && a.Text("draft") != "" && p.access.Edit {
 				p.undoChange(files.Ref(a.Text("draft")), wikifs.DraftChange{Path: rooted(file), Status: a.Text("status")}, "“"+a.Text("title")+"”")
@@ -226,4 +232,15 @@ func (p *Page) servedCommands() servedpage.Commands {
 			p.opts.Notify.Success("wiki-served:", a.Text("text"))
 		},
 	}
+}
+
+// texts is a list of texts in an argument.
+func texts(v any) (out []string) {
+	list, _ := v.([]any)
+	for _, e := range list {
+		if t, ok := e.(string); ok {
+			out = append(out, t)
+		}
+	}
+	return out
 }

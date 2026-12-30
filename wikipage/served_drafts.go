@@ -11,7 +11,7 @@ import (
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
-// servedList is the plugin's page with the drafts.
+// servedList is the plugin's page with the drafts, or with the languages.
 //
 // **invariant:** view is about wiki, and only a page that was read for the wiki shown is
 // kept.

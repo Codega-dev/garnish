@@ -58,6 +58,8 @@ func (page *Page) Build() {
 	wiki_drafts_served.SetStretch(1, 1)
 	wiki_drafts.AddChild(wiki_drafts_served)
 	page.AddChild(wiki_drafts)
+	wiki_languages := newLanguagesPane()
+	page.AddChild(wiki_languages)
 	wiki_chat_sheet := inputs.NewDrawer("wiki-chat-sheet")
 	catalog.ApplyVariant(wiki_chat_sheet, "Drawer", "Persistent")
 	wiki_chat_sheet.Anchor = inputs.DrawerRight
