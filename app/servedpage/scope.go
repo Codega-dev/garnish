@@ -36,7 +36,8 @@ type scope struct {
 	said     map[told]said             // what the lists last said that text fields hold
 	wished   map[string]string         // what a choice shall show once it has options, by its id
 	cards    []*scope
-	stops    []func() // what it hears of the server
+	wide     []stacked // what stands below each other while the page is narrow, as it was
+	stops    []func()  // what it hears of the server
 
 	waits map[string]wait // see later
 	cell  core.Widget     // the one that was clicked, while its command runs
@@ -294,6 +295,9 @@ func (s *scope) newCard(l List) (core.Widget, func(data.Row)) {
 		s.cards = slices.DeleteFunc(s.cards, func(o *scope) bool { return o == c })
 	})
 	s.cards = append(s.cards, c)
+	if s.narrow {
+		c.stack()
+	}
 	return in, func(row data.Row) {
 		columns := columnsOf(row.Record, string(row.Key), row.Label, row.Detail)
 		c.row = &inputs.RowActivated{Key: row.Key, Label: row.Label, Node: &inputs.TreeNode{Record: columns}}

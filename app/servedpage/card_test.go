@@ -9,7 +9,9 @@ import (
 
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/inputs"
+	"github.com/ricochet2200/glimmer/layout"
 	"github.com/ricochet2200/glimmer/mainwindow"
+	"github.com/ricochet2200/glimmer/render"
 )
 
 const cardsPage = `package views
@@ -20,6 +22,7 @@ func (cards *Cards) Build() {
 	all := inputs.NewContainer("all")
 	cards.AddChild(all)
 	card := inputs.NewContainer("card")
+	card.SetLayout(layout.NewHorizontalLayout(8))
 	all.AddChild(card)
 	name := inputs.NewLabel("name", "")
 	card.AddChild(name)
@@ -36,6 +39,7 @@ func (cards *Cards) Build() {
 }
 
 const CardsBindings = ` + "`" + `{
+  "Stack": ["card"],
   "Lists": [{"Target": "all", "Handler": "tasks.projects", "Card": "card", "On": ["tasks.changed"]},
     {"Target": "tasks-list", "Handler": "tasks.list", "Lazy": true, "Args": [{"Name": "project", "FromKey": true}]}],
   "Records": [{"List": "all", "Selected": true, "Fields": [{"Target": "name", "Column": "label"}, {"Target": "about", "Column": "open", "Property": "Visible", "Once": true}]}],
@@ -142,6 +146,30 @@ func TestCards(t *testing.T) {
 
 	r.Close()
 	r.want("stopped hearing", r.stopped, 1)
+}
+
+// In a page as narrow as a phone the parts of a card are below each other, also in one that
+// is made then, and beside each other again in a wide one.
+func TestCards_Stack(t *testing.T) {
+	r := openCards(t)
+	r.answer("tasks.projects", shed)
+	below := func() (out []bool) {
+		for _, c := range r.cards() {
+			_, vertical := c.Base().LayoutEngine().(*layout.VerticalLayout)
+			out = append(out, vertical)
+		}
+		return out
+	}
+	r.Layout(render.Rect{W: 1200, H: 800})
+	r.want("wide", below(), []bool{false})
+	r.Layout(render.Rect{W: 390, H: 800})
+	r.want("narrow", below(), []bool{true})
+	r.Refresh()
+	next := r.next("tasks.projects")
+	next.done(json.RawMessage(`{"rows":[`+shed+","+roof+`]}`), nil)
+	r.want("with one more", below(), []bool{true, true})
+	r.Layout(render.Rect{W: 1200, H: 800})
+	r.want("wide again", below(), []bool{false, false})
 }
 
 func TestCards_AnotherOrder(t *testing.T) {

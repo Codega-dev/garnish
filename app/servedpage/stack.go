@@ -17,14 +17,24 @@ type stacked struct {
 	hints  []core.SizeHints
 }
 
-// stack brings the containers that Bindings.Stack names to the width of the page.
+// stack brings the containers that Bindings.Stack names to the width of the page, those in
+// cards too.
 func (v *View) stack(width int) {
 	narrow := float64(width) < float64(core.BreakpointSm)*render.UIScale()
-	if width <= 0 || narrow == (v.wide != nil) {
+	if width <= 0 || narrow == v.narrow {
 		return
 	}
-	if !narrow {
-		for _, was := range v.wide {
+	v.narrow = narrow
+	v.all.stack()
+}
+
+// stack brings the containers of the scope and of the cards in it to View.narrow.
+func (s *scope) stack() {
+	for _, c := range s.cards {
+		c.stack()
+	}
+	if !s.narrow {
+		for _, was := range s.wide {
 			was.in.Base().SetLayout(was.engine)
 			for i, c := range was.in.Children() {
 				if i < len(was.hints) {
@@ -32,12 +42,14 @@ func (v *View) stack(width int) {
 				}
 			}
 		}
-		v.wide = nil
+		s.wide = nil
 		return
 	}
-	v.wide = []stacked{}
-	for _, id := range v.bindings.Stack {
-		in := core.FindByID(v.root, id)
+	for _, id := range s.bindings.Stack {
+		if s.page.cards[id] != s.card {
+			continue
+		}
+		in := s.find(id)
 		if in == nil {
 			continue // a gap already
 		}
@@ -53,7 +65,7 @@ func (v *View) stack(width int) {
 				h.Min.W, h.Max.W, h.Preferred.W, h.StretchH = 0, 0, 0, 1
 			}
 		}
-		v.wide = append(v.wide, was)
+		s.wide = append(s.wide, was)
 		in.Base().SetLayout(layout.NewVerticalLayout(row.Spacing))
 	}
 }

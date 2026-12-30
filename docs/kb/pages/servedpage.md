@@ -71,7 +71,7 @@ goroutine of the user interface. The server decides whether the person may call 
 - **`Follow`** asks a list again when one of its arguments changes: a column of another list, or
   a parameter that the host changes in the map it gave (`Options.Params`).
 - **Narrow windows**: the containers named in `Stack` have their parts side by side in a wide
-  page and one below the other in one as narrow as a phone's.
+  page and one below the other in one as narrow as a phone's. A card can be one of them.
 - **What a command answers**: `Answer` names it for records and arguments, and `Then` lists
   the commands that follow in place of asking all lists again: `refresh` and `more` with the
   ids of lists, `clear` with those of fields, and any other command, such as opening what was

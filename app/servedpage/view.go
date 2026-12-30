@@ -80,12 +80,12 @@ type Question struct{ Title, Body, OK string }
 type View struct {
 	*core.BaseWidget
 	page
-	o    Options
-	all  *scope // the page's own
-	over bool
-	wide []stacked    // see stack; nil while the page is wide
-	menu *inputs.Menu // the last one opened
-	once Args         // what a "refresh" adds to the lists' own, while it asks
+	o      Options
+	all    *scope // the page's own
+	over   bool
+	narrow bool         // the page is as narrow as a phone, see stack
+	menu   *inputs.Menu // the last one opened
+	once   Args         // what a "refresh" adds to the lists' own, while it asks
 
 	setting int // columns are being shown: what changes by that is no doing of the person's
 	typing  map[field]*typed
