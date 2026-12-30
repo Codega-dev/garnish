@@ -239,3 +239,17 @@ func TestBackLeadsToWhereThePageWasLeft(t *testing.T) {
 	r.showing("/guides/setup.md")
 	at(0)
 }
+
+// A link may be an address of the wiki itself, as it is copied from the browser.
+func TestALinkThatIsAnAddress(t *testing.T) {
+	history(t, "")
+	r := open(t, setup{opts: solo()})
+	r.showing("/_index.md")
+	r.page("/about.md")
+	r.p.followLink("/about.md", core.ClassifyLink("#/guides/setup/"))
+	r.showing("/guides/setup.md")
+	if !r.p.Back() {
+		t.Fatal("no Back")
+	}
+	r.showing("/about.md")
+}

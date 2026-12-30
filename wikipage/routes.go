@@ -359,6 +359,14 @@ func (r *soloRouter) arrived(url string) {
 	r.open(strings.TrimPrefix(url, "#"))
 }
 
+// visit goes to url and opens it, as for a link.
+func (r *soloRouter) visit(url string) {
+	if url != r.current {
+		_ = r.Go(url)
+		r.open(strings.TrimPrefix(url, "#"))
+	}
+}
+
 // restore opens the browser's address, if it has one.
 func (r *soloRouter) restore() bool {
 	url := browser.Current()

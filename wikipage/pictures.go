@@ -236,7 +236,7 @@ func (p *Page) pictureNotice() *notice {
 // the page. The plugin numbers a name that is taken.
 func pictureName(file string) string {
 	if !isFolderPage(file) {
-		return strings.TrimSuffix(path.Base(file), ".md")
+		return strings.TrimSuffix(path.Base(file), wikifs.Ext(file))
 	}
 	if dir := path.Base(path.Dir(file)); dir != "/" {
 		return dir
@@ -265,8 +265,8 @@ func topBlock(ed *editors.Editor) string {
 // inlineImage is the data: address of an image of the document that holds
 // exactly data, "" when none does.
 func inlineImage(ed *editors.Editor, data []byte) string {
-	for _, leaf := range editors.LeavesInOrder(ed.Doc) {
-		if u, _ := leaf.Attr("url").(string); strings.HasPrefix(u, "data:") && dataURL(u) == string(data) {
+	for _, u := range ed.ImageAddresses() {
+		if strings.HasPrefix(u, "data:") && dataURL(u) == string(data) {
 			return u
 		}
 	}

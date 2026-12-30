@@ -27,10 +27,11 @@ type change struct {
 // renameEntry is the explorer's Rename: name is the new file or folder name.
 func (p *Page) renameEntry(e files.FileEntry, name string) error {
 	name = strings.TrimSpace(name)
-	if !e.IsDir && !strings.HasSuffix(name, ".md") {
-		name += ".md"
+	ext := wikifs.Ext(e.Name) // a page stays the kind of file it is
+	if !e.IsDir && !strings.HasSuffix(name, ext) {
+		name += ext
 	}
-	if name == "" || name == ".md" || strings.ContainsAny(name, "/\\") {
+	if name == "" || name == ext || strings.ContainsAny(name, "/\\") {
 		p.opts.Notify.Error(moveTopic, "That is no name for a page.")
 		return nil
 	}

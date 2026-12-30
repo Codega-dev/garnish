@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
@@ -200,47 +199,16 @@ func (p *Page) headingsOf(pagePath string) []heading {
 	return nil
 }
 
-// headingsIn lists the headings of a document with the fragments glimmer gives
-// them (GitHub's rule: a repeated heading is numbered from its second on).
+// headingsIn lists the headings of a document that a link can lead to, with the
+// fragments glimmer finds them by.
 func headingsIn(doc editors.Node) []heading {
 	out := []heading{}
-	counts := map[string]int{}
-	var walk func(n editors.Node)
-	walk = func(n editors.Node) {
-		if lvl, _ := n.Attr("headerLevel").(int); lvl > 0 {
-			var b strings.Builder
-			for _, l := range editors.LeavesInOrder(n) {
-				b.WriteString(l.Text())
-			}
-			text := strings.TrimSpace(b.String())
-			slug := headingSlug(text)
-			if c := counts[slug]; c > 0 {
-				counts[slug]++
-				slug += "-" + itoa(c)
-			} else {
-				counts[slug] = 1
-			}
-			out = append(out, heading{text, slug})
-			return
-		}
-		for _, k := range n.Children() {
-			walk(k)
+	for _, h := range editors.Headings(doc) {
+		if h.Anchor != "" {
+			out = append(out, heading{h.Text, h.Anchor})
 		}
 	}
-	walk(doc)
 	return out
-}
-
-func headingSlug(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == ' ':
-			return '-'
-		case unicode.IsLetter(r), unicode.IsDigit(r), r == '-', r == '_':
-			return r
-		}
-		return -1
-	}, strings.ToLower(s))
 }
 
 // resolveHref finds the page a link written in the page at from leads to. A

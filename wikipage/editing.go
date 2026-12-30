@@ -10,7 +10,6 @@ import (
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/clipboard"
-	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
 	"github.com/ricochet2200/glimmer/inputs"
 )
@@ -21,8 +20,6 @@ func (p *Page) configureEditor(m docpage.MarkdownSetup) {
 	file := m.Path
 	m.Flavor.FrontMatter = true
 	m.Flavor.Links = linker{p, file}
-	// conformance:ignore hand-wiring -- the editor belongs to docpage, whose glimmer file cannot name this page
-	m.Editor.SubscribeLinkActivated(func(t core.LinkTarget) { p.followLink(file, t) })
 	m.Editor.AddValidator(p.checker(file, *m.Flavor))
 	m.Editor.OnClipboardImage = clipboard.GetClipboardImage
 	m.Editor.OnInsertImage = func(data []byte, ext string) (string, error) { return p.insertImage(file, m.Editor, data, ext) }
@@ -78,7 +75,7 @@ func (p *Page) setSchema(m *editors.MetaPanel) {
 
 // checker has the server check a page as it is typed. It is off outside a draft
 // the person may edit.
-func (p *Page) checker(file string, fl editors.MarkdownFlavor) editors.Validator {
+func (p *Page) checker(file string, fl editors.Flavor) editors.Validator {
 	view := p.view
 	check := editors.HostValidator(func(ctx context.Context, req editors.HostRequest) ([]editors.HostDiagnostic, error) {
 		found, err := view.Validate(ctx, file, req.Source)
@@ -97,10 +94,18 @@ func (p *Page) checker(file string, fl editors.MarkdownFlavor) editors.Validator
 	}
 }
 
-// hostDiagnostics puts the plugin's findings in the editor's shape.
+// editorsOwn are the findings the editor makes itself as a page is typed, and marks
+// at the very word. The plugin has them for files that no editor has open.
+var editorsOwn = map[string]bool{"hidden_html": true, "stray_backslash": true}
+
+// hostDiagnostics puts the plugin's findings in the editor's shape, but for those
+// the editor makes itself.
 func hostDiagnostics(found []wikifs.Finding) []editors.HostDiagnostic {
 	out := make([]editors.HostDiagnostic, 0, len(found))
 	for _, f := range found {
+		if editorsOwn[f.Code] {
+			continue
+		}
 		d := editors.HostDiagnostic{Message: f.Message, Anchor: editors.HostAnchor{Key: f.Anchor.Key, Target: f.Anchor.Target, Occurrence: f.Anchor.Occurrence}}
 		if d.Severity.UnmarshalText([]byte(f.Severity)) != nil {
 			d.Severity = editors.SeverityWarning

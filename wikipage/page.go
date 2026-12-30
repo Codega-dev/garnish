@@ -239,6 +239,7 @@ func (p *Page) Wire(b Binding) {
 	p.docs.Options = docpage.Options{
 		CollabChannel:     p.channel,
 		ConfigureMarkdown: p.configureEditor,
+		OnLink:            p.followLink,
 		ConfigureExplorer: p.configureExplorer,
 		OnActivePath:      p.activeChanged,
 		OnOpenError:       p.openFailed,
@@ -483,9 +484,9 @@ func (p *Page) loadAccess() {
 
 // loadPages reads the page list of the draft shown, for titles and links.
 func (p *Page) loadPages() {
-	ref := p.ref
-	p.wiki.LoadPages(ref, func(_ []wikifs.Page, err error) {
-		if p.ref != ref {
+	ref, w := p.ref, p.wiki
+	w.LoadPages(ref, func(_ []wikifs.Page, err error) {
+		if p.ref != ref || p.wiki != w {
 			return
 		}
 		if err != nil {
@@ -558,7 +559,7 @@ func (p *Page) PageTitle(pagePath string) string {
 	if t := p.wiki.ReadTitle(pagePath, p.ref); t != "" {
 		return t
 	}
-	base := strings.TrimSuffix(path.Base(pagePath), ".md")
+	base := strings.TrimSuffix(path.Base(pagePath), wikifs.Ext(pagePath))
 	if base == "_index" || base == "index" {
 		if dir := path.Dir(pagePath); dir != "/" {
 			return path.Base(dir)
@@ -737,13 +738,12 @@ func (p *Page) showMissing(pagePath string) {
 }
 
 func isFolderPage(pagePath string) bool {
-	b := path.Base(pagePath)
-	return b == "_index.md" || b == "index.md"
+	return wikifs.IsFolderPage(pagePath)
 }
 
 // lastWords guesses a title from a path: "/guides/set-up.md" is "Set up".
 func lastWords(pagePath string) string {
-	s := strings.TrimSuffix(path.Base(pagePath), ".md")
+	s := strings.TrimSuffix(path.Base(pagePath), wikifs.Ext(pagePath))
 	if isFolderPage(pagePath) {
 		s = path.Base(path.Dir(pagePath))
 	}
@@ -810,6 +810,10 @@ func (p *Page) followLink(from string, target core.LinkTarget) {
 		}
 	case core.LinkInternal:
 		p.openHrefFrom(from, target.Href)
+	case core.LinkApp:
+		if solo, ok := p.nav.(*soloRouter); ok { // else the application's router opens it
+			solo.visit(target.Href)
+		}
 	}
 }
 
