@@ -71,7 +71,7 @@ type rows struct {
 	expand  func(key string) bool
 	limit   int // of the first window, as the Tree asked for it
 	// flat says that these are cards: they change one by one, so that one whose row stays
-	// stays too. keys are theirs, in order.
+	// in its place among the others stays too. keys are theirs, in order.
 	flat bool
 	keys []string
 	// grows says that all rows come in one window however many there are (List.First).
@@ -80,6 +80,8 @@ type rows struct {
 	columns []Column        // of the last first window
 	toggled map[string]bool // the rows that were opened (true) or closed since the page is there
 	last    *Answer         // the first window that is shown
+	got     Args            // what it was asked for
+	about   Args            // what they were last asked for
 }
 
 func (r *rows) Columns() []inputs.TreeColumn            { return nil }
@@ -142,6 +144,9 @@ func (r *rows) again() {
 		if err == nil && !r.flat && a.whole() && r.last != nil && same(a.shown(), r.last.shown()) {
 			return
 		}
+		if err != nil && r.flat && r.last != nil && same(r.about, r.got) {
+			return // somebody may be writing in a card, and the column "error" says what is wrong
+		}
 		if r.flat && r.change(a) {
 			return
 		}
@@ -167,7 +172,7 @@ func (a Answer) whole() bool {
 // list is page for the top rows from offset on, whose keys it keeps for change.
 func (r *rows) list(a Answer, offset int) inputs.Page {
 	if offset == 0 {
-		r.columns, r.last = a.Columns, &a
+		r.columns, r.last, r.got = a.Columns, &a, r.about
 	}
 	if r.flat {
 		r.keys = r.keys[:min(offset, len(r.keys))]
@@ -179,7 +184,8 @@ func (r *rows) list(a Answer, offset int) inputs.Page {
 }
 
 // change brings the cards to the rows of a, and reports false when they have to be made
-// again: their order changed, or there are more than one window has.
+// again: there are more than one window has. The card of a row that has moved past others is
+// made again; as few are as can be.
 func (r *rows) change(a Answer) bool {
 	if a.Total != nil && *a.Total > len(a.Rows) || len(r.keys) > r.limit && r.limit > 0 && !r.grows {
 		return false
@@ -188,27 +194,51 @@ func (r *rows) change(a Answer) bool {
 	for i, row := range a.Rows {
 		now[i] = row.Key
 	}
-	stay := func(keys, in []string) []string {
-		return slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return !slices.Contains(in, k) })
-	}
-	if !slices.Equal(stay(r.keys, now), stay(now, r.keys)) {
-		return false
-	}
-	was := r.keys
-	r.keys, r.last = now, &a
+	was, stay := r.keys, inOrder(r.keys, now)
+	r.keys, r.last, r.got = now, &a, r.about
 	for _, k := range was {
-		if !slices.Contains(now, k) {
+		if !stay[k] {
 			r.changes.Publish(inputs.Change{Kind: inputs.ChangeRemove, Key: inputs.RowKey(k)})
 		}
 	}
 	for i, item := range r.page(a).Items {
 		c := inputs.Change{Kind: inputs.ChangeInsert, Index: i, Key: item.Key, Item: &item}
-		if slices.Contains(was, string(item.Key)) {
+		if stay[string(item.Key)] {
 			c.Kind = inputs.ChangeUpdate
 		}
 		r.changes.Publish(c)
 	}
 	return true
+}
+
+// inOrder are the keys that was and now have in the same order, as many as there can be.
+func inOrder(was, now []string) map[string]bool {
+	at := map[string]int{}
+	for i, k := range now {
+		at[k] = i
+	}
+	// long[i] is how many there are up to was[i], with it, and before[i] the last one before it.
+	long, before, end := make([]int, len(was)), make([]int, len(was)), -1
+	for i, k := range was {
+		before[i] = -1
+		if _, there := at[k]; !there {
+			continue
+		}
+		long[i] = 1
+		for j := range i {
+			if long[j] >= long[i] && at[was[j]] < at[k] {
+				long[i], before[i] = long[j]+1, j
+			}
+		}
+		if end < 0 || long[i] > long[end] {
+			end = i
+		}
+	}
+	out := map[string]bool{}
+	for i := end; i >= 0; i = before[i] {
+		out[was[i]] = true
+	}
+	return out
 }
 
 func (r *rows) window(parent string, offset, limit int, done func(Answer, error)) {

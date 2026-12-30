@@ -46,7 +46,9 @@ goroutine of the user interface. The server decides whether the person may call 
   change.
 - **Cards**: a list whose `Target` is a container names in `Card` the widget in it that is made
   for every row. What is bound to a widget in the card is bound in each one. The cards of rows
-  that stay are kept over a refresh, so an opened one stays open; `Once` sets a property the
+  that stay are kept over a refresh, so an opened one stays open and what is typed in one is
+  not lost. They are kept too when the list cannot be read; the card of a row that moves past
+  others is made again. `Once` sets a property the
   first time only, `Lazy` asks for a list once it is shown, and the command `toggle` shows and
   hides widgets.
 - **A list that waits**: with `Needs` nothing is asked while an argument is empty, such as the

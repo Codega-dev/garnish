@@ -55,8 +55,6 @@ type list struct {
 	size   int  // of a growing one, the rows to show
 	last   Args // what a growing one was asked for
 	quiet  bool // it is asked for more of the same
-
-	about Args // what it was last asked for
 }
 
 func newScope(v *View, outer *scope, card string, in core.Widget, row *inputs.RowActivated) *scope {

@@ -2,6 +2,9 @@ package servedpage
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ricochet2200/glimmer/core"
@@ -147,4 +150,35 @@ func TestCards_AnotherOrder(t *testing.T) {
 	r.Refresh()
 	r.answer("tasks.projects", roof+","+shed)
 	r.want("cards", r.names(), []string{"Roof", "Shed"})
+}
+
+// What the person did to a card stays when another moves past it, and when the list could
+// not be read.
+func TestCards_WhatIsWrittenStays(t *testing.T) {
+	r := openCards(t)
+	r.answer("tasks.projects", shed+","+roof+`,{"key":"p","label":"Pond"}`)
+	kept := slices.Clone(r.cards()[:2])
+	r.Refresh()
+	r.answer("tasks.projects", `{"key":"p","label":"Pond"},`+shed+","+roof)
+	r.want("cards", r.names(), []string{"Pond", "Shed", "Roof"})
+	r.want("those that did not move", []bool{r.cards()[1] == kept[0], r.cards()[2] == kept[1]}, []bool{true, true})
+	r.Refresh()
+	r.next("tasks.projects").done(nil, errors.New("the server is away"))
+	r.frame()
+	r.want("cards after a failure", r.names(), []string{"Pond", "Shed", "Roof"})
+	r.want("the same one", r.cards()[1] == kept[0], true)
+	r.Refresh()
+	r.answer("tasks.projects", shed)
+	r.want("once it is back", r.names(), []string{"Shed"})
+}
+
+func TestInOrder(t *testing.T) {
+	for _, c := range []struct{ was, now, stay string }{
+		{"", "ab", ""}, {"ab", "", ""}, {"abc", "abc", "abc"}, {"abc", "cab", "ab"}, {"abcd", "bdca", "bc"}, {"abc", "xay", "a"}, {"abcde", "eabcd", "abcd"},
+	} {
+		got := inOrder(strings.Split(c.was, ""), strings.Split(c.now, ""))
+		if len(got) != len(c.stay) {
+			t.Errorf("%s to %s: %v stay, want %s", c.was, c.now, got, c.stay)
+		}
+	}
 }

@@ -40,7 +40,8 @@ type List struct {
 	// Card is the widget in Target, a container, that is made for every row. A container
 	// without one shows no rows: such a list is there for the columns of its answer. What is bound to a widget in the card is bound in each of them:
 	// there a Column without a Widget is the card's row's. A card stays, with what the
-	// person did to it, for as long as its row is listed.
+	// person did to it, for as long as its row is listed and moves past no other, also while
+	// the list cannot be read.
 	Card string
 	// Lazy asks only once what Target lies in is shown, such as the details of a card.
 	Lazy bool
