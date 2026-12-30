@@ -182,3 +182,47 @@ func TestSourceView_SuggestingKeepsWhatWasTyped(t *testing.T) {
 		t.Errorf("editable %v, source %q", box.Editable(), ed.Source())
 	}
 }
+
+func TestSourceView_WhatIsTypedIsUnsaved(t *testing.T) {
+	t.Run("closing asks", func(t *testing.T) {
+		p, mem, _ := sourceTab(t)
+		if !p.HasUnsavedChanges() || len(p.DirtyEditorPaths()) != 1 {
+			t.Error("nothing is unsaved")
+		}
+		p.closeEditorTab(p.openEditors["/a.md"])
+		if len(p.OpenPaths()) != 1 {
+			t.Fatal("the tab closed without asking")
+		}
+		p.editorCloseSave()
+		if got := read(t, mem, "/a.md"); !strings.Contains(got, "First more") || len(p.OpenPaths()) != 0 {
+			t.Errorf("saved %q, open %v", got, p.OpenPaths())
+		}
+	})
+	t.Run("another document opens", func(t *testing.T) {
+		p, _, _ := sourceTab(t)
+		p.SetTabs(false)
+		p.OpenPath("/b.md")
+		if len(p.OpenPaths()) != 2 {
+			t.Errorf("open: %v", p.OpenPaths())
+		}
+	})
+	for name, save := range map[string]func(*Page){
+		"save all": func(p *Page) { p.SaveAll() },
+		"save one": func(p *Page) { p.SavePath("/a.md") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, mem, _ := sourceTab(t)
+			save(p)
+			if got := read(t, mem, "/a.md"); !strings.Contains(got, "First more") || p.HasUnsavedChanges() {
+				t.Errorf("saved %q, unsaved %v", got, p.DirtyEditorPaths())
+			}
+		})
+	}
+	t.Run("kept for later", func(t *testing.T) {
+		p, _, v := sourceTab(t)
+		v.Editor().SetEditable(false) // so that it cannot go into the document
+		if u := p.UnsavedTexts(); len(u) != 1 || !strings.Contains(u[0].Mine, "First more") {
+			t.Errorf("unsaved %+v", u)
+		}
+	})
+}

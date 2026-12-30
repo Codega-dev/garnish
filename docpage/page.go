@@ -943,7 +943,7 @@ func (p *Page) closeEditorTab(idx int) {
 	}
 	for path, i := range p.openEditors {
 		if i == idx {
-			if ed, ok := p.editorByPath[path]; ok && ed != nil && ed.IsDirty() {
+			if ed := p.editorByPath[path]; p.unsaved(path) {
 				p.confirmCloseEditorTab(idx, path, ed)
 				return
 			}
@@ -1002,6 +1002,12 @@ func (p *Page) editorCloseDiscard() {
 func (p *Page) editorCloseSave() {
 	path, ed := p.closeTabPath, p.closeTabEd
 	if ed == nil {
+		return
+	}
+	if !p.takeSource(path) {
+		if body, ok := core.FindByID(p, "editor-close-confirm-body").(*inputs.Label); ok {
+			body.SetText(p.paneOf(path).source.why)
+		}
 		return
 	}
 	if ed.OnSave != nil {
@@ -1109,7 +1115,7 @@ func (p *Page) ClosePath(path string) { p.removeEditorTabByPath(path) }
 
 // SavePath saves the tab open on path, as its toolbar's Save button does.
 func (p *Page) SavePath(path string) {
-	if ed := p.editorByPath[path]; ed != nil && ed.OnSave != nil {
+	if ed := p.editorByPath[path]; ed != nil && ed.OnSave != nil && p.takeSource(path) {
 		ed.OnSave(ed.Path, ed.Source())
 	}
 }
@@ -1120,7 +1126,7 @@ func (p *Page) SavePath(path string) {
 // that was read.
 func (p *Page) Reload(path string) {
 	ed := p.editorByPath[path]
-	if ed == nil || ed.IsDirty() {
+	if ed == nil || p.unsaved(path) {
 		return
 	}
 	if _, binary := ed.Flavor.(*docx.DocxFlavor); binary {
@@ -1128,7 +1134,7 @@ func (p *Page) Reload(path string) {
 	}
 	backend := p.backend
 	p.readBoth(path, func(data []byte, err error, store ReviewStore, st ReviewState, reviewErr error) {
-		if err != nil || p.backend != backend || p.editorByPath[path] != ed || ed.IsDirty() {
+		if err != nil || p.backend != backend || p.editorByPath[path] != ed || p.unsaved(path) {
 			return
 		}
 		same := p.HoldsFile(path, data)
@@ -1350,8 +1356,12 @@ func (p *Page) SaveAll() (succeeded, failed int) {
 	if b, ok := p.fs.(files.Batcher); ok && !p.readOnly {
 		return p.saveAllBatch(b)
 	}
-	for _, ed := range p.editorByPath {
-		if !ed.IsDirty() || ed.OnSave == nil {
+	for path, ed := range p.editorByPath {
+		if !p.unsaved(path) || ed.OnSave == nil {
+			continue
+		}
+		if !p.takeSource(path) {
+			failed++
 			continue
 		}
 		out := p.saving
@@ -1381,6 +1391,10 @@ func (p *Page) saveAllBatch(b files.Batcher) (succeeded, failed int) {
 	for _, path := range p.DirtyEditorPaths() {
 		ed := p.editorByPath[path]
 		if ed.OnSave == nil {
+			continue
+		}
+		if !p.takeSource(path) {
+			failed++
 			continue
 		}
 		dirty = append(dirty, ed)
