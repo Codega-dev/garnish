@@ -40,6 +40,10 @@ type picture struct {
 	after, instead string
 	put            func(ref string) // inserts it in place of these, for a deck of slides
 	failed         error            // why it could not be stored, until it is tried again
+	// address is where a picture of another site is, which the server gets by itself,
+	// and imported who waits for it. Such a picture has no data and no kind.
+	address  string
+	imported func(ref string, err error)
 }
 
 // pictureKind is one of the types the wiki takes.
@@ -97,6 +101,68 @@ func (p *Page) takeImage(pic *picture, ext string) (string, error) {
 	return "", errUploading
 }
 
+// importer has the server store the pictures of other sites that a paste brings.
+type importer struct {
+	p    *Page
+	file string
+	ed   *editors.Editor
+}
+
+// ImportImage implements editors.ImageImporter. A picture that cannot be had is left
+// out of the page: at its own address it shows to whoever may see that site, for as
+// long as it is there.
+func (i importer) ImportImage(src string, done func(url string, err error)) {
+	p := i.p
+	if !p.canEdit() {
+		done("", errors.New("this page is read only"))
+		return
+	}
+	p.pictures = append(p.pictures, &picture{view: p.view, ed: i.ed, file: i.file, address: src, imported: done})
+	p.sendPictures()
+}
+
+// pictureImported answers whoever asked for a picture of another site. What was left
+// out is told once for all pictures of a paste.
+func (p *Page) pictureImported(pic *picture, ref string, err error) {
+	p.dropPictures(func(o *picture) bool { return o == pic })
+	pic.imported(ref, err)
+	if err != nil {
+		p.leftOut = append(p.leftOut, leftOut{pic.address, err})
+	}
+	if slices.ContainsFunc(p.pictures, func(o *picture) bool { return o.address != "" && o.file == pic.file }) {
+		return
+	}
+	topic := imageTopic(pic.file)
+	p.opts.Notify.Clear(topic)
+	if left := p.leftOut; len(left) > 0 {
+		p.leftOut = nil
+		p.opts.Notify.Error(topic, leftOutText(left))
+	} else {
+		p.opts.Notify.Success(topic, "Added the pictures")
+	}
+	p.sync()
+}
+
+type leftOut struct {
+	address string
+	err     error
+}
+
+func leftOutText(left []leftOut) string {
+	from := "another site"
+	if u, err := url.Parse(left[0].address); err == nil && u.Host != "" {
+		from = u.Host
+	}
+	why := strings.TrimPrefix(plain(left[0].err), "wiki: ")
+	if errors.Is(left[0].err, wikifs.ErrNoImageLinks) {
+		why = "this wiki does not get pictures from other sites"
+	}
+	if len(left) == 1 {
+		return "A picture from " + from + " was left out: " + why + ". Copy the picture itself and paste it here."
+	}
+	return itoa(len(left)) + " pictures were left out. The one from " + from + ": " + why + ". Copy each picture itself and paste it here."
+}
+
 // replaced is the address of the image that data takes the place of, "" for none.
 func (p *Page) replaced(file string, ed *editors.Editor, data []byte) string {
 	if u := inlineImage(ed, data); u != "" {
@@ -128,6 +194,19 @@ func (p *Page) sendPictures() {
 	}
 	pic, store := p.pictures[i], p.store
 	p.sending = pic
+	if pic.address != "" {
+		p.opts.Notify.Progress(imageTopic(pic.file), "Getting the pictures…")
+		pic.view.ImportImage(pic.file, "images/"+pictureName(pic.file), pic.address, func(ref string, err error) {
+			if p.sending == pic {
+				p.sending = nil
+				if pic.open(p) {
+					p.pictureImported(pic, ref, imageRefused(err, "the page is not in this draft any more"))
+				}
+				p.sendPictures()
+			}
+		})
+		return
+	}
 	p.opts.Notify.Progress(imageTopic(pic.file), "Storing the image…")
 	name := "images/" + pictureName(pic.file) + "." + pic.kind.ext
 	end := func(ref string, err error) {
@@ -194,9 +273,13 @@ func (p *Page) pictureSent(pic *picture, ref string, err error) {
 	} else {
 		p.opts.Notify.Success(topic, "Added the image")
 	}
+	replace := pic.ed.ReplaceImageAddress
+	if strings.HasPrefix(pic.instead, "data:") {
+		replace = pic.ed.SettleImageAddress // it came with a paste, and undoing takes it out
+	}
 	if pic.put != nil {
 		pic.put(ref)
-	} else if pic.instead == "" || pic.ed.ReplaceImageAddress(pic.instead, ref) == 0 {
+	} else if pic.instead == "" || replace(pic.instead, ref) == 0 {
 		now := insertAfter(pic.ed, pic.after, ref)
 		for _, o := range p.pictures {
 			if o.ed == pic.ed && o.after == pic.after {

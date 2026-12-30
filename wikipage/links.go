@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 	"github.com/ricochet2200/glimmer/overlay"
 )
@@ -296,4 +298,40 @@ func guessPath(from, href string) string {
 		return "/_index.md"
 	}
 	return wikifs.SlugPath(slug)
+}
+
+// linksTo is what rows of the menu become when they are dragged into the page at from:
+// a link with the title for a page, and for a folder that has one, its page; the
+// picture for a picture; a link for any other file. Several make a list. A folder
+// without a page adds nothing.
+func (p *Page) linksTo(from string, rows []files.FileEntry) string {
+	var out []string
+	for _, row := range rows {
+		at := row.Path
+		if row.IsDir {
+			at = path.Join(at, "_index.md")
+			if !slices.ContainsFunc(p.pages(), func(pg wikifs.Page) bool { return pg.Path == at }) {
+				continue
+			}
+		}
+		switch strings.ToLower(path.Ext(at)) {
+		case ".md":
+			out = append(out, markdownLink(p.PageTitle(at), p.wiki.LinkTo(from, at)))
+		case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".avif":
+			name := strings.TrimSuffix(path.Base(at), path.Ext(at))
+			out = append(out, "!"+markdownLink(name, "/"+strings.TrimPrefix(at, "/")))
+		default:
+			out = append(out, markdownLink(path.Base(at), "/"+strings.TrimPrefix(at, "/")))
+		}
+	}
+	if len(out) > 1 {
+		return "- " + strings.Join(out, "\n- ")
+	}
+	return strings.Join(out, "")
+}
+
+// markdownLink writes a link; text shows as it is.
+func markdownLink(text, target string) string {
+	text = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "_", `\_`, "`", "\\`", "<", `\<`).Replace(text)
+	return "[" + text + "](" + strings.NewReplacer(" ", "%20", "(", "%28", ")", "%29").Replace(target) + ")"
 }

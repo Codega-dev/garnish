@@ -124,8 +124,9 @@ type Page struct {
 	atSuggestion string
 	pictures     []*picture // being stored, or waiting to be tried again
 	sending      *picture
-	rowsSeen     int // rows of the explorer, as last looked at
-	errorsShown  int // errors of the page in front, as the bar last said
+	leftOut      []leftOut // pictures of other sites that could not be had, until told
+	rowsSeen     int       // rows of the explorer, as last looked at
+	errorsShown  int       // errors of the page in front, as the bar last said
 
 	live     liveState
 	stopLive context.CancelFunc

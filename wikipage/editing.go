@@ -11,6 +11,7 @@ import (
 	"example.com/garnish/docpage"
 	"github.com/ricochet2200/glimmer/clipboard"
 	"github.com/ricochet2200/glimmer/editors"
+	"github.com/ricochet2200/glimmer/files"
 	"github.com/ricochet2200/glimmer/inputs"
 )
 
@@ -24,6 +25,11 @@ func (p *Page) configureEditor(m docpage.MarkdownSetup) {
 	m.Editor.OnClipboardImage = clipboard.GetClipboardImage
 	m.Editor.OnInsertImage = func(data []byte, ext string) (string, error) { return p.insertImage(file, m.Editor, data, ext) }
 	m.Editor.ImageDialogHost = imageHost{p, file}
+	m.Editor.ImageImporter = importer{p, file, m.Editor}
+	m.Editor.Drop = editors.DropSource{Types: []string{files.DragPayloadType}, Source: func(payload any) string {
+		rows, _ := payload.([]files.FileEntry)
+		return p.linksTo(file, rows)
+	}}
 	if p.opts.ConfigureMarkdown != nil {
 		defer p.opts.ConfigureMarkdown(m) // last, with the settings below too
 	}
