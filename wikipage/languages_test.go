@@ -3,7 +3,9 @@ package wikipage
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/canvas"
@@ -198,6 +200,36 @@ func TestLinksAreOfferedWithoutTheLanguage(t *testing.T) {
 	r.showing("/en/tides.md")
 	r.p.followLink("/de/_index.md", core.ClassifyLink("/tides/"))
 	r.showing("/de/tides-de.md")
+}
+
+// Who opens a page before the one in front is there in the new language gets the page they opened.
+func TestAPageRightAfterTheLanguage(t *testing.T) {
+	free, opening := make(chan struct{}), make(chan struct{})
+	var held atomic.Bool
+	r := open(t, setup{pages: harbour(), srv: func(s *wikifake.Server) {
+		bilingual(s)
+		s.Hold = func(op string, _ map[string]any) {
+			switch {
+			case op == "languages" && held.Load():
+				<-free
+			case op == "page" && held.Load():
+				<-opening
+			}
+		}
+	}})
+	r.page("/en/_index.md")
+	r.quiet(100 * time.Millisecond)
+	held.Store(true)
+	r.p.switchLanguage("de")
+	r.p.openPath("/en/tides.md", "")
+	close(free)
+	r.quiet(100 * time.Millisecond)
+	close(opening)
+	r.showing("/en/tides.md")
+	r.quiet(100 * time.Millisecond)
+	if r.p.active != "/en/tides.md" {
+		t.Errorf("shows %s", r.p.active)
+	}
 }
 
 // On a phone the switch is a picture in the bar, and works the same.
