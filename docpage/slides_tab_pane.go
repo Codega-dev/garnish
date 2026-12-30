@@ -381,8 +381,11 @@ type DeckSetup struct {
 	// Stage is where the slides are edited. Set the deck's own settings and how pictures
 	// are chosen here, and what its TextEditor does with a pasted one.
 	Stage *slideedit.DeckEditor
-	// OnLink opens a link on a slide to another document or a website. One to a slide of
-	// the same deck, or of the application, the page follows itself.
+	// OnLink gets every link that is clicked on a slide but those to a slide of the same
+	// deck ("#slide-3"), which the page follows. An address of the application
+	// (core.LinkApp) it gets too, before the page has the application's router open it
+	// (nav.Open): do something with it only where that is not enough. Nil leaves links to
+	// other documents and websites alone.
 	OnLink func(href string)
 	// OnPicture has the person choose a picture for a place on a slide. It is called
 	// where the stage picks pictures (slideedit.DeckEditor.PicksPictures).
