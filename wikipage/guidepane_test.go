@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"example.com/garnish/app/guideoutline"
+	"example.com/garnish/app/notify"
 	"example.com/garnish/app/wikifs"
 	"example.com/garnish/wikipage/wikifake"
 	"github.com/ricochet2200/glimmer/core"
@@ -260,6 +261,28 @@ func TestTakingOutASection(t *testing.T) {
 	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
 	r.press("wiki-ask-other")
 	r.guideIs(g, "")
+}
+
+// A guide that somebody else changes while the person is asked about it stays as they made it.
+func TestAGuideChangedMeanwhile(t *testing.T) {
+	const theirs = "# Ashore\ndeck/ropes.md\n# On board\ndeck/tides.md\n"
+	r, g := onGuide(t, "# On board\ndeck/tides.md\n")
+	incoming := func() {
+		t.Helper()
+		if _, err := g.ed.ApplyIncoming(g.ed.Source(), theirs, ""); err != nil {
+			t.Fatal(err)
+		}
+		r.until("their guide", func() bool { return g.text == theirs })
+	}
+	g.pick(t, "On board")
+	g.remove()
+	r.until("the question", func() bool { return r.isOpen("wiki-ask-dialog") })
+	incoming()
+	r.press("wiki-ask-other")
+	r.guideIs(g, theirs)
+	if !slices.ContainsFunc(r.notes, func(n notify.Note) bool { return strings.Contains(n.Text, "changed in the meantime") }) {
+		t.Errorf("said %+v", r.notes)
+	}
 }
 
 // Pages are chosen from a list with a filter, and other guides too.

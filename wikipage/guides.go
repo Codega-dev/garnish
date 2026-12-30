@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"example.com/garnish/app/guideoutline"
 	"example.com/garnish/app/wikifs"
 	"github.com/ricochet2200/glimmer/core"
 	"github.com/ricochet2200/glimmer/files"
@@ -47,8 +48,9 @@ type guideDialogs struct {
 	titles map[string]string // by guide file, as last heard
 	list   []wikifs.GuideFile
 
-	pane   *GuidePane // that asks for pages
-	parent int        // and where they go in it
+	pane   *GuidePane            // that asks for pages
+	asked  *guideoutline.Outline // what it showed then
+	parent int                   // and where they go in it
 	index  int
 	offers []wikifs.Page   // what the list shows
 	picked map[string]bool // files ticked, also those the filter hides
@@ -172,7 +174,7 @@ func (p *Page) filesOf(rows []files.FileEntry) []string {
 // askForPages has the person choose pages, and other guides, to put in a guide.
 func (p *Page) askForPages(g *GuidePane) {
 	parent, index := g.insertAt()
-	p.guides.pane, p.guides.parent, p.guides.index = g, parent, index
+	p.guides.pane, p.guides.asked, p.guides.parent, p.guides.index = g, g.outline, parent, index
 	p.guides.picked, p.guides.order = map[string]bool{}, nil
 	where := "They go at the end of the guide."
 	if in := g.outline.Find(parent); in != nil {
@@ -265,7 +267,7 @@ func (p *Page) countForGuide() {
 func (p *Page) addToGuide() {
 	g := p.guides
 	p.closeDialog("wiki-guide-add-dialog")
-	if g.pane != nil && p.docs.EditorAt(g.pane.path) == g.pane.ed {
+	if g.pane != nil && p.docs.EditorAt(g.pane.path) == g.pane.ed && g.pane.still(g.asked) {
 		g.pane.insert(g.parent, g.index, g.order)
 	}
 }

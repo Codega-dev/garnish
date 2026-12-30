@@ -481,14 +481,27 @@ func (g *GuidePane) remove() {
 		g.edit(func(o *guideoutline.Outline) error { return o.Remove(n.ID) })
 		return
 	}
+	asked := g.outline
 	drop := func(keep bool) func() {
 		return func() {
-			g.edit(func(o *guideoutline.Outline) error { return o.RemoveSection(n.ID, keep) })
+			if g.still(asked) {
+				g.edit(func(o *guideoutline.Outline) error { return o.RemoveSection(n.ID, keep) })
+			}
 		}
 	}
 	g.page.askFirst(question{title: "Take out the section “" + n.Name + "”?",
 		body: "It has pages in it. They stay in the wiki either way. Keep them in the guide, one level up, or take them out too?",
 		ok:   "Keep them", onOK: drop(true), other: "Take out all", onOther: drop(false)})
+}
+
+// still reports whether the outline is the one the person was asked about, and says so when
+// it is not. Another text, as from somebody who edits it too, numbers the nodes afresh.
+func (g *GuidePane) still(asked *guideoutline.Outline) bool {
+	if g.outline == asked {
+		return true
+	}
+	g.page.opts.Notify.Warning(guideTopic, "The guide was changed in the meantime, so nothing was done. Try again.")
+	return false
 }
 
 // addSection adds a section at the end of the guide, its name ready to be typed over. The
@@ -691,8 +704,8 @@ func (g *GuidePane) rowItems() []menus.MenuItem {
 // sectionsFor are the sections n can move to, as a menu.
 func (g *GuidePane) sectionsFor(n *guideoutline.Node) []menus.MenuItem {
 	var out []menus.MenuItem
-	in := parentID(g.outline, n.ID)
-	g.outline.Walk(func(s, _ *guideoutline.Node) {
+	in, asked := parentID(g.outline, n.ID), g.outline
+	asked.Walk(func(s, _ *guideoutline.Node) {
 		if s.Kind != guideoutline.Section || s.ID == in {
 			return
 		}
@@ -700,7 +713,9 @@ func (g *GuidePane) sectionsFor(n *guideoutline.Node) []menus.MenuItem {
 			return
 		}
 		out = append(out, menus.MenuItem{Label: strings.Repeat("   ", s.Level-1) + s.Name, OnClick: func() {
-			g.edit(func(o *guideoutline.Outline) error { return o.Move(n.ID, s.ID, guideoutline.End) })
+			if g.still(asked) {
+				g.edit(func(o *guideoutline.Outline) error { return o.Move(n.ID, s.ID, guideoutline.End) })
+			}
 		}})
 	})
 	return out
