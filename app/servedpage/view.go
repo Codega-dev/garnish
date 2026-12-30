@@ -61,7 +61,9 @@ type Options struct {
 	// when there is nothing to show. The part is let go when the slot is filled again.
 	Slots map[string]func(Args) core.Widget
 	// Subscribe has heard run after a message on a channel of the server, until stop. The
-	// host says which it hears, and brings many in a short time together.
+	// host says which it hears, and brings many in a short time together. It runs heard in the
+	// goroutine of the user interface, where it touches widgets. Without it a list with On is
+	// not asked again by itself, which is a gap.
 	Subscribe func(channel string, heard func()) (stop func())
 	// PickFile has the person choose a file, those with one of the endings first, and gives
 	// what is in it. done does not run when they choose none. Without it no command that wants

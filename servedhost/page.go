@@ -35,6 +35,11 @@ type Options struct {
 	// it changes in the map.
 	Params map[string]any
 	Slots  map[string]func(servedpage.Args) core.Widget
+	// Subscribe has heard run after a message on a channel of the server, until stop, for the
+	// lists that are asked again then (servedpage.List.On). heard has to run in the UI's
+	// goroutine: hand it to Post where messages come in on another. Nil leaves such a list to
+	// the person, and is a gap of the page.
+	Subscribe func(channel string, heard func()) (stop func())
 	// Fit has the page be as high as what is in it, for a part of a longer screen
 	// (Sections). Without it the page fills its place.
 	Fit bool
@@ -87,7 +92,7 @@ func New(id string, o Options) *Page {
 func (p *Page) read() {
 	servedpage.Open(p.o.Kind, servedpage.Options{Owner: p.o.Owner, Words: p.o.Words, Call: p.call,
 		Commands: p.commands(), Params: p.o.Params, Slots: p.o.Slots, Confirm: p.ask,
-		PickFile: PickFile(p, p.o.Post)}, p.show)
+		Subscribe: p.o.Subscribe, PickFile: PickFile(p, p.o.Post)}, p.show)
 }
 
 // View is the page once it is here, or what says that there is none, nil before.

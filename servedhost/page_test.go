@@ -41,7 +41,7 @@ func (stock *Stock) Build() {
 }
 
 const StockBindings = ` + "`" + `{
-  "Lists": [{"Target": "stock-all", "Handler": "stock.list"}],
+  "Lists": [{"Target": "stock-all", "Handler": "stock.list", "On": ["stock.changed"]}],
   "Records": [{"Target": "stock-root", "List": "stock-all", "Fields": [{"Target": "stock-note", "Column": "note"}]}],
   "Wires": [
     {"SenderID": "stock-remove", "Signal": "Clicked", "Command": "stock.remove", "Confirm": {"Title": "Remove it?", "Body": {"Value": "It is gone then."}, "OK": "Remove"}},
@@ -114,12 +114,13 @@ type rig struct {
 	posts  chan func()
 	notes  []notify.Note
 	closed bool
+	heard  map[string]func() // what runs after a message, by its channel
 }
 
 func open(t *testing.T, s *shop) *rig {
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
-	r := &rig{T: t, shop: s, key: "a-key", posts: make(chan func(), 100)}
+	r := &rig{T: t, shop: s, key: "a-key", posts: make(chan func(), 100), heard: map[string]func(){}}
 	r.page = New("stock-screen", Options{Owner: "stock", Kind: "stock", Words: words,
 		Client: func() *gql.Client {
 			if r.key == "" {
@@ -128,6 +129,10 @@ func open(t *testing.T, s *shop) *rig {
 			return gql.New(srv.URL+"/query", r.key)
 		},
 		Post: func(f func()) { r.posts <- f }, Notify: func(n notify.Note) { r.notes = append(r.notes, n) },
+		Subscribe: func(channel string, heard func()) func() {
+			r.heard[channel] = heard
+			return func() { delete(r.heard, channel) }
+		},
 		Commands: servedpage.Commands{"close": func(servedpage.Args) { r.closed = true }}})
 	return r
 }
@@ -191,6 +196,26 @@ func TestPage(t *testing.T) {
 	r.press("stock-back")
 	if !r.closed {
 		t.Error("the page's way back does nothing")
+	}
+}
+
+// A list is asked again after a message on its channel, for as long as the screen is there.
+func TestPage_HearsOfAChange(t *testing.T) {
+	s := &shop{}
+	r := open(t, s)
+	r.until("the page and its rows", r.says("Three left"))
+	if gaps := r.page.View().Gaps(); len(gaps) > 0 {
+		t.Errorf("gaps %q", gaps)
+	}
+	heard := r.heard["stock.changed"]
+	if heard == nil {
+		t.Fatal("the page listens to nothing")
+	}
+	heard()
+	r.until("the rows again", func() bool { return s.times("stock.list") == 2 })
+	core.FireUnmount(r.page)
+	if len(r.heard) > 0 {
+		t.Error("it still listens once it is gone")
 	}
 }
 

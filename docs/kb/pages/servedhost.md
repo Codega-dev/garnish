@@ -22,6 +22,9 @@ screen := servedhost.New("stock", servedhost.Options{
   cannot read the page, the screen says so with a button that asks again, and one that closes it
   where there is a command `close` ([servedpage](servedpage.md)). `Missing` tells the application.
 - **Commands** beside `copy` (`text`), `message` and `save` are the application's.
+- **Subscribe** brings the messages of the server's channels, for the lists that are asked again
+  after one (`On`). Without it such a page says so in its gaps, and the person asks again. What it
+  is given to run (`heard`) has to run in the goroutine of the user interface.
 - **Files**: a page can ask for a file and give one ([servedpage](servedpage.md)). The one asked
   for may have 5 MB (`MaxFile`): omni gives a plugin requests of 8 MB at most, and the file is in
   one in base64. A larger one is refused before anything is sent. The one given may have 16 MB
@@ -30,7 +33,8 @@ screen := servedhost.New("stock", servedhost.Options{
   screen has both with `PickFile` and `File`.
 - An answer that comes after the person signed out is dropped. One that comes after the screen was
   closed shows nothing; what the person changed last, and waited for it, is sent then.
-- `Gaps` is for a test: what a page has that the application's vocabulary has not.
+- `Gaps` is for a test: what a page has that the application's vocabulary has not. It takes the
+  application to give `Subscribe`.
 - **Fit** has a page be as high as what is in it, for a part of a longer screen.
 
 ## Several pages on one screen

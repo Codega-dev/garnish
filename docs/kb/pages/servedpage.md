@@ -76,7 +76,8 @@ goroutine of the user interface. The server decides whether the person may call 
   the commands that follow in place of asking all lists again: `refresh` and `more` with the
   ids of lists, `clear` with those of fields, and any other command, such as opening what was
   made: an argument with `Answer` takes a column of the handler's answer.
-- **On**: the channels after whose messages a list is asked again (`Options.Subscribe`).
+- **On**: the channels after whose messages a list is asked again (`Options.Subscribe`). The host
+  runs what it is given for that in the goroutine of the user interface.
 - **Title** (with `{param}`) and **Width** (`sm`, `md`, `lg`) are for a host that shows the page
   in a dialog.
 - A list's handler gets `zone`, the name of the person's time zone (`Europe/Paris`), since it
