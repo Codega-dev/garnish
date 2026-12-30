@@ -262,6 +262,8 @@ func (p *Page) Wire(b Binding) {
 		AuthorName:        p.personName,
 		OnReviewStatus:    p.sync,
 		OnDirty:           func(string) { p.sync() }, // errorsText
+		Openers:           p.dataOpeners(),
+		BeforeSave:        p.beforeSave,
 		TabTitle:          p.PageTitle,
 		Labels: docpage.Labels{
 			Explorer: cmp.Or(words.Explorer, "Pages"),
@@ -754,6 +756,11 @@ func (p *Page) showMissing(pagePath string) {
 	if p.ref != "" {
 		where = "in the draft “" + p.draftName(p.ref) + "”"
 	}
+	if wikifs.IsDataFile(pagePath) {
+		p.missing = &notice{severity: inputs.NoticeWarning, text: "There is no file at " + pagePath + " " + where + "."}
+		p.sync()
+		return
+	}
 	n := &notice{severity: inputs.NoticeWarning, text: "There is no page at " + wikifs.CleanURL(wikifs.Slug(pagePath)) + " " + where + "."}
 	n.actions = append(n.actions, noticeAction{"Find a page", func() { p.openFind(lastWords(pagePath)) }})
 	if p.canEdit() {
@@ -878,8 +885,18 @@ func (p *Page) OpenHref(href string) {
 }
 
 // openHrefFrom opens the page a link leads to when it is written in the page at from,
-// "" for the front page.
+// "" for the front page. A data file opens for who may edit it, and is downloaded for
+// others.
 func (p *Page) openHrefFrom(from, href string) {
+	if wikifs.IsDataLink(href) && !p.canEdit() {
+		p.download(from, href)
+		return
+	}
+	p.openLinked(from, href)
+}
+
+// openLinked opens what a link leads to in a tab.
+func (p *Page) openLinked(from, href string) {
 	ref := p.ref
 	p.wiki.LoadPages(ref, func(pages []wikifs.Page, err error) {
 		if p.ref != ref {

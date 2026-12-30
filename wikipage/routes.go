@@ -46,6 +46,9 @@ func escapeSegment(s string) string { return url.PathEscape(s) }
 
 // address formats the address of a page of ref.
 func address(prefix string, ref files.Ref, pagePath, anchor string) string {
+	if wikifs.IsDataFile(pagePath) {
+		return addressOf(prefix, ref, pagePath, anchor)
+	}
 	return addressOf(prefix, ref, wikifs.CleanURL(wikifs.Slug(pagePath)), anchor)
 }
 
@@ -113,7 +116,11 @@ func (p *Page) Address(pagePath, anchor string) string {
 	if p.opts.Routes == nil {
 		return ""
 	}
-	return p.inRepo(addressOf(p.opts.Routes.Prefix, p.ref, p.wiki.PageURL(p.ref, pagePath), anchor))
+	link := pagePath
+	if !wikifs.IsDataFile(link) {
+		link = p.wiki.PageURL(p.ref, pagePath)
+	}
+	return p.inRepo(addressOf(p.opts.Routes.Prefix, p.ref, link, anchor))
 }
 
 // draftsQuery is what the address of the list of drafts asks for.

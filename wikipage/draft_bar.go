@@ -184,7 +184,7 @@ func (p *Page) sync() {
 	b.button("wiki-show-comments").SetVisible(b.comments && (b.narrow || !p.docs.Editable())) // else the toolbar has it
 	core.FindByID(b, "wiki-read-actions").Base().SetVisible(reads)
 	buttons := p.active != "" && !b.narrow // else they are in the menu
-	b.button("wiki-read-pdf").SetVisible(buttons)
+	b.button("wiki-read-pdf").SetVisible(buttons && !wikifs.IsDataFile(p.active))
 	b.button("wiki-read-history").SetVisible(buttons)
 	b.button("wiki-read-edit").SetVisible(p.access.Edit)
 	b.button("wiki-edit").SetVisible(p.ref == "" && p.access.Edit && !reads)
@@ -329,7 +329,9 @@ func (p *Page) menuItems() []menus.MenuItem {
 	items = append(items, sep)
 	if p.active != "" && (p.bar.narrow || !p.reads()) { // else they have buttons
 		items = append(items, menus.MenuItem{Label: "Page history…", OnClick: p.openHistory})
-		items = append(items, menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
+		if !wikifs.IsDataFile(p.active) {
+			items = append(items, menus.MenuItem{Label: "Save as PDF…", OnClick: p.savePDF})
+		}
 		for _, g := range p.wiki.GuidesOf(p.active, p.ref) {
 			items = append(items, menus.MenuItem{Label: "Save “" + g.Title + "” as PDF…", OnClick: func() { p.saveGuidePDF(g) }})
 		}

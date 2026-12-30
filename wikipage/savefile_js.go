@@ -2,13 +2,18 @@
 
 package wikipage
 
-import "syscall/js"
+import (
+	"cmp"
+	"mime"
+	"path"
+	"syscall/js"
+)
 
 // saveFile has the browser download a file.
 func (p *Page) saveFile(name string, data []byte, done func(error)) {
 	bytes := js.Global().Get("Uint8Array").New(len(data))
 	js.CopyBytesToJS(bytes, data)
-	blob := js.Global().Get("Blob").New([]any{bytes}, map[string]any{"type": "application/pdf"})
+	blob := js.Global().Get("Blob").New([]any{bytes}, map[string]any{"type": cmp.Or(mime.TypeByExtension(path.Ext(name)), "application/octet-stream")})
 	urls := js.Global().Get("URL")
 	url := urls.Call("createObjectURL", blob)
 	doc := js.Global().Get("document")

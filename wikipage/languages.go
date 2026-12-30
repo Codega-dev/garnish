@@ -35,7 +35,7 @@ type pageLanguages struct {
 // askLanguages asks which languages the page in front is in, once until it changes.
 func (p *Page) askLanguages() {
 	file := p.active
-	if langs, _ := p.languages(); len(langs) < 2 || file == "" || p.langs[file] != nil {
+	if langs, _ := p.languages(); len(langs) < 2 || file == "" || wikifs.IsDataFile(file) || p.langs[file] != nil {
 		return
 	}
 	got, view := &pageLanguages{}, p.view
@@ -114,6 +114,9 @@ func (p *Page) switchLanguage(code string) {
 	if file == "" {
 		p.openHome()
 		return
+	}
+	if wikifs.IsDataFile(file) {
+		return // it is in no language
 	}
 	langs, _ := p.languages()
 	p.wiki.PageLanguages(p.ref, file, func(l wikifs.PageLanguages, err error) {

@@ -271,6 +271,12 @@ func hrefCandidates(from, href string) []string {
 // guessPath is where the page a link names would be.
 func guessPath(from, href string) string {
 	h := hrefCandidates(from, href)[0]
+	if wikifs.IsDataFile(h) {
+		if d, err := url.PathUnescape(h); err == nil {
+			h = d
+		}
+		return path.Clean("/" + h)
+	}
 	slug := wikifs.SlugFromHref(h)
 	if d, err := url.PathUnescape(slug); err == nil {
 		slug = d

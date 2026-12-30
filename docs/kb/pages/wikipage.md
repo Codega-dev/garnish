@@ -56,7 +56,7 @@ where the person is.
 | `ServedView` | draws the plugin's own screen of a draft's signatures | the page's own, with the same ids and commands |
 | `SigningProof` | has the person sign in again and answers the proof (`signin.Prove`) | Sign is off and says why |
 | `App` | the name under which a person's choices are kept (`app/userstore`) | "garnish" |
-| `SaveFile` | keeps a PDF | a save dialog, or a download in the browser |
+| `SaveFile` | keeps a PDF or a data file | a save dialog, or a download in the browser |
 | `AsSite` | published pages are read as on a web site ([As a web site](#as-a-web-site)) | the bar and the tabs of a draft |
 | `ConfigureExplorer`, `ConfigureMarkdown` | the look of the list of pages and of a page's editor ([Its look](#its-look)) | garnish's own |
 | `Labels` | the words above the list, on its first row and where no page is open | Pages, Home, a hint |
@@ -378,6 +378,26 @@ after a save that succeeded, or after the person chose to drop it.
 An open page follows the draft: a change by somebody else loads when nothing was
 typed here, and shows as a notice when something was. A co-editor's save arrives
 through co-editing instead.
+
+## Data files
+
+A wiki can hold data beside its pages: `.json`, `.yaml`, `.yml`, `.csv` and `.txt`
+([omni's rules](../../../../omni/docs/kb/plugins/wiki/wiki.md#data-files)).
+
+- **In a draft** they are in the list, in their folder after its pages, and open as plain
+  text. They are saved, renamed, moved and deleted as pages are, and links to them follow.
+  A rename keeps the kind of file unless another data ending is typed. The published list
+  has none.
+- **A save of a `.json` file** indents it by two spaces and changes nothing else: numbers
+  and the order of keys stay as written. Text that is not JSON is marked where it breaks,
+  stays as typed, and the server refuses it. An empty file is fine.
+- **A link to one** opens it in a tab for somebody who is editing, and downloads it for
+  everybody else.
+- **Somebody else saved it first**: their text can be loaded, or yours saved over it.
+  Nothing is merged, since plain text cannot show both sides.
+- A plugin from before data files lists none, and a link to one says there is no file.
+
+New data files are not made here; they come with the repository.
 
 ## Comments and suggested edits
 

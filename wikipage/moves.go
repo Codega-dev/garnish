@@ -28,7 +28,10 @@ type change struct {
 func (p *Page) renameEntry(e files.FileEntry, name string) error {
 	name = strings.TrimSpace(name)
 	ext := wikifs.Ext(e.Name) // a page stays the kind of file it is
-	if !e.IsDir && !strings.HasSuffix(name, ext) {
+	if wikifs.IsDataFile(e.Path) {
+		ext = path.Ext(e.Path)
+	}
+	if named := strings.HasSuffix(name, ext) || wikifs.IsDataFile(e.Path) && wikifs.IsDataFile(name); !e.IsDir && !named {
 		name += ext
 	}
 	if name == "" || name == ext || strings.ContainsAny(name, "/\\") {

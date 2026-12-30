@@ -271,6 +271,9 @@ func (p *Page) changedNotice(file, start string, wasNew, gone bool) *notice {
 	default:
 		n.text = start + "Somebody else changed this page after you opened it. Your text is still here."
 		n.actions = []noticeAction{{"Merge their changes", func() { p.merge(file) }}, reload}
+		if wikifs.IsDataFile(file) { // a merge would show both sides as suggestions, which its text cannot
+			n.actions[0] = noticeAction{"Save my text over theirs", func() { p.saveOver(file) }}
+		}
 	}
 	return n
 }

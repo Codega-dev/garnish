@@ -79,19 +79,7 @@ func (p *Page) keepPDF(name string, data []byte) {
 	if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
-	name = strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(name)
-	save := p.opts.SaveFile
-	if save == nil {
-		save = p.saveFile
-	}
-	p.opts.Notify.Clear(pdfTopic)
-	save(name, data, func(err error) {
-		if err != nil {
-			p.opts.Notify.Error(pdfTopic, "The PDF was not saved: "+err.Error())
-			return
-		}
-		p.opts.Notify.Success(pdfTopic, "Saved "+name)
-	})
+	p.keepFile(pdfTopic, "The PDF", name, data)
 }
 
 // drawPDF draws the text of an editor on A4 sheets, as vectors with selectable

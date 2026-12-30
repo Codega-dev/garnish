@@ -17,7 +17,11 @@ func (p *Page) saveFile(name string, data []byte, done func(error)) {
 	d := files.NewOpenFileDialog("wiki-save-file")
 	d.Title = "Save as"
 	d.DefaultName = name
-	d.Filters = []files.FileFilter{{Label: "PDF (*.pdf)", Patterns: []string{"*.pdf"}}, {Label: "All files (*)"}}
+	d.Filters = []files.FileFilter{{Label: "All files (*)"}}
+	ext := filepath.Ext(name)
+	if ext != "" {
+		d.Filters = append([]files.FileFilter{{Label: strings.ToUpper(ext[1:]) + " (*" + ext + ")", Patterns: []string{"*" + ext}}}, d.Filters...)
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		d.InitialDir = home
 	}
@@ -29,7 +33,7 @@ func (p *Page) saveFile(name string, data []byte, done func(error)) {
 			return
 		}
 		to := entries[0].Path
-		if ext := filepath.Ext(name); !strings.EqualFold(filepath.Ext(to), ext) {
+		if !strings.EqualFold(filepath.Ext(to), ext) {
 			to += ext
 		}
 		done(os.WriteFile(to, data, 0o644)) //nolint:gosec // a document the person saves for others to read
